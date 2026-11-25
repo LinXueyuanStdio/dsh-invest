@@ -1,0 +1,195 @@
+import { SessionFormatError } from '../errors.ts';
+import { assertLosslessJson } from '../json.ts';
+
+/** 归本文件校验的六组；其余组各有自己的 payload guard。 */
+const CONTROL_GROUPS: ReadonlySet<string> = new Set(['session', 'link', 'scheduler', 'trigger', 'cycle', 'market']);
+
+const CONTROL = /[\u0000-\u001f\u007f]/;
+
+const TICK_CAUSES = ['schedule', 'push', 'manual', 'restore'] as const;
+const CLOSED_OUTCOMES = ['injected', 'held', 'no-agent', 'expired'] as const;
+
+type FieldKind = 'text' | 'time' | 'count' | 'plain' | 'cause' | 'causes' | 'outcome' | 'lossless';
+
+interface Shape {
+  readonly required: readonly string[];
+  readonly optional: readonly string[];
+  readonly kinds: Readonly<Record<string, FieldKind>>;
+}
+
+interface ControlPayload {
+  readonly [field: string]: unknown;
+}
+
+function invalid(group: string, detail: string): never {
+  throw new SessionFormatError('invalid-event', `${group} ${detail}`);
+}
+
+function plain(value: unknown, group: string): ControlPayload {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    invalid(group, 'payload must be a plain object');
+  }
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) invalid(group, 'payload must be a plain object');
+  return value as ControlPayload;
+}
+
+function text(value: unknown, group: string, label: string, max = 200): void {
+  if (typeof value !== 'string' || value === '' || value.length > max || CONTROL.test(value)) {
+    invalid(group, `${label} must be a non-empty string of at most ${String(max)} characters`);
+  }
+}
+
+function time(value: unknown, group: string, label: string): void {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+    invalid(group, `${label} must be a non-negative safe integer`);
+  }
+}
+
+function count(value: unknown, group: string, label: string): void {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+    invalid(group, `${label} must be a safe integer >= 0`);
+  }
+}
+
+function nestedPlain(value: unknown, group: string, label: string): void {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    invalid(group, `${label} must be a plain object`);
+  }
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) invalid(group, `${label} must be a plain object`);
+}
+
+function oneOf(value: unknown, allowed: readonly string[], group: string, label: string): void {
+  if (typeof value !== 'string' || !allowed.includes(value)) {
+    invalid(group, `${label} must be one of ${allowed.join(', ')}`);
+  }
+}
+
+function causeList(value: unknown, group: string, label: string): void {
+  if (!Array.isArray(value)) invalid(group, `${label} must be an array`);
+  value.forEach((entry, index) => {
+    oneOf(entry, TICK_CAUSES, group, `${label}[${String(index)}]`);
+  });
+}
+
+function shape(required: readonly string[], optional: readonly string[], kinds: Record<string, FieldKind>): Shape {
+  return { required, optional, kinds };
+}
+
+/** §09 catalog 的 control 六组；字段即该 type 的全部合法键。 */
+const SHAPES: Readonly<Record<string, Shape>> = {
+  'session/created': shape(['by'], [], { by: 'text' }),
+  'session/started': shape(['by'], [], { by: 'text' }),
+  'session/stopped': shape(['by'], ['reason'], { by: 'text', reason: 'text' }),
+  'session/failed': shape([], ['by', 'reason'], { by: 'text', reason: 'text' }),
+  'session/recovered': shape([], ['by', 'previousOwner', 'gapMs', 'reconcileId'], {
+    by: 'text', previousOwner: 'text', gapMs: 'count', reconcileId: 'text',
+  }),
+
+  'link/agent-opened': shape(['agentSessionId'], ['by'], { agentSessionId: 'text', by: 'text' }),
+  'link/agent-closed': shape(['agentSessionId'], ['by', 'reason'], {
+    agentSessionId: 'text', by: 'text', reason: 'text',
+  }),
+  'link/account-opened': shape(['executorId', 'accountId'], ['by'], {
+    executorId: 'text', accountId: 'text', by: 'text',
+  }),
+  'link/account-closed': shape(['executorId', 'accountId'], ['by', 'reason'], {
+    executorId: 'text', accountId: 'text', by: 'text', reason: 'text',
+  }),
+
+  'scheduler/armed': shape(['schedule', 'committedAt', 'nextAt'], ['timeZone'], {
+    schedule: 'plain', committedAt: 'time', nextAt: 'time', timeZone: 'text',
+  }),
+  'scheduler/tick': shape(['at', 'scheduledAt', 'cause', 'evaluated', 'fired'], ['skipped'], {
+    at: 'time', scheduledAt: 'time', cause: 'cause', evaluated: 'count', fired: 'count', skipped: 'count',
+  }),
+  'scheduler/coalesced': shape(['at', 'pendingCount', 'causes'], [], {
+    at: 'time', pendingCount: 'count', causes: 'causes',
+  }),
+  'scheduler/stalled': shape(['expectedAt', 'lateMs'], ['blockedBy'], {
+    expectedAt: 'time', lateMs: 'count', blockedBy: 'text',
+  }),
+  'scheduler/stopped': shape(['reason', 'lastTickAt'], [], { reason: 'text', lastTickAt: 'time' }),
+
+  'trigger/defined': shape(['triggerId'], [], { triggerId: 'text' }),
+  'trigger/armed': shape(['triggerId'], [], { triggerId: 'text' }),
+  'trigger/disarmed': shape(['triggerId'], [], { triggerId: 'text' }),
+  'trigger/fired': shape(['triggerId', 'fireId', 'occurrenceKey'], ['evidence'], {
+    triggerId: 'text', fireId: 'text', occurrenceKey: 'text', evidence: 'lossless',
+  }),
+  'trigger/suppressed': shape(['triggerId', 'reason'], [], { triggerId: 'text', reason: 'text' }),
+  'trigger/rebased': shape(['triggerId', 'reason'], [], { triggerId: 'text', reason: 'text' }),
+  'trigger/rejected': shape(['reason'], [], { reason: 'text' }),
+  'trigger/closed': shape(['triggerId', 'outcome'], ['reason'], {
+    triggerId: 'text', outcome: 'outcome', reason: 'text',
+  }),
+
+  'cycle/start': shape(['cycleId', 'stimulus'], [], { cycleId: 'text', stimulus: 'plain' }),
+  'cycle/end': shape(['cycleId', 'reason'], ['counts'], { cycleId: 'text', reason: 'text', counts: 'plain' }),
+
+  'market/watch-opened': shape(['watchId', 'mode'], [], { watchId: 'text', mode: 'text' }),
+  'market/watch-degraded': shape(['watchId', 'mode'], ['reason'], { watchId: 'text', mode: 'text', reason: 'text' }),
+  'market/watch-closed': shape(['watchId', 'reason'], [], { watchId: 'text', reason: 'text' }),
+  'market/watch-truncated': shape(['watchId', 'skipped'], [], { watchId: 'text', skipped: 'count' }),
+  'market/observation': shape(['watchId', 'at'], [], { watchId: 'text', at: 'time' }),
+  'market/gap': shape(['from', 'to', 'missingBars'], ['watchId'], {
+    from: 'time', to: 'time', missingBars: 'count', watchId: 'text',
+  }),
+};
+
+function field(group: string, name: string, kind: FieldKind, value: unknown, label: string): void {
+  switch (kind) {
+    case 'text':
+      return text(value, group, `${label}.${name}`);
+    case 'time':
+      return time(value, group, `${label}.${name}`);
+    case 'count':
+      return count(value, group, `${label}.${name}`);
+    case 'plain':
+      return nestedPlain(value, group, `${label}.${name}`);
+    case 'cause':
+      return oneOf(value, TICK_CAUSES, group, `${label}.${name}`);
+    case 'causes':
+      return causeList(value, group, `${label}.${name}`);
+    case 'outcome':
+      return oneOf(value, CLOSED_OUTCOMES, group, `${label}.${name}`);
+    case 'lossless':
+      return assertLosslessJson(value, 'invalid-event', `$.${label}.${name}`);
+    default:
+      return invalid(group, `${label}.${name} has no validator`);
+  }
+}
+
+/**
+ * 校验 §09 control 组的一条 payload：必填键、可选键类型、枚举；
+ * 不推断跨事件不变量（fired 必须有 closed 之类属于 projection）。
+ */
+export function assertV2ControlPayload(type: string, data: unknown): void {
+  const slash = type.indexOf('/');
+  const group = slash < 0 ? type : type.slice(0, slash);
+  const shapeOf = slash < 0 ? undefined : SHAPES[type];
+  if (shapeOf === undefined || !CONTROL_GROUPS.has(group)) {
+    throw new SessionFormatError('unknown-event', `control payload does not cover ${type}`);
+  }
+  const payload = plain(data, group);
+  const label = type.slice(slash + 1);
+  const allowed = new Set([...shapeOf.required, ...shapeOf.optional]);
+  for (const key of Object.keys(payload)) {
+    if (!allowed.has(key)) invalid(group, `${label} has unknown key ${key}`);
+  }
+  for (const key of shapeOf.required) {
+    if (!(key in payload)) invalid(group, `${label}.${key} is required`);
+  }
+  for (const key of allowed) {
+    if (!(key in payload)) continue;
+    const value = payload[key];
+    if (value === undefined) {
+      if (shapeOf.required.includes(key)) invalid(group, `${label}.${key} is required`);
+      continue;
+    }
+    const kind = shapeOf.kinds[key];
+    if (kind === undefined) invalid(group, `${label}.${key} has no validator`);
+    field(group, key, kind, value, label);
+  }
+}
