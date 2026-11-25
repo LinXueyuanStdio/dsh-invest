@@ -345,6 +345,21 @@ async function main() {
     console.info(`[e2e] mock Viben: ${viben.url}(登录 ${'demo@viben.test'} / viben)`);
   }
 
+  /*
+   * TuShare 上游替身：只把 token === 'e2e' 的请求换成固定指数估值；
+   * 真实 Token 原样转发，e2e/providers 的真实故事不受影响。
+   */
+  let tushare;
+  const externalTushare = process.env.DSH_E2E_TUSHARE_BASE_URL;
+  if (externalTushare === undefined || externalTushare === '') {
+    const { startMockTushare } = await import('../e2e/fixtures/mock-tushare.mjs');
+    tushare = await startMockTushare();
+    process.env.TUSHARE_ORIGIN = tushare.url;
+    process.env.DSH_E2E_TUSHARE_MOCK = '1';
+    console.info(`[e2e] mock TuShare: ${tushare.url}`);
+  } else {
+    process.env.TUSHARE_ORIGIN = externalTushare;
+  }
   let dsh;
   let exitCode = 1;
   try {
@@ -512,6 +527,7 @@ async function main() {
     await stopChild(dsh?.child);
     await scripted?.close();
     await viben?.close();
+    await tushare?.close();
     if (process.env.DSH_E2E_KEEP === '1') {
       console.log(`[e2e] 保留现场: home=${home} workspace=${workspace}`);
     } else {
