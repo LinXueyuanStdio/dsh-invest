@@ -45,6 +45,7 @@ function makeRuntime(options: {
   excluded?: readonly string[];
   pinned?: string;
   mode?: 'auto' | 'declared';
+  availabilityTimeoutMs?: number;
 }) {
   let now = 0;
   const clock = options.now ?? (() => now);
@@ -70,6 +71,9 @@ function makeRuntime(options: {
       : { excludedOf: () => options.excluded ?? [] }),
     ...(options.pinned === undefined ? {} : { pinnedOf: () => options.pinned }),
     ...(options.mode === undefined ? {} : { mode: options.mode }),
+    ...(options.availabilityTimeoutMs === undefined
+      ? {}
+      : { availabilityTimeoutMs: options.availabilityTimeoutMs }),
     warn: () => {},
   });
   return {
@@ -378,6 +382,20 @@ describe('SceneRuntime 候选可用性', () => {
     expect(result).toMatchObject({ ok: true, source: 'b:two' });
     expect(readA).not.toHaveBeenCalled();
     expect(readB).toHaveBeenCalledTimes(1);
+    harness.reader.dispose();
+    harness.stats.dispose();
+  });
+
+  it('available 卡住时按超时不可用，不把读挂死', async () => {
+    const readA = vi.fn(async () => ({ ok: true, v: 'a' }));
+    const harness = makeRuntime({
+      providers: [provider('a:one', readA)],
+      bindings: [{ ...binding('a:one'), available: () => new Promise<boolean>(() => {}) }],
+      availabilityTimeoutMs: 20,
+    });
+    const result = await harness.runtime.read('market:global', {}, { topic: 't-hang' });
+    expect(result).toMatchObject({ ok: false, error: { code: 'unconfigured' } });
+    expect(readA).not.toHaveBeenCalled();
     harness.reader.dispose();
     harness.stats.dispose();
   });
