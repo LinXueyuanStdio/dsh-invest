@@ -8,6 +8,8 @@ import {
   eastmoneyHistoryFacet,
   eastmoneyMarkets,
   parseEastmoneyKline,
+  parseEastmoneyTrends,
+  TRENDS_MAX_DAYS,
 } from '../src/host/facets.ts';
 import { eastmoneySymbolOf } from '../src/host/symbol.ts';
 import { VENUES, venueOfCode } from '../src/shared/descriptor.ts';
@@ -216,6 +218,87 @@ describe('venue', () => {
     const classify = eastmoneyHistoryFacet('eastmoney.sh.etf', ).classifyError!;
     expect(classify(new Error('东方财富列表返回 HTTP 429。'))).toBe('rate-limited');
     expect(classify(new Error('东方财富列表返回 HTTP 503。'))).toBeUndefined();
+  });
+});
+
+describe('一分钟(trends2)', () => {
+  const TRENDS = {
+    rc: 0,
+    data: {
+      trends: [
+        '2026-11-25 09:30,2.860,2.862,2.865,2.858,10,20,2.86',
+        '2026-11-25 09:31,2.862,2.870,2.872,2.860,11,21,2.865',
+        '2026-11-25 09:32,2.870,2.868,2.873,2.866,12,22,2.866',
+      ],
+    },
+  };
+
+  it('1m 走 trends2,不再打 kline(上游 kline 没有 1 分钟)', async () => {
+    const calls: string[] = [];
+    const fetchJson: FetchJson = async (url) => { calls.push(url); return { status: 200, body: TRENDS }; };
+    const page = await eastmoneyHistoryFacet('eastmoney.sh.stock', 'https://kline.test').fetch({
+      series: { venue: 'eastmoney.sh.stock', family: 'stock', symbol: '600519', timeframe: '1m', adjust: 'qfq' },
+      from: Date.parse('2026-11-25T09:30:00+08:00'),
+      to: Date.parse('2026-11-25T09:33:00+08:00'),
+      limit: 10,
+    }, { fetchJson });
+
+    expect(calls[0]).toContain('https://kline.test/api/qt/stock/trends2/get');
+    const url = new URL(calls[0]!);
+    expect(url.searchParams.get('secid')).toBe('1.600519');
+    const ndays = Number(url.searchParams.get('ndays'));
+    expect(ndays).toBeGreaterThanOrEqual(1);
+    expect(ndays).toBeLessThanOrEqual(TRENDS_MAX_DAYS);
+    expect(page.bars.map((bar) => bar.close)).toEqual([2.862, 2.87, 2.868]);
+  });
+
+  it('列序是 open, close, high, low(第 3 列是收盘),时间按 +08:00 换算', () => {
+    const bars = parseEastmoneyTrends(TRENDS);
+    expect(bars[0]).toMatchObject({ open: 2.86, close: 2.862, high: 2.865, low: 2.858, volume: 10 });
+    expect(bars[0]!.quoteVolume).toBe(20);
+    expect(bars[0]!.time).toBe(Date.parse('2026-11-25T09:30:00+08:00'));
+    expect(bars[0]!.time).toBeLessThan(bars[2]!.time);
+  });
+
+  it('窗口内只留尾部 limit 根(与 kline 同一条分页规则)', async () => {
+    const fetchJson: FetchJson = async () => ({ status: 200, body: TRENDS });
+    const page = await eastmoneyHistoryFacet('eastmoney.sh.stock', 'https://kline.test').fetch({
+      series: { venue: 'eastmoney.sh.stock', family: 'stock', symbol: '600519', timeframe: '1m', adjust: 'qfq' },
+      from: Date.parse('2026-11-25T09:31:00+08:00'),
+      to: Date.parse('2026-11-25T09:33:00+08:00'),
+      limit: 1,
+    }, { fetchJson });
+    expect(page.bars).toHaveLength(1);
+    expect(page.bars[0]!.eventTime).toBe(Date.parse('2026-11-25T09:32:00+08:00'));
+  });
+
+  it('没有 data 折成可读错误;空 trends 是合法空页', async () => {
+    expect(() => parseEastmoneyTrends({ rc: 0, data: null })).toThrow(/没有 data/);
+    expect(parseEastmoneyTrends({ rc: 0, data: { trends: [] } })).toEqual([]);
+    const fetchJson: FetchJson = async () => ({ status: 200, body: { rc: 0, data: { trends: [] } } });
+    await expect(eastmoneyHistoryFacet('eastmoney.sh.stock', 'https://kline.test').fetch({
+      series: { venue: 'eastmoney.sh.stock', family: 'stock', symbol: '600519', timeframe: '1m', adjust: 'qfq' },
+      from: Date.parse('2026-11-25T09:30:00+08:00'),
+      to: Date.parse('2026-11-25T15:00:00+08:00'),
+      limit: 10,
+    }, { fetchJson })).resolves.toEqual({ bars: [] });
+  });
+
+  it('429 仍然是 rate-limited', async () => {
+    const fetchJson: FetchJson = async () => ({ status: 429, body: {} });
+    const facet = eastmoneyHistoryFacet('eastmoney.sh.stock', 'https://kline.test');
+    let error: unknown;
+    try {
+      await facet.fetch({
+        series: { venue: 'eastmoney.sh.stock', family: 'stock', symbol: '600519', timeframe: '1m', adjust: 'qfq' },
+        from: Date.parse('2026-11-25T09:30:00+08:00'),
+        to: Date.parse('2026-11-25T15:00:00+08:00'),
+        limit: 10,
+      }, { fetchJson });
+    } catch (caught) {
+      error = caught;
+    }
+    expect(facet.classifyError!(error)).toBe('rate-limited');
   });
 });
 
