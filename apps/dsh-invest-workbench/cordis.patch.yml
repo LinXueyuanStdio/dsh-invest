@@ -104,6 +104,10 @@
     - id: dsh-invest-provider-longbridge
       name: dsh-invest-provider-longbridge
 
+    # ── 美股/港股/A 股分钟线:Yahoo(免 Key,非官方接口)──────────────────────
+    - id: dsh-invest-provider-yahoo
+      name: dsh-invest-provider-yahoo
+
     # ── 社区:Viben 首页(关注 / 发现 / 推荐 / 热榜;匿名可读,登录走 OAuth)──
     - id: dsh-invest-provider-viben
       name: dsh-invest-provider-viben
