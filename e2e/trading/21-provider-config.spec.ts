@@ -1,21 +1,22 @@
 /**
- * 用户故事 18：在「设置 → 提供商配置」里改一个全局 API Key。
+ * 用户故事 18：在「图表 → 设置 → 提供商配置」里改一个 API Key。
  *
- * 这条故事证明三件事：
- *  1. provider 注册的配置出现在宿主界面里（不是只有某个 provider 自己的页面）；
- *  2. 保存后界面只留掩码，完整值不回显；
- *  3. 值真的写进 **DSH 官方凭据域**（临时 DSH_HOME 的 `.credentials.yaml`），
- *     工作区里不再有 `credentials.json`。
+ * 这条故事证明：
+ *  1. provider 注册的配置出现在图表设置里（和插件详情页共用同一份 ProviderConfigEditor）；
+ *  2. 保存后界面只留掩码，完整值不回显，已配置的字段立刻高亮；
+ *  3. 值写进**工作区设置**（`<workspace>/.dsh-invest/provider-credentials.json`），
+ *     不覆盖全局凭据域；
+ *  4. 工作区 `.env` 的优先级高于启动环境/全局凭据。
  */
 
-import { readFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { openProviderSettings, unique } from './helpers.ts';
 
-test.describe('US-18 提供商配置写入官方凭据域', () => {
-  test('保存 Kraken 全局 Key：界面只剩掩码，值进 DSH 凭据域', async ({ page }, testInfo) => {
-    test.setTimeout(120_000);
+test.describe('US-18 提供商配置写入工作区设置', () => {
+  test('保存 Kraken 工作区 Key：界面高亮已配置，值进工作区设置', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
     await openProviderSettings(page);
 
     /*
@@ -41,20 +42,24 @@ test.describe('US-18 提供商配置写入官方凭据域', () => {
     // 表单里的密码框清空，占位符只给掩码；完整值不在页面文字里。
     await expect(keyInput).toHaveValue('');
     await expect(keyInput).toHaveAttribute('placeholder', /••••/);
+    // 保存返回后不刷新页面：字段立刻变成已配置高亮，状态行也换过来。
+    await expect(keyInput).toHaveAttribute('data-configured', 'true');
+    await expect(page.getByTestId('provider-config-form-apiKey-configured')).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('us18-provider-config-saved-form.png'), fullPage: true });
     const card = page.getByTestId('provider-config-card-ccxt-kraken');
     await expect(card).toBeVisible();
     await expect(card).toContainText(/CCXT · Kraken/);
     await expect(card).toContainText(/••••/);
     expect(await page.locator('[data-testid="provider-config"]').innerText()).not.toContain(apiSecret);
 
-    // 官方凭据域：临时 DSH_HOME 下的 .credentials.yaml。
-    const home = process.env.DSH_E2E_HOME;
-    if (home === undefined || home === '') throw new Error('DSH_E2E_HOME is not set');
-    const credentialsPath = join(home, '.credentials.yaml');
+    // 工作区设置文件：临时工作区里的 .dsh-invest/provider-credentials.json。
+    const workspace = process.env.DSH_E2E_WORKSPACE;
+    if (workspace === undefined || workspace === '') throw new Error('DSH_E2E_WORKSPACE is not set');
+    const secretsPath = join(workspace, '.dsh-invest', 'provider-credentials.json');
     let text = '';
     for (let attempt = 0; attempt < 25; attempt += 1) {
       try {
-        text = await readFile(credentialsPath, 'utf8');
+        text = await readFile(secretsPath, 'utf8');
         if (text.includes(apiKey)) break;
       } catch {
         /* 文件可能还没落盘；等一拍再读。 */
@@ -64,9 +69,7 @@ test.describe('US-18 提供商配置写入官方凭据域', () => {
     expect(text).toContain(apiKey);
     expect(text).toContain(apiSecret);
 
-    // 旧的「核心自己存密钥」文件不应该再出现。
-    const workspace = process.env.DSH_E2E_WORKSPACE;
-    if (workspace === undefined || workspace === '') throw new Error('DSH_E2E_WORKSPACE is not set');
+    // 旧的核心凭据文件不应该再出现。
     await expect(readFile(join(workspace, '.dsh-invest', 'credentials.json'), 'utf8'))
       .rejects.toMatchObject({ code: 'ENOENT' });
 
@@ -81,5 +84,25 @@ test.describe('US-18 提供商配置写入官方凭据域', () => {
     await connections.scrollIntoViewIfNeeded();
     await expect(connections.getByTestId('exchange-id')).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('us18-provider-config-connections.png'), fullPage: true });
+  });
+
+  test('工作区 .env 的 Token 优先于启动环境/全局凭据', async ({ page }) => {
+    test.setTimeout(180_000);
+    const workspace = process.env.DSH_E2E_WORKSPACE;
+    if (workspace === undefined || workspace === '') throw new Error('DSH_E2E_WORKSPACE is not set');
+    const envPath = join(workspace, '.env');
+    const workspaceToken = 'workspace-token-WS99';
+    await writeFile(envPath, `LIXINGER_TOKEN=${workspaceToken}\n`, 'utf8');
+    try {
+      const panel = await openProviderSettings(page);
+      await panel.getByTestId('provider-config-refresh').click();
+      await panel.getByTestId('provider-config-id').selectOption('lixinger');
+      const input = panel.getByTestId('provider-config-form-token');
+      await expect(input).toHaveAttribute('data-configured', 'true');
+      await expect(input).toHaveAttribute('placeholder', /••••WS99/);
+      await expect(panel.getByTestId('provider-config-form-token-configured')).toBeVisible();
+    } finally {
+      await rm(envPath, { force: true });
+    }
   });
 });

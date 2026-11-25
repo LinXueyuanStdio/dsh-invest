@@ -112,8 +112,8 @@ function registerProviderConfigs(
       id,
       label: { zh: `CCXT · ${label ?? exchangeId}`, en: `CCXT · ${label ?? exchangeId}` },
       description: {
-        zh: '全局 API Key：保存后写入 DSH 官方凭据域，优先于启动环境；连接/账户仍可按账户覆盖。',
-        en: 'Global API key: saved into the official DSH credential store, overriding the launch environment; a connection/account can still override it.',
+        zh: '全局 API Key：保存写入当前工作区设置；工作区 .env / 环境变量 / 全局凭据域依次兜底。连接/账户仍可按账户覆盖。',
+        en: 'Global API key: saved into the current workspace; workspace .env, environment variables and the global store are fallbacks. A connection/account can still override it.',
       },
       plugin: PLUGIN_NAME,
       fields,

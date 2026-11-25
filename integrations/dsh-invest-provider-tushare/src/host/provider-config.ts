@@ -32,9 +32,9 @@ export function createProviderConfig(
       required: true,
       env: TOKEN_REF,
       description: {
-        zh: `存在 TuShare 用户中心 → 接口 TOKEN。留空保存表示不改；写进 .env 的 ${TOKEN_REF} 也算已配置。`
+        zh: `存在 TuShare 用户中心 → 接口 TOKEN。留空保存表示不改；工作区 .env / 环境变量里的 ${TOKEN_REF} 也算已配置。`
           + `目录/周月线/复权/基本面接口需要 ${String(POINTS_NOTE.stockBasic)} 积分（日线 ${String(POINTS_NOTE.daily)} 积分可试用）。`,
-        en: `From the TuShare account page (interface TOKEN). Saving an empty value changes nothing; ${TOKEN_REF} in .env counts as configured too.`
+        en: `From the TuShare account page (interface TOKEN). Saving an empty value changes nothing; ${TOKEN_REF} in workspace .env or the environment counts as configured too.`
           + ` Catalog/weekly/monthly/adjusted/fundamental endpoints need ${String(POINTS_NOTE.stockBasic)} points (daily works from ${String(POINTS_NOTE.daily)}).`,
       },
     },

@@ -26,6 +26,8 @@
  */
 
 import type { CredentialField, ExecutionMode } from '../../shared/trading/index.ts';
+import type { WorkspaceCredentials } from './workspace-credentials.ts';
+import { maskWorkspaceSecret } from './workspace-credentials.ts';
 
 /** 一次调用用的字段值；只在这次调用里活着，不缓存、不落日志。 */
 export type CredentialValues = Readonly<Record<string, string>>;
@@ -158,6 +160,7 @@ export function credentialServiceOf(value: unknown): CredentialServiceLike | und
 export function createCredentialSeam(
   service: () => unknown,
   environment: () => Record<string, string | undefined> = () => process.env,
+  workspace?: WorkspaceCredentials,
 ): CredentialSeam {
   const current = (): CredentialServiceLike | undefined => credentialServiceOf(service());
 
@@ -176,18 +179,30 @@ export function createCredentialSeam(
     },
 
     async resolve(ref) {
+      // 工作区设置 → 工作区 .env → 启动环境 → 官方凭据域（全局）。
+      const local = await workspace?.resolve(ref);
+      if (local !== undefined) return { value: local.value, source: local.source };
       const ambient = textOf(environment()[ref]);
+      if (ambient !== undefined) return { value: ambient, source: 'env' };
       const seam = current();
-      if (seam === undefined) return ambient === undefined ? undefined : { value: ambient, source: 'env' };
+      if (seam === undefined) return undefined;
       const resolved = resolvedOf(await call(async () => await seam.resolve(ref), undefined));
-      const value = textOf(resolved?.value) ?? ambient;
+      const value = textOf(resolved?.value);
       if (value === undefined) return undefined;
-      const source = textOf(resolved?.source)
-        ?? (textOf(resolved?.value) === undefined ? 'env' : undefined);
+      const source = textOf(resolved?.source);
       return { value, ...(source === undefined ? {} : { source }) };
     },
 
     async describe(ref) {
+      const local = await workspace?.resolve(ref);
+      if (local !== undefined) {
+        return {
+          configured: true,
+          writable: true,
+          source: local.source,
+          masked: maskWorkspaceSecret(local.value),
+        };
+      }
       const seam = current();
       const raw = seam?.describe === undefined
         ? undefined
@@ -206,6 +221,10 @@ export function createCredentialSeam(
     },
 
     async set(ref, value) {
+      if (workspace !== undefined) {
+        await workspace.set(ref, value);
+        return;
+      }
       const seam = current();
       if (seam === undefined || typeof seam.set !== 'function') {
         throw new Error('credentials-unavailable: 当前部署没有凭据域，无法保存密钥');
@@ -214,6 +233,11 @@ export function createCredentialSeam(
     },
 
     async unset(ref) {
+      // 先撤工作区覆盖；没有工作区时才动官方域。撤掉后自动露出下一层。
+      if (workspace !== undefined) {
+        await workspace.unset(ref);
+        return;
+      }
       const seam = current();
       if (seam === undefined || typeof seam.unset !== 'function') return;
       await seam.unset(ref);

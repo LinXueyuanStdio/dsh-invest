@@ -137,6 +137,26 @@ describe('ProviderSettings', () => {
     expect(mounted.text()).not.toContain('super-secret-value');
   });
 
+  it('已配置的 secret 在表单里高亮；保存后立刻从「未配置」变成「已配置」', async () => {
+    const fake = fakeApi([viewOf('demo', '示例提供商')]);
+    mounted = mount(createElement(ProviderSettings, { t, api: fake.api }));
+    await flush(async () => { await Promise.resolve(); });
+
+    const secret = mounted.query('[data-testid="provider-config-form-apiKey"]') as HTMLInputElement;
+    expect(secret.getAttribute('data-configured')).toBeNull();
+    expect(mounted.query('[data-testid="provider-config-form-apiKey-configured"]')).toBeNull();
+
+    await flush(() => { typeInto(secret, 'new-token'); });
+    const save = mounted.query('[data-testid="provider-config-form-save"]') as HTMLButtonElement;
+    await flush(() => { save.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+
+    const next = mounted.query('[data-testid="provider-config-form-apiKey"]') as HTMLInputElement;
+    expect(next.getAttribute('data-configured')).toBe('true');
+    expect(next.className).toContain('dsh-invest-connect-input-configured');
+    expect(mounted.query('[data-testid="provider-config-form-apiKey-configured"]')).not.toBeNull();
+    expect(next.placeholder).toContain('••••oken');
+  });
+
   it('搜索过滤 provider 选项；已配置的排在选择器前面', async () => {
     const providers = [
       viewOf('p0', 'Alpha'),

@@ -32,8 +32,8 @@ export function createProviderConfig(
       required: true,
       env: TOKEN_REF,
       description: {
-        zh: `存进 DSH 官方凭据域；没保存时也可以从启动环境读 ${TOKEN_REF}。留空保存表示不改。`,
-        en: `Saved into the official DSH credential store; the launch environment variable ${TOKEN_REF} works too. Saving an empty value changes nothing.`,
+        zh: `存进当前工作区设置；工作区 .env、环境变量 ${TOKEN_REF}、全局凭据域依次兜底。留空保存表示不改。`,
+        en: `Saved into the current workspace; workspace .env, environment variable ${TOKEN_REF}, and the global store are fallbacks. Saving an empty value changes nothing.`,
       },
     },
   ];

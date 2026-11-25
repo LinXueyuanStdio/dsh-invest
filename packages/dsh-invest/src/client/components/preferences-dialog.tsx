@@ -77,7 +77,7 @@ import type { Translate } from '../i18n.ts';
 import type { TradingApi } from '../trading-api.ts';
 import { TradingAccounts } from './trading-accounts.tsx';
 import { ExchangeConnections } from './exchange-connections.tsx';
-import { ProviderBoard } from './provider-board.tsx';
+import { ProviderSettings } from './provider-settings.tsx';
 import type { ProviderConfigApi } from '../provider-config-api.ts';
 import type { ProviderStatusApi } from '../provider-status-api.ts';
 import type { ProviderConfigPanel } from '../../shared/provider-config.ts';
@@ -187,7 +187,6 @@ export function PreferencesDialog({
   loadSources,
   trading,
   providerConfigs,
-  providerStatus,
   providerPanels,
   initialTab,
   version,
@@ -818,10 +817,9 @@ export function PreferencesDialog({
   const providersPanel = (current: InvestSettings): ReactElement => (
     <div className="dsh-invest-dialog-panel">
       {sectionHead(t('prefs.tab.providers'), t('prefs.providers.desc'))}
-      <ProviderBoard
+      <ProviderSettings
         t={t}
-        {...(providerConfigs === undefined ? {} : { providerConfigs })}
-        {...(providerStatus === undefined ? {} : { providerStatus })}
+        {...(providerConfigs === undefined ? {} : { api: providerConfigs })}
         {...(providerPanels === undefined ? {} : { panels: providerPanels })}
       />
       <h4 className="dsh-invest-provider-config-connections-title">{t('prefs.exchange.connections')}</h4>

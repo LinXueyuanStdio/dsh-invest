@@ -5,7 +5,7 @@
  * provider 选定的介质里（默认实现走官方凭据域），启动环境只是默认值。
  */
 
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -17,6 +17,7 @@ import {
   type CredentialServiceLike,
   type ProviderCredentials,
 } from '../../../src/host/trading/credentials.ts';
+import { createWorkspaceCredentials, workspaceSecretsPath } from '../../../src/host/trading/workspace-credentials.ts';
 import { DEFAULT_RISK_LIMITS, orderPrice, parseAccount, parseStrategy } from '../../../src/shared/trading/index.ts';
 
 let root = '';
@@ -83,12 +84,12 @@ describe('provider credential store', () => {
     });
   });
 
-  it('官方凭据域里的引用优先于启动环境；记录优先于引用', async () => {
+  it('启动环境优先于全局凭据域；记录优先于两者', async () => {
     const { service, refs, records } = fakeCredentials();
     refs.set('TEST_API_KEY', 'stored-key');
     const store = storeOf(service, { TEST_API_KEY: 'env-key', TEST_API_SECRET: 'env-secret' });
     await expect(store.read({ id: 'acct', mode: 'live' })).resolves.toEqual({
-      apiKey: 'stored-key', apiSecret: 'env-secret',
+      apiKey: 'env-key', apiSecret: 'env-secret',
     });
     await store.write({ id: 'acct', mode: 'live' }, { apiKey: 'own-key' });
     await expect(store.read({ id: 'acct', mode: 'live' })).resolves.toEqual({
@@ -196,5 +197,54 @@ describe('account credentials via the provider', () => {
     await runtime.stopExecutorSession(executorSession.id);
     await runtime.removeAccount('secure');
     expect(fake.records.size).toBe(0);
+  });
+});
+
+
+describe('CredentialSeam 工作区优先级', () => {
+  it('工作区设置 > 工作区 .env > 启动环境 > 全局凭据域', async () => {
+    const official = fakeCredentials();
+    official.refs.set('DEMO_TOKEN', 'from-global');
+    const workspace = createWorkspaceCredentials(() => root);
+    const seam = createCredentialSeam(
+      () => official.service,
+      () => ({ DEMO_TOKEN: 'from-env' }),
+      workspace,
+    );
+
+    expect(await seam.resolve('DEMO_TOKEN')).toEqual({ value: 'from-env', source: 'env' });
+    await writeFile(join(root, '.env'), 'DEMO_TOKEN=from-workspace-env\n', 'utf8');
+    expect(await seam.resolve('DEMO_TOKEN')).toEqual({ value: 'from-workspace-env', source: 'workspace-env' });
+    await workspace.set('DEMO_TOKEN', 'from-workspace-settings');
+    expect(await seam.resolve('DEMO_TOKEN')).toEqual({ value: 'from-workspace-settings', source: 'workspace' });
+
+    const described = await seam.describe('DEMO_TOKEN');
+    expect(described).toMatchObject({ configured: true, source: 'workspace', masked: '••••ings' });
+  });
+
+  it('工作区没有覆盖时继承全局凭据域', async () => {
+    const official = fakeCredentials();
+    official.refs.set('GLOBAL_TOKEN', 'from-global');
+    const seam = createCredentialSeam(
+      () => official.service,
+      () => ({}),
+      createWorkspaceCredentials(() => root),
+    );
+    expect(await seam.resolve('GLOBAL_TOKEN')).toEqual({ value: 'from-global', source: 'file' });
+  });
+
+  it('保存写工作区设置，不覆盖全局凭据域；无工作区时仍写全局', async () => {
+    const official = fakeCredentials();
+    const workspace = createWorkspaceCredentials(() => root);
+    const seam = createCredentialSeam(() => official.service, () => ({}), workspace);
+    await seam.set('DEMO_TOKEN', 'workspace-only');
+    expect(JSON.parse(await readFile(workspaceSecretsPath(root), 'utf8'))).toMatchObject({
+      refs: { DEMO_TOKEN: 'workspace-only' },
+    });
+    expect(official.refs.has('DEMO_TOKEN')).toBe(false);
+
+    const globalSeam = createCredentialSeam(() => official.service, () => ({}));
+    await globalSeam.set('DEMO_TOKEN', 'global-only');
+    expect(official.refs.get('DEMO_TOKEN')).toBe('global-only');
   });
 });

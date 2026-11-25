@@ -82,7 +82,10 @@ export const inject = ['invest'];
  * @param ctx - 宿主 context。
  * @returns `ctx.credentials`(没有就是 undefined)。
  */
-function credentialsOf(ctx: { get?(name: string): unknown }): unknown {
+function credentialsOf(ctx: { get?(name: string): unknown; invest?: { credentials?: unknown } }): unknown {
+  // 先走核心收窄的 seam：它带工作区覆盖（工作区设置/.env > env > 全局）。
+  const seam = ctx.invest?.credentials;
+  if (seam !== undefined) return seam;
   return typeof ctx.get === 'function' ? ctx.get('credentials') : undefined;
 }
 
