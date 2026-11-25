@@ -17,7 +17,7 @@ const SOURCES = ['session', 'external', 'reconciled'] as const;
 const SNAPSHOT_SOURCES = ['venue'] as const;
 const ORDER_STATUSES = ['intent', 'ack', 'partial', 'filled', 'canceled', 'rejected', 'unknown', 'adopted'] as const;
 const DECISIONS = ['adopt', 'ignore', 'halt', 'escalate'] as const;
-const DRIFT_CAUSES = ['periodic', 'reconnect', 'unknown'] as const;
+const DRIFT_CAUSES = ['periodic', 'reconnect', 'restore', 'manual', 'unknown'] as const;
 
 type FieldKind =
   | 'text'

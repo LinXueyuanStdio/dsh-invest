@@ -192,7 +192,7 @@ test('reconcile started types round/cause/scope', () => {
     reconcileId: 'rec_1', round: 2, cause: 'periodic', scope: 'account',
     executorId: 'live:binance:spot', accountId: 'acc-live-02',
   });
-  for (const cause of ['periodic', 'reconnect', 'unknown']) {
+  for (const cause of ['periodic', 'reconnect', 'restore', 'manual', 'unknown']) {
     ok('reconcile/started', { reconcileId: 'rec_1', cause });
   }
 
@@ -200,10 +200,15 @@ test('reconcile started types round/cause/scope', () => {
   bad('reconcile/started', { reconcileId: '' }, 'reconcileId');
   bad('reconcile/started', { reconcileId: 'rec_1', round: -1 }, 'round');
   bad('reconcile/started', { reconcileId: 'rec_1', round: 1.5 }, 'round');
-  bad('reconcile/started', { reconcileId: 'rec_1', cause: 'manual' }, 'cause');
+  bad('reconcile/started', { reconcileId: 'rec_1', cause: 'scheduled' }, 'cause');
   bad('reconcile/started', { reconcileId: 'rec_1', scope: 7 }, 'scope');
   bad('reconcile/started', { reconcileId: 'rec_1', executorId: 7 }, 'executorId');
   bad('reconcile/started', { reconcileId: 'rec_1', accountId: '' }, 'accountId');
+});
+
+test('reconcile started accepts restore and manual causes', () => {
+  ok('reconcile/started', { reconcileId: 'rec_1', cause: 'restore' });
+  ok('reconcile/started', { reconcileId: 'rec_1', cause: 'manual' });
 });
 
 test('reconcile snapshot pins the venue source', () => {
