@@ -4502,34 +4502,6 @@ const CSS = `
   color: var(--dsw-alias-label-tertiary, inherit);
 }
 
-.dsh-invest-chart-trading-note {
-  margin: 8px 0 0;
-  font-size: 11px;
-  color: var(--dsw-alias-label-tertiary, inherit);
-}
-
-.dsh-invest-chart-trading-section {
-  margin-top: 10px;
-}
-
-.dsh-invest-chart-trading-section-title {
-  margin: 10px 0 6px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--dsw-alias-label-secondary, inherit);
-}
-
-.dsh-invest-chart-trading-live {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.dsh-invest-chart-trading-market {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
 
 @container dsh-invest-chart (max-width: 720px) {
   .dsh-invest-chart-trading {
