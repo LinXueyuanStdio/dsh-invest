@@ -43,6 +43,7 @@ import {
   TRENDS_DATASET,
   US_MOVERS_DATASET,
 } from '../src/shared/datasets.ts';
+import { SYMBOL_TRENDS_DATASET } from '../src/shared/trends.ts';
 
 /** `push2 clist` 的涨幅榜响应（字段名是上游的压缩名）。 */
 const HOT_STOCKS_FIXTURE = {
@@ -141,12 +142,13 @@ function providerOf(
 }
 
 describe('dataset 声明', () => {
-  it('二十三个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
+  it('二十四个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
     const all = eastmoneyDatasetProviders();
     expect(all.map((one) => one.id)).toEqual([
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
       BREADTH_DATASET, INDEX_QUOTES_DATASET, MOVERS_DATASET, HOTSPOTS_DATASET, CAPITAL_FLOW_DATASET,
       CALENDAR_DATASET, MA_DATASET, HEADLINES_DATASET, FLASH_DATASET, TRENDS_DATASET,
+      SYMBOL_TRENDS_DATASET,
       INDEX_CONSTITUENTS_DATASET, BOARD_MEMBERS_DATASET,
       STOCK_SECTORS_DATASET, STOCK_FUND_FLOW_DATASET, STOCK_RESEARCH_DATASET,
       STOCK_OWNERSHIP_DATASET, ETF_HOLDINGS_DATASET,
@@ -167,6 +169,8 @@ describe('dataset 声明', () => {
     expect(interval.get(HEADLINES_DATASET)).toBe(60_000);
     expect(interval.get(FLASH_DATASET)).toBe(60_000);
     expect(interval.get(TRENDS_DATASET)).toBe(30_000);
+    expect(interval.get(SYMBOL_TRENDS_DATASET)).toBe(30_000);
+    expect(ttl.get(SYMBOL_TRENDS_DATASET)).toBe(30_000);
     expect(interval.get(INDEX_CONSTITUENTS_DATASET)).toBe(60_000);
     expect(ttl.get(INDEX_CONSTITUENTS_DATASET)).toBe(600_000);
     expect(interval.get(BOARD_MEMBERS_DATASET)).toBe(60_000);

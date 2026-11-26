@@ -1121,6 +1121,101 @@ export const EASTMONEY_CSS = `
   line-height: 1.4;
 }
 
+/* ── 详情页「分时」tab ─────────────────────────────────────────────── */
+
+.dsh-invest-eastmoney-trend-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 2px 0;
+}
+
+.dsh-invest-eastmoney-trend-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0;
+}
+
+.dsh-invest-eastmoney-trend-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.dsh-invest-eastmoney-trend-fact dt {
+  color: var(--eastmoney-muted);
+  font-size: 11px;
+}
+
+.dsh-invest-eastmoney-trend-fact dd {
+  margin: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-eastmoney-trend-fact dd.is-up {
+  color: var(--eastmoney-up);
+}
+
+.dsh-invest-eastmoney-trend-fact dd.is-down {
+  color: var(--eastmoney-down);
+}
+
+.dsh-invest-eastmoney-trend {
+  display: block;
+  width: 100%;
+  height: 180px;
+  min-height: 120px;
+}
+
+.dsh-invest-eastmoney-trend.is-up {
+  --eastmoney-tone: var(--eastmoney-up);
+}
+
+.dsh-invest-eastmoney-trend.is-down {
+  --eastmoney-tone: var(--eastmoney-down);
+}
+
+.dsh-invest-eastmoney-trend.is-flat {
+  --eastmoney-tone: var(--eastmoney-soft);
+}
+
+.dsh-invest-eastmoney-trend-area {
+  fill: var(--eastmoney-tone);
+  fill-opacity: 0.12;
+  stroke: none;
+}
+
+.dsh-invest-eastmoney-trend-baseline {
+  stroke: var(--eastmoney-border);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+  vector-effect: non-scaling-stroke;
+}
+
+.dsh-invest-eastmoney-trend-average {
+  fill: none;
+  stroke: var(--eastmoney-muted);
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
+}
+
+.dsh-invest-eastmoney-trend-dot {
+  fill: var(--eastmoney-tone);
+}
+
+.dsh-invest-eastmoney-trend-price {
+  fill: none;
+  stroke: var(--eastmoney-tone);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+
 `;
 
 /**

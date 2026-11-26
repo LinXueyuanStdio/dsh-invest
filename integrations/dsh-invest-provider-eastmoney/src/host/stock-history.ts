@@ -92,7 +92,7 @@ const US_MARKET_OF = new Map<string, number>();
 const US_CACHE_LIMIT = 512;
 
 /** 记一条美股市场号；满了先清最旧的一半（Map 的插入序就是 FIFO）。 */
-function rememberUsMarket(symbol: string, market: number): void {
+export function rememberUsMarketOf(symbol: string, market: number): void {
   if (US_MARKET_OF.size >= US_CACHE_LIMIT) {
     const drop = Math.ceil(US_CACHE_LIMIT / 2);
     let removed = 0;
@@ -102,6 +102,20 @@ function rememberUsMarket(symbol: string, market: number): void {
     }
   }
   US_MARKET_OF.set(symbol, market);
+}
+
+/**
+ * 美股代码的候选市场号；探测成功的那个排第一。
+ *
+ * 分时（`trends2`）与 K 线（`kline/get`）共用这一份探测结果：同一只票在同一个
+ * 进程里只试错一次。
+ * @param symbol - 大写美股代码。
+ * @returns `105/106/107` 的一个排列。
+ */
+export function usMarketCandidates(symbol: string): readonly number[] {
+  const cached = US_MARKET_OF.get(symbol);
+  const codes = MARKETS.us.codes;
+  return cached === undefined ? codes : [cached, ...codes.filter((one) => one !== cached)];
 }
 
 /** 429 / 5xx 不该被当成「换一个市场号再试」——直接抛，让 Router 退避。 */
@@ -181,8 +195,7 @@ export function eastmoneyOverseasHistoryFacet(
       const from = q.from ?? 0;
       const to = q.to ?? Date.now();
 
-      const cached = kind === 'us' ? US_MARKET_OF.get(symbol) : undefined;
-      const codes = cached === undefined ? meta.codes : [cached, ...meta.codes.filter((one) => one !== cached)];
+      const codes = kind === 'us' ? usMarketCandidates(symbol) : meta.codes;
       let lastError: unknown;
       let sawEmpty = false;
       for (const market of codes) {
@@ -212,7 +225,7 @@ export function eastmoneyOverseasHistoryFacet(
           sawEmpty = true;
           continue;
         }
-        if (kind === 'us') rememberUsMarket(symbol, market);
+        if (kind === 'us') rememberUsMarketOf(symbol, market);
         return { bars: parsed.map(toBar) };
       }
       if (sawEmpty) return { bars: [] };
