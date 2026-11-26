@@ -11,13 +11,21 @@ import type { FetchJson } from 'dsh-invest';
 import { DAILY_BASE_URL, DAILY_FALLBACK_URL, KLINE_GATEWAY_URL, MINUTE_BASE_URL } from '../src/shared/descriptor.ts';
 import { resetKlineHostsForTests } from '../src/host/kline-hosts.ts';
 import {
-  tencentAccepts,
+  TencentMinuteUnavailableError,
+  tencentAshareAccepts,
   tencentCatalogFacet,
+  tencentCnIndexAccepts,
   tencentHistoryFacet,
   tencentMarkets,
+  tencentWorldIndexAccepts,
 } from '../src/host/facets.ts';
 import { parseTencent } from '../src/host/parse.ts';
-import { tencentIndexSymbolOf } from '../src/host/symbol.ts';
+import {
+  tencentCnIndexSymbolOf,
+  tencentHkSymbolOf,
+  tencentIndexSymbolOf,
+  tencentWorldIndexSymbolOf,
+} from '../src/host/symbol.ts';
 
 const WINDOW = {
   from: Date.parse('2026-09-20T00:00:00Z'),
@@ -113,10 +121,11 @@ describe('tencent facets', () => {
     expect(tencentMarkets()[0]!.clock?.holidays).toContain('2026-10-01');
   });
 
-  it('accepts 只认 A 股形状', () => {
-    expect(tencentAccepts('600519')).toBe(true);
-    expect(tencentAccepts('sh600519')).toBe(true);
-    expect(tencentAccepts('BTCUSDT')).toBe(false);
+  it('accepts 只认 A 股形状（港股走 tencent.hk）', () => {
+    expect(tencentAshareAccepts('600519')).toBe(true);
+    expect(tencentAshareAccepts('sh600519')).toBe(true);
+    expect(tencentAshareAccepts('hk00700')).toBe(false);
+    expect(tencentAshareAccepts('BTCUSDT')).toBe(false);
   });
 
   it('日线请求带 UTC 日期、qfq、根数,并归一化代码', async () => {
@@ -353,11 +362,20 @@ describe('缺省窗口', () => {
   });
 });
 
-describe('tencent.index 的指数 K 线', () => {
-  it('港股指数保留大小写：hkHSI 走 fqkline，返回 bars', async () => {
-    const { fetchJson, calls } = stub({ code: 0, data: { hkHSI: { qfqday: [['2026-10-20', '1', '1', '1', '1', '100']] } } });
-    const page = await tencentHistoryFacet(DAILY_BASE_URL, MINUTE_BASE_URL, tencentIndexSymbolOf).fetch({
-      series: { venue: 'tencent.index', family: 'stock', symbol: 'hkHSI', timeframe: '1d', adjust: 'qfq' },
+describe('tencent 指数 K 线', () => {
+  it('A 股指数走分钟端点', async () => {
+    const { fetchJson, calls } = stub({ code: 0, data: { sh000001: { m5: [['202610201500', '1', '1', '1', '1', '1', {}, '1']] } } });
+    await tencentHistoryFacet(undefined, undefined, tencentCnIndexSymbolOf, { label: '指数' }).fetch({
+      series: { venue: 'tencent.index', family: 'stock', symbol: 'sh000001', timeframe: '5m', adjust: 'qfq' },
+      limit: 1,
+    }, { fetchJson });
+    expect(calls[0]).toContain('mkline?param=sh000001,m5');
+  });
+
+  it('港美指数保留大小写：hkHSI 走 fqkline，返回 bars', async () => {
+    const { fetchJson, calls } = stub({ code: 0, data: { hkHSI: { day: [['2026-10-20', '1', '1', '1', '1', '100']] } } });
+    const page = await tencentHistoryFacet(undefined, undefined, tencentWorldIndexSymbolOf, { minute: false, label: '全球指数' }).fetch({
+      series: { venue: 'tencent.index.world', family: 'stock', symbol: 'hkHSI', timeframe: '1d', adjust: 'qfq' },
       from: WINDOW.from,
       to: WINDOW.to,
       limit: 1,
@@ -366,10 +384,49 @@ describe('tencent.index 的指数 K 线', () => {
     expect(calls[0]).toContain('param=hkHSI,day,');
   });
 
-  it('A 股指数 sh000001 与美股指数 usINX 都认；个股裸代码不认', async () => {
+  it('指数代码按市场分开：A 股 / 港美 / 合并写法', () => {
+    expect(tencentCnIndexSymbolOf('sh000001')).toBe('sh000001');
+    expect(tencentCnIndexSymbolOf('hkHSI')).toBeUndefined();
+    expect(tencentWorldIndexSymbolOf('hkHSI')).toBe('hkHSI');
+    expect(tencentWorldIndexSymbolOf('usINX')).toBe('usINX');
+    expect(tencentWorldIndexSymbolOf('sh000001')).toBeUndefined();
     expect(tencentIndexSymbolOf('sh000001')).toBe('sh000001');
     expect(tencentIndexSymbolOf('usINX')).toBe('usINX');
     expect(tencentIndexSymbolOf('600519')).toBeUndefined();
     expect(tencentIndexSymbolOf('hk00700')).toBeUndefined();
+    expect(tencentCnIndexAccepts('sh000001')).toBe(true);
+    expect(tencentCnIndexAccepts('hkHSI')).toBe(false);
+    expect(tencentWorldIndexAccepts('hkHSI')).toBe(true);
+    expect(tencentWorldIndexAccepts('sh000001')).toBe(false);
+  });
+});
+
+describe('没有分钟线的市场（港股 / 港美指数）', () => {
+  it('caps 只声明日 / 周 / 月', () => {
+    const hk = tencentHistoryFacet(undefined, undefined, tencentHkSymbolOf, { minute: false });
+    expect(hk.caps.timeframes).toEqual(['1d', '1w', '1M']);
+    const world = tencentHistoryFacet(undefined, undefined, tencentWorldIndexSymbolOf, { minute: false });
+    expect(world.caps.timeframes).toEqual(['1d', '1w', '1M']);
+  });
+
+  it('分钟请求在出站前被拒，并折成 not-covered', async () => {
+    const { fetchJson, calls } = stub(MINUTE_BODY);
+    const facet = tencentHistoryFacet(undefined, undefined, tencentHkSymbolOf, { minute: false, label: '港股' });
+    const error = await facet.fetch({
+      series: { venue: 'tencent.hk', family: 'stock', symbol: 'hk00700', timeframe: '5m', adjust: 'qfq' },
+    }, { fetchJson }).catch((reason: unknown) => reason);
+    expect(error).toBeInstanceOf(TencentMinuteUnavailableError);
+    expect(facet.classifyError?.(error)).toBe('not-covered');
+    expect(calls).toHaveLength(0);
+  });
+
+  it('日线照常走 fqkline（港股代码原样保留）', async () => {
+    const { fetchJson, calls } = stub({ code: 0, data: { hk00700: { day: [['2026-10-20', '335', '344', '344.6', '333', '100']] } } });
+    const page = await tencentHistoryFacet(undefined, undefined, tencentHkSymbolOf, { minute: false, label: '港股' }).fetch({
+      series: { venue: 'tencent.hk', family: 'stock', symbol: 'hk00700', timeframe: '1d', adjust: 'qfq' },
+      limit: 1,
+    }, { fetchJson });
+    expect(page.bars).toHaveLength(1);
+    expect(calls[0]).toContain('param=hk00700,day,');
   });
 });

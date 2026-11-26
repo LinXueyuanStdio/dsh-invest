@@ -105,7 +105,7 @@ describe('QuoteTab', () => {
       .find((one) => one.textContent?.includes('Hang Seng')) as HTMLElement;
     await flush(() => { cell.click(); });
     expect(open).toHaveBeenCalledWith(expect.objectContaining({
-      instrumentId: 'tencent.index:hkHSI',
+      instrumentId: 'tencent.index.world:hkHSI',
       template: 'market:index',
     }));
   });

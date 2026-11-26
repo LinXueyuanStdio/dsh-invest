@@ -23,7 +23,11 @@ import {
   venueSymbolOf,
 } from './catalog.ts';
 import { parseTencent, utcDateOfTime, type TencentAdjust, type TencentMinute, type TencentPeriod } from './parse.ts';
-import { tencentIndexSymbolOf, tencentSymbolOf } from './symbol.ts';
+import {
+  tencentAshareSymbolOf,
+  tencentCnIndexSymbolOf,
+  tencentWorldIndexSymbolOf,
+} from './symbol.ts';
 
 /** Vela 分钟数 → 腾讯的分钟周期。 */
 const MINUTE_PERIODS: Readonly<Record<string, TencentMinute>> = {
@@ -41,22 +45,19 @@ const DAILY_PERIODS: Readonly<Record<string, TencentPeriod>> = {
   '1M': 'month',
 };
 
-/**
- * 造腾讯 venue。
- * @param dailyBaseUrl - 日/周/月 K 线 origin(测试/代理镜像可换)。
- * @param minuteBaseUrl - 分钟 K 线 origin(测试/代理镜像可换)。
- * @param catalogBase - 标的目录 origin(与 K 线不同主机;测试可换)。
- * @returns 可注册进 `ctx.invest` 的 venue。
- */
-
-/** 腾讯 A 股的标的判定；manifest 的符号语法与 `accepts` 共用。 */
-export function tencentAccepts(ticker: string): boolean {
-  return tencentSymbolOf(ticker) !== undefined;
+/** A 股 / 场内基金的标的判定；manifest 的符号语法与 `accepts` 共用。 */
+export function tencentAshareAccepts(ticker: string): boolean {
+  return tencentAshareSymbolOf(ticker) !== undefined;
 }
 
-/** 腾讯指数的标的判定（A 股 / 港股 / 美股指数）。 */
-export function tencentIndexAccepts(ticker: string): boolean {
-  return tencentIndexSymbolOf(ticker) !== undefined;
+/** A 股指数的标的判定。 */
+export function tencentCnIndexAccepts(ticker: string): boolean {
+  return tencentCnIndexSymbolOf(ticker) !== undefined;
+}
+
+/** 港 / 美指数的标的判定。 */
+export function tencentWorldIndexAccepts(ticker: string): boolean {
+  return tencentWorldIndexSymbolOf(ticker) !== undefined;
 }
 
 /**
@@ -68,7 +69,7 @@ export function tencentMarkets(): readonly MarketDecl[] {
     {
       family: 'stock',
       display: { zh: 'A 股', en: 'A-shares' },
-      symbols: { matches: tencentAccepts },
+      symbols: { matches: tencentAshareAccepts },
       clock: {
         timezone: 'Asia/Shanghai',
         sessions: [
@@ -83,7 +84,7 @@ export function tencentMarkets(): readonly MarketDecl[] {
       // 由执行器（tencent / tencent.etf）决定用哪套账本与费用。
       family: 'etf',
       display: { zh: '场内基金', en: 'ETFs' },
-      symbols: { matches: tencentAccepts },
+      symbols: { matches: tencentAshareAccepts },
       clock: {
         timezone: 'Asia/Shanghai',
         sessions: [
@@ -134,21 +135,49 @@ function toBar(bar: FeedBar): Bar {
 }
 
 /**
+ * 请求了上游不提供的分钟周期（港股 / 港美指数）。
+ *
+ * 核心按 `caps.timeframes` 先挡一层，这里是防直连切面的兜底；折成
+ * `not-covered` 而不是 `upstream-error`，否则会被当成可重试的故障。
+ */
+export class TencentMinuteUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'TencentMinuteUnavailableError';
+  }
+}
+
+/** 历史切面的能力开关。 */
+export interface TencentHistoryOptions {
+  /** 是否声明分钟周期；`mkline` 只认沪深代码，港股与港美指数为 false。 */
+  readonly minute?: boolean;
+  /** 错误文案里的品种名。 */
+  readonly label?: string;
+}
+
+/**
  * 历史 K 线切面。
  *
  * 分钟端点只给最近 N 根（没有 from/to），这是上游限制：窗口仍按 `from/to` 过滤
  * 一次，能拿到的部分给出诚实结果；日/周/月的 URL 带真实日期区间。
  * @param dailyBaseUrl - 日/周/月 K 线 origin（测试/代理镜像可换）。
  * @param minuteBaseUrl - 分钟 K 线 origin（测试/代理镜像可换）。
- * @returns 日/周/月与分钟的统一读取面。
+ * @param symbolOf - 标的归一化；缺省 A 股 / 场内基金。
+ * @param options - 分钟开关与文案里的品种名。
+ * @returns 日/周/月与（可选的）分钟的统一读取面。
  */
 export function tencentHistoryFacet(
   dailyBaseUrl: string = DAILY_BASE_URL,
   minuteBaseUrl: string = MINUTE_BASE_URL,
-  symbolOf: (raw: string) => string | undefined = tencentSymbolOf,
+  symbolOf: (raw: string) => string | undefined = tencentAshareSymbolOf,
+  options: TencentHistoryOptions = {},
 ): HistoryFacet {
+  const minuteEnabled = options.minute !== false;
+  const label = options.label ?? 'A 股';
   const caps: HistoryCaps = {
-    timeframes: ['1m', '5m', '15m', '30m', '60m', '1d', '1w', '1M'],
+    timeframes: minuteEnabled
+      ? ['1m', '5m', '15m', '30m', '60m', '1d', '1w', '1M']
+      : ['1d', '1w', '1M'],
     pageSize: MAX_LIMIT,
     // `qfq` 放第一：核心按「有 none 就先取 none，否则取第 0 个」挑默认值
     // （`host/invest/project.ts`），所以顺序决定图表默认画哪种价。
@@ -159,7 +188,7 @@ export function tencentHistoryFacet(
     caps,
     async fetch(q, port) {
       const symbol = symbolOf(q.series.symbol);
-      if (symbol === undefined) throw new Error(`${q.series.symbol} 不是 ${symbolOf === tencentIndexSymbolOf ? '指数' : 'A 股'}代码。`);
+      if (symbol === undefined) throw new Error(`${q.series.symbol} 不是 ${label}代码。`);
       const timeframe = q.series.timeframe;
       const limit = q.limit ?? MAX_LIMIT;
       const from = q.from ?? 0;
@@ -172,6 +201,9 @@ export function tencentHistoryFacet(
       // 分钟线没有复权参数（上游给的就是不复权价），所以只有日线分支换解析口径。
       let parsed: FeedBar[];
       if (minute !== undefined) {
+        if (!minuteEnabled) {
+          throw new TencentMinuteUnavailableError(`${label}没有分钟 K 线（腾讯 mkline 只支持沪深代码）。`);
+        }
         response = await fetchWithHostFallback(port.fetchJson, minuteBaseUrl, 'minute',
           (host) => `${host}/appstock/app/kline/mkline?param=${symbol},${minute},,${limit}`);
         if (response.status < 200 || response.status >= 300) {
@@ -200,6 +232,9 @@ export function tencentHistoryFacet(
       const sliced = inside.length > limit ? inside.slice(inside.length - limit) : inside;
       return { bars: sliced.map(toBar) };
     },
-    classifyError: classifyTencentError,
+    classifyError(error) {
+      if (error instanceof TencentMinuteUnavailableError) return 'not-covered';
+      return classifyTencentError(error);
+    },
   };
 }

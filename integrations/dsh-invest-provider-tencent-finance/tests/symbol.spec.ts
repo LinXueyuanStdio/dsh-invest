@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { tencentSymbolOf } from '../src/host/symbol.ts';
+import { tencentAshareSymbolOf, tencentHkSymbolOf, tencentSymbolOf } from '../src/host/symbol.ts';
 
 describe('tencentSymbolOf', () => {
   it.each([
@@ -48,5 +48,20 @@ describe('tencentSymbolOf', () => {
     expect(tencentSymbolOf('hk00700')).toBe('hk00700');
     expect(tencentSymbolOf('HK00700')).toBe('hk00700');
     expect(tencentSymbolOf('hk700')).toBeUndefined();
+  });
+});
+
+describe('按市场拆分的代码', () => {
+  it('A 股归一化排除港股', () => {
+    expect(tencentAshareSymbolOf('600519')).toBe('sh600519');
+    expect(tencentAshareSymbolOf('sh000001')).toBe('sh000001');
+    expect(tencentAshareSymbolOf('hk00700')).toBeUndefined();
+  });
+
+  it('港股只认 hk + 5 位', () => {
+    expect(tencentHkSymbolOf('hk00700')).toBe('hk00700');
+    expect(tencentHkSymbolOf('HK09988')).toBe('hk09988');
+    expect(tencentHkSymbolOf('600519')).toBeUndefined();
+    expect(tencentHkSymbolOf('hk700')).toBeUndefined();
   });
 });

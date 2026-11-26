@@ -23,7 +23,7 @@ export const GLOBAL_INDEX_TICKER: Partial<Record<GlobalAssetId, string>> = {
 };
 
 /**
- * 全球指数 → 腾讯指数代码（`tencent.index` venue）。
+ * 全球指数 → 腾讯指数代码（`tencent.index.world` venue）。
  *
  * 腾讯 fqkline 实测有 K 线的六个指数；日经/富时/DAX/CAC 没有，改走东财的
  * `eastmoney.world`（`100.<CODE>`），两组合起来九个都有图。
@@ -69,7 +69,7 @@ const GLOBAL_INDEX_OF_EASTMONEY: Readonly<Record<string, string>> = Object.fromE
  */
 export function worldIndexTargetOf(id: string): { instrumentId: string; template: string } {
   const tencent = TENCENT_GLOBAL_INDEX[id];
-  if (tencent !== undefined) return { instrumentId: `tencent.index:${tencent}`, template: 'market:index' };
+  if (tencent !== undefined) return { instrumentId: `tencent.index.world:${tencent}`, template: 'market:index' };
   const eastmoney = EASTMONEY_WORLD_INDEX[id];
   if (eastmoney !== undefined) return { instrumentId: `eastmoney.world:${eastmoney}`, template: 'market:index' };
   return { instrumentId: `sina:world-indices:${id}`, template: 'market:quote' };
@@ -78,9 +78,10 @@ export function worldIndexTargetOf(id: string): { instrumentId: string; template
 /**
  * 详情 target → 全球指数 id。
  *
- * 认三种写法：`sina:world-indices:<id>`（quote-only 页）、`tencent.index:<CODE>`
- * 与 `eastmoney.world:<CODE>`（有 K 线的指数页）。后两者的代码经反表回到
- * `hsi` / `nikkei` 这类 id，让报价 tab 继续读 `sina:world-indices` 的同一行。
+ * 认四种写法：`sina:world-indices:<id>`（quote-only 页）、`tencent.index.world:<CODE>`、
+ * 旧写法 `tencent.index:<CODE>` 与 `eastmoney.world:<CODE>`（有 K 线的指数页）。
+ * 后三者的代码经反表回到 `hsi` / `nikkei` 这类 id，让报价 tab 继续读
+ * `sina:world-indices` 的同一行。
  * @param instrumentId - `venue:ticker`。
  * @returns 全球指数 id；不是全球指数时 undefined。
  */
@@ -88,7 +89,7 @@ export function worldIndexIdOf(instrumentId: string): string | undefined {
   const text = instrumentId.trim();
   const direct = /^sina:world-indices:([a-z0-9-]+)$/i.exec(text);
   if (direct?.[1] !== undefined) return direct[1];
-  const tencent = /^tencent\.index:([A-Za-z0-9.]+)$/.exec(text);
+  const tencent = /^tencent\.index(?:\.world)?:([A-Za-z0-9.]+)$/.exec(text);
   if (tencent?.[1] !== undefined) return GLOBAL_INDEX_OF_TENCENT[tencent[1].toUpperCase()];
   const eastmoney = /^eastmoney\.world:([A-Za-z0-9.]+)$/.exec(text);
   if (eastmoney?.[1] !== undefined) return GLOBAL_INDEX_OF_EASTMONEY[eastmoney[1].toUpperCase()];

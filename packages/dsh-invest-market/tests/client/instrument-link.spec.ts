@@ -21,12 +21,17 @@ describe('worldIndexIdOf', () => {
     expect(worldIndexIdOf('sina:world-indices:nikkei')).toBe('nikkei');
   });
 
-  it('tencent.index:<CODE> 经反表回到全球指数 id', () => {
+  it('tencent.index.world:<CODE> 经反表回到全球指数 id', () => {
+    expect(worldIndexIdOf('tencent.index.world:hkHSI')).toBe('hsi');
+    expect(worldIndexIdOf('tencent.index.world:hkHSCEI')).toBe('hscei');
+    expect(worldIndexIdOf('tencent.index.world:usINX')).toBe('sp500');
+    expect(worldIndexIdOf('tencent.index.world:usIXIC')).toBe('nasdaq');
+    expect(worldIndexIdOf('tencent.index.world:usDJI')).toBe('dji');
+  });
+
+  it('旧写法 tencent.index:<CODE> 仍能反查（已存图表里的 id）', () => {
     expect(worldIndexIdOf('tencent.index:hkHSI')).toBe('hsi');
-    expect(worldIndexIdOf('tencent.index:hkHSCEI')).toBe('hscei');
     expect(worldIndexIdOf('tencent.index:usINX')).toBe('sp500');
-    expect(worldIndexIdOf('tencent.index:usIXIC')).toBe('nasdaq');
-    expect(worldIndexIdOf('tencent.index:usDJI')).toBe('dji');
   });
 
   it('eastmoney.world:<CODE> 经反表回到全球指数 id', () => {
@@ -37,7 +42,7 @@ describe('worldIndexIdOf', () => {
   });
 
   it('世界指数 target：腾讯六个 + 东财四个都走有图模板', () => {
-    expect(worldIndexTargetOf('hsi')).toEqual({ instrumentId: 'tencent.index:hkHSI', template: 'market:index' });
+    expect(worldIndexTargetOf('hsi')).toEqual({ instrumentId: 'tencent.index.world:hkHSI', template: 'market:index' });
     expect(worldIndexTargetOf('nikkei')).toEqual({ instrumentId: 'eastmoney.world:N225', template: 'market:index' });
     expect(worldIndexTargetOf('dax')).toEqual({ instrumentId: 'eastmoney.world:GDAXI', template: 'market:index' });
     expect(worldIndexTargetOf('unknown')).toEqual({ instrumentId: 'sina:world-indices:unknown', template: 'market:quote' });
@@ -46,7 +51,7 @@ describe('worldIndexIdOf', () => {
   it('其它 venue 不是全球指数', () => {
     expect(worldIndexIdOf('sina:hk:00700')).toBeUndefined();
     expect(worldIndexIdOf('eastmoney.index:000001')).toBeUndefined();
-    expect(worldIndexIdOf('tencent.index:jpN225')).toBeUndefined();
+    expect(worldIndexIdOf('tencent.index.world:jpN225')).toBeUndefined();
   });
 });
 

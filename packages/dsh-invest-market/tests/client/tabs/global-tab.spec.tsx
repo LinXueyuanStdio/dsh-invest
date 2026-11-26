@@ -156,7 +156,7 @@ describe('GlobalTab', () => {
     const hsi = mounted.query('[data-quote-id="hsi"]') as HTMLElement;
     await flush(() => { hsi.click(); });
     expect(open).toHaveBeenLastCalledWith(expect.objectContaining({
-      instrumentId: 'tencent.index:hkHSI',
+      instrumentId: 'tencent.index.world:hkHSI',
       template: 'market:index',
       name: 'Hang Seng',
     }));
