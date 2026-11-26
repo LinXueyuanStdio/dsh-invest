@@ -6,7 +6,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { closeSettings, openExchangeTab, openTradingAccounts } from '../trading/helpers.ts';
+import { closeSettings, openExchangeTab, openTradingAccounts } from '../../trading/helpers.ts';
 
 test.describe('CCXT 交易所 Key', () => {
   test('gate 探针成功并派生账户/数据源卡', async ({ page }, testInfo) => {

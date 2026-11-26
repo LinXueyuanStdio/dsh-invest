@@ -8,7 +8,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { dismissStartupGates, openChartTabs, isBarsUrl } from '../charts/helpers.ts';
+import { dismissStartupGates, openChartTabs, isBarsUrl } from '../../charts/helpers.ts';
 
 const CASES = [
   { id: 'gate', label: 'Gate', host: 'GATE', fixture: 'gate-real-chart.json' },
@@ -26,7 +26,7 @@ test.describe('真实 ccxt 公网图表', () => {
       // 真实 ccxt 的发现是异步的(104 个构造函数);等 provider 注册完再导入。
       await page.waitForTimeout(8_000);
 
-      const document = JSON.parse(await readFile(join(process.cwd(), 'e2e', 'ccxt', 'fixtures', item.fixture), 'utf8'));
+      const document = JSON.parse(await readFile(join(process.cwd(), 'e2e', 'providers', 'ccxt', 'fixtures', item.fixture), 'utf8'));
       const created = await page.evaluate(async (doc) => {
         const response = await fetch('/dsh-invest/charts', {
           method: 'POST',

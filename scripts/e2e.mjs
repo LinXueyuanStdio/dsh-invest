@@ -514,7 +514,7 @@ async function main() {
     }
     if ((process.env.LONGBRIDGE_OAUTH_TOKEN ?? '') === ''
       && (process.env.LONGBRIDGE_ACCESS_TOKEN ?? '') === '') {
-      console.warn('[e2e] 没有 LONGBRIDGE_OAUTH_TOKEN / LONGBRIDGE_ACCESS_TOKEN:e2e/longbridge 的故事会失败');
+      console.warn('[e2e] 没有 LONGBRIDGE_OAUTH_TOKEN / LONGBRIDGE_ACCESS_TOKEN:e2e/providers/longbridge 的故事会失败');
     }
     dsh = startDsh({ home, workspace, pnpmDir });
     const appUrl = await dsh.url;

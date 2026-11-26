@@ -8,11 +8,11 @@
  * 行为轨迹：设置 → 交易所连接 → 选 longbridge → 填凭据 → 探针 → 派生一张账户卡
  * → 关闭设置 → 交易账户页看到受管账户 → `/trading/portfolios` 读到现金/权益。
  *
- * @module e2e/longbridge/02-account
+ * @module e2e/providers/longbridge/02-account
  */
 
 import { expect, test } from '@playwright/test';
-import { closeSettings, openExchangeTab, openTradingAccounts } from '../trading/helpers.ts';
+import { closeSettings, openExchangeTab, openTradingAccounts } from '../../trading/helpers.ts';
 
 /** OAuth 优先;否则用 Legacy 三项。 */
 function credentials(): { clientId: string; secret: string; token: string } | undefined {

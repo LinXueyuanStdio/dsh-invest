@@ -6,8 +6,8 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { appUrl, openWatchlist, rowOf, surface } from '../watchlist/helpers.ts';
-import { isBarsUrl } from '../charts/helpers.ts';
+import { appUrl, openWatchlist, rowOf, surface } from '../../watchlist/helpers.ts';
+import { isBarsUrl } from '../../charts/helpers.ts';
 
 test.describe('CCXT 自选', () => {
   test('gate:BTC/USDT 出现在自选并可打开 GATE 图表', async ({ page }, testInfo) => {

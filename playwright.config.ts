@@ -14,8 +14,9 @@ export default defineConfig({
   timeout: 180_000,
   expect: { timeout: 15_000 },
   /*
-   * CCXT 故事会建交易所连接/账户/策略并留在共享工作区;它们必须**最后**跑,
-   * 否则后面依赖「干净工作区」的故事(US-4/US-5)会看到残留卡片。
+   * ccxt / longbridge 套件挂在 e2e/providers/ 下，各有自己的 project：它们要按套件
+   * 单独跑（CI 用 `--project` 收窄），ccxt 还必须**最后**跑 —— 它会建交易所连接/账户/
+   * 策略并留在共享工作区，后面依赖「干净工作区」的故事会看到残留卡片。
    */
   projects: [
     /*
@@ -26,8 +27,9 @@ export default defineConfig({
     { name: 'stock-detail', testMatch: 'stock-detail/**/*.spec.ts', testIgnore: '**/10-etf.spec.ts' },
     { name: 'stock-etf', testMatch: '**/10-etf.spec.ts' },
     { name: 'download', testMatch: 'download-historical-data/**/*.spec.ts' },
-    { name: 'main', testIgnore: ['ccxt/**', 'stream/**', 'stock-detail/**', 'download-historical-data/**'] },
-    { name: 'ccxt', testMatch: 'ccxt/**/*.spec.ts' },
+    { name: 'main', testIgnore: ['providers/ccxt/**', 'providers/longbridge/**', 'stream/**', 'stock-detail/**', 'download-historical-data/**'] },
+    { name: 'longbridge', testMatch: 'providers/longbridge/**/*.spec.ts' },
+    { name: 'ccxt', testMatch: 'providers/ccxt/**/*.spec.ts' },
   ],
   reporter: [
     ['list'],

@@ -7,7 +7,7 @@
 
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { dismissStartupGates, openChartTabs, openMenu, isBarsUrl } from '../charts/helpers.ts';
+import { dismissStartupGates, openChartTabs, openMenu, isBarsUrl } from '../../charts/helpers.ts';
 
 test.describe('CCXT 长尾源图表', () => {
   test('导入 GATE 图表并画出 K 线', async ({ page }, testInfo) => {
@@ -17,7 +17,7 @@ test.describe('CCXT 长尾源图表', () => {
     const importDialog = page.locator('.dsh-invest-charts-import');
     await expect(importDialog).toBeVisible();
     await importDialog.locator('.dsh-invest-charts-import-input').setInputFiles(
-      join(process.cwd(), 'e2e', 'ccxt', 'fixtures', 'gate-chart.json'),
+      join(process.cwd(), 'e2e', 'providers', 'ccxt', 'fixtures', 'gate-chart.json'),
     );
     await expect(importDialog).toContainText('ccxt gate chart', { timeout: 15_000 });
     const barsResponse = page.waitForResponse(
