@@ -25,7 +25,7 @@ import type { DatasetProvider } from '../../../../src/shared/invest/dataset.ts';
 import type { ClientFrame, HostFrame } from '../../../../src/shared/mux/wire.ts';
 
 const V1 = z.object({ items: z.array(z.object({ name: z.string() })) });
-const V2 = z.object({ items: z.array(z.object({ name: z.string(), turnover: z.number() })) });
+const Log = z.object({ items: z.array(z.object({ name: z.string(), turnover: z.number() })) });
 
 /** 声明两版、带 project 的 fixture provider（与 `kinds/dataset.spec.ts` 同一份形状）。 */
 function versioned(read = vi.fn(async () => ({ items: [{ name: 'a', turnover: 7 }] }))): DatasetProvider {
@@ -33,7 +33,7 @@ function versioned(read = vi.fn(async () => ({ items: [{ name: 'a', turnover: 7 
     id: 'fixture:hot',
     title: { zh: '热榜', en: 'Hot list' },
     current: 2,
-    versions: { 1: { schema: V1 }, 2: { schema: V2 } },
+    versions: { 1: { schema: V1 }, 2: { schema: Log } },
     project: (data, to) => to === 1
       ? { items: (data as { items: Array<{ name: string; turnover: number }> }).items.map(({ turnover, ...rest }) => rest) }
       : data,

@@ -23,6 +23,8 @@ export interface BrokerPlan {
   open(sink: MuxSink): Promise<MuxHandle>;
   /** 这一条订阅要的载荷版本（dataset）；同一身份的不同版本各投影一次。 */
   readonly version?: number;
+  /** 这一条订阅的投递语义；缺省沿用 handle/kind。 */
+  readonly delivery?: 'latest' | 'journal';
   /**
    * 把这一条订阅的载荷投影成它要的版本（dataset 用）。
    * 抛错 = 这条订阅的载荷不合法，只坏它自己。
@@ -39,12 +41,15 @@ interface Ref {
   readonly project?: (payload: unknown) => unknown;
 }
 
+/** 一帧的附加信息；与 `MuxSink.push` 的 meta 同形。 */
+type FrameMeta = NonNullable<Parameters<MuxSink['push']>[1]>;
+
 /** 一份共享的上游。 */
 interface Entry {
   readonly identity: string;
   readonly refs: Map<number, Ref>;
   handle?: MuxHandle;
-  last?: { readonly payload: unknown; readonly asOf?: number };
+  last?: { readonly payload: unknown; readonly meta?: FrameMeta };
   status?: 'live' | 'retrying' | 'down';
   cancelGrace?: () => void;
   cancelLastTtl?: () => void;
@@ -104,7 +109,7 @@ export function createMuxBroker(options: MuxBrokerOptions): MuxBroker {
   let disposed = false;
 
   /** 把一帧投给一条订阅者：投影失败只坏它自己。 */
-  function deliver(ref: Ref, payload: unknown, meta?: { readonly asOf?: number; readonly replay?: true }): void {
+  function deliver(ref: Ref, payload: unknown, meta?: FrameMeta): void {
     let value = payload;
     if (ref.project !== undefined) {
       try {
@@ -126,15 +131,17 @@ export function createMuxBroker(options: MuxBrokerOptions): MuxBroker {
   function sinkOf(entry: Entry): MuxSink {
     return {
       push(payload, meta) {
-        entry.last = { payload, ...(meta?.asOf === undefined ? {} : { asOf: meta.asOf }) };
+        // `replay` 只在迟到者补发时临时加，不能进 last。
+        entry.last = {
+          payload,
+          ...(meta === undefined ? {} : { meta: { ...meta, replay: undefined } }),
+        };
         entry.cancelLastTtl?.();
         entry.cancelLastTtl = schedule(() => {
           entry.cancelLastTtl = undefined;
           entry.last = undefined;
         }, lastTtlMs);
-        for (const ref of entry.refs.values()) {
-          deliver(ref, payload, meta?.asOf === undefined ? undefined : { asOf: meta.asOf });
-        }
+        for (const ref of entry.refs.values()) deliver(ref, payload, meta);
         return true;
       },
       status(state) {
@@ -221,10 +228,7 @@ export function createMuxBroker(options: MuxBrokerOptions): MuxBroker {
       entry.handle = handle;
       // 迟到者先拿最后一帧（标 replay），再进入正常投递。
       if (entry.last !== undefined) {
-        deliver(ref, entry.last.payload, {
-          ...(entry.last.asOf === undefined ? {} : { asOf: entry.last.asOf }),
-          replay: true,
-        });
+        deliver(ref, entry.last.payload, { ...(entry.last.meta ?? {}), replay: true });
       }
       if (entry.status !== undefined) request.sink.status(entry.status);
 
@@ -243,6 +247,7 @@ export function createMuxBroker(options: MuxBrokerOptions): MuxBroker {
         },
         ...(handle.refresh === undefined ? {} : { refresh: () => { handle.refresh?.(); } }),
         ...(handle.mode === undefined ? {} : { mode: handle.mode }),
+        ...((plan.delivery ?? handle.delivery) === undefined ? {} : { delivery: plan.delivery ?? handle.delivery }),
         ...((plan.version ?? handle.version) === undefined ? {} : { version: plan.version ?? handle.version }),
         ...(handle.intervalMs === undefined ? {} : { intervalMs: handle.intervalMs }),
       };

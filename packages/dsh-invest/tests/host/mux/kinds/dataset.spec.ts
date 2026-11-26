@@ -58,7 +58,7 @@ function fakeHub(): {
 
 /** v2 比 v1 多一个 turnover。 */
 const V1 = z.object({ items: z.array(z.object({ name: z.string() })) });
-const V2 = z.object({ items: z.array(z.object({ name: z.string(), turnover: z.number() })) });
+const Log = z.object({ items: z.array(z.object({ name: z.string(), turnover: z.number() })) });
 
 /** 一个声明了两版的 provider。 */
 function provider(overrides: Partial<DatasetProvider> = {}): DatasetProvider {
@@ -66,7 +66,7 @@ function provider(overrides: Partial<DatasetProvider> = {}): DatasetProvider {
     id: 'x:hot',
     title: { zh: '热榜', en: 'Hot list' },
     current: 2,
-    versions: { 1: { schema: V1 }, 2: { schema: V2 } },
+    versions: { 1: { schema: V1 }, 2: { schema: Log } },
     project: (data, to) => to === 1
       ? { items: (data as { items: Array<{ name: string; turnover: number }> }).items.map(({ turnover, ...rest }) => rest) }
       : data,
@@ -192,7 +192,7 @@ describe('注册期版本校验与目录', () => {
     registry.provide(provider({
       versions: {
         1: { schema: V1, columns: [{ key: 'name', label: { zh: '名称', en: 'Name' }, type: 'string' }] },
-        2: { schema: V2 },
+        2: { schema: Log },
       },
     }));
     registry.provide({ id: 'x:plain', title: { zh: '普通', en: 'Plain' }, read: async () => ({}) });

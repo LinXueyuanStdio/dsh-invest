@@ -136,6 +136,7 @@ export function createDatasetPlanner(options: DatasetPlannerOptions): MuxPlanner
     return {
       identity,
       version: served,
+      delivery: provider.delivery === 'journal' ? 'journal' : 'latest',
       ...(served === current
         ? {}
         : {
