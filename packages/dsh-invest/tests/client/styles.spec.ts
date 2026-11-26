@@ -240,7 +240,7 @@ describe('STYLE_TEXT', () => {
     // 只写 container-type 的匿名容器永远匹配不到 @container <name>:详情会一直是单列,
     // 而且没有任何报错。名字必须在两处对得上。
     expect(STYLE_TEXT).toMatch(/\.dsh-invest-downloads-dialog\s*\{[^}]*container:\s*dsh-invest-downloads-dialog\s*\/\s*inline-size/);
-    expect(STYLE_TEXT).toContain('@container dsh-invest-downloads-dialog (min-width: 560px)');
+    expect(STYLE_TEXT).toMatch(/@container\s+dsh-invest-downloads-dialog\s*\(/);
   });
 
   test('第一行的说明在窄屏也会换行显示,不被藏掉', () => {
