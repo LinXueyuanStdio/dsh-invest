@@ -34,8 +34,9 @@ it('folds defined, armed, fired, rebased and closed', () => {
   expect(state.definition).toEqual({ kind: 'market.watch', params: {} });
   expect(state.fired.map((fire) => fire.fireId)).toEqual(['tf_a']);
   expect(state.generation).toBe(1);
-  expect(state.closed).toBe(true);
-  expect(state.armed).toBe(false);
+  // closed 只收口那一次 fired，不把触发器本身关掉。
+  expect(state.closed).toBe(false);
+  expect(state.armed).toBe(true);
 });
 
 it('suppresses a disarmed, cooling or over-budget trigger', () => {
