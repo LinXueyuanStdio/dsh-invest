@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { openVelaPanel } from '../support/vela-panels.ts';
 import { seedChartSymbol } from '../stock-detail/helpers.ts';
 import { createPaperRun, openChart, unique } from './helpers.ts';
 
@@ -49,13 +50,9 @@ async function blur(page: Page): Promise<void> {
 
 /** 打开（或复用）Vela 的订单侧栏，返回面板根节点。 */
 async function openOrderPanel(page: Page): Promise<Locator> {
+  await openVelaPanel(page, 'dsh-invest-orders');
   const panel = page.locator('.dsh-invest-order');
-  const toggle = page.locator('.vela-widget-panel-dsh-invest-orders');
-  await expect(toggle).toBeVisible({ timeout: 20_000 });
-  if (!(await panel.isVisible().catch(() => false))) {
-    await toggle.click();
-    await expect(panel).toBeVisible({ timeout: 20_000 });
-  }
+  await expect(panel).toBeVisible({ timeout: 20_000 });
   return panel;
 }
 

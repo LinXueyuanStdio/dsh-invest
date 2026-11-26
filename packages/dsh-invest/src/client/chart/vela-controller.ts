@@ -455,6 +455,8 @@ export function createVelaController(
   /** 窄档「更多」按钮;和画线工具一样,挂载时注册、销毁时撤。 */
   let moreActionId: string | undefined;
   let disposeMore: (() => void) | undefined;
+  /** `data-layout` 观察者:手机↔桌面切换后重投影一次顶栏(动作带 `when` 门)。 */
+  let layoutObserver: MutationObserver | undefined;
   /** 顶栏按钮所在的容器;只用于回写按下态。 */
   let root: HTMLElement | undefined;
 
@@ -904,6 +906,16 @@ export function createVelaController(
        * 回调在 workspace 还没建好时也不会触发(订阅在构造之后才登记)。
        */
       unsubscribeColorScheme = subscribeColorScheme(() => { workspace?.setTheme(themeOf(currentTheme)); });
+      /*
+       * 「更多」在手机档不注册(`when` 让位给 Vela 自己的抽屉),而 Vela 切换尺寸档时
+       * **不会**重投影顶栏动作 —— 从手机档回到桌面档会少一个按钮。这里盯 `data-layout`,
+       * 变了就让 Vela 重新投影一次。
+       */
+      try {
+        const hostEl = workspace.context().host;
+        layoutObserver = new MutationObserver(() => { workspace?.refreshActions(); });
+        layoutObserver.observe(hostEl, { attributes: true, attributeFilter: ['data-layout'] });
+      } catch { /* 旧宿主没有 context() 时不影响挂载 */ }
       // 单图/多图都以 active cell 为端口的作用对象;`c1` 只是首个槽位的名字。
       cell = workspace.active ?? workspace.cell(CELL_ID)!;
       /*
@@ -1259,6 +1271,8 @@ export function createVelaController(
       disposeMore?.();
       disposeMore = undefined;
       moreActionId = undefined;
+      layoutObserver?.disconnect();
+      layoutObserver = undefined;
       root = undefined;
       unsubscribeColorScheme?.();
       unsubscribeColorScheme = undefined;

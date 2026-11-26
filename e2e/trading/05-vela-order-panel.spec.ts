@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openVelaPanel } from '../support/vela-panels.ts';
 import { seedChartSymbol } from '../stock-detail/helpers.ts';
 import { createPaperRun, openChart, unique } from './helpers.ts';
 
@@ -14,10 +15,8 @@ import { createPaperRun, openChart, unique } from './helpers.ts';
  */
 test('Vela 侧栏下单面板:空态、连账户、随手单提交', async ({ page }, testInfo) => {
   await openChart(page);
-  const toggle = page.locator('.vela-widget-panel-dsh-invest-orders');
-  await expect(toggle).toBeVisible({ timeout: 20_000 });
+  await openVelaPanel(page, 'dsh-invest-orders');
   const panel = page.locator('.dsh-invest-order');
-  if (!(await panel.isVisible().catch(() => false))) await toggle.click();
   await expect(panel).toBeVisible({ timeout: 20_000 });
   await page.waitForTimeout(1_500);
   await page.screenshot({ path: testInfo.outputPath('order-panel-empty.png'), fullPage: true });
@@ -40,7 +39,7 @@ test('Vela 侧栏下单面板:空态、连账户、随手单提交', async ({ pa
 
   const accountId = await createPaperRun(page, unique('E2E Vela Order'));
   await seedChartSymbol(page, 'BINANCE:BTCUSDT');
-  if (!(await panel.isVisible().catch(() => false))) await toggle.click();
+  await openVelaPanel(page, 'dsh-invest-orders');
   await panel.getByTestId('order-panel-refresh').click();
   // 只有一个账户时,面板把它显示在副标题里,没有下拉可切;多账户才出现下拉。
   if (await accountSelect.isVisible().catch(() => false)) {

@@ -12,6 +12,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { dismissStartupGates, openChartTabs } from '../charts/helpers.ts';
+import { closeVelaPanel, openVelaPanel } from '../support/vela-panels.ts';
 
 /** 当前故事的工作区（runner 注入）。 */
 export function workspace(): string {
@@ -102,11 +103,7 @@ async function seedByPicker(page: Page, ticker: string): Promise<void> {
 
 /** 如果详情面板已经开着，先关掉：避免 seed/reload 时替旧标的打一次请求。 */
 export async function closeDetail(page: Page): Promise<void> {
-  const panel = page.locator('[data-testid="stock-detail-panel"]');
-  if (!(await panel.isVisible().catch(() => false))) return;
-  const button = page.locator('button.vela-widget-panel-dsh-invest-stock-detail').first();
-  if (await button.count() > 0) await button.click();
-  await expect(panel).toBeHidden({ timeout: 10_000 });
+  await closeVelaPanel(page, 'dsh-invest-stock-detail');
 }
 
 /**
@@ -149,10 +146,8 @@ export async function openDetail(page: Page): Promise<Locator> {
   const panel = page.locator('[data-testid="stock-detail-panel"]');
   if (await panel.isVisible().catch(() => false)) return panel;
 
-  const button = page.locator('button.vela-widget-panel-dsh-invest-stock-detail').first();
-  if (await button.count() > 0) await button.click();
-  else await page.getByRole('button', { name: /标的详情|Details/ }).first().click();
-
+  // 宽档点顶栏开关;窄档（默认右侧栏）在「更多」菜单里。
+  await openVelaPanel(page, 'dsh-invest-stock-detail');
   await expect(panel).toBeVisible({ timeout: 20_000 });
   return panel;
 }

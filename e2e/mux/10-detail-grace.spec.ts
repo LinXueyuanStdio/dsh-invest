@@ -10,6 +10,7 @@
  */
 
 import { expect, test } from '@playwright/test';
+import { openVelaPanel } from '../support/vela-panels.ts';
 import { openChart } from '../trading/helpers.ts';
 import { appUrl, dismissOnboarding, openPanel } from './helpers.ts';
 import { passStartupGates } from '../watchlist/helpers.ts';
@@ -69,13 +70,10 @@ test.describe('US-MUX-10 详情切标宽限命中 last', () => {
     await dismissOnboarding(page);
 
     /*
-     * 打开详情面板。**用元素 click 而不是 Playwright 的命中测试**：右侧栏的 tab body
-     * 盖在 Vela 的 widget 按钮上（`data-sidebar-right-tab` 拦截指针事件），
-     * 那是版式叠层，不是这条故事要测的东西。
+     * 打开详情面板。窄档的面板开关在「更多」菜单里；命中测试偶尔被侧栏的 tab body
+     * 盖住（`data-sidebar-right-tab`），helper 里对此有 evaluate 兜底。
      */
-    const toggle = page.locator('button.vela-widget-panel-dsh-invest-stock-detail').first();
-    await expect(toggle).toBeVisible({ timeout: 20_000 });
-    await toggle.evaluate((node) => { (node as HTMLElement).click(); });
+    await openVelaPanel(page, 'dsh-invest-stock-detail');
     await expect(page.locator('[data-testid="stock-detail-panel"]')).toBeVisible({ timeout: 20_000 });
     await expect.poll(async () => (await health(page))?.logical ?? 0, { timeout: 45_000 }).toBeGreaterThanOrEqual(1);
 
