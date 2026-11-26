@@ -298,6 +298,8 @@ export function createExecutorSessionHost(
   const active = new Set<string>();
   /** 同一会话的 fire/rebase 串行，避免两次 fire 读到同一份旧状态。 */
   const triggerChains = new Map<string, Promise<void>>();
+  /** market.watch 的跨 bar 基线；只在内存里，重启后第一次 bar 只播种。 */
+  const watchCloses = new Map<string, number>();
   const warn = options.warn ?? (() => undefined);
   const service = createExecutorSessionService({
     persistence: options.persistence,
@@ -518,6 +520,51 @@ export function createExecutorSessionHost(
       } catch (error) {
         warn(`[dsh-invest] order recovery failed for ${handle.id}:${describeError(error)}`);
       }
+    }
+  }
+
+  /**
+   * market.watch 的最小求值：price-cross 穿过 level 才 fire（同一根 bar 不重复）。
+   * 没有跨 bar 基线时只播种，所以重启后的第一根不会误触发。
+   */
+  async function evaluateWatch(executorSessionId: string, bar: { venue: string; instrument: string; timeframe: string; close: number; high: number; low: number; time: number }): Promise<void> {
+    const handle = await service.open(executorSessionId);
+    if (handle === undefined) return;
+    const key = `${executorSessionId}\u0000${bar.venue}\u0000${bar.instrument}\u0000${bar.timeframe}`;
+    const previous = watchCloses.get(key);
+    watchCloses.set(key, bar.close);
+    if (previous === undefined) return;
+    const events: ExecutorEvent[] = [];
+    for await (const event of handle.events()) events.push(event);
+    for (const state of foldTriggers(events).values()) {
+      if (!state.armed || state.definition?.kind !== 'market.watch') continue;
+      const params = state.definition.params;
+      if (params['channel'] !== 'price-cross') continue;
+      if (params['venue'] !== bar.venue || params['instrument'] !== bar.instrument) continue;
+      const level = params['level'];
+      const direction = params['direction'];
+      if (typeof level !== 'number' || !Number.isFinite(level)) continue;
+      if (direction !== 'above' && direction !== 'below') continue;
+      const crossed = direction === 'above'
+        ? previous < level && bar.close >= level
+        : previous > level && bar.close <= level;
+      if (!crossed) continue;
+      void fireTriggerOn(executorSessionId, state.triggerId, `${bar.instrument}:${String(bar.time)}`, {
+        close: bar.close, level, direction,
+      });
+    }
+  }
+
+  async function fireTriggerOn(
+    executorSessionId: string,
+    triggerId: string,
+    occurrenceKey: string,
+    evidence: Readonly<Record<string, unknown>>,
+  ): Promise<void> {
+    try {
+      await host.fireTrigger(executorSessionId, { triggerId, occurrenceKey, evidence });
+    } catch (error) {
+      warn(`[dsh-invest] watch trigger failed for ${executorSessionId}:${describeError(error)}`);
     }
   }
 
@@ -777,7 +824,11 @@ export function createExecutorSessionHost(
     // 唤醒与 bar 都直接问 runtime：只有它知道这条会话此刻还有没有活着的 loop。
     // 宿主这一层不缓存「正在跑」的判断，否则 stop 之后它会先看到过期答案。
     wake: (executorSessionId) => runtime.wake(executorSessionId),
-    onBar: (executorSessionId, bar) => runtime.onBar(executorSessionId, bar),
+    onBar: (executorSessionId, bar) => {
+      const accepted = runtime.onBar(executorSessionId, bar);
+      if (accepted) void evaluateWatch(executorSessionId, bar);
+      return accepted;
+    },
     get size() { return runtime.size; },
     activeIds: () => [...active],
 
