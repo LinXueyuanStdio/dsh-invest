@@ -731,7 +731,7 @@ describe('registerInvestActionTool', () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  test('chart.screenshot 落在工具调用方 cwd 的 .dsh-invest/screenshots 下', async () => {
+  test('chart.screenshot 落在工具调用方 cwd 的 .dsh/invest/screenshots 下', async () => {
     const cwd = await mkdtemp(join(tmpdir(), 'dsh-shot-cwd-'));
     const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
     const face: ClientFace = {
@@ -760,7 +760,7 @@ describe('registerInvestActionTool', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error('预期成功');
     const value = result.result as { path: string; bytes: number };
-    expect(value.path.startsWith(join(cwd, '.dsh-invest', 'screenshots'))).toBe(true);
+    expect(value.path.startsWith(join(cwd, '.dsh', 'invest', 'screenshots'))).toBe(true);
     expect(await readFile(value.path)).toHaveLength(value.bytes);
     await rm(cwd, { recursive: true, force: true });
   });
@@ -793,7 +793,7 @@ describe('registerInvestActionTool', () => {
       expect(result.ok).toBe(true);
       if (!result.ok) throw new Error('预期成功');
       const value = result.result as { path: string };
-      expect(value.path.startsWith(join(cwd, '.dsh-invest', 'screenshots'))).toBe(true);
+      expect(value.path.startsWith(join(cwd, '.dsh', 'invest', 'screenshots'))).toBe(true);
       expect(await readFile(value.path)).toHaveLength((result.result as { bytes: number }).bytes);
     } finally {
       vi.restoreAllMocks();

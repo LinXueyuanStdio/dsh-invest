@@ -375,9 +375,9 @@ async function main() {
   let dsh;
   let exitCode = 1;
   try {
-    await mkdir(join(workspace, '.dsh-invest'), { recursive: true });
+    await mkdir(join(workspace, '.dsh', 'invest'), { recursive: true });
     await writeFile(
-      join(workspace, '.dsh-invest', 'settings.json'),
+      join(workspace, '.dsh', 'invest', 'settings.json'),
       `${JSON.stringify({
         ...(process.env.HTTP_PROXY ?? process.env.http_proxy) === undefined
           ? {}

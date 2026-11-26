@@ -8,7 +8,7 @@
 | [`01-data-source.md`](./01-data-source.md) | history / catalog / lake | 任何 K 线源；「只有一根 K 线」「往左拖没历史」「价格不对」这一族 |
 | [`02-manifest-lifecycle.md`](./02-manifest-lifecycle.md) | manifest、caps、注册、生命周期 | 新建 venue 或改声明能力 |
 | [`03-chart-client.md`](./03-chart-client.md) | 图表发现、标的、周期、图表贡献 | 源不出现在图表里，或你要往图表里加东西 |
-| [`04-detail-snapshot-stream.md`](./04-detail-snapshot-stream.md) | 资讯/公告/简况/盘口、24h 快照、推送 | catalog/history 之外的读面 |
+| [`04-detail-quote-stream.md`](./04-detail-quote-stream.md) | 资讯/公告/简况、批量报价、24h 快照、推送（含盘口与私有流） | catalog/history 之外的读面与推送面 |
 | [`05-execution.md`](./05-execution.md) | 账户、下单、持仓、模拟盘 | 任何带 `execution` 切面的包 |
 | [`06-dataset-and-config.md`](./06-dataset-and-config.md) | dataset、providerConfig、凭据 | 榜单/资金流、要用户填 Key |
 | [`07-client-plugin.md`](./07-client-plugin.md) | 浏览器半：窗口/面板/自选/导航/详情页 | 你要在界面里加东西 |
@@ -37,4 +37,4 @@
 3. **日线是 `00:00 UTC`**（所有市场）；分钟是交易所本地 bar 开盘转 epoch ms。
 4. **`limit` 是单页量，已被夹到 `pageSize`** —— 它不是总历史。
 5. **没有第二条数据路径 / 缓存 / 状态** —— 出站口与宿主缓存是唯一的。
-6. **200 不是证据** —— 真实页面里断言 bar 数量与时间跨度。
+6. **200 不是证据** —— 真实页面里断言数据量：bar 数量与时间跨度、盘口档数、自选行里真的有价。

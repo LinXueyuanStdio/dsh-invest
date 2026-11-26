@@ -21,7 +21,7 @@ import { openChartTabs, isBarsUrl } from './helpers.ts';
 async function chartSymbols(): Promise<string[]> {
   const root = process.env.DSH_E2E_WORKSPACE;
   if (root === undefined || root === '') return [];
-  const dir = join(root, '.dsh-invest', 'charts');
+  const dir = join(root, '.dsh', 'invest', 'charts');
   const slugs = (await readdir(dir, { withFileTypes: true })).filter((one) => one.isDirectory()).map((one) => one.name);
   const out: string[] = [];
   for (const slug of slugs) {

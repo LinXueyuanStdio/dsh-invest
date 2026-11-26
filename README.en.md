@@ -236,46 +236,45 @@ losing them only resets a default, never loses data.)
 
 ```text
 <your project>/                   ← a workspace (Workspace in DSH)
-├─ .dsh-invest/                   ← ★ this plugin's data directory, travels with the project
-│  ├─ settings.json               ← data source / proxy / executor preferences
-│  ├─ accounts.json               ← accounts (configuration only, no secrets)
-│  ├─ strategies.json             ← strategy index
-│  ├─ allocations.json            ← position attribution (one position split across strategies)
-│  ├─ strategies/<slug>/          ← one directory per strategy
-│  │  ├─ strategy.md              ← human-readable strategy notes
-│  │  ├─ signal.pine              ← signal script (Pine)
-│  │  ├─ signal.json              ← signal script (JSON)
-│  │  └─ sessions/<slug>/          ← one directory per Executor Session; everything this Executor Session owns lives here
-│  │     ├─ checkpoint.json       ← checkpoint + current state (paper cash/positions/value)
-│  │     ├─ result.json           ← ending equity and summary
-│  │     ├─ events.jsonl          ← event log (append-only)
-│  │     ├─ audit.jsonl           ← this Executor Session's audit trail (append-only)
-│  │     ├─ transaction.csv       ← fills
-│  │     ├─ position.csv          ← positions
-│  │     ├─ protective-orders.json  ← take-profit / stop-loss
-│  │     ├─ approvals.json        ← orders waiting for your approval
-│  │     └─ session.log
-│  ├─ charts/                     ← one directory per chart
-│  │  ├─ index.json               ← open tabs and the active one
-│  │  └─ <slug>/chart.json        ← chart document (next to chart.json.bak)
-│  ├─ watchlist.json              ← this workspace's watchlist (next to .bak)
-│  ├─ audit.jsonl                 ← workspace-level audit (accounts/strategies/secrets; Executor Session audits live in the Executor Session directories above)
-│  ├─ cache/                      ← on-disk market cache (delete freely; refetched upstream)
-│  │  ├─ <source>/<SYMBOL>/<SYMBOL>_<tf>.parquet
-│  │  ├─ <source>/<SYMBOL>/<SYMBOL>_info.json
-│  │  └─ symbols/                 ← instrument catalog cache
-│  ├─ screenshots/                ← screenshots (delete freely)
-│  └─ client.log                  ← client diagnostics
-├─ .dsh/                          ← DSH's own namespace (the host writes here too)
-│  ├─ skills/                     ← project-level skills (read by DSH; we never write)
-│  └─ invest/lake/                ← market lake: only used when this directory already exists
-│     ├─ _meta/                   ← instrument index / subscriptions / schemas
-│     ├─ _cache/lake.sqlite       ← hot query cache (rebuildable)
-│     └─ <venue>/<market>/<symbol>/<kind>/<tf>/
-│        ├─ instrument.json
-│        ├─ tail.jsonl            ← hot tail
-│        └─ part-*.parquet        ← compacted data parts
-└─ ...                            ← your code, untouched
+└─ .dsh/                          ← DSH's workspace directory (the host uses it too: skills/ etc.)
+   ├─ skills/                     ← project-level skills (read by DSH; we never write)
+   └─ invest/                     ← ★ this plugin's data directory, travels with the project
+      ├─ settings.json            ← data source / proxy / executor preferences
+      ├─ accounts.json            ← accounts (configuration only, no secrets)
+      ├─ strategies.json          ← strategy index
+      ├─ allocations.json         ← position attribution (one position split across strategies)
+      ├─ strategies/<slug>/       ← one directory per strategy
+      │  ├─ strategy.md           ← human-readable strategy notes
+      │  ├─ signal.pine           ← signal script (Pine)
+      │  ├─ signal.json           ← signal script (JSON)
+      │  └─ sessions/<slug>/      ← one directory per Executor Session; everything this Executor Session owns lives here
+      │     ├─ checkpoint.json    ← checkpoint + current state (paper cash/positions/value)
+      │     ├─ result.json        ← ending equity and summary
+      │     ├─ events.jsonl       ← event log (append-only)
+      │     ├─ audit.jsonl        ← this Executor Session's audit trail (append-only)
+      │     ├─ transaction.csv    ← fills
+      │     ├─ position.csv       ← positions
+      │     ├─ protective-orders.json  ← take-profit / stop-loss
+      │     ├─ approvals.json     ← orders waiting for your approval
+      │     └─ session.log
+      ├─ charts/                  ← one directory per chart
+      │  ├─ index.json            ← open tabs and the active one
+      │  └─ <slug>/chart.json     ← chart document (next to chart.json.bak)
+      ├─ watchlist.json           ← this workspace's watchlist (next to .bak)
+      ├─ audit.jsonl              ← workspace-level audit (accounts/strategies/secrets; Executor Session audits live in the Executor Session directories above)
+      ├─ cache/                   ← on-disk market cache (delete freely; refetched upstream)
+      │  ├─ <source>/<SYMBOL>/<SYMBOL>_<tf>.parquet
+      │  ├─ <source>/<SYMBOL>/<SYMBOL>_info.json
+      │  └─ symbols/              ← instrument catalog cache
+      ├─ screenshots/             ← screenshots (delete freely)
+      ├─ client.log               ← client diagnostics
+      └─ lake/                    ← market lake: only used when this directory already exists
+         ├─ _meta/                ← instrument index / subscriptions / schemas
+         ├─ _cache/lake.sqlite    ← hot query cache (rebuildable)
+         └─ <venue>/<market>/<symbol>/<kind>/<tf>/
+            ├─ instrument.json
+            ├─ tail.jsonl         ← hot tail
+            └─ part-*.parquet        ← compacted data parts
 ```
 
 **An Executor Session's state travels with the Executor Session.** Paper's **current** cash/positions/value live in
@@ -305,7 +304,7 @@ merges both when it reads.
       ├─ host-<pid>.jsonl        ← process log (redacted, 8 MiB rotation)
       └─ telemetry-<pid>.jsonl   ← structured events (local by default)
 
-~/.dsh-invest/                    ← ★ data shared across workspaces
+~/.dsh/invest/                    ← ★ data shared across workspaces
 ├─ watchlist.json                 ← the global watchlist
 └─ settings.json                  ← settings used to fetch quotes for it (optional)
 ```
@@ -313,15 +312,16 @@ merges both when it reads.
 **How the two namespaces split up:**
 
 - **`.dsh/` belongs to the host**: `.dsh/skills/` in a project, `sessions/` and `profiles/` under the home
-  are all DSH's. We only borrow the `invest/lake` level. A workspace lake is used **only when it already
-  exists** — "market data travels with the project" is something you opt into by creating that directory;
-  we never create it just to open a file read-only, and the default always falls back to
-  `~/.dsh/invest/lake/`.
-- **`.dsh-invest/` belongs to this plugin**: one per workspace, one under the home, same name. The
-  workspace copy travels with the project (delete the project = delete the data; copy it = migrate);
-  the home copy only holds things shared across workspaces (the watchlist and the settings used to fetch
-  its quotes). It sits **next to** `.dsh/` rather than inside it, so deleting `.dsh/` never loses
-  investment data (the lake is just a rebuildable cache).
+  are all DSH's. We only occupy the `.dsh/invest/` level inside a workspace — same directory, separate owners.
+- **`.dsh/invest/` belongs to this plugin**: one per workspace, one under the home
+  (`$DSH_HOME/invest/`, `~/.dsh/invest/` by default), same name. The workspace copy travels with the project
+  (delete the project = delete the data; copy it = migrate); the home copy only holds things shared across
+  workspaces (the watchlist and the settings used to fetch its quotes). Because it lives inside `.dsh/`,
+  deleting all of `.dsh/` deletes the investment data too — delete only the host's pieces if that is what
+  you mean (the lake is rebuildable anyway).
+- **A workspace lake is used only when `.dsh/invest/lake` already exists** — "market data travels with the
+  project" is something you opt into by creating that directory; we never create it just to open a file
+  read-only, and the default always falls back to `$DSH_HOME/invest/lake/`.
 
 **Three write rules:**
 
@@ -349,7 +349,7 @@ curl http://127.0.0.1:<port>/dsh-invest/health | jq .observability
   absent). Secret-looking keys, `Bearer` headers, and URL query secrets are redacted; request
   bodies, response bodies, and credential values are never recorded.
 - Host logs/events land in `~/.dsh/invest/logs/`; browser `warn`/`error` records land in the
-  workspace's `.dsh-invest/client.log`. Both are disposable diagnostics, not recovery state.
+  workspace's `.dsh/invest/client.log`. Both are disposable diagnostics, not recovery state.
 - Three deployment switches (in `cordis.yml`, not UI settings): `logLevel` (default `info`),
   `telemetry` (default `local`; only `otlp` leaves the machine), and `otlpEndpoint`. OTLP is off
   by default and degrades to local when the host has no `ctx.otel`.
@@ -419,7 +419,7 @@ It is still a local file rather than the system keychain — anyone who can read
 
 <details>
 <summary>5. Can data be lost? Can I migrate?</summary>
-A failed write cannot corrupt it: writes are atomic, and a main file that fails to parse falls back to the previous backup instead of being overwritten. Migrating is copying the whole `.dsh-invest/` directory.
+A failed write cannot corrupt it: writes are atomic, and a main file that fails to parse falls back to the previous backup instead of being overwritten. Migrating is copying the whole `.dsh/invest/` directory.
 </details>
 
 <details>

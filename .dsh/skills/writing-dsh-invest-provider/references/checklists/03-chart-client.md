@@ -4,6 +4,8 @@
 （14 个接缝、图表 provider）。
 
 先读 [`../04-bars.md`](../04-bars.md)（数据路径）与 [`../10-client.md`](../10-client.md) §3（接缝）。
+核实于 2026-11-27；行号以当日 main 为准。没写前缀的 `shared/…` / `host/…` / `client/…`
+都在 `packages/dsh-invest/src/` 下，`integrations/…` 是仓库根相对路径。
 
 ---
 
@@ -30,11 +32,11 @@
 - [ ] **P1** `history.caps.timeframes` 里每个周期都真的能返回数据。
 
 **路由选择（别记错）**：只有「Vela 周期映射不到」才回落到 `/data/:venue/bars`；
-**常规与扩展时段都走 `/router/history`**（`packages/dsh-invest/src/client/chart/host-provider.ts:486-520`）。
+**常规与扩展时段都走 `/router/history`**（`packages/dsh-invest/src/client/chart/host-provider.ts:507-530`）。
 两条路都要能工作。
 
 **每页多少根**：首次默认 **300**，渐进页 **1000**，Vela 回填会要 10001（客户端夹到 5000）
-（`host-provider.ts:95,108,598-608`）。所以 `pageSize` 不要写成一个「刚好够一屏」的数。
+（`host-provider.ts:95,99-106,108,502-504`）。所以 `pageSize` 不要写成一个「刚好够一屏」的数。
 
 ## 3 · 时间与时段
 
@@ -47,13 +49,14 @@
 
 ## 4 · 图表接缝（`ctx.invest.chart`）
 
-14 个注册方法，全部返回 disposer；`api.marks` 不是第 15 个（它是实例能力）。
+14 个注册方法（契约 `shared/chart-contributions/types.ts:328-344`，`CONTRIBUTION_KINDS` 也是 14 项），
+全部返回 disposer；`api.marks` 不是第 15 个（它是实例能力）。
 
 - [ ] **P0** 每个注册都在 `ctx.effect` 里，且 disposer 真的撤销。
-- [ ] **P0** 贡献 id 是 `<plugin>:<local>`（重复 id 抛错）。
+- [ ] **P0** 贡献 id 是 `<plugin>:<local>`（两段小写；重复 id 抛错，`shared/chart-contributions/ids.ts:17`）。
 - [ ] **P0** 不 value-import 核心/Vela；行情只经 `api.market`，不要裸 `fetch`。
 - [ ] **P0** **`icon` 只是注册一段命名 SVG，不可点击** —— 要按钮用 `action`
-  （`packages/dsh-invest/src/shared/chart-contributions/types.ts:210-213`）。
+  （`packages/dsh-invest/src/shared/chart-contributions/types.ts:226-228`）。
 - [ ] **P1** `panel` / `attachment` 的 `mount` 要返回清理函数；关闭/隐藏时停掉定时器。
 - [ ] **P1** `layer` 没有 api（纯绘制）；别在它里面取数。
 - [ ] **P1** `legendAction.run(api, indicator)` **拿得到 api**；只有 `legendCallout` 是纯数据。
@@ -66,9 +69,15 @@
 
 - [ ] **P1** 能在 host 侧取数就别用这个面 —— 客户端 provider 是给「数据只在浏览器里」
   或「要覆盖周期表」的。
-- [ ] **P1** 现实是 `create` 没有消费者，只有 `timeframes` 真在起作用。
-- [ ] **P1** `ChartProviderRegistry` 类型**没有公开导出**：需要时自己结构重述
-  （先例：`integrations/dsh-invest-provider-longbridge/src/client/index.ts:39-49`）。
+- [ ] **P0** 本仓库的裁定是**只登记 `timeframes`、不登记 `create`**（前端不直连）：
+  `create` 有消费者（`client/chart/vela-controller.ts:210-218`），但用了它浏览器就会自己打交易所，
+  代理/缓存/湖/计量全都绕过。
+- [ ] **P1** `timeframes` 只是 `/sources` 元数据到达前的兜底（`client/chart/host-provider.ts:837`），
+  常规路径以 `venue.timeframes` 为准。
+- [ ] **P1** `ChartProviderRegistry` 类型**没有公开导出**（不在 `packages/dsh-invest/src/client/service.ts:21-45` 的 barrel）：
+  需要时从 `InvestWorkbenchServiceLike['charts']` 间接取，或自己结构重述
+  （先例：`integrations/dsh-invest-provider-longbridge/src/client/index.ts:38-48`）。
+- [ ] **P1** 同一 id 重复 `register` 抛错（`client/chart/provider-registry.ts:47-52`）；注册放 `ctx.effect`。
 
 ## 6 · 画面对不对（人眼这一关）
 
@@ -89,3 +98,5 @@
 | 日期差一天 | [`01-data-source.md`](./01-data-source.md) §0.3 日线用了本地零点 |
 | 最后一根冻住 | 没有 `stream` 时要返回形成中的 bar（[`../04-bars.md`](../04-bars.md) §8） |
 | 面板画了两遍 | 缺 `entrySeated`（[`07-client-plugin.md`](./07-client-plugin.md) §1） |
+| 面板/按钮的图标是空白或问号 | `panel.icon` / `action.icon` 要是 Vela 的图标 id（先 `chart.icon` 注册，`packages/dsh-invest/src/shared/chart-contributions/types.ts:196-198`） |
+| 浏览器面板自己打起了交易所 | 注册了 `create`；本仓库只该登记 `timeframes`（§5） |

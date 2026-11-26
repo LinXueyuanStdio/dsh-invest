@@ -1079,8 +1079,10 @@ describe('自选接线', () => {
     const home = await mkdtemp(join(tmpdir(), 'dsh-wl-home-'));
     const previousWorkspace = process.env.DSH_INVEST_WORKSPACE;
     const previousHome = process.env.HOME;
+    const previousDshHome = process.env.DSH_HOME;
     process.env.DSH_INVEST_WORKSPACE = root;
     process.env.HOME = home;
+    delete process.env.DSH_HOME;
     try {
       const { ctx, routes } = makeApplyCtx();
       apply(ctx);
@@ -1089,7 +1091,7 @@ describe('自选接线', () => {
       const read = await callAsync(handler, { url: '/watchlist' });
       expect(read.statusCode).toBe(200);
       expect(json(read)['revision']).toBe(0);
-      const workspaceFile = join(root, '.dsh-invest', 'watchlist.json');
+      const workspaceFile = join(root, '.dsh', 'invest', 'watchlist.json');
       expect(JSON.parse(await readFile(workspaceFile, 'utf8'))).toMatchObject({ schemaVersion: 2 });
 
       // 工作区 PUT:加一条,走真 store。
@@ -1103,10 +1105,10 @@ describe('自选接线', () => {
       const disk = JSON.parse(await readFile(workspaceFile, 'utf8')) as { items: unknown[] };
       expect(disk.items).toHaveLength(1);
 
-      // 全局 GET:落在 ~/.dsh-invest,不碰工作区文件。
+      // 全局 GET:落在 $DSH_HOME/invest,不碰工作区文件。
       const global = await callAsync(handler, { url: '/watchlist?scope=global' });
       expect(global.statusCode).toBe(200);
-      const globalFile = join(home, '.dsh-invest', 'watchlist.json');
+      const globalFile = join(home, '.dsh', 'invest', 'watchlist.json');
       expect(JSON.parse(await readFile(globalFile, 'utf8'))).toMatchObject({ items: [] });
 
       // 真实行情源:没有 `cn` 这个 venue 时明确失败,而不是返回模拟数字。
@@ -1119,6 +1121,8 @@ describe('自选接线', () => {
       else process.env.DSH_INVEST_WORKSPACE = previousWorkspace;
       if (previousHome === undefined) delete process.env.HOME;
       else process.env.HOME = previousHome;
+      if (previousDshHome === undefined) delete process.env.DSH_HOME;
+      else process.env.DSH_HOME = previousDshHome;
       await rm(root, { recursive: true, force: true });
       await rm(home, { recursive: true, force: true });
     }

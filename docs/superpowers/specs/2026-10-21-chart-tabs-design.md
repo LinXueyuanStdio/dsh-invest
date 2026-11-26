@@ -8,7 +8,7 @@
 
 ## 0 · 一句话
 
-把 `.dsh-invest/chart.json`（一个工作区一张图）改成 `.dsh-invest/charts/{slug}/chart.json`
+把 `.dsh/invest/chart.json`（一个工作区一张图）改成 `.dsh/invest/charts/{slug}/chart.json`
 （一个工作区多张图），界面上用**标签页**切换。一份 `chart.json` = 一个 tab = 一个 Vela
 `Workspace`；旧的 `chart.json` 被**迁移**成其中一张，不丢、不覆盖。
 
@@ -16,12 +16,12 @@
 
 - **【用户】**动机不是「多开」，是「别弄丢自己的图」：朋友发来一份 `chart.json`，指标和
   画线很全，想在自己的面板里看它、参照着配自己的图，但自己那张必须保留。今天唯一的做法
-  是手工替换 `.dsh-invest/chart.json`，而那正好覆盖掉自己那张 —— **实测**本仓库的
-  `.dsh-invest/chart.json` 已有 3 个指标、1 条趋势线、350 次 revision。
+  是手工替换 `.dsh/invest/chart.json`，而那正好覆盖掉自己那张 —— **实测**本仓库的
+  `.dsh/invest/chart.json` 已有 3 个指标、1 条趋势线、350 次 revision。
 - **【用户】**这份图将来来自云端：会做「探索布局」dialog，允许下载别人的 `chart.json`
   并**保持更新**；`chart.json` 里要记版本信息。
 - **实测**现况是单文档：文档存储按工作区根缓存，文件路径写死一条
-  `join(root, '.dsh-invest', 'chart.json')`（`packages/dsh-invest/src/index.ts:1149`，
+  `join(root, '.dsh/invest', 'chart.json')`（`packages/dsh-invest/src/index.ts:1149`，
   缓存与「懒建文件」的理由见 `:1138-1151`）；HTTP 只有 `GET|POST /chart`
   （`src/index.ts:394`、`:430`、分派 `:755`、路由清单 `:841-842`）；客户端把这两个路径
   写死在壳里（`src/client/shell.ts:270`、`:304`，契约 `:87-92`）。
@@ -34,7 +34,7 @@
 
 ### 目标（按交付顺序）
 
-1. **磁盘**：`.dsh-invest/charts/{slug}/chart.json`（+ 同目录 `chart.json.bak`），
+1. **磁盘**：`.dsh/invest/charts/{slug}/chart.json`（+ 同目录 `chart.json.bak`），
    `charts/index.json` 记「打开顺序 + 当前 tab」。
 2. **不迁移**（用户 2026-10-21 追加：插件未发布，无兼容包袱）。见 §4。
 3. **Wire**：`/charts`、`/charts/:slug`、`/charts/active` 取代 `/chart`；错误信封与
@@ -141,7 +141,7 @@ origin?: {
 
 ### 3.4 磁盘布局
 ```
-.dsh-invest/
+.dsh/invest/
   charts/
     index.json                 { schemaVersion: 1, open: [slug...], active: slug|null }
     {slug}/
@@ -178,7 +178,7 @@ charts/                    目录树：每个子目录 = 一张图
 
 由此删掉的东西：
 
-- 不再读 `.dsh-invest/chart.json`，不再把旧文件搬到 `charts/`，也没有 `legacy/` 归档目录；
+- 不再读 `.dsh/invest/chart.json`，不再把旧文件搬到 `charts/`，也没有 `legacy/` 归档目录；
 - `GET /charts` 不再返回 `migrated`，界面没有「已迁移」提示；
 - `/chart` 不再是 `/charts/{slug}` 的别名：它整条删除（`extras.documents`、`shell.documents` 一并删）；
 - 第一次取用图库时只做一件事：`charts/` 里一张图都没有 → 建一张默认图。
@@ -294,7 +294,7 @@ workspace 写入队列（`chart-page.tsx:447-470` 的 `queueWorkspaceWrite`）�
 | `×` / 中键 | 从 open 移除；若是 active 则激活右邻居（没有则左） | **不删文件** |
 | 双击标题 | 内联输入，Enter 提交 `PATCH {name}`，Esc 取消 | 只改 name |
 | 菜单「复制当前布局」 | `POST /charts { document }`（当前文档深拷贝、名字加「副本」） | 新目录 |
-| 菜单「删除」 | 确认框（写明「文件会移到 `.dsh-invest/charts/.trash`」）；**先 flush 并卸载当前 Vela，再 `DELETE`**，最后切到邻居 | 搬进回收站 |
+| 菜单「删除」 | 确认框（写明「文件会移到 `.dsh/invest/charts/.trash`」）；**先 flush 并卸载当前 Vela，再 `DELETE`**，最后切到邻居 | 搬进回收站 |
 | 菜单「我的全部布局」 | 列出全部图；打开 = 加进 open；重命名；删除 | 索引 / 回收站 |
 | 菜单「导入 chart.json」 | 见 §7.3 | 新目录 |
 | 菜单「探索布局」 | 如实说「需要云端服务（未接入）」 | 无 |
@@ -402,7 +402,7 @@ v1 只钉四件事，不发明协议：
   奇偶性由类型强制（新增 key 时英文那份会编译报错）。
 - **e2e（真实 DSH 点击 + 截图）**：`e2e/charts/`，浏览器里新建 → 切回 → 改名 → 关掉再打开 →
   导入一份 fixture `chart.json` → 删除 → 刷新；文件层面用 `DSH_E2E_WORKSPACE` 读
-  `.dsh-invest/charts/{slug}/chart.json` 与 `.trash/` 断言「关 tab 不删文件、删除真的进回收站」。
+  `.dsh/invest/charts/{slug}/chart.json` 与 `.trash/` 断言「关 tab 不删文件、删除真的进回收站」。
   截图存到 Playwright 的 `testInfo.outputPath`，并在 `e2e/charts/README.md` 的用户故事表里点名。
 
 ## 11 · i18n / 样式 / 文档

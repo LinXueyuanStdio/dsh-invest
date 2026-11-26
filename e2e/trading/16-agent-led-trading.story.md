@@ -22,8 +22,8 @@ US-2 替代的价值：证明「界面没被人碰过，交易也真的发生了
 | 用户 | 会话里的文字与 `ask_user_question` 面板；右侧栏 | 说一句话；回答被问到的问题（playbook 没强制用结构化提问，见 §5） |
 | agent | `invest_action`（唯一交易工具，`{name, args}`）+ `ask_user_question`（宿主工具）+ 随插件注册的 `dsh-invest-trading` playbook（`skill.ts:15`） | 先 `list_actions` 发现能力，再按名字调用；问用户 |
 | 右侧栏 `invest` tab | 两个路径：`chart`（图表库 tabs）与 `strategy`（投资策略工作区） | 由宿主导航打开；它自己不做决策 |
-| 交易账户 / paper 执行器 | `.dsh-invest/accounts.json` | 账户建好后，`trade.place` 落到 paper 执行器（`runtime.ts:395` 的 `id: 'paper'`） |
-| 数据源 | `.dsh-invest/settings.json` 的「金融数据」+ 行情路由 | `source.list` / `source.configure` / `settings.get` / `settings.set`（`host/actions/settings.ts`） |
+| 交易账户 / paper 执行器 | `.dsh/invest/accounts.json` | 账户建好后，`trade.place` 落到 paper 执行器（`runtime.ts:395` 的 `id: 'paper'`） |
+| 数据源 | `.dsh/invest/settings.json` 的「金融数据」+ 行情路由 | `source.list` / `source.configure` / `settings.get` / `settings.set`（`host/actions/settings.ts`） |
 | 订单门 | 硬前置 + 单选风控规则（`full-access` / `human-approval` / 插件规则）；`riskRuleConfig.limits` 由规则执行 | `trade.place` 是唯一入口；订单门只跑选中的那一条规则 |
 
 **动作面（2026-10-21，按域）**：
@@ -52,7 +52,7 @@ Executor Session  session.create/start/pause/stop/resume/list/status/report/logs
 
 故事的全部张力来自「什么都没有」：没有启用的数据源、没有账户、没有策略、没有 Executor Session。
 今天的 `scripts/e2e.mjs` 会在启动时写一份含 `binance` / `hyperliquid` 的
-`.dsh-invest/settings.json`，所以写 spec 时第一步要把它改成空壳（或删掉），否则
+`.dsh/invest/settings.json`，所以写 spec 时第一步要把它改成空壳（或删掉），否则
 「没配数据源」这一支根本走不到。
 
 ```bash
@@ -325,7 +325,7 @@ HTTP/UI 下单仍走 `approval.list` 队列；agent 能做的只有「撤」队�
 |---|---|---|
 | 右侧栏被打开且停在「投资策略」 | tab 的 `aria-selected` + `.dsh-invest-strategy-list`（或 `.dsh-invest-trade-root`）可见 | 「打开」没有 aria 属性；侧栏宽度也不是稳定判据 |
 | 用户没碰过界面 | 会话历史里只有 R1 那一条指令与 R3 的问答；日志页签里这笔单不是 `manual`（`manual` 只标本页手动提交的 intent） | 这是故事的唯一卖点。DOM 证明不了「没人点过」，只能靠「用户只说了那几句话」+「成交标记不是 manual」两件事合并 |
-| agent 建的三样东西真的落盘 | `$DSH_E2E_WORKSPACE/.dsh-invest/accounts.json`、`strategies.json`、`strategies/<slug>/sessions/<slug>/` | 界面可能渲染缓存；文件才是权威 |
+| agent 建的三样东西真的落盘 | `$DSH_E2E_WORKSPACE/.dsh/invest/accounts.json`、`strategies.json`、`strategies/<slug>/sessions/<slug>/` | 界面可能渲染缓存；文件才是权威 |
 | 成交落在 `transaction.csv` 的一行订单里 | `transaction.csv` | 界面只显示 digest |
 | 拒绝码 | `trade.history` / `trade.status` 的返回 | agent 可能自己「解释」成成功 |
 | 面板没开时发现仍然成功 | `list_actions` 返回 `ok:true` + `result.reminder`（不是 `失败(...)`） | 一次「侧栏打不开」不该被读成「不能交易」 |

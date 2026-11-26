@@ -140,7 +140,7 @@ curl 'http://127.0.0.1:<port>/dsh-invest/telemetry?limit=200'  # 最近日志/�
 
 界面**不依赖**这些路由：路由没注册时右侧栏照常渲染（设置读不到时图表用文档里的
 标的继续画，对话框给出可重试的说明）。设置按工作区存在
-`<workspace>/.dsh-invest/settings.json`；代理只作用于 host 侧的行情与更新检查，
+`<workspace>/.dsh/invest/settings.json`；代理只作用于 host 侧的行情与更新检查，
 且只支持 HTTP 代理（SOCKS 不在范围内）。
 
 ### 日志与遥测
@@ -148,7 +148,7 @@ curl 'http://127.0.0.1:<port>/dsh-invest/telemetry?limit=200'  # 最近日志/�
 核心不再裸调 `console.*`：日志走宿主的 `ctx.logger`，服务缺席时退回 console。
 host 日志与结构化事件落在 `$DSH_HOME/invest/logs/host-<pid>.jsonl` 与
 `telemetry-<pid>.jsonl`（各 8 MiB + 一份 `.1`，0600），浏览器 `warn/error` 经
-`/client-log` 落 `<workspace>/.dsh-invest/client.log`（5 MiB + `.1`）。
+`/client-log` 落 `<workspace>/.dsh/invest/client.log`（5 MiB + `.1`）。
 `GET /telemetry?limit=N`（默认 200、上限 500）返回内存环里的最近记录与计数；
 `/health.observability` 只回答开关与路径。
 
@@ -169,8 +169,8 @@ host 日志与结构化事件落在 `$DSH_HOME/invest/logs/host-<pid>.jsonl` 与
 
 | 作用域 | 路径 |
 |---|---|
-| 工作区 | `<workspace>/.dsh-invest/watchlist.json` |
-| 全局 | `~/.dsh-invest/watchlist.json` |
+| 工作区 | `<workspace>/.dsh/invest/watchlist.json` |
+| 全局 | `$DSH_HOME/invest/watchlist.json` |
 
 - `schemaVersion: 2`；v1 会被迁移，`>2` 返回 `not-implemented` 并且**不写入**。
 - `items[]` 是 **membership**（`id/instrumentId/groupId/order/addedAt`，可选

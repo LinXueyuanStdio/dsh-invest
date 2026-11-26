@@ -71,7 +71,7 @@ test.describe('US-18 提供商配置写入全局凭据域', () => {
     // 不再有工作区凭据文件。
     const workspace = process.env.DSH_E2E_WORKSPACE;
     if (workspace === undefined || workspace === '') throw new Error('DSH_E2E_WORKSPACE is not set');
-    await expect(readFile(join(workspace, '.dsh-invest', 'provider-credentials.json'), 'utf8'))
+    await expect(readFile(join(workspace, '.dsh', 'invest', 'provider-credentials.json'), 'utf8'))
       .rejects.toMatchObject({ code: 'ENOENT' });
 
     // 已配置卡片在表单下方：滚到它，证明「默认折叠 + 只在已配置列表里出现」。

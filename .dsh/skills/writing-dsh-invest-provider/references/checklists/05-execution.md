@@ -8,54 +8,124 @@
 
 ## 1 · 注册期（不通过就装不上）
 
-- [ ] **P0** `adapter` 存在（**必填**，`shared/invest/validation.ts:281-288`）。
-- [ ] **P0** `caps.markets` 非空、是声明市场的子集。
-- [ ] **P0** 市场 > 1 → `perMarket: true`，且实现了 `createIn`；否则 `create`。
-- [ ] **P0** `caps.modes` / `caps.methods` 非空；`methods` 里每一项都**真的实现了**。
-- [ ] **P0** `credential` 是字段**描述**数组（`key`/`label`/`secret?`/`required?`/`env?`），
-  不是值。`label` 是普通字符串，不是双语。
-- [ ] **P0** **V6 闭集**：manifest 会创建的每个执行器 id 都在 `adapter.executorIds` 里。
-- [ ] **P1** 多市场模式不同时用 `modesFor(market)`（静态集合，不看设置）。
+- [ ] **P0** `adapter` 存在。**唯一例外**是 paper-only：`caps.modes` 全 `paper`，且每个市场
+      按 `modesFor` 收窄后也全 `paper`（`packages/dsh-invest/src/shared/invest/validation.ts:311-317`；
+      `packages/dsh-invest/src/testing.ts:259-263`）。
+- [ ] **P0** `caps.markets` 非空、是声明市场的子集（`validation.ts:300-301`）。
+- [ ] **P0** 市场 > 1 → `perMarket: true` 且实现 `createIn`；否则实现 `create`（`validation.ts:322-330`）。
+- [ ] **P0** `caps.modes` / `caps.methods` 非空（`validation.ts:325-326`）。`methods` 只用于展示、
+      不拦调用（唯一消费点 `packages/dsh-invest/src/shared/invest/projection.ts:182-194`），
+      但仍要说真话。
+- [ ] **P0** `credential` 是字段**描述**数组（`key`/`label`/`secret?`/`required?`/`placeholder?`/`env?`），
+      不是值；`label` 是普通字符串（`packages/dsh-invest/src/shared/exchanges.ts:13-22`）。
+- [ ] **P0** **V6 闭集**：manifest 会创建的每个 id 都在 `adapter.executorIds` 里
+      （`validation.ts:334-352`；`packages/dsh-invest/src/testing.ts:266-275`）。
+- [ ] **P0** adapter 过得了 `checkAdapter`：id 形状、`modes` 只有 live/testnet、`executorIds`
+      非空且不重复、`capabilities` 合法
+      （`packages/dsh-invest/src/host/trading/exchange-registry.ts:139-165`）。
+- [ ] **P1** 一个 adapter 只挂一份 manifest（同 id 再挂抛 `already registered`，整批回滚；
+      `exchange-registry.ts:191`，`host/invest/runtime.ts:596-603`）。
+- [ ] **P1** `modesFor` 返回**静态**集合，不读设置/探测
+      （`packages/dsh-invest/src/shared/invest/manifest.ts:360-367`）。
+      返回值注册期不校验，自己保证是 `ExecutionMode` 的子集。
+- [ ] **P1** 段数 ≠ 3 的自定义 id：执行器自带 `marketType`（`host/trading/routes.ts:508-517`）。
 - [ ] **P1** 旧 id 语法才用 `executorId(mode, market)`；不要用它隐藏市场。
 
 ## 2 · 执行器
 
-- [ ] **P0** `place(intent, account)` 的返回值分两种：`RestingOrder` = 已受理未成交，
-  其余按成交处理。**未成交不是异常**。
-- [ ] **P0** 未知结果（超时/断连/5xx）**必须能对账**；不能假设「没返回 = 没下单」。
-- [ ] **P0** 先落地订单意图（run 日志 / events）再出网；不要依赖异步日志的顺序。
-- [ ] **P0** 出站用 `scope.egress(connectionId?)`，**每次请求重新取**（用户在线改代理要生效）。
-- [ ] **P1** `selectable: false` 只从“可新建”列表隐藏，不删注册表（历史 Run 还要能找到它）。
-- [ ] **P1** paper 执行器的 bar/资金费来自 `scope.paper`；手续费/保证金/资金费入账仍在你这边。
+- [ ] **P0** `place` 返回值只有一条判据：`resting: true` = 已受理未成交（可带
+      `filledQty`/`filledNotional`），其余按成交；返回 `null`/`undefined` = **未知**
+      （`host/trading/executor-adapter.ts:122-140,318-321,325-355`）。
+- [ ] **P0** 抛错带**封闭码**（`unauthorized`/`not-covered`/`rejected`/`venue-error`/`unknown`）放
+      `error.code`，私有诊断串放 `message`（`host/trading/order-gate.ts:76-78,265-266`；先例
+      `integrations/dsh-invest-provider-binance/src/host/execution-error.ts:25-53`）。
+      只有 venue 明确拒单才抛 `rejected`（`executor-adapter.ts:375-388`）。
+- [ ] **P0** 未知结果**能收敛**：实现 `orderStatus` 或 `openOrders`（`executor-adapter.ts:415-489`）；
+      两者都没有时只剩人工确认（`host/trading/runtime.ts:1901-1912`）。
+- [ ] **P0** `openOrders` 每行**同时**带 `clientOrderId` 与 `id`：恢复读前者
+      （`executor-adapter.ts:450`），对账读后者（`host/trading/executor-session-reconcile.ts:24-31,116`）。
+      先例 `integrations/dsh-invest-provider-longbridge/src/host/executor.ts:191-211`。
+- [ ] **P0** 知道**停会话会撤单**：核心对你 `openOrders` 的每一行调一次
+      `cancel(account, clientOrderId)`（`executor-adapter.ts:494-516`）。别把别人的单混进来。
+- [ ] **P0** 出站用 `scope.egress(connectionId?)`，**每次请求重新取**
+      （`host/trading/executors.ts:254-255`）。
+- [ ] **P0** `place` 里不重复做风控/仓位/频率判断（`order-gate.ts:212-221`），也不写「意图日志」——
+      核心先落 `intent`+`ack` 再调你（`executor-adapter.ts:314-317`）。
+- [ ] **P0** 市价单自己兜底：HTTP 门拒 live 市价（`order-gate.ts:197-204`），动作路径不查
+      `orderTypes`（`executor-adapter.ts:267-317`）。
+- [ ] **P1** `selectable: false` 只从「可新建」隐藏，不删注册表（`host/trading/routes.ts:518`）。
+- [ ] **P1** paper 的 bar/instrument/funding 来自 `scope.paper`（`packages/dsh-invest/src/host/trading/executors.ts:226-244`,263`）；
+      手续费/保证金/资金费入账仍在你这边（`packages/dsh-invest/src/host/trading/executors.ts:256-262`）。
+- [ ] **P1** 账本自己持有时 `readState`/`restoreState` 配对；坏数据**抛错**，不静默清空
+      （`packages/dsh-invest/src/host/trading/executors.ts:133-151`）。
 
 ## 3 · 凭据
 
-- [ ] **P0** 密钥走 `credentialStore` / `adapter.credentials`；**不进 manifest、日志、错误、测试夹具**。
-- [ ] **P0** `read` 不缓存（改 Key 下一次操作就生效）。
-- [ ] **P0** 写空字符串 = 保留原值；清空用 `remove`。
-- [ ] **P1** `typeof ctx.invest.credentialStore === 'function'` 探测后再传进工厂（老核心没有它）。
+- [ ] **P0** 密钥走 `credentialStore` / `credentials`；**不进 manifest、日志、错误、测试夹具**。
+- [ ] **P0** 只在调用点读（`read` 不缓存，改 Key 下一次操作生效；
+      `host/trading/credentials.ts:60-61`）。
+- [ ] **P0** 值不落账户/连接文件：连接只存 `credentialHint`
+      （`packages/dsh-invest/src/shared/settings.ts:136-137`），账户只有 `credentialRef`
+      （`packages/dsh-invest/src/shared/trading/types.ts:191`）。
+- [ ] **P0** 缺凭据**明确报**：`probe` 把能力折成 `state: 'unauthorized'`
+      （`exchange-registry.ts:100-101`；先例 `integrations/dsh-invest-provider-binance/src/host/binance-exchange.ts:205-213`），
+      `place`/`openOrders` 抛 `unauthorized`
+      （先例 `integrations/dsh-invest-provider-binance/src/host/binance-spot.ts:124-125,278-279`）。
+- [ ] **P0** 写空字符串 = 保留原值；清空用 `remove`（`packages/dsh-invest/src/host/trading/credentials.ts:364-382`）。
+- [ ] **P1** `idOf` 缺省 `connectionId ?? id`（`packages/dsh-invest/src/host/trading/credentials.ts:339`）—— 受管账户与连接共用一把钥匙。
+- [ ] **P1** 值只在三个口子进你的存储：`adapter.credentials.write`（`packages/dsh-invest/src/host/trading/exchanges.ts:280`）、
+      `probe(input).credentials`（`exchange-registry.ts:36-43`）、`executor.credentials.write`
+      （`host/trading/runtime.ts:864-869`）；别在别处缓存。
+- [ ] **P1** `ctx.invest.credentialStore` 先 `typeof` 探测再传
+      （`integrations/dsh-invest-provider-binance/src/index.ts:308-310`）。
 
-## 4 · 测试
+## 4 · 会话、日志、对账（核心的事，别抢）
+
+- [ ] **P0** 不自己写意图日志或重试队列：意图落盘、`unknown` 标记、恢复都归核心
+      （`executor-adapter.ts:314-317,415-489`；`order-gate.ts:253-256`）。
+- [ ] **P1** 知道去重键是 **`actionId`**、不是 `clientOrderId`
+      （`packages/core/dsh-invest-executor/src/compose.ts:183-186`）—— 同一张单可能被调两次，
+      幂等自己兜（交易所侧 `clientOrderId`，如
+      `integrations/dsh-invest-provider-binance/src/host/binance-spot.ts:157`）。
+- [ ] **P1** 对账只覆盖 `intent`/`ack`/`partial`（`executor-session-reconcile.ts:22`）；不实现
+      `reconcile`/`openOrders` 的账户**根本不参与**对账（`:81`）。
+- [ ] **P1** `halt` 会拉总闸、`adopt` 会补 `order/adopted`（`:185-213`）—— `openOrders` 形状错了
+      会被读成「挂单丢失」。
+- [ ] **P1** 触发器只叫醒 agent，下单仍走同一条动作通道（`host/trading/executor-session-host.ts:737-793`）。
+
+## 5 · 私有流（`balance` / `orders` / `positions` / `myTrades`）
+
+- [ ] **P1** 与执行器**共用同一个凭据存储**；`credentialRef` 是连接 id，不是密钥
+      （`packages/dsh-invest/src/shared/invest/stream.ts:47-54`）。
+- [ ] **P1** 宿主校验 `credentialRef` 归属，无授权回调即 `forbidden`（fail closed），空 ref 是
+      `bad-args`（`host/mux/kinds/private.ts:143-150`；`host/invest/hub/index.ts:205-207`）——
+      别自己信这个字符串。
+- [ ] **P1** `ConnectionInit` **不带凭据**：自己按 `spec.credentialRef` 读 store
+      （先例 `integrations/dsh-invest-provider-binance/src/host/private-stream.ts:200-207`）。
+- [ ] **P2** 这四个通道**目前没有浏览器消费者**（`host/mux/kinds/private.ts:31-36`）：能用 ≠ 看得见。
+
+## 6 · 测试
 
 - [ ] **P0** 测试里**永远不下真单**：用假 adapter / 假执行器。
-- [ ] **P0** 一条「`place` 抛错 → 不产生成交」的用例。
-- [ ] **P0** 一条「未知结果 → 对账能收敛」的用例。
+- [ ] **P0** 一条「`place` 抛错 → 不产生成交，`error.code` 原样透传」的用例。
+- [ ] **P0** 一条「`place` 返回 `null` → 记 `unknown`」的用例（`executor-adapter.ts:318-321`）。
+- [ ] **P0** 一条「未知结果 → `orderStatus`/`openOrders` 能收敛」的用例。
+- [ ] **P0** 一条「paper-only 切面不带 adapter 也能注册」的用例（走豁免就钉住它）。
 - [ ] **P1** 一条「凭据缺失 → 明确的失败说明，不是崩溃」的用例。
 - [ ] **P1** e2e 里真实凭据只跑**只读**方法（`fetchBalance`），且用 opt-in 环境变量。
 
-## 5 · 风控（另一个面）
-
-- [ ] **P1** 需要下单前硬规则时注册 `investRiskRules`（[`../11-engines.md`](../11-engines.md) §3）。
-- [ ] **P1** `requiresHuman` 缺省 true（fail closed）；`ask` 没有 `resolveAsk` 等于拒绝。
-- [ ] **P1** `timeoutMs` 缺省 50 ms —— 要问人或问 LLM 必须显式调大。
-
-## 6 · 症状速查
+## 7 · 症状速查
 
 | 症状 | 先查 |
 |---|---|
-| 注册被拒：缺 adapter | §1 第一条 |
+| 注册被拒：缺 adapter | §1 第一条（只有 paper-only 豁免） |
 | 注册被拒：market 多但没 perMarket | §1 第三条 |
-| 注册被拒：executor 不在闭集 | §1 第六条（V6） |
+| 注册被拒：executor 不在闭集 | §1 第六条（V6）：`executorIds` 是否按 `modesFor` 收窄过 |
+| adapter 注册抛 `already registered` | §1 第八条：一个 adapter 只挂一份 manifest |
 | 账户页没有连接入口 | adapter 的 `probe`/`cards` 没给账户卡 |
-| 下单成功但界面不显示 | `place` 返回形状；`RestingOrder` 的语义 |
+| 账户页 `executor-missing: …` | 卡上的 `executorId` 没注册；或工厂 `create` 抛错（`packages/dsh-invest/src/host/trading/executors.ts:400-410`） |
+| 下单成功但界面不显示 | `place` 返回形状：`resting`、`qty`+`price` 有没有被认出来 |
+| 单子一直「未知」 | 没实现 `orderStatus`/`openOrders`；或抛错没带封闭码 |
 | 改了代理不生效 | 缓存了 `scope.egress()` 的结果 |
+| 对账报「挂单丢失」 | `openOrders` 的行缺 `clientOrderId` 或 `id` |
+| 停会话把别人的单撤了 | 你在 `openOrders` 里返回了不归你撤的行 |

@@ -47,7 +47,7 @@ client:
   ctx.logger(name) ──► 宿主 console exporter
                   └──► diagnostics 的 bridge exporter(warn/error)
                          └─ 每 250ms 至多 10 条 POST /dsh-invest/client-log
-                              └─ <workspace>/.dsh-invest/client.log + host 内存环
+                              └─ <workspace>/.dsh/invest/client.log + host 内存环
 ```
 
 ## 4 · 文件与保留
@@ -56,7 +56,7 @@ client:
 |---|---|---|---|
 | `$DSH_HOME/invest/logs/host-<pid>.jsonl` | host exporter | 8 MiB,轮转 `.1` | 进程级;一行一条 JSON |
 | `$DSH_HOME/invest/logs/telemetry-<pid>.jsonl` | `telemetry.event` | 8 MiB,轮转 `.1` | 与日志同一目录,便于一起打包 |
-| `<workspace>/.dsh-invest/client.log` | `/client-log` 路由 | 5 MiB,轮转 `.1` | 按会话解析工作区;旧 `{at,event,...}` 行仍可读 |
+| `<workspace>/.dsh/invest/client.log` | `/client-log` 路由 | 5 MiB,轮转 `.1` | 按会话解析工作区;旧 `{at,event,...}` 行仍可读 |
 
 都是**可删的诊断**:不参与恢复,不进 storage domain,不需要迁移。
 `apply` 在 `VITEST === 'true'` 时不落盘,避免测试写真实 `~/.dsh`。

@@ -383,7 +383,7 @@ const off = ctx.invest.nav.register({
 
 ## 6.8 · 凭据与提供商配置（provider 自己读写）
 
-核心**不再有** `.dsh-invest/credentials.json`。凭据与配置都走 provider 自己的实现，
+核心**不再有** `.dsh/invest/credentials.json`。凭据与配置都走 provider 自己的实现，
 宿主只提供三样东西：
 
 升级兼容：旧版工作区的 `credentials.json` 只在新凭据域**没有**这条连接记录时被读一次

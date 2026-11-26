@@ -54,7 +54,7 @@ afterEach(async () => {
 
 /** 设置文件路径。 */
 function settingsFile(): string {
-  return join(dir, '.dsh-invest', 'settings.json');
+  return join(dir, '.dsh', 'invest', 'settings.json');
 }
 
 /** 发一次请求。 */

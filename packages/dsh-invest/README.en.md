@@ -149,7 +149,7 @@ The core no longer calls `console.*` directly: logs go through the host's `ctx.l
 (falling back to `console` when absent). Host logs and structured events land in
 `$DSH_HOME/invest/logs/host-<pid>.jsonl` and `telemetry-<pid>.jsonl` (8 MiB each plus a
 `.1` rotation, mode 0600); browser `warn`/`error` records reach
-`<workspace>/.dsh-invest/client.log` through `/client-log` (5 MiB plus `.1`).
+`<workspace>/.dsh/invest/client.log` through `/client-log` (5 MiB plus `.1`).
 `GET /telemetry?limit=N` (default 200, max 500) returns the recent in-memory records and
 counters; `/health.observability` reports the switches and paths.
 

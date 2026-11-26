@@ -1,7 +1,7 @@
 /**
  * 旧版工作区凭据的**一次性**读取面。
  *
- * 0.4.0 之前密钥写在 `<workspace>/.dsh-invest/credentials.json`
+ * 0.4.0 之前密钥写在 `<workspace>/.dsh/invest/credentials.json`
  * （`{accounts: { '<id>': { <mode>: { <field>: value } } }}`）；之后只写 DSH 官方
  * 凭据域。连接与派生账户本身还在 settings/accounts 里，于是升级后第一次「重新探测」
  * 会报 `connection credentials are missing` —— 重试永远不会好。

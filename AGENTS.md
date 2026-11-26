@@ -24,9 +24,9 @@
 [`docs/architecture/11-layering.md`](docs/architecture/11-layering.md),**冲突时以它为准**。
 
 界面目前会发四类请求:**图表库**(`/charts` 列/建/改名/删/切,**一份图一个目录**:
-`<workspace>/.dsh-invest/charts/{slug}/chart.json`;插件未发布,所以**不读也不迁移**旧的
+`<workspace>/.dsh/invest/charts/{slug}/chart.json`;插件未发布,所以**不读也不迁移**旧的
 单数 `chart.json`)、**设置**(`/settings` 读写数据源与代理,存
-`<workspace>/.dsh-invest/settings.json`)、**行情**(`/data/:venue/{bars,symbols,symbol}`,经宿主缓存;实时推送走
+`<workspace>/.dsh/invest/settings.json`)、**行情**(`/data/:venue/{bars,symbols,symbol}`,经宿主缓存;实时推送走
 `/dsh-invest/market` 的 WS)与
 **自选**(`/watchlist*`)。另有一类**插件更新**请求:host 侧
 `/dsh-invest/update-check` 问 `ctx.pluginManager` 要「提供首页的那个 bundle 有没有
@@ -344,7 +344,7 @@ keyed 会话席位 —— 声明塌掉时席位条目整批消失、类型却留
   不放标的代码、账户 id、金额。
 - **落在哪**:host 日志 `$DSH_HOME/invest/logs/host-<pid>.jsonl`,事件
   `telemetry-<pid>.jsonl`(各 8 MiB + 一份 `.1`);浏览器 `warn/error` 经
-  `/dsh-invest/client-log` 落 `<workspace>/.dsh-invest/client.log`(5 MiB + `.1`)。
+  `/dsh-invest/client-log` 落 `<workspace>/.dsh/invest/client.log`(5 MiB + `.1`)。
   都是可删诊断;`VITEST` 下 `apply` 不落盘。
 - **读取**:`GET /dsh-invest/telemetry?limit=N`(loopback,默认 200、上限 500);
   `/health.observability` 只回答「开没开、写到哪」。

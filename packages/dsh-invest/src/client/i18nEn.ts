@@ -136,7 +136,7 @@ export const DICT_EN = {
   'chartTabs.opened': 'open',
   'chartTabs.open': 'Open',
   'chartTabs.delete': 'Delete',
-  'chartTabs.deleteConfirm': 'The file moves to .dsh-invest/charts/.trash. Delete it?',
+  'chartTabs.deleteConfirm': 'The file moves to .dsh/invest/charts/.trash. Delete it?',
   'chartTabs.deleteYes': 'Delete',
   'workspace.close': 'Close workspace menu',
   'workspace.search': 'Search layouts',

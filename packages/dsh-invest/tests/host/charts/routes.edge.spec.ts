@@ -285,7 +285,7 @@ describe('apply 的接线', () => {
       expect((json(res) as { charts: Array<{ slug: string }> }).charts.map((chart) => chart.slug))
         .toEqual(['binance-spot-btc-usdt-60']);
       const onDisk = JSON.parse(await readFile(
-        join(workspace, '.dsh-invest', 'charts', 'binance-spot-btc-usdt-60', 'chart.json'),
+        join(workspace, '.dsh', 'invest', 'charts', 'binance-spot-btc-usdt-60', 'chart.json'),
         'utf8',
       )) as { schemaVersion: number; symbol: string; revision: number };
       expect(onDisk).toMatchObject({ schemaVersion: 1, symbol: DEFAULT_CHART_DOCUMENT.symbol });
@@ -321,8 +321,8 @@ describe('apply 的接线', () => {
       expect(json(await invoke(handler, { url: '/charts', headers: header('sa') })).charts).toHaveLength(1);
       expect(json(await invoke(handler, { url: '/charts', headers: header('sb') })).charts).toHaveLength(1);
       // A 的默认图落在 A，B 的落在 B：两份独立工作区。
-      expect(await readdir(join(a, '.dsh-invest', 'charts'))).toContain('binance-spot-btc-usdt-60');
-      expect(await readdir(join(b, '.dsh-invest', 'charts'))).toContain('binance-spot-btc-usdt-60');
+      expect(await readdir(join(a, '.dsh', 'invest', 'charts'))).toContain('binance-spot-btc-usdt-60');
+      expect(await readdir(join(b, '.dsh', 'invest', 'charts'))).toContain('binance-spot-btc-usdt-60');
     } finally {
       if (previous === undefined) delete process.env.DSH_INVEST_WORKSPACE;
       else process.env.DSH_INVEST_WORKSPACE = previous;
@@ -354,8 +354,8 @@ describe('apply 的接线', () => {
         },
       } as never);
       await invoke(routes[0]!.handler, { url: '/charts', headers: { [SESSION_HEADER]: 's' } });
-      expect(await readdir(join(canonical, '.dsh-invest', 'charts'))).toContain('binance-spot-btc-usdt-60');
-      await expect(readFile(join(raw, '.dsh-invest', 'chart.json'), 'utf8')).rejects.toThrow();
+      expect(await readdir(join(canonical, '.dsh', 'invest', 'charts'))).toContain('binance-spot-btc-usdt-60');
+      await expect(readFile(join(raw, '.dsh', 'invest', 'chart.json'), 'utf8')).rejects.toThrow();
     } finally {
       if (previous === undefined) delete process.env.DSH_INVEST_WORKSPACE;
       else process.env.DSH_INVEST_WORKSPACE = previous;

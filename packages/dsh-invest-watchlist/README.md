@@ -24,8 +24,8 @@ pnpm dev:web                                       # 重启 dsh web
 
 | 作用域 | 路径 |
 |---|---|
-| 工作区 | `<workspace>/.dsh-invest/watchlist.json` |
-| 全局 | `~/.dsh-invest/watchlist.json` |
+| 工作区 | `<workspace>/.dsh/invest/watchlist.json` |
+| 全局 | `$DSH_HOME/invest/watchlist.json` |
 
 - 形状 `{ schemaVersion: 2, revision, createdAt, updatedAt, groups[], items[], labels?, view? }`；
   v1 会迁移，`>2` 返回 `not-implemented` 且**不写入**。
@@ -116,7 +116,7 @@ pnpm dev:web                                       # 重启 dsh web
   同一次 JSON 还返回分组 `name`（用户没填时采用）。
 - 新建/刷新会显示「拉取市场信息 → 生成选股条件 → 完成」进度。
 - 动态分组元数据（prompt/provider/model/sources/mode/filter/autoRefresh/intervalSec/
-  lastRunAt/lastStatus）存在当前工作区的 `.dsh-invest/watchlist.json` 的 group 上；
+  lastRunAt/lastStatus）存在当前工作区的 `.dsh/invest/watchlist.json` 的 group 上；
   刷新/自动更新会原子写回。
 - 表格上方显示「上次更新」与刷新按钮；自动更新在自选面板打开且可见时调度，
   面板关闭/离线停表。

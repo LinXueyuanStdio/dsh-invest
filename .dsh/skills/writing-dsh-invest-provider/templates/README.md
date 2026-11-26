@@ -1,7 +1,7 @@
 # 模板：一个可跑起来的 provider
 
-`provider/` 是**能通过 `check:all` 的最小包**，抄自仓库里 10–14 份几乎逐字相同的文件
-（`scripts/build.mjs`、`verify-pack.mjs`、`tsconfig*.json`、`vitest.config.ts`、
+`provider/` 是**能通过 `check:all` 的最小包**，抄自仓库 26 个 provider 里 23 个几乎逐字
+相同的文件（`scripts/build.mjs`、`verify-pack.mjs`、`tsconfig*.json`、`vitest.config.ts`、
 `locale/*.json`、`index.ts` 骨架、`tests/conformance.spec.ts`）。
 
 ```bash
@@ -18,6 +18,9 @@ cp -R .dsh/skills/writing-dsh-invest-provider/templates/provider/. \
 | 3 | `MARKERS` → **每个数据面至少一个**上游标记（域名 + 关键路径 + 上游字段名） | `scripts/build.mjs` |
 | 4 | manifest 的 TODO：market family、`symbols.matches`、`clock`、`pageSize`、真实端点与解析 | `src/shared/manifest.ts` |
 | 5 | 删掉 `src/index.guarded.ts`（或删掉 `index.ts` 并把它改名）—— 两个入口只留一个 | `src/` |
+
+`src/shared/manifest.ts` 的 `plugin: 'dsh-invest-provider-__slug__'` 跟着 `__slug__` 一起替换，
+不用单独改；漏了它插件页那一行会显示「已关闭」（能取数，只是没有归属）。
 
 ```bash
 # 机械替换（逐处核对 diff，不要盲信）
@@ -45,35 +48,44 @@ grep -rln '__slug__\|__display_zh__\|__display_en__\|__MARKER_' . \
 | `cordis.patch.yml` | `id` === `name` === 包名；形状只有 `- insert:` / `- id:` / `name:` |
 | `tsconfig.json` | 三条 paths；`types: []`；`verbatimModuleSyntax` |
 | `tsconfig.tests.json` | 只补 `types: ["node"]` |
-| `vitest.config.ts` | `dsh-invest/testing` 的 **alias**（不含它时测试会去读未构建的 `lib/`） |
-| `scripts/build.mjs` | 四类自检：产物非空/包名/`.map`、无运行期核心 import、核心标记没被打进来、`MARKERS` 全在 |
+| `vitest.config.ts` | `identity` 与 `testing` **两个值入口**的 alias（缺了会去读未构建的核心 `lib/*.js`） |
+| `scripts/build.mjs` | 四类自检：产物非空/包名/`.map`、无运行期核心 import（`identity` 除外）、核心标记没被打进来、`MARKERS` 全在 |
 | `scripts/verify-pack.mjs` | `pnpm pack --dry-run` 核对清单与包内容 |
 | `locale/{zh,en}.json` | `{ meta: { title, description } }` |
 | `src/index.ts` | `name` / `inject = ['invest']` / `apply` 里 `ctx.effect(provideVenues)` |
 | `src/index.guarded.ts` | 同上 + logger 探测 + 注册失败降级（二选一） |
-| `src/shared/manifest.ts` | 一个真能跑的 history 切面：取尾分页、空页合法、日线 `00:00 UTC` |
+| `src/shared/manifest.ts` | `plugin` 归属 + 一个真能跑的 history 切面：取尾分页、空页合法、日线 `00:00 UTC` |
 | `tests/conformance.spec.ts` | `describeVenue` 的 12 条检查 |
 
-**模板刻意不含**：catalog、snapshot、detail、stream、lake、execution、dataset、
-providerConfig、客户端半、执行会话页签。每一个都是「按需加」，规则在各 reference 篇里 ——
-一次给你一个七切面的空壳只会诱导你声明没实现的能力。执行会话页签见 [`../references/10-client.md`](../references/10-client.md) §11 与 `packages/dsh-invest-executor-context`。
+**模板刻意不含**：catalog、snapshot、quote、detail、stream、lake、execution、dataset、
+scene、providerConfig、客户端半、执行会话页签。每一个都是「按需加」，规则在各 reference 篇里 ——
+一次给你一个八切面的空壳只会诱导你声明没实现的能力。执行会话页签见 [`../references/10-client.md`](../references/10-client.md) §11 与 `packages/dsh-invest-executor-context`。
 
 ## 4 · 复制之后还要接线（漏了就是「装上了像没装」）
 
 1. 根 `package.json`：把包名加进 **`build:all` 和 `check:all` 两条**过滤链。
 2. `apps/dsh-invest-workbench`：`dependencies` 一行 + `cordis.patch.yml` 一行（双向）。
 3. `pnpm install`（更新锁文件）。
-4. 要 e2e 就再加故事 + `scripts/e2e.mjs` 常量 + CI 的 `SUITES`。
+4. 要 e2e 就再加故事 + `scripts/e2e.mjs` 里把你的包目录 `plugin add` 进隔离 profile；
+   新套件还要登记 CI 的 `SUITES`（只加故事文件不会让它在 CI 里跑，目录探测失败会 skip）。
+5. 插件页要分组行：`packages/dsh-invest/src/client/provider-catalog.ts` 的 `PROVIDER_CATALOG`
+   加一条（`manifest.plugin` 模板已带）。
 
-细节与「为什么」见 [`../references/02-package.md`](../references/02-package.md)。
+`pnpm-workspace.yaml` 不用改：`integrations/*` 已覆盖新目录。细节与「为什么」见
+[`../references/02-package.md`](../references/02-package.md) §7。
 
 ## 5 · 验证顺序
 
 ```bash
 pnpm --filter dsh-invest-provider-<slug> exec vitest run tests/conformance.spec.ts
 pnpm --filter dsh-invest-provider-<slug> run check:all
-DSH_E2E_PATH=e2e/providers pnpm run e2e     # 真实页面
+DSH_E2E_PATH=e2e/providers pnpm run e2e      # build:all + 隔离 DSH + 真实页面
+DSH_E2E_GREP='<你的故事标题>' pnpm run e2e:run  # 已构建过，只重跑
 ```
+
+`DSH_E2E_PATH` 收目录或单文件，逗号可传多个；`DSH_E2E_GREP` 是 `--grep`。CI 的 push/PR
+默认只跑 `watchlist`，`providers` 套件要手动 `suites=providers` 或在 `workflow_dispatch`
+里选 `all`。
 
 ## 6 · 一个提醒
 

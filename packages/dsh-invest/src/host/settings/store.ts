@@ -1,5 +1,5 @@
 /**
- * `<workspace>/.dsh-invest/settings.json` 的存储。
+ * `<workspace>/.dsh/invest/settings.json` 的存储。
  *
  * 三条与 `chart.json` **刻意不同**的规矩,理由是这份文件的用途不一样:
  *

@@ -8,8 +8,9 @@
  */
 
 import { join } from 'node:path';
+import { investDir } from '../paths.ts';
 
 /** 图的存放目录。 */
 export function chartsRoot(root: string): string {
-  return join(root, '.dsh-invest', 'charts');
+  return join(investDir(root), 'charts');
 }

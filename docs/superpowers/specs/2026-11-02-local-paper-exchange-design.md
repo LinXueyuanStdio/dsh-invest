@@ -586,7 +586,7 @@ export interface PaperMarket<C extends MarketConfig, A extends MarketAccount> {
 ### 6.3 持久化：一个 session 一个状态文件
 
 ```
-<workspace>/.dsh-invest/paper/replays/<replayId>/
+<workspace>/.dsh/invest/paper/replays/<replayId>/
   session.json     # session 配置 + resolved from/to/frames/warmup + 每个 market 的 config（含 FeeModel 配置）
   state.json       # { clock, markets: { binance-spot-paper: SpotMarketState, ... } }（一次原子写）
   events.jsonl     # { market, type, at, ... }

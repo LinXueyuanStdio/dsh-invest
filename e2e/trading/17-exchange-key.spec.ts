@@ -119,7 +119,7 @@ test.describe('US-15 交易所 Key 派生卡片', () => {
      */
     const workspace = process.env.DSH_E2E_WORKSPACE;
     if (workspace === undefined || workspace === '') throw new Error('DSH_E2E_WORKSPACE is not set');
-    const dataRoot = join(workspace, '.dsh-invest');
+    const dataRoot = join(workspace, '.dsh', 'invest');
     const accountsText = await readFile(join(dataRoot, 'accounts.json'), 'utf8');
     expect(accountsText).not.toContain(key.apiSecret);
     await expect(readFile(join(dataRoot, 'credentials.json'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });

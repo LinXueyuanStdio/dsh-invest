@@ -1326,7 +1326,7 @@ const executorPackageFor = (root: string) => {
 }
 const service = createExecutorSessionService({
   persistence: createJsonlExecutorSessionPersistence({
-    root: join(root, '.dsh-invest', 'executor-sessions'), project: null, onWarning: (message) => log.warn(message),
+    root: join(root, '.dsh/invest', 'executor-sessions'), project: null, onWarning: (message) => log.warn(message),
   }),
   registry: executorPackageFor(root).registry,
   bind: executorPackageFor(root).host.bind,

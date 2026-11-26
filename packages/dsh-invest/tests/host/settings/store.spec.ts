@@ -22,7 +22,7 @@ let root = '';
 
 /** 设置文件路径。 */
 function file(): string {
-  return join(root, '.dsh-invest', 'settings.json');
+  return join(root, '.dsh', 'invest', 'settings.json');
 }
 
 /** 造一个带告警收集的 store。 */
@@ -47,11 +47,11 @@ describe('读', () => {
     const { store, warnings } = makeStore();
     await expect(store.read()).resolves.toEqual(DEFAULT_SETTINGS);
     expect(warnings).toEqual([]);
-    await expect(readdir(join(root, '.dsh-invest'))).rejects.toThrow();
+    await expect(readdir(join(root, '.dsh', 'invest'))).rejects.toThrow();
   });
 
   it('读到合法文件 → 规整后的设置', async () => {
-    await mkdir(join(root, '.dsh-invest'), { recursive: true });
+    await mkdir(join(root, '.dsh', 'invest'), { recursive: true });
     await writeFile(file(), JSON.stringify({
       schemaVersion: 1,
       custom: [{ id: 'myapi', urlTemplate: 'https://example.test/bars' }],
@@ -65,7 +65,7 @@ describe('读', () => {
   });
 
   it('坏 JSON → 出厂设置 + 一条告警,文件原样留着', async () => {
-    await mkdir(join(root, '.dsh-invest'), { recursive: true });
+    await mkdir(join(root, '.dsh', 'invest'), { recursive: true });
     await writeFile(file(), '{ 这不是 JSON', 'utf8');
     const { store, warnings } = makeStore();
     await expect(store.read()).resolves.toEqual(DEFAULT_SETTINGS);
@@ -85,7 +85,7 @@ describe('读', () => {
   it('第二次读走内存(外部改动要等进程重启)', async () => {
     const { store } = makeStore();
     await store.read();
-    await mkdir(join(root, '.dsh-invest'), { recursive: true });
+    await mkdir(join(root, '.dsh', 'invest'), { recursive: true });
     await writeFile(file(), JSON.stringify({ proxy: { enabled: true, url: 'http://127.0.0.1:7890' } }), 'utf8');
     // 内存是权威:第一次读之后的文件变化不会在本进程内被看见。
     await expect(store.read()).resolves.toEqual(DEFAULT_SETTINGS);
@@ -108,7 +108,7 @@ describe('写', () => {
     expect(onDisk.endsWith('\n')).toBe(true);
     expect(JSON.parse(onDisk)).toEqual(saved);
     // 没有留下临时文件。
-    const names = await readdir(join(root, '.dsh-invest'));
+    const names = await readdir(join(root, '.dsh', 'invest'));
     expect(names.filter((name) => name.endsWith('.tmp'))).toEqual([]);
   });
 
@@ -117,7 +117,7 @@ describe('写', () => {
     await mkdir(file(), { recursive: true });
     const { store } = makeStore();
     await expect(store.write({})).rejects.toThrow();
-    const names = await readdir(join(root, '.dsh-invest'));
+    const names = await readdir(join(root, '.dsh', 'invest'));
     expect(names.filter((name) => name.endsWith('.tmp'))).toEqual([]);
     expect(names).toEqual(['settings.json']);
   });

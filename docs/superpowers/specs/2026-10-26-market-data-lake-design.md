@@ -38,7 +38,7 @@
 
 - 仓库里已有 `host/feed`（采集 + `BarsDiskCache`）、`host/service`（asOf 缓存/回声）、
   `shared/market`（契约）。**v1 不重构它们**（§12.3）。
-- 唯一行情落盘是 `<workspace>/.dsh-invest/cache/<source>/<SYMBOL>/<SYMBOL>_<tf>.parquet`，
+- 唯一行情落盘是 `<workspace>/.dsh/invest/cache/<source>/<SYMBOL>/<SYMBOL>_<tf>.parquet`，
   20 000 根滚动、可删（`docs/architecture/05-data.md:296`）。
 - 桌面运行时 **Electron 44 / Node 24.18.1**，`node:sqlite` 可用、无需 flag：
   ```
@@ -490,7 +490,7 @@ interface BarStore {
 
 ### 12.4 旧路径
 
-v1 **不退役** `.dsh-invest/cache/`，界面继续读它；湖不接图表/NAV。
+v1 **不退役** `.dsh/invest/cache/`，界面继续读它；湖不接图表/NAV。
 
 ## 13 · 失败模式
 

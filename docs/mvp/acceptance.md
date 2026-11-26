@@ -119,7 +119,7 @@ pnpm pack --filter dsh-invest-pine && tar -tzf dsh-invest-pine-*.tgz
 ## 本轮实机验收记录(2026-10-17,Desktop)
 
 - 数据源:`HYPERLIQUID:BTC` / `1h` 正常加载(K 线、成交量、价格轴、宿主 asOf)。
-- `chart.screenshot` 实测成功:PNG 写入 `.dsh-invest/screenshots/chart-1792250638938.png`,
+- `chart.screenshot` 实测成功:PNG 写入 `.dsh/invest/screenshots/chart-1792250638938.png`,
   133,063 字节,工具只回 `{path, bytes}`(此前 image block 会让 DeepSeek transport 断开)。
 - `chart.apply_script` 实测成功:EMA 20 写入 `chart.json` 的 `studies`,revision 5,
   `last=81596.83`;刷新恢复由动作层测试与文档读取覆盖。

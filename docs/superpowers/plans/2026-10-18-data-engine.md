@@ -174,7 +174,7 @@ Expected: FAIL — `run` 没有第二个参数。
 - `documentsByRoot = new Map<string, DocumentStore>()`；`documents(root)` 按 root 缓存。
 - `/chart` handler 的 `documents` 改为 `() => documents(resolver.resolve())`。
 - `backtest.run` 的 `run(args, context)` 用 `context.cwd ?? resolver.resolve()` 构造 `createBacktest({ root, ... })`（每次调用创建即可，不做全局缓存）。
-- `registerInvestActionTool(..., { screenshotDir: (cwd) => join(cwd, '.dsh-invest', 'screenshots') })`。
+- `registerInvestActionTool(..., { screenshotDir: (cwd) => join(cwd, '.dsh/invest', 'screenshots') })`。
 
 - [ ] **Step 9: Run focused + full tests**
 

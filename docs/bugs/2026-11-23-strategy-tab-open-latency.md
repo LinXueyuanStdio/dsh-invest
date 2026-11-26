@@ -308,7 +308,7 @@ history 5 ms；equity 35 ms；`/sources` 5 ms / **530 KB**。
 
 ### 5.3 桌面客户端日志里的那一次
 
-`.dsh-invest/client.log`：
+`.dsh/invest/client.log`：
 
 | 时间 | 事件 |
 |---|---|

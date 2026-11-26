@@ -137,7 +137,7 @@ import { registerChartDocumentActions } from './host/charts/actions.ts';
 import { registerInvestSkills } from './host/skill.ts';
 import { registerOnboardingActions } from './host/onboarding/actions.ts';
 import { createOnboardingStore } from './host/onboarding/store.ts';
-import { dshHome } from './host/paths.ts';
+import { dshHome, globalInvestDir, investDir } from './host/paths.ts';
 import { registerTradingActions } from './host/trading/actions.ts';
 import { createFullAccessRule, createHumanApprovalRule, createRiskRuleRegistry, type RiskRuleRegistry } from './host/trading/risk.ts';
 import { createTradingRuntime, type TradingRuntime } from './host/trading/runtime.ts';
@@ -848,7 +848,7 @@ export interface InvestHandlerExtras {
    *
    * 浏览器里的 `console.warn` 在这套部署里没人看得见 —— 通道连不上时，唯一能
    * 拿到的证据就是「页面自己说它试过什么」。所以客户端把诊断 POST 到
-   * `/dsh-invest/client-log`，这里负责按会话落到 `<workspace>/.dsh-invest/client.log`。
+   * `/dsh-invest/client-log`，这里负责按会话落到 `<workspace>/.dsh/invest/client.log`。
    * 返回 undefined 表示本部署不接（路由回 503，不假装写过）。
    */
   client?: (hints: WorkspaceHints, line: unknown) => Promise<void>;
@@ -3229,7 +3229,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     warn: (message) => log.warn(message),
   });
   /*
-   * 交易内核：按工作区根缓存 runtime，根是 `<workspace>/.dsh-invest`。
+   * 交易内核：按工作区根缓存 runtime，根是 `<workspace>/.dsh/invest`。
    * Executor Session 与 agent session 同进程；没有 ctx.jobs/子进程/IPC。
    */
   const tradingRuntimes = new Map<string, TradingRuntime>();
@@ -3560,7 +3560,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    */
   const barsCaches = new Map<string, BarsDiskCache>();
   const barsCacheFor = (root: string): BarsDiskCache => {
-    const cacheRoot = join(root, '.dsh-invest', 'cache');
+    const cacheRoot = join(investDir(root), 'cache');
     let cache = barsCaches.get(cacheRoot);
     if (cache === undefined) {
       cache = createBarsDiskCache({ root: cacheRoot, warn: (message) => log.warn(`${message}`) });
@@ -3570,7 +3570,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   };
 
   const tradingRuntimeFor = (root: string): TradingRuntime => {
-    const path = join(root, '.dsh-invest');
+    const path = investDir(root);
     let runtime = tradingRuntimes.get(path);
     if (runtime === undefined) {
       runtime = createTradingRuntime({
@@ -3685,7 +3685,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   /** 交易所 Key 服务按工作区缓存:它持有该工作区的 runtime 与设置存储。 */
   const exchangeServices = new Map<string, ExchangeService>();
   const exchangeServiceFor = (root: string): ExchangeService => {
-    const key = join(root, '.dsh-invest');
+    const key = investDir(root);
     let service = exchangeServices.get(key);
     if (service === undefined) {
       service = createExchangeService({
@@ -3694,7 +3694,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         exchanges: exchangeRegistry,
         // 升级迁移:0.4.0 之前交易所 Key 在工作区 credentials.json 里。
         legacyCredentials: (connectionId, mode) =>
-          readLegacyCredentials(join(root, '.dsh-invest', 'credentials.json'), `exchange:${connectionId}`, mode),
+          readLegacyCredentials(join(investDir(root), 'credentials.json'), `exchange:${connectionId}`, mode),
         warn: (message) => log.warn(message),
       });
       exchangeServices.set(key, service);
@@ -3741,7 +3741,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const broker = cachedBroker ?? createExecutorApprovalBroker();
     if (cachedBroker === undefined) executorApprovals.set(root, broker);
     const persistence = createJsonlExecutorSessionPersistence({
-      root: join(root, '.dsh-invest', 'executor-sessions'), project: null,
+      root: join(investDir(root), 'executor-sessions'), project: null,
       onWarning: (message) => { log.warn(message); },
     });
     /*
@@ -4488,8 +4488,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const watchlistStores = new Map<string, ReturnType<typeof createWatchlistStore>>();
   const watchlistStoreFor = (scope: WatchlistScope): ReturnType<typeof createWatchlistStore> => {
     const file = scope.kind === 'global'
-      ? join(homedir(), '.dsh-invest', 'watchlist.json')
-      : join(scope.workspace, '.dsh-invest', 'watchlist.json');
+      ? join(globalInvestDir(), 'watchlist.json')
+      : join(investDir(scope.workspace), 'watchlist.json');
     let store = watchlistStores.get(file);
     if (store === undefined) {
       store = createWatchlistStore({ file });
@@ -4560,7 +4560,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 启动步骤。
    *
    * 缓存键是解析后的根:两个会话即使同时开着,也各读写自己的
-   * `<root>/.dsh-invest/charts/`。用 Map 而不是每次新建,是因为同一个根上的内存
+   * `<root>/.dsh/invest/charts/`。用 Map 而不是每次新建,是因为同一个根上的内存
    * 文档、写队列与 CAS 必须落在同一个 `ChartsStore` 上。
    */
   const detailChartByRoot = new Map<string, DetailChartStore>();
@@ -4568,7 +4568,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     let store = detailChartByRoot.get(root);
     if (store === undefined) {
       store = createDetailChartStore({
-        file: join(root, '.dsh-invest', 'detail-chart.sqlite'),
+        file: join(investDir(root), 'detail-chart.sqlite'),
         warn: (message) => log.warn(message),
       });
       detailChartByRoot.set(root, store);
@@ -5152,7 +5152,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           // 只读视图,不走 `deps()`:后者会建 lake.sqlite,而 GET /health 不该写盘。
           lakeFace: () => lakeRuntime.face(),
           /*
-           * 客户端诊断落盘。按会话解析工作区，落到 `<workspace>/.dsh-invest/client.log`。
+           * 客户端诊断落盘。按会话解析工作区，落到 `<workspace>/.dsh/invest/client.log`。
            * 目录不存在就建 —— 这个口子要能在「别的什么都没跑起来」时也能写。
            */
           client: async (hints, line) => {
@@ -5447,7 +5447,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       });
       /*
        * 截图目录不再在 apply 时定死:它跟着**每次工具调用**的会话 cwd 走
-       * (`<cwd>/.dsh-invest/screenshots`),否则所有会话的截图会落进同一个目录。
+       * (`<cwd>/.dsh/invest/screenshots`),否则所有会话的截图会落进同一个目录。
        */
       actionSource.bindClientManifest((sessionId) => broker.manifest({ sessionId }));
       let disposeTool: (() => void) | undefined;

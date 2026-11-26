@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 把「一个工作区一份 `.dsh-invest/chart.json`」改成「一份图一个目录 + 标签页切换」，并迁移旧文件、导入别人的 `chart.json`，全程不覆盖用户已有的图。
+**Goal:** 把「一个工作区一份 `.dsh/invest/chart.json`」改成「一份图一个目录 + 标签页切换」，并迁移旧文件、导入别人的 `chart.json`，全程不覆盖用户已有的图。
 
 **Architecture:** Host 新增 `src/host/charts/`（slug 规则、索引、迁移、图库门面），在既有 `DocumentStore` 之上按 `chart.json` 绝对路径缓存实例；HTTP 从 `/chart` 换成 `/charts*`。Client 新增 `ChartTabsPage`（标签条 + 菜单 + 当前 `ChartPage`），每个 slug 一个文档客户端与一个 Vela 存储适配器，切 tab 时 flush → 销毁 → 新建，同一时刻只有一张 Vela 活着。
 
@@ -197,11 +197,11 @@ describe('uniqueSlug', () => {
 
 describe('chartDir', () => {
   test('合法 slug 拼在 charts 根下', () => {
-    expect(chartDir('/w/.dsh-invest/charts', 'btc')).toBe('/w/.dsh-invest/charts/btc');
+    expect(chartDir('/w/.dsh/invest/charts', 'btc')).toBe('/w/.dsh/invest/charts/btc');
   });
   test('非法 slug 一律 undefined（围栏第一道）', () => {
-    expect(chartDir('/w/.dsh-invest/charts', '../x')).toBeUndefined();
-    expect(chartDir('/w/.dsh-invest/charts', 'a/b')).toBeUndefined();
+    expect(chartDir('/w/.dsh/invest/charts', '../x')).toBeUndefined();
+    expect(chartDir('/w/.dsh/invest/charts', 'a/b')).toBeUndefined();
   });
 });
 ```
@@ -318,34 +318,34 @@ git commit -m "feat(charts): an atomic, rebuildable charts index"
 
 ```ts
 test('有旧文件：复制进 charts/{slug}/，.bak 一起复制，旧文件移到 legacy/', async () => {
-  await writeFile(join(dir, '.dsh-invest', 'chart.json'), JSON.stringify({
+  await writeFile(join(dir, '.dsh/invest', 'chart.json'), JSON.stringify({
     ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE:BTCUSDT', timeframe: '60',
   }), { flag: 'w' }); // 目录用 mkdir 先建
-  await writeFile(join(dir, '.dsh-invest', 'chart.json.bak'), 'backup');
+  await writeFile(join(dir, '.dsh/invest', 'chart.json.bak'), 'backup');
 
   const moved = await migrateLegacy({ root: dir });
 
   expect(moved?.slug).toBe('binance-btcusdt-60');
-  expect(await readFile(join(dir, '.dsh-invest', 'charts', moved!.slug, 'chart.json'), 'utf8'))
+  expect(await readFile(join(dir, '.dsh/invest', 'charts', moved!.slug, 'chart.json'), 'utf8'))
     .toContain('BINANCE:BTCUSDT');
-  expect(await readFile(join(dir, '.dsh-invest', 'charts', moved!.slug, 'chart.json.bak'), 'utf8'))
+  expect(await readFile(join(dir, '.dsh/invest', 'charts', moved!.slug, 'chart.json.bak'), 'utf8'))
     .toBe('backup');
-  expect(await exists(join(dir, '.dsh-invest', 'legacy', 'chart.json'))).toBe(true);
-  expect(await exists(join(dir, '.dsh-invest', 'chart.json'))).toBe(false);
+  expect(await exists(join(dir, '.dsh/invest', 'legacy', 'chart.json'))).toBe(true);
+  expect(await exists(join(dir, '.dsh/invest', 'chart.json'))).toBe(false);
 });
 
 test('再跑一次 → undefined（幂等），legacy 里的归档不动', async () => { /* 连跑两次，第二次 undefined */ });
 
 test('崩在中间：目标目录已建、chart.json 缺失 → 仍然复制（自愈）', async () => {
-  await mkdir(join(dir, '.dsh-invest', 'charts', 'binance-btcusdt-60'), { recursive: true });
+  await mkdir(join(dir, '.dsh/invest', 'charts', 'binance-btcusdt-60'), { recursive: true });
   // 旧文件仍在 → 迁移后 chart.json 存在
 });
 
 test('旧文件是坏 JSON → 不中止，slug 落 'chart'，内容原样复制', async () => {
-  await writeFile(join(dir, '.dsh-invest', 'chart.json'), '{ oops');
+  await writeFile(join(dir, '.dsh/invest', 'chart.json'), '{ oops');
   const moved = await migrateLegacy({ root: dir });
   expect(moved?.slug).toBe('chart');
-  expect(await readFile(join(dir, '.dsh-invest', 'charts', 'chart', 'chart.json'), 'utf8')).toBe('{ oops');
+  expect(await readFile(join(dir, '.dsh/invest', 'charts', 'chart', 'chart.json'), 'utf8')).toBe('{ oops');
 });
 
 test('没有旧文件 → undefined，且不建 charts/', async () => { /* exists(charts) === false */ });
@@ -353,7 +353,7 @@ test('没有旧文件 → undefined，且不建 charts/', async () => { /* exist
 test('旧文件没有 .bak → 只复制主文件，不报错', async () => { /* resolve 而不是 reject */ });
 ```
 
-> 测试里建 `.dsh-invest/` 目录用 `mkdir(..., { recursive: true })` 再写文件；上面的 `{ flag: 'w' }` 只是提示，不要依赖它建目录。
+> 测试里建 `.dsh/invest/` 目录用 `mkdir(..., { recursive: true })` 再写文件；上面的 `{ flag: 'w' }` 只是提示，不要依赖它建目录。
 
 - [ ] **Step 2: 跑用例确认失败**
 
@@ -428,7 +428,7 @@ test('ensure：没有旧文件、没有图 → 建一张默认图并设成 activ
 });
 
 test('ensure：有旧文件 → 先迁移，旧图成为唯一 tab', async () => {
-  // 写 .dsh-invest/chart.json（symbol: BINANCE:ETHUSDT, timeframe: 1D）
+  // 写 .dsh/invest/chart.json（symbol: BINANCE:ETHUSDT, timeframe: 1D）
   const list = await createChartsStore({ root: dir }).list();
   expect(list.charts.map((chart) => chart.slug)).toEqual(['binance-ethusdt-1d']);
   expect(list.migrated?.slug).toBe('binance-ethusdt-1d');
@@ -454,7 +454,7 @@ test('create：重名自动加序号，新图进 open 并成为 active', async (
 
 test('create：导入 malformed 文档 → ChartsError(bad-args)，且 charts/ 里没多目录', async () => {
   await store.list();                                   // 先 ensure，得到既定目录
-  const root = join(dir, '.dsh-invest', 'charts');
+  const root = join(dir, '.dsh/invest', 'charts');
   const before = (await readdir(root)).sort();
   await expect(store.create({ document: { ...DEFAULT_CHART_DOCUMENT, symbol: 7 } as never }))
     .rejects.toMatchObject({ code: 'bad-args' });
@@ -489,8 +489,8 @@ test('rename：只改 name，不挪目录，slug 不变', async () => { /* open(
 test('remove：目录进 .trash、从 open 移除；不存在 → false', async () => {
   const { slug } = await store.create({ name: 'gone' });
   expect(await store.remove(slug)).toBe(true);
-  expect(await exists(join(dir, '.dsh-invest', 'charts', slug))).toBe(false);
-  const trash = await readdir(join(dir, '.dsh-invest', 'charts', '.trash'));
+  expect(await exists(join(dir, '.dsh/invest', 'charts', slug))).toBe(false);
+  const trash = await readdir(join(dir, '.dsh/invest', 'charts', '.trash'));
   expect(trash).toHaveLength(1);
   expect(trash[0]!.startsWith(`${slug}-`)).toBe(true);
   expect(await store.remove(slug)).toBe(false);
@@ -593,11 +593,11 @@ test('GET /charts：列表带 open/active，首次会建默认图', async () => 
 });
 
 test('GET /charts：有旧 chart.json 时列表带 migrated（界面据此提示一句）', async () => {
-  // 先写 .dsh-invest/chart.json
+  // 先写 .dsh/invest/chart.json
   const body = JSON.parse((await invoke(handlerFor(createChartsStore({ root: dir })), {
     url: `${ROUTE_PREFIX}/charts`,
   })).body);
-  expect(body.migrated).toEqual({ slug: 'binance-ethusdt-1d', from: join(dir, '.dsh-invest', 'chart.json') });
+  expect(body.migrated).toEqual({ slug: 'binance-ethusdt-1d', from: join(dir, '.dsh/invest', 'chart.json') });
   expect(body.charts.map((chart: { slug: string }) => chart.slug)).toEqual(['binance-ethusdt-1d']);
 });
 
@@ -1225,7 +1225,7 @@ git commit -m "feat(chart): import a shared chart.json as a new tab"
     readonly onClose: () => void;
   }
   ```
-- 删除流程（在 `ChartTabsPage.deleteChart(slug)` 里）：确认框文案含 `.dsh-invest/charts/.trash` → 若是 active：`await flush` 后把 `active` 置为邻居（触发 `ChartPage` 卸载）→ `await charts.remove(slug)` → 重新取列表。`AllChartsDialog` 不做 IO。
+- 删除流程（在 `ChartTabsPage.deleteChart(slug)` 里）：确认框文案含 `.dsh/invest/charts/.trash` → 若是 active：`await flush` 后把 `active` 置为邻居（触发 `ChartPage` 卸载）→ `await charts.remove(slug)` → 重新取列表。`AllChartsDialog` 不做 IO。
 
 - [ ] **Step 1: 写失败的用例**
 
@@ -1432,7 +1432,7 @@ test('建/切/改/关/重开/导入/删除，刷新后 active 还在', async ({ 
 });
 
 test('关 tab 不删文件，删除真的进 .trash', async ({ page }) => {
-  const root = join(process.env.DSH_E2E_WORKSPACE!, '.dsh-invest', 'charts');
+  const root = join(process.env.DSH_E2E_WORKSPACE!, '.dsh/invest', 'charts');
   // 关 tab 后：readdir(root) 里仍有该 slug
   // 删除后：readdir(join(root, '.trash')) 里有以该 slug 开头的目录
 });

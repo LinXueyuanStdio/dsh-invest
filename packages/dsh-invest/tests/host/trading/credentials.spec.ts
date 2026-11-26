@@ -264,7 +264,7 @@ describe('CredentialSeam 工作区优先级', () => {
     );
     await seam.set('DEMO_TOKEN', 'global-only');
     expect(official.refs.get('DEMO_TOKEN')).toBe('global-only');
-    await expect(readFile(join(root, '.dsh-invest', 'provider-credentials.json'), 'utf8'))
+    await expect(readFile(join(root, '.dsh', 'invest', 'provider-credentials.json'), 'utf8'))
       .rejects.toMatchObject({ code: 'ENOENT' });
   });
 });

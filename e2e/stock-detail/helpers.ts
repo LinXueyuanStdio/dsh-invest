@@ -36,7 +36,7 @@ export async function shot(page: Page, testInfo: TestInfo, name: string, fullPag
 /** 当前 chart.json 的 symbol / activeTab（直接读临时工作区，避免绕 API）。 */
 export async function readChartState(page?: Page): Promise<{ symbol?: string; activeTab?: string }> {
   const { readdir, readFile } = await import('node:fs/promises');
-  const dir = join(workspace(), '.dsh-invest', 'charts');
+  const dir = join(workspace(), '.dsh', 'invest', 'charts');
   let active: string | undefined;
   if (page !== undefined) {
     active = await page.evaluate(async () => {

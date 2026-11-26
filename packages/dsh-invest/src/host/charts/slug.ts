@@ -69,7 +69,7 @@ export function uniqueSlug(base: string, taken: Iterable<string>): string {
 
 /**
  * 一个 slug 在磁盘上的目录；不合法或会跑出 charts 根时返回 undefined。
- * @param chartsRoot - `.dsh-invest/charts` 的绝对路径。
+ * @param chartsRoot - `.dsh/invest/charts` 的绝对路径。
  * @param slug - 待解析的 slug（不可信输入）。
  * @returns 目录路径，或 undefined（调用方据此回 404 / 拒绝落盘）。
  */

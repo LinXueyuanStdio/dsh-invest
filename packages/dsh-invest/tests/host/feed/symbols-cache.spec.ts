@@ -38,7 +38,7 @@ describe('symbols disk cache', () => {
 
   it('旧版本文件(没有市场轴)当作没有,等下一次上游读重建', async () => {
     const root = await tempRoot();
-    const dir = join(root, '.dsh-invest', 'cache', 'symbols');
+    const dir = join(root, '.dsh', 'invest', 'cache', 'symbols');
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, 'binance.json'), JSON.stringify({
       schemaVersion: 1,
@@ -54,7 +54,7 @@ describe('symbols disk cache', () => {
     const cache = createSymbolsDiskCache({ root });
     expect(await cache.read('binance')).toBeUndefined();
 
-    const dir = join(root, '.dsh-invest', 'cache', 'symbols');
+    const dir = join(root, '.dsh', 'invest', 'cache', 'symbols');
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, 'binance.json'), '{ not json', 'utf8');
     expect(await cache.read('binance')).toBeUndefined();

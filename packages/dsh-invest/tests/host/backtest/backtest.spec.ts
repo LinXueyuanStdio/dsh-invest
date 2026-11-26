@@ -164,7 +164,7 @@ function makeBacktest(options: {
     indicatorEngines,
     documents: options.documents ?? (async () => ({
       slug: 'main',
-      store: createDocumentStore({ file: join(root, '.dsh-invest', 'chart.json') }),
+      store: createDocumentStore({ file: join(root, '.dsh', 'invest', 'chart.json') }),
     })),
   });
 }
@@ -835,7 +835,7 @@ describe('输入校验(失败码)', () => {
 describe('报告追加', () => {
   /** 用真的文档存储(临时目录里的 chart.json)。 */
   function realStore(): DocumentStore {
-    return createDocumentStore({ file: join(root, '.dsh-invest', 'chart.json') });
+    return createDocumentStore({ file: join(root, '.dsh', 'invest', 'chart.json') });
   }
 
   test('成功后报告进 chart.json.reports[],字段与 result.json 一致', async () => {
@@ -1164,7 +1164,7 @@ describe('经 apply 注册的宿主动作', () => {
 /** 某个 slug 的文档存储（多图用例用；不需要真的建目录，commit 会建）。 */
 function realStoreForChart(slug: string | undefined): DocumentStore {
   return createDocumentStore({
-    file: join(root, '.dsh-invest', 'charts', slug ?? 'current', 'chart.json'),
+    file: join(root, '.dsh', 'invest', 'charts', slug ?? 'current', 'chart.json'),
   });
 }
 

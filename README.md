@@ -397,50 +397,49 @@ CCXT 声明支持的 9 家预测市场(尚未接入本仓库,仅作参考):
 行情缓存也只是可随手删的派生文件。备份、迁移、删除都只是文件操作。
 （窗口布局、图表收藏这类**本机偏好**仍放在浏览器的 `localStorage`：丢了只是回到默认，不会丢数据。）
 
-**跟着项目走的，全在工作区的 `.dsh-invest/`：**
+**跟着项目走的，全在工作区的 `.dsh/invest/`：**
 
 ```text
 <你的项目>/                       ← 工作区（DSH 里的一个 Workspace）
-├─ .dsh-invest/                   ← ★ 本插件的数据目录，跟着项目走
-│  ├─ settings.json               ← 数据源 / 代理 / 执行器偏好
-│  ├─ accounts.json               ← 账户配置（不存密钥）
-│  ├─ strategies.json             ← 策略索引
-│  ├─ allocations.json            ← 仓位归因（一笔持仓拆给多个策略）
-│  ├─ strategies/<slug>/          ← 一条策略一个目录
-│  │  ├─ strategy.md              ← 人读的策略说明
-│  │  ├─ signal.pine              ← 信号脚本（Pine）
-│  │  ├─ signal.json              ← 信号脚本（JSON）
-│  │  └─ sessions/<slug>/          ← 一次 Executor Session 一个目录；这次 Executor Session 的状态全在这里
-│  │     ├─ checkpoint.json       ← 断点 + 当前状态（paper 的现金/持仓/总市值）
-│  │     ├─ result.json           ← 期末权益与汇总
-│  │     ├─ events.jsonl          ← 事件流水（只追加）
-│  │     ├─ audit.jsonl           ← 这次 Executor Session 的审计流水（只追加）
-│  │     ├─ transaction.csv       ← 成交
-│  │     ├─ position.csv          ← 持仓
-│  │     ├─ protective-orders.json  ← 止盈止损
-│  │     ├─ approvals.json        ← 等你批准的单
-│  │     └─ session.log
-│  ├─ charts/                     ← 一张图一个目录
-│  │  ├─ index.json               ← 开着哪些 tab、当前是哪张
-│  │  └─ <slug>/chart.json        ← 图文档（旁边是 chart.json.bak）
-│  ├─ watchlist.json              ← 这个工作区的自选（旁边是 .bak）
-│  ├─ audit.jsonl                 ← 工作区级审计（账户/策略/密钥；Executor Session 的审计在上面的 Executor Session 目录里）
-│  ├─ cache/                      ← 行情落盘缓存（可随手删，上游重拉）
-│  │  ├─ <source>/<SYMBOL>/<SYMBOL>_<tf>.parquet
-│  │  ├─ <source>/<SYMBOL>/<SYMBOL>_info.json
-│  │  └─ symbols/                 ← 标的目录缓存
-│  ├─ screenshots/                ← 截图（可随手删）
-│  └─ client.log                  ← 客户端诊断
-├─ .dsh/                          ← DSH 自己的命名空间（宿主也往这里放东西）
-│  ├─ skills/                     ← 项目级技能（宿主读，本插件不写）
-│  └─ invest/lake/                ← 行情湖：只在这个目录已经存在时启用
-│     ├─ _meta/                   ← 标的索引 / 订阅 / schema
-│     ├─ _cache/lake.sqlite       ← 查询热缓存（可重建）
-│     └─ <venue>/<market>/<symbol>/<kind>/<tf>/
-│        ├─ instrument.json
-│        ├─ tail.jsonl            ← 热尾
-│        └─ part-*.parquet        ← 压实后的行情段
-└─ ...                            ← 你的代码，原样不动
+└─ .dsh/                          ← DSH 的工作区目录：宿主也用它（skills/ 等）
+   ├─ skills/                     ← 项目级技能（宿主读，本插件不写）
+   └─ invest/                     ← ★ 本插件的数据目录，跟着项目走
+      ├─ settings.json            ← 数据源 / 代理 / 执行器偏好
+      ├─ accounts.json            ← 账户配置（不存密钥）
+      ├─ strategies.json          ← 策略索引
+      ├─ allocations.json         ← 仓位归因（一笔持仓拆给多个策略）
+      ├─ strategies/<slug>/       ← 一条策略一个目录
+      │  ├─ strategy.md           ← 人读的策略说明
+      │  ├─ signal.pine           ← 信号脚本（Pine）
+      │  ├─ signal.json           ← 信号脚本（JSON）
+      │  └─ sessions/<slug>/      ← 一次 Executor Session 一个目录；这次 Executor Session 的状态全在这里
+      │     ├─ checkpoint.json    ← 断点 + 当前状态（paper 的现金/持仓/总市值）
+      │     ├─ result.json        ← 期末权益与汇总
+      │     ├─ events.jsonl       ← 事件流水（只追加）
+      │     ├─ audit.jsonl        ← 这次 Executor Session 的审计流水（只追加）
+      │     ├─ transaction.csv    ← 成交
+      │     ├─ position.csv       ← 持仓
+      │     ├─ protective-orders.json  ← 止盈止损
+      │     ├─ approvals.json     ← 等你批准的单
+      │     └─ session.log
+      ├─ charts/                  ← 一张图一个目录
+      │  ├─ index.json            ← 开着哪些 tab、当前是哪张
+      │  └─ <slug>/chart.json     ← 图文档（旁边是 chart.json.bak）
+      ├─ watchlist.json           ← 这个工作区的自选（旁边是 .bak）
+      ├─ audit.jsonl              ← 工作区级审计（账户/策略/密钥；Executor Session 的审计在上面的 Executor Session 目录里）
+      ├─ cache/                   ← 行情落盘缓存（可随手删，上游重拉）
+      │  ├─ <source>/<SYMBOL>/<SYMBOL>_<tf>.parquet
+      │  ├─ <source>/<SYMBOL>/<SYMBOL>_info.json
+      │  └─ symbols/              ← 标的目录缓存
+      ├─ screenshots/             ← 截图（可随手删）
+      ├─ client.log               ← 客户端诊断
+      └─ lake/                    ← 行情湖：只在这个目录已经存在时启用
+         ├─ _meta/                ← 标的索引 / 订阅 / schema
+         ├─ _cache/lake.sqlite    ← 查询热缓存（可重建）
+         └─ <venue>/<market>/<symbol>/<kind>/<tf>/
+            ├─ instrument.json
+            ├─ tail.jsonl         ← 热尾
+            └─ part-*.parquet     ← 压实后的行情段
 ```
 
 **一次 Executor Session 的状态跟着 Executor Session 走。** paper 的**当前**现金/持仓/总市值在
@@ -466,20 +465,22 @@ Executor Session 自己的事件在该 Executor Session 目录；界面上的 in
       ├─ host-<pid>.jsonl        ← 进程日志（脱敏、8 MiB 轮转）
       └─ telemetry-<pid>.jsonl   ← 结构化事件（默认只落本地）
 
-~/.dsh-invest/                    ← ★ 跨工作区共用的数据
+~/.dsh/invest/                    ← ★ 跨工作区共用的数据
 ├─ watchlist.json                 ← 全局自选
 └─ settings.json                  ← 全局自选拉行情用的设置（可选）
 ```
 
 **两个命名空间的分工：**
 
-- **`.dsh/` 是宿主的**：项目里的 `.dsh/skills/`、家目录里的 `sessions/`、`profiles/` 都归 DSH；
-  我们只借用 `invest/lake` 这一层。工作区里的行情湖**只在它已经存在时**才用 ——
-  "让行情数据随项目走"是你在项目里显式建目录换来的，我们不会为了一次只读打开就往你的仓库里造目录；
-  默认始终回落到 `~/.dsh/invest/lake/`。
-- **`.dsh-invest/` 是本插件的**：工作区一份、home 一份，名字一致。工作区那份跟着项目走
-  （删项目 = 删数据，拷走 = 迁移）；home 那份只放跨工作区的东西（自选与它拉行情用的设置）。
-  它和 `.dsh/` 平级而不是塞进去，所以删掉 `.dsh/` 不会丢投资数据（行情湖只是可重建的缓存）。
+- **`.dsh/` 是宿主的**：项目里的 `.dsh/skills/`、家目录里的 `sessions/`、`profiles/` 都归 DSH。
+  我们只占工作区的 `.dsh/invest/` 这一层 —— 同一个目录，各写各的。
+- **`.dsh/invest/` 是本插件的**：工作区一份、home 一份（`$DSH_HOME/invest/`，默认 `~/.dsh/invest/`），
+  名字一致。工作区那份跟着项目走（删项目 = 删数据，拷走 = 迁移）；home 那份只放跨工作区的东西
+  （自选与它拉行情用的设置）。既然它就在 `.dsh/` 里，删掉整个 `.dsh/` 会把投资数据一起删掉
+  —— 只想清宿主状态就别整目录删（行情湖本来也可以重建）。
+- **工作区里的行情湖只在 `.dsh/invest/lake` 已经存在时**才用 —— "让行情数据随项目走"是你在项目里
+  显式建目录换来的，我们不会为了一次只读打开就往你的仓库里造目录；默认始终回落到
+  `$DSH_HOME/invest/lake/`。
 
 **三条落盘纪律：**
 
@@ -503,7 +504,7 @@ curl http://127.0.0.1:<port>/dsh-invest/health | jq .observability
 - 日志走宿主的 `ctx.logger`（没有该服务时自动退回 console），敏感键名、`Bearer` 头与
   URL query 里的秘密会被抹掉；请求体、响应体、凭据值永不记录。
 - host 日志/事件落在 `~/.dsh/invest/logs/`；浏览器 `warn/error` 落在工作区的
-  `.dsh-invest/client.log`。都是可删诊断，不参与恢复。
+  `.dsh/invest/client.log`。都是可删诊断，不参与恢复。
 - 三个部署方开关（`cordis.yml`，不是界面设置）：`logLevel`（默认 `info`）、
   `telemetry`（默认 `local`；`otlp` 才会出站）、`otlpEndpoint`。OTLP 默认关，
   宿主没有 `ctx.otel` 时自动降级为本地。
@@ -538,7 +539,7 @@ provider（Binance / CCXT / 长桥……）自己决定写哪、怎么读；启�
 
 <details>
 <summary>5. 数据会丢吗？能迁移吗？</summary>
-不会因为一次失败的写入坏掉：落盘是原子的，主文件读不出来会回退到上一份备份，而不是覆盖它。迁移就是拷 `.dsh-invest/` 整个目录。
+不会因为一次失败的写入坏掉：落盘是原子的，主文件读不出来会回退到上一份备份，而不是覆盖它。迁移就是拷 `.dsh/invest/` 整个目录。
 </details>
 
 <details>

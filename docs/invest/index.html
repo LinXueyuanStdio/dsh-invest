@@ -1585,7 +1585,7 @@ collapsed
 
             <rect x="626" y="46" width="550" height="512" rx="10" class="sv-core"/>
             <text x="646" y="74" class="sv-text" font-weight="700">Executor session · new</text>
-            <text x="650" y="128" class="sv-mono">&lt;workspace&gt;/.dsh-invest/sessions/</text>
+            <text x="650" y="128" class="sv-mono">&lt;workspace&gt;/.dsh/invest/sessions/</text>
             <text x="670" y="148" class="sv-mono">└─ --&lt;project&gt;--/</text>
             <text x="690" y="168" class="sv-mono">└─ &lt;encoded-id&gt;/</text>
             <text x="710" y="188" class="sv-mono">├─ session.v1.jsonl</text>
@@ -1624,7 +1624,7 @@ collapsed
         <table>
           <thead><tr><th scope="col">路径</th><th scope="col">角色</th><th scope="col">格式</th><th scope="col">锁 / 恢复</th><th scope="col">generation</th><th scope="col">是否缺席</th></tr></thead>
           <tbody>
-            <tr><td><code>&lt;workspace&gt;/.dsh-invest/sessions/</code></td><td>executor root</td><td>目录</td><td>不锁；可配置</td><td>—</td><td>首次实体化时创建</td></tr>
+            <tr><td><code>&lt;workspace&gt;/.dsh/invest/sessions/</code></td><td>executor root</td><td>目录</td><td>不锁；可配置</td><td>—</td><td>首次实体化时创建</td></tr>
             <tr><td><code>--&lt;project&gt;--/</code></td><td>可读项目目录；同 cwd 共享</td><td>目录</td><td>—</td><td>—</td><td>null cwd 用 <code>_no-cwd/</code></td></tr>
             <tr><td><code>&lt;encoded-id&gt;/</code></td><td>会话自有目录；id 单射转义</td><td>目录</td><td>—</td><td>—</td><td>未 append 时不出现</td></tr>
             <tr><td><code>session.v1.jsonl</code></td><td>唯一权威：header + event rows</td><td>raw JSONL（zstd 可选）</td><td>写句柄 + 单写者</td><td>v1；未来 vN</td><td>没有</td></tr>

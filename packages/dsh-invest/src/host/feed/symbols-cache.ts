@@ -18,6 +18,7 @@
 
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { investDir } from '../paths.ts';
 import type { VenueSymbol } from './index.ts';
 
 /** 一份落盘目录的形状。 */
@@ -37,7 +38,7 @@ export interface SymbolsDiskCache {
 
 /** 构造参数。 */
 export interface SymbolsDiskCacheOptions {
-  /** 工作区根;文件落在 `<root>/.dsh-invest/cache/symbols/`。 */
+  /** 工作区根;文件落在 `<root>/.dsh/invest/cache/symbols/`。 */
   readonly root: string;
   readonly warn?: (message: string) => void;
 }
@@ -58,7 +59,7 @@ const SCHEMA_VERSION = 2;
  */
 export function createSymbolsDiskCache(options: SymbolsDiskCacheOptions): SymbolsDiskCache {
   const warn = options.warn ?? (() => { /* 没有诊断出口时静默 */ });
-  const dir = join(options.root, '.dsh-invest', 'cache', 'symbols');
+  const dir = join(investDir(options.root), 'cache', 'symbols');
   const pathOf = (venueId: string): string => join(dir, `${encodeURIComponent(venueId)}.json`);
 
   return {

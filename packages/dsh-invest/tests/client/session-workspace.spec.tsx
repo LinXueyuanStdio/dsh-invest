@@ -1279,7 +1279,7 @@ describe('ExecutorSessionWorkspace', () => {
     Object.defineProperty(navigator, 'clipboard', { value: clipboard, configurable: true });
     const openResource = vi.fn();
     setSidebarResourceFace({ openResource });
-    // 文件地址按「当前会话 + .dsh-invest 数据根下的相对路径」拼:换会话不会指到盘上的绝对路径。
+    // 文件地址按「当前会话 + .dsh/invest 数据根下的相对路径」拼:换会话不会指到盘上的绝对路径。
     setSessionId('s1');
     try {
       const view = mount(<ExecutorSessionWorkspace t={t} api={api({
@@ -1289,12 +1289,12 @@ describe('ExecutorSessionWorkspace', () => {
       const file = view.query('[data-testid="session-file-session.log"]') as HTMLButtonElement;
       expect(file).not.toBeNull();
       await flush(() => { file.click(); });
-      expect(openResource).toHaveBeenCalledWith('dsh-resource://file/session/s1/.dsh-invest/strategies/main/sessions/r1/session.log', undefined);
+      expect(openResource).toHaveBeenCalledWith('dsh-resource://file/session/s1/.dsh/invest/strategies/main/sessions/r1/session.log', undefined);
 
       await flush(() => { (view.query('[data-testid="session-files-open"]') as HTMLButtonElement).click(); });
       expect(openResource).toHaveBeenLastCalledWith(
-        'dsh-resource://file/session/s1/.dsh-invest/strategies/main/sessions/r1',
-        { kind: 'files', params: { path: '.dsh-invest/strategies/main/sessions/r1' } },
+        'dsh-resource://file/session/s1/.dsh/invest/strategies/main/sessions/r1',
+        { kind: 'files', params: { path: '.dsh/invest/strategies/main/sessions/r1' } },
       );
 
       await flush(() => { (view.query('[data-testid="session-files-copy"]') as HTMLButtonElement).click(); });

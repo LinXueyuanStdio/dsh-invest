@@ -1,6 +1,6 @@
 # 图表标签页：真实 DSH 点击验证
 
-多图（`.dsh-invest/charts/{slug}/chart.json`）是「一份文件一张图」的界面。这里存的
+多图（`.dsh/invest/charts/{slug}/chart.json`）是「一份文件一张图」的界面。这里存的
 是在**真的 DSH 页面里点出来**的轨迹，并且除了界面断言，还用 `DSH_E2E_WORKSPACE`
 直接读磁盘 —— 「关 tab 不删文件」「删除进回收站」这两条只能这样证明。
 

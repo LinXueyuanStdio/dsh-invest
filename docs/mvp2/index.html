@@ -1883,7 +1883,7 @@ Run 绑定一个策略与一个执行目标（对实盘类是一个账户）。a
 
 <p class="doc-note"><b>文件树（节选）：</b>只列与账户/策略/Run 有关的文件；完整树见 §B.1。</p>
 <div class="doc-tree">
-<b>&lt;workspace&gt;/.dsh-invest/</b>
+<b>&lt;workspace&gt;/.dsh/invest/</b>
 ├─ chart.json                 <i>人机共享的画布状态（v1）</i>
 ├─ accounts.json              <i>账户 + 执行模式 + 上限 + 风控模式；无秘密、无策略引用</i>
 ├─ strategies.json            <i>策略集合（CAS）；不含账户</i>
@@ -2884,13 +2884,13 @@ Run 与 agent session <b>同进程</b>运行：没有子进程、没有 IPC、�
 
 <p>
 Run 目录是这次交易的<b>审计单位</b>，也是 coding agent 的入口。路径固定为
-<code>&lt;workspace&gt;/.dsh-invest/strategies/&lt;strategy-slug&gt;/runs/&lt;run-slug&gt;/</code>：
+<code>&lt;workspace&gt;/.dsh/invest/strategies/&lt;strategy-slug&gt;/runs/&lt;run-slug&gt;/</code>：
 策略在前、Run 在后，既能按策略浏览，也保证跨策略不撞名（策略本身有自己的目录，正文在
 <code>strategies/&lt;strategy-slug&gt;/strategy.md</code>）。
 </p>
 
 <div class="doc-tree">
-<b>&lt;workspace&gt;/.dsh-invest/strategies/&lt;strategy-slug&gt;/runs/&lt;run-slug&gt;/</b>
+<b>&lt;workspace&gt;/.dsh/invest/strategies/&lt;strategy-slug&gt;/runs/&lt;run-slug&gt;/</b>
 ├─ <b>checkpoint.json</b>      <i>只放 resume 元信息：runId / slug / name / status / riskMode / riskPolicies / 执行目标 / 会话 / lastSeq</i>
 ├─ <b>events.jsonl</b>         <i>append-only：行情、信号、准入、订单状态、审批、账户、缺口</i>
 ├─ <b>transactions.jsonl</b>   <i>append-only：intent / submit / ack / cancel / fill / fee；append+fsync</i>
@@ -2926,7 +2926,7 @@ Run 目录是这次交易的<b>审计单位</b>，也是 coding agent 的入口�
   宿主重启后的接管由运行时在启动扫描时写一次 <code>status: interrupted</code>，同时写工作区审计。
 </div>
 <p>
-<b>工作区级审计不在 Run 目录里：</b><code>.dsh-invest/audit.jsonl</code> 记账户/策略/Run 的
+<b>工作区级审计不在 Run 目录里：</b><code>.dsh/invest/audit.jsonl</code> 记账户/策略/Run 的
 生命周期；Run 目录里的 <code>audit.jsonl</code> 只记这次 Run 内的审批/订单/总闸。
 两者共用 <code>AuditRecord</code> 形状，<code>runId</code> 可选。
 </p>
@@ -5604,7 +5604,7 @@ apiKeyEnv: z.string().role(<span class="s">'credential-ref'</span>).default(<spa
   result: <span class="s">'ok'</span> | <span class="s">'rejected'</span> | <span class="s">'unknown'</span>
 }</code></pre>
 <p>
-审计分两层、同一套记录形状：<b>工作区级</b> <code>.dsh-invest/audit.jsonl</code> 记账户/策略/Run
+审计分两层、同一套记录形状：<b>工作区级</b> <code>.dsh/invest/audit.jsonl</code> 记账户/策略/Run
 的生命周期（创建、挂载、start/stop）；<b>Run 级</b>
 <code>strategies/&lt;strategy&gt;/runs/&lt;run&gt;/audit.jsonl</code> 记这次 Run 里的审批、订单、总闸与
 <code>risk.verdict</code>/<code>risk.error</code>。
@@ -5953,7 +5953,7 @@ apiKeyEnv: z.string().role(<span class="s">'credential-ref'</span>).default(<spa
 <h3>B.1 工作区</h3>
 <div class="doc-tree">
 <b>&lt;workspace&gt;/</b>
-├─ <b>.dsh-invest/</b>
+├─ <b>.dsh/invest/</b>
 │  ├─ chart.json                 <i>v1：标的/周期/studies/drawings/reports</i>
 │  ├─ settings.json              <i>v1：数据源/代理偏好</i>
 │  ├─ accounts.json              <i>v2：账户 + 执行模式 + 上限 + 默认风控模式 + 引用名（无秘密、无策略引用）</i>

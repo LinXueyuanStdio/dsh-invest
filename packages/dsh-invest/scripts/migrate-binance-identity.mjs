@@ -114,7 +114,7 @@ export function parseArgs(argv) {
 
 /** 收集一个工作区里的数据文件（图库 + 自选）。 */
 export async function collectFiles(root) {
-  const base = resolve(root, '.dsh-invest');
+  const base = resolve(root, '.dsh', 'invest');
   const files = [];
   const charts = join(base, 'charts');
   let entries = [];

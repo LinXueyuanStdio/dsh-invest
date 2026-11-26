@@ -49,7 +49,7 @@ export interface ExecutorSessionWorkspaceProps {
 const MISSING = '—';
 
 /** 交易数据在工作区里的根目录(界面只画它下面的 `strategies/...`)。 */
-const INVEST_DIR = '.dsh-invest';
+const INVEST_DIR = '.dsh/invest';
 
 /**
  * 权益曲线每页点数。回填一页 = 一次 `position.csv` 读取;太大首屏会等文件,
@@ -1644,8 +1644,8 @@ export function ExecutorSessionWorkspace({ t, api, executorSessionId, manualOrde
       return;
     }
     /*
-     * 物理路径比页面上的逻辑路径多一层 `.dsh-invest`:交易数据根是
-     * `<workspace>/.dsh-invest`,而界面只画 `strategies/...`(见 ui.md「路径显示」)。
+     * 物理路径比页面上的逻辑路径多一层 `.dsh/invest`:交易数据根是
+     * `<workspace>/.dsh/invest`,而界面只画 `strategies/...`(见 ui.md「路径显示」)。
      * 侧栏读的是文件系统,所以这里必须补上数据根,否则预览会报「文件不存在」。
      */
     const physical = `${INVEST_DIR}/${relative}`;

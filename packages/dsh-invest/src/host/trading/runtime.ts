@@ -2931,7 +2931,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       }
       /*
        * mark 来自行情落盘缓存(按标的的一组收盘价),不是这里落盘的观测流水:
-       * 历史在 `.dsh-invest/cache/bars.sqlite` 里,和 K 线是同一份事实。
+       * 历史在 `.dsh/invest/cache/bars.sqlite` 里,和 K 线是同一份事实。
        *
        * 读失败只让这一段曲线缺席(NAV 仍有成交点);**不折成空数据**去冒充
        * "这段时间没有行情" —— 那会让曲线看起来像价格原地不动。

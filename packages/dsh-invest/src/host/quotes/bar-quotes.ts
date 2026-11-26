@@ -142,7 +142,7 @@ export function parseInstrument(raw: string): ParsedInstrument | undefined {
   return { venue, ticker: ticker.toUpperCase() };
 }
 
-/** 作用域 → 工作区线索(全局自选用 `~/.dsh-invest/settings.json`)。 */
+/** 作用域 → 工作区线索(全局自选用 `~/.dsh/invest/settings.json`)。 */
 function hintsFor(scope: WatchlistScope): { cwd: string } {
   return { cwd: scope.kind === 'global' ? homedir() : scope.workspace };
 }

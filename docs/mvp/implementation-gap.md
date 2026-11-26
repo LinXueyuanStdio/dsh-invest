@@ -121,7 +121,7 @@
 
 | 能力 | 现状与证据 |
 |---|---|
-| 位置 | `<workspace>/.dsh-invest/chart.json`（`src/index.ts` 的 `documentStoreFor`） |
+| 位置 | `<workspace>/.dsh/invest/chart.json`（`src/index.ts` 的 `documentStoreFor`） |
 | 形状 | `schemaVersion`/`revision`/`symbol`/`timeframe`/`view`/`studies`/`drawings`/`reports`（`src/shared/document.ts`） |
 | 默认文档 | 缺失时建 `BINANCE:BTCUSDT` / `60`，revision 0；不覆盖坏文件 |
 | 读降级链 | 主文件 → `.bak` → 默认文档；`source` 回报 `file`/`backup`/`default`（`src/host/document/store.ts`） |
@@ -146,7 +146,7 @@
 | 刷新恢复 | 文档里的 studies/drawings 重新铺回画布 |
 | 换市场持久化 | Vela 工具栏换市场 → 读文档比较 → 提交；stale 重试一次（`chart-page.tsx`） |
 | 窄屏 | 容器查询 + 状态行换行；告警不被 CSS 隐藏 |
-| 截图 | `chart.screenshot` 返回 PNG data URL，工具层落盘到 `<cwd>/.dsh-invest/screenshots` 只回路径（设计没有这个动作，属于额外能力） |
+| 截图 | `chart.screenshot` 返回 PNG data URL，工具层落盘到 `<cwd>/.dsh/invest/screenshots` 只回路径（设计没有这个动作，属于额外能力） |
 
 ### 3.4 脚本与引擎（§10）
 

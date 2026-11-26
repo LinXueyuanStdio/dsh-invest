@@ -203,4 +203,4 @@ Owner: 待认领
 - 执行会话页：`packages/dsh-invest/src/client/executor-session-page.tsx`
 - wire：`packages/api/dsh-invest-executor-api/src/api.ts`
 - 页面栈：`packages/dsh-invest/src/client/pages/page-stack-view.tsx`
-- 桌面日志：`.dsh-invest/client.log`（00:48:10.836 → 00:49:14.261 的 63.4 s 空窗）
+- 桌面日志：`.dsh/invest/client.log`（00:48:10.836 → 00:49:14.261 的 63.4 s 空窗）

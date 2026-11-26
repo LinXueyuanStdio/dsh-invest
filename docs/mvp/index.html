@@ -2468,7 +2468,7 @@ pre .t{color:#8fd0ff}
 <h3>9.1 为什么是文件</h3>
 
 <p>
-它是工作区里的一个文件：<code>&lt;workspace&gt;/.dsh-invest/chart.json</code>。三个具体的理由：
+它是工作区里的一个文件：<code>&lt;workspace&gt;/.dsh/invest/chart.json</code>。三个具体的理由：
 agent 用<b>普通文件工具</b>就能读，不必非得走 <code>invest_action</code>；<code>git diff</code> 看得见画线的变化；
 备份与迁移不需要任何工具。第一版<b>不</b>复用它已经退役的 domain 存储层，而是一个小而专的原子写
 （临时文件 → fsync → rename）。

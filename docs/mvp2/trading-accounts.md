@@ -88,8 +88,8 @@ ctx.inject(['investExchanges'], (injected) => {
 
 ## 密钥怎么存
 
-- 设置：`.dsh-invest/settings.json`（连接元数据、能力、派生卡）
-- 账户配置：`.dsh-invest/accounts.json`
+- 设置：`.dsh/invest/settings.json`（连接元数据、能力、派生卡）
+- 账户配置：`.dsh/invest/accounts.json`
 - 密钥：由执行器/适配器自己写入 DSH 官方凭据域（默认 `~/.dsh/.credentials.yaml`，`0600`）；核心不保存密钥
   - 账户密钥按账户 id 存；
   - 交易所连接密钥按 `exchange:<connectionId>` 存，用于重新探针。
