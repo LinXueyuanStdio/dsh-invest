@@ -20,9 +20,7 @@ export interface ExecutorSessionSource {
 const STATE_OF: Readonly<Record<string, ExecutorSessionStatus>> = {
   'session/created': 'created',
   'session/running': 'running',
-  'session/paused': 'paused',
   'session/stopped': 'stopped',
-  'session/interrupted': 'interrupted',
   'session/failed': 'failed',
 };
 
