@@ -58,7 +58,8 @@ describe('executor api boundary', () => {
       'EXECUTOR_SESSION_ROUTES', 'ExecutorApiError', 'HISTORY_MAX_EVENTS',
       'HISTORY_MIN_EVENTS', 'HISTORY_MIN_TURNS', 'PATCH_SECTIONS',
       'createExecutorSessionApi', 'createExecutorSessionRoutes', 'createExecutorSessionView',
-      'decimalString', 'foldStatus', 'foldTitle', 'pendingInboxOf', 'readList',
+      'createExecutorSessionViewFromV2', 'decimalString', 'foldStatus', 'foldTitle',
+      'headerV1FromV2', 'pendingInboxOf', 'projectedSessionFromV2', 'readList',
       'registerExecutorSessionRoutes', 'selectHistoryPage',
       'toProjectedSession', 'toSseFrames',
     ].sort());

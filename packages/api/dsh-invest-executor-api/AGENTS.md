@@ -13,12 +13,12 @@ SSE 增量流。它是 wire 的唯一形状定义处，不是事实源。
   `session-persistence*`；HTTP 服务器接入 → `packages/dsh-invest/src/host/trading/executor-api-host.ts`。
   本包只读 header 与事件，不 append、不落盘。进程内按 `id + lastSeq` 缓存重放结果（见 README「已知限制」），换进程/会话日志变化即失效。
 - `src/view.ts` 只有 type import；运行时 import 集中在 `api.ts` / `source.ts` /
-  `snapshot-map.ts` / `chat-baseline.ts`（`routes.ts` 只取 `ExecutorApiError`）。
+  `snapshot-map.ts` / `chat-baseline.ts` / `v2-view.ts`（`routes.ts` 只取 `ExecutorApiError`）。
 - 公共出口只从 `src/index.ts` 增加，不要 deep import `src/*`；下游只按包名引。
 
 ## 不变量
 
-- **出口名单与 view 键集都被测试钉死。** `tests/contract.spec.ts` 断言 `Object.keys(api)` 恰好 18 个
+- **出口名单与 view 键集都被测试钉死。** `tests/contract.spec.ts` 断言 `Object.keys(api)` 恰好 21 个
   运行时名字，并断言 `ExecutorSessionView` 的 19 个键（含 `activity` / `turns` / `history`）。增删任何一个
   都要同一条断言一起改。
 - **`activity` 是刻意留在 wire 上的原始事件通道。** 它带 `seq/time/type/data`，所以同一份测试里“序列化
