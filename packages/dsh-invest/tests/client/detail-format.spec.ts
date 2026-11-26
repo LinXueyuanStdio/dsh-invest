@@ -2,6 +2,8 @@ import { describe, expect, test } from 'vitest';
 import {
   formatAmount,
   formatClock,
+  formatCompact,
+  formatMarketPrice,
   formatDateTime,
   formatPercent,
   formatPrice,
@@ -35,6 +37,16 @@ describe('detail formatting', () => {
     const value = Date.parse('2026-11-05T16:14:41+08:00');
     expect(formatClock(value, 'Asia/Shanghai')).toBe('16:14:41');
     expect(formatClock(undefined)).toBe('—');
+  });
+
+  test('加密价格按量级给小数位；紧凑数用 K/M/B', () => {
+    expect(formatMarketPrice(60707.1)).toBe('60707.10');
+    expect(formatMarketPrice(1.2345)).toBe('1.234');
+    expect(formatMarketPrice(0.00001234)).toBe('0.00001234');
+    expect(formatCompact(68170)).toBe('68.17K');
+    expect(formatCompact(1532000)).toBe('1.53M');
+    expect(formatCompact(0.0012)).toBe('0.0012');
+    expect(formatCompact(undefined)).toBe('—');
   });
 
   test('百分比带符号', () => {

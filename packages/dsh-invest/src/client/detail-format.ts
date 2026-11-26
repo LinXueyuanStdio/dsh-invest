@@ -33,6 +33,42 @@ export function formatVolume(value: number | undefined): string {
   return formatAmount(value);
 }
 
+/**
+ * 加密价格：按量级给小数位。
+ *
+ * 股票的 2 位小数对 BTC/小币不适用（`0.00001234` 会变成 `0.00`）；这里只按数值
+ * 大小分档，不猜交易所的 tick size。
+ * @param value - 价格。
+ * @returns 展示串。
+ */
+export function formatMarketPrice(value: number | undefined): string {
+  if (!finite(value)) return DASH;
+  const abs = Math.abs(value);
+  if (abs >= 1000) return value.toFixed(2);
+  if (abs >= 1) return value.toFixed(3);
+  if (abs >= 0.01) return value.toFixed(4);
+  if (abs >= 0.0001) return value.toFixed(6);
+  return value.toFixed(8);
+}
+
+/**
+ * K/M/B 紧凑数：加密的数量与合计。
+ *
+ * 万/亿是 A 股的读法；加密盘口更常见 68.17K。小于 1 的数量保留有效位。
+ * @param value - 数量/金额。
+ * @returns 展示串。
+ */
+export function formatCompact(value: number | undefined): string {
+  if (!finite(value)) return DASH;
+  const abs = Math.abs(value);
+  if (abs >= 1e9) return `${(value / 1e9).toFixed(2)}B`;
+  if (abs >= 1e6) return `${(value / 1e6).toFixed(2)}M`;
+  if (abs >= 1e3) return `${(value / 1e3).toFixed(2)}K`;
+  if (abs >= 1) return value.toFixed(2);
+  if (abs >= 0.01) return value.toFixed(4);
+  return value === 0 ? '0.00' : value.toPrecision(2);
+}
+
 /** 百分比：正数带 +，零不带。 */
 export function formatPercent(value: number | undefined): string {
   if (!finite(value)) return DASH;

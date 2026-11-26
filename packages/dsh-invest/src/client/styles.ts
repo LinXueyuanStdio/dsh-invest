@@ -14470,10 +14470,36 @@ const CSS = `
   margin-top: 4px;
 }
 
+.dsh-invest-detail-depth-head {
+  display: grid;
+  grid-template-columns: 32px repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  align-items: baseline;
+  padding: 0 0 3px;
+  border-bottom: 1px solid var(--vela-border, var(--dsw-alias-border-l1, #e3e3e3));
+  color: var(--vela-fg-muted, var(--dsw-alias-label-tertiary, #808080));
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-detail-depth-head > span {
+  text-align: right;
+}
+
+.dsh-invest-detail-depth-head > .dsh-invest-detail-depth-head-label {
+  text-align: left;
+}
+
+/* 加密盘口没有「卖5/买1」那一列:表头与行都只留价格/数量/合计三列。 */
+.dsh-invest-detail-depth[data-market='crypto'] .dsh-invest-detail-depth-head,
+.dsh-invest-detail-depth[data-market='crypto'] .dsh-invest-detail-depth-row {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .dsh-invest-detail-depth-row {
   position: relative;
   display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: 32px repeat(3, minmax(0, 1fr));
   gap: 6px;
   align-items: center;
   padding: 2px 0;
@@ -14486,13 +14512,15 @@ const CSS = `
 }
 
 .dsh-invest-detail-depth-price,
-.dsh-invest-detail-depth-volume {
+.dsh-invest-detail-depth-volume,
+.dsh-invest-detail-depth-total {
   position: relative;
   z-index: 1;
   text-align: right;
 }
 
-.dsh-invest-detail-depth-volume { /* dup-ok: 与 price 共享对齐，这里只补颜色 */
+.dsh-invest-detail-depth-volume,
+.dsh-invest-detail-depth-total { /* dup-ok: 与 price 共享对齐，这里只补颜色 */
   color: var(--vela-fg-muted, var(--dsw-alias-label-secondary, #606060));
 }
 
@@ -14504,6 +14532,15 @@ const CSS = `
   z-index: 0;
   background: var(--vela-hover, var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06)));
   pointer-events: none;
+}
+
+/* 累计深度用买卖色做底;不支持 color-mix 时保留上面的灰底。 */
+.dsh-invest-detail-depth-bar[data-side='ask'] {
+  background: color-mix(in srgb, var(--dsh-detail-up) 14%, transparent);
+}
+
+.dsh-invest-detail-depth-bar[data-side='bid'] {
+  background: color-mix(in srgb, var(--dsh-detail-down) 14%, transparent);
 }
 
 .dsh-invest-detail-depth-mid {

@@ -74,6 +74,7 @@ const BOOK = {
   bids: [{ price: 9.99, volume: 800 }, { price: 9.98, volume: 200 }],
   asks: [{ price: 10.01, volume: 300 }],
   asOf: 1_700_000_000_000,
+  currency: 'CNY',
 };
 
 afterEach(() => {
@@ -100,6 +101,10 @@ describe('BookBody', () => {
     expect(view.query('[data-testid="stock-detail-ask-1"]')?.textContent).toContain('10.01');
     expect(view.query('[data-testid="stock-detail-best-bid"]')?.textContent).toContain('9.99');
     expect(view.query('[data-testid="stock-detail-spread"]')?.textContent).toContain('0.02');
+    const head = view.query('[data-testid="stock-detail-depth-head"]')?.textContent ?? '';
+    expect(head).toContain('价格(元)');
+    expect(head).toContain('数量(股)');
+    expect(head).toContain('合计(股)');
     expect(view.query('[data-testid="stock-detail-last"]')).toBeNull();
 
     await flush(() => {
@@ -117,6 +122,31 @@ describe('BookBody', () => {
     expect(row?.textContent).toContain('14:32:05');
     expect(row?.textContent).toContain('10.01');
     expect(row?.textContent).toContain('200.00');
+    view.unmount();
+  });
+
+  test('加密盘口：三列表头、无档位标签、合计用计价金额累计', async () => {
+    const { calls } = install();
+    const view = mount(createElement(BookBody, { ctx: context({ target: { instrumentId: 'binance:BTCUSDT' } }) }));
+    await settle();
+    await flush(() => {
+      callOf(calls, 'orderbook').handlers.onFrame({
+        bids: [{ price: 60706, volume: 0.5 }, { price: 60705, volume: 1 }],
+        asks: [{ price: 60707, volume: 0.2 }, { price: 60708, volume: 2 }],
+        asOf: 1_700_000_000_000,
+      });
+    });
+    const head = view.query('[data-testid="stock-detail-depth-head"]')?.textContent ?? '';
+    expect(head).toContain('价格(USDT)');
+    expect(head).toContain('数量(BTC)');
+    expect(head).toContain('合计(USDT)');
+    // 加密没有「卖1/买1」档位列。
+    expect(view.query('[data-testid="stock-detail-ask-1"]')?.textContent).not.toContain('卖1');
+    // 卖盘：卖一是最优档(最小的累计)，卖二是远档(更大的累计)。
+    expect(view.query('[data-testid="stock-detail-ask-1"]')?.textContent).toContain('12.14K');
+    expect(view.query('[data-testid="stock-detail-ask-2"]')?.textContent).toContain('133.56K');
+    expect(view.query('[data-testid="stock-detail-bid-1"]')?.textContent).toContain('30.35K');
+    expect(view.query('[data-testid="stock-detail-bid-2"]')?.textContent).toContain('91.06K');
     view.unmount();
   });
 

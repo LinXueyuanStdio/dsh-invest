@@ -5,6 +5,10 @@
  * （`not-covered`）时整列隐藏、五档占满宽度；任一列失败都不影响另一列。
  * header 的最新价/涨跌/量额不在这里重复。
  *
+ * 列按品种分两套：股票是「档位 / 价格 / 数量(股) / 合计(股)」，加密是
+ * 「价格 / 数量(币) / 合计(计价币)」——加密的价格与数量按量级给小数位、合计用
+ * K/M，而不是股票的 2 位小数与万/亿。
+ *
  * 订阅随组件挂载：tab 切走即卸载、退订；隐藏实例由 `active` 暂停。
  *
  * @module dsh-invest/client/instrument/book-body
@@ -15,7 +19,14 @@ import type { DepthLevel, DepthSnapshot } from '../../shared/detail.ts';
 import type { StreamTrade } from '../../shared/invest/stream.ts';
 import type { Need } from '../mux/needs.ts';
 import { copy, parseDetailSymbol } from '../detail-model.ts';
-import { formatClock, formatDateTime, formatPrice, formatQuantity, formatVolume } from '../detail-format.ts';
+import {
+  formatClock,
+  formatCompact,
+  formatDateTime,
+  formatMarketPrice,
+  formatPrice,
+  formatVolume,
+} from '../detail-format.ts';
 import { useDataJournal, useDataNeed } from '../use-data-need.ts';
 import { marketOfTicker } from './market.ts';
 import type { DetailContext } from './types.ts';
@@ -24,6 +35,33 @@ import type { DetailContext } from './types.ts';
 const TRADE_LIMIT = 60;
 /** 多久没有首帧就给出可重试的说明。 */
 const SLOW_MS = 10_000;
+
+/** 盘口按品种分两套列。 */
+type BookMarket = 'stock' | 'crypto';
+
+/** 一套列格式：价格、数量、累计合计，以及各列单位。 */
+interface BookFormat {
+  readonly price: (value: number | undefined) => string;
+  readonly quantity: (value: number | undefined) => string;
+  readonly total: (value: number | undefined) => string;
+  readonly showLevel: boolean;
+  readonly priceUnit?: string;
+  readonly quantityUnit?: string;
+  readonly totalUnit?: string;
+}
+
+/** 计价币种 → 单位（按界面语言）；认不出就不加括号。 */
+const CURRENCY_UNITS: Readonly<Record<string, { readonly zh: string; readonly en: string }>> = {
+  CNY: { zh: '元', en: 'CNY' },
+  HKD: { zh: '港元', en: 'HKD' },
+  USD: { zh: '美元', en: 'USD' },
+  JPY: { zh: '日元', en: 'JPY' },
+  EUR: { zh: '欧元', en: 'EUR' },
+  GBP: { zh: '英镑', en: 'GBP' },
+};
+
+/** 常见的加密计价币；长尾后缀认不出时宁可少标单位，也不猜错。 */
+const QUOTE_SUFFIXES = ['USDT', 'USDC', 'FDUSD', 'BUSD', 'USD', 'EUR', 'TRY', 'BTC', 'ETH', 'BNB', 'JPY'];
 
 /** `loading` 持续超过 {@link SLOW_MS} 后翻真。 */
 function useSlow(status: string): boolean {
@@ -39,26 +77,121 @@ function useSlow(status: string): boolean {
   return slow;
 }
 
+/**
+ * 这个标的的盘口该用哪套列。
+ *
+ * `assetClass` 是调用方已经知道的；缺省按 venue 判——币安、CCXT 与 Infoway 的
+ * 加密市场。预测市场/期货仍走股票那套（数量是份/张，合计是累计数量）。
+ */
+function bookMarketOf(venue: string, assetClass: string | undefined): BookMarket {
+  if (assetClass === 'crypto') return 'crypto';
+  const id = venue.toLowerCase();
+  return id === 'binance' || id === 'binance-testnet' || id === 'infoway.crypto' || id.startsWith('ccxt.')
+    ? 'crypto'
+    : 'stock';
+}
+
+/** 加密交易对的两个币种；认不出时只给能认出的那一段。 */
+function pairUnitsOf(ticker: string): { base?: string; quote?: string } {
+  const at = ticker.indexOf(':');
+  const raw = at >= 0 ? ticker.slice(at + 1) : ticker;
+  if (raw.includes('/')) {
+    const [base, rest] = raw.split('/');
+    const quote = rest?.split(':')[0];
+    return {
+      ...(base === undefined || base === '' ? {} : { base }),
+      ...(quote === undefined || quote === '' ? {} : { quote }),
+    };
+  }
+  for (const quote of QUOTE_SUFFIXES) {
+    if (raw.length > quote.length && raw.toUpperCase().endsWith(quote)) {
+      return { base: raw.slice(0, -quote.length), quote };
+    }
+  }
+  return {};
+}
+
+/** 按品种造列格式。 */
+function bookFormatOf(
+  market: BookMarket,
+  ticker: string,
+  locale: 'zh' | 'en',
+  currency?: string,
+): BookFormat {
+  if (market === 'crypto') {
+    const units = pairUnitsOf(ticker);
+    return {
+      price: formatMarketPrice,
+      quantity: formatCompact,
+      total: formatCompact,
+      showLevel: false,
+      ...(units.quote === undefined ? {} : { priceUnit: units.quote, totalUnit: units.quote }),
+      ...(units.base === undefined ? {} : { quantityUnit: units.base }),
+    };
+  }
+  const unit = currency === undefined ? undefined : CURRENCY_UNITS[currency.toUpperCase()]?.[locale];
+  const share = locale === 'en' ? 'shares' : '股';
+  return {
+    price: formatPrice,
+    quantity: formatVolume,
+    total: formatVolume,
+    showLevel: true,
+    ...(unit === undefined ? {} : { priceUnit: unit }),
+    quantityUnit: share,
+    totalUnit: share,
+  };
+}
+
+/** 带单位的表头文字。 */
+function columnLabel(label: string, unit?: string): string {
+  return unit === undefined ? label : `${label}(${unit})`;
+}
+
+/** 表头：价格 / 数量 / 合计。 */
+function DepthHead(props: {
+  readonly format: BookFormat;
+  readonly locale: 'zh' | 'en';
+}): ReactNode {
+  const { format, locale } = props;
+  return createElement('div', {
+    className: 'dsh-invest-detail-depth-head',
+    'data-testid': 'stock-detail-depth-head',
+  },
+  format.showLevel ? createElement('span', { className: 'dsh-invest-detail-depth-head-label' }, '') : null,
+  createElement('span', null, columnLabel(copy(locale, '价格', 'Price'), format.priceUnit)),
+  createElement('span', null, columnLabel(copy(locale, '数量', 'Size'), format.quantityUnit)),
+  createElement('span', null, columnLabel(copy(locale, '合计', 'Total'), format.totalUnit)));
+}
+
 /** 一档。 */
 function LevelRow(props: {
   readonly side: 'ask' | 'bid';
   readonly level: number;
   readonly price?: number;
   readonly volume?: number;
-  readonly maxVolume: number;
+  readonly total?: number;
+  readonly maxTotal: number;
   readonly tone: string;
+  readonly format: BookFormat;
 }): ReactNode {
-  const { side, level, price, volume, maxVolume, tone } = props;
-  const width = volume !== undefined && maxVolume > 0 ? Math.min(100, (volume / maxVolume) * 100) : 0;
+  const { side, level, price, volume, total, maxTotal, tone, format } = props;
+  const width = total !== undefined && maxTotal > 0 ? Math.min(100, (total / maxTotal) * 100) : 0;
   return createElement('div', {
     className: 'dsh-invest-detail-depth-row',
     'data-testid': `stock-detail-${side}-${level}`,
     'data-side': side,
   },
-  createElement('span', { className: 'dsh-invest-detail-depth-label' }, `${side === 'ask' ? '卖' : '买'}${level}`),
-  createElement('span', { className: 'dsh-invest-detail-depth-price', style: { color: tone } }, price === undefined ? '—' : formatPrice(price)),
-  createElement('span', { className: 'dsh-invest-detail-depth-volume' }, volume === undefined ? '—' : formatVolume(volume)),
-  createElement('span', { className: 'dsh-invest-detail-depth-bar', style: { width: `${width}%` } }));
+  format.showLevel
+    ? createElement('span', { className: 'dsh-invest-detail-depth-label' }, `${side === 'ask' ? '卖' : '买'}${level}`)
+    : null,
+  createElement('span', { className: 'dsh-invest-detail-depth-price', style: { color: tone } }, format.price(price)),
+  createElement('span', { className: 'dsh-invest-detail-depth-volume' }, format.quantity(volume)),
+  createElement('span', { className: 'dsh-invest-detail-depth-total' }, format.total(total)),
+  createElement('span', {
+    className: 'dsh-invest-detail-depth-bar',
+    'data-side': side,
+    style: { width: `${width}%` },
+  }));
 }
 
 /** 买一/卖一/价差。 */
@@ -66,6 +199,7 @@ function MidStrip(props: {
   readonly bids: readonly DepthLevel[];
   readonly asks: readonly DepthLevel[];
   readonly locale: 'zh' | 'en';
+  readonly price: (value: number | undefined) => string;
 }): ReactNode {
   const bid = props.bids[0]?.price;
   const ask = props.asks[0]?.price;
@@ -73,20 +207,21 @@ function MidStrip(props: {
   const mid = bid === undefined || ask === undefined ? undefined : (ask + bid) / 2;
   const spreadPct = spread === undefined || mid === undefined || mid === 0 ? undefined : (spread / mid) * 100;
   return createElement('div', { className: 'dsh-invest-detail-depth-mid', 'data-testid': 'stock-detail-depth-mid' },
-    createElement('span', { 'data-testid': 'stock-detail-best-bid' }, `${copy(props.locale, '买一', 'Bid')} ${formatPrice(bid)}`),
-    createElement('span', { 'data-testid': 'stock-detail-best-ask' }, `${copy(props.locale, '卖一', 'Ask')} ${formatPrice(ask)}`),
+    createElement('span', { 'data-testid': 'stock-detail-best-bid' }, `${copy(props.locale, '买一', 'Bid')} ${props.price(bid)}`),
+    createElement('span', { 'data-testid': 'stock-detail-best-ask' }, `${copy(props.locale, '卖一', 'Ask')} ${props.price(ask)}`),
     createElement('span', { 'data-testid': 'stock-detail-spread' },
       spread === undefined
         ? copy(props.locale, '价差 —', 'Spread —')
-        : `${copy(props.locale, '价差', 'Spread')} ${formatPrice(spread)}${spreadPct === undefined ? '' : ` (${spreadPct.toFixed(2)}%)`}`));
+        : `${copy(props.locale, '价差', 'Spread')} ${props.price(spread)}${spreadPct === undefined ? '' : ` (${spreadPct.toFixed(2)}%)`}`));
 }
 
 /** 一笔成交。 */
 function TradeRow(props: {
   readonly trade: StreamTrade;
   readonly timezone?: string;
+  readonly format: BookFormat;
 }): ReactNode {
-  const { trade, timezone } = props;
+  const { trade, timezone, format } = props;
   const tone = trade.side === 'buy'
     ? 'var(--dsh-detail-up)'
     : trade.side === 'sell'
@@ -98,8 +233,8 @@ function TradeRow(props: {
     'data-side': trade.side ?? 'unknown',
   },
   createElement('span', { className: 'dsh-invest-detail-tape-time' }, formatClock(trade.timestamp, timezone)),
-  createElement('span', { className: 'dsh-invest-detail-tape-price', style: tone === undefined ? {} : { color: tone } }, formatPrice(trade.price)),
-  createElement('span', { className: 'dsh-invest-detail-tape-amount' }, formatQuantity(trade.amount)));
+  createElement('span', { className: 'dsh-invest-detail-tape-price', style: tone === undefined ? {} : { color: tone } }, format.price(trade.price)),
+  createElement('span', { className: 'dsh-invest-detail-tape-amount' }, format.quantity(trade.amount)));
 }
 
 /** 逐笔的去重键：有上游 id 用它，没有就按时间+价+量。 */
@@ -107,10 +242,27 @@ function tradeKey(trade: StreamTrade): string {
   return trade.id ?? `${trade.timestamp}\u0000${trade.price}\u0000${trade.amount}`;
 }
 
+/** 一档的权重：股票数股数，加密数计价金额（用于「合计」与背景条）。 */
+function weightOf(level: DepthLevel | undefined, market: BookMarket): number {
+  if (level === undefined) return 0;
+  if (market === 'crypto') return (level.price ?? 0) * (level.volume ?? 0);
+  return level.volume ?? 0;
+}
+
+/** 从最优档往外累计。 */
+function totalsOf(levels: readonly (DepthLevel | undefined)[], market: BookMarket): number[] {
+  let sum = 0;
+  return levels.map((level) => {
+    sum += weightOf(level, market);
+    return sum;
+  });
+}
+
 /** 盘口内容。 */
 export function BookBody({ ctx }: { readonly ctx: DetailContext }): ReactNode {
   const parsed = parseDetailSymbol(ctx.target.instrumentId);
   const market = marketOfTicker(parsed.ticker, ctx.target.market);
+  const bookMarket = bookMarketOf(parsed.venue, ctx.target.assetClass);
   const identity = [
     parsed.venue,
     market.ticker,
@@ -174,6 +326,7 @@ export function BookBody({ ctx }: { readonly ctx: DetailContext }): ReactNode {
     && Array.isArray(book.value?.asks)
     ? book.value
     : undefined;
+  const format = bookFormatOf(bookMarket, parsed.ticker, ctx.locale, snapshot?.currency);
   const hasTape = trades.length > 0 && !tradesUnsupported;
   const timezone = snapshot?.timezone;
   const bookAsOf = book.status === 'ready' ? book.asOf : undefined;
@@ -186,6 +339,7 @@ export function BookBody({ ctx }: { readonly ctx: DetailContext }): ReactNode {
   return createElement('div', {
     className: 'dsh-invest-detail-depth',
     'data-testid': 'stock-detail-depth',
+    'data-market': bookMarket,
     'data-tape': tradesUnsupported ? 'off' : 'on',
   },
   createElement('div', { className: 'dsh-invest-detail-book' },
@@ -243,26 +397,33 @@ export function BookBody({ ctx }: { readonly ctx: DetailContext }): ReactNode {
 
   /** 五档阶梯。 */
   function ladder(value: DepthSnapshot): ReactNode {
-    const maxVolume = Math.max(0, ...value.bids.map((one) => one.volume), ...value.asks.map((one) => one.volume));
     const asks = Array.from({ length: Math.max(5, value.asks.length) }, (_, index) => value.asks[index]);
     const bids = Array.from({ length: Math.max(5, value.bids.length) }, (_, index) => value.bids[index]);
+    const askTotals = totalsOf(asks, bookMarket);
+    const bidTotals = totalsOf(bids, bookMarket);
+    const maxTotal = Math.max(0, askTotals[askTotals.length - 1] ?? 0, bidTotals[bidTotals.length - 1] ?? 0);
     return createElement('div', { className: 'dsh-invest-detail-ladder' },
-      ...asks.slice().reverse().map((level, index) => LevelRow({
+      createElement(DepthHead, { format, locale: ctx.locale }),
+      ...asks.map((level, index) => ({ level, index })).reverse().map(({ level, index }, at) => LevelRow({
         side: 'ask',
-        level: asks.length - index,
+        level: asks.length - at,
         price: level?.price,
         volume: level?.volume,
-        maxVolume,
+        total: askTotals[index],
+        maxTotal,
         tone: 'var(--dsh-detail-up)',
+        format,
       })),
-      MidStrip({ bids: value.bids, asks: value.asks, locale: ctx.locale }),
+      MidStrip({ bids: value.bids, asks: value.asks, locale: ctx.locale, price: format.price }),
       ...bids.map((level, index) => LevelRow({
         side: 'bid',
         level: index + 1,
         price: level?.price,
         volume: level?.volume,
-        maxVolume,
+        total: bidTotals[index],
+        maxTotal,
         tone: 'var(--dsh-detail-down)',
+        format,
       })));
   }
 
@@ -270,7 +431,7 @@ export function BookBody({ ctx }: { readonly ctx: DetailContext }): ReactNode {
   function tapeState(): ReactNode {
     if (trades.length > 0) {
       return createElement('div', { className: 'dsh-invest-detail-tape-list', 'data-testid': 'stock-detail-trades-list' },
-        ...trades.map((trade) => TradeRow({ trade, timezone })));
+        ...trades.map((trade) => TradeRow({ trade, timezone, format })));
     }
     if (tape.status === 'error') {
       return createElement('div', { className: 'dsh-invest-detail-tape-state', 'data-testid': 'stock-detail-trades-error' },
