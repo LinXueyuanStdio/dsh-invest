@@ -50,6 +50,7 @@ import { installTracePropagation } from './trace-context.ts';
 import { createLogger, type InvestLogger } from '../shared/log.ts';
 import { SessionApprovalDialog } from './components/session-approval-dialog.tsx';
 import { InvestToastHost } from './components/toast-host.tsx';
+import { showDetailToast } from './notifications.ts';
 import { NAMESPACE, PANEL_ID, PANEL_ORDER, TAB_ID } from './constants.ts';
 import type { FrameScheduler } from './frame-batch.ts';
 import { ALL_DICT_EN, ALL_DICT_ZH, DICT_EN, DICT_ZH, type Translate } from './i18n.ts';
@@ -307,7 +308,8 @@ export function apply(ctx: ClientCtx): void {
       nextId: () => `detail:${++detailSequence}`,
       translate: (key, params) => translateWith(localeSource, NAMESPACE, key, params),
       warn: (message) => { log.warn(message); },
-      onToast: (message) => { log.warn(message); },
+      // 详情页的失败以前只进日志:用户看不到。现在走插件级通知面,日志继续留一份。
+      onToast: (message, kind) => { log.warn(message); showDetailToast(message, kind); },
       market: createDetailMarketApi(),
       subscribeLocale: (listener) => localeSource.subscribe(listener),
     }, options);

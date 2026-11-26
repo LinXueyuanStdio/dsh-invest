@@ -53,6 +53,20 @@ describe('通知面', () => {
     expect(items()[0]!.querySelector('[data-slot="toast-title"]')?.textContent).toBe('第二次');
   });
 
+  it('详情页的 ctx.toast 落到同一面,error 是 error', async () => {
+    render();
+    showDetailToast('取数失败', 'error');
+    await flush(async () => {});
+
+    expect(items()).toHaveLength(1);
+    expect(items()[0]!.getAttribute('data-type')).toBe('error');
+    // 详情页一次只留一张:连续失败不该一人一张卡。
+    showDetailToast('补数据也失败', 'error');
+    await flush(async () => {});
+    expect(items()).toHaveLength(1);
+    expect(items()[0]!.textContent).toContain('补数据也失败');
+  });
+
   it('kind 落到 data-type 上', async () => {
     render();
     showDetailToast('取数失败', 'error');
