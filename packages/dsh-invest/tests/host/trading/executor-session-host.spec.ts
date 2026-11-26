@@ -878,3 +878,21 @@ test('clears only an outstanding raised error', async () => {
   expect((await persistence.read('exs_error')).at(-1)?.type).toBe('error/cleared');
 });
 ;
+
+test('rebases a trigger so the same occurrence gets a new fireId', async () => {
+  const { host, persistence } = await rig();
+  await host.create(header('exs_rebase'), 'human:lxy');
+  const triggerId = await defineTrigger(host, 'exs_rebase');
+  await armTrigger(host, 'exs_rebase', triggerId);
+
+  const first = await host.fireTrigger('exs_rebase', { triggerId, occurrenceKey: 'o1' });
+  await expect(host.rebaseTrigger('exs_rebase', triggerId, 'script-changed')).resolves.toBe(true);
+  const second = await host.fireTrigger('exs_rebase', { triggerId, occurrenceKey: 'o1' });
+
+  expect(first.fired).toBe(true);
+  expect(second.fired).toBe(true);
+  expect(first.fireId).not.toBe(second.fireId);
+  const types = (await persistence.read('exs_rebase')).map((event) => event.type);
+  expect(types).toContain('trigger/rebased');
+  expect(types.filter((type) => type === 'trigger/fired')).toHaveLength(2);
+});
