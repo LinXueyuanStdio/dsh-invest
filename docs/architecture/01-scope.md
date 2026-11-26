@@ -53,9 +53,12 @@
 > 复权因子会被追溯修订、财报会被更正、退市股票会从行情源里消失、
 > 指数成分会事后调整。**只用事件时间存储的历史数据，回测必然偷看未来。**
 
-所以本项目的时序数据一律按**双时间（bitemporal）**建模：
-每一次写入都带 `(eventTime, knowledgeTime)`，查询永远是
-「as of T」而不是「现在的最新版本」。
+**现状（2026-11）不是逐点双时间**：`Bar` 上没有 `knowledgeTime`，知识时间在**响应信封**上
+（`SeriesResult.asOf` 与 `revision`）—— 一次读取要么整份来自同一代数据，要么整份不算数；
+复权因子等元数据修订 ⇒ `revision + 1`。逐条知识时间只对事件类数据有意义（财报 / 更正），
+走 `Event` 而不是 `Bar`，而 `Event` 面尚未落地。逐点双时间与存储成本仍是
+`U-03` 的**行情那一半已裁决**（v1 行情只做单时间 + 信封 `revision`，见 §5 与 [05 §9](./05-data.md#u-03)）；事件类真双时间仍未做。查询仍一律是「as of T」，不是「现在的最新版本」。
+依据：[`shared/market/series.ts`](../../packages/dsh-invest/src/shared/market/series.ts)。
 
 ### C · 生命周期
 
@@ -66,7 +69,8 @@
 ```
 
 **回测 / 模拟盘 / 实盘都是交易环节**——它们是同一件事的三种**执行方式**，不是阶段。
-**AI 交易引擎也在交易环节**，而它是**建立在回测引擎之上**的下一级插件。
+**AI 交易引擎也在交易环节**，但它今天不是一个包：回测与执行器都在核心 host，
+策略生成若做，只该做"生成与迭代"（[11 §5](./11-layering.md)）。
 
 ```
 交易
@@ -77,8 +81,11 @@
 
 这条修正推翻了我先前那张图的两个错误：把「回测」画成横切（暗示它是一种跨阶段的元活动，
 实际上它只是"用历史数据跑一遍"），以及把「AI 交易引擎」与「回测」画成并列的兄弟
-（实际上它是下一级）。**完整论证见 [11 · 层级与架构](./11-layering.md)** ——
-那一篇是这一节的权威版本，冲突时以它为准。
+（实际上它只做**生成**，验证与执行复用核心）。**2026-11 的落点变了**：回测不再是独立包，它是核心
+[`host/backtest`](../../packages/dsh-invest/src/host/backtest/) 的 host 动作；
+执行器在 [`host/trading`](../../packages/dsh-invest/src/host/trading/)（核心内置通用 paper；
+provider 可注册自己的 paper / testnet / live）。**完整论证见
+[11 · 层级与架构](./11-layering.md)** —— 那一篇是这一节的权威版本，冲突时以它为准。
 
 **「复盘」不进这个模型，也不该进。** 你给的判断是：它太宽泛、没有具体工作流，只是一个名字，
 **属于用户自己的任务类型，而不是架构上需要考虑的点**。
@@ -102,15 +109,15 @@
 ⚠️ **我先前把「工作空间」理解成"窗口布局的容器"，那是错的。** 工作区在宿主里首先是一个
 **数据作用域**：
 
-> 每个工作区可以有**独立的数据源、dashboard 状态**等等。
+> 每个工作区可以有**独立的数据源、图表与布局状态**等等。
 
 所以工作区不是"多块内容放在一起看"的容器，而是**数据边界**：
 
 | 挂在工作区上 | 挂在会话上 | 不分工作区（全局） |
 |---|---|---|
-| **数据源配置**、dashboard 状态、自选与持仓、布局 | 绑在某次对话上的窗口与临时视图 | 跨工作区常驻的盯盘窗口 |
+| **数据源配置**、图表与布局状态、自选与持仓 | 绑在某次对话上的窗口与临时视图 | 跨工作区常驻的盯盘窗口 |
 
-这条对数据面的要求是硬的：**数据源的注册与存储的 domain 都必须按工作区分区**，
+这条对数据面的要求是硬的：**数据源的注册与存储都必须按工作区分区**（文件落在各自工作区目录），
 否则同一个部署里两个工作区会互相看到对方的数据源 —— 而那是一条不会报错的错误
 （数字都对，只是来自另一个项目的数据源配置）。
 
@@ -130,8 +137,8 @@ request = (instrument, resolution, asOf, fields)
 
 | | 结果 | 要求 |
 |---|---|---|
-| ✅ | **数据** | 返回值带 `eventTime` 与 `knowledgeTime`，且 `knowledgeTime ≤ asOf` |
-| ✅ | **可重试的失败说明** | 带机器可读原因（`no-provider` / `not-covered` / `rate-limited` / `upstream-error`） |
+| ✅ | **数据** | 点带 `eventTime`，响应信封带 `asOf` 与 `revision`；同一次读取不混两代 |
+| ✅ | **可重试的失败说明** | 带机器可读原因（`no-provider` / `not-covered` / `unconfigured` / `rate-limited` / `upstream-error` …） |
 
 **永远不落进第三种状态：永恒的"加载中"或静默的空。**
 这条不是新规矩，它是仓库 [`AGENTS.md`](../../AGENTS.md) 数据态约定的推广：
@@ -144,7 +151,7 @@ request = (instrument, resolution, asOf, fields)
 2. **语义一致**：跨市场同名字段必须同义。若某个市场的字段语义不同，
    要么归一化，要么**改名字**，不许默默混用。→ 由 schema 层（05）保证。
 3. **时间可回放**：给定 `asOf`，结果确定且不含未来信息。
-   → 由双时间存储保证。
+   → 由 as-of 裁剪 + `revision` 换代保证；逐点双时间见 §5 的 `U-03`。
 
 > ⚠️ 反面：**全覆盖 ≠ 现在就握有全部数据**。
 > 全覆盖是**契约**的全覆盖；数据是一格一格被 Provider 填上的。
@@ -169,7 +176,7 @@ request = (instrument, resolution, asOf, fields)
 | `Panel` | 同一 `(resolution, asOf)` 上的**横截面**（多 instrument） | 把 panel 叫 table |
 | `Universe` | 一个**规则**筛出来的 instrument 集合（含 as-of 语义） | 把 universe 当成静态列表 |
 | `KnowledgeTime` | 我们什么时候知道这条数据 | 与 eventTime 混用 |
-| `Workspace` | **宿主的工作区**：一个项目/目录，是数据源与 dashboard 状态的作用域 | 把它当成"一套窗口布局"（那只是它的附带效果之一） |
+| `Workspace` | **宿主的工作区**：一个项目/目录，是数据源配置、自选/图表与布局的作用域 | 把它当成"一套窗口布局"（那只是它的附带效果之一） |
 | `Window` | 窗口管理器里的一个可移动/可停靠容器 | 与浏览器 `window` 混用 |
 | `Widget` | 一块可放进窗口/画布的内容（图表、表格、笔记…） | 把 widget 叫 component |
 | `Plugin` | 一个建立在核心之上的 DSH 插件 | — |
@@ -193,24 +200,25 @@ request = (instrument, resolution, asOf, fields)
 
 | 能力 | 该由谁做 | 架构里留的位子 | 状态 |
 |---|---|---|---|
-| **下单 / 实盘执行** | broker 适配插件（T3） | `ProviderKind` 已含 `broker`；[11 §2](./11-layering.md) 的执行器契约；[07 §1.1](./07-trust-and-roadmap.md) 的人机回环 + 审计；订单状态机与审计 replay（[10 §3.6](./10-reference-review.md)） | ✅ 位子在 |
-| **模拟盘（paper）** | 交易层的第二种执行器 | 同上 —— **同一契约的第二个实现**，不是第二套代码 | ✅ |
-| **回测** | `dsh-invest-backtest`（第一级插件） | [11 §3](./11-layering.md) 的三级层级 | ✅ |
-| **AI 交易 / 策略生成** | `dsh-invest-ai-trader`（**第二级**） | 建在回测引擎之上（[11 §5](./11-layering.md)） | ✅ |
-| **金融画布 / 画板 / dashboard** | 子插件 | [06](./06-plugin-contract.md) 的三个注册面 | ✅ |
-| **全市场 · 全品种** | provider 插件 | `CoverageCell`（venue × assetClass × resolution × fields）+ `instruments` | ✅ |
-| **逐笔 / Level-2 / 大容量时序** | provider 插件 + 可替换的存储后端 | `RESOLUTIONS` 已含 `tick`；存储后端可换（[U-10](./05-data.md#u-10)） | ⚠️ 位子在，后端待定 |
-| **用户自建源（HTTP / 文件）** | provider 插件 | `ProviderKind` 的 `user-http` / `user-file` | ✅ 已有实现 |
+| **下单 / 实盘执行** | broker 适配插件（T3） | `ProviderKind` 已含 `broker`；manifest 的 `execution` 切面 + [11 §2](./11-layering.md) 的执行器契约；[07 §1.1](./07-trust-and-roadmap.md) 的人机回环 + 审计；订单状态机与审计 replay（[10 §3.6](./10-reference-review.md)） | ✅ 核心 host 已有订单门 / 账本 / 风控 / 审批 / 对账 / 审计（[`host/trading`](../../packages/dsh-invest/src/host/trading/)）；真实下单在 provider 执行器里 |
+| **模拟盘（paper）** | 核心 host 的第二种执行方式 | 同一套策略 / `ExecutorSession` / 账本；实时侧的 `TradingExecutor`（`paper` / `testnet` / `live`）与历史侧的 `BacktestEngine` 分开（[11 §2](./11-layering.md)） | ✅ 核心内置 paper（`host/trading/executors.ts`），执行会话 `kind: 'paper'` |
+| **回测** | **核心 host**（不是插件包） | [`host/backtest`](../../packages/dsh-invest/src/host/backtest/) 的 `backtest.run` / `backtest.engines` / `backtest.estimate` host 动作 + `ctx.investBacktestEngines` 注册面 | ✅ 已落地：工作区 CSV/JSONL 进、确定性 `result.json` 出；内置引擎覆盖已注册 venue |
+| **AI 交易 / 策略生成** | **没有独立包**；若做，是消费核心服务面的策略生成插件 | 策略是**文件**：`strategies/<slug>/strategy.md` + `signal.pine` / `signal.json`（`host/trading/`）；验证走 `backtest.*`，执行走执行器 | ⚠️ 位子在，无实现（数据形态的策略已落地；代码形态是超集，见 [11 §8](./11-layering.md)） |
+| **金融画布 / 画板 / dashboard** | 应用子插件 / 界面组合 | `ctx.invest` 的 `registerWindowType` / `registerWidget` / `registerDataView` + `nav` / `pages` + 图表接缝（[06](./06-plugin-contract.md)） | ✅ 窗口类型与页面已能用（watchlist / asset 注册窗口，核心注册图表 / 策略页）；**画板与 dashboard 没有独立包** |
+| **全市场 · 全品种** | 数据源插件 | manifest 的 `markets` / `assetClass` + 湖的 instrument 文件（旧的 `CoverageCell` / `ProviderDescriptor` 仍在 `shared/market/coverage.ts`，但不在当前取数路径上） | ✅ 26 个 provider（[02 §2.5](./02-repo.md)） |
+| **逐笔 / Level-2 / 大容量时序** | provider 插件 + 可替换的存储后端 | `RESOLUTIONS` 已含 `tick`；湖是 Parquet、滚动缓存 `bars.sqlite`（[U-10](./05-data.md#u-10) 已落为 Parquet） | ⚠️ 位子在、后端已有；L2 深度历史按 provider 能力，不承诺 |
+| **用户自建源（HTTP / 文件）** | provider 插件 | `ProviderKind` 的 `user-http` / `user-file` | ⚠️ `user-file` 已有实现（`host/providers/user-file.ts`）；`user-http` 只有类型位 |
 | **行情再分发（给别人用）** | 部署方决定 | HTTP 面与服务面是同一实现的两个入口；只是**默认只允许本机**（信任门） | ✅ 位子在（[U-07](./08-engineering.md#u-07)） |
-| **多用户 / 云端同步** | 换存储后端 + 一个同步插件 | 数据面与存储面都是服务面；scope（会话 / 全局）已是一等概念 | ⚠️ 位子在，但要**验证**一次 |
+| **多用户 / 云端同步** | 换存储后端 + 一个同步插件 | `host/cloud/` 只有**接口面**（v1 不实现，`/charts/explore` 回 503） | ⚠️ 位子在，v1 不实现 |
 | **多显示器 / 多窗口** | client 半的宿主能力 | 窗口几何是帧坐标 + 渲染期 clamp | ⚠️ 受**浏览器**限制，不是受我们限制（[04 §7](./04-window-manager.md)） |
-| **策略用别的语言写** | 任何插件都可只依赖 HTTP 面 | 服务面与 HTTP 面是同一实现的两个入口（[03 §2.3](./03-core-plugin.md)） | ✅ |
-| **权限分级** | 每个插件按 T0–T3 声明 | [07 §1](./07-trust-and-roadmap.md) | ✅ |
+| **策略用别的语言写** | 指标 / 策略引擎插件 | Pine 走 `dsh-invest-pine` → `investIndicatorEngines`；其它语言可只依赖 HTTP 面 / actions | ✅ Pine 已落地；其它语言没有包（[03 §2.3](./03-core-plugin.md)） |
+| **权限分级** | 每个插件按 T0–T3 声明 | [07 §1](./07-trust-and-roadmap.md)；核心已实现 `investRiskRules` + 审批队列 | ✅ |
 
 **只有两条是真的不变量** —— 而它们不是"非目标"，是**信任模型本身**：
 
-1. **核心自己不持有明文凭据、自己不下单。** T2/T3 由插件实现，且必须走凭据服务 +
-   显式授权 + 审计。**架构为它们留了完整位子**，核心缺的从来不是能力而是"该由谁做"。
+1. **核心不落盘 provider 明文密钥、不直接向交易所发单。** T2/T3 的真实下单在 provider
+   执行器里，且必须走凭据服务 + 显式授权 + 审计；**护栏（风控规则、审批、账本、对账）
+   在核心 host**。**架构为它们留了完整位子**，核心缺的从来不是能力而是"该由谁做"。
 2. **核心不执行外部命令。** 需要执行外部程序的插件自己走宿主能力，核心不为它代劳。
 
 这两条一旦改动，改的是信任模型而不是功能表，所以它们写在
@@ -219,15 +227,19 @@ request = (instrument, resolution, asOf, fields)
 **用法**：以后每次出现"核心要不要做 X"的争论，都用那条判据回答 ——
 如果插件靠公开服务面做不到 X，那是**核心缺位子**，去补位子，而不是把 X 划成非目标。
 
-## 5 · 待你裁决
+## 5 · 已裁决（2026-11）
 
 1. <a id="u-01"></a>~~§1-D 的"空间"读法~~ —— ✅ **已裁定**（`U-01`，由 [D-04](./03-core-plugin.md#d-04) 落地）：
    横截面是数据能力；**工作区**是数据作用域。
-2. <a id="u-02"></a>**v1 的市场清单**：我建议 v1 只承诺 **A 股 + 港股 + 美股三个市场的股票/ETF/指数**，
-   用它们把「多市场 + 多时区 + 多币种 + 复权」四条难路走通；
-   期货/期权/加密作为 provider 能力位保留、契约先立。
-3. <a id="u-03"></a>**双时间的存储成本**：知识时间会让同一根 bar 存多份修订（复权因子一变，
-   整段历史都是新版本）。我建议**按修订存增量**而不是每根 bar 存全量快照，
-   并在 05 给出具体的物理布局。你如果认为 v1 不值得付这个成本，
-   我们可以先只对**事件类数据**（财报/分红/成分）做双时间，行情先单时间 + 版本号。
-   ——这是全篇**最贵的一个决定**，请明确表态。
+2. <a id="u-02"></a>**v1 的市场清单** —— ✅ **已落地并超出原提案**。原提案是"A 股 + 港股 + 美股
+   三个市场的股票/ETF/指数"；现在 `integrations/` 的 26 个 provider 覆盖 A 股（腾讯 / TuShare /
+   东财 / 上交所 / 深交所 / 中证国证 / 同花顺 / 巨潮 / 理杏仁 / 新浪）、港股与美股（FMP / Yahoo /
+   Polygon / Twelve Data / Alpaca / Tiingo / 长桥 / Futu / Infoway）、加密（Binance / CCXT /
+   CoinGecko / CoinDesk / The Block）、预测市场（Polymarket）、全球多市场（Infoway 九市场）
+   与社区（Viben）。
+   三市场可以保留为**最低验收集**，不再是能力边界；期货/期权以 provider 能力位存在。
+3. <a id="u-03"></a>**双时间的存储成本** —— ✅ **行情那一半已裁决（2026-11）**：
+   v1 行情只做**单时间 + 信封上的 `revision`**（`Bar` 不带 `knowledgeTime`；
+   复权因子等元数据修订 ⇒ `revision + 1`），湖的 Parquet 预留 `rev` / `kt` 两列。
+   **事件类数据的真双时间仍未做**（`Event` 面尚未落地），所以这条只结了行情那一半 ——
+   见 [05 §9 的 `U-03`](./05-data.md#u-03)（双时间的范围）。这是全篇**最贵的一个决定**。

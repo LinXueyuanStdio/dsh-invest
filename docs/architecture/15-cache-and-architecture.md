@@ -12,6 +12,12 @@
 >   两个 UI peer / localStorage）。
 >
 > 冲突时以 [`11-layering.md`](./11-layering.md)（层级）与各主题篇里的裁定（`D-xx` 锚点）为准。
+>
+> **实现状态（2026-11-27 核对）**：本文的"退役"是**裁定**，不是"已从代码删除"。
+> 自选已是 `watchlist.json` 文件（`host/watchlist/store.ts`），交易日志 / 回测结果 / 执行会话
+> 已是工作区文件；但 `host/storage/domains.ts` 的 `INVEST_DOMAIN`（四张表）仍在，
+> `src/index.ts` 仍动态注入 `storageDomain`，`/health` 也仍报它的三态。
+> 撤除动作是 [A.8](#a8-investdomainspec-退役与它留下的四个洞) 的落地项的待办，不要把它读成已完成。
 
 ## 0 · 取材约定
 

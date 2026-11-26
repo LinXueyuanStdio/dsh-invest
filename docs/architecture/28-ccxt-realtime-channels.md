@@ -1,7 +1,7 @@
 # 28 · CCXT Pro 实时通道（公开 8 + 私有 4）
 
 > 2026-11-24 落地。本文只记**不能从代码直接读出来的口径**；字段与实现以
-> `packages/dsh-invest/src/shared/invest/stream.ts`、`host/invest/hub/`、
+> `packages/dsh-invest/src/shared/invest/stream.ts`、`host/mux/`、
 > `integrations/dsh-invest-provider-ccxt/src/host/stream-pro.ts` 为准。
 
 ## 1. 通道清单
@@ -31,8 +31,8 @@
 
 - `StreamRequest.credentialRef` 是**不透明引用**（连接 id，`testnet:<id>` 走测试网），
   不是密钥；它只对 `balance/orders/positions/myTrades` 进 topic 键。
-- 宿主授权在**订阅入口**做：`/stream` 的 `authorizeCredential` 与 mux 私有
-  kind 的 planner 共用同一个 `canUseCredential`（工作区账户登记表）。没有授权
+- 宿主授权在**订阅入口**做：mux 私有 kind 的 planner 用 `authorizeCredential`
+  （`host/mux/kinds/private.ts`），它经核心的 `canUseCredential` 查工作区账户登记表。没有授权
   回调时**拒绝所有私有订阅**（fail closed），错误码 `forbidden`。
 - Provider 用 `ccxtCredentials(info, credentialStore).read({ id, mode })` 读密钥；
   读不到就拒绝订阅，绝不把空 Key 交给 ccxt。

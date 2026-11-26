@@ -271,9 +271,9 @@ mux 的返回帧：
 
 健康与回滚：
 
-- `/health.mux`（WIP）：`sockets`、`logical`、`shared`、`refs`、`dropped`、
+- `/health.mux`：`sockets`、`logical`、`shared`、`refs`、`dropped`、
   `framesOut`、`kinds`、`datasets`。W7 已删 `mode` 与 `legacy`。
-- WIP 已删 `cordis.yml` 的 `mux: off`；mux 是唯一 WebSocket，没有旧三条可回退。
+- W7 已删 `cordis.yml` 的 `mux: off`；mux 是唯一 WebSocket，没有旧三条可回退。
 
 一个容易忽略的边界：`ready.datasets` 来自 `investRuntime.datasets()`，只列
 **dataset provider**，不列 scene。scene 可以订阅，但不在目录里；要发现它只能走
@@ -296,10 +296,10 @@ provider.stream.connect(init)
   自己开定时器。
 - `unwatch: true` 的驱动能发上游退订帧；`false` 的只能靠关连接退订。
 
-## 5. 页面实际走哪条（W7 前）
+## 5. 页面实际走哪条（W7 后）
 
 ```
-WIP：页面只有一条 WS
+W7 后：页面只有一条 WS
 有 connection.openWebSocket？
 ├─ 否 → 不装 transport/lane；空行情端口 + 空 dataset 端口
 │        图表 3s HTTP 轮询；详情 HTTP 首屏；动作通道没有可用 socket
@@ -309,7 +309,7 @@ WIP：页面只有一条 WS
                         不会开第二条旧 WS
 ```
 
-WIP 已删 `mux: 'off'` 与 `/health.mux.legacy`；不再有「旧三条」可回退。升级后旧
+W7 已删 `mux: 'off'` 与 `/health.mux.legacy`；不再有「旧三条」可回退。升级后旧
 bundle 必须刷新页面（CHANGELOG 的 W7 条目逐字写了这一点）。
 
 W7 之后 `client/index.ts` 的顺序是：载体 → transport → lane → 五个端口；壳在

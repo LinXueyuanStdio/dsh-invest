@@ -1,9 +1,29 @@
-# 14 · 回测引擎（`dsh-invest-backtest`）
+# 14 · 回测引擎（设计稿：`dsh-invest-backtest`）
 
-> 这份文件是 [11 §4](./11-layering.md) 「回测引擎」那一行的**实现级细化**：
-> 把「跑一次回测」需要的组件、契约、扩展点、生命周期、落盘与验收写到**照着敲代码**的粒度。
+> ## 现状校正（2026-11-27）
 >
-> **不重新论证的三条前提**（冲突时以它们为准）：
+> **本文标题里的 `dsh-invest-backtest` 包不存在，`ctx.backtest` 服务面也不存在。**
+> 当前的回测是**核心里的 host 动作 + 一份引擎注册表**，paper/live 是另一条（已落地的）执行链：
+>
+> | 职责 | 当前的实现 |
+> |---|---|
+> | 工作区文件回测 | host 动作 `backtest.run` / `backtest.engines` / `backtest.estimate`（接线 `src/index.ts:4892-4981`）；执行体 `src/host/backtest/index.ts` 读 `<workspace>/backtest/<name>/spec.json` 与 `data/` 下的 `.csv` / `.jsonl`，调 **Pine 指标引擎**算信号，写确定性 `result.json`，并尽力把摘要追加进 `chart.json.reports[]` |
+> | 回测引擎注册面 | `ctx.investBacktestEngines`（`src/host/backtest/engines.ts` + 契约 `src/shared/backtest/engines.ts`；提供点 `src/index.ts:2776-2786`）；内置 `builtin:simple` 只覆盖**已注册的 venue** |
+> | 回测执行会话 | `execution.kind === 'backtest'`（`shared/trading/types.ts`）；`POST /trading/backtest/sessions` 把引擎结果落成一条**建出来即 `stopped`** 的 Executor Session（`host/trading/runtime.ts:1735-1796`），不占账户，账本归属 `sim:<id>` |
+> | paper / live 执行 | `host/trading/`（执行器注册表、订单门、风控、审批、订单与持仓台账、执行会话、`audit.jsonl`）+ `packages/core` / `packages/session` / `packages/api` 的执行器内核包（`packages/client` 是对应的浏览器半）+ provider 的 `execution` 切面（`shared/invest/manifest.ts:352-384`） |
+>
+> 所以：
+> - **独立回测引擎包、`ctx.backtest`、§5 的 12 个注册面、§9 的 `backtestRuns` 表、§6 的 `ctx.jobs` 生命周期、§10 的席位**，全部是**设计稿**（未落地）。
+> - §0–§16 保留，作为那份设计稿的参考：nautilus 对照、防前视论证、确定性、生命周期都仍有价值。但凡是"包已存在 / 服务已注册 / 表已建"的表述，一律按"**未落地**"读；下文关键处也逐条点明。
+> - **当前实现没有 as-of 裁剪**：它把 `data/` 里的文件整份读入再跑脚本，所以 §4 的防前视论证是**目标**，不是现状。
+> - `U-18`（`paper` / `live` 由谁实现）已定：**paper 是核心内置的模拟执行器，testnet/live 由 provider 的 `execution` 切面提供**（`host/trading/executors.ts:1-8`）。`D-05`（回测引擎是独立子插件）的**形态**被现状取代，但其"能力要有位子"的判据仍成立。
+
+> 这份文件是 [11 §4](./11-layering.md) 「回测引擎」那一行的**设计稿细化**：
+> 把「跑一次回测」需要的组件、契约、扩展点、生命周期、落盘与验收写到**照着敲代码**的粒度。
+> （当前代码只实现了其中极小的一个子集，见文首校正与 §3.1 的现状对照。）
+>
+> **不重新论证的三条前提**（设计前提；第一条的**形态**已被现状取代 —— 现在没有
+> `dsh-invest-backtest` 这一级，见上。冲突时仍以它们描述的**边界**为准，不以包名为准）：
 > - **层级**：回测引擎是**第二个插件层级**（`dsh-invest` 核心 → `dsh-invest-backtest` → `dsh-invest-ai-trader`），
 >   见 [11 §3](./11-layering.md) 与 [02 §2.5](./02-repo.md)。[02](./02-repo.md) 的树把它标成
 >   「**二级**」、[11](./11-layering.md) 的树把它画在核心的**第一层子插件**那一格 ——
@@ -76,7 +96,7 @@ deepseek-harness 的行号取自本机 checkout。**不写版本的引用半年�
 | 术语 | 含义 |
 |---|---|
 | **Executor Session（一次回测）** | 一次"策略 × 数据 × 场地配置"的执行，产出**一条可序列化记录** |
-| **executor（执行器）** | 订单意图 → 成交的组件；`backtest` / `paper` / `live` 三个实现（[11 §2](./11-layering.md)） |
+| **executor（执行器）** | 订单意图 → 成交的组件。设计稿里是 `backtest` / `paper` / `live` 三个实现（[11 §2](./11-layering.md)）；**当前代码里** `TradingExecutor` 只有 paper / testnet / live 三种 `mode`，回测是**执行会话的一种 `kind`**（`execution.kind === 'backtest'`，建出来即 `stopped`），不是执行器 |
 | **as-of** | 读取的时间基准，`{kind:'latest'}` 或 `{kind:'at',t}`（`time.ts:108-110`） |
 | **knowledgeTime** | "我们何时知道"；as-of 裁剪按它取版本（[05 §3.1](./05-data.md)） |
 | **fidelity（fidelity 档）** | 撮合的仿真程度（bar / tick / L2）。**这是本引擎的核心旋钮**，见 [§3](#3--最小组件清单) |
@@ -85,11 +105,13 @@ deepseek-harness 的行号取自本机 checkout。**不写版本的引用半年�
 
 ## 1 · 它是什么、在哪一级
 
-**`dsh-invest-backtest` 是一个独立的 DSH 插件包**，双半，与核心同构
+> ⚠️ **本节是设计稿。** 下面这个包**不存在**；当前的回测形态见文首校正表。
+
+**设计稿里的 `dsh-invest-backtest` 是一个独立的 DSH 插件包**，双半，与核心同构
 （[06 §0](./06-plugin-contract.md) 的最小形状；[02 §2.5](./02-repo.md) 的命名与依赖规则）：
 
 ```
-packages/dsh-invest-backtest/
+packages/dsh-invest-backtest/        ← 未落地：仓库里没有这个目录
 ├─ package.json          name: "dsh-invest-backtest"；peer 只有 dsh-invest（+ 两个 UI 基线包，U-11 已定）
 ├─ cordis.patch.yml
 ├─ src/index.ts          host 半：ctx.backtest 服务面（策略/模型/指标注册表 + 跑一次 + 结果查询）
@@ -100,9 +122,15 @@ packages/dsh-invest-backtest/
 
 | 层 | 提供 | 不提供 |
 |---|---|---|
-| **核心** `dsh-invest` | 数据面（provider 契约 / 双时间存储 / as-of 服务层）、storage domain（四张表）、宿主外壳（窗口管理器 / 席位 / locale / prefs） | **不知道回测存在**（`D-05`） |
-| **回测引擎** `dsh-invest-backtest` | 策略契约、执行器契约、撮合、账本与净值、评估指标、**跑一次的生命周期**、结果记录 | 不下单、不碰凭据、不直连数据源（[06 §5](./06-plugin-contract.md) 红线 2） |
-| **AI 交易引擎** `dsh-invest-ai-trader` | 策略的搜索/生成/迭代 | 不自己实现评估、不自己造撮合（[11 §5](./11-layering.md) 三条硬依赖） |
+| **核心** `dsh-invest` | 数据面（provider 契约 / 文件与湖 / as-of 服务层）、storage domain（四张表）、宿主外壳（窗口管理器 / 席位 / locale / prefs）、**以及当前那个最小的回测动作与引擎注册表**（`host/backtest/`） | 策略契约、撮合、账本、评估指标的**可插拔面**（设计稿里归回测引擎） |
+| **回测引擎** `dsh-invest-backtest`（设计稿） | 策略契约、执行器契约、撮合、账本与净值、评估指标、**跑一次的生命周期**、结果记录 | 不下单、不碰凭据、不直连数据源（[06 §5](./06-plugin-contract.md) 红线 2） |
+| **AI 交易引擎** `dsh-invest-ai-trader`（设计稿） | 策略的搜索/生成/迭代 | 不自己实现评估、不自己造撮合（[11 §5](./11-layering.md) 三条硬依赖） |
+
+**现状对照**：核心"不知道回测存在"这句已经**不成立** —— 它自带三个回测动作
+（`src/index.ts:4923-4981`）与一份引擎注册表（`ctx.investBacktestEngines`）。
+它仍然**没有**设计稿要的那几个可插拔面：`StrategySpec` 契约、撮合模型、fidelity 档、
+指标注册表 —— 这些今天根本不存在，不是"在别处"。所以设计稿要解决的问题
+（下面 1.2）并没有被现状回答。
 
 ### 1.2 为什么「回测引擎」必须独立成包（而不是核心里的一个文件夹）
 
@@ -115,12 +143,25 @@ packages/dsh-invest-backtest/
 于是**"子插件能不能只靠公开面取一段历史"这个问题永远不会被回答** ——
 而那个答案正是 [07 M6](./07-trust-and-roadmap.md) 的验收要找的东西。
 
-### 1.3 它对外暴露两个服务面（名字已定）
+⚠️ **现状恰好证实了这条担心**：今天的回测执行体就住在核心内部
+（`src/host/backtest/index.ts`），它连数据面都没走 —— 直接 `readFile` 工作区里的
+CSV/JSONL（`:279-310`）。"子插件能不能只靠公开面取一段历史"这个问题，今天
+**仍然没有被回答**。
+
+### 1.3 它对外暴露两个服务面（名字是设计稿）
+
+> ⚠️ **未落地。** `ctx.backtest` 不存在；下面是设计稿。
 
 | 半 | 服务名 | 内容 |
 |---|---|---|
 | host | `ctx.backtest` | 策略注册（`StrategyDescriptor`）、模型注册（§5）、**跑一次**（`run(spec) → ExecutorSessionHandle`）、结果查询、指标清单 |
 | client | `ctx.backtest` | 结果视图注册（净值曲线 / 指标卡 / 成交明细）、"在画布上开一个回测窗口"、`openRun(executorSessionId)` |
+
+**现状与回测相关的两个真实服务面**（设计稿落地时应当与它们对齐，而不是另起一套名字）：
+
+- `ctx.investBacktestEngines`：`register` / `get` / `list` / `find(sources)` / `subscribe`
+  （`host/backtest/engines.ts:14-21`；提供点 `src/index.ts:2776-2786`）；
+- `ctx.investIndicatorEngines`：指标引擎（Pine 等），回测与信号脚本共用同一个。
 
 **两侧同名是 [D-06](./03-core-plugin.md#d-06) 的推广**（[11 §3](./11-layering.md) 规则 1）：
 一个插件既是消费者也是提供者，`ctx.invest` 如此，`ctx.backtest` 也如此。
@@ -135,20 +176,32 @@ packages/dsh-invest-backtest/
 
 ### 2.1 一套策略 × 三种执行器：契约由**谁**定义
 
+> ⚠️ **现状与本节结论相反，先读这段。** 订单类型（`OrderIntent`）就在核心
+> （`shared/trading/types.ts:382-400`），执行器契约在 private 内核包
+> `packages/core/dsh-invest-executor`，provider 通过 manifest 的 `execution` 切面
+> 注册真实执行器（`shared/invest/manifest.ts:352-384`，投影见
+> `host/invest/execution.ts:22-52`）。原因是核心还要承担订单门、风控、审批、
+> 台账与审计（`host/trading/order-gate.ts`），这些都必须认识"订单"。
+> 所以下面这条"契约不该进核心"的判断**没有落地**；`U-18` 也已定：
+> **paper 核心内置，testnet/live 由 provider 的 `execution` 切面提供**。
+> 本节保留，作为那条设计路线的记录。
+
 [11 §2](./11-layering.md) 已定下形状，并留下一个必须回答的问题：
 
 > **如果三者都实现同一契约，那个契约本身该不该成为核心的服务面？**
 
-**判断：不该。契约归回测引擎（第二级），但必须由核心给它一个"位子"。**
+**（设计稿的）判断：不该。契约归回测引擎（第二级），但必须由核心给它一个"位子"。**
 
 三条理由，逐条给依据：
 
-1. **契约的消费者只有交易环节的插件。** `live`（`U-18` 推荐 (b)：由独立的 broker 适配插件提供）
-   与 `paper` 都建在回测引擎之上；核心的其它子插件（`canvas`/`board`/`dashboard`/`watchlist`）
+1. **契约的消费者只有交易环节的插件。** `live`（`U-18` 现已定：由 provider 的
+   `execution` 切面提供）与 `paper` 都建在同一套执行链上；核心的其它子插件
+   （`home` / `market` / `watchlist` / `asset` / `pine` / `executor-context`）
    **一个都不需要它**。把契约放核心，等于让核心认识"订单"这个概念 ——
-   而 [07 §1](./07-trust-and-roadmap.md) 与 `D-11` 的边界是**核心不碰凭据、不下单**，
-   它连"订单"这个词都不该有类型（[11 §5](./11-layering.md) 的表：AI 引擎"执行它批准的意图"依赖的是执行器，
-   不是核心）。
+   而 [07 §1](./07-trust-and-roadmap.md) 与 `D-11` 的边界当时是**核心不碰凭据、不下单**，
+   它连"订单"这个词都不该有类型（[11 §5](./11-layering.md) 的表：AI 引擎"执行它批准的意图"
+   依赖的是执行器，不是核心）。⚠️ 这条前提已被现状推翻：核心今天不但有"订单"类型，
+   还有订单门与风控。
 2. **契约的*唯一*实现者与*唯一*验证者都在回测引擎里。** [11 §8.2](./11-layering.md) 的选项 (c)
    之所以被否，理由逐字是"**契约没有实现就无法验证**"。契约必须与它的第一个实现同包，
    否则改契约的成本高到没人改。
@@ -158,11 +211,13 @@ packages/dsh-invest-backtest/
    所以 `live` 不需要核心多一个"执行器"槽位；它需要的是
    **交易相关的用户数据表**（[12 §5](./12-user-data.md) 点名的"订单意图 + `unknown`"那张缺口表），
    而那件事已经记在 `U-20` 上。**这就是"契约不必进核心"能成立的全部理由。**
+   ⚠️ 现状补一句：真实的下单路径今天由 `host/trading/order-gate.ts` 串起来，
+   执行器槽位就是 `executorRegistry`（`host/trading/executors.ts`）。
 
-⇒ 落地形状：
+⇒ 设计稿的落地形状（**未落地**：`dsh-invest-backtest/src/shared/executor.ts` 不存在）：
 
 ```ts
-// dsh-invest-backtest/src/shared/executor.ts —— 契约在第二级，不出这个包
+// dsh-invest-backtest/src/shared/executor.ts —— 契约在第二级，不出这个包（设计稿）
 export interface Executor {
   readonly id: 'backtest' | 'paper' | 'live' | (string & {})
   /** 提交订单意图。回测里是同步撮合；实盘里是"入队 + 结果未知"（[11 §2.1]）。 */
@@ -293,6 +348,24 @@ match order.order_type() {
 | — | **analysis 包的独立门面** | 指标计算 | **部分可砍** | `crates/analysis` 是独立 crate，`crates/portfolio` 只是门面 | 我们**不**分两个包：指标注册表与账本同包，因为指标的唯一消费者就是结果页 |
 | — | **Node 的流式装载** | 大数据集分批 | **v1 可砍** | `chunk_size` 是"流式开关 + 单批上限"，唯一消费点 `nt/backtest-node.rs:177-180 → run_streaming(446) → stream_chunks(547) → take_aligned_chunk(610)`；`MAX_BACKTEST_CHUNK_SIZE = 1_000_000`（`nt/backtest-config.rs:60`）；跨块 `next_start = end` 保证时钟连续（`nt/backtest-node.rs:589`），块边界按 `ts_init` 对齐（`:623-631`） | v1 一次载入；分片只做**让出**（[§7](#7--执行位置)），不做流式 |
 
+**现状对照（2026-11-27）**：当前 `host/backtest/` 只实现了这张表的一个极小子集 ——
+
+| # | 这张表要求 | 当前实现 |
+|---|---|---|
+| 1 | 标的精度 / tick / 乘数 / 日历 | 没有：CSV/JSONL 只有 6 列 `time,open,high,low,close,volume`（`host/backtest/index.ts:44`） |
+| 2 | 可注入时钟 | 没有：整份文件读完再算，时间只是 bar 的 `time` 列 |
+| 3 | 数据游标 | 没有：`sortedUnique` + `sliceRange` 一次性切完（`:497-508`） |
+| 4 | 账本 | 内存里的全仓进出（`simulate`，`:558-599`）；落成执行会话时成交写 `transactions` 类 journal（`transaction.csv`），账本归属 `sim:<id>` |
+| 5 | 撮合 | "信号变化后的**下一根开盘**成交，全仓进、全仓出"（`:551-557` 的注释） |
+| 6 | 成本 | 固定 0 手续费 |
+| 7 | 滑点/成交 | 成交价 = 下一根开盘价 |
+| 8 | 进度与取消 | 没有：`backtest.run` 是同步 host 动作 |
+| 9 | 指标 | 5 个写死的键：`finalEquity / totalReturnPct / maxDrawdownPct / sharpe / trades`（`BacktestMetrics`，`:105-111`） |
+| 10 | 结果容器 | `result.json`（`:822-829`）；另有执行会话的 `result.json`（`runtime.ts:374-400`） |
+
+⇒ 所以 §3 剩下的讨论（fidelity 档、成本模型、撮合模型、bar→tick 合成、默认值陷阱）
+**全部是设计稿**，不要照着它们假设代码里已经有这些旋钮。
+
 ### 3.2 一个必须写下来的结构差别：`BacktestEngine` vs `BacktestNode`
 
 | | 它是什么 | 证据 |
@@ -302,8 +375,8 @@ match order.order_type() {
 
 并且：**Rust 层的 node 没有 `add_strategy`** —— 只有 Python 绑定转发（`crates/backtest/src/python/node.rs:243-253`）。
 ⇒ 套到我们身上：**"跑一次"是引擎的事，不是调度器的事**；
-调度器（如果有）只做"排队 + 结果索引"，**不持有策略**。我们的 `ctx.backtest.run(spec)` 就是引擎面，
-`ai-trader` 想批量跑就自己循环（这也让它天然复用同一份排队与并发上限，§6）。
+调度器（如果有）只做"排队 + 结果索引"，**不持有策略**。设计稿里的 `ctx.backtest.run(spec)` 就是引擎面，
+设计稿里的 `ai-trader` 想批量跑就自己循环（这也让它天然复用同一份排队与并发上限，§6）。
 
 ### 3.3 默认值陷阱（**照它抄，但要知道这些默认是什么**）
 
@@ -450,7 +523,7 @@ export type AsOf =
 ### 4.4 我们的形状：`SeriesCursor`
 
 ```ts
-// dsh-invest-backtest/src/shared/cursor.ts
+// 设计稿：dsh-invest-backtest/src/shared/cursor.ts（该包不存在）
 /**
  * 回测的数据游标。**它是本次 Executor Session 唯一的取数入口**：
  * 每一步都携带一个固定的 asOf，所以"截至 t 我知道什么"这句话有唯一答案。
@@ -509,6 +582,17 @@ export interface SeriesCursor {
 
 ## 5 · 扩展点表
 
+> ⚠️ **未落地：下面 12 个注册面一个都不存在。** `ctx.backtest.matching` / `.fees` /
+> `.slippage` / `.latency` / `.metrics` / `.views` / `.strategies` / `.fidelities` /
+> `.equity` / `.calendars` / `.universes` 都不是服务名。与回测相关的真实注册面只有两个：
+> - `ctx.investBacktestEngines`（`host/backtest/engines.ts:14-21`：`register` / `get` /
+>   `list` / `find(sources)` / `subscribe`；契约 `shared/backtest/engines.ts`）；
+> - `ctx.investIndicatorEngines`（指标引擎，Pine 等；回测与信号脚本共用）。
+>
+> **指标也不是注册表**：当前 5 个指标由 `host/backtest/index.ts` 直接算
+> （`BacktestMetrics`，`:105-111`），没有 `MetricProvider`、没有 `DEFAULT_METRICS`、
+> 没有顺序表。下文的 `ctx.backtest.*` 一律按设计稿读。
+
 **这一节回答**：每种可注册物 → 注册在哪个服务面 → 冲突语义 → disposer，
 并说明**为什么选 `systemPrompt.section()` 模式还是 `llm.registerAdapter` 模式**。
 
@@ -549,7 +633,8 @@ export interface SeriesCursor {
 | 12 | **`Universe` 规则** | **section** | `ctx.backtest.universes` | `{name, order, resolve(asOf)}` | 同层同名抛 | exact effect disposer | 成分股规则是开放集（沪深300 / 自定义）；**`resolve` 必须带 asOf**（[05 §2](./05-data.md)：*"universe 必须带 as-of 语义"*） |
 
 **表里没有的、也不该有的**：❌ 时钟（§4 不需要）、❌ 事件总线（§7.2 用实例内订阅表）、
-❌ 存储后端（回测结果进核心的 domain，§9）、❌ 订单类型枚举（**闭集**，不做注册面 ——
+❌ 存储后端（设计稿里回测结果进核心的 domain，§9；**现状是文件，见 §9 的现状块**）、
+❌ 订单类型枚举（**闭集**，不做注册面 ——
 新订单类型是"改撮合"，那是一次版本升级，不是一个可插拔项）。
 
 ### 5.3 每个注册面的三条共同纪律
@@ -614,7 +699,20 @@ log_portfolio_performance(&self.kernel.portfolio.borrow().analyzer());
 
 ## 6 · 一次运行的生命周期
 
-**全部照 `ctx.jobs` 的语义写**（`jobs-types.ts:104-158`）。逐段：
+> ⚠️ **现状（2026-11-27）：当前回测不经过 `ctx.jobs`，没有进度环、没有取消。**
+>
+> - `backtest.run` 是一条 host 动作，`run()` 内同步跑完（读 spec → 读数据 → Pine →
+>   模拟 → 写 `result.json` → 追加报告），失败以带 `code` 的 Error 表达
+>   （`bad-args` / `engine-missing` / `script-error`；`host/backtest/index.ts:19-24` 与 `:172-180`）。
+> - 另一条路把回测落成执行会话：`POST /trading/backtest/sessions`（`host/trading/routes.ts:258`）
+>   用引擎结果建一条 `kind: 'backtest'`、状态**直接 `stopped`** 的 Executor Session；
+>   结果写进会话的 `result.json`，成交同时写 `transactions` 类 journal（`transaction.csv`），
+>   账本归属 `sim:<executorSessionId>`（`host/trading/runtime.ts:1735-1796`）。
+>
+> 所以 §6.1–§6.7 的 `ctx.jobs` 语义、进度行、取消、`done` 契约全部是**设计稿**。
+> 下面的宿主行号仍然是对的（那是 `ctx.jobs` 的真实契约），但它们描述的是**将来**接线时的约束。
+
+**设计稿：全部照 `ctx.jobs` 的语义写**（`jobs-types.ts:104-158`）。逐段：
 
 ### 6.1 提交 → 排队
 
@@ -637,7 +735,7 @@ host 半：ctx.backtest.run(spec) → { executorSessionId, jobId }
 第 11 次要给出"你已经有 10 个回测在跑"的可断言文案，而不是一个裸异常
 （[AGENTS.md](../../AGENTS.md) 的数据态约定）。
 
-### 6.2 `ctx.backtest.run()` 的形状（**照 `tool-workflow` 接线**）
+### 6.2 `ctx.backtest.run()` 的形状（设计稿；**照 `tool-workflow` 接线**）
 
 `tool-workflow.ts:269-312` 是最佳先例，逐字结构：
 
@@ -686,7 +784,7 @@ declare module '@deepseek-ai/dsh-jobs' {
 **照 `workflow-record.ts:36-54` 映射**：
 
 ```ts
-// dsh-invest-backtest 的进度映射
+// 设计稿：dsh-invest-backtest 的进度映射（该包不存在）
 run.on('backtest/phase', (info, title) => {
   active.get(info.id)?.updateProgress(title)                     // 一行：阶段名
   active.get(info.id)?.append(`▸ ${title}\n`, { channel: 'log' })
@@ -805,6 +903,10 @@ ctx.jobs.start({kind:'backtest', owner: sessionId, run})
 
 ## 7 · 执行位置
 
+> ⚠️ **未落地**：下面三个方案（worker / 子进程 / 分片让出）都**没有**被采用。
+> 当前 `backtest.run` 在 host 主线程同步跑完（`host/backtest/index.ts` 的 `run`），
+> 没有让出点、没有取消；回测执行会话那条路也是一次性算完再落盘。
+
 **三选一：worker / 子进程 / 分片让出。** 三条先例（都来自宿主，可直接引）：
 
 | 方案 | 先例 | 逐字证据 |
@@ -900,6 +1002,16 @@ async function runSlices(cursor: SeriesCursor, signal: AbortSignal): Promise<voi
 
 ## 8 · 确定性
 
+> ⚠️ **现状（2026-11-27）**：工作区回测（`backtest.run`）的 `result.json` 确定性靠三件事 ——
+> 输出里**没有"现在"**（无时间戳、无随机 id）、键序固定、指标/净值/成交统一按 6 位小数取整
+> （`host/backtest/index.ts:13-14,58-59`）；文件走临时文件 → fsync → rename
+> 的原子写（`:697-726`）。**没有**规范字节表示、没有 blake3 digest、没有
+> `first_divergence`、没有 `randomSeed` 字段。§8.4 那套 digest 机制是设计稿。
+> §8.1 的"随机种子是 run 字段"同样未落地 —— 当前模拟里没有随机数，
+> 所以"同输入同结果"今天成立，但它是靠**没有随机源**，不是靠种子。
+> （回测执行会话的 `result.json` 里有一个 `asOf: now`，那是落盘时刻的出处字段，
+> 不参与任何计算，见 `runtime.ts:374-400`。）
+
 **这一节回答**：时钟、随机种子、迭代顺序各自怎么保证可复现；
 **所有**会引入不确定性的点列出来。
 
@@ -993,7 +1105,7 @@ nautilus 的 tie-break 是**三层**，逐层给证据：
 
 ⚠️ **一个必须说的限制**：`CanonicalBacktestResult` **在 nautilus 里没有导出到 Python**
 （`crates/backtest/src/python/result.rs` 里没有它）—— 也就是说**它自己并没有让用户用上这个能力**。
-我们要**导出**（它是 `ctx.backtest` 的返回值之一）。
+我们要**导出**（设计稿里它是 `ctx.backtest` 的返回值之一 —— 当前回测结果里没有 digest）。
 
 另外，`BacktestResult` 是 `#[derive(Debug, Serialize)]`（`nt/backtest-result.rs:85,94`）
 —— **只有 `Serialize`，没有 `Deserialize`**。⇒ **它是单向的**：能写出、不能读回。
@@ -1016,6 +1128,19 @@ nautilus 的 tie-break 是**三层**，逐层给证据：
 
 ## 9 · 结果落盘
 
+> ⚠️ **现状（2026-11-27）：没有 `backtestRuns` 表，回测记录不进核心 storage domain。**
+> 今天有两套落盘，都不是本文设计的 `BacktestRecord`：
+>
+> | 路径 | 落哪 | 内容 |
+> |---|---|---|
+> | 工作区文件回测（`backtest.run`） | `<workspace>/backtest/<name>/result.json` | `{name, source, scriptHash, metrics, equity, trades}`；并尽力把摘要追加进 `chart.json.reports[]`（`host/backtest/index.ts:821-839`） |
+> | 回测执行会话 | `<workspace>/.dsh/invest/strategies/<slug>/sessions/<session>/` | `result.json`（`schemaVersion: 1`、`data` 数据窗口、`metrics` 指标、`lastTransactionSeq`，`runtime.ts:374-400`）+ `transaction.csv` / `position.csv` / `events.jsonl` / `audit.jsonl`（`journal.ts` 的 `JournalKind` 四类）。另有工作区级 `<workspace>/.dsh/invest/audit.jsonl` 记账户/策略/凭据事件（`runtime.ts:1615-1719`） |
+>
+> 两条路都**不写** `fills` / `holdings` 表 —— 与 §9.4 的结论一致，但**不是**靠
+> `backtestRuns.results.fills` 实现的（那张表不存在）。
+> 所以 §9.2 的 `BacktestRecord` 形状、§9.3 的键、§9.5 的版本对齐、§14/§16 的
+> 存储插件化，全部是**设计稿**。
+
 ### 9.1 一次回测 = **一条可序列化的记录**
 
 按 [12 §1](./12-user-data.md) 的三个判据分类：
@@ -1028,15 +1153,18 @@ nautilus 的 tie-break 是**三层**，逐层给证据：
 
 ⇒ **它是一张新表**（[12 §5](./12-user-data.md) 的缺口清单要补上它）：
 
+⚠️ **未落地：`backtestRuns` 表不存在，`backtestRecord` 校验器也不存在。**
+下面只是设计稿的形状（`dsh-invest-backtest/src/host/storage/` 这个路径也不存在）。
+
 ```ts
-// dsh-invest-backtest/src/host/storage/  —— 注册进核心的 domain（[06 §5 红线 3]）
+// 设计稿：dsh-invest-backtest/src/host/storage/  —— 注册进核心的 domain（[06 §5 红线 3]）
 backtestRuns: domainTable<RunKey, BacktestRecord>(backtestRecord)
 ```
 
 ⚠️ **它必须进核心的 `INVEST_DOMAIN`，不是自己开一个 domain。** 依据：
 
 - [06 §5](./06-plugin-contract.md) 红线 3：*"用户数据必须落核心的 domain。自选、持仓、成交、策略配置是跨插件共享的；
-  你写进自己的存储，别的插件看不见"* —— 回测记录要被 `ai-trader` 读、要被 `portfolio` 引用、
+  你写进自己的存储，别的插件看不见"* —— 设计稿里回测记录要被 `ai-trader` 读、要被资产页引用、
   要被结果视图渲染，**三个消费者**。
 - [05 §3.4](./05-data.md) 第 1 条：*"一个 domain 是为了共享一条写链"*。
   回测记录与 `fills` 必须在同一条写链上（见 §9.4）。
@@ -1132,6 +1260,11 @@ export interface BacktestRecord {
 
 **所以回测记录的键必须一次做对**（不要重犯四张表的错）：
 
+> ⚠️ **未落地**：没有 `backtestRunKey`，也没有加表；下面仍是设计稿。
+> 现状的"键"是文件路径：工作区回测按 `<name>` 分目录（`host/backtest/index.ts:37-41` 的
+> `NAME_RE` 挡住穿越），执行会话按 `strategies/<slug>/sessions/<session>` 分目录
+> （`runtime.ts:592-596` 的注释与 `sessionDirOf`）。
+
 ```ts
 /**
  * 回测记录的键。**workspaceId 是第一个 part**，因为 [05 §10.1④] 要求
@@ -1155,7 +1288,12 @@ export function backtestRunKey(workspaceId: string, executorSessionId: string): 
 
 ### 9.4 与 `fills` / `holdings` 的关系：**回测的成交不进 `fills`**
 
-**这是一个必须现在拍板的判断**：
+**现状与这条结论一致，但实现方式不同**：两套回测落盘都不写 `fills` / `holdings` 表 ——
+工作区回测把成交写进 `result.json` 的 `trades`，执行会话回测写进 `transaction.csv` 台账
+（账本 `sim:<id>`）。所以"回测的模拟成交归回测自己的容器"这条边界今天成立，
+只是那个容器**不是** `backtestRuns.results.fills`（那张表不存在）。
+
+**设计稿的结论如下**（它依赖一张不存在的 `backtestRuns` 表）：
 
 | 表 | 装什么 | 回测的成交进不进 |
 |---|---|---|
@@ -1172,11 +1310,15 @@ export function backtestRunKey(workspaceId: string, executorSessionId: string): 
    真实成交没有这个歧义。
 3. **生命周期不同**：回测记录**可以被删掉重跑**（§9.1 判据 2），`fills` 只能追加（[12 §2.3](./12-user-data.md)）。
 
-⇒ 界面上要有**两套账本视图**：`portfolio` 插件看真实持仓，回测详情页看模拟持仓。
+⇒ 界面上要有**两套账本视图**：资产页（`dsh-invest-asset`）看真实持仓，回测详情页看模拟持仓。
 **长得一样、数据源不同** —— 这正是 [11 §6](./11-layering.md) 那句
 *"界面长得一样，用户才会相信这三者是同一件事的三种跑法"* 的落地。
 
 ### 9.5 版本与迁移（**引 [13 §10](./13-layout-state.md) 的纪律**）
+
+> ⚠️ **未落地**：没有加 `backtestRuns` 表，所以 `INVEST_DOMAIN.version` 仍是
+> `1`（`domains.ts` 的 `defineInvestDomain({ version: 1, … })`）、没有 bump、
+> 也没有 `compatibleVersions` 迁移要写。下面"第四处版本号"是设计稿。
 
 [13 §10.1](./13-layout-state.md) 说清了**三处版本号别混**，我们这是**第四处**，所以要**显式对齐**：
 
@@ -1230,13 +1372,26 @@ export function backtestRunKey(workspaceId: string, executorSessionId: string): 
    它是 [13 §7](./13-layout-state.md) "白名单重建"的**声明式版本**，
    而我们已经有 `selfCheckDomain`（`shape.ts` 的模块加载期往返自检）做同一件事的**校验式版本**。
    ⇒ 两者**并存**：声明负责运行时宽容度，`selfCheckDomain` 负责"TS 接口加了字段但 schema 忘了"
-   （[07 §7.1](./07-trust-and-roadmap.md) 那条最便宜的裁决）。
+   （[07 §7 第 1 条](./07-trust-and-roadmap.md) 那条最便宜的裁决）。
 
 ---
 
 ## 10 · UI 形态
 
-### 10.1 两个页面落在哪个席位
+> ⚠️ **现状（2026-11-27）：没有"回测列表页 + 侧栏图标 + 详情页"这套席位。**
+> 当前的回测入口是**交易工作台的启动器弹窗**：
+> `session-launcher.tsx` 有 `live` / `backtest` 两种模式（默认停在 `live`，
+> 回测是用户的显式选择；`session-launcher.tsx:1-16` 与 `:458` 的 `dsh-invest-backtest-card`），
+> 跑完打开一条 `kind: 'backtest'` 的执行会话 —— 由 `session-workspace.tsx` 读会话的
+> `result.json` 与 journal 渲染；`trading-workspace-page.tsx:79` 注明回测留在底页，
+> 不压进页面栈。
+>
+> 所以：§10.1 的 `main` + `sidebar.panellist` 配对、§10.2 的 `StateDot` 进度行、
+> §10.3 的 owner/sessionId 矛盾，全部是**设计稿**。当前回测同步完成（或立即落成
+> `stopped` 的执行会话），没有 job，也就没有 owner 问题。
+> §10.2 关于 `StateDot` 与 `ui-jobs` 的宿主事实仍然正确，只是**没有回测在用它**。
+
+### 10.1 两个页面落在哪个席位（设计稿）
 
 **照 `ui-schedule` 的先例**（它把"左栏图标 + 全页"配成一对）：
 
@@ -1310,7 +1465,7 @@ export function backtestRunKey(workspaceId: string, executorSessionId: string): 
 | **(c) owner 另择** | 例如 `owner: undefined`（**未拥有**的 job，任何调用方都能看；`jobs-types.ts` 的注释逐字 *"Omitting the owner creates an unowned job, open to any caller until service disposal"*） | ⚠️ **这不是"绕过一个参数"，是放弃一层围栏**：owner 同时是**访问栅栏**（`JobSpec.owner` 的 doc 逐字 *"Access is fenced by it"*）与**生命周期绑定点**（*"its disposal cancels and awaits the job"*）。无主 job 在会话销毁时**不会被取消** ⇒ 用户关掉会话，回测还在跑，而**没有任何界面能停它**（roster 是按会话订阅的：`watchRows(sessionId)`，`service.ts:56-60`） |
 
 **第四条路（本文补的，标（推断））**：**让 host 半决定 owner，client 只提交 executorSessionId。**
-`ctx.backtest.run(spec)` 是 **host 半**的服务（§1.3），而 host 半的调用上下文里**有** sessionId
+设计稿里的 `ctx.backtest.run(spec)` 是 **host 半**的服务（§1.3，未落地），而 host 半的调用上下文里**有** sessionId
 （它来自一次 RPC / 一次会话内的 agent 调用）。⇒ client 半不需要知道 owner，
 它只需要 `(executorSessionId) → 订阅进度`。**推断理由**：`ui-jobs` 的 `kill` 也是"client 只传 sessionId + jobId"
 （`service.ts:73-76`：`kill(sessionId, id)`），**owner 的解析发生在 host 侧**（`jobs-local.ts:206`
@@ -1374,7 +1529,7 @@ export function backtestRunKey(workspaceId: string, executorSessionId: string): 
 | 11 | **同一步两次取数返回同一份数据** | 单测 | 在一步里查两次 ⇒ 假 provider 的上游**只被打一次**（单飞），且两份结果深度相等 |
 | 12 | **缓存键含 as-of** | 单测 | 两次 `asOf` 不同、其余完全相同的 query ⇒ **两次**都打上游（`time.ts:124-134` 的判词） |
 | 13 | **缓存键含工作区** | 单测 | 两个工作区、同一标的同一频率 ⇒ 各打一次上游（[05 §10.1②](./05-data.md) 的"错了不会报错"那条） |
-| 14 | **策略拿不到第二个取数入口** | **构建期 + 类型** | 构建期纯度门（[02 §6](./02-repo.md) 第五条自检）：`dsh-invest-backtest` 的 `src/**` 里**不许出现** `fetch(` / `node:fs` / `host/providers` 的直接 import；类型上 `StrategyDescriptor.decide` 的入参只有 `(panel, ledger)` |
+| 14 | **策略拿不到第二个取数入口** | **构建期 + 类型** | 构建期纯度门（[02 §6](./02-repo.md) 第五条自检，设计稿）：未来的回测引擎包 `src/**` 里**不许出现** `fetch(` / `node:fs` / `host/providers` 的直接 import；类型上 `StrategyDescriptor.decide` 的入参只有 `(panel, ledger)` |
 
 ### 12.3 生命周期与取消（§6）
 
@@ -1446,6 +1601,8 @@ export function backtestRunKey(workspaceId: string, executorSessionId: string): 
    **我的处理**：[§0](#0--取材约定与术语) 的术语表说明两者说的是同一件事
    （"二级" = 核心之下第一级）。**理由**：核心是第 1 级（`D-04`），所以它的直接子插件是第 2 级 ——
    这是计数的起始点不同，不是两个模型。⚠️ **这条不新增决定**，只是把两个写法对上。
+   ⚠️ **2026-11 复核**：[11 §3](./11-layering.md) 已改成「核心 + 平级插件」，
+   三级树与 `dsh-invest-backtest` 这个包都不再成立；本节只作为当时的记录读。
 
 2. **`OrderMatchingEngine` 在 v2.0.0rc7 里*不是 trait*，是一个 struct。**
    上一轮口径里有"backtest 与 sandbox 共用同一 trait"的说法。**代码核实**：
@@ -1484,8 +1641,8 @@ export function backtestRunKey(workspaceId: string, executorSessionId: string): 
    （`nt/data-iterator.rs:363,148-158,457-478`），而"两种顺序都'对'"正是最坏的一类不确定性。
    ⚠️ 这条**不新增决定**（没有任何既有文档规定过它），它是**补齐**。
 
-9. **`ctx.backtest` 的服务面清单细化。** [11 §4](./11-layering.md) 给的是四条一句话
-   （策略注册 / 跑一次 / 结果查询 / 评估指标）。**我的处理**：[§1.3](#13-它对外暴露两个服务面名字已定)
+9. **`ctx.backtest` 的服务面清单细化（设计稿，未落地）。** [11 §4](./11-layering.md) 给的是四条一句话
+   （策略注册 / 跑一次 / 结果查询 / 评估指标）。**我的处理**：[§1.3](#13-它对外暴露两个服务面名字是设计稿)
    分成 host/client 两半各三条，并在 [§5.2](#52--可注册物总表) 给 12 个注册面的完整表。
    **理由**：11 是层级文档，它不该承载注册面清单；而"哪张表在哪个服务面"是实现前必须拍板的东西。
 
@@ -1520,7 +1677,7 @@ export function backtestRunKey(workspaceId: string, executorSessionId: string): 
     （[AGENTS.md](../../AGENTS.md) 证据优先级第 3、4 条）。
 
 16. **`#[serde(default, deny_unknown_fields)]` 与我们的 `selfCheckDomain` 并存（本文新增）。**
-    [07 §7.1](./07-trust-and-roadmap.md) 与 [12 §5.1](./12-user-data.md) 的 `selfCheck()` 是**校验式**的
+    [07 §7 第 1 条](./07-trust-and-roadmap.md) 与 [12 §5.1](./12-user-data.md) 的 `selfCheck()` 是**校验式**的
     （模块加载期往返自检）。**我的处理**：[§9.6 第 2 条](#96-nautilus-的对照它的输入不可序列化结果只有单向)
     说明两者管的是不同的事（运行时宽容度 vs 编译期/加载期的字段同步），**并存**。
 
@@ -1556,6 +1713,15 @@ export function backtestRunKey(workspaceId: string, executorSessionId: string): 
 
 ## 14 · 裁决（2026-10 已定；原为"待裁决"）
 
+> ⚠️ **前提已变**：本节六条都建立在"回测引擎是独立包 `dsh-invest-backtest`"之上，
+> 而那个包**未落地**（见文首）。逐条对一遍当前代码：
+> `BU-1`（席位）未落地；`BU-2`（插件化存储）未落地；`BU-4`（注册面）未落地；
+> `BU-5`（定时器）未落地；`BU-6`（`randomSeed` 可空并在界面说明）未落地 ——
+> 当前结果里既没有 `randomSeed` 也没有 `engineVersion`/`digest`。
+> 只有 **`BU-3`** 以另一种形式成立：**paper 是核心内置的模拟执行器，
+> testnet/live 由 provider 的 `execution` 切面提供**（`host/trading/executors.ts:1-8`）——
+> 仍然是"模拟执行器与真实券商分开"，只是不在同一个回测包里。
+
 原先这一节列了 **BU-1..BU-6** 六条"本文不自作主张"的问题。用户已授权"**按你推荐的来**"，
 所以逐条定掉，并写下理由 —— 理由比结论重要，因为下一个改这里的人需要知道当时排除了什么。
 
@@ -1574,7 +1740,10 @@ export function backtestRunKey(workspaceId: string, executorSessionId: string): 
 
 ---
 
-## 15 · 实施顺序（M6 的拆格）
+## 15 · 实施顺序（M6 的拆格；设计稿）
+
+> ⚠️ **未落地**：这一节的格与出口条件都按"回测引擎是独立包、暴露 `ctx.backtest`"
+> 写的。当前 M6 的形态与验收见 [07 §6 M6](./07-trust-and-roadmap.md)。
 
 **照 [07 M6](./07-trust-and-roadmap.md) 的验收倒推**（它的验收是
 *"**故意**用未来数据写一个用例，回测必须报错而不是静默通过"*）：
@@ -1601,6 +1770,10 @@ export function backtestRunKey(workspaceId: string, executorSessionId: string): 
 3. ★（本文补）**下一级只用 `ctx.backtest` 写出一个最小 AI 引擎**（[11 §7](./11-layering.md)）。
 
 ## 16 · 追加（2026-10）：结果存储改为**插件化**，BU-2 因此消解
+
+> ⚠️ **未落地**：没有"可插拔结果存储"端口，也没有索引表。当前产物就是
+> `result.json` 文件（工作区回测）与会话目录里的 `result.json` + journal
+> （见 §9 的现状块）。这一节保留作设计稿。
 
 > 用户裁定：**"要不要拆 `backtestFills` 表"这件事，实际上这部分也应该插件化。
 > 我们可以默认提供一个基于本地文件的存储。"**

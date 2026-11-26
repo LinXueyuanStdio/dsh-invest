@@ -133,27 +133,35 @@ dsh-git 之所以内联 spec、不 import，是因为它在 profile 里是软链
 ### 3.1 逐包跑，根目录一条命令
 
 ```
-pnpm run check:all
-├─ build            逐包双入口 + 五条静态自检（见下）
-├─ typecheck        src + tests 两套 tsconfig，逐包
-├─ check:consumer-types   用"只消费类型的浏览器工程"typecheck lib/types（skipLibCheck:false）
-├─ check            node --check 每个产物
-├─ verify           替身宿主跑 lib/**（逐包）
-├─ verify:plugin    逐包 pnpm pack + 清单自洽
-└─ test             行为测试（逐包，vitest）
+pnpm run check:all                       # 根；顺序不能换
+├─ build:all       按固定清单逐包构建（pine → 核心 → 各 provider/子插件 → workbench → cli）
+├─ 逐包 check:all  核心/ pine / 每个 provider / home / watchlist / asset / market /
+│                  executor-context / workbench / cli 各自跑一遍
+│   └─ 单包链路：build（build.mjs + build-types.mjs）→ typecheck → check
+│                → verify → verify:plugin → test
+├─ check:skill     技能文档里的路径引用仍然存在
+├─ check:ui-primitives  ui-primitives 的 typecheck + test
+├─ release:order   按 npm 安装时会解析的依赖段算发布顺序
+└─ release:test    node --test 钉住 release:order 的判据
 ```
+
+核心的 `check:all` 里没有单独的 `check:consumer-types` 步骤；类型产物由
+`build-types.mjs` 生成，`verify:plugin` 校验 `exports` 与产物是否对得上。
 
 **没有覆盖率门**：`coverage` 脚本、vitest 的 `thresholds`、`@vitest/coverage-v8` 与 CI 的那一步
 整条移除 —— 阈值一旦从「新代码必须有用例」变成「每一行都必须被执行」，剩下的只有为达标
 写的测试，而代价是每次提交多跑一条最贵的命令。行为测试仍跑 `pnpm run test`。
 
-**五条静态自检**（前四条是现有的，第五条来自 harness 的纯度门）：
+**五条静态自检**（`build.mjs`，2026-11-27 核对）：
 
 1. CSS 模板里有游离反引号 → esbuild 会报出指不到病根的语法错；
 2. 重复选择器 → 后写的静默覆盖前者；
-3. 用了宿主**不存在**的主题令牌 → 整条声明被丢掉，界面悄悄退化；
-4. TSX 里用了样式表里没有的类名 → "结构在、样式缺"；
-5. **跨插件 value-import** → 构建错误（"collaborate through cordis services"）。
+3. TSX 里用了不存在的 JSX 标识符（漏 import 的组件）；
+4. 用了宿主**不存在**的主题令牌 → 整条声明被丢掉，界面悄悄退化；
+5. TSX 里 `className` 用到、样式表里没有规则的类名 → "结构在、样式缺"。
+
+跨包 value-import 今天**不是**构建期硬门；它靠代码评审、`verify.mjs` 的跨包产物断言
+（平台种子模块必须 external）与各包自己的依赖声明来守。铁律本身不变。
 
 ### 3.2 三条"静默失败"的守卫（每一条都对应一类真事故）
 
@@ -165,8 +173,8 @@ pnpm run check:all
 
 ## 4 · 测试布局
 
-- **后缀分流**：`*.client.spec.ts(x)` 走 jsdom，`*.host.spec.ts` 走 node
-  （照 harness 的 aggregate 约定，而不是按目录分）。
+- **按目录分项目**：`tests/host`、`tests/shared`、`tests/build`、`tests/scripts` 走 node；
+  `tests/client` 走 jsdom（`vitest.config.ts` 的两个 `projects`）。**不是**按文件名后缀分流。
 - **共享契约抽成 `tests/contract.ts`**：同一个一致性套件跑所有 provider 实现
   （照 harness 的 storage backend conformance suite 思路）。
 - **替身必须模拟 cordis 的两条语义**（否则测试给的是假的安心）：

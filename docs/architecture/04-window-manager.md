@@ -1,13 +1,32 @@
 # 04 · 窗口管理器
 
-> 核心 UI 就是这一层。它承载金融画布、画板、dashboard 以及后续一切建立在
-> dsh-invest 上的可视插件。
+> 窗口管理器承载金融画布、画板、dashboard 以及后续一切建立在
+> dsh-invest 上的可视插件。**它今天还不是"核心 UI 的主体"** —— 主体是
+> 一级页面 + 页面栈（24）；窗口层只负责浮窗（见下方现状表）。
 >
 > **这一篇的结论有一半来自反面证据**：生态里最接近"窗口管理器"的插件
 > （[`references/DSH-better-sidebar`](../../references/DSH-better-sidebar)）
 > 恰好**主动删掉了**它的浮动窗口，并把原因写了下来。不读那段历史就一定会重犯。
 
-## 0.5 · 外壳结构：投资页是一个**自带外壳的应用**（2026-10 修正）
+> **现状（2026-11-27 核对）—— 本篇混着三种东西，引用前先分清：**
+>
+> | 部分 | 现状 | 代码 |
+> |---|---|---|
+> | 浮窗层：拖动 / 八把手缩放 / 级联 / 最小化收标题栏 / abort / 每帧批处理 | **已实现** | [`window-layer.tsx`](../../packages/dsh-invest/src/client/invest/window-layer.tsx)、[`geometry.ts`](../../packages/dsh-invest/src/client/invest/geometry.ts)、[`frame-batch.ts`](../../packages/dsh-invest/src/client/frame-batch.ts) |
+> | 窗口模型与作用域分片 | **已实现**：服务按 `scopeKey` 分片，**但实际只渲染 `global` 一套浮窗**（`WindowLayer` 只挂在 `shell.overlay` 并传 `globalScope()`） | [`service.ts`](../../packages/dsh-invest/src/client/invest/service.ts)、[`scope.ts`](../../packages/dsh-invest/src/client/invest/scope.ts)、[`client/index.ts`](../../packages/dsh-invest/src/client/index.ts) |
+> | 外壳（§0.5 的三行：工作区下拉 / tab 列表 + 「+」/ 搜索框） | **未实现**；实际外壳是「一级导航（宽档左侧竖排、窄档底部横排）+ 页面正文」 | [`invest-nav.tsx`](../../packages/dsh-invest/src/client/components/invest-nav.tsx)、[`invest-tab.tsx`](../../packages/dsh-invest/src/client/components/invest-tab.tsx) |
+> | tab 模型（§2.5）、pane/浮窗两种容器（§2.6）、`DockSurface`（§2.6.9） | **设计稿**（dockkit 只出现在 `package.json` 的 peer/dev，`src/` 无 import） | — |
+> | 布局落盘（§5）、每分片 200ms 去抖、`?dsh-invest-reset` 逃生口 | **设计稿**；现状只有导航/路径/dataset 快照的 localStorage（详见 [13 的现状校正](./13-layout-state.md)） | [`nav-storage.ts`](../../packages/dsh-invest/src/client/nav-storage.ts)、[`path-storage.ts`](../../packages/dsh-invest/src/client/path-storage.ts)、[`dataset-store.ts`](../../packages/dsh-invest/src/client/dataset-store.ts) |
+> | 画布（§6） | **设计稿**：`WindowHome` 里有 `'canvas'` 取值，但没有渲染器 | [`types.ts`](../../packages/dsh-invest/src/client/invest/types.ts) |
+>
+> 壳的现状另记一句：**betterSidebar 已经不在用**了。`src/` 里没有任何
+> betterSidebar 的引用，壳只有 `sidebarRightTabs`（右侧栏 tab）与
+> `main` + `sidebar.panellist`（左栏全局面板）两席（`client/index.ts` 的
+> `TAB_ID` / `PANEL_ID`）。
+
+## 0.5 · 外壳结构：设计目标与**实际实现**（2026-10 设计；2026-11-27 核对）
+
+### 设计目标（2026-10，未按此实现）
 
 先前我把投资页写成"宿主右侧栏里的一块面板 + 一组浮窗"。**这是错的**。你给的形状是一个
 **三行外壳**，它就是投资这件事的工作台（类似一个迷你 IDE）：
@@ -24,35 +43,64 @@
 └────────────────────────────────────────────────────────────────────┘
 ```
 
-| 行 | 内容 | 参照 |
+| 行 | 设计内容 | 参照 |
 |---|---|---|
 | ① | 居左**工作区下拉框**（工作区列表 + **全部工作区**，两类项在同一个下拉列表里，Vercel 的 All projects 那种）；居中搜索框；居右设置按钮（**弹窗**，照 dsh-git 的 preferences dialog） | — |
 | ② | **横向 tab 列表** + 一个「+」开新 tab | better-sidebar 的 tab 管理 |
 | ③ | 当前 tab 的内容，与②联动 | better-sidebar |
 
-### 三条由此确定的结构性结论
+### 实际实现（2026-11-27）：一级导航 + 页面正文
 
-**1. 第一等的容器是 tab，不是浮窗。**
-先前我把"窗口"当成第一等概念。实际的第一等概念是 **tab**：一个 tab = 一块内容 = 一个
-注册类型的实例。这恰好就是我搭的那张**类型注册表**（`registerWindowType`）的用法，
-只是它的产品形态是 tab 而不是浮窗。
+代码里落地的是另一个形状：**一个投资 tab（或左栏整页面板）+ 一级导航 + 当前页面**。
 
-**2. tab 列表状态是「按工作区」的——这是本页最核心的一份状态。**
+```
+右侧栏 tab 正文 / 左栏 main 全局面板（同一个 InvestTab，seat 不同）
+└─ InvestApp
+   ├─ InvestNav        宽档：左侧竖排；窄档：底部横排（按容器宽度切换，不 remount）
+   └─ 当前一级页面      chart / strategy / home / market / watchlist / asset …
+      └─ PageStackView 整页覆盖（仅 tab 席位，详见 24）
+─────────────────────────────────────────────────────────────
+shell.overlay（帧级，三个并列席位）
+├─ dsh-invest.windows            窗口层（全局浮窗）
+├─ dsh-invest.instrument-detail  标的详情浮层（z-index 30）
+└─ dsh-invest.toasts             插件级 toast
+```
+
+- **没有**工作区下拉、**没有**外壳级搜索框、**没有**外壳级 tab 列表与「+」：
+  `InvestApp` 只画 `InvestNav` + 当前页面（`components/invest-nav.tsx` 的 `InvestApp`）。
+- 工作区不是一个可选控件，而是**从会话推导**的上下文：tab 正文从 `useSessions` 取
+  `cwd`（`components/invest-tab.tsx` 的 `sessionWorkspace`），全局面板借
+  `shell.lastScreenSession()`（`client/index.ts` 的 `panelSession`）。
+- 搜索属于各页面自己的入口（首页的搜索浮层、标的详情的搜索），不是外壳的一部分。
+- 设置是页面里的对话框（例如交易工作区 header 的 `SettingsDialog`），不是外壳右上角按钮。
+- **右侧栏 tab 只有一个**：`TAB_ID = 'dsh-invest'`（`constants.ts`）。图表的多 tab 是
+  **图表页内部**的 `components/charts-tab-strip.tsx`，不是外壳的 tab 容器。
+- 两个席位是**同一个组件** `InvestTab` 的两个实例：`sidebar.right.pane.tab`
+  （会话作用域，有 `sessionId`）与 `main`（root 作用域，`surface='panel'`）；
+  左栏另外配一个 `sidebar.panellist` 入口。
+
+### 三条设计结论的现状
+
+**1. 第一等的容器是 tab，不是浮窗。** —— **未落地**。代码里第一等容器是
+**一级页面**（`ctx.invest.nav` 的注册项）；宿主右侧栏只有一个投资 tab。
+`registerWindowType` 只用于浮窗（见 §1）。
+
+**2. tab 列表状态是「按工作区」的——这是本页最核心的一份状态。** —— **未落地**。
 > 不同的工作区对应不同的 tab list 状态，左上角切换不同的工作区则第二行的 tab 列表相应地改变。
 
-所以 `工作区 → tab 列表` 是一张**一对一的表**，而且它必须落盘（否则"我上次在这个项目里
-开了哪些 tab"每次都丢）。这条同时说明**布局属于工作区**（见 §2.3）。
+没有按工作区的 tab 列表，也没有它的落盘。工作区目前只是**请求上下文 + 作用域键**
+（§2.3）：`sessionId → cwd → 请求头/自选文档`，窗口状态按 `scopeKey` 分片但只渲染 `global`。
 
-**3. 「全部工作区」不是"没有工作区"，而是一个**聚合**视图。**
-它是**统计意义**上的 tab 状态：它有自己的 tab 列表，看的是跨工作区的汇总
-（全市场筛选、所有自选合并、组合总览）。所以它**不是** `scope = null`，
-而是一个**真实存在的**作用域取值，见 §2.3。
+**3. 「全部工作区」不是"没有工作区"，而是一个**聚合**视图。** —— **只在服务层落地**。
+`global` 是真实的作用域取值（`scope.ts` 的 `globalScope()`、`INVEST_FEATURES` 的
+`scopeGlobal`），但它今天只是"跨工作区的浮窗作用域"；聚合页与聚合数据没有实现。
 
-### 还没定的（见 §8）
+### 还没定的
 
-- ~~tab 与浮窗的关系~~ —— **已裁定**（见 §2.6）：pane 与浮窗是同一个 tab 的两种容器，
-  可以在两者之间搬。
-- **浮窗跨不跨 tab**：如果 tab 内才有浮窗，那么"这个浮窗属于哪个 tab"要进模型。
+- ~~tab 与浮窗的关系~~ —— **已裁定（设计）**（见 §2.6）：pane 与浮窗是同一个 tab 的两种容器，
+  可以在两者之间搬。**未实现**。
+- **浮窗跨不跨 tab**：现状是浮窗只有 `global` 一套，这个问题暂时不存在；
+  等会话/工作区作用域的浮窗真的被渲染出来时再定（见 §8）。
 
 
 ## 0.6 · 取证结论：工作区怎么拿、外壳挂哪里（2026-10，全部带证据）
@@ -81,6 +129,13 @@
   —— 宿主把它归到 `Ungrouped`。所以我们的 **`global`（全部工作区）与"未分组"是两件事**，
   必须分别表示：前者是**聚合视图**，后者是**没有归属**。
 
+> **实现上走的是另一条更短的路（2026-11-27 核对）**：我们没有去扫 `workspace.sessionIds`，
+> 而是直接读会话自己的 `cwd` —— tab 正文用 `useSessions` 的 `byId[sessionId].cwd`
+> （`components/invest-tab.tsx` 的 `sessionWorkspace` / `cwdOfSession`），
+> 全局面板用 `shell.lastScreenSession()` 借最后一次在屏的会话
+> （`client/index.ts` 的 `panelSession`）。`cwd` 就是工作区的 `path`，所以"当前工作区"
+> 是一个**绝对路径字符串**，不是 workspaceId；请求头也按这个语义传。
+
 ### 3. ★ 外壳必须挂在**会话作用域**的席位上
 
 | 席位 | scope | props 里有 `sessionId` 吗 |
@@ -97,6 +152,10 @@
 （浮窗不需要知道会话）它是对的；但在**新外壳**下它是**错的位置** —— 浮窗只要想显示
 "当前工作区"，就必须拿得到 `sessionId`，而 root 席位拿不到。
 dsh-git 专门把这个坑记在源码注释里（`references/dsh-git/src/client/bits.tsx:489-493`）。
+
+**现状（2026-11-27）**：窗口层确实还是挂在 `shell.overlay`（root），只画 `global` 浮窗，
+所以它今天**不显示工作区** —— 这个坑要等会话/工作区作用域的承载面真的落地时才会踩到。
+外壳（tab 正文与左栏面板）挂在两个席位上，工作区由它们各自解析（见 §0.6 第 2 条的实现注记）。
 
 ### 4. [U-07](./08-engineering.md#u-07) 的真实机制：不是"一棵子树"，而是**若干条精确路由**
 
@@ -166,16 +225,17 @@ interface FloatWindow {
 <a id="d-09"></a>
 ## 1 · 我们的承载面：三个，且都在宿主**已经公开**的槽位里
 
-与 better-sidebar 不同，我们不需要"抢"任何东西——DSH 为插件留了三个正当位置：
+与 better-sidebar 不同，我们不需要"抢"任何东西——DSH 为插件留了三个正当位置。
+**2026-11-27 核对：三席都在用，但用法与下面第三行不同。**
 
-| 面 | 宿主槽位 | 承载什么 | 依据 |
+| 面 | 宿主槽位 | 承载什么 | 现状 |
 |---|---|---|---|
-| **浮层窗口** | `shell.overlay` | 可拖动/缩放/置顶的窗口；帧级、不占列、已在所有列之上 | `AppFrame.tsx:292` + `overlayLayer` CSS：`absolute; inset:0; z-index:20; pointer-events:none`，子元素 `auto`。列表槽，**多个插件可共存** |
-| **整页画布** | `main`（keyed） | 无限画布、多面板工作台、全屏 dashboard；配一个 `sidebar.panellist` 入口（否则没有开启入口，且 `selectPanel` 找不到 key 会直接 throw） | `packages/client/ui-layout` 的 `main: {kind:'keyed'}`；dsh-context 的 `insightPage.ts:35-44` 是活样板 |
-| **工作台面板** | betterSidebar tab（有则用）/ `sidebarRightTabs`（降级） | 常规面板、表单、列表 | 见 [03 §3.1](./03-core-plugin.md)（Q1 = B 方案，两壳互斥） |
+| **浮层窗口** | `shell.overlay` | 可拖动/缩放/置顶的窗口；帧级、不占列、已在所有列之上 | **已实现**：`client/index.ts` 的 `WINDOW_LAYER_ID = 'dsh-invest.windows'`，只画 `globalScope()` 的窗口。宿主该层是 `absolute; inset:0; z-index:20; pointer-events:none`，子元素 `auto`；列表槽，**多个插件可共存** |
+| **整页面板** | `main`（keyed）+ `sidebar.panellist` | 原先规划给无限画布/dashboard；**实际承载的是左栏全局面板**（同一个 `InvestTab`，`surface='panel'`） | **已实现**（`client/index.ts` 的 `main`/`sidebar.panellist` 两席，id 都是 `PANEL_ID`）。画布仍是设计稿（§6） |
+| **工作台 tab** | `sidebarRightTabs` | 常规面板、表单、列表 | **已实现，且是唯一一壳**：`tabs.register` + `sidebar.right.pane.tab` + `.title` 三席。**betterSidebar 已经不在用**（`src/` 无引用），不存在"两壳互斥"的运行时分支 |
 
 ⚠️ **`shell.overlay` 是共享的**：dsh-git 的 toast 席位（`id: 'dsh-git.toasts'`）
-也挂在那里。所以窗口层必须**自己声明 z 预算**并让位：
+也挂在那里。所以窗口层必须**自己声明 z 预算**并让位。下面这份是**设计预算**：
 
 ```
 宿主浮层栈            100 / 1000+   （菜单、弹窗、命令面板）
@@ -186,28 +246,38 @@ better-sidebar 面板宿主 25
 宿主浮层 layer 自身   20（容器）
 ```
 
-**永不用 `!important` 抢 z-index**，永远在自己的层内分配序号。
+**实际做法（2026-11-27）**：窗口层**不分配 z-index**。浮窗的层叠顺序由
+`snapshot.windows` 的数组序（= DOM 顺序）决定；`styles.ts` 的 `.dsh-invest-window-layer`
+注释写明了理由（逐窗口分配 z-index 会在第 10 个窗口开始循环出错）。
+同一 `shell.overlay` 里我们的三席
+靠宿主层内的 `z-index` 排队：窗口层不设（auto）、详情浮层 30
+（`styles.ts` 的 `.dsh-invest-instrument-overlay`）、toast 用 `--vela-z-popover`（6000）。
+**仍然不用 `!important` 抢 z-index。**
 
 ## 2 · 窗口模型
 
+**实际实现**（`invest/types.ts` 的 `InvestWindow`；`service.ts` 构造）：
+
 ```ts
-type WindowId = string;                       // 本模块内唯一，不可读
-
 interface InvestWindow {
-  id: WindowId;
-  typeId: string;                             // 注册的 WindowTypeDescriptor.id
-  title: string;                              // 可被实例改写（用户重命名 / 内容自述）
-  geometry: Geometry;                         // 见 §2.1
-  state: 'normal' | 'minimized' | 'maximized' | 'docked';
-  dock?: DockSlot;                            // state === 'docked' 时有效
-  z: number;                                  // 层内序号，见 §1 的预算
-  meta: JsonValue;                            // 实例私有状态（交给类型插件写）
-  pinned: boolean;                            // 常驻（不被"全部关闭"之类操作带走）
-  scopeKey: string;                           // 会话作用域，见 §2.3
+  id: string;                                  // `win:<n>`，每个 scope 自己数
+  typeId: string;                              // 注册的 WindowTypeDescriptor.id
+  title: string;                               // 可被实例改写（用户重命名 / 内容自述）
+  geometry: WindowGeometry;                    // 帧坐标，见 §2.1
+  state: 'normal' | 'minimized' | 'maximized'; // 没有 'docked'
+  home: 'float' | 'dock-left' | 'dock-right' | 'dock-bottom' | 'canvas'; // 只是"默认停靠意向"，不改变承载面
+  z: number;                                   // 层内序号（只进快照/诊断；层叠靠数组序）
+  meta: unknown;                               // 实例私有状态（交给类型插件写）
+  link: boolean;                               // 是否跟随作用域的活动标的（§2.4）
+  instrumentId: InstrumentId | null;           // 自己绑的标的；null = 跟随
+  visible: boolean;                            // 性能门：目前只由 state !== 'minimized' 推出
 }
-
-interface Geometry { x: number; y: number; w: number; h: number }
 ```
+
+**设计稿里还有、代码里没有的**：`dock?: DockSlot` + `state === 'docked'`（pane 未实现）、
+`pinned`（"常驻"语义）、窗口自带的 `scopeKey`（作用域是 `Map` 的键，不在窗口实例上）。
+`WindowCaps`（`minW`/`minH`/`resizable`/`closable`/`pinnable`）**目前只有声明**：
+`window-layer.tsx` 不读它，关闭按钮对所有窗口都画。
 
 ### 2.1 坐标系：**帧坐标，不是视口坐标**
 
@@ -219,19 +289,27 @@ interface Geometry { x: number; y: number; w: number; h: number }
 - 帧尺寸变化时，几何**不重算**——只在渲染期做 `clamp` 到"至少留 `KEEP_ON_SCREEN = 48px` 可达"
   （照抄 `FloatingWindow.tsx:109-114` 的 `clampOrigin`：装得下就整个留在框内，
   装不下至少保住标题栏和右下角缩放点）。**它的注释写着第一次真机检查就是这么把窗口弄丢的**。
-- 落盘存**归一化比例**还是**像素**？→ 见 [§5](#5-持久化) 的裁决。
+- 落盘存**归一化比例**还是**像素**？→ 现状是**还没有落盘**（§5），内存态用像素 + 渲染期 clamp。
 
-### 2.2 三个 `state` 之外的容器语义
+**已实现的部分**（`invest/geometry.ts`）：帧尺寸由窗口层自己的 `clientWidth/Height`
+量（`useMeasuredFrame` + `ResizeObserver`，量到 0 就不夹），`clampToFrame` 用
+`KEEP_ON_SCREEN = 48`，最小尺寸 `WINDOW_MIN = { w: 240, h: 160 }`，连续开窗按
+`CASCADE = { x: 28, y: 24 }` 级联、`CASCADE_STEPS = 6` 循环（第 7 个窗口回到原位，
+不会越跑越出框）。八把手缩放 `resizeWindow` 在碰到最小尺寸时**保对侧不动**。
 
-- **dock 区不是宿主列**。我们的 dock 槽位**只存在于我们自己的整页面板内部**
+### 2.2 三个 `state` 之外的容器语义（设计；现状只落了最小化）
+
+- **dock 区**（设计）：我们的 dock 槽位**只存在于我们自己的整页面板内部**
   （`main` 那一页里的左/右/下三个区域）。这是本设计对 §0.1 禁令 1 的直接回答：
   **我们只在自己的属地内停靠**，浮窗拖到宿主列上不做任何事（不吸附、不改宿主布局）。
-- **`minimized`** 收进我们自己的任务栏（面板底部一条），不是宿主的任何 UI。
-- **`maximized`** 在**我们的承载面内**最大化：
-  - 承载面是 `main`（整页）→ 铺满整页；
-  - 承载面是右栏 tab → 铺满该 tab 的可视区。
-  绝不尝试接管 shell（guide §10 明确：整面板 slot 由 ui-layout 独占，
-  外部插件无法全屏替换整个面板——**我们用 `main` 绕开这条，因为那是合法的 keyed 占位**）。
+  **现状：未实现。** `home` 的 `dock-left/right/bottom` 只是描述符上的**默认停靠意向**
+  （`types.ts` 注释逐字："不改变承载面"），`openWindow` 原样存进 `win.home`，没有代码读它。
+- **`minimized`**（设计 + 现状）：设计是"收进我们自己的任务栏（面板底部一条）"；
+  **现状是收成一条标题栏**（`.dsh-invest-window-collapsed { height: auto }`），
+  同时 `visible=false` 让内容不再渲染。没有任务栏 —— 见 §8 第 4 条。
+- **`maximized`**（设计）：设计是在**我们的承载面内**最大化（`main` 整页 / 右栏 tab 可视区），
+  绝不尝试接管 shell（guide §10：整面板 slot 由 ui-layout 独占）。**现状：未实现** ——
+  没有任何 UI 或代码写这个 state；即便写了，`WindowFrame` 也照常按 `geometry` 画。
 
 ### 2.3 作用域（scope）：**工作区**与「全部工作区」
 
@@ -247,6 +325,12 @@ interface Geometry { x: number; y: number; w: number; h: number }
 | `workspace:<id>` | 一个工作区 | 自己的**数据源配置**、自选/持仓、dashboard 状态、**自己的 tab 列表** |
 | `global`（= **全部工作区**） | 跨工作区的聚合视图 | 自己的 tab 列表 + **聚合**数据（全市场筛选、合并自选、组合总览） |
 
+**现状（2026-11-27）**：`InvestScopeKind` 实际有**三种**（`global | workspace | session`，
+`invest/scope.ts`），`scopeKey()` 也返回三种键（含 `session:<id>`）。服务"按 `scopeKey`
+分片"的机制是真的（`service.ts` 的 `Map<string, ScopeState>`）；但**渲染面只挂了一套**：
+`client/index.ts` 只创建一个 `WindowLayer` 并传 `globalScope()`。所以
+`workspace` / `session` 作用域今天只是"服务层可寻址"，没有承载面、也没有落盘。
+
 **`sessionId` 不是作用域的一维，它是解析工作区的输入。**
 > 布局跟着工作区，但是会话也是在某个工作区内的，通过 deepseek-harness 能根据会话查到对应的工作区。
 
@@ -259,6 +343,10 @@ interface Geometry { x: number; y: number; w: number; h: number }
 
 **为什么不能有 `session` 作用域：** 如果 tab 列表既能按工作区变、又能按会话变，
 用户就会遇到"我换了个会话，我之前开的 tab 去哪了"。工作区是那个稳定的锚。
+
+⚠️ 这条约束的是**布局分片键**（13 §0 的术语表：只取 `global` / `workspace:<id>`），
+**不是 `InvestScope` 的取值集合**。代码里 `sessionScope()` 仍在（`scope.ts`），
+语义是"绑在某次对话上的临时视图"；今天没有生产消费者，但它不被这条裁定删除。
 
 ### 2.4 联动位：一个全局「活动标的」+ 每个窗口一个开关
 
@@ -298,7 +386,24 @@ window.link: boolean（每个窗口一个，默认 true）
 这与"一个坏订阅者不能把整个侧栏换成错误条"是同一条约束的两种形态
 （见 [`shared/registry.ts`](../../packages/dsh-invest/src/shared/registry.ts) 的第三条纪律）。
 
+**现状（2026-11-27）——语义已实现，UI 未实现：**
+
+| 件 | 代码 | 状态 |
+|---|---|---|
+| 派生"这个窗口显示哪个标的" | `service.ts` 的 `displayedInstrument(win, activeInstrumentId)`：`link ? active : own ?? active` | **已实现**，并有单测 |
+| 每窗口 `link` 开关 | `InvestWindow.link`，`openWindow` 默认 `true`；`updateWindow` 可改 | **已实现**（只有 API，没有开关） |
+| 每个 scope 一份活动标的 | `ScopeState.activeInstrumentId` + `setActiveInstrument` | **已实现**（但只渲染 `global` 一套浮窗） |
+| 标题栏的标的徽标 + 联动开关 | — | **未实现**：标题栏只有标题文本与关闭按钮 |
+| `instrumentAware` 白名单 | `types.ts` 声明了字段，watchlist/asset 传了 `false` | **核心不读它**（`grep instrumentAware` 只命中声明与两个插件） |
+| 每窗口独立错误边界 | `window-layer.tsx` 的 `InvestErrorBoundary` | **已实现** |
+
 ## 2.5 · tab 模型（外壳的第一等容器）
+
+> **状态：设计稿（2026-11-27 核对）。** 代码里没有 tab **实例**、`TabTypeDescriptor`
+> 注册表或 tab 条（注意：`components/invest-tab.tsx` 里的 `InvestTab` 是 tab **正文根组件**，
+> 不是本节说的 tab 实例）；宿主的右侧栏只有一个投资 tab，图表页内部的多 tab 是
+> `charts-tab-strip.tsx`（页面自己的，不归外壳）。本节保留的是**如果做外壳级 tab**
+> 必须抄的那套状态纪律。
 
 证据来源：`DSH-better-sidebar` 的源码考古（它那套 tab 状态跑了十几个版本、踩过一串坑）。
 它的结论里有一句直接决定了我们该抄多少：
@@ -306,7 +411,8 @@ window.link: boolean（每个窗口一个，默认 true）
 > 它整套 tab 状态里**真正需要你重新决策的只有一处：分片键**。其余（纯 reducer、快照订阅、
 > 分片去抖持久化、重置逃生口、全挂载、memo key 列表、注册表去重、脏草稿收口）都是**键无关**的。
 
-我们的分片键是 **`scopeKey`**（[§2.3](#23-作用域scope工作区与全部工作区)），它的键是会话。
+我们的分片键是 **`scopeKey`**（[§2.3](#23-作用域scope工作区与全部工作区)），键的取值为
+`global` / `workspace:<id>`（布局分片**不含** `session`，见 13 §0）。
 
 ### 2.5.1 两层模型：实例只存数据，类型才是注册对象
 
@@ -319,13 +425,15 @@ window.link: boolean（每个窗口一个，默认 true）
 而那时插件可能还没装载。两层分开之后，"旧 tab 没有对应注册"变成一个**可渲染的状态**
 （参见 §2.5.5 的孤儿 tab），而不是一次崩溃。
 
-⚠️ **我当前的 `WindowTypeDescriptor` 缺这些字段**（`types.ts` 要补）：
+⚠️ **截至 2026-11-27，`WindowTypeDescriptor` 仍缺这些字段**（`types.ts` 要补）：
 `order`（「+」菜单排序）、`hidden`（不进菜单，如"编辑器"这种由别处打开的）、
 `available`（置灰而不是隐藏）、`badge`、`rightActions`（tab 条右端自供的工具区）、
 `dedupeKey`（同一目标只开一个）、`createTab`（开之前先造实例，返回 `null` 表示拒绝）、
 以及生命周期回调（`onOpen` / `onActivate` / `onClose`）。**这些正是"tab 条 + ＋菜单"需要的**。
 
 ### 2.5.2 分片状态：一只 store，按 `scopeKey` 分片
+
+**设计形状**（tab 版）：
 
 ```
 InvestStore
@@ -334,15 +442,25 @@ InvestStore
 └─ listeners: Set<() => void>
 ```
 
+**现状（窗口版，已实现）**：`service.ts` 的 `createInvestWorkbenchService` 内部就是这张表 ——
+`const scopes = new Map<string, ScopeState>()`，`ScopeState` 是
+`{ activeInstrumentId, windows, snapshot, nextId, nextZ }`。没有单独的 `InvestStore`
+类/模块，也没有 tab 那一半。
+
 - **单一真源是 store 实例**，不是 React state、更不是模块级单例；生命周期属于插件激活
-  （`createInvestStore()` 由 `apply` 调一次，实例当 prop 传下去）。
-- React 侧走 `useSyncExternalStore(store.subscribe, store.getSnapshot)`。
-- 变更走**纯 reducer**：`reduce(fn)`。**同一引用 = 无变化** ⇒ 跳过持久化与通知
-  （否则"未知 tab id"这类严格无操作路径会 churn 状态、重写磁盘）。
-- 我们已经有等价物了：`service.ts` 的 `commit` 只在真的变了时换快照，第 6 轮那条
-  "无操作不提交"就是这么来的（当时是独立想到的，这里是它的先例）。
+  （`createInvestWorkbenchService()` 由 `apply` 调一次，实例经 `ctx.invest` 给出去）。
+- React 侧走 `useSyncExternalStore(invest.subscribe, () => invest.getSnapshot(scope))`
+  （`window-layer.tsx`）。
+- 变更走 `commit(state)`：换新快照 + `version + 1` + 通知。**无操作不提交**靠每个入口
+  自己提前 `return`（`focusWindow` 已在最上层、`setActiveInstrument` 同值）——
+  不是 reducer 的"同引用短路"。
+- 注册表变化（窗口类型注册/注销）会把**所有**作用域各 commit 一次
+  （`onRegistryChange`），并把这件事并进快照的 `version`，不另设 `registryVersion`。
 
 ### 2.5.3 持久化四件套
+
+> **状态：设计稿。** 窗口状态目前是纯内存（`ScopeState`），reload 归零；
+> 下面四件在代码里都不存在。落盘选型见 §5 与 [13](./13-layout-state.md)。
 
 | 件 | 做法 | 为什么 |
 |---|---|---|
@@ -352,6 +470,10 @@ InvestStore
 | **坏结构整份回落默认** | 单条记录坏了丢这条；树结构坏了整份回默认 | 宁可从默认布局开始，也不要画一个半坏的界面 |
 
 ### 2.5.4 切 tab **不卸载**内容
+
+> **状态：设计稿，且窗口层是反例。** 浮窗的 `visible === false`（最小化）会**不渲染**
+> body（`window-layer.tsx` 里 `win.visible ? … : null`）；页面栈退栈时页面组件也会卸载。
+> "全挂载 + display:none + 每格独立暂停"没有实现。
 
 所有 tab 保持挂载，非活动的用 `display: none` 隐藏。理由：一旦卸载，编辑器丢草稿、
 树丢展开态、K 线丢缩放与十字光标位置 —— 而"切走再切回来"是最高频的操作。
@@ -364,6 +486,9 @@ InvestStore
 这条在我们的 `window-layer.tsx` 里已经实现并测过（`window.orphan` 文案那条用例）。
 
 ### 2.5.6 memo 的 key 必须**显式列全**
+
+> **状态：设计稿。** 窗口层没有内容单元 memo；`WindowFrame` 每次渲染都按当前
+> `win` 重建 body（`visible` 为假时直接不渲染）。下面的清单是"如果做 tab 容器"的纪律。
 
 一个 tab 的内容单元要不要重渲染，靠一张**显式字段清单**，不靠引用比较：
 
@@ -381,21 +506,32 @@ tab 移到别的栏后回调还指向原来那一栏。**几何/拖动引起的�
 
 ### 2.5.7 交互清单（照抄，附它们的取舍）
 
+> **状态：设计稿。** 现状只有两条入口：插件代码调 `invest.openWindow(...)` ——
+> 自选的命令入口优先开浮窗（失败再退回导航组），资产在没有 `nav` 能力时才用浮窗；
+> 两者都传 `globalScope()`。另一条是窗口标题栏的 × 关闭。
+> 没有「+」菜单、没有 tab 条、没有拖放重排。
+
 | 交互 | 做法 |
 |---|---|
 | **「+」** | 弹**菜单**列出注册表里所有可开类型（按 `order` 排序，`hidden` 不显示，`available===false` 显示为置灰）。**空面板另外给"欢迎卡片"直接开**（不弹菜单） |
 | **关闭** | 四条路径汇聚到一个 `closeTab`：× 按钮 / **中键**（**松开位置**语义：在哪个 tab 上按下就只在它上面松开才关，与 VS Code、Chrome 一致）/ 右键菜单（关闭、关闭其它、关闭左侧、关闭右侧、全部关闭）/ 程序化 |
 | **重排** | HTML5 DnD，载荷就是一个 `{ tabId }` 的 JSON；拖到某个 tab 上 = 插到它前面，拖到空白 = 追加 |
 | **关闭前确认** | 脏草稿的确认**收口在一处**，这样每条关闭路径都只提示一次 |
-| **嵌套导航** | **没有**"tab 里再套 tab"的 API。做法是内容组件自持 state，把选择**持久化进 `meta`**（它有三个现成范例）。要并排看两块内容就**分栏**（见 §8 待裁决） |
+| **嵌套导航** | **没有**"tab 里再套 tab"的 API。做法是内容组件自持 state，把选择**持久化进 `meta`**（它有三个现成范例）。要并排看两块内容就**分栏**（见 §8） |
 
 ### 2.5.8 一条必须改的席位声明
 
+> **状态：已改（2026-11-27）。** `client/types.ts` 的 `TabSessionProps` 已声明
+> `sessionId?` / `useSession?` / `useSessions?`，`InvestTab` 收下并原样传给页面。
+
 我们的 `sidebar.right.pane.tab` 席位是 `scope: 'session'`，所以 props 里**运行时就有 `sessionId`**
-（dsh-git 就是靠它拿到会话的）。但**我们的 `client/types.ts` 没有声明这个 props 面** ——
-于是 TS 层看不见它。外壳要拿"当前工作区"就得先用它（见 §0.6 第 2 条）。
+（dsh-git 就是靠它拿到会话的）。当初 `client/types.ts` 没有声明这个 props 面，
+TS 层看不见它；外壳要拿"当前工作区"就得先用它（见 §0.6 第 2 条）。
 
 ## 2.6 · 最终目标（**不分期**）：tab 的两种容器
+
+> **状态：设计稿，未落地（2026-11-27 核对）。** 代码里没有 pane、没有 tab 容器、
+> 没有 dockkit 的 import；浮窗只出现在全局层。本节保留终局形状与三条已做的裁定。
 
 > 你的裁定：**要 pane 分裂**；**先不考虑 v1/v2**，等最终目标定下来再拆分阶段。
 
@@ -599,7 +735,11 @@ interface ScopeLayout {
 而在 `DockSurface` 上要先确认它有没有同样的坑（它的实现是另一份代码，不能假定同病）。
 **这条改变了工作量**：分栏树从"要写 24 个纯函数 + 一套反序列化"变成"先评估买它"。
 
-#### ✅ 已定（2026-10）：**采用 `DockSurface`**
+#### ✅ 已定（2026-10）：**采用 `DockSurface`** —— ⚠️ 但**尚未接入**（2026-11-27）
+
+> 现状：`@deepseek-ai/dsh-client-ui-dockkit` 只出现在 `packages/dsh-invest/package.json`
+> 的 peer/dev 依赖里，`src/` 没有任何 import；没有 pane 渲染器、没有 `DockSurface` 的挂载点。
+> 下面是决定与它带来的后果，**除第 3 条（浮窗自己实现）外都还没兑现**。
 
 连带的三条后果：
 
@@ -638,6 +778,11 @@ interface ScopeLayout {
 
 ### 3.1 单一权威：`WorkbenchStore`
 
+> **状态：以另一组名字实现了。** 代码里没有 `WorkbenchStore` 类：等价物是
+> `service.ts` 里的 `scopes: Map<scopeKey, ScopeState>` + `commit()` + `listeners`。
+> "每 activation 一个实例"、"对外只给 getSnapshot/subscribe"、"逐 listener try/catch"
+> 三条已在；"纯 reducer + 同引用短路"没有（靠入口提前 return）。
+
 照 better-sidebar 的 `SidebarStore`（`state.ts:886-1162`）与 dsh-git 的 `GitStore`：
 
 - 每 client activation 一个 store（**不是模块级单例**），内部 `Map<ScopeKey, WorkbenchState>`；
@@ -651,36 +796,46 @@ interface ScopeLayout {
 
 ### 3.2 渲染结构
 
+**实际实现**（`window-layer.tsx`）：
+
 ```
-<WindowLayer>                        ← 注册进 shell.overlay 的唯一入口
-  ├ <CanvasSurface>                  ← 整页画布（若该 scope 有画布窗口）
-  ├ <DockedPane side="left|right|bottom">
-  └ <FloatingWindow> × N             ← portal 到 document.body（见下）
-       └ <WidgetHost> → descriptor.component
+<WindowLayer>                          ← 注册进 shell.overlay 的席位 dsh-invest.windows
+  └ <WindowFrame> × N                  ← 数组序 = DOM 顺序 = 层叠顺序（不写 z-index）
+       ├ <title> 标题文本 + 关闭按钮
+       ├ <body>  descriptor.component（InvestErrorBoundary 包住；未注册时画 orphan 文案）
+       └ 8 个 .dsh-invest-window-handle
 ```
 
-- **portal 到 `document.body` 的理由**：`container-type` 元素会成为
+设计稿里还有 `<CanvasSurface>` 与 `<DockedPane>`（§6、§2.6），代码里没有。
+另外**没有 portal**：窗口就渲染在 `shell.overlay` 给的那一席里（该层本身是
+`absolute; inset:0`），不需要 `document.body`。下面两条设计理由因此暂时不适用。
+
+- **portal 到 `document.body` 的理由**（设计）：`container-type` 元素会成为
   `position: fixed` 后代的包含块；宿主的中间层也可能有 transform。
   两条路都走过一遍（本仓库 `styles.ts` 注释、`FloatingWindow.tsx:291`），结论一致。
-- **keep-mounted + 精确 memo**：同一窗口切内容时不该拆掉内容（编辑器、图表、未保存草稿）。
+  现状用 `absolute` + 宿主浮层，避开了这条。
+- **keep-mounted + 精确 memo**（设计）：同一窗口切内容时不该拆掉内容（编辑器、图表、未保存草稿）。
   照 better-sidebar 的 `tab-content-memo.ts`：比较器 key 必须含
   `windowId / scopeKey / visible / localeRevision / registryVersion`，
   **回调身份刻意不比较**（它们捕获的依赖已被上述字段覆盖）。
-- `registryVersion`：类型插件在挂载后注册/注销时，memo 单元不会自己发现，
+- `registryVersion`（设计）：类型插件在挂载后注册/注销时，memo 单元不会自己发现，
   必须有这个计数器（`TabContent`/`Sidebar.tsx:149-154` 的同款机制）。
-- **高度契约**：窗口根用 `flex: 1` / `height: 100%` / `min-height: 0`。
-  宿主的面板体常常是"有确定高度的块级滚动容器、不是 flex 容器"，
-  只靠外层 flex 撑的根会**塌成内容高度**（guide 的高度契约条）。
+  现状把这件事并进了快照的 `version`（`onRegistryChange`）。
+- **高度契约**（已实现）：窗口根是 `display:flex; flex-direction:column`，
+  body `flex:1` + `min-height:0`；宿主的面板体常常是"有确定高度的块级滚动容器、
+  不是 flex 容器"，只靠外层 flex 撑的根会**塌成内容高度**（guide 的高度契约条）。
 
 <a id="d-12b"></a>
 ## 4 · 交互：几何的唯一正确写法
 
-这是 better-sidebar 用三次返工换来的模式，我们**不成文地禁止其它写法**：
+这是 better-sidebar 用三次返工换来的模式，我们**不成文地禁止其它写法**。
+**已在 `window-layer.tsx` 落地**（与下面唯一的差别：不用 `setPointerCapture`，
+直接挂 window 级监听）：
 
 ```
-pointerdown  → setPointerCapture，记起点，进入 dragging（只改 ref）
+pointerdown  → 记起点，进入 dragging（只改 ref；不 setPointerCapture）
 pointermove  → createFrameBatcher：每帧最多写一次 DOM style（不走 React）
-pointerup    → 取最终值，一次性 reducer 提交进 store（持久化从这里触发）
+pointerup    → batcher.flush()，再一次性 updateWindow 提交进 store
 pointercancel / lostpointercapture → abort 路径（见下）
 ```
 
@@ -692,16 +847,19 @@ pointercancel / lostpointercapture → abort 路径（见下）
    提交顺序照 `abortDrag`（`Sidebar.tsx:420-452`）：
    **最后一个 pending 的 rAF 值 → 中断事件坐标（只有 `pointercancel` 可信）→ 拖拽最后写入 DOM 的值**。
    同点 down+up 提交 store 自身尺寸 = no-op，**绝不显式回滚**（issue #247）。
+   现状实现取较保守的一条：`batcher.cancel()` + 把视觉恢复到按下时的已提交几何。
 3. **拖动用 window 级 pointer listener**，不要在容器上 capture——
    它会重定向派生的 click 并杀死内部按钮（`FloatingWindow.tsx:22-25` 的注释）。
 
-窗口的关闭方式**只有**：关闭按钮 + Esc。**刻意不做 outside-click / blur / anchor 观察**
+窗口的关闭方式**只有**：关闭按钮。**刻意不做 outside-click / blur / anchor 观察**
 （同款取舍见 `FloatingWindow.tsx:204-211`）——窗口里有表单和画布，误关的代价高于"多点一下"。
+⚠️ **Esc 关窗没有实现**：`window-layer.tsx` 不监听键盘；Esc 在页面栈里是"退栈"
+（`pages/page-stack-view.tsx`）。要补的话应当只关**最上层**窗口，并与页面栈的 Esc 分优先级。
 
 ## 5 · 持久化
 
 <a id="u-06"></a>
-### 5.0 落点：**布局进浏览器，用户数据进宿主**（✅ 已定：照 better-sidebar）
+### 5.0 落点：**布局进浏览器，用户数据进宿主**（✅ 已定：照 better-sidebar；⚠️ 尚未实现）
 
 **详细规格见 [13](./13-layout-state.md)**：store 契约与不变量、reducer 清单、每分片 200ms 去抖与强制 flush 点、
 逐字段的反序列化降级矩阵、版本与迁移、计数器三道防线、逃生口语义、与 `DockSurface` 的接缝、以及可执行的验收清单。
@@ -709,6 +867,19 @@ pointercancel / lostpointercapture → abort 路径（见下）
 > 你的指示：**客户端布局状态的整条处理链路（包括落盘）参考 better-sidebar。** 照办。
 > 我先前写的是"布局也进 host 的 storage domain"，**那条作废** —— 它与参照实现不一致，
 > 而且把"窗口摆哪儿"绑在了 [U-07](./08-engineering.md#u-07) 的 HTTP 面上。
+
+> **现状（2026-11-27 核对）：布局还没有落盘。** 窗口在 `service.ts` 的
+> `ScopeState` 里是纯内存，reload 即丢。浏览器侧真实存在的只是三件**非布局**的键：
+>
+> | 键 | 内容 | 代码 |
+> |---|---|---|
+> | `dsh-invest:nav:v1` | 一级导航的顺序与显隐 | [`nav-storage.ts`](../../packages/dsh-invest/src/client/nav-storage.ts) |
+> | `dsh-invest:path:v1` | 上次停在哪个一级页面 | [`path-storage.ts`](../../packages/dsh-invest/src/client/path-storage.ts) |
+> | `dsh-invest:dataset:v1:<dataset>` | dataset 最后一帧快照（24h TTL、40 键上限、256KB/条） | [`dataset-store.ts`](../../packages/dsh-invest/src/client/dataset-store.ts) |
+>
+> `dsh-invest:layout:v1:*`、布局 store、200ms 去抖、`?dsh-invest-reset` **都不存在**；
+> 完整的现状校正与"哪些是设计稿"见 [13](./13-layout-state.md) 文首。
+> 下面保留的是**落点选型**的论证 —— 它已经裁定，但还没兑现。
 
 **证据：better-sidebar 自己就是"两边都用"，而且分工很清楚。**
 
@@ -730,7 +901,8 @@ pointercancel / lostpointercapture → abort 路径（见下）
 | 前置依赖 | `localStorage` 可用（隐私模式/配额满要降级） | storage domain 三态回报（我们已有） |
 | 备份/迁移 | 不进用户数据目录 | 进 |
 
-**推荐：按 better-sidebar 的分法。** 布局进 `localStorage`（key `dsh-invest:layout:v1:<编码后的 scopeKey>`），
+**推荐（已裁定，未实现）：按 better-sidebar 的分法。** 布局进 `localStorage`
+（设计键 `dsh-invest:layout:v1:<编码后的 scopeKey>`），
 自选 / 持仓 / 成交 / 数据源配置 / dashboard 状态仍进**宿主** domain。理由：
 
 1. **它把布局从 [U-07](./08-engineering.md#u-07) 上解绑。** 否则"窗口摆哪儿"这件事要等到 HTTP 面打通才能落地 ——
@@ -746,6 +918,9 @@ pointercancel / lostpointercapture → abort 路径（见下）
 另外它不进用户的数据目录，所以要明确告诉用户"布局跟着这台机器，不跟着账号"。
 
 ### 5.1 整条链路（八段，逐段照 better-sidebar）
+
+> **状态：八段全部未实现。** 这是实现清单，不是现状；现状只有"内存态 + 无去抖 + 无落盘"。
+> 逐段的落地规格与验收在 [13](./13-layout-state.md)。
 
 | # | 段 | 做法 | 依据 |
 |---|---|---|---|
@@ -772,7 +947,7 @@ pointercancel / lostpointercapture → abort 路径（见下）
 | 约束 | 依据 | 我们的做法 |
 |---|---|---|
 | **单文档布局会被写入放大掩盖读-改-写** | dsh-git 实测 96 KB，`remoteCache` 占 64%，每次写重写全文；作者已在设计文档里判定要改 `layout:'per-record'` | 窗口布局**与**行情缓存**不同表**；布局用 per-record（一个 scope 一条记录） |
-| **per-record 的 key 有字符集限制** | `dsh-storage-json` 的 `SAFE_KEY_RE = [a-zA-Z0-9_-]+` | `ScopeKey = 'session:<id>'` 里的 `:` 不能直接当 key ⇒ **编码成 `session_<id>`**（这条不是风格问题，是会被拒绝） |
+| **per-record 的 key 有字符集限制** | `dsh-storage-json` 的 `SAFE_KEY_RE = [a-zA-Z0-9_-]+` | 这条只约束**宿主 domain** 的记录键（自选/持仓/成交/配置）。布局走 `localStorage`，键无字符集限制，但**必须**自带命名空间（见 13 §3 的两套键规则） |
 | **`version` 一 bump 不声明 `compatibleVersions` 就等于数据消失** | storage-json 的语义 | v1 期间 `version` 保持 1；真要改结构时必须同时写 `compatibleVersions` 与迁移 |
 | **持久化失败必须让用户知道，且能排查** | dsh-git 的三个字段 + `assertPersisted()`：`persist()` 故意不抛错，于是路由在磁盘满时照样回 `{ok:true}`，而 `health` 同时说不可持久化——两条通道自相矛盾 | 我们有同样三个字段（`storageError` / `lastWriteError` / `persistent`）+ 布局写入走 `assertPersisted` 式核对 |
 
@@ -797,11 +972,14 @@ better-sidebar 的反序列化有三条**刻意**的取舍，照抄：
 | 明确的一次性字段（落地行号、reveal 高亮集合） | **刻意不恢复** | 它们是"一次性的导航目标"，reload 把读者拽回几天前那一行比从头开始更糟 |
 | **未读标记** | **刻意恢复** | 未读就是未读，它还要靠这个画那个点 |
 
-**对我们的要求**：进程重启后布局要**逐像素**恢复（§8 的验收项），
+**对我们的要求**：进程重启后布局要**逐像素**恢复（验收清单在 [13 §15](./13-layout-state.md#15--验收清单)），
 所以第 6 段那份白名单必须**覆盖我们所有会变的字段** —— 漏一个字段的表现是
 "改完没事，重启后打回原形"，而那种 bug 只会被用户发现。
 
 ## 6 · 画布（金融画布 / 画板）
+
+> **状态：设计稿（2026-11-27）。** 没有画布渲染器、没有图层注册表；
+> `WindowHome` 里的 `'canvas'` 只是一个**停靠意向取值**（`types.ts`），没有代码读它。
 
 画布是**一种窗口类型**，不是另一套系统：`home: 'canvas'`。
 
@@ -821,23 +999,22 @@ better-sidebar 的反序列化有三条**刻意**的取舍，照抄：
 
 | 不做 | 为什么 |
 |---|---|
-| 多显示器 / 跨浏览器窗口 | 架构上不可能：状态在 host、UI 在单一 document，几何全靠 `innerWidth/innerHeight`。要跨屏只能靠浏览器自身的多标签，而那会分裂 store。**明确列为非目标** |
+| 多显示器 / 跨浏览器窗口 | **仍是非目标，但理由要改**：窗口状态现在在**客户端 store**（`ScopeState`）、几何是**帧坐标**（不是 `innerWidth/innerHeight`，见 §2.1），所以"状态在 host / 视口坐标"这条旧理由不成立。真正的约束是：一个浏览器 document 只有一个 `shell.overlay`、一份客户端 store —— 开第二个浏览器窗口就是第二份 store，两边互不同步；几何也没有任何"屏"的概念。要跨屏只能靠浏览器自身的多标签，而那会分裂 store。**明确列为非目标**（§8 第 2 条） |
 | 改写宿主 DOM / 占宿主列 | §0.1 禁令 1、2。宿主已经收回过一次右列 |
 | 拖到宿主列上停靠 | 同上。"拖出目标区域"是宿主的属地 |
-| 无上限的窗口数 / 磁吸网格对齐 | better-sidebar 当年也把它们列为**非目标**。先把有限窗口做扎实 |
-| 用 `!important` 抢宿主 z-index | §1 的 z 预算 |
-| 把窗口几何塞进 `tab.meta` | `tab.meta` **无大小限制、无版本、无 schema**（`state.ts:43-45`、§4.3）：一个塞满 meta 的 tab 会让该会话整份布局写不进去。窗口几何走我们自己的 domain |
+| 无上限的窗口数 / 磁吸网格对齐 | better-sidebar 当年也把它们列为**非目标**。先把有限窗口做扎实。现状没有窗口数上限，也没有虚拟化（`CASCADE_STEPS` 只解决位置，不解决数量） |
+| 用 `!important` 抢宿主 z-index | §1 的 z 预算（现状连 z-index 都不分配，见 §1 的"实际做法"） |
+| 把窗口几何塞进 `tab.meta` | `tab.meta` **无大小限制、无版本、无 schema**（`state.ts:43-45`、§4.3）：一个塞满 meta 的 tab 会让该会话整份布局写不进去。现状几何就在窗口对象自己的 `geometry` 字段里（不落盘） |
 
-## 8 · 待你裁决
+## 8 · 待裁决 → 现状与结论（2026-11-27）
 
-1. <a id="u-09"></a>**窗口层的 z 预算**（§1 的 10–19）。如果你希望浮窗能盖在 better-sidebar 面板之上，
-   需要提到 26–29——但那意味着我们开始和宿主的层序谈判。我建议守住 10–19。
-2. **几何落盘用像素还是归一化比例**。像素简单、可预测；归一化比例在换显示器后不跑偏。
-   我建议**像素 + 渲染期 clamp**（同 `clampOrigin`），因为它与"帧坐标"一致且可人肉调试。
-3. **`maximized` 的语义**：铺满承载面（我的方案）还是"脱离承载面、铺满整个 frame"。
-   后者需要把窗口从 `shell.overlay` 里搬出来，代价是两套几何坐标系。我建议前者。
-4. <a id="u-08"></a>**任务栏**（被最小化的窗口去哪）。我建议放在工作台面板底部一条，
-   全局 scope 的窗口在每条任务栏都可见。这一条会牵动 §4 的交互，所以现在定比以后定便宜。
-5. <a id="u-16"></a>**联动位的默认值**（§2.4）：我建议 `link` 默认 **true**（盯盘是主场景，
-   "点哪只票所有图跟着走"是用户第一次打开时期望的行为），而"钉死"是一次显式操作。
-   反过来（默认 false）会让新用户觉得"这个工作台是死的"。
+这五条原来挂着"等你拍板"。现在按代码逐条收口：**已实现的写做法，没实现的写"仍未做"**，
+不把未做的说成已定。
+
+| # | 原问题 | 现状 / 结论 | 证据 |
+|---|---|---|---|
+| 1 | <a id="u-09"></a>窗口层的 z 预算（10–19） | **已按另一种方式解决**：窗口层不设 z-index，层叠由 `snapshot.windows` 数组序（= DOM 顺序）决定；同一 `shell.overlay` 里我们的三席用详情浮层 `z-index:30`、toast `--vela-z-popover` 排队。"10–19 预算"作废 | `window-layer.tsx`（不写 z-index）、`styles.ts` 的 `.dsh-invest-instrument-overlay` / `.dsh-invest-toast-host` |
+| 2 | 几何落盘用像素还是归一化比例 | **仍未落盘**（§5）。内存态已定：**像素 + 渲染期 clamp**（`clampToFrame`）。归一化比例没有实现、也没有需要它的场景（多显示器是非目标，见 §7） | `geometry.ts`、`service.ts` |
+| 3 | `maximized` 的语义 | **未实现**。`WindowState` 有取值，但没有 UI/代码写它，渲染也不区分。设计建议仍是"铺满承载面"，等承载面（pane/整页）落地后再定 | `types.ts`、`window-layer.tsx` |
+| 4 | <a id="u-08"></a>任务栏（被最小化的窗口去哪） | **未实现，且当下的答案是"没有任务栏"**：最小化 = 收成标题栏（`height:auto`），仍留在帧内可再点开。设计建议（面板底部一条）保留，等外壳级 tab/pane 落地 | `window-layer.tsx`、`styles.ts` 的 `.dsh-invest-window-collapsed` |
+| 5 | <a id="u-16"></a>联动位的默认值 | **已定并实现：`link` 默认 `true`**（"点哪只票所有图跟着走"是首开预期），"钉死"是显式操作。`displayedInstrument` 负责派生 | `service.ts`（`link: true`、`displayedInstrument`） |

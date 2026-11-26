@@ -2,7 +2,7 @@
 
 > 本文回答三件事：
 > ① **全市场供应怎么由插件拼出来**（为什么必然是插件化，而不是"核心内置几个源"）；
-> ② **有哪些现成的 TypeScript 数据源包**，它们各自过不过得了我们那三道闸（含逐包核实结论）；
+> ② **哪些数据源插件已经落地**、候选库哪些被采纳（§3.0 按 `integrations/` 的 26 个包列全名）；
 > ③ ★ **允许插件声明需要 API_KEY 的数据源** —— 声明放哪、值从哪来、值到哪去，
 > 以及**宿主今天已经给出的凭据缝**（实测，不是设计愿景）。
 >
@@ -10,9 +10,13 @@
 > *"允许插件声明需要 API_KEY 的数据源"* ⇒ 登记为 [D-18](#d-18)，
 > 由此派生的四个待裁项见 [U-34…U-37](#u-37)。
 >
-> **核实时点与范围**：npm registry 元数据 + `npm pack` 读产物；宿主 = DSH `0.2.0-rc.2`
-> （`/Applications/DSH Desktop.app/Contents/Resources/app/node_modules/@deepseek-ai/`）。
-> 每条结论都标了**核实等级**（见 §8），凡只有 README 支撑的一律写"声称"。
+> **核实时点与范围（2026-11-27 校正）**：`integrations/` 有 **26** 个 provider 包，全部经
+> `ctx.invest` 注册；核心的 `BUILTIN_PROVIDERS` / `VENUES` 都是空表
+> （[`shared/settings.ts:40`](../../packages/dsh-invest/src/shared/settings.ts#L40)、
+> [`host/feed/venues.ts:290`](../../packages/dsh-invest/src/host/feed/venues.ts#L290)）。
+> §3 的第三方库版本/下载量仍是 **2026-10 的 npm registry 快照**，只作候选评估，
+> **不是**现有依赖清单；宿主侧锚点改为仓库内 `references/deepseek-harness`
+> @ `0.2.3-alpha.2` + 本仓库代码。每条结论都标了**核实等级**（见 §8）。
 
 ## 0 · 一句话结论
 
@@ -22,6 +26,11 @@
 而**值不该由我们发明一套存储** —— 宿主已经有凭据缝，且它给的模型
 （配置里放**引用名**、值由提供方持有、消费方**每次操作解析一次**）与 [05 §4](./05-data.md)
 "凭据只由 provider 自己持有，核心只存'引用'不存明文"**逐字同构**。
+
+**现状（2026-11-27）**：这条结论已经兑现。26 个源各一个包、各自注册（§3.0），核心不认识
+任何交易所；凭据面是 `ctx.invest.credentialStore`（按账户/连接的 `grant` 记录）
++ `ProviderConfigBackend`（secret 字段 + 环境引用名）+ 工作区 `.env` 读取层，
+**没有**核心自己的 `credentials.json`（§5.4）。
 
 ## 1 · 为什么必然是插件化（不是架构偏好）
 
@@ -45,18 +54,66 @@
 
 | # | 闸 | 判据 | 出处 |
 |---|---|---|---|
-| 1 | **transport 可注入** | provider 拿不到 `fetch`（[`providers/types.ts:30-46`](../../packages/dsh-invest/src/host/providers/types.ts) 只有 `readTextFile` / `getJson` / `now` / `warn`）。一个自己 `import` 网络的 SDK 只能靠猴补丁全局 `fetch` 才能围起来 —— 那等于把红线写在文档里而不是类型里 | [06 §5 红线 2](./06-plugin-contract.md)、[`types.ts:11`](../../packages/dsh-invest/src/host/providers/types.ts) 逐字 *"约束写在类型里,不写在文档里"* |
-| 2 | **依赖重量** | 零依赖优先。原生模块要进 `pnpm-workspace.yaml` 的 `allowBuilds`（**现只有 esbuild**，[AGENTS.md](../../AGENTS.md)）；带安装脚本的依赖默认不跑脚本 | [AGENTS.md](../../AGENTS.md)、[08 §1.6](./08-engineering.md) |
+| 1 | **transport 可注入** | provider 只拿 `EgressPort`：`fetchJson(url, { method, headers, body, binary })`，另有可选 `openWebSocket(url)`（**只允许 loopback**，端口 1024–65535，带连接/单帧超时）。自己 import 网络的 SDK 必须把 transport 换掉（ccxt 就是这么接的：`ccxtFetchOf(port.fetchJson)`），否则等于把红线写在文档里而不是类型里 | [`manifest.ts:92-130`](../../packages/dsh-invest/src/shared/invest/manifest.ts#L92-L130)、[`ws.ts:13-40`](../../packages/dsh-invest/src/host/feed/ws.ts#L13-L40)、[`exchange.ts:197`](../../integrations/dsh-invest-provider-ccxt/src/host/exchange.ts#L197) |
+| 2 | **依赖重量** | 零依赖优先，但不是教条：26 个包里有运行时 `dependencies` 的只有 3 个（`cnindex` → `xlsx`、`longbridge` → `longbridge`、`viben` → OTel + `lucide-react`）。原生模块要进 `pnpm-workspace.yaml` 的 `allowBuilds`（现只有 esbuild） | 各包 `package.json`、[AGENTS.md](../../AGENTS.md) |
 | 3 | **许可与 ToS** | B 类源是**借用的公开端点**：*"按 provider 限速、指数退避、熔断"*；GPL 类传染性许可直接排除 | [07 §3](./07-trust-and-roadmap.md) |
 
 **外加一条不是闸的澄清**：红线 2 **不禁止用库**。它禁止的是"**第二个取数入口**" ——
 SDK 必须是 provider 包内部的实现细节，出站仍然经核心的端口发（[06 §7.1](./06-plugin-contract.md) 的"唯一出口"）。
 所以闸 1 的准确问法是：**这个 SDK 允许我把 transport 换成核心的端口吗？**
 
-## 3 · 候选清单（2026-10 核实）
+## 3 · 候选清单（2026-10 库存）与落地状态（2026-11-27）
 
 > 阅读约定：**版本 / 许可 / 月下载**来自 npm registry（下载量只是活跃度的粗糙代理，不等于质量）；
 > **transport 列**是本文最花力气核实的一列，标注了是读了产物代码还是只看了 README。
+
+### 3.0 落地状态（2026-11-27，按代码）
+
+**26 个 provider 包，一个源一个包**（`integrations/` 目录即清单）：
+
+| 包（`dsh-invest-provider-…`） | 源 / 市场 | 注册面（代码事实） | 凭据 |
+|---|---|---|---|
+| `tencent-finance` | A 股 / 指数 / 带前缀 ETF / 港美指数 | 4 份 venue（主 `tencent` 全切面；`tencent-1d` 是日线模拟盘；`tencent.index` / `tencent.index.world` 只有 history）+ 3 dataset（`tencent:index-quotes` / `turnover` / `quotes`）+ 2 首页卡 | 免 |
+| `eastmoney` | 沪深 ETF、沪深京 A 股、指数、板块、世界指数、港美个股 | 10 份 venue（5 份交易所×品种：`eastmoney.sh.etf` / `.sh.stock` / `.sz.etf` / `.sz.stock` / `.bj.stock`，catalog·history·lake·quote·stream·execution，detail 只挂 `.sh.stock`；另 5 份只有 history：`.index` / `.board` / `.world` / `.hk.stock` / `.us.stock`）+ **23** 个 dataset（`eastmoneyDatasetProviders()`）+ 8 张首页卡 | 免 |
+| `sse` / `szse` | 沪深 ETF | 各 1 份 venue（catalog·history·lake·execution） | 免 |
+| `tushare` | 沪深京 A 股 | 3 份 venue（`tushare.sh.stock` / `.sz.stock` / `.bj.stock`；catalog·history）+ 8 个 dataset + provider 配置卡片 | `TUSHARE_TOKEN` |
+| `lixinger` | cn·hk·us 指数 / 个股 / 基金 | **15** 个 dataset（`shared/dataset.ts`）+ provider 配置卡片 | `LIXINGER_TOKEN` |
+| `cnindex` | 中证 / 国证指数 | 3 个 dataset（成分 / 权重 / 估值；官方 xls/xlsx 走 `binary: true` + SheetJS） | 免 |
+| `ths` | A 股人气榜 / 北向 / 涨停揭秘 | 3 个 dataset（`ths:hot-list` / `northbound` / `limit-up`），无 venue | 免 |
+| `cninfo` | 沪深京公告 + 互动问答 | 1 份 detail-only venue（`announcements` + `profile` 合并段） | 免 |
+| `sina` | 全球 / 港 / 美 / 期货 / 贵金属 / 可转债快照、指数成分、期权链 | 9 个 dataset + 1 份 history-only venue `sina.futures`（日/周/月）+ 场景自荐 | 免 |
+| `coindesk` / `theblock` | 加密 RSS | 各 1 份 detail-only venue（`news`） | 免 |
+| `coingecko` | 币种资料、市值榜、全局统计 | 1 份 detail-only venue（`profile`）+ 2 个 dataset + provider 配置卡片 | 可选 `COINGECKO_API_KEY` |
+| `binance` | 加密现货 / USDⓈ-M / COIN-M | 2 份 venue（`binance`、`binance-testnet`；markets `spot` + 线性永续（USDT 结算）+ 反向永续（BTC 结算））+ execution·lake·stream·quote·detail，另有 1 份只给模拟执行器的 `binance-1d`（日线口径） | 交易走 `credentialStore` |
+| `ccxt` | 6 家 curated（coinbase / hyperliquid / polymarket / okx / bybit / kraken）+ 运行时发现的长尾 | venue id 一律 `ccxt.<exchange>`（catalog·history·lake·quote·execution） | 交易走 `credentialStore` |
+| `polymarket` | 预测市场（事件合约） | 1 份 venue：catalog·history·snapshot·detail·lake·stream·quote + **paper** execution（无凭据、无真实下单） | 免 |
+| `longbridge` | 港股 / 美股 | 1 份 venue（history·detail·stream·execution）+ provider 配置卡片 | `LONGBRIDGE_APP_KEY` / `_APP_SECRET` / `_ACCESS_TOKEN` |
+| `fmp` | 美股 EOD | 2 份 venue（`fmp`：catalog·history·detail·lake·execution；`fmp-1d`：日线模拟盘 catalog·history·detail·execution）+ 2 个 dataset + provider 配置卡片 | `FMP_API_KEY` |
+| `yahoo` | 美股 / 港股 / A 股分钟线 | 3 份 history-only venue（`yahoo.us` / `.hk` / `.cn`） | 免 |
+| `polygon` | 美股分钟线 | 1 份 history-only venue | `POLYGON_API_KEY`（只读启动环境） |
+| `twelvedata` | 美股分钟线 | 1 份 history-only venue | `TWELVEDATA_API_KEY`（只读启动环境） |
+| `alpaca` | 美股分钟线 | 1 份 history-only venue | `APCA_API_KEY_ID` / `APCA_API_SECRET_KEY`（只读启动环境） |
+| `tiingo` | 美股分钟线 | 1 份 history-only venue | `TIINGO_API_KEY`（只读启动环境） |
+| `futu` | 港股 / 美股 / 沪深股（本机 FutuOpenD） | 4 份 history-only venue（`futu.hk` / `.us` / `.sh` / `.sz`），经 `openWebSocket` | 免（需本机 OpenD） |
+| `infoway` | 美 / 港 / A / 日 / 印 / 韩 / 台 / 加密 / 外汇 | 9 份 venue（catalog·history·stream·execution）+ provider 配置卡片 | `INFOWAY_API_KEY` |
+| `viben` | 社区动态流 | 1 个 dataset（`viben:today`）+ 自己的 `/dsh-invest-viben/*` 路由 + 首页 tab，不注册 invest 数据面 | 可选（登录走 OAuth） |
+
+**候选库 → 决策**（§3 的 A–F 表是库级调研；下表是「最后用了谁」）：
+
+| 候选 | 决策 | 证据 |
+|---|---|---|
+| stock-sdk / stock-api / tushare-js-sdk | **未采用**：各 provider 自写 transport 与解析；`stock-api` 只当端点清单参照 | 26 个包的 `dependencies` 里都没有它们 |
+| yahoo-finance2 | **未采用**：`provider-yahoo` 直打 `v8/finance/chart` | `integrations/dsh-invest-provider-yahoo` 零依赖 |
+| ccxt | **采用**（`peerDependencies: ccxt@^4.5.90`），transport 注入 `port.fetchJson` | [`exchange.ts:197`](../../integrations/dsh-invest-provider-ccxt/src/host/exchange.ts#L197) |
+| longport | **采用**（包名 `longbridge`，`dependencies: ^4.5.0`） | `integrations/dsh-invest-provider-longbridge/package.json` |
+| binance / okx / bybit SDK | **未采用**：`provider-binance` 自写 REST/WS 与签名 | `integrations/dsh-invest-provider-binance` 零依赖 |
+| futu-api / protobufjs | **未采用**：手写最小帧与 protobuf 子集，走 `openWebSocket` | `integrations/dsh-invest-provider-futu/src/host/{frame,proto}.ts` |
+| hyparquet + hyparquet-writer | **采用**：核心行情湖的 Parquet 读写 | [`host/lake/compact.ts:13-14`](../../packages/dsh-invest/src/host/lake/compact.ts#L13-L14) |
+| parquet-wasm / apache-arrow / duckdb / arquero / danfojs | **未采用** | 核心 `package.json` 无这些依赖 |
+| csv-parse / papaparse | **未采用**：核心自带严格 CSV | [`host/providers/csv.ts`](../../packages/dsh-invest/src/host/providers/csv.ts) |
+| xlsx（SheetJS） | **采用**：中证/国证官方文件 | `integrations/dsh-invest-provider-cnindex/package.json` |
+| OpenTelemetry | **采用**：Viben 遥测 | `integrations/dsh-invest-provider-viben/package.json` |
+| finnhub / alphavantage / iex-cloud / eodhd | **未接入** | `integrations/` 无对应包 |
 
 ### A · 中国行情（A 股 / 港股 / 美股）
 
@@ -145,8 +202,8 @@ SDK 必须是 provider 包内部的实现细节，出站仍然经核心的端口
    "这个源坏了"与"这个市场没有源"在界面上变成同一句话 —— 而
    [`coverage.ts`](../../packages/dsh-invest/src/shared/market/coverage.ts) 的 `ProviderPlan`
    刻意把这两件事分成 `serve` 与 `missing`。→ **[U-34](#u-34)**
-2. **包名** `dsh-invest-provider-<slug>`；[02 §(数据源插件)](./02-repo.md) 已留两个位子
-   （`dsh-invest-provider-ths/`、`dsh-invest-provider-tushare/`）。
+2. **包名** `dsh-invest-provider-<slug>`；02 当年只留了两个位子（`-ths`、`-tushare`），
+   现在已落地 26 个（§3.0）。
 3. **`peerDependencies` 放核心、绝不放 `dependencies`** —— 02 §(四类包的共同约束) 逐字：
    *"放进去包管理器会装出**第二份核心**，于是两份注册表、两套状态；症状是'插件注册成功了，但界面上什么都没有'"*。
 
@@ -179,24 +236,35 @@ wire 投影在 `/sources`（`ProviderVenueInfo.displayName / requiresApiKey / cl
    扩展时段的读因此没有 `stale` 回退。
 
 **现在的状态（2026-11-27 校正）**：数据路径已经接进插件，早已不是「断在哪」。
-`apply` 建 `InvestRuntime`（`packages/dsh-invest/src/host/invest/runtime.ts`），provider 用
-`ctx.invest.provideVenue(s)` / `provideDataset(s)` / `provideSceneBinding` 注册；读取由
-Router 选源（`host/invest/bars-selection.ts`）、HostFeed 缓存与湖热读承担，出站统一经
-`EgressPort`（代理 / 限速 / 计量）。旧文引用的 `host/providers/**`、`host/service/**` 与
-"`ProviderPorts` 出站实现为空"描述的是迁移前的那一代。
+`apply` 建 `InvestRuntime`（`packages/dsh-invest/src/host/invest/runtime.ts`，由
+`src/index.ts:106` 引入），provider 用 `ctx.invest.provideVenue(s)` / `provideDataset(s)` /
+`provideProviderConfig` / `provideSceneBinding` 注册；读取由 Router 选源
+（`host/invest/bars-selection.ts`）、HostFeed 缓存与湖热读承担，出站统一经 `EgressPort`
+（`fetchJson` + 可选 `openWebSocket`，代理 / 限速 / 计量 / 退避都在
+`host/feed/index.ts` 与 `host/feed/proxy.ts`）。旧文引用的「`apply` 不 import
+`host/providers/**`」描述的是迁移前的那一代：`host/providers/**`（CSV / user-file /
+registry）与 `host/service/**` 仍在代码里，但**没有任何外部引用**（`grep` 只在
+`host/service/market-data.ts` → `providers/registry` 之间互相引用），**不是** provider 的
+接入路径。
 
 ## 5 · ★ 需要 API_KEY 的数据源
 
 ### 5.1 契约里今天已有的位子
 
-```ts
-// packages/dsh-invest/src/shared/market/coverage.ts:118
-/** 是否需要用户提供凭据。核心**不持有**凭据，只记这个标记。 */
-readonly credentials: 'none' | 'user-provided';
-```
+活着的声明面是 manifest 与 provider 配置（`coverage.ts:118` 的 `credentials` 只在
+旧 `host/providers/**` 里还被 csv / user-file / registry 读，**不是** provider 的接入面）：
+
+| 位子 | 形状 | 读它的人 |
+|---|---|---|
+| `VenueManifest.requiresApiKey` | `boolean`（[`manifest.ts:425`](../../packages/dsh-invest/src/shared/invest/manifest.ts#L425)） | 设置页/详情来源提示；值始终由凭据面持有 |
+| `ExecutionFacet.credential` | `readonly ExchangeCredentialField[]`（[`manifest.ts:354`](../../packages/dsh-invest/src/shared/invest/manifest.ts#L354)） | 执行器/连接表单据此渲染字段；binance / ccxt / longbridge 用它 |
+| `ProviderConfigField` | `kind: 'secret'` + `env?: string`（[`shared/provider-config.ts`](../../packages/dsh-invest/src/shared/provider-config.ts)） | 插件页/管理面的配置弹窗；secret 值**永不回传**，只给 `configured` + 掩码 |
+| `ctx.invest.credentialStore(options)` | 按 `<scope>/<账户或连接 id>` 写 `grant` 记录，字段的 `env` 作默认值（[`runtime.ts`](../../packages/dsh-invest/src/host/invest/runtime.ts)、[`trading/credentials.ts`](../../packages/dsh-invest/src/host/trading/credentials.ts)） | 需要多账户/多连接的交易所连接器 |
+| `ctx.invest.credentials` | `resolve` / `describe` / `set` / `unset` + 记录读写（`records`） | provider 配置卡片读写引用值 |
 
 **位子已经有**，所以"允许插件声明需要 API_KEY 的数据源"不是新开一条路，
-而是**把它填满**：声明（`descriptor`）→ 引用（`providerConfig`）→ 值（宿主凭据缝）。
+而是**把它填满**：声明（`requiresApiKey` / `secret` 字段）→ 引用（`env` 名）→ 值（凭据域
+或工作区 `.env` / 启动环境）。
 
 ### 5.2 宿主已有凭据缝（**实测**，不是设计愿景）
 
@@ -208,7 +276,8 @@ readonly credentials: 'none' | 'user-provided';
 | `@deepseek-ai/dsh-credentials` | **缝的定义**：`ctx.credentials`（cordis `Service`） |
 | `@deepseek-ai/dsh-credentials-local` | **文件型实现**：`$DSH_HOME/.credentials.yaml`，POSIX 上**拒绝加载**其他用户可读的文件（要 `chmod 600`） |
 
-缝的面（行号取自 `dsh-credentials-local/lib/index.js` 的实现）：
+缝的面（行号取自 `dsh-credentials-local/lib/index.js` 的实现，**DSH `0.2.0-rc.2` 实测**；
+跨版本复核请重新定位）：
 
 | 方法 | 返回 | 行 |
 |---|---|---|
@@ -224,9 +293,19 @@ readonly credentials: 'none' | 'user-provided';
 > operation**, so a changed credential reaches the next operation without any plugin restart, and
 > configuration surfaces **describe a reference without ever seeing its value**."*
 
-解析优先级：*"密钥按一个固定顺序解析——先有值的位置胜出"*
-（`dsh-credentials-local/README.zh.md` 逐字）⇒ **启动环境 > 存储文件 > 项目 `.env` > 主目录 `.env`**；
-启动环境那份是**只读**的（写入被拒绝）。
+**我们自己的接缝**（`host/trading/credentials.ts`，结构类型、不 value-import 宿主包）：
+
+| 面 | 行为 |
+|---|---|
+| `resolve(ref, workspaceRoot?)` | **工作区 `.env` → 启动环境 → 官方凭据域**；`workspaceRoot` 由调用方显式给（桌面端进程 cwd 是 profile 目录，不是用户工作区） |
+| `describe(ref, workspaceRoot?)` | 是否配置 / 来源层 / 可写 / 掩码；**永不返回值** |
+| `set` / `unset` | 只写官方凭据域；没有可写服务时**抛错**，不假装成功 |
+| `readRecord` / `modifyRecord` / `deleteRecord` | provider 自有记录（`<scope>/<id>` 的 `grant`）；服务没有记录面时 `records === false` |
+| `credentialStore({ scope, fields, idOf })` | 默认实现：记录优先、字段的 `env` 兜底；空串 = 保留原值；全部字段删空时删记录 |
+
+工作区 `.env` 是**只读**的一层
+（[`workspace-credentials.ts`](../../packages/dsh-invest/src/host/trading/workspace-credentials.ts)：
+读 `join(root, '.env')`，写永远进全局凭据域）。
 
 ⚠️ **两条必须照抄的诚实条款**（同一个 README，逐字），别美化：
 
@@ -240,38 +319,38 @@ readonly credentials: 'none' | 'user-provided';
 不能说"加密"、不能说"隔离"。
 
 <a id="u-35"></a>
-### 5.3 声明面：用 config 的 **role**，别自己造清单字段
+### 5.3 声明面：**secret 字段 + 环境引用名**（不是自造清单字段）
 
-**先例实测**（`@deepseek-ai/dsh-web-search-deepseek` —— 一个"需要 API_KEY 的插件"，
-正是我们要问的那类东西）：
+**宿主先例**（`@deepseek-ai/dsh-web-search-deepseek`，DSH `0.2.0-rc.2` 实测）证明了这条路的
+形状：config 里放 `apiKeyEnv: z.string().role('credential-ref').default('DEEPSEEK_API_KEY')`
+（`lib/index.js:278`），调用点 `credentialRef(config.apiKeyEnv)` 再 `credentials.resolve(...)`
+（`:303`、`:312-314`），缺值报机器码 `WEB_PROVIDER_CREDENTIAL_MISSING`（`:204`），
+值*"without retaining a credential on the provider"*（`:170-171`）。浏览器侧只
+`describe([ref])` / `set(ref, value)`（`dsh-client-ui-settings-web-search/lib/client.js:212`、`:252`）。
 
-| 行 | 内容 | 意义 |
+**我们最终没走 schemastery 的 role**：provider 的字段声明已经在
+`ProviderConfigField` 里（`shared/provider-config.ts`），不需要再进宿主 config schema。
+落地形状是：
+
+| 层 | 机制 | 例子 |
 |---|---|---|
-| `lib/index.js:2` | `import { credentialRef } from "@deepseek-ai/dsh-credentials";` | 引的是**缝**，不是某个存储实现 |
-| `:277` | `apiKey: z.string().role("secret").volatile(),` | **字面量密钥**（逃生口） |
-| `:278` | `apiKeyEnv: z.string().role("credential-ref").default("DEEPSEEK_API_KEY").volatile(),` | ★ **声明面**：一个"**引用名**"字段，不是值 |
-| `:303` | `const apiKeyEnv = credentialRef(config.apiKeyEnv);` | 名字 → branded ref |
-| `:312-314` | `const credentials = ctx.get("credentials"); if (credentials !== void 0) return (await credentials.resolve(apiKeyEnv))?.value; const ambient = launchEnvironmentOf(ctx).get(apiKeyEnv);` | **动态取缝 + 降级**（缝不在就退启动环境），照我们 [AGENTS.md](../../AGENTS.md) 的服务注入判据 |
-| `:170-171` | *"Resolve one operation's authentication headers **without retaining a credential on the provider**"* | 值只在调用点存在 |
-| `:204` | 缺值报错逐字 *"…has no API key for …; store it through the credentials service …, export it in the launching environment, or set a literal "apiKey" …"*，带机器 code `WEB_PROVIDER_CREDENTIAL_MISSING` | 缺值 = **可重试的失败说明**（我们的数据态约定） |
-| `:31`（`peerDependencies`） | `@deepseek-ai/dsh-credentials` | 类型边 |
+| 声明 | `ProviderConfigBackend.fields` 里 `kind: 'secret'` + `env`（引用名） | FMP：`apiKey` / `env: 'FMP_API_KEY'` |
+| 界面 | 插件页/管理面的配置弹窗按字段渲染；`secret` 值**永不回传**，只有 `configured` + 掩码 | `ProviderConfigView.secrets` |
+| 读写 | `ProviderConfigBackend.read/write` → `ctx.invest.credentials`（`resolve` / `set`） | `integrations/dsh-invest-provider-fmp/src/host/provider-config.ts` |
+| 多账户 | `ctx.invest.credentialStore({ scope, fields, idOf })` → `<scope>/<id>` 的 `grant` 记录 | binance / ccxt / longbridge 的交易所连接 |
 
-浏览器侧同一个循环（`dsh-client-ui-settings-web-search/lib/client.js`）：
-`:212` `await this.ctx.remote.credentials.describe([ref])`、`:252` `set(refOf(...), value)`
-—— 页面**从 config 快照里取引用名**（`:195` 注释逐字 *"Ask the credentials domain about the reference the section currently names"*），
-再问凭据域"配了没"。宿主侧是 `dsh-api-settings-controller/lib/types/credentials.js`
-（`describe` 有 `MAX_DESCRIBE_REFS = 64` 的批量上限）。
-
-**⇒ 我们该抄的形状**：provider 的 config 里放一个 `role('credential-ref')` 的**名字**字段，
-用户填的是"**哪个环境变量/凭据名**"，值由宿主凭据域持有；
-我们**不新增清单字段、不自建密钥存储、不把值画进界面**。
+**已注册配置卡片的 8 个源**（`provider-catalog.ts` 的 `configurable: true`）：
+`tushare`、`lixinger`、`infoway`、`fmp`、`longbridge`、`binance`、`ccxt`、`coingecko`。
+其余需要 Key 的源（polygon / twelvedata / alpaca / tiingo）**只从启动环境读**
+（`POLYGON_API_KEY` / `TWELVEDATA_API_KEY` / `APCA_*` / `TIINGO_API_KEY`），
+没有设置页表单、也不走工作区 `.env` —— 这是现状，不是文档漏写。
 
 ⚠️ **反过来说一条**：[07 §1](./07-trust-and-roadmap.md) 说 *"等级是插件清单里的声明，运行时由用户在插件页授予"* ——
 **这条在宿主里今天没有位子**。实测 `@deepseek-ai/dsh-package-manifest` 的 `DshManifest`
 只有 `manifestVersion` / `bundle.patch` / `client`（README 字段表）+ `engines.dsh`，
 **没有 permission / capability / credential 字段**，而且它自述 *"兼容性仅作声明"*、
 安装器**不强制检查**。所以"T2 授权"今天唯一的真实落点是
-**config 的 role + 用户在设置页填/选一个引用名这个动作本身**。
+**secret 字段 + 用户在设置页填/选一个引用名这个动作本身**。
 ⇒ 要么接受这个落点（我倾向接受：**装这个插件 = 第一次授权，填这个 key = 第二次**），
 要么按 [D-11b](./01-scope.md#d-11b) 的判据承认"插件页 T2 授权"是核心缺的位子。→ **[U-35](#u-35)**
 
@@ -284,8 +363,8 @@ readonly credentials: 'none' | 'user-provided';
 |---|---|---|
 | 静态 header / query | finnhub、polygon、stock-sdk 类 | 能 |
 | **POST body 带 token** | Tushare Pro（HTTP + token） | 旧端口不能（`getJson(url)` 连 POST 都没有，[`types.ts:42`](../../packages/dsh-invest/src/host/providers/types.ts)）；**manifest 的 `EgressPort.fetchJson` 可以**（`method` / `headers` / `body` / `binary`），`dsh-invest-provider-tushare` 就是这么接的 |
-| **HMAC 签名**（时间戳 + nonce + secret） | ccxt 的私有接口 | 不能 |
-| **socket / protobuf** | @stoqey/ib（TWS）、老虎（protobuf）、长桥 | 不能 |
+| **HMAC 签名**（时间戳 + nonce + secret） | ccxt 的私有接口 | 不能（签名知识留在 provider） |
+| **socket / protobuf** | Futu（本机 WS + 自写帧）、长桥（官方 SDK 的私有连接） | 半开：请求-应答类可走 `openWebSocket`（**只 loopback**）；编解码仍由 provider 自己写 |
 
 ⇒ **核心不可能实现"一个带好鉴权的出站"**。两个方案：
 
@@ -309,13 +388,21 @@ readonly credentials: 'none' | 'user-provided';
 
 **2026-11 落地的接缝**（取代“值由核心按工作区注入”的旧路径）：
 
-- provider 在 `execution` 切面的 `adapter` 与执行器上声明 `credentials`；
-- 默认实现 `ctx.invest.credentialStore({ scope, fields, idOf })` 把记录写进官方凭据域
-  （`<scope>/<连接或账户 id>`，payload 只有 provider 解释），字段的 `env` 作为默认值；
-- `ctx.invest.credentials` 直接暴露接缝（`resolve` / `describe` / `set` / `unset`），
-  provider 配置页用它读写全局引用；
+- provider 在 `execution` 切面的 `adapter` / 执行器上声明 `credential`
+  （`ExchangeCredentialField[]`），由 `credentialStore` 按账户/连接读写；
+- 默认实现 `ctx.invest.credentialStore({ scope, fields, idOf })` 把 `grant` 记录写进官方
+  凭据域（`<scope>/<connectionId ?? id>`，payload 只有 provider 解释），字段的 `env` 作为
+  默认值；读失败/没记录时退到该 `env` 的 `resolve`；
+- `ctx.invest.credentials` 直接暴露接缝（`resolve` / `describe` / `set` / `unset` +
+  `records`），配置卡片用它读写全局引用；解析顺序是
+  **工作区 `.env` → 启动环境 → 官方凭据域**；
 - 核心侧**没有** `.dsh/invest/credentials.json`，也不再在取数时读交易所连接密钥；
-  需要 Key 的 venue 由 provider 自己解析（FMP 已如此，长桥保留 env 兜底）。
+  `HistoryQuery.credentials` 只留给嵌入方/旧测试（类型上已标 `@deprecated`，
+  默认装配不填，[`manifest.ts:174-181`](../../packages/dsh-invest/src/shared/invest/manifest.ts#L174-L181)）。
+  需要 Key 的 venue 由 provider 自己解析：FMP / TuShare / 理杏仁 / Infoway 走
+  `credentials.resolve`（工作区 `.env` → 启动环境 → 官方凭据域），
+  Polygon / Twelve Data / Alpaca / Tiingo 只读 `process.env`，长桥保留 env 兜底；
+  Binance / CCXT 的**交易**凭据走 `credentialStore`。
 
 ### 5.5 授权 = T2 的那道闸，插件化让它更清楚
 
@@ -324,38 +411,43 @@ readonly credentials: 'none' | 'user-provided';
 
 - provider 是**独立包** ⇒ 用户**装它** = 第一次授权（不装就一格都没有，界面上是 `not-covered`）；
 - 用户**填/选引用名** = 第二次授权（不填就是 `*_CREDENTIAL_MISSING`，一条可重试的说明）；
-- 核心侧只有 `credentials: 'user-provided'` 这个**标记**，永远不碰值。
+- 核心侧只有 `requiresApiKey` 这个**标记**与一份 secret 字段投影，永远不碰值。
 
 **核心永不内建 key 源**（否则 T2 越了 [D-11](./07-trust-and-roadmap.md#d-11)）。B 类内建源应当**只要 `credentials: 'none'`**。
 
-## 6 · 现状缺口（接线断在哪，逐条）
+## 6 · 现状缺口（2026-11-27 对账）
 
 | # | 缺口 | 状态 | 归属 |
 |---|---|---|---|
-| 1 | `apply` 不 import `host/providers/**` / `host/service/**` | 库已写好、无接线 | 无待裁 |
-| 2 | **出站端口的实现**（超时 / 并发 / 响应体上限 / 重定向 / 仅 http(s) / UA） | **空** | 无待裁（**不是** [U-07](./08-engineering.md#u-07)） |
-| 3 | **出站端口的能力面**：旧 `getJson(url)` **只有 GET**，没有 POST / header 注入 / 流 / WS | **manifest 的 `EgressPort` 已解决那一半**：`fetchJson(url, { method, headers, body, binary })` 支持 POST（TuShare 走这条）。流 / WS 仍走 `stream` 切面的 `ConnectionDriver`，不经过出站端口 | 签名类仍待裁（[U-37](#u-37)） |
-| 4 | 端口是否按用途分裂（provider 只读 / 文件存储读写） | 待裁 | [U-28](./15-cache-and-architecture.md#u-28) |
-| 5 | HTTP 面的承载（`connection.fetch` + 前缀变更） | 待裁 | [U-07](./08-engineering.md#u-07) |
-| 6 | 第一个真实源 | **已落地两个**：`dsh-invest-provider-tencent-finance`（A 股/指数公开 K 线，`credentials: none`）与 `dsh-invest-provider-fmp`（美股 EOD，**需 API Key** —— 值走 §5.3 的 `credential-ref` + 每次操作解析） | [U-02](./01-scope.md#u-02) / [U-34](#u-34) |
-| 7 | **插件 venue 注册面** | `ctx.invest.provideVenues(manifest)`：catalog / history 切面随 manifest 注册，`/sources` 只投影 `{ id, timeframes, maxLimit }` | 2026-10-20 落地，见 `docs/superpowers/specs/2026-10-20-dsh-invest-provider-tencent-finance-design.md` |
+| 1 | 旧 `host/providers/**` / `host/service/**` 与 `apply` 的关系 | **已不是接入路径**：provider 全走 `ctx.invest`；这两套只剩互相引用（`service/market-data.ts` → `providers/registry.ts`），`apply` 不 import，也没有别的消费者 | 无待裁 |
+| 2 | **出站端口的实现**（超时 / 并发 / 退避 / 计量 / 代理 / 响应体上限） | **大部分已落地**：`createFetchJson` 有 10s 超时、并发闸、按端点的退避冷却、流量计量与 `feed.request` 遥测；`host/feed/proxy.ts` 做 CONNECT 隧道（只支持 `http://` 代理）。**出站读入的响应体本身仍没有上限**（dataset 侧另有一层：`DATASET_PAYLOAD_MAX_BYTES = 512 KiB` 或 provider 的 `maxBytes`，见 `host/invest/datasets/read.ts:290-310`） | 无待裁（**不是** [U-07](./08-engineering.md#u-07)） |
+| 3 | **出站端口的能力面** | **已落地**：`fetchJson(url, { method, headers, body, binary })`（POST 走 TuShare；`binary: true` 给原始 `bytes`，官方 xls/xlsx 与 GBK 页面都因此能接），另有可选 `openWebSocket(url)`（Futu / Polymarket）。流仍走 `stream` 切面的 `ConnectionDriver` | 签名类由 provider 自己拼（[U-37](#u-37)） |
+| 4 | 端口是否按用途分裂（provider 只读 / 文件存储读写） | 仍待裁；当前 provider 只用到出站面，本地文件读（`homeDir` / `user-file`）都在核心侧 | [U-28](./15-cache-and-architecture.md#u-28) |
+| 5 | HTTP 面的承载（`connection.fetch` + 前缀变更） | 本页不再跟踪：provider 用 `EgressPort` 出站，需要自己的 HTTP 面的包（Viben）直接注册 `/dsh-invest-viben/*` | [U-07](./08-engineering.md#u-07) |
+| 6 | 第一个真实源 | **已落地 26 个**（§3.0）；第一个是 `tencent-finance`（2026-10，公开 K 线 + `credentials: none`），第一个 key 源是 `fmp` | [U-02](./01-scope.md#u-02) / [U-34](#u-34) |
+| 7 | **插件注册面** | `provideVenue(s)` / `provideDataset(s)` / `provideProviderConfig` / `credentialStore` / `provideScene(Binding)` / `homeDir`（`InvestSeam`，[`runtime.ts`](../../packages/dsh-invest/src/host/invest/runtime.ts)）；`/sources` 只投影只读元数据 | 2026-10-20 起步，2026-11 扩到 dataset / 配置 / 凭据 / 场景 |
 
-> **2026-10-20 的边界**：缺口 1 的「接线」只解决了**第三方 K 线 venue**这一半。
-> `host/providers/**` 那套 `ProviderPorts` / coverage 契约仍然没有被 `apply` import；
-> 缺口 2、3、4、5 一条都没变。所以本页 §6 的「出站端口实现为空」仍然成立 ——
-> 腾讯包用的是 `HostFeed` 已有的 `fetch`，不是 `ProviderPorts`。
+> **旧文的「2026-10-20 边界」已过期**：那一版只接了第三方 K 线 venue；此后 manifest 补齐了
+> 七切面（含 lake / execution / detail / stream / quote）、dataset 与场景注册，出站端口也补齐了
+> POST / binary / WebSocket —— 所以「出站端口实现为空」这句话不再成立。
 
-## 7 · 建议的接入顺序
+## 7 · 接入顺序（已走完，保留作回放）
 
-1. **先定 [U-02](./01-scope.md#u-02) 与 [U-34](#u-34)**（第一个市场、插件粒度）—— 这两条不定，下面全是空转。
-2. **出站端口实现 + 能力面**（缺口 2、3）：超时/限量/重定向/UA/限速/熔断**在核心实施一次**，
-   并把 `getJson` 扩到"能带 header 与 POST"。（WS/socket 类源先不进第一个 provider。）
-3. **凭据只做两件事**：`credentials: 'user-provided'` 标记 + config 里的 `credential-ref` 名字字段；
-   值走宿主缝（[U-35](#u-35) / [U-36](#u-36) 裁定后落）。
-4. **第一个 provider：A 股公开端点**（B 类、`credentials: 'none'`）—— 用 `stock-sdk` 的**形状**当参照
-   （零依赖 + 可注入 transport + 自带限速/熔断/hostFallback），但不把它当契约。
-5. **第二个 provider：一个 key 源**（`credentials: 'user-provided'`）—— 目的是**证明
-   "加一个源 = 加一个包 + 用户填一个引用名"**，这正是插件化要买的那个性质。
+1. **先定 [U-02](./01-scope.md#u-02) 与 [U-34](#u-34)** —— 第一个市场与插件粒度；结论是
+   一个源一个包、A 股公开端点先行。
+2. **出站端口实现 + 能力面** —— 已落地：`fetchJson`（超时/并发/退避/计量/代理）、
+   `binary`、`openWebSocket`（只 loopback）。WS / socket 类源（Futu）因此能进。
+3. **凭据只做两件事** —— 已落地为 secret 字段 + `credentialStore` / `credentials` 接缝
+   （§5.3/§5.4）；值走工作区 `.env` / 启动环境 / 官方凭据域。
+4. **第一个 provider：A 股公开端点** —— `tencent-finance`。
+5. **第二个 provider：一个 key 源** —— `fmp`。
+
+**剩余工作**（不是顺序问题，是覆盖问题）：
+
+- 仍缺的品类见 [22 §3/§5](./22-data-coverage-roadmap.md)：宏观（社融 / PMI / 中债 / LPR）、
+  期货持仓排名、可转债身份模型、研报 PDF / 一致预期；
+- 预测市场第二家（Kalshi）仍只是计划；
+- 响应体上限（§6 缺口 2）还没做 —— 大文件类源只能靠 provider 自己截断。
 
 ## 8 · 核实方法与版本（读本文前先读这一节）
 
@@ -368,26 +460,36 @@ readonly credentials: 'none' | 'user-provided';
 
 **未核实项（诚实清单）**：
 
-1. `market-feed` 的 provider 列表与"自动降级"（仅 README）。
-2. `futu-api` 的**包身份**（npm 上的版本号与 Python 包同构，可疑）—— 未核实作者与仓库。
-3. 各 key 源的 **SDK 是否允许注入 transport**（本文多数标"未查"）——
-   这一列在真要接某个源时必须补，因为它决定闸 1。
-4. `stock-sdk` 的限速/熔断**实现质量**：我核实了**类型上有这些选项**，没读实现、没跑真网络。
+1. `market-feed` 的 provider 列表与"自动降级"（仅 README；最终没有采用它）。
+2. `futu-api` 的**包身份**（npm 上的版本号与 Python 包同构，可疑）—— 未核实作者与仓库；
+   我们最终没用它（`provider-futu` 手写最小帧，见 U-38）。
+3. 各 key 源的 **SDK 是否允许注入 transport**（§3 多数标"未查"）—— 实际接入时都绕开了
+   SDK（除 ccxt / longbridge），所以这一列不再是阻塞。
+4. `stock-sdk` 的限速/熔断**实现质量**：只核实了**类型上有这些选项**，没读实现、没跑真网络；
+   最终没有采用它。
 5. 所有"公开端点"的**当前可用性与 ToS**：本文一律不作保证 ——
    [07 §3](./07-trust-and-roadmap.md) 的立场是"它是借来的"，用之前请自行确认服务条款。
-6. 下载量为 2026-10 的**上月**快照。
+6. §3 的下载量为 2026-10 的**上月**快照，与 26 个包的当前依赖无关。
 
-**宿主侧的锚点根**：`/Applications/DSH Desktop.app/Contents/Resources/app/node_modules/@deepseek-ai/`
-（DSH `0.2.0-rc.2`）；本文引用宿主时的行号都**相对该包的 `lib/`**，跨版本复核请重新定位。
+**宿主侧的锚点**：DSH 自身的凭据域（§5.2 的行号来自 **DSH `0.2.0-rc.2`** 的
+`dsh-credentials-local/lib/index.js`）；仓库内的宿主参照是
+`references/deepseek-harness` @ `0.2.3-alpha.2`（`plugins.*` 席位与 `PluginManagerPage` 的行号
+相对它）。跨版本复核请重新定位。
 
 ## U-38 · WebSocket 出站：Futu 这类「本机网关」怎么进
+
+**状态（2026-11-27）**：**已落地**。`EgressPort.openWebSocket` 在
+[`host/feed/ws.ts`](../../packages/dsh-invest/src/host/feed/ws.ts) 实现（只 `ws://`、只 loopback、
+端口 1024–65535、连接 5s / 单帧 10s 超时），`provider-futu` 用它做请求-应答，
+Polymarket 的 `stream` 也用它订阅 CLOB（`wss://ws-subscriptions-clob.polymarket.com/ws/market`）。
+下面是当时的调研与裁定，保留作依据。
 
 **事实**（`futu-api@10.12.7208` 的 `proto/`、`main.js:11-37`、`base.js:32-33,134-160`，
 完整字段表见 `integrations/dsh-invest-provider-futu/docs/protocol.md`）：
 
 - FutuOpenD 不提供 HTTP 行情面。两条传输：**TCP 11111**（长度前缀 + `Common.PacketID` + 业务包）
   与 **WebSocket 33333**（44 字节头 + 业务包），业务协议号 `1001` 初始化、`3103` 拉 K 线。
-- 现有 `EgressPort` 只有 `fetchJson`；`stream` 切面的 `ConnectionDriver` 是**推送**通道，
+- 落地前 `EgressPort` 只有 `fetchJson`；`stream` 切面的 `ConnectionDriver` 是**推送**通道，
   不是「请求-应答」的会话式连接，套不上。
 
 **裁定**：`EgressPort` 增加**可选** `openWebSocket(url) => SocketLike`（`send` / `receive` / `close`），
@@ -399,8 +501,8 @@ readonly credentials: 'none' | 'user-provided';
 
 - 走 TCP 11111：要自己在 core 里实现 `PacketID` 封装与长度前缀，而 SDK 的 Node 侧实现是
   WebSocket 版（`futu-api` 的 `base.js` 就是 WS），TCP 的逐字节布局**没有可读参考**。
-- 引 `futu-api` / `protobufjs` 当运行期依赖：违反 provider「零 dependencies」约束，
-  且 `futu-api` 自身依赖一串包（供应链面积大）。
+- 引 `futu-api` / `protobufjs` 当运行期依赖：违背「provider 默认零依赖」的取向（例外只有
+  cnindex / longbridge / viben 三处），且 `futu-api` 自身依赖一串包（供应链面积大）。
 
 **代价**：核心多一条出站能力面（安全敏感，必须只放 localhost）；Futu 的 protobuf 编解码
 要手写最小子集，字段号只能靠 `docs/protocol.md` 里的抄录，上游改协议时只能靠测试发现。

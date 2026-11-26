@@ -5,6 +5,9 @@
 >
 > 落地规格：[`docs/superpowers/specs/2026-11-24-frontend-subscription-plane-design.md`](../superpowers/specs/2026-11-24-frontend-subscription-plane-design.md)；
 > 设计与论证（图表、harness 对照、证据清单）：[`docs/websocket/next.html`](../websocket/next.html)。
+>
+> **2026-11-27 状态**：W7 已落地，`/dsh-invest/mux` 是唯一 WS，旧 `/ws`、`/stream`、`/detail/ws` 已删（见 [29](./29-realtime-topology.md)）。
+> 本文保留下的是**决策与当时的证据**；文中指向 `host/invest/hub/stream-channel.ts`、`shared/detail-stream.ts`、`client/data-stream.ts` 的链接是旧实现的引用，那些文件已随退场删除，阅读时按“当时的实现”理解。
 
 ## 1. 背景
 
@@ -43,11 +46,10 @@
 `sub.schemaVersion`/`ack.version` 是单条 dataset 的载荷版本。
 
 **为什么**：今天的动作通道用 `ch`、行情用 `op`、详情用 `topic`（[frames.ts:35-73](../../packages/dsh-invest/src/shared/frames.ts#L35-L73)、
-[stream-channel.ts:1-21](../../packages/dsh-invest/src/host/invest/hub/stream-channel.ts#L1-L21)、
-[detail-stream.ts:22-38](../../packages/dsh-invest/src/shared/detail-stream.ts#L22-L38)）。
-三套语法今天**不能共处**：hub 收到动作帧会回 `bad-args`「未知 op」（[stream-channel.ts:469](../../packages/dsh-invest/src/host/invest/hub/stream-channel.ts#L469)），
+旧 `host/invest/hub/stream-channel.ts`、旧 `shared/detail-stream.ts`——均已在 W7 删除）。
+三套语法今天**不能共处**：hub 收到动作帧会回 `bad-args`「未知 op」（旧 `stream-channel.ts` 的 `bad-args` 分支，文件已删除），
 动作通道把 hub/detail 帧计进 `malformed`（[server.ts:443-455](../../packages/dsh-invest/src/host/channel/server.ts#L443-L455)）。
-合并前必须先统一信封。id 前缀是因为 W2 已经踩过撞号（[data-stream.ts:7-9](../../packages/dsh-invest/src/client/data-stream.ts#L7-L9)）。
+合并前必须先统一信封。id 前缀是因为 W2 已经踩过撞号（旧 `client/data-stream.ts` 的 id 前缀注释，文件已删除）。
 
 **否决**：三条 socket 直接 attach 到一条上——两两互判畸形；取三套协议的并集——`doc`/`broadcast` 无生产者。
 
@@ -58,7 +60,7 @@
 **决定**：`ready = { protocol, epoch, kinds, datasets, limits }`；dataset 带 `current`/`versions`/`schemas`/`columns`。
 
 **为什么**：今天 W1 的 `ready` 有 `paths`/`actions`/`epoch`，W2/W3 只有 `hello{sessionId}`；
-WS 上没有任何 dataset 目录（[stream-channel.ts:11-16](../../packages/dsh-invest/src/host/invest/hub/stream-channel.ts#L11-L16)）。
+WS 上没有任何 dataset 目录（旧 `stream-channel.ts` 的 `hello` 分支，文件已删除）。
 没有目录，通用组件不敢渲染没见过的数据，插件也无法在旧宿主上降级。
 
 **否决**：目录只走 HTTP——两个半会各自拼一份投影，漂移；把 schema 塞进每条 `ack`——重复传输。
@@ -251,9 +253,9 @@ watchdog**（`client/mux/transport.ts` 里既没有 `ping` 也没有"多久没�
 
 1. **字段名**：页面查询用 `ticker`（`SeriesQuery`），契约层身份用 `symbol`（`SeriesKey`）。
    端口把查询原样当 key 送到宿主 → `err(bad-args: symbol 必须是非空字符串)`。
-   旧数据面在发帧前做过 `symbol: query.ticker` 的映射（`client/data-stream.ts:413`），端口漏了。
+   旧数据面在发帧前做过 `symbol: query.ticker` 的映射（旧 `client/data-stream.ts:413`，文件已删除），端口漏了。
 2. **周期**：Vela 的周期键是 `60`，契约层 resolution 是 `60m`。旧数据面用
-   `timeframeOfVela()` 换过一次（`data-stream.ts:433`），端口也漏了 →
+   `timeframeOfVela()` 换过一次（旧 `client/data-stream.ts:433`，文件已删除），端口也漏了 →
    `err(not-covered: venue binance 的 stream 不覆盖周期 60)`。
 
 修法：`client/mux/port.ts` 的 `marketKeyOf()` 一处完成两件事（字段名 + 周期），

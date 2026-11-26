@@ -6,72 +6,119 @@
 
 ## 0 · 一个插件的最小形状
 
+只有两种真实形状（都能在仓库里找到实例），按你要做的事选。
+
+### 0.1 只供数据的 provider —— `integrations/dsh-invest-provider-sse`
+
 ```
-dsh-invest-canvas/
-├─ package.json
+dsh-invest-provider-sse/
+├─ package.json              # dsh.bundle.patch + peerDependencies: dsh-invest
+├─ cordis.patch.yml          # insert 的 id/name 都是完整包名
+├─ src/index.ts              # host 半：ctx.effect(() => ctx.invest.provideVenues([...]))
+├─ src/shared/manifest.ts    # VenueManifest（catalog / history …）
+└─ locale/ icon.svg
+```
+
+它**没有浏览器半**：目录与 K 线都经宿主的 `/dsh-invest/data/sse/*` 取。
+`package.json` 里决定"能不能装上"的几行就是（实际内容，节选）：
+
+```jsonc
+{
+  "exports": { ".": "./lib/index.js" },
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
+  "peerDependencies": { "dsh-invest": "workspace:^" }
+}
+```
+
+host 半的整份入口（`src/index.ts` 节选）：
+
+```ts
+export const name = 'dsh-invest-provider-sse';
+export const inject = ['invest'];   // provider 的全部用途就是注册，静态注入是对的
+
+export function apply(ctx: InvestHostCtx): void {
+  ctx.effect(() => ctx.invest.provideVenues(
+    sseManifests().map((manifest) => ({ ...manifest, plugin: name })),
+  ), 'sse:venues');
+}
+```
+
+### 0.2 带浏览器半的应用插件 —— `packages/dsh-invest-watchlist`
+
+```
+dsh-invest-watchlist/
+├─ package.json           # exports "." 与 "./client"；dsh.client.platform/inject
 ├─ cordis.patch.yml
-├─ src/index.ts             host 半（常常只有几行：注册自己的路由或不注册）
-└─ src/client/index.ts      client 半：inject → register
+├─ src/index.ts           # host 半：宿主动作、动态注入宿主服务
+└─ src/client/index.tsx   # client 半：ctx.inject(['invest'], …) → nav / window 注册
 ```
 
 ```jsonc
-// package.json —— 四行决定它能不能被装上
+// package.json（实际内容，节选）
 {
-  "name": "dsh-invest-canvas",
-  "exports": {
-    ".": "./lib/index.js",
-    "./client": "./lib/client.js",
-    "./client/service": { "types": "./lib/client.d.ts" }   // 只暴露类型，不暴露实现
-  },
+  "exports": { ".": "./lib/index.js", "./client": "./lib/client.js" },
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
-    "client": {
-      "platform": "web",
-      "inject": ["dsh-invest"]        // 包级到达顺序：核心的 client 必须先到
-    }
+    "client": { "platform": "web", "inject": ["dsh-invest"] }
   },
-  "peerDependencies": { "dsh-invest": "^1" },
-  "peerDependenciesMeta": { "dsh-invest": { "optional": true } }
+  "peerDependencies": { "dsh-invest": "workspace:^", "react": "^18.3.1" },
+  "peerDependenciesMeta": { "react": { "optional": true } }
 }
 ```
 
 ```ts
-// src/client/index.ts
-import { createElement } from 'react';
-import type {} from 'dsh-invest/client/service';   // 触发 ctx.invest 类型合并
-
-export const name = 'dsh-invest-canvas';
+// src/client/index.tsx（节选）
+export const name = 'dsh-invest-watchlist';
+export const inject = ['slots'];    // 静态只留"任何部署都有"的外壳核心服务
 
 export function apply(ctx: ClientCtx): void {
-  ctx.inject(['invest'], (injected) => {
-    const invest = investFaceOf(injected.get('invest'));   // 形状再证，见 §4
-    if (invest === undefined) return;                      // 核心缺席 = 什么都不做
-    if (!invest.features.includes('dataView')) return;     // 核心太老 = 少一个功能
-
-    ctx.effect(() => invest.registerWidget(KLineWidget), 'canvas: kline');
-    ctx.effect(() => invest.registerWindowType(ChartWindow), 'canvas: chart window');
+  ctx.inject(['invest'], (injected) => {              // 动态：核心可能不在
+    const invest = investOf(injected.get('invest'));  // 形状再证，见 §4
+    if (invest === undefined) return;                 // 核心缺席 = 什么都不做
+    const disposers: Array<() => void> = [];
+    if (invest.features.includes('nav')) {            // 能力探测，不比较版本号
+      disposers.push(invest.nav.register({ id: 'watchlist', order: 20, /* … */ }));
+    }
+    return () => { for (const dispose of disposers.reverse()) dispose(); };
   });
 }
 ```
 
-**三条不能省**：动态 `ctx.inject`（不是静态）、`features` 探测、`ctx.effect` 包注册。
+**三条不能省**：`features` 探测、注册挂在 disposer 上（`ctx.effect` 的返回值，或
+`ctx.inject` 回调的返回值）、**按需动态 `ctx.inject`**。静态 `inject` 只留给"任何部署都有"
+的外壳核心服务（本仓库只有 `slots`）与 provider 的 `invest`（注册是它唯一用途，
+核心不在时 pending 是正确状态而不是要降级的错误）。
 
 ## 1 · 注册面，怎么选
 
-| 你要做的 | 用哪个 | 核心帮你做什么 |
+能力清单是 `INVEST_FEATURES`（`packages/dsh-invest/src/client/invest/service.ts`）：
+**只增不减**，按 `features.includes(...)` 探测，不比较版本号。可用的面按用途分：
+
+| 你要做的 | 用哪个（能力名） | 核心帮你做什么 |
 |---|---|---|
-| 一块自己管数据的 UI（画板、笔记、iframe、实时推流图） | `registerWidget` | 只给容器、生命周期、可见性、尺寸 |
-| 一块"给我这些数据我就画"的 UI（K 线、盘口、筛选器、持仓表） | `registerDataView` | **取数、缓存、单飞、扇出、as-of 裁剪、错误态与重试** |
-| 一种可以打开很多次的窗口（图表窗口、复盘窗口） | `registerWindowType` | 窗口创建/销毁/聚焦/停靠/几何持久化 |
-| 投资 tab 里的一个一级页面（自选页、策略页……） | `ctx.invest.nav.register` | 导航组（左/底）、切页、会话与工作区透传 |
+| 投资 tab 里的一个一级页面（自选页、行情页……） | `ctx.invest.nav`（`nav`） | 导航组（左/底）、切页、会话/工作区透传；`id` 就是路径（§6.7） |
+| 整页覆盖工作台的第三层（详情、执行会话、引导） | `ctx.invest.pages`（`pages`） | 页面栈：压栈/弹栈、标题、返回 |
+| 标的详情里的页签/区块 | `ctx.invest.instrumentDetail`（`instrumentDetail` / `…Factory` / `…Template` / `…Slots` / `…Global`） | 模板、插槽、全局实例、持久化、行情端口 |
+| 一块自己管数据的 UI（画板、iframe、实时推流图） | `registerWidget`（`widget`） | 只给容器、生命周期、可见性、尺寸 |
+| 一种可以打开很多次的窗口（自选表、复盘窗口） | `registerWindowType`（`windowType`） | 窗口创建/销毁/聚焦/层叠/几何（§2.2） |
+| 一块"给我这些数据我就画"的 UI | `registerDataView`（`dataView`） | 取数、缓存、单飞、错误态与重试（§3） |
+| 图表侧的一种贡献（面板/动作/指标/画法……） | `ctx.invest.chart.*`（14 个能力名） | 把描述符编译成 Vela 的接缝（§6.5） |
+| 浏览器直连的图表 provider / 周期表 | `ctx.invest.charts`（`chartProvider`） | 只登记，不代替宿主取数（见 §7 U-12） |
+| 消费宿主推送的数据（卡片/榜单/热力图） | `ctx.invest.data`（`datasets`） | mux 上的 dataset 订阅：身份合并、轮询/推送、版本投影 |
+| 往自选表里加列/动作/详情页 | `ctx.invest.watchlist`（`watchlist`） | 数据与文件由核心持有，插件只扩展示 |
+| 插件更新检查 / 安装 | `ctx.invest.update`（`update`） | 24h 缓存、只读 peer 的权限门 |
+| 请求重新打开首次引导 | `ctx.invest.onboarding`（`onboarding`） | 全局引导状态与画像 |
+| provider 配置的自定义面板 | `ctx.invest.providerConfigPanels` | 与通用表单同一份「secret 只有掩码」视图（§6.8） |
 
-**默认应该用 `registerDataView`。** 只有当你确实要自己控制数据获取
-（推送、外部 iframe、本地计算密集）时才退到 `registerWidget`。
+**怎么选（2026-11-27 的实际用法）**：展示面优先 `nav` 页面 + `data` 订阅（行情页、首页、
+资产页都是这个形状）；需要标题栏、可多开、能层叠的独立面板用 `registerWindowType`；
+图表里的东西走 §6.5 的接缝。**`registerDataView` 能力与契约都在，但今天没有插件用它**
+（核实时 grep：只有核心自己的测试）—— 它的三态/重试契约仍是想"自带取数的 UI"最省事的一层，
+不要因为暂时没人用就各自再写一套取数。
 
-理由不是"少写代码"，是**一致性**：每个插件各自实现 loading/error/aggressive-retry
+**默认原则**：能把取数交给核心就交。每个插件各自实现 loading/error/aggressive-retry
 的结局一定是有人漏了某个分支，而漏掉的那一个会变成"永恒转圈"
 ——这正是 [`AGENTS.md`](../../AGENTS.md) 数据态约定要消灭的东西。
-把它做成契约的一部分，就没有"漏掉"这个选项。
 
 ## 2 · 描述符
 
@@ -79,73 +126,79 @@ export function apply(ctx: ClientCtx): void {
 
 ```ts
 interface DescriptorBase {
-  /** 必须带命名空间前缀：`<插件短名>:<局部 id>`，例 `canvas:kline`。 */
-  id: string;
+  /** 必须带命名空间前缀：`<插件短名>:<局部 id>`，例 `watchlist:table`。 */
+  readonly id: string;
   /** 语言跟随：写成 thunk，核心在渲染期解析。 */
-  title: string | (() => string);
-  description?: string | (() => string);
-  icon?: ReactNode | ((size: number) => ReactNode);
+  readonly title: string | (() => string);
+  readonly description?: string | (() => string);
+  readonly icon?: ReactNode | ((size: number) => ReactNode);
   /** 缺省 'session'：跟随当前会话；'global' 表示跨会话常驻（盯盘）。 */
-  scope?: 'session' | 'global';
-  /** 单调能力清单里，本描述符要求的能力；不满足则不注册。 */
-  requires?: readonly string[];
-  settings?: SettingsDeclaration;      // 声明式设置（默认值 + 落盘由核心代管）
+  readonly scope?: InvestScopeKind;
+  /** 单调能力清单里，本描述符要求的能力；不满足则注册被拒（§4 的第二道防护）。 */
+  readonly requires?: readonly string[];
 }
 ```
+
+（**没有** `settings` 字段：设置走宿主 `configForms` 的命名空间与插件自己的 store，
+见 §6.9 与 `dsh-invest-watchlist` 的 `settings.ts`。）
 
 ### 2.2 `WindowTypeDescriptor`
 
 ```ts
 interface WindowTypeDescriptor extends DescriptorBase {
-  /** true = 同类窗口只存在一个（`openWindow` 变成聚焦）。默认 false。 */
-  singleton?: boolean;
-  /** 默认几何。坐标是**浮层坐标系**（相对宿主 frame，不是视口）。 */
-  geometry?: { x?: number; y?: number; w: number; h: number };
-  /** 首选落点：'float' 浮动 | 'dock-left' | 'dock-right' | 'dock-bottom' | 'canvas'。 */
-  home?: 'float' | 'dock-left' | 'dock-right' | 'dock-bottom' | 'canvas';
-  caps?: { minW?: number; minH?: number; resizable?: boolean; closable?: boolean; pinnable?: boolean };
-  onOpen?(win: InvestWindow, scope: InvestScope): void;
-  onActivate?(win: InvestWindow, scope: InvestScope): void;
-  onClose?(win: InvestWindow, scope: InvestScope): void;
+  /** true = 同类窗口只存在一个（`openWindow` 变成聚焦）。缺省 false。 */
+  readonly singleton?: boolean;
+  /** 默认几何（部分字段，缺的走核心默认值）。坐标是**帧坐标**，不是视口。 */
+  readonly geometry?: Partial<WindowGeometry>;
+  /** 首选落点。⚠️ 当前只记在窗口快照上，**没有钉靠实现**（见 §7 U-17）。 */
+  readonly home?: 'float' | 'dock-left' | 'dock-right' | 'dock-bottom' | 'canvas';
+  readonly caps?: { minW?: number; minH?: number; resizable?: boolean; closable?: boolean; pinnable?: boolean };
+  /**
+   * 是否显示标的徽标与联动开关。缺省 `true`；日历、任务栏这类设成 `false`，
+   * 否则每一格都会挂一个毫无意义的 600519。
+   */
+  readonly instrumentAware?: boolean;
   component(props: WindowComponentProps): ReactNode;
 }
 ```
+
+（**没有** `onOpen` / `onActivate` / `onClose`：窗口生命周期只由快照驱动，
+组件用 `useSyncExternalStore` 读 `getSnapshot(scope)`。）
 
 ### 2.3 组件拿到的 props
 
 ```ts
 interface WindowComponentProps {
-  ctx: ClientCtx;
-  invest: InvestWorkbenchService;      // 服务面，不用再 get()
-  win: InvestWindow;                   // { id, type, title, geometry, meta, pinned }
-  scope: InvestScope;                  // { sessionId } 或 { global: true }
-  /** 性能门：false = 窗口不可见（最小化/被完全遮挡/非活动标签）。
-   *  组件**必须**在此刻暂停轮询与动画。 */
-  visible: boolean;
-  setTitle(title: string): void;       // 语义化小 API，不要暴露 updateWindow
+  readonly ctx: ClientCtx;
+  readonly invest: InvestWorkbenchServiceLike;   // 服务面，不用再 get()
+  readonly win: InvestWindow;   // { id, typeId, title, geometry, state, home, z, link, instrumentId, meta, visible }
+  readonly scope: InvestScope;                   // { kind: 'session' | 'global', … }
+  setTitle(title: string): void;                 // 语义化小 API，不要暴露 updateWindow
 }
 ```
 
-> `visible` 是照抄 better-sidebar 的既有约定。它不是优化建议而是**契约**：
+> **性能门在 `win.visible` 上，不是一个顶层 prop**：`false` = 窗口已最小化。
+> 组件**必须**在此刻暂停轮询与动画。它不是优化建议而是**契约**：
 > 一个 12 窗口的工作台里，只要有两个插件忽略了它，整机就会一直满载。
+> 核心刻意**不建模遮挡**（那需要完整布局几何与层序求交，是窗口管理器的实现细节）。
 
 ## 3 · 数据声明（`registerDataView`）
 
 ```ts
 interface DataViewDescriptor<T> extends DescriptorBase {
   /** 声明"我要什么"，而不是"怎么拿"。纯函数，不许有副作用。 */
-  request(state: ViewState): DataRequest;
-  /** as-of 语义：'latest' 用于盯盘，固定时间戳用于复盘/回测。 */
-  asOf?(state: ViewState): number | 'latest';
+  request(state: DataViewState): DataRequest;
+  /** as-of 语义：缺省 'latest'（盯盘）；复盘/回测给固定时间戳。 */
+  asOf?(state: DataViewState): AsOf;
   component(props: DataViewProps<T>): ReactNode;
 }
 
 interface DataViewProps<T> {
   status: 'loading' | 'ready' | 'unavailable';   // 三态与宿主 configForms 快照同形
-  data?: T;
-  error?: { code: string; message: string; retryable: boolean };
+  data?: DataResult<T>;                           // 信封：{ ok, data, asOf, stale? } / { ok:false, code, message }
+  error?: DataError;
   retry(): void;                                  // 失败自带重试入口
-  stale?: { asOf: number; fetchedAt: number };    // 陈旧要说得出来
+  stale?: { asOf: AsOf; fetchedAt: number };      // 陈旧要说得出来
   refresh(): void;
 }
 ```
@@ -154,16 +207,22 @@ interface DataViewProps<T> {
   不是巧合：整个生态的"数据态"用同一套词，界面组件才能被复用。
 - **失败了必须给 `retry()`**，而且重试按钮要跟着失败点走（[AGENTS.md](../../AGENTS.md)）。
 - `request` 是纯函数 → 核心可以据此**去重**（两个窗口要同一份数据只打一次上游）与**缓存**。
+- ⚠️ **现状（2026-11-27）**：这条面**没有插件消费者**（grep 只有核心测试）。
+  它是"自带取数的 UI"的现成契约，不是当前展示面的主流路径（主流是 §1 的
+  `nav` + `data` 订阅）。用它之前先确认你要的数据确实能表达成
+  `DataRequest`（今天只有 `series` 与 `panel` 两种 kind）。
 
 ## 4 · 版本协商与降级
 
 ```ts
-const invest = investFaceOf(injected.get('invest'));
-if (invest === undefined) return;                 // 核心没装 / 形状不符
-if (!invest.features.includes('windowGeometry')) return;  // 核心太老
+// 形状再证：每个插件自己写一份（`dsh-invest-watchlist/src/client/services.ts` 的 `investOf`），
+// 只读它真正用到的那几个成员，不把核心的整张服务面拉进来。
+const invest = investOf(injected.get('invest'));
+if (invest === undefined) return;                          // 核心没装 / 形状不符
+if (!invest.features.includes('windowGeometry')) return;   // 核心太老
 ```
 
-- **能力探测，不要比较版本号**。版本号只用于日志。
+- **能力探测，不要比较版本号**。`version` 只用于日志（`INVEST_SERVICE_VERSION`）。
 - 每个描述符还可以声明 `requires: ['dataView']`，由核心在注册时兜底拒绝——
   两层防护，因为"我探测了但忘了"是最常见的疏漏。
 - 降级的正确方向永远是**少一个功能**，而不是"整个界面不出现"，
@@ -171,53 +230,98 @@ if (!invest.features.includes('windowGeometry')) return;  // 核心太老
 
 ## 5 · 六条红线
 
-1. **不许 value-import 核心。** 只允许 `import type`。value-import 会把核心
-   的代码打进你的产物，于是**两个副本各自持有状态**（两份 store、两次 UI 注册）。
-   构建期有纯净门拦它（[02 §6](./02-repo.md) 的第五条自检）。
+1. **host 半不许 value-import 核心；浏览器半只允许 `dsh-invest/client` 的公共件。**
+   host 半 value-import 会把核心打进你的产物，于是**两个副本各自持有状态**
+   （两份 store、两次注册表）。浏览器半的 `dsh-invest/client` 在构建里是 external，
+   由模块加载器按包 id 共享，所以可以 value-import 它公开的 UI 件 ——
+   今天只有 `motion` 与 `PageHeader`（`packages/dsh-invest-home` 的
+   `discover/card-frame.tsx` / `pages/card-page.tsx` 是实际消费者）。
+   除此之外一律 `import type`，内部 store / service 仍不许拿。
+   **唯一的值例外是 `dsh-invest/identity`**（`marketKey` 等纯函数，入口无运行时依赖）；
+   构建正则对它显式放行。
 2. **不许绕过服务面直接取数**（直接 `fetch` / 读文件 / 起子进程）。
    不是为了管制，是因为绕过之后：缓存失效、as-of 失效、限速失效、
    审计失效、凭据边界失效——五个正确性问题一次全中。
-3. **用户数据必须落核心的 domain。** 自选、持仓、成交、策略配置是**跨插件共享**的；
-   你写进自己的存储，别的插件看不见，用户会得到两个互不同步的自选列表。
-   你自己插件的**私有**配置可以自己存。
+3. **用户数据走核心的文件存储与服务面，不许自己另起一套路径。**
+   自选由核心持有（`<workspace>/.dsh/invest/watchlist.json` 与全局同名文件，
+   原子写 + revision CAS + 坏文件不覆盖），插件只通过 `ctx.invest.watchlist` 加列/动作/详情页；
+   设置、图表、账户、策略、执行会话也都在核心定义的目录与 `FileStore` 纪律下
+   （[05 §8](./05-data.md#d-13)、[12](./12-user-data.md)）。
+   你写到自己发明的文件里，别的插件看不见，用户会得到两个互不同步的自选列表。
+   **唯一例外**是 provider 的配置与凭据：那本来就该由 provider 自己实现，
+   但必须经 `ctx.invest.provideProviderConfig` / `ctx.invest.credentialStore` 注册（§6.8）——
+   核心负责投影、掩码与"保存在哪一层"的口径。
 4. **id 必须带命名空间前缀**，否则两个插件撞 id 时核心只能拒绝后来者。
-5. **注册必须包在 `ctx.effect` 里**，否则 HMR 之后第二次激活会抛 `already registered`。
-6. **`visible === false` 时必须停**：暂停轮询、暂停动画、暂停定时器。
+5. **注册必须挂在 disposer 上**（`ctx.effect` 的返回值，或 `ctx.inject` 回调的返回值），
+   否则 HMR 之后第二次激活会抛 `already registered`。
+6. **窗口不可见时必须停**（`win.visible === false`，即已最小化）：
+   暂停轮询、暂停动画、暂停定时器。
 
-## 6 · 一个完整的最小插件（K 线窗口）
+## 6 · 一个完整的真实插件（自选：一级页面 + 窗口）
 
-```ts
-// dsh-invest-canvas/src/client/index.ts
-const KLine: DataViewDescriptor<Bar[]> = {
-  id: 'canvas:kline',
-  title: () => t('canvas.kline'),
-  requires: ['dataView', 'series'],
-  scope: 'session',
-  request: (state) => ({
-    kind: 'series',
-    instrument: state.params.instrumentId as InstrumentId,
-    resolution: (state.params.resolution as Resolution) ?? '1d',
-    fields: ['open', 'high', 'low', 'close', 'volume'],
-    range: state.params.range ?? { last: 250 },
-  }),
-  component: ({ status, data, error, retry, stale, invest, win }) => {
-    if (status === 'loading') return h(Spinner, { label: t('canvas.loading') });
-    if (status === 'unavailable') {
-      return h(FailureCard, { code: error?.code, message: error?.message, onRetry: retry });
-    }
-    return h(ChartCanvas, { bars: data, stale, onCrosshair: (at) => invest.emit('canvas:crosshair', { win: win.id, at }) });
-  },
-};
+`packages/dsh-invest-watchlist` 的浏览器半就是这份形状：一个 nav 页面 + 一个
+可多帧打开的窗口，注册全部挂在 `ctx.inject` 回调返回的 disposer 上。
+
+```tsx
+// dsh-invest-watchlist/src/client/index.tsx（删节）
+const WATCHLIST_NAV_ID = 'watchlist';
+const WATCHLIST_WINDOW_ID = 'watchlist:table';
+
+function WatchlistPage(props: InvestNavPageProps): ReactElement {
+  // 会话/工作区由核心的页面壳传下来；页面自己不再读 useSession。
+  const scope: InvestScope = props.sessionId === undefined
+    ? { kind: 'global', workspaceId: null, sessionId: null }
+    : { kind: 'workspace', workspaceId: null, sessionId: props.sessionId };
+  return <WatchlistSurface scope={scope} workspace={props.workspace} visible />;
+}
+
+export const name = 'dsh-invest-watchlist';
+export const inject = ['slots'];
 
 export function apply(ctx: ClientCtx): void {
   ctx.inject(['invest'], (injected) => {
-    const invest = investFaceOf(injected.get('invest'));
+    const invest = investOf(injected.get('invest'));   // 形状再证
     if (invest === undefined) return;
-    if (!invest.features.includes('dataView')) return;
-    ctx.effect(() => invest.registerDataView(KLine), 'canvas:kline');
+    const disposers: Array<() => void> = [];
+
+    if (invest.features.includes('windowType')) {
+      disposers.push(invest.registerWindowType({
+        id: WATCHLIST_WINDOW_ID,
+        title: () => t('window.title'),
+        singleton: true,
+        instrumentAware: false,          // 自选表没有"当前标的"
+        geometry: { w: 900, h: 560 },
+        component: (props: WindowComponentProps) => <WatchlistSurface
+          scope={props.scope}
+          visible={props.win.visible}    // 性能门：最小化时停轮询
+        />,
+      }));
+    }
+
+    if (invest.features.includes('nav')) {
+      disposers.push(invest.nav.register({
+        id: WATCHLIST_NAV_ID,            // 同时是页面路径
+        order: 20,
+        title: () => t('nav.title'),
+        description: () => t('nav.description'),
+        icon: (size, selected) => watchlistIcon(size, selected),
+        component: WatchlistPage,
+      }));
+    }
+
+    return () => { for (const dispose of disposers.reverse()) dispose(); };
   });
 }
 ```
+
+三件事值得注意：
+
+- **没有 `invest.emit`**。`ctx.invest` 上没有事件总线（§7 第 3 条）；跨插件协作今天只有
+  服务面：`ctx.invest.data` 订阅 dataset、`ctx.invest.watchlist` 扩展自选、`ctx.invest.report`
+  报诊断事件。
+- **页面与窗口共享同一个数据源**（`/dsh-invest/watchlist` → 核心的 watchlist 服务），
+  插件不各存一份。
+- **能力探测在注册前**，注册本身不 gate 整个 `apply`：老核心只少一个窗口/一个页面。
 
 ## 6.5 · 图表侧扩展面（`ctx.invest.chart`）
 
@@ -371,9 +475,10 @@ const off = ctx.invest.nav.register({
 - **页面的会话/工作区由宿主传入。** `InvestNavPageProps` 里的 `sessionId`/`workspace`
   已经在 tab 根解析过；页面不要再自己读 `useSession`，那条路在非 tab 挂载点上没有。
 - **顺序与显隐是用户偏好，插件只给默认值。** 长按导航按钮打开自定义弹窗，用户可
-  勾选显隐、拖拽排序；整份偏好存在浏览器 `localStorage`（键 `dsh-invest:nav:v1`，
-  与图表布局同层，见 [13 §1.1](./13-layout-state.md)）。`order` 只决定「用户没改过时」
-  的顺序；新页面默认显示并追加在已保存项之后。
+  勾选显隐、拖拽排序；整份偏好存在浏览器 `localStorage`（键 `dsh-invest:nav:v1`）。
+  `order` 只决定「用户没改过时」的顺序；新页面默认显示并追加在已保存项之后。
+  ⚠️ 窗口/页面布局本身**还没有**落盘（[13](./13-layout-state.md) 是设计稿），
+  导航偏好是今天唯一被持久化的那份 UI 编排状态。
 
 布局：面板宽（>720px）时导航固定在左上角、竖排、图标在上文字在下；窄面板或矮面板
 （手机横屏）翻成底部横排、每项均分宽度。判据跟随**面板自身尺寸**（`ResizeObserver`
@@ -446,24 +551,31 @@ const executor: TradingExecutor = {
 拿不到 `ctx.logger` 时留一个 console 后备即可：
 
 ```ts
-const named = typeof ctx.logger === 'function' ? ctx.logger('dsh-invest-canvas') : undefined;
-const warn = (message: string) => named ? named.warn(message) : console.warn(`[dsh-invest-canvas] ${message}`);
+const named = typeof ctx.logger === 'function' ? ctx.logger('dsh-invest-watchlist') : undefined;
+const warn = (message: string) => named ? named.warn(message) : console.warn(`[dsh-invest-watchlist] ${message}`);
 ```
 
 事件名用 `<subsystem>.<verb>`，属性只放**低基数标量**（`ok` / `code` / `ms` /
 `venue` / `bytes`）：不要放标的代码、账户 id、金额、凭据。落盘、脱敏、保留与
 OTLP 开关见 [`20-observability.md`](./20-observability.md)。
 
-## 7 · 待你裁决
+## 7 · 裁决与现状
 
 1. <a id="u-12"></a>**子插件是否必须走核心取数**（红线 2）。**已裁决（2026-11-05）：是，走宿主契约（方案 A）。**
-   允许自己 fetch 的代价（缓存/限速/审计失效）仍然成立，所以**不恢复浏览器直连**：
-   `ctx.invest.charts.register` 的 `create` 保持无消费者（它只剩周期表与 id 发现）。
-   图表需要的时区/时段/日历/能力/图标改由宿主 `Venue` 契约与 `/data/:venue/calendar` 提供，
+   允许自己 fetch 的代价（缓存/限速/审计失效）仍然成立。⚠️ **但代码里留了一条出口**：
+   `ctx.invest.charts.register` 的 `create` 仍是**可选**字段，且一旦给了就**优先于**宿主适配器
+   （`client/chart/vela-controller.ts` 的 `providerFactoryOf`、`client/detail-bars.ts` 的
+   `detailProviderOf`）。核实时点**没有任何现存 provider 注册 `create`**（ccxt / longbridge
+   只登记 `timeframes`），所以默认路径确实是宿主取数 —— 但"不恢复浏览器直连"是**结论与默认值**，
+   不是代码里的硬门。要真正封死，得把 `create` 从注册面删掉或加构建期禁令。
+   图表需要的时区/时段/日历/能力/图标由宿主 `Venue` 契约与 `/data/:venue/calendar` 提供，
    见 [17 §4.1](./17-data-source-plugins.md#41-时钟开市日历能力与图标2026-11-05)。
    代价：每个源要自己声明时钟；没声明的保持 24x7。
 2. <a id="u-17"></a>**窗口类型的落点是否可被用户改**（`home` 是建议还是强制）。
-   我建议是**建议**：用户可以把它拖到任意停靠位，插件只给默认。
-3. **跨插件通信**（示例里的 `invest.emit`）。要不要开放一个事件总线？
-   我倾向**开放但受限**：只允许 `<插件短名>:<事件名>` 命名，且必须是广播（无返回值），
-   避免插件之间形成隐藏的强耦合。若你希望插件完全隔离，这一条可以砍掉。
+   **按"建议"实现了**：`home` 只写进窗口快照，核心没有钉靠/拖动落点实现，
+   窗口一律由浮层承载（`client/invest/window-layer.tsx`）。所以今天它连"强制"都算不上，
+   只是一个待用的字段。
+3. **跨插件通信**：**未裁决，也未实现**。`ctx.invest` 上没有 `emit`，没有事件总线。
+   今天可用的协作面只有服务面：`ctx.invest.data`（dataset 订阅）、`ctx.invest.watchlist`
+   （自选扩展）、`ctx.invest.report`（诊断事件）、以及宿主自己的 `ctx` 服务。
+   要做插件间广播，先在这条上落一个裁决与命名/回执规则，再动代码。

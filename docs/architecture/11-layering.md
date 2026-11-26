@@ -2,7 +2,9 @@
 
 > 这一篇是**修正稿**：它推翻了 [01](./01-scope.md) 里那张生命周期图与
 > [07](./07-trust-and-roadmap.md) 里 M6/M7 的并列关系。
-> 冲突时**以本篇为准**，另两篇已按它改写。
+> **2026-11 再修正**：回测与交易执行已经落进核心 host，不再有
+> `dsh-invest-backtest` / `dsh-invest-ai-trader` 两个包。
+> 冲突时**以本篇为准**。
 
 <a id="d-12"></a><a id="d-14"></a>
 ## 1 · 生命周期是**三段**，不是四段
@@ -12,14 +14,15 @@
 ```
 
 **回测 / Paper trading（模拟仓）/ online trading（实盘）都在交易环节里** ——
-它们不是阶段，是**同一件事的三种执行方式**。**AI 交易引擎也在交易环节里**。
+它们不是阶段，是**同一件事的三种执行方式**。**AI 交易引擎也在交易环节里**，
+但它今天没有一个叫 `dsh-invest-ai-trader` 的包（§3、§5）。
 
 [01](./01-scope.md) 之前的画法是错的，错在两点：
 
 | 错的画法 | 为什么错 |
 |---|---|
 | 把「回测/模拟」画成横切、有一个箭头回到「发现」 | 暗示"回测是一种跨阶段的元活动"。实际上它就是交易的一种跑法 —— 跑历史数据而已 |
-| 把「AI 交易引擎」与「回测」并列挂在末梢 | 暗示两者是同一层的兄弟。实际上 **AI 引擎建在回测引擎之上**，是下一级 |
+| 把「AI 交易引擎」与「回测」并列挂在末梢 | 暗示两者是同一层的兄弟。实际上 AI 引擎只该做**生成**（§5），验证与执行都复用核心 —— 它不构成回测的下一级，也不该有自己的评估/执行实现 |
 
 ## 2 · 交易环节的内部结构：**一套策略 × 三种执行器**
 
@@ -33,7 +36,7 @@
         └───────────────────────┬──────────────────────┘
                                 │ 订单意图（同样的形状）
         ┌───────────────────────┴──────────────────────┐
-        │  执行器 Executor（三种实现，同一契约）           │
+        │  执行器 Executor（三种跑法；契约见 §2）           │
         │  · backtest  历史数据撮合                       │
         │  · paper     实时行情 + 虚拟账本                │
         │  · live      真实券商（T3 信任，见 07）          │
@@ -58,8 +61,11 @@
 **三个不同的东西**，而"回测过了所以模拟盘也差不多"这个推论就彻底失去依据 ——
 那是整个交易环节唯一能让用户建立信任的东西。
 
-推论：**执行器契约由交易环节提供，且只提供一次**。三种执行是同一契约的三个实现，
-不是三套代码。回测撮合的那些现实约束（T+1 次日开盘成交、涨跌停不可成交、整手、
+推论：**执行器契约由交易环节（今天就是核心）提供，且只提供一次**。
+**目标**是同一契约的三个实现；**今天的实现分成两个形状**：实时侧
+`TradingExecutor`（`paper` / `testnet` / `live`，`host/trading/executors.ts`）与历史侧
+`BacktestEngine`（`shared/backtest/engines.ts`）。策略模型、`ExecutorSession` 与账本共用，
+不共用的是撮合。回测撮合的那些现实约束（T+1 次日开盘成交、涨跌停不可成交、整手、
 佣金印花税）属于 **backtest 执行器**，不属于策略。
 
 ### 2.1 实盘比回测多出来的**一个状态**：结果未知
@@ -94,7 +100,6 @@
 一个只有 `submitted / filled / rejected` 三态的账本，在实盘上会给出**错误的确定感** ——
 而在这个领域里，错误的确定感比明确的"不知道"危险得多。
 
-
 **2026-10 本地复核（v2.0.0rc7）后的三处更正**：
 
 1. **「结果未知」在 v2 里已有原生实现，形状比我们从文档推的更完整 —— 照抄它。** 三段式：
@@ -123,77 +128,96 @@
    `DataActorConfig` 只有三个字段（`crates/common/src/actor/data_actor.rs:124-131`）——
    **策略依然不知道自己在哪种执行环境里**。
 
+**2026-11 落地（本条不再是"待做"）**：`unknown` 已是 `OrderStatusView` 的一等取值
+（[`shared/trading/types.ts`](../../packages/dsh-invest/src/shared/trading/types.ts)）；
+对账有 `reconcile.list` / `session.reconcile` 与 `reconcile-policy`
+（[`host/trading/`](../../packages/dsh-invest/src/host/trading/)）；发单前的 journal 屏障由
+`FileStore` 的 fsync + 原子替换保证（`host/trading/journal.ts`）。nautilus 的复盘只留作反面教材，
+不再是我们的空白。
+
 <a id="d-05"></a>
-## 3 · 插件层级是**三级**
+## 3 · 插件层级：**核心 + 平级插件**（旧的「三级」已收进核心）
 
 ```
 DSH 宿主（harness）
-└─ packages/dsh-invest ················ 核心：数据基础架构 + 窗口管理器
-   ├─ dsh-invest-canvas ··············· 第一级
-   ├─ dsh-invest-board ················ 第一级
-   ├─ dsh-invest-dashboard ············ 第一级
-   └─ dsh-invest-backtest ············· 第一级：交易环节的地基
-        └─ dsh-invest-ai-trader ······· 第二级：**建在回测引擎之上**
+└─ packages/dsh-invest ················ 核心：注册面 + 取数 + 交易/回测 + 窗口管理器
+   ├─ 应用子插件 ······················ packages/dsh-invest-{home,market,watchlist,asset,pine,executor-context}
+   └─ 数据源插件 ······················ integrations/dsh-invest-provider-*（26 个）
 ```
 
-四条规则：
+**2026-11 的事实**：原设计的「核心 → 回测引擎 → AI 交易引擎」三级**没有落成包**。
+回测是核心 [`host/backtest`](../../packages/dsh-invest/src/host/backtest/) 的 host 动作
+（`backtest.run` / `backtest.engines` / `backtest.estimate`），交易执行在
+[`host/trading`](../../packages/dsh-invest/src/host/trading/)（核心内置通用 `paper`；
+provider 可注册自己的 `paper` / `testnet` / `live`，如 Binance 的 venue 专属 paper），AI 策略生成没有独立包 ——
+所以今天**只有两层**：核心，与它的平级插件。
+执行器内核（`packages/{core,session,client,api}/` 下 16 个 private 包）**不是第三级**：
+它们被核心直接 import，与核心同一次构建、同一个进程。
 
-1. **每一级都可以暴露服务面。** 一个插件既是消费者也可以是提供者 ——
-   `dsh-invest` 对子插件暴露 `ctx.invest`，`dsh-invest-backtest` 对下一级暴露
-   `ctx.backtest`。这在 [06](./06-plugin-contract.md) 里写成一条通则。
-2. **下一级不 import 上一级的实现**，只 `import type` + 动态 `ctx.inject`。
-   红线不变，只是现在它约束的是**每一对相邻级别**。
-3. **层级由两样东西共同表达**：`dsh.client.inject`（**包级到达顺序**）保证
-   上一级的浏览器半先到；动态 `ctx.inject(['backtest'], cb)`（**服务可用性**）
-   保证 activate 时服务在位。两者不是一回事，也互相替代不了。
-4. **同一级之间不许横向依赖。** 核心不知道 `backtest` 存在，`backtest` 不知道
-   `ai-trader` 存在 —— 这是 [02 §3 铁律 2](./02-repo.md)（"核心永不 import 子插件"）
-   往下的推广。
+四条规则仍然成立，只是作用对象从「相邻级别」变成「核心与插件」：
+
+1. **核心暴露服务面。** `ctx.invest` 是注册面（venue / dataset / scene / providerConfig /
+   credentials）；消费面是 `ctx.investMarket` 等窄面。应用子插件也可以暴露自己的服务面
+   （如 `ctx.investWatchlists`），但**目前没有下一级插件消费它**。
+2. **插件不 import 核心的实现**：host 半只 `import type`；浏览器半可以 value-import
+   `dsh-invest/client` 的公共件（`motion` / `PageHeader`）。构建期由各包的 `CORE_IMPORT`
+   检查与核心 marker 检查守（[02 §3](./02-repo.md)）。
+3. **层级由两样东西共同表达**：`dsh.client.inject`（**包级到达顺序**）保证核心的浏览器半先到；
+   动态 `ctx.inject(['invest'], cb)`（**服务可用性**）保证 activate 时服务在位。
+   两者不是一回事，也互相替代不了。
+4. **同层之间不许横向依赖。** 核心不知道 `home` / `watchlist` / 任何 provider 存在；
+   两个插件之间也不许互相值依赖 —— 这是 [02 §3 铁律 2](./02-repo.md)（"核心永不 import 插件"）
+   的直接应用。
 
 ## 4 · 每一层提供什么
 
 | 层 | host 服务面 | client 服务面 | 依赖 |
 |---|---|---|---|
-| **核心** `dsh-invest` | `ctx.invest`：`series` / `panel` / `events`、provider 注册、存储三态 | `ctx.invest`：窗口类型 / widget / 数据视图 的注册表 + 工作空间 | DSH 宿主 |
-| **回测引擎** `dsh-invest-backtest` | `ctx.backtest`：策略注册、**跑一次**、结果查询、评估指标 | `ctx.backtest`：结果视图注册、"在画布上开一个回测窗口" | 核心 |
-| **AI 交易引擎** `dsh-invest-ai-trader` | 提议 / 授权 / 执行（T3） | 提议与授权的界面 | **核心 + 回测引擎** |
+| **核心** `dsh-invest` | **注册面** `ctx.invest`：`provideVenue(s)` / `venues` / `features` / `credentialStore` / `provideProviderConfig` / `providerConfigs` / `credentials` / `provideDataset(s)` / `datasets` / `provideScene` / `provideSceneBinding` / `scenes` / `homeDir`。**窄面**：`ctx.investMarket` / `investActions` / `investRiskRules` / `investBacktestEngines` / `investIndicatorEngines` / `investWatchlists` / `investTelemetry`。取数：`host/invest/router` → `host/feed`（`host/lake` 的 Parquet 与 `bars.sqlite` 滚动缓存在它里面）。交易与回测：`host/trading`、`host/backtest` | `ctx.invest`：窗口类型 / widget / 数据视图 / `nav` 一级页面 / `pages` 页面栈 / 标的详情 / `charts` + `chart` 接缝 / `data` / `quotes` / `watchlist` / `update`；外壳：右栏 tab + 左栏面板 + `shell.overlay` | DSH 宿主 |
+| **应用子插件**（6） | 通常很薄：注册自己的 provider 配置、动作与少量 host 逻辑；数据一律走核心 | 注册一级页面 / 窗口类型 / 图表贡献 / 详情 tab / 执行会话页签 | 核心（peer）+ 宿主 |
+| **数据源插件**（26） | 注册 venue manifest（七切面 `catalog` / `history` / `snapshot` / `stream` / `lake` / `execution` / `detail`，另有 `quote`）、dataset、scene binding、providerConfig 与凭据 | 部分带 client 半：图表 provider、executor UI 卡片 | 核心（peer）+ 宿主 |
+| **执行器内核包组** | **不是 cordis 插件**：executor / clock / loop / session / persistence / projection / title / api / bridge | session-ui / action-ui / ticket / ui / ui-primitives | 被核心直接 import |
 
-**回测引擎是"交易环节的地基"**，所以它必须提供、且只提供一次这些东西：
+**回测与交易执行在核心**，所以「交易环节的地基」这五条都落在核心（前四条已落地，第五条仍是目标）：
 
-- **策略契约**（`StrategyDescriptor`）—— 上面那个 `decide` 的形状；
-- **执行器契约**（`Executor`）—— 三种实现共用；`backtest` 实现由它自带，
-  `paper` / `live` 可以由它自带或由更靠下的插件提供（见 §8 待裁决）；
-- **账本与净值**（成交 → 持仓 → 净值，持仓是派生物）；
-- **评估指标**，含防过拟合三件套（DSR / PBO / Walk-Forward）；
-- **结果的可比性保证**：同一策略在三种执行器下的输出**结构相同** ——
-  这是"回测结果能拿来和模拟盘比较"的前提。
+- **策略契约** —— 策略是**文件**：`strategies/<slug>/strategy.md` + `signal.pine` / `signal.json`
+  （`host/trading/strategy-document.ts`、`signal-script.ts`）；
+- **执行器契约** —— 实时侧 `TradingExecutor`（`host/trading/executors.ts`，`paper` / `testnet` /
+  `live`）；历史侧 `BacktestEngine`（`shared/backtest/engines.ts`，`backtest`）；
+- **账本与净值** —— `order-ledger` / `position-ledger` / `fill-replay`（持仓是派生物）；
+- **评估指标** —— `host/backtest` 的收益 / 回撤 / 夏普 + `ctx.investBacktestEngines` 的引擎注册面；
+- **结果的可比性（目标，尚未统一）** —— 同一策略在回测 / 模拟 / 实盘下的输出应当能横向比较；
+  今天三份产物各读各的（`ExecutorSession` + journal + 回测的 `result.json`），**结构还未统一**。
 
-> **详细规格见 [14](./14-backtest.md)**：上面这五条各自怎么落地（防前视的 as-of 论证、
-> 最小组件清单、12 个注册面的冲突语义与 disposer、照 `ctx.jobs` 的运行生命周期、
-> 结果记录与按工作区分区、验收清单）都写在那一篇。
+> **详细规格见 [14](./14-backtest.md)**：上面几条各自怎么落地（防前视的 as-of 论证、
+> 最小组件清单、注册面的冲突语义与 disposer、照 `ctx.jobs` 的运行生命周期、
+> 结果记录与按工作区分区、验收清单）都写在那一篇；**实现位置**以本篇 §3 为准（核心 host）。
 
-## 5 · 为什么 AI 交易引擎**必须**是第二级
+## 5 · 为什么策略生成（AI 交易引擎）只该做「生成」
 
 用户的这句话是这一篇的起点：**「AI 交易引擎是建立在回测引擎之上的新插件」**。
-顺着它推，三条依赖都是硬的：
+2026-11 的现状是：回测与执行器都在核心，**AI 策略生成没有包**。若要做，它仍然只该做一件事：
+*AI 怎么产生与改进策略*（搜索、生成、按回测结果迭代），其余全部复用。
 
-| AI 引擎要做的事 | 它必须依赖谁 | 自己实现会怎样 |
+| 它要做的事 | 该依赖谁 | 自己实现会怎样 |
 |---|---|---|
-| **验证**它生成的策略 | 回测引擎的评估 | 自己再实现一遍 DSR/PBO/Walk-Forward —— 那是最容易做错、也最不该有第二份实现的东西 |
-| **执行**它批准的意图 | 执行器（回测/模拟/实盘三选一） | 自己造一套撮合规则 ⇒ 与回测结果不可比，整个"先回测再上实盘"的链条断掉 |
-| **取数** | 核心的数据面 | 绕过服务面直连数据源 ⇒ 缓存/限速/as-of/审计五个正确性一起失效（[06 §5 红线 2](./06-plugin-contract.md)） |
+| **验证**它生成的策略 | 核心的 `backtest.run` / `investBacktestEngines` | 自己再实现一遍评估 —— 那是最容易做错、也最不该有第二份实现的东西 |
+| **执行**它批准的意图 | 核心的执行器（`paper` / `testnet` / `live` 三选一） | 自己造一套撮合规则 ⇒ 与回测结果不可比，整个"先回测再上实盘"的链条断掉 |
+| **取数** | 核心的注册面 / 取数（venue manifest、湖、缓存） | 绕过服务面直连数据源 ⇒ 缓存/限速/as-of/审计五个正确性一起失效（[06 §5 红线 2](./06-plugin-contract.md)） |
 
-所以 AI 引擎自己**只该做一件事**：*AI 怎么产生与改进策略*（搜索、生成、按回测结果迭代）。
-其余全部复用。这条约束同时解释了为什么 M7 不能和 M6 并行 —— 见 §7。
+策略的载体是**数据**（`strategy.md` + `signal.pine` / `signal.json`），所以 AI 生成的是
+**文件**，不需要新插件（[U-19](#u-19) 已按这个方向落地）。这条约束同时解释了 §7 的路线图：
+先有可信的回测与执行，策略生成才有比较的基准。
 
 ## 6 · 窗口管理器怎么看这三段
 
 窗口管理器**不关心**生命周期分段（[04](./04-window-manager.md) 只管容器）。
-变的是"投资"面板里的分段与交易面板内部的模式：
+它看到的是"投资工作台"的一级页面与交易面板内部的模式：
 
 ```
-投资
-├─ 研究
+投资工作台
+├─ 首页 / 行情 / 自选 / 资产   ← 应用子插件注册的一级页面
+├─ 图表 / 策略                ← 核心注册
 └─ 交易
    ├─ 回测      ← 策略 + 历史 + backtest 执行器 + 评估
    ├─ 模拟盘    ← 策略 + 实时 + paper 执行器
@@ -204,17 +228,16 @@ DSH 宿主（harness）
 差别只在于"执行器是哪一个"与"现在有没有真实风险"。这不是美学要求：
 界面长得一样，用户才会相信"这三者是同一件事的三种跑法"。
 
-## 7 · 对路线图的影响
+## 7 · 对路线图的影响（2026-11）
 
-[07](./07-trust-and-roadmap.md) 的 M6/M7 原来是并列的两格，现在被层级钉死成**串行**：
+- **回测不再是待做的插件里程碑**：它是核心已有的 host 能力
+  （`host/backtest` + `ctx.investBacktestEngines`），随核心发版。
+- **AI 策略生成仍未实现**。它的验收仍是两条：只用核心服务面（`backtest.*` + 策略文件 +
+  执行器），且**不 import 核心实现**（构建期纯度门 + 类型检查双重守）。
+- **顺序仍然成立**：先有可信的回测与执行，策略生成才有比较的基准。这与 07 的 M6 / M7 是同一件事的两面。
 
-- **M6（回测引擎）必须先做，并且必须暴露 `ctx.backtest`** —— 它不只是"一个子插件"，
-  它是第二级的地基。所以它的验收里要多一条：**下一级能只用服务面写出一个最小 AI 引擎**
-  （哪怕只是"调用回测、读结果、给一个建议"）。
-- **M7（AI 交易引擎）依赖 M6 完成**，且它的验收里要多一条：
-  **它不 import 回测引擎的任何实现**（构建期纯度门 + 类型检查双重守）。
-
-## 8 · 待你裁决
+<a id="u-18"></a><a id="u-19"></a>
+## 8 · 已裁决（2026-11）
 
 1. ~~**「复盘」去哪了。**~~ ✅ **已裁定并落地（2026-10）：彻底删掉「复盘」作为阶段。**
    你给的判断是：它太宽泛、没有具体工作流，只是一个名字，**属于用户自己的任务类型**，
@@ -225,15 +248,16 @@ DSH 宿主（harness）
    `/dsh-invest/stages` 回三段，界面渲染三段，构建期 marker 与 6 处断言同步改完。
    记在 [D-14](#d-14)。归因记录这类产出物将来由复盘类的**窗口/插件**承载。
 
-2. <a id="u-18"></a>**`paper` 与 `live` 执行器由谁实现。** 三个选项：
-   (a) 全部由回测引擎自带 —— 简单，但回测引擎会变成"整个交易层"，
-       与"它是交易环节的地基"这个定位冲突；
-   (b) 回测引擎带 `backtest` + `paper`，`live` 由独立的 broker 适配插件提供 ——
-       我倾向这个（`live` 是唯一涉及 T3 与凭据的东西，它本来就该单独授权与单独审计）；
-   (c) 三个都拆成独立插件，回测引擎只提供契约 —— 最干净但最重，
-       而且"契约"没有实现就无法验证。
+2. **`paper` 与 `live` 执行器由谁实现** —— ✅ **已落地，取 (b) 的变体**：
+   **核心内置通用的 `paper` 执行器**与 `backtest` 会话（`host/trading`、`host/backtest`）；
+   provider 通过 `execution` 切面注册自己的执行器 —— 既包括 `testnet` / `live`
+   （长桥、Binance），也包括 **venue 专属的 `paper`**（Binance 的 spot / usdm / coinm）。
+   与选项 (b) 的差别只有一处：承载通用 `backtest` + `paper` 的不是"回测引擎插件"，而是核心 host。
+   证据：[`host/trading/executors.ts`](../../packages/dsh-invest/src/host/trading/executors.ts)
+   的模块注释（"核心只内置 paper；testnet/live 由插件注册"）。
 
-3. <a id="u-19"></a>**策略的载体是什么。** `decide(context) → OrderIntent[]` 是**代码**（子插件注册的策略），
-   还是**数据**（用户在界面上配的规则，例如均线交叉 + 参数）？
-   我建议**两者都要，但先做数据**：数据形态的策略能被非程序员使用、能被 AI 生成、
-   能被序列化进回测记录；代码形态的策略（子插件）是它的超集。
+3. **策略的载体是什么** —— ✅ **方向已落地：先数据，代码形态未做**。
+   数据形态是 `strategies/<slug>/strategy.md`（给人和 agent 读的策略正文）+
+   `signal.pine` / `signal.json`（可执行信号脚本，由 `investIndicatorEngines` 执行），
+   位置在 [`host/trading/`](../../packages/dsh-invest/src/host/trading/)。代码形态的策略
+   （子插件注册 `decide()`）仍是超集，**没有实现**；AI 生成落在数据形态上。

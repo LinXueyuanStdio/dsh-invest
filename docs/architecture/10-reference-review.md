@@ -11,8 +11,8 @@
 |---|---|---|---|
 | [`references/OpenTerminal`](../../references/OpenTerminal) | 5.6k 行 TS | ✅ 已评审 | **窗口管理器的最小正确内核**，直接采用 |
 | [`references/stock-research-system`](../../references/stock-research-system) | 65k 行 TS | ✅ 已评审 | 本仓最有价值的领域参考；引用/证据模型与量化诚实性三件套直接采用 |
-| [`references/dsh-quant`](../../references/dsh-quant) | — | ⏳ 评审中 | 用户指出的重点：**它的划分不合适**，需先拿证据再给调整方案 |
-| [`references/nautilus_trader`](../../references/nautilus_trader) | — | ⛔ **不可用** | 见 §4：一次中断的克隆，工作树为空 |
+| [`references/dsh-quant`](../../references/dsh-quant) | — | ✅ 已评审 | §3：**它的划分不合适**（按团队代号分目录）；抄契约与 OMS/风控内核，重做数据层与视图协议 |
+| [`references/nautilus_trader`](../../references/nautilus_trader) | — | ✅ 已评审 | 见 §4：分层与「一套策略 × 三种执行」的实证；后续复核按 v2.0.0rc7 / crate 0.66.0（[15 §0.1](./15-cache-and-architecture.md)） |
 | [`references/dsh-mnemon`](../../references/dsh-mnemon) | 插件族（核心 + 18 个组件包） | ✅ 已评审（只评插件页） | **插件页 = 配置台**：`meta.detail`、bundle/row 配置槽、逐行状态+齿轮+开关、开关先算连带；本仓的**无卡片**插件页/管理面设计见 [24](./24-workbench-plugin-page.md) |
 
 ## 1 · OpenTerminal：窗口管理器的最小正确内核
@@ -308,6 +308,11 @@ interface Evidence {
 
 **必须重做（也就是我们正在做的）**
 
+> ⚠️ **2026-11-27 注**：下表"我们的对应物"列写于设计期，部分名字已被现行实现取代
+> （`CoverageCell` / `ProviderDescriptor` 未接线，`registerDataView` 无消费者，
+> 双时间存储未落地）。现行落点以 [05](./05-data.md) / [06](./06-plugin-contract.md) /
+> [11](./11-layering.md) 为准。
+
 | 它缺的 | 我们的对应物 |
 |---|---|
 | `Instrument` / `Listing` 分离 | [05 §2](./05-data.md) 的标识模型（"全篇最不可返工的一节"） |
@@ -329,6 +334,9 @@ data / oms / trading 切分被排除在构建、发布与 CI 之外。
 
 
 ## 4 · nautilus_trader：分层与「一套策略 × 三种执行」的实证
+
+> **2026-11-27 状态**：本地 checkout 已可用；§4.0 里"克隆进行中 / 只有 `.git`"是当时的读取条件。
+> 后续复核统一按 **v2.0.0rc7（crate 0.66.0）**，行号证据见 [11 §2.1](./11-layering.md) 与 [15](./15-cache-and-architecture.md)。
 
 ### 4.0 读取说明（重要）
 

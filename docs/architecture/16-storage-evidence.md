@@ -1,4 +1,4 @@
-# 16 · 存储证据与决策（汇总中）
+# 16 · 存储证据与决策（已完成）
 
 > **状态：4 份调研全部完成；裁决已写入 [15 §8](./15-cache-and-architecture.md)。** 本文先**只记证据**，不写"我们的结论"——
 > 上一轮的教训是：我先编了一套"四类数据"的分类，再去找依据。这次反过来。
@@ -80,8 +80,9 @@
 5. "异步入队 + 有界 channel + halt" —— 前提是**自有后台 writer 线程/全局 runtime**；宿主给的是**共享 event loop**。
 6. "Parquet 区间 disjoint" —— 前提是**单一写者追加**；若我们的 provider 会并发/乱序回补，必须显式选：串行化写入，或接受"扩名字"式近似。
 
-## 4 · 待补（等第 3、4 份调研）
+## 4 · 已结清（2026-11-27）
 
-- nautilus：Cache/后端/event store/Parquet catalog 的**决策表**与**它为什么这么选**。
-- harness：`~/.dsh` 布局、`projectKey(cwd)`（**路径 → 安全目录名**的现成做法）、原子写、**往项目目录写东西时怎么防 git 污染**。
-- 然后才是**我们自己的存储决策表**：每一行要么指到上面某个参照项目的行号，要么明确标「**我们的选择、无先例**」。
+四份调研（nautilus / dsh-git / better-sidebar / stock-research-system）都已收在本文件与
+[15](./15-cache-and-architecture.md)；harness 的 `~/.dsh` 布局、原子写与路径围栏已由
+[15](./15-cache-and-architecture.md) 与 [12](./12-user-data.md) 吸收。本文不再维护“待补”清单——
+实现层面的决定以 [15 §8](./15-cache-and-architecture.md) 与代码为准。

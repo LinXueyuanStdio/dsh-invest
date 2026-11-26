@@ -2,8 +2,15 @@
 
 > 这是核心的**主要部分**。窗口管理器决定"看得见什么"，数据层决定"能不能相信它"。
 > 投资软件里，界面的错误是可忍的，数据的错误是不可逆的。
+>
+> **核实时点 2026-11-27**：文中标"目标/设计"的段落是尚未落地的设计；
+> 标"现行/已落地"的段落逐条对过代码（路径见各节）。
 
-## 1 · 五层，依赖严格向下的
+## 1 · 分层：目标五层，当前五块
+
+> 核实时点 **2026-11-27**。本节先写目标（设计），再写当前实现（代码）。
+
+### 1.1 目标（设计稿）
 
 ```
       子插件 / 界面 / agent / 用户脚本
@@ -25,6 +32,27 @@
 服务层不知道数据存在哪（内存 / 段文件 / 远端）。这条是"BC 两条数据源并存"能成立的唯一原因：
 数据源是采集层的**插件**，不是贯穿全栈的条件分支。
 
+### 1.2 当前实现（2026-11-27）
+
+上图的 ③④ 两层（归一化、双时间存储）**没有**按那个形状落地，⑤ 也只有骨架。
+真正在跑的是下面这几块，各有自己的落点：
+
+| 块 | 现在是什么 | 代码 |
+|---|---|---|
+| **契约层** | `shared/invest/` 的 venue manifest（七切面 + `quote`）+ dataset + scene；纯类型与纯函数，双半共享 | `src/shared/invest/{manifest,dataset,scene,identity,stream,timeframe,validation}.ts` |
+| **注册运行时** | `ctx.invest`（`InvestSeam`）：venue / dataset / scene 三张表；一次注册是一个事务（整批校验、投影，再一次性提交） | `src/host/invest/runtime.ts` |
+| **选源** | Router：目录选源 + 场景仲裁（`bars:history[:<market>]`）；单飞与命中计数只在这里 | `src/host/invest/router.ts`、`bars-selection.ts`、`src/host/invest/scenes/` |
+| **取数/出站** | HostFeed：校验 → LRU → 单飞 → 上游 → 解析 → 缓存；出站经代理与并发闸 | `src/host/feed/` |
+| **长连接** | **唯一** WebSocket `/dsh-invest/mux`；行情/私有/dataset/detail/执行/报价都是它的 kind | `src/host/mux/`（`server.ts`、`broker.ts`、`kinds/`） |
+| **行情湖** | 本地 Parquet part + SQLite 索引/热表，可回填、可压实 | `src/host/lake/` |
+| **滚动缓存** | `bars.sqlite`：每序列最近 20 000 根 | `src/host/feed/bars-cache.ts` |
+
+⚠️ **源码里另有一套旧实现，不在线上数据面上**：`host/providers/**`（`ProviderDescriptor` + 能力矩阵）、
+`host/service/market-data.ts`（选源→缓存→回声校验）与 `shared/market/coverage.ts` 仍在仓库里，
+但 `src/index.ts` **既不 import `host/providers/**` 也不 import `host/service/**`**
+（核实时点 2026-11-27 用 `grep` 确认）。它们只被自己的测试与 `host/providers/user-file.ts` 使用，
+不要照它写新 provider —— 现行契约见 §4。
+
 ## 2 · 标识模型（全篇最不可返工的一节）
 
 ```
@@ -44,9 +72,15 @@ Instrument（可寻址实体，稳定 id，永不复用）
   由 `Universe` 规则生成。universe 必须**带 as-of 语义**——"今天的沪深300成分"
   和"2020-01-02 的沪深300成分"是两个不同的集合，用错就是幸存者偏差。
 
-## 3 · 双时间时序存储
+**当前实现（2026-11-27）**：上面这段的**类型**在 `src/shared/market/ids.ts`
+（`Instrument` / `Listing` / `InstrumentId` / `ListingId`，文件头逐字写了同一套理由）；
+但**线上身份键**是另一份：`src/shared/invest/identity.ts` 的
+`InstrumentRef = (venue, family, contract, symbol)` → `marketKey()`，行情、湖、mux
+全部按它寻址。**别名检索、横截面索引与 `Universe` 仍是设计稿**（没有运行期代码）。
 
-### 3.1 键与版本
+## 3 · 时序存储：目标双时间，当前单时间 + 块索引
+
+### 3.1 目标（设计）
 
 ```
 点 = (instrumentId, resolution, eventTime, knowledgeTime)
@@ -56,51 +90,65 @@ Instrument（可寻址实体，稳定 id，永不复用）
 `asOf` 查询 = 「对每根 bar，取 `knowledgeTime ≤ asOf` 的最新版本」。
 这就是 [01 §1-B](./01-scope.md) 里的知识时间，也是回测不偷看未来的唯一实现方式。
 
-### 3.2 物理布局（三个候选，我推荐 C）
+**现状：行情这一半已经按"单时间 + 信封 `revision`"做了，事件类还没做**（§9 U-03）。
+代码里仍标着待裁（[U-03](#u-03)）：`Bar` 上**没有** `knowledgeTime`
+（`src/shared/market/series.ts` 的文件头逐字解释了"一次响应要么整份来自同一代数据、
+要么整份不算数"），知识时间只在响应信封上（`asOf` / `revision`）；
+湖的 Parquet 有 `rev` / `kt` 两列，`dataFor` 对每一行恒写 `-1`
+（`src/host/lake/types.ts` 的 `COMMON_COLUMNS` 与 `dataFor`）。
 
-| | 方案 | 优点 | 致命处 |
-|---|---|---|---|
-| A | 每根 bar 一条 storage-domain 记录 | 复用宿主能力、有事务与订阅 | 一年全市场分钟线 ≈ 十亿级记录，domain 层会先死 |
-| B | 每 `(instrument, resolution)` 一个文件 | 简单 | 小文件地狱（A 股 5000+ 标的 × 多分辨率） |
-| **C** | **分块段文件 + 块索引** | 大块顺序写、读只碰需要的块、可独立清理 | 要自己写格式与读写器 |
+### 3.2 当前的物理布局（U-10 的结论已落地）
 
-**C 的具体形状**（若最终选 C —— 选型本身见 [§9.1](#9--待你裁决)）：
+旧稿在三个候选里推荐 C。**结论是 C 的一种具体实现：Parquet 分块段文件 + SQLite 索引/热表**，
+依赖 `hyparquet` / `hyparquet-writer`（`packages/dsh-invest/package.json`）。
 
-- 分块键：`(resolution, venue, 时间窗)`（日线按年，分钟线按月/周）。
-  同一块内按 `(instrumentId, eventTime, knowledgeTime)` 排序。
-- 块内**列式**（时间列可差分编码，价格列定点整数），块头放 schema 版本与统计量。
-- 块不可变。修订 = **新写一个"覆盖块"**，记录它覆盖的 `(instrument, eventTime)` 区间；
-  读取时按覆盖块链解析。这样"复权因子一改，整段历史都是新版本"不会复制整段数据。
-- 元数据（哪些块存在、覆盖区间、行数、校验和）放 storage domain——**小块、要事务**。
-
-> ⚠️ 需要先验证的事：宿主的 `storage-json` / `storage-sqlite` 后端各自的
-> 单值上限与写入粒度。如果 sqlite 后端可用，块索引与事件表放 sqlite 更省事。
-> 这条列入 [07 路线图](./07-trust-and-roadmap.md) 的第一批验证项。
-
-### 3.3 什么放 storage domain，什么放段文件
-
-| 数据 | 放哪 | 为什么 |
+| | 方案 | 结论 |
 |---|---|---|
-| 自选、持仓、成交、策略配置、布局 | storage domain（JSON 后端） | 小、要事务、要变更订阅、要能被人肉检查 |
-| 标的主数据、日历、币种、复权因子表 | storage domain | 中等大小、低频更新、需要随机读 |
-| 行情时序（bar/tick） | 段文件 | 大、只追加、按区间读 |
-| 事件（财报/公告/成分变更） | storage domain（按年分片） | 中等、需要按 instrument 随机查 |
-| 原始响应缓存 | `~/.dsh/cache/dsh-invest/`（可随时删） | 是缓存不是数据 |
+| A | 每根 bar 一条 storage-domain 记录 | ❌ 一年全市场分钟线 ≈ 十亿级记录，domain 层会先死 |
+| B | 每 `(instrument, resolution)` 一个文件 | ❌ 小文件地狱（A 股 5000+ 标的 × 多分辨率） |
+| **C** | **分块段文件 + 块索引** | ✅ 现行：大块顺序写、读只碰需要的块、可独立清理 |
 
-**判据**：能在 JSON 里被人肉读懂的、需要事务的 → domain；
-"删了能重新拉回来"的 → cache；"删了就没了且很大"的 → 段文件。
+具体形状（`src/host/lake/`）：
 
-### 3.4 用户数据的具体落法（M1 已实现）
+- **湖根**：`<workspace>/.dsh/invest/lake` 存在时优先，否则 `$DSH_HOME/invest/lake`
+  （`paths.ts` 的 `lakeRoot`；不自动创建工作区目录）。
+- **序列身份**：`SeriesKey = (venue, marketType, symbol, kind, tf)`（`types.ts`）——
+  身份由显式字段给出，不从 `instrumentId` 反解。
+- **part 文件**：`part-<from>_<to>.parquet`，文件名里带覆盖区间（`paths.ts` 的
+  `partName` / `PART_PATTERN`）；列式，公共列 `instrumentId` / `rev` / `kt`。
+  覆盖段是**闭区间**，相邻按 `+1` 合并（`segments.ts`）—— 不吸收 bar 间距容差，
+  否则恰好缺一根 bar 的两个 part 会被并成一段、那个洞永远补不上。
+- **不可变 + 压实**：part 写后不改；压实走 `compact.ts` / `sweep.ts`。
+- **元数据与索引**：`<lakeRoot>/_state/invest.sqlite` 放**权威状态**
+  （下载意图、结算、完成、抑制、缺口断言），`<lakeRoot>/_cache/` 放**可删可重建**的
+  索引与热表（`series_state` / `hot_bars` / `indicator_cache` / `series_part`）。
+  两者刻意分库：缓存版本不符就改名重建，状态库这么做等于静默删掉用户的下载意图。
+  热表每序列保留 500 根（`HOT_BARS`）。
 
-| 表 | 性质 | 权威性 |
+### 3.3 什么放哪（现行）
+
+| 数据 | 落点 | 为什么 |
 |---|---|---|
-| `watchlist` | 用户手输的自选 | 权威 |
-| `fills` | 成交流水 | **权威** |
-| `positions` | 我方持仓（由 fill 派生） | **派生（缓存）** |
-| `holdings` | 场所持仓快照（对账对象） | 外部世界的说法 |
-| `providers` | 数据源配置 | 权威（删了能重建） |
+| 自选、设置、图表文档、账户、策略、执行会话、引导画像 | **工作区 / 全局文件夹下的文件**（§8） | 小、要事务、要能被人肉检查；权威是文件（[15 D-17](./15-cache-and-architecture.md#d-17)） |
+| 行情时序（bar / funding / OI） | 湖的 Parquet part | 大、只追加、按区间读 |
+| 湖的权威状态（意图 / 结算 / 完成 / 抑制 / 缺口断言） | `_state/invest.sqlite` | 小、要事务、**丢了不能重算** |
+| 行情热缓存（20 000 根/序列）与标的目录缓存 | `<workspace>/.dsh/invest/cache/` | "删了能重新拉回来" |
+| 标的目录索引 | `~/.dsh/cache/dsh-invest/catalog.sqlite` | 交易所的公开事实，全局一份 |
+| 场景选择样本（pin / 排除 / 熔断计数） | `$DSH_HOME/invest/selection.sqlite` | 可重建；pin 是可再设的偏好 |
+| 原始 HTTP 响应 | **不落盘**（HostFeed 内存 LRU） | 是缓存不是数据，且新鲜度由 `asOf` 说清 |
 
-四条**已落地**的决定，每条都能在 `packages/dsh-invest/src/host/storage/` 里找到实现：
+**判据**：用户**意图** → 文件（要事务、要备份、要能人读）；
+"删了能重新拉回来" → cache；"删了就没了且很大" → 湖。
+
+### 3.4 旧 storage-domain 的四条决定（代码仍在，已不承载用户数据）
+
+> ⚠️ **[15 D-17](./15-cache-and-architecture.md#d-17) 已裁定 `INVEST_DOMAIN` 整体退役**，
+> 用户数据改存文件（§8）。截至 2026-11-27 **实现未完全撤除**：`host/storage/domains.ts`
+> 仍声明 `INVEST_DOMAIN`（`name: 'dsh_invest'`、四张表、`layout: 'per-record'`），
+> `apply` 仍 `ctx.inject(['storageDomain'])` 打开它（`src/index.ts`），`/health.storage`
+> 仍报三态；但**没有任何用户数据写进去**（唯一的 `InvestStore` 使用点是 open 与 status）。
+> 下面四条保留下来，因为它们是"一个 domain / per-record / 派生物 / 记录键"的决策记录，
+> 第 3 条的**单射编码**至今仍是 `host/storage/records.ts` 的现行实现。
 
 1. **一个 domain、四张表、`layout: 'per-record'`。**
    一个 domain 是为了共享**一条写链** —— storage domain 不给跨表事务，全序是它能给的
@@ -116,6 +164,8 @@ Instrument（可寻址实体，稳定 id，永不复用）
    两个实体：`positions`（我们算的）与 `holdings`（他们说的），差额是必须显式呈现的
    对账残差（[18 §4.7](./18-domain-relations.md)）。
    这是本项目处理"没有事务"的通用手法：**把需要原子性的东西降级成可以重算的东西**。
+   （文件时代这两个概念仍在，只是载体变成 `position.csv` / `transaction.csv` 与
+   `reconcile/snapshot` 事件，见 [12 §2](./12-user-data.md)。）
 3. **记录键必须单射编码。** `per-record` 的键就是介质上的标识符，受 `[a-zA-Z0-9_-]+` 限制，
    而我们的复合键含 `:`、`@`、路径分隔符。把非法字符直接替换**不是单射**：
    `a@b` 与 `a-b` 会撞进同一个键，而撞键的表现是**两条记录互相覆盖**。
@@ -127,81 +177,112 @@ Instrument（可寻址实体，稳定 id，永不复用）
    数据归表。顺带完全绕开宿主那条"global 的 schema 必须拒绝 `null`，否则与'从未写过'
    的哨兵无法区分"的陷阱 —— 我们根本没有那个哨兵。
 
-**版本策略（会丢数据的那条）**：`per-record` 后端只接受 `version ∪ compatibleVersions`
+**版本策略（若将来还有 domain 会丢数据）**：`per-record` 后端只接受 `version ∪ compatibleVersions`
 里列出的记录版本，**不在列表里的记录会被直接丢弃（不是报错）**。所以 bump `version`
 必须与 `compatibleVersions` 或迁移同时落地。
 
 <a id="d-02"></a>
-## 4 · 采集层：Provider 契约
+## 4 · 采集层：现行契约是 venue manifest
+
+**现行契约**（2026-11-27）是一份 `VenueManifest`：**一个身份 + 可选切面**。
+provider 提交 manifest，注册运行时同时产出只读元数据、取数 `Venue` 与能力投影
+（`src/host/invest/runtime.ts`）。没有第二张注册表，也没有旧表适配器。
 
 ```ts
-interface ProviderDescriptor {
-  id: string;                      // 'builtin:eastmoney' | 'user:my-csv' | 'user:my-http'
-  kind: 'public-endpoint' | 'user-http' | 'user-file' | 'broker';
-  capabilities: CoverageCell[];    // venue × assetClass × resolution × fields
-  freshness: 'realtime' | 'delayed' | 'eod' | 'historical-only';
-  credentials: 'none' | 'user-provided';
-  limits?: { rps?: number; concurrent?: number; dailyQuota?: number };
+interface VenueManifest {
+  readonly id: VenueId;                       // 'sse' / 'binance' / 'ccxt.coinbase'
+  readonly plugin?: string;                   // 提供它的 npm 包名，只用于归属/诊断
+  readonly display: LocalizedText;            // 双语必填
+  readonly markets: readonly MarketDecl[];    // detail-only 源允许为空
+  readonly facets: Facets;                    // 全部可选，至少一个
 }
 ```
 
-- **能力矩阵是全覆盖判定式的实现**：一个 request 若不被任何 provider 的
-  `capabilities` 覆盖，返回 `not-covered`——一条**可重试的失败说明**，不是异常。
-- **两类必须内建**（照 Q2 裁定 BC）：
-  - `public-endpoint`：公开行情端点，host 半做代理 + 限速 + TTL。
-    内建的意义是"装了就有数"，它是默认体验。
-  - `user-http` / `user-file`：用户自建源。**本地文件格式必须是一等公民**
-    （CSV/Parquet 按约定列名），因为很多人的数据是买来的离线包。
-- **凭据只由 provider 自己持有**，核心只存"引用"不存明文（见
-  [07](./07-trust-and-roadmap.md) 的信任模型；★ **2026-10 落点已明确**：
-  `descriptor.credentials` 只记标记、config 里放 `role('credential-ref')` 的**引用名**、
-  值在**宿主凭据缝**里 —— 逐条见 [17 §5](./17-data-source-plugins.md)）。
-- **不内建券商交易通道**。下单属于 `broker` 类 provider，且永远是可选的第三方插件。
+八个**可选**切面（`src/shared/invest/manifest.ts`）—— 七切面之外还有 `quote`：
+
+| 切面 | 交什么 | 生命周期归谁 |
+|---|---|---|
+| `catalog` | `list(market, port) → SymbolRow[]` | 核心（目录缓存 + 湖优先） |
+| `history` | `fetch(HistoryQuery, port) → BarPage` | 核心（Router / 湖） |
+| `snapshot` | `read(port) → SnapshotPage` | 核心 |
+| `stream` | `connect(init) → ConnectionDriver` | **Hub**（连接复用、退订、重连） |
+| `lake` | `create(port) → VenueDriver` | **湖同步器**（回填 / 压实） |
+| `execution` | 执行器工厂 + 交易所适配器 + 凭据字段 | **按工作区 × 账户实例化** |
+| `detail` | 新闻 / 公告 / 简况（按 section 隔离） | 核心（详情面板，见 [06 §6.6](./06-plugin-contract.md#66--标的详情数据面manifest-的-detail-切面)） |
+| `quote` | 批量报价 `quote(ids, port)` | 核心（自选/资产报价） |
+
+> ⚠️ `quote` 在 `Facets` 里，但**不在** `InvestRuntime.features` 的能力清单里
+> （`host/invest/runtime.ts` 的 `FEATURES` 没列它）。provider 用 `features.includes('quote')`
+> 探测会永远拿到 false；要判断有没有报价面，看 `venueObjects()` / 实际读一次。
+
+规则：
+
+- **能力判定在执行点，不在注册期编一张大表**。注册期只做纯数据校验
+  （`shared/invest/validation.ts`：id 形状、双语、`marketKey` 不重复、`caps.markets ⊆`
+  声明的市场、周期能翻成 Vela、detail-only 的空 `markets` 不许带市场轴切面）；一次读不被
+  任何候选覆盖时，Router 回 `not-covered` —— 一条**可重试的失败说明**，不是异常。
+- **凭据只由 provider 自己持有**，核心只给缝：`ctx.invest.credentialStore(...)` 造一份
+  provider 自己的凭据存储，`ctx.invest.credentials` 收窄宿主的凭据服务；核心不落盘
+  provider 密钥（[06 §6.8](./06-plugin-contract.md#68--凭据与提供商配置provider-自己读写)）。
+- **交易通道也不在核心里**：下单是 `execution` 切面，由 provider 包提供
+  （`integrations/` 里的券商/交易所插件）。核心只认识执行器与适配器的契约。
 - **不把唯一真源绑在某条内部链上**（例如带 Authorization 的同花顺 Pipeline）：那样插件
   只在装了那条链的机器上活着。它只能做第二个 provider。
 
-### 4.1 采集调度
+> ⚠️ **已不接线的旧契约**：`ProviderDescriptor`（`shared/market/coverage.ts`）+
+> `host/providers/**` + `host/service/market-data.ts` 是 M0 的"能力矩阵全覆盖判定"
+> 实现。它仍在源码与测试里活着，但 `src/index.ts` 不 import 它们（见 §1.2）。
+> "C 类 = 用户自建 HTTP/文件源"因此**仍未落地**：`host/providers/user-file.ts` 有一份
+> CSV 读取实现，却没有接到 `apply` 上；今天能装的数据源全是 `integrations/` 里的 provider 包。
 
-- 订阅式：界面订阅 `(instrument, resolution)` → 调度器反查哪些 provider 能供 →
-  合并成上游请求（多标的批量）→ 分发给所有订阅者（**扇出**）。
-- 退避与熔断：按 provider 计失败率，连续失败退避；恢复探测单独走。
-- 缺口回补：检测到 block 缺失区间 → 排队补拉，**优先级低于实时请求**。
-- 质量检查（在归一化层之前跑）：乱序、重复、零成交、跳空异常、
-  复权因子不自洽、时区错位（同一条数据两个 provider 差 N 小时）。
+### 4.1 采集调度（当前分工）
 
-### 4.2 已落地的实时入口（2026-10）
+目标里的"一个调度器反查能力矩阵→合并→扇出"没有按那个形状出现，而是拆成三处，
+各管一件事：
 
-上面那张扇出图是目标形态；**今天真正在跑的实时路径在交易侧**，不经过
-`host/service/**`：
+- **订阅扇出**：连接复用与退订在 `host/mux/broker.ts`（按身份引用计数、宽限期、
+  `lastTtlMs`），上游生命周期在 `host/invest/hub/`（manifest 的 `stream` 切面）。
+  浏览器只发语义 need（`price` / `bars` / `orderbook` / `quote-batch` …），
+  页面内先按身份合并，再由 broker 折成一份上游（`client/mux/needs.ts`）。
+- **回填与缺口**：`host/lake/scheduler.ts` 是**无队列**调度器 —— 每 tick 从事实
+  （覆盖索引 + 尝试日志）重新派生 work，跑完立刻写回事实；退避、熔断窗口、
+  发布配额令牌桶、缺口断言（`missing_data_checks.csv`）与完成/结算都在这一层。
+  没有队列文件，也没有"已排但还没做"的半状态。
+- **读单飞**：`host/feed/flight.ts`，键是规范化后的
+  `(venue, ticker, timeframe, from, to, limit, session)`；命中计数只有 `RouterStats` 一处。
 
-- `host/feed/live.ts`：**声明了 `batch` 的源**（目前是 Binance）按
-  `(工作区, venue)` 共用一条 WebSocket：频道在连接上按需增删，连接池在
-  `host/feed/pool.ts`；其余源仍是每条 `(venue, ticker, timeframe)` 一条。握手失败、
-  超时或断开时，单流路径让**同一订阅**回退到 HTTP 轮询并在后台按指数退避重连；
-  合并连接上的一次失败会让这条连接上的所有订阅一起回退轮询，但只有一条重连链。
-  重连成功即停轮询并补一次历史。`transport()` 暴露当前是推还是拉。WebSocket 与
-  行情 HTTP 共用同一份代理规则（`host/feed/proxy.ts` 的 CONNECT 隧道，只支持
-  `http://`）。
-- `host/feed/streams.ts`：只有描述过的 venue 才建 WebSocket（Binance 现货/测试网/
-  永续、Hyperliquid）。没有描述的源、或周期拼不出频道，直接轮询 —— 不猜频道。
-- `host/trading/market-watch.ts`：每 5 秒按 running Executor Session 的「持仓 ∪ 白名单」重建
-  订阅集合；每根到达的 bar 喂 `observePrice`（节流 5 秒），每根**新收盘**的 bar
-  跑策略自己的 Pine 信号脚本（`strategies/<slug>/signal.pine`）。
+**质量检查**落在两处：上游数据折进 `Bar` 之前由 `normalizeBars` 去重/排序
+（`host/feed/index.ts`）；覆盖层面的"乱序/重复/跳空"由湖的 `checks.ts` 与
+`segments.ts` 判。复权因子不自洽、跨源时区错位这类**跨源**质量检查**还没有**。
 
-这条路径刻意不先等 4.1 的调度器：交易信号需要的是「一根序列 + 一个脚本 + 一个
-准入门」，复用现有 `feed` 的 LRU/单飞会让推送与轮询的语义混在一起。
+### 4.2 实时入口（2026-11 现状）：唯一 WS `/dsh-invest/mux`
 
-**图表这一侧走的是另一条（2026-10，浏览器半）**：
+**浏览器与本机之间只有一条 WebSocket：`/dsh-invest/mux`**（`shared/mux/wire.ts` 的
+`MUX_PATH`；服务端 `host/mux/server.ts`）。旧的 `/dsh-invest/market`、`/ws`、`/stream`、
+`/detail/ws` **均已删除**，不要再按它们写集成。
 
-- **推送走宿主，浏览器不直连交易所**。控制器显式传 `live: true`（Vela 的缺省是
-  `false`：不传它既不订阅尾巴、指标也不跟 tick 重跑，图停在下发那一刻）。浏览器的
-  `subscribe` 打开**一条** `ws://…/dsh-invest/market`，帧里按 `id` 复用多个
-  `(venue, ticker, timeframe)` —— 宿主侧的 `host/feed/market-stream.ts` 把订阅按
-  `(工作区, venue, ticker, timeframe)` 引用计数，同一条上游只建一次，最后一个
-  订阅者走了才停。上游本身仍是 `host/feed/live.ts`（交易所 WS 优先、失败回退轮询、
-  后台重连），所以代理/限速/凭据全在宿主侧。**浏览器连不上这条 WS**（宿主没有
+- **kind 目录**（`KIND_IDS`）：`bars` / `orderbook` / `ticker` / `trades` / `markPrice` /
+  `fundingRate` / `liquidations` / `bidsAsks`（行情八种）/ `balance` / `orders` /
+  `positions` / `myTrades`（私有）/ `dataset` / `detail` / `exec-view` / `exec-journal`
+  （执行会话）/ `quotes`。注册权只在核心：provider 的扩展点是 dataset，不是传输 kind
+  （`host/mux/kinds/index.ts` 的文件头写了这条）。
+- **三条不变量**：控制帧优先于数据帧；失败是帧（不断连接）；ack 先于数据
+  （`host/mux/server.ts`）。行情身份里**含工作区**（`marketIdentity`）——
+  不同工作区可以给同一 venue 配不同代理，共用上游会让一边看到另一边的数据。
+- **行情上游**仍是 manifest 的 `stream` 切面（交易所 WS 优先）；没有 stream 切面的源
+  退化成轮询（`host/feed/live.ts` 只剩这个"按间隔读 bars"的退化实现）。
+- **HTTP 仍然在**：历史、目录、标的元数据、日历还是普通路由
+  `GET /dsh-invest/data/:venue/{bars,calendar}`、`/catalog/*`、`/detail/*`、`/lake/*`；
+  WS 只承载"持续变化"的那部分。
+- **监控**：`/health.mux` 报 socket 数、订阅数、丢弃帧；`/health.stream` 是 Hub 的账本
+  （topic/slot/上游/重连），两项都不是形容词而是计数。
+
+**图表这一侧（2026-10 起，仍然有效）**：
+
+- **控制器要显式传 `live: true`**（Vela 缺省 `false`：不传它既不订阅尾巴、指标也不跟
+  tick 重跑，图停在下发那一刻）。推送经 mux 的 `bars` kind；**连不上 mux**（宿主没有
   `registerUpgrade`、中间层拦 WS）时，适配器自己回退 `getBars({limit:2})` 轮询，
-  连上后自动停 —— 推送是加速，不是可用性的前提。
+  连上后自动停 —— 推送是加速，不是可用性的前提（`client/chart/market-stream.ts`）。
 - **最新价能不能真的动，取决于 HostFeed 的两条细节**：
   1. **缺省窗口的 `to` 取到 bar 的最后一毫秒**，不是开盘时刻 —— 交易所把 `endTime`
      恰好吃在开盘上时**不含**那根（实测 Binance），于是窗口里最新的永远是上一根
@@ -273,108 +354,129 @@ interface ProviderDescriptor {
 
 ## 6 · 服务层：查询、缓存、扇出
 
-- **查询规划**：request → 覆盖哪些块 → 缺哪些 → 需要调哪些 provider →
-  合并结果。规划器是唯一知道"数据从哪来"的地方。
-- **三级缓存**：内存 LRU（热，秒级）→ 段文件（温，持久）→ 远端（冷）。
-  缓存键**必须含 `asOf`**：不带 as-of 的缓存会让回测拿到最新修订。
-- **单飞（single-flight）**：同一 request 并发只打一次上游；
-  这是现有仓库 `timelineSource.ts` 已解决的问题，照抄其 generation/revision 写法。
-- **新鲜度信封**：每个响应都带 `asOf` / `fetchedAt` / `stale` / `providerId`。
-  界面据此显示"延迟 15 分钟"或"缓存于 3 分钟前"，而不是假装是实时。
-- **as-of 裁剪只有一个入口**。任何绕过它的读取都是 bug，用类型系统堵
-  （例：内部结构体不导出，只有 `query()` 返回裁剪后的结果）。
+- **选源**：`host/invest/router.ts` 把一次目录/历史/报价读取折成**一个开放信封**；
+  候选来自目录，K 线再经场景仲裁（`host/invest/scenes/` + `bars-selection.ts`，
+  候选按市场分面成 `bars:history:<market>`）。所有失败折成封闭码表
+  `bad-args / not-covered / rate-limited / upstream-error / cancelled`；`stale` 是载荷标记，
+  不是错误。
+- **单飞（single-flight）**：`host/feed/flight.ts`，键是规范化后的
+  `(venue, ticker, timeframe, from, to, limit, session)`；"同一个查询此刻打了几次上游"
+  只有 `RouterStats` 一处能回答。
+- **分级载体**：HostFeed 内存 LRU（热，进程内）→ 行情湖 Parquet（温，盘上、可回填）
+  → `bars.sqlite`（滚动 20 000 根/序列，只在上游失败时读、不回填）→ 远端（冷）。
+- **新鲜度信封**：成功是 `{ ok: true, data, asOf, stale? }`，失败是
+  `{ ok: false, code, message }`（`DataResult`）。界面据此说"延迟/缓存于几分钟前"，
+  而不是假装实时。
+- **as-of 只有一个入口**（目标）：内部结构体不导出，只有 `query()` 返回裁剪后的结果。
+  ⚠️ **现状只做了一半**：`asOf` 在信封上，行情是单时间（[U-03](#u-03)），
+  **固定 `asOf` 的裁剪切面还不存在** —— 绕过它现在不需要特意做什么，因为还没有可绕过的东西。
 
 ## 7 · 为什么这些决定是回测的前置条件
 
-回测引擎是插件，但它对数据层有三个硬要求。任何一个不满足，回测结果就是**假的**：
+回测对数据层有三个硬要求。任何一个不满足，回测结果就是**假的**：
 
-| 前视偏差来源 | 对策（本文件哪一节保证的） |
-|---|---|
-| 用了事后才知道的成分/退市/上市 | §2 带 as-of 的 `Universe` |
-| 用了事后修订的复权因子/财报 | §3 双时间 + §5 规则 1 |
-| 用了当日收盘价在当时做出决策 | §6 as-of 裁剪的唯一入口 |
+| 前视偏差来源 | 设计里的对策 | 现状（2026-11-27） |
+|---|---|---|
+| 用了事后才知道的成分/退市/上市 | §2 带 as-of 的 `Universe` | ❌ 未实现（`Universe` 仍是设计） |
+| 用了事后修订的复权因子/财报 | §3 双时间 + §5 规则 1 | ❌ 未实现（[U-03](#u-03)；湖预留 `rev`/`kt` 恒 `-1`） |
+| 用了当日收盘价在当时做出决策 | §6 as-of 裁剪的唯一入口 | ⚠️ 只有信封上的 `asOf` |
 
-所以「回测引擎是插件」**不等于**「数据层不用管回测」。数据层是这些保证的唯一落点。
+现状还有一条更要紧的事实：**核心的回测（`host/backtest/`）读的是工作区里的
+CSV/JSONL**（`<workspace>/backtest/<name>/data/`，结果写 `result.json`），不经过
+Router、湖或 mux。所以上面三条保证今天靠的是"用户给的输入文件 + 回测自己的游标"，
+不是数据层。把回测接到数据面之前，这张表就是一张**待兑现的清单**，不是既成事实。
 
 <a id="d-13"></a>
 ## 8 · 落盘位置与容量
 
-> ⚠️ **2026-10 口径变更**：用户数据**不再**进 `~/.dsh/storages/` 下的 storage domain ——
-> 权威改为**工作区目录 / 全局文件夹下的文件**（[15 §0.2](./15-cache-and-architecture.md) 与
-> [15 A.8](./15-cache-and-architecture.md#a8-investdomainspec-退役与它留下的四个洞)）。下表第一行是旧口径，
-> 保留作对照；其余三行（缓存/段文件路径）不变。
+> ⚠️ **口径变更（2026-10 裁定，2026-11-27 按代码核实）**：用户数据**不再**进
+> `~/.dsh/storages/` 下的 storage domain —— 权威是**工作区目录 / 全局文件夹下的文件**
+> （[15 §0.2](./15-cache-and-architecture.md)、[15 D-17](./15-cache-and-architecture.md#d-17)）。
+> 旧的"四张表都进 domain"那行**已作废**，保留在 §3.4 作决策记录。
+> 下面每个路径都能在代码里找到构造点。
 
 | 路径 | 内容 | 可否删 |
 |---|---|---|
-| `~/.dsh/storages/dsh_invest.json`（或 sqlite） | 自选、持仓、成交、策略、布局、provider 配置 | ❌（用户数据） |
-| `~/.dsh/cache/dsh-invest/` | 原始响应缓存 | ✅ 随便删 |
-| `~/.dsh/invest/blocks/` | 行情段文件 | ⚠️ 可删但重建很贵（建议给"清理到最近 N 年"的显式操作） |
-| `<workspace>/.dsh/invest/cache/bars.sqlite` | 行情落盘缓存：SQLite 行存按 `(symbol,source,tf,t)` 保留最近 20 000 根。NAV 的 mark 从这里推导。**写者是 live recorder（盯盘 `persistBars`），读路径只读、不回填**（I-09） | ✅ 随便删(上游重拉) |
+| `<workspace>/.dsh/invest/watchlist.json`（+ `.bak`） | 工作区自选。原子写 + revision CAS + 坏文件不覆盖（`host/watchlist/store.ts`） | ❌ |
+| `$DSH_HOME/invest/watchlist.json` | 全局自选（同一套 store，另一个根） | ❌ |
+| `<workspace>/.dsh/invest/settings.json` | 数据源 / 代理设置 | ❌ |
+| `<workspace>/.dsh/invest/charts/<slug>/chart.json` | 图库：一份图一个目录；`charts/index.json` 是可重建的索引 | ❌（索引 ✅） |
+| `<workspace>/.dsh/invest/{accounts,strategies,allocations}.json`、`audit.jsonl` | 账户、策略、分配；工作区级审计流水（追加） | ❌ |
+| `<workspace>/.dsh/invest/executor-sessions/<id>/` | 每个执行会话：`checkpoint.json`、`result.json`、`position.csv`、`transaction.csv`、`events.jsonl`、`audit.jsonl`、`session.log` 等 | ❌ |
+| `<workspace>/.dsh/invest/cache/bars.sqlite` | 行情滚动缓存：按 `(symbol,source,tf,t)` 保留最近 20 000 根。**写者是 live recorder，读路径只读、不回填**（I-09） | ✅（上游重拉） |
+| `<workspace>/.dsh/invest/cache/symbols/` | 标的目录缓存（一小时 TTL） | ✅ |
+| `<workspace>/.dsh/invest/lake/`（或 `$DSH_HOME/invest/lake/`） | 行情湖：`part-*.parquet` + `_state/invest.sqlite`（权威状态）+ `_cache/`（可重建索引/热表） | ⚠️ `_cache` ✅；part 可删但重建很贵；`_state` ❌ |
+| `<workspace>/backtest/<name>/` | 回测：`spec.json`、`data/`、`result.json` | ❌（用户结果） |
+| `$DSH_HOME/invest/selection.sqlite` | 场景选择样本、pin / 排除（`host/invest/scenes/stats.ts`） | ⚠️ 可删，pin 与学习结果会丢 |
+| `$DSH_HOME/invest/{onboarding,profile}.json` | 引导状态与投资画像（全局，不随工作区） | ❌ |
+| `~/.dsh/cache/dsh-invest/catalog.sqlite` | 标的目录索引（交易所的公开事实，全局一份）。⚠️ 它用 `homedir()` 拼，**不吃 `DSH_HOME`** | ✅ |
+| `<workspace>/.dsh/invest/client.log`、`$DSH_HOME/invest/logs/*.jsonl` | 浏览器 / host 诊断日志 | ✅ |
 
 容量是**要设计的**，不是"硬盘很大"：全市场分钟线按年增长是 GB 级。
-所以段文件必须支持**按时间窗独立删除**，并且默认只拉"用户 universe 覆盖到的标的"
-——不做全市场预拉。
+湖用**不可变 part + 压实**（`host/lake/compact.ts`、`sweep.ts`）来控总量，
+part 按时间窗独立删除；采集只做"下载意图 / 订阅覆盖到的序列"，
+默认 `perTick` 只发 3 个请求（`host/lake/scheduler.ts`）—— **不做全市场预拉**。
 
-## 9 · 待你裁决
+## 9 · 裁决与仍待裁决
 
-1. <a id="u-10"></a>**段文件格式**：自研紧凑二进制 vs Parquet（要引入依赖）vs sqlite 分片。
-   我推荐**先 sqlite 分片**（如果宿主后端可用）：不用自己写格式，SQL 就能做
-   区间查询与增量，等性能真的顶不住再换列式。**这条会显著影响 v1 的工期。**
-   - **不在 v1 就上自研列式段文件**：先要证明 sqlite 真的顶不住；自研格式会吞掉
-     M1 的全部预算。它只作为"性能顶不住之后"的后备。
-2. **双时间的范围**（与 [01 §5.3](./01-scope.md) 同一个问题，这里给实现视角）：
-   对行情 bar，双时间意味着"复权因子修订后整段历史重写版本链"。
-   我建议 **v1 对行情只做单时间 + 全局 `revision` 号**，
-   对**事件类数据**（财报/分红/成分）做真双时间。请确认。
-3. <a id="u-15"></a>**汇率与多币种是否进 v1**。如果 v1 只做 A 股 + 港股 + 美股，
-   跨币种组合的净值计算就会立刻需要它——我建议**进**，但只做日频。
+**已裁决（并已落地）**
 
-## 10 · 按工作区分区（2026-10 修正）
+1. <a id="u-10"></a>**段文件格式** → **Parquet part + SQLite 索引**（不引自研二进制、
+   也不是 sqlite 分片）。理由见 §3.2；代价是 `hyparquet` / `hyparquet-writer` 两个依赖
+   与一套自己的覆盖/压实代码。
+2. <a id="u-03"></a>**双时间的范围** → **v1 行情只做单时间 + 信封上的 `revision`**；
+   Parquet 预留 `rev` / `kt` 两列。**事件类数据的真双时间仍未做**，所以这条只结了
+   行情那一半（`src/shared/market/series.ts` 仍把这个决定写成"待裁"）。
 
-> ⚠️ 本节写于 storage-domain 时代；用户数据改存文件后，「按工作区分区」的**结论仍成立**
-> （目录/记录键都按工作区分），但载体从 domain 变成了工作区目录（[15 §0.2](./15-cache-and-architecture.md)、
-> [A.8](./15-cache-and-architecture.md#a8-investdomainspec-退役与它留下的四个洞)）。
+**仍待裁**
 
-> 你的裁定：**每个工作区可以有独立的数据源、dashboard 状态等等。**
-> 这不是"多一个字段"，它把数据面从"一层"变成"两轴"：**工作区（数据边界）× 作用域（视图）**。
+3. <a id="u-15"></a>**汇率与多币种是否进 v1**：**未实现**。`fx` 只作为一个市场家族
+   存在于身份枚举里（`MARKET_FAMILIES`），没有汇率 series，也没有跨币种组合净值换算。
+   跨币种持仓今天只能按"各自币种分别呈现"。
+
+## 10 · 按工作区分区（2026-11-27 按代码核实）
+
+> 你的裁定仍然成立：**每个工作区可以有独立的数据源、dashboard 状态等等。**
+> 它把数据面从"一层"变成"两轴"：**工作区（数据边界）× 作用域（视图）**。
+> 载体已经从 storage domain 换成**工作区目录**（[15 D-17](./15-cache-and-architecture.md#d-17)），
+> 下面逐条按现在的代码写"哪些实现的是哪一半"。
 
 ### 10.1 四条强制后果
 
-**① 数据源注册表必须按工作区实例化。**
-`createProviderRegistry` 现在是我们手里唯一的全局一份。正确形状是**每工作区一份** ——
-数据源配置来自该工作区的 `providerConfig` 记录。服务层持有那个注册表，所以它也变成每工作区一份
-（或至少把工作区并进缓存键）。
+**① 数据源与行情缓存按工作区实例化（已落地）。**
+不是"每工作区一份注册表"（`ctx.invest` 的注册表仍是一份进程级的），而是**每工作区一份取数栈**：
+`settings` 按根缓存（`host/settings/runtime.ts` 的 `stores` / `feeds` 两个 Map 都以
+`root` 为键）、`HostFeed` 按根重建、`bars.sqlite` 按 `<workspace>/.dsh/invest/cache` 分开。
+所以"A 工作区配的源在 B 工作区生效"在**设置层**不会发生。
 
-**② ★ 缓存绝不能跨工作区命中。** 这条比①更硬，而且**错了不会报错**：
+**② ★ 缓存绝不能跨工作区命中（已落地，且是三处键）。** 这条比①更硬，而且**错了不会报错**：
 A 工作区的自建源可能指向 `~/a/bars.csv`，B 工作区指向 `~/b/bars.csv`，两者**标的与频率完全相同**。
 如果缓存键只是 `venue|requestKey|rangeKey`，B 工作区的请求会命中 A 工作区的数据 ——
-数字都对、格式都对、**只是来自另一个项目**。所以：
+数字都对、格式都对、**只是来自另一个项目**。现在的三处键都带工作区/根：
 
-| 层 | 分区方式 |
-|---|---|
-| 市场数据服务实例 | 每工作区一个（推荐；注册表本来就在它里面） |
-| 缓存键 | 若共用一个服务实例，键**必须**含工作区 |
-| 单飞（in-flight 合并） | 同样按工作区分区，否则两个工作区的并发请求会互相"吃掉"对方的结果 |
+| 层 | 分区方式 | 代码 |
+|---|---|---|
+| 行情推送（mux） | 身份里含 `workspace` | `host/mux/kinds/market.ts` 的 `marketIdentity` |
+| dataset 推送 | topic 键 `workspace\0dataset\0canonicalParams` | `shared/invest/dataset.ts` 的 `datasetTopicKey` |
+| 实时订阅注册表 | 键含 `root` | `host/feed/live-registry.ts` 的 `LiveKey` |
+| 盘上缓存 | 按 `<workspace>/.dsh/invest/cache` 分实例 | `src/index.ts` 的 `barsCacheFor` |
 
-**③ 「全部工作区」不是一个空工作区，它是聚合视图。**
-所以 `global` scope 的服务面必须能**扇出到多个工作区再聚合**（合并自选、组合总览、全市场筛选）。
-这意味着市场数据服务的接口要能表达"跨工作区"，而不能只是"把 workspaceId 传空串"。
-聚合的语义要逐项定义（哪些能合并、冲突怎么办），见 [10.3](#103-聚合视图要逐项定义)。
+**③ 「全部工作区」不是空工作区，也不是聚合视图 —— 现状是一份独立文件。**
+设计说 `global` scope 要扇出到多个工作区再聚合；**今天没有这条聚合**。
+全局自选是 `$DSH_HOME/invest/watchlist.json` 的**另一份文档**（`watchlistStoreFor`
+按 `scope.kind` 选根），不是各工作区的并集。所以"全局"与"工作区"在这里是
+**两个数据边界**，不是"一个视图看全部"。要改成聚合视图，得另做（见 10.3）。
 
-**④ 存储只能靠记录键分区。** domain 是**模块加载期静态声明**的，不能按工作区动态建 domain，所以：
-
-```
-记录键 = <单射编码后的 workspaceId> + 分隔 + <记录局部 id>     // toRecordKey 已在做单射编码
-```
-
-两条推论：**删一个工作区 = 按前缀删记录**（不是删 domain）；**domain 的 `version` 是全局的** ——
-两个工作区的表结构**不能各自演进**。
+**④ 存储不再靠记录键分区（已作废）。**
+domain 时代只能"一个 domain + 记录键前缀"，那条约束随 D-17 一起失效：
+现在删一个工作区就是删它的目录（`<workspace>/.dsh/invest/`），
+工作区之间**可以各自演进文件版本**（每个文件的 `schemaVersion` 是自己的事）。
 
 ### 10.2 缺失的槽位：`global` 记录
 
-> ⚠️ **2026-10 已作废**：`INVEST_DOMAIN` 整体退役、用户数据改存文件，所以「补 `global` 槽位」
+> ⚠️ **已作废（2026-10）**：`INVEST_DOMAIN` 整体退役、用户数据改存文件，所以「补 `global` 槽位」
 > **不再需要**。理由见 [15 A.8.3](./15-cache-and-architecture.md#a83--对-05-102-的处置那条补-global-槽位已作废)；
-> 下面保留原文作对照。
+> 下面保留原文作决策记录。
 
 宿主的 `defineDomain` **支持 `global`**（`storage/storage-domain/src/spec.ts:34-72` 的 `DomainSpec.global`），
 宿主自己的工作区 domain 就是"**一个 global 单例 + 每工作区一条表记录**"：
@@ -387,14 +489,15 @@ defineDomain({
 })
 ```
 
-我们的 `INVEST_DOMAIN` **没有声明这个槽位**，所以要补 —— 它要装的是**注册表级**状态
+我们的 `INVEST_DOMAIN` **没有声明这个槽位**，当时要补 —— 它要装的是**注册表级**状态
 （不是"某个工作区的数据"，而是"这些工作区之间的关系"）。注意宿主**已经**自己存了工作区顺序
 （`workspaceIds`），所以**我们不要复制一份顺序** —— 那会成为第二个真源，且必然漂移。
-我们 global 记录里该装的是**我们自己的**跨工作区状态（例如 tab 的默认布局模板、上次活动的工作区）。
+（这条"不要第二份真源"的判据在文件时代同样有效：全局文件只装**确实不属于任何工作区**的东西。）
 
-### 10.3 聚合视图要逐项定义
+### 10.3 聚合视图要逐项定义（设计稿，未实现）
 
-"全部工作区"是产品要求，但**聚合语义必须逐项写下来**，否则实现时会各写各的：
+"全部工作区"是产品要求，但**聚合语义必须逐项写下来**，否则实现时会各写各的。
+**下面这张表今天没有消费者**：没有跨工作区扇出的服务面，也没有聚合端点。
 
 | 内容 | 跨工作区怎么合 |
 |---|---|
@@ -406,9 +509,14 @@ defineDomain({
 | 未分组会话 | **不进聚合**：它没有工作区，那是"没有归属"而不是"所有工作区" |
 
 最后两行是这个设计的边界：**`global` 是"全部工作区"，不是"没有工作区"。**
+现状与这条边界相反（10.1 ③），所以实现聚合视图时**先要决定全局自选是否改成聚合**；
+在那之前，全局文件与工作区文件是两份并列的权威，不要当成一个视图的两种入口。
 
 ### 10.4 与 `providerConfig` 的关系（回到 [12](./12-user-data.md)）
 
-`providerConfig` 是四张表里**唯一**一张"必须按工作区分区、否则功能不成立"的表：
-数据源是工作区的属性，不是用户的属性。其余三张的分区是"应该"（隔离与备份边界），
-而它是"必须"（否则 A 工作区配的源在 B 工作区生效）。
+数据源是工作区的属性，不是用户的属性 —— 这条结论不变，但**已经没有 `providerConfig` 表**：
+provider 的配置由 provider 自己实现（`ctx.invest.provideProviderConfig`），核心只把它投影成
+`/dsh-invest/provider-config` 与 `provider.list/configure` 动作；读取多一层工作区 `.env`
+（**工作区 `.env` > 启动环境 > 全局凭据域**），保存永远写全局凭据域
+（[06 §6.8](./06-plugin-contract.md#68--凭据与提供商配置provider-自己读写)）。
+所以"按工作区分区"落在**读取时传入的 `workspaceRoot`** 上，而不是记录键。

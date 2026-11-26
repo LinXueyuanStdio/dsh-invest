@@ -107,20 +107,18 @@ interface InvestSeam {
 apply(ctx)
 ├─ 静态 inject: ['slots']              → ctx.slots 合法
 ├─ 二次挂载守卫（读原始账本）
+├─ ctx.inject(['sidebarRightTabs'])    → 右栏 tab（晚到是常态）
 ├─ ctx.inject(['locale'])              → 字典 + 服务面
 ├─ ctx.inject(['configForms'])         → 偏好卡片
-├─ ctx.inject(['betterSidebar'])       → 壳 A（有则用）
-│     └─ 缺席时：ctx.inject(['sidebarRightTabs']) → 壳 B（既有路径）
-└─ ctx.provide('invest', workbenchService)   → 窗口管理器 + widget 注册表
+├─ slots.inject('shell.overlay') × 3   → 窗口层 / 详情浮层 / toast
+├─ slots.inject('main' + 'sidebar.panellist') → 左栏全局面板（偏好 pinToSidebar）
+└─ ctx.provide('invest', workbenchService)   → 窗口管理器 / 页面 / 详情 / 图表接缝
 ```
 
-**两个壳互斥**（Q1 裁定 = B 方案）：betterSidebar 在就注册进它，
-不在就退回现有 `sidebarRightTabs` + 席位路径。同一个页面组件，
-两个持久化适配器（`tab.meta` / `configForms` 偏好）。
-
-**不硬依赖 betterSidebar**：它是第三方插件、历史上真删过 API，而静态 `inject` 只有
-「必需」语义 —— 服务不来插件就永不激活。**也不做「双份总览」**：betterSidebar 注册本身
-会生成官方胶囊，同一页面会出现两次。
+**壳只有一个**：`sidebarRightTabs`（右栏 tab）与 `main` + `sidebar.panellist`
+（左栏全局面板）。betterSidebar 已经不在用，`src/` 里没有引用；
+也不存在"两个壳互斥"的运行时分支。左右两个席位挂的是**同一个** `InvestTab`。
+不存在 `tab.meta` 持久化适配器。
 
 ### 3.2 窗口管理器占宿主的哪些槽位
 
@@ -129,8 +127,8 @@ apply(ctx)
 | 面 | 宿主槽位 | 依据 |
 |---|---|---|
 | **浮层窗口**（可拖动/缩放/置顶） | `shell.overlay` | 宿主唯一的窗口级浮层：`position: absolute; inset: 0; z-index: 20; pointer-events: none`，子元素 `pointer-events: auto`。它是 `{kind:'list', scope:'root'}`，**不占任何列**，且已在所有列之上 |
-| **整页画布**（无限画布 / 大图） | `main`（keyed） | 与 dsh-context 的整页同一条路；需要配一个 `sidebar.panellist` 入口（否则无开启入口） |
-| **常规工作台面板** | 壳 A 的 tab / 壳 B 的右侧栏 tab | 见 §3.1 |
+| **整页面板 / 页面栈** | `main`（keyed）+ `sidebar.panellist` | `main` 与入口 id 必须逐字相同；今天承载左栏全局面板，页面栈在右栏 tab 内由 `ctx.invest.pages` 渲染（[24](./24-page-stack.md)） |
+| **常规工作台视图** | `sidebarRightTabs` 的 `sidebar.right.pane.tab` 席位 | 见 §3.1；左栏的 `main` + `sidebar.panellist` 是同一组件的全局面板席位 |
 | **状态条 / 全局按钮** | `shell.leading`（桌面左上）、`sidebar.footer.action`（左栏底部） | 只在确实需要常驻时用 |
 
 ⚠️ **`container-type` 会吃掉 `position: fixed`**：中列与侧栏里有容器查询的祖先，
@@ -142,27 +140,48 @@ apply(ctx)
 
 ```ts
 interface InvestWorkbenchService {
-  readonly version: string;
-  readonly features: readonly string[];
+  readonly version: string;                 // 只用于诊断
+  readonly features: readonly string[];     // 单调能力清单，插件用它探测
 
-  /** 注册一种窗口。返回 disposer；调用方必须包在 ctx.effect 里。 */
+  // 窗口与内容块
   registerWindowType(descriptor: WindowTypeDescriptor): () => void;
-  /** 注册一种 widget（窗口/画布里的内容块）。 */
   registerWidget(descriptor: WidgetDescriptor): () => void;
-  /** 注册一种数据视图（带数据请求声明的 widget，核心负责取数与缓存）。 */
   registerDataView(descriptor: DataViewDescriptor): () => void;
+  openWindow(seed: WindowSeed, scope: InvestScope): string;
+  closeWindow(windowId: string, scope: InvestScope): boolean;
+  focusWindow(windowId: string, scope: InvestScope): boolean;
+  updateWindow(windowId: string, patch: WindowPatch, scope: InvestScope): boolean;
+  setActiveInstrument(instrumentId: InstrumentId | null, scope: InvestScope): void;
+  getSnapshot(scope: InvestScope): WorkbenchSnapshot;
+  subscribe(listener: () => void): () => void;
 
-  /** 打开/关闭/聚焦一个窗口实例；scope 决定它属于哪个会话或全局。 */
-  openWindow(seed: WindowSeed, scope?: InvestScope): void;
-  closeWindow(windowId: string, scope?: InvestScope): void;
-  focusWindow(windowId: string, scope?: InvestScope): void;
-  /** 只改实例状态（标题、位置、尺寸、meta）。 */
-  updateWindow(windowId: string, patch: WindowPatch, scope?: InvestScope): void;
+  // 一级页面与宿主页面栈
+  readonly nav: InvestNavRegistry;          // register / show / list
+  readonly pages?: InvestPagesApi;          // register / open / close / closeAll
 
-  getSnapshot(): WorkbenchSnapshot;
-  subscribeState(listener: () => void): () => void;
+  // 标的详情（工厂 / 模板 / 插槽 / 全局实例）
+  readonly instrumentDetail?: InstrumentDetailFace;
+
+  // 图表：浏览器直连 provider + 14 个接缝
+  readonly charts: ChartProviderRegistry;   // register / get / list
+  readonly chart: ChartContributionRegistry; // panel/action/icon/rank/state/...
+
+  // 推送式 dataset（没有 read）
+  readonly data?: InvestDataApi;
+  readonly quotes?: InvestQuotesApi;
+
+  // 自选 / 更新 / 首次引导 / provider 配置面板
+  readonly watchlist: WatchlistRegistry;
+  readonly update?: InvestUpdateFace;
+  readonly onboarding: OnboardingRequest;
+  readonly providerConfigPanels: ProviderConfigPanelRegistry;
 }
 ```
+
+完整的字段与 `INVEST_FEATURES` 的能力名以
+[`src/client/invest/types.ts`](../../packages/dsh-invest/src/client/invest/types.ts)、
+[`src/client/invest/service.ts`](../../packages/dsh-invest/src/client/invest/service.ts) 为准；
+用法与红线见 [06](./06-plugin-contract.md)。
 
 与 better-sidebar 的服务面**刻意保持相似的形状**（descriptor + register + disposer +
 `version`/`features` 探测），因为那是生态已经验证过的形态；差的只有"窗口"这一层。
@@ -189,14 +208,14 @@ interface InvestWorkbenchService {
 而所有真问题（生命周期、作用域、持久化、错误态）都发生在那个二等接口上。
 better-sidebar 明确 dogfood 了这条（内建 6 tab / 3 viewer 与第三方走同一服务）。
 
-## 6 · 待你裁决
+## 6 · 已裁决与现状（2026-11-27）
 
-1. **客户端布局状态的落盘位置**。两个选项：
-   (a) 走 host 的 storage domain（与自选/持仓同一处，跨浏览器一致，但要一个往返）；
-   (b) 走浏览器 localStorage（零延迟，但换浏览器/清缓存就丢，且与"单用户本地优先"矛盾）。
-   我推荐 **(a) + 内存缓存**：写路径防抖，读路径启动时拉一次。
-2. **HTTP 面是否对非插件消费者承诺**。我倾向**承诺**（它是 agent 调用投资能力的唯一
-   干净入口），代价是它进入"公共 API"范畴，需要 OpenAPI 式的 schema 文档与弃用策略。
-3. **浮窗是否需要"跨会话"**。better-sidebar 的 tab 是**按会话**隔离的。
-   我的设计里窗口默认跟随会话，但允许标记为"全局"（例如盯盘自选）。
-   如果你认为窗口本就该全局，作用域模型可以简化一层。
+1. **布局落盘**：已定**布局走浏览器 `localStorage`**（[04 §5](./04-window-manager.md)），
+   但完整 layout store 尚未实现；今天落盘的只有一级导航偏好（`dsh-invest:nav:v1`）、
+   上次路径与 dataset 快照（[13](./13-layout-state.md) 的现状校正）。
+   用户数据（自选、设置、图表、账户、策略、执行会话）走工作区/全局文件，不进宿主 domain。
+2. **HTTP 面**：已经是对非插件消费者承诺的入口（`/dsh-invest/*`，loopback 门，
+   `{ok,value}` / `{ok,error}` 信封）；出站 wire schema 仍是缺口（§2.3）。
+3. **浮窗作用域**：服务层支持 `session` / `workspace` / `global` 三种 `scopeKey`，
+   但渲染面只有**全局**一层（`shell.overlay` 只挂 `globalScope()`）。
+   会话/工作区作用域的浮窗尚未落地，所以"跨不跨会话"暂时不是一个要选的选项。

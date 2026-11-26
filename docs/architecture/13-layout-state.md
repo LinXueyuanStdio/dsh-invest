@@ -1,16 +1,37 @@
 # 13 · 布局状态链路（含落盘）
 
+> ⚠️ **状态：设计稿（2026-11-27 核对）。** 布局还没有落盘；本篇的 store / 键 / reducer /
+> 去抖 / 逃生口都**不存在于代码**。读之前先看下面的 [现状校正](#现状校正2026-11-27)。
+>
 > 这份文件是 [04 §5](./04-window-manager.md) 的**实现级细化**：把"客户端布局状态的整条处理链路"
 > （store → reducer → 序列化 → 落盘 → 反序列化 → 恢复 → 迁移 → 逃生口）写到**照着敲代码**的粒度。
 >
 > - **落点已定，不重新论证**：[04 §5.0](./04-window-manager.md) —— 布局进浏览器 `localStorage`，
 >   自选/持仓/成交/数据源配置/dashboard 状态进宿主 storage domain。
-> - **分片键已定，不重新论证**：分片键是**工作区**（不是会话）。`scopeKey` 只有
+> - **分片键已定（设计），不重新论证**：布局分片键是**工作区**（不是会话），只取
 >   `global`（= 全部工作区）与 `workspace:<id>` 两种；`sessionId` 只是**解析工作区**的输入。
+>   ⚠️ 代码的 `scopeKey()`（`scope.ts:79-83`）另有 `session:<id>` 一支 —— 它**不得**成为
+>   布局分片键，只用于窗口/临时视图。
 >   见 [04 §2.3](./04-window-manager.md) 与 [01 §1-D](./01-scope.md)。
 > - **不变量已定**：**一个 tab 恰好属于一个容器**（某个 pane leaf 或某个浮窗），绝不两处同时持有
 >   （[04 §2.6.7](./04-window-manager.md) 第 1 条）。
 > - 与既有文档冲突时**以 04 与 09 为准**；我改过的口径逐条列在 [§16](#16--与既有文档的差异)。
+
+## 现状校正（2026-11-27）
+
+**这篇是设计稿，不是现状。** 读之前先分清三件事，否则会照着不存在的 API 写代码：
+
+| 东西 | 现状（核实时点 2026-11-27） |
+|---|---|
+| 布局 store / `createLayoutStore` / `ScopeLayout` / §5 的 reducer 清单 | **不存在**。没有 `client/invest/layout.ts`。窗口状态是 [`invest/service.ts`](../../packages/dsh-invest/src/client/invest/service.ts) 里的**内存态** `ScopeState`（`{ activeInstrumentId, windows, snapshot, nextId, nextZ }`），reload 归零 |
+| 布局键 `dsh-invest:layout:v1:<scopeKey>`、每分片 200ms 去抖、`?dsh-invest-reset` 逃生口、`flushAll` / `listLayouts` / 计数器播种 | **都不存在**。`src/` 里 `grep dsh-invest:layout` 只命中 `nav-storage.ts` 的一句注释（它把"图表布局"当作同层的邻居来类比，那个邻居并不在代码里） |
+| 浏览器侧**真实存在**的 localStorage | `dsh-invest:nav:v1`（[`nav-storage.ts`](../../packages/dsh-invest/src/client/nav-storage.ts)）、`dsh-invest:path:v1`（[`path-storage.ts`](../../packages/dsh-invest/src/client/path-storage.ts)）、`dsh-invest:dataset:v1:<dataset>`（[`dataset-store.ts`](../../packages/dsh-invest/src/client/dataset-store.ts)，24h TTL / 40 键 / 256KB）。子插件另有 `dsh-invest-market:modules:v1`、`dsh-invest-market:datasets:v1`、`dsh-invest-watchlist:row-view`、`dsh-invest-watchlist:split:v1` —— 都**不是**布局 |
+| 用户数据落点 | 宿主 storage domain 仍是代码里的实现：[`host/storage/domains.ts`](../../packages/dsh-invest/src/host/storage/domains.ts) 的 `INVEST_DOMAIN`（`dsh_invest`、`per-record`），`apply` 仍动态注入 `storageDomain`。15 的 D-17 是"决定退役"，**不是已删**；本文不重新论证它 |
+
+**读法**：§0 的取材表与参照实现的行号仍然有效（那是**别人**的代码）；
+凡是指向 `layout.ts`、`LAYOUT_KEY_PREFIX`、`LayoutStore`、`ScopeLayout` 的运行时语义，
+都是**本设计的目标形状**，不是仓库里已有的文件/API。§1 与 §2 已就地标注，
+§3–§16 按同一判据读（[§15](#15--验收清单) 的 20 条验收**一条都还没通过**）。
 
 ## 0 · 取材约定与术语
 
@@ -65,13 +86,19 @@
 
 ### 1.1 两条路各自装什么
 
-| 内容 | 落点 | 键 | 为什么在这边 |
+**状态列才是现状**；"设计目标"的那些行没有对应代码。
+
+| 内容 | 落点 | 键 | 状态（2026-11-27） |
 |---|---|---|---|
-| 分栏树、浮窗、活动 pane、每个 pane 的 tab 列表与活动 tab、`unread`、计数器、格式版本 | **浏览器 `localStorage`** | `dsh-invest:layout:v1:<编码后的 scopeKey>` | "我这次怎么看" |
-| 一级导航的顺序与显隐 | **浏览器 `localStorage`** | `dsh-invest:nav:v1`（全局一份，不按 scopeKey 分片） | 同上；导航条是投资 tab 的外壳，不属于某个工作区 |
-| 自选、持仓、成交、数据源配置、dashboard 状态 | **宿主 storage domain**（`INVEST_DOMAIN`，`domains.ts:150-160`） | `recordKey(toRecordKey(...))`（`domains.ts:95-98`） | "我有什么" |
+| 分栏树、浮窗、活动 pane、每个 pane 的 tab 列表与活动 tab、`unread`、计数器、格式版本 | **浏览器 `localStorage`** | 设计为 `dsh-invest:layout:v1:<编码后的 scopeKey>` | **设计目标，未实现**。窗口只在内存（`service.ts` 的 `ScopeState`），reload 丢 |
+| 一级导航的顺序与显隐 | **浏览器 `localStorage`** | **`dsh-invest:nav:v1`**（全局一份，不按 scopeKey 分片） | **已实现**：`nav-storage.ts` 的 `NAV_STORAGE_KEY`；payload 是 `{ schemaVersion: 1, pages: [{ id, position, visible, updatedAt }], updatedAt }`；读/写/探测三处都 try/catch，不可用时 `available:false` |
+| 上次停在哪个一级页面 | **浏览器 `localStorage`** | **`dsh-invest:path:v1`** | **已实现**：`path-storage.ts`，值就是一个页面 id 字符串；读不到按"没有记录"、写不进不打断切页 |
+| dataset 最后一帧快照 | **浏览器 `localStorage`** | **`dsh-invest:dataset:v1:<dataset>`**（key 内部按 dataset + 参数身份） | **已实现**：`dataset-store.ts` 的 `SNAPSHOT_PREFIX`；24h TTL / 40 键 / 256KB / 250ms 延迟写。它是**加速层**，读写失败静默，不改变 store 语义 |
+| 自选、持仓、成交、数据源配置、dashboard 状态 | **宿主 storage domain**（`INVEST_DOMAIN`，`domains.ts:151-165`） | `recordKey(toRecordKey(...))`（`domains.ts:95-98`） | **代码里已实现四张表**：`watchlist` / `fills` / `holdings` / `providers`（`per-record`）；**dashboard 状态还没有表**。⚠️ 15 的 D-17 决定退役、**实现尚未撤除** |
 
 ### 1.2 为什么这么分："丢了不致命" vs "丢了不可恢复"
+
+> **这一段是选型论证**（布局还没落盘，所以下面说的是"如果落盘该放哪"）。
 
 这是唯一的判据，不是风格问题（[04 §5.0](./04-window-manager.md) 三条理由）：
 
@@ -83,13 +110,15 @@
    作者已在设计文档里判定要改成 `per-record`（[04 §5.1](./04-window-manager.md) 引）。
 
 **还有一条硬理由（本文补的，标（推断））**：**数据源配置必须在 host 半可读**。
-取数发生在 host 半（[05 §1](./05-data.md) 的五层），而 `localStorage` 只有浏览器半能读。
+取数发生在 host 半（[05 §1](./05-data.md) 的分层），而 `localStorage` 只有浏览器半能读。
 所以 `providerConfig` 不可能进 `localStorage` —— 这不是偏好问题，是能力问题。
 推断理由：`domains.ts:150-160` 的 `providers` 表与 `providerKey()`（`domains.ts:90-93`）
 明确把 provider id 放进宿主记录键，而 [12 §2.2](./12-user-data.md) 说 `providerConfig` 的
 `credentialsRef` 是给 host 半用的；两者都要求这份数据在宿主侧。
 
 ### 1.3 `localStorage` 的代价，逐条写清
+
+> **现状只有三项真的付这些代价**（nav / path / dataset 快照）；下面按"布局若落这里"评估。
 
 | # | 代价 | 具体表现 | 对策（本文对应小节） |
 |---|---|---|---|
@@ -105,7 +134,14 @@
 
 ## 2 · 数据形状
 
-下面是**可以直接抄进代码**的接口。落点：`packages/dsh-invest/src/client/invest/layout.ts`
+> **状态：设计目标（未落地）。** 下面这份接口**不是现有代码**：`layout.ts` 不存在，
+> `ScopeLayout` 也没有运行期实例。现在的形状只有
+> `service.ts` 的 `ScopeState = { activeInstrumentId: InstrumentId | null,
+> windows: readonly InvestWindow[], snapshot: WorkbenchSnapshot, nextId: number, nextZ: number }`
+> —— 一个**扁平窗口数组**，没有 tree / floating / activePane / counters / version。
+> 落盘要做的第一件事就是把它换成下面的树 + 浮窗模型（迁移代价见 [§10](#10-版本与迁移)）。
+
+设计目标：把下面的接口直接抄进 `packages/dsh-invest/src/client/invest/layout.ts`
 （纯数据 + 纯函数，不 import React；照 `scope.ts:20-21` 的分文件理由）。
 命名对齐既有代码：`tab` 用 `Tab`，容器 id 用 `string`，不要引入第二个 `InvestWindow`。
 
@@ -232,7 +268,7 @@ export interface ScopeLayout {
 | `unread` 在 layout 顶层（**不是**树里） | 顶层 | 未读是"实例被看过没有"，与它在哪个容器无关；而且它必须跨"tab 搬家"存活（搬到浮窗不应把未读抹掉）。参照实现按 **type** 记账（`state.ts:81-89`），我们按**实例** —— 理由与差异见 [§8](#8-刻意不恢复--刻意恢复的字段) |
 | **没有** `z` | — | 见 `floating` 那一行：数组序即层序 |
 | **没有** `line` / `revealed` / 搜索框输入 | — | 刻意不落盘，见 [§8](#8-刻意不恢复--刻意恢复的字段) |
-| **没有** `activeInstrument` | — | 它属于 dashboard/视图状态，进宿主 domain（[§16](#16--与既有文档的差异) 第 9 条）；`service.ts:315-320` 现在是内存态 |
+| **没有** `activeInstrument` | — | 它属于 dashboard/视图状态，进宿主 domain（[§16](#16--与既有文档的差异) 第 9 条）；`service.ts:435-440`（`setActiveInstrument`）现在是内存态 |
 
 ### 2.2 一条形状纪律
 
@@ -249,10 +285,14 @@ export interface ScopeLayout {
 **这是最容易做错的一处**：布局的键与用户数据的键**各有各的规则**，而且**同一个 `scopeKey`
 在两边长得完全不一样**。
 
-| | 布局（`localStorage`） | 用户数据（宿主 storage domain） |
+> **状态：布局那一列是设计稿。** 现状只实现了用户数据那一列（宿主 domain，代码在
+> `host/storage/`）；`localStorage` 侧真实存在的键是 `dsh-invest:nav:v1` /
+> `dsh-invest:path:v1` / `dsh-invest:dataset:v1:*`，都不是布局。
+
+| | 布局（`localStorage`，设计） | 用户数据（宿主 storage domain，已实现） |
 |---|---|---|
 | 键由谁定 | **我们自己**（`localStorage` 对键没有字符集限制） | **宿主**：`domain` + `table` + `per-record` 布局的 `SAFE_KEY_RE` |
-| 我们的键形态 | `dsh-invest:layout:v1:<编码后的 scopeKey>`（[04 §5.0](./04-window-manager.md) 定稿） | `recordKey(toRecordKey(tableName, ...parts))`（`domains.ts:95-98`） |
+| 我们的键形态 | 设计为 `dsh-invest:layout:v1:<编码后的 scopeKey>`（[04 §5.0](./04-window-manager.md) 定稿，未实现） | `recordKey(toRecordKey(tableName, ...parts))`（`domains.ts:95-98`） |
 | 字符集约束 | 无（但**必须**自加命名空间，见下） | `^[a-zA-Z0-9_-]+$` —— `shape.ts:46` 的 `RECORD_KEY_RE`（宿主后端的 `SAFE_KEY_RE`） |
 | 编码方案 | `encodeURIComponent(scopeKey)`（推断） | `toRecordKey`：`JSON.stringify(parts)` → UTF-8 → **十六进制**（`shape.ts:61-66`） |
 | 为什么需要编码 | 键格式用 `:` 分段，而 `scopeKey` 里也有 `:`；不编码就无法"按前缀枚举我们的分片并反解出 scopeKey" | 介质上的标识符**只允许** `[a-zA-Z0-9_-]`，而路径、`:`、`.`、`@` 全不合法（`shape.ts:20-31`） |
@@ -263,12 +303,12 @@ export interface ScopeLayout {
 
 ### 3.1 同一个 `scopeKey` 在两边
 
-`scopeKey = workspace:01H...`：
+`scopeKey = workspace:01H...`（布局侧仍是设计键，尚无写入者）：
 
 | 侧 | 键 |
 |---|---|
-| 布局 | `dsh-invest:layout:v1:workspace%3A01H...`（**人能读**，去掉前缀就是 scopeKey 的 URI 编码） |
-| 用户数据 | `toRecordKey('watchlist', '01H...')` = `5b2277617463686c697374222c22303148...`（**人读不出来**，而且分隔符语义消失了 —— JSON 数组编码天然无歧义，`shape.ts:52-60`） |
+| 布局（设计） | `dsh-invest:layout:v1:workspace%3A01H...`（**人能读**，去掉前缀就是 scopeKey 的 URI 编码） |
+| 用户数据（已实现） | `toRecordKey('watchlist', '01H...')` = `5b2277617463686c697374222c22303148...`（**人读不出来**，而且分隔符语义消失了 —— JSON 数组编码天然无歧义，`shape.ts:52-60`） |
 
 ⇒ **同一个 scopeKey，一边可读、一边是十六进制。这不是不一致，是两套介质的规则不同。**
 诊断工具要能两边都反解：布局侧是 `decodeURIComponent`，用户数据侧是 `fromRecordKey`
@@ -290,6 +330,10 @@ export interface ScopeLayout {
 ---
 
 ## 4 · Store 契约
+
+> **状态：设计目标。** 没有 `LayoutStore` 实现；现在只有
+> `invest/service.ts` 的 `ScopeState` + `getSnapshot`/`subscribe`（"每 activation 一个实例、
+> 引用稳定、逐 listener 隔离"三条已在，但方法名与下面不同）。
 
 ### 4.1 形状
 
@@ -344,7 +388,7 @@ jsdom 里被断言）：`storage?: Pick<Storage, 'getItem' | 'setItem' | 'remove
 | 方法 | 语义 | 必须守的不变量 |
 |---|---|---|
 | `getSnapshot` | 读当前发布值 | **引用稳定**：同一份布局上连续两次读返回**同一引用**。`useSyncExternalStore` 靠引用相等判断"有没有变"，每次读都新建对象会让 React 永远认为在变（无限重渲染）。依据：`service.ts:11-14` 文件头第 3 条；`state.ts:1022-1024` |
-| `subscribe` | 注册 listener | ① 返回 disposer（重复调用安全）；② `notify()` **逐 listener try/catch** —— 一个插件读错字段抛错不得中断其余 listener，更不得沿 React 提交流冒泡把整个界面换成错误条。依据：`state.ts:1136-1161`（它记着真实事故）+ 我们已有同款 `service.ts:143-151` + [04 §3.1](./04-window-manager.md) |
+| `subscribe` | 注册 listener | ① 返回 disposer（重复调用安全）；② `notify()` **逐 listener try/catch** —— 一个插件读错字段抛错不得中断其余 listener，更不得沿 React 提交流冒泡把整个界面换成错误条。依据：`state.ts:1136-1161`（它记着真实事故）+ 我们已有同款 `service.ts:238-246` + [04 §3.1](./04-window-manager.md) |
 | `reduce` | 活跃分片变更 | ① reducer 返回**同一引用** ⇒ **不落盘、不通知**（`state.ts:1067-1082`）；② 所有 reducer 必须 identity-preserving，"未知 id / 改不存在的 tab"这类严格无操作路径**必须**能返回原引用；③ `reduce` 在没有作用域时是**无操作**（不是抛错） |
 | `reduceFor` | 定向写非活跃分片 | ① **不切快照、不通知 UI**（"往别的工作区开一个 tab"靠它，`state.ts:1084-1115`）；② **计数器只升不降**：播完 `Math.max(当前, 调用前的值)`（`state.ts:1098-1111`）；③ 命中缓存要重新播种 |
 | `focusScope` | 切分片 | ① 命中缓存 **O(1)**（不重新解析 JSON、不 sanitize）；② 切走**不写盘**（200ms 后该分片自己的 timer 会写，而 timer 是 per-scope 的，不会被取消 —— 见 `state.ts:936-955`）；③ `focusScope(同一个 key)` 是无操作（不通知）；④ 载入失败也**不写盘** |
@@ -371,11 +415,16 @@ jsdom 里被断言）：`storage?: Pick<Storage, 'getItem' | 'setItem' | 'remove
   把 `sessionId` 与 `state`（还有 prefs）**装在同一个快照里**，理由逐字写着
   "Carried IN the snapshot (not a separate subscription) so … changes re-render the consumers"。
 
-### 4.4 与现有 `service.ts` 的接缝（**开工前必须拍板**）
+### 4.4 与现有 `service.ts` 的接缝（**仍未拍板**）
 
-现状：`service.ts` 的 `ScopeState`（`service.ts:68-78`）自己持
+**现状（2026-11-27）**：没有 `LayoutStore`，所以下面说的"两处权威状态"还不存在 ——
+权威只有 `service.ts` 一处。真正要拍板的是**引入布局 store 时**怎么处理它：
+`ScopeState.windows` 要么搬进 `ScopeLayout.tree/floating`，要么就永远只做浮窗（不引入 pane）。
+这份建议仍然有效，但"开工前必须拍板"这个节点**还没到**。
+
+具体地，`service.ts` 的 `ScopeState`（`service.ts:133-142`）自己持
 `windows: readonly InvestWindow[]` + `nextId` + `nextZ` + `snapshot.version`，
-而本文的布局真源是 `tree + floating`。**这是两处权威状态**，正是
+而本文的布局真源是 `tree + floating`。一旦落地就是**两处权威状态**，正是
 [08 §5](./08-engineering.md) 点名的那条反模式（"两个地方各存一份权威状态 ⇒ 两套持久化互相打架"）。
 
 我的建议（**（推断）**，理由随后）：
@@ -384,14 +433,14 @@ jsdom 里被断言）：`storage?: Pick<Storage, 'getItem' | 'setItem' | 'remove
    `service.ts` 的 `ScopeState.windows` **不再存在**。
 2. **契约面不动**：`openWindow` / `closeWindow` / `focusWindow` / `updateWindow`
    仍是 `InvestWorkbenchServiceLike` 上的名字（[06 §2](./06-plugin-contract.md) 与
-   `service.ts:237` 已经把它写给子插件了，改契约面的代价更大），但内部实现变成
+   `types.ts:335` 已经把它写给子插件了，改契约面的代价更大），但内部实现变成
    "描述符 → 实例 → `store.reduce(openTab / closeTab / …)`"的薄封装。
 3. **`WorkbenchSnapshot` 从布局派生**：`windows` 由 `allLeaves(tree).flatMap(leaf => leaf.tabs)`
    与 `floating.map(f => f.tab)` 按容器序拼出，`version` 用布局的版本号
-   （`service.ts:176` 的 `version` 目前既当"变更计数"又当"registryVersion"，
-   见 `service.ts:189-194` 的 `onRegistryChange`）。**仍然只发一次通知**，不要变成两跳。
+   （`service.ts:265-274` 的 `commit` 目前既当"变更计数"又当"registryVersion"，
+   见 `service.ts:284-289` 的 `onRegistryChange`）。**仍然只发一次通知**，不要变成两跳。
 
-推断理由：`service.ts:96-99` 的 `InvestWorkbenchService` 是**已公开的服务面**
+推断理由：`service.ts:177-180` 的 `InvestWorkbenchService` 是**已公开的服务面**
 （[06 §2.3](./06-plugin-contract.md) 的 `WindowComponentProps.invest` 就指向它），
 而 [04 §2.5.1](./04-window-manager.md) 的两层模型（实例只存数据 / 类型才是注册对象）
 恰好允许"服务面不动、真源搬家"。这条不拍板的后果是**每个 reducer 都要写两遍**，
@@ -401,7 +450,11 @@ jsdom 里被断言）：`storage?: Pick<Storage, 'getItem' | 'setItem' | 'remove
 
 ## 5 · reducer 清单
 
-全部是**纯函数** `(layout, …) => ScopeLayout`，落在 `layout.ts`，逐条可单测。
+> **状态：设计稿。** 下面 20 条 reducer 一条都不存在；`layout.ts` 不是现有文件。
+> 现有的窗口操作是 `service.ts` 的 `openWindow` / `closeWindow` / `focusWindow` /
+> `updateWindow` / `setActiveInstrument`（扁平数组，没有 tree/floating）。
+
+全部是**纯函数** `(layout, …) => ScopeLayout`，**设计目标文件**是 `layout.ts`，逐条可单测。
 "同引用 = 无变化"是**每一条**都要守的兜底（不重复写）。
 
 > 落点语义按 [04 §2.6.9](./04-window-manager.md) 尾的裁定：**新开 tab 进当前焦点 pane**
@@ -423,7 +476,7 @@ jsdom 里被断言）：`storage?: Pick<Storage, 'getItem' | 'setItem' | 'remove
 | 11 | `floatTab(layout, tabId, geometry)` | 把 tab 从 pane 搬到浮窗 | ① **搬移不是复制**（`free-window.md:39-45` 的"浮窗拥有 tab，pane 不再持有"）；② 源 pane 空了 ⇒ 塌缩；③ 新浮窗 push 到数组**末位**（= 最上）；④ `geometry` 先钳进帧（[04 §2.1](./04-window-manager.md) 的 `KEEP_ON_SCREEN = 48px`）；⑤ **不改 `activePane`**；⑥ tab 已在浮窗里 ⇒ 同引用 | `free-window.md:31-44`；[04 §2.6.2](./04-window-manager.md)（拖到 tab 条之外 = 浮窗） |
 | 12 | `moveFloat(layout, floatId, dx, dy)` | 移动浮窗 | ① 逐次钳制到帧内（至少保住标题栏）；② **同值短路**：算出来的几何与现值相同 ⇒ 同引用（否则一次"点一下标题栏"就写一次盘）；③ 同时**置顶**（`free-window.md:48` 的 `moveFloat` 与 `raiseFloat` 是两个函数，但真机手势是"移动即置顶"） | `free-window.md:48`（`no-op 返回原引用避免持久化搅动` 逐字）；[04 §2.1](./04-window-manager.md) 的 `clampOrigin` |
 | 13 | `resizeFloat(layout, floatId, geometry)` | 缩放浮窗 | ① 最小尺寸（我们自己的常量；dockkit 用 `FLOAT_MIN_SIZE = {220,140}`，`dock-constraints.ts:18-19`）；② 锚定左上角；③ 钳进帧；④ 同值短路 | `free-window.md:33`（SE 角缩放、≥320×200、锚定左上角、钳入视口） |
-| 14 | `minimizeFloat` / `restoreFloat` | 改 `state` | ① 最小化 = **收成标题栏**（不写高度、不丢 tab）；② `visible` 由 `state` 推出（`service.ts:227-229` 的 `visible: state !== 'minimized'`），而 [04 §7](./04-window-manager.md) 要求 `visible === false` 时必须停轮询/动画（[06 §2.3](./06-plugin-contract.md) 是契约）；③ 已在该状态 ⇒ 同引用 | 我们已有的语义与用例：`tests/client/window-layer.spec.tsx:193`「最小化 = 收成标题栏(不写高度),而不是消失」 |
+| 14 | `minimizeFloat` / `restoreFloat` | 改 `state` | ① 最小化 = **收成标题栏**（不写高度、不丢 tab）；② `visible` 由 `state` 推出（`service.ts:313-326` 的 `visible: state !== 'minimized'`），而 [04 §7](./04-window-manager.md) 要求 `visible === false` 时必须停轮询/动画（[06 §2.3](./06-plugin-contract.md) 是契约）；③ 已在该状态 ⇒ 同引用 | 我们已有的语义与用例：`tests/client/window-layer.spec.tsx:193`「最小化 = 收成标题栏(不写高度),而不是消失」 |
 | 15 | `maximizeFloat` / `unmaximizeFloat` | 改 `state` | 最大化在**我们的承载面内**铺满，它不是"脱离承载面铺满整帧"（[04 §2.2](./04-window-manager.md) 与 [U-09](./04-window-manager.md#u-09) ③） | [04 §2.2](./04-window-manager.md) |
 | 16 | `closeFloat(layout, floatId)` | 关掉浮窗**并丢弃它的 tab** | ① 浮窗拥有 tab ⇒ 关窗 = 关 tab；② 必须触发 tab 的生命周期回调（`onClose`）—— 所以 reducer 是纯的，**回调由 `reduce` 的外层包装发**（reducer 里不许有副作用）；③ 释放该 tab 的内容资源（`dock-types.ts:152-153` 的 `closeTab`：`Destroy a tab and its content state; a floating host pane goes with it`） | `free-window.md:35`（走 `closeTab` 正常流程：触发 `onClose`、释放终端 pty） |
 | 17 | `raiseFloat(layout, floatId)` | 置顶一个浮窗 | 移到数组末位；**已在末位 ⇒ 同引用**（幂等） | `free-window.md:48` |
@@ -455,7 +508,7 @@ scopeKey · tabId · type · containerId · visible · registryVersion · locale
   依据：参照实现的 P1 与守护用例（`tab-content-memo.ts:18-22` 的逐字理由：
   `onOpenDiff closes over the pane id, and moveTab reuses the SAME tab object, so only the pane
   id identifies the move`）+ [04 §2.6.5](./04-window-manager.md)。
-- 缺 `registryVersion` ⇒ 插件注册了新类型但界面不动（`service.ts:181-194` 已经做了这件事：
+- 缺 `registryVersion` ⇒ 插件注册了新类型但界面不动（`service.ts:284-289` 已经做了这件事：
   注册表变化 ⇒ 所有作用域 commit；**我们要把它接过来**，见 [§4.4](#44-与现有-servicets-的接缝开工前必须拍板)）。
 - **反向要求**（两个方向都要）：几何操作（`resizeSplit` / `removeLeafAt` / `moveFloat`）
   **必须保持 leaf 与 tab 的对象身份**，否则每次拖动都重渲染全部内容子树
@@ -749,7 +802,7 @@ reload); sanitize re-ids any duplicates the pre-seeding counter left behind`）�
 
 ⚠️ 参照实现的用例还钉了另一半：**插件晚到自动恢复**。
 我们的"晚到"通路是**通的**，但要写清它靠什么：
-`service.ts:189-194` 的 `onRegistryChange` 在注册表变化时对**所有**作用域 `commit`，
+`service.ts:284-289` 的 `onRegistryChange` 在注册表变化时对**所有**作用域 `commit`，
 从而换掉快照引用、让所有消费者重渲染。搬进 `LayoutStore` 之后这条要**原样保留**
 （[§4.4](#44-与现有-servicets-的接缝开工前必须拍板) 第 3 条：`version` 同时充当 registryVersion）。
 **建议补一条用例**："注册表晚到后，原来渲染占位卡的窗口变成真内容"。
@@ -1049,7 +1102,7 @@ LayoutStore（真源：ScopeLayout，落 localStorage）
    `closeTab` / `closeFloat`（对应 `closeTab`）/ `placeTab`（→ 我们的 `moveTab`）/
    `dropTab`（→ `moveTabToEdge`）/ `floatTab`（→ 我们的 `floatTab`，但**几何自己算**：
    dockkit 给的是视口 `FloatRect`，要换算成帧坐标 —— `frameRect = viewportRect − frame.getBoundingClientRect().topLeft`；
-   或干脆忽略它给的位置、用我们自己的 `cascadeGeometry`（`service.ts:199-210`））；
+   或干脆忽略它给的位置、用我们自己的 `cascadeGeometry`（`service.ts:294-305`））；
    `resizeSplit`（→ 我们的 `setSplitSizes`，因为 dockkit 上报的是**净结果** `sizes`，`DockSurface.tsx:271-273`）。
 4. **浮窗继续由我们自己的 `window-layer` 渲染**（[04 §2.6.9](#269-分栏树可实现的骨架以及必须不继承的三个缺陷) 的"浮窗不外包"**仍然成立**），
    而 `LayoutState.floats` 恒为 `[]`。理由：坐标系（帧 vs 视口）+ 最小化/最大化
@@ -1152,6 +1205,11 @@ LayoutStore（真源：ScopeLayout，落 localStorage）
 
 ## 15 · 验收清单
 
+> **2026-11-27 核对：这 20 条是"布局落盘"的目标验收，当前一条都不适用**
+> （没有 `LayoutStore`、没有 `layout.ts`、没有布局键）。等 §2 的接口落成后再按此验收；
+> 现在能通过的只有窗口层的**行为**用例（拖拽/abort/最小化收标题栏），见
+> [`tests/client/window-layer.spec.tsx`](../../packages/dsh-invest/tests/client/window-layer.spec.tsx)。
+
 每条一句、可执行，并**指定验证层**（照 [AGENTS.md](../../AGENTS.md) 的三条验证链分工）。
 "假存储" = 一个实现了 `getItem/setItem/removeItem` 并**计数** `setItem` 调用的替身。
 
@@ -1247,7 +1305,7 @@ LayoutStore（真源：ScopeLayout，落 localStorage）
    ⚠️ 这条会**改 04 §2.6.9 里那张"拖放"行的口径**，落地时要同步改 04。
 
 9. **`activeInstrument` 的归属**：[04 §2.4](./04-window-manager.md) 说"全局活动标的是**每个 scope 一份**"，
-   而 `service.ts:315-320` 现在把它放在**内存**的 `ScopeState` 里（不落盘）。
+   而 `service.ts:435-440` 现在把它放在**内存**的 `ScopeState` 里（不落盘）。
    **我的处理**：[§2.1](#21-每个字段为什么在这个位置) 把它排除在 `ScopeLayout` 之外，
    归到"dashboard 状态 ⇒ 宿主 storage domain"（[§1.1](#11-两条路各自装什么)）。
    理由：本文的前提（[04 §5.0](./04-window-manager.md) 定稿）明确"dashboard 状态进宿主 domain"，
