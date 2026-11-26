@@ -2,11 +2,12 @@ import { useEffect, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 /** 测试替身：只实现本包用到的宿主 Menu 语义（锚点 + portal + 关闭）。 */
-export function Menu({ open, anchor, children, onClose, listClassName }: {
+export function Menu({ open, anchor, children, onClose, listClassName, side }: {
   readonly open: boolean;
   readonly anchor: ReactNode;
   readonly children?: ReactNode;
   readonly listClassName?: string;
+  readonly side?: 'top' | 'bottom' | 'right';
   onClose(): void;
 }) {
   useEffect(() => {
@@ -18,7 +19,7 @@ export function Menu({ open, anchor, children, onClose, listClassName }: {
   return (
     <span>
       {anchor}
-      {open ? createPortal(<div className={listClassName} role="menu">{children}</div>, document.body) : null}
+      {open ? createPortal(<div className={listClassName} role="menu" data-side={side}>{children}</div>, document.body) : null}
     </span>
   );
 }
