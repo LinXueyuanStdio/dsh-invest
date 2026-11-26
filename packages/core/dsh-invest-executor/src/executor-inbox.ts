@@ -20,6 +20,8 @@ export interface ExecutorInbox {
   inbox(): readonly InboxItem[];
   claim(admission: ClaimableAdmission): readonly InboxItem[];
   next(): InboxItem | undefined;
+  /** 把已 claim 的行放回 pending；审批 deferred 时用，未命中返回 false。 */
+  release(actionId: string): boolean;
   settle(actionId: string, receipt: ExecutorReceipt): void;
   restore(items: readonly RestoredInboxItem[]): void;
 }
@@ -137,6 +139,15 @@ export function createExecutorInbox(options: {
       }
       return copy({ ...candidate, status: 'claimed' });
     },
+    release(actionId) {
+      let released = false;
+      items = items.map((item) => {
+        if (item.actionId !== actionId || item.status !== 'claimed') return item;
+        released = true;
+        return Object.freeze({ ...item, status: 'pending' as const });
+      });
+      return released;
+    },
     settle(actionId, receipt) {
       if (!known.has(actionId)) throw new ComposeError('unknown-action', actionId);
       items = items.filter((item) => item.actionId !== actionId);
@@ -216,6 +227,8 @@ export function createExecutorWorker(options: ExecutorWorkerOptions): Executor {
         return receipt;
       }
       if (decision.outcome === 'ask') {
+        // 延迟审批：item 放回 pending，cycle 以 blocked 结束；裁决后由 loop 唤醒重泵。
+        if (decision.defer === true) inbox.release(item.actionId);
         return {
           requestId: `authorize:${item.actionId}`, actionId: item.actionId, status: 'pending',
           data: { code: 'awaiting-approval', pendingInteraction: decision.request },

@@ -415,23 +415,30 @@ it('keeps the item claimed while approval is pending, then dispatches once', asy
   const ticking = clock.emit({ at: 1_000, scheduledAt: 1_000, cause: 'schedule' });
   await started;
 
-  expect(compose.inbox().find((entry) => entry.actionId === 'a')?.status).toBe('claimed');
   expect(dataOf(appended, 'risk/assess')).toEqual([
     { verdict: 'ask', scope: 'action', policyVersion: 1, actionId: 'a' },
   ]);
   expect(dataOf(appended, 'approval/request')).toEqual([
-    { approvalId: 'a', actionId: 'a', policyId: 'human-approval', dueAt: 1_000 },
+    { approvalId: 'a@cy_1', actionId: 'a', policyId: 'human-approval', dueAt: 1_000 },
   ]);
   expect(dataOf(appended, 'approval/decided')).toEqual([]);
   expect(dataOf(appended, 'action/result')).toEqual([]);
   expect(e1.calls).toEqual([]);
+  // 审批不占 cycle：请求发出后 cycle 立刻以 blocked 收口。
+  await ticking;
+  expect(compose.inbox().find((entry) => entry.actionId === 'a')?.status).toBe('pending');
+  expect(dataOf(appended, 'cycle/end')).toEqual([
+    { cycleId: 'cy_1', reason: 'blocked', counts: { steps: 2, evaluated: 0, fired: 1 } },
+  ]);
 
   release(APPROVED);
-  await ticking;
-  expect(e1.calls.map((entry) => entry.actionId)).toEqual(['a']);
+  await flush();
   expect(dataOf(appended, 'approval/decided')).toEqual([
-    { approvalId: 'a', outcome: 'approved', by: 'human', policyVersion: 1 },
+    { approvalId: 'a@cy_1', outcome: 'approved', by: 'human', policyVersion: 1 },
   ]);
+  // 裁决只唤醒；真正的执行发生在下一次 tick。
+  await clock.emit({ at: 2_000, scheduledAt: 2_000, cause: 'manual' });
+  expect(e1.calls.map((entry) => entry.actionId)).toEqual(['a']);
   expect(dataOf(appended, 'action/result')).toEqual([{ actionId: 'a', status: 'accepted' }]);
   expect(dataOf(appended, 'cycle/end').at(-1)).toMatchObject({ reason: 'completed' });
   expectValid(appended);
@@ -449,11 +456,14 @@ it('records a rejected approval and does not write the venue', async () => {
   loop.start(SCHEDULE);
   await compose.submit(call('order.place', E1, { actionId: 'a', admission: 'immediate' }));
   await clock.emit({ cause: 'schedule' });
-
+  await flush();
   expect(executors[EXEC1]!.calls).toEqual([]);
   expect(dataOf(appended, 'approval/decided')).toEqual([
-    { approvalId: 'a', outcome: 'rejected', by: 'human', policyVersion: 1 },
+    { approvalId: 'a@cy_1', outcome: 'rejected', by: 'human', policyVersion: 1 },
   ]);
+  // 驳回的裁决在下一 tick 被消费；action 不会发给 venue。
+  await clock.emit({ cause: 'manual' });
+  expect(executors[EXEC1]!.calls).toEqual([]);
   expect(dataOf(appended, 'action/result')).toEqual([{
     actionId: 'a', status: 'rejected', data: { code: 'authorize-denied', reason: 'approval-rejected' },
   }]);
@@ -473,7 +483,7 @@ it('fails closed when an ask has no approval gate', async () => {
 
   expect(executors[EXEC1]!.calls).toEqual([]);
   expect(dataOf(appended, 'approval/decided')).toEqual([
-    { approvalId: 'a', outcome: 'rejected', by: 'timeout', policyVersion: 1 },
+    { approvalId: 'a@cy_1', outcome: 'rejected', by: 'timeout', policyVersion: 1 },
   ]);
   expect(dataOf(appended, 'action/result')).toEqual([{
     actionId: 'a', status: 'rejected', data: { code: 'authorize-denied', reason: 'approval-timeout' },
@@ -520,24 +530,22 @@ it('withdraws a pending approval on stop instead of deciding it', async () => {
   const ticking = clock.emit({ at: 1_000, scheduledAt: 1_000, cause: 'schedule' });
   await started;
 
-  const stopping = loop.stop('session-stopped');
   await ticking;
+  const stopping = loop.stop('session-stopped');
   await stopping;
 
   expect(dataOf(appended, 'approval/withdrawn')).toEqual([
-    { approvalId: 'a', by: 'policy', reason: 'stopped' },
+    { approvalId: 'a@cy_1', by: 'policy', reason: 'stopped' },
   ]);
   expect(dataOf(appended, 'approval/decided')).toEqual([]);
-  expect(dataOf(appended, 'action/result')).toEqual([{
-    actionId: 'a', status: 'rejected', data: { code: 'authorize-denied', reason: 'approval-withdrawn' },
-  }]);
-  // stop 的优先级高过 denied：被 stop 打断的 cycle 一律 interrupted。
+  // cycle 在 request 之后已经 blocked 收口；stop 只负责撤回，不再产生 action/result。
+  expect(dataOf(appended, 'action/result')).toEqual([]);
   expect(dataOf(appended, 'cycle/end')).toEqual([
-    { cycleId: 'cy_1', reason: 'interrupted', counts: { steps: 2, evaluated: 0, fired: 1 } },
+    { cycleId: 'cy_1', reason: 'blocked', counts: { steps: 2, evaluated: 0, fired: 1 } },
   ]);
   const types = typesOf(appended);
   expect(types.at(-1)).toBe('scheduler/stopped');
-  expect(types.indexOf('approval/withdrawn')).toBeLessThan(types.indexOf('cycle/end'));
+  expect(types.indexOf('approval/withdrawn')).toBeLessThan(types.indexOf('scheduler/stopped'));
   expectValid(appended);
 });
 
@@ -577,10 +585,10 @@ it('withdraws without calling the approval gate when stop lands during evaluatio
   expect(gateCalls).toBe(0);
   expect(e1.calls).toEqual([]);
   expect(dataOf(appended, 'approval/request')).toEqual([
-    { approvalId: 'a', actionId: 'a', policyId: 'human-approval', dueAt: 1_000 },
+    { approvalId: 'a@cy_1', actionId: 'a', policyId: 'human-approval', dueAt: 1_000 },
   ]);
   expect(dataOf(appended, 'approval/withdrawn')).toEqual([
-    { approvalId: 'a', by: 'policy', reason: 'stopped' },
+    { approvalId: 'a@cy_1', by: 'policy', reason: 'stopped' },
   ]);
   expect(dataOf(appended, 'approval/decided')).toEqual([]);
   expect(dataOf(appended, 'cycle/end')).toEqual([
