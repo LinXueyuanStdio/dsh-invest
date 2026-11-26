@@ -1,30 +1,28 @@
 /**
- * 把 React 面板挂到 Vela 的侧栏 body 上。
+ * 把核心的标的详情实例挂到 Vela 的侧栏 body 上。
  *
  * Vela 的 `mount(ctx, body, header)` 只给 body 与 header；这里负责开 host、接管
- * body 的 padding/overflow、把 tab 条 portal 到 header.slot，并在关闭/重建时清理。
+ * body 的 padding/overflow，并在关闭/重建时清理。
  *
  * @module dsh-invest/client/chart/stock-detail-panel
  */
 
-import { createElement, useState, type ReactElement } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { StockDetailPanel, type DetailTabStore, type StockDetailChart } from '../components/stock-detail-panel.tsx';
-import type { DetailApi } from '../detail-api.ts';
+import type { DetailColorChart } from '../detail-vela-colors.ts';
 import { resolveDetailColors, subscribeDetailColors } from '../detail-vela-colors.ts';
 import type { InstrumentDetailFace, InstrumentDetailInstance } from '../instrument/types.ts';
 import { currentInvestService } from '../invest/current.ts';
-import type { DetailStream } from '../detail-stream.ts';
+
+/** 面板只依赖的图面（结构类型，不 import Vela）。 */
+export interface StockDetailChart extends DetailColorChart {
+  readonly symbol: string;
+  on(event: 'market:changed' | 'theme:changed', handler: () => void): () => void;
+}
 
 /** 挂载参数。 */
 export interface StockDetailPanelMountOptions {
   readonly chart: StockDetailChart | undefined;
   readonly body: HTMLElement;
   readonly header: { readonly slot: HTMLElement; setTitle(title: string): void };
-  readonly locale: 'zh' | 'en';
-  readonly api: DetailApi;
-  readonly tabStore: DetailTabStore;
-  readonly stream?: DetailStream;
 }
 
 /** 挂载句柄。 */
@@ -34,30 +32,11 @@ export interface StockDetailPanelHandle {
   destroy(): void;
 }
 
-/** 包一层，让 onOpen 能触发一次 React 更新。 */
-function Hosted(props: {
-  readonly chart: StockDetailChart | undefined;
-  readonly locale: 'zh' | 'en';
-  readonly api: DetailApi;
-  readonly tabStore: DetailTabStore;
-  readonly stream?: DetailStream;
-  readonly headerSlot: HTMLElement;
-  readonly visibilityRoot: HTMLElement;
-  readonly registerOpen: (open: () => void) => void;
-}): ReactElement {
-  const [openKey, setOpenKey] = useState(0);
-  props.registerOpen(() => { setOpenKey((value) => value + 1); });
-  return createElement(StockDetailPanel, {
-    chart: props.chart,
-    locale: props.locale,
-    api: props.api,
-    tabStore: props.tabStore,
-    ...(props.stream === undefined ? {} : { stream: props.stream }),
-    headerSlot: props.headerSlot,
-    visibilityRoot: props.visibilityRoot,
-    openKey,
-  });
-}
+const NOOP_HANDLE: StockDetailPanelHandle = {
+  onChart: () => {},
+  onOpen: () => {},
+  destroy: () => {},
+};
 
 /**
  * 挂载面板。
@@ -66,64 +45,13 @@ function Hosted(props: {
  */
 export function mountStockDetailPanel(options: StockDetailPanelMountOptions): StockDetailPanelHandle {
   const face = currentInvestService()?.instrumentDetail;
-  if (face !== undefined) return mountInstancePanel(options, face);
-  return mountLegacyPanel(options);
+  // 没有详情面时不再退回旧面板；空句柄不影响其它侧栏面板。
+  if (face === undefined) return NOOP_HANDLE;
+  return mountInstancePanel(options, face);
 }
-
-/** 老核心/没有详情面时的回退：原来的 StockDetailPanel。 */
-function mountLegacyPanel(options: StockDetailPanelMountOptions): StockDetailPanelHandle {
-  const panel = options.body.closest('.vela-panel');
-  const previousPadding = options.body.style.padding;
-  const previousOverflow = options.body.style.overflow;
-  panel?.classList.add('dsh-invest-stock-detail-panel');
-  options.body.style.padding = '0';
-  options.body.style.overflow = 'hidden';
-  options.header.setTitle('');
-
-  const host = document.createElement('div');
-  host.className = 'dsh-invest-stock-detail-host';
-  host.style.height = '100%';
-  host.style.minHeight = '0';
-  options.body.append(host);
-
-  let chart = options.chart;
-  let open: () => void = () => {};
-  const root: Root = createRoot(host);
-  const render = (): void => {
-    root.render(createElement(Hosted, {
-      chart,
-      locale: options.locale,
-      api: options.api,
-      tabStore: options.tabStore,
-      ...(options.stream === undefined ? {} : { stream: options.stream }),
-      headerSlot: options.header.slot,
-      visibilityRoot: options.body,
-      registerOpen: (fn) => { open = fn; },
-    }));
-  };
-  render();
-
-  return {
-    onChart(next) {
-      chart = next ?? chart;
-      render();
-    },
-    onOpen() {
-      open();
-    },
-    destroy() {
-      root.unmount();
-      host.remove();
-      panel?.classList.remove('dsh-invest-stock-detail-panel');
-      options.body.style.padding = previousPadding;
-      options.body.style.overflow = previousOverflow;
-    },
-  };
-}
-
 
 /**
- * 有核心详情面时的 dock 实现：新实例 + dock 模板。
+ * 核心详情面存在时的 dock 实现：新实例 + dock 模板。
  *
  * tab 条由 DockLayout portal 到 Vela header；body 只画当前 tab。主图已经是 Vela，
  * 不再画第二张 K 线。面板 hidden 时停订阅，展开时 refresh。
