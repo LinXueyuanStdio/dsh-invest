@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import type { ExecutorAccount, ExecutorV2 } from 'dsh-invest-executor';
 import type { ClockSchedule, ClockTimers } from 'dsh-invest-executor-clock';
+import type { InboundBar } from 'dsh-invest-executor-loop';
 import type { ExecutorSessionHandleV2 } from 'dsh-invest-executor-session';
 import {
   assertExecutorV2Event,
@@ -482,4 +483,46 @@ test('read and inspect answer for a session that does not exist', async () => {
   expect(await host.inspect('exs_missing')).toBeUndefined();
   // read 不吞 not-found：调用方要能区分「没有这条」与「读不出来」。
   await expect(host.read('exs_missing')).rejects.toMatchObject({ code: 'not-found' });
+});
+
+const BAR: InboundBar = {
+  venue: 'binance',
+  instrument: 'BTC/USDT',
+  timeframe: '1m',
+  time: 1762596180000,
+  open: 100,
+  high: 101,
+  low: 99,
+  close: 100.5,
+  volume: 1,
+};
+
+test('wake and onBar land on the loop of a created session', async () => {
+  const { host } = await rig();
+  await host.create(header(), 'human:lxy');
+
+  // size 是「有活着的循环」的会话数：create 之后就是 1，不是「打开过多少条」。
+  expect(host.size).toBe(1);
+  expect(host.wake(SESSION)).toBe(true);
+  expect(host.onBar(SESSION, BAR)).toBe(true);
+});
+
+test('wake and onBar answer false for an unknown session', async () => {
+  const { host } = await rig();
+
+  expect(host.size).toBe(0);
+  expect(host.wake('exs_missing')).toBe(false);
+  expect(host.onBar('exs_missing', BAR)).toBe(false);
+});
+
+test('wake and onBar answer false after the session is stopped', async () => {
+  const { host, persistence } = await rig();
+  await host.create(header(), 'human:lxy');
+  await logOf(persistence, SESSION, 3);
+
+  expect(await host.stop(SESSION)).toBe(true);
+  // 终态之后 runtime 里没有 entry：唤醒不能落到一条已经停掉的会话上。
+  expect(host.size).toBe(0);
+  expect(host.wake(SESSION)).toBe(false);
+  expect(host.onBar(SESSION, BAR)).toBe(false);
 });
