@@ -33,6 +33,10 @@
   档位契约是买一→买五 / 卖一→卖五，Binance、CCXT、Polymarket 都是最优在前，于是卖一成了
   第五档（价差与中间价全错），卖盘柱子也上下颠倒。现在按价格重排：买盘最优在上，卖盘最优
   在下、贴着中间价。
+- **执行器自带市场身份，票据不再靠名字推**：会话 header 的账户多一个 `marketType`
+  （出生时从执行器注册表抄，`ExecutorView.marketType` 暴露给票据），盘口查询与 ccxt 票据的
+  分派都读它；老会话没有这个字段时退回 `kind`。盘口接缝的第三个参数随之从「品种 kind」改名
+  为「市场身份」（`loadBook(venue, instrument, market)`）。
 - **长桥 / Polymarket 这类 venue 的盘口永远空着**：票据的盘口查询只带 ticker，客户端按缺省
   `spot` 发出去，而长桥的 stream 只声明 `stock`、Polymarket 只声明 `prediction` —— 宿主在
   能力检查那一行就判 `not-covered`。盘口接缝（`loadBook` / `subscribeBook` /

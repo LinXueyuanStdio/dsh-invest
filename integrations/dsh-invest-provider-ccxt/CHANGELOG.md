@@ -2,11 +2,11 @@
 
 ## [Unreleased]
 
-- **执行器票据按市场键分派**：ccxt 的 `executor.kind` 就是市场键（`paper:ccxt.binance:linear-usdt`），
-  而 `CcxtTicket` 只认 `perp`/`spot` —— USDT 永续与币本位一直落进最小表单，既没有盘口也没有
-  TP/SL。现在从执行器 id 末段取市场键：`spot` / `linear-*` / `prediction` 走通用票据，并把市场键
-  当盘口的市场身份传下去（`linear-usdt` 带得住合约条款）；`inverse-*`（委托量是「张」）与 `fx`
-  仍用最小表单，但也显示盘口；账户条显示 `USDT 永续 / 现货 / 预测 / 外汇` 而不是市场键。
+- **执行器票据按市场分派**：`CcxtTicket` 只认 `perp`/`spot`，而 ccxt 执行器的 kind 是市场键
+  （`linear-usdt`）—— USDT 永续与币本位一直落进最小表单，既没有盘口也没有 TP/SL。现在读
+  执行器自带的 `marketType`（不从 id 拆），`spot` / `linear-*` / `prediction` 走通用票据，并把
+  市场键当盘口的市场身份传下去（`linear-usdt` 带得住合约条款）；`inverse-*`（委托量是「张」）
+  与 `fx` 仍用最小表单，但也显示盘口；账户条显示 `USDT 永续 / 现货 / 预测 / 外汇`。
 - **提供商配置按会话工作区读 `.env`**：`read`/`write` 接收宿主给的 `workspaceRoot`，
   不再用进程 cwd。
 

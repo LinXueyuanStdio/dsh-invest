@@ -3,8 +3,8 @@ import { useOrderBook, useOrderBookFeed, type OrderBookLevel } from 'dsh-invest-
 import { flush, mount } from './helpers.ts';
 
 function Probe({ loadBook, subscribeBook }: {
-  loadBook?: (venue: string, instrument: string, kind: string) => Promise<readonly OrderBookLevel[]>;
-  subscribeBook?: (venue: string, instrument: string, kind: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
+  loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
+  subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
 }) {
   const levels = useOrderBook({ venue: 'binance', instrument: 'BTCUSDT', ...(loadBook === undefined ? {} : { loadBook }), ...(subscribeBook === undefined ? {} : { subscribeBook }) });
   return <div data-probe>{levels.map((level) => level.price).join(',')}</div>;
@@ -14,7 +14,7 @@ it('loads the first book, applies the live subscription, and unsubscribes', asyn
   const off = vi.fn();
   let push: ((levels: readonly OrderBookLevel[]) => void) | undefined;
   const loadBook = vi.fn(async () => [{ price: '100', qty: '1', side: 'bid' as const }]);
-  const subscribeBook = vi.fn((_venue: string, _instrument: string, _kind: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => {
+  const subscribeBook = vi.fn((_venue: string, _instrument: string, _market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => {
     push = onLevels;
     return off;
   });
@@ -27,9 +27,25 @@ it('loads the first book, applies the live subscription, and unsubscribes', asyn
   expect(off).toHaveBeenCalledTimes(1);
 });
 
+function MarketProbe({ market, loadBook }: {
+  readonly market: string;
+  loadBook: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
+}) {
+  useOrderBookFeed({ venue: 'binance', instrument: 'BTCUSDT', market, loadBook });
+  return <div data-probe />;
+}
+
+it('forwards the structured market into the loader', async () => {
+  const loadBook = vi.fn(async () => [] as readonly OrderBookLevel[]);
+  const view = mount(<MarketProbe market="linear-usdt" loadBook={loadBook} />);
+  await flush(async () => { await Promise.resolve(); });
+  expect(loadBook).toHaveBeenCalledWith('binance', 'BTCUSDT', 'linear-usdt');
+  view.unmount();
+});
+
 function FeedProbe({ loadBook, subscribeBook }: {
-  loadBook?: (venue: string, instrument: string, kind: string) => Promise<readonly OrderBookLevel[]>;
-  subscribeBook?: (venue: string, instrument: string, kind: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
+  loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
+  subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
 }) {
   const book = useOrderBookFeed({ venue: 'binance', instrument: 'BTCUSDT', ...(loadBook === undefined ? {} : { loadBook }), ...(subscribeBook === undefined ? {} : { subscribeBook }) });
   return <div data-probe data-loading={book.loading ? 'yes' : 'no'}>{book.levels.map((level) => level.price).join(',')}</div>;
@@ -38,7 +54,7 @@ function FeedProbe({ loadBook, subscribeBook }: {
 it('reports loading until the first book answers, then stops', async () => {
   let push: ((levels: readonly OrderBookLevel[]) => void) | undefined;
   const loadBook = vi.fn(() => new Promise<readonly OrderBookLevel[]>(() => {}));
-  const subscribeBook = vi.fn((_venue: string, _instrument: string, _kind: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => {
+  const subscribeBook = vi.fn((_venue: string, _instrument: string, _market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => {
     push = onLevels;
     return () => {};
   });
@@ -66,7 +82,7 @@ it('does not let a late HTTP first paint overwrite a live snapshot', async () =>
   let resolveLoad: ((levels: readonly OrderBookLevel[]) => void) | undefined;
   let push: ((levels: readonly OrderBookLevel[]) => void) | undefined;
   const loadBook = vi.fn(() => new Promise<readonly OrderBookLevel[]>((resolve) => { resolveLoad = resolve; }));
-  const subscribeBook = vi.fn((_venue: string, _instrument: string, _kind: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => {
+  const subscribeBook = vi.fn((_venue: string, _instrument: string, _market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => {
     push = onLevels;
     return () => {};
   });

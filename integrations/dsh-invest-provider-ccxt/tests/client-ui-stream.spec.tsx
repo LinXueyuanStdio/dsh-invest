@@ -20,10 +20,13 @@ vi.mock('dsh-invest-executor-ticket', async (importOriginal) => {
   };
 });
 
-function ticketProps(kind = 'spot', pluginId = 'ccxt.binance'): TicketUiProps {
+function ticketProps(kind = 'spot', pluginId = 'ccxt.binance', marketType?: string): TicketUiProps {
   const executorId = `paper:${pluginId}:${kind}`;
   return {
-    executor: { executorId, pluginId, kind, mode: 'paper', accountId: 'a1', venue: pluginId, health: 'ok' },
+    executor: {
+      executorId, pluginId, kind, mode: 'paper', accountId: 'a1', venue: pluginId, health: 'ok',
+      ...(marketType === undefined ? {} : { marketType }),
+    },
     account: { accountId: 'a1', executorId, label: 'paper', mode: 'paper', venue: pluginId, equity: '10000', currency: 'USDT' },
     action: {
       actionId: 'a1', name: 'order.place', actor: 'human', admission: 'next-step',
@@ -48,7 +51,25 @@ it('forwards the live order-book subscription into the ccxt model ticket', () =>
   }
 });
 
-it('pins the order-book hint to the market key, not the kind', async () => {
+it('takes the order-book market from executor.marketType, even if kind is normalized', async () => {
+  let cleanup: (() => void) | undefined;
+  registerCcxtExecutorUi({ effect: (fn) => { cleanup = fn(); } });
+  try {
+    const loadBook = vi.fn(async () => []);
+    const subscribeBook = vi.fn(() => () => {});
+    const TicketComponent = resolveExecutorUi('ccxt.binanceusdm', 'perp').Ticket!;
+    renderToStaticMarkup(<TicketComponent {...ticketProps('perp', 'ccxt.binanceusdm', 'linear-usdt')} loadBook={loadBook} subscribeBook={subscribeBook} />);
+    // 宿主以后把 kind 归一成 perp 也不会丢市场身份：marketType 才是盘口要的账。
+    await captured.loadBook!('ccxt.binanceusdm', 'BTC/USDT:USDT', 'perp');
+    expect(loadBook).toHaveBeenCalledWith('ccxt.binanceusdm', 'BTC/USDT:USDT', 'linear-usdt');
+    captured.subscribeBook!('ccxt.binanceusdm', 'BTC/USDT:USDT', 'perp', () => {});
+    expect(subscribeBook).toHaveBeenCalledWith('ccxt.binanceusdm', 'BTC/USDT:USDT', 'linear-usdt', expect.any(Function));
+  } finally {
+    cleanup?.();
+  }
+});
+
+it('falls back to kind for sessions created before marketType existed', async () => {
   let cleanup: (() => void) | undefined;
   registerCcxtExecutorUi({ effect: (fn) => { cleanup = fn(); } });
   try {

@@ -13,6 +13,12 @@ export interface ComposedAccount {
   readonly accountId: string;
   readonly accountRef: string;
   readonly instruments: readonly string[];
+  /**
+   * 执行器交易的规范市场身份（`spot` / `usdm` / `linear-usdt` / `stock` / `prediction`…）。
+   *
+   * 出生时从执行器注册表抄进来；老会话没有这个字段，消费方只能退回 `kind`。
+   */
+  readonly marketType?: string;
   /** paper 账户的起始现金；live/testnet 忽略（那里的现金是交易所事实）。 */
   readonly initialCash?: number;
   /** paper 衍生品账户的杠杆；live/testnet 读账户配置。 */
@@ -55,7 +61,7 @@ const HEADER_OPTIONAL_KEYS = ['strategy'] as const;
 const ACCOUNT_KEYS = [
   'executorId', 'pluginId', 'kind', 'mode', 'venue', 'accountId', 'accountRef', 'instruments',
 ] as const;
-const ACCOUNT_OPTIONAL_KEYS = ['initialCash', 'leverage'] as const;
+const ACCOUNT_OPTIONAL_KEYS = ['initialCash', 'leverage', 'marketType'] as const;
 const STRATEGY_KEYS = ['strategyId', 'revision', 'digest'] as const;
 const POLICY_KEYS = ['version', 'value'] as const;
 const CONTROL = /[\u0000-\u001f]/;
@@ -145,6 +151,10 @@ function parseAccount(value: unknown, index: number): ComposedAccount {
     && (typeof leverage !== 'number' || !Number.isFinite(leverage) || leverage <= 0)) {
     invalid(`${label}.leverage must be positive`);
   }
+  const marketType = value['marketType'];
+  if (marketType !== undefined && (typeof marketType !== 'string' || marketType.trim() === '')) {
+    invalid(`${label}.marketType must be a non-empty string`);
+  }
   return Object.freeze({
     executorId: stringField(value['executorId'], `${label}.executorId`),
     pluginId: stringField(value['pluginId'], `${label}.pluginId`),
@@ -154,6 +164,7 @@ function parseAccount(value: unknown, index: number): ComposedAccount {
     accountId: stringField(value['accountId'], `${label}.accountId`),
     accountRef: stringField(value['accountRef'], `${label}.accountRef`),
     instruments: Object.freeze(instruments),
+    ...(marketType === undefined ? {} : { marketType }),
     ...(initialCash === undefined ? {} : { initialCash }),
     ...(leverage === undefined ? {} : { leverage }),
   });

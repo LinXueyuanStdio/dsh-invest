@@ -11,11 +11,11 @@ import type { OrderBookLevel } from './types.ts';
 export interface OrderBookFeedOptions {
   readonly venue: string;
   readonly instrument: string;
-  /** executor 的品种 kind；盘口通道靠它选市场（`hk`→stock、`prediction`→prediction）。 */
-  readonly kind?: string;
+  /** 市场身份：`executor.marketType`，老会话退回 `executor.kind`。 */
+  readonly market?: string;
   readonly book?: readonly OrderBookLevel[];
-  readonly loadBook?: (venue: string, instrument: string, kind: string) => Promise<readonly OrderBookLevel[]>;
-  readonly subscribeBook?: (venue: string, instrument: string, kind: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
+  readonly loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
+  readonly subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
 }
 
 /** 盘口视图：档位 + 首帧是否还在路上。 */
@@ -27,7 +27,7 @@ export interface OrderBookFeedState {
 
 export function useOrderBookFeed(options: OrderBookFeedOptions): OrderBookFeedState {
   const { venue, instrument } = options;
-  const kind = options.kind ?? '';
+  const market = options.market ?? '';
   const [levels, setLevels] = useState<readonly OrderBookLevel[]>(() => options.book ?? []);
   const [loading, setLoading] = useState<boolean>(() => (options.book?.length ?? 0) === 0);
   const loadBookRef = useRef(options.loadBook);
@@ -45,14 +45,14 @@ export function useOrderBookFeed(options: OrderBookFeedOptions): OrderBookFeedSt
     const load = loadBookRef.current;
     const subscribe = subscribeBookRef.current;
     if (load !== undefined) {
-      void load(venue, instrument, kind)
+      void load(venue, instrument, market)
         .then((next) => { if (alive && !liveBook.current) { setLevels(next); setLoading(false); } })
         .catch(() => { if (alive && !liveBook.current) setLoading(false); });
     } else if (subscribe === undefined) {
       // 既没有首屏也没有推送：不会再有下一帧，不要一直转。
       setLoading(false);
     }
-    const off = subscribe?.(venue, instrument, kind, (next) => {
+    const off = subscribe?.(venue, instrument, market, (next) => {
       if (!alive) return;
       liveBook.current = true;
       setLevels(next);

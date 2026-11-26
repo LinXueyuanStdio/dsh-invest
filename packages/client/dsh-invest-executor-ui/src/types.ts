@@ -68,10 +68,10 @@ export interface TicketUiProps {
   readonly seed?: TicketSeed;
   readonly position?: { readonly instrument: string; readonly qty: string };
   readonly book?: readonly OrderBookLevel[];
-  /** 首屏盘口；`kind` 是 executor 的品种（`hk` / `prediction` / `linear-usdt`…），宿主据此选市场。 */
-  readonly loadBook?: (venue: string, instrument: string, kind: string) => Promise<readonly OrderBookLevel[]>;
+  /** 首屏盘口；`market` 是 `executor.marketType`（`spot` / `linear-usdt` / `stock`…）。 */
+  readonly loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
   /** 盘口推送；provider card 可忽略，通用 ticket 用它替换轮询/一次性快照。 */
-  readonly subscribeBook?: (venue: string, instrument: string, kind: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
+  readonly subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
   readonly disabled?: boolean;
   readonly onPickSymbol?: (current: string) => Promise<string | undefined>;
   submit(intent: TicketIntent): void;

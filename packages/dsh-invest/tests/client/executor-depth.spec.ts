@@ -29,10 +29,11 @@ it('carries the market key prefix as family/contract', () => {
   expect(bookQueryOf('longbridge', 'stock:700.HK')).toMatchObject({ family: 'stock' });
 });
 
-it('falls back to the executor kind when the ticker has no market key', () => {
+it('takes the market identity from the executor when the ticker has no market key', () => {
   /*
    * 长桥的 stream 只声明 stock、Polymarket 只声明 prediction；客户端缺省 spot 会在
-   * 宿主能力检查那一行被判 not-covered。ticker（`700.HK`）本身看不出市场，只能靠 kind。
+   * 宿主能力检查那一行被判 not-covered。ticker（`700.HK`）本身看不出市场，只能靠执行器
+   * 自带的 `marketType`；老会话没有它时退回票据的品种（hk/ashare → stock）。
    */
   expect(bookQueryOf('longbridge', '700.HK', 'hk')).toMatchObject({ ticker: '700.HK', family: 'stock' });
   expect(bookQueryOf('longbridge', '700.HK', 'ashare')).toMatchObject({ family: 'stock' });
@@ -44,6 +45,8 @@ it('falls back to the executor kind when the ticker has no market key', () => {
   });
   // 合约家族只说了一半（`perp` 没有条款）时不猜合约，留给 provider 从 ticker 推导。
   expect(bookQueryOf('binance', 'ANT/USDT:USDT', 'perp')).toEqual({ venue: 'binance', ticker: 'ANT/USDT:USDT' });
+  // binance 的 marketType 是 usdm/coinm（不是规范市场键）：同样不猜，provider 从 ticker 推导。
+  expect(bookQueryOf('binance', 'ANT/USDT:USDT', 'usdm')).toEqual({ venue: 'binance', ticker: 'ANT/USDT:USDT' });
   // ticker 自带的市场键优先于 kind。
   expect(bookQueryOf('binance', 'spot:BTC/USDT', 'perp')).toMatchObject({ family: 'spot' });
 });

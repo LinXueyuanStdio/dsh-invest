@@ -4099,7 +4099,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const executorSessionId = `es_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
     const executors: Array<{
       executorId: string; pluginId: string; kind: string; mode: 'paper' | 'live' | 'testnet';
-      accountId: string; venue: string; accountRef: string; initialCash?: number; leverage?: number;
+      accountId: string; venue: string; accountRef: string; marketType?: string;
+      initialCash?: number; leverage?: number;
     }> = [];
     const legacy = executorsForRoot(root);
     const infoOf = (executorId: string) => {
@@ -4109,6 +4110,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         pluginId,
         kind: kindOfExecutorId(executorId),
         venue: trading?.venue ?? executorId.split(':')[1] ?? 'unknown',
+        ...(trading?.marketType === undefined ? {} : { marketType: trading.marketType }),
       };
     };
     if (input.execution.kind === 'paper') {
@@ -4153,6 +4155,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         accountId: entry.accountId,
         accountRef: entry.accountRef,
         instruments: [],
+        ...(entry.marketType === undefined ? {} : { marketType: entry.marketType }),
         ...(entry.initialCash === undefined ? {} : { initialCash: entry.initialCash }),
         ...(entry.leverage === undefined ? {} : { leverage: entry.leverage }),
       })),
@@ -4328,23 +4331,32 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       },
       async create(input) {
         try {
+          /*
+           * 市场身份取注册表的事实，不信客户端传来的字符串：执行器自带的
+           * `marketType` 才是盘口/票据要的规范市场键（`spot` / `usdm` / `linear-usdt`…）。
+           */
+          const registry = executorsForRoot(root);
           const header = buildExecutorSessionHeader({
             sessionId: input.sessionId ?? `es_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
             by: input.by ?? 'human',
             ...(input.timezone === undefined ? {} : { timezone: input.timezone }),
             agents: input.agentSessionId === undefined ? [] : [input.agentSessionId],
-            accounts: input.accounts.map((account) => ({
-              executorId: account.executorId,
-              pluginId: account.pluginId,
-              kind: account.kind,
-              mode: account.mode,
-              venue: account.venue,
-              accountId: account.accountId,
-              accountRef: account.accountRef,
-              instruments: account.instruments ?? [],
-              ...(account.initialCash === undefined ? {} : { initialCash: account.initialCash }),
-              ...(account.leverage === undefined ? {} : { leverage: account.leverage }),
-            })),
+            accounts: input.accounts.map((account) => {
+              const marketType = registry.get(account.executorId)?.marketType;
+              return {
+                executorId: account.executorId,
+                pluginId: account.pluginId,
+                kind: account.kind,
+                mode: account.mode,
+                venue: account.venue,
+                accountId: account.accountId,
+                accountRef: account.accountRef,
+                instruments: account.instruments ?? [],
+                ...(marketType === undefined ? {} : { marketType }),
+                ...(account.initialCash === undefined ? {} : { initialCash: account.initialCash }),
+                ...(account.leverage === undefined ? {} : { leverage: account.leverage }),
+              };
+            }),
             ...(input.strategyId === undefined
               ? {}
               : { strategy: { strategyId: input.strategyId, revision: 1, digest: 'runtime' } }),
