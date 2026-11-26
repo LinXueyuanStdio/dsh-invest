@@ -1,0 +1,228 @@
+import type { ActionCall, ActionDescriptor, OwnAction, PendingExecutorEvent } from 'dsh-invest-executor';
+import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
+
+/** 规格里的四种世界源；未知 kind 在 action 层拒绝，不写 defined。 */
+export const TRIGGER_KINDS = ['market.pine', 'market.watch', 'financial.event', 'external.webhook'] as const;
+export type TriggerKind = (typeof TRIGGER_KINDS)[number];
+
+/** 触发器的定义与预算/冷却都放在 params 里，和世界源自己的参数同处。 */
+export interface TriggerDefinition {
+  readonly kind: TriggerKind;
+  readonly params: Readonly<Record<string, unknown>>;
+}
+
+export interface TriggerFire {
+  readonly triggerId: string;
+  readonly fireId: string;
+  readonly occurrenceKey: string;
+  readonly at: number;
+  readonly generation: number;
+}
+
+export interface TriggerState {
+  readonly triggerId: string;
+  readonly definition?: TriggerDefinition;
+  readonly armed: boolean;
+  /** rebased 次数；fireId 的 generation 部分，换脚本/重启都换新号。 */
+  readonly generation: number;
+  readonly fired: readonly TriggerFire[];
+  readonly lastFiredAt?: number;
+  readonly closed: boolean;
+}
+
+export interface TriggerPort {
+  define(input: { triggerId?: string; kind: TriggerKind; params: Readonly<Record<string, unknown>> }): Promise<{ triggerId: string }>;
+  arm(triggerId: string): Promise<boolean>;
+  disarm(triggerId: string): Promise<boolean>;
+}
+
+function dataOf(event: { readonly data: unknown }): Record<string, unknown> | undefined {
+  const data = event.data;
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) return undefined;
+  return data as Record<string, unknown>;
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
+function plain(value: unknown): Readonly<Record<string, unknown>> | undefined {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null
+    ? value as Record<string, unknown>
+    : undefined;
+}
+
+/** FNV-1a 32 位；只要求确定性、跨进程一致，不是密码学哈希。 */
+function hash(textValue: string): string {
+  let hashValue = 0x811c9dc5;
+  for (let index = 0; index < textValue.length; index += 1) {
+    hashValue ^= textValue.charCodeAt(index);
+    hashValue = Math.imul(hashValue, 0x01000193) >>> 0;
+  }
+  return hashValue.toString(16).padStart(8, '0');
+}
+
+/** `fireId = hash(triggerId, occurrenceKey, generation)`；同一次行情重放得到同一号。 */
+export function fireIdOf(triggerId: string, occurrenceKey: string, generation: number): string {
+  return `tf_${hash(`${triggerId}\u0000${occurrenceKey}\u0000${String(generation)}`)}`;
+}
+
+/** 从日志折叠触发器状态；没有 defined 的 triggerId 不会凭空出现。 */
+export function foldTriggers(events: readonly ExecutorEvent[]): Map<string, TriggerState> {
+  const states = new Map<string, TriggerState>();
+  for (const event of events) {
+    const data = dataOf(event);
+    if (data === undefined) continue;
+    if (event.type === 'trigger/rejected') continue;
+    const triggerId = text(data['triggerId']);
+    if (event.type === 'trigger/defined') {
+      const definition = plain(data['definition']);
+      const kind = definition === undefined ? undefined : text(definition['kind']);
+      const params = definition === undefined ? undefined : plain(definition['params']);
+      if (triggerId === undefined || kind === undefined || !(TRIGGER_KINDS as readonly string[]).includes(kind) || params === undefined) continue;
+      states.set(triggerId, {
+        triggerId,
+        definition: { kind: kind as TriggerKind, params },
+        armed: false,
+        generation: 0,
+        fired: [],
+        closed: false,
+      });
+      continue;
+    }
+    if (triggerId === undefined) continue;
+    const current = states.get(triggerId);
+    if (current === undefined) continue;
+    if (event.type === 'trigger/armed') {
+      states.set(triggerId, { ...current, armed: true });
+    } else if (event.type === 'trigger/disarmed') {
+      states.set(triggerId, { ...current, armed: false });
+    } else if (event.type === 'trigger/rebased') {
+      states.set(triggerId, { ...current, generation: current.generation + 1 });
+    } else if (event.type === 'trigger/closed') {
+      states.set(triggerId, { ...current, closed: true, armed: false });
+    } else if (event.type === 'trigger/fired') {
+      const fireId = text(data['fireId']);
+      const occurrenceKey = text(data['occurrenceKey']);
+      if (fireId === undefined || occurrenceKey === undefined) continue;
+      states.set(triggerId, {
+        ...current,
+        fired: [...current.fired, {
+          triggerId, fireId, occurrenceKey, at: event.at, generation: current.generation,
+        }],
+        lastFiredAt: event.at,
+      });
+    }
+  }
+  return states;
+}
+
+function paramNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
+function dayOf(at: number): number {
+  return Math.floor(at / 86_400_000);
+}
+
+/**
+ * 冷却/预算/未 armed 的拒绝理由；undefined = 可以 fire。
+ * 预算与冷却都从日志的 fired 行重新算，重启后不用内存 Map。
+ */
+export function suppressionOf(state: TriggerState, at: number): string | undefined {
+  if (state.closed) return 'closed';
+  if (!state.armed) return 'disarmed';
+  const params = state.definition?.params ?? {};
+  const cooldown = paramNumber(params['cooldownMs']);
+  if (cooldown !== undefined && cooldown > 0 && state.lastFiredAt !== undefined
+    && at < state.lastFiredAt + cooldown) {
+    return 'cooldown';
+  }
+  const budget = paramNumber(params['maxFiresPerDay']);
+  if (budget !== undefined && budget > 0) {
+    const day = dayOf(at);
+    const count = state.fired.filter((fire) => dayOf(fire.at) === day).length;
+    if (count >= budget) return 'budget';
+  }
+  return undefined;
+}
+
+function rejected(code: string, message: string): { status: 'rejected'; data: unknown } {
+  return { status: 'rejected', data: { code, message } };
+}
+
+function argsOf(call: ActionCall): Record<string, unknown> | undefined {
+  return plain(call.args);
+}
+
+const DEFINE_SCHEMA: ActionDescriptor['inputSchema'] = Object.freeze({
+  type: 'object',
+  required: ['kind', 'params'],
+  properties: {
+    triggerId: { type: 'string', minLength: 1 },
+    kind: { type: 'string', minLength: 1 },
+    params: { type: 'object' },
+  },
+});
+
+const ID_SCHEMA: ActionDescriptor['inputSchema'] = Object.freeze({
+  type: 'object',
+  required: ['triggerId'],
+  properties: { triggerId: { type: 'string', minLength: 1 } },
+});
+
+/** 三个 compose 自有动作；世界源的求值不在这里，它只维护定义与开关。 */
+export function createTriggerActions(port: TriggerPort): OwnAction[] {
+  return [
+    {
+      descriptor: { name: 'trigger.define', owner: 'compose', riskClass: 'write', inputSchema: DEFINE_SCHEMA },
+      async execute(call) {
+        const args = argsOf(call);
+        if (args === undefined) return rejected('bad-args', 'trigger.define args must be a plain object');
+        const kind = args['kind'];
+        if (typeof kind !== 'string' || !(TRIGGER_KINDS as readonly string[]).includes(kind)) {
+          return rejected('bad-kind', TRIGGER_KINDS.join('|'));
+        }
+        const params = plain(args['params']);
+        if (params === undefined) return rejected('bad-args', 'params must be a plain object');
+        const triggerId = args['triggerId'];
+        if (triggerId !== undefined && (typeof triggerId !== 'string' || triggerId === '')) {
+          return rejected('bad-args', 'triggerId must be a non-empty string');
+        }
+        const defined = await port.define({
+          ...(triggerId === undefined ? {} : { triggerId }),
+          kind: kind as TriggerKind,
+          params,
+        });
+        return { status: 'accepted', data: defined };
+      },
+    },
+    {
+      descriptor: { name: 'trigger.arm', owner: 'compose', riskClass: 'write', inputSchema: ID_SCHEMA },
+      async execute(call) {
+        const args = argsOf(call);
+        const triggerId = args?.['triggerId'];
+        if (typeof triggerId !== 'string' || triggerId === '') return rejected('bad-args', 'triggerId is required');
+        const ok = await port.arm(triggerId);
+        return ok ? { status: 'accepted', data: { triggerId } } : rejected('unknown-trigger', triggerId);
+      },
+    },
+    {
+      descriptor: { name: 'trigger.disarm', owner: 'compose', riskClass: 'write', inputSchema: ID_SCHEMA },
+      async execute(call) {
+        const args = argsOf(call);
+        const triggerId = args?.['triggerId'];
+        if (typeof triggerId !== 'string' || triggerId === '') return rejected('bad-args', 'triggerId is required');
+        const ok = await port.disarm(triggerId);
+        return ok ? { status: 'accepted', data: { triggerId } } : rejected('unknown-trigger', triggerId);
+      },
+    },
+  ];
+}
+
+/** 写事件用的最小形状；port 实现由宿主提供（它才知道 handle 与 append）。 */
+export function triggerDefined(triggerId: string, definition: TriggerDefinition): PendingExecutorEvent {
+  return { v: 2, type: 'trigger/defined', data: { triggerId, definition } };
+}
