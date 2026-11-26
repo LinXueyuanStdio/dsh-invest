@@ -45,6 +45,18 @@ export async function dismissStartupGates(page: Page): Promise<void> {
       await page.waitForTimeout(400);
       continue;
     }
+    /*
+     * 引导页已经改成页面栈里的一整页（不是 dialog），它的 Back 是关掉它的唯一出口；
+     * 停在栈里会盖住标签条，后续每次点击都等到超时。
+     */
+    const onboarding = page.locator('.dsh-invest-page-stack[data-dsh-invest-page-stack] [data-testid="onboarding-page"]');
+    if (await onboarding.count()) {
+      const back = onboarding.locator('.dsh-invest-page-back').first();
+      if (await back.count()) await back.click({ timeout: 4_000 }).catch(() => {});
+      else await page.keyboard.press('Escape');
+      await page.waitForTimeout(500);
+      continue;
+    }
     const preview = page.getByRole('button', { name: /^Continue$|^继续$/ });
     if (await preview.count()) {
       if (await preview.first().isEnabled().catch(() => false)) {
