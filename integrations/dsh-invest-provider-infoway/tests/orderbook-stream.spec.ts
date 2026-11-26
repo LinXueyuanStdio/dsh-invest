@@ -1,6 +1,7 @@
 import { describe, expect, test, vi } from 'vitest';
 import { createInfowayOrderBookStream } from '../src/host/orderbook-stream.ts';
-import type { ConnectionInit, DetailFacet, DetailResult, DepthSnapshot, StreamSpec } from 'dsh-invest';
+import type { ConnectionInit, DetailResult, DepthSnapshot, StreamSpec } from 'dsh-invest';
+import type { InfowayDepthReader } from '../src/host/detail.ts';
 
 function spec(): StreamSpec {
   return {
@@ -23,7 +24,7 @@ function init(s: StreamSpec): ConnectionInit {
 }
 
 const snapshot: DepthSnapshot = { bids: [{ price: 1, volume: 2 }], asks: [{ price: 3, volume: 4 }], asOf: 1 };
-const detail = (ok = true): Pick<DetailFacet, 'accepts' | 'depth'> => ({
+const detail = (ok = true): InfowayDepthReader => ({
   accepts: () => true,
   depth: vi.fn(async (): Promise<DetailResult<DepthSnapshot>> => ok
     ? { ok: true, data: snapshot, asOf: 1 }
