@@ -42,9 +42,9 @@ it('renders action, order, fill, and turn facts as cards instead of raw event na
       seq: 4, time: 4, type: 'fill/fill',
       data: { fillId: 'f1', executorId, accountId: 'a1', qty: '0.02', price: '68420', fee: '0.1', instrument: 'BTCUSDT', side: 'buy', source: 'session' },
     },
-    { seq: 5, time: 5, type: 'turn/start', data: { turn: 2, barCount: 3 } },
-    { seq: 6, time: 6, type: 'clock/tick', data: { barCount: 3, coalescedCount: 0 } },
-    { seq: 7, time: 7, type: 'clock/coalesced', data: { pendingCount: 2 } },
+    { seq: 5, time: 5, type: 'cycle/start', data: { turn: 2, barCount: 3 } },
+    { seq: 6, time: 6, type: 'scheduler/tick', data: { barCount: 3, coalescedCount: 0 } },
+    { seq: 7, time: 7, type: 'scheduler/coalesced', data: { pendingCount: 2 } },
   ];
   const view = { ...base, approvals: [], activity };
   const html = renderToStaticMarkup(<ChatView view={view} mode="balanced" onMode={() => {}} />);
@@ -84,8 +84,8 @@ it('collapses turn start and end into one divider', () => {
     ...base,
     approvals: [],
     activity: [
-      { seq: 1, time: 1, type: 'turn/start', data: { turn: 3, cause: 'bar', barCount: 2 } },
-      { seq: 2, time: 2, type: 'turn/end', data: { turn: 3, reason: 'completed' } },
+      { seq: 1, time: 1, type: 'cycle/start', data: { turn: 3, cycleId: 'cy_3', stimulus: { cause: 'bar', barCount: 2 } } },
+      { seq: 2, time: 2, type: 'cycle/end', data: { turn: 3, cycleId: 'cy_3', reason: 'completed' } },
     ],
   };
   const rows = buildChatRows(view);
@@ -161,7 +161,7 @@ it('exposes loading, processing, error, more, and start history states', () => {
 
 it('shows a new-events pill while reading up and lands at the tail', async () => {
   const activity = Array.from({ length: 51 }, (_, i) => ({
-    seq: i + 1, time: i + 1, type: 'clock/tick', data: { barCount: 1, coalescedCount: 0 },
+    seq: i + 1, time: i + 1, type: 'scheduler/tick', data: { barCount: 1, coalescedCount: 0 },
   }));
   const history = {
     activity, firstSeq: 1, hasMore: false, totalEvents: 51, loadedEvents: 51, status: 'idle' as const,
@@ -180,7 +180,7 @@ it('shows a new-events pill while reading up and lands at the tail', async () =>
     view={sessionView()}
     mode="balanced"
     onMode={() => {}}
-    chatHistory={{ ...history, activity: [...activity, { seq: 52, time: 52, type: 'clock/tick', data: {} }], totalEvents: 52, loadedEvents: 52 }}
+    chatHistory={{ ...history, activity: [...activity, { seq: 52, time: 52, type: 'scheduler/tick', data: {} }], totalEvents: 52, loadedEvents: 52 }}
   />);
   const pill = chat.query('[data-chat-new-events]') as HTMLButtonElement | null;
   expect(pill).not.toBeNull();
@@ -194,14 +194,14 @@ it('animates a turn that closes after it was rendered open, then hides its proce
   const open = {
     ...sessionView(),
     activity: [
-      { seq: 1, time: 1, type: 'turn/start', data: { turn: 1, cause: 'schedule' } },
-      { seq: 2, time: 2, type: 'clock/tick', data: { barCount: 1, coalescedCount: 0 } },
-      { seq: 3, time: 3, type: 'clock/tick', data: { barCount: 1, coalescedCount: 0 } },
+      { seq: 1, time: 1, type: 'cycle/start', data: { turn: 1, cycleId: 'cy_1', stimulus: { cause: 'schedule' } } },
+      { seq: 2, time: 2, type: 'scheduler/tick', data: { barCount: 1, coalescedCount: 0 } },
+      { seq: 3, time: 3, type: 'scheduler/tick', data: { barCount: 1, coalescedCount: 0 } },
     ],
   };
   const closed = {
     ...open,
-    activity: [...open.activity, { seq: 4, time: 4, type: 'turn/end', data: { turn: 1, reason: 'completed' } }],
+    activity: [...open.activity, { seq: 4, time: 4, type: 'cycle/end', data: { turn: 1, cycleId: 'cy_1', reason: 'completed' } }],
   };
   const chat = mount(<ChatView view={open} mode="balanced" onMode={() => {}} />);
   chat.rerender(<ChatView view={closed} mode="balanced" onMode={() => {}} />);
@@ -218,12 +218,12 @@ it('auto-folds a completed turn and reveals its groups on demand', () => {
     ...base,
     activity: [
       { seq: 1, time: 1, type: 'session/created', data: {} },
-      { seq: 2, time: 2, type: 'clock/tick', data: { barCount: 1, coalescedCount: 0 } },
-      { seq: 3, time: 3, type: 'clock/tick', data: { barCount: 1, coalescedCount: 0 } },
-      { seq: 4, time: 4, type: 'turn/start', data: { turn: 1, cause: 'schedule' } },
-      { seq: 5, time: 5, type: 'clock/tick', data: { barCount: 1, coalescedCount: 0 } },
-      { seq: 6, time: 6, type: 'clock/tick', data: { barCount: 1, coalescedCount: 0 } },
-      { seq: 7, time: 7, type: 'turn/end', data: { turn: 1, reason: 'completed' } },
+      { seq: 2, time: 2, type: 'scheduler/tick', data: { barCount: 1, coalescedCount: 0 } },
+      { seq: 3, time: 3, type: 'scheduler/tick', data: { barCount: 1, coalescedCount: 0 } },
+      { seq: 4, time: 4, type: 'cycle/start', data: { turn: 1, cycleId: 'cy_1', stimulus: { cause: 'schedule' } } },
+      { seq: 5, time: 5, type: 'scheduler/tick', data: { barCount: 1, coalescedCount: 0 } },
+      { seq: 6, time: 6, type: 'scheduler/tick', data: { barCount: 1, coalescedCount: 0 } },
+      { seq: 7, time: 7, type: 'cycle/end', data: { turn: 1, cycleId: 'cy_1', reason: 'completed' } },
     ],
   };
   const chat = mount(<ChatView view={view} mode="balanced" onMode={() => {}} />);
@@ -253,7 +253,7 @@ it('hides the history control when the whole log was loaded from the start', () 
 it('renders the page history window instead of a local eight-row slice', () => {
   const view = sessionView();
   const activity = Array.from({ length: 51 }, (_, i) => ({
-    seq: i + 1, time: i + 1, type: 'clock/tick', data: { barCount: 1, coalescedCount: 0 },
+    seq: i + 1, time: i + 1, type: 'scheduler/tick', data: { barCount: 1, coalescedCount: 0 },
   }));
   const history = {
     activity, firstSeq: 1, hasMore: false, totalEvents: 51, loadedEvents: 51, status: 'idle' as const,

@@ -13,9 +13,9 @@ describe('conversation row set', () => {
     const turn: ExecutorTurnView = { turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, startSeq: 2, time: 1, status: 'closed', endSeq: 5 };
     const controller = createConversationController();
     controller.replace([
-      event(1, 'clock/tick'), event(2, 'turn/start', { turn: 1 }),
-      event(3, 'step/start', { turn: 1, step: 1 }), event(4, 'action/call', { actionId: 'a1', turn: 1 }),
-      event(5, 'turn/end', { turn: 1, reason: 'completed' }),
+      event(1, 'scheduler/tick'), event(2, 'cycle/start', { turn: 1 }),
+      event(3, 'action/call', { actionId: 'a1', turn: 1 }),
+      event(5, 'cycle/end', { turn: 1, reason: 'completed' }),
     ], [turn]);
     const set = buildConversationRowSet({
       view: sessionView(), t: translatorFor('zh'), selectedAccountIds: [], activity: controller.snapshot().entries, conversation: controller.snapshot(),
@@ -23,12 +23,8 @@ describe('conversation row set', () => {
     expect(set.rows.some((row) => row.id === 'turn-header:1')).toBe(true);
     expect(set.nodeRows.has('turn-process:1')).toBe(true);
     expect(set.nodeRows.has('action:a1')).toBe(true);
-    expect(set.rowNodeKey.get('turn-header:1')).toBe('tick:seq:1');
+    expect(set.rowNodeKey.get('turn-header:1')).toBe('tick:1');
     expect(set.rows.filter((row) => row.id === 'turn-header:1')).toHaveLength(1);
-    const step = set.rows.find((row) => row.id === 'event:3');
-    expect(step?.kind).toBe('executor');
-    expect(step?.title).toContain('执行器');
-    expect(step?.title).not.toContain('Agent');
   });
 });
 
@@ -43,26 +39,12 @@ describe('conversation row terminal state', () => {
     });
   };
 
-  it('shows a finished step with its terminal status, not its start', () => {
-    const set = build([
-      event(1, 'clock/tick'), event(2, 'turn/start', { turn: 1 }),
-      event(3, 'step/start', { turn: 1, step: 1 }),
-      event(4, 'step/end', { turn: 1, step: 1, status: 'error' }),
-      event(5, 'turn/end', { turn: 1, reason: 'error' }),
-    ]);
-    expect(set.nodeRows.has('step:1:1')).toBe(true);
-    expect(set.nodeRows.has('event:3')).toBe(false);
-    const step = set.nodeRows.get('step:1:1')!;
-    expect(step.id).toBe('event:4');
-    expect(step.status?.tone).toBe('bad');
-  });
-
   it('shows the last reconcile outcome instead of the first phase', () => {
     const set = build([
-      event(1, 'clock/tick'), event(2, 'turn/start', { turn: 1 }),
+      event(1, 'scheduler/tick'), event(2, 'cycle/start', { turn: 1 }),
       event(3, 'reconcile/started', { turn: 1, executorId: 'e1', accountId: 'a1' }),
       event(4, 'reconcile/failed', { turn: 1, executorId: 'e1', accountId: 'a1' }),
-      event(5, 'turn/end', { turn: 1, reason: 'error' }),
+      event(5, 'cycle/end', { turn: 1, reason: 'error' }),
     ]);
     const reconcile = set.nodeRows.get('reconcile:e1:a1')!;
     expect(reconcile.id).toBe('event:4');
@@ -72,8 +54,8 @@ describe('conversation row terminal state', () => {
 
   it('shows the last account snapshot', () => {
     const set = build([
-      event(1, 'account/snapshot', { executorId: 'e1', accountId: 'a1', currency: 'USDT', equity: 10 }),
-      event(2, 'account/snapshot', { executorId: 'e1', accountId: 'a1', currency: 'USDT', equity: 20 }),
+      event(1, 'book/snapshot', { executorId: 'e1', accountId: 'a1', source: 'venue', balances: { currency: 'USDT', equity: 10 } }),
+      event(2, 'book/snapshot', { executorId: 'e1', accountId: 'a1', source: 'venue', balances: { currency: 'USDT', equity: 20 } }),
     ]);
     const account = set.nodeRows.get('account:e1:a1')!;
     expect(account.body).toContain('20');
@@ -82,9 +64,9 @@ describe('conversation row terminal state', () => {
 
   it('keeps one row per durable Node key when a projection repeats it', () => {
     const activity = [
-      event(1, 'clock/tick'), event(2, 'turn/start', { turn: 1 }),
+      event(1, 'scheduler/tick'), event(2, 'cycle/start', { turn: 1 }),
       event(3, 'action/call', { actionId: 'a1', turn: 1 }),
-      event(4, 'turn/end', { turn: 1, reason: 'completed' }),
+      event(4, 'cycle/end', { turn: 1, reason: 'completed' }),
     ];
     const controller = createConversationController();
     controller.replace(activity, [turn], {

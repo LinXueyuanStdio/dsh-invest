@@ -8,8 +8,8 @@ const turn: ExecutorTurnView = { turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, 
 describe('conversation shadow parity', () => {
   it('assigns every event to one node and keeps group members on their turn', () => {
     const activity = [
-      event(1, 'clock/tick'), event(2, 'turn/start', { turn: 1 }), event(3, 'step/start', { turn: 1, step: 1 }),
-      event(4, 'action/call', { actionId: 'a1', turn: 1 }), event(5, 'fill/fill', { fillId: 'f1', turn: 1 }), event(6, 'turn/end', { turn: 1, reason: 'completed' }),
+      event(1, 'scheduler/tick'), event(2, 'cycle/start', { turn: 1 }), event(3, 'step/start', { turn: 1, step: 1 }),
+      event(4, 'action/call', { actionId: 'a1', turn: 1 }), event(5, 'fill/fill', { fillId: 'f1', turn: 1 }), event(6, 'cycle/end', { turn: 1, reason: 'completed' }),
     ];
     const parity = checkConversationParity(activity, [turn]);
     expect(parity.issues).toEqual([]);
@@ -17,7 +17,7 @@ describe('conversation shadow parity', () => {
   });
 
   it('reports a duplicated event when two nodes claim the same seq', () => {
-    const activity = [event(1, 'clock/tick'), event(2, 'turn/start', { turn: 1 })];
+    const activity = [event(1, 'scheduler/tick'), event(2, 'cycle/start', { turn: 1 })];
     const nodes = [
       { key: 'a', kind: 'system' as const, source: 'activity' as const, anchorSeq: 1, lastSeq: 1, time: 1, events: [activity[0]!], data: { kind: 'system' as const }, presentation: { at: 1 } },
       { key: 'b', kind: 'system' as const, source: 'activity' as const, anchorSeq: 1, lastSeq: 1, time: 1, events: [activity[0]!], data: { kind: 'system' as const }, presentation: { at: 1 } },

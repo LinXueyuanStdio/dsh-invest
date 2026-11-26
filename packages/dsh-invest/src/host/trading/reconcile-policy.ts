@@ -1,19 +1,11 @@
 /**
- * 对账解决策略：差异出现后由谁接手。
+ * 对账策略：差异出现之后按策略决定 adopt / ignore / halt / escalate。
  *
- * 与风控规则同一条路线（`risk.ts`）：策略上选一个 id，配置随策略落盘，
- * 判定时只读策略自己的配置。区别是风控拦在**下单前**，这里只处理**事后**
- * 已经落盘的差异 —— 它不改写历史，只决定「记录 / 叫醒 agent / 暂停」。
- *
- * 三个语义写死在这里：
- *  - 未知 id 一律回落 `record`：差异照常落盘，不因为一个拼错的 id 静默叫醒别人；
- *  - 只有 `auto-review` 会主动发 prompt，其余策略最多只写 assigned 行；
- *  - `halt` 在写差异的同时拉总闸，但**不**自动恢复 —— 恢复是人的决定。
+ * 裁定只写在策略里，对账不派单、不给 agent 建任务 —— 订阅者自己读 `reconcile/*`。
+ * 未知 id 回落 `record`：差异照常落盘，不因为一个拼错的 id 静默拉闸。
  *
  * @module dsh-invest/host/trading/reconcile-policy
  */
-
-import type { ReconcilePolicyConfig, ReconcilePolicyTarget } from '../../shared/trading/index.ts';
 
 /** 内置策略 id。 */
 export const RECONCILE_POLICY_IDS = ['record', 'auto-review', 'halt'] as const;
@@ -36,35 +28,27 @@ export const RECONCILE_POLICIES: readonly ReconcilePolicy[] = Object.freeze([
   {
     id: 'record',
     label: 'Record only',
-    description: '只把差异写进执行会话；派给绑定的 agent 但不发消息，等它自己看到。',
+    description: '差异只写进执行会话，留给订阅者自己读。',
     builtin: true,
   },
   {
     id: 'auto-review',
     label: 'Auto review',
-    description: '差异出现时给绑定的 agent 会话发一条 prompt，让它按会话记录处理；可以指定后台新起一个会话。',
+    description: '交易所多出来的单直接采纳；本地多出来的挂单忽略；其余差异留待人工。',
     builtin: true,
   },
   {
     id: 'halt',
-    label: 'Pause and wait',
-    description: '差异出现时先拉下总闸（新开仓被拒），把差异交给绑定的 agent，由人决定何时恢复。',
+    label: 'Halt on drift',
+    description: '出现差异先拉总闸（新开仓被拒），再写差异与 resolved。',
     builtin: true,
   },
 ] as const satisfies readonly ReconcilePolicy[]);
 
-/** 这条策略的判定结果。 */
-export interface ReconcilePolicyPlan {
-  readonly policy: ReconcilePolicy;
-  /** 差异交给谁：`current` = 已绑定的 agent 会话；`new` = 后台新会话。 */
-  readonly target: ReconcilePolicyTarget;
-  /** 是否写 `reconcile/assigned`。 */
-  readonly assign: boolean;
-  /** 是否真的给 agent 发 prompt。 */
-  readonly notify: boolean;
-  /** 是否拉总闸。 */
-  readonly halt: boolean;
-}
+/** 差异类别；决定策略给什么 decision。 */
+export type ReconcileDriftClass = 'external-order' | 'missing-order' | 'venue-mismatch';
+
+export type ReconcileDecision = 'adopt' | 'ignore' | 'halt' | 'escalate';
 
 /** 未知 id 回落默认；返回的永远是清单里的一条。 */
 export function reconcilePolicyOf(id: string | undefined): ReconcilePolicy {
@@ -73,23 +57,18 @@ export function reconcilePolicyOf(id: string | undefined): ReconcilePolicy {
 }
 
 /**
- * 把策略 id + 配置折成一次判定。
+ * 一条差异在这条策略下的裁决。
  *
- * `record` 仍然写 assigned（与人读界面里的「agent 任务」一致），只是不叫醒；
- * 这是旧行为的延续 —— 只有 `auto-review` 才新增了「主动发 prompt」。
- * @param id - 策略 id（未知回落 `record`）。
- * @param config - 策略自己的配置。
- * @returns 判定结果。
+ * `record` 只信交易所事实的“外部单”，其余留待人工；`auto-review` 额外忽略本地多出的
+ * 挂单（通常是撤单延迟，不是账本错误）；`halt` 一律拉闸。
  */
-export function planReconcile(id: string | undefined, config: ReconcilePolicyConfig | undefined): ReconcilePolicyPlan {
+export function reconcileDecisionOf(
+  id: string | undefined,
+  driftClass: ReconcileDriftClass,
+): ReconcileDecision {
   const policy = reconcilePolicyOf(id);
-  const target: ReconcilePolicyTarget = config?.target === 'new' ? 'new' : 'current';
-  if (policy.id === 'auto-review') {
-    return { policy, target, assign: true, notify: true, halt: false };
-  }
-  if (policy.id === 'halt') {
-    // 暂停也要让人看得见：写 assigned + 发一条 prompt，避免总闸拉下后没人知道。
-    return { policy, target: 'current', assign: true, notify: true, halt: true };
-  }
-  return { policy, target, assign: true, notify: false, halt: false };
+  if (policy.id === 'halt') return 'halt';
+  if (driftClass === 'external-order') return 'adopt';
+  if (policy.id === 'auto-review' && driftClass === 'missing-order') return 'ignore';
+  return 'escalate';
 }

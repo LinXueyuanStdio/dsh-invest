@@ -37,31 +37,13 @@ describe('executor node renderers', () => {
     registerDefaultExecutorNodeRenderers();
   });
 
-  it('renders a step through the registry with its terminal status', () => {
-    registerDefaultExecutorNodeRenderers();
-    const activity = [
-      event(1, 'clock/tick'), event(2, 'turn/start', { turn: 1 }),
-      event(3, 'step/start', { turn: 1, step: 1 }),
-      event(4, 'step/end', { turn: 1, step: 1, status: 'error' }),
-      event(5, 'turn/end', { turn: 1, reason: 'error' }),
-    ];
-    const view = sessionView();
-    const t = translatorFor('zh');
-    const node = buildExecutorNodes({ activity, turns: [TURN] }).find((entry) => entry.key === 'step:1:1')!;
-    const row = chatRowOfNode({ node, view, t, selectedAccountIds: [], turns: [TURN] })!;
-    const renderer = resolveExecutorNodeRenderer('step')!;
-    const html = renderToStaticMarkup(renderer({ node, row, view, t, mode: 'detailed' }));
-    expect(html).toContain('执行器第 1 步中断');
-    expect(html).toContain('data-tone="bad"');
-  });
-
   it('renders the terminal reconcile phase through the registry', () => {
     registerDefaultExecutorNodeRenderers();
     const activity = [
-      event(1, 'clock/tick'), event(2, 'turn/start', { turn: 1 }),
+      event(1, 'scheduler/tick'), event(2, 'cycle/start', { turn: 1 }),
       event(3, 'reconcile/started', { turn: 1, executorId: 'e1', accountId: 'a1' }),
       event(4, 'reconcile/failed', { turn: 1, executorId: 'e1', accountId: 'a1' }),
-      event(5, 'turn/end', { turn: 1, reason: 'error' }),
+      event(5, 'cycle/end', { turn: 1, reason: 'error' }),
     ];
     const view = sessionView();
     const t = translatorFor('zh');

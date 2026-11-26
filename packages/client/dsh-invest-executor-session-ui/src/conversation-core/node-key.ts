@@ -15,7 +15,17 @@ function number(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isSafeInteger(value) ? value : undefined;
 }
 
-/** Map a clock tick seq to the tickSeq carried by the following turn/start. */
+/** event seq → 它所属的 turn（cycle）。turn 的边界来自投影里的 turns。 */
+export function turnBySeq(turns: readonly ExecutorTurnView[]): ReadonlyMap<number, number> {
+  const result = new Map<number, number>();
+  for (const turn of turns) {
+    const end = turn.endSeq ?? Number.MAX_SAFE_INTEGER;
+    for (let seq = turn.turnSeq; seq <= end && seq < turn.turnSeq + 10_000; seq += 1) result.set(seq, turn.turn);
+  }
+  return result;
+}
+
+/** Map a scheduler tick seq to the tickSeq carried by the following cycle/start. */
 export function tickSeqByAnchor(turns: readonly ExecutorTurnView[]): ReadonlyMap<number, number> {
   const result = new Map<number, number>();
   for (const turn of turns) {
@@ -34,23 +44,21 @@ export function identityOf(
   const data = objectOf(event.data) ?? {};
   const turn = number(data['turn']) ?? inheritedTurn;
   const step = number(data['step']);
+  void step;
   switch (event.type) {
-    case 'clock/tick': {
+    case 'scheduler/tick': {
       if (boundaryTicks.has(event.seq)) {
         const tickSeq = tickSeqByAnchorSeq.get(event.seq);
         return { key: tickSeq === undefined ? `tick:seq:${event.seq}` : `tick:${tickSeq}`, kind: 'clock-tick', ...(turn === undefined ? {} : { turn }) };
       }
-      // Only the tick immediately before turn/start is the Turn boundary; ticks
+      // Only the tick immediately before cycle/start is the Turn boundary; ticks
       // inside an open Turn are process rows and belong to its group.
       return { key: `clock:${event.seq}`, kind: 'system', ...(turn === undefined ? {} : { turn }) };
     }
-    case 'turn/start':
-    case 'turn/end':
-      return { key: `turn-process:${turn ?? event.seq}`, kind: 'turn-process', ...(turn === undefined ? {} : { turn }) };
-    case 'step/start':
-    case 'step/end': {
-      const key = turn === undefined || step === undefined ? `step:seq:${event.seq}` : `step:${turn}:${step}`;
-      return { key, kind: 'step', ...(turn === undefined ? {} : { turn }), ...(step === undefined ? {} : { step }) };
+    case 'cycle/start':
+    case 'cycle/end': {
+      const key = turn === undefined ? `turn-process:${text(data['cycleId']) || String(event.seq)}` : `turn-process:${turn}`;
+      return { key, kind: 'turn-process', ...(turn === undefined ? {} : { turn }) };
     }
     case 'action/call':
     case 'action/result':
@@ -59,15 +67,13 @@ export function identityOf(
       return { key: actionId === '' ? `action:seq:${event.seq}` : `action:${actionId}`, kind: 'action', ...(turn === undefined ? {} : { turn }), ...(step === undefined ? {} : { step }) };
     }
     case 'order/intent':
-    case 'order/submitted':
     case 'order/ack':
     case 'order/partial':
     case 'order/filled':
     case 'order/canceled':
     case 'order/rejected':
-    case 'order/expired':
     case 'order/unknown':
-    case 'order/reconciled': {
+    case 'order/adopted': {
       const clientOrderId = text(data['clientOrderId']) || text(data['orderId']);
       return { key: clientOrderId === '' ? `order:seq:${event.seq}` : `order:${clientOrderId}`, kind: 'order', ...(turn === undefined ? {} : { turn }), ...(step === undefined ? {} : { step }) };
     }
@@ -79,22 +85,24 @@ export function identityOf(
       const actionId = text(data['actionId']);
       return { key: actionId === '' ? `approval:seq:${event.seq}` : `approval:${actionId}`, kind: 'approval', ...(turn === undefined ? {} : { turn }), ...(step === undefined ? {} : { step }) };
     }
-    case 'account/snapshot': {
+    case 'book/snapshot': {
       const executorId = text(data['executorId']);
       const accountId = text(data['accountId']);
       return { key: `account:${executorId}:${accountId}`, kind: 'account' };
     }
     case 'reconcile/started':
+    case 'reconcile/snapshot':
     case 'reconcile/drift':
-    case 'reconcile/assigned':
     case 'reconcile/resolved':
     case 'reconcile/finished':
     case 'reconcile/failed': {
       const executorId = text(data['executorId']);
       const accountId = text(data['accountId']);
-      return { key: `reconcile:${executorId}:${accountId}`, kind: 'reconcile', ...(turn === undefined ? {} : { turn }) };
+      const driftId = text(data['driftId']);
+      return { key: driftId === '' ? `reconcile:${executorId}:${accountId}` : `reconcile:${driftId}`, kind: 'reconcile', ...(turn === undefined ? {} : { turn }) };
     }
-    case 'error/error':
+    case 'error/raised':
+    case 'error/cleared':
       return { key: `error:${event.seq}`, kind: 'error', ...(turn === undefined ? {} : { turn }) };
     default:
       return { key: `event:${event.seq}`, kind: 'system', ...(turn === undefined ? {} : { turn }), ...(step === undefined ? {} : { step }) };

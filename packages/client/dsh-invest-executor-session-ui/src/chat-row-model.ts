@@ -188,19 +188,18 @@ function sessionRow(t: Translate, event: ActivityEventView, view: ExecutorSessio
       body: t('executor.chat.session.createdBody', { executors: view.executors.length, accounts: view.accounts.length }),
       ...(meta.length === 0 ? {} : { meta }),
     };
-    case 'session/running': return {
+    case 'session/started': return {
       ...base, kind: 'system', title: t('executor.chat.session.running'), event: t('executor.chat.event.status'), tone: 'ok',
       body: t('executor.chat.session.runningBody'), ...(meta.length === 0 ? {} : { meta }),
     };
-    case 'session/paused': return {
-      ...base, kind: 'system', title: t('executor.chat.session.paused'), event: t('executor.chat.event.status'), tone: 'warn',
-      body: t('executor.chat.session.pausedBody'),
+    case 'session/recovered': return {
+      ...base, kind: 'system', title: t('executor.chat.session.recovered'), event: t('executor.chat.event.status'), tone: 'info',
+      body: t('executor.chat.session.recoveredBody', { gap: scalar(data['gapMs']) || '0' }),
     };
     case 'session/stopped': return {
       ...base, kind: 'system', title: t('executor.chat.session.stopped'), event: t('executor.chat.event.status'), tone: 'muted',
       ...(reasonText(t, data['reason']) === '' ? {} : { body: reasonText(t, data['reason']) }),
     };
-    case 'session/interrupted': return { ...base, kind: 'system', title: t('executor.chat.session.interrupted'), event: t('executor.chat.event.status'), tone: 'bad', body: t('executor.chat.session.interruptedBody') };
     case 'session/failed': return { ...base, kind: 'system', title: t('executor.chat.session.failed'), event: t('executor.chat.event.status'), tone: 'bad', body: t('executor.chat.session.failedBody') };
     default: return { ...base, kind: 'system', title: t('executor.chat.session.updated'), event: t('executor.chat.event.status'), priority: 'low' };
   }
@@ -280,62 +279,107 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
   if (event.type === 'fill/fill') return fillRow(t, event, view, data);
 
   switch (event.type) {
-    case 'clock/started': return {
+    case 'scheduler/armed': return {
       ...base, priority: 'low', kind: 'system', title: t('executor.chat.clock.started'), event: t('executor.chat.event.schedule'), tone: 'ok',
       ...(text(objectOf(data['schedule'])?.['kind']) === '' ? {} : { body: t('executor.chat.clock.schedule', { kind: text(objectOf(data['schedule'])?.['kind']) }) }),
     };
-    case 'clock/tick': return {
+    case 'scheduler/tick': return {
       ...base, priority: 'low', kind: 'system',
-      title: t('executor.chat.clock.tick', { bars: scalar(data['barCount']) || t('executor.dash') }),
+      title: t('executor.chat.clock.tick', { bars: scalar(data['evaluated']) || t('executor.dash') }),
       event: t('executor.chat.event.schedule'), tone: 'info',
-      body: t('executor.chat.clock.coalesced', { count: scalar(data['coalescedCount']) || '0' }),
+      body: t('executor.chat.clock.coalesced', { count: scalar(data['fired']) || '0' }),
     };
-    case 'clock/coalesced': return {
+    case 'scheduler/coalesced': return {
       ...base, priority: 'low', kind: 'system', title: t('executor.chat.clock.coalescedTitle'), event: t('executor.chat.event.schedule'), tone: 'info',
       body: t('executor.chat.clock.pending', { count: scalar(data['pendingCount']) || t('executor.dash') }),
     };
-    case 'clock/stopped': return {
+    case 'scheduler/stalled': return {
+      ...base, priority: 'low', kind: 'system', title: t('executor.chat.clock.coalescedTitle'), event: t('executor.chat.event.schedule'), tone: 'warn',
+      body: t('executor.chat.turn.bars', { count: scalar(data['lateMs']) || '0' }),
+    };
+    case 'scheduler/stopped': return {
       ...base, priority: 'low', kind: 'system', title: t('executor.chat.clock.stopped'), event: t('executor.chat.event.schedule'), tone: 'muted',
       ...(reasonText(t, data['reason']) === '' ? {} : { body: reasonText(t, data['reason']) }),
     };
-    case 'turn/start': return {
-      ...base, priority: 'high', kind: 'turn',
-      ...(scalar(data['turn']) === '' ? {} : { turnKey: scalar(data['turn']) }),
-      title: t('executor.chat.turn.start', { turn: scalar(data['turn']) || t('executor.dash') }),
-      event: t('executor.chat.event.turn'),
-      meta: metaOf([
-        new Date(event.time).toLocaleTimeString(dateLocale(t), { hour: '2-digit', minute: '2-digit', hour12: false }),
-        text(data['cause']) === 'bar' ? t('executor.chat.turn.causeBar') : text(data['cause']) === 'schedule' ? t('executor.chat.turn.causeSchedule') : '',
-        scalar(data['barCount']) === '' ? '' : t('executor.chat.turn.bars', { count: scalar(data['barCount']) }),
-      ]),
+    case 'cycle/start': {
+      const cycle = text(data['cycleId']) || scalar(data['turn']);
+      const stimulus = objectOf(data['stimulus']);
+      return {
+        ...base, priority: 'high', kind: 'turn',
+        ...(cycle === '' ? {} : { turnKey: cycle }),
+        title: t('executor.chat.turn.start', { turn: cycle || t('executor.dash') }),
+        event: t('executor.chat.event.turn'),
+        meta: metaOf([
+          new Date(event.time).toLocaleTimeString(dateLocale(t), { hour: '2-digit', minute: '2-digit', hour12: false }),
+          text(stimulus?.['cause']) === 'bar' ? t('executor.chat.turn.causeBar')
+            : text(stimulus?.['cause']) === 'schedule' ? t('executor.chat.turn.causeSchedule') : '',
+          typeof stimulus?.['barCount'] === 'number' ? t('executor.chat.turn.bars', { count: scalar(stimulus['barCount']) }) : '',
+        ]),
+      };
+    }
+    case 'cycle/end': {
+      const cycle = text(data['cycleId']) || scalar(data['turn']);
+      return {
+        ...base, priority: 'high', kind: 'turn', turnClosed: true,
+        ...(text(data['reason']) === '' ? {} : { turnReason: text(data['reason']) }),
+        ...(cycle === '' ? {} : { turnKey: cycle }),
+        title: t('executor.chat.turn.end', { turn: cycle || t('executor.dash') }),
+        event: t('executor.chat.event.turn'),
+        meta: metaOf([
+          new Date(event.time).toLocaleTimeString(dateLocale(t), { hour: '2-digit', minute: '2-digit', hour12: false }),
+          reasonText(t, data['reason']),
+        ]),
+      };
+    }
+    case 'inject/prepared':
+    case 'inject/sent':
+    case 'inject/delivered':
+    case 'inject/failed': {
+      const status = event.type.slice('inject/'.length);
+      const agentSessionId = text(data['agentSessionId']);
+      return {
+        ...base, priority: status === 'failed' ? 'high' : 'normal', kind: 'agent',
+        title: t('executor.chat.inject.title', { agent: agentSessionId || t('executor.dash') }),
+        event: t('executor.chat.event.inject'),
+        status: status === 'failed'
+          ? { label: t('executor.chat.inject.failed'), tone: 'bad' }
+          : { label: t('executor.chat.inject.delivered'), tone: status === 'delivered' ? 'ok' : 'info' },
+        ...(text(objectOf(data['source'])?.['kind']) === '' ? {} : { meta: [text(objectOf(data['source'])?.['kind']) + ' · ' + text(objectOf(data['source'])?.['key'])] }),
+        ...(text(data['reason']) === '' ? {} : { body: text(data['reason']) }),
+      };
+    }
+    case 'agent/turn': return {
+      ...base, priority: 'normal', kind: 'agent',
+      title: t('executor.chat.inject.turn', { agent: text(data['agentSessionId']) || t('executor.dash') }),
+      event: t('executor.chat.event.inject'),
+      ...(text(data['decision']) === '' ? {} : { status: { label: text(data['decision']), tone: 'info' } }),
     };
-    case 'turn/end': return {
-      ...base, priority: 'high', kind: 'turn', turnClosed: true,
-      ...(text(data['reason']) === '' ? {} : { turnReason: text(data['reason']) }),
-      ...(scalar(data['turn']) === '' ? {} : { turnKey: scalar(data['turn']) }),
-      title: t('executor.chat.turn.end', { turn: scalar(data['turn']) || t('executor.dash') }),
-      event: t('executor.chat.event.turn'),
-      meta: metaOf([
-        new Date(event.time).toLocaleTimeString(dateLocale(t), { hour: '2-digit', minute: '2-digit', hour12: false }),
-        reasonText(t, data['reason']),
-      ]),
+    case 'policy/set': return {
+      ...base, priority: 'low', kind: 'system', title: t('executor.chat.policy.title', { policy: text(data['policyId']) || t('executor.dash') }),
+      event: t('executor.chat.event.risk'), tone: 'info',
+      meta: metaOf([text(data['by']) === '' ? '' : text(data['by']), scalar(data['version']) === '' ? '' : `v${scalar(data['version'])}`]),
     };
-    case 'step/start': return {
-      ...base, priority: 'low', kind: 'executor',
-      title: t('executor.chat.step.start', { step: scalar(data['step']) || t('executor.dash') }),
-      event: t('executor.chat.event.step'),
-      ...(scalar(data['turn']) === '' ? {} : { meta: [t('executor.chat.turn.start', { turn: scalar(data['turn']) })] }),
+    case 'risk/kill-switch': return {
+      ...base, priority: 'high', kind: 'system', title: t('executor.chat.verdict.title', { verdict: t('executor.chat.verdict.assessed') }),
+      event: t('executor.chat.event.risk'), tone: data['latched'] === true ? 'bad' : 'ok',
+      ...(text(data['reason']) === '' ? {} : { body: text(data['reason']) }),
     };
-    case 'step/end': return {
-      ...base, priority: text(data['status']) === 'error' ? 'high' : 'low', kind: 'executor',
-      title: text(data['status']) === 'error'
-        ? t('executor.chat.step.endError', { step: scalar(data['step']) || t('executor.dash') })
-        : t('executor.chat.step.endDone', { step: scalar(data['step']) || t('executor.dash') }),
-      event: t('executor.chat.event.step'),
-      status: text(data['status']) === 'error'
-        ? { label: t('executor.chat.step.error'), tone: 'bad' }
-        : { label: t('executor.chat.step.done'), tone: 'ok' },
-      ...(text(data['status']) === 'error' ? { body: t('executor.chat.step.errorBody') } : {}),
+    case 'market/watch-opened':
+    case 'market/watch-closed':
+    case 'market/watch-degraded':
+    case 'market/watch-truncated':
+    case 'market/gap': return {
+      ...base, priority: 'low', kind: 'system', title: t('executor.chat.market.title', { watch: text(data['watchId']) || t('executor.dash') }),
+      event: t('executor.chat.event.schedule'), tone: event.type === 'market/gap' || event.type === 'market/watch-degraded' ? 'warn' : 'info',
+      ...(text(data['reason']) === '' ? {} : { body: text(data['reason']) }),
+    };
+    case 'log/repaired': return {
+      ...base, priority: 'high', kind: 'system', title: t('executor.chat.session.updated'), event: t('executor.chat.event.status'), tone: 'warn',
+      body: scalar(data['truncatedToSeq']),
+    };
+    case 'checkpoint/created': return {
+      ...base, priority: 'low', kind: 'system', title: t('executor.chat.session.updated'), event: t('executor.chat.event.status'), tone: 'muted',
+      body: scalar(data['coversThroughSeq']),
     };
     case 'action/call': {
       const target = objectOf(data['target']);
@@ -416,57 +460,54 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
       status: { label: t('executor.chat.venue.failed'), tone: 'bad' },
       body: t('executor.chat.venue.errorBody'),
     };
-    case 'account/snapshot': {
-      const equity = scalar(data['equity']);
-      const currency = text(data['currency']);
+    case 'book/snapshot': {
+      const balances = objectOf(data['balances']);
+      const equity = scalar(balances?.['equity']);
+      const currency = text(balances?.['currency']);
+      const positions = Array.isArray(data['positions']) ? data['positions'].length : 0;
       return {
         ...base, priority: 'normal', kind: 'system', title: t('executor.chat.account.snapshot'), event: t('executor.chat.event.balance'), tone: 'info',
-        ...(equity === '' ? {} : { body: `${currency} ${equity}` }),
+        ...(equity === '' && positions === 0 ? {} : { body: [equity === '' ? '' : `${currency} ${equity}`, positions === 0 ? '' : String(positions)].filter((part) => part !== '').join(' · ') }),
       };
     }
-    case 'position/snapshot': {
-      const instrument = text(data['instrument']);
-      const qty = scalar(data['qty']);
-      const avg = scalar(data['avg']);
-      return {
-        ...base, priority: 'normal', kind: 'system', title: t('executor.chat.position.snapshot'), event: t('executor.chat.event.change'), tone: 'info',
-        ...(instrument === '' ? {} : { body: [instrument, qty, avg === '' ? '' : t('executor.chat.position.avg', { avg })].filter((part) => part !== '').join(' · ') }),
-      };
-    }
-    case 'error/error': return {
-      ...base, priority: 'high', kind: 'system', title: t('executor.chat.error.title'), event: t('executor.chat.event.error'), tone: 'bad',
-      body: t('executor.chat.session.failedBody'),
+    case 'error/raised':
+    case 'error/cleared': return {
+      ...base, priority: event.type === 'error/raised' ? 'high' : 'low', kind: 'system', title: t('executor.chat.error.title'), event: t('executor.chat.event.error'),
+      tone: event.type === 'error/raised' ? 'bad' : 'ok',
+      body: text(data['message']) || text(data['code']) || t('executor.chat.session.failedBody'),
     };
     default: {
       // 审批卡由 view.approvals 投影,不再为 approval/* 事件重复画一条通知。
       if (event.type.startsWith('approval/')) return undefined;
       if (event.type.startsWith('reconcile/')) {
         const status = event.type.slice('reconcile/'.length);
-        const diff = Array.isArray(data['diff']) ? data['diff'] : [];
-        const first = objectOf(diff[0]);
-        const executorId = text(data['executorId']);
+        const first = text(data['field']) === '' ? undefined : data;
         /*
          * `reconcile/started` 是每 5 分钟一次的例行对账，不是差异：画成
          * 「发现对账差异」会让一次没有差异的对账看起来像坏了。只有 drift
          * 才是差异，started 只是「对账进行中」。
          */
+        const executorId = text(data['executorId']);
         return {
           ...base,
-          priority: status === 'started' || status === 'finished' ? 'normal' : 'high',
+          priority: status === 'started' || status === 'snapshot' || status === 'finished' ? 'normal' : 'high',
           kind: 'reconcile',
           title: status === 'resolved' ? t('executor.chat.reconcile.resolved')
             : status === 'failed' ? t('executor.chat.reconcile.failed')
-              : status === 'assigned' ? t('executor.chat.reconcile.assigned')
-                : status === 'started' ? t('executor.chat.reconcile.progress')
-                  : status === 'finished' ? t('executor.chat.reconcile.finished')
-                    : t('executor.chat.reconcile.drift'),
+              : status === 'started' || status === 'snapshot' ? t('executor.chat.reconcile.progress')
+                : status === 'finished' ? t('executor.chat.reconcile.finished')
+                  : t('executor.chat.reconcile.drift'),
           event: status === 'drift' ? t('executor.chat.event.diff') : t('executor.chat.event.reconcile'),
-          tone: status === 'failed' ? 'bad' : status === 'resolved' ? 'ok' : status === 'finished' ? 'ok' : status === 'started' ? 'info' : 'warn',
-          ...(first === undefined ? {} : { body: t('executor.chat.reconcile.body', { local: text(first['local']), external: text(first['external']) }) }),
-          meta: executorId === '' ? [] : [executorOf(t, view, executorId)],
+          tone: status === 'failed' ? 'bad' : status === 'resolved' || status === 'finished' ? 'ok' : status === 'started' || status === 'snapshot' ? 'info' : 'warn',
+          ...(first === undefined ? {} : { body: t('executor.chat.reconcile.body', { local: text(first['local']), external: text(first['venue']) }) }),
+          meta: metaOf([
+            ...(executorId === '' ? [] : [executorOf(t, view, executorId)]),
+            ...(text(data['accountId']) === '' ? [] : [text(data['accountId'])]),
+          ]),
           fields: compact([
-            field(t('executor.chat.field.source'), data['source'] === undefined ? undefined : fillSourceLabel(t, text(data['source']))),
-            diff.length === 0 ? undefined : field(t('executor.chat.field.diff'), t('executor.chat.reconcile.count', { count: diff.length })),
+            text(data['decision']) === '' ? undefined : field(t('executor.reconcile.decision.adopt'), text(data['decision'])),
+            text(data['policyId']) === '' ? undefined : field(t('executor.approval.policyLine', { time: '', policy: '' }), text(data['policyId'])),
+            data['outstanding'] === true ? field(t('executor.reconcile.outstanding'), t('executor.chat.reconcile.progress')) : undefined,
             field(t('executor.chat.field.handler'), data['resolvedBy']),
           ]),
         };

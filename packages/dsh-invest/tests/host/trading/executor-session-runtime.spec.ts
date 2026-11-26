@@ -383,3 +383,42 @@ it('stops an in-flight attach before releasing so no clock is left running', asy
   expect(fake.stops).toEqual(['session-closed']);
   expect(runtime.size).toBe(0);
 });
+
+it('writes recovered, closes a dangling cycle and adds a restore tick on open', async () => {
+  const { runtime, handle, appended, fake } = rig({
+    events: [
+      event(1, 'session/created', { by: 'human:old' }),
+      event(2, 'session/started', { by: 'human:old' }),
+      event(3, 'cycle/start', { cycleId: 'cy_1', stimulus: { kind: 'schedule' } }),
+    ],
+  });
+  await runtime.opened(handle);
+  expect(appended.map((entry) => entry.type)).toEqual([
+    'session/recovered', 'cycle/end', 'scheduler/tick',
+  ]);
+  expect(appended[0]?.data).toMatchObject({ previousOwner: 'human:old' });
+  expect(appended[1]?.data).toMatchObject({ cycleId: 'cy_1', reason: 'interrupted' });
+  expect(appended[2]?.data).toMatchObject({ cause: 'restore' });
+  expect(fake.starts).toHaveLength(1);
+});
+
+it('does not repeat recovery facts for the same attached handle', async () => {
+  const { runtime, handle, appended } = rig({
+    events: [event(1, 'session/created'), event(2, 'session/started')],
+  });
+  await runtime.opened(handle);
+  expect(appended.map((entry) => entry.type)).toEqual(['session/recovered', 'scheduler/tick']);
+  await runtime.opened(handle);
+  expect(appended).toHaveLength(2);
+});
+
+it('writes no recovery facts for a created or stopped session', async () => {
+  for (const events of [
+    [event(1, 'session/created')],
+    [event(1, 'session/created'), event(2, 'session/started'), event(3, 'session/stopped', { reason: 'user', by: 'host' })],
+  ]) {
+    const { runtime, handle, appended } = rig({ events });
+    await runtime.opened(handle);
+    expect(appended).toEqual([]);
+  }
+});

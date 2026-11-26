@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createJournalSupervisor } from '../src/conversation-core/journal-supervisor.ts';
 
-const frame = (seq: number) => ({ type: 'entry', entry: { seq, time: seq, type: 'clock/tick', data: {} } }) as never;
+const frame = (seq: number) => ({ type: 'entry', entry: { seq, time: seq, type: 'scheduler/tick', data: {} } }) as never;
 
 describe('journal supervisor', () => {
   it('reconnects after errors with cursor and stops after the retry budget', () => {

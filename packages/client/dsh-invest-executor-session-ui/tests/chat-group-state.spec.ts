@@ -10,10 +10,10 @@ const turn: ExecutorTurnView = { turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, 
 describe('executor group state', () => {
   it('returns the cached snapshot until members change and reuses the group key', () => {
     const state = createExecutorGroupState();
-    const first = buildExecutorNodes({ turns: [turn], activity: [event(1, 'clock/tick'), event(2, 'turn/start', { turn: 1 }), event(3, 'action/call', { actionId: 'a1', turn: 1 }), event(5, 'turn/end', { turn: 1 })] });
+    const first = buildExecutorNodes({ turns: [turn], activity: [event(1, 'scheduler/tick'), event(2, 'cycle/start', { turn: 1 }), event(3, 'action/call', { actionId: 'a1', turn: 1 }), event(5, 'cycle/end', { turn: 1 })] });
     const a = state.accept(first, [turn]);
     expect(state.accept(first, [turn])).toBe(a);
-    const second = buildExecutorNodes({ turns: [turn], activity: [event(1, 'clock/tick'), event(2, 'turn/start', { turn: 1 }), event(3, 'step/start', { turn: 1, step: 1 }), event(4, 'action/call', { actionId: 'a1', turn: 1 }), event(5, 'turn/end', { turn: 1 })] });
+    const second = buildExecutorNodes({ turns: [turn], activity: [event(1, 'scheduler/tick'), event(2, 'cycle/start', { turn: 1 }), event(3, 'step/start', { turn: 1, step: 1 }), event(4, 'action/call', { actionId: 'a1', turn: 1 }), event(5, 'cycle/end', { turn: 1 })] });
     const b = state.accept(second, [turn]);
     expect(b.turns[0]?.groups[0]?.key).toBe(a.turns[0]?.groups[0]?.key);
   });

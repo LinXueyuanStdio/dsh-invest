@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ActivityEventView, ExecutorHistoryPage } from 'dsh-invest-executor-api';
 import { createJournalWindow } from '../src/conversation-core/journal-window.ts';
 
-const event = (seq: number): ActivityEventView => ({ seq, time: seq, type: 'clock/tick', data: {} });
+const event = (seq: number): ActivityEventView => ({ seq, time: seq, type: 'scheduler/tick', data: {} });
 const page = (from: number, to: number, hasMore = true): ExecutorHistoryPage => ({
   activity: Array.from({ length: to - from + 1 }, (_, i) => event(from + i)),
   firstSeq: from, hasMore, totalEvents: 200, loadedEvents: to - from + 1, asOfSeq: to,

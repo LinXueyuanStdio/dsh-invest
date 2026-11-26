@@ -89,7 +89,7 @@ describe('交易流', () => {
     const { rows } = dynamicsRows(sessionView(), ['a2']);
     expect(rows.map((row) => row.id)).toEqual([
       expect.stringContaining('reconcile/drift'),
-      expect.stringContaining('error/error'),
+      expect.stringContaining('error/raised'),
       expect.stringContaining('session/created'),
     ]);
   });

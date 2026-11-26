@@ -16,12 +16,12 @@ function fakeWindow(entries: ActivityEventView[]) {
 describe('executor conversation', () => {
   it('keeps node/store and groups in sync when a turn closes', () => {
     const window = fakeWindow([
-      event(1, 'clock/tick'), event(2, 'turn/start', { turn: 1 }),
+      event(1, 'scheduler/tick'), event(2, 'cycle/start', { turn: 1 }),
       event(3, 'step/start', { turn: 1, step: 1 }), event(4, 'action/call', { actionId: 'a1', turn: 1 }),
     ]);
     const conversation = createExecutorConversation(window, [seedTurn]);
     expect(conversation.snapshot().groups.turns[0]?.closed).toBe(false);
-    window.append(event(5, 'turn/end', { turn: 1, reason: 'completed' }));
+    window.append(event(5, 'cycle/end', { turn: 1, reason: 'completed' }));
     expect(conversation.snapshot().groups.turns[0]?.closed).toBe(true);
     expect(conversation.snapshot().nodes.get('turn-process:1')?.events).toHaveLength(2);
     expect(conversation.snapshot().nodes.get('action:a1')?.anchorSeq).toBe(4);
@@ -30,9 +30,9 @@ describe('executor conversation', () => {
 
   it('keeps in-turn clock ticks as process members, not extra turn boundaries', () => {
     const window = fakeWindow([
-      event(1, 'clock/tick'), event(2, 'turn/start', { turn: 1 }),
-      event(3, 'clock/tick'), event(4, 'clock/tick'),
-      event(5, 'turn/end', { turn: 1, reason: 'completed' }),
+      event(1, 'scheduler/tick'), event(2, 'cycle/start', { turn: 1 }),
+      event(3, 'scheduler/tick'), event(4, 'scheduler/tick'),
+      event(5, 'cycle/end', { turn: 1, reason: 'completed' }),
     ]);
     const conversation = createExecutorConversation(window, [seedTurn]);
     const turn = conversation.snapshot().groups.turns[0];
@@ -44,11 +44,11 @@ describe('executor conversation', () => {
   it('reuses the group key when older members are prepended', async () => {
     const window = createJournalWindow({
       initial: {
-        entries: [event(1, 'clock/tick'), event(2, 'turn/start', { turn: 1 }), event(4, 'step/start', { turn: 1, step: 1 }), event(5, 'action/call', { actionId: 'a1', turn: 1 })],
+        entries: [event(1, 'scheduler/tick'), event(2, 'cycle/start', { turn: 1 }), event(4, 'step/start', { turn: 1, step: 1 }), event(5, 'action/call', { actionId: 'a1', turn: 1 })],
         hasMore: true,
       },
       fetchPage: async () => ({
-        activity: [event(1, 'clock/tick'), event(2, 'turn/start', { turn: 1 }), event(3, 'step/start', { turn: 1, step: 1 })],
+        activity: [event(1, 'scheduler/tick'), event(2, 'cycle/start', { turn: 1 }), event(3, 'step/start', { turn: 1, step: 1 })],
         firstSeq: 1, hasMore: false, totalEvents: 5, loadedEvents: 3, asOfSeq: 5,
       }),
     });

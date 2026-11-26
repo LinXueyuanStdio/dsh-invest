@@ -12,7 +12,7 @@ describe('executor chat nodes', () => {
     const nodes = buildExecutorNodes({
       turns: [turn()],
       activity: [
-        event(2, 'turn/start', { turn: 1 }),
+        event(2, 'cycle/start', { turn: 1 }),
         event(3, 'action/call', { actionId: 'a1', turn: 1 }),
         event(4, 'order/intent', { clientOrderId: 'o1', turn: 1 }),
         event(5, 'fill/fill', { fillId: 'f1', clientOrderId: 'o1', turn: 1 }),
@@ -35,7 +35,7 @@ describe('executor chat nodes', () => {
   it('uses the turn trigger tick as the boundary key when it can be paired', () => {
     const nodes = buildExecutorNodes({
       turns: [turn({ anchorSeq: 1, turnSeq: 2, tickSeq: 9 })],
-      activity: [event(1, 'clock/tick', { barCount: 1 }), event(2, 'turn/start', { turn: 1 })],
+      activity: [event(1, 'scheduler/tick', { barCount: 1 }), event(2, 'cycle/start', { turn: 1 })],
     });
     expect(nodes.map((node) => node.key)).toEqual(['tick:9', 'turn-process:1']);
     expect(nodes[0]?.kind).toBe('clock-tick');
@@ -44,14 +44,14 @@ describe('executor chat nodes', () => {
   it('treats an anchor tick as a boundary even without trigger.tickSeq', () => {
     const nodes = buildExecutorNodes({
       turns: [turn({ tickSeq: null })],
-      activity: [event(1, 'clock/tick', {}), event(2, 'title/title', {})],
+      activity: [event(1, 'scheduler/tick', {}), event(2, 'title/title', {})],
     });
     expect(nodes.map((node) => node.key)).toEqual(['tick:seq:1', 'event:2']);
     expect(nodes[0]?.kind).toBe('clock-tick');
   });
 
   it('falls back to a clock key for a tick outside every Turn', () => {
-    const nodes = buildExecutorNodes({ turns: [], activity: [event(1, 'clock/tick', {})] });
+    const nodes = buildExecutorNodes({ turns: [], activity: [event(1, 'scheduler/tick', {})] });
     expect(nodes[0]?.key).toBe('clock:1');
     expect(nodes[0]?.kind).toBe('system');
   });
@@ -63,9 +63,9 @@ describe('executor node data', () => {
     const nodes = buildExecutorNodes({
       turns: [{ turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 7, startSeq: 2, time: 1, status: 'closed', endSeq: 5 }],
       activity: [
-        event(1, 'clock/tick', { cause: 'clock' }), event(2, 'turn/start', { turn: 1 }),
+        event(1, 'scheduler/tick', { cause: 'clock' }), event(2, 'cycle/start', { turn: 1 }),
         event(3, 'action/call', { actionId: 'a1', name: 'order.place', actor: 'agent', admission: 'next-step', turn: 1 }),
-        event(5, 'turn/end', { turn: 1, reason: 'completed' }),
+        event(5, 'cycle/end', { turn: 1, reason: 'completed' }),
       ],
     });
     expect(nodes.find((node) => node.kind === 'clock-tick')?.data).toMatchObject({ kind: 'clock-tick', tickSeq: 7, cause: 'clock' });

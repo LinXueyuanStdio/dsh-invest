@@ -161,6 +161,7 @@ test('create, start, link, unlink, stop produce one guard-valid log with stopped
     'link/agent-opened',
     'link/agent-opened',
     'link/agent-closed',
+    'checkpoint/created',
     // stop 先把仍然开着的 agent-2 关掉，再写终态。
     'link/agent-closed',
     'session/stopped',
@@ -254,6 +255,7 @@ test('stop waits for an in-flight link before writing the terminal event', async
     'session/created',
     'session/started',
     'link/agent-opened',
+    'checkpoint/created',
     // stop 等在途 link 结算后，同批关掉它再写终态。
     'link/agent-closed',
     'session/stopped',
@@ -308,6 +310,7 @@ test('an append already in flight when stop starts still lands before the termin
     'session/created',
     'session/started',
     'title/title',
+    'checkpoint/created',
     'session/stopped',
   ]);
 });
@@ -324,7 +327,7 @@ test('stop takes a custom reason and later appends fail closed', async () => {
   await expect(service.append(handle, pending('title/title', { title: 'late' })))
     .rejects.toMatchObject({ code: 'closed' });
   expect((await persistence.read('exs_reason')).map((event) => event.type))
-    .toEqual(['session/created', 'session/started', 'session/stopped']);
+    .toEqual(['session/created', 'session/started', 'checkpoint/created', 'session/stopped']);
 });
 
 test('close releases the lock without a lifecycle event; dispose lets the session reopen', async () => {
@@ -363,4 +366,26 @@ test('stop on a session that never started is refused by the log state machine',
   expect((await persistence.read('exs_idle')).map((event) => event.type)).toEqual(['session/created']);
   expect(await service.listAgents('exs_idle')).toEqual([]);
   await handle.close();
+});
+
+test('writes a checkpoint every N events and once before the terminal block', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'executor-session-checkpoint-'));
+  roots.push(root);
+  const persistence = createJsonlExecutorSessionPersistence({ root, project: null });
+  const service = createExecutorSessionService({ persistence, now: () => NOW, checkpointEvery: 2 });
+  const handle = await service.create(header('exs_ck'));
+  await service.append(handle, pending('session/created', { by: 'host' }));
+  await service.append(handle, pending('session/started', { by: 'host' }));
+  const afterTwo = await persistence.read('exs_ck');
+  const first = afterTwo.at(-1);
+  expect(first?.type).toBe('checkpoint/created');
+  const covers = (first?.data as { coversThroughSeq: number }).coversThroughSeq;
+  expect(covers).toBe(2);
+  expect((first?.data as { projectionDigest: string }).projectionDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
+
+  await service.stop('exs_ck');
+  const types = (await persistence.read('exs_ck')).map((event) => event.type);
+  expect(types.at(-1)).toBe('session/stopped');
+  // 终局 checkpoint 盖的是停之前最后的 seq，不会写出第二条同 covers 的 checkpoint。
+  expect(types.filter((type) => type === 'checkpoint/created')).toHaveLength(2);
 });

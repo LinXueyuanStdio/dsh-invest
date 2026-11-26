@@ -143,32 +143,39 @@ const FACT_KEYS_EXACT: Readonly<Record<string, readonly string[]>> = {
   'venue/call': ['requestId', 'actionId', 'executorId', 'accountId', 'mode'],
   'venue/result': ['requestId', 'executorId', 'accountId', 'mode'],
   'venue/error': ['requestId', 'executorId'],
-  'clock/tick': ['cause', 'barCount', 'coalescedCount', 'scheduledAt', 'at'],
-  'clock/coalesced': ['cause', 'pendingCount', 'scheduledAt', 'at'],
-  'clock/started': ['schedule', 'nextAt'],
-  'clock/stopped': ['reason'],
-  'session/created': [],
-  'session/running': [],
-  'session/paused': [],
+  'scheduler/tick': ['cause', 'evaluated', 'fired', 'selected', 'nextAt'],
+  'scheduler/coalesced': ['pendingCount', 'causes'],
+  'scheduler/armed': ['committedAt', 'nextAt', 'schedule'],
+  'scheduler/stalled': ['lateMs', 'expectedAt', 'blockedBy'],
+  'scheduler/stopped': ['reason', 'lastTickAt'],
+  'session/created': ['by'],
+  'session/started': ['by'],
+  'session/recovered': ['previousOwner', 'gapMs', 'by'],
   'session/stopped': ['reason'],
-  'session/interrupted': ['reason'],
-  'session/failed': ['reason'],
-  'session/policy': ['policy'],
-  'step/start': ['turn', 'step', 'marketCall', 'venueCall'],
-  'step/end': ['turn', 'step', 'marketCall', 'venueCall'],
-  'market/observation': ['instrument', 'timeframe', 'price', 'venue'],
-  'market/bar': ['instrument', 'timeframe', 'price', 'venue', 'closeTime', 'source'],
-  'market/gap': ['instrument', 'timeframe', 'venue', 'reason'],
-  'market/stream/open': ['venue', 'instrument', 'timeframe'],
-  'market/stream/error': ['venue', 'instrument', 'timeframe', 'reason'],
-  'market/stream/close': ['venue', 'instrument', 'timeframe', 'reason'],
-  'account/snapshot': ['equity', 'cash', 'currency', 'venue', 'executorId', 'accountId', 'mode'],
-  'position/snapshot': ['instrument', 'qty', 'avg', 'executorId', 'accountId', 'mode'],
-  'error/error': ['code', 'retryable', 'unknown', 'venue'],
-  'title/title': ['text', 'source'],
-  'link/agent': ['sessionId', 'linkId', 'agentLogSeq'],
-  'link/unlinked': ['sessionId', 'linkId'],
-  'link/repaired': ['sessionId', 'linkId', 'agentLogSeq'],
+  'session/failed': ['code', 'reason'],
+  'cycle/start': ['cycleId'],
+  'cycle/end': ['cycleId', 'reason'],
+  'market/watch-opened': ['watchId', 'mode'],
+  'market/watch-degraded': ['watchId', 'mode', 'reason'],
+  'market/watch-closed': ['watchId', 'reason'],
+  'market/watch-truncated': ['watchId', 'skipped'],
+  'market/observation': ['watchId', 'at'],
+  'market/gap': ['watchId', 'from', 'to', 'missingBars'],
+  'book/snapshot': ['executorId', 'accountId', 'source'],
+  'inject/prepared': ['injectionId', 'subscriptionId', 'agentSessionId', 'messageId'],
+  'inject/sent': ['injectionId', 'at'],
+  'inject/delivered': ['injectionId', 'agentSeq'],
+  'inject/failed': ['injectionId', 'reason'],
+  'agent/turn': ['agentSessionId', 'decision', 'seqFrom', 'seqTo'],
+  'policy/set': ['policyId', 'version', 'by'],
+  'trigger/fired': ['triggerId', 'fireId', 'occurrenceKey'],
+  'trigger/closed': ['triggerId', 'fireId', 'outcome'],
+  'error/raised': ['code', 'scope', 'retryable', 'message'],
+  'error/cleared': ['code', 'scope'],
+  'title/title': ['title'],
+  'link/agent-opened': ['agentSessionId', 'by'],
+  'link/agent-closed': ['agentSessionId', 'reason'],
+  'link/repaired': ['sessionId', 'linkId', 'agentSeq'],
   'fill/fill': ['qty', 'price', 'fee', 'source', 'orderId', 'executorId', 'accountId', 'mode'],
   'reconcile/resolved': ['diff', 'resolvedBy', 'executorId'],
 };
@@ -246,6 +253,13 @@ function categoryOf(type: string): TrajectoryCategory {
     case 'action': case 'risk': case 'venue': case 'order': case 'fill': case 'position':
     case 'account': case 'reconcile': case 'error': case 'title':
       return prefix;
+    case 'scheduler': return 'clock';
+    case 'cycle': return 'turn';
+    case 'book': return 'account';
+    case 'inject': return 'action';
+    case 'agent': return 'turn';
+    case 'policy': return 'risk';
+    case 'trigger': return 'market';
     case 'approval': return 'action';
     case 'stream': return 'market';
     default: return 'other';
@@ -294,7 +308,7 @@ function statusOf(type: string, data: Record<string, unknown>, copy: TrajectoryC
         : { label: copy.venueReturned, tone: 'ok' };
     }
     case 'venue/error': return { label: copy.venueFailed, tone: 'bad' };
-    case 'error/error': return { label: copy.categories['error']!, tone: 'bad' };
+    case 'error/raised': return { label: copy.categories['error']!, tone: 'bad' };
     case 'reconcile/started': case 'reconcile/drift': case 'reconcile/assigned':
     case 'reconcile/resolved': case 'reconcile/finished': case 'reconcile/failed': {
       const status = type.slice('reconcile/'.length);
@@ -309,18 +323,18 @@ function statusOf(type: string, data: Record<string, unknown>, copy: TrajectoryC
 
 function toneOf(type: string, data: Record<string, unknown>, status: TrajectoryStatus | undefined): TrajectoryTone {
   if (status !== undefined) return status.tone;
-  if (type === 'session/failed' || type === 'session/interrupted') return 'bad';
-  if (type === 'session/paused' || type === 'session/stopped') return 'warn';
-  if (type === 'session/running') return 'ok';
-  if (type === 'session/created' || type === 'link/agent') return 'info';
+  if (type === 'session/failed') return 'bad';
+  if (type === 'session/stopped') return 'warn';
+  if (type === 'session/started' || type === 'session/recovered') return 'ok';
+  if (type === 'session/created' || type === 'link/agent-opened' || type === 'link/agent-closed') return 'info';
   if (type === 'action/call') {
     const name = textOf(data['name']);
     return name.startsWith('session.stop') ? 'bad' : 'info';
   }
-  if (type === 'step/start') return 'info';
-  if (type === 'market/gap' || type === 'market/stream/error') return 'warn';
-  if (type === 'market/observation' || type === 'account/snapshot' || type === 'position/snapshot') return 'info';
-  if (type === 'market/stream/open' || type === 'venue/call') return 'info';
+  if (type === 'market/gap' || type === 'market/watch-degraded' || type === 'scheduler/stalled') return 'warn';
+  if (type === 'market/observation' || type === 'book/snapshot' || type === 'inject/delivered') return 'info';
+  if (type === 'trigger/fired' || type === 'venue/call') return 'info';
+  if (type === 'inject/failed' || type === 'error/raised') return 'bad';
   return 'muted';
 }
 
@@ -680,7 +694,7 @@ export function buildTrajectoryModel(view: ExecutorSessionView, t: Translate = f
 
   for (const event of activity) {
     const data = objectOf(event.data) ?? {};
-    if (event.type === 'turn/start') {
+    if (event.type === 'cycle/start') {
       // clock tick 是这一轮的前置事实：先摘出来，别让 flushBuffer 把它留在会话组。
       const prelude = pendingClock;
       pendingClock = [];
@@ -688,22 +702,20 @@ export function buildTrajectoryModel(view: ExecutorSessionView, t: Translate = f
       flushTurn(undefined, undefined, undefined);
       seenTurn = true;
       turnCounter += 1;
-      const turn = typeof data['turn'] === 'number' && Number.isSafeInteger(data['turn']) && data['turn'] > 0
-        ? data['turn']
-        : turnCounter;
-      const trigger = objectOf(data['trigger']);
+      const turn = turnCounter;
+      const tick = prelude.at(-1);
       current = {
         turn,
         startSeq: event.seq,
         startTime: event.time,
-        ...(trigger === undefined || textOf(trigger['kind']) !== 'clock'
+        ...(tick === undefined
           ? {}
-          : { trigger: `${copy.event['clock/tick'] ?? 'Clock'} #${scalarOf(trigger['tickSeq'])}` }),
+          : { trigger: `${copy.event['scheduler/tick'] ?? 'Clock'} #${String(tick.seq)}` }),
         rows: [...prelude],
       };
       continue;
     }
-    if (event.type === 'turn/end') {
+    if (event.type === 'cycle/end') {
       if (current !== undefined) {
         flushTurn(event.seq, event.time, textOf(data['reason']) || undefined);
       } else {
@@ -716,9 +728,8 @@ export function buildTrajectoryModel(view: ExecutorSessionView, t: Translate = f
       current.rows.push(row);
       continue;
     }
-    // clock/tick 与 clock/coalesced 是 turn 的前置事实：先攥着，等 turn/start 一起归组，
-    // 否则每个 tick 都会在轮与轮之间多出一个只有一行的事件组。
-    if (event.type === 'clock/tick' || event.type === 'clock/coalesced') {
+    // scheduler/tick 与 scheduler/coalesced 是 cycle 的前置事实：先攥着，等 cycle/start 一起归组。
+    if (event.type === 'scheduler/tick' || event.type === 'scheduler/coalesced') {
       pendingClock.push(row);
       continue;
     }
