@@ -49,6 +49,8 @@ interface Listener {
    * 同一同步批次内只推进 lastTime，批次结束后才把新 bar 交出去。
    */
   priming: boolean;
+  /** priming 批次里被丢掉的 bar 数；批次结束写一条 watch-truncated。 */
+  skipped: number;
 }
 
 interface Subscription {
@@ -141,10 +143,20 @@ export function createExecutorSessionMarket(
         listener.seeded = true;
         listener.priming = true;
         listener.lastTime = Math.max(listener.lastTime, event.time);
-        queueMicrotask(() => { listener.priming = false; });
+        queueMicrotask(() => {
+          listener.priming = false;
+          if (listener.skipped > 0) {
+            journal(executorSessionId, {
+              v: 2, type: 'market/watch-truncated',
+              data: { watchId: subscription.key, skipped: listener.skipped },
+            });
+            listener.skipped = 0;
+          }
+        });
         continue;
       }
       if (listener.priming) {
+        listener.skipped += 1;
         listener.lastTime = Math.max(listener.lastTime, event.time);
         continue;
       }
@@ -234,6 +246,7 @@ export function createExecutorSessionMarket(
         lastTime: 0,
         seeded: false,
         priming: false,
+        skipped: 0,
       });
     }
     return true;

@@ -827,3 +827,52 @@ test('lets the host deliver a fired trigger and records the outcome', async () =
   await expect(host.fireTrigger('exs_fire3', { triggerId, occurrenceKey: 'o1' }))
     .resolves.toMatchObject({ fired: true, outcome: 'injected' });
 });
+
+test('records an agent turn only for an open agent', async () => {
+  const { host, persistence } = await rig();
+  await host.create(header('exs_agent_turn'), 'human:lxy');
+  await expect(host.recordAgentTurn('exs_agent_turn', {
+    agentSessionId: 'agent-1', seqFrom: 1, seqTo: 9, decision: 'act', toolCalls: ['a1'],
+  })).resolves.toBe(false);
+  await host.link('exs_agent_turn', 'agent-1');
+  await expect(host.recordAgentTurn('exs_agent_turn', {
+    agentSessionId: 'agent-1', seqFrom: 1, seqTo: 9, decision: 'act', toolCalls: ['a1'],
+  })).resolves.toBe(true);
+  expect((await persistence.read('exs_agent_turn')).at(-1)).toMatchObject({
+    type: 'agent/turn',
+    data: { agentSessionId: 'agent-1', decision: 'act', seqFrom: 1, seqTo: 9 },
+  });
+});
+
+test('increments policy versions and rejects a stale strategy revision', async () => {
+  const { host, persistence } = await rig();
+  await host.create(header('exs_policy'), 'human:lxy');
+  await expect(host.setPolicy('exs_policy', 'risk', { mode: 'human-approval' }, 'human')).resolves.toBe(1);
+  await expect(host.setPolicy('exs_policy', 'risk', { mode: 'full-access' }, 'human')).resolves.toBe(2);
+  await expect(host.reviseStrategy('exs_policy', 2, 'sha256:x')).resolves.toBe(true);
+  await expect(host.reviseStrategy('exs_policy', 2, 'sha256:y')).resolves.toBe(false);
+  const events = await persistence.read('exs_policy');
+  expect(events.filter((event) => event.type === 'policy/set').map((event) => (event.data as { version: number }).version))
+    .toEqual([1, 2]);
+  expect(events.at(-1)).toMatchObject({ type: 'strategy/revision', data: { revision: 2, digest: 'sha256:x' } });
+});
+
+test('clears only an outstanding raised error', async () => {
+  const { host, persistence } = await rig();
+  await host.create(header('exs_error'), 'human:lxy');
+  await expect(host.clearError('exs_error', {
+    code: 'venue-error', scope: 'executor', retryable: false, message: 'boom',
+  })).resolves.toBe(false);
+  const compose = host.composeOf('exs_error')!;
+  await compose.append({
+    v: 2, type: 'error/raised',
+    data: { code: 'venue-error', scope: 'executor', retryable: false, message: 'boom' },
+  });
+  await expect(host.clearError('exs_error', {
+    code: 'venue-error', scope: 'executor', retryable: false, message: 'boom',
+  })).resolves.toBe(true);
+  await expect(host.clearError('exs_error', {
+    code: 'venue-error', scope: 'executor', retryable: false, message: 'boom',
+  })).resolves.toBe(false);
+  expect((await persistence.read('exs_error')).at(-1)?.type).toBe('error/cleared');
+});
