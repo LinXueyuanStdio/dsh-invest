@@ -12633,18 +12633,7 @@ const CSS = `
 }
 
   /* 下载页是自己的具名容器：窄屏布局跟着面板宽度走，不看视口。 */
-  container: dsh-invest-downloads / inline-size;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-}
 
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
 
 .dsh-invest-downloads-back {
   display: inline-flex;
@@ -12671,22 +12660,8 @@ const CSS = `
   outline-offset: 1px;
 }
 
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--dsw-alias-label-primary, inherit);
-}
 
 /* 只读黄条是写操作的禁用条件,颜色用 warn 令牌而不是写死的黄色。 */
-  margin: 0;
-  padding: 7px 10px;
-  border: 1px solid var(--dsw-alias-state-warn-primary, #e0a020);
-  border-radius: 8px;
-  background: var(--dsw-alias-state-warn-secondary, #fff7e6);
-  color: var(--dsw-alias-state-warn-label, #7a4b00);
-  font-size: 11.5px;
-  line-height: 1.5;
-}
 
 .dsh-invest-downloads-tabs {
   display: flex;
@@ -12721,9 +12696,6 @@ const CSS = `
   outline-offset: -2px;
 }
 
-  min-height: 96px;
-  padding: 4px 2px;
-}
 
 .dsh-invest-downloads-placeholder {
   margin: 0;
@@ -12733,18 +12705,7 @@ const CSS = `
 
 /* ---------- 任务列表(按标的卡片) ---------- */
 
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-}
 
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
 
 .dsh-invest-downloads-search {
   display: inline-flex;
@@ -12763,10 +12724,6 @@ const CSS = `
   outline: none;
 }
 
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
 
 .dsh-invest-downloads-chip {
   padding: 3px 8px;
@@ -12791,57 +12748,11 @@ const CSS = `
   outline-offset: 1px;
 }
 
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
 
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
 
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-  padding: 10px;
-  border: 1px solid var(--dsw-alias-border-l1, currentColor);
-  border-radius: 8px;
-  background: var(--dsw-alias-bg-layer-1, transparent);
-}
 
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-}
 
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1px;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--dsw-alias-label-primary, inherit);
-  cursor: pointer;
-  text-align: left;
-}
 
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
 
 .dsh-invest-downloads-venue-more {
   margin: 0;
@@ -12858,60 +12769,15 @@ const CSS = `
   border-top: 1px solid var(--dsw-alias-border-l1, currentColor);
 }
 
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  padding: 9px 10px;
-  border: 1px solid var(--dsw-alias-border-l1, currentColor);
-  border-radius: 9px;
-  background: var(--dsw-alias-bg-layer-1, transparent);
-}
-
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  flex-direction: column;
-  gap: 1px;
-}
 
 
-  position: fixed;
-  inset: 0;
-  z-index: 30;
-  display: flex;
-  justify-content: flex-end;
-  background: rgba(12, 16, 23, .28);
-}
-
-  display: flex;
-  flex-direction: column;
-  width: min(560px, 94vw);
-  height: 100%;
-  background: var(--dsw-alias-bg-layer-1, #fff);
-  border-left: 1px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, .12));
-  box-shadow: -16px 0 38px rgba(12, 16, 23, .16);
-}
-
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 16px 18px 10px;
-  border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, .08));
-}
 
 
-  margin-top: 8px;
-  color: var(--dsw-alias-label-secondary, inherit);
-}
 
-  font-size: 11px;
-  cursor: pointer;
-}
 
-  margin-top: 6px;
-}
+
+
+
 
 /* 两段之间靠这个纵向间距分开；段内标题跟卡片同宽，不抢卡片本身的层级。 */
 .dsh-invest-downloads-task-section {
@@ -12929,150 +12795,35 @@ const CSS = `
   color: var(--dsw-alias-label-secondary, inherit);
 }
 
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-  padding: 9px 10px;
-  border: 1px solid var(--dsw-alias-border-l1, currentColor);
-  border-radius: 9px;
-  background: var(--dsw-alias-bg-layer-1, transparent);
-}
 
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-}
 
-  overflow: hidden;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--dsw-alias-label-primary, inherit);
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
-}
 
-  text-decoration: underline;
-}
 
-  flex: none;
-}
 
-  color: var(--dsw-alias-state-success-primary, inherit);
-}
 
-  color: var(--dsw-alias-state-idle-primary, inherit);
-}
 
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  font-size: 10.5px;
-  color: var(--dsw-alias-label-tertiary, inherit);
-}
 
-  margin: 0;
-  font-size: 11px;
-  color: var(--dsw-alias-state-warn-label, inherit);
-}
 
-  overflow: hidden;
-  height: 4px;
-  border-radius: 999px;
-  background: var(--dsw-alias-bg-layer-3, rgba(127, 127, 127, 0.2));
-}
 
-  display: block;
-  height: 100%;
-  background: var(--dsw-alias-brand-primary, #3a6ff8);
-}
 
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  font-size: 11px;
-  color: var(--dsw-alias-label-secondary, inherit);
-}
 
-  font-variant-numeric: tabular-nums;
-  color: var(--dsw-alias-label-primary, inherit);
-}
 
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--dsw-alias-label-tertiary, inherit);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
-  flex: none;
-  font-variant-numeric: tabular-nums;
-  color: var(--dsw-alias-label-tertiary, inherit);
-}
 
 /* 终止原因(settlement detail 或最近一次 attempt 的原文）：长错误要能折行。 */
-  margin: 0;
-  font-size: 11px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-  color: var(--dsw-alias-label-secondary, inherit);
-}
 
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
 
-  padding: 3px 8px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--dsw-alias-label-secondary, inherit);
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-}
 
-  color: var(--dsw-alias-label-primary, inherit);
-  background: var(--dsw-alias-interactive-bg-hover, transparent);
-}
 
-  cursor: not-allowed;
-  opacity: 0.5;
-}
 
-  color: var(--dsw-alias-state-error-primary, inherit);
-}
 
 /* 第二段确认:同一颗按钮从「删除」变成危险实心,眼睛能看出这一下真的会删。 */
-  border-color: var(--dsw-alias-state-error-primary, #b42318);
-  color: var(--dsw-alias-label-primary-foreground, #ffffff);
-  background: var(--dsw-alias-state-error-primary, #b42318);
-}
 
 /*
  * 宿主 outline 变体的 hover/active 是 0-3-0 且会换掉背景:只写上面那条,鼠标停在
  * 上膛的按钮上会变成「浅色底 + 白字」。这里用 0-4-0 把同样的危险实心钉住。
  */
-  border-color: var(--dsw-alias-state-error-primary, currentColor);
-  background: var(--dsw-alias-state-error-primary, currentColor);
-  color: var(--dsw-alias-label-primary-foreground, #fff);
-}
 
-  border-color: transparent;
-  background: var(--dsw-alias-button-primary-fill, #3a6ff8);
-  color: var(--dsw-alias-label-primary-foreground, #ffffff);
-}
 
 .dsh-invest-downloads-more {
   align-self: center;
@@ -13104,11 +12855,6 @@ const CSS = `
   color: var(--dsw-alias-label-primary, inherit);
 }
 
-  margin: 0;
-  font-size: 11.5px;
-  line-height: 1.55;
-  color: var(--dsw-alias-label-tertiary, inherit);
-}
 
 .dsh-invest-downloads-error {
   display: flex;
@@ -13126,32 +12872,9 @@ const CSS = `
   margin: 0;
 }
 
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  padding: 6px 9px;
-  border: 1px solid var(--dsw-alias-state-warn-primary, currentColor);
-  border-radius: 8px;
-  background: var(--dsw-alias-state-warn-secondary, transparent);
-  color: var(--dsw-alias-state-warn-label, inherit);
-  font-size: 11px;
-  line-height: 1.5;
-}
 
-  margin: 0;
-  font-size: 11.5px;
-  color: var(--dsw-alias-state-error-primary, inherit);
-}
 
 /* 页头的「新建下载」贴右;窄栏里随标题一起换行(见文件末尾的容器查询)。 */
-  margin-left: auto;
-  /* 页头按钮和 Back 同高；不再用 is-primary 的深色实心，避免像另一套控件。 */
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 7px;
-}
 
 /* ---------- 下载弹窗(新建 / 标的) ---------- */
 
@@ -13763,499 +13486,98 @@ const CSS = `
 
 /* ---------- 覆盖面板 ---------- */
 
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-}
 
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  font-size: 10.5px;
-  color: var(--dsw-alias-label-tertiary, inherit);
-}
 
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-  font-size: 11px;
-  color: var(--dsw-alias-label-secondary, inherit);
-}
 
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
 
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
-  background: var(--dsw-alias-border-l2, currentColor);
-}
 
-  background: var(--dsw-alias-state-success-primary, #3aa76d);
-}
 
-  background: var(--dsw-alias-state-success-secondary, #d6f1e3);
-}
 
-  background: var(--dsw-alias-state-idle-primary, #b9bcc4);
-}
 
-  background: var(--dsw-alias-state-warn-primary, #e0a020);
-}
 
-  background: var(--dsw-alias-border-l2, currentColor);
-}
 
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
 
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  margin: 0;
-  padding: 3px 2px;
-  border: 0;
-  background: transparent;
-  font: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--dsw-alias-label-secondary, inherit);
-  text-align: left;
-  cursor: pointer;
-}
 
-  color: var(--dsw-alias-label-primary, inherit);
-}
 
-  cursor: default;
-}
 
-  color: var(--dsw-alias-label-tertiary, inherit);
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-}
 
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 5px 7px;
-  border: 1px solid var(--dsw-alias-border-l1, currentColor);
-  border-radius: 7px;
-  font-size: 11px;
-  color: var(--dsw-alias-label-secondary, inherit);
-}
 
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
 
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
 
-  display: grid;
-  grid-template-columns: minmax(70px, 140px) 64px minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 4px 6px;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 11px;
-  text-align: left;
-  cursor: pointer;
-}
 
-  border-color: var(--dsw-alias-border-l1, currentColor);
-  background: var(--dsw-alias-interactive-bg-hover, transparent);
-}
 
-  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, #3a6ff8));
-  outline-offset: -1px;
-}
 
-  overflow: hidden;
-  color: var(--dsw-alias-label-primary, inherit);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
-  color: var(--dsw-alias-label-tertiary, inherit);
-  font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
-}
 
-  margin: 0;
-  font-size: 11.5px;
-  line-height: 1.55;
-  color: var(--dsw-alias-label-tertiary, inherit);
-}
 
 /* 覆盖条:段宽按时长,零长段靠 min-width 保住一个可见的标记。 */
-  display: flex;
-  gap: 1px;
-  min-width: 80px;
-  height: 10px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--dsw-alias-bg-layer-2, transparent);
-}
 
-  flex-basis: 0;
-  flex-grow: 1;
-  min-width: 2px;
-  border-radius: 1px;
-}
 
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  max-height: min(40vh, 300px);
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  list-style: none;
-}
 
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  font-size: 11px;
-  color: var(--dsw-alias-label-secondary, inherit);
-}
 
-  color: var(--dsw-alias-label-primary, inherit);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
 
-  min-width: 0;
-  overflow: hidden;
-  color: var(--dsw-alias-label-tertiary, inherit);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 /* ---------- 市场健康 ---------- */
 
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-}
 
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
 
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  width: 100%;
-  min-width: 0;
-  padding: 7px 9px;
-  border: 1px solid var(--dsw-alias-border-l1, currentColor);
-  border-radius: 9px;
-  background: transparent;
-  font: inherit;
-  font-size: 11px;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
 
-  background: var(--dsw-alias-interactive-bg-hover, transparent);
-}
 
-  cursor: default;
-}
 
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
 
-  font-weight: 600;
-  color: var(--dsw-alias-label-primary, inherit);
-}
 
-  padding: 0 6px;
-  border-radius: 999px;
-  background: var(--dsw-alias-bg-layer-2, transparent);
-  color: var(--dsw-alias-label-secondary, inherit);
-  font-size: 10.5px;
-}
 
-  color: var(--dsw-alias-state-error-primary, inherit);
-}
 
-  color: var(--dsw-alias-state-success-primary, inherit);
-}
 
-  color: var(--dsw-alias-state-warn-label, inherit);
-}
 
-  color: var(--dsw-alias-label-tertiary, inherit);
-  font-size: 10.5px;
-}
 
-  margin: 0;
-  color: var(--dsw-alias-label-tertiary, inherit);
-}
 
-  margin: 0;
-  color: var(--dsw-alias-state-warn-label, inherit);
-}
 
-  margin: 0;
-  color: var(--dsw-alias-state-error-primary, inherit);
-  overflow-wrap: anywhere;
-}
 
-  margin: 0;
-  color: var(--dsw-alias-label-secondary, inherit);
-  font-variant-numeric: tabular-nums;
-}
 
-  margin: 0;
-  font-size: 11.5px;
-  color: var(--dsw-alias-label-tertiary, inherit);
-}
 
 /* ---------- 存储 ---------- */
 
-  min-width: 0;
-}
 
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-}
 
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  margin: 0;
-}
 
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-  padding: 6px 8px;
-  border: 1px solid var(--dsw-alias-border-l1, currentColor);
-  border-radius: 8px;
-  background: var(--dsw-alias-settings-card-fill, transparent);
-}
 
-  font-size: 10.5px;
-  color: var(--dsw-alias-label-tertiary, inherit);
-}
 
-  margin: 0;
-  color: var(--dsw-alias-label-primary, inherit);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
 
-  margin: 0;
-  font-size: 11px;
-  color: var(--dsw-alias-label-secondary, inherit);
-}
 
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
 
-  margin: 0;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--dsw-alias-label-secondary, inherit);
-}
 
-  margin: 0;
-  font-size: 11px;
-  color: var(--dsw-alias-label-tertiary, inherit);
-}
 
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
 
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-width: 0;
-  padding: 2px 4px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  font: inherit;
-  font-size: 11px;
-  color: var(--dsw-alias-label-secondary, inherit);
-  text-align: left;
-  cursor: pointer;
-}
 
-  background: var(--dsw-alias-interactive-bg-hover, transparent);
-  color: var(--dsw-alias-label-primary, inherit);
-}
 
-  cursor: default;
-}
 
-  min-width: 0;
-  overflow: hidden;
-  color: var(--dsw-alias-label-primary, inherit);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
-  margin-left: auto;
-  color: var(--dsw-alias-label-tertiary, inherit);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
 
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  width: 100%;
-  min-width: 0;
-  padding: 5px 7px;
-  border: 1px solid var(--dsw-alias-border-l1, currentColor);
-  border-radius: 7px;
-  background: transparent;
-  font: inherit;
-  font-size: 11px;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
 
-  background: var(--dsw-alias-interactive-bg-hover, transparent);
-}
 
-  cursor: default;
-}
 
-  color: var(--dsw-alias-label-primary, inherit);
-}
 
-  color: var(--dsw-alias-label-tertiary, inherit);
-  font-variant-numeric: tabular-nums;
-}
 
 /* ---------- 任务详情 ---------- */
 
-  min-width: 0;
-}
 
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
 
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 100%;
-  min-width: 0;
-  padding: 7px 9px;
-  border: 1px solid var(--dsw-alias-border-l1, currentColor);
-  border-radius: 9px;
-  background: transparent;
-  font: inherit;
-  font-size: 11px;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
 
-  background: var(--dsw-alias-interactive-bg-hover, transparent);
-}
 
-  cursor: default;
-}
 
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
 
-  font-weight: 600;
-  color: var(--dsw-alias-label-primary, inherit);
-  font-variant-numeric: tabular-nums;
-}
 
-  margin-left: auto;
-  color: var(--dsw-alias-label-tertiary, inherit);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
 
-  margin: 0;
-  color: var(--dsw-alias-label-secondary, inherit);
-}
 
 /* 作用域说明:一行、次要色,不抢写按钮的注意力。 */
-  margin: 0;
-  font-size: 11px;
-  line-height: 1.5;
-  color: var(--dsw-alias-label-tertiary, inherit);
-}
 
 /* 删除是破坏性动作:颜色与普通写入口分开,不是靠位置提示。 */
-  border-color: var(--dsw-alias-state-error-primary, currentColor);
-  color: var(--dsw-alias-state-error-primary, inherit);
-}
 
-  background: var(--dsw-alias-state-error-secondary, transparent);
-}
 
 
 /* 窄栏里标题与返回允许换行;四个 tab 收窄内边距,不靠横向滚动。 */
 @container dsh-invest-trade (max-width: 560px) {
-    flex-wrap: wrap;
-  }
 
   .dsh-invest-downloads-tabs {
     gap: 2px;
@@ -14266,25 +13588,74 @@ const CSS = `
   }
 
   /* 页头的「新建下载」换行后不要再顶到右边,否则会独占一行并悬在中间。 */
-    margin-left: 0;
-  }
 
   /* 窄栏里六项合计三列会挤成难对齐的碎块,降到两列。 */
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 /* 详情的「单列 / 两列」跟着**弹窗**宽度走(弹窗是独立查询容器,见上面的 dialog 规则)。 */
-@container dsh-invest-downloads-dialog (min-width: 560px) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+
+/*
+ * Vela 侧栏里的详情面板:header 里只有 tab 条(标题被清空),所以高度按
+ * 控制条算,而不是沿用整页详情那套 40px 的 tab 行高 —— 40px 的行高加
+ * Vela header 自己的上下内边距,会把一条空 header 撑到 60px 以上。
+ * 触屏仍保 40px 点按目标,见下面的 pointer: coarse 一档。
+ */
+.dsh-invest-stock-detail-panel .vela-panel-header {
+  gap: 4px;
+  padding: 3px 6px 3px 10px;
+  border-bottom-color: var(--vela-border, var(--dsw-alias-border-l1, #e3e3e3));
+  background: var(--vela-bg, var(--dsw-alias-bg-base, #fff));
+  font-size: 13px;
+}
+
+/* tab 条从 body 吸顶版挪进 header:header 已有下边框,这里不再画第二条。 */
+.dsh-invest-stock-detail-panel .vela-panel-header-slot .dsh-invest-instrument-tabs {
+  position: static;
+  z-index: auto;
+  gap: 14px;
+  padding: 0;
+  border-bottom: 0;
+  background: transparent;
+}
+
+.dsh-invest-stock-detail-panel .vela-panel-header-slot .dsh-invest-instrument-tab {
+  min-height: 28px;
+  padding: 4px 0;
+  font-size: 12.5px;
 }
 
 /*
- * 标的详情面板。header 的高度与 tab 条在 instrument 段一起定义(见
- * .dsh-invest-stock-detail-panel .vela-panel-header):样式表这一段的顶层
- * 选择器有残缺,浏览器会把夹在其中的 header 规则整条丢掉。
+ * 窄档把详情面板从右栏改成贴着图表下沿的抽屉:360px 的右栏在窄容器里会把
+ * K 线压成一条(660px 容器只剩 300px 画布),抽屉只盖下半屏,上面仍看得见
+ * 图。判据跟图表页自己的查询容器走,侧栏拖宽拖窄时同一份 DOM 来回切。
  */
+@container dsh-invest-chart (max-width: 860px) {
+  .dsh-invest-chart-canvas .vela-panel.dsh-invest-stock-detail-panel:not([data-maximized]) {
+    position: absolute;
+    inset: auto 0 0 0;
+    width: auto;
+    max-width: none;
+    height: clamp(190px, 50%, 520px);
+    max-height: 100%;
+    z-index: 25;
+    border-inline-start: 0;
+    border-top: 1px solid var(--vela-border, var(--dsw-alias-border-l1, #e3e3e3));
+    box-shadow: 0 -12px 28px rgba(0, 0, 0, 0.12);
+  }
+
+  /* 抽屉的宽度是容器给的,横向拖拽没有意义。 */
+  .dsh-invest-chart-canvas .dsh-invest-stock-detail-panel .vela-panel-resizer {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .dsh-invest-stock-detail-panel .vela-panel-header-slot .dsh-invest-instrument-tab {
+    min-height: 40px;
+    padding: 9px 0;
+  }
+}
+
 .dsh-invest-stock-detail-panel .vela-panel-body {
   padding: 0;
   overflow: hidden;
@@ -15257,35 +14628,6 @@ const CSS = `
   font-size: 11px;
 }
 
-@container (max-width: 300px) {
-  .dsh-invest-detail-stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .dsh-invest-detail-fact dt {
-    flex-basis: 70px;
-  }
-}
-
-/* 下载任务页：按市场任务卡重设计后的版式。 */
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px 16px 12px;
-  border: 1px solid var(--dsw-alias-border-l1, currentColor);
-  border-radius: 12px;
-  background: var(--dsw-alias-bg-layer-1, transparent);
-}
-
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-  margin: 0 0 2px;
-  color: var(--dsw-alias-label-secondary, inherit);
-  font-size: 10px;
 .dsh-invest-detail-depth-foot {
   display: flex;
   flex-wrap: wrap;
@@ -15302,245 +14644,62 @@ const CSS = `
   font-size: 10.5px;
 }
 
-}
-
-  margin: 0;
-  color: var(--dsw-alias-label-primary, inherit);
-  font-size: 18px;
-  font-weight: 650;
-  letter-spacing: -.01em;
-}
-
-  margin: 4px 0 0;
-  color: var(--dsw-alias-label-secondary, inherit);
-  font-size: 11px;
-}
-
-  flex: none;
-  text-align: right;
-}
-
-  display: block;
-  color: var(--dsw-alias-label-primary, inherit);
-  font-size: 26px;
-  line-height: 1;
-  font-weight: 650;
-  letter-spacing: -.04em;
-}
-
-  color: var(--dsw-alias-label-secondary, inherit);
-  font-size: 10px;
-}
-
-  height: 6px;
-  overflow: hidden;
-  border-radius: 99px;
-  background: var(--dsw-alias-bg-layer-2, rgba(0, 0, 0, .08));
-}
-
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--dsw-alias-state-business-primary, #3a6ff8);
-}
-
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1px;
-  overflow: hidden;
-  border: 1px solid var(--dsw-alias-border-l1, currentColor);
-  border-radius: 9px;
-  background: var(--dsw-alias-border-l1, currentColor);
-}
-
-  min-width: 0;
-  padding: 8px 10px;
-  background: var(--dsw-alias-bg-layer-1, transparent);
-}
-
-  display: block;
-  color: var(--dsw-alias-label-secondary, inherit);
-  font-size: 10px;
-}
-
-  display: block;
-  margin-top: 2px;
-  color: var(--dsw-alias-label-primary, inherit);
-  font-size: 15px;
-  line-height: 1.2;
-  font-weight: 650;
-}
-
-  color: var(--dsw-alias-label-secondary, inherit);
-  font-size: 10px;
-  font-weight: 500;
-}
-
-  gap: 8px;
-  padding: 12px 14px 10px;
-  border-radius: 11px;
-  box-shadow: var(--dsw-shadow-s, 0 1px 2px rgba(20, 24, 33, .05));
-}
-
-  align-items: flex-start;
-  gap: 10px;
-}
-
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  background: var(--dsw-alias-bg-layer-2, rgba(0, 0, 0, .06));
-  color: var(--dsw-alias-label-secondary, inherit);
-  font-size: 11px;
-  font-weight: 700;
-}
-
-  flex: 1;
-  min-width: 0;
-}
-
-  flex-direction: row;
-  align-items: baseline;
-  gap: 5px;
-}
-
-  font-size: 14px;
-  font-weight: 650;
-  letter-spacing: -.01em;
-}
-
-  font-size: 11px;
-}
-
-  margin-top: 2px;
-  font-size: 10.5px;
-}
-
-  height: 6px;
-  margin-top: 2px;
-}
-
-  padding: 2px 0 0;
-  border-top: 0;
-  background: transparent;
-}
-
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 14px 0 2px;
-  flex-wrap: wrap;
-}
-
-  color: var(--dsw-alias-label-secondary, inherit);
-  font-size: 11px;
-  margin: 0 4px;
-}
-
-  min-width: 28px;
-  height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--dsw-alias-border-l1, currentColor);
-  border-radius: 7px;
-  background: var(--dsw-alias-bg-layer-1, transparent);
-  color: var(--dsw-alias-label-secondary, inherit);
-  font-size: 11px;
-  cursor: pointer;
-}
-
-  border-color: var(--dsw-alias-state-business-primary, #3a6ff8);
-  color: var(--dsw-alias-state-business-primary, #3a6ff8);
-  background: var(--dsw-alias-bg-layer-2, transparent);
-}
-
-  outline: 2px solid var(--dsw-alias-state-business-primary, #3a6ff8);
-  outline-offset: 2px;
-}
-
-/* 已完成市场：和进行中卡同一视觉语言，但更紧凑。 */
-  padding: 10px 12px;
-  border-radius: 10px;
-}
-
-  font-size: 13px;
-}
-
-  font-size: 12px;
-}
-
-@container dsh-invest-downloads (max-width: 680px) {
+@container (max-width: 300px) {
+  .dsh-invest-detail-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-    align-items: flex-start;
+
+  .dsh-invest-detail-fact dt {
+    flex-basis: 70px;
   }
 }
 
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
+/* 下载任务页：按市场任务卡重设计后的版式。 */
 
-  flex: 1;
-  margin: 0;
-}
 
-  flex: none;
-  min-width: 34px;
-  text-align: right;
-  font-size: 12px;
-  font-weight: 650;
-}
 
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  color: var(--dsw-alias-label-secondary, inherit);
-  font-size: 10.5px;
-}
 
-  color: var(--dsw-alias-label-primary, inherit);
-  font-weight: 600;
-}
 
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--dsw-alias-label-secondary, inherit);
-  font-size: 10.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
-  display: grid;
-  grid-template-columns: 1fr 1fr auto;
-  align-items: end;
-  gap: 10px;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--dsw-alias-border-l1, currentColor);
-}
 
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
 
-  color: var(--dsw-alias-label-secondary, inherit);
-  font-size: 10px;
-}
 
-  color: var(--dsw-alias-label-primary, inherit);
-  font-size: 16px;
-  font-weight: 650;
-}
 
-  display: flex;
-  gap: 6px;
-}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+/* 已完成市场：和进行中卡同一视觉语言，但更紧凑。 */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /* 本地模拟盘安装页 */
 .dsh-invest-provider-config-list { display: flex; flex-direction: column; gap: 12px; }
@@ -16396,67 +15555,6 @@ const CSS = `
   font-weight: 600;
 }
 
-/*
- * Vela 侧栏里的详情面板:header 里只有 tab 条(标题被清空),所以高度按
- * 控制条算,而不是沿用整页详情那套 40px 的 tab 行高 —— 40px 的行高加
- * Vela header 自己的上下内边距,会把一条空 header 撑到 60px 以上。
- * 触屏仍保 40px 点按目标,见下面的 pointer: coarse 一档。
- */
-.dsh-invest-stock-detail-panel .vela-panel-header {
-  gap: 4px;
-  padding: 3px 6px 3px 10px;
-  border-bottom-color: var(--vela-border, var(--dsw-alias-border-l1, #e3e3e3));
-  background: var(--vela-bg, var(--dsw-alias-bg-base, #fff));
-  font-size: 13px;
-}
-
-/* tab 条从 body 吸顶版挪进 header:header 已有下边框,这里不再画第二条。 */
-.dsh-invest-stock-detail-panel .vela-panel-header-slot .dsh-invest-instrument-tabs {
-  position: static;
-  z-index: auto;
-  gap: 14px;
-  padding: 0;
-  border-bottom: 0;
-  background: transparent;
-}
-
-.dsh-invest-stock-detail-panel .vela-panel-header-slot .dsh-invest-instrument-tab {
-  min-height: 28px;
-  padding: 4px 0;
-  font-size: 12.5px;
-}
-
-/*
- * 窄档把详情面板从右栏改成贴着图表下沿的抽屉:360px 的右栏在窄容器里会把
- * K 线压成一条(660px 容器只剩 300px 画布),抽屉只盖下半屏,上面仍看得见
- * 图。判据跟图表页自己的查询容器走,侧栏拖宽拖窄时同一份 DOM 来回切。
- */
-@container dsh-invest-chart (max-width: 860px) {
-  .dsh-invest-chart-canvas .vela-panel.dsh-invest-stock-detail-panel:not([data-maximized]) {
-    position: absolute;
-    inset: auto 0 0 0;
-    width: auto;
-    max-width: none;
-    height: clamp(190px, 50%, 520px);
-    max-height: 100%;
-    z-index: 25;
-    border-inline-start: 0;
-    border-top: 1px solid var(--vela-border, var(--dsw-alias-border-l1, #e3e3e3));
-    box-shadow: 0 -12px 28px rgba(0, 0, 0, 0.12);
-  }
-
-  /* 抽屉的宽度是容器给的,横向拖拽没有意义。 */
-  .dsh-invest-chart-canvas .dsh-invest-stock-detail-panel .vela-panel-resizer {
-    display: none;
-  }
-}
-
-@media (pointer: coarse) {
-  .dsh-invest-stock-detail-panel .vela-panel-header-slot .dsh-invest-instrument-tab {
-    min-height: 40px;
-    padding: 9px 0;
-  }
-}
 
 .dsh-invest-instrument-body {
   padding: 10px 12px 20px;
