@@ -170,27 +170,42 @@ import type { DetailConnect, DetailProviderInfo } from './shared/detail.ts';
 import { selectSignalPlot } from './host/trading/signal-script.ts';
 import { paperLakeSymbolOf } from './host/trading/paper-symbol.ts';
 import { handleTradingRoute } from './host/trading/routes.ts';
-import { createAgentWakeup, signalMessageOf } from './host/trading/wakeup.ts';
+import { createAgentWakeup } from './host/trading/wakeup.ts';
 import { createHostApproval } from './host/trading/approval.ts';
 import type { ApprovalBroker } from './host/trading/actions.ts';
 import { createExecutorRegistry, createLazyExecutorRegistry, type ExecutorFactory, type ExecutorRegistry, type ExecutorScope, type PaperBar, type PaperFundingRecord, type PaperInstrument } from './host/trading/executors.ts';
 import { createExchangeService, type ExchangeService } from './host/trading/exchanges.ts';
 import { readLegacyCredentials } from './host/trading/legacy-credentials.ts';
 import { createExchangeRegistry, type ExchangeAdapter, type InvestExchanges } from './host/trading/exchange-registry.ts';
-import type { Signal, TradingAccount, ExecutorSession } from './shared/trading/index.ts';
-import { ExecutorRegistry as CoreExecutorRegistry } from 'dsh-invest-executor';
-import { createExecutorSessionApi, ExecutorApiError, type ExecutorHistoryPage, type ExecutorHistoryRequest, type ExecutorSessionApi } from 'dsh-invest-executor-api';
+import type { ExecutionMode, Signal, TradingAccount, ExecutorSession } from './shared/trading/index.ts';
+import {
+  type ActionCallV2, type ActionTarget, type ClaimableAdmission, type ComposeExecutor,
+  type ExecutorAccount, type ExecutorReceipt, type ExecutorV2, type InboxItem,
+  type PendingExecutorEventV2, type PumpAuthorize,
+} from 'dsh-invest-executor';
+import { createExecutorSessionApiV2, ExecutorApiError, type ExecutorHistoryPage, type ExecutorHistoryRequest, type ExecutorSessionApi, type ExecutorSessionRecordV2 } from 'dsh-invest-executor-api';
 import { createExecutorBridge } from 'dsh-invest-executor-bridge';
-import { createJsonlExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence-jsonl';
-import { createExecutorSessionService, executorSessionRecordOf, type ExecutorSessionService } from './host/trading/executor-session-service.ts';
-import { createExecutorSessionMarket, type ExecutorSessionMarket } from './host/trading/executor-session-market.ts';
+import type { ApprovalGateV2, RiskGateV2 } from 'dsh-invest-executor-loop';
+import type { ExecutorSessionHandleV2 } from 'dsh-invest-executor-session';
+import { createJsonlExecutorSessionPersistenceV2 } from 'dsh-invest-executor-session-persistence-jsonl';
+import type { ExecutorSessionService } from './host/trading/executor-session-service.ts';
+import { adaptTradingExecutorV2 } from './host/trading/executor-adapter-v2.ts';
+import { createExecutorSessionHostV2, type ExecutorSessionHostV2 } from './host/trading/executor-session-host-v2.ts';
+import { scheduleOfHeaderV2 } from './host/trading/executor-session-header-v2.ts';
+import { createExecutorSessionMarketV2, type ExecutorSessionMarketV2 } from './host/trading/executor-session-market-v2.ts';
+import { createExecutorSessionServiceV2Facade } from './host/trading/executor-session-service-v2-facade.ts';
 import { shouldWakeOnSubmit } from './host/trading/executor-session-runtime.ts';
 import { kindOfExecutorId } from './host/trading/execution-kind.ts';
-import { DEFAULT_CLOCK_EVERY_MS, type ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
-import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
+import {
+  DEFAULT_CLOCK_EVERY_MS,
+  type ComposedAccountV2,
+  type ExecutorEventV2,
+  type ExecutorSessionHeader,
+  type ExecutorSessionHeaderV2,
+} from 'dsh-invest-executor-session-format';
 import { registerExecutorBridgeActions } from './host/trading/executor-actions.ts';
 import { createExecutorApprovalBroker, type ExecutorApprovalBroker } from './host/trading/executor-approval-broker.ts';
-import { legacyFactoryOf, registerExecutionFactories, type ExecutionHost, type ExecutionKindRule } from './host/trading/executor-host.ts';
+import { legacyFactoryOf, type ExecutionKindRule, type OpenedExecution } from './host/trading/executor-host.ts';
 import { createMarketObservationPort } from './host/trading/market-observation-host.ts';
 import { createExecutorRouteHandler } from './host/trading/executor-api-host.ts';
 import { createEgressFetch, type EgressFetch } from './host/feed/egress.ts';
@@ -3202,25 +3217,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     return lakeVenues.registerMany(factory);
   };
   let wakeupSink: WakeupSink | undefined;
-  /*
-   * auto-review 的「后台会话」需要会话创建面；`sessionController` 不是核心依赖，
-   * 缺席时 auto-review 回落到已绑定的会话（少一个后台会话，好过差异没人看）。
-   */
-  let sessionController: { create?: (input: Record<string, unknown>) => Promise<unknown> } | undefined;
-  /** 执行会话 → 后台审查会话；同一个执行会话复用同一个，避免每次差异都爆一个新会话。 */
-  const reviewSessions = new Map<string, string>();
-  /** 后台审查会话的 live agent；`ctx.agents.get` 还没登记时用它投递第一条 prompt。 */
-  const reviewAgents = new Map<string, { followup?: (input: unknown) => unknown }>();
   let approvalBroker: ApprovalBroker | undefined;
   let userQuestions: unknown;
   try {
     ctx.inject(['agents'], (injected) => {
       wakeupSink = createAgentWakeup(injected.get('agents'));
-      const controller = injected.get('sessionController');
-      sessionController = typeof controller === 'object' && controller !== null
-        ? controller as { create?: (input: Record<string, unknown>) => Promise<unknown> }
-        : undefined;
-      return () => { wakeupSink = undefined; sessionController = undefined; };
+      return () => { wakeupSink = undefined; };
     });
   } catch (error) {
     log.warn(`agents 接线失败(信号只落盘不唤醒):${describeError(error)}`);
@@ -3672,196 +3674,278 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     await runtime.recover();
     return runtime;
   };
-  const executorPackages = new Map<string, { registry: CoreExecutorRegistry; host: ExecutionHost }>();
-  const executorServices = new Map<string, ExecutorSessionService>();
-  const executorMarkets = new Map<string, ExecutorSessionMarket>();
-  const executorReconcileTimers = new Map<string, ReturnType<typeof setInterval>>();
+  /** 一个执行会话根的 v2 栈；生命周期跟着 apply 的清理链走。 */
+  type ExecutorStackV2 = {
+    readonly host: ExecutorSessionHostV2;
+    readonly service: ExecutorSessionService;
+    readonly market: ExecutorSessionMarketV2;
+    dispose(): void;
+  };
+  const executorStacks = new Map<string, ExecutorStackV2>();
   const executorApis = new Map<string, ExecutorSessionApi>();
   const executorApprovals = new Map<string, ExecutorApprovalBroker>();
-  const executorPackageFor = (root: string): { registry: CoreExecutorRegistry; host: ExecutionHost } => {
-    let entry = executorPackages.get(root);
-    if (entry === undefined) {
-      const registry = new CoreExecutorRegistry();
-      const host = registerExecutionFactories({
-        registry,
-        factories: executorsForRoot(root).factories(),
-        rules: EXECUTION_KIND_RULES,
-        instrumentIdOf: (venue, symbol) => investRuntime.instrumentIdOf(venue, symbol) ?? symbol,
-        onUnsupported: (id, reason) => { log.warn(`executor factory ${id} skipped:${reason}`); },
+  /**
+   * 一个持久化根上的 v2 执行会话栈：host（编排 + 执行器装配）、facade（旧 service 面的过渡）
+   * 与 market（行情订阅）共用同一份 JSONL 后端与同一个审批中转。
+   *
+   * 装配是异步的：live/testnet 账户要去交易所账户库读一次，paper 则只构造账户身份。
+   */
+  const executorStackFor = (root: string): ExecutorStackV2 => {
+    const cached = executorStacks.get(root);
+    if (cached !== undefined) return cached;
+    const cachedBroker = executorApprovals.get(root);
+    const broker = cachedBroker ?? createExecutorApprovalBroker();
+    if (cachedBroker === undefined) executorApprovals.set(root, broker);
+    const persistence = createJsonlExecutorSessionPersistenceV2({
+      root: join(root, '.dsh-invest', 'executor-sessions'), project: null,
+      onWarning: (message) => { log.warn(message); },
+    });
+    /*
+     * v2 的 risk/approval gate 是**整个宿主一份**（loop 交来的 item 不带会话 id），而审批
+     * 中转与 UI 的 decide 都按会话分键。于是 attach 时按 inbox target 记一份
+     * 「(executorId, accountId) → sessionId」的登记，gate 进来时按 item.target 反查。
+     * 同一个 live 账户被两条会话同时占用会撞键（按 attach 顺序取第一条）：v1 在这里是
+     * 每会话一个 gate，v2 的 gate 面缺会话维度，这是切换时已知且被刻意保留的退化。
+     */
+    const targetSessions = new Map<string, string[]>();
+    const riskModes = new Map<string, string>();
+    const targetKeyOf = (executorId: string, accountId: string): string => `${executorId}\u0000${accountId}`;
+    const riskModeOf = (handle: ExecutorSessionHandleV2): string => {
+      const value = handle.header.policies['risk']?.value;
+      if (value === null || typeof value !== 'object' || Array.isArray(value)) return '';
+      const mode = (value as Record<string, unknown>)['mode'];
+      return typeof mode === 'string' ? mode : '';
+    };
+    const registerTargets = (handle: ExecutorSessionHandleV2): void => {
+      riskModes.set(handle.id, riskModeOf(handle));
+      for (const account of handle.header.accounts) {
+        const key = targetKeyOf(account.executorId, account.accountId);
+        const ids = targetSessions.get(key) ?? [];
+        if (!ids.includes(handle.id)) ids.push(handle.id);
+        targetSessions.set(key, ids);
+      }
+    };
+    const unregisterTargets = (executorSessionId: string): void => {
+      riskModes.delete(executorSessionId);
+      for (const [key, ids] of [...targetSessions]) {
+        const next = ids.filter((id) => id !== executorSessionId);
+        if (next.length === 0) targetSessions.delete(key);
+        else targetSessions.set(key, next);
+      }
+    };
+    const sessionOfTarget = (target: ActionTarget): string | undefined => (target.kind === 'executor'
+      ? targetSessions.get(targetKeyOf(target.executorId, target.accountId))?.[0]
+      : undefined);
+    /** 与 v1 的 `riskFor(handle)` 同一判据：只有 human-approval 的会话需要人工确认。 */
+    const risk: RiskGateV2 = (item) => {
+      const executorSessionId = sessionOfTarget(item.target);
+      if (executorSessionId === undefined || riskModes.get(executorSessionId) !== 'human-approval') {
+        return { verdict: 'allow' };
+      }
+      return {
+        verdict: 'ask',
+        request: { policy: 'human', deadline: Date.now() + 120_000, summary: '下单前需要人工确认' },
+      };
+    };
+    const approval: ApprovalGateV2 = (request, item, signal) => {
+      const executorSessionId = sessionOfTarget(item.target);
+      if (executorSessionId === undefined) {
+        // 认不出会话就 fail closed：不凭空批准，也不把等待挂死到超时。
+        return Promise.resolve({
+          outcome: 'timeout', decidedBy: 'policy', decidedAt: Date.now(),
+          decisionSource: 'timeout', policy: request.policy, deadline: request.deadline,
+        });
+      }
+      return broker.gateFor(executorSessionId)(request, item, signal);
+    };
+    /** 读不到日志只影响恢复质量，不该让装配失败：空表 = 没有可恢复的账本。 */
+    const logOf = async (executorSessionId: string): Promise<readonly ExecutorEventV2[]> => {
+      try {
+        return await persistence.read(executorSessionId);
+      } catch (error) {
+        log.warn(`[dsh-invest] 读不到执行会话日志 ${executorSessionId}:${describeError(error)}`);
+        return [];
+      }
+    };
+    /**
+     * 执行器自己持有的账本（paper/live 的现金、持仓、资金费游标）落在 `plugin:executor-state`。
+     * v1 的 compose 从日志折出每个执行器最新的一条再 restore；v2 的 compose 不替宿主做这件事，
+     * 所以这里在读日志时自己折一遍，按 executorId 取最后一条。
+     */
+    const executorStatesOf = (events: readonly ExecutorEventV2[]): ReadonlyMap<string, unknown> => {
+      const states = new Map<string, unknown>();
+      for (const event of events) {
+        if (event.type !== 'plugin:executor-state') continue;
+        const data = event.data;
+        if (data === null || typeof data !== 'object' || Array.isArray(data)) continue;
+        const row = data as Record<string, unknown>;
+        const executorId = row['executorId'];
+        if (typeof executorId !== 'string' || executorId === '' || !('state' in row)) continue;
+        states.set(executorId, row['state']);
+      }
+      return states;
+    };
+    /**
+     * 一个账户 ref → 「执行器实例 + 交易账户」。与 v1 的 `openExecution` 同一份逻辑：
+     * paper 账户只构造身份（账本在执行器自己手里），live/testnet 才读账户库。
+     *
+     * ⚠️ v2 header 只剩身份：`ComposedAccountV2` 没有 `initialCash`/`leverage`，所以 paper
+     * 一律从执行器缺省的起始现金起步。要带回用户指定的起始现金，得让 v2 header 长出这两个
+     * 出生事实（或等 v2 的账户库）；在那之前用户在创建时填的起始现金不会生效。
+     */
+    const openTradingExecution = async (entry: ComposedAccountV2): Promise<OpenedExecution> => {
+      const legacy = executorsForRoot(root);
+      const mode = entry.mode as ExecutionMode;
+      const factory = legacyFactoryOf(legacy.factories(), EXECUTION_KIND_RULES, {
+        executorId: entry.executorId, pluginId: entry.pluginId, kind: entry.kind, mode,
       });
-      entry = { registry, host };
-      executorPackages.set(root, entry);
-    }
-    return entry;
+      const trading = legacy.get(entry.executorId) ?? (factory === undefined ? undefined : legacy.get(factory.id));
+      if (trading === undefined) throw new Error(`executor-missing: ${entry.executorId}`);
+      if (mode === 'paper') {
+        const tradingAccount: TradingAccount = {
+          id: entry.accountId,
+          label: `${entry.pluginId}/${entry.kind} paper`,
+          executorId: entry.executorId,
+          mode: 'paper',
+          defaultRiskRuleId: 'full-access',
+          createdAt: 0,
+          updatedAt: 0,
+          balance: 10_000,
+        };
+        return { trading, tradingAccount };
+      }
+      const { items } = await tradingRuntimeFor(root).accounts.read();
+      const tradingAccount = items.find((one) => one.id === entry.accountId);
+      if (tradingAccount === undefined) throw new Error(`account-missing: ${entry.accountId}`);
+      return { trading, tradingAccount };
+    };
+    /**
+     * v2 host 的 create 强制要求至少一个执行器，而「只写终态日志」的回测会话没有可连的交易
+     * 执行器：给一个只有身份、没有动作的占位执行器。会话随即被 `createTerminal` 停掉，
+     * 它永远不会被 pump。v1 的 createTerminal 根本不建 compose，这里只是满足 v2 的形状。
+     */
+    const inertExecutorOf = (account: ComposedAccountV2): ExecutorV2 => {
+      const executorAccount: ExecutorAccount = {
+        accountId: account.accountId,
+        mode: account.mode,
+        venue: account.venue,
+        accountRef: account.accountRef,
+      };
+      const rejected: ExecutorReceipt = {
+        requestId: 'backtest', status: 'rejected', data: { code: 'unsupported-target' },
+      };
+      return {
+        executorId: account.executorId,
+        pluginId: account.pluginId,
+        kind: account.kind,
+        account: executorAccount,
+        actions: () => [],
+        inbox: () => [],
+        claim: (_admission: ClaimableAdmission): readonly InboxItem[] => [],
+        submit: async (_call: ActionCallV2) => rejected,
+        pumpOne: async (_authorize?: PumpAuthorize) => undefined,
+        close: async () => {},
+      };
+    };
+    const buildExecutors = async (
+      header: ExecutorSessionHeaderV2,
+      append: (event: PendingExecutorEventV2) => Promise<void>,
+    ): Promise<readonly ExecutorV2[]> => {
+      // 账本恢复必须先于装配：执行器在第一次下单时才读自己的 state。
+      const states = executorStatesOf(await logOf(header.sessionId));
+      const executors: ExecutorV2[] = [];
+      for (const account of header.accounts) {
+        if (account.mode === 'backtest') { executors.push(inertExecutorOf(account)); continue; }
+        const opened = await openTradingExecution(account);
+        const state = states.get(account.executorId);
+        if (state !== undefined) opened.trading.restoreState?.(header.sessionId, state);
+        executors.push(adaptTradingExecutorV2({
+          executorId: account.executorId,
+          executorSessionId: header.sessionId,
+          pluginId: account.pluginId,
+          kind: account.kind,
+          mode: account.mode,
+          account: {
+            accountId: account.accountId,
+            mode: account.mode,
+            venue: account.venue,
+            accountRef: account.accountRef,
+          },
+          tradingAccount: opened.tradingAccount,
+          trading: opened.trading,
+          append,
+          instrumentIdOf: (symbol) => investRuntime.instrumentIdOf(account.venue, symbol) ?? symbol,
+          now: () => Date.now(),
+        }));
+      }
+      return executors;
+    };
+    /** market 在 host 之后建（host 的 series/onAttach 要引用它），所以用可空引用转发。 */
+    let market: ExecutorSessionMarketV2 | undefined;
+    /** onAttach/onUnknown 要调对账，而 facade 需要 host 才能建；用可空引用打破这个环。 */
+    let serviceRef: ExecutorSessionService | undefined;
+    const host = createExecutorSessionHostV2({
+      persistence,
+      buildExecutors,
+      scheduleOf: scheduleOfHeaderV2,
+      market: createMarketObservationPort({ marks: (instrument) => barsCacheFor(root).marks(tickerOf(instrument)) }),
+      series: (handle) => market?.seriesOf(handle.id) ?? [],
+      risk,
+      approval,
+      onUnknown: (executorSessionId) => {
+        void serviceRef?.reconcile(executorSessionId).catch((error: unknown) => {
+          log.warn(`executor session ${executorSessionId} unknown-order reconcile failed:${describeError(error)}`);
+        });
+      },
+      onAttach: (handle) => {
+        registerTargets(handle);
+        market?.attach(handle);
+        // 打开/恢复即对账一次；差异由 reconcile 交给 agent，读路径不等它。
+        void serviceRef?.reconcile(handle.id).catch((error: unknown) => {
+          log.warn(`executor session ${handle.id} reconcile failed:${describeError(error)}`);
+        });
+      },
+      onDetach: (executorSessionId) => {
+        unregisterTargets(executorSessionId);
+        market?.detach(executorSessionId);
+      },
+      now: () => Date.now(),
+      warn: (message) => log.warn(message),
+    });
+    market = createExecutorSessionMarketV2({
+      // 与浏览器推送、旧盯盘共用同一条上游；每根新 bar 直接请求一次 immediate tick。
+      live: () => liveSourceFor(root),
+      host: { onBar: (executorSessionId, bar) => host.onBar(executorSessionId, bar) },
+      warn: (message) => log.warn(`${message}`),
+    });
+    const service = createExecutorSessionServiceV2Facade({
+      host,
+      decideApproval: (executorSessionId, actionId, outcome) => broker.decide(executorSessionId, actionId, outcome),
+      setApprovalPolicy: (executorSessionId, actionId, policy) => broker.setPolicy(executorSessionId, actionId, policy),
+    });
+    serviceRef = service;
+    const reconcileTimer = setInterval(() => {
+      for (const id of service.activeIds()) {
+        void service.reconcile(id).catch((error: unknown) => {
+          log.warn(`executor session ${id} periodic reconcile failed:${describeError(error)}`);
+        });
+      }
+    }, 5 * 60_000);
+    (reconcileTimer as { unref?: () => void }).unref?.();
+    const stack: ExecutorStackV2 = {
+      host,
+      service,
+      market,
+      dispose() {
+        clearInterval(reconcileTimer);
+        market.dispose();
+        void service.dispose();
+      },
+    };
+    executorStacks.set(root, stack);
+    return stack;
   };
-  const executorServiceFor = (root: string): ExecutorSessionService => {
-    let service = executorServices.get(root);
-    if (service === undefined) {
-      const pkg = executorPackageFor(root);
-      let broker = executorApprovals.get(root);
-      if (broker === undefined) { broker = createExecutorApprovalBroker(); executorApprovals.set(root, broker); }
-      let market: ExecutorSessionMarket | undefined;
-      service = createExecutorSessionService({
-        persistence: createJsonlExecutorSessionPersistence({
-          root: join(root, '.dsh-invest', 'executor-sessions'), project: null,
-          onWarning: (message) => { log.warn(message); },
-        }),
-        registry: pkg.registry,
-        bind: pkg.host.bind,
-        riskFor: (handle) => handle.header.risk.mode === 'human-approval'
-          ? () => ({ verdict: 'ask' as const, request: { policy: 'human', deadline: Date.now() + 120_000, summary: '下单前需要人工确认' } })
-          : undefined,
-        approvalFor: (handle) => broker!.gateFor(handle.id),
-        decideApproval: (id, actionId, outcome) => broker!.decide(id, actionId, outcome),
-        setApprovalPolicy: (id, actionId, policy) => broker!.setPolicy(id, actionId, policy),
-        market: createMarketObservationPort({ marks: (instrument) => barsCacheFor(root).marks(tickerOf(instrument)) }),
-        openExecution: async (entry) => {
-          const legacy = executorsForRoot(root);
-          const factory = legacyFactoryOf(legacy.factories(), EXECUTION_KIND_RULES, { ...entry, mode: entry.mode as import('./shared/trading/index.ts').ExecutionMode });
-          const trading = legacy.get(entry.executorId) ?? (factory === undefined ? undefined : legacy.get(factory.id));
-          if (trading === undefined) throw new Error(`executor-missing: ${entry.executorId}`);
-          if (entry.mode === 'paper') {
-            /*
-             * 新执行会话的 paper 账户**不是**旧 ExecutorSession 的派生账户：账本由执行器
-             * 自己持有（readState/restoreState），这里只构造账户身份与起始现金。
-             * 因此 session.v1.jsonl 之外不需要任何旧会话/旧 journal。
-             */
-            const tradingAccount: TradingAccount = {
-              id: entry.accountId,
-              label: `${entry.pluginId}/${entry.kind} paper`,
-              executorId: entry.executorId,
-              mode: 'paper',
-              defaultRiskRuleId: 'full-access',
-              createdAt: 0,
-              updatedAt: 0,
-              balance: entry.initialCash ?? 10_000,
-              ...(entry.leverage === undefined ? {} : { leverage: entry.leverage }),
-            };
-            return { trading, tradingAccount };
-          }
-          const { items } = await tradingRuntimeFor(root).accounts.read();
-          const tradingAccount = items.find((one) => one.id === entry.accountId);
-          if (tradingAccount === undefined) throw new Error(`account-missing: ${entry.accountId}`);
-          return { trading, tradingAccount };
-        },
-        now: () => Date.now(),
-        onError: (id, error) => { log.warn(`executor session ${id} attach 失败:${describeError(error)}`); },
-        series: (handle) => market?.seriesOf(handle.id) ?? [],
-        onAttach: (handle) => {
-          market?.attach(handle);
-          // 打开/恢复即对账一次；差异由 reconcile/* 交给 agent，读路径不等它。
-          void createdService.reconcile(handle.id).catch((error: unknown) => {
-            log.warn(`executor session ${handle.id} reconcile failed:${describeError(error)}`);
-          });
-        },
-        onDetach: (id) => { market?.detach(id); },
-        onUnknownOrder: (id) => {
-          void createdService.reconcile(id).catch((error: unknown) => {
-            log.warn(`executor session ${id} unknown-order reconcile failed:${describeError(error)}`);
-          });
-        },
-        // 对账策略：策略上选的 id + 配置；会话没有归属策略时回落 record。
-        reconcilePolicyFor: async (id) => {
-          const strategyId = (await createdService.inspect(id).catch(() => undefined))?.strategyId;
-          if (strategyId === undefined) return { id: 'record' };
-          const strategies = await tradingRuntimeFor(root).strategies.read();
-          const strategy = strategies.items.find((item) => item.id === strategyId);
-          return {
-            ...(strategy?.reconcilePolicyId === undefined ? {} : { id: strategy.reconcilePolicyId }),
-            ...(strategy?.reconcilePolicyConfig === undefined ? {} : { config: strategy.reconcilePolicyConfig }),
-          };
-        },
-        notifyAgent: async (input) => {
-          const sink = wakeupSink;
-          if (sink === undefined) return false;
-          const summary = input.diffs.slice(0, 5)
-            .map((diff) => `${diff.field}: local=${diff.local} venue=${diff.external}`)
-            .join('; ');
-          const signal: Signal = {
-            id: `sig_reconcile_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
-            executorSessionId: input.executorSessionId,
-            instrumentId: '*',
-            kind: 'account.risk',
-            at: Date.now(),
-            pointer: { fromSeq: 0, toSeq: 0 },
-            digest: `对账发现 ${input.diffs.length} 处差异 executor=${input.executorId} account=${input.accountId} mode=${input.mode}: ${summary}`
-              + '\n下一步：executor.snapshot / executor.inbox 看事实；需要补记走 executor.submit；处理完由下一轮对账写 resolved。',
-            dedupeKey: `reconcile:${input.executorSessionId}:${input.executorId}`,
-            cooldownMs: 0,
-            severity: 'risk',
-          };
-          /*
-           * 后台新会话可能还没登记进 `ctx.agents`（刚 create 完）；那时直接对
-           * resolveAgent 拿到的 agent 调 followup，否则第一条差异会被静默丢掉。
-           */
-          const direct = reviewAgents.get(input.sessionId);
-          if (direct !== undefined && typeof direct.followup === 'function') {
-            direct.followup(signalMessageOf(signal));
-            return true;
-          }
-          return sink.deliver(input.sessionId, 'followup', signal);
-        },
-        ensureReviewSession: async (id) => {
-          const key = `${root}\u0000${id}`;
-          const cached = reviewSessions.get(key);
-          if (cached !== undefined) return cached;
-          const controller = sessionController;
-          if (controller?.create === undefined) return undefined;
-          const sessionId = `session-${randomUUID()}`;
-          try {
-            await controller.create({ sessionId, cwd: root });
-            reviewSessions.set(key, sessionId);
-            // 创建之后立刻解析一次 agent：第一条 prompt 才有人接；解析失败只是晚一轮。
-            const resolved = await (controller as { resolveAgent?: (id: string) => Promise<unknown> })
-              .resolveAgent?.(sessionId).catch(() => undefined);
-            const agent = typeof resolved === 'object' && resolved !== null && 'agent' in resolved
-              ? (resolved as { agent?: unknown }).agent
-              : undefined;
-            if (typeof agent === 'object' && agent !== null) reviewAgents.set(sessionId, agent as { followup?: (input: unknown) => unknown });
-            return sessionId;
-          } catch (error) {
-            log.warn(`auto-review 后台会话创建失败:${describeError(error)}`);
-            return undefined;
-          }
-        },
-        // halt：停住这条会话（终态，release 运行时）；之后由人/agent 重新建会话。
-        halt: async (id) => { await createdService.stop(id); },
-      });
-      const createdService = service;
-      market = createExecutorSessionMarket({
-        // 与浏览器推送、旧盯盘共用同一条上游；每根新 bar 直接请求一次 immediate tick。
-        live: () => liveSourceFor(root),
-        positionsOf: async (handle, executor) => {
-          const events = [];
-          for await (const event of handle.events({ fromSeq: 1 })) events.push(event);
-          const snapshot = projectExecutorSession(events);
-          return Object.values(snapshot.positions)
-            .filter((position) => position.executorId === executor.executorId && position.accountId === executor.accountId)
-            .map((position) => ({ instrumentId: position.instrument }));
-        },
-        onBar: (id, bar) => { createdService.runtime.onBar(id, bar); },
-        onStream: (id, event) => {
-          const compose = createdService.composeOf(id);
-          if (compose !== undefined) {
-            void compose.append(event as never).catch(() => undefined);
-          }
-        },
-        warn: (message) => log.warn(`${message}`),
-      });
-      executorMarkets.set(root, market);
-      const reconcileTimer = setInterval(() => {
-        for (const id of createdService.activeIds()) {
-          void createdService.reconcile(id).catch((error: unknown) => {
-            log.warn(`executor session ${id} periodic reconcile failed:${describeError(error)}`);
-          });
-        }
-      }, 5 * 60_000);
-      (reconcileTimer as { unref?: () => void }).unref?.();
-      executorReconcileTimers.set(root, reconcileTimer);
-      executorServices.set(root, service);
-    }
-    return service;
-  };
+  const executorServiceFor = (root: string): ExecutorSessionService => executorStackFor(root).service;
   /**
    * agent 的 `session.create` 对 paper/live 走这里：构建 header 后写 JSONL，
    * 不再经过旧 TradingRuntime.createExecutorSession。
@@ -3932,22 +4016,41 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       riskRuleId: header.risk.mode,
     };
   };
+  /**
+   * 一条会话的 v2 读取面。
+   *
+   * 这里仍然 `host.open`：v1 的 api 也是靠 open 把 running 的会话重新接上（打开页面即恢复），
+   * 而 v2 的 live 流（journal / eventStream）需要一个**同步的** `lastSeq` 才能只在新事件时
+   * 重读整份日志 —— 那个值只有 session 句柄给得了，persistence 的读是异步的。
+   */
   const executorApiFor = async (root: string, id: string): Promise<ExecutorSessionApi> => {
     const cached = executorApis.get(`${root}\u0000${id}`);
     if (cached !== undefined) return cached;
-    const service = executorServiceFor(root);
-    const opened = await service.open(id);
+    const { host } = executorStackFor(root);
+    const opened = await host.open(id);
     if (opened === undefined) log.warn(`executor session open missing: ${id} root=${root}`);
-    const compose = service.composeOf(id);
+    const compose = host.composeOf(id);
+    /*
+     * bridge 只读 `actions()/submit()/inbox()`，v1 与 v2 在这三处等价（`ActionCallV2` 是
+     * v1 的超集）；只有 `recordResult` 的第三参数不同，所以类型上必须显式断言。把 bridge
+     * 换成 v2 面属于 API 包的后续任务，不在这里复制一份。
+     */
     const bridge = compose === undefined
       ? { listActions: () => [], inbox: () => [], submit: async () => ({ ok: false as const, code: 'missing-target' as const, message: 'session is not attached' }) }
-      : createExecutorBridge(compose);
-    const api = createExecutorSessionApi({
+      : createExecutorBridge(compose as unknown as ComposeExecutor);
+    const api = createExecutorSessionApiV2({
       bridge,
       sessions: {
-        async get(executorSessionId) {
-          const handle = await service.open(executorSessionId);
-          return handle === undefined ? undefined : executorSessionRecordOf(handle);
+        async get(executorSessionId): Promise<ExecutorSessionRecordV2 | undefined> {
+          const handle = await host.open(executorSessionId);
+          if (handle === undefined) return undefined;
+          // 记录必须包着句柄：`lastSeq` 是活值，live 轮询靠它判断日志有没有长。
+          return {
+            id: handle.id,
+            header: handle.header,
+            events: () => handle.events(),
+            lastSeq: () => handle.lastSeq,
+          };
         },
       },
       now: () => Date.now(),
@@ -3957,35 +4060,24 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     executorApis.set(`${root}\u0000${id}`, api);
     return api;
   };
+  /**
+   * 权益曲线暂时是空的：v1 折的是 `account/snapshot`，v2 没有这条事件 —— `book/snapshot`
+   * 只在成交后写当前账户状态，不是按时间采样的权益序列。等 v2 有了权益时间序列的口径再
+   * 在这里折点；现在诚实画空曲线，而不是拿成交价伪造一条曲线。
+   */
   const executorEquityFor = async (
     hints: WorkspaceHints,
     executorSessionId: string,
-    options: { readonly limit?: number } = {},
+    _options: { readonly limit?: number } = {},
   ): Promise<{ points: readonly { at: number; equity: number; cash: number; positionsValue: number }[] }> => {
     const root = await resolveWorkspace.resolve({
       ...(hints.sessionId === undefined ? {} : { sessionId: hints.sessionId as string }),
       ...(hints.cwd === undefined ? {} : { cwd: hints.cwd }),
       ...(hints.workspace === undefined ? {} : { workspace: hints.workspace }),
     });
-    const handle = await executorServiceFor(root).open(executorSessionId);
-    if (handle === undefined) return { points: [] };
-    const buckets = new Map<number, { equity: number; cash: number }>();
-    for await (const event of handle.events({ fromSeq: 1 })) {
-      if (event.type !== 'account/snapshot') continue;
-      const data = event.data;
-      if (data === null || typeof data !== 'object' || Array.isArray(data)) continue;
-      const row = data as Record<string, unknown>;
-      if (typeof row['equity'] !== 'number' || !Number.isFinite(row['equity'])) continue;
-      const at = Math.floor(event.time / 1000) * 1000;
-      const current = buckets.get(at) ?? { equity: 0, cash: 0 };
-      current.equity += row['equity'];
-      if (typeof row['cash'] === 'number' && Number.isFinite(row['cash'])) current.cash += row['cash'];
-      buckets.set(at, current);
-    }
-    const points = [...buckets.entries()]
-      .sort((left, right) => left[0] - right[0])
-      .map(([at, value]) => ({ at, equity: value.equity, cash: value.cash, positionsValue: value.equity - value.cash }));
-    return { points: options.limit === undefined ? points : points.slice(-Math.max(1, options.limit)) };
+    // 会话不存在时 `read` 抛 not-found；v1 对缺失会话返回空曲线，这里保持同一行为。
+    await executorStackFor(root).host.read(executorSessionId).catch(() => undefined);
+    return { points: [] };
   };
   const executorSessionsFor = async (hints: WorkspaceHints): Promise<ExecutorSessionApi> => {
     const root = await resolveWorkspace.resolve({
@@ -5241,14 +5333,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   disposers.push(() => {
     for (const stop of marketWatchStops.values()) stop();
     marketWatchStops.clear();
-    for (const market of executorMarkets.values()) market.dispose();
-    executorMarkets.clear();
-    for (const timer of executorReconcileTimers.values()) clearInterval(timer);
-    executorReconcileTimers.clear();
     // 执行会话的 JSONL 句柄持有 session.lock：插件重挂时旧实例不关，新实例会
     // 看到「session is locked by <本机>:<本进程>」并让 /executor-sessions/:id 回 500。
-    for (const service of executorServices.values()) void service.dispose();
-    executorServices.clear();
+    // 每条会话的栈自己停表、断订阅、关句柄；一条失败不拖住其余会话。
+    for (const stack of executorStacks.values()) {
+      try { stack.dispose(); } catch { /* 已释放 */ }
+    }
+    executorStacks.clear();
+    executorApis.clear();
     executorApprovals.clear();
     // 工作区级的 runtimes / 缓存也属于这次 apply:不关库，重挂后旧 sqlite 句柄会一直留着。
     for (const runtime of tradingRuntimes.values()) {
