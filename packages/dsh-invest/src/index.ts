@@ -179,30 +179,30 @@ import { readLegacyCredentials } from './host/trading/legacy-credentials.ts';
 import { createExchangeRegistry, type ExchangeAdapter, type InvestExchanges } from './host/trading/exchange-registry.ts';
 import type { ExecutionMode, Signal, TradingAccount, ExecutorSession } from './shared/trading/index.ts';
 import {
-  type ActionCallV2, type ActionTarget, type ClaimableAdmission, type ComposeExecutor,
-  type ExecutorAccount, type ExecutorReceipt, type ExecutorV2, type InboxItem,
-  type PendingExecutorEventV2, type PumpAuthorize,
+  type ActionCallLog, type ActionTarget, type ClaimableAdmission, type ComposeExecutor,
+  type ExecutorAccount, type ExecutorReceipt, type ExecutorLog, type InboxItem,
+  type PendingExecutorEventLog, type PumpAuthorize,
 } from 'dsh-invest-executor';
-import { createExecutorSessionApiV2, ExecutorApiError, type ExecutorHistoryPage, type ExecutorHistoryRequest, type ExecutorSessionApi, type ExecutorSessionRecordV2 } from 'dsh-invest-executor-api';
+import { createExecutorSessionApiLog, ExecutorApiError, type ExecutorHistoryPage, type ExecutorHistoryRequest, type ExecutorSessionApi, type ExecutorSessionRecordLog } from 'dsh-invest-executor-api';
 import { createExecutorBridge } from 'dsh-invest-executor-bridge';
-import type { ApprovalGateV2, RiskGateV2 } from 'dsh-invest-executor-loop';
-import type { ExecutorSessionHandleV2 } from 'dsh-invest-executor-session';
-import { createJsonlExecutorSessionPersistenceV2 } from 'dsh-invest-executor-session-persistence-jsonl';
-import type { ExecutorSessionService } from './host/trading/executor-session-service.ts';
-import { adaptTradingExecutorV2 } from './host/trading/executor-adapter-v2.ts';
-import { createExecutorSessionHostV2, type ExecutorSessionHostV2 } from './host/trading/executor-session-host-v2.ts';
-import { scheduleOfHeaderV2 } from './host/trading/executor-session-header-v2.ts';
-import { createExecutorSessionMarketV2, type ExecutorSessionMarketV2 } from './host/trading/executor-session-market-v2.ts';
-import { paperTradingAccountOfV2 } from './host/trading/executor-session-paper-account-v2.ts';
-import { createExecutorSessionServiceV2Facade } from './host/trading/executor-session-service-v2-facade.ts';
-import { shouldWakeOnSubmit } from './host/trading/executor-session-runtime.ts';
+import type { ApprovalGateLog, RiskGateLog } from 'dsh-invest-executor-loop';
+import type { ExecutorSessionHandleLog } from 'dsh-invest-executor-session';
+import { createJsonlExecutorSessionPersistenceLog } from 'dsh-invest-executor-session-persistence-jsonl';
+import type { ExecutorSessionService } from './host/trading/executor-session-contract.ts';
+import { adaptTradingExecutorLog } from './host/trading/executor-adapter-log.ts';
+import { createExecutorSessionHostLog, type ExecutorSessionHostLog } from './host/trading/executor-session-host-log.ts';
+import { scheduleOfHeaderLog } from './host/trading/executor-session-header-log.ts';
+import { createExecutorSessionMarketLog, type ExecutorSessionMarketLog } from './host/trading/executor-session-market-log.ts';
+import { paperTradingAccountOfLog } from './host/trading/executor-session-paper-account-log.ts';
+import { createExecutorSessionServiceLogFacade } from './host/trading/executor-session-service-log-facade.ts';
+import { shouldWakeOnSubmit } from './host/trading/executor-session-contract.ts';
 import { kindOfExecutorId } from './host/trading/execution-kind.ts';
 import {
   DEFAULT_CLOCK_EVERY_MS,
-  type ComposedAccountV2,
-  type ExecutorEventV2,
+  type ComposedAccountLog,
+  type ExecutorEventLog,
   type ExecutorSessionHeader,
-  type ExecutorSessionHeaderV2,
+  type ExecutorSessionHeaderLog,
 } from 'dsh-invest-executor-session-format';
 import { registerExecutorBridgeActions } from './host/trading/executor-actions.ts';
 import { createExecutorApprovalBroker, type ExecutorApprovalBroker } from './host/trading/executor-approval-broker.ts';
@@ -3676,13 +3676,13 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     return runtime;
   };
   /** 一个执行会话根的 v2 栈；生命周期跟着 apply 的清理链走。 */
-  type ExecutorStackV2 = {
-    readonly host: ExecutorSessionHostV2;
+  type ExecutorStackLog = {
+    readonly host: ExecutorSessionHostLog;
     readonly service: ExecutorSessionService;
-    readonly market: ExecutorSessionMarketV2;
+    readonly market: ExecutorSessionMarketLog;
     dispose(): void;
   };
-  const executorStacks = new Map<string, ExecutorStackV2>();
+  const executorStacks = new Map<string, ExecutorStackLog>();
   const executorApis = new Map<string, ExecutorSessionApi>();
   const executorApprovals = new Map<string, ExecutorApprovalBroker>();
   /**
@@ -3691,13 +3691,13 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    *
    * 装配是异步的：live/testnet 账户要去交易所账户库读一次，paper 则只构造账户身份。
    */
-  const executorStackFor = (root: string): ExecutorStackV2 => {
+  const executorStackFor = (root: string): ExecutorStackLog => {
     const cached = executorStacks.get(root);
     if (cached !== undefined) return cached;
     const cachedBroker = executorApprovals.get(root);
     const broker = cachedBroker ?? createExecutorApprovalBroker();
     if (cachedBroker === undefined) executorApprovals.set(root, broker);
-    const persistence = createJsonlExecutorSessionPersistenceV2({
+    const persistence = createJsonlExecutorSessionPersistenceLog({
       root: join(root, '.dsh-invest', 'executor-sessions'), project: null,
       onWarning: (message) => { log.warn(message); },
     });
@@ -3711,13 +3711,13 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const targetSessions = new Map<string, string[]>();
     const riskModes = new Map<string, string>();
     const targetKeyOf = (executorId: string, accountId: string): string => `${executorId}\u0000${accountId}`;
-    const riskModeOf = (handle: ExecutorSessionHandleV2): string => {
+    const riskModeOf = (handle: ExecutorSessionHandleLog): string => {
       const value = handle.header.policies['risk']?.value;
       if (value === null || typeof value !== 'object' || Array.isArray(value)) return '';
       const mode = (value as Record<string, unknown>)['mode'];
       return typeof mode === 'string' ? mode : '';
     };
-    const registerTargets = (handle: ExecutorSessionHandleV2): void => {
+    const registerTargets = (handle: ExecutorSessionHandleLog): void => {
       riskModes.set(handle.id, riskModeOf(handle));
       for (const account of handle.header.accounts) {
         const key = targetKeyOf(account.executorId, account.accountId);
@@ -3738,7 +3738,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       ? targetSessions.get(targetKeyOf(target.executorId, target.accountId))?.[0]
       : undefined);
     /** 与 v1 的 `riskFor(handle)` 同一判据：只有 human-approval 的会话需要人工确认。 */
-    const risk: RiskGateV2 = (item) => {
+    const risk: RiskGateLog = (item) => {
       const executorSessionId = sessionOfTarget(item.target);
       if (executorSessionId === undefined || riskModes.get(executorSessionId) !== 'human-approval') {
         return { verdict: 'allow' };
@@ -3748,7 +3748,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         request: { policy: 'human', deadline: Date.now() + 120_000, summary: '下单前需要人工确认' },
       };
     };
-    const approval: ApprovalGateV2 = (request, item, signal) => {
+    const approval: ApprovalGateLog = (request, item, signal) => {
       const executorSessionId = sessionOfTarget(item.target);
       if (executorSessionId === undefined) {
         // 认不出会话就 fail closed：不凭空批准，也不把等待挂死到超时。
@@ -3760,7 +3760,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       return broker.gateFor(executorSessionId)(request, item, signal);
     };
     /** 读不到日志只影响恢复质量，不该让装配失败：空表 = 没有可恢复的账本。 */
-    const logOf = async (executorSessionId: string): Promise<readonly ExecutorEventV2[]> => {
+    const logOf = async (executorSessionId: string): Promise<readonly ExecutorEventLog[]> => {
       try {
         return await persistence.read(executorSessionId);
       } catch (error) {
@@ -3773,7 +3773,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
      * v1 的 compose 从日志折出每个执行器最新的一条再 restore；v2 的 compose 不替宿主做这件事，
      * 所以这里在读日志时自己折一遍，按 executorId 取最后一条。
      */
-    const executorStatesOf = (events: readonly ExecutorEventV2[]): ReadonlyMap<string, unknown> => {
+    const executorStatesOf = (events: readonly ExecutorEventLog[]): ReadonlyMap<string, unknown> => {
       const states = new Map<string, unknown>();
       for (const event of events) {
         if (event.type !== 'plugin:executor-state') continue;
@@ -3790,10 +3790,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
      * 一个账户 ref → 「执行器实例 + 交易账户」。与 v1 的 `openExecution` 同一份逻辑：
      * paper 账户只构造身份（账本在执行器自己手里），live/testnet 才读账户库。
      *
-     * paper 的起始现金/杠杆来自 v2 header 的 account（见 `paperTradingAccountOfV2`）：
+     * paper 的起始现金/杠杆来自 v2 header 的 account（见 `paperTradingAccountOfLog`）：
      * 它们是账户出生时点的事实，不写 accounts.json，也不在这里另造默认值。
      */
-    const openTradingExecution = async (entry: ComposedAccountV2): Promise<OpenedExecution> => {
+    const openTradingExecution = async (entry: ComposedAccountLog): Promise<OpenedExecution> => {
       const legacy = executorsForRoot(root);
       const mode = entry.mode as ExecutionMode;
       const factory = legacyFactoryOf(legacy.factories(), EXECUTION_KIND_RULES, {
@@ -3802,7 +3802,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       const trading = legacy.get(entry.executorId) ?? (factory === undefined ? undefined : legacy.get(factory.id));
       if (trading === undefined) throw new Error(`executor-missing: ${entry.executorId}`);
       if (mode === 'paper') {
-        return { trading, tradingAccount: paperTradingAccountOfV2(entry) };
+        return { trading, tradingAccount: paperTradingAccountOfLog(entry) };
       }
       const { items } = await tradingRuntimeFor(root).accounts.read();
       const tradingAccount = items.find((one) => one.id === entry.accountId);
@@ -3814,7 +3814,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
      * 执行器：给一个只有身份、没有动作的占位执行器。会话随即被 `createTerminal` 停掉，
      * 它永远不会被 pump。v1 的 createTerminal 根本不建 compose，这里只是满足 v2 的形状。
      */
-    const inertExecutorOf = (account: ComposedAccountV2): ExecutorV2 => {
+    const inertExecutorOf = (account: ComposedAccountLog): ExecutorLog => {
       const executorAccount: ExecutorAccount = {
         accountId: account.accountId,
         mode: account.mode,
@@ -3832,24 +3832,24 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         actions: () => [],
         inbox: () => [],
         claim: (_admission: ClaimableAdmission): readonly InboxItem[] => [],
-        submit: async (_call: ActionCallV2) => rejected,
+        submit: async (_call: ActionCallLog) => rejected,
         pumpOne: async (_authorize?: PumpAuthorize) => undefined,
         close: async () => {},
       };
     };
     const buildExecutors = async (
-      header: ExecutorSessionHeaderV2,
-      append: (event: PendingExecutorEventV2) => Promise<void>,
-    ): Promise<readonly ExecutorV2[]> => {
+      header: ExecutorSessionHeaderLog,
+      append: (event: PendingExecutorEventLog) => Promise<void>,
+    ): Promise<readonly ExecutorLog[]> => {
       // 账本恢复必须先于装配：执行器在第一次下单时才读自己的 state。
       const states = executorStatesOf(await logOf(header.sessionId));
-      const executors: ExecutorV2[] = [];
+      const executors: ExecutorLog[] = [];
       for (const account of header.accounts) {
         if (account.mode === 'backtest') { executors.push(inertExecutorOf(account)); continue; }
         const opened = await openTradingExecution(account);
         const state = states.get(account.executorId);
         if (state !== undefined) opened.trading.restoreState?.(header.sessionId, state);
-        executors.push(adaptTradingExecutorV2({
+        executors.push(adaptTradingExecutorLog({
           executorId: account.executorId,
           executorSessionId: header.sessionId,
           pluginId: account.pluginId,
@@ -3871,13 +3871,13 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       return executors;
     };
     /** market 在 host 之后建（host 的 series/onAttach 要引用它），所以用可空引用转发。 */
-    let market: ExecutorSessionMarketV2 | undefined;
+    let market: ExecutorSessionMarketLog | undefined;
     /** onAttach/onUnknown 要调对账，而 facade 需要 host 才能建；用可空引用打破这个环。 */
     let serviceRef: ExecutorSessionService | undefined;
-    const host = createExecutorSessionHostV2({
+    const host = createExecutorSessionHostLog({
       persistence,
       buildExecutors,
-      scheduleOf: scheduleOfHeaderV2,
+      scheduleOf: scheduleOfHeaderLog,
       market: createMarketObservationPort({ marks: (instrument) => barsCacheFor(root).marks(tickerOf(instrument)) }),
       series: (handle) => market?.seriesOf(handle.id) ?? [],
       risk,
@@ -3902,13 +3902,13 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       now: () => Date.now(),
       warn: (message) => log.warn(message),
     });
-    market = createExecutorSessionMarketV2({
+    market = createExecutorSessionMarketLog({
       // 与浏览器推送、旧盯盘共用同一条上游；每根新 bar 直接请求一次 immediate tick。
       live: () => liveSourceFor(root),
       host: { onBar: (executorSessionId, bar) => host.onBar(executorSessionId, bar) },
       warn: (message) => log.warn(`${message}`),
     });
-    const service = createExecutorSessionServiceV2Facade({
+    const service = createExecutorSessionServiceLogFacade({
       host,
       decideApproval: (executorSessionId, actionId, outcome) => broker.decide(executorSessionId, actionId, outcome),
       setApprovalPolicy: (executorSessionId, actionId, policy) => broker.setPolicy(executorSessionId, actionId, policy),
@@ -3922,7 +3922,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       }
     }, 5 * 60_000);
     (reconcileTimer as { unref?: () => void }).unref?.();
-    const stack: ExecutorStackV2 = {
+    const stack: ExecutorStackLog = {
       host,
       service,
       market,
@@ -4021,17 +4021,17 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     if (opened === undefined) log.warn(`executor session open missing: ${id} root=${root}`);
     const compose = host.composeOf(id);
     /*
-     * bridge 只读 `actions()/submit()/inbox()`，v1 与 v2 在这三处等价（`ActionCallV2` 是
+     * bridge 只读 `actions()/submit()/inbox()`，v1 与 v2 在这三处等价（`ActionCallLog` 是
      * v1 的超集）；只有 `recordResult` 的第三参数不同，所以类型上必须显式断言。把 bridge
      * 换成 v2 面属于 API 包的后续任务，不在这里复制一份。
      */
     const bridge = compose === undefined
       ? { listActions: () => [], inbox: () => [], submit: async () => ({ ok: false as const, code: 'missing-target' as const, message: 'session is not attached' }) }
       : createExecutorBridge(compose as unknown as ComposeExecutor);
-    const api = createExecutorSessionApiV2({
+    const api = createExecutorSessionApiLog({
       bridge,
       sessions: {
-        async get(executorSessionId): Promise<ExecutorSessionRecordV2 | undefined> {
+        async get(executorSessionId): Promise<ExecutorSessionRecordLog | undefined> {
           const handle = await host.open(executorSessionId);
           if (handle === undefined) return undefined;
           // 记录必须包着句柄：`lastSeq` 是活值，live 轮询靠它判断日志有没有长。

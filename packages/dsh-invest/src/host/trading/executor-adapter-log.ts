@@ -1,0 +1,426 @@
+import {
+  createExecutorWorkerLog,
+  type ActionCallLog, type ActionDescriptor, type ExecutorAccount,
+  type ExecutorMode, type ExecutorReceipt, type ExecutorLog, type PendingExecutorEventLog,
+} from 'dsh-invest-executor';
+import type { InboxItem as ProjectedInboxItem } from 'dsh-invest-executor-session-projection';
+import type { OrderIntent, TradingAccount } from '../../shared/trading/index.ts';
+import type { TradingExecutor } from './executors.ts';
+
+/**
+ * v2 执行器适配层：与 `executor-adapter.ts` 同一个交易语义，只把落盘的事件换成 v2 形状。
+ *
+ * v1 与 v2 只有两处真正的差别，其余逐字搬运：
+ *
+ * - `order/submitted` 在 v2 目录里不存在，落到 `order/ack`（v2 没有「已提交」这一档）。
+ * - 账户与持仓快照不再是两条 v1 事件，合成一条 `book/snapshot{source:'venue'}`；
+ *   里面的 positions/balances 是**不透明 JSON**（投影只做转发），所以这里沿用 v1
+ *   两张载荷的字段名，让读侧不必再造一套形状。
+ *
+ * 执行器自己的账本仍然落 `plugin:executor-state`（`ignorable` 是 v2 的信封要求）：
+ * paper 的现金/持仓/资金费游标归执行器，重启恢复靠这条记录，不属于可丢的观测。
+ */
+export interface AdaptTradingExecutorLogInput {
+  readonly executorId: string;
+  readonly executorSessionId: string;
+  readonly pluginId: string;
+  readonly kind: string;
+  readonly mode: ExecutorMode;
+  readonly account: ExecutorAccount;
+  readonly tradingAccount: TradingAccount;
+  readonly trading: TradingExecutor;
+  readonly append?: (event: PendingExecutorEventLog) => Promise<void>;
+  readonly restore?: readonly ProjectedInboxItem[];
+  readonly instrumentIdOf?: (symbol: string) => string;
+  readonly now?: () => number;
+  readonly onClose?: () => void;
+}
+
+const SECRET = /(token|api[_-]?key|secret|password|authorization|cookie)\s*[:=]\s*\S+/gi;
+const CONTROL = /[\u0000-\u001f\u007f]+/g;
+/** 与 session-format 的 `text` 上限一致：payload 里的短文本超过就会被 guard 拒。 */
+const TEXT_MAX = 200;
+
+export function redactMessage(message: string): string {
+  return message.replace(SECRET, '$1=[redacted]');
+}
+
+function record(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+}
+
+function positive(value: unknown): number | undefined {
+  if (typeof value === 'string' && !/^\d+(\.\d+)?$/.test(value)) return undefined;
+  const parsed = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : Number.NaN;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+function nonNegative(value: unknown): number | undefined {
+  const parsed = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : Number.NaN;
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined;
+}
+
+function textField(value: unknown): string | undefined {
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
+/** book 载荷是 lossless JSON：NaN/Infinity 会让整条 append 被 guard 拒，先折掉。 */
+function finiteOf(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+/**
+ * payload 里的短文本必须无控制字符、非空、≤200。订单号/标的是外部输入，先折叠再截断，
+ * 否则一条带着换行的单号会让整条 append 被 guard 拒 —— 那时订单可能已经发到交易所了。
+ */
+function payloadText(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const text = value.replace(CONTROL, ' ').replace(/\s+/g, ' ').trim();
+  if (text === '') return undefined;
+  return text.length <= TEXT_MAX ? text : text.slice(0, TEXT_MAX).trimEnd();
+}
+
+function badArgs(message: string, actionId: string): ExecutorReceipt {
+  return { requestId: actionId, status: 'rejected', data: { code: 'bad-args', message } };
+}
+
+/**
+ * 交易所执行器的原始返回形状（paper/live 共用）：
+ * - 成交：`{clientOrderId, qty, price, at, venueOrderId?, feeNotional?}`
+ * - 挂单：`{resting:true, qty, price, filledQty?, filledNotional?, venueOrderId?}`
+ * 这里只做形状探测，不解释业务；探测失败就退回 intent 的 qty/price。
+ */
+function fillOf(result: unknown): { qty: number; price: number; fee: number; orderId?: string; fillId?: string } | undefined {
+  const row = record(result);
+  if (row === undefined) return undefined;
+  const nested = record(row['fill']) ?? row;
+  const qty = positive(nested['qty']) ?? positive(row['filledQty']);
+  const notional = positive(nested['notional']) ?? positive(row['filledNotional']);
+  const price = positive(nested['price']) ?? (qty === undefined || notional === undefined ? undefined : notional / qty);
+  if (qty === undefined || price === undefined) return undefined;
+  const fee = nonNegative(nested['feeNotional']) ?? nonNegative(nested['fee']) ?? 0;
+  const orderId = textField(nested['venueOrderId']) ?? textField(row['venueOrderId']);
+  const fillId = textField(nested['fillId']) ?? textField(row['fillId']);
+  return {
+    qty,
+    price,
+    fee,
+    ...(orderId === undefined ? {} : { orderId }),
+    ...(fillId === undefined ? {} : { fillId }),
+  };
+}
+
+type LogOrderStatus = 'intent' | 'ack' | 'partial' | 'filled' | 'canceled' | 'rejected' | 'unknown';
+
+export function adaptTradingExecutorLog(input: AdaptTradingExecutorLogInput): ExecutorLog {
+  if (input.mode !== 'paper' && input.mode !== 'live' && input.mode !== 'testnet') throw new Error('unsupported-mode');
+  const now = input.now ?? (() => Date.now());
+  const instrumentIdOf = input.instrumentIdOf ?? ((symbol: string) => symbol);
+  const mode = input.account.mode;
+  const actions: readonly ActionDescriptor[] = Object.freeze([
+    { name: 'order.place', owner: 'executor', inputSchema: {}, riskClass: 'write' },
+    ...(typeof input.trading.cancel === 'function'
+      ? [{ name: 'order.cancel', owner: 'executor' as const, inputSchema: {}, riskClass: 'write' as const }]
+      : []),
+  ]);
+  const fillCounts = new Map<string, number>();
+
+  function write(event: PendingExecutorEventLog): Promise<void> | undefined {
+    return input.append?.(event);
+  }
+
+  function orderBase(clientOrderId: string): Record<string, unknown> {
+    return { executorId: input.executorId, accountId: input.account.accountId, mode, clientOrderId };
+  }
+
+  function writeOrder(
+    clientOrderId: string,
+    status: LogOrderStatus,
+    extra: {
+      orderId?: string; venueOrderId?: string; qty?: number; price?: number; instrument?: string;
+      side?: 'buy' | 'sell'; orderType?: 'market' | 'limit'; reduceOnly?: boolean;
+      leverage?: number; filledQty?: number;
+    } = {},
+  ): Promise<void> | undefined {
+    return write({
+      v: 2,
+      type: `order/${status}`,
+      data: {
+        ...orderBase(clientOrderId),
+        status,
+        source: 'session',
+        ...(extra.orderId === undefined ? {} : { orderId: extra.orderId }),
+        ...(extra.venueOrderId === undefined ? {} : { venueOrderId: extra.venueOrderId }),
+        ...(extra.qty === undefined ? {} : { qty: extra.qty }),
+        ...(extra.price === undefined ? {} : { price: extra.price }),
+        ...(extra.instrument === undefined ? {} : { instrument: extra.instrument }),
+        ...(extra.side === undefined ? {} : { side: extra.side }),
+        ...(extra.orderType === undefined ? {} : { orderType: extra.orderType }),
+        ...(extra.reduceOnly === undefined ? {} : { reduceOnly: extra.reduceOnly }),
+        ...(extra.leverage === undefined ? {} : { leverage: extra.leverage }),
+        ...(extra.filledQty === undefined ? {} : { filledQty: extra.filledQty }),
+      },
+    });
+  }
+
+  /** v1 的 `error/error` 在 v2 是 `error/raised`；文本先脱敏再折叠，别让凭据进日志。 */
+  function writeError(code: string, retryable: boolean, message: string): Promise<void> | undefined {
+    return write({
+      v: 2,
+      type: 'error/raised',
+      data: {
+        code: payloadText(code) ?? 'executor-error',
+        scope: 'executor',
+        retryable,
+        message: payloadText(redactMessage(message)) ?? 'executor-error',
+      },
+    });
+  }
+
+  /** 执行器自己持有的账本（paper/live）落一条可恢复的 plugin 记录。 */
+  async function writeState(): Promise<void> {
+    if (typeof input.trading.readState !== 'function') return;
+    const state = input.trading.readState(input.executorSessionId);
+    if (state === undefined) return;
+    await write({
+      v: 2,
+      type: 'plugin:executor-state',
+      ignorable: true,
+      data: { executorId: input.executorId, state },
+    });
+  }
+
+  /**
+   * 一条 `book/snapshot` 取代 v1 的 `account/snapshot` + 每持仓一条 `position/snapshot`。
+   * 不写 `at`：它是**交易所**的快照时刻，而我们只有本地时钟；信封的 `at` 已经记了写入时间，
+   * 拿本地时间冒充 venue 时间是伪造事实。
+   */
+  async function writeSnapshot(): Promise<void> {
+    if (typeof input.trading.snapshot !== 'function') return;
+    let snapshot;
+    try { snapshot = await input.trading.snapshot(input.tradingAccount); } catch { return; }
+    if (snapshot === undefined) return;
+    const rows: Array<{ instrument: string; qty: number; avg: number }> = [];
+    for (const position of Array.isArray(snapshot.positions) ? snapshot.positions : []) {
+      const instrument = payloadText(position.instrumentId);
+      const qty = finiteOf(position.qty);
+      const avg = finiteOf(position.avgPrice);
+      // 坏掉的一行只丢它自己：快照形状坏了不该反过来把一条已成交的订单写成 unknown。
+      if (instrument === undefined || qty === undefined || avg === undefined) continue;
+      rows.push({ instrument, qty, avg });
+    }
+    const currency = payloadText((input.trading as { readonly settleCurrency?: string }).settleCurrency);
+    const cash = finiteOf(snapshot.cash);
+    const equity = finiteOf(snapshot.equity) ?? cash;
+    await write({
+      v: 2,
+      type: 'book/snapshot',
+      data: {
+        executorId: input.executorId,
+        accountId: input.account.accountId,
+        source: 'venue',
+        positions: rows,
+        balances: {
+          ...(currency === undefined ? {} : { currency }),
+          ...(cash === undefined ? {} : { cash }),
+          ...(equity === undefined ? {} : { equity }),
+        },
+      },
+    });
+    await writeState();
+  }
+
+  function writeFill(clientOrderId: string, fill: { qty: number; price: number; fee: number; orderId?: string; fillId?: string }): Promise<void> | undefined {
+    const next = (fillCounts.get(clientOrderId) ?? 0) + 1;
+    fillCounts.set(clientOrderId, next);
+    return write({
+      v: 2,
+      type: 'fill/fill',
+      data: {
+        fillId: payloadText(fill.fillId) ?? payloadText(`${clientOrderId}:${String(now())}:${String(next)}`) ?? 'fill',
+        orderId: payloadText(fill.orderId) ?? clientOrderId,
+        executorId: input.executorId,
+        accountId: input.account.accountId,
+        mode,
+        qty: fill.qty,
+        price: fill.price,
+        fee: fill.fee,
+        source: 'session',
+      },
+    });
+  }
+
+  async function place(call: ActionCallLog): Promise<ExecutorReceipt> {
+    const args = record(call.args);
+    if (args === undefined) return badArgs('args must be an object', call.actionId);
+    const instrument = args['instrument'];
+    const side = args['side'];
+    const type = args['type'];
+    const qty = positive(args['qty']);
+    if (typeof instrument !== 'string' || instrument === '') return badArgs('instrument is required', call.actionId);
+    if (side !== 'buy' && side !== 'sell') return badArgs('side must be buy or sell', call.actionId);
+    if (type !== 'market' && type !== 'limit') return badArgs('type must be market or limit', call.actionId);
+    if (qty === undefined) return badArgs('qty must be a positive decimal', call.actionId);
+    const price = positive(args['price']);
+    if (type === 'limit' && price === undefined) return badArgs('limit price must be positive', call.actionId);
+    const stopPrice = args['stopPrice'] === undefined ? undefined : positive(args['stopPrice']);
+    if (args['stopPrice'] !== undefined && stopPrice === undefined) return badArgs('stopPrice must be positive', call.actionId);
+    const leverage = args['leverage'] === undefined ? undefined : positive(args['leverage']);
+    if (args['leverage'] !== undefined && leverage === undefined) return badArgs('leverage must be positive', call.actionId);
+    if (args['reduceOnly'] !== undefined && typeof args['reduceOnly'] !== 'boolean') return badArgs('reduceOnly must be boolean', call.actionId);
+    if (args['clientOrderId'] !== undefined && typeof args['clientOrderId'] !== 'string') return badArgs('clientOrderId must be a string', call.actionId);
+
+    // 空/带控制字符的单号在 v2 的 text 校验里活不下来；退回到合成 id，别让一条坏单号毁掉整条 append。
+    const clientOrderId = payloadText(args['clientOrderId'])
+      ?? payloadText(`${input.executorSessionId}-${call.actionId}`)
+      ?? call.actionId;
+    const base = {
+      clientOrderId,
+      executorSessionId: input.executorSessionId,
+      accountId: input.tradingAccount.id,
+      instrumentId: instrumentIdOf(instrument),
+      side: side as 'buy' | 'sell',
+      qty,
+      basis: typeof args['basis'] === 'string' ? args['basis'] : (call.rationale ?? 'executor session action'),
+      ...(args['reduceOnly'] === true ? { reduceOnly: true } : {}),
+      ...(leverage === undefined ? {} : { leverage }),
+    };
+    const intent: OrderIntent = type === 'limit'
+      ? { ...base, type: 'limit', limitPrice: price!, ...(stopPrice === undefined ? {} : { stopPrice }) }
+      : { ...base, type: 'market', referencePrice: Number(args['referencePrice'] ?? args['price'] ?? 0) };
+    const orderPrice = price ?? (type === 'market' ? positive(args['referencePrice']) ?? positive(args['price']) : undefined);
+    const orderMeta = {
+      instrument,
+      side: side as 'buy' | 'sell',
+      orderType: type as 'market' | 'limit',
+      ...(args['reduceOnly'] === true ? { reduceOnly: true } : {}),
+      ...(leverage === undefined ? {} : { leverage }),
+    };
+    // 先写 intent/ack，再碰交易所：日志 append 自己 fsync，失败就不发单。
+    await writeOrder(clientOrderId, 'intent', { qty, ...(orderPrice === undefined ? {} : { price: orderPrice }), ...orderMeta });
+    await writeOrder(clientOrderId, 'ack', { qty, ...(orderPrice === undefined ? {} : { price: orderPrice }), ...orderMeta });
+    try {
+      const result = await input.trading.place(intent, input.tradingAccount);
+      if (result === null || result === undefined) {
+        await writeOrder(clientOrderId, 'unknown', orderMeta);
+        return { requestId: call.actionId, status: 'unknown' };
+      }
+      const row = record(result);
+      const venueOrderId = payloadText(row?.['venueOrderId']);
+      const orderId = venueOrderId ?? payloadText(row?.['orderId']);
+      if (row?.['resting'] === true) {
+        const restingQty = positive(row['qty']) ?? qty;
+        const restingPrice = positive(row['price']) ?? price;
+        await writeOrder(clientOrderId, 'ack', {
+          ...(orderId === undefined ? {} : { orderId }),
+          ...(venueOrderId === undefined ? {} : { venueOrderId }),
+          qty: restingQty,
+          ...(restingPrice === undefined ? {} : { price: restingPrice }),
+          ...orderMeta,
+          filledQty: positive(row['filledQty']) ?? 0,
+        });
+        await writeState();
+        const filledQty = positive(row['filledQty']);
+        const filledNotional = positive(row['filledNotional']);
+        if (filledQty !== undefined && filledNotional !== undefined) {
+          await writeOrder(clientOrderId, 'partial', {
+            ...(orderId === undefined ? {} : { orderId }),
+            ...(venueOrderId === undefined ? {} : { venueOrderId }),
+            qty: restingQty,
+            ...(restingPrice === undefined ? {} : { price: restingPrice }),
+            ...orderMeta,
+            filledQty,
+          });
+          const fee = nonNegative(row['feeNotional']) ?? 0;
+          await writeFill(clientOrderId, { qty: filledQty, price: filledNotional / filledQty, fee, ...(orderId === undefined ? {} : { orderId }) });
+          await writeSnapshot();
+        }
+        return { requestId: call.actionId, status: 'accepted' };
+      }
+      const fill = fillOf(result)
+        ?? (orderPrice === undefined
+          ? undefined
+          : { qty, price: orderPrice, fee: 0, ...(orderId === undefined ? {} : { orderId }) });
+      await writeOrder(clientOrderId, 'filled', {
+        ...(orderId === undefined && fill?.orderId === undefined ? {} : { orderId: orderId ?? fill!.orderId! }),
+        ...(venueOrderId === undefined ? {} : { venueOrderId }),
+        qty: fill?.qty ?? qty,
+        ...(fill?.price === undefined ? (orderPrice === undefined ? {} : { price: orderPrice }) : { price: fill.price }),
+        ...orderMeta,
+        filledQty: fill?.qty ?? qty,
+      });
+      if (fill !== undefined) {
+        await writeFill(clientOrderId, fill);
+        await writeSnapshot();
+      }
+      return { requestId: call.actionId, status: 'filled' };
+    } catch (error) {
+      // 抛错时状态未知：写 order/unknown，由对账关闭，而不是猜成 rejected。
+      await writeOrder(clientOrderId, 'unknown', orderMeta);
+      const message = error instanceof Error ? error.message : String(error);
+      await writeError('venue-error', false, message);
+      return {
+        requestId: call.actionId,
+        status: 'unknown',
+        data: { code: 'venue-error', message: redactMessage(message) },
+      };
+    }
+  }
+
+  async function cancel(call: ActionCallLog): Promise<ExecutorReceipt> {
+    const args = record(call.args);
+    const requested = args?.['clientOrderId'];
+    const clientOrderId = payloadText(requested);
+    if (typeof requested !== 'string' || requested === '' || clientOrderId === undefined) {
+      return badArgs('clientOrderId is required', call.actionId);
+    }
+    try {
+      const cancelled = await input.trading.cancel!(input.tradingAccount, clientOrderId);
+      if (cancelled) {
+        await writeOrder(clientOrderId, 'canceled');
+        await writeState();
+      }
+      return cancelled
+        ? { requestId: call.actionId, status: 'accepted', data: { cancelled: true } }
+        : { requestId: call.actionId, status: 'rejected', data: { cancelled: false } };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      await writeError('venue-error', false, message);
+      return {
+        requestId: call.actionId,
+        status: 'unknown',
+        data: { code: 'venue-error', message: redactMessage(message) },
+      };
+    }
+  }
+
+  const worker = createExecutorWorkerLog({
+    executorId: input.executorId,
+    pluginId: input.pluginId,
+    kind: input.kind,
+    account: input.account,
+    actions: () => actions,
+    restore: input.restore,
+    now,
+    ...(input.append === undefined ? {} : { append: input.append }),
+    execute: (call) => call.name === 'order.cancel' ? cancel(call) : place(call),
+  });
+  let closePromise: Promise<void> | undefined;
+  return {
+    executorId: worker.executorId,
+    pluginId: worker.pluginId,
+    kind: worker.kind,
+    account: worker.account,
+    actions: () => actions,
+    inbox: () => worker.inbox(),
+    claim: (admission) => worker.claim(admission),
+    submit: (call) => worker.submit(call),
+    pumpOne: (authorize) => worker.pumpOne(authorize),
+    close: () => {
+      if (closePromise === undefined) {
+        closePromise = (async () => { await worker.close(); input.onClose?.(); })();
+      }
+      return closePromise;
+    },
+  };
+}
