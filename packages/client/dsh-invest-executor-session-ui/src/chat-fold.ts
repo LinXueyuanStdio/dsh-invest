@@ -20,6 +20,8 @@ export interface ChatProcessGroup {
 export interface ChatTurnFold {
   readonly key: string;
   readonly turnKey: string;
+  /** 展示用的轮次序号。 */
+  readonly turn: number;
   readonly control: ChatRow;
   readonly closed: boolean;
   readonly groups: readonly ChatProcessGroup[];
@@ -33,6 +35,8 @@ export interface FoldState {
 export type FoldAction =
   | { readonly type: 'toggle-turn'; readonly key: string }
   | { readonly type: 'toggle-group'; readonly key: string }
+  /** Reveal for browser find: open, never toggle (beforematch can fire on an already-open row). */
+  | { readonly type: 'open'; readonly turnKey: string; readonly groupKey?: string }
   | { readonly type: 'reset-turn'; readonly key: string; readonly groups: readonly string[] }
   | { readonly type: 'reset' };
 
@@ -100,6 +104,7 @@ export function buildTurnFolds(rows: readonly ChatRow[], mode: ChatMode): readon
     folds.push({
       key: `turn:${control.turnKey}`,
       turnKey: control.turnKey,
+      turn: control.turnNumber ?? 0,
       control,
       closed: true,
       groups,
@@ -150,6 +155,13 @@ export function reduceFoldState(state: FoldState, action: FoldAction): FoldState
   }
   if (action.type === 'toggle-group') {
     return { ...state, groups: { ...state.groups, [action.key]: !(state.groups[action.key] ?? false) } };
+  }
+  if (action.type === 'open') {
+    const turns = state.turns[action.turnKey] === true ? state.turns : { ...state.turns, [action.turnKey]: true };
+    const groups = action.groupKey === undefined || state.groups[action.groupKey] === true
+      ? state.groups
+      : { ...state.groups, [action.groupKey]: true };
+    return turns === state.turns && groups === state.groups ? state : { ...state, turns, groups };
   }
   const groups = { ...state.groups };
   for (const key of action.groups) delete groups[key];

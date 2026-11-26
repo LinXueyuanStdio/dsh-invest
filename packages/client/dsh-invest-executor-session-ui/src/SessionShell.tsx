@@ -14,7 +14,7 @@ import { SessionStatusLine, type SessionFootIcons } from './SessionStatusLine.ts
 import { TradeView, type TradeAccountStat } from './TradeView.tsx';
 import { TrajectoryView } from './TrajectoryView.tsx';
 import { ViewTabs } from './ViewTabs.tsx';
-import type { SessionUiAction, SessionUiState } from './state.ts';
+import type { CollapseTiming, SessionUiAction, SessionUiState } from './state.ts';
 import { buildDockViews, pendingApprovalOf, type TicketSeed } from './views.tsx';
 import { translatorFor, type Translate } from './i18n.ts';
 
@@ -30,6 +30,8 @@ export interface SessionShellProps {
   readonly busy?: boolean;
   readonly now?: () => number;
   readonly t?: Translate;
+  /** 完成轮次何时收起（核心半的显示偏好）。 */
+  readonly collapseTiming?: CollapseTiming;
   /** 宿主读到的账户汇总（旧详情页统计卡口径）。 */
   readonly tradeStats?: Readonly<Record<string, TradeAccountStat>>;
   /** 审批决定/策略更新的失败；只显示在当前审批卡里，不替换整页。 */
@@ -139,7 +141,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
   }, [pendingApprovals.length, ui.collapsed, ui.dockTab, activeView]);
   const PluginTab = tabs.find((tab) => tab.id === activeView && tab.component !== undefined)?.component;
   const chat = (
-    <ChatView t={t} view={view} mode={ui.chatMode} onMode={(mode) => onUi({ type: 'set-chat-mode', mode })} selectedAccountIds={ui.selectedAccountIds} {...(props.chatHistory === undefined ? {} : { chatHistory: props.chatHistory })} {...(props.chatConversation === undefined ? {} : { conversation: props.chatConversation })} />
+    <ChatView t={t} view={view} mode={ui.chatMode} onMode={(mode) => onUi({ type: 'set-chat-mode', mode })} collapseTiming={props.collapseTiming ?? ui.collapseTiming} selectedAccountIds={ui.selectedAccountIds} {...(props.chatHistory === undefined ? {} : { chatHistory: props.chatHistory })} {...(props.chatConversation === undefined ? {} : { conversation: props.chatConversation })} />
   );
   const body = activeView === 'chat' ? (
     chat
@@ -189,8 +191,10 @@ export function SessionShell(props: SessionShellProps): ReactElement {
             tabs={tabs}
             active={activeView}
             chatMode={ui.chatMode}
+            collapseTiming={props.collapseTiming ?? ui.collapseTiming}
             onView={(next) => onUi({ type: 'select-view', view: next })}
             onChatMode={(mode) => onUi({ type: 'set-chat-mode', mode })}
+            onCollapseTiming={(timing) => onUi({ type: 'set-collapse-timing', timing })}
             {...(props.onBrowsePlugins === undefined ? {} : { onBrowsePlugins: props.onBrowsePlugins })}
             {...(props.onCreatePlugin === undefined ? {} : { onCreatePlugin: props.onCreatePlugin })}
           />

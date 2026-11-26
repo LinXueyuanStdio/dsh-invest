@@ -1,7 +1,7 @@
 import type { ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
 import { ChevronUp, Clock, TrendingUp } from 'lucide-react';
 import { createConversationController, createJournalSupervisor, createJournalWindow, createSessionUiState, linkedAgentSessionIds, reduceSessionUi, type ApprovalDecisionError, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
-import { useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import type { EquityPoint } from '../shared/trading/index.ts';
 import { ExecutorSessionEquityChart } from './components/session-equity-chart.tsx';
 import { ExecutorSessionSurface } from './executor-session.tsx';
@@ -11,6 +11,7 @@ import { createBookFeed } from './executor-depth.ts';
 import { sharedMarketStream } from './chart/market-stream.ts';
 import { fallbackTranslate, type Translate } from './i18n.ts';
 import { getSessionId, subscribeSessionId, withSessionHeader } from './session.ts';
+import { readChatDisplayPrefs, writeChatDisplayPrefs } from './chat-prefs.ts';
 import { agentSessionInfos, subscribeAgentSessions } from './session-directory.ts';
 
 /* 轮/步复用宿主的 gauge 图标;时钟和趋势用 lucide(第三方),1.75 描边在 13px 下更轻。 */
@@ -124,6 +125,9 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
     retry: () => journalWindow.retry(),
   }), [journalSnapshot, journalWindow, view?.history?.totalEvents]);
   const [ui, setUi] = useState<SessionUiState | undefined>(undefined);
+  /* 显示偏好是全局的，不跟 session 走；读不到就按默认值开局。 */
+  const chatPrefs = useMemo(() => readChatDisplayPrefs(), []);
+  const chatPrefsRef = useRef(chatPrefs.prefs);
   const [error, setError] = useState<string | undefined>(undefined);
   const [approvalError, setApprovalError] = useState<ApprovalDecisionError | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -195,6 +199,8 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
         executorIds: next.executors.map((entry) => entry.executorId),
         accountIds: next.accounts.map((entry) => entry.accountId),
         pendingApprovalIds: next.approvals.filter((entry) => entry.outcome === undefined).map((entry) => entry.actionId),
+        chatMode: chatPrefs.prefs.mode,
+        collapseTiming: chatPrefs.prefs.collapseTiming,
       }));
     }).catch((reason: unknown) => {
       if (alive) setError(reason instanceof Error ? reason.message : String(reason));
@@ -382,7 +388,15 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
     return <ExecutorSessionLoading t={translate} onBack={onBack} />;
   }
 
-  const onUi = (action: SessionUiAction): void => { setUi((current) => current === undefined ? current : reduceSessionUi(current, action)); };
+  const onUi = (action: SessionUiAction): void => {
+    setUi((current) => current === undefined ? current : reduceSessionUi(current, action));
+    if (action.type !== 'set-chat-mode' && action.type !== 'set-collapse-timing') return;
+    const next = action.type === 'set-chat-mode'
+      ? { ...chatPrefsRef.current, mode: action.mode }
+      : { ...chatPrefsRef.current, collapseTiming: action.timing };
+    chatPrefsRef.current = next;
+    writeChatDisplayPrefs(next);
+  };
   const onSubmitTicket = (call: ActionCall): void => {
     setBusy(true);
     void submitExecutorSessionAction(executorSessionId, call)

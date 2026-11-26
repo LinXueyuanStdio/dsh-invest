@@ -3,7 +3,10 @@ import type { ApprovalView, ExecutorSessionView } from 'dsh-invest-executor-api'
 import type { ReactElement } from 'react';
 import type { ChatField, ChatFill, ChatRow } from './chat-row-model.ts';
 import { executorOrderCard } from './executor-order-card.tsx';
-import { dateLocale, type Translate } from './i18n.ts';
+import { formatChatClock } from './chat-clock.ts';
+import { ChatRowActions } from './chat-row-actions.tsx';
+import { ChatUnknownPayload } from './chat-unknown-payload.tsx';
+import { type Translate } from './i18n.ts';
 import type { ChatMode } from './state.ts';
 
 /**
@@ -67,7 +70,9 @@ function ChatNotice({ row, mode, t }: ChatRowViewProps): ReactElement {
         <span className="dsh-invest-executor-session-chat-notice-text" data-chat-title>{row.title}</span>
         {showDetail && row.body !== undefined ? <span className="dsh-invest-executor-session-chat-notice-detail">{row.body}</span> : null}
         {meta === undefined ? null : <span className="dsh-invest-executor-session-chat-notice-detail">{meta}</span>}
-        <time className="dsh-invest-executor-session-chat-notice-time">{new Date(row.time).toLocaleTimeString(dateLocale(t), { hour12: false })}</time>
+        <time className="dsh-invest-executor-session-chat-notice-time">{formatChatClock(row.time, t)}</time>
+        <ChatRowActions row={row} t={t} />
+        {row.unknown === undefined ? null : <ChatUnknownPayload unknown={row.unknown} t={t} />}
       </div>
     </div>
   );
@@ -83,7 +88,8 @@ function ChatApproval({ row, view, t, mode }: ChatRowViewProps, approval: Approv
     <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`row:${row.id}`} data-kind="approval" data-align="start" data-density={mode}>
       <div className="dsh-invest-executor-session-chat-aside">
         <span className="dsh-invest-executor-session-chat-who">{t('executor.chat.who.approval')}</span>
-        <span className="dsh-invest-executor-session-chat-time" data-chat-time>{new Date(row.time).toLocaleTimeString(dateLocale(t), { hour12: false })}</span>
+        <span className="dsh-invest-executor-session-chat-time" data-chat-time>{formatChatClock(row.time, t)}</span>
+        <ChatRowActions row={row} t={t} />
       </div>
       <div className="dsh-invest-executor-session-chat-bubble" data-tone={row.tone ?? 'warn'}>
         <ApprovalThread t={t} view={approval} density={mode} {...(orderCard === undefined ? {} : { orderCard })} />
@@ -130,7 +136,7 @@ export function ChatRowView(props: ChatRowViewProps): ReactElement {
         {user ? (
           <span className="dsh-invest-executor-session-chat-user-title" data-chat-title>{row.title}</span>
         ) : <span className="dsh-invest-executor-session-chat-who">{whoLabel(t, row.kind)}</span>}
-        <span className="dsh-invest-executor-session-chat-time" data-chat-time>{new Date(row.time).toLocaleTimeString(dateLocale(t), { hour12: false })}</span>
+        <span className="dsh-invest-executor-session-chat-time" data-chat-time>{formatChatClock(row.time, t)}</span>
         {!user || row.status === undefined ? null : mode === 'compact' ? (
           <span className="dsh-invest-executor-session-chat-status-dot" data-chat-status data-tone={row.status.tone} title={row.status.label} aria-label={row.status.label} />
         ) : (
@@ -138,6 +144,7 @@ export function ChatRowView(props: ChatRowViewProps): ReactElement {
         )}
         {user || row.event === undefined ? null : <span className="dsh-invest-executor-session-chat-event">{row.event}</span>}
         {mode === 'detailed' ? <span className="dsh-invest-executor-session-chat-id">{row.id}</span> : null}
+        <ChatRowActions row={row} t={t} />
       </div>
       {hasBubble ? (
       <div className="dsh-invest-executor-session-chat-bubble" data-tone={row.tone ?? 'muted'}>

@@ -1,4 +1,5 @@
-import { dateLocale, type Translate } from './i18n.ts';
+import { formatChatClock } from './chat-clock.ts';
+import { type Translate } from './i18n.ts';
 import type { ActivityEventView, ExecutorSessionView, ExecutorTurnView } from 'dsh-invest-executor-api';
 import type { ExecutorChatNode, ExecutorConversationSnapshot } from './conversation-core/index.ts';
 import { buildChatRows, type ChatRow } from './chat-row-model.ts';
@@ -56,7 +57,7 @@ export function chatRowOfNode(options: ChatRowOfNodeOptions): ChatRow | undefine
         turnHeaderStatus: turn.status === 'open' ? t('executor.chat.turnNav.open')
           : turn.status === 'error' ? t('executor.chat.turnNav.failed') : t('executor.chat.turnNav.closed'),
         meta: [
-          new Date(turn.time).toLocaleTimeString(dateLocale(t), { hour: '2-digit', minute: '2-digit', hour12: false }),
+          formatChatClock(turn.time, t),
           turn.tickSeq === null ? '' : `#${String(turn.tickSeq)}`,
         ].filter((value) => value !== ''),
       };

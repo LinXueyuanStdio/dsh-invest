@@ -1,6 +1,7 @@
 import type { ActivityEventView, ExecutorSessionView } from 'dsh-invest-executor-api';
-import { dateLocale, LOCAL_TRANSLATE, type Translate } from './i18n.ts';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
+import { formatChatClock } from './chat-clock.ts';
+import { LOCAL_TRANSLATE, type Translate } from './i18n.ts';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { buildChatRows, reasonText, type ChatRow } from './chat-row-model.ts';
 import { buildConversationRowSet } from './conversation-rows.ts';
 export { buildChatRows, type ChatField, type ChatFill, type ChatPriority, type ChatRow, type ChatTone } from './chat-row-model.ts';
@@ -32,13 +33,15 @@ export interface ChatViewProps {
   readonly chatHistory?: ChatHistoryView;
   /** Conversation-core snapshot; absent only while the page is still booting. */
   readonly conversation?: ExecutorConversationSnapshot;
+  /** 完成轮次何时收起；默认一关就收。 */
+  readonly collapseTiming?: CollapseTiming;
 }
 
 
 
 /** SSR（测试里的 renderToStaticMarkup）没有 layout 阶段；退回 useEffect 避免警告。 */
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
-import type { ChatMode } from './state.ts';
+import type { ChatMode, CollapseTiming } from './state.ts';
 import { captureChatAnchor, HISTORY_SAMPLE_MS, restoreChatAnchor, shouldPrefetchHistory, type ChatAnchor } from './chat-history-scroll.ts';
 import { readChatScrollPosition, saveChatScrollPosition } from './chat-scroll-memory.ts';
 import { nextTurnNavIndex, turnNavWindow } from './turn-navigator.ts';
@@ -47,7 +50,42 @@ import type { ExecutorChatNode, ExecutorConversationSnapshot, ExecutorNodeStore 
 import { resolveExecutorNodeRenderer } from './conversation-core/index.ts';
 import { NodeSeat } from './node-seat.tsx';
 import { ChatRowView } from './chat-row-view.tsx';
+import { liveProcessOf } from './live-process.ts';
+import { formatSpan } from './trajectory-model.ts';
 import './executor-node-renderers.tsx';
+
+/**
+ * 收起轮次里每一行的容器。同一个元素在轮次展开后只是摘掉 hidden，所以浏览器
+ * 查找命中的那个节点不会被重挂载；hidden="until-found" 不能写成 React 的
+ * hidden prop（它会被规范化成 hidden=""），只能直接写属性。
+ */
+function ChatRowSlot({ hidden, foldKey, turnKey, groupKey, children }: {
+  readonly hidden: boolean;
+  /** Disclosure state key (`turn:<n>`)，beforematch 打开轮次时用它。 */
+  readonly foldKey: string;
+  readonly turnKey: string;
+  readonly groupKey: string;
+  readonly children: ReactNode;
+}): ReactElement {
+  const ref = useRef<HTMLDivElement>(null);
+  useIsomorphicLayoutEffect(() => {
+    const element = ref.current;
+    if (element === null) return;
+    if (hidden) element.setAttribute('hidden', 'until-found');
+    else element.removeAttribute('hidden');
+  }, [hidden]);
+  return (
+    <div
+      ref={ref}
+      className="dsh-invest-executor-session-chat-row-slot"
+      data-chat-row-slot
+      data-chat-turn-key={foldKey}
+      data-chat-row-turn={turnKey}
+      data-chat-row-group={groupKey}
+      tabIndex={-1}
+    >{children}</div>
+  );
+}
 
 function isBubbleRow(row: ChatRow): boolean {
   return row.kind === 'user' || row.kind === 'agent' || row.kind === 'venue' || row.kind === 'reconcile' || row.kind === 'approval';
@@ -148,7 +186,26 @@ function ChatHistoryControl({ t, history, onMore, edgeRef, held }: {
   );
 }
 
-export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, selectedAccountIds = [], chatHistory, conversation }: ChatViewProps): ReactElement {
+/** 进行中轮次的计时行；1s 定时器只挂在这一行，不重绘整片对话。 */
+function ChatRunningRow({ t, turn, startTime }: {
+  readonly t: Translate;
+  readonly turn: number;
+  readonly startTime: number;
+}): ReactElement {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => { setNow(Date.now()); }, 1_000);
+    return () => { window.clearInterval(timer); };
+  }, []);
+  return (
+    <div className="dsh-invest-executor-session-chat-running" data-chat-running>
+      <span className="dsh-invest-executor-session-chat-running-dot" aria-hidden="true" />
+      <span>{t('executor.chat.live.running', { turn, duration: formatSpan(Math.max(0, now - startTime)) })}</span>
+    </div>
+  );
+}
+
+export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, selectedAccountIds = [], chatHistory, conversation, collapseTiming = 'completion' }: ChatViewProps): ReactElement {
   const remote = chatHistory !== undefined;
   const conversationRows = conversation === undefined ? undefined : buildConversationRowSet({ view, t, selectedAccountIds, activity: chatHistory?.activity ?? view.activity, conversation });
   const rows = conversationRows?.rows ?? buildChatRows(view, t, selectedAccountIds, chatHistory?.activity ?? view.activity);
@@ -187,6 +244,14 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     stickToBottom.current = true;
   }, [mode, pageSize, accountKey, remote]);
   const visible = remote ? rows : rows.slice(-visibleCount);
+  /* 播报只报错误行：整轮结束由折叠 effect 负责，running/计时一律不播。 */
+  const badRowSignature = rows.filter((row) => row.priority === 'high' && row.tone === 'bad').map((row) => row.id).join('|');
+  useEffect(() => {
+    const bad = new Set(badRowSignature === '' ? [] : badRowSignature.split('|'));
+    const fresh = [...bad].some((id) => !previousBadRows.current.has(id));
+    previousBadRows.current = bad;
+    if (fresh) setAnnouncement(t('executor.chat.announce.error'));
+  }, [badRowSignature]);
   const lastVisibleId = visible.at(-1)?.id;
   const turnOutline = conversation?.turns ?? view.turns ?? [];
   const jumpToTurn = async (turn: number, anchorSeq: number): Promise<void> => {
@@ -320,6 +385,10 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   }, [remote, chatHistory?.activity]);
   const [foldState, setFoldState] = useState<FoldState>({ turns: {}, groups: {} });
   const [closingTurns, setClosingTurns] = useState<ReadonlySet<string>>(new Set());
+  const [announcement, setAnnouncement] = useState('');
+  /** `next-input`：已结束但还展开着的轮次（fold key）；下一轮开始时才收起。 */
+  const [deferredClosures, setDeferredClosures] = useState<ReadonlySet<string>>(new Set());
+  const previousBadRows = useRef<ReadonlySet<string>>(new Set());
   const lastFocused = useRef<Element | null>(null);
   const annotated = conversation !== undefined ? [...visible] : annotateTurnKeys(visible);
   const conversationFolds: ChatTurnFold[] = conversation === undefined ? [] : conversation.groups.turns.flatMap((turn) => {
@@ -344,13 +413,16 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     return [{
       key: `turn:${turn.turn}`,
       turnKey: String(turn.turn),
+      turn: turn.turn,
       control,
       closed: mode === 'detailed' ? false : turn.closed,
       groups,
     }];
   });
   const folds = conversation !== undefined ? conversationFolds : buildTurnFolds(annotated, mode);
-  const foldSignature = folds.map((fold) => `${fold.turnKey}:${fold.groups.map((group) => group.rows.map((row) => row.id).join(',')).join('|')}`).join(';');
+  const foldSignature = folds.map((fold) => `${fold.turnKey}:${fold.closed ? 'closed' : 'open'}:${fold.groups.map((group) => group.rows.map((row) => row.id).join(',')).join('|')}`).join(';');
+  /** 展示上是否算打开：`next-input` 把已结束的轮次继续当打开的。 */
+  const foldIsOpen = (fold: ChatTurnFold): boolean => deferredClosures.has(fold.key) || isTurnOpen(foldState, fold.key, fold.closed);
   const previousFolds = useRef<readonly ChatTurnFold[]>([]);
   useEffect(() => {
     const aliases = stableGroupKeys(previousFolds.current, folds);
@@ -383,10 +455,69 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
       setFoldState((state) => ({ ...state, turns: { ...state.turns, [focusedFold.key]: true } }));
       return undefined;
     }
+    const finished = folds.find((fold) => fold.key === newlyClosed[0]);
+    setAnnouncement(t('executor.chat.announce.turnDone', { turn: finished?.turn ?? 0 }));
+    if (collapseTiming === 'next-input') {
+      setDeferredClosures((previous) => new Set([...previous, ...newlyClosed]));
+      return undefined;
+    }
     setClosingTurns(new Set(newlyClosed));
     const timer = window.setTimeout(() => { setClosingTurns(new Set()); }, 210);
     return () => { window.clearTimeout(timer); };
   }, [foldSignature, foldState.turns]);
+  /* `next-input`：一旦新一轮出现，把等着的已完成轮次按普通动画收起。 */
+  const previousOpenFolds = useRef<ReadonlySet<string> | null>(null);
+  const deferredTimer = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (deferredTimer.current !== null) window.clearTimeout(deferredTimer.current);
+  }, []);
+  useEffect(() => {
+    const openKeys = new Set(folds.filter((fold) => !fold.closed).map((fold) => fold.key));
+    const previous = previousOpenFolds.current;
+    previousOpenFolds.current = openKeys;
+    if (previous === null || deferredClosures.size === 0) return;
+    if (![...openKeys].some((key) => !previous.has(key))) return;
+    const keys = [...deferredClosures];
+    setDeferredClosures(new Set());
+    setClosingTurns(new Set(keys));
+    /* 这个 effect 自己会因 deferredClosures 变化重跑，所以定时器不能挂在它的 cleanup 上。 */
+    if (deferredTimer.current !== null) window.clearTimeout(deferredTimer.current);
+    deferredTimer.current = window.setTimeout(() => {
+      deferredTimer.current = null;
+      setClosingTurns(new Set());
+    }, 210);
+  }, [foldSignature, deferredClosures]);
+  /*
+   * 收起轮次的行带 hidden="until-found"：浏览器查找命中它时派发 beforematch，
+   * 我们把命中行所在的轮次与分组打开，再把它滚进视口并聚焦。只打开这两个——
+   * 整轮展开会把用户丢进一屏内容里。
+   */
+  useEffect(() => {
+    const node = scroll.current;
+    if (node === null) return undefined;
+    const onBeforeMatch = (event: Event): void => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const slot = target.closest('[data-chat-row-slot]');
+      if (!(slot instanceof HTMLElement)) return;
+      const turnKey = slot.getAttribute('data-chat-turn-key') ?? '';
+      const groupKey = slot.getAttribute('data-chat-row-group') ?? '';
+      if (turnKey === '') return;
+      stickToBottom.current = false;
+      setFollowing(false);
+      setFoldState((state) => reduceFoldState(state, groupKey === ''
+        ? { type: 'open', turnKey }
+        : { type: 'open', turnKey, groupKey }));
+      if (typeof requestAnimationFrame !== 'function') return;
+      requestAnimationFrame(() => {
+        if (!slot.isConnected) return;
+        slot.focus({ preventScroll: true });
+        if (typeof slot.scrollIntoView === 'function') slot.scrollIntoView({ block: 'center' });
+      });
+    };
+    node.addEventListener('beforematch', onBeforeMatch, true);
+    return () => { node.removeEventListener('beforematch', onBeforeMatch, true); };
+  }, []);
   const foldByTurn = new Map(folds.map((fold) => [fold.turnKey, fold]));
   const foldedGroupRows = new Set<string>();
   const groupByFirst = new Map<string, { readonly fold: ChatTurnFold; readonly group: ChatProcessGroup }>();
@@ -397,7 +528,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
       if (first !== undefined) groupByFirst.set(first.id, { fold, group });
     }
   }
-  const timeOf = (time: number): string => new Date(time).toLocaleTimeString(dateLocale(t), { hour12: false });
+  const timeOf = (time: number): string => formatChatClock(time, t);
   const renderMiniRow = (row: ChatRow): ReactElement => (
     <div
       key={row.id}
@@ -412,47 +543,70 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
       {row.status === undefined ? null : <span className="dsh-invest-executor-session-chat-mini-status" data-tone={row.status.tone}>{row.status.label}</span>}
     </div>
   );
-  const renderGroup = (fold: ChatTurnFold, group: ChatProcessGroup, closing: boolean): ReactElement => {
-    const open = closing || isGroupOpen(foldState, group.key, fold.closed);
+  const renderGroup = (fold: ChatTurnFold, group: ChatProcessGroup, closing: boolean, rowsHidden: boolean): ReactElement => {
+    /* 组默认收起只看轮次是否「历史」：跑着的轮次与 next-input 等收的轮次都展开。 */
+    const open = !rowsHidden && (closing || isGroupOpen(foldState, group.key, fold.closed && !deferredClosures.has(fold.key)));
+    const counts = group.categories.map((entry) => `${t(FOLD_CATEGORY_KEY[entry.category] ?? 'executor.chat.foldCategory.system')} ${entry.count}`).join(' · ');
+    const turnOpen = foldIsOpen(fold);
+    const live = turnOpen && !rowsHidden && conversation !== undefined
+      ? liveProcessOf((group.nodeKeys ?? []).flatMap((key) => {
+        const node = conversation.nodes.get(key);
+        return node === undefined ? [] : [node];
+      }), t)
+      : undefined;
     return (
-      <div key={group.key} className="dsh-invest-executor-session-chat-fold" data-chat-fold data-chat-anchor-key={`fold:${group.key}`} data-chat-turn-closing={closing || undefined}>
-        <button
-          type="button"
-          className="dsh-invest-executor-session-chat-fold-header"
-          data-chat-fold-header
-          aria-expanded={open}
-          onClick={(event) => { event.currentTarget.focus(); setFoldState((state) => reduceFoldState(state, { type: 'toggle-group', key: group.key })); }}
-        >
-          <span className="dsh-invest-executor-session-chat-fold-chevron" data-open={open} aria-hidden="true">›</span>
-          <span className="dsh-invest-executor-session-chat-fold-categories">
-            {group.categories.map((entry) => `${t(FOLD_CATEGORY_KEY[entry.category] ?? 'executor.chat.foldCategory.system')} ${entry.count}`).join(' · ')}
-          </span>
-        </button>
-        <div className="dsh-invest-executor-session-chat-fold-body" data-chat-fold-open={open}>
+      <div key={group.key} className="dsh-invest-executor-session-chat-fold" data-chat-fold data-chat-anchor-key={`fold:${group.key}`} data-chat-turn-closing={closing || undefined} data-chat-fold-hidden={rowsHidden || undefined}>
+        {rowsHidden ? null : (
+          <button
+            type="button"
+            className="dsh-invest-executor-session-chat-fold-header"
+            data-chat-fold-header
+            aria-expanded={open}
+            onClick={(event) => { event.currentTarget.focus(); setFoldState((state) => reduceFoldState(state, { type: 'toggle-group', key: group.key })); }}
+          >
+            <span className="dsh-invest-executor-session-chat-fold-chevron" data-open={open} aria-hidden="true">›</span>
+            <span className="dsh-invest-executor-session-chat-fold-categories">
+              {live === undefined ? counts : `${live} · ${counts}`}
+            </span>
+          </button>
+        )}
+        {/* key 固定：收起轮次的 group 没有 header，展开时插入 header 不能重挂 body 里的行。 */}
+        <div key="body" className="dsh-invest-executor-session-chat-fold-body" data-chat-fold-open={open}>
           <div className="dsh-invest-executor-session-chat-fold-inner">{group.nodeKeys !== undefined
             ? group.nodeKeys.map((key) => (
-              <NodeSeat
-                key={key}
-                store={conversation?.nodes ?? { source: () => ({ getSnapshot: () => undefined, subscribe: () => () => {} }) } as unknown as ExecutorNodeStore}
-                nodeKey={key}
-                render={(node) => {
-                  const row = nodeRows.get(node.key);
-                  if (row === undefined) return null;
-                  return mode === 'detailed' ? renderNode(node, row) : renderMiniRow(row);
-                }}
-              />
+              <ChatRowSlot key={key} hidden={rowsHidden} foldKey={fold.key} turnKey={fold.turnKey} groupKey={group.key}>
+                <NodeSeat
+                  store={conversation?.nodes ?? { source: () => ({ getSnapshot: () => undefined, subscribe: () => () => {} }) } as unknown as ExecutorNodeStore}
+                  nodeKey={key}
+                  render={(node) => {
+                    const row = nodeRows.get(node.key);
+                    if (row === undefined) return null;
+                    return mode === 'detailed' ? renderNode(node, row) : renderMiniRow(row);
+                  }}
+                />
+              </ChatRowSlot>
             ))
-            : group.rows.map((row) => mode === 'detailed'
-              ? <ChatRowView key={row.id} row={row} view={view} t={t} mode={mode} />
-              : renderMiniRow(row))}</div>
+            : group.rows.map((row) => (
+              <ChatRowSlot key={row.id} hidden={rowsHidden} foldKey={fold.key} turnKey={fold.turnKey} groupKey={group.key}>
+                {mode === 'detailed'
+                  ? <ChatRowView row={row} view={view} t={t} mode={mode} />
+                  : renderMiniRow(row)}
+              </ChatRowSlot>
+            ))}</div>
         </div>
       </div>
     );
   };
-  const renderTurnControl = (row: ChatRow, fold: ChatTurnFold): ReactElement => {
-    const open = isTurnOpen(foldState, fold.key, fold.closed);
+  const renderTurnControl = (row: ChatRow, fold: ChatTurnFold, empty: boolean): ReactElement => {
+    const open = foldIsOpen(fold);
     return (
       <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`row:${row.id}`} data-kind="turn" data-align="center" data-density={mode} data-chat-turn-key={row.turnKey}>
+        {empty ? (
+          <div className="dsh-invest-executor-session-chat-turn" data-chat-turn>
+            <span>{row.title}</span>
+            {row.meta === undefined ? null : <small>{row.meta.join(' · ')}</small>}
+          </div>
+        ) : (
         <button
           type="button"
           className="dsh-invest-executor-session-chat-turn dsh-invest-executor-session-chat-turn-control"
@@ -461,6 +615,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
           aria-expanded={open}
           onClick={(event) => {
             event.currentTarget.focus();
+            setDeferredClosures((previous) => (previous.has(fold.key) ? new Set([...previous].filter((key) => key !== fold.key)) : previous));
             setFoldState((state) => (open
               ? reduceFoldState(state, { type: 'reset-turn', key: fold.key, groups: fold.groups.map((group) => group.key) })
               : reduceFoldState(state, { type: 'toggle-turn', key: fold.key })));
@@ -470,6 +625,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
           {row.meta === undefined ? null : <small>{row.meta.join(' · ')}</small>}
           <span className="dsh-invest-executor-session-chat-turn-chevron" data-open={open} aria-hidden="true">›</span>
         </button>
+        )}
       </div>
     );
   };
@@ -496,34 +652,48 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
       const first = groupByFirst.get(row.id);
       if (first !== undefined) {
         const closing = closingTurns.has(first.fold.key);
-        if (!isTurnOpen(foldState, first.fold.key, first.fold.closed) && !closing) continue;
+        const turnOpen = foldIsOpen(first.fold);
+        if (!turnOpen && !closing) {
+          if (!renderedGroups.has(first.group.key)) {
+            renderedGroups.add(first.group.key);
+            elements.push(renderGroup(first.fold, first.group, closing, true));
+          }
+          continue;
+        }
         if (renderedGroups.has(first.group.key)) continue;
         renderedGroups.add(first.group.key);
-        elements.push(renderGroup(first.fold, first.group, closing));
+        elements.push(renderGroup(first.fold, first.group, closing, false));
         continue;
       }
       if (foldedGroupRows.has(row.id)) continue;
       const fold = row.turnKey === undefined ? undefined : foldByTurn.get(row.turnKey);
       if (row.kind === 'turn' && fold !== undefined) {
         const controlNodeKey = rowNodeKey.get(row.id);
-        const controlOpen = isTurnOpen(foldState, fold.key, fold.closed);
+        const controlOpen = foldIsOpen(fold);
+        const empty = fold.groups.length === 0;
         const renderer = resolveExecutorNodeRenderer('turn-process');
         const onToggle = (): void => {
+          setDeferredClosures((previous) => (previous.has(fold.key) ? new Set([...previous].filter((key) => key !== fold.key)) : previous));
           setFoldState((state) => (controlOpen
             ? reduceFoldState(state, { type: 'reset-turn', key: fold.key, groups: fold.groups.map((group) => group.key) })
             : reduceFoldState(state, { type: 'toggle-turn', key: fold.key })));
         };
         elements.push(controlNodeKey !== undefined && conversation !== undefined
           ? <NodeSeat key={row.id} store={conversation.nodes} nodeKey={controlNodeKey} render={(node) => renderer === undefined
-            ? renderTurnControl(row, fold)
-            : renderer({ node, row, view, t, mode, open: controlOpen, onToggle })} />
-          : renderTurnControl(row, fold));
+            ? renderTurnControl(row, fold, empty)
+            : renderer({ node, row, view, t, mode, open: controlOpen, onToggle, empty })} />
+          : renderTurnControl(row, fold, empty));
         continue;
       }
       const nodeKey = rowNodeKey.get(row.id);
       elements.push(nodeKey !== undefined && conversation !== undefined
         ? <NodeSeat key={row.id} store={conversation.nodes} nodeKey={nodeKey} render={(node) => renderNode(node, row)} />
         : <ChatRowView key={row.id} row={row} view={view} t={t} mode={mode} />);
+    }
+    /* 进行中的轮次在末尾补一行计时；status 一旦不再是 running 就整行消失。 */
+    const openTurn = [...folds].reverse().find((fold) => isTurnOpen(foldState, fold.key, fold.closed));
+    if (view.status === 'running' && openTurn !== undefined) {
+      elements.push(<ChatRunningRow key="chat-running" t={t} turn={openTurn.turn} startTime={openTurn.control.time} />);
     }
     return elements;
   };
@@ -595,6 +765,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   const legacyGroups = groupRows(visible, mode);
   return (
     <div className="dsh-invest-executor-session-chat-shell">
+    <span className="dsh-invest-executor-session-sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</span>
     <section
       ref={scroll}
       className="dsh-invest-executor-session-pane dsh-invest-executor-session-chat"

@@ -8,7 +8,7 @@ import {
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { LOCAL_TRANSLATE, type Translate } from './i18n.ts';
 import { CORE_SESSION_TABS, SESSION_VIEW_PANEL_ID, sessionTabDomId, type SessionTabEntry } from './session-tabs.ts';
-import type { ChatMode, SessionView } from './state.ts';
+import type { ChatMode, CollapseTiming, SessionView } from './state.ts';
 
 const MODES: readonly { readonly mode: ChatMode; readonly label: string; readonly detail: string }[] = [
   { mode: 'detailed', label: 'executor.chatMode.detailed', detail: 'executor.chatMode.detailedDetail' },
@@ -16,10 +16,16 @@ const MODES: readonly { readonly mode: ChatMode; readonly label: string; readonl
   { mode: 'compact', label: 'executor.chatMode.compact', detail: 'executor.chatMode.compactDetail' },
 ];
 
+const COLLAPSE_TIMINGS: readonly { readonly timing: CollapseTiming; readonly label: string }[] = [
+  { timing: 'completion', label: 'executor.tab.collapse.completion' },
+  { timing: 'next-input', label: 'executor.tab.collapse.nextInput' },
+];
+
 export interface ViewTabsProps {
   readonly t?: Translate;
   readonly active: SessionView;
   readonly chatMode: ChatMode;
+  readonly collapseTiming?: CollapseTiming;
   /**
    * 要画的页签；缺省只画内建五页。
    *
@@ -29,13 +35,14 @@ export interface ViewTabsProps {
   readonly tabs?: readonly SessionTabEntry[];
   onView(view: SessionView): void;
   onChatMode(mode: ChatMode): void;
+  onCollapseTiming?(timing: CollapseTiming): void;
   /** More 菜单底部的插件导航；缺席时只保留菜单行，不假装能跳。 */
   onBrowsePlugins?(): void;
   /** More 菜单底部的创建入口；缺席时只保留菜单行，不假装能建。 */
   onCreatePlugin?(): void;
 }
 
-export function ViewTabs({ t = LOCAL_TRANSLATE, active, chatMode, tabs, onView, onChatMode, onBrowsePlugins, onCreatePlugin }: ViewTabsProps): ReactElement {
+export function ViewTabs({ t = LOCAL_TRANSLATE, active, chatMode, collapseTiming = 'completion', tabs, onView, onChatMode, onCollapseTiming, onBrowsePlugins, onCreatePlugin }: ViewTabsProps): ReactElement {
   /*
    * 内建页签的 label 是字典 key；插件页签的 label 由 provider 自己给，已经是文案。
    * 用「有没有正文组件」区分，而不是猜 key 前缀：撤销中的插件页签也不会被翻译。
@@ -128,6 +135,23 @@ export function ViewTabs({ t = LOCAL_TRANSLATE, active, chatMode, tabs, onView, 
                         <b>{t(mode.label)}</b>
                         <small>{t(mode.detail)}</small>
                       </span>
+                      <span className="dsh-invest-executor-session-mode-check" aria-hidden="true">✓</span>
+                    </button>
+                  ))}
+                  <div className="dsh-invest-executor-session-menu-title">
+                    <span>{t('executor.tab.collapse.title')}</span>
+                  </div>
+                  {onCollapseTiming === undefined ? null : COLLAPSE_TIMINGS.map((entry) => (
+                    <button
+                      key={entry.timing}
+                      className="dsh-invest-executor-session-mode-option"
+                      type="button"
+                      data-chat-collapse-option={entry.timing}
+                      aria-checked={collapseTiming === entry.timing}
+                      role="menuitemradio"
+                      onClick={() => { onCollapseTiming(entry.timing); setModeOpen(false); }}
+                    >
+                      <span className="dsh-invest-executor-session-mode-copy"><b>{t(entry.label)}</b></span>
                       <span className="dsh-invest-executor-session-mode-check" aria-hidden="true">✓</span>
                     </button>
                   ))}

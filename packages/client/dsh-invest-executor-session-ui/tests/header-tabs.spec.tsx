@@ -40,6 +40,18 @@ it('renders five tabs without counts and keeps the chat text separate from the c
   expect(onCreatePlugin).toHaveBeenCalledTimes(1);
 });
 
+it('offers the collapse timing next to the density modes', async () => {
+  const onCollapseTiming = vi.fn();
+  const view = mount(<ViewTabs active="chat" chatMode="balanced" collapseTiming="next-input" onView={() => {}} onChatMode={() => {}} onCollapseTiming={onCollapseTiming} />);
+  await flush(() => { (view.query('[data-chat-mode-trigger]') as HTMLButtonElement).click(); });
+  expect(view.queryAll('[data-chat-collapse-option]')).toHaveLength(2);
+  expect(view.query('[data-chat-collapse-option="next-input"]')!.getAttribute('aria-checked')).toBe('true');
+  expect(view.query('[data-chat-collapse-option="completion"]')!.getAttribute('aria-checked')).toBe('false');
+  await flush(() => { (view.query('[data-chat-collapse-option="completion"]') as HTMLButtonElement).click(); });
+  expect(onCollapseTiming).toHaveBeenCalledWith('completion');
+  view.unmount();
+});
+
 it('copies a digest and downloads the current view', async () => {
   const writeText = vi.fn(async (_text: string) => {});
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });

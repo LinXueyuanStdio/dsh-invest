@@ -1,6 +1,8 @@
 import type { ExecutorView } from 'dsh-invest-executor-api';
 
 export type ChatMode = 'detailed' | 'balanced' | 'compact';
+/** 完成轮次何时回到折叠形态。 */
+export type CollapseTiming = 'completion' | 'next-input';
 /** 内建页签的 id；插件注入的页签用自己的命名空间 id。 */
 export type BuiltinSessionView = 'chat' | 'trajectory' | 'trade' | 'history' | 'fills';
 /**
@@ -24,6 +26,7 @@ export interface SessionUiState {
   readonly dockTab: DockTab;
   readonly activeView: SessionView;
   readonly chatMode: ChatMode;
+  readonly collapseTiming: CollapseTiming;
   readonly pendingApproval: boolean;
   readonly pendingApprovalIds: readonly string[];
   readonly decidedApprovalIds: readonly string[];
@@ -46,6 +49,7 @@ export type SessionUiAction =
   | { readonly type: 'select-all-executors' }
   | { readonly type: 'clear-all-executors' }
   | { readonly type: 'set-chat-mode'; readonly mode: ChatMode }
+  | { readonly type: 'set-collapse-timing'; readonly timing: CollapseTiming }
   | { readonly type: 'approval-pending'; readonly actionId: string }
   | { readonly type: 'approval-decided'; readonly actionId: string }
   | { readonly type: 'order-submitted' };
@@ -54,6 +58,9 @@ export interface CreateSessionUiStateOptions {
   readonly executorIds: readonly string[];
   readonly accountIds?: readonly string[];
   readonly pendingApprovalIds?: readonly string[];
+  /** 显示偏好的初值来自核心半的 localStorage；缺省用默认值。 */
+  readonly chatMode?: ChatMode;
+  readonly collapseTiming?: CollapseTiming;
 }
 
 export function createSessionUiState(options: CreateSessionUiStateOptions): SessionUiState {
@@ -66,7 +73,8 @@ export function createSessionUiState(options: CreateSessionUiStateOptions): Sess
     collapsed: pendingApprovalIds.length === 0,
     dockTab: 'order',
     activeView: 'chat',
-    chatMode: 'balanced',
+    chatMode: options.chatMode ?? 'balanced',
+    collapseTiming: options.collapseTiming ?? 'completion',
     pendingApproval: pendingApprovalIds.length > 0,
     pendingApprovalIds: [...pendingApprovalIds],
     decidedApprovalIds: [],
@@ -109,7 +117,8 @@ export function reduceSessionUi(state: SessionUiState, action: SessionUiAction):
         : state;
     case 'select-all-executors': return { ...state, selectedExecutorIds: [...state.executorIds], selectionCleared: false };
     case 'clear-all-executors': return { ...state, selectedExecutorIds: [state.executorIds[0]!], selectionCleared: true };
-    case 'set-chat-mode': return { ...state, chatMode: action.mode };
+    case 'set-chat-mode': return state.chatMode === action.mode ? state : { ...state, chatMode: action.mode };
+    case 'set-collapse-timing': return state.collapseTiming === action.timing ? state : { ...state, collapseTiming: action.timing };
     case 'approval-pending': {
       if (state.decidedApprovalIds.includes(action.actionId)) return state;
       if (state.pendingApprovalIds.includes(action.actionId)) return state;
