@@ -1,19 +1,31 @@
-import { open, stat, truncate, unlink } from 'node:fs/promises';
-import { parseExecutorSessionHeader, type ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
+import { open, readFile, readdir, stat, truncate, unlink } from 'node:fs/promises';
+import { join } from 'node:path';
+import {
+  parseExecutorEvent,
+  parseExecutorSessionHeader,
+  type ExecutorEvent,
+  type ExecutorSessionHeader,
+} from 'dsh-invest-executor-session-format';
 import {
   PersistenceError,
   type ExecutorSessionPersistence,
+  type ExecutorSessionSummary,
   type ExecutorSessionWriter,
 } from 'dsh-invest-executor-session-persistence';
 import { acquireSessionLock, type SessionLock } from './lock.ts';
-import { listGenerations, projectDirectory, sessionDirectory, sessionFile, SessionPathError } from './paths.ts';
-import { listSessionSummaries, readSessionLog, type LoadedSession, type SessionSummaryCacheEntry } from './reader.ts';
-import type { WarningSink } from './types.ts';
+import { projectDirectory, sessionDirectory, sessionFile, SessionPathError } from './paths.ts';
+import type { ExecutorSessionWarning, WarningSink } from './types.ts';
 
 export interface JsonlExecutorSessionPersistenceOptions {
   root: string;
   project: string | null;
   onWarning?: WarningSink;
+}
+
+interface LoadedSession {
+  readonly header: ExecutorSessionHeader;
+  readonly events: readonly ExecutorEvent[];
+  readonly validBytes: number;
 }
 
 function io(detail: string, cause?: unknown): PersistenceError {
@@ -35,53 +47,114 @@ function queueRunner(): <T>(work: () => Promise<T>) => Promise<T> {
   };
 }
 
-/** 纯 JSONL backend：header 第一行，之后每行一条事件。 */
+/**
+ * 读一份 JSONL：header 必须是第一行，之后每行一条事件。
+ *
+ * 只容忍**最后一行**没有换行（进程在写一行的中途被杀）；中间坏行、空行、seq 断裂
+ * 都拒绝打开。裁剪发生在 `open` 里抢到写锁之后，读路径只报告字节位置。
+ */
+async function readSession(
+  file: string,
+  options: { onWarning?: WarningSink } = {},
+): Promise<LoadedSession> {
+  let text: string;
+  try {
+    text = await readFile(file, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new PersistenceError('not-found', file);
+    throw io(`cannot read ${file}`, error);
+  }
+  if (text === '') throw io(`session file ${file} is empty`);
+  const endsWithNewline = text.endsWith('\n');
+  const rawLines = endsWithNewline ? text.slice(0, -1).split('\n') : text.split('\n');
+  const headerLine = rawLines[0];
+  if (headerLine === undefined || headerLine === '') throw io(`session file ${file} has no header`);
+
+  let lines = rawLines.slice(1);
+  let validBytes = Buffer.byteLength(text);
+  if (!endsWithNewline) {
+    if (rawLines.length === 1) throw io(`session file ${file} has a torn header`);
+    lines = rawLines.slice(1, -1);
+    validBytes = Buffer.byteLength(text.slice(0, text.lastIndexOf('\n') + 1));
+    options.onWarning?.({ code: 'torn-tail', file });
+  }
+
+  let header: ExecutorSessionHeader;
+  try {
+    header = parseExecutorSessionHeader(JSON.parse(headerLine) as unknown);
+  } catch (error) {
+    throw io(`invalid header at ${file}`, error);
+  }
+  const events: ExecutorEvent[] = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (line === undefined || line === '') throw io(`empty event line at ${file}:${String(index + 2)}`);
+    try {
+      events.push(parseExecutorEvent(JSON.parse(line) as unknown));
+    } catch (error) {
+      throw io(`invalid event at ${file}:${String(index + 2)}`, error);
+    }
+  }
+  for (let index = 0; index < events.length; index += 1) {
+    if (events[index]!.seq !== index + 1) throw io(`invalid event sequence in ${file}`);
+  }
+  return { header, events, validBytes };
+}
+
+/** 只读扫描 project 目录；未实体化的目录跳过，坏会话只报诊断。 */
+async function listSummaries(
+  directory: string,
+  options: { onWarning?: WarningSink } = {},
+): Promise<readonly ExecutorSessionSummary[]> {
+  let entries;
+  try {
+    entries = await readdir(directory, { withFileTypes: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw io(`cannot read ${directory}`, error);
+  }
+  const summaries: ExecutorSessionSummary[] = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const session = join(directory, entry.name);
+    try {
+      const file = sessionFile(session);
+      if (!(await stat(file).then(() => true, () => false))) continue;
+      const loaded = await readSession(file, options);
+      summaries.push({
+        sessionId: loaded.header.sessionId,
+        createdAt: loaded.header.createdAt,
+        lastSeq: loaded.events.at(-1)?.seq ?? 0,
+      });
+    } catch (error) {
+      options.onWarning?.({
+        code: 'unreadable-session',
+        file: session,
+        detail: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  return summaries.sort((left, right) => left.createdAt - right.createdAt || left.sessionId.localeCompare(right.sessionId));
+}
+
+/** JSONL backend：header 第一行，之后每行一条事件；单写者由目录锁保证。 */
 export function createJsonlExecutorSessionPersistence(
   options: JsonlExecutorSessionPersistenceOptions,
 ): ExecutorSessionPersistence {
   const { root, project } = options;
-  /**
-   * 列表摘要缓存：按最新一代 JSONL 的 stat 身份复用。
-   *
-   * 上层（策略页）每 5 秒拉一次列表，没有它就会每 5 秒把每条会话的整份日志重读
-   * 一遍。缓存只活在本实例；追加会让 size/mtime 变化，自然失效。
-   */
-  const summaryCache = new Map<string, SessionSummaryCacheEntry>();
-  /**
-   * 整份日志的读缓存：`inspect`/列表会反复读同一条会话的 events + header。
-   * 文件身份（路径 + mtime + size）不变就复用解析结果；追加或换代自然失效。
-   */
-  const readCache = new Map<string, { file: string; mtimeMs: number; size: number; loaded: LoadedSession }>();
 
-  function directoryOf(id: string): string {
-    return sessionDirectory(root, project, id);
+  function directoryOf(sessionId: string): string {
+    return sessionDirectory(root, project, sessionId);
   }
 
-  async function highestGeneration(directory: string): Promise<number | undefined> {
-    const generations = await listGenerations(directory);
-    return generations.at(-1);
-  }
-
-  /** 读一份日志，按文件身份复用解析结果。 */
-  async function loadCached(id: string): Promise<LoadedSession> {
-    const directory = directoryOf(id);
-    const generation = await highestGeneration(directory);
-    if (generation === undefined) throw new PersistenceError('not-found', id);
-    const file = sessionFile(directory, generation);
-    const info = await stat(file);
-    const cached = readCache.get(id);
-    if (cached !== undefined && cached.file === file && cached.mtimeMs === info.mtimeMs && cached.size === info.size) {
-      return cached.loaded;
-    }
-    const loaded = await readSessionLog(file, options);
-    readCache.set(id, { file, mtimeMs: info.mtimeMs, size: info.size, loaded });
-    return loaded;
+  async function loadSession(sessionId: string): Promise<LoadedSession> {
+    const directory = directoryOf(sessionId);
+    return readSession(sessionFile(directory), options);
   }
 
   function makeWriter(
     header: ExecutorSessionHeader,
     directory: string,
-    generation: number,
     lastSeq: number,
     materialized: boolean,
     lock: SessionLock,
@@ -90,7 +163,7 @@ export function createJsonlExecutorSessionPersistence(
     let isMaterialized = materialized;
     let tail = lastSeq;
     const enqueue = queueRunner();
-    const file = sessionFile(directory, generation);
+    const file = sessionFile(directory);
 
     async function writeHeaderOnly(): Promise<void> {
       const handle = await open(file, 'a');
@@ -103,19 +176,21 @@ export function createJsonlExecutorSessionPersistence(
     }
 
     return {
-      executorSessionId: header.executorSessionId,
+      sessionId: header.sessionId,
       header,
       async append(events) {
-        if (closed) throw new PersistenceError('closed', header.executorSessionId);
+        if (closed) throw new PersistenceError('closed', header.sessionId);
         if (events.length === 0) return;
         return enqueue(async () => {
-          if (closed) throw new PersistenceError('closed', header.executorSessionId);
+          if (closed) throw new PersistenceError('closed', header.sessionId);
           let expected = tail + 1;
+          const parsed: ExecutorEvent[] = [];
           for (const event of events) {
             if (event.seq !== expected) {
               throw new PersistenceError('duplicate', `expected seq ${String(expected)}`);
             }
             expected += 1;
+            parsed.push(parseExecutorEvent(event));
           }
           let sizeBefore = 0;
           try {
@@ -127,7 +202,7 @@ export function createJsonlExecutorSessionPersistence(
           try {
             handle = await open(file, 'a');
             if (sizeBefore === 0) await handle.writeFile(`${JSON.stringify(header)}\n`);
-            for (const event of events) await handle.writeFile(`${JSON.stringify(event)}\n`);
+            for (const event of parsed) await handle.writeFile(`${JSON.stringify(event)}\n`);
             await handle.sync();
           } catch (error) {
             if (handle !== undefined) await handle.close().catch(() => undefined);
@@ -137,13 +212,13 @@ export function createJsonlExecutorSessionPersistence(
           }
           await handle.close();
           isMaterialized = true;
-          tail = events.at(-1)!.seq;
+          tail = parsed.at(-1)!.seq;
         });
       },
       async flush() {
-        if (closed) throw new PersistenceError('closed', header.executorSessionId);
+        if (closed) throw new PersistenceError('closed', header.sessionId);
         return enqueue(async () => {
-          if (closed) throw new PersistenceError('closed', header.executorSessionId);
+          if (closed) throw new PersistenceError('closed', header.sessionId);
           try {
             if (isMaterialized) {
               const handle = await open(file, 'a');
@@ -180,37 +255,33 @@ export function createJsonlExecutorSessionPersistence(
       const parsed = parseExecutorSessionHeader(header);
       let directory: string;
       try {
-        directory = directoryOf(parsed.executorSessionId);
+        directory = directoryOf(parsed.sessionId);
       } catch (error) {
         throw asIo(error);
       }
-      try {
-        if ((await listGenerations(directory)).length > 0) throw new PersistenceError('duplicate', parsed.executorSessionId);
-      } catch (error) {
-        throw asIo(error);
-      }
+      const exists = await stat(sessionFile(directory)).then(() => true, () => false);
+      if (exists) throw new PersistenceError('duplicate', parsed.sessionId);
       let lock: SessionLock;
       try {
         lock = await acquireSessionLock(directory);
       } catch (error) {
         throw asIo(error);
       }
-      return makeWriter(parsed, directory, 1, 0, false, lock);
+      return makeWriter(parsed, directory, 0, false, lock);
     },
-    async open(id) {
+    async open(sessionId) {
       let directory: string;
-      let generation: number;
       let file: string;
-      let loaded;
+      let loaded: LoadedSession;
       try {
-        directory = directoryOf(id);
-        const highest = await highestGeneration(directory);
-        if (highest === undefined) throw new PersistenceError('not-found', id);
-        generation = highest;
-        file = sessionFile(directory, generation);
-        loaded = await readSessionLog(file, options);
+        directory = directoryOf(sessionId);
+        file = sessionFile(directory);
+        loaded = await readSession(file, options);
       } catch (error) {
         throw asIo(error);
+      }
+      if (loaded.header.sessionId !== sessionId) {
+        throw new PersistenceError('io', `session header does not match ${sessionId}`);
       }
       let lock: SessionLock;
       try {
@@ -225,28 +296,27 @@ export function createJsonlExecutorSessionPersistence(
         await lock.release().catch(() => undefined);
         throw asIo(error);
       }
-      return makeWriter(loaded.header, directory, generation, loaded.events.at(-1)?.seq ?? 0, true, lock);
+      return makeWriter(loaded.header, directory, loaded.events.at(-1)?.seq ?? 0, true, lock);
     },
     async list() {
       try {
-        return await listSessionSummaries(projectDirectory(root, project), {
+        return await listSummaries(projectDirectory(root, project), {
           ...(options.onWarning === undefined ? {} : { onWarning: options.onWarning }),
-          cache: summaryCache,
         });
       } catch (error) {
         throw asIo(error);
       }
     },
-    async read(id) {
+    async read(sessionId) {
       try {
-        return structuredClone((await loadCached(id)).events);
+        return structuredClone((await loadSession(sessionId)).events);
       } catch (error) {
         throw asIo(error);
       }
     },
-    async readHeader(id) {
+    async readHeader(sessionId) {
       try {
-        return structuredClone((await loadCached(id)).header);
+        return structuredClone((await loadSession(sessionId)).header);
       } catch (error) {
         throw asIo(error);
       }

@@ -1,8 +1,10 @@
+import type { RestoredInboxItem } from '../../src/contract.ts';
+import { expect } from 'vitest';
+import { assertExecutorEvent } from 'dsh-invest-executor-session-format';
 import type {
   ActionCall, ActionDescriptor, Executor, ExecutorAccount, ExecutorReceipt,
   InboxItem, PendingExecutorEvent,
 } from '../../src/contract.ts';
-import type { InboxItem as ProjectedInboxItem } from 'dsh-invest-executor-session-projection';
 import { createExecutorWorker } from '../../src/executor-inbox.ts';
 
 export function account(accountId: string, mode: 'paper' | 'live' = 'paper'): ExecutorAccount {
@@ -28,8 +30,22 @@ export function item(actionId: string, target: ActionCall['target'], overrides: 
   };
 }
 
-export function projected(actionId: string, target: ActionCall['target'], overrides: Partial<ProjectedInboxItem> = {}): ProjectedInboxItem {
+export function projected(actionId: string, target: ActionCall['target'], overrides: Partial<RestoredInboxItem> = {}): RestoredInboxItem {
   return { actionId, name: 'order.place', target, actor: 'human', admission: 'next-step', args: {}, status: 'pending', seq: 1, time: 1, ...overrides };
+}
+
+/** 给 pending 事件补上信封的 seq/at，才能过 v2 格式校验。 */
+export function stamped(
+  events: readonly PendingExecutorEvent[],
+): Array<PendingExecutorEvent & { readonly seq: number; readonly at: number }> {
+  return events.map((event, index) => ({ ...event, seq: index + 1, at: 100 + index }));
+}
+
+/** compose 写出的每条事件都必须能过 v2 的 payload guard。 */
+export function expectValid(events: readonly PendingExecutorEvent[]): void {
+  for (const event of stamped(events)) {
+    expect(() => { assertExecutorEvent(event); }).not.toThrow();
+  }
 }
 
 export interface FakeExecutor extends Executor {
@@ -42,7 +58,7 @@ export interface FakeExecutor extends Executor {
 export function fakeExecutor(executorId: string, accountValue: ExecutorAccount, options: {
   pluginId?: string; kind?: string; actions?: readonly ActionDescriptor[];
   append?: (event: PendingExecutorEvent) => Promise<void>;
-  receipt?: ExecutorReceipt; fail?: Error; restore?: readonly ProjectedInboxItem[]; now?: () => number;
+  receipt?: ExecutorReceipt; fail?: Error; restore?: readonly RestoredInboxItem[]; now?: () => number;
 } = {}): FakeExecutor {
   const calls: ActionCall[] = [];
   const state = { receipt: options.receipt, fail: options.fail, closed: 0 };

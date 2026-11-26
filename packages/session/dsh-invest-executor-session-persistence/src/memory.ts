@@ -1,10 +1,10 @@
 import type { ExecutorEvent, ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
 import {
-  PersistenceError,
   type ExecutorSessionPersistence,
   type ExecutorSessionSummary,
   type ExecutorSessionWriter,
 } from './contract.ts';
+import { PersistenceError } from './errors.ts';
 
 interface StoredSession {
   header: ExecutorSessionHeader;
@@ -25,7 +25,7 @@ export function createMemoryExecutorSessionPersistence(): ExecutorSessionPersist
   function makeWriter(id: string, stored: StoredSession): ExecutorSessionWriter {
     let closed = false;
     return {
-      executorSessionId: id,
+      sessionId: id,
       header: stored.header,
       async append(events) {
         if (closed) throw new PersistenceError('closed', id);
@@ -53,16 +53,16 @@ export function createMemoryExecutorSessionPersistence(): ExecutorSessionPersist
 
   return {
     async create(header) {
-      if (sessions.has(header.executorSessionId)) {
-        throw new PersistenceError('duplicate', header.executorSessionId);
+      if (sessions.has(header.sessionId)) {
+        throw new PersistenceError('duplicate', header.sessionId);
       }
       const stored: StoredSession = {
         header: structuredClone(header),
         events: [],
         writerOpen: true,
       };
-      sessions.set(header.executorSessionId, stored);
-      return makeWriter(header.executorSessionId, stored);
+      sessions.set(header.sessionId, stored);
+      return makeWriter(header.sessionId, stored);
     },
     async open(id) {
       const stored = get(id);
@@ -72,12 +72,12 @@ export function createMemoryExecutorSessionPersistence(): ExecutorSessionPersist
     },
     async list() {
       return [...sessions.entries()]
-        .map(([executorSessionId, stored]): ExecutorSessionSummary => ({
-          executorSessionId,
+        .map(([sessionId, stored]): ExecutorSessionSummary => ({
+          sessionId,
           createdAt: stored.header.createdAt,
           lastSeq: stored.events.at(-1)?.seq ?? 0,
         }))
-        .sort((left, right) => left.createdAt - right.createdAt || left.executorSessionId.localeCompare(right.executorSessionId));
+        .sort((left, right) => left.createdAt - right.createdAt || left.sessionId.localeCompare(right.sessionId));
     },
     async read(id) {
       return structuredClone(get(id).events);

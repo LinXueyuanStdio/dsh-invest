@@ -1,10 +1,12 @@
-import { describeExecutorSessionPersistenceContract } from '../src/testing.ts';
 import { createMemoryExecutorSessionPersistence } from '../src/memory.ts';
+import { describeExecutorSessionPersistenceContract } from '../src/testing.ts';
 
 describeExecutorSessionPersistenceContract({
   label: 'memory',
-  setup: async () => ({
-    persistence: createMemoryExecutorSessionPersistence(),
-    dispose: async () => {},
-  }),
+  async setup() {
+    return {
+      persistence: createMemoryExecutorSessionPersistence(),
+      dispose: async () => {},
+    };
+  },
 });

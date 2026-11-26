@@ -1,6 +1,24 @@
-import type { ClockSchedule, ExecutorClockCoalesced, ExecutorClockTick } from 'dsh-invest-executor-session-format';
+import type { ClockSchedule } from 'dsh-invest-executor-session-format';
 import { ClockError } from './errors.ts';
 import { MAX_TIMER_DELAY_MS, resolveSchedule, type ResolvedSchedule } from './schedule.ts';
+
+export type ClockTickCause = 'schedule' | 'bar' | 'restart' | 'manual';
+
+export interface ExecutorClockTick {
+  readonly at: number;
+  readonly scheduledAt: number;
+  readonly cause: ClockTickCause;
+  readonly coalescedCount: number;
+  readonly barCount: number;
+}
+
+export interface ExecutorClockCoalesced {
+  readonly at: number;
+  readonly scheduledAt: number;
+  /** manual 也会折叠：人在 turn 里点下单不该被丢，只该合并成一次 pending。 */
+  readonly cause: 'schedule' | 'bar' | 'manual';
+  readonly pendingCount: number;
+}
 
 export interface ClockTimers {
   setTimer(run: () => void, delayMs: number): unknown;

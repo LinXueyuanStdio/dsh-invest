@@ -1,9 +1,8 @@
 import { expect, it } from 'vitest';
-import { projectInbox } from 'dsh-invest-executor-session-projection';
 import { actionCallOf, createComposeExecutor } from '../src/compose.ts';
 import type { ActionCall, PendingExecutorEvent } from '../src/contract.ts';
 import { createSubscriptionActions, type SubscriptionPort } from '../src/subscriptions.ts';
-import { account, call, fakeExecutor } from './helpers/fixtures.ts';
+import { account, call, expectValid, fakeExecutor } from './helpers/fixtures.ts';
 
 const EXEC = 'paper:binance:usdm';
 const E1 = { kind: 'executor', executorId: EXEC, accountId: 'a1' } as const;
@@ -117,32 +116,36 @@ it('preserves the ComposeError code when runOwn catches a refusing unsubscribe',
   const appended: PendingExecutorEvent[] = [];
   const { port } = fakePort({ close: async () => false });
   const compose = build(port, appended);
-  const call = agentCall({ actionId: 'u1', name: 'unsubscribe', args: { subscriptionId: 'sub_9' } });
-  await compose.submit(call);
+  const request = agentCall({ actionId: 'u1', name: 'unsubscribe', args: { subscriptionId: 'sub_9' } });
+  await compose.submit(request);
   compose.claim('next-step');
 
-  const result = await compose.runOwn(call);
+  const result = await compose.runOwn(request);
   expect(result).toMatchObject({ status: 'rejected', data: { code: 'unknown-subscription' } });
   expect((result.data as { error: string }).error).toContain('unknown-subscription');
   expect(appended.at(-1)).toMatchObject({
+    v: 2,
     type: 'action/result',
     data: { actionId: 'u1', status: 'rejected', data: { code: 'unknown-subscription' } },
   });
+  expectValid(appended);
 });
 
-it('preserves agentSessionId through compose submit, the inbox item, actionCallOf and action/rejected', async () => {
+it('preserves agentSessionId through compose submit, the inbox item and actionCallOf', async () => {
   const appended: PendingExecutorEvent[] = [];
   const { port } = fakePort();
   const compose = build(port, appended);
 
   await compose.submit(agentCall({ actionId: 'a1' }));
-  expect(appended[0]).toMatchObject({ type: 'action/call', data: { actionId: 'a1', name: 'subscribe', agentSessionId: 's1' } });
+  expect(appended[0]).toMatchObject({ v: 2, type: 'action/call', data: { actionId: 'a1', name: 'subscribe', agentSessionId: 's1' } });
   const item = compose.inbox()[0]!;
   expect(item).toMatchObject({ actionId: 'a1', agentSessionId: 's1' });
   expect(actionCallOf(item)).toMatchObject({ actionId: 'a1', agentSessionId: 's1' });
 
+  // v2 的 action/rejected 只有 {actionId, reason}，agentSessionId 不落在拒绝载荷里。
   await expect(compose.submit(agentCall({ actionId: 'a2', name: 'unknown' }))).rejects.toMatchObject({ code: 'unknown-action' });
-  expect(appended.at(-1)).toMatchObject({ type: 'action/rejected', data: { actionId: 'a2', agentSessionId: 's1' } });
+  expect(appended.at(-1)).toEqual({ v: 2, type: 'action/rejected', data: { actionId: 'a2', reason: 'unknown-action' } });
+  expectValid(appended);
 });
 
 it('carries agentSessionId into an executor-owned action and its execute call', async () => {
@@ -159,26 +162,12 @@ it('carries agentSessionId into an executor-owned action and its execute call', 
     actionId: 'o1', name: 'order.place', target: E1,
     args: { symbol: 'BTCUSDT', side: 'buy', qty: '0.02' },
   }));
-  expect(appended[0]).toMatchObject({ type: 'action/call', data: { actionId: 'o1', target: E1, agentSessionId: 's1' } });
+  expect(appended[0]).toMatchObject({ v: 2, type: 'action/call', data: { actionId: 'o1', target: E1, agentSessionId: 's1' } });
   expect(actionCallOf(executor.inbox()[0]!)).toMatchObject({ actionId: 'o1', name: 'order.place', agentSessionId: 's1' });
 
   await executor.pumpOne();
   expect(executor.calls[0]).toMatchObject({ actionId: 'o1', name: 'order.place', agentSessionId: 's1' });
-});
-
-it('projects agentSessionId through action/call and action/rejected', () => {
-  const state = projectInbox([
-    {
-      seq: 1, time: 10, type: 'action/call',
-      data: { actionId: 'a1', name: 'subscribe', actor: 'agent', admission: 'next-step', target: { kind: 'compose' }, args: {}, agentSessionId: 's1' },
-    },
-    {
-      seq: 2, time: 11, type: 'action/rejected',
-      data: { actionId: 'a2', name: 'subscribe', actor: 'agent', admission: 'next-step', target: { kind: 'compose' }, args: {}, reason: 'agent-unbound', agentSessionId: 's2' },
-    },
-  ]);
-  expect(state.items.find((item) => item.actionId === 'a1')).toMatchObject({ agentSessionId: 's1' });
-  expect(state.items.find((item) => item.actionId === 'a2')).toMatchObject({ agentSessionId: 's2', result: 'rejected' });
+  expectValid(appended);
 });
 
 it('lists subscribe and unsubscribe alongside the executor order actions', () => {

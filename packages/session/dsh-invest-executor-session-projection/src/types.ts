@@ -1,181 +1,167 @@
-import type { ActionTarget, ClockSchedule, ClockTickCause } from 'dsh-invest-executor-session-format';
+/**
+ * v2 投影的派生视图类型。
+ *
+ * 这里不复制 v2 事件载荷的形状，只保留读侧真的会用到的字段：事件省略的可选字段
+ * 在投影里也保持可选，跨事件的合并规则属于 `snapshot.ts`。状态类型直接复用
+ * `dsh-invest-executor-session` 的 v2 状态机，避免两套取值漂移。
+ *
+ * @module dsh-invest-executor-session-projection/v2/types
+ */
 
-export type { ActionTarget, ClockSchedule, ClockTickCause };
+import type { ExecutorSessionState } from 'dsh-invest-executor-session';
 
-export type InboxStatus = 'pending' | 'claimed' | 'settled';
-export type InboxResult = 'accepted' | 'rejected' | 'unknown';
-export type InboxActor = 'human' | 'agent' | 'loop' | 'automation';
-export type InboxAdmission = 'immediate' | 'next-step' | 'next-turn' | 'inject';
+export type { ExecutorSessionState };
 
-export interface InboxItem {
+export type OrderStatus =
+  | 'intent'
+  | 'ack'
+  | 'partial'
+  | 'filled'
+  | 'canceled'
+  | 'rejected'
+  | 'unknown'
+  | 'adopted';
+
+export type Mode = 'paper' | 'live' | 'testnet' | 'backtest';
+export type OrderKind = 'standard' | 'protective';
+export type OrderSide = 'buy' | 'sell';
+export type OrderType = 'market' | 'limit';
+export type OrderSource = 'session' | 'external' | 'reconciled';
+
+export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn';
+export type ApprovalDecider = 'policy' | 'human' | 'timeout';
+export type ReconcileDecision = 'adopt' | 'ignore' | 'halt' | 'escalate';
+export type ReconcileStatus = 'drift' | 'resolved';
+export type InjectStatus = 'prepared' | 'sent' | 'delivered' | 'failed';
+
+/** 订阅由 `action/call subscribe` 开、accepted result 落成 open；没有独立事件。 */
+export interface Subscription {
   readonly actionId: string;
-  readonly name: string;
-  readonly target: ActionTarget;
-  readonly actor: InboxActor;
-  readonly admission: InboxAdmission;
-  readonly args: unknown;
-  readonly rationale?: string;
-  readonly agentSessionId?: string;
-  readonly status: InboxStatus;
-  readonly result?: InboxResult;
-  readonly seq: number;
-  readonly time: number;
-}
-
-export interface InboxProjectionState {
-  readonly items: readonly InboxItem[];
-  readonly byExecutor: Readonly<Record<string, readonly InboxItem[]>>;
-  readonly compose: readonly InboxItem[];
-}
-
-export type ClockStatus = 'idle' | 'running' | 'stopped';
-
-export interface ClockProjectionState {
-  readonly status: ClockStatus;
-  readonly schedule: ClockSchedule | null;
-  readonly nextAt: number | null;
-  readonly lastTickAt: number | null;
-  readonly lastCause: ClockTickCause | null;
-  readonly coalescedCount: number;
-  readonly barCount: number;
-  readonly asOfSeq: number;
-}
-
-export type OrderStatus = 'intent' | 'submitted' | 'ack' | 'partial' | 'filled' | 'canceled' | 'rejected' | 'expired' | 'unknown' | 'reconciled';
-
-export interface ReconcileDiff {
-  readonly field: string;
-  readonly local: string;
-  readonly external: string;
-}
-
-export interface OrderState {
-  readonly clientOrderId: string;
-  readonly executorId: string;
-  readonly accountId: string;
-  readonly mode: 'paper' | 'live' | 'testnet' | 'backtest';
-  readonly status: OrderStatus;
-  readonly qty: number;
-  readonly price: number;
-  readonly filledQty: number;
-  readonly instrument?: string;
-  readonly side?: 'buy' | 'sell';
-  readonly orderType?: 'market' | 'limit';
-  readonly reduceOnly?: boolean;
-  readonly leverage?: number;
-  readonly venueOrderId?: string;
-  readonly diff: readonly ReconcileDiff[];
-  readonly asOfSeq: number;
-}
-
-export interface FillState {
-  readonly fillId: string;
-  readonly clientOrderId: string;
-  readonly executorId: string;
-  readonly accountId: string;
-  readonly mode: 'paper' | 'live' | 'testnet' | 'backtest';
-  readonly instrument?: string;
-  readonly side?: 'buy' | 'sell';
-  readonly qty: number;
-  readonly price: number;
-  readonly fee: number;
-  readonly source: 'session' | 'external' | 'reconciled';
-  readonly asOfSeq: number;
-}
-
-export interface PositionState {
-  readonly executorId: string;
-  readonly accountId: string;
-  readonly mode: 'paper' | 'live' | 'testnet' | 'backtest';
-  readonly instrument: string;
-  readonly qty: number;
-  readonly avg: number;
-  readonly source: 'fill' | 'snapshot';
-  readonly asOfSeq: number;
-}
-
-export interface OrderIntent {
-  readonly instrument: string;
-  readonly side: 'buy' | 'sell';
-}
-
-export interface TradeProjectionState {
-  readonly intents: Readonly<Record<string, OrderIntent>>;
-  readonly orders: Readonly<Record<string, OrderState>>;
-  readonly fills: Readonly<Record<string, FillState>>;
-  readonly positions: Readonly<Record<string, PositionState>>;
-}
-
-export interface ApprovalState {
-  readonly actionId: string;
-  readonly target: ActionTarget;
-  readonly name: string;
-  readonly actor: InboxActor;
-  readonly admission: InboxAdmission;
-  readonly policy: string;
-  readonly deadline: number;
-  readonly status: 'pending' | 'decided';
-  readonly outcome?: 'approved' | 'rejected' | 'timeout';
-  readonly decidedBy?: string;
-  readonly decidedAt?: number;
-  readonly decisionSource?: 'human' | 'agent' | 'timeout' | 'policy';
-  readonly seq: number;
-}
-
-export interface ReconcileState {
-  readonly key: string;
-  readonly status: 'started' | 'drift' | 'assigned' | 'resolved' | 'finished' | 'failed';
-  readonly executorId: string;
-  readonly accountId: string;
-  readonly instrument?: string;
-  readonly diff: readonly ReconcileDiff[];
-  readonly source?: string;
-  readonly severity?: string;
-  readonly requiresAgent?: boolean;
-  readonly taskId?: string;
-  readonly resolvedBy?: string;
-  readonly asOfSeq: number;
-}
-
-export interface AccountState {
-  readonly executorId: string;
-  readonly accountId: string;
-  readonly mode: 'paper' | 'live' | 'testnet' | 'backtest';
-  readonly venue: string;
-  readonly currency: string;
-  readonly equity: number;
-  readonly cash: number;
-  readonly balances: Readonly<Record<string, number>>;
-  readonly asOfSeq: number;
-}
-
-export interface PortfolioSlice {
-  readonly executorId: string;
-  readonly accountId: string;
-  readonly mode: 'paper' | 'live' | 'testnet' | 'backtest';
-  readonly venue: string;
-  readonly currency: string;
-  readonly equity: number;
-  readonly cash: number;
-  readonly balances: Readonly<Record<string, number>>;
-  readonly openOrders: number;
-  readonly pendingApprovals: number;
-}
-
-export interface PortfolioState {
-  readonly asOfSeq: number;
-  readonly currency: string;
-  readonly equity: number;
-  readonly mixedCurrency: boolean;
-  readonly totals: Readonly<Record<string, number>>;
-  readonly slices: readonly PortfolioSlice[];
-}
-
-export interface SubscriptionState {
-  readonly subscriptionId: string;
+  /** accepted result 才带；pending 行没有。 */
+  readonly subscriptionId?: string;
   readonly agentSessionId: string;
   readonly kind: string;
   readonly key: unknown;
-  readonly openedAt: number;
+  readonly status: 'pending' | 'open' | 'closed';
+  readonly requestedAt: number;
+  readonly openedAt?: number;
   readonly closedAt?: number;
+  readonly asOfSeq: number;
+}
+
+export interface Approval {
+  readonly approvalId: string;
+  readonly actionId: string;
+  readonly policyId: string;
+  readonly dueAt: number;
+  readonly status: ApprovalStatus;
+  readonly outcome?: 'approved' | 'rejected';
+  /** decided 是枚举、withdrawn 是自由文本，两者都落在这里。 */
+  readonly by?: string;
+  readonly policyVersion?: number;
+  readonly reason?: string;
+  readonly requestedAt: number;
+  /** decided/withdrawn 事件的 at；还停在 pending 时没有。 */
+  readonly closedAt?: number;
+  readonly asOfSeq: number;
+}
+
+export interface Reconcile {
+  readonly driftId: string;
+  readonly status: ReconcileStatus;
+  readonly decision: ReconcileDecision;
+  readonly policyId: string;
+  readonly class?: string;
+  readonly field?: string;
+  readonly local?: unknown;
+  readonly venue?: unknown;
+  readonly instrument?: string;
+  readonly severity?: string;
+  readonly resolvedBy?: string;
+  readonly resultingSeqs?: readonly number[];
+  readonly outstanding?: boolean;
+  readonly asOfSeq: number;
+}
+
+/** order/* 八个状态共用一个形状：后到的事件只覆盖它自己带的字段。 */
+export interface Order {
+  readonly clientOrderId: string;
+  readonly status: OrderStatus;
+  readonly executorId?: string;
+  readonly accountId?: string;
+  readonly mode?: Mode;
+  readonly orderId?: string;
+  readonly venueOrderId?: string;
+  readonly qty?: number;
+  readonly price?: number;
+  readonly kind?: OrderKind;
+  readonly instrument?: string;
+  readonly side?: OrderSide;
+  readonly orderType?: OrderType;
+  readonly reduceOnly?: boolean;
+  readonly leverage?: number;
+  readonly filledQty?: number;
+  readonly source?: OrderSource;
+  readonly asOfSeq: number;
+}
+
+export interface Fill {
+  readonly fillId: string;
+  /** venue 单号；只有恰好等于某订单的 clientOrderId 时才归到那张订单。 */
+  readonly orderId: string;
+  readonly qty: number;
+  readonly price: number;
+  readonly source: OrderSource;
+  readonly fee?: number;
+  readonly executorId?: string;
+  readonly accountId?: string;
+  readonly mode?: Mode;
+  readonly asOfSeq: number;
+}
+
+/** book/snapshot 只认交易所原话；持仓/余额是不透明 JSON。 */
+export interface Book {
+  readonly executorId: string;
+  readonly accountId: string;
+  readonly source: 'venue';
+  readonly positions?: unknown;
+  readonly balances?: unknown;
+  readonly at?: number;
+  readonly asOfSeq: number;
+}
+
+export interface InjectSource {
+  readonly kind: string;
+  readonly key: string;
+  readonly at?: number;
+}
+
+export interface Inject {
+  readonly injectionId: string;
+  readonly subscriptionId: string;
+  readonly agentSessionId: string;
+  readonly source: InjectSource;
+  readonly messageId: string;
+  readonly digest: string;
+  readonly text: string;
+  readonly status: InjectStatus;
+  readonly agentSeq?: number;
+  readonly reason?: string;
+  readonly preparedAt: number;
+  readonly asOfSeq: number;
+}
+
+export interface ExecutorSessionSnapshot {
+  readonly asOfSeq: number;
+  readonly state: ExecutorSessionState;
+  readonly title?: string;
+  /** 当前仍打开的 agent session；只由 link/agent-opened|closed 改。 */
+  readonly agents: readonly string[];
+  readonly subscriptions: readonly Subscription[];
+  readonly approvals: readonly Approval[];
+  readonly reconcile: readonly Reconcile[];
+  readonly orders: Readonly<Record<string, Order>>;
+  readonly fills: Readonly<Record<string, Fill>>;
+  readonly book?: Book;
+  readonly injects: readonly Inject[];
 }

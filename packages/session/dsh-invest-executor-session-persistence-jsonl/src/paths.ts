@@ -1,7 +1,6 @@
-import { readdir } from 'node:fs/promises';
-import { isAbsolute, join, resolve, sep } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 
-export type SessionPathErrorCode = 'invalid-root' | 'invalid-id' | 'invalid-generation' | 'escape';
+export type SessionPathErrorCode = 'invalid-root' | 'invalid-id' | 'escape';
 
 export class SessionPathError extends Error {
   readonly code: SessionPathErrorCode;
@@ -24,7 +23,7 @@ function idOk(id: string): boolean {
 
 /** `<root>/--<project>--`，或 `<root>/_no-cwd`。 */
 export function projectDirectory(root: string, project: string | null): string {
-  if (!isAbsolute(root)) throw new SessionPathError('invalid-root', root);
+  if (!root.startsWith('/')) throw new SessionPathError('invalid-root', root);
   let projectSegment = '_no-cwd';
   if (project !== null) {
     if (project === '' || project.includes('\u0000') || project.includes('..')) {
@@ -36,38 +35,16 @@ export function projectDirectory(root: string, project: string | null): string {
 }
 
 /** `<root>/--<project>--/<encoded id>`，或 `<root>/_no-cwd/<encoded id>`。 */
-export function sessionDirectory(root: string, project: string | null, executorSessionId: string): string {
-  if (!idOk(executorSessionId)) throw new SessionPathError('invalid-id', executorSessionId);
+export function sessionDirectory(root: string, project: string | null, sessionId: string): string {
+  if (!idOk(sessionId)) throw new SessionPathError('invalid-id', sessionId);
   const base = projectDirectory(root, project);
-  const directory = join(base, encodePathSegment(executorSessionId));
+  const directory = join(base, encodePathSegment(sessionId));
   const prefix = base.endsWith(sep) ? base : base + sep;
   if (!directory.startsWith(prefix)) throw new SessionPathError('escape', directory);
   return directory;
 }
 
-/** session 的某一代 JSONL 文件。 */
-export function sessionFile(directory: string, generation: number): string {
-  if (!Number.isSafeInteger(generation) || generation <= 0) {
-    throw new SessionPathError('invalid-generation', String(generation));
-  }
-  return join(directory, `session.v${String(generation)}.jsonl`);
-}
-
-/** 只识别 session.vN.jsonl；缺失目录返回空。 */
-export async function listGenerations(directory: string): Promise<number[]> {
-  let entries: string[];
-  try {
-    entries = await readdir(directory);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw error;
-  }
-  const generations: number[] = [];
-  for (const entry of entries) {
-    const match = /^session\.v(\d+)\.jsonl$/.exec(entry);
-    if (match === null) continue;
-    const generation = Number(match[1]);
-    if (Number.isSafeInteger(generation) && generation > 0) generations.push(generation);
-  }
-  return generations.sort((left, right) => left - right);
+/** 一个 session 目录里唯一的日志文件。 */
+export function sessionFile(directory: string): string {
+  return join(directory, 'session.jsonl');
 }

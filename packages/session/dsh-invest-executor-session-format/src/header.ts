@@ -1,39 +1,65 @@
 import { SessionFormatError } from './errors.ts';
-import { cloneLosslessJson, assertLosslessJson } from './json.ts';
-import { parseSessionClock, type ExecutorSessionClock } from './clock.ts';
+import { assertLosslessJson, cloneLosslessJson } from './json.ts';
 
-/** compose.executors[] 的一项；executorId 沿用 mode:venue:marketType[:timeframe]。 */
-export interface ComposedExecutorRef {
+export type ComposedAccountMode = 'paper' | 'live' | 'testnet' | 'backtest';
+
+/** header.accounts[] 的一项。instruments 是该账户出生时点名的标的，不随订阅变化。 */
+export interface ComposedAccount {
   readonly executorId: string;
   readonly pluginId: string;
   readonly kind: string;
-  readonly mode: 'paper' | 'live' | 'testnet' | 'backtest';
-  readonly accountId: string;
+  readonly mode: ComposedAccountMode;
   readonly venue: string;
+  readonly accountId: string;
   readonly accountRef: string;
-  /** paper 账户的起始现金；live 忽略。 */
+  readonly instruments: readonly string[];
+  /** paper 账户的起始现金；live/testnet 忽略（那里的现金是交易所事实）。 */
   readonly initialCash?: number;
-  /** paper 衍生品账户的杠杆；live 读账户配置。 */
+  /** paper 衍生品账户的杠杆；live/testnet 读账户配置。 */
   readonly leverage?: number;
 }
 
-/** 不可变的 executor session header。 */
-export interface ExecutorSessionHeader {
-  readonly type: 'executor-session';
-  readonly version: 1;
-  readonly executorSessionId: string;
-  readonly createdAt: number;
-  readonly origin: 'agent' | 'human';
-  readonly clock: ExecutorSessionClock;
-  readonly compose: { readonly executors: readonly ComposedExecutorRef[] };
-  readonly risk: { readonly mode: string; readonly limits: Record<string, unknown> };
+export interface SessionStrategyRef {
+  readonly strategyId: string;
+  readonly revision: number;
+  readonly digest: string;
 }
 
-const SECRET_KEY = /secret|token|api[_-]?key|password|passphrase|private[_-]?key|credential|authorization|cookie/i;
+export interface SessionPolicy {
+  readonly version: number;
+  readonly value: unknown;
+}
+
+/** 不可变的 v2 session header；header 只写出生事实。 */
+export interface ExecutorSessionHeader {
+  readonly v: 2;
+  readonly kind: 'header';
+  readonly sessionId: string;
+  readonly seq: 0;
+  readonly createdAt: number;
+  readonly by: string;
+  readonly timezone: string;
+  readonly restore: 'auto' | 'manual';
+  readonly agents: readonly string[];
+  readonly accounts: readonly ComposedAccount[];
+  readonly strategy?: SessionStrategyRef;
+  readonly policies: Readonly<Record<string, SessionPolicy>>;
+  readonly generation: number;
+}
+
+const HEADER_KEYS = [
+  'v', 'kind', 'sessionId', 'seq', 'createdAt', 'by', 'timezone', 'restore',
+  'agents', 'accounts', 'policies', 'generation',
+] as const;
+const HEADER_OPTIONAL_KEYS = ['strategy'] as const;
+const ACCOUNT_KEYS = [
+  'executorId', 'pluginId', 'kind', 'mode', 'venue', 'accountId', 'accountRef', 'instruments',
+] as const;
+const ACCOUNT_OPTIONAL_KEYS = ['initialCash', 'leverage'] as const;
+const STRATEGY_KEYS = ['strategyId', 'revision', 'digest'] as const;
+const POLICY_KEYS = ['version', 'value'] as const;
 const CONTROL = /[\u0000-\u001f]/;
-const TOP_KEYS = ['type', 'version', 'executorSessionId', 'createdAt', 'origin', 'clock', 'compose', 'risk'] as const;
-const EXECUTOR_KEYS = ['executorId', 'pluginId', 'kind', 'mode', 'accountId', 'venue', 'accountRef'] as const;
-const EXECUTOR_OPTIONAL_KEYS = ['initialCash', 'leverage'] as const;
+const SECRET_KEY = /secret|token|api[_-]?key|password|passphrase|private[_-]?key|credential|authorization|cookie/i;
 
 function invalid(detail: string): never {
   throw new SessionFormatError('invalid-header', detail);
@@ -45,11 +71,45 @@ function isPlain(value: unknown): value is Record<string, unknown> {
   return prototype === Object.prototype || prototype === null;
 }
 
-function exactKeys(value: Record<string, unknown>, keys: readonly string[], detail: string): void {
-  const actual = Object.keys(value).sort();
-  const expected = [...keys].sort();
-  if (actual.length !== expected.length || actual.some((key, index) => key !== expected[index])) {
-    invalid(`${detail} has unknown or missing keys`);
+function assertKeys(
+  value: Record<string, unknown>,
+  required: readonly string[],
+  optional: readonly string[],
+  label: string,
+): void {
+  const allowed = new Set<string>([...required, ...optional]);
+  for (const key of Object.keys(value)) {
+    if (!allowed.has(key)) invalid(`${label} has unknown key ${key}`);
+  }
+  for (const key of required) {
+    if (!(key in value)) invalid(`${label} is missing ${key}`);
+  }
+}
+
+function stringField(value: unknown, label: string, max = 200): string {
+  if (typeof value !== 'string' || value === '' || value.length > max || CONTROL.test(value)) {
+    invalid(`${label} must be a non-empty string of at most ${String(max)} characters`);
+  }
+  return value;
+}
+
+function integerField(value: unknown, label: string, min: number): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min) {
+    invalid(`${label} must be a safe integer >= ${String(min)}`);
+  }
+  return value;
+}
+
+function stringArray(value: unknown, label: string): string[] {
+  if (!Array.isArray(value)) invalid(`${label} must be an array`);
+  return value.map((entry, index) => stringField(entry, `${label}[${String(index)}]`));
+}
+
+function assertUnique(values: readonly string[], label: string, kind: string): void {
+  const seen = new Set<string>();
+  for (const entry of values) {
+    if (seen.has(entry)) invalid(`${label} has duplicate ${kind} ${entry}`);
+    seen.add(entry);
   }
 }
 
@@ -65,113 +125,128 @@ function scanSecrets(value: unknown, path: string): void {
   }
 }
 
-function stringField(value: unknown, key: string, max = 200): string {
-  if (typeof value !== 'string' || value === '' || value.length > max || CONTROL.test(value)) {
-    invalid(`${key} must be a non-empty string of at most ${String(max)} characters`);
-  }
-  return value;
-}
-
-function parseExecutor(value: unknown, index: number): ComposedExecutorRef {
-  if (!isPlain(value)) invalid(`compose.executors[${String(index)}] must be a plain object`);
-  const allowed = new Set<string>([...EXECUTOR_KEYS, ...EXECUTOR_OPTIONAL_KEYS]);
-  for (const key of Object.keys(value)) {
-    if (!allowed.has(key)) invalid(`compose.executors[${String(index)}] has unknown key ${key}`);
-  }
-  for (const key of EXECUTOR_KEYS) {
-    if (!(key in value)) invalid(`compose.executors[${String(index)}] is missing ${key}`);
-  }
+function parseAccount(value: unknown, index: number): ComposedAccount {
+  const label = `accounts[${String(index)}]`;
+  if (!isPlain(value)) invalid(`${label} must be a plain object`);
+  assertKeys(value, ACCOUNT_KEYS, ACCOUNT_OPTIONAL_KEYS, label);
   const mode = value['mode'];
-  if (mode !== 'paper' && mode !== 'live' && mode !== 'testnet' && mode !== 'backtest') invalid(`compose.executors[${String(index)}].mode must be paper, live, testnet or backtest`);
+  if (mode !== 'paper' && mode !== 'live' && mode !== 'testnet' && mode !== 'backtest') {
+    invalid(`${label}.mode must be paper, live, testnet or backtest`);
+  }
+  const instruments = stringArray(value['instruments'], `${label}.instruments`);
+  assertUnique(instruments, `${label}.instruments`, 'instrument');
   const initialCash = value['initialCash'];
-  if (initialCash !== undefined && (typeof initialCash !== 'number' || !Number.isFinite(initialCash) || initialCash < 0)) {
-    invalid(`compose.executors[${String(index)}].initialCash must be a non-negative number`);
+  if (initialCash !== undefined
+    && (typeof initialCash !== 'number' || !Number.isFinite(initialCash) || initialCash < 0)) {
+    invalid(`${label}.initialCash must be a non-negative number`);
   }
   const leverage = value['leverage'];
-  if (leverage !== undefined && (typeof leverage !== 'number' || !Number.isFinite(leverage) || leverage <= 0)) {
-    invalid(`compose.executors[${String(index)}].leverage must be positive`);
+  if (leverage !== undefined
+    && (typeof leverage !== 'number' || !Number.isFinite(leverage) || leverage <= 0)) {
+    invalid(`${label}.leverage must be positive`);
   }
   return Object.freeze({
-    executorId: stringField(value['executorId'], `compose.executors[${String(index)}].executorId`),
-    pluginId: stringField(value['pluginId'], `compose.executors[${String(index)}].pluginId`),
-    kind: stringField(value['kind'], `compose.executors[${String(index)}].kind`),
+    executorId: stringField(value['executorId'], `${label}.executorId`),
+    pluginId: stringField(value['pluginId'], `${label}.pluginId`),
+    kind: stringField(value['kind'], `${label}.kind`),
     mode,
-    accountId: stringField(value['accountId'], `compose.executors[${String(index)}].accountId`),
-    venue: stringField(value['venue'], `compose.executors[${String(index)}].venue`),
-    accountRef: stringField(value['accountRef'], `compose.executors[${String(index)}].accountRef`),
+    venue: stringField(value['venue'], `${label}.venue`),
+    accountId: stringField(value['accountId'], `${label}.accountId`),
+    accountRef: stringField(value['accountRef'], `${label}.accountRef`),
+    instruments: Object.freeze(instruments),
     ...(initialCash === undefined ? {} : { initialCash }),
     ...(leverage === undefined ? {} : { leverage }),
   });
 }
 
-/** 校验 executor/account 在 header 内唯一。 */
-export function assertHeaderSequence(header: ExecutorSessionHeader): void {
-  const executors = new Set<string>();
-  const accounts = new Set<string>();
-  for (const executor of header.compose.executors) {
-    if (executors.has(executor.executorId)) invalid(`duplicate executorId ${executor.executorId}`);
-    executors.add(executor.executorId);
-    if (accounts.has(executor.accountId)) invalid(`duplicate accountId ${executor.accountId}`);
-    accounts.add(executor.accountId);
+function parseStrategy(value: unknown): SessionStrategyRef {
+  if (!isPlain(value)) invalid('strategy must be a plain object');
+  assertKeys(value, STRATEGY_KEYS, [], 'strategy');
+  return Object.freeze({
+    strategyId: stringField(value['strategyId'], 'strategy.strategyId'),
+    revision: integerField(value['revision'], 'strategy.revision', 0),
+    digest: stringField(value['digest'], 'strategy.digest'),
+  });
+}
+
+function parsePolicies(value: unknown): Readonly<Record<string, SessionPolicy>> {
+  if (!isPlain(value)) invalid('policies must be a plain object');
+  const entries: Array<[string, SessionPolicy]> = [];
+  for (const [rawName, entry] of Object.entries(value)) {
+    const name = stringField(rawName, 'policies key', 200);
+    const label = `policies.${name}`;
+    if (!isPlain(entry)) invalid(`${label} must be a plain object`);
+    assertKeys(entry, POLICY_KEYS, [], label);
+    const version = integerField(entry['version'], `${label}.version`, 1);
+    const policyValue = entry['value'];
+    assertLosslessJson(policyValue, 'invalid-header', `$.${label}.value`);
+    entries.push([name, Object.freeze({
+      version,
+      value: Object.freeze(cloneLosslessJson(policyValue)),
+    })]);
   }
+  // Object.fromEntries 用 CreateDataProperty，名字为 __proto__ 的 policy 才不会被 setter 吞掉。
+  return Object.freeze(Object.fromEntries(entries));
 }
 
-function freezeHeader(header: ExecutorSessionHeader): ExecutorSessionHeader {
-  Object.freeze(header.clock.schedule);
-  Object.freeze(header.clock);
-  for (const executor of header.compose.executors) Object.freeze(executor);
-  Object.freeze(header.compose.executors);
-  Object.freeze(header.compose);
-  Object.freeze(header.risk.limits);
-  Object.freeze(header.risk);
-  return Object.freeze(header);
+/** 判据是 v2 标记；只有没有 v2 标记的 v1 出生事实才报 legacy-format。 */
+function isLegacyHeader(value: Record<string, unknown>): boolean {
+  if (value['v'] === 2 || value['kind'] === 'header') return false;
+  return value['type'] === 'executor-session' || value['version'] === 1;
 }
 
-/** 解析并冻结一个 immutable header；不补 clock 默认。 */
+/** 解析并冻结一个 v2 header。 */
 export function parseExecutorSessionHeader(value: unknown): ExecutorSessionHeader {
   if (!isPlain(value)) invalid('header must be a plain object');
+  if (isLegacyHeader(value)) {
+    throw new SessionFormatError('legacy-format', 'v1 executor-session header is read-only');
+  }
+  // 与 v1 header 同序：secret 扫描先于未知键检查，避免 secret-field 被 invalid-header 掩盖。
   scanSecrets(value, '$');
-  const unknown = Object.keys(value).filter((key) => !(TOP_KEYS as readonly string[]).includes(key));
-  if (unknown.length > 0) invalid(`unknown header key ${unknown[0] ?? ''}`);
+  assertKeys(value, HEADER_KEYS, HEADER_OPTIONAL_KEYS, 'header');
 
-  if (!('compose' in value) || !isPlain(value['compose']) || !('executors' in value['compose'])) {
-    throw new SessionFormatError('missing-executors', 'compose.executors missing');
-  }
-  if (value['type'] !== 'executor-session') invalid('type must be executor-session');
-  if (value['version'] !== 1) invalid('version must be 1');
-  const executorSessionId = stringField(value['executorSessionId'], 'executorSessionId', 512);
-  if (typeof value['createdAt'] !== 'number' || !Number.isSafeInteger(value['createdAt']) || value['createdAt'] < 0) {
-    invalid('createdAt must be a non-negative safe integer');
-  }
-  if (value['origin'] !== 'agent' && value['origin'] !== 'human') invalid('origin must be agent or human');
-  if (!('clock' in value)) invalid('clock missing');
-  const clock = parseSessionClock(value['clock']);
+  if (value['v'] !== 2) invalid('v must be 2');
+  if (value['kind'] !== 'header') invalid('kind must be header');
+  if (value['seq'] !== 0) invalid('seq must be 0');
+  const sessionId = stringField(value['sessionId'], 'sessionId', 512);
+  const createdAt = integerField(value['createdAt'], 'createdAt', 0);
+  const by = stringField(value['by'], 'by');
+  const timezone = stringField(value['timezone'], 'timezone', 64);
 
-  const composeValue = value['compose'];
-  exactKeys(composeValue, ['executors'], 'compose');
-  const rawExecutors = composeValue['executors'];
-  if (!Array.isArray(rawExecutors) || rawExecutors.length < 1 || rawExecutors.length > 64) {
-    throw new SessionFormatError('missing-executors', 'compose.executors must contain 1..64 entries');
-  }
-  const executors = rawExecutors.map((entry, index) => parseExecutor(entry, index));
+  const restore = value['restore'];
+  if (restore !== 'auto' && restore !== 'manual') invalid('restore must be auto or manual');
 
-  if (!('risk' in value) || !isPlain(value['risk'])) invalid('risk must be a plain object');
-  const riskValue = value['risk'];
-  exactKeys(riskValue, ['mode', 'limits'], 'risk');
-  const riskMode = stringField(riskValue['mode'], 'risk.mode');
-  if (!isPlain(riskValue['limits'])) invalid('risk.limits must be a plain object');
-  assertLosslessJson(riskValue['limits'], 'invalid-header', '$.risk.limits');
+  const agents = stringArray(value['agents'], 'agents');
+  assertUnique(agents, 'agents', 'agent');
+
+  const rawAccounts = value['accounts'];
+  if (!Array.isArray(rawAccounts)) invalid('accounts must be an array');
+  const accounts = rawAccounts.map((entry, index) => parseAccount(entry, index));
+  assertUnique(accounts.map((entry) => entry.executorId), 'accounts', 'executorId');
+  assertUnique(accounts.map((entry) => entry.accountId), 'accounts', 'accountId');
+
+  const rawStrategy = value['strategy'];
+  const strategy = rawStrategy === undefined ? undefined : parseStrategy(rawStrategy);
+
+  const policies = parsePolicies(value['policies']);
+  const generation = integerField(value['generation'], 'generation', 1);
 
   const parsed: ExecutorSessionHeader = {
-    type: 'executor-session',
-    version: 1,
-    executorSessionId,
-    createdAt: value['createdAt'],
-    origin: value['origin'],
-    clock,
-    compose: { executors },
-    risk: { mode: riskMode, limits: riskValue['limits'] },
+    v: 2,
+    kind: 'header',
+    sessionId,
+    seq: 0,
+    createdAt,
+    by,
+    timezone,
+    restore,
+    agents: Object.freeze(agents),
+    accounts: Object.freeze(accounts),
+    ...(strategy === undefined ? {} : { strategy }),
+    policies,
+    generation,
   };
-  assertHeaderSequence(parsed);
-  return freezeHeader(cloneLosslessJson(parsed));
+  // 组装后整份再校验一次：稀疏数组这类字段级校验看不出的输入在这里落网。
+  assertLosslessJson(parsed, 'invalid-header', '$');
+  return Object.freeze(parsed);
 }

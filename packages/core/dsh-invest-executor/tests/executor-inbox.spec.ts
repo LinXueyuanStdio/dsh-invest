@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import type { PendingExecutorEvent } from '../src/contract.ts';
 import { nextInboxItem, ownerOf, restoreInboxItems } from '../src/executor-inbox.ts';
-import { account, call, fakeExecutor, item, projected } from './helpers/fixtures.ts';
+import { account, call, expectValid, fakeExecutor, item, projected } from './helpers/fixtures.ts';
 
 const EXEC = 'paper:binance:usdm';
 const E1 = { kind: 'executor', executorId: EXEC, accountId: 'a1' } as const;
@@ -35,6 +35,15 @@ it('rejects a foreign target, an undeclared action, a bad admission, and a dupli
   await expect(executor.submit(call('order.place', E1, { actionId: 'a' }))).rejects.toMatchObject({ code: 'duplicate' });
 });
 
+it('rejects an agent call without a non-empty agentSessionId before it reaches the inbox', async () => {
+  const executor = fakeExecutor(EXEC, account('a1'));
+  await expect(executor.submit(call('order.place', E1, { actor: 'agent' }))).rejects.toMatchObject({ code: 'missing-agent-session' });
+  await expect(executor.submit(call('order.place', E1, { actor: 'agent', agentSessionId: '  ' }))).rejects.toMatchObject({ code: 'missing-agent-session' });
+  expect(executor.inbox()).toEqual([]);
+  await expect(executor.submit(call('order.place', E1, { actor: 'agent', agentSessionId: 's1' }))).resolves.toMatchObject({ status: 'queued' });
+  expect(executor.inbox()[0]).toMatchObject({ agentSessionId: 's1' });
+});
+
 it('never pumps a pending next-turn item until a turn-start claim', async () => {
   const executor = fakeExecutor(EXEC, account('a1'));
   await executor.submit(call('order.place', E1, { actionId: 't', admission: 'next-turn' }));
@@ -61,20 +70,62 @@ it('stops before executing when authorize denies or asks', async () => {
   expect(await executor.pumpOne(() => ({ outcome: 'allow' }))).toMatchObject({ actionId: 'b', status: 'accepted' });
 });
 
-it('writes venue events around an allowed call and keeps a fault in the receipt', async () => {
+it('writes v2 venue events around an allowed call and keeps a fault in the receipt', async () => {
   const appended: PendingExecutorEvent[] = [];
   const ok = fakeExecutor(EXEC, account('a1'), { append: async (event) => { appended.push(event); } });
   await ok.submit(call('order.place', E1, { actionId: 'a' }));
   await ok.pumpOne(() => ({ outcome: 'allow' }));
   expect(appended.map((event) => event.type)).toEqual(['venue/call', 'venue/result']);
-  expect(appended[0]?.data).toMatchObject({ requestId: 'req-paper:binance:usdm-a', executorId: EXEC, accountId: 'a1', mode: 'paper', actionId: 'a' });
-  expect(appended[1]?.data).toMatchObject({ requestId: 'req-paper:binance:usdm-a', status: 'accepted', latencyMs: 0 });
+  expect(appended[0]).toMatchObject({ v: 2, type: 'venue/call', data: { executorId: EXEC, method: 'order.place' } });
+  expect(appended[1]).toMatchObject({ v: 2, type: 'venue/result', data: { executorId: EXEC, method: 'order.place', ok: true, latencyMs: 0 } });
+  expectValid(appended);
 
-  const failing = fakeExecutor(EXEC, account('a1'), { fail: Object.assign(new Error('venue down'), { retryable: true }) });
+  const failed: PendingExecutorEvent[] = [];
+  const raw = `venue\n${'x'.repeat(300)}\nend`;
+  const failing = fakeExecutor(EXEC, account('a1'), {
+    append: async (event) => { failed.push(event); },
+    fail: Object.assign(new Error(raw), { retryable: true }),
+  });
   await failing.submit(call('order.place', E1, { actionId: 'f' }));
   const receipt = await failing.pumpOne(() => ({ outcome: 'allow' }));
-  expect(receipt).toMatchObject({ status: 'rejected', data: { message: 'venue down' }, failure: { code: 'executor-error', retryable: true, message: 'venue down' } });
+  expect(receipt).toMatchObject({ status: 'rejected', failure: { code: 'executor-error', retryable: true } });
+  expect(failed.map((event) => event.type)).toEqual(['venue/call', 'venue/error']);
+  const reported = (failed[1]!.data as { error: string }).error;
+  expect(reported.length).toBeLessThanOrEqual(200);
+  expect(reported).not.toMatch(/[\u0000-\u001f\u007f]/);
+  expect(reported.startsWith('venue x')).toBe(true);
+  // venue/call 已经落盘时，venue/error 仍必须能过格式层（否则 claimed item 会卡住）。
+  expectValid(failed);
   expect(await failing.pumpOne()).toBeUndefined();
+
+  const blank: PendingExecutorEvent[] = [];
+  const blankFail = fakeExecutor(EXEC, account('a1'), {
+    append: async (event) => { blank.push(event); },
+    fail: new Error(''),
+  });
+  await blankFail.submit(call('order.place', E1, { actionId: 'b' }));
+  await blankFail.pumpOne(() => ({ outcome: 'allow' }));
+  expect((blank[1]!.data as { error: string }).error).toBe('venue-error');
+  expectValid(blank);
+});
+
+it('sanitizes rationale in the executor inbox and hands it to execute', async () => {
+  const executor = fakeExecutor(EXEC, account('a1'));
+  await executor.submit(call('order.place', E1, { actionId: 'r', rationale: `${'y\n'.repeat(250)}tail` }));
+  const item = executor.inbox()[0]!;
+  expect(item.rationale).toBeDefined();
+  expect(item.rationale!.length).toBeLessThanOrEqual(200);
+  expect(item.rationale).not.toMatch(/[\u0000-\u001f\u007f]/);
+  await executor.pumpOne();
+  expect(executor.calls[0]?.rationale).toBe(item.rationale);
+});
+
+it('refuses to execute a restored agent item without an agentSessionId', async () => {
+  const restored = projected('r1', E1, { actor: 'agent' });
+  const executor = fakeExecutor(EXEC, account('a1'), { restore: [restored] });
+  await expect(executor.pumpOne()).rejects.toMatchObject({ code: 'missing-agent-session' });
+  expect(executor.calls).toEqual([]);
+  expect(executor.inbox().map((entry) => [entry.actionId, entry.status])).toEqual([['r1', 'pending']]);
 });
 
 it('rebuilds each inbox from projected pending items by target', () => {

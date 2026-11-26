@@ -1,12 +1,12 @@
 import { expect, test } from 'vitest';
-import { SessionFormatError } from '../../src/errors.ts';
-import { detectLogFormat, assertExecutorLogEvent } from '../../src/log/dispatch.ts';
-import type { ExecutorEventLog } from '../../src/log/envelope.ts';
+import { SessionFormatError } from '../src/errors.ts';
+import { assertExecutorEvent } from '../src/dispatch.ts';
+import type { ExecutorEvent } from '../src/envelope.ts';
 import {
-  EXECUTOR_Log_EVENT_GROUPS,
-  EXECUTOR_Log_EVENT_TYPES,
-  type ExecutorLogEventGroup,
-} from '../../src/log/events.ts';
+  EXECUTOR_EVENT_GROUPS,
+  EXECUTOR_EVENT_TYPES,
+  type ExecutorEventGroup,
+} from '../src/events.ts';
 
 const event = (type: string, data: unknown, patch: Record<string, unknown> = {}): Record<string, unknown> => ({
   v: 2,
@@ -27,11 +27,11 @@ const caught = (run: () => void): unknown => {
 };
 
 const codeOf = (value: unknown): unknown => (caught(() => {
-  assertExecutorLogEvent(value);
+  assertExecutorEvent(value);
 }) as { code?: unknown } | undefined)?.code;
 
 const fails = (value: unknown, code: string, detail?: string): void => {
-  const error = caught(() => { assertExecutorLogEvent(value); });
+  const error = caught(() => { assertExecutorEvent(value); });
   expect(error).toBeInstanceOf(SessionFormatError);
   expect((error as SessionFormatError).code).toBe(code);
   if (detail !== undefined) expect((error as Error).message).toContain(detail);
@@ -39,7 +39,7 @@ const fails = (value: unknown, code: string, detail?: string): void => {
 
 /** 每组一条最小合法 payload 与一条非法 payload；组集合必须覆盖整个目录。 */
 const SAMPLES: ReadonlyArray<{
-  group: ExecutorLogEventGroup;
+  group: ExecutorEventGroup;
   type: string;
   data: unknown;
   bad: unknown;
@@ -115,14 +115,14 @@ const SAMPLES: ReadonlyArray<{
 
 test('dispatches every group to its own payload guard', () => {
   for (const sample of SAMPLES) {
-    expect(() => { assertExecutorLogEvent(event(sample.type, sample.data)); }, sample.type).not.toThrow();
+    expect(() => { assertExecutorEvent(event(sample.type, sample.data)); }, sample.type).not.toThrow();
     fails(event(sample.type, sample.bad), 'invalid-event', sample.group);
   }
-  expect(SAMPLES.map((sample) => sample.group).sort()).toEqual([...EXECUTOR_Log_EVENT_GROUPS].sort());
+  expect(SAMPLES.map((sample) => sample.group).sort()).toEqual([...EXECUTOR_EVENT_GROUPS].sort());
 });
 
 test('every catalog type reaches a payload guard instead of being unknown', () => {
-  for (const type of EXECUTOR_Log_EVENT_TYPES) {
+  for (const type of EXECUTOR_EVENT_TYPES) {
     // 空 payload 多半非法（`inject/sent` 这类全可选的除外），但失败不能是 unknown-event。
     expect([undefined, 'invalid-event'], type).toContain(codeOf(event(type, {})));
   }
@@ -140,7 +140,7 @@ test('rejects v1 and malformed envelopes before dispatching', () => {
 
 test('plugin records pass after envelope validation', () => {
   expect(() => {
-    assertExecutorLogEvent(event('plugin:custom', { by: 7 }, { ignorable: true }));
+    assertExecutorEvent(event('plugin:custom', { by: 7 }, { ignorable: true }));
   }).not.toThrow();
 });
 
@@ -150,27 +150,53 @@ test('unknown groups and types are unknown-event', () => {
   fails(event('nope/gap', {}), 'unknown-event');
 });
 
-test('narrows the value to ExecutorEventLog', () => {
+test('narrows the value to ExecutorEvent', () => {
   const value: unknown = event('title/title', { title: '执行会话' });
-  assertExecutorLogEvent(value);
-  const narrowed: ExecutorEventLog = value;
+  assertExecutorEvent(value);
+  const narrowed: ExecutorEvent = value;
   expect(narrowed.type).toBe('title/title');
 });
 
-test('detects v1 and v2 headers', () => {
-  expect(detectLogFormat({ type: 'executor-session', version: 1 })).toBe('v1');
-  expect(detectLogFormat({ v: 2, kind: 'header' })).toBe('v2');
-  expect(detectLogFormat({ v: 2, kind: 'header', sessionId: 'es_1' })).toBe('v2');
+test('dispatches every group to its own payload guard', () => {
+  for (const sample of SAMPLES) {
+    expect(() => { assertExecutorEvent(event(sample.type, sample.data)); }, sample.type).not.toThrow();
+    fails(event(sample.type, sample.bad), 'invalid-event', sample.group);
+  }
+  expect(SAMPLES.map((sample) => sample.group).sort()).toEqual([...EXECUTOR_EVENT_GROUPS].sort());
 });
 
-test('mixed and unknown shapes fall back to legacy-format', () => {
-  expect(detectLogFormat({ type: 'executor-session', version: 1, v: 2, kind: 'header' })).toBe('legacy-format');
-  expect(detectLogFormat({ v: 2 })).toBe('legacy-format');
-  expect(detectLogFormat({ kind: 'header' })).toBe('legacy-format');
-  expect(detectLogFormat({ v: 1, type: 'executor-session', version: 1 })).toBe('legacy-format');
-  expect(detectLogFormat({ seq: 1, time: 1, type: 'session/created', data: {} })).toBe('legacy-format');
-  expect(detectLogFormat({ v: 2, seq: 1, at: 1, type: 'session/created', data: {} })).toBe('legacy-format');
-  expect(detectLogFormat(null)).toBe('legacy-format');
-  expect(detectLogFormat('executor-session')).toBe('legacy-format');
-  expect(detectLogFormat([])).toBe('legacy-format');
+test('every catalog type reaches a payload guard instead of being unknown', () => {
+  for (const type of EXECUTOR_EVENT_TYPES) {
+    // 空 payload 多半非法（`inject/sent` 这类全可选的除外），但失败不能是 unknown-event。
+    expect([undefined, 'invalid-event'], type).toContain(codeOf(event(type, {})));
+  }
+});
+
+test('rejects v1 and malformed envelopes before dispatching', () => {
+  fails(event('session/created', { by: 'human:lxy' }, { v: 1 }), 'invalid-envelope');
+  fails({ seq: 1, time: 1, type: 'session/created', data: { by: 'human:lxy' } }, 'invalid-envelope');
+  fails({ v: 2, seq: 1, at: 1, type: 'session/created' }, 'invalid-envelope', 'data');
+  fails(event('session/created', { by: 'human:lxy' }, { extra: 1 }), 'invalid-envelope');
+  fails(event('session/created', { by: 'human:lxy' }, { seq: 0 }), 'invalid-envelope');
+  fails(event('session/created', { by: 'human:lxy' }, { at: -1 }), 'invalid-envelope');
+  fails(event('plugin:x', {}), 'invalid-envelope', 'plugin record');
+});
+
+test('plugin records pass after envelope validation', () => {
+  expect(() => {
+    assertExecutorEvent(event('plugin:custom', { by: 7 }, { ignorable: true }));
+  }).not.toThrow();
+});
+
+test('unknown groups and types are unknown-event', () => {
+  fails(event('session/paused', {}), 'unknown-event');
+  fails(event('order/submitted', {}), 'unknown-event');
+  fails(event('nope/gap', {}), 'unknown-event');
+});
+
+test('narrows the value to ExecutorEvent', () => {
+  const value: unknown = event('title/title', { title: '执行会话' });
+  assertExecutorEvent(value);
+  const narrowed: ExecutorEvent = value;
+  expect(narrowed.type).toBe('title/title');
 });

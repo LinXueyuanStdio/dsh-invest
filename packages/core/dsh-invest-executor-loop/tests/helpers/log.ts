@@ -1,12 +1,12 @@
 import type { ClockHandlers, Clock, ClockSchedule, ClockStartOptions, ExecutorClockCoalesced, ExecutorClockTick } from 'dsh-invest-executor-clock';
 import {
-  createComposeExecutorLog, createExecutorWorkerLog,
-  type ActionCallLog, type ActionDescriptor, type ActionTarget, type ComposeExecutorLog,
-  type ExecutorReceipt, type ExecutorLog, type OwnActionLog, type PendingExecutorEventLog,
+  createComposeExecutor, createExecutorWorker,
+  type ActionCall, type ActionDescriptor, type ActionTarget, type ComposeExecutor,
+  type ExecutorReceipt, type Executor, type OwnAction, type PendingExecutorEvent,
 } from 'dsh-invest-executor';
 // 本包没有（也不该为了测试新增）对 session-format 的依赖：加一条 devDependency 会改
 // pnpm-lock.yaml。v2 guard 是这轮事件形状的真源，测试直接按相对路径取，别只断言字面量。
-import { assertExecutorLogEvent } from '../../../../../session/dsh-invest-executor-session-format/src/index.ts';
+import { assertExecutorEvent } from '../../../../session/dsh-invest-executor-session-format/src/index.ts';
 
 export const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -66,12 +66,12 @@ export function fakeClock(options: { nextAt?: number; schedule?: ClockSchedule }
   return clock;
 }
 
-export interface LoopExecutorLog extends ExecutorLog {
-  readonly calls: readonly ActionCallLog[];
-  respond?: (call: ActionCallLog) => Promise<ExecutorReceipt>;
+export interface LoopExecutor extends Executor {
+  readonly calls: readonly ActionCall[];
+  respond?: (call: ActionCall) => Promise<ExecutorReceipt>;
 }
 
-export interface ExecutorSpecLog {
+export interface ExecutorSpec {
   readonly executorId: string;
   readonly accountId: string;
   readonly mode?: 'paper' | 'live';
@@ -79,10 +79,10 @@ export interface ExecutorSpecLog {
   readonly kind?: string;
 }
 
-export interface LoopComposeLog {
-  readonly compose: ComposeExecutorLog;
-  readonly appended: PendingExecutorEventLog[];
-  readonly executors: Readonly<Record<string, LoopExecutorLog>>;
+export interface LoopCompose {
+  readonly compose: ComposeExecutor;
+  readonly appended: PendingExecutorEvent[];
+  readonly executors: Readonly<Record<string, LoopExecutor>>;
 }
 
 function descriptors(): readonly ActionDescriptor[] {
@@ -92,22 +92,22 @@ function descriptors(): readonly ActionDescriptor[] {
   ];
 }
 
-export function call(name: string, target: ActionTarget, overrides: Partial<ActionCallLog> = {}): ActionCallLog {
+export function call(name: string, target: ActionTarget, overrides: Partial<ActionCall> = {}): ActionCall {
   return { actionId: 'a1', name, actor: 'human', admission: 'next-step', target, args: {}, ...overrides };
 }
 
 export const targetOf = (executorId: string, accountId: string): ActionTarget => ({ kind: 'executor', executorId, accountId });
 
-export function loopComposeLog(
-  options: { executors?: readonly ExecutorSpecLog[]; ownActions?: readonly OwnActionLog[] } = {},
-): LoopComposeLog {
-  const appended: PendingExecutorEventLog[] = [];
-  const append = async (event: PendingExecutorEventLog): Promise<void> => { appended.push(event); };
+export function loopCompose(
+  options: { executors?: readonly ExecutorSpec[]; ownActions?: readonly OwnAction[] } = {},
+): LoopCompose {
+  const appended: PendingExecutorEvent[] = [];
+  const append = async (event: PendingExecutorEvent): Promise<void> => { appended.push(event); };
   const specs = options.executors ?? [{ executorId: 'paper:binance:usdm', accountId: 'a1' }];
-  const executors: Record<string, LoopExecutorLog> = {};
-  const list: ExecutorLog[] = specs.map((spec) => {
-    const state: { calls: ActionCallLog[]; respond?: (call: ActionCallLog) => Promise<ExecutorReceipt> } = { calls: [] };
-    const worker = createExecutorWorkerLog({
+  const executors: Record<string, LoopExecutor> = {};
+  const list: Executor[] = specs.map((spec) => {
+    const state: { calls: ActionCall[]; respond?: (call: ActionCall) => Promise<ExecutorReceipt> } = { calls: [] };
+    const worker = createExecutorWorker({
       executorId: spec.executorId,
       pluginId: spec.pluginId ?? 'binance',
       kind: spec.kind ?? 'perp',
@@ -124,7 +124,7 @@ export function loopComposeLog(
           : state.respond(call);
       },
     });
-    const executor: LoopExecutorLog = {
+    const executor: LoopExecutor = {
       ...worker,
       get calls() { return state.calls; },
       get respond() { return state.respond; },
@@ -133,20 +133,20 @@ export function loopComposeLog(
     executors[spec.executorId] = executor;
     return executor;
   });
-  const compose = createComposeExecutorLog({ ownActions: options.ownActions ?? [], executors: list, append });
+  const compose = createComposeExecutor({ ownActions: options.ownActions ?? [], executors: list, append });
   return { compose, appended, executors };
 }
 
-export const typesOf = (events: readonly PendingExecutorEventLog[]): string[] => events.map((event) => event.type);
+export const typesOf = (events: readonly PendingExecutorEvent[]): string[] => events.map((event) => event.type);
 
-export const dataOf = (events: readonly PendingExecutorEventLog[], type: string): unknown[] =>
+export const dataOf = (events: readonly PendingExecutorEvent[], type: string): unknown[] =>
   events.filter((event) => event.type === type).map((event) => event.data);
 
-export const lastData = (events: readonly PendingExecutorEventLog[]): unknown => events.at(-1)?.data;
+export const lastData = (events: readonly PendingExecutorEvent[]): unknown => events.at(-1)?.data;
 
 /** 每条写入都必须过 v2 信封 + payload guard（seq/at 由 writer 盖，这里补上）。 */
-export function expectValidLog(events: readonly PendingExecutorEventLog[]): void {
+export function expectValid(events: readonly PendingExecutorEvent[]): void {
   events.forEach((event, index) => {
-    assertExecutorLogEvent({ ...event, seq: index + 1, at: index + 1 });
+    assertExecutorEvent({ ...event, seq: index + 1, at: index + 1 });
   });
 }

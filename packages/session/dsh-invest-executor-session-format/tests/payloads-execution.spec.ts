@@ -1,14 +1,14 @@
 import { expect, test } from 'vitest';
-import { SessionFormatError } from '../../src/errors.ts';
-import { EXECUTOR_Log_EVENT_TYPES, groupOfLog } from '../../src/log/events.ts';
-import { Log_EXECUTION_PAYLOAD_TYPES, assertLogExecutionPayload } from '../../src/log/payloads-execution.ts';
+import { SessionFormatError } from '../src/errors.ts';
+import { EXECUTOR_EVENT_TYPES, groupOf } from '../src/events.ts';
+import { EXECUTION_PAYLOAD_TYPES, assertExecutionPayload } from '../src/payloads-execution.ts';
 
 const ok = (type: string, data: unknown): void => {
-  expect(() => { assertLogExecutionPayload(type, data); }).not.toThrow();
+  expect(() => { assertExecutionPayload(type, data); }).not.toThrow();
 };
 
 const bad = (type: string, data: unknown, detail: string): void => {
-  expect(() => { assertLogExecutionPayload(type, data); }).toThrow(detail);
+  expect(() => { assertExecutionPayload(type, data); }).toThrow(detail);
 };
 
 const caught = (run: () => void): unknown => {
@@ -197,9 +197,9 @@ test('agent action requires agentSessionId', () => {
     actionId: 'a', name: 'subscribe', actor: 'agent', admission: 'next-step',
     target: { kind: 'compose' }, args: {},
   };
-  expect(() => assertLogExecutionPayload('action/call', { ...base, agentSessionId: 's1' })).not.toThrow();
-  expect(() => assertLogExecutionPayload('action/call', base)).toThrow('agentSessionId');
-  expect(() => assertLogExecutionPayload('action/call', { ...base, actor: 'automation' })).not.toThrow();
+  expect(() => assertExecutionPayload('action/call', { ...base, agentSessionId: 's1' })).not.toThrow();
+  expect(() => assertExecutionPayload('action/call', base)).toThrow('agentSessionId');
+  expect(() => assertExecutionPayload('action/call', { ...base, actor: 'automation' })).not.toThrow();
 });
 
 test('action result and rejection carry their status', () => {
@@ -314,10 +314,10 @@ test('covers exactly the catalog types of the seven execution groups', () => {
   const groups: ReadonlySet<string> = new Set([
     'inject', 'agent', 'action', 'policy', 'risk', 'approval', 'venue',
   ]);
-  const catalog = EXECUTOR_Log_EVENT_TYPES.filter((type) => groups.has(groupOfLog(type)));
+  const catalog = EXECUTOR_EVENT_TYPES.filter((type) => groups.has(groupOf(type)));
   expect(catalog).toHaveLength(17);
-  expect([...Log_EXECUTION_PAYLOAD_TYPES].sort()).toEqual([...catalog].sort());
-  for (const type of Log_EXECUTION_PAYLOAD_TYPES) {
+  expect([...EXECUTION_PAYLOAD_TYPES].sort()).toEqual([...catalog].sort());
+  for (const type of EXECUTION_PAYLOAD_TYPES) {
     expect(groups.has(type.slice(0, type.indexOf('/')))).toBe(true);
   }
   const invalidSamples: Readonly<Record<string, unknown>> = {
@@ -340,7 +340,7 @@ test('covers exactly the catalog types of the seven execution groups', () => {
     'venue/error': {},
   };
   for (const type of catalog) {
-    const error = caught(() => { assertLogExecutionPayload(type, invalidSamples[type]); });
+    const error = caught(() => { assertExecutionPayload(type, invalidSamples[type]); });
     expect(error).toBeInstanceOf(SessionFormatError);
     expect((error as SessionFormatError).code).toBe('invalid-event');
   }
@@ -348,7 +348,7 @@ test('covers exactly the catalog types of the seven execution groups', () => {
 
 test('unknown groups and unknown types are unknown-event, not invalid-event', () => {
   for (const type of ['order/intent', 'session/started', 'inject/queued', 'agent/turns', 'nope']) {
-    const error = caught(() => { assertLogExecutionPayload(type, {}); });
+    const error = caught(() => { assertExecutionPayload(type, {}); });
     expect(error).toBeInstanceOf(SessionFormatError);
     expect((error as SessionFormatError).code).toBe('unknown-event');
     expect(String((error as Error).message)).toContain('unknown');
@@ -357,7 +357,7 @@ test('unknown groups and unknown types are unknown-event, not invalid-event', ()
 
 test('only plain objects are payloads', () => {
   for (const data of [null, undefined, [], 'human', 1, true]) {
-    const error = caught(() => { assertLogExecutionPayload('inject/sent', data); });
+    const error = caught(() => { assertExecutionPayload('inject/sent', data); });
     expect((error as SessionFormatError).code).toBe('invalid-event');
     expect(String((error as Error).message)).toContain('plain object');
   }
@@ -384,26 +384,26 @@ test('unknown keys are rejected per event', () => {
 });
 
 test('guards assert but do not return a value', () => {
-  const result: unknown = assertLogExecutionPayload('inject/sent', { injectionId: 'inj_a1' });
+  const result: unknown = assertExecutionPayload('inject/sent', { injectionId: 'inj_a1' });
   expect(result).toBeUndefined();
   const data = { injectionId: 'inj_a1' };
-  assertLogExecutionPayload('inject/sent', data);
+  assertExecutionPayload('inject/sent', data);
   expect(data.injectionId).toBe('inj_a1');
 });
 
 test('payload errors are invalid-event with the field in the detail', () => {
-  const error = caught(() => { assertLogExecutionPayload('approval/request', {}); });
+  const error = caught(() => { assertExecutionPayload('approval/request', {}); });
   expect(error).toBeInstanceOf(SessionFormatError);
   expect((error as SessionFormatError).code).toBe('invalid-event');
   expect(String((error as Error).message)).toContain('request.approvalId');
 
   const message = caught(() => {
-    assertLogExecutionPayload('inject/prepared', { ...prepared, messageId: 'wrong' });
+    assertExecutionPayload('inject/prepared', { ...prepared, messageId: 'wrong' });
   });
   expect(String((message as Error).message)).toContain('invalid-event: inject prepared.messageId');
 
   const agent = caught(() => {
-    assertLogExecutionPayload('action/call', { ...call, agentSessionId: undefined });
+    assertExecutionPayload('action/call', { ...call, agentSessionId: undefined });
   });
   expect(String((agent as Error).message)).toContain('invalid-event: action call.agentSessionId');
 });
