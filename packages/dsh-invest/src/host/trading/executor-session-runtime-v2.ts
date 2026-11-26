@@ -6,6 +6,7 @@ import {
   type ExecutorLoopV2,
   type InboundBar,
   type LoopDepsV2,
+  type LoopStartOptionsV2,
   type MarketObservationPort,
   type MarketSeries,
   type RiskGateV2,
@@ -38,6 +39,8 @@ export interface ExecutorSessionRuntimeV2Options {
   readonly authorize?: PumpAuthorize;
   readonly risk?: RiskGateV2;
   readonly approval?: ApprovalGateV2;
+  /** order 状态未知时触发一次对账；失败不影响 cycle。 */
+  readonly onUnknown?: () => Promise<void> | void;
   readonly now?: () => number;
   readonly timers?: ClockTimers;
   readonly createLoop?: (deps: LoopDepsV2) => ExecutorLoopV2;
@@ -61,6 +64,59 @@ export interface ExecutorSessionRuntimeV2 {
   loopOf(executorSessionId: string): ExecutorLoopV2 | undefined;
 }
 
+interface SessionFold {
+  readonly state: ExecutorSessionStateV2;
+  /** 最后一次 tick 的时刻：clock 的 catch-up 锚点。 */
+  readonly lastTickAt?: number;
+  /** 已经用掉的 tick 号：loop 的 cycle id 从下一个号开始。 */
+  readonly tickSeq?: number;
+}
+
+function plainOf(value: unknown): Record<string, unknown> | undefined {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  return value as Record<string, unknown>;
+}
+
+/**
+ * 恢复水位只从日志取两种事实：最后一次 `scheduler/tick.at` 与已经用掉的 tick 号。
+ * 没有 `cycle/start`（空 tick 不开 cycle）时用 `scheduler/tick` 的条数兜底 —— loop 每 tick
+ * 都把 tickSeq 加一且恰好写一条 `scheduler/tick`，两者在正常日志里相等。
+ */
+function watermarkOf(events: readonly ExecutorEventV2[]): Pick<SessionFold, 'lastTickAt' | 'tickSeq'> {
+  let lastTickAt: number | undefined;
+  let tickSeq: number | undefined;
+  let ticks = 0;
+  for (const event of events) {
+    const data = plainOf(event.data);
+    if (event.type === 'scheduler/tick') {
+      ticks += 1;
+      const at = data?.['at'];
+      if (typeof at === 'number' && Number.isSafeInteger(at) && at >= 0) lastTickAt = at;
+      continue;
+    }
+    if (event.type !== 'cycle/start') continue;
+    const value = plainOf(data?.['stimulus'])?.['tickSeq'];
+    if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) {
+      tickSeq = Math.max(tickSeq ?? value, value);
+    }
+  }
+  const sequence = tickSeq ?? (ticks === 0 ? undefined : ticks);
+  return {
+    ...(lastTickAt === undefined ? {} : { lastTickAt }),
+    ...(sequence === undefined ? {} : { tickSeq: sequence }),
+  };
+}
+
+function startOptionsOf(fold: SessionFold): LoopStartOptionsV2 {
+  // 只有恢复的 running 需要补一次错过的 tick；created 是首次武装，不补也不带水位。
+  if (fold.state !== 'running') return { catchUp: false };
+  return {
+    catchUp: true,
+    ...(fold.lastTickAt === undefined ? {} : { lastTickAt: fold.lastTickAt }),
+    ...(fold.tickSeq === undefined ? {} : { tickSeq: fold.tickSeq }),
+  };
+}
+
 export function createExecutorSessionRuntimeV2(
   options: ExecutorSessionRuntimeV2Options,
 ): ExecutorSessionRuntimeV2 {
@@ -71,15 +127,16 @@ export function createExecutorSessionRuntimeV2(
    * 刚 `create` 的会话一条事件都还没物化，`events()` 会以 `not-found` 失败；空日志就是
    * `created`。把它当读失败会让 live create 永远 attach 不上。
    */
-  async function stateOf(handle: ExecutorSessionHandleV2): Promise<ExecutorSessionStateV2> {
-    const events: ExecutorEventV2[] = [];
+  async function foldOf(handle: ExecutorSessionHandleV2): Promise<SessionFold> {
+    let events: readonly ExecutorEventV2[] = [];
     try {
-      for await (const event of handle.events()) events.push(event);
+      const read: ExecutorEventV2[] = [];
+      for await (const event of handle.events()) read.push(event);
+      events = read;
     } catch (error) {
-      if (error instanceof PersistenceError && error.code === 'not-found') return 'created';
-      throw error;
+      if (!(error instanceof PersistenceError && error.code === 'not-found')) throw error;
     }
-    return reduceExecutorSessionStateV2(events);
+    return { state: reduceExecutorSessionStateV2(events), ...watermarkOf(events) };
   }
 
   async function attach(handle: ExecutorSessionHandleV2, mode: 'created' | 'opened'): Promise<void> {
@@ -88,10 +145,10 @@ export function createExecutorSessionRuntimeV2(
     if (inFlight !== undefined) return inFlight;
     const run = (async () => {
       try {
-        const state = await stateOf(handle);
+        const fold = await foldOf(handle);
         // 终态没有可驱动的循环；opened 只接管日志里仍然是 running 的会话（created 留给 created()）。
-        if (isTerminalSessionStateV2(state)) return;
-        if (mode === 'opened' && state !== 'running') return;
+        if (isTerminalSessionStateV2(fold.state)) return;
+        if (mode === 'opened' && fold.state !== 'running') return;
         const schedule = options.scheduleOf(handle);
         // 先验调度再建 compose/loop：没有调度时不应该在宿主侧留下没人 stop 的订阅与 executor。
         if (schedule === undefined) {
@@ -111,10 +168,10 @@ export function createExecutorSessionRuntimeV2(
           ...(options.authorize === undefined ? {} : { authorize: options.authorize }),
           ...(options.risk === undefined ? {} : { risk: options.risk }),
           ...(options.approval === undefined ? {} : { approval: options.approval }),
+          ...(options.onUnknown === undefined ? {} : { onUnknown: options.onUnknown }),
         });
         entries.set(handle.id, { clock, loop });
-        // 恢复的 running 要补一次错过的 tick；created 是首次武装，不补。
-        loop.start(schedule, { catchUp: state === 'running' });
+        loop.start(schedule, startOptionsOf(fold));
         options.onAttach?.(handle);
       } catch (error) {
         entries.delete(handle.id);
