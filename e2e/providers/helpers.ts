@@ -171,12 +171,20 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
    *   · 压根没有这个源的 bars 请求   → **失败**:点中了却没切过去,是我们的 bug。
    */
   const venues = story.acceptBarsFrom ?? [story.id];
+  /*
+   * 同一个源可能有子 venue：搜索会解析成 `tencent.sh:600519`、`eastmoney.sh.stock:600519`。
+   * 只认 `venue:` 前缀会把子 venue 的请求当成「没发请求」，于是把「源取不到数」误报成
+   * 「点中没切过去」。这里按 instrument 段做前缀匹配（`tencent` 也收 `tencent.sh`）。
+   */
+  const matchesVenue = (url: string, venue: string): boolean => {
+    const instrument = new URL(url).searchParams.get('instrument') ?? '';
+    const owner = instrument.split(':')[0] ?? '';
+    return owner === venue || owner.startsWith(`${venue}.`);
+  };
   const barsOf = (): string[] => responses.filter((one) => {
-    if (one.includes('/router/history')) {
-      // 图表常规时段现在走 Router：`instrument=tencent%3A600519`。
-      return venues.some((venue) => one.includes(encodeURIComponent(`${venue}:`)) || one.includes(`${venue}%3A`));
-    }
-    return venues.some((venue) => one.includes(`/data/${venue}/bars`));
+    const url = one.slice(4);
+    if (url.includes('/router/history')) return venues.some((venue) => matchesVenue(url, venue));
+    return venues.some((venue) => url.includes(`/data/${venue}/bars`) || url.includes(`/data/${venue}.`));
   });
   const deadline = Date.now() + 60_000;
   while (Date.now() < deadline && barsOf().length === 0) await page.waitForTimeout(500);
