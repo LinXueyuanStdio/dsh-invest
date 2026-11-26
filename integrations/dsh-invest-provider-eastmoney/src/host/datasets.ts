@@ -2400,7 +2400,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       id: HOT_STOCKS_DATASET,
       name: { zh: '热门股票', en: 'Hot stocks' },
       description: { zh: '按涨跌幅排序的 A 股列表（附成交额）', en: 'A-shares ranked by change, with turnover' },
-      defaultSpan: 2,
+      defaultSpan: 1,
       dataset: { id: HOT_STOCKS_DATASET },
       target: { kind: 'detail' },
     },

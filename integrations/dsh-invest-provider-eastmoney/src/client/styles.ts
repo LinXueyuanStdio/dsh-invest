@@ -397,7 +397,7 @@ export const EASTMONEY_CSS = `
 .dsh-invest-eastmoney-today-title a { color: inherit; text-decoration: none; }
 .dsh-invest-eastmoney-today-title a:hover { text-decoration: underline; text-underline-offset: 2px; }
 
-/* 热门股票:带涨跌条的热度榜 */
+/* 热门股票:排名 + 名称/代码 + 价格 + 涨跌幅 */
 .dsh-invest-eastmoney-stock-summary {
   display: flex;
   align-items: baseline;
@@ -413,7 +413,7 @@ export const EASTMONEY_CSS = `
 .dsh-invest-eastmoney-stock-list { display: flex; flex-direction: column; min-width: 0; }
 .dsh-invest-eastmoney-stock-row {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) minmax(3em, 1.2fr) auto 4.6em;
+  grid-template-columns: 20px minmax(0, 1fr) auto 4.6em;
   align-items: center;
   gap: 8px;
   min-width: 0;
@@ -456,20 +456,6 @@ export const EASTMONEY_CSS = `
   font-family: var(--dsw-alias-font-mono, ui-monospace, monospace); font-size: 9.5px;
   text-overflow: ellipsis; white-space: nowrap;
 }
-.dsh-invest-eastmoney-stock-bar {
-  position: relative; height: 3px; border-radius: 2px;
-  background: color-mix(in srgb, var(--eastmoney-text) 7%, transparent);
-}
-.dsh-invest-eastmoney-stock-bar::before {
-  content: ''; position: absolute; top: -2px; bottom: -2px; left: 50%; width: 1px;
-  background: color-mix(in srgb, var(--eastmoney-border) 90%, transparent);
-}
-.dsh-invest-eastmoney-stock-bar-fill {
-  position: absolute; top: 0; bottom: 0; left: 50%;
-  border-radius: 2px; background: var(--eastmoney-up);
-}
-.dsh-invest-eastmoney-stock-bar-fill[data-tone='down'] { right: 50%; left: auto; background: var(--eastmoney-down); }
-.dsh-invest-eastmoney-stock-bar-fill[data-tone='flat'] { width: 0; }
 .dsh-invest-eastmoney-stock-price {
   color: var(--eastmoney-text); font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
   font-size: 12.5px; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap;
@@ -478,14 +464,6 @@ export const EASTMONEY_CSS = `
   font-family: var(--dsw-alias-font-mono, ui-monospace, monospace); font-size: 10.5px;
   font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap;
 }
-@container (max-width: 380px) {
-  .dsh-invest-eastmoney-stock-row { grid-template-columns: 20px minmax(0, 1fr) auto 4.6em; gap: 6px; }
-  .dsh-invest-eastmoney-stock-bar { display: none; }
-}
-@container (max-width: 300px) {
-  .dsh-invest-eastmoney-stock-row { grid-template-columns: 20px minmax(0, 1fr) auto; }
-}
-
 .dsh-invest-eastmoney-calendar-list {
   display: flex;
   flex-direction: column;

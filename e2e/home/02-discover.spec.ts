@@ -147,7 +147,7 @@ test.describe('US-2 首页发现卡片', () => {
     const masonry = root.locator('.dsh-invest-home-masonry');
     await expect(masonry).toBeVisible();
     expect(await masonry.evaluate((element) => getComputedStyle(element).display)).toBe('grid');
-    await expect(slot(page, 'eastmoney:hot-stocks')).toHaveAttribute('data-span', '2');
+    await expect(slot(page, 'eastmoney:hot-stocks')).toHaveAttribute('data-span', '1');
 
     const customize = root.locator('.dsh-invest-home-discover-customize');
     await expect(customize).toBeVisible();

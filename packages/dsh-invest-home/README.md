@@ -38,7 +38,7 @@ pnpm dev:web                                  # 重启 dsh web
 
 - **今天炒什么**（`viben:today`，双列）：Viben 社区动态流，标题/作者/点赞热度 +
   6 位 A 股代码 chip（chip 进东财标的详情）；卡片与详情都在 Viben 包里；
-- **热门股票**（`eastmoney:hot-stocks`，双列）：涨幅榜，带成交额；
+- **热门股票**（`eastmoney:hot-stocks`）：涨幅榜，带成交额与代码；
 - **热门板块**（`eastmoney:hot-sectors`）：行业板块涨幅、领涨股、主力净流入；
 - **涨停聚焦**（`eastmoney:limit-up`）：涨停池，带首封时间、连板与原因；
 - **主力资金**（`eastmoney:capital-flow`，双列）：主力净流入榜，行内点击进标的详情；
@@ -74,7 +74,7 @@ ctx.inject(['investHomeCards'], (injected) => {
     id: 'eastmoney:hot-stocks',
     name: { zh: '热门股票', en: 'Hot stocks' },
     description: { zh: '按涨跌幅排序的 A 股列表（附成交额）', en: '…' },
-    defaultSpan: 2,
+    defaultSpan: 1,
     dataset: { id: 'eastmoney:hot-stocks' },
     target: { kind: 'detail' },
   });

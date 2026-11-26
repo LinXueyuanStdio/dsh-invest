@@ -115,20 +115,16 @@ function StocksTable(props: {
 /** 行渲染:有实时 quote 就用它覆盖 dataset 自带的价格/涨跌。 */
 function StockRows(props: {
   readonly rows: readonly StockRow[];
-  readonly maxAbs: number;
   readonly locale?: string;
   readonly quotes?: ReadonlyMap<string, WatchlistQuote>;
   openInstrument(instrumentId: string, template?: string): void;
 }): ReactElement {
-  const t = translator(props.locale);
   return (
     <div className="dsh-invest-eastmoney-stock-list">
       {props.rows.map((row, index) => {
         const quote = props.quotes?.get(instrumentIdOf(row.ticker));
         const price = quote?.price ?? row.price;
         const changePct = quote?.pct ?? row.changePct;
-        const tone = changePct > 0 ? 'up' : changePct < 0 ? 'down' : 'flat';
-        const ratio = props.maxAbs > 0 ? Math.min(1, Math.abs(changePct) / props.maxAbs) : 0;
         return (
           <button
             key={row.ticker}
@@ -146,13 +142,6 @@ function StockRows(props: {
                 {row.ticker} · {formatAmount(row.turnover, props.locale)}
               </span>
             </span>
-            <span className="dsh-invest-eastmoney-stock-bar" aria-hidden="true">
-              <span
-                className="dsh-invest-eastmoney-stock-bar-fill"
-                data-tone={tone}
-                style={{ width: `${ratio * 50}%` }}
-              />
-            </span>
             <span className="dsh-invest-eastmoney-stock-price">{formatPrice(price)}</span>
             <span className={`dsh-invest-eastmoney-stock-pct ${toneClass(changePct)}`}>
               {formatPct(changePct)}
@@ -166,10 +155,9 @@ function StockRows(props: {
 
 /** 带页面级组合订阅的行;同页其它卡要同一只票时由 NeedBus 合并。 */
 function StocksWithQuotes({
-  rows, maxAbs, locale, active, useQuoteBatch, openInstrument,
+  rows, locale, active, useQuoteBatch, openInstrument,
 }: {
   readonly rows: readonly StockRow[];
-  readonly maxAbs: number;
   readonly locale?: string;
   readonly active: boolean;
   readonly useQuoteBatch: UseQuoteBatch;
@@ -182,7 +170,6 @@ function StocksWithQuotes({
   return (
     <StockRows
       rows={rows}
-      maxAbs={maxAbs}
       {...(locale === undefined ? {} : { locale })}
       {...(quotes.status === 'ready' ? { quotes: quotes.byId } : {})}
       openInstrument={openInstrument}
@@ -190,7 +177,7 @@ function StocksWithQuotes({
   );
 }
 
-/** 卡片 body:热度榜做成带涨跌条的自解释数据行,不再套一张表头。 */
+/** 卡片 body:排名 / 名称+代码 / 价格 / 涨跌幅,单列宽度也放得下。 */
 export function HotStocksCard({ useQuoteBatch, ...props }: HomeCardProps): ReactElement {
   const t = translator(props.locale);
   return (
@@ -205,7 +192,6 @@ export function HotStocksCard({ useQuoteBatch, ...props }: HomeCardProps): React
           const up = rows.filter((row) => row.changePct > 0).length;
           const down = rows.filter((row) => row.changePct < 0).length;
           const turnover = rows.reduce((sum, row) => sum + row.turnover, 0);
-          const maxAbs = rows.reduce((top, row) => Math.max(top, Math.abs(row.changePct)), 0);
           return (
             <>
               {staleBlock(t, stale)}
@@ -221,7 +207,6 @@ export function HotStocksCard({ useQuoteBatch, ...props }: HomeCardProps): React
               </div>
               <StocksWithQuotes
                 rows={rows}
-                maxAbs={maxAbs}
                 active={props.active}
                 useQuoteBatch={useQuoteBatch}
                 {...(props.locale === undefined ? {} : { locale: props.locale })}

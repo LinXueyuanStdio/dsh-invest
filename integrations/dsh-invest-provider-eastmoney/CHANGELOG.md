@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **首页热门股票卡收窄**：默认跨度改为 1 列，去掉行内涨跌条；行内只留 排名 /
+  名称+代码 / 价格 / 涨跌幅，单列宽度也放得下。
 - **补 `ticker` 通道**：五个 A 股 venue 都提供 `ticker`（个股 + ETF），读
   `push2/stock/get` 的报价字段；与只给 ETF 的 `orderbook` 分开 connKey，一条盘口
   订阅不会把 ticker 一起拖垮。ticker 5s、盘口 3s。
