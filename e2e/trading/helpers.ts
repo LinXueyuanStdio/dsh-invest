@@ -134,7 +134,20 @@ async function openInvestTab(page: Page): Promise<void> {
  * @param page - Playwright 页面。
  * @returns 图表根节点。
  */
+/**
+ * 在页面脚本之前把「引导已处理」写进 localStorage。
+ *
+ * 首启欢迎页（OnboardingPageView）是页面栈里的一整页，遮罩会拦下后面每一次点击；
+ * 靠事后点 Back 是在跟它的自动打开赛跑，提前写标记才是确定性的。
+ */
+export async function suppressOnboarding(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    try { localStorage.setItem('dsh-invest:onboarding:done:v1', '1'); } catch { /* 隐私模式 */ }
+  });
+}
+
 export async function openChart(page: Page): Promise<Locator> {
+  await suppressOnboarding(page);
   const chart = page.locator('.dsh-invest-chart-root');
   if (await chart.isVisible().catch(() => false)) return chart;
 
