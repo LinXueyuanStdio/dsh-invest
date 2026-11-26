@@ -124,6 +124,8 @@ export interface Executor {
   claim(admission: ClaimableAdmission): readonly InboxItem[];
   submit(call: ActionCall): Promise<ExecutorReceipt>;
   pumpOne(authorize?: PumpAuthorize): Promise<ExecutorReceipt | undefined>;
+  /** stop 收口：撤掉本执行器知道的 open orders；没有可撤的什么都不做。 */
+  drain?(): Promise<void>;
   close(): Promise<void>;
 }
 

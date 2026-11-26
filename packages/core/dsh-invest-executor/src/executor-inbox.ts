@@ -170,6 +170,7 @@ export interface ExecutorWorkerOptions {
   actions(): readonly ActionDescriptor[];
   execute(call: ActionCall): Promise<ExecutorReceipt>;
   append?(event: PendingExecutorEvent): Promise<void>;
+  drain?(): Promise<void>;
   now?(): number;
   restore?: readonly RestoredInboxItem[];
 }
@@ -207,6 +208,9 @@ export function createExecutorWorker(options: ExecutorWorkerOptions): Executor {
         throw new ComposeError('unknown-action', call.name);
       }
       return inbox.submit(call);
+    },
+    async drain() {
+      if (options.drain !== undefined) await options.drain();
     },
     async pumpOne(authorize) {
       assertOpen();

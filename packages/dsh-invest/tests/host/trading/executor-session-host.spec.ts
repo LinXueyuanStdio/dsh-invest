@@ -65,7 +65,7 @@ interface FakeExecutor {
 }
 
 /** 执行器替身：宿主编排只关心它被建了几次、什么时候被关，不关心它怎么下单。 */
-function fakeExecutor(): FakeExecutor {
+function fakeExecutor(options: { drain?: () => Promise<void> } = {}): FakeExecutor {
   const closes: string[] = [];
   return {
     closes,
@@ -83,6 +83,7 @@ function fakeExecutor(): FakeExecutor {
       async pumpOne() {
         return undefined;
       },
+      ...(options.drain === undefined ? {} : { drain: options.drain }),
       async close() {
         closes.push(EXEC);
       },
@@ -135,6 +136,10 @@ async function rig(options: {
     header: ExecutorSessionHeader,
     append: (event: PendingExecutorEvent) => Promise<void>,
   ) => readonly Executor[] | Promise<readonly Executor[]>;
+  finalReconcile?: (
+    handle: ExecutorSessionHandle,
+    append: (event: PendingExecutorEvent) => Promise<void>,
+  ) => Promise<void> | void;
 } = {}): Promise<Rig> {
   let persistence = options.persistence;
   if (persistence === undefined) {
@@ -159,6 +164,7 @@ async function rig(options: {
     warn: (message) => { warnings.push(message); },
     ...(options.onAttach === undefined ? {} : { onAttach: options.onAttach }),
     ...(options.onDetach === undefined ? {} : { onDetach: options.onDetach }),
+    ...(options.finalReconcile === undefined ? {} : { finalReconcile: options.finalReconcile }),
   });
   hosts.push(host);
   return { persistence, host, built, armed: time.armed, warnings };
@@ -615,4 +621,22 @@ test('a failing build rejects create without caching a compose or holding the lo
   expect(attempts).toBe(2);
   expect(host.composeOf(SESSION)).toBeDefined();
   expect(host.size).toBe(1);
+});
+
+test('drains open orders and reconciles before the terminal event', async () => {
+  const drained: string[] = [];
+  const reconciled: string[] = [];
+  const { host, persistence } = await rig({
+    build: () => [fakeExecutor({ drain: async () => { drained.push('orders'); } }).executor],
+    finalReconcile: async (handle) => { reconciled.push(handle.id); },
+  });
+  await host.create(header(), 'human:lxy');
+
+  expect(await host.stop(SESSION)).toBe(true);
+  expect(drained).toEqual(['orders']);
+  expect(reconciled).toEqual([SESSION]);
+  const events = await persistence.read(SESSION);
+  expect(events.at(-1)?.type).toBe('session/stopped');
+  expect(events.at(-2)?.type).toBe('checkpoint/created');
+  expect(events.filter((event) => event.type === 'session/stopped')).toHaveLength(1);
 });

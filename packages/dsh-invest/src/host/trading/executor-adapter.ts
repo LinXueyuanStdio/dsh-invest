@@ -394,6 +394,34 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     }
   }
 
+  /**
+   * stop 收口：撤掉交易所侧仍 open 的单。没有 openOrders / cancel 的执行器什么都不做；
+   * 单条失败写 error/raised 后继续，不能因为一张单撤不掉就把其余单留在市场上。
+   */
+  async function drain(): Promise<void> {
+    const openOrders = input.trading.openOrders;
+    if (typeof openOrders !== 'function' || typeof input.trading.cancel !== 'function') return;
+    let rows: readonly unknown[];
+    try {
+      rows = await openOrders(input.tradingAccount);
+    } catch {
+      return;
+    }
+    for (const row of rows) {
+      const clientOrderId = record(row)?.['clientOrderId'];
+      if (typeof clientOrderId !== 'string' || clientOrderId === '') continue;
+      try {
+        const cancelled = await input.trading.cancel(input.tradingAccount, clientOrderId);
+        if (cancelled) await writeOrder(clientOrderId, 'canceled');
+      } catch (error) {
+        await writeError(
+          'cancel-failed', true,
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+    }
+  }
+
   const worker = createExecutorWorker({
     executorId: input.executorId,
     pluginId: input.pluginId,
@@ -402,6 +430,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     actions: () => actions,
     restore: input.restore,
     now,
+    drain,
     ...(input.append === undefined ? {} : { append: input.append }),
     execute: (call) => call.name === 'order.cancel' ? cancel(call) : place(call),
   });
@@ -416,6 +445,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     claim: (admission) => worker.claim(admission),
     submit: (call) => worker.submit(call),
     pumpOne: (authorize) => worker.pumpOne(authorize),
+    drain: () => worker.drain?.() ?? Promise.resolve(),
     close: () => {
       if (closePromise === undefined) {
         closePromise = (async () => { await worker.close(); input.onClose?.(); })();
