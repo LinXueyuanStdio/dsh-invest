@@ -1,6 +1,7 @@
 import type { ExecutorSessionApi, ExecutorSessionRecord, ExecutorSessionSource } from 'dsh-invest-executor-api';
 import { createExecutorSessionRoutes } from 'dsh-invest-executor-api';
 import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
+import type { TriggerFireResult } from './executor-session-triggers.ts';
 
 
 export interface HostRequestLike {
@@ -28,6 +29,12 @@ export interface ExecutorApiHostOptions {
   readonly decideApproval?: (executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected') => boolean | Promise<boolean>;
   readonly setApprovalPolicy?: (executorSessionId: string, actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent') => boolean | Promise<boolean>;
   readonly controlSession?: (executorSessionId: string, action: 'pause' | 'resume' | 'stop') => boolean | Promise<boolean>;
+  /** external.webhook 的握手：触发 ID 来自路径，鉴权/去重头交给会话层。 */
+  readonly fireWebhook?: (
+    executorSessionId: string,
+    triggerId: string,
+    input: { readonly headers: Readonly<Record<string, string | string[] | undefined>>; readonly body?: unknown },
+  ) => Promise<TriggerFireResult>;
 }
 
 export function createExecutorRouteHandler(
@@ -128,6 +135,25 @@ export function createExecutorRouteHandler(
         response.statusCode = unlinked ? 200 : 409;
         response.setHeader('content-type', 'application/json; charset=utf-8');
         response.end(JSON.stringify(unlinked ? { ok: true } : { code: 'invalid-state', message: '没有可解除的 agent link（会话不存在、已终止，或该 agent 未连接）' }));
+        return true;
+      }
+      const webhook = /^\/executor-sessions\/([^/]+)\/triggers\/([^/]+)\/webhook$/.exec(route);
+      if (webhook !== null && (request.method ?? 'GET').toUpperCase() === 'POST' && options.fireWebhook !== undefined) {
+        const result = await options.fireWebhook(
+          decodeURIComponent(webhook[1]!),
+          decodeURIComponent(webhook[2]!),
+          { headers: request.headers ?? {}, ...(options.body === undefined ? {} : { body: await options.body() }) },
+        );
+        const status = result.fired
+          ? 200
+          : result.reason === 'unknown-trigger' || result.reason === 'unknown-session'
+            ? 404
+            : result.reason === 'duplicate-fire' || result.reason === 'cooldown' || result.reason === 'budget'
+              ? 409
+              : 400;
+        response.statusCode = status;
+        response.setHeader('content-type', 'application/json; charset=utf-8');
+        response.end(JSON.stringify(result));
         return true;
       }
       const control = /^\/executor-sessions\/([^/]+)\/(pause|resume|stop)$/.exec(route);

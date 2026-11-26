@@ -194,6 +194,11 @@ export interface ExecutorAgentTurnInput {
   readonly digest?: string;
 }
 
+export interface WebhookTriggerInput {
+  readonly headers: Readonly<Record<string, string | string[] | undefined>>;
+  readonly body?: unknown;
+}
+
 export interface ExecutorSessionHostTerminalOptions {
   readonly title?: string;
   readonly events?: readonly PendingExecutorEvent[];
@@ -247,6 +252,12 @@ export interface ExecutorSessionHost {
     executorSessionId: string,
     input: { readonly code: string; readonly scope: string; readonly retryable: boolean; readonly message: string },
   ): Promise<boolean>;
+  /** external.webhook 的入口：dedupeHeader 优先，其次 body.occurrenceKey。 */
+  fireWebhook(
+    executorSessionId: string,
+    triggerId: string,
+    input: WebhookTriggerInput,
+  ): Promise<TriggerFireResult>;
   /** 一次世界事件：准入后写 fired，投递，再写 closed；重复 fireId 不写第二条。 */
   fireTrigger(
     executorSessionId: string,
@@ -682,6 +693,45 @@ export function createExecutorSessionHost(
         },
       });
       return true;
+    },
+
+    async fireWebhook(executorSessionId, triggerId, input) {
+      const handle = await service.open(executorSessionId);
+      if (handle === undefined) return { fired: false, reason: 'unknown-session' };
+      const events: ExecutorEvent[] = [];
+      for await (const event of handle.events()) events.push(event);
+      const state = foldTriggers(events).get(triggerId);
+      if (state === undefined || state.definition === undefined) {
+        await service.append(handle, { v: 2, type: 'trigger/rejected', data: { reason: 'unknown-trigger' } });
+        return { fired: false, reason: 'unknown-trigger' };
+      }
+      const dedupeHeader = state.definition.params['dedupeHeader'];
+      const headerOf = (name: string): string | undefined => {
+        const value = input.headers[name] ?? input.headers[name.toLowerCase()];
+        const first = Array.isArray(value) ? value[0] : value;
+        return typeof first === 'string' && first !== '' ? first : undefined;
+      };
+      const body = input.body;
+      const bodyKey = body !== null && typeof body === 'object' && !Array.isArray(body)
+        ? (body as { occurrenceKey?: unknown }).occurrenceKey
+        : undefined;
+      const occurrenceKey = typeof dedupeHeader === 'string' && dedupeHeader !== ''
+        ? headerOf(dedupeHeader)
+        : typeof bodyKey === 'string' && bodyKey !== ''
+          ? bodyKey
+          : undefined;
+      if (occurrenceKey === undefined) {
+        await service.append(handle, {
+          v: 2, type: 'trigger/rejected',
+          data: { reason: typeof dedupeHeader === 'string' && dedupeHeader !== '' ? 'missing-dedupe-header' : 'missing-occurrence-key' },
+        });
+        return { fired: false, reason: 'missing-occurrence-key' };
+      }
+      return host.fireTrigger(executorSessionId, {
+        triggerId,
+        occurrenceKey: occurrenceKey.slice(0, 200),
+        evidence: { source: 'webhook' },
+      });
     },
 
     async fireTrigger(executorSessionId, input) {
