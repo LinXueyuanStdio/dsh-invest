@@ -309,7 +309,7 @@ const CSS = `
 }
 
 /*
- * 页面 + 一级导航组。宽档:导航在左、竖排、贴顶;窄档(InvestApp 量宽度后写
+ * 页面 + 一级导航组。宽档:导航在左、竖排、整组垂直居中;窄档(InvestApp 量宽度后写
  * data-layout)翻成底部横排。同一份 DOM 两档共用,切宽度不 remount 页面。
  */
 .dsh-invest-app {
@@ -326,6 +326,12 @@ const CSS = `
   display: flex;
   flex-direction: column;
   align-items: stretch;
+  /*
+   * 图标整组在栏内垂直居中。条目多到撑满整栏时用 safe 退回贴顶 —— 纯 center
+   * 会把首项推进滚动区上方，滚不回去。
+   */
+  justify-content: center;
+  justify-content: safe center;
   gap: 4px;
   width: 72px;
   padding: 8px 6px;
@@ -422,6 +428,8 @@ const CSS = `
   order: 2;
   flex-direction: row;
   align-items: stretch;
+  /* 竖栏的垂直居中是宽档的事；横排从左边排起，溢出时也从头滚。 */
+  justify-content: flex-start;
   width: 100%;
   min-height: 56px;
   padding: 4px 6px max(4px, env(safe-area-inset-bottom));
