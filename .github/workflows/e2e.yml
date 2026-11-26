@@ -3,6 +3,8 @@ name: E2E
 # 这条 workflow 只回答一个问题：**把包装进一台干净的 DSH 之后，用户真的点得动吗？**
 #
 # 结构：**一个套件 = `e2e/` 下的一个文件夹 = 矩阵里的一个 job。**
+# `providers/` 下嵌着 `ccxt/`、`longbridge/` 两个子套件；它们同样是独立 job，
+# 用 `DSH_E2E_PROJECTS` 收窄，避免外层套件把子套件一起带上。
 #   · 套件清单只有一份，在下面 `plan` job 的 `SUITES` 里；改它就等于改矩阵；
 #   · 每个 job 只跑自己那一个文件夹（`DSH_E2E_PATH`），各自一套 DSH_HOME /
 #     临时工作区 / 随机端口 / artifact，所以**能真正并行**；
@@ -97,7 +99,7 @@ jobs:
             const ALL_IDS = SUITES.map((one) => one.id);
 
             const fs = await import("node:fs");
-            // 磁盘上的套件 = e2e/ 下至少含一个 *.spec.ts 的文件夹。
+            // 磁盘上的套件 = e2e/ 顶层至少含一个 *.spec.ts 的文件夹（子套件由 SUITES 各自登记）。
             const onDisk = fs.readdirSync("e2e", { withFileTypes: true })
               .filter((entry) => entry.isDirectory())
               .map((entry) => entry.name)
