@@ -181,11 +181,14 @@ test('a torn tail is dropped on read and truncated on open', async () => {
   expect(warnings).toContainEqual({ code: 'torn-tail', file });
 
   const reopened = await persistence.open('exs_8');
-  await reopened.append([ev(3)]);
+  // 截断之后先补一条 log/repaired，再接受新的写入。
+  const repaired = await persistence.read('exs_8');
+  expect(repaired.at(-1)).toMatchObject({ type: 'log/repaired', data: { truncatedToSeq: 2 } });
+  await reopened.append([ev(4)]);
   await reopened.close();
-  expect(lines(await readFile(file, 'utf8'))).toHaveLength(4);
-  expect((await persistence.read('exs_8')).map((event) => event.seq)).toEqual([1, 2, 3]);
-  expect(await persistence.list()).toEqual([{ sessionId: 'exs_8', createdAt: 1762596180000, lastSeq: 3 }]);
+  expect(lines(await readFile(file, 'utf8'))).toHaveLength(5);
+  expect((await persistence.read('exs_8')).map((event) => event.seq)).toEqual([1, 2, 3, 4]);
+  expect(await persistence.list()).toEqual([{ sessionId: 'exs_8', createdAt: 1762596180000, lastSeq: 4 }]);
 });
 
 test('an id that cannot become a path segment rejects as io', async () => {
