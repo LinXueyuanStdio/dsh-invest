@@ -19,7 +19,7 @@
 - 审批卡里的拟下单订单信息走 `executorOrderCard`（由 provider 的 `OrderCard` 渲染；订单历史与聊天审批线程同一入口，没注册时回退字符串/通用行）；不要在 composer 里另写一套订单字段。
 - 顶部页签切换只改 `activeView`，**不得**重置 `collapsed` 或 `dockTab`：composer 的折叠态与内部页签归用户所有（`select-view` 只 `{ ...state, activeView }`；`tests/state.spec.ts`、`tests/client/executor-session-page.spec.tsx`、`e2e/trading/33-executor-trajectory.spec.ts` 钉住）。
 - 回到底部 pill 是 chat-shell 的绝对定位覆盖层（不是滚动内容里的 sticky），右对齐、带向下 icon，`bottom = --ex-composer-height + 6px`；dock 的折叠按钮是纯 icon（无 border/background）。
-- composer 是 stage 的绝对定位覆盖层，不再作为 flex 兄弟挤占视图高度：`SessionShell` 用 ResizeObserver 把 seat 高度写成 `--ex-composer-height`，`.session-body` 是 flex column、view pane 是 border-box flex 子项，pane 底部留白与 `data-chat-new-events` 按钮读这个变量。这样 chat 的滚动条贯穿 stage 直到 footer，而不是停在 composer 顶部；改回兄弟布局会重新截断滚动条。
+- composer 是 stage 的绝对定位覆盖层，不再作为 flex 兄弟挤占视图高度：`SessionShell` 用 ResizeObserver 把 seat 高度写成 `--ex-composer-height`（seat 只给 `bottom/left/right`、靠内容撑高；给它 `top` 或 `height` 会让实测值变成 stage 高度），`.session-body` 是 flex column、view pane 是 border-box flex 子项，pane 底部留白与 `data-chat-new-events` 按钮读这个变量。这样 chat 的滚动条贯穿 stage 直到 footer，而不是停在 composer 顶部；改回兄弟布局会重新截断滚动条。
 - 审批卡失败只走卡片里的 `approvalError`（按 `actionId` 匹配），不要写页面级 `error`；Enter/Esc 只在卡片内部生效（summary/按钮/输入框、repeat、IME 除外），不注册宿主快捷键。
 - 标的搜索是调用方注入的接缝：`SessionShellProps.pickSymbol(venue, current, kind)` 只透传到票据；本包不打开弹窗、不读 catalog、不 import 核心。票据在 `onPickSymbol` 缺席时必须保留原生 select。
 - 持仓卡的「平仓 / 保护单」只在有可用 `order.place` 时渲染；点击走 `select-executor`（只留该执行器）+ `select-tab order` + `ticketSeed`。种子只允许来自真实持仓，平仓是只减仓市价单，保护单是标记价限价 + 打开 TP/SL；提交或再次操作都要让 nonce 变。不要在持仓卡里直接发单。
