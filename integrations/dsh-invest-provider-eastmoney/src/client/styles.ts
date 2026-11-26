@@ -207,8 +207,13 @@ export const EASTMONEY_CSS = `
 @media (hover: hover) { .dsh-invest-eastmoney-limitup-row:hover { background: var(--eastmoney-hover); } }
 .dsh-invest-eastmoney-limitup-row:focus-visible { outline: 2px solid var(--eastmoney-accent, #2563eb); outline-offset: -2px; }
 .dsh-invest-eastmoney-limitup-name {
-  overflow: hidden; color: var(--eastmoney-text); font-size: 12px; font-weight: 500;
+  display: flex; flex-direction: column; gap: 1px; overflow: hidden;
+  color: var(--eastmoney-text); font-size: 12px; font-weight: 500;
   text-overflow: ellipsis; white-space: nowrap;
+}
+.dsh-invest-eastmoney-limitup-meta {
+  overflow: hidden; color: var(--eastmoney-soft); font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 10px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap;
 }
 .dsh-invest-eastmoney-limitup-streak {
   justify-self: end; padding: 1px 6px; border: 1px solid color-mix(in srgb, var(--eastmoney-up) 26%, transparent);

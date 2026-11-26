@@ -37,9 +37,11 @@ function fakeApi() {
 
 function fakeStream() {
   const active = new Map<DetailSection, () => void>();
-  const subscribe = vi.fn((query: DetailStreamQuery, _onSnapshot: unknown, _onError?: unknown) => {
-    const off = (): void => { active.delete(query.section); };
+  const snapshots = new Map<DetailSection, (response: DetailResponse<unknown>) => void>();
+  const subscribe = vi.fn((query: DetailStreamQuery, onSnapshot: (response: DetailResponse<unknown>) => void, _onError?: unknown) => {
+    const off = (): void => { active.delete(query.section); snapshots.delete(query.section); };
     active.set(query.section, off);
+    snapshots.set(query.section, onSnapshot);
     return off;
   });
   const stream = {
@@ -48,7 +50,7 @@ function fakeStream() {
     connected: true,
     dispose: () => undefined,
   } satisfies DetailStream;
-  return { stream, subscribe, active };
+  return { stream, subscribe, active, snapshots };
 }
 
 function fakeChart() {
@@ -159,6 +161,42 @@ describe('InstrumentDetailController: data + visibility', () => {
     expect(controller.getSnapshot().tab).toBe('core:news');
   });
 
+  test('流帧更新第一页时保留已加载的更多资讯', async () => {
+    const { controller, api, stream } = setup();
+    const page1 = {
+      items: [
+        { id: 'a', title: 'A', source: 's', publishedAt: 1 },
+        { id: 'b', title: 'B', source: 's', publishedAt: 2 },
+      ],
+      nextCursor: 'p2',
+    } satisfies NewsFeed;
+    const page2 = {
+      items: [
+        { id: 'c', title: 'C', source: 's', publishedAt: 3 },
+        { id: 'd', title: 'D', source: 's', publishedAt: 4 },
+      ],
+    } satisfies NewsFeed;
+    api.news.mockImplementation((async (query: DetailClientQuery) => (
+      ok('news', query.cursor === 'p2' ? page2 : page1)
+    )) as DetailApi['news']);
+    controller.setTarget({ instrumentId: 'binance:BTCUSDT' });
+    controller.setVisible(true);
+    await settle();
+    controller.setTab('core:news');
+    await settle();
+    expect((controller.getSnapshot().sections.news.data as NewsFeed).items).toHaveLength(2);
+
+    await controller.loadMore();
+    await settle();
+    expect((controller.getSnapshot().sections.news.data as NewsFeed).items).toHaveLength(4);
+
+    stream.snapshots.get('news')?.(ok('news', page1));
+    await settle();
+    const news = controller.getSnapshot().sections.news.data as NewsFeed;
+    expect(news.items.map((item) => item.id)).toEqual(['a', 'b', 'c', 'd']);
+    expect(controller.getSnapshot().sections.news.nextCursor).toBeUndefined();
+  });
+
   test('depth 返回 marketClosed 后不再轮询 summary depth', async () => {
     const { controller, api, stream } = setup();
     api.depth.mockImplementation((async () => ok('depth', { ...depthData(), marketClosed: true })) as DetailApi['depth']);
@@ -220,7 +258,7 @@ describe('InstrumentDetailController: data + visibility', () => {
       subscribe: () => () => undefined,
       book,
     };
-    const { controller, api } = setup({ market });
+    const { controller, api, stream } = setup({ market });
     controller.setTarget({ instrumentId: 'eastmoney.sh.stock:600519' });
     controller.setVisible(true);
     await settle();
@@ -231,6 +269,7 @@ describe('InstrumentDetailController: data + visibility', () => {
     await settle();
     expect(off).toHaveBeenCalledTimes(1);
     expect(api.depth).toHaveBeenCalledTimes(1);
+    expect(stream.active.has('depth')).toBe(false);
     expect(controller.getSnapshot().sections.depth.status).toBe('ready');
 
     controller.setVisible(false);

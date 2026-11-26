@@ -28,6 +28,7 @@ import {
   type DatasetEvent,
   type DatasetProvider,
   type DatasetSubscribeContext,
+  type DatasetDelivery,
   type DatasetSubscription,
 } from '../../../shared/invest/dataset.ts';
 import type { EgressPort } from '../../../shared/invest/manifest.ts';
@@ -186,6 +187,7 @@ interface Source {
    */
   readonly controller: AbortController;
   readonly mode: SourceMode;
+  readonly delivery: DatasetDelivery;
   /** 已取过下限的间隔（control 恒为 0；场景模式会按选中的候选更新）。 */
   floorMs: number;
   closed: boolean;
@@ -299,14 +301,10 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
     existing.cancelPrune = undefined;
   };
 
-  /** topic 的投递语义：只要最后一帧，慢消费者只留一个待发位。 */
-  const specOf = (key: string): TopicSpec => ({
-    key,
-    delivery: 'latest',
-    coalesceMs: 0,
-    maxQueue: 1,
-    overflow: 'reset',
-  });
+  /** topic 的投递语义：latest 只留最后一帧；journal 按序、有界队列。 */
+  const specOf = (key: string, delivery: DatasetDelivery): TopicSpec => delivery === 'journal'
+    ? { key, delivery: 'journal', coalesceMs: 0, maxQueue: 64, overflow: 'reset' }
+    : { key, delivery: 'latest', coalesceMs: 0, maxQueue: 1, overflow: 'reset' };
 
   /**
    * 这个 topic 现在还有几个 sink。
@@ -373,7 +371,7 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
   const emit = (source: Source, data: unknown): void => {
     if (source.closed || disposed) return;
     const event: DatasetEvent = { data, asOf: nowOf() };
-    if (source.mode === 'control') publish(source, event);
+    if (source.mode === 'control' || source.delivery === 'journal') publish(source, event);
     else publishData(source, event);
   };
 
@@ -770,7 +768,7 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
         // 宽限期内回来的 sink：复用上游，并取消关停。
         existing.cancelGrace?.();
         existing.cancelGrace = undefined;
-        const topicSub = pool.subscribe(specOf(key), sink);
+        const topicSub = pool.subscribe(specOf(key, existing.delivery), sink);
         // 迟到者可能靠 `last` 回放就拿到了帧；回放抛错会被 pool 当场摘掉。
         syncSinks(existing);
         return handleOf(existing, topicSub);
@@ -778,12 +776,13 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
 
       const floorMs = scene !== undefined
         ? Math.max(1_000, scene.floorMs(dataset))
-        : datasetMinIntervalMs(provider!);
+        : datasetMinIntervalMs(provider!, checked);
       const mode: SourceMode = scene !== undefined
         ? 'scene'
         : provider!.control === true
           ? 'control'
           : typeof provider!.subscribe === 'function' ? 'push' : 'poll';
+      const delivery: DatasetDelivery = scene === undefined && provider!.delivery === 'journal' ? 'journal' : 'latest';
       const record = known.get(key);
       if (record === undefined) {
         /*
@@ -812,6 +811,7 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
         workspace,
         controller: new AbortController(),
         mode,
+        delivery,
         floorMs,
         closed: false,
         lastPublishAt: Number.NEGATIVE_INFINITY,
@@ -822,7 +822,7 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
        * 先挂 sink 再起上游：control/push 的 subscribe 可能**同步** emit 首帧，
        * 反过来会让首帧发布到一个还没人的 topic 上（只剩 last，丢掉「立即」）。
        */
-      const topicSub = pool.subscribe(specOf(key), sink);
+      const topicSub = pool.subscribe(specOf(key, delivery), sink);
       sources.set(key, source);
       try {
         startSource(source);

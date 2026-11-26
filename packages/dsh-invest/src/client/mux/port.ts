@@ -15,9 +15,10 @@
 import type { OHLCV } from '@luxalgo/vela';
 import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 import type { ExecutorJournalFrame, ExecutorSessionView } from 'dsh-invest-executor-api';
-import type { WatchlistQuote } from '../../shared/watchlist.ts';
+import { QUOTES_DATASET_ID, type WatchlistQuote } from '../../shared/watchlist.ts';
+import { SESSION_JOURNAL_DATASET_ID, SESSION_VIEW_DATASET_ID } from '../../shared/invest/session.ts';
 import type { DatasetEvent } from '../../shared/invest/dataset.ts';
-import type { DetailResponse } from '../../shared/detail.ts';
+import { DETAIL_DATASET_IDS, type DetailResponse } from '../../shared/detail.ts';
 import type { DetailStream, DetailStreamQuery } from '../detail-stream.ts';
 import { dataError, type DataErrorCode } from '../../shared/market/result.ts';
 import type { DepthSnapshot } from '../../shared/detail.ts';
@@ -49,8 +50,8 @@ import type {
   PositionHandler,
   MyTradeHandler,
   PrivateQuery,
-} from '../data-stream.ts';
-import type { MuxClient, MuxStreamStatus, MuxSubscription } from './client.ts';
+} from '../stream-types.ts';
+import type { MuxClient, MuxNeed, MuxStreamStatus, MuxSubscription } from './client.ts';
 
 /** `MarketStream` 消费方需要的六个成员。 */
 export interface MarketPort {
@@ -331,6 +332,8 @@ export function createMuxDatasetPort(client: MuxClient): DatasetPort {
               data: payload,
               asOf: meta.asOf ?? Date.now(),
               ...(meta.stale === true ? { stale: true as const } : {}),
+              ...(meta.source === undefined ? {} : { source: meta.source }),
+              ...(meta.degraded === true ? { degraded: true as const } : {}),
             };
             onData(event);
           },
@@ -362,6 +365,51 @@ export function createMuxDatasetPort(client: MuxClient): DatasetPort {
   };
 }
 
+const DETAIL_FALLBACK_CODES: ReadonlySet<string> = new Set(['not-covered', 'unsupported', 'not-implemented']);
+
+/** 详情 section 的线上身份：内容走 dataset，盘口走 market orderbook。 */
+function detailNeedOf(query: DetailStreamQuery, fallback: boolean): MuxNeed {
+  if (fallback) {
+    return {
+      kind: 'detail',
+      key: {
+        venue: query.venue,
+        ticker: query.ticker,
+        section: query.section,
+        locale: query.locale,
+      },
+    };
+  }
+  if (query.section === 'depth') {
+    return {
+      kind: 'orderbook',
+      key: { venue: query.venue, symbol: query.ticker, timeframe: '1m' },
+    };
+  }
+  return {
+    kind: 'dataset',
+    key: {
+      dataset: DETAIL_DATASET_IDS[query.section],
+      params: { venue: query.venue, ticker: query.ticker, locale: query.locale },
+    },
+  };
+}
+
+/** orderbook 帧包回详情面板认识的 DetailResponse。 */
+function detailFrameOf(payload: unknown, query: DetailStreamQuery, fallback: boolean): DetailResponse<unknown> {
+  if (fallback || query.section !== 'depth') return payload as DetailResponse<unknown>;
+  const depth = payload as DepthSnapshot;
+  return {
+    ok: true,
+    section: 'depth',
+    source: { id: query.venue, label: { zh: query.venue, en: query.venue } },
+    asOf: depth.asOf ?? Date.now(),
+    fetchedAt: Date.now(),
+    ...(depth.stale === true ? { stale: true } : {}),
+    data: depth,
+  };
+}
+
 /**
  * 用一条 mux 连接实现详情端口（`sharedDetailStream()` 的首选后端）。
  *
@@ -373,22 +421,29 @@ export function createMuxDatasetPort(client: MuxClient): DatasetPort {
 export function createMuxDetailPort(client: MuxClient): DetailStream {
   return {
     subscribe(query: DetailStreamQuery, onSnapshot, onError) {
-      const sub = client.subscribe(
-        {
-          kind: 'detail',
-          key: {
-            venue: query.venue,
-            ticker: query.ticker,
-            section: query.section,
-            locale: query.locale,
+      let stopped = false;
+      let sub: MuxSubscription | undefined;
+      const start = (fallback: boolean): void => {
+        sub = client.subscribe(detailNeedOf(query, fallback), {
+          onFrame(payload) {
+            if (!stopped) onSnapshot(detailFrameOf(payload, query, fallback));
           },
-        },
-        {
-          onFrame(payload) { onSnapshot(payload as DetailResponse<unknown>); },
-          ...(onError === undefined ? {} : { onError }),
-        },
-      );
-      return () => { sub.stop(); };
+          onError(code, message) {
+            if (stopped) return;
+            if (!fallback && DETAIL_FALLBACK_CODES.has(code)) {
+              sub?.stop();
+              start(true);
+              return;
+            }
+            onError?.(code, message);
+          },
+        });
+      };
+      start(false);
+      return () => {
+        stopped = true;
+        sub?.stop();
+      };
     },
     onStatus(callback) { return client.onStatus(callback); },
     get connected() { return client.connected; },
@@ -522,8 +577,11 @@ export function createMuxExecutorPort(client: MuxClient): ExecutorPort {
     subscribeView(sessionId, fromSeq, handlers) {
       /*
        * 视图是 patch 流：丢一帧会让 `status`/`orders` 这类字段停在旧值，而 JSON 帧
-       * 本身没有校验和。所以按 `seq` 自己看门 —— 跳号就要一份完整快照
-       * （`refresh` 让宿主用 `fromSeq: 0` 重开上游），而不是拿 patch 硬拼。
+       * 本身没有校验和。所以按 `seq` 自己看门 —— 跳号就要一份完整快照。
+       *
+       * 新宿主优先 `session-view` dataset；旧宿主没有它时回退 `exec-view`。
+       * dataset 的 refresh 对 push source 没有语义，所以跳号时**重订阅 fromSeq:0**，
+       * 而不是 `sub.refresh()`。
        */
       let lastSeq = 0;
       let refreshing = false;
@@ -545,42 +603,65 @@ export function createMuxExecutorPort(client: MuxClient): ExecutorPort {
         handlers.onOpen?.();
       };
 
-      sub = client.subscribe({ kind: 'exec-view', key: { sessionId, fromSeq } }, {
-        onFrame(payload) {
-          if (typeof payload !== 'object' || payload === null) return;
-          const event = payload as
-            | { readonly type: 'view/replace'; readonly seq: number; readonly view: ExecutorSessionView }
-            | { readonly type: 'view/patch'; readonly seq: number; readonly patch: Partial<ExecutorSessionView> };
-          if (event.type === 'view/replace') {
-            lastSeq = event.seq;
-            refreshing = false;
-            open();
-            handlers.onView(event.view);
-            return;
-          }
-          if (event.type !== 'view/patch') return;
-          // 重放与重复帧：已经在更后面就不回退。
-          if (lastSeq !== 0 && event.seq <= lastSeq) return;
-          if (lastSeq !== 0 && event.seq > lastSeq + 1) {
-            if (!refreshing) {
-              refreshing = true;
-              sub?.refresh();
-            }
-            return;
-          }
-          lastSeq = event.seq;
-          open();
-          handlers.onPatch?.(event.patch);
-        },
-        onStatus(status) {
-          if (status !== 'down') return;
-          gaveUp = true;
-          fail(new Error('executor-stream-down'));
-        },
-        onError(code, message) {
-          fail(new Error(`executor-session-stream-${code}:${message}`));
-        },
-      });
+      const start = (dataset: boolean, cursor: number): void => {
+        sub = client.subscribe(
+          dataset
+            ? {
+                kind: 'dataset',
+                key: {
+                  dataset: SESSION_VIEW_DATASET_ID,
+                  params: { sessionId, fromSeq: cursor },
+                },
+              }
+            : { kind: 'exec-view', key: { sessionId, fromSeq: cursor } },
+          {
+            onFrame(payload) {
+              if (typeof payload !== 'object' || payload === null) return;
+              const event = payload as
+                | { readonly type: 'view/replace'; readonly seq: number; readonly view: ExecutorSessionView }
+                | { readonly type: 'view/patch'; readonly seq: number; readonly patch: Partial<ExecutorSessionView> };
+              if (event.type === 'view/replace') {
+                lastSeq = event.seq;
+                refreshing = false;
+                open();
+                handlers.onView(event.view);
+                return;
+              }
+              if (event.type !== 'view/patch') return;
+              // 重放与重复帧：已经在更后面就不回退。
+              if (lastSeq !== 0 && event.seq <= lastSeq) return;
+              if (lastSeq !== 0 && event.seq > lastSeq + 1) {
+                if (refreshing) return;
+                refreshing = true;
+                if (dataset) {
+                  sub?.stop();
+                  start(true, 0);
+                } else {
+                  sub?.refresh();
+                }
+                return;
+              }
+              lastSeq = event.seq;
+              open();
+              handlers.onPatch?.(event.patch);
+            },
+            onStatus(status) {
+              if (status !== 'down') return;
+              gaveUp = true;
+              fail(new Error('executor-stream-down'));
+            },
+            onError(code, message) {
+              if (dataset && (code === 'not-covered' || code === 'unsupported')) {
+                sub?.stop();
+                start(false, fromSeq);
+                return;
+              }
+              fail(new Error(`executor-session-stream-${code}:${message}`));
+            },
+          },
+        );
+      };
+      start(true, fromSeq);
       signalDown(handlers);
       return () => {
         reported = true;
@@ -592,32 +673,55 @@ export function createMuxExecutorPort(client: MuxClient): ExecutorPort {
        * 日志按 `seq` 合并，重放同一段是幂等的（`merge` 按 seq 去重），所以这里
        * 不做过滤：断线后宿主从同一个 `fromSeq` 重开，窗口自己把重复帧吃掉；
        * 真有缺口时窗口会用一次分页请求补齐。
+       *
+       * 新宿主优先走 `session-journal` dataset；旧宿主没有它时回退 `exec-journal`。
        */
       let reported = false;
+      let sub: MuxSubscription | undefined;
       const fail = (error: Error): void => {
         if (reported) return;
         reported = true;
-        sub.stop();
+        sub?.stop();
         handlers.onError?.(error);
       };
-      const sub = client.subscribe({ kind: 'exec-journal', key: { sessionId, fromSeq } }, {
-        onFrame(payload) {
-          if (typeof payload !== 'object' || payload === null) return;
-          handlers.onFrame(payload as ExecutorJournalFrame);
-        },
-        onStatus(status) {
-          if (status !== 'down') return;
-          gaveUp = true;
-          fail(new Error('executor-journal-down'));
-        },
-        onError(code, message) {
-          fail(new Error(`executor-journal-${code}:${message}`));
-        },
-      });
+      const start = (dataset: boolean): void => {
+        sub = client.subscribe(
+          dataset
+            ? {
+                kind: 'dataset',
+                key: {
+                  dataset: SESSION_JOURNAL_DATASET_ID,
+                  params: { sessionId, fromSeq },
+                },
+              }
+            : { kind: 'exec-journal', key: { sessionId, fromSeq } },
+          {
+            onFrame(payload) {
+              if (typeof payload !== 'object' || payload === null) return;
+              handlers.onFrame(payload as ExecutorJournalFrame);
+            },
+            onStatus(status) {
+              if (status !== 'down') return;
+              if (dataset) return;
+              gaveUp = true;
+              fail(new Error('executor-journal-down'));
+            },
+            onError(code, message) {
+              if (dataset && (code === 'not-covered' || code === 'unsupported')) {
+                sub?.stop();
+                start(false);
+                return;
+              }
+              fail(new Error(`executor-journal-${code}:${message}`));
+            },
+          },
+        );
+      };
+      start(true);
       signalDown(handlers);
       return () => {
         reported = true;
-        sub.stop();
+        sub?.stop();
       };
     },
     get connected() { return client.connected; },
@@ -671,29 +775,46 @@ export interface QuotesPort {
  * @returns 端口。
  */
 export function createMuxQuotesPort(client: MuxClient): QuotesPort {
+  const fallbackCodes: ReadonlySet<string> = new Set(['not-covered', 'unsupported', 'not-implemented']);
   return {
     subscribe(need, handlers) {
-      const sub = client.subscribe(
-        {
-          kind: 'quotes',
-          key: {
-            ids: [...need.ids],
-            ...(need.refreshSec === undefined ? {} : { refreshSec: need.refreshSec }),
-            ...(need.global === undefined ? {} : { global: need.global }),
+      const params = {
+        ids: [...need.ids],
+        ...(need.refreshSec === undefined ? {} : { refreshSec: need.refreshSec }),
+        ...(need.global === undefined ? {} : { global: need.global }),
+      };
+      let stopped = false;
+      let sub: MuxSubscription | undefined;
+      const start = (fallback: boolean): void => {
+        sub = client.subscribe(
+          fallback
+            ? { kind: 'quotes', key: params }
+            : { kind: 'dataset', key: { dataset: QUOTES_DATASET_ID, params } },
+          {
+            onFrame(payload) {
+              const record = recordOf(payload);
+              const quotes = record?.['quotes'];
+              if (!Array.isArray(quotes)) return;
+              handlers.onQuotes(quotes as readonly WatchlistQuote[]);
+            },
+            ...(handlers.onStatus === undefined ? {} : { onStatus: handlers.onStatus }),
+            onError(code, message) {
+              if (stopped) return;
+              if (!fallback && fallbackCodes.has(code)) {
+                sub?.stop();
+                start(true);
+                return;
+              }
+              handlers.onError?.(code, message);
+            },
           },
-        },
-        {
-          onFrame(payload) {
-            const record = recordOf(payload);
-            const quotes = record?.['quotes'];
-            if (!Array.isArray(quotes)) return;
-            handlers.onQuotes(quotes as readonly WatchlistQuote[]);
-          },
-          ...(handlers.onStatus === undefined ? {} : { onStatus: handlers.onStatus }),
-          ...(handlers.onError === undefined ? {} : { onError: handlers.onError }),
-        },
-      );
-      return () => { sub.stop(); };
+        );
+      };
+      start(false);
+      return () => {
+        stopped = true;
+        sub?.stop();
+      };
     },
   };
 }

@@ -13,6 +13,7 @@
 import { act, createElement, type MouseEvent as ReactMouseEvent, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { WatchlistQuote } from 'dsh-invest/client/service';
 import type {
   HomeCardData,
   HomeCardDetailProps,
@@ -314,6 +315,27 @@ describe('热门股票卡', () => {
     expect(second.textContent).toContain('2.50亿');
   });
 
+  it('页面级 useQuoteBatch 覆盖行内价格与涨跌', () => {
+    const useQuoteBatch = vi.fn(() => ({
+      status: 'ready' as const,
+      byId: new Map([['eastmoney.sh.stock:600519', {
+        instrumentId: 'eastmoney.sh.stock:600519', price: 1600, pct: 2.5,
+        prevClose: 1560, chg: 40, providerId: 'test', asOf: 1, fetchedAt: 1, stale: false,
+      } as unknown as WatchlistQuote]]),
+      missing: new Set<string>(),
+      stale: false,
+      retry: () => {},
+    }));
+    const container = mount(createElement(HotStocksCard, props({ data: ready(HOT_STOCKS), useQuoteBatch })));
+    const first = container.querySelector('[data-stock-ticker]') as HTMLElement;
+    expect(first.textContent).toContain('1600.00');
+    expect(first.textContent).toContain('+2.50%');
+    expect(useQuoteBatch).toHaveBeenCalledWith(
+      expect.arrayContaining(['eastmoney.sh.stock:600519']),
+      expect.objectContaining({ refreshSec: 5, active: true }),
+    );
+  });
+
   it('行点击进标的详情,整卡点击走 open()', () => {
     const open = vi.fn();
     const openInstrument = vi.fn();
@@ -432,10 +454,55 @@ describe('涨停聚焦卡', () => {
     expect(first.textContent).toContain('3连板');
     expect(first.textContent).toContain('09:25:00');
     expect(first.textContent).toContain('酿酒行业');
+    expect(first.textContent).toContain('1500.00');
+    expect(first.textContent).toContain('+10.00%');
     // 缺连板/时间/原因的行不编造。
     expect((rows[1] as HTMLElement).textContent).toContain('—');
     // 第 6 行留给详情。
     expect(container.textContent).not.toContain('中国平安');
+  });
+
+  it('页面级 useQuoteBatch 覆盖涨停行的最新价与涨跌', () => {
+    const useQuoteBatch = vi.fn(() => ({
+      status: 'ready' as const,
+      byId: new Map([['eastmoney.sh.stock:600519', {
+        instrumentId: 'eastmoney.sh.stock:600519', price: 1600, pct: 2.5,
+        prevClose: 1560, chg: 40, providerId: 'test', asOf: 1, fetchedAt: 1, stale: false,
+      } as unknown as WatchlistQuote]]),
+      missing: new Set<string>(),
+      stale: false,
+      retry: () => {},
+    }));
+    const container = mount(createElement(LimitUpCard, props({
+      id: LIMIT_UP_ID,
+      data: ready(LIMIT_UP),
+      useQuoteBatch,
+    })));
+    const first = container.querySelector('[data-limit-up-ticker="600519"]') as HTMLElement;
+    expect(first.textContent).toContain('1600.00');
+    expect(first.textContent).toContain('+2.50%');
+    expect(useQuoteBatch).toHaveBeenCalledWith(
+      expect.arrayContaining(['eastmoney.sh.stock:600519']),
+      expect.objectContaining({ refreshSec: 5, active: true }),
+    );
+  });
+
+  it('报价未就绪时退回 dataset 行内价格', () => {
+    const useQuoteBatch = vi.fn(() => ({
+      status: 'loading' as const,
+      byId: new Map(),
+      missing: new Set<string>(),
+      stale: false,
+      retry: () => {},
+    }));
+    const container = mount(createElement(LimitUpCard, props({
+      id: LIMIT_UP_ID,
+      data: ready(LIMIT_UP),
+      useQuoteBatch,
+    })));
+    const first = container.querySelector('[data-limit-up-ticker="600519"]') as HTMLElement;
+    expect(first.textContent).toContain('1500.00');
+    expect(first.textContent).toContain('+10.00%');
   });
 
   it('行点击进标的详情,整卡点击走 open()', () => {

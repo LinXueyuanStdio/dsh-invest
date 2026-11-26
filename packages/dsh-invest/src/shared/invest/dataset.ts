@@ -90,6 +90,9 @@ export interface DatasetVersionDeclaration {
  * `read` 必选、`subscribe` 可选：上游没有推送能力的源只实现 `read`，由宿主 hub 按
  * 地板轮询 —— 页面看到的仍是同一条 WS，不因此变成前端轮询。
  */
+/** dataset 的投递语义；缺省 latest。 */
+export type DatasetDelivery = 'latest' | 'journal';
+
 export interface DatasetProvider {
   /** `<plugin>:<local>`，见 {@link isDatasetId}。 */
   readonly id: string;
@@ -100,6 +103,8 @@ export interface DatasetProvider {
   readonly plugin?: string;
   readonly title: LocalizedText;
   readonly description?: LocalizedText;
+  /** 投递语义；缺省 latest。journal 用于日志/事件流（不合并、不丢中间帧）。 */
+  readonly delivery?: DatasetDelivery;
   /** 只用于文档 / agent 自检；核心不解释。 */
   readonly params?: ActionArgsSchema;
   /** 返回 JSON 可序列化的载荷；核心在返回后盖 `asOf`。 */
@@ -115,6 +120,13 @@ export interface DatasetProvider {
   readonly control?: true;
   /** 数据下限；核心取 `max(DATASET_FLOOR_MS, minIntervalMs ?? DATASET_FLOOR_MS)`，`control` 为 0。 */
   readonly minIntervalMs?: number;
+  /**
+   * 按订阅参数覆盖最小轮询间隔；返回 undefined 时用 `minIntervalMs`。
+   *
+   * quotes 用 `refreshSec` 把同一 dataset 的不同订阅折成不同节奏；核心仍会取
+   * `DATASET_FLOOR_MS` 地板。
+   */
+  readonly minIntervalOf?: (params: Readonly<Record<string, unknown>>) => number | undefined;
   /** 读缓存 TTL，核心取 `max(DATASET_FLOOR_MS, cacheTtlMs ?? DATASET_FLOOR_MS)`。 */
   readonly cacheTtlMs?: number;
   /** 单份载荷上限，缺省 {@link DATASET_PAYLOAD_MAX_BYTES}。 */
@@ -150,6 +162,8 @@ export interface DatasetInfo {
   readonly description?: LocalizedText;
   readonly params?: ActionArgsSchema;
   readonly control: boolean;
+  /** 缺省 latest；老 provider 的投影可能没有。 */
+  readonly delivery?: DatasetDelivery;
   readonly minIntervalMs: number;
   readonly hasSubscribe: boolean;
 }
