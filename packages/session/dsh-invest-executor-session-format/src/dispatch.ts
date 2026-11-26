@@ -30,7 +30,7 @@ function guardOf(group: ExecutorEventGroup): PayloadGuard {
 }
 
 /**
- * 校验一条 v2 事件：先过信封（版本、seq/at、type 目录、refs、data 无损），
+ * 校验一条 事件：先过信封（版本、seq/at、type 目录、refs、data 无损），
  * 再按 type 的组派发到对应 payload guard。`plugin:` 记录只过信封。
  */
 export function assertExecutorEvent(value: unknown): asserts value is ExecutorEvent {

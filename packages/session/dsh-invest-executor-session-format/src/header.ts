@@ -30,7 +30,7 @@ export interface SessionPolicy {
   readonly value: unknown;
 }
 
-/** 不可变的 v2 session header；header 只写出生事实。 */
+/** 不可变的 session header；header 只写出生事实。 */
 export interface ExecutorSessionHeader {
   readonly v: 2;
   readonly kind: 'header';
@@ -189,13 +189,13 @@ function parsePolicies(value: unknown): Readonly<Record<string, SessionPolicy>> 
   return Object.freeze(Object.fromEntries(entries));
 }
 
-/** 判据是 v2 标记；只有没有 v2 标记的 v1 出生事实才报 legacy-format。 */
+/** 判据是 标记；只有没有 标记的 v1 出生事实才报 legacy-format。 */
 function isLegacyHeader(value: Record<string, unknown>): boolean {
   if (value['v'] === 2 || value['kind'] === 'header') return false;
   return value['type'] === 'executor-session' || value['version'] === 1;
 }
 
-/** 解析并冻结一个 v2 header。 */
+/** 解析并冻结一个 header。 */
 export function parseExecutorSessionHeader(value: unknown): ExecutorSessionHeader {
   if (!isPlain(value)) invalid('header must be a plain object');
   if (isLegacyHeader(value)) {

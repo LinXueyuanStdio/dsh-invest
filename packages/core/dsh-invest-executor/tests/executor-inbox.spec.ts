@@ -70,7 +70,7 @@ it('stops before executing when authorize denies or asks', async () => {
   expect(await executor.pumpOne(() => ({ outcome: 'allow' }))).toMatchObject({ actionId: 'b', status: 'accepted' });
 });
 
-it('writes v2 venue events around an allowed call and keeps a fault in the receipt', async () => {
+it('writes venue events around an allowed call and keeps a fault in the receipt', async () => {
   const appended: PendingExecutorEvent[] = [];
   const ok = fakeExecutor(EXEC, account('a1'), { append: async (event) => { appended.push(event); } });
   await ok.submit(call('order.place', E1, { actionId: 'a' }));

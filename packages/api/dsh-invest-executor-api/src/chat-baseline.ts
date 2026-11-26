@@ -1,4 +1,4 @@
-/** 一页 journal 所需的 chat 局部状态：从 v2 事件与快照折叠，不重放整份投影。 */
+/** 一页 journal 所需的 chat 局部状态：从 事件与快照折叠，不重放整份投影。 */
 import type { ActionCall } from 'dsh-invest-executor';
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
 import type { ApprovalView, ExecutorTurnView, OrderView } from './view.ts';

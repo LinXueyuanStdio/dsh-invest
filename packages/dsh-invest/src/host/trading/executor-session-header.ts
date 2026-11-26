@@ -9,7 +9,7 @@ import {
 } from 'dsh-invest-executor-session-format';
 
 /**
- * 创建一次 v2 会话需要调用方决定的全部出生事实；其余字段由 builder 补默认。
+ * 创建一次 会话需要调用方决定的全部出生事实；其余字段由 builder 补默认。
  *
  * `accounts` 用 header 自己的 `ComposedAccount` 形状，不是执行器侧的
  * `ExecutorAccount`：后者带 `currency`，而 header 不允许这个键（严格键集合）。
@@ -37,7 +37,7 @@ function defaultPolicies(): Record<string, SessionPolicy> {
 }
 
 /**
- * 组装 v2 header，并在返回之前交给 `parseExecutorSessionHeader`。
+ * 组装 header，并在返回之前交给 `parseExecutorSessionHeader`。
  *
  * builder 刻意不重复格式层的校验：非空 id、重复 executorId/accountId、secret 扫描、
  * seq/生成号这些不变量只在 parser 里有一份。组装完后立刻解析，等于把「builder 产出的
@@ -118,7 +118,7 @@ function calendarZone(value: Record<string, unknown>, fallback: string): string 
 }
 
 /**
- * v2 的 clock 域比 v1 `ClockSchedule` 宽（多了 daily / weekly），而 clock 只消费
+ * 日志的 clock 域比 v1 `ClockSchedule` 宽（多了 daily / weekly），而 clock 只消费
  * `ClockSchedule`。这里把日历式调度折成等价的五字段 cron，时区缺省用 header 的
  * `timezone`；表达不出或字段不合法就返回 undefined，由调用方 fail closed。
  */

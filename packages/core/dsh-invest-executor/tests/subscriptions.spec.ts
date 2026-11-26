@@ -142,7 +142,7 @@ it('preserves agentSessionId through compose submit, the inbox item and actionCa
   expect(item).toMatchObject({ actionId: 'a1', agentSessionId: 's1' });
   expect(actionCallOf(item)).toMatchObject({ actionId: 'a1', agentSessionId: 's1' });
 
-  // v2 的 action/rejected 只有 {actionId, reason}，agentSessionId 不落在拒绝载荷里。
+  // 日志的 action/rejected 只有 {actionId, reason}，agentSessionId 不落在拒绝载荷里。
   await expect(compose.submit(agentCall({ actionId: 'a2', name: 'unknown' }))).rejects.toMatchObject({ code: 'unknown-action' });
   expect(appended.at(-1)).toEqual({ v: 2, type: 'action/rejected', data: { actionId: 'a2', reason: 'unknown-action' } });
   expectValid(appended);

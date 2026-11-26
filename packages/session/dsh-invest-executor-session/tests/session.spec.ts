@@ -213,7 +213,7 @@ test('rejects a v1 envelope before persistence', async () => {
   await handle.close();
 });
 
-test('rejects a payload the v2 guard refuses', async () => {
+test('rejects a payload the 格式 guard refuses', async () => {
   const persistence = memoryPersistence();
   const handle = await createExecutorSession({ header: header('s_1'), persistence });
   await expect(handle.append([ev(1, 'session/started', {})])).rejects.toMatchObject({ code: 'invalid-event' });
@@ -382,7 +382,7 @@ test('open rejects a missing session as not-found', async () => {
   });
 });
 
-test('create rejects a non-v2 header as invalid-header', async () => {
+test('create rejects a non-header as invalid-header', async () => {
   const persistence = memoryPersistence();
   const legacy = {
     type: 'executor-session', version: 1, executorSessionId: 's_1',

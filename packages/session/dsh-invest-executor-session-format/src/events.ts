@@ -1,4 +1,4 @@
-/** v2 的 22 个事件组，顺序即 spec §09 的分类树顺序。 */
+/** 日志的 22 个事件组，顺序即 spec §09 的分类树顺序。 */
 export const EXECUTOR_EVENT_GROUPS = [
   'session', 'link', 'scheduler', 'trigger', 'cycle', 'market', 'inject', 'agent',
   'action', 'policy', 'risk', 'approval', 'venue', 'order', 'fill', 'book',
@@ -7,7 +7,7 @@ export const EXECUTOR_EVENT_GROUPS = [
 
 export type ExecutorEventGroup = (typeof EXECUTOR_EVENT_GROUPS)[number];
 
-/** v2 的 69 个一等事件类型。 */
+/** 日志的 69 个一等事件类型。 */
 export const EXECUTOR_EVENT_TYPES = [
   'session/created', 'session/started', 'session/stopped', 'session/failed', 'session/recovered',
   'link/agent-opened', 'link/agent-closed', 'link/account-opened', 'link/account-closed',
@@ -46,7 +46,7 @@ export function groupOf(type: ExecutorEventType): ExecutorEventGroup {
   return type.slice(0, type.indexOf('/')) as ExecutorEventGroup;
 }
 
-/** 判断一个字符串是否是 v2 一等事件类型。 */
+/** 判断一个字符串是否是 一等事件类型。 */
 export function isEventType(value: string): value is ExecutorEventType {
   return TYPE_SET.has(value);
 }

@@ -5,7 +5,7 @@ import {
   type ExecutorReceipt, type Executor, type OwnAction, type PendingExecutorEvent,
 } from 'dsh-invest-executor';
 // 本包没有（也不该为了测试新增）对 session-format 的依赖：加一条 devDependency 会改
-// pnpm-lock.yaml。v2 guard 是这轮事件形状的真源，测试直接按相对路径取，别只断言字面量。
+// pnpm-lock.yaml。格式 guard 是这轮事件形状的真源，测试直接按相对路径取，别只断言字面量。
 import { assertExecutorEvent } from '../../../../session/dsh-invest-executor-session-format/src/index.ts';
 
 export const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
@@ -144,7 +144,7 @@ export const dataOf = (events: readonly PendingExecutorEvent[], type: string): u
 
 export const lastData = (events: readonly PendingExecutorEvent[]): unknown => events.at(-1)?.data;
 
-/** 每条写入都必须过 v2 信封 + payload guard（seq/at 由 writer 盖，这里补上）。 */
+/** 每条写入都必须过 信封 + payload guard（seq/at 由 writer 盖，这里补上）。 */
 export function expectValid(events: readonly PendingExecutorEvent[]): void {
   events.forEach((event, index) => {
     assertExecutorEvent({ ...event, seq: index + 1, at: index + 1 });

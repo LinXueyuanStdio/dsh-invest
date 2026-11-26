@@ -8,7 +8,7 @@ executor session 的持久化**接缝**：它定义 store 与单写者句柄的�
 
 本包拥有四样东西：`ExecutorSessionPersistence`（create / open / list / read）、`ExecutorSessionWriter`（append / flush / close，并直接暴露已存的 `header`）、`PersistenceError` 与四个错误码，以及 `createMemoryExecutorSessionPersistence()` 这个不碰 I/O 的完整实现。`./testing` 子路径另外给出 `sampleHeader` 与可复用的契约套件。
 
-它不拥有、也不该知道：文件系统、路径编码与 session id 转义、`flock`、generation、JSONL 行格式、压缩，以及 agent session 的 v4 格式。它也不校验事件内容——`ExecutorEvent` 的 `type` 与 `data` 由 `dsh-invest-executor-session-format` 定义，本包只检查 `seq` 是否连续。header 不被解析、不被补默认值，`clock` 之类的必填字段必须在调用 `create` 之前就由 header builder 填好。
+它不拥有、也不该知道：文件系统、路径编码与 session id 转义、`flock`、generation、JSONL 行格式、压缩，以及 agent session 的 v4 格式。它也不校验事件内容——`ExecutorEvent` 的 `type` 与 `data` 由 `dsh-invest-executor-session-format` 定义，本包只检查 `seq` 是否连续。header 不被解析、不被补默认值；`agents` / `accounts` / `policies` 这些必填字段必须在调用 `create` 之前就由 header builder 填好。
 
 失败一律是 `PersistenceError`，错误码封闭为 `'not-found' | 'closed' | 'duplicate' | 'io'`。内存实现永远不产生 `io`；它只用于真实后端（I/O 失败）。`detail` 非空时消息拼成 `code: detail`。
 
@@ -39,13 +39,13 @@ export class PersistenceError extends Error {
 }
 
 export interface ExecutorSessionSummary {
-  readonly executorSessionId: string;
+  readonly sessionId: string;
   readonly createdAt: number;
   readonly lastSeq: number;
 }
 
 export interface ExecutorSessionWriter {
-  readonly executorSessionId: string;
+  readonly sessionId: string;
   readonly header: ExecutorSessionHeader;
   append(events: readonly ExecutorEvent[]): Promise<void>;
   flush(): Promise<void>;
@@ -54,13 +54,13 @@ export interface ExecutorSessionWriter {
 
 export interface ExecutorSessionPersistence {
   create(header: ExecutorSessionHeader): Promise<ExecutorSessionWriter>;
-  open(executorSessionId: string): Promise<ExecutorSessionWriter>;
+  open(sessionId: string): Promise<ExecutorSessionWriter>;
   list(): Promise<readonly ExecutorSessionSummary[]>;
-  read(executorSessionId: string): Promise<readonly ExecutorEvent[]>;
+  read(sessionId: string): Promise<readonly ExecutorEvent[]>;
 }
 ```
 
-`"./testing"`（`src/testing.ts`）：`sampleHeader(executorSessionId?, createdAt?)`、
+`"./testing"`（`src/testing.ts`）：`sampleHeader(sessionId?, createdAt?)`、
 `ExecutorSessionPersistenceContractHarness`（`{ label, setup(): Promise<{ persistence, dispose }> }`）、
 `describeExecutorSessionPersistenceContract(harness)`。套件内部用 `describe` / `test` 注册，调用方在自己的
 `*.spec.ts` 顶层调用一次即可。
@@ -76,19 +76,19 @@ const writer = await persistence.create(sampleHeader('es_1'));
 
 // seq 由调用方给；本包不生成序号，只要求整批连续。
 await writer.append([
-  { seq: 1, time: 1762596180001, type: 'order/ack', data: {} },
-  { seq: 2, time: 1762596180002, type: 'order/ack', data: {} },
+  { v: 2, seq: 1, at: 1762596180001, type: 'order/ack', data: { clientOrderId: 'c1', status: 'ack' } },
+  { v: 2, seq: 2, at: 1762596180002, type: 'order/ack', data: { clientOrderId: 'c1', status: 'ack' } },
 ]);
 await writer.flush();
 
 expect(await persistence.list()).toEqual([
-  { executorSessionId: 'es_1', createdAt: 1762596180000, lastSeq: 2 },
+  { sessionId: 'es_1', createdAt: 1762596180000, lastSeq: 2 },
 ]);
 await writer.close();
 
 // 关闭之后同一个 id 才能重新取得唯一写者，seq 从存储尾部继续。
 const reopened = await persistence.open('es_1');
-await reopened.append([{ seq: 3, time: 1762596180003, type: 'order/ack', data: {} }]);
+await reopened.append([{ v: 2, seq: 3, at: 1762596180003, type: 'order/ack', data: { clientOrderId: 'c1', status: 'ack' } }]);
 ```
 
 让新后端复用同一套判据（以 jsonl 包为例）：

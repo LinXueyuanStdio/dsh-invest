@@ -1,7 +1,7 @@
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
 import { SessionLifecycleError } from './errors.ts';
 
-/** v2 只有四个状态；没有 paused/interrupted，stopped 与 failed 都是终态。 */
+/** 只有四个状态；没有 paused/interrupted，stopped 与 failed 都是终态。 */
 export type ExecutorSessionState = 'created' | 'running' | 'stopped' | 'failed';
 
 export const EXECUTOR_SESSION_TRANSITIONS_: Readonly<
@@ -14,7 +14,7 @@ export const EXECUTOR_SESSION_TRANSITIONS_: Readonly<
   failed: [],
 };
 
-/** v2 session 组的五个 type；recovered 不改变状态，但仍归状态机管。 */
+/** session 组的五个 type；recovered 不改变状态，但仍归状态机管。 */
 const SESSION_EVENT_: Readonly<Record<string, ExecutorSessionState | null>> = {
   'session/created': 'created',
   'session/started': 'running',
@@ -51,7 +51,7 @@ function invalidTransition(event: ExecutorEvent, detail: string): never {
 
 /**
  * 推进状态：状态事件走转换表；recovered 只在 running 合法；
- * 终态之后只有 title 能改；未知的 session/* 是损坏日志（v2 的 session 组只有五个 type）。
+ * 终态之后只有 title 能改；未知的 session/* 是损坏日志（日志的 session 组只有五个 type）。
  */
 export function advanceExecutorSessionState(
   state: ExecutorSessionState,

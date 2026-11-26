@@ -1,11 +1,11 @@
 /**
- * v2 投影的派生视图类型。
+ * 投影的派生视图类型。
  *
- * 这里不复制 v2 事件载荷的形状，只保留读侧真的会用到的字段：事件省略的可选字段
+ * 这里不复制 事件载荷的形状，只保留读侧真的会用到的字段：事件省略的可选字段
  * 在投影里也保持可选，跨事件的合并规则属于 `snapshot.ts`。状态类型直接复用
- * `dsh-invest-executor-session` 的 v2 状态机，避免两套取值漂移。
+ * `dsh-invest-executor-session` 的 状态机，避免两套取值漂移。
  *
- * @module dsh-invest-executor-session-projection/v2/types
+ * @module dsh-invest-executor-session-projection/types
  */
 
 import type { ExecutorSessionState } from 'dsh-invest-executor-session';

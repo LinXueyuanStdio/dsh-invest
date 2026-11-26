@@ -6,14 +6,14 @@ it('keys a variant with the v1 key rule', () => {
     .toBe('executor:order.place:paper:binance:usdm:a1');
 });
 
-it('carries a stable v2 compose error code', () => {
+it('carries a stable compose error code', () => {
   expect(new ComposeError('missing-agent-session', 'call')).toMatchObject({
     code: 'missing-agent-session', name: 'ComposeError',
   });
   expect(new ComposeError('foreign-target', 'x').message).toBe('foreign-target: x');
 });
 
-it('keeps the v1 compose codes and adds only the v2 agent gate', () => {
+it('keeps the v1 compose codes and adds only the agent gate', () => {
   const codes = [
     'missing-target', 'foreign-target', 'unknown-action', 'bad-admission', 'duplicate',
     'bad-owner', 'invalid-composition', 'unknown-subscription', 'closed', 'missing-agent-session',
@@ -21,7 +21,7 @@ it('keeps the v1 compose codes and adds only the v2 agent gate', () => {
   for (const code of codes) expect(new ComposeError(code, 'x').code).toBe(code);
 });
 
-it('carries agentSessionId, requestId and refs on a v2 action call', () => {
+it('carries agentSessionId, requestId and refs on a action call', () => {
   const call: ActionCall = {
     actionId: 'a1', name: 'order.place', actor: 'agent', admission: 'next-step',
     target: { kind: 'compose' }, args: {}, agentSessionId: 's1',
@@ -32,7 +32,7 @@ it('carries agentSessionId, requestId and refs on a v2 action call', () => {
   expect(call.refs).toEqual({ injection: 'inj_a1', cycle: 'cy_9f' });
 });
 
-it('keeps a pending v2 event free of seq and at but marked v2', () => {
+it('keeps a pending event free of seq and at but marked ', () => {
   const pending: PendingExecutorEvent = { v: 2, type: 'action/result', data: { actionId: 'a', status: 'accepted' } };
   expect(pending).toEqual({ v: 2, type: 'action/result', data: { actionId: 'a', status: 'accepted' } });
   expect('seq' in pending).toBe(false);

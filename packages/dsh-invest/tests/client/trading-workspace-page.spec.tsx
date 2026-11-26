@@ -484,10 +484,8 @@ describe('TradingWorkspacePage', () => {
     expect(posts).toHaveLength(1);
     expect(posts[0]).toMatchObject({
       strategyId: 'main',
-      header: {
-        compose: { executors: [expect.objectContaining({ mode: 'testnet', accountId: 'a1', executorId: 'testnet:binance:spot' })] },
-        risk: { mode: 'full-access' },
-      },
+      riskMode: 'full-access',
+      accounts: [expect.objectContaining({ mode: 'testnet', accountId: 'a1', executorId: 'testnet:binance:spot' })],
     });
     // 创建并启动成功后页面打开那条 Executor Session,弹窗随之关掉。
     expect(view.query('.dsh-invest-session-page')).not.toBeNull();

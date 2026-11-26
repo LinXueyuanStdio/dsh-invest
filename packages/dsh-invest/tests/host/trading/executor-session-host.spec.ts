@@ -258,11 +258,10 @@ test('stop writes scheduler/stopped before session/stopped and releases the comp
 
   const events = await persistence.read(SESSION);
   expectGuardValid(events);
-  expect(events.slice(-2).map((event) => event.type)).toEqual([
-    'scheduler/stopped',
-    'session/stopped',
-  ]);
-  expect(events.at(-2)?.data).toMatchObject({ reason: 'session-closed' });
+  const stopped = events.map((event) => event.type);
+  expect(stopped.slice(-2)).toEqual(['checkpoint/created', 'session/stopped']);
+  expect(stopped.indexOf('scheduler/stopped')).toBeGreaterThan(-1);
+  expect(stopped.indexOf('scheduler/stopped')).toBeLessThan(stopped.indexOf('session/stopped'));
   expect(events.at(-1)?.data).toEqual({ reason: 'user', by: 'host' });
   // 执行器随 compose 一起关掉；缓存也不该留下。
   expect(built[0]?.closes).toEqual([EXEC]);
@@ -289,10 +288,7 @@ test('concurrent stops write one terminal block and both settle', async () => {
   expectGuardValid(events);
   expect(events.filter((event) => event.type === 'scheduler/stopped')).toHaveLength(1);
   expect(events.filter((event) => event.type === 'session/stopped')).toHaveLength(1);
-  expect(events.slice(-2).map((event) => event.type)).toEqual([
-    'scheduler/stopped',
-    'session/stopped',
-  ]);
+  expect(events.map((event) => event.type).slice(-2)).toEqual(['checkpoint/created', 'session/stopped']);
 });
 
 test('open returns undefined for a session that does not exist', async () => {
@@ -346,9 +342,12 @@ test('open attaches a running session whose log has no terminal event', async ()
 
   const reopened = await host.open(SESSION);
   expect(reopened?.state).toBe('running');
-  const events = await logOf(persistence, SESSION, released.length + 1);
+  const events = await logOf(persistence, SESSION, released.length + 3);
   expectGuardValid(events);
-  expect(events.at(-1)?.type).toBe('scheduler/armed');
+  // 恢复先补事实（recovered + restore tick），再 arm。
+  expect(events.map((event) => event.type).slice(-3)).toEqual([
+    'session/recovered', 'scheduler/tick', 'scheduler/armed',
+  ]);
   expect(events.filter((event) => event.type === 'scheduler/armed')).toHaveLength(2);
   // 句柄换过：旧 compose 随 close 关掉，新 compose 是第二个执行器。
   expect(built).toHaveLength(2);
@@ -397,11 +396,10 @@ test('dispose stops the loop and releases the lock for a fresh host', async () =
   const second = await rig({ persistence: first.persistence });
   const reopened = await second.host.open(SESSION);
   expect(reopened?.state).toBe('running');
-  const events = await logOf(second.persistence, SESSION, disposed.length + 1);
+  const events = await logOf(second.persistence, SESSION, disposed.length + 3);
   expectGuardValid(events);
-  expect(events.slice(-2).map((event) => event.type)).toEqual([
-    'scheduler/stopped',
-    'scheduler/armed',
+  expect(events.map((event) => event.type).slice(-3)).toEqual([
+    'session/recovered', 'scheduler/tick', 'scheduler/armed',
   ]);
   expect(second.built).toHaveLength(1);
 });

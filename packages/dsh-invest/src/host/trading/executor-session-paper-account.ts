@@ -5,9 +5,9 @@ import type { TradingAccount } from '../../shared/trading/index.ts';
 export const PAPER_DEFAULT_INITIAL_CASH = 10_000;
 
 /**
- * v2 header 的 account → paper 账户卡。
+ * header 的 account → paper 账户卡。
  *
- * 出生事实只有 header 里有：`initialCash`/`leverage` 在 v1 时代挂在 executor 上，v2 挪到了
+ * 出生事实只有 header 里有：`initialCash`/`leverage` 在 v1 时代挂在 executor 上，挪到了
  * account 上。缺省起始现金是 10_000（与旧 runtime 的纸面默认值一致），而杠杆**不编**：
  * 现货账户没有杠杆这回事，写一个默认倍数会让界面与下单行为都假装它是衍生品。
  */

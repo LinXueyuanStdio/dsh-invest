@@ -1,15 +1,15 @@
 /**
- * v2 会话的行情适配：`header.accounts[].instruments` → live 订阅 → `host.onBar`。
+ * 会话的行情适配：`header.accounts[].instruments` → live 订阅 → `host.onBar`。
  *
- * 与 v1 `executor-session-market` 的差别不是接口，而是事实来源：v2 的标的是 header
+ * 与 v1 `executor-session-market` 的差别不是接口，而是事实来源：日志的标的是 header
  * 的出生事实（`ComposedAccount.instruments`），不随持仓变化，所以这里没有
- * `positionsOf`、没有定时重读，也不写 `market/stream/*` 事件 —— v2 日志里没有这类
+ * `positionsOf`、没有定时重读，也不写 `market/stream/*` 事件 —— 日志里没有这类
  * 记录，会话看到的世界只有 bar 与 loop 自己写的 cycle/step。
  *
  * 同一个 `(venue,ticker,timeframe)` 在多个会话之间共用一条上游订阅（轮询源按会话
  * 复制会成倍打上游），每个会话各自维护播种进度。
  *
- * @module dsh-invest/host/trading/executor-session-market-v2
+ * @module dsh-invest/host/trading/executor-session-market-
  */
 
 import type { InboundBar, MarketSeries } from 'dsh-invest-executor-loop';

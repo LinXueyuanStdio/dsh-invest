@@ -8,7 +8,7 @@ import { createBarInbox, type BarAggregate, type BarInbox, type InboundBar } fro
 import { observationKey, type MarketObservationPort, type MarketSeries } from './market.ts';
 
 /**
- * v2 循环：scheduler/* 记调度，cycle/start..end 是一次 tick 的括号，step/* 不再落日志。
+ * 循环：scheduler/* 记调度，cycle/start..end 是一次 tick 的括号，step/* 不再落日志。
  *
  * 与 v1 相同的部分：clock 驱动、BarInbox、MarketObservationPort、claim/pump 顺序、
  * stop 的三步顺序。三处形状差异必须记住：
@@ -18,14 +18,14 @@ import { observationKey, type MarketObservationPort, type MarketSeries } from '.
  * 2. 打开 cycle 时不再重复求值：observe 步用求值结果计数，`scheduler/tick.fired` 是求值时
  *    刻 inbox 里的可 claim 数。cycle 运行期间新提交的 item 仍会被 claim/执行，但不计入
  *    本次 tick 的 fired —— 它们属于下一次 tick 的求值。
- * 3. v2 的 `market/observation` 是 watch 作用域的 `{watchId, at}`；逐 tick 的行情序列
+ * 3. 日志的 `market/observation` 是 watch 作用域的 `{watchId, at}`；逐 tick 的行情序列
  *    属于派生数据（spec §1.2「不存行情序列」），这里不再写，端口结果只用于 evaluated。
  *
- * 任何要进 event payload 的文本都先过 `eventText`：v2 guard 对 text 的上限是 200 字符且
+ * 任何要进 event payload 的文本都先过 `eventText`：格式 guard 对 text 的上限是 200 字符且
  * 禁控制字符，超长的 Error.message / failure.code 会让整条 append 被拒、把 tick 中断。
  */
 
-/** policy 版本由 core 的 policy stamp 携带；v2 先固定在 1。 */
+/** policy 版本由 core 的 policy stamp 携带；先固定在 1。 */
 const POLICY_VERSION = 1;
 const MAX_TEXT = 200;
 const CONTROL = /[\u0000-\u001f\u007f]+/g;
@@ -47,7 +47,7 @@ function timeOf(value: number, fallback: number): number {
 }
 
 export type LoopStatus = 'idle' | 'running' | 'stopped';
-/** v2 里审批中的 cycle 以 `blocked` 收尾（next.html §07），不叫 pending。 */
+/** 里审批中的 cycle 以 `blocked` 收尾（next.html §07），不叫 pending。 */
 export type CycleReason = 'completed' | 'heartbeat' | 'denied' | 'error' | 'blocked' | 'interrupted';
 type CycleStepStatus = 'ok' | 'denied' | 'error' | 'pending';
 type SchedulerCause = 'schedule' | 'push' | 'manual' | 'restore';
@@ -79,7 +79,7 @@ export interface LoopDeps {
   readonly compose: ComposeExecutor;
   readonly clock: Clock;
   readonly now?: () => number;
-  /** 只用于 evaluated 计数；v2 不再逐 tick 写行情序列。 */
+  /** 只用于 evaluated 计数；不再逐 tick 写行情序列。 */
   readonly observation?: MarketObservationPort;
   readonly series?: () => readonly MarketSeries[];
   readonly authorize?: PumpAuthorize;
@@ -119,7 +119,7 @@ function deniedOf(receipt: ExecutorReceipt): boolean {
     && (receipt.data as { code?: unknown }).code === 'authorize-denied';
 }
 
-/** v1 clock 的 tick/coalesced cause → v2 scheduler 的四种 cause。 */
+/** v1 clock 的 tick/coalesced cause → scheduler 的四种 cause。 */
 function schedulerCauseOf(cause: ExecutorClockTick['cause']): SchedulerCause {
   switch (cause) {
     case 'bar': return 'push';
@@ -129,7 +129,7 @@ function schedulerCauseOf(cause: ExecutorClockTick['cause']): SchedulerCause {
 }
 
 /**
- * v2 只有 policy/human/timeout 三种裁决者；agent 与 policy 都按策略裁决记，
+ * 只有 policy/human/timeout 三种裁决者；agent 与 policy 都按策略裁决记，
  * 超时事件本身由 outcome 决定（`outcome:'timeout'` 一定记 timeout）。
  */
 function decidedByOf(stamp: ApprovalStamp): 'human' | 'policy' | 'timeout' {

@@ -1,11 +1,11 @@
 /**
- * v2 日志 → `ExecutorSessionSnapshot` 的冷 fold。
+ * 日志 → `ExecutorSessionSnapshot` 的冷 fold。
  *
- * 只消费 v2 一等事件；`plugin:` 记录与无关组被忽略（历史日志里会有别组事件）。
+ * 只消费一等事件；`plugin:` 记录与无关组被忽略（历史日志里会有别组事件）。
  * 每一行派生对象都记自己的 `asOfSeq`，跨事件合并一律「后到的事件只覆盖它自己带的字段」，
  * 这样截断到任意前缀重放都得到同一个结果。
  *
- * @module dsh-invest-executor-session-projection/v2/snapshot
+ * @module dsh-invest-executor-session-projection/snapshot
  */
 
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
@@ -148,7 +148,7 @@ function injectSource(value: unknown): InjectSource | undefined {
   return { kind, key, ...(at === undefined ? {} : { at }) };
 }
 
-/** 一次有序投影；`state` 由 v2 状态机折叠，非法转换直接抛 `SessionLifecycleError`。 */
+/** 一次有序投影；`state` 由 状态机折叠，非法转换直接抛 `SessionLifecycleError`。 */
 export function projectExecutorSession(
   events: readonly ExecutorEvent[],
 ): ExecutorSessionSnapshot {
@@ -402,7 +402,7 @@ export function projectExecutorSession(
       const status = oneOf(data['status'], ORDER_STATUSES);
       if (clientOrderId === undefined || status === undefined) continue;
       const previous = orders.get(clientOrderId);
-      // unknown 是「等后续事实来收口」的锁定态；v2 里只有 adopted 能把它关掉。
+      // unknown 是「等后续事实来收口」的锁定态；里只有 adopted 能把它关掉。
       if (previous?.status === 'unknown' && event.type !== 'order/adopted') continue;
       orders.set(clientOrderId, {
         ...previous,

@@ -34,14 +34,14 @@ export function projected(actionId: string, target: ActionCall['target'], overri
   return { actionId, name: 'order.place', target, actor: 'human', admission: 'next-step', args: {}, status: 'pending', seq: 1, time: 1, ...overrides };
 }
 
-/** 给 pending 事件补上信封的 seq/at，才能过 v2 格式校验。 */
+/** 给 pending 事件补上信封的 seq/at，才能过 格式校验。 */
 export function stamped(
   events: readonly PendingExecutorEvent[],
 ): Array<PendingExecutorEvent & { readonly seq: number; readonly at: number }> {
   return events.map((event, index) => ({ ...event, seq: index + 1, at: 100 + index }));
 }
 
-/** compose 写出的每条事件都必须能过 v2 的 payload guard。 */
+/** compose 写出的每条事件都必须能过 日志的 payload guard。 */
 export function expectValid(events: readonly PendingExecutorEvent[]): void {
   for (const event of stamped(events)) {
     expect(() => { assertExecutorEvent(event); }).not.toThrow();

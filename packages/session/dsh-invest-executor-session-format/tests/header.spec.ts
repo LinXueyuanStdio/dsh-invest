@@ -71,12 +71,12 @@ test('rejects a v1 header as legacy-format', () => {
   expect(codeOf({ version: 1 })).toBe('legacy-format');
 });
 
-test('a v2 marker wins over a stray v1 discriminator', () => {
+test('a marker wins over a stray v1 discriminator', () => {
   expect(() => parseExecutorSessionHeader(header({ type: 'executor-session' }))).toThrow('invalid-header');
   expect(codeOf(header({ type: 'executor-session' }))).toBe('invalid-header');
 });
 
-test('requires a v2 header with seq 0 and an exact key set', () => {
+test('requires a header with seq 0 and an exact key set', () => {
   expect(() => parseExecutorSessionHeader(null)).toThrow('invalid-header');
   expect(() => parseExecutorSessionHeader([])).toThrow('invalid-header');
   expect(() => parseExecutorSessionHeader('header')).toThrow('invalid-header');

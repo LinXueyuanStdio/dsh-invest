@@ -19,7 +19,7 @@ test('type prefixes cover exactly the declared groups', () => {
   expect(new Set(EXECUTOR_EVENT_TYPES).size).toBe(69);
 });
 
-test('guards only accept v2 types', () => {
+test('guards only accept types', () => {
   expect(isEventType('order/intent')).toBe(true);
   expect(isEventType('session/paused')).toBe(false);
   expect(isEventType('plugin:x')).toBe(false);

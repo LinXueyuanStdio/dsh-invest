@@ -39,13 +39,13 @@ export class PersistenceError extends Error {
 }
 
 export interface ExecutorSessionSummary {
-  readonly executorSessionId: string;
+  readonly sessionId: string;
   readonly createdAt: number;
   readonly lastSeq: number;
 }
 
 export interface ExecutorSessionWriter {
-  readonly executorSessionId: string;
+  readonly sessionId: string;
   readonly header: ExecutorSessionHeader;
   append(events: readonly ExecutorEvent[]): Promise<void>;
   flush(): Promise<void>;
@@ -54,13 +54,13 @@ export interface ExecutorSessionWriter {
 
 export interface ExecutorSessionPersistence {
   create(header: ExecutorSessionHeader): Promise<ExecutorSessionWriter>;
-  open(executorSessionId: string): Promise<ExecutorSessionWriter>;
+  open(sessionId: string): Promise<ExecutorSessionWriter>;
   list(): Promise<readonly ExecutorSessionSummary[]>;
-  read(executorSessionId: string): Promise<readonly ExecutorEvent[]>;
+  read(sessionId: string): Promise<readonly ExecutorEvent[]>;
 }
 ```
 
-`"./testing"` (`src/testing.ts`): `sampleHeader(executorSessionId?, createdAt?)`,
+`"./testing"` (`src/testing.ts`): `sampleHeader(sessionId?, createdAt?)`,
 `ExecutorSessionPersistenceContractHarness` (`{ label, setup(): Promise<{ persistence, dispose }> }`),
 and `describeExecutorSessionPersistenceContract(harness)`. The suite registers `describe` / `test` blocks
 itself, so a backend calls it once at the top level of its own `*.spec.ts`.
@@ -76,19 +76,19 @@ const writer = await persistence.create(sampleHeader('es_1'));
 
 // seq comes from the caller; this package generates none and only requires the batch to be contiguous.
 await writer.append([
-  { seq: 1, time: 1762596180001, type: 'order/ack', data: {} },
-  { seq: 2, time: 1762596180002, type: 'order/ack', data: {} },
+  { seq: 1, time: 1762596180001, type: 'order/ack', data: { clientOrderId: 'c1', status: 'ack' } },
+  { seq: 2, time: 1762596180002, type: 'order/ack', data: { clientOrderId: 'c1', status: 'ack' } },
 ]);
 await writer.flush();
 
 expect(await persistence.list()).toEqual([
-  { executorSessionId: 'es_1', createdAt: 1762596180000, lastSeq: 2 },
+  { sessionId: 'es_1', createdAt: 1762596180000, lastSeq: 2 },
 ]);
 await writer.close();
 
 // Only after close can the same id get its single writer back; seq continues from the stored tail.
 const reopened = await persistence.open('es_1');
-await reopened.append([{ seq: 3, time: 1762596180003, type: 'order/ack', data: {} }]);
+await reopened.append([{ seq: 3, time: 1762596180003, type: 'order/ack', data: { clientOrderId: 'c1', status: 'ack' } }]);
 ```
 
 Reusing the same criteria for a new backend (taking the jsonl package as the example):

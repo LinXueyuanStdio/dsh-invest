@@ -50,7 +50,8 @@ test('matches the live executor and mounts its provider ticket', async () => {
   );
   for (let i = 0; i < 8; i += 1) await flush(() => {});
   expect(posts[0]).toMatchObject({
-    header: { compose: { executors: [expect.objectContaining({ executorId: 'live:binance:spot', mode: 'live', accountId: 'a1' })] } },
+    riskMode: 'human-approval',
+    accounts: [expect.objectContaining({ executorId: 'live:binance:spot', mode: 'live', accountId: 'a1' })],
   });
   expect(mounted.query('[data-chart-executor-ticket]')).not.toBeNull();
   expect(mounted.query('[data-executor-id="live:binance:spot"]')).not.toBeNull();
