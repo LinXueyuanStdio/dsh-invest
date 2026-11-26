@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import type { ExecutorAccount, ExecutorV2 } from 'dsh-invest-executor';
+import type { ExecutorAccount, ExecutorV2, PendingExecutorEventV2 } from 'dsh-invest-executor';
 import type { ClockSchedule, ClockTimers } from 'dsh-invest-executor-clock';
 import type { InboundBar } from 'dsh-invest-executor-loop';
 import type { ExecutorSessionHandleV2 } from 'dsh-invest-executor-session';
@@ -130,6 +130,11 @@ async function rig(options: {
   onDetach?: (executorSessionId: string) => void;
   /** 包一层 persistence，用来制造「list 有摘要但 read 失败」这类坏后端。 */
   wrap?: (persistence: ExecutorSessionPersistenceV2) => ExecutorSessionPersistenceV2;
+  /** 换掉默认的替身装配；参数就是宿主交给真实装配方的 header 与写入口。 */
+  build?: (
+    header: ExecutorSessionHeaderV2,
+    append: (event: PendingExecutorEventV2) => Promise<void>,
+  ) => readonly ExecutorV2[] | Promise<readonly ExecutorV2[]>;
 } = {}): Promise<Rig> {
   let persistence = options.persistence;
   if (persistence === undefined) {
@@ -142,7 +147,8 @@ async function rig(options: {
   const warnings: string[] = [];
   const host = createExecutorSessionHostV2({
     persistence: options.wrap === undefined ? persistence : options.wrap(persistence),
-    buildExecutors: () => {
+    buildExecutors: (header, append) => {
+      if (options.build !== undefined) return options.build(header, append);
       const fake = fakeExecutor();
       built.push(fake);
       return [fake.executor];
@@ -525,4 +531,90 @@ test('wake and onBar answer false after the session is stopped', async () => {
   expect(host.size).toBe(0);
   expect(host.wake(SESSION)).toBe(false);
   expect(host.onBar(SESSION, BAR)).toBe(false);
+});
+
+test('hands the session header and its append to buildExecutors', async () => {
+  let captured: {
+    readonly header: ExecutorSessionHeaderV2;
+    readonly append: (event: PendingExecutorEventV2) => Promise<void>;
+  } | undefined;
+  const { host, persistence } = await rig({
+    build: (headerValue, append) => {
+      captured = { header: headerValue, append };
+      const fake = fakeExecutor();
+      return [fake.executor];
+    },
+  });
+
+  await host.create(header(), 'human:lxy');
+  const events = await logOf(persistence, SESSION, 3);
+  expect(captured?.header.sessionId).toBe(SESSION);
+  expect(captured?.header.accounts[0]?.executorId).toBe(EXEC);
+
+  // 交出去的是这条会话的写入口：seq/at 由 service 盖，事件立刻过 v2 guard。
+  await captured!.append({ v: 2, type: 'log/repaired', data: { truncatedToSeq: 1 } });
+  const grown = await persistence.read(SESSION);
+  expect(grown.at(-1)).toMatchObject({ type: 'log/repaired', seq: events.length + 1, at: NOW });
+  expectGuardValid(grown);
+  expect(host.composeOf(SESSION)).toBeDefined();
+});
+
+test('awaits an async buildExecutors before arming the loop', async () => {
+  let arrived: (() => void) | undefined;
+  const building = new Promise<void>((resolve) => { arrived = resolve; });
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const built: string[] = [];
+  const { host, persistence } = await rig({
+    build: async () => {
+      arrived!();
+      await gate;
+      built.push(EXEC);
+      const fake = fakeExecutor();
+      return [fake.executor];
+    },
+  });
+
+  const creating = host.create(header(), 'human:lxy');
+  await building;
+  // 装配还没结算：create 必须还挂着，compose 与循环都不能先出现。
+  expect(host.composeOf(SESSION)).toBeUndefined();
+  expect(host.size).toBe(0);
+  expect(built).toEqual([]);
+
+  release!();
+  const handle = await creating;
+  expect(handle.state).toBe('running');
+  expect(built).toEqual([EXEC]);
+  expect(host.composeOf(SESSION)).toBeDefined();
+  const events = await logOf(persistence, SESSION, 3);
+  expectGuardValid(events);
+  expect(events.map((event) => event.type)).toEqual([
+    'session/created', 'session/started', 'scheduler/armed',
+  ]);
+});
+
+test('a failing build rejects create without caching a compose or holding the lock', async () => {
+  let attempts = 0;
+  const { host } = await rig({
+    build: () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error('account unavailable');
+      const fake = fakeExecutor();
+      return [fake.executor];
+    },
+  });
+
+  await expect(host.create(header(), 'human:lxy')).rejects.toThrow('account unavailable');
+  // created/started 已经落盘；宿主这一侧不留 compose、不留活性，也不留锁。
+  expect(host.composeOf(SESSION)).toBeUndefined();
+  expect(host.activeIds()).toEqual([]);
+  expect(host.size).toBe(0);
+
+  // 锁已释放：下一次 open 能接管这条 running 日志并重新装配。
+  const reopened = await host.open(SESSION);
+  expect(reopened?.state).toBe('running');
+  expect(attempts).toBe(2);
+  expect(host.composeOf(SESSION)).toBeDefined();
+  expect(host.size).toBe(1);
 });
