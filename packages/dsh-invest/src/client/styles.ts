@@ -1973,20 +1973,6 @@ const CSS = `
   min-width: 0;
 }
 
-.dsh-invest-ext-section-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.dsh-invest-ext-heading {
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  color: var(--dsw-alias-label-primary, inherit);
-}
-
 .dsh-invest-ext-caption {
   font-size: 10.5px;
   line-height: 1.45;

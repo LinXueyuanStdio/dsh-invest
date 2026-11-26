@@ -363,16 +363,6 @@ function panelBody(body: HTMLElement): HTMLElement {
   return body;
 }
 
-/** 一个带标题的小节。 */
-function section(title: string, caption?: string): HTMLElement {
-  const root = el('section', 'dsh-invest-ext-section');
-  const head = el('div', 'dsh-invest-ext-section-head');
-  head.append(el('h3', 'dsh-invest-ext-heading', title));
-  root.append(head);
-  if (caption !== undefined) root.append(el('p', 'dsh-invest-ext-caption', caption));
-  return root;
-}
-
 /** 一条状态文本。 */
 function statusLine(): HTMLParagraphElement {
   const node = el('p', 'dsh-invest-ext-status');
@@ -995,7 +985,8 @@ export function installVelaExtensions(): void {
 
       container.classList.add('dsh-invest-ext-panel');
       container.style.overflow = 'auto';
-      const root = section(copy('自选', 'Watchlist'), copy('来自你的自选；点击切换标的。', 'From your watchlist; click to switch.'));
+      /* 标题在 Vela 面板 header 上,正文不再重复一遍。 */
+      const root = el('section', 'dsh-invest-ext-section');
       const search = el('input', 'dsh-invest-ext-input');
       search.placeholder = copy('筛选自选', 'Filter watchlist');
       search.setAttribute('aria-label', copy('筛选自选', 'Filter watchlist'));
@@ -1121,7 +1112,7 @@ export function installVelaExtensions(): void {
     resizable: true,
     mount(ctx, body) {
       panelBody(body);
-      const root = section(copy('交易日记', 'Journal'), copy('保存在 chart.json,刷新不丢。', 'Stored in chart.json; survives reload.'));
+      const root = el('section', 'dsh-invest-ext-section');
       const list = el('div', 'dsh-invest-ext-list');
       const area = el('textarea', 'dsh-invest-ext-textarea');
       area.placeholder = copy('这笔交易为什么进场?失效条件是什么?…', 'Why this trade? What invalidates it?…');
@@ -1251,7 +1242,7 @@ export function installVelaExtensions(): void {
     maximizable: true,
     mount(ctx, body) {
       panelBody(body);
-      const root = section(copy('Pine 编辑器', 'Pine Editor'), copy('写脚本、运行到图表;草稿存在 chart.json。', 'Write, run to chart; the draft lives in chart.json.'));
+      const root = el('section', 'dsh-invest-ext-section');
       const toolbar = el('div', 'dsh-invest-ext-button-row');
       const template = el('select', 'dsh-invest-ext-input');
       template.setAttribute('aria-label', copy('脚本模板', 'Script template'));
