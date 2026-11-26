@@ -14,6 +14,7 @@
 
 import { expect, test, type Page } from '@playwright/test';
 import { envelope, mockDetail, openDetail, seedTencentSymbol, shot } from './helpers.ts';
+import { closeVelaPanel, openVelaPanel } from '../support/vela-panels.ts';
 
 interface Box {
   readonly x: number;
@@ -142,11 +143,8 @@ test.describe('US 标的详情 · 窄档底部抽屉', () => {
      * 默认右侧栏（647）就是窄档，逐个开一遍，量到同一套贴底几何。
      */
     for (const id of ['dsh-invest-orders', 'dsh-invest-journal', 'dsh-invest-pine', 'dsh-invest-stock-detail']) {
-      const toggle = page.locator(`button.vela-widget-panel-${id}`).first();
-      await expect(toggle, id).toBeVisible({ timeout: 10_000 });
-      await toggle.click();
-      const surface = page.locator(`.dsh-invest-chart-canvas .vela-panel.vela-panel-${id}`);
-      await expect(surface, id).toBeVisible({ timeout: 15_000 });
+      // 窄档的面板开关在「更多」菜单里;宽档在顶栏,入口差异由 helper 吸收。
+      const surface = await openVelaPanel(page, id);
       await page.waitForTimeout(300);
       await resetPaneScroll(page);
 
@@ -168,12 +166,11 @@ test.describe('US 标的详情 · 窄档底部抽屉', () => {
       }
 
       // 关掉，让下一个面板拿到 dock，也不留一个抽屉盖在图上。
-      await toggle.click();
-      await expect(surface, id).toBeHidden({ timeout: 10_000 });
+      await closeVelaPanel(page, id);
     }
 
     // 后面几档都量详情面板：重新打开它。
-    await openDetail(page);
+    await openVelaPanel(page, 'dsh-invest-stock-detail');
     await page.waitForTimeout(300);
 
     // 全屏侧栏（1400px 级）：回右侧竖栏，画布让出一列。

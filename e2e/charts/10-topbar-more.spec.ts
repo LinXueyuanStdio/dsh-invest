@@ -111,6 +111,15 @@ test.describe('US 图表顶栏窄档折叠', () => {
     await expect(page.locator('.dsh-invest-layout-popover')).toBeVisible({ timeout: 10_000 });
     await page.keyboard.press('Escape');
 
+    // 手机档（Vela 切 mobile chrome）→ 回到桌面档：动作要重新投影出来。
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(700);
+    await page.setViewportSize({ width: 900, height: 800 });
+    await page.waitForTimeout(700);
+    const revived = await barFacts(page);
+    expect(revived.moreVisible).toBe(true);
+    expect(revived.overflow).toEqual([]);
+
     // 回到宽档：面板开关回来，「更多」退场。
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.waitForTimeout(600);
