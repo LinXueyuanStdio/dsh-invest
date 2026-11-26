@@ -251,6 +251,24 @@ test.describe('US-17b 其余分类与缺口', () => {
     await expect(page.locator('.dsh-invest-page-stack')).toHaveCount(0, { timeout: 20_000 });
   });
 
+  test('行情页详情页的盘口 tab：与面板同一套五档 + 逐笔', async ({ page }, testInfo) => {
+    test.setTimeout(240_000);
+    await openMarket(page);
+    const crypto = await openMarketTab(page, 'crypto');
+    if (!await waitForRows(page, crypto, 120_000)) test.skip(true, 'CoinGecko 上游暂时不可达');
+
+    await crypto.locator('[data-module="coin-cap"] .dsh-invest-market-row.is-clickable').first().click();
+    const detail = page.getByTestId('instrument-detail-page').last();
+    await expect(detail).toBeVisible({ timeout: 20_000 });
+    // 页面变体必须自己把详情实例标成可见；否则 tab 的数据永远停在 loading。
+    await detail.getByTestId('instrument-detail-tab-core:depth').click();
+    await expect(detail.getByTestId('stock-detail-depth')).toBeVisible({ timeout: 60_000 });
+    await expect(detail.getByTestId('stock-detail-bid-1')).toContainText('.');
+    await expect(detail.getByTestId('stock-detail-trades')).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('market-page-depth.png'), fullPage: true });
+    await page.getByTestId('instrument-detail-back').last().click();
+  });
+
   test('行情设置：隐藏模块后不画，刷新后仍生效，恢复默认可逆', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     await openMarket(page);
