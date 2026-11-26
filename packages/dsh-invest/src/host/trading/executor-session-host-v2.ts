@@ -1,5 +1,5 @@
 import type {
-  ComposeExecutorV2, ExecutorV2, PumpAuthorize, SubscriptionPortV2,
+  ComposeExecutorV2, ExecutorV2, PendingExecutorEventV2, PumpAuthorize, SubscriptionPortV2,
 } from 'dsh-invest-executor';
 import type { ClockSchedule, ClockTimers } from 'dsh-invest-executor-clock';
 import type {
@@ -33,6 +33,8 @@ import { createExecutorSessionRuntimeV2 } from './executor-session-runtime-v2.ts
  * - **compose 只在 attach 时构建**。`buildExecutors` 会真的去连账户/开订阅，为一条已经
  *   stopped 的日志建执行器等于凭空制造没人 stop 的资源。句柄换过（close 之后重新 open）
  *   就重建：旧 compose 的 append 闭包绑在已关闭的旧句柄上，复用只会写失败。
+ * - **装配是异步的**。执行器可能要先去交易所读账户，所以 `buildExecutors` 返回 promise；
+ *   create/open 会 await 它，而 `composeOf(id)` 只是缓存的同步读，不会触发构建。
  * - **调度由宿主提供**。v2 header 不存 `clock.schedule`，`scheduleOf` 返回 undefined 的
  *   实现在 attach 时硬失败（runtime 不猜默认周期）。
  * - **读侧只读日志**。`read`/`list`/`inspect` 直接走 persistence：不打开句柄、不占写者，
@@ -40,8 +42,17 @@ import { createExecutorSessionRuntimeV2 } from './executor-session-runtime-v2.ts
  */
 export interface ExecutorSessionHostV2Options {
   readonly persistence: ExecutorSessionPersistenceV2;
-  /** 每个会话的执行器由宿主装配；header 是唯一输入（账户/模式/标的都在里面）。 */
-  readonly buildExecutors: (header: ExecutorSessionHeaderV2) => readonly ExecutorV2[];
+  /**
+   * 每个会话的执行器由宿主装配；header 是唯一输入（账户/模式/标的都在里面）。
+   *
+   * 第二个参数是该会话的写入口（`(event) => service.append(handle, event)`）：真实执行器
+   * 要自己写 order/fill/book，而宿主不能替它们编 seq，所以把 append 交给装配方而不是
+   * 让它在外面另开一条写链。装配可以是异步的 —— live/testnet 账户要去交易所读一次。
+   */
+  readonly buildExecutors: (
+    header: ExecutorSessionHeaderV2,
+    append: (event: PendingExecutorEventV2) => Promise<void>,
+  ) => readonly ExecutorV2[] | Promise<readonly ExecutorV2[]>;
   /** 缺席 = 没有订阅能力（fail closed），不是「用默认端口」。 */
   readonly subscriptions?: SubscriptionPortV2;
   /** 一个会话的时钟周期；返回 undefined 时 attach 会以硬错误拒绝。 */
@@ -226,7 +237,7 @@ export interface ExecutorSessionHostV2 {
   close(executorSessionId: string): Promise<void>;
   /** 插件卸载/重挂：停掉全部循环、关掉全部 compose，再释放 service 的句柄与锁。 */
   dispose(): Promise<void>;
-  /** 当前缓存的 compose；没 attach 过的会话是 undefined。 */
+  /** 当前缓存的 compose；没 attach 过（或装配还没结算）的会话是 undefined。 */
   composeOf(executorSessionId: string): ComposeExecutorV2 | undefined;
 }
 
@@ -236,10 +247,17 @@ interface CachedComposeV2 {
   readonly compose: ComposeExecutorV2;
 }
 
+/** 在途装配：并发的 attach 必须共用同一个 promise，否则会建出两份执行器与两条写链。 */
+interface PendingComposeV2 {
+  readonly handle: ExecutorSessionHandleV2;
+  readonly promise: Promise<ComposeExecutorV2>;
+}
+
 export function createExecutorSessionHostV2(
   options: ExecutorSessionHostV2Options,
 ): ExecutorSessionHostV2 {
   const composes = new Map<string, CachedComposeV2>();
+  const building = new Map<string, PendingComposeV2>();
   /** 已开始的 stop：并发调用只允许一条去写终态，其余等它结算后返回 false。 */
   const stopping = new Map<string, Promise<boolean>>();
   /**
@@ -262,8 +280,12 @@ export function createExecutorSessionHostV2(
   /**
    * 关掉并删除一个缓存。收尾不允许盖掉调用方正在处理的那个错误（stop 的结果、create 的
    * 接线错误），所以 executor.close 的失败只能吞掉。
+   *
+   * 在途装配要先结算：否则它会在缓存被删之后再把 compose 放回来，那台执行器就再没人关。
    */
   async function dropCompose(executorSessionId: string): Promise<void> {
+    const pending = building.get(executorSessionId);
+    if (pending !== undefined) await pending.promise.catch(() => undefined);
     const cached = composes.get(executorSessionId);
     if (cached === undefined) return;
     composes.delete(executorSessionId);
@@ -272,26 +294,40 @@ export function createExecutorSessionHostV2(
 
   /**
    * 按需构建并缓存 compose。缓存命中要求**同一个句柄**：close 之后重新 open 会拿到新句柄，
-   * 旧 compose 不能再复用。构建是同步的，所以并发 open 由 service 的 opening 去重兜住。
+   * 旧 compose 不能再复用。
+   *
+   * 装配可以是异步的（`buildExecutors` 可能要去交易所读账户），所以这里返回 promise：
+   * create/open 都会 await 它，再接 runtime。并发 attach 共用同一个在途 promise。
    */
-  function composeOf(handle: ExecutorSessionHandleV2): ComposeExecutorV2 {
+  function buildCompose(handle: ExecutorSessionHandleV2): Promise<ComposeExecutorV2> {
     const cached = composes.get(handle.id);
     if (cached !== undefined) {
-      if (cached.handle === handle) return cached.compose;
+      if (cached.handle === handle) return Promise.resolve(cached.compose);
       composes.delete(handle.id);
       void cached.compose.close().catch(() => undefined);
     }
-    const compose = createSessionComposeV2({
-      executors: options.buildExecutors(handle.header),
-      ...(options.subscriptions === undefined ? {} : { subscriptions: options.subscriptions }),
-      append: (event) => service.append(handle, event),
+    const pending = building.get(handle.id);
+    if (pending !== undefined && pending.handle === handle) return pending.promise;
+    const append = (event: PendingExecutorEventV2): Promise<void> => service.append(handle, event);
+    const promise = (async (): Promise<ComposeExecutorV2> => {
+      const executors = await options.buildExecutors(handle.header, append);
+      const compose = createSessionComposeV2({
+        executors,
+        ...(options.subscriptions === undefined ? {} : { subscriptions: options.subscriptions }),
+        append,
+      });
+      composes.set(handle.id, { handle, compose });
+      return compose;
+    })();
+    const entry: PendingComposeV2 = { handle, promise };
+    building.set(handle.id, entry);
+    return promise.finally(() => {
+      if (building.get(handle.id) === entry) building.delete(handle.id);
     });
-    composes.set(handle.id, { handle, compose });
-    return compose;
   }
 
   const runtime = createExecutorSessionRuntimeV2({
-    composeOf,
+    composeOf: buildCompose,
     // v2 的调度不是出生事实：宿主按 header 决定，runtime 只负责「没有就拒绝」。
     scheduleOf: (handle) => options.scheduleOf(handle.header),
     ...(options.market === undefined ? {} : { market: options.market }),
@@ -317,7 +353,9 @@ export function createExecutorSessionHostV2(
       // 之前落盘，也让「建不起来」的会话被误以为已经跑起来了。
       await service.append(handle, { v: 2, type: 'session/created', data: { by } });
       await service.append(handle, { v: 2, type: 'session/started', data: { by } });
-      composeOf(handle);
+      // 装配可能要去交易所读一次账户；await 之后 runtime.created 才一定拿到现成的 compose，
+      // 失败也就落在「已 started 但没跑起来」这条可被下一次 open 接管的日志状态上。
+      await buildCompose(handle);
       await runtime.created(handle);
       active.add(handle.id);
       return handle;
@@ -508,7 +546,8 @@ export function createExecutorSessionHostV2(
     async dispose() {
       // 每条会话独立收尾：一条失败不该让其余会话继续握着 clock 与锁。
       await Promise.allSettled([...stopping.values()]);
-      await Promise.allSettled([...composes.keys()].map(async (executorSessionId) => {
+      // 在途装配也算一条要收尾的会话：它结算后会往缓存里放 compose，漏掉就没人关那台执行器。
+      await Promise.allSettled([...new Set([...composes.keys(), ...building.keys()])].map(async (executorSessionId) => {
         await runtime.release(executorSessionId);
         await dropCompose(executorSessionId);
       }));
