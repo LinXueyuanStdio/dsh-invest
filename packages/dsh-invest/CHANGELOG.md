@@ -31,6 +31,7 @@
 
 ### Fixed
 
+- **窄档抽屉里的「盘口」页不再套两层滚动**：逐笔列表在抽屉里取消自己的 320px 滚动区，整个 body 只留一个滚动条，最后几笔能直接滚到。
 - **标的详情页（页面栈里的整页）不订阅任何行情**：`instrument` / `market:instrument`
   两个页面创建详情实例时没有 `setVisible(true)`，盘口、ticker 与 tab 数据都停在
   loading。现在页面变体默认可见，并用 `visibilityRoot` 在页面切走/隐藏时暂停。

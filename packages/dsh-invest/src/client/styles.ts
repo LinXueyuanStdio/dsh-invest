@@ -13444,6 +13444,15 @@ const CSS = `
   .dsh-invest-chart-canvas .vela-panel .vela-panel-resizer {
     display: none;
   }
+
+  /*
+   * 抽屉只有约 300px 高:逐笔列自己的 320px 滚动区会变成「抽屉里再套一层滚动」,
+   * 最后几笔要滚两次才看得到。抽屉里让整个 body 只留一个滚动条。
+   */
+  .dsh-invest-chart-canvas .vela-panel:not([data-maximized]) .dsh-invest-detail-tape-list {
+    max-height: none;
+    overflow: visible;
+  }
 }
 
 @media (pointer: coarse) {
