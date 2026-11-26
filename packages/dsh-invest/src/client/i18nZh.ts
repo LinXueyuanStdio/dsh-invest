@@ -68,7 +68,7 @@ export const DICT_ZH = {
   'approval.noCapability': '这个部署不让插件切换会话;请手动切到那个会话。',
 
   'settings.boardTitle': '工作台偏好',
-  'settings.boardLede': '只影响界面与入口；行情与密钥在投资页里。',
+  'settings.appearance': '外观',
   'settings.appliesNow': '即时生效',
   'settings.guideTitle': '重新挑标的、画一张图',
   'settings.profileLede': '决定推荐的市场、起始标的与引导内容。',
@@ -1471,6 +1471,7 @@ export const DICT_ZH = {
   'vela.action.layout': '布局',
   'vela.action.replay': '回放',
   'vela.action.replayFromHere': '从这里回放',
+  'vela.action.more': '更多',
   'vela.legend.indicatorSource': '在 Pine 编辑器中打开源码',
   'vela.panel.orders': '交易',
   'vela.panel.journal': '交易日记',

@@ -25,6 +25,12 @@ import { useInvestSettings, type InvestSettingsStore } from '../settings.ts';
 import { useInvestKit } from '../viewkit.ts';
 import { currentInvestService } from '../invest/current.ts';
 import { createOnboardingApi } from '../onboarding-api.ts';
+import { getShell } from '../shell.ts';
+import { describeError } from '../../shared/errors.ts';
+import type { SettingsApi } from '../settings-api.ts';
+import { isHttpUrl, type InvestSettings } from '../../shared/settings.ts';
+import type { ProxyTestResult } from '../../host/feed/egress.ts';
+import type { Translate } from '../i18n.ts';
 import {
   ONBOARDING_GOALS,
   ONBOARDING_MARKETS,
@@ -36,11 +42,12 @@ import {
 /** 一行枚举偏好的入参:值是字符串字面量联合。 */
 interface PrefChoiceProps<Value extends string> {
   label: string;
-  hint: string;
+  hint?: string;
   value: Value;
   options: readonly { readonly value: Value; readonly label: string }[];
   disabled: boolean;
   onChange: (next: Value) => void;
+  testId?: string;
 }
 
 /**
@@ -55,10 +62,10 @@ function PrefChoice<Value extends string>(props: PrefChoiceProps<Value>): ReactE
   const [open, setOpen] = useState(false);
   const current = props.options.find((option) => option.value === props.value);
   return (
-    <div className="dsh-invest-pref-row">
+    <div className="dsh-invest-pref-row" {...(props.testId === undefined ? {} : { 'data-testid': props.testId })}>
       <div className="dsh-invest-pref-copy">
         <strong>{props.label}</strong>
-        <small>{props.hint}</small>
+        {props.hint === undefined || props.hint === '' ? null : <small>{props.hint}</small>}
       </div>
       <div className="dsh-invest-pref-control">
       <Menu
@@ -98,10 +105,11 @@ function PrefChoice<Value extends string>(props: PrefChoiceProps<Value>): ReactE
 /** 一行布尔偏好的入参。 */
 interface PrefToggleProps {
   label: string;
-  hint: string;
+  hint?: string;
   checked: boolean;
   disabled: boolean;
   onChange: (next: boolean) => void;
+  testId?: string;
 }
 
 /**
@@ -115,10 +123,10 @@ interface PrefToggleProps {
  */
 function PrefToggle(props: PrefToggleProps): ReactElement {
   return (
-    <div className="dsh-invest-pref-row">
+    <div className="dsh-invest-pref-row" {...(props.testId === undefined ? {} : { 'data-testid': props.testId })}>
       <div className="dsh-invest-pref-copy">
         <strong>{props.label}</strong>
-        <small>{props.hint}</small>
+        {props.hint === undefined || props.hint === '' ? null : <small>{props.hint}</small>}
       </div>
       <div className="dsh-invest-pref-control">
         <Switch
@@ -304,13 +312,247 @@ function ProfileCard({ t }: { readonly t: (key: string) => string }): ReactEleme
     saved ? createElement('p', { className: 'dsh-invest-pref-note', role: 'status' }, t('onboarding.profile.saved')) : null);
 }
 
+/** 工作区设置（/settings）的读取状态。 */
+type WorkspaceSettingsState =
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'unavailable' }
+  | { readonly kind: 'error'; readonly message: string }
+  | { readonly kind: 'ready'; readonly value: InvestSettings };
+
+/** 代理测试状态。 */
+type ProxyCheck =
+  | { readonly kind: 'idle' }
+  | { readonly kind: 'testing' }
+  | { readonly kind: 'done'; readonly result: ProxyTestResult }
+  | { readonly kind: 'failed'; readonly message: string };
+
+/**
+ * 通用 / 回放 / 代理三组工作区设置。
+ *
+ * 插件页没有保存 footer，所以这里每改一项就直接写 `/settings`（与偏好卡片的即时
+ * 生效一致）；写失败时回到宿主读到的那一份并显示原因，不把失败画成已保存。
+ * @param props - 翻译函数与可注入的设置客户端（测试用）。
+ * @returns 三个分组。
+ */
+function WorkspaceSettingsSections({ t, api }: {
+  readonly t: Translate;
+  readonly api?: SettingsApi;
+}): ReactElement {
+  const [state, setState] = useState<WorkspaceSettingsState>({ kind: 'loading' });
+  const [attempt, setAttempt] = useState(0);
+  const [proxyDraft, setProxyDraft] = useState('');
+  const [proxyError, setProxyError] = useState<string | undefined>(undefined);
+  const [proxyCheck, setProxyCheck] = useState<ProxyCheck>({ kind: 'idle' });
+  const [busy, setBusy] = useState(false);
+  const [writeError, setWriteError] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (api === undefined) {
+      setState({ kind: 'unavailable' });
+      return undefined;
+    }
+    let live = true;
+    setState({ kind: 'loading' });
+    void api.read().then((value) => {
+      if (!live) return;
+      setState({ kind: 'ready', value });
+      setProxyDraft(value.proxy.url);
+    }).catch((failure: unknown) => {
+      if (live) setState({ kind: 'error', message: describeError(failure) });
+    });
+    return () => { live = false; };
+  }, [api, attempt]);
+
+  const write = (next: InvestSettings): void => {
+    if (api === undefined) return;
+    setBusy(true);
+    setWriteError(undefined);
+    setState({ kind: 'ready', value: next });
+    void api.write(next).then((saved) => {
+      setState({ kind: 'ready', value: saved });
+    }).catch((failure: unknown) => {
+      setWriteError(describeError(failure));
+      void api.read().then((value) => {
+        setState({ kind: 'ready', value });
+        setProxyDraft(value.proxy.url);
+      }).catch(() => { /* 读也失败时保留乐观值，下一轮重试 */ });
+    }).finally(() => { setBusy(false); });
+  };
+
+  if (state.kind !== 'ready') {
+    return (
+      <section className="dsh-invest-pref-section" data-testid="settings-workspace">
+        <p className="dsh-invest-pref-note" role="status">
+          {state.kind === 'loading'
+            ? t('settings.loading')
+            : state.kind === 'error'
+              ? t('prefs.loadFailed', { message: state.message })
+              : t('settings.unavailable')}
+        </p>
+        {state.kind !== 'error' ? null : (
+          <div className="dsh-invest-pref-actions">
+            <Button type="button" variant="outline" size="md" onClick={() => { setAttempt((count) => count + 1); }}>
+              {t('prefs.retry')}
+            </Button>
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  const value = state.value;
+  const disabled = busy;
+  const patch = (mutate: (current: InvestSettings) => InvestSettings): void => {
+    if (!disabled) write(mutate(value));
+  };
+  const saveProxy = (): void => {
+    const url = proxyDraft.trim();
+    if (value.proxy.enabled && !isHttpUrl(url)) {
+      setProxyError(t('prefs.proxy.testInvalid'));
+      return;
+    }
+    setProxyError(undefined);
+    patch((current) => ({ ...current, proxy: { ...current.proxy, url } }));
+  };
+  const runProxyTest = (): void => {
+    if (api === undefined) return;
+    const url = proxyDraft.trim();
+    if (!isHttpUrl(url)) {
+      setProxyCheck({ kind: 'failed', message: t('prefs.proxy.testInvalid') });
+      return;
+    }
+    setProxyCheck({ kind: 'testing' });
+    void api.testProxy({ enabled: value.proxy.enabled, url }).then((result) => {
+      setProxyCheck({ kind: 'done', result });
+    }).catch((failure: unknown) => {
+      setProxyCheck({ kind: 'failed', message: describeError(failure) });
+    });
+  };
+
+  return (
+    <>
+      <section className="dsh-invest-pref-section" data-testid="settings-general">
+        <div className="dsh-invest-pref-section-head">
+          <h3 className="dsh-invest-pref-section-title">{t('prefs.tab.general')}</h3>
+        </div>
+        <PrefToggle
+          label={t('prefs.general.compact')}
+          checked={value.general.compact}
+          disabled={disabled}
+          testId="settings-general-compact"
+          onChange={(compact) => { patch((current) => ({ ...current, general: { ...current.general, compact } })); }}
+        />
+      </section>
+
+      <section className="dsh-invest-pref-section" data-testid="settings-replay">
+        <div className="dsh-invest-pref-section-head">
+          <h3 className="dsh-invest-pref-section-title">{t('prefs.tab.replay')}</h3>
+        </div>
+        <PrefChoice
+          label={t('prefs.replay.speed')}
+          value={String(value.replay.intervalMs)}
+          options={[
+            { value: '500', label: t('prefs.replay.speedFast') },
+            { value: '1000', label: t('prefs.replay.speedNormal') },
+            { value: '2000', label: t('prefs.replay.speedSlow') },
+          ]}
+          disabled={disabled}
+          testId="settings-replay-speed"
+          onChange={(next) => { patch((current) => ({ ...current, replay: { ...current.replay, intervalMs: Number(next) } })); }}
+        />
+        <PrefToggle
+          label={t('prefs.replay.autoPlay')}
+          checked={value.replay.autoPlay}
+          disabled={disabled}
+          testId="settings-replay-autoplay"
+          onChange={(autoPlay) => { patch((current) => ({ ...current, replay: { ...current.replay, autoPlay } })); }}
+        />
+        <PrefToggle
+          label={t('prefs.replay.watermark')}
+          checked={value.replay.watermark}
+          disabled={disabled}
+          testId="settings-replay-watermark"
+          onChange={(watermark) => { patch((current) => ({ ...current, replay: { ...current.replay, watermark } })); }}
+        />
+      </section>
+
+      <section className="dsh-invest-pref-section" data-testid="settings-proxy">
+        <div className="dsh-invest-pref-section-head">
+          <h3 className="dsh-invest-pref-section-title">{t('prefs.tab.proxy')}</h3>
+        </div>
+        <PrefToggle
+          label={t('prefs.proxy.enabled')}
+          checked={value.proxy.enabled}
+          disabled={disabled}
+          testId="settings-proxy-enabled"
+          onChange={(enabled) => { patch((current) => ({ ...current, proxy: { ...current.proxy, enabled } })); }}
+        />
+        <div className="dsh-invest-pref-row" data-testid="settings-proxy-url-row">
+          <div className="dsh-invest-pref-copy">
+            <strong>{t('prefs.proxy.url')}</strong>
+          </div>
+          <div className="dsh-invest-pref-control dsh-invest-pref-control-proxy">
+            <input
+              data-testid="settings-proxy-url"
+              className="dsh-invest-pref-input"
+              value={proxyDraft}
+              placeholder="http://127.0.0.1:7890"
+              spellCheck={false}
+              aria-label={t('prefs.proxy.url')}
+              disabled={disabled}
+              onChange={(event) => { setProxyDraft(event.currentTarget.value); setProxyError(undefined); }}
+            />
+            <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={saveProxy}>
+              {t('prefs.save')}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              data-testid="settings-proxy-test"
+              disabled={proxyCheck.kind === 'testing' || proxyDraft.trim() === ''}
+              onClick={runProxyTest}
+            >
+              {proxyCheck.kind === 'testing' ? t('prefs.proxy.testing') : t('prefs.proxy.test')}
+            </Button>
+          </div>
+        </div>
+        {proxyError === undefined ? null : <p className="dsh-invest-pref-note" role="alert">{proxyError}</p>}
+        {proxyCheck.kind === 'idle' ? null : (
+          <p className="dsh-invest-pref-note" data-testid="settings-proxy-status" role="status">
+            {proxyCheck.kind === 'testing' ? t('prefs.proxy.testingHint') : null}
+            {proxyCheck.kind === 'done' && proxyCheck.result.ok
+              ? t('prefs.proxy.testOk', { ms: proxyCheck.result.latencyMs, target: proxyCheck.result.target })
+              : null}
+            {proxyCheck.kind === 'done' && !proxyCheck.result.ok
+              ? t('prefs.proxy.testFailed', { message: proxyCheck.result.message ?? `HTTP ${proxyCheck.result.status ?? '?'}` })
+              : null}
+            {proxyCheck.kind === 'failed' ? t('prefs.proxy.testFailed', { message: proxyCheck.message }) : null}
+          </p>
+        )}
+      </section>
+      {writeError === undefined ? null : (
+        <p className="dsh-invest-pref-note" role="alert">{t('prefs.saveFailed', { message: writeError })}</p>
+      )}
+    </>
+  );
+}
+
+/** `makeSettingsCard` 的可注入项。 */
+export interface SettingsCardOptions {
+  /** 工作区设置客户端；缺省取壳上的那个（测试注入）。 */
+  readonly workspaceSettings?: SettingsApi;
+}
+
 export function makeSettingsCard(
   settings: InvestSettingsStore,
   localeSource: LocaleSource,
+  options: SettingsCardOptions = {},
 ): () => ReactElement | null {
   return function InvestSettingsCard(): ReactElement | null {
     const prefs = useInvestSettings(settings);
     const kit = useInvestKit(localeSource, NAMESPACE);
+    const workspaceSettings = options.workspaceSettings ?? getShell()?.settings;
     // 命名空间没被服务 ⇒ 这一页根本不该出现这张卡片(注册侧也有 whileServed 兜底)。
     if (prefs.status === 'unavailable') return null;
     /*
@@ -333,13 +575,15 @@ export function makeSettingsCard(
       <div className="dsh-invest-settings" data-testid="settings-board">
         <header className="dsh-invest-pref-head">
           <h2 className="dsh-invest-pref-title">{kit.t('settings.boardTitle')}</h2>
-          <p className="dsh-invest-pref-lede">{kit.t('settings.boardLede')}</p>
           <span className="dsh-invest-pref-badge">{kit.t('settings.appliesNow')}</span>
         </header>
         {!prefs.writable ? (
           <p className="dsh-invest-settings-note" role="status">{kit.t('settings.unavailable')}</p>
         ) : null}
         <section className="dsh-invest-pref-section">
+          <div className="dsh-invest-pref-section-head">
+            <h3 className="dsh-invest-pref-section-title">{kit.t('settings.appearance')}</h3>
+          </div>
           <PrefChoice
             label={kit.t('settings.colorScheme')}
             hint={kit.t('settings.colorSchemeHint')}
@@ -370,6 +614,7 @@ export function makeSettingsCard(
             onChange={(next) => { settings.set('pinToSidebar', next); }}
           />
         </section>
+        <WorkspaceSettingsSections t={kit.t} {...(workspaceSettings === undefined ? {} : { api: workspaceSettings })} />
         <section className="dsh-invest-pref-section">
           <div className="dsh-invest-pref-section-head">
             <h3 className="dsh-invest-pref-section-title">{kit.t('onboarding.restartGroup')}</h3>
