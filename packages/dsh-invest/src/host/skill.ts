@@ -298,6 +298,21 @@ invest_action { "name": "session.start", "args": { "executorSessionId": "es_7f2a
 
 ## 8. 数据与叫醒
 
+要实时推送就显式订阅（新执行会话的 \`executor.*\` 面，不是 \`session.*\`）：
+
+\`\`\`
+invest_action { "name": "executor.actions", "args": { "executorSessionId": "es_7f2a" } }
+invest_action { "name": "executor.submit", "args": {
+  "executorSessionId": "es_7f2a", "name": "subscribe", "target": { "kind": "compose" },
+  "args": { "kind": "<kind>", "key": { ... } } } }
+\`\`\`
+
+- \`kind\` 与 \`key\` 的字段从 \`executor.actions\` 里 \`subscribe\` 的 schema 与 kind 目录取；key 必须按该 kind 的键拼。
+- 订阅属于当前 agent session（工具自动带上 \`agentSessionId\`）；执行会话没 link 就先 \`executor.link\`。
+- 退订：\`unsubscribe\` + \`{ subscriptionId }\`；id 在 \`executor.snapshot\` 的 \`subscriptions\` 里。
+- 每一帧会作为一条 user 消息注入当前会话（\`inject/prepared → sent → delivered\`），正文以 \`[dsh-invest <kind> <key>]\` 开头。
+- 不订阅就不推送；stop/退订之后不再有注入。
+
 没有实时推送时，价格来自：
 
 - 你自己喂：\`trigger.observe { instrumentId, price }\`（会触发已挂的 \`trigger.add\`）。

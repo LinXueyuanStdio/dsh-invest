@@ -61,10 +61,10 @@ it('exposes list/actions/inbox/create/submit/control through the same API', asyn
     name: 'order.place',
     target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' },
     args: { instrument: 'BTCUSDT' },
-  });
+  }, { sessionId: 'agent-1' });
   expect(submittedReply).toMatchObject({ ok: true, status: 'queued' });
   expect(submitted[0]).toMatchObject({
-    name: 'order.place', actor: 'agent', admission: 'next-step',
+    name: 'order.place', actor: 'agent', agentSessionId: 'agent-1', admission: 'next-step',
     target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' },
   });
 
@@ -72,6 +72,31 @@ it('exposes list/actions/inbox/create/submit/control through the same API', asyn
   expect(calls).toContain('stop');
   dispose();
   expect(registry.get('executor.sessions')).toBeUndefined();
+});
+
+it('carries the calling agent session when it declares a subscription', async () => {
+  const { api, submitted } = apiOf();
+  const registry = createActionRegistry();
+  registerExecutorBridgeActions(registry, async () => api);
+  await registry.get('executor.submit')!.run({
+    executorSessionId: 'es_1',
+    name: 'subscribe',
+    target: { kind: 'compose' },
+    args: { kind: 'bars', key: { venue: 'binance', symbol: 'BTCUSDT', timeframe: '1m' } },
+  }, { sessionId: 'agent-1' });
+  expect(submitted[0]).toMatchObject({
+    name: 'subscribe', actor: 'agent', agentSessionId: 'agent-1', target: { kind: 'compose' },
+  });
+
+  // 显式给的会话优先；agent 调用没有任何 session 归属时当场拒绝，不写进日志。
+  await registry.get('executor.submit')!.run({
+    executorSessionId: 'es_1', name: 'subscribe', target: { kind: 'compose' },
+    agentSessionId: 'agent-9', args: { kind: 'bars', key: {} },
+  }, { sessionId: 'agent-1' });
+  expect(submitted[1]).toMatchObject({ agentSessionId: 'agent-9' });
+  await expect(registry.get('executor.submit')!.run({
+    executorSessionId: 'es_1', name: 'subscribe', target: { kind: 'compose' }, args: { kind: 'bars', key: {} },
+  })).rejects.toThrow('agentSessionId is required for actor agent');
 });
 
 it('links the calling session by default and brings its page to the front', async () => {

@@ -430,6 +430,38 @@ test('refuses an inject whose subscription was never accepted', async () => {
   }))).rejects.toThrow('unknown-subscription');
 });
 
+test('accepts an inject for an accepted subscription and drops it after unsubscribe', async () => {
+  const { service } = await setup();
+  const handle = await service.create({
+    ...header('exs_sub_ok'),
+    agents: ['agent-1'],
+  });
+  await service.append(handle, pending('session/created', { by: 'host' }));
+  await service.append(handle, pending('session/started', { by: 'host' }));
+  await service.append(handle, pending('action/call', {
+    actionId: 's1', name: 'subscribe', actor: 'agent', agentSessionId: 'agent-1',
+    admission: 'next-step', target: { kind: 'compose' }, args: { kind: 'bars', key: { symbol: 'BTC' } },
+  }));
+  await service.append(handle, pending('action/result', {
+    actionId: 's1', status: 'accepted', data: { subscriptionId: 'sub_7' },
+  }));
+
+  const inject = (id: string): PendingExecutorEvent => pending('inject/prepared', {
+    injectionId: id, subscriptionId: 'sub_7', agentSessionId: 'agent-1',
+    source: { kind: 'bars', key: 'btc' }, messageId: `msg_${id}`, digest: 'sha256:x', text: 'x',
+  });
+  await expect(service.append(handle, inject('inj_1'))).resolves.toBeUndefined();
+
+  await service.append(handle, pending('action/call', {
+    actionId: 'u1', name: 'unsubscribe', actor: 'agent', agentSessionId: 'agent-1',
+    admission: 'next-step', target: { kind: 'compose' }, args: { subscriptionId: 'sub_7' },
+  }));
+  await service.append(handle, pending('action/result', {
+    actionId: 'u1', status: 'accepted', data: { subscriptionId: 'sub_7' },
+  }));
+  await expect(service.append(handle, inject('inj_2'))).rejects.toThrow('unknown-subscription');
+});
+
 test('accepts a ref to an earlier id and rejects a future one', async () => {
   const { service } = await setup();
   const handle = await service.create(header('exs_refs'));

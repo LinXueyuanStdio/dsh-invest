@@ -141,7 +141,11 @@ export function createExecutorSessionService(
     }
     if (event.type !== 'action/result' || data['status'] !== 'accepted') return;
     const actionId = data['actionId'];
-    const subscriptionId = data['subscriptionId'];
+    // action/result 的业务回执在嵌套的 data 里（订阅 action 返回 {subscriptionId}）。
+    const result = data['data'];
+    const subscriptionId = result !== null && typeof result === 'object' && !Array.isArray(result)
+      ? (result as Record<string, unknown>)['subscriptionId']
+      : data['subscriptionId'];
     if (typeof subscriptionId !== 'string' || subscriptionId === '') return;
     if (typeof actionId === 'string' && gate.actionNames.get(actionId) === 'unsubscribe') {
       gate.subscriptions.delete(subscriptionId);

@@ -116,6 +116,7 @@ export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: 
         target: { type: 'object' },
         args: { type: 'object' },
         actor: { type: 'string' },
+        agentSessionId: { type: 'string' },
         admission: { type: 'string' },
         rationale: { type: 'string' },
       },
@@ -128,6 +129,17 @@ export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: 
       const admission = value['admission'] === 'immediate' || value['admission'] === 'next-turn' || value['admission'] === 'inject'
         ? value['admission']
         : 'next-step';
+      /*
+       * agent 动作必须能归属到一个 agent session（compose 与日志闸门都按它判绑定）。
+       * 调用方就是当前会话，所以默认取 context.sessionId；显式给的值优先。
+       */
+      const explicitAgent = value['agentSessionId'];
+      const agentSessionId = typeof explicitAgent === 'string' && explicitAgent !== ''
+        ? explicitAgent
+        : context?.sessionId;
+      if (actor === 'agent' && (agentSessionId === undefined || agentSessionId === '')) {
+        throw new Error('agentSessionId is required for actor agent');
+      }
       const call: ActionCall = {
         actionId: typeof value['actionId'] === 'string' && value['actionId'] !== '' ? value['actionId'] : randomUUID(),
         name: text(value['name'], 'name'),
@@ -135,6 +147,7 @@ export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: 
         admission,
         target: target as ActionCall['target'],
         args: value['args'] ?? {},
+        ...(agentSessionId === undefined || agentSessionId === '' ? {} : { agentSessionId }),
         ...(typeof value['rationale'] === 'string' ? { rationale: value['rationale'] } : {}),
       };
       return (await apiFor(context)).submit(id, call);
