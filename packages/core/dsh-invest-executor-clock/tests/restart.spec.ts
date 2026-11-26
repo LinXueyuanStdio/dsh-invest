@@ -23,13 +23,13 @@ it('catches up exactly one missed occurrence and then follows the schedule', asy
 
   await time.advance(0);
   expect(ticks).toEqual([
-    { at: 600_000, scheduledAt: 60_000, cause: 'restart', coalescedCount: 0, barCount: 0 },
+    { at: 600_000, scheduledAt: 60_000, cause: 'restart', coalescedCount: 0, barCount: 0, nextAt: 660_000 },
   ]);
   expect(clock.nextAt).toBe(660_000);
 
   await time.advance(60_000);
   expect(ticks).toHaveLength(2);
-  expect(ticks[1]).toEqual({ at: 660_000, scheduledAt: 660_000, cause: 'schedule', coalescedCount: 0, barCount: 0 });
+  expect(ticks[1]).toEqual({ at: 660_000, scheduledAt: 660_000, cause: 'schedule', coalescedCount: 0, barCount: 0, nextAt: 720_000 });
 });
 
 it('does not catch up without a committed tick or when catch-up is off', async () => {

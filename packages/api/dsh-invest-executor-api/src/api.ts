@@ -184,7 +184,9 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
       replay.view = createExecutorSessionView({
         executorSessionId: record.id,
         header: record.header,
-        snapshot: projectExecutorSession(replay.events),
+        // header 的出生名单不在事件里：不传的话，「agent 刚 create、还没写 link 事件」这段
+        // 会被读成「未连接」，而写侧（service 的闸门）早就把它当成已连接的会话。
+        snapshot: projectExecutorSession(replay.events, { agents: record.header.agents }),
         events: replay.events,
         actions,
         now: now(),

@@ -159,8 +159,14 @@ function latestTitleOf(events: readonly ExecutorEvent[]): string | undefined {
   return title;
 }
 
-function agentsOfLog(events: readonly ExecutorEvent[]): readonly string[] {
-  const open: string[] = [];
+/**
+ * 打开着的 agent：header 的出生名单起手，之后由 link/agent-opened|closed 覆盖。
+ *
+ * 与写侧（service 的闸门、`listAgents`）同一判据：只折 link 事件的话，agent 刚
+ * create、还没写 link 事件的那段会被读成「未连接」，而它其实已经能下单。
+ */
+function agentsOfLog(events: readonly ExecutorEvent[], birthRoster: readonly string[] = []): readonly string[] {
+  const open: string[] = [...new Set(birthRoster)];
   for (const event of events) {
     if (event.type !== 'link/agent-opened' && event.type !== 'link/agent-closed') continue;
     const data = event.data;
@@ -920,7 +926,7 @@ export function createExecutorSessionHost(
         ...(header.strategy === undefined ? {} : { strategyId: header.strategy.strategyId }),
         ...(header.accounts[0]?.mode === undefined ? {} : { mode: header.accounts[0].mode }),
         ...(riskMode === undefined ? {} : { riskMode }),
-        agents: agentsOfLog(events),
+        agents: agentsOfLog(events, header.agents),
       };
     },
 

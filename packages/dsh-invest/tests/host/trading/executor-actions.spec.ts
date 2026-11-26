@@ -74,6 +74,46 @@ it('exposes list/actions/inbox/create/submit/control through the same API', asyn
   expect(registry.get('executor.sessions')).toBeUndefined();
 });
 
+it('links the calling session by default and brings its page to the front', async () => {
+  const linked: Array<[string, string]> = [];
+  const { api } = apiOf();
+  const registry = createActionRegistry();
+  registerExecutorBridgeActions(registry, async () => ({
+    ...api,
+    async link(id: string, agentSessionId: string) { linked.push([id, agentSessionId]); return true; },
+  }));
+  const action = registry.get('executor.link')!;
+  const reply = await action.run({ executorSessionId: 'es_1' }, { sessionId: 'agent-9' });
+  expect(linked).toEqual([['es_1', 'agent-9']]);
+  // 结果里带 id：reveal 才能把这一页压进页面栈，用户才看得到标题末尾的连接状态。
+  expect(reply).toEqual({ ok: true, executorSessionId: 'es_1' });
+  expect(action.reveal?.(reply)).toEqual({ kind: 'executor-session', params: { executorSessionId: 'es_1' } });
+  // 显式给的会话优先（人在替另一个会话连接）。
+  await action.run({ executorSessionId: 'es_1', agentSessionId: 'agent-other' }, { sessionId: 'agent-9' });
+  expect(linked[1]).toEqual(['es_1', 'agent-other']);
+  // 既没给、调用方也没有会话：如实报错，不去猜。
+  await expect(action.run({ executorSessionId: 'es_1' }, {}))
+    .rejects.toThrow('agentSessionId is required');
+  expect(linked).toHaveLength(2);
+});
+
+it('treats an already-linked session as connected instead of failing the link', async () => {
+  const { api } = apiOf();
+  const registry = createActionRegistry();
+  registerExecutorBridgeActions(registry, async () => ({
+    ...api,
+    async link() { return false; },
+    async snapshot(id: string) {
+      return { executorSessionId: id, title: 'BTC 网格', link: { status: 'linked', sessionId: 'agent-1' } } as never;
+    },
+  }));
+  expect(await registry.get('executor.link')!.run({ executorSessionId: 'es_1' }, { sessionId: 'agent-1' }))
+    .toEqual({ ok: true, executorSessionId: 'es_1', alreadyLinked: true, title: 'BTC 网格' });
+  // 连在别的会话上就不是「已经连着」：不能谎报成功。
+  expect(await registry.get('executor.link')!.run({ executorSessionId: 'es_1' }, { sessionId: 'agent-2' }))
+    .toEqual({ ok: false, executorSessionId: 'es_1' });
+});
+
 it('rejects a missing target before the API is touched', async () => {
   const registry = createActionRegistry();
   registerExecutorBridgeActions(registry, async () => { throw new Error('should not be called'); });

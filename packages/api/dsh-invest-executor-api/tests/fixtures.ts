@@ -76,7 +76,7 @@ export function viewOf(events: readonly ExecutorEvent[]) {
   return createExecutorSessionView({
     executorSessionId: 'exs_1',
     header: header(),
-    snapshot: projectExecutorSession(events),
+    snapshot: projectExecutorSession(events, { agents: header().agents }),
     events,
     actions: [listing()],
     now: 2_000,

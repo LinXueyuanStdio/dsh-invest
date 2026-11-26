@@ -623,7 +623,7 @@ export const DICT_ZH = {
   'trading.agent.cannotSwitch': '这个宿主不能切换会话。',
   'trading.agent.promptCopied': '连接提示词已复制。',
   'trading.agent.copyPromptFailed': '复制失败：这个宿主没有剪贴板权限。',
-  'trading.agent.prompt': '请用 dsh-invest 的 invest_action 把策略 {strategyId} 挂到当前会话（strategy.attach），然后接管执行会话「{name}」（executorSessionId: {executorSessionId}）。先读 dsh-invest 的交易 playbook，再继续操作。',
+  'trading.agent.prompt': '请用 dsh-invest 的 invest_action 把策略 {strategyId} 挂到当前会话（strategy.attach），再用 executor.link 把执行会话「{name}」连接到当前会话（executorSessionId: {executorSessionId}）。先读 dsh-invest 的交易 playbook，再继续操作。',
 
   'trading.back': '返回图表',
   'trading.refresh': '刷新',

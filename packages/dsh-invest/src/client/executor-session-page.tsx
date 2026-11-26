@@ -18,6 +18,7 @@ function FootTrend({ size }: { readonly size?: number }): ReactElement { return 
 const FOOT_ICONS = { gauge: IconGaugeOutlineRegular, clock: FootClock, trend: FootTrend };
 function FoldChevron({ size }: { readonly size?: number }): ReactElement { return <ChevronUp size={size} strokeWidth={1.75} />; }
 import { getOpenSession } from './navigation.ts';
+import { getShell } from './shell.ts';
 import { openPluginList, startAgentSession } from './navigation.ts';
 import { openSymbolPicker } from './symbol-picker.ts';
 import { downloadCsv, positionCsv, transactionCsv } from './session-exports.ts';
@@ -82,6 +83,21 @@ function ExecutorSessionLoading({ t, onBack }: { readonly t: Translate; readonly
   );
 }
 
+/**
+ * 这条 `display` 通知要不要让执行会话页重读。
+ *
+ * 后台 agent 通过 `invest_action` 连上/停掉/改这条会话时，宿主只推一条 `display`
+ * （见 broker 的 `notifyDisplay`）。不接住它，标题末尾的连接状态与状态标签就会停在
+ * 动作之前 —— 而「连接成功」正是用户此刻在等的那个变化。别的动作（图表、自选）
+ * 由各自的页面订阅同一个事件，不该在这里多读一次。
+ * @param action - 刚执行完的宿主动作名。
+ * @returns 是否属于执行会话。
+ */
+export function refreshesExecutorSession(action: string): boolean {
+  // `session.*` 是旧名字，但它对 JSONL 会话同样会真的改状态（session.stop / start）。
+  return action.startsWith('executor.') || action.startsWith('session.');
+}
+
 export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSessionPageProps): ReactElement {
   /* 下面这三条文案是页面外壳的；正文的 t 由 SessionShell 再收一次并下传。 */
   const translate = t ?? fallbackTranslate;
@@ -134,6 +150,19 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
       ...(journalSnapshot.baseline === undefined ? {} : { baseline: journalSnapshot.baseline }),
     });
   }, [conversationController, journalSnapshot.entries, view]);
+
+  /*
+   * 后台 agent 的动作（连接/停止/下单）是 display 类：宿主推一条 `display`，这里
+   * 重读一次快照。SSE 也会带着新事件到，但那条流可能在断线重连里慢一拍 —— 用户点了
+   * 「连接」之后标题末尾还写着「未连接」，是比多读一次严重得多的错。
+   */
+  useEffect(() => {
+    const shell = getShell();
+    if (shell === undefined) return undefined;
+    return shell.onDisplayApplied((action) => {
+      if (refreshesExecutorSession(action)) setNonce((value) => value + 1);
+    });
+  }, [executorSessionId]);
 
   /* 主视图走 SSE；这个 3s 心跳只刷新权益/统计这类小接口。 */
   useEffect(() => {

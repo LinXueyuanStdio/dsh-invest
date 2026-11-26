@@ -2,7 +2,27 @@ import { expect, it, vi } from 'vitest';
 import { translatorFor } from 'dsh-invest-executor-session-ui';
 import { fallbackTranslate } from '../../src/client/i18n.ts';
 import { ExecutorSessionPage } from '../../src/client/executor-session-page.tsx';
+import type { WebSocketLike } from '../../src/client/channel/client.ts';
+import { mountShell } from '../../src/client/shell.ts';
+import { TestCtx } from './helpers/harness.ts';
 import { flush, mount } from './helpers/kit.ts';
+
+/** 一个能收宿主帧的 socket：display 通知从这条路进来（与真实页面同一条）。 */
+class RecordingSocket implements WebSocketLike {
+  static last: RecordingSocket | undefined;
+  private readonly listeners = new Map<string, Array<(event: any) => void>>();
+  constructor(_url: string) { RecordingSocket.last = this; }
+  addEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (event: any) => void): void {
+    const list = this.listeners.get(type) ?? [];
+    list.push(listener);
+    this.listeners.set(type, list);
+  }
+  send(): void { /* 页面用例不关心上行帧 */ }
+  close(): void { /* 用例结束由 shell.dispose() 收口 */ }
+  deliver(frame: unknown): void {
+    for (const listener of [...(this.listeners.get('message') ?? [])]) listener({ data: JSON.stringify(frame) });
+  }
+}
 
 const view = {
   executorSessionId: 'es_1', asOfSeq: 0, status: 'running', title: '迁移后的会话',
@@ -64,5 +84,45 @@ it('keeps the dock collapsed state and tab across top-tab switches', async () =>
   await flush(() => { (page.query('[data-view-tab="trade"]') as HTMLButtonElement).click(); });
   expect(page.query('[data-dock]')?.getAttribute('data-collapsed')).toBe('true');
   expect(page.query('[data-dock-tab="positions"]')?.getAttribute('aria-selected')).toBe('true');
+  vi.unstubAllGlobals();
+});
+
+it('reads the view again when the host reports an executor display action', async () => {
+  let link: { status: string; sessionId?: string } = { status: 'none' };
+  const fetchMock = vi.fn(async (_input?: RequestInfo | URL, _init?: RequestInit) => new Response(
+    JSON.stringify({ ...view, link }),
+    { status: 200, headers: { 'content-type': 'application/json' } },
+  ));
+  vi.stubGlobal('fetch', fetchMock);
+  const shell = mountShell(new TestCtx(), {
+    WebSocketImpl: RecordingSocket as unknown as new (url: string) => WebSocketLike,
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({}) }),
+  });
+  const page = mount(<ExecutorSessionPage executorSessionId="es_1" t={translatorFor('zh')} />);
+  await flush(async () => { await Promise.resolve(); });
+  expect(page.query('[data-link-status]')?.getAttribute('data-link-status')).toBe('none');
+  /** 只数「读整条会话快照」的那条请求（别把权益/统计这些小接口算进来）。 */
+  const viewReads = (): number => fetchMock.mock.calls
+    .filter(([input]) => String(input) === '/dsh-invest/executor-sessions/es_1').length;
+  const before = viewReads();
+
+  // 别的页面的动作不该让这里白读一次。
+  await flush(() => { RecordingSocket.last?.deliver({ ch: 'evt', topic: 'display', action: 'chart.set_symbol' }); });
+  await flush(async () => { await Promise.resolve(); });
+  expect(viewReads()).toBe(before);
+
+  // 连接成功：标题末尾的徽标必须跟着变，而不是停在「未连接」。
+  link = { status: 'linked', sessionId: 'agent-1' };
+  await flush(() => { RecordingSocket.last?.deliver({ ch: 'evt', topic: 'display', action: 'executor.link' }); });
+  await flush(async () => { await Promise.resolve(); });
+  expect(page.query('[data-link-status]')?.getAttribute('data-link-status')).toBe('linked');
+  expect(viewReads()).toBe(before + 1);
+
+  // 旧名字的停止动作对 JSONL 会话也一样生效，同一个页面别漏掉它。
+  await flush(() => { RecordingSocket.last?.deliver({ ch: 'evt', topic: 'display', action: 'session.stop' }); });
+  await flush(async () => { await Promise.resolve(); });
+  expect(viewReads()).toBe(before + 2);
+  page.unmount();
+  shell.dispose();
   vi.unstubAllGlobals();
 });

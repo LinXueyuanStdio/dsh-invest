@@ -468,7 +468,13 @@ function schedulerOf(events: readonly ExecutorEvent[], status: ExecutorSessionSt
       case 'scheduler/tick':
         running = true;
         lastTickAt = numberField(data?.['at']) ?? event.at;
-        nextAt = numberField(data?.['nextAt']) ?? null;
+        /*
+         * tick 带 nextAt 时用它；没带（旧日志 / 假时钟）就保留上一次的 —— 之前这里
+         * `?? null` 会把每个运行中的会话在第一次 tick 之后读成「没有下次调度」，
+         * footer 的倒计时于是停在「—」，看起来像时钟自己停了。every 调度的旧日志
+         * 仍能由客户端按 lastTickAt 往前滚。
+         */
+        nextAt = numberField(data?.['nextAt']) ?? nextAt;
         lastCause = typeof data?.['cause'] === 'string' ? data['cause'] as SchedulerFacts['lastCause'] : null;
         coalescedCount = numberField(data?.['coalescedCount']) ?? coalescedCount;
         barCount = numberField(data?.['barCount']) ?? barCount;

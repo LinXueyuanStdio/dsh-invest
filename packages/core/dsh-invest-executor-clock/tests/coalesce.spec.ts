@@ -44,7 +44,7 @@ it('opens a bar tick immediately when idle and folds repeats while busy', async 
   await flush();
   expect(ticks).toHaveLength(2);
   expect(ticks[1]).toEqual({
-    at: 1_060_001, scheduledAt: 1_060_000, cause: 'bar', coalescedCount: 2, barCount: 2,
+    at: 1_060_001, scheduledAt: 1_060_000, cause: 'bar', coalescedCount: 2, barCount: 2, nextAt: 1_120_000,
   });
 });
 
@@ -57,7 +57,7 @@ it('opens a manual tick immediately when idle', async () => {
   clock.requestTick();
   await flush();
   expect(ticks).toEqual([
-    { at: 1_000_000, scheduledAt: 1_000_000, cause: 'manual', coalescedCount: 0, barCount: 0 },
+    { at: 1_000_000, scheduledAt: 1_000_000, cause: 'manual', coalescedCount: 0, barCount: 0, nextAt: 1_060_000 },
   ]);
 });
 
@@ -81,7 +81,7 @@ it('folds a manual request into the busy tick instead of dropping it', async () 
   first.release();
   await flush();
   expect(ticks[1]).toEqual({
-    at: 1_060_001, scheduledAt: 1_060_000, cause: 'manual', coalescedCount: 1, barCount: 0,
+    at: 1_060_001, scheduledAt: 1_060_000, cause: 'manual', coalescedCount: 1, barCount: 0, nextAt: 1_120_000,
   });
 });
 
@@ -131,6 +131,6 @@ it('folds a due schedule occurrence into the busy tick', async () => {
   first.release();
   await flush();
   expect(ticks[1]).toEqual({
-    at: 1_120_000, scheduledAt: 1_120_000, cause: 'schedule', coalescedCount: 1, barCount: 0,
+    at: 1_120_000, scheduledAt: 1_120_000, cause: 'schedule', coalescedCount: 1, barCount: 0, nextAt: 1_180_000,
   });
 });
