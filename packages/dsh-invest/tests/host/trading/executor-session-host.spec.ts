@@ -896,3 +896,23 @@ test('rebases a trigger so the same occurrence gets a new fireId', async () => {
   expect(types).toContain('trigger/rebased');
   expect(types.filter((type) => type === 'trigger/fired')).toHaveLength(2);
 });
+
+test('takes the webhook occurrence key from the dedupe header and rejects a missing one', async () => {
+  const { host, persistence } = await rig();
+  await host.create(header('exs_webhook'), 'human:lxy');
+  const triggerId = await defineTrigger(host, 'exs_webhook', { dedupeHeader: 'x-event-id' });
+  await armTrigger(host, 'exs_webhook', triggerId);
+
+  await expect(host.fireWebhook('exs_webhook', triggerId, {
+    headers: { 'x-event-id': 'evt-1' }, body: {},
+  })).resolves.toMatchObject({ fired: true, outcome: 'held' });
+  await expect(host.fireWebhook('exs_webhook', triggerId, {
+    headers: { 'x-event-id': 'evt-1' }, body: {},
+  })).resolves.toMatchObject({ fired: false, reason: 'duplicate-fire' });
+  await expect(host.fireWebhook('exs_webhook', triggerId, { headers: {}, body: {} }))
+    .resolves.toMatchObject({ fired: false, reason: 'missing-occurrence-key' });
+
+  const types = (await persistence.read('exs_webhook')).map((event) => event.type);
+  expect(types.filter((type) => type === 'trigger/fired')).toHaveLength(1);
+  expect(types).toContain('trigger/rejected');
+});

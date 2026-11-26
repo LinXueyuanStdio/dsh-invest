@@ -210,6 +210,7 @@ import { createExecutorApprovalBroker, type ExecutorApprovalBroker } from './hos
 import { legacyFactoryOf, type ExecutionKindRule, type OpenedExecution } from './host/trading/executor-host.ts';
 import { createMarketObservationPort } from './host/trading/market-observation-host.ts';
 import { createExecutorRouteHandler } from './host/trading/executor-api-host.ts';
+import type { TriggerFireResult } from './host/trading/executor-session-triggers.ts';
 import { createEgressFetch, type EgressFetch } from './host/feed/egress.ts';
 import type { WakeupSink } from './host/trading/admission.ts';
 import { createFeedQuoteSource } from './host/watchlist/feed-quotes.ts';
@@ -1041,6 +1042,13 @@ export interface InvestHandlerExtras {
   decideExecutorApproval?: (hints: WorkspaceHints, executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected') => boolean | Promise<boolean>;
   setExecutorApprovalPolicy?: (hints: WorkspaceHints, executorSessionId: string, actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent') => boolean | Promise<boolean>;
   controlExecutorSession?: (hints: WorkspaceHints, executorSessionId: string) => boolean | Promise<boolean>;
+  /** external.webhook：会话层负责 dedupeHeader 与 trigger 准入。 */
+  fireExecutorWebhook?: (
+    hints: WorkspaceHints,
+    executorSessionId: string,
+    triggerId: string,
+    input: { readonly headers: Readonly<Record<string, string | string[] | undefined>>; readonly body?: unknown },
+  ) => Promise<TriggerFireResult>;
   /**
    * 交易所 Key 服务。缺席时 `/trading/exchanges*` 回 503 —— 账户/数据源卡由它
    * 派生,不能在没有它的部署里假装成功。
@@ -2179,6 +2187,10 @@ export function createInvestHandler(
         controlSession: async (id) => extras?.controlExecutorSession === undefined
           ? false
           : extras.controlExecutorSession(sessionHintOf(req), id),
+        ...(extras?.fireExecutorWebhook === undefined ? {} : {
+          fireWebhook: (id: string, triggerId: string, input: { readonly headers: Readonly<Record<string, string | string[] | undefined>>; readonly body?: unknown }) =>
+            extras.fireExecutorWebhook!(sessionHintOf(req), id, triggerId, input),
+        }),
       })(req, res as unknown as Parameters<ReturnType<typeof createExecutorRouteHandler>>[1], route);
       if (!handled) sendError(res, route, 404, 'not-found', '未知的执行会话路由。');
       return;
@@ -4964,6 +4976,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             return executorApprovals.get(root)?.setPolicy(id, actionId, policy) ?? false;
           },
           controlExecutorSession: async (hints, id) => executorHostFor(await resolveWorkspace.resolve(hints)).stop(id),
+          fireExecutorWebhook: async (hints, id, triggerId, input) =>
+            executorHostFor(await resolveWorkspace.resolve(hints)).fireWebhook(id, triggerId, input),
           exchanges: exchangesFor,
           instrumentIdOf: (venue, ticker) => investRuntime.instrumentIdOf(venue, ticker),
           updateCheck: (hints, force) => runtime.updateCheck(hints, { force }),
