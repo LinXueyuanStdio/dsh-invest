@@ -31,6 +31,7 @@ it('宽屏下单页把图放在 ticket 左侧', () => {
   expect(html).toContain('data-order-wide');
   expect(html).toContain('data-order-chart');
   expect(html).toContain('data-order-main');
+  expect(html).toContain('data-order-split');
   expect(html).toContain('data-order-chart-probe');
   const wide = /@container \(min-width: 900px\) \{[\s\S]*?\.dsh-invest-executor-session-order-wide \{[^}]*\}/.exec(SESSION_UI_CSS)?.[0] ?? '';
   expect(wide).toContain('grid-template-columns');
@@ -87,5 +88,38 @@ it('ticket 换标的时把新标的交给图', async () => {
   });
   expect(subjects).toContain('ETHUSDT');
   expect(shell.query('[data-order-chart-probe]')?.getAttribute('data-instrument')).toBe('ETHUSDT');
+  shell.unmount();
+});
+
+
+it('分栏把手用键盘调宽，Home 复位', async () => {
+  const view = noApproval();
+  const shell = mount(
+    <SessionShell view={view} ui={openUi(view)} onUi={() => {}} renderOrderChart={() => <div data-order-chart-probe />} />,
+  );
+  await flush(() => {});
+  const wide = shell.query('[data-order-wide]') as HTMLElement;
+  const chart = shell.query('[data-order-chart]') as HTMLElement;
+  const split = shell.query('[data-order-split]') as HTMLElement;
+  wide.getBoundingClientRect = () => ({ x: 0, y: 0, width: 1000, height: 500, top: 0, right: 1000, bottom: 500, left: 0, toJSON: () => ({}) } as DOMRect);
+  chart.getBoundingClientRect = () => ({ x: 0, y: 0, width: 300, height: 500, top: 0, right: 300, bottom: 500, left: 0, toJSON: () => ({}) } as DOMRect);
+  await flush(() => { split.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); });
+  expect(wide.style.getPropertyValue('--ex-order-chart-width')).toBe('316px');
+  await flush(() => { split.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true })); });
+  expect(wide.style.getPropertyValue('--ex-order-chart-width')).toBe('');
+  shell.unmount();
+});
+
+it('标的右侧的详情按钮把当前 subject 交给宿主', async () => {
+  const view = noApproval();
+  const onOpenInstrument = vi.fn();
+  const shell = mount(
+    <SessionShell view={view} ui={openUi(view)} onUi={() => {}} onOpenInstrument={onOpenInstrument} />,
+  );
+  await flush(() => {});
+  const button = shell.query('[data-ticket-open-instrument]') as HTMLButtonElement;
+  expect(button).not.toBeNull();
+  await flush(() => { button.click(); });
+  expect(onOpenInstrument).toHaveBeenCalledWith(expect.objectContaining({ executorId: HM, instrument: 'BTCUSDT' }));
   shell.unmount();
 });

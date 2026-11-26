@@ -1,7 +1,7 @@
 import type { ActionCall, ExecutorSessionView, PositionView } from 'dsh-invest-executor-api';
 import type { OrderBookLevel } from 'dsh-invest-executor-ticket';
 import type { ApprovalPolicy } from 'dsh-invest-executor-action-ui';
-import { useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from 'react';
 import { ComposerDock } from './ComposerDock.tsx';
 import { ChatView } from './ChatView.tsx';
 import { RecordsView, type RecordFilters } from './RecordsView.tsx';
@@ -64,6 +64,8 @@ export interface SessionShellProps {
   onCreatePlugin?(): void;
   /** 下单 dock 左侧的走势图；Vela 留在核心，展示包只给位置。 */
   renderOrderChart?(subject: OrderChartSubject): ReactNode;
+  /** 打开标的详情（宿主页面栈）。 */
+  onOpenInstrument?(subject: OrderChartSubject): void;
 }
 
 export function SessionShell(props: SessionShellProps): ReactElement {
@@ -76,6 +78,11 @@ export function SessionShell(props: SessionShellProps): ReactElement {
   const [orderInstrument, setOrderInstrument] = useState<{ readonly executorId: string; readonly instrument: string } | undefined>(undefined);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const seatRef = useRef<HTMLDivElement | null>(null);
+  const orderWideRef = useRef<HTMLDivElement | null>(null);
+  const orderChartRef = useRef<HTMLDivElement | null>(null);
+  const resizeDrag = useRef<{ readonly startX: number; readonly startWidth: number } | null>(null);
+  const [orderChartWidth, setOrderChartWidth] = useState<number | undefined>(undefined);
+  const [resizingChart, setResizingChart] = useState(false);
   const pendingApprovals = pendingApprovalOf(view, ui);
   /** 决定失败时卡片要留在原地；不在这里乐观地写 approval-decided。 */
   const decideApproval = (actionId: string, outcome: 'approved' | 'rejected'): void => {
@@ -116,6 +123,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
     onOrderInstrumentChange: (next) => {
       setOrderInstrument((current) => current?.executorId === next.executorId && current.instrument === next.instrument ? current : next);
     },
+    ...(props.onOpenInstrument === undefined ? {} : { onOpenInstrument: props.onOpenInstrument }),
     onSubmitTicket: (call) => {
       props.onSubmitTicket?.(call);
       onUi({ type: 'order-submitted' });
@@ -196,16 +204,85 @@ export function SessionShell(props: SessionShellProps): ReactElement {
     && chartSubject !== undefined && props.renderOrderChart !== undefined
     ? props.renderOrderChart(chartSubject)
     : undefined;
+  const clampChartWidth = (width: number): number => {
+    const total = orderWideRef.current?.getBoundingClientRect().width ?? 0;
+    const max = Math.max(260, total - 420);
+    return Math.min(max, Math.max(260, Math.round(width)));
+  };
+  const startChartResize = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (event.button !== 0) return;
+    const chart = orderChartRef.current;
+    if (chart === null) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    resizeDrag.current = { startX: event.clientX, startWidth: chart.getBoundingClientRect().width };
+    setResizingChart(true);
+  };
+  const moveChartResize = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const drag = resizeDrag.current;
+    if (drag === null) return;
+    setOrderChartWidth(clampChartWidth(drag.startWidth + event.clientX - drag.startX));
+  };
+  const endChartResize = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (resizeDrag.current === null) return;
+    resizeDrag.current = null;
+    setResizingChart(false);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+  };
+  const keyChartResize = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (event.key === 'Home') {
+      event.preventDefault();
+      setOrderChartWidth(undefined);
+      return;
+    }
+    if (event.key === 'End') {
+      event.preventDefault();
+      setOrderChartWidth(clampChartWidth(1e6));
+      return;
+    }
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const current = orderChartWidth ?? orderChartRef.current?.getBoundingClientRect().width ?? 315;
+    setOrderChartWidth(clampChartWidth(current + (event.key === 'ArrowRight' ? 16 : -16)));
+  };
   const dockBody = ui.dockTab === 'order'
     ? orderChart === undefined
       ? dock.order
       : (
-        <div className="dsh-invest-executor-session-order-wide" data-order-wide>
-          <div className="dsh-invest-executor-session-order-chart" data-order-chart>{orderChart}</div>
+        <div
+          ref={orderWideRef}
+          className="dsh-invest-executor-session-order-wide"
+          data-order-wide
+          data-resizing={resizingChart ? 'true' : undefined}
+          style={orderChartWidth === undefined ? undefined : { '--ex-order-chart-width': `${orderChartWidth}px` } as CSSProperties}
+        >
+          <div ref={orderChartRef} className="dsh-invest-executor-session-order-chart" data-order-chart>{orderChart}</div>
+          <div
+            className="dsh-invest-executor-session-order-split"
+            data-order-split
+            role="separator"
+            aria-orientation="vertical"
+            aria-label={t('executor.dock.resizeChart')}
+            tabIndex={0}
+            onPointerDown={startChartResize}
+            onPointerMove={moveChartResize}
+            onPointerUp={endChartResize}
+            onPointerCancel={endChartResize}
+            onKeyDown={keyChartResize}
+          />
           <div className="dsh-invest-executor-session-order-main" data-order-main>{dock.order}</div>
         </div>
       )
     : ui.dockTab === 'positions' ? dock.positions : dock.orders;
+  useLayoutEffect(() => {
+    const element = orderWideRef.current;
+    if (element === null || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => {
+      setOrderChartWidth((current) => current === undefined ? current : clampChartWidth(current));
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [orderChart !== undefined]);
   return (
     <section className="dsh-invest-executor-session" data-session-shell>
       <SessionHeader

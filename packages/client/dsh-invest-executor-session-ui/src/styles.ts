@@ -1746,18 +1746,43 @@ export const SESSION_UI_CSS = `
 }
 .dsh-invest-executor-session-order-chart { display: none; min-width: 0; }
 .dsh-invest-executor-session-order-main { min-width: 0; }
+.dsh-invest-executor-session-order-split { display: none; }
 /*
  * 下单页宽屏三栏：图 | 表单 | 盘口（表单和盘口仍在 ticket 自己的两列里）。
  * 图只在会话容器够宽时出现；容器查询跟随右侧栏宽度，不看视口。
  */
 @container (min-width: 900px) {
   .dsh-invest-executor-session-order-wide {
-    grid-template-columns: minmax(280px, 0.9fr) minmax(0, 1.5fr);
+    grid-template-columns: var(--ex-order-chart-width, minmax(280px, 0.9fr)) 10px minmax(0, 1.5fr);
     align-items: stretch;
-    gap: 12px;
+    gap: 0;
   }
+  .dsh-invest-executor-session-order-wide[data-resizing='true'] { cursor: col-resize; user-select: none; }
   .dsh-invest-executor-session-order-chart { display: block; min-height: 380px; }
   .dsh-invest-executor-session-order-chart > * { height: 100%; }
+  .dsh-invest-executor-session-order-split {
+    position: relative;
+    display: block;
+    width: 10px;
+    cursor: col-resize;
+    touch-action: none;
+  }
+  .dsh-invest-executor-session-order-split::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 1px;
+    background: var(--ex-line);
+    transform: translateX(-50%);
+  }
+  .dsh-invest-executor-session-order-split:hover::before,
+  .dsh-invest-executor-session-order-split:focus-visible::before {
+    width: 2px;
+    background: var(--ex-blue);
+  }
+  .dsh-invest-executor-session-order-split:focus-visible { outline: none; }
 }
 .dsh-invest-executor-session-dock-body {
   flex: 1 1 auto;

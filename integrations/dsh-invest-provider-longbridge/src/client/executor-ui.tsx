@@ -10,6 +10,7 @@
 
 import { useEffect, useState, type CSSProperties, type ReactElement } from 'react';
 import {
+  InstrumentDetailButton,
   OrderBook,
   OrderCardFrame,
   registerExecutorUi,
@@ -95,16 +96,21 @@ function LongbridgeTicket(props: TicketUiProps): ReactElement {
   return (
     <div data-ticket data-executor-ui="longbridge" data-executor-ui-slot="ticket" style={{ display: 'grid', gap: 6 }}>
       <LongbridgeHeader account={props.account} />
-      <label style={field}>
-        <span style={sub}>标的</span>
-        {props.instruments.length === 0 ? (
-          <input style={input} value={instrument} placeholder="700.HK" onChange={(event) => setInstrument(event.target.value)} aria-label="标的" />
-        ) : (
-          <select style={input} value={instrument} onChange={(event) => setInstrument(event.target.value)} aria-label="标的">
-            {props.instruments.map((entry) => <option key={entry.symbol} value={entry.symbol}>{entry.label ?? entry.symbol}</option>)}
-          </select>
+      <div style={{ display: 'flex', alignItems: 'stretch', gap: 6 }}>
+        <label style={{ ...field, flex: 1, minWidth: 0 }}>
+          <span style={sub}>标的</span>
+            {props.instruments.length === 0 ? (
+            <input style={input} value={instrument} placeholder="700.HK" onChange={(event) => setInstrument(event.target.value)} aria-label="标的" />
+          ) : (
+            <select style={input} value={instrument} onChange={(event) => setInstrument(event.target.value)} aria-label="标的">
+              {props.instruments.map((entry) => <option key={entry.symbol} value={entry.symbol}>{entry.label ?? entry.symbol}</option>)}
+            </select>
+          )}
+        </label>
+        {props.onOpenInstrument === undefined ? null : (
+          <InstrumentDetailButton disabled={instrument === ''} label={props.t?.('executor.ticket.openDetail') ?? '打开标的详情'} onOpen={() => { props.onOpenInstrument!(instrument); }} />
         )}
-      </label>
+      </div>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
         {(['buy', 'sell'] as const).map((value) => (
           <button key={value} type="button" data-longbridge-side={value} aria-pressed={side === value}

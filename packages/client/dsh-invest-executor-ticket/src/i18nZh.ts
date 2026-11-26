@@ -86,6 +86,7 @@ export const DICT_ZH = {
   'executor.book.spreadPct': '价差 {spread} · {pct}',
   'executor.book.bid': '买 {pct}%',
   'executor.book.ask': '卖 {pct}%',
+  'executor.ticket.openDetail': '打开标的详情',
 } as const;
 
 /** 本包的字典 key。 */

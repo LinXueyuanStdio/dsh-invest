@@ -165,3 +165,22 @@ it('reports instrument changes so the dock chart can follow', async () => {
   expect(seen).toHaveBeenLastCalledWith('ETHUSDT');
   view.unmount();
 });
+
+
+it('opens the current instrument detail from the button beside the symbol', async () => {
+  const onOpenInstrument = vi.fn();
+  const view = mount(
+    <Ticket
+      model={perp}
+      draft={createTicketDraft(perp)}
+      onChange={() => {}}
+      onSubmit={() => {}}
+      onOpenInstrument={onOpenInstrument}
+    />,
+  );
+  const button = view.query('[data-ticket-open-instrument]') as HTMLButtonElement;
+  expect(button).not.toBeNull();
+  await act(async () => { button.click(); });
+  expect(onOpenInstrument).toHaveBeenCalledWith('BTCUSDT');
+  view.unmount();
+});

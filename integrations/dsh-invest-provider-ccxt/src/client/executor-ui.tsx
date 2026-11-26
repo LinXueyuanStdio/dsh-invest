@@ -9,7 +9,7 @@
  */
 
 import { useEffect, useState, type CSSProperties, type ReactElement } from 'react';
-import { OrderBook, OrderCardFrame, registerExecutorUi, useOrderBookFeed, type OrderBookLevel, type OrderCardUiProps, type PositionCardUiProps, type TicketUiProps } from 'dsh-invest-executor-ui';
+import { InstrumentDetailButton, OrderBook, OrderCardFrame, registerExecutorUi, useOrderBookFeed, type OrderBookLevel, type OrderCardUiProps, type PositionCardUiProps, type TicketUiProps } from 'dsh-invest-executor-ui';
 import { createTicketDraft, createTicketModel, Ticket, type TicketKind } from 'dsh-invest-executor-ticket';
 
 const panel: CSSProperties = {
@@ -116,6 +116,7 @@ function CcxtModelTicket({ market, kind, ...props }: TicketUiProps & { readonly 
         {...(loadBook === undefined ? {} : { loadBook })}
         {...(subscribeBook === undefined ? {} : { subscribeBook })}
         {...(props.onInstrumentChange === undefined ? {} : { onInstrumentChange: props.onInstrumentChange })}
+        {...(props.onOpenInstrument === undefined ? {} : { onOpenInstrument: props.onOpenInstrument })}
         onChange={setDraft}
         onSubmit={(call) => { props.submit({ actionName: call.name, args: call.args as Readonly<Record<string, unknown>> }); }}
       />
@@ -148,16 +149,21 @@ function CcxtLooseTicket({ market, ...props }: TicketUiProps & { readonly market
   return (
     <div data-ticket data-executor-ui="ccxt" data-executor-ui-slot="ticket" style={{ display: 'grid', gap: 6 }}>
       <CcxtHeader props={props} market={market} />
-      <label style={field}>
-        <span style={sub}>标的</span>
-        {props.instruments.length === 0 ? (
-          <input style={input} value={instrument} aria-label="标的" onChange={(event) => setInstrument(event.target.value)} />
-        ) : (
-          <select style={input} value={instrument} aria-label="标的" onChange={(event) => setInstrument(event.target.value)}>
-            {props.instruments.map((entry) => <option key={entry.symbol} value={entry.symbol}>{entry.label ?? entry.symbol}</option>)}
-          </select>
+      <div style={{ display: 'flex', alignItems: 'stretch', gap: 6 }}>
+        <label style={{ ...field, flex: 1, minWidth: 0 }}>
+          <span style={sub}>标的</span>
+          {props.instruments.length === 0 ? (
+            <input style={input} value={instrument} aria-label="标的" onChange={(event) => setInstrument(event.target.value)} />
+          ) : (
+            <select style={input} value={instrument} aria-label="标的" onChange={(event) => setInstrument(event.target.value)}>
+              {props.instruments.map((entry) => <option key={entry.symbol} value={entry.symbol}>{entry.label ?? entry.symbol}</option>)}
+            </select>
+          )}
+        </label>
+        {props.onOpenInstrument === undefined ? null : (
+          <InstrumentDetailButton disabled={instrument === ''} label={props.t?.('executor.ticket.openDetail') ?? '打开标的详情'} onOpen={() => { props.onOpenInstrument!(instrument); }} />
         )}
-      </label>
+      </div>
       <div style={{ display: 'flex', gap: 4 }}>
         {(['buy', 'sell'] as const).map((value) => (
           <button key={value} type="button" style={{ ...button, height: 28, flex: 1, color: side === value ? (value === 'buy' ? '#079b62' : '#d92d4a') : undefined }} aria-pressed={side === value} onClick={() => setSide(value)}>

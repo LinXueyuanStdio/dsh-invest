@@ -53,6 +53,8 @@ export interface TicketProps {
   readonly onPickSymbol?: (current: string) => Promise<string | undefined>;
   /** 当前标的变了；下单 dock 左侧图靠它同步。 */
   readonly onInstrumentChange?: (instrument: string) => void;
+  /** 打开标的详情（宿主页面栈）；缺席时不画按钮。 */
+  readonly onOpenInstrument?: (instrument: string) => void;
 }
 
 const UNIT_KEY: Readonly<Record<TicketModel['quantityUnit'], string>> = {
@@ -133,6 +135,27 @@ function unitOf(t: Translate, model: TicketModel, instrument: string): string {
     if (clean.endsWith(quote) && clean.length > quote.length) return clean.slice(0, -quote.length);
   }
   return t(UNIT_KEY[model.quantityUnit]);
+}
+
+function OpenInstrumentButton({ t, instrument, onOpen }: { readonly t: Translate; readonly instrument: string; readonly onOpen?: (instrument: string) => void }): ReactElement | null {
+  if (onOpen === undefined) return null;
+  const label = t('executor.ticket.openDetail');
+  return (
+    <button
+      className="dsh-invest-ticket-symbol-open"
+      type="button"
+      data-ticket-open-instrument
+      disabled={instrument === ''}
+      aria-label={label}
+      title={label}
+      onClick={() => { onOpen(instrument); }}
+    >
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M14 4h6v6M20 4l-9 9" />
+        <path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5" />
+      </svg>
+    </button>
+  );
 }
 
 export function Ticket(props: TicketProps): ReactElement {
@@ -271,6 +294,7 @@ export function Ticket(props: TicketProps): ReactElement {
       <div className="dsh-invest-ticket-layout">
         <form className="dsh-invest-ticket-form" onSubmit={(event) => { event.preventDefault(); submit(); }}>
           <div className="dsh-invest-ticket-symbol">
+            <div className="dsh-invest-ticket-symbol-row">
             {props.onPickSymbol === undefined ? (
               <label className="dsh-invest-ticket-symbol-trigger">
                 <span className="dsh-invest-ticket-symbol-venue" aria-hidden="true">{glyphOf(model.pluginId)}</span>
@@ -316,6 +340,8 @@ export function Ticket(props: TicketProps): ReactElement {
                 <svg className="dsh-invest-ticket-symbol-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
               </button>
             )}
+              <OpenInstrumentButton t={t} instrument={draft.instrument} {...(props.onOpenInstrument === undefined ? {} : { onOpen: props.onOpenInstrument })} />
+            </div>
             <div className="dsh-invest-ticket-product">
               <span className="dsh-invest-ticket-product-badge">{kindLabel(t, model.kind)}</span>
               <span>{t('executor.ticket.settlement', { mode: model.mode === 'live' ? t('executor.ticket.mode.live') : model.mode === 'testnet' ? t('executor.ticket.mode.testnet') : t('executor.ticket.mode.paper'), unit: model.priceUnit })}</span>

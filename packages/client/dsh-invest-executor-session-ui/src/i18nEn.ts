@@ -754,4 +754,5 @@ export const DICT_EN = {
   'executor.event.fallback.reconcile': 'Reconciliation event',
   'executor.event.fallback.approval': 'Approval event',
   'executor.event.fallback.stream': 'Live connection',
+  'executor.dock.resizeChart': 'Resize the price chart',
 } satisfies Record<DictKey, string>;
