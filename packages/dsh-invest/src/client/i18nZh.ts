@@ -1766,7 +1766,7 @@ export const DICT_ZH = {
   'executor.orderChart.line.entry': '均价 {price}',
   'executor.orderChart.line.breakeven': '回本 {price}',
   'executor.orderChart.fill.arrow': '{letter} {qty}',
-  'executor.orderChart.fill.tooltip': '{side} {qty} @ {price} · 手续费 {fee}',
+  'executor.orderChart.fill.tooltip': '{side} {qty} @ {price} · {time} · 手续费 {fee}',
   'executor.orderChart.fillsGroup': '成交',
   'executor.orderChart.timeframe': '周期',
   'executor.orderChart.timeframe.15': '15分',
