@@ -26,6 +26,8 @@ interface LoadedSession {
   readonly header: ExecutorSessionHeader;
   readonly events: readonly ExecutorEvent[];
   readonly validBytes: number;
+  /** 尾部被截断过；open 时补一条 log/repaired 把修复本身也记进日志。 */
+  readonly torn: boolean;
 }
 
 function io(detail: string, cause?: unknown): PersistenceError {
@@ -98,7 +100,7 @@ async function readSession(
   for (let index = 0; index < events.length; index += 1) {
     if (events[index]!.seq !== index + 1) throw io(`invalid event sequence in ${file}`);
   }
-  return { header, events, validBytes };
+  return { header, events, validBytes, torn: !endsWithNewline };
 }
 
 /** 只读扫描 project 目录；未实体化的目录跳过，坏会话只报诊断。 */
@@ -296,7 +298,22 @@ export function createJsonlExecutorSessionPersistence(
         await lock.release().catch(() => undefined);
         throw asIo(error);
       }
-      return makeWriter(loaded.header, directory, loaded.events.at(-1)?.seq ?? 0, true, lock);
+      const lastSeq = loaded.events.at(-1)?.seq ?? 0;
+      const writer = makeWriter(loaded.header, directory, lastSeq, true, lock);
+      if (loaded.torn && lastSeq > 0) {
+        // 修复本身也是事实：不写的话，读侧只看到日志莫名少了一行。
+        const repaired: ExecutorEvent = {
+          v: 2, seq: lastSeq + 1, at: Date.now(), type: 'log/repaired',
+          data: { truncatedToSeq: lastSeq },
+        };
+        try {
+          await writer.append([repaired]);
+        } catch (error) {
+          await writer.close().catch(() => undefined);
+          throw asIo(error);
+        }
+      }
+      return writer;
     },
     async list() {
       try {
