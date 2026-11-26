@@ -25,6 +25,7 @@ export interface TradingState {
    */
   readonly paperAccounts?: readonly TradingAccount[];
   readonly strategies: { readonly items: readonly Strategy[]; readonly revision: number };
+  /** 旧 runtime 的执行会话；只剩图表下单面板过渡期在用。 */
   readonly executorSessions: readonly ExecutorSession[];
 }
 
@@ -673,7 +674,7 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       const body = await request('/state');
       const accounts = recordOf(body['accounts']);
       const strategies = recordOf(body['strategies']);
-      if (accounts === null || strategies === null || !Array.isArray(body['executorSessions'])) {
+      if (accounts === null || strategies === null) {
         throw new Error('交易状态响应形状不符。');
       }
       return body as unknown as TradingState;

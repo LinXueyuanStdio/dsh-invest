@@ -235,6 +235,8 @@ export interface ExecutorSessionSummaryView {
   readonly riskRuleId?: string;
   /** link/agent 的会话 id，按 opened 顺序。 */
   readonly sessionIds?: readonly string[];
+  /** header 里声明的账户 id。 */
+  readonly accountIds?: readonly string[];
   /** 首次 running 的时间。 */
   readonly startedAt?: number;
 }
