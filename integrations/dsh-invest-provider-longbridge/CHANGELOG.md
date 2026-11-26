@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- **提供商配置按会话工作区读 `.env`**：`read`/`write` 接收宿主给的 `workspaceRoot`，
+  不再用进程 cwd。
+
 - 接入官方 `longbridge` SDK 的 `QuoteContext`：`ticker` / `orderbook` / `trades`
   走 `setOnQuote/setOnDepth/setOnTrades` + `subscribe`；SDK 作为运行期依赖外置，
   由包管理器安装（原生 `.node` 不进 bundle）。

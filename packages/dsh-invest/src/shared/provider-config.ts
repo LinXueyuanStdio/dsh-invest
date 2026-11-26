@@ -77,10 +77,15 @@ export interface ProviderConfigBackend {
   /** 所属插件包名。 */
   readonly plugin?: string;
   readonly fields: readonly ProviderConfigField[];
-  /** 当前值；`undefined` / 不认识的键由宿主投影时丢掉。 */
-  read(): Promise<Readonly<Record<string, unknown>>>;
-  /** 写回；返回写后的完整值（宿主会再投影一次）。 */
-  write(values: Readonly<Record<string, unknown>>): Promise<Readonly<Record<string, unknown>>>;
+  /**
+   * 当前值；`undefined` / 不认识的键由宿主投影时丢掉。
+   *
+   * `workspaceRoot` 是本次读所属的工作区；用它查该工作区的 `.env`，省略时后端
+   * 退回进程级默认根。宿主在动作/HTTP 两侧都会传，后端不该自己去猜 cwd。
+   */
+  read(workspaceRoot?: string): Promise<Readonly<Record<string, unknown>>>;
+  /** 写回；返回写后的完整值（宿主会再投影一次）。`workspaceRoot` 同 {@link read}。 */
+  write(values: Readonly<Record<string, unknown>>, workspaceRoot?: string): Promise<Readonly<Record<string, unknown>>>;
 }
 
 /** 客户端自定义面板拿到的 props（与通用表单同一份视图）。 */

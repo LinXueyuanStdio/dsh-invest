@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **提供商配置按会话工作区读 `.env`**：`read`/`write` 接收宿主给的 `workspaceRoot`，
+  不再用进程 cwd；桌面端因此能看到用户工作区里的 `BINANCE_*` / `BINANCE_TESTNET_*`。
+
 - **ticker 补开高低**：`@ticker` 的 `o/h/l` 折进 `open/high/low`。24h 滚动窗口没有
   昨收，`prevClose` 缺省。
 

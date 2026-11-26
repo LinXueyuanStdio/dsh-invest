@@ -109,6 +109,14 @@
   工作区 `.env` > 启动环境 > 全局凭据域。图表设置的「提供商配置」与插件详情页共用
   同一个表单；保存后字段立刻变成「已配置」高亮，状态行无需刷新页面。
 
+### Fixed
+
+- **工作区 `.env` 改按调用方工作区解析**：提供商配置与 `provider.list` 之前用
+  进程 cwd 当工作区根，桌面端因此落在 profile 目录，用户仓库里的 `.env` 永远读不到。
+  `CredentialSeam.resolve/describe` 与 `ProviderConfigBackend.read/write` 现在接收
+  显式的 `workspaceRoot`；action 用会话 cwd、HTTP 用 `x-dsh-invest-session` /
+  `x-dsh-invest-workspace` 头，经 `resolveWorkspace` 解析后再传给 provider。
+
 ## [0.4.0] - 2026-11-23
 
 ### Added

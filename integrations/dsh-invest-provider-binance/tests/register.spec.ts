@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ExecutorScope, InvestHostCtx, VenueManifest } from 'dsh-invest';
+import type { ExecutorScope, InvestHostCtx, ProviderConfigBackend, VenueManifest } from 'dsh-invest';
 import { apply, name } from '../src/index.ts';
 
 /** 造一个替身宿主：只有 `ctx.invest` 与 `ctx.effect`（注册面已收敛到 manifest）。 */
@@ -142,6 +142,39 @@ describe('apply', () => {
     const drivers = Array.isArray(created) ? created : [created];
     expect(drivers.map((driver) => driver.marketTypes)).toEqual([['spot'], ['usdm'], ['coinm']]);
     expect(drivers.every((driver) => driver.id === 'binance')).toBe(true);
+  });
+
+  it('provider 配置卡把调用方工作区传给凭据缝', async () => {
+    const backends: ProviderConfigBackend[] = [];
+    const seen: Array<string | undefined> = [];
+    const disposers: Array<() => void> = [];
+    const ctx = {
+      effect(callback: () => (() => void) | void) {
+        const dispose = callback();
+        if (typeof dispose === 'function') disposers.push(dispose);
+      },
+      invest: {
+        provideVenues: () => () => { /* 用不到 */ },
+        provideProviderConfig(backend: ProviderConfigBackend) {
+          backends.push(backend);
+          return () => { /* 用不到 */ };
+        },
+        credentials: {
+          async resolve(_ref: string, workspaceRoot?: string) {
+            seen.push(workspaceRoot);
+            return workspaceRoot === '/ws' ? { value: 'value-at-ws' } : undefined;
+          },
+          async set() { /* 只读用例 */ },
+        },
+      },
+    };
+    apply(ctx as unknown as InvestHostCtx);
+    const backend = backends.find((one) => one.id === 'binance');
+    expect(backend).toBeDefined();
+    await expect(backend!.read('/ws')).resolves.toEqual({ apiKey: 'value-at-ws', apiSecret: 'value-at-ws' });
+    expect(seen).toEqual(['/ws', '/ws']);
+    await backend!.read('/other');
+    expect(seen.slice(-2)).toEqual(['/other', '/other']);
   });
 
   it('卸载时 manifest 的注册被撤销', () => {

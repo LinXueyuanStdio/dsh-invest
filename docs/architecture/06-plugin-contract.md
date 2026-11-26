@@ -403,7 +403,11 @@ const off = ctx.invest.nav.register({
 
 凭据读取多一层工作区 `.env`（`CredentialSeam` 前的 `WorkspaceCredentials`）：
 **工作区 `.env` > 启动环境 > 全局凭据域**。保存**永远**写全局凭据域，不产生工作区
-凭据文件。插件详情页与图表设置共用 `ProviderConfigEditor`，保存返回的新视图会立刻
+凭据文件。这一层的根由**调用方**给（动作的 session cwd / HTTP 的会话头经
+`resolveWorkspace` 解析）：`CredentialSeam.resolve(ref, workspaceRoot?)` 与
+`ProviderConfigBackend.read(workspaceRoot?)` / `write(values, workspaceRoot?)` 都带这个
+参数；省略才退回进程默认根（桌面端的进程 cwd 是 profile 目录，不是用户工作区）。
+插件详情页与图表设置共用 `ProviderConfigEditor`，保存返回的新视图会立刻
 替换掩码与「已配置」高亮，不要求整页刷新。
 
 执行器与交易所适配器各自声明 `credentials?: ProviderCredentials`：

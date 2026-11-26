@@ -124,6 +124,17 @@ pnpm add dsh-invest-provider-binance
   name: dsh-invest-provider-binance
 ```
 
+## 凭据
+
+实盘与测试网各一组环境变量；提供商配置卡片与 `provider.list` 按会话工作区读
+`<工作区>/.env`，读不到再退启动环境、最后退官方凭据域。账户/连接自己的凭据记录
+优先于这套默认值。
+
+- 实盘：`BINANCE_API_KEY` / `BINANCE_API_SECRET`
+- 测试网：`BINANCE_TESTNET_API_KEY` / `BINANCE_TESTNET_API_SECRET`
+
+写进面板的值存官方凭据域（不是 `.env`）；`.env` 只做读取层。
+
 ## 边界
 
 - **零运行期依赖**:产物只有 `lib/index.js`,不 import 核心(只 `import type`)。

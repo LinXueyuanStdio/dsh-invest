@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- **提供商配置按会话工作区读 `.env`**：`read`/`write` 接收宿主给的 `workspaceRoot`，
+  不再用进程 cwd。
+
 - **ticker 补开高低与昨收**：`watchTicker` 的 `open/high/low/previousClose` 原样带进
   `StreamTicker`；字段缺失仍不补 0。
 - **breaking:venue id 全部加上 ccxt 命名空间**。本包注册的每个 venue 现在都是
