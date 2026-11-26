@@ -95,7 +95,7 @@ showToast({ kind: 'info' | 'success' | 'error', title, description?, duration?, 
   席位组件只建容器并 `createToaster({ host, ... })`。放席位而不是图表页根节点，
   是因为失败发生在切页之后也要看得见（`dsh-client-ui-ux` 对通知宿主的要求）。
 - 参数：`position: 'bottom-right'`、`closeButton: true`、`visibleToasts: 3`、
-  `offset: 16`、`id: 'dsh-invest'`，每次发通知都带 `toasterId: 'dsh-invest'`
+  `offset: { bottom: 72, right: 16 }`（右下角是宿主底栏/交易面板操作行，抬开）、`id: 'dsh-invest'`，每次发通知都带 `toasterId: 'dsh-invest'`
   （带 id 的 toaster 只收同名 `toasterId`，见 `toast.ts:603`），避免掉进 Vela 图内
   的告警 toaster。
 - **配色**：开 `richColors`，success/error 直接取用户选的涨跌配色
