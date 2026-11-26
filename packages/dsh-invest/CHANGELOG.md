@@ -77,6 +77,11 @@
 
 ### Changed
 
+- **标的详情面板：窄档改底部抽屉，header 收高**：图表页容器宽度 < 860px 时，
+  详情面板从右栏改成贴着图表下沿的抽屉（全宽、半高、上限 520px），360px 的
+  右栏不再把 K 线压成一条；宽档仍是右栏。header 从 62px 收到 35px：tab 条在
+  Vela header 的 slot 里按控制条行高排，触屏（`pointer: coarse`）仍保 40px 点按目标。
+
 - **Longbridge 接入官方 SDK 实时行情**：新增 `longbridge` 依赖，用 `QuoteContext`
   的 `setOnQuote/setOnDepth/setOnTrades` 接 `ticker` / `orderbook` / `trades`；
   `subscribe/unsubscribe` 跟着 spec 增删，SDK 自己维护 binary WS。
