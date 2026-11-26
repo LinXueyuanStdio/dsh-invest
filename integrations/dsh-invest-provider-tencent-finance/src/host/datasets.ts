@@ -12,7 +12,7 @@
  * @module dsh-invest-provider-tencent-finance/host/datasets
  */
 
-import type { DatasetProvider, DatasetReadContext, EgressPort, LocalizedText } from 'dsh-invest';
+import type { DatasetProvider, DatasetReadContext, EgressPort, LocalizedText, QuoteBatch, QuoteFacet } from 'dsh-invest';
 import type { HomeCardRegistration } from 'dsh-invest-home';
 import { DAILY_BASE_URL, DAILY_FALLBACK_URL } from '../shared/descriptor.ts';
 import {
@@ -45,6 +45,7 @@ import {
   type TurnoverPoint,
 } from '../shared/datasets.ts';
 import { fetchWithHostFallback, type KlineHttp } from './kline-hosts.ts';
+import { tencentSymbolOf } from './symbol.ts';
 
 /** 失败原因；`code` 会被 `datasetErrorOf` 折成客户端错误码。 */
 export class DatasetError extends Error {
@@ -560,3 +561,50 @@ export const DATASET_TITLES: Readonly<Record<string, LocalizedText>> = {
   [TURNOVER_DATASET]: { zh: '成交趋势', en: 'Turnover trend' },
   [QUOTES_DATASET]: { zh: '批量行情', en: 'Batch quotes' },
 };
+
+
+/** A 股批量报价切面：复用 `tencent:quotes` 的解析。 */
+export function createTencentQuoteFacet(): QuoteFacet {
+  return {
+    caps: { markets: ['stock'], batch: QUOTES_MAX_SYMBOLS },
+    async quote(ids, port): Promise<QuoteBatch> {
+      const symbols: string[] = [];
+      const byId = new Map<string, string>();
+      const missing: string[] = [];
+      for (const id of ids) {
+        const at = id.indexOf(':');
+        const ticker = at < 0 ? id : id.slice(at + 1);
+        const symbol = tencentSymbolOf(ticker);
+        if (symbol === undefined) {
+          missing.push(id);
+          continue;
+        }
+        if (!byId.has(id)) symbols.push(symbol);
+        byId.set(id, symbol);
+      }
+      if (symbols.length === 0) return { rows: [], asOf: Date.now(), missing };
+      const text = await getText(port, quoteUrl(symbols), '腾讯批量行情');
+      const parsed = parseAssignments(text);
+      const rows = [];
+      for (const [id, symbol] of byId) {
+        const fields = parsed.get(symbol);
+        const raw = fields === undefined ? undefined : parseQuoteFields(fields);
+        if (raw === undefined) {
+          missing.push(id);
+          continue;
+        }
+        const timestamp = Date.parse(`${raw.marketTime.replace(' ', 'T')}+08:00`);
+        rows.push({
+          instrumentId: id,
+          price: raw.price,
+          prevClose: raw.previousClose,
+          pct: raw.changePct,
+          chg: raw.change,
+          amount: raw.amount,
+          timestamp: Number.isFinite(timestamp) ? timestamp : Date.now(),
+        });
+      }
+      return { rows, asOf: Date.now(), ...(missing.length === 0 ? {} : { missing }) };
+    },
+  };
+}

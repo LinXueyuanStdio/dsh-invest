@@ -23,7 +23,7 @@ import { timeframeOfVela, velaTimeframe } from '../../shared/invest/timeframe.ts
 import type { VenueReadHooks } from './venue-health.ts';
 
 /** 本版本能反投影的切面。 */
-const SUPPORTED_FACETS: readonly string[] = ['catalog', 'history', 'snapshot', 'stream', 'detail', 'lake', 'execution'];
+const SUPPORTED_FACETS: readonly string[] = ['catalog', 'history', 'snapshot', 'stream', 'detail', 'quote', 'lake', 'execution'];
 
 /**
  * 契约周期 → 湖周期。
@@ -239,6 +239,10 @@ export function projectVenue(manifest: VenueManifest, hooks?: VenueReadHooks): V
     notCoveredStatus: history?.caps.notCoveredStatus ?? [],
     ...(clock === undefined ? {} : { clock }),
     accepts: (ticker) => entries.some((entry) => entry.matcher(ticker)),
+    marketOf: (ticker) => {
+      const matches = entries.filter((entry) => entry.matcher(ticker));
+      return matches.length === 1 ? matches[0]!.id : undefined;
+    },
     ...(history === undefined || !historyEnabled
       ? {}
       : {

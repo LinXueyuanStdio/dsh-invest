@@ -39,6 +39,7 @@ import type {
   SeriesKey,
   VenueId,
 } from './identity.ts';
+import type { QuoteBatch, QuoteCaps } from './quote.ts';
 import type { Timeframe } from './timeframe.ts';
 import type { ConnectionDriver, ConnectionInit, StreamChannel, StreamSpec } from './stream.ts';
 
@@ -381,6 +382,19 @@ export interface ExecutionFacet {
   createIn?(mode: ExecutionMode, market: MarketKey, scope: ExecutorScope): TradingExecutor;
 }
 
+/** 批量报价切面；按 venue 声明。 */
+export interface QuoteFacet {
+  readonly caps: QuoteCaps;
+  /**
+   * 读一批标的的报价。
+   *
+   * 未覆盖的 id 放 `missing`，不要抛整批错误；整批失败才 reject。
+   */
+  quote(ids: readonly string[], port: EgressPort): Promise<QuoteBatch>;
+  /** 把 provider 的异常折成数据面码；返回 undefined 按 `upstream-error`。 */
+  classifyError?(error: unknown): 'rate-limited' | 'not-covered' | 'unconfigured' | 'upstream-error' | undefined;
+}
+
 /** 可选的切面集合。 */
 export interface Facets {
   readonly catalog?: CatalogFacet;
@@ -388,6 +402,7 @@ export interface Facets {
   readonly snapshot?: SnapshotFacet;
   readonly stream?: StreamFacet;
   readonly detail?: DetailFacet;
+  readonly quote?: QuoteFacet;
   readonly lake?: LakeFacet;
   readonly execution?: ExecutionFacet;
 }

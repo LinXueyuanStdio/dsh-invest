@@ -233,6 +233,7 @@ export interface CcxtExchangeLike {
   fetchPositions?(symbols?: readonly string[]): Promise<readonly unknown[]>;
   fetchFundingRate?(symbol: string): Promise<unknown>;
   fetchTicker?(symbol: string): Promise<unknown>;
+  fetchTickers?(symbols?: readonly string[]): Promise<unknown>;
   /** 盘口(公开数据);标的详情面板的 depth 用它。 */
   fetchOrderBook?(symbol: string, limit?: number): Promise<unknown>;
   /** CCXT Pro 的原生盘口推送；没有它时 detail.live 返回 undefined，调用方回退轮询。 */

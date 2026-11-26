@@ -164,6 +164,9 @@ import { createDatasetPlanner } from './host/mux/kinds/dataset.ts';
 import { createDetailPlanner } from './host/mux/kinds/detail.ts';
 import { createExecutorPlanners, EXECUTOR_KIND_INFOS } from './host/mux/kinds/executor.ts';
 import { createQuotesPlanner, QUOTES_KIND_INFO } from './host/mux/kinds/quotes.ts';
+import { createFeedQuoteSource } from './host/quotes/bar-quotes.ts';
+import { createQuoteService, type QuoteService } from './host/quotes/service.ts';
+import { createTickerAggregator } from './host/quotes/ticker-aggregator.ts';
 import { muxHealthOf, type MuxHealth } from './host/mux/health.ts';
 import { MUX_MAX_FRAME_BYTES } from './shared/mux/limits.ts';
 import { KIND_IDS, isKindId } from './shared/mux/wire.ts';
@@ -213,7 +216,6 @@ import { createExecutorRouteHandler } from './host/trading/executor-api-host.ts'
 import type { TriggerFireResult } from './host/trading/executor-session-triggers.ts';
 import { createEgressFetch, type EgressFetch } from './host/feed/egress.ts';
 import type { WakeupSink } from './host/trading/admission.ts';
-import { createFeedQuoteSource } from './host/watchlist/feed-quotes.ts';
 import { handleWatchlistRoute, type WatchlistScopeHints } from './host/watchlist/routes.ts';
 import { createWatchlistService, type WatchlistService } from './host/watchlist/service.ts';
 import { createWatchlistStore } from './host/watchlist/store.ts';
@@ -420,7 +422,7 @@ export type { InstrumentFile } from './host/lake/instrument.ts';
 /** 契约层周期（`'1m'` / `'60m'` / `'1d'` / `'1w'` / `'1M'`）；`HistoryCaps.timeframes` 用的就是它。 */
 export type { Resolution } from './shared/market/time.ts';
 export type {
-  VenueManifest, MarketDecl, Facets, CatalogFacet, HistoryFacet, SnapshotFacet, DetailFacet, LakeFacet, LakeCaps, ExecutionFacet,
+  VenueManifest, MarketDecl, Facets, CatalogFacet, HistoryFacet, SnapshotFacet, DetailFacet, QuoteFacet, LakeFacet, LakeCaps, ExecutionFacet,
   CatalogCaps, HistoryCaps, SnapshotCaps, SnapshotTicker, SnapshotPage,
   HistoryQuery, BarPage as InvestBarPage,
   SymbolRow, SymbolGrammar, EgressPort, SocketLike, VenueInfo, MarketInfo, VenueCaps, CapabilityQuery,
@@ -453,6 +455,7 @@ export type {
   StreamBalance, StreamOrder, StreamPosition, StreamMyTrade,
 } from './shared/invest/stream.ts';
 export type { StreamCaps, StreamFacet } from './shared/invest/manifest.ts';
+export type { QuoteBatch, QuoteCaps, QuoteRow } from './shared/invest/quote.ts';
 
 /**
  * dataset 契约的类型面，给数据源插件（`ctx.invest.provideDataset(s)`）。
@@ -4481,9 +4484,45 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     }
     return store;
   };
+  const barQuotes = createFeedQuoteSource({
+    feed: (hints) => routerFeedFor(hints),
+    warn: (message) => log.warn(`${message}`),
+  });
+  const quoteService: QuoteService = createQuoteService({
+    facetOf: (venue) => investRuntime.quoteOf(venue),
+    aggregator: createTickerAggregator({
+      hub: investHub,
+      now: Date.now,
+      marketOf: (venue, ticker) => investRuntime.venueObjects().find((one) => one.id === venue)?.marketOf?.(ticker),
+      bars: async (target, workspace) => {
+        const scope = workspace === undefined ? { kind: 'global' as const } : { kind: 'workspace' as const, workspace };
+        let quote;
+        try {
+          quote = (await barQuotes.quote({ scope, instrumentIds: [target.instrumentId as never] }))[0];
+        } catch {
+          return undefined;
+        }
+        if (quote === undefined) return undefined;
+        return {
+          instrumentId: target.instrumentId,
+          price: quote.price,
+          ...(quote.prevClose === undefined ? {} : { prevClose: quote.prevClose }),
+          ...(quote.pct === undefined ? {} : { pct: quote.pct }),
+          ...(quote.chg === undefined ? {} : { chg: quote.chg }),
+          ...(quote.amount === undefined ? {} : { amount: quote.amount }),
+          ...(quote.volume === undefined ? {} : { volume: quote.volume }),
+          timestamp: quote.asOf,
+        };
+      },
+    }),
+    portFor: async (workspace) => hubPortFor?.(workspace) ?? hubFallbackPort,
+    marketOf: (venue, ticker) => investRuntime.venueObjects().find((one) => one.id === venue)?.marketOf?.(ticker),
+    now: Date.now,
+  });
   const watchlist = createWatchlistService({
     storeFor: watchlistStoreFor,
     warn: (message) => log.warn(`${message}`),
+    quoteReader: (scope, ids) => quoteService.read(ids, scope.kind === 'workspace' ? { workspace: scope.workspace } : {}),
   });
   provideWatchlist(ctx, watchlist, log);
   /**
@@ -4826,10 +4865,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 和同一个按根缓存的 HostFeed。`cn:600519` 这类没有对应 venue 的
    * instrument 会在 `/quotes` 里得到明确的失败,而不是一串看起来像价格的模拟数字。
    */
-  watchlist.registerQuoteSource(createFeedQuoteSource({
-    feed: (hints) => routerFeedFor(hints),
-    warn: (message) => log.warn(`${message}`),
-  }));
   /*
    * 回测同样是宿主侧动作:它不依赖 webServer、tools 或客户端页面,所以注册在 apply
    * 里、由 ctx.effect 挂着 —— 关掉浏览器它照常能跑(设计 §16 的验收条件)。
@@ -5198,11 +5233,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
            * 解析器，`refreshSec` 只是下限（宿主不会比它更快）。
            */
           const quotesPlanner = createQuotesPlanner({
-            scopeOf: (sessionId, wantsGlobal) => watchlistScope({
-              wantsGlobal,
-              ...(sessionId === undefined ? {} : { sessionId }),
-            }),
-            read: (scope, ids) => watchlist.getQuotes(scope, ids as never),
+            workspaceOf: async (sessionId) => resolveWorkspace.resolve(sessionId === undefined ? {} : { sessionId }),
+            read: (ids, options) => quoteService.read(ids, options),
           });
           const executorPlanners = createExecutorPlanners({
             apiFor: (sessionId) => executorSessionsFor(sessionId === undefined ? {} : { sessionId }),

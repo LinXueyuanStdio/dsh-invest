@@ -17,7 +17,7 @@ import {
   QUOTE_LIVE_WINDOW_MS,
   createFeedQuoteSource,
   parseInstrument,
-} from '../../../src/host/watchlist/feed-quotes.ts';
+} from '../../../src/host/quotes/bar-quotes.ts';
 import type { FeedBar, FeedQuery, FeedResult, HostFeed } from '../../../src/host/feed/index.ts';
 
 /** 一次固定的时间轴:UTC 日界 `BASE` 就是「今天」,分钟线都落在这一天里。 */

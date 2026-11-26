@@ -23,7 +23,7 @@
  *  · 单只票失败**不拖垮整批**:能取到的照常返回;全部失败才抛错,让 `getQuotes`
  *    折成 `quote-failed` 并显示可重试原因。
  *
- * @module dsh-invest/host/watchlist/feed-quotes
+ * @module dsh-invest/host/quotes/bar-quotes
  */
 
 import { homedir } from 'node:os';

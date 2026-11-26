@@ -16,6 +16,7 @@ import {
   parseTurnoverRows,
   quoteUrl,
   resolveMarketStatus,
+  createTencentQuoteFacet,
   tencentCardRegistrations,
   tencentDatasets,
   turnoverUrl,
@@ -442,5 +443,23 @@ describe('turnoverUrl', () => {
   it('拼出 newfqkline 路径与数量（复权参数留空）', () => {
     expect(turnoverUrl('https://ifzq.gtimg.cn', 'sh000001', 35))
       .toBe('https://ifzq.gtimg.cn/appstock/app/newfqkline/get?param=sh000001,day,,,35,');
+  });
+});
+
+
+describe('tencent QuoteFacet', () => {
+  it('按 instrumentId 批量报价，缺行进 missing', async () => {
+    const port = {
+      fetchJson: async () => ({ status: 200, body: quoteLine('sh600519', {
+        1: '贵州茅台', 3: '1500.00', 4: '1480.00', 30: '20261118100000',
+        31: '20.00', 32: '1.35', 33: '1510.00', 34: '1470.00',
+        35: '1500.00/100/150000000', 37: '15000',
+      }) }),
+    } as unknown as EgressPort;
+    const batch = await createTencentQuoteFacet().quote(['tencent:600519', 'tencent:000001'], port);
+    expect(batch.rows[0]).toMatchObject({
+      instrumentId: 'tencent:600519', price: 1500, prevClose: 1480, pct: 1.35, chg: 20,
+    });
+    expect(batch.missing).toEqual(['tencent:000001']);
   });
 });

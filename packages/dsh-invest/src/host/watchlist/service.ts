@@ -42,6 +42,8 @@ export interface WatchlistServiceOptions {
   newId?: () => string;
   /** 诊断出口。 */
   warn?: (message: string) => void;
+  /** 通用报价服务；缺省时 getQuotes 返回 quote-source-missing。 */
+  quoteReader?: (scope: WatchlistScope, ids: readonly string[]) => Promise<WatchlistQuoteResult>;
 }
 
 /** 服务面(在冻结接口之外多一个 `scopeKey`,给路由做订阅键)。 */
@@ -227,9 +229,6 @@ export function createWatchlistService(options: WatchlistServiceOptions): Watchl
   const newId = options.newId ?? defaultIdGenerator();
   const warn = options.warn ?? (() => { /* 没有诊断出口时静默 */ });
   const listeners = new Map<string, Set<() => void>>();
-  /** 注册顺序即优先级:后注册的 source 覆盖先注册的(插件可以在运行时接管)。 */
-  const sources = new Map<string, WatchlistQuoteSource>();
-
   const notify = (scope: WatchlistScope): void => {
     const set = listeners.get(watchlistScopeKey(scope));
     if (set === undefined) return;
@@ -328,48 +327,24 @@ export function createWatchlistService(options: WatchlistServiceOptions): Watchl
         if (current.size === 0) listeners.delete(key);
       };
     },
-    registerQuoteSource(source) {
-      if (!isWatchlistContributionId(source.id)) {
-        throw new Error(`行情来源 id '${source.id}' 没有命名空间(应为 <plugin>:<local>)`);
-      }
-      if (typeof source.quote !== 'function') {
-        throw new TypeError(`行情来源 '${source.id}' 缺少 quote()`);
-      }
-      if (sources.has(source.id)) {
-        throw new Error(`行情来源 '${source.id}' 已经注册过了`);
-      }
-      sources.set(source.id, source);
-      return () => {
-        if (sources.get(source.id) !== source) return;
-        sources.delete(source.id);
-      };
-    },
     async getQuotes(scope, instrumentIds): Promise<WatchlistQuoteResult> {
       if (instrumentIds.length === 0) return { ok: true, quotes: [] };
       if (instrumentIds.length > WATCHLIST_LIMITS.quoteBatch) {
         return {
           ok: false,
           code: 'quote-failed',
-          message: `一次最多查 ${WATCHLIST_LIMITS.quoteBatch} 只标的(收到 ${instrumentIds.length})`,
+          message: `一次最多查 ${String(WATCHLIST_LIMITS.quoteBatch)} 只标的(收到 ${instrumentIds.length})`,
         };
       }
-      if (sources.size === 0) {
-        return { ok: false, code: 'quote-source-missing', message: '这个部署还没有注册任何行情来源' };
+      if (options.quoteReader === undefined) {
+        return { ok: false, code: 'quote-source-missing', message: '这个部署没有报价服务' };
       }
-      // 后注册的优先:运行时接管不需要卸载旧的 source。
-      const source = [...sources.values()].at(-1) as WatchlistQuoteSource;
-      const loaded = await options.storeFor(scope).load().catch(() => undefined);
-      const items = loaded?.status === 'ok' ? loaded.doc.items : undefined;
-      const labels: Readonly<Record<string, WatchlistLabel>> | undefined =
-        loaded?.status === 'ok' ? loaded.doc.labels : undefined;
       try {
-        const quotes = await source.quote({ scope, instrumentIds, items, labels });
-        if (!Array.isArray(quotes)) {
-          return { ok: false, code: 'quote-failed', message: `行情来源 '${source.id}' 没有返回数组` };
-        }
+        const result = await options.quoteReader(scope, instrumentIds.map(String));
+        if (!result.ok) return result;
         const wanted = new Set(instrumentIds.map(String));
         const byId = new Map<string, WatchlistQuote>();
-        for (const quote of quotes) {
+        for (const quote of result.quotes) {
           if (typeof quote !== 'object' || quote === null) continue;
           if (typeof quote.instrumentId !== 'string' || !wanted.has(quote.instrumentId)) continue;
           if (typeof quote.price !== 'number' || !Number.isFinite(quote.price)) continue;
@@ -377,7 +352,7 @@ export function createWatchlistService(options: WatchlistServiceOptions): Watchl
         }
         return { ok: true, quotes: [...byId.values()] };
       } catch (error) {
-        return { ok: false, code: 'quote-failed', message: `行情来源 '${source.id}' 失败:${String(error)}` };
+        return { ok: false, code: 'quote-failed', message: `报价服务失败:${String(error)}` };
       }
     },
   };

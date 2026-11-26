@@ -42,8 +42,6 @@ export const WATCHLIST_FEATURES = [
   'watchlist:rowActions',
   /** `registerDetailTab`:给详情面板加一个 tab。 */
   'watchlist:detailTabs',
-  /** `registerQuoteSource`(host):给自选提供行情。 */
-  'watchlist:quoteSources',
   /** `on(...)`:订阅 select/add/remove/move/import 事件。 */
   'watchlist:events',
 ] as const;
@@ -57,7 +55,7 @@ export const WATCHLIST_FEATURES = [
 export const WATCHLIST_HOST_FEATURES = [
   /** `get` / `replace` / `commit`。 */
   'watchlist:document',
-  /** `getQuotes` + `registerQuoteSource`。 */
+  /** `getQuotes`。 */
   'watchlist:quotes',
   /** `subscribe`(doc 变更通知)。 */
   'watchlist:changes',
@@ -452,8 +450,6 @@ export interface WatchlistHostService {
   ): Promise<WatchlistCommit>;
   /** 订阅某个作用域的文档变更。 */
   subscribe(scope: WatchlistScope, listener: () => void): () => void;
-  /** 注册行情来源;同 id 第二次注册抛错。 */
-  registerQuoteSource(source: WatchlistQuoteSource): () => void;
   /** 取行情;没有 source 时返回 `quote-source-missing`。 */
   getQuotes(scope: WatchlistScope, instrumentIds: readonly InstrumentId[]): Promise<WatchlistQuoteResult>;
 }

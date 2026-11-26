@@ -24,6 +24,8 @@ import type {
   DatasetReadContext,
   EgressPort,
   LocalizedText,
+  QuoteBatch,
+  QuoteFacet,
 } from 'dsh-invest';
 import type { HomeCardRegistration } from 'dsh-invest-home';
 import {
@@ -2451,4 +2453,84 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       target: { kind: 'page', pageId: DATA_CENTER_PAGE_ID },
     },
   ];
+}
+
+
+/** 对象但不是数组。 */
+function recordOf(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined;
+}
+
+/** 东财批量报价切面：`ulist.np/get` 一次取一页 secid。 */
+export function createEastmoneyQuoteFacet(): QuoteFacet {
+  return {
+    caps: { batch: 100 },
+    async quote(ids, port): Promise<QuoteBatch> {
+      const targets: Array<{ id: string; secid: string; code: string }> = [];
+      const missing: string[] = [];
+      for (const id of ids) {
+        const at = id.indexOf(':');
+        const venue = at < 0 ? '' : id.slice(0, at);
+        const raw = (at < 0 ? id : id.slice(at + 1)).trim().toLowerCase();
+        const code = /^(?:sh|sz|bj)?(\d{6})$/.exec(raw)?.[1];
+        if (code === undefined) {
+          missing.push(id);
+          continue;
+        }
+        const market = venue.includes('.sh') || raw.startsWith('sh') || /^[569]/.test(code) ? 1 : 0;
+        targets.push({ id, secid: `${market}.${code}`, code });
+      }
+      if (targets.length === 0) return { rows: [], asOf: Date.now(), missing };
+      const query = `fltt=2&invt=2&fields=f2,f3,f4,f6,f12,f13,f18&secids=${targets.map((one) => one.secid).join(',')}`;
+      let response: { readonly status: number; readonly body: unknown };
+      try {
+        response = await port.fetchJson(`https://push2.eastmoney.com/api/qt/ulist.np/get?${query}`, {
+          headers: { referer: 'https://quote.eastmoney.com/' },
+        });
+      } catch (error) {
+        throw Object.assign(new Error(`东财批量报价请求失败:${error instanceof Error ? error.message : String(error)}`), { code: 'upstream-error' });
+      }
+      if (response.status === 429) throw Object.assign(new Error('东财批量报价被限速'), { code: 'rate-limited' });
+      if (response.status < 200 || response.status >= 300) {
+        throw Object.assign(new Error(`东财批量报价 HTTP ${response.status}`), { code: 'upstream-error' });
+      }
+      const body = recordOf(response.body);
+      const data = recordOf(body?.['data']);
+      const diff = data?.['diff'];
+      const rows = [];
+      const byCode = new Map<string, Record<string, unknown>>();
+      if (Array.isArray(diff)) {
+        for (const raw of diff) {
+          const row = recordOf(raw);
+          if (row === undefined) continue;
+          const code = String(row['f12'] ?? '');
+          if (code !== '') byCode.set(code, row);
+        }
+      }
+      for (const target of targets) {
+        const row = byCode.get(target.code);
+        const price = numberOf(row?.['f2']);
+        if (row === undefined || price === undefined || price <= 0) {
+          missing.push(target.id);
+          continue;
+        }
+        const prevClose = numberOf(row['f18']);
+        const pct = numberOf(row['f3']);
+        const chg = numberOf(row['f4']);
+        const amount = numberOf(row['f6']);
+        rows.push({
+          instrumentId: target.id,
+          price,
+          ...(prevClose === undefined ? {} : { prevClose }),
+          ...(pct === undefined ? {} : { pct }),
+          ...(chg === undefined ? {} : { chg }),
+          ...(amount === undefined ? {} : { amount }),
+          timestamp: Date.now(),
+        });
+      }
+      return { rows, asOf: Date.now(), ...(missing.length === 0 ? {} : { missing }) };
+    },
+  };
 }

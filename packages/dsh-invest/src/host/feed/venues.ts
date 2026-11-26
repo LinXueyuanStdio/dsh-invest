@@ -195,6 +195,8 @@ export interface Venue {
    * 自己的 bug 不该把路由打成 500。
    */
   accepts?(ticker: string): boolean;
+  /** 按 ticker 的唯一市场匹配返回规范 marketKey；多匹配/无匹配时 undefined。 */
+  marketOf?(ticker: string): string | undefined;
   /**
    * 构造上游请求。参数由 HostFeed 校验过。
    *

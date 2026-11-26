@@ -31,7 +31,7 @@ import type { WatchlistApi } from './api.ts';
 export interface WatchlistQuotesStream {
   subscribe(
     ids: readonly string[],
-    options: { readonly refreshSec: number; readonly global: boolean },
+    options: { readonly refreshSec: number },
     onQuotes: (quotes: readonly WatchlistQuote[]) => void,
     onError?: (error: { readonly code: string; readonly message: string }) => void,
     onStatus?: (status: 'live' | 'retrying' | 'down') => void,
@@ -320,7 +320,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     stopQuotes();
     const stop = stream.subscribe(
       ids,
-      { refreshSec, global: scope === 'global' },
+      { refreshSec },
       (incoming) => { if (!disposed) applyQuotes(incoming); },
       (error) => {
         if (disposed) return;

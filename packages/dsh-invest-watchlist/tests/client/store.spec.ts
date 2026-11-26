@@ -390,7 +390,7 @@ describe('行情', () => {
 describe('行情订阅（核心的 ctx.invest.quotes）', () => {
   interface StreamCall {
     ids: readonly string[];
-    options: { readonly refreshSec: number; readonly global: boolean };
+    options: { readonly refreshSec: number };
     onQuotes: (quotes: readonly WatchlistQuote[]) => void;
     onError?: (error: { readonly code: string; readonly message: string }) => void;
     onStatus?: (status: 'live' | 'retrying' | 'down') => void;
@@ -428,7 +428,7 @@ describe('行情订阅（核心的 ctx.invest.quotes）', () => {
 
     expect(target.state.quoteCalls).toHaveLength(0);
     expect(fake.last().ids).toEqual(['cn:0', 'cn:1']);
-    expect(fake.last().options).toEqual({ refreshSec: 5, global: false });
+    expect(fake.last().options).toEqual({ refreshSec: 5 });
 
     fake.last().onQuotes([{ ...quoteOf('cn:0', 7), stale: false }]);
     expect(store.getSnapshot().quotes.get('cn:0')?.price).toBe(7);

@@ -42,15 +42,15 @@ class FakeClient implements MuxClient {
 const QUOTE = { instrumentId: 'cn:0', price: 9 } as unknown as WatchlistQuote;
 
 describe('端口', () => {
-  test('key 带 ids/refreshSec/global，kind 是 quotes', () => {
+  test('key 带 ids/refreshSec，kind 是 quotes', () => {
     const client = new FakeClient();
     createMuxQuotesPort(client).subscribe(
-      { ids: ['cn:1', 'cn:0'], refreshSec: 30, global: true },
+      { ids: ['cn:1', 'cn:0'], refreshSec: 30 },
       { onQuotes: () => {} },
     );
     expect(client.last().need).toEqual({
       kind: 'quotes',
-      key: { ids: ['cn:1', 'cn:0'], refreshSec: 30, global: true },
+      key: { ids: ['cn:1', 'cn:0'], refreshSec: 30 },
     });
   });
 

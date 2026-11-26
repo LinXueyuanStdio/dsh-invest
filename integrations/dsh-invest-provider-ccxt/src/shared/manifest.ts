@@ -23,6 +23,7 @@ import type {
   EgressPort,
   HistoryFacet,
   DetailFacet,
+  QuoteFacet,
   ExecutionFacet,
   ExecutionMode,
   LakeFacet,
@@ -48,7 +49,7 @@ import {
   connectCcxtProLiquidations, connectCcxtProMarkPrice, connectCcxtProMyTrades,
   connectCcxtProOrderBook, connectCcxtProOrders, connectCcxtProPositions, connectCcxtProTicker, connectCcxtProTrades,
 } from '../host/stream-pro.ts';
-import { CCXT_TIMEFRAMES, ccxtVenue, classifyCcxtError, createClientCache, loadCcxtProExchange } from '../host/venue.ts';
+import { CCXT_TIMEFRAMES, ccxtVenue, classifyCcxtError, createClientCache, loadCcxtExchange, loadCcxtProExchange } from '../host/venue.ts';
 import {
   DEFAULT_TIMEFRAMES,
   exchangeIdOfVenue,
@@ -435,6 +436,46 @@ function lakeOfSource(source: CcxtSource): LakeFacet {
 }
 
 /** 一个 manifest。`info` 缺席时不投影 execution：宁可不提供，也不拿占位 URL/凭据冒充。 */
+/** 批量报价：ccxt `fetchTickers`；没有该能力的交易所不声明 quote 切面。 */
+function quoteOf(exchangeId: string, market: string): QuoteFacet {
+  const clients = createClientCache(loadCcxtExchange);
+  return {
+    caps: { markets: [market] },
+    async quote(ids, port) {
+      const exchange = await clients(port.fetchJson, exchangeId);
+      if (typeof exchange.fetchTickers !== 'function') {
+        throw Object.assign(new Error(`${exchangeId} 没有 fetchTickers`), { code: 'not-covered' });
+      }
+      const symbols = ids.map((id) => id.slice(id.indexOf(':') + 1));
+      const raw = await exchange.fetchTickers(symbols);
+      const rows = [];
+      const missing: string[] = [];
+      const record = typeof raw === 'object' && raw !== null && !Array.isArray(raw)
+        ? raw as Record<string, unknown>
+        : {};
+      for (const id of ids) {
+        const symbol = id.slice(id.indexOf(':') + 1);
+        const ticker = record[symbol] as Record<string, unknown> | undefined;
+        const price = ticker?.['last'] ?? ticker?.['close'] ?? ticker?.['bid'] ?? ticker?.['ask'];
+        if (typeof price !== 'number' || !Number.isFinite(price)) {
+          missing.push(id);
+          continue;
+        }
+        const pct = typeof ticker?.['percentage'] === 'number' ? ticker['percentage'] as number : undefined;
+        const amount = typeof ticker?.['quoteVolume'] === 'number' ? ticker['quoteVolume'] as number : undefined;
+        rows.push({
+          instrumentId: id,
+          price,
+          ...(pct === undefined ? {} : { pct }),
+          ...(amount === undefined ? {} : { amount }),
+          timestamp: typeof ticker?.['timestamp'] === 'number' ? ticker['timestamp'] as number : Date.now(),
+        });
+      }
+      return { rows, asOf: Date.now(), ...(missing.length === 0 ? {} : { missing }) };
+    },
+  };
+}
+
 function manifestOf(
   source: CcxtSource,
   info?: CcxtExchangeInfo,
@@ -447,6 +488,7 @@ function manifestOf(
    */
   const discovered = info === undefined ? undefined : ccxtVelaTimeframes(info.timeframes);
   const vela = discovered ?? timeframesOf(source);
+  const exchangeId = exchangeIdOfVenue(source.id) ?? source.id;
   const stream = streamOf(source, info, vela, credentialStore);
   const venue = ccxtVenue({
     id: source.id,
@@ -469,6 +511,7 @@ function manifestOf(
       catalog: catalogOf(venue, markets),
       history: historyOf(venue, { timeframes: resolutionsFrom(vela), pageSize: source.maxLimit ?? 1000 }),
       ...(stream === undefined ? {} : { stream }),
+      quote: quoteOf(exchangeId, source.market),
       lake: lakeOfSource(source),
       execution: info === undefined
         ? paperExecutionOf(markets, source.id)
@@ -694,6 +737,7 @@ export function ccxtLongTailManifests(
       markets,
       facets: {
         catalog: catalogOf(venue, markets),
+        quote: quoteOf(info.id, markets[0] === undefined ? 'spot' : marketKeyOf(markets[0])),
         // 没有 OHLCV 的交易所只提供目录/详情，不伪造历史或湖能力。
         ...(info.hasFetchOHLCV
           ? {

@@ -84,6 +84,8 @@ export interface InvestRuntime {
   ids(): readonly string[];
   /** 一个 venue 的长连接切面；没有 stream 切面时 undefined。 */
   streamOf(venue: string): StreamFacet | undefined;
+  /** 一个 venue 的批量报价切面；没有 quote 切面时 undefined。 */
+  quoteOf(venue: string): import('../../shared/invest/manifest.ts').QuoteFacet | undefined;
   /** 当前带 stream 切面的 venue id（Hub 用）。 */
   streamIds(): readonly string[];
   /** `detail` 切面的旧 provider 投影；合并进 `detail 切面`。 */
@@ -316,6 +318,19 @@ function snapshotManifest(manifest: VenueManifest): VenueManifest {
               ...(manifest.facets.stream.caps.timeframes === undefined
                 ? {}
                 : { timeframes: [...manifest.facets.stream.caps.timeframes] }),
+            },
+          },
+        }),
+      ...(manifest.facets.quote === undefined
+        ? {}
+        : {
+          quote: {
+            ...manifest.facets.quote,
+            caps: {
+              ...manifest.facets.quote.caps,
+              ...(manifest.facets.quote.caps.markets === undefined
+                ? {}
+                : { markets: [...manifest.facets.quote.caps.markets] }),
             },
           },
         }),
@@ -719,6 +734,10 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
 
     streamOf(venue) {
       return entries.get(venue)?.manifest.facets.stream;
+    },
+
+    quoteOf(venue) {
+      return entries.get(venue)?.manifest.facets.quote;
     },
 
     streamIds() {

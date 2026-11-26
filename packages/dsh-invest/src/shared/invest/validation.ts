@@ -19,7 +19,7 @@ import { DETAIL_SECTIONS } from '../detail.ts';
 import { velaTimeframe } from './timeframe.ts';
 
 /** 本版本实现的切面。新增切面时**同时**在这里加名字，否则会被当成未知切面拒绝。 */
-const SUPPORTED_FACETS: readonly string[] = ['catalog', 'history', 'snapshot', 'stream', 'detail', 'lake', 'execution'];
+const SUPPORTED_FACETS: readonly string[] = ['catalog', 'history', 'snapshot', 'stream', 'detail', 'quote', 'lake', 'execution'];
 const STREAM_CHANNELS: readonly StreamChannel[] = [
   'bars', 'ticker', 'orderbook', 'trades', 'markPrice', 'fundingRate', 'liquidations', 'bidsAsks',
   'balance', 'orders', 'positions', 'myTrades',
@@ -113,7 +113,7 @@ export function validateManifest(
    * 空 markets 只对「详情源」合法：RSS / 币种资料没有市场轴，硬塞一个假市场等于
    * 把「不知道」写成「知道」。反过来，带市场轴的切面没有市场声明就是自相矛盾。
    */
-  const marketFacets = ['catalog', 'history', 'snapshot', 'stream', 'lake', 'execution'] as const;
+  const marketFacets = ['catalog', 'history', 'snapshot', 'stream', 'quote', 'lake', 'execution'] as const;
   if (normalized.markets.length === 0) {
     if (normalized.facets.detail === undefined) {
       invalid(`venue ${id} 没有声明任何市场，也没有 detail 切面`);
@@ -177,10 +177,11 @@ export function validateManifest(
 
   checkFacetNames(normalized);
   if (Object.keys(normalized.facets).length === 0) {
-    invalid(`venue ${id} 至少要实现一个切面（catalog / history / snapshot / stream / detail / lake / execution）`);
+    invalid(`venue ${id} 至少要实现一个切面（catalog / history / snapshot / stream / detail / quote / lake / execution）`);
   }
   checkCapsMarkets(normalized, 'catalog', normalized.facets.catalog?.caps.markets, marketKeys);
   checkCapsMarkets(normalized, 'snapshot', normalized.facets.snapshot?.caps.markets, marketKeys);
+  checkCapsMarkets(normalized, 'quote', normalized.facets.quote?.caps.markets, marketKeys);
   const history = normalized.facets.history;
   if (history !== undefined) {
     checkCapsMarkets(normalized, 'history', history.caps.markets, marketKeys);
@@ -221,6 +222,14 @@ export function validateManifest(
       if (implemented && !advertised) {
         conflict(`venue ${id} 的 detail 实现了 '${section}' 却没有在 caps.sections 里声明`);
       }
+    }
+  }
+  const quote = normalized.facets.quote;
+  if (quote !== undefined) {
+    if (typeof quote.quote !== 'function') invalid(`venue ${id} 的 quote 缺少 quote()`);
+    if (quote.caps.batch !== undefined
+      && (!Number.isSafeInteger(quote.caps.batch) || quote.caps.batch <= 0)) {
+      invalid(`venue ${id} 的 quote.caps.batch 必须是正整数`);
     }
   }
   const lake = normalized.facets.lake;

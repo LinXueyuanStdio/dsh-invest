@@ -10,7 +10,7 @@
  * @module dsh-invest-provider-polymarket/shared/manifest
  */
 
-import type { DataKind, ExecutionFacet, LakeFacet, VenueManifest } from 'dsh-invest';
+import type { DataKind, ExecutionFacet, LakeFacet, QuoteFacet, SnapshotFacet, VenueManifest } from 'dsh-invest';
 import { createPolymarketCatalog } from '../host/catalog.ts';
 import { createPolymarketDetail } from '../host/detail.ts';
 import { createPolymarketHistory } from '../host/history.ts';
@@ -53,6 +53,36 @@ export interface PolymarketManifestOptions {
  * @param options - origin、页数、时钟与诊断出口。
  * @returns 单元素数组(一个 venue 一份 manifest)。
  */
+/** 把 venue 级快照显式适配成批量报价面。 */
+function quoteOf(snapshot: SnapshotFacet): QuoteFacet {
+  return {
+    caps: { markets: snapshot.caps.markets },
+    async quote(ids, port) {
+      const page = await snapshot.read(port);
+      const byTicker = new Map(page.tickers.map((ticker) => [ticker.ticker, ticker]));
+      const rows = [];
+      const missing: string[] = [];
+      for (const id of ids) {
+        const at = id.indexOf(':');
+        const ticker = at < 0 ? id : id.slice(at + 1);
+        const quote = byTicker.get(ticker);
+        if (quote === undefined) {
+          missing.push(id);
+          continue;
+        }
+        rows.push({
+          instrumentId: id,
+          price: quote.price,
+          ...(quote.changePct === undefined ? {} : { pct: quote.changePct }),
+          ...(quote.quoteVolume === undefined ? {} : { amount: quote.quoteVolume }),
+          timestamp: page.asOf,
+        });
+      }
+      return { rows, asOf: page.asOf, ...(missing.length === 0 ? {} : { missing }) };
+    },
+  };
+}
+
 export function polymarketManifests(options: PolymarketManifestOptions = {}): readonly VenueManifest[] {
   const resolver = createTokenResolver({
     ...(options.gammaBase === undefined ? {} : { base: options.gammaBase }),
@@ -99,6 +129,12 @@ export function polymarketManifests(options: PolymarketManifestOptions = {}): re
         ...(now === undefined ? {} : { now }),
         resolver,
       }),
+      quote: quoteOf(createPolymarketSnapshot({
+        ...(options.gammaBase === undefined ? {} : { base: options.gammaBase }),
+        ...(pages === undefined ? {} : { pages }),
+        ...(now === undefined ? {} : { now }),
+        resolver,
+      })),
       detail: createPolymarketDetail({
         ...(options.gammaBase === undefined ? {} : { base: options.gammaBase }),
         ...(now === undefined ? {} : { now }),

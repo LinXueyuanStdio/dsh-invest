@@ -12,7 +12,7 @@
  * @module dsh-invest-provider-sina/host/datasets
  */
 
-import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
+import type { DatasetProvider, DatasetReadContext, EgressPort, QuoteBatch, QuoteFacet } from 'dsh-invest';
 import {
   CONVERTIBLES_DEFAULT_LIMIT,
   CONVERTIBLES_MAX_LIMIT,
@@ -1212,6 +1212,56 @@ function convertibles(options: DatasetOptions): DatasetProvider {
         options,
       );
       return parseConvertiblesPayload(body);
+    },
+  };
+}
+
+
+/** 新浪期货批量报价切面（固定资产集合内按 ticker 匹配）。 */
+export function createSinaQuoteFacet(): QuoteFacet {
+  return {
+    caps: { markets: ['stock'], batch: SINA_FUTURES_ASSETS.length },
+    async quote(ids, port): Promise<QuoteBatch> {
+      const wanted = new Map<string, typeof SINA_FUTURES_ASSETS[number]>();
+      const missing: string[] = [];
+      for (const id of ids) {
+        const at = id.indexOf(':');
+        const ticker = (at < 0 ? id : id.slice(at + 1)).trim().toLowerCase();
+        const asset = SINA_FUTURES_ASSETS.find((one) =>
+          one.id.toLowerCase() === ticker || one.symbol.toLowerCase().endsWith(ticker));
+        if (asset === undefined) missing.push(id);
+        else wanted.set(id, asset);
+      }
+      if (wanted.size === 0) return { rows: [], asOf: Date.now(), missing };
+      const assets = [...new Set([...wanted.values()])];
+      const response = await port.fetchJson(sinaQuotesUrl(assets), {
+        headers: { referer: SINA_REFERER, 'user-agent': USER_AGENT },
+      });
+      if (response.status < 200 || response.status >= 300) {
+        throw Object.assign(new Error(`新浪批量报价 HTTP ${response.status}`), { code: 'upstream-error' });
+      }
+      const parsed = parseQuotesPayload(response.body, assets);
+      const byId = new Map(parsed.quotes.map((quote) => [quote.id, quote]));
+      const rows = [];
+      for (const [id, asset] of wanted) {
+        const quote = byId.get(asset.id);
+        if (quote === undefined) {
+          missing.push(id);
+          continue;
+        }
+        const timestamp = quote.marketTime === undefined
+          ? Date.now()
+          : (Date.parse(quote.marketTime.replace(' ', 'T')) || Date.now());
+        rows.push({
+          instrumentId: id,
+          price: quote.price,
+          ...(quote.previousClose === null ? {} : { prevClose: quote.previousClose }),
+          pct: quote.changePct,
+          chg: quote.change,
+          timestamp,
+        });
+      }
+      return { rows, asOf: Date.now(), ...(missing.length === 0 ? {} : { missing }) };
     },
   };
 }
