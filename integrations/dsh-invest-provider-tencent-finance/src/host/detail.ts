@@ -1,5 +1,5 @@
 /**
- * 腾讯盘口 provider：给「标的详情」的 `depth` tab 供实时五档。
+ * 腾讯盘口 reader：给 market 的 `orderbook` 通道供实时五档（详情不再有 depth section）。
  *
  * 字段下标是腾讯的协议知识，只留在本包；核心只认识 `DepthSnapshot`。
  * 首次走 `fqkline/get` 拿 UTF-8 名称与第一屏盘口，之后轮询 `qt.gtimg.cn`

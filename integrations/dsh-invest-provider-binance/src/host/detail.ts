@@ -1,26 +1,19 @@
 /**
- * Binance 盘口 provider：给「标的详情」的 `depth` tab 供现货 / USDⓈ-M 永续五档。
+ * Binance 详情 provider：币种资料（`profile`）与 Binance 公告（`news`）。
  *
- * Binance 的 `depth` 只有买卖档，没有最新价、昨收或数据点时间；快照统计来自
- * `ticker/24hr`。两个请求都只认 `ports.fetchJson`，端点按 venue + ticker 分：
- * `binance` 的现货 ticker 走现货公共数据镜像，带 `linear-usdt:` 市场键前缀的走 fapi；
- * `binance-testnet` 走测试网。
+ * 盘口不在这里 —— 详情不再有 depth section，盘口走 market 的 `orderbook` 通道
+ * （`host/market-stream.ts`）。加密没有公司 F10，`profile` 只有币种资料；也不拿
+ * 24h 行情编一份「公司简况」。
  *
- * 这里**只**实现 `depth`。加密没有公司 F10，`profile` 留空态；也不拿 24h 行情
- * 编一份「币种资料」—— 面板的 `not-covered` 才是正确答案。
- *
- * 限速：Binance 按请求权重计费，不是按请求数。`depth(limit=5)` 与单标的
- * `ticker/24hr` 各 2 权重，面板 3s 轮询远低于 6000/min 的额度；并发/限速由核心
- * 出站层（代理 + 并发闸 + 退避）统一负责，本 provider 不排队、不等待、不冷却。
- * 429/418 原样折成 `rate-limited` 交给面板退避——在 provider 里替上游数着时间
- * 只会让跨工作区共用一个看不见的串行队列。
+ * 端点按 venue + ticker 分：`binance` 的现货 ticker 走现货公共数据镜像，带
+ * `linear-usdt:` 市场键前缀的走 fapi；`binance-testnet` 走测试网。只认
+ * `ports.fetchJson`；并发/限速由核心出站层（代理 + 并发闸 + 退避）统一负责，
+ * 429/418 折成 `rate-limited` 交给面板退避。
  *
  * @module dsh-invest-provider-binance/host/detail
  */
 
 import type {
-  DepthLevel,
-  DepthSnapshot,
   DetailLive,
   DetailLivePorts,
   DetailPorts,
@@ -43,13 +36,9 @@ export const BINANCE_DETAIL_ID = 'binance:market';
 const ASSETS_URL = 'https://www.binance.com/bapi/asset/v2/public/asset/asset/get-all-asset';
 const NEWS_URL = 'https://www.binance.com/bapi/composite/v1/public/cms/article/list/query';
 
-/** 五档请求的 `limit`。权重最低的一档，覆盖面板默认的 5 档梯子。 */
-const DEPTH_LIMIT = 5;
-
 /** 一个 venue 的两个端点。 */
 interface Endpoints {
   readonly base: string;
-  readonly depth: string;
   readonly ticker: string;
   /** 上游 WS origin；Binance 的 order book 流走这里。 */
   readonly ws: string;
@@ -62,14 +51,13 @@ interface Endpoints {
  * 的原型属性也当成有效 venue。
  */
 const ENDPOINTS = new Map<string, Endpoints>([
-  [ 'binance', { base: SPOT_DATA_BASE, depth: '/api/v3/depth', ticker: '/api/v3/ticker/24hr', ws: 'wss://stream.binance.com:9443' } ],
-  [ 'binance-testnet', { base: SPOT_TESTNET_BASE, depth: '/api/v3/depth', ticker: '/api/v3/ticker/24hr', ws: 'wss://stream.testnet.binance.vision' } ],
+  [ 'binance', { base: SPOT_DATA_BASE, ticker: '/api/v3/ticker/24hr', ws: 'wss://stream.binance.com:9443' } ],
+  [ 'binance-testnet', { base: SPOT_TESTNET_BASE, ticker: '/api/v3/ticker/24hr', ws: 'wss://stream.testnet.binance.vision' } ],
 ]);
 
 /** USDⓈ-M 端点：合并身份后仍由 `binance` 名下经市场键前缀指认。 */
 const FUTURES_ENDPOINTS: Endpoints = {
   base: FUTURES_BASE,
-  depth: '/fapi/v1/depth',
   ticker: '/fapi/v1/ticker/24hr',
   ws: 'wss://fstream.binance.com',
 };
@@ -77,7 +65,6 @@ const FUTURES_ENDPOINTS: Endpoints = {
 /** COIN-M 端点：ticker 自带 `_PERP`，不需要市场键前缀。 */
 const COINM_ENDPOINTS: Endpoints = {
   base: COINM_BASE,
-  depth: '/dapi/v1/depth',
   ticker: '/dapi/v1/ticker/24hr',
   ws: 'wss://dstream.binance.com',
 };
@@ -184,42 +171,6 @@ function binanceSymbolOf(raw: string): string | undefined {
 /** 从交易对推计价货币；不认识就省略，不猜。 */
 function currencyOf(symbol: string): string | undefined {
   return QUOTES_BY_LENGTH.find((quote) => symbol.length > quote.length && symbol.endsWith(quote));
-}
-
-/** 一档。价格/量为非正数时视为坏档，不放进数组（也不补 0）。 */
-function levelOf(raw: unknown): DepthLevel | undefined {
-  if (!Array.isArray(raw) || raw.length < 2) return undefined;
-  const price = numberOf(raw[0]);
-  const volume = numberOf(raw[1]);
-  if (price === undefined || volume === undefined || price <= 0 || volume <= 0) return undefined;
-  return { price, volume };
-}
-
-/** 一组档位。坏行丢掉，不让一行毁掉整份盘口。 */
-function levelsOf(rows: readonly unknown[]): DepthLevel[] {
-  const out: DepthLevel[] = [];
-  for (const row of rows) {
-    const level = levelOf(row);
-    if (level !== undefined) out.push(level);
-  }
-  return out;
-}
-
-/**
- * 解析 `/depth`。Binance 的档位是 `[price, qty]` 字符串数组，买一/卖一在前。
- * @param body - 上游 JSON。
- * @returns 买卖档；缺 `bids`/`asks` 数组时 undefined（调用方折成 upstream-error）。
- */
-export function parseBinanceDepth(
-  body: unknown,
-): { readonly bids: DepthLevel[]; readonly asks: DepthLevel[] } | undefined {
-  const record = recordOf(body);
-  if (record === undefined) return undefined;
-  if (!Array.isArray(record['bids']) || !Array.isArray(record['asks'])) return undefined;
-  return {
-    bids: levelsOf(record['bids']),
-    asks: levelsOf(record['asks']),
-  };
 }
 
 /** `ticker/24hr` 里本面板用得到的快照字段。 */
@@ -575,107 +526,9 @@ function assetBaseOf(symbol: string, market: 'spot' | 'coinm'): string {
   return baseAssetOf(symbol);
 }
 
-/** 币本位档位要 `contractSize` 才能把「张」折成「币」；按 origin 缓存 10 分钟。 */
-const COINM_CONTRACTS_TTL_MS = 10 * 60_000;
-const coinmContracts = new Map<string, { readonly at: number; readonly sizes: ReadonlyMap<string, number> }>();
-
-/** 清掉面值缓存（只给测试用；生产路径按 TTL 失效）。 */
-export function clearCoinmContractSizeCache(): void {
-  coinmContracts.clear();
-}
-
-/**
- * 读一个币本位合约的每张 USD 面值。
- *
- * 面值只在 `dapi/exchangeInfo` 里；档位本身不带它。读不到就抛 —— 调用方据此
- * 给出可重试的失败，而不是把「张」当「币」画出来。
- * @param ports - 详情出站面。
- * @param base - dapi origin。
- * @param symbol - DAPI 合约符号。
- * @returns 每张面值（USD）。
- */
-async function coinmContractSizeOf(ports: DetailPorts, base: string, symbol: string): Promise<number> {
-  const now = ports.now();
-  const cached = coinmContracts.get(base);
-  if (cached !== undefined && now - cached.at < COINM_CONTRACTS_TTL_MS) {
-    const hit = cached.sizes.get(symbol.toUpperCase());
-    if (hit !== undefined) return hit;
-  }
-  const response = await ports.fetchJson(`${base}/dapi/v1/exchangeInfo`);
-  if (response.status < 200 || response.status >= 300) {
-    throw new Error(`Binance COIN-M exchangeInfo HTTP ${response.status}`);
-  }
-  const sizes = new Map<string, number>();
-  const body = recordOf(response.body);
-  const rows = body !== undefined && Array.isArray(body['symbols']) ? body['symbols'] : [];
-  for (const raw of rows) {
-    const row = recordOf(raw);
-    if (row === undefined || typeof row['symbol'] !== 'string') continue;
-    const size = numberOf(row['contractSize']);
-    if (size !== undefined && size > 0) sizes.set(row['symbol'].toUpperCase(), size);
-  }
-  coinmContracts.set(base, { at: now, sizes });
-  const found = sizes.get(symbol.toUpperCase());
-  if (found === undefined) throw new Error(`Binance COIN-M 没有 ${symbol} 的合约面值。`);
-  return found;
-}
-
-/** 张 → 币：`张数 × 每张 USD / 价格`。价格非正时丢掉这一档（坏档不补 0）。 */
-function coinmDepthOf(
-  book: { readonly bids: DepthLevel[]; readonly asks: DepthLevel[] },
-  contractSize: number,
-): { readonly bids: DepthLevel[]; readonly asks: DepthLevel[] } {
-  const convert = (levels: readonly DepthLevel[]): DepthLevel[] => levels.flatMap((level) => {
-    const volume = (level.volume * contractSize) / level.price;
-    return Number.isFinite(volume) && volume > 0 ? [{ price: level.price, volume }] : [];
-  });
-  return { bids: convert(book.bids), asks: convert(book.asks) };
-}
-
-/** 把五档 + 可选快照折成面板契约。 */
-function depthDataOf(
-  book: { readonly bids: DepthLevel[]; readonly asks: DepthLevel[] },
-  ticker: BinanceTickerFields | undefined,
-  symbol: string,
-  currencyOverride?: string,
-): DepthSnapshot {
-  const currency = currencyOverride ?? currencyOf(symbol);
-  return {
-    ...(ticker?.last === undefined ? {} : { last: ticker.last }),
-    ...(ticker?.prevClose === undefined ? {} : { prevClose: ticker.prevClose }),
-    ...(ticker?.open === undefined ? {} : { open: ticker.open }),
-    ...(ticker?.high === undefined ? {} : { high: ticker.high }),
-    ...(ticker?.low === undefined ? {} : { low: ticker.low }),
-    ...(ticker?.change === undefined ? {} : { change: ticker.change }),
-    ...(ticker?.changePct === undefined ? {} : { changePct: ticker.changePct }),
-    ...(ticker?.volume === undefined ? {} : { volume: ticker.volume }),
-    ...(ticker?.turnover === undefined ? {} : { turnover: ticker.turnover }),
-    ...(currency === undefined ? {} : { currency }),
-    timezone: 'UTC',
-    bids: book.bids,
-    asks: book.asks,
-  };
-}
-
-/** 把 Binance WS 的 `b`/`a` 数组读成五档。 */
-function depthMessageOf(message: unknown): { readonly bids: DepthLevel[]; readonly asks: DepthLevel[] } | undefined {
-  let value = message;
-  if (typeof value === 'string') {
-    try { value = JSON.parse(value); } catch { return undefined; }
-  } else if (value instanceof Uint8Array) {
-    try { value = JSON.parse(new TextDecoder().decode(value)); } catch { return undefined; }
-  }
-  const record = recordOf(value);
-  if (record === undefined) return undefined;
-  return parseBinanceDepth({
-    bids: record['b'] ?? record['bids'],
-    asks: record['a'] ?? record['asks'],
-  });
-}
-
 /**
  * 造 Binance 详情 provider。
- * @returns depth / news / profile.
+ * @returns news / profile.
  */
 export function binanceDetailProvider(): DetailProvider {
   return {

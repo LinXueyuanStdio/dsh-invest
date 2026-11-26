@@ -105,12 +105,11 @@ function failureOf(error: unknown): DetailResult<DepthSnapshot> {
 }
 
 /**
- * 详情切面。
+ * 盘口 reader。
  * @param spec - 这个 venue 的声明(业务段与时区)。
  * @param options - 凭据、源站与客户端。
- * @returns `detail` 切面(只有 `depth`)。
+ * @returns market `orderbook` 通道用的读取器（详情不再有 depth section）。
  */
-/** 盘口 reader：只给 market orderbook 用。 */
 export interface InfowayDepthReader {
   accepts(ref: { venue: string; symbol: string }): boolean;
   depth(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<DepthSnapshot>>;

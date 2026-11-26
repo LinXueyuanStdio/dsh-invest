@@ -1,34 +1,12 @@
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import type { DetailLivePorts, DetailPorts, DetailProvider, DetailQuery } from 'dsh-invest';
 import {
   BINANCE_DETAIL_ID,
   binanceDetailProvider,
-  clearCoinmContractSizeCache,
-  parseBinanceDepth,
   parseBinanceTicker,
 } from '../src/host/detail.ts';
 
 const CLOSE_TIME = Date.UTC(2026, 10, 6, 0, 0, 0);
-
-function depthBody(overrides: { bids?: unknown[]; asks?: unknown[] } = {}) {
-  return {
-    lastUpdateId: 1_027_024,
-    bids: overrides.bids ?? [
-      ['104000.00', '0.50000000'],
-      ['103999.00', '1.20000000'],
-      ['103998.00', '2.00000000'],
-      ['103997.00', '0.10000000'],
-      ['103996.00', '3.50000000'],
-    ],
-    asks: overrides.asks ?? [
-      ['104001.00', '0.40000000'],
-      ['104002.00', '0.90000000'],
-      ['104003.00', '1.50000000'],
-      ['104004.00', '2.20000000'],
-      ['104005.00', '4.00000000'],
-    ],
-  };
-}
 
 function tickerBody(overrides: Record<string, unknown> = {}) {
   return {
@@ -77,37 +55,6 @@ function fakePorts(
     },
   };
 }
-
-/** 前五个成功的 fixture：depth 先、ticker 后。 */
-function successReply(url: string): Reply {
-  return url.includes('/depth')
-    ? { status: 200, body: depthBody() }
-    : { status: 200, body: tickerBody() };
-}
-
-describe('parseBinanceDepth', () => {
-  test('坏档被跳过，不补 0', () => {
-    const parsed = parseBinanceDepth({
-      bids: [
-        ['10.00', '1.00'],
-        ['bad', '1.00'],
-        ['9.00', ''],
-        ['8.00', '0'],
-        ['7.00', '-1'],
-        ['6.00', '2.00'],
-      ],
-      asks: [],
-    });
-    expect(parsed?.bids).toEqual([{ price: 10, volume: 1 }, { price: 6, volume: 2 }]);
-    expect(parsed?.asks).toEqual([]);
-  });
-
-  test('缺 bids / asks 或不是对象时返回 undefined', () => {
-    expect(parseBinanceDepth({ bids: [] })).toBeUndefined();
-    expect(parseBinanceDepth({ asks: [] })).toBeUndefined();
-    expect(parseBinanceDepth(null)).toBeUndefined();
-  });
-});
 
 describe('parseBinanceTicker', () => {
   test('字段缺失时只返回能读到的部分', () => {

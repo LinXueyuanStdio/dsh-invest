@@ -32,6 +32,7 @@ import type {
 } from 'dsh-invest';
 import { binanceDetailProvider } from '../host/detail.ts';
 import { connectBinanceMarkets } from '../host/stream-driver.ts';
+import { coinmContractSizes } from '../host/coinm-contracts.ts';
 import { connectBinanceMarketStream } from '../host/market-stream.ts';
 import { createBinancePrivateStream } from '../host/private-stream.ts';
 import { binanceStreams } from '../host/stream.ts';
@@ -362,6 +363,8 @@ function mergedStream(privateFacet?: StreamFacet): StreamFacet {
     connect: connectBinanceMarkets(
       { [SPOT_MARKET]: STREAMS.spot, [LINEAR_MARKET]: STREAMS.futures, [INVERSE_MARKET]: STREAMS.coinm },
       velaOf,
+      // 币本位的深度/最优买卖档是「张」，要靠合约面值折成「币」。
+      { loadContractSizes: (port) => coinmContractSizes(port) },
     ),
   };
   if (privateFacet === undefined) return publicFacet;

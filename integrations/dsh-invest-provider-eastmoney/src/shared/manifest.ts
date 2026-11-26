@@ -23,7 +23,7 @@ import { eastmoneyOverseasManifests } from './overseas-manifest.ts';
  * 造东方财富的详情切面。
  *
  * 取数/解析全部留在 `host/detail.ts`；这里只做 manifest 要求的形状转换。
- * @returns 声明 `news` / `profile` / `depth` 的详情切面。
+ * @returns 声明 `news` / `profile` 的详情切面。
  */
 export function eastmoneyDetailFacet(): DetailFacet {
   const provider = eastmoneyDetailProvider();

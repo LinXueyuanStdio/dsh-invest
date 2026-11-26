@@ -25,6 +25,13 @@ export type VelaTimeframeOf = (timeframe: string) => string | undefined;
 export interface BinanceMarketOptions {
   readonly warn?: (message: string) => void;
   readonly maxQueued?: number;
+  /**
+   * 币本位合约的每张面值（DAPI 符号大写 → USD）。
+   *
+   * dapi 的深度与最优买卖档给的是「张」；给了这张表就把数量折成「币」，
+   * 没给（现货 / U 本位）原样透传。
+   */
+  readonly contractSizes?: ReadonlyMap<string, number>;
 }
 
 /** 一个 Binance 频道：一个上游 stream 名 + 一个 spec。 */
@@ -147,15 +154,22 @@ function tradePayload(data: Record<string, unknown>, now: number): unknown {
   };
 }
 
-function orderBookPayload(data: Record<string, unknown>, spec: StreamSpec, now: number): unknown {
+function orderBookPayload(data: Record<string, unknown>, spec: StreamSpec, now: number, contractSize?: number): unknown {
   const limit = Math.max(1, Math.min(20, spec.depth ?? orderBookDepth(spec.depth)));
   /*
    * 现货部分档位流用 `bids`/`asks`；U 本位 / 币本位与增量流同形，用 `b`/`a`
    * （2026-11 实测 `antusdt@depth5@500ms` 的帧就是 `b`/`a`）。只认一种写法会让
    * 另一个市场永远回空档位。
    */
-  const bids = levelsOf(data['bids'] ?? data['b']).slice(0, limit);
-  const asks = levelsOf(data['asks'] ?? data['a']).slice(0, limit);
+  const fold = (rows: readonly { readonly price: number; readonly volume: number }[]): { readonly price: number; readonly volume: number }[] =>
+    contractSize === undefined
+      ? [...rows]
+      : rows.flatMap((level) => {
+        const volume = coinVolume(level.volume, level.price, contractSize);
+        return volume === undefined ? [] : [{ price: level.price, volume }];
+      });
+  const bids = fold(levelsOf(data['bids'] ?? data['b'])).slice(0, limit);
+  const asks = fold(levelsOf(data['asks'] ?? data['a'])).slice(0, limit);
   return {
     bids,
     asks,
@@ -198,15 +212,36 @@ function liquidationPayload(data: Record<string, unknown>, now: number): unknown
   };
 }
 
-function bidsAsksPayload(data: Record<string, unknown>, now: number): unknown {
+/** 张 → 币：`张数 × 每张 USD / 价格`；价格非正时这个数量不可信，丢掉。 */
+function coinVolume(contracts: number, price: number, contractSize: number): number | undefined {
+  if (!(price > 0) || !(contractSize > 0)) return undefined;
+  const volume = (contracts * contractSize) / price;
+  return Number.isFinite(volume) && volume > 0 ? volume : undefined;
+}
+
+/** 这条 spec 的币本位面值；不是币本位（或没给表）时 undefined。 */
+function contractSizeOf(spec: StreamSpec, options: BinanceMarketOptions): number | undefined {
+  if (options.contractSizes === undefined) return undefined;
+  return options.contractSizes.get(upstreamSymbolOf(spec.series.symbol).toUpperCase());
+}
+
+function bidsAsksPayload(data: Record<string, unknown>, now: number, contractSize?: number): unknown {
   const bid = numberOf(data['b']);
   const ask = numberOf(data['a']);
   if (bid === undefined && ask === undefined) return undefined;
+  const bidQty = numberOf(data['B']);
+  const askQty = numberOf(data['A']);
+  const bidVolume = bidQty === undefined
+    ? undefined
+    : contractSize === undefined ? bidQty : bid === undefined ? undefined : coinVolume(bidQty, bid, contractSize);
+  const askVolume = askQty === undefined
+    ? undefined
+    : contractSize === undefined ? askQty : ask === undefined ? undefined : coinVolume(askQty, ask, contractSize);
   return {
     ...(bid === undefined ? {} : { bid }),
-    ...(numberOf(data['B']) === undefined ? {} : { bidVolume: numberOf(data['B']) }),
+    ...(bidVolume === undefined ? {} : { bidVolume }),
     ...(ask === undefined ? {} : { ask }),
-    ...(numberOf(data['A']) === undefined ? {} : { askVolume: numberOf(data['A']) }),
+    ...(askVolume === undefined ? {} : { askVolume }),
     timestamp: now,
   };
 }
@@ -217,6 +252,7 @@ function frameOf(
   data: Record<string, unknown>,
   stream: BinanceStream,
   now: number,
+  options: BinanceMarketOptions,
 ): { readonly payload: unknown; readonly closed?: true } | undefined {
   switch (spec.channel) {
     case 'bars': {
@@ -234,7 +270,7 @@ function frameOf(
       return payload === undefined ? undefined : { payload };
     }
     case 'orderbook':
-      return { payload: orderBookPayload(data, spec, now) };
+      return { payload: orderBookPayload(data, spec, now, contractSizeOf(spec, options)) };
     case 'markPrice': {
       const payload = markPricePayload(data, now);
       return payload === undefined ? undefined : { payload };
@@ -248,7 +284,7 @@ function frameOf(
       return payload === undefined ? undefined : { payload };
     }
     case 'bidsAsks': {
-      const payload = bidsAsksPayload(data, now);
+      const payload = bidsAsksPayload(data, now, contractSizeOf(spec, options));
       return payload === undefined ? undefined : { payload };
     }
     default:
@@ -349,7 +385,7 @@ export function connectBinanceMarketStream(
       if (entry === undefined || data === undefined) return;
       const now = Date.now();
       for (const spec of entry.specs) {
-        const frame = frameOf(spec, data, stream, now);
+        const frame = frameOf(spec, data, stream, now, options);
         if (frame === undefined) continue;
         enqueue({
           kind: 'frame',

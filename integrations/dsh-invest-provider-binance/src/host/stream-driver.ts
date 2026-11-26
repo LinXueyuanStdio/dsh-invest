@@ -14,13 +14,14 @@
 import type {
   ConnectionDriver,
   ConnectionInit,
+  EgressPort,
   MarketKey,
   StreamFrame,
   StreamSpec,
 } from 'dsh-invest';
-import { marketOfSeries, upstreamSymbolOf } from '../shared/market.ts';
+import { INVERSE_MARKET, marketOfSeries, upstreamSymbolOf } from '../shared/market.ts';
 import type { BinanceStream } from './stream.ts';
-import { connectBinanceMarketStream } from './market-stream.ts';
+import { connectBinanceMarketStream, type BinanceMarketOptions } from './market-stream.ts';
 
 /** 契约层周期 → Vela 写法；没有映射时返回 undefined。 */
 export type VelaTimeframeOf = (timeframe: string) => string | undefined;
@@ -35,11 +36,13 @@ export type VelaTimeframeOf = (timeframe: string) => string | undefined;
 export const MAX_QUEUED_FRAMES = 1024;
 
 /** 造驱动的可注入面。 */
-export interface BinanceStreamOptions {
-  /** 积压到上限开始丢帧时报一次（缺省 `console.warn`，注册面不必再传）。 */
-  readonly warn?: (message: string) => void;
-  /** 积压上限；缺省 {@link MAX_QUEUED_FRAMES}。 */
-  readonly maxQueued?: number;
+export interface BinanceStreamOptions extends Omit<BinanceMarketOptions, 'contractSizes'> {
+  /**
+   * 读币本位合约面值；只在市场是 inverse 时调用，一次覆盖全部合约。
+   *
+   * 深度与最优买卖档在 dapi 里是「张」，面板契约要「币」。
+   */
+  readonly loadContractSizes?: (port: EgressPort) => Promise<ReadonlyMap<string, number>>;
 }
 
 /**
@@ -246,6 +249,19 @@ export function connectBinanceMarkets(
     if (stream === undefined) {
       throw new Error(`binance: 市场 ${market} 没有推送上游`);
     }
-    return connectBinanceMarketStream(stream, velaOf, options)(init);
+    /*
+     * 币本位的档位数量是「张」：读不到面值就让这条订阅可重试地失败，不要拿张当币画。
+     * 现货 / U 本位不读这张表（多一次请求没有任何收益）。
+     */
+    /*
+     * 只有装了档位通道才需要面值：纯 K 线连接（含回测/湖预热）不该为此多打一次 REST。
+     */
+    const needsSizes = init.specs.some((spec) => spec.channel === 'orderbook' || spec.channel === 'bidsAsks');
+    const load = market === INVERSE_MARKET && needsSizes ? options.loadContractSizes : undefined;
+    const contractSizes = load === undefined ? undefined : await load(init.port);
+    return connectBinanceMarketStream(stream, velaOf, {
+      ...options,
+      ...(contractSizes === undefined ? {} : { contractSizes }),
+    })(init);
   };
 }
