@@ -16,7 +16,7 @@ import { translatorFor } from '../src/i18n.ts';
 import { sessionView } from './helpers.ts';
 
 const ALL_KINDS: readonly ExecutorChatNodeKind[] = [
-  'clock-tick', 'turn-process', 'step', 'action', 'order', 'fill', 'approval', 'account', 'reconcile', 'system', 'error',
+  'clock-tick', 'turn-process', 'action', 'order', 'fill', 'approval', 'account', 'reconcile', 'system', 'error',
 ];
 
 const event = (seq: number, type: string, data: Record<string, unknown> = {}): ActivityEventView => ({ seq, time: seq, type, data });
@@ -33,7 +33,6 @@ describe('executor node renderers', () => {
     registerDefaultExecutorNodeRenderers();
     clearExecutorNodeRenderers();
     expect(allExecutorNodeKindsRendered(ALL_KINDS)).toBe(false);
-    expect(resolveExecutorNodeRenderer('step')).toBeUndefined();
     registerDefaultExecutorNodeRenderers();
   });
 

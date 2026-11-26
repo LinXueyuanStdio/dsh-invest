@@ -64,7 +64,7 @@ function rowRenderer(kind: ExecutorChatNodeKind): ExecutorNodeRenderer {
 }
 
 const ROW_KINDS: readonly ExecutorChatNodeKind[] = [
-  'step', 'action', 'order', 'fill', 'approval', 'account', 'reconcile', 'system', 'error',
+  'action', 'order', 'fill', 'approval', 'account', 'reconcile', 'system', 'error',
 ];
 
 /** Register the built-in renderers; HMR may replace the same kind. */

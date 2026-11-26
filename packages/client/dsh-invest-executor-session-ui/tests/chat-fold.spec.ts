@@ -48,7 +48,6 @@ describe('chat fold model', () => {
   });
 
   it('maps node kinds to non-duplicated UI categories', () => {
-    expect(foldCategoryOfKind('step')).toBe('executor');
     expect(foldCategoryOfKind('action')).toBe('agent');
     expect(foldCategoryOfKind('order')).toBe('order');
     expect(foldCategoryOfKind('fill')).toBe('fill');
