@@ -1,6 +1,6 @@
 import type { ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
 import { ChevronUp, Clock, TrendingUp } from 'lucide-react';
-import { createConversationController, createJournalSupervisor, createJournalWindow, createSessionUiState, reduceSessionUi, type ApprovalDecisionError, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
+import { createConversationController, createJournalSupervisor, createJournalWindow, createSessionUiState, linkedAgentSessionIds, reduceSessionUi, type ApprovalDecisionError, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from 'react';
 import type { EquityPoint } from '../shared/trading/index.ts';
 import { ExecutorSessionEquityChart } from './components/session-equity-chart.tsx';
@@ -10,14 +10,15 @@ import { IconGaugeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
 import { createBookFeed } from './executor-depth.ts';
 import { sharedMarketStream } from './chart/market-stream.ts';
 import { fallbackTranslate, type Translate } from './i18n.ts';
-import { withSessionHeader } from './session.ts';
+import { getSessionId, subscribeSessionId, withSessionHeader } from './session.ts';
+import { agentSessionInfos, subscribeAgentSessions } from './session-directory.ts';
 
 /* 轮/步复用宿主的 gauge 图标;时钟和趋势用 lucide(第三方),1.75 描边在 13px 下更轻。 */
 function FootClock({ size }: { readonly size?: number }): ReactElement { return <Clock size={size} strokeWidth={1.75} />; }
 function FootTrend({ size }: { readonly size?: number }): ReactElement { return <TrendingUp size={size} strokeWidth={1.75} />; }
 const FOOT_ICONS = { gauge: IconGaugeOutlineRegular, clock: FootClock, trend: FootTrend };
 function FoldChevron({ size }: { readonly size?: number }): ReactElement { return <ChevronUp size={size} strokeWidth={1.75} />; }
-import { getOpenSession } from './navigation.ts';
+import { getOpenSession, subscribeNavigation } from './navigation.ts';
 import { getShell } from './shell.ts';
 import { openPluginList, startAgentSession } from './navigation.ts';
 import { openSymbolPicker } from './symbol-picker.ts';
@@ -129,6 +130,19 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
   const [nonce, setNonce] = useState(0);
   const [auxTick, setAuxTick] = useState(0);
   const [streamDown, setStreamDown] = useState(false);
+  /*
+   * 标题末尾的「已连接」要能列出**每一条**连着这条执行会话的 agent session。
+   * 目录在宿主 `sessions` 里（标题/运行状态/最近活动），只读快照，不发请求。
+   */
+  const linkedAgentIds = linkedAgentSessionIds(view?.link);
+  const agentSessions = useSyncExternalStore(
+    subscribeAgentSessions,
+    () => agentSessionInfos(linkedAgentIds),
+    () => agentSessionInfos(linkedAgentIds),
+  );
+  const currentSessionId = useSyncExternalStore(subscribeSessionId, getSessionId, getSessionId);
+  /** 宿主的「切会话」能力可能晚到/缺席；缺席时徽标只报状态，不做一次空点击。 */
+  const openSession = useSyncExternalStore(subscribeNavigation, getOpenSession, getOpenSession);
   const [tradeStats, setTradeStats] = useState<Readonly<Record<string, TradeAccountStat>>>({});
   const [equityPoints, setEquityPoints] = useState<readonly EquityPoint[]>([]);
   const [equityLoading, setEquityLoading] = useState(true);
@@ -421,11 +435,19 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
   };
   const onDownloadTransactions = (): void => { downloadCsv(`transaction-${executorSessionId}.csv`, transactionCsv(view)); };
   const onDownloadPositions = (): void => { downloadCsv(`position-${executorSessionId}.csv`, positionCsv(view)); };
-  const linkedSessionId = view.link.status === 'linked' || view.link.status === 'repaired' ? view.link.sessionId : undefined;
-  const onOpenAgentSession = linkedSessionId === undefined ? undefined : (): void => { getOpenSession()?.(linkedSessionId); };
+  /*
+   * 当前会话就在连接里时，徽标不提供跳转；菜单里点它也只是关掉菜单。
+   * 没有 `openSession` 的部署传 undefined —— 徽标不假装可点。
+   */
+  const onOpenAgentSession = openSession === undefined
+    ? undefined
+    : (sessionId: string): void => {
+      if (sessionId === currentSessionId) return;
+      openSession(sessionId);
+    };
   return (
     <div className="dsh-invest-session-page dsh-invest-executor-session-page" data-executor-session-page>
-      <ExecutorSessionSurface t={translate} view={surfaceView} onDownloadTransactions={onDownloadTransactions} onDownloadPositions={onDownloadPositions} {...(onOpenAgentSession === undefined ? {} : { onOpenAgentSession })} ui={ui} onUi={onUi} chatHistory={chatHistory} chatConversation={conversationSnapshot} {...(onBack === undefined ? {} : { onBack })} tradeStats={tradeStats} equityCard={<ExecutorSessionEquityChart
+      <ExecutorSessionSurface t={translate} view={surfaceView} onDownloadTransactions={onDownloadTransactions} onDownloadPositions={onDownloadPositions} agentSessions={agentSessions} {...(currentSessionId === undefined ? {} : { currentSessionId })} {...(onOpenAgentSession === undefined ? {} : { onOpenAgentSession })} ui={ui} onUi={onUi} chatHistory={chatHistory} chatConversation={conversationSnapshot} {...(onBack === undefined ? {} : { onBack })} tradeStats={tradeStats} equityCard={<ExecutorSessionEquityChart
       t={t ?? fallbackTranslate}
       points={equityPoints}
       loading={equityLoading}

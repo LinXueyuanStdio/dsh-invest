@@ -75,6 +75,7 @@ import { createLocaleSource, type LocaleSource } from './locale-source.ts';
 import { installPluginPage } from './plugin-page.tsx';
 import { installPathReveal, revealInstalledPath } from './path-reveal.ts';
 import { setRequestLocale } from './session.ts';
+import { installSessionDirectory } from './session-directory.ts';
 import { configFormsFaceOf, entrySeated, localeFaceOf, slotsOf, tabTypeSeated } from './services.ts';
 import { createInvestSettings, type InvestSettingsStore } from './settings.ts';
 import { applyColorScheme, clearColorScheme, resolveColorScheme } from './color-scheme.ts';
@@ -750,6 +751,12 @@ export function apply(ctx: ClientCtx): void {
     setPluginNavigation(injected.get('pluginNavigation') as PluginNavigationFace | undefined);
     return () => setPluginNavigation(undefined);
   });
+
+  /*
+   * 已连接的 agent session 的标题/运行状态：执行会话日志里只有 id，名字在宿主
+   * 会话目录里。可选服务，缺了标题就只显示 id —— 不阻塞插件激活。
+   */
+  ctx.inject(['sessions'], (injected) => installSessionDirectory(injected.get('sessions')));
 
   /*
    * 语言:注册字典 + 把服务面交给界面。两者都在延迟注入里,所以一个没装语言插件的

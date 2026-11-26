@@ -4,6 +4,9 @@ import { fallbackTranslate } from '../../src/client/i18n.ts';
 import { ExecutorSessionPage } from '../../src/client/executor-session-page.tsx';
 import type { WebSocketLike } from '../../src/client/channel/client.ts';
 import { mountShell } from '../../src/client/shell.ts';
+import { setUiWorkspace } from '../../src/client/navigation.ts';
+import { setSessionId } from '../../src/client/session.ts';
+import { installSessionDirectory } from '../../src/client/session-directory.ts';
 import { TestCtx } from './helpers/harness.ts';
 import { flush, mount } from './helpers/kit.ts';
 
@@ -124,5 +127,53 @@ it('reads the view again when the host reports an executor display action', asyn
   expect(viewReads()).toBe(before + 2);
   page.unmount();
   shell.dispose();
+  vi.unstubAllGlobals();
+});
+
+it('lists every connected agent session by title and switches to the chosen one', async () => {
+  const linked = { ...view, link: { status: 'linked' as const, sessionId: 'agent-1', sessionIds: ['agent-1', 'agent-2'] } };
+  vi.stubGlobal('fetch', vi.fn(async (_input?: RequestInfo | URL, _init?: RequestInit) => new Response(
+    JSON.stringify(linked),
+    { status: 200, headers: { 'content-type': 'application/json' } },
+  )));
+  const openSession = vi.fn();
+  // 固定的 updatedAt：替身每读一次都变时间会让快照身份永远在变（真实宿主不会）。
+  const now = Date.now();
+  let disposeDirectory = (): void => { /* 下面的 flush 里赋值 */ };
+  await flush(() => {
+    setSessionId('agent-1');
+    setUiWorkspace({ openSession });
+    disposeDirectory = installSessionDirectory({
+      list: {
+        getSnapshot: () => ({
+          byId: {
+            'agent-1': { displayTitle: '主策略会话', running: true, updatedAt: now - 60_000 },
+            'agent-2': { displayTitle: '研究会话', running: false, updatedAt: now - 2 * 60 * 60_000 },
+          },
+        }),
+        subscribe: () => () => { /* 用例不推目录更新 */ },
+      },
+    });
+  });
+  const page = mount(<ExecutorSessionPage executorSessionId="es_1" t={translatorFor('zh')} />);
+  await flush(async () => { await Promise.resolve(); });
+  const trigger = page.query('[data-session-agent-menu]') as HTMLButtonElement;
+  expect(trigger).not.toBeNull();
+  await flush(() => { trigger.click(); });
+  const rows = [...document.body.querySelectorAll('[data-session-agent-row]')];
+  expect(rows).toHaveLength(2);
+  expect(rows[0]?.textContent).toContain('主策略会话');
+  expect(rows[0]?.textContent).toContain('当前会话');
+  expect(rows[1]?.textContent).toContain('研究会话');
+
+  const buttons = [...document.body.querySelectorAll('[role="menuitem"]')] as HTMLButtonElement[];
+  await flush(() => { buttons[1]!.click(); });
+  expect(openSession).toHaveBeenCalledWith('agent-2');
+  page.unmount();
+  await flush(() => {
+    disposeDirectory();
+    setUiWorkspace(undefined);
+    setSessionId(undefined);
+  });
   vi.unstubAllGlobals();
 });

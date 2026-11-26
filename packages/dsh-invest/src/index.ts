@@ -196,6 +196,7 @@ import { createJsonlExecutorSessionPersistence } from 'dsh-invest-executor-sessi
 import type { ReconcileReport } from './host/trading/executor-session-contract.ts';
 import { adaptTradingExecutor } from './host/trading/executor-adapter.ts';
 import { createExecutorSessionHost, type ExecutorSessionHost } from './host/trading/executor-session-host.ts';
+import { pruneDeadLinks } from './host/trading/executor-link-view.ts';
 import { buildExecutorSessionHeader, scheduleOfHeader } from './host/trading/executor-session-header.ts';
 import { createExecutorSessionMarket, type ExecutorSessionMarket } from './host/trading/executor-session-market.ts';
 import { reconcileSession } from './host/trading/executor-session-reconcile.ts';
@@ -4374,13 +4375,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       },
       async snapshot(id, request) {
         const view = await (await executorApiFor(root, id)).snapshot(id, request);
-        const linked = view.link.status === 'linked' || view.link.status === 'repaired';
-        if (!linked || view.link.sessionId === undefined || sessionsService === undefined) return view;
+        if (sessionsService === undefined) return view;
         try {
-          // agent 侧会话被删/被归档：link 事实还在日志里，但读侧必须说 broken。
-          if (sessionsService.get(view.link.sessionId) === undefined) {
-            return { ...view, link: { status: 'broken' as const, sessionId: view.link.sessionId } };
-          }
+          /*
+           * agent 侧会话被删/被归档：link 事实还在日志里，但读侧不能继续说它连着。
+           * 逐个判，因为一条执行会话可以连多个会话 —— 只死一个时其余仍是有效操作者。
+           */
+          const pruned = pruneDeadLinks(view.link, (agent) => sessionsService!.get(agent) !== undefined);
+          return pruned === undefined ? view : { ...view, link: pruned };
         } catch { /* 拿不到会话服务就保留日志里的 linked */ }
         return view;
       },

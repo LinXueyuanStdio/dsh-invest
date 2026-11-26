@@ -153,6 +153,55 @@ export const SESSION_UI_CSS = `
   height: 10px;
   flex: 0 0 auto;
 }
+/* 多个 agent session 连着同一个执行会话时，徽标的菜单里每行比默认单行多一层信息。 */
+.dsh-invest-executor-session-link-menu { min-width: 240px; }
+.dsh-invest-executor-session-link-menu-body { display: flex; flex-direction: column; min-width: 0; }
+.dsh-invest-executor-session-link-menu-title {
+  padding: 5px 6px 4px;
+  color: var(--ex-dim);
+  font-size: 9.5px;
+  letter-spacing: .04em;
+}
+.dsh-invest-executor-session-link-option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 190px;
+  white-space: normal;
+}
+.dsh-invest-executor-session-link-option-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.dsh-invest-executor-session-link-option-name {
+  max-width: 230px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 560;
+}
+.dsh-invest-executor-session-link-option-current {
+  flex: 0 0 auto;
+  padding: 0 5px;
+  border: 1px solid color-mix(in srgb, var(--ex-blue) 30%, var(--ex-line));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ex-blue) 14%, transparent);
+  color: var(--ex-blue);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 14px;
+}
+.dsh-invest-executor-session-link-option-meta {
+  display: flex;
+  align-items: center;
+  color: var(--ex-muted);
+  font-size: 10px;
+  line-height: 13px;
+}
+.dsh-invest-executor-session-link-option-meta > span + span::before {
+  content: '·';
+  margin: 0 5px;
+  color: var(--ex-dim);
+}
+.dsh-invest-executor-session-link-option-state[data-state="running"] { color: var(--ex-green); }
+.dsh-invest-executor-session-link-option-id { font-family: var(--ex-mono); opacity: .75; }
 .dsh-invest-executor-session-header-actions { margin-left: auto; display: flex; align-items: center; gap: 5px; flex: 0 0 auto; }
 .dsh-invest-executor-session-header-action {
   width: 26px;

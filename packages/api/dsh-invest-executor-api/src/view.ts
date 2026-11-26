@@ -241,7 +241,15 @@ export interface ExecutorSessionSummaryView {
 
 export interface ExecutorSessionLinkView {
   readonly status: 'none' | 'linked' | 'unlinked' | 'repaired' | 'broken';
+  /** 主操作者（按 link/agent-opened 顺序的第一个）；旧客户端只认这个字段。 */
   readonly sessionId?: string;
+  /**
+   * 仍连着的全部 agent session（按 opened 顺序）。
+   *
+   * 一个执行会话本来就有 N 个平等操作者；标题末尾的「已连接」要能列出并跳到每一条。
+   * 缺席 = 旧宿主只报了一个（读侧退回 `[sessionId]`）。
+   */
+  readonly sessionIds?: readonly string[];
 }
 
 export interface ExecutorReconcileReport {
@@ -843,7 +851,9 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
   };
 
   const agent = snapshot.agents[0];
-  const link: ExecutorSessionLinkView = agent === undefined ? { status: 'none' } : { status: 'linked', sessionId: agent };
+  const link: ExecutorSessionLinkView = agent === undefined
+    ? { status: 'none' }
+    : { status: 'linked', sessionId: agent, sessionIds: [...snapshot.agents] };
 
   return {
     executorSessionId: input.executorSessionId,

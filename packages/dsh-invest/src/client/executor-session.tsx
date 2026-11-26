@@ -1,6 +1,6 @@
 import type { ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
 import { ensureActionUiStyles } from 'dsh-invest-executor-action-ui';
-import { ensureSessionUiStyles, SessionShell, type ApprovalDecisionError, type SessionFootIcons, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
+import { ensureSessionUiStyles, SessionShell, type AgentSessionLink, type ApprovalDecisionError, type SessionFootIcons, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
 import { ensureTicketStyles, type OrderBookLevel } from 'dsh-invest-executor-ticket';
 import type { ReactElement, ReactNode } from 'react';
 import type { Translate } from './i18n.ts';
@@ -35,7 +35,11 @@ export interface ExecutorSessionSurfaceProps {
   readonly equityCard?: ReactNode;
   onDownloadTransactions?(): void;
   onDownloadPositions?(): void;
-  onOpenAgentSession?(): void;
+  /** 仍连着的 agent session 的补充信息（标题/运行状态/最近活动）。 */
+  readonly agentSessions?: readonly AgentSessionLink[];
+  /** 当前页面所属的 agent session。 */
+  readonly currentSessionId?: string;
+  onOpenAgentSession?(sessionId: string): void;
   loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
   subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
   pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;

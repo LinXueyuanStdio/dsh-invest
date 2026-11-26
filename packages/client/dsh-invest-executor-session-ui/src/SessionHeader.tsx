@@ -1,5 +1,6 @@
 import type { ExecutorSessionView } from 'dsh-invest-executor-api';
 import { useState, type ReactElement, type ReactNode } from 'react';
+import { AgentLinkBadge, type AgentSessionLink } from './AgentLinkBadge.tsx';
 import { buildChatRows } from './ChatView.tsx';
 import { executorLabel, sessionStatusLabel } from './labels.ts';
 import { dateLocale, LOCAL_TRANSLATE, type Translate } from './i18n.ts';
@@ -11,8 +12,12 @@ export interface SessionHeaderProps {
   onBack?(): void;
   /** Header 的第二段（当前是 tablist）；title 行与 tabs 共用一条底边线。 */
   readonly children?: ReactNode;
-  /** 点击已 link 的 agent session：交给宿主切到那条会话。 */
-  onOpenAgentSession?(): void;
+  /** 仍连着的 agent session 的补充信息（标题/运行状态/最近活动）；只有 id 也能用。 */
+  readonly agentSessions?: readonly AgentSessionLink[];
+  /** 当前页面所属的 agent session：连的就是它时徽标不提供跳转。 */
+  readonly currentSessionId?: string;
+  /** 跳到某条已连接的 agent session；交给宿主切会话。 */
+  onOpenAgentSession?(sessionId: string): void;
 }
 
 function sessionDigest(t: Translate, view: ExecutorSessionView): string {
@@ -50,15 +55,9 @@ function downloadSession(view: ExecutorSessionView): void {
   URL.revokeObjectURL(url);
 }
 
-function linkBadge(t: Translate, view: ExecutorSessionView): string {
-  const status = view.link?.status ?? 'none';
-  if (status === 'linked') return t('executor.header.link.linked');
-  if (status === 'repaired') return t('executor.header.link.repaired');
-  if (status === 'broken') return t('executor.header.link.broken');
-  return t('executor.header.link.unlinked');
-}
-
-export function SessionHeader({ t = LOCAL_TRANSLATE, view, onBack, children, onOpenAgentSession }: SessionHeaderProps): ReactElement {
+export function SessionHeader({
+  t = LOCAL_TRANSLATE, view, onBack, children, agentSessions, currentSessionId, onOpenAgentSession,
+}: SessionHeaderProps): ReactElement {
   const [copied, setCopied] = useState(false);
   const onCopy = (): void => {
     const clipboard = navigator.clipboard;
@@ -90,31 +89,13 @@ export function SessionHeader({ t = LOCAL_TRANSLATE, view, onBack, children, onO
             <h1>{view.title === '' ? t('executor.header.defaultTitle') : view.title}</h1>
           </div>
         </div>
-        {(() => {
-          const link = view.link;
-          const linkStatus = link?.status ?? 'none';
-          const linked = link !== undefined && (link.status === 'linked' || link.status === 'repaired');
-          const canOpen = linked && link?.sessionId !== undefined && onOpenAgentSession !== undefined;
-          const label = linkBadge(t, view);
-          return canOpen ? (
-            <button
-              type="button"
-              className="dsh-invest-executor-session-status dsh-invest-executor-session-status-link"
-              data-link-status={linkStatus}
-              data-session-agent-link={link.sessionId}
-              title={t('executor.header.openAgent')}
-              aria-label={`${label} · ${t('executor.header.openAgent')}`}
-              onClick={onOpenAgentSession}
-            >
-              {label}
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
-              </svg>
-            </button>
-          ) : (
-            <span className="dsh-invest-executor-session-status" data-link-status={linkStatus}>{label}</span>
-          );
-        })()}
+        <AgentLinkBadge
+          t={t}
+          link={view.link}
+          {...(agentSessions === undefined ? {} : { agentSessions })}
+          {...(currentSessionId === undefined ? {} : { currentSessionId })}
+          {...(onOpenAgentSession === undefined ? {} : { onOpenAgentSession })}
+        />
         <span className="dsh-invest-executor-session-header-actions">
           <button
             className="dsh-invest-executor-session-header-action"
