@@ -95,6 +95,13 @@ export interface SidebarRightTabsLike {
   entries?(): readonly TabTypeDefinition[];
 }
 
+/** 宿主 renderSlot 的最小结构面；只有声明了 children 的 slot 组件才拿得到。 */
+export interface RenderSlotOptions {
+  readonly only?: string;
+  readonly fallback?: unknown;
+}
+export type RenderSlot = (key: string, owner?: object, options?: RenderSlotOptions) => unknown;
+
 /** 席位系统。 */
 export interface SlotsLike {
   inject(name: string, fn: () => (() => void) | void): () => void;
@@ -104,6 +111,8 @@ export interface SlotsLike {
    * `entrySeated`。**可选**:旧面没有它,守卫就退化为「放行」。
    */
   entries?(name: string): unknown;
+  /** 宿主 ui-slots 的标准 props 源；旧面没有时降级。 */
+  provideRoot?(contribution: { readonly props?: Readonly<Record<string, unknown>> }): () => void;
 }
 
 /** 语言快照(只声明我们用到的字段)。 */

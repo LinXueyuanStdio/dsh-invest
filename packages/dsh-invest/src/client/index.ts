@@ -54,6 +54,7 @@ import type { FrameScheduler } from './frame-batch.ts';
 import { ALL_DICT_EN, ALL_DICT_ZH, DICT_EN, DICT_ZH, type Translate } from './i18n.ts';
 import { INVEST_FEATURES, createInvestWorkbenchService } from './invest/service.ts';
 import { createPages, type InvestPagesApi } from './invest/pages.ts';
+import { useDataJournal, useDataNeed, usePrice, useQuoteBatch } from './use-data-need.ts';
 import { createInstrumentPage } from './pages/instrument-page.tsx';
 import { EXECUTOR_SESSION_PAGE, ExecutorSessionPageView, executorSessionPageTitle } from './pages/executor-session-page.tsx';
 import { OnboardingPageView } from './pages/onboarding-page.tsx';
@@ -83,6 +84,7 @@ import { installWsCarrier } from './ws-carrier.ts';
 import { createMuxTransport } from './mux/transport.ts';
 import { carrierSocketImpl } from './ws-carrier.ts';
 import { createMuxClient } from './mux/client.ts';
+import { createMuxNeedTransport, installNeedTransport } from './mux/needs.ts';
 import { createMuxChannelLane, installMuxChannelLane } from './mux/lane.ts';
 import {
   createMuxDatasetPort,
@@ -104,7 +106,7 @@ import { getSessionId } from './session.ts';
 import { wsUrlOf } from './ws-url.ts';
 import { setPluginNavigation, setUiWorkspace, type PluginNavigationFace, type UiWorkspaceFace } from './navigation.ts';
 import { ensureStyles } from './styles.ts';
-import type { ClientCtx, SidebarRightTabsLike, SlotsLike, TabSessionProps } from './types.ts';
+import type { ClientCtx, RenderSlot, SidebarRightTabsLike, SlotsLike, TabSessionProps } from './types.ts';
 
 import { translateWith } from './viewkit.ts';
 import { createCatalogApi } from './catalog-api.ts';
@@ -190,6 +192,14 @@ export function apply(ctx: ClientCtx): void {
   if (entrySeated(ctx, BODY_SLOT, TAB_ID)) {
     log.info('本页已经挂载过本插件,跳过重复注册。');
     return;
+  }
+  if (slots.provideRoot !== undefined) {
+    ctx.effect(
+      () => slots.provideRoot!({
+        props: { useDataNeed, usePrice, useQuoteBatch, useDataJournal },
+      }),
+      'dsh-invest: standard props',
+    );
   }
   if (typeof ctx.inject !== 'function') {
     log.warn('ctx.inject 不可用,右侧栏 tab 未注册。');
@@ -447,6 +457,9 @@ export function apply(ctx: ClientCtx): void {
         ? undefined
         : installMuxChannelLane(createMuxChannelLane(transport));
       const mux = transport === undefined ? undefined : createMuxClient({ transport });
+      const removeNeedTransport = mux === undefined
+        ? undefined
+        : installNeedTransport(() => createMuxNeedTransport(mux));
       const removePort = mux === undefined
         ? undefined
         : installMuxMarketPort(createMuxMarketPort(mux));
@@ -473,6 +486,7 @@ export function apply(ctx: ClientCtx): void {
       if (mux !== undefined) visibilityDoc?.addEventListener?.('visibilitychange', onVisibility);
       return () => {
         visibilityDoc?.removeEventListener?.('visibilitychange', onVisibility);
+        removeNeedTransport?.();
         removeQuotesPort?.();
         removeExecutorPort?.();
         removeDetailPort?.();
@@ -829,13 +843,21 @@ export function apply(ctx: ClientCtx): void {
         // 可能已经先坐下了 —— 所以决定要在**触发时**做,不是在登记时。
         if (entrySeated(ctx, BODY_SLOT, TAB_ID)) return undefined;
         return slots.register(
-          { name: BODY_SLOT, key: TAB_ID, locale: NAMESPACE },
-          (props?: TabSessionProps) => createElement(InvestTab, {
+          {
+            name: BODY_SLOT,
+            key: TAB_ID,
+            locale: NAMESPACE,
+            children: {
+              'dsh-invest-home.tabs': { kind: 'list', scope: 'root' },
+            },
+          },
+          (props?: TabSessionProps & { readonly renderSlot?: RenderSlot }) => createElement(InvestTab, {
             localeSource,
             pages,
             sessionId: props?.sessionId,
             useSession: props?.useSession,
             useSessions: props?.useSessions,
+            ...(props?.renderSlot === undefined ? {} : { renderSlot: props.renderSlot }),
           }),
         );
       }));

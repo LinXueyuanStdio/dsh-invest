@@ -13,7 +13,15 @@
 import { act, createElement, type MouseEvent as ReactMouseEvent, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { WatchlistQuote } from 'dsh-invest/client/service';
+import type {
+  NeedOptions,
+  QuoteBatchState,
+  UseDataJournal,
+  UseDataNeed,
+  UsePrice,
+  UseQuoteBatch,
+  WatchlistQuote,
+} from 'dsh-invest/client/service';
 import type {
   HomeCardData,
   HomeCardDetailProps,
@@ -40,6 +48,21 @@ import {
   type LimitUpPayload,
   type MaPayload,
 } from '../../src/shared/datasets.ts';
+
+type QuoteCalls = Array<{
+  readonly ids: readonly string[];
+  readonly options: NeedOptions | undefined;
+}>;
+
+function quoteHook(
+  state: QuoteBatchState,
+  calls: QuoteCalls,
+): UseQuoteBatch {
+  return ((ids: readonly string[], options?: NeedOptions) => {
+    calls.push({ ids, options });
+    return state;
+  }) as UseQuoteBatch;
+}
 
 const TODAY_ID = 'eastmoney:today';
 const HOT_STOCKS_ID = 'eastmoney:hot-stocks';
@@ -129,8 +152,26 @@ function cardView(id: string): HomeCardView {
 }
 
 /** 卡片 props;只覆盖用例关心的字段。 */
+const EMPTY_QUOTES: QuoteBatchState = {
+  status: 'empty',
+  byId: new Map(),
+  missing: new Set<string>(),
+  stale: false,
+  retry: () => undefined,
+};
+
+const DEFAULT_QUOTE_HOOK = quoteHook(EMPTY_QUOTES, []);
+const EMPTY_NEED = { status: 'loading', retry: () => undefined };
+const DEFAULT_DATA_NEED = (() => EMPTY_NEED) as unknown as UseDataNeed;
+const DEFAULT_PRICE = (() => EMPTY_NEED) as unknown as UsePrice;
+const DEFAULT_JOURNAL = (() => EMPTY_NEED) as unknown as UseDataJournal;
+
 function props(overrides: Partial<HomeCardProps> = {}): HomeCardProps {
   return {
+    useDataNeed: DEFAULT_DATA_NEED,
+    usePrice: DEFAULT_PRICE,
+    useQuoteBatch: DEFAULT_QUOTE_HOOK,
+    useDataJournal: DEFAULT_JOURNAL,
     id: HOT_STOCKS_ID,
     locale: 'zh',
     active: true,
@@ -316,8 +357,9 @@ describe('热门股票卡', () => {
   });
 
   it('页面级 useQuoteBatch 覆盖行内价格与涨跌', () => {
-    const useQuoteBatch = vi.fn(() => ({
-      status: 'ready' as const,
+    const calls: QuoteCalls = [];
+    const useQuoteBatch = quoteHook({
+      status: 'ready',
       byId: new Map([['eastmoney.sh.stock:600519', {
         instrumentId: 'eastmoney.sh.stock:600519', price: 1600, pct: 2.5,
         prevClose: 1560, chg: 40, providerId: 'test', asOf: 1, fetchedAt: 1, stale: false,
@@ -325,15 +367,14 @@ describe('热门股票卡', () => {
       missing: new Set<string>(),
       stale: false,
       retry: () => {},
-    }));
+    }, calls);
     const container = mount(createElement(HotStocksCard, props({ data: ready(HOT_STOCKS), useQuoteBatch })));
     const first = container.querySelector('[data-stock-ticker]') as HTMLElement;
     expect(first.textContent).toContain('1600.00');
     expect(first.textContent).toContain('+2.50%');
-    expect(useQuoteBatch).toHaveBeenCalledWith(
-      expect.arrayContaining(['eastmoney.sh.stock:600519']),
-      expect.objectContaining({ refreshSec: 5, active: true }),
-    );
+    expect(calls[0]?.ids).toEqual(expect.arrayContaining(['eastmoney.sh.stock:600519']));
+    expect(calls[0]?.options?.refreshSec).toBe(5);
+    expect(calls[0]?.options?.active).toBe(true);
   });
 
   it('行点击进标的详情,整卡点击走 open()', () => {
@@ -463,8 +504,9 @@ describe('涨停聚焦卡', () => {
   });
 
   it('页面级 useQuoteBatch 覆盖涨停行的最新价与涨跌', () => {
-    const useQuoteBatch = vi.fn(() => ({
-      status: 'ready' as const,
+    const calls: QuoteCalls = [];
+    const useQuoteBatch = quoteHook({
+      status: 'ready',
       byId: new Map([['eastmoney.sh.stock:600519', {
         instrumentId: 'eastmoney.sh.stock:600519', price: 1600, pct: 2.5,
         prevClose: 1560, chg: 40, providerId: 'test', asOf: 1, fetchedAt: 1, stale: false,
@@ -472,7 +514,7 @@ describe('涨停聚焦卡', () => {
       missing: new Set<string>(),
       stale: false,
       retry: () => {},
-    }));
+    }, calls);
     const container = mount(createElement(LimitUpCard, props({
       id: LIMIT_UP_ID,
       data: ready(LIMIT_UP),
@@ -481,20 +523,19 @@ describe('涨停聚焦卡', () => {
     const first = container.querySelector('[data-limit-up-ticker="600519"]') as HTMLElement;
     expect(first.textContent).toContain('1600.00');
     expect(first.textContent).toContain('+2.50%');
-    expect(useQuoteBatch).toHaveBeenCalledWith(
-      expect.arrayContaining(['eastmoney.sh.stock:600519']),
-      expect.objectContaining({ refreshSec: 5, active: true }),
-    );
+    expect(calls[0]?.ids).toEqual(expect.arrayContaining(['eastmoney.sh.stock:600519']));
+    expect(calls[0]?.options?.refreshSec).toBe(5);
+    expect(calls[0]?.options?.active).toBe(true);
   });
 
   it('报价未就绪时退回 dataset 行内价格', () => {
-    const useQuoteBatch = vi.fn(() => ({
-      status: 'loading' as const,
+    const useQuoteBatch = quoteHook({
+      status: 'loading',
       byId: new Map(),
       missing: new Set<string>(),
       stale: false,
       retry: () => {},
-    }));
+    }, []);
     const container = mount(createElement(LimitUpCard, props({
       id: LIMIT_UP_ID,
       data: ready(LIMIT_UP),

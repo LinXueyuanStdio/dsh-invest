@@ -123,6 +123,9 @@ describe('注册表', () => {
     expect(service.features).toBe(INVEST_FEATURES);
     expect(service.features).toContain('windowType');
     expect(service.features).toContain('linkInstrument');
+
+
+
     // 版本可以被显式覆盖(诊断用);但能力探测一律看 features,不看版本号。
     const pinned = createInvestWorkbenchService({ warn: () => { /* 静音 */ }, version: '9.9.9', instrumentDetail: fakeDetailFace() });
     expect(pinned.version).toBe('9.9.9');

@@ -31,6 +31,8 @@ export interface MuxFrameMeta {
   readonly asOf?: number;
   readonly stale?: true;
   readonly replay?: true;
+  readonly source?: string;
+  readonly degraded?: true;
 }
 
 /** 订阅者的回调。 */
@@ -235,6 +237,8 @@ export function createMuxClient(options: MuxClientOptions): MuxClient {
           ...(frame.asOf === undefined ? {} : { asOf: frame.asOf }),
           ...(frame.stale === true ? { stale: true } : {}),
           ...(frame.replay === true ? { replay: true } : {}),
+          ...(frame.source === undefined ? {} : { source: frame.source }),
+          ...(frame.degraded === true ? { degraded: true } : {}),
         });
         return;
       case 'status':

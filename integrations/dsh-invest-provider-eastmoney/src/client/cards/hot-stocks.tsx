@@ -14,6 +14,7 @@
 
 import type { ReactElement } from 'react';
 import type { HomeCardDetailProps, HomeCardProps } from 'dsh-invest-home/client/service';
+import type { UseQuoteBatch, WatchlistQuote } from 'dsh-invest/client/service';
 import { SOURCE_ID, instrumentIdOf } from '../../shared/descriptor.ts';
 import {
   CardBody,
@@ -111,8 +112,86 @@ function StocksTable(props: {
   );
 }
 
+/** 行渲染:有实时 quote 就用它覆盖 dataset 自带的价格/涨跌。 */
+function StockRows(props: {
+  readonly rows: readonly StockRow[];
+  readonly maxAbs: number;
+  readonly locale?: string;
+  readonly quotes?: ReadonlyMap<string, WatchlistQuote>;
+  openInstrument(instrumentId: string, template?: string): void;
+}): ReactElement {
+  const t = translator(props.locale);
+  return (
+    <div className="dsh-invest-eastmoney-stock-list">
+      {props.rows.map((row, index) => {
+        const quote = props.quotes?.get(instrumentIdOf(row.ticker));
+        const price = quote?.price ?? row.price;
+        const changePct = quote?.pct ?? row.changePct;
+        const tone = changePct > 0 ? 'up' : changePct < 0 ? 'down' : 'flat';
+        const ratio = props.maxAbs > 0 ? Math.min(1, Math.abs(changePct) / props.maxAbs) : 0;
+        return (
+          <button
+            key={row.ticker}
+            type="button"
+            className="dsh-invest-eastmoney-stock-row"
+            data-card-interactive="true"
+            data-stock-ticker={row.ticker}
+            data-rank={index + 1}
+            onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined); }}
+          >
+            <span className="dsh-invest-eastmoney-stock-rank">{index + 1}</span>
+            <span className="dsh-invest-eastmoney-stock-id">
+              <span className="dsh-invest-eastmoney-stock-name" title={row.name}>{row.name}</span>
+              <span className="dsh-invest-eastmoney-stock-meta">
+                {row.ticker} · {formatAmount(row.turnover, props.locale)}
+              </span>
+            </span>
+            <span className="dsh-invest-eastmoney-stock-bar" aria-hidden="true">
+              <span
+                className="dsh-invest-eastmoney-stock-bar-fill"
+                data-tone={tone}
+                style={{ width: `${ratio * 50}%` }}
+              />
+            </span>
+            <span className="dsh-invest-eastmoney-stock-price">{formatPrice(price)}</span>
+            <span className={`dsh-invest-eastmoney-stock-pct ${toneClass(changePct)}`}>
+              {formatPct(changePct)}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** 带页面级组合订阅的行;同页其它卡要同一只票时由 NeedBus 合并。 */
+function StocksWithQuotes({
+  rows, maxAbs, locale, active, useQuoteBatch, openInstrument,
+}: {
+  readonly rows: readonly StockRow[];
+  readonly maxAbs: number;
+  readonly locale?: string;
+  readonly active: boolean;
+  readonly useQuoteBatch: UseQuoteBatch;
+  openInstrument(instrumentId: string, template?: string): void;
+}): ReactElement {
+  const quotes = useQuoteBatch(
+    rows.map((row) => instrumentIdOf(row.ticker)),
+    { refreshSec: 5, active },
+  );
+  return (
+    <StockRows
+      rows={rows}
+      maxAbs={maxAbs}
+      {...(locale === undefined ? {} : { locale })}
+      {...(quotes.status === 'ready' ? { quotes: quotes.byId } : {})}
+      openInstrument={openInstrument}
+    />
+  );
+}
+
 /** 卡片 body:热度榜做成带涨跌条的自解释数据行,不再套一张表头。 */
-export function HotStocksCard(props: HomeCardProps): ReactElement {
+export function HotStocksCard({ useQuoteBatch, ...props }: HomeCardProps): ReactElement {
   const t = translator(props.locale);
   return (
     <div className="dsh-invest-eastmoney-card" data-eastmoney-card="hot-stocks">
@@ -140,42 +219,14 @@ export function HotStocksCard(props: HomeCardProps): ReactElement {
                   {t('stock.summary.turnover', { amount: formatAmount(turnover, props.locale) })}
                 </span>
               </div>
-              <div className="dsh-invest-eastmoney-stock-list">
-                {rows.map((row, index) => {
-                  const tone = row.changePct > 0 ? 'up' : row.changePct < 0 ? 'down' : 'flat';
-                  const ratio = maxAbs > 0 ? Math.min(1, Math.abs(row.changePct) / maxAbs) : 0;
-                  return (
-                    <button
-                      key={row.ticker}
-                      type="button"
-                      className="dsh-invest-eastmoney-stock-row"
-                      data-card-interactive="true"
-                      data-stock-ticker={row.ticker}
-                      data-rank={index + 1}
-                      onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined); }}
-                    >
-                      <span className="dsh-invest-eastmoney-stock-rank">{index + 1}</span>
-                      <span className="dsh-invest-eastmoney-stock-id">
-                        <span className="dsh-invest-eastmoney-stock-name" title={row.name}>{row.name}</span>
-                        <span className="dsh-invest-eastmoney-stock-meta">
-                          {row.ticker} · {formatAmount(row.turnover, props.locale)}
-                        </span>
-                      </span>
-                      <span className="dsh-invest-eastmoney-stock-bar" aria-hidden="true">
-                        <span
-                          className="dsh-invest-eastmoney-stock-bar-fill"
-                          data-tone={tone}
-                          style={{ width: `${ratio * 50}%` }}
-                        />
-                      </span>
-                      <span className="dsh-invest-eastmoney-stock-price">{formatPrice(row.price)}</span>
-                      <span className={`dsh-invest-eastmoney-stock-pct ${toneClass(row.changePct)}`}>
-                        {formatPct(row.changePct)}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+              <StocksWithQuotes
+                rows={rows}
+                maxAbs={maxAbs}
+                active={props.active}
+                useQuoteBatch={useQuoteBatch}
+                {...(props.locale === undefined ? {} : { locale: props.locale })}
+                openInstrument={props.openInstrument}
+              />
             </>
           );
         }}

@@ -8,7 +8,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement, type ComponentType, type ReactElement } from 'react';
-import type { InvestDataApi } from 'dsh-invest/client/service';
+import type { InvestDataApi, UseQuoteBatch } from 'dsh-invest/client/service';
 import type {
   HomeCardData,
   HomeCardProps,
@@ -312,6 +312,24 @@ describe('DiscoverContainer:布局', () => {
     expect(hot?.getAttribute('data-span')).toBe('2');
     expect(sector?.getAttribute('data-span')).toBe('1');
     expect(hot?.getAttribute('style')).toContain('grid-row-end');
+  });
+});
+
+describe('DiscoverContainer:renderSlot', () => {
+  it('卡片槽存在时交给宿主 renderSlot，而不是自己 createElement', () => {
+    const data = makeData();
+    const config = snapshotOf({ available: new Set(['eastmoney:hot-stocks']) });
+    const renderSlot = vi.fn(() => createElement('div', { 'data-host-card': '1' }));
+    mounted = mount(createElement(DiscoverContainer, {
+      ...propsOf(data, config, new Map([['eastmoney:hot-stocks', (() => null) as unknown as ComponentType<HomeCardProps>]])),
+      renderSlot,
+    }));
+    expect(renderSlot).toHaveBeenCalledWith(
+      'dsh-invest-home.cards',
+      expect.objectContaining({ id: 'eastmoney:hot-stocks' }),
+      { only: 'eastmoney:hot-stocks' },
+    );
+    expect(mounted.query('[data-host-card]')).not.toBeNull();
   });
 });
 

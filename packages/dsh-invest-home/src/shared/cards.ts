@@ -1,15 +1,17 @@
 /**
  * 发现页卡片的**纯类型**面 —— 宿主注册面与卡片组件 props 共用的形状。
  *
- * 这里刻意不出现 React,也不 value-import 核心:宿主半、浏览器半与下游插件都只
- * `import type` 这一份,谁都不会因为「引用了首页的卡片类型」而把整份实现打进自己的
- * 产物。`LocalizedText` / `DatasetInfo` 直接取核心的导出,避免出现第二份双语文本或
+ * 这里不 value-import 核心:宿主半、浏览器半与下游插件都只 `import type` 这一份,
+ * 谁都不会因为「引用了首页的卡片类型」而把整份实现打进自己的产物。React 只以
+ * type import 出现(组件槽需要 `ComponentType`/`ReactNode`),编译后不留运行期依赖。
+ * `LocalizedText` / `DatasetInfo` 直接取核心的导出,避免出现第二份双语文本或
  * dataset 投影的形状。
  *
  * @module dsh-invest-home/shared/cards
  */
 
 import type { LocalizedText } from 'dsh-invest';
+import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots';
 
 /** 布局里的一行。数组顺序就是显示顺序 —— 不在行里再存一份 order。 */
 export interface LayoutRow {
@@ -125,7 +127,7 @@ export type HomeCardData =
   | { readonly status: 'error'; readonly code: string; readonly message: string; readonly retry: () => void };
 
 /** 卡片组件 props。外框(标题/点击/状态点/拖拽把手)归容器,组件只画 body。 */
-export interface HomeCardProps {
+export interface HomeCardProps extends GlobalStandardProps {
   readonly id: string;
   readonly locale?: string;
   readonly sessionId?: string;

@@ -20,6 +20,13 @@ import type { LocalizedText } from './locale.ts';
 /** 面板的四个 tab。 */
 export const DETAIL_SECTIONS = ['news', 'announcements', 'profile', 'depth'] as const;
 
+/** 详情内容 section 的 dataset id；depth 走 market 的 orderbook，不在这里。 */
+export const DETAIL_DATASET_IDS = {
+  news: 'dsh-invest:detail-news',
+  announcements: 'dsh-invest:detail-announcements',
+  profile: 'dsh-invest:detail-profile',
+} as const;
+
 /** 用「一页条目」形状（`NewsFeed`）的 section：两者只差语义与 provider。 */
 export const FEED_SECTIONS = ['news', 'announcements'] as const;
 
