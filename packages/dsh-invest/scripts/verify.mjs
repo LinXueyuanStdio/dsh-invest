@@ -128,9 +128,11 @@ const AGENT_FIELDS = ['injectInvestAction'];
 const OBSERVABILITY_FIELDS = ['logLevel', 'telemetry', 'otlpEndpoint'];
 /** 部署方场景选择保险丝:与观测开关同类,非 volatile。 */
 const SCENE_SELECTION_FIELDS = ['sceneSelection'];
+/** 部署方启动恢复开关:非 volatile。 */
+const RESTORE_FIELDS = ['restoreOnBoot'];
 check(
   JSON.stringify(Object.keys(configFields))
-    === JSON.stringify([...PREF_FIELDS, ...AGENT_FIELDS, ...OBSERVABILITY_FIELDS, ...SCENE_SELECTION_FIELDS]),
+    === JSON.stringify([...PREF_FIELDS, ...AGENT_FIELDS, ...OBSERVABILITY_FIELDS, ...SCENE_SELECTION_FIELDS, ...RESTORE_FIELDS]),
   'Config 字段 = 客户端偏好 + 部署方观测开关 + 场景选择',
   JSON.stringify(Object.keys(configFields)),
 );
