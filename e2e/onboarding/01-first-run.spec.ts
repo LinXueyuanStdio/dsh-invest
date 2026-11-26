@@ -9,33 +9,20 @@
  * 390 下仍是整页；「开始引导」要么预填 composer，要么给可复制兜底。
  */
 
-import { rm } from 'node:fs/promises';
-import { join } from 'node:path';
-import { expect, test, type Locator, type Page } from '@playwright/test';
-import { openChart, passModalGates } from '../trading/helpers.ts';
-
-/** 让下一次打开面板回到「没引导过」。 */
-async function forgetOnboarding(): Promise<void> {
-  const home = process.env['DSH_E2E_HOME'];
-  if (home === undefined || home === '') return;
-  await rm(join(home, 'invest', 'onboarding.json'), { force: true });
-}
-
-/** 窄档引导整页。 */
-function onboardingPage(page: Page): Locator {
-  return page.locator('[data-testid="onboarding-page"]');
-}
+import { expect, test } from '@playwright/test';
+import { dismissHostGates } from '../support/gates.ts';
+import { forgetOnboarding, onboardingDialog, onboardingPage } from '../support/onboarding.ts';
+import { openChart } from '../trading/helpers.ts';
 
 test.describe('首次引导', () => {
   test('首开整页、问卷可选、返回后刷新不再弹、390 仍是整页', async ({ page }, testInfo) => {
     await forgetOnboarding();
-    await openChart(page);
+    await openChart(page, { suppressOnboarding: false });
 
     const onboarding = onboardingPage(page);
     await expect(onboarding).toBeVisible({ timeout: 20_000 });
     // 投资 tab 在 1440 下是窄侧栏，引导应是整页而不是 Modal。
-    await expect(page.locator('[role="dialog"]').filter({ hasText: /欢迎使用大烧货投资|Welcome to DSH Invest/ }))
-      .toHaveCount(0);
+    await expect(onboardingDialog(page)).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath('onboarding-tab-page.png') });
 
     await onboarding.locator('[data-market="cn"]').click();
@@ -47,8 +34,8 @@ test.describe('首次引导', () => {
     await onboarding.locator('.dsh-invest-page-back').click();
     await expect(onboarding).toBeHidden();
     await page.reload();
-    await passModalGates(page);
-    await openChart(page);
+    await dismissHostGates(page);
+    await openChart(page, { suppressOnboarding: false });
     await expect(onboardingPage(page)).toHaveCount(0, { timeout: 10_000 });
 
     // 390：删掉状态与本地兜底、缩小视口，确认仍是整页、市场选项在。
@@ -56,16 +43,12 @@ test.describe('首次引导', () => {
     await page.evaluate(() => { try { localStorage.removeItem('dsh-invest:onboarding:done:v1'); } catch { /* ignore */ } });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.reload();
-    await openChart(page);
+    await openChart(page, { suppressOnboarding: false });
     const narrow = onboardingPage(page);
     await expect(narrow).toBeVisible({ timeout: 20_000 });
-    await expect(page.locator('[role="dialog"]').filter({ hasText: /欢迎使用大烧货投资|Welcome to DSH Invest/ }))
-      .toHaveCount(0);
+    await expect(onboardingDialog(page)).toHaveCount(0);
     // 只关宿主的「Get started / API key」门；它不是被测对象。
-    const gate = page.getByRole('dialog', { name: /Get started|开始使用/ });
-    if (await gate.count() > 0) {
-      await gate.getByRole('button', { name: /^Close$|^关闭$/ }).first().click({ timeout: 4_000 }).catch(() => {});
-    }
+    await dismissHostGates(page);
     await narrow.locator('.dsh-invest-onboarding-footer').scrollIntoViewIfNeeded();
     await narrow.screenshot({ path: testInfo.outputPath('onboarding-narrow-page.png') });
     await expect(narrow.locator('[data-market="cn"]')).toBeVisible();
@@ -73,7 +56,7 @@ test.describe('首次引导', () => {
 
   test('开始引导后要么预填进 composer，要么给出可复制的兜底', async ({ page }) => {
     await forgetOnboarding();
-    await openChart(page);
+    await openChart(page, { suppressOnboarding: false });
     const onboarding = onboardingPage(page);
     await expect(onboarding).toBeVisible({ timeout: 20_000 });
     await expect(onboarding.getByTestId('onboarding-start')).toBeVisible();
@@ -101,8 +84,8 @@ test.describe('首次引导', () => {
 
     // 两种结局都会写 started（兜底由用户点「完成」确认），刷新后不再出现。
     await page.reload();
-    await passModalGates(page);
-    await openChart(page);
+    await dismissHostGates(page);
+    await openChart(page, { suppressOnboarding: false });
     await expect(onboardingPage(page)).toHaveCount(0, { timeout: 10_000 });
   });
 });

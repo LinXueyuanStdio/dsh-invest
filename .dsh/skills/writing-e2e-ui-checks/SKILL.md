@@ -247,7 +247,7 @@ read_image("/Users/<you>/<repo>/artifacts/e2e/results-1792.../watchlist-13-my-pa
 | 改完 `src/` 没重启 host 半 | host 改动必须重启 `dsh`；浏览器半才刷新页面。 |
 | 用文案精确匹配双语界面 | 语言可能被上一个故事改过；用 `/中文|English/`，切语言处用 `exact: true`。 |
 | 用 `tbody tr` 第 N 行 | 排序/虚拟化会变；用 `data-row-index` / 内容过滤 / 稳定 testid。 |
-| 干净 profile 首进投资不关 Welcome | 遮罩会吃掉导航点击；先 `passModalGates` / `passInvestOnboarding`，优先点 Later，别硬点被遮罩的按钮。 |
+| 干净 profile 首进投资不关 Welcome | 遮罩会吃掉导航点击；`openChart` 默认会抑制引导，故事中途 reload 后再调 `dismissStartupGates`（`e2e/support/gates.ts`）。**测引导本身**才用 `openChart(page, { suppressOnboarding: false })` + `dismissHostGates`。 |
 | 截图放在断言之前 | 拍到 loading/半截状态；先断言，再截图。 |
 | 新插件只写 spec | `scripts/e2e.mjs` 没注册它，页面里根本没有入口。 |
 | 两个 e2e 并行 | 共用 profile/工作区，互相清状态。串行跑。 |

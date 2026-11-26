@@ -10,54 +10,12 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { openChart } from '../trading/helpers.ts';
 
-/** 当前这次运行的、带 token 的 DSH 地址（由 scripts/e2e.mjs 注入）。 */
-export function appUrl(): string {
-  const url = process.env.DSH_E2E_URL;
-  if (url === undefined || url === '') throw new Error('DSH_E2E_URL is not set');
-  return url;
-}
+export { appUrl } from '../support/env.ts';
+export { dismissStartupGates as passStartupGates } from '../support/gates.ts';
 
 /** 自选面板（tab 和窗口可能同时存在，默认取最后一个）。 */
 export function surface(page: Page): Locator {
   return page.getByTestId('watchlist-surface').last();
-}
-
-/**
- * 过首启模态门：登录模态 → API key 引导 → 预览提示。
- *
- * 登录模态（`Get started`）是干净 DSH_HOME 的第一屏，也是唯一**不点掉就永远在**的一个：
- * 它的遮罩会拦下之后每一次点击，Playwright 会一直重试到测试超时（90s），界面上
- * 什么都断言不到。所以它排在最前面，而且循环到门全关为止。
- */
-export async function passStartupGates(page: Page): Promise<void> {
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    const login = page.getByRole('dialog', { name: /Get started|开始使用/ });
-    if (await login.count()) {
-      const close = login.getByRole('button', { name: /^Close$|^关闭$/ }).first();
-      if (await close.count()) await close.click({ timeout: 4_000 }).catch(() => {});
-      else await page.keyboard.press('Escape');
-      // 关闭有动画；遮罩没散尽就点下一处仍是白等。
-      await page.waitForTimeout(600);
-      continue;
-    }
-    // ProviderEditor 的取消按钮；模态有遮罩/动画，文案定位 + force。
-    const configureLater = page.getByText(/^Configure later$|^稍后配置$/).first();
-    if (await configureLater.count()) {
-      await configureLater.click({ force: true, timeout: 4_000 }).catch(() => {});
-      await page.waitForTimeout(900);
-      continue;
-    }
-    const preview = page.getByRole('button', { name: /^Continue$|^继续$/ });
-    if (await preview.count()) {
-      // 预览的 Continue 可能被更后面的模态压住而一直是 disabled，点它会等到超时。
-      if (await preview.first().isEnabled().catch(() => false)) {
-        await preview.first().click({ timeout: 4_000 }).catch(() => {});
-      }
-      await page.waitForTimeout(900);
-      continue;
-    }
-    break;
-  }
 }
 
 /**

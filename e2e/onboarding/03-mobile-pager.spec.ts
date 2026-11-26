@@ -6,51 +6,12 @@
  * 由 01/02 覆盖弹窗；这里只保证从整页缩到宽档不横向溢出。
  */
 
-import { rm } from 'node:fs/promises';
-import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { dismissHostGates } from '../support/gates.ts';
+import { forgetOnboarding, onboardingDialog, onboardingPage } from '../support/onboarding.ts';
 import { openChart } from '../trading/helpers.ts';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
-
-/** 让下一次读取回到「没引导过」（宿主每次请求都重读文件）。 */
-async function forgetOnboarding(): Promise<void> {
-  const home = process.env['DSH_E2E_HOME'];
-  if (home === undefined || home === '') return;
-  await rm(join(home, 'invest', 'onboarding.json'), { force: true });
-}
-
-/** 只关宿主自己的启动门 —— 不要碰投资插件的引导整页。 */
-async function dismissHostGates(page: Page): Promise<void> {
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    const login = page.getByRole('dialog', { name: /Get started|开始使用/ });
-    if (await login.count() > 0) {
-      const close = login.getByRole('button', { name: /^Close$|^关闭$/ }).first();
-      if (await close.count() > 0) await close.click({ timeout: 4_000 }).catch(() => {});
-      else await page.keyboard.press('Escape');
-      await page.waitForTimeout(500);
-      continue;
-    }
-    const later = page.getByRole('button', { name: /Configure later|稍后配置/ });
-    if (await later.count() > 0) {
-      await later.first().click({ timeout: 4_000 }).catch(() => {});
-      await page.waitForTimeout(400);
-      continue;
-    }
-    const preview = page.getByRole('button', { name: /^Continue$|^继续$/ });
-    if (await preview.count() > 0 && await preview.first().isEnabled().catch(() => false)) {
-      await preview.first().click({ timeout: 4_000 }).catch(() => {});
-      await page.waitForTimeout(400);
-      continue;
-    }
-    break;
-  }
-}
-
-/** 窄屏引导整页。 */
-function onboardingPage(page: Page): Locator {
-  return page.locator('[data-testid="onboarding-page"]');
-}
 
 /** 量一次版面：表单宽、正文滚动/横向溢出、整页横向溢出、翻页按钮高、底栏位置。 */
 async function measure(page: Page): Promise<{
@@ -86,13 +47,12 @@ async function measure(page: Page): Promise<{
 test.describe('首次引导（窄屏整页）', () => {
   test('390 三步分页；正文上下滚；320/横屏/平板都不横向溢出', async ({ page }, testInfo) => {
     await forgetOnboarding();
-    await openChart(page);
+    await openChart(page, { suppressOnboarding: false });
     const onboarding = onboardingPage(page);
     await expect(onboarding).toBeVisible({ timeout: 20_000 });
     await dismissHostGates(page);
     /* 窄屏必须是页面栈整页，不是 Modal。 */
-    await expect(page.locator('[role="dialog"]').filter({ hasText: /欢迎使用大烧货投资|Welcome to DSH Invest/ }))
-      .toHaveCount(0);
+    await expect(onboardingDialog(page)).toHaveCount(0);
 
     const step = (index: number): Locator => onboarding.locator(`.dsh-invest-onboarding-step[data-step="${index}"]`);
     const progress = (): Locator => onboarding.getByTestId('onboarding-progress');

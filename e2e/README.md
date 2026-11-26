@@ -43,6 +43,13 @@ CI 的套件清单只有一份，在 [`.github/workflows/e2e.yml`](../.github/wo
 - **共享入口轨迹**：套件内的动作放 `helpers.ts`，跨套件直接 import（如 `charts` →
   `trading` 的 `openChart`，`stock-detail` / `providers` 都复用
   `charts`）。改这些函数的签名要全仓搜一遍调用方。
+- **公共启动门与引导状态**：干净 `DSH_HOME` 首屏那几层遮蔽只有一份实现 ——
+  `support/gates.ts`（宿主登录 / API key / 预览 + 投资首启引导）与
+  `support/onboarding.ts`（引导整页/弹窗、`onboarding.json`、浏览器兜底键）。
+  套件的 `helpers.ts` 只做再导出，新故事别再抄 `Get started`、`onboarding-page`
+  这一套选择器。`openChart` 默认在导航前抑制引导；**测引导本身**的套件传
+  `openChart(page, { suppressOnboarding: false })`，并且只用 `dismissHostGates`
+  关宿主门（用完整版会关掉被测对象）。
 - **公共 fixture**：`fixtures/mock-ccxt.mjs` 与 `scripted-model.mjs` 由
   `scripts/e2e.mjs` 注入，别在 spec 里自己起。
 - **截图**：一律走 `testInfo.outputPath()`（或套件 `helpers.ts` 的 `shot()`），落在

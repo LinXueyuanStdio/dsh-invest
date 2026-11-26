@@ -8,18 +8,14 @@
  * @module e2e/helpers/mux
  */
 
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { expect, type Page } from '@playwright/test';
+import { appUrl } from '../support/env.ts';
+import { dismissOnboarding } from '../support/gates.ts';
+import { seedOnboardingDismissed } from '../support/onboarding.ts';
 import { openChart } from '../trading/helpers.ts';
-import { openWatchlist, passStartupGates } from '../watchlist/helpers.ts';
+import { openWatchlist } from '../watchlist/helpers.ts';
 
-/** 当前这次运行的、带 token 的 DSH 地址（由 scripts/e2e.mjs 注入）。 */
-export function appUrl(): string {
-  const url = process.env.DSH_E2E_URL;
-  if (url === undefined || url === '') throw new Error('DSH_E2E_URL is not set');
-  return url;
-}
+export { appUrl, dismissOnboarding, seedOnboardingDismissed };
 
 /** 一条 socket 的观测记录。 */
 export interface SocketTrace {
@@ -112,55 +108,6 @@ export function traceRequests(page: Page, fragment: string): string[] {
 }
 
 /**
- * 关掉首次引导（干净 DSH_HOME 的第一次打开投资面板时会弹）。
- *
- * 引导改成了**页面栈整页**（六页地图 + 「Start guide」），没有「稍后」可点，遮罩还会让
- * 之后每次点击都超时。所以这里直接写引导状态（`PUT /onboarding { status:'dismissed' }`，
- * 幂等、不依赖按钮文案），再把当前这一页退掉；状态写下去之后不会再弹。
- * @param page - 页面。
- */
-export async function dismissOnboarding(page: Page): Promise<void> {
-  const stack = page.locator('[data-dsh-invest-page-stack]').filter({ hasText: /欢迎使用大烧货投资|Welcome to DSH Invest/ });
-  const dialog = page.locator('[role="dialog"]').filter({ hasText: /欢迎使用大烧货投资|Welcome to DSH Invest/ });
-  const visible = await stack.isVisible().catch(() => false) || await dialog.isVisible().catch(() => false);
-  // 无论此刻看不看得见都写一次：干净 home 的下一帧挂载就不会再弹。
-  await page.request.put('/dsh-invest/onboarding', { data: { status: 'dismissed' } }).catch(() => undefined);
-  if (!visible) return;
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    if (!(await stack.isVisible().catch(() => false)) && !(await dialog.isVisible().catch(() => false))) return;
-    const back = stack.locator('[data-session-back]').first();
-    if (await back.isVisible().catch(() => false)) {
-      await back.click({ timeout: 2_000 }).catch(() => {});
-    } else {
-      const later = stack.getByRole('button', { name: /稍后|Later/ }).first();
-      if (await later.isVisible().catch(() => false)) await later.click({ timeout: 2_000 }).catch(() => {});
-    }
-    await page.waitForTimeout(300);
-  }
-  // 兜底：一整页退不掉就重载一次，状态已落盘。
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  await passStartupGates(page);
-}
-
-/**
- * 直接在隔离 home 里把引导标成 dismissed。
- *
- * 比点按钮稳：新的引导是**页面栈整页**（六页地图 + 「Start guide」），关掉它的按钮
- * 文案随语言变、还要求先选市场；而这一步只是让 e2e 从「已经引导过」的状态开始。
- */
-export async function seedOnboardingDismissed(): Promise<void> {
-  const home = process.env['DSH_E2E_HOME'];
-  if (home === undefined || home === '') return;
-  const dir = join(home, 'invest');
-  await mkdir(dir, { recursive: true });
-  await writeFile(join(dir, 'onboarding.json'), JSON.stringify({
-    version: 1,
-    status: 'dismissed',
-    at: new Date().toISOString(),
-  }), 'utf8');
-}
-
-/**
  * 打开面板并就绪：过启动门、关引导、再打开图表。
  *
  * 顺序很重要 —— 引导是**整页**，先 openChart 会被它挡在导航上（表现为 3 分钟超时）。
@@ -169,7 +116,6 @@ export async function seedOnboardingDismissed(): Promise<void> {
 export async function openPanel(page: Page): Promise<void> {
   await seedOnboardingDismissed();
   await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
-  await passStartupGates(page);
   await dismissOnboarding(page);
   await openChart(page);
   await dismissOnboarding(page);

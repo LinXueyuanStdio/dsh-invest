@@ -8,68 +8,11 @@
  */
 
 import { expect, type Locator, type Page } from '@playwright/test';
+import { dismissStartupGates } from '../support/gates.ts';
 import { openChart } from '../trading/helpers.ts';
 
-/**
- * 关掉首启/重载后冒出来的启动门（登录模态、API key 引导、预览说明）。
- *
- * `openChart` 只在进入图表时过一遍；故事中途 `page.reload()` 之后这些门会再来一次，
- * 而遮罩会让后面每一次点击都等满超时。登录模态（`Get started`）是干净 DSH_HOME 的
- * 第一屏，不点掉就一直在，所以它排在最前。
- */
-export async function dismissStartupGates(page: Page): Promise<void> {
-  for (let attempt = 0; attempt < 6; attempt += 1) {
-    const login = page.getByRole('dialog', { name: /Get started|开始使用/ });
-    if (await login.count()) {
-      const close = login.getByRole('button', { name: /^Close$|^关闭$/ }).first();
-      if (await close.count()) await close.click({ timeout: 4_000 }).catch(() => {});
-      else await page.keyboard.press('Escape');
-      await page.waitForTimeout(600);
-      continue;
-    }
-    /*
-     * 投资插件的首启欢迎页是**独立于宿主首启门**的另一个模态：干净 DSH_HOME 上
-     * 打开图表之后才出现，遮罩会拦下标签条/顶栏的每一次点击。
-     */
-    const welcome = page.getByRole('dialog', { name: /Welcome to DSH Invest|欢迎使用 DSH Invest/ });
-    if (await welcome.count()) {
-      const close = welcome.getByRole('button', { name: /^Close$|^关闭$/ }).first();
-      if (await close.count()) await close.click({ timeout: 4_000 }).catch(() => {});
-      else await page.keyboard.press('Escape');
-      await page.waitForTimeout(500);
-      continue;
-    }
-    const later = page.getByRole('button', { name: /Configure later|稍后配置/ });
-    if (await later.count()) {
-      await later.first().click({ timeout: 4_000 }).catch(() => {});
-      await page.waitForTimeout(400);
-      continue;
-    }
-    /*
-     * 引导页已经改成页面栈里的一整页（不是 dialog），它的 Back 是关掉它的唯一出口；
-     * 停在栈里会盖住标签条，后续每次点击都等到超时。
-     */
-    const onboarding = page.locator('.dsh-invest-page-stack[data-dsh-invest-page-stack] [data-testid="onboarding-page"]');
-    if (await onboarding.count()) {
-      const back = onboarding.locator('.dsh-invest-page-back').first();
-      if (await back.count()) await back.click({ timeout: 4_000 }).catch(() => {});
-      else await page.keyboard.press('Escape');
-      await page.waitForTimeout(500);
-      continue;
-    }
-    const preview = page.getByRole('button', { name: /^Continue$|^继续$/ });
-    if (await preview.count()) {
-      if (await preview.first().isEnabled().catch(() => false)) {
-        await preview.first().click({ timeout: 4_000 }).catch(() => {});
-      }
-      await page.waitForTimeout(400);
-      continue;
-    }
-    break;
-  }
-}
+export { dismissStartupGates };
 
-/** 打开 DSH 并等到标签条出现。 */
 /**
  * 这条 URL 是不是一次 K 线读取。
  *
