@@ -93,6 +93,14 @@ test('carries accounts field-for-field', () => {
   expect(Object.isFrozen(header.accounts[1])).toBe(true);
 });
 
+test('passes paper birth facts through and re-parses them', () => {
+  const paper: ComposedAccountV2 = { ...ACCOUNT, initialCash: 2500, leverage: 3 };
+  const header = buildExecutorSessionHeaderV2(input({ accounts: [paper] }));
+
+  expect(header.accounts[0]).toMatchObject({ initialCash: 2500, leverage: 3 });
+  expect(parseExecutorSessionHeaderV2(header)).toEqual(header);
+});
+
 test('merges policy overrides over the four defaults', () => {
   const header = buildExecutorSessionHeaderV2(input({
     policies: {

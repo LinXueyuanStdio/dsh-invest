@@ -139,6 +139,42 @@ test('validates composed accounts but leaves cardinality to session creation', (
   expect(() => parseExecutorSessionHeaderV2(header({ accounts: [missing] }))).toThrow('accountRef');
 });
 
+test('carries paper birth facts on accounts', () => {
+  const parsed = parseExecutorSessionHeaderV2(header({
+    accounts: [account({ mode: 'paper', initialCash: 2500, leverage: 3 })],
+  }));
+  // 出生事实跟着账户走；JSON 往返之后语义不变（它们是日志里的历史值）。
+  expect(parsed.accounts[0]).toMatchObject({ initialCash: 2500, leverage: 3 });
+  const roundtrip = parseExecutorSessionHeaderV2(JSON.parse(JSON.stringify(parsed)) as unknown);
+  expect(roundtrip).toEqual(parsed);
+  expect(roundtrip.accounts[0]?.initialCash).toBe(2500);
+  expect(roundtrip.accounts[0]?.leverage).toBe(3);
+  expect(Object.isFrozen(roundtrip.accounts[0])).toBe(true);
+
+  // 缺省就是没有这两个键，而不是 undefined 值 —— 严格键集合对两者都要一致。
+  const plain = parseExecutorSessionHeaderV2(header());
+  expect('initialCash' in (plain.accounts[0] ?? {})).toBe(false);
+  expect('leverage' in (plain.accounts[0] ?? {})).toBe(false);
+
+  // 0 起始现金与 1 倍杠杆是合法值（0 现金 = 只观察、不下单的纸面账户）。
+  expect(parseExecutorSessionHeaderV2(header({
+    accounts: [account({ initialCash: 0, leverage: 1 })],
+  })).accounts[0]).toMatchObject({ initialCash: 0, leverage: 1 });
+});
+
+test('rejects invalid paper birth facts', () => {
+  for (const initialCash of [-1, Number.NaN, Number.POSITIVE_INFINITY, '100']) {
+    expect(() => parseExecutorSessionHeaderV2(header({
+      accounts: [account({ initialCash })],
+    }))).toThrow('initialCash');
+  }
+  for (const leverage of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, '2']) {
+    expect(() => parseExecutorSessionHeaderV2(header({
+      accounts: [account({ leverage })],
+    }))).toThrow('leverage');
+  }
+});
+
 test('validates policy versions and JSON values', () => {
   expect(() => parseExecutorSessionHeaderV2(header({ policies: [] }))).toThrow('policies');
   expect(() => parseExecutorSessionHeaderV2(header({ policies: { '': { version: 1, value: {} } } }))).toThrow('policies');

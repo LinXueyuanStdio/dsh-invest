@@ -138,7 +138,9 @@ const LEGACY_STRATEGY_DIGEST = 'legacy';
  *
  * - v2 的 header 不存 `clock`，调度落进 `policies.scheduler`；不搬过去 attach 就读不到
  *   周期，宿主会硬拒绝这条会话。
- * - account 不存初始现金/杠杆（那是账户侧事实），`instruments` 出生时为空。
+ * - account 的 `initialCash`/`leverage` 是 paper 的出生事实，v1 记在 executor 上，v2 记在
+ *   account 上；不搬过去 paper 账户会退回 10_000 的缺省起始现金。live/testnet 上这两个键
+ *   只是原样保留的历史值，执行仍读交易所账户。
  * - strategy 的 revision/digest 在 v1 里不存在，用 `1/legacy` 标明来源，不伪造摘要。
  * - v1 的 `origin` 不成为 v2 的 `by`：入口固定记 `human`，agent 归属走 agents 链接。
  */
@@ -163,6 +165,8 @@ export function executorSessionHeaderV2FromV1(
       accountId: executor.accountId,
       accountRef: executor.accountRef,
       instruments: [],
+      ...(executor.initialCash === undefined ? {} : { initialCash: executor.initialCash }),
+      ...(executor.leverage === undefined ? {} : { leverage: executor.leverage }),
     })),
     ...(strategyId === undefined || strategyId === ''
       ? {}
