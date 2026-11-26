@@ -58,7 +58,6 @@ export interface DiscoverContainerProps {
   readonly config?: HomeLayoutSnapshot;
   /** 单卡组件账本,按卡 id 取;缺席时全部按「组件未加载」画。 */
   readonly components?: ReadonlyMap<string, ComponentType<HomeCardProps>>;
-  /** 报价组件槽；hook 留在这个槽里。 */
   /**
    * 当前注册了详情组件的卡 id。
    *
@@ -93,7 +92,6 @@ interface CardSlotProps {
   readonly data: InvestDataApi;
   readonly renderSlot?: RenderSlot;
   readonly component: ComponentType<HomeCardProps> | undefined;
-  /** 报价组件槽；缺席时卡片退回 dataset 自带价格。 */
   readonly locale?: string;
   readonly sessionId?: string;
   readonly workspace?: string;

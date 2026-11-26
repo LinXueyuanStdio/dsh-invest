@@ -321,7 +321,7 @@ describe('DiscoverContainer:renderSlot', () => {
     const config = snapshotOf({ available: new Set(['eastmoney:hot-stocks']) });
     const renderSlot = vi.fn(() => createElement('div', { 'data-host-card': '1' }));
     mounted = mount(createElement(DiscoverContainer, {
-      ...propsOf(data, config, new Map([['eastmoney:hot-stocks', (() => null) as unknown as ComponentType<HomeCardProps>]])),
+      ...propsOf(data.api, config, new Map([['eastmoney:hot-stocks', (() => null) as unknown as ComponentType<HomeCardProps>]])),
       renderSlot,
     }));
     expect(renderSlot).toHaveBeenCalledWith(

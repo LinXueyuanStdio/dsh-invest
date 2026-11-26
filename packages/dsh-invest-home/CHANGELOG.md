@@ -4,6 +4,10 @@
 
 ### Fixed
 
+- **发现 tab 整页空白**：外壳不再把自己的 `renderSlot` 透传进发现面的 owner props。
+  宿主把 owner props 排在 entry kit 之后，透传会顶掉发现面自己那一席的绑定（那里才
+  声明了 `dsh-invest-home.cards`），卡片一渲染就抛 `slot ... not declared`，发现页只
+  剩一个空面板。
 - 卡片详情页的入口把外壳手里那份卡片视图一起带进页面参数：详情首帧不再因为自己
   那份布局快照未到而闪「暂无详情」；只带 `cardId` 的旧调用方在布局读取中显示
   「正在读取详情…」。

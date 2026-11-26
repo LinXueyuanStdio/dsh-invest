@@ -299,6 +299,31 @@ describe('DiscoverShell:发现面选择', () => {
     expect(props?.active).toBe(true);
   });
 
+  it('does not re-forward its own renderSlot as an owner prop of the discover slot', async () => {
+    const data = fakeDataApi();
+    const calls: Array<{ name: string; props: Record<string, unknown> }> = [];
+    const renderSlot = vi.fn((name: string, props: Record<string, unknown>) => {
+      calls.push({ name, props });
+      return createElement('div', null, `host:${name}`);
+    }) as unknown as DiscoverShellProps['renderSlot'];
+    mounted = mount(createElement(DiscoverShell, {
+      ...baseProps(data.api, makeSlots({
+        [HOME_DISCOVER_SLOT]: [{ options: { priority: 1000 }, component: () => null }],
+      })),
+      renderSlot,
+    }));
+
+    await flush(() => { data.emit(snapshotOf(1)); });
+    const discover = calls.find((one) => one.name === HOME_DISCOVER_SLOT);
+    expect(discover).toBeDefined();
+    /*
+     * 宿主把 owner props 排在 entry kit 之后。外壳这份 `renderSlot` 是**发现 tab**
+     * 那一席的绑定(只声明了 discover);透传下去会顶掉发现面自己那一席的绑定
+     * (声明了 cards),卡片一渲染就抛 `slot ... not declared`。
+     */
+    expect(discover?.props['renderSlot']).toBeUndefined();
+  });
+
   it('forwards the environment and openers to a replacement surface', async () => {
     const data = fakeDataApi();
     let seen: DiscoverSurfaceProps | undefined;
