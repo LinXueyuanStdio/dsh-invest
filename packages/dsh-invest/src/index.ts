@@ -3949,7 +3949,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     });
     /** 每个会话一个包装端口：记录下来源，投递才知道该往哪条日志写。 */
     const subscriptionPortOf = (executorSessionId: string) => ({
-      async open(input: { agentSessionId: string; kind: string; key: unknown }) {
+      async open(input: {
+        agentSessionId: string; kind: string; key: unknown; subscriptionId?: string;
+      }) {
         const opened = await subscriptions.open(input);
         subscriptionOwners.set(opened.subscriptionId, { executorSessionId, agentSessionId: input.agentSessionId });
         return opened;

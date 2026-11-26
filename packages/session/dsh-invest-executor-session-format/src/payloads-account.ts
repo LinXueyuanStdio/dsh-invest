@@ -9,13 +9,12 @@ const ACCOUNT_GROUPS: ReadonlySet<string> = new Set([
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
 const MODES = ['paper', 'live', 'testnet', 'backtest'] as const;
-const KINDS = ['standard', 'protective'] as const;
-const SIDES = ['buy', 'sell'] as const;
-const ORDER_TYPES = ['market', 'limit'] as const;
 const SOURCES = ['session', 'external', 'reconciled'] as const;
 /** book/reconcile 快照只认交易所原话；本地账本不是权威。 */
 const SNAPSHOT_SOURCES = ['venue'] as const;
 const ORDER_STATUSES = ['intent', 'ack', 'partial', 'filled', 'canceled', 'rejected', 'unknown', 'adopted'] as const;
+/** 会话层只认身份、去重与归属；订单实体本身归执行器（现货/合约、各所字段不同）。 */
+const EXECUTOR_OWNED_GROUPS: ReadonlySet<string> = new Set(['order', 'fill']);
 const DECISIONS = ['adopt', 'ignore', 'halt', 'escalate'] as const;
 const DRIFT_CAUSES = ['periodic', 'reconnect', 'restore', 'manual', 'unknown'] as const;
 
@@ -24,14 +23,10 @@ type FieldKind =
   | 'time'
   | 'count'
   | 'counts'
-  | 'amount'
   | 'positive'
   | 'boolean'
   | 'lossless'
   | 'mode'
-  | 'kind'
-  | 'side'
-  | 'order-type'
   | 'source'
   | 'snapshot-source'
   | 'order-status'
@@ -89,12 +84,6 @@ function counts(value: unknown, group: string, label: string): void {
   }
 }
 
-function amount(value: unknown, group: string, label: string): void {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
-    invalid(group, `${label} must be a non-negative finite number`);
-  }
-}
-
 function positive(value: unknown, group: string, label: string): void {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
     invalid(group, `${label} must be a positive finite number`);
@@ -119,24 +108,31 @@ function shape(required: readonly string[], optional: readonly string[], kinds: 
   return { required, optional, kinds };
 }
 
-/** 八个 order 状态共用一个形状；status 与类型后缀的一致性由 dependent 校验。 */
+/**
+ * 八个 order 状态共用一个形状。
+ *
+ * 会话层只校验身份与归属（clientOrderId / status / executorId / accountId / mode /
+ * instrument / source）；数量、价格、方向、订单类型、保证金、触发价这类字段由执行器
+ * 自己定义，不在这里枚举 —— 现货与合约、各交易所的实体本来就不同。status 与类型
+ * 后缀的一致性由 dependent 校验。
+ */
 function orderShape(): Shape {
   return shape(
     ['clientOrderId', 'status'],
-    [
-      'executorId', 'accountId', 'mode', 'orderId', 'venueOrderId', 'qty', 'price', 'kind',
-      'instrument', 'side', 'orderType', 'reduceOnly', 'leverage', 'filledQty', 'source',
-    ],
+    ['executorId', 'accountId', 'mode', 'instrument', 'source'],
     {
       clientOrderId: 'text', status: 'order-status', executorId: 'text', accountId: 'text',
-      mode: 'mode', orderId: 'text', venueOrderId: 'text', qty: 'amount', price: 'amount',
-      kind: 'kind', instrument: 'text', side: 'side', orderType: 'order-type',
-      reduceOnly: 'boolean', leverage: 'positive', filledQty: 'amount', source: 'source',
+      mode: 'mode', instrument: 'text', source: 'source',
     },
   );
 }
 
-/** §09 catalog 的 account 九组；字段即该 type 的全部合法键。 */
+/**
+ * §09 catalog 的 account 九组。
+ *
+ * 除 order/fill 外，字段就是该 type 的全部合法键；order/fill 只列会话层的核心键，
+ * 其余键原样透传（见 {@link EXECUTOR_OWNED_GROUPS}）。
+ */
 const SHAPES: Readonly<Record<string, Shape>> = {
   'order/intent': orderShape(),
   'order/ack': orderShape(),
@@ -147,12 +143,14 @@ const SHAPES: Readonly<Record<string, Shape>> = {
   'order/unknown': orderShape(),
   'order/adopted': orderShape(),
 
+  // 成交的核心是去重（fillId）与归属（orderId/qty/price/source）；手续费、
+  // 资金费、返佣这类字段由执行器定义。
   'fill/fill': shape(
     ['fillId', 'orderId', 'qty', 'price', 'source'],
-    ['executorId', 'accountId', 'mode', 'fee'],
+    ['executorId', 'accountId', 'mode'],
     {
       fillId: 'text', orderId: 'text', qty: 'positive', price: 'positive', source: 'source',
-      executorId: 'text', accountId: 'text', mode: 'mode', fee: 'amount',
+      executorId: 'text', accountId: 'text', mode: 'mode',
     },
   ),
 
@@ -233,8 +231,6 @@ function field(group: string, name: string, kind: FieldKind, value: unknown, lab
       return count(value, group, `${label}.${name}`);
     case 'counts':
       return counts(value, group, `${label}.${name}`);
-    case 'amount':
-      return amount(value, group, `${label}.${name}`);
     case 'positive':
       return positive(value, group, `${label}.${name}`);
     case 'boolean':
@@ -243,12 +239,6 @@ function field(group: string, name: string, kind: FieldKind, value: unknown, lab
       return lossless(value, group, `${label}.${name}`);
     case 'mode':
       return oneOf(value, MODES, group, `${label}.${name}`);
-    case 'kind':
-      return oneOf(value, KINDS, group, `${label}.${name}`);
-    case 'side':
-      return oneOf(value, SIDES, group, `${label}.${name}`);
-    case 'order-type':
-      return oneOf(value, ORDER_TYPES, group, `${label}.${name}`);
     case 'source':
       return oneOf(value, SOURCES, group, `${label}.${name}`);
     case 'snapshot-source':
@@ -287,8 +277,12 @@ export function assertAccountPayload(type: string, data: unknown): void {
   const payload = plain(data, group);
   const label = type.slice(slash + 1);
   const allowed = new Set([...shapeOf.required, ...shapeOf.optional]);
+  const executorOwned = EXECUTOR_OWNED_GROUPS.has(group);
   for (const key of Object.keys(payload)) {
-    if (!allowed.has(key)) invalid(group, `${label} has unknown key ${key}`);
+    if (allowed.has(key)) continue;
+    if (!executorOwned) invalid(group, `${label} has unknown key ${key}`);
+    // 执行器自定义字段仍是日志的一部分：只要求 JSON 无损，不解释含义。
+    assertLosslessJson(payload[key], 'invalid-event', `${label}.${key}`);
   }
   for (const key of shapeOf.required) {
     if (!(key in payload)) invalid(group, `${label}.${key} is required`);

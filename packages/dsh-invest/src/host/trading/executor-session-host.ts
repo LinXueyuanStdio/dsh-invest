@@ -539,6 +539,34 @@ export function createExecutorSessionHost(
         warn(`[dsh-invest] order recovery failed for ${handle.id}:${describeError(error)}`);
       }
     }
+    /*
+     * 订阅表是投影，投递却依赖进程内的 mux 引用：重启后日志说「还订阅着」，
+     * broker 里一条都没有。按投影里 open 的行重开，并沿用日志里的 subscriptionId，
+     * 后续 inject/subscriptionId 与 unsubscribe 才对得上。
+     */
+    await restoreSubscriptions(handle, snapshot);
+  }
+
+  async function restoreSubscriptions(
+    handle: ExecutorSessionHandle,
+    snapshot: ReturnType<typeof projectExecutorSession>,
+  ): Promise<void> {
+    const port = options.subscriptions?.(handle.id);
+    if (port === undefined) return;
+    for (const subscription of snapshot.subscriptions) {
+      if (subscription.status !== 'open' || subscription.subscriptionId === undefined) continue;
+      try {
+        await port.open({
+          agentSessionId: subscription.agentSessionId,
+          kind: subscription.kind,
+          key: subscription.key,
+          subscriptionId: subscription.subscriptionId,
+        });
+      } catch (error) {
+        // 一条订阅恢复失败不该挡住整条会话：后面的帧再失败会走 inject/failed。
+        warn(`[dsh-invest] subscription restore failed for ${handle.id}/${subscription.subscriptionId}:${describeError(error)}`);
+      }
+    }
   }
 
   /**

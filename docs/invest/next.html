@@ -442,6 +442,7 @@
       <div class="grid grid-2">
         <div class="card"><h4><span class="tag tag--green">存</span></h4>
           <p><strong>边界穿越</strong>：发单、撤单、成交、余额、外部单、prompt、审批请求/结果。<br>
+          <strong>执行器自定义字段</strong>：订单/成交里只有某个执行器认识的键（手续费、返佣、资金费、触发条件…）。<br>
           <strong>因果括号</strong>：trigger → cycle → action/inject。<br>
           <strong>裁决</strong>：risk、approval、reconcile policy。<br>
           <strong>版本</strong>：policy 版本、策略 revision。<br>
@@ -453,6 +454,10 @@
           <strong>UI 状态</strong>：面板、已读、滚动。<br>
           <strong>秘密</strong>：凭据、token、API key。</p></div>
       </div>
+      <p class="small muted">
+        例外：执行器自己的账本快照以 <code>plugin:executor-state</code> 落盘（带 <code>ignorable</code>）。
+        它不是会话派生状态，是执行器的权威账本；会话层与投影不解释，恢复时原样交回执行器。
+      </p>
 
       <h3 id="model-chain">1.3 一条订单的因果链</h3>
       <pre class="code-block">
@@ -1371,11 +1376,11 @@
               <td>每次出站调用都有 result/error</td></tr>
             <tr><td><strong>order</strong><br><span class="small muted">8</span></td>
               <td><code>intent</code> <code>ack</code> <code>partial</code> <code>filled</code> <code>canceled</code> <code>rejected</code> <code>unknown</code> <code>adopted</code></td>
-              <td><code>clientOrderId, venueOrderId, status, qty, price, source</code></td>
-              <td>终态后不再变；unknown 由后续事实收口</td></tr>
+              <td><code>clientOrderId, status</code> + 执行器自定义字段</td>
+              <td>终态后不再变；unknown 的收口归执行器</td></tr>
             <tr><td><strong>fill</strong><br><span class="small muted">1</span></td>
               <td><code>fill</code></td>
-              <td><code>fillId, orderId, qty, price, source</code></td>
+              <td><code>fillId, orderId, qty, price, source</code> + 执行器自定义字段</td>
               <td>fillId 去重；一笔成交一条</td></tr>
             <tr><td><strong>book</strong><br><span class="small muted">1</span></td>
               <td><code>snapshot</code></td>
@@ -1408,6 +1413,16 @@
           </tbody>
         </table>
       </div>
+
+      <div class="callout callout--blue" style="margin-top:16px">
+        <span class="label">订单实体归执行器</span>
+        会话层只保证<strong>身份与归属</strong>：<code>order/*</code> 的 <code>clientOrderId</code> + <code>status</code>（与类型同名）、
+        <code>fill/fill</code> 的 <code>fillId</code> + <code>orderId</code> + <code>qty</code> + <code>price</code> + <code>source</code>，
+        以及可选的 <code>executorId / accountId / mode / instrument / source</code>。其余键（订单类型、方向、保证金、触发价、
+        手续费、返佣、资金费、交易所状态……）<strong>原样透传</strong>，由执行器定义 —— 现货与合约、不同交易所的实体本来就不同。
+        <code>order/unknown</code> 怎么收口也归执行器（写 <code>adopted</code> / <code>canceled</code> / 一条 <code>plugin:*</code> 记录）；
+        会话层不解释这些键，也不替执行器发明终局。
+      </div>
     </section>
     <section class="section" id="envelope">
       <div class="sec-head"><div class="sec-num">10</div><div><h2>信封与 header</h2><p>信封只加因果，不加业务字段；header 只写出生事实。</p></div></div>
@@ -1422,6 +1437,12 @@
         <code>refs</code> 只回指更早的 seq/ID；<code>data</code> 放业务字段。类型必填 refs：
         action 指 cycle/injection，order 指 action，fill 指 order，reconcile 指 account/round，
         inject 指 cycle/fire 或 source，approval 指 action。
+      </p>
+      <p>
+        信封只有七个键：<code>v, seq, at, type, refs, data, ignorable</code>。一等事件是
+        <code>组/类型</code>（§09 的 69 类），不允许 <code>ignorable</code>；插件记录写成
+        <code>plugin:&lt;name&gt;</code>，且必须带 <code>"ignorable": true</code>，会话层与投影一律忽略。
+        执行器自己才认识的事实（纸面账本、资金费游标、交易所原始状态）走这条通道，不新增会话级事件。
       </p>
 
       <h3 id="envelope-header">10.2 header</h3>
@@ -1466,7 +1487,7 @@
         <table>
           <thead><tr><th>投影</th><th>来源</th><th>用途</th><th>冷读规则</th></tr></thead>
           <tbody>
-            <tr><td><code>subscriptions[]</code></td><td><code>action/call{name:'subscribe'|'unsubscribe'}</code></td><td>投递、订阅面板</td><td>按 session 分组；closed link 自动失效</td></tr>
+            <tr><td><code>subscriptions[]</code></td><td><code>action/call{name:'subscribe'|'unsubscribe'}</code></td><td>投递、订阅面板</td><td>按 session 分组；closed link 自动失效；恢复时按 status:open 重开上游并沿用 subscriptionId</td></tr>
             <tr><td><code>orders / fills</code></td><td><code>order/*</code>、<code>fill/*</code></td><td>交易详情、tool result</td><td>clientOrderId/fillId 去重；终态不再变</td></tr>
             <tr><td><code>book / portfolio</code></td><td><code>fill/*</code> + <code>book/snapshot</code></td><td>UI、风控、注入证据</td><td>只信 <code>source:'venue'</code></td></tr>
             <tr><td><code>agents[]</code></td><td><code>link/agent-*</code>、<code>inject/*</code></td><td>roster 面板</td><td>每个 session：open/closed、lastDelivery、subscriptions</td></tr>
@@ -1576,9 +1597,10 @@
             <tr><td>4</td><td>补 closer</td><td><code>cycle/end{reason:'interrupted'}</code></td><td>不补任何中间态</td></tr>
             <tr><td>5</td><td>running：对账</td><td><code>reconcile/*</code></td><td>stopped/failed 跳过</td></tr>
             <tr><td>6</td><td>running：补最近一次调度</td><td><code>scheduler/tick{cause:'restore'}</code></td><td>stopped/failed 不 tick</td></tr>
-            <tr><td>7</td><td>running：arm / 开订阅</td><td><code>scheduler/armed</code>、<code>market/watch-opened</code></td><td>stopped/failed 不 arm</td></tr>
-            <tr><td>8</td><td>注入恢复</td><td>按 messageId 查 inbox；补 delivered 或 failed</td><td>不重发第二条</td></tr>
-            <tr><td>9</td><td>订单恢复</td><td>按 clientOrderId lookup；补 ack/fill 或 unknown</td><td>绝不重发</td></tr>
+            <tr><td>7</td><td>running：arm</td><td><code>scheduler/armed</code>、<code>market/watch-opened</code></td><td>stopped/failed 不 arm</td></tr>
+            <tr><td>8</td><td>订阅恢复</td><td>按投影 <code>status:open</code> 重开上游，沿用日志里的 <code>subscriptionId</code></td><td>不重写 action/call；失败只 warn</td></tr>
+            <tr><td>9</td><td>注入恢复</td><td>按 messageId 查 inbox；补 delivered 或 failed</td><td>不重发第二条</td></tr>
+            <tr><td>10</td><td>订单恢复</td><td>按 clientOrderId lookup；补 ack/fill 或 unknown</td><td>绝不重发</td></tr>
           </tbody>
         </table>
       </div>
@@ -1741,7 +1763,7 @@
       </div>
     </section>
     <section class="section" id="invariants">
-      <div class="sec-head"><div class="sec-num">16</div><div><h2>不变量与验收</h2><p>12 条能被测试钉住的规则。</p></div></div>
+      <div class="sec-head"><div class="sec-num">16</div><div><h2>不变量与验收</h2><p>13 条能被测试钉住的规则。</p></div></div>
 
       <div class="table-caption">表 24 · 不变量</div>
       <div class="table-wrap">
@@ -1760,6 +1782,7 @@
             <tr><td>I10</td><td>投影可从日志重放；checkpoint digest 不符从头重放</td><td>投影成为第二权威</td></tr>
             <tr><td>I11</td><td>subscriptions 只从 action 投影，不单独写事件</td><td>订阅事件与 action 双写</td></tr>
             <tr><td>I12</td><td>approval 一请求一裁决</td><td>两次 decide</td></tr>
+            <tr><td>I13</td><td>恢复后的订阅沿用日志里的 subscriptionId；只重开 status:open 的行</td><td>重启后订阅丢失、inject 指向不存在的 id</td></tr>
           </tbody>
         </table>
       </div>

@@ -3,7 +3,16 @@ import { ComposeError } from './contract.ts';
 import type { OwnAction, OwnActionResult } from './compose.ts';
 
 export interface SubscriptionPort {
-  open(input: { agentSessionId: string; kind: string; key: unknown }): Promise<{ subscriptionId: string }>;
+  /**
+   * `subscriptionId` 只给恢复用：日志里已经记过这条订阅的 id，重开时要沿用，
+   * 否则后续 inject/prepared 与 unsubscribe 都对不上。新订阅省略它，由端口分配。
+   */
+  open(input: {
+    agentSessionId: string;
+    kind: string;
+    key: unknown;
+    subscriptionId?: string;
+  }): Promise<{ subscriptionId: string }>;
   close(input: { agentSessionId: string; subscriptionId: string }): Promise<boolean>;
 }
 

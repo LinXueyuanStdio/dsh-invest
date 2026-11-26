@@ -50,3 +50,12 @@ binding、role、capability、priority、primary/observer/specialist、routing p
 - **stopped 后忽略迟到成交**：要改只能新增显式「重新打开」流程，不能复活会话。
 - **没有默认推送**：订阅必须显式；以后要广播只能新增订阅，不能偷偷加 routing。
 - **订阅复用 mux kind + key**：不新增 topic 命名空间；页面/请求 id 不进 key。
+
+## 补充（2026-11-27）
+
+- **订单/成交实体归执行器**：会话层只校验身份与去重字段（`order/*` 的 `clientOrderId` + `status`；
+  `fill/fill` 的 `fillId` + `orderId` + `qty` + `price` + `source`），其余键原样透传。现货/合约、
+  不同交易所的订单结构、手续费/返佣/资金费、以及 `order/unknown` 的收口都由执行器定义；执行器自己的
+  账本与资金费游标走 `plugin:<name>` 记录（`ignorable: true`），不新增会话级事件。
+- **订阅随恢复重开**：running 会话恢复时按投影里 `status: open` 的订阅重新 open 上游，沿用日志里的
+  `subscriptionId`；不重写 `action/call`，失败只 warn。
