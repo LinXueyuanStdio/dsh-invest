@@ -12,7 +12,7 @@ function bundle(): MuxBundle & { closed: number } {
   const state = { closed: 0 };
   return {
     get closed() { return state.closed; },
-    health: () => ({ mode: 'auto' } as never),
+    health: () => ({ sockets: 1 } as never),
     close: () => { state.closed += 1; },
   };
 }
@@ -26,7 +26,7 @@ describe('mux 进程级单例', () => {
     expect(build).toHaveBeenCalledTimes(1);
     expect(hasMux()).toBe(true);
     a.release();
-    expect(a.mux.health().mode).toBe('auto');
+    expect(a.mux.health().sockets).toBe(1);
     b.release();
     expect(hasMux()).toBe(false);
   });

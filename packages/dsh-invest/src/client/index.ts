@@ -97,6 +97,7 @@ import {
   installMuxQuotesPort,
   muxDatasetPort,
   muxQuotesPort,
+  type DatasetPort,
 } from './mux/port.ts';
 import { KIND_IDS, MUX_PATH } from '../shared/mux/wire.ts';
 import { getSessionId } from './session.ts';
@@ -109,6 +110,7 @@ import { translateWith } from './viewkit.ts';
 import { createCatalogApi } from './catalog-api.ts';
 import { createDetailApi } from './detail-api.ts';
 import { sharedDetailStream } from './detail-stream.ts';
+import { createNullDatasetPort } from './no-mux.ts';
 import { registerDetailChartActions } from './detail-chart-actions.ts';
 import { createDetailPersistence } from './instrument/persistence.ts';
 import { createSlotRegistry, createTemplateRegistry } from './instrument/registry.ts';
@@ -119,7 +121,6 @@ import { registerInstrumentDetailActions } from './instrument/actions.ts';
 import { registerBuiltinTemplates } from './instrument/builtin/templates.tsx';
 import { createDetailMarketApi } from './instrument/market.ts';
 import type { VenueInfoPort } from './instrument/types.ts';
-import { sharedDataStream } from './data-stream.ts';
 import { createDatasetStore } from './dataset-store.ts';
 import { createInvestDataApi } from './data-api.ts';
 import { createInvestQuotesApi } from './quotes-api.ts';
@@ -305,33 +306,21 @@ export function apply(ctx: ClientCtx): void {
     translate: (key) => translateWith(localeSource, NAMESPACE, key),
   }), 'dsh-invest: detail builtins');
   /*
-   * 页面唯一的 WS 与 dataset 账本在**这里**建一次,teardown 也只归这里。
-   *
-   * 图表侧的 `sharedMarketStream()` 只复用同一条页面 socket、只释放自己的 series
-   * 订阅;它 dispose 时不关页面连接(否则图表一关,首页卡片的推送就一起停了 ——
-   * R19)。socket 是懒连的:没人订阅时这里不产生上游连接。
+   * dataset 账本在**这里**建一次；mux 端口要等 connection 服务到位才装得上，
+   * 所以每次订阅时动态解析。没有 mux 时用空端口，不再回退旧 /stream。
    */
-  const dataStream = sharedDataStream();
-  /*
-   * dataset 后端：装了 mux 端口就走它（一条页面 socket），否则回退旧数据面。
-   * **动态解析**而不是构造时抓住一个实例：端口要等 connection 服务到位才装得上，
-   * 而 store 在这里就已经建好。
-   */
+  const nullDatasetPort = createNullDatasetPort();
   const datasetBackend = {
-    subscribeDataset: (...args: Parameters<typeof dataStream.subscribeDataset>) =>
-      (muxDatasetPort() ?? dataStream).subscribeDataset(...args),
+    subscribeDataset: (...args: Parameters<DatasetPort['subscribeDataset']>) =>
+      (muxDatasetPort() ?? nullDatasetPort).subscribeDataset(...args),
     onStatus: (callback: (connected: boolean) => void) =>
-      (muxDatasetPort() ?? dataStream).onStatus(callback),
-    get connected() { return (muxDatasetPort() ?? dataStream).connected; },
-    get status() { return (muxDatasetPort() ?? dataStream).status; },
+      (muxDatasetPort() ?? nullDatasetPort).onStatus(callback),
+    get connected() { return (muxDatasetPort() ?? nullDatasetPort).connected; },
+    get status() { return (muxDatasetPort() ?? nullDatasetPort).status; },
   };
   const datasetStore = createDatasetStore({ stream: datasetBackend });
   const data = createInvestDataApi({ store: datasetStore });
-  ctx.effect(() => () => {
-    // 先收账本(它负责停掉各订阅句柄与宽限计时器),再关页面 socket 本身。
-    datasetStore.dispose();
-    dataStream.dispose();
-  }, 'dsh-invest: data stream + dataset store');
+  ctx.effect(() => () => datasetStore.dispose(), 'dsh-invest: dataset store');
   const pages = createPages({
     warn: (message) => { log.warn(`${message}`); },
     env: () => ({

@@ -147,7 +147,7 @@ describe('DatasetHub 场景模式', () => {
     const read = vi.fn<SceneRead>(async () => {
       calls += 1;
       if (calls === 1) {
-        return { ok: false, error: { code: 'unconfigured', message: 'missing token' } };
+        return { ok: false, error: { code: 'unconfigured', message: 'missing token', retryable: false } };
       }
       return { ok: true, data: { v: 1 }, asOf: 0, source: 'sina:global' };
     });

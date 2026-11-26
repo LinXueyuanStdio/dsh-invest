@@ -204,7 +204,6 @@ describe('宿主帧', () => {
       .toEqual({ ch: 'evt', topic: 'display', action: 'chart.set_symbol' });
     expect(parseHostFrame(asJson({ ch: 'evt', topic: 'view', kind: 'chart', params: { a: 1 } })))
       .toEqual({ ch: 'evt', topic: 'view', kind: 'chart', params: { a: 1 } });
-    expect(parseHostFrame(asJson({ ch: 'evt', topic: 'doc' }))).toBeUndefined();
     expect(parseHostFrame(asJson({ ch: 'evt', topic: 'navigate' }))).toBeUndefined();
   });
 

@@ -652,7 +652,7 @@ describe('subscribe', () => {
     off();
   });
 
-  it('两个 venue 复用页面级同一条 Hub 连接，而不是各开一条', () => {
+  it('没有 mux 端口时不开旧 Hub 连接（两个 venue 共用空端口）', () => {
     resetSharedMarketStream();
     const constructed: string[] = [];
     class CountingSocket {
@@ -676,8 +676,8 @@ describe('subscribe', () => {
       const second = createHostProvider('shared-b', stubFetch({ body: SUCCESS }).fetchImpl);
       const offFirst = first.subscribe!('X', '1', () => {});
       const offSecond = second.subscribe!('Y', '1', () => {});
-      // 一条 WS 足够：订阅帧里的 venue 字段负责区分标的来源。
-      expect(constructed).toHaveLength(1);
+      // W7 之后页面没有第二条行情 socket；没有 mux 端口就只留空实现。
+      expect(constructed).toHaveLength(0);
       offFirst();
       offSecond();
     } finally {

@@ -106,18 +106,16 @@ function connected(options: {
   onRequest?: (id: string, action: string, args: unknown) => Promise<ActionResult>;
   onNavigate?: (path: string) => void;
   onSuperseded?: () => void;
-  onDocument?: (revision: number, document: unknown) => void;
   onDisplay?: (action: string) => void;
   onView?: (view: { kind: string; params?: Record<string, unknown>; title?: string }, sessionId?: string) => void;
   epoch?: number;
 } = {}): { channel: ReturnType<typeof createClientChannel>; socket: FakeSocket } {
   const channel = createClientChannel({
-    url: 'ws://localhost:3000/dsh-invest/ws',
+    url: 'ws://localhost:3000/dsh-invest/mux',
     WebSocketImpl: FakeSocket,
     onRequest: options.onRequest ?? (async () => ({ ok: true, result: null })),
     onNavigate: options.onNavigate ?? (() => {}),
     ...(options.onSuperseded === undefined ? {} : { onSuperseded: options.onSuperseded }),
-    ...(options.onDocument === undefined ? {} : { onDocument: options.onDocument }),
     ...(options.onDisplay === undefined ? {} : { onDisplay: options.onDisplay }),
     ...(options.onView === undefined ? {} : { onView: options.onView }),
   });
@@ -142,7 +140,7 @@ afterEach(() => {
 describe('连接与 ready', () => {
   test('ready 在连接前被记住,open 后发出(含 paths/indicatorEngines/epoch)', () => {
     const channel = createClientChannel({
-      url: 'ws://localhost:3000/dsh-invest/ws',
+      url: 'ws://localhost:3000/dsh-invest/mux',
       WebSocketImpl: FakeSocket,
       onRequest: async () => ({ ok: true, result: null }),
       onNavigate: () => {},
@@ -153,7 +151,7 @@ describe('连接与 ready', () => {
 
     channel.connect();
     const socket = FakeSocket.instances[0]!;
-    expect(socket.url).toBe('ws://localhost:3000/dsh-invest/ws');
+    expect(socket.url).toBe('ws://localhost:3000/dsh-invest/mux');
     expect(socket.sent).toEqual([]);
 
     socket.open();
@@ -187,27 +185,12 @@ describe('连接与 ready', () => {
   test('缺省 WebSocket 实现时用全局的(浏览器路径)', () => {
     vi.stubGlobal('WebSocket', FakeSocket);
     const channel = createClientChannel({
-      url: 'ws://x/dsh-invest/ws',
+      url: 'ws://x/dsh-invest/mux',
       onRequest: async () => ({ ok: true, result: null }),
       onNavigate: () => {},
     });
     channel.connect();
     expect(FakeSocket.instances).toHaveLength(1);
-    channel.dispose();
-  });
-
-  test('空端点不拨号(非浏览器里 apply 不留下重连定时器)', () => {
-    vi.useFakeTimers();
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const channel = createClientChannel({
-      url: '',
-      WebSocketImpl: FakeSocket,
-      onRequest: async () => ({ ok: true, result: null }),
-      onNavigate: () => {},
-    });
-    channel.connect();
-    expect(FakeSocket.instances).toHaveLength(0);
-    expect(vi.getTimerCount()).toBe(0);
     channel.dispose();
   });
 
@@ -358,18 +341,16 @@ describe('req/res', () => {
 });
 
 describe('宿主事件', () => {
-  test('navigate / superseded / doc / display / view 分派到各自回调', () => {
+  test('navigate / superseded / display / view 分派到各自回调', () => {
     const seen: string[] = [];
     const { channel, socket } = connected({
       onNavigate: (path) => seen.push(`navigate:${path}`),
       onSuperseded: () => seen.push('superseded'),
-      onDocument: (revision, document) => seen.push(`doc:${revision}:${JSON.stringify(document)}`),
       onDisplay: (action) => seen.push(`display:${action}`),
       onView: (view, sessionId) => seen.push(`view:${view.kind}:${sessionId ?? ''}:${JSON.stringify(view.params ?? {})}`),
     });
     socket.deliver({ ch: 'evt', topic: 'navigate', path: 'chart' });
     socket.deliver({ ch: 'evt', topic: 'superseded' });
-    socket.deliver({ ch: 'evt', topic: 'doc', revision: 3, document: { symbol: 'ETH' } });
     socket.deliver({ ch: 'evt', topic: 'display', action: 'chart.apply_script' });
     socket.deliver({
       ch: 'evt', topic: 'view', kind: 'executor-session',
@@ -378,7 +359,6 @@ describe('宿主事件', () => {
     expect(seen).toEqual([
       'navigate:chart',
       'superseded',
-      'doc:3:{"symbol":"ETH"}',
       'display:chart.apply_script',
       'view:executor-session:s1:{"executorSessionId":"es_1"}',
     ]);
@@ -389,7 +369,6 @@ describe('宿主事件', () => {
     const { channel, socket } = connected();
     expect(() => {
       socket.deliver({ ch: 'evt', topic: 'superseded' });
-      socket.deliver({ ch: 'evt', topic: 'doc', revision: 1, document: {} });
       socket.deliver({ ch: 'evt', topic: 'display', action: 'chart.set_symbol' });
       socket.deliver({ ch: 'evt', topic: 'view', kind: 'executor-session' });
     }).not.toThrow();
@@ -637,13 +616,11 @@ describe('宿主帧解析', () => {
     }
   });
 
-  test('evt 的六种 topic', () => {
+  test('evt 的四种 topic', () => {
     expect(parseHostFrame(JSON.stringify({ ch: 'evt', topic: 'superseded' })))
       .toEqual({ ch: 'evt', topic: 'superseded' });
     expect(parseHostFrame(JSON.stringify({ ch: 'evt', topic: 'navigate', path: 'chart' })))
       .toEqual({ ch: 'evt', topic: 'navigate', path: 'chart' });
-    expect(parseHostFrame(JSON.stringify({ ch: 'evt', topic: 'doc', revision: 2, document: { a: 1 } })))
-      .toEqual({ ch: 'evt', topic: 'doc', revision: 2, document: { a: 1 } });
     expect(parseHostFrame(JSON.stringify({ ch: 'evt', topic: 'display', action: 'chart.set_symbol' })))
       .toEqual({ ch: 'evt', topic: 'display', action: 'chart.set_symbol' });
     expect(parseHostFrame(JSON.stringify({
@@ -656,9 +633,6 @@ describe('宿主帧解析', () => {
     for (const bad of [
       JSON.stringify({ ch: 'evt', topic: 'navigate' }),
       JSON.stringify({ ch: 'evt', topic: 'navigate', path: '' }),
-      JSON.stringify({ ch: 'evt', topic: 'doc' }),
-      JSON.stringify({ ch: 'evt', topic: 'doc', revision: '2' }),
-      JSON.stringify({ ch: 'evt', topic: 'doc', revision: 1.0 / 0 }),
       JSON.stringify({ ch: 'evt', topic: 'nope' }),
       JSON.stringify({ ch: 'evt', topic: 'display' }),
       JSON.stringify({ ch: 'evt', topic: 'display', action: '' }),

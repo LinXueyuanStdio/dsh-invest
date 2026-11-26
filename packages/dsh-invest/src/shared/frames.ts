@@ -34,7 +34,6 @@ import type { IndicatorEngineInfo } from './indicator/engine.ts';
  */
 export type HostFrame =
   | { ch: 'req'; id: string; action: string; args: unknown; deadlineMs?: number }
-  | { ch: 'evt'; topic: 'doc'; revision: number; document: unknown }
   | { ch: 'evt'; topic: 'superseded' }
   | { ch: 'evt'; topic: 'navigate'; path: string; sessionId?: string }
   | { ch: 'evt'; topic: 'display'; action: string }
@@ -173,10 +172,6 @@ function parseHostEvent(value: Record<string, unknown>): HostFrame | undefined {
       path: value.path,
       ...(sessionId === undefined ? {} : { sessionId }),
     };
-  }
-  if (value.topic === 'doc') {
-    if (typeof value.revision !== 'number' || !Number.isFinite(value.revision)) return undefined;
-    return { ch: 'evt', topic: 'doc', revision: value.revision, document: value.document };
   }
   if (value.topic === 'display') {
     if (typeof value.action !== 'string' || value.action === '') return undefined;

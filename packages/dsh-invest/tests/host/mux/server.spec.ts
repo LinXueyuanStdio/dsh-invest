@@ -602,7 +602,7 @@ describe('动作 lane（T6 并轨）', () => {
     server.close();
   });
 
-  test('res 交给通道；lane 下发的 req 走控制车道，doc 被丢掉', async () => {
+  test('res 交给通道；lane 下发的 req 走控制车道', async () => {
     const rec = laneRecorder();
     const server = createMuxServer({ heartbeatIntervalMs: 0, lane: rec.factory });
     const { socket } = await connected(server);
@@ -612,7 +612,6 @@ describe('动作 lane（T6 并轨）', () => {
     expect(rec.frames).toEqual([{ ch: 'res', id: 'a1', ok: true, result: { ok: true } }]);
 
     rec.socket().send(JSON.stringify({ ch: 'req', id: 'a2', action: 'chart.set_symbol', args: { symbol: 'BTC' } }));
-    rec.socket().send(JSON.stringify({ ch: 'evt', topic: 'doc', revision: 1, document: {} }));
     await flush();
 
     const reqs = socket.frames().filter((frame) => frame.ch === 'req');

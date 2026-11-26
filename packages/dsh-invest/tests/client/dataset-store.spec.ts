@@ -11,7 +11,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDatasetStore } from '../../src/client/dataset-store.ts';
-import type { DatasetStreamHandle, StreamStatus } from '../../src/client/data-stream.ts';
+import type { DatasetStreamHandle, StreamStatus } from '../../src/client/stream-types.ts';
 import type { DatasetEvent } from '../../src/shared/invest/dataset.ts';
 import type { DataError } from '../../src/shared/market/result.ts';
 

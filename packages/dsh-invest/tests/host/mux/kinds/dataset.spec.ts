@@ -135,7 +135,7 @@ describe('版本协商', () => {
 });
 
 describe('打开与投递', () => {
-  test('current 载荷校验通过后原样下发（带 asOf/stale），坏载荷只回错误帧', async () => {
+  test('current 载荷原样下发（带 asOf/stale）；校验在 DatasetHub，planner 不重复验', async () => {
     const { hub, calls, refresh, stop } = fakeHub();
     const rec = recorder();
     const plan = await createDatasetPlanner({
@@ -157,8 +157,8 @@ describe('打开与投递', () => {
     expect(rec.frames).toEqual([{ payload: { items: [{ name: 'a', turnover: 1 }] }, meta: { asOf: 10 } }]);
 
     sink?.push({ data: { items: [{ name: 1 }] }, asOf: 11 });
-    expect(rec.errors).toEqual(['dataset-invalid']);
-    expect(rec.frames).toHaveLength(1);
+    expect(rec.errors).toEqual([]);
+    expect(rec.frames).toHaveLength(2);
 
     handle.refresh?.();
     expect(refresh).toHaveBeenCalledWith('k1');

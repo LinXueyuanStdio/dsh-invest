@@ -29,7 +29,7 @@ import type {
   DatasetErrorHandler,
   DatasetStreamHandle,
   StreamStatus,
-} from './data-stream.ts';
+} from './stream-types.ts';
 
 /** 非法参数在键里的哨兵段；同 `datasetTopicKey`，绝不与 `{}` 合并。 */
 const INVALID_PARAMS = '\u0001invalid';

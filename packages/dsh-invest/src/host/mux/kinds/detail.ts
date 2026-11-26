@@ -11,10 +11,24 @@
  */
 
 import { DETAIL_SECTIONS, type DetailResponse, type DetailSection } from '../../../shared/detail.ts';
-import { DETAIL_POLL_MS, type DetailStreamRead } from '../../detail/stream.ts';
 import type { WorkspaceHints } from '../../workspace.ts';
 import type { MuxPlanner } from '../broker.ts';
 import type { MuxSink } from '../server.ts';
+
+/** 各 section 的轮询节奏；与旧详情推送保持一致。 */
+export const DETAIL_POLL_MS: Readonly<Record<DetailSection, number>> = {
+  news: 5 * 60_000,
+  announcements: 5 * 60_000,
+  profile: 5 * 60_000,
+  depth: 3_000,
+};
+
+/** 读取一个 section 的最小面；生产实现是 `DetailService.read`。 */
+export type DetailStreamRead = (
+  section: DetailSection,
+  query: { readonly venue: string; readonly ticker: string; readonly locale: 'zh' | 'en' },
+  hints: WorkspaceHints,
+) => Promise<DetailResponse<unknown>>;
 
 /** 构造参数。 */
 export interface DetailPlannerOptions {

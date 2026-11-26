@@ -1,13 +1,10 @@
 /**
  * 用户故事 MUX-1：一个页面只维护一条 `/dsh-invest/mux`。
  *
- * 这是整个订阅平面的头号判据：改造前页面同时开着动作通道（`/dsh-invest/ws`）、
- * 行情/dataset（`/dsh-invest/stream`）、详情（`/dsh-invest/detail/ws`）三条 socket；
- * 改造后只剩一条 mux，动作通道租用它的控制车道。
+ * 这是整个订阅平面的头号判据：页面只有一条 mux，动作通道租用它的控制车道。
  *
  * 所以断言分两层：
  *  1. mux **恰好一条**，且它真的在推帧（不是开了没用的空连接）；
- *  2. 旧三条路径 **一条都没有** —— 只数 mux 会漏掉「又开了一条旧的」。
  */
 
 import { expect, test } from '@playwright/test';
@@ -54,7 +51,7 @@ test.describe('US-MUX-1 一个页面只维护一条 mux socket', () => {
     const health = await page.evaluate(async () => {
       const response = await fetch('/dsh-invest/health');
       return response.ok ? await response.json() : { status: response.status };
-    }) as { mux?: { sockets?: number; logical?: number; kinds?: number; legacy?: { channel?: number } } };
+    }) as { mux?: { sockets?: number; logical?: number; framesOut?: number; kinds?: number; kindIds?: readonly string[] } };
     expect(health.mux?.sockets).toBe(1);
     /*
      * 逻辑订阅数**不**断言 >0：这条故事停在空自选页（没有可见行 → 没有 quotes 订阅），
@@ -76,9 +73,6 @@ test.describe('US-MUX-1 一个页面只维护一条 mux socket', () => {
       'dataset', 'detail', 'exec-view', 'exec-journal', 'quotes',
     ]);
     expect(health.mux?.kinds).toBe(17);
-    // 并轨之后动作通道不再单独连：legacy 必须是 0。
-    expect(health.mux?.legacy?.channel).toBe(0);
-
     /*
      * `/health.channel`：动作通道此刻的账本 —— 「这一页自报了哪个会话、带多少动作」。
      * `invest_action` 说「动作不存在」时，第一个要看的就是这里（动作表是空的，
@@ -88,11 +82,10 @@ test.describe('US-MUX-1 一个页面只维护一条 mux socket', () => {
       const response = await fetch('/dsh-invest/health');
       if (!response.ok) return undefined;
       return (await response.json() as {
-        channel?: { clients?: number; legacy?: number; sessions?: readonly { sessionId?: string; actions?: number }[] };
+        channel?: { clients?: number; sessions?: readonly { sessionId?: string; actions?: number }[] };
       }).channel;
     });
     expect(face?.clients).toBe(1);
-    expect(face?.legacy).toBe(0);
     expect(face?.sessions?.length ?? 0).toBeGreaterThanOrEqual(1);
     // 页面自报了真实会话（不是「还没自报」），并且动作表非空 —— 这两条同时成立，
     // 宿主发起的动作才会被路由到这一页。
@@ -115,6 +108,5 @@ test.describe('US-MUX-1 一个页面只维护一条 mux socket', () => {
     await page.waitForTimeout(1_500);
 
     expect(liveMux()).toBe(1);
-    expect(sockets.legacy().filter((one) => !one.closed)).toHaveLength(0);
   });
 });

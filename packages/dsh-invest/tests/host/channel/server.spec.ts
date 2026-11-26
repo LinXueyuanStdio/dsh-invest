@@ -719,7 +719,7 @@ describe('not-ready(页面卸载但连接还在)', () => {
   });
 });
 
-describe('broadcast 与 navigate', () => {
+describe('navigate', () => {
   test('navigate 发给所有 socket,未 ready 的也收到', () => {
     const channel = createChannel();
     const preReady = new FakeSocket();
@@ -735,21 +735,6 @@ describe('broadcast 与 navigate', () => {
     channel.dispose();
   });
 
-  test('broadcast 发给所有 socket;死 socket 被容忍且其它 socket 照常收到', () => {
-    const warn = vi.fn();
-    const channel = createChannel({ warn });
-    const dead = new FakeSocket();
-    const alive = new FakeSocket();
-    channel.attach(dead);
-    channel.attach(alive);
-    dead.broken = true;
-
-    const frame: HostFrame = { ch: 'evt', topic: 'superseded' };
-    expect(() => channel.broadcast(frame)).not.toThrow();
-    expect(alive.frames()).toEqual([frame]);
-    expect(warn).toHaveBeenCalled();
-    channel.dispose();
-  });
 });
 
 describe('notifyDisplay(后台做完之后顺手让前端刷新)', () => {
@@ -949,7 +934,6 @@ describe('frames 解析', () => {
       { ch: 'res', id: 'a', ok: 'yes' },
       { ch: 'res', id: 'a', ok: false, code: 'timeout' },
       { ch: 'res', id: 'a', ok: false, code: 'timeout', message: 1 },
-      { ch: 'evt', topic: 'doc', revision: 1, document: {} },
       { ch: 'evt', topic: 'ready' },
       { ch: 'evt', topic: 'ready', path: '', paths: [], actions: [], indicatorEngines: [], epoch: 1 },
       { ch: 'evt', topic: 'ready', path: 'chart', paths: 'chart', actions: [], indicatorEngines: [], epoch: 1 },
@@ -970,7 +954,6 @@ describe('frames 解析', () => {
     for (const bad of [
       JSON.stringify({ ch: 'evt', topic: 'nope' }),
       JSON.stringify({ ch: 'evt' }),
-      JSON.stringify({ ch: 'evt', topic: 'doc', revision: 1, document: {} }),
     ]) {
       expect(parseClientFrame(bad), bad).toBeUndefined();
     }
@@ -1396,40 +1379,19 @@ describe('apply 的 upgrade 接线', () => {
     };
   }
 
-  test('registerUpgrade 在场时注册 /ws 与 Hub/详情升级路由,清理时撤销', () => {
+  test('registerUpgrade 在场时只注册 /dsh-invest/mux,清理时撤销', () => {
     vi.spyOn(console, 'info').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const host = fakeHost({ withUpgrade: true });
     apply(host.ctx);
 
     expect(host.routes.map((route) => route.path)).toEqual(['/dsh-invest']);
-    // 四条升级路由：三条旧通道（0.5.x 继续服务旧客户端）+ 新的订阅平面。
-    expect(host.upgrades.map((route) => route.path)).toEqual([
-      '/dsh-invest/ws',
-      '/dsh-invest/stream',
-      '/dsh-invest/detail/ws',
-      '/dsh-invest/mux',
-    ]);
+    expect(host.upgrades.map((route) => route.path)).toEqual(['/dsh-invest/mux']);
     for (const route of host.upgrades) expect(typeof route.handler).toBe('function');
 
-    // 清理链是最后注册的那条 effect(回测动作的注册在它前面)。
     host.cleanups.at(-1)?.();
-    // HTTP 前缀 + 四条升级路由，各一条 disposer。
-    expect(host.disposed()).toBe(5);
-  });
-
-  test("mux: 'off' 时不注册 /dsh-invest/mux（0.5.x 的回滚闸）", () => {
-    vi.spyOn(console, 'info').mockImplementation(() => {});
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const host = fakeHost({ withUpgrade: true });
-    apply(host.ctx, { mux: 'off' });
-
-    expect(host.upgrades.map((route) => route.path)).toEqual([
-      '/dsh-invest/ws',
-      '/dsh-invest/stream',
-      '/dsh-invest/detail/ws',
-    ]);
-    host.cleanups.at(-1)?.();
+    // HTTP 前缀 + 一条升级路由。
+    expect(host.disposed()).toBe(2);
   });
 
   test('registerUpgrade 缺席时不抛错,HTTP 路由照常', () => {

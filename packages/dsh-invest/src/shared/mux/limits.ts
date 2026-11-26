@@ -50,24 +50,6 @@ export const MUX_RECONNECT = { baseMs: 500, maxMs: 10_000, jitter: 0.2 } as cons
 /** 连续失败多少次之后停止重连并报 `down`（旧宿主上没有 mux 时不该永远重试）。 */
 export const MUX_MAX_ATTEMPTS = 5;
 
-/** 宿主部署开关：`auto` = 注册 mux；`off` = 不注册（0.5.x 的回滚闸，0.6.0 随旧路由移除）。 */
-export const MUX_MODES = ['auto', 'off'] as const;
-
-/** 部署开关取值。 */
-export type MuxMode = (typeof MUX_MODES)[number];
-
-/** 部署开关默认值。 */
-export const DEFAULT_MUX: MuxMode = 'auto';
-
-/**
- * 解析部署开关；不认识的值退回默认（与 `resolveSceneSelection` 同一条降级纪律）。
- * @param value - `cordis.yml` 里的原始值。
- * @returns `auto` 或 `off`。
- */
-export function resolveMuxMode(value: unknown): MuxMode {
-  return value === 'off' ? 'off' : DEFAULT_MUX;
-}
-
 /** `ready` 帧里下发的连接级上限；客户端据此做本地节流与提示。 */
 export interface MuxLimits {
   readonly maxSubscriptions: number;

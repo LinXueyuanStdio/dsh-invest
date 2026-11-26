@@ -183,7 +183,7 @@ const laneWaiters = new Set<() => void>();
  * 等 lane 装上。
  *
  * 页面壳用它做**一次性**决定：新宿主上 lane 会在这个 tick 内装好，那就不该先开一条
- * `/dsh-invest/ws`（E1 的判据）；旧宿主永远等不到，于是按超时退旧通道。
+ * 独立动作通道（E1 的判据）。
  * @param listener - 装好时回调一次。
  * @returns 撤销。
  */
@@ -198,7 +198,7 @@ export function onMuxChannelLane(listener: () => void): () => void {
 
 /**
  * 装上/卸下页面级 lane 工厂。
- * @param lane - 工厂；undefined 表示卸下（回退旧 `/dsh-invest/ws`）。
+ * @param lane - 工厂；undefined 表示卸下。
  * @returns 幂等撤销（只摘自己装的那一个）。
  */
 export function installMuxChannelLane(lane: (new (url: string) => WebSocketLike) | undefined): () => void {

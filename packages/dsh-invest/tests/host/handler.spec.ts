@@ -1448,12 +1448,11 @@ describe('/router/query 与 /router/coverage', () => {
         slots: [{ connKey: 'c', refs: 1, closing: false }],
         upstreams: 1, retrying: 0, reconnects: 2, coalesced: 7, dropped: 3,
       }),
-      streamClients: () => ({ clients: 4 }),
       routerStats: () => ({ hitLake: 1, hitCache: 2, upstream: 3, singleFlight: 4, errors: { 'bad-args': 1, 'not-covered': 2, 'rate-limited': 0, 'upstream-error': 0, cancelled: 0 } }),
     }), { url: '/health' });
     const body = json(res);
     expect(body.venues).toEqual({ count: 2, facets: expect.objectContaining({ stream: 1, lake: 1 }) });
-    expect(body.stream).toEqual({ clients: 4, topics: 1, slots: 1, upstreams: 1, retrying: 0, coalesced: 7, dropped: 3, reconnects: 2 });
+    expect(body.stream).toEqual({ topics: 1, slots: 1, upstreams: 1, retrying: 0, coalesced: 7, dropped: 3, reconnects: 2 });
     expect(body.router).toMatchObject({ hitLake: 1, singleFlight: 4 });
     expect(body.errors).toEqual({ 'bad-args': 1, 'not-covered': 2, 'rate-limited': 0, 'upstream-error': 0, cancelled: 0 });
   });
