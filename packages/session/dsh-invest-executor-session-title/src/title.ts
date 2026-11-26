@@ -18,7 +18,7 @@ export function deriveExecutorSessionTitle(
   header: ExecutorSessionHeader,
   options: { strategyName?: string } = {},
 ): string {
-  const executors = header.compose.executors;
+  const executors = header.accounts;
   if (executors.length === 0) throw new TitleError('missing-executors', 'header has no executors');
   const labels: string[] = [];
   const seen = new Set<string>();
@@ -41,24 +41,22 @@ export function deriveExecutorSessionTitle(
   return `${prefix}${suffix}`;
 }
 
-export type TitleSource = 'auto' | 'manual';
-
 export interface TitleState {
-  readonly text: string;
-  readonly source: TitleSource;
+  readonly title: string;
 }
 
-export type PendingTitleEvent = Omit<ExecutorEvent, 'seq' | 'time'>;
+export type PendingTitleEvent = Omit<ExecutorEvent, 'seq' | 'at'>;
 
-function titleData(event: ExecutorEvent): { text: string; source: TitleSource } {
+function titleData(event: ExecutorEvent): TitleState {
   const data = event.data;
   if (data === null || typeof data !== 'object' || Array.isArray(data)) {
     throw new TitleError('invalid-title', 'title/title data must be an object');
   }
-  const text = (data as Record<string, unknown>)['text'];
-  if (typeof text !== 'string') throw new TitleError('invalid-title', 'title/title text must be a string');
-  const source = (data as Record<string, unknown>)['source'] === 'manual' ? 'manual' : 'auto';
-  return { text, source };
+  const title = (data as Record<string, unknown>)['title'];
+  if (typeof title !== 'string' || title === '') {
+    throw new TitleError('invalid-title', 'title/title title must be a non-empty string');
+  }
+  return { title };
 }
 
 export function titleReducer(state: TitleState, event: ExecutorEvent): TitleState;
@@ -68,14 +66,13 @@ export function titleReducer(state: TitleState | undefined, event: ExecutorEvent
   return titleData(event);
 }
 
-/** 只在文本变化时生成 pending 事件；seq/time 由 session writer 补。 */
+/** 只在标题变化时生成 pending 事件；seq/at 由 session writer 补。 */
 export function titleEventIfChanged(
   previous: TitleState | undefined,
-  nextText: string,
-  source: TitleSource = 'auto',
+  nextTitle: string,
 ): PendingTitleEvent | undefined {
-  if (previous?.text === nextText) return undefined;
-  return { type: 'title/title', data: { text: nextText, source } };
+  if (previous?.title === nextTitle) return undefined;
+  return { v: 2, type: 'title/title', data: { title: nextTitle } };
 }
 
 /** 只读最新 title 事件；空日志返回 undefined。 */
@@ -85,7 +82,7 @@ export function latestTitle(events: readonly ExecutorEvent[]): TitleState | unde
   return state;
 }
 
-/** 手工标题优先；自动标题只在内容变化时追加。 */
+/** 标题只在内容变化时追加；后写的就是当前标题。 */
 export function planTitleWrite(
   header: ExecutorSessionHeader,
   options: { strategyName?: string } | undefined,
@@ -93,10 +90,8 @@ export function planTitleWrite(
 ): PendingTitleEvent | undefined {
   const current = latestTitle(events);
   const derived = deriveExecutorSessionTitle(header, options);
-  if (current === undefined) return { type: 'title/title', data: { text: derived, source: 'auto' } };
-  if (current.source === 'manual') return undefined;
-  if (current.text === derived) return undefined;
-  return { type: 'title/title', data: { text: derived, source: 'auto' } };
+  if (current?.title === derived) return undefined;
+  return { v: 2, type: 'title/title', data: { title: derived } };
 }
 
 /** 唯一写入 seam：计划事件一次，否则返回最新文本。 */
@@ -113,7 +108,7 @@ export async function appendSessionTitle(options: {
   );
   if (planned !== undefined) {
     await options.append(planned);
-    return (planned.data as { text: string }).text;
+    return (planned.data as { title: string }).title;
   }
-  return latestTitle(options.events)?.text;
+  return latestTitle(options.events)?.title;
 }

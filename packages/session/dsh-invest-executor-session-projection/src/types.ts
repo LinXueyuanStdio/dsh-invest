@@ -71,6 +71,8 @@ export interface Reconcile {
   readonly status: ReconcileStatus;
   readonly decision: ReconcileDecision;
   readonly policyId: string;
+  readonly executorId?: string;
+  readonly accountId?: string;
   readonly class?: string;
   readonly field?: string;
   readonly local?: unknown;

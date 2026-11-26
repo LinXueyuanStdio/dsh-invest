@@ -1,8 +1,14 @@
 import type { ActionCall, ActionListing, ActionTarget, ExecutorMode } from 'dsh-invest-executor';
 export type { ActionCall } from 'dsh-invest-executor';
-import type { ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
+import type {
+  ClockSchedule,
+  ComposedAccount,
+  ExecutorEvent,
+  ExecutorSessionHeader,
+} from 'dsh-invest-executor-session-format';
+import type { ExecutorSessionSnapshot } from 'dsh-invest-executor-session-projection';
 
-export type ExecutorSessionStatus = 'created' | 'running' | 'paused' | 'stopped' | 'interrupted' | 'failed';
+export type ExecutorSessionStatus = 'created' | 'running' | 'stopped' | 'failed';
 export type ActionActor = ActionCall['actor'];
 export type ActionAdmission = ActionCall['admission'];
 
@@ -149,13 +155,39 @@ export interface ApprovalView {
 }
 
 export interface ReconcileView {
-  readonly status: 'started' | 'drift' | 'assigned' | 'resolved' | 'finished' | 'failed';
-  readonly executorId: string;
-  readonly accountId: string;
+  readonly status: 'drift' | 'resolved';
+  readonly driftId: string;
+  readonly decision: 'adopt' | 'ignore' | 'halt' | 'escalate';
+  readonly policyId: string;
+  readonly executorId?: string;
+  readonly accountId?: string;
   readonly diff: readonly { readonly field: string; readonly local: string; readonly external: string }[];
-  readonly source?: 'session' | 'external' | 'reconciled';
+  readonly outstanding?: boolean;
   readonly resolvedBy?: string;
-  readonly seq?: number;
+  readonly seq: number;
+}
+
+export interface SubscriptionView {
+  readonly subscriptionId: string;
+  readonly agentSessionId: string;
+  readonly kind: string;
+  readonly key: unknown;
+  readonly status: 'pending' | 'open' | 'closed';
+  readonly requestedAt: number;
+  readonly openedAt?: number;
+  readonly closedAt?: number;
+}
+
+export interface InjectView {
+  readonly injectionId: string;
+  readonly subscriptionId: string;
+  readonly agentSessionId: string;
+  readonly source: { readonly kind: string; readonly key: string };
+  readonly messageId: string;
+  readonly status: 'prepared' | 'sent' | 'delivered' | 'failed';
+  readonly agentSeq?: number;
+  readonly reason?: string;
+  readonly preparedAt: number;
 }
 
 export type ClockScheduleKind = 'every' | 'cron' | 'rrule';
@@ -235,9 +267,9 @@ export interface ExecutorBacktestCreateInput {
 
 export interface ExecutorSessionCreateInput {
   readonly header: ExecutorSessionHeader;
-  /** 创建它的 agent session；写入 `link/agent`，不复制进 header。 */
+  /** 创建它的 agent session；写进 header.agents，不另立事件。 */
   readonly agentSessionId?: string;
-  /** 创建它的策略；写入 plugin 记录，不复制进 header。 */
+  /** 创建它的策略；写进 header.strategy。 */
   readonly strategyId?: string;
 }
 
@@ -245,11 +277,11 @@ export type ExecutorTurnStatus = 'open' | 'closed' | 'error' | 'aborted' | 'inte
 
 export interface ExecutorTurnView {
   readonly turn: number;
-  /** Turn header anchor: the clock/tick that opens this Turn. */
+  /** Turn header anchor: the scheduler tick that opens this Turn. */
   readonly anchorSeq: number;
-  /** Actual turn/start seq. */
+  /** Actual cycle/start seq. */
   readonly turnSeq: number;
-  /** tickSeq from turn/start.trigger; absent when the log cannot pair it. */
+  /** tickSeq from cycle/start; absent when the log cannot pair it. */
   readonly tickSeq: number | null;
   /** Backward-compatible alias of turnSeq. */
   readonly startSeq: number;
@@ -282,146 +314,14 @@ export interface ExecutorSessionView {
   readonly portfolio: PortfolioView;
   readonly approvals: readonly ApprovalView[];
   readonly reconcile: readonly ReconcileView[];
+  readonly subscriptions: readonly SubscriptionView[];
+  readonly injects: readonly InjectView[];
   readonly link: ExecutorSessionLinkView;
-  /** session.v1.jsonl 的只读事件序列；对话/轨迹的事实源。 */
+  /** 日志里的展示事件序列；对话/轨迹的事实源。 */
   readonly activity: readonly ActivityEventView[];
   /** 完整日志里的 Turn 轮廓；TurnNavigator 需要在未加载页时仍知道目标 seq。 */
   readonly turns?: readonly ExecutorTurnView[];
   /** activity 窗口在完整事件日志里的位置；老 fixture 可缺省。 */
-  readonly history?: ExecutorHistoryWindow;
-}
-
-export type ProjectedCollection<T> = readonly T[] | Readonly<Record<string, T>>;
-
-export interface ProjectedInboxItem {
-  readonly actionId: string;
-  readonly name: string;
-  readonly target: ActionTarget;
-  readonly status: 'pending' | 'claimed' | 'settled';
-  readonly result?: 'accepted' | 'rejected' | 'unknown';
-  readonly actor: ActionActor;
-  readonly admission: ActionAdmission;
-  readonly time?: number;
-  readonly rationale?: string;
-}
-export interface ProjectedOrder {
-  readonly clientOrderId: string;
-  readonly executorId: string;
-  readonly accountId: string;
-  readonly mode: ExecutorMode;
-  readonly status: string;
-  readonly qty: string;
-  readonly price: string;
-  readonly filledQty?: string;
-  readonly venueOrderId?: string;
-  readonly instrument?: string;
-  readonly side?: 'buy' | 'sell';
-  readonly orderType?: 'market' | 'limit';
-  readonly reduceOnly?: boolean;
-  readonly leverage?: number;
-  readonly time?: number;
-  readonly source?: 'session' | 'external' | 'reconciled';
-}
-export interface ProjectedFill {
-  readonly fillId: string;
-  readonly orderId?: string;
-  readonly executorId: string;
-  readonly accountId: string;
-  readonly mode: ExecutorMode;
-  readonly qty: string;
-  readonly price: string;
-  readonly fee?: string;
-  readonly instrument?: string;
-  readonly side?: 'buy' | 'sell';
-  readonly source: 'session' | 'external' | 'reconciled';
-  readonly time?: number;
-  readonly seq?: number;
-}
-export interface ProjectedPosition {
-  readonly executorId: string;
-  readonly accountId: string;
-  readonly instrument: string;
-  readonly mode: ExecutorMode;
-  readonly qty: string;
-  readonly avg: string;
-  readonly mark?: string;
-  readonly unrealizedPnl?: string;
-  readonly notional?: string;
-}
-export interface ProjectedAccount {
-  readonly executorId: string;
-  readonly accountId: string;
-  readonly mode: ExecutorMode;
-  readonly equity?: string;
-  readonly currency?: string;
-  readonly unrealizedPnl?: string;
-  readonly exposure?: string;
-}
-export interface ProjectedApproval {
-  readonly actionId: string;
-  readonly target: ActionTarget;
-  readonly deadline: number;
-  readonly policy: string;
-  readonly order?: string;
-  readonly orderView?: ProjectedOrder;
-  readonly notional?: string;
-  readonly reason?: string;
-  readonly outcome?: 'approved' | 'rejected' | 'timeout';
-  readonly decidedBy?: string;
-  readonly decisionSource?: string;
-}
-export interface ProjectedReconcile {
-  readonly status: 'started' | 'drift' | 'assigned' | 'resolved' | 'finished' | 'failed';
-  readonly executorId: string;
-  readonly accountId: string;
-  readonly diff: readonly { readonly field: string; readonly local: string; readonly exchange?: string; readonly external?: string }[];
-  readonly source?: 'session' | 'external' | 'reconciled';
-  readonly resolvedBy?: string;
-  readonly seq?: number;
-}
-export interface ProjectedPortfolio {
-  readonly currency?: string;
-  readonly equity?: string;
-  readonly unrealizedPnl?: string;
-  readonly exposure?: string;
-}
-export interface ProjectedClock {
-  readonly status: 'idle' | 'running' | 'stopped';
-  readonly scheduleKind?: ClockScheduleKind;
-  readonly schedule?: ClockScheduleView;
-  readonly nextAt?: number;
-  readonly lastTickAt?: number;
-  readonly lastCause?: 'schedule' | 'bar' | 'restart' | 'manual';
-  readonly coalescedCount?: number;
-  readonly barCount?: number;
-}
-export interface ProjectedSession {
-  readonly asOfSeq: number;
-  readonly link?: { readonly status: 'none' | 'linked' | 'unlinked' | 'repaired' | 'broken'; readonly sessionId?: string };
-  readonly clock?: ProjectedClock;
-  readonly inbox: ProjectedCollection<ProjectedInboxItem>;
-  readonly orders: ProjectedCollection<ProjectedOrder>;
-  readonly fills?: ProjectedCollection<ProjectedFill>;
-  readonly positions: ProjectedCollection<ProjectedPosition>;
-  readonly accounts: ProjectedCollection<ProjectedAccount>;
-  readonly approvals: ProjectedCollection<ProjectedApproval>;
-  readonly reconcile: ProjectedCollection<ProjectedReconcile>;
-  readonly portfolio?: ProjectedPortfolio;
-}
-
-export interface ExecutorSessionViewInput {
-  readonly executorSessionId: string;
-  readonly header: ExecutorSessionHeader;
-  readonly title: string;
-  readonly status: ExecutorSessionStatus;
-  readonly asOfSeq: number;
-  readonly actions: readonly ActionListingWithCapabilities[];
-  readonly snapshot: ProjectedSession;
-  readonly now: number;
-  readonly labels?: Readonly<Record<string, string>>;
-  readonly executorHealth?: Readonly<Record<string, 'ok' | 'degraded'>>;
-  readonly activity?: readonly ActivityEventView[];
-  readonly turns?: readonly ExecutorTurnView[];
   readonly history?: ExecutorHistoryWindow;
 }
 
@@ -432,42 +332,287 @@ export class ExecutorApiError extends Error {
   }
 }
 
-export function readList<T>(collection: ProjectedCollection<T> | undefined): readonly T[] {
-  if (collection === undefined) return [];
-  return Array.isArray(collection) ? collection : Object.values(collection);
+/* ------------------------------------------------------------------ */
+/* 从日志折叠出的 view                                                  */
+/* ------------------------------------------------------------------ */
+
+function plain(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined;
 }
 
-function executorRef(header: ExecutorSessionHeader, target: ActionTarget): ExecutorSessionHeader['compose']['executors'][number] | undefined {
+function textOf(value: unknown): string | undefined {
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
+function decimalOf(value: unknown): string {
+  return typeof value === 'number' && Number.isFinite(value) ? String(value) : '';
+}
+
+function numberField(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+/** opaque JSON 的展示文本：对象摊成 JSON，不做结构猜测。 */
+function displayText(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (value === null || value === undefined) return '';
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return '';
+  }
+}
+
+function accountRefOf(
+  header: ExecutorSessionHeader,
+  target: ActionTarget,
+): ComposedAccount | undefined {
   if (target.kind !== 'executor') return undefined;
-  return header.compose.executors.find((entry) => entry.executorId === target.executorId && entry.accountId === target.accountId);
+  return header.accounts.find((entry) =>
+    entry.executorId === target.executorId && entry.accountId === target.accountId);
 }
 
-export function createExecutorSessionView(input: ExecutorSessionViewInput): ExecutorSessionView {
-  const { header, snapshot } = input;
-  const executors: ExecutorView[] = header.compose.executors.map((entry) => ({
+function accountOf(entry: ComposedAccount): ExecutorView {
+  return {
     executorId: entry.executorId,
     pluginId: entry.pluginId,
     kind: entry.kind,
     mode: entry.mode,
     accountId: entry.accountId,
     venue: entry.venue,
-    health: input.executorHealth?.[entry.executorId] ?? 'ok',
-  }));
-  const projectedAccounts = readList(snapshot.accounts);
-  const accounts: AccountView[] = header.compose.executors.map((entry) => {
-    const account = projectedAccounts.find((candidate) => candidate.executorId === entry.executorId && candidate.accountId === entry.accountId);
+    health: 'ok',
+  };
+}
+
+function scheduleFromHeader(header: ExecutorSessionHeader): ClockSchedule | undefined {
+  const value = plain(header.policies['scheduler']?.value);
+  if (value === undefined) return undefined;
+  const kind = value['kind'];
+  if (kind === 'every' && typeof value['everyMs'] === 'number') return { kind: 'every', everyMs: value['everyMs'] };
+  if (kind === 'cron' && typeof value['expression'] === 'string' && typeof value['timeZone'] === 'string') {
+    return { kind: 'cron', expression: value['expression'], timeZone: value['timeZone'] };
+  }
+  if (kind === 'rrule' && typeof value['rrule'] === 'string') return { kind: 'rrule', rrule: value['rrule'] };
+  return undefined;
+}
+
+interface SchedulerFacts {
+  status: ClockView['status'];
+  nextAt: number | null;
+  lastTickAt: number | null;
+  lastCause: ClockView['lastCause'];
+  coalescedCount: number;
+  barCount: number;
+}
+
+/** 调度事实全部在 `scheduler/*` 事件里；header 只提供周期。 */
+function schedulerOf(events: readonly ExecutorEvent[], status: ExecutorSessionStatus): SchedulerFacts {
+  let nextAt: number | null = null;
+  let lastTickAt: number | null = null;
+  let lastCause: ClockView['lastCause'] = null;
+  let coalescedCount = 0;
+  let barCount = 0;
+  let running = false;
+  let stopped = false;
+  for (const event of events) {
+    const data = plain(event.data);
+    switch (event.type) {
+      case 'scheduler/armed':
+        running = true;
+        stopped = false;
+        nextAt = numberField(data?.['nextAt']) ?? nextAt;
+        break;
+      case 'scheduler/tick':
+        running = true;
+        lastTickAt = numberField(data?.['at']) ?? event.at;
+        nextAt = numberField(data?.['nextAt']) ?? null;
+        lastCause = typeof data?.['cause'] === 'string' ? data['cause'] as SchedulerFacts['lastCause'] : null;
+        coalescedCount = numberField(data?.['coalescedCount']) ?? coalescedCount;
+        barCount = numberField(data?.['barCount']) ?? barCount;
+        break;
+      case 'scheduler/coalesced':
+        coalescedCount += 1;
+        break;
+      case 'scheduler/stopped':
+        stopped = true;
+        running = false;
+        nextAt = null;
+        break;
+      default:
+        break;
+    }
+  }
+  const clock: ClockView['status'] = stopped ? 'stopped'
+    : running ? 'running'
+      : status === 'stopped' || status === 'failed' ? 'stopped' : 'idle';
+  return { status: clock, nextAt, lastTickAt, lastCause, coalescedCount, barCount };
+}
+
+interface ActionFacts {
+  readonly name: string;
+  readonly actor: ActionActor;
+  readonly admission: ActionAdmission;
+  readonly target: ActionTarget;
+  readonly args: unknown;
+  readonly rationale?: string;
+  readonly time: number;
+  readonly result?: 'accepted' | 'rejected' | 'unknown';
+}
+
+/** actionId → 调用事实；审批与 inbox 都要回指被审/被调的动作。 */
+function actionsOf(events: readonly ExecutorEvent[]): Map<string, ActionFacts> {
+  const facts = new Map<string, ActionFacts>();
+  for (const event of events) {
+    if (event.type !== 'action/call') continue;
+    const data = plain(event.data);
+    const actionId = textOf(data?.['actionId']);
+    const name = textOf(data?.['name']);
+    const actor = data?.['actor'];
+    const admission = data?.['admission'];
+    const target = plain(data?.['target']);
+    if (actionId === undefined || name === undefined) continue;
+    if (actor !== 'human' && actor !== 'agent' && actor !== 'loop' && actor !== 'automation') continue;
+    if (admission !== 'immediate' && admission !== 'next-step' && admission !== 'next-turn' && admission !== 'inject') continue;
+    if (target === undefined) continue;
+    const targetValue: ActionTarget = target['kind'] === 'executor'
+      && typeof target['executorId'] === 'string' && typeof target['accountId'] === 'string'
+      ? { kind: 'executor', executorId: target['executorId'], accountId: target['accountId'] }
+      : { kind: 'compose' };
+    facts.set(actionId, {
+      name,
+      actor,
+      admission,
+      target: targetValue,
+      args: data?.['args'],
+      ...(typeof data?.['rationale'] === 'string' ? { rationale: data['rationale'] } : {}),
+      time: event.at,
+    });
+    continue;
+  }
+  for (const event of events) {
+    const data = plain(event.data);
+    const actionId = textOf(data?.['actionId']);
+    if (actionId === undefined) continue;
+    const factsOfAction = facts.get(actionId);
+    if (factsOfAction === undefined) continue;
+    const result = event.type === 'action/result'
+      ? (data?.['status'] === 'accepted' || data?.['status'] === 'rejected' || data?.['status'] === 'unknown'
+        ? data['status'] as ActionFacts['result'] : 'unknown')
+      : event.type === 'action/rejected' ? 'rejected' : undefined;
+    if (result === undefined) continue;
+    facts.set(actionId, { ...factsOfAction, result });
+  }
+  return facts;
+}
+
+/** book/snapshot 的仓位/余额是本仓写入的已知形状（adapter 侧），坏行只丢自己。 */
+interface BookFacts {
+  readonly positions: readonly PositionView[];
+  readonly balances: Readonly<Record<string, { currency: string | null; cash: string | null; equity: string | null }>>;
+}
+
+function bookOf(snapshot: ExecutorSessionSnapshot): BookFacts {
+  const book = snapshot.book;
+  if (book === undefined) return { positions: [], balances: {} };
+  const positions: PositionView[] = [];
+  for (const row of Array.isArray(book.positions) ? book.positions : []) {
+    const position = plain(row);
+    if (position === undefined) continue;
+    const instrument = textOf(position['instrument']);
+    if (instrument === undefined) continue;
+    positions.push({
+      executorId: book.executorId,
+      accountId: book.accountId,
+      instrument,
+      mode: 'paper',
+      qty: decimalOf(position['qty']),
+      avg: decimalOf(position['avg']),
+    });
+  }
+  const balances: Record<string, { currency: string | null; cash: string | null; equity: string | null }> = {};
+  const raw = plain(book.balances);
+  if (raw !== undefined) {
+    balances[book.accountId] = {
+      currency: textOf(raw['currency']) ?? null,
+      cash: typeof raw['cash'] === 'number' ? String(raw['cash']) : null,
+      equity: typeof raw['equity'] === 'number' ? String(raw['equity']) : null,
+    };
+  }
+  return { positions, balances };
+}
+
+/** 一条 `action/call` 里的下单参数 → 审批卡上的拟下单行；只读，不写入任何事实。 */
+function approvalOrderView(
+  action: ActionFacts,
+  approvalId: string,
+  fallbackMode: ExecutorMode,
+): OrderView | undefined {
+  if (action.target.kind !== 'executor') return undefined;
+  const args = plain(action.args);
+  const instrument = textOf(args?.['instrument']);
+  const side = args?.['side'];
+  if (instrument === undefined || (side !== 'buy' && side !== 'sell')) return undefined;
+  const type = args?.['type'] ?? args?.['orderType'];
+  return {
+    clientOrderId: approvalId,
+    executorId: action.target.executorId,
+    accountId: action.target.accountId,
+    mode: fallbackMode,
+    status: 'intent',
+    qty: decimalOf(args?.['qty']) || '0',
+    price: decimalOf(args?.['price']),
+    instrument,
+    side,
+    ...(type === 'market' || type === 'limit' ? { orderType: type } : {}),
+    ...(typeof args?.['reduceOnly'] === 'boolean' ? { reduceOnly: args['reduceOnly'] } : {}),
+    ...(typeof args?.['leverage'] === 'number' ? { leverage: args['leverage'] } : {}),
+    time: action.time,
+  };
+}
+
+export interface ExecutorSessionViewInput {
+  readonly executorSessionId: string;
+  readonly header: ExecutorSessionHeader;
+  readonly snapshot: ExecutorSessionSnapshot;
+  /** 完整日志：action 回指与调度事实不在快照里，只能从事件读。 */
+  readonly events: readonly ExecutorEvent[];
+  readonly actions: readonly ActionListingWithCapabilities[];
+  readonly now: number;
+  readonly labels?: Readonly<Record<string, string>>;
+  readonly executorHealth?: Readonly<Record<string, 'ok' | 'degraded'>>;
+  readonly activity?: readonly ActivityEventView[];
+  readonly turns?: readonly ExecutorTurnView[];
+  readonly history?: ExecutorHistoryWindow;
+}
+
+export function createExecutorSessionView(input: ExecutorSessionViewInput): ExecutorSessionView {
+  const { header, snapshot } = input;
+  const eventTimes = new Map(input.events.map((event) => [event.seq, event.at]));
+  const book = bookOf(snapshot);
+  const actionsFacts = actionsOf(input.events);
+  const modeOf = (target: ActionTarget): ExecutorMode => target.kind === 'executor'
+    ? header.accounts.find((entry) => entry.executorId === target.executorId && entry.accountId === target.accountId)?.mode ?? 'paper'
+    : 'paper';
+
+  const executors = header.accounts.map(accountOf);
+  const accounts: AccountView[] = header.accounts.map((entry) => {
+    const balance = book.balances[entry.accountId];
     return {
       accountId: entry.accountId,
       executorId: entry.executorId,
       label: input.labels?.[entry.executorId] ?? `${entry.pluginId}/${entry.kind}`,
       mode: entry.mode,
       venue: entry.venue,
-      equity: account?.equity ?? null,
-      currency: account?.currency ?? null,
+      equity: balance?.equity ?? (entry.initialCash === undefined ? null : String(entry.initialCash)),
+      currency: balance?.currency ?? null,
     };
   });
+
   const actions: ActionView[] = input.actions.map((listing) => {
-    const ref = executorRef(header, listing.target);
+    const ref = accountRefOf(header, listing.target);
     if (listing.target.kind === 'executor' && ref === undefined) {
       throw new ExecutorApiError('foreign-action-target', listing.actionId);
     }
@@ -479,57 +624,146 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
       mode: ref?.mode ?? 'paper',
     };
   });
-  const inbox: InboxView[] = readList(snapshot.inbox).map((item) => {
-    const ref = executorRef(header, item.target);
-    return {
-      actionId: item.actionId,
-      name: item.name,
-      target: item.target,
-      status: item.status,
-      ...(item.result === undefined ? {} : { result: item.result }),
-      actor: item.actor,
-      admission: item.admission,
-      mode: ref?.mode ?? 'paper',
+
+  const inbox: InboxView[] = [];
+  for (const [actionId, action] of actionsFacts) {
+    const mode = modeOf(action.target);
+    const ref = accountRefOf(header, action.target);
+    inbox.push({
+      actionId,
+      name: action.name,
+      target: action.target,
+      status: action.result === undefined ? 'pending' : 'settled',
+      ...(action.result === undefined ? {} : { result: action.result }),
+      actor: action.actor,
+      admission: action.admission,
+      mode,
       kind: ref?.kind ?? 'compose',
       pluginId: ref?.pluginId ?? 'compose',
-      ...(item.target.kind === 'executor' ? { executorId: item.target.executorId, accountId: item.target.accountId } : {}),
-      time: item.time ?? 0,
-      ...(item.rationale === undefined ? {} : { rationale: item.rationale }),
-    };
-  });
-  const orders: OrderView[] = readList(snapshot.orders).map((order) => ({ ...order }));
-  const fills: FillView[] = readList(snapshot.fills).map((fill) => ({ ...fill }));
-  const positions: PositionView[] = readList(snapshot.positions).map((position) => ({ ...position }));
-
-  const approvalsById = new Map<string, ApprovalView>();
-  for (const approval of readList(snapshot.approvals)) {
-    const decided = approval.outcome !== undefined;
-    approvalsById.set(approval.actionId, {
-      actionId: approval.actionId,
-      target: approval.target,
-      ...(approval.order === undefined ? {} : { order: approval.order }),
-      ...(approval.orderView === undefined ? {} : { orderView: { ...approval.orderView } }),
-      ...(approval.notional === undefined ? {} : { notional: approval.notional }),
-      ...(approval.reason === undefined ? {} : { reason: approval.reason }),
-      remainingMs: decided ? 0 : Math.max(0, approval.deadline - input.now),
-      policy: approval.policy,
-      outcome: approval.outcome,
-      ...(approval.decidedBy === undefined ? {} : { decidedBy: approval.decidedBy }),
-      ...(approval.decisionSource === undefined ? {} : { decisionSource: approval.decisionSource }),
-      deadline: approval.deadline,
+      ...(action.target.kind === 'executor'
+        ? { executorId: action.target.executorId, accountId: action.target.accountId }
+        : {}),
+      time: action.time,
+      ...(action.rationale === undefined ? {} : { rationale: action.rationale }),
     });
   }
-  const approvals = [...approvalsById.values()];
-  const openStatuses = new Set(['new', 'intent', 'submitted', 'ack', 'partial']);
+  inbox.sort((left, right) => right.time - left.time);
+
+  const orders: OrderView[] = Object.values(snapshot.orders).map((order) => {
+    const time = eventTimes.get(order.asOfSeq);
+    return {
+      clientOrderId: order.clientOrderId,
+      executorId: order.executorId ?? '',
+      accountId: order.accountId ?? '',
+      mode: order.mode ?? 'paper',
+      status: order.status,
+      qty: decimalOf(order.qty),
+      price: decimalOf(order.price),
+      ...(order.filledQty === undefined || order.filledQty === 0 ? {} : { filledQty: decimalOf(order.filledQty) }),
+      ...(order.venueOrderId === undefined && order.orderId === undefined
+        ? {}
+        : { venueOrderId: order.venueOrderId ?? order.orderId }),
+      ...(order.instrument === undefined ? {} : { instrument: order.instrument }),
+      ...(order.side === undefined ? {} : { side: order.side }),
+      ...(order.orderType === undefined ? {} : { orderType: order.orderType }),
+      ...(order.reduceOnly === undefined ? {} : { reduceOnly: order.reduceOnly }),
+      ...(order.leverage === undefined ? {} : { leverage: order.leverage }),
+      ...(order.source === undefined ? {} : { source: order.source }),
+      ...(time === undefined ? {} : { time }),
+    };
+  });
+  const fills: FillView[] = Object.values(snapshot.fills).map((fill) => {
+    const time = eventTimes.get(fill.asOfSeq);
+    return {
+      fillId: fill.fillId,
+      orderId: fill.orderId,
+      executorId: fill.executorId ?? '',
+      accountId: fill.accountId ?? '',
+      mode: fill.mode ?? 'paper',
+      qty: decimalOf(fill.qty),
+      price: decimalOf(fill.price),
+      ...(fill.fee === undefined ? {} : { fee: decimalOf(fill.fee) }),
+      source: fill.source,
+      seq: fill.asOfSeq,
+      ...(time === undefined ? {} : { time }),
+    };
+  });
+
+  const approvals: ApprovalView[] = snapshot.approvals.map((approval) => {
+    const action = actionsFacts.get(approval.actionId);
+    const target = action?.target ?? { kind: 'compose' };
+    const decided = approval.status !== 'pending';
+    const outcome = approval.status === 'approved' || approval.status === 'rejected'
+      ? approval.status
+      : approval.status === 'withdrawn' ? 'rejected' : undefined;
+    const orderView = action === undefined ? undefined
+      : approvalOrderView(action, approval.approvalId, modeOf(target));
+    return {
+      actionId: approval.actionId,
+      target,
+      ...(orderView === undefined ? {} : { orderView }),
+      ...(approval.reason === undefined ? {} : { reason: approval.reason }),
+      remainingMs: decided ? 0 : Math.max(0, approval.dueAt - input.now),
+      policy: approval.policyId,
+      ...(outcome === undefined ? {} : { outcome }),
+      ...(approval.by === undefined ? {} : { decidedBy: approval.by }),
+      ...(approval.status === 'withdrawn' ? { decisionSource: 'withdrawn' } : approval.by === undefined ? {} : { decisionSource: approval.by }),
+      deadline: approval.dueAt,
+    };
+  });
+
+  const reconcile: ReconcileView[] = snapshot.reconcile.map((row) => {
+    const local = displayText(row.local);
+    const external = displayText(row.venue);
+    const field = row.field ?? row.class ?? '';
+    return {
+      status: row.status,
+      driftId: row.driftId,
+      decision: row.decision,
+      policyId: row.policyId,
+      ...(row.executorId === undefined ? {} : { executorId: row.executorId }),
+      ...(row.accountId === undefined ? {} : { accountId: row.accountId }),
+      diff: field === '' && local === '' && external === '' ? [] : [{ field, local, external }],
+      ...(row.outstanding === undefined ? {} : { outstanding: row.outstanding }),
+      ...(row.resolvedBy === undefined ? {} : { resolvedBy: row.resolvedBy }),
+      seq: row.asOfSeq,
+    };
+  });
+
+  const subscriptions: SubscriptionView[] = snapshot.subscriptions.map((row) => ({
+    subscriptionId: row.subscriptionId ?? row.actionId,
+    agentSessionId: row.agentSessionId,
+    kind: row.kind,
+    key: row.key,
+    status: row.status,
+    requestedAt: row.requestedAt,
+    ...(row.openedAt === undefined ? {} : { openedAt: row.openedAt }),
+    ...(row.closedAt === undefined ? {} : { closedAt: row.closedAt }),
+  }));
+
+  const injects: InjectView[] = snapshot.injects.map((row) => ({
+    injectionId: row.injectionId,
+    subscriptionId: row.subscriptionId,
+    agentSessionId: row.agentSessionId,
+    source: { kind: row.source.kind, key: row.source.key },
+    messageId: row.messageId,
+    status: row.status,
+    ...(row.agentSeq === undefined ? {} : { agentSeq: row.agentSeq }),
+    ...(row.reason === undefined ? {} : { reason: row.reason }),
+    preparedAt: row.preparedAt,
+  }));
+
+  const openStatuses = new Set(['intent', 'ack', 'partial', 'unknown']);
   const openOrders = orders.filter((order) => openStatuses.has(order.status)).length;
   const pendingApprovals = approvals.filter((approval) => approval.outcome === undefined).length;
   const currencies = [...new Set(accounts.flatMap((account) => account.currency === null ? [] : [account.currency]))];
+  const equityTotal = accounts.reduce((sum, account) => sum + (Number(account.equity) || 0), 0);
   const portfolio: PortfolioView = {
     asOfSeq: snapshot.asOfSeq,
     currency: currencies.length === 0 ? '' : currencies.length === 1 ? currencies[0]! : 'mixed',
-    equity: snapshot.portfolio?.equity ?? '',
-    unrealizedPnl: snapshot.portfolio?.unrealizedPnl ?? '',
-    exposure: snapshot.portfolio?.exposure ?? '',
+    equity: accounts.some((account) => account.equity !== null) ? String(equityTotal) : '',
+    unrealizedPnl: '',
+    exposure: '',
     openOrders,
     pendingApprovals,
     byAccount: accounts.map((account) => ({
@@ -537,40 +771,32 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
       accountId: account.accountId,
       currency: account.currency,
       equity: account.equity,
-      unrealizedPnl: projectedAccounts.find((candidate) => candidate.executorId === account.executorId && candidate.accountId === account.accountId)?.unrealizedPnl ?? '',
-      exposure: projectedAccounts.find((candidate) => candidate.executorId === account.executorId && candidate.accountId === account.accountId)?.exposure ?? '',
+      unrealizedPnl: '',
+      exposure: '',
     })),
   };
-  const clockProjection = snapshot.clock;
-  const clock: ClockView = {
-    status: clockProjection?.status ?? 'idle',
-    scheduleKind: clockProjection?.scheduleKind ?? null,
-    ...(clockProjection?.schedule === undefined ? {} : { schedule: clockProjection.schedule }),
-    nextAt: clockProjection?.nextAt ?? null,
-    lastTickAt: clockProjection?.lastTickAt ?? null,
-    lastCause: clockProjection?.lastCause ?? null,
-    coalescedCount: clockProjection?.coalescedCount ?? 0,
-    barCount: clockProjection?.barCount ?? 0,
-  };
-  const reconcile: ReconcileView[] = readList(snapshot.reconcile).map((row) => ({
-    status: row.status,
-    executorId: row.executorId,
-    accountId: row.accountId,
-    diff: row.diff.map((entry) => ({ field: entry.field, local: entry.local, external: entry.external ?? entry.exchange ?? '' })),
-    ...(row.source === undefined ? {} : { source: row.source }),
-    ...(row.resolvedBy === undefined ? {} : { resolvedBy: row.resolvedBy }),
-    ...(row.seq === undefined ? {} : { seq: row.seq }),
-  }));
 
-  const link: ExecutorSessionLinkView = {
-    status: snapshot.link?.status ?? 'none',
-    ...(snapshot.link?.sessionId === undefined ? {} : { sessionId: snapshot.link.sessionId }),
+  const schedule = scheduleFromHeader(header);
+  const scheduler = schedulerOf(input.events, snapshot.state);
+  const clock: ClockView = {
+    status: scheduler.status,
+    scheduleKind: schedule?.kind ?? null,
+    ...(schedule === undefined ? {} : { schedule }),
+    nextAt: scheduler.nextAt,
+    lastTickAt: scheduler.lastTickAt,
+    lastCause: scheduler.lastCause,
+    coalescedCount: scheduler.coalescedCount,
+    barCount: scheduler.barCount,
   };
+
+  const agent = snapshot.agents[0];
+  const link: ExecutorSessionLinkView = agent === undefined ? { status: 'none' } : { status: 'linked', sessionId: agent };
+
   return {
     executorSessionId: input.executorSessionId,
-    asOfSeq: input.asOfSeq,
-    status: input.status,
-    title: input.title,
+    asOfSeq: snapshot.asOfSeq,
+    status: snapshot.state,
+    title: snapshot.title ?? '',
     clock,
     accounts,
     executors,
@@ -578,17 +804,15 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
     inbox,
     orders,
     fills,
-    positions,
+    positions: book.positions,
     portfolio,
     approvals,
     reconcile,
+    subscriptions,
+    injects,
     link,
     activity: input.activity ?? [],
     turns: input.turns ?? [],
     history: input.history ?? { firstSeq: 0, hasMore: false, totalEvents: 0, loadedEvents: 0 },
   };
-}
-
-export function pendingInboxOf(view: ExecutorSessionView): readonly InboxView[] {
-  return view.inbox.filter((item) => item.status === 'pending');
 }

@@ -1,61 +1,66 @@
-/** Full-log Turn outline, including clock-tick anchors and trigger ids. */
+/** 完整日志里的 Turn 轮廓：一次 cycle 就是一个 Turn。 */
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
 import type { ExecutorTurnStatus, ExecutorTurnView } from './view.ts';
 
+function objectOf(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined;
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
+function statusOf(reason: string | undefined): ExecutorTurnStatus {
+  if (reason === 'error' || reason === 'failed') return 'error';
+  if (reason === 'interrupted' || reason === 'aborted') return 'interrupted';
+  return 'closed';
+}
+
 /**
- * Build the complete Turn outline. A clock/tick immediately before turn/start
- * is the Turn header anchor; tickSeq is read from turn/start.trigger.
+ * `scheduler/tick` 紧挨在 `cycle/start` 之前时是 Turn 的锚点；tickSeq 就是那个 tick。
+ * cycle/end 按 cycleId 收口，reason 决定 closed/error/interrupted。
  */
 export function turnsOf(events: readonly ExecutorEvent[]): ExecutorTurnView[] {
-  const turns = new Map<number, ExecutorTurnView>();
-  let fallback = 0;
-  let lastTick: { seq: number; time: number } | undefined;
+  const turns: ExecutorTurnView[] = [];
+  const byCycle = new Map<string, number>();
+  let lastTick: { seq: number; at: number } | undefined;
   for (const event of events) {
-    const data = event.data !== null && typeof event.data === 'object' && !Array.isArray(event.data)
-      ? event.data as Record<string, unknown>
-      : {};
-    if (event.type === 'clock/tick') {
-      lastTick = { seq: event.seq, time: event.time };
+    if (event.type === 'scheduler/tick') {
+      lastTick = { seq: event.seq, at: event.at };
       continue;
     }
-    const rawTurn = data['turn'];
-    const turn = typeof rawTurn === 'number' && Number.isSafeInteger(rawTurn) && rawTurn > 0 ? rawTurn : fallback + 1;
-    if (event.type === 'turn/start') {
-      fallback = Math.max(fallback, turn);
-      const trigger = data['trigger'];
-      const tickSeq = trigger !== null && typeof trigger === 'object' && !Array.isArray(trigger)
-        && typeof (trigger as Record<string, unknown>)['tickSeq'] === 'number'
-        ? (trigger as Record<string, unknown>)['tickSeq'] as number
-        : null;
-      const previous = turns.get(turn);
-      turns.set(turn, {
-        turn,
+    const data = objectOf(event.data);
+    if (event.type === 'cycle/start') {
+      const cycleId = text(data?.['cycleId']);
+      const index = turns.length + 1;
+      const turn: ExecutorTurnView = {
+        turn: index,
         anchorSeq: lastTick?.seq ?? event.seq,
         turnSeq: event.seq,
-        tickSeq,
+        tickSeq: lastTick?.seq ?? null,
         startSeq: event.seq,
-        time: lastTick?.time ?? event.time,
+        time: lastTick?.at ?? event.at,
         status: 'open',
-      });
-    } else if (event.type === 'turn/end') {
-      fallback = Math.max(fallback, turn);
-      const reason = typeof data['reason'] === 'string' ? data['reason'] : undefined;
-      const status: ExecutorTurnStatus = reason === 'error' ? 'error'
-        : reason === 'aborted' ? 'aborted'
-          : reason === 'interrupted' ? 'interrupted' : 'closed';
-      const previous = turns.get(turn);
-      turns.set(turn, {
-        turn,
-        anchorSeq: previous?.anchorSeq ?? lastTick?.seq ?? event.seq,
-        turnSeq: previous?.turnSeq ?? event.seq,
-        tickSeq: previous?.tickSeq ?? null,
-        startSeq: previous?.startSeq ?? event.seq,
+      };
+      turns.push(turn);
+      if (cycleId !== undefined) byCycle.set(cycleId, index - 1);
+      continue;
+    }
+    if (event.type === 'cycle/end') {
+      const cycleId = text(data?.['cycleId']);
+      const index = cycleId === undefined ? undefined : byCycle.get(cycleId);
+      if (index === undefined) continue;
+      const previous = turns[index]!;
+      const reason = text(data?.['reason']);
+      turns[index] = {
+        ...previous,
         endSeq: event.seq,
-        time: previous?.time ?? lastTick?.time ?? event.time,
-        status,
+        status: statusOf(reason),
         ...(reason === undefined ? {} : { reason }),
-      });
+      };
     }
   }
-  return [...turns.values()].sort((left, right) => left.anchorSeq - right.anchorSeq);
+  return turns;
 }

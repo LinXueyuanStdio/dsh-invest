@@ -1,0 +1,114 @@
+import { expect, it } from 'vitest';
+import { apiOf, viewOf, event, listing, header, BASE, PERP } from './fixtures.ts';
+import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
+import { createExecutorSessionView } from '../src/view.ts';
+it('serializes exactly the documented wire keys and no v1 status', () => {
+  const view = viewOf(BASE);
+  expect(Object.keys(view).sort()).toEqual([
+    'accounts', 'actions', 'activity', 'approvals', 'asOfSeq', 'clock',
+    'executorSessionId', 'executors', 'fills', 'history', 'inbox', 'injects',
+    'link', 'orders', 'portfolio', 'positions', 'reconcile', 'status',
+    'subscriptions', 'title', 'turns',
+  ]);
+  expect(JSON.parse(JSON.stringify(view))).toEqual(view);
+  expect(view.status).toBe('running');
+  expect(view.link).toEqual({ status: 'linked', sessionId: 'agent-1' });
+  expect(view.clock).toMatchObject({ status: 'running', nextAt: 61_000, scheduleKind: 'every' });
+});
+
+it('derives approval targets and inbox rows from action calls', () => {
+  const view = viewOf([
+    ...BASE,
+    event(10, 'action/call', {
+      actionId: 'act-1', name: 'order.place', actor: 'agent', admission: 'next-step',
+      target: { kind: 'executor', executorId: PERP, accountId: 'a-perp' },
+      args: { instrument: 'BTCUSDT', side: 'buy', qty: 1, price: 50 },
+      agentSessionId: 'agent-1',
+    }),
+    event(11, 'approval/request', { approvalId: 'act-1', actionId: 'act-1', policyId: 'human-approval', dueAt: 5_000 }),
+  ]);
+  expect(view.inbox[0]).toMatchObject({ actionId: 'act-1', status: 'pending', actor: 'agent', mode: 'paper' });
+  expect(view.approvals[0]).toMatchObject({
+    actionId: 'act-1',
+    policy: 'human-approval',
+    target: { kind: 'executor', executorId: PERP, accountId: 'a-perp' },
+    orderView: { clientOrderId: 'act-1', instrument: 'BTCUSDT', side: 'buy', qty: '1' },
+  });
+});
+
+it('maps reconcile rows with their account attribution and decision', () => {
+  const view = viewOf([
+    ...BASE,
+    event(10, 'reconcile/started', { reconcileId: 'rec_1', round: 1, cause: 'periodic', scope: 'account', executorId: PERP, accountId: 'a-perp' }),
+    event(11, 'reconcile/drift', {
+      driftId: 'd1', class: 'external-order', policyId: 'record', decision: 'escalate',
+      field: 'open-order', local: 'missing', venue: 'venue-1', executorId: PERP, accountId: 'a-perp',
+    }),
+    event(12, 'reconcile/resolved', { driftId: 'd1', decision: 'escalate', policyId: 'record', by: 'policy', outstanding: true }),
+  ]);
+  expect(view.reconcile[0]).toMatchObject({
+    driftId: 'd1', status: 'resolved', decision: 'escalate', policyId: 'record',
+    executorId: PERP, accountId: 'a-perp', outstanding: true,
+  });
+  expect(view.reconcile[0]?.diff[0]).toEqual({ field: 'open-order', local: 'missing', external: 'venue-1' });
+});
+
+it('projects subscriptions and injects from actions and inject events', () => {
+  const view = viewOf([
+    ...BASE,
+    event(10, 'action/call', {
+      actionId: 'act-sub', name: 'subscribe', actor: 'agent', admission: 'inject',
+      target: { kind: 'compose' }, args: { kind: 'bars', key: { symbol: 'BTCUSDT' } },
+      agentSessionId: 'agent-1',
+    }),
+    event(11, 'action/result', { actionId: 'act-sub', status: 'accepted', data: { subscriptionId: 'sub_1' } }),
+    event(12, 'inject/prepared', {
+      injectionId: 'inj_1', subscriptionId: 'sub_1', agentSessionId: 'agent-1',
+      source: { kind: 'bars', key: 'BTCUSDT' }, messageId: 'msg_inj_1', digest: 'sha256:x', text: 'hello',
+    }),
+    event(13, 'inject/sent', { injectionId: 'inj_1', at: 1_013 }),
+    event(14, 'inject/delivered', { injectionId: 'inj_1', agentSeq: 2 }),
+  ]);
+  expect(view.subscriptions[0]).toMatchObject({ subscriptionId: 'sub_1', agentSessionId: 'agent-1', kind: 'bars', status: 'open' });
+  expect(view.injects[0]).toMatchObject({ injectionId: 'inj_1', status: 'delivered', agentSeq: 2 });
+});
+
+it('folds the four lifecycle states and refuses an unknown event', async () => {
+  const api = apiOf([...BASE, event(10, 'session/stopped', { reason: 'user' })]);
+  expect((await api.snapshot('exs_1')).status).toBe('stopped');
+  await expect(api.snapshot('missing')).rejects.toMatchObject({ code: 'not-found' });
+});
+
+it('pages history on cycle boundaries and journals open turns', async () => {
+  const events = [
+    ...BASE,
+    event(10, 'scheduler/tick', { at: 61_000, scheduledAt: 61_000, cause: 'schedule', evaluated: 1, fired: 1 }),
+    event(11, 'cycle/start', { cycleId: 'c1', stimulus: { kind: 'schedule' } }),
+    event(12, 'action/call', {
+      actionId: 'act-1', name: 'order.place', actor: 'agent', admission: 'next-step',
+      target: { kind: 'executor', executorId: PERP, accountId: 'a-perp' }, args: {}, agentSessionId: 'agent-1',
+    }),
+  ];
+  const api = apiOf(events);
+  const page = await api.history('exs_1', { beforeSeq: 100, minEvents: 1, minTurns: 1 });
+  expect(page.activity.map((entry) => entry.type)).toContain('cycle/start');
+  const snapshot = await api.snapshot('exs_1');
+  expect(snapshot.turns).toHaveLength(1);
+  expect(snapshot.turns?.[0]).toMatchObject({ turn: 1, anchorSeq: 10, status: 'open' });
+
+  const frames: unknown[] = [];
+  for await (const frame of api.journal('exs_1')) frames.push(frame);
+  expect((frames[0] as { type: string }).type).toBe('opened');
+  expect((frames[0] as { chatBaseline: { openTurn: unknown } }).chatBaseline.openTurn).not.toBeNull();
+});
+
+it('streams a replace frame and reports bad fromSeq', async () => {
+  const api = apiOf(BASE);
+  const frames: unknown[] = [];
+  for await (const frame of api.eventStream('exs_1')) frames.push(frame);
+  expect(frames).toHaveLength(1);
+  expect((frames[0] as { type: string }).type).toBe('view/replace');
+  await expect(async () => {
+    for await (const _frame of api.eventStream('exs_1', -1)) { /* drain */ }
+  }).rejects.toMatchObject({ code: 'bad-from-seq' });
+});

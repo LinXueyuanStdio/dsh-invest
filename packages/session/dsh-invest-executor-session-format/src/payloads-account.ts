@@ -183,10 +183,11 @@ const SHAPES: Readonly<Record<string, Shape>> = {
   ),
   'reconcile/drift': shape(
     ['driftId', 'class', 'policyId', 'decision'],
-    ['field', 'local', 'venue', 'instrument', 'severity'],
+    ['field', 'local', 'venue', 'instrument', 'severity', 'executorId', 'accountId'],
     {
       driftId: 'text', class: 'text', policyId: 'text', decision: 'decision',
       field: 'text', local: 'lossless', venue: 'lossless', instrument: 'text', severity: 'text',
+      executorId: 'text', accountId: 'text',
     },
   ),
   'reconcile/resolved': shape(

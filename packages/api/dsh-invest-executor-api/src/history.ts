@@ -1,4 +1,4 @@
-/** Turn-aligned backwards history pages over the session's raw event log. */
+/** 按 Turn（cycle）对齐的向后历史分页。 */
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
 import type { ActivityEventView, ExecutorHistoryWindow } from './view.ts';
 import type { ExecutorChatBaseline } from './journal.ts';
@@ -35,13 +35,11 @@ export interface SelectedHistoryPage {
 }
 
 /**
- * Select the latest page below `beforeSeq`.
- * Starts with `minEvents`, walks back to a turn boundary until `minTurns`
- * complete turns are included, then applies the hard `maxEvents` cap (which
- * may split an oversized turn).
- * @param events - complete, seq-ordered event log.
- * @param request - cursor and page budget.
- * @returns selected events and their window metadata.
+ * 取 `beforeSeq` 以下最近一页。
+ *
+ * 从 `minEvents` 起，向前走到一个 cycle 边界直到含够 `minTurns` 个完整 cycle；
+ * 再套 `maxEvents` 硬上限（可能切开一个超长 cycle）。`scheduler/tick` 紧挨在
+ * `cycle/start` 前时是 turn header，跟着本页一起走。
  */
 export function selectHistoryPage(
   events: readonly ExecutorEvent[],
@@ -58,27 +56,18 @@ export function selectHistoryPage(
   const minTurns = Math.max(1, request.minTurns ?? HISTORY_MIN_TURNS);
   const maxEvents = Math.max(1, request.maxEvents ?? HISTORY_MAX_EVENTS);
   const end = eligible.length;
-  // Walk backwards exactly like the Session controller: count every activity
-  // event against the budget, stop at a Turn start only once both minima are
-  // met, or at the hard cap (which may split an oversized Turn).
   let start = 0;
   let counted = 0;
   let turns = 0;
   for (let index = end - 1; index >= 0; index -= 1) {
     const event = eligible[index]!;
-    if (event.type === 'turn/start') {
+    if (event.type === 'cycle/start') {
       turns += 1;
       if (counted >= minEvents && turns >= minTurns) {
-        // The clock tick immediately preceding turn/start is the assistant
-        // result of the previous Turn and the user message opening this one;
-        // include it in the page instead of cutting it into the older page.
-        start = index > 0 && eligible[index - 1]?.type === 'clock/tick' ? index - 1 : index;
+        start = index > 0 && eligible[index - 1]?.type === 'scheduler/tick' ? index - 1 : index;
         break;
       }
     }
-    // Executor chat has no user/assistant messages. A clock tick is the
-    // assistant result of the current Turn and the user trigger of the next.
-    if (event.type !== 'clock/tick') continue;
     counted += 1;
     if (counted >= maxEvents) {
       start = index;
