@@ -13,6 +13,10 @@ export interface ComposedAccountV2 {
   readonly accountId: string;
   readonly accountRef: string;
   readonly instruments: readonly string[];
+  /** paper 账户的起始现金；live/testnet 忽略（那里的现金是交易所事实）。 */
+  readonly initialCash?: number;
+  /** paper 衍生品账户的杠杆；live/testnet 读账户配置。 */
+  readonly leverage?: number;
 }
 
 export interface SessionStrategyRefV2 {
@@ -51,6 +55,7 @@ const HEADER_OPTIONAL_KEYS = ['strategy'] as const;
 const ACCOUNT_KEYS = [
   'executorId', 'pluginId', 'kind', 'mode', 'venue', 'accountId', 'accountRef', 'instruments',
 ] as const;
+const ACCOUNT_OPTIONAL_KEYS = ['initialCash', 'leverage'] as const;
 const STRATEGY_KEYS = ['strategyId', 'revision', 'digest'] as const;
 const POLICY_KEYS = ['version', 'value'] as const;
 const CONTROL = /[\u0000-\u001f]/;
@@ -123,13 +128,23 @@ function scanSecrets(value: unknown, path: string): void {
 function parseAccount(value: unknown, index: number): ComposedAccountV2 {
   const label = `accounts[${String(index)}]`;
   if (!isPlain(value)) invalid(`${label} must be a plain object`);
-  assertKeys(value, ACCOUNT_KEYS, [], label);
+  assertKeys(value, ACCOUNT_KEYS, ACCOUNT_OPTIONAL_KEYS, label);
   const mode = value['mode'];
   if (mode !== 'paper' && mode !== 'live' && mode !== 'testnet' && mode !== 'backtest') {
     invalid(`${label}.mode must be paper, live, testnet or backtest`);
   }
   const instruments = stringArray(value['instruments'], `${label}.instruments`);
   assertUnique(instruments, `${label}.instruments`, 'instrument');
+  const initialCash = value['initialCash'];
+  if (initialCash !== undefined
+    && (typeof initialCash !== 'number' || !Number.isFinite(initialCash) || initialCash < 0)) {
+    invalid(`${label}.initialCash must be a non-negative number`);
+  }
+  const leverage = value['leverage'];
+  if (leverage !== undefined
+    && (typeof leverage !== 'number' || !Number.isFinite(leverage) || leverage <= 0)) {
+    invalid(`${label}.leverage must be positive`);
+  }
   return Object.freeze({
     executorId: stringField(value['executorId'], `${label}.executorId`),
     pluginId: stringField(value['pluginId'], `${label}.pluginId`),
@@ -139,6 +154,8 @@ function parseAccount(value: unknown, index: number): ComposedAccountV2 {
     accountId: stringField(value['accountId'], `${label}.accountId`),
     accountRef: stringField(value['accountRef'], `${label}.accountRef`),
     instruments: Object.freeze(instruments),
+    ...(initialCash === undefined ? {} : { initialCash }),
+    ...(leverage === undefined ? {} : { leverage }),
   });
 }
 

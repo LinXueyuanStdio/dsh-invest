@@ -193,6 +193,7 @@ import { adaptTradingExecutorV2 } from './host/trading/executor-adapter-v2.ts';
 import { createExecutorSessionHostV2, type ExecutorSessionHostV2 } from './host/trading/executor-session-host-v2.ts';
 import { scheduleOfHeaderV2 } from './host/trading/executor-session-header-v2.ts';
 import { createExecutorSessionMarketV2, type ExecutorSessionMarketV2 } from './host/trading/executor-session-market-v2.ts';
+import { paperTradingAccountOfV2 } from './host/trading/executor-session-paper-account-v2.ts';
 import { createExecutorSessionServiceV2Facade } from './host/trading/executor-session-service-v2-facade.ts';
 import { shouldWakeOnSubmit } from './host/trading/executor-session-runtime.ts';
 import { kindOfExecutorId } from './host/trading/execution-kind.ts';
@@ -3789,9 +3790,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
      * 一个账户 ref → 「执行器实例 + 交易账户」。与 v1 的 `openExecution` 同一份逻辑：
      * paper 账户只构造身份（账本在执行器自己手里），live/testnet 才读账户库。
      *
-     * ⚠️ v2 header 只剩身份：`ComposedAccountV2` 没有 `initialCash`/`leverage`，所以 paper
-     * 一律从执行器缺省的起始现金起步。要带回用户指定的起始现金，得让 v2 header 长出这两个
-     * 出生事实（或等 v2 的账户库）；在那之前用户在创建时填的起始现金不会生效。
+     * paper 的起始现金/杠杆来自 v2 header 的 account（见 `paperTradingAccountOfV2`）：
+     * 它们是账户出生时点的事实，不写 accounts.json，也不在这里另造默认值。
      */
     const openTradingExecution = async (entry: ComposedAccountV2): Promise<OpenedExecution> => {
       const legacy = executorsForRoot(root);
@@ -3802,17 +3802,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       const trading = legacy.get(entry.executorId) ?? (factory === undefined ? undefined : legacy.get(factory.id));
       if (trading === undefined) throw new Error(`executor-missing: ${entry.executorId}`);
       if (mode === 'paper') {
-        const tradingAccount: TradingAccount = {
-          id: entry.accountId,
-          label: `${entry.pluginId}/${entry.kind} paper`,
-          executorId: entry.executorId,
-          mode: 'paper',
-          defaultRiskRuleId: 'full-access',
-          createdAt: 0,
-          updatedAt: 0,
-          balance: 10_000,
-        };
-        return { trading, tradingAccount };
+        return { trading, tradingAccount: paperTradingAccountOfV2(entry) };
       }
       const { items } = await tradingRuntimeFor(root).accounts.read();
       const tradingAccount = items.find((one) => one.id === entry.accountId);

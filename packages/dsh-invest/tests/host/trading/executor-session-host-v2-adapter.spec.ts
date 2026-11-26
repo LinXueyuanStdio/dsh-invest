@@ -51,6 +51,7 @@ function v1Header(options: {
   readonly createdAt?: number;
   readonly schedule?: ClockSchedule;
   readonly riskMode?: string;
+  readonly birthFacts?: boolean;
 } = {}): ExecutorSessionHeader {
   return parseExecutorSessionHeader({
     type: 'executor-session',
@@ -68,8 +69,7 @@ function v1Header(options: {
         accountId: ACCOUNT.accountId,
         venue: ACCOUNT.venue,
         accountRef: ACCOUNT.accountRef,
-        initialCash: 10_000,
-        leverage: 2,
+        ...(options.birthFacts === false ? {} : { initialCash: 10_000, leverage: 2 }),
       }],
     },
     risk: { mode: options.riskMode ?? 'human-approval', limits: { maxDailyOrders: 5 } },
@@ -179,7 +179,7 @@ test('createFromV1 converts the header and creates a running v2 session', async 
     generation: 1,
     strategy: { strategyId: 'st_btc', revision: 1, digest: 'legacy' },
   });
-  // initialCash/leverage 是账户侧事实，v2 header 的 account 没有这两个键；instruments 出生为空。
+  // initialCash/leverage 从 v1 executor 搬到 v2 account（paper 的出生事实）；instruments 出生为空。
   expect(handle.header.accounts).toEqual([{
     executorId: EXEC,
     pluginId: 'binance',
@@ -189,6 +189,8 @@ test('createFromV1 converts the header and creates a running v2 session', async 
     accountId: ACCOUNT.accountId,
     accountRef: ACCOUNT.accountRef,
     instruments: [],
+    initialCash: 10_000,
+    leverage: 2,
   }]);
   expect(handle.header.policies['risk']).toEqual({
     version: 1,
@@ -203,6 +205,17 @@ test('createFromV1 converts the header and creates a running v2 session', async 
     ['session/started', { by: 'human' }],
   ]);
   expect(host.activeIds()).toEqual([SESSION]);
+});
+
+test('omits birth facts the v1 header never had', async () => {
+  const { host } = await rig();
+  await host.createFromV1(v1Header({ birthFacts: false }));
+
+  const account = (await host.inspect(SESSION))?.header.accounts[0];
+  expect(account).toBeDefined();
+  // 缺省是「没有这个键」而不是 undefined：v2 的键集合严格，读侧也按存在性判断。
+  expect('initialCash' in (account ?? {})).toBe(false);
+  expect('leverage' in (account ?? {})).toBe(false);
 });
 
 test('createFromV1 keeps the cron timezone and treats empty options as absent', async () => {
