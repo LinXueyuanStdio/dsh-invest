@@ -47,6 +47,13 @@ export type Need =
       readonly depth?: number;
     }
   | {
+      readonly kind: 'ticker';
+      readonly venue: string;
+      readonly symbol: string;
+      readonly family?: MarketFamily;
+      readonly contract?: ContractSpec;
+    }
+  | {
       readonly kind: 'trades';
       readonly venue: string;
       readonly symbol: string;
@@ -302,6 +309,17 @@ export function wireNeedOf(need: Need, options: NeedOptions = {}): WireNeed {
           ...(need.depth === undefined ? {} : { depth: need.depth }),
         },
       };
+    case 'ticker':
+      return {
+        kind: 'ticker',
+        key: {
+          venue: need.venue,
+          symbol: need.symbol,
+          timeframe: '1m',
+          ...(need.family === undefined ? {} : { family: need.family }),
+          ...(need.contract === undefined ? {} : { contract: need.contract }),
+        },
+      };
     case 'trades':
       return {
         kind: 'trades',
@@ -452,9 +470,9 @@ function failureOf(payload: unknown, need: Need): { code: string; message: strin
 }
 
 function asOfOf(payload: unknown): number | undefined {
-  return isRecord(payload) && typeof payload['asOf'] === 'number' && Number.isFinite(payload['asOf'])
-    ? payload['asOf']
-    : undefined;
+  if (!isRecord(payload)) return undefined;
+  const value = payload['asOf'] ?? payload['timestamp'];
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
 function desiredWireOf(group: Group): WireNeed | undefined {

@@ -39,7 +39,6 @@ import type {
 
 /** 每个 section 的缓存 TTL。 */
 const TTL_MS: Readonly<Record<DetailSection, number>> = {
-  depth: 2_000,
   news: 60_000,
   // 公告一天只有几批，比新闻冷得多。
   announcements: 300_000,
@@ -71,7 +70,7 @@ export interface DetailServiceDeps {
   readonly warn?: (message: string) => void;
   /**
    * 详情场景的仲裁器；缺省时保持旧行为（按 priority 顺序回退、不记账）。
-   * 只在 `news` / `announcements` / `depth` 上生效；`profile` 是合并式，不参与。
+   * 只在 `news` / `announcements` 上生效；`profile` 是合并式，不参与。
    */
   readonly selection?: DetailSelection;
 }
@@ -96,19 +95,13 @@ export interface DetailService {
 interface CacheEntry {
   readonly at: number;
   readonly value: DetailResponse<unknown>;
-  /** 覆盖该 section 的缺省 TTL；休市盘口用更长的一个。 */
-  readonly ttl?: number;
 }
-
-/** 休市盘口不再变化；缓存 5 分钟，避免 3s 轮询继续打上游。 */
-const CLOSED_TTL_MS = 5 * 60_000;
 
 /** section 的中文/英文名。 */
 const SECTION_TEXT: Readonly<Record<DetailSection, { zh: string; en: string }>> = {
   news: { zh: '资讯', en: 'news' },
   announcements: { zh: '公告', en: 'announcements' },
   profile: { zh: '简况', en: 'profile' },
-  depth: { zh: '盘口', en: 'depth' },
 };
 
 /**
@@ -116,8 +109,7 @@ const SECTION_TEXT: Readonly<Record<DetailSection, { zh: string; en: string }>> 
  *
  * 只有 `profile` 是文档形状（一个 `ProfileDocument` 就是一串可独立渲染的段落），
  * 拼接后仍是合法文档。`news` / `announcements` 是**流**（有时间序与游标），
- * 拼接两条来自不同源的流会让「下一页」失去意义；`depth` 是**快照**，拼接没有语义。
- * 所以这里是白名单，不是默认行为。
+ * 拼接两条来自不同源的流会让「下一页」失去意义。所以这里是白名单，不是默认行为。
  */
 const MERGED_SECTIONS: ReadonlySet<DetailSection> = new Set<DetailSection>(['profile']);
 
@@ -242,16 +234,8 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
   const cache: Lru<string, CacheEntry> = createLru({ capacity: CACHE_ENTRIES });
   const flights = new Map<string, Promise<DetailResponse<unknown>>>();
 
-  /** 休市的 depth 结果（含 `marketClosed`）缓存更久。 */
-  const remember = (section: DetailSection, key: string, response: DetailResponse<unknown>): void => {
-    const closed = section === 'depth'
-      && response.ok === true
-      && (response.data as { readonly marketClosed?: boolean }).marketClosed === true;
-    cache.set(key, {
-      at: now(),
-      value: response,
-      ...(closed ? { ttl: CLOSED_TTL_MS } : {}),
-    });
+  const remember = (key: string, response: DetailResponse<unknown>): void => {
+    cache.set(key, { at: now(), value: response });
   };
 
   const read = async (
@@ -259,14 +243,13 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
     query: DetailQuery,
     hints: WorkspaceHints,
   ): Promise<DetailResponse<unknown>> => {
-    if (section === 'depth') return notCovered('depth', query.locale);
     const key = keyOf(section, query);
     // provider 集合变了（插件晚到/卸载/优先级变化）时旧结果不能再当首选：
     // 否则先注册的低优先级 provider 会被 10 分钟缓存钉住。工作区也进键，
     // 否则 A 工作区凭据取到的结果会被 B 工作区复用。
     const cacheKey = `${key}\u0002${deps.registry.signature()}\u0003${workspaceKeyOf(hints)}`;
     const cached = cache.get(cacheKey);
-    if (cached !== undefined && now() - cached.at < (cached.ttl ?? TTL_MS[section])) return cached.value;
+    if (cached !== undefined && now() - cached.at < TTL_MS[section]) return cached.value;
 
     // 成功结果按 section/标的共享；单飞按工作区分开，避免 A 工作区的出站端口
     // 被 B 工作区的并发读复用。
@@ -396,7 +379,7 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
             ...(result.stale === true ? { stale: true } : {}),
             data: result.data,
           };
-          remember(section, cacheKey, response);
+          remember(cacheKey, response);
           return response;
         }
 
@@ -424,7 +407,7 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
           fetchedAt: now(),
           data: mergeProfiles(merged),
         };
-        remember(section, cacheKey, response);
+        remember(cacheKey, response);
         return response;
       }
       return remembered ?? lastNotCovered ?? notCovered(section, query.locale);

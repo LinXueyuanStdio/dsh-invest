@@ -200,6 +200,28 @@ describe('NeedBus', () => {
     bus.dispose();
   });
 
+  test('ticker need 映射到 ticker kind，asOf 取 timestamp', () => {
+    const { transport, calls } = fakeTransport();
+    const bus = createNeedBus({ transport: () => transport });
+    const store = bus.createStore<{ readonly last?: number; readonly timestamp: number }>({
+      kind: 'ticker',
+      venue: 'tencent',
+      symbol: '600519',
+      family: 'stock',
+    });
+    store.attach();
+    vi.advanceTimersByTime(5);
+    expect(calls[0]!.need).toEqual({
+      kind: 'ticker',
+      key: { venue: 'tencent', symbol: '600519', timeframe: '1m', family: 'stock' },
+    });
+    calls[0]!.handlers.onFrame({ last: 10, timestamp: 9 });
+    const snapshot = store.getSnapshot();
+    expect(snapshot.status).toBe('ready');
+    if (snapshot.status === 'ready') expect(snapshot.asOf).toBe(9);
+    bus.dispose();
+  });
+
   test('dataset 载荷里的 ok:false 只是载荷字段，不是 detail 的失败信封', () => {
     const { transport, calls } = fakeTransport();
     const bus = createNeedBus({ transport: () => transport });

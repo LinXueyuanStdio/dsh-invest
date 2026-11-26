@@ -137,7 +137,7 @@ describe('detail.read', () => {
     expect(data['outline']).toHaveLength(2);
   });
 
-  it('depth 已退场，action 直接拒绝并指向 market orderbook', async () => {
+  it('未知 section（含已删除的 depth）一律 bad-args', async () => {
     const { broker } = setup([testProvider()]);
     const result = await dispatch(broker, { venue: 'test', ticker: '600519', section: 'depth' });
     expect(result).toMatchObject({ ok: false, code: 'bad-args' });

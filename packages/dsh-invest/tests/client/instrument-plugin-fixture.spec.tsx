@@ -5,7 +5,6 @@
 
 import { describe, expect, test, vi } from 'vitest';
 import { createElement, type ReactNode } from 'react';
-import type { DepthSnapshot, DetailResponse } from '../../src/shared/detail.ts';
 import type { DetailApi } from '../../src/client/detail-api.ts';
 import { createInstrumentDetailInstance } from '../../src/client/instrument/instance.tsx';
 import { createSlotRegistry, createTemplateRegistry } from '../../src/client/instrument/registry.ts';
@@ -14,21 +13,6 @@ import { StandardLayout } from '../../src/client/instrument/builtin/layout.tsx';
 import type { InstrumentDetailInstanceDeps } from '../../src/client/instrument/types.ts';
 import { flush, mount } from './helpers/kit.ts';
 
-function ok<T>(data: T): DetailResponse<T> {
-  return {
-    ok: true,
-    section: 'depth',
-    source: { id: 'test', label: { zh: '测试', en: 'Test' } },
-    asOf: 1,
-    fetchedAt: 2,
-    data,
-  };
-}
-
-function depth(): DepthSnapshot {
-  return { last: 100, changePct: 1.5, prevClose: 98, open: 99, high: 101, low: 98, volume: 1, turnover: 2, bids: [], asks: [] };
-}
-
 async function settle(): Promise<void> {
   await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 }
@@ -36,7 +20,6 @@ async function settle(): Promise<void> {
 describe('下游详情插件夹具', () => {
   test('tab/filter/header/chart/facts/actions/toolbar/overlay 都能注入', async () => {
     const api: DetailApi = {
-      depth: vi.fn(async () => ok(depth())),
       news: vi.fn(async () => ({ ok: false as const, code: 'not-covered' as const, message: 'no', retryable: false })),
       announcements: vi.fn(async () => ({ ok: false as const, code: 'not-covered' as const, message: 'no', retryable: false })),
       profile: vi.fn(async () => ({ ok: false as const, code: 'not-covered' as const, message: 'no', retryable: false })),

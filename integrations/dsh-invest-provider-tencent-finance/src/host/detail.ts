@@ -15,6 +15,7 @@ import type {
   DetailPorts,
   DetailQuery,
   DetailResult,
+  StreamTicker,
 } from 'dsh-invest';
 import { DAILY_BASE_URL, SOURCE_LABEL } from '../shared/descriptor.ts';
 import { A_SHARE_HOLIDAYS } from './holidays.ts';
@@ -180,6 +181,39 @@ function snapshotOf(
   };
 }
 
+/** 报价字段 → `StreamTicker`；与盘口共用同一份 88 字段数组。 */
+function tickerOf(values: readonly unknown[], symbol: string, now: number): DetailResult<StreamTicker> {
+  if (values.length < 53) {
+    return { ok: false, code: 'upstream-error', message: '腾讯行情字段不足 53 个。', retryable: true };
+  }
+  const last = numberOf(values[3]);
+  if (last === undefined) {
+    return { ok: false, code: 'not-covered', message: '腾讯没有返回这只标的的行情。' };
+  }
+  const bid = numberOf(values[9]);
+  const ask = numberOf(values[19]);
+  const quoteVolume = numberOf(values[37]);
+  const baseVolume = totalVolumeOf(numberOf(values[6]), symbol);
+  const asOf = timeOf(values[30]) ?? now;
+  return {
+    ok: true,
+    asOf,
+    data: {
+      last,
+      ...(bid === undefined || bid <= 0 ? {} : { bid }),
+      ...(ask === undefined || ask <= 0 ? {} : { ask }),
+      ...(numberOf(values[5]) === undefined ? {} : { open: numberOf(values[5]) }),
+      ...(numberOf(values[33]) === undefined ? {} : { high: numberOf(values[33]) }),
+      ...(numberOf(values[34]) === undefined ? {} : { low: numberOf(values[34]) }),
+      ...(numberOf(values[4]) === undefined ? {} : { prevClose: numberOf(values[4]) }),
+      ...(numberOf(values[32]) === undefined ? {} : { changePct: numberOf(values[32]) }),
+      ...(baseVolume === undefined ? {} : { baseVolume }),
+      ...(quoteVolume === undefined ? {} : { quoteVolume: quoteVolume * 10_000 }),
+      timestamp: asOf,
+    },
+  };
+}
+
 /** 从 fqkline 响应里取 `data[symbol].qt[symbol]`。 */
 function quoteFromKline(body: unknown, symbol: string): readonly unknown[] | undefined {
   const data = recordOf(recordOf(body)?.['data']);
@@ -203,13 +237,14 @@ function failureOf(status: number, what: string): DetailResult<never> | undefine
   return undefined;
 }
 
-/** 腾讯盘口 reader：只给 market orderbook 用，不再挂 detail 切面。 */
-export interface TencentDepthReader {
+/** 腾讯行情 reader：`orderbook` 读五档，`ticker` 只读报价字段。 */
+export interface TencentQuoteReader {
   accepts(ref: { venue: string; ticker: string }): boolean;
   depth(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<DepthSnapshot>>;
+  ticker(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<StreamTicker>>;
 }
 
-export function tencentDepthReader(): TencentDepthReader {
+export function tencentQuoteReader(): TencentQuoteReader {
   /**
    * 名称缓存：腾讯 symbol → UTF-8 名称，**按工作区的出站面隔离**。
    *
@@ -286,6 +321,33 @@ export function tencentDepthReader(): TencentDepthReader {
         return { ok: false, code: 'not-covered', message: '腾讯没有返回这只标的的盘口。' };
       }
       return snapshotOf(values, symbol, ports.now(), names.get(symbol));
+    },
+    async ticker(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<StreamTicker>> {
+      const symbol = symbolOf(query.ticker);
+      if (symbol === undefined) {
+        return { ok: false, code: 'not-covered', message: '腾讯不提供这只标的的报价。' };
+      }
+      // ticker 不拿名称、不读 K 线：一条 `qt` 报价就够，失败也不该拖累盘口那条连接。
+      try {
+        const { status, body } = await ports.fetchJson(
+          `https://qt.gtimg.cn/q=${symbol}&fmt=json`,
+          { headers: { 'user-agent': UA } },
+        );
+        const failed = failureOf(status, '报价');
+        if (failed !== undefined) return failed;
+        const values = quoteFromQt(body, symbol);
+        if (values === undefined) {
+          return { ok: false, code: 'not-covered', message: '腾讯没有返回这只标的的行情。' };
+        }
+        return tickerOf(values, symbol, ports.now());
+      } catch (error) {
+        return {
+          ok: false,
+          code: 'upstream-error',
+          message: error instanceof Error ? error.message : String(error),
+          retryable: true,
+        };
+      }
     },
   };
 }

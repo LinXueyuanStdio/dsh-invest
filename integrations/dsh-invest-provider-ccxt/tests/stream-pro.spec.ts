@@ -82,7 +82,8 @@ describe('connectCcxtProBars', () => {
       async fetchOHLCV() { return []; },
       has: { watchTicker: true },
       watchTicker: async () => ({
-        last: 100, bid: 99, ask: 101, percentage: 1.5, baseVolume: 10, quoteVolume: 1000, timestamp: 1_700_000_000_000,
+        last: 100, bid: 99, ask: 101, open: 97, high: 102, low: 96, previousClose: 98.5,
+        percentage: 1.5, baseVolume: 10, quoteVolume: 1000, timestamp: 1_700_000_000_000,
       }),
       unwatchTicker: vi.fn(async () => {}),
     };
@@ -92,7 +93,8 @@ describe('connectCcxtProBars', () => {
       kind: 'frame',
       key: 'k1',
       payload: {
-        last: 100, bid: 99, ask: 101, changePct: 1.5, baseVolume: 10, quoteVolume: 1000, timestamp: 1_700_000_000_000,
+        last: 100, bid: 99, ask: 101, open: 97, high: 102, low: 96, prevClose: 98.5,
+        changePct: 1.5, baseVolume: 10, quoteVolume: 1000, timestamp: 1_700_000_000_000,
       },
     });
     await driver.close();

@@ -48,7 +48,6 @@ export function validateDetailPayload(section: DetailSection, data: unknown): tr
     }
     return true;
   }
-  // depth：所有字段都可选，只要求是一份对象（不是 null/数组/字符串）。
   return true;
 }
 
@@ -57,9 +56,7 @@ export function detailSceneOf(section: DetailSection): ScenePlane | undefined {
   if (section === 'profile') return undefined;
   const title = section === 'news'
     ? { zh: '个股资讯', en: 'Stock news' }
-    : section === 'announcements'
-      ? { zh: '公告', en: 'Announcements' }
-      : { zh: '盘口', en: 'Order book' };
+    : { zh: '公告', en: 'Announcements' };
   return {
     id: `detail:${section}`,
     version: DETAIL_SCENE_VERSION,

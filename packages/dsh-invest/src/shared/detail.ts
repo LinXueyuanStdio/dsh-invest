@@ -1,9 +1,9 @@
 /**
  * 「标的详情」的数据契约（双半共享的纯类型）。
  *
- * 面板认识四类 section：`news` / `announcements` / `profile` / `depth`；具体某个
+ * 面板认识三类 section：`news` / `announcements` / `profile`；具体某个
  * 市场怎么取数、怎么解析，全部由 provider 决定。核心只负责选择、缓存、单飞与
- * 错误归一。
+ * 错误归一。盘口不在 detail 里，走 market 的 `orderbook` kind。
  *
  * `announcements` 与 `news` **必须分开**：同一 section 的多个 provider 是
  * **回退链**而不是合并（`host/detail/service.ts` 取第一个成功的），所以公告
@@ -17,10 +17,10 @@
 
 import type { LocalizedText } from './locale.ts';
 
-/** 面板的四个 tab。 */
-export const DETAIL_SECTIONS = ['news', 'announcements', 'profile', 'depth'] as const;
+/** 详情内容的三个 section。 */
+export const DETAIL_SECTIONS = ['news', 'announcements', 'profile'] as const;
 
-/** 详情内容 section 的 dataset id；depth 走 market 的 orderbook，不在这里。 */
+/** 详情内容 section 的 dataset id；盘口走 market 的 orderbook，不在这里。 */
 export const DETAIL_DATASET_IDS = {
   news: 'dsh-invest:detail-news',
   announcements: 'dsh-invest:detail-announcements',
@@ -248,7 +248,7 @@ export interface DepthLevel {
   readonly volume: number;
 }
 
-/** 一份盘口快照。 */
+/** 一份盘口快照；这是 market `orderbook` kind 的载荷，不属于 detail。 */
 export interface DepthSnapshot {
   /** 标的名称（源能拿到 UTF-8 名称时给）。 */
   readonly name?: string;

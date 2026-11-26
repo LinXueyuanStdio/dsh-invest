@@ -77,7 +77,7 @@ describe('apply', () => {
     expect(host.manifests).toHaveLength(10);
     const manifest = host.manifests.find((m) => m.id === 'eastmoney.sh.stock')!;
     expect(manifest.id).toBe('eastmoney.sh.stock');
-    expect(Object.keys(manifest.facets).sort()).toEqual(['catalog', 'detail', 'execution', 'history', 'lake', 'stream']);
+    expect(Object.keys(manifest.facets).sort()).toEqual(['catalog', 'detail', 'execution', 'history', 'lake', 'quote', 'stream']);
     expect(manifest.markets.length).toBeGreaterThan(0);
 
     const detail = manifest.facets.detail!;
@@ -85,7 +85,7 @@ describe('apply', () => {
     expect(detail.priority).toBe(100);
     expect(typeof detail.news).toBe('function');
     expect(typeof detail.profile).toBe('function');
-    expect(manifest.facets.stream?.caps.channels).toEqual(['orderbook']);
+    expect(manifest.facets.stream?.caps.channels).toEqual(['ticker', 'orderbook']);
 
     expect(host.datasets.map((one) => one.id)).toEqual([
       'eastmoney:hot-stocks', 'eastmoney:hot-sectors', 'eastmoney:limit-up',

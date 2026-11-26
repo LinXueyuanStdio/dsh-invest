@@ -367,7 +367,7 @@ export function createMuxDatasetPort(client: MuxClient): DatasetPort {
 
 const DETAIL_FALLBACK_CODES: ReadonlySet<string> = new Set(['not-covered', 'unsupported', 'not-implemented']);
 
-/** 详情 section 的线上身份：内容走 dataset，盘口走 market orderbook。 */
+/** 详情 section 的线上身份：内容走 dataset。 */
 function detailNeedOf(query: DetailStreamQuery, fallback: boolean): MuxNeed {
   if (fallback) {
     return {
@@ -380,33 +380,12 @@ function detailNeedOf(query: DetailStreamQuery, fallback: boolean): MuxNeed {
       },
     };
   }
-  if (query.section === 'depth') {
-    return {
-      kind: 'orderbook',
-      key: { venue: query.venue, symbol: query.ticker, timeframe: '1m' },
-    };
-  }
   return {
     kind: 'dataset',
     key: {
       dataset: DETAIL_DATASET_IDS[query.section],
       params: { venue: query.venue, ticker: query.ticker, locale: query.locale },
     },
-  };
-}
-
-/** orderbook 帧包回详情面板认识的 DetailResponse。 */
-function detailFrameOf(payload: unknown, query: DetailStreamQuery, fallback: boolean): DetailResponse<unknown> {
-  if (fallback || query.section !== 'depth') return payload as DetailResponse<unknown>;
-  const depth = payload as DepthSnapshot;
-  return {
-    ok: true,
-    section: 'depth',
-    source: { id: query.venue, label: { zh: query.venue, en: query.venue } },
-    asOf: depth.asOf ?? Date.now(),
-    fetchedAt: Date.now(),
-    ...(depth.stale === true ? { stale: true } : {}),
-    data: depth,
   };
 }
 
@@ -426,7 +405,7 @@ export function createMuxDetailPort(client: MuxClient): DetailStream {
       const start = (fallback: boolean): void => {
         sub = client.subscribe(detailNeedOf(query, fallback), {
           onFrame(payload) {
-            if (!stopped) onSnapshot(detailFrameOf(payload, query, fallback));
+            if (!stopped) onSnapshot(payload as DetailResponse<unknown>);
           },
           onError(code, message) {
             if (stopped) return;

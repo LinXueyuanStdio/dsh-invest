@@ -166,7 +166,7 @@ export async function clickTab(page: Page, tab: 'news' | 'profile' | 'depth'): P
 }
 
 /** 一个成功信封。 */
-export function envelope<T>(section: 'news' | 'profile' | 'depth', data: T, extra: { source?: { id: string; label: { zh: string; en: string } }; asOf?: number } = {}) {
+export function envelope<T>(section: 'news' | 'profile', data: T, extra: { source?: { id: string; label: { zh: string; en: string } }; asOf?: number } = {}) {
   return {
     ok: true,
     section,

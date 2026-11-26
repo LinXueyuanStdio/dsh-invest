@@ -8,7 +8,7 @@
  */
 
 import { createElement, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import { depthOf, copy } from '../../detail-model.ts';
+import { copy } from '../../detail-model.ts';
 import { formatAmount, formatPercent, formatPrice, formatVolume } from '../../detail-format.ts';
 import type { InstrumentDetailTemplateProps } from '../types.ts';
 
@@ -26,19 +26,19 @@ export function StandardLayout(props: InstrumentDetailTemplateProps): ReactNode 
     const timer = setTimeout(() => { setSlide(undefined); }, 220);
     return () => { clearTimeout(timer); };
   }, [slide]);
-  const depth = depthOf(state.sections.depth);
-  const price = depth?.last ?? state.quoteHint?.price;
-  const changePct = depth?.changePct ?? state.quoteHint?.changePct;
+  const quote = ctx.quote;
+  const price = quote?.price ?? state.quoteHint?.price;
+  const changePct = quote?.changePct ?? state.quoteHint?.changePct;
   const tone = changePct === undefined ? '' : changePct >= 0 ? 'is-up' : 'is-down';
-  const facts = depth === undefined
+  const facts = quote === undefined
     ? []
     : [
-      { key: 'open', label: copy(ctx.locale, '今开', 'Open'), value: formatPrice(depth.open) },
-      { key: 'high', label: copy(ctx.locale, '最高', 'High'), value: formatPrice(depth.high) },
-      { key: 'low', label: copy(ctx.locale, '最低', 'Low'), value: formatPrice(depth.low) },
-      { key: 'prevClose', label: copy(ctx.locale, '昨收', 'Prev close'), value: formatPrice(depth.prevClose) },
-      { key: 'volume', label: copy(ctx.locale, '成交量', 'Volume'), value: formatVolume(depth.volume) },
-      { key: 'turnover', label: copy(ctx.locale, '成交额', 'Turnover'), value: formatAmount(depth.turnover) },
+      { key: 'open', label: copy(ctx.locale, '今开', 'Open'), value: formatPrice(quote.open) },
+      { key: 'high', label: copy(ctx.locale, '最高', 'High'), value: formatPrice(quote.high) },
+      { key: 'low', label: copy(ctx.locale, '最低', 'Low'), value: formatPrice(quote.low) },
+      { key: 'prevClose', label: copy(ctx.locale, '昨收', 'Prev close'), value: formatPrice(quote.prevClose) },
+      { key: 'volume', label: copy(ctx.locale, '成交量', 'Volume'), value: formatVolume(quote.volume) },
+      { key: 'turnover', label: copy(ctx.locale, '成交额', 'Turnover'), value: formatAmount(quote.amount) },
     ];
   const style = {
     ...(ctx.colors.up === undefined ? {} : { '--dsh-detail-up': ctx.colors.up }),

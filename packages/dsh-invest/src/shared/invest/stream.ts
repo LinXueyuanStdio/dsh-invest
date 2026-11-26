@@ -59,6 +59,12 @@ export interface StreamTicker {
   readonly last?: number;
   readonly bid?: number;
   readonly ask?: number;
+  /** 开盘价；加密是 24 小时滚动窗口，股票是当日。 */
+  readonly open?: number;
+  readonly high?: number;
+  readonly low?: number;
+  /** 昨收；加密的 24 小时窗口没有这个口径时缺省。 */
+  readonly prevClose?: number;
   /** 24 小时涨跌幅（百分数，`1.5` = +1.5%）。 */
   readonly changePct?: number;
   readonly baseVolume?: number;

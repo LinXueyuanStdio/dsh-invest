@@ -15291,6 +15291,22 @@ const CSS = `
   margin: 0 0 2px;
   color: var(--dsw-alias-label-secondary, inherit);
   font-size: 10px;
+.dsh-invest-detail-depth-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.dsh-invest-detail-badge {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--vela-hover, var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06)));
+  color: var(--vela-fg-muted, var(--dsw-alias-label-tertiary, #808080));
+  font-size: 10.5px;
+}
+
 }
 
   margin: 0;

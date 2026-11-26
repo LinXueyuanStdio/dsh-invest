@@ -10,6 +10,7 @@
 
 import { createElement, type ReactNode } from 'react';
 import { DetailSectionBody } from '../../detail-section-body.tsx';
+import { BookBody } from '../book-body.tsx';
 import type { DetailSection } from '../../../shared/detail.ts';
 import type { DetailContext, DetailTabContribution } from '../types.ts';
 
@@ -37,7 +38,7 @@ export function registerCoreTabs(
     core: true,
     title: () => translate('detail.tab.depth'),
     order: 10,
-    render: (ctx) => CoreTab(ctx, 'depth'),
+    render: (ctx) => createElement(BookBody, { ctx }),
   });
   register({
     id: 'core:news',

@@ -69,41 +69,6 @@ describe('详情端口', () => {
     expect(errors).toEqual([]);
   });
 
-  test('depth 映射到 orderbook 并包成 DetailResponse', () => {
-    const client = new FakeClient();
-    const snapshots: DetailResponse<unknown>[] = [];
-    createMuxDetailPort(client).subscribe(
-      { venue: 'v', ticker: 'T', section: 'depth', locale: 'zh' },
-      (response) => { snapshots.push(response); },
-    );
-    expect(client.last().need).toMatchObject({
-      kind: 'orderbook',
-      key: { venue: 'v', symbol: 'T', timeframe: '1m' },
-    });
-    client.last().handlers.onFrame({ bids: [], asks: [], asOf: 123 }, {});
-    expect(snapshots[0]).toMatchObject({
-      ok: true,
-      section: 'depth',
-      source: { id: 'v' },
-      asOf: 123,
-      data: { bids: [], asks: [] },
-    });
-  });
-
-  test('depth 回退 detail kind 时把 DetailResponse 原样交回', () => {
-    const client = new FakeClient();
-    const snapshots: DetailResponse<unknown>[] = [];
-    createMuxDetailPort(client).subscribe(
-      { venue: 'v', ticker: 'T', section: 'depth', locale: 'zh' },
-      (response) => { snapshots.push(response); },
-    );
-    client.last().handlers.onError?.('not-covered', '没有吗');
-    expect(client.last().need).toMatchObject({ kind: 'detail', key: { section: 'depth' } });
-    const snapshot = { ok: true, section: 'depth', data: { bids: [], asks: [] } } as unknown as DetailResponse<unknown>;
-    client.last().handlers.onFrame(snapshot, {});
-    expect(snapshots).toEqual([snapshot]);
-  });
-
   test('帧转成快照回调；错误原样转发', () => {
     const client = new FakeClient();
     const snapshots: DetailResponse<unknown>[] = [];

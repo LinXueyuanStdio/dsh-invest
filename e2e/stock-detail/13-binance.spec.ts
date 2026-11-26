@@ -70,8 +70,10 @@ test.describe('US 标的详情 · Binance 加密盘口', () => {
     await expect(page.locator('[data-testid="stock-detail-depth"]')).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('[data-testid="stock-detail-ask-1"]')).toContainText('.');
     await expect(page.locator('[data-testid="stock-detail-bid-1"]')).toContainText('.');
-    await expect(page.locator('[data-testid="stock-detail-last"]')).not.toHaveText('—');
-    // 时区是 UTC：面板按 provider 给的 timezone 格式化数据点时间。
+    // 盘口只画档位；报价摘要在 header，不在 tab 里重复。
+    await expect(page.locator('[data-testid="stock-detail-best-bid"]')).toBeVisible();
+    await expect(page.locator('[data-testid="stock-detail-best-ask"]')).toBeVisible();
+    await expect(page.locator('[data-testid="stock-detail-last"]')).toHaveCount(0);
     await expect(page.locator('[data-testid="stock-detail-depth-time"]')).toContainText('2026');
     await shot(page, testInfo, 's13-binance-depth');
 

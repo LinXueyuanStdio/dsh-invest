@@ -4,9 +4,14 @@
 
 import { describe, expect, test, vi } from 'vitest';
 import { act, createElement, type ReactNode } from 'react';
-import type { DepthSnapshot, DetailResponse } from '../../src/shared/detail.ts';
 import type { DetailApi } from '../../src/client/detail-api.ts';
 import { createInstrumentDetailInstance } from '../../src/client/instrument/instance.tsx';
+import {
+  createNeedBus,
+  installNeedBus,
+  resetNeedBusForTest,
+  type NeedTransport,
+} from '../../src/client/mux/needs.ts';
 import { createSlotRegistry, createTemplateRegistry } from '../../src/client/instrument/registry.ts';
 import type {
   DetailContext,
@@ -17,35 +22,20 @@ import type {
 } from '../../src/client/instrument/types.ts';
 import { flush, mount } from './helpers/kit.ts';
 
-function ok<T>(data: T): DetailResponse<T> {
-  return {
-    ok: true,
-    section: 'depth',
-    source: { id: 'test', label: { zh: '测试', en: 'Test' } },
-    asOf: 1,
-    fetchedAt: 2,
-    data,
+function installTickerBus() {
+  const calls: Array<Parameters<NeedTransport['subscribe']>[1]> = [];
+  const transport: NeedTransport = {
+    subscribe(_need, handlers) {
+      calls.push(handlers);
+      return { stop: () => {}, refresh: () => {}, get status() { return 'live' as const; } };
+    },
   };
-}
-
-function depth(): DepthSnapshot {
-  return {
-    last: 100,
-    changePct: 1.5,
-    prevClose: 98,
-    open: 99,
-    high: 101,
-    low: 98,
-    volume: 1000,
-    turnover: 2000,
-    bids: [],
-    asks: [],
-  };
+  installNeedBus(createNeedBus({ transport: () => transport, debounceMs: 0 }));
+  return calls;
 }
 
 function deps(id = 'detail:1', overrides: Partial<InstrumentDetailInstanceDeps> = {}) {
   const api = {
-    depth: vi.fn(async () => ok(depth())),
     news: vi.fn(async () => ({ ok: false as const, code: 'not-covered' as const, message: 'no news', retryable: false })),
     announcements: vi.fn(async () => ({ ok: false as const, code: 'not-covered' as const, message: 'no announcements', retryable: false })),
     profile: vi.fn(async () => ({ ok: false as const, code: 'not-covered' as const, message: 'no profile', retryable: false })),
@@ -66,7 +56,7 @@ function deps(id = 'detail:1', overrides: Partial<InstrumentDetailInstanceDeps> 
       props.slots.tabBody()),
   });
   const slots = createSlotRegistry({ warn: () => { /* 静音 */ }, features: [] });
-  slots.registerTab({ id: 'core:depth', core: true, title: 'Depth', order: 10, render: (ctx) => createElement('div', { 'data-testid': 'body-depth' }, ctx.sections.depth.status) });
+  slots.registerTab({ id: 'core:depth', core: true, title: 'Depth', order: 10, render: () => createElement('div', { 'data-testid': 'body-depth' }, 'book') });
   slots.registerTab({ id: 'core:news', core: true, title: 'News', order: 20, render: () => createElement('div', { 'data-testid': 'body-news' }, 'news') });
   slots.registerHeader({ id: 'core:header', priority: -100, render: () => createElement('span', { 'data-testid': 'hdr' }, 'header') });
   return {
@@ -103,7 +93,7 @@ describe('createInstrumentDetailInstance', () => {
     await settle();
     expect(view.query('[data-testid="tpl"]')).not.toBeNull();
     expect(view.query('[data-testid="hdr"]')).not.toBeNull();
-    expect(view.query('[data-testid="body-depth"]')?.textContent).toBe('ready');
+    expect(view.query('[data-testid="body-depth"]')?.textContent).toBe('book');
     expect(view.queryAll('[role="tab"]').map((one) => one.textContent)).toEqual(['Depth', 'News']);
     view.unmount();
     instance.dispose();
@@ -210,6 +200,31 @@ describe('createInstrumentDetailInstance', () => {
     expect(onBack).toHaveBeenCalled();
     view.unmount();
     instance.dispose();
+  });
+
+  test('header 价格来自 ticker，未到达时用 quoteHint', async () => {
+    const calls = installTickerBus();
+    const { deps: d } = deps();
+    d.slots.registerHeader({
+      id: 'demo:price',
+      priority: 10,
+      render: (_ctx, parts) => createElement('div', { 'data-testid': 'demo-price' }, parts.price()),
+    });
+    const instance = createInstrumentDetailInstance(d, {
+      target: { instrumentId: 'binance:BTCUSDT' },
+      quoteHint: { price: 1, changePct: 0.5 },
+      visible: true,
+    });
+    const view = render(instance);
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+    const header = view.query('[data-testid="instrument-detail-header-quote"]') as HTMLElement | null;
+    expect(header?.textContent).toContain('1.00');
+    expect(calls).toHaveLength(1);
+    await flush(() => { calls[0]!.onFrame({ last: 2, timestamp: 9 }); });
+    expect(view.query('[data-testid="instrument-detail-header-quote"]')?.textContent).toContain('2.00');
+    view.unmount();
+    instance.dispose();
+    resetNeedBusForTest();
   });
 
   test('模板 pending 时画骨架，不渲染模板', () => {

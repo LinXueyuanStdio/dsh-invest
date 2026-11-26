@@ -15,12 +15,11 @@ import type { WorkspaceHints } from '../../workspace.ts';
 import type { MuxPlanner } from '../broker.ts';
 import type { MuxSink } from '../server.ts';
 
-/** 各 section 的轮询节奏；与旧详情推送保持一致。 */
+/** 各 section 的轮询节奏。 */
 export const DETAIL_POLL_MS: Readonly<Record<DetailSection, number>> = {
   news: 5 * 60_000,
   announcements: 5 * 60_000,
   profile: 5 * 60_000,
-  depth: 3_000,
 };
 
 /** 读取一个 section 的最小面；生产实现是 `DetailService.read`。 */
@@ -36,7 +35,7 @@ export interface DetailPlannerOptions {
   readonly read: DetailStreamRead;
   /** 浏览器会话 → 工作区根；进身份，也进读请求的 hints。 */
   readonly resolveRoot: (sessionId?: string) => Promise<string>;
-  /** 轮询节奏；缺省与旧推送中心一致（news/profile 5min、depth 3s）。 */
+  /** 轮询节奏；缺省 news/announcements/profile 5min。 */
   readonly pollMs?: Partial<Record<DetailSection, number>>;
 }
 
@@ -68,9 +67,6 @@ export function normalizeDetailKey(raw: unknown): DetailKey {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) badArgs('key 必须是对象');
   const row = raw as Record<string, unknown>;
   const section = row['section'];
-  if (section === 'depth') {
-    badArgs('depth 已迁移到 market 的 orderbook kind');
-  }
   if (typeof section !== 'string' || !(DETAIL_SECTIONS as readonly string[]).includes(section)) {
     badArgs(`section 只能是 ${DETAIL_SECTIONS.join(' / ')}`);
   }

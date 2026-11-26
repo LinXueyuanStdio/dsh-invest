@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from 'vitest';
 import type { DetailFetchJson, DetailPorts } from 'dsh-invest';
 import {
-  eastmoneyDepthReader,
+  eastmoneyQuoteReader,
   eastmoneyDetailProvider,
   parseEastmoneyNews,
 } from '../src/host/detail.ts';
@@ -403,7 +403,7 @@ describe('eastmoney ETF（场内基金）', () => {
   });
 
   test('ETF depth：五档按买一→买五/卖一→卖五，份为单位，上海时钟', async () => {
-    const result = await eastmoneyDepthReader().depth!(
+    const result = await eastmoneyQuoteReader().depth!(
       { venue: 'eastmoney.sh.etf', ticker: '510300', locale: 'zh' },
       ports(etfFetch() as unknown as DetailFetchJson),
     );
@@ -443,7 +443,7 @@ describe('eastmoney ETF（场内基金）', () => {
   });
 
   test('ETF depth 缺档不补 0；空 data 是 not-covered；429 是 rate-limited', async () => {
-    const sparse = await eastmoneyDepthReader().depth!(
+    const sparse = await eastmoneyQuoteReader().depth!(
       { venue: 'eastmoney.sh.etf', ticker: '510300', locale: 'zh' },
       ports(etfFetch({
         quote: quoteBody({
@@ -459,13 +459,13 @@ describe('eastmoney ETF（场内基金）', () => {
       expect(sparse.data.bids.every((one) => one.volume > 0)).toBe(true);
     }
 
-    const empty = await eastmoneyDepthReader().depth!(
+    const empty = await eastmoneyQuoteReader().depth!(
       { venue: 'eastmoney.sh.etf', ticker: '510300', locale: 'zh' },
       ports(etfFetch({ quote: { rc: 0, data: null } }) as unknown as DetailFetchJson),
     );
     expect(empty).toMatchObject({ ok: false, code: 'not-covered' });
 
-    const limited = await eastmoneyDepthReader().depth!(
+    const limited = await eastmoneyQuoteReader().depth!(
       { venue: 'eastmoney.sh.etf', ticker: '510300', locale: 'zh' },
       ports(etfFetch({ quoteStatus: 429 }) as unknown as DetailFetchJson),
     );
@@ -473,10 +473,90 @@ describe('eastmoney ETF（场内基金）', () => {
   });
 
   test('A 股盘口不由本 provider 提供（行为不变）', async () => {
-    const result = await eastmoneyDepthReader().depth!(
+    const result = await eastmoneyQuoteReader().depth!(
       { venue: 'tencent', ticker: '600519', locale: 'zh' },
       ports(vi.fn() as unknown as DetailFetchJson),
     );
     expect(result).toMatchObject({ ok: false, code: 'not-covered' });
+  });
+});
+
+describe('eastmoney ticker（ticker 通道）', () => {
+  const QUOTE_TIME = 1_795_680_717;
+  const quoteBody = {
+    rc: 0,
+    data: {
+      f43: 1469,
+      f44: 1473,
+      f45: 1456,
+      f46: 1470,
+      f47: 32408,
+      f48: 4_747_727_455,
+      f58: '贵州茅台',
+      f59: 2,
+      f60: 1474.84,
+      f86: QUOTE_TIME,
+      f169: -5.84,
+      f170: -0.4,
+      f19: 1468.99,
+      f39: 1469.01,
+    },
+  };
+
+  test('个股报价：价/昨收/开高低/涨跌幅/量额，量按手折股', async () => {
+    const mock = vi.fn(async () => ({ status: 200, body: quoteBody }));
+    const result = await eastmoneyQuoteReader().ticker(
+      { venue: 'eastmoney.sh.stock', ticker: '600519', locale: 'zh' },
+      ports(mock as unknown as DetailFetchJson),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data).toMatchObject({
+      last: 1469,
+      bid: 1468.99,
+      ask: 1469.01,
+      open: 1470,
+      high: 1473,
+      low: 1456,
+      prevClose: 1474.84,
+      changePct: -0.4,
+      baseVolume: 3_240_800,
+      quoteVolume: 4_747_727_455,
+      timestamp: QUOTE_TIME * 1_000,
+    });
+    // 不带 fltt=2&invt=2 时上游把价格给成整数；URL 上钉住这两个参数。
+    const [url] = mock.mock.calls[0] as unknown as [string];
+    expect(url).toContain('secid=1.600519');
+    expect(url).toContain('fltt=2');
+    expect(url).toContain('invt=2');
+  });
+
+  test('ETF 也走同一份报价；空 data 是 not-covered；429 是 rate-limited', async () => {
+    const etf = await eastmoneyQuoteReader().ticker(
+      { venue: 'eastmoney.sh.etf', ticker: '510300', locale: 'zh' },
+      ports(vi.fn(async () => ({ status: 200, body: { ...quoteBody, data: { ...quoteBody.data, f43: 4.195 } } })) as unknown as DetailFetchJson),
+    );
+    expect(etf.ok).toBe(true);
+    if (etf.ok) expect(etf.data.last).toBe(4.195);
+
+    const empty = await eastmoneyQuoteReader().ticker(
+      { venue: 'eastmoney.sh.stock', ticker: '600519', locale: 'zh' },
+      ports(vi.fn(async () => ({ status: 200, body: { rc: 0, data: null } })) as unknown as DetailFetchJson),
+    );
+    expect(empty).toMatchObject({ ok: false, code: 'not-covered' });
+
+    const limited = await eastmoneyQuoteReader().ticker(
+      { venue: 'eastmoney.sh.stock', ticker: '600519', locale: 'zh' },
+      ports(vi.fn(async () => ({ status: 429, body: {} })) as unknown as DetailFetchJson),
+    );
+    expect(limited).toMatchObject({ ok: false, code: 'rate-limited', retryable: true });
+  });
+
+  test('不认的 venue/代码不认领', () => {
+    const reader = eastmoneyQuoteReader();
+    expect(reader.accepts({ venue: 'eastmoney.sh.stock', ticker: '600519' })).toBe(true);
+    expect(reader.accepts({ venue: 'eastmoney.sh.etf', ticker: '510300' })).toBe(true);
+    expect(reader.accepts({ venue: 'eastmoney.sh.etf', ticker: '600519' })).toBe(false);
+    expect(reader.accepts({ venue: 'tencent', ticker: '600519' })).toBe(false);
   });
 });

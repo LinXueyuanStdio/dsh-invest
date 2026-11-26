@@ -236,6 +236,10 @@ function tickerPayload(result: unknown, now: number): unknown {
   const last = numberOf(row['last']) ?? numberOf(row['close']);
   const bid = numberOf(row['bid']);
   const ask = numberOf(row['ask']);
+  const open = numberOf(row['open']);
+  const high = numberOf(row['high']);
+  const low = numberOf(row['low']);
+  const prevClose = numberOf(row['previousClose']);
   const changePct = numberOf(row['percentage']);
   const baseVolume = numberOf(row['baseVolume']);
   const quoteVolume = numberOf(row['quoteVolume']);
@@ -244,6 +248,10 @@ function tickerPayload(result: unknown, now: number): unknown {
     ...(last === undefined ? {} : { last }),
     ...(bid === undefined ? {} : { bid }),
     ...(ask === undefined ? {} : { ask }),
+    ...(open === undefined ? {} : { open }),
+    ...(high === undefined ? {} : { high }),
+    ...(low === undefined ? {} : { low }),
+    ...(prevClose === undefined ? {} : { prevClose }),
     ...(changePct === undefined ? {} : { changePct }),
     ...(baseVolume === undefined ? {} : { baseVolume }),
     ...(quoteVolume === undefined ? {} : { quoteVolume }),

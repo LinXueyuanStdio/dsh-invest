@@ -7,7 +7,7 @@
  * @module dsh-invest-provider-sina/host/stream
  */
 
-import type { ConnectionDriver, ConnectionInit, StreamFrame, StreamSpec } from 'dsh-invest';
+import type { ConnectionDriver, ConnectionInit, StreamFrame, StreamSpec, StreamTicker } from 'dsh-invest';
 import { sinaFuturesHistoryOf } from '../shared/futures.ts';
 
 const VENUE = 'sina.futures';
@@ -34,6 +34,23 @@ function timeOf(date: string | undefined, time: string | undefined): number {
   return Number.isFinite(parsed) ? parsed : Date.now();
 }
 
+/** 开盘/最高/最低；缺一档就不写。 */
+function dayPrices(
+  fields: readonly string[],
+  openAt: number,
+  highAt: number,
+  lowAt: number,
+): Pick<StreamTicker, 'open' | 'high' | 'low'> {
+  const open = positiveOf(fields[openAt]);
+  const high = positiveOf(fields[highAt]);
+  const low = positiveOf(fields[lowAt]);
+  return {
+    ...(open === undefined ? {} : { open }),
+    ...(high === undefined ? {} : { high }),
+    ...(low === undefined ? {} : { low }),
+  };
+}
+
 /** 内盘商品：价格 8、昨收 10、开 2、高 3、低 4、时间 1、日期 17。 */
 function innerCommodityTicker(fields: readonly string[]): unknown | undefined {
   const last = positiveOf(fields[8]);
@@ -41,6 +58,8 @@ function innerCommodityTicker(fields: readonly string[]): unknown | undefined {
   if (last === undefined || prevClose === undefined) return undefined;
   return {
     last,
+    ...dayPrices(fields, 2, 3, 4),
+    prevClose,
     changePct: ((last - prevClose) / prevClose) * 100,
     timestamp: timeOf(fields[17], fields[1]),
   };
@@ -53,12 +72,14 @@ function innerIndexTicker(fields: readonly string[]): unknown | undefined {
   if (last === undefined || prevClose === undefined) return undefined;
   return {
     last,
+    ...dayPrices(fields, 0, 1, 2),
+    prevClose,
     changePct: ((last - prevClose) / prevClose) * 100,
     timestamp: timeOf(fields[36], fields[37]),
   };
 }
 
-/** 外盘：价格 0、昨收 7、日期 12、时间 6。 */
+/** 外盘：价格 0、昨收 7、日期 12、时间 6；开高低列序不可靠，不给。 */
 function globalTicker(fields: readonly string[]): unknown | undefined {
   const last = positiveOf(fields[0]);
   const prevClose = positiveOf(fields[7]);
@@ -66,6 +87,7 @@ function globalTicker(fields: readonly string[]): unknown | undefined {
   // 外盘给的是交易所本地时间且没有时区；用收到时刻，避免按 +08:00 误判新鲜度。
   return {
     last,
+    prevClose,
     changePct: ((last - prevClose) / prevClose) * 100,
     timestamp: Date.now(),
   };

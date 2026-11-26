@@ -7,7 +7,7 @@
  * @module dsh-invest/client/instrument/controller
  */
 
-import type { DepthSnapshot, DetailResponse, DetailSection, NewsFeed, ProfileDocument } from '../../shared/detail.ts';
+import type { DetailResponse, DetailSection, NewsFeed, ProfileDocument } from '../../shared/detail.ts';
 import type { MarketApi } from '../../shared/chart-contributions/types.ts';
 import { DetailClientError, type DetailApi } from '../detail-api.ts';
 import type { DetailStream } from '../detail-stream.ts';
@@ -57,7 +57,6 @@ export interface InstrumentDetailControllerDeps {
 const CORE_TAB_PREFIX = 'core:';
 const DEFAULT_TAB = 'core:depth';
 const TTL: Readonly<Record<DetailSection, number>> = {
-  depth: 2_000,
   news: 60_000,
   announcements: 300_000,
   profile: 600_000,
@@ -67,7 +66,7 @@ const TTL: Readonly<Record<DetailSection, number>> = {
 function sectionOfTab(tabId: string): DetailSection | undefined {
   if (!tabId.startsWith(CORE_TAB_PREFIX)) return undefined;
   const section = tabId.slice(CORE_TAB_PREFIX.length);
-  return section === 'depth' || section === 'news' || section === 'announcements' || section === 'profile'
+  return section === 'news' || section === 'announcements' || section === 'profile'
     ? section
     : undefined;
 }
@@ -115,13 +114,6 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
   let explicitTemplate: string | undefined;
   let appliedTemplate: string | undefined;
   let chartPort: DetailChartPort | undefined;
-  /** 最近一次 depth 明确说休市；休市期间不再轮询，切标的/手动刷新才重试。 */
-  let depthClosed = false;
-  /** 有 mux 时 depth 走 market 的 orderbook；没有时退回 detail depth。 */
-  let bookOff: (() => void) | undefined;
-  let bookAvailable = false;
-  /** 这个标的的 market orderbook 明确不支持；切标/刷新才重试。 */
-  let bookUnsupported = false;
   let self: InstrumentDetailController;
   const market = deps.market ?? EMPTY_MARKET;
   const chrome = {
@@ -169,16 +161,7 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
   const desiredSections = (): readonly DetailSection[] => {
     if (!visible) return [];
     const active = sectionOfTab(snapshot.tab);
-    const wanted = new Set<DetailSection>();
-    // summary depth 总是要有；休市后不再订阅（最后一次快照已经留在 state 里）。
-    // detail depth 已退场：market orderbook 明确不支持时只走 HTTP 一次性读，
-    // 不再订阅一条必然 bad-args 的 detail depth 流。
-    if (!depthClosed && !bookAvailable && !bookUnsupported) wanted.add('depth');
-    if (active !== undefined && !(active === 'depth'
-      && (depthClosed || bookAvailable || bookUnsupported))) {
-      wanted.add(active);
-    }
-    return [...wanted];
+    return active === undefined ? [] : [active];
   };
 
   const unsubscribeAll = (): void => {
@@ -186,9 +169,6 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
       try { off(); } catch { /* 连接已断:退订尽力而为 */ }
     }
     subs.clear();
-    bookOff?.();
-    bookOff = undefined;
-    bookAvailable = false;
   };
 
   const abortAll = (): void => {
@@ -228,24 +208,7 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
         ? { nextCursor: (data as NewsFeed).nextCursor }
         : {}),
     });
-    if (section === 'depth') {
-      const depth = response.data as DepthSnapshot;
-      const name = depth.name;
-      if (name !== undefined && name !== snapshot.target.name) {
-        commit({ target: { ...snapshot.target, name } });
-      }
-      if (depth.marketClosed === true) {
-        depthClosed = true;
-        bookOff?.();
-        bookOff = undefined;
-        bookAvailable = false;
-        const off = subs.get('depth');
-        if (off !== undefined) {
-          subs.delete('depth');
-          try { off(); } catch { /* 连接已断 */ }
-        }
-      }
-    } else if (section === 'profile') {
+    if (section === 'profile') {
       const title = (response.data as ProfileDocument).title;
       if (title !== '' && title !== snapshot.target.name) {
         commit({ target: { ...snapshot.target, name: title } });
@@ -283,9 +246,7 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
         ? await deps.api.news({ ...query, limit: 20 })
         : section === 'announcements'
           ? await deps.api.announcements({ ...query, limit: 20 })
-          : section === 'profile'
-            ? await deps.api.profile(query)
-            : await deps.api.depth(query);
+          : await deps.api.profile(query);
       if (controller.signal.aborted || disposed || generationAtStart !== generation) return;
       if (response.ok === true) applySuccess(section, response);
       else applyFailure(section, response.code, response.message, response.retryable);
@@ -301,50 +262,6 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
 
   const syncSubscriptions = (): void => {
     const { venue, ticker } = parseDetailSymbol(snapshot.target.instrumentId);
-    const book = market.book;
-    if (book !== undefined && !bookUnsupported && visible && !depthClosed && venue !== '' && ticker !== '') {
-      if (bookOff === undefined) {
-        try {
-          const off = book({ venue, ticker }, (snapshotData) => {
-            if (disposed || !isVisible()) return;
-            const response: DetailResponse<DepthSnapshot> = {
-              ok: true,
-              section: 'depth',
-              source: { id: venue, label: { zh: venue, en: venue } },
-              asOf: snapshotData.asOf ?? now(),
-              fetchedAt: now(),
-              ...(snapshotData.stale === true ? { stale: true } : {}),
-              data: snapshotData,
-            };
-            if (!bookAvailable) {
-              bookAvailable = true;
-              syncSubscriptions();
-            }
-            applySuccess('depth', response);
-          }, (code, message) => {
-            if (disposed || !isVisible()) return;
-            if (code === 'not-covered' || code === 'not-implemented' || code === 'unsupported') {
-              bookUnsupported = true;
-              bookOff?.();
-              bookOff = undefined;
-              bookAvailable = false;
-              ensureData();
-            }
-            applyFailure('depth', code, message, true);
-          });
-          if (off !== undefined) {
-            bookOff = off;
-            bookAvailable = true;
-          }
-        } catch {
-          // 端口不可用时退回 detail depth。
-        }
-      }
-    } else if (bookOff !== undefined) {
-      bookOff();
-      bookOff = undefined;
-      bookAvailable = false;
-    }
     const wanted = new Set(desiredSections());
     for (const [section, off] of [...subs.entries()]) {
       if (wanted.has(section)) continue;
@@ -375,8 +292,7 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
     if (disposed || !visible || snapshot.template.status !== 'ready') return;
     syncSubscriptions();
     const active = sectionOfTab(snapshot.tab);
-    if (!bookAvailable && !depthClosed && due('depth')) void loadSection('depth', true);
-    if (active !== undefined && active !== 'depth' && due(active)) void loadSection(active);
+    if (active !== undefined && due(active)) void loadSection(active);
   };
 
   const tabViewOf = (tab: DetailTabContribution): DetailTabView => ({
@@ -570,15 +486,11 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
       abortAll();
       unsubscribeAll();
       const previousTab = snapshot.tab;
-      depthClosed = false;
-      bookOff?.();
-      bookOff = undefined;
-      bookAvailable = false;
-      bookUnsupported = false;
       commit({
         target: next,
         symbols: symbols ?? [],
         tab: previousTab.startsWith(CORE_TAB_PREFIX) ? previousTab : DEFAULT_TAB,
+        quoteHint: undefined,
         sections: initialDetailState(),
         template: { ...snapshot.template, status: 'pending' },
       });
@@ -592,7 +504,7 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
       if (disposed || tabId === '' || tabId === snapshot.tab) return false;
       if (!snapshot.tabs.some((tab) => tab.id === tabId)) return false;
       const old = sectionOfActive();
-      if (old !== undefined && old !== 'depth') {
+      if (old !== undefined) {
         flights.get(old)?.abort();
         flights.delete(old);
       }
@@ -640,22 +552,10 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
       if (disposed) return;
       const targetTab = tabId === undefined ? snapshot.tab : tabId;
       const section = sectionOfTab(targetTab);
-      if (section === 'depth') {
-        depthClosed = false;
-        bookOff?.();
-        bookOff = undefined;
-        bookAvailable = false;
-        bookUnsupported = false;
-      }
       if (section !== undefined) {
         flights.get(section)?.abort();
         flights.delete(section);
-        if (visible && !(section === 'depth' && market.book !== undefined)) void loadSection(section);
-      }
-      if (section !== 'depth') {
-        flights.get('depth')?.abort();
-        flights.delete('depth');
-        if (visible && due('depth')) void loadSection('depth', true);
+        if (visible) void loadSection(section);
       }
       syncSubscriptions();
     },

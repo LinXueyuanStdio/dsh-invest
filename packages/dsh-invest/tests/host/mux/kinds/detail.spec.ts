@@ -44,8 +44,6 @@ describe('key 归一', () => {
     ]) {
       expect(() => normalizeDetailKey(bad)).toThrow();
     }
-    expect(() => normalizeDetailKey({ venue: 'v', ticker: 'T', section: 'depth', locale: 'zh' }))
-      .toThrow('orderbook');
   });
 });
 

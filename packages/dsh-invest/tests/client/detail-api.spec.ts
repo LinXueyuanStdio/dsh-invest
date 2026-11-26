@@ -38,7 +38,7 @@ describe('createDetailApi', () => {
 
   test('网络 reject → upstream-error 可重试', async () => {
     const api = createDetailApi({ fetchImpl: async () => { throw new Error('offline'); } });
-    await expect(api.depth({ venue: 'tencent', ticker: '600519', locale: 'zh' }))
+    await expect(api.news({ venue: 'tencent', ticker: '600519', locale: 'zh' }))
       .rejects.toMatchObject({ code: 'upstream-error', retryable: true });
   });
 });
