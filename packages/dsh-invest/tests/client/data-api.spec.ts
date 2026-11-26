@@ -17,7 +17,7 @@ import type {
   DatasetDataHandler,
   DatasetErrorHandler,
   StreamStatus,
-} from '../../src/client/data-stream.ts';
+} from '../../src/client/stream-types.ts';
 import type { DatasetEvent } from '../../src/shared/invest/dataset.ts';
 
 /** 一份 dataset 帧(载荷形状不重要,数据面原样转发)。 */

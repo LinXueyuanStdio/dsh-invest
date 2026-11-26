@@ -18,7 +18,7 @@ import type {
   DatasetDataHandler,
   DatasetErrorHandler,
   StreamStatus,
-} from './data-stream.ts';
+} from './stream-types.ts';
 import type { DatasetStore } from './dataset-store.ts';
 
 /**

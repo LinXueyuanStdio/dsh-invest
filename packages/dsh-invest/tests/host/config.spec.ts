@@ -27,7 +27,6 @@ import {
   DEFAULT_SCENE_SELECTION,
   SCENE_SELECTION_FIELDS,
 } from '../../src/shared/invest/scene.ts';
-import { DEFAULT_MUX, MUX_MODES } from '../../src/shared/mux/limits.ts';
 
 /** schema 实例是**可调用**的,所以 typeof 是 'function' 而不是 'object'。 */
 const fields = (): Record<string, { meta?: Record<string, unknown> }> =>
@@ -42,7 +41,7 @@ describe('Config schema 的形态', () => {
     // PREF_FIELDS 由客户端设置卡片消费;AGENT_FIELDS 只出现在插件详情页;
     // 观测/场景字段只从 cordis.yml 配置。
     expect(Object.keys(fields())).toEqual([
-      ...PREF_FIELDS, ...AGENT_FIELDS, ...OBSERVABILITY_FIELDS, ...SCENE_SELECTION_FIELDS, 'mux',
+      ...PREF_FIELDS, ...AGENT_FIELDS, ...OBSERVABILITY_FIELDS, ...SCENE_SELECTION_FIELDS,
     ]);
   });
 
@@ -53,13 +52,13 @@ describe('Config schema 的形态', () => {
   });
 
   test('观测字段刻意非 volatile(不出现在 Plugins 表单里)', () => {
-    for (const field of [...OBSERVABILITY_FIELDS, ...SCENE_SELECTION_FIELDS, 'mux']) {
+    for (const field of [...OBSERVABILITY_FIELDS, ...SCENE_SELECTION_FIELDS]) {
       expect(fields()[field]?.meta?.volatile, field).not.toBe(true);
     }
   });
 
   test('每个字段都标了 loose(过期值降级为默认,而不是让 entry 加载失败)', () => {
-    for (const field of [...PREF_FIELDS, ...AGENT_FIELDS, ...OBSERVABILITY_FIELDS, ...SCENE_SELECTION_FIELDS, 'mux']) {
+    for (const field of [...PREF_FIELDS, ...AGENT_FIELDS, ...OBSERVABILITY_FIELDS, ...SCENE_SELECTION_FIELDS]) {
       expect(fields()[field]?.meta?.loose, field).toBe(true);
     }
   });
@@ -90,11 +89,6 @@ describe('Config schema 的形态', () => {
     expect(resolveSceneSelection(undefined)).toBe('auto');
   });
 
-  test('mux 部署闸默认 auto，且只认 auto/off', () => {
-    expect(fields()['mux']?.meta?.default).toBe(DEFAULT_MUX);
-    expect(MUX_MODES).toEqual(['auto', 'off']);
-  });
-
   test('取值集合就是共享的 PANEL_SWITCH', () => {
     expect(PANEL_SWITCH).toEqual(['switch', 'ask']);
   });
@@ -116,7 +110,7 @@ describe('schema 过一遍序列化再重建(harness 就是这么取表单的)',
       dict: Record<string, { meta?: Record<string, unknown> }>;
     };
     expect(Object.keys(rebuilt.dict)).toEqual([
-      ...PREF_FIELDS, ...AGENT_FIELDS, ...OBSERVABILITY_FIELDS, ...SCENE_SELECTION_FIELDS, 'mux',
+      ...PREF_FIELDS, ...AGENT_FIELDS, ...OBSERVABILITY_FIELDS, ...SCENE_SELECTION_FIELDS,
     ]);
     for (const field of PREF_FIELDS) {
       expect(rebuilt.dict[field]?.meta?.volatile, field).toBe(true);

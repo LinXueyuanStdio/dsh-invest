@@ -51,7 +51,6 @@ import {
   SCENE_SELECTION_MODES,
   type SceneSelectionMode,
 } from './shared/invest/scene.ts';
-import { DEFAULT_MUX, MUX_MODES } from './shared/mux/limits.ts';
 
 export type { InvestPrefs, PanelSwitch, SettingsField } from './shared/prefs.ts';
 export type { ObservabilityField } from './shared/observability.ts';
@@ -135,11 +134,6 @@ export const Config = z.object({
    * `declared` = 只按应用声明的先验顺序取第一个，不探测/不熔断/不回退。
    */
   sceneSelection: z.union(SCENE_SELECTION_MODES).default(DEFAULT_SCENE_SELECTION).loose(),
-  /*
-   * mux 的部署闸。与观测开关同类：**刻意非 volatile**，只从 cordis.yml 配置。
-   * `off` = 不注册 /dsh-invest/mux（0.5.x 的回滚闸；0.6.0 随旧路由一起移除）。
-   */
-  mux: z.union(MUX_MODES).default(DEFAULT_MUX).loose(),
 });
 
 /**
@@ -149,7 +143,7 @@ export const Config = z.object({
  * `Volatile` 引用,不是字符串 —— 由 {@link currentValue} 统一取当前值。
  */
 export type ConfigInput = Partial<Record<
-  keyof InvestPrefs | ObservabilityField | AgentField | 'sceneSelection' | 'mux',
+  keyof InvestPrefs | ObservabilityField | AgentField | 'sceneSelection',
   unknown
 >>;
 

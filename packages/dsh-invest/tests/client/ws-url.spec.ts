@@ -18,19 +18,19 @@ afterEach(() => {
 describe('wsUrlOf', () => {
   it('有 streamBaseUrl 时用它（http → ws，https → wss）', () => {
     setTransport({ streamBaseUrl: 'http://127.0.0.1:50144' });
-    expect(wsUrlOf('/dsh-invest/ws')).toBe('ws://127.0.0.1:50144/dsh-invest/ws');
+    expect(wsUrlOf('/dsh-invest/mux')).toBe('ws://127.0.0.1:50144/dsh-invest/mux');
     setTransport({ streamBaseUrl: 'https://host.example' });
-    expect(wsUrlOf('/dsh-invest/stream')).toBe('wss://host.example/dsh-invest/stream');
+    expect(wsUrlOf('/dsh-invest/mux')).toBe('wss://host.example/dsh-invest/mux');
   });
 
   it('没有 carrier 全局时回落到同源', () => {
-    expect(wsUrlOf('/dsh-invest/ws')).toBe(`ws://${location.host}/dsh-invest/ws`);
+    expect(wsUrlOf('/dsh-invest/mux')).toBe(`ws://${location.host}/dsh-invest/mux`);
     setTransport({ streamBaseUrl: '' });
-    expect(wsUrlOf('/dsh-invest/ws')).toBe(`ws://${location.host}/dsh-invest/ws`);
+    expect(wsUrlOf('/dsh-invest/mux')).toBe(`ws://${location.host}/dsh-invest/mux`);
   });
 
   it('相对路径也按绝对路径拼，不叠在页面目录上', () => {
     setTransport({ streamBaseUrl: 'http://127.0.0.1:50144' });
-    expect(wsUrlOf('dsh-invest/ws')).toBe('ws://127.0.0.1:50144/dsh-invest/ws');
+    expect(wsUrlOf('dsh-invest/mux')).toBe('ws://127.0.0.1:50144/dsh-invest/mux');
   });
 });

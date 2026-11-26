@@ -195,7 +195,7 @@ afterEach(() => {
 });
 
 describe('mountShell', () => {
-  test('提供 action/engine 注册表,并立刻连接真实端点', () => {
+  test('提供 action/engine 注册表,并立刻连接注入的 socket', () => {
     const ctx = new TestCtx();
     const provided = new Map<string, unknown>();
     const original = ctx.provide.bind(ctx);
@@ -209,13 +209,11 @@ describe('mountShell', () => {
     expect(provided.get('investIndicatorEngines')).toBe(shell.indicatorEngines);
     expect(getShell()).toBe(shell);
     expect(FakeSocket.instances).toHaveLength(1);
-    expect(lastSocket().url).toBe('ws://localhost:3000/dsh-invest/ws');
   });
 
-  test('装了 mux lane：通道落在共享 socket 上，不再开 /dsh-invest/ws', () => {
+  test('装了 mux lane：通道落在共享 socket 上', () => {
     /*
-     * W5 的判据是「页面恰好一条 socket」。上面那条覆盖的是**旧宿主**（没有 lane，回退
-     * `/dsh-invest/ws`）；这条覆盖产品路径：lane 在，通道拨号时走 `laneAwareSocketImpl`，
+     * W7 的判据是「页面恰好一条 socket」：lane 在，通道拨号时走 `laneAwareSocketImpl`，
      * `FakeSocket`（旧实现）一条都不该被创建。
      */
     const before = FakeSocket.instances.length;
@@ -1768,12 +1766,10 @@ describe('apply 的接线', () => {
     const shell = getShell();
     expect(shell).toBeDefined();
     /*
-     * 产品路径下动作通道会**等一拍**才连：新宿主上 mux lane 由 `connection` 到位后
-     * 装上，先连就会先开一条旧 `/dsh-invest/ws`（E1 要消灭的第二条 socket）。
-     * 这个测试的 ctx 没有 `connection`，所以等的是超时分支（300ms）。
+     * 没有 mux lane 就不拨号：W7 之后没有独立 `/dsh-invest/mux` 可退。
      */
-    await new Promise((resolve) => { setTimeout(resolve, 400); });
-    expect(FakeSocket.instances).toHaveLength(1);
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+    expect(FakeSocket.instances).toHaveLength(0);
 
     ctx.disposeAll();
     expect(getShell()).toBeUndefined();

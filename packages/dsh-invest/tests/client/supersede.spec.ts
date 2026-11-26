@@ -45,7 +45,7 @@ function openChannel(
   },
 ): ClientChannel {
   const channel = createClientChannel({
-    url: 'ws://localhost:3000/dsh-invest/ws',
+    url: 'ws://localhost:3000/dsh-invest/mux',
     WebSocketImpl: bridgeFactory(host, sockets),
     onRequest: () => (options.onRequest ?? (() => ok(null)))(),
     onNavigate: options.onNavigate ?? (() => {}),

@@ -24,9 +24,9 @@ describe('ws carrier', () => {
     const socket = fakeSocket();
     const open = vi.fn(() => socket);
     installWsCarrier({ open });
-    const Impl = carrierSocketImpl('/dsh-invest/stream');
-    const made = new Impl('ws://app/dsh-invest/stream');
-    expect(open).toHaveBeenCalledWith('/dsh-invest/stream');
+    const Impl = carrierSocketImpl('/dsh-invest/mux');
+    const made = new Impl('ws://app/dsh-invest/mux');
+    expect(open).toHaveBeenCalledWith('/dsh-invest/mux');
     made.send('{"t":1}');
     expect(socket.send).toHaveBeenCalledWith('{"t":1}');
     made.close(1000, 'done');
@@ -42,9 +42,9 @@ describe('ws carrier', () => {
       close(): void { /* noop */ }
     }
     (globalThis as { WebSocket?: unknown }).WebSocket = FakeSocket;
-    const Impl = carrierSocketImpl('/dsh-invest/ws');
-    new Impl('ws://127.0.0.1:50144/dsh-invest/ws');
-    expect(urls).toEqual(['ws://127.0.0.1:50144/dsh-invest/ws']);
+    const Impl = carrierSocketImpl('/dsh-invest/mux');
+    new Impl('ws://127.0.0.1:50144/dsh-invest/mux');
+    expect(urls).toEqual(['ws://127.0.0.1:50144/dsh-invest/mux']);
   });
 
   it('载体开 socket 抛错时退回原生实现，下一次重连还会再试载体', () => {
@@ -58,10 +58,10 @@ describe('ws carrier', () => {
     (globalThis as { WebSocket?: unknown }).WebSocket = FakeSocket;
     const open = vi.fn(() => { throw new Error('connection not ready'); });
     installWsCarrier({ open });
-    const Impl = carrierSocketImpl('/dsh-invest/ws');
-    new Impl('ws://127.0.0.1:50144/dsh-invest/ws');
+    const Impl = carrierSocketImpl('/dsh-invest/mux');
+    new Impl('ws://127.0.0.1:50144/dsh-invest/mux');
     expect(open).toHaveBeenCalledTimes(1);
-    expect(urls).toEqual(['ws://127.0.0.1:50144/dsh-invest/ws']);
+    expect(urls).toEqual(['ws://127.0.0.1:50144/dsh-invest/mux']);
   });
 
   it('撤销只摘掉自己装的那一个', () => {
@@ -70,8 +70,8 @@ describe('ws carrier', () => {
     const disposeFirst = installWsCarrier(first);
     installWsCarrier(second);
     disposeFirst();
-    const Impl = carrierSocketImpl('/dsh-invest/ws');
-    new Impl('ws://x/dsh-invest/ws');
+    const Impl = carrierSocketImpl('/dsh-invest/mux');
+    new Impl('ws://x/dsh-invest/mux');
     expect(second.open).toHaveBeenCalledTimes(1);
   });
 });

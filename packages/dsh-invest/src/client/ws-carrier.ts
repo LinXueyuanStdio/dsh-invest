@@ -52,7 +52,7 @@ export function installWsCarrier(next: WsCarrier | undefined): () => void {
 
 /**
  * 一条 socket:载体在位时走载体(忽略 url),否则用给定 url 建原生 WebSocket。
- * @param path - 逻辑路径(`/dsh-invest/stream` 这类绝对路径)。
+ * @param path - 逻辑路径(`/dsh-invest/mux` 这类绝对路径)。
  * @param url - 回退用的绝对 ws(s) URL。
  * @returns socket。
  */

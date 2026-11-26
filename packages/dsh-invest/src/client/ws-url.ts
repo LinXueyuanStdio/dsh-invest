@@ -21,7 +21,7 @@ interface PageTransport {
 
 /**
  * 把一条 WS 路径解析成绝对 `ws(s)://` URL。
- * @param path - 以 `/` 开头的绝对路径,例如 `/dsh-invest/ws`。
+ * @param path - 以 `/` 开头的绝对路径,例如 `/dsh-invest/mux`。
  * @returns 可连接的 URL;没有页面环境或 base 非法时返回空串(调用方按「连不上」降级)。
  */
 export function wsUrlOf(path: string): string {

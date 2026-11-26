@@ -73,7 +73,7 @@ export interface ClientChannel {
 export interface ClientChannelOptions {
   /** 观测层 logger;省略时退回 console 后备。 */
   readonly log?: InvestLogger;
-  /** `ws://…/dsh-invest/ws`(或 `wss:`)。空串表示当前环境没有可连的端点。 */
+  /** 端点；W7 之后由 mux lane 提供，空串表示当前环境没有可连的端点。 */
   readonly url: string;
   /** 执行一条宿主下发的动作;结果由通道回包。 */
   onRequest(id: string, action: string, args: unknown): Promise<ActionResult>;
@@ -85,8 +85,6 @@ export interface ClientChannelOptions {
   onNavigate(path: string, sessionId?: string): void;
   /** 本页已被更新的连接接管。 */
   onSuperseded?(): void;
-  /** 宿主发来一份新文档。 */
-  onDocument?(revision: number, document: unknown): void;
   /**
    * 某个 `display` 类动作已经在**宿主侧**执行完(状态已落盘)。
    *
@@ -119,7 +117,7 @@ let lastEpoch = 0;
  * @returns 通道。
  */
 export function createClientChannel(options: ClientChannelOptions): ClientChannel {
-  const { url, onRequest, onNavigate, onSuperseded, onDocument, onDisplay, onView, WebSocketImpl } = options;
+  const { url, onRequest, onNavigate, onSuperseded, onDisplay, onView, WebSocketImpl } = options;
   const log = options.log ?? createLogger(undefined, 'dsh-invest');
   const baseMs = options.reconnect?.baseMs ?? 500;
   const maxMs = options.reconnect?.maxMs ?? 30_000;
@@ -221,10 +219,6 @@ export function createClientChannel(options: ClientChannelOptions): ClientChanne
       onSuperseded?.();
       return;
     }
-    if (frame.topic === 'doc') {
-      onDocument?.(frame.revision, frame.document);
-      return;
-    }
     if (frame.topic === 'display') {
       onDisplay?.(frame.action);
       return;
@@ -244,9 +238,9 @@ export function createClientChannel(options: ClientChannelOptions): ClientChanne
   /** 建连接。 */
   function connect(): void {
     if (disposed || socket !== undefined) return;
-    if (url === '' || Impl === undefined) {
-      // 非浏览器环境(SSR/产物验证)没有端点也没有 WebSocket:不拨号,更不留重连定时器。
-      log.warn('没有可用的 WebSocket 端点,实时通道未建立。');
+    if (Impl === undefined) {
+      // 没有 socket 实现（SSR/产物验证/宿主没给载体）：不拨号，也不留重连定时器。
+      log.warn('没有可用的 WebSocket 实现,实时通道未建立。');
       return;
     }
     let next: WebSocketLike;

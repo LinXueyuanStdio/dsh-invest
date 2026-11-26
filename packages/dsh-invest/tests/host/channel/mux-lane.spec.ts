@@ -1,7 +1,7 @@
 /**
  * T6 的端到端接线：**真** channel + **真** mux server + lane。
  *
- * 这一条补的是 e2e 缺的那半：一个页面用 mux 上的逻辑车道代替 `/dsh-invest/ws` 之后，
+ * 这一条补的是 e2e 缺的那半：一个页面用 mux 上的逻辑车道代替独立动作通道之后，
  * 宿主发起的动作请求与回执是否仍然走得通 ——
  *
  *   channel.request() → lane.send() → mux 控制车道 → socket 上出现 `{ch:'req'}`
@@ -89,7 +89,7 @@ describe('动作通道走 mux 车道（真 channel + 真 mux server）', () => {
     const channel = createChannel({ defaultTimeoutMs: 5_000 });
     const server = createMuxServer({
       heartbeatIntervalMs: 0,
-      lane: (lane) => channel.attach(lane, { lane: true }),
+      lane: (lane) => channel.attach(lane),
     });
     const socket = new FakeSocket();
     await pageOn(server, socket, 's1');
@@ -111,9 +111,7 @@ describe('动作通道走 mux 车道（真 channel + 真 mux server）', () => {
     const result = await pending;
     expect(result).toMatchObject({ ok: true, result: { dataUrl: 'data:image/png;base64,AA' } });
 
-    // 并轨之后：真·旧通道的客户端数仍是 0（这条连接是 lane，不是 `/dsh-invest/ws`）。
     expect(channel.clients()).toBe(1);
-    expect(channel.legacyClients()).toBe(0);
     server.close();
     channel.dispose();
   });
@@ -122,7 +120,7 @@ describe('动作通道走 mux 车道（真 channel + 真 mux server）', () => {
     const channel = createChannel({ defaultTimeoutMs: 5_000 });
     const server = createMuxServer({
       heartbeatIntervalMs: 0,
-      lane: (lane) => channel.attach(lane, { lane: true }),
+      lane: (lane) => channel.attach(lane),
     });
     const socket = new FakeSocket();
     await pageOn(server, socket, 'panel-session');
@@ -147,7 +145,7 @@ describe('动作通道走 mux 车道（真 channel + 真 mux server）', () => {
     const channel = createChannel({ defaultTimeoutMs: 5_000 });
     const server = createMuxServer({
       heartbeatIntervalMs: 0,
-      lane: (lane) => channel.attach(lane, { lane: true }),
+      lane: (lane) => channel.attach(lane),
     });
     const a = new FakeSocket();
     const b = new FakeSocket();

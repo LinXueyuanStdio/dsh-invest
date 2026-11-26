@@ -5,7 +5,6 @@
  *  - `sockets === 1`（没有第二条连接）；
  *  - `logical` 至少是两位数（每张卡一条 dataset 订阅，卡数随页面版本浮动，不写死 20）；
  *  - `framesOut` 在涨（不是只有订阅没有推送）；
- *  - 旧的 `/dsh-invest/ws` 一条都没有。
  */
 
 import { expect, test } from '@playwright/test';
@@ -14,7 +13,7 @@ import { passStartupGates } from '../watchlist/helpers.ts';
 import { appUrl, dismissOnboarding, traceSockets, openPanel } from './helpers.ts';
 
 interface MuxHealth {
-  readonly mux?: { readonly sockets?: number; readonly logical?: number; readonly framesOut?: number; readonly legacy?: Record<string, number> };
+  readonly mux?: { readonly sockets?: number; readonly logical?: number; readonly framesOut?: number };
 }
 
 async function health(page: import('@playwright/test').Page): Promise<MuxHealth['mux']> {
@@ -51,7 +50,6 @@ test.describe('US-MUX-9 行情页收进一条 socket', () => {
     // 没有第二条连接、也没有回退到旧通道。
     expect((await health(page))?.sockets).toBe(1);
     expect(sockets.all.filter((one) => !one.closed && one.url.includes('/dsh-invest'))).toHaveLength(1);
-    expect(sockets.legacy().filter((one) => !one.closed)).toHaveLength(0);
 
     await testInfo.attach('market-mux', {
       body: JSON.stringify({ before: await health(page) }, null, 2),

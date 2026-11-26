@@ -58,7 +58,6 @@ export interface SocketTrace {
 export function traceSockets(page: Page): {
   readonly all: SocketTrace[];
   mux(): SocketTrace[];
-  legacy(): SocketTrace[];
 } {
   const all: SocketTrace[] = [];
   page.on('websocket', (socket) => {
@@ -100,7 +99,6 @@ export function traceSockets(page: Page): {
   return {
     all,
     mux: () => all.filter((one) => one.url.includes('/dsh-invest/mux')),
-    legacy: () => all.filter((one) => /\/dsh-invest\/ws(?:\?|$)/.test(one.url)),
   };
 }
 

@@ -5,7 +5,7 @@
  * expiry、`option` 没有 strike/right 时，Hub 的 `marketKey` 会抛一个原始 TypeError
  * —— 浏览器只能看到一条没有码的异常，而它其实是订阅参数错。
  *
- * 这条规则同时被旧行情通道（`host/invest/hub/stream-channel.ts`）与新的 mux
+ * 这条规则同时被旧的行情通道与新的 mux
  * 行情 kind 使用，所以放在 shared 而不是任一传输实现里：两边各写一份的结果是
  * 「旧通道接受、新通道拒绝」这种只在某条路径上出现的差异。
  *

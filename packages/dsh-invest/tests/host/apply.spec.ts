@@ -440,10 +440,10 @@ describe('invest 注册面', () => {
     fake.disposeAll();
   });
 
-  it('apply 注册了 Hub 的浏览器通道 /dsh-invest/stream', () => {
+  it('apply 只注册 mux 的升级路由', () => {
     const fake = fakeCtx(false);
     apply(fake as never);
-    expect(fake.upgrades).toContain('/dsh-invest/stream');
+    expect(fake.upgrades).toEqual(['/dsh-invest/mux']);
     fake.disposeAll();
   });
 
@@ -463,7 +463,11 @@ describe('invest 注册面', () => {
 
     const list = await callRoute(fake.routes, '/datasets');
     expect(list.statusCode).toBe(200);
-    expect(JSON.parse(list.body)).toMatchObject({ ok: true, data: [{ id: 'x:y', control: true }] });
+    const listed = JSON.parse(list.body) as { ok: boolean; data: Array<{ id: string; control?: boolean }> };
+    expect(listed.ok).toBe(true);
+    expect(listed.data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'x:y', control: true }),
+    ]));
 
     const one = await callRoute(fake.routes, '/datasets/x:y?params=%7B%7D');
     expect(one.statusCode).toBe(200);
@@ -473,7 +477,8 @@ describe('invest 注册面', () => {
       datasets?: { providers: number; control: number; cacheMisses: number };
     };
     // spec §8.9 的扁平形状:providers 是注册数,reader 的命中计数与 hub 的账本平铺。
-    expect(health.datasets).toMatchObject({ providers: 1, control: 1, cacheMisses: expect.any(Number) });
+    // x:y + 3 detail + quotes + session-view/journal。
+    expect(health.datasets).toMatchObject({ providers: 7, control: 1, cacheMisses: expect.any(Number) });
     fake.disposeAll();
   });
 

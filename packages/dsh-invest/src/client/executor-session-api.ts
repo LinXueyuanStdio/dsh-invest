@@ -60,7 +60,7 @@ export interface ExecutorSessionStreamHandlers {
  * EventSource 不能带自定义头。返回停止函数；调用方负责在组件卸载时调用。
  *
  * 有 mux 时走订阅面（同一个视图、同一条语义，重连归连接层）；没有 mux 的旧宿主
- * 或 `mux: 'off'` 的部署仍走这里的 fetch-SSE——两条路对调用方完全同形。
+ * 没有 mux 端口的部署仍走这里的 fetch-SSE——两条路对调用方完全同形。
  */
 export function subscribeExecutorSessionView(
   executorSessionId: string,
