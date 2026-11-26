@@ -57,8 +57,8 @@ describe('executor api boundary', () => {
     expect(Object.keys(api).sort()).toEqual([
       'EXECUTOR_SESSION_ROUTES', 'ExecutorApiError', 'HISTORY_MAX_EVENTS',
       'HISTORY_MIN_EVENTS', 'HISTORY_MIN_TURNS', 'PATCH_SECTIONS',
-      'createExecutorSessionApi', 'createExecutorSessionRoutes', 'createExecutorSessionView',
-      'createExecutorSessionViewFromV2', 'decimalString', 'foldStatus', 'foldTitle',
+      'createExecutorSessionApi', 'createExecutorSessionApiV2', 'createExecutorSessionRoutes',
+      'createExecutorSessionView', 'createExecutorSessionViewFromV2', 'decimalString', 'foldStatus', 'foldTitle',
       'headerV1FromV2', 'pendingInboxOf', 'projectedSessionFromV2', 'readList',
       'registerExecutorSessionRoutes', 'selectHistoryPage',
       'toProjectedSession', 'toSseFrames',
