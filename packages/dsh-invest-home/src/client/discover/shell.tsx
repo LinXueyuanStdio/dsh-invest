@@ -41,7 +41,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react';
-import type { InvestDataApi } from 'dsh-invest/client/service';
+import type { InvestDataApi, RenderSlot } from 'dsh-invest/client/service';
 import type { HomeCardProps, HomeCardView } from '../../shared/cards.ts';
 import type { InvestPagesApi } from 'dsh-invest/client/service';
 import type { HomeLayoutPatch, HomeLayoutSnapshot } from '../../host/registry.ts';
@@ -79,6 +79,8 @@ export interface DiscoverSurfaceProps {
   readonly workspace?: string;
   /** 浏览器数据面(只有 WS 推送,没有一次性读取)。 */
   readonly data: InvestDataApi;
+  /** 宿主 renderSlot。 */
+  readonly renderSlot?: RenderSlot;
   /**
    * push 卡片详情。有详情组件时进栈;没有时按 `target` 回退到标的详情/一级页;
    * 两者都没有时返回 false(调用方据此不把标题画成按钮)。
@@ -92,6 +94,7 @@ export interface DiscoverSurfaceProps {
   readonly config?: HomeLayoutSnapshot;
   /** 单卡组件账本,按卡 id 取(只有默认面收)。 */
   readonly components?: ReadonlyMap<string, ComponentType<HomeCardProps>>;
+  /** 页面级组合订阅入口；缺省时卡片退回 dataset 自带价格。 */
   /**
    * 当前注册了详情组件的卡 id。
    *
@@ -347,6 +350,7 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
     ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
     ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
     data,
+    ...(props.renderSlot === undefined ? {} : { renderSlot: props.renderSlot }),
     detailIds,
     showFeed: true,
     openCardDetail,
@@ -362,20 +366,30 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
       // 换了一个替换面就重开边界:旧面的异常状态不该困住新面。
       key: surface.id,
       onFallback: () => { setOverrideDefault(true); },
-    }, createElement(surface.component, surfaceProps));
+    }, props.renderSlot === undefined
+      ? createElement(surface.component, surfaceProps)
+      : props.renderSlot('dsh-invest-home.discover', surfaceProps) as ReactElement);
   } else if (surface !== undefined && layout.snapshot !== undefined) {
     surfaceName = 'default';
     surfaceNode = createElement(SurfaceBoundary, {
       // 默认面(Task 15 的容器)抛错时回退到占位,而不是把整页带走。
       key: 'default',
       fallback: placeholderOf(layout),
-    }, createElement(surface.component, {
-      ...surfaceProps,
-      config: layout.snapshot,
-      components,
-      onSaveLayout: layout.save,
-      onResetLayout: layout.reset,
-    }));
+    }, props.renderSlot === undefined
+      ? createElement(surface.component, {
+        ...surfaceProps,
+        config: layout.snapshot,
+        components,
+        onSaveLayout: layout.save,
+        onResetLayout: layout.reset,
+      })
+      : props.renderSlot('dsh-invest-home.discover', {
+        ...surfaceProps,
+        config: layout.snapshot,
+        components,
+        onSaveLayout: layout.save,
+        onResetLayout: layout.reset,
+      }) as ReactElement);
   } else if (surface !== undefined) {
     /*
      * 布局控制数据集还没有快照(首帧之前,或 WS 被代理拦掉/宿主的 control

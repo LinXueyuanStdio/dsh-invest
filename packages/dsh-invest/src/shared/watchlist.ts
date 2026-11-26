@@ -255,6 +255,9 @@ export interface WatchlistDocument {
  * `providerId` / `asOf` / `fetchedAt` / `stale` 是**元数据**,不是文档字段:
  * 界面据它们显示「刷新于 / 已过期」,但它们永远不落盘。
  */
+/** core-owned 批量报价 dataset id；`quotes` kind 的 P3 替代。 */
+export const QUOTES_DATASET_ID = 'dsh-invest:quotes';
+
 export interface WatchlistQuote {
   readonly instrumentId: InstrumentId;
   /** 代码(行情优先于 labels)。 */

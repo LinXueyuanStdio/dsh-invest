@@ -39,6 +39,7 @@ import {
   type InvestHomeAccountSnapshot,
   type InvestHomeRegistry,
 } from '../account.ts';
+import type { RenderSlot } from 'dsh-invest/client/service';
 import { HOME_TABS_SLOT } from '../constants.ts';
 import type { InvestHomeSearchHub } from '../discover/search.ts';
 import { SearchOverlay } from '../discover/search-overlay.tsx';
@@ -69,6 +70,8 @@ export interface HomePageProps {
   readonly onRestartGuide?: () => void;
   /** 上报一条浏览器侧行为(核心的 `ctx.invest.report`);缺席时只是不报。 */
   readonly report?: (event: string, fields: Record<string, string | number | boolean>) => void;
+  /** 宿主 renderSlot。 */
+  readonly renderSlot?: RenderSlot;
 }
 
 /** 当前展开的行内面板(同时只开一个)。搜索是独立的模态浮层,不占这一行。 */
@@ -312,16 +315,21 @@ export function HomePage(props: HomePageProps): ReactElement {
         if (node !== null) node.inert = tab.id !== activeTab?.id;
       },
     }, isMounted(index, tab.id)
-      ? createElement(tab.component, {
-        ...(props.locale === undefined ? {} : { locale: props.locale }),
-        active: tab.id === activeTab?.id,
-        ...(tab.id === activeTab?.id || Math.abs(index - activeIndex) > 1 ? {} : { warm: true }),
-        ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
-        ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
-        // 兼容旧契约:tab 仍收到 search,但首页不再往这里传非空词(搜索走浮层)。
-        search: '',
-        onSignIn: () => { setDisclosure('account'); },
-      })
+      ? (() => {
+        const owner = {
+          ...(props.locale === undefined ? {} : { locale: props.locale }),
+          active: tab.id === activeTab?.id,
+          ...(tab.id === activeTab?.id || Math.abs(index - activeIndex) > 1 ? {} : { warm: true }),
+          ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
+          ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
+          // 兼容旧契约:tab 仍收到 search,但首页不再往这里传非空词(搜索走浮层)。
+          search: '',
+          onSignIn: () => { setDisclosure('account'); },
+        };
+        return props.renderSlot === undefined
+          ? createElement(tab.component, owner)
+          : props.renderSlot('dsh-invest-home.tabs', owner, { only: tab.id }) as ReactElement;
+      })()
       : null)))
     : createElement('div', { className: 'dsh-invest-home-empty' },
       createElement('div', { className: 'dsh-invest-home-empty-title' }, t('tabs.empty')),

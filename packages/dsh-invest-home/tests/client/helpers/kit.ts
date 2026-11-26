@@ -3,7 +3,7 @@
  * @module tests/client/helpers/kit
  */
 
-import { act, type ReactElement } from 'react';
+import { act, createElement, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 
 /** 一个已挂载的界面。 */

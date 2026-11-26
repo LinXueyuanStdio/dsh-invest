@@ -45,3 +45,9 @@ export type * from '../shared/locale.ts';
  * 子插件用它消费 dataset，用 `DatasetEvent` / `DataError` 渲染与说明失败。
  */
 export type * from './data-api.ts';
+/*
+ * 组合订阅的语义 need 与 hook 状态：子插件只 import type，
+ * 运行期的 hook 由 slot standard props 注入。
+ */
+export type * from './mux/needs.ts';
+export type * from './use-data-need.ts';

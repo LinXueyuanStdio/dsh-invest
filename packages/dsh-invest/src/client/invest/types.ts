@@ -272,7 +272,7 @@ export interface InvestWorkbenchServiceLike {
   /**
    * 报价订阅面（`ctx.invest.quotes`）：自选与资产共用的一条批量报价推送。
    *
-   * 缺席 = 这个部署没有（旧核心 / `mux: 'off'` / 没有 socket 载体），子插件应继续
+   * 缺席 = 这个部署没有（没有 mux 端口 / 没有 socket 载体），子插件应继续
    * 自己轮询 `GET /watchlist/quotes`。存在时 `subscribe` 也可能返回 `undefined`：
    * 那是「这次没订上」，同样该回退，而不是把表压成空白。
    */

@@ -29,7 +29,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactElement,
 } from 'react';
-import type { InvestDataApi } from 'dsh-invest/client/service';
+import type { InvestDataApi, RenderSlot } from 'dsh-invest/client/service';
 import type {
   HomeCardProps,
   HomeCardView,
@@ -52,10 +52,13 @@ export interface DiscoverContainerProps {
   readonly active: boolean;
   /** 浏览器数据面(只有 WS 推送)。 */
   readonly data: InvestDataApi;
+  /** 宿主 renderSlot。 */
+  readonly renderSlot?: RenderSlot;
   /** 布局快照;缺席时用 seed 默认布局(全部占位)。 */
   readonly config?: HomeLayoutSnapshot;
   /** 单卡组件账本,按卡 id 取;缺席时全部按「组件未加载」画。 */
   readonly components?: ReadonlyMap<string, ComponentType<HomeCardProps>>;
+  /** 报价组件槽；hook 留在这个槽里。 */
   /**
    * 当前注册了详情组件的卡 id。
    *
@@ -88,7 +91,9 @@ interface CardSlotProps {
   readonly view: HomeCardView;
   readonly active: boolean;
   readonly data: InvestDataApi;
+  readonly renderSlot?: RenderSlot;
   readonly component: ComponentType<HomeCardProps> | undefined;
+  /** 报价组件槽；缺席时卡片退回 dataset 自带价格。 */
   readonly locale?: string;
   readonly sessionId?: string;
   readonly workspace?: string;
@@ -172,7 +177,7 @@ function dictionaryFor(locale: string | undefined): Readonly<Record<DictKey, str
  */
 function CardSlot(props: CardSlotProps): ReactElement {
   const {
-    view, active, data, component, locale, sessionId, workspace, t, dragging, detailIds,
+    view, active, data, renderSlot, component, locale, sessionId, workspace, t, dragging, detailIds,
     onDragStart, onHandleActivate,
     openCardDetail, openInstrument, openPage,
   } = props;
@@ -225,7 +230,7 @@ function CardSlot(props: CardSlotProps): ReactElement {
       createElement('div', { className: 'dsh-invest-home-card-missing-hint' },
         t('card.componentMissingHint')));
   } else {
-    body = createElement(component, {
+    const owner = {
       id: view.id,
       card: view,
       data: cardData,
@@ -238,7 +243,10 @@ function CardSlot(props: CardSlotProps): ReactElement {
       ...(locale === undefined ? {} : { locale }),
       ...(sessionId === undefined ? {} : { sessionId }),
       ...(workspace === undefined ? {} : { workspace }),
-    });
+    };
+    body = renderSlot === undefined
+      ? createElement(component, owner as HomeCardProps)
+      : renderSlot('dsh-invest-home.cards', owner, { only: view.id }) as ReactElement;
   }
 
   return createElement('div', {
@@ -357,6 +365,7 @@ export function DiscoverContainer(props: DiscoverContainerProps): ReactElement {
       view,
       active: props.active,
       data: props.data,
+      ...(props.renderSlot === undefined ? {} : { renderSlot: props.renderSlot }),
       component: ledger.get(view.id),
       ...(locale === undefined ? {} : { locale }),
       ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),

@@ -10,7 +10,7 @@
 
 import type { ReactElement } from 'react';
 import type { HomeCardDetailProps, HomeCardProps } from 'dsh-invest-home/client/service';
-import type { WatchlistQuote } from 'dsh-invest/client/service';
+import type { UseQuoteBatch, WatchlistQuote } from 'dsh-invest/client/service';
 import { SOURCE_ID, instrumentIdOf } from '../../shared/descriptor.ts';
 import {
   CardBody,
@@ -160,26 +160,26 @@ function LimitUpTable(props: {
   );
 }
 
-type QuoteHook = NonNullable<HomeCardProps['useQuoteBatch']>;
-
 /** 带页面级组合订阅的行；同页其它卡要同一只票时由 NeedBus 合并。 */
-function LimitUpWithQuotes(props: {
+function LimitUpWithQuotes({
+  rows, t, active, useQuoteBatch, openInstrument,
+}: {
   readonly rows: readonly LimitUpRow[];
   readonly t: Translate;
   readonly active: boolean;
-  readonly useQuoteBatch: QuoteHook;
+  readonly useQuoteBatch: UseQuoteBatch;
   openInstrument(instrumentId: string, template?: string): void;
 }): ReactElement {
-  const quotes = props.useQuoteBatch(
-    props.rows.map((row) => instrumentIdOf(row.ticker)),
-    { refreshSec: 5, active: props.active },
+  const quotes = useQuoteBatch(
+    rows.map((row) => instrumentIdOf(row.ticker)),
+    { refreshSec: 5, active },
   );
   return (
     <LimitUpTable
-      rows={props.rows}
-      t={props.t}
+      rows={rows}
+      t={t}
       {...(quotes.status === 'ready' ? { quotes: quotes.byId } : {})}
-      openInstrument={props.openInstrument}
+      openInstrument={openInstrument}
     />
   );
 }
@@ -229,7 +229,7 @@ function LimitUpDetailTable(props: {
 }
 
 /** 卡片 body。 */
-export function LimitUpCard(props: HomeCardProps): ReactElement {
+export function LimitUpCard({ useQuoteBatch, ...props }: HomeCardProps): ReactElement {
   const t = translator(props.locale);
   return (
     <div className="dsh-invest-eastmoney-card" data-eastmoney-card="limit-up">
@@ -244,23 +244,13 @@ export function LimitUpCard(props: HomeCardProps): ReactElement {
             <>
               <CountLine count={payload.count} t={t} />
               {staleBlock(t, stale)}
-              {props.useQuoteBatch === undefined
-                ? (
-                  <LimitUpTable
-                    rows={rows}
-                    t={t}
-                    openInstrument={props.openInstrument}
-                  />
-                )
-                : (
-                  <LimitUpWithQuotes
-                    rows={rows}
-                    t={t}
-                    active={props.active}
-                    useQuoteBatch={props.useQuoteBatch}
-                    openInstrument={props.openInstrument}
-                  />
-                )}
+              <LimitUpWithQuotes
+                rows={rows}
+                t={t}
+                active={props.active}
+                useQuoteBatch={useQuoteBatch}
+                openInstrument={props.openInstrument}
+              />
             </>
           );
         }}

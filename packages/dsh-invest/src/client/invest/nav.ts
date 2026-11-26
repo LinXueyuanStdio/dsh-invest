@@ -27,6 +27,7 @@ import type { PageSeat } from '../../shared/pages.ts';
 import { describeError } from '../../shared/errors.ts';
 import { createRegistry } from '../../shared/registry.ts';
 import type { Translate } from '../i18n.ts';
+import type { RenderSlot } from '../types.ts';
 
 /** 一个一级页面在渲染时拿到的环境。页面组件是零全局假设的。 */
 export interface InvestNavPageProps {
@@ -38,6 +39,8 @@ export interface InvestNavPageProps {
   readonly sessionId?: string;
   /** 本页所属工作区的绝对路径（宿主没给时缺席）。 */
   readonly workspace?: string;
+  /** 宿主 renderSlot；页面里的卡片等子席位用它渲染。 */
+  readonly renderSlot?: RenderSlot;
   /**
    * 本页画在哪个席位：右侧栏 tab 还是左栏全局面板。
    *

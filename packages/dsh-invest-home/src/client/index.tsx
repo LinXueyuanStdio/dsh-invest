@@ -35,7 +35,6 @@ import type { InstrumentDetailFace, InvestDataApi, InvestNavPageProps } from 'ds
 import { createInvestHomeRegistry } from './account.ts';
 import {
   HOME_CARD_DETAILS_SLOT,
-  HOME_CARDS_SLOT,
   HOME_DISCOVER_SLOT,
   HOME_NAV_ID,
   HOME_SLOT_OWNER_ID,
@@ -138,6 +137,7 @@ function makeHomeNavPage(deps: {
       ...(props.locale === undefined ? {} : { locale: props.locale }),
       ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
       ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
+      ...(props.renderSlot === undefined ? {} : { renderSlot: props.renderSlot }),
       ...(deps.onRestartGuide === undefined ? {} : { onRestartGuide: deps.onRestartGuide }),
       ...(deps.report === undefined ? {} : { report: deps.report }),
     });
@@ -237,15 +237,16 @@ function makeDiscoverTabPage(deps: {
 }): (props: InvestHomeTabProps) => ReactElement {
   return function DiscoverTab(props: InvestHomeTabProps): ReactElement {
     return createElement(DiscoverShell, {
-      active: props.active,
-      slots: deps.slots,
-      ...(props.locale === undefined ? {} : { locale: props.locale }),
-      ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
-      ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
-      data: deps.data,
-      openInstrument: deps.openers.openInstrument,
-      openPage: deps.openers.openPage,
-      ...(deps.pages === undefined ? {} : { pages: deps.pages }),
+        active: props.active,
+        slots: deps.slots,
+        ...(props.locale === undefined ? {} : { locale: props.locale }),
+        ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
+        ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
+        data: deps.data,
+        ...(props.renderSlot === undefined ? {} : { renderSlot: props.renderSlot }),
+        openInstrument: deps.openers.openInstrument,
+        openPage: deps.openers.openPage,
+        ...(deps.pages === undefined ? {} : { pages: deps.pages }),
     });
   };
 }
@@ -277,9 +278,6 @@ function declareHomeSlots(ctx: ClientCtx, slots: SlotsLike, warn: (message: stri
           name: OVERLAY_SLOT,
           id: HOME_SLOT_OWNER_ID,
           children: {
-            [HOME_TABS_SLOT]: { kind: 'list', scope: 'root' },
-            [HOME_DISCOVER_SLOT]: { kind: 'single', scope: 'root' },
-            [HOME_CARDS_SLOT]: { kind: 'list', scope: 'root' },
             [HOME_CARD_DETAILS_SLOT]: { kind: 'list', scope: 'root' },
           },
         }, () => null);
@@ -315,6 +313,9 @@ function registerDefaultDiscoverSurface(
         return slots.register({
           name: HOME_DISCOVER_SLOT,
           priority: DEFAULT_DISCOVER_SURFACE_PRIORITY,
+          children: {
+            'dsh-invest-home.cards': { kind: 'list', scope: 'root' },
+          },
         }, DiscoverContainer);
       } catch (error) {
         warn(`默认发现面注册被拒(发现 tab 只剩占位):${messageOf(error)}`);
@@ -355,6 +356,9 @@ function registerDiscoverTab(
           order: 20,
           priority: -1,
           label,
+          children: {
+            [HOME_DISCOVER_SLOT]: { kind: 'single', scope: 'root' },
+          },
         }, component);
         // 首页提名自己的发现 tab 作为初始落点;用户点过别的 tab 之后选择优先。
         disposeDefault = registry.setDefaultTab(DISCOVER_TAB_ID);
@@ -498,7 +502,12 @@ export function apply(ctx: ClientCtx): void {
       : undefined;
     const component = data === undefined
       ? UnavailableDiscoverTab
-      : makeDiscoverTabPage({ slots, data, openers, ...(pages === undefined ? {} : { pages }) });
+      : makeDiscoverTabPage({
+          slots,
+          data,
+          openers,
+          ...(pages === undefined ? {} : { pages }),
+        });
     let disposeHomeCardPage = (): void => { /* 没有页面栈时无事可撤 */ };
     if (data !== undefined && pages !== undefined) {
       try {

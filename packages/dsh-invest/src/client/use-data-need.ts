@@ -1,0 +1,228 @@
+/**
+ * React 包装：把 `Need` 挂到页面级 `NeedBus`，用 `useSyncExternalStore` 取切片。
+ *
+ * @module dsh-invest/client/use-data-need
+ */
+
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import type {} from '@deepseek-ai/dsh-client-ui-slots';
+import type { WatchlistQuote } from '../shared/watchlist.ts';
+import type { NeedFrameMeta } from './mux/needs.ts';
+import {
+  needBus,
+  needKeyOf,
+  type Need,
+  type NeedOptions,
+  type NeedState,
+  type NeedStore,
+  type QuoteBatchValue,
+} from './mux/needs.ts';
+
+const noop = (): void => {};
+const noopSubscribe = (): (() => void) => noop;
+
+const EMPTY_QUOTE_MAP: ReadonlyMap<string, WatchlistQuote> = new Map();
+
+const LOADING: NeedState<never> = { status: 'loading', retry: noop };
+
+function getSnapshotOf<T>(store: NeedStore<T> | undefined): NeedState<T> {
+  return store?.getSnapshot() ?? (LOADING as NeedState<T>);
+}
+
+function subscribeOf<T>(store: NeedStore<T> | undefined): (listener: () => void) => () => void {
+  return store?.subscribe ?? noopSubscribe;
+}
+
+/**
+ * 声明一条 need。同页多个组件用同一个语义 need 时只发一条 wire 订阅。
+ * @param need - 语义 need；`undefined` 表示这次不要数据。
+ * @param options - 挂载开关与 quotes 节奏。
+ * @returns 该 need 的视图。
+ */
+export function useDataNeed<T>(need: Need | undefined, options: NeedOptions = {}): NeedState<T> {
+  const bus = needBus();
+  const key = need === undefined ? 'none' : needKeyOf(need, options);
+  const store = useMemo(
+    () => (need === undefined ? undefined : bus.createStore<T>(need, options)),
+    [bus, key],
+  );
+  useEffect(() => {
+    if (store === undefined) return undefined;
+    if (options.enabled === false || options.active === false) return undefined;
+    store.attach();
+    return () => { store.detach(); };
+  }, [store, options.enabled, options.active]);
+  return useSyncExternalStore(
+    subscribeOf(store),
+    () => getSnapshotOf(store),
+    () => getSnapshotOf(store),
+  );
+}
+
+/** 单只标的的最新价。 */
+export function usePrice(
+  instrument: string | undefined,
+  options: NeedOptions = {},
+): NeedState<WatchlistQuote> {
+  const need = useMemo<Need | undefined>(
+    () => (instrument === undefined || instrument === '' ? undefined : { kind: 'price', instrument }),
+    [instrument],
+  );
+  return useDataNeed<WatchlistQuote>(need, options);
+}
+
+/** 一条 journal need 的视图；每帧通过 `onEvent` 交付，不在状态里覆盖历史。 */
+export interface JournalState {
+  readonly status: 'loading' | 'ready' | 'empty' | 'error';
+  readonly stale: boolean;
+  readonly code?: string;
+  readonly message?: string;
+  retry(): void;
+}
+
+/**
+ * 订阅 journal 型 need（session-view / session-journal）。
+ * @param need - 语义 need。
+ * @param onEvent - 每帧回调；回调身份变化不影响订阅。
+ * @param options - 挂载开关。
+ * @returns 连接状态；帧走 `onEvent`。
+ */
+export function useDataJournal<T>(
+  need: Need | undefined,
+  onEvent: (payload: T, meta?: NeedFrameMeta) => void,
+  options: NeedOptions = {},
+): JournalState {
+  const callback = useRef(onEvent);
+  callback.current = onEvent;
+  const onFrame = useMemo(
+    () => (payload: unknown, meta?: NeedFrameMeta) => { callback.current(payload as T, meta); },
+    [],
+  );
+  const state = useDataNeed<unknown>(need, { ...options, onFrame });
+  return {
+    status: state.status,
+    stale: state.status === 'ready' ? state.stale : false,
+    ...(state.status === 'error' ? { code: state.code, message: state.message } : {}),
+    retry: state.retry,
+  };
+}
+
+/** 一批标的的最新价；同一页面的不同批量会按 refreshSec/global 取并集。 */
+export interface QuoteBatchState {
+  readonly status: 'loading' | 'ready' | 'empty' | 'error';
+  readonly byId: ReadonlyMap<string, WatchlistQuote>;
+  readonly missing: ReadonlySet<string>;
+  readonly stale: boolean;
+  readonly code?: string;
+  readonly message?: string;
+  retry(): void;
+}
+
+function quoteBatchStateOf(
+  state: NeedState<QuoteBatchValue>,
+  ids: readonly string[],
+): QuoteBatchState {
+  if (state.status === 'ready') {
+    return {
+      status: 'ready',
+      byId: state.value.byId,
+      missing: state.value.missing,
+      stale: state.stale,
+      retry: state.retry,
+    };
+  }
+  if (state.status === 'empty') {
+    return {
+      status: 'empty',
+      byId: EMPTY_QUOTE_MAP,
+      missing: new Set(ids),
+      stale: false,
+      retry: state.retry,
+    };
+  }
+  if (state.status === 'error') {
+    return {
+      status: 'error',
+      byId: EMPTY_QUOTE_MAP,
+      missing: new Set(ids),
+      stale: false,
+      code: state.code,
+      message: state.message,
+      retry: state.retry,
+    };
+  }
+  return {
+    status: 'loading',
+    byId: EMPTY_QUOTE_MAP,
+    missing: new Set(ids),
+    stale: false,
+    retry: state.retry,
+  };
+}
+
+/**
+ * 订阅一批最新价。
+ * @param ids - 标的 id；内容相同即同一份身份。
+ * @param options - 刷新下限与作用域。
+ * @returns 按 id 的批量视图。
+ */
+export function useQuoteBatch(
+  ids: readonly string[],
+  options: NeedOptions = {},
+): QuoteBatchState {
+  const idsKey = useMemo(() => [...new Set(ids)].sort().join('\u0000'), [ids]);
+  const sorted = useMemo(
+    () => (idsKey === '' ? [] : idsKey.split('\u0000')),
+    [idsKey],
+  );
+  const need = useMemo<Need>(
+    () => ({
+      kind: 'quote-batch',
+      ids: sorted,
+      refreshSec: options.refreshSec,
+      global: options.global,
+    }),
+    [sorted, options.refreshSec, options.global],
+  );
+  const state = useDataNeed<QuoteBatchValue>(need, {
+    ...options,
+    enabled: sorted.length > 0 && options.enabled !== false,
+  });
+  return useMemo(
+    () => (sorted.length === 0
+      ? { status: 'empty', byId: EMPTY_QUOTE_MAP, missing: new Set<string>(), stale: false, retry: noop }
+      : quoteBatchStateOf(state, sorted)),
+    [state, sorted],
+  );
+}
+
+/** hook 的公开 callable 类型；调用点只 import type，不写 `typeof`。 */
+export interface UseDataNeed {
+  <T>(need: Need | undefined, options?: NeedOptions): NeedState<T>;
+}
+
+export interface UsePrice {
+  (instrument: string | undefined, options?: NeedOptions): NeedState<WatchlistQuote>;
+}
+
+export interface UseDataJournal {
+  <T>(
+    need: Need | undefined,
+    onEvent: (payload: T, meta?: NeedFrameMeta) => void,
+    options?: NeedOptions,
+  ): JournalState;
+}
+
+export interface UseQuoteBatch {
+  (ids: readonly string[], options?: NeedOptions): QuoteBatchState;
+}
+
+
+declare module '@deepseek-ai/dsh-client-ui-slots' {
+  interface GlobalStandardProps {
+    useDataNeed: UseDataNeed;
+    usePrice: UsePrice;
+    useQuoteBatch: UseQuoteBatch;
+    useDataJournal: UseDataJournal;
+  }
+}

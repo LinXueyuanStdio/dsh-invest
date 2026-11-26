@@ -9,6 +9,8 @@
  */
 
 /** 一个 tab 面板的 props。 */
+import type { RenderSlot } from 'dsh-invest/client/service';
+
 export interface InvestHomeTabProps {
   /** 当前语言 id(本地化日期/数字时用,不要读 navigator)。 */
   readonly locale?: string;
@@ -25,6 +27,8 @@ export interface InvestHomeTabProps {
   readonly sessionId?: string;
   /** 本页所属工作区的绝对路径(宿主没给时缺席)。 */
   readonly workspace?: string;
+  /** 宿主 renderSlot；卡片槽由宿主 renderer 注入 standard props。 */
+  readonly renderSlot?: RenderSlot;
   /**
    * 首页搜索框里的当前词。
    *

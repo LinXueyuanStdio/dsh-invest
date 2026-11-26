@@ -7,17 +7,25 @@
 
 ### Added
 
+- **订阅 hook 改由宿主 ui-slots standard props 注入**：`useDataNeed` / `usePrice` /
+  `useQuoteBatch` / `useDataJournal` 不再挂在 `ctx.invest` 上；核心在
+  `ctx.slots.provideRoot` 注入 `GlobalStandardProps`，Body 声明
+  `dsh-invest-home.tabs` 子席位，home 通过 `renderSlot` 渲染 tab / 发现面 / 卡片，
+  卡片组件从 props 解构 hook。依赖新增 `@deepseek-ai/dsh-client-ui-slots` peer/dev。
+
 - **detail/quotes 端口切 dataset，涨停卡复用页面级 quotes**：`createMuxDetailPort`
   的 news/announcements/profile 走 `dsh-invest:detail-*`，depth 走 market
   `orderbook`；`createMuxQuotesPort` 走 `dsh-invest:quotes`，旧宿主才回退
   `detail`/`quotes` kind。`DatasetProvider.minIntervalOf` 让 quotes 按
-  `refreshSec` 取地板（5s 不变，30s 不在 5s 轮询）。东财涨停卡用
-  `useQuoteBatch` 覆盖行内价格；与热门股票卡同股时只发一条报价订阅。
+  `refreshSec` 取地板（5s 不变，30s 不在 5s 轮询）。首页把核心 `useQuoteBatch`
+  包成 `QuoteBatch` 组件槽，东财热门/涨停卡只渲染槽；与热门股票卡同股时只发一条
+  报价订阅。
 - **资讯流帧不再覆盖已加载页**：detail-news 的 60s 流帧按 id 合并回已加载的更多页，
   保留当前游标与列表长度。
 
-- **东财热门股票接入页面级 quotes（P0）**：首页把 `ctx.invest.useQuoteBatch` 传到卡片，
-  卡片用它覆盖行内价格/涨跌；同页其它卡要同一只票时由 NeedBus 合并。
+- **东财热门股票接入页面级 quotes（P0）**：首页把 `ctx.invest.useQuoteBatch` 包成
+  `QuoteBatch` 组件槽，卡片在槽内拿报价覆盖行内价格/涨跌；同页其它卡要同一只票时由
+  NeedBus 合并。
 - **detail.depth 从 provider 退场（P1b 收口）**：Tencent/Eastmoney/Longbridge/
   Infoway 的 detail 切面不再声明 depth，盘口由 market `orderbook` 提供；执行会话
   首屏也改读 orderbook。详情 action / mux `detail` kind 已拒绝 `depth`。

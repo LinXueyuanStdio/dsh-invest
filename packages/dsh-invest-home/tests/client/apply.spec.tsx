@@ -140,16 +140,17 @@ describe('席位与导航页', () => {
     expect(HOME_TABS_SLOT).toBe('dsh-invest-home.tabs');
   });
 
-  it('声明首页的四个子席位:tablist、发现面、卡片、卡片详情', () => {
+  it('overlay 只声明卡片详情；tabs/discover/cards 归各自 owner', () => {
     const host = makeHost();
     apply(host.ctx as never);
     const owner = host.registrations.find((entry) => entry.spec['id'] === HOME_SLOT_OWNER_ID);
     expect(owner).toBeDefined();
     expect(owner?.spec['name']).toBe(OVERLAY_SLOT);
     const children = owner?.spec['children'] as Record<string, { kind: string; scope: string }>;
-    expect(children[HOME_TABS_SLOT]).toEqual({ kind: 'list', scope: 'root' });
-    expect(children[HOME_DISCOVER_SLOT]).toEqual({ kind: 'single', scope: 'root' });
-    expect(children[HOME_CARDS_SLOT]).toEqual({ kind: 'list', scope: 'root' });
+    expect(children[HOME_TABS_SLOT]).toBeUndefined();
+    expect(children[HOME_DISCOVER_SLOT]).toBeUndefined();
+    // 卡片槽由核心 Body 声明，home 只注册条目并消费 renderSlot。
+    expect(children[HOME_CARDS_SLOT]).toBeUndefined();
     expect(children[HOME_CARD_DETAILS_SLOT]).toEqual({ kind: 'list', scope: 'root' });
     // 条目本身什么都不画。
     expect((owner?.component as () => unknown)()).toBeNull();

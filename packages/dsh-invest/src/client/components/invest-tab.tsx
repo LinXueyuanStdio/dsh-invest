@@ -32,6 +32,7 @@ import { NAMESPACE } from '../constants.ts';
 import type { LocaleId } from '../../shared/locale.ts';
 import type { Translate } from '../i18n.ts';
 import type { InvestNavPageProps } from '../invest/nav.ts';
+import type { RenderSlot } from '../types.ts';
 import type { LocaleSource } from '../locale-source.ts';
 import { rememberSessionWorkspace, setRequestWorkspace, setSessionId, workspaceOfSession } from '../session.ts';
 import { reportToHost } from '../diagnostics.ts';
@@ -60,6 +61,8 @@ import { OnboardingHost } from '../onboarding-host.tsx';
  * 列表)。全缺也能渲染 —— 只是请求不带会话头,Host 会回退到环境变量/cwd。
  */
 export interface InvestTabProps extends TabSessionProps {
+  /** 宿主 renderSlot（Body 声明了 cards 子席位时才有）。 */
+  readonly renderSlot?: RenderSlot;
   /** 语言面持有者(语言服务可能晚到)。 */
   localeSource: LocaleSource;
   /**
@@ -165,6 +168,7 @@ export function InvestTab({
   sessionId,
   useSession,
   useSessions,
+  renderSlot,
   surface = 'tab',
 }: InvestTabProps): ReactElement {
   const seat: PageSeat = surface === 'panel' ? 'main' : 'tab';
@@ -262,6 +266,7 @@ export function InvestTab({
                 locale={kit.locale}
                 seat={seat}
                 {...(pages === undefined ? {} : { pages })}
+                {...(renderSlot === undefined ? {} : { renderSlot })}
                 onNarrowChange={handleNarrow}
                 {...globalPanel ? { navigate: (path: string) => { shell.setPath(path); } } : {}}
               />
@@ -299,6 +304,7 @@ interface ShellBodyProps {
   navigate?: (path: string) => void;
   /** 工作台翻到窄档时回报；引导据此走页面栈整页。 */
   onNarrowChange?: (narrow: boolean) => void;
+  readonly renderSlot?: RenderSlot;
 }
 
 /** 没有页面栈时的稳定空快照（useSyncExternalStore 要求同一引用）。 */
@@ -312,7 +318,7 @@ const EMPTY_STACK: readonly never[] = [];
  * @param props - 壳与翻译函数。
  * @returns 当前页面(或占位)。
  */
-function ShellBody({ shell, t, locale, seat, pages, sessionId, workspace, navigate, onNarrowChange }: ShellBodyProps): ReactElement {
+function ShellBody({ shell, t, locale, seat, pages, sessionId, workspace, navigate, onNarrowChange, renderSlot }: ShellBodyProps): ReactElement {
   const snapshot = useSyncExternalStore(shell.subscribe, shell.getSnapshot, shell.getSnapshot);
   const pagesSubscribe = useCallback((listener: () => void) => pages?.subscribe(listener) ?? (() => {}), [pages]);
   const pagesStack = useCallback(() => pages?.stack() ?? EMPTY_STACK, [pages]);
@@ -368,8 +374,9 @@ function ShellBody({ shell, t, locale, seat, pages, sessionId, workspace, naviga
           seat,
           ...(sessionId === undefined ? {} : { sessionId }),
           ...(workspace === undefined ? {} : { workspace }),
+          ...(renderSlot === undefined ? {} : { renderSlot }),
         }),
-    [page, snapshot.path, t, locale, seat, sessionId, workspace],
+    [page, snapshot.path, t, locale, seat, sessionId, workspace, renderSlot],
   );
   const onSelect = useCallback((id: string) => {
     // 点导航条才算用户行为:页面内的程序化跳转不经过这里。
