@@ -193,6 +193,7 @@ import { adaptTradingExecutorLog } from './host/trading/executor-adapter-log.ts'
 import { createExecutorSessionHostLog, type ExecutorSessionHostLog } from './host/trading/executor-session-host-log.ts';
 import { scheduleOfHeaderLog } from './host/trading/executor-session-header-log.ts';
 import { createExecutorSessionMarketLog, type ExecutorSessionMarketLog } from './host/trading/executor-session-market-log.ts';
+import { reconcileLogSession } from './host/trading/executor-session-reconcile-log.ts';
 import { paperTradingAccountOfLog } from './host/trading/executor-session-paper-account-log.ts';
 import { createExecutorSessionServiceLogFacade } from './host/trading/executor-session-service-log-facade.ts';
 import { shouldWakeOnSubmit } from './host/trading/executor-session-contract.ts';
@@ -3912,6 +3913,13 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       host,
       decideApproval: (executorSessionId, actionId, outcome) => broker.decide(executorSessionId, actionId, outcome),
       setApprovalPolicy: (executorSessionId, actionId, policy) => broker.setPolicy(executorSessionId, actionId, policy),
+      reconcile: async (executorSessionId) => {
+        const handle = await host.open(executorSessionId);
+        if (handle === undefined) return { checked: 0, drift: 0, resolved: 0, failed: 0 };
+        const compose = host.composeOf(executorSessionId);
+        if (compose === undefined) return { checked: 0, drift: 0, resolved: 0, failed: 0 };
+        return reconcileLogSession({ handle, append: (event) => compose.append(event), openTrading: openTradingExecution, now: () => Date.now() });
+      },
     });
     serviceRef = service;
     const reconcileTimer = setInterval(() => {
