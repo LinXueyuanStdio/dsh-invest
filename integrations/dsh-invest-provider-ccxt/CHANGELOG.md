@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **ticker 补开高低与昨收**：`watchTicker` 的 `open/high/low/previousClose` 原样带进
+  `StreamTicker`；字段缺失仍不补 0。
 - **breaking:venue id 全部加上 ccxt 命名空间**。本包注册的每个 venue 现在都是
   `ccxt.<上游交易所 id>`(`ccxt.coinbase` / `ccxt.okx` / `ccxt.polymarket` …),执行器 id
   随之变成 `live:<venue>:<market>`。上游 id 只留在 provider 内部(加载 ccxt、拼请求、

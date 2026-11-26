@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`sina.futures` 的 ticker 补开高低与昨收**：内盘商品与中金所股指按各自列序取
+  `open/high/low/prevClose`；外盘只补 `prevClose`（开高低列序不可靠）。
 - 新增 `sina.futures` venue（只有 `history`）：期货与贵金属的日线。中金所/国内商品走
   `InnerFuturesNewService.getDailyKLine`，外盘走 `GlobalFuturesService.getGlobalFuturesDailyKLine`；
   周/月由日线聚合（桶起点、首开末收、极值、量求和）。映射表在 `src/shared/futures.ts`，
