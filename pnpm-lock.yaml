@@ -1074,6 +1074,9 @@ importers:
       '@luxalgo/vela':
         specifier: ^0.10.8
         version: 0.10.8
+      '@luxalgo/vela-ui':
+        specifier: ^0.4.2
+        version: 0.4.2
       codemirror:
         specifier: ^6.0.2
         version: 6.0.2
