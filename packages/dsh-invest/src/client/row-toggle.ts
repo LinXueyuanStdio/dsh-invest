@@ -28,17 +28,18 @@ interface PluginManagerFace {
   setPluginEnabled(id: string, enabled: boolean): Promise<unknown>;
 }
 
-/** 从 `remote` 服务里取插件管理面；形状不对就当没有。 */
-function faceOf(remote: unknown): PluginManagerFace | undefined {
-  if (typeof remote !== 'object' || remote === null) return undefined;
-  const manager = (remote as { pluginManager?: unknown }).pluginManager;
+/** 形状对不上就当没有插件管理面。 */
+function faceOf(manager: unknown): PluginManagerFace | undefined {
   if (typeof manager !== 'object' || manager === null) return undefined;
   const set = (manager as { setPluginEnabled?: unknown }).setPluginEnabled;
   return typeof set === 'function' ? manager as PluginManagerFace : undefined;
 }
 
 /**
- * 造一个开关席位；`remote` 是晚到的，所以动态注入。
+ * 造一个开关席位；`remote.pluginManager` 是晚到的，所以动态注入。
+ *
+ * 注入名必须是**点名的子服务**：`remote` 底下每一项都是独立服务，只注入 `remote`
+ * 再读 `remote.pluginManager` 会被 Cordis 拒绝（cannot get property … without inject）。
  * @param ctx - 客户端 context。
  * @param warn - 诊断出口。
  * @returns 开关面。
@@ -50,8 +51,8 @@ export function createRowToggleSeat(ctx: ClientCtx, warn: (message: string) => v
     for (const listener of [...listeners]) listener();
   };
   if (typeof ctx.inject === 'function') {
-    ctx.inject(['remote'], (injected) => {
-      face = faceOf(injected.get('remote'));
+    ctx.inject(['remote.pluginManager'], (injected) => {
+      face = faceOf(injected.get('remote.pluginManager'));
       publish();
       return () => {
         face = undefined;
