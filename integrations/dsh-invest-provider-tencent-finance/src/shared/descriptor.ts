@@ -34,6 +34,15 @@ export const DAILY_BASE_URL = 'https://ifzq.gtimg.cn';
 export const DAILY_FALLBACK_URL = 'https://web.ifzq.gtimg.cn';
 
 /**
+ * 第三台:K 线的网页代理网关。
+ *
+ * 门面(WAF)会把两台 `ifzq` 主机同时挡成 501(2026-11-26 起实测如此),而网关
+ * 同路径同样报文,只是前缀不同(`/ifzqgtimg`)。排行目录本来就走这台主机,
+ * 所以它不是新引入的依赖。
+ */
+export const KLINE_GATEWAY_URL = 'https://proxy.finance.qq.com/ifzqgtimg';
+
+/**
  * 分钟 K 线(`mkline`)的首选 origin。
  *
  * `web.ifzq.gtimg.cn` 的 `mkline` 会 301 到 `web3.ifzq.gtimg.cn`,而后者在当前

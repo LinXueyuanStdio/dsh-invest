@@ -11,10 +11,10 @@
  * @module dsh-invest-provider-tencent-finance/host/kline-hosts
  */
 
-import { DAILY_BASE_URL, DAILY_FALLBACK_URL } from '../shared/descriptor.ts';
+import { DAILY_BASE_URL, DAILY_FALLBACK_URL, KLINE_GATEWAY_URL } from '../shared/descriptor.ts';
 
-/** 两个生产主机;其它(测试/镜像)不参与回退。 */
-const PRODUCTION_HOSTS: readonly string[] = [DAILY_BASE_URL, DAILY_FALLBACK_URL];
+/** 生产主机;其它(测试/镜像)不参与回退。第三台是网页代理网关。 */
+const PRODUCTION_HOSTS: readonly string[] = [DAILY_BASE_URL, DAILY_FALLBACK_URL, KLINE_GATEWAY_URL];
 
 /** 入口/WAF 挡住的响应码。 */
 const HOST_BLOCKED = new Set([403, 412, 501]);
@@ -37,19 +37,18 @@ export function resetKlineHostsForTests(): void {
 }
 
 /**
- * 这组候选主机:记住的那台在前,另一台兜底。自定义 base 只有一个。
+ * 这组候选主机:记住的那台在前,其余按声明顺序兜底。自定义 base 只有一个。
  * @param base - 调用方声明的首选 origin。
  * @param family - 端点族(`daily` / `minute`),各自记偏好。
  * @returns 依次尝试的主机。
  */
 function candidatesOf(base: string, family: string): readonly string[] {
   if (!PRODUCTION_HOSTS.includes(base)) return [base];
-  const other = PRODUCTION_HOSTS.find((host) => host !== base)!;
+  const rest = PRODUCTION_HOSTS.filter((host) => host !== base);
   const remembered = preferred.get(family);
-  if (remembered === base || remembered === other) {
-    return [remembered, remembered === base ? other : base];
-  }
-  return [base, other];
+  return remembered === undefined || remembered === base
+    ? [base, ...rest]
+    : [remembered, base, ...rest.filter((host) => host !== remembered)];
 }
 
 /**
