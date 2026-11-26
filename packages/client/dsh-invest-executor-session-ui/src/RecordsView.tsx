@@ -169,12 +169,23 @@ function recordTitleOf(t: Translate, row: OrderView | FillView): string {
   return parts.join(' · ');
 }
 
+const ORDER_TYPE_KEYS: Readonly<Record<string, string>> = {
+  market: 'market',
+  limit: 'limit',
+  'stop-limit': 'stopLimit',
+  'stop-market': 'stopMarket',
+  'take-profit-limit': 'takeProfitLimit',
+  'take-profit-market': 'takeProfitMarket',
+  'trailing-stop': 'trailingStop',
+};
+
 function rowDetailOf(t: Translate, row: OrderView | FillView, view: ExecutorSessionView): string {
   const executor = view.executors.find((entry) => entry.executorId === row.executorId);
   const executorText = executor === undefined ? row.executorId : executorLabel(t, executor);
   if ('clientOrderId' in row) {
     const parts = [row.clientOrderId, executorText, row.accountId, modeLabel(t, row.mode), timeText(t, row.time)];
-    if (row.orderType === 'market' || row.orderType === 'limit') parts.push(t(`executor.records.orderType.${row.orderType}`));
+    const orderTypeKey = row.orderType === undefined ? undefined : ORDER_TYPE_KEYS[row.orderType];
+    if (orderTypeKey !== undefined) parts.push(t(`executor.records.orderType.${orderTypeKey}`));
     if (row.reduceOnly === true) parts.push(t('executor.records.reduceOnly'));
     if (row.leverage !== undefined) parts.push(t('executor.records.leverage', { value: row.leverage }));
     if (row.filledQty !== undefined && row.filledQty !== '' && row.filledQty !== '0') {

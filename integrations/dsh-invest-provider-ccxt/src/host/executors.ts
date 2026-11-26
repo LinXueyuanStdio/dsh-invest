@@ -121,6 +121,19 @@ function isAuthError(error: unknown): boolean {
   return /api.?key|signature|unauthori[sz]ed|authentication|permission|invalid key|401|403/i.test(message);
 }
 
+const LIMIT_LIKE = new Set(['limit', 'stop-limit', 'take-profit-limit']);
+
+function entryTypeOf(intent: OrderIntent): string {
+  if (intent.trailingStop !== undefined) return 'trailing-stop';
+  const trigger = Number.isFinite(intent.stopPrice) && (intent.stopPrice ?? 0) > 0;
+  if (intent.type === 'market') {
+    if (!trigger) return 'market';
+    return intent.stopKind === 'take-profit' ? 'take-profit-market' : 'stop-market';
+  }
+  if (!trigger) return 'limit';
+  return intent.stopKind === 'take-profit' ? 'take-profit-limit' : 'stop-limit';
+}
+
 /**
  * 造一个执行器。
  * @param options - 能力、市场、作用域与加载器。
@@ -193,12 +206,25 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
       en: `${info.id} ${derivative ? 'perpetual' : 'spot'} (${mode === 'testnet' ? 'sandbox' : 'live'})`,
     },
     orderTypes: ['limit', 'market'],
+    orderEntryTypes: [
+      'limit', 'market',
+      ...(info.has.createStopLimitOrder ? ['stop-limit'] as const : []),
+      ...(info.has.createStopMarketOrder ? ['stop-market'] as const : []),
+      ...(info.has.createTakeProfitOrder ? ['take-profit-limit', 'take-profit-market'] as const : []),
+      ...(info.has.createTrailingPercentOrder ? ['trailing-stop'] as const : []),
+    ] as const,
+    timeInForces: ['GTC', 'IOC', 'FOK'],
+    postOnly: info.has.createPostOnlyOrder,
     credentialFields: credentialFieldsOf(info, mode),
 
     async place(intent: OrderIntent, account: TradingAccount): Promise<unknown> {
       const credentials = await credentialsChecked(account);
       const exchange = await exchangeOf(account, credentials);
-      if (typeof exchange.createOrder !== 'function') throw executionError('not-covered', `ccxt: ${info.id} 不支持 createOrder`);
+      if (typeof exchange.createOrder !== 'function' || !info.has.createOrder) throw executionError('not-covered', `ccxt: ${info.id} 不支持 createOrder`);
+      const entryType = entryTypeOf(intent);
+      const supported = (this as unknown as { orderEntryTypes?: readonly string[] }).orderEntryTypes ?? ['limit', 'market'];
+      if (!supported.includes(entryType)) throw executionError('not-covered', `ccxt: ${info.id} 不支持 ${entryType}`);
+      if (intent.postOnly === true && !info.has.createPostOnlyOrder) throw executionError('not-covered', `ccxt: ${info.id} 不支持 post-only`);
       const symbol = symbolOf(intent.instrumentId);
       if (derivative && intent.leverage !== undefined && typeof exchange.setLeverage === 'function') {
         // 杠杆设置失败不该挡住下单:交易所可能沿用账户当前档位。
@@ -214,12 +240,18 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
           : intent.limitPrice)
         : undefined;
       const params: Record<string, unknown> = { clientOrderId: intent.clientOrderId };
-      if (intent.type === 'limit' && intent.stopPrice !== undefined && intent.stopPrice > 0) {
-        params['stopPrice'] = intent.stopPrice;
+      if (intent.stopPrice !== undefined && intent.stopPrice > 0) {
+        params[intent.stopKind === 'take-profit' ? 'takeProfitPrice' : 'stopLossPrice'] = intent.stopPrice;
       }
+      if (intent.trailingStop !== undefined) {
+        params['trailingPercent'] = intent.trailingStop.percent;
+        if (intent.trailingStop.activationPrice !== undefined) params['trailingTriggerPrice'] = intent.trailingStop.activationPrice;
+      }
+      if (intent.timeInForce !== undefined) params['timeInForce'] = intent.timeInForce;
+      if (intent.postOnly === true) params['postOnly'] = true;
       if (intent.reduceOnly === true) params['reduceOnly'] = true;
 
-      const raw = await exchange.createOrder(symbol, intent.type, intent.side, amount, price, params);
+      const raw = await exchange.createOrder(symbol, LIMIT_LIKE.has(entryType) ? 'limit' : 'market', intent.side, amount, price, params);
       const order = recordOf(raw);
       const filled = numberOf(order, 'filled') ?? 0;
       const total = numberOf(order, 'amount') ?? amount;
@@ -235,13 +267,19 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
         side: intent.side,
       } as const;
 
-      if (intent.type === 'limit' && filled < total && (status === 'open' || status === 'partial')) {
+      if ((LIMIT_LIKE.has(entryType) || entryType === 'trailing-stop' || entryType === 'stop-market' || entryType === 'take-profit-market')
+        && filled < total && (status === 'open' || status === 'partial')) {
         const resting: RestingOrder = {
           resting: true,
           ...common,
-          type: 'limit',
+          type: LIMIT_LIKE.has(entryType) ? 'limit' : 'market',
+          entryType: entryType as RestingOrder['entryType'],
           qty: intent.qty,
-          price: intent.limitPrice,
+          price: intent.type === 'limit' ? intent.limitPrice : (intent.stopPrice ?? intent.trailingStop?.activationPrice ?? intent.referencePrice),
+          ...(intent.stopPrice === undefined ? {} : { triggerPrice: intent.stopPrice }),
+          ...(intent.timeInForce === undefined ? {} : { timeInForce: intent.timeInForce }),
+          ...(intent.postOnly === true ? { postOnly: true } : {}),
+          ...(intent.trailingStop === undefined ? {} : { trailingStop: intent.trailingStop }),
           filledQty: filled,
           ...(filled > 0 ? { filledNotional: cost } : {}),
           ...(feeNotional === undefined ? {} : { feeNotional }),

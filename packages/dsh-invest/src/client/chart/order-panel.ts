@@ -194,6 +194,12 @@ const ERROR_TEXT: Record<string, readonly [string, string]> = {
   'reduce-only-no-position': ['没有可减的持仓。', 'There is no position to reduce.'],
   'order-unknown': ['订单状态未知,先对账。', 'The order state is unknown; reconcile first.'],
   'bad-args': ['请求参数不合法。', 'Invalid request arguments.'],
+  'market-not-allowed-live': ['实盘账户不接受普通市价单。', 'Live accounts do not accept plain market orders.'],
+  'market-not-supported': ['这个执行器不支持市价。', 'This executor does not support market orders.'],
+  'order-type-not-supported': ['这个执行器不支持该订单类型。', 'This executor does not support that order type.'],
+  'post-only-not-supported': ['这个执行器不支持只做 maker。', 'This executor does not support post-only.'],
+  'post-only-requires-limit': ['只做 maker 只适用于普通限价单。', 'Post-only only applies to plain limit orders.'],
+  'tif-not-supported': ['这个执行器不支持该生效时间。', 'This executor does not support that time in force.'],
 };
 
 /**
@@ -361,9 +367,13 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
    * 「平多」是卖出，「平空」是买入，与交易所的 reduceOnly 语义一致。
    */
   let intent: 'open' | 'close' = 'open';
-  let orderType: 'limit' | 'market' = 'limit';
+  let orderType = 'limit';
   let executors: readonly ExecutorInfo[] = [];
   let price = '';
+  let triggerPrice = '';
+  let trailingPercent = '';
+  let timeInForce: 'GTC' | 'IOC' | 'FOK' = 'GTC';
+  let postOnly = false;
   let amount = '';
   let amountUnit: 'base' | 'quote' = 'base';
   /** 用户手动切过单位后，账户刷新不再改它。 */
@@ -563,6 +573,42 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   priceRow.append(priceCard, lastButton);
   priceField.append(priceLabel, priceRow);
 
+  const triggerField = el('div', 'dsh-invest-order-field dsh-invest-order-price-field');
+  const triggerLabel = el('span', 'dsh-invest-order-field-label', text('触发价', 'Trigger price'));
+  const triggerInput = el('input', 'dsh-invest-order-price-input');
+  triggerInput.type = 'text';
+  triggerInput.inputMode = 'decimal';
+  triggerInput.dataset['testid'] = 'order-panel-trigger';
+  triggerInput.setAttribute('aria-label', text('触发价', 'Trigger price'));
+  triggerInput.placeholder = '0';
+  triggerInput.addEventListener('input', () => {
+    triggerPrice = triggerInput.value;
+    confirmingSide = undefined;
+    error = undefined;
+    paintComputed();
+  });
+  const triggerCard = el('div', 'dsh-invest-order-input-card dsh-invest-order-price-card');
+  triggerCard.append(triggerInput);
+  triggerField.append(triggerLabel, triggerCard);
+
+  const trailingField = el('div', 'dsh-invest-order-field dsh-invest-order-price-field');
+  const trailingLabel = el('span', 'dsh-invest-order-field-label', text('追踪比例', 'Trailing percent'));
+  const trailingInput = el('input', 'dsh-invest-order-price-input');
+  trailingInput.type = 'text';
+  trailingInput.inputMode = 'decimal';
+  trailingInput.dataset['testid'] = 'order-panel-trailing';
+  trailingInput.setAttribute('aria-label', text('追踪比例', 'Trailing percent'));
+  trailingInput.placeholder = '0-20';
+  trailingInput.addEventListener('input', () => {
+    trailingPercent = trailingInput.value;
+    confirmingSide = undefined;
+    error = undefined;
+    paintComputed();
+  });
+  const trailingCard = el('div', 'dsh-invest-order-input-card dsh-invest-order-price-card');
+  trailingCard.append(trailingInput, el('span', 'dsh-invest-order-card-unit', '%'));
+  trailingField.append(trailingLabel, trailingCard);
+
   const amountField = el('div', 'dsh-invest-order-field dsh-invest-order-amount-field');
   const qtyLabel = el('span', 'dsh-invest-order-field-label');
   const amountCard = el('div', 'dsh-invest-order-input-card dsh-invest-order-amount-card');
@@ -662,10 +708,20 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   tpSlPanel.append(tpField, slField, armProtection);
 
   const tifRow = el('div', 'dsh-invest-order-tif');
-  tifRow.append(
-    el('span', 'dsh-invest-order-tif-label', text('生效时间', 'Time in force')),
-    el('span', 'dsh-invest-order-tif-value', 'GTC'),
-  );
+  const tifLabel = el('span', 'dsh-invest-order-tif-label', text('生效时间', 'Time in force'));
+  const tifSelect = el('select', 'dsh-invest-order-tif-value');
+  tifSelect.dataset['testid'] = 'order-panel-tif';
+  for (const value of ['GTC', 'IOC', 'FOK'] as const) {
+    const option = el('option', '', value);
+    option.value = value;
+    tifSelect.append(option);
+  }
+  tifSelect.addEventListener('change', () => {
+    timeInForce = tifSelect.value as 'GTC' | 'IOC' | 'FOK';
+    confirmingSide = undefined;
+    paint();
+  });
+  tifRow.append(tifLabel, tifSelect);
 
   const optionsRow = button('', 'dsh-invest-order-option-row', () => { toggleOptions(); });
   optionsRow.type = 'button';
@@ -691,28 +747,49 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     paint();
   });
   reduceLabel.append(reduceInput, el('span', 'dsh-invest-order-option-check-label', text('只减仓', 'Reduce only')));
-  optionsPanel.append(reduceLabel);
+  const postOnlyLabel = el('label', 'dsh-invest-order-option-check');
+  const postOnlyInput = el('input', 'dsh-invest-order-option-checkbox');
+  postOnlyInput.type = 'checkbox';
+  postOnlyInput.dataset['testid'] = 'order-panel-post-only';
+  postOnlyInput.addEventListener('change', () => {
+    postOnly = postOnlyInput.checked;
+    confirmingSide = undefined;
+    paint();
+  });
+  postOnlyLabel.append(postOnlyInput, el('span', 'dsh-invest-order-option-check-label', text('只做 maker', 'Post-only')));
+  optionsPanel.append(reduceLabel, postOnlyLabel);
 
   const advancedMenu = el('div', 'dsh-invest-order-advanced-menu');
   advancedMenu.dataset['testid'] = 'order-panel-advanced-menu';
   advancedMenu.hidden = true;
   advancedMenu.setAttribute('role', 'menu');
-  for (const [zh, en] of [
-    ['止损限价', 'Stop-Limit'],
-    ['止损市价', 'Stop-Market'],
-    ['止盈限价', 'Take-Profit Limit'],
-    ['止盈市价', 'Take-Profit Market'],
-    ['阶梯', 'Trailing'],
+  const advancedItems = new Map<string, HTMLButtonElement>();
+  for (const [zh, en, type] of [
+    ['止损限价', 'Stop-Limit', 'stop-limit'],
+    ['止损市价', 'Stop-Market', 'stop-market'],
+    ['止盈限价', 'Take-Profit Limit', 'take-profit-limit'],
+    ['止盈市价', 'Take-Profit Market', 'take-profit-market'],
+    ['追踪止损', 'Trailing stop', 'trailing-stop'],
   ] as const) {
-    const item = button(text(zh, en), 'dsh-invest-order-advanced-item', () => {});
+    const item = button(text(zh, en), 'dsh-invest-order-advanced-item', () => {
+      orderType = type;
+      advancedMenu.hidden = true;
+      advancedType.setAttribute('aria-expanded', 'false');
+      confirmingSide = undefined;
+      error = undefined;
+      paint();
+    });
     item.disabled = true;
+    item.dataset['orderType'] = type;
     item.setAttribute('role', 'menuitem');
+    advancedItems.set(type, item);
     advancedMenu.append(item);
   }
-  advancedMenu.append(el('p', 'dsh-invest-order-advanced-note', text(
+  const advancedNote = el('p', 'dsh-invest-order-advanced-note', text(
     '当前执行器只支持限价与市价入场；保护单请在「止盈 / 止损」里挂。',
     'This executor only supports limit and market entries; arm protection under TP / SL.',
-  )));
+  ));
+  advancedMenu.append(advancedNote);
 
   const status = el('p', 'dsh-invest-order-status');
   status.dataset['testid'] = 'order-panel-status';
@@ -799,6 +876,8 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     available,
     accountNote,
     priceField,
+    triggerField,
+    trailingField,
     amountField,
     sliderRow,
     tpSlRow,
@@ -1111,8 +1190,24 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   }
 
   /** 下单/风控使用的价格:市价用最新价,限价用输入价。 */
+  function limitLikeType(type: string): boolean {
+    return type === 'limit' || type === 'stop-limit' || type === 'take-profit-limit';
+  }
+
+  function marketLikeType(type: string): boolean {
+    return type === 'market' || type === 'stop-market' || type === 'take-profit-market' || type === 'trailing-stop';
+  }
+
+  function conditionalType(type: string): boolean {
+    return type === 'stop-limit' || type === 'stop-market' || type === 'take-profit-limit' || type === 'take-profit-market';
+  }
+
+  function entryTypesOf(): readonly string[] {
+    return executorOf()?.orderEntryTypes ?? executorOf()?.orderTypes ?? ['limit'];
+  }
+
   function effectivePrice(): number {
-    return orderType === 'market' ? (lastPrice ?? Number.NaN) : Number(price);
+    return limitLikeType(orderType) ? Number(price) : (lastPrice ?? Number.NaN);
   }
 
   /** Vela 的 bar 缓存可能用 `60`,widget 上下文可能给 `1h`;两种都试。 */
@@ -1581,13 +1676,35 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
 
     priceLabel.textContent = text('委托价格', 'Order price');
     qtyLabel.textContent = text('数量', 'Quantity');
-    priceField.hidden = orderType === 'market';
-    priceCard.hidden = orderType === 'market';
-    tifRow.hidden = orderType === 'market';
+    const supportedEntries = entryTypesOf();
+    const selectedLimit = limitLikeType(orderType);
+    const selectedConditional = conditionalType(orderType);
+    priceField.hidden = !(selectedLimit || (marketLikeType(orderType) && orderType !== 'market'));
+    priceCard.hidden = priceField.hidden;
+    triggerField.hidden = !selectedConditional;
+    trailingField.hidden = orderType !== 'trailing-stop';
+    tifRow.hidden = !selectedLimit || (executorOf()?.timeInForces?.length ?? 1) <= 1;
+    tifSelect.disabled = disabled || !selectedLimit;
     limitType.dataset['active'] = String(orderType === 'limit');
     marketType.dataset['active'] = String(orderType === 'market');
+    advancedType.dataset['active'] = String(!selectedLimit && orderType !== 'market');
+    advancedType.textContent = !selectedLimit && orderType !== 'market'
+      ? text(
+        orderType === 'stop-limit' ? '止损限价' : orderType === 'stop-market' ? '止损市价' : orderType === 'take-profit-limit' ? '止盈限价' : orderType === 'take-profit-market' ? '止盈市价' : '追踪止损',
+        orderType === 'stop-limit' ? 'Stop-Limit' : orderType === 'stop-market' ? 'Stop-Market' : orderType === 'take-profit-limit' ? 'Take-Profit Limit' : orderType === 'take-profit-market' ? 'Take-Profit Market' : 'Trailing stop',
+      )
+      : text('条件委托', 'Conditional');
     marketType.disabled = disabled || !marketSupportedNow();
     limitType.disabled = disabled;
+    for (const [type, item] of advancedItems) item.disabled = disabled || !supportedEntries.includes(type);
+    const hasAdvanced = supportedEntries.some((entry) => entry !== 'limit' && entry !== 'market');
+    advancedNote.textContent = hasAdvanced
+      ? text('条件委托按执行器能力开放；保护单请在「止盈 / 止损」里挂。', 'Conditional types follow executor capability; arm protection under TP / SL.')
+      : text('当前执行器只支持限价与市价入场；保护单请在「止盈 / 止损」里挂。', 'This executor only supports limit and market entries; arm protection under TP / SL.');
+    postOnlyInput.disabled = disabled || orderType !== 'limit' || executorOf()?.postOnly !== true;
+    postOnlyInput.parentElement!.hidden = orderType !== 'limit' || executorOf()?.postOnly !== true;
+    postOnlyInput.checked = postOnly;
+    triggerInput.disabled = disabled || triggerField.hidden;
     tpSlRow.disabled = disabled || !protectiveEligible();
     tpSlRow.title = held <= 0
       ? text('先有持仓才能挂保护单。', 'Open a position first.')
@@ -1639,7 +1756,13 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     for (const percentButton of percentButtons) percentButton.disabled = disabled;
     lastButton.disabled = disabled || lastPrice === undefined;
 
-    const valid = priceValue > 0 && qtyValue > 0;
+    const referenceValue = marketLikeType(orderType) ? (lastPrice ?? Number.NaN) : Number(price);
+    const triggerValue = Number(triggerPrice);
+    const trailingValue = Number(trailingPercent);
+    const valid = (limitLikeType(orderType) ? priceValue > 0 : referenceValue > 0)
+      && qtyValue > 0
+      && (!conditionalType(orderType) || triggerValue > 0)
+      && (orderType !== 'trailing-stop' || (trailingValue > 0 && trailingValue <= 20));
     const invalidReduceOnly = reduceOnly && side === 'buy' && !perp;
     const actionsDisabled = api === undefined || account === undefined || busy
       || replayActive || pending !== undefined || !valid || invalidReduceOnly;
@@ -1965,9 +2088,23 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
         qty: qtyValue,
         ...(reduceOnly ? { reduceOnly: true } : {}),
       };
-      const order: PlaceOrderInput = orderType === 'market'
-        ? { ...common, type: 'market', referencePrice: priceValue }
-        : { ...common, type: 'limit', limitPrice: priceValue };
+      const entryType = orderType as PlaceOrderInput['type'];
+      const order: PlaceOrderInput = limitLikeType(orderType)
+        ? {
+          ...common,
+          type: entryType,
+          limitPrice: priceValue,
+          ...(conditionalType(orderType) ? { stopPrice: Number(triggerPrice) } : {}),
+          ...(timeInForce === 'GTC' ? {} : { timeInForce }),
+          ...(postOnly ? { postOnly: true } : {}),
+        }
+        : {
+          ...common,
+          type: entryType,
+          referencePrice: lastPrice ?? priceValue,
+          ...(conditionalType(orderType) ? { stopPrice: Number(triggerPrice) } : {}),
+          ...(orderType === 'trailing-stop' ? { trailingStop: { percent: Number(trailingPercent) } } : {}),
+        };
       const result = await api.placeOrder(order) as { approval?: PendingApproval; ok?: boolean; code?: string; message?: string; order?: unknown };
       if (result.approval !== undefined) {
         pending = { approval: result.approval, order };

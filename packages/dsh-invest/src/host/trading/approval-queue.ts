@@ -22,6 +22,11 @@ export interface ApprovalOrderBase {
   readonly qty: number;
   readonly clientOrderId?: string;
   readonly basis?: string;
+  readonly stopPrice?: number;
+  readonly stopKind?: 'stop' | 'take-profit';
+  readonly timeInForce?: 'GTC' | 'IOC' | 'FOK';
+  readonly postOnly?: boolean;
+  readonly trailingStop?: { readonly percent: number; readonly activationPrice?: number };
 }
 
 /** 审批队列保存的原始订单；旧快照没有 type，按限价读出。 */

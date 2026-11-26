@@ -1825,8 +1825,24 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         const executor = executors.get(current.executorId);
         return executor?.orderTypes ?? (['limit'] as const);
       }))];
+      const orderEntryTypes = [...new Set(sessionAccounts.flatMap((current) => {
+        const executor = executors.get(current.executorId);
+        const types = executor?.orderTypes ?? (['limit'] as const);
+        return executor?.orderEntryTypes ?? [
+          ...types,
+          ...(types.includes('limit') ? ['stop-limit', 'take-profit-limit'] as const : []),
+        ];
+      }))];
+      const timeInForces = [...new Set(sessionAccounts.flatMap((current) => {
+        const executor = executors.get(current.executorId);
+        return executor?.timeInForces ?? (['GTC'] as const);
+      }))];
+      const postOnly = sessionAccounts.length > 0 && sessionAccounts.every((current) => executors.get(current.executorId)?.postOnly === true);
       const boundExecutor = {
         orderTypes,
+        orderEntryTypes,
+        timeInForces,
+        ...(postOnly ? { postOnly: true } : {}),
         place: async (intent: OrderIntent, target: TradingAccount) => {
           const executor = executors.get(target.executorId);
           if (executor === undefined) throw new Error('executor-missing');
@@ -2440,8 +2456,24 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
               const executor = executors.get(current.executorId);
               return executor?.orderTypes ?? (['limit'] as const);
             }))];
+            const orderEntryTypes = [...new Set(sessionAccounts.flatMap((current) => {
+              const executor = executors.get(current.executorId);
+              const types = executor?.orderTypes ?? (['limit'] as const);
+              return executor?.orderEntryTypes ?? [
+                ...types,
+                ...(types.includes('limit') ? ['stop-limit', 'take-profit-limit'] as const : []),
+              ];
+            }))];
+            const timeInForces = [...new Set(sessionAccounts.flatMap((current) => {
+              const executor = executors.get(current.executorId);
+              return executor?.timeInForces ?? (['GTC'] as const);
+            }))];
+            const postOnly = sessionAccounts.length > 0 && sessionAccounts.every((current) => executors.get(current.executorId)?.postOnly === true);
             const bound = {
               orderTypes,
+              orderEntryTypes,
+              timeInForces,
+              ...(postOnly ? { postOnly: true } : {}),
               place: async (intent: OrderIntent, target: TradingAccount) => {
                 const executor = executors.get(target.executorId);
                 if (executor === undefined) throw new Error('executor-missing');

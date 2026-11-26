@@ -5,6 +5,7 @@ import {
   type RecoveryOrder,
 } from 'dsh-invest-executor';
 import type { RestoredInboxItem } from 'dsh-invest-executor';
+import { ORDER_ENTRY_TYPES, TIME_IN_FORCES } from '../../shared/trading/index.ts';
 import type { OrderIntent, OrderStatusView, RestingOrder, TradingAccount } from '../../shared/trading/index.ts';
 import type { TradingExecutor } from './executors.ts';
 
@@ -167,7 +168,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     status: OrderStatus,
     extra: {
       orderId?: string; venueOrderId?: string; qty?: number; price?: number; instrument?: string;
-      side?: 'buy' | 'sell'; orderType?: 'market' | 'limit'; reduceOnly?: boolean;
+      side?: 'buy' | 'sell'; orderType?: string; reduceOnly?: boolean;
       leverage?: number; filledQty?: number;
     } = {},
   ): Promise<void> | undefined {
@@ -269,16 +270,42 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     if (args === undefined) return badArgs('args must be an object', call.actionId);
     const instrument = args['instrument'];
     const side = args['side'];
-    const type = args['type'];
+    const type = typeof args['type'] === 'string' && (ORDER_ENTRY_TYPES as readonly string[]).includes(args['type'])
+      ? args['type'] as (typeof ORDER_ENTRY_TYPES)[number]
+      : undefined;
     const qty = positive(args['qty']);
     if (typeof instrument !== 'string' || instrument === '') return badArgs('instrument is required', call.actionId);
     if (side !== 'buy' && side !== 'sell') return badArgs('side must be buy or sell', call.actionId);
-    if (type !== 'market' && type !== 'limit') return badArgs('type must be market or limit', call.actionId);
+    if (type === undefined) return badArgs('type must be a supported order type', call.actionId);
     if (qty === undefined) return badArgs('qty must be a positive decimal', call.actionId);
     const price = positive(args['price']);
-    if (type === 'limit' && price === undefined) return badArgs('limit price must be positive', call.actionId);
+    const limitLike = type === 'limit' || type === 'stop-limit' || type === 'take-profit-limit';
+    const marketLike = type === 'market' || type === 'stop-market' || type === 'take-profit-market' || type === 'trailing-stop';
+    if (limitLike && price === undefined) return badArgs('limit price must be positive', call.actionId);
+    if (marketLike && positive(args['referencePrice']) === undefined && price === undefined) {
+      return badArgs('referencePrice must be positive', call.actionId);
+    }
     const stopPrice = args['stopPrice'] === undefined ? undefined : positive(args['stopPrice']);
     if (args['stopPrice'] !== undefined && stopPrice === undefined) return badArgs('stopPrice must be positive', call.actionId);
+    if ((type === 'stop-limit' || type === 'stop-market' || type === 'take-profit-limit' || type === 'take-profit-market') && stopPrice === undefined) {
+      return badArgs('stopPrice is required for conditional orders', call.actionId);
+    }
+    const timeInForce = args['timeInForce'] === undefined
+      ? undefined
+      : typeof args['timeInForce'] === 'string' && (TIME_IN_FORCES as readonly string[]).includes(args['timeInForce'])
+        ? args['timeInForce'] as (typeof TIME_IN_FORCES)[number]
+        : null;
+    if (timeInForce === null) return badArgs('timeInForce is invalid', call.actionId);
+    if (timeInForce !== undefined && !limitLike) return badArgs('timeInForce is only valid on limit orders', call.actionId);
+    if (args['postOnly'] !== undefined && typeof args['postOnly'] !== 'boolean') return badArgs('postOnly must be boolean', call.actionId);
+    if (args['postOnly'] === true && !limitLike) return badArgs('postOnly is only valid on limit orders', call.actionId);
+    const trailingRaw = args['trailingStop'];
+    const trailing = typeof trailingRaw === 'object' && trailingRaw !== null ? trailingRaw as Record<string, unknown> : undefined;
+    const trailingPercent = trailing === undefined ? undefined : positive(trailing['percent']);
+    if (type === 'trailing-stop' && (trailingPercent === undefined || trailingPercent > 20)) {
+      return badArgs('trailingStop.percent must be between 0 and 20', call.actionId);
+    }
+    if (type !== 'trailing-stop' && trailing !== undefined) return badArgs('trailingStop is only valid for trailing-stop', call.actionId);
     const leverage = args['leverage'] === undefined ? undefined : positive(args['leverage']);
     if (args['leverage'] !== undefined && leverage === undefined) return badArgs('leverage must be positive', call.actionId);
     if (args['reduceOnly'] !== undefined && typeof args['reduceOnly'] !== 'boolean') return badArgs('reduceOnly must be boolean', call.actionId);
@@ -288,6 +315,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     const clientOrderId = payloadText(args['clientOrderId'])
       ?? payloadText(`${input.executorSessionId}-${call.actionId}`)
       ?? call.actionId;
+    const stopKind = type === 'take-profit-limit' || type === 'take-profit-market' ? 'take-profit' as const : 'stop' as const;
     const base = {
       clientOrderId,
       executorSessionId: input.executorSessionId,
@@ -298,15 +326,20 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       basis: typeof args['basis'] === 'string' ? args['basis'] : (call.rationale ?? 'executor session action'),
       ...(args['reduceOnly'] === true ? { reduceOnly: true } : {}),
       ...(leverage === undefined ? {} : { leverage }),
+      ...(stopPrice === undefined ? {} : { stopPrice }),
+      ...(type === 'stop-limit' || type === 'stop-market' || type === 'take-profit-limit' || type === 'take-profit-market' ? { stopKind } : {}),
+      ...(timeInForce === undefined ? {} : { timeInForce }),
+      ...(args['postOnly'] === true ? { postOnly: true } : {}),
+      ...(type === 'trailing-stop' ? { trailingStop: { percent: trailingPercent as number, ...(positive(trailing?.['activationPrice']) === undefined ? {} : { activationPrice: positive(trailing?.['activationPrice']) as number }) } } : {}),
     };
-    const intent: OrderIntent = type === 'limit'
-      ? { ...base, type: 'limit', limitPrice: price!, ...(stopPrice === undefined ? {} : { stopPrice }) }
-      : { ...base, type: 'market', referencePrice: Number(args['referencePrice'] ?? args['price'] ?? 0) };
+    const intent: OrderIntent = limitLike
+      ? { ...base, type: 'limit', limitPrice: price! }
+      : { ...base, type: 'market', referencePrice: positive(args['referencePrice']) ?? price ?? 0 };
     const orderPrice = price ?? (type === 'market' ? positive(args['referencePrice']) ?? positive(args['price']) : undefined);
     const orderMeta = {
       instrument,
       side: side as 'buy' | 'sell',
-      orderType: type as 'market' | 'limit',
+      orderType: type,
       ...(args['reduceOnly'] === true ? { reduceOnly: true } : {}),
       ...(leverage === undefined ? {} : { leverage }),
     };

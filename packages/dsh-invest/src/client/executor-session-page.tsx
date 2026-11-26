@@ -24,6 +24,7 @@ const FOOT_ICONS = { gauge: IconGaugeOutlineRegular, clock: FootClock, trend: Fo
 function FoldChevron({ size }: { readonly size?: number }): ReactElement { return <ChevronUp size={size} strokeWidth={1.75} />; }
 import { getOpenSession, subscribeNavigation } from './navigation.ts';
 import { getShell } from './shell.ts';
+import type { ExecutorInfo } from './trading-api.ts';
 import { openPluginList, startAgentSession } from './navigation.ts';
 import { openSymbolPicker } from './symbol-picker.ts';
 import { downloadCsv, positionCsv, transactionCsv } from './session-exports.ts';
@@ -161,6 +162,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
   const [equityAgent, setEquityAgent] = useState<string | undefined>(undefined);
   const [equityAccount, setEquityAccount] = useState<string | undefined>(undefined);
   const [instruments, setInstruments] = useState<Readonly<Record<string, readonly { readonly symbol: string; readonly label?: string }[]>>>({});
+  const [executorInfos, setExecutorInfos] = useState<Readonly<Record<string, ExecutorInfo>>>({});
   /* 首屏快照与推送共用同一条查询；盘口随页面挂载，不需要按 instrument 重建。 */
   const bookFeed = useMemo(() => createBookFeed(sharedMarketStream()), []);
 
@@ -349,6 +351,17 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
   }, [executorSessionId, auxTick, nonce, equityAttempt, equityAgent, equityAccount]);
 
   useEffect(() => {
+    let alive = true;
+    const trading = getShell()?.trading;
+    if (trading === undefined) return () => { alive = false; };
+    void trading.listExecutors().then((rows) => {
+      if (!alive) return;
+      setExecutorInfos(Object.fromEntries(rows.map((row) => [row.id, row])));
+    }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [executorSessionId]);
+
+  useEffect(() => {
     if (view === undefined) return;
     for (const executor of view.executors) {
       if (instruments[executor.pluginId] !== undefined) continue;
@@ -408,9 +421,15 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
       const targetId = action.target.executorId;
       const executor = view.executors.find((entry) => entry.executorId === targetId);
       const list = executor === undefined ? undefined : instruments[executor.pluginId];
-      return list === undefined || list.length === 0
-        ? action
-        : { ...action, capabilities: { ...action.capabilities, instruments: list } };
+      const info = executorInfos[targetId];
+      const capabilities = {
+        ...action.capabilities,
+        ...(list === undefined || list.length === 0 ? {} : { instruments: list }),
+        ...(info?.orderEntryTypes === undefined ? {} : { orderTypes: info.orderEntryTypes }),
+        ...(info?.timeInForces === undefined ? {} : { timeInForces: info.timeInForces }),
+        ...(info?.postOnly === undefined ? {} : { postOnly: info.postOnly }),
+      };
+      return Object.keys(capabilities).length === 0 ? action : { ...action, capabilities };
     }),
   };
   const onDecideApproval = (actionId: string, outcome: 'approved' | 'rejected'): void => {

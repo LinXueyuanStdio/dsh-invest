@@ -5,8 +5,11 @@
 
 import {
   DEFAULT_RISK_LIMITS,
+  ORDER_ENTRY_TYPES,
+  TIME_IN_FORCES,
   type AccountState,
   type ExecutionMode,
+  type OrderEntryType,
   type OrderIntent,
   type Strategy,
   type RiskLimits,
@@ -353,9 +356,9 @@ export function parseOrderIntent(raw: unknown): Parsed<OrderIntent> {
   const accountId = text(value.accountId);
   const instrumentId = text(value.instrumentId);
   const side: 'buy' | 'sell' | undefined = value.side === 'buy' || value.side === 'sell' ? value.side : undefined;
-  const type = value.type === undefined
+  const entryType = value.type === undefined
     ? 'limit' as const
-    : value.type === 'limit' || value.type === 'market' ? value.type : undefined;
+    : (ORDER_ENTRY_TYPES as readonly string[]).includes(value.type as string) ? value.type as OrderEntryType : undefined;
   const qty = amount(value.qty);
   const limitPrice = amount(value.limitPrice);
   const referencePrice = amount(value.referencePrice);
@@ -364,14 +367,53 @@ export function parseOrderIntent(raw: unknown): Parsed<OrderIntent> {
   if (accountId === undefined) return { ok: false, message: 'intent.accountId is required' };
   if (instrumentId === undefined) return { ok: false, message: 'intent.instrumentId is required' };
   if (side === undefined) return { ok: false, message: 'intent.side is invalid' };
-  if (type === undefined) return { ok: false, message: 'intent.type must be limit or market' };
+  if (entryType === undefined) return { ok: false, message: 'intent.type is invalid' };
   if (qty === undefined || qty <= 0) return { ok: false, message: 'intent.qty must be positive' };
-  if (type === 'limit' && (limitPrice === undefined || limitPrice <= 0)) {
+  const limitLike = entryType === 'limit' || entryType === 'stop-limit' || entryType === 'take-profit-limit';
+  const marketLike = entryType === 'market' || entryType === 'stop-market' || entryType === 'take-profit-market' || entryType === 'trailing-stop';
+  if (limitLike && (limitPrice === undefined || limitPrice <= 0)) {
     return { ok: false, message: 'intent.limitPrice must be positive' };
   }
-  if (type === 'market' && (referencePrice === undefined || referencePrice <= 0)) {
+  if (marketLike && (referencePrice === undefined || referencePrice <= 0)) {
     return { ok: false, message: 'intent.referencePrice must be positive' };
   }
+  const stopPrice = amount(value.stopPrice);
+  if (value.stopPrice !== undefined && (stopPrice === undefined || stopPrice <= 0)) {
+    return { ok: false, message: 'intent.stopPrice must be positive' };
+  }
+  const conditional = entryType === 'stop-limit' || entryType === 'stop-market'
+    || entryType === 'take-profit-limit' || entryType === 'take-profit-market';
+  if (conditional && stopPrice === undefined) return { ok: false, message: 'intent.stopPrice is required for conditional orders' };
+  const trailing = typeof value.trailingStop === 'object' && value.trailingStop !== null
+    ? value.trailingStop as Record<string, unknown>
+    : undefined;
+  const trailingPercent = amount(trailing?.['percent']);
+  const trailingActivation = amount(trailing?.['activationPrice']);
+  if (entryType === 'trailing-stop') {
+    if (trailingPercent === undefined || trailingPercent <= 0 || trailingPercent > 20) {
+      return { ok: false, message: 'intent.trailingStop.percent must be between 0 and 20' };
+    }
+    if (trailing?.['activationPrice'] !== undefined && (trailingActivation === undefined || trailingActivation <= 0)) {
+      return { ok: false, message: 'intent.trailingStop.activationPrice must be positive' };
+    }
+  } else if (value.trailingStop !== undefined) {
+    return { ok: false, message: 'intent.trailingStop is only valid for trailing-stop' };
+  }
+  if (stopPrice !== undefined && entryType === 'trailing-stop') {
+    return { ok: false, message: 'intent.stopPrice cannot combine with trailingStop' };
+  }
+  const stopKind: 'stop' | 'take-profit' = entryType === 'take-profit-limit' || entryType === 'take-profit-market'
+    ? 'take-profit'
+    : 'stop';
+  const timeInForce = value.timeInForce === undefined
+    ? undefined
+    : typeof value.timeInForce === 'string' && (TIME_IN_FORCES as readonly string[]).includes(value.timeInForce)
+      ? value.timeInForce as (typeof TIME_IN_FORCES)[number]
+      : undefined;
+  if (value.timeInForce !== undefined && timeInForce === undefined) return { ok: false, message: 'intent.timeInForce is invalid' };
+  if (timeInForce !== undefined && !limitLike) return { ok: false, message: 'intent.timeInForce is only valid on limit orders' };
+  if (value.postOnly !== undefined && typeof value.postOnly !== 'boolean') return { ok: false, message: 'intent.postOnly must be boolean' };
+  if (value.postOnly === true && !limitLike) return { ok: false, message: 'intent.postOnly is only valid on limit orders' };
   const leverage = amount(value.leverage);
   if (leverage !== undefined && (leverage < 1 || leverage > 125)) {
     return { ok: false, message: 'intent.leverage must be between 1 and 125' };
@@ -387,8 +429,13 @@ export function parseOrderIntent(raw: unknown): Parsed<OrderIntent> {
     ...(text(value.exitPlan) === undefined ? {} : { exitPlan: text(value.exitPlan) }),
     ...(value.reduceOnly === true ? { reduceOnly: true } : {}),
     ...(leverage === undefined ? {} : { leverage }),
+    ...(stopPrice === undefined ? {} : { stopPrice }),
+    ...(!conditional ? {} : { stopKind }),
+    ...(timeInForce === undefined ? {} : { timeInForce }),
+    ...(value.postOnly === true ? { postOnly: true } : {}),
+    ...(entryType === 'trailing-stop' ? { trailingStop: { percent: trailingPercent as number, ...(trailingActivation === undefined ? {} : { activationPrice: trailingActivation }) } } : {}),
   };
-  return type === 'limit'
-    ? { ok: true, value: { ...common, type, limitPrice: limitPrice as number } }
-    : { ok: true, value: { ...common, type, referencePrice: referencePrice as number } };
+  return limitLike
+    ? { ok: true, value: { ...common, type: 'limit', limitPrice: limitPrice as number } }
+    : { ok: true, value: { ...common, type: 'market', referencePrice: referencePrice as number } };
 }

@@ -845,6 +845,30 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     expect(Number(query.get('quantity'))).toBe(0.01);
   });
 
+  it('stop-market / take-profit / trailing 走 Algo 的对应 type', async () => {
+    for (const [label, orderIntent, expected] of [
+      ['stop-market', { ...intent, qty: 1, type: 'market' as const, referencePrice: 59_000, stopPrice: 59_500, stopKind: 'stop' as const }, { type: 'STOP_MARKET', price: null }],
+      ['take-profit-limit', { ...intent, limitPrice: 65_000, stopPrice: 64_500, stopKind: 'take-profit' as const }, { type: 'TAKE_PROFIT', price: '65000.0' }],
+      ['trailing', { ...intent, qty: 1, type: 'market' as const, referencePrice: 60_000, trailingStop: { percent: 1.5, activationPrice: 61_000 } }, { type: 'TRAILING_STOP_MARKET', price: null }],
+    ] as const) {
+      const { fetch, calls } = exchange({
+        '/fapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),
+        '/fapi/v1/algoOrder': () => reply({ algoId: 30, algoStatus: 'NEW' }),
+      });
+      const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 1 });
+      const resting = await executor.place(orderIntent, account('testnet'));
+      const query = new URL(calls.find((call) => call.init?.method === 'POST')!.url).searchParams;
+      expect(query.get('type'), label).toBe(expected.type);
+      expect(query.get('price'), label).toBe(expected.price);
+      expect(query.get('triggerPrice'), label).toBe(label === 'trailing' ? null : label === 'stop-market' ? '59500.0' : '64500.0');
+      if (label === 'trailing') {
+        expect(query.get('callbackRate')).toBe('1.5');
+        expect(query.get('activatePrice')).toBe('61000.0');
+      }
+      expect(resting).toMatchObject({ resting: true, entryType: label === 'stop-market' ? 'stop-market' : label === 'take-profit-limit' ? 'take-profit-limit' : 'trailing-stop' });
+    }
+  });
+
   it('没有 stopPrice 的限价单仍然是普通 LIMIT(不误发 STOP)', async () => {
     const { fetch, calls } = exchange({
       '/fapi/v1/exchangeInfo': () => reply(EXCHANGE_INFO),

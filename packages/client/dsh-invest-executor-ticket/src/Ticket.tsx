@@ -79,6 +79,12 @@ const ERROR_KEY: Readonly<Record<string, string>> = {
   'lot-size': 'executor.ticket.error.lotSize',
   'missing-price': 'executor.ticket.error.missingPrice',
   'bad-price': 'executor.ticket.error.badPrice',
+  'missing-trigger': 'executor.ticket.error.missingTrigger',
+  'bad-trigger': 'executor.ticket.error.badTrigger',
+  'bad-trailing': 'executor.ticket.error.badTrailing',
+  'unsupported-tif': 'executor.ticket.error.unsupportedTif',
+  'post-only-not-supported': 'executor.ticket.error.postOnlyNotSupported',
+  'post-only-requires-limit': 'executor.ticket.error.postOnlyRequiresLimit',
   'price-limit': 'executor.ticket.error.priceLimit',
   'bad-tp-sl': 'executor.ticket.error.badTpSl',
   'tp-sl-not-supported': 'executor.ticket.error.tpSlNotSupported',
@@ -93,8 +99,30 @@ function sideWord(t: Translate, kind: TicketModel['kind'], side: 'buy' | 'sell')
   return side === 'buy' ? t('executor.ticket.side.buy') : t('executor.ticket.side.sell');
 }
 
-function typeWord(t: Translate, type: 'limit' | 'market'): string {
-  return type === 'limit' ? t('executor.ticket.type.limit') : t('executor.ticket.type.market');
+const TYPE_KEY: Readonly<Record<string, string>> = {
+  limit: 'executor.ticket.type.limit',
+  market: 'executor.ticket.type.market',
+  'stop-limit': 'executor.ticket.type.stopLimit',
+  'stop-market': 'executor.ticket.type.stopMarket',
+  'take-profit-limit': 'executor.ticket.type.takeProfitLimit',
+  'take-profit-market': 'executor.ticket.type.takeProfitMarket',
+  'trailing-stop': 'executor.ticket.type.trailingStop',
+};
+
+function typeWord(t: Translate, type: string): string {
+  return t(TYPE_KEY[type] ?? 'executor.ticket.type.limit');
+}
+
+function limitLike(type: string): boolean {
+  return type === 'limit' || type === 'stop-limit' || type === 'take-profit-limit';
+}
+
+function conditionalType(type: string): boolean {
+  return type === 'stop-limit' || type === 'stop-market' || type === 'take-profit-limit' || type === 'take-profit-market';
+}
+
+function marketLike(type: string): boolean {
+  return type === 'market' || type === 'stop-market' || type === 'take-profit-market' || type === 'trailing-stop';
 }
 
 function displayInstrument(symbol: string): string {
@@ -242,7 +270,11 @@ export function Ticket(props: TicketProps): ReactElement {
     side: draft.side,
     type: draft.type,
     qty: draft.qty,
-    price: draft.type === 'limit' ? draft.price : undefined,
+    price: limitLike(draft.type) ? draft.price : undefined,
+    ...(marketLike(draft.type) && draft.type !== 'market' ? { referencePrice: draft.price } : {}),
+    ...(conditionalType(draft.type) ? { triggerPrice: draft.triggerPrice } : {}),
+    ...(draft.type === 'trailing-stop' ? { trailingPercent: draft.trailingPercent } : {}),
+    ...(limitLike(draft.type) ? { timeInForce: draft.timeInForce, postOnly: draft.postOnly } : {}),
     ...(draft.tpSlOpen && draft.takeProfit !== '' ? { takeProfit: draft.takeProfit } : {}),
     ...(draft.tpSlOpen && draft.stopLoss !== '' ? { stopLoss: draft.stopLoss } : {}),
   };
@@ -252,11 +284,11 @@ export function Ticket(props: TicketProps): ReactElement {
     : undefined);
   const submitDisabled = disabled === true || !validation.ok || generator === undefined;
   const unit = unitOf(t, model, draft.instrument);
-  const orderValue = draft.type === 'limit'
+  const orderValue = limitLike(draft.type)
     ? (numeric(draft.qty) !== undefined && numeric(draft.price) !== undefined ? (numeric(draft.qty)! * numeric(draft.price)!) : undefined)
     : undefined;
   const quickPrice = numeric(draft.price);
-  const quickEnabled = (model.kind === 'perp' || model.kind === 'spot') && draft.type === 'limit' && quickPrice !== undefined && quickPrice > 0;
+  const quickEnabled = (model.kind === 'perp' || model.kind === 'spot') && limitLike(draft.type) && quickPrice !== undefined && quickPrice > 0;
   const quickAmounts = [25, 50, 100, 250] as const;
   function applyQuick(amount: number): void {
     if (quickPrice === undefined || quickPrice <= 0) return;
@@ -370,11 +402,25 @@ export function Ticket(props: TicketProps): ReactElement {
               {sideWord(t, model.kind, 'sell')}
             </button>
           </div>
-          {draft.type === 'limit' ? (
+          {limitLike(draft.type) || (marketLike(draft.type) && draft.type !== 'market') ? (
             <label className="dsh-invest-ticket-price">
-              <span className="dsh-invest-ticket-price-label">{t('executor.ticket.limitPrice')}</span>
+              <span className="dsh-invest-ticket-price-label">{limitLike(draft.type) ? t('executor.ticket.limitPrice') : t('executor.ticket.referencePrice')}</span>
               <input data-ticket-price inputMode="decimal" value={draft.price} aria-label={t('executor.ticket.price')} onChange={(event) => update({ price: event.target.value })} />
               <span className="dsh-invest-ticket-price-unit">{model.priceUnit}</span>
+            </label>
+          ) : null}
+          {conditionalType(draft.type) ? (
+            <label className="dsh-invest-ticket-price">
+              <span className="dsh-invest-ticket-price-label">{t('executor.ticket.triggerPrice')}</span>
+              <input data-ticket-trigger inputMode="decimal" value={draft.triggerPrice} aria-label={t('executor.ticket.triggerPrice')} onChange={(event) => update({ triggerPrice: event.target.value })} />
+              <span className="dsh-invest-ticket-price-unit">{model.priceUnit}</span>
+            </label>
+          ) : null}
+          {draft.type === 'trailing-stop' ? (
+            <label className="dsh-invest-ticket-price">
+              <span className="dsh-invest-ticket-price-label">{t('executor.ticket.trailingPercent')}</span>
+              <input data-ticket-trailing inputMode="decimal" value={draft.trailingPercent} aria-label={t('executor.ticket.trailingPercent')} onChange={(event) => update({ trailingPercent: event.target.value })} />
+              <span className="dsh-invest-ticket-price-unit">%</span>
             </label>
           ) : null}
           <label className="dsh-invest-ticket-size">
@@ -429,6 +475,28 @@ export function Ticket(props: TicketProps): ReactElement {
               </div>
             ) : null}
           </div>
+          {limitLike(draft.type) && model.timeInForces.length > 1 ? (
+            <label className="dsh-invest-ticket-price">
+              <span className="dsh-invest-ticket-price-label">{t('executor.ticket.timeInForce')}</span>
+              <select data-ticket-tif className="dsh-invest-ticket-symbol-input" value={draft.timeInForce} aria-label={t('executor.ticket.timeInForce')} onChange={(event) => update({ timeInForce: event.target.value as TicketModel['timeInForces'][number] })}>
+                {model.timeInForces.map((value) => <option key={value} value={value}>{t(`executor.ticket.tif.${value}`)}</option>)}
+              </select>
+            </label>
+          ) : null}
+          {draft.type === 'limit' && model.postOnly ? (
+            <button
+              className="dsh-invest-ticket-option"
+              type="button"
+              role="switch"
+              data-ticket-post-only
+              aria-checked={draft.postOnly}
+              onClick={() => update({ postOnly: !draft.postOnly })}
+            >
+              <span className="dsh-invest-ticket-option-title">{t('executor.ticket.postOnly')}</span>
+              <span className="dsh-invest-ticket-option-key">postOnly</span>
+              <span className="dsh-invest-ticket-switch" aria-hidden="true"><i /></span>
+            </button>
+          ) : null}
           {model.supportsReduceOnly ? (
             <button
               className="dsh-invest-ticket-option"
@@ -446,7 +514,7 @@ export function Ticket(props: TicketProps): ReactElement {
           <div className="dsh-invest-ticket-footer">
             <div className="dsh-invest-ticket-summary" data-ticket-summary>
               <span className="dsh-invest-ticket-summary-key">{t('executor.ticket.orderValueLabel')}</span>
-              <span className="dsh-invest-ticket-summary-value">{draft.type === 'market' ? t('executor.ticket.marketValue') : orderValue === undefined ? '—' : `${orderValue.toLocaleString(numberLocale(t), { maximumFractionDigits: 2 })} ${model.priceUnit}`}</span>
+              <span className="dsh-invest-ticket-summary-value">{marketLike(draft.type) ? t('executor.ticket.marketValue') : orderValue === undefined ? '—' : `${orderValue.toLocaleString(numberLocale(t), { maximumFractionDigits: 2 })} ${model.priceUnit}`}</span>
               <span className="dsh-invest-ticket-summary-key">{t('executor.ticket.currentPosition')}</span>
               <span className="dsh-invest-ticket-summary-value" data-ticket-position>
                 {props.position === undefined || props.position.instrument !== draft.instrument

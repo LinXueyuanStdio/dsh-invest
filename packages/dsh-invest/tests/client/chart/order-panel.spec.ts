@@ -275,7 +275,7 @@ function fakeApi(options: {
   readonly failSummary?: boolean;
   readonly failState?: boolean;
   readonly decideError?: boolean;
-  readonly listExecutors?: () => Promise<readonly { id: string; modes: readonly string[]; orderTypes?: readonly string[] }[]>;
+  readonly listExecutors?: () => Promise<readonly { id: string; modes: readonly string[]; orderTypes?: readonly string[]; orderEntryTypes?: readonly string[]; timeInForces?: readonly string[]; postOnly?: boolean }[]>;
   readonly protective?: ProtectiveOrderView[];
   readonly protectiveError?: Error;
   readonly protectiveErrorOn?: 'first' | 'second';
@@ -1430,6 +1430,37 @@ it('高级菜单展示合约订单类型但都不可用', async () => {
   expect(menu.hidden).toBe(false);
   (body.querySelector('[data-testid="order-panel-advanced"]') as HTMLButtonElement).click();
   expect(menu.hidden).toBe(true);
+});
+
+it('执行器声明条件单时高级菜单可下单', async () => {
+  let placed: PlaceOrderInput | undefined;
+  const { api, calls } = fakeApi({
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
+    place: async (input) => { placed = input; return { ok: true, fill: { clientOrderId: 'c1' } }; },
+    listExecutors: async () => [{
+      id: 'paper', modes: ['paper'],
+      orderTypes: ['limit', 'market'],
+      orderEntryTypes: ['limit', 'market', 'stop-limit'],
+      timeInForces: ['GTC', 'IOC'],
+    }],
+  });
+  const body = document.createElement('div');
+  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
+  document.body.append(body);
+  await settle();
+  (body.querySelector('[data-testid="order-panel-advanced"]') as HTMLButtonElement).click();
+  const stop = body.querySelector('[data-order-type="stop-limit"]') as HTMLButtonElement;
+  expect(stop.disabled).toBe(false);
+  stop.click();
+  await settle();
+  expect((body.querySelector('[data-testid="order-panel-trigger"]') as HTMLElement).closest('[hidden]')).toBeNull();
+  typeInto(body, 'order-panel-price', '62000');
+  typeInto(body, 'order-panel-trigger', '62500');
+  typeInto(body, 'order-panel-qty', '0.1');
+  (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
+  await settle();
+  expect(calls.some((call) => call.startsWith('placeOrder'))).toBe(true);
+  expect(placed).toMatchObject({ type: 'stop-limit', limitPrice: 62000, stopPrice: 62500 });
 });
 
 it('止盈止损仍是禁用行,订单选项能展开只减仓', async () => {

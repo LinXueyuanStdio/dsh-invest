@@ -41,6 +41,19 @@ import { executionError } from './execution-error.ts';
 const orderPrice = (intent: OrderIntent): number =>
   intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
 
+const conditionalOrder = (intent: OrderIntent): boolean =>
+  Number.isFinite(intent.stopPrice) && (intent.stopPrice ?? 0) > 0;
+
+function entryTypeOf(intent: OrderIntent): string {
+  const trigger = conditionalOrder(intent);
+  if (intent.type === 'market') {
+    if (!trigger) return 'market';
+    return intent.stopKind === 'take-profit' ? 'take-profit-market' : 'stop-market';
+  }
+  if (!trigger) return 'limit';
+  return intent.stopKind === 'take-profit' ? 'take-profit-limit' : 'stop-limit';
+}
+
 export { binanceSymbol, type BinanceFetch, type BinanceFetchResponse } from './binance-rest.ts';
 
 /** 构造参数。 */
@@ -114,6 +127,9 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
     modes: ['testnet', 'live'],
     market: 'spot',
     orderTypes: ['limit', 'market'],
+    orderEntryTypes: ['limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market'],
+    timeInForces: ['GTC', 'IOC', 'FOK'],
+    postOnly: true,
     credentialFields: [
       { key: 'apiKey', label: 'API Key', required: true },
       { key: 'apiSecret', label: 'API Secret', secret: true, required: true },
@@ -139,25 +155,30 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
           const ticker = await tickerPrice(account, baseAsset);
         }
       }
-      const body = await rest.request(account, 'POST', '/api/v3/order', intent.type === 'market'
-        ? {
-          symbol,
-          side: intent.side.toUpperCase(),
-          type: 'MARKET',
-          quantity,
-          newClientOrderId: intent.clientOrderId,
-          newOrderRespType: 'FULL',
-        }
-        : {
-          symbol,
-          side: intent.side.toUpperCase(),
-          type: 'LIMIT',
-          timeInForce: 'GTC',
-          quantity,
-          price,
-          newClientOrderId: intent.clientOrderId,
-          newOrderRespType: 'FULL',
-        }, credentials);
+      const conditional = conditionalOrder(intent);
+      if (conditional && intent.postOnly === true) {
+        throw executionError('rejected', 'binance-post-only-conditional-unsupported');
+      }
+      const trigger = conditional ? formatStep(intent.stopPrice!, filters.tickSize) : undefined;
+      const timeInForce = intent.timeInForce ?? 'GTC';
+      const orderType = conditional
+        ? intent.type === 'limit'
+          ? (intent.stopKind === 'take-profit' ? 'TAKE_PROFIT_LIMIT' : 'STOP_LOSS_LIMIT')
+          : (intent.stopKind === 'take-profit' ? 'TAKE_PROFIT' : 'STOP_LOSS')
+        : intent.type === 'market'
+          ? 'MARKET'
+          : intent.postOnly === true ? 'LIMIT_MAKER' : 'LIMIT';
+      const body = await rest.request(account, 'POST', '/api/v3/order', {
+        symbol,
+        side: intent.side.toUpperCase(),
+        type: orderType,
+        quantity,
+        ...(trigger === undefined ? {} : { stopPrice: trigger }),
+        ...(intent.type === 'limit' ? { price } : {}),
+        ...(intent.type === 'limit' && intent.postOnly !== true ? { timeInForce } : {}),
+        newClientOrderId: intent.clientOrderId,
+        newOrderRespType: 'FULL',
+      }, credentials);
       const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
       const qty = rest.numberField(record, 'executedQty') ?? 0;
       const state = orderStatusOf(record['status']);
@@ -178,16 +199,20 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
        * 市价单不会挂在簿子上，未成交只能报告成交不了（部分成交按已成交部分入账）。
        */
       const complete = qty > 0 && (state === 'filled' || qty >= intent.qty);
-      if (!complete && intent.type === 'limit') {
+      if (!complete && (intent.type === 'limit' || conditional)) {
         return {
           resting: true,
           clientOrderId: intent.clientOrderId,
           accountId: account.id,
           instrumentId: intent.instrumentId,
           side: intent.side,
-          type: 'limit',
+          type: intent.type,
+          entryType: entryTypeOf(intent),
           qty: intent.qty,
-          price: intent.limitPrice,
+          price: intent.type === 'limit' ? intent.limitPrice : referencePrice,
+          ...(trigger === undefined ? {} : { triggerPrice: Number(trigger) }),
+          ...(intent.timeInForce === undefined ? {} : { timeInForce: intent.timeInForce }),
+          ...(intent.postOnly === true ? { postOnly: true } : {}),
           filledQty: qty,
           ...(qty > 0 ? { filledNotional: quote } : {}),
           ...(feeNotional === undefined ? {} : { feeNotional }),

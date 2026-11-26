@@ -1,5 +1,5 @@
 import type { ActionCall } from 'dsh-invest-executor-api';
-import type { OrderSide, OrderType, TicketModel } from './model.ts';
+import type { OrderSide, OrderType, TicketModel, TimeInForce } from './model.ts';
 import { validateTicket, type TicketInput, type TicketValidation } from './validate.ts';
 
 export interface TicketDraft {
@@ -8,6 +8,10 @@ export interface TicketDraft {
   readonly type: OrderType;
   readonly qty: string;
   readonly price: string;
+  readonly triggerPrice: string;
+  readonly trailingPercent: string;
+  readonly timeInForce: TimeInForce;
+  readonly postOnly: boolean;
   readonly takeProfit: string;
   readonly stopLoss: string;
   readonly tpSlOpen: boolean;
@@ -22,6 +26,10 @@ export function createTicketDraft(model: TicketModel): TicketDraft {
     type: 'limit',
     qty: '',
     price: '',
+    triggerPrice: '',
+    trailingPercent: '',
+    timeInForce: 'GTC',
+    postOnly: false,
     takeProfit: '',
     stopLoss: '',
     tpSlOpen: false,
@@ -50,7 +58,12 @@ export function ticketActionCall(model: TicketModel, input: TicketInput, actionI
         side: input.side,
         type: input.type,
         qty: input.qty,
-        ...(input.type === 'limit' ? { price: input.price } : {}),
+        ...(input.type === 'limit' || input.type === 'stop-limit' || input.type === 'take-profit-limit' ? { price: input.price } : {}),
+        ...(input.triggerPrice === undefined || input.triggerPrice === '' ? {} : { stopPrice: input.triggerPrice }),
+        ...(input.type === 'stop-market' || input.type === 'take-profit-market' || input.type === 'trailing-stop' ? { referencePrice: input.referencePrice } : {}),
+        ...(input.trailingPercent === undefined || input.trailingPercent === '' ? {} : { trailingStop: { percent: Number(input.trailingPercent) } }),
+        ...(input.timeInForce === undefined ? {} : { timeInForce: input.timeInForce }),
+        ...(input.postOnly === true ? { postOnly: true } : {}),
         ...(input.takeProfit === undefined || input.takeProfit === '' ? {} : { takeProfit: input.takeProfit }),
         ...(input.stopLoss === undefined || input.stopLoss === '' ? {} : { stopLoss: input.stopLoss }),
         ...(input.reduceOnly === true ? { reduceOnly: true } : {}),

@@ -96,6 +96,12 @@ export async function discoverExchangeIds(load?: ExchangeListLoader): Promise<re
  */
 export interface CcxtExecutionHas {
   readonly createOrder: boolean;
+  readonly createStopOrder: boolean;
+  readonly createStopLimitOrder: boolean;
+  readonly createStopMarketOrder: boolean;
+  readonly createTakeProfitOrder: boolean;
+  readonly createTrailingPercentOrder: boolean;
+  readonly createPostOnlyOrder: boolean;
   readonly cancelOrder: boolean;
   readonly fetchBalance: boolean;
   readonly fetchPositions: boolean;
@@ -201,6 +207,12 @@ function conservativeInfo(id: string): CcxtExchangeInfo {
     perp: false,
     has: {
       createOrder: false,
+      createStopOrder: false,
+      createStopLimitOrder: false,
+      createStopMarketOrder: false,
+      createTakeProfitOrder: false,
+      createTrailingPercentOrder: false,
+      createPostOnlyOrder: false,
       cancelOrder: false,
       fetchBalance: false,
       fetchPositions: false,
@@ -457,6 +469,12 @@ function infoOf(id: string, Constructor: unknown, proConstructor?: unknown): Ccx
       perp: marketTypes.some((marketType) => marketType !== 'spot'),
       has: {
         createOrder: hasFlag(has, 'createOrder'),
+        createStopOrder: hasFlag(has, 'createStopOrder'),
+        createStopLimitOrder: hasFlag(has, 'createStopLimitOrder'),
+        createStopMarketOrder: hasFlag(has, 'createStopMarketOrder'),
+        createTakeProfitOrder: hasFlag(has, 'createTakeProfitOrder'),
+        createTrailingPercentOrder: hasFlag(has, 'createTrailingPercentOrder'),
+        createPostOnlyOrder: hasFlag(has, 'createPostOnlyOrder'),
         cancelOrder: hasFlag(has, 'cancelOrder'),
         fetchBalance: hasFlag(has, 'fetchBalance'),
         fetchPositions: hasFlag(has, 'fetchPositions'),

@@ -11,7 +11,7 @@ const ashare = createTicketModel(actionView({ kind: 'ashare', capabilities: { in
 
 it('builds a new draft only from the model', () => {
   expect(createTicketDraft(perp)).toEqual({
-    instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '', price: '', takeProfit: '', stopLoss: '', tpSlOpen: false, reduceOnly: false,
+    instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '', price: '', triggerPrice: '', trailingPercent: '', timeInForce: 'GTC', postOnly: false, takeProfit: '', stopLoss: '', tpSlOpen: false, reduceOnly: false,
   });
   const market = { ...createTicketDraft(perp), type: 'market' as const, price: '68420' };
   expect(createTicketDraft({ ...perp, instruments: [{ symbol: 'ETHUSDT' }] }).instrument).toBe('ETHUSDT');
@@ -182,5 +182,52 @@ it('opens the current instrument detail from the button beside the symbol', asyn
   expect(button).not.toBeNull();
   await act(async () => { button.click(); });
   expect(onOpenInstrument).toHaveBeenCalledWith('BTCUSDT');
+  view.unmount();
+});
+
+
+it('offers conditional types and submits trigger', async () => {
+  const onSubmit = vi.fn();
+  const model = createTicketModel(actionView({
+    kind: 'perp',
+    capabilities: {
+      instruments: [{ symbol: 'BTCUSDT' }],
+      orderTypes: ['limit', 'market', 'stop-limit'],
+      timeInForces: ['GTC', 'IOC'],
+      postOnly: true,
+    },
+  }));
+  const view = mount(
+    <Ticket
+      model={model}
+      draft={{ ...createTicketDraft(model), type: 'stop-limit', qty: '0.1', price: '62000', triggerPrice: '62500', timeInForce: 'IOC' }}
+      onChange={() => {}}
+      onSubmit={onSubmit}
+    />,
+  );
+  expect(view.query('[data-ticket-type-option="stop-limit"]')).not.toBeNull();
+  await act(async () => { (view.query('[data-ticket-submit]') as HTMLButtonElement).click(); });
+  const call = onSubmit.mock.calls.at(-1)?.[0] as { args: Record<string, unknown> };
+  expect(call.args).toMatchObject({ type: 'stop-limit', price: '62000', stopPrice: '62500', timeInForce: 'IOC' });
+  view.unmount();
+});
+
+it('submits post-only on a plain limit', async () => {
+  const onSubmit = vi.fn();
+  const model = createTicketModel(actionView({
+    kind: 'perp',
+    capabilities: { instruments: [{ symbol: 'BTCUSDT' }], orderTypes: ['limit'], postOnly: true },
+  }));
+  const view = mount(
+    <Ticket
+      model={model}
+      draft={{ ...createTicketDraft(model), qty: '0.1', price: '62000', postOnly: true }}
+      onChange={() => {}}
+      onSubmit={onSubmit}
+    />,
+  );
+  await act(async () => { (view.query('[data-ticket-submit]') as HTMLButtonElement).click(); });
+  const call = onSubmit.mock.calls.at(-1)?.[0] as { args: Record<string, unknown> };
+  expect(call.args).toMatchObject({ type: 'limit', price: '62000', postOnly: true });
   view.unmount();
 });

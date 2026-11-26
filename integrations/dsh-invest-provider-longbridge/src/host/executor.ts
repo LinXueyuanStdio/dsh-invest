@@ -375,8 +375,10 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
     modes: ['testnet', 'live'],
     credentials: options.credentials,
     market: 'spot',
-    // 只声明核心真能表达的两档;长桥的 ELO/ALO/ODD/条件单不在 OrderIntent 里。
     orderTypes: ['limit', 'market'],
+    orderEntryTypes: ['limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop'],
+    timeInForces: ['GTC'],
+    postOnly: false,
     credentialFields: CREDENTIAL_FIELDS,
 
     async place(
@@ -389,13 +391,21 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
       const price = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
       if (!Number.isFinite(price) || price <= 0) throw executionError('rejected', 'longbridge-order-price-invalid');
       const limit = intent.type === 'limit';
+      const conditional = (Number.isFinite(intent.stopPrice) && (intent.stopPrice ?? 0) > 0) || intent.trailingStop !== undefined;
+      const orderType = intent.trailingStop !== undefined
+        ? 'TSLPPCT'
+        : conditional
+          ? (limit ? 'LIT' : 'MIT')
+          : (limit ? 'LO' : 'MO');
       const body = {
         symbol,
-        order_type: limit ? 'LO' : 'MO',
+        order_type: orderType,
         side: intent.side === 'buy' ? 'Buy' : 'Sell',
         submitted_quantity: decimalText(intent.qty),
         ...(limit ? { submitted_price: decimalText(price) } : {}),
-        time_in_force: 'Day',
+        ...(intent.stopPrice === undefined ? {} : { trigger_price: decimalText(intent.stopPrice) }),
+        ...(intent.trailingStop === undefined ? {} : { trailing_percent: decimalText(intent.trailingStop.percent) }),
+        time_in_force: intent.timeInForce === 'GTC' ? 'GTC' : 'Day',
         // 10 分钟内同 id 重放返回原响应,不会重复下单。
         client_request_id: intent.clientOrderId,
         remark: remarkOf(intent.clientOrderId),
@@ -431,7 +441,7 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
           at: now(),
         };
       }
-      if (limit) {
+      if (limit || conditional) {
         /*
          * 挂单是实盘的正常状态。已终结(撤/过期)但**有部分成交**时仍返回挂单快照:
          * 成交额必须进 journal,而「已终结」由下一次同步按交易所的状态收口 ——
@@ -446,9 +456,19 @@ export function createLongbridgeExecutor(options: LongbridgeExecutorOptions = {}
           accountId: account.id,
           instrumentId: intent.instrumentId,
           side: intent.side,
-          type: 'limit',
+          type: intent.type,
+          entryType: intent.trailingStop !== undefined
+            ? 'trailing-stop'
+            : conditional
+              ? (intent.stopKind === 'take-profit'
+                ? (limit ? 'take-profit-limit' : 'take-profit-market')
+                : (limit ? 'stop-limit' : 'stop-market'))
+              : (limit ? 'limit' : 'market'),
           qty: intent.qty,
           price,
+          ...(intent.stopPrice === undefined ? {} : { triggerPrice: intent.stopPrice }),
+          ...(intent.timeInForce === undefined ? {} : { timeInForce: intent.timeInForce }),
+          ...(intent.trailingStop === undefined ? {} : { trailingStop: intent.trailingStop }),
           filledQty,
           ...(filledQty > 0 && executedPrice !== undefined
             ? { filledNotional: filledQty * executedPrice }

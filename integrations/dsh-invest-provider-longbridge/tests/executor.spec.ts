@@ -245,6 +245,36 @@ describe('下单', () => {
     expect(result['qty']).toBe(100);
   });
 
+  it('条件市价单走 MIT + trigger_price，并保留触发价', async () => {
+    const { executor, calls, account } = makeExecutor({
+      'GET /v1/trade/order': () => ({
+        status: 200,
+        body: JSON.stringify({ code: 0, data: { order_id: BIG_ORDER_ID, status: 'NewStatus', executed_quantity: '0', msg: '' } }),
+      }),
+    });
+    const result = await executor.place({
+      ...limitIntent(), type: 'market', referencePrice: 300, stopPrice: 290, stopKind: 'stop',
+    } as unknown as OrderIntent, account) as RestingOrder;
+    const body = jsonBody(calls.find((call) => call.method === 'POST' && call.url.endsWith('/v1/trade/order'))!);
+    expect(body).toMatchObject({ order_type: 'MIT', trigger_price: '290' });
+    expect(body).not.toHaveProperty('submitted_price');
+    expect(result).toMatchObject({ resting: true, type: 'market', entryType: 'stop-market', triggerPrice: 290 });
+  });
+
+  it('追踪止损走 TSLPPCT + trailing_percent', async () => {
+    const { executor, calls, account } = makeExecutor({
+      'GET /v1/trade/order': () => ({
+        status: 200,
+        body: JSON.stringify({ code: 0, data: { order_id: BIG_ORDER_ID, status: 'NewStatus', executed_quantity: '0', msg: '' } }),
+      }),
+    });
+    await executor.place({
+      ...limitIntent(), type: 'market', referencePrice: 300, trailingStop: { percent: 1.5 }, timeInForce: 'GTC',
+    } as unknown as OrderIntent, account);
+    const body = jsonBody(calls.find((call) => call.method === 'POST' && call.url.endsWith('/v1/trade/order'))!);
+    expect(body).toMatchObject({ order_type: 'TSLPPCT', trailing_percent: '1.5', time_in_force: 'GTC' });
+  });
+
   it('模拟盘(testnet)带 x-papertrading,路径与实盘相同', async () => {
     const { executor, calls, account } = makeExecutor({}, { account: PAPER });
     await executor.place(limitIntent(), account);
