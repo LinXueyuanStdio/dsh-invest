@@ -121,6 +121,10 @@ function fillFields(data: Record<string, unknown>): Mutable<FillFields> {
 
 function reconcileFields(data: Record<string, unknown>): Mutable<ReconcileFields> {
   const patch: Mutable<ReconcileFields> = {};
+  const executorId = text(data['executorId']);
+  if (executorId !== undefined) patch.executorId = executorId;
+  const accountId = text(data['accountId']);
+  if (accountId !== undefined) patch.accountId = accountId;
   const driftClass = text(data['class']);
   if (driftClass !== undefined) patch.class = driftClass;
   const field = text(data['field']);

@@ -4,30 +4,22 @@ import { ev, headerWith, PAPER_PERP } from './helpers/header.ts';
 
 const HEADER = headerWith([PAPER_PERP]);
 
-it('reopens at the latest title and never regenerates over a manual one', () => {
-  const events = [ev(1, 'title/title', { text: '手动标题', source: 'manual' })];
-  expect(latestTitle(events)?.text).toBe('手动标题');
-  expect(planTitleWrite(HEADER, { strategyName: '新组合' }, events)).toBeUndefined();
-  expect(latestTitle([...events, ev(2, 'title/title', { text: '更新', source: 'manual' })])?.text).toBe('更新');
+it('reopens at the latest title and skips an identical derived one', () => {
+  const events = [ev(1, 'title/title', { title: '手动标题' })];
+  expect(latestTitle(events)?.title).toBe('手动标题');
+  expect(planTitleWrite(HEADER, { strategyName: '新组合' }, events)).toMatchObject({ data: { title: '新组合 · binance/perp · paper' } });
+  expect(latestTitle([...events, ev(2, 'title/title', { title: '更新' })])?.title).toBe('更新');
 });
 
 it('appends an automatic title when none exists', () => {
   expect(planTitleWrite(HEADER, { strategyName: '组合' }, [])).toEqual({
+    v: 2,
     type: 'title/title',
-    data: { text: '组合 · binance/perp · paper', source: 'auto' },
+    data: { title: '组合 · binance/perp · paper' },
   });
 });
 
-it('does not append when the derived title equals the latest automatic title', () => {
-  const events = [ev(1, 'title/title', { text: '组合 · binance/perp · paper', source: 'auto' })];
+it('does not append when the derived title equals the latest one', () => {
+  const events = [ev(1, 'title/title', { title: '组合 · binance/perp · paper' })];
   expect(planTitleWrite(HEADER, { strategyName: '组合' }, events)).toBeUndefined();
-});
-
-it('replaces a changed automatic title with a new automatic event', () => {
-  const events = [ev(1, 'title/title', { text: '旧组合 · binance/perp · paper', source: 'auto' })];
-  expect(planTitleWrite(HEADER, { strategyName: '新组合' }, events)).toMatchObject({ data: { text: '新组合 · binance/perp · paper', source: 'auto' } });
-});
-
-it('returns undefined for an empty log with no title only through latestTitle', () => {
-  expect(latestTitle([])).toBeUndefined();
 });

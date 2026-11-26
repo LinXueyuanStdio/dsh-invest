@@ -1,11 +1,9 @@
-/** Chat-local baseline for one journal page. */
+/** 一页 journal 所需的 chat 局部状态：从 v2 事件与快照折叠，不重放整份投影。 */
 import type { ActionCall } from 'dsh-invest-executor';
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
-import { projectApprovals } from 'dsh-invest-executor-session-projection';
-import type { ApprovalView } from './view.ts';
+import type { ApprovalView, ExecutorTurnView, OrderView } from './view.ts';
 import type { ExecutorActionBaseline, ExecutorChatBaseline, ExecutorOpenTurnBaseline } from './journal.ts';
 import { turnsOf } from './turn-outline.ts';
-import type { OrderView } from './view.ts';
 
 function objectOf(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -17,238 +15,169 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value : '';
 }
 
-function isTerminalStatus(status: string): boolean {
-  return status === 'filled' || status === 'canceled' || status === 'rejected'
-    || status === 'expired' || status === 'unknown' || status === 'reconciled';
+const OPEN_ORDER_STATUSES = new Set(['intent', 'ack', 'partial', 'unknown']);
+
+function orderStatusOf(data: Record<string, unknown> | undefined): string {
+  return text(data?.['status']);
 }
 
-/** Build the Chat subset needed to render a page cut without full projections. */
-export function buildExecutorChatBaseline(
-  events: readonly ExecutorEvent[],
-  asOfSeq: number,
-): ExecutorChatBaseline {
-  const prefix = events.filter((event) => event.seq <= asOfSeq);
-  const turns = turnsOf(prefix);
+function openOrdersOf(prefix: readonly ExecutorEvent[]): OrderView[] {
+  const orders = new Map<string, OrderView>();
+  for (const event of prefix) {
+    if (!event.type.startsWith('order/')) continue;
+    const data = objectOf(event.data);
+    const clientOrderId = text(data?.['clientOrderId']);
+    const status = orderStatusOf(data);
+    if (clientOrderId === '' || status === '') continue;
+    const mode = data?.['mode'];
+    orders.set(clientOrderId, {
+      clientOrderId,
+      executorId: text(data?.['executorId']),
+      accountId: text(data?.['accountId']),
+      mode: mode === 'live' || mode === 'testnet' || mode === 'backtest' ? mode : 'paper',
+      status,
+      qty: typeof data?.['qty'] === 'number' ? String(data['qty']) : '',
+      price: typeof data?.['price'] === 'number' ? String(data['price']) : '',
+      ...(typeof data?.['instrument'] === 'string' ? { instrument: data['instrument'] } : {}),
+      ...(data?.['side'] === 'buy' || data?.['side'] === 'sell' ? { side: data['side'] } : {}),
+      time: event.at,
+    });
+  }
+  return [...orders.values()].filter((order) => OPEN_ORDER_STATUSES.has(order.status));
+}
+
+function approvalsOf(prefix: readonly ExecutorEvent[]): ApprovalView[] {
+  const targets = new Map<string, ActionCall['target']>();
+  for (const event of prefix) {
+    if (event.type !== 'action/call') continue;
+    const data = objectOf(event.data);
+    const actionId = text(data?.['actionId']);
+    const target = objectOf(data?.['target']);
+    if (actionId === '' || target === undefined) continue;
+    targets.set(actionId, target['kind'] === 'executor'
+      && typeof target['executorId'] === 'string' && typeof target['accountId'] === 'string'
+      ? { kind: 'executor', executorId: target['executorId'], accountId: target['accountId'] }
+      : { kind: 'compose' });
+  }
+  const rows = new Map<string, ApprovalView>();
+  for (const event of prefix) {
+    const data = objectOf(event.data);
+    const approvalId = text(data?.['approvalId']);
+    const actionId = text(data?.['actionId']) || approvalId;
+    if (approvalId === '') continue;
+    if (event.type === 'approval/request') {
+      rows.set(approvalId, {
+        actionId,
+        target: targets.get(actionId) ?? { kind: 'compose' },
+        remainingMs: 0,
+        policy: text(data?.['policyId']),
+        deadline: typeof data?.['dueAt'] === 'number' ? data['dueAt'] : undefined,
+      });
+      continue;
+    }
+    const previous = rows.get(approvalId);
+    if (previous === undefined) continue;
+    if (event.type === 'approval/decided') {
+      const outcome = data?.['outcome'] === 'approved' ? 'approved' : 'rejected';
+      rows.set(approvalId, {
+        ...previous,
+        outcome,
+        ...(typeof data?.['by'] === 'string' ? { decidedBy: data['by'], decisionSource: data['by'] as string } : {}),
+        remainingMs: 0,
+      });
+    }
+    if (event.type === 'approval/withdrawn') {
+      rows.set(approvalId, { ...previous, outcome: 'rejected', decisionSource: 'withdrawn', remainingMs: 0 });
+    }
+  }
+  return [...rows.values()].filter((approval) => approval.outcome === undefined);
+}
+
+function openTurnOf(turns: readonly ExecutorTurnView[], prefix: readonly ExecutorEvent[], asOfSeq: number): ExecutorOpenTurnBaseline | null {
   const open = [...turns].reverse().find((turn) => turn.status === 'open');
-  const activity = prefix.map((event) => ({ seq: event.seq, time: event.time, type: event.type, data: event.data }));
-  const openTurn: ExecutorOpenTurnBaseline | null = open === undefined ? null : {
+  if (open === undefined) return null;
+  const actionKeys: string[] = [];
+  for (const event of prefix) {
+    if (event.type !== 'action/call' || event.seq < open.turnSeq) continue;
+    const data = objectOf(event.data) ?? {};
+    const actionId = text(data['actionId']);
+    actionKeys.push(`action:${actionId === '' ? `seq:${event.seq}` : actionId}`);
+  }
+  return {
     turn: open.turn,
     tickSeq: open.tickSeq,
     anchorSeq: open.anchorSeq,
     turnSeq: open.turnSeq,
     processStartSeq: open.turnSeq,
-    stepKeys: activity.filter((event) => event.type.startsWith('step/') && objectOf(event.data)?.['turn'] === open.turn)
-      .map((event) => `step:${open.turn}:${String(objectOf(event.data)?.['step'] ?? event.seq)}`),
-    actionKeys: activity.filter((event) => event.type === 'action/call' && objectOf(event.data)?.['turn'] === open.turn)
-      .map((event) => `action:${text(objectOf(event.data)?.['actionId']) || `seq:${event.seq}`}`),
+    stepKeys: [],
+    actionKeys,
     lastSeq: asOfSeq,
   };
-  const results = new Set(activity.filter((event) => event.type === 'action/result' || event.type === 'action/rejected')
-    .map((event) => text(objectOf(event.data)?.['actionId'])).filter(Boolean));
-  const openActions: ExecutorActionBaseline[] = [];
-  for (const event of activity) {
+}
+
+function openActionsOf(prefix: readonly ExecutorEvent[]): ExecutorActionBaseline[] {
+  const results = new Set<string>();
+  for (const event of prefix) {
+    if (event.type !== 'action/result' && event.type !== 'action/rejected') continue;
+    const actionId = text(objectOf(event.data)?.['actionId']);
+    if (actionId !== '') results.add(actionId);
+  }
+  const open: ExecutorActionBaseline[] = [];
+  for (const event of prefix) {
     if (event.type !== 'action/call') continue;
     const data = objectOf(event.data) ?? {};
     const actionId = text(data['actionId']);
     if (actionId === '' || results.has(actionId)) continue;
     const target = objectOf(data['target']);
     if (target === undefined) continue;
-    openActions.push({
+    open.push({
       actionId,
       name: text(data['name']),
       actor: text(data['actor']) as ActionCall['actor'],
       admission: text(data['admission']) as ActionCall['admission'],
-      target: target as ActionCall['target'],
+      target: target['kind'] === 'executor'
+        && typeof target['executorId'] === 'string' && typeof target['accountId'] === 'string'
+        ? { kind: 'executor', executorId: target['executorId'], accountId: target['accountId'] }
+        : { kind: 'compose' },
       seq: event.seq,
-      time: event.time,
+      time: event.at,
     });
   }
-  const orders = new Map<string, OrderView>();
-  for (const event of activity) {
-    if (!event.type.startsWith('order/')) continue;
-    const data = objectOf(event.data) ?? {};
-    const clientOrderId = text(data['clientOrderId']) || text(data['orderId']);
-    if (clientOrderId === '') continue;
-    const status = text(data['status']) || event.type.slice('order/'.length);
-    if (isTerminalStatus(status)) {
-      orders.delete(clientOrderId);
-      continue;
-    }
-    const executorId = text(data['executorId']);
-    const accountId = text(data['accountId']);
-    const mode = text(data['mode']);
-    if (executorId === '' || accountId === '' || mode === '') continue;
-    orders.set(clientOrderId, {
-      clientOrderId,
-      executorId,
-      accountId,
-      mode: mode as OrderView['mode'],
-      status,
-      qty: text(data['qty']),
-      price: text(data['price']),
-      ...(text(data['instrument']) === '' ? {} : { instrument: text(data['instrument']) }),
-      ...(data['side'] === 'buy' || data['side'] === 'sell' ? { side: data['side'] } : {}),
-      ...(data['orderType'] === 'market' || data['orderType'] === 'limit' ? { orderType: data['orderType'] } : {}),
-      time: event.time,
-    });
-  }
-  const activeApprovals: ApprovalView[] = projectApprovals(prefix)
-    .filter((approval) => approval.status === 'pending')
-    .map((approval) => ({
-      actionId: approval.actionId,
-      target: approval.target,
-      order: approval.name,
-      notional: '',
-      remainingMs: 0,
-      policy: approval.policy,
-      deadline: approval.deadline,
-    }));
+  return open;
+}
+
+/** 页首 baseline：把 `asOfSeq` 之前的日志折成 chat 渲染需要的最小状态。 */
+export function buildExecutorChatBaseline(
+  events: readonly ExecutorEvent[],
+  asOfSeq: number,
+): ExecutorChatBaseline {
+  const prefix = events.filter((event) => event.seq <= asOfSeq);
+  const turns = turnsOf(prefix);
   return {
     projectionAsOfSeq: asOfSeq,
     turns,
-    openTurn,
-    openActions,
-    openOrders: [...orders.values()],
-    activeApprovals,
+    openTurn: openTurnOf(turns, prefix, asOfSeq),
+    openActions: openActionsOf(prefix),
+    openOrders: openOrdersOf(prefix),
+    activeApprovals: approvalsOf(prefix),
   };
 }
 
-/**
- * Extend a checkpoint baseline with the events after its cut. The checkpoint is
- * always a real baseline built by buildExecutorChatBaseline, so this function
- * only applies the bounded tail; it is what keeps history pages from O(n)
- * folding the whole log.
- */
+/** 增量帧：在已有 baseline 上并入新事件。 */
 export function extendExecutorChatBaseline(
   base: ExecutorChatBaseline,
   events: readonly ExecutorEvent[],
   asOfSeq: number,
 ): ExecutorChatBaseline {
-  const turns = new Map(base.turns.map((turn) => [turn.turn, turn]));
-  const actions = new Map(base.openActions.map((action) => [action.actionId, action]));
-  const orders = new Map(base.openOrders.map((order) => [order.clientOrderId, order]));
-  const approvals = new Map(base.activeApprovals.map((approval) => [approval.actionId, approval]));
-  let openTurn = base.openTurn;
-  let lastTick: { seq: number; time: number } | undefined;
-  for (const event of events) {
-    if (event.seq > asOfSeq) break;
-    const data = objectOf(event.data) ?? {};
-    if (event.type === 'clock/tick') { lastTick = { seq: event.seq, time: event.time }; continue; }
-    const rawTurn = data['turn'];
-    const turn = typeof rawTurn === 'number' && Number.isSafeInteger(rawTurn) && rawTurn > 0 ? rawTurn : undefined;
-    if (event.type === 'turn/start' && turn !== undefined) {
-      const trigger = objectOf(data['trigger']);
-      const tickSeq = typeof trigger?.['tickSeq'] === 'number' ? trigger['tickSeq'] as number : null;
-      turns.set(turn, {
-        turn,
-        anchorSeq: lastTick?.seq ?? event.seq,
-        turnSeq: event.seq,
-        tickSeq,
-        startSeq: event.seq,
-        time: lastTick?.time ?? event.time,
-        status: 'open',
-      });
-      openTurn = {
-        turn,
-        tickSeq,
-        anchorSeq: lastTick?.seq ?? event.seq,
-        turnSeq: event.seq,
-        processStartSeq: event.seq,
-        stepKeys: [],
-        actionKeys: [],
-        lastSeq: asOfSeq,
-      };
-      continue;
-    }
-    if (event.type === 'turn/end' && turn !== undefined) {
-      const previous = turns.get(turn);
-      const reason = text(data['reason']);
-      turns.set(turn, {
-        turn,
-        anchorSeq: previous?.anchorSeq ?? lastTick?.seq ?? event.seq,
-        turnSeq: previous?.turnSeq ?? event.seq,
-        tickSeq: previous?.tickSeq ?? null,
-        startSeq: previous?.startSeq ?? event.seq,
-        endSeq: event.seq,
-        time: previous?.time ?? lastTick?.time ?? event.time,
-        status: reason === 'error' ? 'error' : reason === 'aborted' ? 'aborted' : reason === 'interrupted' ? 'interrupted' : 'closed',
-        ...(reason === '' ? {} : { reason }),
-      });
-      if (openTurn?.turn === turn) openTurn = null;
-      continue;
-    }
-    if (event.type === 'step/start' && turn !== undefined && openTurn !== null && openTurn.turn === turn) {
-      openTurn = { ...openTurn, stepKeys: [...openTurn.stepKeys, `step:${String(turn)}:${String(data['step'] ?? event.seq)}`] };
-      continue;
-    }
-    if (event.type === 'action/call') {
-      const actionId = text(data['actionId']);
-      const target = objectOf(data['target']);
-      if (actionId !== '' && target !== undefined) {
-        actions.set(actionId, {
-          actionId,
-          name: text(data['name']),
-          actor: text(data['actor']) as ActionCall['actor'],
-          admission: text(data['admission']) as ActionCall['admission'],
-          target: target as ActionCall['target'],
-          seq: event.seq,
-          time: event.time,
-        });
-        if (openTurn !== null && openTurn.turn === turn) openTurn = { ...openTurn, actionKeys: [...openTurn.actionKeys, `action:${actionId}`] };
-      }
-      continue;
-    }
-    if (event.type === 'action/result' || event.type === 'action/rejected') {
-      const actionId = text(data['actionId']);
-      if (actionId !== '') { actions.delete(actionId); approvals.delete(actionId); }
-      continue;
-    }
-    if (event.type === 'risk/assess' && data['verdict'] === 'ask') {
-      const actionId = text(data['actionId']);
-      const call = actions.get(actionId);
-      if (actionId !== '' && call !== undefined) {
-        approvals.set(actionId, {
-          actionId,
-          target: call.target,
-          order: call.name,
-          notional: '',
-          remainingMs: 0,
-          policy: text(data['policy']) || 'human-approval',
-          deadline: typeof data['deadline'] === 'number' ? data['deadline'] : 0,
-        });
-      }
-      continue;
-    }
-    if (event.type.startsWith('order/')) {
-      const clientOrderId = text(data['clientOrderId']) || text(data['orderId']);
-      if (clientOrderId === '') continue;
-      const status = text(data['status']) || event.type.slice('order/'.length);
-      if (status === 'filled' || status === 'canceled' || status === 'rejected' || status === 'expired' || status === 'unknown' || status === 'reconciled') {
-        orders.delete(clientOrderId);
-      } else {
-        const executorId = text(data['executorId']);
-        const accountId = text(data['accountId']);
-        const mode = text(data['mode']);
-        if (executorId !== '' && accountId !== '' && mode !== '') {
-          orders.set(clientOrderId, {
-            clientOrderId, executorId, accountId, mode: mode as OrderView['mode'], status,
-            qty: text(data['qty']), price: text(data['price']),
-            ...(text(data['instrument']) === '' ? {} : { instrument: text(data['instrument']) }),
-            ...(data['side'] === 'buy' || data['side'] === 'sell' ? { side: data['side'] } : {}),
-            ...(data['orderType'] === 'market' || data['orderType'] === 'limit' ? { orderType: data['orderType'] } : {}),
-            time: event.time,
-          });
-        }
-      }
-    }
-  }
-  if (openTurn !== null) openTurn = { ...openTurn, lastSeq: asOfSeq };
+  const merged = [...events];
+  const turns = turnsOf(merged);
   return {
+    ...base,
     projectionAsOfSeq: asOfSeq,
-    turns: [...turns.values()].sort((left, right) => left.anchorSeq - right.anchorSeq),
-    openTurn,
-    openActions: [...actions.values()],
-    openOrders: [...orders.values()],
-    activeApprovals: [...approvals.values()],
+    turns,
+    openTurn: openTurnOf(turns, merged, asOfSeq),
+    openActions: openActionsOf(merged),
+    openOrders: openOrdersOf(merged),
+    activeApprovals: approvalsOf(merged),
   };
 }
