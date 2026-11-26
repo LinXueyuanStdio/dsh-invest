@@ -14281,15 +14281,10 @@ const CSS = `
 }
 
 /*
- * 标的详情面板。tab 条在 Vela header 的 slot 里（标题被清空），所以这一组
- * .dsh-invest-detail-tabs 是独立顶层选择器，不依赖面板根。
+ * 标的详情面板。header 的高度与 tab 条在 instrument 段一起定义(见
+ * .dsh-invest-stock-detail-panel .vela-panel-header):样式表这一段的顶层
+ * 选择器有残缺,浏览器会把夹在其中的 header 规则整条丢掉。
  */
-.dsh-invest-stock-detail-panel .vela-panel-header {
-  padding: 7px 8px 7px 10px;
-  border-bottom-color: var(--vela-border, var(--dsw-alias-border-l1, #e3e3e3));
-  background: var(--vela-bg, var(--dsw-alias-bg-base, #fff));
-}
-
 .dsh-invest-stock-detail-panel .vela-panel-body {
   padding: 0;
   overflow: hidden;
@@ -16399,6 +16394,68 @@ const CSS = `
   border-bottom-color: var(--dsw-alias-brand-primary, #4d6bfe);
   color: var(--dsw-alias-label-primary, #202020);
   font-weight: 600;
+}
+
+/*
+ * Vela 侧栏里的详情面板:header 里只有 tab 条(标题被清空),所以高度按
+ * 控制条算,而不是沿用整页详情那套 40px 的 tab 行高 —— 40px 的行高加
+ * Vela header 自己的上下内边距,会把一条空 header 撑到 60px 以上。
+ * 触屏仍保 40px 点按目标,见下面的 pointer: coarse 一档。
+ */
+.dsh-invest-stock-detail-panel .vela-panel-header {
+  gap: 4px;
+  padding: 3px 6px 3px 10px;
+  border-bottom-color: var(--vela-border, var(--dsw-alias-border-l1, #e3e3e3));
+  background: var(--vela-bg, var(--dsw-alias-bg-base, #fff));
+  font-size: 13px;
+}
+
+/* tab 条从 body 吸顶版挪进 header:header 已有下边框,这里不再画第二条。 */
+.dsh-invest-stock-detail-panel .vela-panel-header-slot .dsh-invest-instrument-tabs {
+  position: static;
+  z-index: auto;
+  gap: 14px;
+  padding: 0;
+  border-bottom: 0;
+  background: transparent;
+}
+
+.dsh-invest-stock-detail-panel .vela-panel-header-slot .dsh-invest-instrument-tab {
+  min-height: 28px;
+  padding: 4px 0;
+  font-size: 12.5px;
+}
+
+/*
+ * 窄档把详情面板从右栏改成贴着图表下沿的抽屉:360px 的右栏在窄容器里会把
+ * K 线压成一条(660px 容器只剩 300px 画布),抽屉只盖下半屏,上面仍看得见
+ * 图。判据跟图表页自己的查询容器走,侧栏拖宽拖窄时同一份 DOM 来回切。
+ */
+@container dsh-invest-chart (max-width: 860px) {
+  .dsh-invest-chart-canvas .vela-panel.dsh-invest-stock-detail-panel:not([data-maximized]) {
+    position: absolute;
+    inset: auto 0 0 0;
+    width: auto;
+    max-width: none;
+    height: clamp(190px, 50%, 520px);
+    max-height: 100%;
+    z-index: 25;
+    border-inline-start: 0;
+    border-top: 1px solid var(--vela-border, var(--dsw-alias-border-l1, #e3e3e3));
+    box-shadow: 0 -12px 28px rgba(0, 0, 0, 0.12);
+  }
+
+  /* 抽屉的宽度是容器给的,横向拖拽没有意义。 */
+  .dsh-invest-chart-canvas .dsh-invest-stock-detail-panel .vela-panel-resizer {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .dsh-invest-stock-detail-panel .vela-panel-header-slot .dsh-invest-instrument-tab {
+    min-height: 40px;
+    padding: 9px 0;
+  }
 }
 
 .dsh-invest-instrument-body {
