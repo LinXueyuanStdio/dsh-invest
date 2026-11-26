@@ -78,7 +78,7 @@ function handle(id: string, source?: string, nativeType?: string) {
   };
 }
 
-function fakeChart() {
+function fakeChart(symbol?: { readonly description?: string }) {
   const handles: ReturnType<typeof handle>[] = [];
   const listeners = new Map<string, Set<(payload: unknown) => void>>();
   const configListeners = new Set<() => void>();
@@ -94,6 +94,9 @@ function fakeChart() {
     for (const cb of listeners.get('indicator:added') ?? []) cb({ id: created.id });
     return created;
   });
+  const symbolInfo = vi.fn(async (ticker: string) => (symbol?.description === undefined
+    ? undefined
+    : { ticker, description: symbol.description }));
   return {
     chart: {
       addIndicator,
@@ -111,7 +114,7 @@ function fakeChart() {
       emitConfig() {
         for (const cb of configListeners) cb();
       },
-      data: { resolve: () => ({ provider: 'binance', ticker: 'BTCUSDT' }) },
+      data: { resolve: () => ({ provider: 'binance', ticker: 'BTCUSDT' }), symbolInfo },
       renderer: {
         config: { grid: true } as unknown,
         getConfig() { return this.config; },
@@ -212,6 +215,51 @@ describe('默认时区', () => {
     });
     controller.mount(document.createElement('div'));
     expect(state.options).toMatchObject({ timezone: defaultChartTimezone() });
+    controller.destroy();
+  });
+});
+
+describe('顶栏/状态栏显示名', () => {
+  it('把 chart.data.symbolInfo 的 description 写进 ticker 节点,title 保留「名字 (代码)」', async () => {
+    const fake = fakeChart({ description: '贵州茅台' });
+    state.chart = fake.chart;
+    const controller = createVelaController(document.createElement('div'), {
+      theme: 'light',
+      providers: {},
+      engines: {},
+      symbol: 'tencent:600519',
+      timeframe: '1d',
+    });
+    const container = document.createElement('div');
+    const node = document.createElement('span');
+    node.className = 'vela-widget-symbol';
+    container.append(node);
+    controller.mount(container);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(node.textContent).toBe('贵州茅台');
+    expect(node.getAttribute('title')).toBe('贵州茅台 (600519)');
+    expect(fake.chart.data.symbolInfo).toHaveBeenCalledWith('tencent:600519');
+    controller.destroy();
+  });
+
+  it('没有 description 时保留 ticker', async () => {
+    const fake = fakeChart();
+    state.chart = fake.chart;
+    const controller = createVelaController(document.createElement('div'), {
+      theme: 'light',
+      providers: {},
+      engines: {},
+      symbol: 'tencent:600519',
+      timeframe: '1d',
+    });
+    const container = document.createElement('div');
+    const node = document.createElement('span');
+    node.className = 'vela-widget-symbol';
+    container.append(node);
+    controller.mount(container);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(node.textContent).toBe('600519');
+    expect(node.hasAttribute('title')).toBe(false);
     controller.destroy();
   });
 });

@@ -388,13 +388,6 @@ export interface VelaControllerOptions {
    */
   readonly onMarketChange?: (symbol: string, timeframe: string) => void;
 
-  /**
-   * 解析标的的显示名(顶栏/状态栏把 ticker 换成它)。
-   *
-   * Vela 没有显示名 API,上游只认 ticker 的源(腾讯 A 股)只能靠这里补名字。
-   * 缺席或返回 undefined 时保留 ticker(行情图对加密标的本来就是这样)。
-   */
-  readonly resolveSymbolName?: (symbol: string) => Promise<string | undefined>;
 }
 
 /**
@@ -895,18 +888,19 @@ export function createVelaController(
        */
       setDrawingToolsVisible(false);
       /*
-       * Vela 只把 ticker 写进顶栏/状态栏。上游只认 ticker 的源(A 股)需要宿主
-       * 解析出的名字,否则整张图只有 603986 —— 这里在挂载后补上。
+       * Vela 只把 ticker 写进顶栏/状态栏。名字是目录元数据:chart.data.symbolInfo
+       * 解析到 provider 的 getSymbolInfo,而 load() 已经预取过同一份(缓存 10 分钟)。
        */
-      const resolveName = options.resolveSymbolName;
-      symbolLabels = resolveName === undefined
-        ? undefined
-        : createSymbolLabels({
-          root: () => element,
-          symbol: () => cell?.symbol ?? options.symbol,
-          resolve: resolveName,
-        });
-      symbolLabels?.refresh();
+      symbolLabels = createSymbolLabels({
+        root: () => element,
+        symbol: () => cell?.symbol ?? options.symbol,
+        resolve: async (symbol) => {
+          const description = (await currentCell().chart.data.symbolInfo(symbol))?.['description'];
+          const name = typeof description === 'string' ? description.trim() : '';
+          return name === '' ? undefined : name;
+        },
+      });
+      symbolLabels.refresh();
       mounted = true;
       // 只服务搜索的源：先让这次 load 的 bar 走完，再让目录预取进场。
       scheduleDeferredWarm();
