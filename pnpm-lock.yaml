@@ -1491,6 +1491,9 @@ importers:
 
   packages/session/dsh-invest-executor-session-projection:
     dependencies:
+      dsh-invest-executor-session:
+        specifier: workspace:*
+        version: link:../dsh-invest-executor-session
       dsh-invest-executor-session-format:
         specifier: workspace:*
         version: link:../dsh-invest-executor-session-format
