@@ -389,3 +389,57 @@ test('writes a checkpoint every N events and once before the terminal block', as
   // 终局 checkpoint 盖的是停之前最后的 seq，不会写出第二条同 covers 的 checkpoint。
   expect(types.filter((type) => type === 'checkpoint/created')).toHaveLength(2);
 });
+
+test('writes action/rejected{agent-unbound} and refuses the call', async () => {
+  const { persistence, service } = await setup();
+  const handle = await service.create(header('exs_unbound'));
+  await service.append(handle, pending('session/created', { by: 'host' }));
+  await service.append(handle, pending('session/started', { by: 'host' }));
+  await expect(service.append(handle, pending('action/call', {
+    actionId: 'a1', name: 'order.place', actor: 'agent', agentSessionId: 'not-linked',
+    admission: 'next-step', target: { kind: 'compose' }, args: {},
+  }))).rejects.toThrow('agent-unbound');
+  const last = (await persistence.read('exs_unbound')).at(-1);
+  expect(last).toMatchObject({ type: 'action/rejected', data: { actionId: 'a1', reason: 'agent-unbound' } });
+});
+
+test('writes action/rejected{duplicate-action} for a repeated actionId', async () => {
+  const { persistence, service } = await setup();
+  const handle = await service.create(header('exs_dup'));
+  await service.append(handle, pending('session/created', { by: 'host' }));
+  await service.append(handle, pending('session/started', { by: 'host' }));
+  const call = (): PendingExecutorEvent => pending('action/call', {
+    actionId: 'a1', name: 'order.place', actor: 'human',
+    admission: 'next-step', target: { kind: 'compose' }, args: {},
+  });
+  await service.append(handle, call());
+  await expect(service.append(handle, call())).rejects.toThrow('duplicate-action');
+  const last = (await persistence.read('exs_dup')).at(-1);
+  expect(last).toMatchObject({ type: 'action/rejected', data: { actionId: 'a1', reason: 'duplicate-action' } });
+});
+
+test('refuses an inject whose subscription was never accepted', async () => {
+  const { service } = await setup();
+  const handle = await service.create(header('exs_inject'));
+  await service.append(handle, pending('session/created', { by: 'host' }));
+  await service.append(handle, pending('session/started', { by: 'host' }));
+  await expect(service.append(handle, pending('inject/prepared', {
+    injectionId: 'inj_1', subscriptionId: 'sub_missing', agentSessionId: 'agent-1',
+    source: { kind: 'bars', key: 'btc' }, messageId: 'msg_inj_1',
+    digest: 'sha256:x', text: 'x',
+  }))).rejects.toThrow('unknown-subscription');
+});
+
+test('accepts a ref to an earlier id and rejects a future one', async () => {
+  const { service } = await setup();
+  const handle = await service.create(header('exs_refs'));
+  await service.append(handle, pending('session/created', { by: 'host' }));
+  await service.append(handle, pending('session/started', { by: 'host' }));
+  await service.append(handle, pending('cycle/start', { cycleId: 'cy_1', stimulus: { cause: 'manual' } }));
+  await service.append(handle, { ...pending('action/call', {
+    actionId: 'a1', name: 'order.place', actor: 'human', admission: 'next-step', target: { kind: 'compose' }, args: {},
+  }), refs: { cycle: 'cy_1' } });
+  await expect(service.append(handle, { ...pending('action/call', {
+    actionId: 'a2', name: 'order.place', actor: 'human', admission: 'next-step', target: { kind: 'compose' }, args: {},
+  }), refs: { cycle: 'cy_missing' } })).rejects.toThrow('dangling-ref');
+});

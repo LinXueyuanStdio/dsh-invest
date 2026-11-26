@@ -5,6 +5,10 @@ export type SessionLifecycleErrorCode =
   | 'foreign-target'
   | 'invalid-target'
   | 'invalid-transition'
+  | 'dangling-ref'
+  | 'agent-unbound'
+  | 'duplicate-action'
+  | 'unknown-subscription'
   | 'closed';
 
 export class SessionLifecycleError extends Error {
