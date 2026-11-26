@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import type { ExecutorAccount, Executor, PendingExecutorEvent } from 'dsh-invest-executor';
+import { createExecutorWorker, type ExecutorAccount, type Executor, type PendingExecutorEvent } from 'dsh-invest-executor';
 import type { ClockSchedule, ClockTimers } from 'dsh-invest-executor-clock';
 import type { InboundBar } from 'dsh-invest-executor-loop';
 import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
@@ -915,4 +915,61 @@ test('takes the webhook occurrence key from the dedupe header and rejects a miss
   const types = (await persistence.read('exs_webhook')).map((event) => event.type);
   expect(types.filter((type) => type === 'trigger/fired')).toHaveLength(1);
   expect(types).toContain('trigger/rejected');
+});
+
+test('pumps a paper order with no market series (empty instruments)', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'executor-paper-empty-'));
+  roots.push(root);
+  const persistence = createJsonlExecutorSessionPersistence({ root, project: null });
+  const queue: Array<{ run: () => void; at: number }> = [];
+  let current = NOW;
+  const timers = {
+    setTimer(run: () => void, delay: number) { queue.push({ run, at: current + delay }); return queue.length; },
+    clearTimer() {},
+  };
+  const host = createExecutorSessionHost({
+    persistence,
+    scheduleOf: () => EVERY_MINUTE,
+    now: () => current,
+    timers,
+    buildExecutors: (_header, append) => [createExecutorWorker({
+      executorId: EXEC,
+      pluginId: 'binance',
+      kind: 'spot',
+      account: ACCOUNT,
+      actions: () => [{ name: 'order.place', owner: 'executor', inputSchema: {}, riskClass: 'write' }],
+      append,
+      now: () => NOW,
+      execute: async (call) => ({ requestId: call.actionId, actionId: call.actionId, status: 'accepted' }),
+    })],
+  });
+  hosts.push(host);
+  const sid = 'exs_paper_empty';
+  const empty = parseExecutorSessionHeader({
+    ...header(sid),
+    accounts: [{
+      executorId: EXEC, pluginId: 'binance', kind: 'spot', mode: 'paper',
+      venue: 'binance', accountId: ACCOUNT.accountId, accountRef: ACCOUNT.accountRef,
+      instruments: [],
+    }],
+  });
+  await host.create(empty, 'human:lxy');
+  const compose = host.composeOf(sid)!;
+  await compose.submit({
+    actionId: 'o1', name: 'order.place', actor: 'automation', admission: 'next-step',
+    target: { kind: 'executor', executorId: EXEC, accountId: ACCOUNT.accountId }, args: {},
+  });
+  expect(compose.inbox()).toHaveLength(1);
+
+  const next = queue.shift()!;
+  current = Math.max(current, next.at);
+  next.run();
+  for (let i = 0; i < 50; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const events = await persistence.read(sid);
+    if (events.some((event) => event.type === 'action/result')) break;
+  }
+  const events = await persistence.read(sid);
+  expect(events.map((event) => event.type)).toContain('cycle/start');
+  expect(events.find((event) => event.type === 'action/result')?.data).toMatchObject({ actionId: 'o1', status: 'accepted' });
 });
