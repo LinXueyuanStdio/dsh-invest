@@ -51,10 +51,7 @@ import { chartContributionRegistry } from './contributions/registry.ts';
 import { withSessionHeader } from '../session.ts';
 import { getSessionId, getShell } from '../shell.ts';
 import { mountOrderPanel } from './order-panel.ts';
-import { mountStockDetailPanel } from './stock-detail-panel.ts';
-import type { StockDetailChart } from '../components/stock-detail-panel.tsx';
-import { createDetailApi } from '../detail-api.ts';
-import { sharedDetailStream } from '../detail-stream.ts';
+import { mountStockDetailPanel, type StockDetailChart } from './stock-detail-panel.ts';
 import type { DetailSection } from '../../shared/detail.ts';
 import { currentWatchlistPanelView } from '../invest/panel-host.ts';
 import { basicSetup } from 'codemirror';
@@ -133,34 +130,6 @@ export function configureVelaExtensions(next: VelaExtensionsBridge | undefined):
 /** 取桥,没有就返回 undefined。 */
 function bridgeOf(): VelaExtensionsBridge | undefined {
   return bridge;
-}
-
-/** 详情面板的 tab 持久化：读/写 chart.json 的 extensions.dshInvest.detail。 */
-function detailTabStore() {
-  return {
-    async read(): Promise<DetailSection | undefined> {
-      const store = bridgeOf();
-      if (store === undefined) return undefined;
-      try {
-        const state = await store.read();
-        return state.extensions.detail?.activeTab;
-      } catch {
-        return undefined;
-      }
-    },
-    async write(tab: DetailSection): Promise<void> {
-      const store = bridgeOf();
-      if (store === undefined) return;
-      try {
-        await store.update((current) => ({
-          ...current,
-          detail: { ...current.detail, activeTab: tab },
-        }));
-      } catch (error) {
-        reportToHost('chart.detail-tab-persist', { error: String(error) });
-      }
-    },
-  };
 }
 
 /** 页面接线测试用:读当前桥。 */
@@ -1458,10 +1427,6 @@ export function installVelaExtensions(): void {
         chart: chartView,
         body,
         header,
-        locale: bridgeOf()?.locale() ?? 'zh',
-        api: createDetailApi({ locale: () => bridgeOf()?.locale() ?? 'zh' }),
-        tabStore: detailTabStore(),
-        stream: sharedDetailStream(),
       });
       return {
         onChart: (next) => {

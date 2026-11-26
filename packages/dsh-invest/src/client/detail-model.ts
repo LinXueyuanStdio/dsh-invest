@@ -1,8 +1,8 @@
 /**
  * 标的详情的纯模型：section 状态、符号解析与三个读取器。
  *
- * 这里不 import React、不 import 组件。旧的 `stock-detail-panel` 与新的
- * `instrument/*` 都从这一份读，避免 controller 反向依赖一个组件文件。
+ * 这里不 import React、不 import 组件。`instrument/*` 从这一份读，避免
+ * controller 反向依赖一个组件文件。
  *
  * @module dsh-invest/client/detail-model
  */
