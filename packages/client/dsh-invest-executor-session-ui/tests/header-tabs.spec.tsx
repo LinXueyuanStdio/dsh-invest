@@ -88,7 +88,90 @@ it('opens the linked agent session from the status badge', async () => {
   );
   expect(tree.query('[data-session-agent-link]')?.textContent).toContain('已连接');
   await flush(() => { (tree.query('[data-session-agent-link]') as HTMLButtonElement).click(); });
-  expect(onOpenAgentSession).toHaveBeenCalledTimes(1);
+  expect(onOpenAgentSession).toHaveBeenCalledWith('agent-1');
+  tree.unmount();
+});
+
+it('jumps to the linked session only when it is not the current one', async () => {
+  const view = sessionView();
+  const linked = { ...view, link: { status: 'linked' as const, sessionId: 'agent-1', sessionIds: ['agent-1'] } };
+  const onOpenAgentSession = vi.fn();
+  const tree = mount(
+    <SessionHeader view={linked} currentSessionId="agent-1" onOpenAgentSession={onOpenAgentSession} />,
+  );
+  // 当前会话就是唯一连接：徽标只报状态，不做一次「跳到原地」。
+  expect(tree.query('[data-session-agent-current="agent-1"]')).not.toBeNull();
+  expect(tree.query('[data-session-agent-link]')).toBeNull();
+  expect(tree.query('[data-session-agent-current]')?.getAttribute('title')).toContain('当前 Agent 会话');
+  tree.unmount();
+
+  const other = mount(
+    <SessionHeader view={linked} currentSessionId="agent-9" onOpenAgentSession={onOpenAgentSession} />,
+  );
+  await flush(() => { (other.query('[data-session-agent-link="agent-1"]') as HTMLButtonElement).click(); });
+  expect(onOpenAgentSession).toHaveBeenCalledWith('agent-1');
+  other.unmount();
+});
+
+it('lists every linked agent session with status and jumps to the chosen one', async () => {
+  const view = sessionView();
+  const linked = { ...view, link: { status: 'linked' as const, sessionId: 'agent-1', sessionIds: ['agent-1', 'agent-2'] } };
+  const onOpenAgentSession = vi.fn();
+  const now = Date.now();
+  const tree = mount(
+    <SessionHeader
+      view={linked}
+      currentSessionId="agent-1"
+      onOpenAgentSession={onOpenAgentSession}
+      agentSessions={[
+        { sessionId: 'agent-1', title: '主策略会话', running: true, updatedAt: now - 2 * 60_000 },
+        { sessionId: 'agent-2', title: '研究会话', running: false, updatedAt: now - 3 * 60 * 60_000 },
+      ]}
+    />,
+  );
+  const trigger = tree.query('[data-session-agent-menu]') as HTMLButtonElement;
+  expect(trigger.textContent).toContain('已连接 · 2');
+  await flush(() => { trigger.click(); });
+
+  const rows = [...document.body.querySelectorAll('[data-session-agent-row]')];
+  expect(rows).toHaveLength(2);
+  expect(rows[0]?.textContent).toContain('主策略会话');
+  expect(rows[0]?.textContent).toContain('当前会话');
+  expect(rows[0]?.textContent).toContain('运行中');
+  expect(rows[0]?.textContent).toContain('2 分钟前');
+  expect(rows[1]?.textContent).toContain('研究会话');
+  expect(rows[1]?.textContent).toContain('空闲');
+  expect(rows[1]?.textContent).toContain('3 小时前');
+
+  // 点当前会话：菜单关掉，不切会话。
+  const buttons = [...document.body.querySelectorAll('[role="menuitem"]')] as HTMLButtonElement[];
+  await flush(() => { buttons[0]!.click(); });
+  expect(onOpenAgentSession).not.toHaveBeenCalled();
+  expect(document.body.querySelector('[data-session-agent-row]')).toBeNull();
+
+  await flush(() => { trigger.click(); });
+  const reopened = [...document.body.querySelectorAll('[role="menuitem"]')] as HTMLButtonElement[];
+  await flush(() => { reopened[1]!.click(); });
+  expect(onOpenAgentSession).toHaveBeenCalledWith('agent-2');
+  tree.unmount();
+});
+
+it('opens the linked-session menu on hover', async () => {
+  const view = sessionView();
+  const linked = { ...view, link: { status: 'linked' as const, sessionId: 'agent-1', sessionIds: ['agent-1', 'agent-2'] } };
+  const tree = mount(<SessionHeader view={linked} onOpenAgentSession={() => {}} />);
+  const trigger = tree.query('[data-session-agent-menu]') as HTMLButtonElement;
+  expect(document.body.querySelector('[data-session-agent-row]')).toBeNull();
+  await flush(async () => {
+    trigger.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 220));
+  });
+  expect(document.body.querySelectorAll('[data-session-agent-row]')).toHaveLength(2);
+  // 悬停开着的菜单上点一下只把它钉住；再点一下才关。
+  await flush(() => { trigger.click(); });
+  expect(document.body.querySelectorAll('[data-session-agent-row]')).toHaveLength(2);
+  await flush(() => { trigger.click(); });
+  expect(document.body.querySelector('[data-session-agent-row]')).toBeNull();
   tree.unmount();
 });
 

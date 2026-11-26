@@ -63,7 +63,17 @@ export type SessionSelectorLike = (
  * 请求既不带 workspace 头,面板也拿不到工作区,于是退回全局自选。
  */
 export interface SessionsSnapshotLike {
-  readonly byId?: Record<string, { readonly cwd?: unknown } | undefined>;
+  readonly byId?: Record<string, {
+    readonly cwd?: unknown;
+    /** 持久化的标题；宿主还没投影出来时缺席。 */
+    readonly title?: unknown;
+    /** 人看的名字：标题 → 项目目录名 → 会话 id。 */
+    readonly displayTitle?: unknown;
+    /** 宿主侧是否还有活的 Agent。 */
+    readonly running?: unknown;
+    /** 最后一次活动时间。 */
+    readonly updatedAt?: unknown;
+  } | undefined>;
 }
 
 /** `useSessions(selector)` 的结构类型。 */

@@ -8,6 +8,7 @@ import { RecordsView, type RecordFilters } from './RecordsView.tsx';
 import { resolveActiveSessionView, SESSION_VIEW_PANEL_ID, sessionTabDomId, useSessionTabs } from './session-tabs.ts';
 import { useTradeSections } from './trade-sections.ts';
 import { SessionHeader } from './SessionHeader.tsx';
+import type { AgentSessionLink } from './AgentLinkBadge.tsx';
 import { SessionApprovalComposer, type ApprovalDecisionError } from './SessionApprovalComposer.tsx';
 import { SessionStatusLine, type SessionFootIcons } from './SessionStatusLine.tsx';
 import { TradeView, type TradeAccountStat } from './TradeView.tsx';
@@ -41,7 +42,11 @@ export interface SessionShellProps {
   readonly equityCard?: ReactNode;
   onDownloadTransactions?(): void;
   onDownloadPositions?(): void;
-  onOpenAgentSession?(): void;
+  /** 仍连着的 agent session 的补充信息（标题/运行状态/最近活动）。 */
+  readonly agentSessions?: readonly AgentSessionLink[];
+  /** 当前页面所属的 agent session。 */
+  readonly currentSessionId?: string;
+  onOpenAgentSession?(sessionId: string): void;
   onStop?(): void;
   /** 页面栈里的返回键；局部视图（底页/面板）不传。 */
   onBack?(): void;
@@ -170,7 +175,14 @@ export function SessionShell(props: SessionShellProps): ReactElement {
   const dockBody = ui.dockTab === 'order' ? dock.order : ui.dockTab === 'positions' ? dock.positions : dock.orders;
   return (
     <section className="dsh-invest-executor-session" data-session-shell>
-      <SessionHeader t={t} view={view} {...(props.onBack === undefined ? {} : { onBack: props.onBack })} {...(props.onOpenAgentSession === undefined ? {} : { onOpenAgentSession: props.onOpenAgentSession })}>
+      <SessionHeader
+        t={t}
+        view={view}
+        {...(props.onBack === undefined ? {} : { onBack: props.onBack })}
+        {...(props.agentSessions === undefined ? {} : { agentSessions: props.agentSessions })}
+        {...(props.currentSessionId === undefined ? {} : { currentSessionId: props.currentSessionId })}
+        {...(props.onOpenAgentSession === undefined ? {} : { onOpenAgentSession: props.onOpenAgentSession })}
+      >
         <div className="dsh-invest-executor-session-tabs-row">
           <ViewTabs
             t={t}
