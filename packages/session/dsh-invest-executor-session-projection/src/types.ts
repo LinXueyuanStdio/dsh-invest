@@ -82,6 +82,8 @@ export interface Reconcile {
   readonly resolvedBy?: string;
   readonly resultingSeqs?: readonly number[];
   readonly outstanding?: boolean;
+  /** drift 事件的 at；attention 排序用。 */
+  readonly at?: number;
   readonly asOfSeq: number;
 }
 
@@ -153,6 +155,22 @@ export interface Inject {
   readonly asOfSeq: number;
 }
 
+/** 需要人注意的未决项：审批 / 未决差异 / 失败注入。 */
+export interface Attention {
+  readonly kind: 'approval' | 'drift' | 'inject';
+  readonly id: string;
+  /** 该事项出现的时间（approval.requestedAt / drift.at / inject.preparedAt）。 */
+  readonly since: number;
+  readonly actionId?: string;
+}
+
+/** 读侧连通性：只从日志事实推，不落盘。 */
+export interface Connectivity {
+  readonly scheduler: 'running' | 'stopped' | 'unknown';
+  readonly venue: 'ok' | 'error' | 'unknown';
+  readonly watch: 'open' | 'closed' | 'unknown';
+}
+
 export interface ExecutorSessionSnapshot {
   readonly asOfSeq: number;
   readonly state: ExecutorSessionState;
@@ -166,4 +184,6 @@ export interface ExecutorSessionSnapshot {
   readonly fills: Readonly<Record<string, Fill>>;
   readonly book?: Book;
   readonly injects: readonly Inject[];
+  readonly attention: readonly Attention[];
+  readonly connectivity: Connectivity;
 }

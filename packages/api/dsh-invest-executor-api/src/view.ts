@@ -323,6 +323,19 @@ export interface ExecutorHistoryWindow {
   readonly loadedEvents: number;
 }
 
+export interface AttentionView {
+  readonly kind: 'approval' | 'drift' | 'inject';
+  readonly id: string;
+  readonly since: number;
+  readonly actionId?: string;
+}
+
+export interface ConnectivityView {
+  readonly scheduler: 'running' | 'stopped' | 'unknown';
+  readonly venue: 'ok' | 'error' | 'unknown';
+  readonly watch: 'open' | 'closed' | 'unknown';
+}
+
 export interface ExecutorSessionView {
   readonly executorSessionId: string;
   readonly asOfSeq: number;
@@ -341,6 +354,8 @@ export interface ExecutorSessionView {
   readonly reconcile: readonly ReconcileView[];
   readonly subscriptions: readonly SubscriptionView[];
   readonly injects: readonly InjectView[];
+  readonly attention: readonly AttentionView[];
+  readonly connectivity: ConnectivityView;
   readonly link: ExecutorSessionLinkView;
   /** 日志里的展示事件序列；对话/轨迹的事实源。 */
   readonly activity: readonly ActivityEventView[];
@@ -835,6 +850,13 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
     reconcile,
     subscriptions,
     injects,
+    attention: snapshot.attention.map((row) => ({
+      kind: row.kind,
+      id: row.id,
+      since: row.since,
+      ...(row.actionId === undefined ? {} : { actionId: row.actionId }),
+    })),
+    connectivity: snapshot.connectivity,
     link,
     activity: input.activity ?? [],
     turns: input.turns ?? [],

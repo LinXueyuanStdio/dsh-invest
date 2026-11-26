@@ -133,6 +133,8 @@ export const DICT_EN = {
   'executor.dock.accountOrder': 'Order account',
   'executor.dock.accountPositions': 'Positions accounts',
   'executor.dock.accountOrders': 'Open orders accounts',
+  'executor.attention.title': '{count} items need attention',
+  'executor.attention.count': 'Attention {count}',
   'executor.foot.aria': 'Session status',
   'executor.foot.counts': '{turns} turns · {steps} steps',
   'executor.foot.clockAria': 'Next tick in {time}',

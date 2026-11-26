@@ -372,6 +372,7 @@ export function SessionStatusLine({ t = LOCAL_TRANSLATE, view, tradeStats, now, 
   const tone = toneOf(totals.pnl);
   const cash = totals.equity !== undefined && totals.positions !== undefined ? totals.equity - totals.positions : undefined;
   const toneClass = tone === 'flat' ? '' : `dsh-invest-executor-session-foot-${tone}`;
+  const attentionCount = view.attention?.length ?? 0;
 
   return (
     <div className="dsh-invest-executor-session-foot" data-session-foot role="group" aria-label={t('executor.foot.aria')}>
@@ -401,6 +402,16 @@ export function SessionStatusLine({ t = LOCAL_TRANSLATE, view, tradeStats, now, 
         {icons === undefined ? null : <icons.gauge size={13} />}
         <span>{t('executor.foot.counts', { turns: turns.length, steps })}</span>
       </FootStat>
+      {attentionCount === 0 ? null : (
+        <span
+          className="dsh-invest-executor-session-foot-item"
+          data-foot="attention"
+          data-testid="session-attention"
+          title={t('executor.attention.title', { count: attentionCount })}
+        >
+          <span>{t('executor.attention.count', { count: attentionCount })}</span>
+        </span>
+      )}
       <FootStat
         t={t}
         kind="clock"

@@ -139,6 +139,8 @@ export const DICT_ZH = {
   'executor.dock.accountOrder': '下单账户',
   'executor.dock.accountPositions': '持仓账户',
   'executor.dock.accountOrders': '挂单账户',
+  'executor.attention.title': '{count} 项待处理',
+  'executor.attention.count': '待处理 {count}',
   'executor.foot.aria': '会话状态',
   'executor.foot.counts': '{turns} 轮 · {steps} 步',
   'executor.foot.clockAria': '距下次调度 {time}',

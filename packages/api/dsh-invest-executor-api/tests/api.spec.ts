@@ -5,8 +5,8 @@ import { createExecutorSessionView } from '../src/view.ts';
 it('serializes exactly the documented wire keys and no v1 status', () => {
   const view = viewOf(BASE);
   expect(Object.keys(view).sort()).toEqual([
-    'accounts', 'actions', 'activity', 'approvals', 'asOfSeq', 'clock',
-    'executorSessionId', 'executors', 'fills', 'history', 'inbox', 'injects',
+    'accounts', 'actions', 'activity', 'approvals', 'asOfSeq', 'attention', 'clock',
+    'connectivity', 'executorSessionId', 'executors', 'fills', 'history', 'inbox', 'injects',
     'link', 'orders', 'portfolio', 'positions', 'reconcile', 'status',
     'subscriptions', 'title', 'turns',
   ]);

@@ -116,3 +116,27 @@ it('infers the every interval from nextAt and lastTickAt for older views', async
   expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain('每 1 分钟');
   foot.unmount();
 });
+
+it('shows the attention count only when something is unresolved', () => {
+  const base = sessionView();
+  const none = renderToStaticMarkup(
+    <SessionStatusLine t={translatorFor('zh')} view={base} now={() => 1_000_000} />,
+  );
+  expect(none).not.toContain('data-foot="attention"');
+
+  const html = renderToStaticMarkup(
+    <SessionStatusLine
+      t={translatorFor('zh')}
+      view={{
+        ...base,
+        attention: [
+          { kind: 'approval', id: 'a1', since: 1, actionId: 'act-1' },
+          { kind: 'drift', id: 'd1', since: 2 },
+        ],
+      }}
+      now={() => 1_000_000}
+    />,
+  );
+  expect(html).toContain('data-foot="attention"');
+  expect(html).toContain('2 项待处理');
+});
