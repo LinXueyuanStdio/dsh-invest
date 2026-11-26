@@ -176,7 +176,7 @@ function CcxtLooseTicket({ market, ...props }: TicketUiProps & { readonly market
         onClick={() => { props.submit({ actionName: props.action.name, args: { instrument, side, type, qty, ...(type === 'limit' ? { price } : {}) } }); }}>
         {side === 'buy' ? '买入' : '卖出'} {instrument}
       </button>
-      {hasFeed && instrument !== '' ? (
+      {hasFeed ? (
         <OrderBook t={props.t} levels={feed.levels} loading={feed.loading} priceUnit={props.account.currency ?? ''} instrument={instrument} />
       ) : null}
     </div>
