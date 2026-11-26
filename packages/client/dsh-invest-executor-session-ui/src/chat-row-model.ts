@@ -45,6 +45,8 @@ export interface ChatRow {
   readonly stages?: readonly string[];
   /** 轮次身份；turn/start 与 turn/end 合并成一条分隔线。 */
   readonly turnKey?: string;
+  /** 轮次序号；cycle 事件自己带 turn，legacy 的 turnKey 是 cycleId，不能拿它转数字。 */
+  readonly turnNumber?: number;
   /** 该轮次是否已经收到 turn/end。 */
   readonly turnClosed?: boolean;
   /** turn/end 的 reason；error/aborted/interrupted 不允许整轮折叠。 */
@@ -56,6 +58,8 @@ export interface ChatRow {
   readonly orderKind?: 'order' | 'fill';
   readonly fill?: ChatFill;
   readonly tone?: ChatTone;
+  /** 没有专属渲染的事件：类型与 payload 留在行上，界面用 details 摊开。 */
+  readonly unknown?: { readonly type: string; readonly payload: unknown };
 }
 
 function objectOf(value: unknown): Record<string, unknown> | undefined {
@@ -307,6 +311,7 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
       return {
         ...base, priority: 'high', kind: 'turn',
         ...(cycle === '' ? {} : { turnKey: cycle }),
+        ...(typeof data['turn'] === 'number' ? { turnNumber: data['turn'] } : {}),
         title: t('executor.chat.turn.start', { turn: cycle || t('executor.dash') }),
         event: t('executor.chat.event.turn'),
         meta: metaOf([
@@ -323,6 +328,7 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
         ...base, priority: 'high', kind: 'turn', turnClosed: true,
         ...(text(data['reason']) === '' ? {} : { turnReason: text(data['reason']) }),
         ...(cycle === '' ? {} : { turnKey: cycle }),
+        ...(typeof data['turn'] === 'number' ? { turnNumber: data['turn'] } : {}),
         title: t('executor.chat.turn.end', { turn: cycle || t('executor.dash') }),
         event: t('executor.chat.event.turn'),
         meta: metaOf([
@@ -518,7 +524,11 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
         event: t('executor.chat.event.connection'),
         tone: event.type.includes('disconnected') ? 'warn' : 'ok',
       };
-      return { ...base, priority: 'low', kind: 'system', title: t('executor.chat.event.sessionFallback'), event: t('executor.chat.event.status') };
+      return {
+        ...base, priority: 'low', kind: 'system',
+        title: t('executor.chat.event.sessionFallback'), event: t('executor.chat.event.status'),
+        unknown: { type: event.type, payload: event.data },
+      };
     }
   }
 }

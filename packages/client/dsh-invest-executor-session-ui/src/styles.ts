@@ -633,7 +633,7 @@ export const SESSION_UI_CSS = `
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
-.dsh-invest-executor-session-chat-body { margin-top: 4px; color: var(--ex-muted); font-size: 11.5px; line-height: 1.55; overflow-wrap: anywhere; }
+.dsh-invest-executor-session-chat-body { margin-top: 4px; color: var(--ex-muted); font-size: 11.5px; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; }
 .dsh-invest-executor-session-chat-aside {
   order: 2;
   flex: 0 1 28%;
@@ -674,7 +674,7 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-chat-notice[data-tone="bad"] .dsh-invest-executor-session-chat-notice-dot { background: var(--ex-red); }
 .dsh-invest-executor-session-chat-notice-actor { color: var(--ex-dim); font-size: 8.5px; }
 .dsh-invest-executor-session-chat-notice-text { color: var(--ex-muted); }
-.dsh-invest-executor-session-chat-notice-detail { flex-basis: 100%; color: var(--ex-dim); font-size: 9.5px; }
+.dsh-invest-executor-session-chat-notice-detail { flex-basis: 100%; color: var(--ex-dim); font-size: 9.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .dsh-invest-executor-session-chat-notice-time { color: var(--ex-dim); font-family: var(--ex-mono); font-size: 9px; }
 .dsh-invest-executor-session-chat-row[data-kind="turn"] { justify-content: stretch; margin: 8px 0 3px; }
 .dsh-invest-executor-session-chat-turn {
@@ -698,6 +698,7 @@ export const SESSION_UI_CSS = `
   font-size: 9px;
   line-height: 1.45;
   overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 .dsh-invest-executor-session-chat-head {
   display: flex;
@@ -807,6 +808,85 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-chat-turn-control:hover { color: var(--ex-muted); }
 .dsh-invest-executor-session-chat-turn-chevron { display: inline-block; margin-left: 2px; transition: transform .18s ease; }
 .dsh-invest-executor-session-chat-turn-chevron[data-open="true"] { transform: rotate(90deg); }
+.dsh-invest-executor-session-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+.dsh-invest-executor-session-chat-unknown-payload { flex-basis: 100%; min-width: 0; margin-top: 4px; }
+.dsh-invest-executor-session-chat-unknown-payload > summary {
+  color: var(--ex-dim);
+  font-size: 9.5px;
+  cursor: pointer;
+  list-style: none;
+}
+.dsh-invest-executor-session-chat-unknown-payload > summary::before { content: "›"; display: inline-block; margin-right: 4px; transition: transform .15s ease; }
+.dsh-invest-executor-session-chat-unknown-payload[open] > summary::before { transform: rotate(90deg); }
+.dsh-invest-executor-session-chat-unknown-payload pre {
+  max-height: 40vh;
+  margin: 4px 0 0;
+  overflow: auto;
+  color: var(--ex-muted);
+  font-family: var(--ex-mono);
+  font-size: 9px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.dsh-invest-executor-session-chat-unknown-truncated { color: var(--ex-dim); font-size: 9px; }
+.dsh-invest-executor-session-chat-row-action {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--ex-dim);
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity .12s ease, color .12s ease;
+}
+.dsh-invest-executor-session-chat-row-action svg { width: 12px; height: 12px; }
+.dsh-invest-executor-session-chat-row:hover .dsh-invest-executor-session-chat-row-action,
+.dsh-invest-executor-session-chat-row:focus-within .dsh-invest-executor-session-chat-row-action { opacity: 1; }
+.dsh-invest-executor-session-chat-row-action:hover { color: var(--ex-muted); }
+.dsh-invest-executor-session-chat-row-action:focus-visible { opacity: 1; outline: 1px solid var(--ex-muted); outline-offset: 1px; }
+.dsh-invest-executor-session-chat-row-action[data-copied] { opacity: 1; color: var(--ex-green); }
+@media (prefers-reduced-motion: reduce) {
+  .dsh-invest-executor-session-chat-row-action { transition: none; }
+}
+.dsh-invest-executor-session-chat-turn-duration { color: var(--ex-dim); font-family: var(--ex-mono); font-size: 8.5px; }
+.dsh-invest-executor-session-chat-running {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 3px 0;
+  color: var(--ex-muted);
+  font-size: 10px;
+}
+.dsh-invest-executor-session-chat-running-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: dsh-invest-executor-session-running-pulse 1.4s ease-in-out infinite;
+}
+@keyframes dsh-invest-executor-session-running-pulse {
+  50% { opacity: .35; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dsh-invest-executor-session-chat-running-dot { animation: none; }
+}
 .dsh-invest-executor-session-chat-mini {
   display: flex;
   align-items: baseline;
@@ -868,6 +948,11 @@ export const SESSION_UI_CSS = `
   .dsh-invest-executor-session-chat-fold-body { transition: none; }
 }
 
+/* 收起轮次的行仍留在 DOM（hidden="until-found"），靠这个容器做行与行之间的边界。 */
+.dsh-invest-executor-session-chat-row-slot { width: 100%; min-width: 0; }
+.dsh-invest-executor-session-chat-row-slot:focus { outline: none; }
+/* 收起轮次的 group 没有 header，容器不该留着 2px 外边距的空隙。 */
+.dsh-invest-executor-session-chat-fold[data-chat-fold-hidden] { margin: 0; }
 .dsh-invest-executor-session-chat-fold { width: 100%; max-width: 94%; margin: 2px auto; }
 .dsh-invest-executor-session-chat-fold > summary {
   display: flex;

@@ -16,6 +16,8 @@ export interface ExecutorNodeRendererProps {
   /** Present only for the turn-process control seat. */
   readonly open?: boolean;
   readonly onToggle?: () => void;
+  /** A Turn with no process members has nothing to fold: render a label, not a control. */
+  readonly empty?: boolean;
 }
 
 export type ExecutorNodeRenderer = (props: ExecutorNodeRendererProps) => ReactElement | null;

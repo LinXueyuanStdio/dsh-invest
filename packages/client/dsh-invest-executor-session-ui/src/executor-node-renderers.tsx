@@ -1,6 +1,8 @@
 import type { ReactElement } from 'react';
 import { ChatRowView } from './chat-row-view.tsx';
-import { dateLocale } from './i18n.ts';
+import type { ExecutorChatNode } from './conversation-core/index.ts';
+import { formatChatClock } from './chat-clock.ts';
+import { formatSpan } from './trajectory-model.ts';
 import { registerExecutorNodeRenderer, resolveExecutorNodeRenderer, type ExecutorNodeRenderer, type ExecutorNodeRendererProps } from './conversation-core/index.ts';
 import type { ExecutorChatNodeKind } from './conversation-core/index.ts';
 
@@ -11,7 +13,7 @@ function turnHeader({ node, view, t }: ExecutorNodeRendererProps): ReactElement 
   if (turn === undefined) return null;
   const status = turn.status === 'open' ? t('executor.chat.turnNav.open')
     : turn.status === 'error' ? t('executor.chat.turnNav.failed') : t('executor.chat.turnNav.closed');
-  const time = new Date(turn.time).toLocaleTimeString(dateLocale(t), { hour: '2-digit', minute: '2-digit', hour12: false });
+  const time = formatChatClock(turn.time, t);
   const tick = turn.tickSeq === null ? '' : `#${String(turn.tickSeq)}`;
   return (
     <div className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`node:${node.key}`} data-kind="turn" data-align="center" data-chat-turn-header>
@@ -25,13 +27,27 @@ function turnHeader({ node, view, t }: ExecutorNodeRendererProps): ReactElement 
 }
 
 /** Turn footer owns the fold affordance; ChatView only supplies open/onToggle. */
-function turnProcess({ node, view, t, open = false, onToggle }: ExecutorNodeRendererProps): ReactElement | null {
+function turnProcess({ node, view, t, open = false, onToggle, empty = false }: ExecutorNodeRendererProps): ReactElement | null {
   const data = node.data;
   if (data.kind !== 'turn-process') return null;
   const turn = view.turns?.find((entry) => entry.turn === data.turn);
   const status = turn?.status === 'open' ? t('executor.chat.turnNav.open')
     : turn?.status === 'error' ? t('executor.chat.turnNav.failed') : t('executor.chat.turnNav.closed');
-  const time = new Date(turn?.time ?? node.time).toLocaleTimeString(dateLocale(t), { hour: '2-digit', minute: '2-digit', hour12: false });
+  const time = formatChatClock(turn?.time ?? node.time, t);
+  const title = t(data.status === 'open' ? 'executor.chat.turn.start' : 'executor.chat.turn.end', { turn: data.turn });
+  const duration = turnDuration(node);
+  if (empty) {
+    return (
+      <div className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`node:${node.key}`} data-kind="turn" data-align="center" data-density="balanced" data-chat-turn-key={String(data.turn)}>
+        <div className="dsh-invest-executor-session-chat-turn" data-chat-turn>
+          <span>{title}</span>
+          <span className="dsh-invest-executor-session-chat-turn-status" data-chat-turn-status={turn?.status ?? data.status}>{status}</span>
+          <small>{time}</small>
+          {duration === undefined ? null : <span className="dsh-invest-executor-session-chat-turn-duration">{t('executor.chat.turn.duration', { duration })}</span>}
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`node:${node.key}`} data-kind="turn" data-align="center" data-density="balanced" data-chat-turn-key={String(data.turn)}>
       <button
@@ -42,13 +58,21 @@ function turnProcess({ node, view, t, open = false, onToggle }: ExecutorNodeRend
         aria-expanded={open}
         onClick={(event) => { event.currentTarget.focus(); onToggle?.(); }}
       >
-        <span>{t(data.status === 'open' ? 'executor.chat.turn.start' : 'executor.chat.turn.end', { turn: data.turn })}</span>
+        <span>{title}</span>
         <span className="dsh-invest-executor-session-chat-turn-status" data-chat-turn-status={turn?.status ?? data.status}>{status}</span>
         <small>{time}</small>
+        {duration === undefined ? null : <span className="dsh-invest-executor-session-chat-turn-duration">{t('executor.chat.turn.duration', { duration })}</span>}
         <span className="dsh-invest-executor-session-chat-turn-chevron" data-open={open} aria-hidden="true">›</span>
       </button>
     </div>
   );
+}
+
+/** 轮次耗时：Node 首末事件的间隔；只有一个事件时不猜。 */
+function turnDuration(node: ExecutorChatNode): string | undefined {
+  if (node.events.length < 2) return undefined;
+  const span = node.events[node.events.length - 1]!.time - node.events[0]!.time;
+  return Number.isFinite(span) && span >= 0 ? formatSpan(span) : undefined;
 }
 
 /**

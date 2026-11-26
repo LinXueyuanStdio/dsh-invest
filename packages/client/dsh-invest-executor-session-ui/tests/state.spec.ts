@@ -23,6 +23,14 @@ it('starts with one executor, all accounts, collapsed with no approval, order ta
   expect(empty.selectedExecutorIds).toEqual([]);
 });
 
+it('takes saved display preferences as the initial state', () => {
+  const s = createSessionUiState({ executorIds: [HM], chatMode: 'compact', collapseTiming: 'next-input' });
+  expect(s.chatMode).toBe('compact');
+  expect(s.collapseTiming).toBe('next-input');
+  expect(reduceSessionUi(s, { type: 'set-collapse-timing', timing: 'completion' }).collapseTiming).toBe('completion');
+  expect(createSessionUiState({ executorIds: [HM] }).collapseTiming).toBe('completion');
+});
+
 it('never unchecks the last executor and clears back to the declared first', () => {
   let s = createSessionUiState({ executorIds: [HM, SPOT, HK] });
   s = reduceSessionUi(s, { type: 'toggle-executor', id: HM });
