@@ -819,7 +819,7 @@ test('suppresses an unarmed trigger and rejects an unknown one', async () => {
 
 test('lets the host deliver a fired trigger and records the outcome', async () => {
   const { host } = await rig({
-    onTriggerFired: async () => 'injected',
+    onTriggerFired: async (): Promise<'injected'> => 'injected',
   });
   await host.create(header('exs_fire3'), 'human:lxy');
   const triggerId = await defineTrigger(host, 'exs_fire3');

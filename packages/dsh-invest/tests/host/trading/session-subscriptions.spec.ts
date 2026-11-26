@@ -278,3 +278,30 @@ describe('批量收尾', () => {
     expect(stops).toEqual(['bars']);
   });
 });
+
+describe('publish', () => {
+  it('delivers a non-upstream frame only to matching kind/key and allowed agents', async () => {
+    const fake = fakeBroker();
+    const delivered: MuxSubscriptionDelivery[] = [];
+    const port = portOf({ broker: fake.broker, deliver: async (input) => { delivered.push(input); return {}; } });
+    const first = await port.open({ agentSessionId: 's1', kind: 'bars', key: KEY });
+    await port.open({ agentSessionId: 's2', kind: 'bars', key: KEY });
+    await port.open({ agentSessionId: 's1', kind: 'ticker', key: KEY });
+
+    const count = await port.publish({
+      kind: 'bars',
+      key: { timeframe: '1m', symbol: 'BTCUSDT', family: 'spot', venue: 'binance' },
+      payload: { triggerId: 'trg_1' },
+      meta: { asOf: 7 },
+      agentSessionIds: ['s1'],
+    });
+    expect(count).toBe(1);
+    await flush();
+    expect(delivered.map((entry) => [entry.agentSessionId, entry.subscriptionId, entry.payload])).toEqual([
+      ['s1', first.subscriptionId, { triggerId: 'trg_1' }],
+    ]);
+
+    expect(await port.publish({ kind: 'bars', key: { venue: 'other' }, payload: {}, agentSessionIds: ['s1'] })).toBe(0);
+    expect(await port.publish({ kind: 'bars', key: KEY, payload: {}, agentSessionIds: [] })).toBe(0);
+  });
+});
