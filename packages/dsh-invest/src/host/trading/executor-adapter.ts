@@ -356,14 +356,16 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       }
       return { requestId: call.actionId, status: 'filled' };
     } catch (error) {
-      // 抛错时状态未知：写 order/unknown，由对账关闭，而不是猜成 rejected。
-      await writeOrder(clientOrderId, 'unknown', orderMeta);
       const message = error instanceof Error ? error.message : String(error);
-      await writeError('venue-error', false, message);
+      const row = record(error);
+      const rejected = row?.['status'] === 'rejected' || row?.['code'] === 'rejected';
+      // 只有 venue 明确说「拒单」才写 rejected；其余抛错状态未知，交给对账。
+      await writeOrder(clientOrderId, rejected ? 'rejected' : 'unknown', orderMeta);
+      await writeError(rejected ? 'venue-rejected' : 'venue-error', false, message);
       return {
         requestId: call.actionId,
-        status: 'unknown',
-        data: { code: 'venue-error', message: redactMessage(message) },
+        status: rejected ? 'rejected' : 'unknown',
+        data: { code: rejected ? 'venue-rejected' : 'venue-error', message: redactMessage(message) },
       };
     }
   }
