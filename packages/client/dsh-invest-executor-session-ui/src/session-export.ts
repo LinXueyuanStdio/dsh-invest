@@ -43,6 +43,18 @@ function pad(value: number): string {
   return String(value).padStart(2, '0');
 }
 
+function orderTypeLabel(type: string | undefined): string {
+  switch (type) {
+    case 'market': return '市价单';
+    case 'stop-limit': return '止损限价';
+    case 'stop-market': return '止损市价';
+    case 'take-profit-limit': return '止盈限价';
+    case 'take-profit-market': return '止盈市价';
+    case 'trailing-stop': return '追踪止损';
+    default: return '限价单';
+  }
+}
+
 function dateOf(at: number): string {
   const date = new Date(at);
   return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())}`;
@@ -84,7 +96,7 @@ export function sessionTransactionsCsv(view: ExecutorSessionView): string {
     const at = order.time ?? filledAt ?? 0;
     rows.push([
       dateOf(at), clockOf(at), '执行会话', instrumentOf(order), sideLabel(order.side),
-      order.orderType === 'market' ? '市价单' : '限价单',
+      orderTypeLabel(order.orderType),
       filledQty === 0 ? '0' : String(filledQty),
       filledQty === 0 ? '-' : String(filledNotional / filledQty),
       String(filledNotional), order.qty, order.price, '0',

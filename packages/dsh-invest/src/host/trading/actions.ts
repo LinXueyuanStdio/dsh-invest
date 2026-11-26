@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import type { ActionRunContext } from '../../shared/actions.ts';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
 import {
+  ORDER_ENTRY_TYPES,
   parseAccount,
   parseAllocation,
   parseStrategy,
@@ -663,9 +664,9 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       type: 'object', required: ['executorSessionId', 'instrumentId', 'side', 'qty'],
       properties: {
         executorSessionId: { type: 'string' }, accountId: { type: 'string' }, instrumentId: { type: 'string' }, side: { type: 'string', enum: ['buy', 'sell'] },
-        type: { type: 'string', enum: ['limit', 'market'] },
+        type: { type: 'string', enum: ['limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop'] },
         qty: { type: 'number' }, limitPrice: { type: 'number' }, referencePrice: { type: 'number' }, basis: { type: 'string' },
-        stopPrice: { type: 'number' },
+        stopPrice: { type: 'number' }, timeInForce: { type: 'string', enum: ['GTC', 'IOC', 'FOK'] }, postOnly: { type: 'boolean' }, trailingStop: { type: 'object' },
         exitPlan: { type: 'string' },
         clientOrderId: { type: 'string' },
         dryRun: { type: 'boolean' }, reduceOnly: { type: 'boolean' },
@@ -674,15 +675,33 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     run: async (args, context) => {
       const value = args as {
         executorSessionId: string; accountId?: string; instrumentId: string; side: 'buy' | 'sell'; qty: number;
-        type?: 'limit' | 'market'; limitPrice?: number; referencePrice?: number; stopPrice?: number;
+        type?: string; limitPrice?: number; referencePrice?: number; stopPrice?: number;
+        timeInForce?: 'GTC' | 'IOC' | 'FOK'; postOnly?: boolean; trailingStop?: { percent?: number; activationPrice?: number };
         basis?: string; exitPlan?: string; clientOrderId?: string; dryRun?: boolean; reduceOnly?: boolean;
       };
-      const type: 'limit' | 'market' = value.type === 'market' ? 'market' : 'limit';
-      if (type === 'limit' && (typeof value.limitPrice !== 'number' || value.limitPrice <= 0)) {
+      const type = typeof value.type === 'string' && (ORDER_ENTRY_TYPES as readonly string[]).includes(value.type)
+        ? value.type as (typeof ORDER_ENTRY_TYPES)[number]
+        : 'limit';
+      const limitLike = type === 'limit' || type === 'stop-limit' || type === 'take-profit-limit';
+      const marketLike = type === 'market' || type === 'stop-market' || type === 'take-profit-market' || type === 'trailing-stop';
+      const conditional = type === 'stop-limit' || type === 'stop-market' || type === 'take-profit-limit' || type === 'take-profit-market';
+      if (limitLike && (typeof value.limitPrice !== 'number' || value.limitPrice <= 0)) {
         return { ok: false, code: 'bad-args', message: 'limitPrice must be positive' };
       }
-      if (type === 'market' && (typeof value.referencePrice !== 'number' || value.referencePrice <= 0)) {
+      if (marketLike && (typeof value.referencePrice !== 'number' || value.referencePrice <= 0)) {
         return { ok: false, code: 'bad-args', message: 'referencePrice must be positive' };
+      }
+      if (conditional && (typeof value.stopPrice !== 'number' || value.stopPrice <= 0)) {
+        return { ok: false, code: 'bad-args', message: 'stopPrice is required for conditional orders' };
+      }
+      if (value.postOnly === true && !limitLike) return { ok: false, code: 'bad-args', message: 'postOnly only applies to limit orders' };
+      if (value.timeInForce !== undefined && !limitLike) return { ok: false, code: 'bad-args', message: 'timeInForce only applies to limit orders' };
+      const trailingPercent = value.trailingStop?.percent;
+      if (type === 'trailing-stop' && (typeof trailingPercent !== 'number' || trailingPercent <= 0 || trailingPercent > 20)) {
+        return { ok: false, code: 'bad-args', message: 'trailingStop.percent must be between 0 and 20' };
+      }
+      if (type !== 'trailing-stop' && value.trailingStop !== undefined) {
+        return { ok: false, code: 'bad-args', message: 'trailingStop only applies to trailing-stop' };
       }
       const rt = await runtime(context);
       const executorSession = rt.status(value.executorSessionId);
@@ -716,20 +735,21 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         ...(typeof value.exitPlan === 'string' && value.exitPlan.trim() !== '' ? { exitPlan: value.exitPlan } : {}),
         ...(value.reduceOnly === true ? { reduceOnly: true } : {}),
       };
-      // `stopPrice` 只对限价单有意义：它把这张单变成交易所侧止损限价单（币安 STOP）。
-      // 市价单带 stopPrice 没有对应语义，直接拒绝，而不是静默忽略。
-      if (type === 'market' && typeof value.stopPrice === 'number') {
-        return { ok: false, code: 'bad-args', message: 'stopPrice only applies to limit orders' };
-      }
       if (typeof value.stopPrice === 'number' && (!Number.isFinite(value.stopPrice) || value.stopPrice <= 0)) {
         return { ok: false, code: 'bad-args', message: 'stopPrice must be positive' };
       }
-      const intent: OrderIntent = type === 'market'
-        ? { ...common, type: 'market', referencePrice: value.referencePrice as number }
-        : {
-          ...common, type: 'limit', limitPrice: value.limitPrice as number,
-          ...(typeof value.stopPrice === 'number' ? { stopPrice: value.stopPrice } : {}),
-        };
+      const modifiers = {
+        ...(typeof value.stopPrice === 'number' ? { stopPrice: value.stopPrice } : {}),
+        ...(conditional ? { stopKind: type.startsWith('take-profit') ? 'take-profit' as const : 'stop' as const } : {}),
+        ...(value.timeInForce === undefined ? {} : { timeInForce: value.timeInForce }),
+        ...(value.postOnly === true ? { postOnly: true } : {}),
+        ...(type === 'trailing-stop' && typeof trailingPercent === 'number'
+          ? { trailingStop: { percent: trailingPercent, ...(typeof value.trailingStop?.activationPrice === 'number' ? { activationPrice: value.trailingStop.activationPrice } : {}) } }
+          : {}),
+      };
+      const intent: OrderIntent = limitLike
+        ? { ...common, ...modifiers, type: 'limit', limitPrice: value.limitPrice as number }
+        : { ...common, ...modifiers, type: 'market', referencePrice: value.referencePrice as number };
       /*
        * 审批只在订单门真的返回 ask 时才请求（human-approval，或插件规则按单 ask）。
        * 判 deny 的单不骚扰人；预先算好结论还会让插件规则永远拿不到人批。
@@ -796,6 +816,9 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       id: executor.id,
       modes: [...executor.modes],
       orderTypes: [...(executor.orderTypes ?? ['limit'])],
+      orderEntryTypes: [...(executor.orderEntryTypes ?? executor.orderTypes ?? ['limit'])],
+      timeInForces: [...(executor.timeInForces ?? ['GTC'])],
+      postOnly: executor.postOnly === true,
       ...(executor.market === undefined ? {} : { market: executor.market }),
       ...(executor.venue === undefined ? {} : { venue: executor.venue }),
       ...(executor.marketType === undefined ? {} : { marketType: executor.marketType }),

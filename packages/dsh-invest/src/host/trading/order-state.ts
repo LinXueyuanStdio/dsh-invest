@@ -11,11 +11,15 @@
  * @module dsh-invest/host/trading/order-state
  */
 
+import { ORDER_ENTRY_TYPES, TIME_IN_FORCES } from '../../shared/trading/index.ts';
 import type {
+  OrderEntryType,
   OrderFill,
   OrderIntent,
   OrderTerminal,
   RestingOrder,
+  TimeInForce,
+  TrailingStop,
 } from '../../shared/trading/index.ts';
 
 /** 一张单在重建后的状态。 */
@@ -117,6 +121,26 @@ export function orderFillOf(raw: unknown): OrderFill | undefined {
 }
 
 /** 把任意对象读成一张挂单；不是挂单形状时返回 undefined。 */
+function orderEntryTypeOfRaw(value: unknown): OrderEntryType | undefined {
+  return typeof value === 'string' && (ORDER_ENTRY_TYPES as readonly string[]).includes(value)
+    ? value as OrderEntryType
+    : undefined;
+}
+
+function timeInForceOf(value: unknown): TimeInForce | undefined {
+  return typeof value === 'string' && (TIME_IN_FORCES as readonly string[]).includes(value)
+    ? value as TimeInForce
+    : undefined;
+}
+
+function trailingStopOf(value: unknown): TrailingStop | undefined {
+  const record = objectOf(value);
+  const percent = numberOf(record?.['percent']);
+  if (record === undefined || percent === undefined || percent <= 0) return undefined;
+  const activationPrice = numberOf(record['activationPrice']);
+  return { percent, ...(activationPrice === undefined ? {} : { activationPrice }) };
+}
+
 export function restingOrderOf(raw: unknown): RestingOrder | undefined {
   const order = objectOf(raw);
   if (order === undefined || order['resting'] !== true) return undefined;
@@ -132,16 +156,29 @@ export function restingOrderOf(raw: unknown): RestingOrder | undefined {
   const createdAt = numberOf(order['createdAt']);
   if (clientOrderId === undefined || accountId === undefined || instrumentId === undefined) return undefined;
   if (side !== 'buy' && side !== 'sell') return undefined;
-  if (qty === undefined || qty <= 0 || price === undefined || price <= 0 || createdAt === undefined) return undefined;
+  if (qty === undefined || qty <= 0 || createdAt === undefined) return undefined;
+  const triggerPrice = numberOf(order['triggerPrice']);
+  const effectivePrice = price ?? triggerPrice;
+  if (effectivePrice === undefined || effectivePrice <= 0) return undefined;
+  const type = order['type'] === 'market' ? 'market' : 'limit';
+  const entryType = orderEntryTypeOfRaw(order['entryType']);
+  const timeInForce = timeInForceOf(order['timeInForce']);
+  const postOnly = order['postOnly'] === true ? true : undefined;
+  const trailing = trailingStopOf(order['trailingStop']);
   return {
     resting: true,
     clientOrderId,
     accountId,
     instrumentId,
     side,
-    type: 'limit',
+    type,
+    ...(entryType === undefined ? {} : { entryType }),
     qty,
-    price,
+    price: effectivePrice,
+    ...(triggerPrice === undefined ? {} : { triggerPrice }),
+    ...(timeInForce === undefined ? {} : { timeInForce }),
+    ...(postOnly === undefined ? {} : { postOnly }),
+    ...(trailing === undefined ? {} : { trailingStop: trailing }),
     filledQty,
     ...(filledNotional === undefined ? {} : { filledNotional }),
     ...(feeNotional === undefined ? {} : { feeNotional }),

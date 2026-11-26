@@ -48,6 +48,22 @@ import { executionError } from './execution-error.ts';
 const orderPrice = (intent: OrderIntent): number =>
   intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
 
+/** 有触发条件（含追踪）。 */
+const conditionalOrder = (intent: OrderIntent): boolean =>
+  (Number.isFinite(intent.stopPrice) && (intent.stopPrice ?? 0) > 0) || intent.trailingStop !== undefined;
+
+/** 人读类型；与核心的 orderEntryTypeOf 同义。 */
+function entryTypeOf(intent: OrderIntent): string {
+  if (intent.trailingStop !== undefined) return 'trailing-stop';
+  const trigger = Number.isFinite(intent.stopPrice) && (intent.stopPrice ?? 0) > 0;
+  if (intent.type === 'market') {
+    if (!trigger) return 'market';
+    return intent.stopKind === 'take-profit' ? 'take-profit-market' : 'stop-market';
+  }
+  if (!trigger) return 'limit';
+  return intent.stopKind === 'take-profit' ? 'take-profit-limit' : 'stop-limit';
+}
+
 /** 构造参数。 */
 /**
  * 这条流只需要的最小 socket 面。
@@ -306,6 +322,9 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
     modes: ['testnet', 'live'],
     market: 'perp',
     orderTypes: ['limit', 'market'],
+    orderEntryTypes: ['limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop'],
+    timeInForces: ['GTC', 'IOC', 'FOK'],
+    postOnly: true,
     credentialFields: [
       { key: 'apiKey', label: 'API Key', required: true },
       { key: 'apiSecret', label: 'API Secret', secret: true, required: true },
@@ -365,19 +384,39 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
        * `newClientOrderId` 换成 `clientAlgoId` —— 但两边串的是**同一个 id**，
        * 所以账本那头仍然按 `clientOrderId` 对得上。
        */
-      const triggerPrice = intent.type === 'limit' && Number.isFinite(intent.stopPrice) && (intent.stopPrice ?? 0) > 0
+      const conditional = conditionalOrder(intent);
+      const triggerPrice = Number.isFinite(intent.stopPrice) && (intent.stopPrice ?? 0) > 0
         ? formatStep(intent.stopPrice!, filters.tickSize)
         : undefined;
-      if (triggerPrice !== undefined) {
+      const algoType = intent.trailingStop !== undefined
+        ? 'TRAILING_STOP_MARKET'
+        : intent.type === 'limit'
+          ? (intent.stopKind === 'take-profit' ? 'TAKE_PROFIT' : 'STOP')
+          : (intent.stopKind === 'take-profit' ? 'TAKE_PROFIT_MARKET' : 'STOP_MARKET');
+      if (conditional) {
+        if (intent.trailingStop === undefined && triggerPrice === undefined) {
+          throw executionError('rejected', 'binance-trigger-price-required');
+        }
+        if (intent.trailingStop !== undefined && (intent.trailingStop.percent <= 0 || intent.trailingStop.percent > 20)) {
+          throw executionError('rejected', 'binance-trailing-percent-invalid');
+        }
+        const timeInForce = intent.postOnly === true ? 'GTX' : (intent.timeInForce ?? 'GTC');
         const accepted = await rest.request(account, 'POST', '/fapi/v1/algoOrder', {
           algoType: 'CONDITIONAL',
           symbol,
           side: intent.side.toUpperCase(),
-          type: 'STOP',
-          timeInForce: 'GTC',
+          type: algoType,
           quantity,
-          price,
-          triggerPrice,
+          ...(intent.trailingStop === undefined ? {} : {
+            callbackRate: String(intent.trailingStop.percent),
+            ...(intent.trailingStop.activationPrice === undefined
+              ? {}
+              : { activatePrice: formatStep(intent.trailingStop.activationPrice, filters.tickSize) }),
+          }),
+          ...(intent.type === 'limit'
+            ? { timeInForce, price }
+            : { priceProtect: 'TRUE' }),
+          ...(triggerPrice === undefined ? {} : { triggerPrice }),
           workingType: 'MARK_PRICE',
           clientAlgoId: intent.clientOrderId,
           newOrderRespType: 'ACK',
@@ -386,28 +425,29 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
         }, credentials);
         const algo = typeof accepted === 'object' && accepted !== null ? accepted as Record<string, unknown> : {};
         const algoId = typeof algo['algoId'] === 'number' ? String(algo['algoId']) : undefined;
-        /*
-         * 条件单是**挂单**，不是成交：它要等价格穿过 triggerPrice 才进撮合。
-         * 这里必须报 `resting`，否则核心会把它当成已经成交 —— 那会让账本先记一笔
-         * 不存在的成交，再把真实持仓当成没有保护。
-         */
         return {
           resting: true,
           clientOrderId: intent.clientOrderId,
           accountId: account.id,
           instrumentId: intent.instrumentId,
           side: intent.side,
-          type: 'limit',
+          type: intent.type,
+          entryType: entryTypeOf(intent),
           qty: intent.qty,
-          price: referencePrice,
+          price: intent.type === 'limit' ? referencePrice : (triggerPrice === undefined ? referencePrice : Number(triggerPrice)),
+          ...(triggerPrice === undefined ? {} : { triggerPrice: Number(triggerPrice) }),
+          ...(intent.timeInForce === undefined ? {} : { timeInForce: intent.timeInForce }),
+          ...(intent.postOnly === true ? { postOnly: true } : {}),
+          ...(intent.trailingStop === undefined ? {} : { trailingStop: intent.trailingStop }),
           filledQty: 0,
           ...(algoId === undefined ? {} : { venueOrderId: algoId }),
           createdAt: now(),
         };
       }
+      const timeInForce = intent.postOnly === true ? 'GTX' : (intent.timeInForce ?? 'GTC');
       const body = await rest.request(account, 'POST', '/fapi/v1/order', intent.type === 'market'
         ? { ...common, type: 'MARKET' }
-        : { ...common, type: 'LIMIT', timeInForce: 'GTC', price },
+        : { ...common, type: 'LIMIT', timeInForce, price },
         credentials);
       const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
       const qty = rest.numberField(record, 'executedQty') ?? 0;

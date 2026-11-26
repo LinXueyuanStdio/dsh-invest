@@ -9,15 +9,18 @@
  */
 
 import type {
+  OrderEntryType,
   OrderFill,
   OrderIntent,
   OrderType,
   RestingOrder,
   RiskRuleConfig,
   RiskLimits,
+  TimeInForce,
   TradingAccount,
   ExecutorSession,
 } from '../../shared/trading/index.ts';
+import { orderEntryTypeOf } from '../../shared/trading/index.ts';
 import { DEFAULT_RISK_RULE_CONFIG } from '../../shared/trading/index.ts';
 import type { ExecutorSessionJournal } from './journal.ts';
 import { aggregateFill, restingOrderOf, type OrderRecord } from './order-state.ts';
@@ -26,8 +29,12 @@ import { evaluateRisk, type RiskInput, type RiskRule, type RiskRuleContext, type
 /** 执行器最小面。 */
 export interface OrderExecutor {
   place(intent: OrderIntent, account: TradingAccount): Promise<unknown>;
-  /** 执行器声明的订单类型；缺省只有 limit。 */
+  /** 执行语义上的订单类型；缺省只有 limit。 */
   readonly orderTypes?: readonly OrderType[];
+  /** 人读的下单类型；缺省回落到 orderTypes。 */
+  readonly orderEntryTypes?: readonly OrderEntryType[];
+  readonly timeInForces?: readonly TimeInForce[];
+  readonly postOnly?: boolean;
 }
 
 /** 审批结论。 */
@@ -194,13 +201,31 @@ export function createOrderGate(deps: OrderGateDeps) {
         if (previous.status !== 'resolved') return failure('order-closed', `order is ${previous.status}`);
       }
 
-      if (input.intent.type === 'market') {
+      const entryType = orderEntryTypeOf(input.intent);
+      const declaredTypes = deps.executor.orderTypes ?? ['limit'];
+      const entryTypes = deps.executor.orderEntryTypes ?? [
+        ...declaredTypes,
+        ...(declaredTypes.includes('limit') ? ['stop-limit', 'take-profit-limit'] as const : []),
+      ];
+      if (entryType === 'market') {
         if (input.executorSession.execution.kind === 'live' || input.account.mode === 'live') {
           return failure('market-not-allowed-live', 'live accounts only accept limit orders');
         }
-        if (!(deps.executor.orderTypes ?? ['limit']).includes('market')) {
+        if (!entryTypes.includes('market')) {
           return failure('market-not-supported', 'executor does not advertise market orders');
         }
+      } else if (!entryTypes.includes(entryType)) {
+        return failure('order-type-not-supported', `executor does not advertise ${entryType}`);
+      }
+      if (input.intent.postOnly === true && deps.executor.postOnly !== true) {
+        return failure('post-only-not-supported', 'executor does not advertise post-only');
+      }
+      if (input.intent.postOnly === true && (input.intent.type !== 'limit' || (input.intent.stopPrice ?? 0) > 0 || input.intent.trailingStop !== undefined)) {
+        return failure('post-only-requires-limit', 'post-only is only valid on plain limit orders');
+      }
+      const timeInForce = input.intent.timeInForce;
+      if (timeInForce !== undefined && !(deps.executor.timeInForces ?? ['GTC']).includes(timeInForce)) {
+        return failure('tif-not-supported', `executor does not advertise ${timeInForce}`);
       }
 
       const snapshot = riskInput(input);

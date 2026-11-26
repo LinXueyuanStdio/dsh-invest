@@ -51,8 +51,9 @@ describe('真实 ccxt 104 所矩阵', () => {
       expect(typeof info.perp).toBe('boolean');
       // 执行能力是 boolean 投影;ccxt 的 'emulated' 在发现阶段已折算成 true。
       expect(Object.keys(info.has).sort()).toEqual([
-        'cancelOrder', 'createOrder', 'fetchBalance', 'fetchMyTrades',
-        'fetchOrders', 'fetchPositions', 'setLeverage', 'setMarginMode',
+        'cancelOrder', 'createOrder', 'createPostOnlyOrder', 'createStopLimitOrder',
+        'createStopMarketOrder', 'createStopOrder', 'createTakeProfitOrder', 'createTrailingPercentOrder',
+        'fetchBalance', 'fetchMyTrades', 'fetchOrders', 'fetchPositions', 'setLeverage', 'setMarginMode',
       ]);
       for (const value of Object.values(info.has)) expect(typeof value).toBe('boolean');
       for (const marketType of info.marketTypes) {

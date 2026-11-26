@@ -266,7 +266,7 @@ describe('order gate', () => {
     const audit = await journal.read('audit');
     expect(audit.records.some((record) => record.type === 'order_rejected')).toBe(true);
   });
-  function gateWith(executor: { place: () => Promise<unknown>; orderTypes?: readonly ('limit' | 'market')[] }): ReturnType<typeof createOrderGate> {
+  function gateWith(executor: { place: () => Promise<unknown>; orderTypes?: readonly ('limit' | 'market')[]; orderEntryTypes?: readonly string[]; timeInForces?: readonly ('GTC' | 'IOC' | 'FOK')[]; postOnly?: boolean }): ReturnType<typeof createOrderGate> {
     return createOrderGate({
       rule: createFullAccessRule(),
       executor: executor as never,
@@ -296,6 +296,26 @@ describe('order gate', () => {
       account: liveAccount, executorSession: executorSession(), intent: marketIntent(), approval: 'allowed-once',
     });
     expect(result).toMatchObject({ ok: false, code: 'market-not-allowed-live' });
+  });
+
+  it('allows an exchange-side stop-market on a live account when advertised', async () => {
+    const liveRun: ExecutorSession = { ...executorSession(), execution: { kind: 'live', accountId: 'a1' } };
+    const result = await gateWith({
+      orderTypes: ['limit'], orderEntryTypes: ['limit', 'stop-market'],
+      place: async () => ({}),
+    }).place({
+      account: account(), executorSession: liveRun, config: CONFIG,
+      intent: { ...marketIntent(), stopPrice: 59000, stopKind: 'stop' }, approval: 'allowed-once',
+    });
+    expect(result.ok).toBe(true);
+  });
+
+  it('rejects a conditional type the executor does not advertise', async () => {
+    const result = await gateWith({ orderTypes: ['limit'], orderEntryTypes: ['limit'], place: async () => ({}) }).place({
+      account: account(), executorSession: executorSession(),
+      intent: { ...marketIntent(), stopPrice: 59000 }, approval: 'allowed-once',
+    });
+    expect(result).toMatchObject({ ok: false, code: 'order-type-not-supported' });
   });
 
   it('rejects market when the executor advertises only limit', async () => {

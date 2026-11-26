@@ -21,6 +21,8 @@ export interface ActionCapabilities {
   /** 是否支持只减仓（永续平仓）。缺省按品种默认：永续支持，现货/股票不支持。 */
   readonly supportsReduceOnly?: boolean;
   readonly orderTypes?: readonly string[];
+  readonly timeInForces?: readonly string[];
+  readonly postOnly?: boolean;
   readonly priceLimit?: { readonly up: string; readonly down: string };
   readonly instruments?: readonly { readonly symbol: string; readonly label?: string }[];
 }
@@ -89,7 +91,7 @@ export interface OrderView {
   readonly venueOrderId?: string;
   readonly instrument?: string;
   readonly side?: 'buy' | 'sell';
-  readonly orderType?: 'market' | 'limit';
+  readonly orderType?: string;
   readonly reduceOnly?: boolean;
   readonly leverage?: number;
   readonly time?: number;
@@ -631,7 +633,7 @@ function approvalOrderView(
     price: decimalOf(args?.['price']),
     instrument,
     side,
-    ...(type === 'market' || type === 'limit' ? { orderType: type } : {}),
+    ...(typeof type === 'string' && type !== '' ? { orderType: type } : {}),
     ...(typeof args?.['reduceOnly'] === 'boolean' ? { reduceOnly: args['reduceOnly'] } : {}),
     ...(typeof args?.['leverage'] === 'number' ? { leverage: args['leverage'] } : {}),
     time: action.time,

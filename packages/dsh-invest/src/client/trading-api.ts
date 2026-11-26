@@ -9,7 +9,7 @@
  */
 
 import type { BacktestBar, BacktestCostEstimate, BacktestEngineInfo, BacktestExecutorSessionInput, BacktestExecutorSessionResult } from '../shared/backtest/engines.ts';
-import type { AccountSummary, CredentialField, EquityPoint, ExecutionMode, OrderType, PortfolioView, ExecutorSessionExecution, CreateExecutorSessionExecution, Strategy, HoldingView, RiskLimits, RiskRuleConfig, ReconcilePolicyConfig, ExecutorSessionSummary, StrategyFileEntry, StrategyFiles, NavPoint, Allocation, TradingAccount, ExecutorSession, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
+import type { AccountSummary, CredentialField, EquityPoint, ExecutionMode, OrderEntryType, OrderType, TimeInForce, TrailingStop, PortfolioView, ExecutorSessionExecution, CreateExecutorSessionExecution, Strategy, HoldingView, RiskLimits, RiskRuleConfig, ReconcilePolicyConfig, ExecutorSessionSummary, StrategyFileEntry, StrategyFiles, NavPoint, Allocation, TradingAccount, ExecutorSession, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
 import { normalizeSettings, type ExchangeCapabilitySettings, type ExchangeConnectionSettings, type InvestSettings, type ProviderProxySettings } from '../shared/settings.ts';
 import type { ExchangeDescriptor } from '../shared/exchanges.ts';
 import { parseAllocation as parseAllocationRecord } from '../shared/trading/allocation.ts';
@@ -180,6 +180,10 @@ export interface ExecutorInfo {
   readonly modes: readonly ExecutionMode[];
   /** 执行器声明的订单类型；旧 host 可能没有，消费方按 ['limit'] 兜底。 */
   readonly orderTypes?: readonly OrderType[];
+  /** 人读下单类型；旧 host 回落到 orderTypes。 */
+  readonly orderEntryTypes?: readonly OrderEntryType[];
+  readonly timeInForces?: readonly TimeInForce[];
+  readonly postOnly?: boolean;
   readonly credentialFields?: readonly CredentialField[];
   /** 现货还是衍生品；旧 host 没有这个字段时按现货处理。 */
   readonly market?: 'spot' | 'perp';
@@ -302,11 +306,16 @@ export interface PlaceOrderInputBase {
   readonly reduceOnly?: boolean;
 }
 
-/** 下单入参：限价带限价，市价带参考价。 */
-export type PlaceOrderInput = PlaceOrderInputBase & (
-  | { readonly type?: 'limit'; readonly limitPrice: number; readonly referencePrice?: number }
-  | { readonly type: 'market'; readonly referencePrice: number; readonly limitPrice?: number }
-);
+/** 下单入参：`type` 是人读类型，host 折成执行意图。 */
+export type PlaceOrderInput = PlaceOrderInputBase & {
+  readonly type?: OrderEntryType;
+  readonly limitPrice?: number;
+  readonly referencePrice?: number;
+  readonly stopPrice?: number;
+  readonly timeInForce?: TimeInForce;
+  readonly postOnly?: boolean;
+  readonly trailingStop?: TrailingStop;
+};
 
 /** 待审批条目。 */
 export interface PendingApproval {
@@ -318,9 +327,13 @@ export interface PendingApproval {
     readonly instrumentId: string;
     readonly side: 'buy' | 'sell';
     readonly qty: number;
-    readonly type?: 'limit' | 'market';
+    readonly type?: OrderEntryType;
     readonly limitPrice?: number;
     readonly referencePrice?: number;
+    readonly stopPrice?: number;
+    readonly timeInForce?: TimeInForce;
+    readonly postOnly?: boolean;
+    readonly trailingStop?: TrailingStop;
     readonly clientOrderId?: string;
     readonly basis?: string;
   };

@@ -57,6 +57,44 @@ describe('Binance Spot executor', () => {
     expect(query.get('timeInForce')).toBe('GTC');
   });
 
+  it('places a stop-limit with trigger and IOC', async () => {
+    const calls: Array<{ url: string; init?: { method?: string } }> = [];
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'key', BINANCE_TESTNET_API_SECRET: 'secret' },
+      fetch: async (url, init) => {
+        calls.push({ url, init });
+        return reply({ orderId: 11, status: 'NEW', executedQty: '0', cummulativeQuoteQty: '0' });
+      },
+      now: () => 1000,
+    });
+    const resting = await executor.place({
+      ...intent, clientOrderId: 'c-stop', limitPrice: 61_000, stopPrice: 60_500,
+      timeInForce: 'IOC', stopKind: 'stop',
+    }, account('testnet'));
+    const query = new URL(calls.find((entry) => entry.init?.method === 'POST')!.url).searchParams;
+    expect(query.get('type')).toBe('STOP_LOSS_LIMIT');
+    expect(query.get('stopPrice')).toBe('60500');
+    expect(query.get('price')).toBe('61000');
+    expect(query.get('timeInForce')).toBe('IOC');
+    expect(resting).toMatchObject({ resting: true, type: 'limit', entryType: 'stop-limit', triggerPrice: 60_500 });
+  });
+
+  it('places a post-only limit as LIMIT_MAKER', async () => {
+    const calls: Array<{ url: string; init?: { method?: string } }> = [];
+    const executor = createBinanceExecutor({
+      env: { BINANCE_TESTNET_API_KEY: 'key', BINANCE_TESTNET_API_SECRET: 'secret' },
+      fetch: async (url, init) => {
+        calls.push({ url, init });
+        return reply({ orderId: 12, status: 'NEW', executedQty: '0', cummulativeQuoteQty: '0' });
+      },
+      now: () => 1000,
+    });
+    await executor.place({ ...intent, clientOrderId: 'c-maker', postOnly: true }, account('testnet'));
+    const query = new URL(calls.find((entry) => entry.init?.method === 'POST')!.url).searchParams;
+    expect(query.get('type')).toBe('LIMIT_MAKER');
+    expect(query.has('timeInForce')).toBe(false);
+  });
+
   it('sends a MARKET order and reads the exchange fill', async () => {
     const calls: Array<{ url: string; init?: { method?: string } }> = [];
     const executor = createBinanceExecutor({

@@ -3,7 +3,17 @@ import type { ActionCapabilities, ActionView } from 'dsh-invest-executor-api';
 export type TicketKind = 'perp' | 'spot' | 'hk' | 'ashare' | 'stock' | 'etf' | 'prediction';
 export type QuantityUnit = 'coin' | 'quote' | 'share' | 'lot';
 export type OrderSide = 'buy' | 'sell';
-export type OrderType = 'limit' | 'market';
+export type OrderType =
+  | 'limit'
+  | 'market'
+  | 'stop-limit'
+  | 'stop-market'
+  | 'take-profit-limit'
+  | 'take-profit-market'
+  | 'trailing-stop';
+export type TimeInForce = 'GTC' | 'IOC' | 'FOK';
+export const ORDER_TYPES: readonly OrderType[] = ['limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop'];
+
 export type TicketCapability = ActionCapabilities;
 
 export interface TicketModel {
@@ -21,6 +31,8 @@ export interface TicketModel {
   /** 只减仓开关只在支持的品种上出现。 */
   readonly supportsReduceOnly: boolean;
   readonly orderTypes: readonly OrderType[];
+  readonly timeInForces: readonly TimeInForce[];
+  readonly postOnly: boolean;
   readonly priceLimit?: { readonly up: string; readonly down: string };
 }
 
@@ -34,15 +46,15 @@ export class ExecutorTicketError extends Error {
 type VariantDefaults = Omit<TicketModel, 'executorId' | 'accountId' | 'mode' | 'pluginId' | 'instruments' | 'priceLimit'>;
 
 export const TICKET_VARIANTS: Readonly<Record<TicketKind, VariantDefaults>> = {
-  perp: { kind: 'perp', quantityUnit: 'coin', priceUnit: 'USDT', lotSize: 1, tickSize: 0.1, supportsTpSl: true, supportsReduceOnly: true, orderTypes: ['market', 'limit'] },
-  spot: { kind: 'spot', quantityUnit: 'coin', priceUnit: 'USDT', lotSize: 1, tickSize: 0.01, supportsTpSl: true, supportsReduceOnly: false, orderTypes: ['market', 'limit'] },
-  hk: { kind: 'hk', quantityUnit: 'share', priceUnit: 'HKD', lotSize: 100, tickSize: 0.01, supportsTpSl: true, supportsReduceOnly: false, orderTypes: ['market', 'limit'] },
-  ashare: { kind: 'ashare', quantityUnit: 'lot', priceUnit: 'CNY', lotSize: 100, tickSize: 0.01, supportsTpSl: true, supportsReduceOnly: false, orderTypes: ['market', 'limit'] },
+  perp: { kind: 'perp', quantityUnit: 'coin', priceUnit: 'USDT', lotSize: 1, tickSize: 0.1, supportsTpSl: true, supportsReduceOnly: true, orderTypes: ['market', 'limit'], timeInForces: ['GTC'], postOnly: false },
+  spot: { kind: 'spot', quantityUnit: 'coin', priceUnit: 'USDT', lotSize: 1, tickSize: 0.01, supportsTpSl: true, supportsReduceOnly: false, orderTypes: ['market', 'limit'], timeInForces: ['GTC'], postOnly: false },
+  hk: { kind: 'hk', quantityUnit: 'share', priceUnit: 'HKD', lotSize: 100, tickSize: 0.01, supportsTpSl: true, supportsReduceOnly: false, orderTypes: ['market', 'limit'], timeInForces: ['GTC'], postOnly: false },
+  ashare: { kind: 'ashare', quantityUnit: 'lot', priceUnit: 'CNY', lotSize: 100, tickSize: 0.01, supportsTpSl: true, supportsReduceOnly: false, orderTypes: ['market', 'limit'], timeInForces: ['GTC'], postOnly: false },
   // 没有 provider 专用 UI 的市场：美股/韩股等 stock、场内 ETF、预测市场。
   // 具体币种、整手与 tick 由 action.capabilities 覆盖，这里只给能渲染的默认值。
-  stock: { kind: 'stock', quantityUnit: 'share', priceUnit: 'USD', lotSize: 1, tickSize: 0.01, supportsTpSl: false, supportsReduceOnly: false, orderTypes: ['market', 'limit'] },
-  etf: { kind: 'etf', quantityUnit: 'lot', priceUnit: 'CNY', lotSize: 100, tickSize: 0.01, supportsTpSl: false, supportsReduceOnly: false, orderTypes: ['market', 'limit'] },
-  prediction: { kind: 'prediction', quantityUnit: 'share', priceUnit: 'USDC', lotSize: 1, tickSize: 0.001, supportsTpSl: false, supportsReduceOnly: false, orderTypes: ['market', 'limit'] },
+  stock: { kind: 'stock', quantityUnit: 'share', priceUnit: 'USD', lotSize: 1, tickSize: 0.01, supportsTpSl: false, supportsReduceOnly: false, orderTypes: ['market', 'limit'], timeInForces: ['GTC'], postOnly: false },
+  etf: { kind: 'etf', quantityUnit: 'lot', priceUnit: 'CNY', lotSize: 100, tickSize: 0.01, supportsTpSl: false, supportsReduceOnly: false, orderTypes: ['market', 'limit'], timeInForces: ['GTC'], postOnly: false },
+  prediction: { kind: 'prediction', quantityUnit: 'share', priceUnit: 'USDC', lotSize: 1, tickSize: 0.001, supportsTpSl: false, supportsReduceOnly: false, orderTypes: ['market', 'limit'], timeInForces: ['GTC'], postOnly: false },
 };
 
 function legalUnit(kind: TicketKind, unit: QuantityUnit | undefined, fallback: QuantityUnit): QuantityUnit {
@@ -63,11 +75,13 @@ export function createTicketModel(action: ActionView, capability?: TicketCapabil
   const cap = capability ?? action.capabilities;
   const instruments = cap?.instruments ?? action.capabilities?.instruments ?? [];
   if (instruments.length === 0 && options.allowEmptyInstruments !== true) throw new ExecutorTicketError('missing-instruments', action.actionId);
-  const requestedTypes = cap?.orderTypes ?? defaults.orderTypes;
-  const unsupportedType = requestedTypes.find((type) => type !== 'market' && type !== 'limit');
+  const requestedTypes = (cap?.orderTypes ?? defaults.orderTypes) as readonly OrderType[];
+  const unsupportedType = requestedTypes.find((type) => !ORDER_TYPES.includes(type));
   if (unsupportedType !== undefined) {
     throw new ExecutorTicketError('unsupported-order-type', `${action.pluginId}/${kind}: ${unsupportedType}`);
   }
+  const requestedTimeInForces = (cap?.timeInForces ?? defaults.timeInForces) as readonly TimeInForce[];
+  const timeInForces = requestedTimeInForces.filter((value) => value === 'GTC' || value === 'IOC' || value === 'FOK');
   const priceLimit = cap?.priceLimit !== undefined && typeof cap.priceLimit.up === 'string' && typeof cap.priceLimit.down === 'string'
     ? Object.freeze({ up: cap.priceLimit.up, down: cap.priceLimit.down })
     : undefined;
@@ -84,7 +98,9 @@ export function createTicketModel(action: ActionView, capability?: TicketCapabil
     tickSize: cap?.tickSize ?? defaults.tickSize,
     supportsTpSl: cap?.supportsTpSl ?? defaults.supportsTpSl,
     supportsReduceOnly: cap?.supportsReduceOnly ?? defaults.supportsReduceOnly,
-    orderTypes: Object.freeze(requestedTypes as readonly OrderType[]),
+    orderTypes: Object.freeze(requestedTypes),
+    timeInForces: Object.freeze(timeInForces),
+    postOnly: cap?.postOnly ?? defaults.postOnly,
     ...(priceLimit === undefined ? {} : { priceLimit }),
   });
 }

@@ -122,8 +122,13 @@ export const TICKET_CSS = `
   gap: 2px;
   margin: 0 0 1px;
   border-bottom: 1px solid var(--tk-line);
+  flex-wrap: wrap;
+  row-gap: 2px;
+  height: auto;
 }
 .dsh-invest-ticket-type-option {
+  flex: 0 0 auto;
+  white-space: nowrap;
   height: 28px;
   padding: 0 10px;
   border: 0;

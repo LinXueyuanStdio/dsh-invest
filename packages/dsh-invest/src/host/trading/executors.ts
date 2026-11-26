@@ -9,7 +9,7 @@
  */
 
 import type { LocalizedText } from '../../shared/locale.ts';
-import type { AccountState, CredentialField, ExecutionMode, OrderIntent, OrderStatusView, OrderType, HoldingView, RestingOrder, TradingAccount } from '../../shared/trading/index.ts';
+import type { AccountState, CredentialField, ExecutionMode, OrderEntryType, OrderIntent, OrderStatusView, OrderType, HoldingView, RestingOrder, TimeInForce, TradingAccount } from '../../shared/trading/index.ts';
 import type { LiveSocket } from '../feed/live.ts';
 import type { CredentialStoreOptions, ProviderCredentials } from './credentials.ts';
 import { describeError } from '../../shared/errors.ts';
@@ -41,6 +41,10 @@ export interface TradingExecutor {
   readonly mode?: ExecutionMode;
   /** 这个执行器支持的订单类型；缺省只有 limit，旧插件不受影响。 */
   readonly orderTypes?: readonly OrderType[];
+  /** 人读的下单类型；缺省回落到 orderTypes。 */
+  readonly orderEntryTypes?: readonly OrderEntryType[];
+  readonly timeInForces?: readonly TimeInForce[];
+  readonly postOnly?: boolean;
   /** 账户页按提供商协议渲染的凭据字段；不声明表示不需要密钥。 */
   readonly credentialFields?: readonly CredentialField[];
   /**

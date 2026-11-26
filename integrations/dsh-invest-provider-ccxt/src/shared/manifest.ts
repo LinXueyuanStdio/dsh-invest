@@ -553,7 +553,7 @@ const IMPLEMENTED_METHODS = [
 ] as const satisfies readonly (keyof CcxtExecutionHas)[];
 
 /** 按 ccxt `has` 投影：交易所没声明、或执行器没实现的方法都不进 `caps.methods`。 */
-function executionMethodsOf(info: CcxtExchangeInfo): (keyof CcxtExecutionHas)[] {
+function executionMethodsOf(info: CcxtExchangeInfo): readonly (typeof IMPLEMENTED_METHODS)[number][] {
   return IMPLEMENTED_METHODS.filter((method) => info.has[method]);
 }
 

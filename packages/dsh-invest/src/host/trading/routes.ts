@@ -119,7 +119,13 @@ export function approvalMatches(approved: ApprovalOrder, intent: OrderIntent, ex
     && approved.side === intent.side
     && approved.qty === intent.qty
     && approvedType === intent.type
-    && approvedPrice === requestedPrice;
+    && approvedPrice === requestedPrice
+    && approved.stopPrice === intent.stopPrice
+    && approved.stopKind === intent.stopKind
+    && approved.timeInForce === intent.timeInForce
+    && (approved.postOnly === true) === (intent.postOnly === true)
+    && approved.trailingStop?.percent === intent.trailingStop?.percent
+    && approved.trailingStop?.activationPrice === intent.trailingStop?.activationPrice;
 }
 
 function statusOf(code: string): number {
@@ -129,7 +135,9 @@ function statusOf(code: string): number {
   if (code === 'approval-rejected' || code === 'approval-unavailable') return 403;
   if (code === 'bad-args' || code === 'body is not valid JSON' || code === 'payload too large'
     || code === 'mode-mismatch'
-    || code === 'market-not-allowed-live' || code === 'market-not-supported' || code === 'market-reference-out-of-band') return 400;
+    || code === 'market-not-allowed-live' || code === 'market-not-supported' || code === 'market-reference-out-of-band'
+    || code === 'order-type-not-supported' || code === 'post-only-not-supported' || code === 'post-only-requires-limit'
+    || code === 'tif-not-supported') return 400;
   if (code === 'risk-rule-missing') return 409;
   if (code === 'protective-not-found') return 404;
   if (code.startsWith('protective-')) return 400;
@@ -577,6 +585,9 @@ export async function handleTradingRoute(
           kind: kindOfExecutorId(executor.id),
           modes: executor.modes,
           orderTypes: executor.orderTypes ?? ['limit'],
+          orderEntryTypes: executor.orderEntryTypes ?? executor.orderTypes ?? ['limit'],
+          timeInForces: executor.timeInForces ?? ['GTC'],
+          postOnly: executor.postOnly === true,
           ...(executor.market === undefined ? {} : { market: executor.market }),
           ...(executor.timeframe === undefined ? {} : { timeframe: executor.timeframe }),
           ...(executor.settleCurrency === undefined ? {} : { settleCurrency: executor.settleCurrency }),
@@ -1412,10 +1423,14 @@ export async function handleTradingRoute(
         accountId: accountIdOfExecutorSession(executorSession) ?? '',
         instrumentId: raw.instrumentId,
         side: raw.side,
-        type: raw.type === 'market' ? 'market' : 'limit',
+        type: raw.type,
         qty: raw.qty,
         limitPrice: raw.limitPrice,
         referencePrice: raw.referencePrice,
+        stopPrice: raw.stopPrice,
+        timeInForce: raw.timeInForce,
+        postOnly: raw.postOnly,
+        trailingStop: raw.trailingStop,
         basis: raw.basis,
         exitPlan: raw.exitPlan,
         ...(raw.reduceOnly === true ? { reduceOnly: true } : {}),
@@ -1465,6 +1480,11 @@ export async function handleTradingRoute(
               qty: parsed.value.qty, clientOrderId: parsed.value.clientOrderId,
               ...(parsed.value.basis === '' ? {} : { basis: parsed.value.basis }),
               ...(parsed.value.reduceOnly === true ? { reduceOnly: true } : {}),
+              ...(parsed.value.stopPrice === undefined ? {} : { stopPrice: parsed.value.stopPrice }),
+              ...(parsed.value.stopKind === undefined ? {} : { stopKind: parsed.value.stopKind }),
+              ...(parsed.value.timeInForce === undefined ? {} : { timeInForce: parsed.value.timeInForce }),
+              ...(parsed.value.postOnly === true ? { postOnly: true } : {}),
+              ...(parsed.value.trailingStop === undefined ? {} : { trailingStop: parsed.value.trailingStop }),
               ...(parsed.value.type === 'market'
                 ? { type: 'market' as const, referencePrice: parsed.value.referencePrice }
                 : { limitPrice: parsed.value.limitPrice }),

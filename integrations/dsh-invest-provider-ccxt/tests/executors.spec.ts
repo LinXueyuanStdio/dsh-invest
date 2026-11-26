@@ -15,6 +15,12 @@ const INFO: CcxtExchangeInfo = {
   perp: true,
   has: {
     createOrder: true,
+    createStopOrder: true,
+    createStopLimitOrder: true,
+    createStopMarketOrder: true,
+    createTakeProfitOrder: true,
+    createTrailingPercentOrder: true,
+    createPostOnlyOrder: true,
     cancelOrder: true,
     fetchBalance: true,
     fetchPositions: true,
@@ -201,7 +207,25 @@ describe('place', () => {
     const intent = { ...limitIntent(), stopPrice: 95, leverage: 5 } as OrderIntent;
     await executor.place(intent, ACCOUNT);
     expect(setLeverage).toHaveBeenCalledWith(5, 'BTC/USDT');
-    expect(createOrder).toHaveBeenCalledWith('BTC/USDT', 'limit', 'buy', 1, 100, { clientOrderId: 'c1', stopPrice: 95 });
+    expect(createOrder).toHaveBeenCalledWith('BTC/USDT', 'limit', 'buy', 1, 100, { clientOrderId: 'c1', stopLossPrice: 95 });
+  });
+
+  it('条件市价单保持挂单，并把 trigger/trailing 放进 params', async () => {
+    const createOrder = vi.fn(async () => ({ id: 'v4', status: 'open', amount: 1, filled: 0 }));
+    const executor = createCcxtExecutor({ credentials: credentialStore(), info: INFO, market: 'linear-usdt', mode: 'live', scope: scope(), load: async () => fakeExchange({ createOrder }) });
+    const stop = await executor.place({
+      ...marketIntent(), stopPrice: 95, stopKind: 'stop',
+    } as OrderIntent, ACCOUNT) as { resting?: boolean; entryType?: string };
+    expect(createOrder).toHaveBeenLastCalledWith('BTC/USDT', 'market', 'buy', 1, undefined, { clientOrderId: 'c2', stopLossPrice: 95 });
+    expect(stop).toMatchObject({ resting: true, entryType: 'stop-market' });
+
+    const trail = await executor.place({
+      ...marketIntent(), trailingStop: { percent: 1.5, activationPrice: 110 },
+    } as OrderIntent, ACCOUNT) as { resting?: boolean; entryType?: string };
+    expect(createOrder).toHaveBeenLastCalledWith('BTC/USDT', 'market', 'buy', 1, undefined, {
+      clientOrderId: 'c2', trailingPercent: 1.5, trailingTriggerPrice: 110,
+    });
+    expect(trail).toMatchObject({ resting: true, entryType: 'trailing-stop' });
   });
 
   it('缺少必需凭据时拒绝，并带 unauthorized 封闭码', async () => {

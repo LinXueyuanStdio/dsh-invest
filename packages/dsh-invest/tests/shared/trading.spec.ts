@@ -372,3 +372,23 @@ describe('trading schema required-field branches', () => {
     expect(parseOrderIntent({ ...baseIntent, limitPrice: 0 }).ok).toBe(false);
   });
 });
+
+
+it('maps a stop-limit entry to the execution intent modifiers', () => {
+  const parsed = parseOrderIntent({
+    clientOrderId: 'c-stop', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+    side: 'buy', type: 'stop-limit', qty: 0.01, limitPrice: 59000, stopPrice: 60000, timeInForce: 'IOC',
+  });
+  expect(parsed.ok).toBe(true);
+  if (parsed.ok) {
+    expect(parsed.value).toMatchObject({
+      type: 'limit', limitPrice: 59000, stopPrice: 60000, stopKind: 'stop', timeInForce: 'IOC',
+    });
+  }
+  const trailing = parseOrderIntent({
+    clientOrderId: 'c-trail', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+    side: 'sell', type: 'trailing-stop', qty: 1, referencePrice: 60000, trailingStop: { percent: 1.5 },
+  });
+  expect(trailing.ok).toBe(true);
+  if (trailing.ok) expect(trailing.value).toMatchObject({ type: 'market', trailingStop: { percent: 1.5 } });
+});

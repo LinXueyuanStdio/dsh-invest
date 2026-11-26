@@ -343,6 +343,11 @@ export interface RiskApprovalRequest {
   readonly type?: 'limit' | 'market';
   readonly limitPrice?: number;
   readonly referencePrice?: number;
+  readonly stopPrice?: number;
+  readonly stopKind?: StopKind;
+  readonly timeInForce?: TimeInForce;
+  readonly postOnly?: boolean;
+  readonly trailingStop?: TrailingStop;
   readonly execution?: string;
   /** 问题呈现；缺省由宿主补。 */
   readonly header?: string;
@@ -375,8 +380,29 @@ export interface ExecutorSessionSummary {
 /** 订单方向。 */
 export type OrderSide = 'buy' | 'sell';
 
-/** 订单类型。 */
+/** 执行语义：交易所侧只区分限价与市价；条件性由修饰字段表达。 */
 export type OrderType = 'limit' | 'market';
+
+/** 人读的下单类型；执行时折成 `OrderIntent.type` + 修饰字段。 */
+export const ORDER_ENTRY_TYPES = [
+  'limit', 'market', 'stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop',
+] as const;
+
+export type OrderEntryType = typeof ORDER_ENTRY_TYPES[number];
+
+export const TIME_IN_FORCES = ['GTC', 'IOC', 'FOK'] as const;
+
+/** 限价单的生效时间。 */
+export type TimeInForce = typeof TIME_IN_FORCES[number];
+
+/** 条件单的触发方向：止损或止盈。 */
+export type StopKind = 'stop' | 'take-profit';
+
+/** 追踪止损：百分比 + 可选激活价。 */
+export interface TrailingStop {
+  readonly percent: number;
+  readonly activationPrice?: number;
+}
 
 /** 订单意图的公共字段。 */
 export interface OrderIntentBase {
@@ -397,10 +423,20 @@ export interface OrderIntentBase {
   readonly reduceOnly?: boolean;
   /** 这张单实际用的杠杆（策略的逐标的设置已经解析并收敛过）。 */
   readonly leverage?: number;
+  /** 条件单触发价；限价分支的旧写法也放这里。 */
+  readonly stopPrice?: number;
+  /** 触发方向；缺省按止损。 */
+  readonly stopKind?: StopKind;
+  /** 限价单生效时间；缺省 GTC。 */
+  readonly timeInForce?: TimeInForce;
+  /** 只做 maker；只对限价有意义。 */
+  readonly postOnly?: boolean;
+  /** 追踪止损；与 `stopPrice` 互斥。 */
+  readonly trailingStop?: TrailingStop;
 }
 
 /**
- * 订单意图：限价带限价，市价带参考价。
+ * 订单意图：限价带限价，市价带参考价；条件性走公共修饰字段。
  *
  * `stopPrice` 把限价单变成**交易所侧的止损限价单**（币安 `type: 'STOP'`）：
  * 价格穿过 `stopPrice` 后，这张限价单才在交易所撮合。它仍然是**限价单**，
@@ -411,7 +447,7 @@ export interface OrderIntentBase {
  * - 交易所侧止损单**托管在币安**，与 agent 的进程和网络都无关。
  */
 export type OrderIntent = OrderIntentBase & (
-  | { readonly type: 'limit'; readonly limitPrice: number; readonly stopPrice?: number }
+  | { readonly type: 'limit'; readonly limitPrice: number }
   | { readonly type: 'market'; readonly referencePrice: number }
 );
 
@@ -422,6 +458,25 @@ export type OrderIntent = OrderIntentBase & (
  */
 export function isStopLimit(intent: OrderIntent): intent is Extract<OrderIntent, { type: 'limit' }> & { stopPrice: number } {
   return intent.type === 'limit' && Number.isFinite(intent.stopPrice) && (intent.stopPrice ?? 0) > 0;
+}
+
+/** 有没有触发条件（含追踪止损）。 */
+export function isConditionalOrder(intent: OrderIntent): boolean {
+  return Number.isFinite(intent.stopPrice) && (intent.stopPrice ?? 0) > 0
+    ? true
+    : intent.trailingStop !== undefined;
+}
+
+/** 把执行意图折回人读类型。 */
+export function orderEntryTypeOf(intent: OrderIntent): OrderEntryType {
+  if (intent.trailingStop !== undefined) return 'trailing-stop';
+  const conditional = Number.isFinite(intent.stopPrice) && (intent.stopPrice ?? 0) > 0;
+  if (intent.type === 'market') {
+    if (!conditional) return 'market';
+    return intent.stopKind === 'take-profit' ? 'take-profit-market' : 'stop-market';
+  }
+  if (!conditional) return 'limit';
+  return intent.stopKind === 'take-profit' ? 'take-profit-limit' : 'stop-limit';
 }
 
 /** 执行/风控使用的价格：限价取限价，市价取参考价。 */
@@ -484,9 +539,15 @@ export interface RestingOrder {
   readonly accountId: string;
   readonly instrumentId: string;
   readonly side: OrderSide;
-  readonly type: 'limit';
+  readonly type: OrderType;
+  /** 人读类型；旧记录可能没有。 */
+  readonly entryType?: OrderEntryType;
   readonly qty: number;
   readonly price: number;
+  readonly triggerPrice?: number;
+  readonly timeInForce?: TimeInForce;
+  readonly postOnly?: boolean;
+  readonly trailingStop?: TrailingStop;
   /** 受理时已经成交的数量（部分成交），剩余部分仍在挂。 */
   readonly filledQty: number;
   /** 受理时已成交部分的成交额；与 `filledQty` 一起算出均价。 */
@@ -527,6 +588,8 @@ export interface OpenOrderView {
   readonly filledQty: number;
   readonly status: OrderStatusView['status'] | 'venue';
   readonly venueOrderId?: string;
+  readonly type?: OrderType;
+  readonly triggerPrice?: number;
   /**
    * 这一行**没有经过交易所核对**：交易所读不到，给出的是本地账本的原样。
    *
