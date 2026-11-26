@@ -63,6 +63,9 @@ test.describe('provider / tushare 分钟线', () => {
       const bars = body.data?.bars;
       return { status: response.status, count: Array.isArray(bars) ? bars.length : 0 };
     });
+    // 该账户的 stk_mins 频次可能是 1 次/分钟（2026-11-26 实测 40203 +「1次/分钟」），
+    // 前面的目录/日线请求已经用掉额度时这里必然 429——那是配额，不是数据面坏了。
+    if (result.status === 429) test.skip(true, 'stk_mins 配额用尽（该账户 1 次/分钟），过一分钟再跑');
     if (result.status === 404) test.skip(true, '账户没有「A股历史分钟」权限（上游 40203 → not-covered）');
     expect(result.status).toBe(200);
     expect(result.count).toBeGreaterThan(1);
