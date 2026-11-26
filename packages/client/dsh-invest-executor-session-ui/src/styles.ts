@@ -1773,8 +1773,8 @@ export const SESSION_UI_CSS = `
     top: 0;
     bottom: 0;
     left: 50%;
-    width: 1px;
-    background: var(--ex-line);
+    width: 2px;
+    background: var(--ex-line-2);
     transform: translateX(-50%);
   }
   .dsh-invest-executor-session-order-split:hover::before,
