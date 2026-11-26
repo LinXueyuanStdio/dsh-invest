@@ -1168,6 +1168,9 @@ importers:
       dsh-invest-executor-ticket:
         specifier: workspace:*
         version: link:../client/dsh-invest-executor-ticket
+      dsh-invest-ui-primitives:
+        specifier: workspace:*
+        version: link:../client/dsh-invest-ui-primitives
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2

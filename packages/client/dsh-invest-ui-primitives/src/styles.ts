@@ -14,8 +14,15 @@
  * @module dsh-invest-ui-primitives/styles
  */
 
-/** 样式标签 id；同一个 Document 只注入一次。 */
-const STYLE_ID = 'dsh-invest-ui-primitives-styles';
+/** FNV-1a 32 位；只用来给样式内容取一个稳定的短版本号。 */
+function versionOf(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(36);
+}
 
 /** 共享组件样式。 */
 export const UI_PRIMITIVES_CSS = `
@@ -582,24 +589,239 @@ export const UI_PRIMITIVES_CSS = `
   }
 }
 
+.dsh-invest-ui-book {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.dsh-invest-ui-book-head,
+.dsh-invest-ui-book-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  align-items: center;
+}
+
+.dsh-invest-ui-book.is-leveled .dsh-invest-ui-book-head,
+.dsh-invest-ui-book.is-leveled .dsh-invest-ui-book-row {
+  grid-template-columns: 32px repeat(3, minmax(0, 1fr));
+}
+
+.dsh-invest-ui-book-head {
+  padding: 0 0 3px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
+  color: var(--dsw-alias-label-tertiary, #808080);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-ui-book-head > span {
+  text-align: right;
+}
+
+.dsh-invest-ui-book-head-label {
+  text-align: left;
+}
+
+.dsh-invest-ui-book-row {
+  position: relative;
+  padding: 2px 0;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  animation: dsh-invest-ui-book-in 160ms ease-out;
+}
+
+.dsh-invest-ui-book-label {
+  color: var(--dsw-alias-label-tertiary, #808080);
+}
+
+.dsh-invest-ui-book-price,
+.dsh-invest-ui-book-size,
+.dsh-invest-ui-book-total {
+  position: relative;
+  z-index: 1;
+  text-align: right;
+}
+
+.dsh-invest-ui-book-size,
+.dsh-invest-ui-book-total {
+  color: var(--dsw-alias-label-secondary, #606060);
+}
+
+.dsh-invest-ui-book-bar {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 0;
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.10));
+  pointer-events: none;
+  transition: width 220ms ease-out;
+}
+
+.dsh-invest-ui-book-row[data-flash] .dsh-invest-ui-book-size,
+.dsh-invest-ui-book-row[data-flash] .dsh-invest-ui-book-total {
+  animation: dsh-invest-ui-book-flash 360ms ease-out;
+}
+
+.dsh-invest-ui-book-mid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1px 8px;
+  align-items: baseline;
+  margin: 3px 0;
+  padding: 4px 0;
+  border-top: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
+  border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.dsh-invest-ui-book-mid > span:nth-child(2) {
+  text-align: right;
+}
+
+.dsh-invest-ui-book-mid > span:nth-child(3) {
+  grid-column: 1 / -1;
+  color: var(--dsw-alias-label-tertiary, #808080);
+  font-size: 10.5px;
+  font-weight: 400;
+  text-align: center;
+}
+
+.dsh-invest-ui-tape {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dsh-invest-ui-tape-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--dsw-alias-label-tertiary, #808080);
+  font-size: 10.5px;
+}
+
+.dsh-invest-ui-tape-title {
+  font-weight: 500;
+}
+
+.dsh-invest-ui-tape-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-ui-tape-table {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dsh-invest-ui-tape-columns {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  color: var(--dsw-alias-label-tertiary, #808080);
+  font-size: 10.5px;
+}
+
+.dsh-invest-ui-tape-columns > span {
+  text-align: right;
+}
+
+.dsh-invest-ui-tape-columns > span:first-child {
+  text-align: left;
+}
+
+.dsh-invest-ui-tape-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.dsh-invest-ui-tape-row {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+  padding: 2px 0;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  animation: dsh-invest-ui-tape-in 180ms ease-out;
+}
+
+.dsh-invest-ui-tape-time {
+  color: var(--dsw-alias-label-tertiary, #808080);
+}
+
+.dsh-invest-ui-tape-price,
+.dsh-invest-ui-tape-size {
+  text-align: right;
+}
+
+.dsh-invest-ui-tape-size {
+  color: var(--dsw-alias-label-secondary, #606060);
+}
+
+@keyframes dsh-invest-ui-book-in {
+  from { opacity: 0; transform: translateY(-2px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes dsh-invest-ui-book-flash {
+  from { background-color: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.16)); }
+  to { background-color: transparent; }
+}
+
+@keyframes dsh-invest-ui-tape-in {
+  from { opacity: 0; transform: translateY(-3px); }
+  to { opacity: 1; transform: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dsh-invest-ui-tabs-indicator {
+    transition: none;
+  }
+
+  .dsh-invest-ui-book-row,
+  .dsh-invest-ui-book-row[data-flash] .dsh-invest-ui-book-size,
+  .dsh-invest-ui-book-row[data-flash] .dsh-invest-ui-book-total,
+  .dsh-invest-ui-tape-row {
+    animation: none;
+  }
+
+  .dsh-invest-ui-book-bar {
     transition: none;
   }
 }
 `;
 
 /**
+ * 本版本的样式标签 id。
+ *
+ * 不能固定成一个 id：各个消费包是**独立打包**的，核心更新后装回旧版行情页时，
+ * 旧副本先注入的标签会让新组件缺样式。带上内容版本号后，新副本会追加自己的
+ * 一份（CSS 是累积的，重复规则无害），旧副本也不会被删。
+ */
+export const UI_PRIMITIVES_STYLE_ID = `dsh-invest-ui-primitives-styles-${versionOf(UI_PRIMITIVES_CSS)}`;
+
+/**
  * 幂等注入共享样式。
  * @param doc - 目标文档；Node/SSR 下可传 undefined。
- * @returns 移除本次注入的函数；已存在时是 no-op。
+ * @returns 移除本次注入的函数；本版本已存在时是 no-op。
  */
 export function ensureUiPrimitivesStyles(doc: Document | undefined = typeof document === 'undefined' ? undefined : document): () => void {
   if (doc === undefined) return () => { /* SSR：没有 DOM 可注入 */ };
-  const existing = doc.getElementById(STYLE_ID);
-  if (existing !== null) return () => { /* 已由另一个实例注入 */ };
+  const existing = doc.getElementById(UI_PRIMITIVES_STYLE_ID);
+  if (existing !== null) return () => { /* 本版本已由另一个实例注入 */ };
   const style = doc.createElement('style');
-  style.id = STYLE_ID;
+  style.id = UI_PRIMITIVES_STYLE_ID;
   style.textContent = UI_PRIMITIVES_CSS;
   doc.head.appendChild(style);
   return () => { style.remove(); };

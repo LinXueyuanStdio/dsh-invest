@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Tabs, type TabItem } from '../src/tabs.tsx';
+import { UI_PRIMITIVES_STYLE_ID } from '../src/styles.ts';
 import { flush, mount } from './helpers/render.tsx';
 
 const ITEMS: readonly TabItem[] = [
@@ -45,7 +46,7 @@ describe('Tabs', () => {
   it('injects the shared stylesheet once', async () => {
     const view = mount(<Tabs items={ITEMS} value="now" onValueChange={() => {}} label="Sections" />);
     await flush(() => {});
-    expect(document.querySelectorAll('style#dsh-invest-ui-primitives-styles')).toHaveLength(1);
+    expect(document.querySelectorAll(`style#${UI_PRIMITIVES_STYLE_ID}`)).toHaveLength(1);
     view.unmount();
   });
 });

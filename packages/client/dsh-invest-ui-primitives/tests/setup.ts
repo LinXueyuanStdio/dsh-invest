@@ -42,6 +42,10 @@ if (typeof Element.prototype.scrollIntoView === 'undefined') {
   Element.prototype.scrollIntoView = function scrollIntoView(): void { /* jsdom 无布局 */ };
 }
 
+if (typeof Element.prototype.scrollTo === 'undefined') {
+  Element.prototype.scrollTo = function scrollTo(): void { /* jsdom 无布局 */ };
+}
+
 if (typeof globalThis.PointerEvent === 'undefined') {
   globalThis.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
 }

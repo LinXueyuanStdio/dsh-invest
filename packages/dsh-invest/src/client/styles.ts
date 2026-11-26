@@ -13450,7 +13450,7 @@ const CSS = `
    * 抽屉只有约 300px 高:逐笔列自己的 320px 滚动区会变成「抽屉里再套一层滚动」,
    * 最后几笔要滚两次才看得到。抽屉里让整个 body 只留一个滚动条。
    */
-  .dsh-invest-chart-canvas .vela-panel:not([data-maximized]) .dsh-invest-detail-tape-list {
+  .dsh-invest-chart-canvas .vela-panel:not([data-maximized]) .dsh-invest-ui-tape-list {
     max-height: none;
     overflow: visible;
   }
@@ -14359,52 +14359,10 @@ const CSS = `
   border-top: 1px solid var(--vela-border, var(--dsw-alias-border-l1, #e3e3e3));
 }
 
-.dsh-invest-detail-tape-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  color: var(--vela-fg-muted, var(--dsw-alias-label-tertiary, #808080));
-  font-size: 10.5px;
-}
-
-.dsh-invest-detail-tape-title {
-  font-weight: 600;
-}
-
-.dsh-invest-detail-tape-count {
-  font-variant-numeric: tabular-nums;
-}
-
-.dsh-invest-detail-tape-list {
-  display: flex;
-  flex-direction: column;
+.dsh-invest-detail-tape .dsh-invest-ui-tape-list {
   max-height: 240px;
   overflow-y: auto;
   scrollbar-width: thin;
-}
-
-.dsh-invest-detail-tape-row {
-  display: grid;
-  grid-template-columns: 62px minmax(0, 1fr) minmax(0, 1fr);
-  gap: 8px;
-  align-items: baseline;
-  padding: 2px 0;
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-}
-
-.dsh-invest-detail-tape-time {
-  color: var(--vela-fg-muted, var(--dsw-alias-label-tertiary, #808080));
-}
-
-.dsh-invest-detail-tape-price,
-.dsh-invest-detail-tape-amount {
-  text-align: right;
-}
-
-.dsh-invest-detail-tape-amount { /* dup-ok: 与 price 共享对齐，这里只补颜色 */
-  color: var(--vela-fg-muted, var(--dsw-alias-label-secondary, #606060));
 }
 
 .dsh-invest-detail-tape-state {
@@ -14434,7 +14392,7 @@ const CSS = `
     border-top: 0;
   }
 
-  .dsh-invest-detail-tape-list {
+  .dsh-invest-detail-tape .dsh-invest-ui-tape-list {
     max-height: 320px;
   }
 }
@@ -14461,113 +14419,6 @@ const CSS = `
   color: var(--vela-fg, var(--dsw-alias-label-primary, #202020));
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-}
-
-.dsh-invest-detail-ladder {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  margin-top: 4px;
-}
-
-.dsh-invest-detail-depth-head {
-  display: grid;
-  grid-template-columns: 32px repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  align-items: baseline;
-  padding: 0 0 3px;
-  border-bottom: 1px solid var(--vela-border, var(--dsw-alias-border-l1, #e3e3e3));
-  color: var(--vela-fg-muted, var(--dsw-alias-label-tertiary, #808080));
-  font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
-}
-
-.dsh-invest-detail-depth-head > span {
-  text-align: right;
-}
-
-.dsh-invest-detail-depth-head > .dsh-invest-detail-depth-head-label {
-  text-align: left;
-}
-
-/* 加密盘口没有「卖5/买1」那一列:表头与行都只留价格/数量/合计三列。 */
-.dsh-invest-detail-depth[data-market='crypto'] .dsh-invest-detail-depth-head,
-.dsh-invest-detail-depth[data-market='crypto'] .dsh-invest-detail-depth-row {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.dsh-invest-detail-depth-row {
-  position: relative;
-  display: grid;
-  grid-template-columns: 32px repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  align-items: center;
-  padding: 2px 0;
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-}
-
-.dsh-invest-detail-depth-label {
-  color: var(--vela-fg-muted, var(--dsw-alias-label-tertiary, #808080));
-}
-
-.dsh-invest-detail-depth-price,
-.dsh-invest-detail-depth-volume,
-.dsh-invest-detail-depth-total {
-  position: relative;
-  z-index: 1;
-  text-align: right;
-}
-
-.dsh-invest-detail-depth-volume,
-.dsh-invest-detail-depth-total { /* dup-ok: 与 price 共享对齐，这里只补颜色 */
-  color: var(--vela-fg-muted, var(--dsw-alias-label-secondary, #606060));
-}
-
-.dsh-invest-detail-depth-bar {
-  position: absolute;
-  right: 0;
-  top: 0;
-  bottom: 0;
-  z-index: 0;
-  background: var(--vela-hover, var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06)));
-  pointer-events: none;
-}
-
-/* 累计深度用买卖色做底;不支持 color-mix 时保留上面的灰底。 */
-.dsh-invest-detail-depth-bar[data-side='ask'] {
-  background: color-mix(in srgb, var(--dsh-detail-up) 14%, transparent);
-}
-
-.dsh-invest-detail-depth-bar[data-side='bid'] {
-  background: color-mix(in srgb, var(--dsh-detail-down) 14%, transparent);
-}
-
-.dsh-invest-detail-depth-mid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 1px 8px;
-  align-items: baseline;
-  margin: 3px 0;
-  padding: 4px 0;
-  border-top: 1px solid var(--vela-border, var(--dsw-alias-border-l1, #e3e3e3));
-  border-bottom: 1px solid var(--vela-border, var(--dsw-alias-border-l1, #e3e3e3));
-  color: var(--vela-fg-bright, var(--dsw-alias-label-primary, #202020));
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-/* 买一/卖一各占一列;价差独占下一行 —— 双栏时左列只有约 300px,三串并排会断行。 */
-.dsh-invest-detail-depth-mid > span:nth-child(2) {
-  text-align: right;
-}
-
-.dsh-invest-detail-depth-mid > span:nth-child(3) {
-  grid-column: 1 / -1;
-  color: var(--vela-fg-muted, var(--dsw-alias-label-tertiary, #808080));
-  font-size: 10.5px;
-  font-weight: 400;
-  text-align: center;
 }
 
 .dsh-invest-detail-depth-time {
