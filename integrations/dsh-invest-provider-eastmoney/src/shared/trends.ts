@@ -21,6 +21,8 @@ export interface TrendPoint {
   readonly price: number;
   /** 均价（上游 `f58`；不是用成交额自己算的）。 */
   readonly averagePrice: number;
+  /** 这一分钟的成交量；缺了就不画量柱，不补 0。 */
+  readonly volume?: number;
 }
 
 /** `eastmoney:symbol-trends` 的载荷。 */

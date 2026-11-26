@@ -111,7 +111,8 @@ export function parseSymbolTrend(
     // 少列/坏值只丢这一个点：一根坏分钟不该让整条分时消失。
     if (time === undefined || price === undefined || averagePrice === undefined) continue;
     if (price <= 0 || averagePrice <= 0) continue;
-    points.push({ time, price, averagePrice });
+    const volume = numberOf(cells[5]);
+    points.push({ time, price, averagePrice, ...(volume === undefined ? {} : { volume }) });
   }
   return previousClose === undefined || previousClose <= 0
     ? { points }

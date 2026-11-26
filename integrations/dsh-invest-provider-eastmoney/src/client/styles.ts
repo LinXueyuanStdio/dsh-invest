@@ -1167,14 +1167,69 @@ export const EASTMONEY_CSS = `
   color: var(--eastmoney-down);
 }
 
+.dsh-invest-eastmoney-chart {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 132px;
+  max-height: 380px;
+}
+
+.dsh-invest-eastmoney-chart-plot {
+  display: grid;
+  flex: 1 1 0;
+  /* 左右两列是刻度：价格 / 涨跌幅。中间才是画布。 */
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  column-gap: 4px;
+  min-height: 0;
+}
+
+.dsh-invest-eastmoney-chart-axis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  color: var(--eastmoney-muted);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.dsh-invest-eastmoney-chart-axis.is-percent {
+  text-align: right;
+}
+
+.dsh-invest-eastmoney-chart-time {
+  display: flex;
+  justify-content: space-between;
+  /* 与中间画布对齐：左 44px 轴 + 4px 间隔，右侧同理。 */
+  padding: 0 48px;
+  color: var(--eastmoney-muted);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
 .dsh-invest-eastmoney-trend {
   display: block;
-  flex: 1 1 0;
   width: 100%;
-  /* 0 + flex-grow 才是「按剩余空间伸缩」；给死高度会在 dock 里被正文区裁掉底边。 */
-  height: 0;
-  min-height: 96px;
-  max-height: 320px;
+  height: 100%;
+  min-height: 0;
+}
+
+.dsh-invest-eastmoney-trend-grid {
+  stroke: var(--eastmoney-border);
+  stroke-opacity: 0.4;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.dsh-invest-eastmoney-trend-grid.is-mid {
+  stroke-opacity: 0.75;
+}
+
+.dsh-invest-eastmoney-trend-volume {
+  fill: var(--eastmoney-tone);
+  fill-opacity: 0.28;
 }
 
 .dsh-invest-eastmoney-trend.is-up {

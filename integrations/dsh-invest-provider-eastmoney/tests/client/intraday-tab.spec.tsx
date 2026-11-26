@@ -122,14 +122,17 @@ function detailCtx(instrumentId: string, visible = true): DetailContext {
   } as DetailContext;
 }
 
-/** 一份合法载荷。 */
+/** 一份合法载荷：5 分钟，价格在昨收上下各走一段。 */
 const PAYLOAD: SymbolTrendPayload = {
   ticker: '600519',
   market: 'cn',
   previousClose: 100,
   points: [
-    { time: '2026-11-27 09:31', price: 101, averagePrice: 100.8 },
-    { time: '2026-11-27 09:32', price: 102.5, averagePrice: 101.4 },
+    { time: '2026-11-27 09:31', price: 101, averagePrice: 100.8, volume: 300 },
+    { time: '2026-11-27 09:32', price: 102, averagePrice: 101.2, volume: 420 },
+    { time: '2026-11-27 09:33', price: 99.5, averagePrice: 101.1, volume: 360 },
+    { time: '2026-11-27 09:34', price: 103, averagePrice: 101.6, volume: 500 },
+    { time: '2026-11-27 09:35', price: 104, averagePrice: 102.1, volume: 640 },
   ],
 };
 
@@ -150,10 +153,28 @@ describe('IntradayTab', () => {
     expect(container.querySelector('.dsh-invest-eastmoney-trend-average')).not.toBeNull();
     expect(container.querySelector('.dsh-invest-eastmoney-trend-baseline')).not.toBeNull();
     expect(container.querySelector('svg')?.getAttribute('aria-label')).toBe('600519 分时');
-    byText(container, '102.50');
-    byText(container, '+2.50 2.50%');
-    byText(container, '101.40');
+    byText(container, '104.00');
+    byText(container, '+4.00 4.00%');
+    byText(container, '102.10');
     byText(container, '100.00');
+  });
+
+  it('纵轴以昨收为中轴，带五条网格、量柱与时间刻度', () => {
+    const data = fakeData();
+    const container = mount(createElement(IntradayTab, { ctx: detailCtx('tencent:sh600519'), data: data.api }));
+    act(() => { data.emit({ data: PAYLOAD, asOf: Date.now() }); });
+
+    // 左轴中点 = 昨收，右轴中点 = +0.00%：涨的线只在上半部。
+    const priceAxis = container.querySelector('.dsh-invest-eastmoney-chart-axis.is-price');
+    const percentAxis = container.querySelector('.dsh-invest-eastmoney-chart-axis.is-percent');
+    expect(priceAxis?.textContent).toContain('100.00');
+    expect(percentAxis?.textContent).toContain('+0.00%');
+    expect(container.querySelectorAll('.dsh-invest-eastmoney-trend-grid')).toHaveLength(5);
+    // 每分钟一根量柱。
+    expect(container.querySelectorAll('.dsh-invest-eastmoney-trend-volume')).toHaveLength(PAYLOAD.points.length);
+    const timeAxis = container.querySelector('.dsh-invest-eastmoney-chart-time');
+    expect(timeAxis?.textContent).toContain('09:31');
+    expect(timeAxis?.textContent).toContain('09:35');
   });
 
   it('空的点是「今日暂无分时」，不是格式错误也不是空图', () => {
