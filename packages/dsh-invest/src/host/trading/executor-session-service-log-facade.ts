@@ -19,6 +19,7 @@ export interface ExecutorSessionServiceLogFacadeOptions {
   readonly host: ExecutorSessionHostLog;
   readonly decideApproval?: (executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected') => boolean | Promise<boolean>;
   readonly setApprovalPolicy?: (executorSessionId: string, actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent') => boolean;
+  readonly reconcile?: (executorSessionId: string) => Promise<ReconcileReport>;
 }
 
 /** v1 create 的两个可选项原样转给 host；空字符串由 host 自己当缺席处理。 */
@@ -141,7 +142,8 @@ export function createExecutorSessionServiceLogFacade(
 
     // TODO(v2 cutover)：v1 的 reconcileExecutorSession 只认 v1 事件，对账接到 v2 端口
     // 是下一个任务。在那之前这里诚实地说「没检查」，不假装跑过一轮。
-    async reconcile(_executorSessionId) {
+    async reconcile(executorSessionId) {
+      if (options.reconcile !== undefined) return options.reconcile(executorSessionId);
       return { ...EMPTY_RECONCILE_REPORT };
     },
 
