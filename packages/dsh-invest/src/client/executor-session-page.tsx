@@ -1,5 +1,4 @@
 import type { ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
-import type { OrderBookLevel } from 'dsh-invest-executor-ticket';
 import { ChevronUp, Clock, TrendingUp } from 'lucide-react';
 import { createConversationController, createJournalSupervisor, createJournalWindow, createSessionUiState, reduceSessionUi, type ApprovalDecisionError, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from 'react';
@@ -8,7 +7,7 @@ import { ExecutorSessionEquityChart } from './components/session-equity-chart.ts
 import { ExecutorSessionSurface } from './executor-session.tsx';
 import { controlExecutorSession, decideExecutorSessionApproval, readExecutorSessionHistory, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction, subscribeExecutorJournal, subscribeExecutorSessionView } from './executor-session-api.ts';
 import { IconGaugeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
-import { bookQueryOf, depthLevelsOf } from './executor-depth.ts';
+import { createBookFeed } from './executor-depth.ts';
 import { sharedMarketStream } from './chart/market-stream.ts';
 import { fallbackTranslate, type Translate } from './i18n.ts';
 import { withSessionHeader } from './session.ts';
@@ -22,9 +21,6 @@ import { getOpenSession } from './navigation.ts';
 import { openPluginList, startAgentSession } from './navigation.ts';
 import { openSymbolPicker } from './symbol-picker.ts';
 import { downloadCsv, positionCsv, transactionCsv } from './session-exports.ts';
-
-/** 盘口首帧的等待上限；超过就按空盘口处理，推送到达时再补。 */
-const BOOK_FIRST_TIMEOUT_MS = 10_000;
 
 export interface ExecutorSessionPageProps {
   readonly executorSessionId: string;
@@ -124,6 +120,8 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
   const [equityUnsupported, setEquityUnsupported] = useState(false);
   const [equityAttempt, setEquityAttempt] = useState(0);
   const [instruments, setInstruments] = useState<Readonly<Record<string, readonly { readonly symbol: string; readonly label?: string }[]>>>({});
+  /* 首屏快照与推送共用同一条查询；盘口随页面挂载，不需要按 instrument 重建。 */
+  const bookFeed = useMemo(() => createBookFeed(sharedMarketStream()), []);
 
   useEffect(() => {
     if (view === undefined) return;
@@ -385,36 +383,6 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
       .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)))
       .finally(() => setBusy(false));
   };
-  const loadBook = (venue: string, instrument: string): Promise<readonly OrderBookLevel[]> => new Promise((resolve) => {
-    let settled = false;
-    let off: (() => void) | undefined;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const finish = (levels: readonly OrderBookLevel[]): void => {
-      if (settled) return;
-      settled = true;
-      off?.();
-      if (timer !== undefined) clearTimeout(timer);
-      resolve(levels);
-    };
-    off = sharedMarketStream().subscribeBook(
-      bookQueryOf(venue, instrument),
-      (book) => finish(depthLevelsOf(book)),
-      () => finish([]),
-    );
-    if (settled) off();
-    /*
-     * 首帧要等页面 socket 握手 + 宿主建上游（轮询型源还有一拍间隔），1.5 秒只够
-     * 命中已经热着的连接。等不到就当作「暂无盘口」交给票据画空态，同时保留
-     * `subscribeBook` 的推送 —— 迟到的那一帧仍会把盘口补上。
-     */
-    timer = setTimeout(() => { finish([]); }, BOOK_FIRST_TIMEOUT_MS);
-  });
-  const subscribeBook = (venue: string, instrument: string, onLevels: (levels: readonly OrderBookLevel[]) => void): (() => void) =>
-    sharedMarketStream().subscribeBook(
-      bookQueryOf(venue, instrument),
-      (book) => onLevels(depthLevelsOf(book)),
-      () => { /* 保留上一份；Hub 会在同一 topic 上重连并回放 last */ },
-    );
   const pickSymbol = (venue: string, current: string, kind: string): Promise<string | undefined> =>
     openSymbolPicker({ venue, current, kind, t: t ?? fallbackTranslate });
   const onBrowsePlugins = (): void => { openPluginList(); };
@@ -435,7 +403,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
       {...(equityUnsupported ? { unsupported: true } : {})}
       {...(equityError === undefined ? {} : { error: equityError })}
       onRetry={() => { setEquityAttempt((value) => value + 1); }}
-    />} foldIcon={FoldChevron} footIcons={FOOT_ICONS} approvalError={approvalError} onDecideApproval={onDecideApproval} onApprovalPolicy={onApprovalPolicy} onStop={view.status === 'stopped' || view.status === 'failed' ? undefined : () => control('stop')} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} loadBook={loadBook} subscribeBook={subscribeBook} pickSymbol={pickSymbol} onBrowsePlugins={onBrowsePlugins} onCreatePlugin={onCreatePlugin} />
+    />} foldIcon={FoldChevron} footIcons={FOOT_ICONS} approvalError={approvalError} onDecideApproval={onDecideApproval} onApprovalPolicy={onApprovalPolicy} onStop={view.status === 'stopped' || view.status === 'failed' ? undefined : () => control('stop')} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} loadBook={bookFeed.loadBook} subscribeBook={bookFeed.subscribeBook} pickSymbol={pickSymbol} onBrowsePlugins={onBrowsePlugins} onCreatePlugin={onCreatePlugin} />
     </div>
   );
 }

@@ -7,7 +7,11 @@
 import type { OrderBookLevel } from 'dsh-invest-executor-ticket';
 import type { DepthSnapshot } from '../shared/detail.ts';
 import type { BookQuery } from './stream-types.ts';
+import type { MarketStream } from './chart/market-stream.ts';
 import { marketIdentityOfTicker } from './chart/venue-market.ts';
+
+/** 盘口首帧的等待上限：页面 socket 握手 + 宿主建上游都要时间。 */
+const BOOK_FIRST_TIMEOUT_MS = 10_000;
 
 /**
  * instrument → 盘口查询。
@@ -37,4 +41,52 @@ export function depthLevelsOf(data: Pick<DepthSnapshot, 'asks' | 'bids'>): reado
     ...data.asks.map((level) => ({ price: String(level.price), qty: String(level.volume), side: 'ask' as const })),
     ...data.bids.map((level) => ({ price: String(level.price), qty: String(level.volume), side: 'bid' as const })),
   ];
+}
+
+/** ticket 要的两个盘口接缝：首屏一次快照 + 后续推送。 */
+export interface BookFeed {
+  readonly loadBook: (venue: string, instrument: string) => Promise<readonly OrderBookLevel[]>;
+  readonly subscribeBook: (venue: string, instrument: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
+}
+
+/**
+ * 造一组盘口读取。
+ *
+ * 首屏与推送必须是**同一条查询**：Hub 按 `(venue, symbol …)` 收成同一个 topic，
+ * 两条不同的查询会各建一份上游，而首屏那条失败时票据只能看到空数组。
+ *
+ * 首帧等不到时返回空数组（票据画空态），但推送订阅不撤 —— 迟到的那一帧仍会补上。
+ * @param stream - 页面唯一的行情面；测试可注入替身。
+ * @param firstFrameTimeoutMs - 首屏上限；缺省 10s。
+ * @returns ticket 的 `loadBook` / `subscribeBook`。
+ */
+export function createBookFeed(stream: Pick<MarketStream, 'subscribeBook'>, firstFrameTimeoutMs = BOOK_FIRST_TIMEOUT_MS): BookFeed {
+  const loadBook = (venue: string, instrument: string): Promise<readonly OrderBookLevel[]> => new Promise((resolve) => {
+    let settled = false;
+    let off: (() => void) | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (levels: readonly OrderBookLevel[]): void => {
+      if (settled) return;
+      settled = true;
+      off?.();
+      if (timer !== undefined) clearTimeout(timer);
+      resolve(levels);
+    };
+    off = stream.subscribeBook(
+      bookQueryOf(venue, instrument),
+      (book) => finish(depthLevelsOf(book)),
+      () => finish([]),
+    );
+    if (settled) off();
+    timer = setTimeout(() => { finish([]); }, firstFrameTimeoutMs);
+  });
+
+  const subscribeBook = (venue: string, instrument: string, onLevels: (levels: readonly OrderBookLevel[]) => void): (() => void) =>
+    stream.subscribeBook(
+      bookQueryOf(venue, instrument),
+      (book) => onLevels(depthLevelsOf(book)),
+      () => { /* 保留上一份；Hub 会在同一 topic 上重连并回放 last */ },
+    );
+
+  return { loadBook, subscribeBook };
 }

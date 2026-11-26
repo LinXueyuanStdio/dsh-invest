@@ -27,10 +27,27 @@ it('formats prices with the same digits and draws the buy/sell share bar', () =>
     <OrderBook levels={tenLevels()} priceUnit="USDT" quantityUnit="BTC" instrument="BTC/USDT" />,
   );
   expect(html).toContain('68,425.0');
-  expect(html).toContain('价差 9.0');
+  /*
+   * 档位按最优在前传进来（十个 tenLevels 是 ask 68425→68429、bid 68420→68416）：
+   * 卖一就是 68,425.0，价差 5.0、中间价 68,422.5。曾经把第五档当卖一，价差成了 9.0。
+   */
+  expect(html).toContain('价差 5.0');
   expect(html).toContain('BTC/USDT · USDT');
   expect(html).toContain('dsh-invest-ticket-ob-foot-bar');
   expect(html).toMatch(/width:\s*\d+%/);
+});
+
+it('stacks asks worst-to-best towards the mid and bids best-first, whatever order the source sends', () => {
+  const html = renderToStaticMarkup(<OrderBook levels={tenLevels()} priceUnit="USDT" instrument="BTC/USDT" />);
+  const worstAsk = html.indexOf('68,429.0');
+  const bestAsk = html.indexOf('68,425.0');
+  const mid = html.indexOf('68,422.5');
+  const bestBid = html.indexOf('68,420.0');
+  expect(worstAsk).toBeGreaterThan(-1);
+  expect(worstAsk).toBeLessThan(bestAsk);
+  expect(bestAsk).toBeLessThan(mid);
+  expect(mid).toBeLessThan(bestBid);
+  expect(html.indexOf('68,416.0')).toBeGreaterThan(bestBid);
 });
 
 it('never invents a price for an empty book', () => {
@@ -133,11 +150,12 @@ it('updates prices in place and highlights the changed cell without remounting',
   const levels = tenLevels();
   const view = mount(<OrderBook levels={levels} priceUnit="USDT" quantityUnit="BTC" instrument="BTC/USDT" />);
   const before = view.query('[data-ob-price]')!;
-  const changed = levels.map((level) => level.side === 'ask' && level.price === '68425.0' ? { ...level, price: '68426.0' } : level);
+  // 改卖盘最差的一档：它固定在卖盘第一行，索引不变，才能断言「同一个 DOM 节点原地更新」。
+  const changed = levels.map((level) => level.side === 'ask' && level.price === '68429.0' ? { ...level, price: '68430.0' } : level);
   await act(async () => { view.rerender(<OrderBook levels={changed} priceUnit="USDT" quantityUnit="BTC" instrument="BTC/USDT" />); });
   const after = view.query('[data-ob-price]')!;
   expect(after).toBe(before);
-  expect(after.textContent).toContain('68,426.0');
+  expect(after.textContent).toContain('68,430.0');
   expect(after.hasAttribute('data-tick')).toBe(true);
   view.unmount();
 });
