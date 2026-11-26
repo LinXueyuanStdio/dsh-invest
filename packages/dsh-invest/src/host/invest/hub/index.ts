@@ -233,7 +233,7 @@ export function createInvestHub(options: InvestHubOptions): InvestHub {
       facets.set(facetKeyOf(venue, connKey), facet);
       // 不同工作区的代理不同、不同 venue 的 connKey 可能同字，物理连接都不能复用。
       const slotKey = `${spec.workspace ?? ''}\u0000${venue}\u0000${connKey}`;
-      const slotSub = await slots.subscribe(connKey, [spec], slotKey, venue);
+      const slotSub = await slots.subscribe(connKey, [spec], slotKey, venue, facet.caps.unwatch !== false);
       let topicSub: { stop(): void };
       try {
         // 先挂 slot 再挂 topic：两步之间到达的帧会以 `last` 留在账本里，

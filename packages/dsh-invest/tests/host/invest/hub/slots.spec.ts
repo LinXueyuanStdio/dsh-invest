@@ -93,6 +93,14 @@ describe('SlotTable', () => {
     expect(() => b.stop()).not.toThrow();
   });
 
+  it('unwatch=false 时退订不调 driver.unsubscribe（caps 说不能发退订帧）', async () => {
+    const one = driver();
+    const table = createSlotTable({ connect: async () => one, port: {} as never, schedule: () => () => {} });
+    const a = await table.subscribe('x#public', [spec('a')], 'slot', 'x', false);
+    a.stop();
+    expect(one.unsubscribe).not.toHaveBeenCalled();
+  });
+
   it('onDriver 在 ready 后调用；closeAll 关闭所有 slot', async () => {
     const one = driver();
     const seen: string[] = [];

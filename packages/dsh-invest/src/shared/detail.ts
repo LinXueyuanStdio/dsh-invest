@@ -51,8 +51,9 @@ export interface DetailQuery {
   /** news 的翻页游标；provider 自定义，核心只透传。 */
   readonly cursor?: string;
   /**
-   * 宿主按工作区解出的账户凭据（字段名由 provider 决定）。
-   * 只有声明了 `requiresApiKey`（或详情 provider 需要签名）的源才会拿到值。
+   * 嵌入方显式注入的凭据（字段名由 provider 决定）。
+   *
+   * @deprecated 默认装配**不填**；用 `ctx.invest.credentials.resolve(ref)`。
    */
   readonly credentials?: Readonly<Record<string, string>>;
 }
@@ -102,7 +103,11 @@ export interface DetailPorts {
   readonly warn: (message: string) => void;
   /** 上游推送面；只有 live 方法需要，REST provider 不用看。 */
   readonly connect?: DetailConnect;
-  /** 与 `DetailQuery.credentials` 同值；provider 不必再从环境变量读 Key。 */
+  /**
+   * 与 `DetailQuery.credentials` 同值。
+   *
+   * @deprecated 默认装配**不填**；用 `ctx.invest.credentials.resolve(ref)`。
+   */
   readonly credentials?: Readonly<Record<string, string>>;
   /**
    * 这个工作区当前生效的代理 URL；没有代理时缺席。

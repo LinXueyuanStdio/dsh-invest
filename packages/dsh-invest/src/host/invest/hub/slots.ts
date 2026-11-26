@@ -56,7 +56,7 @@ export interface SlotOptions {
 
 /** slot 表。 */
 export interface SlotTable {
-  subscribe(connKey: string, specs: readonly StreamSpec[], slotKey?: string, venue?: string): Promise<{ stop(): void }>;
+  subscribe(connKey: string, specs: readonly StreamSpec[], slotKey?: string, venue?: string, unwatch?: boolean): Promise<{ stop(): void }>;
   stats(): readonly SlotStats[];
   /** 当前引用数；重连前 Hub 用它判断还有没有人要。 */
   refs(slotKey: string): number;
@@ -83,6 +83,12 @@ interface Slot {
   readonly connKey: string;
   /** 建连时带回的 venue；状态广播与 facet 查找按它区分同名 connKey。 */
   readonly venue: string;
+  /**
+   * 驱动能不能真的发退订帧（`StreamCaps.unwatch`）。
+   *
+   * `false` 时退订只能靠关连接：账本照常减引用，但不去调一个声明不存在的口子。
+   */
+  readonly unwatch: boolean;
   driver: ConnectionDriver;
   controller: AbortController;
   /** topic key → 还在用这个频道的订阅数。 */
@@ -146,7 +152,7 @@ export function createSlotTable(options: SlotOptions): SlotTable {
     }
   };
 
-  const open = async (venue: string, connKey: string, specs: readonly StreamSpec[], slotKey: string): Promise<Slot> => {
+  const open = async (venue: string, connKey: string, specs: readonly StreamSpec[], slotKey: string, unwatch = true): Promise<Slot> => {
     const controller = new AbortController();
     const workspace = specs[0]?.workspace;
     const proxyUrl = options.proxyFor === undefined ? undefined : await options.proxyFor(workspace);
@@ -163,7 +169,7 @@ export function createSlotTable(options: SlotOptions): SlotTable {
       ...(proxyUrl === undefined || proxyUrl === '' ? {} : { proxyUrl }),
     });
     await waitReady(driver, controller);
-    return { key: slotKey, venue, connKey, driver, controller, specs: new Map(), refs: 0, closing: false };
+    return { key: slotKey, venue, connKey, unwatch, driver, controller, specs: new Map(), refs: 0, closing: false };
   };
 
   /**
@@ -181,7 +187,7 @@ export function createSlotTable(options: SlotOptions): SlotTable {
     if (slots.get(slotKey) !== slot) return undefined;
     const generation = generationOf(slotKey);
     const wanted = [...slot.specs.values()].map((entry) => entry.spec);
-    const fresh = await open(slot.venue, slot.connKey, wanted, slotKey);
+    const fresh = await open(slot.venue, slot.connKey, wanted, slotKey, slot.unwatch);
     /*
      * 重连的 await 期间 venue 被卸载了：不要把它写回这条 slot。
      *
@@ -233,7 +239,7 @@ export function createSlotTable(options: SlotOptions): SlotTable {
   };
 
   return {
-    async subscribe(connKey, specs, slotKey = connKey, venue = '') {
+    async subscribe(connKey, specs, slotKey = connKey, venue = '', unwatch = true) {
       let slot = slots.get(slotKey);
       if (slot !== undefined && slot.closing && slot.cancelClose === undefined) {
         // 宽限已过、close 正在路上：等它收尾，别把订阅挂到一条正在关的连接上。
@@ -268,7 +274,7 @@ export function createSlotTable(options: SlotOptions): SlotTable {
         let pending = opening.get(slotKey);
         if (pending === undefined) {
           const generation = generationOf(slotKey);
-          const created = open(venue, connKey, specs, slotKey).then((fresh) => {
+          const created = open(venue, connKey, specs, slotKey, unwatch).then((fresh) => {
             /*
              * 代次在 `await` 期间变了：这条连接是在旧 manifest 下建的，不能写回
              * slots（那会让 closeVenue 之后 resolve 的建连「复活」），也不能把
@@ -320,7 +326,7 @@ export function createSlotTable(options: SlotOptions): SlotTable {
         for (const spec of added.reverse()) {
           slot.specs.delete(spec.key);
           try {
-            slot.driver.unsubscribe?.(spec);
+            if (slot.unwatch) slot.driver.unsubscribe?.(spec);
           } catch {
             // 回滚尽力而为：驱动已经坏了，再抛只会盖住原始错误。
           }
@@ -342,7 +348,7 @@ export function createSlotTable(options: SlotOptions): SlotTable {
             entry.refs -= 1;
             if (entry.refs > 0) continue;
             subscribed.specs.delete(spec.key);
-            subscribed.driver.unsubscribe?.(entry.spec);
+            if (subscribed.unwatch) subscribed.driver.unsubscribe?.(entry.spec);
           }
           if (subscribed.refs > 0 || subscribed.closing) return;
           subscribed.closing = true;

@@ -46,6 +46,15 @@ describe('tiingoHistoryFacet', () => {
     expect(fake.calls[0]!.headers?.['Authorization']).toBe('Token k');
   });
 
+  it('凭据接缝里有 Key 时用它（工作区 .env / 官方凭据域），不必落到环境变量', async () => {
+    const fake = portOf(() => ({ status: 200, body: body(2) }));
+    const seam = {
+      resolve: async (ref: string) => (ref === 'TIINGO_API_KEY' ? { value: 'seam-key', source: 'workspace-env' } : undefined),
+    } as never;
+    await tiingoHistoryFacet({ auth, gate: openGate, now: () => NOW, credentials: () => seam }).fetch(query(), fake.port);
+    expect(fake.calls[0]!.headers?.['Authorization']).toBe('Token seam-key');
+  });
+
   it('缺 Key 时给可操作错误', async () => {
     const none = { headers: () => undefined };
     await expect(tiingoHistoryFacet({ auth: none, gate: openGate, now: () => NOW }).fetch(query(), portOf(() => ({ status: 200, body: body(1) })).port))

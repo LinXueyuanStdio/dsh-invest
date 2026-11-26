@@ -360,10 +360,6 @@ export function validateManifest(
     if (typeof stream.caps.unwatch !== 'boolean') {
       invalid(`venue ${id} 的 stream.caps.unwatch 必须是布尔值`);
     }
-    if (stream.caps.maxSymbolsPerConn !== undefined
-      && (!Number.isInteger(stream.caps.maxSymbolsPerConn) || stream.caps.maxSymbolsPerConn < 0)) {
-      invalid(`venue ${id} 的 stream.caps.maxSymbolsPerConn 必须是非负整数`);
-    }
     for (const timeframe of stream.caps.timeframes ?? []) {
       if (velaTimeframe(timeframe) === undefined) {
         conflict(`venue ${id} 的 stream 周期 '${String(timeframe)}' 没有 Vela 写法`);
