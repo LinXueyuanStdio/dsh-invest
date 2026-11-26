@@ -14,17 +14,17 @@ test.describe('US 标的详情 · 加密通用资讯/资料', () => {
     test.setTimeout(300_000);
     test.skip(process.env.DSH_E2E_REAL_DETAIL !== '1', '需要 DSH_E2E_REAL_DETAIL=1 与公网');
     await seedChartSymbol(page, 'BINANCE:BTCUSDT');
-    await openDetail(page);
+    const panel = await openDetail(page);
     await clickTab(page, 'news');
     await expect(page.locator('[data-testid="stock-detail-news-item"]').first()).toBeVisible({ timeout: 60_000 });
-    const newsSource = await page.locator('[data-testid="stock-detail-info"]').getAttribute('title');
-    expect(newsSource ?? '').toMatch(/CoinDesk|The Block|Binance/);
+    const newsSource = await panel.getAttribute('data-source');
+    expect(newsSource ?? '').toMatch(/coindesk|theblock|binance/i);
     await shot(page, testInfo, 's15-crypto-news');
 
     await clickTab(page, 'profile');
     await expect(page.locator('[data-testid="stock-detail-profile"]')).toBeVisible({ timeout: 60_000 });
-    const profileSource = await page.locator('[data-testid="stock-detail-info"]').getAttribute('title');
-    expect(profileSource ?? '').toMatch(/CoinGecko|Binance/);
+    const profileSource = await panel.getAttribute('data-source');
+    expect(profileSource ?? '').toMatch(/coingecko|binance/i);
     // CoinGecko 可能 403/限流，服务会回退到 Binance 的币种资料；两套 section id 都算。
     await expect(page.locator('[data-testid="stock-detail-section-coin-overview"], [data-testid="stock-detail-section-asset-overview"]').first()).toBeVisible();
     await shot(page, testInfo, 's15-crypto-profile');

@@ -117,7 +117,7 @@ test.describe('US 标的详情 · Binance 加密盘口', () => {
 
     await clickTab(page, 'news');
     await expect(page.locator('[data-testid="stock-detail-news-item"]')).toContainText('Bitcoin', { timeout: 20_000 });
-    await expect(page.locator('[data-testid="stock-detail-info"]')).toHaveAttribute('title', /Binance/);
+    await expect(panel).toHaveAttribute('data-source', /binance/i);
     await shot(page, testInfo, 's13-binance-news');
 
     await clickTab(page, 'profile');

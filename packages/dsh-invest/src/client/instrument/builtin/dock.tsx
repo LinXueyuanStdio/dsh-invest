@@ -75,17 +75,9 @@ export function DockLayout(props: InstrumentDetailTemplateProps): ReactNode {
     'data-venue': parsed.venue,
     'data-ticker': parsed.ticker,
     'data-tab': section,
+    'data-source': active?.source?.id ?? '',
   },
   ctx.headerSlot === undefined ? tabs : createPortal(tabs, ctx.headerSlot),
-  createElement('div', {
-    className: 'dsh-invest-instrument-dock-head',
-  }, createElement('button', {
-    type: 'button',
-    className: 'dsh-invest-instrument-icon-button',
-    'data-testid': 'stock-detail-info',
-    'aria-label': ctx.locale === 'en' ? 'Source and update time' : '数据来源与更新时间',
-    title: `${ctx.locale === 'en' ? 'Source' : '来源'}: ${active?.source?.label[ctx.locale] ?? '—'}`,
-  }, '?')),
   createElement('div', {
     className: 'dsh-invest-instrument-body dsh-invest-instrument-dock-body',
     'data-testid': 'instrument-detail-body',
