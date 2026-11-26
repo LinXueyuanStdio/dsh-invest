@@ -19,6 +19,7 @@ import type {
 } from 'dsh-invest';
 import { DAILY_BASE_URL, SOURCE_LABEL } from '../shared/descriptor.ts';
 import { A_SHARE_HOLIDAYS } from './holidays.ts';
+import { fetchWithHostFallback, type KlineHttp } from './kline-hosts.ts';
 import { tencentSymbolOf } from './symbol.ts';
 
 /**
@@ -282,10 +283,13 @@ export function tencentQuoteReader(): TencentQuoteReader {
       let values: readonly unknown[] | undefined;
       if (!names.has(symbol)) {
         try {
-          const { status, body } = await ports.fetchJson(
-            `${DAILY_BASE_URL}/appstock/app/fqkline/get?param=${symbol},day,,,1,qfq`,
-            { headers: { 'user-agent': UA } },
-          );
+          // 名称这一跳同样会被 WAF 挡住:与 K 线共用主/备/网关回退。
+          const http: KlineHttp = async (url) => {
+            const response = await ports.fetchJson(url, { headers: { 'user-agent': UA } });
+            return { status: response.status, body: response.body };
+          };
+          const { status, body } = await fetchWithHostFallback(http, DAILY_BASE_URL, 'depth-name',
+            (host) => `${host}/appstock/app/fqkline/get?param=${symbol},day,,,1,qfq`);
           if (status >= 200 && status < 300) {
             values = quoteFromKline(body, symbol);
             const rawName = values?.[1];

@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { FetchJson } from 'dsh-invest';
-import { DAILY_BASE_URL, DAILY_FALLBACK_URL, MINUTE_BASE_URL } from '../src/shared/descriptor.ts';
+import { DAILY_BASE_URL, DAILY_FALLBACK_URL, KLINE_GATEWAY_URL, MINUTE_BASE_URL } from '../src/shared/descriptor.ts';
 import { resetKlineHostsForTests } from '../src/host/kline-hosts.ts';
 import {
   tencentAccepts,
@@ -162,13 +162,31 @@ describe('tencent facets', () => {
     resetKlineHostsForTests();
   });
 
-  it('主备都被 WAF 挡住:如实抛出最后那个 501', async () => {
+  it('两台 ifzq 都被 WAF 挡住时落到网页网关,并记住它', async () => {
     resetKlineHostsForTests();
     const primary = new URL(DAILY_BASE_URL).host;
     const fallback = new URL(DAILY_FALLBACK_URL).host;
-    const { fetchJson, calls } = hostStub({ [primary]: 501, [fallback]: 501 });
+    const gateway = new URL(KLINE_GATEWAY_URL).host;
+    const first = hostStub({ [primary]: 501, [fallback]: 501 });
+    const bars = await fetchBars(first.fetchJson);
+    expect(bars).toHaveLength(1);
+    expect(first.calls.map((url) => new URL(url).host)).toEqual([primary, fallback, gateway]);
+
+    // 下一次直接从网关开始:两个被挡的主机不再各吃一次 501。
+    const second = hostStub({ [primary]: 501, [fallback]: 501 });
+    await fetchBars(second.fetchJson);
+    expect(new URL(second.calls[0]!).host).toBe(gateway);
+    resetKlineHostsForTests();
+  });
+
+  it('三台都被 WAF 挡住:如实抛出最后那个 501', async () => {
+    resetKlineHostsForTests();
+    const primary = new URL(DAILY_BASE_URL).host;
+    const fallback = new URL(DAILY_FALLBACK_URL).host;
+    const gateway = new URL(KLINE_GATEWAY_URL).host;
+    const { fetchJson, calls } = hostStub({ [primary]: 501, [fallback]: 501, [gateway]: 501 });
     await expect(fetchBars(fetchJson)).rejects.toThrow(/HTTP 501/);
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
     resetKlineHostsForTests();
   });
 
