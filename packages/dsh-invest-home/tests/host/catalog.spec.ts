@@ -65,7 +65,7 @@ describe('期望目录', () => {
       'eastmoney:calendar',
       'eastmoney:data-center',
     ]);
-    expect(HOME_CARD_SEED.map((one) => one.defaultSpan)).toEqual([2, 2, 1, 1, 2, 2, 2, 2, 2, 1]);
+    expect(HOME_CARD_SEED.map((one) => one.defaultSpan)).toEqual([2, 1, 1, 1, 2, 2, 2, 2, 2, 1]);
   });
 
   it('gives every card a namespaced id, bilingual copy and a 1-based default order', () => {
@@ -97,7 +97,7 @@ describe('可用性', () => {
       provider: 'eastmoney',
       enabled: true,
       position: 1,
-      span: 2,
+      span: 1,
     });
   });
 

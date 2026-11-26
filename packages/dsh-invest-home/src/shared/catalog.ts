@@ -29,7 +29,7 @@ export const HOME_CARD_SEED: readonly HomeCardSeed[] = Object.freeze([
     name: { zh: '热门股票', en: 'Hot stocks' },
     description: { zh: '按人气排序的 A 股列表', en: 'Most-followed A-share stocks' },
     defaultOrder: 2,
-    defaultSpan: 2,
+    defaultSpan: 1,
     dataset: { id: 'eastmoney:hot-stocks', params: { limit: 20 } },
     provider: 'eastmoney',
   },
