@@ -148,6 +148,10 @@ async function rig(options: {
     handle: ExecutorSessionHandle,
     compose: import('dsh-invest-executor').ComposeExecutor,
   ) => Promise<void> | void;
+  onTriggerFired?: (
+    handle: ExecutorSessionHandle,
+    fire: import('../../../src/host/trading/executor-session-triggers.ts').TriggerFire,
+  ) => Promise<'injected' | 'held' | 'no-agent' | 'expired'> | 'injected' | 'held' | 'no-agent' | 'expired';
   injections?: (executorSessionId: string) => {
     recover(input: {
       events: readonly ExecutorEvent[];
@@ -181,6 +185,7 @@ async function rig(options: {
     ...(options.finalReconcile === undefined ? {} : { finalReconcile: options.finalReconcile }),
     ...(options.beforeArm === undefined ? {} : { beforeArm: options.beforeArm }),
     ...(options.injections === undefined ? {} : { injections: options.injections }),
+    ...(options.onTriggerFired === undefined ? {} : { onTriggerFired: options.onTriggerFired }),
   });
   hosts.push(host);
   return { persistence, host, built, armed: time.armed, warnings };
@@ -755,4 +760,70 @@ test('exposes trigger actions and persists define/arm through the session log', 
   const events = await persistence.read('exs_trig');
   expect(events.filter((event) => event.type.startsWith('trigger/')).map((event) => event.type))
     .toEqual(['trigger/defined', 'trigger/armed']);
+});
+
+async function defineTrigger(host: ExecutorSessionHost, sessionId: string, params: Record<string, unknown> = {}): Promise<string> {
+  const compose = host.composeOf(sessionId)!;
+  const define = {
+    actionId: 'td1', name: 'trigger.define', actor: 'human' as const, admission: 'next-step' as const,
+    target: { kind: 'compose' as const }, args: { kind: 'market.watch', params },
+  };
+  await compose.submit(define);
+  compose.claim('next-step');
+  const result = await compose.runOwn(define);
+  return (result.data as { triggerId: string }).triggerId;
+}
+
+async function armTrigger(host: ExecutorSessionHost, sessionId: string, triggerId: string): Promise<void> {
+  const compose = host.composeOf(sessionId)!;
+  const arm = {
+    actionId: 'ta1', name: 'trigger.arm', actor: 'human' as const, admission: 'next-step' as const,
+    target: { kind: 'compose' as const }, args: { triggerId },
+  };
+  await compose.submit(arm);
+  compose.claim('next-step');
+  await compose.runOwn(arm);
+}
+
+test('fires an armed trigger once, closes it, and ignores the same occurrence', async () => {
+  const { host, persistence } = await rig();
+  await host.create(header('exs_fire'), 'human:lxy');
+  const triggerId = await defineTrigger(host, 'exs_fire');
+  await armTrigger(host, 'exs_fire', triggerId);
+
+  await expect(host.fireTrigger('exs_fire', { triggerId, occurrenceKey: 'btc:60:long' }))
+    .resolves.toMatchObject({ fired: true, outcome: 'held' });
+  await expect(host.fireTrigger('exs_fire', { triggerId, occurrenceKey: 'btc:60:long' }))
+    .resolves.toMatchObject({ fired: false, reason: 'duplicate-fire' });
+
+  const events = await persistence.read('exs_fire');
+  const fires = events.filter((event) => event.type === 'trigger/fired');
+  expect(fires).toHaveLength(1);
+  expect(events.at(-1)).toMatchObject({ type: 'trigger/closed', data: { triggerId, outcome: 'held' } });
+});
+
+test('suppresses an unarmed trigger and rejects an unknown one', async () => {
+  const { host, persistence } = await rig();
+  await host.create(header('exs_fire2'), 'human:lxy');
+  const triggerId = await defineTrigger(host, 'exs_fire2');
+
+  await expect(host.fireTrigger('exs_fire2', { triggerId, occurrenceKey: 'o1' }))
+    .resolves.toMatchObject({ fired: false, reason: 'disarmed' });
+  await expect(host.fireTrigger('exs_fire2', { triggerId: 'trg_missing', occurrenceKey: 'o1' }))
+    .resolves.toMatchObject({ fired: false, reason: 'unknown-trigger' });
+
+  const types = (await persistence.read('exs_fire2')).map((event) => event.type);
+  expect(types).toContain('trigger/suppressed');
+  expect(types).toContain('trigger/rejected');
+});
+
+test('lets the host deliver a fired trigger and records the outcome', async () => {
+  const { host } = await rig({
+    onTriggerFired: async () => 'injected',
+  });
+  await host.create(header('exs_fire3'), 'human:lxy');
+  const triggerId = await defineTrigger(host, 'exs_fire3');
+  await armTrigger(host, 'exs_fire3', triggerId);
+  await expect(host.fireTrigger('exs_fire3', { triggerId, occurrenceKey: 'o1' }))
+    .resolves.toMatchObject({ fired: true, outcome: 'injected' });
 });

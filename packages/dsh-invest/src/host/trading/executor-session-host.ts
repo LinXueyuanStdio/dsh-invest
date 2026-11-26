@@ -19,7 +19,9 @@ import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
 import { randomUUID } from 'node:crypto';
 import { describeError } from '../../shared/errors.ts';
 import { createSessionCompose } from './executor-session-compose.ts';
-import { foldTriggers, type TriggerPort } from './executor-session-triggers.ts';
+import {
+  decideFire, foldTriggers, type TriggerFire, type TriggerFireResult, type TriggerOutcome, type TriggerPort,
+} from './executor-session-triggers.ts';
 import { buildExecutorSessionHeader } from './executor-session-header.ts';
 import { createExecutorSessionService } from './executor-session-service.ts';
 import { ExecutorRecoveryError, createExecutorSessionRuntime } from './executor-session-runtime.ts';
@@ -83,6 +85,11 @@ export interface ExecutorSessionHostOptions {
     handle: ExecutorSessionHandle,
     compose: ComposeExecutor,
   ) => Promise<void> | void;
+  /**
+   * 一次 trigger/fired 的投递；返回 closed 的 outcome。缺席 = held（不投递）。
+   * 该回调不得再写 trigger 事件：closed 由宿主在回调之后写。
+   */
+  readonly onTriggerFired?: (handle: ExecutorSessionHandle, fire: TriggerFire) => Promise<TriggerOutcome> | TriggerOutcome;
   /** 注入恢复端口；缺席 = 不恢复（不猜 agent inbox 的形状）。 */
   readonly injections?: (executorSessionId: string) => {
     recover(input: {
@@ -210,6 +217,13 @@ export interface ExecutorSessionHost {
   inspect(executorSessionId: string): Promise<ExecutorSessionInspection | undefined>;
   /** 当前仍挂着 clock+loop 的会话 id；runtime 没接住的会话不在里面。 */
   activeIds(): readonly string[];
+  /** 一次世界事件：准入后写 fired，投递，再写 closed；重复 fireId 不写第二条。 */
+  fireTrigger(
+    executorSessionId: string,
+    input: { readonly triggerId: string; readonly occurrenceKey: string; readonly evidence?: Readonly<Record<string, unknown>> },
+  ): Promise<TriggerFireResult>;
+  /** 换脚本/改基线：generation +1，下一次 fireId 换新号。 */
+  rebaseTrigger(executorSessionId: string, triggerId: string, reason: string): Promise<boolean>;
   /**
    * 请求一次 `manual` tick。没 attach（未知 id、终态、已 stop）时返回 false ——
    * 调用方不需要先问 `size`，这个返回值就是「这次唤醒有没有落到循环上」的答案。
@@ -252,6 +266,8 @@ export function createExecutorSessionHost(
    * 否则对账定时器会一直扫到一条已经停掉的会话。
    */
   const active = new Set<string>();
+  /** 同一会话的 fire/rebase 串行，避免两次 fire 读到同一份旧状态。 */
+  const triggerChains = new Map<string, Promise<void>>();
   const warn = options.warn ?? (() => undefined);
   const service = createExecutorSessionService({
     persistence: options.persistence,
@@ -511,6 +527,88 @@ export function createExecutorSessionHost(
         await dropCompose(handle.id);
         await service.close(handle.id).catch(() => undefined);
         throw error;
+      }
+    },
+
+    async fireTrigger(executorSessionId, input) {
+      const run = async (): Promise<TriggerFireResult> => {
+        const handle = await service.open(executorSessionId);
+        if (handle === undefined) return { fired: false, reason: 'unknown-session' };
+        const events: ExecutorEvent[] = [];
+        for await (const event of handle.events()) events.push(event);
+        const at = options.now?.() ?? Date.now();
+        const state = foldTriggers(events).get(input.triggerId);
+        const decision = decideFire(state, { triggerId: input.triggerId, occurrenceKey: input.occurrenceKey, at });
+        if (decision.kind === 'rejected') {
+          await service.append(handle, { v: 2, type: 'trigger/rejected', data: { reason: decision.reason } });
+          return { fired: false, reason: decision.reason };
+        }
+        if (decision.kind === 'suppressed') {
+          await service.append(handle, {
+            v: 2, type: 'trigger/suppressed',
+            data: { triggerId: input.triggerId, reason: decision.reason },
+          });
+          return { fired: false, reason: decision.reason };
+        }
+        if (decision.kind === 'duplicate') return { fired: false, fireId: decision.fireId, reason: 'duplicate-fire' };
+
+        await service.append(handle, {
+          v: 2, type: 'trigger/fired',
+          data: {
+            triggerId: decision.fire.triggerId,
+            fireId: decision.fire.fireId,
+            occurrenceKey: decision.fire.occurrenceKey,
+            ...(input.evidence === undefined ? {} : { evidence: input.evidence }),
+          },
+        });
+        let outcome: TriggerOutcome = 'held';
+        try {
+          outcome = options.onTriggerFired === undefined
+            ? 'held'
+            : await options.onTriggerFired(handle, decision.fire);
+        } catch (error) {
+          warn(`[dsh-invest] trigger delivery failed for ${executorSessionId}:${describeError(error)}`);
+          outcome = 'held';
+        }
+        await service.append(handle, {
+          v: 2, type: 'trigger/closed',
+          data: { triggerId: decision.fire.triggerId, outcome },
+        });
+        return { fired: true, fireId: decision.fire.fireId, outcome };
+      };
+      const previous = triggerChains.get(executorSessionId) ?? Promise.resolve();
+      const current = previous.then(run, run);
+      const tail = current.then(() => undefined, () => undefined);
+      triggerChains.set(executorSessionId, tail);
+      try {
+        return await current;
+      } finally {
+        if (triggerChains.get(executorSessionId) === tail) triggerChains.delete(executorSessionId);
+      }
+    },
+
+    async rebaseTrigger(executorSessionId, triggerId, reason) {
+      const run = async (): Promise<boolean> => {
+        const handle = await service.open(executorSessionId);
+        if (handle === undefined) return false;
+        const events: ExecutorEvent[] = [];
+        for await (const event of handle.events()) events.push(event);
+        const state = foldTriggers(events).get(triggerId);
+        if (state === undefined || state.closed) return false;
+        await service.append(handle, {
+          v: 2, type: 'trigger/rebased',
+          data: { triggerId, reason: reason.slice(0, 200) },
+        });
+        return true;
+      };
+      const previous = triggerChains.get(executorSessionId) ?? Promise.resolve();
+      const current = previous.then(run, run);
+      const tail = current.then(() => undefined, () => undefined);
+      triggerChains.set(executorSessionId, tail);
+      try {
+        return await current;
+      } finally {
+        if (triggerChains.get(executorSessionId) === tail) triggerChains.delete(executorSessionId);
       }
     },
 
