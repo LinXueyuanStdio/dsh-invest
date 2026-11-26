@@ -6,49 +6,10 @@
  * 大多数第一次用的人根本看不到引导。
  */
 
-import { rm } from 'node:fs/promises';
-import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { appUrl } from '../trading/helpers.ts';
-
-/** 让下一次读取回到「没引导过」（宿主每次请求都重读文件）。 */
-async function forgetOnboarding(): Promise<void> {
-  const home = process.env['DSH_E2E_HOME'];
-  if (home === undefined || home === '') return;
-  await rm(join(home, 'invest', 'onboarding.json'), { force: true });
-}
-
-/** 只关宿主自己的启动门 —— 不要碰投资插件的欢迎弹窗，那是被测对象。 */
-async function dismissHostGates(page: import('@playwright/test').Page): Promise<void> {
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    const login = page.getByRole('dialog', { name: /Get started|开始使用/ });
-    if (await login.count() > 0) {
-      const close = login.getByRole('button', { name: /^Close$|^关闭$/ }).first();
-      if (await close.count() > 0) await close.click({ timeout: 4_000 }).catch(() => {});
-      else await page.keyboard.press('Escape');
-      await page.waitForTimeout(500);
-      continue;
-    }
-    const later = page.getByRole('button', { name: /Configure later|稍后配置/ });
-    if (await later.count() > 0) {
-      await later.first().click({ timeout: 4_000 }).catch(() => {});
-      await page.waitForTimeout(400);
-      continue;
-    }
-    const preview = page.getByRole('button', { name: /^Continue$|^继续$/ });
-    if (await preview.count() > 0 && await preview.first().isEnabled().catch(() => false)) {
-      await preview.first().click({ timeout: 4_000 }).catch(() => {});
-      await page.waitForTimeout(400);
-      continue;
-    }
-    break;
-  }
-}
-
-/** 引导弹窗（宿主 Modal 的 role=dialog）。 */
-function onboardingDialog(page: import('@playwright/test').Page) {
-  return page.locator('[role="dialog"]').filter({ hasText: /欢迎使用大烧货投资|Welcome to DSH Invest/ });
-}
+import { dismissHostGates } from '../support/gates.ts';
+import { appUrl } from '../support/env.ts';
+import { forgetOnboarding, onboardingDialog } from '../support/onboarding.ts';
 
 test.describe('首次引导（左栏入口）', () => {
   test('从左栏「投资」进入时也会自动弹首跑引导', async ({ page }, testInfo) => {

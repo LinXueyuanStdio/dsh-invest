@@ -12,70 +12,11 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
+import { appUrl, unique } from '../support/env.ts';
+import { passModalGates } from '../support/gates.ts';
+import { suppressOnboarding } from '../support/onboarding.ts';
 
-/** 当前这次运行的、带 token 的 DSH 地址（由 scripts/e2e.mjs 注入）。 */
-export function appUrl(): string {
-  const url = process.env.DSH_E2E_URL;
-  if (url === undefined || url === '') throw new Error('DSH_E2E_URL is not set');
-  return url;
-}
-
-/** 唯一后缀：故事之间共用一个工作区，资源 id 必须唯一。 */
-let seq = 0;
-export function unique(prefix: string): string {
-  seq += 1;
-  return `${prefix}-${Date.now().toString(36)}-${seq}`;
-}
-
-/**
- * 过启动模态门：登录模态 / API key 引导 / 预览说明。
- *
- * 登录模态（`Get started`）是干净 DSH_HOME 的第一屏，不点掉就一直开着，遮罩会吃掉
- * 之后每一次点击。先处理它：预览对话框的 Continue 在它后面可能已经存在但一直 disabled，
- * 先点它会一直等到测试超时。每个点击都带短超时，门关不上时交给后面的断言报错。
- */
-export async function passModalGates(page: Page): Promise<void> {
-  for (let attempt = 0; attempt < 12; attempt += 1) {
-    const login = page.getByRole('dialog', { name: /Get started|开始使用/ });
-    if (await login.count()) {
-      const close = login.getByRole('button', { name: /^Close$|^关闭$/ }).first();
-      if (await close.count()) await close.click({ timeout: 4000 }).catch(() => {});
-      else await page.keyboard.press('Escape');
-      await page.waitForTimeout(600);
-      continue;
-    }
-    // 首次打开投资 tab 的欢迎页也是宿主模态，遮罩会拦住导航组。
-    const welcome = page.getByRole('dialog', { name: /Welcome to DSH Invest|欢迎使用 DSH Invest/ });
-    if (await welcome.count()) {
-      // 只点 X 时 onboarding 状态可能不落盘、下一次挂载又弹；优先走「Later」。
-      const skip = welcome.getByRole('button', { name: /Later|稍后|Just look around|随便看看/i }).first();
-      if (await skip.count()) {
-        await skip.click({ timeout: 4000 }).catch(() => {});
-        await expect(welcome).toBeHidden({ timeout: 5000 }).catch(() => {});
-      } else {
-        const close = welcome.getByRole('button', { name: /^Close$|^关闭$/ }).first();
-        if (await close.count()) await close.click({ timeout: 4000 }).catch(() => {});
-      }
-      await page.waitForTimeout(500);
-      continue;
-    }
-    const later = page.getByRole('button', { name: /^(Configure later|Later)$|稍后配置|稍后$/ });
-    if (await later.count()) {
-      await later.first().click({ timeout: 4000 }).catch(() => {});
-      await page.waitForTimeout(500);
-      continue;
-    }
-    const preview = page.getByRole('button', { name: /^Continue$|^继续$/ });
-    if (await preview.count()) {
-      if (await preview.first().isEnabled().catch(() => false)) {
-        await preview.first().click({ timeout: 4000 }).catch(() => {});
-      }
-      await page.waitForTimeout(500);
-      continue;
-    }
-    break;
-  }
-}
+export { appUrl, passModalGates, suppressOnboarding, unique };
 
 /** 打开右侧栏，并从指南里点「投资」；标签跟随界面语言（投资 / Invest）。 */
 async function openInvestTab(page: Page): Promise<void> {
@@ -126,28 +67,27 @@ async function openInvestTab(page: Page): Promise<void> {
   }
 }
 
+/** `openChart` 的入口选项。 */
+export interface OpenChartOptions {
+  /**
+   * 默认 true：导航前就把首启引导标成本浏览器已处理，别让它拦住后面的点击。
+   *
+   * 测引导本身的故事必须传 `false` —— 那是被测对象，不是要清掉的障碍。
+   */
+  readonly suppressOnboarding?: boolean;
+}
+
 /**
  * 打开 DSH → 新会话 → 右侧栏「投资」→ 图表。
  *
  * 页面可能停在交易页（DSH 会恢复上次的 tab），所以先走「返回图表」，不再重复
  * 新会话；只有两种面都不在时才走首次进入的那条路。
  * @param page - Playwright 页面。
+ * @param options - 见 {@link OpenChartOptions}。
  * @returns 图表根节点。
  */
-/**
- * 在页面脚本之前把「引导已处理」写进 localStorage。
- *
- * 首启欢迎页（OnboardingPageView）是页面栈里的一整页，遮罩会拦下后面每一次点击；
- * 靠事后点 Back 是在跟它的自动打开赛跑，提前写标记才是确定性的。
- */
-export async function suppressOnboarding(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    try { localStorage.setItem('dsh-invest:onboarding:done:v1', '1'); } catch { /* 隐私模式 */ }
-  });
-}
-
-export async function openChart(page: Page): Promise<Locator> {
-  await suppressOnboarding(page);
+export async function openChart(page: Page, options: OpenChartOptions = {}): Promise<Locator> {
+  if (options.suppressOnboarding !== false) await suppressOnboarding(page);
   const chart = page.locator('.dsh-invest-chart-root');
   if (await chart.isVisible().catch(() => false)) return chart;
 

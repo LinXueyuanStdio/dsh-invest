@@ -3,8 +3,9 @@
  */
 
 import { expect, test } from '@playwright/test';
+import { appUrl } from '../support/env.ts';
+import { seedOnboardingDismissed } from '../support/onboarding.ts';
 import { openMarket, openMarketTab } from './helpers.ts';
-import { appUrl } from '../trading/helpers.ts';
 
 test('两候选都缺 Token 时隐藏；只配 TuShare 后出现并出数', async ({ page }, testInfo) => {
   test.skip(process.env.DSH_E2E_TUSHARE_MOCK !== '1', '没有本地 TuShare 替身，跳过');
@@ -13,14 +14,8 @@ test('两候选都缺 Token 时隐藏；只配 TuShare 后出现并出数', asyn
     '启动环境里已有估值 Token，"全缺"前提不成立',
   );
   test.setTimeout(180_000);
+  await seedOnboardingDismissed();
   await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
-  await page.evaluate(async () => {
-    await fetch('/dsh-invest/onboarding', {
-      method: 'PUT',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ status: 'dismissed' }),
-    });
-  });
   await page.evaluate(() => localStorage.removeItem('dsh-invest-market:modules:v1'));
   await page.reload({ waitUntil: 'domcontentloaded' });
   await openMarket(page);

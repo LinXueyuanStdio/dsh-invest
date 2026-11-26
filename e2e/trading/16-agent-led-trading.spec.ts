@@ -25,17 +25,15 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { workspaceDir } from '../support/env.ts';
+import { dismissStartupGates } from '../support/gates.ts';
 import { appUrl, unique } from './helpers.ts';
 
 /** 真实模型跑完整条链路的上限：多轮工具调用 + 若干次提问。 */
 const FLOW_TIMEOUT_MS = 240_000;
 
 /** 本次运行的工作区（runner 注入；文件断言都落在这里）。 */
-function workspace(): string {
-  const value = process.env.DSH_E2E_WORKSPACE;
-  if (value === undefined || value === '') throw new Error('DSH_E2E_WORKSPACE is not set');
-  return value;
-}
+const workspace = (): string => workspaceDir();
 
 /** 工作区里的 .dsh-invest 目录。 */
 function investDir(): string {
@@ -72,32 +70,6 @@ interface Checkpoint {
   riskRuleId?: string;
   strategyId?: string;
   execution?: { kind?: string; accountId?: string };
-}
-
-/**
- * 过启动门：API key 引导与预览说明会盖住输入框。
- *
- * 「门」是宿主的通用启动流程，不是本插件的界面；两个按钮都带短超时，
- * 关不上时交给后面的断言报错。
- */
-async function passStartupGates(page: Page): Promise<void> {
-  for (let attempt = 0; attempt < 12; attempt += 1) {
-    const later = page.getByRole('button', { name: /Configure later|稍后配置/ });
-    if (await later.count()) {
-      await later.first().click({ timeout: 4_000 }).catch(() => {});
-      await page.waitForTimeout(400);
-      continue;
-    }
-    const preview = page.getByRole('button', { name: /^Continue$|^继续$/ });
-    if (await preview.count()) {
-      if (await preview.first().isEnabled().catch(() => false)) {
-        await preview.first().click({ timeout: 4_000 }).catch(() => {});
-      }
-      await page.waitForTimeout(400);
-      continue;
-    }
-    break;
-  }
 }
 
 /**
@@ -289,14 +261,14 @@ test.describe('US-14 一句话开仓', () => {
 
     await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
     await expect(page.locator('body')).toContainText(/探索|DeepSeek|Harness/, { timeout: 20_000 });
-    await passStartupGates(page);
+    await dismissStartupGates(page);
 
     // 新会话：按钮只有首页有；已经在会话里时它就是当前这一页。
     const newSession = page.getByRole('button', { name: /^(new session|新建会话|新会话)$/i }).first();
     if (await newSession.isVisible().catch(() => false)) {
       await newSession.click({ timeout: 8_000 }).catch(() => {});
       await page.waitForTimeout(1_500);
-      await passStartupGates(page);
+      await dismissStartupGates(page);
     }
 
     await sendMessage(page, [
