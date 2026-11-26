@@ -278,7 +278,9 @@ describe('首帧:框架先出来', () => {
 
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     expect(view.query('.dsh-invest-chart-root')).not.toBeNull();
-    expect(view.query('.dsh-invest-chart-status')).not.toBeNull();
+    // 横条已经拆掉:加载态改由画布里的空状态卡片表达。
+    expect(view.query('.dsh-invest-chart-status')).toBeNull();
+    expect(view.query('.dsh-invest-chart-empty-card')).not.toBeNull();
     expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
     expect(view.text()).toContain(DICT_ZH['chart.status.loading']);
     // 控制器还没造:先画框架,再读数据。
@@ -596,7 +598,8 @@ describe('第一行的状态与引导', () => {
 
     expect(view.text()).not.toContain('宿主缓存');
     expect(view.text()).not.toContain('asOf');
-    expect(view.query('.dsh-invest-chart-status')).not.toBeNull();
+    // 有数据时既不显示卡片、也不再有任何顶部横条。
+    expect(view.query('.dsh-invest-chart-empty-card')).toBeNull();
     view.unmount();
   });
 
@@ -606,11 +609,12 @@ describe('第一行的状态与引导', () => {
     await settle();
 
     await flush(() => { controller().emitStatus({ kind: 'unavailable', message: '数据源不可用' }); });
+    expect(view.query('.dsh-invest-chart-empty-card')).not.toBeNull();
     expect(view.text()).toContain(DICT_ZH['chart.status.unavailable']);
     expect(view.text()).toContain(DICT_ZH['chart.guide.unavailable']);
-    expect(view.query('.dsh-invest-chart-guide-actions')).not.toBeNull();
+    expect(view.query('.dsh-invest-chart-empty-actions')).not.toBeNull();
 
-    const actions = view.queryAll('.dsh-invest-chart-guide-action');
+    const actions = view.queryAll('.dsh-invest-chart-empty-action');
     expect(actions.map((button) => button.textContent)).toEqual([
       DICT_ZH['chart.action.settings'],
       DICT_ZH['chart.action.refresh'],
@@ -618,6 +622,19 @@ describe('第一行的状态与引导', () => {
 
     // jsdom 的 reload 只会打印一行 "not implemented",不会真的导航;这里只覆盖点击路径。
     await flush(() => { (actions[1] as HTMLButtonElement).click(); });
+    view.unmount();
+  });
+
+  it('初始化失败用「无法启动」的标题与原因,只给刷新', async () => {
+    fake.failMount = true;
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+
+    expect(view.text()).toContain(DICT_ZH['chart.status.initFailed']);
+    expect(view.text()).toContain(interpolate(DICT_ZH['chart.notice.initFailed'], { reason: 'Canvas 挂不上' }));
+    expect(view.queryAll('.dsh-invest-chart-empty-action').map((button) => button.textContent))
+      .toEqual([DICT_ZH['chart.action.refresh']]);
     view.unmount();
   });
 
@@ -629,7 +646,7 @@ describe('第一行的状态与引导', () => {
     await flush(() => { controller().emitStatus({ kind: 'unresolved', symbol: 'FOO:bar' }); });
     expect(view.text()).toContain(DICT_ZH['chart.guide.unresolved']);
 
-    const settings = view.queryAll('.dsh-invest-chart-guide-action')[0] as HTMLButtonElement;
+    const settings = view.queryAll('.dsh-invest-chart-empty-action')[0] as HTMLButtonElement;
     await flush(() => { settings.click(); });
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
     view.unmount();
@@ -661,7 +678,7 @@ describe('第一行的状态与引导', () => {
     await settle();
     await flush(() => { controller().emitStatus({ kind: 'ready', bars: 1 }); });
     expect(view.text()).not.toContain(DICT_ZH['chart.status.ready']);
-    expect(view.query('.dsh-invest-chart-guide-actions')).toBeNull();
+    expect(view.query('.dsh-invest-chart-empty-card')).toBeNull();
     view.unmount();
   });
 });
@@ -1555,7 +1572,7 @@ describe('换源建议', () => {
       expect.stringContaining('/catalog/alternatives?instrument=tencent%3A600519'),
       expect.anything(),
     );
-    const buttons = view.queryAll('.dsh-invest-chart-guide-action');
+    const buttons = view.queryAll('.dsh-invest-chart-empty-action');
     const target = buttons.find((one) => one.textContent?.includes('eastmoney.sh.stock'));
     expect(target?.textContent).toContain('600519');
     expect(buttons.filter((one) => one.textContent?.includes('tencent'))).toHaveLength(0);

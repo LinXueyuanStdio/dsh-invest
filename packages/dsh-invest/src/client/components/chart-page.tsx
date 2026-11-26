@@ -53,6 +53,7 @@ import { reportToHost } from '../diagnostics.ts';
 import { GENERIC_TIMEFRAMES } from '../../shared/sources.ts';
 import type { ChartController, ChartStatus, WorkspaceInfo } from '../chart/controller.ts';
 import { dismissToast, showToast } from '../notifications.ts';
+import { ChartEmptyState } from './chart-empty-state.tsx';
 import { useChangeToast } from './use-change-toast.ts';
 import { createDrawingSync, type DrawingSync } from '../chart/drawings.ts';
 import { fetchSourceAlternatives, type SourceAlternative } from '../chart/alternatives.ts';
@@ -447,6 +448,13 @@ function documentNote(document: PageDocument, t: Translate): string | undefined 
 export function ChartPage(props: ChartPageProps): ReactElement {
   const { t = fallbackTranslate, locale: pageLocale } = props;
   const [status, setStatus] = useState<ChartStatus>({ kind: 'loading' });
+  /**
+   * 控制器是否已经挂上画布。
+   *
+   * 加载卡片只在没挂上时出现(首屏读文档/设置那段画布全空);挂上之后换标的的
+   * `load:start` 不该再出卡片 —— 旧数据还在,Vela 自己也有加载指示。
+   */
+  const [painted, setPainted] = useState(false);
   const [documentState, setDocumentState] = useState<PageDocument>(INITIAL_DOCUMENT);
   /** 数据源设置;未读到(加载中/失败)时 undefined —— 界面 fail open 到文档里的标的。 */
   const localeRef = useRef(pageLocale);
@@ -1202,6 +1210,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           }
         });
         created.mount(canvas);
+        setPainted(true);
         // 建图是异步的:期间宿主可能已经切过语言,而那次 setLocale 还没有控制器可调。
         created.setLocale?.(resolvedLocaleOf(localeRef.current));
         setWorkspaceInfo(created.workspaceInfo());
@@ -1214,7 +1223,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
          * 转圈。明细走 detail(翻译过),`status.message` 只留技术原因,不直接上屏。
          */
         const reason = describeError(error);
-        setStatus({ kind: 'unavailable', message: reason });
+        setStatus({ kind: 'unavailable', message: reason, cause: 'init' });
         setDetail(t('chart.notice.initFailed', { reason }));
         return;
       }
@@ -1347,26 +1356,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     };
   }, []);
 
-  /*
-   * 第一行同时是状态行。这里刻意不显示「直连 / 宿主缓存」这种实现细节:
-   * 用户只需要知道当前是哪个数据源、现在能不能用、下一步该做什么。
-   *
-   * 顺序:加载/不可用的引导 > 一次性告警 > 初始化明细 > 文档来源。
-   */
-  const note = detail === undefined ? undefined : t('chart.status.detail', { message: detail });
-  const stateText = status.kind === 'loading'
-    ? t('chart.status.loading')
-    : status.kind === 'unavailable'
-      ? t('chart.status.unavailable')
-      : status.kind === 'unresolved'
-        ? t('chart.status.unresolved')
-        : undefined;
-  const guide = status.kind === 'unavailable'
-    ? t('chart.guide.unavailable')
-    : status.kind === 'unresolved'
-      ? t('chart.guide.unresolved')
-      : note;
-  const actionable = status.kind === 'unavailable' || status.kind === 'unresolved';
   const refresh = (): void => {
     window.location.reload();
   };
@@ -1452,60 +1441,49 @@ export function ChartPage(props: ChartPageProps): ReactElement {
   }, []);
 
   /*
-   * 数据源信息不再占一行：它已经体现在图表自身（Vela 的 symbol 行）。
-   * 状态行只在**有话说**的时候出现（加载中/不可用/告警/引导），没有就不占高度。
+   * 空状态卡片:图不能用时占住画布中间那块空白。刻意不显示「直连 / 宿主缓存」这种
+   * 实现细节 —— 用户只需要知道现在能不能用、下一步做什么。
    */
-  const hasStatus = stateText !== undefined
-    || guide !== undefined
-    || (note !== undefined && note !== guide)
-    || actionable;
+  const blocking = status.kind === 'unavailable'
+    || status.kind === 'unresolved'
+    || (status.kind === 'loading' && !painted);
+  const initFailed = status.kind === 'unavailable' && status.cause === 'init';
+  const cardTitle = status.kind === 'unresolved'
+    ? t('chart.status.unresolved')
+    : status.kind === 'loading'
+      ? t('chart.status.loading')
+      : initFailed
+        ? t('chart.status.initFailed')
+        : t('chart.status.unavailable');
+  const cardBody = status.kind === 'loading'
+    ? undefined
+    : status.kind === 'unresolved'
+      ? t('chart.guide.unresolved')
+      : initFailed
+        ? (detail ?? t('chart.notice.initFailed', { reason: status.message }))
+        : t('chart.guide.unavailable');
+  const cardActions = status.kind === 'loading'
+    ? []
+    : initFailed
+      ? [{ label: t('chart.action.refresh'), onClick: refresh }]
+      : [
+        { label: t('chart.action.settings'), onClick: () => { setSettingsTab('general'); setDialogOpen(true); } },
+        { label: t('chart.action.refresh'), onClick: refresh },
+      ];
+  const cardAlternatives = blocking && status.kind !== 'loading' && !initFailed
+    ? alternatives.map((one) => ({
+      key: one.instrument,
+      label: t('chart.alt.source', { source: labelOf(one.venue), ticker: one.ticker }),
+      title: one.instrument,
+      onClick: () => { switchSource(one.instrument); },
+    }))
+    : undefined;
 
   const compact = settings?.general.compact === true;
 
   return (
     <div className={`dsh-invest-chart-root${compact ? ' dsh-invest-chart-compact' : ''}`} ref={rootRef}>
 
-      {hasStatus ? (
-        <div className="dsh-invest-chart-status">
-          {stateText === undefined ? null : (
-            <span className="dsh-invest-chart-state" data-state={status.kind}>{stateText}</span>
-          )}
-          {guide === undefined ? null : <span className="dsh-invest-chart-guide">{guide}</span>}
-          {note === undefined || note === guide ? null : (
-            <span className="dsh-invest-chart-guide">{note}</span>
-          )}
-          {actionable ? (
-            <div className="dsh-invest-chart-guide-actions">
-              <button
-                type="button"
-                className="dsh-invest-chart-guide-action"
-                onClick={() => { setSettingsTab('general'); setDialogOpen(true); }}
-              >
-                {t('chart.action.settings')}
-              </button>
-              <button type="button" className="dsh-invest-chart-guide-action" onClick={refresh}>
-                {t('chart.action.refresh')}
-              </button>
-            </div>
-          ) : null}
-          {alternatives.length === 0 ? null : (
-            <div className="dsh-invest-chart-guide-actions">
-              <span className="dsh-invest-chart-guide">{t('chart.alt.pick')}</span>
-              {alternatives.map((one) => (
-                <button
-                  key={one.instrument}
-                  type="button"
-                  className="dsh-invest-chart-guide-action"
-                  title={one.instrument}
-                  onClick={() => { switchSource(one.instrument); }}
-                >
-                  {t('chart.alt.source', { source: labelOf(one.venue), ticker: one.ticker })}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      ) : null}
       {layoutOpen ? (
         <LayoutDialog
           t={t}
@@ -1529,6 +1507,17 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         />
       ) : null}
       <div className="dsh-invest-chart-canvas" ref={canvasRef} />
+      {blocking ? (
+        <ChartEmptyState
+          kind={status.kind}
+          title={cardTitle}
+          {...(cardBody === undefined ? {} : { body: cardBody })}
+          actions={cardActions}
+          {...(cardAlternatives === undefined
+            ? {}
+            : { alternatives: cardAlternatives, alternativeLabel: t('chart.alt.pick') })}
+        />
+      ) : null}
       <ChartTradingPanel
         t={t}
         symbol={documentState.symbol}

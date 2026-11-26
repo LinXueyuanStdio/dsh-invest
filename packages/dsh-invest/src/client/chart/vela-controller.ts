@@ -711,7 +711,7 @@ export function createVelaController(
         ({ bars }) => {
           if (statusFallback !== undefined) clearTimeout(statusFallback);
           statusFallback = undefined;
-          emitStatus(bars > 0 ? { kind: 'ready', bars } : { kind: 'unavailable', message: '数据源不可用' });
+          emitStatus(bars > 0 ? { kind: 'ready', bars } : { kind: 'unavailable', message: '数据源不可用', cause: 'data' });
         },
       ),
       chart.on('data:unresolved', ({ symbol }) => {

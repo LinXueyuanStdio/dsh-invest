@@ -243,11 +243,12 @@ describe('STYLE_TEXT', () => {
     expect(STYLE_TEXT).toMatch(/@container\s+dsh-invest-downloads-dialog\s*\(/);
   });
 
-  test('第一行的说明在窄屏也会换行显示,不被藏掉', () => {
-    // 降级/初始化失败/没保存都只在这一行里说;藏掉它等于把失败说成正常。
-    expect(STYLE_TEXT).not.toMatch(/\.dsh-invest-chart-guide\s*\{[^}]*display:\s*none/);
-    expect(STYLE_TEXT).toMatch(/\.dsh-invest-chart-guide\s*\{[^}]*overflow-wrap:\s*anywhere/);
-    expect(STYLE_TEXT).toMatch(/\.dsh-invest-chart-guide\s*\{[^}]*flex:\s*1 1 100%/);
+  test('空状态卡片的说明在窄屏也会换行显示,不被藏掉', () => {
+    // 加载/不可用/解析不了的说明都在这张卡片里;藏掉它等于把失败说成正常。
+    expect(STYLE_TEXT).not.toMatch(/\.dsh-invest-chart-empty-body\s*\{[^}]*display:\s*none/);
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-chart-empty-body\s*\{[^}]*overflow-wrap:\s*anywhere/);
+    // 卡片宽度跟着容器收,不会在窄侧栏里溢出。
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-chart-empty-card\s*\{[^}]*width:\s*min\(320px/);
   });
 
   test('画布不裁 Vela 的浮层(菜单/提示挂在工作区根上,裁了就出不来)', () => {

@@ -1286,8 +1286,7 @@ const CSS = `
   /*
    * 不留 gap:画布和底部面板之间只该有一条接缝(面板自己的 border-top)。
    * 以前这里是 6px —— 那是「标签头 + 状态行 + 画布」那一版留下的,
-   * 现在标签头搬到了外层,这条缝就只剩一条白带。状态行自己的下留白见
-   * .dsh-invest-chart-status。
+   * 现在标签头搬到了外层,这条缝就只剩一条白带。
    */
   gap: 0;
 }
@@ -1295,7 +1294,7 @@ const CSS = `
 /*
  * 第一行:标签条 + 右侧设置。自选/策略搬到一级导航组(见 .dsh-invest-nav),
  * 不再挤在这条 header 里。
- * 状态/引导另占一行,只在「有话说」时出现(见 .dsh-invest-chart-status)。
+ * 状态/引导改成画布里的空状态卡片(见 .dsh-invest-chart-empty),不再占一行。
  *
  * 左右 12px 与画布容器对齐;顶部留 8px,避免贴着 tab 标题。
  */
@@ -1311,16 +1310,6 @@ const CSS = `
 .dsh-invest-chart-tabs-header .dsh-invest-chart-tabs {
   flex: 1 1 auto;
   border-bottom: 0;
-}
-
-.dsh-invest-chart-status {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  flex: none;
-  gap: 4px 8px;
-  /* 下留白归这一行自己:根容器已经没有 gap,再让状态行贴着画布会显得挤。 */
-  padding: 6px 10px 6px;
 }
 
 .dsh-invest-chart-provider {
@@ -1847,55 +1836,104 @@ const CSS = `
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
 }
 
-.dsh-invest-chart-state {
-  font-size: 11.5px;
+/*
+ * 空状态卡片:铺满画布但只有卡片本身吃事件 —— 这些状态下 Vela 的顶栏仍然要能点。
+ * 从横条搬过来之后,它不再占布局高度,出现/消失不推动画布。
+ */
+.dsh-invest-chart-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  pointer-events: none;
+}
+
+.dsh-invest-chart-empty-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: min(320px, 100% - 32px);
+  padding: 16px;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.28));
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-1, #ffffff);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
+  pointer-events: auto;
+  text-align: center;
+}
+
+.dsh-invest-chart-empty-title {
+  font-size: 13px;
+  font-weight: 500;
   line-height: 1.4;
   color: var(--dsw-alias-label-primary, inherit);
 }
 
-.dsh-invest-chart-state[data-state="unavailable"],
-.dsh-invest-chart-state[data-state="unresolved"] {
+.dsh-invest-chart-empty-card[data-state="unavailable"] .dsh-invest-chart-empty-title,
+.dsh-invest-chart-empty-card[data-state="unresolved"] .dsh-invest-chart-empty-title {
   color: var(--dsw-alias-state-error-primary, inherit);
 }
 
-.dsh-invest-chart-guide {
-  /* 说明性文字换整行:侧栏常见的宽度下,它必须能完整读完。 */
-  flex: 1 1 100%;
-  min-width: 0;
-  font-size: 11px;
-  line-height: 1.45;
-  white-space: normal;
+.dsh-invest-chart-empty-body {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary, var(--dsw-alias-state-warn-primary, inherit));
   overflow-wrap: anywhere;
-  color: var(--dsw-alias-state-warn-primary, var(--dsw-alias-label-secondary, inherit));
 }
 
-.dsh-invest-chart-guide-actions {
+.dsh-invest-chart-empty-actions,
+.dsh-invest-chart-empty-alternatives {
   display: flex;
   flex-wrap: wrap;
-  flex: 1 1 100%;
+  justify-content: center;
   gap: 6px;
 }
 
-.dsh-invest-chart-guide-action {
+.dsh-invest-chart-empty-hint {
+  flex: 1 1 100%;
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-chart-empty-action {
   flex: none;
-  padding: 1px 8px;
+  padding: 2px 10px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 5px;
+  border-radius: 6px;
   background: transparent;
   color: var(--dsw-alias-label-secondary, inherit);
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.5;
   cursor: pointer;
 }
 
-.dsh-invest-chart-guide-action:hover {
+.dsh-invest-chart-empty-action:hover {
   background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
   color: var(--dsw-alias-label-primary, inherit);
 }
 
-.dsh-invest-chart-guide-action:focus-visible {
+.dsh-invest-chart-empty-action:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
+}
+
+.dsh-invest-chart-empty-spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.3));
+  border-top-color: var(--dsw-alias-label-secondary, inherit);
+  border-radius: 50%;
+  animation: dsh-invest-chart-empty-spin 720ms linear infinite;
+}
+
+@keyframes dsh-invest-chart-empty-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dsh-invest-chart-empty-spinner { animation: none; }
 }
 
 /*
@@ -5450,8 +5488,8 @@ const CSS = `
     gap: 2px;
     padding: 4px 6px 0;
   }
-  .dsh-invest-chart-guide {
-    font-size: 10.5px;
+  .dsh-invest-chart-empty {
+    padding: 8px;
   }
 
   /*
@@ -11254,7 +11292,7 @@ const CSS = `
     height: 16px;
   }
 
-  .dsh-invest-chart-guide-action {
+  .dsh-invest-chart-empty-action {
     min-height: 40px;
     padding: 8px 12px;
   }

@@ -212,7 +212,8 @@ describe('首屏顺序:框架 → 控制器 → 数据', () => {
 
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     expect(view.query('.dsh-invest-chart-root')).not.toBeNull();
-    expect(view.query('.dsh-invest-chart-status')).not.toBeNull();
+    expect(view.query('.dsh-invest-chart-status')).toBeNull();
+    expect(view.query('.dsh-invest-chart-empty-card')).not.toBeNull();
     expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
     expect(view.text()).toContain(DICT_ZH['chart.status.loading']);
     expect(fake.created).toHaveLength(0);
@@ -220,8 +221,12 @@ describe('首屏顺序:框架 → 控制器 → 数据', () => {
     release?.();
     await settle();
     expect(fake.created).toHaveLength(1);
-    // 数据后到:状态行停在"加载中",直到 Vela 报 load:end。
-    expect(view.text()).toContain(DICT_ZH['chart.status.loading']);
+    /*
+     * 控制器挂上画布之后,加载卡片就撤了:此时图是空的,但 Vela 有自己的加载指示,
+     * 旧数据也没被清掉 —— 再放一张"加载中"的卡片会在每次换标的时闪。
+     */
+    expect(view.query('.dsh-invest-chart-empty-card')).toBeNull();
+    expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
     await flush(() => { controller().emitStatus({ kind: 'ready', bars: 2 }); });
     expect(view.text()).not.toContain(DICT_ZH['chart.status.ready']);
     view.unmount();
@@ -244,8 +249,8 @@ describe('首屏顺序:框架 → 控制器 → 数据', () => {
     await flush(() => { controller().emitStatus({ kind: 'unavailable', message: '数据源不可用' }); });
     expect(view.text()).toContain(DICT_ZH['chart.status.unavailable']);
     expect(view.text()).toContain(DICT_ZH['chart.guide.unavailable']);
-    expect(view.query('.dsh-invest-chart-guide-actions')).not.toBeNull();
-    expect(view.query('.dsh-invest-chart-guide-actions')).not.toBeNull();
+    expect(view.query('.dsh-invest-chart-empty-actions')).not.toBeNull();
+    expect(view.query('.dsh-invest-chart-empty-actions')).not.toBeNull();
     view.unmount();
   });
 });
@@ -408,9 +413,9 @@ describe('失败面:不留在永恒的转圈', () => {
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
-    expect(view.text()).toContain(DICT_ZH['chart.status.unavailable']);
+    expect(view.text()).toContain(DICT_ZH['chart.status.initFailed']);
     // 没有控制器时给的是设置/刷新引导,而不是一个点了没反应的图内重试。
-    expect(view.query('.dsh-invest-chart-guide-actions')).not.toBeNull();
+    expect(view.query('.dsh-invest-chart-empty-actions')).not.toBeNull();
     expect(view.text()).toContain(DICT_ZH['chart.notice.initFailed'].replace('{reason}', ''));
     expect(fake.created).toHaveLength(0);
     view.unmount();
@@ -425,8 +430,8 @@ describe('失败面:不留在永恒的转圈', () => {
 
     expect(fake.created).toHaveLength(1);
     expect(controller().calls.destroy).toBe(1);
-    expect(view.text()).toContain(DICT_ZH['chart.status.unavailable']);
-    expect(view.query('.dsh-invest-chart-guide-actions')).not.toBeNull();
+    expect(view.text()).toContain(DICT_ZH['chart.status.initFailed']);
+    expect(view.query('.dsh-invest-chart-empty-actions')).not.toBeNull();
     view.unmount();
     await microtasks();
   });

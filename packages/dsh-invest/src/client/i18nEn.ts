@@ -103,6 +103,7 @@ export const DICT_EN = {
   'chart.status.liveBack': 'Live again',
   'chart.status.ready': 'Ready',
   'chart.status.unavailable': 'Data source unavailable',
+  'chart.status.initFailed': 'Chart failed to start',
   'chart.status.unresolved': 'Symbol not resolvable',
   'chartTabs.menu': 'Charts menu',
   'chartTabs.newTab': 'New chart tab',
