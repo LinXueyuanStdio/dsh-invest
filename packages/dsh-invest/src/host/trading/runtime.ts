@@ -54,6 +54,9 @@ import {
   protectiveCrossed,
   leverageFor,
   type CreateExecutorSessionExecution,
+  type RestingOrder,
+  ORDER_ENTRY_TYPES,
+  orderEntryTypeOf,
 } from '../../shared/trading/index.ts';
 import type { BacktestBar, BacktestExecutorSessionResult } from '../../shared/backtest/engines.ts';
 import type { EgressFetch, EgressResponse } from '../feed/egress.ts';
@@ -279,6 +282,16 @@ export interface TradingRuntime {
 }
 
 /** 构造参数。 */
+interface PaperConditional {
+  readonly executorSessionId: string;
+  readonly clientOrderId: string;
+  readonly accountId: string;
+  readonly instrumentId: string;
+  readonly intent: OrderIntent;
+  extreme?: number;
+  activated?: boolean;
+}
+
 export interface TradingRuntimeOptions {
   readonly root: string;
   readonly now?: () => number;
@@ -539,6 +552,9 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   const paperExecutors = new Map<string, TradingExecutor>();
   const journals = new Map<string, ExecutorSessionJournal>();
   const gates = new Map<string, ReturnType<typeof createOrderGate>>();
+  /** paper 条件单：价格 tick 由宿主本地触发，paper 执行器只负责最终成交。 */
+  const paperConditionals = new Map<string, Map<string, PaperConditional>>();
+  const PAPER_CONDITIONAL_TYPES: ReadonlySet<string> = new Set(['stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop']);
   const paths = new Map<string, string>();
   /*
    * 已预留、还没落盘的 slug(按 strategyId 分组)。`createExecutorSessionWith` 在第一个 await
@@ -1602,6 +1618,184 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     }
   }
 
+  /**
+   * paper 条件单的触发判定。
+   *
+   * 交易所侧条件单由交易所托管；paper 没有交易所，只能由宿主按行情 tick 判断。
+   * 这里刻意只实现 stop / take-profit / trailing 三种触发语义，成交仍交给 provider
+   * 的 paper 执行器（现金、持仓、手续费都在它那里算）。
+   */
+  function paperConditionalTriggered(state: PaperConditional, price: number): boolean {
+    const intent = state.intent;
+    if (intent.trailingStop !== undefined) {
+      const activation = intent.trailingStop.activationPrice;
+      if (activation !== undefined && state.activated !== true) {
+        const reaches = intent.side === 'sell' ? price >= activation : price <= activation;
+        if (!reaches) return false;
+        state.activated = true;
+      }
+      const extreme = state.extreme;
+      if (extreme === undefined) return false;
+      if (intent.side === 'sell') {
+        state.extreme = Math.max(extreme, price);
+        return price <= state.extreme * (1 - intent.trailingStop.percent / 100);
+      }
+      state.extreme = Math.min(extreme, price);
+      return price >= state.extreme * (1 + intent.trailingStop.percent / 100);
+    }
+    const trigger = intent.stopPrice;
+    if (trigger === undefined) return false;
+    const takeProfit = intent.stopKind === 'take-profit';
+    return intent.side === 'buy'
+      ? (takeProfit ? price <= trigger : price >= trigger)
+      : (takeProfit ? price >= trigger : price <= trigger);
+  }
+
+  function paperConditionalMap(executorSessionId: string): Map<string, PaperConditional> {
+    let map = paperConditionals.get(executorSessionId);
+    if (map === undefined) {
+      map = new Map();
+      paperConditionals.set(executorSessionId, map);
+    }
+    return map;
+  }
+
+  /** paper 条件单在 gate/executor 适配器里的受理形状；不成交，只登记触发。 */
+  function paperConditionalResting(intent: OrderIntent, account: TradingAccount): RestingOrder | undefined {
+    if (account.mode !== 'paper') return undefined;
+    const entryType = orderEntryTypeOf(intent);
+    if (!PAPER_CONDITIONAL_TYPES.has(entryType)) return undefined;
+    const resting: RestingOrder = {
+      resting: true,
+      clientOrderId: intent.clientOrderId,
+      accountId: intent.accountId,
+      instrumentId: intent.instrumentId,
+      side: intent.side,
+      type: intent.type,
+      entryType: entryType as RestingOrder['entryType'],
+      qty: intent.qty,
+      price: intent.type === 'limit' ? intent.limitPrice : (intent.stopPrice ?? (intent.trailingStop?.activationPrice ?? intent.referencePrice)),
+      ...(intent.stopPrice === undefined ? {} : { triggerPrice: intent.stopPrice }),
+      ...(intent.timeInForce === undefined ? {} : { timeInForce: intent.timeInForce }),
+      ...(intent.postOnly === true ? { postOnly: true } : {}),
+      ...(intent.trailingStop === undefined ? {} : { trailingStop: intent.trailingStop }),
+      filledQty: 0,
+      createdAt: now(),
+    };
+    paperConditionalMap(intent.executorSessionId).set(intent.clientOrderId, {
+      executorSessionId: intent.executorSessionId,
+      clientOrderId: intent.clientOrderId,
+      accountId: intent.accountId,
+      instrumentId: intent.instrumentId,
+      intent,
+      ...(intent.trailingStop === undefined ? {} : {
+        extreme: intent.trailingStop.activationPrice ?? (intent.type === 'market' ? intent.referencePrice : undefined),
+        activated: intent.trailingStop.activationPrice === undefined,
+      }),
+    });
+    return resting;
+  }
+
+  /** 重启后从 journal 的 open 条件单恢复触发表。 */
+  async function hydratePaperConditionals(executorSession: ExecutorSession): Promise<void> {
+    if (executorSession.execution.kind !== 'paper') return;
+    const records = reduceOrderState((await journalOf(executorSession).read('transactions')).records);
+    const map = paperConditionalMap(executorSession.id);
+    for (const record of records.values()) {
+      if (record.status !== 'resting' && record.status !== 'partial') continue;
+      const order = record.resting;
+      if (order?.entryType === undefined || !PAPER_CONDITIONAL_TYPES.has(order.entryType)) continue;
+      const intent = record.intent;
+      if (intent === undefined || intent.type === undefined) continue;
+      map.set(record.clientOrderId, {
+        executorSessionId: executorSession.id,
+        clientOrderId: record.clientOrderId,
+        accountId: record.accountId ?? intent.accountId,
+        instrumentId: record.instrumentId ?? intent.instrumentId,
+        intent,
+        extreme: intent.trailingStop === undefined
+          ? undefined
+          : (intent.trailingStop.activationPrice ?? (intent.type === 'market' ? intent.referencePrice : undefined)),
+        activated: intent.trailingStop?.activationPrice === undefined ? true : false,
+      });
+    }
+  }
+
+  /** 行情 tick 驱动 paper 条件单；成交仍由 provider 的 paper 执行器落账。 */
+  async function triggerPaperConditionals(input: PriceObservation): Promise<void> {
+    for (const [executorSessionId, map] of paperConditionals) {
+      const executorSession = executorSessions.get(executorSessionId);
+      if (executorSession === undefined || executorSession.status !== 'running') continue;
+      for (const state of [...map.values()]) {
+        if (!sameInstrument(state.instrumentId, input.instrumentId)) continue;
+        if (!paperConditionalTriggered(state, input.price)) continue;
+        map.delete(state.clientOrderId);
+        const account = await accountById(state.accountId);
+        const executor = account === undefined ? undefined : executors.get(account.executorId);
+        if (account === undefined || executor === undefined) continue;
+        if (killSwitches.has(executorSession.id) || executorSession.killSwitch === true) {
+          await journalOf(executorSession).append('transactions', {
+            type: 'order-closed', clientOrderId: state.clientOrderId, resolution: 'rejected',
+          });
+          await auditExecutorSession(executorSession.id, { type: 'paper.conditional.kill-switch', clientOrderId: state.clientOrderId });
+          continue;
+        }
+        const intent = state.intent;
+        const plain: OrderIntent = intent.type === 'limit'
+          ? {
+            clientOrderId: intent.clientOrderId, executorSessionId: intent.executorSessionId, accountId: intent.accountId,
+            instrumentId: intent.instrumentId, side: intent.side, qty: intent.qty, basis: intent.basis,
+            type: 'limit', limitPrice: intent.limitPrice,
+            ...(intent.reduceOnly === true ? { reduceOnly: true } : {}),
+            ...(intent.leverage === undefined ? {} : { leverage: intent.leverage }),
+          }
+          : {
+            clientOrderId: intent.clientOrderId, executorSessionId: intent.executorSessionId, accountId: intent.accountId,
+            instrumentId: intent.instrumentId, side: intent.side, qty: intent.qty, basis: intent.basis,
+            type: 'market', referencePrice: input.price,
+            ...(intent.reduceOnly === true ? { reduceOnly: true } : {}),
+            ...(intent.leverage === undefined ? {} : { leverage: intent.leverage }),
+          };
+        try {
+          const raw = await executor.place(plain, account);
+          const row = typeof raw === 'object' && raw !== null ? raw as Record<string, unknown> : {};
+          if (row['resting'] === true) throw new Error('paper-conditional-not-filled');
+          const qty = typeof row['qty'] === 'number' && Number.isFinite(row['qty']) ? row['qty'] : 0;
+          const price = typeof row['price'] === 'number' && Number.isFinite(row['price']) ? row['price'] : 0;
+          if (qty <= 0 || price <= 0) throw new Error('paper-conditional-not-filled');
+          await journalOf(executorSession).append('transactions', {
+            type: 'fill',
+            fill: {
+              clientOrderId: state.clientOrderId,
+              accountId: account.id,
+              instrumentId: intent.instrumentId,
+              side: intent.side,
+              qty,
+              price,
+              notional: typeof row['notional'] === 'number' ? row['notional'] : qty * price,
+              ...(typeof row['feeNotional'] === 'number' ? { feeNotional: row['feeNotional'] } : {}),
+              ...(typeof row['venueOrderId'] === 'string' ? { venueOrderId: row['venueOrderId'] } : {}),
+              at: input.at ?? now(),
+            },
+          });
+          await auditExecutorSession(executorSession.id, {
+            type: 'paper.conditional.triggered', clientOrderId: state.clientOrderId, price: input.price,
+          });
+          await save(executorSession);
+        } catch (error) {
+          await journalOf(executorSession).append('transactions', {
+            type: 'order-closed', clientOrderId: state.clientOrderId, resolution: 'rejected',
+          });
+          await auditExecutorSession(executorSession.id, {
+            type: 'paper.conditional.failed', clientOrderId: state.clientOrderId,
+            message: error instanceof Error ? error.message : String(error),
+          });
+          await save(executorSession);
+        }
+      }
+    }
+  }
+
   return {
     accounts,
     strategies,
@@ -1825,14 +2019,17 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         const executor = executors.get(current.executorId);
         return executor?.orderTypes ?? (['limit'] as const);
       }))];
-      const orderEntryTypes = [...new Set(sessionAccounts.flatMap((current) => {
-        const executor = executors.get(current.executorId);
-        const types = executor?.orderTypes ?? (['limit'] as const);
-        return executor?.orderEntryTypes ?? [
-          ...types,
-          ...(types.includes('limit') ? ['stop-limit', 'take-profit-limit'] as const : []),
-        ];
-      }))];
+      const orderEntryTypes = [...new Set([
+        ...sessionAccounts.flatMap((current) => {
+          const executor = executors.get(current.executorId);
+          const types = executor?.orderTypes ?? (['limit'] as const);
+          return executor?.orderEntryTypes ?? [
+            ...types,
+            ...(types.includes('limit') ? ['stop-limit', 'take-profit-limit'] as const : []),
+          ];
+        }),
+        ...(sessionAccounts.some((current) => current.mode === 'paper') ? ORDER_ENTRY_TYPES : []),
+      ])];
       const timeInForces = [...new Set(sessionAccounts.flatMap((current) => {
         const executor = executors.get(current.executorId);
         return executor?.timeInForces ?? (['GTC'] as const);
@@ -1844,6 +2041,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         timeInForces,
         ...(postOnly ? { postOnly: true } : {}),
         place: async (intent: OrderIntent, target: TradingAccount) => {
+          const resting = paperConditionalResting(intent, target);
+          if (resting !== undefined) return resting;
           const executor = executors.get(target.executorId);
           if (executor === undefined) throw new Error('executor-missing');
           return await executor.place(intent, target);
@@ -1970,7 +2169,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         ...input.intent,
         ...(resolvedLeverage === undefined ? {} : { leverage: resolvedLeverage }),
       };
-      const result = await gate.place({
+      const gateInput = {
         account,
         executorSession,
         config: riskConfigOf(executorSession),
@@ -1983,7 +2182,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         day: risk.day,
         ...(input.dryRun === undefined ? {} : { dryRun: input.dryRun }),
         killSwitch: killSwitches.has(executorSession.id) || executorSession.killSwitch === true || input.killSwitch === true,
-      });
+      };
+      const result = await gate.place(gateInput);
       if (input.dryRun !== true && result.ok) {
         // paper 的当前状态写回 checkpoint；CSV 只记历史。
         if (executorSession.execution.kind === 'paper') await save(executorSession);
@@ -2320,6 +2520,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
             await saveProtective(order.executorSessionId);
           }
         }
+        await triggerPaperConditionals(input);
       }
       const affected = new Set<string>();
       for (const signal of triggers.observe(input)) {
@@ -2456,14 +2657,17 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
               const executor = executors.get(current.executorId);
               return executor?.orderTypes ?? (['limit'] as const);
             }))];
-            const orderEntryTypes = [...new Set(sessionAccounts.flatMap((current) => {
-              const executor = executors.get(current.executorId);
-              const types = executor?.orderTypes ?? (['limit'] as const);
-              return executor?.orderEntryTypes ?? [
-                ...types,
-                ...(types.includes('limit') ? ['stop-limit', 'take-profit-limit'] as const : []),
-              ];
-            }))];
+            const orderEntryTypes = [...new Set([
+              ...sessionAccounts.flatMap((current) => {
+                const executor = executors.get(current.executorId);
+                const types = executor?.orderTypes ?? (['limit'] as const);
+                return executor?.orderEntryTypes ?? [
+                  ...types,
+                  ...(types.includes('limit') ? ['stop-limit', 'take-profit-limit'] as const : []),
+                ];
+              }),
+              ...(sessionAccounts.some((current) => current.mode === 'paper') ? ORDER_ENTRY_TYPES : []),
+            ])];
             const timeInForces = [...new Set(sessionAccounts.flatMap((current) => {
               const executor = executors.get(current.executorId);
               return executor?.timeInForces ?? (['GTC'] as const);
@@ -2475,6 +2679,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
               timeInForces,
               ...(postOnly ? { postOnly: true } : {}),
               place: async (intent: OrderIntent, target: TradingAccount) => {
+                const resting = paperConditionalResting(intent, target);
+                if (resting !== undefined) return resting;
                 const executor = executors.get(target.executorId);
                 if (executor === undefined) throw new Error('executor-missing');
                 return await executor.place(intent, target);
@@ -2485,6 +2691,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
               rule, executor: bound, journal, now,
               orders: reduceOrderState(transactions.records),
             }));
+            await hydratePaperConditionals(executorSession);
           }
         }
         executorSessions.set(executorSession.id, executorSession);
@@ -2815,6 +3022,13 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const snapshot = await accounts.read();
       const account = await accountById(accountId);
       if (account === undefined) return false;
+      const pendingConditional = paperConditionals.get(executorSessionId)?.get(clientOrderId);
+      if (pendingConditional !== undefined) {
+        paperConditionals.get(executorSessionId)?.delete(clientOrderId);
+        await journalOf(executorSession).append('transactions', { type: 'order-closed', clientOrderId, resolution: 'canceled' });
+        await auditExecutorSession(executorSession.id, { type: 'paper.conditional.canceled', clientOrderId });
+        return true;
+      }
       const executor = executors.get(account.executorId);
       const cancelled = executor?.cancel === undefined ? false : await executor.cancel(account, clientOrderId);
       if (!cancelled) return false;

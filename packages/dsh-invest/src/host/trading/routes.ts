@@ -10,6 +10,7 @@ import { kindOfExecutorId } from './execution-kind.ts';
 
 import { randomUUID } from 'node:crypto';
 import { accountIdOfExecutorSession, normalizeRiskLimits, parseAccount, parseAllocation, parseExecutionInput, parseStrategy, parseOrderIntent, type Allocation, type OrderIntent, type TradingAccount } from '../../shared/trading/index.ts';
+import { ORDER_ENTRY_TYPES } from '../../shared/trading/index.ts';
 import type { ApprovalOrder } from './approval-queue.ts';
 import { modeOfExecutorId } from './executors.ts';
 import { RECONCILE_POLICIES } from './reconcile-policy.ts';
@@ -585,7 +586,7 @@ export async function handleTradingRoute(
           kind: kindOfExecutorId(executor.id),
           modes: executor.modes,
           orderTypes: executor.orderTypes ?? ['limit'],
-          orderEntryTypes: executor.orderEntryTypes ?? executor.orderTypes ?? ['limit'],
+          orderEntryTypes: executor.orderEntryTypes ?? (executor.modes.includes('paper') ? ORDER_ENTRY_TYPES : (executor.orderTypes ?? ['limit'])),
           timeInForces: executor.timeInForces ?? ['GTC'],
           postOnly: executor.postOnly === true,
           ...(executor.market === undefined ? {} : { market: executor.market }),

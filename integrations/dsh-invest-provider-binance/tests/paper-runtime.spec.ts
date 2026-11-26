@@ -188,4 +188,66 @@ describe('核心 + provider paper 执行器', () => {
     );
     expect(positions.positions[0]).toMatchObject({ instrumentId: 'BTC/USDT:USDT', qty: 0.01, avgPrice: 60_000 });
   });
+
+
+  it('paper 条件单由宿主按 tick 触发，成交仍走 paper 执行器', async () => {
+    const { runtime } = await makeRuntime(workspace, () => []);
+    const { executorSession, accountId } = await seed(runtime);
+    const placed = await runtime.placeOrder({
+      executorSessionId: executorSession.id,
+      approval: 'allowed-once',
+      intent: {
+        clientOrderId: 'c-stop', executorSessionId: executorSession.id, accountId, instrumentId: 'BTC/USDT:USDT',
+        side: 'buy', type: 'market', qty: 0.01, referencePrice: 60_000, stopPrice: 61_000, stopKind: 'stop', basis: 'sig',
+      },
+    });
+    expect(placed).toMatchObject({ ok: true, order: { resting: true, entryType: 'stop-market', triggerPrice: 61_000 } });
+
+    await runtime.observePrice({ instrumentId: 'BTC/USDT:USDT', price: 60_500, at: T0 });
+    let txs = await runtime.readJournal(executorSession.id, 'transactions');
+    expect(txs.records.some((record) => record['type'] === 'fill')).toBe(false);
+
+    await runtime.observePrice({ instrumentId: 'BTC/USDT:USDT', price: 61_500, at: T0 + 1 });
+    txs = await runtime.readJournal(executorSession.id, 'transactions');
+    const fill = txs.records.find((record) => record['type'] === 'fill')?.['fill'] as Record<string, unknown>;
+    expect(fill).toMatchObject({ clientOrderId: 'c-stop', qty: 0.01, price: 60_000 });
+    expect((await runtime.openOrders(executorSession.id)).some((row) => row.clientOrderId === 'c-stop')).toBe(false);
+  });
+
+
+  it('paper 追踪止损按激活价与高水位触发', async () => {
+    const { runtime } = await makeRuntime(workspace, () => []);
+    const { executorSession, accountId } = await seed(runtime);
+    const placed = await runtime.placeOrder({
+      executorSessionId: executorSession.id,
+      approval: 'allowed-once',
+      intent: {
+        clientOrderId: 'c-trail', executorSessionId: executorSession.id, accountId, instrumentId: 'BTC/USDT:USDT',
+        side: 'buy', type: 'market', qty: 0.01, referencePrice: 60_000, trailingStop: { percent: 1.5, activationPrice: 59_000 }, basis: 'sig',
+      },
+    });
+    expect(placed).toMatchObject({ ok: true, order: { entryType: 'trailing-stop', resting: true } });
+    await runtime.observePrice({ instrumentId: 'BTC/USDT:USDT', price: 59_000, at: T0 + 1 });
+    await runtime.observePrice({ instrumentId: 'BTC/USDT:USDT', price: 60_000, at: T0 + 2 });
+    const txs = await runtime.readJournal(executorSession.id, 'transactions');
+    expect(txs.records.some((record) => record['type'] === 'fill')).toBe(true);
+  });
+
+
+  it('paper 条件单可以撤掉，撤掉后行情再穿也不成交', async () => {
+    const { runtime } = await makeRuntime(workspace, () => []);
+    const { executorSession, accountId } = await seed(runtime);
+    await runtime.placeOrder({
+      executorSessionId: executorSession.id,
+      approval: 'allowed-once',
+      intent: {
+        clientOrderId: 'c-cancel', executorSessionId: executorSession.id, accountId, instrumentId: 'BTC/USDT:USDT',
+        side: 'buy', type: 'market', qty: 0.01, referencePrice: 60_000, stopPrice: 61_000, basis: 'sig',
+      },
+    });
+    expect(await runtime.cancelOrder(executorSession.id, 'c-cancel')).toBe(true);
+    await runtime.observePrice({ instrumentId: 'BTC/USDT:USDT', price: 62_000, at: T0 + 1 });
+    const txs = await runtime.readJournal(executorSession.id, 'transactions');
+    expect(txs.records.some((record) => record['type'] === 'fill')).toBe(false);
+  });
 });

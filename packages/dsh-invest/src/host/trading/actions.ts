@@ -816,7 +816,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       id: executor.id,
       modes: [...executor.modes],
       orderTypes: [...(executor.orderTypes ?? ['limit'])],
-      orderEntryTypes: [...(executor.orderEntryTypes ?? executor.orderTypes ?? ['limit'])],
+      orderEntryTypes: [...(executor.orderEntryTypes ?? (executor.modes.includes('paper') ? ORDER_ENTRY_TYPES : (executor.orderTypes ?? ['limit'])))],
       timeInForces: [...(executor.timeInForces ?? ['GTC'])],
       postOnly: executor.postOnly === true,
       ...(executor.market === undefined ? {} : { market: executor.market }),
