@@ -131,7 +131,7 @@ export interface MuxServerOptions {
    * 把每条连接也挂到动作通道上（T6）。返回值是这条 lane 的清理函数。
    *
    * 有它之后，一个页面只需要一条 `/dsh-invest/mux`：动作请求走控制车道，数据订阅
-   * 走数据车道，而旧 `/dsh-invest/ws` 只为旧客户端保留。
+   * 走数据车道，动作通道也租这条 socket 的控制车道。
    */
   readonly lane?: (socket: MuxLaneSocket) => (() => void) | void;
 }
