@@ -355,9 +355,23 @@ class ExecutorLoopImpl implements ExecutorLoop {
         await this.raise('market-observe-error', 'market', true, messageOf(cause));
       }
     }
+    // compose.inbox() 通常已含 executor 行；这里再按 actionId 并一次，避免某个 compose
+    // 实现只回自己的行时，执行器 inbox 里的单永远等不到 cycle（paper 无行情时会卡死）。
+    const ids = new Set(this.deps.compose.inbox().map((item) => item.actionId));
+    let claimable = ids.size;
+    for (const summary of this.deps.compose.executors()) {
+      const executor = this.deps.compose.executorOf({
+        kind: 'executor', executorId: summary.executorId, accountId: summary.accountId,
+      });
+      for (const item of executor?.inbox() ?? []) {
+        if (ids.has(item.actionId)) continue;
+        ids.add(item.actionId);
+        claimable += 1;
+      }
+    }
     return {
       evaluated: aggregates.length + quotes,
-      claimable: this.deps.compose.inbox().length,
+      claimable,
       error,
       bars: aggregates,
     };
@@ -380,7 +394,7 @@ class ExecutorLoopImpl implements ExecutorLoop {
       await this.write({
         v: 2,
         type: 'cycle/start',
-        refs: { cycle: cycleId },
+        // 不写 refs.cycle：这条事件就是 cycle 的定义，refs 只能回指更早的事实。
         data: {
           cycleId,
           stimulus: {
