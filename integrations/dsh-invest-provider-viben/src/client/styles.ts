@@ -1278,6 +1278,29 @@ export const VIBEN_CSS = `
 .dsh-invest-viben-page-pct.is-down { color: var(--viben-down); }
 .dsh-invest-viben-page-pct.is-flat { color: var(--viben-muted); }
 
+/* 整页 50 行:宽容器里单列会拉成一条细线,分两栏/三栏。 */
+@container (min-width: 1100px) {
+  .dsh-invest-viben-page-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 40px;
+  }
+
+  .dsh-invest-viben-page-row:nth-child(2) {
+    border-top: 0;
+  }
+}
+
+@container (min-width: 1700px) {
+  .dsh-invest-viben-page-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .dsh-invest-viben-page-row:nth-child(3) {
+    border-top: 0;
+  }
+}
+
 .dsh-invest-viben-page-state {
   display: flex;
   flex-direction: column;
@@ -1321,14 +1344,40 @@ export const VIBEN_CSS = `
   }
 }
 
-/* 宽档(全局面板):榜单与快讯并排,别让 1000px 的宽度全变成两列之间的空白。 */
+/* 宽档(全局面板):榜单定宽,快讯吃掉剩余宽度。榜单行本身不需要更宽;
+ * 再宽则让快讯自己分栏 —— 一条快讯横跨上千像素时只会剩空白。 */
 @container (min-width: 900px) {
   .dsh-invest-viben-trending {
     display: grid;
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 440px) minmax(0, 1fr);
     align-items: start;
-    column-gap: 32px;
+    column-gap: 36px;
     row-gap: 0;
+  }
+}
+
+@container (min-width: 1220px) {
+  .dsh-invest-viben-trending-wire,
+  .dsh-invest-viben-trending-wire-skeleton {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 28px;
+  }
+
+  /* 每一栏的第一行不该在段头下面再画一条线。 */
+  .dsh-invest-viben-trending-wire-row:nth-child(2) {
+    border-top: 0;
+  }
+}
+
+@container (min-width: 1600px) {
+  .dsh-invest-viben-trending-wire,
+  .dsh-invest-viben-trending-wire-skeleton {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .dsh-invest-viben-trending-wire-row:nth-child(3) {
+    border-top: 0;
   }
 }
 

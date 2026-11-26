@@ -96,7 +96,11 @@ function HotSkeleton({ label }: { readonly label: string }): ReactElement {
 /** 快讯骨架。 */
 function WireSkeleton({ label }: { readonly label: string }): ReactElement {
   return (
-    <div className="dsh-invest-viben-skeleton-list" role="status" aria-label={label}>
+    <div
+      className="dsh-invest-viben-skeleton-list dsh-invest-viben-trending-wire-skeleton"
+      role="status"
+      aria-label={label}
+    >
       <span className="dsh-invest-viben-sr">{label}</span>
       {[0, 1, 2].map((key) => (
         <div className="dsh-invest-viben-trending-wire-skel" key={key}>
