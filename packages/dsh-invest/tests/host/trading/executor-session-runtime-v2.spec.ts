@@ -164,6 +164,43 @@ it('takes over a running session with catch-up', async () => {
   expect(runtime.size).toBe(1);
 });
 
+it('seeds the recovery watermark from the last tick and the cycle tick number', async () => {
+  const { runtime, handle, fake } = rig({
+    events: [
+      event(1, 'session/created'),
+      event(2, 'session/started'),
+      event(3, 'scheduler/tick', { at: 60_000, scheduledAt: 60_000, cause: 'schedule', evaluated: 1, fired: 0 }),
+      event(4, 'cycle/start', {
+        cycleId: 'cy_7',
+        stimulus: { kind: 'clock', cause: 'schedule', at: 60_000, scheduledAt: 60_000, tickSeq: 7 },
+      }),
+      event(5, 'cycle/end', { cycleId: 'cy_7', reason: 'heartbeat', counts: { steps: 1, evaluated: 0, fired: 0 } }),
+      event(6, 'scheduler/tick', { at: 120_000, scheduledAt: 120_000, cause: 'schedule', evaluated: 1, fired: 0 }),
+    ],
+  });
+  await runtime.opened(handle);
+  expect(fake.starts).toEqual([{
+    schedule: EVERY_MINUTE,
+    options: { catchUp: true, lastTickAt: 120_000, tickSeq: 7 },
+  }]);
+});
+
+it('counts scheduler ticks when no cycle recorded a tick number', async () => {
+  const { runtime, handle, fake } = rig({
+    events: [
+      event(1, 'session/created'),
+      event(2, 'session/started'),
+      event(3, 'scheduler/tick', { at: 60_000, scheduledAt: 60_000, cause: 'schedule', evaluated: 0, fired: 0 }),
+      event(4, 'scheduler/tick', { at: 120_000, scheduledAt: 120_000, cause: 'schedule', evaluated: 0, fired: 0 }),
+    ],
+  });
+  await runtime.opened(handle);
+  expect(fake.starts).toEqual([{
+    schedule: EVERY_MINUTE,
+    options: { catchUp: true, lastTickAt: 120_000, tickSeq: 2 },
+  }]);
+});
+
 it('leaves created, stopped and failed sessions detached on open', async () => {
   const cases: ReadonlyArray<readonly ExecutorEventV2[]> = [
     [event(1, 'session/created')],
@@ -283,6 +320,27 @@ it('builds the injected loop with the runtime clock and the session ports', asyn
   expect(seen[0]?.clock).toBeDefined();
   expect(typeof seen[0]?.clock.start).toBe('function');
   expect(seen[0]?.series?.()).toEqual([]);
+  expect(seen[0]?.onUnknown).toBeUndefined();
+});
+
+it('forwards the onUnknown reconcile seam to the loop deps', async () => {
+  const seen: LoopDepsV2[] = [];
+  let reconciled = 0;
+  const runtime = createExecutorSessionRuntimeV2({
+    composeOf: () => ({} as ComposeExecutorV2),
+    scheduleOf: () => EVERY_MINUTE,
+    now: () => NOW,
+    createLoop: (deps) => {
+      seen.push(deps);
+      return fakeLoop().loop;
+    },
+    onUnknown: () => { reconciled += 1; },
+  });
+  await runtime.created(handleOf());
+  expect(seen).toHaveLength(1);
+  expect(seen[0]?.onUnknown).toBeDefined();
+  await seen[0]?.onUnknown?.();
+  expect(reconciled).toBe(1);
 });
 
 it('stops an in-flight attach before releasing so no clock is left running', async () => {
