@@ -43,7 +43,7 @@ class MockExchange {
     this.has = {
       spot: true, swap: true, fetchOHLCV: true, sandbox: true, fetchBalance: true, fetchOrder: true,
       fetchOpenOrders: true, cancelOrder: true, fetchPositions: true,
-      fetchFundingRate: true, createOrder: true,
+      fetchFundingRate: true, createOrder: true, watchOrderBook: true,
     };
     this.timeframes = { '1m': 1, '5m': 1, '15m': 1, '30m': 1, '1h': 1, '4h': 1, '1d': 1 };
     this.requiredCredentials = { apiKey: true, secret: true };
@@ -124,6 +124,18 @@ class MockExchange {
    * 盘口：给「标的详情 → 盘口」用。固定按现价上下 0.1%/0.2%… 造五档，
    * `timestamp` 用当前时间，所以断言可以只认档位顺序/相对关系。
    */
+  /**
+   * 盘口推送：明盘口 tab 走的是 mux 的 `orderbook` 通道，不再是 HTTP detail depth。
+   * 只回一帧，之后挂住（真实 `watchOrderBook` 也是长等待，不会每次立刻 resolve）。
+   */
+  async watchOrderBook(symbol, limit) {
+    if (this.bookWatched === true) return new Promise(() => {});
+    this.bookWatched = true;
+    return this.fetchOrderBook(symbol, limit ?? 5);
+  }
+
+  async unwatchOrderBook() {}
+
   async fetchOrderBook(symbol, limit = 20) {
     const base = priceOf(symbol);
     const count = Math.max(1, Math.min(Number(limit) || 20, 20));

@@ -1,5 +1,5 @@
 /**
- * US-10：场内 ETF 的「简况」是基金资料，不是公司 F10；「盘口」有五档。
+ * US-10：场内 ETF 的「简况」是基金资料，不是公司 F10。
  *
  * 标的用 `SSE:510300`：K 线走上交所端点（可达），详情由 `eastmoney:stock`
  * 提供（它的 `accepts` 认 sse venue + ETF 代码）。详情响应用固定信封注入 ——
@@ -19,7 +19,7 @@ import {
 const TICKER = '510300';
 
 test.describe('US 标的详情 · ETF', () => {
-  test('基金简况四段 + 五档盘口', async ({ page }, testInfo) => {
+  test('基金简况四段', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
     await seedChartSymbol(page, `SSE:${TICKER}`);
 
@@ -69,31 +69,6 @@ test.describe('US 标的详情 · ETF', () => {
         },
       ],
     }), 200, TICKER);
-    await mockDetail(page, 'depth', envelope('depth', {
-      name: '沪深300ETF华泰柏瑞',
-      last: 4.195,
-      prevClose: 4.175,
-      open: 4.149,
-      high: 4.216,
-      low: 4.145,
-      change: 0.02,
-      changePct: 0.48,
-      volume: 1_798_207_200,
-      turnover: 7_523_081_499,
-      turnoverRate: 3.87,
-      limitUp: 4.593,
-      limitDown: 3.758,
-      currency: 'CNY',
-      timezone: 'Asia/Shanghai',
-      bids: [
-        { price: 4.194, volume: 59_700 },
-        { price: 4.193, volume: 122_100 },
-      ],
-      asks: [
-        { price: 4.196, volume: 79_900 },
-        { price: 4.197, volume: 589_600 },
-      ],
-    }), 200, TICKER);
 
     const panel = await openDetail(page);
     await expect(panel).toHaveAttribute('data-ticker', TICKER);
@@ -109,11 +84,5 @@ test.describe('US 标的详情 · ETF', () => {
     // 基金资料不该出现公司 F10 的字段。
     await expect(page.locator('[data-testid="stock-detail-profile"]')).not.toContainText('董事长');
     await shot(page, testInfo, 's10-etf-profile');
-
-    await clickTab(page, 'depth');
-    await expect(page.locator('[data-testid="stock-detail-depth"]')).toBeVisible({ timeout: 20_000 });
-    await expect(page.locator('[data-testid="stock-detail-bid-1"]')).toBeVisible();
-    await expect(page.locator('[data-testid="stock-detail-ask-1"]')).toBeVisible();
-    await shot(page, testInfo, 's10-etf-depth');
   });
 });

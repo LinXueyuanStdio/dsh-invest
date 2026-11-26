@@ -15,17 +15,6 @@ test.describe('US 标的详情 · 打开', () => {
       subtitle: '600519 · 白酒',
       sections: [{ id: 'overview', title: '公司概况', kind: 'facts', facts: [{ label: '公司全称', value: '贵州茅台酒股份有限公司' }] }],
     }));
-    await mockDetail(page, 'depth', envelope('depth', {
-      last: 10,
-      prevClose: 9.8,
-      open: 9.9,
-      high: 10.2,
-      low: 9.7,
-      changePct: 2.04,
-      bids: [{ price: 10, volume: 100 }],
-      asks: [{ price: 10.01, volume: 90 }],
-      timezone: 'Asia/Shanghai',
-    }));
 
     await seedTencentSymbol(page, '600519');
     const panel = await openDetail(page);
@@ -41,10 +30,6 @@ test.describe('US 标的详情 · 打开', () => {
     await clickTab(page, 'profile');
     await expect(page.locator('[data-testid="stock-detail-profile"]')).toBeVisible();
     await shot(page, testInfo, 's1-profile');
-
-    await clickTab(page, 'depth');
-    await expect(page.locator('[data-testid="stock-detail-depth"]')).toBeVisible();
-    await shot(page, testInfo, 's1-depth');
 
     await clickTab(page, 'news');
     await shot(page, testInfo, 's1-news');

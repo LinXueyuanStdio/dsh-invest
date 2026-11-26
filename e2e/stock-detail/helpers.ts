@@ -180,7 +180,7 @@ export function envelope<T>(section: 'news' | 'profile' | 'depth', data: T, extr
 /** 注入一个 section 的固定响应。 */
 export async function mockDetail(
   page: Page,
-  section: 'news' | 'profile' | 'depth',
+  section: 'news' | 'profile',
   body: unknown,
   status = 200,
   ticker = '*',
@@ -195,7 +195,7 @@ export async function mockDetail(
 /** 注入一个 section 的序列响应（自动推送/重试用）。 */
 export async function mockDetailSequence(
   page: Page,
-  section: 'news' | 'profile' | 'depth',
+  section: 'news' | 'profile',
   bodies: readonly unknown[],
   statuses: readonly number[] = bodies.map(() => 200),
   ticker = '*',
