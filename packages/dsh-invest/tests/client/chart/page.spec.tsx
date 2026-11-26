@@ -1519,3 +1519,41 @@ describe('标的搜索文案', () => {
     view.unmount();
   });
 });
+
+describe('换源建议', () => {
+  it('数据源不可用时把候选源画成按钮，点一下切到那个源', async () => {
+    mountTestShell([okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'tencent:600519', timeframe: '1d' })]);
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ok: true,
+        name: '贵州茅台',
+        candidates: [
+          { instrument: 'eastmoney.sh.stock:600519', venue: 'eastmoney.sh.stock', ticker: '600519' },
+          // 当前标的自己不该重复画成一个按钮。
+          { instrument: 'tencent:600519', venue: 'tencent', ticker: '600519' },
+        ],
+      }),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+    await flush(() => { controller().emitStatus({ kind: 'unavailable', message: '数据源不可用' }); });
+    await flush(async () => { await Promise.resolve(); });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/catalog/alternatives?instrument=tencent%3A600519'),
+      expect.anything(),
+    );
+    const buttons = view.queryAll('.dsh-invest-chart-guide-action');
+    const target = buttons.find((one) => one.textContent?.includes('eastmoney.sh.stock'));
+    expect(target?.textContent).toContain('600519');
+    expect(buttons.filter((one) => one.textContent?.includes('tencent'))).toHaveLength(0);
+
+    await flush(() => { (target as HTMLButtonElement | undefined)?.click(); });
+    expect(controller().getState().symbol).toBe('eastmoney.sh.stock:600519');
+    view.unmount();
+  });
+});

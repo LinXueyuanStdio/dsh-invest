@@ -96,6 +96,8 @@ export const DICT_EN = {
   'chart.guide.unresolved': 'This symbol cannot be resolved; make sure its data source is enabled and its plugin is loaded, or refresh.',
   'chart.action.settings': 'Open settings',
   'chart.action.refresh': 'Refresh',
+  'chart.alt.pick': 'Try another source:',
+  'chart.alt.source': '{source} ({ticker})',
   'chart.status.loading': 'Loading',
   'chart.status.liveDown': 'Live unavailable',
   'chart.status.ready': 'Ready',

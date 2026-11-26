@@ -1,0 +1,103 @@
+/**
+ * 「换一个数据源」的候选：同市场、同名的其它源。
+ *
+ * 换源是**用户点一下**才发生的事 —— 跨源前复权口径不同，静默换会让同一张图在
+ * 同一个标签下换价（见 设计稿「同口径才回退」）。
+ * 这里只负责问宿主要候选并做形状再证；索引不可用/网络失败一律当作「没有候选」。
+ *
+ * @module dsh-invest/client/chart/alternatives
+ */
+
+import { withSessionHeader } from '../session.ts';
+
+/** 一个可切换的目标源。 */
+export interface SourceAlternative {
+  /** 直接写进图表的 `VENUE:TICKER`（多市场源带市场键）。 */
+  readonly instrument: string;
+  readonly venue: string;
+  readonly ticker: string;
+  readonly market?: string;
+}
+
+/** 一次换源建议。 */
+export interface SourceAlternatives {
+  readonly name?: string;
+  readonly candidates: readonly SourceAlternative[];
+}
+
+/** 路由前缀（与 host 半同一个；本文件不 import 宿主代码）。 */
+const ROUTE_PREFIX = '/dsh-invest';
+
+/** 最小响应面（测试注入替身）。 */
+export interface AlternativeResponseLike {
+  readonly ok: boolean;
+  json(): Promise<unknown>;
+}
+
+/** 最小请求面。 */
+export type AlternativesFetchLike = (
+  input: string,
+  init?: { readonly headers?: Record<string, string> },
+) => Promise<AlternativeResponseLike>;
+
+function recordOf(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined;
+}
+
+function textOf(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() !== '' ? value : undefined;
+}
+
+/**
+ * 问宿主「这只票还有哪些源能画」。
+ * @param instrument - 当前标的（`VENUE:TICKER`）。
+ * @param timeframe - 当前周期（Vela 写法）；源不支持的周期会被宿主挡掉。
+ * @param doFetch - fetch 替身（测试）。
+ * @returns 候选；失败/没有候选时 `candidates` 为空。
+ */
+export async function fetchSourceAlternatives(
+  instrument: string,
+  timeframe: string,
+  doFetch: AlternativesFetchLike = (input, init) => globalThis.fetch(input, init),
+): Promise<SourceAlternatives> {
+  const query = new URLSearchParams({ instrument });
+  if (timeframe !== '') query.set('timeframe', timeframe);
+  let response: AlternativeResponseLike;
+  try {
+    response = await doFetch(`${ROUTE_PREFIX}/catalog/alternatives?${query.toString()}`, {
+      headers: withSessionHeader(),
+    });
+  } catch {
+    return { candidates: [] };
+  }
+  if (!response.ok) return { candidates: [] };
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    return { candidates: [] };
+  }
+  const record = recordOf(body);
+  const raw = record?.['candidates'];
+  if (!Array.isArray(raw)) return { candidates: [] };
+  const candidates: SourceAlternative[] = [];
+  for (const item of raw) {
+    const row = recordOf(item);
+    if (row === undefined) continue;
+    const target = textOf(row['instrument']);
+    const venue = textOf(row['venue']);
+    const ticker = textOf(row['ticker']);
+    if (target === undefined || venue === undefined || ticker === undefined) continue;
+    const market = textOf(row['market']);
+    candidates.push({
+      instrument: target,
+      venue,
+      ticker,
+      ...(market === undefined ? {} : { market }),
+    });
+  }
+  const name = textOf(record?.['name']);
+  return { ...(name === undefined ? {} : { name }), candidates };
+}

@@ -53,6 +53,7 @@ import { reportToHost } from '../diagnostics.ts';
 import { GENERIC_TIMEFRAMES } from '../../shared/sources.ts';
 import type { ChartController, ChartStatus, WorkspaceInfo } from '../chart/controller.ts';
 import { createDrawingSync, type DrawingSync } from '../chart/drawings.ts';
+import { fetchSourceAlternatives, type SourceAlternative } from '../chart/alternatives.ts';
 import { registerHostVenue } from '../chart/host-provider.ts';
 import { clientChartProviderOf } from '../chart/provider-registry.ts';
 import { fallbackTranslate, type Translate } from '../i18n.ts';
@@ -508,6 +509,11 @@ export function ChartPage(props: ChartPageProps): ReactElement {
   const pluginVenueIdsRef = useRef<readonly string[]>([]);
   /** 只服务标的搜索、等首屏后延迟登记的「可浏览」venue(见 browsableVenueIdsOf)。 */
   const browsableVenueIdsRef = useRef<readonly string[]>([]);
+  /** venue → 展示名(`/sources` 的 label);换源建议用它而不是裸 id。 */
+  const sourceLabelsRef = useRef<ReadonlyMap<string, string>>(new Map());
+  /** 「换一个数据源」的候选与「问过谁」的记账(每个标的只问一次)。 */
+  const [alternatives, setAlternatives] = useState<readonly SourceAlternative[]>([]);
+  const alternativesAskedRef = useRef<string | undefined>(undefined);
   /** 设置客户端:读到设置之后保存/检查更新都走它(壳被销毁也不影响已拿到的实例)。 */
   const settingsApiRef = useRef<SettingsApi | undefined>(undefined);
   /*
@@ -560,6 +566,27 @@ export function ChartPage(props: ChartPageProps): ReactElement {
    * 设置读取独立于文档:两者都失败时页面仍然要能画(各自 fail open)。重新读取
    * 只由对话框的重试驱动,所以这里以 `settingsReload` 为依赖,而不是每次渲染都读。
    */
+  /*
+   * 数据源不可用时问一次「还有哪个源能画这只票」。换源不静默发生:候选只渲染成
+   * 按钮,口径变化由用户点那一下决定(跨源前复权基准不同)。
+   */
+  useEffect(() => {
+    if (status.kind !== 'unavailable') {
+      alternativesAskedRef.current = undefined;
+      setAlternatives((current) => (current.length === 0 ? current : []));
+      return undefined;
+    }
+    const instrument = documentState.symbol;
+    if (alternativesAskedRef.current === instrument) return undefined;
+    alternativesAskedRef.current = instrument;
+    let cancelled = false;
+    void fetchSourceAlternatives(instrument, documentState.timeframe).then((found) => {
+      if (cancelled) return;
+      setAlternatives(found.candidates.filter((one) => one.instrument !== instrument).slice(0, 4));
+    });
+    return () => { cancelled = true; };
+  }, [status.kind, documentState.symbol, documentState.timeframe]);
+
   useEffect(() => {
     const shell = getShell();
     // 没有壳 = 没有 HTTP 客户端(组件被单独挂载)。这不是可重试的错误:不画错误,
@@ -581,6 +608,10 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       const sources = sourcesResult.status === 'fulfilled' ? sourcesResult.value : [];
       const pluginIds = pluginVenueIdsOf(sources);
       pluginVenueIdsRef.current = pluginIds;
+      const labelLocale = resolvedLocaleOf(pageLocale) === 'en' ? 'en' : 'zh';
+      sourceLabelsRef.current = new Map(sources.flatMap((source) => (
+        source.venue === undefined ? [] : [[source.venue.id, source.label[labelLocale]] as const]
+      )));
       const browsableIds = browsableVenueIdsOf(sources);
       browsableVenueIdsRef.current = browsableIds;
       for (const source of sources) {
@@ -1298,6 +1329,16 @@ export function ChartPage(props: ChartPageProps): ReactElement {
   const refresh = (): void => {
     window.location.reload();
   };
+  /**
+   * 换到用户点的那个源。写文档走 Vela 的 `market:changed`(与工具栏换标的是同一条
+   * 路),这里不直接提交,免得多出一版。
+   */
+  const switchSource = (instrument: string): void => {
+    alternativesAskedRef.current = undefined;
+    setAlternatives([]);
+    void controllerRef.current?.setSymbol(instrument).catch(() => {});
+  };
+  const labelOf = (venue: string): string => sourceLabelsRef.current.get(venue) ?? venue;
 
   /**
    * 保存设置。
@@ -1418,6 +1459,22 @@ export function ChartPage(props: ChartPageProps): ReactElement {
               </button>
             </div>
           ) : null}
+          {alternatives.length === 0 ? null : (
+            <div className="dsh-invest-chart-guide-actions">
+              <span className="dsh-invest-chart-guide">{t('chart.alt.pick')}</span>
+              {alternatives.map((one) => (
+                <button
+                  key={one.instrument}
+                  type="button"
+                  className="dsh-invest-chart-guide-action"
+                  title={one.instrument}
+                  onClick={() => { switchSource(one.instrument); }}
+                >
+                  {t('chart.alt.source', { source: labelOf(one.venue), ticker: one.ticker })}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       ) : null}
       {layoutOpen ? (
@@ -1445,6 +1502,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       <div className="dsh-invest-chart-canvas" ref={canvasRef} />
       <ChartTradingPanel
         t={t}
+        symbol={documentState.symbol}
         {...(getShell()?.trading === undefined ? {} : { api: getShell()!.trading })}
         onConnect={() => { setSettingsTab('trading'); setDialogOpen(true); }}
         onSettings={() => { setSettingsTab('general'); setDialogOpen(true); }}
