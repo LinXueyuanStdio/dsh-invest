@@ -6,14 +6,14 @@ import type {
   ActionTarget,
   AuthorizeDecision,
   ClaimableAdmission,
-  Executor,
   ExecutorAccount,
   ExecutorReceipt,
+  ExecutorV2,
   InboxItem,
   PendingExecutorEventV2,
-  PumpAuthorize,
 } from './contract.ts';
 import { ComposeErrorV2 } from './contract.ts';
+import { eventText, optionalEventText } from './text.ts';
 
 export interface ExecutorInboxV2 {
   submit(call: ActionCallV2): ExecutorReceipt;
@@ -98,6 +98,7 @@ export function createExecutorInboxV2(options: {
       }
       assertAgentSession(call);
       if (known.has(call.actionId)) throw new ComposeErrorV2('duplicate', call.actionId);
+      const rationale = optionalEventText(call.rationale);
       seq += 1;
       known.add(call.actionId);
       items.push(Object.freeze({
@@ -107,7 +108,7 @@ export function createExecutorInboxV2(options: {
         actor: call.actor,
         admission: call.admission,
         args: call.args,
-        ...(call.rationale === undefined ? {} : { rationale: call.rationale }),
+        ...(rationale === undefined ? {} : { rationale }),
         ...(call.agentSessionId === undefined ? {} : { agentSessionId: call.agentSessionId }),
         status: 'pending',
         seq,
@@ -171,7 +172,7 @@ function messageOf(error: unknown): string {
 }
 
 /** 每个 Executor 的 v2 worker：唯一执行入口是 pumpOne，venue 事件写成 v2 载荷。 */
-export function createExecutorWorkerV2(options: ExecutorWorkerOptionsV2): Executor {
+export function createExecutorWorkerV2(options: ExecutorWorkerOptionsV2): ExecutorV2 {
   const now = options.now ?? (() => Date.now());
   const inbox = createExecutorInboxV2({ executorId: options.executorId, accountId: options.account.accountId, now });
   let closed = false;
@@ -254,7 +255,7 @@ export function createExecutorWorkerV2(options: ExecutorWorkerOptionsV2): Execut
         await options.append?.({
           v: 2,
           type: 'venue/error',
-          data: { executorId: options.executorId, method, error: messageOf(error) },
+          data: { executorId: options.executorId, method, error: eventText(messageOf(error), 'venue-error') },
         });
         const receipt: ExecutorReceipt = {
           requestId: `req-${options.executorId}-${item.actionId}`, actionId: item.actionId, status: 'rejected',

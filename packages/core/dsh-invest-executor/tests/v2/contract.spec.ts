@@ -21,12 +21,15 @@ it('keeps the v1 compose codes and adds only the v2 agent gate', () => {
   for (const code of codes) expect(new ComposeErrorV2(code, 'x').code).toBe(code);
 });
 
-it('stamps agentSessionId on an action call when present', () => {
+it('carries agentSessionId, requestId and refs on a v2 action call', () => {
   const call: ActionCallV2 = {
     actionId: 'a1', name: 'order.place', actor: 'agent', admission: 'next-step',
     target: { kind: 'compose' }, args: {}, agentSessionId: 's1',
+    requestId: 'req_7f1', refs: { injection: 'inj_a1', cycle: 'cy_9f' },
   };
   expect(call.agentSessionId).toBe('s1');
+  expect(call.requestId).toBe('req_7f1');
+  expect(call.refs).toEqual({ injection: 'inj_a1', cycle: 'cy_9f' });
 });
 
 it('keeps a pending v2 event free of seq and at but marked v2', () => {

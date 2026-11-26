@@ -5,15 +5,16 @@ import type {
   ActionListing,
   ActionTarget,
   ClaimableAdmission,
-  Executor,
   ExecutorReceipt,
   ExecutorSummary,
+  ExecutorV2,
   InboxItem,
   PendingExecutorEventV2,
 } from './contract.ts';
 import { ComposeErrorV2 } from './contract.ts';
 import { ActionSetError, assertActionCallTarget, mergeActionSets } from '../action-set.ts';
 import { restoreInboxItemsV2 } from './executor-inbox.ts';
+import { optionalEventText } from './text.ts';
 
 export interface OwnActionV2 {
   readonly descriptor: ActionDescriptor;
@@ -24,7 +25,7 @@ export type OwnActionResultV2 = { status: 'accepted' | 'rejected'; data?: unknow
 
 export interface ComposeExecutorOptionsV2 {
   readonly ownActions: readonly OwnActionV2[];
-  readonly executors: readonly Executor[];
+  readonly executors: readonly ExecutorV2[];
   readonly append: (event: PendingExecutorEventV2) => Promise<void>;
   readonly restore?: readonly ProjectedInboxItem[];
   readonly now?: () => number;
@@ -34,12 +35,12 @@ export interface ComposeExecutorV2 {
   ownActions(): readonly ActionDescriptor[];
   actions(): readonly ActionListing[];
   executors(): readonly ExecutorSummary[];
-  executorOf(target: ActionTarget): Executor | undefined;
+  executorOf(target: ActionTarget): ExecutorV2 | undefined;
   inbox(): readonly InboxItem[];
   claim(admission: ClaimableAdmission): readonly InboxItem[];
   submit(call: ActionCallV2): Promise<{ actionId: string; status: 'queued' }>;
   runOwn(call: ActionCallV2): Promise<OwnActionResultV2>;
-  recordResult(actionId: string, receipt: ExecutorReceipt): Promise<void>;
+  recordResult(actionId: string, receipt: ExecutorReceipt, refs?: PendingExecutorEventV2['refs']): Promise<void>;
   append(event: PendingExecutorEventV2): Promise<void>;
   close(): Promise<void>;
 }
@@ -99,6 +100,9 @@ export function createComposeExecutorV2(options: ComposeExecutorOptionsV2): Comp
   let closed = false;
   /** 未准入的调用也留一条 action/rejected，别让「被拒绝」只活在 HTTP 500 里。 */
   async function reject(call: ActionCallV2, reason: string): Promise<void> {
+    // 被拒绝的 actionId 也要记住：否则同一个 id 重试时会再写一条 action/call。
+    known.add(call.actionId);
+    ids.add(call.actionId);
     if (call.target === undefined || call.target === null) return;
     if (call.target.kind !== 'compose' && call.target.kind !== 'executor') return;
     try {
@@ -106,6 +110,7 @@ export function createComposeExecutorV2(options: ComposeExecutorOptionsV2): Comp
       await options.append({
         v: 2,
         type: 'action/rejected',
+        ...(call.refs === undefined ? {} : { refs: call.refs }),
         data: { actionId: call.actionId, reason },
       });
     } catch {
@@ -177,6 +182,9 @@ export function createComposeExecutorV2(options: ComposeExecutorOptionsV2): Comp
         throw new ComposeErrorV2('missing-agent-session', call.name);
       }
       if (ids.has(call.actionId)) throw new ComposeErrorV2('duplicate', call.actionId);
+      // rationale / requestId 是来自外部的短文本，先折叠与截断再过格式层的 text 校验。
+      const rationale = optionalEventText(call.rationale);
+      const requestId = optionalEventText(call.requestId);
       if (call.target.kind === 'compose') {
         if (!ownHandlers.has(call.name)) {
           await reject(call, 'unknown-action');
@@ -185,10 +193,12 @@ export function createComposeExecutorV2(options: ComposeExecutorOptionsV2): Comp
         await options.append({
           v: 2,
           type: 'action/call',
+          ...(call.refs === undefined ? {} : { refs: call.refs }),
           data: {
             actionId: call.actionId, name: call.name, actor: call.actor, admission: call.admission,
             target: call.target, args: call.args,
-            ...(call.rationale === undefined ? {} : { rationale: call.rationale }),
+            ...(rationale === undefined ? {} : { rationale }),
+            ...(requestId === undefined ? {} : { requestId }),
             ...(call.agentSessionId === undefined ? {} : { agentSessionId: call.agentSessionId }),
           },
         });
@@ -196,7 +206,7 @@ export function createComposeExecutorV2(options: ComposeExecutorOptionsV2): Comp
         composeItems.push(Object.freeze({
           actionId: call.actionId, name: call.name, target: call.target, actor: call.actor,
           admission: call.admission, args: call.args,
-          ...(call.rationale === undefined ? {} : { rationale: call.rationale }),
+          ...(rationale === undefined ? {} : { rationale }),
           ...(call.agentSessionId === undefined ? {} : { agentSessionId: call.agentSessionId }),
           status: 'pending', seq: admissionSeq, time: options.now?.() ?? Date.now(), owner: 'compose',
         }));
@@ -213,10 +223,12 @@ export function createComposeExecutorV2(options: ComposeExecutorOptionsV2): Comp
         await options.append({
           v: 2,
           type: 'action/call',
+          ...(call.refs === undefined ? {} : { refs: call.refs }),
           data: {
             actionId: call.actionId, name: call.name, actor: call.actor, admission: call.admission,
             target: call.target, args: call.args,
-            ...(call.rationale === undefined ? {} : { rationale: call.rationale }),
+            ...(rationale === undefined ? {} : { rationale }),
+            ...(requestId === undefined ? {} : { requestId }),
             ...(call.agentSessionId === undefined ? {} : { agentSessionId: call.agentSessionId }),
           },
         });
@@ -247,10 +259,10 @@ export function createComposeExecutorV2(options: ComposeExecutorOptionsV2): Comp
         actionId: call.actionId,
         status: result.status,
         ...(result.data === undefined ? {} : { data: result.data }),
-      });
+      }, call.refs);
       return result;
     },
-    async recordResult(actionId, receipt) {
+    async recordResult(actionId, receipt, refs) {
       if (closed) throw new ComposeErrorV2('closed', 'compose');
       if (!known.has(actionId)) throw new ComposeErrorV2('unknown-action', actionId);
       if (receipt.status === 'queued' || receipt.status === 'pending') throw new ComposeErrorV2('bad-admission', receipt.status);
@@ -262,6 +274,7 @@ export function createComposeExecutorV2(options: ComposeExecutorOptionsV2): Comp
       await options.append({
         v: 2,
         type: 'action/result',
+        ...(refs === undefined ? {} : { refs }),
         data: {
           actionId, status,
           ...(receipt.data === undefined ? {} : { data: receipt.data }),

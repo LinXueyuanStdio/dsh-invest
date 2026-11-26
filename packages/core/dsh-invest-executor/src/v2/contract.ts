@@ -1,5 +1,5 @@
 import type { ExecutorEventV2 } from 'dsh-invest-executor-session-format';
-import type { ActionCall, ComposeErrorCode } from '../contract.ts';
+import type { ActionCall, ComposeErrorCode, Executor, ExecutorReceipt } from '../contract.ts';
 
 export type { ExecutorEventV2 };
 export { executorActionKey } from '../contract.ts';
@@ -34,10 +34,19 @@ export type {
 export type PendingExecutorEventV2 = Omit<ExecutorEventV2, 'seq' | 'at'>;
 
 /**
- * v2 action 调用与 v1 同形。`agentSessionId` 在类型上仍是可选的，
- * 因为 `actor` 是运行期字段；`actor:'agent'` 时由 compose / inbox 在提交与执行处强制非空。
+ * v2 action 调用 = v1 字段 + `requestId`（人的幂等键）与 `refs`（信封上的因果引用）。
+ * `agentSessionId` 在类型上仍是可选的，因为 `actor` 是运行期字段；
+ * `actor:'agent'` 时由 compose / inbox 在提交与执行处强制非空。
  */
-export type ActionCallV2 = ActionCall;
+export interface ActionCallV2 extends ActionCall {
+  readonly requestId?: string;
+  readonly refs?: Readonly<Record<string, string | number>>;
+}
+
+/** v2 执行器把 `ActionCallV2` 交给 `submit`；其余方法与 v1 相同。 */
+export interface ExecutorV2 extends Omit<Executor, 'submit'> {
+  submit(call: ActionCallV2): Promise<ExecutorReceipt>;
+}
 
 export type ComposeErrorCodeV2 = ComposeErrorCode | 'missing-agent-session';
 

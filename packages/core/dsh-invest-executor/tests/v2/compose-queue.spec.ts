@@ -85,6 +85,51 @@ it('rejects an agent call without a non-empty agentSessionId and keeps the rejec
   expectValidV2(appended);
 });
 
+it('remembers a rejected actionId so a retry with the same id is a duplicate', async () => {
+  const { compose, appended } = build();
+  await expect(compose.submit(call('order.place', { kind: 'executor', executorId: 'missing', accountId: 'a1' }, { actionId: 'x' })))
+    .rejects.toMatchObject({ code: 'foreign-target' });
+  await expect(compose.submit(call('compose.pause', { kind: 'compose' }, { actionId: 'x' })))
+    .rejects.toMatchObject({ code: 'duplicate' });
+  expect(appended.filter((event) => event.type === 'action/call')).toEqual([]);
+  expect(appended.filter((event) => event.type === 'action/rejected')).toHaveLength(1);
+});
+
+it('sanitizes rationale before writing action/call and drops a blank one', async () => {
+  const { compose, appended } = build();
+  const long = `${'x\n'.repeat(150)}tail`;
+  await compose.submit(call('compose.pause', { kind: 'compose' }, { actionId: 'r1', rationale: long }));
+  await compose.submit(call('compose.pause', { kind: 'compose' }, { actionId: 'r2', rationale: ' \n\t ' }));
+
+  const calls = appended.filter((event) => event.type === 'action/call');
+  const first = calls[0]!.data as { rationale?: string };
+  expect(first.rationale).toBeDefined();
+  expect(first.rationale!.length).toBeLessThanOrEqual(200);
+  expect(first.rationale).not.toMatch(/[\u0000-\u001f\u007f]/);
+  expect(calls[1]!.data).not.toHaveProperty('rationale');
+  expect(compose.inbox().find((entry) => entry.actionId === 'r1')?.rationale).toBe(first.rationale);
+  expectValidV2(appended);
+});
+
+it('carries requestId and envelope refs through action/call, reject and action/result', async () => {
+  const { compose, appended } = build();
+  const refs = { injection: 'inj_a1', cycle: 'cy_9f' };
+  const pause = call('compose.pause', { kind: 'compose' }, { actionId: 'p', requestId: 'req_7f1', refs, rationale: 'short' });
+  await compose.submit(pause);
+  expect(appended[0]).toMatchObject({ v: 2, type: 'action/call', refs, data: { actionId: 'p', requestId: 'req_7f1', rationale: 'short' } });
+  expectValidV2(appended);
+
+  await expect(compose.submit(call('compose.unknown', { kind: 'compose' }, { actionId: 'bad', refs: { injection: 'inj_b' } })))
+    .rejects.toMatchObject({ code: 'unknown-action' });
+  expect(appended.at(-1)).toMatchObject({ v: 2, type: 'action/rejected', refs: { injection: 'inj_b' }, data: { actionId: 'bad', reason: 'unknown-action' } });
+  expectValidV2(appended);
+
+  compose.claim('next-step');
+  await compose.runOwn(pause);
+  expect(appended.at(-1)).toMatchObject({ v: 2, type: 'action/result', refs, data: { actionId: 'p', status: 'accepted' } });
+  expectValidV2(appended);
+});
+
 it('claims inject items at the next-step boundary on both owners', async () => {
   const { compose, executor } = build();
   await compose.submit(call('compose.pause', { kind: 'compose' }, { actionId: 'c', admission: 'inject' }));
@@ -138,8 +183,8 @@ it('records one result per actionId without embedding an approval', async () => 
   await executor.pumpOne();
   expect(executor.inbox()).toEqual([]);
   const receipt: ExecutorReceipt = { requestId: 'r1', status: 'filled', data: { filledQty: 1 }, approval: APPROVAL };
-  await compose.recordResult('a', receipt);
-  expect(appended.at(-1)).toEqual({ v: 2, type: 'action/result', data: { actionId: 'a', status: 'accepted', data: { filledQty: 1 } } });
+  await compose.recordResult('a', receipt, { cycle: 'cy_1' });
+  expect(appended.at(-1)).toEqual({ v: 2, type: 'action/result', refs: { cycle: 'cy_1' }, data: { actionId: 'a', status: 'accepted', data: { filledQty: 1 } } });
   expect(appended.at(-1)?.data).not.toHaveProperty('approval');
   await expect(compose.recordResult('a', { requestId: 'r2', status: 'accepted' })).rejects.toMatchObject({ code: 'unknown-action' });
   await expect(compose.recordResult('missing', { requestId: 'r', status: 'accepted' })).rejects.toMatchObject({ code: 'unknown-action' });

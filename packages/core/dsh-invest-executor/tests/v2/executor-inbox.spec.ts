@@ -81,17 +81,43 @@ it('writes v2 venue events around an allowed call and keeps a fault in the recei
   expectValidV2(appended);
 
   const failed: PendingExecutorEventV2[] = [];
+  const raw = `venue\n${'x'.repeat(300)}\nend`;
   const failing = fakeExecutor(EXEC, account('a1'), {
     append: async (event) => { failed.push(event); },
-    fail: Object.assign(new Error('venue down'), { retryable: true }),
+    fail: Object.assign(new Error(raw), { retryable: true }),
   });
   await failing.submit(call('order.place', E1, { actionId: 'f' }));
   const receipt = await failing.pumpOne(() => ({ outcome: 'allow' }));
-  expect(receipt).toMatchObject({ status: 'rejected', data: { message: 'venue down' }, failure: { code: 'executor-error', retryable: true, message: 'venue down' } });
+  expect(receipt).toMatchObject({ status: 'rejected', failure: { code: 'executor-error', retryable: true } });
   expect(failed.map((event) => event.type)).toEqual(['venue/call', 'venue/error']);
-  expect(failed[1]).toMatchObject({ v: 2, type: 'venue/error', data: { executorId: EXEC, method: 'order.place', error: 'venue down' } });
+  const reported = (failed[1]!.data as { error: string }).error;
+  expect(reported.length).toBeLessThanOrEqual(200);
+  expect(reported).not.toMatch(/[\u0000-\u001f\u007f]/);
+  expect(reported.startsWith('venue x')).toBe(true);
+  // venue/call 已经落盘时，venue/error 仍必须能过格式层（否则 claimed item 会卡住）。
   expectValidV2(failed);
   expect(await failing.pumpOne()).toBeUndefined();
+
+  const blank: PendingExecutorEventV2[] = [];
+  const blankFail = fakeExecutor(EXEC, account('a1'), {
+    append: async (event) => { blank.push(event); },
+    fail: new Error(''),
+  });
+  await blankFail.submit(call('order.place', E1, { actionId: 'b' }));
+  await blankFail.pumpOne(() => ({ outcome: 'allow' }));
+  expect((blank[1]!.data as { error: string }).error).toBe('venue-error');
+  expectValidV2(blank);
+});
+
+it('sanitizes rationale in the executor inbox and hands it to execute', async () => {
+  const executor = fakeExecutor(EXEC, account('a1'));
+  await executor.submit(call('order.place', E1, { actionId: 'r', rationale: `${'y\n'.repeat(250)}tail` }));
+  const item = executor.inbox()[0]!;
+  expect(item.rationale).toBeDefined();
+  expect(item.rationale!.length).toBeLessThanOrEqual(200);
+  expect(item.rationale).not.toMatch(/[\u0000-\u001f\u007f]/);
+  await executor.pumpOne();
+  expect(executor.calls[0]?.rationale).toBe(item.rationale);
 });
 
 it('refuses to execute a restored agent item without an agentSessionId', async () => {
