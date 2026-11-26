@@ -162,8 +162,8 @@ export function projectExecutorSessionV2(
   const reconcile: ReconcileV2[] = [];
   const reconcileIndex = new Map<string, number>();
 
-  const orders: Record<string, OrderV2> = {};
-  const fills: Record<string, FillV2> = {};
+  const orders = new Map<string, OrderV2>();
+  const fills = new Map<string, FillV2>();
   let book: BookV2 | undefined;
 
   const injects: InjectV2[] = [];
@@ -178,6 +178,22 @@ export function projectExecutorSessionV2(
       const subscription = subscriptions[index]!;
       if (subscription.status === 'closed' || !match(subscription)) continue;
       subscriptions[index] = { ...subscription, status: 'closed', closedAt: at, asOfSeq: seq };
+    }
+  };
+
+  /**
+   * subscribe 的失败结果要整行撤回：pending 行没有 `subscriptionId`，留着就永远等不到
+   * accepted。已 open 的行不动 —— 那是订阅成功之后的生命周期。
+   */
+  const dropPending = (actionId: string): void => {
+    const index = subscriptionByAction.get(actionId);
+    if (index === undefined) return;
+    if (subscriptions[index]!.status !== 'pending') return;
+    subscriptions.splice(index, 1);
+    subscriptionByAction.delete(actionId);
+    // splice 之后后面的行整体前移，actionId → 行号 的表必须重建。
+    for (let position = 0; position < subscriptions.length; position += 1) {
+      subscriptionByAction.set(subscriptions[position]!.actionId, position);
     }
   };
 
@@ -208,10 +224,14 @@ export function projectExecutorSessionV2(
       continue;
     }
 
-    if (event.type === 'action/call' || event.type === 'action/result') {
+    if (event.type === 'action/call' || event.type === 'action/result' || event.type === 'action/rejected') {
       if (data === undefined) continue;
       const actionId = text(data['actionId']);
       if (actionId === undefined) continue;
+      if (event.type === 'action/rejected') {
+        dropPending(actionId);
+        continue;
+      }
       if (event.type === 'action/call') {
         const name = text(data['name']);
         const agentSessionId = text(data['agentSessionId']);
@@ -250,7 +270,12 @@ export function projectExecutorSessionV2(
         }
         continue;
       }
-      if (data['status'] !== 'accepted') continue;
+      const status = data['status'];
+      if (status === 'rejected' || status === 'unknown') {
+        dropPending(actionId);
+        continue;
+      }
+      if (status !== 'accepted') continue;
       const index = subscriptionByAction.get(actionId);
       const result = record(data['data']);
       const subscriptionId = result === undefined ? undefined : text(result['subscriptionId']);
@@ -372,14 +397,16 @@ export function projectExecutorSessionV2(
       const clientOrderId = text(data['clientOrderId']);
       const status = oneOf(data['status'], ORDER_STATUSES);
       if (clientOrderId === undefined || status === undefined) continue;
-      const previous = orders[clientOrderId];
-      orders[clientOrderId] = {
+      const previous = orders.get(clientOrderId);
+      // unknown 是「等后续事实来收口」的锁定态；v2 里只有 adopted 能把它关掉。
+      if (previous?.status === 'unknown' && event.type !== 'order/adopted') continue;
+      orders.set(clientOrderId, {
         ...previous,
         ...orderFields(data),
         clientOrderId,
         status,
         asOfSeq: event.seq,
-      };
+      });
       continue;
     }
 
@@ -391,7 +418,7 @@ export function projectExecutorSessionV2(
       const price = number(data['price']);
       const source = oneOf(data['source'], ORDER_SOURCES);
       if (fillId === undefined || orderId === undefined || qty === undefined || price === undefined || source === undefined) continue;
-      fills[fillId] = {
+      fills.set(fillId, {
         fillId,
         orderId,
         qty,
@@ -399,7 +426,7 @@ export function projectExecutorSessionV2(
         source,
         ...fillFields(data),
         asOfSeq: event.seq,
-      };
+      });
       continue;
     }
 
@@ -497,8 +524,9 @@ export function projectExecutorSessionV2(
     subscriptions,
     approvals,
     reconcile,
-    orders,
-    fills,
+    // Object.fromEntries 用 CreateDataProperty，`__proto__` 这样的 id 只会成为普通自有键。
+    orders: Object.fromEntries(orders),
+    fills: Object.fromEntries(fills),
     ...(book === undefined ? {} : { book }),
     injects,
   };

@@ -190,6 +190,58 @@ describe('projectExecutorSessionV2', () => {
       .toEqual([['sub_1', 'closed'], ['sub_2', 'open']]);
   });
 
+  it('rolls back a pending subscription when its action is rejected', () => {
+    const rejectedCall = projectExecutorSessionV2([
+      CREATED, STARTED,
+      ev(3, 'link/agent-opened', { agentSessionId: 'ag_1', by: 'agent' }),
+      subscribe(4, 'a_sub', 'ag_1'),
+      ev(5, 'action/rejected', { actionId: 'a_sub', reason: 'no such feed' }),
+      // 迟到的 accepted 不许把已撤回的 pending 行复活。
+      accepted(6, 'a_sub', 'sub_1'),
+    ]);
+    expect(rejectedCall.subscriptions).toEqual([]);
+
+    for (const status of ['rejected', 'unknown'] as const) {
+      const result = projectExecutorSessionV2([
+        CREATED, STARTED,
+        ev(3, 'link/agent-opened', { agentSessionId: 'ag_1', by: 'agent' }),
+        subscribe(4, 'a_sub', 'ag_1'),
+        ev(5, 'action/result', { actionId: 'a_sub', status }),
+      ]);
+      expect(result.subscriptions).toEqual([]);
+    }
+  });
+
+  it('never rolls back an already open subscription on a late failure', () => {
+    const snapshot = projectExecutorSessionV2([
+      CREATED, STARTED,
+      ev(3, 'link/agent-opened', { agentSessionId: 'ag_1', by: 'agent' }),
+      subscribe(4, 'a_sub', 'ag_1'),
+      accepted(5, 'a_sub', 'sub_1'),
+      ev(6, 'action/result', { actionId: 'a_sub', status: 'rejected' }),
+      ev(7, 'action/rejected', { actionId: 'a_sub', reason: 'late' }),
+    ]);
+    expect(snapshot.subscriptions).toHaveLength(1);
+    expect(snapshot.subscriptions[0]).toMatchObject({
+      status: 'open',
+      subscriptionId: 'sub_1',
+      openedAt: BASE + 5,
+    });
+  });
+
+  it('never opens a subscription for an agent that already closed', () => {
+    const snapshot = projectExecutorSessionV2([
+      CREATED, STARTED,
+      ev(3, 'link/agent-opened', { agentSessionId: 'ag_1', by: 'agent' }),
+      subscribe(4, 'a_sub', 'ag_1'),
+      ev(5, 'link/agent-closed', { agentSessionId: 'ag_1', by: 'agent', reason: 'gone' }),
+      accepted(6, 'a_sub', 'sub_1'),
+    ]);
+    expect(snapshot.subscriptions[0]).toMatchObject({ status: 'closed', closedAt: BASE + 5 });
+    expect(snapshot.subscriptions[0]?.subscriptionId).toBeUndefined();
+    expect(snapshot.agents).toEqual([]);
+  });
+
   it('closes every subscription on session/failed as well', () => {
     const snapshot = projectExecutorSessionV2([
       CREATED, STARTED,
@@ -253,6 +305,12 @@ describe('projectExecutorSessionV2', () => {
       asOfSeq: 5,
     });
     expect(snapshot.reconcile[1]).toMatchObject({ status: 'drift', decision: 'ignore', class: 'price' });
+
+    const orphan = projectExecutorSessionV2([
+      CREATED, STARTED,
+      ev(3, 'reconcile/resolved', { driftId: 'd_missing', decision: 'adopt', policyId: 'p1', by: 'policy' }),
+    ]);
+    expect(orphan.reconcile).toEqual([]);
   });
 
   it('merges order/* by clientOrderId and only overwrites fields the event carries', () => {
@@ -274,6 +332,46 @@ describe('projectExecutorSessionV2', () => {
       asOfSeq: 16,
     });
     expect(Object.keys(snapshot.orders)).toEqual(['c1']);
+  });
+
+  it('locks an unknown order until order/adopted closes it', () => {
+    const events = [
+      CREATED, STARTED,
+      ev(3, 'order/intent', {
+        clientOrderId: 'c1', status: 'intent', instrument: 'BTCUSDT', qty: 1, price: 100,
+      }),
+      ev(4, 'order/unknown', { clientOrderId: 'c1', status: 'unknown' }),
+      ev(5, 'order/filled', { clientOrderId: 'c1', status: 'filled', filledQty: 1 }),
+    ];
+    const locked = projectExecutorSessionV2(events);
+    expect(locked.orders.c1).toMatchObject({
+      status: 'unknown',
+      instrument: 'BTCUSDT',
+      qty: 1,
+      price: 100,
+      asOfSeq: 4,
+    });
+    expect(locked.orders.c1?.filledQty).toBeUndefined();
+
+    const adopted = projectExecutorSessionV2([
+      ...events,
+      ev(6, 'order/adopted', { clientOrderId: 'c1', status: 'adopted', filledQty: 1 }),
+    ]);
+    expect(adopted.orders.c1).toMatchObject({ status: 'adopted', filledQty: 1, asOfSeq: 6 });
+  });
+
+  it('keeps __proto__ ids as plain own keys instead of touching the prototype', () => {
+    const snapshot = projectExecutorSessionV2([
+      CREATED, STARTED,
+      ev(3, 'order/intent', { clientOrderId: '__proto__', status: 'intent', qty: 1, price: 100 }),
+      ev(4, 'fill/fill', { fillId: '__proto__', orderId: '__proto__', qty: 1, price: 100, source: 'session' }),
+    ]);
+    expect(Object.getPrototypeOf(snapshot.orders)).toBe(Object.prototype);
+    expect(Object.hasOwn(snapshot.orders, '__proto__')).toBe(true);
+    expect(snapshot.orders['__proto__']).toMatchObject({ clientOrderId: '__proto__', status: 'intent' });
+    expect(Object.hasOwn(snapshot.fills, '__proto__')).toBe(true);
+    expect(snapshot.fills['__proto__']).toMatchObject({ fillId: '__proto__', orderId: '__proto__' });
+    expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
   });
 
   it('keeps each fill by fillId and the latest book snapshot', () => {
@@ -339,6 +437,38 @@ describe('projectExecutorSessionV2', () => {
       status: 'failed',
       reason: 'agent gone',
       asOfSeq: 9,
+    });
+  });
+
+  it('ignores plugin records and v2 groups it does not fold', () => {
+    const plugin = {
+      v: 2 as const,
+      seq: 3,
+      at: BASE + 3,
+      type: 'plugin:custom' as const,
+      data: { anything: true },
+      ignorable: true as const,
+    };
+    assertExecutorV2Event(plugin);
+    const snapshot = projectExecutorSessionV2([
+      CREATED, STARTED,
+      plugin,
+      ev(4, 'scheduler/tick', {
+        at: BASE + 4, scheduledAt: BASE + 4, cause: 'schedule', evaluated: 0, fired: 0,
+      }),
+      ev(5, 'title/title', { title: 'ok' }),
+    ]);
+    expect(snapshot).toEqual({
+      asOfSeq: 5,
+      state: 'running',
+      title: 'ok',
+      agents: [],
+      subscriptions: [],
+      approvals: [],
+      reconcile: [],
+      orders: {},
+      fills: {},
+      injects: [],
     });
   });
 
