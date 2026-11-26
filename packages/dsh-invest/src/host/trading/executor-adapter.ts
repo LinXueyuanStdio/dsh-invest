@@ -74,6 +74,34 @@ function finiteOf(value: unknown): number | undefined {
  * payload 里的短文本必须无控制字符、非空、≤200。订单号/标的是外部输入，先折叠再截断，
  * 否则一条带着换行的单号会让整条 append 被 guard 拒 —— 那时订单可能已经发到交易所了。
  */
+/** 与 adapter 共用的 book 归一；reconcile 也用它，避免两个位置各写一套形状。 */
+export function bookSnapshotOf(
+  snapshot: { readonly cash: number; readonly positions: readonly { readonly instrumentId?: unknown; readonly qty?: unknown; readonly avgPrice?: unknown }[]; readonly equity?: number },
+  settleCurrency?: string,
+): {
+  readonly positions: ReadonlyArray<{ instrument: string; qty: number; avg: number }>;
+  readonly balances: { currency?: string; cash?: number; equity?: number };
+} {
+  const positions: Array<{ instrument: string; qty: number; avg: number }> = [];
+  for (const position of Array.isArray(snapshot.positions) ? snapshot.positions : []) {
+    const instrument = payloadText(position.instrumentId);
+    const qty = finiteOf(position.qty);
+    const avg = finiteOf(position.avgPrice);
+    if (instrument === undefined || qty === undefined || avg === undefined) continue;
+    positions.push({ instrument, qty, avg });
+  }
+  const cash = finiteOf(snapshot.cash);
+  const equity = finiteOf(snapshot.equity) ?? cash;
+  return {
+    positions,
+    balances: {
+      ...(settleCurrency === undefined ? {} : { currency: settleCurrency }),
+      ...(cash === undefined ? {} : { cash }),
+      ...(equity === undefined ? {} : { equity }),
+    },
+  };
+}
+
 function payloadText(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const text = value.replace(CONTROL, ' ').replace(/\s+/g, ' ').trim();
@@ -201,18 +229,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     let snapshot;
     try { snapshot = await input.trading.snapshot(input.tradingAccount); } catch { return; }
     if (snapshot === undefined) return;
-    const rows: Array<{ instrument: string; qty: number; avg: number }> = [];
-    for (const position of Array.isArray(snapshot.positions) ? snapshot.positions : []) {
-      const instrument = payloadText(position.instrumentId);
-      const qty = finiteOf(position.qty);
-      const avg = finiteOf(position.avgPrice);
-      // 坏掉的一行只丢它自己：快照形状坏了不该反过来把一条已成交的订单写成 unknown。
-      if (instrument === undefined || qty === undefined || avg === undefined) continue;
-      rows.push({ instrument, qty, avg });
-    }
-    const currency = payloadText((input.trading as { readonly settleCurrency?: string }).settleCurrency);
-    const cash = finiteOf(snapshot.cash);
-    const equity = finiteOf(snapshot.equity) ?? cash;
+    const book = bookSnapshotOf(snapshot, payloadText((input.trading as { readonly settleCurrency?: string }).settleCurrency));
     await write({
       v: 2,
       type: 'book/snapshot',
@@ -220,12 +237,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         executorId: input.executorId,
         accountId: input.account.accountId,
         source: 'venue',
-        positions: rows,
-        balances: {
-          ...(currency === undefined ? {} : { currency }),
-          ...(cash === undefined ? {} : { cash }),
-          ...(equity === undefined ? {} : { equity }),
-        },
+        positions: book.positions,
+        balances: book.balances,
       },
     });
     await writeState();
