@@ -1768,6 +1768,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           const qty = typeof row['qty'] === 'number' && Number.isFinite(row['qty']) ? row['qty'] : 0;
           const price = typeof row['price'] === 'number' && Number.isFinite(row['price']) ? row['price'] : 0;
           if (qty <= 0 || price <= 0) throw new Error('paper-conditional-not-filled');
+          const at = input.at ?? now();
+          const venueOrderId = typeof row['venueOrderId'] === 'string' ? row['venueOrderId'] : undefined;
           await journalOf(executorSession).append('transactions', {
             type: 'fill',
             fill: {
@@ -1779,8 +1781,40 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
               price,
               notional: typeof row['notional'] === 'number' ? row['notional'] : qty * price,
               ...(typeof row['feeNotional'] === 'number' ? { feeNotional: row['feeNotional'] } : {}),
-              ...(typeof row['venueOrderId'] === 'string' ? { venueOrderId: row['venueOrderId'] } : {}),
-              at: input.at ?? now(),
+              ...(venueOrderId === undefined ? {} : { venueOrderId }),
+              at,
+            },
+          });
+          // 新会话页读 JSONL 事件，而不是 legacy transactions；两边都写，避免挂单一直停在 ack。
+          await journalOf(executorSession).append('events', {
+            v: 2, type: 'order/filled',
+            data: {
+              clientOrderId: state.clientOrderId,
+              orderId: venueOrderId ?? state.clientOrderId,
+              ...(venueOrderId === undefined ? {} : { venueOrderId }),
+              executorId: account.executorId,
+              accountId: account.id,
+              mode: 'paper',
+              qty,
+              price,
+              filledQty: qty,
+              instrument: intent.instrumentId,
+              side: intent.side,
+              orderType: orderEntryTypeOf(intent),
+            },
+          });
+          await journalOf(executorSession).append('events', {
+            v: 2, type: 'fill/fill',
+            data: {
+              fillId: `${state.clientOrderId}:${String(at)}`,
+              orderId: venueOrderId ?? state.clientOrderId,
+              executorId: account.executorId,
+              accountId: account.id,
+              mode: 'paper',
+              qty,
+              price,
+              fee: typeof row['feeNotional'] === 'number' ? row['feeNotional'] : 0,
+              source: 'session',
             },
           });
           await auditExecutorSession(executorSession.id, {
