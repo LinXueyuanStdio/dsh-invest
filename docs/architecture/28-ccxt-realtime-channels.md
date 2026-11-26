@@ -11,7 +11,7 @@
 | `bars` | `watchOHLCV` | journal |
 | `ticker` | `watchTicker` | latest |
 | `trades` | `watchTrades` | journal |
-| `orderbook` | `watchOrderBook`（经 `detail.live('depth')`） | latest |
+| `orderbook` | `watchOrderBook` | latest |
 | `markPrice` | `watchMarkPrice` | latest |
 | `fundingRate` | `watchFundingRate` | latest |
 | `liquidations` | `watchLiquidations`（全市场，symbol=`*`） | journal |
@@ -24,8 +24,8 @@
 | `positions` | `watchPositions` | `credentialRef` + 可选 symbol |
 | `myTrades` | `watchMyTrades` | `credentialRef` + 可选 symbol |
 
-契约里的 `StreamChannel` 就是这 12 个。`orderbook` 仍由宿主的 detail-depth
-适配器提供（provider 有原生推送时复用它），其余由 provider 的 `stream` 切面提供。
+契约里的 `StreamChannel` 就是这 12 个。`orderbook` 由 CCXT 自己的 `watchOrderBook`
+提供。
 
 ## 2. 私有流的凭据轴
 

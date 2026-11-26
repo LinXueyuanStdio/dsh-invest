@@ -64,6 +64,14 @@ export interface ExecutorSessionHostOptions {
   readonly authorize?: PumpAuthorize;
   readonly risk?: RiskGate;
   readonly approval?: ApprovalGate;
+  /**
+   * stop 的终局对账：拿同一个句柄与 append 写 reconcile/*。不要在实现里 `host.open`
+   * 或 `reconcileOf`——那会把刚停掉的循环重新 arm 起来。
+   */
+  readonly finalReconcile?: (
+    handle: ExecutorSessionHandle,
+    append: (event: PendingExecutorEvent) => Promise<void>,
+  ) => Promise<void> | void;
   /** order 状态未知时的对账；按会话分派（同一宿主可能同时驱动多条会话）。 */
   readonly onUnknown?: (executorSessionId: string) => Promise<void> | void;
   /** loop 起来之后通知外部（行情订阅用它拿 header/持仓）。 */
@@ -400,6 +408,26 @@ export function createExecutorSessionHost(
           await runtime.release(executorSessionId);
           // release 之后循环已经不在；即使后面的 service.stop 失败，对账也不该再扫它。
           active.delete(executorSessionId);
+          const handle = await service.open(executorSessionId);
+          const compose = composes.get(executorSessionId)?.compose;
+          if (handle !== undefined && compose !== undefined) {
+            // 撤单必须在终态之前：session/stopped 之后不再有订单意图。
+            for (const account of handle.header.accounts) {
+              const executor = compose.executorOf({
+                kind: 'executor', executorId: account.executorId, accountId: account.accountId,
+              });
+              try {
+                await executor?.drain?.();
+              } catch (error) {
+                warn(`[dsh-invest] drain failed for ${executorSessionId}:${describeError(error)}`);
+              }
+            }
+            try {
+              await options.finalReconcile?.(handle, (event) => service.append(handle, event));
+            } catch (error) {
+              warn(`[dsh-invest] final reconcile failed for ${executorSessionId}:${describeError(error)}`);
+            }
+          }
           return await service.stop(executorSessionId, reason);
         } finally {
           // release/stop 谁先失败都要关执行器，否则 compose 与它的连接会一直留着。

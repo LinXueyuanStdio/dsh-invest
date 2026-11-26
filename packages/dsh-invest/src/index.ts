@@ -3961,6 +3961,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       series: (handle) => market?.seriesOf(handle.id) ?? [],
       risk,
       approval,
+      finalReconcile: (handle, append) => reconcileSession({
+        handle, append, openTrading: openTradingExecution, now: () => Date.now(),
+      }).then(() => undefined),
       onUnknown: (executorSessionId) => {
         void reconcileOf(executorSessionId).catch((error: unknown) => {
           log.warn(`executor session ${executorSessionId} unknown-order reconcile failed:${describeError(error)}`);

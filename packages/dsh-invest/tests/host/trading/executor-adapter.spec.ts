@@ -384,3 +384,38 @@ test('accepts testnet and closes once', async () => {
   expect(onClose).toHaveBeenCalledOnce();
 });
 
+
+test('drains venue open orders by cancelling each and writing order/canceled', async () => {
+  const { append, events } = collector();
+  const cancelled: string[] = [];
+  const executor = adapt(legacy({
+    openOrders: async () => [{ clientOrderId: 'c1' }, { clientOrderId: 'c2' }],
+    cancel: async (_account, clientOrderId) => { cancelled.push(clientOrderId); return true; },
+  }), { append });
+
+  await executor.drain?.();
+
+  expect(cancelled).toEqual(['c1', 'c2']);
+  expect(events.filter((event) => event.type === 'order/canceled').map((event) => event.data))
+    .toEqual([
+      { executorId: 'paper:binance:usdm', accountId: 'acc-1', mode: 'paper', clientOrderId: 'c1', status: 'canceled', source: 'session' },
+      { executorId: 'paper:binance:usdm', accountId: 'acc-1', mode: 'paper', clientOrderId: 'c2', status: 'canceled', source: 'session' },
+    ]);
+});
+
+test('keeps draining after one cancel throws', async () => {
+  const { append, events } = collector();
+  const executor = adapt(legacy({
+    openOrders: async () => [{ clientOrderId: 'c1' }, { clientOrderId: 'c2' }],
+    cancel: async (_account, clientOrderId) => {
+      if (clientOrderId === 'c1') throw new Error('venue down');
+      return true;
+    },
+  }), { append });
+
+  await executor.drain?.();
+
+  expect(events.filter((event) => event.type === 'order/canceled').map((event) => (event.data as { clientOrderId: string }).clientOrderId))
+    .toEqual(['c2']);
+  expect(events.some((event) => event.type === 'error/raised')).toBe(true);
+});
