@@ -201,7 +201,7 @@ export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOp
       }
       return delivered;
     },
-    async open({ agentSessionId, kind, key }) {
+    async open({ agentSessionId, kind, key, subscriptionId }) {
       if (!isKindId(kind)) {
         throw Object.assign(new Error(`未知订阅 kind '${kind}'`), { code: 'unsupported' });
       }
@@ -209,9 +209,24 @@ export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOp
       if ((await workspaceFor(agentSessionId)) === undefined) {
         throw Object.assign(new Error(`agent 会话 ${agentSessionId} 没有工作区`), { code: 'forbidden' });
       }
-      seq += 1;
+      if (subscriptionId !== undefined) {
+        const existing = records.get(subscriptionId);
+        if (existing !== undefined) {
+          // 恢复会被重复调用（手动 open + 开机 restore）；同一条订阅只开一次。
+          if (existing.owner === agentSessionId && existing.kind === kind
+            && !existing.stopped && stableKey(existing.key) === stableKey(key)) {
+            return { subscriptionId };
+          }
+          throw Object.assign(new Error(`订阅 ${subscriptionId} 已被占用`), { code: 'conflict' });
+        }
+      }
+      const id = subscriptionId ?? `sub_${String(++seq)}`;
+      if (subscriptionId !== undefined) {
+        const minted = /^sub_(\d+)$/.exec(subscriptionId);
+        if (minted !== null) seq = Math.max(seq, Number(minted[1]));
+      }
       const record: Subscription = {
-        subscriptionId: `sub_${String(seq)}`,
+        subscriptionId: id,
         owner: agentSessionId,
         kind,
         key,

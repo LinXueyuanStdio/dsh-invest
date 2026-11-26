@@ -87,50 +87,42 @@ test('order status must equal the type suffix', () => {
   bad('order/intent', { clientOrderId: 7, status: 'intent' }, 'clientOrderId');
 });
 
-test('order optional fields are typed business facts', () => {
+test('order core fields are typed; the order entity itself stays executor-owned', () => {
   for (const mode of ['paper', 'live', 'testnet', 'backtest']) {
     ok('order/intent', { clientOrderId: 'c', status: 'intent', mode });
-  }
-  for (const kind of ['standard', 'protective']) {
-    ok('order/intent', { clientOrderId: 'c', status: 'intent', kind });
-  }
-  for (const side of ['buy', 'sell']) {
-    ok('order/intent', { clientOrderId: 'c', status: 'intent', side });
-  }
-  for (const orderType of ['market', 'limit']) {
-    ok('order/intent', { clientOrderId: 'c', status: 'intent', orderType });
   }
   for (const source of ['session', 'external', 'reconciled']) {
     ok('order/intent', { clientOrderId: 'c', status: 'intent', source });
   }
-  ok('order/intent', { clientOrderId: 'c', status: 'intent', reduceOnly: true, filledQty: 0.05 });
+  ok('order/intent', {
+    clientOrderId: 'c', status: 'intent',
+    executorId: 'live:binance:perp', accountId: 'acc-1', instrument: 'BTCUSDT',
+  });
 
   bad('order/intent', { clientOrderId: 'c', status: 'intent', executorId: '' }, 'executorId');
   bad('order/intent', { clientOrderId: 'c', status: 'intent', accountId: 7 }, 'accountId');
   bad('order/intent', { clientOrderId: 'c', status: 'intent', mode: 'sim' }, 'mode');
-  bad('order/intent', { clientOrderId: 'c', status: 'intent', orderId: '' }, 'orderId');
-  bad('order/intent', { clientOrderId: 'c', status: 'intent', venueOrderId: 7 }, 'venueOrderId');
-  bad('order/intent', { clientOrderId: 'c', status: 'intent', qty: -1 }, 'qty');
-  bad('order/intent', { clientOrderId: 'c', status: 'intent', qty: Number.NaN }, 'qty');
-  bad('order/intent', { clientOrderId: 'c', status: 'intent', price: Number.POSITIVE_INFINITY }, 'price');
-  bad('order/intent', { clientOrderId: 'c', status: 'intent', kind: 'stop' }, 'kind');
   bad('order/intent', { clientOrderId: 'c', status: 'intent', instrument: 7 }, 'instrument');
-  bad('order/intent', { clientOrderId: 'c', status: 'intent', side: 'long' }, 'side');
-  bad('order/intent', { clientOrderId: 'c', status: 'intent', orderType: 'stop' }, 'orderType');
-  bad('order/intent', { clientOrderId: 'c', status: 'intent', reduceOnly: 'yes' }, 'reduceOnly');
-  bad('order/intent', { clientOrderId: 'c', status: 'intent', leverage: 0 }, 'leverage');
-  bad('order/intent', { clientOrderId: 'c', status: 'intent', leverage: Number.NaN }, 'leverage');
-  bad('order/intent', { clientOrderId: 'c', status: 'intent', filledQty: -1 }, 'filledQty');
   bad('order/intent', { clientOrderId: 'c', status: 'intent', source: 'manual' }, 'source');
-  bad('order/intent', {
-    clientOrderId: 'c', status: 'intent', direction: 'buy',
-  }, 'direction');
+
+  // 现货/合约与各所字段不同：执行器自定义的键原样透传，不做语义校验。
+  ok('order/intent', {
+    clientOrderId: 'c', status: 'intent',
+    orderType: 'stop', side: 'long', direction: 'buy', qty: -1,
+    timeInForce: 'GTX', positionSide: 'LONG', triggerPrice: 68000,
+    venue: { exchange: 'binance', status: 'NEW', rawQty: '1' },
+  });
 });
 
-test('fill requires positive qty/price plus a source', () => {
+test('fill keeps identity/accounting core; fee and venue fields are executor-owned', () => {
   ok('fill/fill', { fillId: 'fl_31', orderId: 'co_84f1', qty: 0.05, price: 68_420, source: 'external' });
   ok('fill/fill', fill);
   ok('fill/fill', { ...fill, source: 'reconciled', fee: 0 });
+  // 返佣可以是负数；成交实体里还有资金费、合约张数这类执行器字段。
+  ok('fill/fill', {
+    fillId: 'f', orderId: 'o', qty: 1, price: 1, source: 'session',
+    fee: -0.01, funding: 0.02, contractSize: 100, venue: { tradeId: 'x' },
+  });
 
   bad('fill/fill', {}, 'fillId');
   bad('fill/fill', { fillId: 'f', orderId: 'o', qty: 1, price: 1 }, 'source');
@@ -141,7 +133,6 @@ test('fill requires positive qty/price plus a source', () => {
   bad('fill/fill', { fillId: '', orderId: 'o', qty: 1, price: 1, source: 'session' }, 'fillId');
   bad('fill/fill', { fillId: 'f', orderId: 'o', qty: 0, price: 1, source: 'session' }, 'qty');
   bad('fill/fill', { fillId: 'f', orderId: 'o', qty: 1, price: 0, source: 'session' }, 'price');
-  bad('fill/fill', { fillId: 'f', orderId: 'o', qty: 1, price: 1, source: 'session', fee: -1 }, 'fee');
   bad('fill/fill', { fillId: 'f', orderId: 'o', qty: 1, price: 1, source: 'session', mode: 'sim' }, 'mode');
   bad('fill/fill', {
     fillId: 'f', orderId: 'o', qty: 1, price: 1, source: 'session', executorId: 7,
@@ -150,9 +141,6 @@ test('fill requires positive qty/price plus a source', () => {
     fillId: 'f', orderId: 'o', qty: 1, price: 1, source: 'session', accountId: '',
   }, 'accountId');
   bad('fill/fill', { fillId: 'f', orderId: 'o', qty: 1, price: 1, source: 'venue' }, 'source');
-  bad('fill/fill', {
-    fillId: 'f', orderId: 'o', qty: 1, price: 1, source: 'session', leverage: 2,
-  }, 'leverage');
 });
 
 test('book snapshot requires the venue source and opaque book payloads', () => {
@@ -430,9 +418,9 @@ test('only plain objects are payloads', () => {
   bad('title/title', instance, 'plain object');
 });
 
-test('unknown keys are rejected per event', () => {
-  bad('order/intent', { clientOrderId: 'c', status: 'intent', venueTime: 1 }, 'venueTime');
-  bad('fill/fill', { ...fill, leverage: 2 }, 'leverage');
+test('unknown keys are rejected except on executor-owned order/fill records', () => {
+  ok('order/intent', { clientOrderId: 'c', status: 'intent', venueTime: 1 });
+  ok('fill/fill', { ...fill, leverage: 2 });
   bad('book/snapshot', { executorId: 'e', accountId: 'a', source: 'venue', orders: [] }, 'orders');
   bad('reconcile/started', { reconcileId: 'r', driftId: 'd' }, 'driftId');
   bad('reconcile/snapshot', { executorId: 'e', accountId: 'a', source: 'venue', at: 1 }, 'at');

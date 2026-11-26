@@ -102,6 +102,29 @@ describe('open/close 与 broker 的对应', () => {
   });
 });
 
+describe('恢复：沿用日志里的订阅 id', () => {
+  it('reopens with the recorded id, is idempotent, and refuses foreign reuse', async () => {
+    const fake = fakeBroker();
+    const port = portOf({ broker: fake.broker });
+
+    const opened = await port.open({ agentSessionId: 's1', kind: 'bars', key: KEY, subscriptionId: 'sub_7' });
+    expect(opened.subscriptionId).toBe('sub_7');
+
+    // 恢复会被重复调用：同一条订阅只开一次上游。
+    const again = await port.open({ agentSessionId: 's1', kind: 'bars', key: KEY, subscriptionId: 'sub_7' });
+    expect(again.subscriptionId).toBe('sub_7');
+    expect(fake.requests).toHaveLength(1);
+
+    await expect(port.open({ agentSessionId: 's2', kind: 'bars', key: KEY, subscriptionId: 'sub_7' }))
+      .rejects.toMatchObject({ code: 'conflict' });
+    expect(fake.requests).toHaveLength(1);
+
+    // 新分配的号要跳过日志里已经用掉的号。
+    const fresh = await port.open({ agentSessionId: 's1', kind: 'ticker', key: KEY });
+    expect(fresh.subscriptionId).toBe('sub_8');
+  });
+});
+
 describe('拒绝的 open', () => {
   it('rejects unknown kind before touching the broker', async () => {
     const fake = fakeBroker();

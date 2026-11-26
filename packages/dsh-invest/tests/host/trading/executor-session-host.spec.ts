@@ -2,7 +2,9 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import { createExecutorWorker, type ExecutorAccount, type Executor, type PendingExecutorEvent } from 'dsh-invest-executor';
+import {
+  createExecutorWorker, type ExecutorAccount, type Executor, type PendingExecutorEvent, type SubscriptionPort,
+} from 'dsh-invest-executor';
 import type { ClockSchedule, ClockTimers } from 'dsh-invest-executor-clock';
 import type { InboundBar } from 'dsh-invest-executor-loop';
 import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
@@ -158,6 +160,7 @@ async function rig(options: {
       append: (event: PendingExecutorEvent) => Promise<void>;
     }): Promise<number>;
   };
+  subscriptions?: (executorSessionId: string) => SubscriptionPort;
 } = {}): Promise<Rig> {
   let persistence = options.persistence;
   if (persistence === undefined) {
@@ -185,6 +188,7 @@ async function rig(options: {
     ...(options.finalReconcile === undefined ? {} : { finalReconcile: options.finalReconcile }),
     ...(options.beforeArm === undefined ? {} : { beforeArm: options.beforeArm }),
     ...(options.injections === undefined ? {} : { injections: options.injections }),
+    ...(options.subscriptions === undefined ? {} : { subscriptions: options.subscriptions }),
     ...(options.onTriggerFired === undefined ? {} : { onTriggerFired: options.onTriggerFired }),
   });
   hosts.push(host);
@@ -740,6 +744,52 @@ test('recovers pending injections and open orders after attaching a running sess
 
   expect(recoveredInjections).toBe(1);
   expect(recoveredOrders).toEqual([['c1']]);
+});
+
+test('reopens the agent subscriptions recorded in the log when a running session is restored', async () => {
+  const first = await rig();
+  await first.host.create(header('exs_subs'), 'human:lxy');
+  await first.host.close('exs_subs');
+
+  const writer = await first.persistence.open('exs_subs');
+  const events = await first.persistence.read('exs_subs');
+  const base = events.at(-1)?.seq ?? 0;
+  const call = (id: string, name: string, args: Record<string, unknown>) => ({
+    v: 2 as const, seq: 0, at: NOW, type: 'action/call' as const,
+    data: { actionId: id, name, actor: 'agent' as const, agentSessionId: 'agent-1', args },
+  });
+  const calls = [
+    call('a1', 'subscribe', { kind: 'bars', key: { symbol: 'BTCUSDT' } }),
+    call('a2', 'subscribe', { kind: 'ticker', key: { symbol: 'BTCUSDT' } }),
+    call('a3', 'unsubscribe', { subscriptionId: 'sub_8' }),
+  ];
+  const rows = [
+    calls[0]!,
+    { v: 2 as const, seq: 0, at: NOW, type: 'action/result' as const, data: { actionId: 'a1', status: 'accepted', data: { subscriptionId: 'sub_7' } } },
+    calls[1]!,
+    { v: 2 as const, seq: 0, at: NOW, type: 'action/result' as const, data: { actionId: 'a2', status: 'accepted', data: { subscriptionId: 'sub_8' } } },
+    calls[2]!,
+  ].map((row, index) => ({ ...row, seq: base + index + 1 }));
+  await writer.append(rows);
+  await writer.close();
+
+  const opened: Array<{ agentSessionId: string; kind: string; key: unknown; subscriptionId?: string }> = [];
+  const second = await rig({
+    persistence: first.persistence,
+    subscriptions: () => ({
+      async open(input) {
+        opened.push(input);
+        return { subscriptionId: input.subscriptionId ?? 'sub_new' };
+      },
+      async close() { return false; },
+    }),
+  });
+  await second.host.open('exs_subs');
+
+  // 只重开还开着的订阅，并沿用日志里的 id；退订过的那条不回来。
+  expect(opened).toEqual([
+    { agentSessionId: 'agent-1', kind: 'bars', key: { symbol: 'BTCUSDT' }, subscriptionId: 'sub_7' },
+  ]);
 });
 
 test('exposes trigger actions and persists define/arm through the session log', async () => {
