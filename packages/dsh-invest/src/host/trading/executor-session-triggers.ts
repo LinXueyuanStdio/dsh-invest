@@ -102,7 +102,8 @@ export function foldTriggers(events: readonly ExecutorEvent[]): Map<string, Trig
     } else if (event.type === 'trigger/rebased') {
       states.set(triggerId, { ...current, generation: current.generation + 1 });
     } else if (event.type === 'trigger/closed') {
-      states.set(triggerId, { ...current, closed: true, armed: false });
+      // closed 是「这一次 fired 的终局」，不是触发器终态；armed 保持不变。
+      continue;
     } else if (event.type === 'trigger/fired') {
       const fireId = text(data['fireId']);
       const occurrenceKey = text(data['occurrenceKey']);
@@ -225,4 +226,40 @@ export function createTriggerActions(port: TriggerPort): OwnAction[] {
 /** 写事件用的最小形状；port 实现由宿主提供（它才知道 handle 与 append）。 */
 export function triggerDefined(triggerId: string, definition: TriggerDefinition): PendingExecutorEvent {
   return { v: 2, type: 'trigger/defined', data: { triggerId, definition } };
+}
+
+export type TriggerOutcome = 'injected' | 'held' | 'no-agent' | 'expired';
+
+export interface TriggerFireResult {
+  readonly fired: boolean;
+  readonly fireId?: string;
+  readonly outcome?: TriggerOutcome;
+  readonly reason?: string;
+}
+
+export type FireDecision =
+  | { readonly kind: 'rejected'; readonly reason: string }
+  | { readonly kind: 'suppressed'; readonly reason: string }
+  | { readonly kind: 'duplicate'; readonly fireId: string }
+  | { readonly kind: 'fired'; readonly fire: TriggerFire };
+
+/**
+ * 一次 fire 的准入：未定义/未 armed/冷却/预算/重复都给出明确理由，
+ * 只有 `fired` 才允许写 `trigger/fired`。
+ */
+export function decideFire(
+  state: TriggerState | undefined,
+  input: { readonly triggerId: string; readonly occurrenceKey: string; readonly at: number },
+): FireDecision {
+  if (state === undefined || state.definition === undefined) {
+    return { kind: 'rejected', reason: 'unknown-trigger' };
+  }
+  const suppressed = suppressionOf(state, input.at);
+  if (suppressed !== undefined) return { kind: 'suppressed', reason: suppressed };
+  const fireId = fireIdOf(input.triggerId, input.occurrenceKey, state.generation);
+  if (state.fired.some((fire) => fire.fireId === fireId)) return { kind: 'duplicate', fireId };
+  return {
+    kind: 'fired',
+    fire: { triggerId: input.triggerId, fireId, occurrenceKey: input.occurrenceKey, at: input.at, generation: state.generation },
+  };
 }
