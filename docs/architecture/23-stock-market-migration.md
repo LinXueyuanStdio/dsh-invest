@@ -37,16 +37,17 @@
 | 实时行情快照（4 指数、7 全球、个股批量） | `dataset`（或 `quotes` 面） | `tencent:index-quotes`、`sina:global`、`eastmoney:quotes` | 前两者已接（行情页 + 首页「全球机会」卡）；东财 `quotes` 未接 |
 | 两市成交额、涨跌家数、排行、热点、分时 | `dataset` | `tencent:turnover`、`eastmoney:breadth/movers/hotspots`、`eastmoney:trends` | 均已接；`tencent:turnover` 已改成逐日趋势（见 §10 Batch 2 Task 6） |
 | 财经资讯（要闻/快讯） | `dataset` | `eastmoney:headlines` / `eastmoney:flash` | 未接 |
-| 个股新闻 / F10 / 盘口 | `detail` 的 `news` / `profile` / `depth` | 东财 + 腾讯已有 | 已接 |
+| 个股新闻 / F10 | `detail` 的 `news` / `profile` | 东财 + 腾讯已有 | 已接 |
+| 盘口 | market 的 `orderbook`（header 报价走 `ticker`） | 腾讯/东财轮询；币/港美推送 | 已接 |
 | 公告 | `detail.announcements` | 巨潮 `dsh-invest-provider-cninfo` | 已接 |
 | 研报 / 财务 / 股东 / 估值 / 事件 / 资金流 | `dataset`（`detail` 只有 4 个 section） | 东财 `f10` / `events` / `research` / `money-flow` | 未接 |
 | 9 个 agent 工具 | `ctx.investActions` | `stock.*` 动作 | 未接 |
 | 右侧栏 | 客户端插件 | 右侧栏 tab 或 `ctx.invest.nav` 一级页面 | 未接 |
 | 会话级工具开关 | — | **不迁**（本仓库没有按会话过滤动作的面） | — |
 
-`detail` 的 section 闭集是 `news | announcements | profile | depth`
+`detail` 的 section 闭集是 `news | announcements | profile`
 （[`shared/detail.ts`](../../packages/dsh-invest/src/shared/detail.ts)），而且**同一 section
-多个 provider 是回退链，不是合并**。所以研报/财务/事件不要往 `profile` 里硬塞；
+多个 provider 是回退链，不是合并**。盘口不在 detail 里，走 market 的 `orderbook`。所以研报/财务/事件不要往 `profile` 里硬塞；
 要么进 `dataset`，要么先扩 section（后者要改契约、宿主、面板与测试）。
 
 ---
@@ -102,7 +103,7 @@
 | `tencent:trends` | 4 个指数的分时；没有分时面，用 dataset |
 | `tencent:quotes` | 个股批量报价（可选，先看 `eastmoney:quotes`） |
 
-`catalog` / `history` / `lake` / `depth` 不动。
+`catalog` / `history` / `lake` 不动；盘口已改走 market 的 `orderbook`。
 
 ### 3.4 暂缓：`dsh-invest-provider-tonghuashun`
 
@@ -112,8 +113,9 @@
 ### 3.5 不新建
 
 - **公告**：`cninfo` 已占 `detail.announcements`，不要再拿东财公告挤同一 section。
-- **个股新闻 / F10 / 盘口**：东财 `detail` 已有；`stock_fundamentals.profile`
+- **个股新闻 / F10**：东财 `detail` 已有；`stock_fundamentals.profile`
   与 `stock_news.stock_news` 迁移时直接复用 `detail.read`，不要重复造。
+- **盘口**：走 market 的 `orderbook`；不要再给 `detail` 加 depth section。
 - **自选 / 首页**：已有 `dsh-invest-watchlist` / `dsh-invest-home`。
 
 ---

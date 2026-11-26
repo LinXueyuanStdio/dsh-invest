@@ -31,10 +31,24 @@ export interface InstrumentDetailTarget {
   readonly code?: string;
 }
 
-/** 主表已经拿到的价格：首屏不必等 depth。不是身份，depth 到了就让位。 */
+/** 主表已经拿到的价格：首屏不必等 ticker。不是身份，ticker 到了就让位。 */
 export interface QuoteHint {
   readonly price?: number;
   readonly changePct?: number;
+}
+
+/** header 的报价投影；来自单标的的 `ticker`，source 不可用时退回 quoteHint。 */
+export interface DetailQuote {
+  readonly price?: number;
+  readonly changePct?: number;
+  readonly change?: number;
+  readonly prevClose?: number;
+  readonly open?: number;
+  readonly high?: number;
+  readonly low?: number;
+  readonly volume?: number;
+  readonly amount?: number;
+  readonly asOf?: number;
 }
 
 /** 打开全局实例的入参。`{}` 表示恢复最后一只标的。 */
@@ -141,7 +155,7 @@ export interface InstrumentDetailController {
   getSnapshot(): InstrumentDetailSnapshot;
   subscribe(listener: () => void): () => void;
   setTarget(target: InstrumentDetailTarget, symbols?: readonly InstrumentDetailTarget[]): void;
-  /** 主表已经拿到的价格；depth 到了就让位。 */
+  /** 主表已经拿到的价格；ticker 到了就让位。 */
   setQuoteHint(hint: QuoteHint | undefined): void;
   /** 未知 tab 返回 false，不改变状态。 */
   setTab(tabId: string): boolean;
@@ -211,6 +225,8 @@ export interface DetailContext {
   readonly target: InstrumentDetailTarget;
   readonly symbols: readonly InstrumentDetailTarget[];
   readonly quoteHint?: QuoteHint;
+  /** 当前报价（ticker 投影）；未就绪时缺席，界面退回 quoteHint。 */
+  readonly quote?: DetailQuote;
   readonly chrome: { readonly back: boolean; readonly search: boolean; readonly pager: boolean };
   readonly colors: { readonly up?: string; readonly down?: string };
   readonly template: string;

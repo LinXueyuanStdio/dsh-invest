@@ -1,5 +1,5 @@
 /**
- * 标的详情四段内容的纯渲染器：资讯 / 公告 / 简况 / 盘口。
+ * 标的详情三段内容的纯渲染器：资讯 / 公告 / 简况。
  *
  * 与壳无关：只认 `DetailSectionState` 与回调。旧的 Vela 面板与新的详情实例
  * 共用这一份，避免两套 loading/error/empty 文案漂移。
@@ -23,7 +23,6 @@ import {
 } from './detail-format.ts';
 import {
   copy,
-  depthOf,
   newsOf,
   profileOf,
   type DetailSectionState,
@@ -511,97 +510,6 @@ function ProfileDocumentView(props: {
     }, copy(locale, '重试', 'Retry')))));
 }
 
-/** 一档。 */
-function DepthRow(props: {
-  readonly side: 'ask' | 'bid';
-  readonly level: number;
-  readonly price?: number;
-  readonly volume?: number;
-  readonly maxVolume: number;
-  readonly tone: string;
-}): ReactNode {
-  const { side, level, price, volume, maxVolume, tone } = props;
-  const width = volume !== undefined && maxVolume > 0 ? Math.min(100, (volume / maxVolume) * 100) : 0;
-  return createElement('div', {
-    className: 'dsh-invest-detail-depth-row',
-    'data-testid': `stock-detail-${side}-${level}`,
-    'data-side': side,
-  },
-  createElement('span', { className: 'dsh-invest-detail-depth-label' }, `${side === 'ask' ? '卖' : '买'}${level}`),
-  createElement('span', { className: 'dsh-invest-detail-depth-price', style: { color: tone } }, price === undefined ? '—' : formatPrice(price)),
-  createElement('span', { className: 'dsh-invest-detail-depth-volume' }, volume === undefined ? '—' : formatVolume(volume)),
-  createElement('span', { className: 'dsh-invest-detail-depth-bar', style: { width: `${width}%` } }));
-}
-
-/** 盘口。 */
-function DepthBody(props: {
-  readonly state: DetailSectionState;
-  readonly locale: 'zh' | 'en';
-  readonly onRetry: () => void;
-}): ReactNode {
-  const { state, locale, onRetry } = props;
-  if (state.status === 'loading') {
-    return createElement('div', { className: 'dsh-invest-detail-state', 'data-testid': 'stock-detail-loading' },
-      copy(locale, '正在读取盘口…', 'Loading depth…'));
-  }
-  if (state.status === 'empty') {
-    return createElement('div', { className: 'dsh-invest-detail-state', 'data-testid': 'stock-detail-empty' },
-      state.message ?? copy(locale, '暂无盘口数据。', 'No depth yet.'));
-  }
-  if (state.status === 'error') return ErrorBody({ state, locale, onRetry });
-  const snapshot = depthOf(state);
-  if (snapshot === undefined) return null;
-  const maxVolume = Math.max(0, ...snapshot.bids.map((one) => one.volume), ...snapshot.asks.map((one) => one.volume));
-  const up = snapshot.last !== undefined && snapshot.prevClose !== undefined && snapshot.last >= snapshot.prevClose;
-  const tone = up ? 'var(--dsh-detail-up)' : 'var(--dsh-detail-down)';
-  const asks = Array.from({ length: Math.max(5, snapshot.asks.length) }, (_, index) => snapshot.asks[index]);
-  const bids = Array.from({ length: Math.max(5, snapshot.bids.length) }, (_, index) => snapshot.bids[index]);
-  return createElement('div', { className: 'dsh-invest-detail-depth', 'data-testid': 'stock-detail-depth' },
-    createElement('div', { className: 'dsh-invest-detail-stats' },
-      ...[
-        ['最新', formatPrice(snapshot.last), tone],
-        ['涨跌', formatPercent(snapshot.changePct), tone],
-        ['今开', formatPrice(snapshot.open), undefined],
-        ['昨收', formatPrice(snapshot.prevClose), undefined],
-        ['最高', formatPrice(snapshot.high), undefined],
-        ['最低', formatPrice(snapshot.low), undefined],
-        ['成交量', formatVolume(snapshot.volume), undefined],
-        ['成交额', formatAmount(snapshot.turnover), undefined],
-        ['换手率', formatPercent(snapshot.turnoverRate), undefined],
-      ].map(([label, value, color]) => createElement('div', { className: 'dsh-invest-detail-stat', key: label },
-        createElement('span', { className: 'dsh-invest-detail-stat-label' }, label),
-        createElement('span', {
-          className: 'dsh-invest-detail-stat-value',
-          ...(label === '最新' ? { 'data-testid': 'stock-detail-last', style: { color } } : {}),
-          ...(label === '涨跌' ? { 'data-testid': 'stock-detail-change', style: { color } } : {}),
-        }, value)))),
-    createElement('div', { className: 'dsh-invest-detail-ladder' },
-      ...asks.slice().reverse().map((level, index) => DepthRow({
-        side: 'ask',
-        level: asks.length - index,
-        price: level?.price,
-        volume: level?.volume,
-        maxVolume,
-        tone,
-      })),
-      createElement('div', { className: 'dsh-invest-detail-depth-mid', 'data-testid': 'stock-detail-depth-mid' },
-        createElement('span', null, snapshot.last === undefined ? '—' : formatPrice(snapshot.last)),
-        createElement('span', { 'data-testid': 'stock-detail-depth-time' },
-          formatDateTime(state.asOf, snapshot.timezone))),
-      ...bids.map((level, index) => DepthRow({
-        side: 'bid',
-        level: index + 1,
-        price: level?.price,
-        volume: level?.volume,
-        maxVolume,
-        tone,
-      }))),
-    snapshot.stale === true
-      ? createElement('div', { className: 'dsh-invest-detail-stale', 'data-testid': 'stock-detail-stale' },
-        snapshot.note ?? copy(locale, '非实时行情。', 'Not a live quote.'))
-      : null);
-}
-
 /** 内容区。 */
 export function DetailSectionBody(props: {
   readonly tab: DetailSection;
@@ -613,5 +521,5 @@ export function DetailSectionBody(props: {
   // 公告与资讯同形状（`NewsFeed`），共用同一个渲染器；只有 section 不同。
   if (props.tab === 'news' || props.tab === 'announcements') return NewsBody(props);
   if (props.tab === 'profile') return ProfileBody(props);
-  return DepthBody(props);
+  return null;
 }

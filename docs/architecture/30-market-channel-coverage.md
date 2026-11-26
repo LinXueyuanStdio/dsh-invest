@@ -1,0 +1,144 @@
+# 30 · Provider 行情通道覆盖
+
+> 2026-11-26。只记「哪些 provider 的上游有实时行情、我们接到哪一步」。
+> 契约见 [`shared/invest/stream.ts`](../../packages/dsh-invest/src/shared/invest/stream.ts)；
+
+## 1. 状态表
+
+`✅` 已接入并有单测；`⚠️` 上游有实时接口但本版未接（写明原因）；`—` 上游没有可用的实时行情接口。
+
+| provider / venue | bars | ticker | trades | orderbook | mark/funding/liq/bids | private | 上游 |
+|---|---|---|---|---|---|---|---|
+| `binance`（spot/linear/inverse） | ✅ | ✅ | ✅ | ✅ | ✅（仅期货/币本位） | ✅（仅永续） | Binance WS |
+| `binance-testnet` | ✅ | ✅ | ✅ | ✅ | — | — | Binance testnet WS |
+| `ccxt.*` | ✅* | ✅* | ✅* | ✅* | ✅* | ✅* | ccxt Pro `watch*` |
+| `polymarket` | — | — | ✅ | ✅ | — | — | CLOB market WS |
+| `sina.futures` | — | ✅ | — | — | — | — | `wss://w.sinajs.cn/wskt` |
+| `longbridge` | — | ✅ | ✅ | ✅ | — | ✅（orders/myTrades 推送，余额/持仓 30s 快照） | Longbridge OpenAPI SDK（QuoteContext/TradeContext） |
+| `tencent-finance` | — | ✅（轮询 5s） | — | ✅（轮询 3s） | — | — | 只有 HTTP（`qt.gtimg.cn`） |
+| `eastmoney` | — | ✅（轮询 5s） | — | ✅（轮询 3s，只 ETF） | — | — | 只有 HTTP（`push2`） |
+| `infoway` | — | — | — | ✅（轮询 3s） | — | — | 只有 HTTP；免费档 1 次/秒 |
+| `fmp` | — | — | — | — | — | — | EOD REST |
+| `coingecko` | — | — | — | — | — | — | REST |
+| `cninfo` / `coindesk` / `theblock` | — | — | — | — | — | — | 内容/RSS |
+| `sina`（`sina:global` 等 dataset） | — | — | — | — | — | — | 只有 dataset，不是 venue |
+| `sse` / `szse` / `cnindex` / `tushare` / `lixinger` / `ths` / `viben` | — | — | — | — | — | — | 无实时行情接口；只有 history/dataset |
+
+`*` 只在 ccxt 发现的 `hasWatch*` 为真时声明；没有该能力的交易所不会假装有推送。
+
+「轮询」指 provider 的 `stream` 切面里按固定间隔读一次 HTTP 快照，连接/宽限/重连仍归
+Hub：对使用方它和推送是同一个 `ticker` / `orderbook` 通道。
+
+## 2. 已接入的细节
+
+### 2.1 Binance
+
+`connectBinanceMarketStream` 把合并流按 channel 拼成
+`wss://<origin>/stream?streams=...`：
+
+- `bars`：`<symbol>@kline_<interval>`；
+- `ticker`：`<symbol>@ticker`；
+- `trades`：`<symbol>@aggTrade`；
+- `orderbook`：`<symbol>@depth{5|10|20}@1000ms`；
+- `markPrice` / `fundingRate`：共用 `<symbol>@markPrice@1s`；
+- `liquidations`：`!forceOrder@arr`（全市场）或 `<symbol>@forceOrder`；
+- `bidsAsks`：`<symbol>@bookTicker`。
+
+`markPrice/fundingRate/liquidations` 只对 USDⓈ-M / COIN-M 声明，并写进
+`StreamCaps.channelMarkets`；spot 在 Hub 订阅入口就得到 `not-covered`，不会把同一条
+slot 上支持的通道一起拖垮。私有 user data stream 仍只服务执行器，没有变成
+`balance/orders/positions/myTrades`。
+
+### 2.2 CCXT
+
+`channelsOf` 增加 `hasWatchOrderBook`，`proStream.connect` 增加
+`watchOrderBook` 分支；`DepthSnapshot` 由 `bids/asks` 的 `[price, amount]` 折成，
+按 `spec.depth` 截断。其余公开/私有通道沿用既有 `watch*`。
+
+### 2.3 Polymarket
+
+CLOB 公共 WS：`wss://ws-subscriptions-clob.polymarket.com/ws/market`。按 token id
+订阅 `{type:'market', assets_ids:[...]}`；`book` 是快照、`price_change` 是增量、
+`last_trade_price` 是成交。每 10s 发 `PING`。`ticker` 没有稳定上游，未声明。
+
+### 2.4 Binance 私有流
+
+只接 USDⓈ-M / COIN-M 永续：
+
+- `POST /fapi/v1/listenKey`（或 `/dapi/v1/listenKey`）→ `wss://fstream|dstream/ws/<key>`；
+- `ACCOUNT_UPDATE` → `balance` / `positions`；
+- `ORDER_TRADE_UPDATE` → `orders` / `myTrades`；
+- 每 25 分钟续期；`credentialRef` 解析为凭据存储的 id，读不到就 `forbidden`；
+- 现货 user data stream 不在本版（会 warn 后忽略），不假装支持。
+
+### 2.5 Longbridge
+
+通过官方 `longbridge` SDK 的 `QuoteContext`：
+
+- `setOnQuote` → `ticker`；
+- `setOnDepth` → `orderbook`；
+- `setOnTrades` → `trades`；
+- `subscribe(symbols, [SubType.Quote|Depth|Trade])` / `unsubscribe` 跟着 spec 增删；
+- SDK 自己维护 binary WS 与重连；`createLongbridgeQuoteContext` 从
+  `CredentialSeam` / 环境变量读 `LONGBRIDGE_APP_KEY` / `APP_SECRET` / `ACCESS_TOKEN`。
+- 私有 `TradeContext`（`TopicType.Private`）已接 `orders` / `myTrades`：订单变化
+  按 `executedQuantity` 增量发成交。
+- `balance` / `positions` 没有推送接口：`accountBalance()` / `stockPositions()` 在
+  建连时各发一次快照，之后 30s 刷新；这是快照节奏，不是逐笔推送。
+
+### 2.6 A 股：腾讯与东财的 ticker
+
+两家都只有 HTTP 快照，`ticker` 与 `orderbook` 从同一份快照（或同一张报价表）里取，
+不是两条上游：
+
+- **腾讯**：`ticker` 与 `orderbook` 是**两条独立的连接**（`tencent#ticker#<symbol>` /
+  `tencent#orderbook#<symbol>`），各自轮询、各自退订 —— 盘口那条要拿名称与五档、还会
+  回退，ticker 只读报价，一条出问题不连累另一条。ticker 5s、盘口 3s；行情时间不再
+  前进（休市/午休/停牌）时降到 60s。上游的简版接口 `q=s_<code>` 只有价/涨跌/量/额，
+  没有开高低与昨收，所以 ticker 用全量 `q=`（只解析报价字段）。覆盖 0/3/6 开头的
+  A 股，场内基金（5/1 开头）仍不给。
+- **东财**：ticker 与 orderbook **分开 connKey**（`#ticker#` / `#orderbook#`）。盘口
+  只认场内 ETF（五档），个股是 `not-covered`；共用一个连接会让一条盘口订阅把 ticker
+  一起拖垮。ticker 读 `push2/stock/get` 的报价字段，个股与 ETF 都给。两家都靠
+  `fltt=2&invt=2` 让上游直出小数价 —— 不带的话上游按 `f59` 给整数（茅台 `f43=146900`）。
+  2026-11-26 盘后实测：该端点**不回** `f11..f40`（只回价/量/额），所以东财盘口在盘后
+  没有档位；ticker 只依赖价/量/额，不受影响。
+
+`StreamTicker` 因此有 `open/high/low/prevClose` 四个可选字段：加密是 24 小时窗口，
+股票是当日。长桥的报价没有昨收，缺省。
+
+### 2.7 Sina 期货
+
+`wss://w.sinajs.cn/wskt?list=nf_AU0` / `hf_GC`。只接入 `ticker`：内盘商品、中金所
+股指、外盘三套列序分别解析；没有可靠的盘口列，所以不声明 `orderbook`。
+
+## 3. `orderbook`、`ticker` 与 detail
+
+`orderbook` 与 `ticker` 都只来自 provider 的 `StreamFacet`；没有对应通道的 venue 返回
+`not-covered`。详情页的盘口 tab 只订 `orderbook`（激活时），header 的报价只订
+`ticker`；`detail` 只剩 `news` / `announcements` / `profile`，depth section 已删除。
+
+
+## 4. 仍未接的实时接口
+
+| 上游 | 阻塞 |
+|---|---|
+| Infoway 的 ticker | 上游只有逐标的的 `batch_trade`/`batch_depth`，没有横截面报价；免费档 1 次/秒，按标的轮询会把额度吃光，所以不声明 ticker |
+| Infoway 的推送 | 上游 WS 没有公开协议/当前代码没有驱动 |
+| Polymarket 的 ticker | CLOB 没有稳定的单标的「最新价」推送（`last_trade_price` 是逐笔），不用逐笔伪造 |
+| 腾讯 / 东财的 `trades` | 公开接口没有逐笔序列 |
+
+## 5. 验证
+
+```bash
+pnpm --filter dsh-invest-provider-binance exec vitest run tests/market-stream.spec.ts tests/private-stream.spec.ts
+pnpm --filter dsh-invest-provider-ccxt exec vitest run tests/stream-pro.spec.ts tests/manifest.spec.ts
+pnpm --filter dsh-invest-provider-polymarket exec vitest run tests/stream.spec.ts
+pnpm --filter dsh-invest-provider-sina exec vitest run tests/stream.spec.ts
+pnpm --filter dsh-invest-provider-longbridge exec vitest run tests/stream.spec.ts tests/private-stream.spec.ts
+pnpm --filter dsh-invest-provider-tencent-finance exec vitest run tests/orderbook-stream.spec.ts
+pnpm --filter dsh-invest-provider-eastmoney exec vitest run tests/orderbook-stream.spec.ts tests/detail.spec.ts
+```
+
+`orderbook` 的核心侧回归：`tests/host/mux/kinds/market.spec.ts`、
+`tests/host/invest/hub/orderbook.spec.ts`。

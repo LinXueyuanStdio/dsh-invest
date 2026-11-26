@@ -16,8 +16,8 @@ export function createTestDetails(): TestDetailsCatalog {
   const infos = (): DetailProviderInfo[] => [...entries.values()].map((provider) => ({
     id: provider.id,
     label: provider.label,
-    sections: DETAIL_SECTIONS.filter((section) => section !== 'depth'
-      && typeof (provider as Partial<Record<typeof section, unknown>>)[section] === 'function'),
+    sections: DETAIL_SECTIONS.filter((section) =>
+      typeof (provider as Partial<Record<typeof section, unknown>>)[section] === 'function'),
     priority: provider.priority ?? 100,
   }));
   return {

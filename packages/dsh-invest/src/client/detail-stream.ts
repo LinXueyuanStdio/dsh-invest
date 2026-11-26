@@ -1,8 +1,8 @@
 /**
  * 详情推送的客户端类型与 mux 端口。
  *
- * 首屏仍由 HTTP 读负责；后续快照只走 `/dsh-invest/mux` 的 `detail` kind。
- * 没有 mux 时返回一个永远断开的空实现，面板保留 HTTP 首屏，不再开第二条 socket。
+ * 首屏仍由 HTTP 读负责；后续快照走 `/dsh-invest/mux` 的 `detail-*` dataset（
+ * 旧宿主回退 `detail` kind）。没有 mux 时返回一个永远断开的空实现，面板保留 HTTP 首屏。
  *
  * @module dsh-invest/client/detail-stream
  */

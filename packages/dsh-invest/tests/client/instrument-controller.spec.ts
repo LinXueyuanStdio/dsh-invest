@@ -1,12 +1,11 @@
 /**
- * 无头 controller 的数据/可见性：summary depth + 当前 tab、隐藏退订、恢复重取。
+ * 无头 controller 的数据/可见性：当前 tab 的 section、隐藏退订、恢复重取。
  */
 
 import { describe, expect, test, vi } from 'vitest';
-import type { DepthSnapshot, DetailResponse, DetailSection, NewsFeed, ProfileDocument } from '../../src/shared/detail.ts';
+import type { DetailResponse, DetailSection, NewsFeed, ProfileDocument } from '../../src/shared/detail.ts';
 import type { DetailStream, DetailStreamQuery } from '../../src/client/detail-stream.ts';
 import type { DetailApi, DetailClientQuery } from '../../src/client/detail-api.ts';
-import type { MarketApi } from '../../src/shared/chart-contributions/types.ts';
 import { createInstrumentDetailController } from '../../src/client/instrument/controller.ts';
 import { createSlotRegistry, createTemplateRegistry } from '../../src/client/instrument/registry.ts';
 import { createDetailPersistence } from '../../src/client/instrument/persistence.ts';
@@ -23,16 +22,11 @@ function ok<T>(section: DetailSection, data: T): DetailResponse<T> {
   };
 }
 
-function depthData(price = 100): DepthSnapshot {
-  return { last: price, changePct: 1.5, bids: [], asks: [] };
-}
-
 function fakeApi() {
-  const depth = vi.fn<DetailApi['depth']>(async () => ok('depth', depthData()));
   const news = vi.fn<DetailApi['news']>(async () => ok('news', { items: [] } satisfies NewsFeed));
   const announcements = vi.fn<DetailApi['announcements']>(async () => ok('announcements', { items: [] } satisfies NewsFeed));
   const profile = vi.fn<DetailApi['profile']>(async () => ok('profile', { title: 'T', sections: [] } satisfies ProfileDocument));
-  return { api: { depth, news, announcements, profile } satisfies DetailApi, depth, news, announcements, profile };
+  return { api: { news, announcements, profile } satisfies DetailApi, news, announcements, profile };
 }
 
 function fakeStream() {
@@ -73,7 +67,6 @@ interface SetupOptions {
   readonly onBack?: () => void;
   readonly onSearch?: () => void;
   readonly onSelect?: (target: InstrumentDetailTarget) => void;
-  readonly market?: MarketApi;
 }
 
 function setup(options: SetupOptions = {}) {
@@ -107,7 +100,6 @@ function setup(options: SetupOptions = {}) {
     templates,
     slots,
     now,
-    ...(options.market === undefined ? {} : { market: options.market }),
     ...(options.persistence === undefined ? {} : { persistence: options.persistence }),
     ...(options.persistKey === undefined ? {} : { persistKey: options.persistKey }),
     ...(options.onBack === undefined ? {} : { onBack: options.onBack }),
@@ -135,30 +127,20 @@ async function settle(): Promise<void> {
 }
 
 describe('InstrumentDetailController: data + visibility', () => {
-  test('setTarget + setVisible 取一次 summary depth，不取 news', async () => {
-    const { controller, api } = setup();
-    controller.setTarget({ instrumentId: 'binance:BTCUSDT' });
-    controller.setVisible(true);
-    await settle();
-    expect(api.depth).toHaveBeenCalledTimes(1);
-    expect(api.news).not.toHaveBeenCalled();
-    const snapshot = controller.getSnapshot();
-    expect(snapshot.template).toMatchObject({ id: 'default', status: 'ready' });
-    expect(snapshot.sections.depth.status).toBe('ready');
-    expect(snapshot.tab).toBe('core:depth');
-  });
-
-  test('setTab 到 core:news 才取 news；summary depth 的订阅仍在', async () => {
+  test('setTarget + setVisible 只订当前 tab；盘口 tab 不产生 section 请求', async () => {
     const { controller, api, stream } = setup();
     controller.setTarget({ instrumentId: 'binance:BTCUSDT' });
     controller.setVisible(true);
     await settle();
-    controller.setTab('core:news');
-    await settle();
-    expect(api.news).toHaveBeenCalledTimes(1);
-    const sections = stream.subscribe.mock.calls.map(([query]) => (query as DetailStreamQuery).section);
-    expect(new Set(sections)).toEqual(new Set(['depth', 'news']));
-    expect(controller.getSnapshot().tab).toBe('core:news');
+    expect(api.news).not.toHaveBeenCalled();
+    expect(api.announcements).not.toHaveBeenCalled();
+    expect(api.profile).not.toHaveBeenCalled();
+    expect(stream.subscribe).not.toHaveBeenCalled();
+    const snapshot = controller.getSnapshot();
+    expect(snapshot.template).toMatchObject({ id: 'default', status: 'ready' });
+    expect(snapshot.tab).toBe('core:depth');
+    expect(Object.keys(snapshot.sections).sort()).toEqual(['announcements', 'news', 'profile']);
+    expect(stream.active.size).toBe(0);
   });
 
   test('流帧更新第一页时保留已加载的更多资讯', async () => {
@@ -197,127 +179,31 @@ describe('InstrumentDetailController: data + visibility', () => {
     expect(controller.getSnapshot().sections.news.nextCursor).toBeUndefined();
   });
 
-  test('depth 返回 marketClosed 后不再轮询 summary depth', async () => {
+  test('切到 news 才订阅 news；切回盘口退订 news', async () => {
     const { controller, api, stream } = setup();
-    api.depth.mockImplementation((async () => ok('depth', { ...depthData(), marketClosed: true })) as DetailApi['depth']);
     controller.setTarget({ instrumentId: 'binance:BTCUSDT' });
     controller.setVisible(true);
     await settle();
-    expect(api.depth).toHaveBeenCalledTimes(1);
-    expect(stream.active.has('depth')).toBe(false);
-    expect(controller.getSnapshot().sections.depth.status).toBe('ready');
-
-    controller.setVisible(false);
-    controller.setVisible(true);
+    controller.setTab('core:news');
     await settle();
-    expect(api.depth).toHaveBeenCalledTimes(1);
-  });
-
-  test('有 mux 盘口端口时 depth 走 market，不再调 detail API', async () => {
-    let emit: ((book: DepthSnapshot) => void) | undefined;
-    const off = vi.fn();
-    const book = vi.fn(((_query, onBook: (book: DepthSnapshot) => void) => {
-      emit = onBook;
-      return off;
-    }) as NonNullable<MarketApi['book']>);
-    const market: MarketApi = {
-      bars: async () => [],
-      symbols: async () => [],
-      symbolInfo: async () => undefined,
-      capabilities: async () => ({ enumerate: false, stream: true, symbolInfo: false }),
-      subscribe: () => () => undefined,
-      book,
-    };
-    const { controller, api } = setup({ market });
-    controller.setTarget({ instrumentId: 'binance:BTCUSDT' });
-    controller.setVisible(true);
+    expect(api.news).toHaveBeenCalledTimes(1);
+    expect([...stream.active.keys()]).toEqual(['news']);
+    controller.setTab('core:depth');
     await settle();
-    expect(book).toHaveBeenCalledTimes(1);
-    expect(api.depth).not.toHaveBeenCalled();
-
-    emit?.({ last: 123, bids: [], asks: [], asOf: 42 });
-    await settle();
-    expect(controller.getSnapshot().sections.depth).toMatchObject({
-      status: 'ready',
-      data: { last: 123 },
-    });
-  });
-
-  test('market orderbook 明确 not-covered 时回退 detail depth，且不反复重试', async () => {
-    let fail: ((code: string, message: string) => void) | undefined;
-    const off = vi.fn();
-    const book = vi.fn(((_query, _onBook: unknown, onError: (code: string, message: string) => void) => {
-      fail = onError;
-      return off;
-    }) as NonNullable<MarketApi['book']>);
-    const market: MarketApi = {
-      bars: async () => [],
-      symbols: async () => [],
-      symbolInfo: async () => undefined,
-      capabilities: async () => ({ enumerate: false, stream: true, symbolInfo: false }),
-      subscribe: () => () => undefined,
-      book,
-    };
-    const { controller, api, stream } = setup({ market });
-    controller.setTarget({ instrumentId: 'eastmoney.sh.stock:600519' });
-    controller.setVisible(true);
-    await settle();
-    expect(book).toHaveBeenCalledTimes(1);
-    expect(api.depth).not.toHaveBeenCalled();
-
-    fail?.('not-covered', '没有盘口源');
-    await settle();
-    expect(off).toHaveBeenCalledTimes(1);
-    expect(api.depth).toHaveBeenCalledTimes(1);
-    expect(stream.active.has('depth')).toBe(false);
-    expect(controller.getSnapshot().sections.depth.status).toBe('ready');
-
-    controller.setVisible(false);
-    controller.setVisible(true);
-    await settle();
-    expect(book).toHaveBeenCalledTimes(1);
-    expect(api.depth).toHaveBeenCalledTimes(1);
-  });
-
-  test('market 盘口休市后关闭 orderbook，不再重订阅', async () => {
-    let emit: ((book: DepthSnapshot) => void) | undefined;
-    const off = vi.fn();
-    const book = vi.fn(((_query, onBook: (book: DepthSnapshot) => void) => {
-      emit = onBook;
-      return off;
-    }) as NonNullable<MarketApi['book']>);
-    const market: MarketApi = {
-      bars: async () => [],
-      symbols: async () => [],
-      symbolInfo: async () => undefined,
-      capabilities: async () => ({ enumerate: false, stream: true, symbolInfo: false }),
-      subscribe: () => () => undefined,
-      book,
-    };
-    const { controller, api } = setup({ market });
-    controller.setTarget({ instrumentId: 'binance:BTCUSDT' });
-    controller.setVisible(true);
-    await settle();
-    emit?.({ last: 123, bids: [], asks: [], marketClosed: true });
-    await settle();
-    expect(off).toHaveBeenCalledTimes(1);
-    expect(api.depth).not.toHaveBeenCalled();
-
-    controller.setVisible(false);
-    controller.setVisible(true);
-    await settle();
-    expect(book).toHaveBeenCalledTimes(1);
+    expect(stream.active.size).toBe(0);
   });
 
   test('隐藏：退订、暂停 chart、中止在飞请求', async () => {
     const { controller, api, stream, chart } = setup();
     let signal: AbortSignal | undefined;
-    api.depth.mockImplementation(((query: DetailClientQuery) => {
+    api.news.mockImplementation(((query: DetailClientQuery) => {
       signal = query.signal;
-      return new Promise<DetailResponse<DepthSnapshot>>(() => { /* 永不 resolve */ });
-    }) as DetailApi['depth']);
+      return new Promise<DetailResponse<NewsFeed>>(() => { /* 永不 resolve */ });
+    }) as DetailApi['news']);
     controller.setTarget({ instrumentId: 'binance:BTCUSDT' });
     controller.setVisible(true);
+    await settle();
+    controller.setTab('core:news');
     await settle();
     expect(stream.active.size).toBeGreaterThan(0);
     controller.setVisible(false);
@@ -326,37 +212,41 @@ describe('InstrumentDetailController: data + visibility', () => {
     expect(signal?.aborted).toBe(true);
   });
 
-  test('恢复：按 TTL 重取 depth、resize、setPaused(false)', async () => {
+  test('恢复：按 TTL 重取当前 section、resize、setPaused(false)', async () => {
     let nowMs = 1_000;
     const { controller, api, chart } = setup({ now: () => nowMs });
     controller.setTarget({ instrumentId: 'binance:BTCUSDT' });
     controller.setVisible(true);
     await settle();
-    expect(api.depth).toHaveBeenCalledTimes(1);
+    controller.setTab('core:news');
+    await settle();
+    expect(api.news).toHaveBeenCalledTimes(1);
     controller.setVisible(false);
-    nowMs += 5_000;
+    nowMs += 61_000;
     controller.setVisible(true);
     await settle();
-    expect(api.depth).toHaveBeenCalledTimes(2);
+    expect(api.news).toHaveBeenCalledTimes(2);
     expect(chart.resize).toHaveBeenCalled();
     expect(chart.setPaused).toHaveBeenLastCalledWith(false);
   });
 
-  test('换标的：清三段、旧请求中止、取新标的 depth', async () => {
+  test('换标的：清空 sections、旧请求中止、取新标的 section', async () => {
     const { controller, api } = setup();
     let firstSignal: AbortSignal | undefined;
-    api.depth.mockImplementationOnce(((query: DetailClientQuery) => {
+    api.news.mockImplementationOnce(((query: DetailClientQuery) => {
       firstSignal = query.signal;
-      return new Promise<DetailResponse<DepthSnapshot>>(() => { /* 永不 resolve */ });
-    }) as DetailApi['depth']);
+      return new Promise<DetailResponse<NewsFeed>>(() => { /* 永不 resolve */ });
+    }) as DetailApi['news']);
     controller.setTarget({ instrumentId: 'binance:BTCUSDT' });
     controller.setVisible(true);
+    await settle();
+    controller.setTab('core:news');
     await settle();
     controller.setTarget({ instrumentId: 'binance:ETHUSDT' });
     await settle();
     expect(firstSignal?.aborted).toBe(true);
-    expect(api.depth).toHaveBeenCalledTimes(2);
-    expect(api.depth.mock.calls[1]?.[0]).toMatchObject({ ticker: 'ETHUSDT' });
+    expect(api.news).toHaveBeenCalledTimes(2);
+    expect(api.news.mock.calls[1]?.[0]).toMatchObject({ ticker: 'ETHUSDT' });
     expect(controller.getSnapshot().target.instrumentId).toBe('binance:ETHUSDT');
   });
 

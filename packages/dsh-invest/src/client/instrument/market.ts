@@ -16,13 +16,31 @@ import { muxMarketPort } from '../mux/port.ts';
 import { marketIdentityOfKey } from '../chart/venue-market.ts';
 import { detailProviderOf, loadDetailBars } from '../detail-bars.ts';
 
-function marketOfTicker(ticker: string): { ticker: string; family?: MarketFamily; contract?: ContractSpec } {
+/**
+ * 拆 ticker 上的市场前缀（`linear-usdt:BTCUSDT`）。
+ *
+ * 只剥**认得的**市场键；`BTC/USDT:USDT` 这种结算段不是市场，原样保留。没有前缀时
+ * 用调用方给的 `market` 兜底（agent 的 detail.open 会带）。
+ */
+export function marketOfTicker(
+  ticker: string,
+  market?: string,
+): { ticker: string; family?: MarketFamily; contract?: ContractSpec } {
   const at = ticker.indexOf(':');
-  if (at <= 0) return { ticker };
-  const identity = marketIdentityOfKey(ticker.slice(0, at));
+  if (at > 0) {
+    const identity = marketIdentityOfKey(ticker.slice(0, at));
+    if (identity !== undefined) {
+      return {
+        ticker: ticker.slice(at + 1),
+        family: identity.family,
+        ...(identity.contract === undefined ? {} : { contract: identity.contract }),
+      };
+    }
+  }
+  const fallback = market === undefined ? undefined : marketIdentityOfKey(market);
   return {
-    ticker: ticker.slice(at + 1),
-    ...(identity === undefined ? {} : { family: identity.family, ...(identity.contract === undefined ? {} : { contract: identity.contract }) }),
+    ticker,
+    ...(fallback === undefined ? {} : { family: fallback.family, ...(fallback.contract === undefined ? {} : { contract: fallback.contract }) }),
   };
 }
 
@@ -54,7 +72,6 @@ export function createDetailMarketApi(): MarketApi {
       return { enumerate: false, stream: true, symbolInfo: false };
     },
     book(query, onBook, onError) {
-      // 没有 mux 端口时不接管：调用方退回 detail depth，旧宿主仍可用。
       if (muxMarketPort() === undefined) return undefined;
       const market = marketOfTicker(query.ticker);
       return sharedMarketStream().subscribeBook({

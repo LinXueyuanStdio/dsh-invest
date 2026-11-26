@@ -24,6 +24,7 @@ import type {
   ProfileDocument,
   ProfileFact,
   ProfileSection,
+  StreamTicker,
 } from 'dsh-invest';
 import { DETAIL_LABEL, SOURCE_ID } from '../shared/descriptor.ts';
 import { eastmoneySymbolOf, eastmoneySymbolOfAny, type EastmoneySymbol } from './symbol.ts';
@@ -181,9 +182,14 @@ function fundUrl(kind: 'FundDetailInformation' | 'FundBaseTypeInformation', code
   return `${FUND_API}/${kind}.ashx?FCODE=${code}&deviceid=Wap&plat=Wap&product=EFund&version=2.0.0`;
 }
 
-/** ETF 行情 URL。 */
+/**
+ * 行情快照 URL。
+ *
+ * `fltt=2&invt=2` 不能省：不带上游按 `f59` 给整数（茅台 `f43=146900`、涨跌幅
+ * `f170=-40`），当小数读会把价格放大 100 倍。
+ */
 function quoteUrl(symbol: EastmoneySymbol): string {
-  return `${QUOTE_URL}?secid=${symbol.market}.${symbol.code}&fields=${QUOTE_FIELDS}`;
+  return `${QUOTE_URL}?secid=${symbol.market}.${symbol.code}&fltt=2&invt=2&fields=${QUOTE_FIELDS}`;
 }
 
 /** 日期只留 YYYY-MM-DD；缺失时 undefined（不写「—」占位）。 */
@@ -833,15 +839,71 @@ async function etfProfile(symbol: EastmoneySymbol, query: DetailQuery, ports: De
   };
 }
 
-/** 东财盘口 reader：只给 market orderbook 用，不再挂 detail 切面。 */
-export interface EastmoneyDepthReader {
-  accepts(ref: { venue: string; ticker: string }): boolean;
-  depth(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<DepthSnapshot>>;
+/** 读一份行情快照；`what` 只进错误消息。 */
+async function readQuoteData(
+  symbol: EastmoneySymbol,
+  ports: DetailPorts,
+  what: string,
+): Promise<DetailResult<Record<string, unknown>>> {
+  try {
+    const { status, body } = await ports.fetchJson(quoteUrl(symbol), { headers: QUOTE_HEADERS });
+    if (status === 404) return { ok: false, code: 'not-covered', message: `东财没有这只${what}的行情。` };
+    if (status === 429) return { ok: false, code: 'rate-limited', message: '东财限速，请稍后重试。', retryable: true };
+    if (status < 200 || status >= 300) {
+      return { ok: false, code: 'upstream-error', message: `东财行情返回 HTTP ${status}。`, retryable: true };
+    }
+    const data = quoteDataOf(body);
+    if (data === undefined) return { ok: false, code: 'not-covered', message: `东财没有这只${what}的行情。` };
+    return { ok: true, asOf: ports.now(), data };
+  } catch (error) {
+    return {
+      ok: false,
+      code: 'upstream-error',
+      message: error instanceof Error ? error.message : String(error),
+      retryable: true,
+    };
+  }
 }
 
-export function eastmoneyDepthReader(): EastmoneyDepthReader {
+/** 行情快照 → 一条报价；个股与 ETF 同一份字段，缺一档就不写。 */
+function tickerOf(data: Record<string, unknown>, now: number): DetailResult<StreamTicker> {
+  const last = num(data['f43']);
+  const bid = num(data['f19']);
+  const ask = num(data['f39']);
+  if (last === undefined && bid === undefined && ask === undefined) {
+    return { ok: false, code: 'not-covered', message: '东财没有返回这只标的的行情。' };
+  }
+  const asOf = quoteTimeOf(data['f86']) ?? now;
+  const volume = num(data['f47']);
   return {
-    accepts: ({ venue, ticker }) => CN_VENUES.has(venue.toLowerCase()) && targetOf(venue, ticker) !== undefined,
+    ok: true,
+    asOf,
+    data: {
+      ...(last === undefined ? {} : { last }),
+      ...(bid === undefined || bid <= 0 ? {} : { bid }),
+      ...(ask === undefined || ask <= 0 ? {} : { ask }),
+      ...(num(data['f46']) === undefined ? {} : { open: num(data['f46']) }),
+      ...(num(data['f44']) === undefined ? {} : { high: num(data['f44']) }),
+      ...(num(data['f45']) === undefined ? {} : { low: num(data['f45']) }),
+      ...(num(data['f60']) === undefined ? {} : { prevClose: num(data['f60']) }),
+      ...(num(data['f170']) === undefined ? {} : { changePct: num(data['f170']) }),
+      ...(volume === undefined ? {} : { baseVolume: volume * ETF_LOT }),
+      ...(num(data['f48']) === undefined ? {} : { quoteVolume: num(data['f48']) }),
+      timestamp: asOf,
+    },
+  };
+}
+
+/** 东财行情 reader：`orderbook`（只 ETF）与 `ticker`（个股 + ETF）共用。 */
+export interface EastmoneyQuoteReader {
+  accepts(ref: { venue: string; ticker: string }): boolean;
+  depth(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<DepthSnapshot>>;
+  ticker(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<StreamTicker>>;
+}
+
+export function eastmoneyQuoteReader(): EastmoneyQuoteReader {
+  return {
+    accepts: ({ venue, ticker }) => eastmoneySymbolOf(venue, ticker) !== undefined,
     async depth(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<DepthSnapshot>> {
       const target = targetOf(query.venue, query.ticker);
       /*
@@ -851,26 +913,16 @@ export function eastmoneyDepthReader(): EastmoneyDepthReader {
       if (target === undefined || target.kind !== 'etf') {
         return { ok: false, code: 'not-covered', message: '东财详情 provider 只给场内 ETF 提供盘口。' };
       }
-      try {
-        const { status, body } = await ports.fetchJson(quoteUrl(target.symbol), { headers: QUOTE_HEADERS });
-        if (status === 404) return { ok: false, code: 'not-covered', message: '东财没有这只 ETF 的行情。' };
-        if (status === 429) return { ok: false, code: 'rate-limited', message: '东财限速，请稍后重试。', retryable: true };
-        if (status < 200 || status >= 300) {
-          return { ok: false, code: 'upstream-error', message: `东财行情返回 HTTP ${status}。`, retryable: true };
-        }
-        const data = quoteDataOf(body);
-        if (data === undefined) {
-          return { ok: false, code: 'not-covered', message: '东财没有这只 ETF 的行情。' };
-        }
-        return depthOf(data, ports.now());
-      } catch (error) {
-        return {
-          ok: false,
-          code: 'upstream-error',
-          message: error instanceof Error ? error.message : String(error),
-          retryable: true,
-        };
-      }
+      const read = await readQuoteData(target.symbol, ports, 'ETF');
+      if (!read.ok) return read;
+      return depthOf(read.data, ports.now());
+    },
+    async ticker(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<StreamTicker>> {
+      const symbol = eastmoneySymbolOf(query.venue, query.ticker);
+      if (symbol === undefined) return { ok: false, code: 'not-covered', message: '东财不提供这只标的的报价。' };
+      const read = await readQuoteData(symbol, ports, '标的');
+      if (!read.ok) return read;
+      return tickerOf(read.data, ports.now());
     },
   };
 }

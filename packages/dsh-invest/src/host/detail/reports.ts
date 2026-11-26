@@ -1,5 +1,5 @@
 /**
- * 详情三个「选一个」section 的 `/scenes` 投影。
+ * 详情两个「选一个」section 的 `/scenes` 投影。
  *
  * 详情没有请求上下文（ticker / venue），所以 `next` 只是「按当前账本最可能先问谁」，
  * 不是某一次读取的承诺；面板每次读取仍按真实 query 重排。候选来自 manifest 的
@@ -19,10 +19,10 @@ export interface DetailReporter {
 }
 
 /** 参与场景选择的 section；profile 是合并式，不在里面。 */
-const SELECTED_SECTIONS = ['news', 'announcements', 'depth'] as const;
+const SELECTED_SECTIONS = ['news', 'announcements'] as const;
 
 /**
- * 三个详情场景的诊断读数。
+ * 两个详情场景的诊断读数。
  * @param catalog - 详情目录（manifest 投影）。
  * @param reporter - 仲裁器。
  * @param workspace - 按工作区读排除项。

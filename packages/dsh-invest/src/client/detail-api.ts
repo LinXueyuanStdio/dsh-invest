@@ -11,7 +11,6 @@ import type {
   DetailErrorCode,
   DetailResponse,
   DetailSection,
-  DepthSnapshot,
   NewsFeed,
   ProfileDocument,
 } from '../shared/detail.ts';
@@ -34,7 +33,6 @@ export interface DetailApi {
   /** 公告/披露；与 `news` 同形状，但走独立 section（provider 回退链也独立）。 */
   announcements(query: DetailClientQuery): Promise<DetailResponse<NewsFeed>>;
   profile(query: DetailClientQuery): Promise<DetailResponse<ProfileDocument>>;
-  depth(query: DetailClientQuery): Promise<DetailResponse<DepthSnapshot>>;
 }
 
 /** 客户端 fetch 的最小面（与 shell 的结构相同）。 */
@@ -149,7 +147,6 @@ export function createDetailApi(options: DetailApiOptions = {}): DetailApi {
     news: (query) => read<NewsFeed>('news', query),
     announcements: (query) => read<NewsFeed>('announcements', query),
     profile: (query) => read<ProfileDocument>('profile', query),
-    depth: (query) => read<DepthSnapshot>('depth', query),
   };
 }
 

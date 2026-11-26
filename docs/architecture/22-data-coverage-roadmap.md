@@ -26,7 +26,7 @@ A 股侧的真实能力约等于「K 线 + 五档 + F10 + 个股新闻」，其�
 | 包 | 市场 / 品种 | 已声明的面 | 备注 |
 |---|---|---|---|
 | `tencent-finance` | A 股 / 指数 / 带前缀的 ETF | catalog·history·lake·detail(depth) | 日周月 + 1~60m；`adjust` 只声明 `qfq` |
-| `eastmoney.sh.etf` / `.sh.stock` / `.sz.etf` / `.sz.stock` / `.bj.stock` | 交易所 × 品种 = 一个市场 | catalog·history·detail(news+profile+depth) | 一个市场一个 venue；detail 只挂 `.sh.stock` 一份 |
+| `eastmoney.sh.etf` / `.sh.stock` / `.sz.etf` / `.sz.stock` / `.bj.stock` | 交易所 × 品种 = 一个市场 | catalog·history·detail(news+profile) | 一个市场一个 venue；detail 只挂 `.sh.stock` 一份 |
 | `sse` / `szse` | 沪深 ETF | catalog·history | 只有日线，周/月本地聚合，`adjust: none` |
 | `fmp` | 美股 EOD | catalog·history·detail·lake | 需 API Key |
 | `longbridge` | 港股 / 美股 | 行情 + 执行 | — |
@@ -47,7 +47,7 @@ A 股侧的真实能力约等于「K 线 + 五档 + F10 + 个股新闻」，其�
 | `history` | `(symbol, timeframe) → bars` | K 线；**只有** OHLCV | 资金流、两融余额、估值序列（`SeriesKind` 只有 `trade`） |
 | `snapshot` | 24h 涨跌幅 + 成交额 | 加密式全市场快照 | A 股「涨停池」「板块资金流」（字段语义对不上） |
 | `stream` | 一条长连接 | 交易所推送 | A 股只有轮询 |
-| `detail` | `news` / `profile` / `depth` 三 tab | 新闻、F10（通用 facts/table/text）、五档 | 第四条 tab（要改 `DETAIL_SECTIONS`） |
+| `detail` | `news` / `announcements` / `profile` 三 tab | 新闻、公告、F10（通用 facts/table/text） | 盘口走 market `orderbook`，不扩 `DETAIL_SECTIONS` |
 | `dataset` | `(id, params) → JSON` + WS | **任何**横截面 / 按日期参数化的表 | 时间序列（不是不能装，是不该） |
 | `lake` | 逐标的回填 | 日线长期存档 | 全市场单日截面（一次一个标的） |
 

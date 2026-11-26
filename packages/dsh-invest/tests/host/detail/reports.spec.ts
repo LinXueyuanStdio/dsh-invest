@@ -13,7 +13,7 @@ const catalog: Pick<InvestDetailsCatalog, 'list'> = {
 };
 
 describe('detailReports', () => {
-  test('三个 section 各一份；候选按 priority；profile 不在里面', () => {
+  test('两个 section 各一份；候选按 priority；profile 不在里面', () => {
     const report = vi.fn((plane: ScenePlane, sources: readonly SceneSourceInput[], _workspace?: string): SceneReport => ({
       id: plane.id,
       version: plane.version,
@@ -26,13 +26,10 @@ describe('detailReports', () => {
       })),
     }));
     const reports = detailReports(catalog, { report }, '/ws/a');
-    expect(reports.map((one) => one.id)).toEqual([
-      'detail:news', 'detail:announcements', 'detail:depth',
-    ]);
-    expect(report).toHaveBeenCalledTimes(3);
+    expect(reports.map((one) => one.id)).toEqual(['detail:news', 'detail:announcements']);
+    expect(report).toHaveBeenCalledTimes(2);
     expect(report.mock.calls[0]?.[1].map((one) => one.source)).toEqual(['b:news', 'a:news']);
     expect(report.mock.calls[1]?.[1].map((one) => one.source)).toEqual(['b:news']);
-    expect(report.mock.calls[2]?.[1]).toEqual([]);
     expect(report.mock.calls[0]?.[2]).toBe('/ws/a');
   });
 });

@@ -7,6 +7,10 @@
 
 ### Added
 
+- **`StreamTicker` 补开高低与昨收**：`open` / `high` / `low` / `prevClose` 四个可选字段，
+  ticker 通道不必再额外订 bars 才能拿到今开/最高/最低。腾讯、东财、Binance、CCXT、
+  新浪期货都已填；长桥的报价没有昨收，缺省。
+
 - **订阅 hook 改由宿主 ui-slots standard props 注入**：`useDataNeed` / `usePrice` /
   `useQuoteBatch` / `useDataJournal` 不再挂在 `ctx.invest` 上；核心在
   `ctx.slots.provideRoot` 注入 `GlobalStandardProps`，Body 声明
@@ -56,6 +60,20 @@
   `fundingRate` / `liquidations` / `bidsAsks`）与「实时」页（`balance` /
   `orders` / `positions` / `myTrades`）。源不支持某个 kind 时显示不可用，不拿
   轮询或其他 kind 冒充；私有流按账户的受管连接 id 鉴权，Paper 账户不订阅。
+
+### Changed (breaking)
+
+- **detail 的 `depth` section 删除**：`DETAIL_SECTIONS` 只剩 `news` /
+  `announcements` / `profile`；`DetailApi.depth`、`/dsh-invest/detail/.../depth`、
+  `detail.read` 的 depth、controller 的 orderbook 订阅与 `sections.depth` 全部移除。
+  插件若读 `ctx.sections.depth` 会编译失败。
+- **盘口 tab 只画档位**：`core:depth` 的 id 不变，内容改成独立订阅的 `orderbook`
+  （买一/卖一/价差 + 五档 + 时间），不再重复 header 的报价摘要。
+- **header 改订 `ticker`**：单标的报价不再走 `quotes` 批量视图；`NeedBus` 新增
+  `ticker` need，`DetailContext` 新增可选的 `quote`。ticker 未就绪时退回
+  `quoteHint`。
+- **A 股新增 `ticker` 通道**：腾讯（0/3/6 A 股，轮询 5s）与东财（stock + ETF，
+  轮询 5s）都声明 `ticker`；腾讯的 orderbook 仍 3s，东财 orderbook 仍只给 ETF。
 
 ### Changed
 

@@ -1,8 +1,8 @@
 /**
  * 实例工厂：把 controller 组装成一个 React `View`，也支持命令式 `mount`。
  *
- * View 只做三件事：读快照、通过插槽渲染模板、把用户意图交回 controller。
- * 它不取数、不判断模板，也不拥有订阅（除了语言与可见性这两个宿主面）。
+ * View 读快照、通过插槽渲染模板、把用户意图交回 controller；除语言/可见性外，
+ * 它只持有 header 的 ticker 订阅（`useDataNeed`），不与 controller 的 section 混。
  *
  * @module dsh-invest/client/instrument/instance
  */
@@ -10,6 +10,7 @@
 import {
   createElement,
   useEffect,
+  useMemo,
   useRef,
   useSyncExternalStore,
   type ComponentType,
@@ -20,10 +21,14 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives';
 import { InvestErrorBoundary } from '../components/error-boundary.tsx';
 import { observePanelVisibility } from '../panel-visibility.ts';
-import { copy, depthOf } from '../detail-model.ts';
+import { copy, parseDetailSymbol } from '../detail-model.ts';
 import { formatPercent, formatPrice } from '../detail-format.ts';
 import { createInstrumentDetailController } from './controller.ts';
-import { createDetailMarketApi } from './market.ts';
+import { createDetailMarketApi, marketOfTicker } from './market.ts';
+import { detailQuoteOf } from './quote.ts';
+import { useDataNeed } from '../use-data-need.ts';
+import type { Need } from '../mux/needs.ts';
+import type { StreamTicker } from '../../shared/invest/stream.ts';
 import { reportDetailTab } from './telemetry.ts';
 import { reportToHost } from '../diagnostics.ts';
 import {
@@ -118,11 +123,32 @@ export function createInstrumentDetailInstance(
       return () => { off(); visibility.dispose(); };
     }, []);
 
+    const parsed = parseDetailSymbol(state.target.instrumentId);
+    const tickerMarket = marketOfTicker(parsed.ticker, state.target.market);
+    const tickerNeed = useMemo<Need | undefined>(
+      () => parsed.venue === '' || tickerMarket.ticker === ''
+        ? undefined
+        : {
+          kind: 'ticker',
+          venue: parsed.venue,
+          symbol: tickerMarket.ticker,
+          ...(tickerMarket.family === undefined ? {} : { family: tickerMarket.family }),
+          ...(tickerMarket.contract === undefined ? {} : { contract: tickerMarket.contract }),
+        },
+      [parsed.venue, tickerMarket.ticker, tickerMarket.family, tickerMarket.contract],
+    );
+    const tickerState = useDataNeed<StreamTicker>(tickerNeed, { active: state.visible });
+    const quote = useMemo(
+      () => detailQuoteOf(tickerState.status === 'ready' ? tickerState.value : undefined, state.quoteHint),
+      [tickerState, state.quoteHint],
+    );
+
     const ctx: DetailContext = {
       locale,
       target: state.target,
       symbols: state.symbols,
       ...(state.quoteHint === undefined ? {} : { quoteHint: state.quoteHint }),
+      ...(quote === undefined ? {} : { quote }),
       chrome,
       colors: state.colors ?? {},
       template: state.template.id,
@@ -233,9 +259,8 @@ export function createInstrumentDetailInstance(
       createElement('span', { className: 'dsh-invest-instrument-code' }, state.target.code ?? state.target.instrumentId)));
 
     const priceNode = (): ReactNode => {
-      const depth = depthOf(state.sections.depth);
-      const price = depth?.last ?? state.quoteHint?.price;
-      const changePct = depth?.changePct ?? state.quoteHint?.changePct;
+      const price = quote?.price ?? state.quoteHint?.price;
+      const changePct = quote?.changePct ?? state.quoteHint?.changePct;
       return createElement('span', {
         className: `dsh-invest-instrument-header-quote ${changePct === undefined ? '' : changePct >= 0 ? 'is-up' : 'is-down'}`,
         'data-testid': 'instrument-detail-header-quote',

@@ -8,7 +8,6 @@
  */
 
 import type {
-  DepthSnapshot,
   DetailSection,
   DetailSource,
   NewsFeed,
@@ -50,7 +49,6 @@ export function initialDetailState(): Record<DetailSection, DetailSectionState> 
     news: { status: 'loading' },
     announcements: { status: 'loading' },
     profile: { status: 'loading' },
-    depth: { status: 'loading' },
   };
 }
 
@@ -62,9 +60,4 @@ export function newsOf(state: DetailSectionState): NewsFeed | undefined {
 /** 取已读到的简况。 */
 export function profileOf(state: DetailSectionState): ProfileDocument | undefined {
   return state.data as ProfileDocument | undefined;
-}
-
-/** 取已读到的盘口。 */
-export function depthOf(state: DetailSectionState): DepthSnapshot | undefined {
-  return state.data as DepthSnapshot | undefined;
 }

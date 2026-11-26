@@ -54,8 +54,10 @@ describe('新浪期货行情推送', () => {
     await driver.ready;
     const iterator = driver.frames[Symbol.asyncIterator]();
     socket.message('nf_AU0=黄金连续,021937,758.320,761.340,737.920,0.000,759.920,760.000,759.940,0.000,768.960,4,1,161514.000,365036,沪,黄金,2026-11-26,1');
-    const frame = await nextFrame(iterator) as { payload: { last: number; changePct: number; timestamp: number } };
-    expect(frame.payload.last).toBeCloseTo(759.94);
+    const frame = await nextFrame(iterator) as {
+      payload: { last: number; open: number; high: number; low: number; prevClose: number; changePct: number; timestamp: number };
+    };
+    expect(frame.payload).toMatchObject({ last: 759.94, open: 758.32, high: 761.34, low: 737.92, prevClose: 768.96 });
     expect(frame.payload.changePct).toBeCloseTo(((759.94 - 768.96) / 768.96) * 100);
     expect(Number.isFinite(frame.payload.timestamp)).toBe(true);
     await driver.close();
@@ -68,8 +70,10 @@ describe('新浪期货行情推送', () => {
     await driver.ready;
     const iterator = driver.frames[Symbol.asyncIterator]();
     socket.message('nf_IF0=3891.000,3908.600,3820.200,3824.000,82285,318630648.800,173655.000,3824.000,0.000,4313.000,3529.000,0.000,0.000,3915.800,3921.000,174487.000,3823.400,1,0,0,0,0,0,0,0,0,3824.200,5,0,0,0,0,0,0,0,0,2026-11-25,15:00:00,100,1');
-    const frame = await nextFrame(iterator) as { payload: { last: number; changePct: number } };
-    expect(frame.payload.last).toBe(3824);
+    const frame = await nextFrame(iterator) as {
+      payload: { last: number; open: number; high: number; low: number; prevClose: number; changePct: number };
+    };
+    expect(frame.payload).toMatchObject({ last: 3824, open: 3891, high: 3908.6, low: 3820.2, prevClose: 3921 });
     expect(frame.payload.changePct).toBeCloseTo(((3824 - 3921) / 3921) * 100);
     await driver.close();
 
@@ -79,8 +83,9 @@ describe('新浪期货行情推送', () => {
     await globalDriver.ready;
     const globalIterator = globalDriver.frames[Symbol.asyncIterator]();
     globalSocket.message('hf_GC=3566.090,,3561.700,3562.100,3602.900,3453.800,02:19:45,3591.100,3586.900,0,1,1,2026-11-26,纽约黄金,0');
-    const globalFrame = await nextFrame(globalIterator) as { payload: { last: number; changePct: number } };
+    const globalFrame = await nextFrame(globalIterator) as { payload: { last: number; prevClose: number; changePct: number } };
     expect(globalFrame.payload.last).toBe(3566.09);
+    expect(globalFrame.payload.prevClose).toBe(3591.1);
     expect(globalFrame.payload.changePct).toBeCloseTo(((3566.09 - 3591.1) / 3591.1) * 100);
     await globalDriver.close();
   });

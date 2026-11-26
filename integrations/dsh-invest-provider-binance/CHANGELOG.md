@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **ticker 补开高低**：`@ticker` 的 `o/h/l` 折进 `open/high/low`。24h 滚动窗口没有
+  昨收，`prevClose` 缺省。
+
 - **COIN-M 接入行情面**：`catalog` / `history` / `snapshot` / `stream` / `lake` 与
   详情都覆盖三个市场。dapi 的 `exchangeInfo` 用 `contractStatus`（没有 `status`）、
   `ticker/24hr` 没有 `quoteVolume`、K 线第 8 列是**币量**——三处都按币本位口径处理：

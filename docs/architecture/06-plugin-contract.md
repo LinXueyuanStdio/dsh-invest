@@ -267,8 +267,9 @@ Vela 的扩展接缝由核心编译，插件只交描述符，**不需要** valu
 
 ## 6.6 · 标的详情数据面（manifest 的 `detail` 切面）
 
-Vela 的「标的详情」面板（`资讯 / 简况 / 盘口`）由核心自带，数据由 provider 通过
-**manifest 的 `detail` 切面**提供。详情和 catalog/history/snapshot 一样，随 venue
+Vela 的「标的详情」面板（`资讯 / 简况 / 公告`）由核心自带，数据由 provider 通过
+**manifest 的 `detail` 切面**提供。盘口不在这里：它走 market 的 `orderbook`，header
+的报价走 `ticker`。详情和 catalog/history/snapshot 一样，随 venue
 一次注册。纯资讯源用 **detail-only manifest**（`markets: []`），因为 detail caps
 没有市场轴。
 
@@ -281,16 +282,16 @@ const myVenue: VenueManifest = {
   markets: [],                         // detail-only；有行情时照常声明 markets
   facets: {
     detail: {
-      caps: { sections: ['news', 'profile', 'depth'] },
+      caps: { sections: ['news', 'profile'] },
       priority: 100,                   // 同一 section 多个 provider 时小的先；不合并
       accepts: ({ venue, ticker }) => venue === 'my-plugin' && ticker !== '',
-      async depth(query, ports) {
+      async profile(query, ports) {
         const { status, body } = await ports.fetchJson('https://…');
         if (status === 404) return { ok: false, code: 'not-covered', message: '没有这只标的。' };
         if (status !== 200) {
           return { ok: false, code: 'upstream-error', message: `HTTP ${status}`, retryable: true };
         }
-        return { ok: true, data: /* DepthSnapshot */ {}, asOf: ports.now() };
+        return { ok: true, data: /* ProfileDocument */ { title: '', sections: [] }, asOf: ports.now() };
       },
     },
   },
@@ -306,18 +307,18 @@ export function apply(ctx) {
 
 ```ts
 export interface DetailFacet {
-  readonly caps: { readonly sections: readonly DetailSection[] }; // news | profile | depth
+  readonly caps: { readonly sections: readonly DetailSection[] }; // news | announcements | profile
   readonly priority?: number;
   accepts(ref: { readonly venue: string; readonly ticker: string }): boolean; // 纯函数
   news?(q: DetailQuery, ports: DetailPorts): Promise<DetailResult<NewsFeed>>;
+  announcements?(q: DetailQuery, ports: DetailPorts): Promise<DetailResult<NewsFeed>>;
   profile?(q: DetailQuery, ports: DetailPorts): Promise<DetailResult<ProfileDocument>>;
-  depth?(q: DetailQuery, ports: DetailPorts): Promise<DetailResult<DepthSnapshot>>;
   live?(section: DetailSection, q: DetailQuery, ports: DetailLivePorts,
         onResult: (result: DetailResult<unknown>) => void): Promise<DetailLive | undefined>;
 }
 ```
 
-三类 section 的形状（`NewsFeed` / `ProfileDocument` / `DepthSnapshot`）、`DetailResult`
+三类 section 的形状（`NewsFeed` / `NewsFeed` / `ProfileDocument`）、`DetailResult`
 与 HTTP 信封见 `packages/dsh-invest/src/shared/detail.ts`。四条规则：
 
 1. **出站只走 `ports.fetchJson`**：代理、并发闸、退避、计量都在宿主。
@@ -327,8 +328,8 @@ export interface DetailFacet {
    用 `ProfileDocument.warnings`，整体仍 `ok:true`。
 
 同一个 section 多个 provider 时，核心按 `priority` 升序回退；**不合并**。需要聚合的
-源在 provider 内部自己聚合。缓存 TTL：`depth 2s / news 60s / profile 10min`；失败不缓存。
-面板与 agent 读的是同一条流水线：`detail.read`（`news` / `profile` / `depth`）与
+源在 provider 内部自己聚合。缓存 TTL：`news 60s / announcements 5min / profile 10min`；失败不缓存。
+面板与 agent 读的是同一条流水线：`detail.read`（`news` / `announcements` / `profile`）与
 `detail.providers` 已进动作面，所以 provider 不需要为「给 agent 用」再开一条接口。
 非 A 股 provider 的扩展交接单见
 [2026-11-06-stock-detail-provider-handoff.md](../superpowers/specs/2026-11-06-stock-detail-provider-handoff.md)。

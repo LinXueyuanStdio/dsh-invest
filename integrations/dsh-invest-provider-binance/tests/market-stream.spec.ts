@@ -85,11 +85,15 @@ describe('Binance 公开行情通道', () => {
     const iterator = driver.frames[Symbol.asyncIterator]();
 
     socket.message('btcusdt@ticker', {
-      e: '24hrTicker', c: '100', b: '99', a: '101', P: '2.5', v: '10', q: '1000', E: 1,
+      e: '24hrTicker', c: '100', b: '99', a: '101', o: '95', h: '102', l: '94',
+      P: '2.5', v: '10', q: '1000', E: 1,
     });
     expect(await nextFrame(iterator)).toMatchObject({
       key: 'ticker:BTCUSDT',
-      payload: { last: 100, bid: 99, ask: 101, changePct: 2.5, baseVolume: 10, quoteVolume: 1000, timestamp: 1 },
+      payload: {
+        last: 100, bid: 99, ask: 101, open: 95, high: 102, low: 94,
+        changePct: 2.5, baseVolume: 10, quoteVolume: 1000, timestamp: 1,
+      },
     });
 
     socket.message('btcusdt@aggTrade', { a: 7, p: '100', q: '2', T: 2, m: true });

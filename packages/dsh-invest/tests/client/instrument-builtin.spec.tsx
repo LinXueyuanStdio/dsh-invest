@@ -110,14 +110,6 @@ function parts(ctx: DetailContext): DetailHeaderParts {
   };
 }
 
-const depthReady = {
-  ...initialDetailState(),
-  depth: {
-    status: 'ready' as const,
-    data: { last: 100, changePct: 1.5, open: 99, high: 101, low: 98, prevClose: 98.5, volume: 1000, turnover: 2000, bids: [], asks: [] },
-  },
-};
-
 describe('registerBuiltinTemplates', () => {
   test('注册 5 个模板 + default，以及 core tabs/header/chart', async () => {
     const templates = createTemplateRegistry({ warn: () => { /* 静音 */ }, features: [] });
@@ -172,11 +164,12 @@ describe('CoreHeader', () => {
 
 describe('StandardLayout', () => {
   test('header 外置，quote/facts/chart/tabs/body 都在滚动区里', async () => {
-    const ctx = context();
+    const ctx = context({
+      quote: { price: 100, changePct: 1.5, open: 99, high: 101, low: 98, prevClose: 98.5, volume: 1_000, amount: 2_000 },
+    });
     const props: InstrumentDetailTemplateProps = {
       ctx,
       state: snapshot({
-        sections: depthReady,
         tabs: [
           { id: 'core:depth', title: '盘口', order: 10, source: 'core' },
           { id: 'core:news', title: '资讯', order: 20, source: 'core' },
@@ -245,13 +238,13 @@ describe('CoreChart', () => {
 });
 
 describe('registerCoreTabs', () => {
-  test('四个核心 tab 用 DetailSectionBody 渲染当前 section', () => {
+  test('四个核心 tab；盘口是独立订阅，内容 tab 走 DetailSectionBody', () => {
     const collected: Array<{ id: string; render(ctx: DetailContext): ReactNode }> = [];
     registerCoreTabs((tab) => { collected.push(tab); }, (key) => key);
     expect(collected.map((one) => one.id)).toEqual(['core:depth', 'core:news', 'core:announcements', 'core:profile']);
     const depth = collected.find((one) => one.id === 'core:depth');
-    const view = mount(createElement('div', null, depth?.render(context({ sections: depthReady }))));
-    expect(view.text()).toContain('100.00');
+    const view = mount(createElement('div', null, depth?.render(context())));
+    expect(view.text()).toContain('正在读取盘口');
     view.unmount();
   });
 });

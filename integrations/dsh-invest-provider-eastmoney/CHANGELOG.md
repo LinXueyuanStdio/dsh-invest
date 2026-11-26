@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **补 `ticker` 通道**：五个 A 股 venue 都提供 `ticker`（个股 + ETF），读
+  `push2/stock/get` 的报价字段；与只给 ETF 的 `orderbook` 分开 connKey，一条盘口
+  订阅不会把 ticker 一起拖垮。ticker 5s、盘口 3s。
+- **行情快照补 `fltt=2&invt=2`**：不带上游按 `f59` 给整数（`f43=146900`、
+  `f170=-40`），价格与涨跌幅会被放大 100 倍。
+
 - 分钟线补齐：A 股 / ETF 的 `1m` 改走 `trends2`（上游 `kline` 没有 1 分钟序列），
   港股的 `5m/15m/30m/60m` 走 `kline` 的 `klt`，港美股再各加一条 `1m`（`trends2`，
   最近 5 个交易日）。美股仍然**没有** 5–60 分钟 —— 上游没有，周期表里不声明。
