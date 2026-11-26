@@ -3,7 +3,7 @@ import type {
 } from 'dsh-invest-executor';
 import type { ClockSchedule, ClockTimers } from 'dsh-invest-executor-clock';
 import type {
-  ApprovalGate, InboundBar, MarketObservationPort, MarketSeries, RiskGate,
+  ApprovalGate, BarAggregate, InboundBar, MarketObservationPort, MarketSeries, RiskGate,
 } from 'dsh-invest-executor-loop';
 import {
   reduceExecutorSessionState,
@@ -20,7 +20,7 @@ import { randomUUID } from 'node:crypto';
 import { describeError } from '../../shared/errors.ts';
 import { createSessionCompose } from './executor-session-compose.ts';
 import {
-  decideFire, foldTriggers, type TriggerDefinition, type TriggerFire, type TriggerFireResult, type TriggerOutcome, type TriggerPort,
+  decideFire, foldTriggers, marketWatchFires, type TriggerDefinition, type TriggerFire, type TriggerFireResult, type TriggerOutcome, type TriggerPort,
 } from './executor-session-triggers.ts';
 import { buildExecutorSessionHeader } from './executor-session-header.ts';
 import { createExecutorSessionService } from './executor-session-service.ts';
@@ -298,8 +298,8 @@ export function createExecutorSessionHost(
   const active = new Set<string>();
   /** 同一会话的 fire/rebase 串行，避免两次 fire 读到同一份旧状态。 */
   const triggerChains = new Map<string, Promise<void>>();
-  /** market.watch 的跨 bar 基线；只在内存里，重启后第一次 bar 只播种。 */
-  const watchCloses = new Map<string, number>();
+  /** market.watch 的跨 bar 基线；按会话分开，重启后第一次 tick 只播种。 */
+  const watchCloses = new Map<string, Map<string, number>>();
   const warn = options.warn ?? (() => undefined);
   const service = createExecutorSessionService({
     persistence: options.persistence,
@@ -400,6 +400,7 @@ export function createExecutorSessionHost(
     ...(options.onAttach === undefined ? {} : { onAttach: options.onAttach }),
     ...(options.onDetach === undefined ? {} : { onDetach: options.onDetach }),
     ...(options.beforeArm === undefined ? {} : { beforeArm: async (handle: ExecutorSessionHandle, compose: ComposeExecutor) => { await options.beforeArm!(handle, compose); } }),
+    evaluateTriggers: (handle: ExecutorSessionHandle, input: { at: number; tickSeq: number; bars: readonly BarAggregate[] }) => evaluateTick(handle, input),
     ...(options.timers === undefined ? {} : { timers: options.timers }),
     ...(options.now === undefined ? {} : { now: options.now }),
   });
@@ -524,47 +525,38 @@ export function createExecutorSessionHost(
   }
 
   /**
-   * market.watch 的最小求值：price-cross 穿过 level 才 fire（同一根 bar 不重复）。
-   * 没有跨 bar 基线时只播种，所以重启后的第一根不会误触发。
+   * tick 内的 trigger 求值：market.watch 的 price-cross 只在穿过 level 的那根 bar
+   * 上 fire；没有跨 tick 基线时只播种。firing 仍走 host.fireTrigger（准入/closed 一致）。
    */
-  async function evaluateWatch(executorSessionId: string, bar: { venue: string; instrument: string; timeframe: string; close: number; high: number; low: number; time: number }): Promise<void> {
-    const handle = await service.open(executorSessionId);
-    if (handle === undefined) return;
-    const key = `${executorSessionId}\u0000${bar.venue}\u0000${bar.instrument}\u0000${bar.timeframe}`;
-    const previous = watchCloses.get(key);
-    watchCloses.set(key, bar.close);
-    if (previous === undefined) return;
+  async function evaluateTick(
+    handle: ExecutorSessionHandle,
+    input: { readonly at: number; readonly tickSeq: number; readonly bars: readonly BarAggregate[] },
+  ): Promise<void> {
+    if (input.bars.length === 0) return;
     const events: ExecutorEvent[] = [];
     for await (const event of handle.events()) events.push(event);
-    for (const state of foldTriggers(events).values()) {
-      if (!state.armed || state.definition?.kind !== 'market.watch') continue;
-      const params = state.definition.params;
-      if (params['channel'] !== 'price-cross') continue;
-      if (params['venue'] !== bar.venue || params['instrument'] !== bar.instrument) continue;
-      const level = params['level'];
-      const direction = params['direction'];
-      if (typeof level !== 'number' || !Number.isFinite(level)) continue;
-      if (direction !== 'above' && direction !== 'below') continue;
-      const crossed = direction === 'above'
-        ? previous < level && bar.close >= level
-        : previous > level && bar.close <= level;
-      if (!crossed) continue;
-      void fireTriggerOn(executorSessionId, state.triggerId, `${bar.instrument}:${String(bar.time)}`, {
-        close: bar.close, level, direction,
-      });
+    const states = foldTriggers(events).values();
+    let previous = watchCloses.get(handle.id);
+    if (previous === undefined) {
+      previous = new Map();
+      watchCloses.set(handle.id, previous);
     }
-  }
-
-  async function fireTriggerOn(
-    executorSessionId: string,
-    triggerId: string,
-    occurrenceKey: string,
-    evidence: Readonly<Record<string, unknown>>,
-  ): Promise<void> {
-    try {
-      await host.fireTrigger(executorSessionId, { triggerId, occurrenceKey, evidence });
-    } catch (error) {
-      warn(`[dsh-invest] watch trigger failed for ${executorSessionId}:${describeError(error)}`);
+    const fires = marketWatchFires(
+      states,
+      input.bars.map((bar) => ({
+        venue: bar.venue, instrument: bar.instrument, timeframe: bar.timeframe,
+        close: bar.last, toTime: bar.toTime,
+      })),
+      previous,
+    );
+    for (const fire of fires) {
+      await host.fireTrigger(handle.id, {
+        triggerId: fire.triggerId,
+        occurrenceKey: fire.occurrenceKey,
+        evidence: fire.evidence,
+      }).catch((error: unknown) => {
+        warn(`[dsh-invest] watch trigger failed for ${handle.id}:${describeError(error)}`);
+      });
     }
   }
 
@@ -824,11 +816,7 @@ export function createExecutorSessionHost(
     // 唤醒与 bar 都直接问 runtime：只有它知道这条会话此刻还有没有活着的 loop。
     // 宿主这一层不缓存「正在跑」的判断，否则 stop 之后它会先看到过期答案。
     wake: (executorSessionId) => runtime.wake(executorSessionId),
-    onBar: (executorSessionId, bar) => {
-      const accepted = runtime.onBar(executorSessionId, bar);
-      if (accepted) void evaluateWatch(executorSessionId, bar);
-      return accepted;
-    },
+    onBar: (executorSessionId, bar) => runtime.onBar(executorSessionId, bar),
     get size() { return runtime.size; },
     activeIds: () => [...active],
 

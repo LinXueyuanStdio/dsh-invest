@@ -877,26 +877,4 @@ test('clears only an outstanding raised error', async () => {
   })).resolves.toBe(false);
   expect((await persistence.read('exs_error')).at(-1)?.type).toBe('error/cleared');
 });
-
-test('fires a market.watch trigger when the close crosses its level', async () => {
-  const { host, persistence } = await rig();
-  await host.create(header('exs_watch_fire'), 'human:lxy');
-  const triggerId = await defineTrigger(host, 'exs_watch_fire', {
-    venue: 'binance', instrument: 'BTCUSDT', timeframe: '1',
-    channel: 'price-cross', level: 100, direction: 'above',
-  });
-  await armTrigger(host, 'exs_watch_fire', triggerId);
-
-  const bar = (time: number, close: number) => ({ venue: 'binance', instrument: 'BTCUSDT', timeframe: '1', time, open: close, high: close, low: close, close });
-  expect(host.onBar('exs_watch_fire', bar(60_000, 99))).toBe(true);
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(host.onBar('exs_watch_fire', bar(120_000, 101))).toBe(true);
-  await new Promise((resolve) => setTimeout(resolve, 30));
-
-  const events = await persistence.read('exs_watch_fire');
-  const fired = events.filter((event) => event.type === 'trigger/fired');
-  expect(fired).toHaveLength(1);
-  expect((fired[0]!.data as { occurrenceKey: string }).occurrenceKey).toBe('BTCUSDT:120000');
-  expect(events.map((event) => event.type)).toContain('trigger/closed');
-  expect(events.find((event) => event.type === 'trigger/closed')?.data).toMatchObject({ triggerId, outcome: 'held' });
-});
+;

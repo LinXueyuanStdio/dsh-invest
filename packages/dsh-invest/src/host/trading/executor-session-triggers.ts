@@ -263,3 +263,56 @@ export function decideFire(
     fire: { triggerId: input.triggerId, fireId, occurrenceKey: input.occurrenceKey, at: input.at, generation: state.generation },
   };
 }
+
+export interface WatchBar {
+  readonly venue: string;
+  readonly instrument: string;
+  readonly timeframe: string;
+  readonly close: number;
+  readonly toTime: number;
+}
+
+export interface WatchFire {
+  readonly triggerId: string;
+  readonly occurrenceKey: string;
+  readonly evidence: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * market.watch 的 price-cross：只在 close 穿过 level 的那一根 bar 上 fire。
+ * previous 由调用方跨 tick 保留；第一根只播种。
+ */
+export function marketWatchFires(
+  states: Iterable<TriggerState>,
+  bars: readonly WatchBar[],
+  previous: Map<string, number>,
+): readonly WatchFire[] {
+  const fires: WatchFire[] = [];
+  for (const bar of bars) {
+    const key = `${bar.venue}\u0000${bar.instrument}\u0000${bar.timeframe}`;
+    const prior = previous.get(key);
+    previous.set(key, bar.close);
+    if (prior === undefined) continue;
+    for (const state of states) {
+      if (!state.armed || state.definition?.kind !== 'market.watch') continue;
+      const params = state.definition.params;
+      if (params['channel'] !== 'price-cross') continue;
+      if (params['venue'] !== bar.venue || params['instrument'] !== bar.instrument) continue;
+      if (params['timeframe'] !== undefined && params['timeframe'] !== bar.timeframe) continue;
+      const level = params['level'];
+      const direction = params['direction'];
+      if (typeof level !== 'number' || !Number.isFinite(level)) continue;
+      if (direction !== 'above' && direction !== 'below') continue;
+      const crossed = direction === 'above'
+        ? prior < level && bar.close >= level
+        : prior > level && bar.close <= level;
+      if (!crossed) continue;
+      fires.push({
+        triggerId: state.triggerId,
+        occurrenceKey: `${bar.instrument}:${String(bar.toTime)}`,
+        evidence: { close: bar.close, level, direction },
+      });
+    }
+  }
+  return fires;
+}

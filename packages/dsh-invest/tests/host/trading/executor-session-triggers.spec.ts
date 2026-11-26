@@ -4,6 +4,7 @@ import {
   createTriggerActions,
   fireIdOf,
   foldTriggers,
+  marketWatchFires,
   suppressionOf,
 } from '../../../src/host/trading/executor-session-triggers.ts';
 
@@ -78,4 +79,19 @@ it('defines/arms/disarms through the actions and rejects a bad kind', async () =
     .resolves.toMatchObject({ status: 'rejected', data: { code: 'bad-kind' } });
   await expect(arm.execute(call('trigger.arm', { triggerId: 'trg_1' })))
     .resolves.toEqual({ status: 'accepted', data: { triggerId: 'trg_1' } });
+});
+
+it('fires market.watch only on the bar that crosses the level', () => {
+  const states = [...foldTriggers([
+    defined('market.watch', { venue: 'binance', instrument: 'BTCUSDT', channel: 'price-cross', level: 100, direction: 'above' }),
+    ev(2, 'trigger/armed', { triggerId: 'trg_1' }),
+  ]).values()];
+  const previous = new Map<string, number>();
+  const bar = (close: number, time: number) => ({ venue: 'binance', instrument: 'BTCUSDT', timeframe: '1', close, toTime: time });
+  expect(marketWatchFires(states, [bar(99, 60_000)], previous)).toEqual([]);
+  const fires = marketWatchFires(states, [bar(101, 120_000)], previous);
+  expect(fires).toHaveLength(1);
+  expect(fires[0]).toMatchObject({ triggerId: 'trg_1', occurrenceKey: 'BTCUSDT:120000', evidence: { close: 101, level: 100 } });
+  // 已经在上方，下一根不重复触发。
+  expect(marketWatchFires(states, [bar(102, 180_000)], previous)).toEqual([]);
 });

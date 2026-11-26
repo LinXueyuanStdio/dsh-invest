@@ -720,3 +720,22 @@ it('writes scheduler/stalled before a tick later than two periods', async () => 
   expect(types.indexOf('scheduler/stalled')).toBeLessThan(types.indexOf('scheduler/tick'));
   expectValid(appended);
 });
+
+it('evaluates triggers after scheduler/tick without opening a cycle for a trigger alone', async () => {
+  const { compose, appended } = loopCompose();
+  const clock = fakeClock();
+  const calls: Array<{ bars: number[]; typesAtCall: string[] }> = [];
+  const loop = createExecutorLoop({
+    compose, clock, now: () => 1_000,
+    evaluateTriggers: async ({ bars }) => {
+      calls.push({ bars: bars.map((bar) => bar.last), typesAtCall: [...typesOf(appended)] });
+    },
+  });
+  loop.start(SCHEDULE);
+  loop.onBar(BAR);
+  await clock.emit({ at: 1_000, scheduledAt: 1_000, cause: 'bar' });
+  expect(calls).toHaveLength(1);
+  expect(calls[0]!.bars).toEqual([102]);
+  expect(calls[0]!.typesAtCall.at(-1)).toBe('scheduler/tick');
+  expectValid(appended);
+});
