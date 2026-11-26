@@ -58,6 +58,7 @@ function harness(
     method: string,
     body?: unknown,
     rawBody?: string,
+    workspaceRoot?: string,
   ): Promise<{ status: number; body: any }> {
     let status = 0;
     let text = '';
@@ -72,7 +73,7 @@ function harness(
       setHeader() {},
       end(bodyText?: string) { status = res.statusCode; text = bodyText ?? ''; },
     };
-    const handled = handleProviderConfigRoute(req as never, res as never, path, method, registry, onChanged);
+    const handled = handleProviderConfigRoute(req as never, res as never, path, method, registry, onChanged, workspaceRoot);
     const payload = rawBody ?? (body === undefined
       ? ((method === 'POST' || method === 'PUT') ? '{}' : undefined)
       : JSON.stringify(body));
@@ -191,6 +192,31 @@ describe('provider config HTTP', () => {
     expect(empty.status).toBe(200);
     const bad = await call('/provider-config/demo', 'POST', undefined, '{');
     expect(bad).toMatchObject({ status: 400, body: { code: 'bad-args' } });
+  });
+
+  it('把调用方工作区传给后端：project / write / HTTP 三条路都传', async () => {
+    const roots: Array<string | undefined> = [];
+    const backend: ProviderConfigBackend = {
+      id: 'ws-demo',
+      label: { zh: '工作区示例', en: 'Workspace demo' },
+      fields: [{ key: 'token', label: { zh: 'Token', en: 'Token' }, kind: 'secret', env: 'WS_DEMO_TOKEN' }],
+      async read(workspaceRoot) {
+        roots.push(workspaceRoot);
+        return { token: '' };
+      },
+      async write(_values, workspaceRoot) {
+        roots.push(workspaceRoot);
+        return { token: '' };
+      },
+    };
+    const registry = createProviderConfigRegistry();
+    registry.register(backend);
+    await projectProviderConfig(backend, '/ws');
+    await writeProviderConfig(registry, 'ws-demo', { token: 'x' }, '/ws');
+    const { call } = harness(registry);
+    await call('/provider-config/ws-demo', 'GET', undefined, undefined, '/ws');
+    // write 之后会再投影一次（read），所以一次 write 记两条。
+    expect(roots).toEqual(['/ws', '/ws', '/ws', '/ws']);
   });
 
   it('writeProviderConfig 与 HTTP 共用同一套字段过滤', async () => {

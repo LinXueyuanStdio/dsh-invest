@@ -94,10 +94,16 @@ interface DescribedLike {
 
 /** 凭据接缝：provider 与核心都只认这一份形状。 */
 export interface CredentialSeam {
-  /** 当前值或 undefined；`source` 只在需要诊断时用。 */
-  resolve(ref: string): Promise<{ readonly value?: string; readonly source?: string } | undefined>;
+  /**
+   * 当前值或 undefined；`source` 只在需要诊断时用。
+   *
+   * `workspaceRoot` = 本次调用所属的工作区。给了就查它的 `.env`，省略则退回
+   * 构造时的默认根（进程 cwd / `DSH_INVEST_WORKSPACE`）。按工作区解析的来源
+   * 必须显式传根：桌面端的进程 cwd 是 profile 目录，不是用户打开的工作区。
+   */
+  resolve(ref: string, workspaceRoot?: string): Promise<{ readonly value?: string; readonly source?: string } | undefined>;
   /** 是否配置、来源层、是否可写、掩码预览；永远不返回值。 */
-  describe(ref: string): Promise<{ configured: boolean; source?: string; writable: boolean; masked?: string }>;
+  describe(ref: string, workspaceRoot?: string): Promise<{ configured: boolean; source?: string; writable: boolean; masked?: string }>;
   /** 写入官方凭据域（覆盖环境变量）。没有可写服务时抛错，不假装成功。 */
   set(ref: string, value: string): Promise<void>;
   /** 删除官方凭据域里的值，露出环境兜底。 */
@@ -177,9 +183,9 @@ export function createCredentialSeam(
       return records();
     },
 
-    async resolve(ref) {
+    async resolve(ref, workspaceRoot) {
       // 工作区 .env → 启动环境 → 官方凭据域（全局）。
-      const local = await workspace?.resolve(ref);
+      const local = await workspace?.resolve(ref, workspaceRoot);
       if (local !== undefined) return { value: local.value, source: local.source };
       const ambient = textOf(environment()[ref]);
       if (ambient !== undefined) return { value: ambient, source: 'env' };
@@ -192,8 +198,8 @@ export function createCredentialSeam(
       return { value, ...(source === undefined ? {} : { source }) };
     },
 
-    async describe(ref) {
-      const local = await workspace?.resolve(ref);
+    async describe(ref, workspaceRoot) {
+      const local = await workspace?.resolve(ref, workspaceRoot);
       if (local !== undefined) {
         return {
           configured: true,

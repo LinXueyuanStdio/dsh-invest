@@ -94,9 +94,17 @@ function valueOf(field: ProviderConfigField, raw: unknown): string | number | bo
   return undefined;
 }
 
-/** 把一个后端投影成安全视图。 */
-export async function projectProviderConfig(backend: ProviderConfigBackend): Promise<ProviderConfigView> {
-  const raw = await backend.read();
+/**
+ * 把一个后端投影成安全视图。
+ * @param backend - provider 的配置后端。
+ * @param workspaceRoot - 本次调用所属的工作区；后端据此查该工作区的 `.env`。
+ * @returns 不含 secret 值的投影。
+ */
+export async function projectProviderConfig(
+  backend: ProviderConfigBackend,
+  workspaceRoot?: string,
+): Promise<ProviderConfigView> {
+  const raw = await backend.read(workspaceRoot);
   const values: Record<string, string | number | boolean> = {};
   const secrets: Record<string, ProviderConfigView['secrets'][string]> = {};
   for (const field of backend.fields) {
@@ -148,6 +156,7 @@ export function sanitizeProviderConfig(backend: ProviderConfigBackend, raw: Reco
  * @param registry - 注册表。
  * @param id - provider id。
  * @param raw - 原始字段值。
+ * @param workspaceRoot - 本次调用所属的工作区；写后的回读也用它。
  * @returns 投影后的视图。
  * @throws 未知 id 或 provider 拒绝写入时。
  */
@@ -155,11 +164,12 @@ export async function writeProviderConfig(
   registry: ProviderConfigRegistry,
   id: string,
   raw: Record<string, unknown>,
+  workspaceRoot?: string,
 ): Promise<ProviderConfigView> {
   const backend = registry.get(id);
   if (backend === undefined) throw new Error(`provider-config-not-found: ${id}`);
-  await backend.write(sanitizeProviderConfig(backend, raw));
-  return await projectProviderConfig(backend);
+  await backend.write(sanitizeProviderConfig(backend, raw), workspaceRoot);
+  return await projectProviderConfig(backend, workspaceRoot);
 }
 
 /**
@@ -169,6 +179,8 @@ export async function writeProviderConfig(
  * @param path - 已经去掉 `/dsh-invest` 前缀的路径。
  * @param method - 大写的 HTTP 方法。
  * @param registry - 注册表。
+ * @param onChanged - 写成功后的通知。
+ * @param workspaceRoot - 请求所属的工作区（从会话头解析）；后端据此查 `<root>/.env`。
  * @returns 是否已经处理（false = 不认识这条路径）。
  */
 export async function handleProviderConfigRoute(
@@ -178,6 +190,7 @@ export async function handleProviderConfigRoute(
   method: string,
   registry: ProviderConfigRegistry,
   onChanged?: (id: string) => void,
+  workspaceRoot?: string,
 ): Promise<boolean> {
   if (path !== '/provider-config' && !path.startsWith('/provider-config/')) return false;
 
@@ -190,7 +203,7 @@ export async function handleProviderConfigRoute(
     const errors: Array<{ id: string; message: string }> = [];
     for (const backend of registry.list()) {
       try {
-        providers.push(await projectProviderConfig(backend));
+        providers.push(await projectProviderConfig(backend, workspaceRoot));
       } catch (error) {
         // 一个 provider 读失败不该让整张列表变空；把失败单独列出来。
         errors.push({ id: backend.id, message: error instanceof Error ? error.message : String(error) });
@@ -209,7 +222,7 @@ export async function handleProviderConfigRoute(
 
   if (method === 'GET' || method === 'HEAD') {
     try {
-      send(res, 200, { provider: await projectProviderConfig(backend) });
+      send(res, 200, { provider: await projectProviderConfig(backend, workspaceRoot) });
     } catch (error) {
       send(res, 502, { code: 'provider-config-unreadable', message: error instanceof Error ? error.message : String(error) });
     }
@@ -230,8 +243,8 @@ export async function handleProviderConfigRoute(
     ? body.value as Record<string, unknown>
     : {};
   try {
-    await backend.write(sanitizeProviderConfig(backend, raw));
-    send(res, 200, { provider: await projectProviderConfig(backend) });
+    await backend.write(sanitizeProviderConfig(backend, raw), workspaceRoot);
+    send(res, 200, { provider: await projectProviderConfig(backend, workspaceRoot) });
     try {
       onChanged?.(id);
     } catch {

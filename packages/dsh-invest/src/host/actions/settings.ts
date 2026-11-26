@@ -10,9 +10,10 @@
 
 import type { ActionRunContext } from '../../shared/actions.ts';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
-import { BUILTIN_SOURCES } from '../../shared/sources.ts';
 import type { PluginSourceInfo } from '../../shared/sources.ts';
+import { BUILTIN_SOURCES } from '../../shared/sources.ts';
 import type { InvestRuntime } from '../settings/runtime.ts';
+import type { WorkspaceHints } from '../workspace.ts';
 import type { ProviderConfigRegistry } from '../invest/provider-config.ts';
 import { projectProviderConfig, writeProviderConfig } from '../invest/provider-config-routes.ts';
 
@@ -27,6 +28,13 @@ export interface SettingsActionsOptions {
   readonly pluginSources?: () => readonly Omit<PluginSourceInfo, 'venue'>[];
   /** provider 注册的配置；有它才注册 `provider.*` 动作。 */
   readonly providerConfigs?: ProviderConfigRegistry;
+  /**
+   * 把动作的会话线索解析成工作区根（与图表/设置同一个解析器）。
+   *
+   * provider 配置的「已配置」要读该工作区的 `.env`；拿不到这个根就只能回退到
+   * 进程 cwd，而在桌面端 cwd 是 profile 目录 —— 用户仓库里的 `.env` 会被漏掉。
+   */
+  readonly workspaceRoot?: (hints: WorkspaceHints) => Promise<string>;
 }
 
 /** 会话线索 → 工作区解析入参。 */
@@ -198,18 +206,22 @@ export function registerSettingsActions(
    * provider 配置：与设置页同一份注册表、同一份安全投影。`provider.configure`
    * 让 agent 改 provider 的 KEY/参数时不必让用户先点开界面；secret 值不会被
    * `provider.list` 回读（只有 configured / masked）。
+   *
+   * 两条动作都按**调用方工作区**解析：读的是该工作区 `.env`，写仍进全局凭据域。
+   * 不传根的话会退回进程 cwd，桌面端就看不到用户打开的那个仓库。
    */
   if (options.providerConfigs !== undefined) {
     const registry = options.providerConfigs;
     add({
       name: 'provider.list', side: 'host', title: '列出 provider 配置与可用状态', idempotency: 'pure',
       args: { type: 'object' },
-      run: async () => {
+      run: async (_args, context) => {
+        const workspaceRoot = await options.workspaceRoot?.(hintsOf(context));
         const providers: unknown[] = [];
         const errors: Array<{ id: string; message: string }> = [];
         for (const backend of registry.list()) {
           try {
-            providers.push(await projectProviderConfig(backend));
+            providers.push(await projectProviderConfig(backend, workspaceRoot));
           } catch (error) {
             errors.push({ id: backend.id, message: error instanceof Error ? error.message : String(error) });
           }
@@ -230,9 +242,10 @@ export function registerSettingsActions(
           values: { type: 'object' },
         },
       },
-      run: async (args) => {
+      run: async (args, context) => {
         const value = args as { id: string; values: Record<string, unknown> };
-        return await writeProviderConfig(registry, value.id, value.values);
+        const workspaceRoot = await options.workspaceRoot?.(hintsOf(context));
+        return await writeProviderConfig(registry, value.id, value.values, workspaceRoot);
       },
     });
   }

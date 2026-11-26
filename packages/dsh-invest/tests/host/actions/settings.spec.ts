@@ -1,6 +1,6 @@
 /** 设置面动作：读得到、写得上、改一项不把别的打回出厂值。 */
 
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -9,6 +9,8 @@ import { createActionRegistry, type ActionRegistry } from '../../../src/host/act
 import { registerSettingsActions } from '../../../src/host/actions/settings.ts';
 import { createInvestRuntime, type InvestRuntime } from '../../../src/host/settings/runtime.ts';
 import { createProviderConfigRegistry, type ProviderConfigRegistry } from '../../../src/host/invest/provider-config.ts';
+import { createCredentialSeam } from '../../../src/host/trading/credentials.ts';
+import { createWorkspaceCredentials } from '../../../src/host/trading/workspace-credentials.ts';
 import type { ProviderConfigBackend } from '../../../src/shared/provider-config.ts';
 
 let root = '';
@@ -34,6 +36,7 @@ beforeEach(async () => {
   providerConfigs = createProviderConfigRegistry();
   dispose = registerSettingsActions(registry, runtime, {
     providerConfigs,
+    workspaceRoot: async (hints) => (typeof hints.cwd === 'string' ? hints.cwd : root),
     // 两条插件源：一条带资产类别/市场类型，一条不带（缺字段时不该被伪造）。
     pluginSources: () => [{
       id: 'plugin-bare', label: { zh: 'Plugin Bare', en: 'Plugin Bare' }, description: { zh: 'b', en: 'b' }, builtin: false,
@@ -87,6 +90,34 @@ describe('settings actions', () => {
     expect(backend.state['unknown']).toBeUndefined();
   });
 
+
+  it('provider.list 按调用方 cwd 读工作区 .env（不是进程 cwd）', async () => {
+    const seam = createCredentialSeam(
+      () => undefined,
+      () => ({}),
+      createWorkspaceCredentials(() => '/nonexistent-workspace'),
+    );
+    const backend: ProviderConfigBackend = {
+      id: 'workspace-demo',
+      label: { zh: '工作区示例', en: 'Workspace demo' },
+      fields: [{ key: 'token', label: { zh: 'Token', en: 'Token' }, kind: 'secret', env: 'WS_DEMO_TOKEN' }],
+      async read(workspaceRoot) {
+        return { token: (await seam.resolve('WS_DEMO_TOKEN', workspaceRoot))?.value ?? '' };
+      },
+      async write(_values, workspaceRoot) {
+        return backend.read(workspaceRoot);
+      },
+    };
+    providerConfigs.register(backend);
+    await writeFile(join(root, '.env'), 'WS_DEMO_TOKEN=from-workspace-env\n', 'utf8');
+
+    const listed = await broker.dispatch('provider.list', {}, { cwd: root });
+    expect(listed).toMatchObject({
+      ok: true,
+      result: { providers: [expect.objectContaining({ id: 'workspace-demo', configured: true })] },
+    });
+    expect(JSON.stringify(listed)).not.toContain('from-workspace-env');
+  });
 
   it('读当前设置', async () => {
     const result = await broker.dispatch('settings.get', {}, { cwd: root });

@@ -220,6 +220,30 @@ describe('CredentialSeam 工作区优先级', () => {
     expect(described).toMatchObject({ configured: true, source: 'workspace-env', masked: '••••-env' });
   });
 
+  it('显式工作区根覆盖默认根（桌面端 cwd 不是用户工作区）', async () => {
+    const other = await mkdtemp(join(tmpdir(), 'dsh-invest-explicit-root-'));
+    try {
+      await writeFile(join(other, '.env'), 'DEMO_TOKEN=from-caller-workspace\n', 'utf8');
+      const seam = createCredentialSeam(
+        () => undefined,
+        () => ({}),
+        createWorkspaceCredentials(() => root),
+      );
+      // 默认根（root）里没有 .env；只有调用方显式给的根里有。
+      expect(await seam.resolve('DEMO_TOKEN')).toBeUndefined();
+      expect(await seam.resolve('DEMO_TOKEN', other)).toEqual({
+        value: 'from-caller-workspace',
+        source: 'workspace-env',
+      });
+      expect(await seam.describe('DEMO_TOKEN', other)).toMatchObject({
+        configured: true,
+        source: 'workspace-env',
+      });
+    } finally {
+      await rm(other, { recursive: true, force: true });
+    }
+  });
+
   it('工作区没有覆盖时继承全局凭据域', async () => {
     const official = fakeCredentials();
     official.refs.set('GLOBAL_TOKEN', 'from-global');

@@ -33,6 +33,13 @@ describe('createWorkspaceCredentials', () => {
     expect(await layer.resolve('MISSING')).toBeUndefined();
   });
 
+  it('显式给根时不用构造时的默认根', async () => {
+    await writeFile(join(root, '.env'), 'DEMO_TOKEN=from-explicit\n', 'utf8');
+    const layer = createWorkspaceCredentials(() => '/nonexistent-workspace');
+    expect(await layer.resolve('DEMO_TOKEN', root)).toEqual({ value: 'from-explicit', source: 'workspace-env' });
+    expect(await layer.resolve('DEMO_TOKEN')).toBeUndefined();
+  });
+
   it('没有工作区或没有 .env 时什么都不读', async () => {
     expect(await createWorkspaceCredentials(() => undefined).resolve('DEMO_TOKEN')).toBeUndefined();
     expect(await createWorkspaceCredentials(() => root).resolve('DEMO_TOKEN')).toBeUndefined();

@@ -265,17 +265,21 @@ function registerProviderConfigs(ctx: InvestHostCtx, log: ReturnType<typeof logO
       label: variant.label,
       plugin: PLUGIN_NAME,
       fields,
-      async read() {
-        const [apiKey, apiSecret] = await Promise.all(fields.map((field) => seam.resolve(field.env!)));
+      async read(workspaceRoot) {
+        const [apiKey, apiSecret] = await Promise.all(
+          fields.map((field) => seam.resolve(field.env!, workspaceRoot)),
+        );
         return { apiKey: apiKey?.value ?? '', apiSecret: apiSecret?.value ?? '' };
       },
-      async write(values) {
+      async write(values, workspaceRoot) {
         for (const field of fields) {
           const value = values[field.key];
           if (typeof value !== 'string' || value.trim() === '') continue;
           await seam.set(field.env!, value.trim());
         }
-        const [apiKey, apiSecret] = await Promise.all(fields.map((field) => seam.resolve(field.env!)));
+        const [apiKey, apiSecret] = await Promise.all(
+          fields.map((field) => seam.resolve(field.env!, workspaceRoot)),
+        );
         return { apiKey: apiKey?.value ?? '', apiSecret: apiSecret?.value ?? '' };
       },
     };

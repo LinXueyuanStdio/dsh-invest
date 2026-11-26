@@ -19,7 +19,14 @@ export interface WorkspaceSecret {
 
 /** 工作区凭据读取层。 */
 export interface WorkspaceCredentials {
-  resolve(ref: string): Promise<WorkspaceSecret | undefined>;
+  /**
+   * 读一层工作区 `.env`。
+   *
+   * `root` 省略时才用构造时的默认根。请求/动作能拿到自己的会话工作区，就必须
+   * 显式传进来 —— 进程的 cwd 只代表启动目录（桌面端是 profile 目录），不是用户
+   * 当前打开的工作区。
+   */
+  resolve(ref: string, root?: string): Promise<WorkspaceSecret | undefined>;
 }
 
 /** 非空字符串。 */
@@ -57,15 +64,15 @@ function dotenvOf(root: string): Record<string, string> {
 
 /**
  * 造一个工作区 `.env` 读取层。
- * @param rootOf - 当前工作区根；返回 undefined 表示没有工作区。
+ * @param rootOf - 默认工作区根（调用方没有显式给根时用它）；返回 undefined 表示没有工作区。
  * @returns 只读层。
  */
 export function createWorkspaceCredentials(rootOf: () => string | undefined): WorkspaceCredentials {
   return {
-    async resolve(ref) {
-      const root = rootOf();
-      if (root === undefined) return undefined;
-      const value = textOf(dotenvOf(root)[ref]);
+    async resolve(ref, root) {
+      const workspaceRoot = root ?? rootOf();
+      if (workspaceRoot === undefined) return undefined;
+      const value = textOf(dotenvOf(workspaceRoot)[ref]);
       return value === undefined ? undefined : { value, source: 'workspace-env' };
     },
   };

@@ -167,16 +167,16 @@ function registerProviderConfigs(ctx: InvestHostCtx & CtxLike, log: ReturnType<t
     label: { zh: '长桥 OpenAPI', en: 'Longbridge OpenAPI' },
     plugin: PLUGIN_NAME,
     fields,
-    async read() {
+    async read(workspaceRoot) {
       const values: Record<string, string> = {};
       for (const field of fields) {
         if (field.env === undefined) continue;
-        const resolved = await seam.resolve(field.env);
+        const resolved = await seam.resolve(field.env, workspaceRoot);
         values[field.key] = resolved?.value ?? '';
       }
       return values;
     },
-    async write(values) {
+    async write(values, workspaceRoot) {
       for (const field of fields) {
         const value = values[field.key];
         if (typeof value !== 'string' || value.trim() === '' || field.env === undefined) continue;
@@ -185,7 +185,7 @@ function registerProviderConfigs(ctx: InvestHostCtx & CtxLike, log: ReturnType<t
       const result: Record<string, string> = {};
       for (const field of fields) {
         if (field.env === undefined) continue;
-        const resolved = await seam.resolve(field.env);
+        const resolved = await seam.resolve(field.env, workspaceRoot);
         result[field.key] = resolved?.value ?? '';
       }
       return result;
