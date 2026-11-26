@@ -80,7 +80,20 @@ it('scopes every selector, uses container queries, and injects once', () => {
   // composer 覆盖在滚动视口上，chat 的底部留白和回到底部按钮读同一个实测高度。
   const paneRule = /\.dsh-invest-executor-session-pane \{[^}]*\}/.exec(SESSION_UI_CSS)?.[0] ?? '';
   expect(paneRule).toContain('var(--ex-composer-height');
+  expect(paneRule).toContain('var(--ex-pane-bottom-gap');
   expect(paneRule).toContain('box-sizing: border-box');
+  /*
+   * 底部留白只有一处：composer 实测高度 + 共享呼吸位。视图若自己再加
+   * padding-bottom，同一个间隙会被算两遍；轨迹页的内滚曾因此盖住 composer。
+   */
+  expect(SESSION_UI_CSS).toContain('--ex-pane-bottom-gap: 12px');
+  const trajectoryRule = /\.dsh-invest-executor-session-trajectory \{[^}]*\}/.exec(SESSION_UI_CSS)?.[0] ?? '';
+  expect(trajectoryRule).not.toBe('');
+  expect(trajectoryRule).not.toMatch(/[\s;{]padding-bottom\s*:/);
+  const pluginPaneRule = /\.dsh-invest-executor-session-plugin-pane \{[^}]*\}/.exec(SESSION_UI_CSS)?.[0] ?? '';
+  expect(pluginPaneRule).toContain('var(--ex-pane-bottom-gap');
+  const chatRowsRule = /\.dsh-invest-executor-session-chat-rows \{[^}]*\}/.exec(SESSION_UI_CSS)?.[0] ?? '';
+  expect(chatRowsRule).toContain('padding: 2px 0 0');
   // chat 的滚动容器拿到确定的 flex 高度，滚动条才能贯穿 stage，而不是停在 composer 顶部。
   const bodyRule = /\.dsh-invest-executor-session-body \{[^}]*\}/.exec(SESSION_UI_CSS)?.[0] ?? '';
   expect(bodyRule).toContain('display: flex');

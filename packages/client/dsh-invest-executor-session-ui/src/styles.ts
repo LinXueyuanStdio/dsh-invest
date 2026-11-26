@@ -20,6 +20,8 @@ export const SESSION_UI_CSS = `
   /* 对齐 DSH chat InputBar 的 --dsw-radius-panel（28px）与 ApprovalPanel 的 radius-xl（20px）。 */
   --ex-radius-panel: var(--dsw-radius-panel, 28px);
   --ex-radius-xl: var(--dsw-radius-xl, 20px);
+  /* 列表滚到底时，最后一行与 composer 之间保留的呼吸位（不含 dock 自己的 8px 上边距）。 */
+  --ex-pane-bottom-gap: 12px;
   --ex-shadow-pop: 0 16px 40px rgba(0,0,0,.28);
 }
 .dsh-invest-executor-session {
@@ -405,9 +407,9 @@ export const SESSION_UI_CSS = `
   box-sizing: border-box;
   height: 100%;
   overflow: auto;
-  /* composer 覆盖在滚动区底部；留出它的实测高度，最后一行停在 composer 上方；
-     行自身的 10px 底距 + dock 的 8px 上边距构成实际的小间距。 */
-  padding: 14px 16px var(--ex-composer-height, 0px);
+  /* composer 覆盖在滚动区底部；留出它的实测高度 + 一段呼吸位，最后一行停在 composer 上方。
+     各视图不再各自加底部内边距，否则同一块留白会被算两遍。 */
+  padding: 14px 16px calc(var(--ex-composer-height, 0px) + var(--ex-pane-bottom-gap, 12px));
   scrollbar-width: thin;
   scrollbar-color: var(--ex-line-2) transparent;
 }
@@ -422,7 +424,7 @@ export const SESSION_UI_CSS = `
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding-bottom: var(--ex-composer-height, 0px);
+  padding-bottom: calc(var(--ex-composer-height, 0px) + var(--ex-pane-bottom-gap, 12px));
   scrollbar-width: thin;
   scrollbar-color: var(--ex-line-2) transparent;
 }
@@ -588,7 +590,7 @@ export const SESSION_UI_CSS = `
   border-radius: 999px;
   animation: dsh-invest-executor-session-spin .9s linear infinite;
 }
-.dsh-invest-executor-session-chat-rows { display: flex; flex-direction: column; gap: 5px; padding: 2px 0 10px; }
+.dsh-invest-executor-session-chat-rows { display: flex; flex-direction: column; gap: 5px; padding: 2px 0 0; }
 .dsh-invest-executor-session-chat-row { display: flex; align-items: flex-start; gap: 9px; margin: 3px 0; min-width: 0; }
 .dsh-invest-executor-session-chat-row[data-align="end"] { justify-content: flex-end; }
 .dsh-invest-executor-session-chat-bubble {
@@ -1125,7 +1127,6 @@ export const SESSION_UI_CSS = `
   flex-direction: column;
   gap: 9px;
   overflow: hidden;
-  padding-bottom: 0;
 }
 .dsh-invest-executor-session-trajectory-head {
   display: flex;
@@ -1329,7 +1330,7 @@ export const SESSION_UI_CSS = `
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  padding: 2px 0 24px;
+  padding: 2px 0 0;
   scrollbar-width: thin;
   scrollbar-color: var(--ex-line-2) transparent;
 }
@@ -2294,7 +2295,7 @@ export const SESSION_UI_CSS = `
   .dsh-invest-executor-session-title-line h1 { max-width: 100%; font-size: 14.5px; }
   .dsh-invest-executor-session-tabs-row { gap: 8px 12px; margin-top: 10px; }
   .dsh-invest-executor-session-action-button { padding: 0 6px; }
-  .dsh-invest-executor-session-body .dsh-invest-executor-session-pane { padding: 12px 12px var(--ex-composer-height, 0px); }
+  .dsh-invest-executor-session-body .dsh-invest-executor-session-pane { padding: 12px 12px calc(var(--ex-composer-height, 0px) + var(--ex-pane-bottom-gap, 12px)); }
   .dsh-invest-executor-session-chat-bubble { max-width: 80%; }
   .dsh-invest-executor-session-chat-row[data-align="end"] .dsh-invest-executor-session-chat-bubble { max-width: 74%; }
   .dsh-invest-executor-session-chat-aside { flex-basis: 24%; max-width: 30%; }
