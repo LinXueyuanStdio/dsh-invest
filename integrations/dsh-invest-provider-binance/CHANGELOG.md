@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **币本位盘口数量重新折成「币」**：`张 × contractSize / price` 那套换算只挂在已被删掉的
+  detail `depth` 上；盘口改走 WS 之后，`@depth` / `@bookTicker` 的「张」被当成「币」画
+  （差 `contractSize / price` 倍，约两个数量级）。现在建币本位连接前读一次
+  `dapi/exchangeInfo`（缓存 10 分钟），读不到就让这条订阅可重试地失败。
+- **清掉 detail depth 的残留**：`5ac66dc4` 摘掉了 `DetailProvider.depth`，但 REST 盘口读取器
+  （`parseBinanceDepth` / `depthDataOf` / `coinmDepthOf` / 合约面值缓存）连同它的测试与
+  README 段落都留了下来 —— 一并删除；详情只剩 `news` / `profile`。
 - **永续 / 币本位的盘口一直空着**：部分档位流两处写错 —— 频道名固定带 `@1000ms`，而
   期货上游只认 `100ms` / `500ms`（多余的后缀不报错，但**不发帧**）；帧里的档位字段是
   `b` / `a` 而不是现货的 `bids` / `asks`。现在按市场取速度、两种字段都读，永续票据与

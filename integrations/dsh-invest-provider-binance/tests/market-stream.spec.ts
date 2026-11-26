@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ConnectionInit, StreamSpec } from 'dsh-invest';
 import { binanceStreams } from '../src/host/stream.ts';
 import { binanceVelaOf } from '../src/shared/manifest.ts';
@@ -96,7 +96,7 @@ describe('Binance 公开行情通道', () => {
     const spotSocket = new FakeSocket();
     const spotSeen: string[] = [];
     await connectBinanceMarketStream(binanceStreams().spot, (tf: string) => binanceVelaOf(tf as Parameters<typeof binanceVelaOf>[0]))({
-      ...init([{ ...spec('orderbook', 'BTCUSDT'), series: { venue: 'binance', family: 'spot', symbol: 'BTC/USDT', timeframe: '1m' } }], spotSocket),
+      ...init([{ ...spec('orderbook', 'BTCUSDT'), series: { venue: 'binance', family: 'spot', symbol: 'BTC/USDT', timeframe: '1m' as const } }], spotSocket),
       openSocket: async (next) => { spotSeen.push(next); return spotSocket; },
     });
     expect(spotSeen[0]).toBe('wss://data-stream.binance.vision/stream?streams=btcusdt@depth5@1000ms');
@@ -126,7 +126,7 @@ describe('Binance 公开行情通道', () => {
 
     const spotSocket = new FakeSocket();
     const spotDriver = await connectBinanceMarketStream(binanceStreams().spot, vela)(init([
-      { ...spec('orderbook', 'BTCUSDT'), series: { venue: 'binance', family: 'spot', symbol: 'BTC/USDT', timeframe: '1m' } },
+      { ...spec('orderbook', 'BTCUSDT'), series: { venue: 'binance', family: 'spot', symbol: 'BTC/USDT', timeframe: '1m' as const } },
     ], spotSocket));
     spotSocket.open();
     await spotDriver.ready;
@@ -136,6 +136,81 @@ describe('Binance 公开行情通道', () => {
       payload: { bids: [{ price: 99, volume: 3 }], asks: [{ price: 101, volume: 4 }] },
     });
     await spotDriver.close();
+  });
+
+  it('币本位把「张」折成「币」：深度与最优买卖档都按面值/价格换算', async () => {
+    const socket = new FakeSocket();
+    const inverse = {
+      ...spec('orderbook', 'BTC/USD:BTC'),
+      series: { venue: 'binance', family: 'perp' as const, contract: { margin: 'inverse' as const, settle: 'BTC' }, symbol: 'BTC/USD:BTC', timeframe: '1m' as const },
+    };
+    const bidsAsks = { ...spec('bidsAsks', 'BTC/USD:BTC'), key: 'bidsAsks:BTCUSD_PERP', series: inverse.series };
+    const driver = await connectBinanceMarketStream(binanceStreams().coinm, (tf: string) => binanceVelaOf(tf as Parameters<typeof binanceVelaOf>[0]), {
+      contractSizes: new Map([['BTCUSD_PERP', 100]]),
+    })(init([inverse, bidsAsks], socket));
+    socket.open();
+    await driver.ready;
+    const iterator = driver.frames[Symbol.asyncIterator]();
+
+    // 10 张 × 100 USD / 60000 = 0.016666…BTC
+    socket.message('btcusd_perp@depth5@500ms', {
+      e: 'depthUpdate', E: 1, b: [['60000', '10'], ['59999', '0']], a: [['60010', '20']],
+    });
+    expect(await nextFrame(iterator)).toMatchObject({
+      key: 'orderbook:BTC/USD:BTC',
+      payload: { bids: [{ price: 60000, volume: 10 * 100 / 60000 }], asks: [{ price: 60010, volume: 20 * 100 / 60010 }] },
+    });
+
+    socket.message('btcusd_perp@bookTicker', { b: '60000', B: '10', a: '60010', A: '20' });
+    expect(await nextFrame(iterator)).toMatchObject({
+      key: 'bidsAsks:BTCUSD_PERP',
+      payload: { bid: 60000, bidVolume: 10 * 100 / 60000, ask: 60010, askVolume: 20 * 100 / 60010 },
+    });
+    await driver.close();
+  });
+
+  it('现货 / U 本位没有面值表时数量原样透传', async () => {
+    const socket = new FakeSocket();
+    const driver = await connectBinanceMarketStream(binanceStreams().spot, (tf: string) => binanceVelaOf(tf as Parameters<typeof binanceVelaOf>[0]))(
+      init([{ ...spec('orderbook', 'BTC/USDT'), series: { venue: 'binance', family: 'spot', symbol: 'BTC/USDT', timeframe: '1m' as const } }], socket),
+    );
+    socket.open();
+    await driver.ready;
+    const iterator = driver.frames[Symbol.asyncIterator]();
+    socket.message('btcusdt@depth5@1000ms', { lastUpdateId: 1, bids: [['60000', '10']], asks: [] });
+    expect(await nextFrame(iterator)).toMatchObject({ payload: { bids: [{ price: 60000, volume: 10 }] } });
+    await driver.close();
+  });
+
+  it('只有币本位连接会先读合约面值，读不到就让订阅失败', async () => {
+    const inverseSpec = {
+      ...spec('orderbook', 'BTC/USD:BTC'),
+      series: { venue: 'binance', family: 'perp' as const, contract: { margin: 'inverse' as const, settle: 'BTC' }, symbol: 'BTC/USD:BTC', timeframe: '1m' as const },
+    };
+    const markets = { spot: binanceStreams().spot, 'linear-usdt': binanceStreams().futures, 'inverse-btc': binanceStreams().coinm };
+
+    const inverseLoad = vi.fn(async () => new Map([['BTCUSD_PERP', 100]]));
+    const inverseSocket = new FakeSocket();
+    const seen: string[] = [];
+    await connectBinanceMarkets(markets, (tf: string) => binanceVelaOf(tf as Parameters<typeof binanceVelaOf>[0]), { loadContractSizes: inverseLoad })({
+      ...init([inverseSpec], inverseSocket),
+      openSocket: async (next) => { seen.push(next); return inverseSocket; },
+    });
+    expect(inverseLoad).toHaveBeenCalledTimes(1);
+    expect(seen[0]).toContain('btcusd_perp@depth5@500ms');
+
+    const spotLoad = vi.fn(async () => new Map([['BTCUSD_PERP', 100]]));
+    const spotSocket = new FakeSocket();
+    await connectBinanceMarkets(markets, (tf: string) => binanceVelaOf(tf as Parameters<typeof binanceVelaOf>[0]), { loadContractSizes: spotLoad })({
+      ...init([{ ...spec('orderbook', 'BTC/USDT'), series: { venue: 'binance', family: 'spot', symbol: 'BTC/USDT', timeframe: '1m' as const } }], spotSocket),
+      openSocket: async () => spotSocket,
+    });
+    expect(spotLoad).not.toHaveBeenCalled();
+
+    const failing = connectBinanceMarkets(markets, (tf: string) => binanceVelaOf(tf as Parameters<typeof binanceVelaOf>[0]), {
+      loadContractSizes: async () => { throw new Error('面值读不到'); },
+    })(init([inverseSpec], new FakeSocket()));
+    await expect(failing).rejects.toThrow('面值读不到');
   });
 
   it('ticker/trades/orderbook/bidsAsks 的帧映射', async () => {

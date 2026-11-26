@@ -7,8 +7,8 @@
  *  2. 用标题匹配币种代码或别名（`BTC` / `Bitcoin` / `XBT` …）；
  *  3. 只把命中的条目录成 `NewsItem`。
  *
- * **只实现 `news`**：加密没有公司 F10（`profile` 空态），CoinDesk 也没有盘口
- * （`depth` 空态）。不拿新闻编一份「币种资料」。
+ * **只实现 `news`**：加密没有公司 F10（`profile` 空态）；盘口走 market 的
+ * `orderbook` 通道，不在详情里。不拿新闻编一份「币种资料」。
  *
  * 命中 0 条时返回 `not-covered` 而不是空列表 —— 核心服务据此继续回退到
  * Binance 公告 / The Block；空列表会被当成「这个源有数据，只是今天没有」，

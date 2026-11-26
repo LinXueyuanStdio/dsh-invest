@@ -1,18 +1,14 @@
 /**
- * 长桥详情 provider:港股/美股/新加坡的 `盘口` / `资讯` / `简况`。
+ * 长桥详情 provider:港股/美股/新加坡的 `资讯` / `简况`。
+ *
+ * 盘口不在这里 —— 详情不再有 depth section,盘口走 market 的 `orderbook` 通道
+ * (`host/stream.ts` 的 SDK 推送)。
  *
  * 端点是核实过的官方 OpenAPI(不是猜的):
  *
- * - 盘口: `POST /quote/depth`(`rust/src/quote/cmd_code.rs` 的
- *   `GET_SECURITY_DEPTH → /quote/depth`,请求体 `{symbol}`),返回
- *   `{ask:[{position,price,volume,order_num}], bid:[...]}` —— 价格是**字符串**。
- * - 快照: `POST /quote/quotes`(同上 `GET_REALTIME_QUOTE → /quote/quotes`),
- *   返回 `{secu_quote:[{last_done,prev_close,open,high,low,timestamp,volume,turnover}]}`。
- *   盘口本身不带最新价/昨收,所以快照要单独取一次;两个请求并行,谁失败都不拖
- *   另一个(`有快照没有档` / `有档没有快照` 都是可展示的状态)。
  * - 资讯: `GET /v1/content/{symbol}/news`(`rust/src/content/context.rs`)。
  * - 简况: `GET /v1/quote/comp-overview?symbol=`(`rust/src/fundamental/context.rs`)。
- *
+ * 
  * 市场时钟:`700.HK` 用 `Asia/Hong_Kong`、`AAPL.US` 用 `America/New_York`;
  * 时区来自标的后缀(与 K 线 venue 同一份),不从响应里猜。
  *
@@ -23,8 +19,6 @@
  */
 
 import type {
-  DepthLevel,
-  DepthSnapshot,
   DetailPorts,
   DetailProvider,
   DetailQuery,
@@ -137,27 +131,6 @@ function failureOfError(error: unknown): DetailResult<never> {
     message: error instanceof Error ? error.message : String(error),
     retryable: true,
   };
-}
-
-/** 读一档;价格缺失/为 0 或量不为正时返回 undefined —— 不补 0。 */
-function levelOf(value: unknown): DepthLevel | undefined {
-  const record = asRecord(value);
-  if (record === undefined) return undefined;
-  const price = numberOf(record['price']);
-  const volume = numberOf(record['volume']);
-  if (price === undefined || volume === undefined || price <= 0 || volume <= 0) return undefined;
-  return { price, volume };
-}
-
-/** 按 `position` 升序(1 = 最优档);缺 position 时保持原序。 */
-function orderedLevels(rows: readonly unknown[]): DepthLevel[] {
-  const withPosition = rows
-    .map((row) => ({ row, position: numberOf(asRecord(row)?.['position']) ?? Number.MAX_SAFE_INTEGER }))
-    .sort((left, right) => left.position - right.position)
-    .map((entry) => entry.row);
-  return withPosition
-    .map((row) => levelOf(row))
-    .filter((level): level is DepthLevel => level !== undefined);
 }
 
 /** 时间戳:上游给 Unix 秒(字符串或数字),`>= 1e12` 视为毫秒。 */

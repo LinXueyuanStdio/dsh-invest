@@ -44,6 +44,10 @@ Hub：对使用方它和推送是同一个 `ticker` / `orderbook` 通道。
 - `liquidations`：`!forceOrder@arr`（全市场）或 `<symbol>@forceOrder`；
 - `bidsAsks`：`<symbol>@bookTicker`。
 
+币本位的档位数量是「张」：建这条连接前先读一次 `dapi/exchangeInfo` 的 `contractSize`
+（缓存 10 分钟），把 `@depth` / `@bookTicker` 的数量折成「币」；读不到就让订阅可重试地失败，
+不拿张当币画。
+
 `markPrice/fundingRate/liquidations` 只对 USDⓈ-M / COIN-M 声明，并写进
 `StreamCaps.channelMarkets`；spot 在 Hub 订阅入口就得到 `not-covered`，不会把同一条
 slot 上支持的通道一起拖垮。私有 user data stream 仍只服务执行器，没有变成

@@ -27,7 +27,7 @@ node packages/dsh-invest/scripts/migrate-binance-identity.mjs <workspace> --writ
 | `stream` | 现货 / USDⓈ-M / COIN-M 的 K 线推送；一条连接只装一个市场（三个 origin） |
 | `lake` | 三个驱动（spot / usdm / coinm），三个市场都可热读 |
 | `execution` | `paper`（现货 / USDⓈ-M / COIN-M）/ `testnet` / `live` 执行器 + Binance 交易所适配器；`instrumentIdOf` 提供图表下单的标的身份 |
-| `detail` | 盘口 + 币种资料 + Binance 公告 |
+| `detail` | 币种资料 + Binance 公告（盘口走 `stream` 的 `orderbook`） |
 
 市场写在 ticker 里，标的用**规范写法**（`BASE/QUOTE[:SETTLE]`），两者一起构成
 行情面身份：
@@ -52,21 +52,22 @@ node packages/dsh-invest/scripts/migrate-binance-identity.mjs <workspace> --writ
 | K 线成交额 | 省略 | 上游不给 USD 额；拿币量或张数冒充会让同一个字段变意思 |
 | 24h 快照 `quoteVolume` | USD | `baseVolume × weightedAvgPrice` |
 | 24h 量 / 额（详情） | 币 / USD | 同上两个字段 |
-| 盘口数量 | **币**（已换算） | dapi 给的是张；按 `张 × contractSize / price` 折算，面值读不到就报可重试的失败 |
+| 盘口数量 | **币**（已换算） | dapi 的 `@depth` / `@bookTicker` 给的是张；按 `张 × contractSize / price` 折算（面值读 `dapi/exchangeInfo`，缓存 10 分钟），读不到就让这条订阅可重试地失败 |
 | 推送帧 `volume` | **币** | kline 帧里 `v` 是张数、`q` 才是币量（与 REST 第 6/8 列同义）；取错会让最新一根跳三个数量级 |
 
 交易面（下单 / 持仓 / 风控白名单）用另一套写法：行情面 ticker 由
 `execution.instrumentIdOf` 折成 `BTC/USD:BTC`（反向永续）或 `BTC/USDT`（现货与
 USDⓈ-M），图表下单不再自己拼字符串。
 
-### 标的详情：盘口 + 币种资料 + Binance 公告
+### 标的详情：币种资料 + Binance 公告
 
 每个 manifest 的详情切面只认**自己的 venue**：`binance` 认线上交易对，
 `binance-testnet` 认测试网交易对；两份不会再同时接受同一个请求。USDⓈ-M 用
 `linear-usdt:` 前缀指认（`AAPL` 不算）。
 
-- **盘口**：`/api/v3/depth`(永续 `/fapi/v1/depth`)的五档，买一/卖一在前；
-  价或量为 0/负数的坏档直接丢掉，**不补 0**。
+盘口不在详情里（详情只剩 `news` / `profile`）：五档走 market 的 `orderbook`
+通道，与图表/详情面板的盘口 tab 同一份上游；买一/卖一在前，价或量为 0/负数的
+坏档直接丢掉，**不补 0**。
 - **24h 快照**：`/api/v3/ticker/24hr` 的最新价、24h 开/高/低、涨跌、成交量与
   成交额；`timezone: 'UTC'`。24h 统计不是「昨收」，字段名仍按面板契约放在
   `prevClose`/`open` 等格子里。
@@ -84,7 +85,7 @@ USDⓈ-M），图表下单不再自己拼字符串。
 （浏览器直连的 `BinanceProvider` 已退役，见 02 §数据源插件）。
 
 缺了这个包,界面上的表现是:图表里没有 `BINANCE`,交易账户页没有 Binance
-连接卡,行情湖里没有这一格,标的详情没有盘口 —— 核心本身不会因此报错。
+连接卡,行情湖里没有这一格,盘口与 Binance 公告都读不到 —— 核心本身不会因此报错。
 
 ### 本地模拟盘(paper):和线上同一个执行器接口
 
