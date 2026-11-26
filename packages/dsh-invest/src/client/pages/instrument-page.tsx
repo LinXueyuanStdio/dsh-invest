@@ -8,7 +8,7 @@
  * @module dsh-invest/client/pages/instrument-page
  */
 
-import { createElement, useEffect, useState, type ReactNode } from 'react';
+import { createElement, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { InstrumentDetailFace, InstrumentDetailInstance } from '../instrument/types.ts';
 import type { PageRenderProps } from '../invest/pages.ts';
 
@@ -26,10 +26,14 @@ export interface InstrumentPageParams {
 export function createInstrumentPage(detail: InstrumentDetailFace): (props: PageRenderProps<InstrumentPageParams>) => ReactNode {
   return function InstrumentPage({ params, back }: PageRenderProps<InstrumentPageParams>): ReactNode {
     const [instance, setInstance] = useState<InstrumentDetailInstance | undefined>(undefined);
+    const host = useRef<HTMLDivElement | null>(null);
     useEffect(() => {
       const created = detail.create({
         target: { instrumentId: params.instrumentId },
         variant: 'page',
+        // 页面在栈里就是「可见」；隐藏/切走由 visibilityRoot 观察，别让盘口在后台轮询。
+        visible: true,
+        visibilityRoot: () => host.current,
         // 非模态：页面栈本身就是外壳，再套一层模态层会把它缩成居中的浮层。
         // 视图 header 的返回接页面栈的 back；不接的话那颗箭头只是「上一个标的」。
         onBack: back,
@@ -38,6 +42,8 @@ export function createInstrumentPage(detail: InstrumentDetailFace): (props: Page
       setInstance(created);
       return () => { created.dispose(); };
     }, [detail, params.instrumentId, params.template]);
-    return instance === undefined ? null : createElement('div', { className: 'dsh-invest-instrument-page' }, createElement(instance.View));
+    return instance === undefined
+      ? null
+      : createElement('div', { className: 'dsh-invest-instrument-page', ref: host }, createElement(instance.View));
   };
 }
