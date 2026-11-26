@@ -15,6 +15,7 @@ Viben 的 `baseUrl` 指过去）与东财、腾讯、新浪、同花顺的公开
 | `04-trending` | 进「热榜」→ 看同花顺前 10 名与 7×24 快讯 → 点「查看更多」进整页榜单 → 返回 → 深色/窄屏 | 两段各有真实行；涨跌幅是形状而不是具体数字；整页 50 行且覆盖整个投资面板；返回后回到热榜；深色可读、窄屏不横向溢出 | `hot-tab.png`、`hot-page.png`、`hot-page-end.png`、`hot-dark.png`、`hot-narrow.png` |
 | `05-card-details` | 发现页按顺序点开全部 10 张卡 → 每页详情首屏（页面自身可滚时再滚到底补一张）→ 数据中心卡进行情页后从导航回首页 | 10 张卡都点得开；详情都画出了内容；返回键退栈后回到网格；每页留图（含长页的 `-end`） | `card-<序号>-<card-id>.png`，如 `card-1-eastmoney-today.png`、`card-9-eastmoney-calendar.png`、`card-10-data-center.png`（长页另有 `-end`；结尾补一张 `card-9-eastmoney-calendar-dark.png` 守住深色底） |
 | `07-wide` | 1440 的右栏看两列 → 点右栏全屏键 → 窗口拉到 2400 / 3000 | 网格按**容器宽度**涨列：右栏 2 列、全屏 4 列、2400 六列、3000 八列；每一步卡片两两不相交、面板不横向溢出；末尾动作条收窄居中；信息流到位时是 ≥2 列的网格 | `us7-panel-2col.png`、`us7-wide-6col.png`、`us7-wide-8col.png` |
+| `08-trending-wide` | 1440 点右栏全屏 → 进「热榜」→ 看榜单与快讯并排 → 点「查看更多」→ 拉到 1960 | 榜单列定宽（<480px），快讯 1440 两栏、1960 三栏；整页 50 行 1440 两栏、1960 三栏；面板不横向溢出 | `us8-trending-1440.png`、`us8-hot-page-1440.png`、`us8-hot-page-1960.png`、`us8-trending-1960.png` |
 
 
 ## 跑
