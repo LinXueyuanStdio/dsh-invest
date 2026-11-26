@@ -497,17 +497,26 @@ export function ChartPage(props: ChartPageProps): ReactElement {
   }, []);
 
   /*
-   * 降级状态是**边沿**通知:实时断/恢复、文档来源、市场变更未保存各一次。
+   * 实时断线要说,但**不能立刻说**:mux 连上是异步的,首帧必然 down,立即报会在每次
+   * 打开图表时闪一条假告警。所以持续 3 秒才报一次;恢复时只在报过之后再说一句。
    * 它们以前常驻在顶部横条上;横条拆掉后不再有常驻位(见 spec §7 的已知代价)。
    */
-  useChangeToast(liveDown, (previous, next) => {
-    // 打开页面时 mux 还在连,首帧必然是 down —— 这时报一条再报一条"已恢复"只会刷屏。
-    // 只在**已经连上过**之后的中断才说;代价是页面打开时就已断线的情形要等下一次状态变化。
-    if (previous === undefined) return undefined;
-    return next
-      ? { kind: 'error', title: t('chart.status.liveDown'), id: 'chart.live', duration: 6000 }
-      : { kind: 'success', title: t('chart.status.liveBack'), id: 'chart.live', duration: 4000 };
-  });
+  const liveDownAnnounced = useRef(false);
+  useEffect(() => {
+    const offline = (): void => {
+      liveDownAnnounced.current = true;
+      showToast({ kind: 'error', title: tRef.current('chart.status.liveDown'), id: 'chart.live', duration: 6000 });
+    };
+    if (!liveDown) {
+      if (liveDownAnnounced.current) {
+        liveDownAnnounced.current = false;
+        showToast({ kind: 'success', title: tRef.current('chart.status.liveBack'), id: 'chart.live', duration: 4000 });
+      }
+      return undefined;
+    }
+    const timer = setTimeout(offline, 3000);
+    return () => { clearTimeout(timer); };
+  }, [liveDown]);
   /*
    * 文档来源用「降级 / 普通来源」做键,不用整个对象:换标的会换出一个新对象,
    * 拿对象当值会在每次换标的重提里再弹一遍。

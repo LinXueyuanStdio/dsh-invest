@@ -204,6 +204,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   toastHost?.unmount();
   toastHost = undefined;
+  vi.useRealTimers();
 });
 
 describe('自选联动', () => {
@@ -1603,6 +1604,24 @@ describe('失败通知', () => {
     currentVelaExtensionsBridge()!.saveReplayInterval(2000);
     await settle();
     expect(saves()).toHaveLength(1);
+    view.unmount();
+  });
+});
+
+describe('实时连接', () => {
+  it('断线持续 3 秒才说,首帧的连接中不算断线', async () => {
+    vi.useFakeTimers();
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+
+    // 首帧 mux 还在连:先不能说。
+    expect(document.body.textContent).not.toContain(DICT_ZH['chart.status.liveDown']);
+    await flush(async () => { await vi.advanceTimersByTimeAsync(2999); });
+    expect(document.body.textContent).not.toContain(DICT_ZH['chart.status.liveDown']);
+
+    await flush(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(document.body.textContent).toContain(DICT_ZH['chart.status.liveDown']);
     view.unmount();
   });
 });
