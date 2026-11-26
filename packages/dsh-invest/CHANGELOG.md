@@ -16,6 +16,12 @@
 - **插件详情页补上「通用 / 回放 / 代理」**：偏好卡片新增三个分组，与设置对话框
   同一份工作区设置；改动即时写回 `/settings`，代理地址可单独保存与测试。
 
+### Removed
+
+- **图表页底部的交易面板**（`.dsh-invest-chart-trading`）：账户/持仓/挂单/算法/
+  成交/订单历史/策略页签，连同折叠展开与拖动改高度的交互一起移除；图表区回到纯画布。
+  这些视图仍在交易页。
+
 ### Fixed
 
 - **manifest 的 `announcements` 没有被投影**：`projectDetail` 只桥 `news` / `profile` /
@@ -118,11 +124,6 @@
   `useQuoteBatch` 在页面内按语义 need 合并：同一只票被多张卡片要价时只发一条
   `quotes` 订阅；quotes 批量按 `refreshSec/global` 取 id 并集，再按卡片切片扇出。
   `features` 新增 `dataNeed`。
-- **图表交易面板接入扩展行情与私有流**：新增「市场」页（`markPrice` /
-  `fundingRate` / `liquidations` / `bidsAsks`）与「实时」页（`balance` /
-  `orders` / `positions` / `myTrades`）。源不支持某个 kind 时显示不可用，不拿
-  轮询或其他 kind 冒充；私有流按账户的受管连接 id 鉴权，Paper 账户不订阅。
-
 ### Changed (breaking)
 
 - **工作区数据根改为 `<workspace>/.dsh/invest/`**（原 `.dsh-invest/`）：与行情湖既有的

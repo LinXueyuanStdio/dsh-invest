@@ -3,7 +3,7 @@
  *
  * 轨迹：390×844（触屏）打开图表 → 一级导航翻到底部横排（图标上、文字下）
  * → Vela 从 desktop topbar 切成 mobile 底栏 → 打开布局弹层 / 更多抽屉
- * → 展开底部交易面板 → 再压到 320、横屏 844×390、平板 768×1024。
+ * → 再压到 320、横屏 844×390、平板 768×1024。
  *
  * 断言的是「手机版是不是重新排布」而不是「缩小后还能看」：topbar 必须退场、
  * 底部导航与 Vela 底栏的入口必须都在、可点目标 ≥48px、整页没有横向溢出。
@@ -199,19 +199,6 @@ test.describe('图表的手机 chrome', () => {
     await expect(page.locator('.vela-md-list')).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('chart-mobile-more.png') });
     await page.keyboard.press('Escape');
-
-    // 底部交易面板：折叠态给 40px 的页签/按钮让出高度。
-    const collapse = page.getByTestId('chart-trading-collapse');
-    await collapse.click();
-    await expect(page.locator('.dsh-invest-chart-trading')).not.toHaveClass(/is-collapsed/, { timeout: 10_000 });
-    const tabHeights = await page.locator('.dsh-invest-chart-trading-tabs button').evaluateAll(
-      (nodes) => nodes.map((node) => node.getBoundingClientRect().height),
-    );
-    expect(tabHeights.length).toBeGreaterThan(0);
-    for (const height of tabHeights) expect(height).toBeGreaterThanOrEqual(40);
-    await page.screenshot({ path: testInfo.outputPath('chart-mobile-trading.png') });
-    await collapse.click();
-    await expect(page.locator('.dsh-invest-chart-trading')).toHaveClass(/is-collapsed/, { timeout: 10_000 });
 
     // 320 回归档：仍不横向溢出，底部导航仍完整。
     await page.setViewportSize({ width: 320, height: 568 });

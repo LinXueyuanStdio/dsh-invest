@@ -47,20 +47,6 @@ describe('STYLE_TEXT', () => {
     expect(STYLE_TEXT).toContain('@media (pointer: coarse)');
   });
 
-  test('底部交易面板:声明的高度就是量到的高度,画布与面板之间不留白缝', () => {
-    /*
-     * 拖动起点、`aria-valuenow` 与 localStorage 里的记忆值全都读
-     * getBoundingClientRect。content-box 下那条 border-top 会额外加 1px(拖到 295
-     * 实际占 296),而头(36px + 下边框)又会比栏高 1px、把侧栏 body 撑出 1px 滚动。
-     * 收起高度由头自己决定:头在触屏那一档会长到 48px。
-     */
-    expect(STYLE_TEXT).toMatch(/\.dsh-invest-chart-trading \{[^}]*box-sizing: border-box;/);
-    expect(STYLE_TEXT).toMatch(/\.dsh-invest-chart-trading-head \{[^}]*box-sizing: border-box;[^}]*min-height: 36px;/);
-    expect(STYLE_TEXT).toMatch(/\.dsh-invest-chart-trading\.is-collapsed \{\s*height: auto;/);
-    // 画布与面板之间只留面板自己的 border-top,不再有第二条白带。
-    expect(STYLE_TEXT).toMatch(/\.dsh-invest-chart-root \{[^}]*gap: 0;/);
-  });
-
   test('Executor Session 头部的开始按钮有自己的成功色背景(不会被 controls button 的白色背景吞掉)', () => {
     /*
      * `.dsh-invest-session-controls button` 的背景规则（0,1,1）比裸
@@ -128,8 +114,6 @@ describe('STYLE_TEXT', () => {
     expect(touch).not.toBe('');
     expect(touch).toMatch(/\.dsh-invest-chart-tab-close \{\s*width: 40px;\s*height: 40px;/);
     expect(touch).toMatch(/\.dsh-invest-chart-tabs-new,[\s\S]*?min-width: 40px;/);
-    // 收起高度跟着头走(头 48px),不再手写一个会和头的下边框差 1px 的 height。
-    expect(touch).toMatch(/\.dsh-invest-chart-trading-head \{\s*min-height: 48px;/);
     expect(touch).toMatch(/\.dsh-invest-layout-custom-cell \{\s*width: 40px;\s*height: 40px;/);
     expect(touch).toMatch(/\.dsh-invest-layout-custom \{\s*grid-template-columns: repeat\(4, 40px\);/);
   });

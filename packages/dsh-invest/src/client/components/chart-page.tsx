@@ -66,7 +66,6 @@ import { getSessionId, getShell, type ReadResult } from '../shell.ts';
 import { currentInvestService } from '../invest/current.ts';
 import { pageInvest } from '../invest/page-link.ts';
 import { PreferencesDialog } from './preferences-dialog.tsx';
-import { ChartTradingPanel } from './chart-trading-panel.tsx';
 import { LayoutDialog } from './layout-dialog.tsx';
 
 /** 页面入参。语言面由 tab 根传下来;单独挂载时可以不给(走默认语言字典)。 */
@@ -1525,13 +1524,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             : { alternatives: cardAlternatives, alternativeLabel: t('chart.alt.pick') })}
         />
       ) : null}
-      <ChartTradingPanel
-        t={t}
-        symbol={documentState.symbol}
-        {...(getShell()?.trading === undefined ? {} : { api: getShell()!.trading })}
-        onConnect={() => { setSettingsTab('trading'); setDialogOpen(true); }}
-        onSettings={() => { setSettingsTab('general'); setDialogOpen(true); }}
-      />
       {dialogOpen ? (
         <PreferencesDialog
           t={t}

@@ -1306,11 +1306,7 @@ const CSS = `
   flex: 1;
   height: 100%;
   min-height: 0;
-  /*
-   * 不留 gap:画布和底部面板之间只该有一条接缝(面板自己的 border-top)。
-   * 以前这里是 6px —— 那是「标签头 + 状态行 + 画布」那一版留下的,
-   * 现在标签头搬到了外层,这条缝就只剩一条白带。
-   */
+  /* 画布之外没有别的常驻区,不留缝。 */
   gap: 0;
 }
 
@@ -4254,302 +4250,6 @@ const CSS = `
   }
 }
 
-.dsh-invest-chart-trading {
-  position: relative;
-  flex: none;
-  /*
-   * 声明的高度必须就是量到的高度:aria-valuenow、拖动起点与
-   * localStorage 里的记忆值全都读 getBoundingClientRect。content-box 下那条
-   * border-top 会额外加 1px —— 拖到 295 实际占 296,拖动时「松手的位置」与
-   * 「看到的高度」也差 1px。
-   */
-  box-sizing: border-box;
-  height: 238px;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  border-top: 1px solid var(--dsw-alias-border-l2, currentColor);
-  background: var(--dsw-alias-bg-layer-1, transparent);
-}
-
-/*
- * 收起时高度就是一条头。不写死 36/48:头的高度在触屏那一档会变(36 → 48),
- * 用魔数去追它只会让头比栏高 1px、把侧栏 body 撑出 1px 滚动。
- */
-.dsh-invest-chart-trading.is-collapsed {
-  height: auto;
-}
-
-/*
- * 上沿的拖动条。
- *
- * 用绝对定位压在边框上而不是占一行高度:面板的高度是用户自己拖出来的,
- * 再让把手分走 10px 会让「拖到这里」和「看到的高度」永远差一截。
- * 上下各露出 5px 是为了在触屏上也有够大的命中区。
- */
-.dsh-invest-chart-trading-resize {
-  position: absolute;
-  top: -5px;
-  left: 0;
-  right: 0;
-  z-index: 2;
-  height: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: row-resize;
-  touch-action: none;
-  outline: none;
-}
-
-.dsh-invest-chart-trading-resize::after {
-  content: '';
-  width: 36px;
-  height: 3px;
-  border-radius: 999px;
-  background: var(--dsw-alias-border-l2, currentColor);
-  /* 常驻一点透明度:完全藏起来的话,没人会去拖一条看不见的线。 */
-  opacity: 0.55;
-  transition: opacity 120ms ease;
-}
-
-.dsh-invest-chart-trading-resize:hover::after,
-.dsh-invest-chart-trading-resize:focus-visible::after,
-.dsh-invest-chart-trading.is-resizing .dsh-invest-chart-trading-resize::after {
-  opacity: 1;
-}
-
-.dsh-invest-chart-trading-resize:focus-visible {
-  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12));
-  border-radius: 6px;
-}
-
-.dsh-invest-chart-trading.is-resizing {
-  user-select: none;
-}
-
-.dsh-invest-chart-trading-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  /*
-   * 36px 是**含下边框**的最小高度:不带 border-box 时头比栏高 1px,溢出那 1px
-   * 会把侧栏 body 撑出滚动。用 min-height 而不是 height,内容更高时头还能长。
-   */
-  box-sizing: border-box;
-  min-height: 36px;
-  padding: 0 10px;
-  border-bottom: 1px solid var(--dsw-alias-border-l2, currentColor);
-}
-
-.dsh-invest-chart-trading-tabs {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  flex: 1;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: thin;
-}
-
-.dsh-invest-chart-trading-tabs button {
-  flex: none;
-  padding: 5px 9px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--dsw-alias-label-tertiary, inherit);
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.dsh-invest-chart-trading-tabs button:hover {
-  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12));
-  color: var(--dsw-alias-label-primary, inherit);
-}
-
-.dsh-invest-chart-trading-tabs button.is-active {
-  background: var(--dsw-alias-bg-layer-3, rgba(127, 127, 127, 0.16));
-  color: var(--dsw-alias-label-primary, inherit);
-}
-
-.dsh-invest-chart-trading-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-}
-
-.dsh-invest-chart-trading-actions > button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 25px;
-  height: 25px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--dsw-alias-label-tertiary, inherit);
-  cursor: pointer;
-}
-
-.dsh-invest-chart-trading-actions > button:hover {
-  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12));
-  color: var(--dsw-alias-label-primary, inherit);
-}
-
-.dsh-invest-chart-trading-account {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin-right: 2px;
-  color: var(--dsw-alias-label-tertiary, inherit);
-  font-size: 10.5px;
-}
-
-.dsh-invest-chart-trading-account select {
-  max-width: 126px;
-  padding: 3px 6px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 10.5px;
-}
-
-.dsh-invest-chart-trading-body {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 10px 12px;
-}
-
-.dsh-invest-chart-trading-connect {
-  height: 100%;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 7px;
-  text-align: center;
-  color: var(--dsw-alias-label-secondary, inherit);
-}
-
-.dsh-invest-chart-trading-connect strong {
-  font-size: 13px;
-  color: var(--dsw-alias-label-primary, inherit);
-}
-
-.dsh-invest-chart-trading-connect span {
-  max-width: 460px;
-  font-size: 11px;
-  color: var(--dsw-alias-label-tertiary, inherit);
-}
-
-.dsh-invest-chart-trading-connect button {
-  margin-top: 2px;
-  padding: 6px 13px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 7px;
-  background: var(--dsw-alias-bg-layer-2, transparent);
-  color: var(--dsw-alias-label-primary, inherit);
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.dsh-invest-chart-trading-metrics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 22px;
-  margin: 0;
-}
-
-.dsh-invest-chart-trading-metrics div {
-  display: grid;
-  gap: 2px;
-}
-
-.dsh-invest-chart-trading-metrics dt {
-  font-size: 10px;
-  color: var(--dsw-alias-label-tertiary, inherit);
-}
-
-.dsh-invest-chart-trading-metrics dd {
-  margin: 0;
-  font-size: 15px;
-  font-variant-numeric: tabular-nums;
-}
-
-.dsh-invest-chart-trading-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 11px;
-}
-
-.dsh-invest-chart-trading-table th,
-.dsh-invest-chart-trading-table td {
-  padding: 5px 8px;
-  text-align: left;
-  border-bottom: 1px solid var(--dsw-alias-border-l2, currentColor);
-  white-space: nowrap;
-}
-
-.dsh-invest-chart-trading-table th {
-  color: var(--dsw-alias-label-tertiary, inherit);
-  font-weight: 500;
-}
-
-.dsh-invest-chart-trading-empty {
-  margin: 0;
-  padding: 20px 0;
-  text-align: center;
-  font-size: 11px;
-  color: var(--dsw-alias-label-tertiary, inherit);
-}
-
-.dsh-invest-chart-trading-note {
-  margin: 8px 0 0;
-  font-size: 11px;
-  color: var(--dsw-alias-label-tertiary, inherit);
-}
-
-.dsh-invest-chart-trading-section {
-  margin-top: 10px;
-}
-
-.dsh-invest-chart-trading-section-title {
-  margin: 10px 0 6px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--dsw-alias-label-secondary, inherit);
-}
-
-.dsh-invest-chart-trading-live {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.dsh-invest-chart-trading-market {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-@container dsh-invest-chart (max-width: 720px) {
-  .dsh-invest-chart-trading {
-    height: 210px;
-  }
-
-  .dsh-invest-chart-trading-account span {
-    display: none;
-  }
-}
-
 /*
  * 窄档顶栏:面板开关 → 截图/画线工具 → 回放/布局,依次收进「更多」菜单。
  * 阈值和 extensions.ts 的 MORE_MENU_EXTRAS_AT / MORE_MENU_PRIMARY_AT 一一对应;
@@ -5541,8 +5241,8 @@ const CSS = `
     right: 8px;
     top: 48px;
     width: auto;
-    /* 底栏(53px)+ 底部交易面板(折叠 49px)+ 间距:弹层不许盖住布局入口自己。 */
-    max-height: calc(100% - 180px);
+    /* 底栏(53px)+ 间距:弹层不许盖住布局入口自己。 */
+    max-height: calc(100% - 130px);
   }
 
   .dsh-invest-layout-subtitle {
@@ -9917,8 +9617,7 @@ const CSS = `
   margin: 0;
 }
 
-.dsh-invest-workspace-error button,
-.dsh-invest-chart-trading-error button {
+.dsh-invest-workspace-error button {
   min-height: 24px;
   padding: 0 9px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
@@ -9928,20 +9627,6 @@ const CSS = `
   font: inherit;
   font-size: 10px;
   cursor: pointer;
-}
-
-.dsh-invest-chart-trading-error {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 8px 10px;
-}
-
-.dsh-invest-chart-trading-error p {
-  margin: 0;
-  color: var(--dsw-alias-state-error-primary, #b42318);
-  font-size: 10px;
 }
 
 .dsh-invest-trade-unknown {
@@ -11288,8 +10973,7 @@ const CSS = `
 
 /*
  * 触屏:图表页的点击目标一律抬到 40px。宽度断点管的是「排不排得下」,这一条
- * 问的是「手指点不点得中」—— 平板上两者可能只命中一个。底部交易面板折叠时也跟着
- * 抬高,否则 40px 的按钮会被 36px 的外壳裁掉。
+ * 问的是「手指点不点得中」—— 平板上两者可能只命中一个。
  */
 @media (pointer: coarse) {
   .dsh-invest-chart-settings {
@@ -11325,25 +11009,6 @@ const CSS = `
   .dsh-invest-chart-empty-action {
     min-height: 40px;
     padding: 8px 12px;
-  }
-
-  /* 收起高度由头自己决定(见 .dsh-invest-chart-trading.is-collapsed),这里只放大头。 */
-  .dsh-invest-chart-trading-head {
-    min-height: 48px;
-  }
-
-  .dsh-invest-chart-trading-tabs button {
-    min-height: 40px;
-    padding: 8px 10px;
-  }
-
-  .dsh-invest-chart-trading-actions > button {
-    width: 40px;
-    height: 40px;
-  }
-
-  .dsh-invest-chart-trading-account select {
-    min-height: 36px;
   }
 
   .dsh-invest-layout-close {
