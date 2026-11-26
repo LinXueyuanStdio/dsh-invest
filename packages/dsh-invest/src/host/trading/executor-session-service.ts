@@ -7,10 +7,14 @@ import {
 } from 'dsh-invest-executor-session-format';
 import {
   SessionLifecycleError,
+  assertEventRefs,
+  createEventIndex,
   createExecutorSession,
   isTerminalSessionState,
+  rememberEventIndex,
   openExecutorSession,
   reduceExecutorSessionState,
+  type EventIndex,
   type ExecutorSessionHandle,
   type ExecutorSessionState,
 } from 'dsh-invest-executor-session';
@@ -68,6 +72,13 @@ interface LinkState {
   readonly agents: readonly string[];
 }
 
+/** append 闸门的增量状态：id 索引、已接受的订阅、actionId → name（判断退订）。 */
+interface SessionGate {
+  readonly index: EventIndex;
+  readonly subscriptions: Set<string>;
+  readonly actionNames: Map<string, string>;
+}
+
 function dataOf(event: ExecutorEvent): Record<string, unknown> | undefined {
   const data = event.data;
   if (data === null || typeof data !== 'object' || Array.isArray(data)) return undefined;
@@ -108,6 +119,99 @@ export function createExecutorSessionService(
   const checkpointEvery = options.checkpointEvery ?? 500;
   /** 上次 checkpoint 盖到的 seq；它只是加速器，缺了也不影响正确性。 */
   const checkpoints = new Map<string, number>();
+  /** 每条会话的 append 闸门；open/create 时建好，append 时增量维护。 */
+  const gates = new Map<string, SessionGate>();
+
+  function gateOfHeader(header: ExecutorSessionHeader): SessionGate {
+    return { index: createEventIndex([], header), subscriptions: new Set(), actionNames: new Map() };
+  }
+
+  /** 把一条已写入的事件并进闸门；订阅的 open/close 只看 accepted 的 result。 */
+  function rememberGate(gate: SessionGate, event: PendingExecutorEvent | ExecutorEvent): void {
+    rememberEventIndex(gate.index, event);
+    const data = dataOf(event as ExecutorEvent);
+    if (data === undefined) return;
+    if (event.type === 'action/call') {
+      const actionId = data['actionId'];
+      const name = data['name'];
+      if (typeof actionId === 'string' && actionId !== '' && typeof name === 'string') {
+        gate.actionNames.set(actionId, name);
+      }
+      return;
+    }
+    if (event.type !== 'action/result' || data['status'] !== 'accepted') return;
+    const actionId = data['actionId'];
+    const subscriptionId = data['subscriptionId'];
+    if (typeof subscriptionId !== 'string' || subscriptionId === '') return;
+    if (typeof actionId === 'string' && gate.actionNames.get(actionId) === 'unsubscribe') {
+      gate.subscriptions.delete(subscriptionId);
+    } else {
+      gate.subscriptions.add(subscriptionId);
+    }
+  }
+
+  function gateFrom(header: ExecutorSessionHeader, events: readonly ExecutorEvent[]): SessionGate {
+    const gate = gateOfHeader(header);
+    for (const event of events) rememberGate(gate, event);
+    return gate;
+  }
+
+  async function gateOf(sessionId: string, header: ExecutorSessionHeader): Promise<SessionGate> {
+    const cached = gates.get(sessionId);
+    if (cached !== undefined) return cached;
+    let events: readonly ExecutorEvent[] = [];
+    try {
+      events = await options.persistence.read(sessionId);
+    } catch (error) {
+      if (!(error instanceof PersistenceError && error.code === 'not-found')) throw error;
+    }
+    const gate = gateFrom(header, events);
+    gates.set(sessionId, gate);
+    return gate;
+  }
+
+  function rejectionOf(actionId: string, reason: string): PendingExecutorEvent {
+    return { v: 2, type: 'action/rejected', data: { actionId, reason } };
+  }
+
+  /**
+   * append 的业务闸门：refs 必须先于本事件存在；agent action 要有 open link；
+   * actionId 不许重复；inject 的订阅必须是已 accepted 的。
+   *
+   * 拒绝也留痕：agent 未绑定与重复 actionId 先写 action/rejected，再抛给调用方；
+   * inject 没有对应的 rejected 事件，直接拒绝写入。
+   */
+  async function gateAppend(
+    handle: ExecutorSessionHandle,
+    event: PendingExecutorEvent,
+    gate: SessionGate,
+  ): Promise<void> {
+    assertEventRefs(gate.index, event);
+    const data = dataOf(event as ExecutorEvent);
+    if (event.type === 'action/call') {
+      const actionId = typeof data?.['actionId'] === 'string' ? data['actionId'] : '';
+      if (actionId !== '' && gate.index.ids.has(actionId)) {
+        await appendAll(handle, [rejectionOf(actionId, 'duplicate-action')]);
+        throw new SessionLifecycleError('duplicate-action', actionId);
+      }
+      if (data?.['actor'] === 'agent') {
+        const agentSessionId = typeof data['agentSessionId'] === 'string' ? data['agentSessionId'] : '';
+        const link = await linkStateOf(handle.id);
+        if (agentSessionId === '' || link === undefined || !link.agents.includes(agentSessionId)) {
+          const id = actionId === '' ? 'action' : actionId;
+          await appendAll(handle, [rejectionOf(id, 'agent-unbound')]);
+          throw new SessionLifecycleError('agent-unbound', agentSessionId === '' ? id : agentSessionId);
+        }
+      }
+      return;
+    }
+    if (event.type === 'inject/prepared') {
+      const subscriptionId = typeof data?.['subscriptionId'] === 'string' ? data['subscriptionId'] : '';
+      if (!gate.subscriptions.has(subscriptionId)) {
+        throw new SessionLifecycleError('unknown-subscription', subscriptionId);
+      }
+    }
+  }
 
   /** 一条 append 一批：连续编号 → 全量 guard → 一次交给句柄（句柄按批原子推进 lastSeq）。 */
   const appendAll = async (
@@ -169,6 +273,13 @@ export function createExecutorSessionService(
         throw error;
       }
       handles.set(handle.id, handle);
+      let events: readonly ExecutorEvent[] = [];
+      try {
+        events = await options.persistence.read(handle.id);
+      } catch (error) {
+        if (!(error instanceof PersistenceError && error.code === 'not-found')) throw error;
+      }
+      gates.set(handle.id, gateFrom(handle.header, events));
       return handle;
     })();
     opening.set(sessionId, run);
@@ -192,11 +303,27 @@ export function createExecutorSessionService(
       events = await options.persistence.read(sessionId);
     } catch (error) {
       if (error instanceof PersistenceError && error.code === 'not-found') {
-        return cached === undefined ? undefined : { state: cached.state, agents: [] };
+        return cached === undefined
+          ? undefined
+          : { state: cached.state, agents: [...cached.header.agents] };
       }
       throw error;
     }
-    return { state: reduceExecutorSessionState(events), agents: foldAgents(events) };
+    const header = cached?.header ?? await options.persistence.readHeader?.(sessionId);
+    // header.agents 是出生名单；link 事件之后覆盖它（opened 追加 / closed 删除）。
+    const agents = [...(header?.agents ?? [])];
+    for (const event of events) {
+      if (event.type !== 'link/agent-opened' && event.type !== 'link/agent-closed') continue;
+      const value = dataOf(event)?.['agentSessionId'];
+      if (typeof value !== 'string' || value === '') continue;
+      const index = agents.indexOf(value);
+      if (event.type === 'link/agent-opened') {
+        if (index < 0) agents.push(value);
+      } else if (index >= 0) {
+        agents.splice(index, 1);
+      }
+    }
+    return { state: reduceExecutorSessionState(events), agents };
   };
 
   const serialized = <T>(sessionId: string, work: () => Promise<T>): Promise<T> => {
@@ -218,6 +345,7 @@ export function createExecutorSessionService(
     const handle = handles.get(sessionId);
     if (handle === undefined) return;
     handles.delete(sessionId);
+    gates.delete(sessionId);
     await handle.close();
   };
 
@@ -239,6 +367,7 @@ export function createExecutorSessionService(
     async create(header) {
       const handle = await createExecutorSession({ header, persistence: options.persistence });
       handles.set(handle.id, handle);
+      gates.set(handle.id, gateOfHeader(header));
       return handle;
     },
 
@@ -250,7 +379,10 @@ export function createExecutorSessionService(
       if (stoppingIds.has(handle.id)) throw new SessionLifecycleError('closed', handle.id);
       // 写入与 link/unlink 共用一个串行链：seq 在链内盖，两个并发 append 不会撞号。
       await serialized(handle.id, async () => {
+        const gate = await gateOf(handle.id, handle.header);
+        await gateAppend(handle, event, gate);
         await appendAll(handle, [event]);
+        rememberGate(gate, event);
       });
     },
 

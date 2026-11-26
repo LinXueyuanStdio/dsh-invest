@@ -60,6 +60,7 @@ it('rejects a missing target, a foreign executor, an unknown action, a bad admis
     { v: 2, actionId: 'unknown', reason: 'unknown-action' },
     { v: 2, actionId: 'own', reason: 'unknown-action' },
     { v: 2, actionId: 'admission', reason: 'bad-admission' },
+    { v: 2, actionId: 'a', reason: 'duplicate-action' },
   ]);
   expect(appended.filter((event) => event.type === 'action/call')).toHaveLength(1);
   expect(executor.inbox()).toHaveLength(1);
@@ -92,7 +93,7 @@ it('remembers a rejected actionId so a retry with the same id is a duplicate', a
   await expect(compose.submit(call('compose.pause', { kind: 'compose' }, { actionId: 'x' })))
     .rejects.toMatchObject({ code: 'duplicate' });
   expect(appended.filter((event) => event.type === 'action/call')).toEqual([]);
-  expect(appended.filter((event) => event.type === 'action/rejected')).toHaveLength(1);
+  expect(appended.filter((event) => event.type === 'action/rejected')).toHaveLength(2);
 });
 
 it('sanitizes rationale before writing action/call and drops a blank one', async () => {

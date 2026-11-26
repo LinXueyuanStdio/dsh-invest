@@ -45,7 +45,7 @@ function header(sessionId = SESSION): ExecutorSessionHeader {
     by: 'human:lxy',
     timezone: 'Asia/Shanghai',
     restore: 'auto',
-    agents: [],
+    agents: ['agent-1', 'agent-2'],
     accounts: [{
       executorId: EXEC,
       pluginId: 'binance',
@@ -275,24 +275,25 @@ test('rejects closing a subscription the port does not own and writes a rejected
 });
 
 test('carries refs on the envelope and requestId in the payload', async () => {
-  const { compose, persistence, seen } = await rig();
+  const { compose, persistence, seen, append } = await rig();
+  await append({ v: 2, type: 'cycle/start', data: { cycleId: 'cy_9f', stimulus: { cause: 'manual' } } });
   const request = agentCall({
     actionId: 'o3', name: 'order.place', target: TARGET, args: {},
-    requestId: 'req_7f1', refs: { cycle: 'cy_9f', injection: 'inj_a1' },
+    requestId: 'req_7f1', refs: { cycle: 'cy_9f' },
   });
 
   await compose.submit(request);
 
-  expect(seen[0]).toMatchObject({
+  expect(seen.at(-1)).toMatchObject({
     v: 2, type: 'action/call',
-    refs: { cycle: 'cy_9f', injection: 'inj_a1' },
+    refs: { cycle: 'cy_9f' },
     data: { actionId: 'o3', requestId: 'req_7f1', agentSessionId: 'agent-1' },
   });
 
   const events = await persistence.read(SESSION);
   expectGuardValid(events);
-  expect(events[0]).toMatchObject({
-    refs: { cycle: 'cy_9f', injection: 'inj_a1' },
+  expect(events.at(-1)).toMatchObject({
+    refs: { cycle: 'cy_9f' },
     data: { requestId: 'req_7f1' },
   });
 });

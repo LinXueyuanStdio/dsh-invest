@@ -181,7 +181,10 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
         await reject(call, 'missing-agent-session');
         throw new ComposeError('missing-agent-session', call.name);
       }
-      if (ids.has(call.actionId)) throw new ComposeError('duplicate', call.actionId);
+      if (ids.has(call.actionId)) {
+        await reject(call, 'duplicate-action');
+        throw new ComposeError('duplicate', call.actionId);
+      }
       // rationale / requestId 是来自外部的短文本，先折叠与截断再过格式层的 text 校验。
       const rationale = optionalEventText(call.rationale);
       const requestId = optionalEventText(call.requestId);
