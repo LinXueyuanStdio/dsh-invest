@@ -63,27 +63,7 @@ function withDockFacts(view: SessionViewLike): SessionViewLike {
   };
 }
 
-const DEPTH = {
-  ok: true,
-  data: {
-    asks: [
-      { price: 68425, volume: 0.12 },
-      { price: 68424, volume: 0.34 },
-      { price: 68423, volume: 0.08 },
-      { price: 68422, volume: 0.51 },
-      { price: 68421, volume: 0.19 },
-    ],
-    bids: [
-      { price: 68420, volume: 0.26 },
-      { price: 68419, volume: 0.15 },
-      { price: 68418, volume: 0.42 },
-      { price: 68417, volume: 0.09 },
-      { price: 68416, volume: 0.33 },
-    ],
-  },
-};
-
-/** 快照 / 目录 / 盘口三条替身；只匹配需要的路径，其它请求照常走。 */
+/** 快照 / 目录两条替身；只匹配需要的路径，其它请求照常走。 */
 async function mockDock(page: Page): Promise<void> {
   let mocked: SessionViewLike | undefined;
   await page.route((url) => {
@@ -107,9 +87,6 @@ async function mockDock(page: Page): Promise<void> {
   }));
   await page.route('**/dsh-invest/data/binance/symbols**', (route) => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify({ symbols: rows }),
-  }));
-  await page.route('**/dsh-invest/detail/binance/*/depth**', (route) => route.fulfill({
-    status: 200, contentType: 'application/json', body: JSON.stringify(DEPTH),
   }));
 }
 

@@ -2,14 +2,14 @@
  * US-CCXT：长尾加密交易所的盘口 tab。
  *
  * 默认 e2e 的 ccxt 是 `e2e/fixtures/mock-ccxt.mjs`（`scripts/e2e.mjs` 注入），
- * 所以这条故事走的是**真实 provider 链**：页面 → 核心 `/dsh-invest/detail/...`
- * → `ccxt:depth` → mock `fetchOrderBook`，不碰公网、不需要 Key。
+ * 所以这条故事走的是**真实 provider 链**：页面 → mux `orderbook` 通道 →
+ * `ccxt.gate` 的 `watchOrderBook`（mock），不碰公网、不需要 Key。
  *
  * 标的不走导入:直接 PATCH 当前图表的 symbol(与 stock-detail 的其它故事同一套
  * seed),因为 e2e/ccxt 的导入夹具用旧 origin 形状,不属于本故事要验证的东西。
  *
  * 断言不绑真实价格：mock 的 BTC 基准价是 60000，五档按 0.1% 阶梯生成；
- * 这里只钉「盘口来自 gate、档位/来源出现」，以及换 tab 后的内容。
+ * 这里只钉「盘口来自 gate、档位出现」，以及换 tab 后的内容。
  */
 
 import { expect, test, type Page } from '@playwright/test';
@@ -50,12 +50,16 @@ test.describe('US 标的详情 · CCXT 长尾盘口', () => {
     await openChartTabs(page);
 
     /*
-     * ccxt 的发现是异步的：104 个交易所构造完之前，`gate` 还不在详情 provider
-     * 的 accepts 集合里。这里直接打详情路由等它变 200，比盲等固定秒数可靠。
+     * ccxt 的发现是异步的：104 个交易所构造完之前 `ccxt.gate` 还没注册，
+     * 订阅 orderbook 会直接 not-covered 且不会自动重试。等源注册表里出现它。
      */
     await page.waitForFunction(async () => {
-      const response = await fetch('/dsh-invest/detail/gate/BTC%2FUSDT/depth');
-      return response.status === 200;
+      try {
+        const body = await (await fetch('/dsh-invest/sources')).json() as { sources?: Array<{ id?: string }> };
+        return (body.sources ?? []).some((source) => source.id === 'ccxt.gate' || source.id === 'gate');
+      } catch {
+        return false;
+      }
     }, undefined, { timeout: 60_000 });
 
     await seedGateSymbol(page);
@@ -70,7 +74,6 @@ test.describe('US 标的详情 · CCXT 长尾盘口', () => {
     // mock 的 BTC 基准价 60000 → 买一 59940.00 / 卖一 60060.00（0.1% 阶梯）。
     await expect(page.locator('[data-testid="stock-detail-bid-1"]')).toContainText('59940.00');
     await expect(page.locator('[data-testid="stock-detail-ask-1"]')).toContainText('60060.00');
-    await expect(page.locator('[data-testid="stock-detail-info"]')).toHaveAttribute('title', /gate/i);
     await expect(page.locator('[data-testid="stock-detail-depth-time"]')).not.toHaveText('—');
 
     await shot(page, testInfo, 's14-ccxt-depth');
