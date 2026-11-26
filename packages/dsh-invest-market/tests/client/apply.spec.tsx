@@ -328,7 +328,7 @@ describe('apply', () => {
       kind: 'market:instrument',
       title: 'Hang Seng',
       params: expect.objectContaining({
-        instrumentId: 'tencent.index:hkHSI',
+        instrumentId: 'tencent.index.world:hkHSI',
         template: 'market:index',
         price: 22410.8,
       }),
@@ -350,7 +350,7 @@ describe('apply', () => {
 
     expect(host.pagesOpen).not.toHaveBeenCalled();
     expect(host.detailOpen).toHaveBeenCalledWith(expect.objectContaining({
-      instrumentId: 'tencent.index:hkHSI',
+      instrumentId: 'tencent.index.world:hkHSI',
       template: 'market:index',
       quoteHint: { price: 22410.8, changePct: -1.89 },
     }));

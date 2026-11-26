@@ -67,7 +67,7 @@ main.dsh-invest-market-root        ← 唯一纵向滚动容器，container-type
 不是一句泛泛的「更多数据待接入」。
 
 **K 线不是另一条 dataset**：指数/期货/转债的日线走 venue（`tencent.index` /
-`eastmoney.world` / `sina.futures` / 东财股票 venue），详情页的模板只决定
+`tencent.index.world` / `eastmoney.world` / `sina.futures` / 东财股票 venue），详情页的模板只决定
 「报价 + 图」还是「只有报价」。九个全球指数、港美股指数与个股、期货与贵金属、
 可转债现在都有图；剩下的 quote-only 是首页 `sina-global` 那七条全球资产
 （它们没有对应的个股 venue）。
@@ -126,8 +126,8 @@ A 股页按参考截图分成**三段**（大盘 / 板块 / 个股），段内�
   相关 ETF 三张 tab 不变。
 - **指数 facts**：指数没有 depth section，核心 facts 行是空的；`market:index-facts`
   用 `tencent:index-quotes` 补今开 / 最高 / 最低 / 昨收 / 成交额。
-- **全球指数**：`tencent.index` 的 `hkHSI` / `hkHSCEI` / `hkHSTECH` / `usINX` /
-  `usIXIC` / `usDJI` 有 K 线，走 `market:index` 模板；日经 / 富时 / DAX / CAC 走
+- **全球指数**：`tencent.index.world` 的 `hkHSI` / `hkHSCEI` / `hkHSTECH` / `usINX` /
+  `usIXIC` / `usDJI` 有 K 线（仅日 / 周 / 月），走 `market:index` 模板；日经 / 富时 / DAX / CAC 走
   东财 `eastmoney.world`（`100.N225` / `100.FTSE` / `100.GDAXI` / `100.FCHI`），
   同样是 `market:index`。`market:world-quote` tab 读 `sina:world-indices`，写明
   「快照来自新浪、K 线来自腾讯或东财」。

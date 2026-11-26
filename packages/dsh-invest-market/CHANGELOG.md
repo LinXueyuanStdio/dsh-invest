@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **全球指数改走 `tencent.index.world`**：腾讯 `mkline` 只认沪深代码，恒生/国企/
+  恒生科技/道指/纳指/标普原先挂在 `tencent.index` 上会被声明分钟周期。现在
+  `tencent.index` 只留 A 股指数；旧 `tencent.index:<CODE>` 的引用仍能反查出全球
+  指数 id（已存图表不会失去报价 tab）。
+
 ## 2026-11-24（把「待接入」的都说成能点的）
 
 - **全球指数九个都有 K 线**：日经/富时/DAX/CAC 改走东财新 venue

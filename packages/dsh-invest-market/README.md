@@ -4,7 +4,8 @@
 页（全球 / A 股 / 港股 / 美股 / 加密货币 / ETF / 期货 / 黄金 / 可转债 / 全部分类），
 左右滑动或点分类切换。全球页是九格指数（亚太 / 欧非中东 / 美洲）、八格股指期货、
 港美异动与财经资讯；**详情页**：A 股指数用腾讯指数 venue（`tencent.index`，K 线稳定）；
-恒生/国企/恒生科技/道指/纳指/标普同样走腾讯，日经/富时/DAX/CAC 走东财的
+恒生/国企/恒生科技/道指/纳指/标普走腾讯的 `tencent.index.world`（仅日 / 周 / 月），
+日经/富时/DAX/CAC 走东财的
 `eastmoney.world`，九个指数都有 K 线；港美股个股走东财的 `eastmoney.hk.stock` /
 `eastmoney.us.stock`，期货与贵金属走 `sina.futures`，可转债走东财股票 venue，
 点开也都是图；ETF 用腾讯 venue + `market:etf` 模板（行情页自己的 ETF hero
@@ -64,7 +65,8 @@ Token 时，A 股/港股/美股页会多一段「指数估值」（PE/PB/股息�
 | 指数成分股（详情页 tab） | `eastmoney:index-constituents` | `dsh-invest-provider-eastmoney` |
 | 指数估值（A 股 / 港股 / 美股，需 Token） | `lixinger:index-fundamental` | `dsh-invest-provider-lixinger` |
 | ETF 概况（类型 / 成立 / 最新净值，需 Token） | `lixinger:fund-profile` / `fund-net-value` | `dsh-invest-provider-lixinger` |
-| 指数 K 线（A 股 / 港股 / 美股指数） | venue `tencent.index` | `dsh-invest-provider-tencent-finance` |
+| 指数 K 线（A 股指数） | venue `tencent.index` | `dsh-invest-provider-tencent-finance` |
+| 指数 K 线（港股 / 美股指数，仅日周月） | venue `tencent.index.world` | `dsh-invest-provider-tencent-finance` |
 | 指数 K 线（日经 / 富时 / DAX / CAC） | venue `eastmoney.world` | `dsh-invest-provider-eastmoney` |
 | 期货 / 贵金属 K 线（中金所、商品主连、外盘） | venue `sina.futures` | `dsh-invest-provider-sina` |
 | 可转债 K 线 | venue `eastmoney.sh.stock` / `eastmoney.sz.stock` | `dsh-invest-provider-eastmoney` |
@@ -172,9 +174,9 @@ FMP Key / 全量目录）。没有数据源时不画 0、不报错、不转圈�
   `fmp:` 打开（FMP 暂无批量报价，只画权重）；与成分股共用同一份名单。
 - **个股榜的行** → `template: 'stock'`，`tencent:<ticker>`。
 - **板块热点** → `template: 'market:board'`（K 线 + 成员），`eastmoney.board:<BKxxxx>`。
-- **全球指数** → 腾讯有 K 线的六个走 `tencent.index:<CODE>`，日经/富时/DAX/CAC 走
+- **全球指数** → 腾讯有 K 线的六个走 `tencent.index.world:<CODE>`，日经/富时/DAX/CAC 走
   `eastmoney.world:<CODE>`；两者都是 `market:index` 模板（报价 + 图）。
-- **港美股** → 指数同样是 `tencent.index`（`hkHSI` / `usINX` 等），个股与涨跌榜的行走
+- **港美股** → 指数是 `tencent.index.world`（`hkHSI` / `usINX` 等），个股与涨跌榜的行走
   `eastmoney.hk.stock:<5 位>` / `eastmoney.us.stock:<TICKER>`；都是 `market:index`。
 - **期货 / 贵金属** → `template: 'market:index'`，venue `sina.futures:<id>`；周/月线由
   provider 从日线聚合。黄金页的两只场内基金仍走 `market:etf`（腾讯画图、东财给持仓）。

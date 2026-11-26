@@ -17,16 +17,24 @@
 卸掉它，图表里就没有 `TENCENT`，自选里 `tencent:600519` 只会得到一条明确的
 失败说明，湖里也没有 `tencent/stock` 这一格 —— 不会留下一个永远空白的价。
 
-## 详情面板
+## 行情通道（stream）
 
-本包在 manifest 的 `detail` 切面提供 `tencent:detail`：
+`ticker` 与 `orderbook` 是**两条独立的按标的连接**，各自读、各自退订：
 
-- `depth`：A 股五档 + 最新/昨收/开高低/量额/换手/涨跌停；
-- 首次用 `fqkline/get` 拿 UTF-8 名称与第一屏，之后轮询 `qt.gtimg.cn`；
-- 科创板（688/689）的量按股，其余按手 ×100；
-- 只在「标的详情 → 盘口」可见时轮询，关闭面板即停。
+| 通道 | connKey | 间隔 | 载荷 |
+|---|---|---|---|
+| `ticker` | `tencent#ticker#<symbol>` | 5s | 最新 / 买卖一 / 昨收 / 开高低 / 涨跌幅 / 量额 |
+| `orderbook` | `tencent#orderbook#<symbol>` | 3s | 五档 + 最新 / 昨收 / 开高低 / 量额 / 换手 / 涨跌停 |
 
-不提供 `news` / `profile`；那两格由东财 provider 提供。
+- `ticker` 只读 `qt.gtimg.cn` 的全量报价（只解析报价字段）；`orderbook` 首次用
+  `fqkline/get` 拿 UTF-8 名称，之后轮询 `qt.gtimg.cn`。
+- 上游还有简版报价 `qt.gtimg.cn/q=s_<code>`，但只有价/涨跌/量/额 —— 没有开高低与
+  昨收，所以 ticker 不用它。
+- 覆盖 0/3/6 开头的 A 股；场内基金（5/1 开头）两条都不提供。
+- 科创板（688/689）的量按股，其余按手 ×100。
+- 行情时间不再前进（休市 / 午休 / 停牌）时降到 60s，一动就回到正常间隔；不清空最后一帧。
+
+不提供 `trades` / `news` / `profile`；资讯与简况由东财 provider 提供。
 
 ## dataset（行情侧栏）
 
@@ -217,6 +225,9 @@ GET https://proxy.finance.qq.com/cgi/cgi-bin/rank/hs/getBoardRankList
   另一台，并把能用的那台记在进程里；不会因为一次 WAF 让整条日线链路进入退避。
 - **分钟**：`https://ifzq.gtimg.cn/appstock/app/kline/mkline`，支持 `m1/m5/m15/m30/m60`。
   只返回**最近 N 根**，没有 `from/to`：分钟图不承诺历史窗口。
+- **分钟只认沪深代码**：`hk00700` / `hkHSI` / `usINX` 打 `mkline` 回 `param error`
+  （11-26 实测）。所以 `tencent.hk`（港股）与 `tencent.index.world`（港 / 美指数）
+  只声明日 / 周 / 月；港美指数的日线走 `fqkline`，正常。
 - **没有 4 小时**：腾讯只有上面八档，所以图表周期选择器里没有 `4 小时`。
 - **日线时间戳是 UTC 日界**：`2026-10-20` 的日线记作 `2026-10-20T00:00:00Z`。
   这是为了让自选的「今天有没有日线」判断在 A 股非 24/7 的交易日历下仍然成立；
@@ -253,6 +264,8 @@ pnpm test   # tests/holidays.spec.ts 核对形态与覆盖
 - 不做 A 股交易日历 / 集合竞价 / 半日市模型；非交易日显示最后一根日线，自选标 stale。
 - 不做交易通道。腾讯没有 A 股交易 API。
 - 湖只回填日线；分钟线的历史窗口腾讯不提供。
+- 港股与港美指数没有分钟线（见「数据事实」）；A 股指数在 `tencent.index`，
+  港 / 美指数在 `tencent.index.world`，两个 venue 拆开是为了让周期表各说各的。
 - 不做自选目录搜索的客户端适配器；A 股标的靠在图表「搜索全部标的」里选，或手动
   输入 / TradingView 导入（`SSE:600519`）加入。
 

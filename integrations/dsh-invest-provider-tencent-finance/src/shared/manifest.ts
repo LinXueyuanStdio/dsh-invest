@@ -7,36 +7,27 @@
  * @module dsh-invest-provider-tencent-finance/shared/manifest
  */
 
-import type { DataKind, DetailFacet, ExecutionFacet, LakeFacet, MarketKey, Timeframe, VenueManifest } from 'dsh-invest';
-import { tencentIndexSymbolOf } from '../host/symbol.ts';
+import type { DataKind, ExecutionFacet, HistoryFacet, LakeFacet, MarketKey, Timeframe, VenueManifest } from 'dsh-invest';
 import {
-  tencentAccepts,
+  tencentCnIndexSymbolOf,
+  tencentHkSymbolOf,
+  tencentWorldIndexSymbolOf,
+} from '../host/symbol.ts';
+import {
+  tencentAshareAccepts,
   tencentCatalogFacet,
+  tencentCnIndexAccepts,
   tencentHistoryFacet,
-  tencentIndexAccepts,
   tencentMarkets,
+  tencentWorldIndexAccepts,
 } from '../host/facets.ts';
-import { tencentDetailProvider } from '../host/detail.ts';
 import { createTencentStockDriver, LAKE_CALENDAR } from '../host/lake.ts';
+import { createTencentQuoteFacet } from '../host/datasets.ts';
 import { A_SHARE_HOLIDAYS } from '../host/holidays.ts';
 import { tencentHkCatalogFacet } from '../host/hk-catalog.ts';
 import { createTencentPaperExecutor, type TencentMarketRules } from '../host/tencent-paper.ts';
+import { createTencentOrderBookStream } from '../host/orderbook-stream.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
-
-/** 盘口 detail 切面：复用旧 provider 的解析。 */
-function detailOf(): DetailFacet {
-  const provider = tencentDetailProvider();
-  return {
-    caps: { sections: ['depth'] },
-    priority: provider.priority ?? 100,
-    accepts: (ref) => provider.accepts({ venue: ref.venue, ticker: ref.symbol }),
-    depth: (q, port) => provider.depth!(q, {
-      fetchJson: port.fetchJson,
-      now: Date.now,
-      warn: (message: string) => console.warn(`[dsh-invest-provider-tencent-finance] ${message}`),
-    }),
-  };
-}
 
 /** 湖切面：A 股交易时段日历 + 1 请求/秒的保守权重。 */
 function tencentLakeFacet(): LakeFacet {
@@ -139,6 +130,7 @@ function subVenue(
   aliases: readonly string[],
   matches: (ticker: string) => boolean,
   catalog = tencentCatalogFacet(),
+  history: HistoryFacet = tencentHistoryFacet(),
 ): VenueManifest {
   return {
     id,
@@ -162,14 +154,13 @@ function subVenue(
     }],
     facets: {
       catalog,
-      history: tencentHistoryFacet(),
+      history,
       /*
        * 湖驱动按 `venue:marketType` 去重；4 个子 venue 与 `tencent` 读同一份
        * `tencent/stock`，都声明 lake 会重复注册同一个 driver。湖只由主 venue
        * 拥有，子 venue 只多出执行面。
        */
       execution: executionOf(id, ['stock'], 'stock', id.endsWith('.hk') ? 'HKD' : 'CNY', id.endsWith('.hk') ? HK_RULES : A_SHARE_RULES),
-      detail: detailOf(),
     },
   };
 }
@@ -177,10 +168,11 @@ function subVenue(
 /**
  * 腾讯的注册项。
  *
- * 行情/目录在 `tencent` 一个 venue 上；执行器按用户要求拆成：
- * `tencent`（A 股统一 + ETF）、`tencent.sh` / `tencent.sz` / `tencent.bj`（按交易所）
- * 与 `tencent.hk`（港股）。子 venue 只多出执行面，行情仍读 `tencent`。
- * @returns 5 个 manifest（共 6 个 paper 执行器）。
+ * 行情以 `tencent`（A 股 / ETF）与 `tencent.hk`（港股）两个市场面注册：港股
+ * 只有日/周/月（`mkline` 只认沪深代码），拆开才能让 `caps.timeframes` 说真话。
+ * 执行器按交易所拆成 `tencent` / `tencent.sh` / `tencent.sz` / `tencent.bj` /
+ * `tencent.hk`。
+ * @returns 7 个 manifest（共 6 个 paper 执行器）。
  */
 export function tencentManifests(): readonly VenueManifest[] {
   return [
@@ -207,15 +199,24 @@ export function tencentManifests(): readonly VenueManifest[] {
         history: tencentHistoryFacet(),
         lake: tencentLakeFacet(),
         execution: executionOf(SOURCE_ID, ['stock', 'etf'], 'stock', 'CNY', A_SHARE_RULES),
-        detail: detailOf(),
+        stream: createTencentOrderBookStream({ warn: (message) => console.warn(`[tencent] ${message}`) }),
+        quote: createTencentQuoteFacet(),
       },
     },
     subVenue('tencent.sh', { zh: '沪市 A 股', en: 'Shanghai A-shares' }, ['SSE'], (ticker) => /^sh\d{6}$/i.test(ticker.trim())),
     subVenue('tencent.sz', { zh: '深市 A 股', en: 'Shenzhen A-shares' }, ['SZSE'], (ticker) => /^sz\d{6}$/i.test(ticker.trim())),
     subVenue('tencent.bj', { zh: '北交所', en: 'Beijing Stock Exchange' }, ['BSE'], (ticker) => /^bj\d{6}$/i.test(ticker.trim())),
-    subVenue('tencent.hk', { zh: '港股', en: 'Hong Kong stocks' }, [], (ticker) => /^hk\d{5}$/i.test(ticker.trim()), tencentHkCatalogFacet()),
+    subVenue(
+      'tencent.hk',
+      { zh: '港股', en: 'Hong Kong stocks' },
+      [],
+      (ticker) => /^hk\d{5}$/i.test(ticker.trim()),
+      tencentHkCatalogFacet(),
+      tencentHistoryFacet(undefined, undefined, tencentHkSymbolOf, { minute: false, label: '港股' }),
+    ),
     dailyVenue(),
     indexVenue(),
+    worldIndexVenue(),
   ];
 }
 
@@ -238,7 +239,7 @@ function dailyVenue(): VenueManifest {
     markets: [{
       family: 'stock',
       display: { zh: 'A 股（日线）', en: 'A-shares (daily)' },
-      symbols: { matches: tencentAccepts },
+      symbols: { matches: tencentAshareAccepts },
       clock: {
         timezone: 'Asia/Shanghai',
         sessions: [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }],
@@ -250,19 +251,17 @@ function dailyVenue(): VenueManifest {
       history: tencentHistoryFacet(),
       // 不声明 lake：`tencent/stock` 的驱动已由主 venue 注册。
       execution: executionOf('tencent', ['stock'], 'stock', 'CNY', A_SHARE_RULES, '1d', (mode) => `${mode}:tencent:stock:1d`),
-      detail: detailOf(),
     },
   };
 }
 
 
 /**
- * 指数 K 线 venue：A 股 / 港股 / 美股指数共用腾讯 fqkline。
+ * A 股指数 K 线 venue。
  *
  * 指数不是可交易标的，所以只有 `history`，没有目录/执行/详情；详情页的
  * header 用 quoteHint，tab 用 dataset。核心按 `assetClass: 'index'` 选模板，
  * 不会被个股模板误匹配。
- * @returns 1 个只读 manifest。
  */
 function indexVenue(): VenueManifest {
   const stockMarket = tencentMarkets()[0]!;
@@ -270,8 +269,8 @@ function indexVenue(): VenueManifest {
     id: 'tencent.index',
     display: { zh: '腾讯指数', en: 'Tencent index' },
     description: {
-      zh: '指数 K 线：A 股 / 港股 / 美股指数（腾讯 fqkline）',
-      en: 'Index candles for CN / HK / US indices (Tencent fqkline)',
+      zh: 'A 股指数 K 线（腾讯 fqkline）',
+      en: 'CN index candles (Tencent fqkline)',
     },
     assetClass: 'index',
     marketType: 'stock',
@@ -279,8 +278,38 @@ function indexVenue(): VenueManifest {
     markets: [{
       ...stockMarket,
       display: { zh: '指数', en: 'Indices' },
-      symbols: { matches: tencentIndexAccepts },
+      symbols: { matches: tencentCnIndexAccepts },
     }],
-    facets: { history: tencentHistoryFacet(undefined, undefined, tencentIndexSymbolOf) },
+    facets: { history: tencentHistoryFacet(undefined, undefined, tencentCnIndexSymbolOf, { label: '指数' }) },
+  };
+}
+
+/**
+ * 港 / 美指数 K 线 venue。
+ *
+ * 与 A 股指数分开是因为上游只给这两类日/周/月：`mkline` 对 `hkHSI` / `usINX`
+ * 回 `param error`，合并成一个 venue 就只能声明一个周期表，必然对其中一边撒谎。
+ * 不声明 `clock`：港股与美股时区不同，猜一个会把整段盘外时间涂成交易时段。
+ */
+function worldIndexVenue(): VenueManifest {
+  return {
+    id: 'tencent.index.world',
+    display: { zh: '腾讯全球指数', en: 'Tencent global indices' },
+    description: {
+      zh: '港股 / 美股指数 K 线（腾讯 fqkline，仅日 / 周 / 月）',
+      en: 'HK / US index candles (Tencent fqkline, daily / weekly / monthly)',
+    },
+    assetClass: 'index',
+    marketType: 'stock',
+    order: 13,
+    aliases: [],
+    markets: [{
+      family: 'stock',
+      display: { zh: '全球指数', en: 'Global indices' },
+      symbols: { matches: tencentWorldIndexAccepts },
+    }],
+    facets: {
+      history: tencentHistoryFacet(undefined, undefined, tencentWorldIndexSymbolOf, { minute: false, label: '全球指数' }),
+    },
   };
 }

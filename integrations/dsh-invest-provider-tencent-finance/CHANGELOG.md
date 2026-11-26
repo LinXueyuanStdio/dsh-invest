@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **补 `ticker` 通道**：与 `orderbook` 分成两条独立连接（`tencent#ticker#<symbol>` /
+  `tencent#orderbook#<symbol>`），ticker 只读 `qt.gtimg.cn` 的报价字段、5s 一枪；
+  盘口 3s。行情时间不再前进时降到 60s。覆盖 0/3/6 开头的 A 股；场内基金（5/1 开头）
+  仍不提供。
+
+- **修正分钟周期的市场范围**：腾讯 `mkline` 只认沪深代码，`hk00700` / `hkHSI` /
+  `usINX` 一律回 `param error`。`tencent.hk` 与新增的 `tencent.index.world`
+  因此只声明日 / 周 / 月；分钟请求在切面层直接折成 `not-covered`，不再打上游。
+- **`tencent.index` 拆出 `tencent.index.world`**：`tencent.index` 只留 A 股指数
+  （含分钟）；港 / 美指数移到 `tencent.index.world`（日 / 周 / 月）。旧写法
+  `tencent.index:hkHSI` 的日线不再解析，行情页已改用新 venue。
+- **主 venue 不再认领港股代码**：`tencent` 的市场语法收成 A 股 / 场内基金，
+  港股走 `tencent.hk`（HK 时钟、HK 目录），避免港股拿到 A 股时钟与假的分钟周期。
+
 - 详情页表格补行分隔与内边距（全球机会 / 成交趋势）：长列表不再挤成一片，数值列与
   表头保持同一条右对齐线。
 

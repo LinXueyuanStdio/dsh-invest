@@ -37,19 +37,49 @@ export function tencentSymbolOf(raw: string): string | undefined {
   return undefined;
 }
 
-
-/** 指数代码：A 股 `sh000001` / 港股 `hkHSI` / 美股 `usINX`。 */
-const INDEX_SYMBOL = /^(?:(?:sh|sz)\d{6}|hk[A-Z]{2,10}|us[A-Z][A-Z.]{0,9})$/i;
+/** 港股代码（`hk` + 5 位）。 */
+export function tencentHkSymbolOf(raw: string): string | undefined {
+  const text = raw.trim().toLowerCase();
+  return /^hk\d{5}$/.test(text) ? text : undefined;
+}
 
 /**
- * 指数代码归一化：与个股不同，港股/美股指数必须保留腾讯的大小写写法
- * (`hkHSI` / `usINX`)，不能像股票那样小写。
+ * A 股 / 场内基金代码（不含港股）。
+ *
+ * 港股是独立市场（`tencent.hk`）：主 venue 的市场声明里放它，会让港股拿到
+ * A 股时钟，也会把分钟周期挂到一个上游不给分钟的市场。
+ * @param raw - `600519` / `sh600519` / `hk00700`。
+ * @returns 腾讯写法；港股或不可识别时 undefined。
+ */
+export function tencentAshareSymbolOf(raw: string): string | undefined {
+  const symbol = tencentSymbolOf(raw);
+  return symbol === undefined || symbol.startsWith('hk') ? undefined : symbol;
+}
+
+/** A 股指数代码：`sh000001` / `sz399001`。 */
+export function tencentCnIndexSymbolOf(raw: string): string | undefined {
+  const text = raw.trim().toLowerCase();
+  return /^(?:sh|sz)\d{6}$/.test(text) ? text : undefined;
+}
+
+/**
+ * 港 / 美指数代码：`hkHSI` / `usINX`。
+ *
+ * 与个股不同，这两类必须保留腾讯的大小写写法，不能像股票那样小写。
+ * @param raw - `hkHSI` / `us.INX`。
+ * @returns 腾讯写法；不是港美指数时 undefined。
+ */
+export function tencentWorldIndexSymbolOf(raw: string): string | undefined {
+  const text = raw.trim();
+  if (!/^(?:hk[A-Z]{2,10}|us[A-Z][A-Z.]{0,9})$/i.test(text)) return undefined;
+  return `${text.slice(0, 2).toLowerCase()}${text.slice(2).toUpperCase()}`;
+}
+
+/**
+ * 指数代码归一化（A 股 / 港 / 美）。
  * @param raw - `sh000001` / `hkHSI` / `us.INX`。
  * @returns 腾讯写法；不是指数代码时 undefined。
  */
 export function tencentIndexSymbolOf(raw: string): string | undefined {
-  const text = raw.trim();
-  if (!INDEX_SYMBOL.test(text)) return undefined;
-  if (/^sh|^sz/i.test(text)) return text.toLowerCase();
-  return `${text.slice(0, 2).toLowerCase()}${text.slice(2).toUpperCase()}`;
+  return tencentCnIndexSymbolOf(raw) ?? tencentWorldIndexSymbolOf(raw);
 }
