@@ -54,6 +54,41 @@ async function factsOf(page: Page): Promise<PanelFacts> {
 }
 
 /**
+ * 某个已注册面板作为抽屉时的几何事实。
+ *
+ * 面板元素由 Vela 的 dock 造出来（`vela-panel` + `vela-panel-<id>`），关掉的
+ * 面板带 `hidden` 留在 DOM 里，所以按 id 定位、只量这一块。
+ */
+async function sheetFacts(page: Page, panelId: string): Promise<{ main: Box | null; panel: Box | null; body: Box | null }> {
+  return page.evaluate((id) => {
+    const box = (el: Element | null): Box | null => {
+      if (el === null) return null;
+      const b = el.getBoundingClientRect();
+      return { x: b.x, y: b.y, w: b.width, h: b.height, right: b.right, bottom: b.bottom };
+    };
+    const panel = document.querySelector(`.dsh-invest-chart-canvas .vela-panel.vela-panel-${id}`);
+    return {
+      main: box(document.querySelector('.dsh-invest-chart-canvas .vela-ws-main')),
+      panel: box(panel),
+      body: box(panel?.querySelector('.vela-panel-body') ?? null),
+    };
+  }, panelId);
+}
+
+/*
+ * dock 会在 actions 刷新时重建已挂载的面板，元素可能在一帧里不存在 —— 量几何
+ * 前先等到面板真的在。等不到就原样返回，让断言报出真正的 null。
+ */
+async function waitSheetFacts(page: Page, panelId: string): Promise<Awaited<ReturnType<typeof sheetFacts>>> {
+  for (let attempt = 0; attempt < 25; attempt += 1) {
+    const facts = await sheetFacts(page, panelId);
+    if (facts.main !== null && facts.panel !== null) return facts;
+    await page.waitForTimeout(200);
+  }
+  return sheetFacts(page, panelId);
+}
+
+/**
  * 把宿主的 tab body 横向滚动归零。
  *
  * Playwright 的 `click()` 会把目标滚进视口，而图表页顶部「标的详情」开关贴着
@@ -100,6 +135,46 @@ test.describe('US 标的详情 · 窄档底部抽屉', () => {
     expect(narrow.tabH).toBeLessThanOrEqual(32);
     expect(narrow.pageOverflowX).toBe(0);
     await shot(page, testInfo, 's17-narrow-sheet');
+
+    /*
+     * 不是只有详情面板：订单 / 日记 / Pine 走同一条容器查询（Vela 自带的
+     * 对象树、数据窗口也一样，但它们没有稳定入口，几何由这条规则兜住）。
+     * 默认右侧栏（647）就是窄档，逐个开一遍，量到同一套贴底几何。
+     */
+    for (const id of ['dsh-invest-orders', 'dsh-invest-journal', 'dsh-invest-pine', 'dsh-invest-stock-detail']) {
+      const toggle = page.locator(`button.vela-widget-panel-${id}`).first();
+      await expect(toggle, id).toBeVisible({ timeout: 10_000 });
+      await toggle.click();
+      const surface = page.locator(`.dsh-invest-chart-canvas .vela-panel.vela-panel-${id}`);
+      await expect(surface, id).toBeVisible({ timeout: 15_000 });
+      await page.waitForTimeout(300);
+      await resetPaneScroll(page);
+
+      const sheet = await waitSheetFacts(page, id);
+      expect(sheet.main, id).not.toBeNull();
+      expect(sheet.panel, id).not.toBeNull();
+      expect(Math.abs(sheet.panel!.x - sheet.main!.x), id).toBeLessThanOrEqual(2);
+      expect(Math.abs(sheet.panel!.right - sheet.main!.right), id).toBeLessThanOrEqual(2);
+      expect(Math.abs(sheet.panel!.bottom - sheet.main!.bottom), id).toBeLessThanOrEqual(2);
+      expect(sheet.panel!.h, id).toBeLessThanOrEqual(sheet.main!.h * 0.6);
+      /*
+       * 抽屉里内容由 body 自己滚动：body 的底边不许越过面板底边（ext 面板的
+       * min-height:100% 曾让 body 多出一个 header 的高度，内容画到面板外面）。
+       */
+      expect(sheet.body, id).not.toBeNull();
+      expect(sheet.body!.bottom, id).toBeLessThanOrEqual(sheet.panel!.bottom + 1);
+      if (id !== 'dsh-invest-stock-detail') {
+        await shot(page, testInfo, `s17-${id.replace('dsh-invest-', '')}-sheet`);
+      }
+
+      // 关掉，让下一个面板拿到 dock，也不留一个抽屉盖在图上。
+      await toggle.click();
+      await expect(surface, id).toBeHidden({ timeout: 10_000 });
+    }
+
+    // 后面几档都量详情面板：重新打开它。
+    await openDetail(page);
+    await page.waitForTimeout(300);
 
     // 全屏侧栏（1400px 级）：回右侧竖栏，画布让出一列。
     const fullscreen = page.getByRole('button', { name: /^(Fullscreen|全屏)$/ }).first();

@@ -100,10 +100,12 @@
 
 ### Changed
 
-- **标的详情面板：窄档改底部抽屉，header 收高**：图表页容器宽度 < 860px 时，
-  详情面板从右栏改成贴着图表下沿的抽屉（全宽、半高、上限 520px），360px 的
-  右栏不再把 K 线压成一条；宽档仍是右栏。header 从 62px 收到 35px：tab 条在
-  Vela header 的 slot 里按控制条行高排，触屏（`pointer: coarse`）仍保 40px 点按目标。
+- **图表页侧栏面板：窄档改底部抽屉**：容器宽度 < 860px 时，Vela 侧栏的每一个
+  面板（订单 / 日记 / Pine / 详情，含 Vela 自带的对象树与数据窗口）都从右栏改成
+  贴着图表下沿的抽屉（全宽、半高、上限 520px），300–380px 的右栏不再把 K 线压成
+  一条；宽档仍是右栏，最大化仍按 Vela 的 `data-maximized` 铺满画布。详情面板的
+  header 同时从 62px 收到 35px：tab 条在 Vela header 的 slot 里按控制条行高排，
+  触屏（`pointer: coarse`）仍保 40px 点按目标。
 
 - **Longbridge 接入官方 SDK 实时行情**：新增 `longbridge` 依赖，用 `QuoteContext`
   的 `setOnQuote/setOnDepth/setOnTrades` 接 `ticker` / `orderbook` / `trades`；

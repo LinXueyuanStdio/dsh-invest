@@ -40,7 +40,7 @@ e2e runner 已经把核心 + 腾讯 + 东财 + 其余 provider 装进临时 web 
 | US-14 | 长尾加密盘口（CCXT） | GATE:BTC/USDT → 盘口 | mock ccxt `watchOrderBook` 五档 | `s14-ccxt-depth` |
 | US-15 | 加密通用资讯/资料（opt-in） | 真实 BTCUSDT → 资讯 → 简况 | 来源 CoinDesk/The Block/Binance；CoinGecko/Binance 资料 | `s15-crypto-news`、`s15-crypto-profile`（`DSH_E2E_REAL_DETAIL=1`） |
 | US-16 | Binance 实时盘口（opt-in） | 真实 BTCUSDT → 盘口 | 首屏后盘口内容持续变化（WS 或 3s REST 回退） | `s16-binance-live`（`DSH_E2E_REAL_DETAIL=1`） |
-| US-17 | 窄档底部抽屉 | 右侧栏打开 → 全屏 → 900 / 390 视口 | 窄容器里面板贴画布下沿、全宽、≤六成高；宽容器仍是 360px 右栏；header ≤44px、tab 24–32px | `s17-narrow-sheet`、`s17-wide-column`、`s17-900-sheet`、`s17-phone-sheet` |
+| US-17 | 各面板的窄档底部抽屉 | 右侧栏逐个开订单/日记/Pine/详情 → 全屏 → 900 / 390 视口 | 每个面板贴画布下沿、全宽、≤六成高、body 不越出面板；宽容器回右栏；详情 header ≤44px、tab 24–32px | `s17-narrow-sheet`、`s17-orders-sheet`、`s17-journal-sheet`、`s17-pine-sheet`、`s17-wide-column`、`s17-900-sheet`、`s17-phone-sheet` |
 
 ## 测试数据策略
 
