@@ -42,6 +42,23 @@ describe('SlotTable', () => {
     await table.closeAll();
   });
 
+  it('portFor 按 slot 的 workspace 现取端口，并原样进 connect(init)', async () => {
+    const seen: string[] = [];
+    const table = createSlotTable({
+      connect: (async (init: { port: { marker?: string } }) => {
+        seen.push(init.port.marker ?? '');
+        return driver();
+      }) as never,
+      port: { fetchJson: vi.fn(), marker: 'fallback' } as never,
+      portFor: ((workspace?: string) => ({ fetchJson: vi.fn(), marker: workspace ?? 'none' })) as never,
+      schedule: () => () => {},
+    });
+    await table.subscribe('x#public', [{ ...spec('a'), workspace: 'w1' }], 'w1#slot', 'x');
+    await table.subscribe('x#public', [{ ...spec('b'), workspace: 'w2' }], 'w2#slot', 'x');
+    expect(seen).toEqual(['w1', 'w2']);
+    await table.closeAll();
+  });
+
   it('1→0 延后 graceMs 才 close；宽限内再来订阅复用', async () => {
     vi.useFakeTimers();
     const one = driver();
