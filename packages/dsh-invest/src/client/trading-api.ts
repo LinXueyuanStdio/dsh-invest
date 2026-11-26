@@ -448,9 +448,7 @@ export interface TradingApi {
     readonly hasMore: boolean;
   }>;
   startExecutorSession(executorSessionId: string, approval?: 'allowed-once' | 'rejected' | 'unavailable', riskRuleId?: string): Promise<ExecutorSession>;
-  pauseExecutorSession(executorSessionId: string): Promise<ExecutorSession>;
   stopExecutorSession(executorSessionId: string): Promise<ExecutorSession>;
-  resumeExecutorSession(executorSessionId: string, approval?: 'allowed-once' | 'rejected' | 'unavailable', riskRuleId?: string): Promise<ExecutorSession>;
   placeOrder(input: PlaceOrderInput): Promise<unknown>;
   setKillSwitch(executorSessionId: string, latched: boolean): Promise<void>;
   readExecutorSessionReport(executorSessionId: string): Promise<Record<string, unknown>>;
@@ -1059,19 +1057,8 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       }));
     },
 
-    async pauseExecutorSession(executorSessionId) {
-      return sessionOf(await post(`/sessions/${encodeURIComponent(executorSessionId)}/pause`, {}));
-    },
-
     async stopExecutorSession(executorSessionId) {
       return sessionOf(await post(`/sessions/${encodeURIComponent(executorSessionId)}/stop`, {}));
-    },
-
-    async resumeExecutorSession(executorSessionId, approval, riskRuleId) {
-      return sessionOf(await post(`/sessions/${encodeURIComponent(executorSessionId)}/resume`, {
-        ...(approval === undefined ? {} : { approval }),
-        ...(riskRuleId === undefined ? {} : { riskRuleId }),
-      }));
     },
 
     async placeOrder(input) {

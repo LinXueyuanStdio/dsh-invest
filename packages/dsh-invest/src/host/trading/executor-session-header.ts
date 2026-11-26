@@ -1,52 +1,52 @@
 import {
   parseClockSchedule,
-  parseExecutorSessionHeaderLog,
+  parseExecutorSessionHeader,
   type ClockSchedule,
-  type ComposedAccountLog,
-  type ExecutorSessionHeaderLog,
-  type SessionPolicyLog,
-  type SessionStrategyRefLog,
+  type ComposedAccount,
+  type ExecutorSessionHeader,
+  type SessionPolicy,
+  type SessionStrategyRef,
 } from 'dsh-invest-executor-session-format';
 
 /**
  * 创建一次 v2 会话需要调用方决定的全部出生事实；其余字段由 builder 补默认。
  *
- * `accounts` 用 header 自己的 `ComposedAccountLog` 形状，不是执行器侧的
+ * `accounts` 用 header 自己的 `ComposedAccount` 形状，不是执行器侧的
  * `ExecutorAccount`：后者带 `currency`，而 header 不允许这个键（严格键集合）。
  */
-export interface ExecutorSessionHeaderLogInput {
+export interface ExecutorSessionHeaderInput {
   readonly sessionId: string;
   readonly by: string;
   readonly timezone?: string;
   readonly restore?: 'auto' | 'manual';
   readonly createdAt?: number;
   readonly agents?: readonly string[];
-  readonly accounts: readonly ComposedAccountLog[];
-  readonly strategy?: SessionStrategyRefLog;
-  readonly policies?: Readonly<Record<string, SessionPolicyLog>>;
+  readonly accounts: readonly ComposedAccount[];
+  readonly strategy?: SessionStrategyRef;
+  readonly policies?: Readonly<Record<string, SessionPolicy>>;
   readonly generation?: number;
 }
 
 const DEFAULT_TIMEZONE = 'UTC';
 const DEFAULT_POLICY_NAMES = ['risk', 'approval', 'reconcile', 'retention'] as const;
 
-function defaultPolicies(): Record<string, SessionPolicyLog> {
-  const policies: Record<string, SessionPolicyLog> = {};
+function defaultPolicies(): Record<string, SessionPolicy> {
+  const policies: Record<string, SessionPolicy> = {};
   for (const name of DEFAULT_POLICY_NAMES) policies[name] = { version: 1, value: {} };
   return policies;
 }
 
 /**
- * 组装 v2 header，并在返回之前交给 `parseExecutorSessionHeaderLog`。
+ * 组装 v2 header，并在返回之前交给 `parseExecutorSessionHeader`。
  *
  * builder 刻意不重复格式层的校验：非空 id、重复 executorId/accountId、secret 扫描、
  * seq/生成号这些不变量只在 parser 里有一份。组装完后立刻解析，等于把「builder 产出的
  * 东西一定是合法 header」钉在类型之外；漏一道检查也会在这里响，而不是等到写日志。
  */
-export function buildExecutorSessionHeaderLog(
-  input: ExecutorSessionHeaderLogInput,
-): ExecutorSessionHeaderLog {
-  const header: ExecutorSessionHeaderLog = {
+export function buildExecutorSessionHeader(
+  input: ExecutorSessionHeaderInput,
+): ExecutorSessionHeader {
+  const header: ExecutorSessionHeader = {
     v: 2,
     kind: 'header',
     sessionId: input.sessionId,
@@ -61,7 +61,7 @@ export function buildExecutorSessionHeaderLog(
     policies: { ...defaultPolicies(), ...(input.policies ?? {}) },
     generation: input.generation ?? 1,
   };
-  return parseExecutorSessionHeaderLog(header);
+  return parseExecutorSessionHeader(header);
 }
 
 const DAILY_KEYS = ['kind', 'time', 'timeZone'] as const;
@@ -146,7 +146,7 @@ function calendarSchedule(
  * 返回值刻意是 `undefined` 而不是抛错：policy 值是日志里的历史事实，attach 路径读到
  * 坏值应当表现为「这个会话没有调度」（宿主会硬拒绝启动），而不是让读 header 变成异常源。
  */
-export function scheduleOfHeaderLog(header: ExecutorSessionHeaderLog): ClockSchedule | undefined {
+export function scheduleOfHeader(header: ExecutorSessionHeader): ClockSchedule | undefined {
   const value = header.policies['scheduler']?.value;
   if (!isPlainRecord(value)) return undefined;
   try {

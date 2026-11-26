@@ -12,7 +12,7 @@ import { useEffect } from 'react';
 import type { ExecutorSessionStatus } from '../../shared/trading/index.ts';
 
 /** 状态筛选项。 */
-export const STATUSES: readonly ExecutorSessionStatus[] = ['created', 'running', 'paused', 'stopped', 'interrupted'];
+export const STATUSES: readonly ExecutorSessionStatus[] = ['created', 'running', 'stopped', 'failed'];
 
 /** 日期范围选项(天;0 = 不限)。 */
 export const RANGES = [

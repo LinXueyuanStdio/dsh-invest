@@ -1046,7 +1046,7 @@ describe('trading routes', () => {
     expect((await call('/trading/state')).body.strategies.items[0].attachedSessionId).toBeUndefined();
   });
 
-  it('covers executorSession subroute methods and pause/stop', async () => {
+  it('covers executorSession subroute methods and stop', async () => {
     await seedAccount();
     await expect(call('/trading/strategies', { method: 'POST', body: { id: 'pf1', name: 'P', slug: 'main', baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
     const created = await call('/trading/sessions', { method: 'POST', body: { strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'R', slug: 'r-one' } });
@@ -1054,8 +1054,7 @@ describe('trading routes', () => {
     await expect(call(`/trading/sessions/${executorSessionId}`, { method: 'POST' })).resolves.toMatchObject({ status: 405 });
     await expect(call(`/trading/sessions/${executorSessionId}/start`, { method: 'GET' })).resolves.toMatchObject({ status: 405 });
     await expect(call(`/trading/sessions/${executorSessionId}/start`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200 });
-    await expect(call(`/trading/sessions/${executorSessionId}/pause`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200 });
-    await expect(call(`/trading/sessions/${executorSessionId}/resume`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200 });
+    await expect(call(`/trading/sessions/${executorSessionId}/pause`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 404 });
     await expect(call('/trading/orders', { method: 'POST', body: { executorSessionId } })).resolves.toMatchObject({ status: 400 });
     await expect(call(`/trading/sessions/${executorSessionId}/stop`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200 });
     await expect(call(`/trading/sessions/${executorSessionId}/orders`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 404 });

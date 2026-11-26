@@ -1,11 +1,11 @@
 import { expect, test } from 'vitest';
-import type { ComposedAccountLog } from 'dsh-invest-executor-session-format';
+import type { ComposedAccount } from 'dsh-invest-executor-session-format';
 import {
   PAPER_DEFAULT_INITIAL_CASH,
-  paperTradingAccountOfLog,
-} from '../../../src/host/trading/executor-session-paper-account-log.ts';
+  paperTradingAccountOf,
+} from '../../../src/host/trading/executor-session-paper-account.ts';
 
-const ACCOUNT: ComposedAccountLog = {
+const ACCOUNT: ComposedAccount = {
   executorId: 'paper:binance:usdm',
   pluginId: 'binance',
   kind: 'perp',
@@ -17,7 +17,7 @@ const ACCOUNT: ComposedAccountLog = {
 };
 
 test('takes the paper birth facts from the header account', () => {
-  const account = paperTradingAccountOfLog({ ...ACCOUNT, initialCash: 2500, leverage: 3 });
+  const account = paperTradingAccountOf({ ...ACCOUNT, initialCash: 2500, leverage: 3 });
 
   expect(account).toMatchObject({
     id: 'paper:es_1:usdm',
@@ -31,7 +31,7 @@ test('takes the paper birth facts from the header account', () => {
 });
 
 test('falls back to the paper default cash and leaves leverage unset', () => {
-  const account = paperTradingAccountOfLog(ACCOUNT);
+  const account = paperTradingAccountOf(ACCOUNT);
 
   expect(account.balance).toBe(PAPER_DEFAULT_INITIAL_CASH);
   expect(PAPER_DEFAULT_INITIAL_CASH).toBe(10_000);
@@ -42,5 +42,5 @@ test('falls back to the paper default cash and leaves leverage unset', () => {
 
 test('keeps an explicit zero starting cash', () => {
   // 0 是「只观察」的纸面账户，不能被 ?? 当成缺省值换成 10_000。
-  expect(paperTradingAccountOfLog({ ...ACCOUNT, initialCash: 0 }).balance).toBe(0);
+  expect(paperTradingAccountOf({ ...ACCOUNT, initialCash: 0 }).balance).toBe(0);
 });

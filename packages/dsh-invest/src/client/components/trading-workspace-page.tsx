@@ -683,7 +683,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           strategyId: strategy.id,
           execution: { kind: 'paper' as const, accounts: [] },
           sessionId: '',
-          status: (row.status === 'failed' ? 'interrupted' : row.status ?? 'created'),
+          status: row.status ?? 'created',
           startedAt: row.createdAt,
           riskRuleId: '',
           createdAt: row.createdAt,

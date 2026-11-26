@@ -364,16 +364,13 @@ describe('审批：唯一必须人做的事', () => {
     expect(snapshot.maxOrderNotional).toBe(10);
   });
 
-  it('重启后 interrupted 的 Executor Session 可以被新会话领养，并把操作者换成它', async () => {
+  it('重启后的 running Executor Session 自动恢复，并清掉上一个进程的操作者', async () => {
     const strategy = await strategyOnSession();
     const executorSessionId = await runningExecutorSession(strategy, 's1');
-    // 模拟宿主重启：同一个 root 上的新实例 recover 会把 running 标成 interrupted。
     const restarted = createTestRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await restarted.recover();
     runtime = restarted;
-    const resumed = await broker.dispatch('session.resume', { executorSessionId }, { sessionId: 's2' });
-    if (!resumed.ok) throw new Error(resumed.message);
-    expect(resumed.result).toMatchObject({ status: 'running', sessionId: 's2' });
+    expect(restarted.status(executorSessionId)).toMatchObject({ status: 'running', sessionId: '' });
   });
 
   it('宿主批准之后订单真的落地', async () => {
@@ -441,44 +438,6 @@ describe('live 自主启动：运行级的人类确认', () => {
     try {
       await expect(localBroker.dispatch('session.start', { executorSessionId }, { sessionId: 's1' })).resolves.toMatchObject({ ok: true, result: { status: 'running' } });
       expect(asked[0]).toMatchObject({ kind: 'session-start', execution: 'live' });
-    } finally {
-      off();
-    }
-  });
-});
-
-describe('resume 与 start 同罪同罚', () => {
-  /** 一个不上网的 live 执行器。 */
-  function liveRun(): Promise<string> {
-    runtime.executors.register({
-      id: 'fake-live', modes: ['live'], orderTypes: ['limit'],
-      place: async (intent) => ({ clientOrderId: intent.clientOrderId, instrumentId: intent.instrumentId, side: intent.side, qty: intent.qty, price: 1, notional: 1, feeNotional: 0, at: 1 }),
-    });
-    return (async () => {
-      const parsed = parseAccount({ id: 'a-live', label: 'live', executorId: 'fake-live', mode: 'live' });
-      if (!parsed.ok) throw new Error(parsed.message);
-      await runtime.accounts.create(parsed.value, 1);
-      const id = await strategyOnSession();
-      const created = await broker.dispatch('session.create', { strategyId: id, accountId: 'a-live', name: 'live Executor Session', riskRuleId: 'full-access' }, { sessionId: 's1' });
-      if (!created.ok) throw new Error(created.message);
-      return (created.result as { id: string }).id;
-    })();
-  }
-
-  it('live 自主的 resume 也要人确认，参数里没有 approval 可自填', async () => {
-    const executorSessionId = await liveRun();
-    await expect(broker.dispatch('session.resume', { executorSessionId, approval: 'allowed-once' }, { sessionId: 's1' })).resolves.toMatchObject({
-      ok: false, code: 'script-error',
-    });
-    const asked: unknown[] = [];
-    const local = createActionRegistry();
-    const off = registerTradingActions(local, () => runtime, {
-      approve: async (request) => { asked.push(request); return 'allowed-once'; },
-    });
-    const localBroker = createBroker({ hostActions: local, clientActions: () => [], indicatorEngines: () => [] });
-    try {
-      await expect(localBroker.dispatch('session.resume', { executorSessionId }, { sessionId: 's1' })).resolves.toMatchObject({ ok: true, result: { status: 'running' } });
-      expect(asked[0]).toMatchObject({ kind: 'session-start' });
     } finally {
       off();
     }
@@ -579,7 +538,7 @@ describe('挂载自动化', () => {
     // 指引：先问人，同意后接管（detach → attach → resume），不要新建策略绕开。
     expect(message).toContain('ask_user_question');
     expect(message).toContain('strategy.detach');
-    expect(message).toContain('session.resume');
+    expect(message).toContain('session.start');
     expect(message).toContain('不要新建');
   });
 
@@ -591,7 +550,7 @@ describe('挂载自动化', () => {
     const message = (result as { message: string }).message;
     expect(message).toContain('还开着');
     expect(message).toContain('不要自己抢');
-    expect(message).not.toContain('session.resume');
+    expect(message).not.toContain('session.start');
   });
 
   it('拿不到会话服务时如实说「无法确认」，不猜死活', async () => {
@@ -600,25 +559,6 @@ describe('挂载自动化', () => {
     const result = await broker.dispatch('strategy.attach', { strategyId: id }, { sessionId: 's2' });
     expect(result).toMatchObject({ ok: false, code: 'strategy-in-use' });
     expect((result as { message: string }).message).toContain('无法确认');
-  });
-
-  it('操作者会话已经结束的 paused Executor Session：新会话 resume 能领养它', async () => {
-    const id = await strategyOnSession('adopt', 's1');
-    const executorSessionId = await runningExecutorSession(id, 's1');
-    await broker.dispatch('session.pause', { executorSessionId }, { sessionId: 's1' });
-    alive = () => false;
-    await expect(broker.dispatch('session.resume', { executorSessionId }, { sessionId: 's2' })).resolves.toMatchObject({
-      ok: true, result: { status: 'running', sessionId: 's2' },
-    });
-  });
-
-  it('操作者会话还开着时别想抢：not-operator，并告诉 agent 先问人', async () => {
-    const id = await strategyOnSession('busy-session', 's1');
-    const executorSessionId = await runningExecutorSession(id, 's1');
-    alive = () => true;
-    const result = await broker.dispatch('session.resume', { executorSessionId }, { sessionId: 's2' });
-    expect(result).toMatchObject({ ok: true, result: { ok: false, code: 'not-operator' } });
-    expect((result as { result: { message: string } }).result.message).toContain('ask_user_question');
   });
 
   it('回测 Executor Session 不挂载（回测不发单）', async () => {

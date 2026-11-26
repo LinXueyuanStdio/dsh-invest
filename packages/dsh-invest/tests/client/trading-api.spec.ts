@@ -163,10 +163,7 @@ it('posts account/strategy/executorSession and reads the executorSession back', 
     const { api, calls } = apiWith({ executorSession: { id: 'r1', strategyId: 'p1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] } }, ok: true });
     await api.startExecutorSession('r1', 'allowed-once');
     await api.startExecutorSession('r1');
-    await api.pauseExecutorSession('r1');
     await api.stopExecutorSession('r1');
-    await api.resumeExecutorSession('r1');
-    await api.resumeExecutorSession('r1', 'rejected');
     await api.placeOrder({ executorSessionId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 2 });
     await api.setKillSwitch('r1', true);
     await api.testAccount('a1');
@@ -455,7 +452,7 @@ it('posts account/strategy/executorSession and reads the executorSession back', 
 
   it('surfaces host error messages and non-JSON responses', async () => {
     const failed = apiWith({ message: 'nope' }, { ok: false, status: 409 });
-    await expect(failed.api.pauseExecutorSession('r1')).rejects.toThrow('nope');
+    await expect(failed.api.stopExecutorSession('r1')).rejects.toThrow('nope');
     const notJson: FetchLike = async () => ({ ok: true, status: 200, json: async () => { throw new Error('x'); } });
     await expect(createTradingApi({ fetchImpl: notJson }).readState()).rejects.toThrow('不是 JSON');
   });

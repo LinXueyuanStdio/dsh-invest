@@ -129,8 +129,6 @@ export interface TradingActionOptions {
   }) => Promise<unknown>;
   /** 这个 id 是否已经是新 JSONL 会话（session.start 对它是幂等成功）。 */
   readonly isNewExecutorSession?: (executorSessionId: string, context?: ActionRunContext) => Promise<boolean>;
-  pauseNewExecutorSession?: (executorSessionId: string, context?: ActionRunContext) => Promise<boolean>;
-  resumeNewExecutorSession?: (executorSessionId: string, context?: ActionRunContext) => Promise<boolean>;
   stopNewExecutorSession?: (executorSessionId: string, context?: ActionRunContext) => Promise<boolean>;
   statusNewExecutorSession?: (executorSessionId: string, context?: ActionRunContext) => Promise<unknown>;
   listNewExecutorSessions?: (context?: ActionRunContext) => Promise<readonly unknown[]>;
@@ -160,7 +158,6 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
    */
   const operatorFailure = (rt: TradingRuntime, executorSessionId: string, context?: ActionRunContext): { ok: false; code: string; message: string } | undefined => {
     const executorSession = rt.status(executorSessionId);
-    if (executorSession.status === 'interrupted') return undefined;
     if (executorSession.sessionId === '' || context?.sessionId === executorSession.sessionId) return undefined;
     if (options.sessionAlive?.(executorSession.sessionId) === false) return undefined;
     return {
@@ -204,7 +201,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     const takeover = alive === true
       ? '只有用户明确要求接管时，才 strategy.detach → strategy.attach。'
       : '同意后依次：strategy.detach → strategy.attach；再用 session.list 找出这条策略的执行会话，'
-        + '对 created/paused/interrupted 的那条调 session.resume（谁 resume 谁成为操作者）。';
+        + '对 created 的那条调 session.start。';
     const guided = new Error(
       `strategy-in-use:策略 ${strategyId} 已挂在另一个会话上（${state}）。`
       + `${context?.sessionId === undefined ? '' : `当前会话是 ${context.sessionId}。`}`
@@ -518,20 +515,6 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'session.pause', side: 'host', title: '暂停一个执行会话', idempotency: 'mutable', class: 'display',
-    args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
-    run: async (args, context) => {
-      const value = args as { executorSessionId: string };
-      if (options.isNewExecutorSession !== undefined && await options.isNewExecutorSession(value.executorSessionId, context)
-        && options.pauseNewExecutorSession !== undefined) {
-        return { ok: await options.pauseNewExecutorSession(value.executorSessionId, context) };
-      }
-      const rt = await runtime(context);
-      const denied = operatorFailure(rt, value.executorSessionId, context);
-      return denied ?? rt.pauseExecutorSession(value.executorSessionId);
-    },
-  });
-  add({
     name: 'session.stop', side: 'host', title: '停止一个执行会话', idempotency: 'mutable', class: 'display',
     args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
     run: async (args, context) => {
@@ -574,7 +557,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   add({
     name: 'session.logs', side: 'host', title: '读执行会话的 session.log', idempotency: 'pure',
     args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
-    run: async (args, context) => (await runtime(context)).readLog((args as { executorSessionId: string }).executorSessionId),
+    run: async (args, context) => (await runtime(context)).read((args as { executorSessionId: string }).executorSessionId),
   });
   add({
     name: 'trigger.add', side: 'host', title: '给执行会话加一条价格触发器', idempotency: 'mutable', class: 'display',
@@ -706,7 +689,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       if (executorSession.sessionId !== '' && context?.sessionId !== executorSession.sessionId) {
         /*
          * 操作者的会话没了也能下单？不行 —— 但要说清怎么把这条 Executor Session 交回自己：
-         * `session.resume` 会把 `sessionId` 改成调用方（谁 resume 谁是操作者）。
+         * 旧运行时的 `sessionId` 只在 start 时改写（谁启动谁是操作者）。
          */
         const alive = options.sessionAlive?.(executorSession.sessionId);
         return {
@@ -714,8 +697,8 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
           code: 'not-operator',
           message: alive === false
             ? (executorSession.status === 'running'
-              ? `executorSession ${value.executorSessionId} 的操作者会话 ${executorSession.sessionId} 已经结束，但它还标着 running：先 session.pause，再 session.resume 领养（谁 resume 谁是操作者），然后才能下单。`
-              : `executorSession ${value.executorSessionId} 的操作者会话 ${executorSession.sessionId} 已经结束：先 session.resume 领养这个执行会话（它会把操作者改成当前会话），再下单。`)
+              ? `executorSession ${value.executorSessionId} 的操作者会话 ${executorSession.sessionId} 已经结束，但它还标着 running：先 session.stop，再新建一条执行会话，然后才能下单。`
+              : `executorSession ${value.executorSessionId} 的操作者会话 ${executorSession.sessionId} 已经结束：先新建一条执行会话，再下单。`)
             : `executorSession ${value.executorSessionId} 属于会话 ${executorSession.sessionId}（${alive === true ? '还开着' : '无法确认是否还开着'}）：先在那个会话里下单，或用 ask_user_question 问用户要不要在这里接管。`,
         };
       }
@@ -1254,47 +1237,6 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     name: 'audit.list', side: 'host', title: '读审计流水', idempotency: 'pure',
     args: { type: 'object', properties: { limit: { type: 'number', minimum: 1, maximum: 500 } } },
     run: async (args, context) => (await runtime(context)).readAudit((args as { limit?: number }).limit),
-  });
-
-  add({
-    name: 'session.resume', side: 'host', title: '恢复一个执行会话', idempotency: 'mutable', class: 'display',
-    args: {
-      type: 'object', required: ['executorSessionId'],
-      properties: { executorSessionId: { type: 'string' }, riskRuleId: { type: 'string' } },
-    },
-    run: async (args, context) => {
-      const value = args as { executorSessionId: string; riskRuleId?: string };
-      if (options.isNewExecutorSession !== undefined && await options.isNewExecutorSession(value.executorSessionId, context)
-        && options.resumeNewExecutorSession !== undefined) {
-        return { ok: await options.resumeNewExecutorSession(value.executorSessionId, context) };
-      }
-      const rt = await runtime(context);
-      const denied = operatorFailure(rt, value.executorSessionId, context);
-      if (denied !== undefined) return denied;
-      const executorSession = rt.status(value.executorSessionId);
-      /*
-       * 已经在跑的 Executor Session 没有「恢复」可言，而 `startExecutorSession` 只会回一句 session-not-startable。
-       * 唯一要恢复的其实是**操作者**（换了会话/宿主重启），那条路是 pause → resume：
-       * 说清楚它，比让 agent 对着一个裸码重试有用。
-       */
-      if (executorSession.status === 'running') {
-        return {
-          ok: false,
-          code: 'session-not-startable',
-          message: `executorSession ${value.executorSessionId} 已经在运行，不需要 resume；要换操作者就先 session.pause，再 session.resume（谁 resume 谁是操作者）。`,
-        };
-      }
-      /*
-       * resume 一个 live + 不需要人批的 Executor Session 与 start 同义（都会重新承担风险），
-       * 所以也必须过同一道人机确认。参数里没有 approval —— 同上，别让它可自填。
-       */
-      const resumeRule = rt.riskRules.list().find((rule) => rule.id === executorSession.riskRuleId);
-      if (executorSession.execution.kind === 'live' && resumeRule?.requiresHuman === false) {
-        const approval = await options.approve?.(await startApprovalRequest(rt, executorSession), context) ?? 'unavailable';
-        return rt.startExecutorSession(value.executorSessionId, approval, value.riskRuleId, context?.sessionId);
-      }
-      return rt.startExecutorSession(value.executorSessionId, undefined, value.riskRuleId, context?.sessionId);
-    },
   });
 
   return () => {

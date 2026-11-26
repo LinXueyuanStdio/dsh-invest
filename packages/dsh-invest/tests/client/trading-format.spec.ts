@@ -127,12 +127,11 @@ describe('formatDate / formatDateTime', () => {
 });
 
 describe('sessionTone', () => {
-  test('五个 Executor Session 状态各自对应一个 tone', () => {
+  test('四个 Executor Session 状态各自对应一个 tone', () => {
     expect(sessionTone('running')).toBe('ok');
-    expect(sessionTone('paused')).toBe('warn');
     expect(sessionTone('stopped')).toBe('idle');
     expect(sessionTone('created')).toBe('idle');
-    expect(sessionTone('interrupted')).toBe('error');
+    expect(sessionTone('failed')).toBe('error');
   });
 });
 

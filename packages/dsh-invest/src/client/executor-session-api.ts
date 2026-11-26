@@ -1,5 +1,4 @@
-import type { ActionCall, ExecutorBacktestCreateInput, ExecutorHistoryPage, ExecutorHistoryRequest, ExecutorJournalFrame, ExecutorSessionSummaryView, ExecutorSessionView } from 'dsh-invest-executor-api';
-import type { ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
+import type { ActionCall, ExecutorBacktestCreateInput, ExecutorHistoryPage, ExecutorHistoryRequest, ExecutorJournalFrame, ExecutorSessionCreateInput, ExecutorSessionSummaryView, ExecutorSessionView } from 'dsh-invest-executor-api';
 import { muxExecutorPort } from './mux/port.ts';
 import { withSessionHeader } from './session.ts';
 
@@ -29,15 +28,8 @@ export function listExecutorSessions(): Promise<readonly ExecutorSessionSummaryV
   return call('');
 }
 
-export function createExecutorSession(header: ExecutorSessionHeader, agentSessionId?: string, strategyId?: string): Promise<ExecutorSessionView> {
-  return call('', {
-    method: 'POST',
-    body: JSON.stringify({
-      header,
-      ...(agentSessionId === undefined ? {} : { agentSessionId }),
-      ...(strategyId === undefined ? {} : { strategyId }),
-    }),
-  });
+export function createExecutorSession(input: ExecutorSessionCreateInput): Promise<ExecutorSessionView> {
+  return call('', { method: 'POST', body: JSON.stringify(input) });
 }
 
 export function createBacktestExecutorSession(input: ExecutorBacktestCreateInput): Promise<ExecutorSessionView> {

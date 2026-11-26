@@ -10,7 +10,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import type { ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
-import type { ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
+import type { ExecutorSessionCreateInput } from 'dsh-invest-executor-api';
 import { ensureActionUiStyles, type ApprovalPolicy } from 'dsh-invest-executor-action-ui';
 import { buildDockViews, createSessionUiState, ensureSessionUiStyles, pendingApprovalOf, SessionApprovalComposer, translatorFor, type Translate } from 'dsh-invest-executor-session-ui';
 import { createExecutorSession, decideExecutorSessionApproval, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction } from '../executor-session-api.ts';
@@ -47,28 +47,27 @@ function newSessionId(): string {
   return `es_${uuid === undefined ? Math.random().toString(36).slice(2, 14) : uuid.replaceAll('-', '').slice(0, 12)}`;
 }
 
-function headerOf(match: ExecutorMatch, executorSessionId: string): ExecutorSessionHeader {
+function createInputOf(match: ExecutorMatch, executorSessionId: string): ExecutorSessionCreateInput {
   const executor = match.executor;
   const pluginId = executor.venue ?? executor.id.split(':')[1] ?? 'unknown';
   const kind = executor.kind ?? executor.market ?? 'spot';
   const account = match.account;
   const mode = account === undefined ? 'paper' : (account.mode === 'testnet' ? 'testnet' : 'live');
   return {
-    type: 'executor-session', version: 1, executorSessionId, createdAt: Date.now(), origin: 'human',
-    clock: { schedule: { kind: 'every', everyMs: 60_000 } },
-    compose: {
-      executors: [{
-        executorId: executor.id,
-        pluginId,
-        kind,
-        mode,
-        accountId: account?.id ?? `paper:${executorSessionId}:${executor.id.replaceAll(':', '-')}`,
-        venue: pluginId,
-        accountRef: account?.id ?? `paper:${executorSessionId}:${executor.id}`,
-        ...(account === undefined ? { initialCash: 10_000 } : {}),
-      }],
-    },
-    risk: { mode: mode === 'paper' ? 'full-access' : 'human-approval', limits: {} },
+    sessionId: executorSessionId,
+    by: 'human',
+    accounts: [{
+      executorId: executor.id,
+      pluginId,
+      kind,
+      mode,
+      accountId: account?.id ?? `paper:${executorSessionId}:${executor.id.replaceAll(':', '-')}`,
+      venue: pluginId,
+      accountRef: account?.id ?? `paper:${executorSessionId}:${executor.id}`,
+      ...(account === undefined ? { initialCash: 10_000 } : {}),
+    }],
+    scheduler: { kind: 'every', everyMs: 60_000 },
+    riskMode: mode === 'paper' ? 'full-access' : 'human-approval',
   };
 }
 
@@ -90,7 +89,7 @@ async function ensureSession(match: ExecutorMatch): Promise<ExecutorSessionView>
     }
   }
   const executorSessionId = newSessionId();
-  const created = await createExecutorSession(headerOf(match, executorSessionId));
+  const created = await createExecutorSession(createInputOf(match, executorSessionId));
   writeStored(key, created.executorSessionId);
   return created;
 }

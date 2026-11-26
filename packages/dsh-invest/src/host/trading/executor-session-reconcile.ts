@@ -1,14 +1,14 @@
-import type { ExecutorSessionHandleLog } from 'dsh-invest-executor-session';
-import type { ComposedAccountLog, ExecutorEventLog } from 'dsh-invest-executor-session-format';
-import { projectExecutorSessionLog } from 'dsh-invest-executor-session-projection';
-import type { PendingExecutorEventLog } from 'dsh-invest-executor';
+import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
+import type { ComposedAccount, ExecutorEvent } from 'dsh-invest-executor-session-format';
+import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
+import type { PendingExecutorEvent } from 'dsh-invest-executor';
 import type { OpenedExecution } from './executor-host.ts';
 import type { ReconcileReport } from './executor-session-contract.ts';
 
-export interface ReconcileLogOptions {
-  readonly handle: ExecutorSessionHandleLog;
-  readonly append: (event: PendingExecutorEventLog) => Promise<void>;
-  readonly openTrading: (account: ComposedAccountLog) => Promise<OpenedExecution>;
+export interface ReconcileOptions {
+  readonly handle: ExecutorSessionHandle;
+  readonly append: (event: PendingExecutorEvent) => Promise<void>;
+  readonly openTrading: (account: ComposedAccount) => Promise<OpenedExecution>;
   readonly policyId?: string;
   readonly now?: () => number;
 }
@@ -24,10 +24,10 @@ function idOf(value: unknown): string | undefined {
   return undefined;
 }
 
-export async function reconcileLogSession(options: ReconcileLogOptions): Promise<ReconcileReport> {
-  const events: ExecutorEventLog[] = [];
+export async function reconcileSession(options: ReconcileOptions): Promise<ReconcileReport> {
+  const events: ExecutorEvent[] = [];
   for await (const event of options.handle.events()) events.push(event);
-  const snapshot = projectExecutorSessionLog(events);
+  const snapshot = projectExecutorSession(events);
   const now = options.now ?? Date.now;
   const policyId = options.policyId ?? 'record';
   let checked = 0;

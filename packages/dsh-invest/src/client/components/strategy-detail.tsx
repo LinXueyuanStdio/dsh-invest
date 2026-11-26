@@ -285,7 +285,7 @@ export function StrategyDetail({
     strategyId: strategy.id,
     execution: { kind: row.mode ?? 'paper' as const, accounts: [] },
     sessionId: row.sessionId ?? '',
-    status: (row.status === 'failed' ? 'interrupted' : row.status ?? 'created') as ExecutorSessionStatus,
+    status: (row.status ?? 'created') as ExecutorSessionStatus,
     ...(row.startedAt === undefined ? {} : { startedAt: row.startedAt }),
     riskRuleId: row.riskRuleId ?? '',
     createdAt: row.createdAt,

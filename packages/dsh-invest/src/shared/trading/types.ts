@@ -10,7 +10,7 @@ export type ExecutionMode = 'paper' | 'testnet' | 'live';
 export type RiskDecision = 'allow' | 'deny' | 'ask';
 
 /** Executor Session 状态。 */
-export type ExecutorSessionStatus = 'created' | 'running' | 'paused' | 'stopped' | 'interrupted';
+export type ExecutorSessionStatus = 'created' | 'running' | 'stopped' | 'failed';
 
 /**
  * 一次运行的执行目标。

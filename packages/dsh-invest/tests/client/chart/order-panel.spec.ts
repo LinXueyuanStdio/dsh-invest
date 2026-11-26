@@ -1109,7 +1109,7 @@ it('Manual Executor Session 暂停时恢复', async () => {
     state: stateOf({
       accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] },
       strategies: { revision: 1, items: [strategyOf({ id: 'manual-a1', slug: 'dsh-manual-a1', name: 'Manual' })] },
-      executorSessions: [sessionOf({ id: 'manual-session', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, strategyId: 'manual-a1', name: 'Manual', status: 'paused' })],
+      executorSessions: [sessionOf({ id: 'manual-session', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, strategyId: 'manual-a1', name: 'Manual', status: 'stopped' })],
     }),
   });
   const body = document.createElement('div');

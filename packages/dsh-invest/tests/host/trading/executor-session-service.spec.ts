@@ -2,27 +2,27 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import type { PendingExecutorEventLog } from 'dsh-invest-executor';
+import type { PendingExecutorEvent } from 'dsh-invest-executor';
 import {
-  assertExecutorLogEvent,
-  parseExecutorSessionHeaderLog,
-  type ExecutorEventLog,
-  type ExecutorSessionHeaderLog,
+  assertExecutorEvent,
+  parseExecutorSessionHeader,
+  type ExecutorEvent,
+  type ExecutorSessionHeader,
 } from 'dsh-invest-executor-session-format';
 import type {
-  ExecutorSessionPersistenceLog,
-  ExecutorSessionWriterLog,
+  ExecutorSessionPersistence,
+  ExecutorSessionWriter,
 } from 'dsh-invest-executor-session-persistence';
 import {
-  createJsonlExecutorSessionPersistenceLog,
+  createJsonlExecutorSessionPersistence,
   type ExecutorSessionWarning,
 } from 'dsh-invest-executor-session-persistence-jsonl';
-import { createExecutorSessionServiceLog } from '../../../src/host/trading/executor-session-service-log.ts';
+import { createExecutorSessionService } from '../../../src/host/trading/executor-session-service.ts';
 
 const NOW = 1762596181000;
 
-function header(sessionId = 'exs_v2_1', createdAt = 1762596180000): ExecutorSessionHeaderLog {
-  return parseExecutorSessionHeaderLog({
+function header(sessionId = 'exs_v2_1', createdAt = 1762596180000): ExecutorSessionHeader {
+  return parseExecutorSessionHeader({
     v: 2,
     kind: 'header',
     sessionId,
@@ -47,7 +47,7 @@ function header(sessionId = 'exs_v2_1', createdAt = 1762596180000): ExecutorSess
   });
 }
 
-function pending(type: ExecutorEventLog['type'], data: unknown): PendingExecutorEventLog {
+function pending(type: ExecutorEvent['type'], data: unknown): PendingExecutorEvent {
   return { v: 2, type, data };
 }
 
@@ -56,26 +56,26 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-async function setup(wrap?: (persistence: ExecutorSessionPersistenceLog) => ExecutorSessionPersistenceLog): Promise<{
-  persistence: ExecutorSessionPersistenceLog;
-  service: ReturnType<typeof createExecutorSessionServiceLog>;
+async function setup(wrap?: (persistence: ExecutorSessionPersistence) => ExecutorSessionPersistence): Promise<{
+  persistence: ExecutorSessionPersistence;
+  service: ReturnType<typeof createExecutorSessionService>;
   warnings: ExecutorSessionWarning[];
 }> {
   const root = await mkdtemp(join(tmpdir(), 'executor-session-service-v2-'));
   roots.push(root);
   const warnings: ExecutorSessionWarning[] = [];
-  const base = createJsonlExecutorSessionPersistenceLog({
+  const base = createJsonlExecutorSessionPersistence({
     root,
     project: null,
     onWarning: (warning) => warnings.push(warning),
   });
   const persistence = wrap === undefined ? base : wrap(base);
-  return { persistence, service: createExecutorSessionServiceLog({ persistence, now: () => NOW }), warnings };
+  return { persistence, service: createExecutorSessionService({ persistence, now: () => NOW }), warnings };
 }
 
 /** 按住指定事件的 append，用来验证 stop 会等在途 link 结算再写终态。 */
-function gateAppends(hold: (event: ExecutorEventLog) => boolean): {
-  readonly wrap: (base: ExecutorSessionPersistenceLog) => ExecutorSessionPersistenceLog;
+function gateAppends(hold: (event: ExecutorEvent) => boolean): {
+  readonly wrap: (base: ExecutorSessionPersistence) => ExecutorSessionPersistence;
   readonly entered: Promise<void>;
   readonly release: () => void;
 } {
@@ -83,7 +83,7 @@ function gateAppends(hold: (event: ExecutorEventLog) => boolean): {
   const gate = new Promise<void>((resolve) => { release = resolve; });
   let enter: () => void = () => undefined;
   const entered = new Promise<void>((resolve) => { enter = resolve; });
-  const wrapWriter = (writer: ExecutorSessionWriterLog): ExecutorSessionWriterLog => ({
+  const wrapWriter = (writer: ExecutorSessionWriter): ExecutorSessionWriter => ({
     ...writer,
     async append(events) {
       if (events.some(hold)) {
@@ -104,13 +104,13 @@ function gateAppends(hold: (event: ExecutorEventLog) => boolean): {
   };
 }
 
-/** `assertExecutorLogEvent` 是日志的准入门槛：seq 从 1 起连续，每条都要过 guard。 */
-function expectValidLog(events: readonly ExecutorEventLog[]): void {
+/** `assertExecutorEvent` 是日志的准入门槛：seq 从 1 起连续，每条都要过 guard。 */
+function expectValid(events: readonly ExecutorEvent[]): void {
   for (let index = 0; index < events.length; index += 1) {
     const event = events[index]!;
     expect(event.v).toBe(2);
     expect(event.seq).toBe(index + 1);
-    assertExecutorLogEvent(event);
+    assertExecutorEvent(event);
   }
 }
 
@@ -154,7 +154,7 @@ test('create, start, link, unlink, stop produce one guard-valid log with stopped
   expect(await service.stop('exs_life')).toBe(true);
   expect(handle.state).toBe('stopped');
   const events = await persistence.read('exs_life');
-  expectValidLog(events);
+  expectValid(events);
   expect(events.map((event) => event.type)).toEqual([
     'session/created',
     'session/started',
@@ -203,7 +203,7 @@ test('unlink without an agent closes every open link as separate guard-valid eve
   expect(await service.unlink('exs_all')).toBe(false);
 
   const events = await persistence.read('exs_all');
-  expectValidLog(events);
+  expectValid(events);
   expect(events.filter((event) => event.type === 'link/agent-closed').map((event) => event.data)).toEqual([
     { agentSessionId: 'agent-1', reason: 'user' },
     { agentSessionId: 'agent-2', reason: 'user' },
@@ -220,7 +220,7 @@ test('link works on a created session whose log is not materialized yet', async 
   expect(await service.link('exs_fresh', 'agent-1')).toBe(true);
   expect(await service.listAgents('exs_fresh')).toEqual(['agent-1']);
   const events = await persistence.read('exs_fresh');
-  expectValidLog(events);
+  expectValid(events);
   expect(events.map((event) => event.type)).toEqual(['link/agent-opened']);
   await handle.close();
 });
@@ -249,7 +249,7 @@ test('stop waits for an in-flight link before writing the terminal event', async
   expect(await stopping).toBe(true);
 
   const events = await persistence.read('exs_race');
-  expectValidLog(events);
+  expectValid(events);
   expect(events.map((event) => event.type)).toEqual([
     'session/created',
     'session/started',
@@ -275,7 +275,7 @@ test('concurrent appends are serialized into one contiguous seq block', async ()
   ]);
 
   const events = await persistence.read('exs_parallel');
-  expectValidLog(events);
+  expectValid(events);
   expect(events.map((event) => event.type)).toEqual([
     'session/created',
     'session/started',
@@ -303,7 +303,7 @@ test('an append already in flight when stop starts still lands before the termin
   expect(await stopping).toBe(true);
 
   const events = await persistence.read('exs_append_race');
-  expectValidLog(events);
+  expectValid(events);
   expect(events.map((event) => event.type)).toEqual([
     'session/created',
     'session/started',

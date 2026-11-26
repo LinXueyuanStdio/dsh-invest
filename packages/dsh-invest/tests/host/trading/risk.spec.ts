@@ -129,7 +129,7 @@ describe('risk chain', () => {
   });
 
   it('hard preconditions deny before any policy', async () => {
-    await expect(executorSession([allow], input({ status: 'paused' }))).resolves.toMatchObject({ decision: 'deny', code: 'session-not-running' });
+    await expect(executorSession([allow], input({ status: 'stopped' }))).resolves.toMatchObject({ decision: 'deny', code: 'session-not-running' });
     await expect(executorSession([allow], input({ killSwitch: true }))).resolves.toMatchObject({ decision: 'deny', code: 'kill-switch' });
     await expect(executorSession([allow], input({ state: 'unauthorized' }))).resolves.toMatchObject({ decision: 'deny', code: 'account-unavailable' });
   });

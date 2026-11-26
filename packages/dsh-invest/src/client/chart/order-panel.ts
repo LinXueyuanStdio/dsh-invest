@@ -1840,7 +1840,6 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     if (api === undefined) throw new Error('trading-unavailable');
     if (target.status === 'running') return target;
     if (target.status === 'created') return await api.startExecutorSession(target.id);
-    if (target.status === 'paused' || target.status === 'interrupted') return await api.resumeExecutorSession(target.id);
     /* v8 ignore next -- 调用方只把非 stopped 的 Executor Session 交给它。 */
     throw new Error('session-not-running');
   }

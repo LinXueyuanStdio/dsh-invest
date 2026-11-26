@@ -185,7 +185,6 @@ export interface TradingRuntime {
    */
   createBacktestExecutorSession(input: CreateBacktestExecutorSessionInput): Promise<BacktestExecutorSessionCreated>;
   startExecutorSession(executorSessionId: string, approval?: ApprovalOutcome, fallbackRiskRuleId?: string, operator?: string): Promise<ExecutorSession>;
-  pauseExecutorSession(executorSessionId: string): Promise<ExecutorSession>;
   stopExecutorSession(executorSessionId: string): Promise<ExecutorSession>;
   status(executorSessionId: string): ExecutorSession;
   listExecutorSessions(): readonly ExecutorSession[];
@@ -196,7 +195,7 @@ export interface TradingRuntime {
   readSnapshot(executorSessionId: string, name: 'checkpoint.json' | 'result.json'): Promise<unknown>;
   /** 旧 Executor Session 的持仓快照；迁移与详情页只读它，不改写。 */
   readPositionSnapshots(executorSessionId: string): Promise<readonly import('./position-ledger.ts').PositionSnapshot[]>;
-  readLog(executorSessionId: string): Promise<string>;
+  read(executorSessionId: string): Promise<string>;
   /** Executor Session 目录里的文件清单;只给文件名与字节数(不伪造 mtime)。 */
   listExecutorSessionFiles(executorSessionId: string): Promise<readonly ExecutorSessionFile[]>;
   /** 一次读多格 Executor Session 的列表指标；未知 id 与单格损坏的 Executor Session 不进结果（界面据此显示 `—`）。 */
@@ -1800,9 +1799,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
     async startExecutorSession(executorSessionId, approval, fallbackRiskRuleId, operator) {
       const executorSession = executorSessionOrThrow(executorSessionId);
-      if (executorSession.status !== 'created' && executorSession.status !== 'paused' && executorSession.status !== 'interrupted') {
-        throw new Error('session-not-startable');
-      }
+      if (executorSession.status !== 'created') throw new Error('session-not-startable');
       const execution = executorSession.execution;
       if (execution.kind === 'backtest') throw new Error('session-backtest');
       const startRule = riskRules.list().find((rule) => rule.id === executorSession.riskRuleId);
@@ -1881,29 +1878,17 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const orders = reduceOrderState(transactions.records);
       gates.set(next.id, createOrderGate({ rule, executor: boundExecutor, journal, now, orders }));
       await journalOf(next).log(`session.started executorSession=${next.id}`);
-      await auditExecutorSession(next.id, { type: executorSession.status === 'paused' ? 'session.resumed' : 'session.started' });
-      return next;
-    },
-
-    async pauseExecutorSession(executorSessionId) {
-      const executorSession = executorSessionOrThrow(executorSessionId);
-      if (executorSession.status !== 'running') throw new Error('session-not-running');
-      const next = replace(executorSession, 'paused');
-      executorSessions.set(next.id, next);
-      await save(next);
-      await journalOf(next).log(`session.paused executorSession=${next.id}`);
-      await auditExecutorSession(next.id, { type: 'session.paused' });
+      await auditExecutorSession(next.id, { type: 'session.started' });
       return next;
     },
 
     async stopExecutorSession(executorSessionId) {
       const executorSession = executorSessionOrThrow(executorSessionId);
       /*
-       * `created` 与 `interrupted` 也接受:两条都会一直占着账户(createExecutorSession 的 session-active
-       * 检查按「未 stopped」判),不给它们停止入口就等于把账户锁死。`interrupted` 是宿主
-       * 重启后留下的状态,设计上就有「先对账,再 resume;或 stop」两条出口。
+       * `created` 也接受：它会一直占着账户（createExecutorSession 的 session-active 检查
+       * 按「未 stopped」判），不给它停止入口就等于把账户锁死。
        */
-      if (executorSession.status !== 'running' && executorSession.status !== 'paused' && executorSession.status !== 'created' && executorSession.status !== 'interrupted') throw new Error('session-not-running');
+      if (executorSession.status !== 'running' && executorSession.status !== 'created') throw new Error('session-not-running');
       const next = replace(executorSession, 'stopped', { stoppedAt: now() });
       executorSessions.set(next.id, next);
       gates.delete(next.id);
@@ -2036,7 +2021,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       return journalOf(executorSessionOrThrow(executorSessionId)).readPositionSnapshots();
     },
 
-    async readLog(executorSessionId) {
+    async read(executorSessionId) {
       return store.readText(`${pathOf(executorSessionOrThrow(executorSessionId))}/session.log`);
     },
 
@@ -2439,10 +2424,36 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         }
         const journal = journalOf(executorSession);
         if (executorSession.status === 'running') {
-          // 操作者会话属于进程生命周期:重启后它已经不在了,留着只会把 Executor Session 锁死。
-          executorSession = { ...executorSession, status: 'interrupted', sessionId: '' };
+          // 操作者会话属于进程生命周期:重启后它已经不在了,清掉它并自动接回门。
+          executorSession = { ...executorSession, sessionId: '' };
           const lastSeq = (raw as { lastSeq?: Record<string, number> }).lastSeq ?? {};
           await journal.replaceSnapshot('checkpoint.json', checkpointOf(executorSession, lastSeq, paperStateOf(executorSession)));
+          /*
+           * 运行中的会话要在启动恢复里重新装门：规矩是「重启后 running 自动恢复」，
+           * 而不是让人再 start 一次。规则缺失时不装门（下单会被判 session-not-running），
+           * 但会话状态仍是日志事实，不在这里改写。
+           */
+          const rule = riskRules.list().find((item) => item.id === executorSession.riskRuleId);
+          const sessionAccounts = await accountsOfExecutorSession(executorSession);
+          if (rule !== undefined && sessionAccounts.length > 0) {
+            const orderTypes = [...new Set(sessionAccounts.flatMap((current) => {
+              const executor = executors.get(current.executorId);
+              return executor?.orderTypes ?? (['limit'] as const);
+            }))];
+            const bound = {
+              orderTypes,
+              place: async (intent: OrderIntent, target: TradingAccount) => {
+                const executor = executors.get(target.executorId);
+                if (executor === undefined) throw new Error('executor-missing');
+                return await executor.place(intent, target);
+              },
+            };
+            const transactions = await journal.read('transactions');
+            gates.set(executorSession.id, createOrderGate({
+              rule, executor: bound, journal, now,
+              orders: reduceOrderState(transactions.records),
+            }));
+          }
         }
         executorSessions.set(executorSession.id, executorSession);
         /*
@@ -2925,7 +2936,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
        * 读失败只让这一段曲线缺席(NAV 仍有成交点);**不折成空数据**去冒充
        * "这段时间没有行情" —— 那会让曲线看起来像价格原地不动。
        */
-      const marksLog: NavMark[] = [];
+      const marks: NavMark[] = [];
       const source = marksSource;
       if (source !== undefined) {
         const instrumentIds = new Set(fills.map((fill) => fill.instrumentId));
@@ -2939,11 +2950,11 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           }
           for (const point of points) {
             if (!Number.isFinite(point.at) || !Number.isFinite(point.price) || point.price <= 0) continue;
-            marksLog.push({ at: point.at, instrumentId, price: point.price });
+            marks.push({ at: point.at, instrumentId, price: point.price });
           }
         }
       }
-      return { strategyId, points: navSeries(fills, marksLog, options) };
+      return { strategyId, points: navSeries(fills, marks, options) };
     },
 
 

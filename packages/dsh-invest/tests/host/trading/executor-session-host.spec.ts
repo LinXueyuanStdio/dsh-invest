@@ -2,23 +2,23 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import type { ExecutorAccount, ExecutorLog, PendingExecutorEventLog } from 'dsh-invest-executor';
+import type { ExecutorAccount, Executor, PendingExecutorEvent } from 'dsh-invest-executor';
 import type { ClockSchedule, ClockTimers } from 'dsh-invest-executor-clock';
 import type { InboundBar } from 'dsh-invest-executor-loop';
-import type { ExecutorSessionHandleLog } from 'dsh-invest-executor-session';
+import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
 import {
-  assertExecutorLogEvent,
-  parseExecutorSessionHeaderLog,
-  type ExecutorEventLog,
-  type ExecutorSessionHeaderLog,
+  assertExecutorEvent,
+  parseExecutorSessionHeader,
+  type ExecutorEvent,
+  type ExecutorSessionHeader,
 } from 'dsh-invest-executor-session-format';
-import type { ExecutorSessionPersistenceLog } from 'dsh-invest-executor-session-persistence';
+import type { ExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence';
 import { PersistenceError } from 'dsh-invest-executor-session-persistence';
-import { createJsonlExecutorSessionPersistenceLog } from 'dsh-invest-executor-session-persistence-jsonl';
+import { createJsonlExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence-jsonl';
 import {
-  createExecutorSessionHostLog,
-  type ExecutorSessionHostLog,
-} from '../../../src/host/trading/executor-session-host-log.ts';
+  createExecutorSessionHost,
+  type ExecutorSessionHost,
+} from '../../../src/host/trading/executor-session-host.ts';
 
 const NOW = 1762596181000;
 const SESSION = 'exs_host_v2';
@@ -33,8 +33,8 @@ const ACCOUNT: ExecutorAccount = {
   currency: 'USDT',
 };
 
-function header(sessionId = SESSION, createdAt = 1762596180000): ExecutorSessionHeaderLog {
-  return parseExecutorSessionHeaderLog({
+function header(sessionId = SESSION, createdAt = 1762596180000): ExecutorSessionHeader {
+  return parseExecutorSessionHeader({
     v: 2,
     kind: 'header',
     sessionId,
@@ -60,7 +60,7 @@ function header(sessionId = SESSION, createdAt = 1762596180000): ExecutorSession
 }
 
 interface FakeExecutor {
-  readonly executor: ExecutorLog;
+  readonly executor: Executor;
   readonly closes: string[];
 }
 
@@ -108,15 +108,15 @@ function fakeTimers(start = NOW): { readonly timers: ClockTimers; readonly armed
 }
 
 const roots: string[] = [];
-const hosts: ExecutorSessionHostLog[] = [];
+const hosts: ExecutorSessionHost[] = [];
 afterEach(async () => {
   await Promise.all(hosts.splice(0).map((host) => host.dispose().catch(() => undefined)));
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
 interface Rig {
-  readonly persistence: ExecutorSessionPersistenceLog;
-  readonly host: ExecutorSessionHostLog;
+  readonly persistence: ExecutorSessionPersistence;
+  readonly host: ExecutorSessionHost;
   /** 每 buildExecutors 一次就压一个替身进来，用来数「这个会话被建过几次 compose」。 */
   readonly built: FakeExecutor[];
   readonly armed: number[];
@@ -125,27 +125,27 @@ interface Rig {
 }
 
 async function rig(options: {
-  persistence?: ExecutorSessionPersistenceLog;
-  onAttach?: (handle: ExecutorSessionHandleLog) => void;
+  persistence?: ExecutorSessionPersistence;
+  onAttach?: (handle: ExecutorSessionHandle) => void;
   onDetach?: (executorSessionId: string) => void;
   /** 包一层 persistence，用来制造「list 有摘要但 read 失败」这类坏后端。 */
-  wrap?: (persistence: ExecutorSessionPersistenceLog) => ExecutorSessionPersistenceLog;
+  wrap?: (persistence: ExecutorSessionPersistence) => ExecutorSessionPersistence;
   /** 换掉默认的替身装配；参数就是宿主交给真实装配方的 header 与写入口。 */
   build?: (
-    header: ExecutorSessionHeaderLog,
-    append: (event: PendingExecutorEventLog) => Promise<void>,
-  ) => readonly ExecutorLog[] | Promise<readonly ExecutorLog[]>;
+    header: ExecutorSessionHeader,
+    append: (event: PendingExecutorEvent) => Promise<void>,
+  ) => readonly Executor[] | Promise<readonly Executor[]>;
 } = {}): Promise<Rig> {
   let persistence = options.persistence;
   if (persistence === undefined) {
     const root = await mkdtemp(join(tmpdir(), 'executor-session-host-v2-'));
     roots.push(root);
-    persistence = createJsonlExecutorSessionPersistenceLog({ root, project: null });
+    persistence = createJsonlExecutorSessionPersistence({ root, project: null });
   }
   const built: FakeExecutor[] = [];
   const time = fakeTimers();
   const warnings: string[] = [];
-  const host = createExecutorSessionHostLog({
+  const host = createExecutorSessionHost({
     persistence: options.wrap === undefined ? persistence : options.wrap(persistence),
     buildExecutors: (header, append) => {
       if (options.build !== undefined) return options.build(header, append);
@@ -169,9 +169,9 @@ async function rig(options: {
  * 这是 v2 后端唯一不能自证的分支（本地 JSONL 的 list 会自己跳过坏文件），只能用替身压出来。
  */
 function withBrokenReads(
-  base: ExecutorSessionPersistenceLog,
+  base: ExecutorSessionPersistence,
   broken: ReadonlySet<string>,
-): ExecutorSessionPersistenceLog {
+): ExecutorSessionPersistence {
   return {
     create: (value) => base.create(value),
     open: (sessionId) => base.open(sessionId),
@@ -187,7 +187,7 @@ function withBrokenReads(
 }
 
 /** 摘掉可选能力 `readHeader`：读侧必须降级而不是整张列表消失。 */
-function withoutReadHeader(base: ExecutorSessionPersistenceLog): ExecutorSessionPersistenceLog {
+function withoutReadHeader(base: ExecutorSessionPersistence): ExecutorSessionPersistence {
   return {
     create: (value) => base.create(value),
     open: (sessionId) => base.open(sessionId),
@@ -201,10 +201,10 @@ function withoutReadHeader(base: ExecutorSessionPersistenceLog): ExecutorSession
  * 等日志长到预期条数再断言，避免用固定 sleep 猜 I/O 时长。
  */
 async function logOf(
-  persistence: ExecutorSessionPersistenceLog,
+  persistence: ExecutorSessionPersistence,
   sessionId: string,
   atLeast: number,
-): Promise<readonly ExecutorEventLog[]> {
+): Promise<readonly ExecutorEvent[]> {
   for (let attempt = 0; attempt < 200; attempt += 1) {
     const events = await persistence.read(sessionId);
     if (events.length >= atLeast) return events;
@@ -213,12 +213,12 @@ async function logOf(
   throw new Error(`timed out waiting for ${String(atLeast)} events in ${sessionId}`);
 }
 
-function expectGuardValid(events: readonly ExecutorEventLog[]): void {
+function expectGuardValid(events: readonly ExecutorEvent[]): void {
   for (let index = 0; index < events.length; index += 1) {
     const event = events[index]!;
     expect(event.v).toBe(2);
     expect(event.seq).toBe(index + 1);
-    assertExecutorLogEvent(event);
+    assertExecutorEvent(event);
   }
 }
 
@@ -535,8 +535,8 @@ test('wake and onBar answer false after the session is stopped', async () => {
 
 test('hands the session header and its append to buildExecutors', async () => {
   let captured: {
-    readonly header: ExecutorSessionHeaderLog;
-    readonly append: (event: PendingExecutorEventLog) => Promise<void>;
+    readonly header: ExecutorSessionHeader;
+    readonly append: (event: PendingExecutorEvent) => Promise<void>;
   } | undefined;
   const { host, persistence } = await rig({
     build: (headerValue, append) => {

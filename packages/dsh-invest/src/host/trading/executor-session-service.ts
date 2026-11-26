@@ -1,25 +1,25 @@
-import type { PendingExecutorEventLog } from 'dsh-invest-executor';
+import type { PendingExecutorEvent } from 'dsh-invest-executor';
 import {
-  assertExecutorLogEvent,
-  type ExecutorEventLog,
-  type ExecutorSessionHeaderLog,
+  assertExecutorEvent,
+  type ExecutorEvent,
+  type ExecutorSessionHeader,
 } from 'dsh-invest-executor-session-format';
 import {
   SessionLifecycleError,
-  createExecutorSessionLog,
-  isTerminalSessionStateLog,
-  openExecutorSessionLog,
-  reduceExecutorSessionStateLog,
-  type ExecutorSessionHandleLog,
-  type ExecutorSessionStateLog,
+  createExecutorSession,
+  isTerminalSessionState,
+  openExecutorSession,
+  reduceExecutorSessionState,
+  type ExecutorSessionHandle,
+  type ExecutorSessionState,
 } from 'dsh-invest-executor-session';
 import {
   PersistenceError,
-  type ExecutorSessionPersistenceLog,
+  type ExecutorSessionPersistence,
 } from 'dsh-invest-executor-session-persistence';
 
-export interface ExecutorSessionServiceLogOptions {
-  readonly persistence: ExecutorSessionPersistenceLog;
+export interface ExecutorSessionServiceOptions {
+  readonly persistence: ExecutorSessionPersistence;
   /** 只给 `append` 盖 `at`；测试靠它钉住时间戳。 */
   readonly now?: () => number;
 }
@@ -31,7 +31,7 @@ export interface ExecutorSessionServiceLogOptions {
  *
  * 1. `seq` 与 `at` 只在这里盖。v2 的 pending 事件只带 `v`/`type`/`data`，句柄要求
  *    seq 严格连续 —— 调用方自己算 seq 就会和 `lastSeq` 分叉。
- * 2. 事件在交给句柄之前先过 `assertExecutorLogEvent`。句柄内部也会校验信封，但 payload
+ * 2. 事件在交给句柄之前先过 `assertExecutorEvent`。句柄内部也会校验信封，但 payload
  *    的组派发只有 format 的 guard 有；不过一次 guard 就把坏数据挡在日志之外。
  * 3. **所有写入都走同一条 per-session 串行链**（`append`/`link`/`unlink`）：seq 在链内盖，
  *    所以并发的 append 不会拿到同一个号。`stop` 在链排空之后才写终态，`stoppingIds` 在
@@ -39,10 +39,10 @@ export interface ExecutorSessionServiceLogOptions {
  * 4. `stop` 的尾声是「先把还开着的 link 关掉，再写 stopped」：终态之后不允许再写 link
  *    事件，所以两者必须是同一批（同一个 seq 块），且 stopped 永远是最后一条。
  */
-export interface ExecutorSessionServiceLog {
-  create(header: ExecutorSessionHeaderLog): Promise<ExecutorSessionHandleLog>;
-  open(sessionId: string): Promise<ExecutorSessionHandleLog | undefined>;
-  append(handle: ExecutorSessionHandleLog, event: PendingExecutorEventLog): Promise<void>;
+export interface ExecutorSessionService {
+  create(header: ExecutorSessionHeader): Promise<ExecutorSessionHandle>;
+  open(sessionId: string): Promise<ExecutorSessionHandle | undefined>;
+  append(handle: ExecutorSessionHandle, event: PendingExecutorEvent): Promise<void>;
   /** 终态返回 false；`created` 不可停（状态机只允许 created -> running）。 */
   stop(sessionId: string, reason?: string): Promise<boolean>;
   /** 已打开的 agent、终态或 session 不存在都返回 false。 */
@@ -60,12 +60,12 @@ export interface ExecutorSessionServiceLog {
   dispose(): Promise<void>;
 }
 
-interface LinkStateLog {
-  readonly state: ExecutorSessionStateLog;
+interface LinkState {
+  readonly state: ExecutorSessionState;
   readonly agents: readonly string[];
 }
 
-function dataOf(event: ExecutorEventLog): Record<string, unknown> | undefined {
+function dataOf(event: ExecutorEvent): Record<string, unknown> | undefined {
   const data = event.data;
   if (data === null || typeof data !== 'object' || Array.isArray(data)) return undefined;
   return data as Record<string, unknown>;
@@ -75,7 +75,7 @@ function dataOf(event: ExecutorEventLog): Record<string, unknown> | undefined {
  * 按 link 事件折叠仍然打开的 agent。同名 agent 可以 closed 之后再 opened，
  * 所以 opened 只在缺席时追加、closed 只删第一个匹配。
  */
-function foldAgents(events: readonly ExecutorEventLog[]): readonly string[] {
+function foldAgents(events: readonly ExecutorEvent[]): readonly string[] {
   const open: string[] = [];
   for (const event of events) {
     if (event.type !== 'link/agent-opened' && event.type !== 'link/agent-closed') continue;
@@ -91,11 +91,11 @@ function foldAgents(events: readonly ExecutorEventLog[]): readonly string[] {
   return open;
 }
 
-export function createExecutorSessionServiceLog(
-  options: ExecutorSessionServiceLogOptions,
-): ExecutorSessionServiceLog {
-  const handles = new Map<string, ExecutorSessionHandleLog>();
-  const opening = new Map<string, Promise<ExecutorSessionHandleLog | undefined>>();
+export function createExecutorSessionService(
+  options: ExecutorSessionServiceOptions,
+): ExecutorSessionService {
+  const handles = new Map<string, ExecutorSessionHandle>();
+  const opening = new Map<string, Promise<ExecutorSessionHandle | undefined>>();
   const stopping = new Map<string, Promise<boolean>>();
   /** 已开始的 stop：在任何 await 之前同步置位，新来的 link/unlink 立即让路。 */
   const stoppingIds = new Set<string>();
@@ -105,29 +105,29 @@ export function createExecutorSessionServiceLog(
 
   /** 一条 append 一批：连续编号 → 全量 guard → 一次交给句柄（句柄按批原子推进 lastSeq）。 */
   const appendAll = async (
-    handle: ExecutorSessionHandleLog,
-    events: readonly PendingExecutorEventLog[],
+    handle: ExecutorSessionHandle,
+    events: readonly PendingExecutorEvent[],
   ): Promise<void> => {
     if (events.length === 0) return;
-    const stamped: ExecutorEventLog[] = [];
+    const stamped: ExecutorEvent[] = [];
     let seq = handle.lastSeq;
     for (const event of events) {
       seq += 1;
       stamped.push({ ...event, v: 2, seq, at: now() });
     }
-    for (const event of stamped) assertExecutorLogEvent(event);
+    for (const event of stamped) assertExecutorEvent(event);
     await handle.append(stamped);
   };
 
-  const openOnce = async (sessionId: string): Promise<ExecutorSessionHandleLog | undefined> => {
+  const openOnce = async (sessionId: string): Promise<ExecutorSessionHandle | undefined> => {
     const cached = handles.get(sessionId);
     if (cached !== undefined) return cached;
     const inFlight = opening.get(sessionId);
     if (inFlight !== undefined) return inFlight;
-    const run = (async (): Promise<ExecutorSessionHandleLog | undefined> => {
-      let handle: ExecutorSessionHandleLog;
+    const run = (async (): Promise<ExecutorSessionHandle | undefined> => {
+      let handle: ExecutorSessionHandle;
       try {
-        handle = await openExecutorSessionLog({ sessionId, persistence: options.persistence });
+        handle = await openExecutorSession({ sessionId, persistence: options.persistence });
       } catch (error) {
         if (error instanceof PersistenceError && error.code === 'not-found') return undefined;
         throw error;
@@ -149,9 +149,9 @@ export function createExecutorSessionServiceLog(
    * 读不到日志有两种情况，不能混为一谈：`not-found` 且本进程有句柄，说明会话刚 create、
    * 一条事件都还没物化（日志文件尚不存在），状态取句柄、link 为空；没有句柄就是真的未知。
    */
-  const linkStateOf = async (sessionId: string): Promise<LinkStateLog | undefined> => {
+  const linkStateOf = async (sessionId: string): Promise<LinkState | undefined> => {
     const cached = handles.get(sessionId);
-    let events: readonly ExecutorEventLog[];
+    let events: readonly ExecutorEvent[];
     try {
       events = await options.persistence.read(sessionId);
     } catch (error) {
@@ -160,7 +160,7 @@ export function createExecutorSessionServiceLog(
       }
       throw error;
     }
-    return { state: reduceExecutorSessionStateLog(events), agents: foldAgents(events) };
+    return { state: reduceExecutorSessionState(events), agents: foldAgents(events) };
   };
 
   const serialized = <T>(sessionId: string, work: () => Promise<T>): Promise<T> => {
@@ -201,7 +201,7 @@ export function createExecutorSessionServiceLog(
 
   return {
     async create(header) {
-      const handle = await createExecutorSessionLog({ header, persistence: options.persistence });
+      const handle = await createExecutorSession({ header, persistence: options.persistence });
       handles.set(handle.id, handle);
       return handle;
     },
@@ -234,7 +234,7 @@ export function createExecutorSessionServiceLog(
           const handle = cached ?? await openOnce(sessionId);
           if (handle === undefined) return false;
           try {
-            if (isTerminalSessionStateLog(handle.state)) return false;
+            if (isTerminalSessionState(handle.state)) return false;
             // 等在途 link/unlink/append 结算，否则 stopped 会排在它们前面、写入落在终态之后。
             await (chains.get(sessionId) ?? Promise.resolve()).catch(() => undefined);
             // 链已排空：此刻还开着的 link 必须与 stopped 同批关掉——终态之后不能再写 link 事件。
@@ -242,7 +242,7 @@ export function createExecutorSessionServiceLog(
             const open = current === undefined ? [] : current.agents;
             // failed 不在这里补写：failed 也是终态，日志已经结束。
             await appendAll(handle, [
-              ...open.map((id): PendingExecutorEventLog => ({
+              ...open.map((id): PendingExecutorEvent => ({
                 v: 2,
                 type: 'link/agent-closed',
                 data: { agentSessionId: id, reason: 'stopped' },
@@ -277,13 +277,13 @@ export function createExecutorSessionServiceLog(
       return serialized(sessionId, async () => {
         if (stoppingIds.has(sessionId)) return false;
         const current = await linkStateOf(sessionId);
-        if (current === undefined || isTerminalSessionStateLog(current.state)) return false;
+        if (current === undefined || isTerminalSessionState(current.state)) return false;
         // 已打开的 agent 不再重复写 opened：fold 是追加语义，重复会变成两条 opened 一条 closed。
         if (current.agents.includes(agentSessionId)) return false;
         const handle = await openOnce(sessionId);
         if (handle === undefined) return false;
         // open 期间可能刚好开始一次 stop：让路，不写终态之后的 link。
-        if (stoppingIds.has(sessionId) || isTerminalSessionStateLog(handle.state)) return false;
+        if (stoppingIds.has(sessionId) || isTerminalSessionState(handle.state)) return false;
         await appendAll(handle, [{
           v: 2,
           type: 'link/agent-opened',
@@ -298,16 +298,16 @@ export function createExecutorSessionServiceLog(
       return serialized(sessionId, async () => {
         if (stoppingIds.has(sessionId)) return false;
         const current = await linkStateOf(sessionId);
-        if (current === undefined || isTerminalSessionStateLog(current.state)) return false;
+        if (current === undefined || isTerminalSessionState(current.state)) return false;
         const targets = agentSessionId === undefined
           ? current.agents
           : current.agents.filter((id) => id === agentSessionId);
         if (targets.length === 0) return false;
         const handle = await openOnce(sessionId);
         if (handle === undefined) return false;
-        if (stoppingIds.has(sessionId) || isTerminalSessionStateLog(handle.state)) return false;
+        if (stoppingIds.has(sessionId) || isTerminalSessionState(handle.state)) return false;
         // `link/agent-closed` 的 agentSessionId 是必填字段：省略参数时一个 agent 一条。
-        await appendAll(handle, targets.map((id): PendingExecutorEventLog => ({
+        await appendAll(handle, targets.map((id): PendingExecutorEvent => ({
           v: 2,
           type: 'link/agent-closed',
           data: { agentSessionId: id, reason: 'user' },
@@ -318,7 +318,7 @@ export function createExecutorSessionServiceLog(
 
     async listAgents(sessionId) {
       const current = await linkStateOf(sessionId);
-      return current === undefined || isTerminalSessionStateLog(current.state) ? [] : current.agents;
+      return current === undefined || isTerminalSessionState(current.state) ? [] : current.agents;
     },
 
     close: closeOnce,

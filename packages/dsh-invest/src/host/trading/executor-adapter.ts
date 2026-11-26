@@ -1,9 +1,9 @@
 import {
-  createExecutorWorkerLog,
-  type ActionCallLog, type ActionDescriptor, type ExecutorAccount,
-  type ExecutorMode, type ExecutorReceipt, type ExecutorLog, type PendingExecutorEventLog,
+  createExecutorWorker,
+  type ActionCall, type ActionDescriptor, type ExecutorAccount,
+  type ExecutorMode, type ExecutorReceipt, type Executor, type PendingExecutorEvent,
 } from 'dsh-invest-executor';
-import type { InboxItem as ProjectedInboxItem } from 'dsh-invest-executor-session-projection';
+import type { RestoredInboxItem } from 'dsh-invest-executor';
 import type { OrderIntent, TradingAccount } from '../../shared/trading/index.ts';
 import type { TradingExecutor } from './executors.ts';
 
@@ -20,7 +20,7 @@ import type { TradingExecutor } from './executors.ts';
  * 执行器自己的账本仍然落 `plugin:executor-state`（`ignorable` 是 v2 的信封要求）：
  * paper 的现金/持仓/资金费游标归执行器，重启恢复靠这条记录，不属于可丢的观测。
  */
-export interface AdaptTradingExecutorLogInput {
+export interface AdaptTradingExecutorInput {
   readonly executorId: string;
   readonly executorSessionId: string;
   readonly pluginId: string;
@@ -29,8 +29,8 @@ export interface AdaptTradingExecutorLogInput {
   readonly account: ExecutorAccount;
   readonly tradingAccount: TradingAccount;
   readonly trading: TradingExecutor;
-  readonly append?: (event: PendingExecutorEventLog) => Promise<void>;
-  readonly restore?: readonly ProjectedInboxItem[];
+  readonly append?: (event: PendingExecutorEvent) => Promise<void>;
+  readonly restore?: readonly RestoredInboxItem[];
   readonly instrumentIdOf?: (symbol: string) => string;
   readonly now?: () => number;
   readonly onClose?: () => void;
@@ -110,9 +110,9 @@ function fillOf(result: unknown): { qty: number; price: number; fee: number; ord
   };
 }
 
-type LogOrderStatus = 'intent' | 'ack' | 'partial' | 'filled' | 'canceled' | 'rejected' | 'unknown';
+type OrderStatus = 'intent' | 'ack' | 'partial' | 'filled' | 'canceled' | 'rejected' | 'unknown';
 
-export function adaptTradingExecutorLog(input: AdaptTradingExecutorLogInput): ExecutorLog {
+export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor {
   if (input.mode !== 'paper' && input.mode !== 'live' && input.mode !== 'testnet') throw new Error('unsupported-mode');
   const now = input.now ?? (() => Date.now());
   const instrumentIdOf = input.instrumentIdOf ?? ((symbol: string) => symbol);
@@ -125,7 +125,7 @@ export function adaptTradingExecutorLog(input: AdaptTradingExecutorLogInput): Ex
   ]);
   const fillCounts = new Map<string, number>();
 
-  function write(event: PendingExecutorEventLog): Promise<void> | undefined {
+  function write(event: PendingExecutorEvent): Promise<void> | undefined {
     return input.append?.(event);
   }
 
@@ -135,7 +135,7 @@ export function adaptTradingExecutorLog(input: AdaptTradingExecutorLogInput): Ex
 
   function writeOrder(
     clientOrderId: string,
-    status: LogOrderStatus,
+    status: OrderStatus,
     extra: {
       orderId?: string; venueOrderId?: string; qty?: number; price?: number; instrument?: string;
       side?: 'buy' | 'sell'; orderType?: 'market' | 'limit'; reduceOnly?: boolean;
@@ -250,7 +250,7 @@ export function adaptTradingExecutorLog(input: AdaptTradingExecutorLogInput): Ex
     });
   }
 
-  async function place(call: ActionCallLog): Promise<ExecutorReceipt> {
+  async function place(call: ActionCall): Promise<ExecutorReceipt> {
     const args = record(call.args);
     if (args === undefined) return badArgs('args must be an object', call.actionId);
     const instrument = args['instrument'];
@@ -367,7 +367,7 @@ export function adaptTradingExecutorLog(input: AdaptTradingExecutorLogInput): Ex
     }
   }
 
-  async function cancel(call: ActionCallLog): Promise<ExecutorReceipt> {
+  async function cancel(call: ActionCall): Promise<ExecutorReceipt> {
     const args = record(call.args);
     const requested = args?.['clientOrderId'];
     const clientOrderId = payloadText(requested);
@@ -394,7 +394,7 @@ export function adaptTradingExecutorLog(input: AdaptTradingExecutorLogInput): Ex
     }
   }
 
-  const worker = createExecutorWorkerLog({
+  const worker = createExecutorWorker({
     executorId: input.executorId,
     pluginId: input.pluginId,
     kind: input.kind,

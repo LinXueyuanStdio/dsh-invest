@@ -677,9 +677,9 @@ export function buildChatRows(
   rows.push(...approvals.values());
   for (const row of view.reconcile) {
     rows.push({
-      id: `reconcile:${row.seq ?? row.executorId}`, priority: 'high', kind: 'reconcile', time: row.seq ?? 0,
-      title: row.status === 'resolved' ? t('executor.chat.reconcile.resolved') : row.status === 'failed' ? t('executor.chat.reconcile.failed') : t('executor.chat.reconcile.progress'),
-      event: t('executor.chat.event.diff'), tone: row.status === 'failed' ? 'bad' : row.status === 'resolved' ? 'ok' : 'warn',
+      id: `reconcile:${row.driftId}`, priority: 'high', kind: 'reconcile', time: row.seq,
+      title: row.status === 'resolved' ? t('executor.chat.reconcile.resolved') : t('executor.chat.reconcile.progress'),
+      event: t('executor.chat.event.diff'), tone: row.outstanding === true ? 'bad' : row.status === 'resolved' ? 'ok' : 'warn',
       ...(row.diff.length === 0 ? {} : { body: t('executor.chat.reconcile.bodyCount', { count: row.diff.length }) }),
     });
   }

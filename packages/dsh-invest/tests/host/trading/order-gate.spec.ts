@@ -152,7 +152,7 @@ describe('order gate', () => {
   });
 
   it('rejects a paused executorSession before writing', async () => {
-    const result = await gate.place({ config: CONFIG, account: account(), executorSession: executorSession('paused'), intent: intent(), approval: 'allowed-once' });
+    const result = await gate.place({ config: CONFIG, account: account(), executorSession: executorSession('stopped'), intent: intent(), approval: 'allowed-once' });
     expect(result).toMatchObject({ ok: false, code: 'session-not-running' });
     await expect(journal.read('transactions')).resolves.toMatchObject({ records: [] });
   });

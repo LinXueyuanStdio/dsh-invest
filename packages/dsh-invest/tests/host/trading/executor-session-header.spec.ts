@@ -1,15 +1,15 @@
 import { expect, test } from 'vitest';
 import {
-  parseExecutorSessionHeaderLog,
-  type ComposedAccountLog,
+  parseExecutorSessionHeader,
+  type ComposedAccount,
 } from 'dsh-invest-executor-session-format';
 import {
-  buildExecutorSessionHeaderLog,
-  scheduleOfHeaderLog,
-  type ExecutorSessionHeaderLogInput,
-} from '../../../src/host/trading/executor-session-header-log.ts';
+  buildExecutorSessionHeader,
+  scheduleOfHeader,
+  type ExecutorSessionHeaderInput,
+} from '../../../src/host/trading/executor-session-header.ts';
 
-const ACCOUNT: ComposedAccountLog = {
+const ACCOUNT: ComposedAccount = {
   executorId: 'paper:binance:spot',
   pluginId: 'binance',
   kind: 'spot',
@@ -20,7 +20,7 @@ const ACCOUNT: ComposedAccountLog = {
   instruments: ['BTC/USDT'],
 };
 
-function input(patch: Partial<ExecutorSessionHeaderLogInput> = {}): ExecutorSessionHeaderLogInput {
+function input(patch: Partial<ExecutorSessionHeaderInput> = {}): ExecutorSessionHeaderInput {
   return {
     sessionId: 'exs_header_v2',
     by: 'human:lxy',
@@ -31,13 +31,13 @@ function input(patch: Partial<ExecutorSessionHeaderLogInput> = {}): ExecutorSess
 }
 
 function headerWithScheduler(value: unknown) {
-  return buildExecutorSessionHeaderLog(input({
+  return buildExecutorSessionHeader(input({
     policies: { scheduler: { version: 1, value } },
   }));
 }
 
 test('builds a minimal header with the documented defaults', () => {
-  const header = buildExecutorSessionHeaderLog(input());
+  const header = buildExecutorSessionHeader(input());
 
   expect(header.v).toBe(2);
   expect(header.kind).toBe('header');
@@ -58,11 +58,11 @@ test('builds a minimal header with the documented defaults', () => {
   });
   expect(Object.isFrozen(header)).toBe(true);
   // builder 的返回值必须能被格式层原样再解析一遍。
-  expect(parseExecutorSessionHeaderLog(header)).toEqual(header);
+  expect(parseExecutorSessionHeader(header)).toEqual(header);
 });
 
 test('keeps explicit restore/timezone/agents/strategy/generation', () => {
-  const header = buildExecutorSessionHeaderLog(input({
+  const header = buildExecutorSessionHeader(input({
     timezone: 'Asia/Shanghai',
     restore: 'manual',
     agents: ['agent-a', 'agent-b'],
@@ -78,7 +78,7 @@ test('keeps explicit restore/timezone/agents/strategy/generation', () => {
 });
 
 test('carries accounts field-for-field', () => {
-  const live: ComposedAccountLog = {
+  const live: ComposedAccount = {
     ...ACCOUNT,
     executorId: 'live:binance:spot',
     mode: 'live',
@@ -86,7 +86,7 @@ test('carries accounts field-for-field', () => {
     accountRef: 'vault:binance-live-02',
     instruments: ['BTCUSDT', 'ETHUSDT'],
   };
-  const header = buildExecutorSessionHeaderLog(input({ accounts: [ACCOUNT, live] }));
+  const header = buildExecutorSessionHeader(input({ accounts: [ACCOUNT, live] }));
 
   expect(header.accounts).toEqual([ACCOUNT, live]);
   expect(header.accounts[1]?.instruments).toEqual(['BTCUSDT', 'ETHUSDT']);
@@ -94,15 +94,15 @@ test('carries accounts field-for-field', () => {
 });
 
 test('passes paper birth facts through and re-parses them', () => {
-  const paper: ComposedAccountLog = { ...ACCOUNT, initialCash: 2500, leverage: 3 };
-  const header = buildExecutorSessionHeaderLog(input({ accounts: [paper] }));
+  const paper: ComposedAccount = { ...ACCOUNT, initialCash: 2500, leverage: 3 };
+  const header = buildExecutorSessionHeader(input({ accounts: [paper] }));
 
   expect(header.accounts[0]).toMatchObject({ initialCash: 2500, leverage: 3 });
-  expect(parseExecutorSessionHeaderLog(header)).toEqual(header);
+  expect(parseExecutorSessionHeader(header)).toEqual(header);
 });
 
 test('merges policy overrides over the four defaults', () => {
-  const header = buildExecutorSessionHeaderLog(input({
+  const header = buildExecutorSessionHeader(input({
     policies: {
       risk: { version: 4, value: { maxDailyOrders: 3 } },
       scheduler: { version: 1, value: { kind: 'every', everyMs: 60_000 } },
@@ -121,45 +121,45 @@ test('merges policy overrides over the four defaults', () => {
 });
 
 test('rejects duplicate account identities and empty ids', () => {
-  expect(() => buildExecutorSessionHeaderLog(input({
+  expect(() => buildExecutorSessionHeader(input({
     accounts: [ACCOUNT, { ...ACCOUNT, accountId: 'acc-2' }],
   }))).toThrow('duplicate executorId');
-  expect(() => buildExecutorSessionHeaderLog(input({
+  expect(() => buildExecutorSessionHeader(input({
     accounts: [ACCOUNT, { ...ACCOUNT, executorId: 'paper:binance:other' }],
   }))).toThrow('duplicate accountId');
 
-  expect(() => buildExecutorSessionHeaderLog(input({ sessionId: '' }))).toThrow('invalid-header');
-  expect(() => buildExecutorSessionHeaderLog(input({
+  expect(() => buildExecutorSessionHeader(input({ sessionId: '' }))).toThrow('invalid-header');
+  expect(() => buildExecutorSessionHeader(input({
     accounts: [{ ...ACCOUNT, executorId: '' }],
   }))).toThrow('invalid-header');
-  expect(() => buildExecutorSessionHeaderLog(input({
+  expect(() => buildExecutorSessionHeader(input({
     accounts: [{ ...ACCOUNT, accountId: '' }],
   }))).toThrow('invalid-header');
 });
 
-test('scheduleOfHeaderLog passes every/cron/rrule through', () => {
-  expect(scheduleOfHeaderLog(headerWithScheduler({ kind: 'every', everyMs: 60_000 }))).toEqual({
+test('scheduleOfHeader passes every/cron/rrule through', () => {
+  expect(scheduleOfHeader(headerWithScheduler({ kind: 'every', everyMs: 60_000 }))).toEqual({
     kind: 'every',
     everyMs: 60_000,
   });
-  expect(scheduleOfHeaderLog(headerWithScheduler({
+  expect(scheduleOfHeader(headerWithScheduler({
     kind: 'cron',
     expression: '30 9 * * 1-5',
     timeZone: 'Asia/Shanghai',
   }))).toEqual({ kind: 'cron', expression: '30 9 * * 1-5', timeZone: 'Asia/Shanghai' });
-  expect(scheduleOfHeaderLog(headerWithScheduler({
+  expect(scheduleOfHeader(headerWithScheduler({
     kind: 'rrule',
     rrule: 'RRULE:FREQ=DAILY',
   }))).toEqual({ kind: 'rrule', rrule: 'RRULE:FREQ=DAILY' });
 });
 
-test('scheduleOfHeaderLog folds daily/weekly into cron', () => {
-  expect(scheduleOfHeaderLog(headerWithScheduler({ kind: 'daily', time: '09:30' }))).toEqual({
+test('scheduleOfHeader folds daily/weekly into cron', () => {
+  expect(scheduleOfHeader(headerWithScheduler({ kind: 'daily', time: '09:30' }))).toEqual({
     kind: 'cron',
     expression: '30 9 * * *',
     timeZone: 'UTC',
   });
-  expect(scheduleOfHeaderLog(headerWithScheduler({
+  expect(scheduleOfHeader(headerWithScheduler({
     kind: 'weekly',
     time: '09:30',
     weekdays: [1, 7],
@@ -169,7 +169,7 @@ test('scheduleOfHeaderLog folds daily/weekly into cron', () => {
     timeZone: 'UTC',
   });
   // 显式 timeZone 优先于 header 的 timezone。
-  expect(scheduleOfHeaderLog(headerWithScheduler({
+  expect(scheduleOfHeader(headerWithScheduler({
     kind: 'daily',
     time: '09:30',
     timeZone: 'Asia/Shanghai',
@@ -180,30 +180,30 @@ test('scheduleOfHeaderLog folds daily/weekly into cron', () => {
   });
 });
 
-test('scheduleOfHeaderLog returns undefined when absent or invalid', () => {
-  expect(scheduleOfHeaderLog(buildExecutorSessionHeaderLog(input()))).toBeUndefined();
+test('scheduleOfHeader returns undefined when absent or invalid', () => {
+  expect(scheduleOfHeader(buildExecutorSessionHeader(input()))).toBeUndefined();
 
-  expect(scheduleOfHeaderLog(headerWithScheduler({ kind: 'hourly' }))).toBeUndefined();
-  expect(scheduleOfHeaderLog(headerWithScheduler({ kind: 'every', everyMs: 10 }))).toBeUndefined();
-  expect(scheduleOfHeaderLog(headerWithScheduler({ kind: 'daily', time: '25:00' }))).toBeUndefined();
-  expect(scheduleOfHeaderLog(headerWithScheduler({
+  expect(scheduleOfHeader(headerWithScheduler({ kind: 'hourly' }))).toBeUndefined();
+  expect(scheduleOfHeader(headerWithScheduler({ kind: 'every', everyMs: 10 }))).toBeUndefined();
+  expect(scheduleOfHeader(headerWithScheduler({ kind: 'daily', time: '25:00' }))).toBeUndefined();
+  expect(scheduleOfHeader(headerWithScheduler({
     kind: 'daily',
     time: '09:30:15',
   }))).toBeUndefined();
-  expect(scheduleOfHeaderLog(headerWithScheduler({
+  expect(scheduleOfHeader(headerWithScheduler({
     kind: 'daily',
     time: '09:30',
     extra: true,
   }))).toBeUndefined();
-  expect(scheduleOfHeaderLog(headerWithScheduler({
+  expect(scheduleOfHeader(headerWithScheduler({
     kind: 'weekly',
     time: '09:30',
     weekdays: [],
   }))).toBeUndefined();
-  expect(scheduleOfHeaderLog(headerWithScheduler({
+  expect(scheduleOfHeader(headerWithScheduler({
     kind: 'weekly',
     time: '09:30',
     weekdays: [8],
   }))).toBeUndefined();
-  expect(scheduleOfHeaderLog(headerWithScheduler('every minute'))).toBeUndefined();
+  expect(scheduleOfHeader(headerWithScheduler('every minute'))).toBeUndefined();
 });
