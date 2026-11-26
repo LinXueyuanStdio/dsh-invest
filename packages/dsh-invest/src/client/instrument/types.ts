@@ -240,8 +240,6 @@ export interface DetailContext {
   /** dock 变体可把 tab 条 portal 到这个宿主。 */
   readonly headerSlot?: HTMLElement;
   setTab(id: string): void;
-  /** 当前语言下的 tab 标题（dock 自定义 tab 条用）；缺省回退快照里的 title。 */
-  tabTitle?(id: string): string | undefined;
   openSymbol(instrumentId: string): void;
   refresh(): void;
   back(): void;

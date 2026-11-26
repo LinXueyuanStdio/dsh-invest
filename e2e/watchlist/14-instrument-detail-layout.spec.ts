@@ -165,7 +165,7 @@ test.describe('US-14 标的详情主从布局', () => {
     await page.mouse.down();
     await page.mouse.move(bodyBox!.x + bodyBox!.width * 0.2, bodyBox!.y + 82, { steps: 8 });
     await page.mouse.up();
-    await expect(page.getByTestId('instrument-detail-page').last()).toHaveAttribute('data-tab', 'news', { timeout: 10_000 });
+    await expect(page.getByTestId('instrument-detail-page').last()).toHaveAttribute('data-tab', 'core:news', { timeout: 10_000 });
     await page.screenshot({ path: testInfo.outputPath('us14-mobile-swipe-news.png'), fullPage: true });
 
     // header 的下一只:标的身份要换。
@@ -175,7 +175,7 @@ test.describe('US-14 标的详情主从布局', () => {
     await expect(identity).not.toHaveText(beforeName, { timeout: 15_000 });
 
     // 切到资讯:盘口只有几行,列表型内容才够高,才能验证吸附。
-    await page.getByTestId('instrument-detail-tab-news').last().click();
+    await page.getByTestId('instrument-detail-tab-core:news').last().click();
     await expect(page.getByTestId('instrument-detail-body').last())
       .not.toContainText(/Loading|正在读取/, { timeout: 25_000 });
 

@@ -154,7 +154,7 @@ export async function openDetail(page: Page): Promise<Locator> {
 
 /** 点击 panel 里的 tab（Vela header slot 里的 portal）。 */
 export async function clickTab(page: Page, tab: 'news' | 'profile' | 'depth'): Promise<void> {
-  const target = page.locator(`[data-testid="stock-detail-tab-${tab}"]`);
+  const target = page.locator(`[data-testid="instrument-detail-tab-core:${tab}"]`);
   await expect(target).toBeVisible({ timeout: 10_000 });
   await target.click();
   await expect(page.locator('[data-testid="stock-detail-panel"]')).toHaveAttribute('data-tab', tab);

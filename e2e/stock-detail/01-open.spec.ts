@@ -19,10 +19,10 @@ test.describe('US 标的详情 · 打开', () => {
     await seedTencentSymbol(page, '600519');
     const panel = await openDetail(page);
     await expect(panel).toBeVisible();
-    await expect(page.locator('[data-testid="stock-detail-tab-news"]')).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('[data-testid="stock-detail-tab-news"]')).toContainText(/资讯|News/);
-    await expect(page.locator('[data-testid="stock-detail-tab-profile"]')).toContainText(/简况|Profile/);
-    await expect(page.locator('[data-testid="stock-detail-tab-depth"]')).toContainText(/盘口|Depth/);
+    await expect(page.locator('[data-testid="instrument-detail-tab-core:news"]')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('[data-testid="instrument-detail-tab-core:news"]')).toContainText(/资讯|News/);
+    await expect(page.locator('[data-testid="instrument-detail-tab-core:profile"]')).toContainText(/简况|Profile/);
+    await expect(page.locator('[data-testid="instrument-detail-tab-core:depth"]')).toContainText(/盘口|Depth/);
     await expect(panel).toHaveAttribute('data-venue', 'tencent');
     await expect(panel).toHaveAttribute('data-ticker', '600519');
     await shot(page, testInfo, 's1-open');
