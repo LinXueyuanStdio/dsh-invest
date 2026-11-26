@@ -3,24 +3,33 @@ import { expect, it, vi } from 'vitest';
 import { resolveExecutorUi, type TicketUiProps } from 'dsh-invest-executor-ui';
 import { registerCcxtExecutorUi } from '../src/client/executor-ui.tsx';
 
+const captured: {
+  loadBook?: (venue: string, instrument: string, kind: string) => Promise<readonly unknown[]>;
+  subscribeBook?: (venue: string, instrument: string, kind: string, onLevels: (levels: readonly unknown[]) => void) => () => void;
+} = {};
+
 vi.mock('dsh-invest-executor-ticket', async (importOriginal) => {
   const actual = await importOriginal<typeof import('dsh-invest-executor-ticket')>();
   return {
     ...actual,
-    Ticket: (props: { readonly subscribeBook?: unknown }) => <div data-testid="ticket" data-subscribe={props.subscribeBook === undefined ? 'no' : 'yes'} />,
+    Ticket: (props: { readonly loadBook?: typeof captured.loadBook; readonly subscribeBook?: typeof captured.subscribeBook }) => {
+      captured.loadBook = props.loadBook;
+      captured.subscribeBook = props.subscribeBook;
+      return <div data-testid="ticket" data-subscribe={props.subscribeBook === undefined ? 'no' : 'yes'} />;
+    },
   };
 });
 
-function ticketProps(): TicketUiProps {
-  const executorId = 'paper:ccxt.binance:spot';
+function ticketProps(kind = 'spot', pluginId = 'ccxt.binance'): TicketUiProps {
+  const executorId = `paper:${pluginId}:${kind}`;
   return {
-    executor: { executorId, pluginId: 'ccxt.binance', kind: 'spot', mode: 'paper', accountId: 'a1', venue: 'ccxt.binance', health: 'ok' },
-    account: { accountId: 'a1', executorId, label: 'paper', mode: 'paper', venue: 'ccxt.binance', equity: '10000', currency: 'USDT' },
+    executor: { executorId, pluginId, kind, mode: 'paper', accountId: 'a1', venue: pluginId, health: 'ok' },
+    account: { accountId: 'a1', executorId, label: 'paper', mode: 'paper', venue: pluginId, equity: '10000', currency: 'USDT' },
     action: {
       actionId: 'a1', name: 'order.place', actor: 'human', admission: 'next-step',
       target: { kind: 'executor', executorId, accountId: 'a1' }, args: {},
       capabilities: { instruments: [{ symbol: 'BTC/USDT' }] }, available: true,
-      kind: 'spot', pluginId: 'ccxt.binance', mode: 'paper',
+      kind, pluginId, mode: 'paper',
     } as unknown as TicketUiProps['action'],
     instruments: [{ symbol: 'BTC/USDT' }],
     submit: () => {},
@@ -34,6 +43,24 @@ it('forwards the live order-book subscription into the ccxt model ticket', () =>
     const TicketComponent = resolveExecutorUi('ccxt.binance', 'spot').Ticket!;
     const html = renderToStaticMarkup(<TicketComponent {...ticketProps()} subscribeBook={() => () => {}} />);
     expect(html).toContain('data-subscribe="yes"');
+  } finally {
+    cleanup?.();
+  }
+});
+
+it('pins the order-book hint to the market key, not the kind', async () => {
+  let cleanup: (() => void) | undefined;
+  registerCcxtExecutorUi({ effect: (fn) => { cleanup = fn(); } });
+  try {
+    const loadBook = vi.fn(async () => []);
+    const subscribeBook = vi.fn(() => () => {});
+    const TicketComponent = resolveExecutorUi('ccxt.binanceusdm', 'linear-usdt').Ticket!;
+    renderToStaticMarkup(<TicketComponent {...ticketProps('linear-usdt', 'ccxt.binanceusdm')} loadBook={loadBook} subscribeBook={subscribeBook} />);
+    // `linear-usdt` 带得住合约条款；kinds 归成 `perp` 后就没有 settle 了。
+    await captured.loadBook!('ccxt.binanceusdm', 'BTC/USDT:USDT', 'perp');
+    expect(loadBook).toHaveBeenCalledWith('ccxt.binanceusdm', 'BTC/USDT:USDT', 'linear-usdt');
+    captured.subscribeBook!('ccxt.binanceusdm', 'BTC/USDT:USDT', 'perp', () => {});
+    expect(subscribeBook).toHaveBeenCalledWith('ccxt.binanceusdm', 'BTC/USDT:USDT', 'linear-usdt', expect.any(Function));
   } finally {
     cleanup?.();
   }
