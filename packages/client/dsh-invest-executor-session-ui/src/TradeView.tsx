@@ -230,10 +230,10 @@ export function TradeView({ t = LOCAL_TRANSLATE, view, selectedAccountIds = [], 
           <b>{t('executor.trade.subscriptions')}</b>
           <span>{t('executor.trade.subscriptionsSub')}</span>
         </div>
-        {view.subscriptions.length === 0 ? (
+        {(view.subscriptions ?? []).length === 0 ? (
           <p className="dsh-invest-executor-session-account-empty">{t('executor.trade.subscriptionsEmpty')}</p>
         ) : view.subscriptions.map((subscription) => {
-          const last = [...view.injects].reverse().find((entry) => entry.subscriptionId === subscription.subscriptionId);
+          const last = [...(view.injects ?? [])].reverse().find((entry) => entry.subscriptionId === subscription.subscriptionId);
           return (
             <div key={subscription.subscriptionId} className="dsh-invest-executor-session-account-slice" data-subscription data-status={subscription.status}>
               <span className="dsh-invest-executor-session-account-slice-main">
