@@ -138,7 +138,7 @@ describe('行情', () => {
       fetchImpl: upstream().fetchImpl,
       diskCacheFor: (root) => {
         built += 1;
-        return createBarsDiskCache({ root: join(root, '.dsh-invest', 'cache'), warn: () => {} });
+        return createBarsDiskCache({ root: join(root, '.dsh', 'invest', 'cache'), warn: () => {} });
       },
     });
     const [first, second] = await Promise.all([runtime.feed(), runtime.feed()]);
@@ -282,7 +282,7 @@ describe('runtime.fetchJson', () => {
       fetchImpl: async () => ({ status: 200, json: async () => ({ ok: true }) }),
       diskCacheFor: (root) => {
         built += 1;
-        return createBarsDiskCache({ root: join(root, '.dsh-invest', 'cache'), warn: () => {} });
+        return createBarsDiskCache({ root: join(root, '.dsh', 'invest', 'cache'), warn: () => {} });
       },
     });
     await runtime.write(customAt('https://a.test'));

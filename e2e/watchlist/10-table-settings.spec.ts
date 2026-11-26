@@ -135,7 +135,7 @@ async function persistedGroupIds(): Promise<string[]> {
   const workspace = process.env.DSH_E2E_WORKSPACE;
   if (workspace === undefined || workspace === '') return [];
   try {
-    const text = await readFile(join(workspace, '.dsh-invest', 'watchlist.json'), 'utf8');
+    const text = await readFile(join(workspace, '.dsh', 'invest', 'watchlist.json'), 'utf8');
     const raw = JSON.parse(text) as { groups?: Array<{ id?: unknown; order?: unknown }> };
     return (raw.groups ?? [])
       .map((group, index) => ({

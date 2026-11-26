@@ -1832,7 +1832,7 @@ describe('charts 客户端', () => {
       charts: [{ slug: 'btc', name: 'BTC', symbol: 'BINANCE:BTCUSDT', timeframe: '60', revision: 1, updatedAt: 1, source: 'file' }],
       open: ['btc'],
       active: 'btc',
-      migrated: { slug: 'btc', from: '/w/.dsh-invest/chart.json' },
+      migrated: { slug: 'btc', from: '/w/.dsh/invest/chart.json' },
     };
     const shell = mountTestShell(undefined, { fetchImpl: async () => response(200, body) });
     expect(await shell.charts.list()).toEqual(body);

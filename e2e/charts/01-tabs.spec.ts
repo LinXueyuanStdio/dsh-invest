@@ -6,7 +6,7 @@
  * → 删除它（进回收站）→ 刷新，上次看的那张还在。
  *
  * 这条故事回答单元测试回答不了的问题：**在真的 DSH 页面里点，磁盘真的变了吗。**
- * 所以除了界面断言，还用 `DSH_E2E_WORKSPACE` 直接读 `.dsh-invest/charts/`。
+ * 所以除了界面断言，还用 `DSH_E2E_WORKSPACE` 直接读 `.dsh/invest/charts/`。
  *
  * @module e2e/charts/tabs
  */
@@ -25,7 +25,7 @@ function workspace(): string {
 
 /** `charts/` 下的 slug 目录（点开头跳过）。 */
 async function chartSlugs(): Promise<string[]> {
-  const entries = await readdir(join(workspace(), '.dsh-invest', 'charts'), { withFileTypes: true });
+  const entries = await readdir(join(workspace(), '.dsh', 'invest', 'charts'), { withFileTypes: true });
   return entries.filter((entry) => entry.isDirectory() && !entry.name.startsWith('.')).map((entry) => entry.name);
 }
 
@@ -98,7 +98,7 @@ test.describe('US 图表标签页', () => {
     await expect(dialog2.locator('.dsh-invest-all-charts-confirm')).toContainText(/\.trash/);
     await dialog2.locator('.dsh-invest-all-charts-confirmed').click();
     await expect(page.locator('.dsh-invest-all-charts-row[data-slug="friend-chart"]')).toHaveCount(0, { timeout: 20_000 });
-    const trash = await readdir(join(workspace(), '.dsh-invest', 'charts', '.trash'));
+    const trash = await readdir(join(workspace(), '.dsh', 'invest', 'charts', '.trash'));
     expect(trash.some((name) => name.startsWith('friend-chart-'))).toBe(true);
 
     // 刷新：上次看的那张（改名后重新打开的那张）仍是 active。
@@ -172,7 +172,7 @@ test.describe('US 图表标签页 · 其余面板操作', () => {
     await expect(settings).toBeHidden({ timeout: 10_000 });
 
     // 坏图：直接在磁盘上放一份坏 chart.json，刷新后标签上必须有警告。
-    const brokenDir = join(workspace(), '.dsh-invest', 'charts', 'e2e-broken');
+    const brokenDir = join(workspace(), '.dsh', 'invest', 'charts', 'e2e-broken');
     await mkdir(brokenDir, { recursive: true });
     await writeFile(join(brokenDir, 'chart.json'), '{ this is not json', 'utf8');
     await page.reload({ waitUntil: 'domcontentloaded' });

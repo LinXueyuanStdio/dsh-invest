@@ -974,7 +974,7 @@ describe('标的目录:落盘 + 负缓存', () => {
      * 后台刷新在 release 之后才落盘；直接 rm 会和它的 rename 竞态（CI 上偶发
      * ENOTEMPTY）。等目标文件真的出现——rename 之后不会再写任何东西。
      */
-    const cacheFile = join(root, '.dsh-invest', 'cache', 'symbols', `${encodeURIComponent('binance')}.json`);
+    const cacheFile = join(root, '.dsh', 'invest', 'cache', 'symbols', `${encodeURIComponent('binance')}.json`);
     for (let attempt = 0; attempt < 200 && !existsSync(cacheFile); attempt += 1) {
       await new Promise((resolve) => setTimeout(resolve, 5));
     }

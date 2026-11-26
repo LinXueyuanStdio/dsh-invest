@@ -3,7 +3,7 @@
  *
  * 这一层存在的理由是把「设置」与「依赖它的出站」绑在**同一个根**上:
  *
- * · 设置文件在 `<workspace>/.dsh-invest/settings.json`,工作区按会话解析;
+ * · 设置文件在 `<workspace>/.dsh/invest/settings.json`,工作区按会话解析;
  * · 行情缓存与出站探针都必须用**这个工作区**的代理/数据源配置;
  * · 改完设置后,下一次取行情要拿到按新配置建好的实例(否则代理或 baseUrl 的改动
  *   要重启宿主才生效)。
@@ -30,6 +30,7 @@ import { createSymbolsDiskCache } from '../feed/symbols-cache.ts';
 import { createSharedFeed, type LakeReaderLike } from '../feed/shared-feed.ts';
 import type { LiveRegistry } from '../feed/live-registry.ts';
 import { createOutboundGuard, createSemaphore, type OutboundGuard, type Semaphore } from '../feed/guard.ts';
+import { investDir } from '../paths.ts';
 import type { WorkspaceHints } from '../workspace.ts';
 import { createSettingsStore, type SettingsStore } from './store.ts';
 
@@ -120,7 +121,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
   const storeFor = (root: string): SettingsStore => {
     let store = stores.get(root);
     if (store === undefined) {
-      store = createSettingsStore({ file: join(root, '.dsh-invest', 'settings.json'), warn });
+      store = createSettingsStore({ file: join(investDir(root), 'settings.json'), warn });
       stores.set(root, store);
     }
     return store;
@@ -193,7 +194,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
        * 共用**同一个**实例,否则两个实例会各开一条写连接/写队列,同时改同一份存储。
        */
       diskCache: options.diskCacheFor?.(root)
-        ?? createBarsDiskCache({ root: join(root, '.dsh-invest', 'cache'), warn }),
+        ?? createBarsDiskCache({ root: join(investDir(root), 'cache'), warn }),
       // 标的目录也落盘:重启/刷新之后不必再重下那份几 MB 的 exchangeInfo。
       symbolsDisk: createSymbolsDiskCache({ root, warn }),
       /*

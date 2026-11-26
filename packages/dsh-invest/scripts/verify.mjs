@@ -514,10 +514,10 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
         return { dispose() {} };
       },
     });
-    // apply 刚返回时,工作区里不该有 `.dsh-invest`:目录是第一次请求建的。
+    // apply 刚返回时,工作区里不该有 `.dsh/invest`:目录是第一次请求建的。
     let createdEarly = true;
     try {
-      await readFile(join(workspace, '.dsh-invest', 'charts', 'binance-spot-btc-usdt-60', 'chart.json'), 'utf8');
+      await readFile(join(workspace, '.dsh', 'invest', 'charts', 'binance-spot-btc-usdt-60', 'chart.json'), 'utf8');
     } catch {
       createdEarly = false;
     }
@@ -531,7 +531,7 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
       '第一次 GET /charts 建出默认图并设为当前',
       JSON.stringify({ charts: firstBody?.charts?.length, active: firstBody?.active }),
     );
-    const onDisk = JSON.parse(await readFile(join(workspace, '.dsh-invest', 'charts', 'binance-spot-btc-usdt-60', 'chart.json'), 'utf8'));
+    const onDisk = JSON.parse(await readFile(join(workspace, '.dsh', 'invest', 'charts', 'binance-spot-btc-usdt-60', 'chart.json'), 'utf8'));
     check(
       onDisk?.schemaVersion === 1 && onDisk?.symbol === 'BINANCE:spot:BTC/USDT' && onDisk?.timeframe === '60',
       '默认文档落盘(schemaVersion 1 / spot:BTC/USDT / 60)',
@@ -549,7 +549,7 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
       JSON.stringify(json(settingsFirst)?.settings));
     let settingsCreatedEarly = true;
     try {
-      await readFile(join(workspace, '.dsh-invest', 'settings.json'), 'utf8');
+      await readFile(join(workspace, '.dsh', 'invest', 'settings.json'), 'utf8');
     } catch {
       settingsCreatedEarly = false;
     }

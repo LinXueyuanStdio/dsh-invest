@@ -17,7 +17,7 @@ afterEach(async () => {
 async function storeOf(): Promise<ReturnType<typeof createDetailChartStore>> {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-detail-chart-'));
   dirs.push(dir);
-  return createDetailChartStore({ file: join(dir, '.dsh-invest', 'detail-chart.sqlite') });
+  return createDetailChartStore({ file: join(dir, '.dsh', 'invest', 'detail-chart.sqlite') });
 }
 
 describe('详情图表状态库', () => {

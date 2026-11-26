@@ -36,7 +36,7 @@ describe('一次性 Binance 身份迁移', () => {
 
   it('真实 chart.json 会被改写并留备份', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-migrate-'));
-    const dir = join(root, '.dsh-invest', 'charts', 'demo');
+    const dir = join(root, '.dsh', 'invest', 'charts', 'demo');
     await mkdir(dir, { recursive: true });
     const file = join(dir, 'chart.json');
     await writeFile(file, JSON.stringify({ symbol: 'BINANCEFUTURES:BTCUSDT', workspace: { symbol: 'BINANCE:BTCUSDT.P' } }));

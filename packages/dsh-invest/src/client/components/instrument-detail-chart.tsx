@@ -16,7 +16,7 @@
  *
  * ## 状态
  *
- * 详情图不走 chart.json：`<workspace>/.dsh-invest/detail-chart.sqlite` 按
+ * 详情图不走 chart.json：`<workspace>/.dsh/invest/detail-chart.sqlite` 按
  * `venue:ticker` 存 VelaWorkspace.getState()。切标的先保存旧图、再读新图的状态；
  * 建图时先套 state，再把市场钉回当前标的/周期。
  *

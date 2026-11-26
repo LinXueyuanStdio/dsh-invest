@@ -17,6 +17,7 @@ import {
   type InvestActionInfo,
 } from '../../shared/actions.ts';
 import { createLogger, type InvestLogger } from '../../shared/log.ts';
+import { investDir } from '../paths.ts';
 import type { ActionManifest, Broker, EnsurePageOutcome } from './broker.ts';
 
 /** 工具渲染出的一段文本;形状对齐宿主的 content block。 */
@@ -474,7 +475,7 @@ function isViewActionCall(args: unknown): boolean {
  * 让整轮请求在 transport 层断开。文件是**可查看**的产物,路径又小又不会污染上下文;
  * 要看图时由宿主/用户打开它,或交给能读图的工具。
  * @param dataUrl - `data:image/png;base64,...`。
- * @param dir - 截图目录(测试注入;缺省是 `cwd/.dsh-invest/screenshots`)。
+ * @param dir - 截图目录(测试注入;缺省是 `cwd/.dsh/invest/screenshots`)。
  * @returns 文件路径与字节数;不是 PNG data URL 时 undefined。
  */
 export async function saveScreenshot(
@@ -524,7 +525,7 @@ export interface RegisterToolOptions {
   /**
    * 固定截图目录(测试/无会话部署)。
    *
-   * 省略时按**本次调用**的会话 cwd 解析成 `<cwd>/.dsh-invest/screenshots` ——
+   * 省略时按**本次调用**的会话 cwd 解析成 `<cwd>/.dsh/invest/screenshots` ——
    * 不能用 apply 时的进程 cwd,那会让所有会话的截图落进同一个目录。
    */
   readonly screenshotDir?: string;
@@ -544,10 +545,10 @@ export interface RegisterToolOptions {
 function screenshotDirOf(context: ActionRunContext, log: InvestLogger): string {
   const cwd = context.cwd;
   if (cwd !== undefined && isAbsolute(cwd)) {
-    return join(cwd, '.dsh-invest', 'screenshots');
+    return join(investDir(cwd), 'screenshots');
   }
   log.warn('截图目录回退到 process.cwd():调用方没有带会话 cwd,截图可能落在错误的位置。');
-  return join(process.cwd(), '.dsh-invest', 'screenshots');
+  return join(investDir(process.cwd()), 'screenshots');
 }
 
 /**

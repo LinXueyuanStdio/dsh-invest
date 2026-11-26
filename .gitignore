@@ -262,7 +262,7 @@ node_modules/
 # `/docs` 下有本地草稿不想入库。ignore 只作用于**未跟踪**文件:已跟踪的架构文档
 # 照常提交,新写的文档要进版本库得 `git add -f docs/...`。
 /docs/
-.dsh-invest/
+.dsh/invest/
 .tmp/
 # 工程技能（ask-matt 那一套）的本地追踪器: spec 草稿、ticket、wayfinder map。
 .scratch/

@@ -72,7 +72,7 @@ async function makeRuntime(
   const executors = createExecutorRegistry();
   executors.register(executor);
   const runtime = createTradingRuntime({
-    root: join(root, '.dsh-invest'),
+    root: join(root, '.dsh', 'invest'),
     now: () => clock,
     executors,
   });
@@ -132,8 +132,8 @@ describe('核心 + provider paper 执行器', () => {
       kind: 'usdm',
     });
     // 账本不能在 `strategies/<slug>/sessions/<executorSession>/` 之外另起一份。
-    await expect(access(join(workspace, '.dsh-invest', 'paper'))).rejects.toThrow();
-    await expect(access(join(workspace, '.dsh-invest', 'strategies', 'main', 'sessions', 'perp', 'checkpoint.json'))).resolves.toBeUndefined();
+    await expect(access(join(workspace, '.dsh', 'invest', 'paper'))).rejects.toThrow();
+    await expect(access(join(workspace, '.dsh', 'invest', 'strategies', 'main', 'sessions', 'perp', 'checkpoint.json'))).resolves.toBeUndefined();
   });
 
   it('spot 走自己的执行器:10bps 费用与 Executor Session checkpoint,不碰资金费', async () => {

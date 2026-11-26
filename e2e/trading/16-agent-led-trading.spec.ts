@@ -35,9 +35,9 @@ const FLOW_TIMEOUT_MS = 240_000;
 /** 本次运行的工作区（runner 注入；文件断言都落在这里）。 */
 const workspace = (): string => workspaceDir();
 
-/** 工作区里的 .dsh-invest 目录。 */
+/** 工作区里的 .dsh/invest 目录。 */
 function investDir(): string {
-  return join(workspace(), '.dsh-invest');
+  return join(workspace(), '.dsh', 'invest');
 }
 
 /** 读一个 JSON 文件；不存在/坏文件返回 undefined。 */

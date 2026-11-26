@@ -47,7 +47,7 @@ describe('createWorkspaceCredentials', () => {
 
   it('写路径不会落地任何文件', async () => {
     await createWorkspaceCredentials(() => root).resolve('DEMO_TOKEN');
-    await expect(readFile(join(root, '.dsh-invest', 'provider-credentials.json'), 'utf8'))
+    await expect(readFile(join(root, '.dsh', 'invest', 'provider-credentials.json'), 'utf8'))
       .rejects.toMatchObject({ code: 'ENOENT' });
   });
 });

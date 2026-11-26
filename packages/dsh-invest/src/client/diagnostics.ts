@@ -3,7 +3,7 @@
  *
  * 浏览器里的 `console.warn` 在这套部署里没有读者 —— 通道连不上时,唯一能拿到的
  * 证据是「页面自己说它试过什么」。所以这里把诊断 POST 给宿主,由它落进
- * `<workspace>/.dsh-invest/client.log`,agent 自己读。
+ * `<workspace>/.dsh/invest/client.log`,agent 自己读。
  *
  * 两种来源共用一条出口:
  *  · **logger exporter**:`ctx.logger` 上的 warn/error 被批量转发(页面里的诊断

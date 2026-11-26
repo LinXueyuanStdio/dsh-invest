@@ -104,6 +104,8 @@ function parseRows(body: unknown): Bar[] {
 export function slugManifests(): VenueManifest[] {
   return [{
     id: VENUE,
+    // 插件页与 /provider-status 靠它把 venue 归到这个包；漏了能取数，但那一行会说「未注册」。
+    plugin: 'dsh-invest-provider-__slug__',
     display: { zh: '__display_zh__', en: '__display_en__' },
     // 股票/ETF 必须写：缺省会被客户端当 crypto，于是不进图表选择器。
     assetClass: 'equity',

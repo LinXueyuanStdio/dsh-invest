@@ -27,7 +27,7 @@ afterEach(async () => {
 
 /** 工作区里的权威文件路径(父目录刻意先不存在)。 */
 function chartFile(): string {
-  return join(dir, '.dsh-invest', 'chart.json');
+  return join(dir, '.dsh', 'invest', 'chart.json');
 }
 
 /** 备份文件。 */
@@ -63,7 +63,7 @@ function custom(): ChartDocument {
 
 /** 把文档写进主文件(不经 store;用来铺现场)。 */
 async function seed(doc: ChartDocument): Promise<void> {
-  await mkdir(join(dir, '.dsh-invest'), { recursive: true });
+  await mkdir(join(dir, '.dsh', 'invest'), { recursive: true });
   await writeFile(chartFile(), `${JSON.stringify(doc, null, 2)}\n`, 'utf8');
 }
 
@@ -82,9 +82,9 @@ describe('load:首次读取', () => {
 
   test('父目录不存在时自动创建', async () => {
     await mkdir(dir, { recursive: true });
-    expect(await exists(join(dir, '.dsh-invest'))).toBe(false);
+    expect(await exists(join(dir, '.dsh', 'invest'))).toBe(false);
     await createDocumentStore({ file: chartFile() }).load();
-    expect((await stat(join(dir, '.dsh-invest'))).isDirectory()).toBe(true);
+    expect((await stat(join(dir, '.dsh', 'invest'))).isDirectory()).toBe(true);
   });
 
   test('第二次读取就是 file(默认文档已经落盘)', async () => {
@@ -319,7 +319,7 @@ describe('commit:原子写与备份', () => {
     await store.load();
     await expect(store.commit({ symbol: 'X' }, 0)).rejects.toThrow();
     expect((await stat(chartFile())).isDirectory()).toBe(true);
-    const entries = await readdir(join(dir, '.dsh-invest'));
+    const entries = await readdir(join(dir, '.dsh', 'invest'));
     expect(entries).toEqual(['chart.json']);
   });
 });
@@ -342,7 +342,7 @@ describe('整份替换（replace）', () => {
 
   test('版本不认识：blocked 之后 replace 也拒绝（不覆盖新版本）', async () => {
     const store = createDocumentStore({ file: chartFile() });
-    await mkdir(join(dir, '.dsh-invest'), { recursive: true });
+    await mkdir(join(dir, '.dsh', 'invest'), { recursive: true });
     await writeFile(chartFile(), JSON.stringify({ schemaVersion: 9 }), 'utf8');
     expect(await store.load()).toMatchObject({ ok: false, code: 'not-implemented' });
     expect(await store.replace(DEFAULT_CHART_DOCUMENT, 0))

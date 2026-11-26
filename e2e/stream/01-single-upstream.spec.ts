@@ -117,9 +117,9 @@ test.describe('US 合并推送', () => {
 
     // 1) 起代理并写进工作区设置：宿主之后的每一条上游 WS 都会经过它。
     const proxy = await startProxy();
-    await mkdir(join(workspace, '.dsh-invest'), { recursive: true });
+    await mkdir(join(workspace, '.dsh', 'invest'), { recursive: true });
     await writeFile(
-      join(workspace, '.dsh-invest', 'settings.json'),
+      join(workspace, '.dsh', 'invest', 'settings.json'),
       JSON.stringify({ schemaVersion: 1, proxy: { enabled: true, url: proxy.url } }, null, 2),
       'utf8',
     );

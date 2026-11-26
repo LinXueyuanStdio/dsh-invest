@@ -679,7 +679,7 @@ export async function appendJsonlSessionEvents(
   if (workspace === undefined || workspace === '') throw new Error('DSH_E2E_WORKSPACE is not set');
   const { appendFileSync, readdirSync, statSync } = await import('node:fs');
   const { join } = await import('node:path');
-  const root = join(workspace, '.dsh-invest', 'executor-sessions');
+  const root = join(workspace, '.dsh', 'invest', 'executor-sessions');
   const walk = (dir: string, found: string[] = []): string[] => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name);
@@ -714,7 +714,7 @@ export async function readJsonlSessionHeader(executorSessionId: string): Promise
   if (workspace === undefined || workspace === '') throw new Error('DSH_E2E_WORKSPACE is not set');
   const { readdirSync, readFileSync } = await import('node:fs');
   const { join } = await import('node:path');
-  const root = join(workspace, '.dsh-invest', 'executor-sessions');
+  const root = join(workspace, '.dsh', 'invest', 'executor-sessions');
   const walk = (dir: string, found: string[] = []): string[] => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name);

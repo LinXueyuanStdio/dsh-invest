@@ -46,7 +46,7 @@ import {
   type TelemetryScalar,
   type TelemetrySnapshot,
 } from '../../shared/observability.ts';
-import { dshHome } from '../paths.ts';
+import { dshHome, investDir } from '../paths.ts';
 import { createJsonlSink, type JsonlSink } from './sink.ts';
 import { otlpRecord, type OTelReporterLike } from './otlp.ts';
 
@@ -276,7 +276,7 @@ export function createObservability(options: ObservabilityOptions): Observabilit
     // 显式诊断(reportToHost)不受 logLevel 影响:它是调用方主动要求的证据;
     // logger 派生记录则遵守级别门。
     if (normalized.kind !== 'diag' && !shouldCapture(normalized.level)) return;
-    const dir = join(workspaceRoot, '.dsh-invest');
+    const dir = investDir(workspaceRoot);
     const file = join(dir, 'client.log');
     await mkdir(dir, { recursive: true, mode: 0o700 });
     await rotateClientLog(file);

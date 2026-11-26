@@ -132,7 +132,7 @@ export const DICT_ZH = {
   'chartTabs.opened': '已打开',
   'chartTabs.open': '打开',
   'chartTabs.delete': '删除',
-  'chartTabs.deleteConfirm': '文件会移到 .dsh-invest/charts/.trash,确认删除?',
+  'chartTabs.deleteConfirm': '文件会移到 .dsh/invest/charts/.trash,确认删除?',
   'chartTabs.deleteYes': '确认删除',
   'workspace.close': '关闭工作区菜单',
   'workspace.search': '搜索布局',

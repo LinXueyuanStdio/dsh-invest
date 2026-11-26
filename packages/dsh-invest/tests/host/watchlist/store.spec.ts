@@ -20,11 +20,11 @@ let file: string;
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-wl-store-'));
-  file = join(root, '.dsh-invest', 'watchlist.json');
+  file = join(root, '.dsh', 'invest', 'watchlist.json');
 });
 
 afterEach(async () => {
-  await chmod(join(root, '.dsh-invest'), 0o700).catch(() => undefined);
+  await chmod(join(root, '.dsh', 'invest'), 0o700).catch(() => undefined);
   await rm(root, { recursive: true, force: true });
 });
 
@@ -59,7 +59,7 @@ describe('首次读取', () => {
   });
 
   it('已有的好文件直接读出来', async () => {
-    await mkdir(join(root, '.dsh-invest'), { recursive: true });
+    await mkdir(join(root, '.dsh', 'invest'), { recursive: true });
     await writeFile(file, JSON.stringify(createEmptyWatchlist(5)), 'utf8');
     const read = await store().load();
     expect(read.status).toBe('ok');
@@ -75,7 +75,7 @@ describe('首次读取', () => {
   });
 
   it('非法 UTF-8 → unreadable,文件原样', async () => {
-    await mkdir(join(root, '.dsh-invest'), { recursive: true });
+    await mkdir(join(root, '.dsh', 'invest'), { recursive: true });
     const bytes = Uint8Array.from([0xff, 0xfe, 0x00]);
     await writeFile(file, bytes);
     const read = await store().load();
@@ -84,7 +84,7 @@ describe('首次读取', () => {
   });
 
   it('文件超过字节上限 → too-large', async () => {
-    await mkdir(join(root, '.dsh-invest'), { recursive: true });
+    await mkdir(join(root, '.dsh', 'invest'), { recursive: true });
     await writeFile(file, JSON.stringify(createEmptyWatchlist(0)), 'utf8');
     const read = await store({ limitBytes: 10 }).load();
     expect(read.status).toBe('too-large');
@@ -92,7 +92,7 @@ describe('首次读取', () => {
   });
 
   it('版本比本进程新 → not-implemented,不覆盖', async () => {
-    await mkdir(join(root, '.dsh-invest'), { recursive: true });
+    await mkdir(join(root, '.dsh', 'invest'), { recursive: true });
     const newer = JSON.stringify({ schemaVersion: 99, revision: 1, createdAt: 0, updatedAt: 0, groups: [], items: [] });
     await writeFile(file, newer, 'utf8');
     const read = await store().load();
@@ -101,20 +101,20 @@ describe('首次读取', () => {
   });
 
   it('建默认文档失败(目录不可写)→ unreadable', async () => {
-    await mkdir(join(root, '.dsh-invest'), { recursive: true });
-    await chmod(join(root, '.dsh-invest'), 0o500);
+    await mkdir(join(root, '.dsh', 'invest'), { recursive: true });
+    await chmod(join(root, '.dsh', 'invest'), 0o500);
     try {
       const read = await store().load();
       expect(read.status).toBe('unreadable');
       if (read.status === 'unreadable') expect(read.message).toContain('建');
     } finally {
-      await chmod(join(root, '.dsh-invest'), 0o700);
+      await chmod(join(root, '.dsh', 'invest'), 0o700);
     }
   });
 
   it('目录建不出来 → unreadable(而不是让 load reject)', async () => {
-    // 让 `.dsh-invest` 的父级是一个文件:mkdir 必然失败。
-    await writeFile(join(root, '.dsh-invest'), 'x', 'utf8');
+    // 让 `.dsh` 是一个文件:投资数据根 mkdir 必然失败。
+    await writeFile(join(root, '.dsh'), 'x', 'utf8');
     const read = await store().load();
     expect(read.status).toBe('unreadable');
   });
@@ -145,7 +145,7 @@ describe('损坏与备份', () => {
   });
 
   it('主文件损坏、没有备份 → invalid,不建默认文档', async () => {
-    await mkdir(join(root, '.dsh-invest'), { recursive: true });
+    await mkdir(join(root, '.dsh', 'invest'), { recursive: true });
     await writeFile(file, '{', 'utf8');
     const read = await store().load();
     expect(read.status).toBe('invalid');
@@ -153,14 +153,14 @@ describe('损坏与备份', () => {
   });
 
   it('主文件损坏、备份版本更新 → not-implemented', async () => {
-    await mkdir(join(root, '.dsh-invest'), { recursive: true });
+    await mkdir(join(root, '.dsh', 'invest'), { recursive: true });
     await writeFile(file, '{', 'utf8');
     await writeFile(`${file}.bak`, JSON.stringify({ schemaVersion: 99 }), 'utf8');
     expect((await store().load()).status).toBe('not-implemented');
   });
 
   it('主文件损坏、备份也坏 → invalid', async () => {
-    await mkdir(join(root, '.dsh-invest'), { recursive: true });
+    await mkdir(join(root, '.dsh', 'invest'), { recursive: true });
     await writeFile(file, '{', 'utf8');
     await writeFile(`${file}.bak`, '?', 'utf8');
     expect((await store().load()).status).toBe('invalid');
@@ -181,13 +181,13 @@ describe('损坏与备份', () => {
   });
 
   it('主文件缺失、备份版本更新 → not-implemented', async () => {
-    await mkdir(join(root, '.dsh-invest'), { recursive: true });
+    await mkdir(join(root, '.dsh', 'invest'), { recursive: true });
     await writeFile(`${file}.bak`, JSON.stringify({ schemaVersion: 99 }), 'utf8');
     expect((await store().load()).status).toBe('not-implemented');
   });
 
   it('主文件缺失、备份是坏 JSON → 建默认文档', async () => {
-    await mkdir(join(root, '.dsh-invest'), { recursive: true });
+    await mkdir(join(root, '.dsh', 'invest'), { recursive: true });
     await writeFile(`${file}.bak`, '?', 'utf8');
     const read = await store().load();
     expect(read.status).toBe('ok');
@@ -195,7 +195,7 @@ describe('损坏与备份', () => {
   });
 
   it('主文件缺失、备份非 UTF-8 → 建默认文档', async () => {
-    await mkdir(join(root, '.dsh-invest'), { recursive: true });
+    await mkdir(join(root, '.dsh', 'invest'), { recursive: true });
     await writeFile(`${file}.bak`, Uint8Array.from([0xff, 0x00]));
     const read = await store().load();
     expect(read.status).toBe('ok');
@@ -203,7 +203,7 @@ describe('损坏与备份', () => {
   });
 
   it('主文件缺失、备份超过字节上限 → 建默认文档', async () => {
-    await mkdir(join(root, '.dsh-invest'), { recursive: true });
+    await mkdir(join(root, '.dsh', 'invest'), { recursive: true });
     await writeFile(`${file}.bak`, JSON.stringify(createEmptyWatchlist(0)), 'utf8');
     const read = await store({ limitBytes: 10 }).load();
     // 主文件缺失 + 备份超限 ⇒ 回落默认(而不是把超限备份当损坏)。

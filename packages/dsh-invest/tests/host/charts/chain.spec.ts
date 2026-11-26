@@ -91,7 +91,7 @@ describe('场景二全栈:关掉页面也能把指标写进 chart.json', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error(`动作失败:${String(result.code)} ${result.message}`);
 
-    const file = join(dir, '.dsh-invest', 'charts', slug, 'chart.json');
+    const file = join(dir, '.dsh', 'invest', 'charts', slug, 'chart.json');
     const written = JSON.parse(await readFile(file, 'utf8')) as {
       revision: number;
       studies: Array<{ language: string; title: string; source: string }>;

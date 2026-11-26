@@ -1132,7 +1132,7 @@ export function PreferencesDialog({
         </div>
         <div className="dsh-invest-dialog-meta-row">
           <dt>{t('prefs.about.settingsFile')}</dt>
-          <dd><code className="dsh-invest-dialog-provider-code">.dsh-invest/settings.json</code></dd>
+          <dd><code className="dsh-invest-dialog-provider-code">.dsh/invest/settings.json</code></dd>
         </div>
         <div className="dsh-invest-dialog-meta-row">
           <dt>{t('prefs.about.author')}</dt>

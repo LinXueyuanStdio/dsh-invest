@@ -30,7 +30,8 @@ await build({
   target: 'node20',
   sourcemap: true,
   // schemastery 也在外部：它是 Config 的运行时依赖，打进来会得到与宿主不同版本的一份。
-  external: ['dsh-invest', '@deepseek-ai/*'],
+  // `dsh-invest/identity` 是唯一允许的运行期值导入（marketKey 等纯函数）。
+  external: ['dsh-invest', 'dsh-invest/identity', '@deepseek-ai/*'],
   charset: 'utf8',
 });
 
@@ -46,9 +47,10 @@ if ((pkg.files ?? []).some((one) => one.endsWith('.map'))) {
 }
 
 // 核心只能是类型依赖:产物里不该出现运行期的 dsh-invest(含副作用 import)。
+// `dsh-invest/identity` 是唯一例外（marketKey 等纯函数），先剥掉再判。
 const CORE_IMPORT = /(?:from\s+|require\(\s*|import\s+)["']dsh-invest(?:\/[^"']*)?["']/;
-if (CORE_IMPORT.test(indexJs)) {
-  problems.push('lib/index.js 运行期 import 了核心 —— 只允许 `import type`（例外：identity / testing）。');
+if (CORE_IMPORT.test(indexJs.replaceAll('dsh-invest/identity', ''))) {
+  problems.push('lib/index.js 运行期 import 了核心 —— 只允许 `import type`（例外：`dsh-invest/identity`）。');
 }
 
 // 核心被打进来的证据(说明符会随 bundle 消失,所以查运行期字符串)。

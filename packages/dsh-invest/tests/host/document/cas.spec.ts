@@ -29,7 +29,7 @@ afterEach(async () => {
 
 /** 工作区里的权威文件路径(父目录先不存在)。 */
 function chartFile(): string {
-  return join(dir, '.dsh-invest', 'chart.json');
+  return join(dir, '.dsh', 'invest', 'chart.json');
 }
 
 /** 备份文件。 */
@@ -54,7 +54,7 @@ async function exists(path: string): Promise<boolean> {
 
 /** 铺一份指定 revision 的文件。 */
 async function seed(doc: ChartDocument): Promise<void> {
-  await mkdir(join(dir, '.dsh-invest'), { recursive: true });
+  await mkdir(join(dir, '.dsh', 'invest'), { recursive: true });
   await writeFile(chartFile(), `${JSON.stringify(doc, null, 2)}\n`, 'utf8');
 }
 

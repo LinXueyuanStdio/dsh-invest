@@ -1,5 +1,5 @@
 /**
- * `.dsh-invest/charts/index.json`：开着哪些 tab、当前是哪一个。
+ * `.dsh/invest/charts/index.json`：开着哪些 tab、当前是哪一个。
  *
  * 与 `chart.json` 刻意不同的三条纪律，理由是同一条：**它是可重建的投影**。
  *  · 坏了当没有（读失败/版本不认识 → undefined），而不是当损坏去抢救；

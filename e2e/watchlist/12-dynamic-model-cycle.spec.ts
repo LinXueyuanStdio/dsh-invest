@@ -32,7 +32,7 @@ interface Doc {
 function workspaceFile(): string {
   const workspace = process.env.DSH_E2E_WORKSPACE;
   if (workspace === undefined || workspace === '') throw new Error('DSH_E2E_WORKSPACE is not set');
-  return join(workspace, '.dsh-invest', 'watchlist.json');
+  return join(workspace, '.dsh', 'invest', 'watchlist.json');
 }
 
 function readDoc(): Doc {

@@ -199,7 +199,7 @@ describe('客户端日志', () => {
     const obs = createObservability({ config: DEFAULT_OBSERVABILITY, home, file: false });
     await obs.writeClientLog(workspace, { at: 42, event: 'ws.open', url: 'ws://x' });
 
-    const line = (await readFile(join(workspace, '.dsh-invest', 'client.log'), 'utf8')).trim();
+    const line = (await readFile(join(workspace, '.dsh', 'invest', 'client.log'), 'utf8')).trim();
     const parsed = JSON.parse(line) as Record<string, unknown>;
     expect(parsed).toMatchObject({
       at: 42, event: 'ws.open', url: 'ws://x', kind: 'diag', source: 'client',
@@ -219,7 +219,7 @@ describe('客户端日志', () => {
       kind: 'log', at: 7, level: 'warn', name: 'dsh-invest/client', message: '通道断开', args: ['code', 1005],
     });
 
-    const parsed = JSON.parse((await readFile(join(workspace, '.dsh-invest', 'client.log'), 'utf8')).trim()) as Record<string, unknown>;
+    const parsed = JSON.parse((await readFile(join(workspace, '.dsh', 'invest', 'client.log'), 'utf8')).trim()) as Record<string, unknown>;
     expect(parsed).toMatchObject({
       kind: 'log', level: 'warn', name: 'dsh-invest/client', message: '通道断开', args: ['code', 1005],
     });

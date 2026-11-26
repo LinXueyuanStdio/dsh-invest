@@ -35,7 +35,7 @@ let file: string;
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'dsh-invest-chart-actions-'));
-  file = join(dir, '.dsh-invest', 'chart.json');
+  file = join(dir, '.dsh', 'invest', 'chart.json');
   store = createDocumentStore({ file });
 });
 
