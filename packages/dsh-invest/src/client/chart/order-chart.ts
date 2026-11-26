@@ -30,7 +30,7 @@ export interface OrderChartDescribe {
   entryLine(price: number): string;
   breakevenLine(price: number): string;
   fillArrow(side: 'buy' | 'sell', qty: string, price: number): string;
-  fillTooltip(side: 'buy' | 'sell', qty: string, price: number, fee: string | undefined): string;
+  fillTooltip(side: 'buy' | 'sell', qty: string, price: number, fee: string | undefined, time: number): string;
   fillsGroup: string;
 }
 
@@ -157,8 +157,8 @@ export async function mountOrderChart(options: OrderChartOptions): Promise<Order
       instance.marks.set(annotations.fills.map((fill) => ({
         id: `dsh-order-${fill.id}`,
         time: fill.time,
-        title: describe.fillTooltip(fill.side, fill.qty, fill.price, fill.fee),
-        tooltip: describe.fillTooltip(fill.side, fill.qty, fill.price, fill.fee),
+        title: describe.fillTooltip(fill.side, fill.qty, fill.price, fill.fee, fill.time),
+        tooltip: describe.fillTooltip(fill.side, fill.qty, fill.price, fill.fee, fill.time),
         glyph: {
           shape: 'circle',
           color: fill.side === 'buy' ? COLORS.buy : COLORS.sell,

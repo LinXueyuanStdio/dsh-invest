@@ -1766,7 +1766,7 @@ export const DICT_EN = {
   'executor.orderChart.line.entry': 'Avg {price}',
   'executor.orderChart.line.breakeven': 'Break-even {price}',
   'executor.orderChart.fill.arrow': '{letter} {qty}',
-  'executor.orderChart.fill.tooltip': '{side} {qty} @ {price} · fee {fee}',
+  'executor.orderChart.fill.tooltip': '{side} {qty} @ {price} · {time} · fee {fee}',
   'executor.orderChart.fillsGroup': 'Fills',
   'executor.orderChart.timeframe': 'Timeframe',
   'executor.orderChart.timeframe.15': '15m',

@@ -35,6 +35,10 @@ function priceText(price: number): string {
 function describeFor(t: Translate): OrderChartDescribe {
   const sideWord = (side: 'buy' | 'sell' | undefined): string =>
     side === 'sell' ? t('executor.orderChart.sell') : t('executor.orderChart.buy');
+  const timeText = (time: number): string => {
+    const tag = t.locale === 'en' ? 'en-US' : 'zh-CN';
+    return new Date(time).toLocaleString(tag, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+  };
   return {
     orderLine: (_kind, side, qty, price) => t('executor.orderChart.line.order', {
       side: side === undefined ? '' : sideWord(side),
@@ -47,11 +51,12 @@ function describeFor(t: Translate): OrderChartDescribe {
       letter: side === 'buy' ? 'B' : 'S',
       qty,
     }),
-    fillTooltip: (side, qty, price, fee) => t('executor.orderChart.fill.tooltip', {
+    fillTooltip: (side, qty, price, fee, time) => t('executor.orderChart.fill.tooltip', {
       side: sideWord(side),
       qty,
       price: priceText(price),
       fee: fee ?? '—',
+      time: timeText(time),
     }),
     fillsGroup: t('executor.orderChart.fillsGroup'),
   };
