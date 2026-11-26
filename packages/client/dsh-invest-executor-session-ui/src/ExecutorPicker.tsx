@@ -38,6 +38,8 @@ export function ExecutorPicker({ t = LOCAL_TRANSLATE, executors, accounts = [], 
       <Menu
         open={open}
         portal
+        /* 触发器在页面底部的 dock bar 里；默认向下的菜单会被视口夹到远离按钮的位置。 */
+        side="top"
         align="end"
         listClassName="dsh-invest-executor-session-executor-menu"
         anchor={(

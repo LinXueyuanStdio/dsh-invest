@@ -56,6 +56,7 @@ it('never lets the executor picker or its trigger toggle the dock', async () => 
 it('marks select-all indeterminate for a partial selection and disables the last checked row', async () => {
   const picker = mount(<ExecutorPicker executors={executors} selected={[HM]} onToggle={() => {}} onAll={() => {}} onClear={() => {}} />);
   await flush(() => { (picker.query('[data-executor-trigger]') as HTMLButtonElement).click(); });
+  expect((picker.query('[role="menu"]') as HTMLElement).getAttribute('data-side')).toBe('top');
   const all = picker.query('[data-executor-all]') as HTMLInputElement;
   expect(all.indeterminate).toBe(true);
   expect(all.checked).toBe(false);
