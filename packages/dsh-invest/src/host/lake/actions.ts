@@ -161,7 +161,7 @@ function objectOf(args: unknown, key: string): Record<string, unknown> | undefin
 
 const INTENT_ID = { type: 'string', description: 'Intent id（download.create/list/status 返回）' } as const;
 const VENUE = { type: 'string', description: '交易所/数据源 venue，例如 binance' } as const;
-const MARKET_TYPE = { type: 'string', description: '市场类型，例如 usdm / stock / etf' } as const;
+const MARKET_TYPE = { type: 'string', description: '市场类型，例如 linear-usdt / stock / etf' } as const;
 
 function intentSummary(intent: Record<string, unknown>): Record<string, unknown> {
   const select = (key: string): unknown => intent[key];

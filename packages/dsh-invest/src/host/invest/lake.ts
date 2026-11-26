@@ -11,7 +11,7 @@ import type { LakeFacet, VenueManifest } from '../../shared/invest/manifest.ts';
 import type { VenueDriver } from '../../shared/lake/driver.ts';
 import type { FetchJson } from '../feed/index.ts';
 
-/** 晚绑定 http，返回 1..N 个驱动（binance 一个切面有 usdm + coinm）。 */
+/** 晚绑定 http，返回 1..N 个驱动（binance 一个切面有 linear-usdt + inverse-btc）。 */
 export type ManifestLakeFactory = (http: FetchJson) => readonly VenueDriver[];
 
 /**

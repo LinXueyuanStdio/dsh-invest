@@ -89,8 +89,8 @@ const SPOT_LAKE = {
   timeframe: (timeframe: string) => LAKE_TIMEFRAMES[timeframe],
 } as const;
 
-/** 永续:湖里的 `binance/usdm`。 */
-const USDM_LAKE = { ...SPOT_LAKE, marketType: 'usdm' } as const;
+/** 永续:湖里的 `binance/linear-usdt`。 */
+const USDM_LAKE = { ...SPOT_LAKE, marketType: LINEAR_MARKET } as const;
 
 /** Binance interval 映射(Vela 分钟 → Binance 写法)。 */
 export const BINANCE_INTERVALS: Record<string, string> = {

@@ -57,6 +57,9 @@
 
 ### Changed
 
+- **市场标签与模拟执行器 id 跟着规范市场键走**：模拟盘 / 下载台账的市场标签改用
+  `linear-usdt` / `inverse-btc`；`/lake/installations` 的 `paperExecutorId` 改由宿主注入
+  （执行器 id 的市场段不一定等于市场键），启动器关联安装状态时按 `venue:marketType` 兜底。
 - **`StreamCaps.unwatch` 真的被采用了**：为 `false` 时 Hub 不再调用
   `driver.unsubscribe`（账本照常减引用），退订只能靠关连接。此前该字段只校验、不消费。
 - **删除两个没有消费者的契约字段**：`QuoteFacet.classifyError`（报价服务整组 catch 后

@@ -53,7 +53,7 @@ function workspaceScope(root: string, funding: () => readonly PaperFundingRecord
 async function makeRuntime(
   root: string,
   funding: () => readonly PaperFundingRecord[] | undefined,
-  marketType: 'spot' | 'usdm' = 'usdm',
+  marketType: 'spot' | 'linear-usdt' = 'linear-usdt',
 ) {
   const executor = marketType === 'spot'
     ? createBinanceSpotPaperExecutor({

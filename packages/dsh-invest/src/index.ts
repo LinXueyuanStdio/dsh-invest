@@ -4985,8 +4985,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         const fetchJson = await runtime.fetchJson();
         return fetchJson(url, init);
       };
+      const lakeProcessRoot = (): string => process.env.DSH_INVEST_WORKSPACE ?? process.cwd();
       const lakeRuntime = createLakeRuntime({
-        workspace: () => process.env.DSH_INVEST_WORKSPACE ?? process.cwd(),
+        workspace: lakeProcessRoot,
+        /* 湖按 `venue:marketType` 认市场，执行器 id 的市场段不一定等于它（`paper:binance:usdm`）。 */
+        paperExecutorOf: (venue, marketType) => executorsForRoot(lakeProcessRoot()).list()
+          .find((executor) => executor.venue === venue
+            && executor.marketType === marketType
+            && (executor.mode ?? executor.id.split(':')[0]) === 'paper')?.id,
         http: lakeHttp,
         registry: lakeVenueRegistry,
         warn: (message) => { log.warn(message); },

@@ -59,7 +59,7 @@ export interface TradingExecutor {
    */
   readonly venue?: string;
   /**
-   * 这个执行器交易的**规范市场键**（湖的身份：`spot` / `usdm` / `stock` / `etf` …）。
+   * 这个执行器交易的**规范市场键**（湖的身份：`spot` / `linear-usdt` / `inverse-btc` / `stock` / `etf` …）。
    *
    * 自定义 id 不一定是 `<mode>:<venue>:<marketType>`：例如日线变体是
    * `paper:tencent:stock:1d`。**执行器应当自带它**；只有旧插件（id 恰好三段）

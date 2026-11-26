@@ -432,7 +432,7 @@ function lakeMap(marketType: string, ticker: (ticker: string) => string) {
   return { venue: 'binance', marketType, ticker };
 }
 
-/** 合并湖切面：一个 manifest 三个驱动（spot / usdm / coinm）。 */
+/** 合并湖切面：一个 manifest 三个驱动（spot / linear-usdt / inverse-btc）。 */
 function mergedLake(): LakeFacet {
   return {
     caps: {
@@ -448,8 +448,8 @@ function mergedLake(): LakeFacet {
      */
     maps: {
       [SPOT_MARKET]: lakeMap('spot', (ticker) => upstreamSymbolOf(ticker).toUpperCase()),
-      [LINEAR_MARKET]: lakeMap('usdm', (ticker) => upstreamSymbolOf(ticker).toUpperCase()),
-      [INVERSE_MARKET]: lakeMap('coinm', (ticker) => upstreamSymbolOf(ticker).toUpperCase()),
+      [LINEAR_MARKET]: lakeMap(LINEAR_MARKET, (ticker) => upstreamSymbolOf(ticker).toUpperCase()),
+      [INVERSE_MARKET]: lakeMap(INVERSE_MARKET, (ticker) => upstreamSymbolOf(ticker).toUpperCase()),
     },
     create(port) {
       const http = port.fetchJson as never;
@@ -457,10 +457,10 @@ function mergedLake(): LakeFacet {
       const usdmBars = createBinanceUsdmDriver(http);
       const usdm = {
         id: 'binance',
-        marketTypes: ['usdm'] as const,
+        marketTypes: [LINEAR_MARKET] as const,
         kinds: ['trade'] as const,
         bars: usdmBars,
-        volumeOf: createBinanceDerivativeVolumeLookup(http, 'usdm'),
+        volumeOf: createBinanceDerivativeVolumeLookup(http, 'futures'),
         funding: createBinanceUsdmFunding(http),
       };
       const coinmBars = createBinanceCoinmDriver(http);

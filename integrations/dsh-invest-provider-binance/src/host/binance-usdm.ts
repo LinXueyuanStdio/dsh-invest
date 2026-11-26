@@ -11,6 +11,7 @@ import type { BarPage, BarRequest, BarSource, DataKind, FetchJson, VenueErrorKin
 import { bar, instrumentFileOf, TF_MS, type Bar, type Timeframe } from './lake-types.ts';
 import { COINM_BASE } from '../shared/descriptor.ts';
 import { createVolumeLookup, type VolumeOf } from './binance-tickers.ts';
+import { INVERSE_MARKET, LINEAR_MARKET } from '../shared/market.ts';
 
 const BASE = 'https://fapi.binance.com';
 const MAX_LIMIT = 1500;
@@ -32,23 +33,23 @@ export function klinesUrl(symbol: string, tf: Timeframe, startTime: number, limi
  * @param marketType - 这个驱动服务的市场。
  * @returns 湖的 `Bar`；形状不对时 undefined。
  */
-export function toBar(row: readonly unknown[], marketType: 'usdm' | 'coinm' = 'usdm'): Bar | undefined {
+export function toBar(row: readonly unknown[], marketType: DerivativeMarket = LINEAR_MARKET): Bar | undefined {
   if (row.length !== 12) return undefined;
   const nums = row.map((value) => Number(value));
   if (nums.some((value, index) => index !== 6 && !Number.isFinite(value))) return undefined;
   const [eventTime, open, high, low, close, volume, , quoteVolume] = nums as [
     number, number, number, number, number, number, number, number, number, number, number, number,
   ];
-  return marketType === 'coinm'
+  return marketType === INVERSE_MARKET
     ? bar(eventTime, open, high, low, close, quoteVolume)
     : bar(eventTime, open, high, low, close, volume, quoteVolume);
 }
 
 /** `exchangeInfo.symbols[]` 的一条 → `InstrumentFile`；usdm 以 USDT 计价，coinm 以 USD 计价。 */
-export function fromExchangeInfo(item: unknown, marketType: 'usdm' | 'coinm' = 'usdm'): ReturnType<typeof instrumentFileOf> {
+export function fromExchangeInfo(item: unknown, marketType: DerivativeMarket = LINEAR_MARKET): ReturnType<typeof instrumentFileOf> {
   if (typeof item !== 'object' || item === null) return undefined;
   const record = item as Record<string, unknown>;
-  const expectedQuote = marketType === 'coinm' ? 'USD' : 'USDT';
+  const expectedQuote = marketType === INVERSE_MARKET ? 'USD' : 'USDT';
   if (record['contractType'] !== 'PERPETUAL' || record['quoteAsset'] !== expectedQuote) return undefined;
   const number = (name: string): number | undefined => {
     const value = Number(record[name]);
@@ -71,7 +72,7 @@ export function fromExchangeInfo(item: unknown, marketType: 'usdm' | 'coinm' = '
     ...(number('pricePrecision') === undefined ? {} : { pricePrecision: number('pricePrecision') }),
     ...(number('quantityPrecision') === undefined ? {} : { quantityPrecision: number('quantityPrecision') }),
     // 反向合约每张多少 USD；线性永续没有这个字段。
-    ...(marketType === 'coinm' && number('contractSize') !== undefined ? { contractSize: number('contractSize') } : {}),
+    ...(marketType === INVERSE_MARKET && number('contractSize') !== undefined ? { contractSize: number('contractSize') } : {}),
     ...(listedAt === undefined ? {} : { listedAt }),
     listings: [{ validFrom: listedAt ?? 0 }],
   });
@@ -110,7 +111,7 @@ function costOf(limit: number): number {
 /** 合约的成交量查询（usdm：fapi；coinm：dapi）。 */
 export function createBinanceDerivativeVolumeLookup(
   http: FetchJson,
-  kind: 'usdm' | 'coinm',
+  kind: 'futures' | 'coinm',
   now: () => number = Date.now,
 ): VolumeOf {
   const base = kind === 'coinm' ? COINM_BASE : BASE;
@@ -120,13 +121,16 @@ export function createBinanceDerivativeVolumeLookup(
 
 /** 造驱动。 */
 export function createBinanceUsdmDriver(http: FetchJson, now: () => number = Date.now): BarSource {
-  return createBinanceDerivativeDriver(http, now, { base: BASE, prefix: 'fapi', marketType: 'usdm' });
+  return createBinanceDerivativeDriver(http, now, { base: BASE, prefix: 'fapi', marketType: LINEAR_MARKET });
 }
+
+/** 衍生品市场：`linear-usdt` 或 `inverse-btc`。 */
+export type DerivativeMarket = typeof LINEAR_MARKET | typeof INVERSE_MARKET;
 
 interface DerivativeDriverOptions {
   readonly base: string;
   readonly prefix: string;
-  readonly marketType: string;
+  readonly marketType: DerivativeMarket;
 }
 
 function createBinanceDerivativeDriver(http: FetchJson, now: () => number, options: DerivativeDriverOptions): BarSource {
@@ -143,7 +147,7 @@ function createBinanceDerivativeDriver(http: FetchJson, now: () => number, optio
       const symbols = Array.isArray(body?.symbols) ? body!.symbols : [];
       const out = [];
       for (const item of symbols) {
-        const file = fromExchangeInfo(item, options.marketType === 'coinm' ? 'coinm' : 'usdm');
+        const file = fromExchangeInfo(item, options.marketType);
         if (file !== undefined) out.push(file);
       }
       return out;
@@ -158,7 +162,7 @@ function createBinanceDerivativeDriver(http: FetchJson, now: () => number, optio
       const records: Bar[] = [];
       for (const row of rows) {
         if (!Array.isArray(row)) continue;
-        const value = toBar(row, options.marketType === 'coinm' ? 'coinm' : 'usdm');
+        const value = toBar(row, options.marketType);
         if (value === undefined) continue;
         if (value.eventTime + tfMs > now()) continue;
         if (value.eventTime < request.from || value.eventTime > request.to) continue;
@@ -178,5 +182,5 @@ export type { DataKind };
 
 /** Binance COIN-M 驱动；路径与 USDT-M 分开，但 K 线列形状相同。 */
 export function createBinanceCoinmDriver(http: FetchJson, now: () => number = Date.now): BarSource {
-  return createBinanceDerivativeDriver(http, now, { base: COINM_BASE, prefix: 'dapi', marketType: 'coinm' });
+  return createBinanceDerivativeDriver(http, now, { base: COINM_BASE, prefix: 'dapi', marketType: INVERSE_MARKET });
 }

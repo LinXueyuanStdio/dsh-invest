@@ -67,6 +67,7 @@ export function listInstallations(
   settledIntentIds: ReadonlySet<string>,
   now: number,
   implementationOf?: (venue: string) => string | undefined,
+  paperExecutorOf?: (venue: string, marketType: string) => string | undefined,
 ): InstallationView[] {
   const catalog = new Map<string, number>();
   for (const row of deps.cache.instrumentMarkets()) catalog.set(`${row.venue}:${row.marketType}`, row.count);
@@ -141,9 +142,14 @@ export function listInstallations(
       bytes: agg?.bytes ?? 0,
       ...(agg?.latestAt === undefined ? {} : { latestAt: agg.latestAt }),
       intentCount: entry.count,
-      paperExecutorId: implementationOf?.(entry.venue) === undefined
-        ? `paper:${entry.venue}:${entry.marketType}`
-        : `paper:${implementationOf(entry.venue)!}:${entry.venue}:${entry.marketType}`,
+      /*
+       * 执行器 id 由宿主解析（市场键不一定等于 id 段）；解析不到才退回按市场键拼，
+       * 那种值只当「有没有本地模拟盘」的提示，调用方不要拿它当执行器 id 去选。
+       */
+      paperExecutorId: paperExecutorOf?.(entry.venue, entry.marketType)
+        ?? (implementationOf?.(entry.venue) === undefined
+          ? `paper:${entry.venue}:${entry.marketType}`
+          : `paper:${implementationOf(entry.venue)!}:${entry.venue}:${entry.marketType}`),
       updatedAt: now,
     });
   }

@@ -21,7 +21,7 @@ import {
 /** 从管理页进入数据台账的代表性执行器（按市场类别覆盖）。 */
 const LEDGERS = [
   'binance:spot',
-  'binance:coinm',
+  'binance:inverse-btc',
   'tencent:stock',
   'sse:etf',
   'eastmoney.sh.etf:etf',

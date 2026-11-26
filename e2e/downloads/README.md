@@ -11,7 +11,7 @@
 
 ```bash
 DSH_E2E_PATH=e2e/downloads pnpm run e2e                 # 默认矩阵：binance:spot + ccxt.okx:spot
-DSH_E2E_DOWNLOAD_MARKETS=binance:spot,binance:coinm,tencent:stock,sse:etf,eastmoney.sh.etf,ccxt.okx:spot,polymarket:prediction \
+DSH_E2E_DOWNLOAD_MARKETS=binance:spot,binance:inverse-btc,tencent:stock,sse:etf,eastmoney.sh.etf,ccxt.okx:spot,polymarket:prediction \
   DSH_E2E_PATH=e2e/downloads pnpm run e2e               # 全部代表市场
 ```
 
@@ -25,7 +25,7 @@ DSH_E2E_DOWNLOAD_MARKETS=binance:spot,binance:coinm,tencent:stock,sse:etf,eastmo
 |---|---|
 | `binance:spot` | ✅ 10 条全部 done，3.2 分钟 |
 | `binance:spot` + `ccxt.okx:spot` | ✅ 20 条全部 done，5.4 分钟（默认矩阵） |
-| `binance:coinm` + `binance:usdm` | ✅ 期货两条腿的 1 年/全史（2021 起；更早上线前的窗口湖会算缺口，见下）/6 个月/多周期/多标的/1 分钟 |
+| `binance:inverse-btc` + `binance:linear-usdt` | ✅ 期货两条腿的 1 年/全史（2021 起；更早上线前的窗口湖会算缺口，见下）/6 个月/多周期/多标的/1 分钟 |
 | `sse:etf` | ✅ 7 条全部 done，2.1 分钟（休市日历 + 日线跨休市合并请求窗口后） |
 | `tencent:stock` | ✅ 7 条全部 done，3.5 分钟（日线跨休市合并 + 20/min 按 3 秒摊平）。之前 501/429 是请求太密 + 每个交易周一个窗口导致的；现在不再触发 WAF。 |
 | `szse:etf` / `eastmoney.sh.etf:etf` | ⛔ 上游目录本机不可达（深交所 502、东财 000），故事按 `skip ... catalog empty` 跳过，不伪装通过。 |

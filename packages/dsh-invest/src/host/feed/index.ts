@@ -1009,7 +1009,7 @@ async function fetchBars(
  *
  * 湖只存代码,不存资产类别;但市场类型本身带着大类。认不出的按合约处理 ——
  * 旧行为就是「非 spot 一律 futures」,不能因为新增了 stock/etf 就把其它市场改坏。
- * @param marketType - 湖里的市场类型(`spot` / `stock` / `etf` / `usdm` …)。
+ * @param marketType - 湖里的市场类型(`spot` / `stock` / `etf` / `linear-usdt` …)。
  * @returns `VenueSymbol.type` 的粗粒度值。
  */
 function lakeSymbolType(marketType: string): string {
@@ -1557,7 +1557,7 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
 
     /*
      * 这颗 feed 认识的 venue 列表(含插件与交易所派生源)。共享层要用它查
-     * `venue.lake` —— 没有它,USDⓈ-M 的 ticker 就没法映射到湖里的 `binance/usdm`。
+     * `venue.lake` —— 没有它,USDⓈ-M 的 ticker 就没法映射到湖里的 `binance/linear-usdt`。
      */
     venues,
     calendar: calendarOf,

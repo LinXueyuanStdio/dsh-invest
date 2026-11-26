@@ -113,8 +113,8 @@ function checkLabelOf(t: Translate, id: ExecutorSessionLauncherCheck['id']): str
 function marketTypeLabel(t: Translate, marketType: string): string {
   switch (marketType) {
     case 'spot': return t('simulator.marketType.spot');
-    case 'usdm': return t('simulator.marketType.usdm');
-    case 'coinm': return t('simulator.marketType.coinm');
+    case 'linear-usdt': return t('simulator.marketType.linear');
+    case 'inverse-btc': return t('simulator.marketType.inverse');
     case 'perp': return t('simulator.marketType.perp');
     case 'future': return t('simulator.marketType.future');
     case 'option': return t('simulator.marketType.option');
@@ -199,7 +199,14 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
   const paperExecutor = paperSelected[0];
   const selectedInstallation = paperExecutor === undefined
     ? undefined
-    : availableExecutors?.find((item) => item.paperExecutorId === paperExecutor.id);
+    : (availableExecutors?.find((item) => item.paperExecutorId === paperExecutor.id)
+      /*
+       * 湖的 `paperExecutorId` 是从 `venue:marketType` 拼出来的，执行器 id 却可能沿用
+       * 旧市场段（`paper:binance:usdm`）；对不上时按执行器自己的市场键找回同一行。
+       */
+      ?? (paperExecutor.venue === undefined || paperExecutor.marketType === undefined
+        ? undefined
+        : availableExecutors?.find((item) => item.id === `${paperExecutor.venue}:${paperExecutor.marketType}`)));
   const paperHasPerp = paperSelected.some((item) => item.supportsLeverage ?? item.market === 'perp');
   const paperTarget = paperSelected.length > 0;
   const paperCashOk = !paperTarget || Number(paperCash) > 0;

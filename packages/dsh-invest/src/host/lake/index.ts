@@ -69,6 +69,8 @@ export interface LakeRuntimeOptions {
   readonly drivers?: readonly VenueDriver[];
   /** 工作区根（存在 `.dsh/invest/lake` 时优先用它）。 */
   readonly workspace?: () => string | undefined;
+  /** `venue:marketType` → 本地模拟执行器 id；由宿主注入（湖不认识执行器 id 语法）。 */
+  readonly paperExecutorOf?: (venue: string, marketType: string) => string | undefined;
 }
 
 /** 运行时。 */
@@ -408,6 +410,7 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
     now,
     warn,
     market: (venue, marketType) => marketOf(venue, marketType),
+    ...(options.paperExecutorOf === undefined ? {} : { paperExecutorOf: options.paperExecutorOf }),
     resolveSeries: (request) => resolveSelection(request.venue, request.marketType, request.selector),
     seriesForIntent: (intent, options) => seriesForIntent(resolver, intent, options),
     intentSymbols: (intent) => symbolsOfIntent(resolver, intent),

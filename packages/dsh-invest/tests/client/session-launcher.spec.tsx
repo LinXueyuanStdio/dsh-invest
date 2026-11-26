@@ -585,11 +585,12 @@ describe('ExecutorSessionLauncher', () => {
 
 const PAPER_EXECUTOR = {
   id: 'paper:binance:usdm', modes: ['paper'], mode: 'paper', market: 'perp', orderTypes: ['market'],
+  venue: 'binance', marketType: 'linear-usdt',
 };
 const PAPER_INSTALL: InstallationView = {
-  id: 'binance:usdm', venue: 'binance', marketType: 'usdm', state: 'installed', coveragePct: 100,
+  id: 'binance:linear-usdt', venue: 'binance', marketType: 'linear-usdt', state: 'installed', coveragePct: 100,
   symbolsTotal: 287, symbolsDone: 287, seriesTotal: 6, seriesDone: 6, bytes: 1,
-  intentCount: 1, paperExecutorId: 'paper:binance:usdm', updatedAt: 1,
+  intentCount: 1, paperExecutorId: 'paper:binance:linear-usdt', updatedAt: 1,
 };
 
 describe('ExecutorSessionLauncher / 本地模拟执行器', () => {
@@ -621,7 +622,7 @@ describe('ExecutorSessionLauncher / 本地模拟执行器', () => {
     const targets = view.query('[data-testid="session-targets"]');
     expect(targets).not.toBeNull();
     expect(targets!.textContent).toContain('Binance');
-    expect(targets!.textContent).toContain('simulator.marketType.usdm');
+    expect(targets!.textContent).toContain('simulator.marketType.linear');
     expect(targets!.textContent).toContain('BTC/USDT');
     view.unmount();
   });

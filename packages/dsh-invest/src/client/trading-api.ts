@@ -186,7 +186,7 @@ export interface ExecutorInfo {
   readonly mode?: ExecutionMode;
   /** 行情 venue（完整 id，例如 `eastmoney.sz.etf`）；旧 host 可能没有。 */
   readonly venue?: string;
-  /** 湖的市场键（`spot`/`usdm`/`stock`…）；执行器自带，不是从 id 推的。 */
+  /** 湖的市场键（`spot`/`linear-usdt`/`inverse-btc`/`stock`…）；执行器自带，不是从 id 推的。 */
   readonly marketType?: string;
   /** 只读的数据周期（日线变体是 `1d`）。 */
   readonly timeframe?: string;

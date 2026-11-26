@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **市场身份迁到规范市场键**：湖里的 `usdm` / `coinm` 改成 `linear-usdt` / `inverse-btc`
+  （`marketKey()` 的口径）。**执行器 id 段保持不变**（`paper:binance:usdm` 等）——交易账户、
+  paper 账本与执行会话日志都按 id 索引，改 id 等于重写交易事实。跟着换的：执行器的
+  `marketType`、湖的 `maps` / 驱动 `marketTypes`、paper 执行器读湖的市场参数，以及
+  `instrument.json` 与 parquet 里的 `instrumentId`。本机旧湖数据已一次性迁移（目录 +
+  `_cache/lake.sqlite` 行 + 文件内 id）。
 - **币本位盘口数量重新折成「币」**：`张 × contractSize / price` 那套换算只挂在已被删掉的
   detail `depth` 上；盘口改走 WS 之后，`@depth` / `@bookTicker` 的「张」被当成「币」画
   （差 `contractSize / price` 倍，约两个数量级）。现在建币本位连接前读一次
