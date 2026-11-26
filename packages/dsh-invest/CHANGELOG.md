@@ -72,9 +72,9 @@
   `orderbook` / `markPrice` / `fundingRate` / `liquidations` / `bidsAsks`（期货/币本位
   才有后四项）；CCXT Pro 增加 `watchOrderBook`；Polymarket 接入 CLOB 公共行情
   `orderbook` / `trades`；新浪期货接入 `ticker`。
-- **`orderbook` 不再由 detail depth 适配器提供**：删除 `depth-stream.ts` 与
+- **`orderbook` 只由 provider `StreamFacet` 提供**：删除 `depth-stream.ts` 与
   `compose.ts`，市场盘口只来自 provider 自己的 `StreamFacet`；没有实时盘口的源
-  明确 `not-covered`，不再用 detail 的 REST depth 冒充行情。
+  明确 `not-covered`。
 - **mux broker 保留帧 meta**：`stale` / `source` / `degraded` 现在随扇出与 `last`
   一起保留，迟到者的 `replay` 不再丢来源。
 - **W7 退场：页面只保留 `/dsh-invest/mux` 一条 WebSocket**。删除旧的
