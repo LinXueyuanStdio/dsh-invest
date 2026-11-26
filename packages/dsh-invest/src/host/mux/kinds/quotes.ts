@@ -11,7 +11,7 @@
  * @module dsh-invest/host/mux/kinds/quotes
  */
 
-import type { WatchlistQuote, WatchlistQuoteResult, WatchlistScope } from '../../../shared/watchlist.ts';
+import type { WatchlistQuote, WatchlistQuoteResult } from '../../../shared/watchlist.ts';
 import { WATCHLIST_LIMITS } from '../../../shared/watchlist.ts';
 import type { KindInfo } from '../../../shared/mux/wire.ts';
 import type { MuxPlanner } from '../broker.ts';
@@ -31,16 +31,14 @@ export interface QuotesKey {
   readonly ids: readonly string[];
   /** 客户端要的最小推送间隔（秒）；宿主不会比它更快。 */
   readonly refreshSec: number;
-  /** `true` = 全局自选；缺省按工作区。与 HTTP 的 `?scope=global` 同一个开关。 */
-  readonly global: boolean;
 }
 
 /** 构造参数。 */
 export interface QuotesPlannerOptions {
-  /** 按浏览器会话解析作用域（与 HTTP 路由同一个解析器）。 */
-  readonly scopeOf: (sessionId: string | undefined, global: boolean) => Promise<WatchlistScope>;
-  /** 读一批报价；生产实现是 `WatchlistService.getQuotes`。 */
-  readonly read: (scope: WatchlistScope, ids: readonly string[]) => Promise<WatchlistQuoteResult>;
+  /** 按浏览器会话解析工作区；报价 egress/cache 需要，不参与 id 语义。 */
+  readonly workspaceOf?: (sessionId: string | undefined) => Promise<string | undefined>;
+  /** 读一批报价；生产实现是通用 QuoteService。 */
+  readonly read: (ids: readonly string[], options: { readonly workspace?: string }) => Promise<WatchlistQuoteResult>;
   /** 推送间隔的绝对下限（毫秒）；只用来让测试不必真的等 5 秒。 */
   readonly minIntervalMs?: number;
 }
@@ -88,9 +86,7 @@ export function normalizeQuotesKey(raw: unknown): QuotesKey {
   const refreshSec = rawRefresh === undefined
     ? DEFAULT_REFRESH_SEC
     : Math.min(REFRESH_SEC_MAX, Math.max(REFRESH_SEC_MIN, Math.round(rawRefresh)));
-  const global = row['global'];
-  if (global !== undefined && typeof global !== 'boolean') badArgs('global 必须是布尔值');
-  return { ids: unique, refreshSec, global: global === true };
+  return { ids: unique, refreshSec };
 }
 
 /**
@@ -101,14 +97,19 @@ export function normalizeQuotesKey(raw: unknown): QuotesKey {
 export function createQuotesPlanner(options: QuotesPlannerOptions): MuxPlanner {
   return async (request) => {
     const key = normalizeQuotesKey(request.key);
-    const scope = await options.scopeOf(request.sessionId, key.global);
+    let workspace: string | undefined;
+    try {
+      workspace = await options.workspaceOf?.(request.sessionId);
+    } catch {
+      workspace = undefined;
+    }
     const intervalMs = Math.max(
       options.minIntervalMs ?? 0,
       key.refreshSec * 1_000,
     );
     const identity = [
       'quotes',
-      key.global ? 'global' : (request.sessionId ?? ''),
+      workspace ?? '',
       String(intervalMs),
       key.ids.join(','),
     ].join('\u0000');
@@ -125,14 +126,14 @@ export function createQuotesPlanner(options: QuotesPlannerOptions): MuxPlanner {
           if (stopped || inFlight) return;
           inFlight = true;
           try {
-            const result = await options.read(scope, key.ids);
+            const result = await options.read(key.ids, workspace === undefined ? {} : { workspace });
             if (stopped) return;
             if (result.ok) {
               sink.push({ quotes: result.quotes } satisfies { quotes: readonly WatchlistQuote[] }, { asOf: Date.now() });
               return;
             }
             // 报价读失败是一条可重试的帧：订阅还在，下一拍可能就恢复。
-            sink.error(result.code === 'quote-source-missing' ? 'not-implemented' : 'upstream-error', result.message);
+            sink.error('upstream-error', result.message);
           } catch (error) {
             if (!stopped) sink.error('upstream-error', messageOf(error));
           } finally {

@@ -18,8 +18,6 @@ import type { MuxStreamStatus } from './mux/client.ts';
 export interface InvestQuotesOptions {
   /** 最小推送间隔（秒）；宿主不会比它更快。缺省沿用宿主默认（5）。 */
   readonly refreshSec?: number;
-  /** `true` = 全局自选；缺省按工作区。 */
-  readonly global?: boolean;
 }
 
 /** 报价的浏览器面。 */
@@ -66,7 +64,6 @@ export function createInvestQuotesApi(options: {
         {
           ids,
           ...(quoteOptions.refreshSec === undefined ? {} : { refreshSec: quoteOptions.refreshSec }),
-          ...(quoteOptions.global === undefined ? {} : { global: quoteOptions.global }),
         },
         {
           onQuotes,

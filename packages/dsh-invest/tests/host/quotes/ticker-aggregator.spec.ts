@@ -1,0 +1,48 @@
+import { describe, expect, test, vi } from 'vitest';
+import { createTickerAggregator } from '../../../src/host/quotes/ticker-aggregator.ts';
+import type { InvestHub } from '../../../src/host/invest/hub/index.ts';
+
+function hubOf(push?: (sink: { push(payload: unknown): boolean; status(): void; error(): void }) => void): Pick<InvestHub, 'subscribe'> {
+  return {
+    async subscribe(_venue: string, _request: unknown, sink: { push(payload: unknown): boolean; status(): void; error(): void }) {
+      push?.(sink as never);
+      return { key: 'k', stop: () => {} };
+    },
+  } as unknown as Pick<InvestHub, 'subscribe'>;
+}
+
+describe('TickerAggregator', () => {
+  test('ticker 首帧映射成 QuoteRow', async () => {
+    const hub = hubOf((sink) => {
+      sink.push({ last: 10, changePct: 25, quoteVolume: 100, baseVolume: 5, timestamp: 7 });
+    });
+    const aggregator = createTickerAggregator({ hub, now: () => 9 });
+    const batch = await aggregator.read(['binance:BTCUSDT']);
+    expect(batch.rows).toEqual([{
+      instrumentId: 'binance:BTCUSDT', price: 10, prevClose: 8, pct: 25, chg: 2,
+      amount: 100, volume: 5, timestamp: 7,
+    }]);
+  });
+
+  test('ticker 不可用时读 bars；bars 也没有就 missing', async () => {
+    const hub = { subscribe: vi.fn(async () => { throw Object.assign(new Error('no-ticker'), { code: 'not-covered' }); }) } as unknown as Pick<InvestHub, 'subscribe'>;
+    const aggregator = createTickerAggregator({
+      hub,
+      now: () => 10,
+      timeoutMs: 50,
+      bars: async (target) => target.instrumentId === 'a:1'
+        ? { instrumentId: 'a:1', price: 3, timestamp: 1 }
+        : undefined,
+    });
+    const batch = await aggregator.read(['a:1', 'a:2']);
+    expect(batch.rows.map((row) => row.instrumentId)).toEqual(['a:1']);
+    expect(batch.missing).toEqual(['a:2']);
+  });
+
+  test('坏 id 直接 missing', async () => {
+    const aggregator = createTickerAggregator({ hub: hubOf() });
+    const batch = await aggregator.read(['bad']);
+    expect(batch.rows).toEqual([]);
+    expect(batch.missing).toEqual(['bad']);
+  });
+});

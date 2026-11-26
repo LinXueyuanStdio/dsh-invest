@@ -28,6 +28,7 @@ import type {
   StreamCaps,
   VenueManifest,
 } from './manifest.ts';
+import type { QuoteCaps } from './quote.ts';
 import type { StreamChannel } from './stream.ts';
 import type { Timeframe } from './timeframe.ts';
 import type { DataKind } from '../lake/driver.ts';
@@ -66,6 +67,7 @@ export interface VenueCaps {
   readonly lake?: LakeCaps;
   readonly execution?: VenueExecutionCaps;
   readonly detail?: DetailCaps;
+  readonly quote?: QuoteCaps;
 }
 
 /** 一份 venue 的只读投影。 */
@@ -198,6 +200,9 @@ export function projectVenueInfo(manifest: VenueManifest): VenueInfo {
     ...(manifest.facets.detail === undefined
       ? {}
       : { detail: { sections: [...manifest.facets.detail.caps.sections] } }),
+    ...(manifest.facets.quote === undefined
+      ? {}
+      : { quote: withMarkets(manifest.facets.quote.caps, marketKeys) }),
   };
   return cloneData({
     id: manifest.id,

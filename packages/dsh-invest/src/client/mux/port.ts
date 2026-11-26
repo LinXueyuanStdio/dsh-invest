@@ -732,8 +732,6 @@ export interface QuotesNeed {
   readonly ids: readonly string[];
   /** 客户端要的最小推送间隔（秒）；宿主不会比它更快。 */
   readonly refreshSec?: number;
-  /** `true` = 全局自选。 */
-  readonly global?: boolean;
 }
 
 /** 报价订阅面：自选与资产共用。 */
@@ -759,7 +757,6 @@ export function createMuxQuotesPort(client: MuxClient): QuotesPort {
       const params = {
         ids: [...need.ids],
         ...(need.refreshSec === undefined ? {} : { refreshSec: need.refreshSec }),
-        ...(need.global === undefined ? {} : { global: need.global }),
       };
       const sub = client.subscribe({ kind: 'quotes', key: params }, {
         onFrame(payload) {

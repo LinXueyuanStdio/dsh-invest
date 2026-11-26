@@ -94,7 +94,7 @@ function expectedKeyOf(decl: MarketDecl): string {
 }
 
 /** 带 caps.markets 的切面。 */
-const MARKET_FACETS = ['catalog', 'history', 'snapshot', 'stream', 'lake', 'execution'] as const;
+const MARKET_FACETS = ['catalog', 'history', 'snapshot', 'stream', 'quote', 'lake', 'execution'] as const;
 
 /**
  * 生成一个 manifest 的一致性检查。

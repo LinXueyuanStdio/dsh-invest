@@ -22,6 +22,7 @@ import type {
   LakeFacet,
   MarketKey,
   Resolution,
+  QuoteFacet,
   SnapshotFacet,
   SnapshotTicker,
   StreamFacet,
@@ -270,6 +271,36 @@ async function snapshotOfVenue(venue: Venue, port: EgressPort): Promise<readonly
   return tickers.parse(response.body);
 }
 
+/** 把 venue 级快照显式适配成批量报价面（不做隐式 fallback）。 */
+function quoteOf(snapshot: SnapshotFacet): QuoteFacet {
+  return {
+    caps: { markets: snapshot.caps.markets ?? READABLE_MARKETS },
+    async quote(ids, port) {
+      const page = await snapshot.read(port);
+      const byTicker = new Map(page.tickers.map((ticker) => [ticker.ticker, ticker]));
+      const rows = [];
+      const missing: string[] = [];
+      for (const id of ids) {
+        const at = id.indexOf(':');
+        const ticker = at < 0 ? id : id.slice(at + 1);
+        const quote = byTicker.get(ticker);
+        if (quote === undefined) {
+          missing.push(id);
+          continue;
+        }
+        rows.push({
+          instrumentId: id,
+          price: quote.price,
+          ...(quote.changePct === undefined ? {} : { pct: quote.changePct }),
+          ...(quote.quoteVolume === undefined ? {} : { amount: quote.quoteVolume }),
+          timestamp: page.asOf,
+        });
+      }
+      return { rows, asOf: page.asOf, ...(missing.length === 0 ? {} : { missing }) };
+    },
+  };
+}
+
 /** 合并快照：现货原样，USDⓈ-M 行加市场键前缀（两个市场才都落得进唯一市场判定）。 */
 function mergedSnapshot(): SnapshotFacet {
   return {
@@ -482,6 +513,7 @@ function mainManifest(execution: ExecutionFacet | undefined, privateStream?: Str
       catalog: catalogOf(venueOfMarket, READABLE_MARKETS),
       history: mergedHistory(),
       snapshot: mergedSnapshot(),
+      quote: quoteOf(mergedSnapshot()),
       detail: detailOf(SOURCE_IDS.main),
       stream: mergedStream(privateStream),
       lake: mergedLake(),
@@ -509,6 +541,7 @@ function testnetManifest(): VenueManifest {
       catalog: catalogOf(() => TESTNET_VENUE, [SPOT_MARKET]),
       history: venueHistory(TESTNET_VENUE),
       snapshot: venueSnapshot(TESTNET_VENUE),
+      quote: quoteOf(venueSnapshot(TESTNET_VENUE)),
       detail: detailOf(SOURCE_IDS.testnet),
       stream: testnetStream(),
     },

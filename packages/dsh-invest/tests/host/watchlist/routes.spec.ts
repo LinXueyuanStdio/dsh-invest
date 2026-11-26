@@ -91,7 +91,6 @@ function service(overrides: Partial<WatchlistHostService> = {}): WatchlistHostSe
     move: async () => ({ ok: true, document }) as WatchlistCommit,
     commit: async () => ({ ok: true, document }) as WatchlistCommit,
     subscribe: () => () => undefined,
-    registerQuoteSource: () => () => undefined,
     getQuotes: async () => ({ ok: true, quotes: [] }) as WatchlistQuoteResult,
     ...overrides,
   };

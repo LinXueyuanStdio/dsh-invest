@@ -12,7 +12,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createWatchlistService, watchlistScopeKey } from '../../../src/host/watchlist/service.ts';
 import { createWatchlistStore } from '../../../src/host/watchlist/store.ts';
 import { createEmptyWatchlist } from '../../../src/host/watchlist/shape.ts';
-import type { WatchlistQuoteSource } from '../../../src/shared/watchlist.ts';
 
 let root: string;
 
@@ -25,7 +24,7 @@ afterEach(async () => {
 });
 
 /** 一个按 scope 分文件的服务;id 可预测。 */
-function makeService() {
+function makeService(quoteReader?: Parameters<typeof createWatchlistService>[0]['quoteReader']) {
   const stores = new Map<string, ReturnType<typeof createWatchlistStore>>();
   let sequence = 0;
   const service = createWatchlistService({
@@ -35,6 +34,7 @@ function makeService() {
       return `m-${sequence}`;
     },
     warn: () => { /* 用例里断言的是结论,不是日志 */ },
+    ...(quoteReader === undefined ? {} : { quoteReader }),
     storeFor: (scope) => {
       const key = watchlistScopeKey(scope);
       let store = stores.get(key);
@@ -416,13 +416,12 @@ describe('作用域键与能力', () => {
   });
 });
 
-describe('quote source', () => {
-  /** 一个最小 source。 */
-  function source(id: string, quote: WatchlistQuoteSource['quote']): WatchlistQuoteSource {
-    return { id, quote };
-  }
+describe('quote reader', () => {
+  const QUOTE = (id: string, price: number) => ({
+    instrumentId: id, price, prevClose: 1, pct: 0, chg: 0, providerId: 'test', asOf: 1, fetchedAt: 1, stale: false,
+  } as never);
 
-  it('没有 source → quote-source-missing;空 ids → 空数组', async () => {
+  it('没有 quoteReader → quote-source-missing;空 ids → 空数组', async () => {
     const { service } = makeService();
     expect(await service.getQuotes(global, [])).toEqual({ ok: true, quotes: [] });
     expect(await service.getQuotes(global, ['cn:1' as never]))
@@ -430,84 +429,33 @@ describe('quote source', () => {
   });
 
   it('一次查太多 → quote-failed', async () => {
-    const { service } = makeService();
+    const { service } = makeService(async () => ({ ok: true, quotes: [] }));
     const ids = Array.from({ length: 501 }, (_, index) => `cn:${index}` as never);
     expect(await service.getQuotes(global, ids)).toMatchObject({ ok: false, code: 'quote-failed' });
   });
 
-  it('注册/注销 source,过滤未知与重复,后注册的优先', async () => {
-    const { service } = makeService();
-    const disposeOld = service.registerQuoteSource(source('test:old', async () => [
-      { instrumentId: 'cn:1' as never, price: 1, prevClose: 1, pct: 0, chg: 0, providerId: 'test:old', asOf: 1, fetchedAt: 1, stale: false },
-    ]));
-    const disposeNew = service.registerQuoteSource(source('test:new', async (query) => [
-      { instrumentId: 'cn:1' as never, price: 2, prevClose: 1, pct: 100, chg: 1, providerId: 'test:new', asOf: 2, fetchedAt: 2, stale: false },
-      { instrumentId: 'cn:1' as never, price: 3, prevClose: 1, pct: 200, chg: 2, providerId: 'test:new', asOf: 3, fetchedAt: 3, stale: false },
-      { instrumentId: 'cn:9' as never, price: 9, prevClose: 1, pct: 0, chg: 0, providerId: 'test:new', asOf: 1, fetchedAt: 1, stale: false },
-      null as never,
-      { instrumentId: 'cn:2' as never, price: Number.NaN, prevClose: 1, pct: 0, chg: 0, providerId: 'test:new', asOf: 1, fetchedAt: 1, stale: false },
-      { instrumentId: 'cn:3' as never, price: 3, prevClose: 1, pct: 0, chg: 0, providerId: 'test:new', asOf: 1, fetchedAt: 1, stale: false },
-    ]));
+  it('把 scope/ids 交给 reader，过滤未知、重复与坏价格', async () => {
+    const seen: string[][] = [];
+    const { service } = makeService(async (scope, ids) => {
+      expect(scope).toEqual(global);
+      seen.push([...ids]);
+      return {
+        ok: true,
+        quotes: [
+          QUOTE('cn:1', 2), QUOTE('cn:1', 3), QUOTE('cn:9', 9), QUOTE('cn:2', Number.NaN), null as never,
+        ],
+      };
+    });
     const result = await service.getQuotes(global, ['cn:1' as never, 'cn:2' as never]);
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.quotes).toHaveLength(1);
-      expect(result.quotes[0]).toMatchObject({ instrumentId: 'cn:1', price: 3 });
-    }
-    disposeNew();
-    const old = await service.getQuotes(global, ['cn:1' as never]);
-    if (old.ok) expect(old.quotes[0]?.providerId).toBe('test:old');
-    disposeOld();
-    disposeOld();
-    expect(await service.getQuotes(global, ['cn:1' as never])).toMatchObject({ ok: false, code: 'quote-source-missing' });
+    expect(seen).toEqual([['cn:1', 'cn:2']]);
+    expect(result.ok && result.quotes).toHaveLength(1);
+    expect(result.ok && result.quotes[0]?.price).toBe(3);
   });
 
-  it('source id 必须带命名空间、quote 必需、同 id 拒绝', () => {
-    const { service } = makeService();
-    expect(() => service.registerQuoteSource(source('nope', async () => []))).toThrow('没有命名空间');
-    expect(() => service.registerQuoteSource({ id: 'test:x', quote: undefined as never })).toThrow('缺少 quote');
-    service.registerQuoteSource(source('test:x', async () => []));
-    expect(() => service.registerQuoteSource(source('test:x', async () => []))).toThrow('已经注册过了');
-  });
-
-  it('source 抛错 / 返回非数组 → quote-failed', async () => {
-    const { service } = makeService();
-    const off = service.registerQuoteSource(source('test:boom', async () => { throw new Error('上游挂了'); }));
-    const failed = await service.getQuotes(global, ['cn:1' as never]);
-    expect(failed).toMatchObject({ ok: false, code: 'quote-failed' });
-    if (!failed.ok) expect(failed.message).toContain('上游挂了');
-    off();
-    service.registerQuoteSource(source('test:bad', async () => null as never));
-    expect(await service.getQuotes(global, ['cn:1' as never])).toMatchObject({ ok: false, code: 'quote-failed' });
-  });
-
-  it('读文档失败时仍然能把行情问出来(items/labels 只是补充)', async () => {
-    const service = createWatchlistService({
-      storeFor: () => ({
-        load: async () => { throw new Error('文件炸了'); },
-        commit: async () => { throw new Error('不该走到'); },
-      }),
-    });
-    service.registerQuoteSource(source('test:x', async (query) => query.instrumentIds.map((id) => ({
-      instrumentId: id, price: 1, prevClose: 1, pct: 0, chg: 0, providerId: 'test:x', asOf: 1, fetchedAt: 1, stale: false,
-    }))));
+  it('reader 失败 → quote-failed', async () => {
+    const { service } = makeService(async () => { throw new Error('上游挂了'); });
     const result = await service.getQuotes(global, ['cn:1' as never]);
-    expect(result.ok).toBe(true);
-  });
-
-  it('把 items/labels 交给 source 补显示名', async () => {
-    const { service } = makeService();
-    const base = await seed(service, {
-      labels: { 'cn:1': { code: '000001', name: '平安银行', updatedAt: 1 } },
-    });
-    let seenItems = 0;
-    service.registerQuoteSource(source('test:x', async (query) => {
-      seenItems = query.items?.length ?? 0;
-      expect(query.labels?.['cn:1']?.name).toBe('平安银行');
-      return [];
-    }));
-    await service.getQuotes(global, ['cn:1' as never]);
-    expect(seenItems).toBe(0);
-    expect(base).toBeGreaterThanOrEqual(0);
+    expect(result).toMatchObject({ ok: false, code: 'quote-failed' });
+    if (!result.ok) expect(result.message).toContain('上游挂了');
   });
 });
