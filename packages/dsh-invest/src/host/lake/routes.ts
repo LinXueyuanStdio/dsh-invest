@@ -126,6 +126,8 @@ export interface LakeRouteDeps {
   warn(message: string): void;
   /** `venue:marketType` → 市场；未注册返回 `undefined`（投影据此说 venue-unavailable）。 */
   market(venue: string, marketType: string): Market | undefined;
+  /** `venue:marketType` → 本地模拟执行器 id；执行器 id 的市场段可能不按市场键拼。 */
+  paperExecutorOf?(venue: string, marketType: string): string | undefined;
   /**
    * 服务端解析 `selector.all` / `rank`（`list` 由路由直接取清单）。
    *
@@ -1961,7 +1963,7 @@ export async function handleLakeRoute(
       }
     }
     const implementations = new Map(deps.registry.list().map((driver) => [driver.id, driver.implementation] as const));
-    const installations = listInstallations(deps, file, settled, now, (venue) => implementations.get(venue));
+    const installations = listInstallations(deps, file, settled, now, (venue) => implementations.get(venue), deps.paperExecutorOf);
     deps.cache.setMeta('installations:v1', JSON.stringify({ at: now, rows: installations }));
     sendJson(res, 200, { ...envelopeOf(deps, file.revision), installations });
     return true;

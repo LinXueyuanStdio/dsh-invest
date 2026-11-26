@@ -7,7 +7,7 @@
  *
  * 四条边界（前三条照抄旧实现的口径，第四条是因为 E2E 踩到过）：
  *
- * 1. **按 `venue:marketType` 逐市场刷**：同一家交易所的 usdm 与 spot 是两个驱动、两份
+ * 1. **按 `venue:marketType` 逐市场刷**：同一家交易所的 linear-usdt 与 spot 是两个驱动、两份
  *    配额，不能按 `driver.id` 去重。
  * 2. **索引按 instrumentId 合并**：两个市场各自刷一次，后刷的不能把先刷的整个覆盖掉。
  *    所以索引只在**所有市场都问完之后**写一次；并发写会互相丢更新。
@@ -135,7 +135,7 @@ export function createInstrumentRefresher(options: InstrumentRefresherOptions): 
     // 一个市场都没问成时不算刷新成功：下一次调用立刻重试，而不是等满 6 小时。
     if (markets === 0) return { markets, instruments: 0 };
     /*
-     * 名录只写一次：表的主键是 (venue, marketType, symbol)，upsert 天然让 spot/usdm
+     * 名录只写一次：表的主键是 (venue, marketType, symbol)，upsert 天然让 spot/linear-usdt
      * 各占各的行 —— 不需要先读全表再合并（那样每次刷新都要把二十万行读出来）。
      */
     const cache = options.cache?.();

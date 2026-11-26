@@ -7,7 +7,7 @@ const T0 = Date.UTC(2025, 0, 1, 0, 0, 0);
 const EIGHT_HOURS = 8 * 3_600_000;
 const NOW = T0 + 30 * 24 * 3_600_000;
 
-const key = { venue: 'binance', marketType: 'usdm', symbol: 'BTCUSDT' };
+const key = { venue: 'binance', marketType: 'linear-usdt', symbol: 'BTCUSDT' };
 
 const requestOf = (limit: number) => ({ key, from: 0, to: NOW, limit });
 
@@ -23,7 +23,7 @@ describe('binance usdm funding 驱动', () => {
     const page = await source.fetchFunding(requestOf(1000));
 
     expect(source.id).toBe('binance');
-    expect(source.marketTypes).toEqual(['usdm']);
+    expect(source.marketTypes).toEqual(['linear-usdt']);
     expect(page.records).toEqual([
       { eventTime: T0, fundingRate: 0.0001 },
       { eventTime: T0 + EIGHT_HOURS, fundingRate: -0.00025, markPrice: 100.5 },

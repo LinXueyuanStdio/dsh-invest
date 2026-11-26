@@ -17,7 +17,7 @@ const t: Translate = (key, params) => interpolate(DICT_ZH[key as keyof typeof DI
 
 function row(overrides: Partial<InstallationView>): InstallationView {
   return {
-    id: 'binance:usdm', venue: 'binance', marketType: 'usdm', state: 'installed', coveragePct: 100,
+    id: 'binance:usdm', venue: 'binance', marketType: 'linear-usdt', state: 'installed', coveragePct: 100,
     symbolsTotal: 287, symbolsDone: 287, seriesTotal: 6, seriesDone: 6, bytes: 42_600_000_000,
     intentCount: 1, paperExecutorId: 'paper:binance:usdm', updatedAt: 1, ...overrides,
   };
@@ -137,7 +137,7 @@ describe('SimulatorPage', () => {
   it('lists never-downloaded executors and filters them', async () => {
     const executors: readonly ExecutorInfo[] = [
       // 已有安装行：不应重复。
-      { id: 'paper:binance:usdm', modes: ['paper'], venue: 'binance', marketType: 'usdm' },
+      { id: 'paper:binance:usdm', modes: ['paper'], venue: 'binance', marketType: 'linear-usdt' },
       // 从没下过数据：补成 state=new 空行。
       { id: 'paper:binance:coinm', modes: ['paper'], venue: 'binance', marketType: 'coinm' },
     ] as readonly ExecutorInfo[];

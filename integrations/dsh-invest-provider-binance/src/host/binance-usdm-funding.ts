@@ -12,6 +12,7 @@
 
 import type { FetchJson, VenueErrorKind } from 'dsh-invest';
 import { assertHttpOk, classifyBinanceError } from './binance-usdm.ts';
+import { LINEAR_MARKET } from '../shared/market.ts';
 
 const BASE = 'https://fapi.binance.com';
 /** fapi `/fapi/v1/fundingRate` 的硬上限。 */
@@ -112,7 +113,7 @@ export function createBinanceUsdmFunding(
 ): FundingSourceLike {
   return {
     id: 'binance',
-    marketTypes: ['usdm'],
+    marketTypes: [LINEAR_MARKET],
     async fetchFunding(request: FundingRequestLike): Promise<FundingPageLike> {
       const capped = Math.max(1, Math.min(MAX_LIMIT, Math.floor(request.limit)));
       const response = await http(fundingUrl(request.key.symbol, request.from, request.to, request.limit));

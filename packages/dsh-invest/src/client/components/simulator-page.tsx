@@ -79,8 +79,8 @@ function statusOf(t: Translate, row: InstallationView): {
 function marketTypeLabel(t: Translate, marketType: string): string {
   switch (marketType) {
     case 'spot': return t('simulator.marketType.spot');
-    case 'usdm': return t('simulator.marketType.usdm');
-    case 'coinm': return t('simulator.marketType.coinm');
+    case 'linear-usdt': return t('simulator.marketType.linear');
+    case 'inverse-btc': return t('simulator.marketType.inverse');
     case 'perp': return t('simulator.marketType.perp');
     case 'future': return t('simulator.marketType.future');
     case 'option': return t('simulator.marketType.option');

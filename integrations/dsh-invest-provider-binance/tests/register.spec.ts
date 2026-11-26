@@ -140,7 +140,7 @@ describe('apply', () => {
     expect(lake.caps.backfillOnlyMarkets).toBeUndefined();
     const created = lake.create({ fetchJson: async () => ({ status: 200, body: { symbols: [] } }) });
     const drivers = Array.isArray(created) ? created : [created];
-    expect(drivers.map((driver) => driver.marketTypes)).toEqual([['spot'], ['usdm'], ['coinm']]);
+    expect(drivers.map((driver) => driver.marketTypes)).toEqual([['spot'], ['linear-usdt'], ['inverse-btc']]);
     expect(drivers.every((driver) => driver.id === 'binance')).toBe(true);
   });
 

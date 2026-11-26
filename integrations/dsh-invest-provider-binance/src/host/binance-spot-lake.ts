@@ -1,7 +1,7 @@
 /**
  * Binance 现货行情湖驱动。
  *
- * 与 usdm 驱动平行的第二个 `(venue, marketType)` 所有者：现货没有资金费、没有
+ * 与永续驱动平行的第二个 `(venue, marketType)` 所有者：现货没有资金费、没有
  * `contractType`，所以它只有 `bars`，且 exchangeInfo 的判据不同（现货不用
  * `PERPETUAL` 筛）。
  *
@@ -45,7 +45,7 @@ function filterOf(entry: Record<string, unknown>, ...types: readonly string[]): 
  * 现货 `exchangeInfo.symbols[]` 的一条 → `InstrumentFile`。
  *
  * 不按 `status` 筛：名录要留下已下架/暂停的标的，`status` 本身就是给湖判断有效期
- * 的字段（usdm 驱动同样只丢掉非对象和缺 symbol 的行）。`NOTIONAL` 是新 filter 名，
+ * 的字段（永续驱动同样只丢掉非对象和缺 symbol 的行）。`NOTIONAL` 是新 filter 名，
  * 老接口叫 `MIN_NOTIONAL`，两个都认。
  */
 export function fromSpotExchangeInfo(item: unknown): InstrumentFile | undefined {

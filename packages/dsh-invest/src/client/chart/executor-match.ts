@@ -61,7 +61,8 @@ export function marketHintOfSymbol(symbol: string): 'spot' | 'perp' {
 }
 
 function marketOf(executor: ExecutorInfo): 'spot' | 'perp' {
-  if (executor.market === 'perp' || executor.kind === 'perp' || executor.marketType === 'usdm' || executor.marketType === 'coinm') return 'perp';
+  if (executor.market === 'perp' || executor.kind === 'perp') return 'perp';
+  if (executor.marketType !== undefined && marketOfKey(executor.marketType)?.family === 'perp') return 'perp';
   return 'spot';
 }
 

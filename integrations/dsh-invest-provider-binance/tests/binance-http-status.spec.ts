@@ -7,13 +7,13 @@ import { fakeHttp } from './helpers.ts';
 
 const T0 = Date.UTC(2026, 0, 1, 0, 0, 0);
 
-const barRequest = (marketType: 'usdm' | 'spot'): BarRequest => ({
+const barRequest = (marketType: 'linear-usdt' | 'spot'): BarRequest => ({
   venue: 'binance', marketType, symbol: 'BTCUSDT', kind: 'trade', tf: '5m',
   from: 0, to: T0, limit: 10,
 });
 
 const fundingRequest = {
-  key: { venue: 'binance', marketType: 'usdm', symbol: 'BTCUSDT' },
+  key: { venue: 'binance', marketType: 'linear-usdt', symbol: 'BTCUSDT' },
   from: 0,
   to: T0,
   limit: 1000,
@@ -40,7 +40,7 @@ describe('binance 驱动的 HTTP 状态', () => {
   it('usdm klines 429: fetchBars reject,status 归 rate-limit', async () => {
     const http = fakeHttp({ '/fapi/v1/klines': [] }, { '/fapi/v1/klines': 429 });
     const driver = createBinanceUsdmDriver(http, () => T0);
-    const error = await settled(driver.fetchBars(barRequest('usdm')));
+    const error = await settled(driver.fetchBars(barRequest('linear-usdt')));
     expect(statusOf(error)).toBe(429);
     expect(driver.classifyError(error)).toEqual({ kind: 'rate-limit', retryAfterMs: 60_000 });
   });

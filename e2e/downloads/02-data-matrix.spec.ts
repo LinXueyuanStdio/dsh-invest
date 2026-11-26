@@ -8,7 +8,7 @@
  *
  * 默认只跑两个代表市场（CI 友好）；`DSH_E2E_DOWNLOAD_MARKETS` 用逗号分隔的
  * `venue:marketType` 覆盖，例如：
- *   DSH_E2E_DOWNLOAD_MARKETS=binance:spot,binance:coinm,tencent:stock,sse:etf,ccxt.okx:spot
+ *   DSH_E2E_DOWNLOAD_MARKETS=binance:spot,binance:inverse-btc,tencent:stock,sse:etf,ccxt.okx:spot
  *
  * @module e2e/downloads/02-data-matrix
  */
@@ -53,8 +53,8 @@ interface MarketConfig {
 
 const ALL_MARKETS: readonly MarketConfig[] = [
   { installation: 'binance:spot', allFrom: '2018-01-01', symbols: ['BTCUSDT', 'ETHUSDT', 'BNBUSDT'], longRange: true, rank: 20 },
-  { installation: 'binance:coinm', allFrom: '2021-01-01', symbols: ['BTCUSD_PERP', 'ETHUSD_PERP'], longRange: true, rank: 20 },
-  { installation: 'binance:usdm', allFrom: '2021-01-01', symbols: ['BTCUSDT', 'ETHUSDT'], longRange: true, rank: 20 },
+  { installation: 'binance:inverse-btc', allFrom: '2021-01-01', symbols: ['BTCUSD_PERP', 'ETHUSD_PERP'], longRange: true, rank: 20 },
+  { installation: 'binance:linear-usdt', allFrom: '2021-01-01', symbols: ['BTCUSDT', 'ETHUSDT'], longRange: true, rank: 20 },
   { installation: 'tencent:stock', allFrom: '2024-01-01', symbols: ['000001', '000002', '600000'], longRange: true },
   { installation: 'sse:etf', allFrom: '2024-01-01', symbols: ['510300', '510500', '510050'], longRange: true },
   { installation: 'szse:etf', allFrom: '2024-01-01', symbols: ['159915', '159919'], longRange: true },

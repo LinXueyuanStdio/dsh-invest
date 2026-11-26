@@ -56,14 +56,14 @@ export interface VenueQuery {
  * 一个 venue 在行情湖里的身份。
  *
  * 为什么由 provider 声明而不是核心推导:湖的驱动键是交易所自己的一套
- * (`binance/usdm/5m`),行情面用的是另一套(`BINANCE:linear-usdt:BTCUSDT` + Vela 的 `'1'`);两边
- * 的符号写法也可能不同(ccxt 是 `BTC/USDT` 再编码,usdm 是 `BTCUSDT`)。这段知识
+ * (`binance/linear-usdt/5m`),行情面用的是另一套(`BINANCE:linear-usdt:BTCUSDT` + Vela 的 `'1'`);两边
+ * 的符号写法也可能不同(ccxt 是 `BTC/USDT` 再编码,linear-usdt 是 `BTCUSDT`)。这段知识
  * 属于交易所,核心只把它当三个函数用。
  */
 export interface VenueLakeMap {
   /** 湖里的 venue(驱动 id)。 */
   readonly venue: string;
-  /** 湖里的市场类型(`usdm` / `spot` / `perp` …)。 */
+  /** 湖里的市场类型(`linear-usdt` / `spot` / `perp` …)。 */
   readonly marketType: string;
   /** 行情面的 ticker → 湖里落盘的 symbol。 */
   readonly ticker: (ticker: string) => string;

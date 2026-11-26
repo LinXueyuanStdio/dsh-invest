@@ -47,6 +47,20 @@ describe('安装状态读模型', () => {
     expect(usdm.latestAt).toBe(NOW - HOUR);
   });
 
+  it('模拟执行器 id 由宿主解析，不用市场键硬拼', () => {
+    const cache = {
+      allSeries: () => [state('binance:linear-usdt:BTCUSDT:trade:1h', NOW - HOUR)],
+      instrumentMarkets: () => [{ venue: 'binance', marketType: 'linear-usdt', count: 1 }],
+    } as never;
+    const deps = { cache, market: () => ({ kinds: ['trade'], timeframes: ['1h'] } as never) };
+    const intents = { version: 1 as const, revision: 1, intents: [intent('i1', 'binance', 'linear-usdt')] };
+    const resolved = listInstallations(deps, intents, new Set(), NOW, undefined,
+      (venue, marketType) => venue === 'binance' && marketType === 'linear-usdt' ? 'paper:binance:usdm' : undefined);
+    expect(resolved[0]?.paperExecutorId).toBe('paper:binance:usdm');
+    // 宿主没解析到（执行器没注册）：退回按市场键拼，调用方只能当提示用。
+    expect(listInstallations(deps, intents, new Set(), NOW)[0]?.paperExecutorId).toBe('paper:binance:linear-usdt');
+  });
+
   it('有结算且覆盖 >=95% 才是 installed，否则 incomplete', () => {
     const cache = { allSeries: () => [1, 2, 3, 4].map((n) => state(`okx:spot:S${n}:trade:1h`, NOW - HOUR)), instrumentMarkets: () => [{ venue: 'okx', marketType: 'spot', count: 4 }] } as never;
     const intents = { version: 1 as const, revision: 1, intents: [intent('i1', 'okx', 'spot')] };

@@ -25,7 +25,7 @@ describe('Binance venue 元数据', () => {
     // 上游不同,但合并后是同一个 venue;区别只在端点与 marketType。
     expect(BINANCE_FUTURES.id).toBe('binance');
     expect(BINANCE_FUTURES.provider).toBe('binance');
-    expect(BINANCE_FUTURES.lake?.marketType).toBe('usdm');
+    expect(BINANCE_FUTURES.lake?.marketType).toBe('linear-usdt');
     expect(binanceTestnetVenue('https://testnet.binance.vision').id).toBe('binance-testnet');
   });
 

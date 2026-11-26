@@ -8,7 +8,7 @@ import type { Timeframe } from 'dsh-invest';
 
 const T0 = Date.UTC(2026, 9, 26, 0, 0, 0);
 const request: BarRequest = {
-  venue: 'binance', marketType: 'usdm', symbol: 'BTCUSDT', kind: 'trade', tf: '5m',
+  venue: 'binance', marketType: 'linear-usdt', symbol: 'BTCUSDT', kind: 'trade', tf: '5m',
   from: T0, to: T0 + 3_600_000, limit: 2000,
 };
 
@@ -87,7 +87,7 @@ describe('coinm 湖驱动', () => {
     '11655.39461613', 220_766, '3486547', '5549.68363826', '0',
   ];
   const coinmRequest: BarRequest = {
-    venue: 'binance', marketType: 'coinm', symbol: 'BTCUSD_PERP', kind: 'trade', tf: '1d',
+    venue: 'binance', marketType: 'inverse-btc', symbol: 'BTCUSD_PERP', kind: 'trade', tf: '1d',
     from: T0, to: T0 + 86_400_000 * 2, limit: 2,
   };
 
@@ -122,8 +122,8 @@ describe('coinm 湖驱动', () => {
   });
 
   it('toBar 的列含义按市场切换', () => {
-    expect(toBar(coinmRow(T0, 1), 'coinm')).toMatchObject({ volume: 11655.39461613 });
-    expect(toBar(coinmRow(T0, 1), 'coinm')!.amount).toBeUndefined();
-    expect(toBar(row(T0, 1), 'usdm')).toMatchObject({ volume: 10, amount: 20 });
+    expect(toBar(coinmRow(T0, 1), 'inverse-btc')).toMatchObject({ volume: 11655.39461613 });
+    expect(toBar(coinmRow(T0, 1), 'inverse-btc')!.amount).toBeUndefined();
+    expect(toBar(row(T0, 1), 'linear-usdt')).toMatchObject({ volume: 10, amount: 20 });
   });
 });

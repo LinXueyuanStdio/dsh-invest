@@ -254,7 +254,7 @@ describe('binanceManifests', () => {
     const lake = main.facets.lake!;
     expect(lake.caps.backfillOnlyMarkets).toBeUndefined();
     expect(Object.keys(lake.maps ?? {})).toEqual(['spot', 'linear-usdt', 'inverse-btc']);
-    expect(lake.maps!['inverse-btc' as keyof typeof lake.maps]).toMatchObject({ venue: 'binance', marketType: 'coinm' });
+    expect(lake.maps!['inverse-btc' as keyof typeof lake.maps]).toMatchObject({ venue: 'binance', marketType: 'inverse-btc' });
   });
 
   it('snapshot 合并现货与 USDⓈ-M 两份 ticker，永续行加市场键前缀', async () => {
@@ -367,8 +367,8 @@ describe('binanceManifests', () => {
     const maps = lake.maps!;
     expect(Object.keys(maps)).toEqual(['spot', 'linear-usdt', 'inverse-btc']);
     expect(maps['spot']).toMatchObject({ venue: 'binance', marketType: 'spot' });
-    expect(maps['linear-usdt']).toMatchObject({ venue: 'binance', marketType: 'usdm' });
-    expect(maps['inverse-btc']).toMatchObject({ venue: 'binance', marketType: 'coinm' });
+    expect(maps['linear-usdt']).toMatchObject({ venue: 'binance', marketType: 'linear-usdt' });
+    expect(maps['inverse-btc']).toMatchObject({ venue: 'binance', marketType: 'inverse-btc' });
     expect(maps['spot']!.ticker!('btcusdt')).toBe('BTCUSDT');
     expect(maps['linear-usdt']!.ticker!('linear-usdt:BTCUSDT')).toBe('BTCUSDT');
     expect(maps['linear-usdt']!.ticker!('linear-usdt:ETHUSDT')).toBe('ETHUSDT');
@@ -376,7 +376,7 @@ describe('binanceManifests', () => {
 
     const created = lake.create({ fetchJson: async () => ({ status: 200, body: { symbols: [] } }) });
     const drivers = Array.isArray(created) ? created : [created];
-    expect(drivers.map((driver) => driver.marketTypes)).toEqual([['spot'], ['usdm'], ['coinm']]);
+    expect(drivers.map((driver) => driver.marketTypes)).toEqual([['spot'], ['linear-usdt'], ['inverse-btc']]);
     expect(drivers.every((driver) => driver.id === 'binance')).toBe(true);
     expect(drivers[1]!.funding).toBeDefined();
     expect(drivers[2]!.funding).toBeUndefined();
