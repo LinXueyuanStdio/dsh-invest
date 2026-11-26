@@ -875,6 +875,7 @@ export const MARKET_CSS = `
   gap: 4px;
 }
 
+/* 报价格三行逐行居中：网格里并排比较时，各格的视觉重心才落在同一条竖线上。 */
 .dsh-invest-market-global-item,
 .dsh-invest-market-quote-item {
   display: flex;
@@ -887,7 +888,7 @@ export const MARKET_CSS = `
   background: transparent;
   color: inherit;
   font: inherit;
-  text-align: left;
+  text-align: center;
 }
 
 .dsh-invest-market-global-item.is-clickable,
@@ -918,6 +919,7 @@ export const MARKET_CSS = `
 .dsh-invest-market-quote-meta {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
   min-width: 0;
 }
@@ -963,23 +965,25 @@ export const MARKET_CSS = `
   background: var(--market-card);
   color: inherit;
   font: inherit;
-  text-align: left;
+  text-align: center;
 }
 
 .dsh-invest-market-index.is-clickable {
   cursor: pointer;
 }
 
+/* 名字与涨跌药丸合成一个居中的整体；名字仍是可截断的那一个。 */
 .dsh-invest-market-index-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   gap: 6px;
   min-width: 0;
 }
 
 .dsh-invest-market-index-name {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
+  max-width: 100%;
   min-width: 0;
   color: var(--market-text-soft);
   font-size: 11px;
@@ -1915,10 +1919,12 @@ export const MARKET_CSS = `
 .dsh-invest-market-stat {
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 2px;
   padding: 8px 10px;
   border-radius: 8px;
   background: var(--market-card);
+  text-align: center;
 }
 
 .dsh-invest-market-stat-label {

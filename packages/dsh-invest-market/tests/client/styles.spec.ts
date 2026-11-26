@@ -97,6 +97,14 @@ describe('样式表', () => {
     expect(coarse).toContain('min-height: 44px');
   });
 
+  it('网格格子的内容水平居中：报价格、A 股指数卡、加密总览', () => {
+    expect(MARKET_CSS).toMatch(/\.dsh-invest-market-quote-item\s*\{[^}]*text-align:\s*center/);
+    expect(MARKET_CSS).toMatch(/\.dsh-invest-market-quote-meta\s*\{[^}]*justify-content:\s*center/);
+    expect(MARKET_CSS).toMatch(/\.dsh-invest-market-index\s*\{[^}]*text-align:\s*center/);
+    expect(MARKET_CSS).toMatch(/\.dsh-invest-market-index-head\s*\{[^}]*justify-content:\s*center/);
+    expect(MARKET_CSS).toMatch(/\.dsh-invest-market-stat\s*\{[^}]*text-align:\s*center/);
+  });
+
   it('涨跌按 up/down 两档上色', () => {
     expect(MARKET_CSS).toContain('.dsh-invest-market-root .is-up');
     expect(MARKET_CSS).toMatch(/\.dsh-invest-market-root \.is-up[^{]*\{[^}]*color:\s*var\(--market-up\)/);
