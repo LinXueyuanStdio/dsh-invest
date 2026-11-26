@@ -6,7 +6,7 @@ function Probe({ loadBook, subscribeBook }: {
   loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
   subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
 }) {
-  const levels = useOrderBook({ venue: 'binance', instrument: 'BTCUSDT', ...(loadBook === undefined ? {} : { loadBook }), ...(subscribeBook === undefined ? {} : { subscribeBook }) });
+  const levels = useOrderBook({ venue: 'binance', instrument: 'BTCUSDT', market: 'linear-usdt', ...(loadBook === undefined ? {} : { loadBook }), ...(subscribeBook === undefined ? {} : { subscribeBook }) });
   return <div data-probe>{levels.map((level) => level.price).join(',')}</div>;
 }
 
@@ -47,7 +47,7 @@ function FeedProbe({ loadBook, subscribeBook }: {
   loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
   subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
 }) {
-  const book = useOrderBookFeed({ venue: 'binance', instrument: 'BTCUSDT', ...(loadBook === undefined ? {} : { loadBook }), ...(subscribeBook === undefined ? {} : { subscribeBook }) });
+  const book = useOrderBookFeed({ venue: 'binance', instrument: 'BTCUSDT', market: 'linear-usdt', ...(loadBook === undefined ? {} : { loadBook }), ...(subscribeBook === undefined ? {} : { subscribeBook }) });
   return <div data-probe data-loading={book.loading ? 'yes' : 'no'}>{book.levels.map((level) => level.price).join(',')}</div>;
 }
 

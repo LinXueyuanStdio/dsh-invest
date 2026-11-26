@@ -67,7 +67,7 @@ function LongbridgeTicket(props: TicketUiProps): ReactElement {
   const book = useOrderBookFeed({
     venue: props.action.pluginId,
     instrument,
-    market: props.executor.marketType ?? props.executor.kind,
+    market: props.executor.marketType,
     ...(props.book === undefined ? {} : { book: props.book }),
     ...(props.loadBook === undefined ? {} : { loadBook: props.loadBook }),
     ...(props.subscribeBook === undefined ? {} : { subscribeBook: props.subscribeBook }),

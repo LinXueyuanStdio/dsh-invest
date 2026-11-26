@@ -11,7 +11,7 @@ import type { OrderBookLevel } from './types.ts';
 export interface OrderBookFeedOptions {
   readonly venue: string;
   readonly instrument: string;
-  /** 市场身份：`executor.marketType`，老会话退回 `executor.kind`。 */
+  /** 市场身份：`executor.marketType`。缺席（执行器已不在注册表）就不订盘口。 */
   readonly market?: string;
   readonly book?: readonly OrderBookLevel[];
   readonly loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
@@ -27,7 +27,7 @@ export interface OrderBookFeedState {
 
 export function useOrderBookFeed(options: OrderBookFeedOptions): OrderBookFeedState {
   const { venue, instrument } = options;
-  const market = options.market ?? '';
+  const market = options.market;
   const [levels, setLevels] = useState<readonly OrderBookLevel[]>(() => options.book ?? []);
   const [loading, setLoading] = useState<boolean>(() => (options.book?.length ?? 0) === 0);
   const loadBookRef = useRef(options.loadBook);
@@ -40,8 +40,8 @@ export function useOrderBookFeed(options: OrderBookFeedOptions): OrderBookFeedSt
     liveBook.current = false;
     const seeded = options.book !== undefined && options.book.length > 0 ? options.book : undefined;
     setLevels(seeded ?? []);
-    setLoading(seeded === undefined && instrument !== '');
-    if (instrument === '') return () => { alive = false; };
+    setLoading(seeded === undefined && instrument !== '' && market !== undefined && market !== '');
+    if (instrument === '' || market === undefined || market === '') return () => { alive = false; };
     const load = loadBookRef.current;
     const subscribe = subscribeBookRef.current;
     if (load !== undefined) {
@@ -62,7 +62,7 @@ export function useOrderBookFeed(options: OrderBookFeedOptions): OrderBookFeedSt
       alive = false;
       off?.();
     };
-  }, [venue, instrument]);
+  }, [venue, instrument, market]);
   return { levels, loading };
 }
 
