@@ -158,45 +158,9 @@ export async function openChart(page: Page, options: OpenChartOptions = {}): Pro
 }
 
 /**
- * 打开「设置 → 交易账户」并停在账户面板上。
- *
- * 设置对话框会先读设置草稿；草稿没到时只有「正在读取」，tab 还不存在。所以这里
- * 等的是 tab，而不是点完齿轮就断言面板。
+ * 打开「设置 → 交易账户」并停在交易所连接面板上。
  * @param page - Playwright 页面。
- * @returns 交易账户面板。
- */
-export async function openTradingAccounts(page: Page): Promise<Locator> {
-  const accounts = page.locator('.dsh-invest-trading-accounts');
-  if (await accounts.isVisible().catch(() => false)) return accounts;
-
-  await openChart(page);
-  /*
-   * 干净 DSH_HOME 里，第一次进入投资 tab 会弹「欢迎使用 DSH Invest」。它是宿主
-   * 模态，遮罩会吃掉紧接着的「设置」点击；单独跑这条故事时，前面没有别的故事
-   * 替我们关掉它。
-   */
-  await passModalGates(page);
-
-  const dialog = page.locator('.dsh-invest-dialog');
-  if (!(await dialog.isVisible().catch(() => false))) {
-    await page.locator('.dsh-invest-chart-settings').click({ timeout: 8000 });
-    await expect(dialog).toBeVisible({ timeout: 20_000 });
-  }
-
-  const tab = dialog.getByRole('tab', { name: /交易账户|Trading accounts/i }).first();
-  await expect(tab).toBeVisible({ timeout: 20_000 });
-  await tab.click();
-  await expect(accounts).toBeVisible({ timeout: 20_000 });
-
-  // 执行器列表是异步读的；等提供商卡出现，避免在列表到达前操作。
-  await expect(accounts.locator('section[data-testid^="provider-"]').first()).toBeVisible({ timeout: 20_000 });
-  return accounts;
-}
-
-/**
- * 打开「设置 → 交易所」。
- * @param page - Playwright 页面。
- * @returns 交易所面板。
+ * @returns 交易所连接面板。
  */
 export async function openExchangeTab(page: Page): Promise<Locator> {
   const panel = page.locator('.dsh-invest-exchange');
@@ -210,8 +174,8 @@ export async function openExchangeTab(page: Page): Promise<Locator> {
     await page.locator('.dsh-invest-chart-settings').click({ timeout: 8000 });
     await expect(dialog).toBeVisible({ timeout: 20_000 });
   }
-  // 交易所连接并进了「提供商配置」页；连接表单仍在同一页的下半部分。
-  const tab = dialog.getByRole('tab', { name: /提供商配置|Provider settings|Providers/i }).first();
+  // 交易所连接在「交易账户」页；行情 / 数据 Key 才在「提供商配置」。
+  const tab = dialog.getByRole('tab', { name: /交易账户|Trading accounts/i }).first();
   await expect(tab).toBeVisible({ timeout: 20_000 });
   await tab.click();
   await expect(panel).toBeVisible({ timeout: 20_000 });
@@ -313,7 +277,7 @@ export async function enterTrading(page: Page): Promise<Locator> {
 /** `openTrading` 的落点选项。 */
 export interface OpenTradingOptions {
   /**
-   * true 时先打开「设置 → 交易账户」并停在那里，返回账户面板；
+   * true 时先打开「设置 → 交易账户」并停在交易所连接面板上；
    * 默认直接进交易页，返回交易页根节点。
    */
   readonly accounts?: boolean;
@@ -329,7 +293,7 @@ export async function openTrading(page: Page, options: OpenTradingOptions = {}):
   await openChart(page);
   // 干净工作区首进投资 tab 会弹欢迎模态；它的遮罩会挡住导航组。
   await passModalGates(page);
-  return options.accounts === true ? openTradingAccounts(page) : enterTrading(page);
+  return options.accounts === true ? openExchangeTab(page) : enterTrading(page);
 }
 
 /** 创建一个 Strategy。 */

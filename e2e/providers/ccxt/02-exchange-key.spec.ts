@@ -6,10 +6,10 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { closeSettings, openExchangeTab, openTradingAccounts } from '../../trading/helpers.ts';
+import { closeSettings, openExchangeTab } from '../../trading/helpers.ts';
 
 test.describe('CCXT 交易所 Key', () => {
-  test('gate 探针成功并派生账户/数据源卡', async ({ page }, testInfo) => {
+  test('gate 探针成功并派生账户卡', async ({ page }, testInfo) => {
     test.setTimeout(120_000);
     const panel = await openExchangeTab(page);
     await expect(panel.getByTestId('exchange-id')).toBeVisible({ timeout: 20_000 });
@@ -33,19 +33,13 @@ test.describe('CCXT 交易所 Key', () => {
 
     const card = panel.locator('.dsh-invest-exchange-card').first();
     await expect(card).toBeVisible({ timeout: 20_000 });
-    await expect(card.locator('.dsh-invest-exchange-derived-group')).toHaveCount(2, { timeout: 20_000 });
+    await expect(card.locator('.dsh-invest-exchange-derived-group')).toHaveCount(1, { timeout: 20_000 });
     await card.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath('ccxt-gate-connected.png'), fullPage: true });
 
-    // 数据源页:两条派生源卡,标为只读。
-    const dialog = page.locator('.dsh-invest-dialog');
-    await dialog.getByRole('tab', { name: /金融数据|Data/i }).first().click();
-    await expect(dialog.locator('.dsh-invest-dialog-provider[data-managed="true"]')).toHaveCount(2, { timeout: 20_000 });
-    await page.screenshot({ path: testInfo.outputPath('ccxt-gate-sources.png'), fullPage: true });
-
-    // 交易账户页:两张「由交易所 Key 管理」的账户卡。
-    const accounts = await openTradingAccounts(page);
-    await expect(accounts.locator('.dsh-invest-account-managed')).toHaveCount(2, { timeout: 20_000 });
+    // 连接卡里是两张由 Key 探针派生的账户卡。
+    const accounts = card.locator('.dsh-invest-exchange-derived[data-kind="account"]');
+    await expect(accounts).toHaveCount(2, { timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath('ccxt-gate-accounts.png'), fullPage: true });
 
     await closeSettings(page);

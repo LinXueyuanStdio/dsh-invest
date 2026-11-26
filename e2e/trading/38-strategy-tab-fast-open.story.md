@@ -134,7 +134,7 @@ Owner: 待认领
 | `chart/order-panel.ts` | 按图表标的/账户匹配执行器 | 全量（需要完整匹配集；后续可传 `venue/marketType` 过滤） |
 | `chart/executor-ticket.tsx` | 同上 | 全量（同上） |
 | `components/session-launcher.tsx` | 回测/实时启动弹窗选 paper 执行器 | **分页**（`mode=paper`，20/页；聚焦预取页 + 「加载更多」） |
-| `components/trading-accounts.tsx` | 账户面板映射执行器 | 全量（要覆盖所有账户） |
+| `components/exchange-connections.tsx` | 交易所连接与派生账户 | 全量（连接与账户） |
 | `components/strategy-manage.tsx` | 旧平铺工作区建账户 | 全量 |
 | host 动作 `executor.list` | agent 发现执行器/凭据字段 | 全量（agent 需要完整清单） |
 

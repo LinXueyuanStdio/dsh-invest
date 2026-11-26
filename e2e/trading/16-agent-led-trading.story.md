@@ -23,7 +23,7 @@ US-2 替代的价值：证明「界面没被人碰过，交易也真的发生了
 | agent | `invest_action`（唯一交易工具，`{name, args}`）+ `ask_user_question`（宿主工具）+ 随插件注册的 `dsh-invest-trading` playbook（`skill.ts:15`） | 先 `list_actions` 发现能力，再按名字调用；问用户 |
 | 右侧栏 `invest` tab | 两个路径：`chart`（图表库 tabs）与 `strategy`（投资策略工作区） | 由宿主导航打开；它自己不做决策 |
 | 交易账户 / paper 执行器 | `.dsh/invest/accounts.json` | 账户建好后，`trade.place` 落到 paper 执行器（`runtime.ts:395` 的 `id: 'paper'`） |
-| 数据源 | `.dsh/invest/settings.json` 的「金融数据」+ 行情路由 | `source.list` / `source.configure` / `settings.get` / `settings.set`（`host/actions/settings.ts`） |
+| 数据源 | `.dsh/invest/settings.json` 的数据源与交易所连接 + 行情路由 | `source.list` / `source.configure` / `settings.get` / `settings.set`（`host/actions/settings.ts`） |
 | 订单门 | 硬前置 + 单选风控规则（`full-access` / `human-approval` / 插件规则）；`riskRuleConfig.limits` 由规则执行 | `trade.place` 是唯一入口；订单门只跑选中的那一条规则 |
 
 **动作面（2026-10-21，按域）**：

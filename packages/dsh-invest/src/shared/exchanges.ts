@@ -46,6 +46,13 @@ export interface ExchangeDescriptor {
   readonly executorIds: readonly string[];
   readonly credentialFields: readonly ExchangeCredentialField[];
   readonly capabilities: readonly ExchangeCapabilityDescriptor[];
+  /**
+   * 这条连接对应的**全局 provider 配置** id（按模式）。
+   *
+   * 只用于「连接成功后要不要把这把 Key 设为数据 Key」的提示；provider 没注册
+   * 全局卡片时缺省，提示就不出现。不是凭据解析路径 —— 执行器仍按自己的存储读。
+   */
+  readonly dataProviderIds?: Readonly<Partial<Record<'live' | 'testnet', string>>>;
 }
 
 /**

@@ -11,7 +11,7 @@
 import { expect, test } from '@playwright/test';
 import {
   attachStrategy, closeSettings, createExecutorSession, createStrategy, enterTrading,
-  openExchangeTab, openManualOrder, openTradingAccounts, selectRun, startExecutorSession,
+  openExchangeTab, openManualOrder, selectRun, startExecutorSession,
 } from '../../trading/helpers.ts';
 
 test.describe('CCXT 账户下单', () => {
@@ -31,7 +31,7 @@ test.describe('CCXT 账户下单', () => {
     await panel.getByTestId('exchange-probe').click();
     await expect(panel.locator('.dsh-invest-exchange-probe')).toHaveAttribute('data-kind', 'done', { timeout: 30_000 });
 
-    await openTradingAccounts(page);
+    await openExchangeTab(page);
     // 故事共享工作区:只认**这一次**连接派生出的两张卡,不数历史连接。
     const connections = await page.evaluate(async () => (await fetch('/dsh-invest/trading/exchanges')).json()) as {
       connections?: Array<{ id?: string; exchangeId?: string; createdAt?: number }>;

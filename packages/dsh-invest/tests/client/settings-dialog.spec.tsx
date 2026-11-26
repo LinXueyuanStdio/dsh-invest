@@ -31,22 +31,6 @@ describe('SettingsDialog', () => {
     view.unmount();
   });
 
-  test('saves through the host and hands the normalized settings back', async () => {
-    const onSaved = vi.fn();
-    const onClose = vi.fn();
-    const stub = settingsApi();
-    const view = mount(<SettingsDialog t={t} initialTab="data" api={stub.client} onSaved={onSaved} onClose={onClose} />);
-    await flush(() => {});
-
-    await flush(() => { (document.body.querySelector('.dsh-invest-dialog-primary') as HTMLButtonElement).click(); });
-    await flush(() => {});
-
-    expect(stub.write).toHaveBeenCalledWith(DEFAULT_SETTINGS);
-    expect(onSaved).toHaveBeenCalledWith(DEFAULT_SETTINGS);
-    expect(onClose).toHaveBeenCalledTimes(1);
-    view.unmount();
-  });
-
   test('a failed read is retryable and the dialog recovers in place', async () => {
     let attempts = 0;
     const stub = settingsApi(async () => {
@@ -54,7 +38,7 @@ describe('SettingsDialog', () => {
       if (attempts === 1) throw new Error('settings down');
       return DEFAULT_SETTINGS;
     });
-    const view = mount(<SettingsDialog t={t} initialTab="data" api={stub.client} onClose={vi.fn()} />);
+    const view = mount(<SettingsDialog t={t} initialTab="providers" api={stub.client} onClose={vi.fn()} />);
     await flush(() => {});
 
     expect(document.body.textContent).toContain('prefs.loadFailed');
@@ -62,8 +46,8 @@ describe('SettingsDialog', () => {
     await flush(() => {});
 
     expect(stub.read).toHaveBeenCalledTimes(2);
-    // 读到之后画的是一份可保存的设置,不是「读取失败」。
-    expect(document.body.querySelector('.dsh-invest-dialog-primary')).not.toBeNull();
+    // 读到之后画的是设置内容,不是「读取失败」。
+    expect(document.body.querySelector('[data-testid="provider-config"]')).not.toBeNull();
     view.unmount();
   });
 

@@ -3,7 +3,7 @@
  *
  * 行为轨迹：打开图表 → 导入 `LONGBRIDGE:700.HK` / `D` 的布局 → 图表真的向
  * `/dsh-invest/data/longbridge/bars` 发请求并拿到 200 → 画出 K 线 → 打开设置 →
- *「金融数据」里看见插件源「长桥 港股/美股」。第二条用 `AAPL.US` 证明美股同一套
+ *「提供商配置」的选择器里看见长桥。第二条用 `AAPL.US` 证明美股同一套
  * venue 也能取。
  *
  * 需要 OpenAPI 凭据（`LONGBRIDGE_OAUTH_TOKEN` + `LONGBRIDGE_CLIENT_ID`，或 Legacy
@@ -125,17 +125,19 @@ async function removeLayout(page: Page, slug: string): Promise<void> {
   await expect(page.locator(`.dsh-invest-all-charts-row[data-slug="${slug}"]`)).toHaveCount(0, { timeout: 20_000 });
 }
 
-/** 设置 → 金融数据 → 插件源里看见长桥。 */
+/** 设置 → 提供商配置 → 选择器里看见长桥。 */
 async function expectInstalled(page: Page, testInfo: TestInfo): Promise<void> {
   await page.locator('.dsh-invest-chart-settings').click();
   const prefs = page.locator('.dsh-invest-dialog');
   await expect(prefs).toBeVisible({ timeout: 20_000 });
-  await prefs.getByRole('tab', { name: /金融数据|Market data/i }).first().click();
-  const pluginRow = prefs.locator('.dsh-invest-dialog-plugin').filter({ hasText: /longbridge|长桥/i }).first();
-  await expect(pluginRow).toBeVisible({ timeout: 20_000 });
-  await pluginRow.scrollIntoViewIfNeeded();
+  await prefs.getByRole('tab', { name: /提供商配置|Provider settings/i }).first().click();
+  await prefs.getByTestId('provider-config-picker-trigger').click();
+  await page.getByTestId('provider-config-search').fill('longbridge');
+  const option = page.getByTestId('provider-config-picker-option-longbridge');
+  await expect(option).toBeVisible({ timeout: 20_000 });
   await page.waitForTimeout(500);
   await page.screenshot({ path: testInfo.outputPath('longbridge-installed.png'), fullPage: true });
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
 }
 

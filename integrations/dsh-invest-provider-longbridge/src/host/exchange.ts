@@ -134,6 +134,7 @@ export function createLongbridgeExchange(options: LongbridgeExchangeOptions = {}
     modes: ['live', 'testnet'],
     executorIds: ['testnet:longbridge:stock', 'live:longbridge:stock'],
     credentialFields: LONGBRIDGE_CREDENTIAL_FIELDS,
+    dataProviderIds: { live: 'longbridge' },
     ...(options.credentialStore === undefined
       ? {}
       : { credentials: longbridgeCredentials(options.credentialStore) }),

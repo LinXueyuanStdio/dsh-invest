@@ -12,7 +12,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { closeSettings, openExchangeTab, openTradingAccounts } from '../../trading/helpers.ts';
+import { closeSettings, openExchangeTab } from '../../trading/helpers.ts';
 
 /** OAuth 优先;否则用 Legacy 三项。 */
 function credentials(): { clientId: string; secret: string; token: string } | undefined {
@@ -95,8 +95,8 @@ test.describe('LB-2 长桥账户', () => {
     expect(portfolios.failures ?? []).toEqual([]);
     await page.screenshot({ path: testInfo.outputPath('longbridge-portfolio.png'), fullPage: true });
 
-    const accounts = await openTradingAccounts(page);
-    await expect(accounts.locator('.dsh-invest-account-managed')).toHaveCount(1, { timeout: 20_000 });
+    const accounts = panel.locator('.dsh-invest-exchange-derived[data-kind="account"]');
+    await expect(accounts).toHaveCount(1, { timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath('longbridge-accounts.png'), fullPage: true });
 
     await closeSettings(page);

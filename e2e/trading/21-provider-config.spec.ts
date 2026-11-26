@@ -23,10 +23,13 @@ test.describe('US-18 提供商配置写入全局凭据域', () => {
      * 长过了 curated 的五个。这一步也证明「不是把几百张卡一次画出来」——
      * 未配置的只在选择器里，列表只画已配置项。
      */
-    const select = page.getByTestId('provider-config-id');
     await page.getByTestId('provider-config-refresh').click();
-    await expect.poll(async () => select.locator('option').count(), { timeout: 30_000 }).toBeGreaterThan(50);
-    await select.selectOption('ccxt-kraken');
+    const trigger = page.getByTestId('provider-config-picker-trigger');
+    await trigger.click();
+    // 选择器里是全部 provider（含 CCXT 长尾），不是只有 curated 的五个。
+    await expect.poll(async () => page.getByRole('option').count(), { timeout: 30_000 }).toBeGreaterThan(50);
+    await page.getByTestId('provider-config-search').fill('kraken');
+    await page.getByTestId('provider-config-picker-option-ccxt-kraken').click();
 
     const apiKey = unique('e2e-kraken-key');
     const apiSecret = `${unique('e2e-kraken-secret')}-suffix`;
@@ -80,11 +83,6 @@ test.describe('US-18 提供商配置写入全局凭据域', () => {
     await expect(configured).toContainText(/CCXT · Kraken/);
     await page.screenshot({ path: testInfo.outputPath('us18-provider-config-configured.png'), fullPage: true });
 
-    // 同一个 tab 里还合并了交易所连接（探针 / 派生卡片），滚到底看它仍在。
-    const connections = page.locator('.dsh-invest-exchange');
-    await connections.scrollIntoViewIfNeeded();
-    await expect(connections.getByTestId('exchange-id')).toBeVisible();
-    await page.screenshot({ path: testInfo.outputPath('us18-provider-config-connections.png'), fullPage: true });
   });
 
   test('工作区 .env 的 Token 优先于启动环境/全局凭据', async ({ page }) => {
@@ -97,7 +95,9 @@ test.describe('US-18 提供商配置写入全局凭据域', () => {
     try {
       const panel = await openProviderSettings(page);
       await panel.getByTestId('provider-config-refresh').click();
-      await panel.getByTestId('provider-config-id').selectOption('lixinger');
+      await panel.getByTestId('provider-config-picker-trigger').click();
+      await page.getByTestId('provider-config-search').fill('lixinger');
+      await page.getByTestId('provider-config-picker-option-lixinger').click();
       const input = panel.getByTestId('provider-config-form-token');
       await expect(input).toHaveAttribute('data-configured', 'true');
       await expect(input).toHaveAttribute('placeholder', /••••WS99/);

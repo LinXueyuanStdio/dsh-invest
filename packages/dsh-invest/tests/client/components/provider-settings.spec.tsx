@@ -7,6 +7,7 @@ import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProviderSettings } from '../../../src/client/components/provider-settings.tsx';
 import { DICT_ZH, interpolate } from '../../../src/client/i18n.ts';
+import { setPluginNavigation } from '../../../src/client/navigation.ts';
 import type { ProviderConfigApi, ProviderConfigList } from '../../../src/client/provider-config-api.ts';
 import type { ProviderConfigField, ProviderConfigPanel, ProviderConfigView } from '../../../src/shared/provider-config.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
@@ -111,8 +112,8 @@ describe('ProviderSettings', () => {
     await flush(async () => { await Promise.resolve(); });
 
     // 选择器默认选中第一项；secret 只给状态提示。
-    const select = mounted.query('[data-testid="provider-config-id"]') as HTMLSelectElement;
-    expect(select.value).toBe('demo');
+    const trigger = mounted.query('[data-testid="provider-config-picker-trigger"]') as HTMLButtonElement;
+    expect(trigger.textContent).toContain('示例提供商');
     const secret = mounted.query('[data-testid="provider-config-form-apiKey"]') as HTMLInputElement;
     expect(secret.placeholder).toBe(DICT_ZH['prefs.providers.secretMissing']);
 
@@ -167,14 +168,17 @@ describe('ProviderSettings', () => {
     mounted = mount(createElement(ProviderSettings, { t, api: fake.api }));
     await flush(async () => { await Promise.resolve(); });
 
-    const select = mounted.query('[data-testid="provider-config-id"]') as HTMLSelectElement;
-    const labels = [...select.options].map((option) => option.textContent ?? '');
-    expect(labels[0]).toContain('Kraken');
+    const trigger = mounted.query('[data-testid="provider-config-picker-trigger"]') as HTMLButtonElement;
+    await flush(() => { trigger.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    const options = [...document.querySelectorAll('[role="option"]')];
+    expect(options[0]?.textContent).toContain('Kraken');
 
-    const search = mounted.query('[data-testid="provider-config-search"]') as HTMLInputElement;
+    const search = document.querySelector('[data-testid="provider-config-search"]') as HTMLInputElement;
     await flush(() => { typeInto(search, 'beta'); });
-    expect(select.options).toHaveLength(1);
-    expect(select.value).toBe('p2');
+    const filtered = [...document.querySelectorAll('[role="option"]')];
+    expect(filtered).toHaveLength(1);
+    await flush(() => { (document.querySelector('[data-testid="provider-config-picker-option-p2"]') as HTMLElement).click(); });
+    expect(trigger.textContent).toContain('Beta');
   });
 
   it('已配置列表默认折叠，超过一页时分页', async () => {
@@ -202,6 +206,24 @@ describe('ProviderSettings', () => {
     await flush(() => { next.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     expect(cards()).toHaveLength(2);
     expect(mounted.text()).toContain(DICT_ZH['prefs.providers.page'].replace('{page}', '2').replace('{pages}', '2'));
+  });
+
+  it('选中带插件包的 provider 时给出「插件详情」入口', async () => {
+    const openBundle = vi.fn();
+    setPluginNavigation({ openList: vi.fn(), openBundle });
+    try {
+      const fake = fakeApi([viewOf('demo', '示例提供商')]);
+      mounted = mount(createElement(ProviderSettings, { t, api: fake.api }));
+      await flush(async () => { await Promise.resolve(); });
+      const link = mounted.query('[data-testid="provider-config-open-plugin"]') as HTMLButtonElement;
+      expect(link).not.toBeNull();
+      await flush(() => { link.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+      expect(openBundle).toHaveBeenCalledWith('dsh-invest-test');
+    } finally {
+      mounted?.unmount();
+      mounted = undefined;
+      await flush(() => { setPluginNavigation(undefined); });
+    }
   });
 
   it('自定义面板优先于通用表单', async () => {

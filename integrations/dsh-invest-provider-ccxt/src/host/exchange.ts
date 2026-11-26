@@ -277,6 +277,8 @@ export function createCcxtExchangeAdapter(
         : declaredModes.map((mode) => executorIdFor(info.id, marketKey, mode as never));
     }),
     credentialFields: credentialFieldsOf(info, 'live'),
+    // 全局配置卡只有 live 一套前缀；testnet 连接没有对应的卡片，不提示。
+    dataProviderIds: { live: `ccxt-${info.id}` },
     ...(options.credentialStore === undefined
       ? {}
       : { credentials: ccxtCredentials(info, options.credentialStore) }),

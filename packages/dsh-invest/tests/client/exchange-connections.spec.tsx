@@ -6,7 +6,7 @@
  * @module tests/client/exchange-connections
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ExchangeConnections } from '../../src/client/components/exchange-connections.tsx';
 import { DICT_ZH, interpolate } from '../../src/client/i18n.ts';
 import type { EgressIpQuery, TradingApi } from '../../src/client/trading-api.ts';
@@ -26,6 +26,7 @@ const EXCHANGES = [{
     { key: 'apiSecret', label: 'API Secret', secret: true, required: true },
   ],
   capabilities: [],
+  dataProviderIds: { live: 'demo-provider' },
 }] as const;
 
 /** 一条已连接的记录（刷新按钮在连接卡上）。 */
@@ -95,7 +96,7 @@ afterEach(() => {
 describe('ExchangeConnections 出口 IP', () => {
   it('shows the egress IP of the selected outbound proxy', async () => {
     const { api, calls } = fakeApi();
-    mounted = mount(<ExchangeConnections t={t} api={api} sources={[]} onCardsChanged={() => {}} />);
+    mounted = mount(<ExchangeConnections t={t} api={api} onCardsChanged={() => {}} />);
     await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(mounted.query('[data-testid="egress-ip-ipv4"]')?.textContent).toBe('203.0.113.9');
     expect(mounted.query('[data-testid="egress-ip-ipv6"]')?.textContent).toBe('2401:db8::9');
@@ -120,14 +121,79 @@ describe('ExchangeConnections 出口 IP', () => {
     const { api } = fakeApi();
     // 旧 host:没有这条方法。
     delete (api as { egressIp?: unknown }).egressIp;
-    mounted = mount(<ExchangeConnections t={t} api={api} sources={[]} onCardsChanged={() => {}} />);
+    mounted = mount(<ExchangeConnections t={t} api={api} onCardsChanged={() => {}} />);
     await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(mounted.query('[data-testid="egress-ip"]')).toBeNull();
   });
 
+  it('探针通过后提示把同一把 Key 设为全局数据 Key', async () => {
+    const suggestion = {
+      providerId: 'demo-provider',
+      label: { zh: '示例数据源', en: 'Demo data source' },
+      values: { apiKey: 'key-value', apiSecret: 'secret-value' },
+    };
+    const suggestGlobalKey = vi.fn(async () => suggestion);
+    const applyGlobalKey = vi.fn(async () => {});
+    const api = {
+      async readState() {
+        return { accounts: { items: [], revision: 0 }, strategies: { items: [], revision: 0 }, executorSessions: [] };
+      },
+      async listExchanges() {
+        return { connections: [], exchanges: EXCHANGES };
+      },
+      async egressIp() {
+        return { ip: '203.0.113.9' };
+      },
+      async createExchange() {
+        return {
+          connection: {
+            id: 'acme-live-x',
+            exchangeId: 'acme',
+            exchangeLabel: 'Acme',
+            mode: 'live',
+            label: 'Acme live',
+            createdAt: 1,
+            updatedAt: 1,
+            proxy: { mode: 'global', url: '' },
+            capabilities: [],
+            accountIds: [],
+            sourceIds: [],
+          },
+          exchanges: EXCHANGES,
+          settings: { exchanges: [], exchangeSources: [] },
+        };
+      },
+    } as unknown as TradingApi;
+    mounted = mount(<ExchangeConnections
+      t={t}
+      api={api}
+      onCardsChanged={() => {}}
+      suggestGlobalKey={suggestGlobalKey}
+      applyGlobalKey={applyGlobalKey}
+    />);
+    await flush(async () => { await Promise.resolve(); });
+    await typeInto(mounted, 'exchange-api-key', 'key-value');
+    await typeInto(mounted, 'exchange-api-secret', 'secret-value');
+    await flush(() => {
+      mounted!.query('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    await flush(async () => { await Promise.resolve(); });
+
+    expect(suggestGlobalKey).toHaveBeenCalledWith(expect.objectContaining({
+      dataProviderId: 'demo-provider',
+      credentials: { apiKey: 'key-value', apiSecret: 'secret-value' },
+    }));
+    expect(mounted.query('[data-testid="exchange-global-suggest"]')).not.toBeNull();
+    const apply = mounted.query('[data-testid="exchange-global-apply"]') as HTMLButtonElement;
+    await flush(() => { apply.click(); });
+    expect(applyGlobalKey).toHaveBeenCalledWith(suggestion);
+    expect(mounted.query('[data-testid="exchange-global-suggest"]')).toBeNull();
+    expect(mounted.text()).toContain(t('prefs.exchange.suggestApplied', { provider: '示例数据源' }));
+  });
+
   it('localizes a missing-credential refresh failure', async () => {
     const { api } = fakeApi({ refreshFails: true });
-    mounted = mount(<ExchangeConnections t={t} api={api} sources={[]} onCardsChanged={() => {}} />);
+    mounted = mount(<ExchangeConnections t={t} api={api} onCardsChanged={() => {}} />);
     await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
     await flush(() => {
       const refresh = [...mounted!.queryAll('button')].find((button) => button.textContent?.includes(t('prefs.exchange.refresh')));

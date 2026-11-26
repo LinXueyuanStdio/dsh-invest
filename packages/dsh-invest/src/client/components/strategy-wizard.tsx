@@ -42,7 +42,7 @@ export interface StrategyWizardProps {
    * 向导自己不实现设置面:设置是页面级的一份对话框,由页面复用既有组件挂上。
    * 没有这个回调(精简部署/单测)时按钮不画。
    */
-  readonly onOpenSettings?: (tab: 'data' | 'trading') => void;
+  readonly onOpenSettings?: (tab: 'providers' | 'trading') => void;
   /** 关闭(取消创建)。已填内容由调用前的放弃确认保护。 */
   readonly onClose: () => void;
   /** 成功创建后调用,参数是新 Strategy 的 id(等于 slug)。 */
@@ -550,7 +550,7 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
               <div className="dsh-invest-wizard-section-head">
                 <h4>{t('trading.wizard.sources')}</h4>
                 {onOpenSettings === undefined ? null : (
-                  <button type="button" className="dsh-invest-wizard-add" data-testid="wizard-add-source" onClick={() => { onOpenSettings('data'); }}>
+                  <button type="button" className="dsh-invest-wizard-add" data-testid="wizard-add-source" onClick={() => { onOpenSettings('providers'); }}>
                     {t('trading.wizard.addSource')}
                   </button>
                 )}

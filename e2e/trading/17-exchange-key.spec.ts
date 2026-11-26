@@ -1,5 +1,5 @@
 /**
- * 用户故事 15：一把 Binance API Key → 自动生成账户卡与数据源卡。
+ * 用户故事 15：一把 Binance API Key → 探针出能力与只读账户卡。
  *
  * 这条故事需要一把**真实**的 Binance Key（行情是公开的，但账户探针要签名）。CI
  * 没有凭据，所以没有 `DSH_E2E_BINANCE_KEY_FILE` 时整条跳过；本地用
@@ -8,9 +8,8 @@
  *   DSH_E2E_BINANCE_KEY_FILE=$PWD/keys.json \
  *   DSH_E2E_PATH=e2e/trading/17-exchange-key.spec.ts pnpm e2e:executorSession
  *
- * 行为轨迹：设置 → 交易所 → 填 Key/Secret → 探针并连接 → 看到四项能力、账户卡、
- * 数据源卡；数据源页出现只读卡；交易账户页出现「由交易所 Key 管理」；移除连接后
- * 卡片一起消失。
+ * 行为轨迹：设置 → 交易账户 → 填 Key/Secret → 探针并连接 → 看到四项能力与只读
+ * 账户卡 → 重新探测 → 移除连接；卡片一起消失。
  */
 
 import { readFile } from 'node:fs/promises';
@@ -124,43 +123,26 @@ test.describe('US-15 交易所 Key 派生卡片', () => {
     expect(accountsText).not.toContain(key.apiSecret);
     await expect(readFile(join(dataRoot, 'credentials.json'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
 
-    // 数据源页：派生卡存在且标为只读。
-    await dialog.getByRole('tab', { name: /金融数据|Data/i }).first().click();
-    await expect(dialog.locator('.dsh-invest-dialog-provider[data-managed="true"]').first()).toBeVisible({ timeout: 20_000 });
-    await page.screenshot({ path: testInfo.outputPath('us15-derived-source.png'), fullPage: true });
-
-    // 交易账户页：派生账户卡带「由交易所 Key 管理」，且没有编辑/删除按钮。
-    await dialog.getByRole('tab', { name: /交易账户|Trading accounts/i }).first().click();
-    const accounts = page.locator('.dsh-invest-trading-accounts');
-    await expect(accounts).toBeVisible({ timeout: 20_000 });
-    await expect(accounts.locator('.dsh-invest-account-managed').first()).toBeVisible({ timeout: 20_000 });
-    const managedRow = accounts.locator('.dsh-invest-account-row').filter({ has: page.locator('.dsh-invest-account-managed') }).first();
-    await expect(managedRow.getByRole('button', { name: /编辑账户|Edit account/i })).toHaveCount(0);
-    await expect(managedRow.getByRole('button', { name: /移除账户|Remove account|确认移除|Confirm remove/i })).toHaveCount(0);
-    await page.screenshot({ path: testInfo.outputPath('us15-managed-account.png'), fullPage: true });
+    // 交易账户页：派生账户卡只读；连接本身可以重新探测。
+    const accounts = dialog.locator('.dsh-invest-exchange-derived[data-kind="account"]');
+    await expect(accounts.first()).toBeVisible({ timeout: 20_000 });
+    await expect(accounts.first().locator('button')).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath('us15-derived-account.png'), fullPage: true });
 
     /*
-     * 测试连接：结论落在这一行。先挡住请求,确认按钮进入 loading;再放行看结论。
-     * 提现权限不参与判定 —— 一把还能提现的 Key 交易照常可用,不该出现「降级」。
+     * 重新探测：结论落在连接卡上。先挡住请求确认 loading，再放行看结论。
      */
-    const testButton = managedRow.locator('button[data-testid^="account-test-"]');
-    const note = managedRow.locator('.dsh-invest-account-test-note');
-    await page.route('**/dsh-invest/trading/accounts/*/test', async (route) => {
+    const cardForRefresh = dialog.locator('.dsh-invest-exchange-card').first();
+    const refreshButton = cardForRefresh.getByRole('button', { name: /重新探测|Refresh/i }).first();
+    await page.route('**/dsh-invest/trading/exchanges/*/refresh', async (route) => {
       await new Promise((resolve) => { setTimeout(resolve, 1500); });
       await route.continue();
     });
-    await testButton.click();
-    await expect(testButton).toContainText(/测试中|Testing/i);
-    // 先把 loading 态截下来:按钮上的 spinner 与「Testing…」必须在请求期间可见。
+    await refreshButton.click();
+    await expect(refreshButton).toContainText(/探测中|Refreshing/i);
     await page.screenshot({ path: testInfo.outputPath('us15-account-testing.png'), fullPage: true });
-    await expect(note).toBeVisible({ timeout: 30_000 });
-    await expect(note).toContainText(/已连接|Connected/i);
-    await expect(note).not.toContainText(/连接未就绪|not ready/i);
-    // 状态胶囊里不该再出现任何「降级」字样:那把 Key 能提现只是它的额外权限。
-    await expect(managedRow.locator('.dsh-invest-account-state')).not.toContainText(/降级|degraded/i);
-    await expect(note).toHaveClass(/is-ok/);
-    await page.unroute('**/dsh-invest/trading/accounts/*/test');
-    await note.scrollIntoViewIfNeeded();
+    await expect(page.locator('.dsh-invest-trade-notice')).toContainText(/已重新探测|Refreshed/i, { timeout: 30_000 });
+    await page.unroute('**/dsh-invest/trading/exchanges/*/refresh');
     await page.screenshot({ path: testInfo.outputPath('us15-account-test.png'), fullPage: true });
 
     /*
@@ -169,7 +151,6 @@ test.describe('US-15 交易所 Key 派生卡片', () => {
      * 真实账户可能还有持仓:宿主的 `position-open` 守卫会拒绝移除,这是正确行为。
      * 所以这里接受两种**有证据的**结局:卡片被回收,或界面给出 position-open。
      */
-    await dialog.getByRole('tab', { name: /提供商配置|Provider settings|Providers/i }).first().click();
     const cardAgain = page.locator('.dsh-invest-exchange-card').first();
     await cardAgain.getByRole('button', { name: /移除连接|Remove connection/i }).click();
     await cardAgain.getByRole('button', { name: /确认移除连接|Confirm removal/i }).click();

@@ -671,12 +671,12 @@ describe('TradingWorkspacePage / 对话框接线', () => {
       name.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await flush(() => { (document.body.querySelector('[data-testid="wizard-next"]') as HTMLButtonElement).click(); });
-    // 第 3 步的「添加数据源」打开设置对话框,并停在金融数据页(策略不绑账户)。
+    // 第 3 步的「添加数据源」打开设置对话框,并停在提供商配置页(策略不绑账户)。
     expect(document.body.querySelector('[data-testid="wizard-add-account"]')).toBeNull();
     await flush(() => { (document.body.querySelector('[data-testid="wizard-add-source"]') as HTMLButtonElement).click(); });
     const dialog = document.body.querySelector('.dsh-invest-dialog');
     expect(dialog).not.toBeNull();
-    expect(document.body.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('prefs.tab.data');
+    expect(document.body.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('prefs.tab.providers');
     await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
     // 设置关掉后向导还在(输入没有丢)。
     expect(document.body.querySelector('.dsh-invest-dialog')).toBeNull();
