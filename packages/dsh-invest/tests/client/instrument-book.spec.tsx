@@ -15,6 +15,7 @@ interface Call {
   readonly need: WireNeed;
   readonly handlers: Parameters<NeedTransport['subscribe']>[1];
   readonly stop: ReturnType<typeof vi.fn>;
+  readonly refresh: ReturnType<typeof vi.fn>;
 }
 
 function install() {
@@ -22,13 +23,20 @@ function install() {
   const transport: NeedTransport = {
     subscribe(need, handlers) {
       const stop = vi.fn();
-      calls.push({ need, handlers, stop });
-      return { stop, refresh: () => {}, get status() { return 'live' as const; } };
+      const refresh = vi.fn();
+      calls.push({ need, handlers, stop, refresh });
+      return { stop, refresh, get status() { return 'live' as const; } };
     },
   };
   const bus = createNeedBus({ transport: () => transport, debounceMs: 0, graceMs: 0 });
   installNeedBus(bus);
   return { calls, bus };
+}
+
+function callOf(calls: readonly Call[], kind: string): Call {
+  const found = calls.find((one) => one.need.kind === kind);
+  if (found === undefined) throw new Error(`没有 ${kind} 订阅`);
+  return found;
 }
 
 function context(patch: Partial<DetailContext> = {}): DetailContext {
@@ -61,30 +69,54 @@ async function settle(): Promise<void> {
   await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
 }
 
+/** 一条完整的五档快照。 */
+const BOOK = {
+  bids: [{ price: 9.99, volume: 800 }, { price: 9.98, volume: 200 }],
+  asks: [{ price: 10.01, volume: 300 }],
+  asOf: 1_700_000_000_000,
+};
+
 afterEach(() => {
   resetNeedBusForTest();
 });
 
 describe('BookBody', () => {
-  test('只画档位：买一/卖一/价差 + 时间，不画最新价', async () => {
+  test('同时订 orderbook 与 trades；五档与逐笔各自渲染，不画最新价', async () => {
     const { calls } = install();
     const view = mount(createElement(BookBody, { ctx: context() }));
     await settle();
-    expect(calls).toHaveLength(1);
-    expect(calls[0]!.need).toMatchObject({ kind: 'orderbook', key: { venue: 'tencent', symbol: '600519' } });
-
-    await flush(() => {
-      calls[0]!.handlers.onFrame({
-        bids: [{ price: 9.99, volume: 800 }, { price: 9.98, volume: 200 }],
-        asks: [{ price: 10.01, volume: 300 }],
-        asOf: 1_700_000_000_000,
-      });
+    expect(calls.map((one) => one.need.kind).sort()).toEqual(['orderbook', 'trades']);
+    expect(callOf(calls, 'orderbook').need).toMatchObject({
+      kind: 'orderbook',
+      key: { venue: 'tencent', symbol: '600519' },
     });
+    expect(callOf(calls, 'trades').need).toMatchObject({
+      kind: 'trades',
+      key: { venue: 'tencent', symbol: '600519' },
+    });
+
+    await flush(() => { callOf(calls, 'orderbook').handlers.onFrame(BOOK); });
     expect(view.query('[data-testid="stock-detail-bid-1"]')?.textContent).toContain('9.99');
     expect(view.query('[data-testid="stock-detail-ask-1"]')?.textContent).toContain('10.01');
     expect(view.query('[data-testid="stock-detail-best-bid"]')?.textContent).toContain('9.99');
     expect(view.query('[data-testid="stock-detail-spread"]')?.textContent).toContain('0.02');
     expect(view.query('[data-testid="stock-detail-last"]')).toBeNull();
+
+    await flush(() => {
+      callOf(calls, 'trades').handlers.onFrame({
+        id: 't1',
+        price: 10.01,
+        amount: 200,
+        side: 'buy',
+        timestamp: Date.parse('2026-11-05T14:32:05+08:00'),
+      });
+    });
+    expect(view.query('[data-testid="stock-detail-trades-count"]')?.textContent).toBe('1');
+    const row = view.query('[data-testid="stock-detail-trade"]');
+    expect(row?.getAttribute('data-side')).toBe('buy');
+    expect(row?.textContent).toContain('14:32:05');
+    expect(row?.textContent).toContain('10.01');
+    expect(row?.textContent).toContain('200.00');
     view.unmount();
   });
 
@@ -92,10 +124,11 @@ describe('BookBody', () => {
     const first = install();
     const view = mount(createElement(BookBody, { ctx: context() }));
     await settle();
-    expect(first.calls).toHaveLength(1);
+    expect(first.calls).toHaveLength(2);
     view.unmount();
     await settle();
     expect(first.calls[0]!.stop).toHaveBeenCalledTimes(1);
+    expect(first.calls[1]!.stop).toHaveBeenCalledTimes(1);
 
     resetNeedBusForTest();
     const second = install();
@@ -105,11 +138,95 @@ describe('BookBody', () => {
     hidden.unmount();
   });
 
+  test('逐笔 not-covered：隐藏逐笔列，五档占满宽度并给说明', async () => {
+    const { calls } = install();
+    const view = mount(createElement(BookBody, { ctx: context() }));
+    await settle();
+    await flush(() => { callOf(calls, 'orderbook').handlers.onFrame(BOOK); });
+    await flush(() => { callOf(calls, 'trades').handlers.onError?.('not-covered', '没有逐笔'); });
+    await settle();
+    expect(view.query('[data-testid="stock-detail-trades"]')).toBeNull();
+    expect(view.query('[data-testid="stock-detail-trades-note"]')?.textContent).toContain('不提供逐笔成交');
+    expect(view.query('[data-testid="stock-detail-trades-retry"]')).toBeNull();
+    expect(view.query('[data-testid="stock-detail-depth"]')?.getAttribute('data-tape')).toBe('off');
+    expect(view.query('[data-testid="stock-detail-bid-1"]')?.textContent).toContain('9.99');
+    view.unmount();
+  });
+
+  test('逐笔其它错误：只影响逐笔列，五档仍然渲染；重试走逐笔自己的句柄', async () => {
+    const { calls } = install();
+    const view = mount(createElement(BookBody, { ctx: context() }));
+    await settle();
+    await flush(() => { callOf(calls, 'orderbook').handlers.onFrame(BOOK); });
+    await flush(() => { callOf(calls, 'trades').handlers.onError?.('upstream-error', '上游崩了'); });
+    expect(view.query('[data-testid="stock-detail-trades-error"]')?.textContent).toContain('上游崩了');
+    expect(view.query('[data-testid="stock-detail-bid-1"]')?.textContent).toContain('9.99');
+    const retry = view.query('[data-testid="stock-detail-trades-retry"]') as HTMLElement | null;
+    expect(retry).not.toBeNull();
+    await flush(() => { retry?.click(); });
+    expect(callOf(calls, 'trades').refresh).toHaveBeenCalledTimes(1);
+    expect(callOf(calls, 'orderbook').refresh).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  test('盘口失败不影响已有逐笔', async () => {
+    const { calls } = install();
+    const view = mount(createElement(BookBody, { ctx: context() }));
+    await settle();
+    await flush(() => {
+      callOf(calls, 'trades').handlers.onFrame({
+        id: 't1', price: 9.9, amount: 100, side: 'sell', timestamp: 1_700_000_000_000,
+      });
+    });
+    await flush(() => { callOf(calls, 'orderbook').handlers.onError?.('upstream-error', '盘口崩了'); });
+    expect(view.query('[data-testid="stock-detail-error"]')?.textContent).toContain('盘口崩了');
+    expect(view.query('[data-testid="stock-detail-trade"]')?.textContent).toContain('9.90');
+    view.unmount();
+  });
+
+  test('逐笔最新在上，并按 id 去重', async () => {
+    const { calls } = install();
+    const view = mount(createElement(BookBody, { ctx: context() }));
+    await settle();
+    await flush(() => { callOf(calls, 'orderbook').handlers.onFrame(BOOK); });
+    const first = { id: 'a', price: 9.99, amount: 100, side: 'sell' as const, timestamp: 1_700_000_000_000 };
+    const second = { id: 'b', price: 10.02, amount: 50, side: 'buy' as const, timestamp: 1_700_000_001_000 };
+    await flush(() => {
+      callOf(calls, 'trades').handlers.onFrame(first);
+      callOf(calls, 'trades').handlers.onFrame(second);
+      callOf(calls, 'trades').handlers.onFrame(second);
+    });
+    const rows = view.queryAll('[data-testid="stock-detail-trade"]');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.textContent).toContain('10.02');
+    expect(rows[1]?.textContent).toContain('9.99');
+    expect(view.query('[data-testid="stock-detail-trades-count"]')?.textContent).toBe('2');
+    view.unmount();
+  });
+
+  test('切标的重置逐笔', async () => {
+    const { calls } = install();
+    const view = mount(createElement(BookBody, { ctx: context() }));
+    await settle();
+    await flush(() => { callOf(calls, 'orderbook').handlers.onFrame(BOOK); });
+    await flush(() => {
+      callOf(calls, 'trades').handlers.onFrame({
+        id: 'a', price: 9.99, amount: 100, side: 'buy', timestamp: 1_700_000_000_000,
+      });
+    });
+    expect(view.queryAll('[data-testid="stock-detail-trade"]')).toHaveLength(1);
+
+    view.rerender(createElement(BookBody, { ctx: context({ target: { instrumentId: 'tencent:000001' } }) }));
+    await settle();
+    expect(view.queryAll('[data-testid="stock-detail-trade"]')).toHaveLength(0);
+    view.unmount();
+  });
+
   test('not-covered 显示不支持 + 重试', async () => {
     const { calls } = install();
     const view = mount(createElement(BookBody, { ctx: context() }));
     await settle();
-    await flush(() => { calls[0]!.handlers.onError?.('not-covered', '没有盘口'); });
+    await flush(() => { callOf(calls, 'orderbook').handlers.onError?.('not-covered', '没有盘口'); });
     expect(view.text()).toContain('暂不支持盘口');
     expect(view.query('[data-testid="stock-detail-retry"]')).not.toBeNull();
     view.unmount();
@@ -119,7 +236,7 @@ describe('BookBody', () => {
     const { calls } = install();
     const view = mount(createElement(BookBody, { ctx: context() }));
     await settle();
-    await flush(() => { calls[0]!.handlers.onFrame({}); });
+    await flush(() => { callOf(calls, 'orderbook').handlers.onFrame({}); });
     expect(view.text()).toContain('暂无盘口数据');
     view.unmount();
   });

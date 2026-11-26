@@ -74,6 +74,9 @@ test.describe('US 标的详情 · Binance 加密盘口', () => {
     await expect(page.locator('[data-testid="stock-detail-best-bid"]')).toBeVisible();
     await expect(page.locator('[data-testid="stock-detail-best-ask"]')).toBeVisible();
     await expect(page.locator('[data-testid="stock-detail-last"]')).toHaveCount(0);
+    // 逐笔是盘口 tab 的右栏；有成交就该看得见（静市时允许空，但不该是「不提供」）。
+    await expect(page.locator('[data-testid="stock-detail-trades"]')).toBeVisible();
+    await expect(page.locator('[data-testid="stock-detail-trade"]').first()).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('[data-testid="stock-detail-depth-time"]')).toContainText('2026');
     await shot(page, testInfo, 's13-binance-depth');
 

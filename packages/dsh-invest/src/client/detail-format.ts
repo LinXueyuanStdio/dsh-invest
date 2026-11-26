@@ -40,6 +40,44 @@ export function formatPercent(value: number | undefined): string {
   return `${value > 0 ? '+' : ''}${value.toFixed(2)}%`;
 }
 
+/**
+ * 数量：股票/份额走万/亿，加密的小额保留有效位。
+ *
+ * `formatVolume` 对 `0.0012` 会显示 `0.00`；逐笔的量经常小于 1，不能共用。
+ * @param value - 数量。
+ * @returns 展示串。
+ */
+export function formatQuantity(value: number | undefined): string {
+  if (!finite(value)) return DASH;
+  const abs = Math.abs(value);
+  if (abs >= 1e8) return `${(value / 1e8).toFixed(2)}亿`;
+  if (abs >= 1e4) return `${(value / 1e4).toFixed(2)}万`;
+  if (abs >= 1) return value.toFixed(2);
+  if (abs >= 0.01) return value.toFixed(4);
+  return value === 0 ? '0.00' : value.toPrecision(2);
+}
+
+/** 时分秒：逐笔的时间列；时区与详情页一致。 */
+export function formatClock(value: number | undefined, timezone = 'Asia/Shanghai'): string {
+  if (!finite(value)) return DASH;
+  try {
+    return new Intl.DateTimeFormat('zh-CN', {
+      timeZone: timezone,
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    }).format(new Date(value));
+  } catch {
+    return new Intl.DateTimeFormat('zh-CN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    }).format(new Date(value));
+  }
+}
+
 /** 日期时间：按给定时区，默认上海。 */
 export function formatDateTime(value: number | undefined, timezone = 'Asia/Shanghai'): string {
   if (!finite(value)) return DASH;

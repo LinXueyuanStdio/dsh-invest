@@ -14330,6 +14330,105 @@ const CSS = `
   padding: 8px 10px 14px;
 }
 
+.dsh-invest-detail-book {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+.dsh-invest-detail-book-side {
+  min-width: 0;
+}
+
+.dsh-invest-detail-tape {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--vela-border, var(--dsw-alias-border-l1, #e3e3e3));
+}
+
+.dsh-invest-detail-tape-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--vela-fg-muted, var(--dsw-alias-label-tertiary, #808080));
+  font-size: 10.5px;
+}
+
+.dsh-invest-detail-tape-title {
+  font-weight: 600;
+}
+
+.dsh-invest-detail-tape-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-detail-tape-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 240px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.dsh-invest-detail-tape-row {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+  padding: 2px 0;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-detail-tape-time {
+  color: var(--vela-fg-muted, var(--dsw-alias-label-tertiary, #808080));
+}
+
+.dsh-invest-detail-tape-price,
+.dsh-invest-detail-tape-amount {
+  text-align: right;
+}
+
+.dsh-invest-detail-tape-amount { /* dup-ok: 与 price 共享对齐，这里只补颜色 */
+  color: var(--vela-fg-muted, var(--dsw-alias-label-secondary, #606060));
+}
+
+.dsh-invest-detail-tape-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0;
+  color: var(--vela-fg-muted, var(--dsw-alias-label-tertiary, #808080));
+  font-size: 11.5px;
+}
+
+.dsh-invest-detail-tape-note {
+  margin: 8px 2px 0;
+  color: var(--vela-fg-muted, var(--dsw-alias-label-tertiary, #808080));
+  font-size: 11px;
+}
+
+@container dsh-invest-instrument (min-width: 560px) {
+  .dsh-invest-detail-book {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 18px;
+  }
+
+  .dsh-invest-detail-tape {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .dsh-invest-detail-tape-list {
+    max-height: 320px;
+  }
+}
+
 .dsh-invest-detail-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -14398,17 +14497,30 @@ const CSS = `
 }
 
 .dsh-invest-detail-depth-mid {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1px 8px;
   align-items: baseline;
-  gap: 8px;
   margin: 3px 0;
   padding: 4px 0;
   border-top: 1px solid var(--vela-border, var(--dsw-alias-border-l1, #e3e3e3));
   border-bottom: 1px solid var(--vela-border, var(--dsw-alias-border-l1, #e3e3e3));
   color: var(--vela-fg-bright, var(--dsw-alias-label-primary, #202020));
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
+}
+
+/* 买一/卖一各占一列;价差独占下一行 —— 双栏时左列只有约 300px,三串并排会断行。 */
+.dsh-invest-detail-depth-mid > span:nth-child(2) {
+  text-align: right;
+}
+
+.dsh-invest-detail-depth-mid > span:nth-child(3) {
+  grid-column: 1 / -1;
+  color: var(--vela-fg-muted, var(--dsw-alias-label-tertiary, #808080));
+  font-size: 10.5px;
+  font-weight: 400;
+  text-align: center;
 }
 
 .dsh-invest-detail-depth-time {
