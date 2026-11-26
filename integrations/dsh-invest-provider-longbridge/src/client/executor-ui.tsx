@@ -8,7 +8,7 @@
  * @module dsh-invest-provider-longbridge/client/executor-ui
  */
 
-import { useState, type CSSProperties, type ReactElement } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactElement } from 'react';
 import {
   OrderBook,
   OrderCardFrame,
@@ -60,6 +60,7 @@ function LongbridgeHeader({ account }: { account: TicketUiProps['account'] }): R
 function LongbridgeTicket(props: TicketUiProps): ReactElement {
   const first = props.instruments[0]?.symbol ?? '';
   const [instrument, setInstrument] = useState(props.seed?.instrument ?? first);
+  useEffect(() => { props.onInstrumentChange?.(instrument); }, [instrument, props.onInstrumentChange]);
   const [side, setSide] = useState<'buy' | 'sell'>(props.seed?.side ?? 'buy');
   const [type, setType] = useState<'limit' | 'market'>(props.seed?.type ?? 'limit');
   const [qty, setQty] = useState(props.seed?.qty ?? '');

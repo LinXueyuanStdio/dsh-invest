@@ -1,0 +1,122 @@
+/**
+ * 下单 dock 迷你图的纯模型：symbol、周期、标注筛选与回本线。
+ *
+ * @module tests/client/chart/order-chart-model
+ */
+
+import { describe, expect, it } from 'vitest';
+import type { ExecutorSessionView } from 'dsh-invest-executor-api';
+import type { OrderChartSubject } from 'dsh-invest-executor-session-ui';
+import {
+  ORDER_CHART_TIMEFRAMES,
+  orderChartAnnotations, orderChartDefaultTimeframe, orderChartProviderKey, orderChartSymbol, orderChartTimeframes,
+} from '../../../src/client/chart/order-chart-model.ts';
+
+const subject: OrderChartSubject = {
+  executorId: 'paper:binance:spot', accountId: 'a1', instrument: 'BTC/USDT',
+  pluginId: 'binance', venue: 'binance', marketType: 'spot',
+};
+
+function viewOf(patch: Partial<ExecutorSessionView> = {}): ExecutorSessionView {
+  return {
+    executorSessionId: 'es_1', asOfSeq: 1, status: 'running', title: 't',
+    clock: { status: 'idle', scheduleKind: null, nextAt: null, lastTickAt: null, lastCause: null, coalescedCount: 0, barCount: 0 },
+    executors: [], accounts: [], actions: [], inbox: [], orders: [], fills: [], positions: [],
+    portfolio: { asOfSeq: 1, currency: 'USDT', equity: '0', unrealizedPnl: '0', exposure: '0', openOrders: 0, pendingApprovals: 0, byAccount: [] },
+    approvals: [], reconcile: [],
+    ...patch,
+  } as unknown as ExecutorSessionView;
+}
+
+describe('orderChartSymbol', () => {
+  it('现货/永续按 venue + 市场键拼；已带 venue 的原样保留', () => {
+    expect(orderChartSymbol(subject)).toBe('binance:spot:BTC/USDT');
+    expect(orderChartSymbol({ ...subject, instrument: 'ANT/USDT:USDT', marketType: 'linear-usdt' }))
+      .toBe('binance:linear-usdt:ANT/USDT:USDT');
+    expect(orderChartSymbol({ ...subject, instrument: 'BINANCE:spot:BTC/USDT' })).toBe('BINANCE:spot:BTC/USDT');
+  });
+
+  it('不把结算段当 venue；市场键不认识时退回 venue:instrument', () => {
+    expect(orderChartSymbol({ ...subject, instrument: 'ANT/USDT:USDT', marketType: 'usdm' }))
+      .toBe('binance:ANT/USDT:USDT');
+    expect(orderChartProviderKey({ ...subject, instrument: 'BINANCE:spot:BTC/USDT' })).toBe('BINANCE');
+  });
+
+  it('没有 venue 或标的时 undefined', () => {
+    expect(orderChartSymbol({ ...subject, instrument: '', venue: '' })).toBeUndefined();
+    expect(orderChartSymbol({ ...subject, instrument: 'BTC/USDT', venue: '', pluginId: '' })).toBeUndefined();
+  });
+});
+
+describe('周期档位', () => {
+  it('只保留宿主声明的档位；空表 fail open', () => {
+    expect(orderChartTimeframes(['15', '60', '1D'])).toEqual(['15', '60']);
+    expect(orderChartTimeframes([])).toEqual(ORDER_CHART_TIMEFRAMES);
+    expect(orderChartTimeframes(['1D'])).toEqual(ORDER_CHART_TIMEFRAMES);
+  });
+
+  it('默认 1h，其次日线', () => {
+    expect(orderChartDefaultTimeframe(['15', '60', '240', 'D'])).toBe('60');
+    expect(orderChartDefaultTimeframe(['15', '240', 'D'])).toBe('D');
+  });
+});
+
+describe('orderChartAnnotations', () => {
+  const openOrder = {
+    clientOrderId: 'c1', executorId: subject.executorId, accountId: 'a1', mode: 'paper' as const,
+    status: 'ack', qty: '0.5', price: '68000', instrument: subject.instrument, side: 'buy' as const, time: 2,
+  };
+  const filledOrder = { ...openOrder, clientOrderId: 'c2', status: 'filled', price: '67000', time: 1 };
+
+  it('只保留当前执行器 + 当前标的的挂单/成交', () => {
+    const annotations = orderChartAnnotations(viewOf({
+      orders: [openOrder, filledOrder, { ...openOrder, clientOrderId: 'other', instrument: 'ETH/USDT' }],
+      fills: [
+        { fillId: 'f1', executorId: subject.executorId, accountId: 'a1', mode: 'paper', qty: '0.5', price: '68000', instrument: subject.instrument, side: 'buy', source: 'session', time: 3, fee: '1' },
+        { fillId: 'f2', executorId: subject.executorId, accountId: 'a1', mode: 'paper', qty: '1', price: '1', instrument: 'ETH/USDT', side: 'buy', source: 'session', time: 4 },
+      ],
+    }), subject);
+    expect(annotations.lines.map((line) => line.id)).toEqual(['order:c1']);
+    expect(annotations.fills.map((fill) => fill.id)).toEqual(['fill:f1']);
+  });
+
+  it('多头回本线加手续费，空头减手续费', () => {
+    const long = orderChartAnnotations(viewOf({
+      positions: [{ executorId: subject.executorId, accountId: 'a1', instrument: subject.instrument, mode: 'paper', qty: '2', avg: '100' }],
+      fills: [{ fillId: 'f1', executorId: subject.executorId, accountId: 'a1', mode: 'paper', qty: '2', price: '100', instrument: subject.instrument, side: 'buy', source: 'session', time: 1, fee: '4' }],
+    }), subject);
+    expect(long.lines.find((line) => line.kind === 'entry')?.price).toBe(100);
+    expect(long.lines.find((line) => line.kind === 'breakeven')?.price).toBe(102);
+
+    const short = orderChartAnnotations(viewOf({
+      positions: [{ executorId: subject.executorId, accountId: 'a1', instrument: subject.instrument, mode: 'paper', qty: '-2', avg: '100' }],
+      fills: [{ fillId: 'f1', executorId: subject.executorId, accountId: 'a1', mode: 'paper', qty: '2', price: '100', instrument: subject.instrument, side: 'sell', source: 'session', time: 1, fee: '4' }],
+    }), subject);
+    expect(short.lines.find((line) => line.kind === 'breakeven')?.price).toBe(98);
+  });
+
+  it('没有持仓/没有价格/没有时间的不进图；签名随内容变化', () => {
+    const empty = orderChartAnnotations(viewOf(), subject);
+    expect(empty.signature).not.toBe('');
+    const withOrder = orderChartAnnotations(viewOf({ orders: [openOrder] }), subject);
+    expect(withOrder.signature).not.toBe(empty.signature);
+    const noPrice = orderChartAnnotations(viewOf({ orders: [{ ...openOrder, price: '0' }] }), subject);
+    expect(noPrice.lines).toEqual([]);
+    const noTimeFill = orderChartAnnotations(viewOf({
+      fills: [{ fillId: 'f', executorId: subject.executorId, accountId: 'a1', mode: 'paper', qty: '1', price: '100', instrument: subject.instrument, side: 'buy', source: 'session' }],
+    }), subject);
+    expect(noTimeFill.fills).toEqual([]);
+  });
+
+  it('挂单/成交超出上限时取最近的', () => {
+    const orders = Array.from({ length: 60 }, (_, index) => ({ ...openOrder, clientOrderId: `c${index}`, time: index }));
+    const fills = Array.from({ length: 120 }, (_, index) => ({
+      fillId: `f${index}`, executorId: subject.executorId, accountId: 'a1', mode: 'paper' as const,
+      qty: '1', price: '100', instrument: subject.instrument, side: 'buy' as const, source: 'session' as const, time: index,
+    }));
+    const annotations = orderChartAnnotations(viewOf({ orders, fills }), subject);
+    expect(annotations.lines).toHaveLength(50);
+    expect(annotations.fills).toHaveLength(100);
+    expect(annotations.fills[0]!.id).toBe('fill:f119');
+  });
+});

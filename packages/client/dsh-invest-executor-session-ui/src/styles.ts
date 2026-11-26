@@ -1739,6 +1739,26 @@ export const SESSION_UI_CSS = `
   background: var(--ex-panel-2);
   overflow: hidden;
 }
+.dsh-invest-executor-session-order-wide {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.dsh-invest-executor-session-order-chart { display: none; min-width: 0; }
+.dsh-invest-executor-session-order-main { min-width: 0; }
+/*
+ * 下单页宽屏三栏：图 | 表单 | 盘口（表单和盘口仍在 ticket 自己的两列里）。
+ * 图只在会话容器够宽时出现；容器查询跟随右侧栏宽度，不看视口。
+ */
+@container (min-width: 900px) {
+  .dsh-invest-executor-session-order-wide {
+    grid-template-columns: minmax(280px, 0.9fr) minmax(0, 1.5fr);
+    align-items: stretch;
+    gap: 12px;
+  }
+  .dsh-invest-executor-session-order-chart { display: block; min-height: 380px; }
+  .dsh-invest-executor-session-order-chart > * { height: 100%; }
+}
 .dsh-invest-executor-session-dock-body {
   flex: 1 1 auto;
   min-height: 0;

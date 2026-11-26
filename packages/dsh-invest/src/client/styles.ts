@@ -333,8 +333,8 @@ const CSS = `
   justify-content: center;
   justify-content: safe center;
   gap: 4px;
-  width: 72px;
-  padding: 8px 6px;
+  width: 60px;
+  padding: 8px 4px;
   /* 亮色下 bg-layer-* 是纯白，导航条会与图表页面糊在一起；用模块底色的浅灰
      （暗色是 neutral-800）把整条导航托出来。按钮本身不再有卡片/胶囊背景。 */
   background: var(--dsw-alias-bg-module-platform, rgba(127, 127, 127, 0.06));
@@ -351,7 +351,8 @@ const CSS = `
   justify-content: center;
   gap: 4px;
   min-height: 52px;
-  padding: 6px 2px;
+  /* 竖栏只有 60px 宽：横向内边距要省，否则英文最长标签 Watchlist 会被截。 */
+  padding: 6px 0;
   border: 0;
   border-radius: 8px;
   background: transparent;
@@ -16968,6 +16969,127 @@ const CSS = `
 .dsh-invest-executor-session-row-status[data-status="failed"], .dsh-invest-executor-session-row-status[data-status="interrupted"] { color: var(--dsh-order-down, #f6465d); }
 .dsh-invest-executor-session-row-open { border: 1px solid var(--dsw-alias-border-l2, #232c38); background: transparent; color: var(--dsw-alias-label-primary, #e8eef7); border-radius: 6px; padding: 3px 8px; font-size: 11px; cursor: pointer; }
 .dsh-invest-executor-session-row-main:hover .dsh-invest-executor-session-row-title { text-decoration: underline; }
+
+/* 下单 dock 左侧的只读 K 线；Vela 自己画 canvas，这里只管卡片与状态层。 */
+.dsh-invest-order-chart {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--dsw-alias-border-l2, #242c37);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-1, #141922);
+}
+.dsh-invest-order-chart-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2, #242c37);
+}
+.dsh-invest-order-chart-symbol {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary, #e9eef7);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dsh-invest-order-chart-venue {
+  flex: 0 0 auto;
+  color: var(--dsw-alias-label-tertiary, #687587);
+  font-size: 9px;
+}
+.dsh-invest-order-chart-timeframes {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 2px;
+  margin-left: auto;
+}
+.dsh-invest-order-chart-timeframes button {
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, #687587);
+  font: inherit;
+  font-size: 9.5px;
+  cursor: pointer;
+}
+.dsh-invest-order-chart-timeframes button:hover { color: var(--dsw-alias-label-primary, #e9eef7); }
+.dsh-invest-order-chart-timeframes button[aria-pressed='true'] {
+  border-color: var(--dsw-alias-border-l2, #242c37);
+  background: var(--dsw-alias-bg-layer-2, #191f29);
+  color: var(--dsw-alias-label-primary, #e9eef7);
+}
+.dsh-invest-order-chart-legend {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  padding: 0 8px 4px;
+  color: var(--dsw-alias-label-tertiary, #687587);
+  font-size: 9px;
+  line-height: 1.5;
+}
+.dsh-invest-order-chart-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dsh-invest-order-chart-legend i {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: var(--dsw-alias-label-tertiary, #687587);
+}
+.dsh-invest-order-chart-legend i[data-tone='buy'],
+.dsh-invest-order-chart-legend i[data-tone='breakeven'] { background: var(--dsw-alias-state-success-primary, #0ecb81); }
+.dsh-invest-order-chart-legend i[data-tone='sell'] { background: var(--dsw-alias-state-error-primary, #f6465d); }
+.dsh-invest-order-chart-body {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.dsh-invest-order-chart-canvas { position: absolute; inset: 0; }
+.dsh-invest-order-chart-status {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px;
+  color: var(--dsw-alias-label-secondary, #9aa7b8);
+  font-size: 10.5px;
+  line-height: 1.5;
+  text-align: center;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1, #141922) 88%, transparent);
+}
+.dsh-invest-order-chart-status button {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--dsw-alias-border-l2, #242c37);
+  border-radius: 5px;
+  background: var(--dsw-alias-bg-layer-2, #191f29);
+  color: var(--dsw-alias-label-secondary, #9aa7b8);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+.dsh-invest-order-chart-status button:hover { color: var(--dsw-alias-label-primary, #e9eef7); }
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */
