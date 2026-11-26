@@ -186,6 +186,22 @@ describe('服务到达时序', () => {
     expect(options?.locale).toBe(NAMESPACE);
   });
 
+  test('子席位名已被旧版 home 声明时,正文退回不带子席位的注册(不整块空白)', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    const register = ctx.slots.register.bind(ctx.slots);
+    // 旧版 dsh-invest-home 在自己的 overlay 条目里声明过这个名字:宿主对重复声明抛错。
+    ctx.slots.register = (spec, component) => {
+      if (spec['children'] !== undefined) {
+        throw new Error('slot "dsh-invest-home.tabs" is already declared (by an entry in "shell.overlay")');
+      }
+      return register(spec, component);
+    };
+    expect(() => ctx.provide('sidebarRightTabs', makeTabs())).not.toThrow();
+    expect(ctx.slots.countOf('sidebar.right.pane.tab')).toBe(1);
+    expect(ctx.slots.optionsOf('sidebar.right.pane.tab')?.['children']).toBeUndefined();
+  });
+
   test('guide 图标真的产出 svg(写错就是胶囊上一个空位)', () => {
     const ctx = new TestCtx();
     apply(ctx);
