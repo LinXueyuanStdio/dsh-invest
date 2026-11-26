@@ -13678,12 +13678,14 @@ const CSS = `
 }
 
 /*
- * 窄档把详情面板从右栏改成贴着图表下沿的抽屉:360px 的右栏在窄容器里会把
- * K 线压成一条(660px 容器只剩 300px 画布),抽屉只盖下半屏,上面仍看得见
- * 图。判据跟图表页自己的查询容器走,侧栏拖宽拖窄时同一份 DOM 来回切。
+ * 窄档把每一个侧栏面板(订单/日记/Pine/详情,含 Vela 自带的对象树与数据窗口)
+ * 从右栏改成贴着图表下沿的抽屉:300–380px 的右栏在窄容器里会把 K 线压成一条
+ * (660px 容器只剩 300px 画布),抽屉只盖下半屏,上面仍看得见图。判据跟图表页
+ * 自己的查询容器走,侧栏拖宽拖窄时同一份 DOM 来回切。最大化仍按 Vela 的
+ * [data-maximized](铺满整块画布),不参与这条。
  */
 @container dsh-invest-chart (max-width: 860px) {
-  .dsh-invest-chart-canvas .vela-panel.dsh-invest-stock-detail-panel:not([data-maximized]) {
+  .dsh-invest-chart-canvas .vela-panel:not([data-maximized]) {
     position: absolute;
     inset: auto 0 0 0;
     width: auto;
@@ -13691,13 +13693,23 @@ const CSS = `
     height: clamp(190px, 50%, 520px);
     max-height: 100%;
     z-index: 25;
+    overflow: hidden;
     border-inline-start: 0;
     border-top: 1px solid var(--vela-border, var(--dsw-alias-border-l1, #e3e3e3));
     box-shadow: 0 -12px 28px rgba(0, 0, 0, 0.12);
   }
 
+  /*
+   * 面板 body 常被写成 min-height:100%(ext 面板那一族),那会让它比抽屉多出
+   * 一个 header 的高度、把内容顶到面板下边框之外;抽屉里高度由 flex 分配,
+   * 内容自己滚动。
+   */
+  .dsh-invest-chart-canvas .vela-panel .vela-panel-body {
+    min-height: 0;
+  }
+
   /* 抽屉的宽度是容器给的,横向拖拽没有意义。 */
-  .dsh-invest-chart-canvas .dsh-invest-stock-detail-panel .vela-panel-resizer {
+  .dsh-invest-chart-canvas .vela-panel .vela-panel-resizer {
     display: none;
   }
 }
