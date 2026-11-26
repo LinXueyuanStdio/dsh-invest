@@ -169,7 +169,6 @@ import { createQuoteService, type QuoteService } from './host/quotes/service.ts'
 import { createTickerAggregator } from './host/quotes/ticker-aggregator.ts';
 import { muxHealthOf, type MuxHealth } from './host/mux/health.ts';
 import { MUX_MAX_FRAME_BYTES } from './shared/mux/limits.ts';
-import { KIND_IDS, isKindId } from './shared/mux/wire.ts';
 import { leaseMux, type MuxBundle } from './host/mux/shared.ts';
 import type { DetailConnect, DetailProviderInfo } from './shared/detail.ts';
 import { selectSignalPlot } from './host/trading/signal-script.ts';
@@ -210,6 +209,7 @@ import {
   type ExecutorSessionHeader,
 } from 'dsh-invest-executor-session-format';
 import { registerExecutorBridgeActions } from './host/trading/executor-actions.ts';
+import { deliverTriggerFire } from './host/trading/executor-session-trigger-delivery.ts';
 import { createExecutorApprovalBroker, type ExecutorApprovalBroker } from './host/trading/executor-approval-broker.ts';
 import { legacyFactoryOf, type ExecutionKindRule, type OpenedExecution } from './host/trading/executor-host.ts';
 import { createMarketObservationPort } from './host/trading/market-observation-host.ts';
@@ -4008,21 +4008,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           events, append, agents: () => agentsService,
         }),
       }),
-      onTriggerFired: async (handle, fire, definition) => {
-        // 只有定义里点名了订阅目标才投递；否则 held，不猜订阅者。
-        const kind = definition.params['subscriptionKind'];
-        const key = definition.params['subscriptionKey'];
-        if (typeof kind !== 'string' || !isKindId(kind) || key === undefined) return 'held';
-        const agents = await host.listAgents(handle.id);
-        const delivered = await subscriptions.publish({
-          kind,
-          key,
-          payload: { triggerId: fire.triggerId, fireId: fire.fireId, occurrenceKey: fire.occurrenceKey },
-          meta: { asOf: fire.at },
-          agentSessionIds: agents,
-        });
-        return delivered > 0 ? 'injected' : 'held';
-      },
+      onTriggerFired: async (handle, fire, definition) => deliverTriggerFire({
+        definition,
+        fire,
+        agents: await host.listAgents(handle.id),
+        publish: (frame) => subscriptions.publish(frame),
+      }),
       beforeArm: (handle, compose) => reconcileSession({
         handle, append: (event) => compose.append(event),
         openTrading: openTradingExecution, now: () => Date.now(),

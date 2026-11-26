@@ -24,7 +24,9 @@ const OPEN = new Set(['intent', 'ack', 'partial']);
 function idOf(value: unknown): string | undefined {
   if (typeof value === 'string' && value !== '') return value;
   if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-    const id = (value as Record<string, unknown>)['id'];
+    const row = value as Record<string, unknown>;
+    // 交易所的挂单行两种形状：OpenOrderView 带 clientOrderId，原始 payload 带 id。
+    const id = row['clientOrderId'] ?? row['id'];
     if (typeof id === 'string' && id !== '') return id;
   }
   return undefined;
@@ -182,7 +184,8 @@ export async function reconcileSession(options: ReconcileOptions): Promise<Recon
           accountId: account.accountId,
         },
       });
-      if (decision === 'adopt') {
+      // halt 也要先让账本等于交易所（spec R3：先 adopt，再拉闸）。
+      if (decision === 'adopt' || (decision === 'halt' && diff.driftClass === 'external-order')) {
         await options.append({
           v: 2,
           type: 'order/adopted',
