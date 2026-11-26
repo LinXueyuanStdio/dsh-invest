@@ -1,9 +1,12 @@
 /**
- * 腾讯 A 股的行情轮询切面：`ticker` 与 `orderbook` 各自一条按标的的连接。
+ * 腾讯 A 股的行情轮询切面：`ticker`、`orderbook`、`trades` 各自一条按标的的连接。
  *
- * 两个通道分开连接：盘口的读取要拿名称/五档（失败会回退），ticker 只读报价；
- * 一条出问题时不该连累另一条。上游没有推送，都按 HTTP 轮询：
- * ticker 5s、盘口 3s，行情时间不再前进（休市/停牌）时降到 60s。连接/宽限/重连仍归 Hub。
+ * 三个通道分开连接：盘口的读取要拿名称/五档（失败会回退），ticker 只读报价，
+ * 逐笔只读成交明细；一条出问题时不该连累另一条。上游没有推送，都按 HTTP 轮询：
+ * ticker 5s、盘口与逐笔 3s，行情时间不再前进（休市/停牌）时降到 60s。
+ * 连接/宽限/重连仍归 Hub。
+ *
+ * 逐笔的翻页与「最新一屏」在 `ticks.ts` 里；这里只管把新成交变成帧。
  *
  * @module dsh-invest-provider-tencent-finance/host/orderbook-stream
  */
@@ -17,18 +20,31 @@ import type {
   StreamFrame,
   StreamSpec,
   StreamTicker,
+  StreamTrade,
 } from 'dsh-invest';
-import { tencentQuoteReader, type TencentQuoteReader } from './detail.ts';
+import { symbolOf, tencentQuoteReader, type TencentQuoteReader } from './detail.ts';
+import { tencentTickReader, tickDayOf, tickTimeOf, TICK_PAGE_SIZE, type TencentTickReader } from './ticks.ts';
 
 const ORDERBOOK_INTERVAL_MS = 3_000;
 const TICKER_INTERVAL_MS = 5_000;
+/** 逐笔是约 3 秒一笔的分笔，轮询跟上游粒度对齐。 */
+const TRADES_INTERVAL_MS = 3_000;
 /** 休市/停牌时行情时间不再前进，60s 一枪足够；行情一动就回到正常间隔。 */
 const IDLE_INTERVAL_MS = 60_000;
-/** 报价时间落后这么久就按「没在动」处理。 */
+/** 报价/成交时间落后这么久就按「没在动」处理。 */
 const IDLE_AFTER_MS = 5 * 60_000;
+/**
+ * 冷启动回填多少笔。
+ *
+ * 客户端只留 60 笔，而 `trades` 的 journal 窗口是 64 帧 —— 整日几千笔一次性灌进去
+ * 只会溢出重来，所以只发最新一屏。
+ */
+const TRADE_TAIL = 60;
+/** 一次轮询最多往后补几页；3 秒内不可能长出新的一页以上。 */
+const TRADE_PAGE_SLACK = 2;
 
 /** 本切面轮询的通道。 */
-type PolledChannel = 'ticker' | 'orderbook';
+type PolledChannel = 'ticker' | 'orderbook' | 'trades';
 
 export interface TencentOrderBookOptions {
   readonly intervalMs?: number;
@@ -37,10 +53,14 @@ export interface TencentOrderBookOptions {
   readonly warn?: (message: string) => void;
   /** 测试注入；缺省用 tencentQuoteReader。 */
   readonly provider?: TencentQuoteReader;
+  /** 测试注入；缺省用 tencentTickReader。 */
+  readonly ticks?: TencentTickReader;
 }
 
 function channelOf(spec: StreamSpec): PolledChannel | undefined {
-  return spec.channel === 'ticker' || spec.channel === 'orderbook' ? spec.channel : undefined;
+  return spec.channel === 'ticker' || spec.channel === 'orderbook' || spec.channel === 'trades'
+    ? spec.channel
+    : undefined;
 }
 
 function portOf(init: ConnectionInit, warn: (message: string) => void): DetailPorts {
@@ -52,7 +72,7 @@ function portOf(init: ConnectionInit, warn: (message: string) => void): DetailPo
 }
 
 /**
- * 造腾讯的行情切面（`ticker` + `orderbook`，两条独立连接）。
+ * 造腾讯的行情切面（`ticker` + `orderbook` + `trades`，各一条独立连接）。
  * @param options - 轮询间隔与诊断出口。
  * @returns `stream` 切面。
  */
@@ -61,10 +81,11 @@ export function createTencentOrderBookStream(options: TencentOrderBookOptions = 
   const tickerInterval = options.tickerIntervalMs ?? TICKER_INTERVAL_MS;
   const warn = options.warn ?? (() => {});
   const provider = options.provider ?? tencentQuoteReader();
+  const ticks = options.ticks ?? tencentTickReader;
 
   return {
     caps: {
-      channels: ['ticker', 'orderbook'],
+      channels: ['ticker', 'orderbook', 'trades'],
       unwatch: true,
       // 一条逻辑连接只装一个标的的一个通道；Hub 的 connKey 因此按两者分开。
       connKey: (spec) => `tencent#${spec.channel}#${spec.series.symbol}`,
@@ -78,7 +99,7 @@ export function createTencentOrderBookStream(options: TencentOrderBookOptions = 
         const channel = channelOf(spec);
         if (channel !== undefined) active.set(spec.key, channel);
       }
-      if (active.size === 0) throw Object.assign(new Error('tencent: 没有 ticker/orderbook spec'), { code: 'bad-args' });
+      if (active.size === 0) throw Object.assign(new Error('tencent: 没有 ticker/orderbook/trades spec'), { code: 'bad-args' });
       if (!provider.accepts({ venue: first.series.venue, ticker: first.series.symbol })) {
         throw Object.assign(new Error(`tencent: 不提供 ${first.series.symbol} 的报价`), { code: 'not-covered' });
       }
@@ -93,25 +114,142 @@ export function createTencentOrderBookStream(options: TencentOrderBookOptions = 
       let marketClosed = false;
       /** 最近一条报价的上游时间；行情不动时用它降频。 */
       let quoteAt: number | undefined;
+      /**
+       * 逐笔的交易日：上游只给 `HH:MM:SS`，日期必须取自报价快照。
+       * 开盘前上游可能还挂着上一交易日的明细，用本地时钟会让整屏成交标错日。
+       */
+      let tickDay: string | undefined;
+      /** 已发出的最大序号；`-1` = 还没发过。 */
+      let tickSeq = -1;
+      /**
+       * 已发出的最新一笔的 `HH:MM:SS`。
+       *
+       * 认「换日」不能看序号：新一天从 0 重来，很可能比昨天的游标还小、也可能正好撞上，
+       * 两种都不保险。时刻反而干净 —— 新一天最早的一笔（09:25）一定早于昨天收盘那笔。
+       */
+      let lastClock: string | undefined;
+      /** 当前已知的末页；稳态只重读它。 */
+      let tickPage = 0;
+      /** 最近一次**收到新成交**的时刻；成交停了（休市/停牌）就降频。 */
+      let lastTickAt: number | undefined;
+      /**
+       * 逐笔通道可用。
+       *
+       * 「当日还没有成交」不是「这个源不支持」：开盘前连上一整天都没有明细，
+       * 把它报成 `not-covered` 会让界面把逐笔列永久隐藏（客户端只认一次）。
+       */
+      let tradesUsable = true;
       const notify = (): void => { wake?.(); wake = undefined; };
-      const hasOrderBook = (): boolean => [...active.values()].includes('orderbook');
+      const hasChannel = (channel: PolledChannel): boolean => [...active.values()].includes(channel);
+      const hasOrderBook = (): boolean => hasChannel('orderbook');
       const idle = (): boolean => {
         if (hasOrderBook()) return marketClosed;
+        if (hasChannel('trades')) return lastTickAt !== undefined && Date.now() - lastTickAt > IDLE_AFTER_MS;
         return quoteAt !== undefined && Date.now() - quoteAt > IDLE_AFTER_MS;
       };
       const intervalOf = (): number => {
         if (idle()) return IDLE_INTERVAL_MS;
-        return hasOrderBook() ? orderbookInterval : tickerInterval;
+        if (hasOrderBook()) return orderbookInterval;
+        return hasChannel('trades') ? TRADES_INTERVAL_MS : tickerInterval;
       };
 
-      const emit = (channel: PolledChannel, payload: unknown): number => {
+      const emitEach = (channel: PolledChannel, payloads: readonly unknown[]): number => {
         let queued = 0;
-        for (const [key, one] of active) {
-          if (one !== channel) continue;
-          queue.push({ kind: 'frame', key, payload });
-          queued += 1;
+        for (const payload of payloads) {
+          for (const [key, one] of active) {
+            if (one !== channel) continue;
+            queue.push({ kind: 'frame', key, payload });
+            queued += 1;
+          }
         }
         return queued;
+      };
+
+      const emit = (channel: PolledChannel, payload: unknown): number => emitEach(channel, [payload]);
+
+      /**
+       * 读逐笔：冷启动（还没有交易日）先拿快照定日、二分找末页、回填最新一屏；
+       * 之后每次从已知末页往后读，只发序号更新的那些。
+       * @returns 这一枪是否给了帧。
+       */
+      const readTrades = async (
+        query: { readonly venue: string; readonly ticker: string; readonly locale: 'zh' },
+      ): Promise<boolean> => {
+        const symbol = symbolOf(first.series.symbol);
+        if (symbol === undefined) {
+          tradesUsable = false;
+          ended = true;
+          queue.push({ kind: 'status', state: 'retrying' });
+          notify();
+          return false;
+        }
+
+        if (tickDay === undefined) {
+          const quote = await provider.ticker(query, ports);
+          if (ended) return false;
+          if (!quote.ok) {
+            if (quote.code === 'not-covered' || quote.code === 'bad-args') {
+              tradesUsable = false;
+              ended = true;
+              queue.push({ kind: 'status', state: 'retrying' });
+              notify();
+              return false;
+            }
+            queue.push({ kind: 'status', state: 'retrying' });
+            notify();
+            return false;
+          }
+          const day = tickDayOf(quote.data.timestamp);
+          if (day === undefined) {
+            queue.push({ kind: 'status', state: 'retrying' });
+            notify();
+            return false;
+          }
+          tickDay = day;
+          tickPage = await ticks.findLastPage(ports, symbol) ?? 0;
+        }
+
+        const day = tickDay;
+        if (day === undefined) return false;
+        const payloads: StreamTrade[] = [];
+        // 上界先钉住：循环里 `tickPage` 会前进，条件里读它会变成不封顶。
+        const until = tickPage + TRADE_PAGE_SLACK;
+        for (let page = tickPage; page <= until; page += 1) {
+          const one = await ticks.readPage(ports, symbol, page);
+          if (ended || one === undefined) break;
+          // 换日：丢掉这一页，下一枪按冷启动重定日。
+          const newest = one.ticks[one.ticks.length - 1];
+          if (newest !== undefined && lastClock !== undefined && newest.clock < lastClock) {
+            tickDay = undefined;
+            tickSeq = -1;
+            tickPage = 0;
+            lastClock = undefined;
+            return false;
+          }
+          tickPage = page;
+          const fresh = one.ticks.filter((tick) => tick.seq > tickSeq);
+          if (fresh.length > 0) {
+            tickSeq = fresh[fresh.length - 1]!.seq;
+            lastClock = fresh[fresh.length - 1]!.clock;
+            lastTickAt = Date.now();
+            for (const tick of fresh.length > TRADE_TAIL ? fresh.slice(-TRADE_TAIL) : fresh) {
+              payloads.push({
+                id: String(tick.seq),
+                price: tick.price,
+                // 逐笔的量是手（科创板在这一路也是手，与 K 线不同），`amount` 要股。
+                amount: tick.volume * 100,
+                ...(tick.side === undefined ? {} : { side: tick.side }),
+                timestamp: tickTimeOf(day, tick.clock),
+              });
+            }
+          }
+          // 末页没满说明后面还没有新页。
+          if (one.ticks.length < TICK_PAGE_SIZE) break;
+        }
+        if (payloads.length === 0) return false;
+        if (emitEach('trades', payloads) === 0) return false;
+        notify();
+        return true;
       };
 
       /** 读一个通道；至少给一条帧时返回 true。 */
@@ -119,6 +257,7 @@ export function createTencentOrderBookStream(options: TencentOrderBookOptions = 
         if (ended) return false;
         const query = { venue: first.series.venue, ticker: first.series.symbol, locale: 'zh' } as const;
         try {
+          if (channel === 'trades') return await readTrades(query);
           if (channel === 'orderbook') {
             const result = await provider.depth(query, ports);
             if (ended) return false;
@@ -194,10 +333,11 @@ export function createTencentOrderBookStream(options: TencentOrderBookOptions = 
 
       const firstChannel = active.get(first.key);
       if (firstChannel === undefined) {
-        throw Object.assign(new Error('tencent: 第一条 spec 不是 ticker/orderbook'), { code: 'bad-args' });
+        throw Object.assign(new Error('tencent: 第一条 spec 不是 ticker/orderbook/trades'), { code: 'bad-args' });
       }
       const firstRead = await readChannel(firstChannel);
-      if (!firstRead) {
+      // 逐笔空屏是正常状态（还没成交、开盘前），只有上游明确拒绝才算不覆盖。
+      if (!firstRead && !(firstChannel === 'trades' && tradesUsable)) {
         const error = new Error(`tencent: ${first.series.symbol} 报价不可用`);
         throw Object.assign(error, { code: 'not-covered' });
       }

@@ -19,22 +19,27 @@
 
 ## 行情通道（stream）
 
-`ticker` 与 `orderbook` 是**两条独立的按标的连接**，各自读、各自退订：
+`ticker`、`orderbook`、`trades` 是**三条独立的按标的连接**，各自读、各自退订：
 
 | 通道 | connKey | 间隔 | 载荷 |
 |---|---|---|---|
 | `ticker` | `tencent#ticker#<symbol>` | 5s | 最新 / 买卖一 / 昨收 / 开高低 / 涨跌幅 / 量额 |
 | `orderbook` | `tencent#orderbook#<symbol>` | 3s | 五档 + 最新 / 昨收 / 开高低 / 量额 / 换手 / 涨跌停 |
+| `trades` | `tencent#trades#<symbol>` | 3s | 当日分笔（约 3 秒一笔）：价 / 手 / 额 / 主动买卖 |
 
 - `ticker` 只读 `qt.gtimg.cn` 的全量报价（只解析报价字段）；`orderbook` 首次用
   `fqkline/get` 拿 UTF-8 名称，之后轮询 `qt.gtimg.cn`。
 - 上游还有简版报价 `qt.gtimg.cn/q=s_<code>`，但只有价/涨跌/量/额 —— 没有开高低与
   昨收，所以 ticker 不用它。
-- 覆盖 0/3/6 开头的 A 股；场内基金（5/1 开头）两条都不提供。
+- 覆盖 0/3/6 开头的 A 股；场内基金（5/1 开头）三条都不提供。
 - 科创板（688/689）的量按股，其余按手 ×100。
 - 行情时间不再前进（休市 / 午休 / 停牌）时降到 60s，一动就回到正常间隔；不清空最后一帧。
+- `trades` 读 `stock.gtimg.cn` 的成交明细：一页 70 笔、翻到空页为止，没有「取最近 N 笔」
+  的参数，所以冷启动用倍增 + 折半找末页（实测 1.3s），之后只重读末页并按序号增量发。
+  回填只发最新 60 笔（客户端只留 60 条，`trades` 的 journal 窗口是 64 帧）。
+  只有最近一个交易日、不含北交所与指数；量是手，驱动折成股后放进 `amount`。
 
-不提供 `trades` / `news` / `profile`；资讯与简况由东财 provider 提供。
+不提供 `news` / `profile`；资讯与简况由东财 provider 提供。
 
 ## dataset（行情侧栏）
 

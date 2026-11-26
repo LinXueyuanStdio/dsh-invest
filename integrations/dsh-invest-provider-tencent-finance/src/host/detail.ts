@@ -80,8 +80,8 @@ function numberOf(value: unknown): number | undefined {
   return undefined;
 }
 
-/** 腾讯 symbol；只认沪深 A 股（0/3/6 开头）。 */
-function symbolOf(ticker: string): string | undefined {
+/** 腾讯 symbol；只认沪深 A 股（0/3/6 开头）。逐笔也用这个口径。 */
+export function symbolOf(ticker: string): string | undefined {
   const symbol = tencentSymbolOf(ticker);
   if (symbol === undefined) return undefined;
   const code = symbol.slice(2);

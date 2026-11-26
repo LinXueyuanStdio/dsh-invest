@@ -15,7 +15,7 @@
 | `polymarket` | — | — | ✅ | ✅ | — | — | CLOB market WS |
 | `sina.futures` | — | ✅ | — | — | — | — | `wss://w.sinajs.cn/wskt` |
 | `longbridge` | — | ✅ | ✅ | ✅ | — | ✅（orders/myTrades 推送，余额/持仓 30s 快照） | Longbridge OpenAPI SDK（QuoteContext/TradeContext） |
-| `tencent-finance` | — | ✅（轮询 5s） | — | ✅（轮询 3s） | — | — | 只有 HTTP（`qt.gtimg.cn`） |
+| `tencent-finance` | — | ✅（轮询 5s） | ✅（轮询 3s，当日分笔） | ✅（轮询 3s） | — | — | 只有 HTTP（`qt.gtimg.cn` / `stock.gtimg.cn`） |
 | `eastmoney` | — | ✅（轮询 5s） | — | ✅（轮询 3s，只 ETF） | — | — | 只有 HTTP（`push2`） |
 | `infoway` | — | — | — | ✅（轮询 3s） | — | — | 只有 HTTP；免费档 1 次/秒 |
 | `fmp` | — | — | — | — | — | — | EOD REST |
@@ -111,6 +111,33 @@ CLOB 公共 WS：`wss://ws-subscriptions-clob.polymarket.com/ws/market`。按 to
 `StreamTicker` 因此有 `open/high/low/prevClose` 四个可选字段：加密是 24 小时窗口，
 股票是当日。长桥的报价没有昨收，缺省。
 
+### 2.6.1 腾讯的 `trades`
+
+逐笔是**第三条独立连接**（`tencent#trades#<symbol>`），读
+`stock.gtimg.cn/data/index.php?appn=detail&action=data&c=<symbol>&p=<page>`：
+一页 70 笔，`p` 从 0 递增，翻过末页回**空 body**。量是手、额是元，方向是 `S`/`B`/`M`
+（中性，如集合竞价与盘后定价），约 3 秒一笔的**分笔**，不是 Level-2 逐笔。
+2026-11-27 实测：`sh600519` 全天 3700 笔 / 53 页，`sz000001` 4620 笔 / 67 页。
+
+三个上游事实决定了驱动长什么样（实现在 `host/ticks.ts`）：
+
+1. **没有「取最近 N 笔」的参数**，最新成交只在末页。页号单调，所以冷启动用
+   倍增 + 折半找末页（约 12 次请求、实测 1.3s），稳态只重读已知末页。
+   末页没满 70 笔就说明后面还没有新页，不必再探。
+2. **只有 `HH:MM:SS`，没有日期**。交易日取自报价快照（`ticker` 的 `timestamp`），
+   不是本地时钟 —— 开盘前上游可能还挂着上一交易日的明细，用本地时间会把整屏成交
+   标成今天。换日靠**时刻回退**认（新一天最早那笔 09:25 一定早于昨天收盘），
+   不靠序号：序号每天都从 0 重来，可能比昨天游标小、也可能正好撞上。
+3. **响应是纯 ASCII**（数字 + `/` + `|` + `B/S/M`），按普通文本取即可，不用
+   `binary` 与 GBK。
+
+回填只发**最新 60 笔**：客户端本来就只留 60 条，而 `trades` 是 `journal` 投递、
+隐藏期间的窗口只有 64 帧 —— 整日几千笔一次性灌进去只会溢出重来。翻页与解析在
+`host/ticks.ts`，驱动只负责把新 `seq` 变成帧（`id` 用序号，客户端据此去重）。
+
+「当日还没有成交」不是 `not-covered`：开盘前连上一整天都没有明细，报成不覆盖会让
+界面把逐笔列永久隐藏（客户端只认一次）。只有上游明确说没有这只标的才 `not-covered`。
+
 ### 2.7 Sina 期货
 
 `wss://w.sinajs.cn/wskt?list=nf_AU0` / `hf_GC`。只接入 `ticker`：内盘商品、中金所
@@ -130,7 +157,7 @@ CLOB 公共 WS：`wss://ws-subscriptions-clob.polymarket.com/ws/market`。按 to
 | Infoway 的 ticker | 上游只有逐标的的 `batch_trade`/`batch_depth`，没有横截面报价；免费档 1 次/秒，按标的轮询会把额度吃光，所以不声明 ticker |
 | Infoway 的推送 | 上游 WS 没有公开协议/当前代码没有驱动 |
 | Polymarket 的 ticker | CLOB 没有稳定的单标的「最新价」推送（`last_trade_price` 是逐笔），不用逐笔伪造 |
-| 腾讯 / 东财的 `trades` | 公开接口没有逐笔序列 |
+| 东财的 `trades` | 端点可用（`push2/api/qt/stock/details/get`），provider 未接。2026-11-27 在本机实测：`push2.*` 整族（含仓库自己在用的 `ulist.np`）TCP 都起不来，是 IP 级风控，字段位序与 `pos` 语义因此没能在真实响应上核对 —— 不拿没验过的解析落代码 |
 
 ## 5. 验证
 
