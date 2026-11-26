@@ -1,6 +1,7 @@
 import type {
   ActionCall,
   ActionDescriptor,
+  RecoveryOrder,
   ActionOwner,
   ActionTarget,
   AuthorizeDecision,
@@ -171,6 +172,7 @@ export interface ExecutorWorkerOptions {
   execute(call: ActionCall): Promise<ExecutorReceipt>;
   append?(event: PendingExecutorEvent): Promise<void>;
   drain?(): Promise<void>;
+  recover?(input: { readonly orders: readonly RecoveryOrder[] }): Promise<void>;
   now?(): number;
   restore?: readonly RestoredInboxItem[];
 }
@@ -211,6 +213,9 @@ export function createExecutorWorker(options: ExecutorWorkerOptions): Executor {
     },
     async drain() {
       if (options.drain !== undefined) await options.drain();
+    },
+    async recover(input) {
+      if (options.recover !== undefined) await options.recover(input);
     },
     async pumpOne(authorize) {
       assertOpen();

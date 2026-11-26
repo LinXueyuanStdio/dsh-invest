@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { PendingExecutorEvent } from 'dsh-invest-executor';
-import { createInjectionDelivery, injectionBodyOf } from '../../../src/host/trading/inject-delivery.ts';
+import { createInjectionDelivery, injectionBodyOf, recoverInjections } from '../../../src/host/trading/inject-delivery.ts';
 import type { MuxSubscriptionDelivery } from '../../../src/host/mux/session-subscriptions.ts';
 
 const frame = (payload: unknown = { close: 100 }): MuxSubscriptionDelivery => ({
@@ -59,4 +59,56 @@ it('truncates the body to 16 KiB of UTF-8 without breaking the digest rule', () 
   expect(Buffer.byteLength(body, 'utf8')).toBeLessThanOrEqual(16_384);
   const small = injectionBodyOf(frame());
   expect(small.startsWith('[dsh-invest bars ')).toBe(true);
+});
+
+function preparedEvents(): Parameters<typeof recoverInjections>[0]['events'] {
+  return [{
+    v: 2, seq: 1, at: 1_000, type: 'inject/prepared',
+    data: {
+      injectionId: 'inj_1', subscriptionId: 'sub_1', agentSessionId: 'agent-1',
+      source: { kind: 'bars', key: 'btc' }, messageId: 'msg_inj_1',
+      digest: 'sha256:x', text: 'payload',
+    },
+  }];
+}
+
+it('completes a prepared injection found in the agent inbox without resending', async () => {
+  const appended: PendingExecutorEvent[] = [];
+  const sent: unknown[] = [];
+  const count = await recoverInjections({
+    events: preparedEvents(),
+    append: async (event) => { appended.push(event); },
+    agents: () => ({ get: () => ({ followup: (input: unknown) => sent.push(input) }) }),
+    hasMessage: () => true,
+  });
+  expect(count).toBe(1);
+  expect(sent).toEqual([]);
+  expect(appended.map((event) => event.type)).toEqual(['inject/delivered']);
+});
+
+it('resends the same messageId when the inbox has no copy', async () => {
+  const appended: PendingExecutorEvent[] = [];
+  const sent: Array<{ id?: string }> = [];
+  await recoverInjections({
+    events: preparedEvents(),
+    append: async (event) => { appended.push(event); },
+    agents: () => ({ get: () => ({ followup: (input: { id?: string }) => sent.push(input) }) }),
+    hasMessage: () => false,
+    now: () => 2_000,
+  });
+  expect(sent.map((entry) => entry.id)).toEqual(['msg_inj_1']);
+  expect(appended.map((event) => event.type)).toEqual(['inject/sent', 'inject/delivered']);
+});
+
+it('fails a sent injection whose agent is offline instead of resending forever', async () => {
+  const appended: PendingExecutorEvent[] = [];
+  await recoverInjections({
+    events: [
+      ...preparedEvents(),
+      { v: 2, seq: 2, at: 1_100, type: 'inject/sent', data: { injectionId: 'inj_1', at: 1_100 } },
+    ],
+    append: async (event) => { appended.push(event); },
+    agents: () => ({ get: () => undefined }),
+  });
+  expect(appended.map((event) => event.type)).toEqual(['inject/failed']);
 });

@@ -419,3 +419,28 @@ test('keeps draining after one cancel throws', async () => {
     .toEqual(['c2']);
   expect(events.some((event) => event.type === 'error/raised')).toBe(true);
 });
+
+test('recovers a partial order from venue status without resending it', async () => {
+  const { append, events } = collector();
+  const placed: unknown[] = [];
+  const executor = adapt(legacy({
+    place: async (intent) => { placed.push(intent); return { orderId: 'o-1' }; },
+    orderStatus: async () => ({
+      status: 'partial', filledQty: 0.4, filledNotional: 40, feeNotional: 0.1, venueOrderId: 'v-1',
+    }),
+  }), { append });
+
+  await executor.recover?.({ orders: [{ clientOrderId: 'c1', qty: 1, price: 100, filledQty: 0 }] });
+
+  expect(placed).toEqual([]);
+  expect(events.filter((event) => event.type === 'fill/fill')).toHaveLength(1);
+  const partial = events.find((event) => event.type === 'order/partial');
+  expect(partial?.data).toMatchObject({ clientOrderId: 'c1', filledQty: 0.4, venueOrderId: 'v-1' });
+});
+
+test('marks an order unknown when neither status nor openOrders can be read', async () => {
+  const { append, events } = collector();
+  const executor = adapt(legacy({}), { append });
+  await executor.recover?.({ orders: [{ clientOrderId: 'c1' }] });
+  expect(events.map((event) => event.type)).toEqual(['order/unknown']);
+});

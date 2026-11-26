@@ -156,7 +156,7 @@ import { MUX_PATH } from './shared/mux/wire.ts';
 import { createMuxServer, type MuxSocket } from './host/mux/server.ts';
 import { createMuxBroker, type MuxBroker, type MuxPlanner } from './host/mux/broker.ts';
 import { createMuxSessionSubscriptions, type MuxSessionSubscriptions } from './host/mux/session-subscriptions.ts';
-import { createInjectionDelivery, type InjectionDeliver } from './host/trading/inject-delivery.ts';
+import { createInjectionDelivery, recoverInjections, type InjectionDeliver } from './host/trading/inject-delivery.ts';
 import { createKindRegistry } from './host/mux/kinds/index.ts';
 import { createMarketPlanners, MARKET_KIND_INFOS, type MarketKindId } from './host/mux/kinds/market.ts';
 import { createPrivatePlanners, PRIVATE_KIND_INFOS, type PrivateKindId } from './host/mux/kinds/private.ts';
@@ -3967,6 +3967,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       finalReconcile: (handle, append) => reconcileSession({
         handle, append, openTrading: openTradingExecution, now: () => Date.now(),
       }).then(() => undefined),
+      injections: () => ({
+        recover: ({ events, append }) => recoverInjections({
+          events, append, agents: () => agentsService,
+        }),
+      }),
       beforeArm: (handle, compose) => reconcileSession({
         handle, append: (event) => compose.append(event),
         openTrading: openTradingExecution, now: () => Date.now(),

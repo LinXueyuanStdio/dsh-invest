@@ -15,6 +15,7 @@ import type {
   ExecutorSessionHeader,
 } from 'dsh-invest-executor-session-format';
 import { PersistenceError, type ExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence';
+import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
 import { describeError } from '../../shared/errors.ts';
 import { createSessionCompose } from './executor-session-compose.ts';
 import { buildExecutorSessionHeader } from './executor-session-header.ts';
@@ -80,6 +81,13 @@ export interface ExecutorSessionHostOptions {
     handle: ExecutorSessionHandle,
     compose: ComposeExecutor,
   ) => Promise<void> | void;
+  /** 注入恢复端口；缺席 = 不恢复（不猜 agent inbox 的形状）。 */
+  readonly injections?: (executorSessionId: string) => {
+    recover(input: {
+      readonly events: readonly ExecutorEvent[];
+      readonly append: (event: PendingExecutorEvent) => Promise<void>;
+    }): Promise<number>;
+  };
   /** order 状态未知时的对账；按会话分派（同一宿主可能同时驱动多条会话）。 */
   readonly onUnknown?: (executorSessionId: string) => Promise<void> | void;
   /** loop 起来之后通知外部（行情订阅用它拿 header/持仓）。 */
@@ -394,6 +402,47 @@ export function createExecutorSessionHost(
     return handle;
   }
 
+  const OPEN_ORDER = new Set(['intent', 'ack', 'partial']);
+
+  /**
+   * attach 之后的恢复：先收口注入，再按 clientOrderId 回查订单。只补事实，不重发单。
+   * 失败只 warn：恢复是尽力而为，不能因为一个 agent 不在线就让会话打不开。
+   */
+  async function recoverSession(handle: ExecutorSessionHandle): Promise<void> {
+    const events: ExecutorEvent[] = [];
+    for await (const event of handle.events()) events.push(event);
+    const snapshot = projectExecutorSession(events);
+    const injections = options.injections?.(handle.id);
+    const unresolved = snapshot.injects.filter((entry) => entry.status === 'prepared' || entry.status === 'sent');
+    if (injections !== undefined && unresolved.length > 0) {
+      await injections.recover({ events, append: (event) => service.append(handle, event) });
+    }
+    const compose = composes.get(handle.id)?.compose;
+    if (compose === undefined) return;
+    const open = Object.values(snapshot.orders).filter((order) => OPEN_ORDER.has(order.status));
+    for (const account of handle.header.accounts) {
+      const orders = open
+        .filter((order) => order.executorId === account.executorId && order.accountId === account.accountId)
+        .map((order) => ({
+          clientOrderId: order.clientOrderId,
+          ...(order.qty === undefined ? {} : { qty: order.qty }),
+          ...(order.price === undefined ? {} : { price: order.price }),
+          ...(order.filledQty === undefined ? {} : { filledQty: order.filledQty }),
+          ...(order.instrument === undefined ? {} : { instrument: order.instrument }),
+          ...(order.side === undefined ? {} : { side: order.side }),
+        }));
+      if (orders.length === 0) continue;
+      const executor = compose.executorOf({
+        kind: 'executor', executorId: account.executorId, accountId: account.accountId,
+      });
+      try {
+        await executor?.recover?.({ orders });
+      } catch (error) {
+        warn(`[dsh-invest] order recovery failed for ${handle.id}:${describeError(error)}`);
+      }
+    }
+  }
+
   const host: ExecutorSessionHost = {
     create: createSession,
     createTerminal: createTerminalSession,
@@ -405,7 +454,12 @@ export function createExecutorSessionHost(
         // runtime 只在日志仍是 running 时 attach；stopped/failed 的会话不建 compose。
         await runtime.opened(handle);
         // opened 对 created/终态是 no-op，只有 running 的句柄才是真正接住了循环。
-        if (handle.state === 'running') active.add(handle.id);
+        if (handle.state === 'running') {
+          await recoverSession(handle).catch((error: unknown) => {
+            warn(`[dsh-invest] session recovery failed for ${handle.id}:${describeError(error)}`);
+          });
+          active.add(handle.id);
+        }
         return handle;
       } catch (error) {
         active.delete(handle.id);

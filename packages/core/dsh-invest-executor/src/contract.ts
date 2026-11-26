@@ -113,6 +113,16 @@ export interface ExecutorReceipt {
   readonly failure?: { readonly code: string; readonly retryable: boolean; readonly message: string };
 }
 
+/** 恢复时按 clientOrderId 回查的最小订单事实；不重发，只补状态。 */
+export interface RecoveryOrder {
+  readonly clientOrderId: string;
+  readonly qty?: number;
+  readonly price?: number;
+  readonly filledQty?: number;
+  readonly instrument?: string;
+  readonly side?: 'buy' | 'sell';
+}
+
 export interface Executor {
   readonly executorId: string;
   readonly pluginId: string;
@@ -126,6 +136,8 @@ export interface Executor {
   pumpOne(authorize?: PumpAuthorize): Promise<ExecutorReceipt | undefined>;
   /** stop 收口：撤掉本执行器知道的 open orders；没有可撤的什么都不做。 */
   drain?(): Promise<void>;
+  /** 恢复：按 clientOrderId 回查交易所并补 ack/fill/unknown；绝不重新下单。 */
+  recover?(input: { readonly orders: readonly RecoveryOrder[] }): Promise<void>;
   close(): Promise<void>;
 }
 
