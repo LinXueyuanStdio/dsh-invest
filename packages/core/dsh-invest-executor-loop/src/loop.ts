@@ -438,6 +438,15 @@ class ExecutorLoopImpl implements ExecutorLoop {
   }
 
   private async riskAuthorize(item: InboxItem): Promise<AuthorizeDecision> {
+    /*
+     * 驳回/超时的裁决必须先于风控复算：重泵会把风控再跑一遍，若这一次返回 allow，
+     * 已裁决的拒绝就被绕过（H3）。批准仍按 spec 重过风控（H2）。
+     */
+    const rejected = this.stamps.get(item.actionId);
+    if (rejected !== undefined && rejected.outcome !== 'approved') {
+      this.stamps.delete(item.actionId);
+      return { outcome: 'deny', reason: `approval-${rejected.outcome}`, approval: rejected };
+    }
     if (this.deps.risk === undefined) return { outcome: 'allow' };
     const decision = await this.deps.risk(item);
     const refs = this.refsOf(item.actionId);
