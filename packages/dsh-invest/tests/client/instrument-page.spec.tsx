@@ -42,7 +42,8 @@ describe('InstrumentPage', () => {
       root.render(createElement(page, { params: { instrumentId: 'eastmoney.sh.etf:510300', template: 'core:news' }, back: () => undefined, t }));
     });
     expect(container.textContent).toContain('detail:eastmoney.sh.etf:510300');
-    expect(created[0]).toMatchObject({ target: { instrumentId: 'eastmoney.sh.etf:510300' }, variant: 'page', template: 'core:news' });
+    expect(created[0]).toMatchObject({ target: { instrumentId: 'eastmoney.sh.etf:510300' }, variant: 'page', template: 'core:news', visible: true });
+    expect(typeof created[0]?.visibilityRoot).toBe('function');
     act(() => { root.unmount(); });
   });
 });

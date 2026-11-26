@@ -30,6 +30,9 @@
 
 ### Fixed
 
+- **标的详情页（页面栈里的整页）不订阅任何行情**：`instrument` / `market:instrument`
+  两个页面创建详情实例时没有 `setVisible(true)`，盘口、ticker 与 tab 数据都停在
+  loading。现在页面变体默认可见，并用 `visibilityRoot` 在页面切走/隐藏时暂停。
 - **mux 行情帧多包了一层 `payload`**：Hub 的 topic 帧是 `{ payload, closed? }`，mux 的行情
   规划器把它原样当载荷转发，客户端于是收到 `{ payload: … }` —— 盘口有帧但没有档位、逐笔
   有帧但没有价量。现在在规划器里解开信封。

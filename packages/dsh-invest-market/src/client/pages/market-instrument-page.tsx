@@ -16,7 +16,7 @@
  * @module dsh-invest-market/client/pages/market-instrument-page
  */
 
-import { createElement, useEffect, useState, type ReactNode } from 'react';
+import { createElement, useEffect, useRef, useState, type ReactNode } from 'react';
 import type {
   InstrumentDetailFace,
   InstrumentDetailInstance,
@@ -51,6 +51,7 @@ export function createMarketInstrumentPage(
 ): (props: PageRenderProps<MarketInstrumentPageParams>) => ReactNode {
   return function MarketInstrumentPage({ params, back }: PageRenderProps<MarketInstrumentPageParams>): ReactNode {
     const [instance, setInstance] = useState<InstrumentDetailInstance | undefined>(undefined);
+    const host = useRef<HTMLDivElement | null>(null);
     useEffect(() => {
       const created = detail.create({
         target: {
@@ -59,6 +60,9 @@ export function createMarketInstrumentPage(
           ...(params.assetClass === undefined ? {} : { assetClass: params.assetClass as never }),
         },
         variant: 'page',
+        // 页面在栈里就是「可见」；隐藏/切走由 visibilityRoot 观察，别让盘口在后台轮询。
+        visible: true,
+        visibilityRoot: () => host.current,
         // 非模态：页面栈本身就是外壳，再套一层模态层会把它缩成居中的浮层。
         // 视图 header 的返回接页面栈的 back；不接的话那颗箭头只是「上一只标的」。
         onBack: back,
@@ -73,6 +77,6 @@ export function createMarketInstrumentPage(
     }, [detail, params.instrumentId, params.template, params.name, params.assetClass, params.price, params.changePct, back]);
     return instance === undefined
       ? null
-      : createElement('div', { className: 'dsh-invest-market-detail-page' }, createElement(instance.View));
+      : createElement('div', { className: 'dsh-invest-market-detail-page', ref: host }, createElement(instance.View));
   };
 }
