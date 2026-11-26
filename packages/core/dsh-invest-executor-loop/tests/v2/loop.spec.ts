@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import type { ApprovalStamp, ExecutorReceipt } from 'dsh-invest-executor';
+import type { ApprovalStamp, AuthorizeDecision, ExecutorReceipt } from 'dsh-invest-executor';
 import * as loopModule from '../../src/index.ts';
 import { LoopErrorV2, createExecutorLoopV2 } from '../../src/v2/loop.ts';
 import {
@@ -155,7 +155,7 @@ it('counts evaluated bars and observations in scheduler/tick', async () => {
   expectValidV2(appended);
 });
 
-it('contains a market port failure and closes the cycle as error', async () => {
+it('contains a market port failure without opening a cycle', async () => {
   const { compose, appended } = loopComposeV2();
   const clock = fakeClock();
   const series = { venue: 'binance', instrument: 'BTCUSDT', timeframe: '1m' } as const;
@@ -481,6 +481,28 @@ it('fails closed when an ask has no approval gate', async () => {
   expectValidV2(appended);
 });
 
+it('ends the cycle as blocked when an approval is left pending', async () => {
+  const { compose, appended, executors } = loopComposeV2();
+  let decision: AuthorizeDecision = { outcome: 'ask', request: REQUEST };
+  const clock = fakeClock();
+  const loop = createExecutorLoopV2({ compose, clock, authorize: async () => decision, now: () => 1_000 });
+  loop.start(SCHEDULE);
+  await compose.submit(call('order.place', E1, { actionId: 'a', admission: 'immediate' }));
+
+  await clock.emit({ cause: 'schedule' });
+  expect(executors[EXEC1]!.calls).toEqual([]);
+  expect(compose.inbox().map((entry) => [entry.actionId, entry.status])).toEqual([['a', 'claimed']]);
+  expect(dataOf(appended, 'cycle/end')).toEqual([
+    { cycleId: 'cy_1', reason: 'blocked', counts: { steps: 2, evaluated: 0, fired: 1 } },
+  ]);
+
+  decision = { outcome: 'allow' };
+  await clock.emit({ cause: 'schedule' });
+  expect(executors[EXEC1]!.calls.map((entry) => entry.actionId)).toEqual(['a']);
+  expect(dataOf(appended, 'cycle/end').at(-1)).toMatchObject({ cycleId: 'cy_2', reason: 'completed' });
+  expectValidV2(appended);
+});
+
 it('withdraws a pending approval on stop instead of deciding it', async () => {
   const { compose, appended } = loopComposeV2();
   const clock = fakeClock();
@@ -513,7 +535,60 @@ it('withdraws a pending approval on stop instead of deciding it', async () => {
   expect(dataOf(appended, 'cycle/end')).toEqual([
     { cycleId: 'cy_1', reason: 'interrupted', counts: { steps: 2, evaluated: 0, fired: 1 } },
   ]);
-  expect(typesOf(appended).at(-1)).toBe('scheduler/stopped');
+  const types = typesOf(appended);
+  expect(types.at(-1)).toBe('scheduler/stopped');
+  expect(types.indexOf('approval/withdrawn')).toBeLessThan(types.indexOf('cycle/end'));
+  expectValidV2(appended);
+});
+
+it('withdraws without calling the approval gate when stop lands during evaluation', async () => {
+  const { compose, appended, executors } = loopComposeV2();
+  const e1 = executors[EXEC1]!;
+  let releaseObserve!: () => void;
+  let markObserveStarted!: () => void;
+  const observeStarted = new Promise<void>((resolve) => { markObserveStarted = resolve; });
+  const observeGate = new Promise<void>((resolve) => { releaseObserve = resolve; });
+  const series = { venue: 'binance', instrument: 'BTCUSDT', timeframe: '1m' } as const;
+  let gateCalls = 0;
+  const clock = fakeClock();
+  const loop = createExecutorLoopV2({
+    compose, clock, now: () => 1_000,
+    series: () => [series],
+    observation: {
+      observe: async () => {
+        markObserveStarted();
+        await observeGate;
+        return [{ ...series, at: 999, last: 68_000 }];
+      },
+    },
+    risk: async () => ({ verdict: 'ask', request: REQUEST }),
+    approval: async () => { gateCalls += 1; return APPROVED; },
+  });
+  loop.start(SCHEDULE);
+  await compose.submit(call('order.place', E1, { actionId: 'a', admission: 'immediate' }));
+
+  const ticking = clock.emit({ at: 1_000, scheduledAt: 1_000, cause: 'schedule' });
+  await observeStarted;
+  const stopping = loop.stop('session-stopped');
+  releaseObserve();
+  await ticking;
+  await stopping;
+
+  expect(gateCalls).toBe(0);
+  expect(e1.calls).toEqual([]);
+  expect(dataOf(appended, 'approval/request')).toEqual([
+    { approvalId: 'a', actionId: 'a', policyId: 'human-approval', dueAt: 1_000 },
+  ]);
+  expect(dataOf(appended, 'approval/withdrawn')).toEqual([
+    { approvalId: 'a', by: 'policy', reason: 'stopped' },
+  ]);
+  expect(dataOf(appended, 'approval/decided')).toEqual([]);
+  expect(dataOf(appended, 'cycle/end')).toEqual([
+    { cycleId: 'cy_1', reason: 'interrupted', counts: { steps: 2, evaluated: 1, fired: 1 } },
+  ]);
+  const types = typesOf(appended);
+  expect(types.at(-1)).toBe('scheduler/stopped');
+  expect(types.indexOf('approval/withdrawn')).toBeLessThan(types.indexOf('cycle/end'));
   expectValidV2(appended);
 });
 

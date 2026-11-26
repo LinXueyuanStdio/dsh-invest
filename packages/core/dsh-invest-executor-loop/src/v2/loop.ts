@@ -47,7 +47,8 @@ function timeOf(value: number, fallback: number): number {
 }
 
 export type LoopStatusV2 = 'idle' | 'running' | 'stopped';
-export type CycleReason = 'completed' | 'heartbeat' | 'denied' | 'error' | 'pending' | 'interrupted';
+/** v2 里审批中的 cycle 以 `blocked` 收尾（next.html §07），不叫 pending。 */
+export type CycleReason = 'completed' | 'heartbeat' | 'denied' | 'error' | 'blocked' | 'interrupted';
 type CycleStepStatus = 'ok' | 'denied' | 'error' | 'pending';
 type SchedulerCauseV2 = 'schedule' | 'push' | 'manual' | 'restore';
 
@@ -329,6 +330,9 @@ class ExecutorLoopV2Impl implements ExecutorLoopV2 {
     const abort = new AbortController();
     this.abort = abort;
     this.cycleId = cycleId;
+    // stop 可能落在开 cycle 之前（求值窗口）：新 controller 要立刻作废，
+    // 否则 approve 的 signal 检查看不到这次 stop。
+    if (this.stopping) abort.abort();
     // 求值（bar 聚合 + 行情快照）在开 cycle 前已经做过，这里只是 cycle 的第 1 个 step。
     const outcome: CycleOutcome = {
       steps: 1, evaluated: prepared.evaluated, fired: 0,
@@ -374,7 +378,7 @@ class ExecutorLoopV2Impl implements ExecutorLoopV2 {
     if (this.stopping) return 'interrupted';
     if (outcome.error) return 'error';
     if (outcome.denied) return 'denied';
-    if (outcome.pending) return 'pending';
+    if (outcome.pending) return 'blocked';
     if (outcome.fired === 0) return 'heartbeat';
     return 'completed';
   }
@@ -439,7 +443,9 @@ class ExecutorLoopV2Impl implements ExecutorLoopV2 {
     });
     const signal = this.abort?.signal;
     let stamp: ApprovalStamp;
-    if (this.deps.approval === undefined || signal === undefined || signal.aborted) {
+    // stop 可能落在求值窗口里：那时本 cycle 的 abort 是新建的、还没被 abort 过。
+    // 先看 stopping，别再调人类审批（那会把 stop 一直挂住）。
+    if (this.stopping || this.deps.approval === undefined || signal === undefined || signal.aborted) {
       stamp = this.timeoutStamp(request);
     } else {
       try {
