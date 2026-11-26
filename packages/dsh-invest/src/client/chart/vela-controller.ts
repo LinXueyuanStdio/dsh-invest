@@ -57,7 +57,13 @@ import {
 import type { ChartController, ChartState, ChartStatus } from './controller.ts';
 import { createHostProvider, type HostProvider } from './host-provider.ts';
 import { defaultChartTimezone } from './timezone.ts';
-import { installVelaDrawToolsAction, installVelaExtensions, currentVelaExtensionsBridge } from './extensions.ts';
+import {
+  installVelaDrawToolsAction,
+  installVelaExtensions,
+  installVelaMoreAction,
+  openVelaTopbarMoreMenu,
+  currentVelaExtensionsBridge,
+} from './extensions.ts';
 import { startChartContributions } from './contributions/install.ts';
 import { velaSeams } from './contributions/seams.ts';
 import { actionApiOf, createMarketApi, panelApiOf, type ChartViewLike } from './contributions/api.ts';
@@ -96,6 +102,7 @@ const COMPACT_WIDTH = 640;
  * 会被后来的注册替换,点击就落到另一张图上。所以每造一张图就换一个 id,销毁时撤掉。
  */
 let drawToolsSequence = 0;
+let moreSequence = 0;
 
 /**
  * 首屏深度(Vela 的 `bars`;不传时它的缺省是 500)。
@@ -445,6 +452,9 @@ export function createVelaController(
   /** 这台控制器注册的「画线工具」topbar action(挂载时定,销毁时撤)。 */
   let drawToolsActionId: string | undefined;
   let disposeDrawTools: (() => void) | undefined;
+  /** 窄档「更多」按钮;和画线工具一样,挂载时注册、销毁时撤。 */
+  let moreActionId: string | undefined;
+  let disposeMore: (() => void) | undefined;
   /** 顶栏按钮所在的容器;只用于回写按下态。 */
   let root: HTMLElement | undefined;
 
@@ -799,6 +809,20 @@ export function createVelaController(
       disposeDrawTools = installVelaDrawToolsAction({
         id: drawToolsActionId,
         run: (ctx) => { setDrawingToolsVisible(!drawingToolsVisible, ctx.topbar); },
+      });
+      /*
+       * 「更多」菜单同样在构造 workspace 之前注册:顶栏组合在构造时投影。它自己
+       * 只在窄档可见(样式表的容器查询),菜单内容是打开时按 ctx 现算的。
+       */
+      moreActionId = `dsh-invest.chart-more-${(moreSequence += 1)}`;
+      disposeMore = installVelaMoreAction({
+        id: moreActionId,
+        run: (ctx) => {
+          openVelaTopbarMoreMenu(ctx, {
+            screenshot: () => { workspace?.downloadScreenshot(); },
+            toggleDrawTools: () => { setDrawingToolsVisible(!drawingToolsVisible, ctx.topbar); },
+          });
+        },
       });
       /*
        * 外观配置进出持久化时摘掉「主题快照」。
@@ -1232,6 +1256,9 @@ export function createVelaController(
       disposeDrawTools?.();
       disposeDrawTools = undefined;
       drawToolsActionId = undefined;
+      disposeMore?.();
+      disposeMore = undefined;
+      moreActionId = undefined;
       root = undefined;
       unsubscribeColorScheme?.();
       unsubscribeColorScheme = undefined;

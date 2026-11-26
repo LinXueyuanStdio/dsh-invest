@@ -45,6 +45,7 @@ import {
   createElement as lucideElement,
 } from 'lucide';
 import type { LayoutDefinition } from '@luxalgo/vela/workspace';
+import type { DropdownMenu, MenuItemDescriptor } from '@luxalgo/vela-ui/dropdown-menu';
 import { registerLayoutPresets } from './layout-presets.ts';
 import { ensureVelaLocales, VELA_MESSAGES } from './vela-locale.ts';
 import { chartContributionRegistry } from './contributions/registry.ts';
@@ -502,6 +503,140 @@ export function installVelaSettingsAction(options: {
   };
 }
 
+/**
+ * 顶栏「更多」按钮:窄档把面板开关、截图、画线工具、回放、布局收进一个菜单。
+ *
+ * 图标用 Vela 自带的 kebab;菜单项自己按 `ctx` 现算,所以面板增删、语言切换
+ * 都跟着走。按钮的显隐由样式表的容器查询控制,必须和下面的两个阈值一致。
+ */
+export function installVelaMoreAction(options: {
+  readonly id: string;
+  readonly run: (ctx: WidgetContext) => void;
+}): () => void {
+  ensureVelaLocales();
+  return registerWidgetAction({
+    id: options.id,
+    target: 'topbar',
+    label: VELA_MESSAGES.more,
+    icon: 'kebab',
+    iconOnly: true,
+    align: 'right',
+    order: -100,
+    mobile: 'menu',
+    // 手机档的 Vela 抽屉已经列了面板与截图,这里不再多一行;桌面档由容器查询决定显隐。
+    when: (ctx) => (ctx.host as HTMLElement).dataset['layout'] !== 'mobile',
+    run: options.run,
+  });
+}
+
+/** 「更多」菜单接管的动作;与 styles.ts 的容器查询阈值一一对应。 */
+export const MORE_MENU_EXTRAS_AT = 780;
+export const MORE_MENU_PRIMARY_AT = 700;
+
+/** 「更多」菜单里那些不能从 `ctx` 直接触发的外部动作。 */
+export interface TopbarMoreDeps {
+  readonly screenshot?: () => void;
+  readonly toggleDrawTools?: () => void;
+}
+
+/** 打开「更多」菜单。按钮自己从 DOM 里找:contributed action 的 run 拿不到触发元素。 */
+export function openVelaTopbarMoreMenu(ctx: WidgetContext, deps: TopbarMoreDeps = {}): void {
+  void (async () => {
+    /*
+     * 触发元素只能从 DOM 里找:contributed action 的 run 拿不到按钮。手机抽屉里的行
+     * 没有 data-action-id,退到底栏那一排上。
+     */
+    const anchor = ctx.host.querySelector<HTMLElement>('[data-action-id^="dsh-invest.chart-more-"]')
+      ?? ctx.host.querySelector<HTMLElement>('.vela-mobilebar');
+    if (anchor === null) return;
+    const anchorRect = anchor.getBoundingClientRect();
+    if (anchorRect.width === 0 && anchorRect.height === 0) return;
+    const { createDropdownMenu } = await import('@luxalgo/vela-ui/dropdown-menu');
+    const width = ctx.host.getBoundingClientRect().width;
+    const openId = ctx.panels.openId();
+    const items: MenuItemDescriptor[] = ctx.panels.list().map((panel) => ({
+      id: `panel:${panel.id}`,
+      label: panel.title,
+      icon: panel.icon,
+      checked: openId === panel.id,
+    }));
+    let separated = false;
+    const extra = (id: string, label: string, icon: string): void => {
+      items.push({ id, label, icon, ...(separated ? {} : { separatorBefore: true }) });
+      separated = true;
+    };
+    if (width <= MORE_MENU_EXTRAS_AT) {
+      extra('screenshot', copy('截图', 'Screenshot'), 'camera');
+      extra('draw-tools', copy('画线工具', 'Drawing tools'), 'dsh-draw-tools');
+    }
+    if (width <= MORE_MENU_PRIMARY_AT) {
+      extra('replay', copy('回放', 'Replay'), 'dsh-replay');
+      extra('layout', copy('布局', 'Layout'), 'dsh-layout');
+    }
+    let menu: DropdownMenu | undefined;
+    menu = createDropdownMenu({
+      host: ctx.host,
+      items,
+      minWidth: '184px',
+      checkmarks: true,
+      onSelect: (id) => {
+        if (id.startsWith('panel:')) {
+          ctx.togglePanel(id.slice('panel:'.length));
+          return;
+        }
+        if (id === 'screenshot') {
+          deps.screenshot?.();
+          return;
+        }
+        if (id === 'draw-tools') {
+          deps.toggleDrawTools?.();
+          return;
+        }
+        if (id === 'replay') {
+          runReplayAction(ctx);
+          return;
+        }
+        if (id === 'layout') window.dispatchEvent(new CustomEvent(OPEN_LAYOUT_EVENT));
+      },
+      onOpenChange: (open) => {
+        if (open || menu === undefined) return;
+        setTimeout(() => { menu?.destroy(); }, 0);
+      },
+    });
+    menu.openAt(anchorRect);
+  })();
+}
+
+/** 回放开关:顶栏按钮与「更多」菜单共用同一条逻辑。 */
+function runReplayAction(ctx: WidgetContext): void {
+  const replay = replayOf(ctx);
+  const selecting = replayUi.phase === 'selecting-start'
+    || replayUi.phase === 'selecting-end'
+    || replayUi.phase === 'ready';
+  if (replay.state.active || replayUi.phase === 'loading' || selecting) {
+    replay.stop();
+    replayRange.start = undefined;
+    replayRange.end = undefined;
+    try {
+      ctx.chart.marks.remove(RANGE_START_MARK);
+      ctx.chart.marks.remove(RANGE_END_MARK);
+    } catch { /* 没有 marks 能力也不影响取消 */ }
+    setReplayUi('idle');
+    ctx.toast(copy('已回到实时。', 'Back to real-time.'));
+    return;
+  }
+  const bounds = replay.bounds;
+  if (bounds === null) {
+    setReplayUi('error', copy('当前标的没有可回放的历史。', 'No replayable history for this symbol.'));
+    ctx.toast(copy('当前标的没有可回放的历史。', 'No replayable history for this symbol.'), 'error');
+    return;
+  }
+  replayRange.start = undefined;
+  replayRange.end = undefined;
+  setReplayUi('selecting-start');
+  ctx.toast(copy('选择回放开始:点击图表或输入日期。', 'Pick a replay start: click the chart or enter a date.'));
+}
+
 export function installVelaExtensions(): void {
   if (installed) return;
   installed = true;
@@ -546,34 +681,7 @@ export function installVelaExtensions(): void {
     align: 'left',
     order: -10,
     mobile: 'bar',
-    run: (ctx) => {
-      const replay = replayOf(ctx);
-      const selecting = replayUi.phase === 'selecting-start'
-        || replayUi.phase === 'selecting-end'
-        || replayUi.phase === 'ready';
-      if (replay.state.active || replayUi.phase === 'loading' || selecting) {
-        replay.stop();
-        replayRange.start = undefined;
-        replayRange.end = undefined;
-        try {
-          ctx.chart.marks.remove(RANGE_START_MARK);
-          ctx.chart.marks.remove(RANGE_END_MARK);
-        } catch { /* 没有 marks 能力也不影响取消 */ }
-        setReplayUi('idle');
-        ctx.toast(copy('已回到实时。', 'Back to real-time.'));
-        return;
-      }
-      const bounds = replay.bounds;
-      if (bounds === null) {
-        setReplayUi('error', copy('当前标的没有可回放的历史。', 'No replayable history for this symbol.'));
-        ctx.toast(copy('当前标的没有可回放的历史。', 'No replayable history for this symbol.'), 'error');
-        return;
-      }
-      replayRange.start = undefined;
-      replayRange.end = undefined;
-      setReplayUi('selecting-start');
-      ctx.toast(copy('选择回放开始:点击图表或输入日期。', 'Pick a replay start: click the chart or enter a date.'));
-    },
+    run: runReplayAction,
   });
 
   registerWidgetAction({
