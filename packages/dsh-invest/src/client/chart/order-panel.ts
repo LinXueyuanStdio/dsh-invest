@@ -1703,17 +1703,17 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       ? (perp ? text('永续', 'Perpetual') : text('现货', 'Spot'))
       : `${venue} · ${perp ? text('永续', 'Perpetual') : text('现货', 'Spot')}`;
     if (executorSession === undefined) {
-      sessionNote.textContent = text(
-        '随手单 · 下单时自动创建一个 手动执行会话',
-        'Casual order · creates a manual executor session on submit',
-      );
+      sessionNote.hidden = true;
+      sessionNote.textContent = '';
     } else if (sessionKind === 'session') {
+      sessionNote.hidden = false;
       sessionNote.textContent = text(
         `当前会话绑定的执行会话 · ${executorSession.name}${executorSession.status === 'running' ? '' : ` (${executorSession.status})`}`,
         `Current session's executor session · ${executorSession.name}${executorSession.status === 'running' ? '' : ` (${executorSession.status})`}`,
       );
     } else {
-      sessionNote.textContent = text(`随手单 · 执行会话「${executorSession.name}」`, `Casual order · executor session "${executorSession.name}"`);
+      sessionNote.hidden = false;
+      sessionNote.textContent = text(`执行会话「${executorSession.name}」`, `Executor session "${executorSession.name}"`);
     }
     buyButton.textContent = intentLabel('buy');
     sellButton.textContent = intentLabel('sell');

@@ -114,6 +114,9 @@
   一条；宽档仍是右栏，最大化仍按 Vela 的 `data-maximized` 铺满画布。详情面板的
   header 同时从 62px 收到 35px：tab 条在 Vela header 的 slot 里按控制条行高排，
   触屏（`pointer: coarse`）仍保 40px 点按目标。
+- **面板正文不再重复标题与说明文案**：订单 / 日记 / Pine / 自选面板的正文去掉与
+  Vela header 重复的标题，以及「保存在 chart.json」「下单时自动创建执行会话」这类
+  说明文字；订单面板只在真绑定了执行会话时显示会话名，其余只留控件与状态。
 
 - **Longbridge 接入官方 SDK 实时行情**：新增 `longbridge` 依赖，用 `QuoteContext`
   的 `setOnQuote/setOnDepth/setOnTrades` 接 `ticker` / `orderbook` / `trades`；
