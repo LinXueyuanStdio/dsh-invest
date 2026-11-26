@@ -1696,6 +1696,11 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     return resting;
   }
 
+  function paperConditionalCancel(executorSessionId: string, clientOrderId: string): boolean {
+    const map = paperConditionals.get(executorSessionId);
+    return map?.delete(clientOrderId) === true;
+  }
+
   /** 重启后从 journal 的 open 条件单恢复触发表。 */
   async function hydratePaperConditionals(executorSession: ExecutorSession): Promise<void> {
     if (executorSession.execution.kind !== 'paper') return;
@@ -2047,6 +2052,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           if (executor === undefined) throw new Error('executor-missing');
           return await executor.place(intent, target);
         },
+        cancel: async (_target: TradingAccount, clientOrderId: string) => paperConditionalCancel(executorSession.id, clientOrderId),
       };
       /*
        * 先解析再改状态:规则被卸载时,Executor Session 必须停在 created/paused。
@@ -2685,6 +2691,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
                 if (executor === undefined) throw new Error('executor-missing');
                 return await executor.place(intent, target);
               },
+              cancel: async (_target: TradingAccount, clientOrderId: string) => paperConditionalCancel(executorSession.id, clientOrderId),
             };
             const transactions = await journal.read('transactions');
             gates.set(executorSession.id, createOrderGate({
