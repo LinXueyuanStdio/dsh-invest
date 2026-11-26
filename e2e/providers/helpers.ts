@@ -206,14 +206,10 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
   await expect(page.getByRole('button', { name: ticker, exact: true }).first())
     .toBeVisible({ timeout: 20_000 });
   /*
-   * 顶栏比画布早：标的按钮换了不等于图已经画出来。等状态行不再说「加载中」，
-   * 04 这张截图才是「画出来了」的证据，而不是一张空画布 + Loading。
+   * 顶栏比画布早：标的按钮换了不等于图已经画出来。等空状态卡片消失，
+   * 04 这张截图才是「画出来了」的证据，而不是一张空画布 + 加载卡。
    */
-  await expect(async () => {
-    const state = page.locator('.dsh-invest-chart-state');
-    if (await state.count() === 0) return;
-    await expect(state.first()).not.toHaveText(/^(Loading|加载中)$/);
-  }).toPass({ timeout: 45_000 });
+  await expect(page.locator('.dsh-invest-chart-empty')).toHaveCount(0, { timeout: 45_000 });
   await page.screenshot({ path: testInfo.outputPath(`04-chart-${story.id}.png`), fullPage: true });
 
   /*
