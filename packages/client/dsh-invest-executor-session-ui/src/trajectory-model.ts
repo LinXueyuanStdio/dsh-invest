@@ -459,7 +459,7 @@ function factsOf(
     facts.push({ label: fieldLabel(copy, key), value, primary: PRIMARY_KEYS.has(key) });
   }
   // session/created|running 的载荷是空对象；执行器与账户只在 view 里，补上才不让行摘要只剩一个破折号。
-  if (type === 'session/created' || type === 'session/running') {
+  if (type === 'session/created' || type === 'session/started') {
     const executors = view.executors.map((executor) => executorLabel(copy, executor)).join(' · ');
     if (executors !== '') facts.push({ label: fieldLabel(copy, 'executorId'), value: executors, primary: true });
     if (view.accounts.length > 0) {

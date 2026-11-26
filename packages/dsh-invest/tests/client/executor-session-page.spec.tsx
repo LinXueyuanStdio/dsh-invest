@@ -11,7 +11,7 @@ const view = {
   accounts: [{ accountId: 'a1', executorId: 'paper:binance:usdm', label: 'Binance Perp', mode: 'paper', venue: 'binance', equity: '1000', currency: 'USDT' }],
   actions: [], inbox: [], orders: [], fills: [], positions: [],
   portfolio: { asOfSeq: 0, currency: 'USDT', equity: '1000', unrealizedPnl: '0', exposure: '0', openOrders: 0, pendingApprovals: 0, byAccount: [] },
-  approvals: [], reconcile: [], link: { status: 'none' }, activity: [],
+  approvals: [], reconcile: [], subscriptions: [], injects: [], link: { status: 'none' }, activity: [],
 };
 
 it('loads the migrated session and renders the new five-tab surface', async () => {
