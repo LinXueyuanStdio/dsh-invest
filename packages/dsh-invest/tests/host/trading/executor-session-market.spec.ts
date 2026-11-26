@@ -267,3 +267,17 @@ it('writes watch-degraded when the upstream subscription fails', async () => {
     'market/watch-degraded', 'market/watch-degraded',
   ]);
 });
+
+it('reports how many historical bars were truncated while seeding', async () => {
+  const { subscriptions, live } = fakeLive();
+  const { host } = fakeHost();
+  const { events, journal } = fakeJournal();
+  const market = createExecutorSessionMarket({ live: () => live, host, journal });
+  market.attach(handleOf('exs_1'));
+  subscriptions[0]!.emit(bar(60_000, 1));
+  subscriptions[0]!.emit(bar(120_000, 2));
+  subscriptions[0]!.emit(bar(180_000, 3));
+  await flush();
+  const truncated = events.find(({ event }) => event.type === 'market/watch-truncated');
+  expect(truncated?.event.data).toEqual({ watchId: 'binance|BTCUSDT|1', skipped: 2 });
+});

@@ -184,6 +184,16 @@ function riskModeOf(header: ExecutorSessionHeader): string | undefined {
   return typeof mode === 'string' ? mode : undefined;
 }
 
+/** agent 的回声：不带正文，只记 agent 自己确认的区间与决定。 */
+export interface ExecutorAgentTurnInput {
+  readonly agentSessionId: string;
+  readonly seqFrom: number;
+  readonly seqTo: number;
+  readonly decision: 'act' | 'hold' | 'ask';
+  readonly toolCalls?: readonly string[];
+  readonly digest?: string;
+}
+
 export interface ExecutorSessionHostTerminalOptions {
   readonly title?: string;
   readonly events?: readonly PendingExecutorEvent[];
@@ -221,6 +231,22 @@ export interface ExecutorSessionHost {
   inspect(executorSessionId: string): Promise<ExecutorSessionInspection | undefined>;
   /** 当前仍挂着 clock+loop 的会话 id；runtime 没接住的会话不在里面。 */
   activeIds(): readonly string[];
+  /** agent 处理完一段注入后的回执；agent 未打开时返回 false。 */
+  recordAgentTurn(executorSessionId: string, input: ExecutorAgentTurnInput): Promise<boolean>;
+  /** 运行期策略变更；返回写入的 version（同 policyId 递增）。 */
+  setPolicy(
+    executorSessionId: string,
+    policyId: string,
+    value: unknown,
+    by: string,
+  ): Promise<number | undefined>;
+  /** 换策略脚本：revision 必须大于当前值；成功返回 true。 */
+  reviseStrategy(executorSessionId: string, revision: number, digest: string): Promise<boolean>;
+  /** 清掉一条已经 raised 的错误；没有对应的未清错误时返回 false。 */
+  clearError(
+    executorSessionId: string,
+    input: { readonly code: string; readonly scope: string; readonly retryable: boolean; readonly message: string },
+  ): Promise<boolean>;
   /** 一次世界事件：准入后写 fired，投递，再写 closed；重复 fireId 不写第二条。 */
   fireTrigger(
     executorSessionId: string,
@@ -532,6 +558,91 @@ export function createExecutorSessionHost(
         await service.close(handle.id).catch(() => undefined);
         throw error;
       }
+    },
+
+    async recordAgentTurn(executorSessionId, input) {
+      const handle = await service.open(executorSessionId);
+      if (handle === undefined) return false;
+      const agents = await service.listAgents(executorSessionId);
+      if (!agents.includes(input.agentSessionId)) return false;
+      await service.append(handle, {
+        v: 2, type: 'agent/turn',
+        data: {
+          agentSessionId: input.agentSessionId,
+          seqFrom: input.seqFrom,
+          seqTo: input.seqTo,
+          decision: input.decision,
+          ...(input.toolCalls === undefined ? {} : { toolCalls: input.toolCalls }),
+          ...(input.digest === undefined ? {} : { digest: input.digest }),
+        },
+      });
+      return true;
+    },
+
+    async setPolicy(executorSessionId, policyId, value, by) {
+      const handle = await service.open(executorSessionId);
+      if (handle === undefined || policyId === '' || by === '') return undefined;
+      const events: ExecutorEvent[] = [];
+      for await (const event of handle.events()) events.push(event);
+      let version = 1;
+      for (const event of events) {
+        if (event.type !== 'policy/set') continue;
+        const data = event.data;
+        if (data === null || typeof data !== 'object' || Array.isArray(data)) continue;
+        const row = data as Record<string, unknown>;
+        if (row['policyId'] !== policyId) continue;
+        const current = row['version'];
+        if (typeof current === 'number' && Number.isSafeInteger(current)) version = Math.max(version, current + 1);
+      }
+      await service.append(handle, {
+        v: 2, type: 'policy/set',
+        data: { policyId, version, value, by },
+      });
+      return version;
+    },
+
+    async reviseStrategy(executorSessionId, revision, digest) {
+      const handle = await service.open(executorSessionId);
+      if (handle === undefined || !Number.isSafeInteger(revision) || revision <= 0 || digest === '') return false;
+      const events: ExecutorEvent[] = [];
+      for await (const event of handle.events()) events.push(event);
+      let current = handle.header.strategy?.revision ?? 0;
+      for (const event of events) {
+        if (event.type !== 'strategy/revision') continue;
+        const data = event.data;
+        if (data === null || typeof data !== 'object' || Array.isArray(data)) continue;
+        const value = (data as Record<string, unknown>)['revision'];
+        if (typeof value === 'number' && Number.isSafeInteger(value)) current = Math.max(current, value);
+      }
+      if (revision <= current) return false;
+      await service.append(handle, { v: 2, type: 'strategy/revision', data: { revision, digest } });
+      return true;
+    },
+
+    async clearError(executorSessionId, input) {
+      const handle = await service.open(executorSessionId);
+      if (handle === undefined) return false;
+      const events: ExecutorEvent[] = [];
+      for await (const event of handle.events()) events.push(event);
+      const key = `${input.code}\u0000${input.scope}`;
+      let open = false;
+      for (const event of events) {
+        if (event.type !== 'error/raised' && event.type !== 'error/cleared') continue;
+        const data = event.data;
+        if (data === null || typeof data !== 'object' || Array.isArray(data)) continue;
+        const row = data as Record<string, unknown>;
+        if (`${String(row['code'])}\u0000${String(row['scope'])}` !== key) continue;
+        open = event.type === 'error/raised';
+      }
+      if (!open) return false;
+      await service.append(handle, {
+        v: 2, type: 'error/cleared',
+        data: {
+          code: input.code, scope: input.scope,
+          retryable: input.retryable, message: input.message.slice(0, 200),
+        },
+      });
+      return true;
     },
 
     async fireTrigger(executorSessionId, input) {
