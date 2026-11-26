@@ -1,0 +1,194 @@
+import type {
+  ComposeExecutorV2, ExecutorV2, PumpAuthorize, SubscriptionPortV2,
+} from 'dsh-invest-executor';
+import type { ClockSchedule, ClockTimers } from 'dsh-invest-executor-clock';
+import type {
+  ApprovalGateV2, MarketObservationPort, MarketSeries, RiskGateV2,
+} from 'dsh-invest-executor-loop';
+import type { ExecutorSessionHandleV2 } from 'dsh-invest-executor-session';
+import type { ExecutorSessionHeaderV2 } from 'dsh-invest-executor-session-format';
+import type { ExecutorSessionPersistenceV2 } from 'dsh-invest-executor-session-persistence';
+import { createSessionComposeV2 } from './executor-session-compose-v2.ts';
+import { createExecutorSessionServiceV2 } from './executor-session-service-v2.ts';
+import { createExecutorSessionRuntimeV2 } from './executor-session-runtime-v2.ts';
+
+/**
+ * 一个根（一份持久化根）上的 v2 会话编排：把 service（日志与锁）、compose（执行器与动作）
+ * 与 runtime（clock + loop）合成宿主真正需要的那几个动作。
+ *
+ * 三层的边界不能互相借：
+ *
+ * - **service 是唯一写入口**。宿主的 created/started 由它盖 seq/at；loop 的事件经
+ *   compose.append 转给它，宿主绝不自己算号。
+ * - **compose 只在 attach 时构建**。`buildExecutors` 会真的去连账户/开订阅，为一条已经
+ *   stopped 的日志建执行器等于凭空制造没人 stop 的资源。句柄换过（close 之后重新 open）
+ *   就重建：旧 compose 的 append 闭包绑在已关闭的旧句柄上，复用只会写失败。
+ * - **调度由宿主提供**。v2 header 不存 `clock.schedule`，`scheduleOf` 返回 undefined 的
+ *   实现在 attach 时硬失败（runtime 不猜默认周期）。
+ */
+export interface ExecutorSessionHostV2Options {
+  readonly persistence: ExecutorSessionPersistenceV2;
+  /** 每个会话的执行器由宿主装配；header 是唯一输入（账户/模式/标的都在里面）。 */
+  readonly buildExecutors: (header: ExecutorSessionHeaderV2) => readonly ExecutorV2[];
+  /** 缺席 = 没有订阅能力（fail closed），不是「用默认端口」。 */
+  readonly subscriptions?: SubscriptionPortV2;
+  /** 一个会话的时钟周期；返回 undefined 时 attach 会以硬错误拒绝。 */
+  readonly scheduleOf: (header: ExecutorSessionHeaderV2) => ClockSchedule | undefined;
+  readonly market?: MarketObservationPort;
+  readonly series?: (handle: ExecutorSessionHandleV2) => readonly MarketSeries[];
+  readonly authorize?: PumpAuthorize;
+  readonly risk?: RiskGateV2;
+  readonly approval?: ApprovalGateV2;
+  readonly onUnknown?: () => Promise<void> | void;
+  readonly timers?: ClockTimers;
+  /** service 的 `at` 与 clock 的 `now` 共用同一个时钟，测试靠它钉住时间戳。 */
+  readonly now?: () => number;
+}
+
+export interface ExecutorSessionHostV2 {
+  /** 新建即运行：日志先写 created/started，再武装循环。 */
+  create(header: ExecutorSessionHeaderV2, by: string): Promise<ExecutorSessionHandleV2>;
+  /** 打开已有会话；缺席返回 undefined，日志里仍是 running 才会接管。 */
+  open(executorSessionId: string): Promise<ExecutorSessionHandleV2 | undefined>;
+  /** 先停循环再写终态，让 scheduler/stopped 排在 session/stopped 之前。 */
+  stop(executorSessionId: string): Promise<boolean>;
+  link(executorSessionId: string, agentSessionId: string): Promise<boolean>;
+  unlink(executorSessionId: string, agentSessionId?: string): Promise<boolean>;
+  listAgents(executorSessionId: string): Promise<readonly string[]>;
+  /** 释放循环、compose 与句柄/锁；不写 session 终态（那是 stop 的事）。 */
+  close(executorSessionId: string): Promise<void>;
+  /** 插件卸载/重挂：停掉全部循环、关掉全部 compose，再释放 service 的句柄与锁。 */
+  dispose(): Promise<void>;
+  /** 当前缓存的 compose；没 attach 过的会话是 undefined。 */
+  composeOf(executorSessionId: string): ComposeExecutorV2 | undefined;
+}
+
+interface CachedComposeV2 {
+  /** compose 的 append 闭包绑在这个句柄上，所以句柄身份就是缓存的有效期。 */
+  readonly handle: ExecutorSessionHandleV2;
+  readonly compose: ComposeExecutorV2;
+}
+
+export function createExecutorSessionHostV2(
+  options: ExecutorSessionHostV2Options,
+): ExecutorSessionHostV2 {
+  const composes = new Map<string, CachedComposeV2>();
+  const service = createExecutorSessionServiceV2({
+    persistence: options.persistence,
+    ...(options.now === undefined ? {} : { now: options.now }),
+  });
+
+  /**
+   * 关掉并删除一个缓存。收尾不允许盖掉调用方正在处理的那个错误（stop 的结果、create 的
+   * 接线错误），所以 executor.close 的失败只能吞掉。
+   */
+  async function dropCompose(executorSessionId: string): Promise<void> {
+    const cached = composes.get(executorSessionId);
+    if (cached === undefined) return;
+    composes.delete(executorSessionId);
+    await cached.compose.close().catch(() => undefined);
+  }
+
+  /**
+   * 按需构建并缓存 compose。缓存命中要求**同一个句柄**：close 之后重新 open 会拿到新句柄，
+   * 旧 compose 不能再复用。构建是同步的，所以并发 open 由 service 的 opening 去重兜住。
+   */
+  function composeOf(handle: ExecutorSessionHandleV2): ComposeExecutorV2 {
+    const cached = composes.get(handle.id);
+    if (cached !== undefined) {
+      if (cached.handle === handle) return cached.compose;
+      composes.delete(handle.id);
+      void cached.compose.close().catch(() => undefined);
+    }
+    const compose = createSessionComposeV2({
+      executors: options.buildExecutors(handle.header),
+      ...(options.subscriptions === undefined ? {} : { subscriptions: options.subscriptions }),
+      append: (event) => service.append(handle, event),
+    });
+    composes.set(handle.id, { handle, compose });
+    return compose;
+  }
+
+  const runtime = createExecutorSessionRuntimeV2({
+    composeOf,
+    // v2 的调度不是出生事实：宿主按 header 决定，runtime 只负责「没有就拒绝」。
+    scheduleOf: (handle) => options.scheduleOf(handle.header),
+    ...(options.market === undefined ? {} : { market: options.market }),
+    ...(options.series === undefined ? {} : { series: options.series }),
+    ...(options.authorize === undefined ? {} : { authorize: options.authorize }),
+    ...(options.risk === undefined ? {} : { risk: options.risk }),
+    ...(options.approval === undefined ? {} : { approval: options.approval }),
+    ...(options.onUnknown === undefined ? {} : { onUnknown: options.onUnknown }),
+    ...(options.timers === undefined ? {} : { timers: options.timers }),
+    ...(options.now === undefined ? {} : { now: options.now }),
+  });
+
+  return {
+    async create(header, by) {
+      const handle = await service.create(header);
+      try {
+        // 先写两条生命周期事件，再建 compose 与循环。反过来会让 attach 抢在 created/started
+        // 之前落盘，也让「建不起来」的会话被误以为已经跑起来了。
+        await service.append(handle, { v: 2, type: 'session/created', data: { by } });
+        await service.append(handle, { v: 2, type: 'session/started', data: { by } });
+        composeOf(handle);
+        await runtime.created(handle);
+        return handle;
+      } catch (error) {
+        // 已经落盘的 started 是日志事实，不补写 stopped（那会伪造一次用户停止）；把本进程
+        // 握着的循环/compose/句柄放掉，失败原样抛给调用方，日志仍可被下一次 open 接管。
+        await runtime.release(handle.id).catch(() => undefined);
+        await dropCompose(handle.id);
+        await service.close(handle.id).catch(() => undefined);
+        throw error;
+      }
+    },
+
+    async open(executorSessionId) {
+      const handle = await service.open(executorSessionId);
+      if (handle === undefined) return undefined;
+      try {
+        // runtime 只在日志仍是 running 时 attach；stopped/failed 的会话不建 compose。
+        await runtime.opened(handle);
+        return handle;
+      } catch (error) {
+        await runtime.release(handle.id).catch(() => undefined);
+        await dropCompose(handle.id);
+        await service.close(handle.id).catch(() => undefined);
+        throw error;
+      }
+    },
+
+    async stop(executorSessionId) {
+      // release 会补 scheduler/stopped（经 compose 落盘），必须排在 session/stopped 之前。
+      await runtime.release(executorSessionId);
+      try {
+        return await service.stop(executorSessionId, 'user');
+      } finally {
+        await dropCompose(executorSessionId);
+      }
+    },
+
+    link: (executorSessionId, agentSessionId) => service.link(executorSessionId, agentSessionId),
+    unlink: (executorSessionId, agentSessionId) => service.unlink(executorSessionId, agentSessionId),
+    listAgents: (executorSessionId) => service.listAgents(executorSessionId),
+
+    async close(executorSessionId) {
+      // 与 v1 同一顺序：先停循环、再关执行器、最后才释放句柄与锁。
+      await runtime.release(executorSessionId);
+      await dropCompose(executorSessionId);
+      await service.close(executorSessionId);
+    },
+
+    async dispose() {
+      // 每条会话独立收尾：一条失败不该让其余会话继续握着 clock 与锁。
+      await Promise.allSettled([...composes.keys()].map(async (executorSessionId) => {
+        await runtime.release(executorSessionId);
+        await dropCompose(executorSessionId);
+      }));
+      await service.dispose();
+    },
+
+    composeOf: (executorSessionId) => composes.get(executorSessionId)?.compose,
+  };
+}
