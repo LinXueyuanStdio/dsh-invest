@@ -11,6 +11,7 @@ export {
   type ActionCallV2,
   type ComposeErrorCodeV2,
   type ExecutorEventV2,
+  type ExecutorV2,
   type PendingExecutorEventV2,
 } from './v2/contract.ts';
 export {
