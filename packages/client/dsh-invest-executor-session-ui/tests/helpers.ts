@@ -79,6 +79,8 @@ export function sessionView(): ExecutorSessionView {
     reconcile: [],
     subscriptions: [],
     injects: [],
+    attention: [],
+    connectivity: { scheduler: 'unknown', venue: 'unknown', watch: 'unknown' },
     activity: [],
   };
 }

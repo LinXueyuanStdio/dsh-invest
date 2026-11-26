@@ -469,6 +469,8 @@ describe('projectExecutorSession', () => {
       orders: {},
       fills: {},
       injects: [],
+      attention: [],
+      connectivity: { scheduler: 'unknown', venue: 'unknown', watch: 'unknown' },
     });
   });
 
@@ -483,10 +485,45 @@ describe('projectExecutorSession', () => {
       orders: {},
       fills: {},
       injects: [],
+      attention: [],
+      connectivity: { scheduler: 'unknown', venue: 'unknown', watch: 'unknown' },
     });
   });
 
   it('is deterministic across replays', () => {
     expect(projectExecutorSession(FULL_LOG)).toStrictEqual(projectExecutorSession(FULL_LOG));
   });
+});
+
+it('folds attention from pending approvals, outstanding drifts and failed injects', () => {
+  const snapshot = projectExecutorSession([
+    CREATED,
+    STARTED,
+    ev(3, 'approval/request', { approvalId: 'a1', actionId: 'act1', policyId: 'p', dueAt: 10 }),
+    ev(4, 'reconcile/drift', {
+      driftId: 'd1', class: 'external-order', field: 'open-order', local: 'missing',
+      venue: 'c1', policyId: 'record', decision: 'escalate',
+    }),
+    ev(5, 'reconcile/resolved', {
+      driftId: 'd1', decision: 'escalate', policyId: 'record', by: 'policy', outstanding: true,
+    }),
+    ev(6, 'inject/prepared', {
+      injectionId: 'i1', subscriptionId: 'sub_1', agentSessionId: 'ag_1',
+      source: { kind: 'bars', key: 'btc' }, messageId: 'msg_i1', digest: 'sha256:x', text: 'x',
+    }),
+    ev(7, 'inject/failed', { injectionId: 'i1', reason: 'offline' }),
+  ]);
+  expect(snapshot.attention.map((row) => row.kind)).toEqual(['approval', 'drift', 'inject']);
+  expect(snapshot.attention.map((row) => row.id)).toEqual(['a1', 'd1', 'i1']);
+});
+
+it('derives connectivity from the last scheduler, venue and watch facts', () => {
+  const snapshot = projectExecutorSession([
+    CREATED,
+    STARTED,
+    ev(3, 'scheduler/armed', { schedule: { kind: 'every', everyMs: 60_000 }, committedAt: 1, nextAt: 2 }),
+    ev(4, 'venue/error', { executorId: 'paper:binance:spot', method: 'place', error: 'boom' }),
+    ev(5, 'market/watch-opened', { watchId: 'w1', mode: 'push' }),
+  ]);
+  expect(snapshot.connectivity).toEqual({ scheduler: 'running', venue: 'error', watch: 'open' });
 });

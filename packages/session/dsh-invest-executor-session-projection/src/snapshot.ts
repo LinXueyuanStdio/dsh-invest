@@ -11,11 +11,13 @@
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
 import { reduceExecutorSessionState } from 'dsh-invest-executor-session';
 import type {
+  Attention,
   Approval,
   Book,
   ExecutorSessionSnapshot,
   Fill,
   InjectSource,
+  Connectivity,
   Inject,
   Order,
   Reconcile,
@@ -360,6 +362,7 @@ export function projectExecutorSession(
         decision,
         policyId,
         ...reconcileFields(data),
+        at: event.at,
         asOfSeq: event.seq,
       };
       const index = reconcileIndex.get(driftId);
@@ -520,6 +523,22 @@ export function projectExecutorSession(
     }
   }
 
+  const attention: Attention[] = [];
+  for (const approval of approvals) {
+    if (approval.status !== 'pending') continue;
+    attention.push({ kind: 'approval', id: approval.approvalId, since: approval.requestedAt, actionId: approval.actionId });
+  }
+  for (const drift of reconcile) {
+    if (drift.status !== 'drift' && drift.outstanding !== true) continue;
+    attention.push({ kind: 'drift', id: drift.driftId, since: drift.at ?? 0 });
+  }
+  for (const inject of injects) {
+    if (inject.status !== 'failed') continue;
+    attention.push({ kind: 'inject', id: inject.injectionId, since: inject.preparedAt });
+  }
+  attention.sort((left, right) => left.since - right.since || left.id.localeCompare(right.id));
+  const connectivity = connectivityOf(events);
+
   return {
     asOfSeq: events.at(-1)?.seq ?? 0,
     state,
@@ -533,5 +552,23 @@ export function projectExecutorSession(
     fills: Object.fromEntries(fills),
     ...(book === undefined ? {} : { book }),
     injects,
+    attention,
+    connectivity,
   };
+}
+
+/** scheduler / venue / watch 的最后一句话；没有事实就是 unknown。 */
+function connectivityOf(events: readonly ExecutorEvent[]): Connectivity {
+  let scheduler: Connectivity['scheduler'] = 'unknown';
+  let venue: Connectivity['venue'] = 'unknown';
+  let watch: Connectivity['watch'] = 'unknown';
+  for (const event of events) {
+    if (event.type === 'scheduler/armed') scheduler = 'running';
+    else if (event.type === 'scheduler/stopped') scheduler = 'stopped';
+    else if (event.type === 'venue/result') venue = 'ok';
+    else if (event.type === 'venue/error') venue = 'error';
+    else if (event.type === 'market/watch-opened') watch = 'open';
+    else if (event.type === 'market/watch-closed') watch = 'closed';
+  }
+  return Object.freeze({ scheduler, venue, watch });
 }
