@@ -1,6 +1,6 @@
 # e2e/providers —— 每个 provider 一条「点得开」的故事
 
-十三条故事,一条一个源（`11` 与 `01` 同一个源的两个市场）:**搜到它的一只标的 → 点中 → 图上画出 K 线**,每一步留一张截图。
+十四条故事，一条一个源（`11` 与 `01` 同一个源的两个市场；`15` 是核心插件详情页）:**搜到它的一只标的 → 点中 → 图上画出 K 线**,每一步留一张截图。
 
 | 文件 | 源 | 检索词 | 需要什么 |
 |---|---|---|---|
@@ -17,6 +17,7 @@
 | `10-ccxt-polymarket.spec.ts` | CCXT × Polymarket 永续 | 目录第一行 | 公网(默认走 mock) |
 | `12-tushare.spec.ts` | TuShare A 股（沪市） | `600519` | `TUSHARE_TOKEN` + `TUSHARE_E2E=1`(2000 积分) |
 | `13-infoway.spec.ts` | Infoway 美股 | `infoway.us:AAPL.US` | `INFOWAY_API_KEY` |
+| `15-invest-plugin-settings.spec.ts` | 投资核心插件详情页 | 通用 / 回放 / 代理分组 | 无 |
 
 判据分三段,断在哪一段由截图和日志说明:
 

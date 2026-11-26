@@ -964,6 +964,30 @@ const CSS = `
   gap: 8px;
 }
 
+.dsh-invest-pref-control-proxy {
+  flex: 1 1 260px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.dsh-invest-pref-input {
+  flex: 1 1 180px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 12px;
+}
+
+.dsh-invest-pref-input:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
+  outline-offset: 1px;
+}
+
 .dsh-invest-pref-facts {
   display: flex;
   flex-direction: column;
@@ -4522,6 +4546,37 @@ const CSS = `
   }
 
   .dsh-invest-chart-trading-account span {
+    display: none;
+  }
+}
+
+/*
+ * 窄档顶栏:面板开关 → 截图/画线工具 → 回放/布局,依次收进「更多」菜单。
+ * 阈值和 extensions.ts 的 MORE_MENU_EXTRAS_AT / MORE_MENU_PRIMARY_AT 一一对应;
+ * 「更多」按钮只在开始接管时出现,宽档藏起来。
+ */
+@container dsh-invest-chart (max-width: 1000px) {
+  .dsh-invest-chart-canvas .vela-widget-topbar .vela-widget-panels {
+    display: none;
+  }
+}
+
+@container dsh-invest-chart (max-width: 780px) {
+  .dsh-invest-chart-canvas .vela-widget-topbar .vela-widget-screenshot,
+  .dsh-invest-chart-canvas .vela-widget-topbar [data-action-id^='dsh-invest.chart-draw-tools-'] {
+    display: none;
+  }
+}
+
+@container dsh-invest-chart (max-width: 700px) {
+  .dsh-invest-chart-canvas .vela-widget-topbar [data-action-id='dsh-invest.replay'],
+  .dsh-invest-chart-canvas .vela-widget-topbar [data-action-id='dsh-invest.layout'] {
+    display: none;
+  }
+}
+
+@container dsh-invest-chart (min-width: 1001px) {
+  .dsh-invest-chart-canvas .vela-widget-topbar [data-action-id^='dsh-invest.chart-more-'] {
     display: none;
   }
 }

@@ -72,7 +72,7 @@ export const DICT_EN = {
   'approval.noCapability': 'This deployment does not let plugins switch sessions; move to that session by hand.',
 
   'settings.boardTitle': 'Workbench preferences',
-  'settings.boardLede': 'Affects the interface and entry points only; market data and keys live in Invest.',
+  'settings.appearance': 'Appearance',
   'settings.appliesNow': 'Applies immediately',
   'settings.guideTitle': 'Pick symbols again and draw a chart',
   'settings.profileLede': 'Shapes recommended markets, starter symbols and onboarding.',
@@ -1475,6 +1475,7 @@ export const DICT_EN = {
   'vela.action.layout': 'Layout',
   'vela.action.replay': 'Replay',
   'vela.action.replayFromHere': 'Replay from here',
+  'vela.action.more': 'More',
   'vela.legend.indicatorSource': 'Open source in Pine Editor',
   'vela.panel.orders': 'Trade',
   'vela.panel.journal': 'Journal',

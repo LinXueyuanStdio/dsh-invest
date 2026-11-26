@@ -13,6 +13,9 @@
   旧的账户列表不再出现，探针也不再生成数据源卡。连接成功后若该 provider 的全局数据
   Key 还空着，会提示把同一把 Key 设为全局数据 Key。
 
+- **插件详情页补上「通用 / 回放 / 代理」**：偏好卡片新增三个分组，与设置对话框
+  同一份工作区设置；改动即时写回 `/settings`，代理地址可单独保存与测试。
+
 ### Fixed
 
 - **manifest 的 `announcements` 没有被投影**：`projectDetail` 只桥 `news` / `profile` /
@@ -47,6 +50,14 @@
   `ctx.invest.credentials.resolve(ref)`（工作区 `.env` → 启动环境 → 官方凭据域）。
 
 ### Added
+
+- **顶栏窄档自适应折叠**：图表页容器装不下时，Vela 顶栏的面板开关（≤1000px）、截图与
+  画线工具（≤780px）、回放与布局（≤700px）依次收进「更多」（⋮）菜单，菜单项仍按
+  `ctx.panels`/`ctx.togglePanel` 现算，点面板行真开底部抽屉、点布局行真开布局弹层；
+  宽档按钮全部回来，手机档交给 Vela 自己的抽屉（不重复加行）。
+- **升级 Vela 0.10.19**（配 `@luxalgo/vela-ui` 0.4.5、`@luxalgo/vela-pinets` 0.3.5）：
+  新增比较标的、价格轴百分比快捷开关、指标值/名称标签、全屏入口、逐笔周期等；核心包与
+  pine 包的类型检查、构建均通过。
 
 - **`StreamTicker` 补开高低与昨收**：`open` / `high` / `low` / `prevClose` 四个可选字段，
   ticker 通道不必再额外订 bars 才能拿到今开/最高/最低。腾讯、东财、Binance、CCXT、
