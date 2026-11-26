@@ -7,7 +7,7 @@ import {
   type WireNeed,
 } from '../../../src/client/mux/needs.ts';
 import type { MuxStreamStatus } from '../../../src/client/mux/client.ts';
-import { QUOTES_DATASET_ID, type WatchlistQuote } from '../../../src/shared/watchlist.ts';
+import type { WatchlistQuote } from '../../../src/shared/watchlist.ts';
 import { SESSION_JOURNAL_DATASET_ID, SESSION_VIEW_DATASET_ID } from '../../../src/shared/invest/session.ts';
 
 interface Call {
@@ -53,11 +53,8 @@ describe('NeedBus', () => {
 
     expect(calls).toHaveLength(1);
     expect(calls[0]!.need).toMatchObject({
-      kind: 'dataset',
-      key: {
-        dataset: QUOTES_DATASET_ID,
-        params: { ids: ['eastmoney:600519'], refreshSec: 5, global: false },
-      },
+      kind: 'quotes',
+      key: { ids: ['eastmoney:600519'], refreshSec: 5, global: false },
     });
 
     calls[0]!.handlers.onFrame({ quotes: [quote('eastmoney:600519', 12.5)] });
@@ -80,11 +77,8 @@ describe('NeedBus', () => {
     expect(calls).toHaveLength(2);
     expect(calls[0]!.stopped).toBe(true);
     expect(calls[1]!.need).toMatchObject({
-      kind: 'dataset',
-      key: {
-        dataset: QUOTES_DATASET_ID,
-        params: { ids: ['eastmoney:000001', 'eastmoney:600519'] },
-      },
+      kind: 'quotes',
+      key: { ids: ['eastmoney:000001', 'eastmoney:600519'] },
     });
 
     calls[1]!.handlers.onFrame({ quotes: [quote('eastmoney:600519', 10), quote('eastmoney:000001', 20)] });
@@ -133,22 +127,6 @@ describe('NeedBus', () => {
     bus.dispose();
   });
 
-  test('旧宿主没有 quotes dataset 时回退到 quotes kind', () => {
-    const { transport, calls } = fakeTransport();
-    const bus = createNeedBus({ transport: () => transport });
-    const store = bus.createStore({ kind: 'price', instrument: 'a:1' });
-    store.attach();
-    vi.advanceTimersByTime(5);
-    expect(calls[0]!.need).toMatchObject({ kind: 'dataset' });
-    calls[0]!.handlers.onError?.('not-covered', '没有注册 dataset');
-    vi.advanceTimersByTime(5);
-    expect(calls).toHaveLength(2);
-    expect(calls[0]!.stopped).toBe(true);
-    expect(calls[1]!.need).toMatchObject({ kind: 'quotes', key: { ids: ['a:1'] } });
-    calls[1]!.handlers.onFrame({ quotes: [quote('a:1', 7)] });
-    expect(store.getSnapshot()).toMatchObject({ status: 'ready', value: { price: 7 } });
-    bus.dispose();
-  });
 
   test('session-view/journal 归一到 dataset，旧宿主回退到 exec kind', () => {
     expect(wireNeedOf({ kind: 'session-view', sessionId: 'es1' })).toMatchObject({
@@ -273,11 +251,7 @@ describe('NeedBus', () => {
     global.attach();
     vi.advanceTimersByTime(5);
     expect(calls).toHaveLength(3);
-    const paramsOf = (call: Call): Record<string, unknown> => {
-      const key = call.need.key as { params?: Record<string, unknown> };
-      return key.params ?? call.need.key;
-    };
-    expect(new Set(calls.map((call) => `${String(paramsOf(call)['refreshSec'])}/${String(paramsOf(call)['global'])}`)))
+    expect(new Set(calls.map((call) => `${String(call.need.key['refreshSec'])}/${String(call.need.key['global'])}`)))
       .toEqual(new Set(['5/false', '10/false', '5/true']));
     bus.dispose();
   });

@@ -53,7 +53,6 @@ function testProvider(spy?: (query: DetailQuery) => void): DetailProvider {
       return { ok: true, asOf: 1, data: NEWS };
     },
     profile: async () => ({ ok: true, asOf: 2, data: PROFILE }),
-    depth: async () => ({ ok: true, asOf: 3, data: DEPTH }),
   };
 }
 
@@ -204,7 +203,7 @@ describe('detail.providers', () => {
     const matched = await broker.dispatch('detail.providers', { venue: 'test', ticker: '600519' }, {});
     expect(matched).toMatchObject({
       ok: true,
-      result: { venue: 'test', ticker: '600519', matched: [{ id: 'test:all', sections: ['news', 'profile', 'depth'] }] },
+      result: { venue: 'test', ticker: '600519', matched: [{ id: 'test:all', sections: ['news', 'profile'] }] },
     });
   });
 

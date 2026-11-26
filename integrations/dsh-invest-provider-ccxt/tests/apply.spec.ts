@@ -108,25 +108,6 @@ describe('applyWith', () => {
     expect(gate.order).toBe(100);
   });
 
-  it('详情随 manifest 注册;长尾交易所要等发现完成', async () => {
-    const { ctx, manifests } = host();
-    const exchange = () => class {
-      readonly has = { fetchOHLCV: true };
-      readonly options = { fetchMarkets: { types: ['spot'] } };
-      readonly timeframes = { '1h': 1 };
-      readonly requiredCredentials = {};
-    };
-    applyWith(ctx, {
-      loadExchanges: async () => ({ exchanges: ['gate', 'mexc', ...CURATED_IDS], gate: exchange(), mexc: exchange() }),
-    });
-    const detailOf = (id: string) => manifests.find((manifest) => manifest.id === id)?.facets.detail;
-    expect(detailOf(venue('coinbase'))?.accepts({ venue: venue('coinbase'), symbol: 'BTC-USD' })).toBe(true);
-    expect(detailOf(venue('gate'))).toBeUndefined();
-    await flush();
-    expect(detailOf(venue('gate'))?.accepts({ venue: venue('gate'), symbol: 'BTC/USDT' })).toBe(true);
-    expect(detailOf(venue('mexc'))?.accepts({ venue: venue('mexc'), symbol: 'ETH/USDT' })).toBe(true);
-    expect(detailOf(venue('coinbase'))?.accepts({ venue: 'tencent', symbol: '600519' })).toBe(false);
-  });
 
   it('可表达的长尾走 manifest；不支持 OHLCV 的留在旧表且周期为空', async () => {
     const { ctx, manifests } = host();

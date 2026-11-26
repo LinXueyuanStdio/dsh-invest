@@ -110,13 +110,18 @@ function failureOf(error: unknown): DetailResult<DepthSnapshot> {
  * @param options - 凭据、源站与客户端。
  * @returns `detail` 切面(只有 `depth`)。
  */
-export function createInfowayDetail(spec: VenueSpec, options: DetailOptions = {}): DetailFacet {
+/** 盘口 reader：只给 market orderbook 用。 */
+export interface InfowayDepthReader {
+  accepts(ref: { venue: string; symbol: string }): boolean;
+  depth(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<DepthSnapshot>>;
+}
+
+export function createInfowayDetail(spec: VenueSpec, options: DetailOptions = {}): InfowayDepthReader {
   const client = options.client ?? createInfowayClient(
     options.origin === undefined ? {} : { origin: options.origin },
   );
 
   return {
-    caps: { sections: ['depth'] },
     accepts: (ref) => ref.venue === spec.id && accepts(spec, ref.symbol),
     async depth(q: DetailQuery, ports: DetailPorts): Promise<DetailResult<DepthSnapshot>> {
       const symbol = q.ticker.trim();
@@ -168,11 +173,9 @@ export function createInfowayDetail(spec: VenueSpec, options: DetailOptions = {}
 }
 
 
-/** 盘口 reader：只给 market orderbook 用，不再挂 detail 切面。 */
 export function createInfowayDepthReader(
   spec: VenueSpec,
   options: DetailOptions = {},
-): Pick<DetailFacet, 'accepts' | 'depth'> {
-  const facet = createInfowayDetail(spec, options);
-  return { accepts: facet.accepts, depth: facet.depth! };
+): InfowayDepthReader {
+  return createInfowayDetail(spec, options);
 }

@@ -115,6 +115,15 @@ export async function handleDetailRoute(
     });
     return true;
   }
+  if (section === 'depth') {
+    send(res, 404, {
+      ok: false,
+      code: 'not-covered',
+      message: 'detail depth 已退场，盘口走 market 的 orderbook。',
+      retryable: false,
+    });
+    return true;
+  }
 
   const raw = req.url ?? '';
   const at = raw.indexOf('?');

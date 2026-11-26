@@ -287,76 +287,6 @@ export function longbridgeDetailProvider(options: LongbridgeDetailOptions = {}):
   }
 
   /** 盘口两档 / 快照。 */
-  async function depthOf(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<DepthSnapshot>> {
-    const symbol = normalizeLongbridgeSymbol(query.ticker);
-    const { market, timeZone } = marketOfSymbol(symbol);
-    const [depthResult, quoteResult] = await Promise.all([
-      request(ports, { method: 'POST', path: '/quote/depth', body: { symbol } }, (data) => {
-        const record = asRecord(data);
-        if (record === undefined) return undefined;
-        const ask = record['ask'];
-        const bid = record['bid'];
-        if (!Array.isArray(ask) || !Array.isArray(bid)) return undefined;
-        return { asks: orderedLevels(ask), bids: orderedLevels(bid) };
-      }),
-      request(ports, { method: 'POST', path: '/quote/quotes', body: { symbol: [symbol] } }, (data) => {
-        const rows = asRecord(data)?.['secu_quote'];
-        if (!Array.isArray(rows)) return undefined;
-        return asRecord(rows[0]);
-      }),
-    ]);
-
-    // 两边都失败才算这个 section 失败;只挂一边时仍然给出另一半。
-    if (!depthResult.ok && !quoteResult.ok) return depthResult;
-    if (!depthResult.ok) ports.warn(`长桥五档读取失败,只有快照:${depthResult.message}`);
-    if (!quoteResult.ok) ports.warn(`长桥快照读取失败,只有五档:${quoteResult.message}`);
-
-    const levels = depthResult.ok ? depthResult.data : { asks: [], bids: [] };
-    const quote = quoteResult.ok ? quoteResult.data : undefined;
-    const positive = (key: string): number | undefined => {
-      const value = numberOf(quote?.[key]);
-      return value === undefined || value <= 0 ? undefined : value;
-    };
-    const last = positive('last_done');
-    const prevClose = positive('prev_close');
-    const open = positive('open');
-    const high = positive('high');
-    const low = positive('low');
-    const change = last !== undefined && prevClose !== undefined ? last - prevClose : undefined;
-    const changePct = change !== undefined && prevClose !== undefined && prevClose > 0
-      ? (change / prevClose) * 100
-      : undefined;
-    const volatility = numberOf(quote?.['volume']);
-    const turnover = numberOf(quote?.['turnover']);
-    const asOf = epochOf(quote?.['timestamp']) ?? (depthResult.ok ? depthResult.asOf : ports.now());
-    const notes: string[] = [];
-    if (levels.asks.length === 0 && levels.bids.length === 0) notes.push('该标的当前没有五档盘口。');
-    if (quoteResult.ok && last === undefined) notes.push('上游没有给出最新价。');
-    if (!quoteResult.ok) notes.push('这一份只有五档,没有快照(最新价/昨收)。');
-
-    return {
-      ok: true,
-      asOf,
-      data: {
-        ...(last === undefined ? {} : { last }),
-        ...(prevClose === undefined ? {} : { prevClose }),
-        ...(open === undefined ? {} : { open }),
-        ...(high === undefined ? {} : { high }),
-        ...(low === undefined ? {} : { low }),
-        ...(change === undefined ? {} : { change }),
-        ...(changePct === undefined ? {} : { changePct }),
-        ...(volatility === undefined ? {} : { volume: volatility }),
-        ...(turnover === undefined ? {} : { turnover }),
-        currency: CURRENCIES[market] ?? 'HKD',
-        timezone: timeZone,
-        bids: levels.bids,
-        asks: levels.asks,
-        ...(notes.length === 0 ? {} : { note: notes.join(' ') }),
-      },
-    };
-  }
-
-  /** 一份资讯列表。 */
   async function newsOf(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<NewsFeed>> {
     const symbol = normalizeLongbridgeSymbol(query.ticker);
     const source = query.locale === 'en' ? DETAIL_SOURCE.en : DETAIL_SOURCE.zh;
@@ -432,13 +362,6 @@ export function longbridgeDetailProvider(options: LongbridgeDetailOptions = {}):
       } catch (error) {
         // 形状不对就是「不认」,不是异常。
         return !(error instanceof LongbridgeSymbolError);
-      }
-    },
-    async depth(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<DepthSnapshot>> {
-      try {
-        return await depthOf(query, ports);
-      } catch (error) {
-        return failureOfError(error);
       }
     },
     async news(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<NewsFeed>> {

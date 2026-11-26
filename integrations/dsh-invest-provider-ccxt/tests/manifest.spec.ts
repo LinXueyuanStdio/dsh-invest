@@ -76,7 +76,6 @@ describe('ccxtManifests', () => {
     });
     expect(manifest.facets.history).toBeDefined();
     expect(manifest.facets.catalog).toBeDefined();
-    expect(manifest.facets.detail).toBeDefined();
   });
 
   it('Polymarket 永续的符号语法只认 PUSD 后缀的永续', () => {

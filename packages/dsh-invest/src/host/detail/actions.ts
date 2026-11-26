@@ -6,7 +6,7 @@
  * 拆动作**:每加一个市场就让模型重新学一组名字,而回退顺序核心早就算好了。
  *
  * 两个动作:
- *  · `detail.read` 读一个 section(`news` / `announcements` / `profile` / `depth`);
+ *  · `detail.read` 读一个 section(`news` / `announcements` / `profile`);
  *  · `detail.providers` 回答「谁覆盖这只标的 / 为什么是 not-covered」。
  *
  * ## 失败分档
@@ -203,7 +203,7 @@ export function createDetailActions(
       properties: {
         venue: { type: 'string', description: '图表侧 venue(小写),如 tencent / eastmoney / binance / longbridge' },
         ticker: { type: 'string', description: '冒号后的代码原文,如 600519 / BTCUSDT / 700.HK' },
-        section: { type: 'string', enum: ['news', 'announcements', 'profile', 'depth'], description: 'news 资讯 / announcements 公告 / profile 简况 / depth 盘口' },
+        section: { type: 'string', enum: ['news', 'announcements', 'profile'], description: 'news 资讯 / announcements 公告 / profile 简况' },
         locale: { type: 'string', enum: ['zh', 'en'], description: '标题与错误语言,缺省 zh' },
         limit: { type: 'integer', minimum: 1, maximum: 50, description: 'news 每页条数(1–50);其余 section 忽略' },
         cursor: { type: 'string', description: 'news 翻页游标:上一次返回的 nextCursor;其余 section 忽略' },

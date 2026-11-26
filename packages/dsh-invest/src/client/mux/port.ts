@@ -15,7 +15,7 @@
 import type { OHLCV } from '@luxalgo/vela';
 import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 import type { ExecutorJournalFrame, ExecutorSessionView } from 'dsh-invest-executor-api';
-import { QUOTES_DATASET_ID, type WatchlistQuote } from '../../shared/watchlist.ts';
+import type { WatchlistQuote } from '../../shared/watchlist.ts';
 import { SESSION_JOURNAL_DATASET_ID, SESSION_VIEW_DATASET_ID } from '../../shared/invest/session.ts';
 import type { DatasetEvent } from '../../shared/invest/dataset.ts';
 import { DETAIL_DATASET_IDS, type DetailResponse } from '../../shared/detail.ts';
@@ -775,7 +775,6 @@ export interface QuotesPort {
  * @returns 端口。
  */
 export function createMuxQuotesPort(client: MuxClient): QuotesPort {
-  const fallbackCodes: ReadonlySet<string> = new Set(['not-covered', 'unsupported', 'not-implemented']);
   return {
     subscribe(need, handlers) {
       const params = {
@@ -783,38 +782,17 @@ export function createMuxQuotesPort(client: MuxClient): QuotesPort {
         ...(need.refreshSec === undefined ? {} : { refreshSec: need.refreshSec }),
         ...(need.global === undefined ? {} : { global: need.global }),
       };
-      let stopped = false;
-      let sub: MuxSubscription | undefined;
-      const start = (fallback: boolean): void => {
-        sub = client.subscribe(
-          fallback
-            ? { kind: 'quotes', key: params }
-            : { kind: 'dataset', key: { dataset: QUOTES_DATASET_ID, params } },
-          {
-            onFrame(payload) {
-              const record = recordOf(payload);
-              const quotes = record?.['quotes'];
-              if (!Array.isArray(quotes)) return;
-              handlers.onQuotes(quotes as readonly WatchlistQuote[]);
-            },
-            ...(handlers.onStatus === undefined ? {} : { onStatus: handlers.onStatus }),
-            onError(code, message) {
-              if (stopped) return;
-              if (!fallback && fallbackCodes.has(code)) {
-                sub?.stop();
-                start(true);
-                return;
-              }
-              handlers.onError?.(code, message);
-            },
-          },
-        );
-      };
-      start(false);
-      return () => {
-        stopped = true;
-        sub?.stop();
-      };
+      const sub = client.subscribe({ kind: 'quotes', key: params }, {
+        onFrame(payload) {
+          const record = recordOf(payload);
+          const quotes = record?.['quotes'];
+          if (!Array.isArray(quotes)) return;
+          handlers.onQuotes(quotes as readonly WatchlistQuote[]);
+        },
+        ...(handlers.onStatus === undefined ? {} : { onStatus: handlers.onStatus }),
+        ...(handlers.onError === undefined ? {} : { onError: handlers.onError }),
+      });
+      return () => { sub.stop(); };
     },
   };
 }

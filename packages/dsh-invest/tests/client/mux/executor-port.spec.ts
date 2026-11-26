@@ -7,6 +7,7 @@ import { describe, expect, test } from 'vitest';
 import { createMuxExecutorPort, installMuxExecutorPort, muxExecutorPort } from '../../../src/client/mux/port.ts';
 import type { MuxClient, MuxHandlers, MuxNeed, MuxStreamStatus, MuxSubscription } from '../../../src/client/mux/client.ts';
 import type { ExecutorJournalFrame, ExecutorSessionView } from 'dsh-invest-executor-api';
+import { SESSION_JOURNAL_DATASET_ID, SESSION_VIEW_DATASET_ID } from '../../../src/shared/invest/session.ts';
 import { subscribeExecutorJournal, subscribeExecutorSessionView } from '../../../src/client/executor-session-api.ts';
 
 class FakeClient implements MuxClient {
@@ -52,7 +53,10 @@ describe('exec-view 端口', () => {
   test('订阅 key 带会话与游标，kind 用 exec-view', () => {
     const client = new FakeClient();
     createMuxExecutorPort(client).subscribeView('es_1', 7, { onView: () => {} });
-    expect(client.last().need).toEqual({ kind: 'exec-view', key: { sessionId: 'es_1', fromSeq: 7 } });
+    expect(client.last().need).toEqual({
+      kind: 'dataset',
+      key: { dataset: SESSION_VIEW_DATASET_ID, params: { sessionId: 'es_1', fromSeq: 7 } },
+    });
   });
 
   test('replace 重置、patch 按序合并；重复与倒序丢弃', () => {
@@ -83,11 +87,15 @@ describe('exec-view 端口', () => {
     handlers.onFrame({ type: 'view/patch', seq: 9, patch: { asOfSeq: 9 } }, {});
     handlers.onFrame({ type: 'view/patch', seq: 10, patch: { asOfSeq: 10 } }, {});
 
-    expect(client.last().refreshed).toBe(1);
+    expect(client.subs).toHaveLength(2);
+    expect(client.last().need).toEqual({
+      kind: 'dataset',
+      key: { dataset: SESSION_VIEW_DATASET_ID, params: { sessionId: 'es_1', fromSeq: 0 } },
+    });
     expect(patches).toEqual([]);
 
-    handlers.onFrame({ type: 'view/replace', seq: 10, view: view() }, {});
-    handlers.onFrame({ type: 'view/patch', seq: 11, patch: { asOfSeq: 11 } }, {});
+    client.last().handlers.onFrame({ type: 'view/replace', seq: 10, view: view() }, {});
+    client.last().handlers.onFrame({ type: 'view/patch', seq: 11, patch: { asOfSeq: 11 } }, {});
     expect(patches).toEqual([11]);
   });
 
@@ -124,12 +132,27 @@ describe('exec-view 端口', () => {
   });
 });
 
+describe('exec-view 端口（旧宿主回退）', () => {
+  test('session-view dataset 不可用时回退 exec-view', () => {
+    const client = new FakeClient();
+    createMuxExecutorPort(client).subscribeView('es_1', 4, { onView: () => {} });
+    const first = client.last();
+    expect(first.need.kind).toBe('dataset');
+    first.handlers.onError?.('not-covered', '没有注册 dataset');
+    expect(first.stopped).toBe(true);
+    expect(client.last().need).toEqual({ kind: 'exec-view', key: { sessionId: 'es_1', fromSeq: 4 } });
+  });
+});
+
 describe('exec-journal 端口', () => {
   test('kind、key 与帧转发；opened/entry 都原样给出去', () => {
     const client = new FakeClient();
     const frames: ExecutorJournalFrame[] = [];
     createMuxExecutorPort(client).subscribeJournal('es_1', 6, { onFrame: (frame) => frames.push(frame) });
-    expect(client.last().need).toEqual({ kind: 'exec-journal', key: { sessionId: 'es_1', fromSeq: 6 } });
+    expect(client.last().need).toEqual({
+      kind: 'dataset',
+      key: { dataset: SESSION_JOURNAL_DATASET_ID, params: { sessionId: 'es_1', fromSeq: 6 } },
+    });
 
     const opened: ExecutorJournalFrame = { type: 'opened', cursor: 6, entries: [], hasMore: false, projections: {}, chatBaseline: {} } as unknown as ExecutorJournalFrame;
     const entry: ExecutorJournalFrame = { type: 'entry', entry: { seq: 7 } } as unknown as ExecutorJournalFrame;
@@ -149,15 +172,31 @@ describe('exec-journal 端口', () => {
   });
 });
 
+describe('exec-journal 端口（旧宿主回退）', () => {
+  test('session-journal dataset 不可用时回退 exec-journal', () => {
+    const client = new FakeClient();
+    const frames: ExecutorJournalFrame[] = [];
+    createMuxExecutorPort(client).subscribeJournal('es_1', 6, { onFrame: (frame) => frames.push(frame) });
+    const first = client.last();
+    expect(first.need.kind).toBe('dataset');
+    first.handlers.onError?.('not-covered', '没有注册 dataset');
+    expect(first.stopped).toBe(true);
+    expect(client.last().need).toEqual({ kind: 'exec-journal', key: { sessionId: 'es_1', fromSeq: 6 } });
+    const entry: ExecutorJournalFrame = { type: 'entry', entry: { seq: 7 } } as unknown as ExecutorJournalFrame;
+    client.last().handlers.onFrame(entry, {});
+    expect(frames).toEqual([entry]);
+  });
+});
+
 describe('装配', () => {
   test('装了端口之后 executor-session-api 走订阅面', () => {
     const client = new FakeClient();
     const remove = installMuxExecutorPort(createMuxExecutorPort(client));
     try {
       const stopView = subscribeExecutorSessionView('es_1', 4, { onView: () => {} });
-      expect(client.last().need.kind).toBe('exec-view');
+      expect(client.last().need.kind).toBe('dataset');
       const stopJournal = subscribeExecutorJournal('es_1', 4, { onFrame: () => {} });
-      expect(client.last().need.kind).toBe('exec-journal');
+      expect(client.last().need.kind).toBe('dataset');
       stopView();
       stopJournal();
     } finally {

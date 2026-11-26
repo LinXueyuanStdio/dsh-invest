@@ -48,7 +48,7 @@ describe('apply', () => {
 
     // 执行器、adapter、湖、详情全部随 manifest 走。
     expect(manifests.find((one) => one.id === 'binance')!.facets.detail!.caps.sections)
-      .toEqual(['depth', 'news', 'profile']);
+      .toEqual(['news', 'profile']);
   });
 
   it('单份执行切面：按市场分派，adapter 声明会创建的每一条 id', () => {

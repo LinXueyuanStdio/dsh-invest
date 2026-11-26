@@ -298,7 +298,6 @@ export interface DetailProvider {
   /** 公告/披露。形状与 `news` 相同，但**不共用回退链**（见文件头）。 */
   announcements?(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<NewsFeed>>;
   profile?(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<ProfileDocument>>;
-  depth?(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<DepthSnapshot>>;
   /**
    * 上游有推送时实现；宿主优先订阅它，没有才退回 REST 轮询。
    * 返回 undefined 表示这个 section 没有推送能力。

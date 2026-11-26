@@ -36,7 +36,6 @@ import type {
   Venue,
   VenueManifest,
 } from 'dsh-invest';
-import { ccxtDetailProvider } from '../host/detail.ts';
 import { createCcxtExecutorFactory } from '../host/executors.ts';
 import { ccxtCredentials, type CredentialStoreFactory } from '../host/exchange.ts';
 import { ccxtExecutorModes, createCcxtExchangeAdapter, credentialFieldsOf, executorIdFor } from '../host/exchange.ts';
@@ -471,7 +470,6 @@ function manifestOf(
       history: historyOf(venue, { timeframes: resolutionsFrom(vela), pageSize: source.maxLimit ?? 1000 }),
       ...(stream === undefined ? {} : { stream }),
       lake: lakeOfSource(source),
-      detail: detailOf(source.id),
       execution: info === undefined
         ? paperExecutionOf(markets, source.id)
         : executionOf(info, markets, credentialStore),
@@ -494,22 +492,6 @@ export function ccxtManifests(
     const exchangeId = exchangeIdOfVenue(source.id) ?? source.id;
     return manifestOf(source, infos?.get(exchangeId), credentialStore);
   });
-}
-
-/** depth 详情切面：每个 venue 只认自己的 ticker，depth 由共享 provider 解析。 */
-function detailOf(venueId: string): DetailFacet {
-  // provider 自己按命名空间把 venue id 反解析成交易所 id。
-  const provider = ccxtDetailProvider({ exchanges: () => [venueId] });
-  return {
-    caps: { sections: ['depth'] },
-    priority: provider.priority ?? 200,
-    accepts: (ref) => ref.venue === venueId,
-    depth: (q, ports) => provider.depth!(q, ports),
-    // 原生盘口推送也随 manifest 投影；漏掉它 detail.live 永远找不到 CCXT。
-    ...(provider.live === undefined ? {} : {
-      live: (section, q, ports, onResult) => provider.live!(section, q, ports, onResult),
-    }),
-  };
 }
 
 /**
@@ -712,7 +694,6 @@ export function ccxtLongTailManifests(
       markets,
       facets: {
         catalog: catalogOf(venue, markets),
-        detail: detailOf(venueId),
         // 没有 OHLCV 的交易所只提供目录/详情，不伪造历史或湖能力。
         ...(info.hasFetchOHLCV
           ? {
