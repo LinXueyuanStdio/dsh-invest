@@ -94,7 +94,6 @@ export interface DiscoverSurfaceProps {
   readonly config?: HomeLayoutSnapshot;
   /** 单卡组件账本,按卡 id 取(只有默认面收)。 */
   readonly components?: ReadonlyMap<string, ComponentType<HomeCardProps>>;
-  /** 页面级组合订阅入口；缺省时卡片退回 dataset 自带价格。 */
   /**
    * 当前注册了详情组件的卡 id。
    *
@@ -350,7 +349,12 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
     ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
     ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
     data,
-    ...(props.renderSlot === undefined ? {} : { renderSlot: props.renderSlot }),
+    /*
+     * 刻意不透传 `props.renderSlot`:它是**发现 tab** 那一席的绑定,而宿主把 owner
+     * props 排在 entry kit 之后 —— 透传会顶掉发现面自己那一席的绑定(那里才声明了
+     * `dsh-invest-home.cards`)。走宿主 renderSlot 时由宿主注入正确的那份;不走宿主
+     * 时发现面本来就拿不到,容器按组件账本直接画卡。
+     */
     detailIds,
     showFeed: true,
     openCardDetail,
