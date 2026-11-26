@@ -23,6 +23,7 @@ import { InvestErrorBoundary } from '../components/error-boundary.tsx';
 import { observePanelVisibility } from '../panel-visibility.ts';
 import { copy, parseDetailSymbol } from '../detail-model.ts';
 import { formatPercent, formatPrice } from '../detail-format.ts';
+import { DockLayout } from './builtin/dock.tsx';
 import { createInstrumentDetailController } from './controller.ts';
 import { createDetailMarketApi, marketOfTicker } from './market.ts';
 import { detailQuoteOf } from './quote.ts';
@@ -419,7 +420,12 @@ export function createInstrumentDetailInstance(
       content = inlineError('template', new Error(`详情模板 '${state.template.id}' 没有注册`));
     } else {
       try {
-        content = template.render({ ctx, state, controller, slots: slotApi });
+        /*
+         * dock 是变体不是模板：布局固定为 DockLayout，tab 集合与默认 tab 仍按
+         * 解析出来的标的模板算（插件按 templates 注册的 tab 才不会被滤掉）。
+         */
+        const layout = variant === 'dock' ? DockLayout : template.render;
+        content = layout({ ctx, state, controller, slots: slotApi });
       } catch (error) {
         content = inlineError('template', error);
       }

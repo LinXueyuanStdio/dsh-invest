@@ -1,7 +1,7 @@
 # 标的详情：真实 DSH 用户故事
 
 这个目录存的是「标的详情」面板在**真的 DSH 页面**里点出来的验收轨迹：
-点顶栏面板按钮 → 标题位置的三个 tab → 资讯/简况/盘口的内容与状态，每一步留截图。
+点顶栏面板按钮 → 标题位置的 tab 条（核心三 tab + 插件 tab）→ 资讯/简况/盘口的内容与状态，每一步留截图。
 
 它不替代组件测试：组件测试回答「组件画对没有」，这里回答「用户点得到、Host 路由通、
 自动推送会停、刷新后 tab 还在」。数据用 `page.route` 注入固定信封，避免东财/腾讯当天
@@ -26,7 +26,7 @@ e2e runner 已经把核心 + 腾讯 + 东财 + 其余 provider 装进临时 web 
 
 | ID | 故事 | 点击轨迹 | 关键断言 | 截图 |
 |---|---|---|---|---|
-| US-1 | 打开面板与三个 tab | 顶栏「标的详情」→ 资讯 → 简况 | 面板可见；三 tab；默认资讯；`data-venue=tencent` / `data-ticker=600519` | `s1-open`、`s1-news`、`s1-profile` |
+| US-1 | 打开面板与 tab 集合 | 顶栏「标的详情」→ 资讯 → 简况 | 面板可见；核心三 tab + 插件 tab（如 Fundamentals）；默认资讯；`data-venue=tencent` / `data-ticker=600519` | `s1-open`、`s1-news`、`s1-profile` |
 | US-2 | 资讯列表与加载更多 | 第一页 2 条 → 「加载更多」 | 2 条 → 3 条；外链 `target=_blank`；更多按钮消失 | `s2-news`、`s2-news-more` |
 | US-3 | 简况 15 段与折叠 | 简况 → 全部展开 → 点 warning 重试 | 15 段；前 3 段默认展开；全部展开后 s15 也展开；warning 可见 | `s3-profile`、`s3-profile-expanded`、`s3-profile-warning` |
 | US-5 | 空态 / 错误 / 重试 | not-covered → 502 → 点重试 | 404 空态；502 错误卡；重试后出现资讯 | `s5-empty`、`s5-error`、`s5-retry` |

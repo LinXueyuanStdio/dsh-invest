@@ -15,7 +15,6 @@ import type {
   InstrumentDetailTemplateRegistry,
 } from '../types.ts';
 import { CoreChart } from './chart.tsx';
-import { DockLayout } from './dock.tsx';
 import { CoreHeader } from './header.tsx';
 import { StandardLayout } from './layout.tsx';
 import { registerCoreTabs } from './tabs.tsx';
@@ -98,11 +97,6 @@ export function registerBuiltinTemplates(options: BuiltinRegistrationOptions): (
   })));
   disposers.push(templates.register(template('default', {
     order: 100,
-  })));
-  disposers.push(templates.register(template('dock', {
-    order: 200,
-    title: 'Dock',
-    render: DockLayout,
   })));
   return () => {
     for (const dispose of disposers.reverse()) dispose();
