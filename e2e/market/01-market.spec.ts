@@ -258,13 +258,16 @@ test.describe('US-17b 其余分类与缺口', () => {
     if (!await waitForRows(page, crypto, 120_000)) test.skip(true, 'CoinGecko 上游暂时不可达');
 
     await crypto.locator('[data-module="coin-cap"] .dsh-invest-market-row.is-clickable').first().click();
-    const detail = page.getByTestId('instrument-detail-page').last();
+    // 图表区里还挂着 dock 实例（同样是 instrument-detail-page），按 data-variant 收窄到整页。
+    const detail = page.locator('[data-testid="instrument-detail-page"][data-variant="page"]').last();
     await expect(detail).toBeVisible({ timeout: 20_000 });
     // 页面变体必须自己把详情实例标成可见；否则 tab 的数据永远停在 loading。
-    await detail.getByTestId('instrument-detail-tab-core:depth').click();
+    // 图表区里 dock 实例的 tab 条也 portal 在这棵树里；整页的 tab 条在后面。
+    await detail.getByTestId('instrument-detail-tab-core:depth').last().click();
     await expect(detail.getByTestId('stock-detail-depth')).toBeVisible({ timeout: 60_000 });
     await expect(detail.getByTestId('stock-detail-bid-1')).toContainText('.');
     await expect(detail.getByTestId('stock-detail-trades')).toBeVisible();
+    await expect(detail.getByTestId('stock-detail-trade').first()).toBeVisible({ timeout: 30_000 });
     await page.screenshot({ path: testInfo.outputPath('market-page-depth.png'), fullPage: true });
     await page.getByTestId('instrument-detail-back').last().click();
   });
