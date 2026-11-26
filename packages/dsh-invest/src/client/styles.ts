@@ -15276,6 +15276,12 @@ const CSS = `
   height: clamp(340px, 44dvh, 460px);
 }
 
+/* 整页详情:主图 + RSI 副图都要有空间，比 dock 里的固定高度再高一些。 */
+.dsh-invest-instrument-detail.is-page .dsh-invest-instrument-chart-stage {
+  height: clamp(380px, 46vh, 480px);
+  height: clamp(380px, 46dvh, 480px);
+}
+
 
 /*
  * Vela 设置对话框的宿主:挂到 body,脱离固定高度 stage 的 overflow 和页面

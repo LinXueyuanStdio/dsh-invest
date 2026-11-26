@@ -494,9 +494,9 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     chart.renderer.applyConfig({ margins: { top: 0, bottom: 0, right: 0 } });
     chart.renderer.set('gridlines', true);
   } catch { /* 旧渲染器没有富配置 */ }
-  // 默认 MA20;从数据库恢复时以保存的指标清单为准,不再硬塞一条。
-  if (options.initialState === undefined) {
-    try { chart.addNativeIndicator('moving-average'); } catch { /* 指标不可用时只画 K 线 */ }
+  // 新图默认「MA20 + 布林带 + RSI」;用户已经加/删过指标(保存清单不是旧默认)就不再补。
+  for (const type of defaultIndicatorsFor(options.initialState)) {
+    try { chart.addNativeIndicator(type); } catch { /* 指标不可用时只画 K 线 */ }
   }
   void chart.ready().then(() => {
     if (terminal === undefined) report('ready');
@@ -578,6 +578,50 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     screenshot() { return workspace.screenshot(); },
   };
 }
+/**
+ * 保存的状态里显式列出的指标清单。
+ *
+ * `undefined` 表示这份状态没有指标清单（老文档/空状态），与「显式空数组」不同：
+ * 后者是用户把指标全删了，不能再补默认。
+ * @param state - VelaWorkspace.getState() 的文档。
+ * @returns 原生指标 type + 脚本指标 id；没有清单时 undefined。
+ */
+function savedIndicatorsOf(state: unknown): {
+  readonly natives: readonly string[];
+  readonly manifest: readonly string[];
+} | undefined {
+  if (typeof state !== 'object' || state === null || Array.isArray(state)) return undefined;
+  const charts = (state as { charts?: unknown }).charts;
+  if (!Array.isArray(charts) || charts.length === 0) return undefined;
+  const first = charts[0];
+  if (typeof first !== 'object' || first === null) return undefined;
+  const indicators = (first as { indicators?: unknown }).indicators;
+  if (typeof indicators !== 'object' || indicators === null) return undefined;
+  const raw = indicators as { natives?: unknown; manifest?: unknown };
+  if (!Array.isArray(raw.natives)) return undefined;
+  const texts = (list: unknown): readonly string[] => (Array.isArray(list)
+    ? list.filter((one): one is string => typeof one === 'string' && one !== '')
+    : []);
+  return { natives: texts(raw.natives), manifest: texts(raw.manifest) };
+}
+
+/**
+ * 建图时要补的默认指标。
+ *
+ * 只在「没有保存清单」或「保存的还是旧默认 MA20（没有脚本指标）」时补；用户自己的
+ * 组合（哪怕只剩一个布林带、或加了 Pine 脚本）不动，避免每次打开都把删掉的加回来。
+ * @param state - 数据库里的状态。
+ * @returns 要调 `addNativeIndicator` 的 type 列表。
+ */
+export function defaultIndicatorsFor(state: unknown): readonly string[] {
+  const saved = savedIndicatorsOf(state);
+  if (saved === undefined) return ['moving-average', 'bollinger-bands', 'rsi'];
+  if (saved.manifest.length === 0 && saved.natives.length === 1 && saved.natives[0] === 'moving-average') {
+    return ['bollinger-bands', 'rsi'];
+  }
+  return [];
+}
+
 /** 从 VelaWorkspace state 里取第一张图的周期;不在支持列表里就丢弃。 */
 function savedTimeframeOf(state: unknown, available: readonly string[]): string | undefined {
   if (typeof state !== 'object' || state === null || Array.isArray(state)) return undefined;

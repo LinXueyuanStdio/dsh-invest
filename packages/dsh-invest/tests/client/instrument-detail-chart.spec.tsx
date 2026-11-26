@@ -9,6 +9,7 @@ import { act } from 'react';
 import type { NativeIndicatorInfo } from '@luxalgo/vela';
 import {
   InstrumentDetailChart,
+  defaultIndicatorsFor,
   type DetailChartHandle,
   type DetailChartOptions,
 } from '../../src/client/components/instrument-detail-chart.tsx';
@@ -56,6 +57,25 @@ function readyCreate(handle: DetailChartHandle) {
     return handle;
   });
 }
+
+describe('默认指标', () => {
+  test('新图补 MA + 布林带 + RSI；旧默认 MA 只补后两个', () => {
+    expect(defaultIndicatorsFor(undefined)).toEqual(['moving-average', 'bollinger-bands', 'rsi']);
+    expect(defaultIndicatorsFor({ charts: [{ timeframe: 'D' }] })).toEqual([
+      'moving-average', 'bollinger-bands', 'rsi',
+    ]);
+    expect(defaultIndicatorsFor({ charts: [{ indicators: { natives: ['moving-average'] } }] })).toEqual([
+      'bollinger-bands', 'rsi',
+    ]);
+  });
+
+  test('用户自己的指标组合不动（含显式清空与脚本指标）', () => {
+    expect(defaultIndicatorsFor({ charts: [{ indicators: { natives: ['macd'], manifest: [] } }] })).toEqual([]);
+    expect(defaultIndicatorsFor({ charts: [{ indicators: { natives: [], manifest: [] } }] })).toEqual([]);
+    expect(defaultIndicatorsFor({ charts: [{ indicators: { natives: ['moving-average'], manifest: ['custom'] } }] })).toEqual([]);
+    expect(defaultIndicatorsFor({ charts: [{ timeframe: 'D' }] })).toEqual(['moving-average', 'bollinger-bands', 'rsi']);
+  });
+});
 
 describe('InstrumentDetailChart', () => {
   test('创建 VelaWorkspace 前显示加载;就绪后带上支持周期与数据库状态', async () => {

@@ -7,6 +7,9 @@
 
 ### Changed
 
+- **标的详情页的 Vela 图表默认带 MA20 / 布林带 / RSI**：新图一次加这三条；旧状态里
+  只有 MA20 的补上 BOLL/RSI，用户自己的组合（含显式清空、Pine 脚本）不动。整页详情
+  的图表高度从 38vh 提到 46vh（`clamp(380px, 46vh, 480px)`），给 RSI 副图留出空间。
 - **详情面板的 tab 条复用页面详情页的同一实现，并按标的实际模板取 tab**：dock 不再自带一份，也不再被 `dock` 模板滤掉插件注册的 tab（Fundamentals / Filings / Sectors / Fund flow / Research / Ownership 等都会出现）；键盘导航、`aria-label` 与标题取法跟着页面走，tab 的 `data-testid` 统一为 `instrument-detail-tab-<id>`。
 - **标的详情的「盘口」tab 改成五档 + 逐笔双栏**：左栏五档阶梯与买一/卖一/价差，右栏逐笔
   成交（最新在上、按方向着色）；窄容器上下堆叠，逐笔列表限高。两条订阅互相独立：逐笔
