@@ -139,6 +139,16 @@ interface SessionReplay {
 
 const MAX_SESSION_REPLAYS = 64;
 
+/** 只带顶层变化的 section；深度比较用 JSON，view 是纯数据。 */
+function patchOf(previous: ExecutorSessionView, next: ExecutorSessionView): Partial<ExecutorSessionView> {
+  const patch: Record<string, unknown> = {};
+  for (const key of Object.keys(next) as Array<keyof ExecutorSessionView>) {
+    if (JSON.stringify(previous[key]) === JSON.stringify(next[key])) continue;
+    patch[key] = next[key];
+  }
+  return patch as Partial<ExecutorSessionView>;
+}
+
 export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorSessionApi {
   const now = options.now ?? Date.now;
   const replays = new Map<string, SessionReplay>();
@@ -281,7 +291,8 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
       const record = await options.sessions.get(executorSessionId);
       if (record === undefined) throw new ExecutorApiError('not-found', executorSessionId);
       let replay = await replayOf(record);
-      yield { seq: replay.events.at(-1)?.seq ?? 0, type: 'view/replace', view: windowViewOf(record, replay, tailPage(replay.events)) };
+      let view = windowViewOf(record, replay, tailPage(replay.events));
+      yield { seq: replay.events.at(-1)?.seq ?? 0, type: 'view/replace', view };
       if (options.live !== true) return;
       const pollMs = options.pollMs ?? DEFAULT_POLL_MS;
       for (;;) {
@@ -294,7 +305,17 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
         }
         if (next === replay) continue;
         replay = next;
-        yield { seq: replay.events.at(-1)?.seq ?? 0, type: 'view/replace', view: windowViewOf(record, replay, tailPage(replay.events)) };
+        const nextView = windowViewOf(record, replay, tailPage(replay.events));
+        const patch = patchOf(view, nextView);
+        view = nextView;
+        const keys = Object.keys(patch);
+        if (keys.length === 0) continue;
+        // 变化太大时整帧替换比一条大 patch 更便宜；小变化才走 patch。
+        if (keys.length > 8) {
+          yield { seq: replay.events.at(-1)?.seq ?? 0, type: 'view/replace', view: nextView };
+        } else {
+          yield { seq: replay.events.at(-1)?.seq ?? 0, type: 'view/patch', patch };
+        }
       }
     },
   };

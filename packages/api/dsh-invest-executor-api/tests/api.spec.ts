@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { apiOf, viewOf, event, listing, header, BASE, PERP } from './fixtures.ts';
+import { apiOf, viewOf, event, listing, header, BASE, PERP, bridgeOf, recordOf } from './fixtures.ts';
+import { createExecutorSessionApi } from '../src/api.ts';
 import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
 import { createExecutorSessionView } from '../src/view.ts';
 it('serializes exactly the documented wire keys and no v1 status', () => {
@@ -111,4 +112,26 @@ it('streams a replace frame and reports bad fromSeq', async () => {
   await expect(async () => {
     for await (const _frame of api.eventStream('exs_1', -1)) { /* drain */ }
   }).rejects.toMatchObject({ code: 'bad-from-seq' });
+});
+
+it('streams a patch instead of a full replace once the log grows', async () => {
+  const events = [...BASE];
+  const record = recordOf(events);
+  const api = createExecutorSessionApi({
+    bridge: bridgeOf(),
+    sessions: { get: async () => record },
+    now: () => 2_000,
+    live: true,
+    pollMs: 1,
+  });
+  const iterator = api.eventStream('exs_1')[Symbol.asyncIterator]();
+  const first = await iterator.next();
+  expect((first.value as { type: string }).type).toBe('view/replace');
+
+  events.push(event(11, 'title/title', { title: 'new title' }));
+  const second = await iterator.next();
+  expect((second.value as { type: string }).type).toBe('view/patch');
+  expect((second.value as { patch: { title?: string } }).patch.title).toBe('new title');
+  expect((second.value as { patch: { activity?: unknown } }).patch.activity).toBeDefined();
+  await iterator.return?.();
 });
