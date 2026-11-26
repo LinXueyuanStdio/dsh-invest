@@ -224,7 +224,7 @@ export interface ExecutorSessionSummaryView {
   readonly status?: ExecutorSessionStatus;
   readonly strategyId?: string;
   /** 第一执行器的 mode；列表的「类型」列用。 */
-  readonly mode?: 'paper' | 'live' | 'backtest';
+  readonly mode?: 'paper' | 'live' | 'testnet' | 'backtest';
   /** 冻结的风控模式。 */
   readonly riskRuleId?: string;
   /** link/agent 的会话 id。 */
@@ -265,12 +265,37 @@ export interface ExecutorBacktestCreateInput {
   }[];
 }
 
+/** 创建会话要的账户出生事实；`instruments` 缺省为空（订阅不改变出生名单）。 */
+export interface ExecutorSessionAccountInput {
+  readonly executorId: string;
+  readonly pluginId: string;
+  readonly kind: string;
+  readonly mode: ExecutorMode;
+  readonly venue: string;
+  readonly accountId: string;
+  readonly accountRef: string;
+  readonly instruments?: readonly string[];
+  readonly initialCash?: number;
+  readonly leverage?: number;
+}
+
+/**
+ * 创建一条会话的输入。宿主负责把这里的事实组装成 header（agents、strategy、
+ * scheduler/risk policy 与 generation 都是宿主的默认值，不是客户端知识）。
+ */
 export interface ExecutorSessionCreateInput {
-  readonly header: ExecutorSessionHeader;
-  /** 创建它的 agent session；写进 header.agents，不另立事件。 */
+  /** 省略时由宿主生成（agent 不需要自己编 id）。 */
+  readonly sessionId?: string;
+  readonly accounts: readonly ExecutorSessionAccountInput[];
+  readonly by?: string;
+  readonly timezone?: string;
+  /** 创建它的 agent session；写进 header.agents。 */
   readonly agentSessionId?: string;
   /** 创建它的策略；写进 header.strategy。 */
   readonly strategyId?: string;
+  readonly scheduler?: ClockSchedule;
+  readonly riskMode?: string;
+  readonly policies?: Readonly<Record<string, { readonly version: number; readonly value: unknown }>>;
 }
 
 export type ExecutorTurnStatus = 'open' | 'closed' | 'error' | 'aborted' | 'interrupted';

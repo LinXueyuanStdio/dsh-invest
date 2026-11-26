@@ -360,13 +360,12 @@ describe('trading runtime', () => {
     expect(report.metrics.trades).toBe(1);
     expect(report.metrics.equity).toBe(1000);
     expect(report.metrics.exposurePct).toBe(60);
-    await expect(runtime.pauseExecutorSession(executorSession.id)).resolves.toMatchObject({ status: 'paused' });
+    await expect(runtime.stopExecutorSession(executorSession.id)).resolves.toMatchObject({ status: 'stopped' });
     await expect(runtime.placeOrder({
       executorSessionId: executorSession.id, approval: 'allowed-once',
       intent: { clientOrderId: 'c2', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: 'sig' },
     })).resolves.toMatchObject({ ok: false, code: 'session-not-running' });
-    await expect(runtime.stopExecutorSession(executorSession.id)).resolves.toMatchObject({ status: 'stopped' });
-    expect((await runtime.readAudit()).map((entry) => entry.type)).toEqual(expect.arrayContaining(['session.started', 'session.paused', 'session.stopped']));
+    expect((await runtime.readAudit()).map((entry) => entry.type)).toEqual(expect.arrayContaining(['session.started', 'session.stopped']));
   });
 
   /*
@@ -396,7 +395,6 @@ describe('trading runtime', () => {
     await next.recover();
     expect(next.positions('a1')[0]).toMatchObject({ qty: 0.01, avgPrice: 60000 });
     await expect(next.removeAccount('a1')).rejects.toThrow('session-active');
-    await next.startExecutorSession(executorSession.id);
     const duplicate = await next.placeOrder({
       executorSessionId: executorSession.id, approval: 'allowed-once',
       intent: { clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
@@ -471,27 +469,21 @@ describe('trading runtime', () => {
     const next = createTestRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await next.recover();
     expect(next.listExecutorSessions()).toHaveLength(1);
-    expect(next.status(executorSession.id).status).toBe('interrupted');
-    // 重启后原操作者会话已经不在了:清空它,别把 Executor Session 锁在一个不存在的会话上。
+    // 重启后 running 的会话自动恢复，只清掉上一个进程的操作者。
+    expect(next.status(executorSession.id).status).toBe('running');
     expect(next.status(executorSession.id).sessionId).toBe('');
-    // 谁 resume 谁成为操作者。
-    await expect(next.startExecutorSession(executorSession.id, undefined, undefined, 's-new')).resolves.toMatchObject({ status: 'running', sessionId: 's-new' });
-    await next.pauseExecutorSession(executorSession.id);
-    const third = createTestRuntime({ root, now: () => 3000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
-    await third.recover();
-    expect(third.status(executorSession.id).status).toBe('paused');
-    await third.recover();
-    expect(third.listExecutorSessions()).toHaveLength(1);
+    await next.recover();
+    expect(next.listExecutorSessions()).toHaveLength(1);
   });
 
-  it('stops an interrupted executorSession so the account is usable again', async () => {
+  it('stops a recovered executorSession so the account is usable again', async () => {
     await seed();
     const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one' });
     await runtime.startExecutorSession(executorSession.id);
     const next = createTestRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await next.recover();
-    expect(next.status(executorSession.id).status).toBe('interrupted');
-    // 未 stopped 的 Executor Session 占着账户:interrupted 若不能 stop,这条账户就再也开不出新 Executor Session。
+    expect(next.status(executorSession.id).status).toBe('running');
+    // 未 stopped 的 Executor Session 占着账户：恢复后的会话必须能被 stop，否则账户再也开不出新会话。
     await expect(next.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'two', slug: 'two' })).rejects.toThrow('session-active');
     await expect(next.stopExecutorSession(executorSession.id)).resolves.toMatchObject({ status: 'stopped' });
     await expect(next.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'two', slug: 'two' })).resolves.toMatchObject({ status: 'created' });
@@ -872,7 +864,7 @@ describe('trading runtime', () => {
     await runtime.startExecutorSession(executorSession.id);
     await expect(runtime.startExecutorSession(executorSession.id)).rejects.toThrow('session-not-startable');
     expect(runtime.listExecutorSessions()).toHaveLength(1);
-    await expect(runtime.readLog(executorSession.id)).resolves.toContain('session.started');
+    await expect(runtime.read(executorSession.id)).resolves.toContain('session.started');
   });
 
   it('tests a paper account and records the probe', async () => {
@@ -1080,7 +1072,6 @@ describe('trading runtime', () => {
     const restarted = createTestRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await restarted.recover();
     expect(restarted.status(executorSession.id).killSwitch).toBe(true);
-    await restarted.startExecutorSession(executorSession.id);
     await expect(restarted.placeOrder({ executorSessionId: executorSession.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'kill-switch' });
     await runtime.setKillSwitch(executorSession.id, false);
     await expect(runtime.placeOrder({ executorSessionId: executorSession.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: true });
@@ -1530,7 +1521,6 @@ describe('trading runtime', () => {
     const restarted = createTestRuntime({ root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await restarted.recover();
     restarted.executors.register({ id: 'flaky', modes: ['testnet'], snapshot: SNAPSHOT, async place() { calls += 1; throw new Error('fetch failed'); } });
-    await restarted.startExecutorSession(executorSession.id);
     await expect(restarted.placeOrder(intentInput)).resolves.toMatchObject({ ok: false, code: 'order-unknown' });
     expect(calls).toBe(1);
     await expect(restarted.resolveUnknownOrder(executorSession.id, 'unknown-1')).resolves.toMatchObject({ id: executorSession.id });
@@ -1805,7 +1795,6 @@ describe('trading runtime', () => {
     const restarted = createTestRuntime({ root, now: () => 1000, executors: runtime.executors, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await restarted.recover();
     expect(await restarted.openOrders(executorSession.id)).toEqual([]);
-    await restarted.startExecutorSession(executorSession.id);
     await expect(restarted.placeOrder({
       executorSessionId: executorSession.id, approval: 'allowed-once',
       intent: { clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },

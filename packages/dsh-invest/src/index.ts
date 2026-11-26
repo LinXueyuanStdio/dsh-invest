@@ -179,31 +179,29 @@ import { readLegacyCredentials } from './host/trading/legacy-credentials.ts';
 import { createExchangeRegistry, type ExchangeAdapter, type InvestExchanges } from './host/trading/exchange-registry.ts';
 import type { ExecutionMode, Signal, TradingAccount, ExecutorSession } from './shared/trading/index.ts';
 import {
-  type ActionCallLog, type ActionTarget, type ClaimableAdmission, type ComposeExecutor,
-  type ExecutorAccount, type ExecutorReceipt, type ExecutorLog, type InboxItem,
-  type PendingExecutorEventLog, type PumpAuthorize,
+  type ActionCall, type ActionTarget, type ClaimableAdmission, type ComposeExecutor,
+  type ExecutorAccount, type ExecutorReceipt, type Executor, type InboxItem,
+  type PendingExecutorEvent, type PumpAuthorize,
 } from 'dsh-invest-executor';
-import { createExecutorSessionApiLog, ExecutorApiError, type ExecutorHistoryPage, type ExecutorHistoryRequest, type ExecutorSessionApi, type ExecutorSessionRecordLog } from 'dsh-invest-executor-api';
+import { createExecutorSessionApi, ExecutorApiError, type ExecutorHistoryPage, type ExecutorHistoryRequest, type ExecutorSessionApi, type ExecutorSessionRecord, type ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
 import { createExecutorBridge } from 'dsh-invest-executor-bridge';
-import type { ApprovalGateLog, RiskGateLog } from 'dsh-invest-executor-loop';
-import type { ExecutorSessionHandleLog } from 'dsh-invest-executor-session';
-import { createJsonlExecutorSessionPersistenceLog } from 'dsh-invest-executor-session-persistence-jsonl';
-import type { ExecutorSessionService } from './host/trading/executor-session-contract.ts';
-import { adaptTradingExecutorLog } from './host/trading/executor-adapter-log.ts';
-import { createExecutorSessionHostLog, type ExecutorSessionHostLog } from './host/trading/executor-session-host-log.ts';
-import { scheduleOfHeaderLog } from './host/trading/executor-session-header-log.ts';
-import { createExecutorSessionMarketLog, type ExecutorSessionMarketLog } from './host/trading/executor-session-market-log.ts';
-import { reconcileLogSession } from './host/trading/executor-session-reconcile-log.ts';
-import { paperTradingAccountOfLog } from './host/trading/executor-session-paper-account-log.ts';
-import { createExecutorSessionServiceLogFacade } from './host/trading/executor-session-service-log-facade.ts';
+import type { ApprovalGate, RiskGate } from 'dsh-invest-executor-loop';
+import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
+import { createJsonlExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence-jsonl';
+import type { ReconcileReport } from './host/trading/executor-session-contract.ts';
+import { adaptTradingExecutor } from './host/trading/executor-adapter.ts';
+import { createExecutorSessionHost, type ExecutorSessionHost } from './host/trading/executor-session-host.ts';
+import { buildExecutorSessionHeader, scheduleOfHeader } from './host/trading/executor-session-header.ts';
+import { createExecutorSessionMarket, type ExecutorSessionMarket } from './host/trading/executor-session-market.ts';
+import { reconcileSession } from './host/trading/executor-session-reconcile.ts';
+import { paperTradingAccountOf } from './host/trading/executor-session-paper-account.ts';
 import { shouldWakeOnSubmit } from './host/trading/executor-session-contract.ts';
 import { kindOfExecutorId } from './host/trading/execution-kind.ts';
 import {
   DEFAULT_CLOCK_EVERY_MS,
-  type ComposedAccountLog,
-  type ExecutorEventLog,
+  type ComposedAccount,
+  type ExecutorEvent,
   type ExecutorSessionHeader,
-  type ExecutorSessionHeaderLog,
 } from 'dsh-invest-executor-session-format';
 import { registerExecutorBridgeActions } from './host/trading/executor-actions.ts';
 import { createExecutorApprovalBroker, type ExecutorApprovalBroker } from './host/trading/executor-approval-broker.ts';
@@ -430,8 +428,8 @@ export type {
   InvestLogger,
   LoggerHolderLike,
   LoggerSourceLike,
-  LogCaptureLevel,
-  LogLevel,
+  CaptureLevel,
+  Level,
 } from './shared/log.ts';
 export type {
   InvestTelemetryFace,
@@ -847,7 +845,7 @@ export interface InvestHandlerExtras {
    * `/dsh-invest/client-log`，这里负责按会话落到 `<workspace>/.dsh-invest/client.log`。
    * 返回 undefined 表示本部署不接（路由回 503，不假装写过）。
    */
-  clientLog?: (hints: WorkspaceHints, line: unknown) => Promise<void>;
+  client?: (hints: WorkspaceHints, line: unknown) => Promise<void>;
   /**
    * 图库（多张图 + 索引）的按工作区懒获取。
    *
@@ -1879,14 +1877,14 @@ export function createInvestHandler(
      *
      * 排在鉴权门之后、其它分派之前 —— 它必须是最早能用的那条，因为它要记录的
      * 恰恰是「其它东西还没跑起来」的场景（WS 连不上、ready 没到、display 没收到）。
-     * 没有 `clientLog` 就回 503，不假装写过 —— 一个说谎的诊断口比没有更糟。
+     * 没有 `client` 就回 503，不假装写过 —— 一个说谎的诊断口比没有更糟。
      */
     if (route === '/client-log') {
       if (method !== 'POST') {
         sendError(res, route, 405, 'method-not-allowed', '只接受 POST。');
         return;
       }
-      if (extras?.clientLog === undefined) {
+      if (extras?.client === undefined) {
         sendError(res, route, 503, 'not-implemented', '这个部署没有接客户端日志。');
         return;
       }
@@ -1898,7 +1896,7 @@ export function createInvestHandler(
         return;
       }
       try {
-        await extras.clientLog(sessionHintOf(req), payload);
+        await extras.client(sessionHintOf(req), payload);
       } catch (error) {
         sendError(res, route, 500, 'internal', `写日志失败:${describeError(error)}`);
         return;
@@ -3677,28 +3675,28 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     return runtime;
   };
   /** 一个执行会话根的 v2 栈；生命周期跟着 apply 的清理链走。 */
-  type ExecutorStackLog = {
-    readonly host: ExecutorSessionHostLog;
-    readonly service: ExecutorSessionService;
-    readonly market: ExecutorSessionMarketLog;
+  type ExecutorStack = {
+    readonly host: ExecutorSessionHost;
+    readonly market: ExecutorSessionMarket;
+    reconcile(executorSessionId: string): Promise<ReconcileReport>;
     dispose(): void;
   };
-  const executorStacks = new Map<string, ExecutorStackLog>();
+  const executorStacks = new Map<string, ExecutorStack>();
   const executorApis = new Map<string, ExecutorSessionApi>();
   const executorApprovals = new Map<string, ExecutorApprovalBroker>();
   /**
-   * 一个持久化根上的 v2 执行会话栈：host（编排 + 执行器装配）、facade（旧 service 面的过渡）
-   * 与 market（行情订阅）共用同一份 JSONL 后端与同一个审批中转。
+   * 一个持久化根上的执行会话栈：host（编排 + 执行器装配）与 market（行情订阅）
+   * 共用同一份 JSONL 后端与同一个审批中转。
    *
    * 装配是异步的：live/testnet 账户要去交易所账户库读一次，paper 则只构造账户身份。
    */
-  const executorStackFor = (root: string): ExecutorStackLog => {
+  const executorStackFor = (root: string): ExecutorStack => {
     const cached = executorStacks.get(root);
     if (cached !== undefined) return cached;
     const cachedBroker = executorApprovals.get(root);
     const broker = cachedBroker ?? createExecutorApprovalBroker();
     if (cachedBroker === undefined) executorApprovals.set(root, broker);
-    const persistence = createJsonlExecutorSessionPersistenceLog({
+    const persistence = createJsonlExecutorSessionPersistence({
       root: join(root, '.dsh-invest', 'executor-sessions'), project: null,
       onWarning: (message) => { log.warn(message); },
     });
@@ -3712,13 +3710,13 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const targetSessions = new Map<string, string[]>();
     const riskModes = new Map<string, string>();
     const targetKeyOf = (executorId: string, accountId: string): string => `${executorId}\u0000${accountId}`;
-    const riskModeOf = (handle: ExecutorSessionHandleLog): string => {
+    const riskModeOf = (handle: ExecutorSessionHandle): string => {
       const value = handle.header.policies['risk']?.value;
       if (value === null || typeof value !== 'object' || Array.isArray(value)) return '';
       const mode = (value as Record<string, unknown>)['mode'];
       return typeof mode === 'string' ? mode : '';
     };
-    const registerTargets = (handle: ExecutorSessionHandleLog): void => {
+    const registerTargets = (handle: ExecutorSessionHandle): void => {
       riskModes.set(handle.id, riskModeOf(handle));
       for (const account of handle.header.accounts) {
         const key = targetKeyOf(account.executorId, account.accountId);
@@ -3739,7 +3737,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       ? targetSessions.get(targetKeyOf(target.executorId, target.accountId))?.[0]
       : undefined);
     /** 与 v1 的 `riskFor(handle)` 同一判据：只有 human-approval 的会话需要人工确认。 */
-    const risk: RiskGateLog = (item) => {
+    const risk: RiskGate = (item) => {
       const executorSessionId = sessionOfTarget(item.target);
       if (executorSessionId === undefined || riskModes.get(executorSessionId) !== 'human-approval') {
         return { verdict: 'allow' };
@@ -3749,7 +3747,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         request: { policy: 'human', deadline: Date.now() + 120_000, summary: '下单前需要人工确认' },
       };
     };
-    const approval: ApprovalGateLog = (request, item, signal) => {
+    const approval: ApprovalGate = (request, item, signal) => {
       const executorSessionId = sessionOfTarget(item.target);
       if (executorSessionId === undefined) {
         // 认不出会话就 fail closed：不凭空批准，也不把等待挂死到超时。
@@ -3761,7 +3759,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       return broker.gateFor(executorSessionId)(request, item, signal);
     };
     /** 读不到日志只影响恢复质量，不该让装配失败：空表 = 没有可恢复的账本。 */
-    const logOf = async (executorSessionId: string): Promise<readonly ExecutorEventLog[]> => {
+    const logOf = async (executorSessionId: string): Promise<readonly ExecutorEvent[]> => {
       try {
         return await persistence.read(executorSessionId);
       } catch (error) {
@@ -3774,7 +3772,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
      * v1 的 compose 从日志折出每个执行器最新的一条再 restore；v2 的 compose 不替宿主做这件事，
      * 所以这里在读日志时自己折一遍，按 executorId 取最后一条。
      */
-    const executorStatesOf = (events: readonly ExecutorEventLog[]): ReadonlyMap<string, unknown> => {
+    const executorStatesOf = (events: readonly ExecutorEvent[]): ReadonlyMap<string, unknown> => {
       const states = new Map<string, unknown>();
       for (const event of events) {
         if (event.type !== 'plugin:executor-state') continue;
@@ -3791,10 +3789,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
      * 一个账户 ref → 「执行器实例 + 交易账户」。与 v1 的 `openExecution` 同一份逻辑：
      * paper 账户只构造身份（账本在执行器自己手里），live/testnet 才读账户库。
      *
-     * paper 的起始现金/杠杆来自 v2 header 的 account（见 `paperTradingAccountOfLog`）：
+     * paper 的起始现金/杠杆来自 v2 header 的 account（见 `paperTradingAccountOf`）：
      * 它们是账户出生时点的事实，不写 accounts.json，也不在这里另造默认值。
      */
-    const openTradingExecution = async (entry: ComposedAccountLog): Promise<OpenedExecution> => {
+    const openTradingExecution = async (entry: ComposedAccount): Promise<OpenedExecution> => {
       const legacy = executorsForRoot(root);
       const mode = entry.mode as ExecutionMode;
       const factory = legacyFactoryOf(legacy.factories(), EXECUTION_KIND_RULES, {
@@ -3803,7 +3801,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       const trading = legacy.get(entry.executorId) ?? (factory === undefined ? undefined : legacy.get(factory.id));
       if (trading === undefined) throw new Error(`executor-missing: ${entry.executorId}`);
       if (mode === 'paper') {
-        return { trading, tradingAccount: paperTradingAccountOfLog(entry) };
+        return { trading, tradingAccount: paperTradingAccountOf(entry) };
       }
       const { items } = await tradingRuntimeFor(root).accounts.read();
       const tradingAccount = items.find((one) => one.id === entry.accountId);
@@ -3815,7 +3813,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
      * 执行器：给一个只有身份、没有动作的占位执行器。会话随即被 `createTerminal` 停掉，
      * 它永远不会被 pump。v1 的 createTerminal 根本不建 compose，这里只是满足 v2 的形状。
      */
-    const inertExecutorOf = (account: ComposedAccountLog): ExecutorLog => {
+    const inertExecutorOf = (account: ComposedAccount): Executor => {
       const executorAccount: ExecutorAccount = {
         accountId: account.accountId,
         mode: account.mode,
@@ -3833,24 +3831,24 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         actions: () => [],
         inbox: () => [],
         claim: (_admission: ClaimableAdmission): readonly InboxItem[] => [],
-        submit: async (_call: ActionCallLog) => rejected,
+        submit: async (_call: ActionCall) => rejected,
         pumpOne: async (_authorize?: PumpAuthorize) => undefined,
         close: async () => {},
       };
     };
     const buildExecutors = async (
-      header: ExecutorSessionHeaderLog,
-      append: (event: PendingExecutorEventLog) => Promise<void>,
-    ): Promise<readonly ExecutorLog[]> => {
+      header: ExecutorSessionHeader,
+      append: (event: PendingExecutorEvent) => Promise<void>,
+    ): Promise<readonly Executor[]> => {
       // 账本恢复必须先于装配：执行器在第一次下单时才读自己的 state。
       const states = executorStatesOf(await logOf(header.sessionId));
-      const executors: ExecutorLog[] = [];
+      const executors: Executor[] = [];
       for (const account of header.accounts) {
         if (account.mode === 'backtest') { executors.push(inertExecutorOf(account)); continue; }
         const opened = await openTradingExecution(account);
         const state = states.get(account.executorId);
         if (state !== undefined) opened.trading.restoreState?.(header.sessionId, state);
-        executors.push(adaptTradingExecutorLog({
+        executors.push(adaptTradingExecutor({
           executorId: account.executorId,
           executorSessionId: header.sessionId,
           pluginId: account.pluginId,
@@ -3872,19 +3870,29 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       return executors;
     };
     /** market 在 host 之后建（host 的 series/onAttach 要引用它），所以用可空引用转发。 */
-    let market: ExecutorSessionMarketLog | undefined;
-    /** onAttach/onUnknown 要调对账，而 facade 需要 host 才能建；用可空引用打破这个环。 */
-    let serviceRef: ExecutorSessionService | undefined;
-    const host = createExecutorSessionHostLog({
+    let market: ExecutorSessionMarket | undefined;
+    /**
+     * 账户侧对账：先拿会话句柄，再经它自己的 compose 写 reconcile/*。
+     * host.open 只接管 running；终态/未 attach 的会话没有可对账的执行器，报告零。
+     */
+    async function reconcileOf(executorSessionId: string): Promise<ReconcileReport> {
+      const empty: ReconcileReport = { checked: 0, drift: 0, resolved: 0, failed: 0 };
+      const handle = await host.open(executorSessionId);
+      if (handle === undefined) return empty;
+      const compose = host.composeOf(executorSessionId);
+      if (compose === undefined) return empty;
+      return reconcileSession({ handle, append: (event) => compose.append(event), openTrading: openTradingExecution, now: () => Date.now() });
+    }
+    const host = createExecutorSessionHost({
       persistence,
       buildExecutors,
-      scheduleOf: scheduleOfHeaderLog,
+      scheduleOf: scheduleOfHeader,
       market: createMarketObservationPort({ marks: (instrument) => barsCacheFor(root).marks(tickerOf(instrument)) }),
       series: (handle) => market?.seriesOf(handle.id) ?? [],
       risk,
       approval,
       onUnknown: (executorSessionId) => {
-        void serviceRef?.reconcile(executorSessionId).catch((error: unknown) => {
+        void reconcileOf(executorSessionId).catch((error: unknown) => {
           log.warn(`executor session ${executorSessionId} unknown-order reconcile failed:${describeError(error)}`);
         });
       },
@@ -3892,7 +3900,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         registerTargets(handle);
         market?.attach(handle);
         // 打开/恢复即对账一次；差异由 reconcile 交给 agent，读路径不等它。
-        void serviceRef?.reconcile(handle.id).catch((error: unknown) => {
+        void reconcileOf(handle.id).catch((error: unknown) => {
           log.warn(`executor session ${handle.id} reconcile failed:${describeError(error)}`);
         });
       },
@@ -3903,47 +3911,35 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       now: () => Date.now(),
       warn: (message) => log.warn(message),
     });
-    market = createExecutorSessionMarketLog({
+    market = createExecutorSessionMarket({
       // 与浏览器推送、旧盯盘共用同一条上游；每根新 bar 直接请求一次 immediate tick。
       live: () => liveSourceFor(root),
       host: { onBar: (executorSessionId, bar) => host.onBar(executorSessionId, bar) },
       warn: (message) => log.warn(`${message}`),
     });
-    const service = createExecutorSessionServiceLogFacade({
-      host,
-      decideApproval: (executorSessionId, actionId, outcome) => broker.decide(executorSessionId, actionId, outcome),
-      setApprovalPolicy: (executorSessionId, actionId, policy) => broker.setPolicy(executorSessionId, actionId, policy),
-      reconcile: async (executorSessionId) => {
-        const handle = await host.open(executorSessionId);
-        if (handle === undefined) return { checked: 0, drift: 0, resolved: 0, failed: 0 };
-        const compose = host.composeOf(executorSessionId);
-        if (compose === undefined) return { checked: 0, drift: 0, resolved: 0, failed: 0 };
-        return reconcileLogSession({ handle, append: (event) => compose.append(event), openTrading: openTradingExecution, now: () => Date.now() });
-      },
-    });
-    serviceRef = service;
     const reconcileTimer = setInterval(() => {
-      for (const id of service.activeIds()) {
-        void service.reconcile(id).catch((error: unknown) => {
+      for (const id of host.activeIds()) {
+        void reconcileOf(id).catch((error: unknown) => {
           log.warn(`executor session ${id} periodic reconcile failed:${describeError(error)}`);
         });
       }
     }, 5 * 60_000);
     (reconcileTimer as { unref?: () => void }).unref?.();
-    const stack: ExecutorStackLog = {
+    const stack: ExecutorStack = {
       host,
-      service,
       market,
+      reconcile: reconcileOf,
       dispose() {
         clearInterval(reconcileTimer);
         market.dispose();
-        void service.dispose();
+        void host.dispose();
       },
     };
     executorStacks.set(root, stack);
     return stack;
   };
-  const executorServiceFor = (root: string): ExecutorSessionService => executorStackFor(root).service;
+
+  const executorHostFor = (root: string): ExecutorSessionHost => executorStackFor(root).host;
   /**
    * agent 的 `session.create` 对 paper/live 走这里：构建 header 后写 JSONL，
    * 不再经过旧 TradingRuntime.createExecutorSession。
@@ -3998,20 +3994,34 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     } else {
       throw new Error('backtest is not a JSONL executor session');
     }
-    const header: ExecutorSessionHeader = {
-      type: 'executor-session', version: 1, executorSessionId, createdAt: Date.now(), origin: 'agent',
-      clock: { schedule: { kind: 'every', everyMs: DEFAULT_CLOCK_EVERY_MS } },
-      compose: { executors },
-      risk: { mode: input.riskRuleId ?? (input.execution.kind === 'paper' ? 'full-access' : 'human-approval'), limits: {} },
-    };
-    const handle = await executorServiceFor(root).create(header, {
-      ...(input.sessionId === undefined || input.sessionId === '' ? {} : { agentSessionId: input.sessionId }),
-      strategyId: input.strategyId,
+    const riskMode = input.riskRuleId ?? (input.execution.kind === 'paper' ? 'full-access' : 'human-approval');
+    const header = buildExecutorSessionHeader({
+      sessionId: executorSessionId,
+      by: 'agent',
+      agents: input.sessionId === undefined || input.sessionId === '' ? [] : [input.sessionId],
+      accounts: executors.map((entry) => ({
+        executorId: entry.executorId,
+        pluginId: entry.pluginId,
+        kind: entry.kind,
+        mode: entry.mode,
+        venue: entry.venue,
+        accountId: entry.accountId,
+        accountRef: entry.accountRef,
+        instruments: [],
+        ...(entry.initialCash === undefined ? {} : { initialCash: entry.initialCash }),
+        ...(entry.leverage === undefined ? {} : { leverage: entry.leverage }),
+      })),
+      strategy: { strategyId: input.strategyId, revision: 1, digest: 'runtime' },
+      policies: {
+        risk: { version: 1, value: { mode: riskMode } },
+        scheduler: { version: 1, value: { kind: 'every', everyMs: DEFAULT_CLOCK_EVERY_MS } },
+      },
     });
+    const handle = await executorHostFor(root).create(header, 'agent');
     return {
       id: handle.id, slug: handle.id, name: input.name, strategyId: input.strategyId,
       execution: input.execution, status: 'running', createdAt: header.createdAt,
-      riskRuleId: header.risk.mode,
+      riskRuleId: riskMode,
     };
   };
   /**
@@ -4029,17 +4039,17 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     if (opened === undefined) log.warn(`executor session open missing: ${id} root=${root}`);
     const compose = host.composeOf(id);
     /*
-     * bridge 只读 `actions()/submit()/inbox()`，v1 与 v2 在这三处等价（`ActionCallLog` 是
+     * bridge 只读 `actions()/submit()/inbox()`，v1 与 v2 在这三处等价（`ActionCall` 是
      * v1 的超集）；只有 `recordResult` 的第三参数不同，所以类型上必须显式断言。把 bridge
      * 换成 v2 面属于 API 包的后续任务，不在这里复制一份。
      */
     const bridge = compose === undefined
       ? { listActions: () => [], inbox: () => [], submit: async () => ({ ok: false as const, code: 'missing-target' as const, message: 'session is not attached' }) }
-      : createExecutorBridge(compose as unknown as ComposeExecutor);
-    const api = createExecutorSessionApiLog({
+      : createExecutorBridge(compose);
+    const api = createExecutorSessionApi({
       bridge,
       sessions: {
-        async get(executorSessionId): Promise<ExecutorSessionRecordLog | undefined> {
+        async get(executorSessionId): Promise<ExecutorSessionRecord | undefined> {
           const handle = await host.open(executorSessionId);
           if (handle === undefined) return undefined;
           // 记录必须包着句柄：`lastSeq` 是活值，live 轮询靠它判断日志有没有长。
@@ -4085,44 +4095,70 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     });
     return {
       async list() {
-        const service = executorServiceFor(root);
-        const summaries = await service.list();
-        return Promise.all(summaries.map(async (summary) => ({
-          ...summary,
-          ...(await service.inspect(summary.executorSessionId, summary.lastSeq).catch(() => ({}))),
-        })));
+        const host = executorHostFor(root);
+        const entries = await host.list();
+        const rows: ExecutorSessionSummaryView[] = [];
+        for (const entry of entries) {
+          const inspection = await host.inspect(entry.sessionId).catch(() => undefined);
+          rows.push({
+            executorSessionId: entry.sessionId,
+            createdAt: entry.createdAt,
+            lastSeq: entry.lastSeq,
+            ...(inspection?.title === undefined ? {} : { title: inspection.title }),
+            ...(inspection?.strategyId === undefined ? {} : { strategyId: inspection.strategyId }),
+            ...(inspection?.mode === undefined ? {} : { mode: inspection.mode }),
+            ...(inspection?.riskMode === undefined ? {} : { riskRuleId: inspection.riskMode }),
+            status: entry.state,
+            ...(inspection?.agents[0] === undefined ? {} : { sessionId: inspection.agents[0] }),
+          });
+        }
+        return rows;
       },
       async stop(id) {
-        const changed = await executorServiceFor(root).stop(id);
+        const changed = await executorHostFor(root).stop(id);
         if (changed) executorApis.delete(`${root}\u0000${id}`);
         return changed;
       },
-      async reconcile(id) { return executorServiceFor(root).reconcile(id); },
-      async link(id, agentSessionId) { return executorServiceFor(root).link(id, agentSessionId); },
-      async unlink(id, agentSessionId) { return executorServiceFor(root).unlink(id, agentSessionId); },
+      async reconcile(id) { return executorStackFor(root).reconcile(id); },
+      async link(id, agentSessionId) { return executorHostFor(root).link(id, agentSessionId); },
+      async unlink(id, agentSessionId) { return executorHostFor(root).unlink(id, agentSessionId); },
       async createBacktest(input) {
         const executorSessionId = `es_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
         const executorId = `backtest:${input.engineId}`;
         const accountId = `backtest:${executorSessionId}`;
-        const header: ExecutorSessionHeader = {
-          type: 'executor-session', version: 1, executorSessionId, createdAt: Date.now(), origin: 'human',
-          clock: { schedule: { kind: 'every', everyMs: DEFAULT_CLOCK_EVERY_MS } },
-          compose: { executors: [{
+        const header = buildExecutorSessionHeader({
+          sessionId: executorSessionId,
+          by: 'human',
+          accounts: [{
             executorId, pluginId: 'backtest', kind: 'backtest', mode: 'backtest',
             accountId, venue: 'backtest', accountRef: `backtest:${executorSessionId}`,
-          }] },
-          risk: { mode: 'full-access', limits: {} },
-        };
-        const events: Array<{ type: string; data: Record<string, unknown>; ignorable?: boolean }> = [
+            instruments: input.instrumentId === undefined ? [] : [input.instrumentId],
+            initialCash: input.initialCash,
+          }],
+          strategy: {
+            strategyId: input.strategyId ?? `backtest:${input.engineId}`,
+            revision: 1,
+            digest: `engine:${input.engineId}`,
+          },
+          policies: {
+            risk: { version: 1, value: { mode: 'full-access' } },
+            scheduler: { version: 1, value: { kind: 'every', everyMs: DEFAULT_CLOCK_EVERY_MS } },
+          },
+        });
+        const events: readonly PendingExecutorEvent[] = [
           {
-            type: 'account/snapshot',
+            v: 2,
+            type: 'book/snapshot',
             data: {
-              executorId, accountId, mode: 'backtest', venue: 'backtest', currency: 'USDT',
-              equity: input.finalEquity, cash: input.finalEquity, balances: {},
+              executorId, accountId, source: 'venue',
+              positions: [],
+              balances: { currency: 'USDT', cash: input.finalEquity, equity: input.finalEquity },
             },
           },
           {
-            type: 'plugin:backtest-result', ignorable: true,
+            v: 2,
+            type: 'plugin:backtest-result',
+            ignorable: true,
             data: {
               engineId: input.engineId, initialCash: input.initialCash, finalEquity: input.finalEquity,
               pnl: input.pnl, pnlPct: input.pnlPct, maxDrawdownPct: input.maxDrawdownPct,
@@ -4131,24 +4167,41 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             },
           },
         ];
-        const service = executorServiceFor(root);
-        const handle = await service.createTerminal(header, {
+        const handle = await executorHostFor(root).createTerminal(header, {
           title: input.name,
-          ...(input.strategyId === undefined ? {} : { strategyId: input.strategyId }),
-          events: events as never,
+          events,
         });
         return (await executorApiFor(root, handle.id)).snapshot(handle.id);
       },
       async create(input) {
         try {
-          const service = executorServiceFor(root);
-          const handle = await service.create(
-            input.header,
-            {
-              ...(input.agentSessionId === undefined ? {} : { agentSessionId: input.agentSessionId }),
-              ...(input.strategyId === undefined ? {} : { strategyId: input.strategyId }),
+          const header = buildExecutorSessionHeader({
+            sessionId: input.sessionId ?? `es_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
+            by: input.by ?? 'human',
+            ...(input.timezone === undefined ? {} : { timezone: input.timezone }),
+            agents: input.agentSessionId === undefined ? [] : [input.agentSessionId],
+            accounts: input.accounts.map((account) => ({
+              executorId: account.executorId,
+              pluginId: account.pluginId,
+              kind: account.kind,
+              mode: account.mode,
+              venue: account.venue,
+              accountId: account.accountId,
+              accountRef: account.accountRef,
+              instruments: account.instruments ?? [],
+              ...(account.initialCash === undefined ? {} : { initialCash: account.initialCash }),
+              ...(account.leverage === undefined ? {} : { leverage: account.leverage }),
+            })),
+            ...(input.strategyId === undefined
+              ? {}
+              : { strategy: { strategyId: input.strategyId, revision: 1, digest: 'runtime' } }),
+            policies: {
+              risk: { version: 1, value: { mode: input.riskMode ?? 'full-access' } },
+              scheduler: { version: 1, value: input.scheduler ?? { kind: 'every', everyMs: DEFAULT_CLOCK_EVERY_MS } },
+              ...(input.policies ?? {}),
             },
-          );
+          });
+          const handle = await executorHostFor(root).create(header, input.by ?? 'human');
           return (await executorApiFor(root, handle.id)).snapshot(handle.id);
         } catch (error) {
           throw new ExecutorApiError('bad-body', error instanceof Error ? error.message : String(error));
@@ -4172,7 +4225,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       async submit(id, call) {
         const result = await (await executorApiFor(root, id)).submit(id, call);
         // 写操作不该等到下一次定时 tick（默认 5 分钟）才执行；inject 按定义不唤醒 loop。
-        if (result.ok && shouldWakeOnSubmit(call.admission)) executorServiceFor(root).runtime.wake(id);
+        if (result.ok && shouldWakeOnSubmit(call.admission)) executorHostFor(root).wake(id);
         return result;
       },
       async *eventStream(id, fromSeq) { yield* (await executorApiFor(root, id)).eventStream(id, fromSeq); },
@@ -4211,15 +4264,15 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         ...(context?.cwd === undefined ? {} : { cwd: context.cwd }),
         ...(context?.sessionId === undefined ? {} : { sessionId: context.sessionId }),
       });
-      const rows = await executorServiceFor(root).list();
-      return rows.some((row) => row.executorSessionId === id);
+      const rows = await executorHostFor(root).list();
+      return rows.some((row) => row.sessionId === id);
     },
     stopNewExecutorSession: async (id, context) => {
       const root = await resolveWorkspace.resolve({
         ...(context?.cwd === undefined ? {} : { cwd: context.cwd }),
         ...(context?.sessionId === undefined ? {} : { sessionId: context.sessionId }),
       });
-      const changed = await executorServiceFor(root).stop(id);
+      const changed = await executorHostFor(root).stop(id);
       if (changed) executorApis.delete(`${root}\u0000${id}`);
       return changed;
     },
@@ -4235,18 +4288,18 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         ...(context?.cwd === undefined ? {} : { cwd: context.cwd }),
         ...(context?.sessionId === undefined ? {} : { sessionId: context.sessionId }),
       });
-      const service = executorServiceFor(root);
-      const rows = await service.list();
+      const host = executorHostFor(root);
+      const rows = await host.list();
       const detailed = await Promise.all(rows.map(async (row) => ({
         row,
-        detail: await service.inspect(row.executorSessionId, row.lastSeq).catch(() => undefined),
+        detail: await host.inspect(row.sessionId).catch(() => undefined),
       })));
       return detailed.map(({ row, detail }) => ({
-        id: row.executorSessionId,
-        executorSessionId: row.executorSessionId,
-        name: detail?.title ?? row.executorSessionId,
+        id: row.sessionId,
+        executorSessionId: row.sessionId,
+        name: detail?.title ?? row.sessionId,
         title: detail?.title,
-        status: detail?.status,
+        status: detail?.state,
         ...(detail?.strategyId === undefined ? {} : { strategyId: detail.strategyId }),
         createdAt: row.createdAt,
         lastSeq: row.lastSeq,
@@ -4781,12 +4834,17 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           trading: tradingFor,
           executorSessions: executorSessionsFor,
           executorEquity: executorEquityFor,
-          decideExecutorApproval: async (hints, id, actionId, outcome) => executorServiceFor(await resolveWorkspace.resolve(hints)).decideApproval(id, actionId, outcome),
-          setExecutorApprovalPolicy: async (hints, id, actionId, policy) => executorServiceFor(await resolveWorkspace.resolve(hints)).setApprovalPolicy(id, actionId, policy),
-          controlExecutorSession: async (hints, id) => {
-            const service = executorServiceFor(await resolveWorkspace.resolve(hints));
-            return service.stop(id);
+          decideExecutorApproval: async (hints, id, actionId, outcome) => {
+            const root = await resolveWorkspace.resolve(hints);
+            executorStackFor(root);
+            return executorApprovals.get(root)?.decide(id, actionId, outcome) ?? false;
           },
+          setExecutorApprovalPolicy: async (hints, id, actionId, policy) => {
+            const root = await resolveWorkspace.resolve(hints);
+            executorStackFor(root);
+            return executorApprovals.get(root)?.setPolicy(id, actionId, policy) ?? false;
+          },
+          controlExecutorSession: async (hints, id) => executorHostFor(await resolveWorkspace.resolve(hints)).stop(id),
           exchanges: exchangesFor,
           instrumentIdOf: (venue, ticker) => investRuntime.instrumentIdOf(venue, ticker),
           updateCheck: (hints, force) => runtime.updateCheck(hints, { force }),
@@ -4906,9 +4964,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
            * 客户端诊断落盘。按会话解析工作区，落到 `<workspace>/.dsh-invest/client.log`。
            * 目录不存在就建 —— 这个口子要能在「别的什么都没跑起来」时也能写。
            */
-          clientLog: async (hints, line) => {
+          client: async (hints, line) => {
             const root = await resolveWorkspace.resolve(hints);
-            await observability.writeClientLog(root, line);
+            await observability.writeClient(root, line);
           },
         }), { prefix: ROUTE_PREFIX, emit: (name, fields) => { observability.event(name, fields); } }),
       });

@@ -72,9 +72,13 @@ export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: 
   add({
     name: 'executor.create', side: 'host', title: '创建一个新的执行会话', idempotency: 'mutable', class: 'display',
     args: {
-      type: 'object', required: ['header'],
+      type: 'object', required: ['accounts'],
       properties: {
-        header: { type: 'object' },
+        accounts: { type: 'array' },
+        sessionId: { type: 'string' },
+        timezone: { type: 'string' },
+        scheduler: { type: 'object' },
+        riskMode: { type: 'string' },
         agentSessionId: { type: 'string' },
         strategyId: { type: 'string' },
       },
@@ -85,12 +89,16 @@ export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: 
       const value = objectOf(args, 'args');
       const api = await apiFor(context);
       if (api.create === undefined) throw new Error('this deployment cannot create executor sessions');
-      const header = objectOf(value['header'], 'header');
+      if (!Array.isArray(value['accounts'])) throw new Error('accounts is required');
       const agentSessionId = typeof value['agentSessionId'] === 'string' && value['agentSessionId'] !== ''
         ? value['agentSessionId']
         : context?.sessionId;
       return api.create({
-        header: header as never,
+        accounts: value['accounts'] as never,
+        ...(typeof value['sessionId'] === 'string' && value['sessionId'] !== '' ? { sessionId: value['sessionId'] } : {}),
+        ...(typeof value['timezone'] === 'string' ? { timezone: value['timezone'] } : {}),
+        ...(value['scheduler'] === undefined ? {} : { scheduler: value['scheduler'] as never }),
+        ...(typeof value['riskMode'] === 'string' ? { riskMode: value['riskMode'] } : {}),
         ...(agentSessionId === undefined || agentSessionId === '' ? {} : { agentSessionId }),
         ...(typeof value['strategyId'] === 'string' && value['strategyId'] !== '' ? { strategyId: value['strategyId'] } : {}),
       });
@@ -170,21 +178,17 @@ export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: 
     },
   });
 
-  for (const action of ['pause', 'resume', 'stop'] as const) {
-    add({
-      name: `executor.${action}`, side: 'host', title: `${action === 'pause' ? '暂停' : action === 'resume' ? '恢复' : '停止'}一个执行会话`,
-      idempotency: 'mutable', class: 'display',
-      args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
-      run: async (args, context) => {
-        const value = objectOf(args, 'args');
-        const id = text(value['executorSessionId'], 'executorSessionId');
-        const api = await apiFor(context);
-        const control = api[action];
-        if (control === undefined) throw new Error(`this deployment cannot ${action} executor sessions`);
-        return { ok: await control.call(api, id) };
-      },
-    });
-  }
+  add({
+    name: 'executor.stop', side: 'host', title: '停止一个执行会话', idempotency: 'mutable', class: 'display',
+    args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
+    run: async (args, context) => {
+      const value = objectOf(args, 'args');
+      const id = text(value['executorSessionId'], 'executorSessionId');
+      const api = await apiFor(context);
+      if (api.stop === undefined) throw new Error('this deployment cannot stop executor sessions');
+      return { ok: await api.stop(id) };
+    },
+  });
 
   return () => {
     for (const dispose of disposers.splice(0).reverse()) dispose();

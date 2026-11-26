@@ -3,7 +3,7 @@ import { createActionRegistry } from '../../../src/shared/actions/registry.ts';
 import type { ActionCall } from 'dsh-invest-executor';
 import type { ExecutorSessionApi } from 'dsh-invest-executor-api';
 import { registerExecutorBridgeActions } from '../../../src/host/trading/executor-actions.ts';
-import { headerOf } from './helpers/executor-session.ts';
+
 
 function apiOf() {
   const calls: string[] = [];
@@ -27,7 +27,7 @@ function apiOf() {
     async *journal() {},
     async list() { calls.push('list'); return [{ executorSessionId: 'es_1', createdAt: 1, lastSeq: 2 }]; },
     async create(input) { created.push(input); calls.push('create'); return { executorSessionId: 'es_1' } as never; },
-    async pause() { calls.push('pause'); return true; },
+    async stop() { calls.push('stop'); return true; },
   };
   return { api, calls, submitted, created };
 }
@@ -38,15 +38,19 @@ it('exposes list/actions/inbox/create/submit/control through the same API', asyn
   const dispose = registerExecutorBridgeActions(registry, async () => api);
   expect(registry.list().map((action) => action.name)).toEqual([
     'executor.sessions', 'executor.snapshot', 'executor.actions', 'executor.inbox', 'executor.create',
-    'executor.submit', 'executor.link', 'executor.unlink', 'executor.reconcile',
-    'executor.pause', 'executor.resume', 'executor.stop',
+    'executor.submit', 'executor.link', 'executor.unlink', 'executor.reconcile', 'executor.stop',
   ]);
 
   expect(await registry.get('executor.sessions')!.run({})).toEqual([{ executorSessionId: 'es_1', createdAt: 1, lastSeq: 2 }]);
   expect(await registry.get('executor.actions')!.run({ executorSessionId: 'es_1' })).toHaveLength(1);
   expect(await registry.get('executor.inbox')!.run({ executorSessionId: 'es_1' })).toMatchObject([{ actionId: 'act-1' }]);
 
-  await registry.get('executor.create')!.run({ header: headerOf() }, { sessionId: 'agent-1' });
+  await registry.get('executor.create')!.run({
+    accounts: [{
+      executorId: 'paper:binance:usdm', pluginId: 'binance', kind: 'perp', mode: 'paper',
+      venue: 'binance', accountId: 'a1', accountRef: 'paper:es_1:a1',
+    }],
+  }, { sessionId: 'agent-1' });
   expect(created[0]).toMatchObject({ agentSessionId: 'agent-1' });
   // 建完自动打开它的整页：动作把「该展示哪一页」声明成 reveal，代理负责推送。
   expect(registry.get('executor.create')!.reveal?.({ executorSessionId: 'es_9', title: '会话九' }))
@@ -64,8 +68,8 @@ it('exposes list/actions/inbox/create/submit/control through the same API', asyn
     target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' },
   });
 
-  expect(await registry.get('executor.pause')!.run({ executorSessionId: 'es_1' })).toEqual({ ok: true });
-  expect(calls).toContain('pause');
+  expect(await registry.get('executor.stop')!.run({ executorSessionId: 'es_1' })).toEqual({ ok: true });
+  expect(calls).toContain('stop');
   dispose();
   expect(registry.get('executor.sessions')).toBeUndefined();
 });

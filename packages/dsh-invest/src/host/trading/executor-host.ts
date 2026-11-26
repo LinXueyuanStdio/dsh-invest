@@ -1,5 +1,5 @@
 import type { ExecutorFactory as CoreExecutorFactory, ExecutorRegistry, PendingExecutorEvent } from 'dsh-invest-executor';
-import { adaptTradingExecutorLog } from './executor-adapter-log.ts';
+import { adaptTradingExecutor } from './executor-adapter.ts';
 import { kindOfExecutorId, marketSegmentOf } from './execution-kind.ts';
 import type { ExecutionMode, TradingAccount } from '../../shared/trading/index.ts';
 import type { ExecutorFactory as LegacyExecutorFactory, TradingExecutor } from './executors.ts';
@@ -103,7 +103,7 @@ export function registerExecutionFactories(options: ExecutorHostOptions): Execut
         if (bindingMode !== config.mode || bindingPlugin !== pluginId || bindingKind !== kind) {
           throw new Error(`bad-factory: ${config.executorId} opened ${legacyId} for ${pluginId}/${kind}`);
         }
-        return adaptTradingExecutorLog({
+        return adaptTradingExecutor({
           executorId: config.executorId,
           executorSessionId: binding.executorSessionId,
           pluginId,

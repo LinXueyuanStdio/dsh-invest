@@ -444,7 +444,6 @@ describe('runtime protective orders', () => {
     });
     const next = createTestRuntime({ root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await next.recover();
-    await next.startExecutorSession(executorSession.id, 'allowed-once');
     expect(next.listProtectiveOrders(executorSession.id)).toHaveLength(1);
     expect(next.listProtectiveOrders(executorSession.id)[0]?.status).toBe('armed');
     await next.observePrice({ instrumentId: 'BTC/USDT', price: 100, at: 10 });
@@ -485,13 +484,13 @@ describe('runtime protective orders', () => {
     vi.restoreAllMocks();
   });
 
-  it('does not fire while the executorSession is paused', async () => {
+  it('does not fire after the executorSession stops', async () => {
     const executorSession = await seed();
     await runtime.placeOrder({ executorSessionId: executorSession.id, intent: buyIntent(executorSession.id), approval: 'allowed-once' });
     await runtime.addProtectiveOrder({
       executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5, triggerPrice: 120, direction: 'above',
     });
-    await runtime.pauseExecutorSession(executorSession.id);
+    await runtime.stopExecutorSession(executorSession.id);
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 100, at: 1 });
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 121, at: 2 });
     expect(runtime.listProtectiveOrders(executorSession.id)[0]?.status).toBe('armed');

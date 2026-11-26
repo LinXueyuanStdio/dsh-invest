@@ -272,7 +272,7 @@ describe('ManualOrderDrawer', () => {
   });
 
   test('keeps submit disabled while the executorSession is not running and while a submit is in flight', async () => {
-    const paused = render({ executorSession: { ...executorSession, status: 'paused' } });
+    const paused = render({ executorSession: { ...executorSession, status: 'stopped' } });
     expect((inBody('[data-testid="order-place"]') as HTMLButtonElement).disabled).toBe(true);
     expect(inBody('.dsh-invest-order-drawer')?.textContent).toContain('trading.session.notRunning');
     paused.view.unmount();

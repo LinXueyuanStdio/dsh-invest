@@ -1137,7 +1137,7 @@ export async function handleTradingRoute(
       return true;
     }
 
-    const sessionMatch = /^\/sessions\/([^/]+)(?:\/(start|pause|stop|resume|report|journal|kill-switch|open-orders|sync-orders|reconcile|files))?$/.exec(path);
+    const sessionMatch = /^\/sessions\/([^/]+)(?:\/(start|stop|report|journal|kill-switch|open-orders|sync-orders|reconcile|files))?$/.exec(path);
     if (sessionMatch !== null) {
       const executorSessionId = decodeURIComponent(sessionMatch[1]!);
       const action = sessionMatch[2];
@@ -1150,7 +1150,7 @@ export async function handleTradingRoute(
         return true;
       }
       const executorSession = runtime.status(executorSessionId);
-      const mutating = action === 'start' || action === 'pause' || action === 'stop' || action === 'resume' || action === 'kill-switch' || action === 'reconcile' || action === 'sync-orders';
+      const mutating = action === 'start' || action === 'stop' || action === 'kill-switch' || action === 'reconcile' || action === 'sync-orders';
       if (mutating && method === 'POST' && executorSession.sessionId !== '' && sessionOf(req) !== executorSession.sessionId) {
         send(res, 403, { code: 'not-operator', message: 'only the operator session can change this executor session' });
         return true;
@@ -1225,10 +1225,6 @@ export async function handleTradingRoute(
         const raw = body.ok && typeof body.value === 'object' && body.value !== null ? body.value as Record<string, unknown> : {};
         const approval = raw.approval === 'allowed-once' || raw.approval === 'rejected' || raw.approval === 'unavailable' ? raw.approval : undefined;
         send(res, 200, { executorSession: await runtime.startExecutorSession(executorSessionId, approval, undefined, sessionOf(req)) });
-        return true;
-      }
-      if (action === 'pause') {
-        send(res, 200, { executorSession: await runtime.pauseExecutorSession(executorSessionId) });
         return true;
       }
       if (action === 'stop') {

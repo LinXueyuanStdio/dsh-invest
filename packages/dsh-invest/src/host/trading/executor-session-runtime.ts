@@ -1,44 +1,44 @@
-import type { ComposeExecutorLog, PumpAuthorize } from 'dsh-invest-executor';
+import type { ComposeExecutor, PumpAuthorize } from 'dsh-invest-executor';
 import { createClock, type Clock, type ClockSchedule, type ClockTimers } from 'dsh-invest-executor-clock';
 import {
-  createExecutorLoopLog,
-  type ApprovalGateLog,
-  type ExecutorLoopLog,
+  createExecutorLoop,
+  type ApprovalGate,
+  type ExecutorLoop,
   type InboundBar,
-  type LoopDepsLog,
-  type LoopStartOptionsLog,
+  type LoopDeps,
+  type LoopStartOptions,
   type MarketObservationPort,
   type MarketSeries,
-  type RiskGateLog,
+  type RiskGate,
 } from 'dsh-invest-executor-loop';
 import {
-  isTerminalSessionStateLog,
-  reduceExecutorSessionStateLog,
-  type ExecutorSessionHandleLog,
-  type ExecutorSessionStateLog,
+  isTerminalSessionState,
+  reduceExecutorSessionState,
+  type ExecutorSessionHandle,
+  type ExecutorSessionState,
 } from 'dsh-invest-executor-session';
-import type { ExecutorEventLog } from 'dsh-invest-executor-session-format';
+import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
 import { PersistenceError } from 'dsh-invest-executor-session-persistence';
 
 /**
  * v2 的每会话运行时：像 v1 一样持有 clock + loop 的配对，差别只有状态来源与调度来源。
  *
- * - 状态从日志折叠（`handle.events()` + `reduceExecutorSessionStateLog`），不看句柄上的
+ * - 状态从日志折叠（`handle.events()` + `reduceExecutorSessionState`），不看句柄上的
  *   可变字段：attach 的判据是「这份日志现在是什么」，而不是某个调用方以为的什么。
  * - v2 header 不存 `clock.schedule`（调度不是出生事实），所以调度必须由宿主经
  *   `scheduleOf` 给出；缺席就是接线缺陷，直接拒绝 attach，不猜默认周期。
  */
-export interface ExecutorSessionRuntimeLogOptions {
+export interface ExecutorSessionRuntimeOptions {
   readonly composeOf: (
-    handle: ExecutorSessionHandleLog,
-  ) => ComposeExecutorLog | Promise<ComposeExecutorLog>;
+    handle: ExecutorSessionHandle,
+  ) => ComposeExecutor | Promise<ComposeExecutor>;
   /** 缺席 = 这个会话没有可驱动的调度；attach 直接失败。 */
-  readonly scheduleOf: (handle: ExecutorSessionHandleLog) => ClockSchedule | undefined;
+  readonly scheduleOf: (handle: ExecutorSessionHandle) => ClockSchedule | undefined;
   readonly market?: MarketObservationPort;
-  readonly series?: (handle: ExecutorSessionHandleLog) => readonly MarketSeries[];
+  readonly series?: (handle: ExecutorSessionHandle) => readonly MarketSeries[];
   readonly authorize?: PumpAuthorize;
-  readonly risk?: RiskGateLog;
-  readonly approval?: ApprovalGateLog;
+  readonly risk?: RiskGate;
+  readonly approval?: ApprovalGate;
   /**
    * order 状态未知时触发一次对账；失败不影响 cycle。
    * 带 session id：一个宿主可能同时驱动多条会话，回调必须知道该对账哪一条。
@@ -46,29 +46,29 @@ export interface ExecutorSessionRuntimeLogOptions {
   readonly onUnknown?: (executorSessionId: string) => Promise<void> | void;
   readonly now?: () => number;
   readonly timers?: ClockTimers;
-  readonly createLoop?: (deps: LoopDepsLog) => ExecutorLoopLog;
+  readonly createLoop?: (deps: LoopDeps) => ExecutorLoop;
   /** loop 起来之后通知外部（行情订阅用它拿 header/持仓）。 */
-  readonly onAttach?: (handle: ExecutorSessionHandleLog) => void;
+  readonly onAttach?: (handle: ExecutorSessionHandle) => void;
   /** loop 停掉之后回收外部订阅。 */
   readonly onDetach?: (executorSessionId: string) => void;
 }
 
-export interface ExecutorSessionRuntimeLog {
+export interface ExecutorSessionRuntime {
   /** 新建会话：即使日志里还是 `created` 也要立刻武装（live create）。 */
-  created(handle: ExecutorSessionHandleLog): Promise<void>;
+  created(handle: ExecutorSessionHandle): Promise<void>;
   /** 恢复路径：只接管日志里仍然是 `running` 的会话。 */
-  opened(handle: ExecutorSessionHandleLog): Promise<void>;
+  opened(handle: ExecutorSessionHandle): Promise<void>;
   onBar(executorSessionId: string, bar: InboundBar): boolean;
   /** 请求一次 manual tick；未 attach 或已停止时返回 false。 */
   wake(executorSessionId: string): boolean;
   release(executorSessionId: string): Promise<void>;
   readonly size: number;
   clockOf(executorSessionId: string): Clock | undefined;
-  loopOf(executorSessionId: string): ExecutorLoopLog | undefined;
+  loopOf(executorSessionId: string): ExecutorLoop | undefined;
 }
 
 interface SessionFold {
-  readonly state: ExecutorSessionStateLog;
+  readonly state: ExecutorSessionState;
   /** 最后一次 tick 的时刻：clock 的 catch-up 锚点。 */
   readonly lastTickAt?: number;
   /** 已经用掉的 tick 号：loop 的 cycle id 从下一个号开始。 */
@@ -85,7 +85,7 @@ function plainOf(value: unknown): Record<string, unknown> | undefined {
  * 没有 `cycle/start`（空 tick 不开 cycle）时用 `scheduler/tick` 的条数兜底 —— loop 每 tick
  * 都把 tickSeq 加一且恰好写一条 `scheduler/tick`，两者在正常日志里相等。
  */
-function watermarkOf(events: readonly ExecutorEventLog[]): Pick<SessionFold, 'lastTickAt' | 'tickSeq'> {
+function watermarkOf(events: readonly ExecutorEvent[]): Pick<SessionFold, 'lastTickAt' | 'tickSeq'> {
   let lastTickAt: number | undefined;
   let tickSeq: number | undefined;
   let ticks = 0;
@@ -110,7 +110,7 @@ function watermarkOf(events: readonly ExecutorEventLog[]): Pick<SessionFold, 'la
   };
 }
 
-function startOptionsOf(fold: SessionFold): LoopStartOptionsLog {
+function startOptionsOf(fold: SessionFold): LoopStartOptions {
   // 只有恢复的 running 需要补一次错过的 tick；created 是首次武装，不补也不带水位。
   if (fold.state !== 'running') return { catchUp: false };
   return {
@@ -120,29 +120,29 @@ function startOptionsOf(fold: SessionFold): LoopStartOptionsLog {
   };
 }
 
-export function createExecutorSessionRuntimeLog(
-  options: ExecutorSessionRuntimeLogOptions,
-): ExecutorSessionRuntimeLog {
-  const entries = new Map<string, { clock: Clock; loop: ExecutorLoopLog }>();
+export function createExecutorSessionRuntime(
+  options: ExecutorSessionRuntimeOptions,
+): ExecutorSessionRuntime {
+  const entries = new Map<string, { clock: Clock; loop: ExecutorLoop }>();
   const attaching = new Map<string, Promise<void>>();
 
   /**
    * 刚 `create` 的会话一条事件都还没物化，`events()` 会以 `not-found` 失败；空日志就是
    * `created`。把它当读失败会让 live create 永远 attach 不上。
    */
-  async function foldOf(handle: ExecutorSessionHandleLog): Promise<SessionFold> {
-    let events: readonly ExecutorEventLog[] = [];
+  async function foldOf(handle: ExecutorSessionHandle): Promise<SessionFold> {
+    let events: readonly ExecutorEvent[] = [];
     try {
-      const read: ExecutorEventLog[] = [];
+      const read: ExecutorEvent[] = [];
       for await (const event of handle.events()) read.push(event);
       events = read;
     } catch (error) {
       if (!(error instanceof PersistenceError && error.code === 'not-found')) throw error;
     }
-    return { state: reduceExecutorSessionStateLog(events), ...watermarkOf(events) };
+    return { state: reduceExecutorSessionState(events), ...watermarkOf(events) };
   }
 
-  async function attach(handle: ExecutorSessionHandleLog, mode: 'created' | 'opened'): Promise<void> {
+  async function attach(handle: ExecutorSessionHandle, mode: 'created' | 'opened'): Promise<void> {
     if (entries.has(handle.id)) return;
     const inFlight = attaching.get(handle.id);
     if (inFlight !== undefined) return inFlight;
@@ -150,7 +150,7 @@ export function createExecutorSessionRuntimeLog(
       try {
         const fold = await foldOf(handle);
         // 终态没有可驱动的循环；opened 只接管日志里仍然是 running 的会话（created 留给 created()）。
-        if (isTerminalSessionStateLog(fold.state)) return;
+        if (isTerminalSessionState(fold.state)) return;
         if (mode === 'opened' && fold.state !== 'running') return;
         const schedule = options.scheduleOf(handle);
         // 先验调度再建 compose/loop：没有调度时不应该在宿主侧留下没人 stop 的订阅与 executor。
@@ -165,7 +165,7 @@ export function createExecutorSessionRuntimeLog(
         // loop 的端口是零参的（它只管本条会话）；宿主侧的回调按会话分派，所以在这里把
         // handle.id 包进去，而不是让每条会话各自再记一遍。
         const onUnknown = options.onUnknown;
-        const loop = (options.createLoop ?? createExecutorLoopLog)({
+        const loop = (options.createLoop ?? createExecutorLoop)({
           compose,
           clock,
           ...(options.market === undefined ? {} : { observation: options.market }),

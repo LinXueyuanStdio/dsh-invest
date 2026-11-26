@@ -24,7 +24,7 @@ import type { BacktestCostEstimate, BacktestEngineInfo, BacktestExecutorSessionR
 import type { Translate } from '../i18n.ts';
 import type { ExecutorInfo, ExecutorPageInfo, ExecutorPageOptions, TradingApi } from '../trading-api.ts';
 import { useExecutorPager } from '../executor-pager.ts';
-import { DEFAULT_CLOCK_EVERY_MS, type ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
+import { DEFAULT_CLOCK_EVERY_MS } from 'dsh-invest-executor-session-format';
 import { createExecutorSession } from '../executor-session-api.ts';
 import { riskLimitsOf, executionForAccount, type CreateExecutorSessionExecution, type TradingAccount } from '../../shared/trading/index.ts';
 import { messageOf } from '../trading-errors.ts';
@@ -373,16 +373,15 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
             accountRef: account!.id,
           }];
         })();
-      const header: ExecutorSessionHeader = {
-        type: 'executor-session', version: 1, executorSessionId, createdAt: Date.now(), origin: 'human',
-        clock: { schedule: { kind: 'every', everyMs: DEFAULT_CLOCK_EVERY_MS } },
-        compose: { executors },
-        risk: {
-          mode: strategy.strategy.riskRuleId ?? account?.defaultRiskRuleId ?? (paperTarget ? 'full-access' : 'human-approval'),
-          limits: riskLimitsOf(strategy.strategy.riskRuleConfig) as unknown as Record<string, unknown>,
-        },
-      };
-      const created = await createExecutorSession(header, strategy.strategy.attachedSessionId, strategy.strategy.id);
+      const created = await createExecutorSession({
+        sessionId: executorSessionId,
+        by: 'human',
+        accounts: executors,
+        scheduler: { kind: 'every', everyMs: DEFAULT_CLOCK_EVERY_MS },
+        riskMode: strategy.strategy.riskRuleId ?? account?.defaultRiskRuleId ?? (paperTarget ? 'full-access' : 'human-approval'),
+        ...(strategy.strategy.attachedSessionId === undefined ? {} : { agentSessionId: strategy.strategy.attachedSessionId }),
+        strategyId: strategy.strategy.id,
+      });
       setCreatedExecutorSessionId(created.executorSessionId);
       onStarted(created.executorSessionId);
       onClose();

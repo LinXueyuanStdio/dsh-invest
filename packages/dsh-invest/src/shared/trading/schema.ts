@@ -22,7 +22,7 @@ import {
 export type Parsed<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string };
 
 const EXECUTION_MODES: readonly ExecutionMode[] = ['paper', 'testnet', 'live'];
-const RUN_STATUSES: readonly ExecutorSessionStatus[] = ['created', 'running', 'paused', 'stopped', 'interrupted'];
+const RUN_STATUSES: readonly ExecutorSessionStatus[] = ['created', 'running', 'stopped', 'failed'];
 const ACCOUNT_STATES: readonly AccountState[] = ['connected', 'unauthorized', 'unreachable', 'read-only'];
 const MARGIN_MODES: readonly TradingAccount['marginMode'][] = ['cross', 'isolated'];
 const POSITION_MODES: readonly TradingAccount['positionMode'][] = ['one-way', 'hedge'];

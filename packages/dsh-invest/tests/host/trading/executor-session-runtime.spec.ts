@@ -1,15 +1,15 @@
 import { expect, it } from 'vitest';
-import type { ComposeExecutorLog, PendingExecutorEventLog } from 'dsh-invest-executor';
+import type { ComposeExecutor, PendingExecutorEvent } from 'dsh-invest-executor';
 import type { ClockSchedule, ClockTimers } from 'dsh-invest-executor-clock';
-import type { ExecutorLoopLog, InboundBar, LoopDepsLog, LoopStartOptionsLog } from 'dsh-invest-executor-loop';
+import type { ExecutorLoop, InboundBar, LoopDeps, LoopStartOptions } from 'dsh-invest-executor-loop';
 import { PersistenceError } from 'dsh-invest-executor-session-persistence';
-import type { ExecutorSessionHandleLog } from 'dsh-invest-executor-session';
+import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
 import {
-  parseExecutorSessionHeaderLog,
-  type ExecutorEventLog,
-  type ExecutorSessionHeaderLog,
+  parseExecutorSessionHeader,
+  type ExecutorEvent,
+  type ExecutorSessionHeader,
 } from 'dsh-invest-executor-session-format';
-import { createExecutorSessionRuntimeLog } from '../../../src/host/trading/executor-session-runtime-log.ts';
+import { createExecutorSessionRuntime } from '../../../src/host/trading/executor-session-runtime.ts';
 
 const EVERY_MINUTE: ClockSchedule = { kind: 'every', everyMs: 60_000 };
 const SESSION = 'exs_1';
@@ -21,8 +21,8 @@ const BAR: InboundBar = {
 
 const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
-function headerOf(sessionId = SESSION): ExecutorSessionHeaderLog {
-  return parseExecutorSessionHeaderLog({
+function headerOf(sessionId = SESSION): ExecutorSessionHeader {
+  return parseExecutorSessionHeader({
     v: 2,
     kind: 'header',
     sessionId,
@@ -38,11 +38,11 @@ function headerOf(sessionId = SESSION): ExecutorSessionHeaderLog {
   });
 }
 
-function event(seq: number, type: ExecutorEventLog['type'], data: unknown = {}): ExecutorEventLog {
+function event(seq: number, type: ExecutorEvent['type'], data: unknown = {}): ExecutorEvent {
   return { v: 2, seq, at: seq, type, data };
 }
 
-function handleOf(options: { events?: readonly ExecutorEventLog[]; eventsError?: unknown } = {}): ExecutorSessionHandleLog {
+function handleOf(options: { events?: readonly ExecutorEvent[]; eventsError?: unknown } = {}): ExecutorSessionHandle {
   const events = options.events ?? [];
   const handle = {
     id: SESSION,
@@ -56,7 +56,7 @@ function handleOf(options: { events?: readonly ExecutorEventLog[]; eventsError?:
       if (options.eventsError !== undefined) throw options.eventsError;
       for (const entry of events) yield entry;
     },
-  } as unknown as ExecutorSessionHandleLog;
+  } as unknown as ExecutorSessionHandle;
   return handle;
 }
 
@@ -72,20 +72,20 @@ function fakeTimers(start = NOW) {
 }
 
 interface FakeLoop {
-  readonly loop: ExecutorLoopLog;
-  readonly starts: Array<{ schedule: ClockSchedule; options: LoopStartOptionsLog | undefined }>;
+  readonly loop: ExecutorLoop;
+  readonly starts: Array<{ schedule: ClockSchedule; options: LoopStartOptions | undefined }>;
   readonly bars: InboundBar[];
   readonly stops: string[];
   readonly wakes: () => number;
 }
 
 function fakeLoop(): FakeLoop {
-  let status: ExecutorLoopLog['status'] = 'idle';
+  let status: ExecutorLoop['status'] = 'idle';
   const starts: FakeLoop['starts'] = [];
   const bars: InboundBar[] = [];
   const stops: string[] = [];
   let wakes = 0;
-  const loop: ExecutorLoopLog = {
+  const loop: ExecutorLoop = {
     get status() { return status; },
     start(schedule, options) {
       starts.push({ schedule, options });
@@ -103,12 +103,12 @@ function fakeLoop(): FakeLoop {
 }
 
 interface RigOptions {
-  events?: readonly ExecutorEventLog[];
+  events?: readonly ExecutorEvent[];
   eventsError?: unknown;
   /** null = 宿主给不出调度。 */
   schedule?: ClockSchedule | null;
   useRealLoop?: boolean;
-  onAttach?: (handle: ExecutorSessionHandleLog) => void;
+  onAttach?: (handle: ExecutorSessionHandle) => void;
   onDetach?: (executorSessionId: string) => void;
 }
 
@@ -117,16 +117,16 @@ function rig(options: RigOptions = {}) {
     ...(options.events === undefined ? {} : { events: options.events }),
     ...(options.eventsError === undefined ? {} : { eventsError: options.eventsError }),
   });
-  const appended: PendingExecutorEventLog[] = [];
+  const appended: PendingExecutorEvent[] = [];
   const compose = {
-    async append(entry: PendingExecutorEventLog) { appended.push(entry); },
+    async append(entry: PendingExecutorEvent) { appended.push(entry); },
     inbox: () => [],
     executors: () => [],
-  } as unknown as ComposeExecutorLog;
+  } as unknown as ComposeExecutor;
   const time = fakeTimers();
   const fake = fakeLoop();
   const schedule = options.schedule === undefined ? EVERY_MINUTE : options.schedule;
-  const runtime = createExecutorSessionRuntimeLog({
+  const runtime = createExecutorSessionRuntime({
     composeOf: () => compose,
     scheduleOf: () => schedule ?? undefined,
     now: time.now,
@@ -202,7 +202,7 @@ it('counts scheduler ticks when no cycle recorded a tick number', async () => {
 });
 
 it('leaves created, stopped and failed sessions detached on open', async () => {
-  const cases: ReadonlyArray<readonly ExecutorEventLog[]> = [
+  const cases: ReadonlyArray<readonly ExecutorEvent[]> = [
     [event(1, 'session/created')],
     [event(1, 'session/created'), event(2, 'session/started'), event(3, 'session/stopped', { reason: 'user', by: 'host' })],
     [event(1, 'session/created'), event(2, 'session/started'), event(3, 'session/failed', { code: 'x' })],
@@ -303,9 +303,9 @@ it('uses the v2 loop when no factory is injected', async () => {
 });
 
 it('builds the injected loop with the runtime clock and the session ports', async () => {
-  const seen: LoopDepsLog[] = [];
-  const runtime = createExecutorSessionRuntimeLog({
-    composeOf: () => ({} as ComposeExecutorLog),
+  const seen: LoopDeps[] = [];
+  const runtime = createExecutorSessionRuntime({
+    composeOf: () => ({} as ComposeExecutor),
     scheduleOf: () => EVERY_MINUTE,
     now: () => NOW,
     createLoop: (deps) => {
@@ -324,10 +324,10 @@ it('builds the injected loop with the runtime clock and the session ports', asyn
 });
 
 it('forwards the onUnknown reconcile seam to the loop deps', async () => {
-  const seen: LoopDepsLog[] = [];
+  const seen: LoopDeps[] = [];
   let reconciled = 0;
-  const runtime = createExecutorSessionRuntimeLog({
-    composeOf: () => ({} as ComposeExecutorLog),
+  const runtime = createExecutorSessionRuntime({
+    composeOf: () => ({} as ComposeExecutor),
     scheduleOf: () => EVERY_MINUTE,
     now: () => NOW,
     createLoop: (deps) => {
@@ -344,10 +344,10 @@ it('forwards the onUnknown reconcile seam to the loop deps', async () => {
 });
 
 it('passes the attached session id to the onUnknown reconcile seam', async () => {
-  const seen: LoopDepsLog[] = [];
+  const seen: LoopDeps[] = [];
   const reconciled: string[] = [];
-  const runtime = createExecutorSessionRuntimeLog({
-    composeOf: () => ({} as ComposeExecutorLog),
+  const runtime = createExecutorSessionRuntime({
+    composeOf: () => ({} as ComposeExecutor),
     scheduleOf: () => EVERY_MINUTE,
     now: () => NOW,
     createLoop: (deps) => {
@@ -366,10 +366,10 @@ it('stops an in-flight attach before releasing so no clock is left running', asy
   let releaseCompose: (() => void) | undefined;
   const gate = new Promise<void>((resolve) => { releaseCompose = resolve; });
   const fake = fakeLoop();
-  const runtime = createExecutorSessionRuntimeLog({
+  const runtime = createExecutorSessionRuntime({
     composeOf: async () => {
       await gate;
-      return {} as ComposeExecutorLog;
+      return {} as ComposeExecutor;
     },
     scheduleOf: () => EVERY_MINUTE,
     now: () => NOW,

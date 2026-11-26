@@ -1,4 +1,4 @@
-import type { ComposedAccountLog } from 'dsh-invest-executor-session-format';
+import type { ComposedAccount } from 'dsh-invest-executor-session-format';
 import type { TradingAccount } from '../../shared/trading/index.ts';
 
 /** 没写起始现金时沿用 paper 的纸面默认值；live/testnet 的现金读交易所账户。 */
@@ -11,7 +11,7 @@ export const PAPER_DEFAULT_INITIAL_CASH = 10_000;
  * account 上。缺省起始现金是 10_000（与旧 runtime 的纸面默认值一致），而杠杆**不编**：
  * 现货账户没有杠杆这回事，写一个默认倍数会让界面与下单行为都假装它是衍生品。
  */
-export function paperTradingAccountOfLog(entry: ComposedAccountLog): TradingAccount {
+export function paperTradingAccountOf(entry: ComposedAccount): TradingAccount {
   return {
     id: entry.accountId,
     label: `${entry.pluginId}/${entry.kind} paper`,

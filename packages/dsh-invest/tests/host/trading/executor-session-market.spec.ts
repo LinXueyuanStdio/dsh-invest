@@ -1,13 +1,13 @@
 import { expect, it } from 'vitest';
 import type { InboundBar } from 'dsh-invest-executor-loop';
-import type { ExecutorSessionHandleLog } from 'dsh-invest-executor-session';
-import type { ComposedAccountLog } from 'dsh-invest-executor-session-format';
+import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
+import type { ComposedAccount } from 'dsh-invest-executor-session-format';
 import type { LiveBarEvent, LiveSubscription } from '../../../src/host/feed/live.ts';
-import { buildExecutorSessionHeaderLog } from '../../../src/host/trading/executor-session-header-log.ts';
-import { createExecutorSessionMarketLog } from '../../../src/host/trading/executor-session-market-log.ts';
+import { buildExecutorSessionHeader } from '../../../src/host/trading/executor-session-header.ts';
+import { createExecutorSessionMarket } from '../../../src/host/trading/executor-session-market.ts';
 import { flush } from './helpers/executor-session.ts';
 
-const ACCOUNT: ComposedAccountLog = {
+const ACCOUNT: ComposedAccount = {
   executorId: 'paper:binance:spot',
   pluginId: 'binance',
   kind: 'spot',
@@ -18,20 +18,20 @@ const ACCOUNT: ComposedAccountLog = {
   instruments: ['BTC/USDT', 'ETH/USDT'],
 };
 
-function handleOf(id: string, accounts: readonly ComposedAccountLog[] = [ACCOUNT]): ExecutorSessionHandleLog {
-  const header = buildExecutorSessionHeaderLog({ sessionId: id, by: 'human', accounts });
-  return { id, header } as unknown as ExecutorSessionHandleLog;
+function handleOf(id: string, accounts: readonly ComposedAccount[] = [ACCOUNT]): ExecutorSessionHandle {
+  const header = buildExecutorSessionHeader({ sessionId: id, by: 'human', accounts });
+  return { id, header } as unknown as ExecutorSessionHandle;
 }
 
 /** builder 会拒绝空标的，这里手造一份 header 来钉住适配器的防御分支。 */
-function rawHandleOf(id: string, accounts: readonly ComposedAccountLog[]): ExecutorSessionHandleLog {
+function rawHandleOf(id: string, accounts: readonly ComposedAccount[]): ExecutorSessionHandle {
   return {
     id,
     header: {
       v: 2, kind: 'header', sessionId: id, seq: 0, createdAt: 1, by: 'human',
       timezone: 'UTC', restore: 'auto', agents: [], accounts, policies: {}, generation: 1,
     },
-  } as unknown as ExecutorSessionHandleLog;
+  } as unknown as ExecutorSessionHandle;
 }
 
 interface FakeSubscription {
@@ -89,7 +89,7 @@ function bar(time: number, close: number, volume?: number): LiveBarEvent {
 it('subscribes every declared instrument once and lists them through seriesOf', () => {
   const { subscriptions, live } = fakeLive();
   const { host } = fakeHost();
-  const market = createExecutorSessionMarketLog({ live: () => live, host });
+  const market = createExecutorSessionMarket({ live: () => live, host });
   // 第二个账户点名同一标的：上游只该有一条。
   market.attach(handleOf('exs_1', [
     ACCOUNT,
@@ -111,7 +111,7 @@ it('subscribes every declared instrument once and lists them through seriesOf', 
 it('skips empty instruments and unknown sessions stay unsubscribed', () => {
   const { subscriptions, live } = fakeLive();
   const { host } = fakeHost();
-  const market = createExecutorSessionMarketLog({ live: () => live, host, timeframe: '5m' });
+  const market = createExecutorSessionMarket({ live: () => live, host, timeframe: '5m' });
   market.attach(rawHandleOf('exs_1', [{ ...ACCOUNT, instruments: ['', '///', 'BTC/USDT'] }]));
 
   expect(subscriptions.map((entry) => entry.query)).toEqual([
@@ -126,7 +126,7 @@ it('skips empty instruments and unknown sessions stay unsubscribed', () => {
 it('skips the priming batch, then forwards new bars to host.onBar with the v2 session id', async () => {
   const { subscriptions, live } = fakeLive();
   const { calls, host } = fakeHost();
-  const market = createExecutorSessionMarketLog({ live: () => live, host });
+  const market = createExecutorSessionMarket({ live: () => live, host });
   market.attach(handleOf('exs_1'));
 
   // 一整批历史：只播种，不开 turn。
@@ -154,7 +154,7 @@ it('skips the priming batch, then forwards new bars to host.onBar with the v2 se
 it('detach stops the session subscriptions and only the last listener stops the shared upstream', async () => {
   const { subscriptions, live } = fakeLive();
   const { calls, host } = fakeHost();
-  const market = createExecutorSessionMarketLog({ live: () => live, host });
+  const market = createExecutorSessionMarket({ live: () => live, host });
   market.attach(handleOf('exs_1'));
   market.attach(handleOf('exs_2'));
   expect(subscriptions).toHaveLength(2); // BTC + ETH，两个会话共用
@@ -178,7 +178,7 @@ it('detach stops the session subscriptions and only the last listener stops the 
 it('dispose stops every subscription and refuses later attaches', () => {
   const { subscriptions, live } = fakeLive();
   const { host } = fakeHost();
-  const market = createExecutorSessionMarketLog({ live: () => live, host });
+  const market = createExecutorSessionMarket({ live: () => live, host });
   market.attach(handleOf('exs_1'));
   market.attach(handleOf('exs_2'));
 
@@ -195,7 +195,7 @@ it('warns once for a failing subscription and keeps the other instruments', () =
   const { subscriptions, live } = fakeLive({ fail: (query) => query.ticker === 'ETHUSDT' });
   const { host } = fakeHost();
   const warnings: string[] = [];
-  const market = createExecutorSessionMarketLog({ live: () => live, host, warn: (message) => { warnings.push(message); } });
+  const market = createExecutorSessionMarket({ live: () => live, host, warn: (message) => { warnings.push(message); } });
   market.attach(handleOf('exs_1'));
 
   expect(subscriptions.map((entry) => entry.query.ticker)).toEqual(['BTCUSDT']);

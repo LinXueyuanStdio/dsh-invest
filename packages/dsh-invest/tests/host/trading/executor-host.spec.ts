@@ -81,7 +81,7 @@ it('creates a worker-backed executor only after the session writer is bound', as
   await expect(executor.pumpOne()).resolves.toMatchObject({ status: 'filled' });
   expect(place).toHaveBeenCalledOnce();
   expect(written.map((event) => event.type)).toEqual([
-    'venue/call', 'order/intent', 'order/submitted', 'order/filled', 'fill/fill', 'venue/result',
+    'venue/call', 'order/intent', 'order/ack', 'order/filled', 'fill/fill', 'venue/result',
   ]);
 
   expect(() => registry.create('e2', 'binance', 'perp', 'paper', { accountId: 'acc-2', mode: 'paper', venue: 'binance', accountRef: 'vault:acc-2' }))

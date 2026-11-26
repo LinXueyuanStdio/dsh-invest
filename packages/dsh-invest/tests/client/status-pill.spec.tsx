@@ -23,9 +23,8 @@ describe('StatusPill', () => {
     const cases = [
       ['created', 'idle'],
       ['running', 'ok'],
-      ['paused', 'warn'],
       ['stopped', 'idle'],
-      ['interrupted', 'error'],
+      ['failed', 'error'],
     ] as const;
     for (const [status, tone] of cases) {
       const view = mount(<StatusPill status={status} label={status} />);
@@ -35,7 +34,7 @@ describe('StatusPill', () => {
   });
 
   test('圆点只是装饰,不参与朗读', () => {
-    const view = mount(<StatusPill status="paused" label="Paused" />);
+    const view = mount(<StatusPill status="stopped" label="Stopped" />);
     expect(view.query('.dsh-invest-status-dot')?.getAttribute('aria-hidden')).toBe('true');
     view.unmount();
   });

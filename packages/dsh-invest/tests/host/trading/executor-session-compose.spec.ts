@@ -3,23 +3,23 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import {
-  createExecutorWorkerLog,
-  type ActionCallLog,
+  createExecutorWorker,
+  type ActionCall,
   type ActionDescriptor,
   type ExecutorAccount,
-  type PendingExecutorEventLog,
-  type SubscriptionPortLog,
+  type PendingExecutorEvent,
+  type SubscriptionPort,
 } from 'dsh-invest-executor';
 import {
-  assertExecutorLogEvent,
-  parseExecutorSessionHeaderLog,
-  type ExecutorEventLog,
-  type ExecutorSessionHeaderLog,
+  assertExecutorEvent,
+  parseExecutorSessionHeader,
+  type ExecutorEvent,
+  type ExecutorSessionHeader,
 } from 'dsh-invest-executor-session-format';
-import type { InboxItem as ProjectedInboxItem } from 'dsh-invest-executor-session-projection';
-import { createJsonlExecutorSessionPersistenceLog } from 'dsh-invest-executor-session-persistence-jsonl';
-import { createExecutorSessionServiceLog } from '../../../src/host/trading/executor-session-service-log.ts';
-import { createSessionComposeLog } from '../../../src/host/trading/executor-session-compose-log.ts';
+import type { RestoredInboxItem } from 'dsh-invest-executor';
+import { createJsonlExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence-jsonl';
+import { createExecutorSessionService } from '../../../src/host/trading/executor-session-service.ts';
+import { createSessionCompose } from '../../../src/host/trading/executor-session-compose.ts';
 
 const NOW = 1762596181000;
 const SESSION = 'exs_compose_v2';
@@ -35,8 +35,8 @@ const ACCOUNT: ExecutorAccount = {
 const TARGET = { kind: 'executor', executorId: EXEC, accountId: 'acc-1' } as const;
 const COMPOSE_TARGET = { kind: 'compose' } as const;
 
-function header(sessionId = SESSION): ExecutorSessionHeaderLog {
-  return parseExecutorSessionHeaderLog({
+function header(sessionId = SESSION): ExecutorSessionHeader {
+  return parseExecutorSessionHeader({
     v: 2,
     kind: 'header',
     sessionId,
@@ -67,16 +67,16 @@ const ORDER_ACTIONS: readonly ActionDescriptor[] = [
 ];
 
 function fakePort(options: {
-  open?: SubscriptionPortLog['open'];
-  close?: SubscriptionPortLog['close'];
+  open?: SubscriptionPort['open'];
+  close?: SubscriptionPort['close'];
 } = {}): {
-  readonly port: SubscriptionPortLog;
-  readonly opened: Parameters<SubscriptionPortLog['open']>[0][];
-  readonly closed: Parameters<SubscriptionPortLog['close']>[0][];
+  readonly port: SubscriptionPort;
+  readonly opened: Parameters<SubscriptionPort['open']>[0][];
+  readonly closed: Parameters<SubscriptionPort['close']>[0][];
 } {
-  const opened: Parameters<SubscriptionPortLog['open']>[0][] = [];
-  const closed: Parameters<SubscriptionPortLog['close']>[0][] = [];
-  const port: SubscriptionPortLog = {
+  const opened: Parameters<SubscriptionPort['open']>[0][] = [];
+  const closed: Parameters<SubscriptionPort['close']>[0][] = [];
+  const port: SubscriptionPort = {
     async open(input) {
       opened.push(input);
       return options.open === undefined ? { subscriptionId: 'sub_1' } : options.open(input);
@@ -90,7 +90,7 @@ function fakePort(options: {
 }
 
 /** agent 发出的调用；actor 固定为 agent，除非用例显式覆盖。 */
-function agentCall(overrides: Partial<ActionCallLog> = {}): ActionCallLog {
+function agentCall(overrides: Partial<ActionCall> = {}): ActionCall {
   return {
     actionId: 'a1', name: 'order.place', target: COMPOSE_TARGET, args: {},
     actor: 'agent', admission: 'next-step', agentSessionId: 'agent-1',
@@ -108,21 +108,21 @@ afterEach(async () => {
  * 形态、seq/at 由 service 盖、以及每条事件都过得了 v2 guard。
  */
 async function rig(options: {
-  subscriptions?: SubscriptionPortLog;
-  restore?: readonly ProjectedInboxItem[];
+  subscriptions?: SubscriptionPort;
+  restore?: readonly RestoredInboxItem[];
 } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'executor-session-compose-v2-'));
   roots.push(root);
-  const persistence = createJsonlExecutorSessionPersistenceLog({ root, project: null });
-  const service = createExecutorSessionServiceLog({ persistence, now: () => NOW });
+  const persistence = createJsonlExecutorSessionPersistence({ root, project: null });
+  const service = createExecutorSessionService({ persistence, now: () => NOW });
   const handle = await service.create(header());
-  const seen: PendingExecutorEventLog[] = [];
-  const append = async (event: PendingExecutorEventLog): Promise<void> => {
+  const seen: PendingExecutorEvent[] = [];
+  const append = async (event: PendingExecutorEvent): Promise<void> => {
     seen.push(event);
     await service.append(handle, event);
   };
-  const calls: ActionCallLog[] = [];
-  const worker = createExecutorWorkerLog({
+  const calls: ActionCall[] = [];
+  const worker = createExecutorWorker({
     executorId: EXEC,
     pluginId: 'binance',
     kind: 'spot',
@@ -135,7 +135,7 @@ async function rig(options: {
       return { requestId: `r-${String(calls.length)}`, actionId: call.actionId, status: 'accepted' };
     },
   });
-  const compose = createSessionComposeLog({
+  const compose = createSessionCompose({
     executors: [worker],
     append,
     ...(options.subscriptions === undefined ? {} : { subscriptions: options.subscriptions }),
@@ -145,12 +145,12 @@ async function rig(options: {
 }
 
 /** seq 从 1 起连续、每条都过 v2 guard —— 日志的准入门槛。 */
-function expectGuardValid(events: readonly ExecutorEventLog[]): void {
+function expectGuardValid(events: readonly ExecutorEvent[]): void {
   for (let index = 0; index < events.length; index += 1) {
     const event = events[index]!;
     expect(event.v).toBe(2);
     expect(event.seq).toBe(index + 1);
-    expect(() => { assertExecutorLogEvent(event); }).not.toThrow();
+    expect(() => { assertExecutorEvent(event); }).not.toThrow();
   }
 }
 
@@ -298,7 +298,7 @@ test('carries refs on the envelope and requestId in the payload', async () => {
 });
 
 test('restores pending compose rows into the inbox', async () => {
-  const restore: ProjectedInboxItem[] = [{
+  const restore: RestoredInboxItem[] = [{
     actionId: 'p1', name: 'subscribe', target: COMPOSE_TARGET, actor: 'agent',
     admission: 'next-step', args: { kind: 'bars', key: {} }, agentSessionId: 'agent-1',
     status: 'pending', seq: 1, time: NOW,

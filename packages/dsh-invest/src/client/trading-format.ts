@@ -190,9 +190,8 @@ export type ExecutorSessionTone = 'ok' | 'warn' | 'idle' | 'error';
 const RUN_TONES: Readonly<Record<ExecutorSession['status'], ExecutorSessionTone>> = {
   created: 'idle',
   running: 'ok',
-  paused: 'warn',
   stopped: 'idle',
-  interrupted: 'error',
+  failed: 'error',
 };
 
 /**

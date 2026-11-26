@@ -2,7 +2,7 @@
  * v2 会话的行情适配：`header.accounts[].instruments` → live 订阅 → `host.onBar`。
  *
  * 与 v1 `executor-session-market` 的差别不是接口，而是事实来源：v2 的标的是 header
- * 的出生事实（`ComposedAccountLog.instruments`），不随持仓变化，所以这里没有
+ * 的出生事实（`ComposedAccount.instruments`），不随持仓变化，所以这里没有
  * `positionsOf`、没有定时重读，也不写 `market/stream/*` 事件 —— v2 日志里没有这类
  * 记录，会话看到的世界只有 bar 与 loop 自己写的 cycle/step。
  *
@@ -13,12 +13,12 @@
  */
 
 import type { InboundBar, MarketSeries } from 'dsh-invest-executor-loop';
-import type { ExecutorSessionHandleLog } from 'dsh-invest-executor-session';
-import type { ComposedAccountLog } from 'dsh-invest-executor-session-format';
+import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
+import type { ComposedAccount } from 'dsh-invest-executor-session-format';
 import type { LiveBars, LiveSubscription } from '../feed/live.ts';
 import { tickerOf } from '../feed/live.ts';
 
-export interface ExecutorSessionMarketLogOptions {
+export interface ExecutorSessionMarketOptions {
   /** 共享的实时源（与浏览器推送、v1 盯盘共用一条上游）。 */
   live(): Pick<LiveBars, 'subscribe'>;
   /** 投一根新 bar 进会话循环；返回 false 表示那个会话当前没有 loop（终态/未 attach）。 */
@@ -28,8 +28,8 @@ export interface ExecutorSessionMarketLogOptions {
   readonly warn?: (message: string) => void;
 }
 
-export interface ExecutorSessionMarketLog {
-  attach(handle: ExecutorSessionHandleLog): void;
+export interface ExecutorSessionMarket {
+  attach(handle: ExecutorSessionHandle): void;
   detach(executorSessionId: string): void;
   /** 同步读：loop 的 observe step 每个 turn 调用一次；没 attach 的会话是空表。 */
   seriesOf(executorSessionId: string): readonly MarketSeries[];
@@ -71,7 +71,7 @@ function keyOf(venue: string, ticker: string, timeframe: string): string {
  * 与 `BTCUSDT`）归并到先出现的那条，否则一条上游会被记成两根 bar。
  */
 function seriesOfAccounts(
-  accounts: readonly ComposedAccountLog[],
+  accounts: readonly ComposedAccount[],
   timeframe: string,
 ): MarketSeries[] {
   const series: MarketSeries[] = [];
@@ -91,9 +91,9 @@ function seriesOfAccounts(
   return series;
 }
 
-export function createExecutorSessionMarketLog(
-  options: ExecutorSessionMarketLogOptions,
-): ExecutorSessionMarketLog {
+export function createExecutorSessionMarket(
+  options: ExecutorSessionMarketOptions,
+): ExecutorSessionMarket {
   const timeframe = options.timeframe ?? '1';
   const warn = options.warn ?? (() => {});
   const sessions = new Map<string, Attached>();

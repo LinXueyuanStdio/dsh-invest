@@ -40,13 +40,13 @@ afterEach(async () => {
 });
 
 describe('trading actions', () => {
-  it('exposes every registered action, including creation and resume', () => {
+  it('exposes every registered action, including creation and stop', () => {
     const names = broker.manifest().actions.map((action) => action.name);
     expect(names).toContain('account.list');
     expect(names).toContain('trade.place');
     expect(names).toContain('account.create');
     expect(names).toContain('strategy.create');
-    expect(names).toContain('session.resume');
+    expect(names).toContain('session.stop');
   });
 
   it('runs the paper happy path through the broker', async () => {
@@ -114,8 +114,8 @@ describe('trading actions', () => {
     const triggerId = (added.result as { id: string }).id;
     const removeDenied = await broker.dispatch('trigger.remove', { id: triggerId }, {});
     expect(removeDenied).toMatchObject({ ok: true, result: { ok: false, code: 'not-operator' } });
-    const pause = await broker.dispatch('session.pause', { executorSessionId: executorSession.id }, {});
-    expect(pause).toMatchObject({ ok: true, result: { ok: false, code: 'not-operator' } });
+    const stop = await broker.dispatch('session.stop', { executorSessionId: executorSession.id }, {});
+    expect(stop).toMatchObject({ ok: true, result: { ok: false, code: 'not-operator' } });
     const cancel = await broker.dispatch('trade.cancel', { executorSessionId: executorSession.id, clientOrderId: 'c1' }, {});
     expect(cancel).toMatchObject({ ok: true, result: { ok: false, code: 'not-operator' } });
     const signal = await broker.dispatch('signal.emit', { executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', kind: 'bar.close', digest: 'close', severity: 'info' }, {});
@@ -125,17 +125,17 @@ describe('trading actions', () => {
     await expect(broker.dispatch('session.reconcile', { executorSessionId: executorSession.id }, { sessionId: 's1' })).resolves.toMatchObject({ ok: true, result: { ok: true } });
   });
 
-  it('rejects a new order after pause', async () => {
+  it('rejects a new order after stop', async () => {
     const created = await broker.dispatch('session.create', { strategyId: 'pf1', accountId: 'a1', name: 'BTC 突破', slug: 'btc-breakout' }, {});
     if (!created.ok) throw new Error('session.create failed');
     const executorSession = created.result as { id: string };
     await broker.dispatch('session.start', { executorSessionId: executorSession.id }, {});
-    await broker.dispatch('session.pause', { executorSessionId: executorSession.id }, {});
+    await broker.dispatch('session.stop', { executorSessionId: executorSession.id }, {});
     const placed = await broker.dispatch('trade.place', { executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, {});
     expect(placed).toMatchObject({ ok: true, result: { ok: false, code: 'session-not-running' } });
   });
 
-  it('reads a placed order and resumes through the human action body', async () => {
+  it('reads a placed order through the human action body', async () => {
     const created = await broker.dispatch('session.create', { strategyId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' }, {});
     if (!created.ok) throw new Error('session.create failed');
     const executorSession = created.result as { id: string };
@@ -143,9 +143,8 @@ describe('trading actions', () => {
     const placed = await broker.dispatch('trade.place', { executorSessionId: executorSession.id, clientOrderId: 'c1', instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, {});
     expect(placed).toMatchObject({ ok: true });
     await expect(broker.dispatch('trade.status', { executorSessionId: executorSession.id, clientOrderId: 'c1' }, {})).resolves.toMatchObject({ ok: true });
-    await broker.dispatch('session.pause', { executorSessionId: executorSession.id }, {});
-    const resume = registry.get('session.resume');
-    await expect(resume!.run({ executorSessionId: executorSession.id }, {})).resolves.toMatchObject({ status: 'running' });
+    await broker.dispatch('session.stop', { executorSessionId: executorSession.id }, {});
+    await expect(broker.dispatch('trade.place', { executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, {})).resolves.toMatchObject({ ok: true, result: { ok: false, code: 'session-not-running' } });
   });
 
   it('returns null for missing accounts/strategies and defaults trigger fields', async () => {
@@ -331,7 +330,7 @@ describe('display 通知:交易动作必须让前端刷新', () => {
     const registry = createActionRegistry();
     registerTradingActions(registry, () => ({} as never));
     const want = [
-      'session.start', 'session.pause', 'session.resume', 'session.stop', 'session.kill_switch', 'session.create',
+      'session.start', 'session.stop', 'session.kill_switch', 'session.create',
       'trade.place', 'trade.cancel', 'trade.sync',
       'protective.add', 'protective.cancel',
       'trigger.add', 'trigger.remove', 'trigger.observe',
@@ -409,28 +408,4 @@ it('routes paper/live session.create and start to the JSONL callbacks', async ()
   expect(isNew).toHaveBeenCalledWith('es_new', expect.anything());
 });
 
-it('routes pause/stop/status/list/resume for JSONL sessions', async () => {
-  dispose();
-  const calls: string[] = [];
-  registry = createActionRegistry();
-  dispose = registerTradingActions(registry, () => runtime, {
-    isNewExecutorSession: async (id) => id === 'es_new',
-    pauseNewExecutorSession: async (id) => { calls.push(`pause:${id}`); return true; },
-    stopNewExecutorSession: async (id) => { calls.push(`stop:${id}`); return true; },
-    resumeNewExecutorSession: async (id) => { calls.push(`resume:${id}`); return true; },
-    statusNewExecutorSession: async (id) => { calls.push(`status:${id}`); return { executorSessionId: id, status: 'running' }; },
-    listNewExecutorSessions: async () => { calls.push('list'); return [{ id: 'es_new', status: 'running' }]; },
-  });
-  broker = createBroker({ hostActions: registry, clientActions: () => [], indicatorEngines: () => [] });
 
-  expect(await broker.dispatch('session.pause', { executorSessionId: 'es_new' }, {})).toMatchObject({ ok: true });
-  expect(await broker.dispatch('session.resume', { executorSessionId: 'es_new' }, {})).toMatchObject({ ok: true });
-  expect(await broker.dispatch('session.stop', { executorSessionId: 'es_new' }, {})).toMatchObject({ ok: true });
-  const status = await broker.dispatch('session.status', { executorSessionId: 'es_new' }, {});
-  expect(status.ok).toBe(true);
-  if (status.ok) expect(status.result).toMatchObject({ executorSessionId: 'es_new', status: 'running' });
-  const list = await broker.dispatch('session.list', {}, {});
-  expect(list.ok).toBe(true);
-  if (list.ok) expect(list.result).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'es_new' })]));
-  expect(calls).toEqual(['pause:es_new', 'resume:es_new', 'stop:es_new', 'status:es_new', 'list']);
-});

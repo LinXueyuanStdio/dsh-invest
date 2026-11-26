@@ -3,17 +3,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import type {
-  ActionCallLog, ExecutorAccount, ExecutorMode, PendingExecutorEventLog,
+  ActionCall, ExecutorAccount, ExecutorMode, PendingExecutorEvent,
 } from 'dsh-invest-executor';
 import {
-  assertExecutorLogEvent,
-  parseExecutorSessionHeaderLog,
-  type ExecutorEventLog,
+  assertExecutorEvent,
+  parseExecutorSessionHeader,
+  type ExecutorEvent,
 } from 'dsh-invest-executor-session-format';
-import { createJsonlExecutorSessionPersistenceLog } from 'dsh-invest-executor-session-persistence-jsonl';
-import { adaptTradingExecutorLog, redactMessage } from '../../../src/host/trading/executor-adapter-log.ts';
-import { createExecutorSessionServiceLog } from '../../../src/host/trading/executor-session-service-log.ts';
-import { createSessionComposeLog } from '../../../src/host/trading/executor-session-compose-log.ts';
+import { createJsonlExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence-jsonl';
+import { adaptTradingExecutor, redactMessage } from '../../../src/host/trading/executor-adapter.ts';
+import { createExecutorSessionService } from '../../../src/host/trading/executor-session-service.ts';
+import { createSessionCompose } from '../../../src/host/trading/executor-session-compose.ts';
 import type { TradingAccount } from '../../../src/shared/trading/index.ts';
 import type { TradingExecutor } from '../../../src/host/trading/executors.ts';
 
@@ -37,7 +37,7 @@ function legacy(overrides: Partial<TradingExecutor> = {}): TradingExecutor {
   return { id: 'paper:binance:usdm', modes: ['paper'], place: async () => ({ orderId: 'o-1' }), ...overrides } as TradingExecutor;
 }
 
-function call(name: string, args: unknown, target = TARGET): ActionCallLog {
+function call(name: string, args: unknown, target = TARGET): ActionCall {
   return { actionId: 'act-1', name, actor: 'human', admission: 'next-step', target, args };
 }
 
@@ -45,13 +45,13 @@ function call(name: string, args: unknown, target = TARGET): ActionCallLog {
  * 收集器就是日志的替身：补上 service 会盖的 seq/at，然后**立刻**过 v2 guard。
  * 于是一条写歪的事件在它发生的那一步就红，而不是等读侧回放时才炸。
  */
-function collector(): { append: (event: PendingExecutorEventLog) => Promise<void>; events: ExecutorEventLog[] } {
-  const events: ExecutorEventLog[] = [];
+function collector(): { append: (event: PendingExecutorEvent) => Promise<void>; events: ExecutorEvent[] } {
+  const events: ExecutorEvent[] = [];
   return {
     events,
     append: async (event) => {
       const stamped = { ...event, v: 2 as const, seq: events.length + 1, at: NOW };
-      assertExecutorLogEvent(stamped);
+      assertExecutorEvent(stamped);
       events.push(stamped);
     },
   };
@@ -61,11 +61,11 @@ function adapt(
   trading: TradingExecutor,
   options: {
     mode?: ExecutorMode;
-    append?: (event: PendingExecutorEventLog) => Promise<void>;
+    append?: (event: PendingExecutorEvent) => Promise<void>;
     onClose?: () => void;
   } = {},
 ) {
-  return adaptTradingExecutorLog({
+  return adaptTradingExecutor({
     executorId: 'paper:binance:usdm', executorSessionId: 'es_1', pluginId: 'binance', kind: 'perp',
     mode: options.mode ?? 'paper', account: executorAccount, tradingAccount: account, trading,
     ...(options.append === undefined ? {} : { append: options.append }),
@@ -75,10 +75,10 @@ function adapt(
 }
 
 /**
- * v1 类型一条都不许出现。类型本身已由收集器里的 `assertExecutorLogEvent` 证明是 v2 一等类型
+ * v1 类型一条都不许出现。类型本身已由收集器里的 `assertExecutorEvent` 证明是 v2 一等类型
  * 或合法的 plugin 记录（后者必须 ignorable），这里只补上「v1 的四个名字不在里面」。
  */
-function expectLogOnly(events: readonly ExecutorEventLog[]): void {
+function expectOnly(events: readonly ExecutorEvent[]): void {
   for (const event of events) {
     expect(event.v).toBe(2);
     if (event.type.startsWith('plugin:')) expect(event.ignorable).toBe(true);
@@ -86,7 +86,7 @@ function expectLogOnly(events: readonly ExecutorEventLog[]): void {
   expect(events.map((event) => event.type).filter((type) => V1_ONLY_TYPES.includes(type))).toEqual([]);
 }
 
-function typesOf(events: readonly ExecutorEventLog[]): string[] {
+function typesOf(events: readonly ExecutorEvent[]): string[] {
   return events.map((event) => event.type);
 }
 
@@ -121,7 +121,7 @@ test('writes only v2 events for an immediately filled limit order (submitted bec
   expect(typesOf(sink.events)).toEqual([
     'venue/call', 'order/intent', 'order/ack', 'order/filled', 'fill/fill', 'venue/result',
   ]);
-  expectLogOnly(sink.events);
+  expectOnly(sink.events);
   expect(sink.events[0]?.data).toMatchObject({ executorId: 'paper:binance:usdm', method: 'order.place' });
   expect(sink.events[1]?.data).toEqual({
     executorId: 'paper:binance:usdm', accountId: 'acc-1', mode: 'paper',
@@ -160,7 +160,7 @@ test('maps a limit place to OrderIntent and a resting return to a second ack car
   });
   expect(placed[0]!.account).toBe(account);
   expect(typesOf(sink.events)).toEqual(['venue/call', 'order/intent', 'order/ack', 'order/ack', 'venue/result']);
-  expectLogOnly(sink.events);
+  expectOnly(sink.events);
   // 第一条 ack 是「已提交给交易所」，第二条才带上交易所单号与已成交数量。
   expect(sink.events[2]?.data).not.toHaveProperty('orderId');
   expect(sink.events[3]?.data).toMatchObject({
@@ -183,7 +183,7 @@ test('maps a resting partial fill to order/partial, fill/fill and one book snaps
     'venue/call', 'order/intent', 'order/ack', 'order/ack', 'plugin:executor-state',
     'order/partial', 'fill/fill', 'book/snapshot', 'plugin:executor-state', 'venue/result',
   ]);
-  expectLogOnly(sink.events);
+  expectOnly(sink.events);
   expect(sink.events[5]?.data).toMatchObject({ status: 'partial', orderId: 'v-9', filledQty: 1 });
   expect(sink.events[6]?.data).toMatchObject({ orderId: 'v-9', qty: 1, price: 10, fee: 0.1 });
   expect(sink.events[4]?.data).toEqual({
@@ -211,7 +211,7 @@ test('collapses account and position snapshots into one book/snapshot', async ()
   expect(typesOf(sink.events)).toEqual([
     'venue/call', 'order/intent', 'order/ack', 'order/filled', 'fill/fill', 'book/snapshot', 'venue/result',
   ]);
-  expectLogOnly(sink.events);
+  expectOnly(sink.events);
   expect(sink.events[5]?.data).toEqual({
     executorId: 'paper:binance:usdm',
     accountId: 'acc-1',
@@ -237,7 +237,7 @@ test('drops the book snapshot when the executor cannot read one, keeping the fil
   expect(typesOf(sink.events)).toEqual([
     'venue/call', 'order/intent', 'order/ack', 'order/filled', 'fill/fill', 'venue/result',
   ]);
-  expectLogOnly(sink.events);
+  expectOnly(sink.events);
 });
 
 test('never places a bad arg or a price-less limit and rejects a foreign target at submit', async () => {
@@ -252,7 +252,7 @@ test('never places a bad arg or a price-less limit and rejects a foreign target 
   expect(place).not.toHaveBeenCalled();
   // 参数没到交易所，日志里就不该出现订单事实，只有 worker 的 venue/call + venue/result。
   expect(typesOf(sink.events)).toEqual(['venue/call', 'venue/result']);
-  expectLogOnly(sink.events);
+  expectOnly(sink.events);
 });
 
 test('maps a market price to referencePrice and turns a venue throw into order/unknown + error/raised', async () => {
@@ -274,7 +274,7 @@ test('maps a market price to referencePrice and turns a venue throw into order/u
   expect(typesOf(failure.events)).toEqual([
     'venue/call', 'order/intent', 'order/ack', 'order/unknown', 'error/raised', 'venue/result',
   ]);
-  expectLogOnly(failure.events);
+  expectOnly(failure.events);
   expect(failure.events[3]?.data).toMatchObject({ status: 'unknown', clientOrderId: 'es_1-act-1' });
   expect(failure.events[4]?.data).toEqual({
     code: 'venue-error', scope: 'executor', retryable: false, message: 'place failed apiKey=[redacted]',
@@ -292,7 +292,7 @@ test('cancels through order/canceled and answers false without inventing an orde
   await executor.submit(call('order.cancel', { clientOrderId: 'c-1' }));
   await expect(executor.pumpOne()).resolves.toMatchObject({ status: 'accepted', data: { cancelled: true } });
   expect(typesOf(sink.events)).toEqual(['venue/call', 'order/canceled', 'plugin:executor-state', 'venue/result']);
-  expectLogOnly(sink.events);
+  expectOnly(sink.events);
   expect(sink.events[1]?.data).toEqual({
     executorId: 'paper:binance:usdm', accountId: 'acc-1', mode: 'paper',
     clientOrderId: 'c-1', status: 'canceled', source: 'session',
@@ -303,7 +303,7 @@ test('cancels through order/canceled and answers false without inventing an orde
   await rejecting.submit(call('order.cancel', { clientOrderId: 'c-1' }));
   await expect(rejecting.pumpOne()).resolves.toMatchObject({ status: 'rejected', data: { cancelled: false } });
   expect(typesOf(refused.events)).toEqual(['venue/call', 'venue/result']);
-  expectLogOnly(refused.events);
+  expectOnly(refused.events);
 });
 
 test('turns a throwing cancel into error/raised and an unknown receipt', async () => {
@@ -313,7 +313,7 @@ test('turns a throwing cancel into error/raised and an unknown receipt', async (
   await expect(executor.pumpOne()).resolves.toMatchObject({ status: 'unknown', data: { code: 'venue-error' } });
 
   expect(typesOf(sink.events)).toEqual(['venue/call', 'error/raised', 'venue/result']);
-  expectLogOnly(sink.events);
+  expectOnly(sink.events);
   expect(sink.events[1]?.data).toMatchObject({ code: 'venue-error', retryable: false });
   expect(JSON.stringify(sink.events)).not.toContain('SECRET');
 });
@@ -332,16 +332,16 @@ test('normalizes an unprintable clientOrderId so the order facts stay guard-vali
   // v2 的 text 不允许控制字符：折叠成空格后 intent 与日志用同一个 id，而不是让 append 抛错。
   expect(placed[0]?.clientOrderId).toBe('bad id');
   expect(sink.events[1]?.data).toMatchObject({ clientOrderId: 'bad id', status: 'intent' });
-  expectLogOnly(sink.events);
+  expectOnly(sink.events);
 });
 
 test('records action/result through compose on the real v2 service', async () => {
   const root = await mkdtemp(join(tmpdir(), 'executor-adapter-v2-'));
   roots.push(root);
   try {
-    const persistence = createJsonlExecutorSessionPersistenceLog({ root, project: null });
-    const service = createExecutorSessionServiceLog({ persistence, now: () => NOW });
-    const handle = await service.create(parseExecutorSessionHeaderLog({
+    const persistence = createJsonlExecutorSessionPersistence({ root, project: null });
+    const service = createExecutorSessionService({ persistence, now: () => NOW });
+    const handle = await service.create(parseExecutorSessionHeader({
       v: 2, kind: 'header', sessionId: 'es_1', seq: 0, createdAt: 0, by: 'human',
       timezone: 'UTC', restore: 'auto', agents: [], policies: {}, generation: 1,
       accounts: [{
@@ -349,9 +349,9 @@ test('records action/result through compose on the real v2 service', async () =>
         venue: 'binance', accountId: 'acc-1', accountRef: 'vault:binance-paper', instruments: [],
       }],
     }));
-    const append = (event: PendingExecutorEventLog): Promise<void> => service.append(handle, event);
+    const append = (event: PendingExecutorEvent): Promise<void> => service.append(handle, event);
     const executor = adapt(legacy(), { append });
-    const compose = createSessionComposeLog({ executors: [executor], append });
+    const compose = createSessionCompose({ executors: [executor], append });
 
     await compose.submit(call('order.place', { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '1', price: '1' }));
     const receipt = await executor.pumpOne();
@@ -362,9 +362,9 @@ test('records action/result through compose on the real v2 service', async () =>
       const event = events[index]!;
       expect(event.v).toBe(2);
       expect(event.seq).toBe(index + 1);
-      assertExecutorLogEvent(event);
+      assertExecutorEvent(event);
     }
-    expectLogOnly(events);
+    expectOnly(events);
     expect(typesOf(events)).toEqual([
       'action/call', 'venue/call', 'order/intent', 'order/ack', 'order/filled', 'fill/fill',
       'venue/result', 'action/result',

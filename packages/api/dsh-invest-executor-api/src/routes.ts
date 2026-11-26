@@ -123,23 +123,15 @@ export function createExecutorSessionRoutes(
       if (request.method === 'POST') {
         if (api.create === undefined) return fail(405, 'method-not-allowed', request.method);
         const body = request.body;
-        if (!plain(body) || !plain(body['header'])) return fail(400, 'bad-body', 'header is required');
-        if (body['agentSessionId'] !== undefined && typeof body['agentSessionId'] !== 'string') {
-          return fail(400, 'bad-body', 'agentSessionId must be a string');
+        if (!plain(body)) return fail(400, 'bad-body', 'body must be an object');
+        if (body['sessionId'] !== undefined && (typeof body['sessionId'] !== 'string' || body['sessionId'] === '')) {
+          return fail(400, 'bad-body', 'sessionId must be a non-empty string');
         }
-        if (body['strategyId'] !== undefined && typeof body['strategyId'] !== 'string') {
-          return fail(400, 'bad-body', 'strategyId must be a string');
+        if (!Array.isArray(body['accounts']) || body['accounts'].length === 0) {
+          return fail(400, 'bad-body', 'accounts must be a non-empty array');
         }
         try {
-          return {
-            ok: true,
-            status: 200,
-            body: await api.create({
-              header: body['header'] as never,
-              ...(typeof body['agentSessionId'] === 'string' ? { agentSessionId: body['agentSessionId'] } : {}),
-              ...(typeof body['strategyId'] === 'string' ? { strategyId: body['strategyId'] } : {}),
-            }),
-          };
+          return { ok: true, status: 200, body: await api.create(body as never) };
         } catch (error) {
           if (error instanceof ExecutorApiError) return fail(error.code === 'not-found' ? 404 : 400, error.code, error.message);
           throw error;
