@@ -89,6 +89,15 @@ export interface LoopDeps {
   readonly onUnknown?: () => Promise<void> | void;
   /** 迟到超过这个阈值写 scheduler/stalled；缺省按 everyMs × 2（只对 every 生效）。 */
   readonly stallAfterMs?: number;
+  /**
+   * 本 tick 的求值结果交给宿主做 trigger 判断；在 scheduler/tick 之后、开 cycle 之前。
+   * 抛错只写 error/raised，不打断 tick。
+   */
+  readonly evaluateTriggers?: (input: {
+    readonly at: number;
+    readonly tickSeq: number;
+    readonly bars: readonly BarAggregate[];
+  }) => Promise<void>;
 }
 
 export interface ExecutorLoop {
@@ -114,6 +123,7 @@ interface PreparedTick {
   readonly evaluated: number;
   readonly claimable: number;
   readonly error: boolean;
+  readonly bars: readonly BarAggregate[];
 }
 
 function deniedOf(receipt: ExecutorReceipt): boolean {
@@ -317,6 +327,13 @@ class ExecutorLoopImpl implements ExecutorLoop {
         evaluated: prepared.evaluated, fired: prepared.claimable,
       },
     });
+    if (this.deps.evaluateTriggers !== undefined) {
+      try {
+        await this.deps.evaluateTriggers({ at: tick.at, tickSeq, bars: prepared.bars });
+      } catch (error) {
+        await this.raise('trigger-evaluate-error', 'trigger', true, messageOf(error));
+      }
+    }
     if (prepared.evaluated === 0 && prepared.claimable === 0) return;
     await this.openCycle(tick, tickSeq, prepared);
   }
@@ -342,6 +359,7 @@ class ExecutorLoopImpl implements ExecutorLoop {
       evaluated: aggregates.length + quotes,
       claimable: this.deps.compose.inbox().length,
       error,
+      bars: aggregates,
     };
   }
 

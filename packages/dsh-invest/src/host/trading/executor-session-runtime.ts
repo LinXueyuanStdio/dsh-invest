@@ -3,6 +3,7 @@ import { createClock, type Clock, type ClockSchedule, type ClockTimers } from 'd
 import {
   createExecutorLoop,
   type ApprovalGate,
+  type BarAggregate,
   type ExecutorLoop,
   type InboundBar,
   type LoopDeps,
@@ -65,6 +66,11 @@ export interface ExecutorSessionRuntimeOptions {
    * 抛错 = 本次恢复失败，attach 以 `ExecutorRecoveryError` 拒绝，不 arm。
    */
   readonly beforeArm?: (handle: ExecutorSessionHandle, compose: ComposeExecutor) => Promise<void>;
+  /** 本 tick 的 trigger 求值；runtime 负责把 handle 绑进去。 */
+  readonly evaluateTriggers?: (
+    handle: ExecutorSessionHandle,
+    input: { readonly at: number; readonly tickSeq: number; readonly bars: readonly BarAggregate[] },
+  ) => Promise<void>;
 }
 
 export interface ExecutorSessionRuntime {
@@ -288,6 +294,7 @@ export function createExecutorSessionRuntime(
         // loop 的端口是零参的（它只管本条会话）；宿主侧的回调按会话分派，所以在这里把
         // handle.id 包进去，而不是让每条会话各自再记一遍。
         const onUnknown = options.onUnknown;
+        const evaluateTriggers = options.evaluateTriggers;
         const loop = (options.createLoop ?? createExecutorLoop)({
           compose,
           clock,
@@ -298,6 +305,9 @@ export function createExecutorSessionRuntime(
           ...(options.risk === undefined ? {} : { risk: options.risk }),
           ...(options.approval === undefined ? {} : { approval: options.approval }),
           ...(onUnknown === undefined ? {} : { onUnknown: () => onUnknown(handle.id) }),
+          ...(evaluateTriggers === undefined
+            ? {}
+            : { evaluateTriggers: (input: { at: number; tickSeq: number; bars: readonly BarAggregate[] }) => evaluateTriggers(handle, input) }),
         });
         entries.set(handle.id, { clock, loop });
         loop.start(schedule, startOptionsOf(fold));
