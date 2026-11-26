@@ -164,8 +164,7 @@ export function foldCategoryOfKind(kind: string): ChatFoldCategory {
   if (kind === 'account') return 'account';
   if (kind === 'error') return 'error';
   if (kind === 'market') return 'market';
-  // executor 的 step 是执行器步骤，不是 agent 轮次（D-45 术语裁定）。
-  if (kind === 'step' || kind === 'executor') return 'executor';
+  if (kind === 'executor') return 'executor';
   if (kind === 'action' || kind === 'agent') return 'agent';
   return 'system';
 }

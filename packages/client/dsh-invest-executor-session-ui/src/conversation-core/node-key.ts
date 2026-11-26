@@ -40,11 +40,9 @@ export function identityOf(
   tickSeqByAnchorSeq: ReadonlyMap<number, number>,
   inheritedTurn?: number,
   boundaryTicks: ReadonlySet<number> = new Set(tickSeqByAnchorSeq.keys()),
-): { readonly key: string; readonly kind: import('./types.ts').ExecutorChatNodeKind; readonly turn?: number; readonly step?: number } {
+): { readonly key: string; readonly kind: import('./types.ts').ExecutorChatNodeKind; readonly turn?: number } {
   const data = objectOf(event.data) ?? {};
   const turn = number(data['turn']) ?? inheritedTurn;
-  const step = number(data['step']);
-  void step;
   switch (event.type) {
     case 'scheduler/tick': {
       if (boundaryTicks.has(event.seq)) {
@@ -64,7 +62,7 @@ export function identityOf(
     case 'action/result':
     case 'action/rejected': {
       const actionId = text(data['actionId']);
-      return { key: actionId === '' ? `action:seq:${event.seq}` : `action:${actionId}`, kind: 'action', ...(turn === undefined ? {} : { turn }), ...(step === undefined ? {} : { step }) };
+      return { key: actionId === '' ? `action:seq:${event.seq}` : `action:${actionId}`, kind: 'action', ...(turn === undefined ? {} : { turn }) };
     }
     case 'order/intent':
     case 'order/ack':
@@ -75,15 +73,15 @@ export function identityOf(
     case 'order/unknown':
     case 'order/adopted': {
       const clientOrderId = text(data['clientOrderId']) || text(data['orderId']);
-      return { key: clientOrderId === '' ? `order:seq:${event.seq}` : `order:${clientOrderId}`, kind: 'order', ...(turn === undefined ? {} : { turn }), ...(step === undefined ? {} : { step }) };
+      return { key: clientOrderId === '' ? `order:seq:${event.seq}` : `order:${clientOrderId}`, kind: 'order', ...(turn === undefined ? {} : { turn }) };
     }
     case 'fill/fill': {
       const fillId = text(data['fillId']);
-      return { key: fillId === '' ? `fill:seq:${event.seq}` : `fill:${fillId}`, kind: 'fill', ...(turn === undefined ? {} : { turn }), ...(step === undefined ? {} : { step }) };
+      return { key: fillId === '' ? `fill:seq:${event.seq}` : `fill:${fillId}`, kind: 'fill', ...(turn === undefined ? {} : { turn }) };
     }
     case 'risk/assess': {
       const actionId = text(data['actionId']);
-      return { key: actionId === '' ? `approval:seq:${event.seq}` : `approval:${actionId}`, kind: 'approval', ...(turn === undefined ? {} : { turn }), ...(step === undefined ? {} : { step }) };
+      return { key: actionId === '' ? `approval:seq:${event.seq}` : `approval:${actionId}`, kind: 'approval', ...(turn === undefined ? {} : { turn }) };
     }
     case 'book/snapshot': {
       const executorId = text(data['executorId']);
@@ -105,6 +103,6 @@ export function identityOf(
     case 'error/cleared':
       return { key: `error:${event.seq}`, kind: 'error', ...(turn === undefined ? {} : { turn }) };
     default:
-      return { key: `event:${event.seq}`, kind: 'system', ...(turn === undefined ? {} : { turn }), ...(step === undefined ? {} : { step }) };
+      return { key: `event:${event.seq}`, kind: 'system', ...(turn === undefined ? {} : { turn }) };
   }
 }

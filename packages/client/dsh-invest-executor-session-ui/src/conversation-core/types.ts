@@ -4,7 +4,6 @@ import type { AccountView, ActivityEventView, ApprovalView, ClockView, ExecutorC
 export type ExecutorChatNodeKind =
   | 'clock-tick'
   | 'turn-process'
-  | 'step'
   | 'action'
   | 'order'
   | 'fill'
@@ -18,7 +17,6 @@ export type ExecutorChatNodeKind =
 export type ExecutorNodeData =
   | { readonly kind: 'clock-tick'; readonly tickSeq: number | null; readonly cause?: string; readonly barCount?: number }
   | { readonly kind: 'turn-process'; readonly turn: number; readonly status: ExecutorTurnView['status']; readonly reason?: string }
-  | { readonly kind: 'step'; readonly turn?: number; readonly step?: number; readonly status?: string }
   | { readonly kind: 'action'; readonly actionId?: string; readonly name?: string; readonly actor?: string; readonly admission?: string; readonly status?: string }
   | { readonly kind: 'order'; readonly clientOrderId?: string; readonly status?: string; readonly instrument?: string; readonly side?: string }
   | { readonly kind: 'fill'; readonly fillId?: string; readonly status?: string }
@@ -30,7 +28,6 @@ export interface ExecutorNodePresentation {
   readonly at: number;
   readonly tickSeq?: number | null;
   readonly turn?: number;
-  readonly step?: number;
   readonly status?: string;
 }
 
@@ -43,7 +40,6 @@ export interface ExecutorChatNode {
   readonly lastSeq: number;
   readonly time: number;
   readonly turn?: number;
-  readonly step?: number;
   readonly events: readonly ActivityEventView[];
   /** Node-owned rendering input; never derived from a global row scan. */
   readonly data: ExecutorNodeData;

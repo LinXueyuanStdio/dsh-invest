@@ -32,9 +32,8 @@ export function buildExecutorNodes(input: ExecutorNodeBuildInput): readonly Exec
         time: event.time,
         events: [event],
         data: dataOf(identity.kind, [event], input.turns),
-        presentation: presentationOf(dataOf(identity.kind, [event], input.turns), { time: event.time, ...(identity.turn === undefined ? {} : { turn: identity.turn }), ...(identity.step === undefined ? {} : { step: identity.step }) }),
+        presentation: presentationOf(dataOf(identity.kind, [event], input.turns), { time: event.time, ...(identity.turn === undefined ? {} : { turn: identity.turn }) }),
         ...(identity.turn === undefined ? {} : { turn: identity.turn }),
-        ...(identity.step === undefined ? {} : { step: identity.step }),
       });
       continue;
     }
@@ -155,11 +154,10 @@ export function buildProjectionNodes(input: ExecutorProjectionInput): readonly E
   return nodes;
 }
 
-function presentationOf(data: ExecutorNodeData, node: { time: number; turn?: number; step?: number }): ExecutorNodePresentation {
+function presentationOf(data: ExecutorNodeData, node: { time: number; turn?: number }): ExecutorNodePresentation {
   return {
     at: node.time,
     ...(node.turn === undefined ? {} : { turn: node.turn }),
-    ...(node.step === undefined ? {} : { step: node.step }),
     ...(data.kind === 'clock-tick' ? { tickSeq: data.tickSeq } : {}),
     ...('status' in data && typeof data.status === 'string' ? { status: data.status } : {}),
   };
@@ -192,13 +190,6 @@ function dataOf(kind: ExecutorChatNode['kind'], events: readonly ActivityEventVi
         ...(reason === undefined ? {} : { reason }),
       };
     }
-    case 'step':
-      return {
-        kind,
-        ...(typeof data['turn'] === 'number' ? { turn: data['turn'] } : {}),
-        ...(typeof data['step'] === 'number' ? { step: data['step'] } : {}),
-        ...(typeof data['status'] === 'string' ? { status: data['status'] } : {}),
-      };
     case 'action':
       return {
         kind,
