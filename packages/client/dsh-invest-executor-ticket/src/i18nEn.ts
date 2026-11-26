@@ -77,7 +77,8 @@ export const DICT_EN = {
 
   'executor.book.title': 'Order book',
   'executor.book.emptyTitle': 'No order book',
-  'executor.book.emptyBody': 'Top five bids and asks appear once quotes connect.',
+  'executor.book.emptyBody': 'No quote levels for this instrument.',
+  'executor.book.loading': 'Loading order book…',
   'executor.book.price': 'Price',
   'executor.book.qty': 'Quantity',
   'executor.book.spreadNone': 'Spread —',

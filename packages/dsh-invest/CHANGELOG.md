@@ -19,6 +19,13 @@
   `live`，而 `DetailProvider` 有 `announcements`、`DetailService` 又按方法过滤候选 ——
   结果是 supplier 声明了公告 section 也永远拿到 `not-covered`（巨潮公告就是这么被吞掉的）。
   现在与 `news` 走同一条投影与 hooks 记录。
+- **执行会话的下单盘口把标的改写成上游符号**：`depthTickerOf` 去掉 `ANT/USDT:USDT`
+  的斜杠，provider 于是把 `ANTUSDT:USDT` 读成「venue=ANTUSDT、symbol=USDT」并订阅一个
+  不存在的标的 —— 首帧永远不到，票据显示「暂无盘口」，而同一标的的 K 线是通的。盘口
+  查询改为原样透传 instrument，市场键前缀（`linear-usdt:`）翻成 family/contract，与
+  图表/详情共用同一份身份。
+- **首帧到达前不再先画「暂无盘口」**：session-ui 传的 `book={[]}` 被当成「盘口就是空的」。
+  现在空数组只当占位，首帧到达前画「正在读取盘口」，空态文案也不再声称要「接上行情」。
 
 ### Changed
 

@@ -11,6 +11,8 @@ const BOOK_CACHE_LIMIT = 32;
 const BOOK_CACHE = new Map<string, readonly OrderBookLevel[]>();
 
 function rememberBook(key: string, levels: readonly OrderBookLevel[]): void {
+  // 空快照不进缓存：否则下一次挂载会先画一帧「暂无盘口」，而行情其实还在路上。
+  if (levels.length === 0) return;
   BOOK_CACHE.delete(key);
   BOOK_CACHE.set(key, levels);
   if (BOOK_CACHE.size <= BOOK_CACHE_LIMIT) return;
@@ -152,9 +154,9 @@ export function Ticket(props: TicketProps): ReactElement {
     return () => { alive = false; };
   }, [bookKey, model.pluginId, draft.instrument, hasLoader]);
   /*
-   * 盘口的后续更新走调用方给的订阅（核心接的是 /dsh-invest/detail/ws 的 depth
-   * section，和图表 tab 的详情面板同一条 WS）。HTTP loader 只负责首屏与断线兜底，
-   * 这里不轮询；订阅函数身份变化不重建订阅，避免页面每次视图刷新都退订重连。
+   * 盘口的后续更新走调用方给的订阅（核心接的是 market 的 `orderbook` 通道，和
+   * 详情面板的盘口 tab 同一份上游）。loader 只负责首屏与断线兜底，这里不轮询；
+   * 订阅函数身份变化不重建订阅，避免页面每次视图刷新都退订重连。
    */
   useEffect(() => {
     const subscribe = subscribeBookRef.current;
@@ -171,7 +173,14 @@ export function Ticket(props: TicketProps): ReactElement {
       off();
     };
   }, [bookKey, model.pluginId, draft.instrument, hasSubscriber]);
-  const book = (loadedBook?.key === bookKey ? loadedBook.levels : undefined) ?? BOOK_CACHE.get(bookKey) ?? props.book;
+  /*
+   * `props.book` 是调用方的首帧占位（session-ui 传的是空数组）。空数组不能当成
+   * 「盘口就是空的」：那会在第一帧到达前就把空态画出来，而行情明明是通的。
+   * 只有 loader/推送给了结果，或者调用方给了非空档位，才算有盘口。
+   */
+  const suppliedBook = props.book !== undefined && props.book.length > 0 ? props.book : undefined;
+  const book = (loadedBook?.key === bookKey ? loadedBook.levels : undefined) ?? BOOK_CACHE.get(bookKey) ?? suppliedBook;
+  const waitingForBook = book === undefined && draft.instrument !== '' && (hasLoader || hasSubscriber);
   const input: TicketInput = {
     instrument: draft.instrument,
     side: draft.side,
@@ -225,7 +234,7 @@ export function Ticket(props: TicketProps): ReactElement {
   }
 
   return (
-    <div className="dsh-invest-ticket" data-ticket data-ticket-kind={model.kind} data-book={book === undefined ? 'none' : 'ready'} data-side={draft.side}>
+    <div className="dsh-invest-ticket" data-ticket data-ticket-kind={model.kind} data-book={waitingForBook ? 'loading' : book === undefined ? 'none' : 'ready'} data-side={draft.side}>
       <div className="dsh-invest-ticket-layout">
         <form className="dsh-invest-ticket-form" onSubmit={(event) => { event.preventDefault(); submit(); }}>
           <div className="dsh-invest-ticket-symbol">
@@ -401,8 +410,8 @@ export function Ticket(props: TicketProps): ReactElement {
             </button>
           </div>
         </form>
-        {book === undefined ? null : (
-          <OrderBook t={t} levels={book} priceUnit={model.priceUnit} quantityUnit={unit} instrument={draft.instrument} />
+        {book === undefined && !waitingForBook ? null : (
+          <OrderBook t={t} levels={book ?? []} priceUnit={model.priceUnit} quantityUnit={unit} instrument={draft.instrument} loading={waitingForBook} />
         )}
       </div>
     </div>

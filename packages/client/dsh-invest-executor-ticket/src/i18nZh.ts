@@ -77,7 +77,8 @@ export const DICT_ZH = {
 
   'executor.book.title': '盘口',
   'executor.book.emptyTitle': '暂无盘口',
-  'executor.book.emptyBody': '接上行情后显示五档买卖。',
+  'executor.book.emptyBody': '该标的暂未提供盘口。',
+  'executor.book.loading': '正在读取盘口…',
   'executor.book.price': '价格',
   'executor.book.qty': '数量',
   'executor.book.spreadNone': '价差 —',

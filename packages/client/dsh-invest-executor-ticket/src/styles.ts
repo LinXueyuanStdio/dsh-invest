@@ -422,6 +422,7 @@ export const TICKET_CSS = `
 .dsh-invest-ticket-book-empty b { color: var(--tk-muted); font-size: 10.5px; font-weight: 600; }
 .dsh-invest-ticket-book-empty span { color: var(--tk-dim); font-size: 9px; line-height: 1.5; }
 .dsh-invest-ticket [data-ob-empty] { color: var(--tk-dim); }
+.dsh-invest-ticket [data-ob-loading] { color: var(--tk-dim); }
 @container (max-width: 560px) {
   .dsh-invest-ticket-layout { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .dsh-invest-ticket-book { min-height: 0; }

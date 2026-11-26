@@ -16,7 +16,7 @@ import type {
 } from 'dsh-invest';
 import type { BinanceStream } from './stream.ts';
 import { binanceIntervalOf, parseBinanceFrame, type StreamBar } from './stream.ts';
-import { marketOfSeries, upstreamSymbolOf } from '../shared/market.ts';
+import { SPOT_MARKET, marketOfSeries, upstreamSymbolOf } from '../shared/market.ts';
 
 export const MAX_QUEUED_FRAMES = 1024;
 
@@ -78,6 +78,17 @@ function orderBookDepth(depth: number | undefined): 5 | 10 | 20 {
   return 20;
 }
 
+/**
+ * 部分档位流的更新速度。
+ *
+ * 现货认 `1000ms`；U 本位 / 币本位只认 `100ms` / `500ms`。`@1000ms` 在期货上游
+ * 不会报错，只是**永远不发帧** —— 盘口停在空态而同一张图上的 K 线/报价是通的
+ * （2026-11 实测：`btcusdt@depth5@1000ms` 无帧，`@500ms` 有帧）。
+ */
+function orderBookSpeed(spec: StreamSpec): '1000ms' | '500ms' {
+  return marketOfSeries(spec.series) === SPOT_MARKET ? '1000ms' : '500ms';
+}
+
 function channelOf(stream: BinanceStream, spec: StreamSpec, velaOf: VelaTimeframeOf): string | undefined {
   if (!supports(stream, spec.channel)) return undefined;
   const symbol = symbolOf(stream, spec);
@@ -91,7 +102,7 @@ function channelOf(stream: BinanceStream, spec: StreamSpec, velaOf: VelaTimefram
     case 'trades':
       return `${symbol}@aggTrade`;
     case 'orderbook':
-      return `${symbol}@depth${orderBookDepth(spec.depth)}@1000ms`;
+      return `${symbol}@depth${orderBookDepth(spec.depth)}@${orderBookSpeed(spec)}`;
     case 'markPrice':
     case 'fundingRate':
       return `${symbol}@markPrice@1s`;
@@ -138,9 +149,16 @@ function tradePayload(data: Record<string, unknown>, now: number): unknown {
 
 function orderBookPayload(data: Record<string, unknown>, spec: StreamSpec, now: number): unknown {
   const limit = Math.max(1, Math.min(20, spec.depth ?? orderBookDepth(spec.depth)));
+  /*
+   * 现货部分档位流用 `bids`/`asks`；U 本位 / 币本位与增量流同形，用 `b`/`a`
+   * （2026-11 实测 `antusdt@depth5@500ms` 的帧就是 `b`/`a`）。只认一种写法会让
+   * 另一个市场永远回空档位。
+   */
+  const bids = levelsOf(data['bids'] ?? data['b']).slice(0, limit);
+  const asks = levelsOf(data['asks'] ?? data['a']).slice(0, limit);
   return {
-    bids: levelsOf(data['bids']).slice(0, limit),
-    asks: levelsOf(data['asks']).slice(0, limit),
+    bids,
+    asks,
     asOf: numberOf(data['E']) ?? numberOf(data['T']) ?? now,
   } satisfies DepthSnapshot;
 }

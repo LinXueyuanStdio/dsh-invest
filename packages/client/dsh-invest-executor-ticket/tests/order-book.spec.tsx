@@ -39,6 +39,22 @@ it('never invents a price for an empty book', () => {
   expect(html).not.toMatch(/\d+\.\d{2}/);
 });
 
+it('reads as loading, not as an empty book, while the first frame is on its way', () => {
+  const html = renderToStaticMarkup(<OrderBook levels={[]} priceUnit="CNY" loading />);
+  expect(html).toContain('正在读取盘口');
+  expect(html).not.toContain('暂无盘口');
+});
+
+it('does not paint the empty book before the loader answers, even when the caller passes []', () => {
+  const model = createTicketModel(actionView({ kind: 'perp', capabilities: { instruments: [{ symbol: 'WAITUSDT' }] } }));
+  const draft = createTicketDraft(model);
+  const view = mount(<Ticket model={model} draft={draft} book={[]} loadBook={() => new Promise(() => {})} onChange={() => {}} onSubmit={() => {}} />);
+  expect(view.query('[data-ticket-book]')?.textContent).toContain('正在读取盘口');
+  expect(view.query('[data-ob-empty]')).toBeNull();
+  expect(view.query('[data-ticket]')?.getAttribute('data-book')).toBe('loading');
+  view.unmount();
+});
+
 it('keeps the last book across remounts so it never flashes empty during the refetch', async () => {
   const model = createTicketModel(actionView({ kind: 'perp', capabilities: { instruments: [{ symbol: 'CACHEUSDT' }] } }));
   const draft = createTicketDraft(model);

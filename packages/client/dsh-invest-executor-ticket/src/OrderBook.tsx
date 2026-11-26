@@ -14,6 +14,11 @@ export interface OrderBookProps {
   readonly quantityUnit?: string;
   readonly instrument?: string;
   readonly maxLevels?: number;
+  /**
+   * 首帧还没到。空档位 + 这个标记时画「正在读取」，不是「暂无盘口」——
+   * 后者会让用户以为这个标的没有行情，而实际只是还没收到第一帧。
+   */
+  readonly loading?: boolean;
 }
 
 /** 数字原地更新：值变化时只短暂高亮，不重新挂载、不做透明度淡入。 */
@@ -49,15 +54,21 @@ function bookTitle(priceUnit: string, instrument: string | undefined): string {
   return symbol === '' ? priceUnit : `${symbol} · ${priceUnit}`;
 }
 
-export function OrderBook({ t = LOCAL_TRANSLATE, levels, priceUnit, quantityUnit, instrument, maxLevels = 5 }: OrderBookProps): ReactElement {
+export function OrderBook({ t = LOCAL_TRANSLATE, levels, priceUnit, quantityUnit, instrument, maxLevels = 5, loading = false }: OrderBookProps): ReactElement {
   if (levels.length === 0) {
     return (
       <div className="dsh-invest-ticket-book" data-ticket-book role="group" aria-label={t('executor.book.title')}>
         <div className="dsh-invest-ticket-book-head"><b>{t('executor.book.title')}</b><span>{bookTitle(priceUnit, instrument)}</span></div>
-        <div className="dsh-invest-ticket-book-empty" data-ob-empty>
-          <b>{t('executor.book.emptyTitle')}</b>
-          <span>{t('executor.book.emptyBody')}</span>
-        </div>
+        {loading ? (
+          <div className="dsh-invest-ticket-book-empty" data-ob-loading role="status" aria-live="polite">
+            <span>{t('executor.book.loading')}</span>
+          </div>
+        ) : (
+          <div className="dsh-invest-ticket-book-empty" data-ob-empty>
+            <b>{t('executor.book.emptyTitle')}</b>
+            <span>{t('executor.book.emptyBody')}</span>
+          </div>
+        )}
       </div>
     );
   }
