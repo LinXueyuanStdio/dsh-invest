@@ -8,7 +8,7 @@ import { ExecutorSessionEquityChart } from './components/session-equity-chart.ts
 import { ExecutorSessionSurface } from './executor-session.tsx';
 import { controlExecutorSession, decideExecutorSessionApproval, readExecutorSessionHistory, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction, subscribeExecutorJournal, subscribeExecutorSessionView } from './executor-session-api.ts';
 import { IconGaugeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
-import { depthLevelsOf, loadDepthLevels } from './executor-depth.ts';
+import { depthLevelsOf, depthTickerOf } from './executor-depth.ts';
 import { sharedMarketStream } from './chart/market-stream.ts';
 import { fallbackTranslate, type Translate } from './i18n.ts';
 import { withSessionHeader } from './session.ts';
@@ -382,7 +382,25 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
       .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)))
       .finally(() => setBusy(false));
   };
-  const loadBook = (venue: string, instrument: string) => loadDepthLevels(fetch, venue, instrument);
+  const loadBook = (venue: string, instrument: string): Promise<readonly OrderBookLevel[]> => new Promise((resolve) => {
+    let settled = false;
+    let off: (() => void) | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (levels: readonly OrderBookLevel[]): void => {
+      if (settled) return;
+      settled = true;
+      off?.();
+      if (timer !== undefined) clearTimeout(timer);
+      resolve(levels);
+    };
+    off = sharedMarketStream().subscribeBook(
+      { venue, ticker: depthTickerOf(instrument) },
+      (book) => finish(depthLevelsOf(book)),
+      () => finish([]),
+    );
+    if (settled) off();
+    timer = setTimeout(() => { finish([]); }, 1_500);
+  });
   const subscribeBook = (venue: string, instrument: string, onLevels: (levels: readonly OrderBookLevel[]) => void): (() => void) =>
     sharedMarketStream().subscribeBook(
       { venue, ticker: instrument },
@@ -409,7 +427,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
       {...(equityUnsupported ? { unsupported: true } : {})}
       {...(equityError === undefined ? {} : { error: equityError })}
       onRetry={() => { setEquityAttempt((value) => value + 1); }}
-    />} foldIcon={FoldChevron} footIcons={FOOT_ICONS} approvalError={approvalError} onDecideApproval={onDecideApproval} onApprovalPolicy={onApprovalPolicy} onPause={view.status === 'running' || view.status === 'paused' ? () => control(view.status === 'paused' ? 'resume' : 'pause') : undefined} onStop={view.status === 'stopped' || view.status === 'failed' ? undefined : () => control('stop')} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} loadBook={loadBook} subscribeBook={subscribeBook} pickSymbol={pickSymbol} onBrowsePlugins={onBrowsePlugins} onCreatePlugin={onCreatePlugin} />
+    />} foldIcon={FoldChevron} footIcons={FOOT_ICONS} approvalError={approvalError} onDecideApproval={onDecideApproval} onApprovalPolicy={onApprovalPolicy} onStop={view.status === 'stopped' || view.status === 'failed' ? undefined : () => control('stop')} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} loadBook={loadBook} subscribeBook={subscribeBook} pickSymbol={pickSymbol} onBrowsePlugins={onBrowsePlugins} onCreatePlugin={onCreatePlugin} />
     </div>
   );
 }

@@ -617,10 +617,8 @@ export function buildChatRows(
   const rows: ChatRow[] = [];
   const statusKey = view.status === 'running' ? 'executor.chat.status.running'
     : view.status === 'stopped' ? 'executor.chat.status.stopped'
-      : view.status === 'paused' ? 'executor.chat.status.paused'
-        : view.status === 'interrupted' ? 'executor.chat.status.interrupted'
-          : view.status === 'failed' ? 'executor.chat.status.failed'
-            : 'executor.chat.status.created';
+      : view.status === 'failed' ? 'executor.chat.status.failed'
+        : 'executor.chat.status.created';
   const statusText = t(statusKey);
   const clockText = view.clock.scheduleKind === null
     ? t('executor.chat.clock.none')
