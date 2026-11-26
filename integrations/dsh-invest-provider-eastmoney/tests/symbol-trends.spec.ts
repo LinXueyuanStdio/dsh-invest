@@ -110,8 +110,8 @@ describe('parseSymbolTrend', () => {
     expect(parseSymbolTrend(CN_FIXTURE, '600519')).toEqual({
       previousClose: 100,
       points: [
-        { time: '2026-11-27 09:31', price: 101, averagePrice: 100.8 },
-        { time: '2026-11-27 09:32', price: 102, averagePrice: 101.4 },
+        { time: '2026-11-27 09:31', price: 101, averagePrice: 100.8, volume: 1000 },
+        { time: '2026-11-27 09:32', price: 102, averagePrice: 101.4, volume: 1000 },
       ],
     });
   });
@@ -149,8 +149,8 @@ describe(`${SYMBOL_TRENDS_DATASET}`, () => {
       market: 'cn',
       previousClose: 100,
       points: [
-        { time: '2026-11-27 09:31', price: 101, averagePrice: 100.8 },
-        { time: '2026-11-27 09:32', price: 102, averagePrice: 101.4 },
+        { time: '2026-11-27 09:31', price: 101, averagePrice: 100.8, volume: 1000 },
+        { time: '2026-11-27 09:32', price: 102, averagePrice: 101.4, volume: 1000 },
       ],
     });
     expect(urls[0]).toContain('/api/qt/stock/trends2/get');

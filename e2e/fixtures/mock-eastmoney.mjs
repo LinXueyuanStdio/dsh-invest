@@ -6,8 +6,8 @@
  * 一条：其它 `trends2`（行情页四个指数）与 `kline` 照常打真实上游，所以同一个
  * 进程里别的东财故事不受影响。
  *
- * 数据是**线性**的：价格每分钟 +0.30、均价 +0.15，昨收 1475.6。这样故事可以断言
- * 具体数字（最新 1547.70 / 均价 1511.85 / 涨跌 +72.10 4.89%），而不是只看「有字」。
+ * 数据是**分段折线 + 小抖动**的走势（不是一条直线）：开盘小高开、上午回落、午后拉起、
+ * 尾盘回吐一点收在 1518.00，配分钟量柱。均价取累计均值 —— 与真实分时的黄线同源。
  *
  * @module e2e/fixtures/mock-eastmoney
  */
@@ -23,18 +23,62 @@ const SECID = '1.600519';
 /** 昨收。 */
 const PREV_CLOSE = 1475.6;
 
-/** 全天 240 分钟（A 股：09:30–11:29 + 13:00–14:59）。 */
+/** 全天 240 分钟（A 股：09:31–11:30 + 13:01–15:00）。 */
 const POINTS = 240;
 
-/** 精确到百分位的字符串，避免浮点尾巴进 JSON。 */
-function money(value) {
-  return value.toFixed(2);
+/** 百分位取整，避免浮点尾巴进 JSON。 */
+function round(value) {
+  return Math.round(value * 100) / 100;
+}
+
+/** 走势锚点：分钟序号 → 价格。上午冲高回落，午后拉升，尾盘略回吐。 */
+const ANCHORS = [
+  [0, 1476.0], [20, 1468.5], [45, 1471.2], [70, 1462.8], [95, 1470.5],
+  [120, 1479.0], [150, 1492.0], [180, 1512.5], [205, 1523.0], [225, 1512.0], [239, 1518.0],
+];
+
+/**
+ * 第 i 分钟的锚点插值 + 抖动。
+ * @param index - 分钟序号。
+ * @returns 价格。
+ */
+function priceAt(index) {
+  let left = ANCHORS[0];
+  let right = ANCHORS[ANCHORS.length - 1];
+  for (let i = 1; i < ANCHORS.length; i += 1) {
+    if (ANCHORS[i][0] >= index) {
+      left = ANCHORS[i - 1];
+      right = ANCHORS[i];
+      break;
+    }
+  }
+  const span = right[0] - left[0] || 1;
+  const ratio = (index - left[0]) / span;
+  const base = left[1] + (right[1] - left[1]) * ratio;
+  // 抖动只影响形状，幅度 0.6 元，不会改变锚点处的收位。
+  return base + Math.sin(index / 3.1) * 0.45 + Math.sin(index / 11.7) * 0.3;
+}
+
+/** 每分钟价格（已取整）。 */
+const PRICES = Array.from({ length: POINTS }, (_, index) => round(priceAt(index)));
+
+/** 累计均值到第 i 分钟。 */
+function averageAt(index) {
+  let sum = 0;
+  for (let i = 0; i <= index; i += 1) sum += PRICES[i];
+  return round(sum / (index + 1));
+}
+
+/** 分钟量：开盘与收盘放量，其余按正弦起伏。 */
+function volumeAt(index) {
+  const edge = index < 8 || index > POINTS - 9 ? 2.2 : 1;
+  return Math.round((320 + 780 * Math.abs(Math.sin(index / 7.3))) * edge);
 }
 
 /** 第 i 分钟的时间戳（北京时间）。 */
 function stampOf(index) {
   const morning = index < 120;
-  const minutes = morning ? 9 * 60 + 30 + index : 13 * 60 + (index - 120);
+  const minutes = morning ? 9 * 60 + 31 + index : 13 * 60 + 1 + (index - 120);
   const hh = String(Math.floor(minutes / 60)).padStart(2, '0');
   const mm = String(minutes % 60).padStart(2, '0');
   return `2026-11-27 ${hh}:${mm}`;
@@ -46,12 +90,15 @@ function stampOf(index) {
  * @returns 逗号分隔的一行。
  */
 function rowOf(index) {
-  const price = 1476 + index * 0.3;
-  const average = 1476 + index * 0.15;
+  const price = PRICES[index];
+  const open = index === 0 ? price : PRICES[index - 1];
+  const high = round(Math.max(open, price) + 0.35);
+  const low = round(Math.min(open, price) - 0.35);
+  const volume = volumeAt(index);
   return [
     stampOf(index),
-    money(price), money(price), money(price + 0.2), money(price - 0.2),
-    '1000', money(price * 1000), money(average),
+    open.toFixed(2), price.toFixed(2), high.toFixed(2), low.toFixed(2),
+    String(volume), round(price * volume).toFixed(2), averageAt(index).toFixed(2),
   ].join(',');
 }
 
@@ -67,6 +114,21 @@ function trendBody() {
     },
   });
 }
+
+/**
+ * 故事断言用的固定值：与上面生成的响应是同一份数据。
+ *
+ * 导出而不是在 spec 里重新算一遍，两边就不会各写一套公式。
+ */
+export const TREND_FIXTURE = {
+  points: POINTS,
+  previousClose: PREV_CLOSE,
+  firstPrice: PRICES[0],
+  lastPrice: PRICES[POINTS - 1],
+  lastAverage: averageAt(POINTS - 1),
+  firstTime: stampOf(0),
+  lastTime: stampOf(POINTS - 1),
+};
 
 /**
  * 把请求原样转发给真实上游。
