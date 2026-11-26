@@ -34,14 +34,24 @@ function ticketProps(kind: string, pluginId = 'ccxt.binance'): TicketUiProps {
   };
 }
 
-it('renders the model ticket for spot and the loose form for prediction', () => {
+it('dispatches on the market key, not on executor.kind', () => {
   let cleanup: (() => void) | undefined;
   registerCcxtExecutorUi({ effect: (fn) => { cleanup = fn(); } });
   try {
     const Spot = resolveExecutorUi('ccxt.binance', 'spot').Ticket!;
     expect(renderToStaticMarkup(<Spot {...ticketProps('spot')} />)).toContain('data-executor-ui="ccxt"');
+    // 永续的市场段是 `linear-usdt`，宿主不会把它归一成 `perp`；只认 kind 会掉进最小表单。
+    const Perp = resolveExecutorUi('ccxt.binanceusdm', 'linear-usdt').Ticket!;
+    expect(renderToStaticMarkup(<Perp {...ticketProps('linear-usdt', 'ccxt.binanceusdm')} />)).toContain('data-ticket-submit');
     const Prediction = resolveExecutorUi('ccxt.polymarket', 'prediction').Ticket!;
-    expect(renderToStaticMarkup(<Prediction {...ticketProps('prediction', 'ccxt.polymarket')} />)).toContain('data-executor-ui="ccxt"');
+    expect(renderToStaticMarkup(<Prediction {...ticketProps('prediction', 'ccxt.polymarket')} />)).toContain('data-ticket-submit');
+    // fx 没有品种表；inverse-* 的委托量是「张」，通用票据的「币」会撒谎 —— 都走最小表单。
+    for (const [market, plugin] of [['fx', 'ccxt.deribit'], ['inverse-btc', 'ccxt.binancecoinm']] as const) {
+      const Loose = resolveExecutorUi(plugin, market).Ticket!;
+      const html = renderToStaticMarkup(<Loose {...ticketProps(market, plugin)} />);
+      expect(html).toContain('data-executor-ui="ccxt"');
+      expect(html).not.toContain('data-ticket-submit');
+    }
   } finally {
     cleanup?.();
   }
