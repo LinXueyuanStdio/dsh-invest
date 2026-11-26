@@ -319,7 +319,7 @@ readonly project?: (data: unknown, toVersion: number) => unknown
 | 自选/资产不再发 `GET /watchlist/quotes` | 自选由 quotes 订阅接管（`e2e/mux/02`）；
 **资产页从来不走这条链**——它读一元的 `GET /asset`（宿主内部组合），客户端没有 quotes 轮询可收编 | ✅ / N/A |
 | WS 被拦时图表回退到 3s 轮询 | `e2e/mux/03-degrade.spec.ts`（`/router/history` ≥3 且继续增长） | ✅ |
-| §21.5 视觉验收：被拦时图表说「实时不可用」 | `chart-page.tsx` 的 `chart.status.liveDown` + `e2e/mux/03-degrade.spec.ts` 断言该文本 |
+| §21.5 视觉验收：被拦时图表说「实时不可用」 | `chart-page.tsx` 的 `chart.status.liveDown` 通知（2026-11-27 起不再常驻，断开持续 3 秒才弹一次）+ `e2e/mux/03-degrade.spec.ts` 断言该文案 |
 | §21.5 视觉验收：「旧数据」/「上游较慢」 | 市场卡 `state.staleChip`（旧数据）、自选 `status.slowerThanSetting`（行情比设置慢）——既有实现 |
 | 行情页 20 卡：`logical ≥ 卡片数`（不再写死 10） | `e2e/mux/09-market-cards.spec.ts` 数 `.dsh-invest-market-card` |
 | 断网 **30s**（设计数字，非 8s） | `e2e/mux/04-reconnect.spec.ts`（每 10s 确认图表仍在） |
