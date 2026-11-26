@@ -49,7 +49,7 @@ export async function reconcileLogSession(options: ReconcileLogOptions): Promise
     const reconcileId = `rec_${now()}_${account.executorId}`;
     await options.append({ v: 2, type: 'reconcile/started', data: { reconcileId, round: 1, cause: 'periodic', scope: 'account' } });
 
-    const diffs: Array<{ field: string; local: string; external: string; decision: 'ignore' | 'escalate' }> = [];
+    const diffs: Array<{ field: string; local: string; external: string; decision: 'adopt' | 'ignore' | 'escalate' }> = [];
     try {
       if (typeof opened.trading.reconcile === 'function') {
         const result = await opened.trading.reconcile(opened.tradingAccount);
@@ -69,7 +69,7 @@ export async function reconcileLogSession(options: ReconcileLogOptions): Promise
         }
         for (const id of externalIds) {
           if (!local.some((order) => order.clientOrderId === id || order.venueOrderId === id)) {
-            diffs.push({ field: 'external-order', local: 'missing', external: id, decision: 'escalate' });
+            diffs.push({ field: 'external-order', local: 'missing', external: id, decision: 'adopt' });
           }
         }
       }
@@ -93,6 +93,9 @@ export async function reconcileLogSession(options: ReconcileLogOptions): Promise
           severity: diff.decision === 'escalate' ? 'warn' : 'info',
         },
       });
+      if (diff.decision === 'adopt') {
+        await options.append({ v: 2, type: 'order/adopted', data: { clientOrderId: diff.external, status: 'adopted', source: 'external' } });
+      }
       const outstanding = diff.decision === 'escalate';
       await options.append({
         v: 2,
