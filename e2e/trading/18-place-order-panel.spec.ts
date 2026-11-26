@@ -21,13 +21,6 @@ test.use({ viewport: { width: 1440, height: 1100 } });
 /** 打开右侧栏里的图表，并把宿主切到深色（Vela 会跟着 setTheme 重建一次）。 */
 async function openDarkChart(page: Page): Promise<void> {
   await openChart(page);
-  // 收起图表底部的交易面板，给右侧下单面板留出参考图那样的纵向空间。
-  // 面板默认折叠,所以只在它已经被展开时才点。
-  const tradingPanel = page.getByTestId('chart-trading-panel');
-  const collapse = page.getByTestId('chart-trading-collapse');
-  if (!(await tradingPanel.evaluate((node) => node.classList.contains('is-collapsed')).catch(() => true))) {
-    await collapse.click();
-  }
   await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', 'dark'); });
   await page.waitForTimeout(1600);
   await expect(page.locator('.dsh-invest-chart-root')).toBeVisible({ timeout: 20_000 });
