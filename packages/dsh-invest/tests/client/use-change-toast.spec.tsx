@@ -64,4 +64,18 @@ describe('useChangeToast', () => {
     await flush(async () => {});
     expect(items()).toHaveLength(1);
   });
+
+  it('回落到 false 会说“恢复”,再回落到 false 不重复', async () => {
+    render(true);
+    await flush(async () => {});
+    expect(document.body.textContent).toContain('实时不可用');
+
+    render(false);
+    await flush(async () => {});
+    expect(document.body.textContent).toContain('已恢复实时');
+
+    render(false);
+    await flush(async () => {});
+    expect(items()).toHaveLength(1);
+  });
 });

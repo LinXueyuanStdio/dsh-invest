@@ -680,6 +680,8 @@ describe('第一行的状态与引导', () => {
     await flush(() => { controller().emitStatus({ kind: 'ready', bars: 1 }); });
     expect(view.text()).not.toContain(DICT_ZH['chart.status.ready']);
     expect(view.query('.dsh-invest-chart-empty-card')).toBeNull();
+    // e2e 靠这个属性等「图真的有数据」;状态行拆掉后它是唯一稳定的就绪信号。
+    expect(view.query('.dsh-invest-chart-root')?.getAttribute('data-chart-state')).toBe('ready');
     view.unmount();
   });
 });

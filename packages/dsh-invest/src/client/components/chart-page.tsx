@@ -1491,7 +1491,12 @@ export function ChartPage(props: ChartPageProps): ReactElement {
   const compact = settings?.general.compact === true;
 
   return (
-    <div className={`dsh-invest-chart-root${compact ? ' dsh-invest-chart-compact' : ''}`} ref={rootRef}>
+    <div
+      className={`dsh-invest-chart-root${compact ? ' dsh-invest-chart-compact' : ''}`}
+      ref={rootRef}
+      // e2e 与用例等「图真的有数据」的那一帧:状态行拆掉之后,文本不再是稳定信号。
+      data-chart-state={status.kind}
+    >
 
       {layoutOpen ? (
         <LayoutDialog

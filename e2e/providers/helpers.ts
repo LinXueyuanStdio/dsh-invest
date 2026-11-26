@@ -206,10 +206,11 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
   await expect(page.getByRole('button', { name: ticker, exact: true }).first())
     .toBeVisible({ timeout: 20_000 });
   /*
-   * 顶栏比画布早：标的按钮换了不等于图已经画出来。等空状态卡片消失，
-   * 04 这张截图才是「画出来了」的证据，而不是一张空画布 + 加载卡。
+   * 顶栏比画布早：标的按钮换了不等于图已经画出来。等图表自报 ready（有数据落盘），
+   * 04 这张截图才是「画出来了」的证据 —— 只等卡片消失是不够的：卡片在控制器挂上
+   * 画布时就撤了，那时一根 K 线都还没到。
    */
-  await expect(page.locator('.dsh-invest-chart-empty')).toHaveCount(0, { timeout: 45_000 });
+  await expect(page.locator('.dsh-invest-chart-root[data-chart-state="ready"]')).toHaveCount(1, { timeout: 45_000 });
   await page.screenshot({ path: testInfo.outputPath(`04-chart-${story.id}.png`), fullPage: true });
 
   /*
