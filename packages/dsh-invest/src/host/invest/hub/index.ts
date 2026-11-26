@@ -21,6 +21,11 @@ export interface InvestHubOptions {
   /** 按 venue 取 stream 切面；没有切面返回 undefined。 */
   streamOf(venue: string): StreamFacet | undefined;
   port: EgressPort;
+  /**
+   * 按工作区取带 HTTP 的出站端口；轮询型 stream 切面（`init.port.fetchJson`）
+   * 需要它。缺席时退回 `port`（装配侧可以只给 WebSocket）。
+   */
+  portFor?: (workspace?: string) => Promise<EgressPort> | EgressPort;
   schedule(fn: () => void, ms: number): () => void;
   readonly graceMs?: number;
   /** `driver.ready` 的上限；缺省 10 秒。 */
@@ -88,6 +93,7 @@ export function createInvestHub(options: InvestHubOptions): InvestHub {
 
   const slots = createSlotTable({
     port: options.port,
+    ...(options.portFor === undefined ? {} : { portFor: options.portFor }),
     schedule: options.schedule,
     ...(options.graceMs === undefined ? {} : { graceMs: options.graceMs }),
     ...(options.readyTimeoutMs === undefined ? {} : { readyTimeoutMs: options.readyTimeoutMs }),

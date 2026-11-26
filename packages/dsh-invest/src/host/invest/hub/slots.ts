@@ -25,6 +25,15 @@ export interface SlotStats {
 export interface SlotOptions {
   connect(init: ConnectionInit): Promise<ConnectionDriver>;
   port: EgressPort;
+  /**
+   * 按工作区取一个出站端口。
+   *
+   * 轮询型 stream 切面（腾讯 / 东财 / Infoway 的 orderbook）靠 `init.port.fetchJson`
+   * 读上游；Hub 层只有一个全局端口，装配侧给的是「不提供 HTTP」的占位，于是它们
+   * 一建连就 not-covered。轮询要求按工作区的代理与设置，所以这里按 slot 的
+   * `workspace` 现取，而不是复用 `port`。
+   */
+  portFor?: (workspace?: string) => Promise<EgressPort> | EgressPort;
   schedule(fn: () => void, ms: number): () => void;
   /** 1→0 后多久关连接；缺省 30 秒。 */
   readonly graceMs?: number;
@@ -141,11 +150,12 @@ export function createSlotTable(options: SlotOptions): SlotTable {
     const controller = new AbortController();
     const workspace = specs[0]?.workspace;
     const proxyUrl = options.proxyFor === undefined ? undefined : await options.proxyFor(workspace);
+    const port = options.portFor === undefined ? options.port : await options.portFor(workspace);
     const driver = await options.connect({
       venue,
       connKey,
       specs,
-      port: options.port,
+      port,
       signal: controller.signal,
       ...(options.openSocket === undefined ? {} : {
         openSocket: (url: string) => options.openSocket!(url, { workspace: specs[0]?.workspace }),

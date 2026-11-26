@@ -2958,21 +2958,25 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const routerStats = createRouterStats();
   /*
    * 每个部署一个 Hub（不按根）：上游连接是公共行情，跨工作区共享正是省连接的目的。
-   * 出站 HTTP 端口暂时只给 Hub 的切面兜底；Binance 的 driver 走 openSocket。
+   * 轮询型 orderbook 切面（腾讯 / 东财 / Infoway）要 `init.port.fetchJson`；
+   * 按工作区现取（设置/代理/退避都在一起），而不是复用 Hub 的全局 `port`。
    */
   let openHubSocket: ((url: string, opts?: { readonly workspace?: string }) => Promise<ConnectionSocket>) | undefined;
   /** 设置运行时晚于 Hub 建；订阅发生在 apply 返回之后，所以可以晚绑定。 */
   let hubProxyFor: ((workspace?: string) => Promise<string | undefined>) | undefined;
+  let hubPortFor: ((workspace?: string) => Promise<EgressPort>) | undefined;
+  const hubFallbackPort: EgressPort = {
+    fetchJson: async () => {
+      throw new Error('Hub 不提供 HTTP 端口；长连接切面应使用 ConnectionInit.openSocket');
+    },
+  };
   const investHub = createInvestHub({
     proxyFor: (workspace) => hubProxyFor?.(workspace) ?? Promise.resolve(undefined),
     // orderbook 只来自 provider 自己的 stream 切面；
     // 不再被借成市场行情。
     streamOf: (venue) => investRuntime.streamOf(venue),
-    port: {
-      fetchJson: async () => {
-        throw new Error('Hub 不提供 HTTP 端口；长连接切面应使用 ConnectionInit.openSocket');
-      },
-    },
+    port: hubFallbackPort,
+    portFor: (workspace) => hubPortFor?.(workspace) ?? hubFallbackPort,
     openSocket: async (url, opts) => {
       if (openHubSocket === undefined) throw new Error('Hub 的 WebSocket 打开器尚未就绪');
       return openHubSocket(url, opts);
@@ -4613,6 +4617,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     }
   };
   hubProxyFor = (workspace) => proxyUrlFor(workspace === undefined ? {} : { workspace });
+  hubPortFor = async (workspace) => ({
+    fetchJson: await runtime.fetchJson(workspace === undefined ? {} : { workspace }),
+  });
   canUseCredential = async (workspace, credentialRef) => {
     if (workspace === undefined || credentialRef.trim() === '') return false;
     const id = credentialRef.startsWith('testnet:') ? credentialRef.slice('testnet:'.length) : credentialRef;
