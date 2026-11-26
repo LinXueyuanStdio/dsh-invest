@@ -65,7 +65,10 @@ interface FakeExecutor {
 }
 
 /** 执行器替身：宿主编排只关心它被建了几次、什么时候被关，不关心它怎么下单。 */
-function fakeExecutor(options: { drain?: () => Promise<void> } = {}): FakeExecutor {
+function fakeExecutor(options: {
+  drain?: () => Promise<void>;
+  recover?: (input: { orders: readonly { clientOrderId: string }[] }) => Promise<void>;
+} = {}): FakeExecutor {
   const closes: string[] = [];
   return {
     closes,
@@ -84,6 +87,7 @@ function fakeExecutor(options: { drain?: () => Promise<void> } = {}): FakeExecut
         return undefined;
       },
       ...(options.drain === undefined ? {} : { drain: options.drain }),
+      ...(options.recover === undefined ? {} : { recover: options.recover }),
       async close() {
         closes.push(EXEC);
       },
@@ -144,6 +148,12 @@ async function rig(options: {
     handle: ExecutorSessionHandle,
     compose: import('dsh-invest-executor').ComposeExecutor,
   ) => Promise<void> | void;
+  injections?: (executorSessionId: string) => {
+    recover(input: {
+      events: readonly ExecutorEvent[];
+      append: (event: PendingExecutorEvent) => Promise<void>;
+    }): Promise<number>;
+  };
 } = {}): Promise<Rig> {
   let persistence = options.persistence;
   if (persistence === undefined) {
@@ -170,6 +180,7 @@ async function rig(options: {
     ...(options.onDetach === undefined ? {} : { onDetach: options.onDetach }),
     ...(options.finalReconcile === undefined ? {} : { finalReconcile: options.finalReconcile }),
     ...(options.beforeArm === undefined ? {} : { beforeArm: options.beforeArm }),
+    ...(options.injections === undefined ? {} : { injections: options.injections }),
   });
   hosts.push(host);
   return { persistence, host, built, armed: time.armed, warnings };
@@ -675,4 +686,45 @@ test('restores only running sessions and skips stopped ones', async () => {
   ]));
   expect(second.host.activeIds()).toContain('exs_running');
   expect(second.host.activeIds()).not.toContain('exs_stopped');
+});
+
+test('recovers pending injections and open orders after attaching a running session', async () => {
+  const first = await rig();
+  await first.host.create(header('exs_recover'), 'human:lxy');
+  await first.host.close('exs_recover');
+
+  const writer = await first.persistence.open('exs_recover');
+  const events = await first.persistence.read('exs_recover');
+  const base = events.at(-1)?.seq ?? 0;
+  await writer.append([
+    {
+      v: 2, seq: base + 1, at: NOW, type: 'order/ack',
+      data: { clientOrderId: 'c1', executorId: EXEC, accountId: ACCOUNT.accountId, status: 'ack' },
+    },
+    {
+      v: 2, seq: base + 2, at: NOW, type: 'inject/prepared',
+      data: {
+        injectionId: 'inj_1', subscriptionId: 'sub_1', agentSessionId: 'agent-1',
+        source: { kind: 'bars', key: 'btc' }, messageId: 'msg_inj_1',
+        digest: 'sha256:x', text: 'x',
+      },
+    },
+  ]);
+  await writer.close();
+
+  const recoveredOrders: string[][] = [];
+  let recoveredInjections = 0;
+  const second = await rig({
+    persistence: first.persistence,
+    build: () => [fakeExecutor({
+      recover: async ({ orders }) => { recoveredOrders.push(orders.map((order) => order.clientOrderId)); },
+    }).executor],
+    injections: () => ({
+      recover: async () => { recoveredInjections += 1; return 1; },
+    }),
+  });
+  await second.host.open('exs_recover');
+
+  expect(recoveredInjections).toBe(1);
+  expect(recoveredOrders).toEqual([['c1']]);
 });

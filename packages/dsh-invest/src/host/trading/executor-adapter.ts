@@ -2,9 +2,10 @@ import {
   createExecutorWorker,
   type ActionCall, type ActionDescriptor, type ExecutorAccount,
   type ExecutorMode, type ExecutorReceipt, type Executor, type PendingExecutorEvent,
+  type RecoveryOrder,
 } from 'dsh-invest-executor';
 import type { RestoredInboxItem } from 'dsh-invest-executor';
-import type { OrderIntent, TradingAccount } from '../../shared/trading/index.ts';
+import type { OrderIntent, OrderStatusView, RestingOrder, TradingAccount } from '../../shared/trading/index.ts';
 import type { TradingExecutor } from './executors.ts';
 
 /**
@@ -395,6 +396,83 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
   }
 
   /**
+   * 恢复：按 clientOrderId 回查交易所，只补状态，绝不重发。没有 orderStatus 时退回
+   * openOrders 的成员判断；两者都不可用就写 unknown，交给对账关闭。
+   */
+  async function recover(recovery: { readonly orders: readonly RecoveryOrder[] }): Promise<void> {
+    const memo = new Map<string, readonly unknown[] | undefined>();
+    for (const order of recovery.orders) {
+      const id = order.clientOrderId;
+      let view: OrderStatusView | undefined;
+      if (typeof input.trading.orderStatus === 'function') {
+        try {
+          const resting: RestingOrder = {
+            resting: true,
+            clientOrderId: id,
+            accountId: input.tradingAccount.id,
+            instrumentId: order.instrument ?? '',
+            side: order.side ?? 'buy',
+            type: 'limit',
+            qty: order.qty ?? 0,
+            price: order.price ?? 0,
+            filledQty: order.filledQty ?? 0,
+            createdAt: 0,
+          };
+          view = await input.trading.orderStatus(input.tradingAccount, resting);
+        } catch {
+          view = undefined;
+        }
+      }
+      if (view === undefined) {
+        let open: readonly unknown[] | undefined;
+        if (typeof input.trading.openOrders === 'function') {
+          if (!memo.has('open')) {
+            try { memo.set('open', await input.trading.openOrders(input.tradingAccount)); } catch { memo.set('open', undefined); }
+          }
+          open = memo.get('open');
+        }
+        if (open !== undefined) {
+          const openIds = new Set(open.map((row) => record(row)?.['clientOrderId']).filter((value): value is string => typeof value === 'string'));
+          await writeOrder(id, openIds.has(id) ? 'ack' : 'unknown', {
+            ...(order.qty === undefined ? {} : { qty: order.qty }),
+            ...(order.price === undefined ? {} : { price: order.price }),
+            ...(order.instrument === undefined ? {} : { instrument: order.instrument }),
+            ...(order.side === undefined ? {} : { side: order.side }),
+          });
+          continue;
+        }
+        await writeOrder(id, 'unknown');
+        continue;
+      }
+      const filledQty = view.filledQty;
+      const fee = view.feeNotional;
+      const price = filledQty > 0 && view.filledNotional > 0 ? view.filledNotional / filledQty : order.price;
+      const extra = {
+        ...(view.venueOrderId === undefined ? {} : { venueOrderId: view.venueOrderId }),
+        ...(order.qty === undefined ? {} : { qty: order.qty }),
+        ...(price === undefined ? {} : { price }),
+        ...(order.instrument === undefined ? {} : { instrument: order.instrument }),
+        ...(order.side === undefined ? {} : { side: order.side }),
+        ...(filledQty > 0 ? { filledQty } : {}),
+      };
+      const already = order.filledQty ?? 0;
+      if (filledQty > already && price !== undefined) {
+        await writeFill(id, {
+          qty: filledQty - already, price, fee: fee ?? 0,
+          ...(view.venueOrderId === undefined ? {} : { orderId: view.venueOrderId }),
+        });
+      }
+      if (view.status === 'open') await writeOrder(id, 'ack', extra);
+      else if (view.status === 'partial') await writeOrder(id, 'partial', extra);
+      else if (view.status === 'filled') await writeOrder(id, 'filled', extra);
+      else if (view.status === 'canceled') await writeOrder(id, 'canceled', extra);
+      else if (view.status === 'expired') await writeOrder(id, 'rejected', extra);
+      else if (view.status === 'rejected') await writeOrder(id, 'rejected', extra);
+      else await writeOrder(id, 'unknown');
+    }
+  }
+
+  /**
    * stop 收口：撤掉交易所侧仍 open 的单。没有 openOrders / cancel 的执行器什么都不做；
    * 单条失败写 error/raised 后继续，不能因为一张单撤不掉就把其余单留在市场上。
    */
@@ -431,6 +509,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     restore: input.restore,
     now,
     drain,
+    recover,
     ...(input.append === undefined ? {} : { append: input.append }),
     execute: (call) => call.name === 'order.cancel' ? cancel(call) : place(call),
   });
@@ -446,6 +525,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     submit: (call) => worker.submit(call),
     pumpOne: (authorize) => worker.pumpOne(authorize),
     drain: () => worker.drain?.() ?? Promise.resolve(),
+    recover: (input) => worker.recover?.(input) ?? Promise.resolve(),
     close: () => {
       if (closePromise === undefined) {
         closePromise = (async () => { await worker.close(); input.onClose?.(); })();
