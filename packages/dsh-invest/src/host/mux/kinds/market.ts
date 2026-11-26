@@ -159,6 +159,20 @@ export function marketIdentity(kind: MarketKindId, key: MarketKey, workspace: st
 }
 
 /**
+ * Hub 的 topic 帧是 `{ payload, closed? }`，mux 的线上帧只带 payload。
+ *
+ * 漏掉这一层解包时，客户端收到的是 `{ payload: … }`：有帧，但盘口没有档位、
+ * 逐笔没有价量，表现成「这个源的接口没数据」。只认信封形状，不认通道。
+ * @param frame - Hub 投来的一帧。
+ * @returns 真正的行情载荷。
+ */
+function payloadOf(frame: unknown): unknown {
+  return typeof frame === 'object' && frame !== null && 'payload' in frame
+    ? (frame as { readonly payload?: unknown }).payload
+    : frame;
+}
+
+/**
  * 造四个行情 kind 的规划器。
  * @param options - Hub 与工作区解析。
  * @returns kind → 规划器。
@@ -209,7 +223,7 @@ async function openMarket(
     ? { delivery: 'journal' as const, maxQueue: 64, overflow: 'reset' as const }
     : undefined;
   const subscription = await hub.subscribe(key.venue, request, {
-    push: (payload) => sink.push(payload),
+    push: (frame) => sink.push(payloadOf(frame)),
     status: (state) => sink.status(state),
     error: (failure) => sink.error(failure.code, failure.message),
   }, topic);
