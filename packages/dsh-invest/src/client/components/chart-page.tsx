@@ -53,6 +53,7 @@ import { reportToHost } from '../diagnostics.ts';
 import { GENERIC_TIMEFRAMES } from '../../shared/sources.ts';
 import type { ChartController, ChartStatus, WorkspaceInfo } from '../chart/controller.ts';
 import { dismissToast, showToast } from '../notifications.ts';
+import { useChangeToast } from './use-change-toast.ts';
 import { createDrawingSync, type DrawingSync } from '../chart/drawings.ts';
 import { fetchSourceAlternatives, type SourceAlternative } from '../chart/alternatives.ts';
 import { registerHostVenue } from '../chart/host-provider.ts';
@@ -467,13 +468,11 @@ export function ChartPage(props: ChartPageProps): ReactElement {
   const [workspaceInfo, setWorkspaceInfo] = useState<WorkspaceInfo>({
     id: '1', label: '1', rows: 1, cols: 1, cells: 1, sync: {},
   });
-  /** 一次性的告警文本(画线没保存、内容没恢复);比文档来源更该被看见。 */
   /**
    * 工具栏换市场最终没保存。
    *
-   * 与 `notice` 分开、也不用 `onStatus` 的 ready 清理:换市场会触发一次重载,
-   * 而那条 ready 几乎一定在提交失败之后到 —— 用一次性告警就等于让它自己消失。
-   * 只有下一次**成功**的保存才清掉它。
+   * 不用 `onStatus` 的 ready 清理:换市场会触发一次重载,而那条 ready 几乎一定在
+   * 提交失败之后到 —— 它说的是换市场本身,不是取数。只有下一次**成功**的保存才置回。
    */
   const [marketFailed, setMarketFailed] = useState(false);
   /**
@@ -488,6 +487,38 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     setLiveDown(!stream.connected);
     return off;
   }, []);
+
+  /*
+   * 降级状态是**边沿**通知:实时断/恢复、文档来源、市场变更未保存各一次。
+   * 它们以前常驻在顶部横条上;横条拆掉后不再有常驻位(见 spec §7 的已知代价)。
+   */
+  useChangeToast(liveDown, (previous, next) => {
+    // 打开页面时 mux 还在连,首帧必然是 down —— 这时报一条再报一条"已恢复"只会刷屏。
+    // 只在**已经连上过**之后的中断才说;代价是页面打开时就已断线的情形要等下一次状态变化。
+    if (previous === undefined) return undefined;
+    return next
+      ? { kind: 'error', title: t('chart.status.liveDown'), id: 'chart.live', duration: 6000 }
+      : { kind: 'success', title: t('chart.status.liveBack'), id: 'chart.live', duration: 4000 };
+  });
+  /*
+   * 文档来源用「降级 / 普通来源」做键,不用整个对象:换标的会换出一个新对象,
+   * 拿对象当值会在每次换标的重提里再弹一遍。
+   */
+  const documentKey = documentState.degraded ? 'degraded' : documentState.source;
+  useChangeToast(documentKey, (_previous, next) => {
+    if (next === 'degraded') {
+      // 降级时画线同步器根本没起,用户画的每一笔都会被丢弃 —— 这条必须说清楚。
+      return { kind: 'error', title: t('chart.notice.drawingsDisabled'), id: 'chart.drawings', duration: 8000 };
+    }
+    const note = documentNote(documentState, t);
+    return note === undefined
+      ? undefined
+      : { kind: 'info', title: note, id: 'chart.document', duration: 6000 };
+  });
+  useChangeToast(marketFailed, (_previous, next) => next
+    ? { kind: 'error', title: t('chart.notice.marketFailed'), id: 'chart.market', duration: 6000 }
+    : undefined);
+
   /** 初始化失败的**翻译后**明细;技术原因留在 `status.message` 里,不直接上屏。 */
   const [detail, setDetail] = useState<string | undefined>(undefined);
   const canvasRef = useRef<HTMLDivElement | null>(null);
@@ -1322,9 +1353,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
    *
    * 顺序:加载/不可用的引导 > 一次性告警 > 初始化明细 > 文档来源。
    */
-  const note = (detail === undefined ? undefined : t('chart.status.detail', { message: detail }))
-    ?? documentNote(documentState, t);
-  const drawingsDisabled = documentState.degraded;
+  const note = detail === undefined ? undefined : t('chart.status.detail', { message: detail });
   const stateText = status.kind === 'loading'
     ? t('chart.status.loading')
     : status.kind === 'unavailable'
@@ -1426,12 +1455,9 @@ export function ChartPage(props: ChartPageProps): ReactElement {
    * 数据源信息不再占一行：它已经体现在图表自身（Vela 的 symbol 行）。
    * 状态行只在**有话说**的时候出现（加载中/不可用/告警/引导），没有就不占高度。
    */
-  const hasStatus = liveDown
-    || stateText !== undefined
+  const hasStatus = stateText !== undefined
     || guide !== undefined
     || (note !== undefined && note !== guide)
-    || drawingsDisabled
-    || marketFailed
     || actionable;
 
   const compact = settings?.general.compact === true;
@@ -1441,9 +1467,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
 
       {hasStatus ? (
         <div className="dsh-invest-chart-status">
-          {liveDown ? (
-            <span className="dsh-invest-chart-state" data-state="live-down">{t('chart.status.liveDown')}</span>
-          ) : null}
           {stateText === undefined ? null : (
             <span className="dsh-invest-chart-state" data-state={status.kind}>{stateText}</span>
           )}
@@ -1451,12 +1474,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           {note === undefined || note === guide ? null : (
             <span className="dsh-invest-chart-guide">{note}</span>
           )}
-          {drawingsDisabled ? (
-            <span className="dsh-invest-chart-guide">{t('chart.notice.drawingsDisabled')}</span>
-          ) : null}
-          {marketFailed ? (
-            <span className="dsh-invest-chart-guide">{t('chart.notice.marketFailed')}</span>
-          ) : null}
           {actionable ? (
             <div className="dsh-invest-chart-guide-actions">
               <button

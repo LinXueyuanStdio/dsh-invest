@@ -231,7 +231,7 @@ describe('首屏顺序:框架 → 控制器 → 数据', () => {
     mountServer({ source: 'default' });
     const first = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
-    expect(first.text()).toContain(DICT_ZH['chart.document.default']);
+    expect(document.body.textContent).toContain(DICT_ZH['chart.document.default']);
     first.unmount();
     await microtasks();
   });
@@ -327,7 +327,7 @@ describe('降级启动:读不到文档时画线不落盘', () => {
 
     expect(server.commits).toHaveLength(0);
     expect(server.document.drawings).toEqual([]);
-    expect(view.text()).toContain(DICT_ZH['chart.notice.drawingsDisabled']);
+    expect(document.body.textContent).toContain(DICT_ZH['chart.notice.drawingsDisabled']);
     view.unmount();
   });
 
@@ -344,7 +344,7 @@ describe('降级启动:读不到文档时画线不落盘', () => {
 
     expect(server.commits).toHaveLength(0);
     // 同步器根本没起:告警仍是"画线暂不保存",而不是每次拖动报一条保存失败。
-    expect(view.text()).toContain(DICT_ZH['chart.notice.drawingsDisabled']);
+    expect(document.body.textContent).toContain(DICT_ZH['chart.notice.drawingsDisabled']);
     view.unmount();
   });
 
@@ -353,7 +353,7 @@ describe('降级启动:读不到文档时画线不落盘', () => {
     const server = mountServer({ source: 'default' });
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
-    expect(view.text()).not.toContain(DICT_ZH['chart.notice.drawingsDisabled']);
+    expect(document.body.textContent).not.toContain(DICT_ZH['chart.notice.drawingsDisabled']);
 
     const drawings = [{ id: 'd1', type: 'trendline', points: [{ time: 1, price: 2 }] }];
     controller().emitDrawings(drawings);
@@ -395,8 +395,7 @@ describe('失败面:不留在永恒的转圈', () => {
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 30); }); });
 
-    expect(view.text()).toContain(DICT_ZH['chart.document.degraded']);
-    expect(view.text()).toContain(DICT_ZH['chart.notice.drawingsDisabled']);
+    expect(document.body.textContent).toContain(DICT_ZH['chart.notice.drawingsDisabled']);
     // 降级不是错误页:控制器仍然造出来,图还能用。
     expect(fake.created).toHaveLength(1);
     view.unmount();
@@ -764,7 +763,7 @@ describe('顶栏换市场要落盘', () => {
     const server = mountServer({ failReadsAfter: 0 });
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
-    expect(view.text()).toContain(DICT_ZH['chart.document.degraded']);
+    expect(document.body.textContent).toContain(DICT_ZH['chart.notice.drawingsDisabled']);
 
     // 重试会触发 `setMarket({data: []})` 的合成事件;页面当前市场就是默认文档,
     // 所以它必须被忽略,而不是提交成新版本。
@@ -857,15 +856,11 @@ describe('顶栏换市场要落盘', () => {
 
     expect(server.posts).toBe(2);
     expect(server.commits).toHaveLength(0);
-    expect(view.query('.dsh-invest-chart-guide')?.textContent).toContain(
-      DICT_ZH['chart.notice.marketFailed'],
-    );
+    expect(document.body.textContent).toContain(DICT_ZH['chart.notice.marketFailed']);
     // 换市场会触发一次重载,而 ready 几乎一定在提交失败之后到:这条告警不能被
     // 一次成功装载清掉,否则"没保存"又变回静默。
     await flush(() => { controller().emitStatus({ kind: 'ready', bars: 2 }); });
-    expect(view.query('.dsh-invest-chart-guide')?.textContent).toContain(
-      DICT_ZH['chart.notice.marketFailed'],
-    );
+    expect(document.body.textContent).toContain(DICT_ZH['chart.notice.marketFailed']);
     view.unmount();
     await microtasks();
   });
@@ -895,12 +890,11 @@ describe('告警的生命周期', () => {
   });
 
   it('窄屏也会换行显示告警(CSS 不再隐藏它)', async () => {
-    // 行为判据在 styles.spec.ts;这里只钉住"页面确实把这行文字放在 DOM 里"。
+    // 文档来源现在是一条通知;这里钉住"那句话确实出现在 DOM 里"。
     mountServer({ source: 'default' });
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
-    const note = view.query('.dsh-invest-chart-guide');
-    expect(note?.textContent).toBe(DICT_ZH['chart.document.default']);
+    expect(document.body.textContent).toContain(DICT_ZH['chart.document.default']);
     view.unmount();
     await microtasks();
   });

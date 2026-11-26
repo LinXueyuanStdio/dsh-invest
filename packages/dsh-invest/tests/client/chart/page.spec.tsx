@@ -416,13 +416,14 @@ describe('首帧:框架先出来', () => {
 });
 
 describe('文档来源与降级', () => {
-  it('读失败 → 用默认文档,状态行说"默认"(是降级,不是错误页)', async () => {
+  it('读失败 → 用默认文档,通知说"画线暂不保存"(是降级,不是错误页)', async () => {
     mountTestShell([failed()]);
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
-    expect(view.text()).toContain(DICT_ZH['chart.document.degraded']);
-    expect(view.text()).toContain('默认');
+    // 降级只发一条:它已经说明文档没读到、画线不保存,不再额外发"文档来源"。
+    expect(document.body.textContent).toContain(DICT_ZH['chart.notice.drawingsDisabled']);
+    expect(document.body.textContent).not.toContain(DICT_ZH['chart.document.degraded']);
     // 仍然有画布:文档坏了不该把整页压成空白。
     expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
     expect(controller().options['symbol']).toBe(DEFAULT_CHART_DOCUMENT.symbol);
@@ -435,8 +436,8 @@ describe('文档来源与降级', () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT, 'default')]);
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
-    expect(view.text()).toContain(DICT_ZH['chart.document.default']);
-    expect(view.text()).not.toContain(DICT_ZH['chart.document.degraded']);
+    expect(document.body.textContent).toContain(DICT_ZH['chart.document.default']);
+    expect(document.body.textContent).not.toContain(DICT_ZH['chart.document.degraded']);
     view.unmount();
   });
 
@@ -444,7 +445,7 @@ describe('文档来源与降级', () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT, 'backup')]);
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
-    expect(view.text()).toContain(DICT_ZH['chart.document.backup']);
+    expect(document.body.textContent).toContain(DICT_ZH['chart.document.backup']);
     view.unmount();
   });
 
@@ -464,7 +465,7 @@ describe('文档来源与降级', () => {
     await settle();
 
     // 文档仍是默认来源（状态行会说明），但交给 Vela 的标的换成了源声明的那个。
-    expect(view.text()).toContain(DICT_ZH['chart.document.default']);
+    expect(document.body.textContent).toContain(DICT_ZH['chart.document.default']);
     expect(controller().options['symbol']).toBe('TENCENT:600519');
     view.unmount();
   });
@@ -530,9 +531,9 @@ describe('文档来源与降级', () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT, 'file')]);
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
-    expect(view.text()).not.toContain(DICT_ZH['chart.document.default']);
-    expect(view.text()).not.toContain(DICT_ZH['chart.document.backup']);
-    expect(view.text()).not.toContain(DICT_ZH['chart.document.degraded']);
+    expect(document.body.textContent).not.toContain(DICT_ZH['chart.document.default']);
+    expect(document.body.textContent).not.toContain(DICT_ZH['chart.document.backup']);
+    expect(document.body.textContent).not.toContain(DICT_ZH['chart.document.degraded']);
     view.unmount();
   });
 });
@@ -1576,14 +1577,15 @@ describe('失败通知', () => {
 
     currentVelaExtensionsBridge()!.saveReplayInterval(500);
     await settle();
-    const items = [...document.querySelectorAll('[data-slot="toast-item"]')];
-    expect(items).toHaveLength(1);
-    expect(items[0]!.textContent).toContain(interpolate(DICT_ZH['chart.notice.saveFailed'], { message: '磁盘满' }));
+    const saves = (): Element[] => [...document.querySelectorAll('[data-slot="toast-item"]')]
+      .filter((one) => one.textContent?.includes('画线未能保存') === true);
+    expect(saves()).toHaveLength(1);
+    expect(saves()[0]!.textContent).toContain(interpolate(DICT_ZH['chart.notice.saveFailed'], { message: '磁盘满' }));
 
     // 同一个失败再来一次:原地更新,不叠第二张。
     currentVelaExtensionsBridge()!.saveReplayInterval(2000);
     await settle();
-    expect(document.querySelectorAll('[data-slot="toast-item"]')).toHaveLength(1);
+    expect(saves()).toHaveLength(1);
     view.unmount();
   });
 });

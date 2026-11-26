@@ -100,6 +100,7 @@ export const DICT_EN = {
   'chart.alt.source': '{source} ({ticker})',
   'chart.status.loading': 'Loading',
   'chart.status.liveDown': 'Live unavailable',
+  'chart.status.liveBack': 'Live again',
   'chart.status.ready': 'Ready',
   'chart.status.unavailable': 'Data source unavailable',
   'chart.status.unresolved': 'Symbol not resolvable',
