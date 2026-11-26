@@ -54,6 +54,8 @@ export interface ExecutorApiOptions {
   readonly live?: boolean;
   /** live 模式的轮询间隔。 */
   readonly pollMs?: number;
+  /** 执行器 id → 自带的市场身份；视图投影时现取，不落盘。 */
+  readonly executorMarketTypeOf?: (executorId: string) => string | undefined;
 }
 
 const DEFAULT_POLL_MS = 500;
@@ -191,6 +193,7 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
         actions,
         now: now(),
         turns: turnsOf(replay.events),
+        ...(options.executorMarketTypeOf === undefined ? {} : { executorMarketTypeOf: options.executorMarketTypeOf }),
       });
       replay.viewActionsKey = actionsKey;
     }

@@ -44,7 +44,8 @@ function exchangeOf(pluginId: string): string {
  * `inverse-*`（币本位）故意不进来：ccxt 的委托量是「张」，而通用票据的永续默认
  * 单位是「币」—— 宁可用不带单位的表单，也不要在票面上写错单位。
  */
-function ticketKindOf(market: string): TicketKind | undefined {
+function ticketKindOf(market: string | undefined): TicketKind | undefined {
+  if (market === undefined) return undefined;
   if (market === 'spot') return 'spot';
   if (market === 'prediction') return 'prediction';
   if (market === 'perp' || /^linear-[a-z0-9]+$/i.test(market)) return 'perp';
@@ -52,7 +53,8 @@ function ticketKindOf(market: string): TicketKind | undefined {
 }
 
 /** 市场键 → 账户条上的名字（`linear-usdt` → `USDT 永续`）。 */
-function marketLabelOf(market: string): string {
+function marketLabelOf(market: string | undefined): string {
+  if (market === undefined) return '';
   if (market === 'spot') return '现货';
   if (market === 'prediction') return '预测';
   if (market === 'fx') return '外汇';
@@ -60,20 +62,20 @@ function marketLabelOf(market: string): string {
   return perp === null ? market : `${(perp[1] ?? '').toUpperCase()} 永续`;
 }
 
-function CcxtHeader({ props, market }: { props: TicketUiProps; market: string }): ReactElement {
+function CcxtHeader({ props, market }: { props: TicketUiProps; market: string | undefined }): ReactElement {
   const exchange = exchangeOf(props.executor.pluginId);
   return (
     <div style={row}>
       <span style={{ width: 18, height: 18, display: 'grid', placeItems: 'center', borderRadius: 5, background: 'color-mix(in srgb, #5b9dff 15%, transparent)', color: '#2f6fce', fontSize: 9, fontWeight: 700 }} aria-hidden="true">C</span>
       <strong style={strong}>{exchange}</strong>
-      <span style={sub}>{marketLabelOf(market)} · {props.executor.mode === 'live' ? '实盘' : '模拟'}</span>
+      <span style={sub}>{[marketLabelOf(market), props.executor.mode === 'live' ? '实盘' : '模拟'].filter((part) => part !== '').join(' · ')}</span>
       <span style={{ ...sub, marginLeft: 'auto' }}>{props.account.equity === null ? '尚未读到权益' : `${props.account.equity} ${props.account.currency ?? ''}`}</span>
     </div>
   );
 }
 
 /** 通用票据支持的市场（spot / 各档永续 / prediction）走它：盘口、TP/SL、reduceOnly 都齐全。 */
-function CcxtModelTicket({ market, kind, ...props }: TicketUiProps & { readonly market: string; readonly kind: TicketKind }): ReactElement {
+function CcxtModelTicket({ market, kind, ...props }: TicketUiProps & { readonly market: string | undefined; readonly kind: TicketKind }): ReactElement {
   /*
    * kind 只决定票据的品种表（`perp`/`spot`/`prediction`），盘口要的是市场键：
    * `linear-usdt` 才带得住合约条款，而 kind 归成 `perp` 后就没有 settle 了。
@@ -95,12 +97,12 @@ function CcxtModelTicket({ market, kind, ...props }: TicketUiProps & { readonly 
   });
   const load = props.loadBook;
   const subscribe = props.subscribeBook;
-  const loadBook = load === undefined
+  const loadBook = load === undefined || market === undefined
     ? undefined
     : (venue: string, instrument: string): Promise<readonly OrderBookLevel[]> => load(venue, instrument, market);
-  const subscribeBook = subscribe === undefined
+  const subscribeBook = subscribe === undefined || market === undefined
     ? undefined
-    : (venue: string, instrument: string, _kind: string, onLevels: (levels: readonly OrderBookLevel[]) => void): (() => void) => subscribe(venue, instrument, market, onLevels);
+    : (venue: string, instrument: string, _market: string, onLevels: (levels: readonly OrderBookLevel[]) => void): (() => void) => subscribe(venue, instrument, market, onLevels);
   return (
     <div data-ticket data-executor-ui="ccxt" data-executor-ui-slot="ticket" style={{ display: 'grid', gap: 6 }}>
       <CcxtHeader props={props} market={market} />
@@ -121,7 +123,7 @@ function CcxtModelTicket({ market, kind, ...props }: TicketUiProps & { readonly 
 }
 
 /** 通用票据没有品种表的市场（fx 等）按 action 的 capabilities 画最小表单，盘口照给。 */
-function CcxtLooseTicket({ market, ...props }: TicketUiProps & { readonly market: string }): ReactElement {
+function CcxtLooseTicket({ market, ...props }: TicketUiProps & { readonly market: string | undefined }): ReactElement {
   const first = props.instruments[0]?.symbol ?? '';
   const [instrument, setInstrument] = useState(props.seed?.instrument ?? first);
   const [side, setSide] = useState<'buy' | 'sell'>(props.seed?.side ?? 'buy');
@@ -184,10 +186,9 @@ function CcxtLooseTicket({ market, ...props }: TicketUiProps & { readonly market
 function CcxtTicket(props: TicketUiProps): ReactElement {
   /*
    * 市场身份取执行器自带的 `marketType`（`spot` / `linear-usdt` / `prediction`…），
-   * 不从 id 里拆。老会话没有这个字段时退回 `kind` —— ccxt 的 kind 本来就是市场键。
-   * 按市场分派：`perp`/`spot` 之外的 kind 名会让永续掉进最小表单。
+   * 不从 id 里拆。缺席（执行器已不在注册表）时按「市场未知」画最小表单。
    */
-  const market = props.executor.marketType ?? props.executor.kind;
+  const market = props.executor.marketType;
   const kind = ticketKindOf(market);
   return kind === undefined
     ? <CcxtLooseTicket {...props} market={market} />

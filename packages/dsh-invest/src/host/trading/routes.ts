@@ -509,8 +509,7 @@ export async function handleTradingRoute(
         const parts = executor.id.split(':');
         return {
           venue: executor.venue ?? (parts.length >= 2 ? parts[1] : undefined),
-          // 带后缀的 id（`paper:tencent:stock:1d`）不推导 —— 否则会得到 `stock:1d`。
-          marketType: executor.marketType ?? (parts.length === 3 ? parts[2] : undefined),
+          marketType: executor.marketType,
           mode: executor.mode ?? modeOfExecutorId(executor.id),
         };
       };

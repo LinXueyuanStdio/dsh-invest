@@ -20,12 +20,12 @@ vi.mock('dsh-invest-executor-ticket', async (importOriginal) => {
   };
 });
 
-function ticketProps(kind = 'spot', pluginId = 'ccxt.binance', marketType?: string): TicketUiProps {
+function ticketProps(kind = 'spot', pluginId = 'ccxt.binance', marketType: string | null = kind): TicketUiProps {
   const executorId = `paper:${pluginId}:${kind}`;
   return {
     executor: {
       executorId, pluginId, kind, mode: 'paper', accountId: 'a1', venue: pluginId, health: 'ok',
-      ...(marketType === undefined ? {} : { marketType }),
+      ...(marketType === null ? {} : { marketType }),
     },
     account: { accountId: 'a1', executorId, label: 'paper', mode: 'paper', venue: pluginId, equity: '10000', currency: 'USDT' },
     action: {
@@ -69,7 +69,7 @@ it('takes the order-book market from executor.marketType, even if kind is normal
   }
 });
 
-it('falls back to kind for sessions created before marketType existed', async () => {
+it('subscribes with the marketType alone', async () => {
   let cleanup: (() => void) | undefined;
   registerCcxtExecutorUi({ effect: (fn) => { cleanup = fn(); } });
   try {

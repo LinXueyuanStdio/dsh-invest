@@ -36,9 +36,9 @@ export interface ExecutorView {
   readonly venue: string;
   readonly health: 'ok' | 'degraded';
   /**
-   * 执行器交易的规范市场身份（`spot` / `usdm` / `linear-usdt` / `stock` / `prediction`…）。
+   * 执行器自带的市场身份（`TradingExecutor.marketType`：`spot` / `usdm` / `linear-usdt`…）。
    *
-   * 出生时从执行器注册表抄来，票据/盘口按它选市场；老会话缺这个字段，消费方退回 `kind`。
+   * 读视图时从注册表注入，单一真源；执行器已不在注册表时缺席，票据因此不订盘口。
    */
   readonly marketType?: string;
 }
@@ -429,7 +429,11 @@ function accountRefOf(
     entry.executorId === target.executorId && entry.accountId === target.accountId);
 }
 
-function accountOf(entry: ComposedAccount): ExecutorView {
+function accountOf(
+  entry: ComposedAccount,
+  marketTypeOf: ((executorId: string) => string | undefined) | undefined,
+): ExecutorView {
+  const marketType = marketTypeOf?.(entry.executorId);
   return {
     executorId: entry.executorId,
     pluginId: entry.pluginId,
@@ -438,7 +442,7 @@ function accountOf(entry: ComposedAccount): ExecutorView {
     accountId: entry.accountId,
     venue: entry.venue,
     health: 'ok',
-    ...(entry.marketType === undefined ? {} : { marketType: entry.marketType }),
+    ...(marketType === undefined ? {} : { marketType }),
   };
 }
 
@@ -644,6 +648,8 @@ export interface ExecutorSessionViewInput {
   readonly now: number;
   readonly labels?: Readonly<Record<string, string>>;
   readonly executorHealth?: Readonly<Record<string, 'ok' | 'degraded'>>;
+  /** 执行器 id → 它自带的市场身份；视图不落盘，每次投影现取。 */
+  readonly executorMarketTypeOf?: (executorId: string) => string | undefined;
   readonly activity?: readonly ActivityEventView[];
   readonly turns?: readonly ExecutorTurnView[];
   readonly history?: ExecutorHistoryWindow;
@@ -658,7 +664,7 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
     ? header.accounts.find((entry) => entry.executorId === target.executorId && entry.accountId === target.accountId)?.mode ?? 'paper'
     : 'paper';
 
-  const executors = header.accounts.map(accountOf);
+  const executors = header.accounts.map((entry) => accountOf(entry, input.executorMarketTypeOf));
   const accounts: AccountView[] = header.accounts.map((entry) => {
     const balance = book.balances[entry.accountId];
     return {

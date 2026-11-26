@@ -9,7 +9,7 @@ import type { DepthSnapshot } from '../shared/detail.ts';
 import { marketOfKey } from '../shared/invest/identity.ts';
 import type { BookQuery } from './stream-types.ts';
 import type { MarketStream } from './chart/market-stream.ts';
-import { marketIdentityOfTicker, type VenueMarketIdentity } from './chart/venue-market.ts';
+import { marketIdentityOfTicker } from './chart/venue-market.ts';
 
 /** 盘口首帧的等待上限：页面 socket 握手 + 宿主建上游都要时间。 */
 const BOOK_FIRST_TIMEOUT_MS = 10_000;
@@ -23,33 +23,19 @@ const BOOK_FIRST_TIMEOUT_MS = 10_000;
  * 「venue=ANTUSDT、symbol=USDT」并订阅一个不存在的标的 —— 首帧永远不来，
  * 盘口停在空态，而同一个标的的 K 线/报价是通的。
  *
- * 市场身份按两级取：ticker 自带的市场键前缀（`linear-usdt:` / `inverse-btc:`）优先，
- * 其次执行器自带的 `marketType`。**不能缺这一级**：长桥的 stream 只声明 `stock`、
- * Polymarket 只声明 `prediction`，而客户端缺省是 `spot` —— ticker 没有市场键时，
- * 订阅在宿主能力检查那一行就被判 `not-covered`，盘口永远空着。
+ * 市场身份取 ticker 自带的市场键前缀（`linear-usdt:` / `inverse-btc:`）或执行器自带的
+ * `marketType`。**不能缺这一级**：长桥的 stream 只声明 `stock`、Polymarket 只声明
+ * `prediction`，而客户端缺省是 `spot` —— ticker 没有市场键时，订阅在宿主能力检查
+ * 那一行就被判 `not-covered`，盘口永远空着。
  */
-export function bookQueryOf(venue: string, instrument: string, market?: string): BookQuery {
-  const identity = marketIdentityOfTicker(instrument) ?? marketIdentityOfHint(market);
+export function bookQueryOf(venue: string, instrument: string, market: string): BookQuery {
+  const identity = marketIdentityOfTicker(instrument) ?? marketOfKey(market.trim().toLowerCase());
   return {
     venue,
     ticker: instrument,
     ...(identity === undefined ? {} : { family: identity.family }),
     ...(identity?.contract === undefined ? {} : { contract: identity.contract }),
   };
-}
-
-/**
- * 市场身份提示 → `family` / `contract`。
- *
- * 正常路径给的是 `ExecutorView.marketType`（`spot` / `linear-usdt` / `stock`…），
- * 老会话没有这个字段时票据退回 `model.kind`；`hk` / `ashare` 是品种叫法，行情面
- * 统一叫 `stock`。`perp` 这类只说了家族、没说合约条款的，这里**不猜合约**：留给
- * provider 从 ticker 的结算段推导。
- */
-function marketIdentityOfHint(hint: string | undefined): VenueMarketIdentity | undefined {
-  const value = (hint ?? '').trim().toLowerCase();
-  if (value === '') return undefined;
-  return marketOfKey(value === 'hk' || value === 'ashare' ? 'stock' : value);
 }
 
 /** DepthSnapshot 的档位 → ticket 的 OrderBookLevel；首屏与推送共用。 */

@@ -51,13 +51,6 @@ test('parses agents/accounts/policies', () => {
   expect(parsed.generation).toBe(1);
 });
 
-test('carries the executor market identity on the account', () => {
-  const parsed = parseExecutorSessionHeader(header({ accounts: [account({ marketType: 'linear-usdt' })] }));
-  expect(parsed.accounts[0]?.marketType).toBe('linear-usdt');
-  expect(parseExecutorSessionHeader(header()).accounts[0]?.marketType).toBeUndefined();
-  expect(codeOf(header({ accounts: [account({ marketType: '' })] }))).toBe('invalid-header');
-});
-
 test('accepts manual restore and a full strategy ref', () => {
   const parsed = parseExecutorSessionHeader(header({
     restore: 'manual',

@@ -65,7 +65,7 @@ it('reads as loading, not as an empty book, while the first frame is on its way'
 it('does not paint the empty book before the loader answers, even when the caller passes []', () => {
   const model = createTicketModel(actionView({ kind: 'perp', capabilities: { instruments: [{ symbol: 'WAITUSDT' }] } }));
   const draft = createTicketDraft(model);
-  const view = mount(<Ticket model={model} draft={draft} book={[]} loadBook={() => new Promise(() => {})} onChange={() => {}} onSubmit={() => {}} />);
+  const view = mount(<Ticket model={model} draft={draft} market="linear-usdt" book={[]} loadBook={() => new Promise(() => {})} onChange={() => {}} onSubmit={() => {}} />);
   expect(view.query('[data-ticket-book]')?.textContent).toContain('正在读取盘口');
   expect(view.query('[data-ob-empty]')).toBeNull();
   expect(view.query('[data-ticket]')?.getAttribute('data-book')).toBe('loading');
@@ -76,14 +76,14 @@ it('keeps the last book across remounts so it never flashes empty during the ref
   const model = createTicketModel(actionView({ kind: 'perp', capabilities: { instruments: [{ symbol: 'CACHEUSDT' }] } }));
   const draft = createTicketDraft(model);
   const loadBook = vi.fn(async () => tenLevels());
-  const first = mount(<Ticket model={model} draft={draft} loadBook={loadBook} onChange={() => {}} onSubmit={() => {}} />);
+  const first = mount(<Ticket model={model} draft={draft} market="linear-usdt" loadBook={loadBook} onChange={() => {}} onSubmit={() => {}} />);
   await act(async () => { await Promise.resolve(); });
   expect(first.query('[data-ticket-book]')).not.toBeNull();
   expect(loadBook).toHaveBeenCalledTimes(1);
   first.unmount();
 
   // 重挂时 loader 还没有结果;缓存里的盘口应立即渲染,而不是先空白再出现。
-  const second = mount(<Ticket model={model} draft={draft} loadBook={() => new Promise(() => {})} onChange={() => {}} onSubmit={() => {}} />);
+  const second = mount(<Ticket model={model} draft={draft} market="linear-usdt" loadBook={() => new Promise(() => {})} onChange={() => {}} onSubmit={() => {}} />);
   expect(second.query('[data-ticket-book]')).not.toBeNull();
   second.unmount();
 });
@@ -93,10 +93,10 @@ it('does not refetch when only the loader identity changes', async () => {
   const draft = createTicketDraft(model);
   const first = vi.fn(async () => tenLevels());
   const second = vi.fn(async () => tenLevels());
-  const view = mount(<Ticket model={model} draft={draft} loadBook={first} onChange={() => {}} onSubmit={() => {}} />);
+  const view = mount(<Ticket model={model} draft={draft} market="linear-usdt" loadBook={first} onChange={() => {}} onSubmit={() => {}} />);
   await act(async () => { await Promise.resolve(); });
   expect(first).toHaveBeenCalledTimes(1);
-  view.rerender(<Ticket model={model} draft={draft} loadBook={second} onChange={() => {}} onSubmit={() => {}} />);
+  view.rerender(<Ticket model={model} draft={draft} market="linear-usdt" loadBook={second} onChange={() => {}} onSubmit={() => {}} />);
   await act(async () => { await Promise.resolve(); });
   expect(second).not.toHaveBeenCalled();
   expect(view.query('[data-ticket-book]')).not.toBeNull();
@@ -137,9 +137,9 @@ it('applies streamed depth updates without a reload and unsubscribes', async () 
     push = onLevels;
     return off;
   });
-  const view = mount(<Ticket model={model} draft={draft} subscribeBook={subscribeBook} onChange={() => {}} onSubmit={() => {}} />);
+  const view = mount(<Ticket model={model} draft={draft} market="linear-usdt" subscribeBook={subscribeBook} onChange={() => {}} onSubmit={() => {}} />);
   await act(async () => { await Promise.resolve(); });
-  expect(subscribeBook).toHaveBeenCalledWith('binance', 'STREAMUSDT', 'perp', expect.any(Function));
+  expect(subscribeBook).toHaveBeenCalledWith('binance', 'STREAMUSDT', 'linear-usdt', expect.any(Function));
   act(() => push!(tenLevels()));
   expect(view.query('[data-ticket-book]')?.textContent).toContain('68,425.0');
   view.unmount();
@@ -186,7 +186,7 @@ it('does not let a late HTTP first paint overwrite a live snapshot', async () =>
     push = onLevels;
     return () => {};
   });
-  const view = mount(<Ticket model={model} draft={draft} loadBook={loadBook} subscribeBook={subscribeBook} onChange={() => {}} onSubmit={() => {}} />);
+  const view = mount(<Ticket model={model} draft={draft} market="linear-usdt" loadBook={loadBook} subscribeBook={subscribeBook} onChange={() => {}} onSubmit={() => {}} />);
   await act(async () => { await Promise.resolve(); });
   act(() => push!(tenLevels()));
   await act(async () => {

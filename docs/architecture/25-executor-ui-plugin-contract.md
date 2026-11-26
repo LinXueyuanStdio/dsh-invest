@@ -74,7 +74,7 @@ interface TicketUiProps {
   book?: OrderBookLevel[];
   // `market` 是 `executor.marketType`（spot / linear-usdt / stock / prediction…）：
   // 盘口的市场身份不完全由 ticker 决定（长桥只认 stock、Polymarket 只认 prediction），
-  // 缺了它宿主判 not-covered。老会话没有这个字段时退回票据的品种。
+  // 缺了它宿主判 not-covered；它缺席（执行器已不在注册表）时票据不订盘口。
   loadBook?: (venue, instrument, market) => Promise<OrderBookLevel[]>;
   subscribeBook?: (venue, instrument, market, onLevels) => () => void;
   disabled?: boolean;

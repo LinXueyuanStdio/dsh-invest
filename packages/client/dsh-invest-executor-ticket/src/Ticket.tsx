@@ -145,14 +145,14 @@ export function Ticket(props: TicketProps): ReactElement {
   const liveBook = useRef(false);
   const hasLoader = props.loadBook !== undefined;
   const hasSubscriber = props.subscribeBook !== undefined;
-  /** 盘口查的市场身份：结构化字段优先，老会话退回品种。 */
-  const bookMarket = props.market ?? model.kind;
+  /** 没有市场身份（执行器已不在注册表）就不订盘口：不拿品种名去猜市场。 */
+  const bookMarket = props.market === undefined || props.market === '' ? undefined : props.market;
   useEffect(() => { loadBookRef.current = props.loadBook; }, [props.loadBook]);
   useEffect(() => { subscribeBookRef.current = props.subscribeBook; }, [props.subscribeBook]);
   useEffect(() => {
     const loader = loadBookRef.current;
     liveBook.current = false;
-    if (loader === undefined || draft.instrument === '') { setLoadedBook(undefined); return; }
+    if (loader === undefined || bookMarket === undefined || draft.instrument === '') { setLoadedBook(undefined); return; }
     let alive = true;
     void loader(model.pluginId, draft.instrument, bookMarket)
       .then((levels) => {
@@ -170,7 +170,7 @@ export function Ticket(props: TicketProps): ReactElement {
    */
   useEffect(() => {
     const subscribe = subscribeBookRef.current;
-    if (subscribe === undefined || draft.instrument === '') return undefined;
+    if (subscribe === undefined || bookMarket === undefined || draft.instrument === '') return undefined;
     let alive = true;
     const off = subscribe(model.pluginId, draft.instrument, bookMarket, (levels) => {
       if (!alive) return;
@@ -190,7 +190,7 @@ export function Ticket(props: TicketProps): ReactElement {
    */
   const suppliedBook = props.book !== undefined && props.book.length > 0 ? props.book : undefined;
   const book = (loadedBook?.key === bookKey ? loadedBook.levels : undefined) ?? BOOK_CACHE.get(bookKey) ?? suppliedBook;
-  const waitingForBook = book === undefined && draft.instrument !== '' && (hasLoader || hasSubscriber);
+  const waitingForBook = book === undefined && bookMarket !== undefined && draft.instrument !== '' && (hasLoader || hasSubscriber);
   const input: TicketInput = {
     instrument: draft.instrument,
     side: draft.side,

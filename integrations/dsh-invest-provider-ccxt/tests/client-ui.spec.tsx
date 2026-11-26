@@ -18,10 +18,13 @@ it('registers one prefix contribution for every ccxt venue', () => {
   expect(resolveExecutorUi('ccxt.binance', 'spot').Ticket).toBeUndefined();
 });
 
-function ticketProps(kind: string, pluginId = 'ccxt.binance'): TicketUiProps {
+function ticketProps(kind: string, pluginId = 'ccxt.binance', marketType: string | null = kind): TicketUiProps {
   const executorId = `paper:${pluginId}:${kind}`;
   return {
-    executor: { executorId, pluginId, kind, mode: 'paper', accountId: 'a1', venue: pluginId, health: 'ok' },
+    executor: {
+      executorId, pluginId, kind, mode: 'paper', accountId: 'a1', venue: pluginId, health: 'ok',
+      ...(marketType === null ? {} : { marketType }),
+    },
     account: { accountId: 'a1', executorId, label: 'paper', mode: 'paper', venue: pluginId, equity: '10000', currency: 'USDT' },
     action: {
       actionId: 'a1', name: 'order.place', actor: 'human', admission: 'next-step',
@@ -52,6 +55,11 @@ it('dispatches on the market key, not on executor.kind', () => {
       expect(html).toContain('data-executor-ui="ccxt"');
       expect(html).not.toContain('data-ticket-submit');
     }
+    // 执行器已不在注册表 → 视图没有 marketType → 按「市场未知」画最小表单。
+    const Unknown = resolveExecutorUi('ccxt.binance', 'linear-usdt').Ticket!;
+    const unknown = renderToStaticMarkup(<Unknown {...ticketProps('linear-usdt', 'ccxt.binance', null)} />);
+    expect(unknown).toContain('data-executor-ui="ccxt"');
+    expect(unknown).not.toContain('data-ticket-submit');
   } finally {
     cleanup?.();
   }
