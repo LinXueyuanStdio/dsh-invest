@@ -22,12 +22,13 @@ How it fails: every malformed payload throws `ProjectionError`, and `message` st
 
 | Direction | Package | Notes |
 |---|---|---|
-| Upstream | `dsh-invest-executor-session-format` | The only `dependencies` entry, and every import is `import type`: `ExecutorEvent`, `ActionTarget`, `ClockSchedule`, `ClockTickCause` |
+| Upstream | `dsh-invest-executor-session-format` | Event-schema types: `ExecutorEvent`, `ExecutorEventV2`, `ActionTarget`, `ClockSchedule`, `ClockTickCause`, all `import type` |
+| Upstream | `dsh-invest-executor-session` | The single value import: the v2 state machine `reduceExecutorSessionStateV2` (the v2 snapshot's `state`) |
 | Downstream | `dsh-invest-executor` | `InboxItem as ProjectedInboxItem`, in `src/contract.ts`, `compose.ts`, `executor-inbox.ts`, `registry.ts` |
 | Downstream | `dsh-invest-executor-api` | `projectExecutorSession` (`api.ts`) and `ExecutorSessionSnapshot` (`snapshot-map.ts`) |
 | Downstream | `dsh-invest` (core plugin) | `src/host/trading/executor-session-compose.ts` uses `projectExecutorSession`; `executor-adapter.ts` uses `ProjectedInboxItem` |
 
-There is no runtime dependency: every import from `session-format` is a type and disappears after compilation. The reverse direction does not exist — this package imports neither core, api, client nor any host module.
+There is exactly one runtime import: `reduceExecutorSessionStateV2` from `dsh-invest-executor-session`; every import from `session-format` is a type and disappears after compilation. The reverse direction does not exist — this package imports neither core, api, client nor any host module.
 
 ## Public surface
 
@@ -111,6 +112,24 @@ export const accountKey: (executorId: string, accountId: string, m: 'paper' | 'l
 
 `snapshot.inbox` is the flat list (this is what the api reads); use `projectInbox` only when the per-owner grouping is needed. `buildPortfolio` and `accountKey` are both exported on their own: `accountKey` is exactly the key builder `buildPortfolio` uses to group accounts and orders.
 
+### v2 projection
+
+v2 logs use a separate entry point and do not reuse the v1 folds above:
+
+```ts
+export function projectExecutorSessionV2(
+  events: readonly ExecutorEventV2[],
+): ExecutorSessionSnapshotV2;
+```
+
+`ExecutorSessionSnapshotV2` is `{ asOfSeq, state, title?, agents, subscriptions, approvals, reconcile, orders, fills, book?, injects }`; the unit types live in `src/v2/types.ts`. `state` is folded by `reduceExecutorSessionStateV2` from `dsh-invest-executor-session` (invalid transitions still throw `SessionLifecycleError`) — the only runtime value import in this package. Do not copy the state machine into `src/v2/` to get back to "zero dependencies".
+
+The per-unit rules live at the top of `src/v2/snapshot.ts` and in AGENTS. The ones most easily broken by a reader-side change:
+
+- a pending subscribe row is rolled back entirely on `action/rejected` or a `rejected|unknown` result; open rows are untouched, and `agent-closed` / a terminal session close rows so a late accepted result cannot revive them;
+- `order/unknown` is a lock; only `order/adopted` may change it, and every other order event is ignored wholesale;
+- `orders` / `fills` are built from `Map`s via `Object.fromEntries`, so `__proto__` is just an ordinary own key.
+
 ## Usage
 
 This is trimmed from the case in `tests/snapshot.spec.ts` (down to two events). The input is plain event objects and the output is directly readable:
@@ -162,6 +181,7 @@ byExecutor['paper:binance:usdm']; // that executor's items; compose targets are 
 - **Clock reads `clock/*` only**: `clock/started` resets the tick fields and counts; `clock/tick` applies only when `at > lastTickAt` (duplicate or late ticks are ignored); `clock/coalesced` changes only `coalescedCount`; `clock/stopped` is terminal, and every later clock event (including `clock/started`) is ignored. `nextAt` starts from `clock/started`; each `clock/tick` then advances it to `at + everyMs` for an `every` schedule (matching the live clock's `nextAfter(max(at, due))`), while cron / rrule still use the `clock/started` value; `barCount` is a number carried by the tick — no bar is materialised and `market/*` is never read.
 - **Portfolio is display-only**: `totals` accumulates per currency and never sums across currencies; `currency` is the first slice's currency, `equity = totals[currency] ?? 0`, and `mixedCurrency` means more than one currency appeared. `openOrders` counts non-terminal statuses and `pendingApprovals` counts `status: 'pending'`. With no accounts the portfolio is empty with `asOfSeq: 0`.
 - **The error code is a contract**: `ProjectionError.code` is only ever `duplicate` or `unknown`, and `message` starts with it.
+- **v2 `state` comes from the state machine only**: `projectExecutorSessionV2` never assembles it; pending subscribe rows are rolled back on failure, `order/unknown` is unlocked only by `order/adopted`, and `orders` / `fills` keys (including `__proto__`) are ordinary own properties.
 
 ## Known limitations and deferred work
 

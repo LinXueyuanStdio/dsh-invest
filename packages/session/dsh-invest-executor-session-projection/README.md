@@ -22,12 +22,13 @@
 
 | 方向 | 包 | 说明 |
 |---|---|---|
-| 上游 | `dsh-invest-executor-session-format` | 唯一的 `dependencies`，且全部是 `import type`：`ExecutorEvent`、`ActionTarget`、`ClockSchedule`、`ClockTickCause` |
+| 上游 | `dsh-invest-executor-session-format` | 事件 schema 的类型：`ExecutorEvent`、`ExecutorEventV2`、`ActionTarget`、`ClockSchedule`、`ClockTickCause`，全部是 `import type` |
+| 上游 | `dsh-invest-executor-session` | 唯一的 value import：v2 状态机 `reduceExecutorSessionStateV2`（v2 快照的 `state`） |
 | 下游 | `dsh-invest-executor` | `InboxItem as ProjectedInboxItem`，用于 `src/contract.ts`、`compose.ts`、`executor-inbox.ts`、`registry.ts` |
 | 下游 | `dsh-invest-executor-api` | `projectExecutorSession`（`api.ts`）与 `ExecutorSessionSnapshot`（`snapshot-map.ts`） |
 | 下游 | `dsh-invest`（核心插件） | `src/host/trading/executor-session-compose.ts` 用 `projectExecutorSession`；`executor-adapter.ts` 用 `ProjectedInboxItem` |
 
-运行期零依赖：对 `session-format` 的 import 全是类型，编译后消失。反方向不存在——本包不 import core、api、client 或任何 host 模块。
+运行期只有一个 value import：`dsh-invest-executor-session` 的 `reduceExecutorSessionStateV2`；对 `session-format` 的 import 全是类型，编译后消失。反方向不存在——本包不 import core、api、client 或任何 host 模块。
 
 ## 公共出口
 
@@ -111,6 +112,24 @@ export const accountKey: (executorId: string, accountId: string, m: 'paper' | 'l
 
 `snapshot.inbox` 是扁平表（api 读的就是它）；要按 owner 分组时才用 `projectInbox`。`buildPortfolio` 与 `accountKey` 都单独导出：`accountKey` 就是 `buildPortfolio` 里给账户和订单分组的键构造器。
 
+### v2 投影
+
+v2 日志走独立入口，不复用上面的 v1 fold：
+
+```ts
+export function projectExecutorSessionV2(
+  events: readonly ExecutorEventV2[],
+): ExecutorSessionSnapshotV2;
+```
+
+`ExecutorSessionSnapshotV2` 是 `{ asOfSeq, state, title?, agents, subscriptions, approvals, reconcile, orders, fills, book?, injects }`，unit 类型见 `src/v2/types.ts`。`state` 直接由 `dsh-invest-executor-session` 的 `reduceExecutorSessionStateV2` 折叠（非法转换照样抛 `SessionLifecycleError`）——这是本包唯一的运行期 value import；不要为了「零依赖」在 `src/v2/` 里复制一份状态机。
+
+逐 unit 的规则写在 `src/v2/snapshot.ts` 顶部与 AGENTS，读侧最容易被改坏的几条：
+
+- subscribe 的 pending 行在 `action/rejected` 或 `rejected|unknown` 结果上整行撤回，已 `open` 的行不受影响；`agent-closed` / 会话终态把行关成 `closed`，迟到的 accepted 不能复活。
+- `order/unknown` 是锁定态，只有 `order/adopted` 能改它；期间的 order 事件整条忽略。
+- `orders` / `fills` 内部是 `Map`，出口经 `Object.fromEntries`，`__proto__` 只是普通自有键。
+
 ## 使用
 
 下面这段从 `tests/snapshot.spec.ts` 的用例裁剪而来（事件减到两条），输入是普通事件对象，输出直接可读：
@@ -162,6 +181,7 @@ byExecutor['paper:binance:usdm']; // 该 executor 的 item；compose 目标永�
 - **clock 只读 `clock/*`**：`clock/started` 重置 tick 字段与计数；`clock/tick` 只在 `at > lastTickAt` 时生效（重复或迟到的 tick 被忽略）；`clock/coalesced` 只改 `coalescedCount`；`clock/stopped` 是终态，之后所有 clock 事件（含 `clock/started`）都被忽略。`nextAt` 初值来自 `clock/started`；之后每个 `clock/tick` 在 `every` 调度下推进到 `at + everyMs`（与 live clock 的 `nextAfter(max(at, due))` 一致），cron / rrule 仍只取 `clock/started` 的值；`barCount` 是 tick 载荷里的数字，本包不物化任何 bar，也不读 `market/*`。
 - **portfolio 只做展示**：`totals` 按币种分别累加，绝不跨币种相加；`currency` 是第一条 slice 的币种，`equity = totals[currency] ?? 0`，`mixedCurrency` 表示出现了多于一个币种。`openOrders` 统计未终结状态，`pendingApprovals` 统计 `status: 'pending'`。没有 account 时 portfolio 是空切片 + `asOfSeq: 0`。
 - **错误码是契约**：`ProjectionError.code` 只会是 `duplicate` 或 `unknown`，`message` 以它开头。
+- **v2 的 `state` 只来自状态机**：`projectExecutorSessionV2` 不自己拼状态；subscribe 的 pending 行会被失败结果撤回，`order/unknown` 锁定后只有 `order/adopted` 能改，`orders` / `fills` 的键（含 `__proto__`）都是普通自有属性。
 
 ## 已知限制与后续
 

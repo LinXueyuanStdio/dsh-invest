@@ -4,7 +4,7 @@
 
 ## 边界
 
-- 只能依赖 `dsh-invest-executor-session-format`，且只用它的类型。不要 import `dsh-invest-executor`、`dsh-invest-executor-api`、client 包、host、React 或 Node 内置 —— 本包是纯函数，任何 IO 都属于 `session-persistence*`。
+- 依赖只有两条，且都必须是纯函数：`dsh-invest-executor-session-format`（v1/v2 事件类型，全部 `import type`）与 `dsh-invest-executor-session`（**唯一的 value import** 是 v2 状态机 `reduceExecutorSessionStateV2` —— v2 快照的 `state` 必须与日志读侧同一份折叠，复制一份状态机等于允许两处漂移）。不要 import `dsh-invest-executor`、`dsh-invest-executor-api`、client 包、host、React 或 Node 内置 —— 本包是纯函数，任何 IO 都属于 `session-persistence*`。
 - 事实所有权：日志是权威（`session-format` + persistence），本包只派生。不要在这里加缓存、加文件、加 `ctx.*`：它不是 Cordis 插件，没有 `apply`。
 - 公共出口只从 `src/index.ts` 增加，`exports` 只有 `"."`；下游按包名 import，任何 `src/*` deep import 都算破坏边界。
 - 改 manifest 形状会撞上 `packages/dsh-invest/tests/host/executor-workspace-layout.spec.ts`：它把 14 个包的 `private` / `version` / `type` / `exports` / scripts 与两个 tsconfig 的形状钉住。**但它不校验本包的依赖边**（只单独校验 clock 的两条），所以「不许加依赖」这条只能靠 review 守。
@@ -19,11 +19,16 @@
 - **持仓不能从 fill 的形状里猜**：权威 `fill/fill` 没有 `instrument` / `side`，`instrument === ''` 的成交刻意不派生持仓（否则空标的被记成真实标的）。另外 `FillState.clientOrderId` 存的是载荷里的 `orderId`（venue 单号），只有它恰好等于订单的 `clientOrderId` 时才更新该订单的 `filledQty`。这两条是已知落差，不是可以顺手对齐的 bug。
 - **clock 的四个转移**：`clock/started` 重置 tick 字段与计数；`clock/tick` 只在 `at > lastTickAt` 时生效；`clock/coalesced` 只改 `coalescedCount`；`clock/stopped` 终态。把 coalesced 也当 tick 用会让重复 tick 的计数翻倍；让 stopped 之后的 `clock/started` 生效，会把 `snapshot.clock.status` 从 `stopped` 改回 `running`，终态就没了。
 - **纯 fold**：不改输入 state、不改事件数组、不为未知 `type` 抛错（历史日志里有别组事件）。任何按引用修改数组或 map 的「优化」都会让前缀重放与快照深比较失效。
+- **v2 快照的 `state` 来自状态机，不是事件拼出来的**：`projectExecutorSessionV2` 直接调 `reduceExecutorSessionStateV2`，非法转换照样抛 `SessionLifecycleError`；不要在校验前吞掉或改写成默认状态。
+- **v2 subscribe 的 pending 行会被失败结果撤回**：`action/rejected` 与 `action/result{status:'rejected'|'unknown'}` 命中 pending 行时整行删除（`subscriptionByAction` 的行号表要重建），已 `open` 的行绝不动；`agent-closed` / 会话终态把行关成 `closed`，迟到的 accepted 不能复活它们。
+- **v2 `order/unknown` 同样是锁**：锁定后只有 `order/adopted` 能改状态（v2 没有 `order/reconciled`），其它 order 事件整条忽略，连字段都不合并。
+- **v2 的 `orders` / `fills` 不许用 `obj[key] =`**：内部是 `Map`，出口经 `Object.fromEntries`；`__proto__` 这样的 id 只能是普通自有键（用 `{}` 赋值会改原型）。
 - **`InboxStatus` 里的 `claimed` 不能删**：冷 fold 确实不产出它，但 core 的 runtime overlay（`executor-inbox.ts`、`compose.ts`）会把 `ProjectedInboxItem` 复制成 `status:'claimed'`，api 的 view 也声明了这个值。
 
 ## 改动判据
 
-- 改 fold 规则、加 unit、改 `ExecutorSessionSnapshot` 字段：属于本包，但同一改动要过 `dsh-invest-executor-api` 的 `snapshot-map.ts` / `api.ts` 与核心插件的 `src/host/trading/executor-session-compose.ts` —— 它们直接读快照字段。
+- 改 v1 fold 规则、加 unit、改 `ExecutorSessionSnapshot` 字段：属于本包，但同一改动要过 `dsh-invest-executor-api` 的 `snapshot-map.ts` / `api.ts` 与核心插件的 `src/host/trading/executor-session-compose.ts` —— 它们直接读快照字段。
+- 改 v2 fold 规则（`src/v2/**`）：v2-only cutover 期间与 v1 并存；读侧是 `dsh-invest-executor-session` 的 `reduceExecutorSessionStateV2`（状态）与后续 Task 5 的 API/UI 改造，别让两份快照对同一批事件给出不同的 `state`。
 - 改事件形状、载荷键、`seq` 规则：去 `packages/session/dsh-invest-executor-session-format`。本包只消费，不定义。
 - 改 claim、分发、`compose.actions()`、owner inbox 的运行时语义：去 `packages/core/dsh-invest-executor`。本包只给冷 fold 出来的 `pending` / `settled`。
 - 改 wire 形状（`ClockView.scheduleKind`、字符串化金额、`ProjectedSession`）：去 `packages/api/dsh-invest-executor-api`。本包只给 `ClockProjectionState.schedule` 与数值。
@@ -38,8 +43,8 @@ pnpm --filter dsh-invest-executor-session-projection exec tsc --noEmit -p tsconf
 pnpm --filter dsh-invest-executor-session-projection exec vitest run
 ```
 
-- 基线是 7 个 spec / 32 条用例全绿，两条 tsc 零错误。三条命令都在仓库根跑；不要在根目录 `npx vitest`（pnpm isolated linker 让根目录看不到本包的 vitest）。
-- README / AGENTS / locale 的改动不进任何一条的 include，所以文档改完这三条仍应是 32 条全绿。
+- 基线是 10 个 spec / 74 条用例全绿，两条 tsc 零错误。三条命令都在仓库根跑；不要在根目录 `npx vitest`（pnpm isolated linker 让根目录看不到本包的 vitest）。
+- README / AGENTS / locale 的改动不进任何一条的 include，所以文档改完这三条仍应是 74 条全绿。
 - `tsconfig.tests.json` 的 `include` 被 `packages/dsh-invest/tests/host/executor-workspace-layout.spec.ts` 钉住，别靠扩 `include` 补 src 检查：`src/**` 与 `tests/**` 本来就由上面两条 tsc 分别负责。
 - 断言行为而不是日志文本：用返回值、`toEqual` 与抛出的 `ProjectionError.code`，不要 spy `console`（本包不写 console）。快照的确定性用例（同一份事件重放深相等）比逐字段断言更能挡住回归。
 
