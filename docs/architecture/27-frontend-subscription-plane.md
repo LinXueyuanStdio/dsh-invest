@@ -293,6 +293,25 @@ watchdog**（`client/mux/transport.ts` 里既没有 `ping` 也没有"多久没�
    等载体面加 `openWithRetry` 或抽出 `client/reconnect.ts` 再回头改。
 3. `muxSocketImpl` 只是 `carrierSocketImpl(MUX_PATH)` 的包一层，**已删**。
 
+### D-67 · quotes 是批量视图，行情源仍是 ticker 与 QuoteFacet
+
+**决定**：`quotes` kind 保留，但它不再有自己的行情源。host 新增通用 `QuoteService`
+（`host/quotes/`）按 venue 选择批量 `QuoteFacet`；没有批量的 id 交给
+`TickerAggregator`，ticker 不可用时在 aggregator 内走 bars 兜底。`quotes` key 去掉
+`global`，自选作用域留在文档层。删除 `feed-quotes.ts` 与 watchlist 的 quote source
+注册表。
+
+**为什么**：quotes 与 ticker 语义不同（批量视图 vs 单标的通道），但不应成为第二套
+取数链路；有批量接口的 provider 应一次读，没有批量的品类才聚合。
+
+**否决**：只保留 ticker（N 条订阅、A 股无 ticker、字段不足）；把 quotes 塞进 detail
+（它不是详情）；复用 `SnapshotFacet` 当批量报价（字段/语义不够）；客户端聚合（把 N 条
+订阅压力带进浏览器）。
+
+**后果**：`quotes` wire key 不兼容旧客户端；`registerQuoteSource` 扩展面删除；
+`QuoteFacet` 成为 provider 长期契约。设计记录见
+[2026-11-26-quote-plane-batch-and-ticker-design.md](../superpowers/specs/2026-11-26-quote-plane-batch-and-ticker-design.md)。
+
 ## 3. 否决过的替代方案（汇总）
 
 | 方案 | 为什么不 |
