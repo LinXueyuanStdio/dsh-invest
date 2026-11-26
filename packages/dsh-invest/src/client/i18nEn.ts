@@ -676,6 +676,10 @@ export const DICT_EN = {
   'trading.session.live': 'LIVE',
   'trading.session.filesEmpty': 'This executor session directory is empty.',
   'trading.session.filesUnavailable': 'This Host does not list executor session files yet.',
+  'trading.session.equity.agent': 'Agent session',
+  'trading.session.equity.account': 'Account',
+  'trading.session.equity.allAgents': 'All agents',
+  'trading.session.equity.allAccounts': 'All accounts',
   'trading.session.equity.title': 'Account value',
   'trading.session.equity.loading': 'Reading account value…',
   'trading.session.equity.empty': 'At least two samples are needed to draw the account-value curve.',
@@ -1748,6 +1752,7 @@ export const DICT_EN = {
   'symbolSearch.tab.forex': 'Forex',
   'symbolSearch.tab.commodities': 'Commodities',
 
+  'executor.page.joinFailed': 'Could not join: the executor session is unavailable or stopped.',
   'executor.page.loading': 'Loading executor session…',
   'executor.page.loadFailed': 'Could not read the executor session: {error}',
   'executor.page.fallbackNotice': 'The executor session could not be read ({error}); showing the legacy detail.',

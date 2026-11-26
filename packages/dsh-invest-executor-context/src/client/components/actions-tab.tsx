@@ -263,7 +263,7 @@ function DashboardHead({
       <div className="dsh-invest-executor-context-act-mast-lead">
         <h2 className="dsh-invest-executor-context-act-title">{text(t, 'executor.actions.contextTab')}</h2>
         <p className="dsh-invest-executor-context-act-kicker">
-          {view.link.sessionId === undefined
+          {(view.link.sessionIds?.length ?? 0) === 0
             ? linkLabel(t, view.link.status)
             : `${text(t, 'executor.actions.debug.linked')} · ${linkLabel(t, view.link.status)}`}
         </p>
@@ -1211,7 +1211,7 @@ function ActionEventsCard({
       </button>
     </div>
   );
-  if (link.sessionId === undefined) {
+  if ((link.sessionIds?.length ?? 0) === 0) {
     return (
       <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-events" data-section="actions-events">
         <CardHead icon={<IconActivity size={14} />} title={text(t, 'executor.actions.events.actionTitle')}>
@@ -1540,7 +1540,7 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
   useSyncExternalStore(hub.subscribe, hub.getSnapshot, hub.getSnapshot);
   const locale = hub.locale();
   const t: Translate = (key, params) => hub.t(key, params);
-  const sessionId = view.link.sessionId;
+  const sessionId = view.link.sessionIds?.[0];
   const [catalog, setCatalog] = useState<LoadState<ActionCatalogData>>({ status: 'loading' });
   const [traces, setTraces] = useState<LoadState<{ readonly since: number; readonly traces: readonly ActionTrace[] }>>({ status: 'loading' });
   const [reload, setReload] = useState(0);

@@ -40,6 +40,10 @@ export interface ExecutorSessionSurfaceProps {
   /** 当前页面所属的 agent session。 */
   readonly currentSessionId?: string;
   onOpenAgentSession?(sessionId: string): void;
+  /** 当前会话还没连上时，标题末尾的「加入」。 */
+  onJoinAgentSession?(): void;
+  /** 加入请求在途。 */
+  readonly joining?: boolean;
   loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
   subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
   pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;

@@ -129,7 +129,7 @@ it('treats an already-linked session as connected instead of failing the link', 
     ...api,
     async link() { return false; },
     async snapshot(id: string) {
-      return { executorSessionId: id, title: 'BTC 网格', link: { status: 'linked', sessionId: 'agent-1' } } as never;
+      return { executorSessionId: id, title: 'BTC 网格', link: { status: 'linked', sessionIds: ['agent-1'] } } as never;
     },
   }));
   expect(await registry.get('executor.link')!.run({ executorSessionId: 'es_1' }, { sessionId: 'agent-1' }))
@@ -137,6 +137,20 @@ it('treats an already-linked session as connected instead of failing the link', 
   // 连在别的会话上就不是「已经连着」：不能谎报成功。
   expect(await registry.get('executor.link')!.run({ executorSessionId: 'es_1' }, { sessionId: 'agent-2' }))
     .toEqual({ ok: false, executorSessionId: 'es_1' });
+});
+
+it('treats the second agent as already linked when it is in sessionIds', async () => {
+  const { api } = apiOf();
+  const registry = createActionRegistry();
+  registerExecutorBridgeActions(registry, async () => ({
+    ...api,
+    async link() { return false; },
+    async snapshot(id: string) {
+      return { executorSessionId: id, link: { status: 'linked', sessionIds: ['agent-1', 'agent-2'] } } as never;
+    },
+  }));
+  expect(await registry.get('executor.link')!.run({ executorSessionId: 'es_1' }, { sessionId: 'agent-2' }))
+    .toEqual({ ok: true, executorSessionId: 'es_1', alreadyLinked: true });
 });
 
 it('rejects a missing target before the API is touched', async () => {

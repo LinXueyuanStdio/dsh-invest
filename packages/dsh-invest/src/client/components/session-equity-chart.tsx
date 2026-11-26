@@ -1,7 +1,7 @@
 /**
  * Executor Session 页的账户市值曲线卡。
  *
- * 数据由 host 采样(`GET /sessions/:id/equity`),组件只负责「把这个序列交给 Vela」。
+ * 数据由 host 采样(`GET /executor-sessions/:id/equity`),组件只负责「把这个序列交给 Vela」。
  * 不拿成交重算权益:入金/出金、资金费率与手续费都会让成交重放和真实权益对不上。
  *
  * 曲线实例**不随每次轮询重建**:点变了走 `setMarket({ data })`,用户拖过的缩放
@@ -17,10 +17,32 @@ import type { Translate } from '../i18n.ts';
 import type { EquityChartHandle, EquityGuide } from '../chart/equity-chart.ts';
 import { formatMoney, formatPct, formatSignedMoney, pnlTone } from '../trading-format.ts';
 
+/** Agent 下拉的一行。 */
+export interface EquityAgentOption {
+  readonly sessionId: string;
+  readonly title?: string;
+}
+
+/** 账户下拉的一行。 */
+export interface EquityAccountOption {
+  readonly accountId: string;
+  readonly label: string;
+}
+
 /** 卡片入参。 */
 export interface ExecutorSessionEquityChartProps {
   readonly t: Translate;
   readonly points: readonly EquityPoint[];
+  /** 连接的 agent session；有它才画 agent 下拉。 */
+  readonly agents?: readonly EquityAgentOption[];
+  /** 选中的 agent；省略 = 全部。 */
+  readonly agent?: string;
+  onAgentChange?(sessionId: string): void;
+  /** 会话里的账户；有它才画账户下拉。 */
+  readonly accounts?: readonly EquityAccountOption[];
+  /** 选中的账户；省略 = 全部。 */
+  readonly account?: string;
+  onAccountChange?(accountId: string): void;
   /** 宿主没有这条路由(旧版本)。 */
   readonly unsupported?: boolean;
   readonly loading?: boolean;
@@ -43,7 +65,7 @@ export interface ExecutorSessionEquityChartProps {
  * @param props - 见 {@link ExecutorSessionEquityChartProps}。
  * @returns 一张卡片;数据不足/不可用时画可断言的说明。
  */
-export function ExecutorSessionEquityChart({ t, points, unsupported, loading, backfilling, error, onRetry, startingEquity, fees }: ExecutorSessionEquityChartProps): ReactElement {
+export function ExecutorSessionEquityChart({ t, points, agents, agent, onAgentChange, accounts, account, onAccountChange, unsupported, loading, backfilling, error, onRetry, startingEquity, fees }: ExecutorSessionEquityChartProps): ReactElement {
   const canvas = useRef<HTMLDivElement | null>(null);
   const chart = useRef<EquityChartHandle | undefined>(undefined);
   const [mountError, setMountError] = useState<string | undefined>(undefined);
@@ -179,6 +201,40 @@ export function ExecutorSessionEquityChart({ t, points, unsupported, loading, ba
           <Maximize2 size={16} aria-hidden="true" />
         </button>
       </div>
+      {agents === undefined && accounts === undefined ? null : (
+        <div className="dsh-invest-session-equity-filters" data-testid="session-equity-filters">
+          {agents === undefined ? null : (
+            <label className="dsh-invest-session-equity-filter">
+              <span>{t('trading.session.equity.agent')}</span>
+              <select
+                data-equity-agent
+                value={agent ?? ''}
+                onChange={(event) => { onAgentChange?.(event.target.value); }}
+              >
+                <option value="">{t('trading.session.equity.allAgents')}</option>
+                {agents.map((row) => (
+                  <option key={row.sessionId} value={row.sessionId}>{row.title ?? row.sessionId}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          {accounts === undefined ? null : (
+            <label className="dsh-invest-session-equity-filter">
+              <span>{t('trading.session.equity.account')}</span>
+              <select
+                data-equity-account
+                value={account ?? ''}
+                onChange={(event) => { onAccountChange?.(event.target.value); }}
+              >
+                <option value="">{t('trading.session.equity.allAccounts')}</option>
+                {accounts.map((row) => (
+                  <option key={row.accountId} value={row.accountId}>{row.label}</option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+      )}
       {guides.length === 0 ? null : (
         <div className="dsh-invest-session-equity-guides" data-testid="session-equity-guides">
           {guides.map((guide) => (

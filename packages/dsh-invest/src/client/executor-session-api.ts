@@ -46,13 +46,9 @@ export interface ExecutorSessionStreamHandlers {
 }
 
 /**
- * 读 `view/replace` / `view/patch` 的 SSE 流。
+ * 订阅执行会话的主视图。
  *
- * 用 `fetch` 而不是 `EventSource`：宿主的访问门在 `x-dsh-invest-token` 头里，
- * EventSource 不能带自定义头。返回停止函数；调用方负责在组件卸载时调用。
- *
- * 有 mux 时走订阅面（同一个视图、同一条语义，重连归连接层）；没有 mux 的旧宿主
- * 没有 mux 端口的部署仍走这里的 fetch-SSE——两条路对调用方完全同形。
+ * 只走页面级 mux 端口：没有 mux 就没有实时流，调用方降到轮询，不在客户端回退 HTTP SSE。
  */
 export function subscribeExecutorSessionView(
   executorSessionId: string,
@@ -60,50 +56,39 @@ export function subscribeExecutorSessionView(
   handlers: ExecutorSessionStreamHandlers,
 ): () => void {
   const port = muxExecutorPort();
-  if (port !== undefined) {
-    return port.subscribeView(executorSessionId, fromSeq, handlers);
+  if (port === undefined) {
+    handlers.onDown?.();
+    return () => { /* 没有端口可停 */ };
   }
-  const controller = new AbortController();
-  let stopped = false;
-  void (async () => {
-    try {
-      const response = await fetch(`${BASE}/${encodeURIComponent(executorSessionId)}/stream?fromSeq=${String(fromSeq)}`, {
-        headers: withSessionHeader(),
-        signal: controller.signal,
-      });
-      if (!response.ok || response.body === null) throw new Error(`executor-session-stream-http-${String(response.status)}`);
-      handlers.onOpen?.();
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        for (;;) {
-          const boundary = buffer.indexOf('\n\n');
-          if (boundary < 0) break;
-          const frame = buffer.slice(0, boundary);
-          buffer = buffer.slice(boundary + 2);
-          const data = frame.split('\n').find((line) => line.startsWith('data: '));
-          if (data === undefined) continue;
-          const event = JSON.parse(data.slice('data: '.length)) as
-            | { readonly type: 'view/replace'; readonly view: ExecutorSessionView }
-            | { readonly type: 'view/patch'; readonly patch: Partial<ExecutorSessionView> };
-          if (event.type === 'view/replace') handlers.onView(event.view);
-          else handlers.onPatch?.(event.patch);
-        }
-      }
-      if (!stopped) throw new Error('executor-session-stream-closed');
-    } catch (error) {
-      if (stopped || controller.signal.aborted) return;
-      handlers.onError?.(error instanceof Error ? error : new Error(String(error)));
-    }
-  })();
-  return () => {
-    stopped = true;
-    controller.abort();
-  };
+  return port.subscribeView(executorSessionId, fromSeq, handlers);
+}
+
+/** 权益曲线的读取过滤；`agent`/`account` 省略 = 全部。 */
+export interface ExecutorEquityQuery {
+  readonly agent?: string;
+  readonly account?: string;
+  readonly limit?: number;
+}
+
+/** 一条权益采样；`EquityPoint` 的 wire 形状。 */
+export interface ExecutorEquityPointView {
+  readonly at: number;
+  readonly equity: number;
+  readonly cash: number;
+  readonly positionsValue: number;
+}
+
+export function readExecutorSessionEquity(
+  executorSessionId: string,
+  query: ExecutorEquityQuery = {},
+): Promise<{ readonly points: readonly ExecutorEquityPointView[] }> {
+  const params = new URLSearchParams();
+  if (query.agent !== undefined && query.agent !== '') params.set('agent', query.agent);
+  if (query.account !== undefined && query.account !== '') params.set('account', query.account);
+  if (query.limit !== undefined) params.set('limit', String(query.limit));
+  const suffix = params.toString() === '' ? '' : `?${params.toString()}`;
+  return call<{ points?: readonly ExecutorEquityPointView[] }>(`/${encodeURIComponent(executorSessionId)}/equity${suffix}`, {}, READ_TIMEOUT_MS)
+    .then((body) => ({ points: Array.isArray(body.points) ? body.points : [] }));
 }
 
 export function readExecutorSessionView(executorSessionId: string): Promise<ExecutorSessionView> {
@@ -166,50 +151,16 @@ export interface ExecutorJournalHandlers {
   onError?(error: Error): void;
 }
 
-/** Follow the opened/entry journal; reconnects are the caller's policy. */
+/** 订阅执行会话的 journal；同样只走 mux，没有端口就没有增量。 */
 export function subscribeExecutorJournal(
   executorSessionId: string,
   fromSeq: number,
   handlers: ExecutorJournalHandlers,
 ): () => void {
   const port = muxExecutorPort();
-  if (port !== undefined) {
-    return port.subscribeJournal(executorSessionId, fromSeq, handlers);
+  if (port === undefined) {
+    handlers.onError?.(new Error('executor-journal-mux-unavailable'));
+    return () => { /* 没有端口可停 */ };
   }
-  const controller = new AbortController();
-  let stopped = false;
-  void (async () => {
-    try {
-      const response = await fetch(`${BASE}/${encodeURIComponent(executorSessionId)}/journal?fromSeq=${String(fromSeq)}`, {
-        headers: withSessionHeader(),
-        signal: controller.signal,
-      });
-      if (!response.ok || response.body === null) throw new Error(`executor-journal-http-${String(response.status)}`);
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        for (;;) {
-          const boundary = buffer.indexOf('\n\n');
-          if (boundary < 0) break;
-          const frame = buffer.slice(0, boundary);
-          buffer = buffer.slice(boundary + 2);
-          const data = frame.split('\n').find((line) => line.startsWith('data: '));
-          if (data === undefined) continue;
-          handlers.onFrame(JSON.parse(data.slice('data: '.length)) as ExecutorJournalFrame);
-        }
-      }
-      if (!stopped) throw new Error('executor-journal-closed');
-    } catch (error) {
-      if (stopped || controller.signal.aborted) return;
-      handlers.onError?.(error instanceof Error ? error : new Error(String(error)));
-    }
-  })();
-  return () => {
-    stopped = true;
-    controller.abort();
-  };
+  return port.subscribeJournal(executorSessionId, fromSeq, handlers);
 }

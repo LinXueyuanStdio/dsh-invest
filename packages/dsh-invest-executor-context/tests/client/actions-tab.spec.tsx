@@ -376,7 +376,7 @@ describe('动作页签', () => {
     expect(second.query('[data-catalog-sort="calls"]')?.getAttribute('aria-pressed')).toBe('true');
     second.unmount();
 
-    const other = render(fetchImpl, { ...sessionView(), link: { status: 'linked', sessionId: 'agent-2' } });
+    const other = render(fetchImpl, { ...sessionView(), link: { status: 'linked', sessionIds: ['agent-2'] } });
     await settle();
     expect(other.query('[data-action-filter-clear]')).toBeNull();
     expect(other.query('[data-range="all"]')?.getAttribute('aria-pressed')).toBe('true');
@@ -565,7 +565,7 @@ describe('动作页签', () => {
     await settle();
     tree.rerender(
       <ActionsTab
-        view={{ ...sessionView(), link: { status: 'linked', sessionId: 'agent-2' } }}
+        view={{ ...sessionView(), link: { status: 'linked', sessionIds: ['agent-2'] } }}
         selectedAccountIds={[]}
         hub={createLocaleHub('zh')}
         fetchImpl={fetchImpl}

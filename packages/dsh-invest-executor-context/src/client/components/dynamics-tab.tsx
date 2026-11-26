@@ -305,7 +305,7 @@ export function DynamicsTab(props: DynamicsTabProps): ReactElement {
     ? t('executor.dynamics.clock.next', { time: formatClock(clock.nextAt, locale) })
     : t('executor.dynamics.clock.noNext');
   const lastCause = clock.lastCause === null ? undefined : t(`executor.dynamics.clock.last.${clock.lastCause}`);
-  const linkTone: Tone = view.link.status === 'broken' ? 'bad' : view.link.status === 'unlinked' ? 'warn' : 'muted';
+  const linkTone: Tone = view.link.status === 'broken' ? 'bad' : 'muted';
   const pendingCount = model.totals.openOrders + model.totals.pendingApprovals;
   const composition = model.composition;
   const metricLabel = t(composition.metric === 'positionsValue' ? 'executor.dynamics.kpi.positions' : 'executor.dynamics.kpi.equity');

@@ -47,3 +47,38 @@ it('maps a suppressed webhook to 409 and an unknown trigger to 404', async () =>
     expect(res.statusCode).toBe(status);
   }
 });
+
+it('serves sampled equity and forwards agent/account/limit filters', async () => {
+  const calls: unknown[] = [];
+  const handler = createExecutorRouteHandler({
+    api: {} as ExecutorSessionApi,
+    readEquity: async (id, query) => {
+      calls.push({ id, query });
+      return { points: [{ at: 1, equity: 10, cash: 10, positionsValue: 0 }] };
+    },
+  });
+  const { res, body } = recorder();
+  const handled = await handler(
+    { method: 'GET', url: '/dsh-invest/executor-sessions/exs_1/equity?agent=agent-1&account=a1&limit=10', headers: {} },
+    res,
+    '/executor-sessions/exs_1/equity',
+  );
+  expect(handled).toBe(true);
+  expect(res.statusCode).toBe(200);
+  expect(calls).toEqual([{ id: 'exs_1', query: { agent: 'agent-1', account: 'a1', limit: 10 } }]);
+  expect(JSON.parse(body())).toEqual({ points: [{ at: 1, equity: 10, cash: 10, positionsValue: 0 }] });
+});
+
+it('rejects a bad equity limit before sampling', async () => {
+  const handler = createExecutorRouteHandler({
+    api: {} as ExecutorSessionApi,
+    readEquity: async () => ({ points: [] }),
+  });
+  const { res } = recorder();
+  await handler(
+    { method: 'GET', url: '/dsh-invest/executor-sessions/exs_1/equity?limit=0', headers: {} },
+    res,
+    '/executor-sessions/exs_1/equity',
+  );
+  expect(res.statusCode).toBe(400);
+});

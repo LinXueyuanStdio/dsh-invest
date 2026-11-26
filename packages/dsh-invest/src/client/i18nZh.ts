@@ -1213,6 +1213,10 @@ export const DICT_ZH = {
   'trading.session.live': 'LIVE',
   'trading.session.filesEmpty': '这个执行会话目录还是空的。',
   'trading.session.filesUnavailable': '当前 Host 还不提供执行会话文件列表。',
+  'trading.session.equity.agent': 'Agent 会话',
+  'trading.session.equity.account': '账户',
+  'trading.session.equity.allAgents': '全部 Agent',
+  'trading.session.equity.allAccounts': '全部账户',
   'trading.session.equity.title': '账户市值',
   'trading.session.equity.loading': '正在读取账户市值…',
   'trading.session.equity.empty': '至少需要两个采样点才能画出市值曲线。',
@@ -1748,6 +1752,7 @@ export const DICT_ZH = {
    * 执行会话整页（`executor-session-page.tsx` 的读取/失败/重试外壳）。
    * 正文的字典由三个 executor 包各自持有，注册时并进同一个命名空间。
    */
+  'executor.page.joinFailed': '加入失败：执行会话不可用或已经停止。',
   'executor.page.loading': '正在加载执行会话…',
   'executor.page.loadFailed': '执行会话读取失败：{error}',
   'executor.page.fallbackNotice': '执行会话读取失败（{error}），当前显示旧详情。',

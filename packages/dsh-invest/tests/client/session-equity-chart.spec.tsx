@@ -98,6 +98,40 @@ describe('equityBarsOf', () => {
 });
 
 describe('ExecutorSessionEquityChart', () => {
+  test('renders agent and account filters above the curve', async () => {
+    vela.charts.length = 0;
+    const onAgentChange = vi.fn();
+    const onAccountChange = vi.fn();
+    const view = mount(
+      <ExecutorSessionEquityChart
+        t={t}
+        points={[point(1, 1000), point(2, 1010)]}
+        agents={[{ sessionId: 'agent-1', title: '主会话' }, { sessionId: 'agent-2' }]}
+        accounts={[{ accountId: 'a1', label: 'Binance' }]}
+        onAgentChange={onAgentChange}
+        onAccountChange={onAccountChange}
+      />,
+    );
+    const agent = view.query('[data-equity-agent]') as HTMLSelectElement;
+    const account = view.query('[data-equity-account]') as HTMLSelectElement;
+    expect(agent).not.toBeNull();
+    expect(agent.options).toHaveLength(3);
+    expect(agent.options[1]?.textContent).toBe('主会话');
+    expect(agent.options[2]?.textContent).toBe('agent-2');
+    expect(account?.options).toHaveLength(2);
+    await flush(() => {
+      agent.value = 'agent-1';
+      agent.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(onAgentChange).toHaveBeenCalledWith('agent-1');
+    await flush(() => {
+      account.value = 'a1';
+      account.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(onAccountChange).toHaveBeenCalledWith('a1');
+    view.unmount();
+  });
+
   test('mounts one Vela chart and updates it in place as points arrive', async () => {
     vela.charts.length = 0;
     const view = mount(<ExecutorSessionEquityChart t={t} points={[point(1, 1000), point(2, 1010)]} />);

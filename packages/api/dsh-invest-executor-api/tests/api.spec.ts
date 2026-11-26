@@ -13,7 +13,7 @@ it('serializes exactly the documented wire keys and no v1 status', () => {
   ]);
   expect(JSON.parse(JSON.stringify(view))).toEqual(view);
   expect(view.status).toBe('running');
-  expect(view.link).toEqual({ status: 'linked', sessionId: 'agent-1', sessionIds: ['agent-1'] });
+  expect(view.link).toEqual({ status: 'linked', sessionIds: ['agent-1'] });
   expect(view.clock).toMatchObject({ status: 'running', nextAt: 61_000, scheduleKind: 'every' });
 });
 
@@ -159,7 +159,6 @@ it('reports every linked agent session, not just the first', () => {
   ];
   expect(viewOf(multi).link).toEqual({
     status: 'linked',
-    sessionId: 'agent-1',
     sessionIds: ['agent-1', 'agent-2'],
   });
 });
@@ -178,5 +177,5 @@ it('counts the header birth roster as a linked agent when the log has no link ev
     actions: [listing()],
     now: 2_000,
   });
-  expect(view.link).toEqual({ status: 'linked', sessionId: 'agent-born', sessionIds: ['agent-born'] });
+  expect(view.link).toEqual({ status: 'linked', sessionIds: ['agent-born'] });
 });

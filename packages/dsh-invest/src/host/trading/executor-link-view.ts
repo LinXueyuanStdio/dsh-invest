@@ -15,11 +15,11 @@ export function pruneDeadLinks(
   link: ExecutorSessionLinkView,
   alive: (agentSessionId: string) => boolean,
 ): ExecutorSessionLinkView | undefined {
-  if (link.status !== 'linked' && link.status !== 'repaired') return undefined;
-  const ids = link.sessionIds ?? (link.sessionId === undefined ? [] : [link.sessionId]);
+  if (link.status !== 'linked') return undefined;
+  const ids = link.sessionIds ?? [];
   if (ids.length === 0) return undefined;
   const kept = ids.filter(alive);
   if (kept.length === ids.length) return undefined;
-  if (kept.length === 0) return { status: 'broken', sessionId: ids[0]! };
-  return { status: 'linked', sessionId: kept[0]!, sessionIds: kept };
+  if (kept.length === 0) return { status: 'broken' };
+  return { status: 'linked', sessionIds: kept };
 }

@@ -18,6 +18,10 @@ export interface SessionHeaderProps {
   readonly currentSessionId?: string;
   /** 跳到某条已连接的 agent session；交给宿主切会话。 */
   onOpenAgentSession?(sessionId: string): void;
+  /** 当前会话还没连上时，标题末尾的「加入」。 */
+  onJoinAgentSession?(): void;
+  /** 加入请求在途。 */
+  readonly joining?: boolean;
 }
 
 function sessionDigest(t: Translate, view: ExecutorSessionView): string {
@@ -56,7 +60,7 @@ function downloadSession(view: ExecutorSessionView): void {
 }
 
 export function SessionHeader({
-  t = LOCAL_TRANSLATE, view, onBack, children, agentSessions, currentSessionId, onOpenAgentSession,
+  t = LOCAL_TRANSLATE, view, onBack, children, agentSessions, currentSessionId, onOpenAgentSession, onJoinAgentSession, joining = false,
 }: SessionHeaderProps): ReactElement {
   const [copied, setCopied] = useState(false);
   const onCopy = (): void => {
@@ -95,6 +99,8 @@ export function SessionHeader({
           {...(agentSessions === undefined ? {} : { agentSessions })}
           {...(currentSessionId === undefined ? {} : { currentSessionId })}
           {...(onOpenAgentSession === undefined ? {} : { onOpenAgentSession })}
+          {...(onJoinAgentSession === undefined ? {} : { onJoinAgentSession })}
+          joining={joining}
         />
         <span className="dsh-invest-executor-session-header-actions">
           <button

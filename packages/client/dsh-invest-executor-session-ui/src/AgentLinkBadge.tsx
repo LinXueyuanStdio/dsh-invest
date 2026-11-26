@@ -20,6 +20,10 @@ export interface AgentLinkBadgeProps {
   readonly currentSessionId?: string;
   /** 跳到某条 agent session；缺席 = 这个宿主不能切会话，只画状态。 */
   onOpenAgentSession?(sessionId: string): void;
+  /** 当前会话还没连上时，标题末尾的「加入」。 */
+  onJoinAgentSession?(): void;
+  /** 加入请求在途：按钮禁用，避免连点写两条 opened。 */
+  readonly joining?: boolean;
 }
 
 /** 悬停多久开菜单：停在徽标上不立刻弹，划过去也不会闪。 */
@@ -36,16 +40,14 @@ function shortId(sessionId: string): string {
 function badgeLabel(t: Translate, link: ExecutorSessionLinkView | undefined): string {
   const status = link?.status ?? 'none';
   if (status === 'linked') return t('executor.header.link.linked');
-  if (status === 'repaired') return t('executor.header.link.repaired');
   if (status === 'broken') return t('executor.header.link.broken');
-  return t('executor.header.link.unlinked');
+  return t('executor.header.link.none');
 }
 
-/** 仍连着的 agent session，按 link/agent-opened 顺序；旧宿主只报一个。 */
+/** 仍连着的 agent session，按 link/agent-opened 顺序。 */
 export function linkedAgentSessionIds(link: ExecutorSessionLinkView | undefined): readonly string[] {
-  if (link === undefined || (link.status !== 'linked' && link.status !== 'repaired')) return [];
-  if (link.sessionIds !== undefined && link.sessionIds.length > 0) return link.sessionIds;
-  return link.sessionId === undefined ? [] : [link.sessionId];
+  if (link === undefined || link.status !== 'linked') return [];
+  return link.sessionIds ?? [];
 }
 
 function updatedLabel(t: Translate, time: number): string {
@@ -92,10 +94,14 @@ function optionLabel(t: Translate, row: AgentSessionLink, current: boolean): Rea
  *  · 只有一个且不是当前会话 → 直接跳过去；
  *  · 只有一个且就是当前会话 → 只显示「已连接」（点了也无处可去）；
  *  · 多个 → 悬停/点击开菜单列出全部，选中当前会话不动作。
+ *
+ * 当前会话不在连接里时，同一行末尾再给一个「加入」。
  * @param props - 见 {@link AgentLinkBadgeProps}。
- * @returns 状态徽标（必要时带菜单）。
+ * @returns 状态徽标（必要时带菜单）与加入按钮。
  */
-export function AgentLinkBadge({ t = LOCAL_TRANSLATE, link, agentSessions, currentSessionId, onOpenAgentSession }: AgentLinkBadgeProps): ReactElement {
+export function AgentLinkBadge({
+  t = LOCAL_TRANSLATE, link, agentSessions, currentSessionId, onOpenAgentSession, onJoinAgentSession, joining = false,
+}: AgentLinkBadgeProps): ReactElement {
   const [open, setOpen] = useState(false);
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   /** 这次是悬停打开的：紧接着的一次点击只「钉住」，不关掉。 */
@@ -116,16 +122,28 @@ export function AgentLinkBadge({ t = LOCAL_TRANSLATE, link, agentSessions, curre
   const rows = ids.map((sessionId) => agentSessions?.find((row) => row.sessionId === sessionId) ?? { sessionId });
   const label = badgeLabel(t, link);
   const canSwitch = onOpenAgentSession !== undefined;
+  const canJoin = onJoinAgentSession !== undefined && currentSessionId !== undefined && !ids.includes(currentSessionId);
+  const joinButton = canJoin ? (
+    <button
+      type="button"
+      className="dsh-invest-executor-session-status dsh-invest-executor-session-status-join"
+      data-session-agent-join
+      disabled={joining}
+      title={t('executor.header.link.join')}
+      onClick={() => { onJoinAgentSession(); }}
+    >
+      {joining ? t('executor.header.link.joining') : t('executor.header.link.join')}
+    </button>
+  ) : null;
 
+  let badge: ReactNode;
   if (rows.length === 0) {
-    return <span className="dsh-invest-executor-session-status" data-link-status={linkStatus}>{label}</span>;
-  }
-
-  if (rows.length === 1) {
+    badge = <span className="dsh-invest-executor-session-status" data-link-status={linkStatus}>{label}</span>;
+  } else if (rows.length === 1) {
     const only = rows[0]!;
     const current = only.sessionId === currentSessionId;
     if (current) {
-      return (
+      badge = (
         <span
           className="dsh-invest-executor-session-status"
           data-link-status={linkStatus}
@@ -135,107 +153,110 @@ export function AgentLinkBadge({ t = LOCAL_TRANSLATE, link, agentSessions, curre
           {label}
         </span>
       );
+    } else if (!canSwitch) {
+      badge = <span className="dsh-invest-executor-session-status" data-link-status={linkStatus}>{label}</span>;
+    } else {
+      badge = (
+        <button
+          type="button"
+          className="dsh-invest-executor-session-status dsh-invest-executor-session-status-link"
+          data-link-status={linkStatus}
+          data-session-agent-link={only.sessionId}
+          title={t('executor.header.openAgent')}
+          aria-label={`${label} · ${t('executor.header.openAgent')}`}
+          onClick={() => { onOpenAgentSession(only.sessionId); }}
+        >
+          {label}
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+          </svg>
+        </button>
+      );
     }
+  } else {
+    const countLabel = t('executor.header.link.count', { count: rows.length });
     if (!canSwitch) {
-      return <span className="dsh-invest-executor-session-status" data-link-status={linkStatus}>{label}</span>;
+      badge = <span className="dsh-invest-executor-session-status" data-link-status={linkStatus}>{countLabel}</span>;
+    } else {
+      const trigger = (
+        <button
+          type="button"
+          className="dsh-invest-executor-session-status dsh-invest-executor-session-status-link"
+          data-link-status={linkStatus}
+          data-session-agent-menu="true"
+          data-session-agent-count={rows.length}
+          title={t('executor.header.link.choose')}
+          aria-label={`${countLabel} · ${t('executor.header.link.choose')}`}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          onPointerEnter={(event: ReactPointerEvent<HTMLButtonElement>) => {
+            // 触屏没有「悬停」；点按走下面的 onClick。
+            if (event.pointerType === 'touch') return;
+            cancelHover();
+            hoverTimer.current = setTimeout(() => {
+              openedByHover.current = true;
+              setOpen(true);
+            }, HOVER_OPEN_MS);
+          }}
+          onPointerLeave={cancelHover}
+          onFocus={cancelHover}
+          onClick={() => {
+            cancelHover();
+            if (!open) {
+              openedByHover.current = false;
+              setOpen(true);
+              return;
+            }
+            // 悬停已经开着了：这一次点击只把它钉住，第二次点击才关。
+            if (openedByHover.current) {
+              openedByHover.current = false;
+              return;
+            }
+            close();
+          }}
+        >
+          {countLabel}
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+        </button>
+      );
+      badge = (
+        <Menu
+          open={open}
+          onClose={close}
+          align="end"
+          portal
+          closeOnPointerLeave
+          listClassName="dsh-invest-executor-session-link-menu"
+          anchor={trigger}
+        >
+          <div
+            className="dsh-invest-executor-session-link-menu-body"
+            role="group"
+            aria-label={countLabel}
+          >
+            <div className="dsh-invest-executor-session-link-menu-title">
+              {t('executor.header.link.menu', { count: rows.length })}
+            </div>
+            {rows.map((row) => (
+              <MenuItemButton
+                key={row.sessionId}
+                onSelect={() => {
+                  close();
+                  // 选中当前会话没有去处：菜单关掉，别把页面再切一次。
+                  if (row.sessionId === currentSessionId) return;
+                  onOpenAgentSession(row.sessionId);
+                }}
+              >
+                {optionLabel(t, row, row.sessionId === currentSessionId)}
+              </MenuItemButton>
+            ))}
+          </div>
+        </Menu>
+      );
     }
-    return (
-      <button
-        type="button"
-        className="dsh-invest-executor-session-status dsh-invest-executor-session-status-link"
-        data-link-status={linkStatus}
-        data-session-agent-link={only.sessionId}
-        title={t('executor.header.openAgent')}
-        aria-label={`${label} · ${t('executor.header.openAgent')}`}
-        onClick={() => { onOpenAgentSession(only.sessionId); }}
-      >
-        {label}
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-          <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
-        </svg>
-      </button>
-    );
   }
 
-  const countLabel = t('executor.header.link.count', { count: rows.length });
-  if (!canSwitch) {
-    return <span className="dsh-invest-executor-session-status" data-link-status={linkStatus}>{countLabel}</span>;
-  }
-  const trigger = (
-    <button
-      type="button"
-      className="dsh-invest-executor-session-status dsh-invest-executor-session-status-link"
-      data-link-status={linkStatus}
-      data-session-agent-menu="true"
-      data-session-agent-count={rows.length}
-      title={t('executor.header.link.choose')}
-      aria-label={`${countLabel} · ${t('executor.header.link.choose')}`}
-      aria-haspopup="menu"
-      aria-expanded={open}
-      onPointerEnter={(event: ReactPointerEvent<HTMLButtonElement>) => {
-        // 触屏没有「悬停」；点按走下面的 onClick。
-        if (event.pointerType === 'touch') return;
-        cancelHover();
-        hoverTimer.current = setTimeout(() => {
-          openedByHover.current = true;
-          setOpen(true);
-        }, HOVER_OPEN_MS);
-      }}
-      onPointerLeave={cancelHover}
-      onFocus={cancelHover}
-      onClick={() => {
-        cancelHover();
-        if (!open) {
-          openedByHover.current = false;
-          setOpen(true);
-          return;
-        }
-        // 悬停已经开着了：这一次点击只把它钉住，第二次点击才关。
-        if (openedByHover.current) {
-          openedByHover.current = false;
-          return;
-        }
-        close();
-      }}
-    >
-      {countLabel}
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-        <path d="m6 9 6 6 6-6" />
-      </svg>
-    </button>
-  );
-  return (
-    <Menu
-      open={open}
-      onClose={close}
-      align="end"
-      portal
-      closeOnPointerLeave
-      listClassName="dsh-invest-executor-session-link-menu"
-      anchor={trigger}
-    >
-      <div
-        className="dsh-invest-executor-session-link-menu-body"
-        role="group"
-        aria-label={countLabel}
-      >
-        <div className="dsh-invest-executor-session-link-menu-title">
-          {t('executor.header.link.menu', { count: rows.length })}
-        </div>
-        {rows.map((row) => (
-          <MenuItemButton
-            key={row.sessionId}
-            onSelect={() => {
-              close();
-              // 选中当前会话没有去处：菜单关掉，别把页面再切一次。
-              if (row.sessionId === currentSessionId) return;
-              onOpenAgentSession(row.sessionId);
-            }}
-          >
-            {optionLabel(t, row, row.sessionId === currentSessionId)}
-          </MenuItemButton>
-        ))}
-      </div>
-    </Menu>
-  );
+  return <>{badge}{joinButton}</>;
 }
