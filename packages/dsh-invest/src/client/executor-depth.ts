@@ -37,9 +37,12 @@ export function bookQueryOf(venue: string, instrument: string): BookQuery {
 
 /** DepthSnapshot 的档位 → ticket 的 OrderBookLevel；首屏与推送共用。 */
 export function depthLevelsOf(data: Pick<DepthSnapshot, 'asks' | 'bids'>): readonly OrderBookLevel[] {
+  // 线上帧可能只带一侧（休市的源、只给买盘的上游）；在帧回调里抛错会连订阅一起断掉。
+  const asks = Array.isArray(data.asks) ? data.asks : [];
+  const bids = Array.isArray(data.bids) ? data.bids : [];
   return [
-    ...data.asks.map((level) => ({ price: String(level.price), qty: String(level.volume), side: 'ask' as const })),
-    ...data.bids.map((level) => ({ price: String(level.price), qty: String(level.volume), side: 'bid' as const })),
+    ...asks.map((level) => ({ price: String(level.price), qty: String(level.volume), side: 'ask' as const })),
+    ...bids.map((level) => ({ price: String(level.price), qty: String(level.volume), side: 'bid' as const })),
   ];
 }
 

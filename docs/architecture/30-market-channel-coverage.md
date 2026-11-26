@@ -39,7 +39,7 @@ Hub：对使用方它和推送是同一个 `ticker` / `orderbook` 通道。
 - `bars`：`<symbol>@kline_<interval>`；
 - `ticker`：`<symbol>@ticker`；
 - `trades`：`<symbol>@aggTrade`；
-- `orderbook`：`<symbol>@depth{5|10|20}@<speed>`，`speed` 按市场取 —— 现货 `1000ms`、U 本位/币本位 `500ms`（期货上游不认 `1000ms`：不报错但**不发帧**，盘口会一直空着）；
+- `orderbook`：`<symbol>@depth{5|10|20}@<speed>`，`speed` 按市场取 —— 现货 `1000ms`、U 本位/币本位 `500ms`（期货上游不认 `1000ms`：不报错但**不发帧**，盘口会一直空着）；档位字段也按市场分两种：现货 `bids`/`asks`、期货 `b`/`a`；
 - `markPrice` / `fundingRate`：共用 `<symbol>@markPrice@1s`；
 - `liquidations`：`!forceOrder@arr`（全市场）或 `<symbol>@forceOrder`；
 - `bidsAsks`：`<symbol>@bookTicker`。

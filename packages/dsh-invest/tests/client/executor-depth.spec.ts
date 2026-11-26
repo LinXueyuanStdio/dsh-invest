@@ -15,6 +15,11 @@ it('keeps the instrument as the market ticker and maps asks/bids', () => {
   ]);
 });
 
+it('folds a one-sided book instead of throwing inside the frame callback', () => {
+  expect(depthLevelsOf({ asks: [], bids: [{ price: 1, volume: 4 }] } as never)).toEqual([{ price: '1', qty: '4', side: 'bid' }]);
+  expect(depthLevelsOf({ asks: [{ price: 2, volume: 3 }] } as never)).toEqual([{ price: '2', qty: '3', side: 'ask' }]);
+});
+
 it('carries the market key prefix as family/contract', () => {
   expect(bookQueryOf('binance', 'linear-usdt:BTC/USDT:USDT')).toMatchObject({
     ticker: 'linear-usdt:BTC/USDT:USDT',
