@@ -17,6 +17,10 @@ const APPROVED: ApprovalStamp = {
   policy: 'human-approval', deadline: 1000,
 };
 const REJECTED: ApprovalStamp = { ...APPROVED, outcome: 'rejected' };
+const BAR = {
+  venue: 'binance', instrument: 'BTCUSDT', timeframe: '1m', time: 60_000,
+  open: 100, high: 103, low: 99, close: 102,
+} as const;
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -24,7 +28,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-it('opens one cycle per clock tick and records the empty tick after it closes', async () => {
+it('writes only scheduler/tick for an inert tick', async () => {
   const { compose, appended } = loopComposeV2();
   const clock = fakeClock({ nextAt: 1_000 });
   const loop = createExecutorLoopV2({ compose, clock, now: () => 1_000 });
@@ -32,20 +36,36 @@ it('opens one cycle per clock tick and records the empty tick after it closes', 
   loop.start(SCHEDULE);
   await clock.emit({ at: 1_000, scheduledAt: 1_000, cause: 'schedule' });
 
-  expect(typesOf(appended)).toEqual([
-    'scheduler/armed', 'cycle/start', 'cycle/end', 'scheduler/tick',
-  ]);
+  expect(typesOf(appended)).toEqual(['scheduler/armed', 'scheduler/tick']);
   // committedAt 是承诺，由 loop 盖（不是 clock 的 nextAt）。
   expect(appended[0]?.data).toEqual({ schedule: SCHEDULE, committedAt: 1_000, nextAt: 1_000 });
   expect(appended[1]?.data).toEqual({
-    cycleId: 'cy_1',
-    stimulus: { kind: 'clock', cause: 'schedule', at: 1_000, scheduledAt: 1_000, tickSeq: 1 },
+    at: 1_000, scheduledAt: 1_000, cause: 'schedule', evaluated: 0, fired: 0,
+  });
+  expectValidV2(appended);
+});
+
+it('writes scheduler/tick before the cycle it opens', async () => {
+  const { compose, appended } = loopComposeV2();
+  const clock = fakeClock({ nextAt: 1_000 });
+  const loop = createExecutorLoopV2({ compose, clock, now: () => 1_000 });
+
+  loop.start(SCHEDULE);
+  loop.onBar(BAR);
+  await clock.emit({ at: 1_000, scheduledAt: 1_000, cause: 'bar' });
+
+  expect(typesOf(appended)).toEqual([
+    'scheduler/armed', 'scheduler/tick', 'cycle/start', 'cycle/end',
+  ]);
+  expect(appended[1]?.data).toEqual({
+    at: 1_000, scheduledAt: 1_000, cause: 'push', evaluated: 1, fired: 0,
   });
   expect(appended[2]?.data).toEqual({
-    cycleId: 'cy_1', reason: 'heartbeat', counts: { steps: 1, evaluated: 0, fired: 0 },
+    cycleId: 'cy_1',
+    stimulus: { kind: 'clock', cause: 'push', at: 1_000, scheduledAt: 1_000, tickSeq: 1 },
   });
   expect(appended[3]?.data).toEqual({
-    at: 1_000, scheduledAt: 1_000, cause: 'schedule', evaluated: 0, fired: 0,
+    cycleId: 'cy_1', reason: 'heartbeat', counts: { steps: 1, evaluated: 1, fired: 0 },
   });
   expectValidV2(appended);
 });
@@ -59,7 +79,9 @@ it('numbers cycles and starts idempotently', async () => {
   loop.start(SCHEDULE);
   expect(clock.starts).toHaveLength(1);
 
+  loop.onBar(BAR);
   await clock.emit({ cause: 'schedule' });
+  loop.onBar(BAR);
   await clock.emit({ cause: 'schedule' });
   expect(dataOf(appended, 'cycle/start').map((data) => (data as { cycleId: string }).cycleId))
     .toEqual(['cy_1', 'cy_2']);
@@ -72,6 +94,7 @@ it('continues the cycle sequence from the start option', async () => {
   const loop = createExecutorLoopV2({ compose, clock, now: () => 1_000 });
 
   loop.start(SCHEDULE, { tickSeq: 7, lastTickAt: 0 });
+  loop.onBar(BAR);
   await clock.emit({ cause: 'manual' });
   expect(appended.find((event) => event.type === 'cycle/start')?.data).toMatchObject({
     cycleId: 'cy_8', stimulus: { kind: 'clock', cause: 'manual', tickSeq: 8 },
@@ -90,10 +113,11 @@ it('records coalescing as v2 causes and still opens one cycle', async () => {
     { pendingCount: 2, causes: ['push'], at: 1_000 },
   ]);
 
+  loop.onBar(BAR);
   await clock.emit({ at: 1_200, scheduledAt: 1_000, cause: 'bar' });
   expect(dataOf(appended, 'cycle/start')).toHaveLength(1);
   expect(dataOf(appended, 'scheduler/tick')).toEqual([
-    { at: 1_200, scheduledAt: 1_000, cause: 'push', evaluated: 0, fired: 0 },
+    { at: 1_200, scheduledAt: 1_000, cause: 'push', evaluated: 1, fired: 0 },
   ]);
   expectValidV2(appended);
 });
@@ -123,6 +147,9 @@ it('counts evaluated bars and observations in scheduler/tick', async () => {
   expect(dataOf(appended, 'scheduler/tick')).toEqual([
     { at: 60_000, scheduledAt: 60_000, cause: 'push', evaluated: 3, fired: 0 },
   ]);
+  expect(dataOf(appended, 'cycle/end')).toEqual([
+    { cycleId: 'cy_1', reason: 'heartbeat', counts: { steps: 1, evaluated: 3, fired: 0 } },
+  ]);
   // v2 的 market/observation 是 watch 作用域，行情序列不落日志。
   expect(appended.some((event) => event.type === 'market/observation')).toBe(false);
   expectValidV2(appended);
@@ -144,8 +171,10 @@ it('contains a market port failure and closes the cycle as error', async () => {
   expect(dataOf(appended, 'error/raised')).toEqual([
     { code: 'market-observe-error', scope: 'market', retryable: true, message: 'feed down' },
   ]);
-  expect(dataOf(appended, 'cycle/end')).toEqual([
-    { cycleId: 'cy_1', reason: 'error', counts: { steps: 1, evaluated: 0, fired: 0 } },
+  // 求值失败但 evaluated / claimable 都是 0：按空 tick 处理，不补 cycle。
+  expect(dataOf(appended, 'cycle/end')).toEqual([]);
+  expect(dataOf(appended, 'scheduler/tick')).toEqual([
+    { at: 1_000, scheduledAt: 1_000, cause: 'schedule', evaluated: 0, fired: 0 },
   ]);
   expectValidV2(appended);
 });
@@ -233,6 +262,9 @@ it('claims an executor next-turn item at cycle start and pumps it before pending
   await clock.emit({ cause: 'schedule' });
 
   expect(e1.calls.map((entry) => entry.actionId)).toEqual(['n', 'i', 's']);
+  expect(dataOf(appended, 'scheduler/tick').at(-1)).toEqual({
+    at: 0, scheduledAt: 0, cause: 'schedule', evaluated: 0, fired: 3,
+  });
   expect(dataOf(appended, 'cycle/end').at(-1)).toEqual({
     cycleId: 'cy_2', reason: 'completed', counts: { steps: 4, evaluated: 0, fired: 3 },
   });
@@ -260,6 +292,7 @@ it('runs the compose own action first, then executors in header order', async ()
   expect(ran).toEqual(['pause']);
   expect(executors[EXEC1]!.calls.map((entry) => entry.actionId)).toEqual(['a']);
   expect(executors[EXEC2]!.calls.map((entry) => entry.actionId)).toEqual(['b']);
+  expect(dataOf(appended, 'scheduler/tick').at(-1)).toMatchObject({ fired: 3 });
   expect(dataOf(appended, 'cycle/end').at(-1)).toMatchObject({ counts: { fired: 3 } });
   expectValidV2(appended);
 });
@@ -476,6 +509,10 @@ it('withdraws a pending approval on stop instead of deciding it', async () => {
   expect(dataOf(appended, 'action/result')).toEqual([{
     actionId: 'a', status: 'rejected', data: { code: 'authorize-denied', reason: 'approval-withdrawn' },
   }]);
+  // stop 的优先级高过 denied：被 stop 打断的 cycle 一律 interrupted。
+  expect(dataOf(appended, 'cycle/end')).toEqual([
+    { cycleId: 'cy_1', reason: 'interrupted', counts: { steps: 2, evaluated: 0, fired: 1 } },
+  ]);
   expect(typesOf(appended).at(-1)).toBe('scheduler/stopped');
   expectValidV2(appended);
 });
@@ -505,9 +542,10 @@ it('waits for the active cycle and closes it as interrupted before scheduler/sto
 
   expect(loop.status).toBe('stopped');
   const types = typesOf(appended);
+  // tick 在开 cycle 之前就写了；stop 之后只有 cycle 的收尾与 scheduler/stopped。
   expect(types.at(-1)).toBe('scheduler/stopped');
-  expect(types.at(-2)).toBe('scheduler/tick');
-  expect(types.at(-3)).toBe('cycle/end');
+  expect(types.at(-2)).toBe('cycle/end');
+  expect(types.at(-3)).toBe('action/result');
   expect(dataOf(appended, 'scheduler/stopped')).toEqual([{ reason: 'session-stopped', lastTickAt: 1_000 }]);
   expect(dataOf(appended, 'cycle/end')).toEqual([
     { cycleId: 'cy_1', reason: 'interrupted', counts: { steps: 2, evaluated: 0, fired: 1 } },
@@ -545,6 +583,41 @@ it('never writes a v1 event group', async () => {
   expect(types.every((type) => type.startsWith('scheduler/') || type.startsWith('cycle/')
     || type.startsWith('risk/') || type.startsWith('approval/') || type.startsWith('error/')
     || type.startsWith('action/') || type.startsWith('venue/'))).toBe(true);
+  expectValidV2(appended);
+});
+
+it('sanitizes long error text so error/raised still passes the v2 guard', async () => {
+  const { compose, appended, executors } = loopComposeV2();
+  executors[EXEC1]!.respond = async () => { throw new Error(`venue down\n${'x'.repeat(400)}`); };
+  const clock = fakeClock();
+  const loop = createExecutorLoopV2({ compose, clock, now: () => 1_000 });
+  loop.start(SCHEDULE);
+  await compose.submit(call('order.place', E1, { actionId: 'a', admission: 'immediate' }));
+  await clock.emit({ cause: 'schedule' });
+
+  const raised = dataOf(appended, 'error/raised')[0] as { code: string; scope: string; message: string };
+  expect(raised.code.length).toBeLessThanOrEqual(200);
+  expect(raised.message.length).toBeLessThanOrEqual(200);
+  expect(raised.message.startsWith('venue down ')).toBe(true);
+  expect(/[\u0000-\u001f\u007f]/.test(raised.message)).toBe(false);
+  expectValidV2(appended);
+});
+
+it('maps a restart tick to the restore cause', async () => {
+  const { compose, appended } = loopComposeV2();
+  const clock = fakeClock();
+  const loop = createExecutorLoopV2({ compose, clock, now: () => 600_000 });
+  loop.start(SCHEDULE, { lastTickAt: 0, tickSeq: 5 });
+  expect(clock.starts).toEqual([{ schedule: SCHEDULE, options: { catchUp: undefined, lastTickAt: 0 } }]);
+
+  loop.onBar(BAR);
+  await clock.emit({ at: 600_000, scheduledAt: 60_000, cause: 'restart' });
+  expect(dataOf(appended, 'scheduler/tick')).toEqual([
+    { at: 600_000, scheduledAt: 60_000, cause: 'restore', evaluated: 1, fired: 0 },
+  ]);
+  expect(dataOf(appended, 'cycle/start')[0]).toMatchObject({
+    cycleId: 'cy_6', stimulus: { cause: 'restore', tickSeq: 6 },
+  });
   expectValidV2(appended);
 });
 

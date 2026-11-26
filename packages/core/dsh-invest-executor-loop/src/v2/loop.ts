@@ -11,11 +11,14 @@ import { observationKey, type MarketObservationPort, type MarketSeries } from '.
  * v2 循环：scheduler/* 记调度，cycle/start..end 是一次 tick 的括号，step/* 不再落日志。
  *
  * 与 v1 相同的部分：clock 驱动、BarInbox、MarketObservationPort、claim/pump 顺序、
- * stop 的三步顺序。两处形状差异必须记住：
+ * stop 的三步顺序。三处形状差异必须记住：
  *
- * 1. v2 的 `scheduler/tick` 带的是本次 tick 的结果计数（evaluated/fired），只有跑完
- *    observe 与 claim 才知道，所以它在 `cycle/end` 之后落盘，而不是 v1 那样先写 tick。
- * 2. v2 的 `market/observation` 是 watch 作用域的 `{watchId, at}`；逐 tick 的行情序列
+ * 1. 一次 tick 先求值（bars + 行情快照 + inbox），写自己的 `scheduler/tick`；空 tick
+ *    只有这一行，不开 cycle（spec 表 9「空 tick 不开 cycle」）。
+ * 2. 打开 cycle 时不再重复求值：observe 步用求值结果计数，`scheduler/tick.fired` 是求值时
+ *    刻 inbox 里的可 claim 数。cycle 运行期间新提交的 item 仍会被 claim/执行，但不计入
+ *    本次 tick 的 fired —— 它们属于下一次 tick 的求值。
+ * 3. v2 的 `market/observation` 是 watch 作用域的 `{watchId, at}`；逐 tick 的行情序列
  *    属于派生数据（spec §1.2「不存行情序列」），这里不再写，端口结果只用于 evaluated。
  *
  * 任何要进 event payload 的文本都先过 `eventText`：v2 guard 对 text 的上限是 200 字符且
@@ -102,6 +105,12 @@ interface CycleOutcome {
   error: boolean;
   denied: boolean;
   pending: boolean;
+}
+
+interface PreparedTick {
+  readonly evaluated: number;
+  readonly claimable: number;
+  readonly error: boolean;
 }
 
 function deniedOf(receipt: ExecutorReceipt): boolean {
@@ -264,21 +273,68 @@ class ExecutorLoopV2Impl implements ExecutorLoopV2 {
 
   private runTick(tick: ExecutorClockTick): Promise<void> {
     if (this.statusValue === 'stopped') return Promise.resolve();
-    const run = this.cycleChain.then(() => this.openCycle(tick));
+    const run = this.cycleChain.then(() => this.openTick(tick));
     this.cycleChain = run.catch(() => undefined);
     return run;
   }
 
-  private async openCycle(tick: ExecutorClockTick): Promise<void> {
+  /**
+   * 一次 tick：先求值、先生成 tick 行，再决定要不要开 cycle。
+   * 求值失败也只会落一行 error/raised；没有 bar/快照且没有可 claim 的 item 时到此为止。
+   */
+  private async openTick(tick: ExecutorClockTick): Promise<void> {
+    if (this.started !== undefined) await this.started;
+    this.lastTickAt = tick.at;
+    // tickSeq 是 tick 的序号（空 tick 也消耗一个），cycleId 沿用同一个数，restore 时才不会重号。
     const tickSeq = ++this.tickSeq;
+    const prepared = await this.evaluate();
+    await this.write({
+      v: 2,
+      type: 'scheduler/tick',
+      data: {
+        at: tick.at, scheduledAt: tick.scheduledAt, cause: schedulerCauseOf(tick.cause),
+        evaluated: prepared.evaluated, fired: prepared.claimable,
+      },
+    });
+    if (prepared.evaluated === 0 && prepared.claimable === 0) return;
+    await this.openCycle(tick, tickSeq, prepared);
+  }
+
+  private async evaluate(): Promise<PreparedTick> {
+    const aggregates = this.bars.drain();
+    const series = this.deps.series?.() ?? [];
+    const requested = new Set(series.map((one) => observationKey(one)));
+    let quotes = 0;
+    let error = false;
+    if (this.deps.observation !== undefined) {
+      try {
+        for (const quote of await this.deps.observation.observe(series)) {
+          if (!requested.has(observationKey(quote)) || !Number.isFinite(quote.last)) continue;
+          quotes += 1;
+        }
+      } catch (cause) {
+        error = true;
+        await this.raise('market-observe-error', 'market', true, messageOf(cause));
+      }
+    }
+    return {
+      evaluated: aggregates.length + quotes,
+      claimable: this.deps.compose.inbox().length,
+      error,
+    };
+  }
+
+  private async openCycle(tick: ExecutorClockTick, tickSeq: number, prepared: PreparedTick): Promise<void> {
     const cycleId = `cy_${tickSeq}`;
     const abort = new AbortController();
     this.abort = abort;
     this.cycleId = cycleId;
-    this.lastTickAt = tick.at;
-    const outcome: CycleOutcome = { steps: 0, evaluated: 0, fired: 0, error: false, denied: false, pending: false };
+    // 求值（bar 聚合 + 行情快照）在开 cycle 前已经做过，这里只是 cycle 的第 1 个 step。
+    const outcome: CycleOutcome = {
+      steps: 1, evaluated: prepared.evaluated, fired: 0,
+      error: prepared.error, denied: false, pending: false,
+    };
     try {
-      if (this.started !== undefined) await this.started;
       await this.write({
         v: 2,
         type: 'cycle/start',
@@ -292,13 +348,10 @@ class ExecutorLoopV2Impl implements ExecutorLoopV2 {
         },
       });
       try {
-        await this.observeStep(outcome);
         await this.claimNextTurn();
         await this.runOwnSteps(outcome);
         await this.pumpExecutors(outcome);
       } finally {
-        if (this.abort === abort) this.abort = undefined;
-        this.cycleId = undefined;
         await this.write({
           v: 2,
           type: 'cycle/end',
@@ -311,44 +364,19 @@ class ExecutorLoopV2Impl implements ExecutorLoopV2 {
         });
       }
     } finally {
-      await this.write({
-        v: 2,
-        type: 'scheduler/tick',
-        data: {
-          at: tick.at, scheduledAt: tick.scheduledAt, cause: schedulerCauseOf(tick.cause),
-          evaluated: outcome.evaluated, fired: outcome.fired,
-        },
-      });
+      if (this.abort === abort) this.abort = undefined;
+      this.cycleId = undefined;
     }
   }
 
   private reasonOf(outcome: CycleOutcome): CycleReason {
+    // stop 的优先级最高：被 stop 打断的 cycle 记 interrupted，即使中途有 deny/error。
+    if (this.stopping) return 'interrupted';
     if (outcome.error) return 'error';
     if (outcome.denied) return 'denied';
     if (outcome.pending) return 'pending';
-    if (this.stopping) return 'interrupted';
     if (outcome.fired === 0) return 'heartbeat';
     return 'completed';
-  }
-
-  private async observeStep(outcome: CycleOutcome): Promise<void> {
-    outcome.steps += 1;
-    const aggregates = this.bars.drain();
-    const series = this.deps.series?.() ?? [];
-    const requested = new Set(series.map((one) => observationKey(one)));
-    let quotes = 0;
-    if (this.deps.observation !== undefined) {
-      try {
-        for (const quote of await this.deps.observation.observe(series)) {
-          if (!requested.has(observationKey(quote)) || !Number.isFinite(quote.last)) continue;
-          quotes += 1;
-        }
-      } catch (error) {
-        outcome.error = true;
-        await this.raise('market-observe-error', 'market', true, messageOf(error));
-      }
-    }
-    outcome.evaluated += aggregates.length + quotes;
   }
 
   private async riskAuthorize(item: InboxItem): Promise<AuthorizeDecision> {
