@@ -14,12 +14,12 @@ import type {
   ExecutorEvent,
   ExecutorSessionHeader,
 } from 'dsh-invest-executor-session-format';
-import type { ExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence';
+import { PersistenceError, type ExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence';
 import { describeError } from '../../shared/errors.ts';
 import { createSessionCompose } from './executor-session-compose.ts';
 import { buildExecutorSessionHeader } from './executor-session-header.ts';
 import { createExecutorSessionService } from './executor-session-service.ts';
-import { createExecutorSessionRuntime } from './executor-session-runtime.ts';
+import { ExecutorRecoveryError, createExecutorSessionRuntime } from './executor-session-runtime.ts';
 
 /**
  * 一个根（一份持久化根）上的 会话编排：把 service（日志与锁）、compose（执行器与动作）
@@ -72,6 +72,14 @@ export interface ExecutorSessionHostOptions {
     handle: ExecutorSessionHandle,
     append: (event: PendingExecutorEvent) => Promise<void>,
   ) => Promise<void> | void;
+  /**
+   * running 恢复时的强制对账；runtime 在 recovered/closer/tick 之后、arm 之前调用。
+   * 抛错会被折成 `session/failed`，不留下一个永远 running 的会话。
+   */
+  readonly beforeArm?: (
+    handle: ExecutorSessionHandle,
+    compose: ComposeExecutor,
+  ) => Promise<void> | void;
   /** order 状态未知时的对账；按会话分派（同一宿主可能同时驱动多条会话）。 */
   readonly onUnknown?: (executorSessionId: string) => Promise<void> | void;
   /** loop 起来之后通知外部（行情订阅用它拿 header/持仓）。 */
@@ -108,6 +116,13 @@ export interface ExecutorSessionInspection {
   readonly riskMode?: string;
   /** 仍然打开着的 agent session（出生名单经 link 事件修正后）。 */
   readonly agents: readonly string[];
+}
+
+/** `restoreRunning` 的单条结果；state 只描述这次恢复，不改日志状态。 */
+export interface ExecutorSessionRestoreResult {
+  readonly sessionId: string;
+  readonly state: 'recovered' | 'skipped' | 'failed';
+  readonly error?: string;
 }
 
 /** `title/title` 只要最后一条。 */
@@ -176,6 +191,11 @@ export interface ExecutorSessionHost {
   read(executorSessionId: string): Promise<readonly ExecutorEvent[]>;
   /** 列表页投影：最新的在前；读不出来的会话跳过并 warn，不拖垮整张列表。 */
   list(): Promise<readonly ExecutorSessionListEntry[]>;
+  /**
+   * 启动恢复：只接管日志里仍是 running 的会话；stopped/failed/created 记 skipped。
+   * 锁被占（duplicate）也记 skipped，其它错误记 failed（会话侧已写 session/failed）。
+   */
+  restoreRunning(): Promise<readonly ExecutorSessionRestoreResult[]>;
   /** 单会话投影；没有 header（不存在或只剩目录）就是 undefined，不是空投影。 */
   inspect(executorSessionId: string): Promise<ExecutorSessionInspection | undefined>;
   /** 当前仍挂着 clock+loop 的会话 id；runtime 没接住的会话不在里面。 */
@@ -291,6 +311,7 @@ export function createExecutorSessionHost(
     ...(options.onUnknown === undefined ? {} : { onUnknown: options.onUnknown }),
     ...(options.onAttach === undefined ? {} : { onAttach: options.onAttach }),
     ...(options.onDetach === undefined ? {} : { onDetach: options.onDetach }),
+    ...(options.beforeArm === undefined ? {} : { beforeArm: async (handle: ExecutorSessionHandle, compose: ComposeExecutor) => { await options.beforeArm!(handle, compose); } }),
     ...(options.timers === undefined ? {} : { timers: options.timers }),
     ...(options.now === undefined ? {} : { now: options.now }),
   });
@@ -388,6 +409,18 @@ export function createExecutorSessionHost(
         return handle;
       } catch (error) {
         active.delete(handle.id);
+        // 只有「恢复流程自己失败」才把 running 收成 failed；锁被占等接线错误不动日志。
+        if (error instanceof ExecutorRecoveryError && handle.state === 'running') {
+          await service.append(handle, {
+            v: 2,
+            type: 'session/failed',
+            data: {
+              code: 'recovery-failed',
+              by: 'host',
+              reason: error.message.slice(0, 200),
+            },
+          }).catch(() => undefined);
+        }
         await runtime.release(handle.id).catch(() => undefined);
         await dropCompose(handle.id);
         await service.close(handle.id).catch(() => undefined);
@@ -456,6 +489,32 @@ export function createExecutorSessionHost(
     read: (executorSessionId) => options.persistence.read(executorSessionId),
 
     list: listEntries,
+
+    async restoreRunning() {
+      const entries = await listEntries();
+      const results: ExecutorSessionRestoreResult[] = [];
+      for (const entry of entries) {
+        if (entry.state !== 'running') {
+          results.push({ sessionId: entry.sessionId, state: 'skipped' });
+          continue;
+        }
+        try {
+          const opened = await host.open(entry.sessionId);
+          results.push({ sessionId: entry.sessionId, state: opened === undefined ? 'skipped' : 'recovered' });
+        } catch (error) {
+          if (error instanceof PersistenceError && error.code === 'duplicate') {
+            results.push({ sessionId: entry.sessionId, state: 'skipped', error: 'locked' });
+          } else {
+            results.push({
+              sessionId: entry.sessionId,
+              state: 'failed',
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
+        }
+      }
+      return results;
+    },
 
     async inspect(executorSessionId) {
       const header = await options.persistence.readHeader?.(executorSessionId);
