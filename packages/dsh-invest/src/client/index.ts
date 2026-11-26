@@ -842,24 +842,38 @@ export function apply(ctx: ClientCtx): void {
         // 席位是延迟到的:声明可能在这一次注入之后才回来,那时另一份挂载
         // 可能已经先坐下了 —— 所以决定要在**触发时**做,不是在登记时。
         if (entrySeated(ctx, BODY_SLOT, TAB_ID)) return undefined;
-        return slots.register(
-          {
-            name: BODY_SLOT,
-            key: TAB_ID,
-            locale: NAMESPACE,
-            children: {
-              'dsh-invest-home.tabs': { kind: 'list', scope: 'root' },
+        const body = (props?: TabSessionProps & { readonly renderSlot?: RenderSlot }): ReactElement => createElement(InvestTab, {
+          localeSource,
+          pages,
+          sessionId: props?.sessionId,
+          useSession: props?.useSession,
+          useSessions: props?.useSessions,
+          ...(props?.renderSlot === undefined ? {} : { renderSlot: props.renderSlot }),
+        });
+        /*
+         * 子席位名是**全局**的:旧版 dsh-invest-home 自己在 `shell.overlay` 的条目里
+         * 声明过同一个名字,新版把它挪到这一席。宿主对重复声明是抛错,而这份抛错
+         * 会带走整个正文 —— 用户看到的是投资 tab 整块空白,没有任何说明。
+         *
+         * 少了这条声明只意味着 `renderSlot` 那条路不通;自己声明白的 home 版本
+         * 照常工作,所以退回不带子席位的注册,把正文留住。
+         */
+        try {
+          return slots.register(
+            {
+              name: BODY_SLOT,
+              key: TAB_ID,
+              locale: NAMESPACE,
+              children: {
+                'dsh-invest-home.tabs': { kind: 'list', scope: 'root' },
+              },
             },
-          },
-          (props?: TabSessionProps & { readonly renderSlot?: RenderSlot }) => createElement(InvestTab, {
-            localeSource,
-            pages,
-            sessionId: props?.sessionId,
-            useSession: props?.useSession,
-            useSessions: props?.useSessions,
-            ...(props?.renderSlot === undefined ? {} : { renderSlot: props.renderSlot }),
-          }),
-        );
+            body,
+          );
+        } catch (error) {
+          log.warn(`正文席位的子席位声明被拒,退回不带子席位的注册:${String(error)}`);
+          return slots.register({ name: BODY_SLOT, key: TAB_ID, locale: NAMESPACE }, body);
+        }
       }));
     }
 
