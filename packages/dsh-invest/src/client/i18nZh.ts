@@ -99,6 +99,7 @@ export const DICT_ZH = {
   'chart.status.liveBack': '已恢复实时',
   'chart.status.ready': '就绪',
   'chart.status.unavailable': '数据源不可用',
+  'chart.status.initFailed': '图表无法启动',
   'chart.status.unresolved': '无法解析标的',
   'chartTabs.menu': '图表菜单',
   'chartTabs.newTab': '新建标签页',
