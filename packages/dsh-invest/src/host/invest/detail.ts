@@ -68,7 +68,6 @@ export function projectDetail(
     },
     ...(facet.news === undefined ? {} : { news: (query, ports) => tracked(() => facet.news!(query, ports)) }),
     ...(facet.profile === undefined ? {} : { profile: (query, ports) => tracked(() => facet.profile!(query, ports)) }),
-    ...(facet.depth === undefined ? {} : { depth: (query, ports) => tracked(() => facet.depth!(query, ports)) }),
-    ...(facet.live === undefined ? {} : { live: (section, query, ports, onResult) => facet.live!(section, query, ports, onResult) }),
+    ...(facet.live === undefined ? {} : { live: (section, query, ports, onResult) => facet.live!(section as 'news' | 'announcements' | 'profile', query, ports, onResult) }),
   };
 }

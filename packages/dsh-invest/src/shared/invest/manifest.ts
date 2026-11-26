@@ -282,9 +282,8 @@ export interface DetailFacet {
   /** 公告/披露。形状与 `news` 相同，但走独立 section。 */
   announcements?(q: DetailQuery, ports: DetailPorts): Promise<DetailResult<NewsFeed>>;
   profile?(q: DetailQuery, ports: DetailPorts): Promise<DetailResult<ProfileDocument>>;
-  depth?(q: DetailQuery, ports: DetailPorts): Promise<DetailResult<DepthSnapshot>>;
   live?(
-    section: 'news' | 'announcements' | 'profile' | 'depth',
+    section: 'news' | 'announcements' | 'profile',
     q: DetailQuery,
     ports: DetailLivePorts,
     onResult: (result: DetailResult<unknown>) => void,

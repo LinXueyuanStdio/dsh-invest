@@ -63,6 +63,5 @@ describe('projectDetail', () => {
     const provider = projectDetail(sampleManifest(), facet({ accepts: () => { throw new Error('boom'); } }));
     expect(provider.accepts({ venue: 'sse', ticker: '510050' })).toBe(false);
     expect(provider.news).toBeUndefined();
-    expect(provider.depth).toBeUndefined();
   });
 });

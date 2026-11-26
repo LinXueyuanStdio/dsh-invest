@@ -384,12 +384,11 @@ function testnetStream(): StreamFacet {
 function detailOf(venueId: string): DetailFacet {
   const provider = binanceDetailProvider();
   return {
-    caps: { sections: ['depth', 'news', 'profile'] },
+    caps: { sections: ['news', 'profile'] },
     priority: provider.priority ?? 100,
     accepts: (ref) => ref.venue === venueId && provider.accepts({ venue: ref.venue, ticker: ref.symbol }),
     profile: (q, ports) => provider.profile!(q, ports),
     news: (q, ports) => provider.news!(q, ports),
-    depth: (q, ports) => provider.depth!(q, ports),
     live: (section, q, ports, onResult) => provider.live!(section, q, ports, onResult),
   };
 }

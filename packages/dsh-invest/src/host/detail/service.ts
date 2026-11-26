@@ -259,6 +259,7 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
     query: DetailQuery,
     hints: WorkspaceHints,
   ): Promise<DetailResponse<unknown>> => {
+    if (section === 'depth') return notCovered('depth', query.locale);
     const key = keyOf(section, query);
     // provider 集合变了（插件晚到/卸载/优先级变化）时旧结果不能再当首选：
     // 否则先注册的低优先级 provider 会被 10 分钟缓存钉住。工作区也进键，
@@ -297,7 +298,7 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
 
       const candidates = deps.registry
         .providers({ venue: query.venue, ticker: query.ticker })
-        .filter((provider) => typeof provider[section] === 'function');
+        .filter((provider) => typeof (provider as Partial<Record<DetailSection, unknown>>)[section] === 'function');
       /*
        * 详情场景是 core-owned：候选来自 manifest 的 detail 切面，不新增 binding。
        * `profile` 是合并式，顺序仍按 priority；其余 section 交给仲裁器重排并记账。

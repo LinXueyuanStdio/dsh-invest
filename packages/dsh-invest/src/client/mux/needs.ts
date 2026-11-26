@@ -11,7 +11,7 @@ import { DETAIL_DATASET_IDS } from '../../shared/detail.ts';
 import { SESSION_JOURNAL_DATASET_ID, SESSION_VIEW_DATASET_ID } from '../../shared/invest/session.ts';
 import type { ContractSpec, MarketFamily } from '../../shared/invest/identity.ts';
 import type { KindId } from '../../shared/mux/wire.ts';
-import { QUOTES_DATASET_ID, type WatchlistQuote } from '../../shared/watchlist.ts';
+import type { WatchlistQuote } from '../../shared/watchlist.ts';
 import type { MuxClient, MuxFrameMeta, MuxStreamStatus } from './client.ts';
 
 /** 语义 need。卡片声明它，不决定底层走哪个 kind。 */
@@ -237,29 +237,18 @@ function groupKeyOf(wire: WireNeed): string {
 }
 
 function idsOf(wire: WireNeed): readonly string[] {
-  if (isQuotesDatasetWire(wire)) {
-    const params = wire.key['params'];
-    const ids = isRecord(params) ? params['ids'] : undefined;
-    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string' && id !== '') : [];
-  }
   const ids = wire.key['ids'];
   return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string' && id !== '') : [];
 }
 
-/** 报价的两种 wire：P3 的 dataset 与旧宿主回退的 quotes kind。 */
-function isQuotesDatasetWire(wire: WireNeed): boolean {
-  return wire.kind === 'dataset' && wire.key['dataset'] === QUOTES_DATASET_ID;
-}
-
 function isQuotesWire(wire: WireNeed | undefined): boolean {
-  return wire !== undefined && (wire.kind === 'quotes' || isQuotesDatasetWire(wire));
+  return wire?.kind === 'quotes';
 }
 
 function quotesParamsOf(wire: WireNeed): { refreshSec: number; global: boolean } {
-  const params = isQuotesDatasetWire(wire) && isRecord(wire.key['params']) ? wire.key['params'] : wire.key;
   return {
-    refreshSec: typeof params['refreshSec'] === 'number' ? params['refreshSec'] : DEFAULT_REFRESH_SEC,
-    global: params['global'] === true,
+    refreshSec: typeof wire.key['refreshSec'] === 'number' ? wire.key['refreshSec'] : DEFAULT_REFRESH_SEC,
+    global: wire.key['global'] === true,
   };
 }
 
@@ -272,26 +261,20 @@ export function wireNeedOf(need: Need, options: NeedOptions = {}): WireNeed {
   switch (need.kind) {
     case 'price':
       return {
-        kind: 'dataset',
+        kind: 'quotes',
         key: {
-          dataset: QUOTES_DATASET_ID,
-          params: {
-            ids: [need.instrument],
-            refreshSec: need.refreshSec ?? options.refreshSec ?? DEFAULT_REFRESH_SEC,
-            global: need.global ?? options.global === true,
-          },
+          ids: [need.instrument],
+          refreshSec: need.refreshSec ?? options.refreshSec ?? DEFAULT_REFRESH_SEC,
+          global: need.global ?? options.global === true,
         },
       };
     case 'quote-batch':
       return {
-        kind: 'dataset',
+        kind: 'quotes',
         key: {
-          dataset: QUOTES_DATASET_ID,
-          params: {
-            ids: sortedIds(need.ids),
-            refreshSec: need.refreshSec ?? options.refreshSec ?? DEFAULT_REFRESH_SEC,
-            global: need.global ?? options.global === true,
-          },
+          ids: sortedIds(need.ids),
+          refreshSec: need.refreshSec ?? options.refreshSec ?? DEFAULT_REFRESH_SEC,
+          global: need.global ?? options.global === true,
         },
       };
     case 'bars':
@@ -387,26 +370,6 @@ export function wireNeedOf(need: Need, options: NeedOptions = {}): WireNeed {
 
 /** 详情内容 need 的旧宿主回退：老宿主没有 detail dataset，只能走 detail kind。 */
 function fallbackWireOf(need: Need, options: NeedOptions = {}): WireNeed | undefined {
-  if (need.kind === 'price') {
-    return {
-      kind: 'quotes',
-      key: {
-        ids: [need.instrument],
-        refreshSec: need.refreshSec ?? options.refreshSec ?? DEFAULT_REFRESH_SEC,
-        global: need.global ?? options.global === true,
-      },
-    };
-  }
-  if (need.kind === 'quote-batch') {
-    return {
-      kind: 'quotes',
-      key: {
-        ids: sortedIds(need.ids),
-        refreshSec: need.refreshSec ?? options.refreshSec ?? DEFAULT_REFRESH_SEC,
-        global: need.global ?? options.global === true,
-      },
-    };
-  }
   if (need.kind === 'session-view') {
     return {
       kind: 'exec-view',
@@ -506,18 +469,9 @@ function desiredWireOf(group: Group): WireNeed | undefined {
     for (const id of idsOf(source)) ids.add(id);
   }
   const params = quotesParamsOf(wire);
-  if (wire.kind === 'quotes') {
-    return {
-      kind: 'quotes',
-      key: { ids: sortedIds([...ids]), refreshSec: params.refreshSec, global: params.global },
-    };
-  }
   return {
-    kind: 'dataset',
-    key: {
-      dataset: QUOTES_DATASET_ID,
-      params: { ids: sortedIds([...ids]), refreshSec: params.refreshSec, global: params.global },
-    },
+    kind: 'quotes',
+    key: { ids: sortedIds([...ids]), refreshSec: params.refreshSec, global: params.global },
   };
 }
 

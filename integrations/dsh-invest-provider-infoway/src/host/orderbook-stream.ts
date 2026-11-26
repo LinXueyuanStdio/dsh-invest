@@ -1,5 +1,5 @@
 /**
- * Infoway盘口的行情切面：把 detail depth 的轮询包成 `orderbook` 通道。
+ * Infoway盘口的行情切面：盘口轮询切面。
  *
  * Infoway没有盘口推送，只能按 3s 轮询；连接/宽限/重连仍归 Hub。
  *
@@ -10,16 +10,16 @@ import type {
   ConnectionDriver,
   ConnectionInit,
   DepthSnapshot,
-  DetailFacet,
   DetailPorts,
   StreamFacet,
   StreamFrame,
 } from 'dsh-invest';
+import type { InfowayDepthReader } from './detail.ts';
 
 const INTERVAL_MS = 3_000;
 
 export interface InfowayOrderBookOptions {
-  readonly detail: Pick<DetailFacet, 'accepts' | 'depth'>;
+  readonly detail: InfowayDepthReader;
   readonly intervalMs?: number;
   readonly warn?: (message: string) => void;
 }

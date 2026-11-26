@@ -9,7 +9,7 @@ import {
   type WireNeed,
 } from '../../../src/client/mux/needs.ts';
 import { useDataJournal, useDataNeed, usePrice, useQuoteBatch } from '../../../src/client/use-data-need.ts';
-import { QUOTES_DATASET_ID, type WatchlistQuote } from '../../../src/shared/watchlist.ts';
+import type { WatchlistQuote } from '../../../src/shared/watchlist.ts';
 import type { MuxStreamStatus } from '../../../src/client/mux/client.ts';
 
 interface Call {
@@ -111,10 +111,7 @@ describe('useDataNeed', () => {
     act(() => { vi.advanceTimersByTime(5); });
 
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.need).toMatchObject({
-      kind: 'dataset',
-      key: { dataset: QUOTES_DATASET_ID, params: { ids: ['a:1', 'a:2'] } },
-    });
+    expect(calls[0]!.need).toMatchObject({ kind: 'quotes', key: { ids: ['a:1', 'a:2'] } });
     act(() => {
       calls[0]!.handlers.onFrame({ quotes: [quote('a:1', 1), quote('a:2', 2)] });
     });
@@ -134,10 +131,7 @@ describe('useDataNeed', () => {
     });
     act(() => { vi.advanceTimersByTime(5); });
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.need).toMatchObject({
-      kind: 'dataset',
-      key: { dataset: QUOTES_DATASET_ID, params: { ids: ['a:1', 'a:2', 'a:3'] } },
-    });
+    expect(calls[0]!.need).toMatchObject({ kind: 'quotes', key: { ids: ['a:1', 'a:2', 'a:3'] } });
     bus.dispose();
   });
 

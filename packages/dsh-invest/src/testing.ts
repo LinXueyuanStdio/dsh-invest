@@ -217,7 +217,7 @@ export function describeVenue(
           fail(manifest, `detail.caps.sections 含未知 section '${String(section)}'`);
         }
       }
-      for (const section of DETAIL_SECTIONS) {
+      for (const section of DETAIL_SECTIONS.filter((one) => one !== 'depth')) {
         const advertised = detail.caps.sections.includes(section as DetailSection);
         const implemented = typeof detail[section] === 'function';
         if (advertised !== implemented) {

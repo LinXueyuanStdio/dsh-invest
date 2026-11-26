@@ -125,7 +125,6 @@ import { createMergedDetailRegistry } from './host/detail/merged.ts';
 import { registerDetailActions } from './host/detail/actions.ts';
 import { createDetailService, type DetailService } from './host/detail/service.ts';
 import { createDetailDatasets } from './host/detail/datasets.ts';
-import { createQuotesDataset } from './host/watchlist/dataset.ts';
 import { createExecutorDatasets } from './host/trading/executor-datasets.ts';
 import { handleDetailRoute } from './host/detail/routes.ts';
 import { createDetailChartStore, type DetailChartStore } from './host/detail-chart-store.ts';
@@ -2953,7 +2952,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   let hubProxyFor: ((workspace?: string) => Promise<string | undefined>) | undefined;
   const investHub = createInvestHub({
     proxyFor: (workspace) => hubProxyFor?.(workspace) ?? Promise.resolve(undefined),
-    // orderbook 只来自 provider 自己的 stream 切面；detail depth 只服务详情首屏/回退，
+    // orderbook 只来自 provider 自己的 stream 切面；
     // 不再被借成市场行情。
     streamOf: (venue) => investRuntime.streamOf(venue),
     port: {
@@ -4723,7 +4722,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
      */
     const disposeDatasets = investRuntime.provideDatasets([
       ...createDetailDatasets({ service: detailService }),
-      createQuotesDataset({ watchlist }),
       ...createExecutorDatasets({
         sessionsFor: (hints) => executorSessionsFor(hints),
         warn: (message) => log.warn(message),

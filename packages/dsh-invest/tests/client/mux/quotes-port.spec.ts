@@ -42,34 +42,18 @@ class FakeClient implements MuxClient {
 const QUOTE = { instrumentId: 'cn:0', price: 9 } as unknown as WatchlistQuote;
 
 describe('端口', () => {
-  test('key 带 ids/refreshSec/global，kind 是 quotes dataset', () => {
+  test('key 带 ids/refreshSec/global，kind 是 quotes', () => {
     const client = new FakeClient();
     createMuxQuotesPort(client).subscribe(
       { ids: ['cn:1', 'cn:0'], refreshSec: 30, global: true },
       { onQuotes: () => {} },
     );
     expect(client.last().need).toEqual({
-      kind: 'dataset',
-      key: {
-        dataset: 'dsh-invest:quotes',
-        params: { ids: ['cn:1', 'cn:0'], refreshSec: 30, global: true },
-      },
+      kind: 'quotes',
+      key: { ids: ['cn:1', 'cn:0'], refreshSec: 30, global: true },
     });
   });
 
-  test('dataset 不存在时回退 quotes kind', () => {
-    const client = new FakeClient();
-    const seen: string[] = [];
-    createMuxQuotesPort(client).subscribe(
-      { ids: ['cn:0'] },
-      { onQuotes: (quotes) => { seen.push(quotes[0]?.instrumentId ?? ''); } },
-    );
-    client.last().handlers.onError?.('not-covered', '没有注册 dataset');
-    expect(client.subs).toHaveLength(2);
-    expect(client.last().need).toEqual({ kind: 'quotes', key: { ids: ['cn:0'] } });
-    client.last().handlers.onFrame?.({ quotes: [QUOTE] }, {});
-    expect(seen).toEqual(['cn:0']);
-  });
 
   test('{quotes} 帧交给回调；不是数组就丢掉', () => {
     const client = new FakeClient();
@@ -116,8 +100,8 @@ describe('ctx.invest.quotes 门面', () => {
     const stop = api.subscribe(['cn:0'], { refreshSec: 10 }, (list) => quotes.push(list));
     expect(stop).toBeTypeOf('function');
     expect(client.last().need).toEqual({
-      kind: 'dataset',
-      key: { dataset: 'dsh-invest:quotes', params: { ids: ['cn:0'], refreshSec: 10 } },
+      kind: 'quotes',
+      key: { ids: ['cn:0'], refreshSec: 10 },
     });
     client.last().handlers.onFrame({ quotes: [QUOTE] }, {});
     expect(quotes).toEqual([[QUOTE]]);
