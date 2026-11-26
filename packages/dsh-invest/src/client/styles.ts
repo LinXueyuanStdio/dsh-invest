@@ -14909,13 +14909,6 @@ const CSS = `
   height: 100%;
 }
 
-.dsh-invest-instrument-dock-head {
-  display: flex;
-  flex: none;
-  justify-content: flex-end;
-  padding: 2px 8px 0;
-}
-
 .dsh-invest-instrument-dock-body {
   flex: 1 1 auto;
   min-height: 0;
