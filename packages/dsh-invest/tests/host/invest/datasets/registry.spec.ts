@@ -41,6 +41,13 @@ describe('dataset registry', () => {
     expect(() => second()).not.toThrow();
   });
 
+  it('projects delivery: latest by default, journal when declared', () => {
+    const registry = createDatasetRegistry({ warn: () => {} });
+    registry.provide(provider('x:latest'));
+    registry.provide({ ...provider('x:journal'), delivery: 'journal' });
+    expect(registry.info().map((one) => one.delivery)).toEqual(['latest', 'journal']);
+  });
+
   it('normalizes control/minInterval/hasSubscribe', () => {
     const registry = createDatasetRegistry({ warn: () => {} });
     registry.provide({ ...provider('x:control'), control: true, minIntervalMs: 0, cacheTtlMs: 0, subscribe: () => ({ stop: () => {} }) });

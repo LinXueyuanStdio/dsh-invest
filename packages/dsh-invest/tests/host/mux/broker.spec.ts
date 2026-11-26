@@ -189,6 +189,34 @@ describe('宽限与 lastTtl', () => {
 });
 
 describe('投递', () => {
+  test('meta 的 stale/source/degraded 原样扇出，并在 replay 里保留', async () => {
+    vi.useFakeTimers();
+    let upstream: MuxSink | undefined;
+    const plan: MuxPlanner = async () => ({
+      identity: 'same',
+      open: async (sink) => {
+        upstream = sink;
+        return { stop: () => {} };
+      },
+    });
+    const broker = createMuxBroker({ plan, lastTtlMs: 1000 });
+    const a = recorder();
+    await broker.subscribe(request(a.sink));
+    upstream!.push({ price: 1 }, { asOf: 7, stale: true, source: 'sina:global', degraded: true });
+    expect(a.frames).toEqual([{
+      payload: { price: 1 },
+      meta: { asOf: 7, stale: true, source: 'sina:global', degraded: true },
+    }]);
+
+    const b = recorder();
+    await broker.subscribe(request(b.sink));
+    expect(b.frames).toEqual([{
+      payload: { price: 1 },
+      meta: { asOf: 7, stale: true, source: 'sina:global', degraded: true, replay: true },
+    }]);
+    await broker.dispose();
+  });
+
   test('status 与 error 扇出到全部订阅者', async () => {
     const sinks: MuxSink[] = [];
     const plan: MuxPlanner = async () => ({

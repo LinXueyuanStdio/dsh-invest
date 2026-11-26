@@ -107,6 +107,8 @@ export interface DatasetInfo {
   /** 每版本的展示列（标签/单位）；与 `schemas` 一起下发。 */
   readonly columns?: Readonly<Record<string, readonly DataColumn[]>>;
   readonly control: boolean;
+  /** 缺省 latest；journal 由 provider 声明。 */
+  readonly delivery?: 'latest' | 'journal';
   readonly hasSubscribe: boolean;
 }
 
@@ -244,6 +246,10 @@ export type HostFrame =
       readonly stale?: true;
       /** 重连后补发的缓存值（不等于 `stale`）。 */
       readonly replay?: true;
+      /** 实际供数的 dataset id（场景选择层写入；直连 dataset 时可省略）。 */
+      readonly source?: string;
+      /** 发生了现场回退（场景选择层写入）。 */
+      readonly degraded?: true;
     }
   | { readonly ch: 'status'; readonly id?: string; readonly state: 'live' | 'retrying' | 'down' }
   | {
@@ -498,6 +504,8 @@ function parseFrame(value: Record<string, unknown>): HostFrame | undefined {
     ...(asOf === undefined ? {} : { asOf }),
     ...(optionalTrue(value.stale) === true ? { stale: true as const } : {}),
     ...(optionalTrue(value.replay) === true ? { replay: true as const } : {}),
+    ...(typeof value.source === 'string' && value.source !== '' ? { source: value.source } : {}),
+    ...(optionalTrue(value.degraded) === true ? { degraded: true as const } : {}),
   };
 }
 

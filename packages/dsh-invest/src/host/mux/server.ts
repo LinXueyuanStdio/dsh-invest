@@ -58,7 +58,13 @@ export interface MuxSocket {
 
 /** 一条订阅的接收端。`push` 返回 false 表示这一帧没接住（背压）。 */
 export interface MuxSink {
-  push(payload: unknown, meta?: { readonly asOf?: number; readonly stale?: true; readonly replay?: true }): boolean;
+  push(payload: unknown, meta?: {
+    readonly asOf?: number;
+    readonly stale?: true;
+    readonly replay?: true;
+    readonly source?: string;
+    readonly degraded?: true;
+  }): boolean;
   status(state: 'live' | 'retrying' | 'down'): void;
   error(code: string, message: string): void;
 }
@@ -77,6 +83,8 @@ export interface MuxHandle {
   readonly dead?: boolean;
   /** 投递模式；缺省 `stream`。 */
   readonly mode?: 'stream' | 'poll';
+  /** 投递语义；缺省按 kind 的 `delivery`。 */
+  readonly delivery?: 'latest' | 'journal';
   /** 实际服务的载荷版本（dataset 用）。 */
   readonly version?: number;
   readonly intervalMs?: number;
@@ -217,9 +225,29 @@ interface MuxLane {
   readonly detach: () => void;
 }
 
+/** 一帧的附加信息（与线上 `frame` 的可选字段一一对应）。 */
+interface FrameMeta {
+  asOf?: number;
+  stale?: boolean;
+  replay?: boolean;
+  source?: string;
+  degraded?: boolean;
+}
+
+/** 复制一帧的附加信息（不复制 `replay`：它只在恢复时临时加）。 */
+function copyMeta(meta: { asOf?: number; stale?: true; replay?: true; source?: string; degraded?: true }): FrameMeta {
+  return {
+    ...(meta.asOf === undefined ? {} : { asOf: meta.asOf }),
+    ...(meta.stale === true ? { stale: true } : {}),
+    ...(meta.source === undefined ? {} : { source: meta.source }),
+    ...(meta.degraded === true ? { degraded: true } : {}),
+  };
+}
+
 /** 一条订阅的内部状态。 */
 interface Subscription {
   readonly kind: KindId;
+  delivery: 'latest' | 'journal';
   readonly abort: AbortController;
   /** 已写出的最大序号；`latest` 可以跳号。 */
   seq: number;
@@ -229,7 +257,7 @@ interface Subscription {
   /** 页面是否可见（§18）：隐藏时不投递，只留缓冲。 */
   active: boolean;
   /** 隐藏期间攒下的帧（latest 只留最后一帧）。 */
-  readonly paused: Array<{ readonly payload: unknown; readonly meta?: { asOf?: number; stale?: boolean; replay?: boolean } }>;
+  readonly paused: Array<{ readonly payload: unknown; readonly meta?: FrameMeta }>;
   /** 隐藏期间因为 journal 溢出而丢过帧。 */
   pausedDropped: boolean;
   /** ack 之前到达的帧，按序补发。 */
@@ -237,7 +265,7 @@ interface Subscription {
   /** 页面切换可见性（同一个 sub id 的重复帧）。 */
   setActive(next: boolean): void;
   /** 最近一次真正写出的帧（数据车道丢帧后用它补一帧 `replay`）。 */
-  lastPushed?: { readonly payload: unknown; readonly meta?: { asOf?: number; stale?: boolean } };
+  lastPushed?: { readonly payload: unknown; readonly meta?: FrameMeta };
   /** 数据车道丢过帧，下一次水位回落时补一帧 `replay`。 */
   replayPending: boolean;
   /** 补那帧 `replay`（由 `startSubscription` 的闭包实现）。 */
@@ -377,7 +405,7 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
             seen.add(entry.id);
             const sub = conn.subscriptions.get(entry.id);
             if (sub === undefined) continue;
-            if (deliveryOf(sub.kind) === 'journal') {
+            if (sub.delivery === 'journal') {
               enqueue(conn, 'control', serializeHostFrame({ ch: 'status', id: entry.id, state: 'down' }));
               errorFrame(conn, entry.id, 'subscription-overflow', '这条订阅的接收端跟不上，已停止', true);
               stopSubscription(sub);
@@ -580,6 +608,7 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
     const abort = new AbortController();
     const sub: Subscription = {
       kind: frame.kind,
+      delivery: deliveryOf(frame.kind),
       abort,
       seq: 0,
       acked: false,
@@ -594,7 +623,9 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
     };
     conn.subscriptions.set(frame.id, sub);
     /** 写一帧（分配 seq、检查大小、按 ack 状态入队或暂存）。 */
-    const writeFrame = (payload: unknown, meta?: { asOf?: number; stale?: boolean; replay?: boolean }): boolean => {
+    const writeFrame = (payload: unknown, meta?: {
+      asOf?: number; stale?: boolean; replay?: boolean; source?: string; degraded?: boolean;
+    }): boolean => {
       if (sub.stopped || conn.closed) return false;
       sub.seq += 1;
       const text = serializeHostFrame({
@@ -605,6 +636,8 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
         ...(meta?.asOf === undefined ? {} : { asOf: meta.asOf }),
         ...(meta?.stale === true ? { stale: true as const } : {}),
         ...(meta?.replay === true ? { replay: true as const } : {}),
+        ...(meta?.source === undefined ? {} : { source: meta.source }),
+        ...(meta?.degraded === true ? { degraded: true as const } : {}),
       });
       if (text.length > limits.maxFrameBytes) {
         // 单帧过大只关这条订阅：分页是 kind 的职责。
@@ -629,7 +662,7 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
         errorFrame(conn, frame.id, 'subscription-overflow', '页面隐藏期间的帧超过上限', true);
       }
       const buffered = sub.paused.splice(0, sub.paused.length);
-      const journal = deliveryOf(frame.kind) === 'journal';
+      const journal = sub.delivery === 'journal';
       for (const item of buffered) {
         if (!journal) { writeFrame(item.payload, { ...(item.meta ?? {}), replay: true }); continue; }
         writeFrame(item.payload, item.meta);
@@ -642,7 +675,7 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
         // 回头补 `replay` 用的就是它。
         sub.lastPushed = {
           payload,
-          ...(meta === undefined ? {} : { meta: { ...(meta.asOf === undefined ? {} : { asOf: meta.asOf }), ...(meta.stale === true ? { stale: true } : {}) } }),
+          ...(meta === undefined ? {} : { meta: { ...copyMeta(meta), replay: undefined } }),
         };
         /*
          * 页面隐藏（§18 / D-65）：不投递，只留缓冲。
@@ -650,7 +683,7 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
          * 超过 `maxQueue` 就记一次丢弃，恢复时用 `subscription-overflow` 告诉页面。
          */
         if (!sub.active) {
-          const journal = deliveryOf(frame.kind) === 'journal';
+          const journal = sub.delivery === 'journal';
           if (!journal) sub.paused.splice(0, sub.paused.length, { payload, ...(meta === undefined ? {} : { meta }) });
           else if (sub.paused.length < limits.maxQueue) sub.paused.push({ payload, ...(meta === undefined ? {} : { meta }) });
           else sub.pausedDropped = true;
@@ -708,6 +741,7 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
         return;
       }
       sub.handle = handle;
+      sub.delivery = handle.delivery ?? deliveryOf(frame.kind);
       sub.acked = true;
       enqueue(conn, 'control', serializeHostFrame({
         ch: 'ack',

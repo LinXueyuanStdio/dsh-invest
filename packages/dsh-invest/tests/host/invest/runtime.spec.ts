@@ -656,6 +656,7 @@ describe('dataset 注册面', () => {
       {
         id: 'x:data',
         current: 1,
+        delivery: 'latest',
         versions: [1],
         schemas: 'opaque',
         title: { zh: 'x:data', en: 'x:data' },
@@ -666,6 +667,7 @@ describe('dataset 注册面', () => {
       {
         id: 'x:layout',
         current: 1,
+        delivery: 'latest',
         versions: [1],
         schemas: 'opaque',
         title: { zh: 'x:layout', en: 'x:layout' },

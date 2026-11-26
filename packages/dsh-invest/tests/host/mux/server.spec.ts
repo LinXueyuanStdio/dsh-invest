@@ -249,6 +249,34 @@ describe('数据车道积压（§18 两行）', () => {
   });
 });
 
+describe('per-subscription delivery（dataset 的 journal）', () => {
+  test('handle.delivery=journal 覆盖 kind 的 latest：隐藏期间按序缓冲，恢复全补', async () => {
+    let push: ((payload: unknown) => void) | undefined;
+    const server = createMuxServer({
+      open: async (request) => {
+        push = (payload) => { request.sink.push(payload); };
+        return { stop: () => {}, delivery: 'journal' as const };
+      },
+      kinds: () => [{ id: 'dataset', title: { zh: '数据集', en: 'Dataset' }, key: 'params', delivery: 'latest', version: 1 }],
+    });
+    const { socket } = await connected(server);
+    socket.receive(JSON.stringify({ ch: 'sub', id: 'dataset:x', kind: 'dataset', key: {}, active: false }));
+    await flush();
+    push?.({ n: 1 });
+    push?.({ n: 2 });
+    await flush();
+    expect(socket.sent.filter((one) => one.includes('"ch":"frame"'))).toHaveLength(0);
+
+    socket.receive(JSON.stringify({ ch: 'sub', id: 'dataset:x', kind: 'dataset', key: {}, active: true }));
+    await flush();
+    const frames = socket.sent.filter((one) => one.includes('"ch":"frame"'));
+    expect(frames).toHaveLength(2);
+    expect(frames[0]).toContain('"n":1');
+    expect(frames[1]).toContain('"n":2');
+    server.close();
+  });
+});
+
 describe('可见性（§18 / D-65）', () => {
   test('active:false 时不投递；恢复时 latest 只补一帧并标 replay', async () => {
     const frames: string[] = [];
