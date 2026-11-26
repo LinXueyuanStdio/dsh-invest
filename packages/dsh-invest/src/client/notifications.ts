@@ -60,6 +60,11 @@ export function showToast(request: ToastRequest): void {
   });
 }
 
+/** 关掉一条按 id 发出去的通知(例如那次失败已经自愈)。 */
+export function dismissToast(id: string): void {
+  toast.dismiss(id);
+}
+
 /**
  * 标的详情页的 `ctx.toast` 落到同一面。
  * 一条 id:详情页的失败通常成串出现(取数 + 补数据),不该一人一张卡。

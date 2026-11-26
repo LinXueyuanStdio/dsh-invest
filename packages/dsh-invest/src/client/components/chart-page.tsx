@@ -52,6 +52,7 @@ import { registerChartActions } from '../chart/actions.ts';
 import { reportToHost } from '../diagnostics.ts';
 import { GENERIC_TIMEFRAMES } from '../../shared/sources.ts';
 import type { ChartController, ChartStatus, WorkspaceInfo } from '../chart/controller.ts';
+import { dismissToast, showToast } from '../notifications.ts';
 import { createDrawingSync, type DrawingSync } from '../chart/drawings.ts';
 import { fetchSourceAlternatives, type SourceAlternative } from '../chart/alternatives.ts';
 import { registerHostVenue } from '../chart/host-provider.ts';
@@ -417,6 +418,19 @@ function engineFactories(indicatorEngines: {
 }
 
 /** 文档来源的说明;正常读到文件时不加噪音。 */
+/**
+ * 一次性失败:同一类失败的后续消息原地更新(画线自动保存每次编辑都会提交,失败会连发),
+ * 6 秒够读完一条带原因的文案。
+ */
+type FailureArea = 'save' | 'restore' | 'studies' | 'type' | 'view' | 'config';
+
+/** 一次成功装载之后,这些告警都过期了 —— 它们说的是上一次失败。 */
+const FAILURE_AREAS: readonly FailureArea[] = ['save', 'restore', 'studies', 'type', 'view', 'config'];
+
+function notifyFailure(area: FailureArea, title: string): void {
+  showToast({ kind: 'error', title, id: `chart.${area}`, duration: 6000 });
+}
+
 function documentNote(document: PageDocument, t: Translate): string | undefined {
   if (document.degraded) return t('chart.document.degraded');
   if (document.source === 'backup') return t('chart.document.backup');
@@ -454,7 +468,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     id: '1', label: '1', rows: 1, cols: 1, cells: 1, sync: {},
   });
   /** 一次性的告警文本(画线没保存、内容没恢复);比文档来源更该被看见。 */
-  const [notice, setNotice] = useState<string | undefined>(undefined);
   /**
    * 工具栏换市场最终没保存。
    *
@@ -721,7 +734,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         if (value === lastWorkspace) return Promise.resolve();
         lastWorkspace = value;
         const next = queueWorkspaceWrite(JSON.parse(value) as unknown).catch((error: unknown) => {
-          setNotice(t('chart.notice.saveFailed', { message: describeError(error) }));
+          notifyFailure('save', t('chart.notice.saveFailed', { message: describeError(error) }));
         });
         workspaceWrite = next;
         return next;
@@ -815,7 +828,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       // 只关心图表文档类的动作;别的 display 动作由别的页面订阅同一个事件。
       if (!action.startsWith('chart.')) return;
       displayQueue = displayQueue.then(followDisplayAction).catch((error: unknown) => {
-        setNotice(t('chart.notice.restoreFailed', { reason: describeError(error) }));
+        notifyFailure('restore', t('chart.notice.restoreFailed', { reason: describeError(error) }));
       });
     });
 
@@ -839,7 +852,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         target.setDrawings(drawings);
         for (const study of studies) await target.addStudy(study);
       } catch (error) {
-        setNotice(t('chart.notice.restoreFailed', { reason: describeError(error) }));
+        notifyFailure('restore', t('chart.notice.restoreFailed', { reason: describeError(error) }));
       } finally {
         holdStudiesBaseline(target);
       }
@@ -900,11 +913,11 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           const result = await documents.commit({ studies }, current.revision);
           if (result.ok) return;
           if (attempt === 0 && result.code === 'stale-revision' && 'revision' in result) continue;
-          setNotice(t('chart.notice.studiesFailed', { message: 'message' in result ? result.message : result.code }));
+          notifyFailure('studies', t('chart.notice.studiesFailed', { message: 'message' in result ? result.message : result.code }));
           return;
         }
       } catch (error) {
-        setNotice(t('chart.notice.studiesFailed', { message: describeError(error) }));
+        notifyFailure('studies', t('chart.notice.studiesFailed', { message: describeError(error) }));
       }
     }
 
@@ -918,11 +931,11 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           const result = await documents.commit({ priceStyle }, current.revision);
           if (result.ok) return;
           if (attempt === 0 && result.code === 'stale-revision' && 'revision' in result) continue;
-          setNotice(t('chart.notice.chartTypeFailed', { message: 'message' in result ? result.message : result.code }));
+          notifyFailure('type', t('chart.notice.chartTypeFailed', { message: 'message' in result ? result.message : result.code }));
           return;
         }
       } catch (error) {
-        setNotice(t('chart.notice.chartTypeFailed', { message: describeError(error) }));
+        notifyFailure('type', t('chart.notice.chartTypeFailed', { message: describeError(error) }));
       }
     }
 
@@ -940,10 +953,10 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             if (current.document.view.from === from && current.document.view.to === to) return;
             const result = await documents.commit({ view: { from, to } }, current.revision);
             if (!result.ok) {
-              setNotice(t('chart.notice.viewFailed', { message: 'message' in result ? result.message : result.code }));
+              notifyFailure('view', t('chart.notice.viewFailed', { message: 'message' in result ? result.message : result.code }));
             }
           } catch (error) {
-            setNotice(t('chart.notice.viewFailed', { message: describeError(error) }));
+            notifyFailure('view', t('chart.notice.viewFailed', { message: describeError(error) }));
           }
         })();
       }, 250);
@@ -961,10 +974,10 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             if (JSON.stringify(current.document.config) === JSON.stringify(config)) return;
             const result = await documents.commit({ config }, current.revision);
             if (!result.ok) {
-              setNotice(t('chart.notice.configFailed', { message: 'message' in result ? result.message : result.code }));
+              notifyFailure('config', t('chart.notice.configFailed', { message: 'message' in result ? result.message : result.code }));
             }
           } catch (error) {
-            setNotice(t('chart.notice.configFailed', { message: describeError(error) }));
+            notifyFailure('config', t('chart.notice.configFailed', { message: describeError(error) }));
           }
         })();
       }, 250);
@@ -1136,7 +1149,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             settingsRef.current = next;
             setSettings(next);
             void api.write(next).catch((error: unknown) => {
-              setNotice(t('chart.notice.saveFailed', { message: describeError(error) }));
+              notifyFailure('save', t('chart.notice.saveFailed', { message: describeError(error) }));
             });
           },
           locale() {
@@ -1153,7 +1166,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           // 一次成功装载之后,上一条"没保存/没恢复"的告警就过期了 —— 它不该继续盖住
           // 文档来源,否则用户会把一次已恢复的失败当成当前状态。
           if (next.kind === 'ready') {
-            setNotice(undefined);
+            for (const area of FAILURE_AREAS) dismissToast(`chart.${area}`);
             setDetail(undefined);
           }
         });
@@ -1189,7 +1202,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           controller: created,
           documents,
           onError: (error) => {
-            setNotice(t('chart.notice.saveFailed', { message: error.message }));
+            notifyFailure('save', t('chart.notice.saveFailed', { message: error.message }));
           },
         });
         sync.start();
@@ -1251,7 +1264,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
               sync = undefined;
             }
           } catch (error) {
-            setNotice(t('chart.notice.saveFailed', { message: describeError(error) }));
+            notifyFailure('save', t('chart.notice.saveFailed', { message: describeError(error) }));
           }
         })();
       } else {
@@ -1263,7 +1276,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         restoringStudiesRef.current = true;
         void applyDocumentStudies(created, document.studies)
           .catch((error: unknown) => {
-            setNotice(t('chart.notice.restoreFailed', { reason: describeError(error) }));
+            notifyFailure('restore', t('chart.notice.restoreFailed', { reason: describeError(error) }));
           })
           .finally(() => { holdStudiesBaseline(created); });
       }
@@ -1309,8 +1322,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
    *
    * 顺序:加载/不可用的引导 > 一次性告警 > 初始化明细 > 文档来源。
    */
-  const note = notice
-    ?? (detail === undefined ? undefined : t('chart.status.detail', { message: detail }))
+  const note = (detail === undefined ? undefined : t('chart.status.detail', { message: detail }))
     ?? documentNote(documentState, t);
   const drawingsDisabled = documentState.degraded;
   const stateText = status.kind === 'loading'

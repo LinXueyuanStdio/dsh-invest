@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../../src/client/chart/vela-controller.ts', () => import('../chart/fake-vela.ts'));
 
 import { ChartPage } from '../../../src/client/components/chart-page.tsx';
+import { InvestToastHost } from '../../../src/client/components/toast-host.tsx';
 import { currentVelaExtensionsBridge } from '../../../src/client/chart/extensions.ts';
 import { DICT_ZH, interpolate } from '../../../src/client/i18n.ts';
 import type { WebSocketLike } from '../../../src/client/channel/client.ts';
@@ -179,8 +180,12 @@ function controller(): ReturnType<typeof lastController> {
   return lastController();
 }
 
+/** 页面级通知宿主:生产里挂在 `shell.overlay` 上;这里每个用例挂一份,通知断言看 document.body。 */
+let toastHost: ReturnType<typeof mount> | undefined;
+
 beforeEach(() => {
   fake.reset();
+  toastHost = mount(createElement(InvestToastHost, { t }));
 });
 
 afterEach(() => {
@@ -188,6 +193,8 @@ afterEach(() => {
   getShell()?.dispose();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  toastHost?.unmount();
+  toastHost = undefined;
 });
 
 describe('首屏顺序:框架 → 控制器 → 数据', () => {
@@ -296,7 +303,7 @@ describe('画线:防抖落盘', () => {
     // 失败会上报成一条告警(state 更新),所以要包在 act 里推进计时器。
     await flush(async () => { await vi.advanceTimersByTimeAsync(1000); });
 
-    expect(view.query('.dsh-invest-chart-guide')?.textContent).toContain('画线未能保存');
+    expect(document.body.textContent).toContain('画线未能保存');
     expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
     view.unmount();
     await microtasks();
@@ -431,7 +438,7 @@ describe('失败面:不留在永恒的转圈', () => {
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
-    expect(view.query('.dsh-invest-chart-guide')?.textContent).toContain('未能恢复');
+    expect(document.body.textContent).toContain(DICT_ZH['chart.notice.restoreFailed'].replace('{reason}', ''));
     expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
     view.unmount();
     await microtasks();
@@ -468,7 +475,7 @@ describe('workspace 文档', () => {
     mountServer({ failCommit: true });
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
-    expect(view.text()).toContain(DICT_ZH['chart.notice.saveFailed'].replace('{message}', ''));
+    expect(document.body.textContent).toContain(DICT_ZH['chart.notice.saveFailed'].replace('{message}', ''));
     view.unmount();
     await microtasks();
   });
@@ -487,7 +494,7 @@ describe('workspace 文档', () => {
       await storage.set('dsh-invest-workspace', JSON.stringify({ layout: '1' }));
       for (let index = 0; index < 10; index += 1) await Promise.resolve();
     });
-    expect(view.text()).toContain(DICT_ZH['chart.notice.saveFailed'].replace('{message}', ''));
+    expect(document.body.textContent).toContain(DICT_ZH['chart.notice.saveFailed'].replace('{message}', ''));
     view.unmount();
     await microtasks();
   });
@@ -552,7 +559,7 @@ describe('指标与图表类型也写回文档', () => {
       ]);
       for (let index = 0; index < 20; index += 1) await Promise.resolve();
     });
-    expect(view.text()).toContain(DICT_ZH['chart.notice.studiesFailed'].replace('{message}', ''));
+    expect(document.body.textContent).toContain(DICT_ZH['chart.notice.studiesFailed'].replace('{message}', ''));
     expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
     view.unmount();
     await microtasks();
@@ -581,7 +588,7 @@ describe('指标与图表类型也写回文档', () => {
       controller().emitViewport(1_700_000_000_000, 1_700_000_000_000 + 20 * 3_600_000);
       await new Promise((resolve) => setTimeout(resolve, 320));
     });
-    expect(view.text()).toContain(DICT_ZH['chart.notice.viewFailed'].replace('{message}', ''));
+    expect(document.body.textContent).toContain(DICT_ZH['chart.notice.viewFailed'].replace('{message}', ''));
     view.unmount();
     await microtasks();
   });
@@ -595,7 +602,7 @@ describe('指标与图表类型也写回文档', () => {
       controller().emitViewport(1_700_000_000_000, 1_700_000_000_000 + 20 * 3_600_000);
       await new Promise((resolve) => setTimeout(resolve, 320));
     });
-    expect(view.text()).toContain(DICT_ZH['chart.notice.viewFailed'].replace('{message}', ''));
+    expect(document.body.textContent).toContain(DICT_ZH['chart.notice.viewFailed'].replace('{message}', ''));
     view.unmount();
     await microtasks();
   });
@@ -609,7 +616,7 @@ describe('指标与图表类型也写回文档', () => {
       controller().emitConfig({ grid: false });
       await new Promise((resolve) => setTimeout(resolve, 320));
     });
-    expect(view.text()).toContain(DICT_ZH['chart.notice.configFailed'].replace('{message}', ''));
+    expect(document.body.textContent).toContain(DICT_ZH['chart.notice.configFailed'].replace('{message}', ''));
     view.unmount();
     await microtasks();
   });
@@ -664,7 +671,7 @@ describe('指标与图表类型也写回文档', () => {
       controller().emitConfig({ grid: false });
       await new Promise((resolve) => setTimeout(resolve, 320));
     });
-    expect(view.text()).toContain(DICT_ZH['chart.notice.configFailed'].replace('{message}', ''));
+    expect(document.body.textContent).toContain(DICT_ZH['chart.notice.configFailed'].replace('{message}', ''));
     view.unmount();
     await microtasks();
   });
@@ -678,7 +685,7 @@ describe('指标与图表类型也写回文档', () => {
       controller().emitPriceStyle('line');
       for (let index = 0; index < 20; index += 1) await Promise.resolve();
     });
-    expect(view.text()).toContain(DICT_ZH['chart.notice.chartTypeFailed'].replace('{message}', ''));
+    expect(document.body.textContent).toContain(DICT_ZH['chart.notice.chartTypeFailed'].replace('{message}', ''));
     view.unmount();
     await microtasks();
   });
@@ -873,12 +880,16 @@ describe('告警的生命周期', () => {
 
     controller().emitDrawings([{ id: 'd1', type: 'trendline', points: [{ time: 1, price: 2 }] }]);
     await flush(async () => { await vi.advanceTimersByTimeAsync(1000); });
-    expect(view.query('.dsh-invest-chart-guide')?.textContent).toContain(
+    expect(document.body.textContent).toContain(
       DICT_ZH['chart.notice.saveFailed'].replace('{message}', ''),
     );
 
     await flush(() => { controller().emitStatus({ kind: 'ready', bars: 3 }); });
-    expect(view.query('.dsh-invest-chart-guide')).toBeNull();
+    // 关掉是带着退场动画的:推进计时器,等它真的从 DOM 里摘掉。
+    await flush(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(document.body.textContent).not.toContain(
+      DICT_ZH['chart.notice.saveFailed'].replace('{message}', ''),
+    );
     view.unmount();
     await microtasks();
   });
