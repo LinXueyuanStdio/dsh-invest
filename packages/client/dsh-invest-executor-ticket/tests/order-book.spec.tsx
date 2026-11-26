@@ -133,13 +133,13 @@ it('applies streamed depth updates without a reload and unsubscribes', async () 
   const draft = createTicketDraft(model);
   let push: ((levels: readonly OrderBookLevel[]) => void) | undefined;
   const off = vi.fn();
-  const subscribeBook = vi.fn((_venue: string, _instrument: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => {
+  const subscribeBook = vi.fn((_venue: string, _instrument: string, _kind: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => {
     push = onLevels;
     return off;
   });
   const view = mount(<Ticket model={model} draft={draft} subscribeBook={subscribeBook} onChange={() => {}} onSubmit={() => {}} />);
   await act(async () => { await Promise.resolve(); });
-  expect(subscribeBook).toHaveBeenCalledWith('binance', 'STREAMUSDT', expect.any(Function));
+  expect(subscribeBook).toHaveBeenCalledWith('binance', 'STREAMUSDT', 'perp', expect.any(Function));
   act(() => push!(tenLevels()));
   expect(view.query('[data-ticket-book]')?.textContent).toContain('68,425.0');
   view.unmount();
@@ -172,7 +172,7 @@ it('does not let a late HTTP first paint overwrite a live snapshot', async () =>
   let resolveLoad: ((levels: readonly OrderBookLevel[]) => void) | undefined;
   let push: ((levels: readonly OrderBookLevel[]) => void) | undefined;
   const loadBook = vi.fn(() => new Promise<readonly OrderBookLevel[]>((resolve) => { resolveLoad = resolve; }));
-  const subscribeBook = vi.fn((_venue: string, _instrument: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => {
+  const subscribeBook = vi.fn((_venue: string, _instrument: string, _kind: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => {
     push = onLevels;
     return () => {};
   });

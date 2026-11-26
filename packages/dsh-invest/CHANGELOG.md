@@ -33,6 +33,12 @@
   档位契约是买一→买五 / 卖一→卖五，Binance、CCXT、Polymarket 都是最优在前，于是卖一成了
   第五档（价差与中间价全错），卖盘柱子也上下颠倒。现在按价格重排：买盘最优在上，卖盘最优
   在下、贴着中间价。
+- **长桥 / Polymarket 这类 venue 的盘口永远空着**：票据的盘口查询只带 ticker，客户端按缺省
+  `spot` 发出去，而长桥的 stream 只声明 `stock`、Polymarket 只声明 `prediction` —— 宿主在
+  能力检查那一行就判 `not-covered`。盘口接缝（`loadBook` / `subscribeBook` /
+  `useOrderBookFeed`）多带一个 executor `kind`：`bookQueryOf` 先看 ticker 自带的 市场键，
+  再按 kind 翻成 family/contract（`hk` / `ashare` → `stock`，ccxt 的 `linear-usdt` → perp +
+  合约；只说 `perp` 不猜合约，留给 provider 从 ticker 推导）。
 - **图表里的下单面板没有盘口**：`buildDockViews` 早就收 `loadBook` / `subscribeBook`，但图表
   侧从没传过，票据的盘口整块不出现。首屏快照与推送收进 `createBookFeed()`，会话页与图表
   dock 共用同一条查询。provider 自定义票据改用新的 `useOrderBookFeed()`（带 `loading`），

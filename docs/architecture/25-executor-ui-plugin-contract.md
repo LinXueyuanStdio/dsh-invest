@@ -72,7 +72,10 @@ interface TicketUiProps {
   seed?: TicketSeed;                          // 来自持仓的预填
   position?: { instrument: string; qty: string };
   book?: OrderBookLevel[];
-  loadBook?: (venue, instrument) => Promise<OrderBookLevel[]>;
+  // `kind` 是 executor 的品种：盘口的市场身份不完全由 ticker 决定
+  // （长桥只认 stock、Polymarket 只认 prediction），缺了它宿主判 not-covered。
+  loadBook?: (venue, instrument, kind) => Promise<OrderBookLevel[]>;
+  subscribeBook?: (venue, instrument, kind, onLevels) => () => void;
   disabled?: boolean;
   onPickSymbol?: (current: string) => Promise<string | undefined>;
   submit(intent: TicketIntent): void;        // 只给动作名 + 参数

@@ -1,6 +1,6 @@
 import type { AccountView, ActionCall, ApprovalView, ExecutorSessionView, ExecutorView, PositionView } from 'dsh-invest-executor-api';
 import { resolveExecutorUi, type TicketIntent } from 'dsh-invest-executor-ui';
-import { createTicketDraft, createTicketModel, resolveTicketVariant, Ticket, type TicketModel } from 'dsh-invest-executor-ticket';
+import { createTicketDraft, createTicketModel, resolveTicketVariant, Ticket, type OrderBookLevel, type TicketModel } from 'dsh-invest-executor-ticket';
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { LOCAL_TRANSLATE, money, type Translate } from './i18n.ts';
 import { executorLabel, executorName, kindLabel, modeLabel, orderStatusLabel } from './labels.ts';
@@ -344,8 +344,8 @@ export function buildDockViews(input: {
   readonly ticketSeed?: TicketSeed;
   onPositionAction?(position: PositionView, action: 'close' | 'protect'): void;
   pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
-  loadBook?: (venue: string, instrument: string) => Promise<readonly import('dsh-invest-executor-ticket').OrderBookLevel[]>;
-  subscribeBook?: (venue: string, instrument: string, onLevels: (levels: readonly import('dsh-invest-executor-ticket').OrderBookLevel[]) => void) => () => void;
+  loadBook?: (venue: string, instrument: string, kind: string) => Promise<readonly OrderBookLevel[]>;
+  subscribeBook?: (venue: string, instrument: string, kind: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
 }): DockViews {
   const t = input.t ?? LOCAL_TRANSLATE;
   const { view, ui } = input;
@@ -448,8 +448,8 @@ function PluginTicketFor({ TicketComponent, t, executor, account, action, instru
   readonly seed?: TicketSeed;
   pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
   onSubmitTicket(call: ActionCall): void;
-  loadBook?: (venue: string, instrument: string) => Promise<readonly import('dsh-invest-executor-ticket').OrderBookLevel[]>;
-  subscribeBook?: (venue: string, instrument: string, onLevels: (levels: readonly import('dsh-invest-executor-ticket').OrderBookLevel[]) => void) => () => void;
+  loadBook?: (venue: string, instrument: string, kind: string) => Promise<readonly OrderBookLevel[]>;
+  subscribeBook?: (venue: string, instrument: string, kind: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
 }): ReactElement {
   const instrument = seed?.instrument ?? instruments[0]?.symbol ?? '';
   const position = positions.find((entry) => entry.executorId === executor.executorId && entry.instrument === instrument);
@@ -488,8 +488,8 @@ function TicketFor({ t, model, positions, seed, pickSymbol, onSubmitTicket, load
   readonly seed?: TicketSeed;
   pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
   onSubmitTicket(call: ActionCall): void;
-  loadBook?: (venue: string, instrument: string) => Promise<readonly import('dsh-invest-executor-ticket').OrderBookLevel[]>;
-  subscribeBook?: (venue: string, instrument: string, onLevels: (levels: readonly import('dsh-invest-executor-ticket').OrderBookLevel[]) => void) => () => void;
+  loadBook?: (venue: string, instrument: string, kind: string) => Promise<readonly OrderBookLevel[]>;
+  subscribeBook?: (venue: string, instrument: string, kind: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
 }): ReactElement {
   const [draft, setDraft] = useState(() => {
     const base = createTicketDraft(model);
