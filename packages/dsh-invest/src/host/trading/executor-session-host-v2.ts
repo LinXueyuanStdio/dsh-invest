@@ -5,9 +5,14 @@ import type { ClockSchedule, ClockTimers } from 'dsh-invest-executor-clock';
 import type {
   ApprovalGateV2, MarketObservationPort, MarketSeries, RiskGateV2,
 } from 'dsh-invest-executor-loop';
-import type { ExecutorSessionHandleV2 } from 'dsh-invest-executor-session';
-import type { ExecutorSessionHeaderV2 } from 'dsh-invest-executor-session-format';
+import {
+  reduceExecutorSessionStateV2,
+  type ExecutorSessionHandleV2,
+  type ExecutorSessionStateV2,
+} from 'dsh-invest-executor-session';
+import type { ExecutorEventV2, ExecutorSessionHeaderV2 } from 'dsh-invest-executor-session-format';
 import type { ExecutorSessionPersistenceV2 } from 'dsh-invest-executor-session-persistence';
+import { describeError } from '../../shared/errors.ts';
 import { createSessionComposeV2 } from './executor-session-compose-v2.ts';
 import { createExecutorSessionServiceV2 } from './executor-session-service-v2.ts';
 import { createExecutorSessionRuntimeV2 } from './executor-session-runtime-v2.ts';
@@ -25,6 +30,8 @@ import { createExecutorSessionRuntimeV2 } from './executor-session-runtime-v2.ts
  *   就重建：旧 compose 的 append 闭包绑在已关闭的旧句柄上，复用只会写失败。
  * - **调度由宿主提供**。v2 header 不存 `clock.schedule`，`scheduleOf` 返回 undefined 的
  *   实现在 attach 时硬失败（runtime 不猜默认周期）。
+ * - **读侧只读日志**。`read`/`list`/`inspect` 直接走 persistence：不打开句柄、不占写者，
+ *   所以另一个进程持锁时列表照样能读；代价是每次都要把日志读一遍（折叠状态本来就需要）。
  */
 export interface ExecutorSessionHostV2Options {
   readonly persistence: ExecutorSessionPersistenceV2;
@@ -48,6 +55,27 @@ export interface ExecutorSessionHostV2Options {
   readonly timers?: ClockTimers;
   /** service 的 `at` 与 clock 的 `now` 共用同一个时钟，测试靠它钉住时间戳。 */
   readonly now?: () => number;
+  /**
+   * 列表里遇到读不出来的会话时的诊断口。传 `ctx.logger.warn` 即可；缺席时静默跳过
+   * （列表是展示面，坏一条不能把整页压空）。
+   */
+  readonly warn?: (message: string) => void;
+}
+
+/** `list()` 的一行；摘要来自 persistence.list，state 从日志折叠。 */
+export interface ExecutorSessionListEntryV2 {
+  readonly sessionId: string;
+  readonly createdAt: number;
+  readonly lastSeq: number;
+  readonly state: ExecutorSessionStateV2;
+}
+
+/** `inspect()` 的单会话投影；`updatedAt` 是最后一条事件的 `at`，空日志没有。 */
+export interface ExecutorSessionInspectionV2 {
+  readonly header: ExecutorSessionHeaderV2;
+  readonly state: ExecutorSessionStateV2;
+  readonly lastSeq: number;
+  readonly updatedAt?: number;
 }
 
 export interface ExecutorSessionHostV2 {
@@ -60,6 +88,12 @@ export interface ExecutorSessionHostV2 {
   link(executorSessionId: string, agentSessionId: string): Promise<boolean>;
   unlink(executorSessionId: string, agentSessionId?: string): Promise<boolean>;
   listAgents(executorSessionId: string): Promise<readonly string[]>;
+  /** 读整份 v2 日志（只读，不占写者）；会话不存在时把 not-found 原样抛给调用方。 */
+  read(executorSessionId: string): Promise<readonly ExecutorEventV2[]>;
+  /** 列表页投影：最新的在前；读不出来的会话跳过并 warn，不拖垮整张列表。 */
+  list(): Promise<readonly ExecutorSessionListEntryV2[]>;
+  /** 单会话投影；没有 header（不存在或只剩目录）就是 undefined，不是空投影。 */
+  inspect(executorSessionId: string): Promise<ExecutorSessionInspectionV2 | undefined>;
   /** 释放循环、compose 与句柄/锁；不写 session 终态（那是 stop 的事）。 */
   close(executorSessionId: string): Promise<void>;
   /** 插件卸载/重挂：停掉全部循环、关掉全部 compose，再释放 service 的句柄与锁。 */
@@ -80,6 +114,7 @@ export function createExecutorSessionHostV2(
   const composes = new Map<string, CachedComposeV2>();
   /** 已开始的 stop：并发调用只允许一条去写终态，其余等它结算后返回 false。 */
   const stopping = new Map<string, Promise<boolean>>();
+  const warn = options.warn ?? (() => undefined);
   const service = createExecutorSessionServiceV2({
     persistence: options.persistence,
     ...(options.now === undefined ? {} : { now: options.now }),
@@ -196,6 +231,53 @@ export function createExecutorSessionHostV2(
     link: (executorSessionId, agentSessionId) => service.link(executorSessionId, agentSessionId),
     unlink: (executorSessionId, agentSessionId) => service.unlink(executorSessionId, agentSessionId),
     listAgents: (executorSessionId) => service.listAgents(executorSessionId),
+
+    read: (executorSessionId) => options.persistence.read(executorSessionId),
+
+    async list() {
+      const summaries = await options.persistence.list();
+      const entries: ExecutorSessionListEntryV2[] = [];
+      for (const summary of summaries) {
+        try {
+          // header 是「这条会话还能被描述」的判据（inspect 也以它为准），createdAt 也取它的；
+          // 后端没实现 readHeader 时退回摘要自己的字段，列表不该因此整张空掉。
+          const readHeader = options.persistence.readHeader;
+          const header = readHeader === undefined
+            ? undefined
+            : await readHeader.call(options.persistence, summary.sessionId);
+          if (readHeader !== undefined && header === undefined) {
+            warn(`[dsh-invest] 跳过没有 header 的执行会话 ${summary.sessionId}`);
+            continue;
+          }
+          const events = await options.persistence.read(summary.sessionId);
+          entries.push({
+            sessionId: summary.sessionId,
+            createdAt: header?.createdAt ?? summary.createdAt,
+            lastSeq: summary.lastSeq,
+            state: reduceExecutorSessionStateV2(events),
+          });
+        } catch (error) {
+          // 一条坏日志不该让整张列表消失：跳过它，把原因交给调用方注入的 warn。
+          warn(`[dsh-invest] 跳过不可读的执行会话 ${summary.sessionId}:${describeError(error)}`);
+        }
+      }
+      // 列表页要「最近的在上」；同刻按 id 定序，避免两次调用顺序漂移。
+      return entries.sort((left, right) => right.createdAt - left.createdAt
+        || left.sessionId.localeCompare(right.sessionId));
+    },
+
+    async inspect(executorSessionId) {
+      const header = await options.persistence.readHeader?.(executorSessionId);
+      if (header === undefined) return undefined;
+      const events = await options.persistence.read(executorSessionId);
+      const last = events.at(-1);
+      return {
+        header,
+        state: reduceExecutorSessionStateV2(events),
+        lastSeq: last?.seq ?? 0,
+        ...(last === undefined ? {} : { updatedAt: last.at }),
+      };
+    },
 
     async close(executorSessionId) {
       // 在途 stop 会自己写终态并关 compose；先等它，免得重复收尾。

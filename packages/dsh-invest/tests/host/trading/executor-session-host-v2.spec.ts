@@ -12,6 +12,7 @@ import {
   type ExecutorSessionHeaderV2,
 } from 'dsh-invest-executor-session-format';
 import type { ExecutorSessionPersistenceV2 } from 'dsh-invest-executor-session-persistence';
+import { PersistenceError } from 'dsh-invest-executor-session-persistence';
 import { createJsonlExecutorSessionPersistenceV2 } from 'dsh-invest-executor-session-persistence-jsonl';
 import {
   createExecutorSessionHostV2,
@@ -31,13 +32,13 @@ const ACCOUNT: ExecutorAccount = {
   currency: 'USDT',
 };
 
-function header(sessionId = SESSION): ExecutorSessionHeaderV2 {
+function header(sessionId = SESSION, createdAt = 1762596180000): ExecutorSessionHeaderV2 {
   return parseExecutorSessionHeaderV2({
     v: 2,
     kind: 'header',
     sessionId,
     seq: 0,
-    createdAt: 1762596180000,
+    createdAt,
     by: 'human:lxy',
     timezone: 'Asia/Shanghai',
     restore: 'auto',
@@ -118,12 +119,16 @@ interface Rig {
   /** 每 buildExecutors 一次就压一个替身进来，用来数「这个会话被建过几次 compose」。 */
   readonly built: FakeExecutor[];
   readonly armed: number[];
+  /** 主机 warn 端口收到的东西；列表跳过坏会话时用它断言。 */
+  readonly warnings: string[];
 }
 
 async function rig(options: {
   persistence?: ExecutorSessionPersistenceV2;
   onAttach?: (handle: ExecutorSessionHandleV2) => void;
   onDetach?: (executorSessionId: string) => void;
+  /** 包一层 persistence，用来制造「list 有摘要但 read 失败」这类坏后端。 */
+  wrap?: (persistence: ExecutorSessionPersistenceV2) => ExecutorSessionPersistenceV2;
 } = {}): Promise<Rig> {
   let persistence = options.persistence;
   if (persistence === undefined) {
@@ -133,8 +138,9 @@ async function rig(options: {
   }
   const built: FakeExecutor[] = [];
   const time = fakeTimers();
+  const warnings: string[] = [];
   const host = createExecutorSessionHostV2({
-    persistence,
+    persistence: options.wrap === undefined ? persistence : options.wrap(persistence),
     buildExecutors: () => {
       const fake = fakeExecutor();
       built.push(fake);
@@ -143,11 +149,44 @@ async function rig(options: {
     scheduleOf: () => EVERY_MINUTE,
     now: () => NOW,
     timers: time.timers,
+    warn: (message) => { warnings.push(message); },
     ...(options.onAttach === undefined ? {} : { onAttach: options.onAttach }),
     ...(options.onDetach === undefined ? {} : { onDetach: options.onDetach }),
   });
   hosts.push(host);
-  return { persistence, host, built, armed: time.armed };
+  return { persistence, host, built, armed: time.armed, warnings };
+}
+
+/**
+ * 让指定 id 的 read 失败：list 仍能给出摘要，但折叠状态时读不出来 —— 宿主必须跳过它。
+ * 这是 v2 后端唯一不能自证的分支（本地 JSONL 的 list 会自己跳过坏文件），只能用替身压出来。
+ */
+function withBrokenReads(
+  base: ExecutorSessionPersistenceV2,
+  broken: ReadonlySet<string>,
+): ExecutorSessionPersistenceV2 {
+  return {
+    create: (value) => base.create(value),
+    open: (sessionId) => base.open(sessionId),
+    list: () => base.list(),
+    read: async (sessionId) => {
+      if (broken.has(sessionId)) throw new PersistenceError('io', `broken ${sessionId}`);
+      return base.read(sessionId);
+    },
+    readHeader: (sessionId) => base.readHeader === undefined
+      ? Promise.resolve(undefined)
+      : base.readHeader(sessionId),
+  };
+}
+
+/** 摘掉可选能力 `readHeader`：读侧必须降级而不是整张列表消失。 */
+function withoutReadHeader(base: ExecutorSessionPersistenceV2): ExecutorSessionPersistenceV2 {
+  return {
+    create: (value) => base.create(value),
+    open: (sessionId) => base.open(sessionId),
+    list: () => base.list(),
+    read: (sessionId) => base.read(sessionId),
+  };
 }
 
 /**
@@ -358,4 +397,89 @@ test('dispose stops the loop and releases the lock for a fresh host', async () =
     'scheduler/armed',
   ]);
   expect(second.built).toHaveLength(1);
+});
+
+test('read returns the log and list/inspect project it', async () => {
+  const { host, persistence } = await rig();
+  await host.create(header(), 'human:lxy');
+  await logOf(persistence, SESSION, 3);
+  await host.stop(SESSION);
+  const events = await persistence.read(SESSION);
+
+  expect(await host.read(SESSION)).toEqual(events);
+
+  // 摘要来自 persistence.list（createdAt/lastSeq），state 从日志折叠。
+  expect(await host.list()).toEqual([{
+    sessionId: SESSION,
+    createdAt: 1762596180000,
+    lastSeq: events.at(-1)?.seq,
+    state: 'stopped',
+  }]);
+
+  const inspected = await host.inspect(SESSION);
+  expect(inspected?.header.sessionId).toBe(SESSION);
+  expect(inspected?.header.createdAt).toBe(1762596180000);
+  expect(inspected?.header.by).toBe('human:lxy');
+  expect(inspected?.state).toBe('stopped');
+  expect(inspected?.lastSeq).toBe(events.at(-1)?.seq);
+  // updatedAt 是最后一条事件的 at（stop 的终态），不是 header.createdAt。
+  expect(inspected?.updatedAt).toBe(NOW);
+  expect(events.at(-1)?.at).toBe(NOW);
+});
+
+test('list sorts newest first and breaks createdAt ties by session id', async () => {
+  const { host } = await rig();
+  await host.create(header(SESSION), 'human:lxy');
+  await host.create(header('exs_a'), 'human:lxy');
+  await host.create(header('exs_late', 1762596185000), 'human:lxy');
+
+  const entries = await host.list();
+  expect(entries.map((entry) => entry.sessionId)).toEqual(['exs_late', 'exs_a', SESSION]);
+  expect(entries.every((entry) => entry.state === 'running')).toBe(true);
+});
+
+test('list skips a session it cannot read and reports it through warn', async () => {
+  const broken = new Set<string>();
+  const { host, persistence, warnings } = await rig({
+    wrap: (base) => withBrokenReads(base, broken),
+  });
+  await host.create(header(), 'human:lxy');
+  await logOf(persistence, SESSION, 3);
+
+  // 第二条会话直接落在底层 persistence 上：它在 list() 里有摘要，但宿主读它的事件会失败。
+  const writer = await persistence.create(header('exs_broken', 1762596185000));
+  await writer.append([{ v: 2, seq: 1, type: 'session/created', data: { by: 'human:lxy' }, at: NOW }]);
+  await writer.flush();
+  await writer.close();
+  broken.add('exs_broken');
+
+  expect((await host.list()).map((entry) => entry.sessionId)).toEqual([SESSION]);
+  expect(warnings).toHaveLength(1);
+  expect(warnings[0]).toContain('exs_broken');
+  // 跳过只属于列表：单会话读取把后端错误原样交给调用方。
+  await expect(host.read('exs_broken')).rejects.toMatchObject({ code: 'io' });
+});
+
+test('list survives a backend without readHeader; inspect stays undefined', async () => {
+  const { host, persistence } = await rig({ wrap: withoutReadHeader });
+  await host.create(header(), 'human:lxy');
+  await logOf(persistence, SESSION, 3);
+
+  // createdAt 退回摘要自己的字段，列表不该因为可选能力缺席而整张空掉。
+  expect(await host.list()).toEqual([{
+    sessionId: SESSION,
+    createdAt: 1762596180000,
+    lastSeq: 3,
+    state: 'running',
+  }]);
+  // 没有 header 来源就是「回答不了」，与「没有这条会话」同一个答案。
+  expect(await host.inspect(SESSION)).toBeUndefined();
+});
+
+test('read and inspect answer for a session that does not exist', async () => {
+  const { host } = await rig();
+  expect(await host.list()).toEqual([]);
+  expect(await host.inspect('exs_missing')).toBeUndefined();
+  // read 不吞 not-found：调用方要能区分「没有这条」与「读不出来」。
+  await expect(host.read('exs_missing')).rejects.toMatchObject({ code: 'not-found' });
 });
