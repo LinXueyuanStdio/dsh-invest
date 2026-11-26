@@ -111,6 +111,24 @@ describe('createInstrumentDetailInstance', () => {
     instance.dispose();
   });
 
+  test('tab 条键盘导航：End 到最后一个，ArrowLeft 回上一个', async () => {
+    const { deps: d } = deps();
+    const instance = createInstrumentDetailInstance(d, { target: { instrumentId: 'binance:BTCUSDT' }, visible: true });
+    const view = render(instance);
+    await settle();
+    expect(view.query('[data-testid="instrument-detail-tab-core:depth"]')?.getAttribute('aria-selected')).toBe('true');
+    const tablist = view.query('[role="tablist"]') as HTMLElement;
+    await flush(() => { tablist.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true })); });
+    await settle();
+    expect(view.query('[data-testid="body-news"]')).not.toBeNull();
+    expect(view.query('[data-testid="instrument-detail-tab-core:news"]')?.getAttribute('aria-selected')).toBe('true');
+    await flush(() => { tablist.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })); });
+    await settle();
+    expect(view.query('[data-testid="body-depth"]')).not.toBeNull();
+    view.unmount();
+    instance.dispose();
+  });
+
   test('两个实例互不影响', async () => {
     const first = deps('detail:1');
     const second = deps('detail:2');

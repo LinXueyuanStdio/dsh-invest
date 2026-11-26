@@ -215,13 +215,11 @@ describe('DockLayout', () => {
       controller: {} as never,
       slots: dockSlots,
     }));
-    expect(header.querySelector('[data-testid="stock-detail-tab-depth"]')).not.toBeNull();
-    expect(view.query('[data-testid="stock-detail-tab-depth"]')).toBeNull();
+    // tab 条是模板插槽的实现，dock 只负责把它放进 Vela header。
+    expect(header.querySelector('[data-testid="dock-tabs"]')).not.toBeNull();
+    expect(view.query('[data-testid="dock-tabs"]')).toBeNull();
     expect(view.query('[data-testid="dock-body"]')).not.toBeNull();
     expect(view.query('[data-testid="stock-detail-panel"]')?.getAttribute('data-variant')).toBe('dock');
-    const tablist = header.querySelector('[role="tablist"]') as HTMLElement;
-    tablist.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-    expect(ctx.setTab).toHaveBeenCalledWith('core:news');
     view.unmount();
     header.remove();
   });

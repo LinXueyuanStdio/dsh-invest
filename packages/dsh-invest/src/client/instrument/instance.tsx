@@ -159,15 +159,6 @@ export function createInstrumentDetailInstance(
       market,
       ...(options.headerSlot === undefined ? {} : { headerSlot: options.headerSlot }),
       setTab: (tabId) => { controller.setTab(tabId); },
-      tabTitle: (tabId) => {
-        const contribution = deps.slots.snapshot().tabs.find((tab) => tab.id === tabId);
-        if (contribution === undefined) return undefined;
-        try {
-          return typeof contribution.title === 'function' ? contribution.title() : contribution.title;
-        } catch {
-          return undefined;
-        }
-      },
       openSymbol: (instrumentId) => { controller.setTarget({ instrumentId }); },
       refresh: () => { controller.refresh(); },
       back: () => { controller.back(); },

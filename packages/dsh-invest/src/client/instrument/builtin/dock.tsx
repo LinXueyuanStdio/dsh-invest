@@ -13,7 +13,6 @@ import { createPortal } from 'react-dom';
 import { parseDetailSymbol } from '../../detail-model.ts';
 import type { DetailSection } from '../../../shared/detail.ts';
 import type { InstrumentDetailTemplateProps } from '../types.ts';
-import { reportDetailTab } from '../telemetry.ts';
 
 /**
  * dock 模板。
@@ -25,48 +24,7 @@ export function DockLayout(props: InstrumentDetailTemplateProps): ReactNode {
   const parsed = parseDetailSymbol(ctx.target.instrumentId);
   const section = (state.tab.startsWith('core:') ? state.tab.slice('core:'.length) : state.tab) as DetailSection;
   const active = state.sections[section];
-  const tabs = createElement('div', {
-    className: 'dsh-invest-instrument-tabs',
-    role: 'tablist',
-    'data-testid': 'instrument-detail-tabs',
-    onKeyDown: (event: { key: string; preventDefault(): void }) => {
-      const at = state.tabs.findIndex((tab) => tab.id === state.tab);
-      if (event.key === 'Home' || event.key === 'End') {
-        event.preventDefault();
-        const next = event.key === 'Home' ? state.tabs[0] : state.tabs.at(-1);
-        if (next !== undefined) {
-          reportDetailTab(state.target.instrumentId, state.tab, next.id);
-          ctx.setTab(next.id);
-        }
-        return;
-      }
-      if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
-      event.preventDefault();
-      const delta = event.key === 'ArrowRight' ? 1 : -1;
-      const next = state.tabs[(at + delta + state.tabs.length) % state.tabs.length];
-      if (next !== undefined) {
-        reportDetailTab(state.target.instrumentId, state.tab, next.id);
-        ctx.setTab(next.id);
-      }
-    },
-  }, state.tabs.map((tab) => {
-    const compat = tab.id.startsWith('core:') ? tab.id.slice('core:'.length) : tab.id;
-    return createElement('button', {
-      key: tab.id,
-      type: 'button',
-      role: 'tab',
-      id: `dsh-invest-instrument-tab-${tab.id}`,
-      className: 'dsh-invest-instrument-tab',
-      'data-testid': `stock-detail-tab-${compat}`,
-      'aria-selected': tab.id === state.tab ? 'true' : 'false',
-      'aria-controls': `dsh-invest-instrument-panel-${tab.id}`,
-      tabIndex: tab.id === state.tab ? 0 : -1,
-      onClick: () => {
-        reportDetailTab(state.target.instrumentId, state.tab, tab.id);
-        ctx.setTab(tab.id);
-      },
-    }, ctx.tabTitle?.(tab.id) ?? tab.title);
-  }));
+  const tabs = slots.tabs();
   return createElement('section', {
     className: 'dsh-invest-instrument-detail is-dock',
     'data-testid': 'stock-detail-panel',
