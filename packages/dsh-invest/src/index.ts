@@ -3998,6 +3998,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       // 与浏览器推送、旧盯盘共用同一条上游；每根新 bar 直接请求一次 immediate tick。
       live: () => liveSourceFor(root),
       host: { onBar: (executorSessionId, bar) => host.onBar(executorSessionId, bar) },
+      journal: (executorSessionId, event) => hostForSubscriptions?.composeOf(executorSessionId)?.append(event),
       warn: (message) => log.warn(`${message}`),
     });
     const reconcileTimer = setInterval(() => {

@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import type { PendingExecutorEvent } from 'dsh-invest-executor';
 import type { InboundBar } from 'dsh-invest-executor-loop';
 import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
 import type { ComposedAccount } from 'dsh-invest-executor-session-format';
@@ -204,4 +205,65 @@ it('warns once for a failing subscription and keeps the other instruments', () =
   // 订阅失败不影响会话的 series 声明：账户确实点了这个标的。
   expect(market.seriesOf('exs_1').map((entry) => entry.instrument)).toEqual(['BTC/USDT', 'ETH/USDT']);
   market.dispose();
+});
+
+function fakeJournal(): {
+  events: Array<{ id: string; event: PendingExecutorEvent }>;
+  journal: (id: string, event: PendingExecutorEvent) => Promise<void>;
+} {
+  const events: Array<{ id: string; event: PendingExecutorEvent }> = [];
+  return {
+    events,
+    journal: async (id, event) => { events.push({ id, event }); },
+  };
+}
+
+it('writes watch-opened on attach and watch-closed on detach', async () => {
+  const { live } = fakeLive();
+  const { host } = fakeHost();
+  const { events, journal } = fakeJournal();
+  const market = createExecutorSessionMarket({ live: () => live, host, journal });
+  market.attach(handleOf('exs_1'));
+  await flush();
+  expect(events.map(({ event }) => [event.type, event.data])).toEqual([
+    ['market/watch-opened', { watchId: 'binance|BTCUSDT|1', mode: 'push' }],
+    ['market/watch-opened', { watchId: 'binance|ETHUSDT|1', mode: 'push' }],
+  ]);
+  market.detach('exs_1');
+  await flush();
+  expect(events.slice(2).map(({ event }) => [event.type, (event.data as { watchId: string }).watchId])).toEqual([
+    ['market/watch-closed', 'binance|BTCUSDT|1'],
+    ['market/watch-closed', 'binance|ETHUSDT|1'],
+  ]);
+});
+
+it('writes observation per delivered bar and gap when the series skips bars', async () => {
+  const { subscriptions, live } = fakeLive();
+  const { host } = fakeHost();
+  const { events, journal } = fakeJournal();
+  const market = createExecutorSessionMarket({ live: () => live, host, journal });
+  market.attach(handleOf('exs_1'));
+  await flush();
+  subscriptions[0]!.emit(bar(60_000, 1));
+  await flush();
+  subscriptions[0]!.emit(bar(120_000, 2));
+  await flush();
+  subscriptions[0]!.emit(bar(600_000, 3));
+  await flush();
+  const types = events.map(({ event }) => event.type);
+  expect(types.filter((type) => type === 'market/observation')).toHaveLength(2);
+  const gap = events.find(({ event }) => event.type === 'market/gap')?.event.data as { missingBars: number } | undefined;
+  expect(gap?.missingBars).toBe(7);
+});
+
+it('writes watch-degraded when the upstream subscription fails', async () => {
+  const { live } = fakeLive({ fail: () => true });
+  const { host } = fakeHost();
+  const { events, journal } = fakeJournal();
+  const market = createExecutorSessionMarket({ live: () => live, host, journal });
+  market.attach(handleOf('exs_1'));
+  await flush();
+  expect(events.map(({ event }) => event.type)).toEqual([
+    'market/watch-degraded', 'market/watch-degraded',
+  ]);
 });
