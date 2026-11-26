@@ -12,6 +12,7 @@
  * @module dsh-invest/host/trading/executor-session-market-
  */
 
+import type { PendingExecutorEvent } from 'dsh-invest-executor';
 import type { InboundBar, MarketSeries } from 'dsh-invest-executor-loop';
 import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
 import type { ComposedAccount } from 'dsh-invest-executor-session-format';
@@ -23,6 +24,8 @@ export interface ExecutorSessionMarketOptions {
   live(): Pick<LiveBars, 'subscribe'>;
   /** 投一根新 bar 进会话循环；返回 false 表示那个会话当前没有 loop（终态/未 attach）。 */
   host: { onBar(executorSessionId: string, bar: InboundBar): boolean };
+  /** 把 watch 事实写进会话日志；缺席 = 只喂 loop，不落 watch 事件。 */
+  journal?(executorSessionId: string, event: PendingExecutorEvent): Promise<void> | undefined;
   /** 订阅的周期；缺省 1 分钟（与 v1 及 clock 默认的 60s 对齐）。 */
   readonly timeframe?: string;
   readonly warn?: (message: string) => void;
@@ -65,6 +68,16 @@ function keyOf(venue: string, ticker: string, timeframe: string): string {
   return `${venue}|${ticker}|${timeframe}`;
 }
 
+/** live 的周期是文本；gap 判定只需要一个够用的毫秒数。 */
+function timeframeMs(timeframe: string): number {
+  const unit = timeframe.slice(-1);
+  const value = Number(timeframe.slice(0, unit === 'm' || unit === 'h' || unit === 'd' ? -1 : undefined));
+  if (!Number.isFinite(value) || value <= 0) return 60_000;
+  if (unit === 'h') return value * 3_600_000;
+  if (unit === 'd') return value * 86_400_000;
+  return value * 60_000;
+}
+
 /**
  * 账户声明里能真正订阅的 series：跳过空 venue/空 instrument（手写的 handle 可能带），
  * 并按订阅键去重 —— 两个账户点名同一标的只需要一条上游。同键不同写法（`BTC/USDT`
@@ -101,6 +114,17 @@ export function createExecutorSessionMarket(
   const warned = new Set<string>();
   let disposed = false;
 
+  function journal(executorSessionId: string, event: PendingExecutorEvent): void {
+    if (options.journal === undefined) return;
+    try {
+      void options.journal(executorSessionId, event)?.catch((error: unknown) => {
+        warn(`写 watch 事件失败(${executorSessionId})：${error instanceof Error ? error.message : String(error)}`);
+      });
+    } catch (error) {
+      warn(`写 watch 事件失败(${executorSessionId})：${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
   function warnOnce(key: string, message: string): void {
     if (warned.has(key)) return;
     warned.add(key);
@@ -125,7 +149,21 @@ export function createExecutorSessionMarket(
         continue;
       }
       if (event.time <= listener.lastTime) continue;
+      const expected = timeframeMs(subscription.timeframe);
+      if (listener.lastTime > 0 && event.time - listener.lastTime > expected * 1.5) {
+        const missing = Math.max(1, Math.round((event.time - listener.lastTime) / expected) - 1);
+        journal(executorSessionId, {
+          v: 2,
+          type: 'market/gap',
+          data: { from: listener.lastTime, to: event.time, missingBars: missing, watchId: subscription.key },
+        });
+      }
       listener.lastTime = event.time;
+      journal(executorSessionId, {
+        v: 2,
+        type: 'market/observation',
+        data: { watchId: subscription.key, at: event.time },
+      });
       options.host.onBar(executorSessionId, {
         venue: subscription.venue,
         instrument: listener.instrument,
@@ -148,11 +186,11 @@ export function createExecutorSessionMarket(
     }
   }
 
-  function subscribe(key: string, series: MarketSeries, executorSessionId: string): void {
+  function subscribe(key: string, series: MarketSeries, executorSessionId: string): boolean {
     let subscription = subscriptions.get(key);
     if (subscription === undefined) {
       const ticker = tickerOf(series.instrument);
-      if (ticker === '') return;
+      if (ticker === '') return false;
       let live: LiveSubscription;
       try {
         live = options.live().subscribe(
@@ -172,8 +210,13 @@ export function createExecutorSessionMarket(
         );
       } catch (error) {
         // 一个 venue 订阅不上不该带走整条会话：其余标的继续喂，失败只报一次。
-        warnOnce(key, `订阅行情失败(${key})：${error instanceof Error ? error.message : String(error)}`);
-        return;
+        const reason = error instanceof Error ? error.message : String(error);
+        warnOnce(key, `订阅行情失败(${key})：${reason}`);
+        journal(executorSessionId, {
+          v: 2, type: 'market/watch-degraded',
+          data: { watchId: key, mode: 'push', reason: reason.slice(0, 200) },
+        });
+        return false;
       }
       subscription = {
         key,
@@ -193,6 +236,7 @@ export function createExecutorSessionMarket(
         priming: false,
       });
     }
+    return true;
   }
 
   return {
@@ -202,11 +246,22 @@ export function createExecutorSessionMarket(
       const series = Object.freeze(seriesOfAccounts(handle.header.accounts, timeframe));
       sessions.set(handle.id, { series });
       for (const entry of series) {
-        subscribe(keyOf(entry.venue, tickerOf(entry.instrument), entry.timeframe), entry, handle.id);
+        const key = keyOf(entry.venue, tickerOf(entry.instrument), entry.timeframe);
+        if (!subscribe(key, entry, handle.id)) continue;
+        journal(handle.id, { v: 2, type: 'market/watch-opened', data: { watchId: key, mode: 'push' } });
       }
     },
     detach(executorSessionId) {
+      const attached = sessions.get(executorSessionId);
       sessions.delete(executorSessionId);
+      if (attached !== undefined) {
+        for (const entry of attached.series) {
+          journal(executorSessionId, {
+            v: 2, type: 'market/watch-closed',
+            data: { watchId: keyOf(entry.venue, tickerOf(entry.instrument), entry.timeframe), reason: 'detached' },
+          });
+        }
+      }
       for (const subscription of [...subscriptions.values()]) {
         dropListener(subscription, executorSessionId);
       }
