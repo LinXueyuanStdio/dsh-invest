@@ -1,138 +1,202 @@
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, rmdir } from 'node:fs/promises';
+import { appendFile, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
-import { sampleHeader } from 'dsh-invest-executor-session-persistence/testing';
+import {
+  parseExecutorSessionHeader,
+  type ExecutorEvent,
+  type ExecutorSessionHeader,
+} from 'dsh-invest-executor-session-format';
+import type { ExecutorSessionWarning } from '../src/types.ts';
 import { createJsonlExecutorSessionPersistence } from '../src/jsonl.ts';
-import { projectDirectory, sessionDirectory, sessionFile } from '../src/paths.ts';
-import { listSessionSummaries } from '../src/reader.ts';
+import { sessionDirectory, sessionFile } from '../src/paths.ts';
 
-const ev = (seq: number): ExecutorEvent => ({ seq, time: 1762596180000 + seq, type: 'order/ack', data: {} });
+const ev = (seq: number): ExecutorEvent => ({
+  v: 2,
+  seq,
+  at: 1762596180000 + seq,
+  type: 'session/started',
+  data: {},
+});
+
+function header(sessionId = 'exs_1', createdAt = 1762596180000): ExecutorSessionHeader {
+  return parseExecutorSessionHeader({
+    v: 2,
+    kind: 'header',
+    sessionId,
+    seq: 0,
+    createdAt,
+    by: 'human:lxy',
+    timezone: 'Asia/Shanghai',
+    restore: 'auto',
+    agents: ['a1'],
+    accounts: [{
+      executorId: 'paper:binance:spot',
+      pluginId: 'binance',
+      kind: 'spot',
+      mode: 'paper',
+      venue: 'binance',
+      accountId: 'acc-1',
+      accountRef: 'vault:binance-paper-01',
+      instruments: ['BTC/USDT'],
+    }],
+    policies: {},
+    generation: 1,
+  });
+}
+
 const roots: string[] = [];
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-async function setup() {
+async function setup(onWarning?: (warning: ExecutorSessionWarning) => void) {
   const root = await mkdtemp(join(tmpdir(), 'executor-jsonl-'));
   roots.push(root);
-  return { root, persistence: createJsonlExecutorSessionPersistence({ root, project: 'p' }) };
+  const persistence = createJsonlExecutorSessionPersistence({
+    root,
+    project: 'p',
+    ...(onWarning === undefined ? {} : { onWarning }),
+  });
+  const fileOf = (sessionId: string): string => sessionFile(sessionDirectory(root, 'p', sessionId));
+  return { root, persistence, fileOf };
 }
 
-test('create writes nothing; the first append materializes header + batch', async () => {
-  const { root, persistence } = await setup();
-  const writer = await persistence.create(sampleHeader('es_1'));
-  const file = sessionFile(sessionDirectory(root, 'p', 'es_1'), 1);
+function lines(text: string): string[] {
+  return text.trimEnd().split('\n');
+}
+
+test('create writes nothing; the first append materializes header-first', async () => {
+  const { persistence, fileOf } = await setup();
+  const writer = await persistence.create(header('exs_1'));
+  const file = fileOf('exs_1');
   expect(existsSync(file)).toBe(false);
 
-  await writer.append([ev(1)]);
+  await writer.append([ev(1), ev(2)]);
   expect(existsSync(file)).toBe(true);
-  const lines = (await readFile(file, 'utf8')).trimEnd().split('\n');
-  expect(lines).toHaveLength(2);
-  expect(JSON.parse(lines[0]!)).toMatchObject({ type: 'executor-session', version: 1 });
-  expect((await persistence.read('es_1')).map((event) => event.seq)).toEqual([1]);
-  await writer.close();
-});
-
-test('flush materializes a header-only session', async () => {
-  const { root, persistence } = await setup();
-  const writer = await persistence.create(sampleHeader('es_2', 7));
-  await writer.flush();
-  const file = sessionFile(sessionDirectory(root, 'p', 'es_2'), 1);
-  expect((await readFile(file, 'utf8')).trimEnd().split('\n')).toHaveLength(1);
-  expect(await persistence.read('es_2')).toEqual([]);
-  expect(await persistence.list()).toEqual([
-    { executorSessionId: 'es_2', createdAt: 7, lastSeq: 0 },
+  const raw = await readFile(file, 'utf8');
+  expect(raw.endsWith('\n')).toBe(true);
+  const written = lines(raw);
+  expect(written).toHaveLength(3);
+  expect(JSON.parse(written[0]!)).toMatchObject({ v: 2, kind: 'header', sessionId: 'exs_1', seq: 0 });
+  expect(written.slice(1).map((line) => JSON.parse(line))).toMatchObject([
+    { v: 2, seq: 1, type: 'session/started' },
+    { v: 2, seq: 2, type: 'session/started' },
   ]);
+
+  expect((await persistence.read('exs_1')).map((event) => event.seq)).toEqual([1, 2]);
+  expect(await persistence.readHeader!('exs_1')).toEqual(header('exs_1'));
   await writer.close();
 });
 
-test('list reuses a summary until the log file changes', async () => {
-  const { root, persistence } = await setup();
-  const writer = await persistence.create(sampleHeader('es_cache'));
-  await writer.append([ev(1)]);
-  const directory = projectDirectory(root, 'p');
-  const cache = new Map();
-  let reads = 0;
-  const scan = (): Promise<readonly { lastSeq: number }[]> => listSessionSummaries(directory, {
-    cache,
-    onRead: () => { reads += 1; },
-  });
+test('flush materializes a header-only session, and open appends to the same file', async () => {
+  const { persistence, fileOf } = await setup();
+  const writer = await persistence.create(header('exs_2', 7));
+  await writer.flush();
+  expect(lines(await readFile(fileOf('exs_2'), 'utf8'))).toHaveLength(1);
+  expect(await persistence.read('exs_2')).toEqual([]);
+  expect(await persistence.list()).toEqual([{ sessionId: 'exs_2', createdAt: 7, lastSeq: 0 }]);
+  await writer.close();
 
-  expect((await scan())[0]?.lastSeq).toBe(1);
-  expect(reads).toBe(1);
-  // 文件没动：只 stat，不再解析整份日志。
-  expect((await scan())[0]?.lastSeq).toBe(1);
-  expect(reads).toBe(1);
-  // 追加之后 size 变了：只重读这一条。
+  const reopened = await persistence.open('exs_2');
+  await reopened.append([ev(1)]);
+  expect((await persistence.read('exs_2')).map((event) => event.seq)).toEqual([1]);
+  expect(await persistence.list()).toEqual([{ sessionId: 'exs_2', createdAt: 7, lastSeq: 1 }]);
+  await reopened.close();
+});
+
+test('append rejects a gap before writing it and a later contiguous batch succeeds', async () => {
+  const { persistence } = await setup();
+  const writer = await persistence.create(header('exs_3'));
+  await writer.append([ev(1)]);
+  await expect(writer.append([ev(3)])).rejects.toMatchObject({ code: 'duplicate' });
+  expect((await persistence.read('exs_3')).map((event) => event.seq)).toEqual([1]);
   await writer.append([ev(2)]);
-  expect((await scan())[0]?.lastSeq).toBe(2);
-  expect(reads).toBe(2);
+  expect((await persistence.read('exs_3')).map((event) => event.seq)).toEqual([1, 2]);
   await writer.close();
 });
 
-test('a failed append rejects io and a later append succeeds', async () => {
-  const { root, persistence } = await setup();
-  const writer = await persistence.create(sampleHeader('es_3'));
-  const file = sessionFile(sessionDirectory(root, 'p', 'es_3'), 1);
-  await mkdir(file, { recursive: true });
-
-  await expect(writer.append([ev(1)])).rejects.toMatchObject({ code: 'io' });
-  await rmdir(file);
-
+test('append refuses a v1-shaped event and leaves the log untouched', async () => {
+  const { persistence, fileOf } = await setup();
+  const writer = await persistence.create(header('exs_4'));
+  await expect(writer.append([{ seq: 1, time: 1, type: 'session/created', data: {} } as unknown as ExecutorEvent]))
+    .rejects.toThrow('invalid-envelope');
+  expect(existsSync(fileOf('exs_4'))).toBe(false);
   await writer.append([ev(1)]);
-  expect((await persistence.read('es_3')).map((event) => event.seq)).toEqual([1]);
+  expect((await persistence.read('exs_4')).map((event) => event.seq)).toEqual([1]);
   await writer.close();
 });
 
 test('close is idempotent, rejects later writes, and releases the lock', async () => {
-  const { root, persistence } = await setup();
-  const writer = await persistence.create(sampleHeader('es_4'));
+  const { persistence } = await setup();
+  const writer = await persistence.create(header('exs_5'));
   await writer.append([ev(1)]);
   await writer.close();
   await writer.close();
   await expect(writer.append([ev(2)])).rejects.toMatchObject({ code: 'closed' });
-  await expect(writer.append([])).rejects.toMatchObject({ code: 'closed' });
   await expect(writer.flush()).rejects.toMatchObject({ code: 'closed' });
 
-  const reopened = await persistence.open('es_4');
-  await reopened.append([ev(2)]);
-  expect((await persistence.read('es_4')).map((event) => event.seq)).toEqual([1, 2]);
+  const reopened = await persistence.open('exs_5');
   await reopened.close();
 });
 
-test('close before any append leaves no file and no listable session', async () => {
-  const { root, persistence } = await setup();
-  const writer = await persistence.create(sampleHeader('es_5'));
-  await writer.close();
-  expect(existsSync(sessionFile(sessionDirectory(root, 'p', 'es_5'), 1))).toBe(false);
-  await expect(persistence.read('es_5')).rejects.toMatchObject({ code: 'not-found' });
-  expect(await persistence.list()).toEqual([]);
-});
-
-test('create rejects an existing session and open rejects a missing one', async () => {
+test('create rejects a duplicate and open rejects a missing session', async () => {
   const { persistence } = await setup();
-  const writer = await persistence.create(sampleHeader('es_6'));
+  const writer = await persistence.create(header('exs_6'));
   await writer.append([ev(1)]);
-  await expect(persistence.create(sampleHeader('es_6'))).rejects.toMatchObject({ code: 'duplicate' });
+  await expect(persistence.create(header('exs_6'))).rejects.toMatchObject({ code: 'duplicate' });
   await expect(persistence.open('missing')).rejects.toMatchObject({ code: 'not-found' });
-  await expect(persistence.open('es_6')).rejects.toMatchObject({ code: 'duplicate' });
+  await expect(persistence.read('missing')).rejects.toMatchObject({ code: 'not-found' });
+  expect(await persistence.readHeader!('missing')).toBeUndefined();
   await writer.close();
 });
 
-test('append rejects a gap before writing it', async () => {
-  const { persistence } = await setup();
-  const writer = await persistence.create(sampleHeader('es_7'));
-  await writer.append([ev(1)]);
-  await expect(writer.append([ev(3)])).rejects.toMatchObject({ code: 'duplicate' });
-  expect((await persistence.read('es_7')).map((event) => event.seq)).toEqual([1]);
+test('list skips an unreadable session and keeps the rest', async () => {
+  const warnings: ExecutorSessionWarning[] = [];
+  const { root, persistence } = await setup((warning) => { warnings.push(warning); });
+  const broken = sessionDirectory(root, 'p', 'exs_broken');
+  await rm(broken, { recursive: true, force: true });
+  const { mkdir } = await import('node:fs/promises');
+  await mkdir(broken, { recursive: true });
+  await appendFile(sessionFile(broken), '{"v":2,"kind":"header","sessionId":"exs_broken","seq":0}\n');
+  const writer = await persistence.create(header('exs_7'));
+  await writer.append([ev(1), ev(2)]);
   await writer.close();
+
+  expect(await persistence.list()).toEqual([{ sessionId: 'exs_7', createdAt: 1762596180000, lastSeq: 2 }]);
+  expect(warnings.map((warning) => warning.code)).toEqual(['unreadable-session']);
+});
+
+test('a torn tail is dropped on read and truncated on open', async () => {
+  const warnings: ExecutorSessionWarning[] = [];
+  const { persistence, fileOf } = await setup((warning) => { warnings.push(warning); });
+  const writer = await persistence.create(header('exs_8'));
+  await writer.append([ev(1), ev(2)]);
+  await writer.close();
+
+  const file = fileOf('exs_8');
+  await appendFile(file, '{"v":2,"seq":3');
+  expect((await persistence.read('exs_8')).map((event) => event.seq)).toEqual([1, 2]);
+  expect(warnings).toContainEqual({ code: 'torn-tail', file });
+
+  const reopened = await persistence.open('exs_8');
+  await reopened.append([ev(3)]);
+  await reopened.close();
+  expect(lines(await readFile(file, 'utf8'))).toHaveLength(4);
+  expect((await persistence.read('exs_8')).map((event) => event.seq)).toEqual([1, 2, 3]);
+  expect(await persistence.list()).toEqual([{ sessionId: 'exs_8', createdAt: 1762596180000, lastSeq: 3 }]);
 });
 
 test('an id that cannot become a path segment rejects as io', async () => {
   const { persistence } = await setup();
-  await expect(persistence.create(sampleHeader('a/b'))).rejects.toMatchObject({ code: 'io' });
+  await expect(persistence.create(header('a/b'))).rejects.toMatchObject({ code: 'io' });
+  expect(await persistence.list()).toEqual([]);
+});
+
+test('list scans the project directory and skips unmaterialized sessions', async () => {
+  const { persistence } = await setup();
+  const writer = await persistence.create(header('exs_9'));
+  await writer.close();
   expect(await persistence.list()).toEqual([]);
 });

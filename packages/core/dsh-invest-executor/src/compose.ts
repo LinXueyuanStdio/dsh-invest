@@ -1,21 +1,20 @@
-import type { InboxItem as ProjectedInboxItem } from 'dsh-invest-executor-session-projection';
 import type {
   ActionCall,
   ActionDescriptor,
   ActionListing,
   ActionTarget,
-  ApprovalStamp,
   ClaimableAdmission,
-  ComposeError as ComposeErrorType,
-  Executor,
   ExecutorReceipt,
   ExecutorSummary,
+  Executor,
   InboxItem,
+  RestoredInboxItem,
   PendingExecutorEvent,
 } from './contract.ts';
 import { ComposeError } from './contract.ts';
 import { ActionSetError, assertActionCallTarget, mergeActionSets } from './action-set.ts';
 import { restoreInboxItems } from './executor-inbox.ts';
+import { optionalEventText } from './text.ts';
 
 export interface OwnAction {
   readonly descriptor: ActionDescriptor;
@@ -28,7 +27,7 @@ export interface ComposeExecutorOptions {
   readonly ownActions: readonly OwnAction[];
   readonly executors: readonly Executor[];
   readonly append: (event: PendingExecutorEvent) => Promise<void>;
-  readonly restore?: readonly ProjectedInboxItem[];
+  readonly restore?: readonly RestoredInboxItem[];
   readonly now?: () => number;
 }
 
@@ -41,7 +40,7 @@ export interface ComposeExecutor {
   claim(admission: ClaimableAdmission): readonly InboxItem[];
   submit(call: ActionCall): Promise<{ actionId: string; status: 'queued' }>;
   runOwn(call: ActionCall): Promise<OwnActionResult>;
-  recordResult(actionId: string, receipt: ExecutorReceipt, approval?: ApprovalStamp): Promise<void>;
+  recordResult(actionId: string, receipt: ExecutorReceipt, refs?: PendingExecutorEvent['refs']): Promise<void>;
   append(event: PendingExecutorEvent): Promise<void>;
   close(): Promise<void>;
 }
@@ -60,6 +59,12 @@ function freezeItem(item: InboxItem): InboxItem {
 
 function asComposeError(error: ActionSetError): ComposeError {
   return new ComposeError(error.code, error.message);
+}
+
+/** `actor:'agent'` 的调用必须能归属到一个 agent session。 */
+function hasAgentSession(call: Pick<ActionCall, 'actor' | 'agentSessionId'>): boolean {
+  return call.actor !== 'agent'
+    || (typeof call.agentSessionId === 'string' && call.agentSessionId.trim() !== '');
 }
 
 export function createComposeExecutor(options: ComposeExecutorOptions): ComposeExecutor {
@@ -95,16 +100,18 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
   let closed = false;
   /** 未准入的调用也留一条 action/rejected，别让「被拒绝」只活在 HTTP 500 里。 */
   async function reject(call: ActionCall, reason: string): Promise<void> {
+    // 被拒绝的 actionId 也要记住：否则同一个 id 重试时会再写一条 action/call。
+    known.add(call.actionId);
+    ids.add(call.actionId);
     if (call.target === undefined || call.target === null) return;
     if (call.target.kind !== 'compose' && call.target.kind !== 'executor') return;
     try {
+      // v2 的 action/rejected 只有 { actionId, reason }；归属字段留给 action/call。
       await options.append({
+        v: 2,
         type: 'action/rejected',
-        data: {
-          actionId: call.actionId, name: call.name, actor: call.actor,
-          admission: call.admission, target: call.target, args: call.args, reason,
-          ...(call.agentSessionId === undefined ? {} : { agentSessionId: call.agentSessionId }),
-        },
+        ...(call.refs === undefined ? {} : { refs: call.refs }),
+        data: { actionId: call.actionId, reason },
       });
     } catch {
       // 日志写不进去时仍以原错误为准，不把 reject 的失败盖到调用方身上。
@@ -162,7 +169,7 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
       } catch (error) {
         if (error instanceof ActionSetError) {
           await reject(call, error.code);
-          throw new ComposeError(error.code, error.message);
+          throw asComposeError(error);
         }
         throw error;
       }
@@ -170,18 +177,28 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
         await reject(call, 'bad-admission');
         throw new ComposeError('bad-admission', String(call.admission));
       }
+      if (!hasAgentSession(call)) {
+        await reject(call, 'missing-agent-session');
+        throw new ComposeError('missing-agent-session', call.name);
+      }
       if (ids.has(call.actionId)) throw new ComposeError('duplicate', call.actionId);
+      // rationale / requestId 是来自外部的短文本，先折叠与截断再过格式层的 text 校验。
+      const rationale = optionalEventText(call.rationale);
+      const requestId = optionalEventText(call.requestId);
       if (call.target.kind === 'compose') {
         if (!ownHandlers.has(call.name)) {
           await reject(call, 'unknown-action');
           throw new ComposeError('unknown-action', call.name);
         }
         await options.append({
+          v: 2,
           type: 'action/call',
+          ...(call.refs === undefined ? {} : { refs: call.refs }),
           data: {
             actionId: call.actionId, name: call.name, actor: call.actor, admission: call.admission,
             target: call.target, args: call.args,
-            ...(call.rationale === undefined ? {} : { rationale: call.rationale }),
+            ...(rationale === undefined ? {} : { rationale }),
+            ...(requestId === undefined ? {} : { requestId }),
             ...(call.agentSessionId === undefined ? {} : { agentSessionId: call.agentSessionId }),
           },
         });
@@ -189,7 +206,7 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
         composeItems.push(Object.freeze({
           actionId: call.actionId, name: call.name, target: call.target, actor: call.actor,
           admission: call.admission, args: call.args,
-          ...(call.rationale === undefined ? {} : { rationale: call.rationale }),
+          ...(rationale === undefined ? {} : { rationale }),
           ...(call.agentSessionId === undefined ? {} : { agentSessionId: call.agentSessionId }),
           status: 'pending', seq: admissionSeq, time: options.now?.() ?? Date.now(), owner: 'compose',
         }));
@@ -204,11 +221,14 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
           throw new ComposeError('unknown-action', call.name);
         }
         await options.append({
+          v: 2,
           type: 'action/call',
+          ...(call.refs === undefined ? {} : { refs: call.refs }),
           data: {
             actionId: call.actionId, name: call.name, actor: call.actor, admission: call.admission,
             target: call.target, args: call.args,
-            ...(call.rationale === undefined ? {} : { rationale: call.rationale }),
+            ...(rationale === undefined ? {} : { rationale }),
+            ...(requestId === undefined ? {} : { requestId }),
             ...(call.agentSessionId === undefined ? {} : { agentSessionId: call.agentSessionId }),
           },
         });
@@ -220,6 +240,7 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
     },
     async runOwn(call) {
       if (closed) throw new ComposeError('closed', 'compose');
+      if (!hasAgentSession(call)) throw new ComposeError('missing-agent-session', call.actionId);
       if (call.target.kind !== 'compose') throw new ComposeError('foreign-target', call.target.kind);
       const action = ownHandlers.get(call.name);
       if (action === undefined) throw new ComposeError('unknown-action', call.name);
@@ -238,10 +259,10 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
         actionId: call.actionId,
         status: result.status,
         ...(result.data === undefined ? {} : { data: result.data }),
-      });
+      }, call.refs);
       return result;
     },
-    async recordResult(actionId, receipt, approval) {
+    async recordResult(actionId, receipt, refs) {
       if (closed) throw new ComposeError('closed', 'compose');
       if (!known.has(actionId)) throw new ComposeError('unknown-action', actionId);
       if (receipt.status === 'queued' || receipt.status === 'pending') throw new ComposeError('bad-admission', receipt.status);
@@ -249,12 +270,14 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
       const status = receipt.status === 'accepted' || receipt.status === 'filled'
         ? 'accepted'
         : receipt.status === 'rejected' ? 'rejected' : 'unknown';
+      // v2 的审批是独立事件：receipt 里即便带着 approval 也不进 action/result。
       await options.append({
+        v: 2,
         type: 'action/result',
+        ...(refs === undefined ? {} : { refs }),
         data: {
           actionId, status,
           ...(receipt.data === undefined ? {} : { data: receipt.data }),
-          ...(approval === undefined ? {} : { approval }),
         },
       });
       results.add(actionId);

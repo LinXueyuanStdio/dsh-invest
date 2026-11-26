@@ -1,5 +1,5 @@
-import { SessionFormatError } from '../errors.ts';
-import { assertLosslessJson } from '../json.ts';
+import { SessionFormatError } from './errors.ts';
+import { assertLosslessJson } from './json.ts';
 
 /** 归本文件校验的六组；其余组各有自己的 payload guard。 */
 const CONTROL_GROUPS: ReadonlySet<string> = new Set(['session', 'link', 'scheduler', 'trigger', 'cycle', 'market']);
@@ -148,7 +148,7 @@ const SHAPES: Readonly<Record<string, Shape>> = {
 };
 
 /** 本文件能校验的 type 全集；测试用它钉住「目录里六组的每个 type 都有形状」。 */
-export const Log_CONTROL_PAYLOAD_TYPES: readonly string[] = Object.freeze(Object.keys(SHAPES));
+export const CONTROL_PAYLOAD_TYPES: readonly string[] = Object.freeze(Object.keys(SHAPES));
 
 function field(group: string, name: string, kind: FieldKind, value: unknown, label: string): void {
   switch (kind) {
@@ -177,7 +177,7 @@ function field(group: string, name: string, kind: FieldKind, value: unknown, lab
  * 校验 §09 control 组的一条 payload：必填键、可选键类型、枚举；
  * 不推断跨事件不变量（fired 必须有 closed 之类属于 projection）。
  */
-export function assertLogControlPayload(type: string, data: unknown): void {
+export function assertControlPayload(type: string, data: unknown): void {
   const slash = type.indexOf('/');
   const group = slash < 0 ? type : type.slice(0, slash);
   const shapeOf = slash < 0 ? undefined : SHAPES[type];

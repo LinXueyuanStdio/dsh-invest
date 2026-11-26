@@ -1,14 +1,14 @@
 import { expect, test } from 'vitest';
-import { SessionFormatError } from '../../src/errors.ts';
-import { EXECUTOR_Log_EVENT_TYPES, groupOfLog } from '../../src/log/events.ts';
-import { Log_ACCOUNT_PAYLOAD_TYPES, assertLogAccountPayload } from '../../src/log/payloads-account.ts';
+import { SessionFormatError } from '../src/errors.ts';
+import { EXECUTOR_EVENT_TYPES, groupOf } from '../src/events.ts';
+import { ACCOUNT_PAYLOAD_TYPES, assertAccountPayload } from '../src/payloads-account.ts';
 
 const ok = (type: string, data: unknown): void => {
-  expect(() => { assertLogAccountPayload(type, data); }).not.toThrow();
+  expect(() => { assertAccountPayload(type, data); }).not.toThrow();
 };
 
 const bad = (type: string, data: unknown, detail: string): void => {
-  expect(() => { assertLogAccountPayload(type, data); }).toThrow(detail);
+  expect(() => { assertAccountPayload(type, data); }).toThrow(detail);
 };
 
 const caught = (run: () => void): unknown => {
@@ -240,10 +240,10 @@ test('reconcile snapshot pins the venue source', () => {
 });
 
 test('drift decision is adopt|ignore|halt|escalate', () => {
-  expect(() => assertLogAccountPayload('reconcile/drift', { driftId: 'd', class: 'c', policyId: 'p', decision: 'adopt' })).not.toThrow();
-  expect(() => assertLogAccountPayload('reconcile/drift', { driftId: 'd', class: 'c', policyId: 'p', decision: 'disposition' })).toThrow('decision');
+  expect(() => assertAccountPayload('reconcile/drift', { driftId: 'd', class: 'c', policyId: 'p', decision: 'adopt' })).not.toThrow();
+  expect(() => assertAccountPayload('reconcile/drift', { driftId: 'd', class: 'c', policyId: 'p', decision: 'disposition' })).toThrow('decision');
   // 契约把 class 列为必填：brief 的示例漏了它，这里钉住必填语义。
-  expect(() => assertLogAccountPayload('reconcile/drift', { driftId: 'd', policyId: 'p', decision: 'adopt' })).toThrow('class');
+  expect(() => assertAccountPayload('reconcile/drift', { driftId: 'd', policyId: 'p', decision: 'adopt' })).toThrow('class');
 
   for (const decision of ['adopt', 'ignore', 'halt', 'escalate']) {
     ok('reconcile/drift', { driftId: 'dr_7', class: 'missing-order', policyId: 'p', decision });
@@ -367,10 +367,10 @@ test('covers exactly the catalog types of the nine account groups', () => {
   const groups: ReadonlySet<string> = new Set([
     'order', 'fill', 'book', 'reconcile', 'error', 'checkpoint', 'log', 'title', 'strategy',
   ]);
-  const catalog = EXECUTOR_Log_EVENT_TYPES.filter((type) => groups.has(groupOfLog(type)));
+  const catalog = EXECUTOR_EVENT_TYPES.filter((type) => groups.has(groupOf(type)));
   expect(catalog).toHaveLength(22);
-  expect([...Log_ACCOUNT_PAYLOAD_TYPES].sort()).toEqual([...catalog].sort());
-  for (const type of Log_ACCOUNT_PAYLOAD_TYPES) {
+  expect([...ACCOUNT_PAYLOAD_TYPES].sort()).toEqual([...catalog].sort());
+  for (const type of ACCOUNT_PAYLOAD_TYPES) {
     expect(groups.has(type.slice(0, type.indexOf('/')))).toBe(true);
   }
   const invalidSamples: Readonly<Record<string, unknown>> = {
@@ -400,7 +400,7 @@ test('covers exactly the catalog types of the nine account groups', () => {
   for (const type of catalog) {
     const sample = invalidSamples[type];
     expect(sample).toBeDefined();
-    const error = caught(() => { assertLogAccountPayload(type, sample); });
+    const error = caught(() => { assertAccountPayload(type, sample); });
     expect(error).toBeInstanceOf(SessionFormatError);
     expect((error as SessionFormatError).code).toBe('invalid-event');
   }
@@ -411,7 +411,7 @@ test('unknown groups and unknown types are unknown-event, not invalid-event', ()
     'order/submitted', 'order/expired', 'fill/filled', 'session/started',
     'reconcile/assigned', 'book/snapshots', 'nope',
   ]) {
-    const error = caught(() => { assertLogAccountPayload(type, {}); });
+    const error = caught(() => { assertAccountPayload(type, {}); });
     expect(error).toBeInstanceOf(SessionFormatError);
     expect((error as SessionFormatError).code).toBe('unknown-event');
     expect(String((error as Error).message)).toContain('unknown');
@@ -420,7 +420,7 @@ test('unknown groups and unknown types are unknown-event, not invalid-event', ()
 
 test('only plain objects are payloads', () => {
   for (const data of [null, undefined, [], 'human', 1, true]) {
-    const error = caught(() => { assertLogAccountPayload('title/title', data); });
+    const error = caught(() => { assertAccountPayload('title/title', data); });
     expect((error as SessionFormatError).code).toBe('invalid-event');
     expect(String((error as Error).message)).toContain('plain object');
   }
@@ -452,26 +452,26 @@ test('unknown keys are rejected per event', () => {
 });
 
 test('guards assert but do not return a value', () => {
-  const result: unknown = assertLogAccountPayload('title/title', { title: 'BTC' });
+  const result: unknown = assertAccountPayload('title/title', { title: 'BTC' });
   expect(result).toBeUndefined();
   const data = { title: 'BTC' };
-  assertLogAccountPayload('title/title', data);
+  assertAccountPayload('title/title', data);
   expect(data.title).toBe('BTC');
 });
 
 test('payload errors are invalid-event with the label and field in the detail', () => {
-  const missing = caught(() => { assertLogAccountPayload('fill/fill', {}); });
+  const missing = caught(() => { assertAccountPayload('fill/fill', {}); });
   expect(missing).toBeInstanceOf(SessionFormatError);
   expect((missing as SessionFormatError).code).toBe('invalid-event');
   expect(String((missing as Error).message)).toContain('fill.fillId');
 
   const mismatch = caught(() => {
-    assertLogAccountPayload('order/ack', { clientOrderId: 'c', status: 'filled' });
+    assertAccountPayload('order/ack', { clientOrderId: 'c', status: 'filled' });
   });
   expect(String((mismatch as Error).message)).toContain('invalid-event: order ack.status');
 
   const decision = caught(() => {
-    assertLogAccountPayload('reconcile/drift', { driftId: 'd', class: 'c', policyId: 'p', decision: 'x' });
+    assertAccountPayload('reconcile/drift', { driftId: 'd', class: 'c', policyId: 'p', decision: 'x' });
   });
   expect(String((decision as Error).message)).toContain('invalid-event: reconcile drift.decision');
 });

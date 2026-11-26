@@ -1,5 +1,4 @@
 import type { ActionTarget, ExecutorEvent } from 'dsh-invest-executor-session-format';
-import type { InboxItem as ProjectedInboxItem } from 'dsh-invest-executor-session-projection';
 
 export type { ActionTarget };
 
@@ -45,7 +44,12 @@ export interface ActionCall {
   readonly target: ActionTarget;
   readonly args: unknown;
   readonly rationale?: string;
+  /** agent 动作的归属；`actor:'agent'` 时由 compose 与 inbox 强制非空。 */
   readonly agentSessionId?: string;
+  /** 人的幂等键。 */
+  readonly requestId?: string;
+  /** 信封上的因果引用。 */
+  readonly refs?: Readonly<Record<string, string | number>>;
 }
 
 export interface ActionListing extends ActionDescriptor {
@@ -72,9 +76,26 @@ export interface ApprovalRequest {
   readonly summary: string;
 }
 
-export interface InboxItem extends ProjectedInboxItem {
+export type InboxStatus = 'pending' | 'claimed' | 'settled';
+
+/** runtime 的待办项；owner 由所在 inbox 决定，restore 进来的行不带。 */
+export interface InboxItem {
+  readonly actionId: string;
+  readonly name: string;
+  readonly target: ActionTarget;
+  readonly actor: ActionActor;
+  readonly admission: Admission;
+  readonly args: unknown;
+  readonly rationale?: string;
+  readonly agentSessionId?: string;
+  readonly status: InboxStatus;
+  readonly result?: unknown;
+  readonly seq: number;
+  readonly time: number;
   readonly owner: ActionOwner;
 }
+
+export type RestoredInboxItem = Omit<InboxItem, 'owner'>;
 
 export type AuthorizeDecision =
   | { readonly outcome: 'allow'; readonly approval?: ApprovalStamp }
@@ -112,7 +133,7 @@ export interface ExecutorFactory {
     executorId: string;
     mode: ExecutorMode;
     account: ExecutorAccount;
-    restore?: readonly ProjectedInboxItem[];
+    restore?: readonly RestoredInboxItem[];
   }): Executor;
 }
 
@@ -126,7 +147,8 @@ export interface ExecutorSummary {
   readonly health: 'ok' | 'degraded';
 }
 
-export type PendingExecutorEvent = Omit<ExecutorEvent, 'seq' | 'time'>;
+/** 待落盘的事件：`seq` 由 writer 编号，`at` 由提交方盖章。 */
+export type PendingExecutorEvent = Omit<ExecutorEvent, 'seq' | 'at'>;
 
 export type ComposeErrorCode =
   | 'missing-target'
@@ -137,6 +159,7 @@ export type ComposeErrorCode =
   | 'bad-owner'
   | 'invalid-composition'
   | 'unknown-subscription'
+  | 'missing-agent-session'
   | 'closed';
 
 export class ComposeError extends Error {

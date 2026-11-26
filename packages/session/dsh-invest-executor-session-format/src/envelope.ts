@@ -1,21 +1,24 @@
 import { SessionFormatError } from './errors.ts';
 import { assertLosslessJson, cloneLosslessJson } from './json.ts';
-import { isExecutorEventType, type ExecutorEventType } from './events.ts';
+import { isEventType } from './events.ts';
+import type { ExecutorEventType } from './events.ts';
 
 export type PluginRecordType = `plugin:${string}`;
 
 export interface ExecutorEvent {
-  seq: number;
-  time: number;
-  type: ExecutorEventType | PluginRecordType;
-  data: unknown;
-  ignorable?: true;
+  readonly v: 2;
+  readonly seq: number;
+  readonly at: number;
+  readonly type: ExecutorEventType | PluginRecordType;
+  readonly refs?: Readonly<Record<string, string | number>>;
+  readonly data: unknown;
+  readonly ignorable?: true;
 }
 
-const KEYS = new Set(['seq', 'time', 'type', 'data', 'ignorable']);
+const KEYS: ReadonlySet<string> = new Set(['v', 'seq', 'at', 'type', 'refs', 'data', 'ignorable']);
 
 function invalid(detail: string): never {
-  throw new SessionFormatError('invalid-event', detail);
+  throw new SessionFormatError('invalid-envelope', detail);
 }
 
 function isPlain(value: unknown): value is Record<string, unknown> {
@@ -24,19 +27,37 @@ function isPlain(value: unknown): value is Record<string, unknown> {
   return prototype === Object.prototype || prototype === null;
 }
 
-/** 解析并冻结一条事件信封。 */
+function parseRefs(value: unknown): Readonly<Record<string, string | number>> {
+  if (!isPlain(value)) invalid('refs must be a plain object');
+  const entries: Array<[string, string | number]> = [];
+  for (const [key, entry] of Object.entries(value)) {
+    if (typeof entry === 'string') {
+      entries.push([key, entry]);
+    } else if (typeof entry === 'number' && Number.isFinite(entry)) {
+      entries.push([key, entry]);
+    } else {
+      invalid(`refs.${key} must be a string or number`);
+    }
+  }
+  // Object.fromEntries 用 CreateDataProperty，__proto__ 这类 ref 名不会被原型 setter 吞掉。
+  return Object.freeze(Object.fromEntries(entries));
+}
+
+/** 解析并冻结一条 v2 事件信封；v1 信封按 invalid-envelope 拒绝。 */
 export function parseExecutorEvent(value: unknown): ExecutorEvent {
   if (!isPlain(value)) invalid('event must be a plain object');
   const extra = Object.keys(value).filter((key) => !KEYS.has(key));
   if (extra.length > 0) invalid(`event has unknown key ${extra[0] ?? ''}`);
 
+  if (value['v'] !== 2) invalid('v must be 2');
+
   const seq = value['seq'];
   if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 1) {
     invalid('seq must be a safe integer >= 1');
   }
-  const time = value['time'];
-  if (typeof time !== 'number' || !Number.isSafeInteger(time) || time < 0) {
-    invalid('time must be a safe integer >= 0');
+  const at = value['at'];
+  if (typeof at !== 'number' || !Number.isSafeInteger(at) || at < 0) {
+    invalid('at must be a safe integer >= 0');
   }
   const type = value['type'];
   if (typeof type !== 'string' || type === '') invalid('type must be a non-empty string');
@@ -44,7 +65,7 @@ export function parseExecutorEvent(value: unknown): ExecutorEvent {
   if (ignorable !== undefined && ignorable !== true) invalid('ignorable must be true when present');
 
   let resolved: ExecutorEventType | PluginRecordType;
-  if (isExecutorEventType(type)) {
+  if (isEventType(type)) {
     if (ignorable !== undefined) invalid('first-class event must not be ignorable');
     resolved = type;
   } else if (type.startsWith('plugin:')) {
@@ -56,29 +77,16 @@ export function parseExecutorEvent(value: unknown): ExecutorEvent {
   }
 
   if (!('data' in value)) invalid('data is required');
-  assertLosslessJson(value['data'], 'invalid-event', '$.data');
+  assertLosslessJson(value['data'], 'invalid-envelope', '$.data');
+
+  const refs = value['refs'];
   return Object.freeze({
+    v: 2,
     seq,
-    time,
+    at,
     type: resolved,
+    ...(refs !== undefined ? { refs: parseRefs(refs) } : {}),
     data: Object.freeze(cloneLosslessJson(value['data'])),
     ...(ignorable === true ? { ignorable: true as const } : {}),
   });
-}
-
-/** 事件 seq 从 1 开始且严格连续；空数组是合法 header-only log。 */
-export function assertEventSequence(events: readonly ExecutorEvent[]): void {
-  for (let index = 0; index < events.length; index += 1) {
-    const current = events[index];
-    if (current === undefined) throw new SessionFormatError('sequence', `missing event at ${String(index)}`);
-    const expected = index + 1;
-    if (current.seq !== expected) {
-      const previous = events[index - 1];
-      throw new SessionFormatError(
-        'sequence',
-        `event ${String(index)} has seq ${String(current.seq)}; expected ${String(expected)}`
-          + (previous === undefined ? '' : ` after ${String(previous.seq)}`),
-      );
-    }
-  }
 }

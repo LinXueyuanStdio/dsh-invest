@@ -1,9 +1,9 @@
-import type { InboxItem as ProjectedInboxItem } from 'dsh-invest-executor-session-projection';
 import type {
   Executor,
   ExecutorAccount,
   ExecutorFactory,
   ExecutorMode,
+  RestoredInboxItem,
 } from './contract.ts';
 
 export interface ExecutorProviderRegistration {
@@ -47,7 +47,7 @@ export class ExecutorRegistry {
     kind: string,
     mode: ExecutorMode,
     account: ExecutorAccount,
-    restore?: readonly ProjectedInboxItem[],
+    restore?: readonly RestoredInboxItem[],
   ): Executor {
     if (this.closed) throw new ExecutorRegistryError('closed', executorId);
     const registration = this.registrations.get(`${pluginId}/${kind}`);

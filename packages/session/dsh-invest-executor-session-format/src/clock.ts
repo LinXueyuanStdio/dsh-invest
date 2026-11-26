@@ -9,11 +9,6 @@ export type ClockSchedule =
   | { readonly kind: 'cron'; readonly expression: string; readonly timeZone: string }
   | { readonly kind: 'rrule'; readonly rrule: string };
 
-/** header.clock 的 wire 形状。 */
-export interface ExecutorSessionClock {
-  readonly schedule: ClockSchedule;
-}
-
 const CONTROL = /[\u0000-\u001f\u007f]/;
 const MAX_EVERY_MS = 86_400_000;
 
@@ -42,14 +37,6 @@ function text(value: unknown, key: string, max: number): string {
   return value;
 }
 
-function rruleText(value: unknown): string {
-  if (typeof value !== 'string' || value === '' || value.length > 2_000
-    || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)) {
-    invalid('clock.rrule must be a non-empty two-line-capable string of at most 2000 characters');
-  }
-  return value;
-}
-
 function scheduleEvery(value: Record<string, unknown>): ClockSchedule {
   exactKeys(value, ['kind', 'everyMs'], 'clock.schedule');
   if (
@@ -72,7 +59,7 @@ function scheduleCron(value: Record<string, unknown>): ClockSchedule {
 
 function scheduleRrule(value: Record<string, unknown>): ClockSchedule {
   exactKeys(value, ['kind', 'rrule'], 'clock.schedule');
-  const rrule = rruleText(value['rrule']);
+  const rrule = text(value['rrule'], 'rrule', 2_000);
   return Object.freeze({ kind: 'rrule', rrule });
 }
 
@@ -85,30 +72,4 @@ export function parseClockSchedule(value: unknown): ClockSchedule {
     case 'rrule': return scheduleRrule(value);
     default: return invalid('clock.kind must be "every", "cron", or "rrule"');
   }
-}
-
-/** 创建路径：`undefined` 才补默认；显式值仍走严格 parser。 */
-export function resolveClockSchedule(value?: unknown): ClockSchedule {
-  if (value === undefined) {
-    return Object.freeze({ kind: 'every', everyMs: DEFAULT_CLOCK_EVERY_MS });
-  }
-  return parseClockSchedule(value);
-}
-
-/** 严格解析 header.clock，不补默认。 */
-export function parseSessionClock(value: unknown): ExecutorSessionClock {
-  if (!isPlain(value)) invalid('clock must be a plain object');
-  exactKeys(value, ['schedule'], 'clock');
-  if (!('schedule' in value)) invalid('clock.schedule missing');
-  return Object.freeze({ schedule: parseClockSchedule(value['schedule']) });
-}
-
-/** 创建路径：`undefined` 才补默认 clock。 */
-export function resolveSessionClock(value?: unknown): ExecutorSessionClock {
-  if (value === undefined) {
-    return Object.freeze({
-      schedule: Object.freeze({ kind: 'every', everyMs: DEFAULT_CLOCK_EVERY_MS }),
-    });
-  }
-  return parseSessionClock(value);
 }

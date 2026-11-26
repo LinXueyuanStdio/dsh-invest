@@ -1,4 +1,3 @@
-import type { InboxItem as ProjectedInboxItem } from 'dsh-invest-executor-session-projection';
 import type {
   ActionCall,
   ActionDescriptor,
@@ -6,14 +5,15 @@ import type {
   ActionTarget,
   AuthorizeDecision,
   ClaimableAdmission,
-  Executor,
   ExecutorAccount,
   ExecutorReceipt,
+  Executor,
   InboxItem,
+  RestoredInboxItem,
   PendingExecutorEvent,
-  PumpAuthorize,
 } from './contract.ts';
 import { ComposeError } from './contract.ts';
+import { eventText, optionalEventText } from './text.ts';
 
 export interface ExecutorInbox {
   submit(call: ActionCall): ExecutorReceipt;
@@ -21,13 +21,22 @@ export interface ExecutorInbox {
   claim(admission: ClaimableAdmission): readonly InboxItem[];
   next(): InboxItem | undefined;
   settle(actionId: string, receipt: ExecutorReceipt): void;
-  restore(items: readonly ProjectedInboxItem[]): void;
+  restore(items: readonly RestoredInboxItem[]): void;
 }
 
 export type InboxOwner = { readonly kind: 'compose' } | { readonly kind: 'executor'; readonly executorId: string; readonly accountId: string };
 
 export function ownerOf(target: ActionTarget): ActionOwner {
   return target.kind === 'compose' ? 'compose' : 'executor';
+}
+
+function hasAgentSession(call: Pick<ActionCall, 'actor' | 'agentSessionId'>): boolean {
+  return call.actor !== 'agent'
+    || (typeof call.agentSessionId === 'string' && call.agentSessionId.trim() !== '');
+}
+
+function assertAgentSession(call: Pick<ActionCall, 'actor' | 'agentSessionId' | 'actionId'>): void {
+  if (!hasAgentSession(call)) throw new ComposeError('missing-agent-session', call.actionId);
 }
 
 function matchesOwner(target: ActionTarget, owner: InboxOwner): boolean {
@@ -37,7 +46,7 @@ function matchesOwner(target: ActionTarget, owner: InboxOwner): boolean {
 
 /** 从 projection 的 pending 行重建某个 owner 的 inbox；seq 重编号。 */
 export function restoreInboxItems(
-  items: readonly ProjectedInboxItem[],
+  items: readonly RestoredInboxItem[],
   owner: InboxOwner,
 ): readonly InboxItem[] {
   return items
@@ -87,7 +96,9 @@ export function createExecutorInbox(options: {
       if (call.admission !== 'immediate' && call.admission !== 'next-step' && call.admission !== 'next-turn' && call.admission !== 'inject') {
         throw new ComposeError('bad-admission', String(call.admission));
       }
+      assertAgentSession(call);
       if (known.has(call.actionId)) throw new ComposeError('duplicate', call.actionId);
+      const rationale = optionalEventText(call.rationale);
       seq += 1;
       known.add(call.actionId);
       items.push(Object.freeze({
@@ -97,7 +108,7 @@ export function createExecutorInbox(options: {
         actor: call.actor,
         admission: call.admission,
         args: call.args,
-        ...(call.rationale === undefined ? {} : { rationale: call.rationale }),
+        ...(rationale === undefined ? {} : { rationale }),
         ...(call.agentSessionId === undefined ? {} : { agentSessionId: call.agentSessionId }),
         status: 'pending',
         seq,
@@ -149,7 +160,7 @@ export interface ExecutorWorkerOptions {
   execute(call: ActionCall): Promise<ExecutorReceipt>;
   append?(event: PendingExecutorEvent): Promise<void>;
   now?(): number;
-  restore?: readonly ProjectedInboxItem[];
+  restore?: readonly RestoredInboxItem[];
 }
 
 function retryableOf(error: unknown): boolean {
@@ -160,7 +171,7 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** 每个 Executor 的 worker：唯一执行入口是 pumpOne。 */
+/** 每个 Executor 的 v2 worker：唯一执行入口是 pumpOne，venue 事件写成 v2 载荷。 */
 export function createExecutorWorker(options: ExecutorWorkerOptions): Executor {
   const now = options.now ?? (() => Date.now());
   const inbox = createExecutorInbox({ executorId: options.executorId, accountId: options.account.accountId, now });
@@ -188,6 +199,9 @@ export function createExecutorWorker(options: ExecutorWorkerOptions): Executor {
     },
     async pumpOne(authorize) {
       assertOpen();
+      // 先看再 claim：缺 agentSessionId 的 agent 条目是坏数据，不能落成 claimed 卡住 inbox。
+      const pendingItem = nextInboxItem(inbox.inbox());
+      if (pendingItem !== undefined) assertAgentSession(pendingItem);
       const item = inbox.next();
       if (item === undefined) return undefined;
       let decision: AuthorizeDecision = { outcome: 'allow' };
@@ -209,14 +223,12 @@ export function createExecutorWorker(options: ExecutorWorkerOptions): Executor {
         };
       }
 
-      const requestId = `req-${options.executorId}-${item.actionId}`;
       const startedAt = now();
+      const method = item.name;
       await options.append?.({
+        v: 2,
         type: 'venue/call',
-        data: {
-          requestId, executorId: options.executorId, accountId: options.account.accountId,
-          mode: options.account.mode, actionId: item.actionId,
-        },
+        data: { executorId: options.executorId, method },
       });
       try {
         const executed = await options.execute({
@@ -226,17 +238,27 @@ export function createExecutorWorker(options: ExecutorWorkerOptions): Executor {
           ...(item.agentSessionId === undefined ? {} : { agentSessionId: item.agentSessionId }),
         });
         await options.append?.({
+          v: 2,
           type: 'venue/result',
-          data: { requestId, status: executed.status, latencyMs: now() - startedAt },
+          data: {
+            executorId: options.executorId,
+            method,
+            ok: executed.status !== 'rejected',
+            latencyMs: now() - startedAt,
+          },
         });
         const receipt: ExecutorReceipt = { ...executed, actionId: item.actionId, ...(decision.approval === undefined ? {} : { approval: decision.approval }) };
         inbox.settle(item.actionId, receipt);
         return receipt;
       } catch (error) {
         const retryable = retryableOf(error);
-        await options.append?.({ type: 'venue/error', data: { requestId, code: 'executor-error', retryable } });
+        await options.append?.({
+          v: 2,
+          type: 'venue/error',
+          data: { executorId: options.executorId, method, error: eventText(messageOf(error), 'venue-error') },
+        });
         const receipt: ExecutorReceipt = {
-          requestId, actionId: item.actionId, status: 'rejected',
+          requestId: `req-${options.executorId}-${item.actionId}`, actionId: item.actionId, status: 'rejected',
           data: { message: messageOf(error) },
           failure: { code: 'executor-error', retryable, message: messageOf(error) },
         };

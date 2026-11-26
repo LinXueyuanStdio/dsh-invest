@@ -1,6 +1,7 @@
+import type { RestoredInboxItem } from '../src/contract.ts';
 import { expect, it } from 'vitest';
 import { createComposeExecutor, type OwnAction } from '../src/compose.ts';
-import type { ProjectedInboxItem } from 'dsh-invest-executor-session-projection';
+import type { PendingExecutorEvent } from '../src/contract.ts';
 import { account, fakeExecutor, ownDesc, projected } from './helpers/fixtures.ts';
 
 const E1 = { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' } as const;
@@ -11,8 +12,8 @@ const PAUSE: OwnAction = {
   execute: async () => ({ status: 'accepted', data: { paused: true } }),
 };
 
-function build(executors = [fakeExecutor('paper:binance:usdm', account('a1'))], restore?: readonly ProjectedInboxItem[]) {
-  const appended: unknown[] = [];
+function build(executors = [fakeExecutor('paper:binance:usdm', account('a1'))], restore?: readonly RestoredInboxItem[]) {
+  const appended: PendingExecutorEvent[] = [];
   return {
     compose: createComposeExecutor({ ownActions: [PAUSE], executors, append: async (event) => { appended.push(event); }, restore, now: () => 100 }),
     appended,

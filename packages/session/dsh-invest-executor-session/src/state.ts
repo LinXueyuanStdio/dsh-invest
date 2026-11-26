@@ -1,51 +1,84 @@
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
 import { SessionLifecycleError } from './errors.ts';
 
-export type ExecutorSessionState = 'created' | 'running' | 'paused' | 'stopped' | 'interrupted' | 'failed';
+/** v2 只有四个状态；没有 paused/interrupted，stopped 与 failed 都是终态。 */
+export type ExecutorSessionState = 'created' | 'running' | 'stopped' | 'failed';
 
-export const EXECUTOR_SESSION_TRANSITIONS: Readonly<Record<ExecutorSessionState, readonly ExecutorSessionState[]>> = {
-  created: ['created', 'running', 'stopped', 'failed'],
-  running: ['running', 'paused', 'interrupted', 'stopped', 'failed'],
-  paused: ['running', 'stopped', 'failed'],
-  interrupted: ['running', 'stopped', 'failed'],
-  failed: ['stopped'],
+export const EXECUTOR_SESSION_TRANSITIONS_: Readonly<
+  Record<ExecutorSessionState, readonly ExecutorSessionState[]>
+> = {
+  // created -> created：日志首条就是 session/created，折叠从 created 起步。
+  created: ['created', 'running'],
+  running: ['stopped', 'failed'],
   stopped: [],
+  failed: [],
 };
 
-const STATE_EVENT: Readonly<Record<string, ExecutorSessionState>> = {
+/** v2 session 组的五个 type；recovered 不改变状态，但仍归状态机管。 */
+const SESSION_EVENT_: Readonly<Record<string, ExecutorSessionState | null>> = {
   'session/created': 'created',
-  'session/running': 'running',
-  'session/paused': 'paused',
+  'session/started': 'running',
   'session/stopped': 'stopped',
-  'session/interrupted': 'interrupted',
   'session/failed': 'failed',
+  'session/recovered': null,
 };
 
-/** 该事件是否是六个状态事件之一；session/policy 不算。 */
+/** 该事件是否改变状态；session/recovered 返回 false。 */
 export function isSessionStateEvent(type: string): boolean {
-  return type in STATE_EVENT;
+  return Object.hasOwn(SESSION_EVENT_, type) && SESSION_EVENT_[type] !== null;
+}
+
+/** session/recovered 只在 running 时合法：只有被接管的会话才谈得上恢复。 */
+export function isRecoveredEvent(type: string): boolean {
+  return type === 'session/recovered';
+}
+
+/** stopped 与 failed 都不可再迁移。 */
+export function isTerminalSessionState(state: ExecutorSessionState): boolean {
+  return state === 'stopped' || state === 'failed';
 }
 
 /** 合法转换返回新状态，非法/非状态事件返回 undefined。 */
 export function stateAfter(state: ExecutorSessionState, type: string): ExecutorSessionState | undefined {
-  const target = STATE_EVENT[type];
-  if (target === undefined) return undefined;
-  return EXECUTOR_SESSION_TRANSITIONS[state].includes(target) ? target : undefined;
+  if (!isSessionStateEvent(type)) return undefined;
+  const target = SESSION_EVENT_[type] as ExecutorSessionState;
+  return EXECUTOR_SESSION_TRANSITIONS_[state].includes(target) ? target : undefined;
+}
+
+function invalidTransition(event: ExecutorEvent, detail: string): never {
+  throw new SessionLifecycleError('invalid-transition', `seq ${String(event.seq)} ${detail}`);
+}
+
+/**
+ * 推进状态：状态事件走转换表；recovered 只在 running 合法；
+ * 终态之后只有 title 能改；未知的 session/* 是损坏日志（v2 的 session 组只有五个 type）。
+ */
+export function advanceExecutorSessionState(
+  state: ExecutorSessionState,
+  events: readonly ExecutorEvent[],
+): ExecutorSessionState {
+  let next = state;
+  for (const event of events) {
+    if (isSessionStateEvent(event.type)) {
+      const target = stateAfter(next, event.type);
+      if (target === undefined) invalidTransition(event, `cannot move ${next} -> ${event.type}`);
+      next = target;
+      continue;
+    }
+    if (isRecoveredEvent(event.type)) {
+      if (next !== 'running') invalidTransition(event, `cannot recover from ${next}`);
+      continue;
+    }
+    if (isTerminalSessionState(next) && event.type !== 'title/title') {
+      invalidTransition(event, `cannot append ${event.type} after ${next}`);
+    }
+    if (Object.hasOwn(SESSION_EVENT_, event.type)) continue;
+    if (event.type.startsWith('session/')) invalidTransition(event, `has unknown session event ${event.type}`);
+  }
+  return next;
 }
 
 /** 从日志折叠状态；非法转换是损坏日志，必须抛错。 */
 export function reduceExecutorSessionState(events: readonly ExecutorEvent[]): ExecutorSessionState {
-  let state: ExecutorSessionState = 'created';
-  for (const event of events) {
-    if (!isSessionStateEvent(event.type)) continue;
-    const target = stateAfter(state, event.type);
-    if (target === undefined) {
-      throw new SessionLifecycleError(
-        'invalid-transition',
-        `seq ${String(event.seq)} cannot move ${state} -> ${event.type}`,
-      );
-    }
-    state = target;
-  }
-  return state;
+  return advanceExecutorSessionState('created', events);
 }

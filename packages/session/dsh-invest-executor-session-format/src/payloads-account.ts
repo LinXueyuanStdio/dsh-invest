@@ -1,5 +1,5 @@
-import { SessionFormatError } from '../errors.ts';
-import { assertLosslessJson } from '../json.ts';
+import { SessionFormatError } from './errors.ts';
+import { assertLosslessJson } from './json.ts';
 
 /** 归本文件校验的九组；其余组各有自己的 payload guard。 */
 const ACCOUNT_GROUPS: ReadonlySet<string> = new Set([
@@ -220,7 +220,7 @@ const SHAPES: Readonly<Record<string, Shape>> = {
 };
 
 /** 本文件能校验的 type 全集；测试用它钉住「目录里九组的每个 type 都有形状」。 */
-export const Log_ACCOUNT_PAYLOAD_TYPES: readonly string[] = Object.freeze(Object.keys(SHAPES));
+export const ACCOUNT_PAYLOAD_TYPES: readonly string[] = Object.freeze(Object.keys(SHAPES));
 
 function field(group: string, name: string, kind: FieldKind, value: unknown, label: string): void {
   switch (kind) {
@@ -276,7 +276,7 @@ function dependent(type: string, payload: AccountPayload, label: string): void {
  * 校验 §09 account 组的一条 payload：必填键、可选键类型、枚举、order 状态与类型同名；
  * 不推断跨事件不变量（一条 drift 只 resolved 一次、终态后不再变之类属于 projection）。
  */
-export function assertLogAccountPayload(type: string, data: unknown): void {
+export function assertAccountPayload(type: string, data: unknown): void {
   const slash = type.indexOf('/');
   const group = slash < 0 ? type : type.slice(0, slash);
   const shapeOf = slash < 0 ? undefined : SHAPES[type];

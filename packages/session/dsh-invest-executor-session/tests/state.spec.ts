@@ -1,51 +1,122 @@
 import { expect, test } from 'vitest';
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
-import { createMemoryExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence';
-import { sampleHeader } from 'dsh-invest-executor-session-persistence/testing';
-import { createExecutorSession, openExecutorSession } from '../src/session.ts';
-import { reduceExecutorSessionState, stateAfter } from '../src/state.ts';
+import {
+  EXECUTOR_SESSION_TRANSITIONS_,
+  isSessionStateEvent,
+  reduceExecutorSessionState,
+  stateAfter,
+} from '../src/state.ts';
 
-const ev = (seq: number, type: ExecutorEvent['type']): ExecutorEvent => ({
-  seq, time: 1762596180000 + seq, type, data: {},
+const ev = (type: string, seq = 1): ExecutorEvent => ({
+  v: 2,
+  seq,
+  at: 1762596180000 + seq,
+  type: type as ExecutorEvent['type'],
+  data: {},
 });
 
-test('maps the six state events and rejects illegal transitions', () => {
-  expect(stateAfter('created', 'session/running')).toBe('running');
-  expect(stateAfter('running', 'session/paused')).toBe('paused');
-  expect(stateAfter('running', 'session/interrupted')).toBe('interrupted');
-  expect(stateAfter('interrupted', 'session/running')).toBe('running');
-  expect(stateAfter('stopped', 'session/running')).toBeUndefined();
-  expect(stateAfter('created', 'session/paused')).toBeUndefined();
-  expect(stateAfter('created', 'session/policy')).toBeUndefined();
-});
-
-test('reduces a log and throws on an illegal stored transition', () => {
+test('created->running->stopped and recovered ignored', () => {
   expect(reduceExecutorSessionState([
-    ev(1, 'session/created'), ev(2, 'session/running'), ev(3, 'session/paused'),
-  ])).toBe('paused');
+    ev('session/created', 1),
+    ev('session/started', 2),
+    ev('session/recovered', 3),
+    ev('session/stopped', 4),
+  ])).toBe('stopped');
+});
+
+test('rejects pause, created->stopped jumps and post-stopped start', () => {
+  expect(() => reduceExecutorSessionState([ev('session/paused')])).toThrow('invalid-transition');
+  expect(() => reduceExecutorSessionState([ev('session/created'), ev('session/stopped', 2)])).toThrow(
+    'invalid-transition',
+  );
   expect(() => reduceExecutorSessionState([
-    ev(1, 'session/stopped'), ev(2, 'session/running'),
+    ev('session/created', 1),
+    ev('session/started', 2),
+    ev('session/stopped', 3),
+    ev('session/started', 4),
   ])).toThrow('invalid-transition');
 });
 
-test('the handle rejects an illegal transition without persisting it', async () => {
-  const persistence = createMemoryExecutorSessionPersistence();
-  const handle = await createExecutorSession({ header: sampleHeader('es_1'), persistence });
-  await handle.append([ev(1, 'session/stopped')]);
-  expect(handle.state).toBe('stopped');
-  await expect(handle.append([ev(2, 'session/running')])).rejects.toMatchObject({
-    code: 'invalid-transition',
-  });
-  expect((await persistence.read('es_1')).map((event) => event.type)).toEqual(['session/stopped']);
-  await handle.close();
+test('maps the four state events and keeps two terminal states', () => {
+  expect(stateAfter('created', 'session/created')).toBe('created');
+  expect(stateAfter('created', 'session/started')).toBe('running');
+  expect(stateAfter('created', 'session/stopped')).toBeUndefined();
+  expect(stateAfter('created', 'session/failed')).toBeUndefined();
+  expect(stateAfter('running', 'session/stopped')).toBe('stopped');
+  expect(stateAfter('running', 'session/failed')).toBe('failed');
+  expect(stateAfter('running', 'session/started')).toBeUndefined();
+  expect(stateAfter('running', 'session/created')).toBeUndefined();
+  expect(stateAfter('stopped', 'session/stopped')).toBeUndefined();
+  expect(stateAfter('stopped', 'session/started')).toBeUndefined();
+  expect(stateAfter('failed', 'session/stopped')).toBeUndefined();
+  expect(stateAfter('created', 'session/recovered')).toBeUndefined();
+  expect(EXECUTOR_SESSION_TRANSITIONS_.stopped).toEqual([]);
+  expect(EXECUTOR_SESSION_TRANSITIONS_.failed).toEqual([]);
 });
 
-test('open restores the state from the persisted log', async () => {
-  const persistence = createMemoryExecutorSessionPersistence();
-  const handle = await createExecutorSession({ header: sampleHeader('es_2'), persistence });
-  await handle.append([ev(1, 'session/created'), ev(2, 'session/running')]);
-  await handle.close();
-  const reopened = await openExecutorSession({ executorSessionId: 'es_2', persistence });
-  expect(reopened.state).toBe('running');
-  await reopened.close();
+test('recovered is a session event but not a state event', () => {
+  expect(isSessionStateEvent('session/created')).toBe(true);
+  expect(isSessionStateEvent('session/started')).toBe(true);
+  expect(isSessionStateEvent('session/stopped')).toBe(true);
+  expect(isSessionStateEvent('session/failed')).toBe(true);
+  expect(isSessionStateEvent('session/recovered')).toBe(false);
+  expect(isSessionStateEvent('policy/set')).toBe(false);
+});
+
+test('other groups do not move state but unknown session events are corruption', () => {
+  expect(reduceExecutorSessionState([
+    ev('session/created'),
+    ev('policy/set', 2),
+    ev('cycle/start', 3),
+  ])).toBe('created');
+  expect(() => reduceExecutorSessionState([ev('session/resumed')])).toThrow('invalid-transition');
+  expect(() => reduceExecutorSessionState([ev('session/created'), ev('session/paused', 2)])).toThrow(
+    'invalid-transition',
+  );
+});
+
+const startedThenStopped = (): ExecutorEvent[] => [
+  ev('session/created', 1),
+  ev('session/started', 2),
+  ev('session/stopped', 3),
+];
+
+test('terminal states only accept title', () => {
+  expect(reduceExecutorSessionState([...startedThenStopped(), ev('title/title', 4)])).toBe('stopped');
+  expect(reduceExecutorSessionState([
+    ev('session/created', 1),
+    ev('session/started', 2),
+    ev('session/failed', 3),
+    ev('title/title', 4),
+  ])).toBe('failed');
+  expect(() => reduceExecutorSessionState([...startedThenStopped(), ev('log/repaired', 4)])).toThrow(
+    'invalid-transition',
+  );
+  expect(() => reduceExecutorSessionState([
+    ev('session/created', 1),
+    ev('session/started', 2),
+    ev('session/failed', 3),
+    ev('cycle/start', 4),
+  ])).toThrow('invalid-transition');
+});
+
+test('session/recovered only appends while running', () => {
+  expect(reduceExecutorSessionState([
+    ev('session/created', 1),
+    ev('session/started', 2),
+    ev('session/recovered', 3),
+  ])).toBe('running');
+  expect(() => reduceExecutorSessionState([
+    ev('session/created', 1),
+    ev('session/recovered', 2),
+  ])).toThrow('invalid-transition');
+  expect(() => reduceExecutorSessionState([...startedThenStopped(), ev('session/recovered', 4)])).toThrow(
+    'invalid-transition',
+  );
+  expect(() => reduceExecutorSessionState([
+    ev('session/created', 1),
+    ev('session/started', 2),
+    ev('session/failed', 3),
+    ev('session/recovered', 4),
+  ])).toThrow('invalid-transition');
 });

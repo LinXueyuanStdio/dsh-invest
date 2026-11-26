@@ -1,7 +1,7 @@
+import type { RestoredInboxItem } from '../src/contract.ts';
 import { expect, it } from 'vitest';
 import { ExecutorRegistry } from '../src/registry.ts';
 import type { ExecutorFactory } from '../src/contract.ts';
-import type { InboxItem as ProjectedInboxItem } from 'dsh-invest-executor-session-projection';
 import { account, fakeExecutor, item } from './helpers/fixtures.ts';
 
 const EXEC = 'paper:binance:usdm';
@@ -52,7 +52,7 @@ it('closes every created executor once and refuses later creates', async () => {
 });
 
 it('forwards restore to the factory so the executor can rebuild its own inbox', () => {
-  const seen: Array<readonly ProjectedInboxItem[] | undefined> = [];
+  const seen: Array<readonly RestoredInboxItem[] | undefined> = [];
   const registry = new ExecutorRegistry();
   registry.register({
     pluginId: 'binance', kind: 'perp',

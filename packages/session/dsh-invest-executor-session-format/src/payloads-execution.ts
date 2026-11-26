@@ -1,5 +1,5 @@
-import { SessionFormatError } from '../errors.ts';
-import { assertLosslessJson } from '../json.ts';
+import { SessionFormatError } from './errors.ts';
+import { assertLosslessJson } from './json.ts';
 
 /** 归本文件校验的七组；其余组各有自己的 payload guard。 */
 const EXECUTION_GROUPS: ReadonlySet<string> = new Set([
@@ -252,7 +252,7 @@ const SHAPES: Readonly<Record<string, Shape>> = {
 };
 
 /** 本文件能校验的 type 全集；测试用它钉住「目录里七组的每个 type 都有形状」。 */
-export const Log_EXECUTION_PAYLOAD_TYPES: readonly string[] = Object.freeze(Object.keys(SHAPES));
+export const EXECUTION_PAYLOAD_TYPES: readonly string[] = Object.freeze(Object.keys(SHAPES));
 
 function field(group: string, name: string, kind: FieldKind, value: unknown, label: string): void {
   switch (kind) {
@@ -311,7 +311,7 @@ function dependent(group: string, type: string, payload: ExecutionPayload, label
  * 校验 §09 execution 组的一条 payload：必填键、可选键类型、枚举；
  * 不推断跨事件不变量（action 必有 result、审批生命周期之类属于 projection）。
  */
-export function assertLogExecutionPayload(type: string, data: unknown): void {
+export function assertExecutionPayload(type: string, data: unknown): void {
   const slash = type.indexOf('/');
   const group = slash < 0 ? type : type.slice(0, slash);
   const shapeOf = slash < 0 ? undefined : SHAPES[type];

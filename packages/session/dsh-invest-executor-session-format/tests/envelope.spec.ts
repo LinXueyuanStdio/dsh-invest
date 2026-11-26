@@ -1,79 +1,117 @@
 import { expect, test } from 'vitest';
-import { EXECUTOR_EVENT_TYPES, groupOf } from '../src/events.ts';
-import { assertEventSequence, parseExecutorEvent } from '../src/envelope.ts';
+import { parseExecutorEvent } from '../src/envelope.ts';
 
-test('has exactly the 16 first-class groups in spec order', () => {
-  const groups = new Set(EXECUTOR_EVENT_TYPES.map((type) => groupOf(type)));
-  expect([...groups]).toEqual([
-    'session', 'link', 'turn', 'step', 'clock', 'market', 'action', 'risk', 'venue',
-    'order', 'fill', 'position', 'account', 'reconcile', 'error', 'title',
-  ]);
+const envelope = (patch: Record<string, unknown> = {}): Record<string, unknown> => ({
+  v: 2,
+  seq: 1,
+  at: 1,
+  type: 'session/created',
+  data: {},
+  ...patch,
 });
 
-test('lists exactly 53 first-class event types', () => {
-  expect(EXECUTOR_EVENT_TYPES).toHaveLength(53);
-  expect(new Set(EXECUTOR_EVENT_TYPES).size).toBe(53);
-  expect(EXECUTOR_EVENT_TYPES).toContain('order/reconciled');
-  expect(EXECUTOR_EVENT_TYPES).toContain('reconcile/assigned');
-  expect(EXECUTOR_EVENT_TYPES).toEqual(expect.arrayContaining([
-    'clock/started', 'clock/tick', 'clock/coalesced', 'clock/stopped',
-  ]));
-  expect(groupOf('clock/tick')).toBe('clock');
+test('accepts a v2 envelope and keeps refs', () => {
+  const event = parseExecutorEvent(envelope({ refs: { trigger: 't', fire: 7 } }));
+  expect(event.v).toBe(2);
+  expect(event.refs).toEqual({ trigger: 't', fire: 7 });
+  expect(event.ignorable).toBeUndefined();
 });
 
-test('rejects an unknown first-class type', () => {
-  expect(() => parseExecutorEvent({ seq: 1, time: 1, type: 'approval/request', data: {} })).toThrow(
-    'unknown-event',
+test('rejects v1 and any other version', () => {
+  expect(() => parseExecutorEvent({
+    v: 1, seq: 1, at: 1, type: 'session/created', data: {},
+  })).toThrow('invalid-envelope');
+  expect(() => parseExecutorEvent(envelope({ v: '2' }))).toThrow('invalid-envelope');
+  expect(() => parseExecutorEvent(envelope({ v: undefined }))).toThrow('invalid-envelope');
+});
+
+test('requires ignorable on plugin records', () => {
+  expect(() => parseExecutorEvent(envelope({ type: 'plugin:x' }))).toThrow('plugin record');
+  expect(() => parseExecutorEvent(envelope({ type: 'plugin:', ignorable: true }))).toThrow(
+    'plugin record',
   );
-});
-
-test('accepts an unknown ignorable plugin record', () => {
-  const event = parseExecutorEvent({ seq: 1, time: 1, type: 'plugin:foo', data: {}, ignorable: true });
-  expect(event.type).toBe('plugin:foo');
+  const event = parseExecutorEvent(envelope({ type: 'plugin:x', ignorable: true }));
+  expect(event.type).toBe('plugin:x');
   expect(event.ignorable).toBe(true);
 });
 
-test('plugin records and first-class events have opposite ignorable rules', () => {
-  expect(() => parseExecutorEvent({ seq: 1, time: 1, type: 'plugin:foo', data: {} })).toThrow(
-    'invalid-event',
-  );
-  expect(() => parseExecutorEvent({
-    seq: 1, time: 1, type: 'order/ack', data: {}, ignorable: true,
-  })).toThrow('invalid-event');
+test('first-class events must not be ignorable', () => {
+  expect(() => parseExecutorEvent(envelope({ ignorable: true }))).toThrow('invalid-envelope');
+  expect(() => parseExecutorEvent(envelope({ ignorable: false }))).toThrow('invalid-envelope');
+});
+
+test('rejects unknown event types', () => {
+  expect(() => parseExecutorEvent(envelope({ type: 'session/paused' }))).toThrow('unknown');
+  expect(() => parseExecutorEvent(envelope({ type: 'order/submitted' }))).toThrow('unknown');
+});
+
+test('reports the v2 error codes on .code', () => {
+  const codeOf = (value: unknown): unknown => {
+    try {
+      parseExecutorEvent(value);
+      return undefined;
+    } catch (error) {
+      return (error as { code?: unknown }).code;
+    }
+  };
+  expect(codeOf(envelope({ v: 1 }))).toBe('invalid-envelope');
+  expect(codeOf(envelope({ type: 'session/paused' }))).toBe('unknown-event');
 });
 
 test('rejects a malformed envelope', () => {
-  expect(() => parseExecutorEvent({ seq: 0, time: 1, type: 'order/ack', data: {} })).toThrow(
-    'invalid-event',
-  );
-  expect(() => parseExecutorEvent({ seq: 1.5, time: 1, type: 'order/ack', data: {} })).toThrow(
-    'invalid-event',
-  );
-  expect(() => parseExecutorEvent({ seq: 1, time: 1.5, type: 'order/ack', data: {} })).toThrow(
-    'invalid-event',
-  );
-  expect(() => parseExecutorEvent({ seq: 1, time: 1, type: 'order/ack', data: {}, extra: 1 })).toThrow(
-    'invalid-event',
-  );
-  expect(() => parseExecutorEvent(null)).toThrow('invalid-event');
-});
-
-test('rejects non-lossless data and detaches the returned event', () => {
+  expect(() => parseExecutorEvent(null)).toThrow('invalid-envelope');
+  expect(() => parseExecutorEvent([])).toThrow('invalid-envelope');
+  expect(() => parseExecutorEvent('event')).toThrow('invalid-envelope');
+  expect(() => parseExecutorEvent(envelope({ seq: 0 }))).toThrow('invalid-envelope');
+  expect(() => parseExecutorEvent(envelope({ seq: 1.5 }))).toThrow('invalid-envelope');
+  expect(() => parseExecutorEvent(envelope({ seq: '1' }))).toThrow('invalid-envelope');
+  expect(() => parseExecutorEvent(envelope({ at: -1 }))).toThrow('invalid-envelope');
+  expect(() => parseExecutorEvent(envelope({ at: Number.NaN }))).toThrow('invalid-envelope');
+  expect(() => parseExecutorEvent(envelope({ type: '' }))).toThrow('invalid-envelope');
+  expect(() => parseExecutorEvent(envelope({ extra: 1 }))).toThrow('invalid-envelope');
   expect(() => parseExecutorEvent({
-    seq: 1, time: 1, type: 'order/ack', data: { qty: Number.NaN },
-  })).toThrow('invalid-event');
-
-  const input = { seq: 1, time: 1, type: 'order/ack', data: { qty: 1 } };
-  const event = parseExecutorEvent(input);
-  input.data.qty = 2;
-  expect(event.data).toEqual({ qty: 1 });
-  expect(Object.isFrozen(event)).toBe(true);
+    v: 2, seq: 1, at: 1, type: 'session/created',
+  })).toThrow('invalid-envelope');
 });
 
-test('assertEventSequence rejects gaps, duplicates and a non-1 start', () => {
-  const ev = (seq: number) => ({ seq, time: 1, type: 'order/ack' as const, data: {} });
-  expect(() => assertEventSequence([ev(1), ev(2)])).not.toThrow();
-  expect(() => assertEventSequence([ev(2)])).toThrow('sequence');
-  expect(() => assertEventSequence([ev(1), ev(3)])).toThrow('sequence');
-  expect(() => assertEventSequence([ev(1), ev(1)])).toThrow('sequence');
+test('refs must be a plain object of strings and numbers', () => {
+  expect(() => parseExecutorEvent(envelope({ refs: [] }))).toThrow('invalid-envelope');
+  expect(() => parseExecutorEvent(envelope({ refs: null }))).toThrow('invalid-envelope');
+  expect(() => parseExecutorEvent(envelope({ refs: 'x' }))).toThrow('invalid-envelope');
+  expect(() => parseExecutorEvent(envelope({ refs: { at: true } }))).toThrow('invalid-envelope');
+  expect(() => parseExecutorEvent(envelope({ refs: { at: Number.NaN } }))).toThrow(
+    'invalid-envelope',
+  );
+  const empty = parseExecutorEvent(envelope({ refs: Object.create(null) as Record<string, never> }));
+  expect(empty.refs).toEqual({});
+});
+
+test('rejects data that cannot survive a JSON round-trip', () => {
+  expect(() => parseExecutorEvent(envelope({ data: { qty: Number.NaN } }))).toThrow(
+    'invalid-envelope',
+  );
+  expect(() => parseExecutorEvent(envelope({ data: { qty: undefined } }))).toThrow(
+    'invalid-envelope',
+  );
+});
+
+test('keeps a literal __proto__ ref without polluting the prototype', () => {
+  const refs = JSON.parse('{"__proto__":"p","trigger":"t"}') as Record<string, unknown>;
+  const event = parseExecutorEvent(envelope({ refs }));
+  expect(Object.getPrototypeOf(event.refs)).toBe(Object.prototype);
+  expect(Object.prototype.hasOwnProperty.call(event.refs, '__proto__')).toBe(true);
+  expect(event.refs?.['__proto__']).toBe('p');
+});
+
+test('freezes the result and detaches it from the input', () => {
+  const data = { qty: 1 };
+  const refs = { order: 'co_1' };
+  const event = parseExecutorEvent(envelope({ data, refs }));
+  expect(Object.isFrozen(event)).toBe(true);
+  expect(Object.isFrozen(event.data)).toBe(true);
+  expect(Object.isFrozen(event.refs)).toBe(true);
+  data.qty = 2;
+  refs.order = 'co_2';
+  expect(event.data).toEqual({ qty: 1 });
+  expect(event.refs).toEqual({ order: 'co_1' });
 });

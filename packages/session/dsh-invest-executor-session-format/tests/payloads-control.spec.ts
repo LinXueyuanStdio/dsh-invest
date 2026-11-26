@@ -1,14 +1,14 @@
 import { expect, test } from 'vitest';
-import { SessionFormatError } from '../../src/errors.ts';
-import { EXECUTOR_Log_EVENT_TYPES, groupOfLog } from '../../src/log/events.ts';
-import { Log_CONTROL_PAYLOAD_TYPES, assertLogControlPayload } from '../../src/log/payloads-control.ts';
+import { SessionFormatError } from '../src/errors.ts';
+import { EXECUTOR_EVENT_TYPES, groupOf } from '../src/events.ts';
+import { CONTROL_PAYLOAD_TYPES, assertControlPayload } from '../src/payloads-control.ts';
 
 const ok = (type: string, data: unknown): void => {
-  expect(() => { assertLogControlPayload(type, data); }).not.toThrow();
+  expect(() => { assertControlPayload(type, data); }).not.toThrow();
 };
 
 const bad = (type: string, data: unknown, detail: string): void => {
-  expect(() => { assertLogControlPayload(type, data); }).toThrow(detail);
+  expect(() => { assertControlPayload(type, data); }).toThrow(detail);
 };
 
 const caught = (run: () => void): unknown => {
@@ -179,23 +179,23 @@ test('market watch events carry watchId plus mode/reason/skipped', () => {
 
 test('evidence and definition errors start with their own path', () => {
   const evidence = caught(() => {
-    assertLogControlPayload('trigger/fired', {
+    assertControlPayload('trigger/fired', {
       triggerId: 't', fireId: 'f', occurrenceKey: 'k', evidence: { n: Number.NaN },
     });
   });
   expect(String((evidence as Error).message).startsWith('invalid-event: fired.evidence')).toBe(true);
   const definition = caught(() => {
-    assertLogControlPayload('trigger/defined', { triggerId: 't', definition: { n: Number.NaN } });
+    assertControlPayload('trigger/defined', { triggerId: 't', definition: { n: Number.NaN } });
   });
   expect(String((definition as Error).message).startsWith('invalid-event: defined.definition')).toBe(true);
 });
 
 test('covers exactly the catalog types of the six control groups', () => {
   const groups: ReadonlySet<string> = new Set(['session', 'link', 'scheduler', 'trigger', 'cycle', 'market']);
-  const catalog = EXECUTOR_Log_EVENT_TYPES.filter((type) => groups.has(groupOfLog(type)));
-  expect([...Log_CONTROL_PAYLOAD_TYPES].sort()).toEqual([...catalog].sort());
+  const catalog = EXECUTOR_EVENT_TYPES.filter((type) => groups.has(groupOf(type)));
+  expect([...CONTROL_PAYLOAD_TYPES].sort()).toEqual([...catalog].sort());
   for (const type of catalog) {
-    const error = caught(() => { assertLogControlPayload(type, {}); });
+    const error = caught(() => { assertControlPayload(type, {}); });
     if (error !== undefined) {
       expect((error as SessionFormatError).code).not.toBe('unknown-event');
     }
@@ -204,7 +204,7 @@ test('covers exactly the catalog types of the six control groups', () => {
 
 test('unknown groups and unknown types are unknown-event, not invalid-event', () => {
   for (const type of ['order/intent', 'plugin:x', 'session/paused', 'nope']) {
-    const error = caught(() => { assertLogControlPayload(type, {}); });
+    const error = caught(() => { assertControlPayload(type, {}); });
     expect(error).toBeInstanceOf(SessionFormatError);
     expect((error as SessionFormatError).code).toBe('unknown-event');
     expect(String((error as Error).message)).toContain('unknown');
@@ -213,7 +213,7 @@ test('unknown groups and unknown types are unknown-event, not invalid-event', ()
 
 test('only plain objects are payloads', () => {
   for (const data of [null, undefined, [], 'human', 1, true]) {
-    const error = caught(() => { assertLogControlPayload('session/created', data); });
+    const error = caught(() => { assertControlPayload('session/created', data); });
     expect((error as SessionFormatError).code).toBe('invalid-event');
     expect(String((error as Error).message)).toContain('plain object');
   }
@@ -234,15 +234,15 @@ test('unknown keys are rejected per event', () => {
 });
 
 test('guards assert but do not return a value', () => {
-  const result: unknown = assertLogControlPayload('session/created', { by: 'human' });
+  const result: unknown = assertControlPayload('session/created', { by: 'human' });
   expect(result).toBeUndefined();
   const data = { by: 'human' };
-  assertLogControlPayload('session/created', data);
+  assertControlPayload('session/created', data);
   expect(data.by).toBe('human');
 });
 
 test('payload errors are invalid-event with the field in the detail', () => {
-  const error = caught(() => { assertLogControlPayload('session/started', {}); });
+  const error = caught(() => { assertControlPayload('session/started', {}); });
   expect(error).toBeInstanceOf(SessionFormatError);
   expect((error as SessionFormatError).code).toBe('invalid-event');
   expect(String((error as Error).message)).toContain('by');
