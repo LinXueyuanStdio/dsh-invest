@@ -59,6 +59,28 @@ describe('projectDetail', () => {
     expect(projectDetail(sampleManifest(), facet()).requiresApiKey).toBeUndefined();
   });
 
+    it('announcements 与 news 一样被投影，并走同一条 hooks 记录', async () => {
+      const events: string[] = [];
+      const hooks = {
+        success: (venue: string) => { events.push(`ok:${venue}`); },
+        failure: (venue: string) => { events.push(`fail:${venue}`); },
+      };
+      const provider = projectDetail(sampleManifest(), {
+        caps: { sections: ['announcements'] },
+        accepts: () => true,
+        announcements: async (_q, port) => {
+          await port.fetchJson('https://example.test/announcements');
+          return { ok: true, data: { items: [] }, asOf: 1 };
+        },
+      }, hooks);
+      expect(provider.announcements).toBeTypeOf('function');
+      await provider.announcements!({ venue: 'sse', ticker: '510050', locale: 'zh' }, {
+        fetchJson: async () => ({ status: 200, body: {} }),
+        now: () => 1,
+        warn: () => {},
+      });
+      expect(events).toEqual(['ok:sse']);
+    });
   it('accepts 抛错按 false；只投影实现了的 section', () => {
     const provider = projectDetail(sampleManifest(), facet({ accepts: () => { throw new Error('boom'); } }));
     expect(provider.accepts({ venue: 'sse', ticker: '510050' })).toBe(false);

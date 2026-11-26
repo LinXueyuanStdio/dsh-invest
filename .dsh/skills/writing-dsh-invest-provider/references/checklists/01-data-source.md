@@ -259,7 +259,7 @@ fixture 断言 pre/post 是否出现。
 
 - [ ] **P0** `LakeCaps` 六个字段都按契约写全：`markets`（必填）、`kinds`（必填非空）、
   `weightPerMinute`（必填正数）、`calendars?`、`backfillOnly?`、`backfillOnlyMarkets?`
-  （`packages/dsh-invest/src/shared/invest/manifest.ts:294-307`）。
+  （`packages/dsh-invest/src/shared/invest/manifest.ts:296-308`）。
   `markets` 用**契约 marketKey**（`stock` / `linear-usdt` / `inverse-btc`），不是上游词（`usdm` / `spot`）。
 - [ ] **P0** 真限速写在 `driver.bars.limits.weightPerMinute`（令牌桶读它，
   `packages/dsh-invest/src/host/lake/scheduler.ts:428-447`）。manifest 的
@@ -270,7 +270,7 @@ fixture 断言 pre/post 是否出现。
   （`packages/dsh-invest/src/host/lake/market.ts:90-112`）。周末显式列进 `holidays`（与 feed `clock` 相反）；
   只写 caps 的表现是把市场当 24x7。
 - [ ] **P0** `create(port)` 返回 `VenueDriver | readonly VenueDriver[]`
-  （`packages/dsh-invest/src/shared/invest/manifest.ts:319-322`）。**`VenueDriver` 没有公开导出**
+  （`packages/dsh-invest/src/shared/invest/manifest.ts:321-325`）。**`VenueDriver` 没有公开导出**
   （`packages/dsh-invest/src/index.ts:416-421`），所以结构重述；先例
   `integrations/dsh-invest-provider-binance/src/host/binance-spot-lake.ts:82-90`。
 - [ ] **P0** `fetchBars(request)` 的 `request.tf` 是**湖周期**（`1h`），不是契约的 `60m`

@@ -167,19 +167,22 @@ venue 级的是 `symbolIcon`（图标 URL 模板 `{ticker}` / `{base}`）。
 10. **`DetailTarget` 的字段是 `symbol`，`DetailQuery` 的是 `ticker`**：两个对象长得像，
     写错不报错、只是拿不到参数（`shared/invest/manifest.ts:271-274`、`shared/detail.ts:47-70`）。
 
-## 8 · 不要照着这几处文档写（已与代码相反）
+## 8 · 文档与代码不一致时信谁
 
-- `docs/architecture/03-core-plugin.md:49-64` 描述的是一个从未落地的读 API
-  （`InvestDataService`），真实的 `ctx.invest` 是注册面。
-- `docs/architecture/15-cache-and-architecture.md` 的 B.4.2 表仍说 host `ctx.invest`
-  「还不存在」。
-- `docs/architecture/17-data-source-plugins.md` 的「今天断在哪」仍说数据路径没接进插件。
-- `docs/architecture/06-plugin-contract.md` §6.6 的示例仍写 `accepts({ venue, ticker })`，
-  真身是 `DetailTarget{ venue, symbol }`；该文其余部分（§6.5 图表接缝、§6.7 一级页面、§6.8 凭据）仍准确。
+**信代码**。下面这些地方已经校正过（2026-11-27），再读到相反的旧版就说明你拿的是旧文档：
+
+- `docs/architecture/03-core-plugin.md` §2.2 现在写的是真实注册面（`InvestSeam`），
+  不再是那个从未落地的 `InvestDataService`。
+- `docs/architecture/15-cache-and-architecture.md` 的 B.4.2 表已把 host `ctx.invest` 标成已上线。
+- `docs/architecture/17-data-source-plugins.md` 的「今天断在哪」已改成现状：数据路径早已接进插件。
+- `docs/architecture/06-plugin-contract.md` §6.6 的 `accepts` 入参已改成 `DetailTarget{ venue, symbol }`。
+- `packages/dsh-invest/README.md` 与 `packages/dsh-invest-watchlist/README.md` 的报价示例
+  已改成 manifest 的 `quote` 切面（`registerQuoteSource` 已删除）。
 - `docs/architecture/29-realtime-topology.md` 的 §4.1–§4.3 是 W7 退场前的快照（文首已声明），
   只读 §0–§3 与 §4.4。
-- `packages/dsh-invest/README.md:215` 的自选报价示例仍用 `registerQuoteSource`（已删除）；
-  现在给报价是 manifest 的 `quote` 切面。
+
+`docs/superpowers/plans/**` 是历史计划，不是现状：里面的 `DepthSnapshot`/`registerQuoteSource`/
+`InvestDataService` 都是当时的写法，不要拿来定契约。
 
 ## 9 · 契约类型从哪 import
 

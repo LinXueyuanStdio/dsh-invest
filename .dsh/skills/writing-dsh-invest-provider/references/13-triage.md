@@ -58,7 +58,7 @@
 
 | 症状 | 先查 |
 |---|---|
-| 详情面板说「没有数据」 | `announcements`：核心**没投影**它（[`05`](./05-detail-quote-stream.md) §1 的 ⚠️），先把这条排除；其余查 `accepts` 返回 false（入参字段是 **`symbol`** 不是 `ticker`：`DetailTarget` 在 `packages/dsh-invest/src/shared/invest/manifest.ts:271-274`，`DetailQuery.ticker` 在 `packages/dsh-invest/src/shared/detail.ts:47-70`）；或 section 没声明 |
+| 详情面板说「没有数据」 | `accepts` 返回 false（入参字段是 **`symbol`** 不是 `ticker`：`DetailTarget` 在 `packages/dsh-invest/src/shared/invest/manifest.ts:271-274`，`DetailQuery.ticker` 在 `packages/dsh-invest/src/shared/detail.ts:47-70`）；或 section 没声明 |
 | 声明了 section 但注册被拒 | 声明与实现**双向**一一对应（[`05`](./05-detail-quote-stream.md) §1） |
 | 两个源抢同一个 section | `priority` 升序，小的先；**只有 `profile` 合并**，其余首个成功胜出（`packages/dsh-invest/src/host/detail/service.ts:110-114`） |
 | **详情页没有 tab**（插件贡献的） | 贡献 id 必须 `<plugin>:<local>`、`templates` 要含解析到的模板、`requires` 要在核心 features 里（`packages/dsh-invest/src/client/instrument/registry.ts:32,115-117,132`、`packages/dsh-invest/src/client/instrument/types.ts:483-487`）。内置模板 id：`stock` / `etf` / `index` / `crypto-spot` / `crypto-perp` / `default` / `dock`（`packages/dsh-invest/src/client/instrument/builtin/templates.tsx:77-102`） |

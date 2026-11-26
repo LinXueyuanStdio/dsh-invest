@@ -246,7 +246,7 @@ manifest 的 `fetch` 是 SDK 风格：HTTP 状态**到不了核心**，核心 ca
 ## 11 · lake（历史回填 / 读通）
 
 `lake.create(port)` 返回一个 `VenueDriver` 或它们的数组
-（`packages/dsh-invest/src/shared/invest/manifest.ts:319-322`）。**`VenueDriver` 没有公开导出**：
+（`packages/dsh-invest/src/shared/invest/manifest.ts:321-325`）。**`VenueDriver` 没有公开导出**：
 `packages/dsh-invest/src/index.ts` 只导出 `BarSource`/`BarPage`/`BarRequest`/`MarketCalendar`/`VenueErrorKind`
 （`packages/dsh-invest/src/index.ts:416-421`）。所以照 binance 的先例结构重述一份同形接口
 （`integrations/dsh-invest-provider-binance/src/host/binance-spot-lake.ts:82-90`）：
@@ -266,7 +266,7 @@ manifest 的 `fetch` 是 SDK 风格：HTTP 状态**到不了核心**，核心 ca
 `packages/dsh-invest/src/host/invest/project.ts:34-38`）；`classifyError` 返回
 `{ kind: 'rate-limit' | 'transient' | 'fatal', retryAfterMs? }`（`packages/dsh-invest/src/shared/lake/driver.ts:56-60`）。
 
-`LakeCaps` 全字段（`packages/dsh-invest/src/shared/invest/manifest.ts:294-307`）：`markets`（**必填**）、`kinds`
+`LakeCaps` 全字段（`packages/dsh-invest/src/shared/invest/manifest.ts:296-308`）：`markets`（**必填**）、`kinds`
 （必填、非空）、`weightPerMinute`（必填、正数）、`calendars?`、`backfillOnly?`、
 `backfillOnlyMarkets?`。
 

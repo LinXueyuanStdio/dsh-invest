@@ -26,9 +26,6 @@
 - [ ] **P0** 出站只走 `ports.fetchJson`；`ports.credentials` 与 `q.credentials` 同值**但默认不填**
   （注入口已废弃，要 Key 自己 `credentials.resolve`，见 [`../08-config-credentials.md`](../08-config-credentials.md) §3.5）；
   自己建 WS 才读 `ports.proxyUrl`（`shared/detail.ts:98-114`）。
-- [ ] **P0** ⚠️ **核心缺口**：manifest 的 `announcements` 目前不会被投影到 provider 上
-  （`host/invest/detail.ts:69-71` 只桥 news/profile/live），section 会永远 `not-covered`。
-  交付公告源之前先在核心补这一行；别在 provider 里绕。
 - [ ] **P1** 同一 section 多个 provider 时按 `priority` 升序**回退**（首个成功胜出，
   `host/detail/merged.ts:71-74`）；**只有 `profile` 会合并**（`host/detail/service.ts:114,133-153`）。
   想在一条流里聚合就在 provider 内部自己聚合。
@@ -52,7 +49,7 @@
 - [ ] **P0** `quote(ids, port)` 的 id 是 `<venue>:<ticker>`，回填的 `instrumentId` 必须**原样**
   （`shared/invest/quote.ts:13-15`）。
 - [ ] **P0** 覆盖不到的 id 放 **`missing`**，不为它抛整批（`packages/dsh-invest/src/shared/invest/quote.ts:32-37`；
-  `shared/invest/manifest.ts:385-396`）；核心会把它们交给 ticker 聚合兜底
+  `shared/invest/manifest.ts:387-395`）；核心会把它们交给 ticker 聚合兜底
   （`host/quotes/service.ts:102,110-121`）。
 - [ ] **P0** 整批失败才 reject；抛了会让**整组** id 转兜底（`host/quotes/service.ts:103-105`）。
 - [ ] **P0** `caps.batch` 是上游单次真实上限（正整数，`validation.ts:230-233`），但**核心不按
@@ -61,8 +58,8 @@
   TTL = `max(5s, refreshSec)`，`host/quotes/service.ts:78,84,92-96`）。
 - [ ] **P1** `price` 数字、`pct` 百分数、`timestamp` 是数据点时间（不是取数时间，
   `packages/dsh-invest/src/shared/invest/quote.ts:13-29`）；缺 `prevClose`/`pct` 时核心能反推。
-- [ ] **P1** 「这只没覆盖」用 `missing` 表达，不要靠 `classifyError`：`quote.classifyError` 目前
-  **没有调用点**（`host/quotes/service.ts:103-107` 整组 catch 后直接回落 ticker 聚合），写了不生效。
+- [ ] **P1** 「这只没覆盖」用 `missing` 表达：quote 切面**没有** `classifyError`，整批失败由核心
+  统一回落 ticker 聚合（`host/quotes/service.ts:103-107`）。
 - [ ] **P1** `caps.markets` 只声明真的支持的市场；注册期会查它是声明市场的子集
   （`validation.ts:184`）。`describeVenue` 没有 quote 专属检查条目。
 
@@ -71,10 +68,10 @@ ticker 兜底被走到，`host/quotes/service.ts:110-121`）。
 
 ## 3 · snapshot（24h 行情）
 
-- [ ] **P0** `read(port)` 一次拿**全市场**，返回 `{ tickers, asOf }`（`packages/dsh-invest/src/shared/invest/manifest.ts:227-256`）；
+- [ ] **P0** `read(port)` 一次拿**全市场**，返回 `{ tickers, asOf }`（`packages/dsh-invest/src/shared/invest/manifest.ts:229-257`）；
   不要按 symbol 逐个查。
 - [ ] **P0** `price` 是数字；**`changePct` 是 24 小时百分数**（`1.5` = +1.5%）；`quoteVolume` 是
-  **计价**货币成交额（`packages/dsh-invest/src/shared/invest/manifest.ts:227-235`）。
+  **计价**货币成交额（`packages/dsh-invest/src/shared/invest/manifest.ts:229-237`）。
 - [ ] **P0** `asOf` 是拿到这份快照的时刻（epoch ms），不是数据点时间。
 - [ ] **P1** 失败分类同 [`01-data-source.md`](./01-data-source.md) §4；宿主缓存 60 s、**进程内**、
   单飞、不落盘（`host/feed/index.ts:1160,1308-1310,1325`），失败不缓存。
@@ -108,9 +105,8 @@ ticker 兜底被走到，`host/quotes/service.ts:110-121`）。
 - [ ] **P0** 不要自己校验私有流归属：Hub 挡空 `credentialRef`（`hub/index.ts:205-207`），mux 的
   私有 kind **fail closed**（`host/mux/kinds/private.ts:143-150`），生产实现还会查账户登记
   （`packages/dsh-invest/src/index.ts:4676-4684`）。`credentialRef` 是不透明连接 id，不是密钥，不要进日志。
-- [ ] **P1** 退订能力靠**驱动实现 `unsubscribe`**，不是 `caps.unwatch`：`unwatch` 与
-  `maxSymbolsPerConn` 目前只被校验和投影进 caps，核心没有消费者（`validation.ts:360-365`、
-  `projection.ts:144,150`；Hub 调的是 `driver.unsubscribe?.()`，`hub/slots.ts:323,345`）。
+- [ ] **P1** `unwatch` 要说真话：`false` 时 Hub 不会调 `driver.unsubscribe`（账本照常减引用，
+  只能靠关连接退订，`hub/slots.ts`）——「实现了退订却声明 false」等于白实现。
 - [ ] **P1** `timeframes` 只列**会推送**的周期；缺省 = 声明市场支持的全部。
 - [ ] **P1** 轮询式 provider 也走同一通道：`connect()` 里用 `init.port.fetchJson` 定时读，退订
   就停表（腾讯，`integrations/dsh-invest-provider-tencent-finance/src/host/orderbook-stream.ts:47-53,118-170,214-224`）。

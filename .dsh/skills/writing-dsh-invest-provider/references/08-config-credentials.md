@@ -180,7 +180,7 @@ manifest 顶层的 `requiresApiKey?: boolean`（`shared/invest/manifest.ts:425-4
 （`:279-283`），而详情那侧正是转调它（`packages/dsh-invest/src/index.ts:4817`）。只有测试/
 嵌入方注入这个口时 `q.credentials` 才有值（`packages/dsh-invest/tests/host/feed/feed.spec.ts:485-502`）。
 
-结论：**别依赖 `q.credentials`**。要 Key 就在 facet 里自己
+结论：**别依赖 `q.credentials`**（两个字段现在都在类型上标了 `@deprecated`）。要 Key 就在 facet 里自己
 `ctx.invest.credentials.resolve(ref)`（或先 `credentialStore.read(target)`），解不到抛一条可
 重试的说明。`requiresApiKey: true` 照样该声明 —— 它只影响提示与排序，不是注入承诺。
 

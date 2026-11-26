@@ -13,7 +13,7 @@
 
 ## 1 · detail：三个 section
 
-契约在 `packages/dsh-invest/src/shared/invest/manifest.ts:258-292`
+契约在 `packages/dsh-invest/src/shared/invest/manifest.ts:260-293`
 （`DetailCaps` / `DetailTarget` / `DetailFacet`），payload 在
 `packages/dsh-invest/src/shared/detail.ts`。section 是**闭集**：
 `news` / `announcements` / `profile`（`shared/detail.ts:21`）。
@@ -93,17 +93,10 @@ venue 的标的我能给资讯」（coindesk 认领各加密所）。巨潮认�
 （`sh600519`，`integrations/dsh-invest-provider-tencent-finance/src/shared/manifest.ts:206-213`）。
 认领表要跟着目标源的 venue id 走，别假设裸代码。
 
-> ⚠️ **已知核心缺口（2026-11-27）**：manifest 的 `announcements` 没被投影。
-> `host/invest/detail.ts:69-71` 只桥 `news` / `profile` / `live`；而
-> `DetailProvider` 接口里明明有 `announcements`（`shared/detail.ts:299`），
-> `packages/dsh-invest/src/host/detail/service.ts:282-284` 又按 `typeof provider[section] === 'function'` 过滤候选。
-> 结果是：facet 里写了 `announcements`，面板永远拿到 `not-covered`。交付公告源之前
-> 先在核心补这一行（一行的 spread），别在 provider 里绕。
-
 ## 2 · quote：批量报价
 
 契约 `packages/dsh-invest/src/shared/invest/quote.ts`（`QuoteRow:13-29` /
-`QuoteBatch:32-37` / `QuoteCaps:40-45`），切面在 `packages/dsh-invest/src/shared/invest/manifest.ts:385-396`。
+`QuoteBatch:32-37` / `QuoteCaps:40-45`），切面在 `packages/dsh-invest/src/shared/invest/manifest.ts:387-395`。
 
 ```ts
 quote: {
@@ -112,7 +105,6 @@ quote: {
     // ids 是 `<venue>:<ticker>`，与 QuoteRow.instrumentId 同形（quote.ts:14-15）
     return { rows, asOf: Date.now(), ...(missing.length === 0 ? {} : { missing }) };
   },
-  classifyError?(error) { /* 'rate-limited' | 'not-covered' | 'unconfigured' | 'upstream-error' */ },
 }
 ```
 
@@ -124,10 +116,6 @@ quote: {
 | `caps.batch` 说真话 | 正整数（`validation.ts:230-233`）；**但核心不按它分片** —— `packages/dsh-invest/src/host/quotes/service.ts:99` 整组传给你，超了要自己分或自己拒 |
 | 缓存 | 键是 `(workspace, venue, market)`，TTL = `max(5s, refreshSec)`（`host/quotes/service.ts:78,84,92-96`）。**5 秒地板在缓存里**，不在 `refreshSec` 值域 |
 | 价格字段 | `price` 数字；`pct` 是百分数；`prevClose`/`chg` 可缺省（核心能反推时自己补，`host/quotes/service.ts:50-67`）；`timestamp` 是**数据点时间**（`packages/dsh-invest/src/shared/invest/quote.ts:27-28`） |
-
-**`quote.classifyError` 目前是死的**：报价服务整组 `catch` 后直接回落 ticker 聚合
-（`host/quotes/service.ts:103-107`），没有任何代码调它。写了不报错，但没有作用 ——
-别指望它能让界面显示「被限流」。
 
 **谁消费它**：
 
@@ -174,7 +162,7 @@ snapshot: {
   按 venue 一个条目、单飞、**TTL 60 秒**，不落盘（`host/feed/index.ts:1160,1308-1310,1325,1359`）。
   别把它和标的目录的 24h 磁盘期混了 —— 那是 `SYMBOLS_DISK_TTL_MS`（`:1162-1163`）。
 - `price` 是数字；**`changePct` 是 24 小时百分数**（`packages/dsh-invest/src/shared/invest/manifest.ts:231`）；`quoteVolume`
-  是计价货币成交额；`asOf` 是「拿到这份快照的时刻」（`packages/dsh-invest/src/shared/invest/manifest.ts:227-242`）。
+  是计价货币成交额；`asOf` 是「拿到这份快照的时刻」（`packages/dsh-invest/src/shared/invest/manifest.ts:229-257`）。
 - 失败只该让那一列/那个筛选失去数据，不该影响 K 线（`host/invest/router.ts:837-847`
   把失败折成 `DataError`，不冒到别的读路径）。
 
@@ -197,7 +185,6 @@ stream: {
     markets: ['spot'],
     channelMarkets: { markPrice: ['perp'] },     // 单通道的市场范围；缺省 = markets
     timeframes: ['1m', '5m'],                    // 只列**会推送**的周期
-    maxSymbolsPerConn: 200,
     unwatch: true,                               // 能不能真的发退订帧
     connKey: (spec) => `acme#${spec.channel}`,   // 非空；决定哪些 spec 共用一条物理连接
   },
@@ -233,13 +220,9 @@ stream: {
   （`host/invest/hub/index.ts:222-225`）。Binance 用它在永续/币本位限定
   `markPrice`/`fundingRate`/`liquidations`（`integrations/dsh-invest-provider-binance/src/shared/manifest.ts:349-353`）。
   它**没有注册期校验**（`validation.ts` 不查这张表），写错只会在订阅时变成 `not-covered`。
-- **`unwatch` / `maxSymbolsPerConn` 目前只是声明**：注册期只校验类型（`validation.ts:360-365`），
-  进 caps 投影（`projection.ts:144,150`），**核心没有任何消费者** —— Hub 退订看的是你的驱动
-  有没有实现 `unsubscribe`（`hub/slots.ts:323,345`）。别把「声明了就会被强制」写进设计。
-- **`timeframes` 会被 Hub 用来拒订阅**：声明了就只对这些周期放行 `bars`
-  （`hub/index.ts:226-228`）；漏写反而等于「全放行」，但别靠这个空子。
-- **帧要带上核心分配的 `spec.key`**（`packages/dsh-invest/src/shared/invest/stream.ts:173-177`），Hub 靠它路由回订阅者
-  （`host/invest/hub/pump.ts:29-32`）；`status` 帧只广播给这条连接上的 topic（`pump.ts:24-27`）。
+- **`unwatch` 决定 Hub 会不会调 `driver.unsubscribe`**：注册期只校验类型（`validation.ts:360-361`）；
+  `false` 时 Hub 账本照常减引用，但不去调那个口子，只能靠关连接退订（`hub/slots.ts`）。
+  所以「实现了 `unsubscribe` 却声明 `false`」等于白实现 —— 说真话。
 
 **驱动契约**（`packages/dsh-invest/src/shared/invest/stream.ts:275-281`）：
 

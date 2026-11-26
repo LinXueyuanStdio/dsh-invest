@@ -145,10 +145,11 @@ pnpm dev:web                                       # 重启 dsh web
 
 ## 扩展面（给其他插件）
 
-主表的列、行动作、详情页、行情来源都来自核心注册表；第三方插件**只改自己的包**就能加：
-`ctx.invest.watchlist.registerColumn/registerRowAction/registerDetailTab`（浏览器半）与
-`ctx.investWatchlists.registerQuoteSource`（host 半）。贡献 id 必须 `<plugin>:<local>`，
-同 id 第二次注册抛错。详见核心 `README.md` 的「自选」一节与
+主表的列、行动作、详情页都来自核心注册表；第三方插件**只改自己的包**就能加：
+`ctx.invest.watchlist.registerColumn/registerRowAction/registerDetailTab`（浏览器半）。
+行情来源**不在**自选注册表里：它走 venue manifest 的 `quote` 切面（批量报价）→
+ticker 聚合 → bars 兜底，`registerQuoteSource` 已于 2026-11-26 删除。贡献 id 必须
+`<plugin>:<local>`，同 id 第二次注册抛错。详见核心 `README.md` 的「自选」一节与
 `docs/superpowers/plans/2026-10-19-dsh-invest-watchlist/WATCHLIST-SCHEMA.md`。
 
 ## Cordis / DSH 能力对照

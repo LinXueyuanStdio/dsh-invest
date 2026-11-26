@@ -172,8 +172,11 @@ export interface HistoryQuery {
    */
   readonly session?: 'regular' | 'extended';
   /**
-   * 宿主按工作区解出的账户凭据（字段名由 provider 决定）。
-   * 只在该 venue 声明 `requiresApiKey` 时由核心查一次；provider 不认就忽略。
+   * 嵌入方显式注入的凭据（字段名由 provider 决定）。
+   *
+   * @deprecated 默认装配**不填**：核心不再按工作区读 provider 密钥。要 Key 就在
+   * facet 里用 `ctx.invest.credentials.resolve(ref)`（工作区 `.env` → 启动环境 →
+   * 官方凭据域）；这里只有嵌入方/旧测试会传。
    */
   readonly credentials?: Readonly<Record<string, string>>;
 }
@@ -207,9 +210,7 @@ export interface StreamCaps {
    * 订阅入口，避免一条不支持的 spec 把同一 slot 的支持通道一起拖垮。
    */
   readonly channelMarkets?: Readonly<Partial<Record<StreamChannel, readonly MarketKey[]>>>;
-  /** 一条连接最多装多少个 symbol（0/缺省 = 不限制）。 */
-  readonly maxSymbolsPerConn?: number;
-  /** 驱动能否真的发退订帧；`false` 时 Hub 只能靠重连退订。 */
+  /** 驱动能否真的发退订帧；`false` 时 Hub 不调 `driver.unsubscribe`，只能靠关连接退订。 */
   readonly unwatch: boolean;
   /**
    * 哪些 spec 共用一条物理连接；必须对 caps 覆盖的 spec 返回非空字符串。
@@ -391,8 +392,6 @@ export interface QuoteFacet {
    * 未覆盖的 id 放 `missing`，不要抛整批错误；整批失败才 reject。
    */
   quote(ids: readonly string[], port: EgressPort): Promise<QuoteBatch>;
-  /** 把 provider 的异常折成数据面码；返回 undefined 按 `upstream-error`。 */
-  classifyError?(error: unknown): 'rate-limited' | 'not-covered' | 'unconfigured' | 'upstream-error' | undefined;
 }
 
 /** 可选的切面集合。 */

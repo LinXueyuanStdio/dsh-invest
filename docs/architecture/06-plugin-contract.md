@@ -284,7 +284,7 @@ const myVenue: VenueManifest = {
     detail: {
       caps: { sections: ['news', 'profile'] },
       priority: 100,                   // 同一 section 多个 provider 时小的先；不合并
-      accepts: ({ venue, ticker }) => venue === 'my-plugin' && ticker !== '',
+      accepts: ({ venue, symbol }) => venue === 'my-plugin' && symbol !== '',   // 字段是 symbol
       async profile(query, ports) {
         const { status, body } = await ports.fetchJson('https://…');
         if (status === 404) return { ok: false, code: 'not-covered', message: '没有这只标的。' };
@@ -309,7 +309,7 @@ export function apply(ctx) {
 export interface DetailFacet {
   readonly caps: { readonly sections: readonly DetailSection[] }; // news | announcements | profile
   readonly priority?: number;
-  accepts(ref: { readonly venue: string; readonly ticker: string }): boolean; // 纯函数
+  accepts(ref: DetailTarget): boolean; // DetailTarget = { venue, symbol }；纯函数
   news?(q: DetailQuery, ports: DetailPorts): Promise<DetailResult<NewsFeed>>;
   announcements?(q: DetailQuery, ports: DetailPorts): Promise<DetailResult<NewsFeed>>;
   profile?(q: DetailQuery, ports: DetailPorts): Promise<DetailResult<ProfileDocument>>;
@@ -322,7 +322,7 @@ export interface DetailFacet {
 与 HTTP 信封见 `packages/dsh-invest/src/shared/detail.ts`。四条规则：
 
 1. **出站只走 `ports.fetchJson`**：代理、并发闸、退避、计量都在宿主。
-2. **`accepts` 是纯函数**：核心会 try/catch，抛错按 false；不要在里头发请求。
+2. **`accepts` 是纯函数**：入参是 `DetailTarget{ venue, symbol }`（不是 `ticker`）；核心会 try/catch，抛错按 false。
 3. **没有数据就 `not-covered`**：不要用 K 线编五档，也不要把「没有公司简况」做成 error。
 4. **一个 section 的失败不拖垮另外两个**：provider 内部按 section 隔离；可选段失败
    用 `ProfileDocument.warnings`，整体仍 `ok:true`。

@@ -5,6 +5,24 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **manifest 的 `announcements` 没有被投影**：`projectDetail` 只桥 `news` / `profile` /
+  `live`，而 `DetailProvider` 有 `announcements`、`DetailService` 又按方法过滤候选 ——
+  结果是 supplier 声明了公告 section 也永远拿到 `not-covered`（巨潮公告就是这么被吞掉的）。
+  现在与 `news` 走同一条投影与 hooks 记录。
+
+### Changed
+
+- **`StreamCaps.unwatch` 真的被采用了**：为 `false` 时 Hub 不再调用
+  `driver.unsubscribe`（账本照常减引用），退订只能靠关连接。此前该字段只校验、不消费。
+- **删除两个没有消费者的契约字段**：`QuoteFacet.classifyError`（报价服务整组 catch 后
+  直接回落 ticker 聚合，任何代码都不调它）与 `StreamCaps.maxSymbolsPerConn`（Hub 从不
+  按 symbol 数拆连接，也没有 provider 声明它）。
+- `HistoryQuery.credentials` / `DetailQuery.credentials` / `DetailPorts.credentials`
+  在类型上标注 `@deprecated`：默认装配不填，provider 应改用
+  `ctx.invest.credentials.resolve(ref)`（工作区 `.env` → 启动环境 → 官方凭据域）。
+
 ### Added
 
 - **`StreamTicker` 补开高低与昨收**：`open` / `high` / `low` / `prevClose` 四个可选字段，

@@ -66,8 +66,8 @@ description: 'Use when adding, changing, or reviewing a dsh-invest plugin in thi
    日线时间戳是 `00:00 UTC`（所有市场）；出站只走 `EgressPort`；
    **批量报价未覆盖的 id 放 `missing`，不要为它抛整批错误**。
 6. **推送只描述「怎么连」**：`stream.connect(init)` 返回驱动，重连/宽限/引用计数/扇出都在 Hub；
-   一条帧必须带回核心分配的 `spec.key`；能不能退订看你有没有实现 `driver.unsubscribe`
-   （`caps.unwatch` / `maxSymbolsPerConn` 目前只是声明，核心不消费）。
+   一条帧必须带回核心分配的 `spec.key`；能不能退订看 `caps.unwatch` —— `false` 时 Hub
+   不会调 `driver.unsubscribe`（两处都要说真话）。
    浏览器只有一条 `/dsh-invest/mux`，**不是你的**。
 7. **执行面**：`adapter` 是必填（凭据、探针、账户卡都从它来；paper-only 切面豁免）；
    先落地意图再发单；未知状态要能对账；测试里永远不下真单。

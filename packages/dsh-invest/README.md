@@ -207,18 +207,28 @@ curl http://127.0.0.1:<port>/dsh-invest/watchlist/quotes?ids=cn:600519,cn:000001
 
 ### 扩展面
 
-host 半用 `ctx.provide('investWatchlists', service)` 提供：
+行情来源**不是**自选自己的注册表：`ctx.investWatchlists` 只提供文档 CRUD 与
+`getQuotes`，后者委托给通用报价面（`host/quotes/service.ts`）。要给你的标的报价，
+在 venue manifest 上注册 `quote` 切面（批量、一次一批）：
 
 ```ts
-ctx.inject(['investWatchlists'], (injected) => {
-  const watchlist = injected.get('investWatchlists') as WatchlistHostService;
-  const off = watchlist.registerQuoteSource({
-    id: 'my-provider:quotes',
-    async quote({ instrumentIds, labels }) { /* 只查传入的标的 */ return [] },
-  });
-  return off;
-});
+const myVenue: VenueManifest = {
+  id: 'my-feed', display: { zh: '我的源', en: 'My feed' },
+  markets: [{ family: 'stock', display: { zh: '美股', en: 'US stock' }, symbols: { matches: (s) => /^[A-Z]{1,5}$/.test(s) } }],
+  facets: {
+    quote: {
+      caps: { batch: 100 },
+      // ids 是 `venue:ticker`；覆盖不到的放 missing，不要抛整批。
+      async quote(ids, port) { /* … */ return { rows: [], asOf: Date.now(), missing: [...ids] }; },
+    },
+  },
+};
+ctx.effect(() => ctx.invest.provideVenues([myVenue]), 'my-feed:venue');
 ```
+
+报价链是 `quote` 切面 → 缺的 id 交 ticker 聚合（stream 首帧）→ 再兜底走 bars；
+`WatchlistQuoteSource` 这个类型仍在 `shared/watchlist.ts`，但**扩展面已删除**
+（2026-11-26 的 quote plane）。
 
 浏览器半通过 `ctx.invest.watchlist`（**只 `import type`**）：
 
@@ -239,12 +249,12 @@ ctx.inject(['invest'], (injected) => {
 能力清单见 `WATCHLIST_FEATURES`。贡献 id 必须 `<plugin>:<local>`；同 id 第二次注册抛错；
 `requires` 不满足时抛 `unsupported feature`（调用方在 `ctx.effect` 里 `try/catch` 降级）。
 
-核心注册的行情来源是 **`dsh-invest:feed`**：它把 `venue:ticker` 翻译成宿主
-`HostFeed` 的一次读取，与图表共用同一份工作区 settings（代理、
-启用的 venue）和同一个按根缓存的行情实例。价格/涨跌幅来自日线最近两根，分时来自
-最近 48 根小时线；缓存命中、限速、单飞都在 `HostFeed` 里，自选不会成为绕过服务面
-的第二条出站路径。没有对应 venue 的 `instrumentId`（例如股票式 `cn:600519`）会得到
-明确的 `quote-failed`，而不是模拟数字。
+最后的 bars 兜底是 **`dsh-invest:feed`**（`host/quotes/bar-quotes.ts`）：它把
+`venue:ticker` 翻译成宿主 `HostFeed` 的一次读取，与图表共用同一份工作区 settings
+（代理、启用的 venue）和同一个按根缓存的行情实例。价格/涨跌幅来自最近两根日线，
+分时来自最近 48 根分钟线；缓存命中、限速、单飞都在 `HostFeed` 里，自选不会成为
+绕过服务面的第二条出站路径。没有对应 venue 的 `instrumentId` 会得到明确的
+`quote-failed`，而不是模拟数字。
 
 子插件的类型入口是 `src/client/service.ts`（`export type *` only）。它没有发布为
 运行期 export：本仓库的子插件在 `tsconfig.json` 里用 `paths` 把它映射到

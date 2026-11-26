@@ -1678,8 +1678,8 @@ function atomicWriteJson(file: string, data: unknown): boolean {
 
 | 面 | 今天的状态 | 必需 | 可选 |
 |---|---|---|---|
-| **client `ctx.invest`** | ✅ **已上线**（`src/client/index.ts:120` 的 `ctx.provide('invest', invest)`） | **11** 个方法 + `version` + `features`（`src/client/invest/types.ts:237-258`） | **0** |
-| **host `ctx.invest`** | ⚠️ **还不存在**（`src/index.ts` 只有 `webServer` 与 `storageDomain` 两个 inject 回调，**没有** `ctx.provide('invest', …)`） | **7** 个方法 + `version` + `features`（[03 §2.2](./03-core-plugin.md):48-64 的计划） | **0** |
+| **client `ctx.invest`** | ✅ **已上线**（`src/client/index.ts` 的 `ctx.provide('invest', invest)`） | 8 组注册/扩展面 + `features`（`src/client/invest/types.ts` 的 `InvestWorkbenchServiceLike`） | **0** |
+| **host `ctx.invest`** | ✅ **已上线**（`src/host/invest/index.ts` 的 `ctx.provide('invest', seam)`），是**注册面**不是查询 API | 15 个成员 + `features`（`src/host/invest/runtime.ts:170-177`；[03 §2.2](./03-core-plugin.md)） | **0** |
 | **`MarketDataProvider`**（已实现） | ✅ | **2**：`descriptor` + `series`（`src/host/providers/types.ts:57-66`） | **0** |
 | **`ProviderPorts`**（provider 拿到的 IO 面） | ✅ | **4**（`types.ts:30-47`） | **0** |
 | **`FileStore`**（本文提议） | ⬜ | **6** | **3** |

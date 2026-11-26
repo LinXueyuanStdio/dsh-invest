@@ -1,6 +1,6 @@
 /** Tiingo 的 venue：美股 history。 */
 
-import type { VenueManifest } from 'dsh-invest';
+import type { CredentialSeam, VenueManifest } from 'dsh-invest';
 import type { TiingoAuth } from '../host/auth.ts';
 import type { TokenGate } from '../host/gate.ts';
 import { tiingoAccepts } from '../host/symbol.ts';
@@ -19,6 +19,7 @@ const US_HOLIDAYS = [
 export function tiingoManifests(options: {
   readonly auth: TiingoAuth;
   readonly gate: TokenGate;
+  readonly credentials?: () => CredentialSeam | undefined;
 }): VenueManifest[] {
   return [{
     id: SOURCE_ID,

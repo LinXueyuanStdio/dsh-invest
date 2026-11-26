@@ -82,7 +82,7 @@ export const acme: VenueManifest = {
 | `history` | 图表 K 线、回测 | `timeframes`、`pageSize`、`adjust`、`markets?`、`notCoveredStatus?` | `pageSize` 是**上游单页真实上限**；投影的默认复权是「**含 `none` 就用 `none`，否则用第一档**」（`packages/dsh-invest/src/host/invest/project.ts:168-174`） |
 | `snapshot` | 24h 涨跌与成交额（`/data/:venue/tickers`） | `markets?` | 一次拿全市场；宿主缓存 60 s（`packages/dsh-invest/src/host/feed/index.ts:1160`） |
 | `quote` | 自选/报价面（批量报价，替代逐只打点） | `markets?`、`batch?` | 入参是 **`<venue>:<ticker>`** 的 id 数组，返回行的 `instrumentId` 必须原样回填（按它逐条配对）；未覆盖的 id 放 `missing`、**不要抛整批**。整批失败或没配上的 id 由宿主回落 ticker 聚合（`packages/dsh-invest/src/host/quotes/service.ts:80-126`）；`batch` 是上游单次真实上限，但**核心不按它分片**（整组一次传，`packages/dsh-invest/src/host/quotes/service.ts:99`），超了要自己分或自己拒（`packages/dsh-invest/src/shared/invest/manifest.ts:386-396`、`packages/dsh-invest/src/shared/invest/quote.ts:14-46`） |
-| `stream` | 推送代替 3 s 轮询（`packages/dsh-invest/src/client/chart/host-provider.ts:117`） | `channels`、`unwatch`、`connKey()`、`markets?`、`timeframes?`、`channelMarkets?`、`maxSymbolsPerConn?` | `connKey` 会被**抽样调用**，抛错/空串当场拒注册；`channelMarkets` 把「这个通道不支持这个市场」提前成 `not-covered`（`packages/dsh-invest/src/host/invest/hub/index.ts:222-225`） |
+| `stream` | 推送代替 3 s 轮询（`packages/dsh-invest/src/client/chart/host-provider.ts:117`） | `channels`、`unwatch`、`connKey()`、`markets?`、`timeframes?`、`channelMarkets?` | `connKey` 会被**抽样调用**，抛错/空串当场拒注册；`channelMarkets` 把「这个通道不支持这个市场」提前成 `not-covered`（`packages/dsh-invest/src/host/invest/hub/index.ts:222-225`） |
 | `detail` | 详情页三个 section（`news`/`announcements`/`profile`） | `sections` | `sections` 与实现方法**一一对应**，双向都查；`priority` 在**切面上**，不在 caps。盘口不走这里 —— 那个 tab 读 `orderbook`（`packages/dsh-invest/src/client/instrument/builtin/tabs.tsx:41-48`；`packages/dsh-invest/src/client/instrument/book-body.tsx:68`） |
 | `lake` | 历史回填、读通 | `markets`、`kinds`、`weightPerMinute`、`calendars?`、`backfillOnly?`、`backfillOnlyMarkets?` | V7：能回填的市场必须能读，除非显式 `backfillOnly` / `backfillOnlyMarkets`（`packages/dsh-invest/src/shared/invest/validation.ts:251-259`） |
 | `execution` | 账户、下单、持仓 | `modes`、`markets`、`methods`（+ 切面上的 `credential`/`adapter`/`perMarket`/`modesFor`/`instrumentIdOf`） | `adapter` **必填**，唯一豁免是投影出的执行器**全是 paper**（`packages/dsh-invest/src/shared/invest/validation.ts:307-317`），见 [`06`](./06-execution.md) |
@@ -118,7 +118,7 @@ caps 的通用规则：
 | detail | `sections` 空或含未知值、`accepts` 不是函数 → `invalid-manifest`；声明了没实现、实现了没声明 → `capability-conflict`（`:203-226`） |
 | quote | 缺 `quote()`、`batch` 不是正整数 → `invalid-manifest`（`:227-234`） |
 | lake | `kinds` 空、`calendars` 的 key 不在 `caps.markets` 里、`map` 与 `maps` 同时给、`maps` 空对象 / 含未声明市场、V7 → `capability-conflict`；`weightPerMinute` 非正、缺 `create`、`map` 字段空或 `ticker` 非函数、`map`/`maps` 的条目不是对象 → `invalid-manifest`（`:235-297`）。**`caps.markets` 为空不拒** |
-| stream | `channels` 空、`connKey` 对任一 **caps 覆盖的** channel × market 抛错或空串、`timeframes` 无 Vela 写法 → `capability-conflict`；`channels` 含未知值、`unwatch` 非布尔、`maxSymbolsPerConn` 非负整数 → `invalid-manifest`（`:354-407`） |
+| stream | `channels` 空、`connKey` 对任一 **caps 覆盖的** channel × market 抛错或空串、`timeframes` 无 Vela 写法 → `capability-conflict`；`channels` 含未知值、`unwatch` 非布尔 → `invalid-manifest`（`:354-407`） |
 | execution | `caps.markets` 空、市场 > 1 却 `perMarket !== true`、`modes`/`methods` 空、V6 → `capability-conflict`；缺 `adapter`（paper-only 除外）、`credential` 非数组、`perMarket` 缺 `createIn` 否则缺 `create`、`executorId` 非函数 → `invalid-manifest`（`:298-353`） |
 
 **它不检查你 `fetch` 的语义**，也不检查 `catalog.list` / `history.fetch` / `snapshot.read` /

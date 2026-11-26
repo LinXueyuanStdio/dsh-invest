@@ -359,8 +359,9 @@ topic 账本、`DatasetHub` 的 source 账本是同构的。D-66 已把它记为
 - 私有四个 kind 与行情四个扩展 kind 已有消费者：图表交易面板的「实时」页与
   「市场」页。资产页仍走 HTTP `GET /asset`，不是私有流的消费者。
 - 旧 detail 轮询表已随 `/detail/ws` 删除；现在只有 mux detail 一份。
-- `quotes` dataset 通过 `DatasetProvider.minIntervalOf` 按 `refreshSec` 取地板；
-  5s 是硬地板，30s 不会在 5s 轮询。
+- `quotes` 不是 dataset：`quotes` kind 把 `refreshSec` 钳到 1–300 秒并进身份
+  （`host/mux/kinds/quotes.ts`），真正的 5 秒地板在报价缓存 `max(5s, refreshSec)`
+  （`host/quotes/service.ts`）。
 - mux detail 端口只剩三个内容 section；detail kind 不再接受 depth。
 
 ## 7. 读代码的顺序

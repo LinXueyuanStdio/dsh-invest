@@ -391,10 +391,6 @@ describe('validateManifest', () => {
       facets: { ...base.facets, stream: { caps: { channels: ['bars'], unwatch: true, markets: ['spot'], connKey: probe }, connect } as never },
     });
     expect(codeOf(() => validateManifest(badMarket))).toBe('capability-conflict');
-    const badMax = sampleManifest({
-      facets: { ...base.facets, stream: { caps: { channels: ['bars'], unwatch: true, maxSymbolsPerConn: -1, connKey: probe }, connect } as never },
-    });
-    expect(codeOf(() => validateManifest(badMax))).toBe('invalid-manifest');
   });
   it('未知切面键 → unsupported-feature（不静默忽略）', () => {
     const bad = sampleManifest({ facets: { ...sampleManifest().facets, orders: {} } as never });

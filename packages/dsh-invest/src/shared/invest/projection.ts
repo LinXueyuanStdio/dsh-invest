@@ -141,7 +141,6 @@ export function streamCapsOf(caps: StreamCaps): Omit<StreamCaps, 'connKey'> {
     channels: [...caps.channels],
     ...(caps.markets === undefined ? {} : { markets: [...caps.markets] }),
     ...(caps.timeframes === undefined ? {} : { timeframes: [...caps.timeframes] }),
-    ...(caps.maxSymbolsPerConn === undefined ? {} : { maxSymbolsPerConn: caps.maxSymbolsPerConn }),
     ...(caps.channelMarkets === undefined ? {} : {
       channelMarkets: Object.fromEntries(
         Object.entries(caps.channelMarkets).map(([channel, markets]) => [channel, markets === undefined ? undefined : [...markets]]),

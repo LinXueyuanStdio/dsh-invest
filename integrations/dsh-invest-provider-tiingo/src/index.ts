@@ -17,8 +17,9 @@ const gate = createTokenGate({
 
 export function apply(ctx: InvestHostCtx): void {
   const auth = createTiingoAuth({ environment: () => process.env });
+  const credentials = () => ctx.invest.credentials;
   ctx.effect(
-    () => ctx.invest.provideVenues(tiingoManifests({ auth, gate }).map((manifest) => ({ ...manifest, plugin: PLUGIN_NAME }))),
+    () => ctx.invest.provideVenues(tiingoManifests({ auth, gate, credentials }).map((manifest) => ({ ...manifest, plugin: PLUGIN_NAME }))),
     'tiingo:venues',
   );
 }

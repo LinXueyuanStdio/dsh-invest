@@ -39,33 +39,47 @@
 ```
 apply(ctx)
 ├─ ctx.inject(['webServer'], …)        → 注册 /dsh-invest/* 只读路由（可缺席）
-├─ ctx.inject(['storageDomain'], …)    → open 核心的 domain（可缺席 → 内存态降级）
-├─ ctx.provide('invest', dataService)  → 对子插件开放的数据面
+├─ ctx.provide('invest', seam)         → 对子插件开放的注册面
+├─ ctx.provide('investMarket', …) 等   → 动作 / 自选 / 引擎 / 遥测的窄面
 └─ ctx.effect(...)                     → provider 注册 / 调度器 / 清理
 ```
+
+用户数据存工作区与全局文件夹下的文件（[15](./15-cache-and-architecture.md) D-17），不经宿主 domain。
 
 四条都遵守仓库既有判据：**没有它核心还能用吗？能，就走动态注入 + 降级。**
 
 ### 2.2 数据服务面（`ctx.invest`，host）
 
-对子插件开放的是**方法**，不是"给你一个数据库连接"：
+对子插件开放的是**注册面**，不是查询 API：provider 把外部世界描述成 manifest /
+dataset / 场景自荐，注册进核心；读路径由宿主的 Router 与 HTTP 面承担。对外暴露的
+是冻结的窄面 `InvestSeam`（`packages/dsh-invest/src/host/invest/runtime.ts:170-177`）：
 
 ```ts
-interface InvestDataService {
-  readonly version: string;
-  readonly features: readonly string[];   // 单调能力清单，子插件据此探测
-  instruments(query: InstrumentQuery): Promise<Instrument[]>;   // 标的空间检索
-  quote(ids: InstrumentId[]): Promise<QuoteBatch>;              // 快照
-  series(req: SeriesRequest): Promise<SeriesResult>;            // 时序（带 asOf）
-  panel(req: PanelRequest): Promise<PanelResult>;               // 横截面
-  events(req: EventRequest): Promise<EventResult>;              // 离散事件
-  providers(): readonly ProviderStatus[];                        // 能力/健康
-  subscribe(req: SubscriptionRequest, sink: Sink): () => void;   // 实时增量
+interface InvestSeam {
+  provideVenue(manifest: VenueManifest): VenueHandle;       // 一个 venue 的八个切面
+  provideVenues(manifests: readonly VenueManifest[]): () => void;
+  venues(): readonly VenueInfo[];
+  readonly features: readonly string[];                     // 单调能力清单
+  credentialStore(options: CredentialStoreOptions): ProviderCredentials;
+  provideProviderConfig(backend: ProviderConfigBackend): () => void;
+  providerConfigs(): readonly ProviderConfigBackend[];
+  readonly credentials: CredentialSeam;
+  provideDataset(provider: DatasetProvider): () => void;
+  provideDatasets(providers: readonly DatasetProvider[]): () => void;
+  datasets(): readonly DatasetInfo[];
+  provideScene(declaration: SceneDeclaration): () => void;
+  provideSceneBinding(binding: SceneBinding): () => void;
+  scenes(): readonly SceneInfo[];
+  readonly homeDir: string;
 }
 ```
 
-`asOf` 是**每个读取方法的必填参数之一**（不是全局开关）——理由见
-[01 §1-B](./01-scope.md) 与 [05](./05-data.md)：回测的正确性不允许"默认读最新"。
+查询接口（`instruments` / `series` / `panel` / `events`）**没有**作为插件 API 落地，
+也不该落地：那会是第二套绕过缓存、选源与 as-of 语义的数据路径。读取统一走 HTTP
+（§2.3）与宿主的 Router/feed；`asOf` 的语义在那些读面上，不在一个全局开关上。
+
+（2026-11-27 校正：本节此前写的是一个从未落地的 `InvestDataService`。）
+
 
 ### 2.3 HTTP 面：为什么服务面之外还要有路由
 

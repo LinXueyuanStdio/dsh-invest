@@ -178,11 +178,12 @@ wire 投影在 `/sources`（`ProviderVenueInfo.displayName / requiresApiKey / cl
 2. **落盘缓存布局不变**：非 regular 的读不读盘也不写盘（一个 parquet 装两套时段会互相覆盖）。
    扩展时段的读因此没有 `stale` 回退。
 
-**今天断在哪**：`apply` 既不 import `host/providers/**` 也不 import `host/service/**`
-（[infrastructure-gaps-vs-dsh-context.md §3.2](../infrastructure-gaps-vs-dsh-context.md) 逐字
-*"第 1 · 数据路径没有接进插件。`src/index.ts` 的 import 列表里没有 `host/providers/**`"*），
-且 `ProviderPorts` 的**出站实现为空**（同文 §3.1 逐字 *"契约已定义、实现为空"*）。
-⇒ 插件化的**契约**齐了，**接线**与**IO 实现**没齐。
+**现在的状态（2026-11-27 校正）**：数据路径已经接进插件，早已不是「断在哪」。
+`apply` 建 `InvestRuntime`（`packages/dsh-invest/src/host/invest/runtime.ts`），provider 用
+`ctx.invest.provideVenue(s)` / `provideDataset(s)` / `provideSceneBinding` 注册；读取由
+Router 选源（`host/invest/bars-selection.ts`）、HostFeed 缓存与湖热读承担，出站统一经
+`EgressPort`（代理 / 限速 / 计量）。旧文引用的 `host/providers/**`、`host/service/**` 与
+"`ProviderPorts` 出站实现为空"描述的是迁移前的那一代。
 
 ## 5 · ★ 需要 API_KEY 的数据源
 
