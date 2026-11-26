@@ -17,6 +17,10 @@ import {
 import type { ExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence';
 import { PersistenceError } from 'dsh-invest-executor-session-persistence';
 import { createJsonlExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence-jsonl';
+import type { MuxOpenRequest } from '../../../src/host/mux/server.ts';
+import { createMuxSessionSubscriptions } from '../../../src/host/mux/session-subscriptions.ts';
+import { createInjectionDelivery } from '../../../src/host/trading/inject-delivery.ts';
+import { flush } from './helpers/executor-session.ts';
 import {
   createExecutorSessionHost,
   type ExecutorSessionHost,
@@ -790,6 +794,64 @@ test('reopens the agent subscriptions recorded in the log when a running session
   expect(opened).toEqual([
     { agentSessionId: 'agent-1', kind: 'bars', key: { symbol: 'BTCUSDT' }, subscriptionId: 'sub_7' },
   ]);
+});
+
+test('an agent-declared subscription turns a broker frame into an inject and a follow-up', async () => {
+  const sessionId = 'exs_chain';
+  let opened: MuxOpenRequest | undefined;
+  const followups: Array<{ id: string; text: string }> = [];
+  let hostForDelivery: ExecutorSessionHost | undefined;
+  const port = createMuxSessionSubscriptions({
+    broker: {
+      async subscribe(request) {
+        opened = request;
+        return { stop: () => undefined };
+      },
+    },
+    workspaceOf: () => 'ws',
+    deliver: createInjectionDelivery({
+      append: (_delivery, event) => hostForDelivery!.composeOf(sessionId)!.append(event),
+      agents: () => ({
+        get: (id: string) => id !== 'agent-1' ? undefined : {
+          followup: (input: { id: string; content: Array<{ text: string }> }) => {
+            followups.push({ id: input.id, text: input.content[0]!.text });
+          },
+        },
+      }),
+    }),
+  });
+  const rigged = await rig({ subscriptions: () => port });
+  hostForDelivery = rigged.host;
+  await rigged.host.create({ ...header(sessionId), agents: ['agent-1'] }, 'human:lxy');
+  const compose = rigged.host.composeOf(sessionId)!;
+
+  const call = {
+    actionId: 'sub_1', name: 'subscribe', actor: 'agent' as const, agentSessionId: 'agent-1',
+    admission: 'next-step' as const, target: { kind: 'compose' as const },
+    args: { kind: 'bars', key: { venue: 'binance', family: 'spot', symbol: 'BTCUSDT', timeframe: '1m' } },
+  };
+  await compose.submit(call);
+  compose.claim('next-step');
+  const result = await compose.runOwn(call);
+  expect(result.status).toBe('accepted');
+  const subscriptionId = (result.data as { subscriptionId: string }).subscriptionId;
+  expect(opened).toMatchObject({ kind: 'bars', sessionId: 'agent-1' });
+
+  opened!.sink.push({ symbol: 'BTCUSDT', close: 68_412.5 }, { asOf: NOW });
+  // prepared → followup → sent → delivered 是四段异步；等最后一段落盘再断言。
+  let events = await rigged.persistence.read(sessionId);
+  for (let index = 0; index < 20 && !events.some((event) => event.type === 'inject/delivered'); index += 1) {
+    await flush();
+    events = await rigged.persistence.read(sessionId);
+  }
+
+  expect(followups).toHaveLength(1);
+  expect(followups[0]!.text).toContain('bars');
+  expect(events.filter((event) => event.type.startsWith('inject/')).map((event) => event.type))
+    .toEqual(['inject/prepared', 'inject/sent', 'inject/delivered']);
+  expect(events.find((event) => event.type === 'inject/prepared')?.data).toMatchObject({
+    subscriptionId, agentSessionId: 'agent-1', source: { kind: 'bars' },
+  });
 });
 
 test('exposes trigger actions and persists define/arm through the session log', async () => {

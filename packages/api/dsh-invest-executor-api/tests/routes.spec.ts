@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { createExecutorSessionRoutes, registerExecutorSessionRoutes, toSseFrames } from '../src/routes.ts';
 import { apiOf, bridgeOf, event, listing, recordOf, sourceWith } from './fixtures.ts';
 import { createExecutorSessionApi } from '../src/api.ts';
+import type { ActionCall } from 'dsh-invest-executor';
 
 const PERP = 'paper:binance:usdm';
 
@@ -38,6 +39,33 @@ it('dispatches snapshot, submit, and stream', async () => {
   for await (const frame of stream.stream) frames.push(frame);
   expect(frames).toHaveLength(1);
   expect(frames[0]).toMatch(/^id: 1\ndata: \{.*"type":"view\/replace".*\}\n\n$/s);
+});
+
+it('passes the agent session through when an agent submits an action', async () => {
+  const calls: ActionCall[] = [];
+  const api = createExecutorSessionApi({
+    bridge: {
+      listActions: () => [listing()],
+      inbox: () => [],
+      async submit(call) {
+        calls.push(call);
+        return { ok: true, actionId: call.actionId, status: 'queued' };
+      },
+    },
+    sessions: sourceWith(recordOf([event(1, 'session/created', { by: 'human' })])),
+    now: () => 0,
+  });
+  const routes = createExecutorSessionRoutes(api, { newActionId: () => 'act-new' });
+  await routes({
+    method: 'POST', path: '/dsh-invest/executor-sessions/exs_1/actions',
+    body: {
+      name: 'subscribe', target: { kind: 'compose' }, actor: 'agent', agentSessionId: 'agent-1',
+      args: { kind: 'bars', key: { symbol: 'BTCUSDT' } },
+    },
+  });
+  expect(calls[0]).toMatchObject({
+    name: 'subscribe', actor: 'agent', agentSessionId: 'agent-1', target: { kind: 'compose' },
+  });
 });
 
 it('registers the documented paths and disposes them', () => {

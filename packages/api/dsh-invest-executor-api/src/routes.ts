@@ -189,6 +189,9 @@ export function createExecutorSessionRoutes(
       ? body['actionId']
       : options.newActionId?.();
     if (actionId === undefined) return fail(400, 'missing-action-id', 'actionId or a generator is required');
+    const agentSessionId = typeof body['agentSessionId'] === 'string' && body['agentSessionId'] !== ''
+      ? body['agentSessionId']
+      : undefined;
     const call: ActionCall = {
       actionId,
       name: body['name'],
@@ -198,6 +201,7 @@ export function createExecutorSessionRoutes(
         : 'next-step',
       target: body['target'] as ActionCall['target'],
       args: body['args'] ?? {},
+      ...(agentSessionId === undefined ? {} : { agentSessionId }),
       ...(typeof body['rationale'] === 'string' ? { rationale: body['rationale'] } : {}),
     };
     try {
