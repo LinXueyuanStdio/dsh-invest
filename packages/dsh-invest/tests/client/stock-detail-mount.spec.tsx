@@ -54,7 +54,7 @@ describe('mountStockDetailPanel', () => {
       act(() => {
         handle = mountStockDetailPanel({ chart: fakeChart(), body, header: { slot: headerSlot, setTitle: vi.fn() } });
       });
-      expect(face.create).toHaveBeenCalledWith(expect.objectContaining({ variant: 'dock', template: 'dock', headerSlot }));
+      expect(face.create).toHaveBeenCalledWith(expect.objectContaining({ variant: 'dock', headerSlot }));
       expect(body.querySelector('[data-testid="dock-marker"]')).not.toBeNull();
       act(() => { handle.onOpen(); });
       expect(controller.refresh).toHaveBeenCalled();

@@ -83,7 +83,6 @@ function mountInstancePanel(
   let offColors: (() => void) | undefined;
   const instance: InstrumentDetailInstance = face.create({
     variant: 'dock',
-    template: 'dock',
     persistKey: 'dock',
     initialTab: 'core:news',
     visible: true,

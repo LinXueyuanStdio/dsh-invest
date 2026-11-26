@@ -129,6 +129,36 @@ describe('createInstrumentDetailInstance', () => {
     instance.dispose();
   });
 
+  test('dock 变体按标的模板取 tab：插件按 templates 注册的 tab 也在', async () => {
+    const { deps: d } = deps();
+    d.templates.register({
+      id: 'stock',
+      title: 'Stock',
+      defaults: { tabs: ['core:depth', 'core:news'] },
+      render: () => createElement('div'),
+    });
+    d.slots.registerTab({
+      id: 'demo:research',
+      templates: ['stock'],
+      title: 'Research',
+      order: 40,
+      render: () => createElement('div', { 'data-testid': 'body-research' }, 'research'),
+    });
+    const instance = createInstrumentDetailInstance(d, {
+      target: { instrumentId: 'tencent:600519', assetClass: 'equity' },
+      variant: 'dock',
+      visible: true,
+    });
+    const view = render(instance);
+    await settle();
+    // dock 是变体：布局仍是 dock 面板，但 tab 集合来自解析出来的 stock 模板。
+    expect(view.query('[data-testid="stock-detail-panel"]')).not.toBeNull();
+    expect(view.query('[data-testid="instrument-detail-tab-core:news"]')).not.toBeNull();
+    expect(view.query('[data-testid="instrument-detail-tab-demo:research"]')).not.toBeNull();
+    view.unmount();
+    instance.dispose();
+  });
+
   test('两个实例互不影响', async () => {
     const first = deps('detail:1');
     const second = deps('detail:2');

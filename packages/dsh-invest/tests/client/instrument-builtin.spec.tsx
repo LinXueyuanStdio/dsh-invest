@@ -116,7 +116,7 @@ describe('registerBuiltinTemplates', () => {
     const slotRegistry = createSlotRegistry({ warn: () => { /* 静音 */ }, features: [] });
     const dispose = registerBuiltinTemplates({ templates, slots: slotRegistry, translate: (key) => key });
     expect(templates.list().map((one) => one.id)).toEqual([
-      'stock', 'etf', 'index', 'crypto-spot', 'crypto-perp', 'default', 'dock',
+      'stock', 'etf', 'index', 'crypto-spot', 'crypto-perp', 'default',
     ]);
     expect(slotRegistry.snapshot().tabs.map((one) => one.id)).toEqual(['core:depth', 'core:news', 'core:announcements', 'core:profile']);
     expect(slotRegistry.snapshot().headers[0]?.id).toBe('core:header');
