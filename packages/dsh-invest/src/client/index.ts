@@ -49,6 +49,7 @@ import { installDiagnostics } from './diagnostics.ts';
 import { installTracePropagation } from './trace-context.ts';
 import { createLogger, type InvestLogger } from '../shared/log.ts';
 import { SessionApprovalDialog } from './components/session-approval-dialog.tsx';
+import { InvestToastHost } from './components/toast-host.tsx';
 import { NAMESPACE, PANEL_ID, PANEL_ORDER, TAB_ID } from './constants.ts';
 import type { FrameScheduler } from './frame-batch.ts';
 import { ALL_DICT_EN, ALL_DICT_ZH, DICT_EN, DICT_ZH, type Translate } from './i18n.ts';
@@ -124,7 +125,7 @@ import { registerBuiltinTemplates } from './instrument/builtin/templates.tsx';
 import { createDetailMarketApi } from './instrument/market.ts';
 import type { VenueInfoPort } from './instrument/types.ts';
 import { createDatasetStore } from './dataset-store.ts';
-import { createInvestDataApi } from './data-api.ts';
+import { createInvestDataApi, installDatasetStore } from './data-api.ts';
 import { createInvestQuotesApi } from './quotes-api.ts';
 import { createInvestUpdateStore } from './update/store.ts';
 import { createUpdateInstallPort } from './update/remote.ts';
@@ -162,6 +163,14 @@ const WINDOW_LAYER_ID = 'dsh-invest.windows';
 
 /** 详情浮层在 `shell.overlay` 上的席位 id。 */
 const DETAIL_OVERLAY_ID = 'dsh-invest.instrument-detail';
+
+/**
+ * 通知宿主在 `shell.overlay` 上的席位 id。
+ *
+ * 独立一席而不是塞进窗口层:它画的是**帧级**的反馈,要在详情浮层之上,且不随任何
+ * 页面的挂载/卸载消失 —— 失败发生在切走 tab 之后也得看得见。
+ */
+const TOAST_HOST_ID = 'dsh-invest.toasts';
 
 export { NAMESPACE, TAB_ID } from './constants.ts';
 
@@ -329,8 +338,22 @@ export function apply(ctx: ClientCtx): void {
     get status() { return (muxDatasetPort() ?? nullDatasetPort).status; },
   };
   const datasetStore = createDatasetStore({ stream: datasetBackend });
-  const data = createInvestDataApi({ store: datasetStore });
-  ctx.effect(() => () => datasetStore.dispose(), 'dsh-invest: dataset store');
+  const data = createInvestDataApi({
+    store: datasetStore,
+    warn: (message) => { log.warn(message); },
+  });
+  /*
+   * 账本装进数据面的模块级槽位，而不是让它只在**这一轮**的 `apply` 里可见：
+   * 首页发现面的布局/卡片和 provider 注册进来的 tab 会活过一轮宿主重挂，它们
+   * 握着的旧数据面必须能接上新账本（见 `data-api.ts` 的文件头）。
+   */
+  ctx.effect(() => {
+    const remove = installDatasetStore(datasetStore);
+    return () => {
+      remove();
+      datasetStore.dispose();
+    };
+  }, 'dsh-invest: dataset store');
   const pages = createPages({
     warn: (message) => { log.warn(`${message}`); },
     env: () => ({
@@ -708,6 +731,21 @@ export function apply(ctx: ClientCtx): void {
       () => createElement(InstrumentDetailOverlay, { face: instrumentDetail }),
     );
   }), 'dsh-invest: detail overlay');
+
+  /*
+   * 通知宿主:插件级唯一的 toaster。与上面两席并列、z-index 更高(见 styles.ts),
+   * 所以详情浮层打开时通知也在最上面。
+   */
+  ctx.effect(() => slots.inject('shell.overlay', () => {
+    if (entrySeated(ctx, 'shell.overlay', TOAST_HOST_ID)) return undefined;
+    return slots.register(
+      { name: 'shell.overlay', id: TOAST_HOST_ID, locale: NAMESPACE },
+      () => createElement(InvestToastHost, {
+        t: (key, params) => translateWith(localeSource, NAMESPACE, key, params),
+        subscribeLocale: (listener) => localeSource.subscribe(listener),
+      }),
+    );
+  }), 'dsh-invest: toast host');
 
   /*
    * 切会话(`uiWorkspace.openSession`):后台会话要面板时,要么把人切过去,要么

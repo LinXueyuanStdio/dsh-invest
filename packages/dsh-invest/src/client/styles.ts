@@ -1134,6 +1134,21 @@ const CSS = `
   inset: 0;
   pointer-events: none;
 }
+/*
+ * 通知宿主:shell.overlay 整层 pointer-events: none,不放开列表就连关闭按钮都点不到。
+ * 宿主自己必须 static —— 那一层里的子元素按 absolute/inset:0 铺满,通知不该跟着铺。
+ * toaster 的列表带自己的 --vela-z-popover(6000),所以在同一层里盖得住详情浮层(z 30)。
+ */
+.dsh-invest-toast-host {
+  position: static;
+  inset: auto;
+  pointer-events: none;
+}
+
+.dsh-invest-toast-host [data-slot='toast-list'] {
+  pointer-events: auto;
+}
+
 .dsh-invest-window {
   position: absolute;
   display: flex;
@@ -4447,6 +4462,35 @@ const CSS = `
   text-align: center;
   font-size: 11px;
   color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-chart-trading-note {
+  margin: 8px 0 0;
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-chart-trading-section {
+  margin-top: 10px;
+}
+
+.dsh-invest-chart-trading-section-title {
+  margin: 10px 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-chart-trading-live {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dsh-invest-chart-trading-market {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 @container dsh-invest-chart (max-width: 720px) {
