@@ -76,6 +76,8 @@ export interface TicketUiProps {
   readonly onPickSymbol?: (current: string) => Promise<string | undefined>;
   /** 当前标的变了；宿主用它同步左侧走势图。 */
   readonly onInstrumentChange?: (instrument: string) => void;
+  /** 打开当前标的的详情页（宿主页面栈）；缺席时 provider ticket 不画按钮。 */
+  readonly onOpenInstrument?: (instrument: string) => void;
   submit(intent: TicketIntent): void;
 }
 

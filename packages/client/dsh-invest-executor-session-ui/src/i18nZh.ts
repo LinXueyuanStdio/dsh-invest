@@ -149,6 +149,7 @@ export const DICT_ZH = {
   'executor.dock.accountOrder': '下单账户',
   'executor.dock.accountPositions': '持仓账户',
   'executor.dock.accountOrders': '挂单账户',
+  'executor.dock.resizeChart': '拖动调整走势图宽度',
   'executor.attention.title': '{count} 项待处理',
   'executor.attention.count': '待处理 {count}',
   'executor.foot.aria': '会话状态',

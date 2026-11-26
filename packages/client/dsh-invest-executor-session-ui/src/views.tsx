@@ -359,6 +359,7 @@ export function buildDockViews(input: {
   loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
   subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
   onOrderInstrumentChange?(next: { readonly executorId: string; readonly instrument: string }): void;
+  onOpenInstrument?(subject: OrderChartSubject): void;
 }): DockViews {
   const t = input.t ?? LOCAL_TRANSLATE;
   const { view, ui } = input;
@@ -409,6 +410,9 @@ export function buildDockViews(input: {
       const notifyInstrument = input.onOrderInstrumentChange === undefined
         ? undefined
         : (instrument: string): void => { input.onOrderInstrumentChange!({ executorId, instrument }); };
+      const openInstrument = input.onOpenInstrument === undefined
+        ? undefined
+        : (instrument: string): void => { input.onOpenInstrument!({ ...orderSubject!, instrument }); };
       const PluginTicket = resolveExecutorUi(enriched.pluginId, action.kind).Ticket;
       const ticketKey = `${executorId}:${enriched.pluginId}:${action.kind}:${instruments.map((instrument) => instrument.symbol).join('|')}:${seed?.nonce === undefined ? '' : String(seed.nonce)}`;
       if (PluginTicket !== undefined && executor !== undefined && account !== undefined) {
@@ -429,6 +433,7 @@ export function buildDockViews(input: {
             loadBook={input.loadBook}
             {...(input.subscribeBook === undefined ? {} : { subscribeBook: input.subscribeBook })}
             {...(notifyInstrument === undefined ? {} : { onInstrumentChange: notifyInstrument })}
+            {...(openInstrument === undefined ? {} : { onOpenInstrument: openInstrument })}
           />
         );
       } else {
@@ -448,6 +453,7 @@ export function buildDockViews(input: {
               loadBook={input.loadBook}
               {...(input.subscribeBook === undefined ? {} : { subscribeBook: input.subscribeBook })}
               {...(notifyInstrument === undefined ? {} : { onInstrumentChange: notifyInstrument })}
+              {...(openInstrument === undefined ? {} : { onOpenInstrument: openInstrument })}
             />
           );
         } catch {
@@ -467,7 +473,7 @@ export function buildDockViews(input: {
   };
 }
 
-function PluginTicketFor({ TicketComponent, t, executor, account, action, instruments, positions, seed, pickSymbol, onSubmitTicket, loadBook, subscribeBook, onInstrumentChange }: {
+function PluginTicketFor({ TicketComponent, t, executor, account, action, instruments, positions, seed, pickSymbol, onSubmitTicket, loadBook, subscribeBook, onInstrumentChange, onOpenInstrument }: {
   readonly TicketComponent: import('dsh-invest-executor-ui').TicketUiProps extends never ? never : import('react').ComponentType<import('dsh-invest-executor-ui').TicketUiProps>;
   readonly executor: ExecutorView;
   readonly account: AccountView;
@@ -481,6 +487,7 @@ function PluginTicketFor({ TicketComponent, t, executor, account, action, instru
   loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
   subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
   onInstrumentChange?(instrument: string): void;
+  onOpenInstrument?(instrument: string): void;
 }): ReactElement {
   const instrument = seed?.instrument ?? instruments[0]?.symbol ?? '';
   const position = positions.find((entry) => entry.executorId === executor.executorId && entry.instrument === instrument);
@@ -509,11 +516,12 @@ function PluginTicketFor({ TicketComponent, t, executor, account, action, instru
       {...(loadBook === undefined ? {} : { loadBook })}
       {...(subscribeBook === undefined ? {} : { subscribeBook })}
       {...(onInstrumentChange === undefined ? {} : { onInstrumentChange })}
+      {...(onOpenInstrument === undefined ? {} : { onOpenInstrument })}
     />
   );
 }
 
-function TicketFor({ t, model, market, positions, seed, pickSymbol, onSubmitTicket, loadBook, subscribeBook, onInstrumentChange }: {
+function TicketFor({ t, model, market, positions, seed, pickSymbol, onSubmitTicket, loadBook, subscribeBook, onInstrumentChange, onOpenInstrument }: {
   readonly t: Translate;
   readonly model: TicketModel;
   /** `executor.marketType`；老会话没有，Ticker 会退回 `model.kind`。 */
@@ -525,6 +533,7 @@ function TicketFor({ t, model, market, positions, seed, pickSymbol, onSubmitTick
   loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
   subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
   onInstrumentChange?(instrument: string): void;
+  onOpenInstrument?(instrument: string): void;
 }): ReactElement {
   const [draft, setDraft] = useState(() => {
     const base = createTicketDraft(model);
@@ -566,6 +575,7 @@ function TicketFor({ t, model, market, positions, seed, pickSymbol, onSubmitTick
       {...(loadBook === undefined ? {} : { loadBook })}
       {...(subscribeBook === undefined ? {} : { subscribeBook })}
       {...(onInstrumentChange === undefined ? {} : { onInstrumentChange })}
+      {...(onOpenInstrument === undefined ? {} : { onOpenInstrument })}
     />
   );
 }

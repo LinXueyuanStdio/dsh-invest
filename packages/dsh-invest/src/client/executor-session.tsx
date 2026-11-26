@@ -47,6 +47,8 @@ export interface ExecutorSessionSurfaceProps {
   onCreatePlugin?(): void;
   /** 下单 dock 左侧的走势图；Vela 留在 core。 */
   renderOrderChart?(subject: OrderChartSubject): ReactNode;
+  /** 打开标的详情（宿主页面栈）。 */
+  onOpenInstrument?(subject: OrderChartSubject): void;
 }
 
 let stylesReady = false;

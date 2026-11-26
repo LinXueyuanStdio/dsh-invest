@@ -31,6 +31,24 @@ export const TICKET_CSS = `
 .dsh-invest-ticket[data-book="none"] .dsh-invest-ticket-layout { grid-template-columns: minmax(0, 1fr); }
 .dsh-invest-ticket-form { display: grid; gap: 6px; min-width: 0; }
 .dsh-invest-ticket-symbol { display: grid; gap: 5px; min-width: 0; }
+.dsh-invest-ticket-symbol-row { display: flex; align-items: stretch; gap: 6px; min-width: 0; }
+.dsh-invest-ticket-symbol-row > .dsh-invest-ticket-symbol-trigger { flex: 1 1 auto; width: auto; min-width: 0; }
+.dsh-invest-ticket-symbol-open {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--tk-line);
+  border-radius: 8px;
+  background: var(--tk-bg-2);
+  color: var(--tk-dim);
+  cursor: pointer;
+}
+.dsh-invest-ticket-symbol-open:hover:not(:disabled) { border-color: var(--tk-line-2); color: var(--tk-text); }
+.dsh-invest-ticket-symbol-open:disabled { opacity: .5; cursor: default; }
+.dsh-invest-ticket-symbol-open svg { width: 13px; height: 13px; }
 .dsh-invest-ticket-symbol-trigger {
   width: 100%;
   box-sizing: border-box;

@@ -8,7 +8,7 @@
  */
 
 import { useEffect, useState, type CSSProperties, type ReactElement } from 'react';
-import { OrderBook, OrderCardFrame, registerExecutorUi, useOrderBookFeed, type OrderCardUiProps, type PositionCardUiProps, type TicketUiProps } from 'dsh-invest-executor-ui';
+import { InstrumentDetailButton, OrderBook, OrderCardFrame, registerExecutorUi, useOrderBookFeed, type OrderCardUiProps, type PositionCardUiProps, type TicketUiProps } from 'dsh-invest-executor-ui';
 
 const panel: CSSProperties = {
   display: 'grid', gap: 6, padding: '8px 10px',
@@ -70,16 +70,21 @@ function InfowayTicket(props: TicketUiProps): ReactElement {
   return (
     <div data-ticket data-executor-ui="infoway" data-executor-ui-slot="ticket" style={{ display: 'grid', gap: 6 }}>
       <InfowayHeader props={props} />
-      <label style={field}>
-        <span style={sub}>标的</span>
-        {props.instruments.length === 0 ? (
-          <input style={input} value={instrument} aria-label="标的" onChange={(event) => setInstrument(event.target.value)} />
-        ) : (
-          <select style={input} value={instrument} aria-label="标的" onChange={(event) => setInstrument(event.target.value)}>
-            {props.instruments.map((entry) => <option key={entry.symbol} value={entry.symbol}>{entry.label ?? entry.symbol}</option>)}
-          </select>
+      <div style={{ display: 'flex', alignItems: 'stretch', gap: 6 }}>
+        <label style={{ ...field, flex: 1, minWidth: 0 }}>
+          <span style={sub}>标的</span>
+            {props.instruments.length === 0 ? (
+            <input style={input} value={instrument} aria-label="标的" onChange={(event) => setInstrument(event.target.value)} />
+          ) : (
+            <select style={input} value={instrument} aria-label="标的" onChange={(event) => setInstrument(event.target.value)}>
+              {props.instruments.map((entry) => <option key={entry.symbol} value={entry.symbol}>{entry.label ?? entry.symbol}</option>)}
+            </select>
+          )}
+        </label>
+        {props.onOpenInstrument === undefined ? null : (
+          <InstrumentDetailButton disabled={instrument === ''} label={props.t?.('executor.ticket.openDetail') ?? '打开标的详情'} onOpen={() => { props.onOpenInstrument!(instrument); }} />
         )}
-      </label>
+      </div>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
         {(['buy', 'sell'] as const).map((value) => (
           <button key={value} type="button" aria-pressed={side === value}

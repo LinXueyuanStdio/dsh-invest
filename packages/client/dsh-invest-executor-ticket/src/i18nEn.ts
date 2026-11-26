@@ -86,4 +86,5 @@ export const DICT_EN = {
   'executor.book.spreadPct': 'Spread {spread} · {pct}',
   'executor.book.bid': 'Bid {pct}%',
   'executor.book.ask': 'Ask {pct}%',
+  'executor.ticket.openDetail': 'Open instrument detail',
 } satisfies Record<DictKey, string>;
