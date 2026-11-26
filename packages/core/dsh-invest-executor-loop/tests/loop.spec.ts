@@ -708,3 +708,15 @@ it('exports the loop surface', () => {
   expect(loopModule.createExecutorLoop).toBeTypeOf('function');
   expect(loopModule.LoopError).toBeTypeOf('function');
 });
+
+it('writes scheduler/stalled before a tick later than two periods', async () => {
+  const { compose, appended } = loopCompose();
+  const clock = fakeClock();
+  const loop = createExecutorLoop({ compose, clock, stallAfterMs: 120_000, now: () => 300_000 });
+  loop.start(SCHEDULE);
+  await clock.emit({ at: 300_000, scheduledAt: 0, cause: 'schedule' });
+  expect(dataOf(appended, 'scheduler/stalled')).toEqual([{ lateMs: 300_000, blockedBy: 'tick' }]);
+  const types = typesOf(appended);
+  expect(types.indexOf('scheduler/stalled')).toBeLessThan(types.indexOf('scheduler/tick'));
+  expectValid(appended);
+});

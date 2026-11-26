@@ -444,3 +444,16 @@ test('marks an order unknown when neither status nor openOrders can be read', as
   await executor.recover?.({ orders: [{ clientOrderId: 'c1' }] });
   expect(events.map((event) => event.type)).toEqual(['order/unknown']);
 });
+
+test('writes order/rejected when the venue explicitly rejects the order', async () => {
+  const { append, events } = collector();
+  const executor = adapt(legacy({
+    place: async () => { throw Object.assign(new Error('min notional'), { status: 'rejected' }); },
+  }), { append });
+  await executor.submit(call('order.place', { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '1', price: '1' }));
+  await expect(executor.pumpOne()).resolves.toMatchObject({ status: 'rejected', data: { code: 'venue-rejected' } });
+  const rejected = events.find((event) => event.type === 'order/rejected');
+  expect(rejected).toBeDefined();
+  expect((rejected!.data as { clientOrderId?: string }).clientOrderId).toContain('act-1');
+  expect(events.some((event) => event.type === 'order/unknown')).toBe(false);
+});

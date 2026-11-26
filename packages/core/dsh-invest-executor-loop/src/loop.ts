@@ -87,6 +87,8 @@ export interface LoopDeps {
   readonly approval?: ApprovalGate;
   /** order 状态未知时触发一次对账；失败不影响 cycle。 */
   readonly onUnknown?: () => Promise<void> | void;
+  /** 迟到超过这个阈值写 scheduler/stalled；缺省按 everyMs × 2（只对 every 生效）。 */
+  readonly stallAfterMs?: number;
 }
 
 export interface ExecutorLoop {
@@ -153,6 +155,8 @@ class ExecutorLoopImpl implements ExecutorLoop {
   private cycleId: string | undefined;
   /** 已发出 request、等裁决的审批；裁决后写 decided 并唤醒。 */
   private readonly deferred = new Map<string, { approvalId: string; request: ApprovalRequest; refs?: Record<string, string> }>();
+  private stallAfterMs: number | undefined;
+  private lastStalledAt: number | undefined;
   /** 已裁决、等下一次 riskAuthorize 消费的 stamp。 */
   private readonly stamps = new Map<string, ApprovalStamp>();
   private readonly authorize: PumpAuthorize;
@@ -174,6 +178,8 @@ class ExecutorLoopImpl implements ExecutorLoop {
     if (this.statusValue === 'running') return;
     this.tickSeq = options.tickSeq ?? 0;
     this.lastTickAt = options.lastTickAt ?? 0;
+    this.stallAfterMs = this.deps.stallAfterMs
+      ?? (schedule.kind === 'every' ? schedule.everyMs * 2 : undefined);
     this.statusValue = 'running';
     try {
       this.deps.clock.start(schedule, this.handlers, { catchUp: options.catchUp, lastTickAt: options.lastTickAt });
@@ -294,6 +300,15 @@ class ExecutorLoopImpl implements ExecutorLoop {
     // tickSeq 是 tick 的序号（空 tick 也消耗一个），cycleId 沿用同一个数，restore 时才不会重号。
     const tickSeq = ++this.tickSeq;
     const prepared = await this.evaluate();
+    const lateMs = Math.max(0, tick.at - tick.scheduledAt);
+    if (this.stallAfterMs !== undefined && lateMs > this.stallAfterMs && this.lastStalledAt !== tick.scheduledAt) {
+      this.lastStalledAt = tick.scheduledAt;
+      await this.write({
+        v: 2,
+        type: 'scheduler/stalled',
+        data: { lateMs, blockedBy: 'tick' },
+      });
+    }
     await this.write({
       v: 2,
       type: 'scheduler/tick',
