@@ -30,13 +30,16 @@ export interface TicketProps {
   onSubmit(call: ActionCall): void;
   readonly newActionId?: () => string;
   /**
-   * 首屏盘口。第三个参数是品种 kind（`hk` / `prediction` / `linear-usdt`…）：
-   * 盘口通道的市场身份不完全由 ticker 决定，长桥只认 `stock`、Polymarket 只认
-   * `prediction`，缺了它订阅会在宿主侧被判 `not-covered`。
+   * 执行器的规范市场身份（`ExecutorView.marketType`：`spot` / `usdm` / `linear-usdt`…）。
+   * 盘口的市场身份不完全由 ticker 决定（长桥只认 `stock`、Polymarket 只认
+   * `prediction`），缺了它订阅会在宿主侧被判 `not-covered`。老会话没有这个字段，
+   * 退回 `model.kind`。
    */
-  readonly loadBook?: (venue: string, instrument: string, kind: TicketKind) => Promise<readonly OrderBookLevel[]>;
+  readonly market?: string;
+  /** 首屏盘口；第三个参数是市场身份（`market`，缺省 `model.kind`）。 */
+  readonly loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
   /** 盘口推送：首屏仍由 `loadBook` 负责，后续更新走这条订阅（通常是一条 WS）。 */
-  readonly subscribeBook?: (venue: string, instrument: string, kind: TicketKind, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
+  readonly subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
   /** 本会话当前仓位（同标的）；只用于摘要，不参与下单校验。 */
   readonly position?: { readonly qty: string; readonly instrument: string };
   /**
@@ -142,6 +145,8 @@ export function Ticket(props: TicketProps): ReactElement {
   const liveBook = useRef(false);
   const hasLoader = props.loadBook !== undefined;
   const hasSubscriber = props.subscribeBook !== undefined;
+  /** 盘口查的市场身份：结构化字段优先，老会话退回品种。 */
+  const bookMarket = props.market ?? model.kind;
   useEffect(() => { loadBookRef.current = props.loadBook; }, [props.loadBook]);
   useEffect(() => { subscribeBookRef.current = props.subscribeBook; }, [props.subscribeBook]);
   useEffect(() => {
@@ -149,7 +154,7 @@ export function Ticket(props: TicketProps): ReactElement {
     liveBook.current = false;
     if (loader === undefined || draft.instrument === '') { setLoadedBook(undefined); return; }
     let alive = true;
-    void loader(model.pluginId, draft.instrument, model.kind)
+    void loader(model.pluginId, draft.instrument, bookMarket)
       .then((levels) => {
         if (!alive || liveBook.current) return;
         rememberBook(bookKey, levels);
@@ -157,7 +162,7 @@ export function Ticket(props: TicketProps): ReactElement {
       })
       .catch(() => { if (alive && !liveBook.current) setLoadedBook({ key: bookKey, levels: [] }); });
     return () => { alive = false; };
-  }, [bookKey, model.pluginId, draft.instrument, hasLoader]);
+  }, [bookKey, model.pluginId, draft.instrument, bookMarket, hasLoader]);
   /*
    * 盘口的后续更新走调用方给的订阅（核心接的是 market 的 `orderbook` 通道，和
    * 详情面板的盘口 tab 同一份上游）。loader 只负责首屏与断线兜底，这里不轮询；
@@ -167,7 +172,7 @@ export function Ticket(props: TicketProps): ReactElement {
     const subscribe = subscribeBookRef.current;
     if (subscribe === undefined || draft.instrument === '') return undefined;
     let alive = true;
-    const off = subscribe(model.pluginId, draft.instrument, model.kind, (levels) => {
+    const off = subscribe(model.pluginId, draft.instrument, bookMarket, (levels) => {
       if (!alive) return;
       liveBook.current = true;
       rememberBook(bookKey, levels);
@@ -177,7 +182,7 @@ export function Ticket(props: TicketProps): ReactElement {
       alive = false;
       off();
     };
-  }, [bookKey, model.pluginId, draft.instrument, hasSubscriber]);
+  }, [bookKey, model.pluginId, draft.instrument, bookMarket, hasSubscriber]);
   /*
    * `props.book` 是调用方的首帧占位（session-ui 传的是空数组）。空数组不能当成
    * 「盘口就是空的」：那会在第一帧到达前就把空态画出来，而行情明明是通的。

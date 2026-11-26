@@ -36,8 +36,8 @@ export interface ExecutorSessionSurfaceProps {
   onDownloadTransactions?(): void;
   onDownloadPositions?(): void;
   onOpenAgentSession?(): void;
-  loadBook?: (venue: string, instrument: string, kind: string) => Promise<readonly OrderBookLevel[]>;
-  subscribeBook?: (venue: string, instrument: string, kind: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
+  loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
+  subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
   pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
   onBrowsePlugins?(): void;
   onCreatePlugin?(): void;

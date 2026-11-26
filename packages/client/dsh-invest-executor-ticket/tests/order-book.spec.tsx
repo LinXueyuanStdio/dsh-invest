@@ -133,7 +133,7 @@ it('applies streamed depth updates without a reload and unsubscribes', async () 
   const draft = createTicketDraft(model);
   let push: ((levels: readonly OrderBookLevel[]) => void) | undefined;
   const off = vi.fn();
-  const subscribeBook = vi.fn((_venue: string, _instrument: string, _kind: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => {
+  const subscribeBook = vi.fn((_venue: string, _instrument: string, _market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => {
     push = onLevels;
     return off;
   });
@@ -144,6 +144,16 @@ it('applies streamed depth updates without a reload and unsubscribes', async () 
   expect(view.query('[data-ticket-book]')?.textContent).toContain('68,425.0');
   view.unmount();
   expect(off).toHaveBeenCalledTimes(1);
+});
+
+it('prefers the structured market over the ticket kind when querying the book', async () => {
+  const model = createTicketModel(actionView({ kind: 'perp', capabilities: { instruments: [{ symbol: 'MARKETUSDT' }] } }));
+  const draft = createTicketDraft(model);
+  const subscribeBook = vi.fn((_venue: string, _instrument: string, _market: string, _onLevels: (levels: readonly OrderBookLevel[]) => void) => () => {});
+  const view = mount(<Ticket model={model} draft={draft} market="linear-usdt" subscribeBook={subscribeBook} onChange={() => {}} onSubmit={() => {}} />);
+  await act(async () => { await Promise.resolve(); });
+  expect(subscribeBook).toHaveBeenCalledWith('binance', 'MARKETUSDT', 'linear-usdt', expect.any(Function));
+  view.unmount();
 });
 
 it('updates prices in place and highlights the changed cell without remounting', async () => {
@@ -172,7 +182,7 @@ it('does not let a late HTTP first paint overwrite a live snapshot', async () =>
   let resolveLoad: ((levels: readonly OrderBookLevel[]) => void) | undefined;
   let push: ((levels: readonly OrderBookLevel[]) => void) | undefined;
   const loadBook = vi.fn(() => new Promise<readonly OrderBookLevel[]>((resolve) => { resolveLoad = resolve; }));
-  const subscribeBook = vi.fn((_venue: string, _instrument: string, _kind: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => {
+  const subscribeBook = vi.fn((_venue: string, _instrument: string, _market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => {
     push = onLevels;
     return () => {};
   });

@@ -134,6 +134,7 @@ function BinanceTicket(props: TicketUiProps): ReactElement {
         t={props.t ?? translatorFor('zh')}
         model={model}
         draft={draft}
+        {...(props.executor.marketType === undefined ? {} : { market: props.executor.marketType })}
         book={props.book}
         {...(props.position === undefined ? {} : { position: props.position })}
         {...(props.disabled === undefined ? {} : { disabled: props.disabled })}

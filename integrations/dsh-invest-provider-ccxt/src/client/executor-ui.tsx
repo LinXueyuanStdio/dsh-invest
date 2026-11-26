@@ -39,18 +39,6 @@ function exchangeOf(pluginId: string): string {
 }
 
 /**
- * executor id 的市场段（`paper:ccxt.binance:linear-usdt` → `linear-usdt`）。
- *
- * `executor.kind` 是宿主归一后的品种，`linear-usdt` 这种市场键不在票据的品种表里；
- * 而市场键才是盘口订阅和票据共同认的身份 —— ccxt 的执行器 id 末段就是它。
- */
-function marketOf(executor: { readonly executorId: string; readonly kind: string }): string {
-  const parts = executor.executorId.split(':').slice(2).filter((part) => part !== '' && !/^\d+[mhdw]$/i.test(part));
-  const market = parts.at(-1) ?? '';
-  return market === '' ? executor.kind : market;
-}
-
-/**
  * 市场键 → 通用票据的品种；没有品种表的留给最小表单。
  *
  * `inverse-*`（币本位）故意不进来：ccxt 的委托量是「张」，而通用票据的永续默认
@@ -143,7 +131,7 @@ function CcxtLooseTicket({ market, ...props }: TicketUiProps & { readonly market
   const feed = useOrderBookFeed({
     venue: props.action.pluginId,
     instrument,
-    kind: market,
+    market,
     ...(props.book === undefined ? {} : { book: props.book }),
     ...(props.loadBook === undefined ? {} : { loadBook: props.loadBook }),
     ...(props.subscribeBook === undefined ? {} : { subscribeBook: props.subscribeBook }),
@@ -194,13 +182,13 @@ function CcxtLooseTicket({ market, ...props }: TicketUiProps & { readonly market
 }
 
 function CcxtTicket(props: TicketUiProps): ReactElement {
-  const market = marketOf(props.executor);
-  const kind = ticketKindOf(market);
   /*
-   * 按**市场键**分派，不按 `executor.kind`：ccxt 的 kind 就是市场键
-   * （`paper:ccxt.binance:linear-usdt` → `linear-usdt`），只认 `perp`/`spot` 会让
-   * 永续掉进最小表单 —— 既没有盘口也没有 TP/SL。
+   * 市场身份取执行器自带的 `marketType`（`spot` / `linear-usdt` / `prediction`…），
+   * 不从 id 里拆。老会话没有这个字段时退回 `kind` —— ccxt 的 kind 本来就是市场键。
+   * 按市场分派：`perp`/`spot` 之外的 kind 名会让永续掉进最小表单。
    */
+  const market = props.executor.marketType ?? props.executor.kind;
+  const kind = ticketKindOf(market);
   return kind === undefined
     ? <CcxtLooseTicket {...props} market={market} />
     : <CcxtModelTicket {...props} market={market} kind={kind} />;

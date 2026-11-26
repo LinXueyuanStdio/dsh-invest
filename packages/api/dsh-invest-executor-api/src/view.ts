@@ -35,6 +35,12 @@ export interface ExecutorView {
   readonly accountId: string;
   readonly venue: string;
   readonly health: 'ok' | 'degraded';
+  /**
+   * 执行器交易的规范市场身份（`spot` / `usdm` / `linear-usdt` / `stock` / `prediction`…）。
+   *
+   * 出生时从执行器注册表抄来，票据/盘口按它选市场；老会话缺这个字段，消费方退回 `kind`。
+   */
+  readonly marketType?: string;
 }
 
 export interface AccountView {
@@ -424,6 +430,7 @@ function accountOf(entry: ComposedAccount): ExecutorView {
     accountId: entry.accountId,
     venue: entry.venue,
     health: 'ok',
+    ...(entry.marketType === undefined ? {} : { marketType: entry.marketType }),
   };
 }
 

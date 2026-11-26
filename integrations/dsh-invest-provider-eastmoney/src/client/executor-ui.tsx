@@ -59,7 +59,7 @@ function EastmoneyTicket(props: TicketUiProps): ReactElement {
   const book = useOrderBookFeed({
     venue: props.action.pluginId,
     instrument,
-    kind: props.executor.kind,
+    market: props.executor.marketType ?? props.executor.kind,
     ...(props.book === undefined ? {} : { book: props.book }),
     ...(props.loadBook === undefined ? {} : { loadBook: props.loadBook }),
     ...(props.subscribeBook === undefined ? {} : { subscribeBook: props.subscribeBook }),

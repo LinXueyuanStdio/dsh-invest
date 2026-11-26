@@ -344,8 +344,8 @@ export function buildDockViews(input: {
   readonly ticketSeed?: TicketSeed;
   onPositionAction?(position: PositionView, action: 'close' | 'protect'): void;
   pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
-  loadBook?: (venue: string, instrument: string, kind: string) => Promise<readonly OrderBookLevel[]>;
-  subscribeBook?: (venue: string, instrument: string, kind: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
+  loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
+  subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
 }): DockViews {
   const t = input.t ?? LOCAL_TRANSLATE;
   const { view, ui } = input;
@@ -413,6 +413,7 @@ export function buildDockViews(input: {
               key={ticketKey}
               t={t}
               model={model}
+              market={executor?.marketType}
               positions={view.positions}
               {...(seed === undefined ? {} : { seed })}
               {...(input.pickSymbol === undefined ? {} : { pickSymbol: input.pickSymbol })}
@@ -448,8 +449,8 @@ function PluginTicketFor({ TicketComponent, t, executor, account, action, instru
   readonly seed?: TicketSeed;
   pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
   onSubmitTicket(call: ActionCall): void;
-  loadBook?: (venue: string, instrument: string, kind: string) => Promise<readonly OrderBookLevel[]>;
-  subscribeBook?: (venue: string, instrument: string, kind: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
+  loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
+  subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
 }): ReactElement {
   const instrument = seed?.instrument ?? instruments[0]?.symbol ?? '';
   const position = positions.find((entry) => entry.executorId === executor.executorId && entry.instrument === instrument);
@@ -481,15 +482,17 @@ function PluginTicketFor({ TicketComponent, t, executor, account, action, instru
   );
 }
 
-function TicketFor({ t, model, positions, seed, pickSymbol, onSubmitTicket, loadBook, subscribeBook }: {
+function TicketFor({ t, model, market, positions, seed, pickSymbol, onSubmitTicket, loadBook, subscribeBook }: {
   readonly t: Translate;
   readonly model: TicketModel;
+  /** `executor.marketType`；老会话没有，Ticker 会退回 `model.kind`。 */
+  readonly market?: string;
   readonly positions: readonly PositionView[];
   readonly seed?: TicketSeed;
   pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
   onSubmitTicket(call: ActionCall): void;
-  loadBook?: (venue: string, instrument: string, kind: string) => Promise<readonly OrderBookLevel[]>;
-  subscribeBook?: (venue: string, instrument: string, kind: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
+  loadBook?: (venue: string, instrument: string, market: string) => Promise<readonly OrderBookLevel[]>;
+  subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
 }): ReactElement {
   const [draft, setDraft] = useState(() => {
     const base = createTicketDraft(model);
@@ -522,6 +525,7 @@ function TicketFor({ t, model, positions, seed, pickSymbol, onSubmitTicket, load
       t={t}
       model={model}
       draft={draft}
+      {...(market === undefined ? {} : { market })}
       book={[]}
       {...(position === undefined ? {} : { position: { instrument: position.instrument, qty: position.qty } })}
       {...(pickSymbol === undefined ? {} : { onPickSymbol: (current: string) => pickSymbol(model.pluginId, current, model.kind) })}
