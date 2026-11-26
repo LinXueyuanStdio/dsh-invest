@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { useOrderBook, type OrderBookLevel } from 'dsh-invest-executor-ui';
+import { useOrderBook, useOrderBookFeed, type OrderBookLevel } from 'dsh-invest-executor-ui';
 import { flush, mount } from './helpers.ts';
 
 function Probe({ loadBook, subscribeBook }: {
@@ -25,6 +25,41 @@ it('loads the first book, applies the live subscription, and unsubscribes', asyn
   expect(view.query('[data-probe]')?.textContent).toBe('101');
   view.unmount();
   expect(off).toHaveBeenCalledTimes(1);
+});
+
+function FeedProbe({ loadBook, subscribeBook }: {
+  loadBook?: (venue: string, instrument: string) => Promise<readonly OrderBookLevel[]>;
+  subscribeBook?: (venue: string, instrument: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
+}) {
+  const book = useOrderBookFeed({ venue: 'binance', instrument: 'BTCUSDT', ...(loadBook === undefined ? {} : { loadBook }), ...(subscribeBook === undefined ? {} : { subscribeBook }) });
+  return <div data-probe data-loading={book.loading ? 'yes' : 'no'}>{book.levels.map((level) => level.price).join(',')}</div>;
+}
+
+it('reports loading until the first book answers, then stops', async () => {
+  let push: ((levels: readonly OrderBookLevel[]) => void) | undefined;
+  const loadBook = vi.fn(() => new Promise<readonly OrderBookLevel[]>(() => {}));
+  const subscribeBook = vi.fn((_venue: string, _instrument: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => {
+    push = onLevels;
+    return () => {};
+  });
+  const view = mount(<FeedProbe loadBook={loadBook} subscribeBook={subscribeBook} />);
+  expect(view.query('[data-probe]')?.getAttribute('data-loading')).toBe('yes');
+  await flush(() => push!([{ price: '101', qty: '2', side: 'bid' }]));
+  expect(view.query('[data-probe]')?.getAttribute('data-loading')).toBe('no');
+  expect(view.query('[data-probe]')?.textContent).toBe('101');
+  view.unmount();
+});
+
+it('stops loading when the first snapshot is empty, and when there is nothing to wait for', async () => {
+  const empty = mount(<FeedProbe loadBook={async () => []} subscribeBook={() => () => {}} />);
+  await flush(async () => { await Promise.resolve(); });
+  expect(empty.query('[data-probe]')?.getAttribute('data-loading')).toBe('no');
+  empty.unmount();
+
+  const bare = mount(<FeedProbe />);
+  await flush(async () => { await Promise.resolve(); });
+  expect(bare.query('[data-probe]')?.getAttribute('data-loading')).toBe('no');
+  bare.unmount();
 });
 
 it('does not let a late HTTP first paint overwrite a live snapshot', async () => {

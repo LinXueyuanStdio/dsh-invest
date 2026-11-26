@@ -72,8 +72,14 @@ export function OrderBook({ t = LOCAL_TRANSLATE, levels, priceUnit, quantityUnit
       </div>
     );
   }
-  const asks = levels.filter((level) => level.side === 'ask').slice(0, maxLevels);
-  const bids = levels.filter((level) => level.side === 'bid').slice(0, maxLevels);
+  /*
+   * 契约是买一→买五 / 卖一→卖五（`DepthSnapshot`），但票据不能假设调用方照办：
+   * 按价格重排成显示顺序 —— 买盘最优在上，卖盘最优在下、贴着中间价。原来直接按
+   * 原始顺序切片、把最后一档当卖一，卖一就成了第五档，价差与中间价全错。
+   */
+  const byPrice = (left: OrderBookLevel, right: OrderBookLevel): number => (numeric(left.price) ?? 0) - (numeric(right.price) ?? 0);
+  const asks = levels.filter((level) => level.side === 'ask').sort(byPrice).slice(0, maxLevels).reverse();
+  const bids = levels.filter((level) => level.side === 'bid').sort((left, right) => byPrice(right, left)).slice(0, maxLevels);
   const maxQty = (rows: readonly OrderBookLevel[]): number => rows.reduce((max, level) => Math.max(max, numeric(level.qty) ?? 0), 0);
   const askMax = maxQty(asks);
   const bidMax = maxQty(bids);

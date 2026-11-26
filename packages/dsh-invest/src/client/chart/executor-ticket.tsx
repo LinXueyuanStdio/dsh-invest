@@ -16,6 +16,8 @@ import { buildDockViews, createSessionUiState, ensureSessionUiStyles, pendingApp
 import { createExecutorSession, decideExecutorSessionApproval, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction } from '../executor-session-api.ts';
 import type { TradingApi } from '../trading-api.ts';
 import { instrumentOfSymbol, matchingExecutors, type ExecutorMatch } from './executor-match.ts';
+import { createBookFeed } from '../executor-depth.ts';
+import { sharedMarketStream } from './market-stream.ts';
 
 /** 稳定复用：同一个 executor/账户在同一个浏览器里只建一条手动会话。 */
 const STORE_PREFIX = 'dsh-invest:chart-executor-session:';
@@ -172,6 +174,8 @@ export function ChartExecutorTicket({ text, api, locale, symbol, onActive, onErr
     return () => { clearInterval(timer); };
   }, [viewId]);
 
+  /* 首屏快照与推送共用同一条查询（与执行会话页同一个实现）。 */
+  const bookFeed = useMemo(() => createBookFeed(sharedMarketStream()), []);
   const seed = useMemo(() => {
     if (match === undefined) return undefined;
     return {
@@ -218,7 +222,16 @@ export function ChartExecutorTicket({ text, api, locale, symbol, onActive, onErr
     : undefined;
   const pending = view !== undefined && ui !== undefined ? pendingApprovalOf(view, ui) : [];
   const dock = view !== undefined && ui !== undefined && seed !== undefined
-    ? buildDockViews({ t, view, ui, onSubmitTicket: submit, ticketSeed: seed })
+    ? buildDockViews({
+      t,
+      view,
+      ui,
+      onSubmitTicket: submit,
+      ticketSeed: seed,
+      /* 图表里的下单面板和会话页一样有盘口；少了这一对，ticket 的盘口整块不出现。 */
+      loadBook: bookFeed.loadBook,
+      subscribeBook: bookFeed.subscribeBook,
+    })
     : undefined;
   const decide = (actionId: string, outcome: 'approved' | 'rejected'): void => {
     if (viewId === undefined) return;

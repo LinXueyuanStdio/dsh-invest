@@ -4,9 +4,9 @@ import type { OrderBookLevel } from './types.ts';
 /**
  * Provider ticket 的盘口数据接缝。
  *
- * 和通用 Ticket 同一条规则：HTTP `loadBook` 只负责首屏，后续更新走
- * `subscribeBook`（核心接 `/dsh-invest/detail/ws` 的 depth section），不轮询。
- * provider 自定义卡只需要拿返回的 levels 画 `OrderBook`，不用自己管订阅生命周期。
+ * 和通用 Ticket 同一条规则：`loadBook` 只负责首屏，后续更新走 `subscribeBook`
+ * （核心接 market 的 `orderbook` 通道），不轮询。provider 自定义卡只需要拿返回的
+ * 档位画 `OrderBook`，不用自己管订阅生命周期。
  */
 export interface OrderBookFeedOptions {
   readonly venue: string;
@@ -16,9 +16,17 @@ export interface OrderBookFeedOptions {
   readonly subscribeBook?: (venue: string, instrument: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
 }
 
-export function useOrderBook(options: OrderBookFeedOptions): readonly OrderBookLevel[] {
+/** 盘口视图：档位 + 首帧是否还在路上。 */
+export interface OrderBookFeedState {
+  readonly levels: readonly OrderBookLevel[];
+  /** 首帧还没到。空档位 + 这个标记要画「正在读取」，不是「暂无盘口」。 */
+  readonly loading: boolean;
+}
+
+export function useOrderBookFeed(options: OrderBookFeedOptions): OrderBookFeedState {
   const { venue, instrument } = options;
   const [levels, setLevels] = useState<readonly OrderBookLevel[]>(() => options.book ?? []);
+  const [loading, setLoading] = useState<boolean>(() => (options.book?.length ?? 0) === 0);
   const loadBookRef = useRef(options.loadBook);
   const subscribeBookRef = useRef(options.subscribeBook);
   const liveBook = useRef(false);
@@ -27,21 +35,35 @@ export function useOrderBook(options: OrderBookFeedOptions): readonly OrderBookL
   useEffect(() => {
     let alive = true;
     liveBook.current = false;
-    setLevels(options.book ?? []);
+    const seeded = options.book !== undefined && options.book.length > 0 ? options.book : undefined;
+    setLevels(seeded ?? []);
+    setLoading(seeded === undefined && instrument !== '');
     if (instrument === '') return () => { alive = false; };
     const load = loadBookRef.current;
+    const subscribe = subscribeBookRef.current;
     if (load !== undefined) {
-      void load(venue, instrument).then((next) => { if (alive && !liveBook.current) setLevels(next); }).catch(() => { /* 保留上一份 */ });
+      void load(venue, instrument)
+        .then((next) => { if (alive && !liveBook.current) { setLevels(next); setLoading(false); } })
+        .catch(() => { if (alive && !liveBook.current) setLoading(false); });
+    } else if (subscribe === undefined) {
+      // 既没有首屏也没有推送：不会再有下一帧，不要一直转。
+      setLoading(false);
     }
-    const off = subscribeBookRef.current?.(venue, instrument, (next) => {
+    const off = subscribe?.(venue, instrument, (next) => {
       if (!alive) return;
       liveBook.current = true;
       setLevels(next);
+      setLoading(false);
     });
     return () => {
       alive = false;
       off?.();
     };
   }, [venue, instrument]);
-  return levels;
+  return { levels, loading };
+}
+
+/** 只要档位的旧接缝；新代码用 `useOrderBookFeed` 才能区分「还没到」与「空盘口」。 */
+export function useOrderBook(options: OrderBookFeedOptions): readonly OrderBookLevel[] {
+  return useOrderBookFeed(options).levels;
 }

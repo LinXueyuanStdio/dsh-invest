@@ -13,7 +13,7 @@ import {
   OrderBook,
   OrderCardFrame,
   registerExecutorUi,
-  useOrderBook,
+  useOrderBookFeed,
   type OrderCardUiProps,
   type PositionCardUiProps,
   type TicketUiProps,
@@ -64,7 +64,7 @@ function LongbridgeTicket(props: TicketUiProps): ReactElement {
   const [type, setType] = useState<'limit' | 'market'>(props.seed?.type ?? 'limit');
   const [qty, setQty] = useState(props.seed?.qty ?? '');
   const [price, setPrice] = useState(props.seed?.price ?? '');
-  const book = useOrderBook({
+  const book = useOrderBookFeed({
     venue: props.action.pluginId,
     instrument,
     ...(props.book === undefined ? {} : { book: props.book }),
@@ -139,7 +139,7 @@ function LongbridgeTicket(props: TicketUiProps): ReactElement {
         style={{ height: 34, border: 0, borderRadius: 8, background: side === 'buy' ? '#0a9b62' : '#d92d4a', color: '#fff', fontSize: 12, fontWeight: 650, opacity: valid ? 1 : .5 }}>
         {side === 'buy' ? '买入' : '卖出'} {instrument}
       </button>
-      <OrderBook t={props.t} levels={book} priceUnit="HKD" quantityUnit="股" instrument={instrument} />
+      <OrderBook t={props.t} levels={book.levels} loading={book.loading} priceUnit="HKD" quantityUnit="股" instrument={instrument} />
     </div>
   );
 }
