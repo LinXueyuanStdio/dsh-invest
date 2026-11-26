@@ -5,8 +5,75 @@
 
 ## [Unreleased]
 
+### Added
+
+- **detail/quotes 端口切 dataset，涨停卡复用页面级 quotes**：`createMuxDetailPort`
+  的 news/announcements/profile 走 `dsh-invest:detail-*`，depth 走 market
+  `orderbook`；`createMuxQuotesPort` 走 `dsh-invest:quotes`，旧宿主才回退
+  `detail`/`quotes` kind。`DatasetProvider.minIntervalOf` 让 quotes 按
+  `refreshSec` 取地板（5s 不变，30s 不在 5s 轮询）。东财涨停卡用
+  `useQuoteBatch` 覆盖行内价格；与热门股票卡同股时只发一条报价订阅。
+- **资讯流帧不再覆盖已加载页**：detail-news 的 60s 流帧按 id 合并回已加载的更多页，
+  保留当前游标与列表长度。
+
+- **东财热门股票接入页面级 quotes（P0）**：首页把 `ctx.invest.useQuoteBatch` 传到卡片，
+  卡片用它覆盖行内价格/涨跌；同页其它卡要同一只票时由 NeedBus 合并。
+- **detail.depth 从 provider 退场（P1b 收口）**：Tencent/Eastmoney/Longbridge/
+  Infoway 的 detail 切面不再声明 depth，盘口由 market `orderbook` 提供；执行会话
+  首屏也改读 orderbook。详情 action / mux `detail` kind 已拒绝 `depth`。
+- **executor view/journal 切到 session dataset（P2d）**：视图与日志订阅优先走
+  `dsh-invest:session-view` / `dsh-invest:session-journal`，旧宿主回退
+  `exec-view` / `exec-journal`；视图跳号时重订阅 `fromSeq:0` 拿快照。
+- **journal 前端入口（P2c）**：`ctx.invest.useDataJournal` 逐帧消费
+  `session-view` / `session-journal` dataset；旧宿主回退 `exec-*` kind。
+- **执行会话收进 dataset（P2b）**：`dsh-invest:session-view` /
+  `dsh-invest:session-journal` 包住 `ExecutorSessionApi` 的 `snapshot/eventStream/
+  journal`，两者都用 journal 投递；客户端仍走 `exec-*` kind，下一步切。
+- **dataset 支持 per-dataset delivery（P2a）**：`DatasetProvider.delivery` 可以是
+  `journal`，`DatasetHub`/broker/`MuxServer` 按它选择有界队列与补发语义；为
+  session-view/journal 收进 dataset 做地基。
+- **自选报价收进 dataset（P3）**：`dsh-invest:quotes` 包住
+  `WatchlistService.getQuotes`；`NeedBus` 的 `price/quote-batch` 优先走它，按
+  `(global, refreshSec)` 分组并对 ids 取并集，旧宿主回退到 `quotes` kind。
+- **详情内容收进 dataset（P1a）**：`dsh-invest:detail-news` /
+  `dsh-invest:detail-announcements` / `dsh-invest:detail-profile` 三个 core-owned
+  dataset 包住 `DetailService.read`；`ready.datasets`、`/datasets` 与 mux
+  `dataset` kind 都能看到它们。`NeedBus` 的 news/announcements/profile 优先走
+  dataset，旧宿主 `not-covered` 时回退 `detail` kind。
+- **组合订阅 hook（P0）**：`ctx.invest.useDataNeed` / `usePrice` /
+  `useQuoteBatch` 在页面内按语义 need 合并：同一只票被多张卡片要价时只发一条
+  `quotes` 订阅；quotes 批量按 `refreshSec/global` 取 id 并集，再按卡片切片扇出。
+  `features` 新增 `dataNeed`。
+- **图表交易面板接入扩展行情与私有流**：新增「市场」页（`markPrice` /
+  `fundingRate` / `liquidations` / `bidsAsks`）与「实时」页（`balance` /
+  `orders` / `positions` / `myTrades`）。源不支持某个 kind 时显示不可用，不拿
+  轮询或其他 kind 冒充；私有流按账户的受管连接 id 鉴权，Paper 账户不订阅。
+
 ### Changed
 
+- **Longbridge 接入官方 SDK 实时行情**：新增 `longbridge` 依赖，用 `QuoteContext`
+  的 `setOnQuote/setOnDepth/setOnTrades` 接 `ticker` / `orderbook` / `trades`；
+  `subscribe/unsubscribe` 跟着 spec 增删，SDK 自己维护 binary WS。
+- **Longbridge 私有推送**：SDK `TradeContext` 的 `TopicType.Private` 已接
+  `orders` / `myTrades`；`balance` / `positions` 没有推送接口，建连时各发一次
+  快照并 30s 刷新。
+- **Binance 私有流（永续）**：`balance` / `orders` / `positions` / `myTrades` 走
+  `listenKey` 用户数据流；`ACCOUNT_UPDATE` / `ORDER_TRADE_UPDATE` 映射成 wire
+  payload，凭据按 `credentialRef` 从 provider 存储读取。
+- **行情通道补齐**：Binance 的公开流从只有 `bars` 扩到 `ticker` / `trades` /
+  `orderbook` / `markPrice` / `fundingRate` / `liquidations` / `bidsAsks`（期货/币本位
+  才有后四项）；CCXT Pro 增加 `watchOrderBook`；Polymarket 接入 CLOB 公共行情
+  `orderbook` / `trades`；新浪期货接入 `ticker`。
+- **`orderbook` 不再由 detail depth 适配器提供**：删除 `depth-stream.ts` 与
+  `compose.ts`，市场盘口只来自 provider 自己的 `StreamFacet`；没有实时盘口的源
+  明确 `not-covered`，不再用 detail 的 REST depth 冒充行情。
+- **mux broker 保留帧 meta**：`stale` / `source` / `degraded` 现在随扇出与 `last`
+  一起保留，迟到者的 `replay` 不再丢来源。
+- **W7 退场：页面只保留 `/dsh-invest/mux` 一条 WebSocket**。删除旧的
+  `/dsh-invest/ws`、`/dsh-invest/stream`、`/dsh-invest/detail/ws` 升级路由及对应的
+  客户端单例/退避；动作通道只作为 mux 的控制车道。`mux: 'off'` 部署开关与
+  `/health.mux.legacy` 一并移除；没有 mux 时图表退回 HTTP 轮询、详情保留 HTTP 首屏。
+  **升级后请刷新页面**（旧 bundle 不会热替换）。
 - **提供商配置增加工作区 `.env` 读取层**：写入永远进全局凭据域；读取顺序为
   工作区 `.env` > 启动环境 > 全局凭据域。图表设置的「提供商配置」与插件详情页共用
   同一个表单；保存后字段立刻变成「已配置」高亮，状态行无需刷新页面。

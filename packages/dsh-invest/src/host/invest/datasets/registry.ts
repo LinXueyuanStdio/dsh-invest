@@ -68,9 +68,15 @@ export interface DatasetRegistry {
  * @returns 毫秒。
  */
 export function datasetMinIntervalMs(
-  provider: Pick<DatasetProvider, 'control' | 'minIntervalMs'>,
+  provider: Pick<DatasetProvider, 'control' | 'minIntervalMs' | 'minIntervalOf'>,
+  params?: Readonly<Record<string, unknown>>,
 ): number {
-  return floorOf(provider.control, provider.minIntervalMs);
+  if (provider.control === true) return 0;
+  let declared: number | undefined;
+  if (params !== undefined) {
+    try { declared = provider.minIntervalOf?.(params); } catch { declared = undefined; }
+  }
+  return floorOf(false, declared ?? provider.minIntervalMs);
 }
 
 /**
@@ -204,6 +210,7 @@ export function createDatasetRegistry(options: DatasetRegistryOptions = {}): Dat
       ...(provider.plugin === undefined ? {} : { plugin: provider.plugin }),
       title: provider.title,
       control: provider.control === true,
+      delivery: provider.delivery === 'journal' ? 'journal' : 'latest',
       minIntervalMs: datasetMinIntervalMs(provider),
       hasSubscribe: typeof provider.subscribe === 'function',
       // 可选字段只在有值时出现：info() 会直接出站，别把 undefined 塞进 JSON。

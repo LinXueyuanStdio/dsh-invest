@@ -10,6 +10,7 @@
 
 import type { ReactElement } from 'react';
 import type { HomeCardDetailProps, HomeCardProps } from 'dsh-invest-home/client/service';
+import type { WatchlistQuote } from 'dsh-invest/client/service';
 import { SOURCE_ID, instrumentIdOf } from '../../shared/descriptor.ts';
 import {
   CardBody,
@@ -105,6 +106,7 @@ function streakText(t: Translate, streak: number | undefined): string {
 function LimitUpTable(props: {
   readonly rows: readonly LimitUpRow[];
   readonly t: Translate;
+  readonly quotes?: ReadonlyMap<string, WatchlistQuote>;
   openInstrument(instrumentId: string, template?: string): void;
 }): ReactElement {
   const { t } = props;
@@ -127,24 +129,58 @@ function LimitUpTable(props: {
         ))}
       </div>
       <div className="dsh-invest-eastmoney-limitup-list">
-        {props.rows.map((row, index) => (
-          <button
-            key={row.ticker}
-            type="button"
-            className="dsh-invest-eastmoney-limitup-row"
-            data-card-interactive="true"
-            data-limit-up-ticker={row.ticker}
-            data-rank={index + 1}
-            onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined); }}
-          >
-            <span className="dsh-invest-eastmoney-limitup-name" title={row.name}>{row.name}</span>
-            <span className="dsh-invest-eastmoney-limitup-streak">{streakText(t, row.streak)}</span>
-            <span className="dsh-invest-eastmoney-limitup-time">{row.time ?? DASH}</span>
-            <span className="dsh-invest-eastmoney-limitup-reason" title={row.reason ?? DASH}>{row.reason ?? DASH}</span>
-          </button>
-        ))}
+        {props.rows.map((row, index) => {
+          const quote = props.quotes?.get(instrumentIdOf(row.ticker));
+          const price = quote?.price ?? row.price;
+          const changePct = quote?.pct ?? row.changePct;
+          return (
+            <button
+              key={row.ticker}
+              type="button"
+              className="dsh-invest-eastmoney-limitup-row"
+              data-card-interactive="true"
+              data-limit-up-ticker={row.ticker}
+              data-rank={index + 1}
+              onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined); }}
+            >
+              <span className="dsh-invest-eastmoney-limitup-name" title={row.name}>
+                <span>{row.name}</span>
+                <span className="dsh-invest-eastmoney-limitup-meta">
+                  {formatPrice(price)} · {formatPct(changePct)}
+                </span>
+              </span>
+              <span className="dsh-invest-eastmoney-limitup-streak">{streakText(t, row.streak)}</span>
+              <span className="dsh-invest-eastmoney-limitup-time">{row.time ?? DASH}</span>
+              <span className="dsh-invest-eastmoney-limitup-reason" title={row.reason ?? DASH}>{row.reason ?? DASH}</span>
+            </button>
+          );
+        })}
       </div>
     </>
+  );
+}
+
+type QuoteHook = NonNullable<HomeCardProps['useQuoteBatch']>;
+
+/** 带页面级组合订阅的行；同页其它卡要同一只票时由 NeedBus 合并。 */
+function LimitUpWithQuotes(props: {
+  readonly rows: readonly LimitUpRow[];
+  readonly t: Translate;
+  readonly active: boolean;
+  readonly useQuoteBatch: QuoteHook;
+  openInstrument(instrumentId: string, template?: string): void;
+}): ReactElement {
+  const quotes = props.useQuoteBatch(
+    props.rows.map((row) => instrumentIdOf(row.ticker)),
+    { refreshSec: 5, active: props.active },
+  );
+  return (
+    <LimitUpTable
+      rows={props.rows}
+      t={props.t}
+      {...(quotes.status === 'ready' ? { quotes: quotes.byId } : {})}
+      openInstrument={props.openInstrument}
+    />
   );
 }
 
@@ -203,15 +239,28 @@ export function LimitUpCard(props: HomeCardProps): ReactElement {
         ready={(value, stale) => {
           const payload = limitUpOf(value);
           if (payload === undefined || payload.rows.length === 0) return stateBlock(t, 'state.empty');
+          const rows = payload.rows.slice(0, CARD_ROWS);
           return (
             <>
               <CountLine count={payload.count} t={t} />
               {staleBlock(t, stale)}
-              <LimitUpTable
-                rows={payload.rows.slice(0, CARD_ROWS)}
-                t={t}
-                openInstrument={props.openInstrument}
-              />
+              {props.useQuoteBatch === undefined
+                ? (
+                  <LimitUpTable
+                    rows={rows}
+                    t={t}
+                    openInstrument={props.openInstrument}
+                  />
+                )
+                : (
+                  <LimitUpWithQuotes
+                    rows={rows}
+                    t={t}
+                    active={props.active}
+                    useQuoteBatch={props.useQuoteBatch}
+                    openInstrument={props.openInstrument}
+                  />
+                )}
             </>
           );
         }}

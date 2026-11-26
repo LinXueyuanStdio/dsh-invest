@@ -182,6 +182,25 @@ describe('DatasetHub', () => {
     hub.dispose();
   });
 
+  it('delivery:journal 的推送源不按地板合并，帧按序全给', async () => {
+    const { reader } = makeReader();
+    const emits: Array<(data: unknown) => void> = [];
+    const journal = provider({
+      delivery: 'journal',
+      subscribe: (_ctx, next) => {
+        emits.push(next);
+        return { stop: () => {} };
+      },
+    });
+    const hub = makeHub(journal, reader);
+    const { frames, sink } = collector();
+    await hub.subscribe('x:journal', {}, undefined, sink);
+    emits[0]?.({ n: 1 });
+    emits[0]?.({ n: 2 });
+    expect(frames.map((frame) => frame.data)).toEqual([{ n: 1 }, { n: 2 }]);
+    hub.dispose();
+  });
+
   it('带 subscribe 的数据源走推送，并按它自己的下限合并尾帧', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(0);
@@ -392,6 +411,27 @@ describe('DatasetHub', () => {
     expect(hub.stats().retained).toBe(0);
     hub.dispose();
   });
+  it('minIntervalOf 按订阅参数覆盖 5s 地板', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const quote = provider({
+      id: 'x:q',
+      minIntervalOf: (params) => params['refreshSec'] === 30 ? 30_000 : undefined,
+    });
+    const { reader } = makeReader();
+    const hub = makeHub(quote, reader);
+    const { frames, sink } = collector();
+
+    await hub.subscribe('x:q', { refreshSec: 30 }, undefined, sink);
+    expect(frames).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(frames).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(frames).toHaveLength(2);
+    hub.dispose();
+  });
+
+
 });
 
 describe('读失败', () => {

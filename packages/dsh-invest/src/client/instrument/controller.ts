@@ -171,8 +171,13 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
     const active = sectionOfTab(snapshot.tab);
     const wanted = new Set<DetailSection>();
     // summary depth 总是要有；休市后不再订阅（最后一次快照已经留在 state 里）。
-    if (!depthClosed && (!bookAvailable || bookUnsupported)) wanted.add('depth');
-    if (active !== undefined && !(active === 'depth' && !bookUnsupported && (depthClosed || bookAvailable))) wanted.add(active);
+    // detail depth 已退场：market orderbook 明确不支持时只走 HTTP 一次性读，
+    // 不再订阅一条必然 bad-args 的 detail depth 流。
+    if (!depthClosed && !bookAvailable && !bookUnsupported) wanted.add('depth');
+    if (active !== undefined && !(active === 'depth'
+      && (depthClosed || bookAvailable || bookUnsupported))) {
+      wanted.add(active);
+    }
     return [...wanted];
   };
 
@@ -193,16 +198,34 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
     moreFlight = undefined;
   };
 
+  /**
+   * 流帧只带第一页；用户点过「加载更多」后，不能被这一页覆盖回 20 条。
+   * 按 id 去掉重复项，保留已加载的旧页与当前游标。
+   */
+  const mergeNews = (current: unknown, incoming: NewsFeed): NewsFeed => {
+    if (current === undefined) return incoming;
+    const previous = current as NewsFeed;
+    if (previous.items.length <= incoming.items.length) return incoming;
+    const seen = new Set(incoming.items.map((item) => item.id));
+    return {
+      items: [...incoming.items, ...previous.items.filter((item) => !seen.has(item.id))],
+      ...(previous.nextCursor === undefined ? {} : { nextCursor: previous.nextCursor }),
+    };
+  };
+
   const applySuccess = (section: DetailSection, response: Extract<DetailResponse<unknown>, { ok: true }>): void => {
+    const data = section === 'news'
+      ? mergeNews(snapshot.sections.news.data, response.data as NewsFeed)
+      : response.data;
     sectionState(section, {
       status: 'ready',
-      data: response.data,
+      data,
       source: response.source,
       asOf: response.asOf,
       fetchedAt: now(),
       ...(response.stale === true ? { stale: true } : {}),
-      ...(section === 'news' && (response.data as NewsFeed).nextCursor !== undefined
-        ? { nextCursor: (response.data as NewsFeed).nextCursor }
+      ...(section === 'news' && (data as NewsFeed).nextCursor !== undefined
+        ? { nextCursor: (data as NewsFeed).nextCursor }
         : {}),
     });
     if (section === 'depth') {
