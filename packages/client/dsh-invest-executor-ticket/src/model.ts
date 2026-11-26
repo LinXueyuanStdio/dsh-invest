@@ -82,6 +82,7 @@ export function createTicketModel(action: ActionView, capability?: TicketCapabil
   }
   const requestedTimeInForces = (cap?.timeInForces ?? defaults.timeInForces) as readonly TimeInForce[];
   const timeInForces = requestedTimeInForces.filter((value) => value === 'GTC' || value === 'IOC' || value === 'FOK');
+  if (timeInForces.length === 0) timeInForces.push('GTC');
   const priceLimit = cap?.priceLimit !== undefined && typeof cap.priceLimit.up === 'string' && typeof cap.priceLimit.down === 'string'
     ? Object.freeze({ up: cap.priceLimit.up, down: cap.priceLimit.down })
     : undefined;
