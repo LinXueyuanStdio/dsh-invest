@@ -2,7 +2,6 @@ import type { ExecutorSessionApi, ExecutorSessionRecord, ExecutorSessionSource }
 import { createExecutorSessionRoutes } from 'dsh-invest-executor-api';
 import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
 
-export { createExecutorSessionSource, executorSessionRecordOf } from './executor-session-service.ts';
 
 export interface HostRequestLike {
   readonly method?: string;

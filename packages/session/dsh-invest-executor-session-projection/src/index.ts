@@ -10,5 +10,5 @@ export * from './link.ts';
 export * from './subscriptions.ts';
 export * from './snapshot.ts';
 export type { InboxItem as ProjectedInboxItem } from './types.ts';
-export * from './v2/types.ts';
-export * from './v2/snapshot.ts';
+export * from './log/types.ts';
+export * from './log/snapshot.ts';

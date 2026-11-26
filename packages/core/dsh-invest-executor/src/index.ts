@@ -7,32 +7,32 @@ export * from './subscriptions.ts';
 
 // v2 core：与 v1 同名类型不在这里重复导出，只给 v2 专属的名字。
 export {
-  ComposeErrorV2,
-  type ActionCallV2,
-  type ComposeErrorCodeV2,
-  type ExecutorEventV2,
-  type ExecutorV2,
-  type PendingExecutorEventV2,
-} from './v2/contract.ts';
+  ComposeErrorLog,
+  type ActionCallLog,
+  type ComposeErrorCodeLog,
+  type ExecutorEventLog,
+  type ExecutorLog,
+  type PendingExecutorEventLog,
+} from './log/contract.ts';
 export {
-  actionCallOfV2,
-  createComposeExecutorV2,
-  type ComposeExecutorOptionsV2,
-  type ComposeExecutorV2,
-  type OwnActionV2,
-  type OwnActionResultV2,
-} from './v2/compose.ts';
+  actionCallOfLog,
+  createComposeExecutorLog,
+  type ComposeExecutorOptionsLog,
+  type ComposeExecutorLog,
+  type OwnActionLog,
+  type OwnActionResultLog,
+} from './log/compose.ts';
 export {
-  createExecutorInboxV2,
-  createExecutorWorkerV2,
-  nextInboxItemV2,
-  ownerOfV2,
-  restoreInboxItemsV2,
-  type ExecutorInboxV2,
-  type ExecutorWorkerOptionsV2,
-  type InboxOwnerV2,
-} from './v2/executor-inbox.ts';
+  createExecutorInboxLog,
+  createExecutorWorkerLog,
+  nextInboxItemLog,
+  ownerOfLog,
+  restoreInboxItemsLog,
+  type ExecutorInboxLog,
+  type ExecutorWorkerOptionsLog,
+  type InboxOwnerLog,
+} from './log/executor-inbox.ts';
 export {
-  createSubscriptionActionsV2,
-  type SubscriptionPortV2,
-} from './v2/subscriptions.ts';
+  createSubscriptionActionsLog,
+  type SubscriptionPortLog,
+} from './log/subscriptions.ts';
