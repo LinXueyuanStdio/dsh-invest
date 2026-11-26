@@ -10,7 +10,11 @@ import { OrderBook, type OrderBookLevel } from './OrderBook.tsx';
 const BOOK_CACHE_LIMIT = 32;
 const BOOK_CACHE = new Map<string, readonly OrderBookLevel[]>();
 
-function rememberBook(key: string, levels: readonly OrderBookLevel[]): void {
+/** 最近一次画出过的盘口；还没选标的时先用它占位，不画无数据。 */
+let LAST_BOOK: { readonly key: string; readonly instrument: string; readonly levels: readonly OrderBookLevel[] } | undefined;
+
+function rememberBook(key: string, instrument: string, levels: readonly OrderBookLevel[]): void {
+  if (levels.length > 0) LAST_BOOK = { key, instrument, levels };
   // 空快照不进缓存：否则下一次挂载会先画一帧「暂无盘口」，而行情其实还在路上。
   if (levels.length === 0) return;
   BOOK_CACHE.delete(key);
@@ -157,7 +161,7 @@ export function Ticket(props: TicketProps): ReactElement {
     void loader(model.pluginId, draft.instrument, bookMarket)
       .then((levels) => {
         if (!alive || liveBook.current) return;
-        rememberBook(bookKey, levels);
+        rememberBook(bookKey, draft.instrument, levels);
         setLoadedBook({ key: bookKey, levels });
       })
       .catch(() => { if (alive && !liveBook.current) setLoadedBook({ key: bookKey, levels: [] }); });
@@ -175,7 +179,7 @@ export function Ticket(props: TicketProps): ReactElement {
     const off = subscribe(model.pluginId, draft.instrument, bookMarket, (levels) => {
       if (!alive) return;
       liveBook.current = true;
-      rememberBook(bookKey, levels);
+      rememberBook(bookKey, draft.instrument, levels);
       setLoadedBook({ key: bookKey, levels });
     });
     return () => {
@@ -189,8 +193,19 @@ export function Ticket(props: TicketProps): ReactElement {
    * 只有 loader/推送给了结果，或者调用方给了非空档位，才算有盘口。
    */
   const suppliedBook = props.book !== undefined && props.book.length > 0 ? props.book : undefined;
-  const book = (loadedBook?.key === bookKey ? loadedBook.levels : undefined) ?? BOOK_CACHE.get(bookKey) ?? suppliedBook;
+  /*
+   * 还没选标的（目录/种子都还没到）时，盘口面板已经在场：用同一执行器上一次画过的
+   * 快照占位，标题跟着那份快照的标的走 —— 不画「暂无盘口」也不冒充当前标的。
+   */
+  const fallback = draft.instrument === '' && LAST_BOOK !== undefined && LAST_BOOK.key.startsWith(`${model.pluginId}:`)
+    ? LAST_BOOK
+    : undefined;
+  const book = (loadedBook?.key === bookKey ? loadedBook.levels : undefined) ?? BOOK_CACHE.get(bookKey) ?? suppliedBook ?? fallback?.levels;
+  const bookInstrument = fallback !== undefined && book === fallback.levels ? fallback.instrument : draft.instrument;
+  /* 有盘口接缝就一直画在那：没标/没市场/没数据只换里面的状态，面板本身不消失。 */
+  const hasBookSeam = hasLoader || hasSubscriber || props.book !== undefined;
   const waitingForBook = book === undefined && bookMarket !== undefined && draft.instrument !== '' && (hasLoader || hasSubscriber);
+  const bookState = book !== undefined ? 'ready' : waitingForBook ? 'loading' : hasBookSeam ? 'empty' : 'none';
   const input: TicketInput = {
     instrument: draft.instrument,
     side: draft.side,
@@ -244,7 +259,7 @@ export function Ticket(props: TicketProps): ReactElement {
   }
 
   return (
-    <div className="dsh-invest-ticket" data-ticket data-ticket-kind={model.kind} data-book={waitingForBook ? 'loading' : book === undefined ? 'none' : 'ready'} data-side={draft.side}>
+    <div className="dsh-invest-ticket" data-ticket data-ticket-kind={model.kind} data-book={bookState} data-side={draft.side}>
       <div className="dsh-invest-ticket-layout">
         <form className="dsh-invest-ticket-form" onSubmit={(event) => { event.preventDefault(); submit(); }}>
           <div className="dsh-invest-ticket-symbol">
@@ -420,9 +435,9 @@ export function Ticket(props: TicketProps): ReactElement {
             </button>
           </div>
         </form>
-        {book === undefined && !waitingForBook ? null : (
-          <OrderBook t={t} levels={book ?? []} priceUnit={model.priceUnit} quantityUnit={unit} instrument={draft.instrument} loading={waitingForBook} />
-        )}
+        {hasBookSeam ? (
+          <OrderBook t={t} levels={book ?? []} priceUnit={model.priceUnit} quantityUnit={unit} instrument={bookInstrument} loading={waitingForBook} />
+        ) : null}
       </div>
     </div>
   );

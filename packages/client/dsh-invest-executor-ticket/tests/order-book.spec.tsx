@@ -88,6 +88,38 @@ it('keeps the last book across remounts so it never flashes empty during the ref
   second.unmount();
 });
 
+it('keeps the panel mounted before an instrument is chosen and shows the no-data state', () => {
+  // 换一个 plugin：上一次缓存的占位只服务同一执行器，这里要看到真正的无数据态。
+  const model = createTicketModel(actionView({ pluginId: 'okx', capabilities: { instruments: [] } }), undefined, { allowEmptyInstruments: true });
+  const view = mount(<Ticket model={model} draft={createTicketDraft(model)} market="linear-usdt" book={[]} onChange={() => {}} onSubmit={() => {}} />);
+  expect(view.query('[data-ticket-book]')).not.toBeNull();
+  expect(view.query('[data-ticket-book]')?.textContent).toContain('暂无盘口');
+  expect(view.query('[data-ticket]')?.getAttribute('data-book')).toBe('empty');
+  view.unmount();
+});
+
+it('paints the previous cached book instead of no-data until an instrument is chosen', async () => {
+  const seeded = createTicketModel(actionView({ kind: 'perp', capabilities: { instruments: [{ symbol: 'LASTUSDT' }] } }));
+  const first = mount(<Ticket model={seeded} draft={createTicketDraft(seeded)} market="linear-usdt" loadBook={async () => tenLevels()} onChange={() => {}} onSubmit={() => {}} />);
+  await act(async () => { await Promise.resolve(); });
+  first.unmount();
+
+  const empty = createTicketModel(actionView({ capabilities: { instruments: [] } }), undefined, { allowEmptyInstruments: true });
+  const second = mount(<Ticket model={empty} draft={createTicketDraft(empty)} market="linear-usdt" loadBook={() => new Promise(() => {})} onChange={() => {}} onSubmit={() => {}} />);
+  const book = second.query('[data-ticket-book]');
+  expect(book?.textContent).toContain('68,425.0');
+  expect(book?.textContent).toContain('LASTUSDT');
+  expect(book?.textContent).not.toContain('暂无盘口');
+  expect(second.query('[data-ticket]')?.getAttribute('data-book')).toBe('ready');
+  second.unmount();
+});
+
+it('does not render a book panel when the caller offers no book seam at all', () => {
+  const model = createTicketModel(actionView({ kind: 'perp' }));
+  const html = renderToStaticMarkup(<Ticket model={model} draft={createTicketDraft(model)} onChange={() => {}} onSubmit={() => {}} />);
+  expect(html).not.toContain('data-ticket-book');
+});
+
 it('does not refetch when only the loader identity changes', async () => {
   const model = createTicketModel(actionView({ kind: 'perp', capabilities: { instruments: [{ symbol: 'STABLEUSDT' }] } }));
   const draft = createTicketDraft(model);
