@@ -68,6 +68,9 @@ export function normalizeDetailKey(raw: unknown): DetailKey {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) badArgs('key 必须是对象');
   const row = raw as Record<string, unknown>;
   const section = row['section'];
+  if (section === 'depth') {
+    badArgs('depth 已迁移到 market 的 orderbook kind');
+  }
   if (typeof section !== 'string' || !(DETAIL_SECTIONS as readonly string[]).includes(section)) {
     badArgs(`section 只能是 ${DETAIL_SECTIONS.join(' / ')}`);
   }

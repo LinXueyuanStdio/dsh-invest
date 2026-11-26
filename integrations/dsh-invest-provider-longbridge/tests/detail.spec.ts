@@ -367,7 +367,7 @@ describe('longbridge:stock profile', () => {
 
 describe('longbridge detail 切面的凭据透传', () => {
   test('facet 收到的工作区凭据能一路到签名头（不丢 DetailPorts.credentials）', async () => {
-    const facet = longbridgeDetailFacet();
+    const facet = longbridgeDetailProvider();
     const { fetchJson, calls } = fakeFetch({
       '/quote/depth': DEPTH_BODY,
       '/quote/quotes': quotesBody(),

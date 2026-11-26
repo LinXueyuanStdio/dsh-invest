@@ -166,3 +166,13 @@ export function createInfowayDetail(spec: VenueSpec, options: DetailOptions = {}
     },
   };
 }
+
+
+/** 盘口 reader：只给 market orderbook 用，不再挂 detail 切面。 */
+export function createInfowayDepthReader(
+  spec: VenueSpec,
+  options: DetailOptions = {},
+): Pick<DetailFacet, 'accepts' | 'depth'> {
+  const facet = createInfowayDetail(spec, options);
+  return { accepts: facet.accepts, depth: facet.depth! };
+}

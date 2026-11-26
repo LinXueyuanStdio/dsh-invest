@@ -138,10 +138,10 @@ describe('detail.read', () => {
     expect(data['outline']).toHaveLength(2);
   });
 
-  it('depth:返回盘口快照', async () => {
+  it('depth 已退场，action 直接拒绝并指向 market orderbook', async () => {
     const { broker } = setup([testProvider()]);
     const result = await dispatch(broker, { venue: 'test', ticker: '600519', section: 'depth' });
-    expect(result).toMatchObject({ ok: true, result: { data: { last: 1500, bids: [{ price: 1499 }] } } });
+    expect(result).toMatchObject({ ok: false, code: 'bad-args' });
   });
 
   it('参数不合法一律 bad-args', async () => {

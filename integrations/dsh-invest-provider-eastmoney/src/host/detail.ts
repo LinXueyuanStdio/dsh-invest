@@ -833,6 +833,48 @@ async function etfProfile(symbol: EastmoneySymbol, query: DetailQuery, ports: De
   };
 }
 
+/** 东财盘口 reader：只给 market orderbook 用，不再挂 detail 切面。 */
+export interface EastmoneyDepthReader {
+  accepts(ref: { venue: string; ticker: string }): boolean;
+  depth(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<DepthSnapshot>>;
+}
+
+export function eastmoneyDepthReader(): EastmoneyDepthReader {
+  return {
+    accepts: ({ venue, ticker }) => CN_VENUES.has(venue.toLowerCase()) && targetOf(venue, ticker) !== undefined,
+    async depth(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<DepthSnapshot>> {
+      const target = targetOf(query.venue, query.ticker);
+      /*
+       * 只给 ETF 提供盘口。A 股的五档是腾讯 provider 的职责：本 provider 若也认领，
+       * 会变成「同一个 section 两个源」，而东财这一路在部分网络里根本连不上。
+       */
+      if (target === undefined || target.kind !== 'etf') {
+        return { ok: false, code: 'not-covered', message: '东财详情 provider 只给场内 ETF 提供盘口。' };
+      }
+      try {
+        const { status, body } = await ports.fetchJson(quoteUrl(target.symbol), { headers: QUOTE_HEADERS });
+        if (status === 404) return { ok: false, code: 'not-covered', message: '东财没有这只 ETF 的行情。' };
+        if (status === 429) return { ok: false, code: 'rate-limited', message: '东财限速，请稍后重试。', retryable: true };
+        if (status < 200 || status >= 300) {
+          return { ok: false, code: 'upstream-error', message: `东财行情返回 HTTP ${status}。`, retryable: true };
+        }
+        const data = quoteDataOf(body);
+        if (data === undefined) {
+          return { ok: false, code: 'not-covered', message: '东财没有这只 ETF 的行情。' };
+        }
+        return depthOf(data, ports.now());
+      } catch (error) {
+        return {
+          ok: false,
+          code: 'upstream-error',
+          message: error instanceof Error ? error.message : String(error),
+          retryable: true,
+        };
+      }
+    },
+  };
+}
+
 /** 东财个股新闻 + 公司 F10 + 场内 ETF 基金资料/盘口 provider。 */
 export function eastmoneyDetailProvider(): DetailProvider {
   return {
@@ -895,36 +937,6 @@ export function eastmoneyDetailProvider(): DetailProvider {
           data: { items: parsed.feed.items, ...(nextCursor === undefined ? {} : { nextCursor }) },
           asOf: newest,
         };
-      } catch (error) {
-        return {
-          ok: false,
-          code: 'upstream-error',
-          message: error instanceof Error ? error.message : String(error),
-          retryable: true,
-        };
-      }
-    },
-    async depth(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<DepthSnapshot>> {
-      const target = targetOf(query.venue, query.ticker);
-      /*
-       * 只给 ETF 提供盘口。A 股的五档是腾讯 provider 的职责：本 provider 若也认领，
-       * 会变成「同一个 section 两个源」，而东财这一路在部分网络里根本连不上。
-       */
-      if (target === undefined || target.kind !== 'etf') {
-        return { ok: false, code: 'not-covered', message: '东财详情 provider 只给场内 ETF 提供盘口。' };
-      }
-      try {
-        const { status, body } = await ports.fetchJson(quoteUrl(target.symbol), { headers: QUOTE_HEADERS });
-        if (status === 404) return { ok: false, code: 'not-covered', message: '东财没有这只 ETF 的行情。' };
-        if (status === 429) return { ok: false, code: 'rate-limited', message: '东财限速，请稍后重试。', retryable: true };
-        if (status < 200 || status >= 300) {
-          return { ok: false, code: 'upstream-error', message: `东财行情返回 HTTP ${status}。`, retryable: true };
-        }
-        const data = quoteDataOf(body);
-        if (data === undefined) {
-          return { ok: false, code: 'not-covered', message: '东财没有这只 ETF 的行情。' };
-        }
-        return depthOf(data, ports.now());
       } catch (error) {
         return {
           ok: false,

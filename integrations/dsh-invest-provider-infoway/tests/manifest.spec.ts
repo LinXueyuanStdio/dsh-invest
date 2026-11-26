@@ -22,10 +22,10 @@ describe('infoway manifest', () => {
     for (const manifest of infowayManifests()) {
       expect(manifest.facets.catalog).toBeDefined();
       expect(manifest.facets.history).toBeDefined();
-      expect(manifest.facets.detail).toBeDefined();
+      expect(manifest.facets.detail).toBeUndefined();
       expect(manifest.facets.execution).toBeDefined();
       expect(manifest.facets.snapshot).toBeUndefined();
-      expect(manifest.facets.stream).toBeUndefined();
+      expect(manifest.facets.stream?.caps.channels).toEqual(['orderbook']);
       expect(manifest.facets.lake).toBeUndefined();
       expect(manifest.requiresApiKey).toBe(true);
       expect(manifest.plugin).toBe(PLUGIN_NAME);
@@ -141,7 +141,7 @@ describe('infoway manifest', () => {
 
   it('详情面只声明盘口(它真的有),不是四个 section', () => {
     for (const manifest of infowayManifests()) {
-      expect(manifest.facets.detail!.caps.sections).toEqual(['depth']);
+      expect(manifest.facets.stream!.caps.channels).toEqual(['orderbook']);
     }
   });
 });
