@@ -134,8 +134,12 @@ describe('STYLE_TEXT', () => {
   });
 
   test('一级导航:宽档左侧竖排、窄档底部横排,触控目标够大', () => {
-    // 宽档:导航在左、竖排、贴顶。
+    // 宽档:导航在左、竖排、整组垂直居中。
     expect(STYLE_TEXT).toMatch(/\.dsh-invest-nav \{[\s\S]*?flex-direction: column;/);
+    const navBlock = STYLE_TEXT.match(/\.dsh-invest-nav \{([\s\S]*?)\}/)?.[1] ?? '';
+    expect(navBlock).toContain('justify-content: center');
+    // 条目多到撑满整栏时要能退回贴顶，不然首项被推到滚动区外。
+    expect(navBlock).toContain('justify-content: safe center');
     expect(STYLE_TEXT).toMatch(/\.dsh-invest-nav-item \{[\s\S]*?flex-direction: column;/);
     /*
      * 窄档由 `data-layout` 驱动（InvestApp 量自己的宽度），不是容器查询:
@@ -146,6 +150,10 @@ describe('STYLE_TEXT', () => {
     );
     expect(STYLE_TEXT).toMatch(
       /\.dsh-invest-app\[data-layout="bottom"\] \.dsh-invest-nav \{[\s\S]*?flex-direction: row;/,
+    );
+    // 窄档横排从左边排起，不继承竖栏的垂直居中。
+    expect(STYLE_TEXT).toMatch(
+      /\.dsh-invest-app\[data-layout="bottom"\] \.dsh-invest-nav \{[\s\S]*?justify-content: flex-start;/,
     );
     // 底部横排时每个按钮均分宽度（水平居中靠 align-items:center + flex:1）。
     expect(STYLE_TEXT).toMatch(
