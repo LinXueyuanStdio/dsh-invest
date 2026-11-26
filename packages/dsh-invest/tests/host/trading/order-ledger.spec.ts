@@ -139,4 +139,28 @@ describe('transaction.csv 读缓存', () => {
     expect((await ledger.readTransactions()).records.length).toBeGreaterThan(1);
     expect(reads).toBe(1);
   });
+
+
+  it('条件单的触发价/类型能写进 CSV 并读回来', async () => {
+    const ledger = createOrderLedger({ store: createFileStore({ root }), path: 'transaction.csv', executorSessionId: 'r1', accountId: 'a1' });
+    await ledger.apply({
+      type: 'intent',
+      intent: {
+        clientOrderId: 'c-stop', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+        side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000, stopPrice: 61000, stopKind: 'stop',
+      },
+    }, 1000);
+    await ledger.apply({
+      type: 'order-accepted',
+      order: {
+        resting: true, clientOrderId: 'c-stop', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy',
+        type: 'market', entryType: 'stop-market', qty: 0.01, price: 61000, triggerPrice: 61000, filledQty: 0, createdAt: 1000,
+      },
+    }, 1100);
+    const read = await ledger.readTransactions();
+    const intent = read.records.find((record) => record['type'] === 'intent')?.['intent'] as Record<string, unknown>;
+    expect(intent).toMatchObject({ type: 'market', stopPrice: 61000, stopKind: 'stop' });
+    const accepted = read.records.find((record) => record['type'] === 'order-accepted')?.['order'] as Record<string, unknown>;
+    expect(accepted).toMatchObject({ type: 'market', entryType: 'stop-market', triggerPrice: 61000 });
+  });
 });

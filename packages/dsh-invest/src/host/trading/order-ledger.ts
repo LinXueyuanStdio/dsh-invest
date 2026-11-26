@@ -14,6 +14,7 @@
  * @module dsh-invest/host/trading/order-ledger
  */
 
+import { orderEntryTypeOf, type OrderIntent } from '../../shared/trading/index.ts';
 import type { FileStore } from './file-store.ts';
 import { csvDate, csvClock, csvNumber, csvTime, encodeCsv, parseCsv, parseCsvTime, type CsvRow } from './csv.ts';
 
@@ -22,6 +23,7 @@ export const TRANSACTION_HEADERS = [
   '日期', '委托时间', '品种', '标的', '交易类型', '下单类型', '成交数量', '成交价', '成交额',
   '委托数量', '委托价格', '平仓盈亏', '手续费', '退出原因', '状态', '最后更新时间', '委托编号',
   '账户编号', '交易所订单号', '只减仓', '退出计划', '成交时间',
+  '条件类型', '触发价', '生效时间', '只做Maker', '追踪比例', '追踪激活价',
 ] as const;
 
 /** 订单行的内部形状(数量和成交额带方向)。 */
@@ -46,6 +48,12 @@ interface OrderRow {
   accountId?: string;
   venueOrderId?: string;
   reduceOnly?: boolean;
+  entryType?: string;
+  triggerPrice?: number;
+  timeInForce?: string;
+  postOnly?: boolean;
+  trailingPercent?: number;
+  trailingActivation?: number;
 }
 
 /** 订单状态的人话。 */
@@ -263,6 +271,12 @@ export function createOrderLedger(options: {
     const reduceIndex = index('只减仓');
     const planIndex = index('退出计划');
     const filledAtIndex = index('成交时间');
+    const entryIndex = index('条件类型');
+    const triggerIndex = index('触发价');
+    const tifIndex = index('生效时间');
+    const postOnlyIndex = index('只做Maker');
+    const trailingIndex = index('追踪比例');
+    const trailingActivationIndex = index('追踪激活价');
     const values: OrderRow[] = [];
     for (const row of table.slice(1)) {
       const clientOrderId = row[idIndex]?.trim() ?? '';
@@ -304,6 +318,12 @@ export function createOrderLedger(options: {
         ...(textOf(row[accountIndex]) === undefined ? {} : { accountId: textOf(row[accountIndex]) }),
         ...(textOf(row[venueIndex]) === undefined ? {} : { venueOrderId: textOf(row[venueIndex]) }),
         ...(reduceText === '是' || reduceText === 'true' || reduceText === '1' ? { reduceOnly: true } : {}),
+        ...(textOf(row[entryIndex]) === undefined ? {} : { entryType: textOf(row[entryIndex]) }),
+        ...(numberOf(row[triggerIndex]) === undefined ? {} : { triggerPrice: numberOf(row[triggerIndex]) }),
+        ...(textOf(row[tifIndex]) === undefined ? {} : { timeInForce: textOf(row[tifIndex]) }),
+        ...(postOnlyIndex < 0 ? {} : (row[postOnlyIndex] ?? '').trim() === '是' || (row[postOnlyIndex] ?? '').trim() === 'true' ? { postOnly: true } : {}),
+        ...(numberOf(row[trailingIndex]) === undefined ? {} : { trailingPercent: numberOf(row[trailingIndex]) }),
+        ...(numberOf(row[trailingActivationIndex]) === undefined ? {} : { trailingActivation: numberOf(row[trailingActivationIndex]) }),
       });
     }
     recomputeRealized(values);
@@ -338,6 +358,12 @@ export function createOrderLedger(options: {
         row.reduceOnly === true ? '是' : '否',
         row.exitPlan ?? '',
         row.filledAt === undefined ? '-' : csvTime(row.filledAt),
+        row.entryType ?? '',
+        row.triggerPrice === undefined ? '-' : csvNumber(row.triggerPrice),
+        row.timeInForce ?? '',
+        row.postOnly === true ? '是' : '否',
+        row.trailingPercent === undefined ? '-' : csvNumber(row.trailingPercent),
+        row.trailingActivation === undefined ? '-' : csvNumber(row.trailingActivation),
       ]);
     return encodeCsv([TRANSACTION_HEADERS, ...body]);
   }
@@ -391,6 +417,13 @@ export function createOrderLedger(options: {
             row.exitPlan = textOf(intent['exitPlan']);
             row.reduceOnly = intent['reduceOnly'] === true;
             row.accountId = textOf(intent['accountId']) ?? row.accountId;
+            row.entryType = orderEntryTypeOf(intent as unknown as OrderIntent);
+            row.triggerPrice = finiteOf(intent['stopPrice']);
+            row.timeInForce = textOf(intent['timeInForce']);
+            row.postOnly = intent['postOnly'] === true;
+            const trailing = objectOf(intent['trailingStop']);
+            row.trailingPercent = finiteOf(trailing?.['percent']);
+            row.trailingActivation = finiteOf(trailing?.['activationPrice']);
             row.status = STATUS.pending;
           }
         } else if (type === 'fill') {
@@ -469,6 +502,11 @@ export function createOrderLedger(options: {
           const rowAccountId = row.accountId ?? accountId;
           const filledAt = row.filledAt ?? row.updatedAt;
           const price = row.type === 'market' ? row.filledQty === 0 ? undefined : Math.abs(row.filledNotional / row.filledQty) : row.limitPrice;
+          const entryType = row.entryType ?? (row.trailingPercent === undefined
+            ? (row.triggerPrice === undefined ? (row.type === 'market' ? 'market' : 'limit') : (row.type === 'market' ? 'stop-market' : 'stop-limit'))
+            : 'trailing-stop');
+          const conditional = entryType !== 'limit' && entryType !== 'market';
+          const takeProfit = entryType.startsWith('take-profit');
           const intent = {
             clientOrderId: row.clientOrderId,
             executorSessionId,
@@ -479,6 +517,11 @@ export function createOrderLedger(options: {
             qty: Math.abs(row.qty),
             ...(row.reduceOnly === true ? { reduceOnly: true } : {}),
             ...(row.type === 'market' ? { referencePrice: price ?? 0 } : { limitPrice: price ?? 0 }),
+            ...(row.triggerPrice === undefined ? {} : { stopPrice: row.triggerPrice }),
+            ...(conditional ? { stopKind: takeProfit ? 'take-profit' as const : 'stop' as const } : {}),
+            ...(row.timeInForce === undefined ? {} : { timeInForce: row.timeInForce as 'GTC' | 'IOC' | 'FOK' }),
+            ...(row.postOnly === true ? { postOnly: true } : {}),
+            ...(row.trailingPercent === undefined ? {} : { trailingStop: { percent: row.trailingPercent, ...(row.trailingActivation === undefined ? {} : { activationPrice: row.trailingActivation }) } }),
             basis,
             ...(exitPlan === undefined ? {} : { exitPlan }),
             status: statusCode(row.status),
@@ -505,7 +548,8 @@ export function createOrderLedger(options: {
               },
             });
           }
-          if (row.type === 'limit' && (row.status === STATUS.pending || row.status === STATUS.partial)) {
+          if ((row.status === STATUS.pending || row.status === STATUS.partial)
+            && (row.type === 'limit' || row.entryType !== undefined)) {
             seq += 1;
             records.push({
               type: 'order-accepted', seq, at: row.updatedAt, executorSessionId,
@@ -517,9 +561,14 @@ export function createOrderLedger(options: {
                 ...(row.venueOrderId === undefined ? {} : { venueOrderId: row.venueOrderId }),
                 ...(row.instrumentId === '' ? {} : { instrumentId: row.instrumentId }),
                 side: row.side,
-                type: 'limit',
+                type: row.type,
+                entryType,
                 qty: Math.abs(row.qty),
-                price: row.limitPrice ?? (row.filledQty === 0 ? 0 : Math.abs(row.filledNotional / row.filledQty)),
+                price: row.limitPrice ?? row.triggerPrice ?? (row.filledQty === 0 ? 0 : Math.abs(row.filledNotional / row.filledQty)),
+                ...(row.triggerPrice === undefined ? {} : { triggerPrice: row.triggerPrice }),
+                ...(row.timeInForce === undefined ? {} : { timeInForce: row.timeInForce as 'GTC' | 'IOC' | 'FOK' }),
+                ...(row.postOnly === true ? { postOnly: true } : {}),
+                ...(row.trailingPercent === undefined ? {} : { trailingStop: { percent: row.trailingPercent, ...(row.trailingActivation === undefined ? {} : { activationPrice: row.trailingActivation }) } }),
                 filledQty: Math.abs(row.filledQty),
                 filledNotional: Math.abs(row.filledNotional),
                 ...(row.fee === undefined ? {} : { feeNotional: row.fee }),
