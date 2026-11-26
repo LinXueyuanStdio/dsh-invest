@@ -16,10 +16,10 @@ mock），所以这些故事**不需要公网、不需要 API Key**。
 
 ```bash
 # mock 路径（默认）
-DSH_E2E_PATH=e2e/ccxt pnpm run e2e:run
+DSH_E2E_PATH=e2e/providers/ccxt pnpm run e2e:run
 
 # 真实 ccxt：不注入 mock，需要公网能到 gate
-DSH_E2E_REAL_CCXT=1 DSH_E2E_PATH=e2e/ccxt/04-real-ccxt.spec.ts pnpm run e2e:run
+DSH_E2E_REAL_CCXT=1 DSH_E2E_PATH=e2e/providers/ccxt/04-real-ccxt.spec.ts pnpm run e2e:run
 ```
 
 ## 已知

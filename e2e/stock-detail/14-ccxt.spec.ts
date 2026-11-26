@@ -6,7 +6,7 @@
  * `ccxt.gate` 的 `watchOrderBook`（mock），不碰公网、不需要 Key。
  *
  * 标的不走导入:直接 PATCH 当前图表的 symbol(与 stock-detail 的其它故事同一套
- * seed),因为 e2e/ccxt 的导入夹具用旧 origin 形状,不属于本故事要验证的东西。
+ * seed),因为 e2e/providers/ccxt 的导入夹具用旧 origin 形状,不属于本故事要验证的东西。
  *
  * 断言不绑真实价格：mock 的 BTC 基准价是 60000，五档按 0.1% 阶梯生成；
  * 这里只钉「盘口来自 gate、档位出现」，以及换 tab 后的内容。

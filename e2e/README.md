@@ -4,6 +4,9 @@
 Playwright 在**真页面**上点出来的轨迹；组件行为与产物接线由 `packages/*/tests`、
 `verify` 负责，这里不重复。
 
+`providers/` 下还嵌着 `ccxt/` 与 `longbridge/` 两个子套件：它们在 CI 里仍是独立
+套件（各自一个 job），靠 Playwright project 收窄，见下面的「顺序」。
+
 ## 套件
 
 | 套件（CI id） | 目录 | 回答什么 | 需要 |
@@ -16,30 +19,34 @@ Playwright 在**真页面**上点出来的轨迹；组件行为与产物接线�
 | `trading` | [`trading/`](./trading/) | 交易页、策略/Executor Session、下单与审批 | 公网；agent 那条用脚本化模型 |
 | `detail` | [`stock-detail/`](./stock-detail/) | 标的详情的资讯/简况/盘口与状态 | 默认 `page.route` 注入；真实源 opt-in |
 | `stream` | [`stream/`](./stream/) | 合并推送：宿主只挂一条上游连接 | 公网；起本地 CONNECT 代理 |
-| `ccxt` | [`ccxt/`](./ccxt/) | CCXT 长尾所：图表、Key、下单、自选 | 默认 mock；真实公网 opt-in |
+| `ccxt` | [`providers/ccxt/`](./providers/ccxt/) | CCXT 长尾所：图表、Key、下单、自选 | 默认 mock；真实公网 opt-in |
 | `downloads` | [`downloads/`](./downloads/) | 执行器的数据下载全形状：1 年 / 全史 / 6 个月 / 多周期 / 多标的 | binance 公网 + ccxt mock；全矩阵用 `DSH_E2E_DOWNLOAD_MARKETS` 扩 |
 | `home` | [`home/`](./home/) | 首页:发现页卡片网格/详情栈/自定义布局/搜索,以及 OAuth 登录 | 公网(东财/腾讯/新浪;Viben 走 mock) |
 | `onboarding` | [`onboarding/`](./onboarding/) | 首次引导:首开弹窗、问卷、跳过与重开 | 无（只用本地引导状态） |
-| `providers` | [`providers/`](./providers/) | 每个 provider 一条「搜到 → 点中 → 画出 K 线」 | 公网；部分套件要凭据 |
+| `providers` | [`providers/`](./providers/) | 每个 provider 一条「搜到 → 点中 → 画出 K 线」（含两个子套件） | 公网；部分套件要凭据 |
 | `fmp` | [`fmp/`](./fmp/) | FMP 美股 EOD 与自选 | `FMP_API_KEY` |
-| `longbridge` | [`longbridge/`](./longbridge/) | 长桥行情与账户 | 长桥 token |
+| `longbridge` | [`providers/longbridge/`](./providers/longbridge/) | 长桥行情与账户 | 长桥 token |
 
 CI 的套件清单只有一份，在 [`.github/workflows/e2e.yml`](../.github/workflows/e2e.yml)
 的 `SUITES` 里；上表是索引，**两边不一致时以 CI 为准**。`plan` job 会拿磁盘上的
 目录和 `SUITES` 对账，漏登记会让它直接 `exit 1`。
 
-`autotrading/` 只有一份设计笔记，没有 spec，不是套件、也不进 CI。
+自动交易的设计笔记不在 e2e 里：它在 [`docs/trading/README.md`](../docs/trading/README.md)。
 
 ## 规则
 
 - **新增套件**：建 `e2e/<kebab-name>/`，写 `NN-*.spec.ts` + `helpers.ts` + `README.md`，
   并把目录登记进 CI 的 `SUITES`。缺任何一步都会让 CI 红或者让它静默不跑。
+  套件**嵌在别的套件目录下**时（如 `providers/ccxt/`），额外做两步：在
+  [`playwright.config.ts`](../playwright.config.ts) 给它一个 project，并让 CI 那条
+  套件用 `DSH_E2E_PROJECTS` 只跑这个 project —— 否则外层套件的路径会把子套件一起带上。
 - **命名**：`NN-kebab-slug.spec.ts`；编号只要求**唯一**，不要求连续（历史缺号不用补）。
   测试标题用 `test.describe('US-<N> <中文标题>')`，读故事时应能直接看到用户做了什么。
 - **串行**：`workers: 1`，所有故事共用同一份 profile 与工作区。每条故事自己建数据
   （`unique()` 后缀），不要依赖执行顺序。
 - **顺序**：`ccxt` 是独立的 Playwright project 且**最后**跑——它会留下交易所连接、账户
-  与策略；其它套件都在 `main` project 里。
+  与策略；`longbridge` 也是独立 project，排在它前面。其它套件都在 `main` project 里，
+  所以 `providers` 套件在 CI 里用 `--project main` 排除两个子套件。
 - **共享入口轨迹**：套件内的动作放 `helpers.ts`，跨套件直接 import（如 `charts` →
   `trading` 的 `openChart`，`stock-detail` / `providers` 都复用
   `charts`）。改这些函数的签名要全仓搜一遍调用方。

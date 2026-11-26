@@ -35,7 +35,9 @@
 DSH_E2E_PATH=e2e/providers pnpm run e2e:run
 ```
 
-CI 里它是矩阵的一个套件(`gh workflow run E2E -f suites=providers`)。
+CI 里它是矩阵的一个套件(`gh workflow run E2E -f suites=providers`)。目录下还嵌着两个子套件
+`ccxt/` 与 `longbridge/`，它们各自是一个 CI 套件，用 `--project` 收窄；直接跑
+`e2e/providers` 会把三个套件一起带上。
 
 ## 已知的「在这里跳过」
 

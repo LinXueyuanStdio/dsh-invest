@@ -5,7 +5,7 @@
 - 落点：`integrations/dsh-invest-provider-binance`
 - 关联：
   - [`2026-10-26-market-data-lake-design.md`](./2026-10-26-market-data-lake-design.md)
-  - [`e2e/autotrading/README.md`](../../../e2e/autotrading/README.md)（市场抽象、回放模拟、湖管理、自动化任务监听日志）
+  - [`docs/trading/README.md`](../../../docs/trading/README.md)（市场抽象、回放模拟、湖管理、自动化任务监听日志）
   - [`docs/architecture/11-layering.md`](../../architecture/11-layering.md)、[`docs/architecture/14-backtest.md`](../../architecture/14-backtest.md)
   - `U-18`（`paper` / `live` 由谁实现）、`BU-3`（backtest 与 sandbox 共用撮合）
 
@@ -975,7 +975,7 @@ core 提供 `ReplayRunProjection`（见 §7.4）；provider 在 `*.create`/`*.or
 | Binance 湖驱动只覆盖 usdm | [`integrations/.../binance-usdm.ts:81-85`](../../../integrations/dsh-invest-provider-binance/src/host/binance-usdm.ts) |
 | provider 当前注册的四个面 | [`integrations/.../src/index.ts:113-126`](../../../integrations/dsh-invest-provider-binance/src/index.ts) |
 | `Bar.eventTime` 是起始时刻 | [`packages/dsh-invest/src/shared/market/series.ts`](../../../packages/dsh-invest/src/shared/market/series.ts) |
-| 回放引擎管理湖/写日志、自动化任务监听 | [`e2e/autotrading/README.md`](../../../e2e/autotrading/README.md) |
+| 回放引擎管理湖/写日志、自动化任务监听 | [`docs/trading/README.md`](../../../docs/trading/README.md) |
 
 ## 15 · 一句话验收
 

@@ -9,7 +9,7 @@
  * 需要 OpenAPI 凭据（`LONGBRIDGE_OAUTH_TOKEN` + `LONGBRIDGE_CLIENT_ID`，或 Legacy
  * 三项），由 `scripts/e2e.mjs` 从启动环境传给宿主；不写进 profile/设置文件。
  *
- * @module e2e/longbridge/01-quote-chart
+ * @module e2e/providers/longbridge/01-quote-chart
  */
 
 import { join } from 'node:path';
@@ -21,7 +21,7 @@ import {
   openChartTabs,
   openMenu,
   isBarsUrl,
-} from '../charts/helpers.ts';
+} from '../../charts/helpers.ts';
 
 interface Story {
   readonly fixture: string;
@@ -70,7 +70,7 @@ async function importAndDraw(page: Page, testInfo: TestInfo, story: Story): Prom
   const importDialog = page.locator('.dsh-invest-charts-import');
   await expect(importDialog).toBeVisible();
   await importDialog.locator('.dsh-invest-charts-import-input').setInputFiles(
-    join(process.cwd(), 'e2e', 'longbridge', 'fixtures', story.fixture),
+    join(process.cwd(), 'e2e', 'providers', 'longbridge', 'fixtures', story.fixture),
   );
   await expect(importDialog).toContainText(story.name, { timeout: 15_000 });
 

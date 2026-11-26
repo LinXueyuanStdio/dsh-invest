@@ -78,7 +78,9 @@ jobs:
               { id: "detail", path: "e2e/stock-detail", needs: [] },
               // 合并推送：起一个只数 CONNECT 的本地代理，证明宿主只挂一条上游连接。
               { id: "stream", path: "e2e/stream", needs: [] },
-              { id: "ccxt", path: "e2e/ccxt", needs: [] },
+              // ccxt 与 longbridge 套件挂在 e2e/providers/ 下；providers 的目录会递归
+              // 收进它们，所以三个套件各自用 --project 收窄，互不重复跑。
+              { id: "ccxt", path: "e2e/providers/ccxt", needs: [], env: { DSH_E2E_PROJECTS: "ccxt" } },
               // 下载链路的全形状：代表执行器的 1 年 / 全史 / 6 个月 / 多周期 / 多标的。
               // 默认矩阵只用 binance 公网 + ccxt mock 两个市场；DSH_E2E_DOWNLOAD_MARKETS 可扩。
               { id: "downloads", path: "e2e/downloads", needs: [] },
@@ -86,9 +88,9 @@ jobs:
               { id: "home", path: "e2e/home", needs: [] },
               { id: "onboarding", path: "e2e/onboarding", needs: [] },
               // 每个 provider 一条「搜到 → 点中 → 画出 K 线」的故事,见 e2e/providers。
-              { id: "providers", path: "e2e/providers", needs: [] },
+              { id: "providers", path: "e2e/providers", needs: [], env: { DSH_E2E_PROJECTS: "main" } },
               { id: "fmp", path: "e2e/fmp", needs: ["FMP_API_KEY"] },
-              { id: "longbridge", path: "e2e/longbridge", needs: ["LONGBRIDGE_OAUTH_TOKEN", "LONGBRIDGE_ACCESS_TOKEN"] },
+              { id: "longbridge", path: "e2e/providers/longbridge", needs: ["LONGBRIDGE_OAUTH_TOKEN", "LONGBRIDGE_ACCESS_TOKEN"], env: { DSH_E2E_PROJECTS: "longbridge" } },
             ];
             // push / PR 的默认集：只跑一个套件，保持改动前的耗时。
             const DEFAULT_IDS = ["watchlist"];
@@ -143,6 +145,7 @@ jobs:
                 id: suite.id,
                 path: suite.path,
                 scripted: (suite.env ?? {}).DSH_E2E_SCRIPTED_MODEL ?? "",
+                projects: (suite.env ?? {}).DSH_E2E_PROJECTS ?? "",
               });
             }
 
@@ -231,6 +234,8 @@ jobs:
           # 只跑这一个文件夹；逗号列表也支持，但矩阵里一个 job 只放一个套件。
           DSH_E2E_PATH: ${{ matrix.path }}
           DSH_E2E_SCRIPTED_MODEL: ${{ matrix.scripted }}
+          # 目录里还嵌着别的套件时（providers/{ccxt,longbridge}）用它收窄到本项目。
+          DSH_E2E_PROJECTS: ${{ matrix.projects }}
           # 失败时**别删现场**：下面那步要靠临时 DSH_HOME 里的宿主日志判断
           # 「标的目录为什么是空的」，猜是没有用的。
           DSH_E2E_KEEP: '1'

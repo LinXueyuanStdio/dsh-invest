@@ -15,14 +15,14 @@
 
 ```bash
 LONGBRIDGE_OAUTH_TOKEN=... LONGBRIDGE_CLIENT_ID=... \
-DSH_E2E_PATH=e2e/longbridge/01-quote-chart.spec.ts pnpm run e2e:run
+DSH_E2E_PATH=e2e/providers/longbridge/01-quote-chart.spec.ts pnpm run e2e:run
 ```
 
 账户/交易(必须用**勾了账户/交易 scope** 的 OpenAPI 凭据):
 
 ```bash
 LONGBRIDGE_OAUTH_TOKEN=... LONGBRIDGE_CLIENT_ID=... LONGBRIDGE_E2E_ACCOUNT=1 \
-DSH_E2E_PATH=e2e/longbridge/02-account.spec.ts pnpm run e2e:run
+DSH_E2E_PATH=e2e/providers/longbridge/02-account.spec.ts pnpm run e2e:run
 ```
 
 ## 已知

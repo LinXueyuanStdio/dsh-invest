@@ -12,7 +12,7 @@ import { expect, test } from '@playwright/test';
 import {
   attachStrategy, closeSettings, createExecutorSession, createStrategy, enterTrading,
   openExchangeTab, openManualOrder, openTradingAccounts, selectRun, startExecutorSession,
-} from '../trading/helpers.ts';
+} from '../../trading/helpers.ts';
 
 test.describe('CCXT 账户下单', () => {
   test('gate 账户在 Executor Session 里提交一笔限价单', async ({ page }, testInfo) => {

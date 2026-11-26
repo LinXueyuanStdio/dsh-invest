@@ -68,7 +68,7 @@ ccxt、拼请求与凭据环境变量(`COINBASE_API_KEY` 这类名字**不**带�
   与 adapter 的 `executorIds` 用同一个拼法,账户卡指得到执行器。
 - **长尾是尽力而为**:curated 六个有请求/解析测试,其余只保证「能注册、取数失败时
   给可读错误」。需要 API Key 的交易所会报凭据缺失,这是预期结果。
-- **E2E(真实 DSH 页面点击+截图)**:`e2e/ccxt/` 的 mock 故事覆盖 ccxt 图表、
+- **E2E(真实 DSH 页面点击+截图)**:`e2e/providers/ccxt/` 的 mock 故事覆盖 ccxt 图表、
   交易所 Key 探针/卡片、账户与下单;`scripts/network-smoke.mjs` 对全部
   OHLCV-capable 交易所跑真实公网可达性报告。
 - **功能缺口是下一阶段的目标**:交易执行器、交易所 Key 适配器、行情湖驱动、全量
