@@ -14,7 +14,7 @@
 - 不在渲染里按宽度分支、不 remount 控件；桌面与手机是同一份 DOM。
 - 所有可读标签必填（`label`、`previousMonthLabel`、`nextMonthLabel`、`previousLabel`、`nextLabel`、`pageLabel`）；不要把英文/中文文案写进组件。
 - `Tabs` 的面板由 `items[].content` 提供；只画 tablist 的调用方应把面板作为 content 交出，不要另起一份 roving tabindex。
-- 样式注入幂等：每个 Document 一个 `<style>`；`ensureUiPrimitivesStyles` 的 disposer 只移除自己建的那个标签。
+- 样式注入幂等：每个 Document **每个 CSS 版本**一个 `<style>`（`UI_PRIMITIVES_STYLE_ID` 带内容版本号）；各消费包独立打包，旧副本先注入不能挡住新组件。`ensureUiPrimitivesStyles` 的 disposer 只移除自己建的那个标签。
 
 ## 迁移状态
 

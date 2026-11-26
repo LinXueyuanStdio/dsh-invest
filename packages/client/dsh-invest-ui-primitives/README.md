@@ -10,6 +10,8 @@ dsh-invest 插件族共用的**高阶 UI 组件**。只放跨插件、标准化�
 | `SwipePager` | 自研手势层 | 整页滑动：轴锁、边缘阻尼、触控板横滑、按当前页高度裁切、跨多页直接落位；首页/行情在用 |
 | `DatePicker` | Ark UI DatePicker | 单日选择；日历弹层 portal 到 body |
 | `TimeField` | 原生 `<input type="time">` | 时刻输入；移动端直接给系统滚轮 |
+| `OrderBook` | 自研盘口阶梯 | 表头 + 档位 + 买一/卖一/价差 + 累计深度条；股票/加密由调用方给格式与列 |
+| `TradeTape` | 自研逐笔表 | 表头 + 最新在上的逐笔行；按笔入场动画，行复用 |
 
 ## 为什么是 Ark UI
 
@@ -44,14 +46,14 @@ import { DatePicker, TabList, Tabs, TimeField, ViewPager } from 'dsh-invest-ui-p
 
 ## 样式
 
-组件首次渲染时通过 `useInsertionEffect` 注入 `UI_PRIMITIVES_CSS`（style id `dsh-invest-ui-primitives-styles`）。也可以手动：
+组件首次渲染时通过 `useInsertionEffect` 注入 `UI_PRIMITIVES_CSS`。style id 带内容版本号（`UI_PRIMITIVES_STYLE_ID`）：各消费包独立打包时，旧版先注入的标签不会挡住新组件。也可以手动：
 
 ```ts
 import { ensureUiPrimitivesStyles } from 'dsh-invest-ui-primitives';
 const dispose = ensureUiPrimitivesStyles();
 ```
 
-类名统一 `.dsh-invest-ui-*`；主题只读宿主令牌并带 fallback。
+类名统一 `.dsh-invest-ui-*`；主题只读宿主令牌并带 fallback。`OrderBook`/`TradeTape` 的行以 `price`/成交 id 为 key：未变的行不重渲染，只有变化的数量闪一下、新行播一次入场动画；`prefers-reduced-motion` 下全关。
 
 ## 验证
 

@@ -684,6 +684,11 @@ const Fragment = Symbol('Fragment');
  * @returns {Function} 同一个函数。
  */
 const forwardRef = render => render;
+/*
+ * 产物里 `memo(...)` 在**模块求值**时就执行;这里不装渲染器,所以只让它返回原组件。
+ * 其余 hook 给最小 no-op:本脚本只证明「产物能加载、席位/路由接对」,渲染归 vitest。
+ */
+const memo = render => render;
 class Component {
   constructor(props) {
     this.props = props ?? {};
@@ -702,7 +707,16 @@ const platformModules = {
     Component,
     createContext,
     forwardRef,
-    default: { createElement, Fragment, Component, forwardRef, createContext },
+    memo,
+    useMemo: factory => factory(),
+    useCallback: callback => callback,
+    useRef: value => ({ current: value }),
+    useState: value => [typeof value === 'function' ? value() : value, () => { /* 不渲染 */ }],
+    useEffect: () => { /* 不渲染 */ },
+    useLayoutEffect: () => { /* 不渲染 */ },
+    useInsertionEffect: () => { /* 不渲染 */ },
+    useSyncExternalStore: (_subscribe, get) => get(),
+    default: { createElement, Fragment, Component, forwardRef, createContext, memo },
   },
   'react/jsx-runtime': { jsx, jsxs: jsx, Fragment, default: { jsx, jsxs: jsx } },
   'react-dom': {},

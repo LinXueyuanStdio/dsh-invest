@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { UI_PRIMITIVES_CSS, ensureUiPrimitivesStyles } from '../src/styles.ts';
+import { UI_PRIMITIVES_CSS, UI_PRIMITIVES_STYLE_ID, ensureUiPrimitivesStyles } from '../src/styles.ts';
 
 describe('UI primitives stylesheet', () => {
   it('ships named container queries and no width media queries', () => {
@@ -28,22 +28,34 @@ describe('UI primitives stylesheet', () => {
     const selectors = [...UI_PRIMITIVES_CSS.matchAll(/^\s*([^{@\n][^{\n]*)\{/gm)]
       .flatMap((match) => (match[1] ?? '').split(','))
       .map((selector) => selector.trim())
-      .filter((selector) => selector !== '');
+      // keyframe 的 from/to/百分比不是选择器。
+      .filter((selector) => selector !== '' && selector !== 'from' && selector !== 'to' && !/^\d+(?:\.\d+)?%$/.test(selector));
     expect(selectors.length).toBeGreaterThan(20);
     for (const selector of selectors) {
       expect(selector.startsWith('.dsh-invest-ui-'), `selector: ${selector}`).toBe(true);
     }
   });
 
-  it('injects once and removes only its own tag', () => {
+  it('injects once per CSS version and removes only its own tag', () => {
     const dispose = ensureUiPrimitivesStyles(document);
-    const first = document.getElementById('dsh-invest-ui-primitives-styles');
+    const first = document.getElementById(UI_PRIMITIVES_STYLE_ID);
     expect(first).not.toBeNull();
     const secondDispose = ensureUiPrimitivesStyles(document);
-    expect(document.querySelectorAll('#dsh-invest-ui-primitives-styles')).toHaveLength(1);
+    expect(document.querySelectorAll(`#${UI_PRIMITIVES_STYLE_ID}`)).toHaveLength(1);
     secondDispose();
-    expect(document.getElementById('dsh-invest-ui-primitives-styles')).toBe(first);
+    expect(document.getElementById(UI_PRIMITIVES_STYLE_ID)).toBe(first);
     dispose();
-    expect(document.getElementById('dsh-invest-ui-primitives-styles')).toBeNull();
+    expect(document.getElementById(UI_PRIMITIVES_STYLE_ID)).toBeNull();
+  });
+
+  it('gives a different version a different tag so an older consumer cannot hide it', () => {
+    const other = document.createElement('style');
+    other.id = 'dsh-invest-ui-primitives-styles-old';
+    document.head.appendChild(other);
+    const dispose = ensureUiPrimitivesStyles(document);
+    expect(document.getElementById('dsh-invest-ui-primitives-styles-old')).toBe(other);
+    expect(document.getElementById(UI_PRIMITIVES_STYLE_ID)).not.toBeNull();
+    dispose();
+    other.remove();
   });
 });
