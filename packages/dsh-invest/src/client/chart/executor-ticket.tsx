@@ -221,10 +221,26 @@ export function ChartExecutorTicket({ text, api, locale, symbol, onActive, onErr
     }
     : undefined;
   const pending = view !== undefined && ui !== undefined ? pendingApprovalOf(view, ui) : [];
-  const dock = view !== undefined && ui !== undefined && seed !== undefined
+  const surfaceView = view === undefined
+    ? undefined
+    : {
+      ...view,
+      actions: view.actions.map((action) => action.target.kind === 'executor' && action.name === 'order.place'
+        ? {
+          ...action,
+          capabilities: {
+            ...action.capabilities,
+            ...(match?.executor.orderEntryTypes === undefined ? {} : { orderTypes: match.executor.orderEntryTypes }),
+            ...(match?.executor.timeInForces === undefined ? {} : { timeInForces: match.executor.timeInForces }),
+            ...(match?.executor.postOnly === undefined ? {} : { postOnly: match.executor.postOnly }),
+          },
+        }
+        : action),
+    };
+  const dock = surfaceView !== undefined && ui !== undefined && seed !== undefined
     ? buildDockViews({
       t,
-      view,
+      view: surfaceView,
       ui,
       onSubmitTicket: submit,
       ticketSeed: seed,
