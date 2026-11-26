@@ -96,6 +96,7 @@ export const DICT_ZH = {
   'chart.alt.source': '{source}（{ticker}）',
   'chart.status.loading': '加载中',
   'chart.status.liveDown': '实时不可用',
+  'chart.status.liveBack': '已恢复实时',
   'chart.status.ready': '就绪',
   'chart.status.unavailable': '数据源不可用',
   'chart.status.unresolved': '无法解析标的',
