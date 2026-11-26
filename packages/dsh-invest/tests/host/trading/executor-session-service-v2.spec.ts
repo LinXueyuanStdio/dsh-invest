@@ -161,9 +161,18 @@ test('create, start, link, unlink, stop produce one guard-valid log with stopped
     'link/agent-opened',
     'link/agent-opened',
     'link/agent-closed',
+    // stop 先把仍然开着的 agent-2 关掉，再写终态。
+    'link/agent-closed',
     'session/stopped',
   ]);
-  expect(events.at(-1)?.data).toEqual({ reason: 'user', by: 'host' });
+  // link 的 opened/closed 都由 host 写；stop 的关闭理由是 stopped 而不是 user。
+  expect(events[2]?.data).toEqual({ agentSessionId: 'agent-1', by: 'host' });
+  expect(events[4]?.data).toEqual({ agentSessionId: 'agent-1', reason: 'user' });
+  expect(events.slice(-2).map((event) => event.data)).toEqual([
+    { agentSessionId: 'agent-2', reason: 'stopped' },
+    { reason: 'user', by: 'host' },
+  ]);
+  expect(events.at(-1)?.type).toBe('session/stopped');
 
   // 终态之后：listAgents 空，link/unlink/第二次 stop 全 false。
   expect(await service.listAgents('exs_life')).toEqual([]);
@@ -245,8 +254,102 @@ test('stop waits for an in-flight link before writing the terminal event', async
     'session/created',
     'session/started',
     'link/agent-opened',
+    // stop 等在途 link 结算后，同批关掉它再写终态。
+    'link/agent-closed',
     'session/stopped',
   ]);
+  expect(events.at(-2)?.data).toEqual({ agentSessionId: 'agent-1', reason: 'stopped' });
+  expect(events.at(-1)?.type).toBe('session/stopped');
+});
+
+test('concurrent appends are serialized into one contiguous seq block', async () => {
+  const { persistence, service } = await setup();
+  const handle = await service.create(header('exs_parallel'));
+  await service.append(handle, pending('session/created', { by: 'host' }));
+  await service.append(handle, pending('session/started', { by: 'host' }));
+
+  // 两个在途 append：seq 在串行链内盖，所以不撞号、也不抛 sequence。
+  await Promise.all([
+    service.append(handle, pending('title/title', { title: 'first' })),
+    service.append(handle, pending('title/title', { title: 'second' })),
+  ]);
+
+  const events = await persistence.read('exs_parallel');
+  expectValidLog(events);
+  expect(events.map((event) => event.type)).toEqual([
+    'session/created',
+    'session/started',
+    'title/title',
+    'title/title',
+  ]);
+  expect(events.slice(2).map((event) => (event.data as { readonly title: string }).title))
+    .toEqual(['first', 'second']);
+  expect(handle.lastSeq).toBe(4);
+  await handle.close();
+});
+
+test('an append already in flight when stop starts still lands before the terminal event', async () => {
+  const gate = gateAppends((event) => event.type === 'title/title');
+  const { persistence, service } = await setup(gate.wrap);
+  const handle = await service.create(header('exs_append_race'));
+  await service.append(handle, pending('session/created', { by: 'host' }));
+  await service.append(handle, pending('session/started', { by: 'host' }));
+
+  const writing = service.append(handle, pending('title/title', { title: 'before-stop' }));
+  await gate.entered; // append 已停在自己的写入上
+  const stopping = service.stop('exs_append_race');
+  gate.release();
+  await expect(writing).resolves.toBeUndefined();
+  expect(await stopping).toBe(true);
+
+  const events = await persistence.read('exs_append_race');
+  expectValidLog(events);
+  expect(events.map((event) => event.type)).toEqual([
+    'session/created',
+    'session/started',
+    'title/title',
+    'session/stopped',
+  ]);
+});
+
+test('stop takes a custom reason and later appends fail closed', async () => {
+  const { persistence, service } = await setup();
+  const handle = await service.create(header('exs_reason'));
+  await service.append(handle, pending('session/created', { by: 'host' }));
+  await service.append(handle, pending('session/started', { by: 'host' }));
+
+  expect(await service.stop('exs_reason', 'backtest')).toBe(true);
+  expect((await persistence.read('exs_reason')).at(-1)?.data).toEqual({ reason: 'backtest', by: 'host' });
+  // stop 关了句柄：之后任何写入都是 closed，且不落第 4 条事件。
+  await expect(service.append(handle, pending('title/title', { title: 'late' })))
+    .rejects.toMatchObject({ code: 'closed' });
+  expect((await persistence.read('exs_reason')).map((event) => event.type))
+    .toEqual(['session/created', 'session/started', 'session/stopped']);
+});
+
+test('close releases the lock without a lifecycle event; dispose lets the session reopen', async () => {
+  const { persistence, service } = await setup();
+  await service.create(header('exs_dispose'));
+  const handle = await service.open('exs_dispose');
+  await service.append(handle!, pending('session/created', { by: 'host' }));
+
+  await service.close('exs_dispose');
+  // close 不写事件，且幂等。
+  expect((await persistence.read('exs_dispose')).map((event) => event.type)).toEqual(['session/created']);
+  await service.close('exs_dispose');
+  expect((await persistence.read('exs_dispose')).map((event) => event.type)).toEqual(['session/created']);
+
+  // 锁已释放：重新 open 拿得到句柄与状态。
+  const reopened = await service.open('exs_dispose');
+  expect(reopened?.state).toBe('created');
+  expect(await service.listAgents('exs_dispose')).toEqual([]);
+
+  // dispose 关掉缓存的句柄并清空内部表；之后同一实例仍能重新 open。
+  await service.dispose();
+  const afterDispose = await service.open('exs_dispose');
+  expect(afterDispose?.state).toBe('created');
+  expect(afterDispose?.lastSeq).toBe(1);
+  await service.dispose();
 });
 
 test('stop on a session that never started is refused by the log state machine', async () => {

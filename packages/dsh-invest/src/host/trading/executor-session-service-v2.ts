@@ -5,6 +5,7 @@ import {
   type ExecutorSessionHeaderV2,
 } from 'dsh-invest-executor-session-format';
 import {
+  SessionLifecycleError,
   createExecutorSessionV2,
   isTerminalSessionStateV2,
   openExecutorSessionV2,
@@ -26,15 +27,17 @@ export interface ExecutorSessionServiceV2Options {
 /**
  * v2 service 的最小接缝：`append` 是唯一写入口，link/stop 只包事件形状与前置判断。
  *
- * 三条边界必须守住：
+ * 四条边界必须守住：
  *
  * 1. `seq` 与 `at` 只在这里盖。v2 的 pending 事件只带 `v`/`type`/`data`，句柄要求
  *    seq 严格连续 —— 调用方自己算 seq 就会和 `lastSeq` 分叉。
  * 2. 事件在交给句柄之前先过 `assertExecutorV2Event`。句柄内部也会校验信封，但 payload
  *    的组派发只有 format 的 guard 有；不过一次 guard 就把坏数据挡在日志之外。
- * 3. `stop` 必须是最后一条事件：link/unlink 有一条 per-session 串行链，`stoppingIds`
- *    在第一个 await 之前同步置位，所以 stop 之后开始的 link/unlink 一律 false，而在途的
- *    link/unlink 会先结算。
+ * 3. **所有写入都走同一条 per-session 串行链**（`append`/`link`/`unlink`）：seq 在链内盖，
+ *    所以并发的 append 不会拿到同一个号。`stop` 在链排空之后才写终态，`stoppingIds` 在
+ *    第一个 await 之前同步置位，之后开始的写入一律 fail closed（`closed`）。
+ * 4. `stop` 的尾声是「先把还开着的 link 关掉，再写 stopped」：终态之后不允许再写 link
+ *    事件，所以两者必须是同一批（同一个 seq 块），且 stopped 永远是最后一条。
  */
 export interface ExecutorSessionServiceV2 {
   create(header: ExecutorSessionHeaderV2): Promise<ExecutorSessionHandleV2>;
@@ -48,6 +51,13 @@ export interface ExecutorSessionServiceV2 {
   unlink(sessionId: string, agentSessionId?: string): Promise<boolean>;
   /** 仍然打开的 agent，按打开顺序；终态或未知 session 返回空数组。 */
   listAgents(sessionId: string): Promise<readonly string[]>;
+  /**
+   * 释放句柄与 session.lock，不写任何生命周期事件（日志保持原样）。
+   * 等在途 opening/stopping/写入结算之后再关，幂等。
+   */
+  close(sessionId: string): Promise<void>;
+  /** 插件卸载/重挂：等在途任务结算，关掉所有句柄并清空内部表；之后仍可继续 open。 */
+  dispose(): Promise<void>;
 }
 
 interface LinkStateV2 {
@@ -89,7 +99,7 @@ export function createExecutorSessionServiceV2(
   const stopping = new Map<string, Promise<boolean>>();
   /** 已开始的 stop：在任何 await 之前同步置位，新来的 link/unlink 立即让路。 */
   const stoppingIds = new Set<string>();
-  /** 每条会话一条 link/unlink 串行链；stop 排在它后面写终态。 */
+  /** 每条会话一条写入串行链（append/link/unlink）；stop 在它排空之后才写终态。 */
   const chains = new Map<string, Promise<void>>();
   const now = options.now ?? Date.now;
 
@@ -164,6 +174,31 @@ export function createExecutorSessionServiceV2(
     return run;
   };
 
+  /** 释放一个会话的句柄与锁；不写事件、不补 flush，幂等。 */
+  const closeOnce = async (sessionId: string): Promise<void> => {
+    await (opening.get(sessionId) ?? Promise.resolve()).catch(() => undefined);
+    await (stopping.get(sessionId) ?? Promise.resolve()).catch(() => undefined);
+    await (chains.get(sessionId) ?? Promise.resolve()).catch(() => undefined);
+    const handle = handles.get(sessionId);
+    if (handle === undefined) return;
+    handles.delete(sessionId);
+    await handle.close();
+  };
+
+  const disposeAll = async (): Promise<void> => {
+    // 先冻结新任务：等在途的 open/stop/写入全部结算，再逐个关；关的过程中新起来的句柄由 closeOnce 兜。
+    const ids = new Set([...handles.keys(), ...opening.keys(), ...stopping.keys(), ...chains.keys()]);
+    await Promise.allSettled([...opening.values()]);
+    await Promise.allSettled([...stopping.values()]);
+    await Promise.allSettled([...chains.values()]);
+    await Promise.allSettled([...ids].map((id) => closeOnce(id)));
+    handles.clear();
+    opening.clear();
+    stopping.clear();
+    chains.clear();
+    stoppingIds.clear();
+  };
+
   return {
     async create(header) {
       const handle = await createExecutorSessionV2({ header, persistence: options.persistence });
@@ -174,7 +209,13 @@ export function createExecutorSessionServiceV2(
     open: openOnce,
 
     async append(handle, event) {
-      await appendAll(handle, [event]);
+      // 判据放在入链之前：stop 已开始的写入 fail closed，而 stop 之前已经排队的写入由
+      // `stop` 等链排空，仍旧落在终态之前（入链之后不再判，免得把在途写入误判成 closed）。
+      if (stoppingIds.has(handle.id)) throw new SessionLifecycleError('closed', handle.id);
+      // 写入与 link/unlink 共用一个串行链：seq 在链内盖，两个并发 append 不会撞号。
+      await serialized(handle.id, async () => {
+        await appendAll(handle, [event]);
+      });
     },
 
     async stop(sessionId, reason = 'user') {
@@ -194,14 +235,20 @@ export function createExecutorSessionServiceV2(
           if (handle === undefined) return false;
           try {
             if (isTerminalSessionStateV2(handle.state)) return false;
-            // 等在途 link/unlink 结算，否则 stopped 会排在它们前面、link 落在终态之后。
+            // 等在途 link/unlink/append 结算，否则 stopped 会排在它们前面、写入落在终态之后。
             await (chains.get(sessionId) ?? Promise.resolve()).catch(() => undefined);
+            // 链已排空：此刻还开着的 link 必须与 stopped 同批关掉——终态之后不能再写 link 事件。
+            const current = await linkStateOf(sessionId);
+            const open = current === undefined ? [] : current.agents;
             // failed 不在这里补写：failed 也是终态，日志已经结束。
-            await appendAll(handle, [{
-              v: 2,
-              type: 'session/stopped',
-              data: { reason, by: 'host' },
-            }]);
+            await appendAll(handle, [
+              ...open.map((id): PendingExecutorEventV2 => ({
+                v: 2,
+                type: 'link/agent-closed',
+                data: { agentSessionId: id, reason: 'stopped' },
+              })),
+              { v: 2, type: 'session/stopped', data: { reason, by: 'host' } },
+            ]);
             await handle.flush();
             await handle.close();
             handles.delete(sessionId);
@@ -273,5 +320,8 @@ export function createExecutorSessionServiceV2(
       const current = await linkStateOf(sessionId);
       return current === undefined || isTerminalSessionStateV2(current.state) ? [] : current.agents;
     },
+
+    close: closeOnce,
+    dispose: disposeAll,
   };
 }
