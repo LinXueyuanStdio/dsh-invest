@@ -2,7 +2,7 @@
  * 交易文件的唯一落盘面：append 在 resolve 前 fsync，replace 走 tmp → fsync → rename。
  *
  * 这一层只认相对路径，并把所有路径钉在 `root` 内。Executor Session 目录、journal 与快照都从
- * 这里过；没有第二套 `node:fs` 访问，也没有跨进程文件锁（v2 的单写者由「一个
+ * 这里过；没有第二套 `node:fs` 访问，也没有跨进程文件锁（日志的单写者由「一个
  * 工作区一个运行时」保证）。
  *
  * @module dsh-invest/host/trading/file-store

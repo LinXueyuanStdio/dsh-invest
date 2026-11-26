@@ -22,7 +22,7 @@ import { createExecutorSessionService } from './executor-session-service.ts';
 import { createExecutorSessionRuntime } from './executor-session-runtime.ts';
 
 /**
- * 一个根（一份持久化根）上的 v2 会话编排：把 service（日志与锁）、compose（执行器与动作）
+ * 一个根（一份持久化根）上的 会话编排：把 service（日志与锁）、compose（执行器与动作）
  * 与 runtime（clock + loop）合成宿主真正需要的那几个动作。
  *
  * 三层的边界不能互相借：
@@ -34,7 +34,7 @@ import { createExecutorSessionRuntime } from './executor-session-runtime.ts';
  *   就重建：旧 compose 的 append 闭包绑在已关闭的旧句柄上，复用只会写失败。
  * - **装配是异步的**。执行器可能要先去交易所读账户，所以 `buildExecutors` 返回 promise；
  *   create/open 会 await 它，而 `composeOf(id)` 只是缓存的同步读，不会触发构建。
- * - **调度由宿主提供**。v2 header 不存 `clock.schedule`，`scheduleOf` 返回 undefined 的
+ * - **调度由宿主提供**。header 不存 `clock.schedule`，`scheduleOf` 返回 undefined 的
  *   实现在 attach 时硬失败（runtime 不猜默认周期）。
  * - **读侧只读日志**。`read`/`list`/`inspect` 直接走 persistence：不打开句柄、不占写者，
  *   所以另一个进程持锁时列表照样能读；代价是每次都要把日志读一遍（折叠状态本来就需要）。
@@ -164,7 +164,7 @@ export interface ExecutorSessionHost {
   link(executorSessionId: string, agentSessionId: string): Promise<boolean>;
   unlink(executorSessionId: string, agentSessionId?: string): Promise<boolean>;
   listAgents(executorSessionId: string): Promise<readonly string[]>;
-  /** 读整份 v2 日志（只读，不占写者）；会话不存在时把 not-found 原样抛给调用方。 */
+  /** 读整份 日志（只读，不占写者）；会话不存在时把 not-found 原样抛给调用方。 */
   read(executorSessionId: string): Promise<readonly ExecutorEvent[]>;
   /** 列表页投影：最新的在前；读不出来的会话跳过并 warn，不拖垮整张列表。 */
   list(): Promise<readonly ExecutorSessionListEntry[]>;
@@ -273,7 +273,7 @@ export function createExecutorSessionHost(
 
   const runtime = createExecutorSessionRuntime({
     composeOf: buildCompose,
-    // v2 的调度不是出生事实：宿主按 header 决定，runtime 只负责「没有就拒绝」。
+    // 日志的调度不是出生事实：宿主按 header 决定，runtime 只负责「没有就拒绝」。
     scheduleOf: (handle) => options.scheduleOf(handle.header),
     ...(options.market === undefined ? {} : { market: options.market }),
     ...(options.series === undefined ? {} : { series: options.series }),

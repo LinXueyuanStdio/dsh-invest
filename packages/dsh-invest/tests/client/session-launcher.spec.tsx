@@ -40,17 +40,17 @@ afterEach(() => { document.body.innerHTML = ''; });
 const t = (key: string): string => key;
 
 /** 新创建路径走 fetch；测试只关心 POST body 与服务端响应。 */
-let createBodies: Array<{ header: any }> = [];
+let createBodies: Array<Record<string, any>> = [];
 let createHandler: (body: unknown) => Promise<Response> = async (body) => new Response(
-  JSON.stringify({ executorSessionId: (body as { header?: { executorSessionId?: string } }).header?.executorSessionId ?? 'session-new' }),
+  JSON.stringify({ executorSessionId: (body as { sessionId?: string }).sessionId ?? 'session-new' }),
   { status: 200, headers: { 'content-type': 'application/json' } },
 );
-const lastHeader = (): any => createBodies.at(-1)?.header;
+const lastBody = (): any => createBodies.at(-1);
 
 beforeEach(() => {
   createBodies = [];
   createHandler = async (body) => new Response(
-    JSON.stringify({ executorSessionId: (body as { header?: { executorSessionId?: string } }).header?.executorSessionId ?? 'session-new' }),
+    JSON.stringify({ executorSessionId: (body as { sessionId?: string }).sessionId ?? 'session-new' }),
     { status: 200, headers: { 'content-type': 'application/json' } },
   );
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -131,8 +131,9 @@ describe('ExecutorSessionLauncher', () => {
     const view = mountDialog(<ExecutorSessionLauncher t={t} api={api()} strategy={strategy} accounts={[account() as never]} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
     await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
-    expect(lastHeader().risk).toMatchObject({ mode: 'full-access', limits: { symbolAllowlist: ['BTC/USDT'] } });
-    expect(lastHeader().compose.executors[0]).toMatchObject({ executorId: 'testnet:binance:spot', mode: 'testnet', accountId: 'a1' });
+    expect(lastBody().riskMode).toBe('full-access');
+    expect(lastBody().policies.risk.value).toMatchObject({ mode: 'full-access', limits: { symbolAllowlist: ['BTC/USDT'] } });
+    expect(lastBody().accounts[0]).toMatchObject({ executorId: 'testnet:binance:spot', mode: 'testnet', accountId: 'a1' });
     view.unmount();
   });
 
@@ -174,10 +175,10 @@ describe('ExecutorSessionLauncher', () => {
     await flush(() => { setInput(view.query('[data-testid="session-paper-executor"]') as HTMLSelectElement, 'paper:binance:usdm'); });
     expect(view.query('[data-testid="session-paper-cash"]')).not.toBeNull();
     await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
-    expect(lastHeader().compose.executors).toEqual([
+    expect(lastBody().accounts).toEqual([
       expect.objectContaining({ executorId: 'paper:binance:usdm', pluginId: 'binance', kind: 'perp', mode: 'paper', initialCash: 10000 }),
     ]);
-    expect(lastHeader().risk).toMatchObject({ mode: 'full-access' });
+    expect(lastBody().riskMode).toBe('full-access');
     expect(onStarted).toHaveBeenCalledWith(expect.stringMatching(/^es_/));
     view.unmount();
   });
@@ -217,7 +218,7 @@ describe('ExecutorSessionLauncher', () => {
     await flush(() => { select.dispatchEvent(new Event('change', { bubbles: true })); });
     await flush(() => { setInput(view.query('[data-testid="session-paper-cash"]') as HTMLInputElement, '2500'); setInput(view.query('[data-testid="session-paper-leverage"]') as HTMLInputElement, '3'); });
     await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
-    const executors = lastHeader().compose.executors;
+    const executors = lastBody().accounts;
     expect(executors).toHaveLength(2);
     expect(executors.map((entry: { mode: string; initialCash: number }) => [entry.mode, entry.initialCash])).toEqual([
       ['paper', 2500], ['paper', 2500],
@@ -235,7 +236,7 @@ describe('ExecutorSessionLauncher', () => {
     await flush(() => {});
     await flush(() => { (view.query('[data-testid="session-live-approval"]') as HTMLInputElement | null)?.click(); });
     await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
-    expect(lastHeader().risk.mode).toBe('human-approval');
+    expect(lastBody().riskMode).toBe('human-approval');
     expect(view.query('[data-testid="risk-rule-fallback"]')).toBeNull();
     view.unmount();
   });
@@ -255,8 +256,8 @@ describe('ExecutorSessionLauncher', () => {
     await flush(() => { (view.query('[data-testid="session-live-approval"]') as HTMLInputElement).click(); });
     expect(start.disabled).toBe(false);
     await flush(() => { start.click(); });
-    expect(lastHeader().risk.mode).toBe('full-access');
-    expect(lastHeader().compose.executors[0]).toMatchObject({ mode: 'live', accountId: 'lv' });
+    expect(lastBody().riskMode).toBe('full-access');
+    expect(lastBody().accounts[0]).toMatchObject({ mode: 'live', accountId: 'lv' });
     expect(onStarted).toHaveBeenCalledWith(expect.stringMatching(/^es_/));
     view.unmount();
   });

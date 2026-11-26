@@ -102,7 +102,7 @@ it('continues the cycle sequence from the start option', async () => {
   expectValid(appended);
 });
 
-it('records coalescing as v2 causes and still opens one cycle', async () => {
+it('records coalescing as causes and still opens one cycle', async () => {
   const { compose, appended } = loopCompose();
   const clock = fakeClock();
   const loop = createExecutorLoop({ compose, clock, now: () => 1_000 });
@@ -150,7 +150,7 @@ it('counts evaluated bars and observations in scheduler/tick', async () => {
   expect(dataOf(appended, 'cycle/end')).toEqual([
     { cycleId: 'cy_1', reason: 'heartbeat', counts: { steps: 1, evaluated: 3, fired: 0 } },
   ]);
-  // v2 的 market/observation 是 watch 作用域，行情序列不落日志。
+  // 日志的 market/observation 是 watch 作用域，行情序列不落日志。
   expect(appended.some((event) => event.type === 'market/observation')).toBe(false);
   expectValid(appended);
 });
@@ -661,7 +661,7 @@ it('never writes a v1 event group', async () => {
   expectValid(appended);
 });
 
-it('sanitizes long error text so error/raised still passes the v2 guard', async () => {
+it('sanitizes long error text so error/raised still passes the 格式 guard', async () => {
   const { compose, appended, executors } = loopCompose();
   executors[EXEC1]!.respond = async () => { throw new Error(`venue down\n${'x'.repeat(400)}`); };
   const clock = fakeClock();
@@ -696,7 +696,7 @@ it('maps a restart tick to the restore cause', async () => {
   expectValid(appended);
 });
 
-it('exports the v2 loop surface', () => {
+it('exports the loop surface', () => {
   expect(loopModule.createExecutorLoop).toBeTypeOf('function');
   expect(loopModule.LoopError).toBeTypeOf('function');
 });

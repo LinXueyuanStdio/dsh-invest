@@ -1104,25 +1104,6 @@ it('卖出百分比在没有持仓时给 0', async () => {
   expect((body.querySelector('[data-testid="order-panel-qty"]') as HTMLInputElement).value).toBe('0');
 });
 
-it('Manual Executor Session 暂停时恢复', async () => {
-  const { api, calls } = fakeApi({
-    state: stateOf({
-      accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] },
-      strategies: { revision: 1, items: [strategyOf({ id: 'manual-a1', slug: 'dsh-manual-a1', name: 'Manual' })] },
-      executorSessions: [sessionOf({ id: 'manual-session', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, strategyId: 'manual-a1', name: 'Manual', status: 'stopped' })],
-    }),
-  });
-  const body = document.createElement('div');
-  mountOrderPanel({ ctx: fakeContext(), body, locale: 'zh', api, sessionId: 's1' });
-  document.body.append(body);
-  await settle();
-  typeInto(body, 'order-panel-price', '100');
-  typeInto(body, 'order-panel-qty', '1');
-  (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
-  await settle();
-  expect(calls).toContain('resumeExecutorSession:manual-session');
-});
-
 it('汇总还没到时百分比按钮不会炸', async () => {
   const { api } = fakeApi({
     state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),

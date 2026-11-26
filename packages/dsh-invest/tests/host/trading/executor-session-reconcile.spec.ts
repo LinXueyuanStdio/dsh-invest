@@ -111,7 +111,7 @@ it('halts on drift: latches the kill switch before resolving', async () => {
   expect(kill).toBeLessThan(resolved);
   expect(appended[kill]?.data).toMatchObject({ latched: true });
   expect((appended[resolved]?.data as { decision: string }).decision).toBe('halt');
-  expect(appended.some((event) => event.type === 'reconcile/assigned')).toBe(false);
+  expect(appended.some((event) => String(event.type) === 'reconcile/assigned')).toBe(false);
 });
 
 it('escalates an unresolved venue mismatch as outstanding', async () => {

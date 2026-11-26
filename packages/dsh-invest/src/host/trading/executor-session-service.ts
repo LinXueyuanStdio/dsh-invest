@@ -28,11 +28,11 @@ export interface ExecutorSessionServiceOptions {
 }
 
 /**
- * v2 service 的最小接缝：`append` 是唯一写入口，link/stop 只包事件形状与前置判断。
+ * service 的最小接缝：`append` 是唯一写入口，link/stop 只包事件形状与前置判断。
  *
  * 四条边界必须守住：
  *
- * 1. `seq` 与 `at` 只在这里盖。v2 的 pending 事件只带 `v`/`type`/`data`，句柄要求
+ * 1. `seq` 与 `at` 只在这里盖。日志的 pending 事件只带 `v`/`type`/`data`，句柄要求
  *    seq 严格连续 —— 调用方自己算 seq 就会和 `lastSeq` 分叉。
  * 2. 事件在交给句柄之前先过 `assertExecutorEvent`。句柄内部也会校验信封，但 payload
  *    的组派发只有 format 的 guard 有；不过一次 guard 就把坏数据挡在日志之外。

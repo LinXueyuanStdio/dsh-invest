@@ -154,7 +154,7 @@ function makeHandle(state: HandleState): ExecutorSessionHandle {
   };
 }
 
-/** 创建并返回一个已绑定 writer 的 v2 session handle。 */
+/** 创建并返回一个已绑定 writer 的 session handle。 */
 export async function createExecutorSession(options: {
   header: ExecutorSessionHeader;
   persistence: ExecutorSessionPersistence;
@@ -169,7 +169,7 @@ export async function createExecutorSession(options: {
   return makeHandle({ writer, persistence: options.persistence, lastSeq: 0, state: 'created', closed: false });
 }
 
-/** 重新打开一个 v2 session，并从日志恢复状态与 lastSeq。 */
+/** 重新打开一个 session，并从日志恢复状态与 lastSeq。 */
 export async function openExecutorSession(options: {
   sessionId: string;
   persistence: ExecutorSessionPersistence;

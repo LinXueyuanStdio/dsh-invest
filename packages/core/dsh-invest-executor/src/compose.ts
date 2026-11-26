@@ -106,7 +106,7 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
     if (call.target === undefined || call.target === null) return;
     if (call.target.kind !== 'compose' && call.target.kind !== 'executor') return;
     try {
-      // v2 的 action/rejected 只有 { actionId, reason }；归属字段留给 action/call。
+      // 日志的 action/rejected 只有 { actionId, reason }；归属字段留给 action/call。
       await options.append({
         v: 2,
         type: 'action/rejected',
@@ -270,7 +270,7 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
       const status = receipt.status === 'accepted' || receipt.status === 'filled'
         ? 'accepted'
         : receipt.status === 'rejected' ? 'rejected' : 'unknown';
-      // v2 的审批是独立事件：receipt 里即便带着 approval 也不进 action/result。
+      // 日志的审批是独立事件：receipt 里即便带着 approval 也不进 action/result。
       await options.append({
         v: 2,
         type: 'action/result',

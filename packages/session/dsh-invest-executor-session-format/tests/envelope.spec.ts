@@ -10,7 +10,7 @@ const envelope = (patch: Record<string, unknown> = {}): Record<string, unknown> 
   ...patch,
 });
 
-test('accepts a v2 envelope and keeps refs', () => {
+test('accepts a envelope and keeps refs', () => {
   const event = parseExecutorEvent(envelope({ refs: { trigger: 't', fire: 7 } }));
   expect(event.v).toBe(2);
   expect(event.refs).toEqual({ trigger: 't', fire: 7 });
@@ -45,7 +45,7 @@ test('rejects unknown event types', () => {
   expect(() => parseExecutorEvent(envelope({ type: 'order/submitted' }))).toThrow('unknown');
 });
 
-test('reports the v2 error codes on .code', () => {
+test('reports the error codes on .code', () => {
   const codeOf = (value: unknown): unknown => {
     try {
       parseExecutorEvent(value);

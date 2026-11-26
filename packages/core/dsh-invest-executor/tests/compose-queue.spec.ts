@@ -19,7 +19,7 @@ function build(execute: OwnAction['execute'] = async () => ({ status: 'accepted'
   return { compose, appended, executor };
 }
 
-it('queues an executor call with a v2 action/call and touches neither inbox of the other owner', async () => {
+it('queues an executor call with a action/call and touches neither inbox of the other owner', async () => {
   const { compose, executor, appended } = build();
   await expect(compose.submit(call('order.place', E1, { actionId: 'a' }))).resolves.toEqual({ actionId: 'a', status: 'queued' });
   expect(executor.calls).toEqual([]);
@@ -149,7 +149,7 @@ it('keeps next-turn items out of next-step and defers the executor one to its ow
   expect(executor.claim('next-turn').map((entry) => entry.actionId)).toEqual(['t']);
 });
 
-it('runs a claimed compose action once and writes a v2 action/result', async () => {
+it('runs a claimed compose action once and writes a action/result', async () => {
   const { compose, appended } = build();
   const pause = call('compose.pause', { kind: 'compose' }, { actionId: 'p' });
   await compose.submit(pause);

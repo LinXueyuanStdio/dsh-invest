@@ -8,16 +8,16 @@ import type { OrderIntent, TradingAccount } from '../../shared/trading/index.ts'
 import type { TradingExecutor } from './executors.ts';
 
 /**
- * v2 执行器适配层：与 `executor-adapter.ts` 同一个交易语义，只把落盘的事件换成 v2 形状。
+ * 执行器适配层：与 `executor-adapter.ts` 同一个交易语义，只把落盘的事件换成 形状。
  *
- * v1 与 v2 只有两处真正的差别，其余逐字搬运：
+ * v1 与 只有两处真正的差别，其余逐字搬运：
  *
- * - `order/submitted` 在 v2 目录里不存在，落到 `order/ack`（v2 没有「已提交」这一档）。
+ * - `order/submitted` 在 目录里不存在，落到 `order/ack`（没有「已提交」这一档）。
  * - 账户与持仓快照不再是两条 v1 事件，合成一条 `book/snapshot{source:'venue'}`；
  *   里面的 positions/balances 是**不透明 JSON**（投影只做转发），所以这里沿用 v1
  *   两张载荷的字段名，让读侧不必再造一套形状。
  *
- * 执行器自己的账本仍然落 `plugin:executor-state`（`ignorable` 是 v2 的信封要求）：
+ * 执行器自己的账本仍然落 `plugin:executor-state`（`ignorable` 是 日志的信封要求）：
  * paper 的现金/持仓/资金费游标归执行器，重启恢复靠这条记录，不属于可丢的观测。
  */
 export interface AdaptTradingExecutorInput {
@@ -163,7 +163,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     });
   }
 
-  /** v1 的 `error/error` 在 v2 是 `error/raised`；文本先脱敏再折叠，别让凭据进日志。 */
+  /** v1 的 `error/error` 在 是 `error/raised`；文本先脱敏再折叠，别让凭据进日志。 */
   function writeError(code: string, retryable: boolean, message: string): Promise<void> | undefined {
     return write({
       v: 2,
@@ -270,7 +270,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     if (args['reduceOnly'] !== undefined && typeof args['reduceOnly'] !== 'boolean') return badArgs('reduceOnly must be boolean', call.actionId);
     if (args['clientOrderId'] !== undefined && typeof args['clientOrderId'] !== 'string') return badArgs('clientOrderId must be a string', call.actionId);
 
-    // 空/带控制字符的单号在 v2 的 text 校验里活不下来；退回到合成 id，别让一条坏单号毁掉整条 append。
+    // 空/带控制字符的单号在 日志的 text 校验里活不下来；退回到合成 id，别让一条坏单号毁掉整条 append。
     const clientOrderId = payloadText(args['clientOrderId'])
       ?? payloadText(`${input.executorSessionId}-${call.actionId}`)
       ?? call.actionId;

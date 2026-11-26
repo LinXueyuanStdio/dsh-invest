@@ -318,6 +318,8 @@ export function createJsonlExecutorSessionPersistence(
       try {
         return structuredClone((await loadSession(sessionId)).header);
       } catch (error) {
+        // 契约里 readHeader 用 undefined 表示「没有这条」，read 才抛 not-found。
+        if (error instanceof PersistenceError && error.code === 'not-found') return undefined;
         throw asIo(error);
       }
     },

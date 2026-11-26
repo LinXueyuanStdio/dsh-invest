@@ -288,7 +288,7 @@ describe('trading schema branches', () => {
     const parsed = parseExecutorSession({
       id: 'r', slug: 'main', name: 'R', strategyId: 'p',
       execution: { kind: 'live', accountId: 'a' },
-      sessionId: 's', status: 'paused', riskRuleId: 'full-access',
+      sessionId: 's', status: 'failed', riskRuleId: 'full-access',
       provenance: { providerId: 'binance' },
       startedAt: 1, stoppedAt: 2,
       
@@ -296,7 +296,7 @@ describe('trading schema branches', () => {
     });
     expect(parsed.ok).toBe(true);
     if (parsed.ok) {
-      expect(parsed.value.status).toBe('paused');
+      expect(parsed.value.status).toBe('failed');
       expect(parsed.value.provenance).toEqual({ providerId: 'binance' });
     }
     expect(parseExecutorSession(null).ok).toBe(false);

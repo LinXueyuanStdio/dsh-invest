@@ -373,12 +373,14 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
             accountRef: account!.id,
           }];
         })();
+      const riskMode = strategy.strategy.riskRuleId ?? account?.defaultRiskRuleId ?? (paperTarget ? 'full-access' : 'human-approval');
       const created = await createExecutorSession({
         sessionId: executorSessionId,
         by: 'human',
         accounts: executors,
         scheduler: { kind: 'every', everyMs: DEFAULT_CLOCK_EVERY_MS },
-        riskMode: strategy.strategy.riskRuleId ?? account?.defaultRiskRuleId ?? (paperTarget ? 'full-access' : 'human-approval'),
+        riskMode,
+        policies: { risk: { version: 1, value: { mode: riskMode, limits: riskLimitsOf(strategy.strategy.riskRuleConfig) } } },
         ...(strategy.strategy.attachedSessionId === undefined ? {} : { agentSessionId: strategy.strategy.attachedSessionId }),
         strategyId: strategy.strategy.id,
       });

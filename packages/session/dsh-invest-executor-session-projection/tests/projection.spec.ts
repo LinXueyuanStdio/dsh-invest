@@ -5,7 +5,7 @@ import { projectExecutorSession } from '../src/snapshot.ts';
 
 const BASE = 1_760_000_000_000;
 
-/** 每条样本都先过 v2 guard：投影只该收到格式合法的日志。 */
+/** 每条样本都先过 格式 guard：投影只该收到格式合法的日志。 */
 function ev(seq: number, type: string, data: unknown): ExecutorEvent {
   const event = { v: 2 as const, seq, at: BASE + seq, type: type as ExecutorEvent['type'], data };
   assertExecutorEvent(event);
@@ -107,7 +107,7 @@ const FULL_LOG: readonly ExecutorEvent[] = [
 ];
 
 describe('projectExecutorSession', () => {
-  it('folds the full v2 log and keeps the last applied seq', () => {
+  it('folds the full log and keeps the last applied seq', () => {
     const snapshot = projectExecutorSession(FULL_LOG);
     expect(snapshot.asOfSeq).toBe(24);
     expect(snapshot.state).toBe('stopped');
@@ -440,7 +440,7 @@ describe('projectExecutorSession', () => {
     });
   });
 
-  it('ignores plugin records and v2 groups it does not fold', () => {
+  it('ignores plugin records and groups it does not fold', () => {
     const plugin = {
       v: 2 as const,
       seq: 3,

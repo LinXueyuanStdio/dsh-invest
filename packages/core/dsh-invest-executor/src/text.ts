@@ -1,4 +1,4 @@
-/** v2 的 `text` 字段上限；与 session-format 的 payload guard 保持一致。 */
+/** 日志的 `text` 字段上限；与 session-format 的 payload guard 保持一致。 */
 export const EVENT_TEXT_MAX = 200;
 
 const CONTROL = /[\u0000-\u001f\u007f]+/g;
@@ -8,7 +8,7 @@ function collapse(value: string): string {
 }
 
 /**
- * v2 事件里的短文本（rationale/error/requestId）必须过格式层的 `text` 校验：
+ * 事件里的短文本（rationale/error/requestId）必须过格式层的 `text` 校验：
  * 无控制字符、非空、≤200 字符。原始错误与理由来自外部，先折叠再截断，绝不原样落盘。
  */
 export function eventText(value: unknown, fallback: string): string {

@@ -171,7 +171,7 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** 每个 Executor 的 v2 worker：唯一执行入口是 pumpOne，venue 事件写成 v2 载荷。 */
+/** 每个 Executor 的 worker：唯一执行入口是 pumpOne，venue 事件写成 日志载荷。 */
 export function createExecutorWorker(options: ExecutorWorkerOptions): Executor {
   const now = options.now ?? (() => Date.now());
   const inbox = createExecutorInbox({ executorId: options.executorId, accountId: options.account.accountId, now });
