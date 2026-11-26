@@ -3,6 +3,7 @@ import {
   type ComposeExecutor, type Executor, type OwnAction, type PendingExecutorEvent,
   type SubscriptionPort,
 } from 'dsh-invest-executor';
+import { createTriggerActions, type TriggerPort } from './executor-session-triggers.ts';
 import type { RestoredInboxItem } from 'dsh-invest-executor';
 
 /**
@@ -16,15 +17,18 @@ export interface SessionComposeOptions {
   readonly executors: readonly Executor[];
   /** 缺席 = 没有订阅能力（fail closed），不是「用默认端口」。 */
   readonly subscriptions?: SubscriptionPort;
+  /** 缺席 = 没有触发器动作（只读回放/测试）。 */
+  readonly triggers?: TriggerPort;
   /** 通常写成 `(event) => service.append(handle, event)`。 */
   readonly append: (event: PendingExecutorEvent) => Promise<void>;
   readonly restore?: readonly RestoredInboxItem[];
 }
 
 export function createSessionCompose(options: SessionComposeOptions): ComposeExecutor {
-  const ownActions: readonly OwnAction[] = options.subscriptions === undefined
-    ? []
-    : createSubscriptionActions(options.subscriptions);
+  const ownActions: readonly OwnAction[] = [
+    ...(options.subscriptions === undefined ? [] : createSubscriptionActions(options.subscriptions)),
+    ...(options.triggers === undefined ? [] : createTriggerActions(options.triggers)),
+  ];
   return createComposeExecutor({
     ownActions,
     executors: options.executors,

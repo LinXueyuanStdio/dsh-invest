@@ -16,8 +16,10 @@ import type {
 } from 'dsh-invest-executor-session-format';
 import { PersistenceError, type ExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence';
 import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
+import { randomUUID } from 'node:crypto';
 import { describeError } from '../../shared/errors.ts';
 import { createSessionCompose } from './executor-session-compose.ts';
+import { foldTriggers, type TriggerPort } from './executor-session-triggers.ts';
 import { buildExecutorSessionHeader } from './executor-session-header.ts';
 import { createExecutorSessionService } from './executor-session-service.ts';
 import { ExecutorRecoveryError, createExecutorSessionRuntime } from './executor-session-runtime.ts';
@@ -288,6 +290,35 @@ export function createExecutorSessionHost(
     const pending = building.get(handle.id);
     if (pending !== undefined && pending.handle === handle) return pending.promise;
     const append = (event: PendingExecutorEvent): Promise<void> => service.append(handle, event);
+    const readEvents = async (): Promise<readonly ExecutorEvent[]> => {
+      const events: ExecutorEvent[] = [];
+      for await (const event of handle.events()) events.push(event);
+      return events;
+    };
+    const triggerPort: TriggerPort = {
+      async define(input) {
+        const states = foldTriggers(await readEvents());
+        const triggerId = input.triggerId ?? `trg_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
+        if (states.has(triggerId)) throw new Error(`duplicate-trigger:${triggerId}`);
+        await append({
+          v: 2, type: 'trigger/defined',
+          data: { triggerId, definition: { kind: input.kind, params: input.params } },
+        });
+        return { triggerId };
+      },
+      async arm(triggerId) {
+        const state = foldTriggers(await readEvents()).get(triggerId);
+        if (state === undefined || state.closed || state.armed) return false;
+        await append({ v: 2, type: 'trigger/armed', data: { triggerId } });
+        return true;
+      },
+      async disarm(triggerId) {
+        const state = foldTriggers(await readEvents()).get(triggerId);
+        if (state === undefined || state.closed || !state.armed) return false;
+        await append({ v: 2, type: 'trigger/disarmed', data: { triggerId } });
+        return true;
+      },
+    };
     const promise = (async (): Promise<ComposeExecutor> => {
       const executors = await options.buildExecutors(handle.header, append);
       const compose = createSessionCompose({
@@ -295,6 +326,7 @@ export function createExecutorSessionHost(
         ...(options.subscriptions === undefined
           ? {}
           : { subscriptions: options.subscriptions(handle.id) }),
+        triggers: triggerPort,
         append,
       });
       composes.set(handle.id, { handle, compose });

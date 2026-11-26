@@ -311,3 +311,4 @@ test('restores pending compose rows into the inbox', async () => {
   // 恢复只喂 inbox：不补写日志。
   await expect(persistence.read(SESSION)).rejects.toMatchObject({ code: 'not-found' });
 });
+

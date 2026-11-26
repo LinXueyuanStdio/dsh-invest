@@ -728,3 +728,31 @@ test('recovers pending injections and open orders after attaching a running sess
   expect(recoveredInjections).toBe(1);
   expect(recoveredOrders).toEqual([['c1']]);
 });
+
+test('exposes trigger actions and persists define/arm through the session log', async () => {
+  const { host, persistence } = await rig();
+  await host.create(header('exs_trig'), 'human:lxy');
+  const compose = host.composeOf('exs_trig')!;
+  expect(compose.ownActions().map((action) => action.name))
+    .toEqual(['trigger.define', 'trigger.arm', 'trigger.disarm']);
+
+  const target = { kind: 'compose' as const };
+  const define = {
+    actionId: 't1', name: 'trigger.define', actor: 'human' as const, admission: 'next-step' as const,
+    target, args: { kind: 'market.watch', params: { instrument: 'BTCUSDT' } },
+  };
+  await compose.submit(define);
+  compose.claim('next-step');
+  const defined = await compose.runOwn(define);
+  expect(defined).toMatchObject({ status: 'accepted' });
+  const triggerId = (defined.data as { triggerId: string }).triggerId;
+
+  const arm = { ...define, actionId: 't2', name: 'trigger.arm', args: { triggerId } };
+  await compose.submit(arm);
+  compose.claim('next-step');
+  await expect(compose.runOwn(arm)).resolves.toEqual({ status: 'accepted', data: { triggerId } });
+
+  const events = await persistence.read('exs_trig');
+  expect(events.filter((event) => event.type.startsWith('trigger/')).map((event) => event.type))
+    .toEqual(['trigger/defined', 'trigger/armed']);
+});
