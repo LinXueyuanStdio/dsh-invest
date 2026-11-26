@@ -557,7 +557,15 @@ function TicketFor({ t, model, market, positions, seed, pickSymbol, onSubmitTick
   useEffect(() => {
     if (lastInstrument.current === draft.instrument) return;
     lastInstrument.current = draft.instrument;
-    setDraft({ ...createTicketDraft(model), instrument: draft.instrument });
+    setDraft((current) => {
+      const base = createTicketDraft(model);
+      return {
+        ...base,
+        instrument: current.instrument,
+        type: model.orderTypes.includes(current.type) ? current.type : base.type,
+        timeInForce: model.timeInForces.includes(current.timeInForce) ? current.timeInForce : base.timeInForce,
+      };
+    });
   }, [draft.instrument, model]);
   const position = positions.find((entry) => entry.executorId === model.executorId && entry.instrument === draft.instrument);
   const Renderer = resolveTicketVariant(model.pluginId, model.kind) ?? Ticket;
