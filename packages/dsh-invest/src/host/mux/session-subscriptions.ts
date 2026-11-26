@@ -46,7 +46,21 @@ export type MuxSubscriptionDeliver = (
  * `SubscriptionPort` 只有逐条 open/close；agent 会话结束与宿主关机需要一次释放，
  * 所以另给两个方法。返回值仍满足 `SubscriptionPort`，compose 那边只认它。
  */
+export interface PublishFrame {
+  readonly kind: KindId;
+  readonly key: unknown;
+  readonly payload: unknown;
+  readonly meta?: SubscriptionFrameMeta;
+  /** 只投给这些 agent 会话；省略 = 不投（调用方必须给出归属边界）。 */
+  readonly agentSessionIds: readonly string[];
+}
+
 export interface MuxSessionSubscriptions extends SubscriptionPort {
+  /**
+   * 把一帧非上游事件（trigger/fired）投给匹配 kind+key 的订阅者；返回投递条数。
+   * 只走已经存在的订阅，不开新上游，也不校验工作区。
+   */
+  publish(frame: PublishFrame): Promise<number>;
   /** 停掉这个 agent 的全部订阅并返回条数；幂等，不影响别的 agent。 */
   closeAll(agentSessionId: string): Promise<number>;
   /** 停掉全部订阅（宿主关机）；幂等。 */
@@ -121,6 +135,15 @@ export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOp
     }
   }
 
+  /** 稳定序列化：kind 的 key 是小对象，顺序不同不该算不同订阅。 */
+  function stableKey(value: unknown): string {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return JSON.stringify(value);
+    const entries = Object.entries(value as Record<string, unknown>)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, entry]) => [key, stableKey(entry)]);
+    return JSON.stringify(entries);
+  }
+
   /** 这条订阅的接收端：同步入链，保证到达顺序就是投递顺序。 */
   function createSink(record: Subscription): MuxSink {
     return {
@@ -165,6 +188,19 @@ export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOp
   }
 
   return {
+    async publish(frame) {
+      const allowed = new Set(frame.agentSessionIds);
+      if (allowed.size === 0) return 0;
+      const wanted = stableKey(frame.key);
+      let delivered = 0;
+      for (const record of [...records.values()]) {
+        if (record.stopped || record.kind !== frame.kind || !allowed.has(record.owner)) continue;
+        if (stableKey(record.key) !== wanted) continue;
+        record.chain = record.chain.then(() => flush(record, frame.payload, frame.meta));
+        delivered += 1;
+      }
+      return delivered;
+    },
     async open({ agentSessionId, kind, key }) {
       if (!isKindId(kind)) {
         throw Object.assign(new Error(`未知订阅 kind '${kind}'`), { code: 'unsupported' });

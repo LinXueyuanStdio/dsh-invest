@@ -20,7 +20,7 @@ import { randomUUID } from 'node:crypto';
 import { describeError } from '../../shared/errors.ts';
 import { createSessionCompose } from './executor-session-compose.ts';
 import {
-  decideFire, foldTriggers, type TriggerFire, type TriggerFireResult, type TriggerOutcome, type TriggerPort,
+  decideFire, foldTriggers, type TriggerDefinition, type TriggerFire, type TriggerFireResult, type TriggerOutcome, type TriggerPort,
 } from './executor-session-triggers.ts';
 import { buildExecutorSessionHeader } from './executor-session-header.ts';
 import { createExecutorSessionService } from './executor-session-service.ts';
@@ -89,7 +89,11 @@ export interface ExecutorSessionHostOptions {
    * 一次 trigger/fired 的投递；返回 closed 的 outcome。缺席 = held（不投递）。
    * 该回调不得再写 trigger 事件：closed 由宿主在回调之后写。
    */
-  readonly onTriggerFired?: (handle: ExecutorSessionHandle, fire: TriggerFire) => Promise<TriggerOutcome> | TriggerOutcome;
+  readonly onTriggerFired?: (
+    handle: ExecutorSessionHandle,
+    fire: TriggerFire,
+    definition: TriggerDefinition,
+  ) => Promise<TriggerOutcome> | TriggerOutcome;
   /** 注入恢复端口；缺席 = 不恢复（不猜 agent inbox 的形状）。 */
   readonly injections?: (executorSessionId: string) => {
     recover(input: {
@@ -565,7 +569,7 @@ export function createExecutorSessionHost(
         try {
           outcome = options.onTriggerFired === undefined
             ? 'held'
-            : await options.onTriggerFired(handle, decision.fire);
+            : await options.onTriggerFired(handle, decision.fire, state!.definition!);
         } catch (error) {
           warn(`[dsh-invest] trigger delivery failed for ${executorSessionId}:${describeError(error)}`);
           outcome = 'held';
