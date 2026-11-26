@@ -154,3 +154,18 @@ it('prefers claimed items, then immediate, then next-step and inject', () => {
   expect(nextInboxItem([inject, nextTurn])?.actionId).toBe('j');
   expect(nextInboxItem([nextTurn])).toBeUndefined();
 });
+
+it('releases a deferred ask back to pending so a later wake can pump it', async () => {
+  const executor = fakeExecutor(EXEC, account('a1'));
+  await executor.submit(call('order.place', E1, { actionId: 'a' }));
+  const receipt = await executor.pumpOne(() => ({
+    outcome: 'ask' as const,
+    request: { policy: 'human-approval', deadline: 1, summary: 'order.place' },
+    defer: true as const,
+  }));
+  expect(receipt).toMatchObject({ actionId: 'a', status: 'pending' });
+  expect(executor.inbox().map((entry) => [entry.actionId, entry.status])).toEqual([['a', 'pending']]);
+  expect(executor.calls).toEqual([]);
+  expect(await executor.pumpOne(() => ({ outcome: 'allow' as const }))).toMatchObject({ status: 'accepted' });
+  expect(executor.calls.map((entry) => entry.actionId)).toEqual(['a']);
+});

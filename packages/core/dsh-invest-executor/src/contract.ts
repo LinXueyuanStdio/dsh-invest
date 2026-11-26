@@ -100,7 +100,7 @@ export type RestoredInboxItem = Omit<InboxItem, 'owner'>;
 export type AuthorizeDecision =
   | { readonly outcome: 'allow'; readonly approval?: ApprovalStamp }
   | { readonly outcome: 'deny'; readonly reason: string; readonly approval?: ApprovalStamp }
-  | { readonly outcome: 'ask'; readonly request: ApprovalRequest; readonly approval?: ApprovalStamp };
+  | { readonly outcome: 'ask'; readonly request: ApprovalRequest; readonly approval?: ApprovalStamp; readonly defer?: true };
 
 export type PumpAuthorize = (item: InboxItem) => Promise<AuthorizeDecision> | AuthorizeDecision;
 

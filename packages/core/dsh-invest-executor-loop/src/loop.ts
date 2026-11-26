@@ -151,6 +151,10 @@ class ExecutorLoopImpl implements ExecutorLoop {
   private ownNextTurn: readonly InboxItem[] = [];
   private abort: AbortController | undefined;
   private cycleId: string | undefined;
+  /** 已发出 request、等裁决的审批；裁决后写 decided 并唤醒。 */
+  private readonly deferred = new Map<string, { approvalId: string; request: ApprovalRequest; refs?: Record<string, string> }>();
+  /** 已裁决、等下一次 riskAuthorize 消费的 stamp。 */
+  private readonly stamps = new Map<string, ApprovalStamp>();
   private readonly authorize: PumpAuthorize;
 
   constructor(private readonly deps: LoopDeps) {
@@ -220,6 +224,7 @@ class ExecutorLoopImpl implements ExecutorLoop {
     this.abort?.abort();
     this.stopPromise = (async () => {
       await this.deps.clock.stop();
+      await this.withdrawDeferred();
       if (this.started !== undefined) {
         await this.started;
         await this.write({
@@ -409,27 +414,33 @@ class ExecutorLoopImpl implements ExecutorLoop {
       });
       return { outcome: 'deny', reason };
     }
+    // 上一轮已经裁决过：直接消费 stamp，不再写第二条 request/assess。
+    const decided = this.stamps.get(item.actionId);
+    if (decided !== undefined) {
+      this.stamps.delete(item.actionId);
+      return decided.outcome === 'approved'
+        ? { outcome: 'allow', approval: decided }
+        : { outcome: 'deny', reason: `approval-${decided.outcome}`, approval: decided };
+    }
     await this.write({
       v: 2,
       type: 'risk/assess',
       ...(refs === undefined ? {} : { refs }),
       data: { verdict: 'ask', scope: 'action', policyVersion: POLICY_VERSION, actionId: item.actionId },
     });
-    const approval = await this.approve(decision.request, item);
-    if (approval.stamp.outcome === 'approved') return { outcome: 'allow', approval: approval.stamp };
-    return {
-      outcome: 'deny',
-      reason: approval.withdrawn ? 'approval-withdrawn' : `approval-${approval.stamp.outcome}`,
-      approval: approval.stamp,
-    };
+    return this.requestApproval(decision.request, item, refs);
   }
 
-  private async approve(
+  /**
+   * 延迟审批：写 request 后立刻返回 ask+defer，item 由 worker 放回 pending，cycle 以
+   * blocked 收口。裁决落在 settleApproval，写 decided 后唤醒一次重泵。
+   */
+  private async requestApproval(
     request: ApprovalRequest,
     item: InboxItem,
-  ): Promise<{ stamp: ApprovalStamp; withdrawn: boolean }> {
-    const refs = this.refsOf(item.actionId);
-    const approvalId = item.actionId;
+    refs: Record<string, string> | undefined,
+  ): Promise<AuthorizeDecision> {
+    const approvalId = this.approvalIdOf(item);
     await this.write({
       v: 2,
       type: 'approval/request',
@@ -442,40 +453,91 @@ class ExecutorLoopImpl implements ExecutorLoop {
       },
     });
     const signal = this.abort?.signal;
-    let stamp: ApprovalStamp;
-    // stop 可能落在求值窗口里：那时本 cycle 的 abort 是新建的、还没被 abort 过。
-    // 先看 stopping，别再调人类审批（那会把 stop 一直挂住）。
-    if (this.stopping || this.deps.approval === undefined || signal === undefined || signal.aborted) {
-      stamp = this.timeoutStamp(request);
-    } else {
-      try {
-        stamp = await this.deps.approval(request, item, signal);
-      } catch {
-        stamp = this.timeoutStamp(request);
-      }
-    }
-    // stop 撤回未决审批：没拿到批准的请求不落 decided，也不派单（v1 在这里会按 timeout 拒绝）。
-    if (this.stopping && stamp.outcome !== 'approved') {
+    // stop 落在求值窗口：撤回请求，不落 decided，也不派单。
+    if (this.stopping || signal === undefined || signal.aborted) {
       await this.write({
         v: 2,
         type: 'approval/withdrawn',
         ...(refs === undefined ? {} : { refs }),
         data: { approvalId, by: 'policy', reason: 'stopped' },
       });
-      return { stamp, withdrawn: true };
+      return { outcome: 'deny', reason: 'approval-withdrawn', approval: this.timeoutStamp(request) };
+    }
+    // 没有 gate：与旧行为一致，当场按 timeout 拒绝。
+    if (this.deps.approval === undefined) {
+      const stamp = this.timeoutStamp(request);
+      await this.write({
+        v: 2,
+        type: 'approval/decided',
+        ...(refs === undefined ? {} : { refs }),
+        data: {
+          approvalId,
+          outcome: 'rejected',
+          by: decidedByOf(stamp),
+          policyVersion: POLICY_VERSION,
+        },
+      });
+      return { outcome: 'deny', reason: 'approval-timeout', approval: stamp };
+    }
+    const gate = this.deps.approval;
+    this.deferred.set(item.actionId, { approvalId, request, ...(refs === undefined ? {} : { refs }) });
+    void (async (): Promise<void> => {
+      let stamp: ApprovalStamp;
+      try {
+        stamp = await gate(request, item, signal);
+      } catch {
+        stamp = this.timeoutStamp(request);
+      }
+      await this.settleApproval(item.actionId, stamp);
+    })();
+    return { outcome: 'ask', request, defer: true };
+  }
+
+  /** 裁决只结算一次；stop 进行中改成 withdrawn，不再唤醒。 */
+  private async settleApproval(actionId: string, stamp: ApprovalStamp): Promise<void> {
+    const entry = this.deferred.get(actionId);
+    if (entry === undefined) return;
+    this.deferred.delete(actionId);
+    if (this.stopping) {
+      await this.write({
+        v: 2,
+        type: 'approval/withdrawn',
+        ...(entry.refs === undefined ? {} : { refs: entry.refs }),
+        data: { approvalId: entry.approvalId, by: 'policy', reason: 'stopped' },
+      });
+      return;
     }
     await this.write({
       v: 2,
       type: 'approval/decided',
-      ...(refs === undefined ? {} : { refs }),
+      ...(entry.refs === undefined ? {} : { refs: entry.refs }),
       data: {
-        approvalId,
+        approvalId: entry.approvalId,
         outcome: stamp.outcome === 'approved' ? 'approved' : 'rejected',
         by: decidedByOf(stamp),
         policyVersion: POLICY_VERSION,
       },
     });
-    return { stamp, withdrawn: false };
+    this.stamps.set(actionId, stamp);
+    this.wake();
+  }
+
+  private approvalIdOf(item: InboxItem): string {
+    return `${item.actionId}@${this.cycleId ?? 'cycle'}`;
+  }
+
+  private async withdrawDeferred(): Promise<void> {
+    const entries = [...this.deferred.values()];
+    this.deferred.clear();
+    this.stamps.clear();
+    for (const entry of entries) {
+      await this.write({
+        v: 2,
+        type: 'approval/withdrawn',
+        ...(entry.refs === undefined ? {} : { refs: entry.refs }),
+        data: { approvalId: entry.approvalId, by: 'policy', reason: 'stopped' },
+      });
+    }
   }
 
   private timeoutStamp(request: ApprovalRequest): ApprovalStamp {
