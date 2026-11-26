@@ -4311,6 +4311,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             ...(inspection?.riskMode === undefined ? {} : { riskRuleId: inspection.riskMode }),
             status: entry.state,
             ...(inspection === undefined || inspection.agents.length === 0 ? {} : { sessionIds: inspection.agents }),
+            ...(inspection === undefined || inspection.header.accounts.length === 0
+              ? {}
+              : { accountIds: inspection.header.accounts.map((account) => account.accountId) }),
           });
         }
         return rows;

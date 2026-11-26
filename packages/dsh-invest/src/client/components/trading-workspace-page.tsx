@@ -28,7 +28,7 @@ import { useExecutorPager } from '../executor-pager.ts';
 import type { InvestPagesApi } from '../invest/pages.ts';
 import type { PageSeat } from '../../shared/pages.ts';
 import { EXECUTOR_SESSION_PAGE, executorSessionPageTitle, type ExecutorSessionPageParams } from '../pages/executor-session-page.tsx';
-import { findExecutorSession, findStrategy, listStrategies, resolveView, type TradingWorkspaceView } from '../trading-workspace.ts';
+import { findExecutorSession, listStrategies, resolveView, type TradingWorkspaceView } from '../trading-workspace.ts';
 import { ActivityDialog } from './activity-dialog.tsx';
 import { ExecutorSessionLauncher } from './session-launcher.tsx';
 import { StrategyManage } from './strategy-manage.tsx';
@@ -660,37 +660,11 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     setSettingsReload((count) => count + 1);
   }, [load]);
 
-  /*
-   * 它同时是下面 `strategiesWithJsonl` 的 memo 依赖:不 memo 的话每次渲染都得到
-   * 新数组,memo 永远不命中,而 `listStrategies` 自己要对每个 strategy 做两次 filter。
-   */
-  const strategies = useMemo(() => (state === undefined ? [] : listStrategies(state)), [state]);
-  /*
-   * 新执行会话只活在 session.v1.jsonl 里，旧 state 里没有它。列表必须把这份投影
-   * 合并进来，否则「刚建的会话」在列表里永远是 0，用户只能靠刷新碰运气。
-   */
-  const strategiesWithJsonl = useMemo(() => strategies.map((strategy) => {
-    const rows = jsonlSessions.filter((row) => row.strategyId === strategy.id);
-    if (rows.length === 0) return strategy;
-    return {
-      ...strategy,
-      executorSessions: [
-        ...strategy.executorSessions,
-        ...rows.map((row) => ({
-          id: row.executorSessionId,
-          slug: row.executorSessionId,
-          name: row.title ?? row.executorSessionId,
-          strategyId: strategy.id,
-          execution: { kind: 'paper' as const, accounts: [] },
-          sessionId: '',
-          status: row.status ?? 'created',
-          startedAt: row.createdAt,
-          riskRuleId: '',
-          createdAt: row.createdAt,
-        })),
-      ],
-    };
-  }), [strategies, jsonlSessions]);
+  /* 会话只来自新 JSONL 列表；列表/详情的会话、账户与状态都由它折出来。 */
+  const strategies = useMemo(
+    () => (state === undefined ? [] : listStrategies(state, jsonlSessions)),
+    [state, jsonlSessions],
+  );
   const jsonlSessionIds = useMemo(() => new Set(jsonlSessions.map((row) => row.executorSessionId)), [jsonlSessions]);
   /*
    * 主 load 的 effect 只跑一次，但 `resolveView` 必须知道 JSONL 里有哪些会话，
@@ -741,14 +715,15 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
       || !jsonlLoaded
       || (sessionFound !== undefined && opensAsPage(sessionFound.executorSession)));
   /** 底页的策略在整页打开期间被删掉时，不要拿一个不存在的 id 去画详情。 */
+  const base = baseView.current;
   const baseStale = pageSession
-    && baseView.current.kind === 'strategy'
+    && base.kind === 'strategy'
     && state !== undefined
-    && findStrategy(state, baseView.current.strategyId) === undefined;
+    && strategies.find((entry) => entry.id === base.strategyId) === undefined;
   const displayView: TradingWorkspaceView = pageSession
-    ? (baseView.current.kind === 'session' || baseStale ? { kind: 'list' } : baseView.current)
+    ? (base.kind === 'session' || baseStale ? { kind: 'list' } : base)
     : view;
-  const strategy = state === undefined || displayView.kind === 'list' ? undefined : findStrategy(state, displayView.strategyId);
+  const strategy = displayView.kind === 'list' ? undefined : strategies.find((entry) => entry.id === displayView.strategyId);
   /* 详情页只在策略真的存在时画；state 未到 / 策略已删时退回列表，不能拿 strategy! 硬渲染。 */
   const detailStrategy = displayView.kind === 'strategy' ? strategy : undefined;
   const found = state === undefined || displayView.kind !== 'session' ? undefined : findExecutorSession(state, displayView.executorSessionId);
@@ -1035,7 +1010,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
       ) : null) : detailStrategy === undefined ? (
         <StrategyList
           t={t}
-          strategies={strategiesWithJsonl}
+          strategies={strategies}
           summaries={summaries}
           sourceLabels={sourceLabels}
           {...(locale === undefined ? {} : { locale })}
@@ -1102,7 +1077,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
       )}
       {editing === undefined || client === undefined ? null : <StrategyEditor t={t} api={client} strategyId={editing} onClose={() => { setEditing(undefined); }} onSaved={() => { setDocumentNonce((value) => value + 1); }} />}
       {backtest === undefined || client === undefined || state === undefined ? null : (() => {
-        const chosen = findStrategy(state, backtest);
+        const chosen = strategies.find((entry) => entry.id === backtest);
         return chosen === undefined ? null : (
           <ExecutorSessionLauncher
             t={t}

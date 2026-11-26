@@ -295,11 +295,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
     void Promise.all(accounts.map(async (account): Promise<readonly [string, TradeAccountStat] | undefined> => {
       try {
         const headers = withSessionHeader();
-        let response = await fetch(`/dsh-invest/executor-sessions/${encodeURIComponent(executorSessionId)}/accounts/${encodeURIComponent(account.accountId)}/summary`, { headers });
-        if (response.status === 404) {
-          // 旧宿主没有 JSONL 账户汇总接口；回退 legacy 路由，读不到就交给 view 的 portfolio。
-          response = await fetch(`/dsh-invest/trading/accounts/${encodeURIComponent(account.accountId)}/summary?executorSessionId=${encodeURIComponent(executorSessionId)}`, { headers });
-        }
+        const response = await fetch(`/dsh-invest/executor-sessions/${encodeURIComponent(executorSessionId)}/accounts/${encodeURIComponent(account.accountId)}/summary`, { headers });
         if (!response.ok) return undefined;
         const body = await response.json() as { summary?: Record<string, unknown> };
         const summary = body.summary;
