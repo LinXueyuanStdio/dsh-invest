@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'vitest';
 import {
   formatAmount,
+  formatClock,
   formatDateTime,
   formatPercent,
   formatPrice,
+  formatQuantity,
   formatRelativeTime,
   formatVolume,
 } from '../../src/client/detail-format.ts';
@@ -21,6 +23,18 @@ describe('detail formatting', () => {
     expect(formatAmount(123400)).toBe('12.34万');
     expect(formatVolume(123400)).toBe('12.34万');
     expect(formatVolume(undefined)).toBe('—');
+  });
+
+  test('数量保留有效位；逐笔时间只到秒', () => {
+    expect(formatQuantity(123400)).toBe('12.34万');
+    expect(formatQuantity(200)).toBe('200.00');
+    expect(formatQuantity(0.5)).toBe('0.5000');
+    expect(formatQuantity(0.0012)).toBe('0.0012');
+    expect(formatQuantity(0)).toBe('0.00');
+    expect(formatQuantity(undefined)).toBe('—');
+    const value = Date.parse('2026-11-05T16:14:41+08:00');
+    expect(formatClock(value, 'Asia/Shanghai')).toBe('16:14:41');
+    expect(formatClock(undefined)).toBe('—');
   });
 
   test('百分比带符号', () => {
