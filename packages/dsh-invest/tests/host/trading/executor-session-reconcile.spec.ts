@@ -49,6 +49,7 @@ function rig(options: {
   events?: readonly ExecutorEvent[];
   openOrders?: ReadonlyArray<unknown>;
   reconcileOk?: boolean;
+  snapshot?: { cash: number; positions: readonly unknown[]; equity?: number };
 }) {
   const appended: PendingExecutorEvent[] = [];
   const handle = {
@@ -65,6 +66,7 @@ function rig(options: {
         : { ok: true };
     },
     async openOrders() { return options.openOrders ?? []; },
+    ...(options.snapshot === undefined ? {} : { async snapshot() { return options.snapshot; } }),
   };
   const opened = { trading, tradingAccount: {} } as unknown as OpenedExecution;
   return {
@@ -143,4 +145,30 @@ it('records a venue failure as retryable and finishes the round', async () => {
   expect(report.failed).toBe(1);
   expect(typesOf(appended)).toEqual(['reconcile/failed']);
   expect(appended[0]?.data).toMatchObject({ retryable: true, reason: 'open-failed' });
+});
+
+it('writes venue positions and balances with the snapshot', async () => {
+  const { appended, run } = rig({
+    openOrders: [],
+    snapshot: { cash: 1000, equity: 1100, positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100 }] },
+  });
+  await run();
+  const snapshot = appended.find((event) => event.type === 'reconcile/snapshot');
+  expect(snapshot?.data).toMatchObject({
+    positions: [{ instrument: 'BTC/USDT', qty: 1, avg: 100 }],
+    balances: { cash: 1000, equity: 1100 },
+  });
+});
+
+it('adopts an external order into the book once per account', async () => {
+  const { appended, run } = rig({
+    openOrders: [{ id: 'venue-1' }, { id: 'venue-2' }],
+    snapshot: { cash: 1000, positions: [{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100 }] },
+  });
+  await run();
+  expect(appended.filter((event) => event.type === 'order/adopted')).toHaveLength(2);
+  expect(appended.filter((event) => event.type === 'book/snapshot')).toHaveLength(1);
+  expect(appended.find((event) => event.type === 'book/snapshot')?.data).toMatchObject({
+    source: 'venue', positions: [{ instrument: 'BTC/USDT', qty: 1, avg: 100 }],
+  });
 });

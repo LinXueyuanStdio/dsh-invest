@@ -1,6 +1,7 @@
 import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
 import type { ComposedAccount, ExecutorEvent } from 'dsh-invest-executor-session-format';
 import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
+import { bookSnapshotOf } from './executor-adapter.ts';
 import type { PendingExecutorEvent } from 'dsh-invest-executor';
 import type { OpenedExecution } from './executor-host.ts';
 import type { ReconcileReport } from './executor-session-contract.ts';
@@ -91,6 +92,15 @@ export async function reconcileSession(options: ReconcileOptions): Promise<Recon
 
     const diffs: Drift[] = [];
     let externalOrders: ReadonlyArray<unknown> = [];
+    let venueBook: ReturnType<typeof bookSnapshotOf> | undefined;
+    try {
+      const snapshot = await opened.trading.snapshot?.(opened.tradingAccount);
+      if (snapshot !== undefined) {
+        venueBook = bookSnapshotOf(snapshot, (opened.trading as { readonly settleCurrency?: string }).settleCurrency);
+      }
+    } catch {
+      venueBook = undefined;
+    }
     try {
       if (typeof opened.trading.reconcile === 'function') {
         const result = await opened.trading.reconcile(opened.tradingAccount);
@@ -116,6 +126,10 @@ export async function reconcileSession(options: ReconcileOptions): Promise<Recon
             accountId: account.accountId,
             source: 'venue',
             orders: externalOrders,
+            ...(venueBook === undefined ? {} : {
+              positions: venueBook.positions,
+              balances: venueBook.balances,
+            }),
           },
         });
         for (const order of local) {
@@ -147,6 +161,7 @@ export async function reconcileSession(options: ReconcileOptions): Promise<Recon
     }
 
     let unresolved = 0;
+    let bookWritten = false;
     for (const diff of diffs) {
       drift += 1;
       const driftId = `drift_${String(now())}_${diff.field}_${String(drift)}`;
@@ -173,6 +188,20 @@ export async function reconcileSession(options: ReconcileOptions): Promise<Recon
           type: 'order/adopted',
           data: { clientOrderId: diff.venue, status: 'adopted', source: 'external' },
         });
+        if (venueBook !== undefined && !bookWritten) {
+          bookWritten = true;
+          await options.append({
+            v: 2,
+            type: 'book/snapshot',
+            data: {
+              executorId: account.executorId,
+              accountId: account.accountId,
+              source: 'venue',
+              positions: venueBook.positions,
+              balances: venueBook.balances,
+            },
+          });
+        }
       }
       if (decision === 'halt') {
         // 先拉闸再收口：resolved 的 decision 记 halt，总闸由人恢复（spec R3）。
