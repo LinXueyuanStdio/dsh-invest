@@ -123,8 +123,7 @@ export const SESSION_UI_CSS = `
   font-weight: 600;
   white-space: nowrap;
 }
-.dsh-invest-executor-session-status[data-link-status="none"],
-.dsh-invest-executor-session-status[data-link-status="unlinked"] {
+.dsh-invest-executor-session-status[data-link-status="none"] {
   border-color: var(--ex-line);
   background: var(--ex-panel);
   color: var(--ex-muted);
@@ -154,6 +153,28 @@ export const SESSION_UI_CSS = `
   width: 10px;
   height: 10px;
   flex: 0 0 auto;
+}
+.dsh-invest-executor-session-status.dsh-invest-executor-session-status-join {
+  cursor: pointer;
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--ex-blue);
+  border-color: color-mix(in srgb, var(--ex-blue) 32%, var(--ex-line));
+  background: color-mix(in srgb, var(--ex-blue) 10%, transparent);
+}
+.dsh-invest-executor-session-status.dsh-invest-executor-session-status-join:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--ex-blue) 52%, var(--ex-line));
+  background: color-mix(in srgb, var(--ex-blue) 18%, transparent);
+}
+.dsh-invest-executor-session-status.dsh-invest-executor-session-status-join:focus-visible {
+  outline: 2px solid var(--ex-blue);
+  outline-offset: 1px;
+}
+.dsh-invest-executor-session-status.dsh-invest-executor-session-status-join:disabled {
+  cursor: progress;
+  opacity: .6;
 }
 /* 多个 agent session 连着同一个执行会话时，徽标的菜单里每行比默认单行多一层信息。 */
 .dsh-invest-executor-session-link-menu { min-width: 240px; }

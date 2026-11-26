@@ -187,17 +187,18 @@ import {
   type ExecutorAccount, type ExecutorReceipt, type Executor, type InboxItem,
   type PendingExecutorEvent, type PumpAuthorize,
 } from 'dsh-invest-executor';
-import { createExecutorSessionApi, ExecutorApiError, type ExecutorHistoryPage, type ExecutorHistoryRequest, type ExecutorSessionApi, type ExecutorSessionRecord, type ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
+import { createExecutorSessionApi, ExecutorApiError, type ExecutorHistoryPage, type ExecutorHistoryRequest, type ExecutorSessionApi, type ExecutorSessionLinkView, type ExecutorSessionRecord, type ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
 import { createExecutorBridge } from 'dsh-invest-executor-bridge';
 import type { ApprovalGate, RiskGate } from 'dsh-invest-executor-loop';
 import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
-import { createJsonlExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence-jsonl';
+import { createJsonlExecutorSessionPersistence, sessionDirectory } from 'dsh-invest-executor-session-persistence-jsonl';
 import type { ReconcileReport } from './host/trading/executor-session-contract.ts';
 import { adaptTradingExecutor } from './host/trading/executor-adapter.ts';
 import { createExecutorSessionHost, type ExecutorSessionHost } from './host/trading/executor-session-host.ts';
 import { pruneDeadLinks } from './host/trading/executor-link-view.ts';
 import { buildExecutorSessionHeader, scheduleOfHeader } from './host/trading/executor-session-header.ts';
 import { createExecutorSessionMarket, type ExecutorSessionMarket } from './host/trading/executor-session-market.ts';
+import { createExecutorSessionEquityStore, type ExecutorSessionEquityStore } from './host/trading/executor-session-equity.ts';
 import { reconcileSession } from './host/trading/executor-session-reconcile.ts';
 import { paperTradingAccountOf } from './host/trading/executor-session-paper-account.ts';
 import { shouldWakeOnSubmit } from './host/trading/executor-session-contract.ts';
@@ -1047,8 +1048,12 @@ export interface InvestHandlerExtras {
   trading?: (hints: WorkspaceHints) => TradingRuntime | Promise<TradingRuntime>;
   /** 新的执行会话 HTTP 面；缺席时 `/executor-sessions*` 回 503。 */
   executorSessions?: (hints: WorkspaceHints) => Promise<ExecutorSessionApi | undefined>;
-  /** 新 JSONL 会话的权益曲线；旧 runtime 里没有这条会话时由它兜底。 */
-  executorEquity?: (hints: WorkspaceHints, executorSessionId: string, options: { readonly limit?: number }) => Promise<unknown>;
+  /** 执行会话的权益曲线；按账户采样，`agent`/`account` 是读取过滤。 */
+  executorEquity?: (
+    hints: WorkspaceHints,
+    executorSessionId: string,
+    options: { readonly limit?: number; readonly agent?: string; readonly account?: string },
+  ) => Promise<{ readonly points: readonly { readonly at: number; readonly equity: number; readonly cash: number; readonly positionsValue: number }[] }>;
   /** 新执行会话的人工审批决定；缺席时 POST approvals 返回 404。 */
   decideExecutorApproval?: (hints: WorkspaceHints, executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected') => boolean | Promise<boolean>;
   setExecutorApprovalPolicy?: (hints: WorkspaceHints, executorSessionId: string, actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent') => boolean | Promise<boolean>;
@@ -2202,6 +2207,12 @@ export function createInvestHandler(
           fireWebhook: (id: string, triggerId: string, input: { readonly headers: Readonly<Record<string, string | string[] | undefined>>; readonly body?: unknown }) =>
             extras.fireExecutorWebhook!(sessionHintOf(req), id, triggerId, input),
         }),
+        readEquity: (id: string, query: { readonly agent?: string; readonly account?: string; readonly limit?: number }) =>
+          extras?.executorEquity === undefined
+            ? Promise.resolve({ points: [] })
+            : extras.executorEquity({
+              ...(sessionHintOf(req) === undefined ? {} : { sessionId: sessionHintOf(req) }),
+            }, id, query),
       })(req, res as unknown as Parameters<ReturnType<typeof createExecutorRouteHandler>>[1], route);
       if (!handled) sendError(res, route, 404, 'not-found', '未知的执行会话路由。');
       return;
@@ -4208,24 +4219,62 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     executorApis.set(`${root}\u0000${id}`, api);
     return api;
   };
+  const executorEquityStores = new Map<string, ExecutorSessionEquityStore>();
+  const equityStoreFor = (root: string): ExecutorSessionEquityStore => {
+    const cached = executorEquityStores.get(root);
+    if (cached !== undefined) return cached;
+    const sessionsRoot = join(investDir(root), 'executor-sessions');
+    const store = createExecutorSessionEquityStore({
+      fileOf: (executorSessionId) => join(sessionDirectory(sessionsRoot, null, executorSessionId), 'equity.jsonl'),
+    });
+    executorEquityStores.set(root, store);
+    return store;
+  };
   /**
-   * 权益曲线暂时是空的：v1 折的是 `account/snapshot`，v2 没有这条事件 —— `book/snapshot`
-   * 只在成交后写当前账户状态，不是按时间采样的权益序列。等 v2 有了权益时间序列的口径再
-   * 在这里折点；现在诚实画空曲线，而不是拿成交价伪造一条曲线。
+   * 执行会话的权益曲线：每次读取时把当前账户快照落一条采样，再按 agent/账户过滤返回。
+   *
+   * 采样点是「读到账户快照的时刻」的事实；不拿成交价重算。`hints.sessionId` 是发起读取的
+   * agent session，跟着采样点落盘，供界面按 agent 切换查看。
    */
   const executorEquityFor = async (
     hints: WorkspaceHints,
     executorSessionId: string,
-    _options: { readonly limit?: number } = {},
+    options: { readonly limit?: number; readonly agent?: string; readonly account?: string } = {},
   ): Promise<{ points: readonly { at: number; equity: number; cash: number; positionsValue: number }[] }> => {
     const root = await resolveWorkspace.resolve({
       ...(hints.sessionId === undefined ? {} : { sessionId: hints.sessionId as string }),
       ...(hints.cwd === undefined ? {} : { cwd: hints.cwd }),
       ...(hints.workspace === undefined ? {} : { workspace: hints.workspace }),
     });
-    // 会话不存在时 `read` 抛 not-found；v1 对缺失会话返回空曲线，这里保持同一行为。
-    await executorStackFor(root).host.read(executorSessionId).catch(() => undefined);
-    return { points: [] };
+    const store = equityStoreFor(root);
+    const api = await executorApiFor(root, executorSessionId).catch(() => undefined);
+    const view = api === undefined ? undefined : await api.snapshot(executorSessionId).catch(() => undefined);
+    if (view !== undefined) {
+      const at = Date.now();
+      const agentSessionId = typeof hints.sessionId === 'string' && hints.sessionId !== '' ? hints.sessionId : undefined;
+      const points = view.accounts.flatMap((account) => {
+        const equity = Number(account.equity);
+        if (!Number.isFinite(equity)) return [];
+        const positionsValue = view.positions
+          .filter((position) => position.accountId === account.accountId)
+          .reduce((sum, position) => sum + (Number(position.notional) || 0), 0);
+        return [{
+          at,
+          accountId: account.accountId,
+          ...(agentSessionId === undefined ? {} : { agentSessionId }),
+          equity,
+          cash: equity - positionsValue,
+          positionsValue,
+        }];
+      });
+      await store.sample(executorSessionId, points).catch(() => undefined);
+    }
+    const points = await store.read(executorSessionId, {
+      ...(options.agent === undefined ? {} : { agent: options.agent }),
+      ...(options.account === undefined ? {} : { account: options.account }),
+      ...(options.limit === undefined ? {} : { limit: options.limit }),
+    }).catch(() => []);
+    return { points: points.map(({ at, equity, cash, positionsValue }) => ({ at, equity, cash, positionsValue })) };
   };
   const executorSessionsFor = async (hints: WorkspaceHints): Promise<ExecutorSessionApi> => {
     const root = await resolveWorkspace.resolve({
@@ -4233,6 +4282,18 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       ...(hints.cwd === undefined ? {} : { cwd: hints.cwd }),
       ...(hints.workspace === undefined ? {} : { workspace: hints.workspace }),
     });
+    /*
+     * agent 侧会话被删/被归档：link 事实还在日志里，但读侧不能继续说它连着。
+     * 首帧快照与后续 SSE 走同一条收窄，否则死链接会从下一帧开始回弹。
+     */
+    const pruneLinkOf = (link: ExecutorSessionLinkView): ExecutorSessionLinkView => {
+      if (sessionsService === undefined) return link;
+      try {
+        return pruneDeadLinks(link, (agent) => sessionsService!.get(agent) !== undefined) ?? link;
+      } catch {
+        return link;
+      }
+    };
     return {
       async list() {
         const host = executorHostFor(root);
@@ -4249,7 +4310,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             ...(inspection?.mode === undefined ? {} : { mode: inspection.mode }),
             ...(inspection?.riskMode === undefined ? {} : { riskRuleId: inspection.riskMode }),
             status: entry.state,
-            ...(inspection?.agents[0] === undefined ? {} : { sessionId: inspection.agents[0] }),
+            ...(inspection === undefined || inspection.agents.length === 0 ? {} : { sessionIds: inspection.agents }),
           });
         }
         return rows;
@@ -4357,16 +4418,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       },
       async snapshot(id, request) {
         const view = await (await executorApiFor(root, id)).snapshot(id, request);
-        if (sessionsService === undefined) return view;
-        try {
-          /*
-           * agent 侧会话被删/被归档：link 事实还在日志里，但读侧不能继续说它连着。
-           * 逐个判，因为一条执行会话可以连多个会话 —— 只死一个时其余仍是有效操作者。
-           */
-          const pruned = pruneDeadLinks(view.link, (agent) => sessionsService!.get(agent) !== undefined);
-          return pruned === undefined ? view : { ...view, link: pruned };
-        } catch { /* 拿不到会话服务就保留日志里的 linked */ }
-        return view;
+        return { ...view, link: pruneLinkOf(view.link) };
       },
       async history(id, request): Promise<ExecutorHistoryPage> {
         return (await executorApiFor(root, id)).history(id, request);
@@ -4377,8 +4429,24 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         if (result.ok && shouldWakeOnSubmit(call.admission)) executorHostFor(root).wake(id);
         return result;
       },
-      async *eventStream(id, fromSeq) { yield* (await executorApiFor(root, id)).eventStream(id, fromSeq); },
-      async *journal(id, fromSeq) { yield* (await executorApiFor(root, id)).journal(id, fromSeq); },
+      async *eventStream(id, fromSeq) {
+        for await (const frame of (await executorApiFor(root, id)).eventStream(id, fromSeq)) {
+          if (frame.type === 'view/replace') {
+            yield { ...frame, view: { ...frame.view, link: pruneLinkOf(frame.view.link) } };
+          } else if (frame.patch.link !== undefined) {
+            yield { ...frame, patch: { ...frame.patch, link: pruneLinkOf(frame.patch.link) } };
+          } else {
+            yield frame;
+          }
+        }
+      },
+      async *journal(id, fromSeq) {
+        for await (const frame of (await executorApiFor(root, id)).journal(id, fromSeq)) {
+          yield frame.type === 'opened'
+            ? { ...frame, projections: { ...frame.projections, link: pruneLinkOf(frame.projections.link) } }
+            : frame;
+        }
+      },
     };
   };
   /* v8 ignore stop */

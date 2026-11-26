@@ -5889,6 +5889,24 @@ const CSS = `
   background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12));
 }
 
+/* 曲线筛选：agent 与账户两个下拉，空值 = 全部。 */
+.dsh-invest-session-equity-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dsh-invest-session-equity-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 9px;
+}
+
 /* 图例:横线画在 canvas 里,含义写在这里;renderer 不支持画线时仍能读。 */
 .dsh-invest-session-equity-guides {
   display: flex;

@@ -103,8 +103,6 @@ export const DICT_EN = {
 
   'executor.dynamics.link.none': 'No agent session bound',
   'executor.dynamics.link.linked': 'Agent session bound',
-  'executor.dynamics.link.unlinked': 'Agent session unbound',
-  'executor.dynamics.link.repaired': 'Agent session repaired',
   'executor.dynamics.link.broken': 'Agent session broken',
 
   'executor.dynamics.event.action.call': 'Action sent',
@@ -302,7 +300,5 @@ export const DICT_EN = {
   'executor.actions.meta': 'meta',
   'executor.actions.link.none': 'not linked',
   'executor.actions.link.linked': 'linked',
-  'executor.actions.link.unlinked': 'unlinked',
-  'executor.actions.link.repaired': 'repaired',
   'executor.actions.link.broken': 'broken',
 } satisfies Record<DictKey, string>;

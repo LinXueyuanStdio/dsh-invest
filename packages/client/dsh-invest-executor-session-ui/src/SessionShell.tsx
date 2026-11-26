@@ -49,6 +49,10 @@ export interface SessionShellProps {
   /** 当前页面所属的 agent session。 */
   readonly currentSessionId?: string;
   onOpenAgentSession?(sessionId: string): void;
+  /** 当前会话还没连上时，标题末尾的「加入」。 */
+  onJoinAgentSession?(): void;
+  /** 加入请求在途。 */
+  readonly joining?: boolean;
   onStop?(): void;
   /** 页面栈里的返回键；局部视图（底页/面板）不传。 */
   onBack?(): void;
@@ -292,6 +296,8 @@ export function SessionShell(props: SessionShellProps): ReactElement {
         {...(props.agentSessions === undefined ? {} : { agentSessions: props.agentSessions })}
         {...(props.currentSessionId === undefined ? {} : { currentSessionId: props.currentSessionId })}
         {...(props.onOpenAgentSession === undefined ? {} : { onOpenAgentSession: props.onOpenAgentSession })}
+        {...(props.onJoinAgentSession === undefined ? {} : { onJoinAgentSession: props.onJoinAgentSession })}
+        joining={props.joining === true}
       >
         <div className="dsh-invest-executor-session-tabs-row">
           <ViewTabs

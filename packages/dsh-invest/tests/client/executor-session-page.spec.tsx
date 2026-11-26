@@ -91,7 +91,7 @@ it('keeps the dock collapsed state and tab across top-tab switches', async () =>
 });
 
 it('reads the view again when the host reports an executor display action', async () => {
-  let link: { status: string; sessionId?: string } = { status: 'none' };
+  let link: { status: string; sessionIds?: readonly string[] } = { status: 'none' };
   const fetchMock = vi.fn(async (_input?: RequestInfo | URL, _init?: RequestInit) => new Response(
     JSON.stringify({ ...view, link }),
     { status: 200, headers: { 'content-type': 'application/json' } },
@@ -115,7 +115,7 @@ it('reads the view again when the host reports an executor display action', asyn
   expect(viewReads()).toBe(before);
 
   // 连接成功：标题末尾的徽标必须跟着变，而不是停在「未连接」。
-  link = { status: 'linked', sessionId: 'agent-1' };
+  link = { status: 'linked', sessionIds: ['agent-1'] };
   await flush(() => { RecordingSocket.last?.deliver({ ch: 'evt', topic: 'display', action: 'executor.link' }); });
   await flush(async () => { await Promise.resolve(); });
   expect(page.query('[data-link-status]')?.getAttribute('data-link-status')).toBe('linked');
@@ -131,7 +131,7 @@ it('reads the view again when the host reports an executor display action', asyn
 });
 
 it('lists every connected agent session by title and switches to the chosen one', async () => {
-  const linked = { ...view, link: { status: 'linked' as const, sessionId: 'agent-1', sessionIds: ['agent-1', 'agent-2'] } };
+  const linked = { ...view, link: { status: 'linked' as const, sessionIds: ['agent-1', 'agent-2'] } };
   vi.stubGlobal('fetch', vi.fn(async (_input?: RequestInfo | URL, _init?: RequestInit) => new Response(
     JSON.stringify(linked),
     { status: 200, headers: { 'content-type': 'application/json' } },
@@ -175,5 +175,79 @@ it('lists every connected agent session by title and switches to the chosen one'
     setUiWorkspace(undefined);
     setSessionId(undefined);
   });
+  vi.unstubAllGlobals();
+});
+
+it('offers join at the title tail only for a session that is not linked', async () => {
+  const linked = { ...view, link: { status: 'linked' as const, sessionIds: ['agent-1'] } };
+  const calls: Array<{ url: string; init?: RequestInit }> = [];
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    calls.push({ url: String(input), ...(init === undefined ? {} : { init }) });
+    if (String(input) === '/dsh-invest/executor-sessions/es_1/link' && init?.method === 'POST') {
+      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response(JSON.stringify(linked), { status: 200, headers: { 'content-type': 'application/json' } });
+  }));
+  await flush(() => { setSessionId('agent-1'); });
+  const page = mount(<ExecutorSessionPage executorSessionId="es_1" t={translatorFor('zh')} />);
+  await flush(async () => { await Promise.resolve(); });
+  // 已连接的就是当前会话：标题末尾只有状态，没有「加入」。
+  expect(page.query('[data-session-agent-join]')).toBeNull();
+
+  await flush(() => { setSessionId('agent-2'); });
+  const join = page.query('[data-session-agent-join]') as HTMLButtonElement;
+  expect(join).not.toBeNull();
+  expect(join.textContent).toContain('加入');
+  await flush(() => { join.click(); });
+  await flush(async () => { await Promise.resolve(); });
+  const linkCall = calls.find((call) => call.url === '/dsh-invest/executor-sessions/es_1/link');
+  expect(linkCall?.init?.method).toBe('POST');
+  expect(JSON.parse(String(linkCall?.init?.body))).toEqual({ agentSessionId: 'agent-2' });
+
+  page.unmount();
+  await flush(() => { setSessionId(undefined); });
+  vi.unstubAllGlobals();
+});
+
+it('filters the equity curve by agent and account', async () => {
+  const linkedView = { ...view, link: { status: 'linked' as const, sessionIds: ['agent-1'] } };
+  const calls: string[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    calls.push(url);
+    if (url.includes('/equity')) {
+      return new Response(JSON.stringify({ points: [
+        { at: 1, equity: 1000, cash: 1000, positionsValue: 0 },
+        { at: 2, equity: 1010, cash: 1010, positionsValue: 0 },
+      ] }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response(JSON.stringify(linkedView), { status: 200, headers: { 'content-type': 'application/json' } });
+  }));
+  await flush(() => { setSessionId('agent-2'); });
+  const page = mount(<ExecutorSessionPage executorSessionId="es_1" t={translatorFor('zh')} />);
+  await flush(async () => { await Promise.resolve(); });
+  await flush(() => { (page.query('[data-view-tab="trade"]') as HTMLButtonElement).click(); });
+  const agent = page.query('[data-equity-agent]') as HTMLSelectElement;
+  const account = page.query('[data-equity-account]') as HTMLSelectElement;
+  expect(agent).not.toBeNull();
+  expect(account).not.toBeNull();
+  expect(agent.options).toHaveLength(2);
+
+  await flush(() => {
+    agent.value = 'agent-1';
+    agent.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await flush(async () => { await Promise.resolve(); });
+  expect(calls.some((url) => url.includes('/equity') && url.includes('agent=agent-1'))).toBe(true);
+
+  await flush(() => {
+    account.value = 'a1';
+    account.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await flush(async () => { await Promise.resolve(); });
+  expect(calls.some((url) => url.includes('/equity') && url.includes('account=a1'))).toBe(true);
+
+  page.unmount();
+  await flush(() => { setSessionId(undefined); });
   vi.unstubAllGlobals();
 });

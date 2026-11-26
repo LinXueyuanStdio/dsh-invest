@@ -233,21 +233,19 @@ export interface ExecutorSessionSummaryView {
   readonly mode?: 'paper' | 'live' | 'testnet' | 'backtest';
   /** 冻结的风控模式。 */
   readonly riskRuleId?: string;
-  /** link/agent 的会话 id。 */
-  readonly sessionId?: string;
+  /** link/agent 的会话 id，按 opened 顺序。 */
+  readonly sessionIds?: readonly string[];
   /** 首次 running 的时间。 */
   readonly startedAt?: number;
 }
 
 export interface ExecutorSessionLinkView {
-  readonly status: 'none' | 'linked' | 'unlinked' | 'repaired' | 'broken';
-  /** 主操作者（按 link/agent-opened 顺序的第一个）；旧客户端只认这个字段。 */
-  readonly sessionId?: string;
+  readonly status: 'none' | 'linked' | 'broken';
   /**
    * 仍连着的全部 agent session（按 opened 顺序）。
    *
    * 一个执行会话本来就有 N 个平等操作者；标题末尾的「已连接」要能列出并跳到每一条。
-   * 缺席 = 旧宿主只报了一个（读侧退回 `[sessionId]`）。
+   * 缺席 = 空。
    */
   readonly sessionIds?: readonly string[];
 }
@@ -856,10 +854,10 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
     barCount: scheduler.barCount,
   };
 
-  const agent = snapshot.agents[0];
-  const link: ExecutorSessionLinkView = agent === undefined
+  const agents = [...snapshot.agents];
+  const link: ExecutorSessionLinkView = agents.length === 0
     ? { status: 'none' }
-    : { status: 'linked', sessionId: agent, sessionIds: [...snapshot.agents] };
+    : { status: 'linked', sessionIds: agents };
 
   return {
     executorSessionId: input.executorSessionId,

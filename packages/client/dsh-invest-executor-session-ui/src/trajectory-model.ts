@@ -175,7 +175,6 @@ const FACT_KEYS_EXACT: Readonly<Record<string, readonly string[]>> = {
   'title/title': ['title'],
   'link/agent-opened': ['agentSessionId', 'by'],
   'link/agent-closed': ['agentSessionId', 'reason'],
-  'link/repaired': ['sessionId', 'linkId', 'agentSeq'],
   'fill/fill': ['qty', 'price', 'fee', 'source', 'orderId', 'executorId', 'accountId', 'mode'],
   'reconcile/resolved': ['diff', 'resolvedBy', 'executorId'],
 };

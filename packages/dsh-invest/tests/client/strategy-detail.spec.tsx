@@ -64,7 +64,8 @@ function detail(overrides: {
         title: session.name, status: session.status, strategyId: 'main',
         ...(session.execution.kind === 'testnet' ? {} : { mode: session.execution.kind }),
         riskRuleId: session.riskRuleId,
-        sessionId: session.sessionId, ...(session.startedAt === undefined ? {} : { startedAt: session.startedAt }),
+        ...(session.sessionId === '' ? {} : { sessionIds: [session.sessionId] }),
+        ...(session.startedAt === undefined ? {} : { startedAt: session.startedAt }),
       }))}
       locale={overrides.locale}
       onRefresh={overrides.onRefresh}

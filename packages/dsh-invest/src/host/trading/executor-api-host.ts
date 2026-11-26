@@ -2,6 +2,7 @@ import type { ExecutorSessionApi, ExecutorSessionRecord, ExecutorSessionSource }
 import { createExecutorSessionRoutes } from 'dsh-invest-executor-api';
 import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
 import type { TriggerFireResult } from './executor-session-triggers.ts';
+import type { ExecutorEquityQuery } from './executor-session-equity.ts';
 
 
 export interface HostRequestLike {
@@ -29,6 +30,11 @@ export interface ExecutorApiHostOptions {
   readonly decideApproval?: (executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected') => boolean | Promise<boolean>;
   readonly setApprovalPolicy?: (executorSessionId: string, actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent') => boolean | Promise<boolean>;
   readonly controlSession?: (executorSessionId: string, action: 'pause' | 'resume' | 'stop') => boolean | Promise<boolean>;
+  /** 新执行会话的权益曲线；GET 时按账户采样一次再返回。 */
+  readonly readEquity?: (
+    executorSessionId: string,
+    query: ExecutorEquityQuery,
+  ) => Promise<{ readonly points: readonly { readonly at: number; readonly equity: number; readonly cash: number; readonly positionsValue: number }[] }>;
   /** external.webhook 的握手：触发 ID 来自路径，鉴权/去重头交给会话层。 */
   readonly fireWebhook?: (
     executorSessionId: string,
@@ -98,6 +104,29 @@ export function createExecutorRouteHandler(
         response.statusCode = 200;
         response.setHeader('content-type', 'application/json; charset=utf-8');
         response.end(JSON.stringify({ summary: { equity, pnl, dayPnl: 0, positionsValue: notional } }));
+        return true;
+      }
+      const equity = /^\/executor-sessions\/([^/]+)\/equity$/.exec(route);
+      if (equity !== null && (request.method ?? 'GET').toUpperCase() === 'GET' && options.readEquity !== undefined) {
+        const query = new URL(request.url ?? '/', 'http://localhost').searchParams;
+        const agent = query.get('agent') ?? undefined;
+        const account = query.get('account') ?? undefined;
+        const limitRaw = query.get('limit');
+        const limit = limitRaw === null ? undefined : Number(limitRaw);
+        if (limit !== undefined && (!Number.isInteger(limit) || limit <= 0)) {
+          response.statusCode = 400;
+          response.setHeader('content-type', 'application/json; charset=utf-8');
+          response.end(JSON.stringify({ code: 'bad-limit', message: 'limit 必须是正整数' }));
+          return true;
+        }
+        const body = await options.readEquity(decodeURIComponent(equity[1]!), {
+          ...(agent === undefined || agent === '' ? {} : { agent }),
+          ...(account === undefined || account === '' ? {} : { account }),
+          ...(limit === undefined ? {} : { limit }),
+        });
+        response.statusCode = 200;
+        response.setHeader('content-type', 'application/json; charset=utf-8');
+        response.end(JSON.stringify(body));
         return true;
       }
       const link = /^\/executor-sessions\/([^/]+)\/link$/.exec(route);
@@ -174,24 +203,6 @@ export function createExecutorRouteHandler(
         response.statusCode = reply.status;
         response.setHeader('content-type', 'application/json; charset=utf-8');
         response.end(JSON.stringify({ code: reply.code, message: reply.message }));
-        return true;
-      }
-      if ('stream' in reply) {
-        response.statusCode = 200;
-        response.setHeader('content-type', 'text/event-stream');
-        response.setHeader('cache-control', 'no-store');
-        response.setHeader('connection', 'keep-alive');
-        /*
-         * 客户端断开时 break，让生成器的 finally/return 跑掉；否则 live 模式会
-         * 每 500ms 继续读日志、往已关闭的 socket 写。
-         */
-        let closed = false;
-        request.on?.('close', () => { closed = true; });
-        for await (const frame of reply.stream) {
-          if (closed) break;
-          response.write(frame);
-        }
-        if (!closed) response.end();
         return true;
       }
       response.statusCode = 200;

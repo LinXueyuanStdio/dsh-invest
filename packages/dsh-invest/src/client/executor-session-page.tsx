@@ -8,7 +8,7 @@ import { orderChartSymbol } from './chart/order-chart-model.ts';
 import { ExecutorOrderChart } from './components/executor-order-chart.tsx';
 import { ExecutorSessionEquityChart } from './components/session-equity-chart.tsx';
 import { ExecutorSessionSurface } from './executor-session.tsx';
-import { controlExecutorSession, decideExecutorSessionApproval, readExecutorSessionHistory, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction, subscribeExecutorJournal, subscribeExecutorSessionView } from './executor-session-api.ts';
+import { controlExecutorSession, decideExecutorSessionApproval, linkExecutorSession, readExecutorSessionEquity, readExecutorSessionHistory, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction, subscribeExecutorJournal, subscribeExecutorSessionView } from './executor-session-api.ts';
 import { IconGaugeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
 import { createBookFeed } from './executor-depth.ts';
 import { sharedMarketStream } from './chart/market-stream.ts';
@@ -137,6 +137,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
   const [nonce, setNonce] = useState(0);
   const [auxTick, setAuxTick] = useState(0);
   const [streamDown, setStreamDown] = useState(false);
+  const [joining, setJoining] = useState(false);
   /*
    * 标题末尾的「已连接」要能列出**每一条**连着这条执行会话的 agent session。
    * 目录在宿主 `sessions` 里（标题/运行状态/最近活动），只读快照，不发请求。
@@ -156,6 +157,9 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
   const [equityError, setEquityError] = useState<string | undefined>(undefined);
   const [equityUnsupported, setEquityUnsupported] = useState(false);
   const [equityAttempt, setEquityAttempt] = useState(0);
+  /* 权益曲线的两个筛选：空 = 全部。选择变化重新取数（host 按 agent/账户过滤采样）。 */
+  const [equityAgent, setEquityAgent] = useState<string | undefined>(undefined);
+  const [equityAccount, setEquityAccount] = useState<string | undefined>(undefined);
   const [instruments, setInstruments] = useState<Readonly<Record<string, readonly { readonly symbol: string; readonly label?: string }[]>>>({});
   /* 首屏快照与推送共用同一条查询；盘口随页面挂载，不需要按 instrument 重建。 */
   const bookFeed = useMemo(() => createBookFeed(sharedMarketStream()), []);
@@ -327,32 +331,26 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
   useEffect(() => {
     let alive = true;
     setEquityLoading(true);
-    fetch(`/dsh-invest/trading/sessions/${encodeURIComponent(executorSessionId)}/equity?limit=500`, { headers: withSessionHeader() })
-      .then(async (response) => {
-        if (response.status === 404) {
-          if (alive) { setEquityUnsupported(true); setEquityError(undefined); }
-          return;
-        }
-        if (!response.ok) throw new Error(translate('executor.page.equityFailed', { status: response.status }));
-        const body = await response.json() as { points?: readonly unknown[] };
-        const points = (body.points ?? []).flatMap((entry): EquityPoint[] => {
-          const point = entry as Record<string, unknown>;
-          const at = point['at'];
-          const equity = point['equity'];
-          const cash = point['cash'];
-          const positionsValue = point['positionsValue'];
-          return typeof at === 'number' && typeof equity === 'number' && typeof cash === 'number' && typeof positionsValue === 'number'
-            ? [{ at, equity, cash, positionsValue }]
-            : [];
-        });
-        if (alive) { setEquityPoints(points); setEquityUnsupported(false); setEquityError(undefined); }
-      })
-      .catch((reason: unknown) => {
-        if (alive) setEquityError(reason instanceof Error ? reason.message : String(reason));
-      })
-      .finally(() => { if (alive) setEquityLoading(false); });
+    void readExecutorSessionEquity(executorSessionId, {
+      ...(equityAgent === undefined ? {} : { agent: equityAgent }),
+      ...(equityAccount === undefined ? {} : { account: equityAccount }),
+      limit: 500,
+    }).then((body) => {
+      if (!alive) return;
+      const points = body.points.filter((point): point is EquityPoint =>
+        Number.isFinite(point.at) && Number.isFinite(point.equity)
+        && Number.isFinite(point.cash) && Number.isFinite(point.positionsValue));
+      setEquityPoints(points);
+      setEquityUnsupported(false);
+      setEquityError(undefined);
+    }).catch((reason: unknown) => {
+      if (!alive) return;
+      const message = reason instanceof Error ? reason.message : String(reason);
+      if (message.includes('404')) { setEquityUnsupported(true); setEquityError(undefined); }
+      else setEquityError(message);
+    }).finally(() => { if (alive) setEquityLoading(false); });
     return () => { alive = false; };
-  }, [executorSessionId, auxTick, nonce, equityAttempt]);
+  }, [executorSessionId, auxTick, nonce, equityAttempt, equityAgent, equityAccount]);
 
   useEffect(() => {
     if (view === undefined) return;
@@ -462,10 +460,41 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
       if (sessionId === currentSessionId) return;
       openSession(sessionId);
     };
+  /*
+   * 把当前会话接进这条执行会话。HTTP 的 link 对「已经连着」回 404（写侧不重复 opened），
+   * 所以失败时重读一次：只要当前会话已经在 sessionIds 里，就当成功，不把重复点击报成错。
+   */
+  const onJoinAgentSession = currentSessionId === undefined
+    ? undefined
+    : (): void => {
+      setJoining(true);
+      void linkExecutorSession(executorSessionId, currentSessionId)
+        .then(() => { setNonce((value) => value + 1); })
+        .catch(async () => {
+          const next = await readExecutorSessionView(executorSessionId).catch(() => undefined);
+          if (next?.link.sessionIds?.includes(currentSessionId) === true) {
+            setView(next);
+            return;
+          }
+          setError(translate('executor.page.joinFailed'));
+        })
+        .finally(() => { setJoining(false); });
+    };
+  const equityAgents = linkedAgentIds.map((sessionId) => {
+    const row = agentSessions.find((entry) => entry.sessionId === sessionId);
+    return { sessionId, ...(row?.title === undefined ? {} : { title: row.title }) };
+  });
+  const equityAccounts = view.accounts.map((account) => ({ accountId: account.accountId, label: account.label }));
   return (
     <div className="dsh-invest-session-page dsh-invest-executor-session-page" data-executor-session-page>
-      <ExecutorSessionSurface t={translate} view={surfaceView} renderOrderChart={(subject: OrderChartSubject) => <ExecutorOrderChart t={translate} locale={locale ?? (t?.locale === 'en' ? 'en' : 'zh')} view={surfaceView} subject={subject} />} onOpenInstrument={(subject: OrderChartSubject) => { currentInvestService()?.openInstrument(orderChartSymbol(subject) ?? subject.instrument); }} onDownloadTransactions={onDownloadTransactions} onDownloadPositions={onDownloadPositions} agentSessions={agentSessions} {...(currentSessionId === undefined ? {} : { currentSessionId })} {...(onOpenAgentSession === undefined ? {} : { onOpenAgentSession })} ui={ui} onUi={onUi} chatHistory={chatHistory} chatConversation={conversationSnapshot} {...(onBack === undefined ? {} : { onBack })} tradeStats={tradeStats} equityCard={<ExecutorSessionEquityChart
+      <ExecutorSessionSurface t={translate} view={surfaceView} renderOrderChart={(subject: OrderChartSubject) => <ExecutorOrderChart t={translate} locale={locale ?? (t?.locale === 'en' ? 'en' : 'zh')} view={surfaceView} subject={subject} />} onOpenInstrument={(subject: OrderChartSubject) => { currentInvestService()?.openInstrument(orderChartSymbol(subject) ?? subject.instrument); }} onDownloadTransactions={onDownloadTransactions} onDownloadPositions={onDownloadPositions} agentSessions={agentSessions} {...(currentSessionId === undefined ? {} : { currentSessionId })} {...(onOpenAgentSession === undefined ? {} : { onOpenAgentSession })} {...(onJoinAgentSession === undefined ? {} : { onJoinAgentSession })} joining={joining} ui={ui} onUi={onUi} chatHistory={chatHistory} chatConversation={conversationSnapshot} {...(onBack === undefined ? {} : { onBack })} tradeStats={tradeStats} equityCard={<ExecutorSessionEquityChart
       t={t ?? fallbackTranslate}
+      agents={equityAgents}
+      {...(equityAgent === undefined ? {} : { agent: equityAgent })}
+      onAgentChange={(value: string) => { setEquityAgent(value === '' ? undefined : value); }}
+      accounts={equityAccounts}
+      {...(equityAccount === undefined ? {} : { account: equityAccount })}
+      onAccountChange={(value: string) => { setEquityAccount(value === '' ? undefined : value); }}
       points={equityPoints}
       loading={equityLoading}
       {...(equityUnsupported ? { unsupported: true } : {})}

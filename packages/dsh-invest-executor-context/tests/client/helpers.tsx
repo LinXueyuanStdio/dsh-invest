@@ -33,7 +33,7 @@ export function sessionView(): ExecutorSessionView {
     asOfSeq: 10,
     status: 'running',
     title: '多市场组合',
-    link: { status: 'linked', sessionId: 'agent-1' },
+    link: { status: 'linked', sessionIds: ['agent-1'] },
     clock: {
       status: 'running', scheduleKind: 'every', nextAt: T0 + 300_000, lastTickAt: T0 + 9_000,
       lastCause: 'schedule', coalescedCount: 0, barCount: 1,

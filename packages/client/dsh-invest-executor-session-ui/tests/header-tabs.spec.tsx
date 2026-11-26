@@ -76,7 +76,7 @@ it('renders the title, accounts, and a status badge without a session summary li
   const view = sessionView();
   const html = renderToStaticMarkup(<SessionHeader view={view} />);
   expect(html).toContain('多市场组合');
-  expect(html).toContain('未绑定');
+  expect(html).toContain('未连接');
   expect(html).not.toContain('运行中');
   expect(html).not.toContain('data-session-agent-link');
   expect(html).not.toContain('data-account-filter');
@@ -90,7 +90,7 @@ it('renders the title, accounts, and a status badge without a session summary li
 
 it('opens the linked agent session from the status badge', async () => {
   const view = sessionView();
-  const linked = { ...view, link: { status: 'linked' as const, sessionId: 'agent-1' } };
+  const linked = { ...view, link: { status: 'linked' as const, sessionIds: ['agent-1'] } };
   const onOpenAgentSession = vi.fn();
   const tree = mount(
     <SessionHeader
@@ -106,7 +106,7 @@ it('opens the linked agent session from the status badge', async () => {
 
 it('jumps to the linked session only when it is not the current one', async () => {
   const view = sessionView();
-  const linked = { ...view, link: { status: 'linked' as const, sessionId: 'agent-1', sessionIds: ['agent-1'] } };
+  const linked = { ...view, link: { status: 'linked' as const, sessionIds: ['agent-1'] } };
   const onOpenAgentSession = vi.fn();
   const tree = mount(
     <SessionHeader view={linked} currentSessionId="agent-1" onOpenAgentSession={onOpenAgentSession} />,
@@ -127,7 +127,7 @@ it('jumps to the linked session only when it is not the current one', async () =
 
 it('lists every linked agent session with status and jumps to the chosen one', async () => {
   const view = sessionView();
-  const linked = { ...view, link: { status: 'linked' as const, sessionId: 'agent-1', sessionIds: ['agent-1', 'agent-2'] } };
+  const linked = { ...view, link: { status: 'linked' as const, sessionIds: ['agent-1', 'agent-2'] } };
   const onOpenAgentSession = vi.fn();
   const now = Date.now();
   const tree = mount(
@@ -170,7 +170,7 @@ it('lists every linked agent session with status and jumps to the chosen one', a
 
 it('opens the linked-session menu on hover', async () => {
   const view = sessionView();
-  const linked = { ...view, link: { status: 'linked' as const, sessionId: 'agent-1', sessionIds: ['agent-1', 'agent-2'] } };
+  const linked = { ...view, link: { status: 'linked' as const, sessionIds: ['agent-1', 'agent-2'] } };
   const tree = mount(<SessionHeader view={linked} onOpenAgentSession={() => {}} />);
   const trigger = tree.query('[data-session-agent-menu]') as HTMLButtonElement;
   expect(document.body.querySelector('[data-session-agent-row]')).toBeNull();
@@ -187,13 +187,13 @@ it('opens the linked-session menu on hover', async () => {
   tree.unmount();
 });
 
-it('does not make broken or unlinked status clickable', () => {
+it('does not make broken or none status clickable', () => {
   const view = sessionView();
   for (const [status, text] of [
     ['broken', '已断开'],
-    ['unlinked', '未绑定'],
+    ['none', '未连接'],
   ] as const) {
-    const linked = { ...view, link: { status, ...(status === 'broken' ? { sessionId: 'agent-1' } : {}) } };
+    const linked = { ...view, link: { status } };
     const html = renderToStaticMarkup(<SessionHeader view={linked} onOpenAgentSession={() => {}} />);
     expect(html).toContain(text);
     expect(html).not.toContain('data-session-agent-link');
@@ -202,11 +202,40 @@ it('does not make broken or unlinked status clickable', () => {
 
 it('keeps the linked status button pointer affordance and icon', () => {
   const view = sessionView();
-  const linked = { ...view, status: 'stopped' as const, link: { status: 'linked' as const, sessionId: 'agent-1' } };
+  const linked = { ...view, status: 'stopped' as const, link: { status: 'linked' as const, sessionIds: ['agent-1'] } };
   const html = renderToStaticMarkup(<SessionHeader view={linked} onOpenAgentSession={() => {}} />);
   expect(html).toContain('已连接');
   expect(html).not.toContain('已暂停');
   expect(html).toContain('dsh-invest-executor-session-status-link');
   expect(html).toContain('data-session-agent-link="agent-1"');
   expect(html).toContain('<svg');
+});
+
+it('offers join at the title tail only when the current session is not linked', async () => {
+  const view = sessionView();
+  const linked = { ...view, link: { status: 'linked' as const, sessionIds: ['agent-1'] } };
+  const onJoinAgentSession = vi.fn();
+  const tree = mount(
+    <SessionHeader view={linked} currentSessionId="agent-2" onJoinAgentSession={onJoinAgentSession} />,
+  );
+  const join = tree.query('[data-session-agent-join]') as HTMLButtonElement;
+  expect(join).not.toBeNull();
+  expect(join.textContent).toContain('加入');
+  await flush(() => { join.click(); });
+  expect(onJoinAgentSession).toHaveBeenCalledTimes(1);
+  tree.unmount();
+
+  const linkedHere = mount(
+    <SessionHeader view={linked} currentSessionId="agent-1" onJoinAgentSession={onJoinAgentSession} />,
+  );
+  expect(linkedHere.query('[data-session-agent-join]')).toBeNull();
+  linkedHere.unmount();
+
+  const joining = mount(
+    <SessionHeader view={linked} currentSessionId="agent-2" onJoinAgentSession={onJoinAgentSession} joining />,
+  );
+  const busy = joining.query('[data-session-agent-join]') as HTMLButtonElement;
+  expect(busy.disabled).toBe(true);
+  expect(busy.textContent).toContain('加入中');
+  joining.unmount();
 });

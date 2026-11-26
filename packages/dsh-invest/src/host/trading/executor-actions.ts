@@ -182,9 +182,7 @@ export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: 
        */
       const current = await api.snapshot(executorSessionId).catch(() => undefined);
       const link = current?.link;
-      const already = link !== undefined
-        && (link.status === 'linked' || link.status === 'repaired')
-        && link.sessionId === agentSessionId;
+      const already = link?.status === 'linked' && (link.sessionIds ?? []).includes(agentSessionId);
       return already
         ? { ok: true, executorSessionId, alreadyLinked: true, ...(current?.title === undefined || current.title === '' ? {} : { title: current.title }) }
         : { ok: false, executorSessionId };

@@ -103,8 +103,6 @@ export const DICT_ZH = {
 
   'executor.dynamics.link.none': '未绑定 Agent 会话',
   'executor.dynamics.link.linked': 'Agent 会话已绑定',
-  'executor.dynamics.link.unlinked': 'Agent 会话已解绑',
-  'executor.dynamics.link.repaired': 'Agent 会话已修复',
   'executor.dynamics.link.broken': 'Agent 会话断开',
 
   'executor.dynamics.event.action.call': '发起动作',
@@ -302,8 +300,6 @@ export const DICT_ZH = {
   'executor.actions.meta': '元操作',
   'executor.actions.link.none': '未绑定',
   'executor.actions.link.linked': '已连接',
-  'executor.actions.link.unlinked': '未连接',
-  'executor.actions.link.repaired': '已修复',
   'executor.actions.link.broken': '连接断开',
 } as const;
 
