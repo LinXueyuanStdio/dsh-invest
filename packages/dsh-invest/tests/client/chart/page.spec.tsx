@@ -21,6 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../../src/client/chart/vela-controller.ts', () => import('./fake-vela.ts'));
 
 import { ChartPage } from '../../../src/client/components/chart-page.tsx';
+import { InvestToastHost } from '../../../src/client/components/toast-host.tsx';
 import { createHostProvider } from '../../../src/client/chart/host-provider.ts';
 import { setCurrentInvestService } from '../../../src/client/invest/current.ts';
 import { OPEN_CHART_SETTINGS_EVENT, OPEN_LAYOUT_EVENT, OPEN_TRADING_SETTINGS_EVENT } from '../../../src/client/chart/extensions.ts';
@@ -188,15 +189,21 @@ async function settle(): Promise<void> {
   });
 }
 
+/** 页面级通知宿主:生产里挂在 `shell.overlay` 上,测试里每个用例挂一份,断言看 document.body。 */
+let toastHost: ReturnType<typeof mount> | undefined;
+
 beforeEach(() => {
   fake.reset();
   SilentSocket.instances = [];
+  toastHost = mount(createElement(InvestToastHost, { t }));
 });
 
 afterEach(() => {
   setPageInvest(undefined);
   getShell()?.dispose();
   vi.unstubAllGlobals();
+  toastHost?.unmount();
+  toastHost = undefined;
 });
 
 describe('自选联动', () => {
@@ -805,7 +812,7 @@ describe('display 动作:后台做完,前端跟上', () => {
     await deliverDisplay('chart.set_symbol');
 
     expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
-    expect(view.text()).toContain(DICT_ZH['chart.notice.restoreFailed'].replace('{reason}', ''));
+    expect(document.body.textContent).toContain(DICT_ZH['chart.notice.restoreFailed'].replace('{reason}', ''));
     view.unmount();
   });
 });
@@ -843,7 +850,7 @@ describe('workspace 模式也铺根文档里的脚本指标', () => {
     const patches = server.writes.map((body) => body['patch'] as Record<string, unknown> | undefined);
     expect(patches.some((patch) => Array.isArray(patch?.['studies']) && patch['studies'].length === 0))
       .toBe(true);
-    expect(view.text()).not.toContain(DICT_ZH['chart.notice.studiesFailed'].replace('{message}', ''));
+    expect(document.body.textContent).not.toContain(DICT_ZH['chart.notice.studiesFailed'].replace('{message}', ''));
     view.unmount();
   });
 });
@@ -1050,7 +1057,7 @@ describe('扩展桥的失败路径', () => {
     await settle();
     currentVelaExtensionsBridge()!.saveReplayInterval(500);
     await settle();
-    expect(view.text()).toContain(interpolate(DICT_ZH['chart.notice.saveFailed'], { message: '磁盘满' }));
+    expect(document.body.textContent).toContain(interpolate(DICT_ZH['chart.notice.saveFailed'], { message: '磁盘满' }));
     view.unmount();
   });
 });
@@ -1554,6 +1561,29 @@ describe('换源建议', () => {
 
     await flush(() => { (target as HTMLButtonElement | undefined)?.click(); });
     expect(controller().getState().symbol).toBe('eastmoney.sh.stock:600519');
+    view.unmount();
+  });
+});
+
+describe('失败通知', () => {
+  it('保存失败弹通知,连续两次只留一张', async () => {
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)], undefined, (init) => {
+      if ((init?.method ?? 'GET') === 'PUT') throw new Error('磁盘满');
+      return okSettings();
+    });
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+
+    currentVelaExtensionsBridge()!.saveReplayInterval(500);
+    await settle();
+    const items = [...document.querySelectorAll('[data-slot="toast-item"]')];
+    expect(items).toHaveLength(1);
+    expect(items[0]!.textContent).toContain(interpolate(DICT_ZH['chart.notice.saveFailed'], { message: '磁盘满' }));
+
+    // 同一个失败再来一次:原地更新,不叠第二张。
+    currentVelaExtensionsBridge()!.saveReplayInterval(2000);
+    await settle();
+    expect(document.querySelectorAll('[data-slot="toast-item"]')).toHaveLength(1);
     view.unmount();
   });
 });
