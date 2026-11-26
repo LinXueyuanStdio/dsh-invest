@@ -3,7 +3,7 @@ import type {
 } from 'dsh-invest-executor';
 import type { ClockSchedule, ClockTimers } from 'dsh-invest-executor-clock';
 import type {
-  ApprovalGateV2, MarketObservationPort, MarketSeries, RiskGateV2,
+  ApprovalGateV2, InboundBar, MarketObservationPort, MarketSeries, RiskGateV2,
 } from 'dsh-invest-executor-loop';
 import {
   reduceExecutorSessionStateV2,
@@ -94,6 +94,15 @@ export interface ExecutorSessionHostV2 {
   list(): Promise<readonly ExecutorSessionListEntryV2[]>;
   /** 单会话投影；没有 header（不存在或只剩目录）就是 undefined，不是空投影。 */
   inspect(executorSessionId: string): Promise<ExecutorSessionInspectionV2 | undefined>;
+  /**
+   * 请求一次 `manual` tick。没 attach（未知 id、终态、已 stop）时返回 false ——
+   * 调用方不需要先问 `size`，这个返回值就是「这次唤醒有没有落到循环上」的答案。
+   */
+  wake(executorSessionId: string): boolean;
+  /** 投一根 live bar 进会话的 loop；同 wake，没 attach 时 false。 */
+  onBar(executorSessionId: string, bar: InboundBar): boolean;
+  /** 当前持有 clock+loop 的会话数（测试与诊断用，不是「打开过多少条」）。 */
+  readonly size: number;
   /** 释放循环、compose 与句柄/锁；不写 session 终态（那是 stop 的事）。 */
   close(executorSessionId: string): Promise<void>;
   /** 插件卸载/重挂：停掉全部循环、关掉全部 compose，再释放 service 的句柄与锁。 */
@@ -227,6 +236,12 @@ export function createExecutorSessionHostV2(
         if (stopping.get(executorSessionId) === run) stopping.delete(executorSessionId);
       }
     },
+
+    // 唤醒与 bar 都直接问 runtime：只有它知道这条会话此刻还有没有活着的 loop。
+    // 宿主这一层不缓存「正在跑」的判断，否则 stop 之后它会先看到过期答案。
+    wake: (executorSessionId) => runtime.wake(executorSessionId),
+    onBar: (executorSessionId, bar) => runtime.onBar(executorSessionId, bar),
+    get size() { return runtime.size; },
 
     link: (executorSessionId, agentSessionId) => service.link(executorSessionId, agentSessionId),
     unlink: (executorSessionId, agentSessionId) => service.unlink(executorSessionId, agentSessionId),
