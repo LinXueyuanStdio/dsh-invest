@@ -92,6 +92,17 @@ export const DICT_ZH = {
   'detail.capitalFlow': '全部主力净流入',
   'detail.calendar': '近期财经日历',
   'detail.ma': '近期并购重组',
+
+  'intraday.title': '分时',
+  'intraday.aria': '{ticker} 分时',
+  'intraday.price': '最新',
+  'intraday.average': '均价',
+  'intraday.prevClose': '昨收',
+  'intraday.change': '涨跌',
+  'intraday.empty': '今日暂无分时。',
+  'intraday.unavailable': '分时不可用',
+  'intraday.timeout': '分时第一帧等待超时（{seconds}s）。',
+  'intraday.loading': '分时加载中…',
 } as const;
 
 /** 一份字典必须覆盖的 key。 */

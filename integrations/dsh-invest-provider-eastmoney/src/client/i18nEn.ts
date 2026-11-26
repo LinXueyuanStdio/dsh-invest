@@ -93,4 +93,15 @@ export const DICT_EN = {
   'detail.capitalFlow': 'All main-fund inflows',
   'detail.calendar': 'Upcoming financial calendar',
   'detail.ma': 'Recent M&A and restructuring',
+
+  'intraday.title': 'Intraday',
+  'intraday.aria': '{ticker} intraday',
+  'intraday.price': 'Last',
+  'intraday.average': 'Avg',
+  'intraday.prevClose': 'Prev close',
+  'intraday.change': 'Change',
+  'intraday.empty': 'No intraday data for today yet.',
+  'intraday.unavailable': 'Intraday unavailable',
+  'intraday.timeout': 'Timed out waiting for the first intraday frame ({seconds}s).',
+  'intraday.loading': 'Loading intraday…',
 } satisfies Record<DictKey, string>;

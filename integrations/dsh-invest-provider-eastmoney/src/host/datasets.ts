@@ -112,15 +112,11 @@ import {
   type TrendsPayload,
 } from '../shared/datasets.ts';
 import { CATALOG_HOSTS, CATALOG_UT, KLINE_BASE, KLINE_UT } from '../shared/descriptor.ts';
-
-/** 出站 UA。东财对无 UA 的请求会给风控，带上更稳。 */
-const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36';
-
-/** 东财端点用的来源页；华尔街见闻的请求不能把它带过去（见 `getJson` 的 `referer`）。 */
-const EASTMONEY_REFERER = 'https://quote.eastmoney.com/';
-
-/** 华尔街见闻宏观日历的来源页。 */
-const WSCN_REFERER = 'https://wallstreetcn.com/';
+import { SYMBOL_TRENDS_DATASET, type SymbolTrendPayload } from '../shared/trends.ts';
+import { classifyFeedError, FeedError } from './errors.ts';
+import { EASTMONEY_REFERER, getJson, UA, WSCN_REFERER } from './http.ts';
+import { numberOf, textOf } from './parse.ts';
+import { fetchSymbolTrend } from './trends.ts';
 
 /** 榜单端点（与 K 线的 `push2his` 不是同一个主机）。 */
 const CLIST_PATH = '/api/qt/clist/get';
@@ -162,60 +158,7 @@ const DEFAULT_SECTORS_LIMIT = 12;
 const DEFAULT_LIMIT_UP_LIMIT = 20;
 const DEFAULT_ETF_LIMIT = 20;
 
-/** 本包认识的失败码；与核心 `FeedError` 的码同名同义。 */
-export type DatasetFailureCode = 'rate-limited' | 'upstream-error' | 'bad-args' | 'not-covered';
-
-/**
- * 带分类的失败。
- *
- * 核心**不导出** `FeedError` 的值（子插件不能 value-import 核心），所以这里给一个
- * 结构相同的类：`name` / `code` 与核心一致，核心的 `datasetErrorOf` 按 `.code`
- * 认，`classifyError` 再把它显式交给宿主。
- */
-export class FeedError extends Error {
-  readonly code: DatasetFailureCode;
-
-  /** 非 2xx 时的 HTTP 状态；网络层失败时没有。 */
-  readonly status?: number;
-
-  /** 网络层失败（连接/超时/代理）。只有这种失败值得换镜像主机重试。 */
-  readonly transport: boolean;
-
-  constructor(
-    code: DatasetFailureCode,
-    message: string,
-    options: { readonly status?: number; readonly transport?: boolean } = {},
-  ) {
-    super(message);
-    this.name = 'FeedError';
-    this.code = code;
-    this.transport = options.transport === true;
-    if (options.status !== undefined) this.status = options.status;
-  }
-}
-
-/** classifyError 只交核心认识的三分类；`bad-args` 交给结构化分类。 */
-function classifyFeedError(error: unknown): 'rate-limited' | 'upstream-error' | 'not-covered' | undefined {
-  if (!(error instanceof FeedError)) return undefined;
-  return error.code === 'bad-args' ? undefined : error.code;
-}
-
-/** 非空数字；`null` / `'-'` / 空串 → undefined（榜单里缺一格不该整表失败）。 */
-function numberOf(value: unknown): number | undefined {
-  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
-  if (typeof value === 'string' && value.trim() !== '' && value.trim() !== '-') {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : undefined;
-  }
-  return undefined;
-}
-
-/** 非空字符串。 */
-function textOf(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined;
-  const trimmed = value.trim();
-  return trimmed === '' ? undefined : trimmed;
-}
+export type { DatasetFailureCode } from './errors.ts';
 
 /** 6 位股票代码（板块代码是 `BKxxxx`，不走这里）。 */
 function tickerOf(value: unknown): string | undefined {
@@ -260,6 +203,22 @@ export function shanghaiToday(now: number = Date.now()): string {
 }
 
 /**
+ * 标的参数：主名 `ticker`，另收 `symbol` / `code`。
+ *
+ * 三个名字在调用方那边都见得到（agent 的动作、详情页、卡片），主名只写一个；
+ * 别名收进来是因为写错一个字的表现是「订阅了另一份数据」，不是报错。
+ * @param params - dataset 参数。
+ * @returns 非空代码；都没有时 undefined。
+ */
+function tickerParamOf(params: DatasetReadContext['params']): string | undefined {
+  for (const key of ['ticker', 'symbol', 'code'] as const) {
+    const text = textOf(params[key]);
+    if (text !== undefined) return text;
+  }
+  return undefined;
+}
+
+/**
  * 读涨停池的 `date`；缺省是北京时间今天。
  * @param params - 调用方参数。
  * @param now - 当前时刻（测试注入）。
@@ -272,44 +231,6 @@ function dateOf(params: DatasetReadContext['params'], now: number): string {
     throw new FeedError('bad-args', 'date 必须是 YYYY-MM-DD。');
   }
   return raw;
-}
-
-/**
- * 一份 JSON 对象；HTTP/结构失败折成 `FeedError`（消息里不带 URL/查询串）。
- * @param port - 出站面。
- * @param url - 完整 URL。
- * @param what - 诊断用的动作名。
- * @param referer - 来源页；缺省东财。别的上游必须显式给，不要把东财 referer 带过去。
- * @returns 根对象。
- */
-async function getJson(
-  port: EgressPort,
-  url: string,
-  what: string,
-  referer: string = EASTMONEY_REFERER,
-): Promise<Record<string, unknown>> {
-  let response: { readonly status: number; readonly body: unknown };
-  try {
-    response = await port.fetchJson(url, {
-      headers: { 'user-agent': UA, referer },
-    });
-  } catch (error) {
-    throw new FeedError(
-      'upstream-error',
-      `${what}请求失败：${error instanceof Error ? error.message : String(error)}`,
-      { transport: true },
-    );
-  }
-  if (response.status === 429) {
-    throw new FeedError('rate-limited', `${what}被上游限速（HTTP 429）。`, { status: response.status });
-  }
-  if (response.status < 200 || response.status >= 300) {
-    throw new FeedError('upstream-error', `${what}返回 HTTP ${response.status}。`, { status: response.status });
-  }
-  if (typeof response.body !== 'object' || response.body === null || Array.isArray(response.body)) {
-    throw new FeedError('upstream-error', `${what}返回的不是 JSON 对象。`);
-  }
-  return response.body as Record<string, unknown>;
 }
 
 /**
@@ -1910,6 +1831,31 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
   };
 
   /*
+   * 单标的分时：详情页的「分时」tab 读它。与上面那份指数分时是同一个上游端点，
+   * 但身份不同 —— 参数是代码，所以每次换标的都是另一次读取。
+   */
+  const symbolTrends: DatasetProvider = {
+    ...baseOf(
+      SYMBOL_TRENDS_DATASET,
+      { zh: '个股分时', en: 'Symbol intraday' },
+      {
+        zh: '个股/ETF 当天的分时与均价（A 股、港股、美股）',
+        en: 'Intraday price and average for one stock/ETF today (CN, HK, US)',
+      },
+    ),
+    minIntervalMs: TRENDS_MIN_INTERVAL_MS,
+    cacheTtlMs: TRENDS_MIN_INTERVAL_MS,
+    params: { ticker: { type: 'string', description: '600519 / hk00700 / AAPL' } },
+    async read(ctx) {
+      const raw = tickerParamOf(ctx.params);
+      if (raw === undefined) {
+        throw new FeedError('bad-args', '需要 ticker（A 股 6 位 / 港股 5 位 / 美股代码）。');
+      }
+      return await fetchSymbolTrend(ctx.port, raw) satisfies SymbolTrendPayload;
+    },
+  };
+
+  /*
    * 指数成分股：一份「某一刻的名单」，不是行情序列。它没有自己的轮询节奏 ——
    * 成分表按季度调整，60s 的下限 + 10min 的缓存已经足够，别把它塞进行情轮询。
    */
@@ -2373,7 +2319,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
 
   return [
     hotStocks, hotSectors, limitUp, breadth, indexQuotes, movers, hotspots,
-    capitalFlow, calendar, ma, headlines, flash, trends, indexConstituents,
+    capitalFlow, calendar, ma, headlines, flash, trends, symbolTrends, indexConstituents,
     boardMembers, stockSectors, stockFundFlow, stockResearch, stockOwnership, etfHoldings,
     etfQuotes, hkMovers, usMovers,
   ];

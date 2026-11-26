@@ -92,6 +92,7 @@ describe('apply', () => {
       'eastmoney:breadth', 'eastmoney:index-quotes', 'eastmoney:movers', 'eastmoney:hotspots',
       'eastmoney:capital-flow', 'eastmoney:calendar', 'eastmoney:ma',
       'eastmoney:headlines', 'eastmoney:flash', 'eastmoney:trends',
+      'eastmoney:symbol-trends',
       'eastmoney:index-constituents', 'eastmoney:board-members',
       'eastmoney:stock-sectors', 'eastmoney:stock-fund-flow',
       'eastmoney:stock-research', 'eastmoney:stock-ownership',

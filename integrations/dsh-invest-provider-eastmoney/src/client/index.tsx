@@ -20,7 +20,14 @@ import type {
   HomeCardsSlotName,
   HomeCardProps,
 } from 'dsh-invest-home/client/service';
+import type {
+  InstrumentDetailFace,
+  InvestDataApi,
+  LocaleFace,
+} from 'dsh-invest/client/service';
 import { registerEastmoneyExecutorUi } from './executor-ui.tsx';
+import { registerIntradayTab } from './intraday-tab.tsx';
+import { setLocaleFace } from './locale.ts';
 import {
   CALENDAR_DATASET,
   CAPITAL_FLOW_DATASET,
@@ -60,10 +67,29 @@ interface SlotsLike {
   entries?(name: string): unknown;
 }
 
+/** 注入回来的服务容器（只用到 `get`）。 */
+interface Injected {
+  get(name: string): unknown;
+}
+
 /** 浏览器插件 context 的最小切面。 */
 interface ClientCtx {
   effect(fn: () => (() => void) | void, label?: string): unknown;
   slots?: SlotsLike;
+  inject?(deps: readonly string[], fn: (injected: Injected) => (() => void) | void): (() => void) | undefined;
+}
+
+/** `ctx.invest`：详情 tab 只需要详情槽与数据推送两面。 */
+interface InvestLike {
+  readonly features: readonly string[];
+  readonly data: InvestDataApi;
+  readonly instrumentDetail?: InstrumentDetailFace;
+}
+
+/** `ctx.locale`：只读活动语言。 */
+interface LocaleLike {
+  getSnapshot(): { readonly active: string };
+  subscribe(listener: () => void): () => void;
 }
 
 /** 一个组件注册项。 */
@@ -98,6 +124,23 @@ const DETAILS: readonly ComponentSpec<HomeCardDetailProps>[] = [
 
 /** 已经挂过本插件的席位面(同一页第二次挂载不再重复注册)。 */
 const mounted = new WeakSet<object>();
+
+/** `ctx.invest` 的形状再证：特征表、数据面与详情面缺一个就不注册 tab。 */
+function investOf(value: unknown): InvestLike | undefined {
+  const face = asRecord(value);
+  if (face === null || !Array.isArray(face['features'])) return undefined;
+  const data = asRecord(face['data']);
+  if (data === null || typeof data['subscribe'] !== 'function') return undefined;
+  return value as InvestLike;
+}
+
+/** `ctx.locale` 的形状再证：只要活动语言与订阅。 */
+function localeOf(value: unknown): LocaleFace | undefined {
+  const face = asRecord(value);
+  if (face === null) return undefined;
+  if (typeof face['getSnapshot'] !== 'function' || typeof face['subscribe'] !== 'function') return undefined;
+  return value as LocaleFace;
+}
 
 /** 把未知值收窄成普通对象(数组不算)。 */
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -192,12 +235,51 @@ function injectSlot<P>(
 }
 
 /**
+ * 把「分时」tab 注册进核心的标的详情插槽。
+ *
+ * 与卡片是两条注入：`invest` 缺席只少这一个 tab；`locale` 晚到只让标题先用
+ * 默认语言。语言面要单独跟，是因为 tab 标题（`title()`）没有 `DetailContext`。
+ * @param ctx - 浏览器半 context。
+ */
+function registerIntraday(ctx: ClientCtx): void {
+  if (typeof ctx.effect !== 'function' || typeof ctx.inject !== 'function') return;
+  ctx.effect(() => {
+    let disposeTab: (() => void) | undefined;
+    const offLocale = ctx.inject?.(['locale'], (injected) => {
+      setLocaleFace(localeOf(injected.get('locale')));
+    });
+    const offInvest = ctx.inject?.(['invest'], (injected) => {
+      const invest = investOf(injected.get('invest'));
+      if (invest === undefined) return;
+      if (!invest.features.includes('instrumentDetailSlots')) return;
+      const detail = invest.instrumentDetail;
+      if (detail === undefined || typeof detail.slots?.registerTab !== 'function') return;
+      disposeTab?.();
+      disposeTab = undefined;
+      try {
+        disposeTab = registerIntradayTab(detail, invest.data);
+      } catch {
+        // 旧宿主或同 id 已经坐着：少一个 tab，不影响卡片。
+      }
+    });
+    return () => {
+      offInvest?.();
+      offLocale?.();
+      disposeTab?.();
+      disposeTab = undefined;
+      setLocaleFace(undefined);
+    };
+  }, 'eastmoney:intraday-tab');
+}
+
+/**
  * 浏览器半入口。
  * @param ctx - 浏览器插件 context。
  */
 export function apply(ctx: ClientCtx): void {
   ensureStyles();
   registerEastmoneyExecutorUi(ctx as ClientCtx & { effect?: (fn: () => () => void, label?: string) => void });
+  registerIntraday(ctx);
   const slots = slotsOf(ctx);
   if (slots === undefined) return;
   if (mounted.has(slots)) return;

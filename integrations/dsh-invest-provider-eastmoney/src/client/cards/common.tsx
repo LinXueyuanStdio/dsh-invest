@@ -9,43 +9,14 @@
 
 import type { ReactElement } from 'react';
 import type { HomeCardData } from 'dsh-invest-home/client/service';
-import { DICT_EN } from '../i18nEn.ts';
-import { DICT_ZH, type DictKey } from '../i18nZh.ts';
+import { isEnglish, translator } from '../locale.ts';
+import type { Translate } from '../locale.ts';
 
 /** 缺字段时的占位:数据里没有这一格,就不画一个像是值的 0。 */
 export const DASH = '—';
 
-/**
- * 是否英文界面。
- *
- * 与首页的 `CardFrame` / `DetailStack` 逐字一致(只认 `en`):标题由它们画,若这里
- * 用 `startsWith('en')`,`en-US` 下会出现英文 body + 中文标题的撕裂。
- * @param locale - 宿主语言。
- * @returns 英文时为 true。
- */
-export function isEnglish(locale: string | undefined): boolean {
-  return locale === 'en';
-}
-
-/** 文案函数。 */
-export type Translate = (key: DictKey, params?: Readonly<Record<string, string | number>>) => string;
-
-/**
- * 按语言取文案函数,并展开 `{name}` 占位符。
- * @param locale - 宿主语言;缺省中文。
- * @returns 文案函数。
- */
-export function translator(locale: string | undefined): Translate {
-  const dictionary: Readonly<Record<DictKey, string>> = isEnglish(locale) ? DICT_EN : DICT_ZH;
-  return (key, params) => {
-    const template = dictionary[key];
-    if (params === undefined) return template;
-    return template.replace(/\{(\w+)\}/g, (match, name: string) => {
-      const value = params[name];
-      return value === undefined ? match : String(value);
-    });
-  };
-}
+export { isEnglish, translator };
+export type { Translate };
 
 /** 加载态的几行占位;可读文本仍然在(视觉上隐藏),骨架只是视觉。 */
 function LoadingSkeleton(props: { readonly label: string }): ReactElement {
