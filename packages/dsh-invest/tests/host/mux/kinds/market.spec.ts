@@ -171,6 +171,19 @@ describe('落到 Hub', () => {
     expect(stop).toHaveBeenCalledTimes(1);
   });
 
+  test('Hub 的 {payload} 信封在 mux 前解开，客户端拿到裸载荷', async () => {
+    const { hub, calls } = fakeHub();
+    const planners = createMarketPlanners({ hub });
+    const plan = await planners.get('orderbook')!(request('orderbook', {
+      venue: 'binance', symbol: 'BTCUSDT', timeframe: '1m',
+    }));
+    const rec = recorder();
+    await plan.open(rec.sink);
+    const book = { bids: [{ price: 1, volume: 2 }], asks: [{ price: 3, volume: 4 }], asOf: 9 };
+    calls[0]?.sink.push({ payload: book, closed: true });
+    expect(rec.frames).toEqual([book]);
+  });
+
   test('orderbook 带 depth，ticker/trades 用各自的 channel', async () => {
     const { hub, calls } = fakeHub();
     const planners = createMarketPlanners({ hub });
