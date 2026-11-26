@@ -372,6 +372,22 @@ async function main() {
   } else {
     process.env.TUSHARE_ORIGIN = externalTushare;
   }
+  /*
+   * 东财 push2his 替身：只把 600519 的当天分时（trends2）换成固定响应，其余
+   * 原样转发真实上游。`EASTMONEY_TRENDS_ORIGIN` 是 provider 侧留的接缝；想打
+   * 真实端点时用 `DSH_E2E_EASTMONEY_TRENDS_ORIGIN` 覆盖，替身就不启动。
+   */
+  let eastmoney;
+  const externalEastmoney = process.env.DSH_E2E_EASTMONEY_TRENDS_ORIGIN;
+  if (externalEastmoney === undefined || externalEastmoney === '') {
+    const { startMockEastmoney } = await import('../e2e/fixtures/mock-eastmoney.mjs');
+    eastmoney = await startMockEastmoney();
+    process.env.EASTMONEY_TRENDS_ORIGIN = eastmoney.url;
+    console.info(`[e2e] mock Eastmoney trends: ${eastmoney.url}`);
+  } else {
+    process.env.EASTMONEY_TRENDS_ORIGIN = externalEastmoney;
+  }
+
   let dsh;
   let exitCode = 1;
   try {
@@ -553,6 +569,7 @@ async function main() {
     await scripted?.close();
     await viben?.close();
     await tushare?.close();
+    await eastmoney?.close();
     if (process.env.DSH_E2E_KEEP === '1') {
       console.log(`[e2e] 保留现场: home=${home} workspace=${workspace}`);
     } else {
