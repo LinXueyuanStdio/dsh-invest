@@ -1,6 +1,6 @@
 import type { ExecutorSessionView, PortfolioSlice } from 'dsh-invest-executor-api';
 import type { ReactElement, ReactNode } from 'react';
-import { LOCAL_TRANSLATE, money, type Translate } from './i18n.ts';
+import { LOCAL_TRANSLATE, dateLocale, money, type Translate } from './i18n.ts';
 import { executorLabel, executorName } from './labels.ts';
 
 /** 每个账户由宿主读到的账户汇总；缺失时回退到 view 里的投影。 */
@@ -221,6 +221,28 @@ export function TradeView({ t = LOCAL_TRANSLATE, view, selectedAccountIds = [], 
                 <small>{t('executor.trade.accountPnl')}</small>{slice.unrealizedPnl === '' ? t('executor.unread') : slice.unrealizedPnl}
               </span>
               <span className="dsh-invest-executor-session-account-slice-cell"><small>{t('executor.trade.accountExposure')}</small>{slice.exposure === '' ? t('executor.unread') : slice.exposure}</span>
+            </div>
+          );
+        })}
+      </div>
+      <div className="dsh-invest-executor-session-account-ledger" data-subscriptions>
+        <div className="dsh-invest-executor-session-account-ledger-head">
+          <b>{t('executor.trade.subscriptions')}</b>
+          <span>{t('executor.trade.subscriptionsSub')}</span>
+        </div>
+        {view.subscriptions.length === 0 ? (
+          <p className="dsh-invest-executor-session-account-empty">{t('executor.trade.subscriptionsEmpty')}</p>
+        ) : view.subscriptions.map((subscription) => {
+          const last = [...view.injects].reverse().find((entry) => entry.subscriptionId === subscription.subscriptionId);
+          return (
+            <div key={subscription.subscriptionId} className="dsh-invest-executor-session-account-slice" data-subscription data-status={subscription.status}>
+              <span className="dsh-invest-executor-session-account-slice-main">
+                <b>{subscription.kind}</b>
+                <span>{typeof subscription.key === 'string' ? subscription.key : JSON.stringify(subscription.key)}</span>
+              </span>
+              <span className="dsh-invest-executor-session-account-slice-cell"><small>{t('executor.trade.subscriptionAgent')}</small>{subscription.agentSessionId}</span>
+              <span className="dsh-invest-executor-session-account-slice-cell"><small>{t('executor.trade.subscriptionSince')}</small>{new Date(subscription.openedAt ?? subscription.requestedAt).toLocaleTimeString(dateLocale(t), { hour: '2-digit', minute: '2-digit', hour12: false })}</span>
+              <span className="dsh-invest-executor-session-account-slice-cell"><small>{t('executor.trade.subscriptionLast')}</small>{last === undefined ? t('executor.dash') : last.status}</span>
             </div>
           );
         })}

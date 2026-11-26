@@ -154,7 +154,9 @@ import { createLiveBars, type LiveBars, type LiveBarEvent, type LiveSocket, type
 import { createLiveRegistry } from './host/feed/live-registry.ts';
 import { MUX_PATH } from './shared/mux/wire.ts';
 import { createMuxServer, type MuxSocket } from './host/mux/server.ts';
-import { createMuxBroker, type MuxPlanner } from './host/mux/broker.ts';
+import { createMuxBroker, type MuxBroker, type MuxPlanner } from './host/mux/broker.ts';
+import { createMuxSessionSubscriptions, type MuxSessionSubscriptions } from './host/mux/session-subscriptions.ts';
+import { createInjectionDelivery, type InjectionDeliver } from './host/trading/inject-delivery.ts';
 import { createKindRegistry } from './host/mux/kinds/index.ts';
 import { createMarketPlanners, MARKET_KIND_INFOS, type MarketKindId } from './host/mux/kinds/market.ts';
 import { createPrivatePlanners, PRIVATE_KIND_INFOS, type PrivateKindId } from './host/mux/kinds/private.ts';
@@ -3217,12 +3219,17 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     return lakeVenues.registerMany(factory);
   };
   let wakeupSink: WakeupSink | undefined;
+  /** `ctx.agents` 的惰性持有；inject 投递晚到时仍能接上。 */
+  let agentsService: unknown;
+  /** mux broker 在 WS 服务就位后才建；executor 订阅按调用时点解析。 */
+  let muxBrokerRef: Pick<MuxBroker, 'subscribe'> | undefined;
   let approvalBroker: ApprovalBroker | undefined;
   let userQuestions: unknown;
   try {
     ctx.inject(['agents'], (injected) => {
-      wakeupSink = createAgentWakeup(injected.get('agents'));
-      return () => { wakeupSink = undefined; };
+      agentsService = injected.get('agents');
+      wakeupSink = createAgentWakeup(agentsService);
+      return () => { agentsService = undefined; wakeupSink = undefined; };
     });
   } catch (error) {
     log.warn(`agents 接线失败(信号只落盘不唤醒):${describeError(error)}`);
@@ -3679,6 +3686,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     readonly host: ExecutorSessionHost;
     readonly market: ExecutorSessionMarket;
     reconcile(executorSessionId: string): Promise<ReconcileReport>;
+    /** 关掉某个 agent 的全部订阅（unlink 用）；返回关闭条数。 */
+    closeAgentSubscriptions(agentSessionId: string): Promise<number>;
     dispose(): void;
   };
   const executorStacks = new Map<string, ExecutorStack>();
@@ -3871,6 +3880,67 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     };
     /** market 在 host 之后建（host 的 series/onAttach 要引用它），所以用可空引用转发。 */
     let market: ExecutorSessionMarket | undefined;
+    /** subscriptionId → 发起它的会话与 agent；投递与收尾都按这张表归属。 */
+    const subscriptionOwners = new Map<string, { executorSessionId: string; agentSessionId: string }>();
+    let hostForSubscriptions: ExecutorSessionHost | undefined;
+    const deliverInjection: InjectionDeliver = createInjectionDelivery({
+      append: (delivery, event) => {
+        const owner = subscriptionOwners.get(delivery.subscriptionId);
+        const compose = owner === undefined ? undefined : hostForSubscriptions?.composeOf(owner.executorSessionId);
+        // 订阅者的日志已经不在了：这帧没有可写入的事实源，直接失败由端口记账。
+        if (compose === undefined) throw new Error(`executor session for ${delivery.subscriptionId} is not attached`);
+        return compose.append(event);
+      },
+      agents: () => agentsService,
+    });
+    const subscriptions: MuxSessionSubscriptions = createMuxSessionSubscriptions({
+      broker: {
+        subscribe: (request) => {
+          const broker = muxBrokerRef;
+          if (broker === undefined) return Promise.reject(new Error('mux is not ready'));
+          return broker.subscribe(request);
+        },
+      },
+      workspaceOf: async (agentSessionId) => {
+        try {
+          return await resolveWorkspace.resolve({ sessionId: agentSessionId });
+        } catch {
+          return undefined;
+        }
+      },
+      deliver: deliverInjection,
+      warn: (message) => log.warn(message),
+    });
+    /** 每个会话一个包装端口：记录下来源，投递才知道该往哪条日志写。 */
+    const subscriptionPortOf = (executorSessionId: string) => ({
+      async open(input: { agentSessionId: string; kind: string; key: unknown }) {
+        const opened = await subscriptions.open(input);
+        subscriptionOwners.set(opened.subscriptionId, { executorSessionId, agentSessionId: input.agentSessionId });
+        return opened;
+      },
+      async close(input: { agentSessionId: string; subscriptionId: string }) {
+        const closed = await subscriptions.close(input);
+        if (closed) subscriptionOwners.delete(input.subscriptionId);
+        return closed;
+      },
+    });
+    async function closeSessionSubscriptions(executorSessionId: string): Promise<void> {
+      for (const [subscriptionId, owner] of subscriptionOwners) {
+        if (owner.executorSessionId !== executorSessionId) continue;
+        subscriptionOwners.delete(subscriptionId);
+        await subscriptions.close({ agentSessionId: owner.agentSessionId, subscriptionId }).catch(() => undefined);
+      }
+    }
+    async function closeAgentSubscriptions(agentSessionId: string): Promise<number> {
+      let closed = 0;
+      for (const [subscriptionId, owner] of subscriptionOwners) {
+        if (owner.agentSessionId !== agentSessionId) continue;
+        subscriptionOwners.delete(subscriptionId);
+        if (await subscriptions.close({ agentSessionId, subscriptionId }).catch(() => false)) closed += 1;
+      }
+      return closed;
+    }
+
     /**
      * 账户侧对账：先拿会话句柄，再经它自己的 compose 写 reconcile/*。
      * host.open 只接管 running；终态/未 attach 的会话没有可对账的执行器，报告零。
@@ -3888,6 +3958,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       buildExecutors,
       scheduleOf: scheduleOfHeader,
       market: createMarketObservationPort({ marks: (instrument) => barsCacheFor(root).marks(tickerOf(instrument)) }),
+      subscriptions: subscriptionPortOf,
       series: (handle) => market?.seriesOf(handle.id) ?? [],
       risk,
       approval,
@@ -3907,10 +3978,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       onDetach: (executorSessionId) => {
         unregisterTargets(executorSessionId);
         market?.detach(executorSessionId);
+        void closeSessionSubscriptions(executorSessionId);
       },
       now: () => Date.now(),
       warn: (message) => log.warn(message),
     });
+    hostForSubscriptions = host;
     market = createExecutorSessionMarket({
       // 与浏览器推送、旧盯盘共用同一条上游；每根新 bar 直接请求一次 immediate tick。
       live: () => liveSourceFor(root),
@@ -3929,9 +4002,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       host,
       market,
       reconcile: reconcileOf,
+      closeAgentSubscriptions,
       dispose() {
         clearInterval(reconcileTimer);
         market.dispose();
+        void subscriptions.dispose();
         void host.dispose();
       },
     };
@@ -4121,7 +4196,15 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       },
       async reconcile(id) { return executorStackFor(root).reconcile(id); },
       async link(id, agentSessionId) { return executorHostFor(root).link(id, agentSessionId); },
-      async unlink(id, agentSessionId) { return executorHostFor(root).unlink(id, agentSessionId); },
+      async unlink(id, agentSessionId) {
+        const stack = executorStackFor(root);
+        const unlinked = await stack.host.unlink(id, agentSessionId);
+        if (unlinked) {
+          const agents = agentSessionId === undefined ? await stack.host.listAgents(id).catch(() => []) : [agentSessionId];
+          for (const agent of agents) await stack.closeAgentSubscriptions(agent);
+        }
+        return unlinked;
+      },
       async createBacktest(input) {
         const executorSessionId = `es_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
         const executorId = `backtest:${input.engineId}`;
@@ -5105,6 +5188,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             plan: kindRegistry.plan,
             warn: (message) => log.warn(`${message}`),
           });
+          muxBrokerRef = muxBroker;
           const muxServer = createMuxServer({
             /*
              * 动作通道并到这条 socket 上（T6）：每条连接租一条 lane 给进程级通道，

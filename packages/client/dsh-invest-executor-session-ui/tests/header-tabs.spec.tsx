@@ -107,7 +107,7 @@ it('does not make broken or unlinked status clickable', () => {
 
 it('keeps the linked status button pointer affordance and icon', () => {
   const view = sessionView();
-  const linked = { ...view, status: 'paused' as const, link: { status: 'linked' as const, sessionId: 'agent-1' } };
+  const linked = { ...view, status: 'stopped' as const, link: { status: 'linked' as const, sessionId: 'agent-1' } };
   const html = renderToStaticMarkup(<SessionHeader view={linked} onOpenAgentSession={() => {}} />);
   expect(html).toContain('已连接');
   expect(html).not.toContain('已暂停');

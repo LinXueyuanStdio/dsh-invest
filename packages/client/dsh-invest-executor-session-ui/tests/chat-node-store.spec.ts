@@ -13,7 +13,7 @@ describe('executor node store', () => {
     const first = store.source('event:1');
     const listener = vi.fn();
     first.subscribe(listener);
-    store.replace([...initial, ...buildExecutorNodes({ turns: [], activity: [event(3, 'clock/tick', {})] })]);
+    store.replace([...initial, ...buildExecutorNodes({ turns: [], activity: [event(3, 'scheduler/tick', {})] })]);
     expect(listener).not.toHaveBeenCalled();
     expect(store.get('clock:3')?.kind).toBe('system');
   });
@@ -21,7 +21,7 @@ describe('executor node store', () => {
   it('exposes stable turn data, bottom, and process sources', () => {
     const nodes = buildExecutorNodes({
       turns: [{ turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, startSeq: 2, time: 1, status: 'closed' }],
-      activity: [event(1, 'clock/tick', {}), event(2, 'turn/start', { turn: 1 }), event(3, 'action/call', { actionId: 'a1', turn: 1 })],
+      activity: [event(1, 'scheduler/tick', {}), event(2, 'cycle/start', { turn: 1 }), event(3, 'action/call', { actionId: 'a1', turn: 1 })],
     });
     const store = createExecutorNodeStore(nodes);
     const actionSource = store.turnDataSource(1, 'action');
@@ -40,21 +40,21 @@ describe('executor node store', () => {
     const later = buildExecutorNodes({
       turns,
       activity: [
-        event(1, 'clock/tick', {}), event(2, 'turn/start', { turn: 1 }),
-        event(3, 'step/start', { turn: 1, step: 1 }), event(4, 'action/call', { actionId: 'a1', turn: 1 }),
-        event(5, 'risk/assess', { actionId: 'a1' }), event(6, 'error/error', { turn: 1 }),
-        event(7, 'turn/end', { turn: 1, reason: 'completed' }),
+        event(1, 'scheduler/tick', {}), event(2, 'cycle/start', { turn: 1 }),
+        event(3, 'agent/turn', { agentSessionId: 'a1', decision: 'act', seqFrom: 0, seqTo: 1, turn: 1 }), event(4, 'action/call', { actionId: 'a1', turn: 1 }),
+        event(5, 'risk/assess', { actionId: 'a1' }), event(6, 'error/raised', { code: 'x', scope: 'cycle', retryable: false, message: 'boom', turn: 1 }),
+        event(7, 'cycle/end', { turn: 1, reason: 'completed' }),
       ],
     });
     const before = buildExecutorGroups(later, turns);
-    expect(before.turns[0]?.groups[0]?.members).toEqual(['step:1:1', 'action:a1']);
-    expect(before.turns[0]?.groups[0]?.categories).toEqual([{ kind: 'step', count: 1 }, { kind: 'action', count: 1 }]);
+    expect(before.turns[0]?.groups[0]?.members).toEqual(['event:3', 'action:a1']);
+    expect(before.turns[0]?.groups[0]?.categories).toEqual([{ kind: 'system', count: 1 }, { kind: 'action', count: 1 }]);
     expect(before.byNode.has('tick:1')).toBe(false);
     expect(before.byNode.has('approval:a1')).toBe(false);
-    expect(before.byNode.has('event:6')).toBe(false);
+    expect(before.byNode.has('error:6')).toBe(false);
     const earlier = buildExecutorNodes({
       turns,
-      activity: [event(1, 'clock/tick', {}), event(2, 'turn/start', { turn: 1 }), event(3, 'step/start', { turn: 1, step: 1 }), event(4, 'action/call', { actionId: 'a1', turn: 1 })],
+      activity: [event(1, 'scheduler/tick', {}), event(2, 'cycle/start', { turn: 1 }), event(3, 'agent/turn', { agentSessionId: 'a1', decision: 'act', seqFrom: 0, seqTo: 1, turn: 1 }), event(4, 'action/call', { actionId: 'a1', turn: 1 })],
     });
     const after = buildExecutorGroups(earlier, turns, before.turns.flatMap((turn) => turn.groups));
     expect(after.turns[0]?.groups[0]?.key).toBe(before.turns[0]?.groups[0]?.key);

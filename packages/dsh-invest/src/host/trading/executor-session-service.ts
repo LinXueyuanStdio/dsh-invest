@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { PendingExecutorEvent } from 'dsh-invest-executor';
 import {
   assertExecutorEvent,
@@ -22,6 +23,8 @@ export interface ExecutorSessionServiceOptions {
   readonly persistence: ExecutorSessionPersistence;
   /** 只给 `append` 盖 `at`；测试靠它钉住时间戳。 */
   readonly now?: () => number;
+  /** checkpoint 的间隔；缺省 500 条事件。 */
+  readonly checkpointEvery?: number;
 }
 
 /**
@@ -102,6 +105,9 @@ export function createExecutorSessionService(
   /** 每条会话一条写入串行链（append/link/unlink）；stop 在它排空之后才写终态。 */
   const chains = new Map<string, Promise<void>>();
   const now = options.now ?? Date.now;
+  const checkpointEvery = options.checkpointEvery ?? 500;
+  /** 上次 checkpoint 盖到的 seq；它只是加速器，缺了也不影响正确性。 */
+  const checkpoints = new Map<string, number>();
 
   /** 一条 append 一批：连续编号 → 全量 guard → 一次交给句柄（句柄按批原子推进 lastSeq）。 */
   const appendAll = async (
@@ -117,7 +123,37 @@ export function createExecutorSessionService(
     }
     for (const event of stamped) assertExecutorEvent(event);
     await handle.append(stamped);
+    await maybeCheckpoint(handle, events[events.length - 1]!);
   };
+
+  /**
+   * 每 `checkpointEvery` 条事件写一次 `checkpoint/created`。digest 覆盖到当前 seq 的整份
+   * 日志：投影是日志的确定性折叠，digest 不一致就从头上重放（spec §11.1）。
+   */
+  const maybeCheckpoint = async (
+    handle: ExecutorSessionHandle,
+    last: PendingExecutorEvent,
+  ): Promise<void> => {
+    if (last.type === 'checkpoint/created' || last.type === 'session/stopped' || last.type === 'session/failed') return;
+    const covered = handle.lastSeq;
+    const previous = checkpoints.get(handle.id) ?? 0;
+    if (covered - previous < checkpointEvery) return;
+    await appendCheckpoint(handle);
+  }
+
+  async function appendCheckpoint(handle: ExecutorSessionHandle): Promise<void> {
+    const covered = handle.lastSeq;
+    // 同一条已盖过的 seq 不再写第二份：stop 的终局 checkpoint 与间隔 checkpoint 可能重合。
+    if (checkpoints.get(handle.id) === covered) return;
+    checkpoints.set(handle.id, covered);
+    const events = await options.persistence.read(handle.id);
+    const digest = createHash('sha256').update(JSON.stringify(events)).digest('hex');
+    await appendAll(handle, [{
+      v: 2,
+      type: 'checkpoint/created',
+      data: { coversThroughSeq: handle.lastSeq, projectionDigest: `sha256:${digest}` },
+    }]);
+  }
 
   const openOnce = async (sessionId: string): Promise<ExecutorSessionHandle | undefined> => {
     const cached = handles.get(sessionId);
@@ -240,6 +276,8 @@ export function createExecutorSessionService(
             // 链已排空：此刻还开着的 link 必须与 stopped 同批关掉——终态之后不能再写 link 事件。
             const current = await linkStateOf(sessionId);
             const open = current === undefined ? [] : current.agents;
+            // 终态前的 checkpoint 是最后一次加速机会；只给真的会写终态的 running 会话写。
+            if (handle.state === 'running') await appendCheckpoint(handle);
             // failed 不在这里补写：failed 也是终态，日志已经结束。
             await appendAll(handle, [
               ...open.map((id): PendingExecutorEvent => ({

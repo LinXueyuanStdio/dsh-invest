@@ -57,8 +57,6 @@ const TAPE_PAGE = 24;
 function statusTone(status: ExecutorSessionView['status']): Tone {
   switch (status) {
     case 'running': return 'ok';
-    case 'paused':
-    case 'interrupted': return 'warn';
     case 'failed': return 'bad';
     default: return 'muted';
   }

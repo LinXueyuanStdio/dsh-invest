@@ -52,8 +52,11 @@ export interface ExecutorSessionHostOptions {
     header: ExecutorSessionHeader,
     append: (event: PendingExecutorEvent) => Promise<void>,
   ) => readonly Executor[] | Promise<readonly Executor[]>;
-  /** 缺席 = 没有订阅能力（fail closed），不是「用默认端口」。 */
-  readonly subscriptions?: SubscriptionPort;
+  /**
+   * 按会话构造订阅端口；缺席 = 没有订阅能力（fail closed）。
+   * 用工厂而不是一份共享端口：投递要回写到发起订阅的那条日志。
+   */
+  readonly subscriptions?: (executorSessionId: string) => SubscriptionPort;
   /** 一个会话的时钟周期；返回 undefined 时 attach 会以硬错误拒绝。 */
   readonly scheduleOf: (header: ExecutorSessionHeader) => ClockSchedule | undefined;
   readonly market?: MarketObservationPort;
@@ -253,7 +256,9 @@ export function createExecutorSessionHost(
       const executors = await options.buildExecutors(handle.header, append);
       const compose = createSessionCompose({
         executors,
-        ...(options.subscriptions === undefined ? {} : { subscriptions: options.subscriptions }),
+        ...(options.subscriptions === undefined
+          ? {}
+          : { subscriptions: options.subscriptions(handle.id) }),
         append,
       });
       composes.set(handle.id, { handle, compose });

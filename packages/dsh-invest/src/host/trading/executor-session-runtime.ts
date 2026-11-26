@@ -130,16 +130,81 @@ export function createExecutorSessionRuntime(
    * 刚 `create` 的会话一条事件都还没物化，`events()` 会以 `not-found` 失败；空日志就是
    * `created`。把它当读失败会让 live create 永远 attach 不上。
    */
-  async function foldOf(handle: ExecutorSessionHandle): Promise<SessionFold> {
-    let events: readonly ExecutorEvent[] = [];
+  async function readEvents(handle: ExecutorSessionHandle): Promise<readonly ExecutorEvent[]> {
     try {
       const read: ExecutorEvent[] = [];
       for await (const event of handle.events()) read.push(event);
-      events = read;
+      return read;
     } catch (error) {
       if (!(error instanceof PersistenceError && error.code === 'not-found')) throw error;
+      return [];
     }
+  }
+
+  async function foldOf(handle: ExecutorSessionHandle): Promise<SessionFold> {
+    const events = await readEvents(handle);
     return { state: reduceExecutorSessionState(events), ...watermarkOf(events) };
+  }
+
+  /** 最后一条 session/started 的 by；没有就沿用 header.by。 */
+  function ownerOfLog(events: readonly ExecutorEvent[], fallback: string): string {
+    for (let index = events.length - 1; index >= 0; index -= 1) {
+      const event = events[index]!;
+      if (event.type !== 'session/started') continue;
+      const data = event.data;
+      if (data === null || typeof data !== 'object' || Array.isArray(data)) continue;
+      const by = (data as Record<string, unknown>)['by'];
+      if (typeof by === 'string' && by !== '') return by;
+    }
+    return fallback;
+  }
+
+  /** 没被 cycle/end 收口的那个 cycle；崩溃点可能停在它的中间。 */
+  function danglingCycleOf(events: readonly ExecutorEvent[]): string | undefined {
+    const open = new Set<string>();
+    for (const event of events) {
+      const data = event.data;
+      if (data === null || typeof data !== 'object' || Array.isArray(data)) continue;
+      const cycleId = (data as Record<string, unknown>)['cycleId'];
+      if (typeof cycleId !== 'string' || cycleId === '') continue;
+      if (event.type === 'cycle/start') open.add(cycleId);
+      if (event.type === 'cycle/end') open.delete(cycleId);
+    }
+    return [...open].at(-1);
+  }
+
+  /**
+   * 启动恢复只补事实，不重放副作用：recovered → 补 cycle/end → 补一次 restore tick。
+   * 只在 `opened` 且日志仍是 running 时执行；同一句柄重复 open 不会重复写（entries 命中）。
+   */
+  async function writeRecovery(
+    handle: ExecutorSessionHandle,
+    events: readonly ExecutorEvent[],
+    compose: ComposeExecutor,
+    now: () => number,
+  ): Promise<void> {
+    const last = events.at(-1);
+    const gapMs = last === undefined ? 0 : Math.max(0, now() - last.at);
+    await compose.append({
+      v: 2,
+      type: 'session/recovered',
+      data: { previousOwner: ownerOfLog(events, handle.header.by), gapMs },
+    });
+    const dangling = danglingCycleOf(events);
+    if (dangling !== undefined) {
+      await compose.append({
+        v: 2,
+        type: 'cycle/end',
+        data: { cycleId: dangling, reason: 'interrupted' },
+      });
+    }
+    await compose.append({
+      v: 2,
+      type: 'scheduler/tick',
+      data: {
+        at: now(), scheduledAt: now(), cause: 'restore', evaluated: 0, fired: 0,
+      },
+    });
   }
 
   async function attach(handle: ExecutorSessionHandle, mode: 'created' | 'opened'): Promise<void> {
@@ -158,6 +223,9 @@ export function createExecutorSessionRuntime(
           throw new Error(`executor session ${handle.id} has no clock schedule`);
         }
         const compose = await options.composeOf(handle);
+        if (mode === 'opened') {
+          await writeRecovery(handle, await readEvents(handle), compose, options.now ?? Date.now);
+        }
         const clock = createClock({
           ...(options.now === undefined ? {} : { now: options.now }),
           ...(options.timers === undefined ? {} : { timers: options.timers }),

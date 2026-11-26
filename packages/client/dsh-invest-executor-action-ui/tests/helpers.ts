@@ -26,9 +26,10 @@ export function approval(overrides: Partial<ApprovalView> = {}): ApprovalView {
 }
 export function reconcile(overrides: Partial<ReconcileView> = {}): ReconcileView {
   return {
-    status: 'drift', executorId: HK, accountId: 'a-hk',
+    status: 'drift', driftId: 'd1', decision: 'adopt', policyId: 'auto-review',
+    executorId: HK, accountId: 'a-hk',
     diff: [{ field: 'position.0700.HK', local: '0', external: '100' }],
-    source: 'external',
+    seq: 1,
     ...overrides,
   };
 }

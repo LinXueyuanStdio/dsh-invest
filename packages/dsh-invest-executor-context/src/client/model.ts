@@ -146,7 +146,7 @@ export interface PendingOrderRow {
 export interface PendingReconcileRow {
   readonly id: string;
   readonly accountId: string;
-  readonly status: 'drift' | 'failed';
+  readonly status: 'drift';
   readonly fields: number;
 }
 
@@ -419,11 +419,11 @@ export function pendingOf(view: ExecutorSessionView, selected: readonly string[]
     .sort((one, other) => (other.time ?? 0) - (one.time ?? 0))
     .map(pendingOrderRow);
   const reconciles = view.reconcile
-    .filter((row) => (row.status === 'drift' || row.status === 'failed') && keepAccount(selected, row.accountId))
+    .filter((row) => row.status === 'drift' && row.accountId !== undefined && keepAccount(selected, row.accountId))
     .map((row) => ({
-      id: `${row.accountId}:${row.executorId}:${row.status}:${row.seq ?? 0}`,
-      accountId: row.accountId,
-      status: row.status as 'drift' | 'failed',
+      id: `${row.accountId!}:${row.executorId ?? ''}:drift:${row.seq}`,
+      accountId: row.accountId!,
+      status: 'drift' as const,
       fields: row.diff.length,
     }));
   return {
@@ -442,15 +442,13 @@ const TITLES: Readonly<Record<string, string>> = {
   'action/rejected': 'executor.dynamics.event.action.rejected',
   'order/new': 'executor.dynamics.event.order.intent',
   'order/intent': 'executor.dynamics.event.order.intent',
-  'order/submitted': 'executor.dynamics.event.order.submitted',
   'order/ack': 'executor.dynamics.event.order.ack',
   'order/partial': 'executor.dynamics.event.order.partial',
   'order/filled': 'executor.dynamics.event.order.filled',
   'order/canceled': 'executor.dynamics.event.order.canceled',
   'order/rejected': 'executor.dynamics.event.order.rejected',
-  'order/expired': 'executor.dynamics.event.order.expired',
   'order/unknown': 'executor.dynamics.event.order.unknown',
-  'order/reconciled': 'executor.dynamics.event.order.reconciled',
+  'order/adopted': 'executor.dynamics.event.order.reconciled',
   'fill/fill': 'executor.dynamics.event.fill',
   'risk/assess': 'executor.dynamics.event.risk.assess',
   'risk/kill-switch': 'executor.dynamics.event.risk.killSwitch',
@@ -458,17 +456,18 @@ const TITLES: Readonly<Record<string, string>> = {
   'venue/result': 'executor.dynamics.event.venue.result',
   'venue/error': 'executor.dynamics.event.venue.error',
   'reconcile/started': 'executor.dynamics.event.reconcile.started',
+  'reconcile/snapshot': 'executor.dynamics.event.reconcile.started',
   'reconcile/drift': 'executor.dynamics.event.reconcile.drift',
-  'reconcile/assigned': 'executor.dynamics.event.reconcile.assigned',
   'reconcile/resolved': 'executor.dynamics.event.reconcile.resolved',
+  'reconcile/finished': 'executor.dynamics.event.reconcile.finished',
   'reconcile/failed': 'executor.dynamics.event.reconcile.failed',
   'session/created': 'executor.dynamics.event.session.created',
-  'session/running': 'executor.dynamics.event.session.running',
-  'session/paused': 'executor.dynamics.event.session.paused',
+  'session/started': 'executor.dynamics.event.session.running',
+  'session/recovered': 'executor.dynamics.event.session.recovered',
   'session/stopped': 'executor.dynamics.event.session.stopped',
-  'session/interrupted': 'executor.dynamics.event.session.interrupted',
   'session/failed': 'executor.dynamics.event.session.failed',
-  'error/error': 'executor.dynamics.event.error',
+  'error/raised': 'executor.dynamics.event.error',
+  'error/cleared': 'executor.dynamics.event.error',
 };
 
 /** 交易流只收交易相关事件;行情/clock/step 属于轨迹页。 */
@@ -495,11 +494,11 @@ function toneOf(type: string, value?: string): Tone {
     return value === 'allow' ? 'ok' : 'muted';
   }
   const status = value ?? type.slice(type.indexOf('/') + 1);
-  if (type === 'error/error' || type === 'risk/kill-switch') return 'bad';
+  if (type === 'error/raised' || type === 'risk/kill-switch') return 'bad';
   if (/rejected|failed|error|drift|kill-switch/u.test(status)) return 'bad';
-  if (/unknown|partial|expired|paused|interrupted|assess/u.test(status)) return 'warn';
-  if (/filled|accepted|resolved|reconciled|running|submitted|ack/u.test(status)) return 'ok';
-  if (/created|started|intent|call|assigned|repaired|policy/u.test(status)) return 'info';
+  if (/unknown|partial|assess|drift|escalate|outstanding/u.test(status)) return 'warn';
+  if (/filled|accepted|resolved|reconciled|started|running|ack|adopted|recovered/u.test(status)) return 'ok';
+  if (/created|intent|call|repaired|policy/u.test(status)) return 'info';
   return 'muted';
 }
 

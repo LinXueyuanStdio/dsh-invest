@@ -24,12 +24,11 @@ function activityView() {
     asOfSeq: 12,
     activity: [
       event(0, 1, 'session/created', {}),
-      event(100, 2, 'session/running', {}),
-      event(200, 3, 'clock/tick', {
-        at: BASE_TIME + 200, scheduledAt: BASE_TIME + 180, cause: 'schedule', coalescedCount: 0, barCount: 2,
+      event(100, 2, 'session/started', {}),
+      event(200, 3, 'scheduler/tick', {
+        at: BASE_TIME + 200, scheduledAt: BASE_TIME + 180, cause: 'schedule', evaluated: 2, fired: 1,
       }),
-      event(300, 4, 'turn/start', { turn: 1, trigger: { kind: 'clock', tickSeq: 3 } }),
-      event(400, 5, 'step/start', { turn: 1, step: 1 }),
+      event(300, 4, 'cycle/start', { turn: 1, cycleId: 'cy_1', stimulus: { kind: 'clock', cause: 'schedule' } }),
       event(500, 6, 'action/call', {
         actionId: 'act-1', name: 'order.place', actor: 'agent', admission: 'next-step',
         target: { kind: 'executor', executorId, accountId: 'a1' },
@@ -46,9 +45,8 @@ function activityView() {
         fillId: 'f1', orderId: 'c1', executorId, accountId: 'a1', mode: 'paper',
         qty: 0.05, price: 68420, fee: 0.1, source: 'session',
       }),
-      event(900, 10, 'step/end', { turn: 1, step: 1, status: 'ok' }),
-      event(1000, 11, 'turn/end', { turn: 1, reason: 'completed' }),
-      event(1100, 12, 'error/error', { code: 'venue_timeout', retryable: true, unknown: false }),
+      event(1000, 11, 'cycle/end', { turn: 1, cycleId: 'cy_1', reason: 'completed' }),
+      event(1100, 12, 'error/raised', { code: 'venue_timeout', retryable: true, message: 'venue_timeout' }),
     ],
   };
 }
@@ -69,12 +67,12 @@ function typeInto(input: HTMLInputElement, value: string): void {
 it('folds turn boundaries into sticky groups and keeps clock ticks with their turn', () => {
   const model = buildTrajectoryModel(activityView(), translatorFor('zh'));
   expect(model.groups.map((group) => group.title)).toEqual(['会话开始', '第 1 轮', '轮间事件']);
-  expect(model.groups[1]!.rows.map((row) => row.type)).toContain('clock/tick');
-  expect(model.groups[1]!.rows).toHaveLength(7);
+  expect(model.groups[1]!.rows.map((row) => row.type)).toContain('scheduler/tick');
+  expect(model.groups[1]!.rows).toHaveLength(5);
   expect(model.groups[1]!.reason).toBe('completed');
   expect(model.groups[1]!.trigger).toBe('时钟推进 #3');
-  expect(model.groups[2]!.rows.map((row) => row.type)).toEqual(['error/error']);
-  expect(model.rows).toBe(10);
+  expect(model.groups[2]!.rows.map((row) => row.type)).toEqual(['error/raised']);
+  expect(model.rows).toBe(8);
   expect(model.errors).toBe(1);
 });
 
@@ -107,7 +105,7 @@ it('filters by AND search, event family and issues', () => {
   const trades = filterTrajectoryModel(model, { query: '', category: 'trade', onlyIssues: false });
   expect(trades.groups.flatMap((group) => group.rows.map((row) => row.type))).toEqual(['order/ack', 'fill/fill']);
   const issues = filterTrajectoryModel(model, { query: '', category: 'all', onlyIssues: true });
-  expect(issues.groups.flatMap((group) => group.rows.map((row) => row.type))).toEqual(['error/error']);
+  expect(issues.groups.flatMap((group) => group.rows.map((row) => row.type))).toEqual(['error/raised']);
   const none = filterTrajectoryModel(model, { query: '不存在的关键词', category: 'all', onlyIssues: false });
   expect(none.groups).toHaveLength(0);
   expect(none.rows).toBe(0);
@@ -119,8 +117,8 @@ it('drops everything but the groups when no filter is active, so empty turns sta
     ...base,
     activity: [
       { seq: 1, time: BASE_TIME, type: 'session/created', data: {} },
-      { seq: 2, time: BASE_TIME + 100, type: 'turn/start', data: { turn: 1, trigger: { kind: 'clock', tickSeq: 1 } } },
-      { seq: 3, time: BASE_TIME + 100, type: 'turn/end', data: { turn: 1, reason: 'heartbeat' } },
+      { seq: 2, time: BASE_TIME + 100, type: 'cycle/start', data: { turn: 1, trigger: { kind: 'clock', tickSeq: 1 } } },
+      { seq: 3, time: BASE_TIME + 100, type: 'cycle/end', data: { turn: 1, reason: 'heartbeat' } },
     ],
   };
   const model = buildTrajectoryModel(view, translatorFor('zh'));
@@ -137,20 +135,20 @@ it('renders a bilingual trajectory with summary, filters and timeline', () => {
   const zh = viewHtml('zh');
   expect(zh).toContain('执行轨迹');
   expect(zh).toContain('已读到 #12');
-  expect(zh).toContain('10 条事件');
+  expect(zh).toContain('8 条事件');
   expect(zh).toContain('全部折叠');
   expect(zh).toContain('搜索轨迹');
   expect(zh).toContain('活动概览');
   expect(zh).toContain('第 1 轮');
   expect(zh).toContain('时钟推进 #3');
   expect(zh).toContain('data-trajectory-segment');
-  expect((zh.match(/data-trajectory-row/g) ?? [])).toHaveLength(10);
+  expect((zh.match(/data-trajectory-row/g) ?? [])).toHaveLength(8);
   expect(zh).toContain('提交订单');
   expect(zh).toContain('BTCUSDT');
 
   const en = viewHtml('en');
   expect(en).toContain('Execution trajectory');
-  expect(en).toContain('10 events');
+  expect(en).toContain('8 events');
   expect(en).toContain('Turn 1');
   expect(en).toContain('Place order');
   expect(en).toContain('Activity overview');
@@ -159,7 +157,7 @@ it('renders a bilingual trajectory with summary, filters and timeline', () => {
 it('opens the inspector, filters from the toolbar, and folds every group', async () => {
   const page = mount(<TrajectoryView view={activityView()} t={translatorFor('zh')} />);
   const rows = page.queryAll('[data-trajectory-row]');
-  expect(rows).toHaveLength(10);
+  expect(rows).toHaveLength(8);
 
   const actionRow = rows.find((row) => row.textContent?.includes('提交订单'))!;
   await flush(() => { (actionRow.querySelector('button') as HTMLButtonElement).click(); });
@@ -171,23 +169,23 @@ it('opens the inspector, filters from the toolbar, and folds every group', async
 
   await flush(() => { (page.query('[data-trajectory-filter="trade"]') as HTMLButtonElement).click(); });
   expect(page.queryAll('[data-trajectory-row]')).toHaveLength(2);
-  expect(page.text()).toContain('匹配 2 / 10 条');
+  expect(page.text()).toContain('匹配 2 / 8 条');
   await flush(() => { (page.query('[data-trajectory-clear]') as HTMLButtonElement).click(); });
-  expect(page.queryAll('[data-trajectory-row]')).toHaveLength(10);
+  expect(page.queryAll('[data-trajectory-row]')).toHaveLength(8);
 
   await flush(() => { (page.query('[data-trajectory-collapse-all]') as HTMLButtonElement).click(); });
   expect(page.queryAll('[data-trajectory-row]')).toHaveLength(0);
   expect(page.queryAll('[data-trajectory-group-head]')).toHaveLength(3);
   await flush(() => { (page.query('[data-trajectory-collapse-all]') as HTMLButtonElement).click(); });
-  expect(page.queryAll('[data-trajectory-row]')).toHaveLength(10);
+  expect(page.queryAll('[data-trajectory-row]')).toHaveLength(8);
 
   typeInto(page.query('[data-trajectory-search]') as HTMLInputElement, '68420');
   await Promise.resolve();
-  expect(page.text()).toContain('匹配 3 / 10 条');
+  expect(page.text()).toContain('匹配 3 / 8 条');
   expect(page.queryAll('[data-trajectory-row]')).toHaveLength(3);
   typeInto(page.query('[data-trajectory-search]') as HTMLInputElement, '');
   await Promise.resolve();
-  expect(page.queryAll('[data-trajectory-row]')).toHaveLength(10);
+  expect(page.queryAll('[data-trajectory-row]')).toHaveLength(8);
 });
 
 it('falls back to the request inbox when the live event stream is empty', () => {
@@ -216,13 +214,13 @@ it('shows a searchable empty state instead of a blank pane', () => {
 it('keeps timeline segments at one per row and degrades only for very long logs', () => {
   const model = buildTrajectoryModel(activityView(), translatorFor('zh'));
   const timeline = buildTrajectoryTimeline(model.groups);
-  expect(timeline.filter((item) => item.kind === 'row')).toHaveLength(10);
+  expect(timeline.filter((item) => item.kind === 'row')).toHaveLength(8);
   const many = {
     ...activityView(),
     activity: Array.from({ length: 400 }, (_, index) => ({
       seq: index + 1,
       time: BASE_TIME + index,
-      type: index % 20 === 0 ? 'error/error' : 'clock/tick',
+      type: index % 20 === 0 ? 'error/raised' : 'scheduler/tick',
       data: { cause: 'schedule', coalescedCount: 0, barCount: index },
     })),
   };

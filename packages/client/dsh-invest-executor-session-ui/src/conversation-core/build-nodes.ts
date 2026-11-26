@@ -1,7 +1,7 @@
 /** Merge one activity window into stable conversation nodes. */
 import type { ActivityEventView, ExecutorTurnView } from 'dsh-invest-executor-api';
 import type { ExecutorChatNode, ExecutorNodeBuildInput, ExecutorNodeData, ExecutorNodePresentation, ExecutorProjectionInput } from './types.ts';
-import { identityOf, tickSeqByAnchor } from './node-key.ts';
+import { identityOf, tickSeqByAnchor, turnBySeq } from './node-key.ts';
 
 /**
  * Group events by semantic identity. The first event fixes `anchorSeq`; later
@@ -10,6 +10,7 @@ import { identityOf, tickSeqByAnchor } from './node-key.ts';
 export function buildExecutorNodes(input: ExecutorNodeBuildInput): readonly ExecutorChatNode[] {
   const tickMap = tickSeqByAnchor(input.turns);
   const boundaryTicks = new Set(input.turns.map((turn) => turn.anchorSeq));
+  const turnMap = turnBySeq(input.turns);
   const byKey = new Map<string, ExecutorChatNode>();
   let inheritedTurn: number | undefined;
   for (const event of input.activity) {
@@ -17,6 +18,8 @@ export function buildExecutorNodes(input: ExecutorNodeBuildInput): readonly Exec
       ? event.data as Record<string, unknown>
       : {};
     if (typeof data['turn'] === 'number' && Number.isSafeInteger(data['turn'])) inheritedTurn = data['turn'];
+    const seqTurn = turnMap.get(event.seq);
+    if (seqTurn !== undefined) inheritedTurn = seqTurn;
     const identity = identityOf(event, tickMap, inheritedTurn, boundaryTicks);
     const previous = byKey.get(identity.key);
     if (previous === undefined) {
@@ -176,15 +179,16 @@ function dataOf(kind: ExecutorChatNode['kind'], events: readonly ActivityEventVi
         kind,
         tickSeq: turns.find((turn) => turn.anchorSeq === (last?.seq ?? 0))?.tickSeq ?? null,
         ...(typeof data['cause'] === 'string' ? { cause: data['cause'] } : {}),
-        ...(typeof data['barCount'] === 'number' ? { barCount: data['barCount'] } : {}),
+        ...(typeof data['evaluated'] === 'number' ? { barCount: data['evaluated'] } : {}),
       };
     case 'turn-process': {
-      const turn = turns.find((entry) => entry.turn === data['turn']);
+      const first = events[0];
+      const match = turns.find((entry) => entry.turnSeq === (first?.seq ?? 0) || entry.endSeq === (last?.seq ?? 0));
       const reason = typeof data['reason'] === 'string' ? data['reason'] : undefined;
       return {
         kind,
-        turn: typeof data['turn'] === 'number' ? data['turn'] : 0,
-        status: turn?.status ?? 'open',
+        turn: match?.turn ?? (typeof data['turn'] === 'number' ? data['turn'] : 0),
+        status: match?.status ?? 'open',
         ...(reason === undefined ? {} : { reason }),
       };
     }

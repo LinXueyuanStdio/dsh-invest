@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { planReconcile, reconcilePolicyOf, RECONCILE_POLICIES } from '../../../src/host/trading/reconcile-policy.ts';
+import { reconcileDecisionOf, reconcilePolicyOf, RECONCILE_POLICIES } from '../../../src/host/trading/reconcile-policy.ts';
 
 it('内置三条策略，未知 id 回落到 record', () => {
   expect(RECONCILE_POLICIES.map((policy) => policy.id)).toEqual(['record', 'auto-review', 'halt']);
@@ -7,14 +7,18 @@ it('内置三条策略，未知 id 回落到 record', () => {
   expect(reconcilePolicyOf(undefined)).toMatchObject({ id: 'record' });
 });
 
-it('record 只派任务不叫醒；auto-review 叫醒；halt 先停再叫醒', () => {
-  expect(planReconcile('record', undefined)).toMatchObject({ assign: true, notify: false, halt: false, target: 'current' });
-  expect(planReconcile('auto-review', undefined)).toMatchObject({ assign: true, notify: true, halt: false, target: 'current' });
-  expect(planReconcile('halt', undefined)).toMatchObject({ assign: true, notify: true, halt: true, target: 'current' });
+it('record 只采纳交易所多出的单，其余留待人工', () => {
+  expect(reconcileDecisionOf('record', 'external-order')).toBe('adopt');
+  expect(reconcileDecisionOf('record', 'missing-order')).toBe('escalate');
+  expect(reconcileDecisionOf('record', 'venue-mismatch')).toBe('escalate');
 });
 
-it('只有 auto-review 接受后台新会话；其它策略忽略 target', () => {
-  expect(planReconcile('auto-review', { target: 'new' }).target).toBe('new');
-  expect(planReconcile('halt', { target: 'new' }).target).toBe('current');
-  expect(planReconcile('record', { target: 'new' }).target).toBe('new');
+it('auto-review 额外忽略本地多出的挂单', () => {
+  expect(reconcileDecisionOf('auto-review', 'missing-order')).toBe('ignore');
+  expect(reconcileDecisionOf('auto-review', 'venue-mismatch')).toBe('escalate');
+});
+
+it('halt 对任何差异都拉闸', () => {
+  expect(reconcileDecisionOf('halt', 'external-order')).toBe('halt');
+  expect(reconcileDecisionOf('halt', 'venue-mismatch')).toBe('halt');
 });

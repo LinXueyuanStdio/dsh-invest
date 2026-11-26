@@ -12,14 +12,14 @@ function fixture(events: number, turns: number): { activity: ActivityEventView[]
   let seq = 1;
   for (let turn = 1; turn <= turns; turn += 1) {
     const anchor = seq;
-    activity.push({ seq: seq++, time: seq, type: 'clock/tick', data: { barCount: 1 } });
+    activity.push({ seq: seq++, time: seq, type: 'scheduler/tick', data: { barCount: 1 } });
     const start = seq;
-    activity.push({ seq: seq++, time: seq, type: 'turn/start', data: { turn, trigger: { kind: 'clock', tickSeq: turn } } });
+    activity.push({ seq: seq++, time: seq, type: 'cycle/start', data: { turn, trigger: { kind: 'clock', tickSeq: turn } } });
     for (let index = 0; index < perTurn - 3; index += 1) {
       activity.push({ seq: seq++, time: seq, type: 'step/start', data: { turn, step: 1 } });
       activity.push({ seq: seq++, time: seq, type: 'action/call', data: { actionId: `a-${turn}-${index}`, turn } });
     }
-    activity.push({ seq: seq++, time: seq, type: 'turn/end', data: { turn, reason: 'completed' } });
+    activity.push({ seq: seq++, time: seq, type: 'cycle/end', data: { turn, reason: 'completed' } });
     outline.push({ turn, anchorSeq: anchor, turnSeq: start, tickSeq: turn, startSeq: start, endSeq: activity.at(-1)?.seq, time: anchor, status: 'closed' });
   }
   return { activity, outline };

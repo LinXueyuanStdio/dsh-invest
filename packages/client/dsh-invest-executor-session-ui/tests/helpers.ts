@@ -77,6 +77,8 @@ export function sessionView(): ExecutorSessionView {
     },
     approvals,
     reconcile: [],
+    subscriptions: [],
+    injects: [],
     activity: [],
   };
 }
