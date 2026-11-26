@@ -15,7 +15,7 @@ import { TradeView, type TradeAccountStat } from './TradeView.tsx';
 import { TrajectoryView } from './TrajectoryView.tsx';
 import { ViewTabs } from './ViewTabs.tsx';
 import type { CollapseTiming, SessionUiAction, SessionUiState } from './state.ts';
-import { buildDockViews, pendingApprovalOf, type TicketSeed } from './views.tsx';
+import { buildDockViews, pendingApprovalOf, type OrderChartSubject, type TicketSeed } from './views.tsx';
 import { translatorFor, type Translate } from './i18n.ts';
 
 export interface SessionShellProps {
@@ -62,6 +62,8 @@ export interface SessionShellProps {
   /** More 菜单里的插件入口；核心负责接到宿主导航。 */
   onBrowsePlugins?(): void;
   onCreatePlugin?(): void;
+  /** 下单 dock 左侧的走势图；Vela 留在核心，展示包只给位置。 */
+  renderOrderChart?(subject: OrderChartSubject): ReactNode;
 }
 
 export function SessionShell(props: SessionShellProps): ReactElement {
@@ -71,6 +73,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
   const [orderFilters, setOrderFilters] = useState<RecordFilters>({});
   const [fillFilters, setFillFilters] = useState<RecordFilters>({});
   const [ticketSeed, setTicketSeed] = useState<TicketSeed | undefined>(undefined);
+  const [orderInstrument, setOrderInstrument] = useState<{ readonly executorId: string; readonly instrument: string } | undefined>(undefined);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const seatRef = useRef<HTMLDivElement | null>(null);
   const pendingApprovals = pendingApprovalOf(view, ui);
@@ -110,6 +113,9 @@ export function SessionShell(props: SessionShellProps): ReactElement {
     ...(props.pickSymbol === undefined ? {} : { pickSymbol: props.pickSymbol }),
     ticketSeed,
     onPositionAction,
+    onOrderInstrumentChange: (next) => {
+      setOrderInstrument((current) => current?.executorId === next.executorId && current.instrument === next.instrument ? current : next);
+    },
     onSubmitTicket: (call) => {
       props.onSubmitTicket?.(call);
       onUi({ type: 'order-submitted' });
@@ -174,7 +180,32 @@ export function SessionShell(props: SessionShellProps): ReactElement {
       <PluginTab view={view} selectedAccountIds={ui.selectedAccountIds} {...(props.tradeStats === undefined ? {} : { stats: props.tradeStats })} />
     </div>
   );
-  const dockBody = ui.dockTab === 'order' ? dock.order : ui.dockTab === 'positions' ? dock.positions : dock.orders;
+  const chartSubject: OrderChartSubject | undefined = dock.orderSubject === undefined
+    ? undefined
+    : {
+      ...dock.orderSubject,
+      instrument: orderInstrument?.executorId === dock.orderSubject.executorId
+        ? orderInstrument.instrument
+        : dock.orderSubject.instrument,
+    };
+  /*
+   * 收起 dock、切到别的 dock tab、审批接管 composer 时都不留图：图槽不在 DOM，
+   * 核心的 bars 订阅也就跟着退掉。
+   */
+  const orderChart = ui.dockTab === 'order' && !ui.collapsed && pendingApprovals.length === 0
+    && chartSubject !== undefined && props.renderOrderChart !== undefined
+    ? props.renderOrderChart(chartSubject)
+    : undefined;
+  const dockBody = ui.dockTab === 'order'
+    ? orderChart === undefined
+      ? dock.order
+      : (
+        <div className="dsh-invest-executor-session-order-wide" data-order-wide>
+          <div className="dsh-invest-executor-session-order-chart" data-order-chart>{orderChart}</div>
+          <div className="dsh-invest-executor-session-order-main" data-order-main>{dock.order}</div>
+        </div>
+      )
+    : ui.dockTab === 'positions' ? dock.positions : dock.orders;
   return (
     <section className="dsh-invest-executor-session" data-session-shell>
       <SessionHeader

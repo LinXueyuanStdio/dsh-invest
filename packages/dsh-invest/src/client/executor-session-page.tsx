@@ -1,8 +1,9 @@
 import type { ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
 import { ChevronUp, Clock, TrendingUp } from 'lucide-react';
-import { createConversationController, createJournalSupervisor, createJournalWindow, createSessionUiState, linkedAgentSessionIds, reduceSessionUi, type ApprovalDecisionError, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
+import { createConversationController, createJournalSupervisor, createJournalWindow, createSessionUiState, linkedAgentSessionIds, reduceSessionUi, type ApprovalDecisionError, type OrderChartSubject, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import type { EquityPoint } from '../shared/trading/index.ts';
+import { ExecutorOrderChart } from './components/executor-order-chart.tsx';
 import { ExecutorSessionEquityChart } from './components/session-equity-chart.tsx';
 import { ExecutorSessionSurface } from './executor-session.tsx';
 import { controlExecutorSession, decideExecutorSessionApproval, readExecutorSessionHistory, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction, subscribeExecutorJournal, subscribeExecutorSessionView } from './executor-session-api.ts';
@@ -100,7 +101,7 @@ export function refreshesExecutorSession(action: string): boolean {
   return action.startsWith('executor.') || action.startsWith('session.');
 }
 
-export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSessionPageProps): ReactElement {
+export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: ExecutorSessionPageProps): ReactElement {
   /* 下面这三条文案是页面外壳的；正文的 t 由 SessionShell 再收一次并下传。 */
   const translate = t ?? fallbackTranslate;
   const [view, setView] = useState<ExecutorSessionView | undefined>(undefined);
@@ -461,7 +462,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
     };
   return (
     <div className="dsh-invest-session-page dsh-invest-executor-session-page" data-executor-session-page>
-      <ExecutorSessionSurface t={translate} view={surfaceView} onDownloadTransactions={onDownloadTransactions} onDownloadPositions={onDownloadPositions} agentSessions={agentSessions} {...(currentSessionId === undefined ? {} : { currentSessionId })} {...(onOpenAgentSession === undefined ? {} : { onOpenAgentSession })} ui={ui} onUi={onUi} chatHistory={chatHistory} chatConversation={conversationSnapshot} {...(onBack === undefined ? {} : { onBack })} tradeStats={tradeStats} equityCard={<ExecutorSessionEquityChart
+      <ExecutorSessionSurface t={translate} view={surfaceView} renderOrderChart={(subject: OrderChartSubject) => <ExecutorOrderChart t={translate} locale={locale ?? (t?.locale === 'en' ? 'en' : 'zh')} view={surfaceView} subject={subject} />} onDownloadTransactions={onDownloadTransactions} onDownloadPositions={onDownloadPositions} agentSessions={agentSessions} {...(currentSessionId === undefined ? {} : { currentSessionId })} {...(onOpenAgentSession === undefined ? {} : { onOpenAgentSession })} ui={ui} onUi={onUi} chatHistory={chatHistory} chatConversation={conversationSnapshot} {...(onBack === undefined ? {} : { onBack })} tradeStats={tradeStats} equityCard={<ExecutorSessionEquityChart
       t={t ?? fallbackTranslate}
       points={equityPoints}
       loading={equityLoading}

@@ -74,6 +74,8 @@ export interface TicketUiProps {
   readonly subscribeBook?: (venue: string, instrument: string, market: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
   readonly disabled?: boolean;
   readonly onPickSymbol?: (current: string) => Promise<string | undefined>;
+  /** 当前标的变了；宿主用它同步左侧走势图。 */
+  readonly onInstrumentChange?: (instrument: string) => void;
   submit(intent: TicketIntent): void;
 }
 

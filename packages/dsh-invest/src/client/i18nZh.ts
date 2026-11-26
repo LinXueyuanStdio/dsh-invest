@@ -1752,6 +1752,28 @@ export const DICT_ZH = {
   'executor.page.loadFailed': '执行会话读取失败：{error}',
   'executor.page.fallbackNotice': '执行会话读取失败（{error}），当前显示旧详情。',
   'executor.page.equityFailed': '读取权益曲线失败（HTTP {status}）',
+  'executor.orderChart.title': '{instrument} 走势',
+  'executor.orderChart.loading': '正在读取走势…',
+  'executor.orderChart.empty': '这个标的暂时没有行情',
+  'executor.orderChart.unresolved': '没有数据源认这个标的',
+  'executor.orderChart.unavailable': '该周期不可用',
+  'executor.orderChart.error': '走势读取失败：{message}',
+  'executor.orderChart.retry': '重试',
+  'executor.orderChart.buy': '买',
+  'executor.orderChart.sell': '卖',
+  'executor.orderChart.line.order': '{side} {qty} @ {price}',
+  'executor.orderChart.line.orderShort': '{side} {qty}',
+  'executor.orderChart.line.entry': '均价 {price}',
+  'executor.orderChart.line.breakeven': '回本 {price}',
+  'executor.orderChart.fill.arrow': '{letter} {qty}',
+  'executor.orderChart.fill.tooltip': '{side} {qty} @ {price} · 手续费 {fee}',
+  'executor.orderChart.fillsGroup': '成交',
+  'executor.orderChart.timeframe': '周期',
+  'executor.orderChart.timeframe.15': '15分',
+  'executor.orderChart.timeframe.60': '1小时',
+  'executor.orderChart.timeframe.240': '4小时',
+  'executor.orderChart.timeframe.D': '日线',
+
 } satisfies Record<string, string>;
 
 /** 字典的 key 联合。 */

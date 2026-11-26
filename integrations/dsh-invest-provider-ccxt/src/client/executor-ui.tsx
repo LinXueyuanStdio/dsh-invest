@@ -8,7 +8,7 @@
  * @module dsh-invest-provider-ccxt/client/executor-ui
  */
 
-import { useState, type CSSProperties, type ReactElement } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactElement } from 'react';
 import { OrderBook, OrderCardFrame, registerExecutorUi, useOrderBookFeed, type OrderBookLevel, type OrderCardUiProps, type PositionCardUiProps, type TicketUiProps } from 'dsh-invest-executor-ui';
 import { createTicketDraft, createTicketModel, Ticket, type TicketKind } from 'dsh-invest-executor-ticket';
 
@@ -115,6 +115,7 @@ function CcxtModelTicket({ market, kind, ...props }: TicketUiProps & { readonly 
         {...(props.disabled === undefined ? {} : { disabled: props.disabled })}
         {...(loadBook === undefined ? {} : { loadBook })}
         {...(subscribeBook === undefined ? {} : { subscribeBook })}
+        {...(props.onInstrumentChange === undefined ? {} : { onInstrumentChange: props.onInstrumentChange })}
         onChange={setDraft}
         onSubmit={(call) => { props.submit({ actionName: call.name, args: call.args as Readonly<Record<string, unknown>> }); }}
       />
@@ -126,6 +127,7 @@ function CcxtModelTicket({ market, kind, ...props }: TicketUiProps & { readonly 
 function CcxtLooseTicket({ market, ...props }: TicketUiProps & { readonly market: string | undefined }): ReactElement {
   const first = props.instruments[0]?.symbol ?? '';
   const [instrument, setInstrument] = useState(props.seed?.instrument ?? first);
+  useEffect(() => { props.onInstrumentChange?.(instrument); }, [instrument, props.onInstrumentChange]);
   const [side, setSide] = useState<'buy' | 'sell'>(props.seed?.side ?? 'buy');
   const [type, setType] = useState<'limit' | 'market'>(props.seed?.type ?? 'limit');
   const [qty, setQty] = useState(props.seed?.qty ?? '');

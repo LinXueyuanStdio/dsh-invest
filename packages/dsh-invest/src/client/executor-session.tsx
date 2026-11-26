@@ -1,6 +1,6 @@
 import type { ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
 import { ensureActionUiStyles } from 'dsh-invest-executor-action-ui';
-import { ensureSessionUiStyles, SessionShell, type AgentSessionLink, type ApprovalDecisionError, type SessionFootIcons, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
+import { ensureSessionUiStyles, SessionShell, type AgentSessionLink, type ApprovalDecisionError, type OrderChartSubject, type SessionFootIcons, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
 import { ensureTicketStyles, type OrderBookLevel } from 'dsh-invest-executor-ticket';
 import type { ReactElement, ReactNode } from 'react';
 import type { Translate } from './i18n.ts';
@@ -45,6 +45,8 @@ export interface ExecutorSessionSurfaceProps {
   pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
   onBrowsePlugins?(): void;
   onCreatePlugin?(): void;
+  /** 下单 dock 左侧的走势图；Vela 留在 core。 */
+  renderOrderChart?(subject: OrderChartSubject): ReactNode;
 }
 
 let stylesReady = false;

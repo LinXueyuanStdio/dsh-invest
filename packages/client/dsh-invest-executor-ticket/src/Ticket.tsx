@@ -51,6 +51,8 @@ export interface TicketProps {
    * ticker。返回 undefined 表示取消。缺席时保留原生 select（测试/旧调用方）。
    */
   readonly onPickSymbol?: (current: string) => Promise<string | undefined>;
+  /** 当前标的变了；下单 dock 左侧图靠它同步。 */
+  readonly onInstrumentChange?: (instrument: string) => void;
 }
 
 const UNIT_KEY: Readonly<Record<TicketModel['quantityUnit'], string>> = {
@@ -148,6 +150,12 @@ export function Ticket(props: TicketProps): ReactElement {
   /** 订阅一旦推过快照，晚到的 HTTP 首屏不再覆盖它（避免慢请求把实时盘口打回旧值/空）。 */
   const liveBook = useRef(false);
   const hasLoader = props.loadBook !== undefined;
+  const reportedInstrument = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (reportedInstrument.current === draft.instrument) return;
+    reportedInstrument.current = draft.instrument;
+    props.onInstrumentChange?.(draft.instrument);
+  }, [draft.instrument, props.onInstrumentChange]);
   const hasSubscriber = props.subscribeBook !== undefined;
   /** 没有市场身份（执行器已不在注册表）就不订盘口：不拿品种名去猜市场。 */
   const bookMarket = props.market === undefined || props.market === '' ? undefined : props.market;

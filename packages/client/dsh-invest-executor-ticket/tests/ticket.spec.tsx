@@ -1,4 +1,4 @@
-import { act } from 'react';
+import { act, useState } from 'react';
 import { expect, it, vi } from 'vitest';
 import { createTicketModel } from '../src/model.ts';
 import { createTicketDraft, ticketActionCall } from '../src/call.ts';
@@ -141,4 +141,27 @@ it('keeps the native select when no picker is injected', () => {
   const view = mount(<Ticket model={perp} draft={createTicketDraft(perp)} onChange={() => {}} onSubmit={() => {}} />);
   expect(view.query('[data-ticket-instrument]')).not.toBeNull();
   expect(view.query('[data-ticket-instrument-picker]')).toBeNull();
+});
+
+
+it('reports instrument changes so the dock chart can follow', async () => {
+  const model = createTicketModel(actionView({
+    kind: 'perp',
+    capabilities: { instruments: [{ symbol: 'BTCUSDT' }, { symbol: 'ETHUSDT' }] },
+  }));
+  const seen = vi.fn();
+  function Host() {
+    const [draft, setDraft] = useState(createTicketDraft(model));
+    return <Ticket model={model} draft={draft} onChange={setDraft} onSubmit={() => {}} onInstrumentChange={seen} />;
+  }
+  const view = mount(<Host />);
+  await act(async () => {});
+  expect(seen).toHaveBeenLastCalledWith('BTCUSDT');
+  const select = view.query('[data-ticket-instrument]') as HTMLSelectElement;
+  await act(async () => {
+    select.value = 'ETHUSDT';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(seen).toHaveBeenLastCalledWith('ETHUSDT');
+  view.unmount();
 });
