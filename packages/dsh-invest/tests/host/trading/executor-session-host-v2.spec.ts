@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import type { ExecutorAccount, ExecutorV2 } from 'dsh-invest-executor';
 import type { ClockSchedule, ClockTimers } from 'dsh-invest-executor-clock';
+import type { ExecutorSessionHandleV2 } from 'dsh-invest-executor-session';
 import {
   assertExecutorV2Event,
   parseExecutorSessionHeaderV2,
@@ -119,7 +120,11 @@ interface Rig {
   readonly armed: number[];
 }
 
-async function rig(options: { persistence?: ExecutorSessionPersistenceV2 } = {}): Promise<Rig> {
+async function rig(options: {
+  persistence?: ExecutorSessionPersistenceV2;
+  onAttach?: (handle: ExecutorSessionHandleV2) => void;
+  onDetach?: (executorSessionId: string) => void;
+} = {}): Promise<Rig> {
   let persistence = options.persistence;
   if (persistence === undefined) {
     const root = await mkdtemp(join(tmpdir(), 'executor-session-host-v2-'));
@@ -138,6 +143,8 @@ async function rig(options: { persistence?: ExecutorSessionPersistenceV2 } = {})
     scheduleOf: () => EVERY_MINUTE,
     now: () => NOW,
     timers: time.timers,
+    ...(options.onAttach === undefined ? {} : { onAttach: options.onAttach }),
+    ...(options.onDetach === undefined ? {} : { onDetach: options.onDetach }),
   });
   hosts.push(host);
   return { persistence, host, built, armed: time.armed };
@@ -219,6 +226,48 @@ test('stop writes scheduler/stopped before session/stopped and releases the comp
   expect((await persistence.read(SESSION)).map((event) => event.type)).toEqual(
     events.map((event) => event.type),
   );
+});
+
+test('concurrent stops write one terminal block and both settle', async () => {
+  const { host, persistence } = await rig();
+  await host.create(header(), 'human:lxy');
+  await logOf(persistence, SESSION, 3);
+
+  // 第一次 stop 同步占位，第二次只等它结算并回答 false——不写第二条终态、也不撞 closed。
+  const results = await Promise.allSettled([host.stop(SESSION), host.stop(SESSION)]);
+  expect(results.every((result) => result.status === 'fulfilled')).toBe(true);
+  expect(results.map((result) => result.status === 'fulfilled' ? result.value : result.reason))
+    .toEqual([true, false]);
+
+  const events = await persistence.read(SESSION);
+  expectGuardValid(events);
+  expect(events.filter((event) => event.type === 'scheduler/stopped')).toHaveLength(1);
+  expect(events.filter((event) => event.type === 'session/stopped')).toHaveLength(1);
+  expect(events.slice(-2).map((event) => event.type)).toEqual([
+    'scheduler/stopped',
+    'session/stopped',
+  ]);
+});
+
+test('open returns undefined for a session that does not exist', async () => {
+  const { host } = await rig();
+  expect(await host.open('exs_missing')).toBeUndefined();
+});
+
+test('forwards onAttach and onDetach around the loop lifetime', async () => {
+  const attached: string[] = [];
+  const detached: string[] = [];
+  const { host } = await rig({
+    onAttach: (handle) => { attached.push(handle.id); },
+    onDetach: (executorSessionId) => { detached.push(executorSessionId); },
+  });
+
+  await host.create(header(), 'human:lxy');
+  expect(attached).toEqual([SESSION]);
+  expect(detached).toEqual([]);
+
+  await host.stop(SESSION);
+  expect(detached).toEqual([SESSION]);
 });
 
 test('open leaves a stopped session detached', async () => {

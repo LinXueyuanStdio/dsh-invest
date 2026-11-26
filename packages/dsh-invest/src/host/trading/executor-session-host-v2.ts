@@ -39,7 +39,12 @@ export interface ExecutorSessionHostV2Options {
   readonly authorize?: PumpAuthorize;
   readonly risk?: RiskGateV2;
   readonly approval?: ApprovalGateV2;
-  readonly onUnknown?: () => Promise<void> | void;
+  /** order 状态未知时的对账；按会话分派（同一宿主可能同时驱动多条会话）。 */
+  readonly onUnknown?: (executorSessionId: string) => Promise<void> | void;
+  /** loop 起来之后通知外部（行情订阅用它拿 header/持仓）。 */
+  readonly onAttach?: (handle: ExecutorSessionHandleV2) => void;
+  /** loop 停掉之后回收外部订阅。 */
+  readonly onDetach?: (executorSessionId: string) => void;
   readonly timers?: ClockTimers;
   /** service 的 `at` 与 clock 的 `now` 共用同一个时钟，测试靠它钉住时间戳。 */
   readonly now?: () => number;
@@ -73,6 +78,8 @@ export function createExecutorSessionHostV2(
   options: ExecutorSessionHostV2Options,
 ): ExecutorSessionHostV2 {
   const composes = new Map<string, CachedComposeV2>();
+  /** 已开始的 stop：并发调用只允许一条去写终态，其余等它结算后返回 false。 */
+  const stopping = new Map<string, Promise<boolean>>();
   const service = createExecutorSessionServiceV2({
     persistence: options.persistence,
     ...(options.now === undefined ? {} : { now: options.now }),
@@ -119,6 +126,8 @@ export function createExecutorSessionHostV2(
     ...(options.risk === undefined ? {} : { risk: options.risk }),
     ...(options.approval === undefined ? {} : { approval: options.approval }),
     ...(options.onUnknown === undefined ? {} : { onUnknown: options.onUnknown }),
+    ...(options.onAttach === undefined ? {} : { onAttach: options.onAttach }),
+    ...(options.onDetach === undefined ? {} : { onDetach: options.onDetach }),
     ...(options.timers === undefined ? {} : { timers: options.timers }),
     ...(options.now === undefined ? {} : { now: options.now }),
   });
@@ -160,12 +169,27 @@ export function createExecutorSessionHostV2(
     },
 
     async stop(executorSessionId) {
-      // release 会补 scheduler/stopped（经 compose 落盘），必须排在 session/stopped 之前。
-      await runtime.release(executorSessionId);
+      // 第二次并发 stop 不排队写第二条终态：等第一条结算后直接告诉调用方「没停到东西」。
+      const inFlight = stopping.get(executorSessionId);
+      if (inFlight !== undefined) {
+        await inFlight.catch(() => undefined);
+        return false;
+      }
+      const run = (async (): Promise<boolean> => {
+        // release 会补 scheduler/stopped（经 compose 落盘），必须排在 session/stopped 之前。
+        try {
+          await runtime.release(executorSessionId);
+          return await service.stop(executorSessionId, 'user');
+        } finally {
+          // release/stop 谁先失败都要关执行器，否则 compose 与它的连接会一直留着。
+          await dropCompose(executorSessionId);
+        }
+      })();
+      stopping.set(executorSessionId, run);
       try {
-        return await service.stop(executorSessionId, 'user');
+        return await run;
       } finally {
-        await dropCompose(executorSessionId);
+        if (stopping.get(executorSessionId) === run) stopping.delete(executorSessionId);
       }
     },
 
@@ -174,14 +198,20 @@ export function createExecutorSessionHostV2(
     listAgents: (executorSessionId) => service.listAgents(executorSessionId),
 
     async close(executorSessionId) {
+      // 在途 stop 会自己写终态并关 compose；先等它，免得重复收尾。
+      await (stopping.get(executorSessionId) ?? Promise.resolve()).catch(() => undefined);
       // 与 v1 同一顺序：先停循环、再关执行器、最后才释放句柄与锁。
-      await runtime.release(executorSessionId);
-      await dropCompose(executorSessionId);
-      await service.close(executorSessionId);
+      try {
+        await runtime.release(executorSessionId);
+      } finally {
+        await dropCompose(executorSessionId);
+        await service.close(executorSessionId);
+      }
     },
 
     async dispose() {
       // 每条会话独立收尾：一条失败不该让其余会话继续握着 clock 与锁。
+      await Promise.allSettled([...stopping.values()]);
       await Promise.allSettled([...composes.keys()].map(async (executorSessionId) => {
         await runtime.release(executorSessionId);
         await dropCompose(executorSessionId);

@@ -343,6 +343,25 @@ it('forwards the onUnknown reconcile seam to the loop deps', async () => {
   expect(reconciled).toBe(1);
 });
 
+it('passes the attached session id to the onUnknown reconcile seam', async () => {
+  const seen: LoopDepsV2[] = [];
+  const reconciled: string[] = [];
+  const runtime = createExecutorSessionRuntimeV2({
+    composeOf: () => ({} as ComposeExecutorV2),
+    scheduleOf: () => EVERY_MINUTE,
+    now: () => NOW,
+    createLoop: (deps) => {
+      seen.push(deps);
+      return fakeLoop().loop;
+    },
+    onUnknown: (executorSessionId) => { reconciled.push(executorSessionId); },
+  });
+  await runtime.created(handleOf());
+  // loop 的端口是零参的；会话身份由 runtime 在包装时补进去。
+  await seen[0]?.onUnknown?.();
+  expect(reconciled).toEqual([SESSION]);
+});
+
 it('stops an in-flight attach before releasing so no clock is left running', async () => {
   let releaseCompose: (() => void) | undefined;
   const gate = new Promise<void>((resolve) => { releaseCompose = resolve; });

@@ -39,8 +39,11 @@ export interface ExecutorSessionRuntimeV2Options {
   readonly authorize?: PumpAuthorize;
   readonly risk?: RiskGateV2;
   readonly approval?: ApprovalGateV2;
-  /** order 状态未知时触发一次对账；失败不影响 cycle。 */
-  readonly onUnknown?: () => Promise<void> | void;
+  /**
+   * order 状态未知时触发一次对账；失败不影响 cycle。
+   * 带 session id：一个宿主可能同时驱动多条会话，回调必须知道该对账哪一条。
+   */
+  readonly onUnknown?: (executorSessionId: string) => Promise<void> | void;
   readonly now?: () => number;
   readonly timers?: ClockTimers;
   readonly createLoop?: (deps: LoopDepsV2) => ExecutorLoopV2;
@@ -159,6 +162,9 @@ export function createExecutorSessionRuntimeV2(
           ...(options.now === undefined ? {} : { now: options.now }),
           ...(options.timers === undefined ? {} : { timers: options.timers }),
         });
+        // loop 的端口是零参的（它只管本条会话）；宿主侧的回调按会话分派，所以在这里把
+        // handle.id 包进去，而不是让每条会话各自再记一遍。
+        const onUnknown = options.onUnknown;
         const loop = (options.createLoop ?? createExecutorLoopV2)({
           compose,
           clock,
@@ -168,7 +174,7 @@ export function createExecutorSessionRuntimeV2(
           ...(options.authorize === undefined ? {} : { authorize: options.authorize }),
           ...(options.risk === undefined ? {} : { risk: options.risk }),
           ...(options.approval === undefined ? {} : { approval: options.approval }),
-          ...(options.onUnknown === undefined ? {} : { onUnknown: options.onUnknown }),
+          ...(onUnknown === undefined ? {} : { onUnknown: () => onUnknown(handle.id) }),
         });
         entries.set(handle.id, { clock, loop });
         loop.start(schedule, startOptionsOf(fold));
