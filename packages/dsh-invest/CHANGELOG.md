@@ -111,6 +111,13 @@
 
 ### Fixed
 
+- **样式表 180 个「丢了选择器」的裸声明块**：旧下载页清理误删了这些规则的选择器行，
+  浏览器从错位处开始整段丢弃规则 —— 详情面板的 header/body、下载弹窗、提供商配置列表
+  等 13 条规则因此静默失效（面板 header 一直是 62px 的直接原因）。删掉无主声明块和两个
+  空 `@container`，把被塞进坏块里的 depth-foot / badge 两条规则放回正常位置；新增
+  `tests/build/styles-structure.spec.ts` 作为结构门禁（裸声明、悬空 `}`、未闭合块）。
+  CSSOM 复核：新增 13 条恢复生效的规则，0 条丢失。
+
 - **工作区 `.env` 改按调用方工作区解析**：提供商配置与 `provider.list` 之前用
   进程 cwd 当工作区根，桌面端因此落在 profile 目录，用户仓库里的 `.env` 永远读不到。
   `CredentialSeam.resolve/describe` 与 `ProviderConfigBackend.read/write` 现在接收
@@ -274,14 +281,14 @@
 - **详情页图表换成单 cell VelaWorkspace**：顶栏隐藏 symbol/layout，保留 Vela 自己的
   周期条；只把 venue 支持的周期交给它并全部 pin 成 chips。详情图不再走 chart.json，
   状态（指标/画线/图表设置/可视窗口/周期）按 `venue:ticker` 存
-  `<workspace>/.dsh-invest/detail-chart.sqlite`。新增 `detail.chart.screenshot /
+  `<workspace>/.dsh/invest/detail-chart.sqlite`。新增 `detail.chart.screenshot /
   get_state / set_timeframe / set_symbol` 客户端动作；不接交易面板、布局对话框和
   插件贡献槽。详情页 header 下滑后第二行显示最新价+涨跌幅，tab 条吸附，tab 内容
   支持横向 swipe；图表是随视口宽高夹取的固定高度，不占满整页。
 - **日志与遥测**：host / 浏览器半统一走宿主的 `ctx.logger`（服务缺席时退回 console）；
   host 日志与结构化事件落 `$DSH_HOME/invest/logs/{host,telemetry}-<pid>.jsonl`
   （8 MiB + 一份 `.1`，0600），浏览器 `warn/error` 经 `/client-log` 落
-  `<workspace>/.dsh-invest/client.log`（5 MiB + `.1`）。新增只读
+  `<workspace>/.dsh/invest/client.log`（5 MiB + `.1`）。新增只读
   `GET /telemetry`、`/health.observability`，以及冻结服务 `ctx.investTelemetry`
   （`logger/event/snapshot/flush`）。配置新增非 volatile 的
   `logLevel` / `telemetry` / `otlpEndpoint`（默认 `info` / `local` / 空；OTLP 默认关，
@@ -298,7 +305,7 @@
 ### Fixed
 
 - 升级后交易所连接「重新探测」报 `connection credentials are missing`、重试无效：
-  0.4.0 之前密钥在工作区 `.dsh-invest/credentials.json` 里，迁移只删了读路径、
+  0.4.0 之前密钥在工作区 `.dsh/invest/credentials.json` 里，迁移只删了读路径、
   没有搬数据。现在新凭据域**为空**时，刷新按 `exchange:<连接 id>` 把旧文件里的
   字段一次性写进 provider 的凭据存储；新存储已有值时绝不覆盖。错误文案也本地化了。
 - 构建预检 `scripts/build.mjs` 的 `cssTemplateBody` 用 `lastIndexOf` 找 CSS 模板
@@ -484,7 +491,7 @@
   （原先 342px 的卡片里侧栏占 148px，说明文字被折成竖条）。触屏上输入框字号提到 16px
   （避免 iOS Safari 聚焦时放大整页，横屏 720px 宽时同样生效）、触控目标提到 40px；
   桌面版布局与尺寸不变。
-- **行情落盘缓存改用 SQLite（`node:sqlite`）**：`<workspace>/.dsh-invest/cache/bars.sqlite`
+- **行情落盘缓存改用 SQLite（`node:sqlite`）**：`<workspace>/.dsh/invest/cache/bars.sqlite`
   行存，追加不再重写整份 20 000 行（本机实测约 18ms → 0.7ms）。体积约 3.5×、
   整份读与 `marks` 略慢。旧版留下的 `<source>/<SYMBOL>/*.parquet` 不再使用，
   可手动删除；新库会从上游重新填充。
@@ -701,7 +708,7 @@
     许可证/作者/官网/GitHub/更新日志/问题反馈,以及「检查更新」
     (`GET /dsh-invest/update-check`,读 GitHub latest release,读不到再退到 tags,
     **失败折成可读结果而不是抛错**)。
-- **设置持久化**:`<workspace>/.dsh-invest/settings.json`(工作区按会话解析,与 `chart.json`
+- **设置持久化**:`<workspace>/.dsh/invest/settings.json`(工作区按会话解析,与 `chart.json`
   同一套),临时文件 → fsync → rename 的原子写;读失败/损坏回出厂值,从不抛错。
   纯模型在 `src/shared/settings.ts`(`normalizeSettings` 逐字段兜底、`activeProvider`
   必须是已启用的源、自定义 id 有形状与数量上界)。
