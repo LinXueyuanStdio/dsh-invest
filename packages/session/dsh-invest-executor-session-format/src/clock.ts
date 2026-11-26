@@ -59,7 +59,12 @@ function scheduleCron(value: Record<string, unknown>): ClockSchedule {
 
 function scheduleRrule(value: Record<string, unknown>): ClockSchedule {
   exactKeys(value, ['kind', 'rrule'], 'clock.schedule');
-  const rrule = text(value['rrule'], 'rrule', 2_000);
+  const rrule = value['rrule'];
+  // DTSTART + RRULE 是两行；只禁控制字符里的 NUL..VT/FF/US（保留 \n）。
+  if (typeof rrule !== 'string' || rrule === '' || rrule.length > 2_000
+    || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(rrule)) {
+    invalid('clock.rrule must be a non-empty two-line-capable string of at most 2000 characters');
+  }
   return Object.freeze({ kind: 'rrule', rrule });
 }
 
