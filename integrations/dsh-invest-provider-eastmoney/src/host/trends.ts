@@ -137,6 +137,19 @@ export interface SymbolTrendOptions {
 }
 
 /**
+ * 分时端点 origin。
+ *
+ * `EASTMONEY_TRENDS_ORIGIN` 是 e2e 替身的接缝（与 `TUSHARE_ORIGIN` 同一套做法）：
+ * 东财这台主机按 IP 封，CI 与开发机都可能拿不到，故事需要一个确定的响应。
+ * 只影响 `trends2`，指数分时与 K 线仍走各自的常量。
+ * @returns origin。
+ */
+function trendsBase(): string {
+  const override = process.env.EASTMONEY_TRENDS_ORIGIN;
+  return override === undefined || override === '' ? KLINE_BASE : override;
+}
+
+/**
  * 读一只标的当天的分时。
  * @param port - 出站端口。
  * @param raw - 详情页拿到的代码。
@@ -152,7 +165,7 @@ export async function fetchSymbolTrend(
   if (target === undefined) {
     throw new FeedError('not-covered', `${raw} 不是 A 股 / 港股 / 美股代码，没有分时。`);
   }
-  const baseUrl = options.baseUrl ?? KLINE_BASE;
+  const baseUrl = options.baseUrl ?? trendsBase();
   let lastError: unknown;
   for (const secid of target.secids) {
     try {

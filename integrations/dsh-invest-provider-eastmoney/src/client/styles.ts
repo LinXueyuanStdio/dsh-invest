@@ -1127,12 +1127,15 @@ export const EASTMONEY_CSS = `
   display: flex;
   flex-direction: column;
   gap: 8px;
+  /* 填满详情面板的正文区：图按剩余高度伸缩，dock 里不需要滚动才能看全基线。 */
+  height: 100%;
   min-height: 0;
   padding: 2px 0;
 }
 
 .dsh-invest-eastmoney-trend-facts {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   gap: 12px;
   margin: 0;
@@ -1166,9 +1169,12 @@ export const EASTMONEY_CSS = `
 
 .dsh-invest-eastmoney-trend {
   display: block;
+  flex: 1 1 0;
   width: 100%;
-  height: 180px;
-  min-height: 120px;
+  /* 0 + flex-grow 才是「按剩余空间伸缩」；给死高度会在 dock 里被正文区裁掉底边。 */
+  height: 0;
+  min-height: 96px;
+  max-height: 320px;
 }
 
 .dsh-invest-eastmoney-trend.is-up {
