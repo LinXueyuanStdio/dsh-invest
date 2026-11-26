@@ -109,7 +109,8 @@ export function mountInvestToaster(host: HTMLElement, options: ToasterHostOption
     contained: false,
     closeButton: true,
     visibleToasts: 3,
-    offset: 16,
+    // 抬到宿主底栏之上:右下角常驻的是主导航/交易面板的操作行,通知不该压住它们。
+    offset: { bottom: 72, right: 16 },
     richColors: true,
     theme: investToastTheme(),
     i18n,

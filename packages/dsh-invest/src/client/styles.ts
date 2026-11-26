@@ -1141,7 +1141,6 @@ const CSS = `
  */
 .dsh-invest-toast-host {
   position: static;
-  inset: auto;
   pointer-events: none;
 }
 

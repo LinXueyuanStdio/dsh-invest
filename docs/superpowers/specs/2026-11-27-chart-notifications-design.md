@@ -1,6 +1,6 @@
 # 图表页通知：拆掉顶部状态条，失败走 toast，阻塞态走画布内空状态
 
-Status: draft（等确认）
+Status: implemented（2026-11-27）
 日期：2026-11-27
 范围：`packages/dsh-invest` 客户端（图表页 + 标的详情浮层的通知口）、依赖声明、两条 e2e 断言。
 
