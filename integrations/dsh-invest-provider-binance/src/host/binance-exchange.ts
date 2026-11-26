@@ -296,6 +296,7 @@ export function createBinanceExchange(options: { readonly credentialStore?: Cred
     // 所以这里会出现 `paper:binance:coinm`。
     executorIds: binanceExecutorIds(),
     credentialFields: BINANCE_CREDENTIAL_FIELDS,
+    dataProviderIds: { live: 'binance' },
     ...(options.credentialStore === undefined
       ? {}
       : { credentials: binanceCredentials(options.credentialStore, SPOT_PREFIXES) }),

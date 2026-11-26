@@ -20,7 +20,6 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactElement } f
 import { Check, CircleAlert, CircleCheck, Landmark, Loader2, Lock, Plus, RefreshCw, ShieldAlert, Trash2 } from 'lucide-react';
 import { describeError } from '../../shared/errors.ts';
 import {
-  exchangeMarketKind,
   type ExchangeCapabilityDescriptor,
   type ExchangeDescriptor,
 } from '../../shared/exchanges.ts';
@@ -32,6 +31,7 @@ import type {
 } from '../../shared/settings.ts';
 import type { TradingAccount } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
+import { resolveText, type LocalizedText } from '../../shared/locale.ts';
 import type { ExchangeProbeDetails, TradingApi } from '../trading-api.ts';
 import { EgressIpRow } from './egress-ip.tsx';
 
@@ -39,8 +39,6 @@ import { EgressIpRow } from './egress-ip.tsx';
 export interface ExchangeConnectionsProps {
   readonly t: Translate;
   readonly api?: TradingApi;
-  /** 当前设置里的派生数据源卡(用于显示 baseUrl 与绑定关系)。 */
-  readonly sources: readonly ExchangeSourceSettings[];
   /**
    * 交易所操作写回了设置。宿主那边的 `exchanges` / `exchangeSources` 已经变化,
    * 这里把权威值交回对话框,避免草稿与磁盘分叉。
@@ -49,6 +47,31 @@ export interface ExchangeConnectionsProps {
     readonly exchanges: readonly ExchangeConnectionSettings[];
     readonly exchangeSources: readonly ExchangeSourceSettings[];
   }) => void;
+  /**
+   * 新连接建成后,问宿主「要不要把这把 Key 也设为该 provider 的全局数据 Key」。
+   * 返回 undefined = 不需要 / 已经配过 / 这个部署没有全局配置面。
+   */
+  readonly suggestGlobalKey?: (event: ExchangeConnectedEvent) => Promise<GlobalKeySuggestion | undefined>;
+  /** 把建议的 Key 写进全局 provider 配置；只有用户点了确认才会调用。 */
+  readonly applyGlobalKey?: (suggestion: GlobalKeySuggestion) => Promise<void>;
+}
+
+/** 一条刚建成的连接；全局 Key 建议只读这些字段。 */
+export interface ExchangeConnectedEvent {
+  readonly exchangeId: string;
+  readonly exchangeLabel: string;
+  readonly mode: 'live' | 'testnet';
+  /** 适配器声明的全局配置 id；没有对应卡片时缺省。 */
+  readonly dataProviderId?: string;
+  /** 用户这次实际填入的值（留空走环境变量的字段不在里面）。 */
+  readonly credentials: Readonly<Record<string, string>>;
+}
+
+/** 一条「设为全局数据 Key」建议。 */
+export interface GlobalKeySuggestion {
+  readonly providerId: string;
+  readonly label: LocalizedText;
+  readonly values: Readonly<Record<string, string>>;
 }
 
 /** 探针界面状态。 */
@@ -151,18 +174,12 @@ function DerivedCard({ t, title, id, detail, kind }: {
   );
 }
 
-/** 市场展示名:已知两档走字典,插件市场原样显示。 */
-function marketLabel(t: Translate, market: string): string {
-  const kind = exchangeMarketKind(market);
-  return kind === undefined ? market : t(`prefs.exchange.market.${kind}`);
-}
-
 /**
  * 交易所 Key 面板。
  * @param props - 见 {@link ExchangeConnectionsProps}。
  * @returns 添加表单 + 连接卡。
  */
-export function ExchangeConnections({ t, api, sources, onCardsChanged }: ExchangeConnectionsProps): ReactElement {
+export function ExchangeConnections({ t, api, onCardsChanged, suggestGlobalKey, applyGlobalKey }: ExchangeConnectionsProps): ReactElement {
   const [connections, setConnections] = useState<readonly ExchangeConnectionSettings[]>([]);
   const [descriptors, setDescriptors] = useState<readonly ExchangeDescriptor[]>([]);
   const [accounts, setAccounts] = useState<readonly TradingAccount[]>([]);
@@ -172,6 +189,8 @@ export function ExchangeConnections({ t, api, sources, onCardsChanged }: Exchang
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState<string | undefined>(undefined);
   const [confirmRemove, setConfirmRemove] = useState<string | undefined>(undefined);
+  const [suggestion, setSuggestion] = useState<GlobalKeySuggestion | undefined>(undefined);
+  const [applying, setApplying] = useState(false);
 
   const [exchangeId, setExchangeId] = useState('');
   const [mode, setMode] = useState<'live' | 'testnet'>('live');
@@ -245,6 +264,18 @@ export function ExchangeConnections({ t, api, sources, onCardsChanged }: Exchang
       setProbe({ kind: 'done', capabilities: result.connection.capabilities });
       setNotice(t('prefs.exchange.created', { label: result.connection.label }));
       setLabel('');
+      const suggestion = await suggestGlobalKey?.({
+        exchangeId: selected.id,
+        exchangeLabel: selected.label,
+        mode: activeMode,
+        ...(selected.dataProviderIds?.[activeMode] === undefined
+          ? {}
+          : { dataProviderId: selected.dataProviderIds[activeMode] }),
+        credentials: Object.fromEntries(fields
+          .map((field) => [field.key, (credentials[field.key] ?? '').trim()] as const)
+          .filter(([, value]) => value !== '')),
+      }).catch(() => undefined);
+      setSuggestion(suggestion);
       setCredentials({});
       await load();
     } catch (failure) {
@@ -302,6 +333,23 @@ export function ExchangeConnections({ t, api, sources, onCardsChanged }: Exchang
     }
   }
 
+  async function applySuggestion(): Promise<void> {
+    if (suggestion === undefined || applyGlobalKey === undefined) return;
+    setApplying(true);
+    setError(undefined);
+    try {
+      await applyGlobalKey(suggestion);
+      setNotice(t('prefs.exchange.suggestApplied', {
+        provider: resolveText(suggestion.label, t.locale ?? 'zh'),
+      }));
+      setSuggestion(undefined);
+    } catch (failure) {
+      setError(describeError(failure));
+    } finally {
+      setApplying(false);
+    }
+  }
+
   if (api?.listExchanges === undefined) {
     return <p className="dsh-invest-trade-muted">{t('prefs.exchange.unavailable')}</p>;
   }
@@ -323,8 +371,8 @@ export function ExchangeConnections({ t, api, sources, onCardsChanged }: Exchang
       {notice === undefined ? null : <p className="dsh-invest-trade-notice">{notice}</p>}
       {loading ? <p className="dsh-invest-trade-muted">{t('trading.loading')}</p> : null}
 
-      {descriptors.length === 0 && !loading ? (
-        <p className="dsh-invest-dialog-hint">{t('prefs.exchange.noAdapters')}</p>
+      {descriptors.length === 0 ? (
+        loading ? null : <p className="dsh-invest-dialog-hint">{t('prefs.exchange.noAdapters')}</p>
       ) : (
         <form className="dsh-invest-exchange-form" onSubmit={(event) => { void submit(event); }}>
           <div className="dsh-invest-exchange-form-head">
@@ -463,6 +511,35 @@ export function ExchangeConnections({ t, api, sources, onCardsChanged }: Exchang
         </form>
       )}
 
+      {suggestion === undefined ? null : (
+        <div className="dsh-invest-exchange-suggest" data-testid="exchange-global-suggest">
+          <p className="dsh-invest-exchange-suggest-text">
+            {t('prefs.exchange.suggestGlobal', {
+              provider: resolveText(suggestion.label, t.locale ?? 'zh'),
+            })}
+          </p>
+          <div className="dsh-invest-dialog-actions">
+            <button
+              type="button"
+              className="dsh-invest-dialog-button dsh-invest-dialog-primary"
+              data-testid="exchange-global-apply"
+              disabled={applying}
+              onClick={() => { void applySuggestion(); }}
+            >
+              {applying ? t('prefs.exchange.saving') : t('prefs.exchange.suggestApply')}
+            </button>
+            <button
+              type="button"
+              className="dsh-invest-dialog-button"
+              disabled={applying}
+              onClick={() => { setSuggestion(undefined); }}
+            >
+              {t('prefs.exchange.suggestDismiss')}
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="dsh-invest-exchange-list-head">
         <span>{t('prefs.exchange.connections')}</span>
         <span className="dsh-invest-dialog-count">{connections.length}</span>
@@ -474,7 +551,6 @@ export function ExchangeConnections({ t, api, sources, onCardsChanged }: Exchang
         const connectionAccounts = connection.accountIds
           .map((id) => accounts.find((account) => account.id === id))
           .filter((account): account is TradingAccount => account !== undefined);
-        const connectionSources = sources.filter((source) => source.connectionId === connection.id);
         /*
          * 只看行情的 Key 是合法用法:数据能力可用就算连接可用,只是没有账户卡。
          * 状态文案把这两种情况分开,避免用户以为「仅行情」是连接失败。
@@ -565,21 +641,6 @@ export function ExchangeConnections({ t, api, sources, onCardsChanged }: Exchang
                   title={account.label}
                   id={account.id}
                   detail={`${account.mode} · ${account.state === undefined ? t('trading.account.state.none') : t(`trading.account.state.${account.state}`)}`}
-                />
-              ))}
-            </div>
-            <div className="dsh-invest-exchange-derived-group">
-              <span className="dsh-invest-exchange-derived-group-title">{t('prefs.exchange.derivedSources')}</span>
-              {connectionSources.length === 0 ? (
-                <p className="dsh-invest-dialog-hint">{t('prefs.exchange.noSources')}</p>
-              ) : connectionSources.map((source) => (
-                <DerivedCard
-                  key={source.id}
-                  t={t}
-                  kind="source"
-                  title={source.label}
-                  id={source.id}
-                  detail={`${marketLabel(t, source.market)} · ${source.baseUrl}`}
                 />
               ))}
             </div>

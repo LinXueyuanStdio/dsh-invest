@@ -88,6 +88,13 @@ export interface ExchangeAdapter {
   readonly executorIds: readonly string[];
   readonly credentialFields: readonly ExchangeCredentialField[];
   /**
+   * 这个适配器对应哪张全局 provider 配置卡（按模式）。
+   *
+   * 连接表单据此在「探针成功、默认 Key 还没配」时给一条建议；没有全局卡片的
+   * provider 不填，提示就不出现。
+   */
+  readonly dataProviderIds?: Readonly<Partial<Record<'live' | 'testnet', string>>>;
+  /**
    * 适配器自己的凭据读写面。
    *
    * 连接创建时核心把用户填的值交给它，刷新/删除时也由它读/删；核心不再保存
@@ -173,6 +180,7 @@ function descriptorOf(adapter: ExchangeAdapter): ExchangeDescriptor {
     executorIds: [...adapter.executorIds],
     credentialFields: adapter.credentialFields.map((field) => ({ ...field })),
     capabilities: adapter.capabilities.map((capability) => ({ ...capability })),
+    ...(adapter.dataProviderIds === undefined ? {} : { dataProviderIds: { ...adapter.dataProviderIds } }),
   };
 }
 

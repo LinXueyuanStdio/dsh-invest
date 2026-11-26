@@ -20,7 +20,7 @@ import type { TradingApi } from '../trading-api.ts';
 import { PreferencesDialog } from './preferences-dialog.tsx';
 
 /** 能从这里打开的两个页签;向导第 3 步需要的那两个。 */
-export type SettingsDialogTab = 'data' | 'trading';
+export type SettingsDialogTab = 'providers' | 'trading';
 
 /** 入参。 */
 export interface SettingsDialogProps {
@@ -89,7 +89,6 @@ export function SettingsDialog({ t, initialTab, trading, api, onSaved, onClose }
       onSave={save}
       {...(currentInvestService()?.update === undefined ? {} : { update: currentInvestService()!.update })}
       testProxy={(proxy) => client.testProxy(proxy)}
-      loadSources={() => client.listSources()}
       {...(trading === undefined ? {} : { trading })}
       {...(getShell()?.providerConfigs === undefined ? {} : { providerConfigs: getShell()!.providerConfigs })}
           {...(getShell()?.providerStatus === undefined ? {} : { providerStatus: getShell()!.providerStatus })}

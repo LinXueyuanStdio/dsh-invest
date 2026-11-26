@@ -35,7 +35,6 @@ import { changedSettingFields } from '../../shared/settings-diff.ts';
 import {
   ChevronLeft,
   ChevronRight,
-  Database,
   History,
   Info,
   Network,
@@ -46,8 +45,6 @@ import {
 } from 'lucide-react';
 import { resolveUpdateTitle } from '../../shared/update.ts';
 import type { InvestUpdateFace, InvestUpdateState } from '../update/types.ts';
-import { DEFAULT_LOCALE, resolveText, type LocalizedText } from '../../shared/locale.ts';
-import type { PluginSourceInfo } from '../../shared/sources.ts';
 import {
   PLUGIN_AUTHOR,
   PLUGIN_CHANGELOG,
@@ -60,23 +57,16 @@ import {
 } from '../../shared/about.ts';
 import { describeError } from '../../shared/errors.ts';
 import {
-  DEFAULT_PROVIDER_PROXY,
   DEFAULT_SETTINGS,
-  isCustomProviderId,
   isHttpUrl,
-  MAX_CUSTOM_PROVIDERS,
-  type BuiltinProviderSettings,
-  type CustomProviderSettings,
+  type ExchangeConnectionSettings,
   type ExchangeSourceSettings,
   type InvestSettings,
-  type ProviderProxySettings,
 } from '../../shared/settings.ts';
-import { exchangeMarketKind } from '../../shared/exchanges.ts';
 import type { ProxyTestResult } from '../../host/feed/egress.ts';
 import type { Translate } from '../i18n.ts';
 import type { TradingApi } from '../trading-api.ts';
-import { TradingAccounts } from './trading-accounts.tsx';
-import { ExchangeConnections } from './exchange-connections.tsx';
+import { ExchangeConnections, type ExchangeConnectedEvent, type GlobalKeySuggestion } from './exchange-connections.tsx';
 import { ProviderSettings } from './provider-settings.tsx';
 import type { ProviderConfigApi } from '../provider-config-api.ts';
 import type { ProviderStatusApi } from '../provider-status-api.ts';
@@ -87,7 +77,6 @@ const TABS = [
   { id: 'general', label: 'prefs.tab.general', Icon: SlidersHorizontal },
   { id: 'replay', label: 'prefs.tab.replay', Icon: History },
   { id: 'proxy', label: 'prefs.tab.proxy', Icon: Network },
-  { id: 'data', label: 'prefs.tab.data', Icon: Database },
   { id: 'providers', label: 'prefs.tab.providers', Icon: Plug },
   { id: 'trading', label: 'prefs.tab.trading', Icon: Wallet },
   { id: 'about', label: 'prefs.tab.about', Icon: Info },
@@ -103,17 +92,6 @@ type TabId = SettingsTabId;
  * 桌面端两页同屏,这个值只落到 `data-view` 上,由 CSS 决定要不要理它。
  */
 type View = 'index' | 'panel';
-
-/** 「添加自定义数据源」表单的草稿。 */
-interface AddDraft {
-  id: string;
-  label: string;
-  urlTemplate: string;
-  enabled: boolean;
-}
-
-/** 空表单;默认启用(新加一个源通常就是想用)。 */
-const EMPTY_ADD: AddDraft = { id: '', label: '', urlTemplate: '', enabled: true };
 
 /** 没有更新面时的稳定空快照(不能每次渲染都新建,否则 `useSyncExternalStore` 会死循环)。 */
 const EMPTY_UPDATE_STATE: InvestUpdateState = { phase: 'idle', allowed: true };
@@ -147,8 +125,6 @@ export interface PreferencesDialogProps {
   readonly update?: InvestUpdateFace;
   /** 用尚未保存的代理草稿测一次出站;网络失败会 reject。 */
   readonly testProxy?: (proxy: { readonly enabled: boolean; readonly url: string }) => Promise<ProxyTestResult>;
-  /** 读取其他 DSH 插件注册的数据源。 */
-  readonly loadSources: () => Promise<readonly PluginSourceInfo[]>;
   /** 交易运行时；没有时交易账户页只显示不可用。 */
   readonly trading?: TradingApi;
   /** provider 配置客户端；缺省取壳上的那个。 */
@@ -165,11 +141,6 @@ export interface PreferencesDialogProps {
   readonly build: string;
 }
 
-/** 把插件给的 LocalizedText 折成当前语言。 */
-function localTextOf(t: Translate, value: LocalizedText): string {
-  return resolveText(value, t.locale ?? DEFAULT_LOCALE);
-}
-
 /**
  * 数据源偏好对话框。
  * @param props - 见 {@link PreferencesDialogProps}。
@@ -184,7 +155,6 @@ export function PreferencesDialog({
   onSave,
   update: updateFace,
   testProxy,
-  loadSources,
   trading,
   providerConfigs,
   providerPanels,
@@ -234,14 +204,6 @@ export function PreferencesDialog({
     | { readonly kind: 'done'; readonly result: ProxyTestResult }
     | { readonly kind: 'failed'; readonly message: string }
   >({ kind: 'idle' });
-  const [add, setAdd] = useState<AddDraft>(EMPTY_ADD);
-  const [addError, setAddError] = useState<string | undefined>(undefined);
-  const [pluginSources, setPluginSources] = useState<readonly PluginSourceInfo[]>([]);
-  /** 未过滤的 `/sources` 快照:交易账户页要用源自己声明的外链(含内置源)。 */
-  const [registrySources, setRegistrySources] = useState<readonly PluginSourceInfo[]>([]);
-  const [pluginError, setPluginError] = useState<string | undefined>(undefined);
-  const [pluginLoaded, setPluginLoaded] = useState(false);
-  const [pluginReload, setPluginReload] = useState(0);
   const firstControl = useRef<HTMLButtonElement | null>(null);
   /** 手机页面栏的标题:内容页要让屏幕阅读器读出「现在在哪个分区」。 */
   const headTitle = useRef<HTMLHeadingElement | null>(null);
@@ -252,28 +214,6 @@ export function PreferencesDialog({
   const firstRender = useRef(true);
   // 重新读取成功后把草稿换成宿主给的那份(失败时不会走到这里)。
   useEffect(() => { setDraft(settings); }, [settings]);
-
-  // 插件数据源由别的插件异步注册:打开对话框时读一次,失败给可重试说明。
-  useEffect(() => {
-    let cancelled = false;
-    setPluginLoaded(false);
-    void (async () => {
-      try {
-        const sources = await loadSources();
-        if (cancelled) return;
-        setRegistrySources(sources);
-        // 内置源已经在「数据源」列表里;插件区只列真正的插件源。
-        setPluginSources(sources.filter((source) => source.builtin !== true));
-        setPluginError(undefined);
-      } catch (failure) {
-        if (cancelled) return;
-        setPluginError(describeError(failure));
-      } finally {
-        if (!cancelled) setPluginLoaded(true);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [loadSources, pluginReload]);
 
   /*
    * 打开即聚焦第一个控件(键盘用户不必先 Tab 一圈才能离开 Esc 之外的路径)。
@@ -308,24 +248,6 @@ export function PreferencesDialog({
     setView('panel');
   };
 
-  /** 只改一项内置源。 */
-  const patchBuiltin = (id: string, patch: Partial<BuiltinProviderSettings>): void => {
-    setDraft((current) => current === undefined ? current : {
-      ...current,
-      builtins: current.builtins.map((provider) =>
-        provider.id === id ? { ...provider, ...patch } : provider),
-    });
-  };
-
-  /** 只改一项自定义源。 */
-  const patchCustom = (id: string, patch: Partial<CustomProviderSettings>): void => {
-    setDraft((current) => current === undefined ? current : {
-      ...current,
-      custom: current.custom.map((provider) =>
-        provider.id === id ? { ...provider, ...patch } : provider),
-    });
-  };
-
   /**
    * 开关类改动立即落盘(对齐 dsh-git 的偏好行为:开关不是草稿,改了就生效)。
    * 文本框仍然留在草稿里,由底部「保存」统一提交;否则每敲一个字符就发一次 PUT。
@@ -348,71 +270,10 @@ export function PreferencesDialog({
     }
   };
 
-  /** 删除一项自定义源;没有全局「当前源」需要跟着重选。 */
-  const removeCustom = (id: string): void => {
-    setDraft((current) => current === undefined ? current : {
-      ...current,
-      custom: current.custom.filter((provider) => provider.id !== id),
-    });
-  };
-
-  /** 把新加的表单并进草稿;校验失败时只更新表单错误,不动草稿。 */
-  const addCustom = (): void => {
-    if (draft === undefined) return;
-    const id = add.id.trim().toLowerCase();
-    if (!isCustomProviderId(id)) {
-      setAddError(t('prefs.data.invalidId'));
-      return;
-    }
-    if (draft.builtins.some((provider) => provider.id === id)
-      || draft.custom.some((provider) => provider.id === id)) {
-      setAddError(t('prefs.data.duplicateId', { id }));
-      return;
-    }
-    const urlTemplate = add.urlTemplate.trim();
-    if (!isHttpUrl(urlTemplate)) {
-      setAddError(t('prefs.invalidProvider', { id }));
-      return;
-    }
-    if (draft.custom.length >= MAX_CUSTOM_PROVIDERS) {
-      setAddError(t('prefs.data.tooMany', { max: MAX_CUSTOM_PROVIDERS }));
-      return;
-    }
-    const label = add.label.trim();
-    setDraft({
-      ...draft,
-      custom: [...draft.custom, {
-        id,
-        label: label === '' ? id : label,
-        urlTemplate,
-        enabled: add.enabled,
-        proxy: { ...DEFAULT_PROVIDER_PROXY },
-      }],
-    });
-    setAdd(EMPTY_ADD);
-    setAddError(undefined);
-  };
-
   /** 保存前的表单校验:返回一句错误,或 undefined。 */
   const invalidOf = (candidate: InvestSettings): string | undefined => {
     if (candidate.proxy.enabled && !isHttpUrl(candidate.proxy.url)) {
       return t('prefs.invalidProxy');
-    }
-    for (const provider of candidate.builtins) {
-      if (provider.enabled && !isHttpUrl(provider.baseUrl)) {
-        return t('prefs.invalidProvider', { id: provider.id });
-      }
-      if (provider.enabled && provider.proxy.mode === 'custom' && !isHttpUrl(provider.proxy.url)) {
-        return t('prefs.invalidProviderProxy', { id: provider.id });
-      }
-    }
-    for (const provider of candidate.custom) {
-      if (provider.enabled && !isHttpUrl(provider.urlTemplate)) {
-        return t('prefs.invalidProvider', { id: provider.id });
-      }
-      if (provider.enabled && provider.proxy.mode === 'custom' && !isHttpUrl(provider.proxy.url)) {
-        return t('prefs.invalidProviderProxy', { id: provider.id });
-      }
     }
     return undefined;
   };
@@ -657,146 +518,12 @@ export function PreferencesDialog({
     );
   };
 
-  /** 一个宿主源的代理选择:跟随全局 / 不使用 / 自定义。 */
-  const proxyEditor = (
-    proxy: ProviderProxySettings,
-    onChange: (next: ProviderProxySettings) => void,
-  ): ReactElement => (
-    <div className="dsh-invest-dialog-provider-proxy">
-      <label className="dsh-invest-dialog-field">
-        <span>{t('prefs.data.proxy')}</span>
-        <select
-          className="dsh-invest-dialog-input"
-          value={proxy.mode}
-          onChange={(event) => {
-            const mode = event.currentTarget.value;
-            onChange({ ...proxy, mode: mode === 'none' || mode === 'custom' ? mode : 'global' });
-          }}
-        >
-          <option value="global">{t('prefs.data.proxyGlobal')}</option>
-          <option value="none">{t('prefs.data.proxyNone')}</option>
-          <option value="custom">{t('prefs.data.proxyCustom')}</option>
-        </select>
-      </label>
-      {proxy.mode === 'custom' ? (
-        <label className="dsh-invest-dialog-field">
-          <span>{t('prefs.data.proxyUrl')}</span>
-          <input
-            className="dsh-invest-dialog-input"
-            value={proxy.url}
-            placeholder="http://127.0.0.1:7890"
-            spellCheck={false}
-            onChange={(event) => { onChange({ ...proxy, url: event.currentTarget.value }); }}
-          />
-        </label>
-      ) : null}
-    </div>
-  );
-
-  /** 一项内置源。 */
-  const builtinRow = (provider: BuiltinProviderSettings): ReactElement => (
-    <div
-      className="dsh-invest-dialog-provider"
-      key={`builtin:${provider.id}`}
-    >
-      <div className="dsh-invest-dialog-provider-head">
-        <label className="dsh-invest-dialog-check">
-          <input
-            type="checkbox"
-            className="dsh-invest-dialog-switch dsh-invest-dialog-provider-switch"
-            checked={provider.enabled}
-            aria-label={`${provider.label} ${t('prefs.data.enabled')}`}
-            onChange={(event) => { patchBuiltin(provider.id, { enabled: event.currentTarget.checked }); }}
-          />
-          <span className="dsh-invest-dialog-provider-name">{provider.label}</span>
-        </label>
-        <span className="dsh-invest-dialog-kind">{t('prefs.data.builtin')}</span>
-        <code className="dsh-invest-dialog-provider-code">{provider.id}</code>
-      </div>
-      <div className="dsh-invest-dialog-provider-fields">
-        <label className="dsh-invest-dialog-field">
-          <span>{t('prefs.data.label')}</span>
-          <input
-            className="dsh-invest-dialog-input"
-            value={provider.label}
-            onChange={(event) => { patchBuiltin(provider.id, { label: event.currentTarget.value }); }}
-          />
-        </label>
-        <label className="dsh-invest-dialog-field">
-          <span>{t('prefs.data.baseUrl')}</span>
-          <input
-            className="dsh-invest-dialog-input"
-            value={provider.baseUrl}
-            spellCheck={false}
-            onChange={(event) => { patchBuiltin(provider.id, { baseUrl: event.currentTarget.value }); }}
-          />
-        </label>
-      </div>
-      {proxyEditor(provider.proxy, (proxy) => { patchBuiltin(provider.id, { proxy }); })}
-    </div>
-  );
-
-  /** 一项自定义源。 */
-  const customRow = (provider: CustomProviderSettings): ReactElement => (
-    <div
-      className="dsh-invest-dialog-provider"
-      key={`custom:${provider.id}`}
-    >
-      <div className="dsh-invest-dialog-provider-head">
-        <label className="dsh-invest-dialog-check">
-          <input
-            type="checkbox"
-            className="dsh-invest-dialog-switch dsh-invest-dialog-provider-switch"
-            checked={provider.enabled}
-            aria-label={`${provider.label} ${t('prefs.data.enabled')}`}
-            onChange={(event) => { patchCustom(provider.id, { enabled: event.currentTarget.checked }); }}
-          />
-          <span className="dsh-invest-dialog-provider-name">{provider.id}</span>
-        </label>
-        <span className="dsh-invest-dialog-kind">{t('prefs.data.custom')}</span>
-        <code className="dsh-invest-dialog-provider-code">{provider.id}</code>
-        <div className="dsh-invest-dialog-provider-actions">
-          <button
-            type="button"
-            className="dsh-invest-dialog-remove"
-            aria-label={t('prefs.data.removeNamed', { id: provider.id })}
-            onClick={() => { removeCustom(provider.id); }}
-          >
-            {t('prefs.data.remove')}
-          </button>
-        </div>
-      </div>
-      <div className="dsh-invest-dialog-provider-fields">
-        <label className="dsh-invest-dialog-field">
-          <span>{t('prefs.data.label')}</span>
-          <input
-            className="dsh-invest-dialog-input"
-            value={provider.label}
-            onChange={(event) => { patchCustom(provider.id, { label: event.currentTarget.value }); }}
-          />
-        </label>
-        <label className="dsh-invest-dialog-field">
-          <span>{t('prefs.data.template')}</span>
-          <input
-            className="dsh-invest-dialog-input"
-            value={provider.urlTemplate}
-            spellCheck={false}
-            onChange={(event) => { patchCustom(provider.id, { urlTemplate: event.currentTarget.value }); }}
-          />
-        </label>
-      </div>
-      {proxyEditor(provider.proxy, (proxy) => { patchCustom(provider.id, { proxy }); })}
-    </div>
-  );
-
   /**
-   * 交易所操作写回了设置:只合并 `exchanges` / `exchangeSources`,其余草稿保留。
-   *
-   * 整份替换会把用户在其它 tab 还没保存的改动冲掉 —— 而那正是「对话框」存在的
-   * 意义。这两项本来就是宿主权威,合并它们不会覆盖用户的本地编辑。
+   * 交易所操作写回了设置：把权威的 `exchanges` / `exchangeSources` 换进草稿，
+   * 避免对话框里还留着一份过期列表。
    */
   const applyExchangeCards = (cards: {
-    readonly exchanges: readonly import('../../shared/settings.ts').ExchangeConnectionSettings[];
+    readonly exchanges: readonly ExchangeConnectionSettings[];
     readonly exchangeSources: readonly ExchangeSourceSettings[];
   }): void => {
     setDraft((current) => current === undefined ? current : {
@@ -807,178 +534,20 @@ export function PreferencesDialog({
   };
 
   /**
-   * 提供商配置页：上半是 provider 自己的配置协议，下半是交易所连接（探针 / 派生卡片）。
-   *
-   * 两半共用「选择 → 表单 → 已配置列表」的布局；provider 配置只画已配置项，
-   * 未配置的（CCXT 几百个）走选择器，所以不会一次渲染几百张卡。
-   * @param current - 当前设置草稿（连接列表要用）。
-   * @returns 合并后的面板。
+   * 提供商配置页：全局的行情 / 数据 Key。只画已配置项，未配置的（CCXT 几百个）
+   * 走选择器，所以不会一次渲染几百张卡。
+   * @returns 面板。
    */
-  const providersPanel = (current: InvestSettings): ReactElement => (
+  const providersPanel = (): ReactElement => (
     <div className="dsh-invest-dialog-panel">
-      {sectionHead(t('prefs.tab.providers'))}
+      {sectionHead(t('prefs.tab.providers'), t('prefs.providers.desc'))}
       <ProviderSettings
         t={t}
         {...(providerConfigs === undefined ? {} : { api: providerConfigs })}
         {...(providerPanels === undefined ? {} : { panels: providerPanels })}
       />
-      <h4 className="dsh-invest-provider-config-connections-title">{t('prefs.exchange.connections')}</h4>
-      <p className="dsh-invest-provider-config-connections-desc">{t('prefs.exchange.desc')}</p>
-      <ExchangeConnections
-        t={t}
-        {...(trading === undefined ? {} : { api: trading })}
-        sources={current.exchangeSources}
-        onCardsChanged={applyExchangeCards}
-      />
     </div>
   );
-
-  /** 一张由交易所 Key 派生的数据源卡(只读;端点由标的自己选)。 */
-  const exchangeSourceRow = (source: ExchangeSourceSettings, current: InvestSettings): ReactElement => {
-    const connection = current.exchanges.find((item) => item.id === source.connectionId);
-    const marketKind = exchangeMarketKind(source.market);
-    return (
-      <div
-        className="dsh-invest-dialog-provider"
-        key={`exchange:${source.id}`}
-        data-managed="true"
-      >
-        <div className="dsh-invest-dialog-provider-head">
-          <span className="dsh-invest-dialog-provider-name">{source.label}</span>
-          <span className="dsh-invest-dialog-kind">{t('prefs.data.exchange')}</span>
-          <code className="dsh-invest-dialog-provider-code">{source.id}</code>
-        </div>
-        <p className="dsh-invest-dialog-hint">
-          {connection === undefined ? source.connectionId : connection.label}
-          {' · '}
-          {marketKind === undefined ? source.market : t(`prefs.exchange.market.${marketKind}`)}
-          {' · '}
-          <code className="dsh-invest-dialog-provider-code">{source.baseUrl}</code>
-        </p>
-        <p className="dsh-invest-dialog-hint">{t('prefs.data.exchangeReadOnly')}</p>
-      </div>
-    );
-  };
-
-  /** 金融数据页。 */
-  const dataPanel = (current: InvestSettings): ReactElement => {
-    const enabledHost = current.builtins.filter((provider) => provider.enabled).length
-      + current.custom.filter((provider) => provider.enabled).length;
-    const enabledExchange = current.exchangeSources.filter((source) => source.enabled).length;
-    // 插件 venue 没有开关:装了就可用,所以「有没有源」要把它们算进来。
-    const pluginVenues = pluginSources.filter((source) => source.venue !== undefined).length;
-    const hostRows = current.builtins.length + current.custom.length;
-    const usable = enabledHost + enabledExchange + pluginVenues > 0;
-    return (
-    <div className="dsh-invest-dialog-panel">
-      {sectionHead(t('prefs.tab.data'), t('prefs.data.desc'))}
-      <p className="dsh-invest-dialog-hint">{t('prefs.data.intro')}</p>
-      {hostRows === 0 ? null : (
-        <>
-          <div className="dsh-invest-dialog-list-head">
-            <span>{t('prefs.data.hostTitle')}</span>
-            <span className="dsh-invest-dialog-count">{enabledHost}</span>
-          </div>
-          {current.builtins.map(builtinRow)}
-          {current.custom.map(customRow)}
-        </>
-      )}
-      <div className="dsh-invest-dialog-list-head">
-        <span>{t('prefs.data.exchangeTitle')}</span>
-        <span className="dsh-invest-dialog-count">{current.exchangeSources.length}</span>
-      </div>
-      {current.exchangeSources.length === 0
-        ? <p className="dsh-invest-dialog-hint">{t('prefs.data.exchangeEmpty')}</p>
-        : current.exchangeSources.map((source) => exchangeSourceRow(source, current))}
-      <div className="dsh-invest-dialog-list-head">
-        <span>{t('prefs.data.pluginTitle')}</span>
-        <span className="dsh-invest-dialog-count">{pluginSources.length}</span>
-      </div>
-      {pluginError === undefined ? null : (
-        <div className="dsh-invest-dialog-note-card">
-          <p className="dsh-invest-dialog-error">
-            {t('prefs.data.pluginError', { message: pluginError })}
-          </p>
-          <div className="dsh-invest-dialog-actions">
-            <button
-              type="button"
-              className="dsh-invest-dialog-button"
-              onClick={() => { setPluginReload((count) => count + 1); }}
-            >
-              {t('prefs.retry')}
-            </button>
-          </div>
-        </div>
-      )}
-      {pluginSources.length === 0 && pluginError === undefined ? (
-        <p className="dsh-invest-dialog-hint">{t('prefs.data.pluginEmpty')}</p>
-      ) : null}
-      {pluginSources.map((source) => (
-        <div className="dsh-invest-dialog-plugin" key={source.id}>
-          <div className="dsh-invest-dialog-provider-head">
-            <span className="dsh-invest-dialog-provider-name">{localTextOf(t, source.label)}</span>
-            <span className="dsh-invest-dialog-kind">{t('prefs.data.plugin')}</span>
-            <code className="dsh-invest-dialog-provider-code">{source.id}</code>
-          </div>
-          {source.description === undefined ? null : (
-            <p className="dsh-invest-dialog-hint">{localTextOf(t, source.description)}</p>
-          )}
-        </div>
-      ))}
-      {pluginLoaded && pluginError === undefined && !usable
-        ? <p className="dsh-invest-dialog-error">{t('prefs.data.empty')}</p>
-        : null}
-      <div className="dsh-invest-dialog-add">
-        <h4 className="dsh-invest-dialog-subtitle">{t('prefs.data.addTitle')}</h4>
-        <p className="dsh-invest-dialog-hint">{t('prefs.data.contract')}</p>
-        <label className="dsh-invest-dialog-field">
-          <span>{t('prefs.data.id')}</span>
-          <input
-            className="dsh-invest-dialog-input"
-            value={add.id}
-            placeholder="myapi"
-            spellCheck={false}
-            onChange={(event) => { setAdd({ ...add, id: event.currentTarget.value }); }}
-          />
-        </label>
-        <p className="dsh-invest-dialog-hint">{t('prefs.data.idHint')}</p>
-        <label className="dsh-invest-dialog-field">
-          <span>{t('prefs.data.label')}</span>
-          <input
-            className="dsh-invest-dialog-input"
-            value={add.label}
-            onChange={(event) => { setAdd({ ...add, label: event.currentTarget.value }); }}
-          />
-        </label>
-        <label className="dsh-invest-dialog-field">
-          <span>{t('prefs.data.template')}</span>
-          <input
-            className="dsh-invest-dialog-input"
-            value={add.urlTemplate}
-            placeholder={'https://example.test/bars?symbol={ticker}&interval={timeframe}&limit={limit}'}
-            spellCheck={false}
-            onChange={(event) => { setAdd({ ...add, urlTemplate: event.currentTarget.value }); }}
-          />
-        </label>
-        <label className="dsh-invest-dialog-check">
-          <input
-            type="checkbox"
-            className="dsh-invest-dialog-switch"
-            checked={add.enabled}
-            onChange={(event) => { setAdd({ ...add, enabled: event.currentTarget.checked }); }}
-          />
-          <span>{t('prefs.data.enabled')}</span>
-        </label>
-        <div className="dsh-invest-dialog-actions">
-          <button type="button" className="dsh-invest-dialog-button" onClick={addCustom}>
-            {t('prefs.data.addAction')}
-          </button>
-        </div>
-        {addError === undefined ? null : <p className="dsh-invest-dialog-error">{addError}</p>}
-      </div>
-    </div>
-    );
-  };
 
   /**
    * 关于页的更新区。同一份 store 驱动首页那个按钮,这里只换画法:
@@ -1151,14 +720,49 @@ export function PreferencesDialog({
     );
   };
 
+  /**
+   * 连接成功后，看该 provider 的全局数据 Key 是否还空着。
+   *
+   * 只读 provider 配置的脱敏视图：已配置就不提示（不覆盖用户已有的默认值），
+   * 没配置才把这次填进去的 secret 原样建议过去。
+   */
+  const suggestGlobalKey = async (event: ExchangeConnectedEvent): Promise<GlobalKeySuggestion | undefined> => {
+    // 测试网的 Key 不是行情/数据 Key，不往全局配置里搬。
+    if (event.mode !== 'live') return undefined;
+    if (providerConfigs === undefined || event.dataProviderId === undefined) return undefined;
+    if (Object.keys(event.credentials).length === 0) return undefined;
+    try {
+      const list = await providerConfigs.list();
+      const view = list.providers.find((provider) => provider.id === event.dataProviderId);
+      if (view === undefined || view.configured) return undefined;
+      const values: Record<string, string> = {};
+      for (const field of view.fields) {
+        if (field.kind !== 'secret') continue;
+        const value = event.credentials[field.key];
+        if (value !== undefined && value !== '') values[field.key] = value;
+      }
+      if (Object.keys(values).length === 0) return undefined;
+      return { providerId: view.id, label: view.label, values };
+    } catch {
+      // 读不到全局配置只是没有这条建议，连接本身已经建成。
+      return undefined;
+    }
+  };
+
+  const applyGlobalKey = async (suggestion: GlobalKeySuggestion): Promise<void> => {
+    if (providerConfigs === undefined) return;
+    await providerConfigs.write(suggestion.providerId, suggestion.values);
+  };
+
   const tradingPanel = (
-    <div className="dsh-invest-dialog-section">
+    <div className="dsh-invest-dialog-panel">
       {sectionHead(t('prefs.tab.trading'), t('prefs.trading.desc'))}
-      <TradingAccounts
+      <ExchangeConnections
         t={t}
         {...(trading === undefined ? {} : { api: trading })}
-        sources={registrySources}
-        onOpenExchange={() => { setTab('providers'); }}
+        onCardsChanged={applyExchangeCards}
+        suggestGlobalKey={suggestGlobalKey}
+        applyGlobalKey={applyGlobalKey}
       />
     </div>
   );
@@ -1171,13 +775,11 @@ export function PreferencesDialog({
       ? replayPanel(draft)
       : tab === 'proxy'
       ? proxyPanel(draft)
-      : tab === 'data'
-        ? dataPanel(draft)
-        : tab === 'providers'
-          ? providersPanel(draft)
-          : tab === 'trading'
-            ? tradingPanel
-            : aboutPanel();
+      : tab === 'providers'
+        ? providersPanel()
+        : tab === 'trading'
+          ? tradingPanel
+          : aboutPanel();
 
   /*
    * 还没读到设置时列表是空的(没有分区可点),手机上必须先把内容页画出来,

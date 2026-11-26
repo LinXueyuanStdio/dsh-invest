@@ -28,6 +28,8 @@ export interface UiWorkspaceFace {
 export interface PluginNavigationFace {
   /** 打开 Plugins 主列表，不改变当前会话。 */
   openList?(): void;
+  /** 打开某一个 bundle 的详情页，不改变当前会话。 */
+  openBundle?(packageName: string): void;
 }
 
 /** 当前可用的「切会话」函数;`undefined` = 这个部署没有这个能力。 */
@@ -42,6 +44,7 @@ let startSessionFn: UiWorkspaceFace['startSession'] | undefined;
  */
 let openResourceFn: ((address: string, options?: SidebarResourceOptions) => void) | undefined;
 let openPluginListFn: (() => void) | undefined;
+let openPluginBundleFn: ((packageName: string) => void) | undefined;
 const listeners = new Set<() => void>();
 
 /** 打开资源时宿主要的落位参数(这里只声明本插件用到的两项)。 */
@@ -111,7 +114,11 @@ export function startAgentSession(prompt: string): boolean {
  */
 export function setPluginNavigation(face: PluginNavigationFace | undefined): void {
   const openList = face?.openList;
+  const openBundle = face?.openBundle;
   openPluginListFn = typeof openList === 'function' ? () => { openList.call(face); } : undefined;
+  openPluginBundleFn = typeof openBundle === 'function'
+    ? (packageName: string): void => { openBundle.call(face, packageName); }
+    : undefined;
   notify();
 }
 
@@ -127,6 +134,30 @@ export function openPluginList(): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * 打开某个 bundle 的插件详情页。
+ *
+ * 宿主没有 `openBundle`（旧版本）时退回主列表：按钮仍然有用，只是落点不同。
+ * @param packageName - bundle 的 npm 包名（`ProviderConfigView.plugin`）。
+ * @returns 这个部署有没有可用的插件页入口。
+ */
+export function openPluginBundle(packageName: string): boolean {
+  if (openPluginBundleFn !== undefined) {
+    try {
+      openPluginBundleFn(packageName);
+      return true;
+    } catch {
+      /* 落到主列表 */
+    }
+  }
+  return openPluginList();
+}
+
+/** 当前部署能不能打开某个 bundle 的详情页（按钮据此决定画不画）。 */
+export function hasPluginBundleNavigation(): boolean {
+  return openPluginBundleFn !== undefined;
 }
 
 /**

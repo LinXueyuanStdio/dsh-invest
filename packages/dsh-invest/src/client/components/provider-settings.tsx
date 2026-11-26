@@ -16,8 +16,8 @@
  * @module dsh-invest/client/components/provider-settings
  */
 
-import { createElement, Fragment, useEffect, useState, type ReactElement } from 'react';
-import { Check, ChevronDown, ChevronRight, Plug, RefreshCw, Search } from 'lucide-react';
+import { createElement, Fragment, useEffect, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { Check, ChevronDown, ChevronRight, ExternalLink, Plug, RefreshCw } from 'lucide-react';
 import { describeError } from '../../shared/errors.ts';
 import { resolveText, type LocalizedText } from '../../shared/locale.ts';
 import type { ProviderConfigField, ProviderConfigPanel, ProviderConfigView } from '../../shared/provider-config.ts';
@@ -25,6 +25,8 @@ import type { Translate } from '../i18n.ts';
 import { currentInvestService } from '../invest/current.ts';
 import { getShell } from '../shell.ts';
 import type { ProviderConfigApi, ProviderConfigList } from '../provider-config-api.ts';
+import { hasPluginBundleNavigation, openPluginBundle, subscribeNavigation } from '../navigation.ts';
+import { ProviderPicker } from './provider-picker.tsx';
 
 /** 一页显示几个已配置的 provider。 */
 const PAGE_SIZE = 6;
@@ -332,13 +334,14 @@ export function ProviderSettings({ t, api, panels }: ProviderSettingsProps): Rea
   const [data, setData] = useState<ProviderConfigList | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
   const [reload, setReload] = useState(0);
-  const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
   const [page, setPage] = useState(0);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [drafts, setDrafts] = useState<Drafts>({});
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [notice, setNotice] = useState<Record<string, string>>({});
+  /** 宿主有没有插件详情导航；没有时不画一个按下去没反应的按钮。 */
+  const pluginNav = useSyncExternalStore(subscribeNavigation, hasPluginBundleNavigation, hasPluginBundleNavigation);
 
   useEffect(() => {
     if (client === undefined) return undefined;
@@ -384,16 +387,7 @@ export function ProviderSettings({ t, api, panels }: ProviderSettingsProps): Rea
   }
 
   const sorted = sortViews(data.providers);
-  const needle = query.trim().toLowerCase();
-  const matches = (view: ProviderConfigView): boolean => {
-    if (needle === '') return true;
-    return view.id.toLowerCase().includes(needle)
-      || view.label.zh.toLowerCase().includes(needle)
-      || view.label.en.toLowerCase().includes(needle)
-      || (view.plugin ?? '').toLowerCase().includes(needle);
-  };
-  const options = sorted.filter(matches);
-  const selected = options.find((view) => view.id === selectedId) ?? options[0];
+  const selected = sorted.find((view) => view.id === selectedId) ?? sorted[0];
   const configured = sorted.filter((view) => view.configured);
   const pages = Math.max(1, Math.ceil(configured.length / PAGE_SIZE));
   const currentPage = Math.min(page, pages - 1);
@@ -472,51 +466,38 @@ export function ProviderSettings({ t, api, panels }: ProviderSettingsProps): Rea
           <span>
             <h4>{t('prefs.providers.addTitle')}</h4>
           </span>
-          <button
-            type="button"
-            className="dsh-invest-provider-config-refresh"
-            data-testid="provider-config-refresh"
-            aria-label={t('prefs.providers.refresh')}
-            onClick={() => { setReload((count) => count + 1); }}
-          >
-            <RefreshCw size={13} aria-hidden="true" />
-          </button>
-        </div>
-        <div className="dsh-invest-provider-config-fields">
-          <label className="dsh-invest-dialog-field">
-            <span>{t('prefs.providers.search')}</span>
-            <span className="dsh-invest-provider-config-search">
-              <Search size={13} aria-hidden="true" />
-              <input
-                data-testid="provider-config-search"
-                className="dsh-invest-dialog-input"
-                value={query}
-                placeholder={t('prefs.providers.searchPlaceholder')}
-                spellCheck={false}
-                onChange={(event) => {
-                  setQuery(event.currentTarget.value);
-                  setPage(0);
-                }}
-              />
-            </span>
-          </label>
-          <label className="dsh-invest-dialog-field">
-            <span>{t('prefs.providers.provider')}</span>
-            <select
-              data-testid="provider-config-id"
-              className="dsh-invest-dialog-input"
-              value={selected?.id ?? ''}
-              onChange={(event) => { setSelectedId(event.currentTarget.value); }}
+          <span className="dsh-invest-provider-config-head-actions">
+            {selected?.plugin === undefined || !pluginNav ? null : (
+              <button
+                type="button"
+                className="dsh-invest-provider-config-plugin-link"
+                data-testid="provider-config-open-plugin"
+                onClick={() => { openPluginBundle(selected.plugin!); }}
+              >
+                <ExternalLink size={12} aria-hidden="true" />
+                {t('prefs.providers.openPlugin')}
+              </button>
+            )}
+            <button
+              type="button"
+              className="dsh-invest-provider-config-refresh"
+              data-testid="provider-config-refresh"
+              aria-label={t('prefs.providers.refresh')}
+              onClick={() => { setReload((count) => count + 1); }}
             >
-              {options.length === 0 ? <option value="">{t('prefs.providers.noMatch')}</option> : null}
-              {options.map((view) => (
-                <option key={view.id} value={view.id}>
-                  {view.configured ? '✓ ' : ''}{textOf(view.label, t)} · {view.id}
-                </option>
-              ))}
-            </select>
-          </label>
+              <RefreshCw size={13} aria-hidden="true" />
+            </button>
+          </span>
         </div>
+        <label className="dsh-invest-dialog-field dsh-invest-provider-config-picker-field">
+          <span>{t('prefs.providers.provider')}</span>
+          <ProviderPicker
+            t={t}
+            views={sorted}
+            selectedId={selected?.id}
+            onSelect={(id) => { setSelectedId(id); setPage(0); }}
+          />
+        </label>
         {selected === undefined ? null : (
           <>
             {selected.description === undefined

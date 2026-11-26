@@ -3,7 +3,7 @@
  *
  * 行为轨迹：打开图表 → 导入一张 `FMP:AAPL` / `1D` 的布局 → 图表真的向
  * `/dsh-invest/data/fmp/bars` 发请求并拿到 200 → 画出 K 线 → 在 Vela 的搜索框里
- * 搜到真实目录里的一个代码 → 打开设置 →「金融数据」里看见插件源「FMP 美股」。
+ * 搜到真实目录里的一个代码 → 打开设置 →「提供商配置」的选择器里看见「FMP 美股」。
  *
  * 为什么用**导入**而不是在图表里手选标的:FMP 免费订阅没有全量名录(只有活跃榜),
  * 而这张图要证明的是「FMP 的 venue 在真实页面里被注册并且画得出来」,与名录多全
@@ -128,17 +128,19 @@ test.describe('FMP-1 EOD 图表', () => {
       console.log(`[e2e] FMP symbols HTTP ${catalog.status()}；跳过目录搜索断言`);
     }
 
-    // 安装证据:设置 → 金融数据 → 插件提供的数据源里真的有它。
+    // 安装证据:设置 → 提供商配置 → 选择器里真的有它。
     await page.locator('.dsh-invest-chart-settings').click();
     const prefs = page.locator('.dsh-invest-dialog');
     await expect(prefs).toBeVisible({ timeout: 20_000 });
-    await prefs.getByRole('tab', { name: /金融数据|Market data/ }).first().click();
-    const pluginRow = prefs.locator('.dsh-invest-dialog-plugin').filter({ hasText: 'FMP' }).first();
-    await expect(pluginRow).toBeVisible({ timeout: 20_000 });
-    await pluginRow.scrollIntoViewIfNeeded();
-    await expect(pluginRow).toContainText('fmp');
+    await prefs.getByRole('tab', { name: /提供商配置|Provider settings/ }).first().click();
+    await prefs.getByTestId('provider-config-picker-trigger').click();
+    await page.getByTestId('provider-config-search').fill('fmp');
+    const option = page.getByTestId('provider-config-picker-option-fmp');
+    await expect(option).toBeVisible({ timeout: 20_000 });
+    await expect(option).toContainText('fmp');
     await page.waitForTimeout(500);
     await page.screenshot({ path: testInfo.outputPath('fmp-installed.png'), fullPage: true });
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
 
     // 清场:这个故事往共享工作区里塞了一张图,后续故事不该被它影响。

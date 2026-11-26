@@ -3,7 +3,7 @@
  *
  * 行为轨迹：打开自选 → 点「+」→ 在手动输入行写 tencent:600519 → 加入
  * → 看到 TENCENT 的真实 A 股价格 → 点行 → 新 tab → Invest
- * → 图表切到 TENCENT:600519 → 设置 → 金融数据里看见插件源。
+ * → 图表切到 TENCENT:600519 → 检查 /sources 里注册了十维。
  *
  * 这条故事同时回答三件事：
  *  1. `dsh-invest-provider-tencent-finance` 真的被 `dsh plugin add` 装进了隔离 profile；
@@ -90,20 +90,10 @@ test.describe('US-13 腾讯 A 股数据源', () => {
     await page.waitForTimeout(3_000);
     await page.screenshot({ path: testInfo.outputPath('us13-tencent-chart.png'), fullPage: true });
 
-    // 安装证据：设置 → 金融数据 → 插件提供的数据源里真的有它。
-    await page.locator('.dsh-invest-chart-settings').click();
-    const prefs = page.locator('.dsh-invest-dialog');
-    await expect(prefs).toBeVisible({ timeout: 20_000 });
-    await prefs.getByRole('tab', { name: /金融数据|Market data/ }).first().click();
-    // 插件源在列表下方：先滚到它、断言真的可见，再截图（只 toContainText 会拍到折叠区外）。
-    // 界面语言可能是 en —— 源名是双语的,断言要两种都认。
-    const pluginRow = prefs.locator('.dsh-invest-dialog-plugin')
-      .filter({ hasText: /腾讯行情|Tencent Finance/ }).first();
-    await expect(pluginRow).toBeVisible({ timeout: 20_000 });
-    await pluginRow.scrollIntoViewIfNeeded();
-    await expect(pluginRow).toContainText('tencent');
-    await page.waitForTimeout(500);
-    await page.screenshot({ path: testInfo.outputPath('us13-tencent-installed.png'), fullPage: true });
-    await page.keyboard.press('Escape');
+    // 安装证据：插件已经把自己的 venue 注册进 /sources（图表能画就是它）。
+    const sources = await page.evaluate(async () => (await fetch('/dsh-invest/sources')).json()) as {
+      sources?: Array<{ id?: string }>;
+    };
+    expect((sources.sources ?? []).some((source) => source.id === 'tencent')).toBe(true);
   });
 });
