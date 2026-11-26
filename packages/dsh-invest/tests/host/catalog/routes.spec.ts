@@ -42,6 +42,7 @@ function deps(overrides: {
   rows?: unknown[];
   warm?: CatalogWarmStatus;
   symbolRow?: unknown;
+  venues?: unknown[];
 } = {}) {
   const search = vi.fn(() => ({
     q: 'BTC', limit: 10, total: 1,
@@ -66,7 +67,7 @@ function deps(overrides: {
     status: vi.fn(() => overrides.warm ?? IDLE),
     waitForIdle: vi.fn(async () => undefined),
   } as unknown as CatalogWarmer;
-  const feed = { symbols: vi.fn() } as unknown as HostFeed;
+  const feed = { symbols: vi.fn(), venues: overrides.venues ?? [] } as unknown as HostFeed;
   return { deps: { index, warmer, feed: async () => feed }, search, status, warm, index, feed, symbol: (index as unknown as { symbol: ReturnType<typeof vi.fn> }).symbol };
 }
 
@@ -241,5 +242,92 @@ describe('catalog routes', () => {
     const status = await call('/catalog/status', 'GET', { available: false });
     expect(status.res.statusCode).toBe(200);
     expect(json(status.res)).toMatchObject({ ok: true, index: { available: false } });
+  });
+});
+
+describe('catalog alternatives（换源建议）', () => {
+  /** 一个只够本用例用的 venue 投影。 */
+  function venue(
+    id: string,
+    timeframes: string[] = ['D', '60'],
+    markets: string[] = ['stock'],
+    requiresApiKey = false,
+  ) {
+    return { id, timeframes, markets, requiresApiKey, accepts: () => true };
+  }
+
+  const ROWS = [
+    { venue: 'tencent', market: '', ticker: '600519', base: '600519', quote: '', name: '贵州茅台', type: 'stock' },
+    // 同一上游的衍生身份，不该被当成「另一个源」。
+    { venue: 'tencent.sh', market: 'stock', ticker: '600519', base: '600519', quote: '', name: '贵州茅台', type: 'stock' },
+    { venue: 'tencent-1d', market: 'stock', ticker: '600519', base: '600519', quote: '', name: '贵州茅台', type: 'equity' },
+    { venue: 'eastmoney.sh.stock', market: '', ticker: '600519', base: '600519', quote: '', name: '贵州茅台', type: 'stock' },
+    // 同名之外的票不参与（即便 ticker 相同也不该被建议）。
+    { venue: 'eastmoney.sz.stock', market: '', ticker: '000001', base: '000001', quote: '', name: '平安银行', type: 'stock' },
+  ];
+
+  const ROW = { venue: 'tencent', market: '', ticker: '600519', base: '600519', quote: '', name: '贵州茅台', type: 'stock' };
+
+  it('只建议同名的其它源，并排除同一上游家族', async () => {
+    const context = deps({
+      symbolRow: ROW,
+      rows: ROWS,
+      venues: [venue('tencent'), venue('tencent.sh'), venue('tencent-1d'), venue('eastmoney.sh.stock')],
+    });
+    const res = response();
+    await handleCatalogRoute(
+      { url: 'http://localhost/catalog/alternatives?instrument=tencent:600519&timeframe=D', method: 'GET' },
+      res,
+      '/catalog/alternatives',
+      context.deps,
+    );
+    expect(res.statusCode).toBe(200);
+    const body = json(res);
+    expect(body['name']).toBe('贵州茅台');
+    expect((body['candidates'] as Array<Record<string, unknown>>).map((one) => one['instrument']))
+      .toEqual(['eastmoney.sh.stock:600519']);
+  });
+
+  it('需要 Key 的源排在最后（没配 Key 时点了也是空白）', async () => {
+    const context = deps({
+      symbolRow: ROW,
+      rows: [...ROWS, {
+        venue: 'infoway.cn', market: 'stock', ticker: '600519.SH', base: '600519', quote: '', name: '贵州茅台', type: 'stock',
+      }],
+      venues: [venue('tencent'), venue('eastmoney.sh.stock'), venue('infoway.cn', ['D', '60'], ['stock'], true)],
+    });
+    const res = response();
+    await handleCatalogRoute(
+      { url: 'http://localhost/catalog/alternatives?instrument=tencent:600519&timeframe=D', method: 'GET' },
+      res,
+      '/catalog/alternatives',
+      context.deps,
+    );
+    expect((json(res)['candidates'] as Array<Record<string, unknown>>).map((one) => one['instrument']))
+      .toEqual(['eastmoney.sh.stock:600519', 'infoway.cn:600519.SH']);
+  });
+
+  it('源不支持这个周期时不建议', async () => {
+    const context = deps({
+      symbolRow: ROW,
+      rows: ROWS,
+      venues: [venue('tencent'), venue('eastmoney.sh.stock', ['D'])],
+    });
+    const res = response();
+    await handleCatalogRoute(
+      { url: 'http://localhost/catalog/alternatives?instrument=tencent:600519&timeframe=60', method: 'GET' },
+      res,
+      '/catalog/alternatives',
+      context.deps,
+    );
+    expect(json(res)['candidates']).toEqual([]);
+  });
+
+  it('instrument 不合法 → 400；索引不可用 → 503', async () => {
+    const bad = await call('/catalog/alternatives?instrument=600519');
+    expect(bad.res.statusCode).toBe(400);
+
+    const down = await call('/catalog/alternatives?instrument=tencent:600519', 'GET', { available: false });
+    expect(down.res.statusCode).toBe(503);
   });
 });

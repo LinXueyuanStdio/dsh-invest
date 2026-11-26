@@ -2686,6 +2686,7 @@ export function createInvestHandler(
           `GET ${ROUTE_PREFIX}/data/:venue/bars`,
           `GET ${ROUTE_PREFIX}/data/:venue/calendar`,
           `GET ${ROUTE_PREFIX}/catalog/search`,
+          `GET ${ROUTE_PREFIX}/catalog/alternatives`,
           `GET ${ROUTE_PREFIX}/catalog/status`,
           `POST ${ROUTE_PREFIX}/catalog/warm`,
           `GET ${ROUTE_PREFIX}/detail/:venue/:ticker/:section`,

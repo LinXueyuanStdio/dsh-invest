@@ -92,6 +92,8 @@ export const DICT_ZH = {
   'chart.guide.unresolved': '当前标的无法解析；确认它的数据源已启用、对应插件已加载，或刷新页面。',
   'chart.action.settings': '打开设置',
   'chart.action.refresh': '刷新页面',
+  'chart.alt.pick': '换一个数据源：',
+  'chart.alt.source': '{source}（{ticker}）',
   'chart.status.loading': '加载中',
   'chart.status.liveDown': '实时不可用',
   'chart.status.ready': '就绪',
