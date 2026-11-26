@@ -135,3 +135,36 @@ it('streams a patch instead of a full replace once the log grows', async () => {
   expect((second.value as { patch: { activity?: unknown } }).patch.activity).toBeDefined();
   await iterator.return?.();
 });
+
+it('keeps the last known nextAt so the footer countdown survives a tick', () => {
+  const withNextAt = [
+    ...BASE,
+    event(11, 'scheduler/tick', {
+      at: 60_000, scheduledAt: 60_000, cause: 'schedule', evaluated: 0, fired: 0, nextAt: 121_000,
+    }),
+  ];
+  expect(viewOf(withNextAt).clock).toMatchObject({ status: 'running', nextAt: 121_000 });
+  // 旧日志的 tick 没有 nextAt：不能把 nextAt 清成 null，否则 footer 会显示成「—」。
+  const legacyTick = [
+    ...BASE,
+    event(11, 'scheduler/tick', { at: 60_000, scheduledAt: 60_000, cause: 'schedule', evaluated: 0, fired: 0 }),
+  ];
+  expect(viewOf(legacyTick).clock).toMatchObject({ status: 'running', nextAt: 61_000 });
+});
+
+it('counts the header birth roster as a linked agent when the log has no link event yet', () => {
+  const born = [
+    event(1, 'session/created', { by: 'agent' }),
+    event(2, 'session/started', { by: 'agent' }),
+    event(10, 'scheduler/armed', { schedule: { kind: 'every', everyMs: 60_000 }, committedAt: 1_000, nextAt: 61_000 }),
+  ];
+  const view = createExecutorSessionView({
+    executorSessionId: 'exs_1',
+    header: { ...header(), agents: ['agent-born'] },
+    snapshot: projectExecutorSession(born, { agents: ['agent-born'] }),
+    events: born,
+    actions: [listing()],
+    now: 2_000,
+  });
+  expect(view.link).toEqual({ status: 'linked', sessionId: 'agent-born' });
+});

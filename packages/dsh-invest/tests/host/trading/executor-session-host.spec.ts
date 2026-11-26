@@ -459,6 +459,14 @@ test('read returns the log and list/inspect project it', async () => {
   expect(events.at(-1)?.at).toBe(NOW);
 });
 
+test('inspect counts the header birth roster as connected until a link event closes it', async () => {
+  const { host } = await rig();
+  await host.create({ ...header(SESSION), agents: ['agent-1'] }, 'agent');
+  expect((await host.inspect(SESSION))?.agents).toEqual(['agent-1']);
+  await host.unlink(SESSION, 'agent-1');
+  expect((await host.inspect(SESSION))?.agents).toEqual([]);
+});
+
 test('list sorts newest first and breaks createdAt ties by session id', async () => {
   const { host } = await rig();
   await host.create(header(SESSION), 'human:lxy');

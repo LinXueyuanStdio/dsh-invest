@@ -527,3 +527,16 @@ it('derives connectivity from the last scheduler, venue and watch facts', () => 
   ]);
   expect(snapshot.connectivity).toEqual({ scheduler: 'running', venue: 'error', watch: 'open' });
 });
+
+it('seeds the open agents from the header birth roster, then lets link events override it', () => {
+  expect(projectExecutorSession([CREATED], { agents: ['ag_born', 'ag_other'] }).agents)
+    .toEqual(['ag_born', 'ag_other']);
+  // 出生名单不是不可撤销的：closed 之后就不再算连着的会话。
+  expect(projectExecutorSession([
+    CREATED,
+    ev(2, 'link/agent-closed', { agentSessionId: 'ag_born', reason: 'done' }),
+    ev(3, 'link/agent-opened', { agentSessionId: 'ag_new', by: 'agent' }),
+  ], { agents: ['ag_born'] }).agents).toEqual(['ag_new']);
+  // 不给出生名单时行为不变（旧调用方）。
+  expect(projectExecutorSession([CREATED]).agents).toEqual([]);
+});

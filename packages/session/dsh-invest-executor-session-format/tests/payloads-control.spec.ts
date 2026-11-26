@@ -71,6 +71,8 @@ test('scheduler enforces required times, counts and the cause enum', () => {
   ok('scheduler/armed', { schedule, committedAt: 1, nextAt: 2, timeZone: 'Asia/Shanghai' });
   ok('scheduler/tick', { at: 1, scheduledAt: 2, cause: 'schedule', evaluated: 3, fired: 1 });
   ok('scheduler/tick', { at: 1, scheduledAt: 2, cause: 'restore', evaluated: 0, fired: 0, skipped: 2 });
+  // 下一次的承诺：读侧倒计时（footer clock）靠它，缺省仍合法（旧日志）。
+  ok('scheduler/tick', { at: 1, scheduledAt: 2, cause: 'schedule', evaluated: 0, fired: 0, nextAt: 3 });
   ok('scheduler/coalesced', { pendingCount: 2, causes: ['schedule', 'push'] });
   ok('scheduler/coalesced', { pendingCount: 2, causes: ['schedule'], at: 3 });
   ok('scheduler/stalled', { lateMs: 250 });
@@ -87,6 +89,7 @@ test('scheduler enforces required times, counts and the cause enum', () => {
   bad('scheduler/tick', { at: 1, scheduledAt: 2, cause: 'schedule', fired: 0 }, 'evaluated');
   bad('scheduler/tick', { at: 1, scheduledAt: 2, cause: 'schedule', evaluated: 0, fired: '1' }, 'fired');
   bad('scheduler/tick', { at: 1, scheduledAt: 2, cause: 'schedule', evaluated: 0, fired: 0, skipped: -1 }, 'skipped');
+  bad('scheduler/tick', { at: 1, scheduledAt: 2, cause: 'schedule', evaluated: 0, fired: 0, nextAt: '3' }, 'nextAt');
   bad('scheduler/coalesced', {}, 'pendingCount');
   bad('scheduler/coalesced', { pendingCount: 1 }, 'causes');
   bad('scheduler/coalesced', { pendingCount: 1, causes: 'push' }, 'causes');

@@ -143,12 +143,38 @@ export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: 
 
   add({
     name: 'executor.link', side: 'host', title: '把执行会话链接到 agent session', idempotency: 'mutable', class: 'display',
-    args: { type: 'object', required: ['executorSessionId', 'agentSessionId'], properties: { executorSessionId: { type: 'string' }, agentSessionId: { type: 'string' } } },
+    args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' }, agentSessionId: { type: 'string' } } },
+    // 连上之后把这一页摆到用户眼前（与 create 同一条 reveal）：标题末尾的连接状态就在那儿。
+    reveal: executorSessionViewOf,
     run: async (args, context) => {
       const value = objectOf(args, 'args');
       const api = await apiFor(context);
       if (api.link === undefined) throw new Error('this deployment cannot link executor sessions');
-      return { ok: await api.link(text(value['executorSessionId'], 'executorSessionId'), text(value['agentSessionId'], 'agentSessionId')) };
+      const executorSessionId = text(value['executorSessionId'], 'executorSessionId');
+      /*
+       * 省略 agentSessionId = 连到**当前会话**：agent 刚创建的会话本来就该归它，
+       * 而让它自己回答「我的 session id 是多少」既多余又容易填错。显式给了就照给的办
+       * （人可能在替另一个会话连接）。
+       */
+      const explicit = value['agentSessionId'];
+      const agentSessionId = typeof explicit === 'string' && explicit !== '' ? explicit : context?.sessionId;
+      if (agentSessionId === undefined || agentSessionId === '') {
+        throw new Error('agentSessionId is required: this caller has no session id');
+      }
+      if (await api.link(executorSessionId, agentSessionId)) return { ok: true, executorSessionId };
+      /*
+       * 「已经连着」和「连不上」共用 API 的 false（link 不重复写 opened）。对 agent 来说
+       * 前者不是失败 —— create 之后顺手再 link 一次是常见路径，回 false 会让它以为没连上
+       * 而反复重试。读一次视图把这两者分开；读不到就照实说 false。
+       */
+      const current = await api.snapshot(executorSessionId).catch(() => undefined);
+      const link = current?.link;
+      const already = link !== undefined
+        && (link.status === 'linked' || link.status === 'repaired')
+        && link.sessionId === agentSessionId;
+      return already
+        ? { ok: true, executorSessionId, alreadyLinked: true, ...(current?.title === undefined || current.title === '' ? {} : { title: current.title }) }
+        : { ok: false, executorSessionId };
     },
   });
 

@@ -10,6 +10,14 @@ export interface ExecutorClockTick {
   readonly cause: ClockTickCause;
   readonly coalescedCount: number;
   readonly barCount: number;
+  /**
+   * 交付这一拍时**已经排好的下一次**。
+   *
+   * 它和 `at` 不是一回事：`at` 是这一拍发生的时间，`nextAt` 是下一拍的承诺。
+   * 落进日志的 `scheduler/tick` 靠它让读侧（footer 倒计时）不必自己推 cron/rrule。
+   * 停止/交付失败时为 undefined（这一拍之后没有下一次）。
+   */
+  readonly nextAt?: number;
 }
 
 export interface ExecutorClockCoalesced {
@@ -130,6 +138,7 @@ export function createClock(options: ClockOptions = {}): Clock {
       cause,
       coalescedCount,
       barCount,
+      ...(nextAt === undefined ? {} : { nextAt }),
     };
     runTick(tick);
   }

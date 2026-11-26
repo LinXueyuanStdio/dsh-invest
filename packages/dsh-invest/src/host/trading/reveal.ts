@@ -35,6 +35,8 @@ function textOf(value: unknown): string | undefined {
 export function executorSessionViewOf(result: unknown): ViewRequest | undefined {
   if (typeof result !== 'object' || result === null || Array.isArray(result)) return undefined;
   const record = result as Record<string, unknown>;
+  // `ok: false` 是「动作跑成了、但没连上/没停成」：这时翻走窗口只会把人带到一张旧页面上。
+  if (record['ok'] === false) return undefined;
   const execution = record['execution'];
   if (typeof execution === 'object' && execution !== null && !Array.isArray(execution)) {
     if ((execution as Record<string, unknown>)['kind'] === 'backtest') return undefined;

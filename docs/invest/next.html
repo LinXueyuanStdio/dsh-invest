@@ -1013,7 +1013,7 @@
           <thead><tr><th>事件</th><th>payload</th><th>不变量</th></tr></thead>
           <tbody>
             <tr><td><code>armed</code></td><td><code>schedule, committedAt, nextAt, timeZone</code></td><td>与 started/recovered 成对</td></tr>
-            <tr><td><code>tick</code></td><td><code>at, scheduledAt, cause, evaluated, fired, skipped</code></td><td>每 tick 一行；不开 cycle</td></tr>
+            <tr><td><code>tick</code></td><td><code>at, scheduledAt, cause, evaluated, fired, skipped, nextAt</code></td><td>每 tick 一行；不开 cycle。<code>nextAt</code> 可省，读侧倒计时靠它，缺了就用上一次的</td></tr>
             <tr><td><code>coalesced</code></td><td><code>pendingCount, causes[]</code></td><td>busy 时只留一个 pending</td></tr>
             <tr><td><code>stalled</code></td><td><code>lateMs, blockedBy?</code></td><td>迟到超阈值</td></tr>
             <tr><td><code>stopped</code></td><td><code>reason, lastTickAt</code></td><td>stop 后不再 tick</td></tr>

@@ -19,7 +19,7 @@ it('starts running, arms exactly one timer, and exposes nextAt', async () => {
 
   await time.advance(60_000);
   expect(ticks).toEqual([
-    { at: 1_060_000, scheduledAt: 1_060_000, cause: 'schedule', coalescedCount: 0, barCount: 0 },
+    { at: 1_060_000, scheduledAt: 1_060_000, cause: 'schedule', coalescedCount: 0, barCount: 0, nextAt: 1_120_000 },
   ]);
   expect(clock.nextAt).toBe(1_120_000);
   expect(time.armed()).toEqual([{ at: 1_120_000, delay: 60_000 }]);

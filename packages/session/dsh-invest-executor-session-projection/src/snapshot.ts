@@ -150,14 +150,27 @@ function injectSource(value: unknown): InjectSource | undefined {
   return { kind, key, ...(at === undefined ? {} : { at }) };
 }
 
+/** 投影的可选输入。 */
+export interface ProjectExecutorSessionOptions {
+  /**
+   * header 的出生名单（`header.agents`）。
+   *
+   * header 是事件之外的唯一事实来源，投影拿不到它；不给就只能从 link 事件折。
+   * 给的时候按 spec §10.2 的语义：**出生名单算作已连接**，之后由
+   * `link/agent-opened|closed` 覆盖（closed 会把它删掉）。
+   */
+  readonly agents?: readonly string[];
+}
+
 /** 一次有序投影；`state` 由 状态机折叠，非法转换直接抛 `SessionLifecycleError`。 */
 export function projectExecutorSession(
   events: readonly ExecutorEvent[],
+  options: ProjectExecutorSessionOptions = {},
 ): ExecutorSessionSnapshot {
   const state = reduceExecutorSessionState(events);
 
   let title: string | undefined;
-  const agents: string[] = [];
+  const agents: string[] = [...new Set(options.agents ?? [])];
 
   const subscriptions: Subscription[] = [];
   const subscriptionByAction = new Map<string, number>();

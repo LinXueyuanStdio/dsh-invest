@@ -50,6 +50,10 @@ describe('executorSessionViewOf', () => {
     expect(executorSessionViewOf('es_1')).toBeUndefined();
   });
 
+  test('动作没成功(ok:false)时不翻窗口', () => {
+    expect(executorSessionViewOf({ ok: false, executorSessionId: 'es_4' })).toBeUndefined();
+  });
+
   test('标题缺省时只带 id(页面栈自己回退)', () => {
     expect(executorSessionViewOf({ executorSessionId: 'es_3' })).toEqual({
       kind: EXECUTOR_SESSION_PAGE,

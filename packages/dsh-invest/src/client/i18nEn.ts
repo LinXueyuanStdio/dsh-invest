@@ -627,7 +627,7 @@ export const DICT_EN = {
   'trading.agent.cannotSwitch': 'This host cannot switch sessions.',
   'trading.agent.promptCopied': 'Connection prompt copied.',
   'trading.agent.copyPromptFailed': 'Copy failed: this host has no clipboard permission.',
-  'trading.agent.prompt': 'Use dsh-invest invest_action to attach strategy {strategyId} to this session (strategy.attach), then take over executor session "{name}" (executorSessionId: {executorSessionId}). Read the dsh-invest trading playbook first, then continue.',
+  'trading.agent.prompt': 'Use dsh-invest invest_action to attach strategy {strategyId} to this session (strategy.attach), then connect executor session "{name}" to this session with executor.link (executorSessionId: {executorSessionId}). Read the dsh-invest trading playbook first, then continue.',
 
   'trading.back': 'Back to chart',
   'trading.refresh': 'Refresh',

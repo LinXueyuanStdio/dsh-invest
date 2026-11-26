@@ -108,8 +108,9 @@ const SHAPES: Readonly<Record<string, Shape>> = {
   'scheduler/armed': shape(['schedule', 'committedAt', 'nextAt'], ['timeZone'], {
     schedule: 'plain', committedAt: 'time', nextAt: 'time', timeZone: 'text',
   }),
-  'scheduler/tick': shape(['at', 'scheduledAt', 'cause', 'evaluated', 'fired'], ['skipped'], {
+  'scheduler/tick': shape(['at', 'scheduledAt', 'cause', 'evaluated', 'fired'], ['skipped', 'nextAt'], {
     at: 'time', scheduledAt: 'time', cause: 'cause', evaluated: 'count', fired: 'count', skipped: 'count',
+    nextAt: 'time',
   }),
   'scheduler/coalesced': shape(['pendingCount', 'causes'], ['at'], {
     pendingCount: 'count', causes: 'causes', at: 'time',

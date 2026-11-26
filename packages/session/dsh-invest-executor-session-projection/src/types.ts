@@ -175,7 +175,7 @@ export interface ExecutorSessionSnapshot {
   readonly asOfSeq: number;
   readonly state: ExecutorSessionState;
   readonly title?: string;
-  /** 当前仍打开的 agent session；只由 link/agent-opened|closed 改。 */
+  /** 当前仍打开的 agent session；出生名单（header.agents）起手，之后由 link/agent-opened|closed 改。 */
   readonly agents: readonly string[];
   readonly subscriptions: readonly Subscription[];
   readonly approvals: readonly Approval[];

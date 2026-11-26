@@ -45,6 +45,21 @@ it('writes only scheduler/tick for an inert tick', async () => {
   expectValid(appended);
 });
 
+it('carries the committed next occurrence into scheduler/tick', async () => {
+  const { compose, appended } = loopCompose();
+  const clock = fakeClock({ nextAt: 1_000 });
+  const loop = createExecutorLoop({ compose, clock, now: () => 1_000 });
+
+  loop.start(SCHEDULE);
+  // 读侧靠这条字段画倒计时：tick 不带 nextAt 时 footer 只能退化成「—」。
+  await clock.emit({ at: 1_000, scheduledAt: 1_000, cause: 'schedule', nextAt: 61_000 });
+
+  expect(dataOf(appended, 'scheduler/tick')).toEqual([
+    { at: 1_000, scheduledAt: 1_000, cause: 'schedule', evaluated: 0, fired: 0, nextAt: 61_000 },
+  ]);
+  expectValid(appended);
+});
+
 it('writes scheduler/tick before the cycle it opens', async () => {
   const { compose, appended } = loopCompose();
   const clock = fakeClock({ nextAt: 1_000 });

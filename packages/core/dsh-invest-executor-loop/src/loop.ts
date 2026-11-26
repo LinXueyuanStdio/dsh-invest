@@ -325,6 +325,8 @@ class ExecutorLoopImpl implements ExecutorLoop {
       data: {
         at: tick.at, scheduledAt: tick.scheduledAt, cause: schedulerCauseOf(tick.cause),
         evaluated: prepared.evaluated, fired: prepared.claimable,
+        // 下一拍的承诺：读侧（footer 倒计时）不该自己推 cron/rrule。
+        ...(tick.nextAt === undefined ? {} : { nextAt: tick.nextAt }),
       },
     });
     if (this.deps.evaluateTriggers !== undefined) {

@@ -272,6 +272,9 @@ invest_action { "name": "session.start", "args": { "executorSessionId": "es_7f2a
 \`\`\`
 
 - 给 \`accountId\` = 在账户上跑（模式取账户的）；不给 = 回测（要 \`initialCash\`）。
+- 你建的会话已经**连到当前会话**（出生名单就是操作者），不用再 link。要接管界面/别的会话建的
+  一条，用 \`invest_action { "name": "executor.link", "args": { "executorSessionId": "es_7f2a" } }\`
+  —— 省略 \`agentSessionId\` 就是当前会话；连上之后执行会话页标题末尾会显示「已连接」。
 - 一个账户同一时刻只能有一个未结束的执行会话；\`session-active\` 时先问用户旧的那个怎么处理。
 - 启动后：\`session.status\` / \`session.logs\` / \`session.journal\` / \`session.files\` 都能读。
 - **恢复而不是重开**：用户选的那个执行会话已经是 \`paused\` / \`interrupted\`（或建好没启动的
