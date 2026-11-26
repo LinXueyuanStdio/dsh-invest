@@ -6,9 +6,10 @@
 
 import type { OrderBookLevel } from 'dsh-invest-executor-ticket';
 import type { DepthSnapshot } from '../shared/detail.ts';
+import { marketOfKey } from '../shared/invest/identity.ts';
 import type { BookQuery } from './stream-types.ts';
 import type { MarketStream } from './chart/market-stream.ts';
-import { marketIdentityOfTicker } from './chart/venue-market.ts';
+import { marketIdentityOfTicker, type VenueMarketIdentity } from './chart/venue-market.ts';
 
 /** 盘口首帧的等待上限：页面 socket 握手 + 宿主建上游都要时间。 */
 const BOOK_FIRST_TIMEOUT_MS = 10_000;
@@ -22,17 +23,33 @@ const BOOK_FIRST_TIMEOUT_MS = 10_000;
  * 「venue=ANTUSDT、symbol=USDT」并订阅一个不存在的标的 —— 首帧永远不来，
  * 盘口停在空态，而同一个标的的 K 线/报价是通的。
  *
- * 市场键前缀（`linear-usdt:` / `inverse-btc:`）是唯一自带的市场身份，照抄给
- * 宿主；没有前缀时由 provider 按自己的符号语法判断市场。
+ * 市场身份按两级取：ticker 自带的市场键前缀（`linear-usdt:` / `inverse-btc:`）优先，
+ * 其次 executor 的 kind。**不能缺这一级**：长桥的 stream 只声明 `stock`、Polymarket
+ * 只声明 `prediction`，而客户端缺省是 `spot` —— 票据的 ticker 没有市场键时，
+ * 订阅在宿主能力检查那一行就被判 `not-covered`，盘口永远空着。
  */
-export function bookQueryOf(venue: string, instrument: string): BookQuery {
-  const identity = marketIdentityOfTicker(instrument);
+export function bookQueryOf(venue: string, instrument: string, kind?: string): BookQuery {
+  const identity = marketIdentityOfTicker(instrument) ?? marketIdentityOfKind(kind);
   return {
     venue,
     ticker: instrument,
     ...(identity === undefined ? {} : { family: identity.family }),
     ...(identity?.contract === undefined ? {} : { contract: identity.contract }),
   };
+}
+
+/**
+ * executor kind → 市场身份。
+ *
+ * `hk` / `ashare` 是票据的品种叫法，行情面统一叫 `stock`；其余交给 `marketOfKey`
+ * （`spot` / `etf` / `prediction` / `fx` / ccxt 的 `linear-usdt` 都各自有身份）。
+ * `perp` 这类只说了家族、没说合约条款的，这里**不猜合约**：留给 provider 从
+ * ticker 的结算段推导。
+ */
+function marketIdentityOfKind(kind: string | undefined): VenueMarketIdentity | undefined {
+  const value = (kind ?? '').trim().toLowerCase();
+  if (value === '') return undefined;
+  return marketOfKey(value === 'hk' || value === 'ashare' ? 'stock' : value);
 }
 
 /** DepthSnapshot 的档位 → ticket 的 OrderBookLevel；首屏与推送共用。 */
@@ -48,8 +65,8 @@ export function depthLevelsOf(data: Pick<DepthSnapshot, 'asks' | 'bids'>): reado
 
 /** ticket 要的两个盘口接缝：首屏一次快照 + 后续推送。 */
 export interface BookFeed {
-  readonly loadBook: (venue: string, instrument: string) => Promise<readonly OrderBookLevel[]>;
-  readonly subscribeBook: (venue: string, instrument: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
+  readonly loadBook: (venue: string, instrument: string, kind: string) => Promise<readonly OrderBookLevel[]>;
+  readonly subscribeBook: (venue: string, instrument: string, kind: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
 }
 
 /**
@@ -64,7 +81,7 @@ export interface BookFeed {
  * @returns ticket 的 `loadBook` / `subscribeBook`。
  */
 export function createBookFeed(stream: Pick<MarketStream, 'subscribeBook'>, firstFrameTimeoutMs = BOOK_FIRST_TIMEOUT_MS): BookFeed {
-  const loadBook = (venue: string, instrument: string): Promise<readonly OrderBookLevel[]> => new Promise((resolve) => {
+  const loadBook = (venue: string, instrument: string, kind: string): Promise<readonly OrderBookLevel[]> => new Promise((resolve) => {
     let settled = false;
     let off: (() => void) | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -76,7 +93,7 @@ export function createBookFeed(stream: Pick<MarketStream, 'subscribeBook'>, firs
       resolve(levels);
     };
     off = stream.subscribeBook(
-      bookQueryOf(venue, instrument),
+      bookQueryOf(venue, instrument, kind),
       (book) => finish(depthLevelsOf(book)),
       () => finish([]),
     );
@@ -84,9 +101,9 @@ export function createBookFeed(stream: Pick<MarketStream, 'subscribeBook'>, firs
     timer = setTimeout(() => { finish([]); }, firstFrameTimeoutMs);
   });
 
-  const subscribeBook = (venue: string, instrument: string, onLevels: (levels: readonly OrderBookLevel[]) => void): (() => void) =>
+  const subscribeBook = (venue: string, instrument: string, kind: string, onLevels: (levels: readonly OrderBookLevel[]) => void): (() => void) =>
     stream.subscribeBook(
-      bookQueryOf(venue, instrument),
+      bookQueryOf(venue, instrument, kind),
       (book) => onLevels(depthLevelsOf(book)),
       () => { /* 保留上一份；Hub 会在同一 topic 上重连并回放 last */ },
     );

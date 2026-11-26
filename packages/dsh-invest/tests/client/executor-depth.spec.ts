@@ -29,12 +29,31 @@ it('carries the market key prefix as family/contract', () => {
   expect(bookQueryOf('longbridge', 'stock:700.HK')).toMatchObject({ family: 'stock' });
 });
 
+it('falls back to the executor kind when the ticker has no market key', () => {
+  /*
+   * 长桥的 stream 只声明 stock、Polymarket 只声明 prediction；客户端缺省 spot 会在
+   * 宿主能力检查那一行被判 not-covered。ticker（`700.HK`）本身看不出市场，只能靠 kind。
+   */
+  expect(bookQueryOf('longbridge', '700.HK', 'hk')).toMatchObject({ ticker: '700.HK', family: 'stock' });
+  expect(bookQueryOf('longbridge', '700.HK', 'ashare')).toMatchObject({ family: 'stock' });
+  expect(bookQueryOf('polymarket', '559652', 'prediction')).toMatchObject({ family: 'prediction' });
+  // ccxt 的 kind 就是市场键：它带着合约条款，不用 provider 再猜。
+  expect(bookQueryOf('ccxt.binanceusdm', 'BTC/USDT:USDT', 'linear-usdt')).toMatchObject({
+    family: 'perp',
+    contract: { margin: 'linear', settle: 'USDT' },
+  });
+  // 合约家族只说了一半（`perp` 没有条款）时不猜合约，留给 provider 从 ticker 推导。
+  expect(bookQueryOf('binance', 'ANT/USDT:USDT', 'perp')).toEqual({ venue: 'binance', ticker: 'ANT/USDT:USDT' });
+  // ticker 自带的市场键优先于 kind。
+  expect(bookQueryOf('binance', 'spot:BTC/USDT', 'perp')).toMatchObject({ family: 'spot' });
+});
+
 it('feeds the first frame through one query and releases the snapshot subscription', async () => {
   const off = vi.fn();
   let push: ((book: { asks: readonly { price: number; volume: number }[]; bids: readonly { price: number; volume: number }[] }) => void) | undefined;
   const subscribeBook = vi.fn((_query: unknown, onBook: typeof push) => { push = onBook; return off; });
   const feed = createBookFeed({ subscribeBook } as never);
-  const pending = feed.loadBook('binance', 'ANT/USDT:USDT');
+  const pending = feed.loadBook('binance', 'ANT/USDT:USDT', 'perp');
   expect(subscribeBook).toHaveBeenCalledWith({ venue: 'binance', ticker: 'ANT/USDT:USDT' }, expect.any(Function), expect.any(Function));
   push!({ asks: [{ price: 2, volume: 3 }], bids: [{ price: 1, volume: 4 }] });
   await expect(pending).resolves.toEqual([
@@ -55,12 +74,12 @@ it('resolves an empty book when the source rejects, and keeps the live subscript
   });
   const feed = createBookFeed({ subscribeBook } as never);
 
-  const pending = feed.loadBook('longbridge', '700.HK');
+  const pending = feed.loadBook('longbridge', '700.HK', 'hk');
   fail!('not-covered', 'longbridge 的 stream 不覆盖市场 spot');
   await expect(pending).resolves.toEqual([]);
 
   const levels = vi.fn();
-  feed.subscribeBook('longbridge', '700.HK', levels);
+  feed.subscribeBook('longbridge', '700.HK', 'hk', levels);
   push!({ asks: [{ price: 2, volume: 3 }], bids: [] });
   expect(levels).toHaveBeenCalledWith([{ price: '2', qty: '3', side: 'ask' }]);
 });
@@ -70,7 +89,7 @@ it('gives up on the first frame after the timeout instead of hanging the ticket'
   try {
     const subscribeBook = vi.fn(() => () => {});
     const feed = createBookFeed({ subscribeBook } as never, 1_000);
-    const pending = feed.loadBook('tencent', '600519');
+    const pending = feed.loadBook('tencent', '600519', 'stock');
     await vi.advanceTimersByTimeAsync(1_000);
     await expect(pending).resolves.toEqual([]);
   } finally {

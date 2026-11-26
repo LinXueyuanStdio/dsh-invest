@@ -1,4 +1,5 @@
 import type { ActionCall, ExecutorSessionView, PositionView } from 'dsh-invest-executor-api';
+import type { OrderBookLevel } from 'dsh-invest-executor-ticket';
 import type { ApprovalPolicy } from 'dsh-invest-executor-action-ui';
 import { useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { ComposerDock } from './ComposerDock.tsx';
@@ -44,9 +45,9 @@ export interface SessionShellProps {
   onStop?(): void;
   /** 页面栈里的返回键；局部视图（底页/面板）不传。 */
   onBack?(): void;
-  loadBook?: (venue: string, instrument: string) => Promise<readonly import('dsh-invest-executor-ticket').OrderBookLevel[]>;
+  loadBook?: (venue: string, instrument: string, kind: string) => Promise<readonly OrderBookLevel[]>;
   /** 盘口推送；首屏仍由 loadBook，后续更新走订阅（market 的 `orderbook` 通道）。 */
-  subscribeBook?: (venue: string, instrument: string, onLevels: (levels: readonly import('dsh-invest-executor-ticket').OrderBookLevel[]) => void) => () => void;
+  subscribeBook?: (venue: string, instrument: string, kind: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
   /** 标的搜索入口；缺席时票据保留原生 select。 */
   pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
   onApprovalPolicy?(actionId: string, policy: ApprovalPolicy): void | Promise<void>;

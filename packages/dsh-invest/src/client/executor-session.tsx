@@ -1,7 +1,7 @@
 import type { ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
 import { ensureActionUiStyles } from 'dsh-invest-executor-action-ui';
 import { ensureSessionUiStyles, SessionShell, type ApprovalDecisionError, type SessionFootIcons, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
-import { ensureTicketStyles } from 'dsh-invest-executor-ticket';
+import { ensureTicketStyles, type OrderBookLevel } from 'dsh-invest-executor-ticket';
 import type { ReactElement, ReactNode } from 'react';
 import type { Translate } from './i18n.ts';
 import { ExecutorSessionBoundary } from './executor-session-boundary.tsx';
@@ -36,8 +36,8 @@ export interface ExecutorSessionSurfaceProps {
   onDownloadTransactions?(): void;
   onDownloadPositions?(): void;
   onOpenAgentSession?(): void;
-  loadBook?: (venue: string, instrument: string) => Promise<readonly import('dsh-invest-executor-ticket').OrderBookLevel[]>;
-  subscribeBook?: (venue: string, instrument: string, onLevels: (levels: readonly import('dsh-invest-executor-ticket').OrderBookLevel[]) => void) => () => void;
+  loadBook?: (venue: string, instrument: string, kind: string) => Promise<readonly OrderBookLevel[]>;
+  subscribeBook?: (venue: string, instrument: string, kind: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
   pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
   onBrowsePlugins?(): void;
   onCreatePlugin?(): void;

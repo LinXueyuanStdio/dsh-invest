@@ -2,7 +2,7 @@ import type { ActionCall } from 'dsh-invest-executor-api';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { LOCAL_TRANSLATE, numberLocale, type Translate } from './i18n.ts';
 import { createTicketDraft, ticketActionCall, type TicketDraft } from './call.ts';
-import type { TicketModel } from './model.ts';
+import type { TicketKind, TicketModel } from './model.ts';
 import { validateTicket, type TicketInput } from './validate.ts';
 import { OrderBook, type OrderBookLevel } from './OrderBook.tsx';
 
@@ -29,9 +29,14 @@ export interface TicketProps {
   onChange(next: TicketDraft): void;
   onSubmit(call: ActionCall): void;
   readonly newActionId?: () => string;
-  readonly loadBook?: (venue: string, instrument: string) => Promise<readonly OrderBookLevel[]>;
-  /** 盘口推送：首屏仍由 `loadBook` 的 HTTP 快照负责，后续更新走这条订阅（通常是一条 WS）。 */
-  readonly subscribeBook?: (venue: string, instrument: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
+  /**
+   * 首屏盘口。第三个参数是品种 kind（`hk` / `prediction` / `linear-usdt`…）：
+   * 盘口通道的市场身份不完全由 ticker 决定，长桥只认 `stock`、Polymarket 只认
+   * `prediction`，缺了它订阅会在宿主侧被判 `not-covered`。
+   */
+  readonly loadBook?: (venue: string, instrument: string, kind: TicketKind) => Promise<readonly OrderBookLevel[]>;
+  /** 盘口推送：首屏仍由 `loadBook` 负责，后续更新走这条订阅（通常是一条 WS）。 */
+  readonly subscribeBook?: (venue: string, instrument: string, kind: TicketKind, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
   /** 本会话当前仓位（同标的）；只用于摘要，不参与下单校验。 */
   readonly position?: { readonly qty: string; readonly instrument: string };
   /**
@@ -144,7 +149,7 @@ export function Ticket(props: TicketProps): ReactElement {
     liveBook.current = false;
     if (loader === undefined || draft.instrument === '') { setLoadedBook(undefined); return; }
     let alive = true;
-    void loader(model.pluginId, draft.instrument)
+    void loader(model.pluginId, draft.instrument, model.kind)
       .then((levels) => {
         if (!alive || liveBook.current) return;
         rememberBook(bookKey, levels);
@@ -162,7 +167,7 @@ export function Ticket(props: TicketProps): ReactElement {
     const subscribe = subscribeBookRef.current;
     if (subscribe === undefined || draft.instrument === '') return undefined;
     let alive = true;
-    const off = subscribe(model.pluginId, draft.instrument, (levels) => {
+    const off = subscribe(model.pluginId, draft.instrument, model.kind, (levels) => {
       if (!alive) return;
       liveBook.current = true;
       rememberBook(bookKey, levels);
