@@ -431,8 +431,8 @@ export type {
   InvestLogger,
   LoggerHolderLike,
   LoggerSourceLike,
-  CaptureLevel,
-  Level,
+  LogCaptureLevel,
+  LogLevel,
 } from './shared/log.ts';
 export type {
   InvestTelemetryFace,
@@ -5099,7 +5099,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
            */
           client: async (hints, line) => {
             const root = await resolveWorkspace.resolve(hints);
-            await observability.writeClient(root, line);
+            await observability.writeClientLog(root, line);
           },
         }), { prefix: ROUTE_PREFIX, emit: (name, fields) => { observability.event(name, fields); } }),
       });
