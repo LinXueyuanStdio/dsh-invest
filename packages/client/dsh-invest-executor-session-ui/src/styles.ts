@@ -1615,10 +1615,10 @@ export const SESSION_UI_CSS = `
   min-width: 0;
   overflow: hidden;
 }
-/* composer 覆盖在滚动视口底部（而不是作为 flex 兄弟把视口截短），滚动条因此能贯穿到 footer 之前。 */
+/* composer 覆盖在滚动视口底部（而不是作为 flex 兄弟把视口截短），滚动条因此能贯穿到 footer 之前。
+   seat 必须靠内容撑高：SessionShell 拿它的 offsetHeight 当 composer 高度；加 top:0 / height:100% 会让底部留白变成整屏。 */
 .dsh-invest-executor-session-composer-seat {
   position: absolute;
-  top: 0;
   right: 0;
   bottom: 0;
   left: 0;

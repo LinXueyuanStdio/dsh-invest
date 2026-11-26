@@ -89,6 +89,13 @@ it('scopes every selector, uses container queries, and injects once', () => {
   const seatRule = /\.dsh-invest-executor-session-composer-seat \{[^}]*\}/.exec(SESSION_UI_CSS)?.[0] ?? '';
   expect(seatRule).toContain('position: absolute');
   expect(seatRule).toContain('bottom: 0');
+  /*
+   * seat 的高度就是 composer 的高度：SessionShell 用 seat.offsetHeight 写
+   * --ex-composer-height。给它 top:0（或 height:100%）会让它撑满 stage，
+   * pane 的底部留白随之变成整屏，列表滚到底也停在屏幕中间。
+   */
+  expect(seatRule).not.toMatch(/[\s;{]top\s*:/);
+  expect(seatRule).not.toMatch(/[\s;{]height\s*:/);
   const newEventsRule = /\.dsh-invest-executor-session-chat-new-events \{[^}]*\}/.exec(SESSION_UI_CSS)?.[0] ?? '';
   expect(newEventsRule).toContain('var(--ex-composer-height');
   expect(newEventsRule).toContain('position: absolute');
