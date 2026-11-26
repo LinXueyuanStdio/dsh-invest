@@ -81,8 +81,11 @@ function optionalText(args: unknown, key: string): string | undefined {
 /** section。 */
 function sectionOf(args: unknown): DetailSection {
   const value = recordOf(args)?.['section'];
-  if (value === 'news' || value === 'announcements' || value === 'profile' || value === 'depth') return value;
-  throw codedError('bad-args', 'section 必须是 news / announcements / profile / depth 之一');
+  if (value === 'depth') {
+    throw codedError('bad-args', 'depth 已迁移到 market 的 orderbook kind');
+  }
+  if (value === 'news' || value === 'announcements' || value === 'profile') return value;
+  throw codedError('bad-args', 'section 必须是 news / announcements / profile 之一');
 }
 
 /** 界面语言;缺省中文(与面板一致)。 */

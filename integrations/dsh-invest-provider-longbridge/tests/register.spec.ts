@@ -42,15 +42,14 @@ describe('apply', () => {
     expect(facet.adapter!.id).toBe('longbridge');
   });
 
-  it('详情 provider 进 manifest detail 切面', () => {
+  it('详情 provider 进 manifest detail 切面（盘口走 market orderbook）', () => {
     const { ctx, manifests } = host();
     apply(ctx);
 
     const provider = manifests[0]!.facets.detail!;
-    expect(provider.caps.sections).toEqual(['depth', 'news', 'profile']);
+    expect(provider.caps.sections).toEqual(['news', 'profile']);
     expect(provider.accepts({ venue: 'longbridge', symbol: '700.HK' })).toBe(true);
     expect(provider.accepts({ venue: 'longbridge', symbol: 'BTCUSDT' })).toBe(false);
-    expect(typeof provider.depth).toBe('function');
     expect(typeof provider.news).toBe('function');
     expect(typeof provider.profile).toBe('function');
   });

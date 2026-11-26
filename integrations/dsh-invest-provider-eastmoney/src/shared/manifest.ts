@@ -10,6 +10,7 @@
 
 import type { DetailFacet, LakeFacet, VenueManifest } from 'dsh-invest';
 import { eastmoneyDetailProvider } from '../host/detail.ts';
+import { createEastmoneyOrderBookStream } from '../host/orderbook-stream.ts';
 import { eastmoneyExecutionFacet } from '../host/execution.ts';
 import { eastmoneyCatalogFacet, eastmoneyHistoryFacet, eastmoneyMarkets } from '../host/facets.ts';
 import { createEastmoneyEtfDriver, LAKE_CALENDAR, lakeMarketTypeOf } from '../host/lake.ts';
@@ -26,12 +27,11 @@ import { eastmoneyOverseasManifests } from './overseas-manifest.ts';
 export function eastmoneyDetailFacet(): DetailFacet {
   const provider = eastmoneyDetailProvider();
   return {
-    caps: { sections: ['news', 'profile', 'depth'] },
+    caps: { sections: ['news', 'profile'] },
     priority: provider.priority ?? 100,
     accepts: (ref) => provider.accepts({ venue: ref.venue, ticker: ref.symbol }),
     news: (query, ports) => provider.news!(query, ports),
     profile: (query, ports) => provider.profile!(query, ports),
-    depth: (query, ports) => provider.depth!(query, ports),
   };
 }
 
@@ -77,6 +77,7 @@ export function eastmoneyManifests(): readonly VenueManifest[] {
       history: eastmoneyHistoryFacet(venue.id),
       // 同一份 detail 注册三次会让合并式 profile 把上游读三遍；只挂一份。
       ...(venue.id === 'eastmoney.sh.stock' ? { detail: eastmoneyDetailFacet() } : {}),
+      stream: createEastmoneyOrderBookStream({ warn: (message) => console.warn(`[eastmoney] ${message}`) }),
       lake: eastmoneyLakeFacet(venue.id),
       // 执行切面的市场键与湖一致（etf/stock）：模拟盘 id 是
       // `paper:<venue>:<market>`，核心按湖推导的 id 也是同一拼法。

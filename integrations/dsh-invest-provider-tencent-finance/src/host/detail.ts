@@ -13,7 +13,6 @@ import type {
   DepthLevel,
   DepthSnapshot,
   DetailPorts,
-  DetailProvider,
   DetailQuery,
   DetailResult,
 } from 'dsh-invest';
@@ -204,8 +203,13 @@ function failureOf(status: number, what: string): DetailResult<never> | undefine
   return undefined;
 }
 
-/** 腾讯盘口 provider。 */
-export function tencentDetailProvider(): DetailProvider {
+/** 腾讯盘口 reader：只给 market orderbook 用，不再挂 detail 切面。 */
+export interface TencentDepthReader {
+  accepts(ref: { venue: string; ticker: string }): boolean;
+  depth(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<DepthSnapshot>>;
+}
+
+export function tencentDepthReader(): TencentDepthReader {
   /**
    * 名称缓存：腾讯 symbol → UTF-8 名称，**按工作区的出站面隔离**。
    *
@@ -231,9 +235,6 @@ export function tencentDetailProvider(): DetailProvider {
   };
 
   return {
-    id: 'tencent:depth',
-    label: SOURCE_LABEL,
-    priority: 100,
     accepts: ({ venue, ticker }) => CN_VENUES.has(venue.toLowerCase()) && symbolOf(ticker) !== undefined,
     async depth(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<DepthSnapshot>> {
       const symbol = symbolOf(query.ticker);

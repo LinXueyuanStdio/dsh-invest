@@ -1,6 +1,7 @@
 import { describe, expect, test, vi } from 'vitest';
 import type { DetailFetchJson, DetailPorts } from 'dsh-invest';
 import {
+  eastmoneyDepthReader,
   eastmoneyDetailProvider,
   parseEastmoneyNews,
 } from '../src/host/detail.ts';
@@ -402,7 +403,7 @@ describe('eastmoney ETF（场内基金）', () => {
   });
 
   test('ETF depth：五档按买一→买五/卖一→卖五，份为单位，上海时钟', async () => {
-    const result = await eastmoneyDetailProvider().depth!(
+    const result = await eastmoneyDepthReader().depth!(
       { venue: 'eastmoney.sh.etf', ticker: '510300', locale: 'zh' },
       ports(etfFetch() as unknown as DetailFetchJson),
     );
@@ -442,7 +443,7 @@ describe('eastmoney ETF（场内基金）', () => {
   });
 
   test('ETF depth 缺档不补 0；空 data 是 not-covered；429 是 rate-limited', async () => {
-    const sparse = await eastmoneyDetailProvider().depth!(
+    const sparse = await eastmoneyDepthReader().depth!(
       { venue: 'eastmoney.sh.etf', ticker: '510300', locale: 'zh' },
       ports(etfFetch({
         quote: quoteBody({
@@ -458,13 +459,13 @@ describe('eastmoney ETF（场内基金）', () => {
       expect(sparse.data.bids.every((one) => one.volume > 0)).toBe(true);
     }
 
-    const empty = await eastmoneyDetailProvider().depth!(
+    const empty = await eastmoneyDepthReader().depth!(
       { venue: 'eastmoney.sh.etf', ticker: '510300', locale: 'zh' },
       ports(etfFetch({ quote: { rc: 0, data: null } }) as unknown as DetailFetchJson),
     );
     expect(empty).toMatchObject({ ok: false, code: 'not-covered' });
 
-    const limited = await eastmoneyDetailProvider().depth!(
+    const limited = await eastmoneyDepthReader().depth!(
       { venue: 'eastmoney.sh.etf', ticker: '510300', locale: 'zh' },
       ports(etfFetch({ quoteStatus: 429 }) as unknown as DetailFetchJson),
     );
@@ -472,7 +473,7 @@ describe('eastmoney ETF（场内基金）', () => {
   });
 
   test('A 股盘口不由本 provider 提供（行为不变）', async () => {
-    const result = await eastmoneyDetailProvider().depth!(
+    const result = await eastmoneyDepthReader().depth!(
       { venue: 'tencent', ticker: '600519', locale: 'zh' },
       ports(vi.fn() as unknown as DetailFetchJson),
     );

@@ -266,11 +266,12 @@ export function longbridgeDetailFacet(
     warn: (message: string) => out.warn(message),
   });
   return {
-    caps: { sections: ['depth', 'news', 'profile'] },
+    caps: { sections: ['news', 'profile'] },
     priority: provider.priority ?? 100,
     accepts: (ref) => provider.accepts({ venue: ref.venue, ticker: ref.symbol }),
-    depth: (q, port) => provider.depth!(q, shim(port)),
     news: (q, port) => provider.news!(q, shim(port)),
     profile: (q, port) => provider.profile!(q, shim(port)),
   };
 }
+
+
