@@ -441,7 +441,7 @@ export function apply(ctx: ClientCtx): void {
       /*
        * 动作通道也并到这条 socket 上（T6）：lane 让 `client/channel/client.ts` 的
        * `WebSocketLike` 直接落在 mux 上。装在这里、且必须早于 `mountShell` 建通道，
-       * 否则页面会先开一条 `/dsh-invest/ws`（E1 的判据就是这一条）。
+       * 否则页面会先开动作通道的独立 socket。
        */
       const removeLane = transport === undefined
         ? undefined

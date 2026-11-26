@@ -48,7 +48,7 @@ export async function loadDepthLevels(
 }
 
 /**
- * 订阅盘口推送：与图表 tab 的详情面板共用 `/dsh-invest/detail/ws` 的 depth section。
+ * 订阅盘口：取数走 market 的 `orderbook` 通道，与图表详情面板同一份上游。
  * HTTP 快照仍负责首屏；这里只交付后续快照，断线时 DetailStream 自己重连。
  * 失败不回调空数组，让 ticket 保留上一份盘口。
  */
