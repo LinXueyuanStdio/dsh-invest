@@ -99,6 +99,14 @@ async function factsOf(page: Page): Promise<MobileFacts> {
   });
 }
 
+/**
+ * 一级导航的页面清单与顺序。
+ *
+ * 随 e2e profile 装了哪些页面插件而变：核心注册图表/策略，home / market /
+ * watchlist / asset 各注册自己那页；顺序由各插件的 order 决定。
+ */
+const NAV_IDS = ['home', 'chart', 'market', 'watchlist', 'assets', 'strategy'] as const;
+
 test.describe('图表的手机 chrome', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
@@ -121,7 +129,7 @@ test.describe('图表的手机 chrome', () => {
     // 一级导航：底部横排、三个按钮、图标上文字下、每个 ≥48px。
     expect(phone.navLayout).toBe('bottom');
     expect(phone.navDirection).toBe('row');
-    expect(phone.navItems.map((one) => one.id)).toEqual(['chart', 'watchlist', 'strategy']);
+    expect(phone.navItems.map((one) => one.id)).toEqual(NAV_IDS);
     for (const item of phone.navItems) {
       expect(item.label, item.id ?? 'item').not.toBe('');
       expect(item.labelDisplay, item.id ?? 'item').not.toBe('none');
@@ -256,12 +264,12 @@ test.describe('图表的桌面回归', () => {
     expect(desktop.pageOverflowX).toBe(0);
 
     /*
-     * 默认右侧栏约 600~660px：竖栏会吃掉 72px 并把 Vela 挤进手机布局，所以
+     * 默认右侧栏约 600~660px：竖栏会吃掉 60px 并把 Vela 挤进手机布局，所以
      * 这一档走底部横排（图标上文字下），图表宽度保持与改动前一致。
      */
     expect(desktop.navLayout).toBe('bottom');
     expect(desktop.navDirection).toBe('row');
-    expect(desktop.navItems.map((one) => one.id)).toEqual(['chart', 'watchlist', 'strategy']);
+    expect(desktop.navItems.map((one) => one.id)).toEqual(NAV_IDS);
     for (const item of desktop.navItems) {
       expect(item.labelDisplay).not.toBe('none');
       expect(item.h).toBeGreaterThanOrEqual(48);
@@ -272,7 +280,7 @@ test.describe('图表的桌面回归', () => {
     await page.screenshot({ path: testInfo.outputPath('chart-desktop.png') });
 
     /*
-     * 宽档在**全屏侧栏**里出现：竖排、贴顶、图标上文字下。默认 600 的侧栏
+     * 宽档在**全屏侧栏**里出现：竖排、整组垂直居中、图标上文字下。默认 600 的侧栏
      * 不算宽屏 —— 判据跟随面板宽度，而不是视口。
      */
     const fullscreen = page.getByRole('button', { name: /^(Fullscreen|全屏)$/ }).first();
@@ -284,7 +292,7 @@ test.describe('图表的桌面回归', () => {
     expect(wide.navLayout).toBe('rail');
     expect(wide.navDirection).toBe('column');
     expect(wide.nav).not.toBeNull();
-    expect(wide.navItems.map((one) => one.id)).toEqual(['chart', 'watchlist', 'strategy']);
+    expect(wide.navItems.map((one) => one.id)).toEqual(NAV_IDS);
     const first = wide.navItems[0]!;
     for (const item of wide.navItems) {
       expect(Math.abs(item.centerX - first.centerX)).toBeLessThan(2);
@@ -294,8 +302,16 @@ test.describe('图表的桌面回归', () => {
     for (let index = 1; index < wide.navItems.length; index += 1) {
       expect(wide.navItems[index]!.centerY).toBeGreaterThan(wide.navItems[index - 1]!.centerY);
     }
-    // 顶部对齐：第一个按钮的上沿贴着导航条的上内边距，而不是垂直居中。
-    expect(wide.navItems[0]!.centerY - wide.nav!.y).toBeLessThan(wide.nav!.h / 2);
+    // 竖栏收窄到 60px；再宽就会把 Vela 往手机布局挤。
+    expect(wide.nav!.w).toBeLessThanOrEqual(60);
+    /*
+     * 整组垂直居中：首项上沿到末项下沿的中线落在导航条中线上。
+     * 不能只看第一项 —— 那在「贴顶」和「居中」两种排法下都可能成立。
+     */
+    const firstItem = wide.navItems[0]!;
+    const lastItem = wide.navItems[wide.navItems.length - 1]!;
+    const groupCenter = ((firstItem.centerY - firstItem.h / 2) + (lastItem.centerY + lastItem.h / 2)) / 2;
+    expect(Math.abs(groupCenter - (wide.nav!.y + wide.nav!.h / 2))).toBeLessThan(2);
     await page.screenshot({ path: testInfo.outputPath('chart-desktop-fullscreen.png') });
 
     // 退出全屏，别把宽档布局留给后面的故事。

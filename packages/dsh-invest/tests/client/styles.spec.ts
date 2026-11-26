@@ -138,6 +138,8 @@ describe('STYLE_TEXT', () => {
     expect(STYLE_TEXT).toMatch(/\.dsh-invest-nav \{[\s\S]*?flex-direction: column;/);
     const navBlock = STYLE_TEXT.match(/\.dsh-invest-nav \{([\s\S]*?)\}/)?.[1] ?? '';
     expect(navBlock).toContain('justify-content: center');
+    // 竖栏 60px 已经是最窄一档：英文最长标签 Watchlist 仍要放得下。
+    expect(navBlock).toContain('width: 60px');
     // 条目多到撑满整栏时要能退回贴顶，不然首项被推到滚动区外。
     expect(navBlock).toContain('justify-content: safe center');
     expect(STYLE_TEXT).toMatch(/\.dsh-invest-nav-item \{[\s\S]*?flex-direction: column;/);
