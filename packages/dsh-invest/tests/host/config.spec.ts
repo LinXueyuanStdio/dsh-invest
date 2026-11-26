@@ -15,6 +15,7 @@ import {
   DEFAULT_AGENT_FIELDS,
   resolveInjectInvestAction,
   resolvePrefs,
+  resolveRestoreOnBoot,
   resolveSceneSelection,
   volatileField,
 } from '../../src/config.ts';
@@ -42,6 +43,7 @@ describe('Config schema 的形态', () => {
     // 观测/场景字段只从 cordis.yml 配置。
     expect(Object.keys(fields())).toEqual([
       ...PREF_FIELDS, ...AGENT_FIELDS, ...OBSERVABILITY_FIELDS, ...SCENE_SELECTION_FIELDS,
+      'restoreOnBoot',
     ]);
   });
 
@@ -86,6 +88,10 @@ describe('Config schema 的形态', () => {
     expect(resolveSceneSelection({ sceneSelection: 'declared' })).toBe('declared');
     expect(resolveSceneSelection({ sceneSelection: 'auto' })).toBe('auto');
     expect(resolveSceneSelection({ sceneSelection: 'nope' })).toBe('auto');
+    expect(resolveRestoreOnBoot(undefined)).toBe(false);
+    expect(resolveRestoreOnBoot({ restoreOnBoot: true })).toBe(true);
+    expect(resolveRestoreOnBoot({ restoreOnBoot: 'yes' })).toBe(false);
+    expect(fields()['restoreOnBoot']?.meta?.default).toBe(false);
     expect(resolveSceneSelection(undefined)).toBe('auto');
   });
 
@@ -111,6 +117,7 @@ describe('schema 过一遍序列化再重建(harness 就是这么取表单的)',
     };
     expect(Object.keys(rebuilt.dict)).toEqual([
       ...PREF_FIELDS, ...AGENT_FIELDS, ...OBSERVABILITY_FIELDS, ...SCENE_SELECTION_FIELDS,
+      'restoreOnBoot',
     ]);
     for (const field of PREF_FIELDS) {
       expect(rebuilt.dict[field]?.meta?.volatile, field).toBe(true);

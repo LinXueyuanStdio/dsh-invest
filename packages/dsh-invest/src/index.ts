@@ -41,6 +41,7 @@ import {
   type ConfigInput,
   resolveInjectInvestAction,
   resolvePrefs,
+  resolveRestoreOnBoot,
   resolveSceneSelection,
   type InvestPrefs,
 } from './config.ts';
@@ -3698,6 +3699,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    *
    * 装配是异步的：live/testnet 账户要去交易所账户库读一次，paper 则只构造账户身份。
    */
+  const restoreOnBoot = resolveRestoreOnBoot(config);
+
   const executorStackFor = (root: string): ExecutorStack => {
     const cached = executorStacks.get(root);
     if (cached !== undefined) return cached;
@@ -3964,6 +3967,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       finalReconcile: (handle, append) => reconcileSession({
         handle, append, openTrading: openTradingExecution, now: () => Date.now(),
       }).then(() => undefined),
+      beforeArm: (handle, compose) => reconcileSession({
+        handle, append: (event) => compose.append(event),
+        openTrading: openTradingExecution, now: () => Date.now(),
+      }).then(() => undefined),
       onUnknown: (executorSessionId) => {
         void reconcileOf(executorSessionId).catch((error: unknown) => {
           log.warn(`executor session ${executorSessionId} unknown-order reconcile failed:${describeError(error)}`);
@@ -3972,10 +3979,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       onAttach: (handle) => {
         registerTargets(handle);
         market?.attach(handle);
-        // 打开/恢复即对账一次；差异由 reconcile 交给 agent，读路径不等它。
-        void reconcileOf(handle.id).catch((error: unknown) => {
-          log.warn(`executor session ${handle.id} reconcile failed:${describeError(error)}`);
-        });
       },
       onDetach: (executorSessionId) => {
         unregisterTargets(executorSessionId);
@@ -4013,6 +4016,17 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       },
     };
     executorStacks.set(root, stack);
+    if (restoreOnBoot) {
+      void host.restoreRunning().then((results) => {
+        for (const result of results) {
+          if (result.state === 'failed') {
+            log.warn(`executor session ${result.sessionId} restore failed:${result.error ?? 'unknown'}`);
+          }
+        }
+      }).catch((error: unknown) => {
+        log.warn(`executor session restore failed:${describeError(error)}`);
+      });
+    }
     return stack;
   };
 

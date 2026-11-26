@@ -140,6 +140,10 @@ async function rig(options: {
     handle: ExecutorSessionHandle,
     append: (event: PendingExecutorEvent) => Promise<void>,
   ) => Promise<void> | void;
+  beforeArm?: (
+    handle: ExecutorSessionHandle,
+    compose: import('dsh-invest-executor').ComposeExecutor,
+  ) => Promise<void> | void;
 } = {}): Promise<Rig> {
   let persistence = options.persistence;
   if (persistence === undefined) {
@@ -165,6 +169,7 @@ async function rig(options: {
     ...(options.onAttach === undefined ? {} : { onAttach: options.onAttach }),
     ...(options.onDetach === undefined ? {} : { onDetach: options.onDetach }),
     ...(options.finalReconcile === undefined ? {} : { finalReconcile: options.finalReconcile }),
+    ...(options.beforeArm === undefined ? {} : { beforeArm: options.beforeArm }),
   });
   hosts.push(host);
   return { persistence, host, built, armed: time.armed, warnings };
@@ -639,4 +644,35 @@ test('drains open orders and reconciles before the terminal event', async () => 
   expect(events.at(-1)?.type).toBe('session/stopped');
   expect(events.at(-2)?.type).toBe('checkpoint/created');
   expect(events.filter((event) => event.type === 'session/stopped')).toHaveLength(1);
+});
+
+test('writes session/failed when a running recovery cannot reconcile', async () => {
+  const first = await rig();
+  await first.host.create(header('exs_recover_fail'), 'human:lxy');
+  await first.host.close('exs_recover_fail');
+
+  const second = await rig({
+    persistence: first.persistence,
+    beforeArm: async () => { throw new Error('venue down'); },
+  });
+  await expect(second.host.open('exs_recover_fail')).rejects.toThrow('recovery-failed');
+  const events = await first.persistence.read('exs_recover_fail');
+  expect(events.at(-1)).toMatchObject({ type: 'session/failed', data: { code: 'recovery-failed' } });
+});
+
+test('restores only running sessions and skips stopped ones', async () => {
+  const first = await rig();
+  await first.host.create(header('exs_running'), 'human:lxy');
+  await first.host.create(header('exs_stopped'), 'human:lxy');
+  await first.host.stop('exs_stopped');
+  await first.host.close('exs_running');
+
+  const second = await rig({ persistence: first.persistence });
+  const report = await second.host.restoreRunning();
+  expect(report).toEqual(expect.arrayContaining([
+    { sessionId: 'exs_running', state: 'recovered' },
+    { sessionId: 'exs_stopped', state: 'skipped' },
+  ]));
+  expect(second.host.activeIds()).toContain('exs_running');
+  expect(second.host.activeIds()).not.toContain('exs_stopped');
 });

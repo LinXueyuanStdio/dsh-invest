@@ -134,6 +134,12 @@ export const Config = z.object({
    * `declared` = 只按应用声明的先验顺序取第一个，不探测/不熔断/不回退。
    */
   sceneSelection: z.union(SCENE_SELECTION_MODES).default(DEFAULT_SCENE_SELECTION).loose(),
+  /*
+   * 启动恢复开关。**刻意非 volatile**：它决定宿主首次接触工作区时是否接管 running
+   * 会话，只从 cordis.yml 配置，默认关闭（spec §02.3 / §12）。
+   */
+  restoreOnBoot: z.boolean().default(false).loose()
+    .description('宿主启动后自动接管 running 的执行会话；关闭时只在打开页面时恢复。'),
 });
 
 /**
@@ -143,7 +149,7 @@ export const Config = z.object({
  * `Volatile` 引用,不是字符串 —— 由 {@link currentValue} 统一取当前值。
  */
 export type ConfigInput = Partial<Record<
-  keyof InvestPrefs | ObservabilityField | AgentField | 'sceneSelection',
+  keyof InvestPrefs | ObservabilityField | AgentField | 'sceneSelection' | 'restoreOnBoot',
   unknown
 >>;
 
@@ -177,6 +183,10 @@ function currentValue(field: unknown): unknown {
  * @param config - 入口配置（可能为空）。
  * @returns `auto` 或 `declared`；不认识的值退回默认。
  */
+export function resolveRestoreOnBoot(config: ConfigInput | undefined): boolean {
+  return config?.restoreOnBoot === true;
+}
+
 export function resolveSceneSelection(config: ConfigInput | undefined): SceneSelectionMode {
   const value = currentValue(config?.sceneSelection);
   return value === 'declared' ? 'declared' : DEFAULT_SCENE_SELECTION;

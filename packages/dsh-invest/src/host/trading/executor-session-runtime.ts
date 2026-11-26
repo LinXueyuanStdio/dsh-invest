@@ -28,6 +28,15 @@ import { PersistenceError } from 'dsh-invest-executor-session-persistence';
  * - header 不存 `clock.schedule`（调度不是出生事实），所以调度必须由宿主经
  *   `scheduleOf` 给出；缺席就是接线缺陷，直接拒绝 attach，不猜默认周期。
  */
+/** 恢复流程本身的失败（对账/装配）；宿主据此写 session/failed，而不是留下 running。 */
+export class ExecutorRecoveryError extends Error {
+  readonly code = 'recovery-failed';
+  constructor(readonly executorSessionId: string, cause: unknown) {
+    super(`recovery-failed: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+    this.name = 'ExecutorRecoveryError';
+  }
+}
+
 export interface ExecutorSessionRuntimeOptions {
   readonly composeOf: (
     handle: ExecutorSessionHandle,
@@ -51,6 +60,11 @@ export interface ExecutorSessionRuntimeOptions {
   readonly onAttach?: (handle: ExecutorSessionHandle) => void;
   /** loop 停掉之后回收外部订阅。 */
   readonly onDetach?: (executorSessionId: string) => void;
+  /**
+   * running 恢复时的强制对账；在 recovered/closer/tick 之后、arm 之前执行。
+   * 抛错 = 本次恢复失败，attach 以 `ExecutorRecoveryError` 拒绝，不 arm。
+   */
+  readonly beforeArm?: (handle: ExecutorSessionHandle, compose: ComposeExecutor) => Promise<void>;
 }
 
 export interface ExecutorSessionRuntime {
@@ -177,6 +191,39 @@ export function createExecutorSessionRuntime(
    * 启动恢复只补事实，不重放副作用：recovered → 补 cycle/end → 补一次 restore tick。
    * 只在 `opened` 且日志仍是 running 时执行；同一句柄重复 open 不会重复写（entries 命中）。
    */
+  /**
+   * 未裁决的 approval 在重启后不可能再等到人：一律写 withdrawn，让下一次 action
+   * 重新走一次请求。只收口 request（decided/withdrawn 已经关了的不动）。
+   */
+  async function withdrawPendingApprovals(
+    events: readonly ExecutorEvent[],
+    compose: ComposeExecutor,
+  ): Promise<void> {
+    const closed = new Set<string>();
+    for (const event of events) {
+      if (event.type !== 'approval/decided' && event.type !== 'approval/withdrawn') continue;
+      const data = event.data;
+      if (data === null || typeof data !== 'object' || Array.isArray(data)) continue;
+      const id = (data as Record<string, unknown>)['approvalId'];
+      if (typeof id === 'string' && id !== '') closed.add(id);
+    }
+    const pending = new Set<string>();
+    for (const event of events) {
+      if (event.type !== 'approval/request') continue;
+      const data = event.data;
+      if (data === null || typeof data !== 'object' || Array.isArray(data)) continue;
+      const id = (data as Record<string, unknown>)['approvalId'];
+      if (typeof id === 'string' && id !== '' && !closed.has(id)) pending.add(id);
+    }
+    for (const approvalId of pending) {
+      await compose.append({
+        v: 2,
+        type: 'approval/withdrawn',
+        data: { approvalId, by: 'policy', reason: 'recovered' },
+      });
+    }
+  }
+
   async function writeRecovery(
     handle: ExecutorSessionHandle,
     events: readonly ExecutorEvent[],
@@ -190,6 +237,7 @@ export function createExecutorSessionRuntime(
       type: 'session/recovered',
       data: { previousOwner: ownerOfLog(events, handle.header.by), gapMs },
     });
+    await withdrawPendingApprovals(events, compose);
     const dangling = danglingCycleOf(events);
     if (dangling !== undefined) {
       await compose.append({
@@ -225,6 +273,13 @@ export function createExecutorSessionRuntime(
         const compose = await options.composeOf(handle);
         if (mode === 'opened') {
           await writeRecovery(handle, await readEvents(handle), compose, options.now ?? Date.now);
+          if (options.beforeArm !== undefined) {
+            try {
+              await options.beforeArm(handle, compose);
+            } catch (error) {
+              throw new ExecutorRecoveryError(handle.id, error);
+            }
+          }
         }
         const clock = createClock({
           ...(options.now === undefined ? {} : { now: options.now }),

@@ -9,7 +9,7 @@ import {
   type ExecutorEvent,
   type ExecutorSessionHeader,
 } from 'dsh-invest-executor-session-format';
-import { createExecutorSessionRuntime } from '../../../src/host/trading/executor-session-runtime.ts';
+import { ExecutorRecoveryError, createExecutorSessionRuntime } from '../../../src/host/trading/executor-session-runtime.ts';
 
 const EVERY_MINUTE: ClockSchedule = { kind: 'every', everyMs: 60_000 };
 const SESSION = 'exs_1';
@@ -110,6 +110,7 @@ interface RigOptions {
   useRealLoop?: boolean;
   onAttach?: (handle: ExecutorSessionHandle) => void;
   onDetach?: (executorSessionId: string) => void;
+  beforeArm?: (handle: ExecutorSessionHandle, compose: ComposeExecutor) => Promise<void>;
 }
 
 function rig(options: RigOptions = {}) {
@@ -134,6 +135,7 @@ function rig(options: RigOptions = {}) {
     ...(options.useRealLoop === true ? {} : { createLoop: () => fake.loop }),
     ...(options.onAttach === undefined ? {} : { onAttach: options.onAttach }),
     ...(options.onDetach === undefined ? {} : { onDetach: options.onDetach }),
+    ...(options.beforeArm === undefined ? {} : { beforeArm: options.beforeArm }),
   });
   return { runtime, handle, appended, time, fake };
 }
@@ -421,4 +423,49 @@ it('writes no recovery facts for a created or stopped session', async () => {
     await runtime.opened(handle);
     expect(appended).toEqual([]);
   }
+});
+
+const RUNNING = [
+  event(1, 'session/created', { by: 'host' }),
+  event(2, 'session/started', { by: 'host' }),
+];
+
+it('runs beforeArm after the recovered facts and before arming', async () => {
+  const calls: string[] = [];
+  const { runtime, handle, appended, fake } = rig({
+    events: RUNNING,
+    beforeArm: async () => { calls.push('reconcile'); },
+  });
+  await runtime.opened(handle);
+  expect(calls).toEqual(['reconcile']);
+  expect(fake.starts).toHaveLength(1);
+  expect(appended.map((entry) => entry.type)).toEqual([
+    'session/recovered', 'scheduler/tick',
+  ]);
+});
+
+it('fails closed with ExecutorRecoveryError and never arms when beforeArm throws', async () => {
+  const { runtime, handle, appended, fake } = rig({
+    events: RUNNING,
+    beforeArm: async () => { throw new Error('venue down'); },
+  });
+  await expect(runtime.opened(handle)).rejects.toBeInstanceOf(ExecutorRecoveryError);
+  expect(fake.starts).toEqual([]);
+  expect(appended.map((entry) => entry.type)).toEqual([
+    'session/recovered', 'scheduler/tick',
+  ]);
+});
+
+it('withdraws unresolved approvals while recovering', async () => {
+  const { runtime, handle, appended } = rig({
+    events: [
+      ...RUNNING,
+      event(3, 'approval/request', { approvalId: 'a1@cy_1', actionId: 'a1', policyId: 'p', dueAt: 1 }),
+      event(4, 'approval/request', { approvalId: 'a2@cy_1', actionId: 'a2', policyId: 'p', dueAt: 1 }),
+      event(5, 'approval/decided', { approvalId: 'a2@cy_1', outcome: 'approved', by: 'human', policyVersion: 1 }),
+    ],
+  });
+  await runtime.opened(handle);
+  expect(appended.filter((entry) => entry.type === 'approval/withdrawn').map((entry) => entry.data))
+    .toEqual([{ approvalId: 'a1@cy_1', by: 'policy', reason: 'recovered' }]);
 });
