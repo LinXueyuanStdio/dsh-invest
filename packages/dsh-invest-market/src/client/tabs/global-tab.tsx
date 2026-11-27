@@ -94,6 +94,7 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
             <QuoteBoard
               value={value}
               groups={WORLD_GROUPS}
+              layout="regions"
               t={t}
               locale={locale}
               {...(open === undefined

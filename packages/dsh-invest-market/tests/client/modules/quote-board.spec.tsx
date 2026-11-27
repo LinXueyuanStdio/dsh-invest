@@ -6,7 +6,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
-import { QuoteBoard } from '../../../src/client/components/modules/quote-board.tsx';
+import { QuoteBoard, type QuoteBoardLayout } from '../../../src/client/components/modules/quote-board.tsx';
 import { DICT_EN } from '../../../src/client/i18n.ts';
 import type { OverseasPayload, OverseasQuote } from '../../../src/client/market-data.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
@@ -30,10 +30,12 @@ const VALUE: OverseasPayload = {
 /** 挂一块报价板。 */
 function mountBoard(options: {
   readonly value?: OverseasPayload;
+  readonly layout?: QuoteBoardLayout;
   readonly onOpen?: (id: string, quote: OverseasQuote) => void;
 } = {}): Mounted {
   return mount(createElement(QuoteBoard, {
     value: options.value ?? VALUE,
+    ...(options.layout === undefined ? {} : { layout: options.layout }),
     groups: [
       { id: 'indices', titleKey: 'quotes.group.indices', ids: ['hsi'] },
       { id: 'blueChips', titleKey: 'quotes.group.hkBlue', ids: ['00700', '09988'] },
@@ -57,6 +59,16 @@ describe('QuoteBoard', () => {
     expect(hsi.querySelector('.dsh-invest-market-quote-price')?.textContent).toBe('22,410.80');
     expect(hsi.querySelector('.dsh-invest-market-quote-price')?.classList.contains('is-down')).toBe(true);
     expect(hsi.querySelector('.dsh-invest-market-quote-pct')?.textContent).toBe('-1.89%');
+  });
+
+  it('默认按组一行；regions 组才带 data-layout（全球指数的宽屏分栏靠它）', () => {
+    mounted = mountBoard();
+    const board = mounted.query('.dsh-invest-market-quote-board');
+    expect(board?.getAttribute('data-layout')).toBe('grid');
+    mounted.unmount();
+
+    mounted = mountBoard({ layout: 'regions' });
+    expect(mounted.query('.dsh-invest-market-quote-board')?.getAttribute('data-layout')).toBe('regions');
   });
 
   it('缺格标「暂不可用」，价格画破折号且不可点', () => {

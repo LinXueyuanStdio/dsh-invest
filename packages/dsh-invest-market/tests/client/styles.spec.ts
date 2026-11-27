@@ -105,6 +105,19 @@ describe('样式表', () => {
     expect(MARKET_CSS).toMatch(/\.dsh-invest-market-stat\s*\{[^}]*text-align:\s*center/);
   });
 
+  it('全球指数按组内格数铺满：三格一行；宽栏三区域并排、格内横排', () => {
+    // 默认是 4 列，三格的组会空出一列（宽度只用 3/4）。
+    expect(MARKET_CSS).toMatch(/\.dsh-invest-market-quote-board\[data-layout='regions'\] \.dsh-invest-market-quote-grid\s*\{[^}]*grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\)/);
+    const wideAt = MARKET_CSS.indexOf('@container (min-width: 900px)', MARKET_CSS.indexOf('宽栏的全球指数'));
+    expect(wideAt).toBeGreaterThan(0);
+    const wide = MARKET_CSS.slice(wideAt, MARKET_CSS.indexOf('@container (max-width: 360px)'));
+    expect(wide).toMatch(/\.dsh-invest-market-quote-board\[data-layout='regions'\]\s*\{[^}]*grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\)/);
+    expect(wide).toMatch(/\.dsh-invest-market-quote-item\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) auto auto/);
+    // 手机宽度仍退到两列。
+    const phoneAt = MARKET_CSS.lastIndexOf('@container (max-width: 420px)');
+    expect(MARKET_CSS.slice(phoneAt)).toMatch(/\[data-layout='regions'\][^}]*repeat\(2, minmax\(0, 1fr\)\)/);
+  });
+
   it('涨跌按 up/down 两档上色', () => {
     expect(MARKET_CSS).toContain('.dsh-invest-market-root .is-up');
     expect(MARKET_CSS).toMatch(/\.dsh-invest-market-root \.is-up[^{]*\{[^}]*color:\s*var\(--market-up\)/);

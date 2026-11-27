@@ -127,6 +127,8 @@ describe('GlobalTab', () => {
     mounted = mountGlobal();
     await flush();
     const indices = mounted.query('section[data-section="global-indices"]');
+    // 三格一组：报价板用 regions 排法（宽屏三区域并排，中窄屏三格铺满一行）。
+    expect(indices?.querySelector('.dsh-invest-market-quote-board')?.getAttribute('data-layout')).toBe('regions');
     const regions = indices?.querySelectorAll('.dsh-invest-market-quote-region') ?? [];
     expect([...regions].map((one) => one.getAttribute('data-group'))).toEqual([
       'asiaPacific', 'europe', 'americas',

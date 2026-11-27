@@ -75,12 +75,23 @@ function QuoteCell(props: {
   );
 }
 
+/**
+ * 分组的排法。
+ *
+ * `grid` 是默认：每组一行，组与组上下叠。`regions` 给「全球指数」这种
+ * **每组只装一格三样**的板：中窄屏仍是每组一行三格（三格刚好把整行铺满），
+ * 宽屏把三组并成三栏、每栏内三格改成横排一行（名字左、价格与涨跌右），
+ * 让 9 个指数在宽栏里挤成一块表，而不是三行居中数字摊在半空。
+ */
+export type QuoteBoardLayout = 'grid' | 'regions';
+
 /** 分组报价板。 */
 export function QuoteBoard(props: {
   readonly value: OverseasPayload;
   readonly groups: readonly QuoteBoardGroup[];
   readonly t: Translate;
   readonly locale: string;
+  readonly layout?: QuoteBoardLayout;
   readonly onOpen?: (id: string, quote: OverseasQuote) => void;
 }): ReactNode {
   const { value, groups, t, locale } = props;
@@ -88,7 +99,7 @@ export function QuoteBoard(props: {
   const byId = new Map(quotes.map((quote) => [quote.id, quote]));
   if (quotes.length === 0) return <EmptyState t={t} closed={false} />;
   return (
-    <div className="dsh-invest-market-quote-board">
+    <div className="dsh-invest-market-quote-board" data-layout={props.layout ?? 'grid'}>
       {groups.map((group) => (
         <section key={group.id} className="dsh-invest-market-quote-region" data-group={group.id}>
           {group.titleKey === undefined ? null : (
