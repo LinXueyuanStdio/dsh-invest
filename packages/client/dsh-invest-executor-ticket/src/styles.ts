@@ -122,10 +122,14 @@ export const TICKET_CSS = `
   gap: 2px;
   margin: 0 0 1px;
   border-bottom: 1px solid var(--tk-line);
-  flex-wrap: wrap;
-  row-gap: 2px;
-  height: auto;
+  flex-wrap: nowrap;
+  height: 30px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
 }
+.dsh-invest-ticket-type::-webkit-scrollbar { display: none; }
 .dsh-invest-ticket-type-option {
   flex: 0 0 auto;
   white-space: nowrap;
