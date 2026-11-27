@@ -611,17 +611,26 @@ describe('注入列与内建列短名撞车', () => {
     { id: 'x:pct', title: 'X pct', width: 50, cell: () => 'Q' },
   ];
 
-  it('默认可见(不继承 amount 的默认隐藏)', () => {
+  it('默认隐藏；显式 visible 后不继承 amount 的默认隐藏', () => {
     const resolved = resolveColumns([...builtInColumns(() => t), ...injected], undefined);
     const byId = new Map(resolved.map((column) => [column.contribution.id, column]));
-    expect(byId.get('x:amount')?.visible).toBe(true);
-    expect(byId.get('x:price')?.visible).toBe(true);
-    expect(byId.get('x:pct')?.visible).toBe(true);
+    expect(byId.get('x:amount')?.visible).toBe(false);
+    expect(byId.get('x:price')?.visible).toBe(false);
+    expect(byId.get('x:pct')?.visible).toBe(false);
+
+    const shown = resolveColumns([...builtInColumns(() => t), ...injected], {
+      sort: { key: 'order', dir: 'asc' },
+      columns: [{ id: 'x:amount', order: 0, width: 50, visible: true }],
+    });
+    expect(shown.find((column) => column.contribution.id === 'x:amount')?.visible).toBe(true);
   });
 
   it('没有最小宽度,也不走内建列的格式化/配色', () => {
     expect(columnMinWidth('x:price')).toBe(0);
-    const resolved = resolveColumns([...builtInColumns(() => t), ...injected], undefined);
+    const resolved = resolveColumns([...builtInColumns(() => t), ...injected], {
+      sort: { key: 'order', dir: 'asc' },
+      columns: injected.map((column, index) => ({ id: column.id, order: index, width: column.width, visible: true })),
+    });
     const payload = buildGridPayload([item(0)], new Map([['cn:0', quote(0)]]), resolved, t);
     const xPrice = payload.columns.find((column) => column.id === 'x:price');
     expect(xPrice?.width).toBe(50);
@@ -724,7 +733,10 @@ describe('buildGridPayload', () => {
     const hidden = buildGridPayload([item(0)], new Map(), resolved, t);
     expect(hidden.columns).toEqual([]);
     expect(hidden.data['alert:pe']).toBeUndefined();
-    const visible = buildGridPayload([item(0)], new Map(), resolveColumns([injected], undefined), t);
+    const visible = buildGridPayload([item(0)], new Map(), resolveColumns([injected], {
+      sort: { key: 'order', dir: 'asc' },
+      columns: [{ id: 'alert:pe', order: 0, width: 60, visible: true }],
+    }), t);
     expect(visible.data['alert:pe']?.[0]).toBe('PE=1');
   });
 
