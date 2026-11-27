@@ -31,6 +31,8 @@ interface BoardGeometry {
   readonly regionLefts: number[];
   readonly regionWidths: number[];
   readonly itemRects: Array<{ left: number; top: number; right: number; width: number }>;
+  /** 被省略号截断的价格（手机三格并排时最该盯的一项）。 */
+  readonly truncatedPrices: string[];
 }
 
 /** 量一次。 */
@@ -55,6 +57,9 @@ async function measure(section: Locator): Promise<BoardGeometry> {
         const box = one.getBoundingClientRect();
         return { left: round(box.left), top: round(box.top), right: round(box.right), width: round(box.width) };
       }),
+      truncatedPrices: [...element.querySelectorAll('.dsh-invest-market-quote-price')]
+        .filter((one) => one.scrollWidth > one.clientWidth + 1)
+        .map((one) => one.textContent ?? ''),
     };
   });
 }
@@ -109,7 +114,7 @@ function expectColumns(geometry: BoardGeometry): void {
 }
 
 test.describe('US-17h 全球指数的宽度', () => {
-  test('侧栏：三格一行铺满；全屏宽栏：三区域并排、栏内横排', async ({ page }, testInfo) => {
+  test('侧栏与手机：三格一行铺满；全屏宽栏：三区域并排、栏内横排', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
     const panel = await openMarket(page);
     await expect(indicesSection(page).locator('.dsh-invest-market-quote-item')).toHaveCount(9, { timeout: 60_000 });
@@ -151,16 +156,20 @@ test.describe('US-17h 全球指数的宽度', () => {
     await page.screenshot({ path: testInfo.outputPath('global-medium.png') });
     await setFullscreen(page, false);
 
-    // ── 手机（390px）：退到两列，仍不横向溢出 ──
+    // ── 手机（390px）：一格三样在手机上也放得下，仍是一行三格 ──
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(400);
     const phone = await measure(indicesSection(page));
     await expectNineCells(indicesSection(page), phone);
     expect(phone.regionTops[1]!).toBeGreaterThan(phone.regionTops[0]!);
-    const firstRow = phone.itemRects.slice(0, 2);
-    expect(new Set(firstRow.map((one) => one.top)).size).toBe(1);
-    expect(phone.itemRects[1]!.left).toBeGreaterThan(phone.itemRects[0]!.left);
-    expect(phone.itemRects[2]!.top).toBeGreaterThan(phone.itemRects[0]!.top);
+    for (const region of [0, 1, 2]) {
+      const row = phone.itemRects.slice(region * 3, region * 3 + 3);
+      expect(new Set(row.map((one) => one.top)).size).toBe(1);
+      expect(row[1]!.left).toBeGreaterThan(row[0]!.left);
+      expect(row[2]!.left).toBeGreaterThan(row[1]!.left);
+    }
+    // 三格并排时价格不能被省略号截断。
+    expect(phone.truncatedPrices).toEqual([]);
     await page.screenshot({ path: testInfo.outputPath('global-phone.png') });
   });
 });
