@@ -68,6 +68,7 @@
     "dsh-invest-provider-lixinger": "workspace:^",
     "dsh-invest-provider-tushare": "workspace:^",
     "dsh-invest-provider-infoway": "workspace:^",
+    "dsh-invest-provider-cftc": "workspace:^",
     "dsh-invest-provider-cninfo": "workspace:^",
     "dsh-invest-provider-coindesk": "workspace:^",
     "dsh-invest-provider-coingecko": "workspace:^",
