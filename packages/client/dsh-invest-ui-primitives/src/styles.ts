@@ -630,7 +630,6 @@ export const UI_PRIMITIVES_CSS = `
   padding: 2px 0;
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
-  animation: dsh-invest-ui-book-in 160ms ease-out;
 }
 
 .dsh-invest-ui-book-label {
@@ -748,7 +747,6 @@ export const UI_PRIMITIVES_CSS = `
   padding: 2px 0;
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
-  animation: dsh-invest-ui-tape-in 180ms ease-out;
 }
 
 .dsh-invest-ui-tape-time {
@@ -764,24 +762,9 @@ export const UI_PRIMITIVES_CSS = `
   color: var(--dsw-alias-label-secondary, #606060);
 }
 
-@keyframes dsh-invest-ui-book-in {
-  from { opacity: 0; transform: translateY(-2px); }
-  to { opacity: 1; transform: none; }
-}
-
-@keyframes dsh-invest-ui-tape-in {
-  from { opacity: 0; transform: translateY(-3px); }
-  to { opacity: 1; transform: none; }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .dsh-invest-ui-tabs-indicator {
     transition: none;
-  }
-
-  .dsh-invest-ui-book-row,
-  .dsh-invest-ui-tape-row {
-    animation: none;
   }
 
   .dsh-invest-ui-book-bar {
