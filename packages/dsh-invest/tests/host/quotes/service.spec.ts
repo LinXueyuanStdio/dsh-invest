@@ -2,7 +2,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { createQuoteService } from '../../../src/host/quotes/service.ts';
 import type { QuoteFacet } from '../../../src/shared/invest/manifest.ts';
 import type { QuoteBatch } from '../../../src/shared/invest/quote.ts';
-import type { TickerAggregator } from '../../../src/host/quotes/ticker-aggregator.ts';
+import type { TickerAggregator, TickerReadOptions } from '../../../src/host/quotes/ticker-aggregator.ts';
 import type { EgressPort } from '../../../src/shared/invest/manifest.ts';
 
 const port = {} as EgressPort;
@@ -46,6 +46,33 @@ describe('QuoteService', () => {
     const result = await service.read(['a:1']);
     expect(agg.read).toHaveBeenCalledWith(['a:1'], {});
     expect(result.ok && result.quotes[0]?.price).toBe(11);
+  });
+
+  test('批量因上游不可用失败时逐只票的 bars 兜底被关掉(1 个请求不许放大成 2N 个)', async () => {
+    for (const code of ['upstream-error', 'rate-limited']) {
+      // 替身按真实契约读 barsFallback:说不的 id 不出价。
+      const readSpy = vi.fn(async (ids: readonly string[], options?: TickerReadOptions) => ({
+        rows: ids
+          .filter((id) => options?.barsFallback?.(id) !== false)
+          .map((id) => ({ instrumentId: id, price: 11, timestamp: 3 })),
+        asOf: 1,
+      }));
+      const service = createQuoteService({
+        facetOf: () => ({
+          caps: {},
+          quote: async () => { throw Object.assign(new Error('fetch failed'), { code }); },
+        }),
+        aggregator: { read: readSpy } as TickerAggregator,
+        portFor: async () => port,
+      });
+      const result = await service.read(['a:1', 'a:2']);
+      expect(readSpy).toHaveBeenCalledTimes(1);
+      const [ids, passed] = readSpy.mock.calls[0]!;
+      expect(ids).toEqual(['a:1', 'a:2']);
+      expect(passed?.barsFallback?.('a:1')).toBe(false);
+      expect(passed?.barsFallback?.('a:2')).toBe(false);
+      expect(result).toMatchObject({ ok: false, code: 'quote-failed' });
+    }
   });
 
   test('批量 missing 交给聚合器；聚合器也没有就缺行', async () => {

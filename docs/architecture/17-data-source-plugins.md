@@ -420,7 +420,7 @@ registry）与 `host/service/**` 仍在代码里，但**没有任何外部引用
 | # | 缺口 | 状态 | 归属 |
 |---|---|---|---|
 | 1 | 旧 `host/providers/**` / `host/service/**` 与 `apply` 的关系 | **已不是接入路径**：provider 全走 `ctx.invest`；这两套只剩互相引用（`service/market-data.ts` → `providers/registry.ts`），`apply` 不 import，也没有别的消费者 | 无待裁 |
-| 2 | **出站端口的实现**（超时 / 并发 / 退避 / 计量 / 代理 / 响应体上限） | **大部分已落地**：`createFetchJson` 有 10s 超时、并发闸、按端点的退避冷却、流量计量与 `feed.request` 遥测；`host/feed/proxy.ts` 做 CONNECT 隧道（只支持 `http://` 代理）。**出站读入的响应体本身仍没有上限**（dataset 侧另有一层：`DATASET_PAYLOAD_MAX_BYTES = 512 KiB` 或 provider 的 `maxBytes`，见 `host/invest/datasets/read.ts:290-310`） | 无待裁（**不是** [U-07](./08-engineering.md#u-07)） |
+| 2 | **出站端口的实现**（超时 / 并发 / 退避 / 计量 / 代理 / 响应体上限） | **大部分已落地**：`createFetchJson` 有 10s 超时、并发闸、按端点的退避冷却、连接层失败重拨一次（超时不重拨，重拨发生在退避之前）、流量计量与 `feed.request` 遥测；`host/feed/proxy.ts` 做 CONNECT 隧道（只支持 `http://` 代理）。**出站读入的响应体本身仍没有上限**（dataset 侧另有一层：`DATASET_PAYLOAD_MAX_BYTES = 512 KiB` 或 provider 的 `maxBytes`，见 `host/invest/datasets/read.ts:290-310`） | 无待裁（**不是** [U-07](./08-engineering.md#u-07)） |
 | 3 | **出站端口的能力面** | **已落地**：`fetchJson(url, { method, headers, body, binary })`（POST 走 TuShare；`binary: true` 给原始 `bytes`，官方 xls/xlsx 与 GBK 页面都因此能接），另有可选 `openWebSocket(url)`（Futu / Polymarket）。流仍走 `stream` 切面的 `ConnectionDriver` | 签名类由 provider 自己拼（[U-37](#u-37)） |
 | 4 | 端口是否按用途分裂（provider 只读 / 文件存储读写） | 仍待裁；当前 provider 只用到出站面，本地文件读（`homeDir` / `user-file`）都在核心侧 | [U-28](./15-cache-and-architecture.md#u-28) |
 | 5 | HTTP 面的承载（`connection.fetch` + 前缀变更） | 本页不再跟踪：provider 用 `EgressPort` 出站，需要自己的 HTTP 面的包（Viben）直接注册 `/dsh-invest-viben/*` | [U-07](./08-engineering.md#u-07) |

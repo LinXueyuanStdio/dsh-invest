@@ -156,7 +156,9 @@ export const VENUES: readonly Venue[] = [
 
 文件：`host/feed/index.ts`
 
-1. **失败不进缓存**：一次 429/5xx 不能被固化。
+1. **失败不进缓存**：一次 429/5xx 不能被固化。唯一的例外是 `upstream-error` 的
+   5 秒负缓存（`negativeTtlMs`）：同一窗口在 5 秒内复用同一个错误、不重跑取数链，
+   防的是 5 秒一轮的调用方把一次失败重放成一片请求。
 2. **同 key 并发只打一次上游**：单飞。
 3. **缓存键不含窗口，但值记住生效窗口**：按周期取整。
 4. **错误是 `FeedError`**：`not-covered/rate-limited/upstream-error/bad-args`。
