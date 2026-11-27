@@ -159,6 +159,29 @@ describe('轮询与合并', () => {
     expect(fast.identity).not.toBe(slow.identity);
     expect(fast.identity).not.toBe(wide.identity);
   });
+
+  test('planner 把窗口交给订阅工厂；handle 用工厂的 mode', async () => {
+    const stop = vi.fn();
+    const openSubscription = vi.fn((input: { emit(frame: unknown, meta: { asOf: number }): void }) => {
+      input.emit({ quotes: [QUOTE('a', 1)] }, { asOf: 1 });
+      return { stop, mode: 'stream' as const, intervalMs: 5_000 };
+    });
+    const planner = createQuotesPlanner({ workspaceOf: async () => '/ws', openSubscription } as never);
+    const rec = recorder();
+    const plan = await planner(request({ rows: [{ id: 'a', market: 'stock' }], fields: ['price'] }, rec.sink));
+    const handle = await plan.open(rec.sink);
+    expect(openSubscription).toHaveBeenCalledWith(expect.objectContaining({
+      rows: [{ id: 'a', market: 'stock' }],
+      fields: ['chg', 'pct', 'prev-close', 'price'],
+      refreshSec: 5,
+      workspace: '/ws',
+    }));
+    expect(rec.frames).toEqual([{ quotes: [QUOTE('a', 1)] }]);
+    expect(handle.mode).toBe('stream');
+    expect(handle.intervalMs).toBe(5_000);
+    handle.stop();
+    expect(stop).toHaveBeenCalled();
+  });
 });
 
 describe('quotes kind × QuoteService', () => {
