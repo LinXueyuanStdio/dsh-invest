@@ -946,6 +946,21 @@ export const MARKET_CSS = `
   background: var(--market-down-bg);
 }
 
+/*
+ * 全球指数（data-layout="regions"）：每组都是「一格三样」，所以格数只有三。
+ * 默认的 4 列会让每组空出一列、九个指数只占 3/4 宽 —— 这里按组内格数铺满，
+ * 组与组之间仍上下叠；宽屏的并排规则在文末的容器查询里。
+ */
+.dsh-invest-market-quote-board[data-layout='regions'] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+.dsh-invest-market-quote-board[data-layout='regions'] .dsh-invest-market-quote-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 /* ── A 股指数：带分时面积图的卡片 ─────────────────────────────────────── */
 
 .dsh-invest-market-indices {
@@ -3167,6 +3182,49 @@ export const MARKET_CSS = `
   .dsh-invest-market-quote-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  /* 三格一行的全球指数在手机宽度上也退到两列（第三条换行，不留半张空表）。 */
+  .dsh-invest-market-quote-board[data-layout='regions'] .dsh-invest-market-quote-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/*
+ * 宽栏的全球指数：三块区域并成三栏，栏内三格改成横排一行。
+ * 居中三行的格子在 900px 以上的栏里会摊成三片留白；横排让名字靠左、
+ * 价格与涨跌靠右，9 个指数收成一块表，宽出来的地方由三栏一起吃掉。
+ */
+@container (min-width: 900px) {
+  .dsh-invest-market-quote-board[data-layout='regions'] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px 20px;
+  }
+
+  .dsh-invest-market-quote-board[data-layout='regions'] .dsh-invest-market-quote-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .dsh-invest-market-quote-board[data-layout='regions'] .dsh-invest-market-quote-item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: baseline;
+    column-gap: 10px;
+    padding: 4px 2px;
+    text-align: left;
+  }
+
+  .dsh-invest-market-quote-board[data-layout='regions'] .dsh-invest-market-quote-item + .dsh-invest-market-quote-item {
+    border-top: 1px solid var(--market-border);
+  }
+
+  .dsh-invest-market-quote-board[data-layout='regions'] .dsh-invest-market-quote-name {
+    text-align: left;
+  }
+
+  .dsh-invest-market-quote-board[data-layout='regions'] .dsh-invest-market-quote-meta {
+    justify-content: flex-end;
+  }
 }
 
 @container (max-width: 360px) {
@@ -3240,6 +3298,12 @@ export const MARKET_CSS = `
 
   .dsh-invest-market-constituent-row {
     min-height: 44px;
+  }
+
+  /* 宽栏的全球指数把格压成一行，触屏上要补回可点的行高。 */
+  .dsh-invest-market-quote-board[data-layout='regions'] .dsh-invest-market-quote-item {
+    min-height: 40px;
+    align-items: center;
   }
 
   .dsh-invest-market-constituent-search {
