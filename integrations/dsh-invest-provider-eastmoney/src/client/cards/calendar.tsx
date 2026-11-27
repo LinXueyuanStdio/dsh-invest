@@ -3,7 +3,8 @@
  *
  * 卡片画 6 个**即将发布**的事件（日期+时间 / 事件 / 重要度 / 地区 / 公布值/预期/前值），
  * **没有标的行** —— 点卡片其它位置由首页外框打开详情。事件标题在上游给了原文页
- * （华尔街见闻的日历条目页）时是链接，点它直接跳原文。
+ * （华尔街见闻的日历条目页）时是链接，点它直接跳原文。前瞻正文（`foresight`）卡片
+ * 只画第一条真有前瞻的行（截两行），详情每行都画。
  * 详情是更大的事件表：日期/时间/事件/重要度/地区/前值/预期/实际，最多 20 行（与
  * dataset 的默认 `limit` 一致，不再声称「全部」）；底部标注数据来源（华尔街见闻）。
  *
@@ -43,6 +44,7 @@ interface EventRow {
   readonly forecast?: string;
   readonly actual?: string;
   readonly url?: string;
+  readonly foresight?: string;
 }
 
 /**
@@ -65,6 +67,7 @@ function eventsOf(value: unknown): readonly EventRow[] | undefined {
     const forecast = textOf(row['forecast']);
     const actual = textOf(row['actual']);
     const url = typeof row['url'] === 'string' && /^https?:\/\//.test(row['url']) ? row['url'] : undefined;
+    const foresight = typeof row['foresight'] === 'string' ? row['foresight'].trim() : '';
     parsed.push({
       date,
       event,
@@ -77,6 +80,7 @@ function eventsOf(value: unknown): readonly EventRow[] | undefined {
       ...(forecast === undefined ? {} : { forecast }),
       ...(actual === undefined ? {} : { actual }),
       ...(url === undefined ? {} : { url }),
+      ...(foresight === '' ? {} : { foresight }),
     });
   }
   return parsed;
@@ -118,6 +122,8 @@ function CalendarLine(props: {
   readonly row: EventRow;
   readonly index: number;
   readonly locale?: string;
+  /** 要不要画前瞻正文；卡片只给一条行画，详情全画。 */
+  readonly showForesight?: boolean;
 }): ReactElement {
   const t = translator(props.locale);
   const { row } = props;
@@ -173,6 +179,9 @@ function CalendarLine(props: {
             <span className="dsh-invest-eastmoney-calendar-value">{t('calendar.previous')} {row.previous}</span>
           )}
         </span>
+        {props.showForesight === true && row.foresight !== undefined ? (
+          <p className="dsh-invest-eastmoney-calendar-foresight">{row.foresight}</p>
+        ) : null}
       </span>
     </div>
   );
@@ -199,16 +208,20 @@ export function CalendarCard(props: HomeCardProps): ReactElement {
         ready={(value, stale) => {
           const rows = eventsOf(value);
           if (rows === undefined || rows.length === 0) return stateBlock(t, 'state.empty');
+          const visible = rows.slice(0, CARD_ROWS);
+          // 卡片只画一条前瞻:给第一条真有前瞻的行(首行常常没有)。
+          const foresightAt = visible.findIndex((row) => row.foresight !== undefined);
           return (
             <>
               {staleBlock(t, stale)}
               <div className="dsh-invest-eastmoney-calendar-list">
-                {rows.slice(0, CARD_ROWS).map((row, index) => (
+                {visible.map((row, index) => (
                   <CalendarLine
                     key={`${row.date}-${row.time ?? ''}-${row.event}-${index}`}
                     row={row}
                     index={index}
                     locale={props.locale}
+                    showForesight={index === foresightAt}
                   />
                 ))}
               </div>
@@ -248,6 +261,7 @@ export function CalendarDetail(props: HomeCardDetailProps): ReactElement {
                     row={row}
                     index={index}
                     locale={props.locale}
+                    showForesight
                   />
                 ))}
               </div>

@@ -786,6 +786,8 @@ const CALENDAR_FIXTURE = {
         unit: '%',
         // 非 http(s) 的 uri 不收:只有原文页才是可点的。
         uri: 'javascript:alert(1)',
+        // 前后空白在映射时去掉。
+        foresight: '  前瞻:本周关注LPR与美联储表态  ',
       },
       {
         id: 1,
@@ -799,6 +801,8 @@ const CALENDAR_FIXTURE = {
         calendar_type: 'FD',
         unit: '万人',
         uri: 'https://wallstreetcn.com/calendar/US141129/overview',
+        // 空白正文不算「有前瞻」。
+        foresight: '   ',
       },
       {
         id: 3,
@@ -857,6 +861,7 @@ describe('eastmoney:calendar', () => {
           previous: '3.15%',
           forecast: '3.1%',
           actual: '3.1%',
+          foresight: '前瞻:本周关注LPR与美联储表态',
         },
       ],
     });
