@@ -4183,7 +4183,6 @@ function emptySnapshot(): InstrumentDetailSnapshot {
       news: { status: 'loading' },
       announcements: { status: 'loading' },
       profile: { status: 'loading' },
-      depth: { status: 'loading' },
     },
     version: 0,
   };
