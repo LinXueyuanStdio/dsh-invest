@@ -52,4 +52,5 @@ export const DICT_EN = {
   'global.high': 'High',
   'global.low': 'Low',
   'global.marketTime': 'Market time',
+  'column.open': 'High',
 } satisfies Record<DictKey, string>;

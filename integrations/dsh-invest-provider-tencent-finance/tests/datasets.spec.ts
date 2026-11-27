@@ -448,6 +448,21 @@ describe('turnoverUrl', () => {
 
 
 describe('tencent QuoteFacet', () => {
+  it('只返回被要求的 cells；不传 options 没有 cells', async () => {
+    const port = {
+      fetchJson: async () => ({ status: 200, body: quoteLine('sh600519', {
+        1: '贵州茅台', 3: '1500.00', 4: '1480.00', 5: '1490.00', 30: '20261118100000',
+        31: '20.00', 32: '1.35', 33: '1510.00', 34: '1470.00',
+        35: '1500.00/100/150000000', 37: '15000',
+      }) }),
+    } as unknown as EgressPort;
+    const facet = createTencentQuoteFacet();
+    const batch = await facet.quote(['tencent:600519'], port, { fields: ['open', 'high', 'vr'] });
+    expect(batch.rows[0]?.cells).toEqual({ open: 1490, high: 1510 });
+    const base = await facet.quote(['tencent:600519'], port);
+    expect(base.rows[0]?.cells).toBeUndefined();
+  });
+
   it('按 instrumentId 批量报价，缺行进 missing', async () => {
     const port = {
       fetchJson: async () => ({ status: 200, body: quoteLine('sh600519', {

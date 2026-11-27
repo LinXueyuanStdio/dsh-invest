@@ -566,8 +566,9 @@ export const DATASET_TITLES: Readonly<Record<string, LocalizedText>> = {
 /** A 股批量报价切面：复用 `tencent:quotes` 的解析。 */
 export function createTencentQuoteFacet(): QuoteFacet {
   return {
-    caps: { markets: ['stock'], batch: QUOTES_MAX_SYMBOLS },
-    async quote(ids, port): Promise<QuoteBatch> {
+    caps: { markets: ['stock'], batch: QUOTES_MAX_SYMBOLS, fields: ['open', 'high', 'low'] },
+    async quote(ids, port, options): Promise<QuoteBatch> {
+      const requested = new Set(options?.fields ?? []);
       const symbols: string[] = [];
       const byId = new Map<string, string>();
       const missing: string[] = [];
@@ -594,6 +595,10 @@ export function createTencentQuoteFacet(): QuoteFacet {
           continue;
         }
         const timestamp = Date.parse(`${raw.marketTime.replace(' ', 'T')}+08:00`);
+        const cells: Record<string, number> = {};
+        if (requested.has('open')) cells['open'] = raw.open;
+        if (requested.has('high')) cells['high'] = raw.high;
+        if (requested.has('low')) cells['low'] = raw.low;
         rows.push({
           instrumentId: id,
           price: raw.price,
@@ -601,6 +606,7 @@ export function createTencentQuoteFacet(): QuoteFacet {
           pct: raw.changePct,
           chg: raw.change,
           amount: raw.amount,
+          ...(Object.keys(cells).length === 0 ? {} : { cells }),
           timestamp: Number.isFinite(timestamp) ? timestamp : Date.now(),
         });
       }

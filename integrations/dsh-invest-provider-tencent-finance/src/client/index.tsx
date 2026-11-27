@@ -20,7 +20,9 @@ import type {
   HomeCardsSlotName,
   HomeCardProps,
 } from 'dsh-invest-home/client/service';
+import type { LocaleFace } from 'dsh-invest/client/service';
 import { GLOBAL_CARD_ID, TURNOVER_DATASET } from '../shared/datasets.ts';
+import { setLocaleFace, translateNow } from './locale.ts';
 import { GlobalCard, GlobalDetail } from './cards/global.tsx';
 import { TurnoverCard, TurnoverDetail } from './cards/turnover.tsx';
 import { ensureStyles } from './styles.ts';
@@ -48,6 +50,10 @@ interface SlotsLike {
 interface ClientCtx {
   effect(fn: () => (() => void) | void, label?: string): unknown;
   slots?: SlotsLike;
+  inject?(
+    deps: readonly string[],
+    fn: (injected: { get(name: string): unknown }) => (() => void) | void,
+  ): (() => void) | void;
 }
 
 /** 一个组件注册项。 */
@@ -165,11 +171,63 @@ function injectSlot<P>(
 }
 
 /**
+ * 注册参考自选列；核心或语言面缺席只少一列，不影响卡片。
+ * @param ctx - 浏览器插件 context。
+ */
+function registerColumns(ctx: ClientCtx): void {
+  if (typeof ctx.inject !== 'function') return;
+  ctx.inject(['invest', 'locale'], (injected) => {
+    const locale = asRecord(injected.get('locale'));
+    if (
+      locale !== null
+      && typeof locale['getSnapshot'] === 'function'
+      && typeof locale['subscribe'] === 'function'
+    ) {
+      setLocaleFace(locale as unknown as LocaleFace);
+    }
+    const stopLocale = (): void => { setLocaleFace(undefined); };
+    const invest = asRecord(injected.get('invest'));
+    const features = invest?.['features'];
+    if (invest === null || !Array.isArray(features) || !features.includes('watchlist')) return stopLocale;
+    const watchlist = asRecord(invest['watchlist']);
+    const watchlistFeatures = watchlist?.['features'];
+    const register = watchlist?.['registerColumn'];
+    if (
+      watchlist === null
+      || !Array.isArray(watchlistFeatures)
+      || !watchlistFeatures.includes('watchlist:columns')
+      || typeof register !== 'function'
+    ) {
+      return stopLocale;
+    }
+    let dispose: (() => void) | undefined;
+    try {
+      dispose = (register as (column: unknown) => () => void).call(watchlist, {
+        id: 'tencent:open',
+        title: () => translateNow()('column.open'),
+        width: 84,
+        align: 'right',
+        data: ['open'],
+        requires: ['watchlist:columns'],
+        cell: ({ quote }: { quote?: { cells?: Readonly<Record<string, number | string>> } }) => {
+          const open = quote?.cells?.['open'];
+          return typeof open === 'number' && Number.isFinite(open) ? open.toFixed(2) : '—';
+        },
+      });
+    } catch {
+      dispose = undefined;
+    }
+    return () => { dispose?.(); stopLocale(); };
+  });
+}
+
+/**
  * 浏览器半入口。
  * @param ctx - 浏览器插件 context。
  */
 export function apply(ctx: ClientCtx): void {
   ensureStyles();
+  registerColumns(ctx);
   const slots = slotsOf(ctx);
   if (slots === undefined) return;
   if (mounted.has(slots)) return;
