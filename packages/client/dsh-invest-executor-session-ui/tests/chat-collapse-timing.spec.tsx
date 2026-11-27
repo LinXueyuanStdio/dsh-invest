@@ -63,3 +63,25 @@ it('lets the reader collapse a deferred turn by hand', () => {
   expect(chat.query('[data-chat-row-slot][data-chat-row-turn="1"]')!.getAttribute('hidden')).toBe('until-found');
   chat.unmount();
 });
+
+it('keeps a running turn closed when the reader collapses it before it finishes', () => {
+  const first = viewOf(openFirst, [turnView(1, 1, 'open')]);
+  const chat = mount(<ChatView {...first} mode="balanced" onMode={() => {}} collapseTiming="next-input" />);
+  const control = chat.query('[data-chat-turn-control]') as HTMLButtonElement;
+  act(() => { control.click(); });
+  expect(control.getAttribute('aria-expanded')).toBe('false');
+  expect(chat.query('[data-chat-row-slot][data-chat-row-turn="1"]')!.getAttribute('hidden')).toBe('until-found');
+  /*
+   * 手动收起不是「整轮完成」：不能播报，也不能进 next-input 的待收集合，
+   * 否则轮次结束时它会被当成刚完成又弹开。
+   */
+  expect(chat.query('[role="status"]')!.textContent).toBe('');
+
+  chat.rerender(<ChatView {...viewOf(closedFirst, [turnView(1, 1, 'closed')])} mode="balanced" onMode={() => {}} collapseTiming="next-input" />);
+  expect(chat.query('[data-chat-turn-control]')!.getAttribute('aria-expanded')).toBe('false');
+  expect(chat.query('[data-chat-row-slot][data-chat-row-turn="1"]')!.getAttribute('hidden')).toBe('until-found');
+
+  chat.rerender(<ChatView {...viewOf(secondTurn, [turnView(1, 1, 'closed'), turnView(2, 5, 'open')])} mode="balanced" onMode={() => {}} collapseTiming="next-input" />);
+  expect(chat.query('[data-chat-row-slot][data-chat-row-turn="1"]')!.getAttribute('hidden')).toBe('until-found');
+  chat.unmount();
+});

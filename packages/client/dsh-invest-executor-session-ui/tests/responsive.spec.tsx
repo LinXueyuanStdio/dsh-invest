@@ -120,3 +120,21 @@ it('scopes every selector, uses container queries, and injects once', () => {
   ensureSessionUiStyles(document);
   expect(document.querySelectorAll('style[data-dsh-invest-executor="session-ui"]')).toHaveLength(1);
 });
+
+it('collapses keyed fold bodies with their own grid rule', () => {
+  /*
+   * 收起的 group 体必须真的变成 0 高。它曾和 legacy `<details>` 共用
+   * `.chat-fold-body`，后写的 `display: flex` 覆盖掉前面的 `display: grid`，
+   * 于是 grid-template-rows 的 0fr 永远不生效，点组头什么都不会收。
+   */
+  const collapseRule = /\.dsh-invest-executor-session-chat-fold-collapse \{[^}]*\}/.exec(SESSION_UI_CSS)?.[0] ?? '';
+  expect(collapseRule).toContain('display: grid');
+  expect(collapseRule).toContain('grid-template-rows: 0fr');
+  expect(SESSION_UI_CSS).toMatch(
+    /\.dsh-invest-executor-session-chat-fold-collapse\[data-chat-fold-open="true"\] \{[^}]*grid-template-rows: 1fr/,
+  );
+  // legacy details 的 body 仍走 flex；折叠体不许再挂到这个选择器上。
+  expect(SESSION_UI_CSS).not.toMatch(
+    /\.dsh-invest-executor-session-chat-fold-body \{[^}]*grid-template-rows/,
+  );
+});
