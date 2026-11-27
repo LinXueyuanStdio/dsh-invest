@@ -24,12 +24,14 @@
  */
 
 import { SESSION_HEADER, WORKSPACE_HEADER } from '../../shared/session.ts';
-import type {
-  WatchlistDocument,
-  WatchlistHostService,
-  WatchlistOp,
-  WatchlistReadResult,
-  WatchlistScope,
+import { isQuoteFieldId } from '../../shared/invest/quote.ts';
+import {
+  WATCHLIST_LIMITS,
+  type WatchlistDocument,
+  type WatchlistHostService,
+  type WatchlistOp,
+  type WatchlistReadResult,
+  type WatchlistScope,
 } from '../../shared/watchlist.ts';
 
 /** 请求面(只声明用到的字段)。 */
@@ -214,6 +216,20 @@ export async function handleWatchlistRoute(
       sendJson(res, 400, { code: 'bad-args', message: '缺少 ids 查询参数(逗号分隔)。' });
       return true;
     }
+    const rawFields = url.searchParams.get('fields');
+    let fields: string[] | undefined;
+    if (rawFields !== null) {
+      const parts = rawFields.split(',').map((one) => one.trim()).filter((one) => one !== '');
+      if (
+        parts.length === 0
+        || parts.length > WATCHLIST_LIMITS.quoteFields
+        || parts.some((field) => !isQuoteFieldId(field))
+      ) {
+        sendJson(res, 400, { code: 'bad-args', message: 'fields 必须是逗号分隔的合法字段 id。' });
+        return true;
+      }
+      fields = [...new Set(parts)];
+    }
     let scope: WatchlistScope;
     try {
       scope = await options.resolveScope(hintsOf(req, url));
@@ -221,7 +237,7 @@ export async function handleWatchlistRoute(
       sendJson(res, 503, { code: 'unavailable', message: `解析工作区失败:${String(error)}` });
       return true;
     }
-    const result = await options.service.getQuotes(scope, ids as never);
+    const result = await options.service.getQuotes(scope, ids as never, fields);
     if (result.ok) {
       sendJson(res, 200, { quotes: result.quotes });
       return true;

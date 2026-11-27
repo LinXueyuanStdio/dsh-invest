@@ -13,6 +13,7 @@
  */
 
 import type { InstrumentId } from '../../shared/market/ids.ts';
+import type { QuoteReadRow } from '../../shared/invest/quote.ts';
 import {
   WATCHLIST_HOST_FEATURES,
   WATCHLIST_LIMITS,
@@ -43,7 +44,11 @@ export interface WatchlistServiceOptions {
   /** 诊断出口。 */
   warn?: (message: string) => void;
   /** 通用报价服务；缺省时 getQuotes 返回 quote-source-missing。 */
-  quoteReader?: (scope: WatchlistScope, ids: readonly string[]) => Promise<WatchlistQuoteResult>;
+  quoteReader?: (
+    scope: WatchlistScope,
+    rows: readonly QuoteReadRow[],
+    fields?: readonly string[],
+  ) => Promise<WatchlistQuoteResult>;
 }
 
 /** 服务面(在冻结接口之外多一个 `scopeKey`,给路由做订阅键)。 */
@@ -327,7 +332,7 @@ export function createWatchlistService(options: WatchlistServiceOptions): Watchl
         if (current.size === 0) listeners.delete(key);
       };
     },
-    async getQuotes(scope, instrumentIds): Promise<WatchlistQuoteResult> {
+    async getQuotes(scope, instrumentIds, fields): Promise<WatchlistQuoteResult> {
       if (instrumentIds.length === 0) return { ok: true, quotes: [] };
       if (instrumentIds.length > WATCHLIST_LIMITS.quoteBatch) {
         return {
@@ -340,7 +345,8 @@ export function createWatchlistService(options: WatchlistServiceOptions): Watchl
         return { ok: false, code: 'quote-source-missing', message: '这个部署没有报价服务' };
       }
       try {
-        const result = await options.quoteReader(scope, instrumentIds.map(String));
+        const rows: QuoteReadRow[] = instrumentIds.map((id) => ({ id: String(id) }));
+        const result = await options.quoteReader(scope, rows, fields);
         if (!result.ok) return result;
         const wanted = new Set(instrumentIds.map(String));
         const byId = new Map<string, WatchlistQuote>();

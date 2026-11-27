@@ -455,7 +455,11 @@ export interface WatchlistHostService {
   /** 订阅某个作用域的文档变更。 */
   subscribe(scope: WatchlistScope, listener: () => void): () => void;
   /** 取行情;没有 source 时返回 `quote-source-missing`。 */
-  getQuotes(scope: WatchlistScope, instrumentIds: readonly InstrumentId[]): Promise<WatchlistQuoteResult>;
+  getQuotes(
+    scope: WatchlistScope,
+    instrumentIds: readonly InstrumentId[],
+    fields?: readonly string[],
+  ): Promise<WatchlistQuoteResult>;
 }
 
 /**

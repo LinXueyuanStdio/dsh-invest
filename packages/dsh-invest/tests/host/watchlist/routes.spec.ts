@@ -344,6 +344,24 @@ describe('GET /watchlist/quotes', () => {
     expect(seen).toEqual(['cn:1', 'cn:2']);
   });
 
+  it('fields 透传；非法字段 / 超限 400', async () => {
+    let seen: readonly string[] | undefined;
+    const ok = await run(request({ url: '/watchlist/quotes?ids=cn:1&fields=pe,turnover' }), {
+      service: service({ getQuotes: async (_scope, _ids, fields) => { seen = fields; return { ok: true, quotes: [] }; } }),
+      route: '/watchlist/quotes',
+    });
+    expect(ok.res.status).toBe(200);
+    expect(seen).toEqual(['pe', 'turnover']);
+
+    expect((await run(request({ url: '/watchlist/quotes?ids=cn:1&fields=Price' }), {
+      route: '/watchlist/quotes',
+    })).res.status).toBe(400);
+    const many = Array.from({ length: 65 }, (_, index) => `f${index}`).join(',');
+    expect((await run(request({ url: `/watchlist/quotes?ids=cn:1&fields=${many}` }), {
+      route: '/watchlist/quotes',
+    })).res.status).toBe(400);
+  });
+
   it('缺少 ids / 方法不对 → 400 / 405', async () => {
     expect((await run(request({ url: '/watchlist/quotes' }), { route: '/watchlist/quotes' })).res.status).toBe(400);
     expect((await run(request({ method: 'PUT', url: '/watchlist/quotes?ids=a' }), { route: '/watchlist/quotes' })).res.status).toBe(405);

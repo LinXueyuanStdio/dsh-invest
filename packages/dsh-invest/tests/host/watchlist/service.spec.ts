@@ -434,11 +434,11 @@ describe('quote reader', () => {
     expect(await service.getQuotes(global, ids)).toMatchObject({ ok: false, code: 'quote-failed' });
   });
 
-  it('把 scope/ids 交给 reader，过滤未知、重复与坏价格', async () => {
-    const seen: string[][] = [];
-    const { service } = makeService(async (scope, ids) => {
+  it('把 scope/rows 交给 reader，过滤未知、重复与坏价格', async () => {
+    const seen: Array<readonly { id: string }[]> = [];
+    const { service } = makeService(async (scope, rows) => {
       expect(scope).toEqual(global);
-      seen.push([...ids]);
+      seen.push([...rows]);
       return {
         ok: true,
         quotes: [
@@ -447,9 +447,19 @@ describe('quote reader', () => {
       };
     });
     const result = await service.getQuotes(global, ['cn:1' as never, 'cn:2' as never]);
-    expect(seen).toEqual([['cn:1', 'cn:2']]);
+    expect(seen).toEqual([[{ id: 'cn:1' }, { id: 'cn:2' }]]);
     expect(result.ok && result.quotes).toHaveLength(1);
     expect(result.ok && result.quotes[0]?.price).toBe(3);
+  });
+
+  it('fields 透传给 reader', async () => {
+    let seen: readonly string[] | undefined;
+    const { service } = makeService(async (_scope, _rows, fields) => {
+      seen = fields;
+      return { ok: true, quotes: [QUOTE('cn:1', 2)] };
+    });
+    await service.getQuotes(global, ['cn:1' as never], ['pe', 'turnover']);
+    expect(seen).toEqual(['pe', 'turnover']);
   });
 
   it('reader 失败 → quote-failed', async () => {
