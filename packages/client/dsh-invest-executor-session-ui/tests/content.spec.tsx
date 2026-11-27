@@ -91,11 +91,34 @@ it('collapses turn start and end into one divider', () => {
   const rows = buildChatRows(view);
   const turns = rows.filter((row) => row.kind === 'turn');
   expect(turns).toHaveLength(1);
+  // 折叠控件在开始处：合并行不能被结束事件的时间拉到末尾。
+  expect(turns[0]!.time).toBe(1);
   expect(turns[0]!.meta?.join(' ')).toContain('2 根 bar');
   expect(turns[0]!.meta?.join(' ')).toContain('正常完成');
   const html = renderToStaticMarkup(<ChatView view={view} mode="balanced" onMode={() => {}} />);
   expect((html.match(/data-chat-turn(?![\w-])/g) ?? []).length).toBe(1);
   expect(html).not.toContain('第 3 轮结束');
+});
+
+it('renders the turn control above the process rows it folds', () => {
+  const view = {
+    ...sessionView(),
+    approvals: [],
+    activity: [
+      { seq: 1, time: 1, type: 'scheduler/tick', data: { evaluated: 1 } },
+      { seq: 2, time: 2, type: 'cycle/start', data: { turn: 1, cycleId: 'cy_1' } },
+      { seq: 3, time: 3, type: 'scheduler/tick', data: { evaluated: 2 } },
+      { seq: 4, time: 4, type: 'scheduler/tick', data: { evaluated: 3 } },
+      { seq: 5, time: 5, type: 'cycle/end', data: { turn: 1, cycleId: 'cy_1', reason: 'completed' } },
+    ],
+  };
+  const chat = mount(<ChatView view={view} mode="balanced" onMode={() => {}} />);
+  const control = chat.query('[data-chat-turn-control]') as HTMLElement;
+  act(() => { (control as HTMLButtonElement).click(); });
+  const group = chat.query('[data-chat-fold-header]') as HTMLElement;
+  expect(group).not.toBeNull();
+  expect(control.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  chat.unmount();
 });
 
 it('collapses one order lifecycle into one card and keeps the stage trail in detailed', () => {

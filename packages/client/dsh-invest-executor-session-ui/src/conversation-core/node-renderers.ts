@@ -18,6 +18,8 @@ export interface ExecutorNodeRendererProps {
   readonly onToggle?: () => void;
   /** A Turn with no process members has nothing to fold: render a label, not a control. */
   readonly empty?: boolean;
+  /** False for failed/interrupted/running Turns: the label stays, the control disappears. */
+  readonly canCollapse?: boolean;
 }
 
 export type ExecutorNodeRenderer = (props: ExecutorNodeRendererProps) => ReactElement | null;

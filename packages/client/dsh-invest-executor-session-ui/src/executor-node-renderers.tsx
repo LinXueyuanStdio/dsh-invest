@@ -26,19 +26,19 @@ function turnHeader({ node, view, t }: ExecutorNodeRendererProps): ReactElement 
   );
 }
 
-/** Turn footer owns the fold affordance; ChatView only supplies open/onToggle. */
-function turnProcess({ node, view, t, open = false, onToggle, empty = false }: ExecutorNodeRendererProps): ReactElement | null {
+/** 轮次开始处的折叠控件；ChatView 只提供 open/onToggle。 */
+function turnProcess({ node, view, t, mode, open = false, onToggle, empty = false, canCollapse = true }: ExecutorNodeRendererProps): ReactElement | null {
   const data = node.data;
   if (data.kind !== 'turn-process') return null;
   const turn = view.turns?.find((entry) => entry.turn === data.turn);
   const status = turn?.status === 'open' ? t('executor.chat.turnNav.open')
     : turn?.status === 'error' ? t('executor.chat.turnNav.failed') : t('executor.chat.turnNav.closed');
   const time = formatChatClock(turn?.time ?? node.time, t);
-  const title = t(data.status === 'open' ? 'executor.chat.turn.start' : 'executor.chat.turn.end', { turn: data.turn });
+  const title = t('executor.chat.turn.start', { turn: data.turn });
   const duration = turnDuration(node);
-  if (empty) {
+  if (empty || !canCollapse) {
     return (
-      <div className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`node:${node.key}`} data-kind="turn" data-align="center" data-density="balanced" data-chat-turn-key={String(data.turn)}>
+      <div className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`node:${node.key}`} data-kind="turn" data-align="center" data-density={mode} data-chat-turn-key={String(data.turn)}>
         <div className="dsh-invest-executor-session-chat-turn" data-chat-turn>
           <span>{title}</span>
           <span className="dsh-invest-executor-session-chat-turn-status" data-chat-turn-status={turn?.status ?? data.status}>{status}</span>
@@ -49,7 +49,7 @@ function turnProcess({ node, view, t, open = false, onToggle, empty = false }: E
     );
   }
   return (
-    <div className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`node:${node.key}`} data-kind="turn" data-align="center" data-density="balanced" data-chat-turn-key={String(data.turn)}>
+    <div className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`node:${node.key}`} data-kind="turn" data-align="center" data-density={mode} data-chat-turn-key={String(data.turn)}>
       <button
         type="button"
         className="dsh-invest-executor-session-chat-turn dsh-invest-executor-session-chat-turn-control"
