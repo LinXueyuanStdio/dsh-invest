@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from 'vitest';
 import { createExecutorDatasets } from '../../../src/host/trading/executor-datasets.ts';
+import { createDatasetRegistry } from '../../../src/host/invest/datasets/registry.ts';
 import {
   SESSION_EXECUTION_EVENTS_DATASET_ID,
   SESSION_JOURNAL_DATASET_ID,
@@ -142,6 +143,18 @@ describe('session-execution-events', () => {
     expect(provider.current).toBe(1);
     expect(provider.versions?.[1]?.schema).toBeDefined();
     vi.useRealTimers();
+  });
+
+  test('注册表目录里带 current=1 与 v1 schema', () => {
+    const registry = createDatasetRegistry();
+    registry.provideMany(createExecutorDatasets({
+      sessionsFor: async () => api(),
+      watchAppend: () => () => undefined,
+    }));
+    const info = registry.info().find((one) => one.id === SESSION_EXECUTION_EVENTS_DATASET_ID);
+    expect(info).toMatchObject({ current: 1, versions: [1] });
+    expect(info?.schemas).toEqual({ 1: expect.any(Object) });
+    registry.dispose();
   });
 
   test('坏参数与缺失监听在订阅入口拒绝', () => {
