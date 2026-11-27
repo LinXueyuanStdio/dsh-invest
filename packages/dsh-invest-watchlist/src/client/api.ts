@@ -8,7 +8,7 @@
  * @module dsh-invest-watchlist/client/api
  */
 
-import type { WatchlistDocument, WatchlistOp, WatchlistQuote } from 'dsh-invest/client/service';
+import type { WatchlistDocument, WatchlistFieldDecl, WatchlistOp, WatchlistQuote } from 'dsh-invest/client/service';
 
 /** 最小 fetch 面(测试注入)。 */
 export interface FetchResponseLike {
@@ -205,6 +205,16 @@ export interface WatchlistApi {
     readonly document?: WatchlistDocument;
   }): Promise<WriteResult>;
   quotes(scope: WatchlistScopeKind, ids: readonly string[], fields?: readonly string[]): Promise<QuotesResult>;
+  /** 宿主能提供的自选字段目录；失败时抛错(调用方降级为不显示目录列)。 */
+  fields(): Promise<readonly WatchlistFieldDecl[]>;
+}
+
+/** 字段目录行形状。 */
+function isFieldDecl(value: unknown): value is WatchlistFieldDecl {
+  if (typeof value !== 'object' || value === null) return false;
+  const row = value as { id?: unknown; kind?: unknown };
+  return typeof row.id === 'string' && row.id !== ''
+    && (row.kind === 'price' || row.kind === 'percent' || row.kind === 'ratio' || row.kind === 'number');
 }
 
 /** 从响应体里取一句可读错误。 */
@@ -390,6 +400,16 @@ export function createWatchlistApi(options: WatchlistApiOptions): WatchlistApi {
         return { ok: false, code: 'invalid-response', message: '核心返回的预热状态形状不对' };
       }
       return { ok: true, warming: payload.warming as CatalogWarmInfo };
+    },
+
+    async fields() {
+      const response = await send('/dsh-invest/watchlist/fields', {
+        method: 'GET',
+        headers: headersOf({ accept: 'application/json' }),
+      });
+      if (!response.ok) throw new Error(messageOf(response.payload, `读取字段目录失败(HTTP ${response.status})`));
+      const payload = response.payload as { fields?: unknown };
+      return Array.isArray(payload?.fields) ? payload.fields.filter(isFieldDecl) : [];
     },
 
     async read(scope) {

@@ -14,10 +14,12 @@
 import type {
   WatchlistColumnContribution,
   WatchlistDocument,
+  WatchlistFieldDecl,
   WatchlistItem,
   WatchlistQuote,
   WatchlistView,
 } from 'dsh-invest/client/service';
+import { createElement } from 'react';
 import type { Translate } from './i18n.ts';
 import { displayNameOf, quoteStatusKey, quoteStatusOf } from './query.ts';
 
@@ -93,7 +95,9 @@ const HIDDEN_BY_DEFAULT: ReadonlySet<string> = new Set(['chg', 'turnover', 'vr',
  */
 function visibleByDefault(id: string): boolean {
   if (!isBuiltInColumnId(id)) return false;
-  return !HIDDEN_BY_DEFAULT.has(columnKind(id));
+  const kind = columnKind(id);
+  if (kind.startsWith('field.')) return false;
+  return !HIDDEN_BY_DEFAULT.has(kind);
 }
 
 /**
@@ -191,6 +195,69 @@ export function builtInColumns(t: () => Translate): WatchlistColumnContribution[
      */
     cellText('funding', ({ quote }) => (quote?.funding === undefined ? '—' : `${quote.funding.toFixed(2)}%`), 84, 'right', ['funding']),
   ];
+}
+
+/**
+ * 字段目录里还没被任何列覆盖的字段 → 通用列。
+ * 单字段列按 id 后缀去重（`tencent:open`、`eastmoney:pe`）；组合列（`sina:range`）不抑制目录列。
+ */
+export function fieldCatalogColumns(
+  fields: readonly WatchlistFieldDecl[],
+  existing: readonly WatchlistColumnContribution[],
+  t: () => Translate,
+  locale: string,
+): WatchlistColumnContribution[] {
+  const covered = new Set<string>();
+  for (const column of existing) {
+    if (isBuiltInColumnId(column.id)) covered.add(columnKind(column.id));
+    else {
+      const suffix = column.id.slice(column.id.lastIndexOf(':') + 1);
+      if (suffix !== column.id) covered.add(suffix);
+    }
+  }
+  return fields.filter((field) => !covered.has(field.id)).map((field) => ({
+    id: `${BUILT_IN_PREFIX}field.${field.id}`,
+    title: () => t()(`field.${field.id}`),
+    width: 96,
+    align: 'right',
+    data: [field.id],
+    cell: ({ quote }) => {
+      const value = fieldValueOf(quote, field.id);
+      if (value === undefined) return '—';
+      const text = formatFieldValue(value, field, locale);
+      const at = quote?.fieldAsOf?.[field.id];
+      return at === undefined
+        ? text
+        : createElement('span', { title: new Date(at).toLocaleTimeString(locale === 'en' ? 'en' : 'zh-CN') }, text);
+    },
+  }));
+}
+
+function fieldValueOf(quote: WatchlistQuote | undefined, field: string): number | undefined {
+  if (quote === undefined) return undefined;
+  const cell = quote.cells?.[field];
+  if (typeof cell === 'number' && Number.isFinite(cell)) return cell;
+  switch (field) {
+    case 'open': return quote.open;
+    case 'high': return quote.high;
+    case 'low': return quote.low;
+    case 'volume': return quote.volume;
+    case 'amount': return quote.amount;
+    case 'turnover': return quote.turnover;
+    case 'vr': return quote.vr;
+    case 'funding': return quote.funding;
+    default: return undefined;
+  }
+}
+
+function formatFieldValue(value: number, field: WatchlistFieldDecl, locale: string): string {
+  const digits = field.precision ?? 2;
+  if (field.kind === 'percent') return `${value.toFixed(digits)}%`;
+  if (field.kind === 'price' || field.kind === 'ratio') return value.toFixed(digits);
+  return new Intl.NumberFormat(locale === 'en' ? 'en' : 'zh', {
+    notation: 'compact',
+    maximumFractionDigits: 2,
+  }).format(value);
 }
 
 /** 一列解析后的呈现状态。 */

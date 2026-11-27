@@ -257,3 +257,21 @@ describe('测试替身自身的约束', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('字段目录', () => {
+  it('解析 fields，丢掉坏行', async () => {
+    const fetch = fakeFetch(() => response(200, {
+      fields: [{ id: 'open', kind: 'price' }, { id: 'bad' }, { id: 'pe', kind: 'ratio', precision: 2 }],
+    }));
+    await expect(createWatchlistApi({ fetcher: fetch.fetcher }).fields()).resolves.toEqual([
+      { id: 'open', kind: 'price' },
+      { id: 'pe', kind: 'ratio', precision: 2 },
+    ]);
+    expect(fetch.calls[0]?.url).toBe('/dsh-invest/watchlist/fields');
+  });
+
+  it('非 2xx 抛错', async () => {
+    const fetch = fakeFetch(() => response(503, { message: '无目录' }));
+    await expect(createWatchlistApi({ fetcher: fetch.fetcher }).fields()).rejects.toThrow('无目录');
+  });
+});

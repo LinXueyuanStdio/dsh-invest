@@ -8,6 +8,7 @@ import {
   builtInColumns,
   clampWidth,
   columnTitle,
+  fieldCatalogColumns,
   isSortableKind,
   moveColumn,
   resolveColumns,
@@ -237,5 +238,37 @@ describe('注入列默认隐藏', () => {
     const price = builtInColumns(() => t).find((column) => column.id === 'dsh-invest-watchlist:price')!;
     expect(resolveColumns([price], undefined)[0]?.visible).toBe(true);
     expect(resolveColumns([injected('tencent:open')], undefined)[0]?.visible).toBe(false);
+  });
+});
+
+describe('字段目录列', () => {
+  it('单字段列按 id 后缀去重；组合列不抑制', () => {
+    const existing = [injected('tencent:open'), injected('sina:range')];
+    const columns = fieldCatalogColumns([
+      { id: 'open', kind: 'price' },
+      { id: 'high', kind: 'price' },
+      { id: 'pe', kind: 'ratio' },
+    ], existing, () => t, 'zh');
+    expect(columns.map((column) => column.id)).toEqual([
+      'dsh-invest-watchlist:field.high',
+      'dsh-invest-watchlist:field.pe',
+    ]);
+    expect((columns[0]!.title as () => string)()).toBe('最高价');
+    expect(columns[0]!.data).toEqual(['high']);
+  });
+
+  it('目录列默认隐藏', () => {
+    const columns = fieldCatalogColumns([{ id: 'high', kind: 'price' }], [], () => t, 'zh');
+    const resolved = resolveColumns(columns, undefined);
+    expect(resolved[0]?.visible).toBe(false);
+  });
+
+  it('cell 格式化，有字段时间戳时挂 title', () => {
+    const [column] = fieldCatalogColumns([{ id: 'pe', kind: 'ratio' }], [], () => t, 'zh');
+    expect(column!.cell({
+      item: {} as never,
+      quote: { cells: { pe: 22.123 }, fieldAsOf: { pe: 1_700_000_000_000 } } as never,
+      t,
+    })).toMatchObject({ props: { title: expect.any(String) } });
   });
 });

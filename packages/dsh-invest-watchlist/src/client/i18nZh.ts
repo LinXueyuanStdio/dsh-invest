@@ -372,6 +372,18 @@ export const DICT_ZH = {
   'group.manageSubtitle': '{n} 个分组 · {m} 只标的',
   'group.groupShareTitle': '分享分组',
 
+  'field.open': '开盘价',
+  'field.high': '最高价',
+  'field.low': '最低价',
+  'field.volume': '成交量',
+  'field.amount': '成交额',
+  'field.turnover': '换手率',
+  'field.vr': '量比',
+  'field.pe': '市盈率',
+  'field.pb': '市净率',
+  'field.market-cap': '总市值',
+  'field.funding': '资金费率',
+
 } as const;
 
 /** 字典 key 的联合(英文那份用 `satisfies` 对齐)。 */

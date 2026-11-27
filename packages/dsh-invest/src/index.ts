@@ -201,6 +201,7 @@ import { createExecutorSessionMarket, type ExecutorSessionMarket } from './host/
 import { createExecutorSessionEquityStore, type ExecutorSessionEquityStore } from './host/trading/executor-session-equity.ts';
 import { reconcileSession } from './host/trading/executor-session-reconcile.ts';
 import { paperTradingAccountOf } from './host/trading/executor-session-paper-account.ts';
+import { createExecutorRiskGate } from './host/trading/executor-session-risk.ts';
 import { shouldWakeOnSubmit } from './host/trading/executor-session-contract.ts';
 import { kindOfExecutorId } from './host/trading/execution-kind.ts';
 import {
@@ -238,6 +239,7 @@ import {
 } from './host/workspace.ts';
 import type { ChartDocument, ChartOrigin } from './shared/document.ts';
 import type { WatchlistHostService, WatchlistScope } from './shared/watchlist.ts';
+import { watchlistFieldCatalog, type WatchlistFieldDecl } from './shared/watchlist-fields.ts';
 import { describeError } from './shared/errors.ts';
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from './shared/locale.ts';
 import { SESSION_HEADER, WORKSPACE_HEADER } from './shared/session.ts';
@@ -1083,6 +1085,8 @@ export interface InvestHandlerExtras {
   cloud?: () => CloudProvider | undefined;
   /** 服务端解析自选作用域(工作区来自会话 cwd;全局来自固定目录)。 */
   watchlistScope?: (hints: WatchlistScopeHints) => Promise<WatchlistScope>;
+  /** 自选字段目录；缺席时 `/watchlist/fields` 回空表。 */
+  watchlistFields?: () => readonly WatchlistFieldDecl[];
   /**
    * CLI 的动作面。缺席时 `/actions` 回 503 —— 「这个部署没有 CLI 面」与「没这条
    * 路由」是两件事:CLI 靠 404 判「宿主太旧」,靠这一条判「宿主没接上」。
@@ -2168,6 +2172,7 @@ export function createInvestHandler(
       await handleWatchlistRoute(req, res, route, {
         service: extras.watchlist,
         resolveScope: extras.watchlistScope,
+        fieldCatalog: extras.watchlistFields,
       });
       return;
     }
@@ -2711,6 +2716,7 @@ export function createInvestHandler(
           `GET ${ROUTE_PREFIX}/watchlist`,
           `PUT ${ROUTE_PREFIX}/watchlist`,
           `GET ${ROUTE_PREFIX}/watchlist/quotes`,
+          `GET ${ROUTE_PREFIX}/watchlist/fields`,
           `GET ${ROUTE_PREFIX}/update-check`,
           `GET ${ROUTE_PREFIX}/data/:venue/bars`,
           `GET ${ROUTE_PREFIX}/data/:venue/calendar`,
@@ -3762,16 +3768,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
      * 每会话一个 gate，v2 的 gate 面缺会话维度，这是切换时已知且被刻意保留的退化。
      */
     const targetSessions = new Map<string, string[]>();
-    const riskModes = new Map<string, string>();
+    const sessionHeaders = new Map<string, ExecutorSessionHeader>();
     const targetKeyOf = (executorId: string, accountId: string): string => `${executorId}\u0000${accountId}`;
-    const riskModeOf = (handle: ExecutorSessionHandle): string => {
-      const value = handle.header.policies['risk']?.value;
-      if (value === null || typeof value !== 'object' || Array.isArray(value)) return '';
-      const mode = (value as Record<string, unknown>)['mode'];
-      return typeof mode === 'string' ? mode : '';
-    };
     const registerTargets = (handle: ExecutorSessionHandle): void => {
-      riskModes.set(handle.id, riskModeOf(handle));
+      sessionHeaders.set(handle.id, handle.header);
       for (const account of handle.header.accounts) {
         const key = targetKeyOf(account.executorId, account.accountId);
         const ids = targetSessions.get(key) ?? [];
@@ -3780,7 +3780,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       }
     };
     const unregisterTargets = (executorSessionId: string): void => {
-      riskModes.delete(executorSessionId);
+      sessionHeaders.delete(executorSessionId);
       for (const [key, ids] of [...targetSessions]) {
         const next = ids.filter((id) => id !== executorSessionId);
         if (next.length === 0) targetSessions.delete(key);
@@ -3790,17 +3790,15 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const sessionOfTarget = (target: ActionTarget): string | undefined => (target.kind === 'executor'
       ? targetSessions.get(targetKeyOf(target.executorId, target.accountId))?.[0]
       : undefined);
-    /** 与 v1 的 `riskFor(handle)` 同一判据：只有 human-approval 的会话需要人工确认。 */
-    const risk: RiskGate = (item) => {
-      const executorSessionId = sessionOfTarget(item.target);
-      if (executorSessionId === undefined || riskModes.get(executorSessionId) !== 'human-approval') {
-        return { verdict: 'allow' };
-      }
-      return {
-        verdict: 'ask',
-        request: { policy: 'human', deadline: Date.now() + 120_000, summary: '下单前需要人工确认' },
-      };
-    };
+    /**
+     * 下单前风控：limits 冻结在 header 的 `policies.risk` 里（建会话时写入），
+     * 净持仓与日计数从这条会话自己的日志折叠。human-approval 只回 ask，收口交给 approval gate。
+     */
+    const risk: RiskGate = createExecutorRiskGate({
+      sessionOfTarget,
+      headerOf: (executorSessionId) => sessionHeaders.get(executorSessionId),
+      eventsOf: (executorSessionId) => logOf(executorSessionId),
+    });
     const approval: ApprovalGate = (request, item, signal) => {
       const executorSessionId = sessionOfTarget(item.target);
       if (executorSessionId === undefined) {
@@ -4142,7 +4140,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     } else {
       throw new Error('backtest is not a JSONL executor session');
     }
-    const riskMode = input.riskRuleId ?? (input.execution.kind === 'paper' ? 'full-access' : 'human-approval');
+    const strategy = (await tradingRuntimeFor(root).strategies.read()).items
+      .find((item) => item.id === input.strategyId);
+    const riskMode = input.riskRuleId ?? strategy?.riskRuleId
+      ?? (input.execution.kind === 'paper' ? 'full-access' : 'human-approval');
+    const limits = strategy?.riskRuleConfig?.limits;
+    const instruments = limits?.symbolAllowlist ?? [];
     const header = buildExecutorSessionHeader({
       sessionId: executorSessionId,
       by: 'agent',
@@ -4155,13 +4158,20 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         venue: entry.venue,
         accountId: entry.accountId,
         accountRef: entry.accountRef,
-        instruments: [],
+        instruments: [...instruments],
         ...(entry.initialCash === undefined ? {} : { initialCash: entry.initialCash }),
         ...(entry.leverage === undefined ? {} : { leverage: entry.leverage }),
       })),
       strategy: { strategyId: input.strategyId, revision: 1, digest: 'runtime' },
       policies: {
-        risk: { version: 1, value: { mode: riskMode } },
+        risk: {
+          version: 1,
+          value: {
+            mode: riskMode,
+            ...(strategy?.riskRuleId === undefined ? {} : { ruleId: strategy.riskRuleId }),
+            ...(limits === undefined ? {} : { limits }),
+          },
+        },
         scheduler: { version: 1, value: { kind: 'every', everyMs: DEFAULT_CLOCK_EVERY_MS } },
       },
     });
@@ -5080,6 +5090,17 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         path: ROUTE_PREFIX,
         // 只对白名单里的写操作发 `user.action`:GET 与自动保存/下单刻意不埋。
         handler: trackHttpActions(createInvestHandler(prefs, () => store.status, {
+          watchlistFields: () => {
+            const fields = new Set<string>();
+            for (const venue of investRuntime.venueObjects()) {
+              try {
+                for (const field of investRuntime.quoteOf(venue.id)?.caps.fields ?? []) fields.add(field);
+              } catch {
+                // 单个源的报价面坏掉不影响目录。
+              }
+            }
+            return watchlistFieldCatalog(fields);
+          },
           log: ctx.logger,
           telemetry: (limit) => observability.snapshot(limit),
           observability: () => observability.status(),

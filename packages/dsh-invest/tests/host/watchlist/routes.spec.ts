@@ -117,6 +117,25 @@ describe('访问门与分派', () => {
     expect(res.body).toBeUndefined();
   });
 
+  it('GET /watchlist/fields 回目录；没有目录时回空表', async () => {
+    const fields = [{ id: 'open', kind: 'price' as const }];
+    const res = response();
+    await handleWatchlistRoute(request({ url: '/watchlist/fields' }), res, '/watchlist/fields', {
+      service: service(),
+      resolveScope: scopeOf,
+      fieldCatalog: () => fields,
+    });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ fields });
+
+    const empty = response();
+    await handleWatchlistRoute(request({ url: '/watchlist/fields' }), empty, '/watchlist/fields', {
+      service: service(),
+      resolveScope: scopeOf,
+    });
+    expect(empty.body).toEqual({ fields: [] });
+  });
+
   it('非本机 → 403', async () => {
     const { res } = await run(request({ socket: { remoteAddress: '10.0.0.2' } }));
     expect(res.status).toBe(403);
