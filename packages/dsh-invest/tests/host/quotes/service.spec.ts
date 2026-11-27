@@ -95,4 +95,53 @@ describe('QuoteService', () => {
     });
     await expect(service.read(['a:1'])).resolves.toMatchObject({ ok: false, code: 'quote-failed' });
   });
+
+  test('readRows 只问 supported 字段，映射 cells 与派生槽', async () => {
+    const quote = vi.fn(async (
+      _ids: readonly string[],
+      _port: EgressPort,
+      _options?: { readonly fields?: readonly string[]; readonly markets?: Readonly<Record<string, string>> },
+    ) => ({
+      rows: [{
+        instrumentId: 'a:1', price: 10, prevClose: 9, timestamp: 2,
+        cells: { turnover: 1.5, pe: 9, bogus: Number.NaN },
+      }],
+      asOf: 2,
+    }));
+    const service = createQuoteService({
+      facetOf: () => ({ caps: { fields: ['turnover', 'pe'] }, quote }),
+      aggregator: { read: async () => ({ rows: [], asOf: 1 }) },
+      portFor: async () => port,
+      now: () => 5,
+    });
+    const result = await service.readRows([{ id: 'a:1', market: 'stock' }], {
+      fields: ['price', 'turnover', 'pe', 'vr'],
+    });
+    expect(quote.mock.calls[0]?.[2]).toEqual({
+      fields: ['chg', 'pct', 'pe', 'prev-close', 'price', 'turnover'],
+      markets: { 'a:1': 'stock' },
+    });
+    if (!result.ok) throw new Error('expected ok');
+    expect(result.quotes[0]).toMatchObject({ price: 10, cells: { turnover: 1.5, pe: 9 }, turnover: 1.5 });
+    expect(result.quotes[0]?.cells).not.toHaveProperty('bogus');
+    expect(result.quotes[0]?.vr).toBeUndefined();
+  });
+
+  test('缓存键含 fields：同字段复用，换字段重读', async () => {
+    const quote = vi.fn(async (
+      _ids: readonly string[],
+      _port: EgressPort,
+      _options?: { readonly fields?: readonly string[] },
+    ) => ({ rows: [{ instrumentId: 'a:1', price: 10, timestamp: 2 }], asOf: 2 }));
+    const service = createQuoteService({
+      facetOf: () => ({ caps: {}, quote }),
+      aggregator: { read: async () => ({ rows: [], asOf: 1 }) },
+      portFor: async () => port,
+    });
+    await service.readRows([{ id: 'a:1' }], { fields: ['price'] });
+    await service.readRows([{ id: 'a:1' }], { fields: ['price'] });
+    expect(quote).toHaveBeenCalledTimes(1);
+    await service.readRows([{ id: 'a:1' }], { fields: ['price', 'amount'] });
+    expect(quote).toHaveBeenCalledTimes(2);
+  });
 });

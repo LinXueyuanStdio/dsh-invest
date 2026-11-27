@@ -76,6 +76,8 @@ export const WATCHLIST_LIMITS = {
   bytes: 8 * 1024 * 1024,
   /** 行情一次请求的 instrument 数上限(可见窗口远小于它)。 */
   quoteBatch: 500,
+  /** 一次订阅的列字段上限。 */
+  quoteFields: 64,
 } as const;
 
 /** 分组颜色。用语义 token,不存 hex —— hex 在宿主换主题后就不对了。 */
@@ -288,6 +290,8 @@ export interface WatchlistQuote {
    * 与费率为零是两件事(前者是「没有这个市场」,后者是「此刻多空平衡」)。
    */
   readonly funding?: number;
+  /** 非基础字段的稀疏映射；缺席 = 不知道，不补 0。 */
+  readonly cells?: Readonly<Record<string, number | string>>;
   /** 分时序列(1 分钟收盘价),只取可见窗口。 */
   readonly spark?: readonly number[];
   /** 行情来源 id(`<plugin>:<local>`)。 */

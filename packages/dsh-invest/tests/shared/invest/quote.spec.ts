@@ -8,9 +8,9 @@ import {
 
 describe('quote field contract', () => {
   test('行契约四字段 + 可选两字段 = 基础六字段', () => {
-    expect(ROW_CONTRACT_FIELDS).toEqual(['price', 'prevClose', 'pct', 'chg']);
+    expect(ROW_CONTRACT_FIELDS).toEqual(['price', 'prev-close', 'pct', 'chg']);
     expect(OPTIONAL_QUOTE_FIELDS).toEqual(['amount', 'volume']);
-    expect(BASE_QUOTE_FIELDS).toEqual(['price', 'prevClose', 'pct', 'chg', 'amount', 'volume']);
+    expect(BASE_QUOTE_FIELDS).toEqual(['price', 'prev-close', 'pct', 'chg', 'amount', 'volume']);
   });
 
   test('字段 id 只认小写 kebab 与可选 plugin 段', () => {

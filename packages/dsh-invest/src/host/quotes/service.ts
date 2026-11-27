@@ -7,10 +7,16 @@
  */
 
 import type { EgressPort, QuoteFacet } from '../../shared/invest/manifest.ts';
-import type { QuoteBatch, QuoteRow } from '../../shared/invest/quote.ts';
+import {
+  BASE_QUOTE_FIELDS,
+  ROW_CONTRACT_FIELDS,
+  isQuoteFieldId,
+  type QuoteBatch,
+  type QuoteReadRow,
+  type QuoteRow,
+} from '../../shared/invest/quote.ts';
 import type { WatchlistQuote, WatchlistQuoteResult } from '../../shared/watchlist.ts';
 import type { TickerAggregator, TickerTarget } from './ticker-aggregator.ts';
-import { targetOf } from './ticker-aggregator.ts';
 
 /** 构造参数。 */
 export interface QuoteServiceOptions {
@@ -27,19 +33,30 @@ export interface QuoteServiceOptions {
 }
 
 /** 一次读取的选项。 */
-export interface QuoteReadOptions {
+export interface QuoteServiceReadOptions {
   readonly workspace?: string;
   readonly refreshSec?: number;
+  /** 只返回这些字段；行契约四字段总会并进来。 */
+  readonly fields?: readonly string[];
 }
 
 /** 报价面。 */
 export interface QuoteService {
-  read(ids: readonly string[], options?: QuoteReadOptions): Promise<WatchlistQuoteResult>;
+  read(ids: readonly string[], options?: QuoteServiceReadOptions): Promise<WatchlistQuoteResult>;
+  readRows(rows: readonly QuoteReadRow[], options?: QuoteServiceReadOptions): Promise<WatchlistQuoteResult>;
 }
 
 interface Cached {
   readonly rows: readonly QuoteRow[];
   readonly at: number;
+}
+
+interface RowGroup {
+  readonly venue: string;
+  readonly market?: string;
+  readonly ids: string[];
+  /** 只收**显式**的 market 提示；缺省让 provider 自己解析。 */
+  markets?: Record<string, string>;
 }
 
 /**
@@ -61,11 +78,56 @@ function venueOf(id: string): string | undefined {
   return at <= 0 ? undefined : id.slice(0, at);
 }
 
+function tickerOf(id: string): string {
+  return id.slice(id.indexOf(':') + 1);
+}
+
+/** 请求字段：行契约 ∪ 请求（缺省基础六字段），去重排序。 */
+function requestedFields(fields: readonly string[] | undefined): string[] {
+  return [...new Set([...ROW_CONTRACT_FIELDS, ...(fields ?? BASE_QUOTE_FIELDS)])]
+    .filter(isQuoteFieldId)
+    .sort();
+}
+
+/** 一个切面真正支持请求里的哪些字段。 */
+function supportedFields(requested: readonly string[], declared: readonly string[] | undefined): string[] {
+  const allowed = new Set<string>([...BASE_QUOTE_FIELDS, ...(declared ?? [])]);
+  return requested.filter((field) => allowed.has(field));
+}
+
+/** 只保留声明过的非基础字段；坏值丢弃，不补 0。 */
+function sanitizeCells(
+  cells: Readonly<Record<string, number | string>> | undefined,
+  supported: readonly string[],
+): Readonly<Record<string, number | string>> | undefined {
+  if (cells === undefined) return undefined;
+  const allowed = new Set(supported.filter((field) => !(BASE_QUOTE_FIELDS as readonly string[]).includes(field)));
+  const out: Record<string, number | string> = {};
+  for (const [key, value] of Object.entries(cells)) {
+    if (!allowed.has(key)) continue;
+    if (typeof value === 'string') out[key] = value;
+    else if (typeof value === 'number' && Number.isFinite(value)) out[key] = value;
+  }
+  return Object.keys(out).length === 0 ? undefined : out;
+}
+
+/** 取一个有限的数字字段。 */
+function numberCell(
+  cells: Readonly<Record<string, number | string>> | undefined,
+  key: string,
+): number | undefined {
+  const value = cells?.[key];
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
 function quoteOf(row: QuoteRow, now: number): WatchlistQuote {
   const prevClose = row.prevClose
     ?? (row.pct !== undefined && row.pct !== -100 ? row.price / (1 + row.pct / 100) : row.price);
   const pct = row.pct ?? (prevClose === 0 ? 0 : ((row.price - prevClose) / prevClose) * 100);
   const chg = row.chg ?? row.price - prevClose;
+  const turnover = numberCell(row.cells, 'turnover');
+  const vr = numberCell(row.cells, 'vr');
+  const funding = numberCell(row.cells, 'funding');
   return {
     instrumentId: row.instrumentId as WatchlistQuote['instrumentId'],
     price: row.price,
@@ -74,11 +136,52 @@ function quoteOf(row: QuoteRow, now: number): WatchlistQuote {
     chg,
     ...(row.amount === undefined ? {} : { amount: row.amount }),
     ...(row.volume === undefined ? {} : { volume: row.volume }),
+    ...(row.cells === undefined ? {} : { cells: row.cells }),
+    ...(turnover === undefined ? {} : { turnover }),
+    ...(vr === undefined ? {} : { vr }),
+    ...(funding === undefined ? {} : { funding }),
     providerId: venueOf(row.instrumentId) ?? '',
     asOf: row.timestamp,
     fetchedAt: now,
     stale: false,
   } as WatchlistQuote;
+}
+
+/** 按 id 去重（第一条胜出），与 wire 的身份规则一致。 */
+function uniqueRows(rows: readonly QuoteReadRow[]): QuoteReadRow[] {
+  const seen = new Set<string>();
+  const out: QuoteReadRow[] = [];
+  for (const row of rows) {
+    if (row.id === '' || seen.has(row.id)) continue;
+    seen.add(row.id);
+    out.push(row);
+  }
+  return out;
+}
+
+function groupRows(
+  rows: readonly QuoteReadRow[],
+  marketOf?: (venue: string, ticker: string) => string | undefined,
+): RowGroup[] {
+  const groups = new Map<string, RowGroup>();
+  for (const row of rows) {
+    const venue = venueOf(row.id);
+    if (venue === undefined) continue;
+    const derived = marketOf?.(venue, tickerOf(row.id));
+    const market = row.market ?? derived;
+    const key = `${venue}\u0000${market ?? ''}`;
+    let group = groups.get(key);
+    if (group === undefined) {
+      group = { venue, ...(market === undefined ? {} : { market }), ids: [] };
+      groups.set(key, group);
+    }
+    group.ids.push(row.id);
+    if (row.market !== undefined) {
+      group.markets ??= {};
+      group.markets[row.id] = row.market;
+    }
+  }
+  return [...groups.values()];
 }
 
 /**
@@ -91,86 +194,88 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
   const cache = new Map<string, Cached>();
   const cacheTtlMs = options.cacheTtlMs ?? 5_000;
 
+  const readRows = async (
+    input: readonly QuoteReadRow[],
+    readOptions: QuoteServiceReadOptions = {},
+  ): Promise<WatchlistQuoteResult> => {
+    if (input.length === 0) return { ok: true, quotes: [] };
+    const workspace = readOptions.workspace;
+    const ttl = Math.max(cacheTtlMs, (readOptions.refreshSec ?? 5) * 1_000);
+    const requested = requestedFields(readOptions.fields);
+    const rows: QuoteRow[] = [];
+    const pending = new Set(uniqueRows(input).map((row) => row.id));
+    /** 本轮 facet 已证明上游不可用的 id:后面不再逐只票读 bar。 */
+    const noFallback = new Set<string>();
+
+    for (const group of groupRows(uniqueRows(input), options.marketOf)) {
+      const { venue, market, ids: venueIds } = group;
+      const facet = options.facetOf(venue);
+      if (facet === undefined) continue;
+      const supported = supportedFields(requested, facet.caps.fields);
+      const cacheKey = [workspace ?? '', venue, market ?? '', supported.join(',')].join('\u0000');
+      const cached = cache.get(cacheKey);
+      if (cached !== undefined && now() - cached.at <= ttl) {
+        apply(cached.rows, venueIds, rows, pending);
+        continue;
+      }
+      try {
+        const port = await options.portFor(workspace);
+        const batch = await facet.quote(venueIds, port, {
+          fields: supported,
+          ...(group.markets === undefined ? {} : { markets: group.markets }),
+        });
+        const clean = batch.rows.map((row) => {
+          const cells = sanitizeCells(row.cells, supported);
+          return cells === undefined ? row : { ...row, cells };
+        });
+        cache.set(cacheKey, { rows: clean, at: now() });
+        apply(clean, venueIds, rows, pending);
+        for (const id of batch.missing ?? []) pending.add(id);
+      } catch (error) {
+        /*
+         * 上游不可用时**不再逐只票兜底**:兜底是 N 次 bar 读(日线 + 分钟线),
+         * 而 facet 刚挂在同一批上游上,回退链只会把 1 个请求放大成 2N 个。
+         * `missing`(结构上没覆盖)仍然兜底 —— 那是「这个源本来就没有」,
+         * 与「这个源现在连不上」不是一回事。
+         */
+        if (isTransientFailure(error)) {
+          for (const id of venueIds) noFallback.add(id);
+        }
+      }
+    }
+
+    if (pending.size > 0) {
+      try {
+        const fallback = await options.aggregator.read([...pending], {
+          ...(workspace === undefined ? {} : { workspace }),
+          ...(noFallback.size === 0 ? {} : { barsFallback: (id: string) => !noFallback.has(id) }),
+        });
+        for (const row of fallback.rows) {
+          if (!pending.has(row.instrumentId)) continue;
+          rows.push(row);
+          pending.delete(row.instrumentId);
+        }
+      } catch {
+        // 聚合失败：剩下的 id 留空。
+      }
+    }
+
+    if (rows.length === 0) {
+      return { ok: false, code: 'quote-failed', message: '所有报价源都没有返回这批标的' };
+    }
+    const at = now();
+    return { ok: true, quotes: rows.map((row) => quoteOf(row, at)) };
+  };
+
   return {
-    async read(ids, readOptions = {}) {
-      if (ids.length === 0) return { ok: true, quotes: [] };
-      const workspace = readOptions.workspace;
-      const ttl = Math.max(cacheTtlMs, (readOptions.refreshSec ?? 5) * 1_000);
-      const rows: QuoteRow[] = [];
-      const pending = new Set(ids);
-      /** 本轮 facet 已证明上游不可用的 id:后面不再逐只票读 bar。 */
-      const noFallback = new Set<string>();
-
-      for (const group of groupBy(ids, options.marketOf)) {
-        const { venue, market, ids: venueIds } = group;
-        const facet = options.facetOf(venue);
-        if (facet !== undefined) {
-          const cacheKey = `${workspace ?? ''}\u0000${venue}\u0000${market ?? ''}`;
-          const cached = cache.get(cacheKey);
-          if (cached !== undefined && now() - cached.at <= ttl) {
-            apply(cached.rows, venueIds, rows, pending);
-          } else {
-            try {
-              const port = await options.portFor(workspace);
-              const batch = await facet.quote(venueIds, port);
-              cache.set(cacheKey, { rows: batch.rows, at: now() });
-              apply(batch.rows, venueIds, rows, pending);
-              for (const id of batch.missing ?? []) pending.add(id);
-            } catch (error) {
-              /*
-               * 上游不可用时**不再逐只票兜底**:兜底是 N 次 bar 读(日线 + 分钟线),
-               * 而 facet 刚挂在同一批上游上,回退链只会把 1 个请求放大成 2N 个。
-               * `missing`(结构上没覆盖)仍然兜底 —— 那是「这个源本来就没有」,
-               * 与「这个源现在连不上」不是一回事。
-               */
-              if (isTransientFailure(error)) {
-                for (const id of venueIds) noFallback.add(id);
-              }
-            }
-          }
-        }
-      }
-
-      if (pending.size > 0) {
-        try {
-          const fallback = await options.aggregator.read([...pending], {
-            ...(workspace === undefined ? {} : { workspace }),
-            ...(noFallback.size === 0 ? {} : { barsFallback: (id: string) => !noFallback.has(id) }),
-          });
-          for (const row of fallback.rows) {
-            if (!pending.has(row.instrumentId)) continue;
-            rows.push(row);
-            pending.delete(row.instrumentId);
-          }
-        } catch {
-          // 聚合失败：剩下的 id 留空。
-        }
-      }
-
-      if (rows.length === 0) {
-        return { ok: false, code: 'quote-failed', message: '所有报价源都没有返回这批标的' };
-      }
-      return { ok: true, quotes: rows.map((row) => quoteOf(row, now())) };
+    readRows,
+    read(ids, readOptions = {}) {
+      return readRows(ids.map((id) => ({ id })), {
+        ...readOptions,
+        fields: [...BASE_QUOTE_FIELDS],
+      });
     },
   };
-}
-
-function groupBy(
-  ids: readonly string[],
-  marketOf?: (venue: string, ticker: string) => string | undefined,
-): Array<{ venue: string; market?: string; ids: string[] }> {
-  const groups = new Map<string, { venue: string; market?: string; ids: string[] }>();
-  for (const id of ids) {
-    const venue = venueOf(id);
-    if (venue === undefined) continue;
-    const ticker = id.slice(id.indexOf(':') + 1);
-    const market = marketOf?.(venue, ticker);
-    const key = `${venue}\u0000${market ?? ''}`;
-    const group = groups.get(key);
-    if (group === undefined) groups.set(key, { venue, ...(market === undefined ? {} : { market }), ids: [id] });
-    else group.ids.push(id);
-  }
-  return [...groups.values()];
 }
 
 function apply(rows: readonly QuoteRow[], wanted: readonly string[], out: QuoteRow[], pending: Set<string>): void {
