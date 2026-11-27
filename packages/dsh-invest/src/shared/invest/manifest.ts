@@ -240,6 +240,12 @@ export interface SnapshotTicker {
   readonly changePct?: number;
   /** 24 小时计价成交额。 */
   readonly quoteVolume?: number;
+  readonly open?: number;
+  readonly high?: number;
+  readonly low?: number;
+  readonly prevClose?: number;
+  /** 24 小时基础货币成交量。 */
+  readonly volume?: number;
 }
 
 /** 一次快照读取。 */

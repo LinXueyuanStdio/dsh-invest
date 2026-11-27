@@ -23,6 +23,7 @@ import type {
   MarketKey,
   Resolution,
   QuoteFacet,
+  QuoteRow,
   SnapshotFacet,
   SnapshotTicker,
   StreamFacet,
@@ -273,10 +274,42 @@ async function snapshotOfVenue(venue: Venue, port: EgressPort): Promise<readonly
 }
 
 /** 把 venue 级快照显式适配成批量报价面（不做隐式 fallback）。 */
+/**
+ * 一行 24h 快照 → QuoteRow；只映射请求到的附加字段。
+ * @param id - instrumentId。
+ * @param ticker - 快照行。
+ * @param requested - 请求字段集合。
+ * @param asOf - 快照时刻。
+ * @returns 行情行。
+ */
+export function snapshotRowOf(
+  id: string,
+  ticker: SnapshotTicker,
+  requested: ReadonlySet<string>,
+  asOf: number,
+): QuoteRow {
+  const cells: Record<string, number> = {};
+  for (const key of ['open', 'high', 'low'] as const) {
+    const value = ticker[key];
+    if (value !== undefined && requested.has(key)) cells[key] = value;
+  }
+  return {
+    instrumentId: id,
+    price: ticker.price,
+    ...(ticker.prevClose === undefined || !requested.has('prev-close') ? {} : { prevClose: ticker.prevClose }),
+    ...(ticker.changePct === undefined ? {} : { pct: ticker.changePct }),
+    ...(ticker.quoteVolume === undefined ? {} : { amount: ticker.quoteVolume }),
+    ...(ticker.volume === undefined || !requested.has('volume') ? {} : { volume: ticker.volume }),
+    ...(Object.keys(cells).length === 0 ? {} : { cells }),
+    timestamp: asOf,
+  };
+}
+
 function quoteOf(snapshot: SnapshotFacet): QuoteFacet {
   return {
-    caps: { markets: snapshot.caps.markets ?? READABLE_MARKETS },
-    async quote(ids, port) {
+    caps: { markets: snapshot.caps.markets ?? READABLE_MARKETS, fields: ['open', 'high', 'low'] },
+    async quote(ids, port, options) {
+      const requested = new Set(options?.fields ?? []);
       const page = await snapshot.read(port);
       const byTicker = new Map(page.tickers.map((ticker) => [ticker.ticker, ticker]));
       const rows = [];
@@ -289,13 +322,7 @@ function quoteOf(snapshot: SnapshotFacet): QuoteFacet {
           missing.push(id);
           continue;
         }
-        rows.push({
-          instrumentId: id,
-          price: quote.price,
-          ...(quote.changePct === undefined ? {} : { pct: quote.changePct }),
-          ...(quote.quoteVolume === undefined ? {} : { amount: quote.quoteVolume }),
-          timestamp: page.asOf,
-        });
+        rows.push(snapshotRowOf(id, quote, requested, page.asOf));
       }
       return { rows, asOf: page.asOf, ...(missing.length === 0 ? {} : { missing }) };
     },

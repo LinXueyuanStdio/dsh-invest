@@ -66,12 +66,28 @@ export function binanceTickers(payload: unknown): VenueTicker[] {
     const price = Number(item['lastPrice']);
     if (ticker === '' || !Number.isFinite(price)) return [];
     const pct = Number(item['priceChangePercent']);
-    const volume = Number(item['quoteVolume']);
+    const quoteVolume = Number(item['quoteVolume']);
+    const finite = (key: string): number | undefined => {
+      const raw = item[key];
+      if (raw === undefined || raw === '') return undefined;
+      const value = Number(raw);
+      return Number.isFinite(value) ? value : undefined;
+    };
+    const open = finite('openPrice');
+    const high = finite('highPrice');
+    const low = finite('lowPrice');
+    const prevClose = finite('prevClosePrice');
+    const volume = finite('volume');
     return [{
       ticker,
       price,
       ...(Number.isFinite(pct) ? { changePct: pct } : {}),
-      ...(Number.isFinite(volume) ? { quoteVolume: volume } : {}),
+      ...(Number.isFinite(quoteVolume) ? { quoteVolume } : {}),
+      ...(open === undefined ? {} : { open }),
+      ...(high === undefined ? {} : { high }),
+      ...(low === undefined ? {} : { low }),
+      ...(prevClose === undefined ? {} : { prevClose }),
+      ...(volume === undefined ? {} : { volume }),
     }];
   });
 }
@@ -306,11 +322,26 @@ export function binanceCoinmTickers(payload: unknown): VenueTicker[] {
     const turnover = Number.isFinite(baseVolume) && Number.isFinite(avgPrice) && baseVolume > 0 && avgPrice > 0
       ? baseVolume * avgPrice
       : undefined;
+    const finite = (key: string): number | undefined => {
+      const raw = item[key];
+      if (raw === undefined || raw === '') return undefined;
+      const value = Number(raw);
+      return Number.isFinite(value) ? value : undefined;
+    };
+    const open = finite('openPrice');
+    const high = finite('highPrice');
+    const low = finite('lowPrice');
+    const prevClose = finite('prevClosePrice');
     return [{
       ticker,
       price,
       ...(Number.isFinite(pct) ? { changePct: pct } : {}),
       ...(turnover === undefined ? {} : { quoteVolume: turnover }),
+      ...(open === undefined ? {} : { open }),
+      ...(high === undefined ? {} : { high }),
+      ...(low === undefined ? {} : { low }),
+      ...(prevClose === undefined ? {} : { prevClose }),
+      ...(Number.isFinite(baseVolume) ? { volume: baseVolume } : {}),
     }];
   });
 }
