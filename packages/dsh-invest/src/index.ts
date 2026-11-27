@@ -3753,7 +3753,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const broker = cachedBroker ?? createExecutorApprovalBroker();
     if (cachedBroker === undefined) executorApprovals.set(root, broker);
     const persistence = createJsonlExecutorSessionPersistence({
-      root: join(investDir(root), 'executor-sessions'), project: null,
+      root: join(investDir(root), 'executor-sessions'),
       onWarning: (message) => { log.warn(message); },
     });
     /*
@@ -4225,7 +4225,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     if (cached !== undefined) return cached;
     const sessionsRoot = join(investDir(root), 'executor-sessions');
     const store = createExecutorSessionEquityStore({
-      fileOf: (executorSessionId) => join(sessionDirectory(sessionsRoot, null, executorSessionId), 'equity.jsonl'),
+      fileOf: (executorSessionId) => join(sessionDirectory(sessionsRoot, executorSessionId), 'equity.jsonl'),
     });
     executorEquityStores.set(root, store);
     return store;

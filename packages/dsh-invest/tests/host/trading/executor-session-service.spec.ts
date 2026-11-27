@@ -66,7 +66,6 @@ async function setup(wrap?: (persistence: ExecutorSessionPersistence) => Executo
   const warnings: ExecutorSessionWarning[] = [];
   const base = createJsonlExecutorSessionPersistence({
     root,
-    project: null,
     onWarning: (warning) => warnings.push(warning),
   });
   const persistence = wrap === undefined ? base : wrap(base);
@@ -371,7 +370,7 @@ test('stop on a session that never started is refused by the log state machine',
 test('writes a checkpoint every N events and once before the terminal block', async () => {
   const root = await mkdtemp(join(tmpdir(), 'executor-session-checkpoint-'));
   roots.push(root);
-  const persistence = createJsonlExecutorSessionPersistence({ root, project: null });
+  const persistence = createJsonlExecutorSessionPersistence({ root });
   const service = createExecutorSessionService({ persistence, now: () => NOW, checkpointEvery: 2 });
   const handle = await service.create(header('exs_ck'));
   await service.append(handle, pending('session/created', { by: 'host' }));

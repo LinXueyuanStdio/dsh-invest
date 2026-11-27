@@ -113,7 +113,7 @@ async function rig(options: {
 } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'executor-session-compose-v2-'));
   roots.push(root);
-  const persistence = createJsonlExecutorSessionPersistence({ root, project: null });
+  const persistence = createJsonlExecutorSessionPersistence({ root });
   const service = createExecutorSessionService({ persistence, now: () => NOW });
   const handle = await service.create(header());
   const seen: PendingExecutorEvent[] = [];

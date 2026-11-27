@@ -21,27 +21,32 @@ function idOk(id: string): boolean {
   return id !== '' && !id.includes('/') && !id.includes('\\') && !id.includes('\u0000') && !id.includes('..');
 }
 
-/** `<root>/--<project>--`，或 `<root>/_no-cwd`。 */
-export function projectDirectory(root: string, project: string | null): string {
+/**
+ * 分层化之前的分组目录名。从 DSH agent session 抄来的：那份库的 root 是全局的，
+ * 按会话 cwd 分组，没有 cwd 就落 `_no-cwd`；executor 的 root 已经是工作区级，
+ * 这一层永远只有一个值，所以只留作迁移来源。
+ */
+export const LEGACY_PROJECT_SEGMENT = '_no-cwd';
+
+/** 会话根；`root` 必须是绝对路径。 */
+export function sessionRoot(root: string): string {
   if (!root.startsWith('/')) throw new SessionPathError('invalid-root', root);
-  let projectSegment = '_no-cwd';
-  if (project !== null) {
-    if (project === '' || project.includes('\u0000') || project.includes('..')) {
-      throw new SessionPathError('invalid-id', project);
-    }
-    projectSegment = `--${encodePathSegment(project)}--`;
-  }
-  return join(resolve(root), projectSegment);
+  return resolve(root);
 }
 
-/** `<root>/--<project>--/<encoded id>`，或 `<root>/_no-cwd/<encoded id>`。 */
-export function sessionDirectory(root: string, project: string | null, sessionId: string): string {
+/** `<root>/<encoded id>`。 */
+export function sessionDirectory(root: string, sessionId: string): string {
   if (!idOk(sessionId)) throw new SessionPathError('invalid-id', sessionId);
-  const base = projectDirectory(root, project);
+  const base = sessionRoot(root);
   const directory = join(base, encodePathSegment(sessionId));
   const prefix = base.endsWith(sep) ? base : base + sep;
   if (!directory.startsWith(prefix)) throw new SessionPathError('escape', directory);
   return directory;
+}
+
+/** `<root>/_no-cwd`：分层化之前的分组目录。 */
+export function legacyProjectDirectory(root: string): string {
+  return join(sessionRoot(root), LEGACY_PROJECT_SEGMENT);
 }
 
 /** 一个 session 目录里唯一的日志文件。 */

@@ -105,7 +105,7 @@ describeExecutorSessionPersistenceContract({
   setup: async () => {
     const root = await mkdtemp(join(tmpdir(), 'executor-contract-'));
     return {
-      persistence: createJsonlExecutorSessionPersistence({ root, project: 'p' }),
+      persistence: createJsonlExecutorSessionPersistence({ root }),
       dispose: async () => {
         await rm(root, { recursive: true, force: true });
       },

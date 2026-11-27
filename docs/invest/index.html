@@ -1624,8 +1624,7 @@ collapsed
         <table>
           <thead><tr><th scope="col">路径</th><th scope="col">角色</th><th scope="col">格式</th><th scope="col">锁 / 恢复</th><th scope="col">generation</th><th scope="col">是否缺席</th></tr></thead>
           <tbody>
-            <tr><td><code>&lt;workspace&gt;/.dsh/invest/sessions/</code></td><td>executor root</td><td>目录</td><td>不锁；可配置</td><td>—</td><td>首次实体化时创建</td></tr>
-            <tr><td><code>--&lt;project&gt;--/</code></td><td>可读项目目录；同 cwd 共享</td><td>目录</td><td>—</td><td>—</td><td>null cwd 用 <code>_no-cwd/</code></td></tr>
+            <tr><td><code>&lt;workspace&gt;/.dsh/invest/executor-sessions/</code></td><td>executor root；一个工作区一份，不再按 cwd 分组</td><td>目录</td><td>不锁；可配置</td><td>—</td><td>首次实体化时创建</td></tr>
             <tr><td><code>&lt;encoded-id&gt;/</code></td><td>会话自有目录；id 单射转义</td><td>目录</td><td>—</td><td>—</td><td>未 append 时不出现</td></tr>
             <tr><td><code>session.v1.jsonl</code></td><td>唯一权威：header + event rows</td><td>raw JSONL（zstd 可选）</td><td>写句柄 + 单写者</td><td>v1；未来 vN</td><td>没有</td></tr>
             <tr><td><code>session.lock</code></td><td>跨进程写所有权</td><td>POSIX flock / Windows 命名信号量</td><td>非阻塞；崩溃释放</td><td>—</td><td>Windows 无文件；未实体化无文件</td></tr>

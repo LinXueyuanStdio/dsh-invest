@@ -17,8 +17,9 @@ executor session 的唯一落盘实现：一目录一会话，`session.jsonl`（
 - `open` 在持锁期间把撕裂尾部截到 `loaded.validBytes`；`open` 的任何失败路径都必须释放刚拿到的锁，不能把会话留成 locked。
 - 撕裂尾部的唯一判据是「最后一行没有 `\n`」。中间行损坏、最后一行完整但非法、`seq` 缺口都是 `io`；不要为了「多读几条」放宽成跳行。
 - 锁是 `open(path, 'wx')` 创建的**真实文件**，不是 `flock` / 命名信号量（spec §09.1 写的是参照实现的做法，以本包源码与测试为准）。回收条件必须同时满足：同 host、记录可解析、pid 是正整数且已死；否则 `duplicate`，绝不删无法归属的锁。`release()` 只在 token 匹配时 `unlink`，并且幂等。
-- 路径：root 必须绝对；id 空串或含 `/`、`\`、NUL、`..` 子串一律拒（`a..b` 也拒，不是只拒 `..` 段）；编码只走 `encodePathSegment`，因为 `list()` 用 `decodeURIComponent` 反解目录名，换编码器两边会同时坏。`project === null` 才是 `_no-cwd`；解析结果必须落在 `resolve(root) + sep` 之下。
-- 读路径不拿锁、不建目录、不建文件。`list()` 必须跳过未实体化会话，坏会话只报 `unreadable-session` 并继续；一个坏会话让整次列表失败是不可接受的退化。
+- 路径：root 必须绝对；id 空串或含 `/`、`\`、NUL、`..` 子串一律拒（`a..b` 也拒，不是只拒 `..` 段）；编码只走 `encodePathSegment`，因为 `list()` 用 `decodeURIComponent` 反解目录名，换编码器两边会同时坏。布局是扁平的 `<root>/<encoded id>`：root 已是工作区级，不再有按 cwd 分组的 `--<project>--` / `_no-cwd` 层；解析结果必须落在 `resolve(root) + sep` 之下。
+- 旧布局只搬一次：`adoptFlatLayout` 把 `<root>/_no-cwd/*` 整目录改名到 `<root>/`，四个方法首次调用各自等同一个 promise。不要改成「两套布局同时兼容」——那会让 `list()` 与写入长期分叉在两个树上。
+- 读路径不拿锁、不建目录、不建文件。`list()` 必须跳过未实体化会话，坏会话只报 `unreadable-session` 并继续；一个坏会话让整次列表失败是不可接受的退化。唯一例外是首次调用时的旧布局迁移（只改名已有目录，失败发 `legacy-layout` 后继续），迁移成功后是空转。
 - `read()` 返回 `structuredClone` 过的数组；去掉克隆会让调用方改到缓存/后续读的结果。
 - `onWarning` 是非致命诊断端口，不是失败通道：该失败的地方仍旧 `throw` 或跳过，不要「发个 warning 然后返回半份数据」。
 

@@ -170,7 +170,7 @@ async function rig(options: {
   if (persistence === undefined) {
     const root = await mkdtemp(join(tmpdir(), 'executor-session-host-v2-'));
     roots.push(root);
-    persistence = createJsonlExecutorSessionPersistence({ root, project: null });
+    persistence = createJsonlExecutorSessionPersistence({ root });
   }
   const built: FakeExecutor[] = [];
   const time = fakeTimers();
@@ -1040,7 +1040,7 @@ test('takes the webhook occurrence key from the dedupe header and rejects a miss
 test('pumps a paper order with no market series (empty instruments)', async () => {
   const root = await mkdtemp(join(tmpdir(), 'executor-paper-empty-'));
   roots.push(root);
-  const persistence = createJsonlExecutorSessionPersistence({ root, project: null });
+  const persistence = createJsonlExecutorSessionPersistence({ root });
   const queue: Array<{ run: () => void; at: number }> = [];
   let current = NOW;
   const timers = {

@@ -187,7 +187,7 @@ async function harness(options: HarnessOptions = {}): Promise<Harness> {
   if (persistence === undefined) {
     const root = await mkdtemp(join(tmpdir(), 'executor-scenario-'));
     roots.push(root);
-    persistence = createJsonlExecutorSessionPersistence({ root, project: null });
+    persistence = createJsonlExecutorSessionPersistence({ root });
   }
   const store = persistence;
   const venue = fakeVenue(options.venue);
@@ -705,7 +705,7 @@ test('X1 prepared 崩溃：有 messageId 补 delivered；没有则同 id 重投�
 test('X2 order/intent 崩溃：按 clientOrderId 回查，补状态不重发', async () => {
   const root = await mkdtemp(join(tmpdir(), 'executor-scenario-seed-'));
   roots.push(root);
-  const persistence = createJsonlExecutorSessionPersistence({ root, project: null });
+  const persistence = createJsonlExecutorSessionPersistence({ root });
   const writer = await persistence.create(header('exs_x2'));
   await writer.append([
     { v: 2, seq: 1, at: START, type: 'session/created', data: { by: 'host' } },
