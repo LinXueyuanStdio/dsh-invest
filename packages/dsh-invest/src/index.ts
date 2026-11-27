@@ -164,6 +164,7 @@ import { createDatasetPlanner } from './host/mux/kinds/dataset.ts';
 import { createDetailPlanner } from './host/mux/kinds/detail.ts';
 import { createExecutorPlanners, EXECUTOR_KIND_INFOS } from './host/mux/kinds/executor.ts';
 import { createQuotesPlanner, QUOTES_KIND_INFO } from './host/mux/kinds/quotes.ts';
+import { createQuotesSubscription } from './host/quotes/subscription.ts';
 import { createFeedQuoteSource } from './host/quotes/bar-quotes.ts';
 import { createQuoteService, type QuoteService } from './host/quotes/service.ts';
 import { createTickerAggregator } from './host/quotes/ticker-aggregator.ts';
@@ -5321,7 +5322,20 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
            */
           const quotesPlanner = createQuotesPlanner({
             workspaceOf: async (sessionId) => resolveWorkspace.resolve(sessionId === undefined ? {} : { sessionId }),
-            readRows: (rows, fields, options) => quoteService.readRows(rows, { ...options, fields }),
+            openSubscription: (input) => createQuotesSubscription({
+              ...input,
+              facetOf: (venue) => investRuntime.quoteOf(venue),
+              streamOf: (venue) => investRuntime.streamOf(venue),
+              hub: investHub,
+              quoteService,
+              marketOf: (venue, ticker) => investRuntime.venueObjects().find((one) => one.id === venue)?.marketOf?.(ticker),
+              schedule: (fn, ms) => {
+                const timer = setTimeout(fn, ms);
+                (timer as { unref?: () => void }).unref?.();
+                return () => { clearTimeout(timer); };
+              },
+              now: Date.now,
+            }),
           });
           const executorPlanners = createExecutorPlanners({
             apiFor: (sessionId) => executorSessionsFor(sessionId === undefined ? {} : { sessionId }),

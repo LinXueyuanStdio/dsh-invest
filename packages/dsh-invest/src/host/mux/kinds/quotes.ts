@@ -43,16 +43,39 @@ export interface QuotesKey {
   readonly legacy: boolean;
 }
 
+/** 订阅工厂的入参：planner 只提供窗口与回调，上游由工厂注入。 */
+export interface QuotesSubscriptionInput {
+  readonly rows: readonly QuoteReadRow[];
+  readonly fields: readonly string[];
+  readonly refreshSec: number;
+  readonly workspace?: string;
+  readonly emit: (frame: { quotes: readonly WatchlistQuote[] }, meta: { asOf: number }) => void;
+  readonly status?: (state: 'live' | 'retrying' | 'down') => void;
+  readonly error: (code: string, message: string) => void;
+}
+
+/** 订阅工厂的句柄。 */
+export interface QuotesSubscriptionHandle {
+  stop(): void;
+  readonly mode: 'stream' | 'poll';
+  readonly intervalMs: number;
+}
+
+/** 订阅工厂。 */
+export type QuotesSubscriptionFactory = (input: QuotesSubscriptionInput) => QuotesSubscriptionHandle;
+
 /** 构造参数。 */
 export interface QuotesPlannerOptions {
   /** 按浏览器会话解析工作区；报价 egress/cache 需要，不参与 id 语义。 */
   readonly workspaceOf?: (sessionId: string | undefined) => Promise<string | undefined>;
-  /** 读一批报价；生产实现是通用 QuoteService。 */
-  readonly readRows: (
+  /** 读一批报价；没有 `openSubscription` 时的轮询回退。 */
+  readonly readRows?: (
     rows: readonly QuoteReadRow[],
     fields: readonly string[],
     options: { readonly workspace?: string },
   ) => Promise<WatchlistQuoteResult>;
+  /** 订阅工厂；生产实现是 `createQuotesSubscription`。 */
+  readonly openSubscription?: QuotesSubscriptionFactory;
   /** 推送间隔的绝对下限（毫秒）；只用来让测试不必真的等 5 秒。 */
   readonly minIntervalMs?: number;
 }
@@ -190,6 +213,26 @@ export function createQuotesPlanner(options: QuotesPlannerOptions): MuxPlanner {
     return {
       identity,
       open: async (sink: MuxSink): Promise<MuxHandle> => {
+        if (options.openSubscription !== undefined) {
+          const handle = options.openSubscription({
+            rows: key.rows,
+            fields: key.fields,
+            refreshSec: key.refreshSec,
+            ...(workspace === undefined ? {} : { workspace }),
+            emit: (frame, meta) => { sink.push(frame, meta); },
+            status: (state) => sink.status(state),
+            error: (code, message) => sink.error(code, message),
+          });
+          return {
+            stop: () => handle.stop(),
+            mode: handle.mode,
+            intervalMs: handle.intervalMs,
+          };
+        }
+        if (options.readRows === undefined) {
+          throw Object.assign(new Error('quotes planner 需要 openSubscription 或 readRows'), { code: 'internal' });
+        }
+        const readRows = options.readRows;
         let stopped = false;
         let inFlight = false;
         let timer: ReturnType<typeof setInterval> | undefined;
@@ -199,7 +242,7 @@ export function createQuotesPlanner(options: QuotesPlannerOptions): MuxPlanner {
           if (stopped || inFlight) return;
           inFlight = true;
           try {
-            const result = await options.readRows(
+            const result = await readRows(
               key.rows,
               key.fields,
               workspace === undefined ? {} : { workspace },
