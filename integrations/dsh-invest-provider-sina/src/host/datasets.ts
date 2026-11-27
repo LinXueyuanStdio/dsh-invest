@@ -1220,8 +1220,9 @@ function convertibles(options: DatasetOptions): DatasetProvider {
 /** 新浪期货批量报价切面（固定资产集合内按 ticker 匹配）。 */
 export function createSinaQuoteFacet(): QuoteFacet {
   return {
-    caps: { markets: ['stock'], batch: SINA_FUTURES_ASSETS.length },
-    async quote(ids, port): Promise<QuoteBatch> {
+    caps: { markets: ['stock'], batch: SINA_FUTURES_ASSETS.length, fields: ['open', 'high', 'low'] },
+    async quote(ids, port, options): Promise<QuoteBatch> {
+      const requested = new Set(options?.fields ?? []);
       const wanted = new Map<string, typeof SINA_FUTURES_ASSETS[number]>();
       const missing: string[] = [];
       for (const id of ids) {
@@ -1252,12 +1253,17 @@ export function createSinaQuoteFacet(): QuoteFacet {
         const timestamp = quote.marketTime === undefined
           ? Date.now()
           : (Date.parse(quote.marketTime.replace(' ', 'T')) || Date.now());
+        const cells: Record<string, number> = {};
+        if (requested.has('open') && quote.open !== null) cells['open'] = quote.open;
+        if (requested.has('high') && quote.high !== null) cells['high'] = quote.high;
+        if (requested.has('low') && quote.low !== null) cells['low'] = quote.low;
         rows.push({
           instrumentId: id,
           price: quote.price,
           ...(quote.previousClose === null ? {} : { prevClose: quote.previousClose }),
           pct: quote.changePct,
           chg: quote.change,
+          ...(Object.keys(cells).length === 0 ? {} : { cells }),
           timestamp,
         });
       }

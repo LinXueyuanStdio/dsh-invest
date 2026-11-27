@@ -27,7 +27,7 @@ import type {
 } from 'dsh-invest/client/service';
 import { registerEastmoneyExecutorUi } from './executor-ui.tsx';
 import { registerIntradayTab } from './intraday-tab.tsx';
-import { setLocaleFace } from './locale.ts';
+import { setLocaleFace, translateNow } from './locale.ts';
 import {
   CALENDAR_DATASET,
   CAPITAL_FLOW_DATASET,
@@ -80,10 +80,16 @@ interface ClientCtx {
 }
 
 /** `ctx.invest`：详情 tab 只需要详情槽与数据推送两面。 */
+interface WatchlistLike {
+  readonly features?: readonly string[];
+  registerColumn?(column: unknown): () => void;
+}
+
 interface InvestLike {
   readonly features: readonly string[];
   readonly data: InvestDataApi;
   readonly instrumentDetail?: InstrumentDetailFace;
+  readonly watchlist?: WatchlistLike;
 }
 
 /** `ctx.locale`：只读活动语言。 */
@@ -273,6 +279,75 @@ function registerIntraday(ctx: ClientCtx): void {
 }
 
 /**
+ * 注册自选参考列；核心或自选面缺席只少两列。
+ * @param ctx - 浏览器半 context。
+ */
+function registerColumns(ctx: ClientCtx): void {
+  if (typeof ctx.inject !== 'function') return;
+  ctx.inject(['invest'], (injected) => {
+    const invest = investOf(injected.get('invest'));
+    if (invest === undefined || !invest.features.includes('watchlist')) return;
+    const watchlist = invest.watchlist;
+    if (
+      watchlist === undefined
+      || typeof watchlist.registerColumn !== 'function'
+      || !Array.isArray(watchlist.features)
+      || !watchlist.features.includes('watchlist:columns')
+    ) {
+      return;
+    }
+    const disposers: Array<() => void> = [];
+    const cell = (field: string) => ({ quote }: { quote?: { cells?: Readonly<Record<string, number | string>> } }) => {
+      const value = quote?.cells?.[field];
+      return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+    };
+    const add = (column: unknown): void => {
+      try {
+        const dispose = watchlist.registerColumn?.(column);
+        if (dispose !== undefined) disposers.push(dispose);
+      } catch {
+        // 旧宿主或同 id 已经坐着：少一列，不影响其余。
+      }
+    };
+    const turnover = cell('turnover');
+    const pe = cell('pe');
+    add({
+      id: 'eastmoney:turnover',
+      title: () => translateNow()('column.turnover'),
+      width: 72,
+      align: 'right',
+      data: ['turnover'],
+      requires: ['watchlist:columns'],
+      cell: ({ quote }: { quote?: { cells?: Readonly<Record<string, number | string>> } }) => {
+        const value = turnover({ quote });
+        return value === undefined ? '—' : `${value.toFixed(2)}%`;
+      },
+    });
+    add({
+      id: 'eastmoney:pe',
+      title: () => translateNow()('column.pe'),
+      width: 68,
+      align: 'right',
+      data: ['pe'],
+      requires: ['watchlist:columns'],
+      cell: ({ quote }: { quote?: { cells?: Readonly<Record<string, number | string>> } }) => {
+        const value = pe({ quote });
+        return value === undefined ? '—' : value.toFixed(2);
+      },
+    });
+    return () => {
+      for (const dispose of disposers.reverse()) {
+        try {
+          dispose();
+        } catch {
+          // 清理链不能中断。
+        }
+      }
+    };
+  });
+}
+
+/**
  * 浏览器半入口。
  * @param ctx - 浏览器插件 context。
  */
@@ -280,6 +355,7 @@ export function apply(ctx: ClientCtx): void {
   ensureStyles();
   registerEastmoneyExecutorUi(ctx as ClientCtx & { effect?: (fn: () => () => void, label?: string) => void });
   registerIntraday(ctx);
+  registerColumns(ctx);
   const slots = slotsOf(ctx);
   if (slots === undefined) return;
   if (mounted.has(slots)) return;

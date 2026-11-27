@@ -2418,8 +2418,14 @@ function recordOf(value: unknown): Record<string, unknown> | undefined {
 /** 东财批量报价切面：`ulist.np/get` 一次取一页 secid。 */
 export function createEastmoneyQuoteFacet(): QuoteFacet {
   return {
-    caps: { batch: 100 },
-    async quote(ids, port): Promise<QuoteBatch> {
+    caps: { batch: 100, fields: ['open', 'high', 'low', 'turnover', 'vr', 'pe', 'pb', 'market-cap'] },
+    async quote(ids, port, options): Promise<QuoteBatch> {
+      const requested = new Set(options?.fields ?? []);
+      const extras: ReadonlyArray<readonly [string, string]> = [
+        ['volume', 'f5'], ['turnover', 'f8'], ['pe', 'f9'], ['vr', 'f10'],
+        ['high', 'f15'], ['low', 'f16'], ['open', 'f17'], ['market-cap', 'f20'], ['pb', 'f23'],
+      ];
+      const extraCodes = extras.filter(([field]) => requested.has(field)).map(([, code]) => code);
       const targets: Array<{ id: string; secid: string; code: string }> = [];
       const missing: string[] = [];
       for (const id of ids) {
@@ -2435,7 +2441,8 @@ export function createEastmoneyQuoteFacet(): QuoteFacet {
         targets.push({ id, secid: `${market}.${code}`, code });
       }
       if (targets.length === 0) return { rows: [], asOf: Date.now(), missing };
-      const query = `fltt=2&invt=2&fields=f2,f3,f4,f6,f12,f13,f18&secids=${targets.map((one) => one.secid).join(',')}`;
+      const fields = ['f2', 'f3', 'f4', 'f6', 'f12', 'f13', 'f18', ...extraCodes].join(',');
+      const query = `fltt=2&invt=2&fields=${fields}&secids=${targets.map((one) => one.secid).join(',')}`;
       let response: { readonly status: number; readonly body: unknown };
       try {
         response = await port.fetchJson(`https://push2.eastmoney.com/api/qt/ulist.np/get?${query}`, {
@@ -2472,6 +2479,13 @@ export function createEastmoneyQuoteFacet(): QuoteFacet {
         const pct = numberOf(row['f3']);
         const chg = numberOf(row['f4']);
         const amount = numberOf(row['f6']);
+        const volume = requested.has('volume') ? numberOf(row['f5']) : undefined;
+        const cells: Record<string, number> = {};
+        for (const [field, code] of extras) {
+          if (field === 'volume' || !requested.has(field)) continue;
+          const value = numberOf(row[code]);
+          if (value !== undefined) cells[field] = value;
+        }
         rows.push({
           instrumentId: target.id,
           price,
@@ -2479,6 +2493,8 @@ export function createEastmoneyQuoteFacet(): QuoteFacet {
           ...(pct === undefined ? {} : { pct }),
           ...(chg === undefined ? {} : { chg }),
           ...(amount === undefined ? {} : { amount }),
+          ...(volume === undefined ? {} : { volume }),
+          ...(Object.keys(cells).length === 0 ? {} : { cells }),
           timestamp: Date.now(),
         });
       }
