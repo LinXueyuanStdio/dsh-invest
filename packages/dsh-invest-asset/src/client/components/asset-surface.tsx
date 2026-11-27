@@ -36,6 +36,8 @@ import {
   sliceViews,
   totalsOf,
   type AssetSlice,
+  type PositionSide,
+  type PositionSort,
 } from '../model.ts';
 import { useAssetKit, type LocaleSource } from '../viewkit.ts';
 import { useAssetSettings, type AssetSettingsStore } from '../settings.ts';
@@ -201,6 +203,9 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
     account: undefined,
     strategy: undefined,
   });
+  // 排序/筛选是**整页**的镜头:切组合、切切片都保持,用户不用重选一次。
+  const [positionSort, setPositionSort] = useState<PositionSort>('exposure');
+  const [sideFilter, setSideFilter] = useState<PositionSide>('all');
   const sliceTouched = useRef(false);
   const sliceSettled = useRef(false);
 
@@ -335,6 +340,10 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
           onExpand={(id) => { setExpanded((old) => ({ ...old, [slice]: id })); }}
           t={t}
           locale={locale}
+          sort={positionSort}
+          side={sideFilter}
+          onSort={setPositionSort}
+          onSide={setSideFilter}
           baseId={`${baseId}-${slice}`}
           {...(onOpenInstrument === undefined ? {} : { onOpenInstrument })}
         />

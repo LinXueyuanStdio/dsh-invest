@@ -303,3 +303,70 @@ describe('刷新', () => {
     expect(onNotify).toHaveBeenCalled();
   });
 });
+
+describe('排序与筛选', () => {
+  /** 敞口序与盈亏序不同,才能看出排序真的换了。 */
+  const SORT_WIRE = {
+    portfolios: [{
+      ...ACCOUNT_WIRE,
+      positions: [
+        { instrumentId: 'AAA', qty: 1, avgPrice: 3_000, markPrice: 3_000, notional: 3_000, unrealizedPnl: -100, weight: 0.3 },
+        { instrumentId: 'BBB', qty: -1, avgPrice: 2_000, markPrice: 2_000, notional: -2_000, unrealizedPnl: 900, weight: -0.2 },
+        { instrumentId: 'CCC', qty: 1, avgPrice: 1_000, markPrice: 1_000, notional: 1_000, unrealizedPnl: 50, weight: 0.1 },
+      ],
+      exposure: { net: 2_000, gross: 6_000 },
+      reconciliation: [],
+      realizedPnl: 0,
+      unrealizedPnl: 850,
+    }],
+    failures: [],
+  };
+
+  const symbols = (view: Mounted): (string | null)[] => view
+    .queryAll('.dsh-invest-asset-position .dsh-invest-asset-symbol')
+    .map((element) => element.textContent);
+
+  const button = (view: Mounted, label: string): HTMLElement => {
+    const found = view.queryAll('button').find((one) => one.textContent === label);
+    expect(found, `工具条按钮 ${label}`).toBeDefined();
+    return found as HTMLElement;
+  };
+
+  it('按盈亏排序、按多空筛选,计数跟着变,两者可以叠加', async () => {
+    const view = render(okFetch(SORT_WIRE));
+    await settle();
+    expect(symbols(view)).toEqual(['AAA', 'BBB', 'CCC']);
+
+    await flush(() => { button(view, DICT_EN['asset.positions.sortPnl']).click(); });
+    expect(symbols(view)).toEqual(['BBB', 'CCC', 'AAA']);
+
+    await flush(() => { button(view, DICT_EN['asset.side.short']).click(); });
+    expect(symbols(view)).toEqual(['BBB']);
+    expect(view.text()).toContain('1 / 3');
+
+    // 换排序不丢筛选。
+    await flush(() => { button(view, DICT_EN['asset.positions.sortExposure']).click(); });
+    expect(symbols(view)).toEqual(['BBB']);
+
+    await flush(() => { button(view, DICT_EN['asset.side.long']).click(); });
+    expect(symbols(view)).toEqual(['AAA', 'CCC']);
+  });
+
+  it('筛到空时说「没有符合筛选」,不是「没有持仓」', async () => {
+    const view = render(okFetch({
+      portfolios: [{ ...ACCOUNT_WIRE, positions: [ACCOUNT_WIRE.positions[0]] }],
+      failures: [],
+    }));
+    await settle();
+    await flush(() => { button(view, DICT_EN['asset.side.short']).click(); });
+    expect(view.text()).toContain(DICT_EN['asset.positions.filteredEmpty']);
+    expect(view.text()).not.toContain(DICT_EN['asset.positions.empty']);
+  });
+
+  it('没有持仓时不画工具条', async () => {
+    const view = render(okFetch({ portfolios: [{ ...ACCOUNT_WIRE, positions: [] }], failures: [] }));
+    await settle();
+    expect(view.query('.dsh-invest-asset-positions-head')).toBeNull();
+    expect(view.text()).toContain(DICT_EN['asset.positions.empty']);
+  });
+});

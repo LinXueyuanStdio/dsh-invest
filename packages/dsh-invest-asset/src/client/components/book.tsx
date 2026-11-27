@@ -18,6 +18,7 @@ import {
   pnlTone,
 } from '../format.ts';
 import type { Translate } from '../i18n.ts';
+import type { PositionSide, PositionSort } from '../model.ts';
 import { PositionsTable } from './positions.tsx';
 import { StatRow, toneClass, type StatCell } from './shared.tsx';
 
@@ -29,6 +30,10 @@ export interface AssetBookProps {
   readonly onExpand: (id: string) => void;
   readonly t: Translate;
   readonly locale?: string;
+  readonly sort: PositionSort;
+  readonly side: PositionSide;
+  readonly onSort: (sort: PositionSort) => void;
+  readonly onSide: (side: PositionSide) => void;
   readonly onOpenInstrument?: (instrumentId: string) => void;
   /** aria id 的稳定前缀(多组合时每个展开体一个)。 */
   readonly baseId: string;
@@ -67,8 +72,15 @@ function primaryOf(view: AssetPortfolio): number | undefined {
  * @returns 账目。
  */
 export function AssetBook(props: AssetBookProps): ReactElement {
-  const { views, expandedId, onExpand, t, locale, onOpenInstrument, baseId } = props;
-  const positionsProps = onOpenInstrument === undefined ? { t } : { t, onOpenInstrument };
+  const { views, expandedId, onExpand, t, locale, sort, side, onSort, onSide, onOpenInstrument, baseId } = props;
+  const positionsProps = {
+    t,
+    sort,
+    side,
+    onSort,
+    onSide,
+    ...(onOpenInstrument === undefined ? {} : { onOpenInstrument }),
+  };
   const asOf = (view: AssetPortfolio): string =>
     t('asset.book.asOf', { time: formatClock(view.asOf, locale) });
 
