@@ -206,6 +206,19 @@ test.describe('US-2 首页发现卡片', () => {
       return entries.some((entry) => entry.dataset === 'eastmoney:headlines') ? 1 : 0;
     }, { timeout: 20_000 }).toBe(1);
     await expect(today).toHaveAttribute('data-card-state', 'ready');
+    /*
+     * 标题本身就是原文链接:点标题直接开新标签页,不压开详情栈。上游每条要闻都带
+     * `url_unique`,所以「标题里有链接」可以断言,但同样不绑定具体新闻。
+     */
+    const leadLink = today.locator('[data-today-index] .dsh-invest-eastmoney-today-title a').first();
+    await expect(leadLink).toHaveAttribute('href', /^https?:\/\//);
+    await expect(leadLink).toHaveAttribute('target', '_blank');
+    const [article] = await Promise.all([
+      page.waitForEvent('popup'),
+      leadLink.click(),
+    ]);
+    await expect(page.locator('.dsh-invest-home-detail[data-card-id="eastmoney:today"]')).toBeHidden();
+    await article.close();
     await today.scrollIntoViewIfNeeded();
     await page.waitForTimeout(400);
     await shot(page, testInfo, 'us2-viben-today');
