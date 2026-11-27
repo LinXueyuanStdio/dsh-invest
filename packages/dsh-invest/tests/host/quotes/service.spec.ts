@@ -127,6 +127,25 @@ describe('QuoteService', () => {
     expect(result.quotes[0]?.vr).toBeUndefined();
   });
 
+  test('聚合器回退的 cells 也只保留请求字段', async () => {
+    const service = createQuoteService({
+      facetOf: () => undefined,
+      aggregator: {
+        read: async () => ({
+          rows: [{
+            instrumentId: 'a:1', price: 10, timestamp: 1,
+            cells: { open: 9, high: 11, low: 8 },
+          }],
+          asOf: 1,
+        }),
+      },
+      portFor: async () => port,
+    });
+    const result = await service.readRows([{ id: 'a:1' }], { fields: ['price'] });
+    if (!result.ok) throw new Error('expected ok');
+    expect(result.quotes[0]?.cells).toBeUndefined();
+  });
+
   test('缓存有上限：超过后最旧的字段集被淘汰', async () => {
     const quote = vi.fn(async (
       _ids: readonly string[],

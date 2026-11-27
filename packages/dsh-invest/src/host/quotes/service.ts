@@ -261,7 +261,8 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
         });
         for (const row of fallback.rows) {
           if (!pending.has(row.instrumentId)) continue;
-          rows.push(row);
+          const cells = sanitizeCells(row.cells, requested);
+          rows.push(cells === undefined ? row : { ...row, cells });
           pending.delete(row.instrumentId);
         }
       } catch {
