@@ -51,6 +51,7 @@ import type {
   MyTradeHandler,
   PrivateQuery,
 } from '../stream-types.ts';
+import type { QuotesRowsNeed } from '../quotes-api.ts';
 import type { MuxClient, MuxNeed, MuxStreamStatus, MuxSubscription } from './client.ts';
 
 /** `MarketStream` 消费方需要的六个成员。 */
@@ -734,13 +735,37 @@ export interface QuotesNeed {
   readonly refreshSec?: number;
 }
 
+/** 报价帧的处理面。 */
+type QuotesHandlers = {
+  onQuotes(quotes: readonly WatchlistQuote[]): void;
+  onStatus?(status: MuxStreamStatus): void;
+  onError?(code: string, message: string): void;
+};
+
 /** 报价订阅面：自选与资产共用。 */
 export interface QuotesPort {
-  subscribe(need: QuotesNeed, handlers: {
-    onQuotes(quotes: readonly WatchlistQuote[]): void;
-    onStatus?(status: MuxStreamStatus): void;
-    onError?(code: string, message: string): void;
-  }): () => void;
+  subscribe(need: QuotesNeed, handlers: QuotesHandlers): () => void;
+  /** 可见行 × 可见列字段；旧核心没有。 */
+  subscribeRows?(need: QuotesRowsNeed, handlers: QuotesHandlers): () => void;
+}
+
+/** 把一条 quotes 订阅的帧/状态/错误接到调用方。 */
+function subscribeQuotes(
+  client: MuxClient,
+  key: Record<string, unknown>,
+  handlers: QuotesHandlers,
+): () => void {
+  const sub = client.subscribe({ kind: 'quotes', key }, {
+    onFrame(payload) {
+      const record = recordOf(payload);
+      const quotes = record?.['quotes'];
+      if (!Array.isArray(quotes)) return;
+      handlers.onQuotes(quotes as readonly WatchlistQuote[]);
+    },
+    ...(handlers.onStatus === undefined ? {} : { onStatus: handlers.onStatus }),
+    ...(handlers.onError === undefined ? {} : { onError: handlers.onError }),
+  });
+  return () => { sub.stop(); };
 }
 
 /**
@@ -754,21 +779,17 @@ export interface QuotesPort {
 export function createMuxQuotesPort(client: MuxClient): QuotesPort {
   return {
     subscribe(need, handlers) {
-      const params = {
+      return subscribeQuotes(client, {
         ids: [...need.ids],
         ...(need.refreshSec === undefined ? {} : { refreshSec: need.refreshSec }),
-      };
-      const sub = client.subscribe({ kind: 'quotes', key: params }, {
-        onFrame(payload) {
-          const record = recordOf(payload);
-          const quotes = record?.['quotes'];
-          if (!Array.isArray(quotes)) return;
-          handlers.onQuotes(quotes as readonly WatchlistQuote[]);
-        },
-        ...(handlers.onStatus === undefined ? {} : { onStatus: handlers.onStatus }),
-        ...(handlers.onError === undefined ? {} : { onError: handlers.onError }),
-      });
-      return () => { sub.stop(); };
+      }, handlers);
+    },
+    subscribeRows(need, handlers) {
+      return subscribeQuotes(client, {
+        rows: need.rows.map((row) => ({ ...row })),
+        ...(need.fields === undefined ? {} : { fields: [...need.fields] }),
+        ...(need.refreshSec === undefined ? {} : { refreshSec: need.refreshSec }),
+      }, handlers);
     },
   };
 }

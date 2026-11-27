@@ -55,6 +55,21 @@ describe('端口', () => {
   });
 
 
+  test('subscribeRows 发 rows + fields + refreshSec，帧仍是 quotes', () => {
+    const client = new FakeClient();
+    const seen: Array<readonly WatchlistQuote[]> = [];
+    createMuxQuotesPort(client).subscribeRows!(
+      { rows: [{ id: 'a:1', market: 'stock' }], fields: ['turnover'], refreshSec: 5 },
+      { onQuotes: (quotes) => seen.push(quotes) },
+    );
+    expect(client.last().need).toEqual({
+      kind: 'quotes',
+      key: { rows: [{ id: 'a:1', market: 'stock' }], fields: ['turnover'], refreshSec: 5 },
+    });
+    client.last().handlers.onFrame({ quotes: [QUOTE] }, {});
+    expect(seen).toEqual([[QUOTE]]);
+  });
+
   test('{quotes} 帧交给回调；不是数组就丢掉', () => {
     const client = new FakeClient();
     const seen: Array<readonly WatchlistQuote[]> = [];

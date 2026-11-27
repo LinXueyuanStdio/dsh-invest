@@ -11,6 +11,7 @@
  * @module dsh-invest/client/quotes-api
  */
 
+import type { QuoteReadRow } from '../shared/invest/quote.ts';
 import type { WatchlistQuote } from '../shared/watchlist.ts';
 import type { MuxStreamStatus } from './mux/client.ts';
 
@@ -18,6 +19,20 @@ import type { MuxStreamStatus } from './mux/client.ts';
 export interface InvestQuotesOptions {
   /** 最小推送间隔（秒）；宿主不会比它更快。缺省沿用宿主默认（5）。 */
   readonly refreshSec?: number;
+}
+
+/** 一次「可见行 × 可见列字段」的订阅。 */
+export interface QuotesRowsNeed {
+  readonly rows: readonly QuoteReadRow[];
+  readonly fields?: readonly string[];
+  readonly refreshSec?: number;
+}
+
+/** 报价帧的处理面。 */
+export interface InvestQuotesHandlers {
+  onQuotes(quotes: readonly WatchlistQuote[]): void;
+  onStatus?(status: MuxStreamStatus): void;
+  onError?(code: string, message: string): void;
 }
 
 /** 报价的浏览器面。 */
@@ -38,6 +53,14 @@ export interface InvestQuotesApi {
     onError?: (code: string, message: string) => void,
     onStatus?: (status: MuxStreamStatus) => void,
   ): (() => void) | undefined;
+
+  /**
+   * 订阅可见行与可见列字段；旧核心没有这个方法。
+   * @param need - 行、字段与节奏。
+   * @param handlers - 帧/状态/错误。
+   * @returns 退订函数；`undefined` = 这个部署不支持。
+   */
+  subscribeRows?(need: QuotesRowsNeed, handlers: InvestQuotesHandlers): (() => void) | undefined;
 }
 
 /** 造报价门面。 */
@@ -49,11 +72,8 @@ export function createInvestQuotesApi(options: {
    * 而这个门面在 `apply` 里就建好了（与 dataset 的 `datasetBackend` 同一条理由）。
    */
   readonly port: () => {
-    subscribe(need: { ids: readonly string[]; refreshSec?: number; global?: boolean }, handlers: {
-      onQuotes(quotes: readonly WatchlistQuote[]): void;
-      onStatus?(status: MuxStreamStatus): void;
-      onError?(code: string, message: string): void;
-    }): () => void;
+    subscribe(need: { ids: readonly string[]; refreshSec?: number; global?: boolean }, handlers: InvestQuotesHandlers): () => void;
+    subscribeRows?(need: QuotesRowsNeed, handlers: InvestQuotesHandlers): () => void;
   } | undefined;
 }): InvestQuotesApi {
   return {
@@ -71,6 +91,11 @@ export function createInvestQuotesApi(options: {
           ...(onStatus === undefined ? {} : { onStatus }),
         },
       );
+    },
+    subscribeRows(need, handlers) {
+      const port = options.port();
+      if (port === undefined || typeof port.subscribeRows !== 'function') return undefined;
+      return port.subscribeRows(need, handlers);
     },
   };
 }

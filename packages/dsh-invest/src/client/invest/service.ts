@@ -74,6 +74,8 @@ export const INVEST_FEATURES = [
   'update',
   /** `ctx.invest.watchlist`:自选列/行动作/详情页扩展面。 */
   'watchlist',
+  /** `ctx.invest.quotes.subscribeRows`:按可见行列字段订阅。 */
+  'quoteFields',
   /** `ctx.invest.nav`:一级页面（左侧/底部导航组）注册面。 */
   'nav',
   /** 核心自带的标的详情页（窄屏整页 / 宽屏右栏）。 */

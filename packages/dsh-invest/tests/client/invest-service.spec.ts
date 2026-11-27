@@ -357,6 +357,7 @@ describe('自选扩展面', () => {
   it('能力清单含 watchlist,服务面暴露同一个注册表', () => {
     const { service } = makeService();
     expect(service.features).toContain('watchlist');
+    expect(service.features).toContain('quoteFields');
     expect(service.watchlist.features).toContain('watchlist:columns');
     const dispose = service.watchlist.registerColumn({
       id: 'test:pe',
