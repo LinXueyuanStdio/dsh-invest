@@ -31,9 +31,9 @@ import {
   type IndexQuote,
 } from '../src/shared/datasets.ts';
 
-/** 造一行腾讯 `v_` 快照：38 个位置，按索引覆盖。 */
-function quoteLine(code: string, fields: Readonly<Record<number, string>>): string {
-  const parts = Array.from({ length: 38 }, () => '0');
+/** 造一行腾讯 `v_` 快照：默认 38 个位置，按索引覆盖。 */
+function quoteLine(code: string, fields: Readonly<Record<number, string>>, width = 38): string {
+  const parts = Array.from({ length: width }, () => '0');
   for (const [index, value] of Object.entries(fields)) parts[Number(index)] = value;
   return `v_${code}="${parts.join('~')}";`;
 }
@@ -448,6 +448,22 @@ describe('turnoverUrl', () => {
 
 
 describe('tencent QuoteFacet', () => {
+  it('换手/量比写进 cells', async () => {
+    const port = {
+      fetchJson: async () => ({ status: 200, body: quoteLine('sh600519', {
+        1: '贵州茅台', 3: '1500.00', 4: '1480.00', 5: '1490.00', 30: '20261118100000',
+        31: '20.00', 32: '1.35', 33: '1510.00', 34: '1470.00',
+        35: '1500.00/100/150000000', 37: '15000', 38: '1.5', 49: '1.2',
+      }, 50) }),
+    } as unknown as EgressPort;
+    const batch = await createTencentQuoteFacet().quote(
+      ['tencent:600519'],
+      port,
+      { fields: ['turnover', 'vr'] },
+    );
+    expect(batch.rows[0]?.cells).toEqual({ turnover: 1.5, vr: 1.2 });
+  });
+
   it('只返回被要求的 cells；不传 options 没有 cells', async () => {
     const port = {
       fetchJson: async () => ({ status: 200, body: quoteLine('sh600519', {
