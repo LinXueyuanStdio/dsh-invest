@@ -10,7 +10,7 @@
 import type { LocalizedText } from '../shared/locale.ts';
 
 /** 分组 id。顺序即页面顺序。 */
-export type ProviderGroupId = 'a-share' | 'global-equity' | 'crypto' | 'prediction' | 'news' | 'discovery' | 'workbench';
+export type ProviderGroupId = 'a-share' | 'global-equity' | 'crypto' | 'prediction' | 'news' | 'macro' | 'discovery' | 'workbench';
 
 /** 一行能标的能力；文案在字典里（`chip.*`）。 */
 export type ProviderChip =
@@ -64,6 +64,7 @@ export const PROVIDER_GROUPS: readonly ProviderGroup[] = [
   { id: 'crypto', order: 30, titleKey: 'pluginGroup.crypto', descriptionKey: 'pluginGroup.cryptoDesc' },
   { id: 'prediction', order: 40, titleKey: 'pluginGroup.prediction', descriptionKey: 'pluginGroup.predictionDesc' },
   { id: 'news', order: 50, titleKey: 'pluginGroup.news', descriptionKey: 'pluginGroup.newsDesc' },
+  { id: 'macro', order: 55, titleKey: 'pluginGroup.macro', descriptionKey: 'pluginGroup.macroDesc' },
   { id: 'discovery', order: 60, titleKey: 'pluginGroup.discovery', descriptionKey: 'pluginGroup.discoveryDesc' },
   { id: 'workbench', order: 70, titleKey: 'pluginGroup.workbench', descriptionKey: 'pluginGroup.workbenchDesc' },
 ];
@@ -317,6 +318,16 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '加密新闻 RSS；免 Key。', en: 'Crypto news RSS; no key needed.' },
     coverage: { zh: '加密新闻 RSS；免 Key', en: 'Crypto news RSS; no key needed' },
     docs: `${REPO}/integrations/dsh-invest-provider-theblock`,
+  },
+  {
+    package: 'dsh-invest-provider-cftc',
+    title: { zh: 'CFTC 持仓报告', en: 'CFTC Commitments of Traders' },
+    group: 'macro',
+    order: 10,
+    chips: ['rank'],
+    summary: { zh: '期货持仓周报：商业 / 非商业 / 管理基金的多空与周变化；免 Key。', en: 'Weekly futures positioning: commercial, non-commercial and managed-money long/short; no key needed.' },
+    coverage: { zh: '美国期货与金融期货的持仓报告（legacy / disaggregated / TFF），按市场名检索', en: 'US futures and financial-futures positioning (legacy / disaggregated / TFF), searchable by market name' },
+    docs: `${REPO}/integrations/dsh-invest-provider-cftc`,
   },
   {
     package: 'dsh-invest-provider-sina',

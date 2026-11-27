@@ -60,7 +60,7 @@
 
 | 优先级 | 包 | 面 | 数据 | 源 | key | 层 | 状态 |
 |---|---|---|---|---|---|---|---|
-| **P0** | `provider-cftc` | dataset ×1 | 期货持仓（COT） | CFTC Socrata | 免 | 13 | 待开工（2026-11-28） |
+| **P0** | `provider-cftc` | dataset ×1 | 期货持仓（COT） | CFTC Socrata | 免 | 13 | **已落**（2026-11-28，check:all + 真实读取三份报表） |
 | **P0** | `provider-cboe` | history venue ×1 + dataset | 波动率指数日线 | CBOE CDN CSV | 免 | 1 | 待开工（2026-11-28） |
 | **P0** | `provider-federal-reserve` | dataset ×2 | 国债曲线 + SOFR/EFFR | Federal Reserve · NY Fed | 免 | 11 | 待开工（2026-11-28） |
 | **P0** | `provider-ecb` | dataset ×3 | 欧元区利率 / HICP | ECB SDMX | 免 | 11 | 待开工（2026-11-28） |
@@ -104,6 +104,8 @@
 | 开工前置 | 无（实测 200） |
 
 **为什么排第一**：它是「dataset-only 新包」最短的闭环 —— 没有市场轴、没有目录、没有 K 线，正好先把包骨架、注册、`/dsh-invest/datasets` 读路径跑通。
+
+**状态**：已落（2026-11-28）。`cftc:cot` 支持 legacy / disaggregated / TFF；三份报表都在真实上游验证过（2026-11-17 一期），包内 14 个用例。
 
 ### 4.2 `provider-cboe`
 
@@ -324,4 +326,5 @@
 | 日期 | 变更 |
 |---|---|
 | 2026-11-28 | 初版：从 Fincept 盘点（204 connector / 145 免 key）与 22 号路线图收出 P0 五卡 + P1 十项 + A 股待定源清单。 |
+| 2026-11-28 | `provider-cftc` 落地（`cftc:cot`，legacy / disaggregated / TFF），P0 第一张卡转为已落。 |
 | 2026-11-28 | 第二版：按「一包一供应方」拆包 —— `provider-macro` 拆成 `federal-reserve` / `ecb` / `bis`，`provider-crypto-alt` 拆成 `alternative-me` / `blockchain-com`，`forex-calendar` 改名 `forex-factory`；P0 变七卡。 |

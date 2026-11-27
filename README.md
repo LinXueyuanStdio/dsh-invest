@@ -188,6 +188,12 @@ Infoway 的九个市场是九个独立 venue(`infoway.us` / `.hk` / `.cn` / `.jp
 `00700.HK`、`600519.SH`)。免费档每秒 1 次请求、分钟历史约半年、只开放部分标的;本包遇到
 `429` 会自动退避。外汇没有周/月线(上游在周/月边界会给两根重叠的 bar,采信哪根要靠猜)。
 
+### 📊 宏观 · 期货
+
+| 名称  | 供应商插件包 | 功能支持 |
+| ---- | ------------ | --- |
+| [CFTC](https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm) | [dsh-invest-provider-cftc](./integrations/dsh-invest-provider-cftc) | 美国期货持仓周报(dataset `cftc:cot`):商业 / 非商业 / 管理基金的多空与周变化;legacy / 拆解 / TFF 三份报表,免 Key |
+
 ### 🔮 预测市场
 
 当前开箱可用的是 **Polymarket 预测市场**,由独立 provider 提供:

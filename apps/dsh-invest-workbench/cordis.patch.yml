@@ -63,6 +63,10 @@
     - id: dsh-invest-provider-polymarket
       name: dsh-invest-provider-polymarket
 
+    # ── 期货持仓:CFTC 持仓报告(dataset `cftc:cot`,免 Key)──────────────────
+    - id: dsh-invest-provider-cftc
+      name: dsh-invest-provider-cftc
+
     # ── A 股发现页榜单:同花顺人气热榜(dataset `ths:hot-list`)──────────────
     - id: dsh-invest-provider-ths
       name: dsh-invest-provider-ths

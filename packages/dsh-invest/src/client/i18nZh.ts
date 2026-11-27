@@ -1713,6 +1713,8 @@ export const DICT_ZH = {
   'pluginGroup.predictionDesc': '事件合约的概率行情。',
   'pluginGroup.news': '资讯 · 公告',
   'pluginGroup.newsDesc': '公告、新闻与 RSS。',
+  'pluginGroup.macro': '宏观 · 期货',
+  'pluginGroup.macroDesc': '持仓报告、利率与商品。',
   'pluginGroup.discovery': '发现 · 社区',
   'pluginGroup.discoveryDesc': '全球快照、热榜与社区动态。',
   'pluginGroup.workbench': '工作台组件',
