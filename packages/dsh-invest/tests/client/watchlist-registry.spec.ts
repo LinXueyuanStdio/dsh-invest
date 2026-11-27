@@ -57,6 +57,17 @@ describe('列', () => {
     expect(changes).toBe(2);
   });
 
+  it('列可以声明字段；坏字段/超限被拒', () => {
+    const registry = createWatchlistRegistry();
+    const dispose = registry.registerColumn(column({ data: ['turnover', 'pe'] }));
+    expect(registry.snapshot().columns[0]?.data).toEqual(['turnover', 'pe']);
+    dispose();
+    expect(() => registry.registerColumn(column({ data: ['Price'] }))).toThrow();
+    expect(() => registry.registerColumn(column({
+      data: Array.from({ length: 17 }, (_, index) => `f${index}`),
+    }))).toThrow();
+  });
+
   it('同 id 第二次注册被拒,不覆盖第一条', () => {
     const registry = createWatchlistRegistry();
     registry.registerColumn(column());
