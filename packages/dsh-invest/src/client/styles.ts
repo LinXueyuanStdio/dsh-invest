@@ -3515,6 +3515,11 @@ const CSS = `
   background: var(--dsh-order-bg);
 }
 
+/* 这个 display 会盖掉 UA 的 [hidden]，ticket 接管后旧动作区必须真的消失。 */
+.dsh-invest-order-bottom[hidden] {
+  display: none;
+}
+
 /* 内容装得下时动作区回到文档流，按钮紧跟表单（参考图就是这样）。 */
 .dsh-invest-order.is-snug .dsh-invest-order-bottom {
   position: static;
@@ -16858,6 +16863,16 @@ const CSS = `
   }
 }
 .dsh-invest-order-executor-ticket { padding: 0 12px 12px; }
+/* ticket 底部账户条挂在滚动区外，像 Executor Session dock 的账户行一样常驻。 */
+.dsh-invest-order-accounts-footer {
+  flex: none;
+  border-top: 1px solid var(--dsh-order-border-soft);
+  background: var(--dsh-order-bg);
+}
+.dsh-invest-order-accounts-footer[hidden] {
+  display: none;
+}
+.dsh-invest-chart-executor-accounts { min-width: 0; }
 .dsh-invest-chart-executor-ticket { min-width: 0; }
 .dsh-invest-chart-executor-ticket-status { margin: 0; padding: 12px; color: var(--dsw-alias-label-secondary, #9aa8ba); font-size: 12px; }
 .dsh-invest-chart-executor-ticket-error { margin: 0 0 8px; padding: 8px 10px; border-radius: 6px; background: color-mix(in srgb, var(--dsh-order-down, #f6465d) 12%, transparent); color: var(--dsh-order-down, #f6465d); font-size: 12px; }

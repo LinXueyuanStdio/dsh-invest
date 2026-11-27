@@ -865,6 +865,13 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   const ticketHost = el('div', 'dsh-invest-order-executor-ticket');
   ticketHost.dataset['testid'] = 'order-panel-executor-ticket';
   ticketHost.hidden = true;
+  /*
+   * ticket 的账户条放在滚动区外面：它要像 Executor Session dock 一样一直贴在
+   * 面板底部，而不是跟着票据一起滚走、盖住表单。
+   */
+  const accountsFooter = el('div', 'dsh-invest-order-accounts-footer');
+  accountsFooter.dataset['testid'] = 'order-panel-accounts';
+  accountsFooter.hidden = true;
   const legacyForm = el('div', 'dsh-invest-order-legacy-form');
   legacyForm.append(
     head,
@@ -961,7 +968,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     if (event.target === leverageOverlay) closeLeverage();
   });
 
-  root.append(scroll, advancedMenu, leverageOverlay);
+  root.append(scroll, accountsFooter, advancedMenu, leverageOverlay);
 
   /*
    * Vela 的 panel body 自带 8px padding 和它自己的主题底色。下单面板要像 Binance
@@ -2351,6 +2358,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     ticketHost.hidden = !active;
     legacyForm.hidden = active;
     bottom.hidden = active;
+    accountsFooter.hidden = !active;
   };
   function mountTicket(): void {
     if (api === undefined || destroyed) return;
@@ -2360,6 +2368,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       api,
       locale,
       symbol: currentSymbol,
+      accountsHost: accountsFooter,
       onActive: onTicketActive,
     }));
   }

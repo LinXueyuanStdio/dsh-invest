@@ -1,7 +1,9 @@
 export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-page { display: flex; flex-direction: column; flex: 1 1 auto; height: 100%; min-height: 0; overflow: hidden; }
+/* 账户条也会单独挂进图表面板（那里没有会话容器），所以 token 跟着它自己走。 */
 .dsh-invest-executor-session,
-.dsh-invest-executor-session-foot-dialog {
+.dsh-invest-executor-session-foot-dialog,
+.dsh-invest-executor-session-dock-accounts {
   --ex-bg: var(--dsw-alias-bg-base, #0f1319);
   --ex-panel: var(--dsw-alias-bg-layer-1, #141922);
   --ex-panel-2: var(--dsw-alias-bg-layer-2, #191f29);

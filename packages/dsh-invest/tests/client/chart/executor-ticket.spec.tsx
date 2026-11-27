@@ -138,3 +138,68 @@ test('retries a failed chart approval decision in the same card', async () => {
   expect(posts).toBe(2);
   mounted.unmount();
 });
+
+test('lists every matching account in a horizontal strip and switches the session on select', async () => {
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
+  const posts: Array<{ accounts: Array<{ executorId: string; mode: string }> }> = [];
+  const liveView = {
+    ...view,
+    executors: [{ executorId: 'live:binance:spot', pluginId: 'binance', kind: 'spot', mode: 'live', accountId: 'a9', venue: 'binance', health: 'ok' }],
+    accounts: [{ accountId: 'a9', executorId: 'live:binance:spot', label: 'Binance Spot', mode: 'live', venue: 'binance', equity: '1000', currency: 'USDT' }],
+    actions: [{
+      actionId: 'order.place', name: 'order.place', kind: 'spot', pluginId: 'binance', mode: 'live',
+      target: { kind: 'executor', executorId: 'live:binance:spot', accountId: 'a9' },
+      available: true, capabilities: { instruments: [{ symbol: 'BTC/USDT' }] },
+    }],
+  } as unknown as ExecutorSessionView;
+  const paperView = {
+    ...view,
+    executors: [{ executorId: 'paper:binance:spot', pluginId: 'binance', kind: 'spot', mode: 'paper', accountId: 'paper-a', venue: 'binance', health: 'ok' }],
+    accounts: [{ accountId: 'paper-a', executorId: 'paper:binance:spot', label: 'Binance Paper', mode: 'paper', venue: 'binance', equity: '10000', currency: 'USDT' }],
+    actions: [{
+      actionId: 'order.place', name: 'order.place', kind: 'spot', pluginId: 'binance', mode: 'paper',
+      target: { kind: 'executor', executorId: 'paper:binance:spot', accountId: 'paper-a' },
+      available: true, capabilities: { instruments: [{ symbol: 'BTC/USDT' }] },
+    }],
+  } as unknown as ExecutorSessionView;
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith('/executor-sessions') && init?.method === 'POST') {
+      const body = JSON.parse(String(init.body)) as { accounts: Array<{ executorId: string }> };
+      posts.push(body as never);
+      const paper = body.accounts[0]?.executorId.startsWith('paper') === true;
+      return new Response(JSON.stringify(paper ? paperView : liveView), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response(JSON.stringify(liveView), { status: 200, headers: { 'content-type': 'application/json' } });
+  }));
+  const api = {
+    async listExecutors() {
+      return [
+        { id: 'live:binance:spot', modes: ['live'], mode: 'live', market: 'spot', venue: 'binance', kind: 'spot' },
+        { id: 'paper:binance:spot', modes: ['paper'], mode: 'paper', market: 'spot', venue: 'binance', kind: 'spot' },
+      ];
+    },
+    async readState() {
+      return {
+        accounts: { revision: 1, items: [{ id: 'a9', label: 'Binance Spot', executorId: 'live:binance:spot', mode: 'live', defaultRiskRuleId: 'human-approval', createdAt: 1, updatedAt: 1 }] },
+        strategies: { revision: 1, items: [] },
+        executorSessions: [],
+      };
+    },
+  } as unknown as TradingApi;
+  const mounted = mount(<ChartExecutorTicket text={(zh) => zh} api={api} locale="zh" symbol="BINANCE:BTCUSDT" />);
+  for (let i = 0; i < 8; i += 1) await flush(() => {});
+
+  expect(mounted.query('[data-chart-executor-accounts]')).not.toBeNull();
+  expect(mounted.queryAll('[data-dock-account]')).toHaveLength(2);
+  expect(mounted.query('[data-dock-account="live:binance:spot#a9"]')?.getAttribute('aria-checked')).toBe('true');
+  expect(mounted.query('[data-dock-account="paper:binance:spot#paper"]')?.getAttribute('aria-checked')).toBe('false');
+
+  await flush(() => {
+    (mounted.query('[data-dock-account="paper:binance:spot#paper"]') as HTMLButtonElement).click();
+  });
+  for (let i = 0; i < 8; i += 1) await flush(() => {});
+
+  expect(posts.map((entry) => entry.accounts[0]?.mode)).toEqual(['live', 'paper']);
+  expect(mounted.query('[data-dock-account="paper:binance:spot#paper"]')?.getAttribute('aria-checked')).toBe('true');
+  mounted.unmount();
+});

@@ -467,3 +467,7 @@ describe('ensureStyles', () => {
     expect(() => ensureStyles()).not.toThrow();
   });
 });
+
+test('ticket 接管后旧动作区真的隐藏（display 不能盖掉 [hidden]）', () => {
+  expect(STYLE_TEXT).toMatch(/\.dsh-invest-order-bottom\[hidden\] \{\s*display: none;/);
+});
