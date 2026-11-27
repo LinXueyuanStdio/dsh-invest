@@ -6,7 +6,7 @@
 | US-17（A 股） | 点「A 股」→ 依次点「大盘/板块/个股」 | 三段各有自己的分区：大盘（指数/脉搏/资金）、板块（热点/热门板块）、个股（涨停池/排行）；指数价有数字；三段各截一张 | `market-a-share.png`、`market-capital.png`、`market-sectors.png`、`market-limit-up.png`、`market-movers.png` |
 | US-17（手势） | 在翻页区拖拽 / 触控板横滑 / 键盘 Home | 三种手势都能切 tab；触控板一次手势只翻一页 | — |
 | US-17（粘滞视差） | 520px 矮视口 → A 股「个股」段滚动 | 分类条贴根顶（≤1px）；`data-scrolled=true`；页头 `transform≠none` 且 `opacity<0.2` | `market-scrolled.png` |
-| US-17h | 打开全球页：侧栏 → 全屏 → 1920 → 900 → 390 | 「全球指数」九格铺满：侧栏每块区域一行三格且右边缘到报价板边缘；全屏三块区域并排成三栏、栏内横排；超宽仍是三栏；中宽回到上下叠；手机两列；每种宽度都无横向溢出 | `global-indices-sidebar.png`、`global-indices-wide.png`、`global-wide.png`、`global-ultra-wide.png`、`global-medium.png`、`global-phone.png` |
+| US-17h | 打开全球页：侧栏 → 全屏 → 1920 → 900 → 390 | 「全球指数」九格铺满：侧栏每块区域一行三格且右边缘到报价板边缘；全屏三块区域并排成三栏、栏内横排；超宽仍是三栏；中宽回到上下叠；手机上仍是一行三格且价格不被省略号截断；每种宽度都无横向溢出 | `global-indices-sidebar.png`、`global-indices-wide.png`、`global-wide.png`、`global-ultra-wide.png`、`global-medium.png`、`global-phone.png` |
 | US-17b | 点港股 / 美股 / 期货 / 黄金 | 每页自己的分组报价板（指数 + 蓝筹 / 科技龙头 / 国内商品 + 外盘 / 现货 + 期货）；至少一格有真实报价；页脚写明覆盖范围 | `market-hk.png`、`market-us.png`、`market-futures.png`、`market-gold.png` |
 | US-17b | 点 ETF / 可转债 / 加密货币 | ETF 页是一张行情板（读数带 + 成交额/涨幅/跌幅切换，宽栏三列并排），可转债/币页仍是三张榜与总览条；都有真实行，页脚点名数据源与刷新节奏 | `market-etf.png`、`market-convertible.png`、`market-crypto.png` |
 | US-17b | 点加密货币的一行 | 打开 Binance 标的详情（stock 模板），K 线 `data-status=ready`；返回后页面栈关掉 | `market-crypto-detail.png` |

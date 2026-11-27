@@ -3182,8 +3182,13 @@ export const MARKET_CSS = `
   .dsh-invest-market-quote-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
 
-  /* 三格一行的全球指数在手机宽度上也退到两列（第三条换行，不留半张空表）。 */
+/*
+ * 三格正好是「一格三样」的组数，手机上一行放得下；只有窄到 300px 以下的
+ * dock 才退两列（再窄价码要折成省略号）。
+ */
+@container (max-width: 300px) {
   .dsh-invest-market-quote-board[data-layout='regions'] .dsh-invest-market-quote-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

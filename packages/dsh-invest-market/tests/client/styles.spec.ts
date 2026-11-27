@@ -113,9 +113,12 @@ describe('样式表', () => {
     const wide = MARKET_CSS.slice(wideAt, MARKET_CSS.indexOf('@container (max-width: 360px)'));
     expect(wide).toMatch(/\.dsh-invest-market-quote-board\[data-layout='regions'\]\s*\{[^}]*grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\)/);
     expect(wide).toMatch(/\.dsh-invest-market-quote-item\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) auto auto/);
-    // 手机宽度仍退到两列。
-    const phoneAt = MARKET_CSS.lastIndexOf('@container (max-width: 420px)');
-    expect(MARKET_CSS.slice(phoneAt)).toMatch(/\[data-layout='regions'\][^}]*repeat\(2, minmax\(0, 1fr\)\)/);
+    // 三格在手机上一行放得下，420px 不再把全球指数降成两列。
+    expect(MARKET_CSS).not.toMatch(/@container \(max-width: 420px\)[^@]*\[data-layout='regions'\]/);
+    // 只有 300px 以下的窄 dock 才退两列（再窄价码会被省略号吃掉）。
+    const dockAt = MARKET_CSS.indexOf('@container (max-width: 300px)');
+    expect(dockAt).toBeGreaterThan(0);
+    expect(MARKET_CSS.slice(dockAt)).toMatch(/\[data-layout='regions'\][^}]*repeat\(2, minmax\(0, 1fr\)\)/);
   });
 
   it('涨跌按 up/down 两档上色', () => {
