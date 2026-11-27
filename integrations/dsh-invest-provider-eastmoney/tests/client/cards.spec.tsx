@@ -1232,6 +1232,26 @@ describe('今天炒什么卡', () => {
     expect(container.textContent).toContain('09:30');
   });
 
+  it('卡片标题有原文地址时就是链接,点击不打开详情', () => {
+    const open = vi.fn();
+    const container = mount(createElement(FrameHarness, {
+      open,
+      children: createElement(TodayCard, props({ id: TODAY_ID, card: cardView(TODAY_ID), data: ready(NEWS) })),
+    }));
+    const lead = container.querySelector('[data-today-index="0"] .dsh-invest-eastmoney-today-title a');
+    expect(lead?.getAttribute('href')).toBe('https://example.com/a');
+    expect(lead?.getAttribute('target')).toBe('_blank');
+    expect(lead?.getAttribute('rel')).toBe('noreferrer noopener');
+    expect(lead?.textContent).toBe('要闻标题 1');
+    // 链接命中外框的让路判据:自己的跳转优先,不同时压开详情栈。
+    expect(lead?.closest(FRAME_INTERACTIVE_SELECTOR)).toBe(lead);
+
+    // 没有地址的行退回纯文本,整卡点击照旧进详情。
+    expect(container.querySelector('[data-today-index="1"] a')).toBeNull();
+    click(container.querySelector('[data-today-index="1"] .dsh-invest-eastmoney-today-title') as Element);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
   it('详情画更多条目并给原文链接', () => {
     const container = mount(createElement(TodayDetail, detailProps({ data: ready(NEWS) })));
     expect(container.querySelectorAll('[data-today-index]')).toHaveLength(8);
