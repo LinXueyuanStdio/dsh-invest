@@ -264,7 +264,11 @@ const CAPITAL_FLOW: CapitalFlowPayload = {
 
 const CALENDAR: CalendarPayload = {
   rows: [
-    { date: '2026-11-19', time: '09:30', event: '中国11月LPR报价', importance: 4, country: '中国', previous: '3.10%', forecast: '3.10%', actual: '3.10%' },
+    {
+      date: '2026-11-19', time: '09:30', event: '中国11月LPR报价', importance: 4, country: '中国',
+      previous: '3.10%', forecast: '3.10%', actual: '3.10%',
+      url: 'https://wallstreetcn.com/calendar/CN123456/overview',
+    },
     { date: '2026-11-19', time: '21:30', event: '美国初请失业金人数', importance: 2, country: '美国', previous: '21.0万人', forecast: '21.5万人' },
     { date: '2026-11-20', event: '欧元区CPI同比', importance: 3, country: '欧元区', forecast: '2.1%' },
     { date: '2026-11-20', time: '22:45', event: '美国11月Markit制造业PMI', importance: 3, country: '美国', previous: '51.2' },
@@ -277,7 +281,10 @@ const CALENDAR: CalendarPayload = {
 
 const MA: MaPayload = {
   rows: [
-    { date: '2026-11-19', code: '600095', name: '上海大智慧股份有限公司', acquirer: '湘财股份有限公司', progress: '交易所中止审核', amount: 3.34e9 },
+    {
+      date: '2026-11-19', code: '600095', listedName: '湘财股份', name: '上海大智慧股份有限公司',
+      acquirer: '湘财股份有限公司', progress: '交易所中止审核', amount: 3.34e9,
+    },
     { date: '2026-11-18', name: '某标的资产', progress: '签署协议' },
     { date: '2026-11-18', code: '000001', name: '香港某股权', acquirer: '买方甲', progress: '实施中' },
     { date: '2026-11-17', code: '600000', name: '标的乙', acquirer: '买方乙', progress: '实施中', amount: 5000 },
@@ -732,7 +739,7 @@ describe('财经日历卡', () => {
     expect(container.textContent).toContain('数据来源：华尔街见闻');
   });
 
-  it('没有标的行：点行落到整卡 open()，不触发 openInstrument', () => {
+  it('事件标题是原文链接,行本身仍落到整卡 open()', () => {
     const open = vi.fn();
     const openInstrument = vi.fn();
     const container = mount(createElement(FrameHarness, {
@@ -747,7 +754,13 @@ describe('财经日历卡', () => {
     }));
     const row = container.querySelector('[data-calendar-index="0"]');
     expect(row?.getAttribute('data-card-interactive')).toBeNull();
-    expect(row?.querySelector('button')).toBeNull();
+    // 标题是原文链接(链接天然命中外框让路判据),没有原文页的行不编造链接。
+    const link = row?.querySelector('.dsh-invest-eastmoney-calendar-event a');
+    expect(link?.getAttribute('href')).toBe('https://wallstreetcn.com/calendar/CN123456/overview');
+    expect(link?.getAttribute('target')).toBe('_blank');
+    expect(link?.closest(FRAME_INTERACTIVE_SELECTOR)).toBe(link);
+    expect(container.querySelector('[data-calendar-index="1"] .dsh-invest-eastmoney-calendar-event a')).toBeNull();
+
     click(row as Element);
     expect(open).toHaveBeenCalledTimes(1);
     expect(openInstrument).not.toHaveBeenCalled();
@@ -792,6 +805,9 @@ describe('财经日历详情', () => {
     expect(container.textContent).toContain('实际');
     expect(container.textContent).toContain('加拿大9月零售销售');
     expect(container.textContent).toContain('美国11月非农就业');
+    // 详情与卡片同一个链接来源。
+    expect(container.querySelector('.dsh-invest-eastmoney-calendar-event a')?.getAttribute('href'))
+      .toBe('https://wallstreetcn.com/calendar/CN123456/overview');
     expect((rows[0] as HTMLElement).textContent).toContain('3.10%');
     expect(container.textContent).toContain('数据来源：华尔街见闻');
   });
@@ -885,7 +901,7 @@ describe('并购重组卡', () => {
     expect(en.textContent).toContain('259.00M');
   });
 
-  it('没有标的行：点行落到整卡 open()，不触发 openInstrument', () => {
+  it('上市公司是行内按钮,点它进标的详情;点行仍落到整卡 open()', () => {
     const open = vi.fn();
     const openInstrument = vi.fn();
     const container = mount(createElement(FrameHarness, {
@@ -898,12 +914,23 @@ describe('并购重组卡', () => {
         openInstrument,
       })),
     }));
+    const listed = container.querySelector('[data-ma-listed="600095"]');
+    expect(listed?.getAttribute('data-card-interactive')).toBe('true');
+    expect(listed?.textContent).toContain('上市公司');
+    expect(listed?.textContent).toContain('湘财股份');
+    click(listed as Element);
+    expect(openInstrument).toHaveBeenCalledWith('eastmoney.sh.stock:600095', undefined, '湘财股份');
+    expect(open).not.toHaveBeenCalled();
+
+    // 没有上市公司代码的行不画这个按钮。
+    expect(container.querySelector('[data-ma-index="1"] [data-ma-listed]')).toBeNull();
+
+    // 行本身不是可交互控件:点行(日期格)仍冒泡到整卡。
     const row = container.querySelector('[data-ma-index="0"]');
     expect(row?.getAttribute('data-card-interactive')).toBeNull();
-    expect(row?.querySelector('button')).toBeNull();
-    click(row as Element);
+    click(row?.querySelector('.dsh-invest-eastmoney-ma-date') as Element);
     expect(open).toHaveBeenCalledTimes(1);
-    expect(openInstrument).not.toHaveBeenCalled();
+    expect(openInstrument).toHaveBeenCalledTimes(1);
   });
 
   it('英文界面用英文标签', () => {

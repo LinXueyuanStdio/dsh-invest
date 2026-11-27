@@ -65,6 +65,7 @@ export const DICT_ZH = {
   'ma.date': '日期',
   'ma.name': '交易标的',
   'ma.code': '股票代码',
+  'ma.listed': '上市公司',
   'ma.acquirer': '买方',
   'ma.progress': '进展',
   'ma.amount': '金额',

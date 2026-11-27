@@ -214,7 +214,7 @@ test.describe('US-2 首页发现卡片', () => {
     await expect(leadLink).toHaveAttribute('href', /^https?:\/\//);
     await expect(leadLink).toHaveAttribute('target', '_blank');
     const [article] = await Promise.all([
-      page.waitForEvent('popup'),
+      page.waitForEvent('popup', { timeout: 15_000 }),
       leadLink.click(),
     ]);
     await expect(page.locator('.dsh-invest-home-detail[data-card-id="eastmoney:today"]')).toBeHidden();
@@ -317,12 +317,26 @@ test.describe('US-2 首页发现卡片', () => {
     await shot(page, testInfo, 'us2-calendar');
     if (await calendar.getAttribute('data-card-state') === 'ready') {
       await expect(calendar).toContainText(/数据来源：华尔街见闻|Source: Wallstreetcn/);
+      /*
+       * 事件标题在上游给了原文页时就是链接:点它开新标签页,不压开卡片详情栈。
+       * 上游有些条目没有 uri(前瞻/全天事件),所以按「有没有链接」决定是否点。
+       */
+      const eventLink = calendar.locator('[data-calendar-index] .dsh-invest-eastmoney-calendar-event a').first();
+      if (await eventLink.count() > 0) {
+        await expect(eventLink).toHaveAttribute('href', /^https?:\/\//);
+        const [source] = await Promise.all([
+          page.waitForEvent('popup', { timeout: 15_000 }),
+          eventLink.click(),
+        ]);
+        await expect(page.locator('.dsh-invest-home-detail[data-card-id="eastmoney:calendar"]')).toBeHidden();
+        await source.close();
+      }
     }
 
-    // ── 并购重组:自有详情(不是标的页)的入口 ─────────────────────────
+    // ── 并购重组:上市公司行内按钮 + 自有详情 ────────────────────────
     /*
-     * 并购标的未必是上市公司,所以这张卡没有行内标的动作 —— 详情是卡片自己的
-     * `card-details`。点标题进栈、Esc 回网格,证明这条路径在真页面上接通;
+     * 并购标的不一定是上市公司,所以行内只把事件所属的上市公司(标了「上市公司」)
+     * 做成按钮;点它进标的详情。卡片标题仍进卡片自己的 `card-details` 栈。
      * 上游临时不可用时详情画错误态,不在这里断言数据面。
      */
     const ma = slot(page, 'eastmoney:ma');
@@ -334,6 +348,17 @@ test.describe('US-2 首页发现卡片', () => {
      * 故事不负责断言并购重组的上游有货。
      */
     const maHasRows = await ma.locator('[data-ma-index]').count() > 0;
+    const maListed = ma.locator('[data-ma-listed]').first();
+    if (await maListed.count() > 0) {
+      const listedName = await maListed.locator('.dsh-invest-eastmoney-ma-listed-name').textContent();
+      await maListed.click();
+      const listedPage = page.locator('.dsh-invest-instrument-page');
+      await expect(listedPage).toBeVisible({ timeout: 15_000 });
+      await expect(listedPage.locator('.dsh-invest-instrument-name')).toHaveText(listedName ?? '');
+      await shot(page, testInfo, 'us2-ma-listed');
+      await listedPage.locator('[data-testid="instrument-detail-back"]').click();
+      await expect(listedPage).toBeHidden({ timeout: 15_000 });
+    }
     await ma.locator('.dsh-invest-home-card-title').click();
     const maDetail = page.locator('.dsh-invest-home-detail[data-card-id="eastmoney:ma"]');
     await expect(maDetail).toBeVisible({ timeout: 15_000 });

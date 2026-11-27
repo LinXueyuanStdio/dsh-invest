@@ -567,6 +567,8 @@ export const EASTMONEY_CSS = `
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.dsh-invest-eastmoney-calendar-event a { color: inherit; text-decoration: none; }
+.dsh-invest-eastmoney-calendar-event a:hover { text-decoration: underline; text-underline-offset: 2px; }
 
 .dsh-invest-eastmoney-calendar-meta {
   display: flex;
@@ -871,6 +873,28 @@ export const EASTMONEY_CSS = `
   font-size: 11px;
 }
 
+.dsh-invest-eastmoney-ma-listed {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--eastmoney-accent, #2563eb);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+.dsh-invest-eastmoney-ma-listed:hover { text-decoration: underline; text-underline-offset: 2px; }
+.dsh-invest-eastmoney-ma-listed:focus-visible { outline: 2px solid var(--eastmoney-accent, #2563eb); outline-offset: 1px; }
+.dsh-invest-eastmoney-ma-listed-label { color: var(--eastmoney-muted); font-size: 10px; white-space: nowrap; }
+.dsh-invest-eastmoney-ma-listed-name {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .dsh-invest-eastmoney-ma-code {
   color: var(--eastmoney-muted);
   font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);

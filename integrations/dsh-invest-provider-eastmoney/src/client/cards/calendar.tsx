@@ -2,7 +2,8 @@
  * 财经日历卡与详情。
  *
  * 卡片画 6 个**即将发布**的事件（日期+时间 / 事件 / 重要度 / 地区 / 公布值/预期/前值），
- * **没有标的行** —— 点卡片任何位置都由首页外框打开详情，所以这里一行按钮都不挂。
+ * **没有标的行** —— 点卡片其它位置由首页外框打开详情。事件标题在上游给了原文页
+ * （华尔街见闻的日历条目页）时是链接，点它直接跳原文。
  * 详情是更大的事件表：日期/时间/事件/重要度/地区/前值/预期/实际，最多 20 行（与
  * dataset 的默认 `limit` 一致，不再声称「全部」）；底部标注数据来源（华尔街见闻）。
  *
@@ -41,6 +42,7 @@ interface EventRow {
   readonly previous?: string;
   readonly forecast?: string;
   readonly actual?: string;
+  readonly url?: string;
 }
 
 /**
@@ -62,6 +64,7 @@ function eventsOf(value: unknown): readonly EventRow[] | undefined {
     const previous = textOf(row['previous']);
     const forecast = textOf(row['forecast']);
     const actual = textOf(row['actual']);
+    const url = typeof row['url'] === 'string' && /^https?:\/\//.test(row['url']) ? row['url'] : undefined;
     parsed.push({
       date,
       event,
@@ -73,6 +76,7 @@ function eventsOf(value: unknown): readonly EventRow[] | undefined {
       ...(previous === undefined ? {} : { previous }),
       ...(forecast === undefined ? {} : { forecast }),
       ...(actual === undefined ? {} : { actual }),
+      ...(url === undefined ? {} : { url }),
     });
   }
   return parsed;
@@ -109,7 +113,7 @@ function datePartsOf(date: string): { readonly month: string; readonly day: stri
   return { month: match[1] ?? '', day: match[2] ?? '' };
 }
 
-/** 卡片里的一行事件（不是按钮：整卡点击归首页外框）。 */
+/** 卡片里的一行事件（行本身不是按钮：整卡点击归首页外框；标题可能是原文链接）。 */
 function CalendarLine(props: {
   readonly row: EventRow;
   readonly index: number;
@@ -138,7 +142,15 @@ function CalendarLine(props: {
         {row.time === undefined ? null : <span className="dsh-invest-eastmoney-calendar-time">{row.time}</span>}
       </span>
       <span className="dsh-invest-eastmoney-calendar-main">
-        <span className="dsh-invest-eastmoney-calendar-event" title={row.event}>{row.event}</span>
+        <span className="dsh-invest-eastmoney-calendar-event" title={row.event}>
+          {row.url === undefined
+            ? row.event
+            : (
+              <a href={row.url} target="_blank" rel="noreferrer noopener">
+                {row.event}
+              </a>
+            )}
+        </span>
         <span className="dsh-invest-eastmoney-calendar-meta">
           {row.country === undefined ? null : (
             <span className="dsh-invest-eastmoney-calendar-country">{row.country}</span>
