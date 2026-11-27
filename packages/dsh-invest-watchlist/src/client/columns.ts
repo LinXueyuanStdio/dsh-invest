@@ -87,7 +87,7 @@ export function isBuiltInColumnId(id: string): boolean {
 const HIDDEN_BY_DEFAULT: ReadonlySet<string> = new Set(['chg', 'turnover', 'vr', 'funding']);
 
 /**
- * 一列的默认显隐(没有 `view` 条目时)。注入列默认可见。
+ * 一列的默认显隐(没有 `view` 条目时)。注入列默认隐藏,由用户在列菜单里打开。
  * @param id - 贡献 id。
  * @returns 是否默认显示。
  */

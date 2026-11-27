@@ -50,7 +50,7 @@ describe('腾讯参考列', () => {
     const column = columns[0]!;
     expect(column.id).toBe('tencent:open');
     expect(column.data).toEqual(['open']);
-    expect((column.title as () => string)()).toBe('High');
+    expect((column.title as () => string)()).toBe('Open');
     expect(column.cell({ item: ITEM, quote: { cells: { open: 12 } } as never, t: () => '' })).toBe('12.00');
     expect(column.cell({ item: ITEM, quote: undefined, t: () => '' })).toBe('—');
   });
@@ -58,6 +58,6 @@ describe('腾讯参考列', () => {
   it('中文界面用中文字典', () => {
     const { ctx, columns } = fakeContext('zh');
     apply(ctx as never);
-    expect((columns[0]!.title as () => string)()).toBe('最高价');
+    expect((columns[0]!.title as () => string)()).toBe('开盘价');
   });
 });

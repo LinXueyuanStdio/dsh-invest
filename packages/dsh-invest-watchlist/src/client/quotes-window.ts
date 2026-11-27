@@ -30,21 +30,34 @@ export function quotesWindowOf(
   visibleIds: readonly string[],
   columns: readonly ResolvedColumn[],
 ): WatchlistQuotesWindow {
-  const byId = new Map<string, WatchlistItem>();
+  const marketById = new Map<string, string>();
   for (const item of items) {
     const id = String(item.instrumentId);
-    if (!byId.has(id)) byId.set(id, item);
+    if (!marketById.has(id) && item.market !== undefined) marketById.set(id, item.market);
   }
+  const fields = [...new Set(columns.flatMap((column) => column.contribution.data ?? []))].sort();
+  return { rows: quotesRowsOf(visibleIds, marketById), fields };
+}
+
+/**
+ * 只映射 grid 报来的 id（保序、去重），避免每次滚动重扫整份 membership。
+ * @param visibleIds - 可见 instrumentId。
+ * @param marketById - 预先建好的 instrumentId → market 提示。
+ * @returns 订阅行。
+ */
+export function quotesRowsOf(
+  visibleIds: readonly string[],
+  marketById: ReadonlyMap<string, string>,
+): WatchlistRowKey[] {
   const rows: WatchlistRowKey[] = [];
   const seen = new Set<string>();
   for (const id of visibleIds) {
     if (seen.has(id)) continue;
     seen.add(id);
-    const market = byId.get(id)?.market;
+    const market = marketById.get(id);
     rows.push(market === undefined ? { id } : { id, market });
   }
-  const fields = [...new Set(columns.flatMap((column) => column.contribution.data ?? []))].sort();
-  return { rows, fields };
+  return rows;
 }
 
 /**
@@ -52,10 +65,13 @@ export function quotesWindowOf(
  * @param face - `ctx.invest.quotes`；缺席时 undefined。
  * @returns store 用的订阅面。
  */
-export function quotesStreamOf(face: QuotesFace | undefined): WatchlistQuotesStream | undefined {
+export function quotesStreamOf(
+  face: QuotesFace | undefined,
+  features?: readonly string[],
+): WatchlistQuotesStream | undefined {
   if (face === undefined) return undefined;
   const subscribeRows = face.subscribeRows;
-  if (typeof subscribeRows === 'function') {
+  if (typeof subscribeRows === 'function' && (features === undefined || features.includes('quoteFields'))) {
     return {
       subscribe(window, onQuotes, onError, onStatus) {
         return subscribeRows.call(face, window, {

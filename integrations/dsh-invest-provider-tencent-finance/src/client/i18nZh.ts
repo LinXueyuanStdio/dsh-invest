@@ -52,7 +52,7 @@ export const DICT_ZH = {
   'global.high': '最高',
   'global.low': '最低',
   'global.marketTime': '行情时间',
-  'column.open': '最高价',
+  'column.open': '开盘价',
 } as const;
 
 /** 一份字典必须覆盖的 key。 */

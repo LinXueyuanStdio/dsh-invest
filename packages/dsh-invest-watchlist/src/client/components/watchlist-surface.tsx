@@ -103,7 +103,7 @@ import { WATCHLIST_WINDOW_ID } from '../constants.ts';
 const NO_QUOTES: ReadonlyMap<string, WatchlistQuote> = new Map();
 import { createWatchlistApi, type FetchLike, type WatchlistSourceInfo } from '../api.ts';
 import { observePanelVisibility } from '../visibility.ts';
-import { quotesStreamOf, quotesWindowOf } from '../quotes-window.ts';
+import { quotesRowsOf, quotesStreamOf } from '../quotes-window.ts';
 import { createWatchlistStore, type WatchlistQuotesStream } from '../store.ts';
 import {
   clampSplitPct,
@@ -830,7 +830,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 探测按存在性而不是版本号 —— 旧核心没有 `quotes` 这一面。
    */
   const quotesStream = useMemo<WatchlistQuotesStream | undefined>(
-    () => quotesStreamOf(props.invest?.quotes),
+    () => quotesStreamOf(props.invest?.quotes, props.invest?.features),
     [props.invest],
   );
   const queryScope = props.scope.kind === 'global' ? 'global' : 'workspace';
@@ -1006,6 +1006,14 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * grid-table.tsx)。否则「挤压」的终点是把列静默吞掉,用户既看不到也没法滑到。
    */
   const visibleColumns = useMemo(() => columns.filter((column) => column.visible), [columns]);
+  const marketById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of document?.items ?? []) {
+      const id = String(item.instrumentId);
+      if (!map.has(id) && item.market !== undefined) map.set(id, item.market);
+    }
+    return map;
+  }, [document?.items]);
   const quotesFields = useMemo(
     () => [...new Set(visibleColumns.flatMap((column) => column.contribution.data ?? []))].sort().join(','),
     [visibleColumns],
@@ -2889,7 +2897,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
               // 窄屏没有常驻右栏:点行就是「打开这只票的详情」。
               if (detailNarrow) setDetailOpen(true);
             },
-            onVisibleRange: (ids: readonly string[]) => store.setQuotesVisible(quotesWindowOf(document?.items ?? [], ids, []).rows),
+            onVisibleRange: (ids: readonly string[]) => store.setQuotesVisible(quotesRowsOf(ids, marketById)),
             /*
              * 右键先选中再开菜单。不选的话「置顶/从自选移除」作用于**上一个**
              * 选中行 —— 菜单明明开在 SOL 上,删掉的却是 ETH。

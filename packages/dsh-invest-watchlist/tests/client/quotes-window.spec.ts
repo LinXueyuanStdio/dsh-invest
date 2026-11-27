@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { WatchlistColumnContribution, WatchlistItem } from 'dsh-invest/client/service';
-import { quotesStreamOf, quotesWindowOf } from '../../src/client/quotes-window.ts';
+import { quotesRowsOf, quotesStreamOf, quotesWindowOf } from '../../src/client/quotes-window.ts';
 import type { ResolvedColumn } from '../../src/client/columns.ts';
 
 function item(id: string, market?: string): WatchlistItem {
@@ -40,6 +40,24 @@ describe('可见窗口', () => {
       rows: [{ id: 'a', market: 'stock' }, { id: 'b' }],
       fields: ['open', 'price'],
     });
+  });
+
+  it('quotesRowsOf 只映射报来的 id，重复保序', () => {
+    const marketById = new Map([['a', 'stock'], ['b', 'etf']]);
+    expect(quotesRowsOf(['a', 'a', 'b', 'c'], marketById)).toEqual([
+      { id: 'a', market: 'stock' },
+      { id: 'b', market: 'etf' },
+      { id: 'c' },
+    ]);
+  });
+
+  it('features 没有 quoteFields 时不走新面', () => {
+    const subscribe = vi.fn(() => () => undefined);
+    const subscribeRows = vi.fn(() => () => undefined);
+    const stream = quotesStreamOf({ subscribe, subscribeRows } as never, ['watchlist']);
+    stream?.subscribe({ rows: [{ id: 'a' }], fields: ['pe'], refreshSec: 5 }, () => {});
+    expect(subscribe).toHaveBeenCalled();
+    expect(subscribeRows).not.toHaveBeenCalled();
   });
 
   it('旧面没有 subscribeRows 时退回 ids', () => {
