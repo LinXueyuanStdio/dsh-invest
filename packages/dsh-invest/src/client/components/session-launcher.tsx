@@ -201,8 +201,8 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
     ? undefined
     : (availableExecutors?.find((item) => item.paperExecutorId === paperExecutor.id)
       /*
-       * 湖的 `paperExecutorId` 是从 `venue:marketType` 拼出来的，执行器 id 却可能沿用
-       * 旧市场段（`paper:binance:usdm`）；对不上时按执行器自己的市场键找回同一行。
+       * 湖的 `paperExecutorId` 是从 `venue:marketType` 拼出来的；对不上时按执行器
+       * 自己的市场键找回同一行（执行器 id 段不一定等于市场键）。
        */
       ?? (paperExecutor.venue === undefined || paperExecutor.marketType === undefined
         ? undefined

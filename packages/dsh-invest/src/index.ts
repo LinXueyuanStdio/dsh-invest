@@ -603,7 +603,8 @@ const MAX_BODY_BYTES = 1024 * 1024;
 
 /** 读完请求体的三种结论。 */
 const EXECUTION_KIND_RULES: readonly ExecutionKindRule[] = [
-  { pluginId: 'binance', marketType: 'usdm', kind: 'perp' },
+  { pluginId: 'binance', marketType: 'linear-usdt', kind: 'perp' },
+  { pluginId: 'binance', marketType: 'inverse-btc', kind: 'perp' },
   { pluginId: 'binance', marketType: 'spot', kind: 'spot' },
   { pluginId: 'longbridge', marketType: 'stock', kind: 'hk' },
   { pluginId: 'huatai', marketType: 'stock', kind: 'ashare' },
@@ -5047,7 +5048,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       const lakeProcessRoot = (): string => process.env.DSH_INVEST_WORKSPACE ?? process.cwd();
       const lakeRuntime = createLakeRuntime({
         workspace: lakeProcessRoot,
-        /* 湖按 `venue:marketType` 认市场，执行器 id 的市场段不一定等于它（`paper:binance:usdm`）。 */
+        /* 按执行器自带的 marketType 认市场，不要从 id 段推。 */
         paperExecutorOf: (venue, marketType) => executorsForRoot(lakeProcessRoot()).list()
           .find((executor) => executor.venue === venue
             && executor.marketType === marketType

@@ -68,7 +68,7 @@ describe('Binance exchange adapter', () => {
       capabilities: probe.capabilities,
       ...(probe.meta === undefined ? {} : { probeMeta: probe.meta }),
     });
-    expect(cards.accounts.map((account) => account.executorId)).toEqual(['live:binance:spot', 'live:binance:usdm']);
+    expect(cards.accounts.map((account) => account.executorId)).toEqual(['live:binance:spot', 'live:binance:linear-usdt']);
     expect(cards.sources).toEqual([
       { market: 'spot', label: 'Main · Spot', baseUrl: 'https://spot-data.test' },
       { market: 'perp', label: 'Main · Futures', baseUrl: 'https://futures-data.test' },

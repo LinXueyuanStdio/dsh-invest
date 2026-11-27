@@ -13,7 +13,7 @@
 
 import { createHmac } from 'node:crypto';
 import type { OrderStatusView, TradingAccount } from 'dsh-invest';
-import { LINEAR_PREFIX } from '../shared/market.ts';
+import { INVERSE_MARKET, LINEAR_MARKET, LINEAR_PREFIX } from '../shared/market.ts';
 import { executionError, type ExecutionErrorCode } from './execution-error.ts';
 
 /** 最小 fetch 面,便于测试注入。 */
@@ -263,14 +263,13 @@ export function createBinanceRest(options: BinanceRestOptions): BinanceRest {
     const cached = timeOffsets.get(origin);
     if (cached !== undefined && now() - cached.at < TIME_CACHE_MS) return cached.offset;
     /*
-     * COIN-M 与 USDⓈ-M 共用 testnet 主机,只看 origin 分不出来;执行器 id 与
-     * live 的 `dapi` origin 都能指认它。时间端点的路径前缀必须跟着市场走,
+     * COIN-M 与 USDⓈ-M 共用 testnet 主机,只看 origin 分不出来;执行器 id 的市场段
+     * 与 live 的 `dapi` origin 都能指认它。时间端点的路径前缀必须跟着市场走,
      * 否则 -1021 重试会打到不存在的 `/api/v3/time`。
      */
-    const coinm = account.executorId.includes('coinm') || origin.includes('dapi');
-    const futures = account.executorId.includes('usdm')
-      || account.executorId.includes('futures')
-      || origin.includes('fapi');
+    const market = account.executorId.split(':')[2] ?? '';
+    const coinm = market === INVERSE_MARKET || origin.includes('dapi');
+    const futures = market === LINEAR_MARKET || origin.includes('fapi');
     const timePath = coinm ? '/dapi/v1/time' : futures ? '/fapi/v1/time' : '/api/v3/time';
     try {
       const response = await (await fetchFor(account))(`${origin}${timePath}`, {

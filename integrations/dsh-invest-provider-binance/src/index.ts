@@ -3,7 +3,7 @@
  *
  * 核心不认识 `klines` / `exchangeInfo` / `PERPETUAL`,也不知道 HMAC 签名怎么拼;
  * 它只提供注册面。缺了这个包,图表里没有 `BINANCE`,交易账户页没有
- * Binance 适配器,行情湖也没有 `binance:spot|usdm|coinm` 这几格,标的详情没有盘口。
+ * Binance 适配器,行情湖也没有 `binance:spot|linear-usdt|inverse-btc` 这几格,标的详情没有盘口。
  *
  * 本模块**不** value-import 核心,也不被核心 import —— 两侧只共享类型契约。
  *
@@ -20,7 +20,6 @@ import type {
   ExecutorScope,
   InvestHostCtx,
   TradingAccount,
-  MarketKey,
 } from 'dsh-invest';
 import type { BinanceFetch } from './host/binance-rest.ts';
 import { createBinanceExecutor } from './host/binance-spot.ts';
@@ -111,7 +110,7 @@ function fetchOf(scope: ExecutorScope): (account: TradingAccount) => Promise<Bin
 /** 现货执行器（paper 走本地账本，testnet/live 共用一个实现）。 */
 function spotExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: import('dsh-invest').ProviderCredentials) {
   if (mode === 'paper') {
-    return createBinanceSpotPaperExecutor({ scope, id: 'paper:binance:spot', venue: 'binance', now: scope.now });
+    return createBinanceSpotPaperExecutor({ scope, id: binanceExecutorId('paper', SPOT_MARKET), venue: 'binance', now: scope.now });
   }
   return {
     ...createBinanceExecutor({
@@ -119,9 +118,9 @@ function spotExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: i
       now: scope.now,
       ...(credentials === undefined ? {} : { credentials }),
     }),
-    id: `${mode}:binance:spot`,
+    id: binanceExecutorId(mode, SPOT_MARKET),
     venue: 'binance',
-    marketType: 'spot',
+    marketType: SPOT_MARKET,
     settlementDays: 0,
     description: { zh: 'Binance 现货（testnet/live）', en: 'Binance spot (testnet/live)' },
     mode,
@@ -129,10 +128,10 @@ function spotExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: i
   };
 }
 
-/** USDⓈ-M 执行器；旧 id 段是 `usdm`，不是 marketKey。 */
+/** USDⓈ-M 执行器；id 的市场段是 `linear-usdt`。 */
 function usdmExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: import('dsh-invest').ProviderCredentials) {
   if (mode === 'paper') {
-    return createBinanceUsdmPaperExecutor({ scope, id: 'paper:binance:usdm', venue: 'binance', now: scope.now });
+    return createBinanceUsdmPaperExecutor({ scope, id: binanceExecutorId('paper', LINEAR_MARKET), venue: 'binance', now: scope.now });
   }
   return {
     ...createBinanceFuturesExecutor({
@@ -141,7 +140,7 @@ function usdmExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: i
       ...(scope.connect === undefined ? {} : { connectOf: scope.connect }),
       ...(credentials === undefined ? {} : { credentials }),
     }),
-    id: `${mode}:binance:usdm`,
+    id: binanceExecutorId(mode, LINEAR_MARKET),
     venue: 'binance',
     marketType: LINEAR_MARKET,
     settlementDays: 0,
@@ -151,10 +150,10 @@ function usdmExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: i
   };
 }
 
-/** COIN-M 反向永续执行器（paper 走本地账本，币本位记账）。 */
+/** COIN-M 反向永续执行器（paper 走本地账本，币本位记账；id 段 `inverse-btc`）。 */
 function coinmExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: import('dsh-invest').ProviderCredentials) {
   if (mode === 'paper') {
-    return createBinanceCoinmPaperExecutor({ scope, id: 'paper:binance:coinm', venue: 'binance', now: scope.now });
+    return createBinanceCoinmPaperExecutor({ scope, id: binanceExecutorId('paper', INVERSE_MARKET), venue: 'binance', now: scope.now });
   }
   return {
     ...createBinanceCoinmExecutor({
@@ -162,7 +161,7 @@ function coinmExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: 
       now: scope.now,
       ...(credentials === undefined ? {} : { credentials }),
     }),
-    id: `${mode}:binance:coinm`,
+    id: binanceExecutorId(mode, INVERSE_MARKET),
     venue: 'binance',
     marketType: INVERSE_MARKET,
     settlementDays: 0,
@@ -180,15 +179,13 @@ function coinmExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: 
  * @returns 执行切面。
  */
 /**
- * 日线变体：`paper:binance-1d:spot`，只读 `binance/spot` 的 1d 序列。
+ * 日线变体：`paper:binance:spot:1d`，只读 `binance/spot` 的 1d 序列。
  *
  * 与 `binanceExecutionFacet` 分开：它只声明 paper、只覆盖现货，执行器的身份
  * 是 `binance-1d`，行情仍从 `binance` 读。
  * @returns 只含 paper 的执行切面。
  */
 export function binanceDailyExecutionFacet(): ExecutionFacet {
-  /** 市场键 → 旧 id 段（spot/usdm/coinm）。 */
-  const segmentOf = (market: MarketKey): string => market === SPOT_MARKET ? 'spot' : market === LINEAR_MARKET ? 'usdm' : 'coinm';
   return {
     perMarket: true,
     caps: {
@@ -198,9 +195,9 @@ export function binanceDailyExecutionFacet(): ExecutionFacet {
     },
     credential: [],
     modesFor: () => ['paper'],
-    executorId: (mode, one) => `${mode}:binance:${segmentOf(one)}:1d`,
+    executorId: (mode, one) => `${mode}:binance:${one}:1d`,
     createIn: (mode, one, scope) => {
-      const id = `${mode}:binance:${segmentOf(one)}:1d`;
+      const id = `${mode}:binance:${one}:1d`;
       const common = { scope, id, venue: 'binance', dataVenue: 'binance', timeframe: '1d', now: scope.now } as const;
       if (one === SPOT_MARKET) return createBinanceSpotPaperExecutor(common);
       if (one === LINEAR_MARKET) return createBinanceUsdmPaperExecutor(common);

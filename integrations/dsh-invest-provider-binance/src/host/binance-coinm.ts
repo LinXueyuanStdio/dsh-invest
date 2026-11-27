@@ -223,8 +223,8 @@ export function createBinanceCoinmExecutor(options: BinanceCoinmExecutorOptions 
   }
 
   return {
-    // 行情身份已合并成 `binance`；注册表里的执行器 id 仍由 manifest 的
-    // `executorId(mode, market)` 给（`<mode>:binance:coinm`）。
+    // 行情身份已合并成 `binance`；注册表里的执行器 id 由 manifest 的
+    // `executorId(mode, market)` 给（`<mode>:binance:inverse-btc`）。
     id: 'binance',
     modes: ['testnet', 'live'],
     market: 'perp',

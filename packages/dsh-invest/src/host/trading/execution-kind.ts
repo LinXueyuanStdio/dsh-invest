@@ -1,9 +1,10 @@
 /**
- * 旧 ExecutorFactory id → 新执行会话的 `kind`。
+ * ExecutorFactory id → 执行会话的 `kind`。
  *
- * provider 的 market 段并不只有 usdm/spot/stock：还有 coinm、linear-usdc、etf、
- * prediction、fx、us-stock、stock:1d 等。这里只做**显示/分组**归类，不改变
- * provider 的 id；无法识别的 market 保留原名，绝不丢注册。
+ * provider 的 market 段是规范市场键或它自己的品种名：`spot`、`linear-usdt`、
+ * `inverse-btc`、`linear-usdc`、`stock`、`etf`、`prediction`、`fx`、`us-stock`、
+ * `stock:1d` 等。这里只做**显示/分组**归类，不改变 provider 的 id；无法识别的
+ * market 保留原名，绝不丢注册。
  */
 
 const TIMEFRAME = /^\d+[mhdw]$/i;
@@ -17,8 +18,8 @@ export function marketSegmentOf(executorId: string): string | undefined {
 /** market 段 → 新执行会话 kind。 */
 export function kindOfMarket(market: string | undefined, pluginId: string): string {
   switch (market) {
-    case 'usdm':
-    case 'coinm':
+    case 'linear-usdt':
+    case 'inverse-btc':
     case 'linear-usdc':
     case 'linear-pusd':
     case 'perp':
@@ -42,7 +43,7 @@ export function kindOfMarket(market: string | undefined, pluginId: string): stri
   }
 }
 
-/** 旧 executor id → kind。plugin 从 id 的第二段取。 */
+/** 执行器 id → kind。plugin 从 id 的第二段取。 */
 export function kindOfExecutorId(executorId: string): string {
   const parts = executorId.split(':');
   const pluginId = parts[1] ?? '';

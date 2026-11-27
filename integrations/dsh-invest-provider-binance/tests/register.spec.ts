@@ -63,8 +63,8 @@ describe('apply', () => {
       methods: ['createOrder', 'cancelOrder', 'fetchBalance', 'fetchPositions'],
     });
     expect(execution.executorId!('paper', 'spot')).toBe('paper:binance:spot');
-    expect(execution.executorId!('testnet', 'linear-usdt')).toBe('testnet:binance:usdm');
-    expect(execution.executorId!('live', 'inverse-btc')).toBe('live:binance:coinm');
+    expect(execution.executorId!('testnet', 'linear-usdt')).toBe('testnet:binance:linear-usdt');
+    expect(execution.executorId!('live', 'inverse-btc')).toBe('live:binance:inverse-btc');
     expect(execution.modesFor!('spot')).toEqual(['paper', 'testnet', 'live']);
     expect(execution.modesFor!('linear-usdt')).toEqual(['paper', 'testnet', 'live']);
     expect(execution.modesFor!('inverse-btc')).toEqual(['paper', 'testnet', 'live']);
@@ -73,9 +73,9 @@ describe('apply', () => {
     expect(adapter.id).toBe('binance');
     expect(execution.credential).toEqual(adapter.credentialFields);
     expect(adapter.executorIds).toEqual([
-      'paper:binance:spot', 'paper:binance:usdm', 'paper:binance:coinm',
-      'testnet:binance:spot', 'testnet:binance:usdm', 'testnet:binance:coinm',
-      'live:binance:spot', 'live:binance:usdm', 'live:binance:coinm',
+      'paper:binance:spot', 'paper:binance:linear-usdt', 'paper:binance:inverse-btc',
+      'testnet:binance:spot', 'testnet:binance:linear-usdt', 'testnet:binance:inverse-btc',
+      'live:binance:spot', 'live:binance:linear-usdt', 'live:binance:inverse-btc',
     ]);
     // 投影出来的每一条（按 modesFor 收窄，不是 caps.modes × caps.markets 的笛卡尔积）
     // 都必须在 adapter 里声明。
@@ -85,7 +85,7 @@ describe('apply', () => {
       }
     }
     // COIN-M 现在也有本地模拟盘，adapter 必须声明它。
-    expect(adapter.executorIds).toContain('paper:binance:coinm');
+    expect(adapter.executorIds).toContain('paper:binance:inverse-btc');
   });
 
   it('createIn 分派到现货 / USDⓈ-M / COIN-M；三个市场都有 paper', () => {
@@ -100,7 +100,7 @@ describe('apply', () => {
     expect(paperSpot.venue).toBe('binance');
 
     const paperPerp = execution.createIn!('paper', 'linear-usdt', scope);
-    expect(paperPerp.id).toBe('paper:binance:usdm');
+    expect(paperPerp.id).toBe('paper:binance:linear-usdt');
     expect(paperPerp.mode).toBe('paper');
     expect(paperPerp.market).toBe('perp');
     expect(paperPerp.snapshot).toBeTypeOf('function');
@@ -109,20 +109,20 @@ describe('apply', () => {
     expect(spot.id).toBe('testnet:binance:spot');
     expect(spot.venue).toBe('binance');
     const futures = execution.createIn!('testnet', 'linear-usdt', scope);
-    expect(futures.id).toBe('testnet:binance:usdm');
+    expect(futures.id).toBe('testnet:binance:linear-usdt');
     expect(futures.venue).toBe('binance');
     const coinm = execution.createIn!('testnet', 'inverse-btc', scope);
-    expect(coinm.id).toBe('testnet:binance:coinm');
+    expect(coinm.id).toBe('testnet:binance:inverse-btc');
     expect(coinm.mode).toBe('testnet');
     expect(coinm.modes).toEqual(['testnet']);
     expect(coinm.venue).toBe('binance');
     expect(coinm.market).toBe('perp');
     const liveCoinm = execution.createIn!('live', 'inverse-btc', scope);
-    expect(liveCoinm.id).toBe('live:binance:coinm');
+    expect(liveCoinm.id).toBe('live:binance:inverse-btc');
     expect(liveCoinm.mode).toBe('live');
 
     const paperCoinm = execution.createIn!('paper', 'inverse-btc', scope);
-    expect(paperCoinm.id).toBe('paper:binance:coinm');
+    expect(paperCoinm.id).toBe('paper:binance:inverse-btc');
     expect(paperCoinm.mode).toBe('paper');
     expect(paperCoinm.market).toBe('perp');
     expect(paperCoinm.venue).toBe('binance');

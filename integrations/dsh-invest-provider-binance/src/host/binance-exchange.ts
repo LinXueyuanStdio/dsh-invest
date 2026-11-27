@@ -29,7 +29,8 @@ import { binanceFuturesVenue, binanceVenue } from './venue.ts';
 import { SPOT_PREFIXES } from './binance-spot.ts';
 import { binanceCredentials } from './binance-credentials.ts';
 import { createBinanceRest, type BinanceFetch } from './binance-rest.ts';
-import { binanceExecutorIds } from '../shared/descriptor.ts';
+import { binanceExecutorId, binanceExecutorIds } from '../shared/descriptor.ts';
+import { LINEAR_MARKET, SPOT_MARKET } from '../shared/market.ts';
 
 /** 探针用到的四个 origin。 */
 export interface BinanceBases {
@@ -215,8 +216,8 @@ export async function probeBinance(
   }
   const now = input.now;
   const fetchImpl = binanceFetchOf(input.fetch);
-  const spotAccount = probeAccount(input.mode, `${input.mode}:binance:spot`);
-  const futuresAccount = probeAccount(input.mode, `${input.mode}:binance:usdm`);
+  const spotAccount = probeAccount(input.mode, binanceExecutorId(input.mode, SPOT_MARKET));
+  const futuresAccount = probeAccount(input.mode, binanceExecutorId(input.mode, LINEAR_MARKET));
   const spotRest = createBinanceRest({
     fetch: fetchImpl,
     now,
@@ -292,8 +293,8 @@ export function createBinanceExchange(options: { readonly credentialStore?: Cred
     label: 'Binance',
     modes: ['live', 'testnet'],
     // 与 manifest 的执行器投影逐条对齐（含 paper）；交易账户页靠它隐藏「手工连接」。
-    // 从 `binanceModesFor` / `EXECUTOR_SEGMENT` 派生；三个市场都有 paper，
-    // 所以这里会出现 `paper:binance:coinm`。
+    // 从 `binanceModesFor` / `binanceExecutorId` 派生；三个市场都有 paper，
+    // 所以这里会出现 `paper:binance:inverse-btc`。
     executorIds: binanceExecutorIds(),
     credentialFields: BINANCE_CREDENTIAL_FIELDS,
     dataProviderIds: { live: 'binance' },
@@ -313,7 +314,7 @@ export function createBinanceExchange(options: { readonly credentialStore?: Cred
         accounts.push({
           market: 'spot',
           label: `${input.label} · Spot`,
-          executorId: `${input.mode}:binance:spot`,
+          executorId: binanceExecutorId(input.mode, SPOT_MARKET),
           ...(input.capabilities.find((capability) => capability.id === BINANCE_CAPABILITIES.spotAccount)?.state === undefined
             ? {}
             : { state: input.capabilities.find((capability) => capability.id === BINANCE_CAPABILITIES.spotAccount)!.state }),
@@ -323,7 +324,7 @@ export function createBinanceExchange(options: { readonly credentialStore?: Cred
         accounts.push({
           market: 'perp',
           label: `${input.label} · Futures`,
-          executorId: `${input.mode}:binance:usdm`,
+          executorId: binanceExecutorId(input.mode, LINEAR_MARKET),
           ...(input.capabilities.find((capability) => capability.id === BINANCE_CAPABILITIES.futuresAccount)?.state === undefined
             ? {}
             : { state: input.capabilities.find((capability) => capability.id === BINANCE_CAPABILITIES.futuresAccount)!.state }),

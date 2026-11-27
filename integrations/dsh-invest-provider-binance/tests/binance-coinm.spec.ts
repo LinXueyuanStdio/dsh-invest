@@ -21,7 +21,7 @@ import { expectExecutionFailure } from './helpers.ts';
 
 function account(mode: TradingAccount['mode'] = 'testnet'): TradingAccount {
   return {
-    id: 'cm1', label: 'binance coinm', executorId: 'live:binance:coinm', mode,
+    id: 'cm1', label: 'binance coinm', executorId: 'live:binance:inverse-btc', mode,
     defaultRiskRuleId: 'full-access', state: 'connected', createdAt: 1, updatedAt: 1,
   } as TradingAccount;
 }

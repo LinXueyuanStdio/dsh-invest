@@ -21,9 +21,10 @@ import { DEFAULT_RISK_LIMITS, type TradingAccount } from '../../../packages/dsh-
 function account(
   mode: TradingAccount['mode'] = 'testnet',
   credentialRef?: { testnet?: string; live?: string },
+  executorId = 'live:binance:linear-usdt',
 ): TradingAccount {
   return {
-    id: 'a1', label: 'rest', executorId: 'live:binance:usdm', mode,
+    id: 'a1', label: 'rest', executorId, mode,
     ...(credentialRef === undefined ? {} : { credentialRef }),
     limits: DEFAULT_RISK_LIMITS, defaultRiskRuleId: 'full-access', 
     createdAt: 1, updatedAt: 1,
@@ -99,6 +100,27 @@ describe('Binance REST 公共层', () => {
     expect(urls.some((url) => new URL(url).pathname === '/fapi/v1/time')).toBe(true);
     const retried = urls.filter((url) => new URL(url).pathname === '/account').at(-1)!;
     expect(new URL(retried).searchParams.get('timestamp')).toBe('9000');
+  });
+
+  it('COIN-M 的时对走 dapi 路径（testnet 共用主机，按执行器 id 的市场段认）', async () => {
+    let accountCalls = 0;
+    const urls: string[] = [];
+    const rest = createBinanceRest({
+      fetch: async (url: string) => {
+        urls.push(url);
+        const target = new URL(url);
+        if (target.pathname === '/dapi/v1/time') return reply({ serverTime: 9000 });
+        accountCalls += 1;
+        if (accountCalls === 1) return reply({ code: -1021, msg: 'Timestamp for this request is outside of the recvWindow.' }, 400);
+        return reply({ ok: true });
+      },
+      now: () => 1000,
+      baseUrlOf: () => 'https://rest.test',
+      credentialPrefixOf: () => 'BINANCE_REST_TEST',
+    });
+    await expect(rest.request(account('testnet', undefined, 'testnet:binance:inverse-btc'), 'GET', '/account', {}, { key: 'k', secret: 's' }))
+      .resolves.toEqual({ ok: true });
+    expect(urls.some((url) => new URL(url).pathname === '/dapi/v1/time')).toBe(true);
   });
 
   it('业务码/HTTP 状态折成执行面封闭码（私有串留在 message）', async () => {

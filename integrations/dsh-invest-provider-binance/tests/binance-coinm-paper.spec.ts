@@ -25,7 +25,7 @@ function account(overrides: Partial<TradingAccount> = {}): TradingAccount {
   return {
     id: 'a1',
     label: 'paper coinm',
-    executorId: 'paper:binance:coinm',
+    executorId: 'paper:binance:inverse-btc',
     mode: 'paper',
     balance: 1,
     defaultRiskRuleId: 'full-access',
@@ -68,7 +68,7 @@ function bar(price: number, low = price, high = price): PaperBar {
 function executor(options: { now?: () => number; data?: DataOptions } = {}) {
   return createBinanceCoinmPaperExecutor({
     scope: scope(options.data),
-    id: 'paper:binance:coinm',
+    id: 'paper:binance:inverse-btc',
     venue: 'binance',
     now: options.now ?? (() => T0),
     fundingCheckMs: 0,
@@ -93,7 +93,7 @@ function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
 describe('Binance COIN-M paper 执行器', () => {
   it('与线上执行器同形状：paper 模式、永续市场、两种订单', () => {
     const ex = executor({ data: { bars: { 'BTCUSD_PERP': bar(50_000) } } });
-    expect(ex.id).toBe('paper:binance:coinm');
+    expect(ex.id).toBe('paper:binance:inverse-btc');
     expect(ex.venue).toBe('binance');
     expect(ex.mode).toBe('paper');
     expect(ex.modes).toEqual(['paper']);

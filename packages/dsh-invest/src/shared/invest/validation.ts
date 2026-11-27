@@ -334,7 +334,7 @@ export function validateManifest(
     /*
      * V6（闭集）：manifest 会创建的执行器必须都在 adapter 的 executorIds 里。
      * 反方向不检查 —— 一个 adapter 可以被多个 manifest 共用（Binance 的
-     * spot/futures/coinm 用同一个），它多声明的 id 属于别的 manifest。
+     * spot/linear-usdt/inverse-btc 用同一个），它多声明的 id 属于别的 manifest。
      */
     const adapter = execution.adapter;
     if (adapter !== undefined && Array.isArray(adapter.executorIds)) {

@@ -411,8 +411,8 @@ describe('日线变体（binance-1d）', () => {
     const execution = daily.facets.execution!;
     expect(execution.caps.modes).toEqual(['paper']);
     expect(execution.executorId!('paper', 'spot')).toBe('paper:binance:spot:1d');
-    expect(execution.executorId!('paper', 'linear-usdt')).toBe('paper:binance:usdm:1d');
-    expect(execution.executorId!('paper', 'inverse-btc')).toBe('paper:binance:coinm:1d');
+    expect(execution.executorId!('paper', 'linear-usdt')).toBe('paper:binance:linear-usdt:1d');
+    expect(execution.executorId!('paper', 'inverse-btc')).toBe('paper:binance:inverse-btc:1d');
   });
 
   it('默认不注册日线变体（只有传了切面才有第三条 manifest）', () => {
