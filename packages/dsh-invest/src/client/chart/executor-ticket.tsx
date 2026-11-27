@@ -5,17 +5,32 @@
  * JSONL 执行会话，然后把 `buildDockViews` 解析出的 provider ticket 画出来。提交走
  * `order.place` 的 ActionCall，和 Executor Session 页面是同一条路。
  *
+ * ticket 下面不再另画一套下单按钮：executor 的票据已经带提交按钮。底部改成
+ * Executor Session dock 同款横向账户条，切换账户等于换一条执行会话。
+ *
  * @module dsh-invest/client/chart/executor-ticket
  */
 
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import type { ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
+import { createPortal } from 'react-dom';
+import type { AccountView, ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { ExecutorSessionCreateInput } from 'dsh-invest-executor-api';
 import { ensureActionUiStyles, type ApprovalPolicy } from 'dsh-invest-executor-action-ui';
-import { buildDockViews, createSessionUiState, ensureSessionUiStyles, pendingApprovalOf, SessionApprovalComposer, translatorFor, type Translate } from 'dsh-invest-executor-session-ui';
+import { ensureTicketStyles } from 'dsh-invest-executor-ticket';
+import {
+  AccountStrip,
+  buildDockViews,
+  createSessionUiState,
+  ensureSessionUiStyles,
+  executorLabel,
+  pendingApprovalOf,
+  SessionApprovalComposer,
+  translatorFor,
+  type Translate,
+} from 'dsh-invest-executor-session-ui';
 import { createExecutorSession, decideExecutorSessionApproval, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction } from '../executor-session-api.ts';
 import type { TradingApi } from '../trading-api.ts';
-import { instrumentOfSymbol, matchingExecutors, type ExecutorMatch } from './executor-match.ts';
+import { instrumentOfSymbol, executorMarketOf, matchingExecutors, marketHintOfSymbol, marketKeyOfSymbol, type ExecutorMatch } from './executor-match.ts';
 import { createBookFeed } from '../executor-depth.ts';
 import { sharedMarketStream } from './market-stream.ts';
 
@@ -25,6 +40,43 @@ const memoryStore = new Map<string, string>();
 
 function storeKey(match: ExecutorMatch): string {
   return `${STORE_PREFIX}${match.executor.id}:${match.account?.id ?? 'paper'}`;
+}
+
+/** 账户条里的选中键：executor 与 account 一起才唯一。 */
+function accountKeyOf(match: ExecutorMatch): string {
+  return `${match.executor.id}#${match.account?.id ?? 'paper'}`;
+}
+
+function pluginIdOf(match: ExecutorMatch): string {
+  return match.executor.venue ?? match.executor.id.split(':')[1] ?? 'unknown';
+}
+
+function modeOf(match: ExecutorMatch): AccountView['mode'] {
+  return match.account?.mode ?? match.executor.mode ?? match.executor.modes[0] ?? 'paper';
+}
+
+function venueOf(match: ExecutorMatch): string {
+  return (match.executor.venue ?? match.executor.id.split(':')[1] ?? '').trim().toLowerCase();
+}
+
+/**
+ * 账户条只列图表同一市场的账户。
+ *
+ * `matchingExecutors` 的市场维度只排序不硬过滤（provider 可能只有一个执行器，
+ * 硬过滤会让面板空着），但账户条是可点的：把反向合约混进现货图，用户点中就
+ * 会拿错市场下单。先按 ticker 的市场键精确收窄，再退到现货/衍生品同族；
+ * 两者都匹配不到时保留原清单（旧行为）。
+ */
+function matchesForChart(candidates: readonly ExecutorMatch[], symbol: string): readonly ExecutorMatch[] {
+  if (candidates.length === 0) return candidates;
+  const key = marketKeyOfSymbol(symbol);
+  if (key !== undefined) {
+    const exact = candidates.filter((entry) => entry.executor.marketType === key);
+    if (exact.length > 0) return exact;
+  }
+  const hint = marketHintOfSymbol(symbol);
+  const family = candidates.filter((entry) => executorMarketOf(entry.executor) === hint);
+  return family.length > 0 ? family : candidates;
 }
 
 function readStored(key: string): string | undefined {
@@ -102,13 +154,16 @@ export interface ChartExecutorTicketProps {
   readonly api: TradingApi;
   readonly locale: 'zh' | 'en';
   readonly symbol: string;
+  /** 账户条挂到面板底部（滚动区外）；为 undefined 时退回 ticket 内部。 */
+  readonly accountsHost?: HTMLElement;
   /** ticket 是否接管了面板；false 时调用方保留旧表单。 */
   onActive?(active: boolean): void;
   onError?(message: string | undefined): void;
 }
 
-export function ChartExecutorTicket({ text, api, locale, symbol, onActive, onError }: ChartExecutorTicketProps): ReactElement {
-  const [match, setMatch] = useState<ExecutorMatch | undefined>(undefined);
+export function ChartExecutorTicket({ text, api, locale, symbol, accountsHost, onActive, onError }: ChartExecutorTicketProps): ReactElement {
+  const [matches, setMatches] = useState<readonly ExecutorMatch[]>([]);
+  const [selectedKey, setSelectedKey] = useState<string | undefined>(undefined);
   const [view, setView] = useState<ExecutorSessionView | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -121,40 +176,76 @@ export function ChartExecutorTicket({ text, api, locale, symbol, onActive, onErr
   useEffect(() => {
     ensureSessionUiStyles();
     ensureActionUiStyles();
+    /* 图表没有会话页的那次注入；少了它票据只剩裸表单和一段纯文本盘口。 */
+    ensureTicketStyles();
   }, []);
 
   useEffect(() => {
     alive.current = true;
-    setMatch(undefined);
+    return () => { alive.current = false; };
+  }, []);
+
+  /*
+   * 一次把这张图上能交易的 executor/账户都列出来，账户条才有得选；选中项决定
+   * 用哪条会话。切换账户会新建/复用那一条，而不是在会话内部改账号。
+   */
+  useEffect(() => {
+    let cancelled = false;
+    setMatches([]);
+    setSelectedKey(undefined);
     setView(undefined);
     setError(undefined);
     onActive?.(false);
     void (async () => {
       try {
         const [executors, state] = await Promise.all([api.listExecutors(), api.readState()]);
-        const first = matchingExecutors(executors, state.accounts.items, symbol)[0];
-        if (first === undefined) {
-          if (alive.current) {
-            setError(text('这张图没有匹配的执行器', 'No executor matches this chart'));
-            onError?.(text('这张图没有匹配的执行器', 'No executor matches this chart'));
-          }
+        if (cancelled) return;
+        const candidates = matchesForChart(matchingExecutors(executors, state.accounts.items, symbol), symbol);
+        if (candidates.length === 0) {
+          setError(text('这张图没有匹配的执行器', 'No executor matches this chart'));
+          onError?.(text('这张图没有匹配的执行器', 'No executor matches this chart'));
           return;
         }
-        if (!alive.current) return;
-        setMatch(first);
-        const ensured = await ensureSession(first);
-        if (!alive.current) return;
-        setView(ensured);
+        setMatches(candidates);
+        setSelectedKey(accountKeyOf(candidates[0]!));
         onError?.(undefined);
       } catch (caught) {
-        if (!alive.current) return;
+        if (cancelled) return;
         const message = caught instanceof Error ? caught.message : String(caught);
         setError(message);
         onError?.(message);
       }
     })();
-    return () => { alive.current = false; };
+    return () => { cancelled = true; };
   }, [api, symbol, text]);
+
+  const match = useMemo(
+    () => selectedKey === undefined ? undefined : matches.find((entry) => accountKeyOf(entry) === selectedKey),
+    [matches, selectedKey],
+  );
+
+  useEffect(() => {
+    if (match === undefined) return undefined;
+    let cancelled = false;
+    setView(undefined);
+    setError(undefined);
+    setBusy(false);
+    setApprovalBusy(false);
+    setApprovalError(undefined);
+    void ensureSession(match)
+      .then((ensured) => {
+        if (cancelled) return;
+        setView(ensured);
+        onError?.(undefined);
+      })
+      .catch((caught: unknown) => {
+        if (cancelled) return;
+        const message = caught instanceof Error ? caught.message : String(caught);
+        setError(message);
+        onError?.(message);
+      });
+    return () => { cancelled = true; };
+  }, [match]);
 
   const viewId = view?.executorSessionId;
   useEffect(() => {
@@ -272,18 +363,59 @@ export function ChartExecutorTicket({ text, api, locale, symbol, onActive, onErr
     });
   };
 
-  const active = pending.length > 0 || dock?.orderKind === 'ticket';
+  /*
+   * 切换账户要立刻把上一份 view 摘掉：否则 dock 会拿旧会话的能力去配新 executor，
+   * 中间闪一帧「没有票据」的旧表单。
+   */
+  const selectAccount = (id: string): void => {
+    if (id === selectedKey) return;
+    setView(undefined);
+    setError(undefined);
+    setSelectedKey(id);
+  };
+
+  const accounts = useMemo<readonly AccountView[]>(() => {
+    const sessionAccount = view?.accounts[0];
+    return matches.map((entry) => {
+      const selected = accountKeyOf(entry) === selectedKey;
+      return {
+        accountId: accountKeyOf(entry),
+        executorId: entry.executor.id,
+        label: entry.account?.label ?? executorLabel(t, {
+          pluginId: pluginIdOf(entry),
+          kind: entry.executor.kind ?? entry.executor.market ?? 'spot',
+        }),
+        mode: modeOf(entry),
+        venue: venueOf(entry),
+        equity: selected ? sessionAccount?.equity ?? null : null,
+        currency: selected ? sessionAccount?.currency ?? null : null,
+      };
+    });
+  }, [matches, selectedKey, view, t]);
+
+  const active = matches.length > 0
+    && (view === undefined || pending.length > 0 || dock?.orderKind === 'ticket');
   useEffect(() => {
     onActive?.(active);
   }, [active, onActive]);
 
-  if (error !== undefined && view === undefined) {
-    return <p className="dsh-invest-chart-executor-ticket-status" role="status">{error}</p>;
-  }
-  if (pending.length > 0) {
-    return (
-      <div className="dsh-invest-chart-executor-ticket" data-chart-executor-ticket data-executor-id={match?.executor.id}>
-        {error === undefined ? null : <p className="dsh-invest-chart-executor-ticket-error" role="alert">{error}</p>}
+  const accountsStrip = accounts.length === 0 ? null : (
+    <div className="dsh-invest-chart-executor-accounts" data-chart-executor-accounts>
+      <AccountStrip
+        t={t}
+        accounts={accounts}
+        mode="single"
+        label={t('executor.dock.accountOrder')}
+        selected={selectedKey === undefined ? [] : [selectedKey]}
+        onSelect={selectAccount}
+      />
+    </div>
+  );
+
+  return (
+    <div className="dsh-invest-chart-executor-ticket" data-chart-executor-ticket data-executor-id={match?.executor.id}>
+      {error === undefined ? null : <p className="dsh-invest-chart-executor-ticket-error" role="alert">{error}</p>}
+      {pending.length > 0 ? (
         <SessionApprovalComposer
           t={t}
           approvals={pending}
@@ -294,16 +426,10 @@ export function ChartExecutorTicket({ text, api, locale, symbol, onActive, onErr
           onDecide={decide}
           onPolicyChange={changePolicy}
         />
-      </div>
-    );
-  }
-  if (dock === undefined) {
-    return <p className="dsh-invest-chart-executor-ticket-status" role="status">{text('正在准备执行器…', 'Preparing executor…')}</p>;
-  }
-  return (
-    <div className="dsh-invest-chart-executor-ticket" data-chart-executor-ticket data-executor-id={match?.executor.id}>
-      {error === undefined ? null : <p className="dsh-invest-chart-executor-ticket-error" role="alert">{error}</p>}
-      {dock.order}
+      ) : dock === undefined ? (
+        error === undefined ? <p className="dsh-invest-chart-executor-ticket-status" role="status">{text('正在准备执行器…', 'Preparing executor…')}</p> : null
+      ) : dock.order}
+      {accountsStrip === null ? null : accountsHost === undefined ? accountsStrip : createPortal(accountsStrip, accountsHost)}
     </div>
   );
 }

@@ -45,6 +45,17 @@ export function instrumentOfSymbol(symbol: string): string {
 }
 
 /**
+ * 图表 ticker 里的市场键（`BINANCE:inverse-btc:BTC/USD:BTC` → `inverse-btc`）。
+ * 没有市场键时 undefined：`BTCUSDT` 这种写法分不出线性还是反向。
+ */
+export function marketKeyOfSymbol(symbol: string): string | undefined {
+  for (const part of symbol.split(':').map((segment) => segment.trim().toLowerCase())) {
+    if (part !== '' && marketOfKey(part) !== undefined) return part;
+  }
+  return undefined;
+}
+
+/**
  * 图表 ticker 暗示的市场。市场键前缀（`inverse-btc:`）优先；没有前缀时按现货。
  *
  * 不把 `BTCUSDT` 猜成永续：Binance 的现货与永续 ticker 本来就同名，猜错会把
@@ -60,7 +71,8 @@ export function marketHintOfSymbol(symbol: string): 'spot' | 'perp' {
   return /(?:^|[:_-])perp(?:$|[:_-])/i.test(symbol) ? 'perp' : 'spot';
 }
 
-function marketOf(executor: ExecutorInfo): 'spot' | 'perp' {
+/** 执行器属于现货还是衍生品；账户条按它收窄到图表同一类市场。 */
+export function executorMarketOf(executor: ExecutorInfo): 'spot' | 'perp' {
   if (executor.market === 'perp' || executor.kind === 'perp') return 'perp';
   if (executor.marketType !== undefined && marketOfKey(executor.marketType)?.family === 'perp') return 'perp';
   return 'spot';
@@ -75,6 +87,9 @@ function modeRank(mode: string | undefined): number {
 /**
  * 按标的身份找 executor。venue 必须一致；市场类型只做优先排序，不做硬过滤
  * （provider 可能只暴露一个执行器，硬过滤会让面板空着）。
+ *
+ * 一个 executor 的每个 live/testnet 账户各出一条，账户条才能真正列出账户；
+ * paper 没有独立账户，只用执行器本身一条。
  *
  * @param executors - `/executors` 的清单。
  * @param accounts - 交易账户；live/testnet 必须在其中找到同 executor 的账户。
@@ -91,14 +106,13 @@ export function matchingExecutors(executors: readonly ExecutorInfo[], accounts: 
     if (mode === 'backtest') continue;
     const executorVenue = (executor.venue ?? executor.id.split(':')[1] ?? '').toLowerCase();
     if (executorVenue !== venue) continue;
-    const account = mode === 'paper'
-      ? undefined
-      : accounts.find((item) => item.executorId === executor.id && item.mode === mode);
-    if (mode !== 'paper' && account === undefined) continue;
-    rows.push({
-      match: { executor, ...(account === undefined ? {} : { account }) },
-      rank: (modeRank(mode) * 10) + (marketOf(executor) === hint ? 0 : 1),
-    });
+    const books: readonly (TradingAccount | undefined)[] = mode === 'paper'
+      ? [undefined]
+      : accounts.filter((item) => item.executorId === executor.id && item.mode === mode);
+    const rank = (modeRank(mode) * 10) + (executorMarketOf(executor) === hint ? 0 : 1);
+    for (const account of books) {
+      rows.push({ match: { executor, ...(account === undefined ? {} : { account }) }, rank });
+    }
   }
   return rows.sort((left, right) => left.rank - right.rank).map((row) => row.match);
 }

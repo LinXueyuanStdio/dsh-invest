@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { instrumentOfSymbol, marketHintOfSymbol, matchingExecutors, venueOfSymbol } from '../../../src/client/chart/executor-match.ts';
+import { executorMarketOf, instrumentOfSymbol, marketHintOfSymbol, marketKeyOfSymbol, matchingExecutors, venueOfSymbol } from '../../../src/client/chart/executor-match.ts';
 import type { TradingAccount } from '../../../src/shared/trading/index.ts';
 import type { ExecutorInfo } from '../../../src/client/trading-api.ts';
 
@@ -23,10 +23,10 @@ describe('chart executor matching', () => {
     const executors: ExecutorInfo[] = [
       { id: 'paper:binance:spot', modes: ['paper'], mode: 'paper', market: 'spot', venue: 'binance', kind: 'spot' },
       { id: 'live:binance:spot', modes: ['live'], mode: 'live', market: 'spot', venue: 'binance', kind: 'spot' },
-      { id: 'live:binance:usdm', modes: ['live'], mode: 'live', market: 'perp', venue: 'binance', kind: 'perp' },
+      { id: 'live:binance:linear-usdt', modes: ['live'], mode: 'live', market: 'perp', venue: 'binance', kind: 'perp' },
     ];
-    const matches = matchingExecutors(executors, [account({}), account({ id: 'a2', executorId: 'live:binance:usdm' })], 'BINANCE:BTCUSDT');
-    expect(matches.map((entry) => entry.executor.id)).toEqual(['live:binance:spot', 'live:binance:usdm', 'paper:binance:spot']);
+    const matches = matchingExecutors(executors, [account({}), account({ id: 'a2', executorId: 'live:binance:linear-usdt' })], 'BINANCE:BTCUSDT');
+    expect(matches.map((entry) => entry.executor.id)).toEqual(['live:binance:spot', 'live:binance:linear-usdt', 'paper:binance:spot']);
     expect(matches[0]?.account?.id).toBe('a1');
     expect(matches[1]?.account?.id).toBe('a2');
     expect(matches[2]?.account).toBeUndefined();
@@ -35,10 +35,25 @@ describe('chart executor matching', () => {
   test('prefers perp when the ticker carries a perp market key', () => {
     const executors: ExecutorInfo[] = [
       { id: 'live:binance:spot', modes: ['live'], mode: 'live', market: 'spot', venue: 'binance', kind: 'spot' },
-      { id: 'live:binance:usdm', modes: ['live'], mode: 'live', market: 'perp', venue: 'binance', kind: 'perp' },
+      { id: 'live:binance:linear-usdt', modes: ['live'], mode: 'live', market: 'perp', venue: 'binance', kind: 'perp' },
     ];
-    expect(matchingExecutors(executors, [account({ executorId: 'live:binance:spot' }), account({ id: 'a2', executorId: 'live:binance:usdm' })], 'BINANCE:inverse-btc:BTC/USD:BTC')[0]?.executor.id)
-      .toBe('live:binance:usdm');
+    expect(matchingExecutors(executors, [account({ executorId: 'live:binance:spot' }), account({ id: 'a2', executorId: 'live:binance:linear-usdt' })], 'BINANCE:linear-usdt:BTC/USDT')[0]?.executor.id)
+      .toBe('live:binance:linear-usdt');
+  });
+
+  test('lists every live account of an executor, not only the first', () => {
+    const executors: ExecutorInfo[] = [
+      { id: 'live:binance:spot', modes: ['live'], mode: 'live', market: 'spot', venue: 'binance', kind: 'spot' },
+    ];
+    const matches = matchingExecutors(executors, [account({}), account({ id: 'a2' })], 'BINANCE:BTCUSDT');
+    expect(matches.map((entry) => entry.account?.id)).toEqual(['a1', 'a2']);
+  });
+
+  test('reads the chart market key and the executor market family', () => {
+    expect(marketKeyOfSymbol('BINANCE:inverse-btc:BTC/USD:BTC')).toBe('inverse-btc');
+    expect(marketKeyOfSymbol('BINANCE:BTCUSDT')).toBeUndefined();
+    expect(executorMarketOf({ id: 'live:binance:linear-usdt', modes: ['live'], marketType: 'linear-usdt' } as ExecutorInfo)).toBe('perp');
+    expect(executorMarketOf({ id: 'live:binance:spot', modes: ['live'], market: 'spot' } as ExecutorInfo)).toBe('spot');
   });
 
   test('does not cross venues and skips live executors without an account', () => {
