@@ -242,6 +242,8 @@ Fincept 的 README 写「800+ primary data sources」（`README.md:19`），代�
 
 ## 7 · 落地顺序与工作量
 
+> 排期、状态与逐包卡片在 [docs/provider/ROADMAP.md](../../provider/ROADMAP.md)；本节只保留「为什么是这个顺序」的推理。
+
 | 顺序 | 包 | 面 | 体量（参照现有包 `src/` 行数） | 依赖 |
 |---|---|---|---|---|
 | 1 | `provider-macro` | 4 dataset | 1 200–1 600（`sina` 2.3k / `ths` 635） | 零 |

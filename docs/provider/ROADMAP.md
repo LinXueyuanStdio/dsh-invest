@@ -1,0 +1,294 @@
+# 新建 provider 路线图
+
+**Status:** ready-for-agent
+**Date:** 2026-11-28
+**维护:** 领走一张卡就改它自己的状态行与 §3 的总表（两处一起改，别只改一处）。
+**上游依据:** [22 数据覆盖路线图](../architecture/22-data-coverage-roadmap.md)（我们缺什么）、
+[17 数据源插件](../architecture/17-data-source-plugins.md)（三道闸、凭据面、26 包现状）、
+[Fincept 数据源盘点](../superpowers/specs/2026-11-28-fincept-provider-survey.md)（候选、端点、实测）。
+
+---
+
+## 0 · 怎么用这份文档
+
+- **一张卡 = 一个包**。开工前把卡上的「开工前置」逐条过一遍；没过的卡不要开。
+- **状态只有七种**：`待排期` / `待开工` / `进行中` / `已落` / `阻塞` / `待定` / `不做`。
+  `待排期` = 源与面都定了但还没进批次；`待开工` = 已在本批、等人领。
+  改状态必须带日期与一句证据（例：`已落（2026-12-02，check:all + e2e provider-cboe）`）。
+- **不做的事**：§7 与 [22 §6 负清单](../architecture/22-data-coverage-roadmap.md#6--负清单先别加附理由) 里列过的，
+  不要因为「顺手」重新提出来；要翻案先改那两处的理由。
+- 本文件只排**新建包**。往现有包上扩 dataset / venue 的活记在 §6，不占卡片。
+
+---
+
+## 1 · 现状（2026-11-28）
+
+`integrations/` 有 **26 个包**，一个源一个包；清单与各自声明的面见 [17 §3.0](../architecture/17-data-source-plugins.md#30-落地状态2026-11-27按代码)。
+
+**已经铺满的**：A 股（腾讯/东财/交易所/TuShare）、港美（东财/长桥/yahoo/polygon/twelvedata/alpaca/tiingo/FMP/富途）、
+加密（Binance/CCXT/CoinGecko/Polymarket）、资讯（巨潮/同花顺/新浪/CoinDesk/The Block）。
+
+**还空着的五格**（22 §3 的口径）：
+
+| 层 | 现在只有 | 缺 |
+|---|---|---|
+| 11 宏观利率 | 东财一张财经日历 | 国债曲线、政策利率、SOFR/EFFR、H.15 |
+| 13 期货 | `sina.futures` 单合约日/周/月 + 快照 | 持仓排名（COT）、主力连续、商品长期序列 |
+| 7 公告 | 巨潮（沪深京） | **美股公告为 0** |
+| 1 行情 | 各市场 K 线 | 波动率指数（VIX 等） |
+| 2/6 美股基本面 | FMP（要 key） | 免费的美股财报口径（XBRL） |
+
+这一批（§4）就是按「Fincept 有免 key 端点 × 22 列为空白 × 落得到已有面」三条的交集选的。
+
+---
+
+## 2 · 排序原则
+
+1. **免 key 优先**：keyed 源是冗余与质量升级，不是前置条件（22 §4 D1）。
+2. **落已有面优先**：`dataset` > `detail` > `history`。不为一个数据点扩身份模型（`SeriesKind` 只有 `trade`）。
+3. **空白层优先**，且先补「整层没有」的（11 宏观利率），再补「只有一角」的（13 期货、7 美股公告）。
+4. **一包一源**；同形状的多个免 key 官方统计源可以合一个包，但必须在卡里写清理由（§4.3 是唯一一处）。
+5. **AGPL 红线**：Fincept 是 AGPL-3.0，我们的包是 MIT —— 端点是线索，代码重写（见盘点文档 §1.3）。
+6. **先易后难**：第一批的前两张卡刻意选小包，用来各验证一种「新包形态」（dataset-only / history-only）。
+
+---
+
+## 3 · 总表
+
+| 优先级 | 包 | 面 | 数据 | 源 | key | 层 | 状态 |
+|---|---|---|---|---|---|---|---|
+| **P0** | `provider-cftc` | dataset ×1 | 期货持仓（COT） | CFTC Socrata | 免 | 13 | 待开工（2026-11-28） |
+| **P0** | `provider-cboe` | history venue ×1 + dataset | 波动率指数日线 | CBOE CDN CSV | 免 | 1 | 待开工（2026-11-28） |
+| **P0** | `provider-macro` | dataset ×4 | 利率 / 政策利率 | Fed · NY Fed · ECB · BIS | 免 | 11 | 待开工（2026-11-28）· 有决策点 |
+| **P0** | `provider-worldbank` | dataset ×1 | 商品月度价（1960 起） | World Bank Pink Sheet | 免 | 13 | 待开工（2026-11-28） |
+| **P0** | `provider-sec` | detail venue + dataset | 美股公告 + XBRL | SEC EDGAR | 免 | 7 / 6 | 待开工（2026-11-28） |
+| P1 | `provider-kalshi` | venue（行情 + 执行） | 预测市场第二家 | Kalshi | 账户 | 21 | 待定（缺行情端点） |
+| P1 | `provider-defillama` | dataset ×2–3 | DeFi TVL / 稳定币 | DeFiLlama | 免 | — | 待排期（2026-11-28） |
+| P1 | `provider-dexscreener` | dataset ×1 | DEX 交易对 | DexScreener | 免 | — | 待排期（2026-11-28） |
+| P1 | `provider-crypto-alt` | dataset ×2 | 恐慌贪婪 / BTC 链上 | alternative.me · Blockchain.com | 免 | — | 待排期（2026-11-28） |
+| P1 | `provider-forex-calendar` | dataset ×1 | 全球财经日历 | Forex Factory | 免 | 12/14 | 待排期（2026-11-28） |
+| P1 | `provider-openfigi` | dataset ×1 | 标识映射（FIGI） | OpenFIGI | 免 | — | 待排期（2026-11-28） |
+| P1 | `provider-nasdaq` | dataset | IPO / 财报日历 / 选股 | api.nasdaq.com | 免 | 12/14 | 阻塞（本机 HTTP/2 失败） |
+| P1 | `provider-finnhub` | dataset | 美股一致预期 / 新闻 | Finnhub | key | 2 | 待定（要 key） |
+| P1 | `provider-coinglass` | dataset | 清算 / OI / 资金费 | CoinGlass | key | — | 待定（要 key） |
+| P1 | `provider-quiverquant` | dataset | 国会交易 / 合同 | QuiverQuant | key | — | 待定（要 key） |
+| P1 | `provider-tradier` | execution | 美股下单 | Tradier | key | — | 待定（执行面） |
+| P2 | 中债 / 社融 / PMI | dataset | 中国宏观利率 | **待定** | — | 11 | 待定（源未定） |
+| P2 | 期货交易所日行情 / 持仓排名 | dataset + history | 五家交易所 | **待定** | — | 13 | 待定（源未定） |
+| P2 | 研报 PDF / 一致预期 | dataset | A 股研究 | 同花顺 / 东财 | — | 2 | 待定（扩口，非新包） |
+| P3 | 见 §7 | — | — | — | — | — | 不做 |
+
+---
+
+## 4 · P0 卡片
+
+### 4.1 `provider-cftc`
+
+**一句话**：把 CFTC 的持仓报告（COT）落成一个 `dataset`，补上期货那格「只有日线、没有持仓」的一角。
+
+| 项 | 值 |
+|---|---|
+| 面 | `dataset` ×1：`cftc:cot` |
+| 上游 | `publicreporting.cftc.gov`（Socrata），7 张报表 id 见盘点 §4.2 |
+| 参数 | `market`（合约）、`report`（legacy / disaggregated / tff / supplemental）、`date`（缺省最近一期）、`limit` |
+| 形状 | `{ report, date, rows: [{ market, reportDate, openInterest, commercialLong, commercialShort, nonCommercialLong, nonCommercialShort, … }] }` |
+| 坑 | ① 周频（周五发布），不是 K 线；② `$where` 要 encode；③ 无 token 有隐性限流 → 包内串行 + 缓存最近一期；④ 市场名带交易所后缀，别模糊匹配 |
+| 验收 | `CRUDE OIL` 的 legacy 报表返回当周 commercial long/short，行数 > 0，日期是最近一个周五 |
+| 依赖 / 体量 | 零依赖；500–700 行（参照 `ths` 635） |
+| 开工前置 | 无（实测 200） |
+
+**为什么排第一**：它是「dataset-only 新包」最短的闭环 —— 没有市场轴、没有目录、没有 K 线，正好先把包骨架、注册、`/dsh-invest/datasets` 读路径跑通。
+
+### 4.2 `provider-cboe`
+
+**一句话**：CBOE 的指数日线 CSV 落成一份 history-only venue，再配一个横截面 dataset。
+
+| 项 | 值 |
+|---|---|
+| 面 | `history`-only venue `cboe`（`assetClass: 'index'`、`family: 'stock'`、`1d`、`adjust: 'none'`）+ `dataset` ×1 `cboe:indices` |
+| 上游 | `cdn.cboe.com/api/global/us_indices/daily_prices/{SYMBOL}_History.csv` |
+| 形状 | CSV `DATE,OPEN,HIGH,LOW,CLOSE`；VIX 从 1990 起 |
+| 坑 | ① 必须先跟随 **307** 到 `cdn-api.cboe.com` 才 200（冒烟按「307 也算通」写）；② 只有日线，别声明分钟；③ `delayed_quotes` 与 VX 曲线被 Cloudflare 挡（403），不要接；④ 每个 symbol 接之前逐个探活 |
+| 验收 | 图表选 `cboe:VIX` 日线返回 > 5000 根；2020-03-16 收盘 82.69（±0.01） |
+| 依赖 / 体量 | 零依赖；400–500 行（参照 `yahoo` 489） |
+| 开工前置 | 无（CSV 实测 200） |
+
+**为什么排第二**：验证另一种形态 ——「history-only venue + 重定向」，比 catalog/history 全切面的包轻得多。
+
+### 4.3 `provider-macro`
+
+**一句话**：把利率那格从「一张日历」补到可用：美国国债曲线 + SOFR/EFFR + 欧元区利率 + 央行政策利率。
+
+| 项 | 值 |
+|---|---|
+| 面 | `dataset` ×4：`macro:h15` / `macro:sofr` / `macro:ecb` / `macro:bis` |
+| 上游 | Fed `datadownload/Output.aspx?rel=H15…`；`markets.newyorkfed.org/api/rates/{secured,unsecured}/…`；`data-api.ecb.europa.eu/service/data`；`stats.bis.org/api/v1` |
+| 形状 | `(series, from, to, limit) -> [{ date, value }]`；H.15 用 `maturity` 选期限 |
+| 坑 | ① H.15 是「5 行元数据 + 宽表」，要跳头，`ND` ≠ 0；② H.15 整表 1 MB > dataset 载荷上限 512 KiB → 默认只回最近 N 期；③ ECB 的 series key 很长 → 做成白名单 + help；④ BIS 30 个命令只接 4 个（政策利率/信贷/房价/REER）；⑤ 四个源都没有市场轴 → 不要硬造 macro venue（`MARKET_FAMILIES` 里没有 macro） |
+| 验收 | `macro:h15` 10Y 序列 > 1000 点且最近一期与财政部当日一致（< 0.01）；`macro:sofr` 最近 30 个交易日 |
+| 依赖 / 体量 | 零依赖；1200–1600 行（参照 `sina` 2.3k / `ths` 635） |
+| 开工前置 | 见下方决策点 |
+
+**决策点（开工前拍一次）**：四个源合一个包，还是拆 `fed` / `ecb` / `bis` 三包？
+建议**合**：同形状（官方统计 API、无 key、无市场轴、dataset-only），拆包会得到四份重复的 series 解析、参数校验、locale 与 README；每个 dataset 读路径独立，坏一个不影响其余三个。
+反方理由：坏一个上游时发布节奏被绑在一起。**这条需要评审拍板，拍完把结论写回本卡。**
+
+**额外的核心侧改动**：插件页的 7 个分组里没有「宏观」，要么新增一个 `macro` 组（`provider-catalog.ts` 的 `ProviderGroupId` + `PROVIDER_GROUPS` + 中英两份 `pluginGroup.*` 字典），要么先归到 `discovery`。建议新增 —— 后面商品/期货也会落在这个组。
+
+### 4.4 `provider-worldbank`
+
+**一句话**：World Bank Pink Sheet 的商品月度价，1960 年至今，补商品长期序列。
+
+| 项 | 值 |
+|---|---|
+| 面 | `dataset` ×1：`worldbank:commodities` |
+| 上游 | `thedocs.worldbank.org/…/CMO-Historical-Data-Monthly.xlsx`（页面正则找链接） |
+| 参数 | `group`（energy / metals / agriculture / fertilizers / index）、`commodity`、`from` / `to`、`limit` |
+| 形状 | 月度 `[{ month, value }]`，70+ 品种 |
+| 坑 | ① 走 `binary: true` + `xlsx`（SheetJS），抄 `cnindex`；② multi-sheet + 说明行，表头按 sheet 定位，别写死行号；③ 月度不是 K 线，上图只能走 dataset 的 sparkline |
+| 验收 | 取 `energy`，Brent 覆盖 1960-01 至最近一个完整月，首行不丢 |
+| 依赖 / 体量 | `xlsx`（`cnindex` 已在用；`verify-pack` 的依赖断言要跟着改成允许 `xlsx`）；500–700 行 |
+| 开工前置 | 确认 `EgressPort` 的 `binary: true` 路径在 dataset 读上下文里可用（盘点里已核实端口签名） |
+
+### 4.5 `provider-sec`
+
+**一句话**：SEC EDGAR 落成 detail-only venue（公告 + 公司概况段）+ 一个 XBRL 单指标 dataset，让美股详情页第一次有公告。
+
+| 项 | 值 |
+|---|---|
+| 面 | `detail`-only venue `sec`（`announcements` + `profile` 合并段）+ `dataset` ×1 `sec:xbrl` |
+| 上游 | `data.sec.gov/submissions/CIK{cik}.json`、`data.sec.gov/api/xbrl/companyconcept/CIK{cik}/{taxonomy}/{tag}.json`、`www.sec.gov/files/company_tickers.json` |
+| 形状 | 公告：`NewsFeed`（日期 + 表单类型 + accession + 原文链接）；XBRL：`(concept, limit) -> [{ end, value, fy, fp, form }]` |
+| 坑 | ① **不要接 `companyfacts` 全量**（AAPL 实测 3.86 MB，我们的 `fetchJson` 全量进内存，dataset 载荷上限 512 KiB）→ 只用 `companyconcept`；② SEC 要带联系方式的 UA，用 `fetchJson` 的 `headers` 覆盖；③ Fincept 的「内部人交易」只是 Form 4 索引、「机构持仓」明确未实现 → 我们只做公告列表与原文链接；④ `accepts` 要认美股 venue 白名单（`fmp` / `fmp-1d` / `yahoo.us` / `polygon` / `twelvedata` / `alpaca` / `tiingo`）；⑤ 公告是流，游标用 accession / filingDate |
+| 验收 | AAPL 详情页公告 tab 出最近 20 条 10-K/10-Q/8-K，点开是 sec.gov 原文；`sec:xbrl` 取 `NetIncomeLoss` 至少 8 个季度 |
+| 依赖 / 体量 | 零依赖；900–1200 行（参照 `cninfo` 764） |
+| 开工前置 | 定「美股 venue 白名单」写在哪（包里常量，还是读核心的 venue 注册表）—— 前者简单，后者会引入一次跨包读取 |
+
+**为什么排最后**：它是这批里唯一同时碰 `detail` + `accepts` + 体积坑的包，复杂度最高；前三张卡跑通后再做，流程最省。
+
+---
+
+## 5 · P1 卡片（按需，不排进本批）
+
+只展开 `provider-kalshi`（22 号路线图的 P2，且有设计问题）；其余按表领取即可。
+
+| 包 | 开工前置 | 验收 | 备注 |
+|---|---|---|---|
+| `provider-defillama` | 无 | `chains` 返回 > 100 条链，TVL 数值 > 0 | 不要取 `protocols` 整表（9.7 MB）；用 `chains` / `protocol/{slug}` / `stablecoins` |
+| `provider-dexscreener` | 无 | `search?q=pepe` 返回 ≥ 5 对，含价格与流动性 | 端点非官方，先看稳定性 |
+| `provider-crypto-alt` | 无 | F&G 最新值 + BTC 哈希率 | 两张卡的量级，攒一起做 |
+| `provider-forex-calendar` | 无 | 本周事件 > 50 条，含 impact / forecast / previous | 上游回 429 → 必须缓存（15 分钟） |
+| `provider-openfigi` | 无 | `AAPL` → FIGI，`AAPL US` 能映射 | 无 key 限 25 次/分 |
+| `provider-nasdaq` | 先解决传输（HTTP/2 失败） | IPO 日历有行 | 解决不了就标 `不做` |
+| `provider-finnhub` | `FINNHUB_API_KEY` + 配置卡片 | 一致预期取 AAPL 的 eps/revenue estimate | 补美股一致预期；A 股它给不了 |
+| `provider-coinglass` | 付费 key | 清算额按币种返回 | 与 binance 永续互补 |
+| `provider-quiverquant` | key | 国会交易列表 | 受众窄 |
+| `provider-tradier` | key + 凭据面 | 沙箱账户余额 / 下单（paper） | 执行面，按 [06 执行](../architecture/06-plugin-contract.md) 的 adapter 形状 |
+
+### 5.1 `provider-kalshi`（展开）
+
+- **面**：`venue`：catalog（事件/合约）+ history（概率 K 线）+ snapshot + **paper** execution（照抄 `polymarket`）。
+- **卡片缺的那一半**：Fincept 只带了**交易侧**（`prediction_kalshi.py`：RSA-PSS(SHA256) 签 `ts+METHOD+path`，头 `KALSHI-ACCESS-*`），**没有行情端点**。
+- **开工前置**：
+  1. 从 Kalshi 官方文档确认行情端点（markets / orderbook / candlesticks）与分页形状；
+  2. 决定凭据形状：`api_key_id`（明文）+ `private_key_pem`（secret 字段），读法与 `credentialStore` 对齐；
+  3. 决定 venue id（`kalshi`）与 market family（`prediction`，与 `polymarket` 同形）。
+- **验收**：catalog 能列出即将到期的事件；history 返回某合约的概率序列（0–1）；`/venue-status` 正常。
+- **风险**：概率是 0–1 的价格，别当币价处理（22 §身份模型那条注释就是为这个写的）。
+
+---
+
+## 6 · P2：待定源（A 股那几格）
+
+这些**多数不是新包**，而是给现有包扩 dataset / section；源也还没定，先记在这里避免被忘掉。
+
+| 缺口 | 落点 | 现状 / 待定 |
+|---|---|---|
+| 中债收益率曲线、LPR、回购定盘利率 | 新包（`provider-chinabond`？）或东财扩口 | 源未定：`a-stock-data` 有端点，但要确认官方页面可直连与许可 |
+| 社融、PMI、货币供应 | 新包（`provider-stats`？） | 源未定（国家统计局页面 vs 东财转口） |
+| 五家期货交易所日行情、持仓排名、期货期权 | 新包（`provider-cffex/shfe`…）或 `sina` 扩口 | 主力连续卡在身份模型（`future` 家族要 `expiry`，22 §4 D 档） |
+| 研报 PDF、一致预期 | **扩口**：`ths`（GBK 页面）或 `eastmoney:stock-research` | 一致预期在 GBK 页面，端口已能解 |
+| 可转债条款、转股价值 | **扩口**：`sina:convertibles` 或东财 | 身份模型没有 `convertible` 家族，只能 dataset |
+| 解禁、增减持、回购、调研、业绩预告 | **扩口**：东财 / TuShare / 理杏仁 dataset | 上游有，本仓库没接 |
+| ETF 份额、筹码分布、ST、上市退市日、申万行业 | **扩口**：东财 / 理杏仁 / TuShare | 同上 |
+| 财联社、新闻联播 | 新包或 `eastmoney` 扩口 | 源未定（财联社要签名） |
+| 上证 e 互动 | **扩口**：`cninfo` 的 `profile` 合并段（换上游，先确认） | 与互动易同类；`profile` 是合并语义，多一个段就能并存 |
+
+> 这些格子的源选择要另做一次短调研（端点 + 许可 + 限流），不要直接照着 AkShare 的函数名开工 ——
+> AkShare 是 Python 库，我们只能拿它当端点线索（[22 §6](../architecture/22-data-coverage-roadmap.md#6--负清单先别加附理由)）。
+
+---
+
+## 7 · P3：不做
+
+| 不做 | 理由 |
+|---|---|
+| BaoStock / mootdx | TCP 二进制，过不了 `EgressPort` |
+| 通达信盘后包（zip） | 要 provider 自带解压；全市场快照用东财更省事 |
+| AkShare / iwencai | Python 生态 / 需 key + 专用 header，只当端点参照 |
+| 雪球 / 网易 / 和讯 | 已死透（22 §6） |
+| 全量 Level-2 / 逐笔历史 | 详情面板的非目标；逐笔走 `stream` 的 `trades` |
+| Fincept 的 Python 封装类（`akshare_*` / `baostock` / `gnews` / `openbb_data`） | 不是 provider，是别人的库 |
+| TradingView screener | 非官方端点 + ToS 灰 |
+| multpl | 反爬（本机 TLS 失败） |
+| 45 家单国央行（BoJ/BoE/SNB/RBA…） | 与 BIS 重叠、受众窄 |
+
+---
+
+## 8 · 每个包的固定工序
+
+1. **建骨架**：抄 `.dsh/skills/writing-dsh-invest-provider/templates/provider/`，逐个改 5 处占位符
+   （见该目录 README）。`name` / `cordis.patch.yml` 的 `id === name` / `manifest.plugin` 三处必须一致。
+2. **写面**：manifest（`markets` 为空只允许 detail-only；`caps` 不撒谎）+ `host/` 的取数与解析；
+   dataset id 一律 `<plugin>:<local>` 小写。
+3. **测试**：`tests/conformance.spec.ts` + 面自己的用例（空页是合法页、错误分类、时间戳 UTC）。
+4. **构建自检**：`MARKERS` 里放域名 + 关键路径 + 上游字段名，漏一个面时构建要能发现。
+5. **`check:all`**：build → typecheck → verify → verify:pack → test，一条不完不算完。
+6. **e2e**（有界面落点的包）：真实 DSH 页面里断言**数据到了**，不是 200。
+7. **文档**：`locale/{zh,en}.json` + README + CHANGELOG；包内 README 至少写「端点 / 限流 / 覆盖」。
+8. **接线**：见 §9；`pnpm install` 更新锁文件后，按 `pnpm-workspace.yaml` 顶部注释判断要不要等 24h。
+
+---
+
+## 9 · 接线清单（漏一处就静默不生效）
+
+| 位置 | 改什么 | 判据 |
+|---|---|---|
+| 根 [`package.json`](../../package.json) | 包名加进 `build:all`（`:9`）**和** `check:all`（`:20`）两条显式链 | 两条都加；只加一条另一条不会跑 |
+| [`apps/dsh-invest-workbench`](../../apps/dsh-invest-workbench) | `dependencies` 加一行 **且** `cordis.patch.yml` 加一行 | 自检是双向的：有依赖没行、有行没依赖都会红；`id === name` |
+| [`provider-catalog.ts`](../../packages/dsh-invest/src/client/provider-catalog.ts) | `PROVIDER_CATALOG` 加一项（`package` / `title` / `group` / `chips` / `summary` / `coverage` / `docs`） | 没登记就没有插件页那一行（不是落到「其它」组） |
+| 同文件 | 需要新分组时加 `ProviderGroupId` + `PROVIDER_GROUPS` | 本批 `provider-macro` 需要一个 `macro` 组 |
+| [`i18nZh.ts`](../../packages/dsh-invest/src/client/i18nZh.ts) / [`i18nEn.ts`](../../packages/dsh-invest/src/client/i18nEn.ts) | 新分组的 `pluginGroup.*`；新 chip 的 `chip.*` | 英文那份是 `satisfies Record<DictKey, string>`，少一条编译错 |
+| `manifest.plugin` | 填包名 | 不填时 `/provider-status` 跳过这个 venue，插件页显示「已关闭」 |
+| `.github/workflows/` | 通常不动 | `ci.yml` 不枚举 provider；只有**新增 e2e 套件**时才往 `e2e.yml` 的 `SUITES` 加 |
+| `pnpm-workspace.yaml` | **不用改** | `integrations/*` 已覆盖新目录 |
+| 发版顺序 | **不用手写** | 跑 `pnpm run release:order` 自动算谁先上 registry |
+
+---
+
+## 10 · 验收口径与已知坑
+
+**验收口径**（对每个包）：
+
+- `pnpm --filter <包> run check:all` 全绿；
+- 数据**真的到了**：`bars.length > 1`、`dataset` 行数 > 0 且**值可核对**（VIX 2020-03-16 = 82.69；H.15 10Y 与财政部一致）；
+- 失败分类正确：`not-covered` ≠ `upstream-error`（前者让界面回退，后者会让它一直重试）。
+
+**已知坑（本批相关）**：
+
+| 坑 | 影响谁 | 规避 |
+|---|---|---|
+| 出站响应体无上限（22 §4 C 档 6） | `provider-sec`、`provider-macro` | 只用 `companyconcept` / 只回最近 N 期 |
+| dataset 载荷上限 512 KiB | 全部 dataset 包 | 分页 / 参数收窄，不要整表回 |
+| 上游 429 | `provider-forex-calendar`、`provider-cftc` | 包内串行 + 缓存 + 长退避 |
+| 重定向换主机 | `provider-cboe` | 冒烟按 307 也算通；跟随默认重定向 |
+| 新的运行期依赖 | `provider-worldbank` | 改 `verify-pack` 的断言（允许 `xlsx`），**不要删脚本** |
+| 锁文件 `minimumReleaseAge` | 有依赖变更的包 | 本机绿不算数，见 `pnpm-workspace.yaml` 顶部注释 |
+
+---
+
+## 11 · 变更记录
+
+| 日期 | 变更 |
+|---|---|
+| 2026-11-28 | 初版：从 Fincept 盘点（204 connector / 145 免 key）与 22 号路线图收出 P0 五卡 + P1 十项 + A 股待定源清单。 |
