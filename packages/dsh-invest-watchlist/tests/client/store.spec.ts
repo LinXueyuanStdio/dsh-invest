@@ -523,6 +523,17 @@ describe('行情订阅（核心的 ctx.invest.quotes）', () => {
     store.dispose();
   });
 
+  it('cells 随行合并进 snapshot', async () => {
+    const fake = fakeStream();
+    const { store } = makeStore({ api: fakeApi(), quotesStream: fake.stream });
+    store.setVisible(true);
+    store.setQuotesVisible(['cn:0']);
+    await Promise.resolve();
+    fake.last().onQuotes([{ ...quoteOf('cn:0'), cells: { turnover: 1.5 } }]);
+    expect(store.getSnapshot().quotes.get('cn:0')?.cells).toEqual({ turnover: 1.5 });
+    store.dispose();
+  });
+
   it('可见行 + 可见列组成一次订阅；行/列变化才重订', async () => {
     const fake = fakeStream();
     const { store } = makeStore({ api: fakeApi(), quotesStream: fake.stream });
@@ -541,6 +552,19 @@ describe('行情订阅（核心的 ctx.invest.quotes）', () => {
     store.setQuotesVisible([{ id: 'a' }, { id: 'b', market: 'stock' }]);
     await Promise.resolve();
     expect(fake.calls).toHaveLength(2);
+    store.dispose();
+  });
+
+  it('全部列隐藏时仍订行契约（字段为空，宿主补四字段）', async () => {
+    const fake = fakeStream();
+    const { store } = makeStore({ api: fakeApi(), quotesStream: fake.stream });
+    store.setVisible(true);
+    store.setQuotesVisible([{ id: 'cn:0' }]);
+    store.setQuotesFields([]);
+    await Promise.resolve();
+    expect(fake.calls).toHaveLength(1);
+    expect(fake.last().window.rows).toEqual([{ id: 'cn:0' }]);
+    expect(fake.last().window.fields).toEqual([]);
     store.dispose();
   });
 
