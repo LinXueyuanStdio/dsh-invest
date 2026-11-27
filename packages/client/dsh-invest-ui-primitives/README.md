@@ -53,7 +53,7 @@ import { ensureUiPrimitivesStyles } from 'dsh-invest-ui-primitives';
 const dispose = ensureUiPrimitivesStyles();
 ```
 
-类名统一 `.dsh-invest-ui-*`；主题只读宿主令牌并带 fallback。`OrderBook`/`TradeTape` 的行以 `price`/成交 id 为 key：未变的行不重渲染，只有变化的数量闪一下、新行播一次入场动画；`prefers-reduced-motion` 下全关。
+类名统一 `.dsh-invest-ui-*`；主题只读宿主令牌并带 fallback。`OrderBook`/`TradeTape` 的行以 `price`/成交 id 为 key：未变的行不重渲染，只有变化的行更新文本；数字不做闪烁，新行播一次入场动画、深度条做宽度过渡，`prefers-reduced-motion` 下全关。
 
 ## 验证
 

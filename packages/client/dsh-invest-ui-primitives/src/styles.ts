@@ -661,11 +661,6 @@ export const UI_PRIMITIVES_CSS = `
   transition: width 220ms ease-out;
 }
 
-.dsh-invest-ui-book-row[data-flash] .dsh-invest-ui-book-size,
-.dsh-invest-ui-book-row[data-flash] .dsh-invest-ui-book-total {
-  animation: dsh-invest-ui-book-flash 360ms ease-out;
-}
-
 .dsh-invest-ui-book-mid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -774,11 +769,6 @@ export const UI_PRIMITIVES_CSS = `
   to { opacity: 1; transform: none; }
 }
 
-@keyframes dsh-invest-ui-book-flash {
-  from { background-color: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.16)); }
-  to { background-color: transparent; }
-}
-
 @keyframes dsh-invest-ui-tape-in {
   from { opacity: 0; transform: translateY(-3px); }
   to { opacity: 1; transform: none; }
@@ -790,8 +780,6 @@ export const UI_PRIMITIVES_CSS = `
   }
 
   .dsh-invest-ui-book-row,
-  .dsh-invest-ui-book-row[data-flash] .dsh-invest-ui-book-size,
-  .dsh-invest-ui-book-row[data-flash] .dsh-invest-ui-book-total,
   .dsh-invest-ui-tape-row {
     animation: none;
   }

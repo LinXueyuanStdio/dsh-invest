@@ -2,22 +2,14 @@
  * 盘口阶梯：表头、档位、买一/卖一/价差、累计深度条。
  *
  * 纯受控展示件：档位按「最优在前」传入，格式、单位、档位标签、买卖色都由调用方给。
- * 行以 `side:price` 为 key，价格没变的那一档复用同一个 DOM；数量变化只让那一行重渲染
- * 并闪一下，深度条只做宽度过渡。累计在组件内只算一次（按 `totalBasis`），不随父级
- * 的无关状态更新重算。
+ * 行以 `side:price` 为 key，价格没变的那一档复用同一个 DOM；数量变化只让那一行重渲染，
+ * 数字本身不做闪烁，深度条只做宽度过渡。累计在组件内只算一次（按 `totalBasis`），
+ * 不随父级的无关状态更新重算。
  *
  * @module dsh-invest-ui-primitives/order-book
  */
 
-import {
-  memo,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactElement,
-  type ReactNode,
-} from 'react';
+import { memo, useMemo, type ReactElement } from 'react';
 import { clsx } from 'clsx';
 import { useUiPrimitivesStyles } from './use-styles.ts';
 
@@ -95,30 +87,14 @@ interface RowProps {
   readonly testId?: string;
 }
 
-/** 数量/合计变化后闪一下；只在那一行重渲染。 */
-function useFlash(value: number | undefined): boolean {
-  const previous = useRef(value);
-  const [flash, setFlash] = useState(false);
-  useEffect(() => {
-    if (previous.current === value) return undefined;
-    previous.current = value;
-    setFlash(true);
-    const timer = setTimeout(() => { setFlash(false); }, 360);
-    return () => { clearTimeout(timer); };
-  }, [value]);
-  return flash;
-}
-
 /** 一档。 */
 const LevelRow = memo(function LevelRow(props: RowProps): ReactElement {
   const { side, level, levelText, price, size, total, maxTotal, format, tone, testId } = props;
-  const flash = useFlash(size);
   const width = total !== undefined && maxTotal > 0 ? Math.min(100, (total / maxTotal) * 100) : 0;
   return (
     <div
       className="dsh-invest-ui-book-row"
       data-side={side}
-      data-flash={flash ? '1' : undefined}
       data-testid={testId}
       role="row"
     >
