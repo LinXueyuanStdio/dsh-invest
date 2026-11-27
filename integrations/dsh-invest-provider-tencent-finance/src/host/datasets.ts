@@ -119,6 +119,10 @@ export interface RawQuote {
   readonly changePct: number;
   readonly amount: number;
   readonly marketTime: string;
+  /** 换手率（百分数）；上游没给时缺省。 */
+  readonly turnover?: number;
+  /** 量比；上游没给时缺省。 */
+  readonly vr?: number;
 }
 
 /**
@@ -142,6 +146,8 @@ export function parseQuoteFields(fields: readonly string[]): RawQuote | undefine
   const amountInTenThousands = numberOf(fields[37]);
   const amount = preciseAmount ?? (amountInTenThousands === undefined ? undefined : amountInTenThousands * 10_000);
   const marketTime = formatMarketTime(fields[30]);
+  const turnover = numberOf(fields[38]);
+  const vr = numberOf(fields[49]);
   if (
     price === undefined || price <= 0
     || previousClose === undefined || previousClose <= 0
@@ -153,7 +159,11 @@ export function parseQuoteFields(fields: readonly string[]): RawQuote | undefine
     || amount === undefined || amount < 0
     || marketTime === undefined
   ) return undefined;
-  return { price, previousClose, open, high, low, change, changePct, amount, marketTime };
+  return {
+    price, previousClose, open, high, low, change, changePct, amount, marketTime,
+    ...(turnover === undefined ? {} : { turnover }),
+    ...(vr === undefined ? {} : { vr }),
+  };
 }
 
 /** 把一份 `v_` 快照映射成指数行。 */
@@ -566,7 +576,7 @@ export const DATASET_TITLES: Readonly<Record<string, LocalizedText>> = {
 /** A 股批量报价切面：复用 `tencent:quotes` 的解析。 */
 export function createTencentQuoteFacet(): QuoteFacet {
   return {
-    caps: { markets: ['stock'], batch: QUOTES_MAX_SYMBOLS, fields: ['open', 'high', 'low'] },
+    caps: { markets: ['stock'], batch: QUOTES_MAX_SYMBOLS, fields: ['open', 'high', 'low', 'turnover', 'vr'] },
     async quote(ids, port, options): Promise<QuoteBatch> {
       const requested = new Set(options?.fields ?? []);
       const symbols: string[] = [];
@@ -599,6 +609,8 @@ export function createTencentQuoteFacet(): QuoteFacet {
         if (requested.has('open')) cells['open'] = raw.open;
         if (requested.has('high')) cells['high'] = raw.high;
         if (requested.has('low')) cells['low'] = raw.low;
+        if (requested.has('turnover') && raw.turnover !== undefined) cells['turnover'] = raw.turnover;
+        if (requested.has('vr') && raw.vr !== undefined) cells['vr'] = raw.vr;
         rows.push({
           instrumentId: id,
           price: raw.price,

@@ -159,6 +159,8 @@ export interface IndexQuote {
   readonly amount: number;
   /** 上游行情时间（`YYYY-MM-DD HH:MM:SS`）。 */
   readonly marketTime: string;
+  readonly turnover?: number;
+  readonly vr?: number;
 }
 
 /** `tencent:index-quotes` 的载荷。 */
