@@ -24,6 +24,7 @@
 
 import type { ReactNode } from 'react';
 import { createRegistry, type Registry } from '../../shared/registry.ts';
+import { isQuoteFieldId } from '../../shared/invest/quote.ts';
 import { instrumentId as brandedInstrumentId, type InstrumentId } from '../../shared/market/ids.ts';
 import type { DetailContext, DetailTabContribution, InstrumentDetailSlotRegistry } from '../instrument/types.ts';
 import {
@@ -58,6 +59,8 @@ export interface WatchlistColumnContribution {
   readonly align?: 'left' | 'center' | 'right';
   /** 要求的能力;不满足时注册被拒。 */
   readonly requires?: readonly string[];
+  /** 这一列依赖的行情字段;缺省 = 不需要行情。 */
+  readonly data?: readonly string[];
   /** 渲染。**不许在这里 fetch** —— 数据由主表/核心给。 */
   cell(props: WatchlistCellProps): ReactNode;
 }
@@ -295,6 +298,16 @@ export function createWatchlistRegistry(options: WatchlistRegistryOptions = {}):
       }
       if (!Number.isFinite(contribution.width) || contribution.width <= 0) {
         throw new TypeError(`自选列 '${contribution.id}' 的 width 必须是正数`);
+      }
+      if (
+        contribution.data !== undefined
+        && (
+          !Array.isArray(contribution.data)
+          || contribution.data.length > 16
+          || contribution.data.some((field) => !isQuoteFieldId(field))
+        )
+      ) {
+        throw new TypeError(`自选列 '${contribution.id}' 的 data 必须是 ≤16 个合法字段 id`);
       }
       return columns.register(contribution);
     },

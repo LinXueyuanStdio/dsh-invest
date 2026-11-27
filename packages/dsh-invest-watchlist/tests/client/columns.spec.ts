@@ -156,11 +156,11 @@ describe('宽度', () => {
 });
 
 describe('合并', () => {
-  it('没有 view 时按注册顺序,宽度来自贡献', () => {
+  it('没有 view 时按注册顺序,宽度来自贡献;注入列默认隐藏', () => {
     const resolved = resolveColumns([injected('a:a'), injected('b:b')], undefined);
     expect(resolved.map((column) => column.contribution.id)).toEqual(['a:a', 'b:b']);
     expect(resolved[0]?.width).toBe(80);
-    expect(resolved[0]?.visible).toBe(true);
+    expect(resolved[0]?.visible).toBe(false);
   });
 
   it('view 的 order/width/visible 生效;未知列 id 不影响渲染但会被写回保留', () => {
@@ -229,5 +229,13 @@ describe('视图写回', () => {
       columns: withUnknown.columns,
     });
     expect(withSort(undefined, 'pct', 'asc')).toEqual({ sort: { key: 'pct', dir: 'asc' }, columns: [] });
+  });
+});
+
+describe('注入列默认隐藏', () => {
+  it('内建可见、注入默认隐藏', () => {
+    const price = builtInColumns(() => t).find((column) => column.id === 'dsh-invest-watchlist:price')!;
+    expect(resolveColumns([price], undefined)[0]?.visible).toBe(true);
+    expect(resolveColumns([injected('tencent:open')], undefined)[0]?.visible).toBe(false);
   });
 });
