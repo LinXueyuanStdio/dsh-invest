@@ -1,9 +1,10 @@
 /**
  * 一条「可见行 × 可见列字段」的订阅。
  *
- * 首帧用 `QuoteService.readRows` 出全量快照；之后能推的分组持 ticker（帧按字段合并），
- * 其余按 `refreshSec` 轮询；所有来源合并成一份行状态，按 `refreshSec` 节流成**全量快照**
- * （不是 patch —— broker 的 `last` 对迟到者补的必须是完整一帧）。
+ * 首帧用 `QuoteService.readRows` 出全量快照；之后只对**真推送**的 ticker 持订阅
+ * （帧按字段合并），其余按 `refreshSec` 轮询；所有来源合并成一份行状态，按
+ * `refreshSec` 节流成**全量快照**（不是 patch —— broker 的 `last` 对迟到者补的
+ * 必须是完整一帧）。
  *
  * @module dsh-invest/host/quotes/subscription
  */
@@ -38,6 +39,8 @@ export interface QuotesSubscriptionOptions {
 /** 订阅句柄。 */
 export interface QuotesSubscription {
   stop(): void;
+  /** 让轮询分组立即重读一次（推送分组由 Hub 自己重连）。 */
+  refresh(): void;
   readonly mode: 'stream' | 'poll';
   readonly intervalMs: number;
 }
@@ -114,9 +117,16 @@ function sameQuote(a: WatchlistQuote, b: WatchlistQuote): boolean {
 }
 
 /** 从一帧 ticker 建首条 quote；没有价格时 undefined。 */
-function quoteOfTicker(id: string, cells: Partial<Record<TickerField, number>>, timestamp: number, now: number): WatchlistQuote | undefined {
+function quoteOfTicker(
+  id: string,
+  cells: Partial<Record<TickerField, number>>,
+  supported: readonly string[],
+  timestamp: number,
+  now: number,
+): WatchlistQuote | undefined {
   const price = cells.price;
   if (price === undefined) return undefined;
+  const wanted = new Set(supported);
   const prevClose = cells.prevClose
     ?? (cells.pct !== undefined && cells.pct !== -100 ? price / (1 + cells.pct / 100) : price);
   const pct = cells.pct ?? (prevClose === 0 ? 0 : ((price - prevClose) / prevClose) * 100);
@@ -124,7 +134,7 @@ function quoteOfTicker(id: string, cells: Partial<Record<TickerField, number>>, 
   const extras: Record<string, number> = {};
   for (const key of ['open', 'high', 'low'] as const) {
     const value = cells[key];
-    if (value !== undefined) extras[key] = value;
+    if (value !== undefined && wanted.has(key)) extras[key] = value;
   }
   return {
     instrumentId: id as WatchlistQuote['instrumentId'],
@@ -132,11 +142,11 @@ function quoteOfTicker(id: string, cells: Partial<Record<TickerField, number>>, 
     prevClose,
     pct,
     chg,
-    ...(cells.amount === undefined ? {} : { amount: cells.amount }),
-    ...(cells.volume === undefined ? {} : { volume: cells.volume }),
-    ...(cells.open === undefined ? {} : { open: cells.open }),
-    ...(cells.high === undefined ? {} : { high: cells.high }),
-    ...(cells.low === undefined ? {} : { low: cells.low }),
+    ...(cells.amount === undefined || !wanted.has('amount') ? {} : { amount: cells.amount }),
+    ...(cells.volume === undefined || !wanted.has('volume') ? {} : { volume: cells.volume }),
+    ...(cells.open === undefined || !wanted.has('open') ? {} : { open: cells.open }),
+    ...(cells.high === undefined || !wanted.has('high') ? {} : { high: cells.high }),
+    ...(cells.low === undefined || !wanted.has('low') ? {} : { low: cells.low }),
     ...(Object.keys(extras).length === 0 ? {} : { cells: extras }),
     providerId: venueOf(id) ?? '',
     asOf: timestamp,
@@ -146,11 +156,18 @@ function quoteOfTicker(id: string, cells: Partial<Record<TickerField, number>>, 
 }
 
 /** 把一帧 ticker 的字段并进已有 quote。 */
-function mergeTicker(quote: WatchlistQuote, cells: Partial<Record<TickerField, number>>, timestamp: number, now: number): WatchlistQuote {
+function mergeTicker(
+  quote: WatchlistQuote,
+  cells: Partial<Record<TickerField, number>>,
+  supported: readonly string[],
+  timestamp: number,
+  now: number,
+): WatchlistQuote {
+  const wanted = new Set(supported);
   const extras: Record<string, number | string> = { ...quote.cells };
   for (const key of ['open', 'high', 'low'] as const) {
     const value = cells[key];
-    if (value !== undefined) extras[key] = value;
+    if (value !== undefined && wanted.has(key)) extras[key] = value;
   }
   return {
     ...quote,
@@ -158,11 +175,11 @@ function mergeTicker(quote: WatchlistQuote, cells: Partial<Record<TickerField, n
     ...(cells.prevClose === undefined ? {} : { prevClose: cells.prevClose }),
     ...(cells.pct === undefined ? {} : { pct: cells.pct }),
     ...(cells.chg === undefined ? {} : { chg: cells.chg }),
-    ...(cells.amount === undefined ? {} : { amount: cells.amount }),
-    ...(cells.volume === undefined ? {} : { volume: cells.volume }),
-    ...(cells.open === undefined ? {} : { open: cells.open }),
-    ...(cells.high === undefined ? {} : { high: cells.high }),
-    ...(cells.low === undefined ? {} : { low: cells.low }),
+    ...(cells.amount === undefined || !wanted.has('amount') ? {} : { amount: cells.amount }),
+    ...(cells.volume === undefined || !wanted.has('volume') ? {} : { volume: cells.volume }),
+    ...(cells.open === undefined || !wanted.has('open') ? {} : { open: cells.open }),
+    ...(cells.high === undefined || !wanted.has('high') ? {} : { high: cells.high }),
+    ...(cells.low === undefined || !wanted.has('low') ? {} : { low: cells.low }),
     ...(Object.keys(extras).length === 0 ? {} : { cells: extras }),
     asOf: timestamp,
     fetchedAt: now,
@@ -182,7 +199,9 @@ export function createQuotesSubscription(options: QuotesSubscriptionOptions): Qu
   const groups = groupRows(options.rows, options.marketOf);
   const states = new Map<string, WatchlistQuote>();
   const cleanups = new Set<() => void>();
+  const pollNow: Array<() => void> = [];
   let stopped = false;
+  let reportedError = false;
   let dirty = false;
   let emitTimer: (() => void) | undefined;
   let lastEmitAt = 0;
@@ -227,32 +246,43 @@ export function createQuotesSubscription(options: QuotesSubscriptionOptions): Qu
     return changed;
   };
 
-  const readGroup = async (group: Group, supported: readonly string[]) => {
-    const result = await options.quoteService.readRows(group.rows, {
-      fields: supported,
-      ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
-    });
-    if (stopped) return false;
-    if (!result.ok) {
-      options.error('upstream-error', result.message);
-      return false;
+  const readGroup = async (
+    group: Group,
+    supported: readonly string[],
+  ): Promise<{ readonly ok: boolean; readonly changed: boolean }> => {
+    try {
+      const result = await options.quoteService.readRows(group.rows, {
+        fields: supported,
+        ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
+      });
+      if (stopped || !result.ok) return { ok: false, changed: false };
+      return { ok: true, changed: merge(result.quotes) };
+    } catch {
+      return { ok: false, changed: false };
     }
-    return merge(result.quotes);
   };
 
   const startPoll = (group: Group, supported: readonly string[]): void => {
     let cancel: (() => void) | undefined;
-    const tick = async (): Promise<void> => {
+    let inFlight = false;
+    const run = async (): Promise<void> => {
+      cancel?.();
       cancel = undefined;
+      if (stopped || inFlight) return;
+      inFlight = true;
+      const outcome = await readGroup(group, supported);
+      inFlight = false;
       if (stopped) return;
-      const changed = await readGroup(group, supported);
-      if (stopped) return;
-      if (changed) markChanged();
-      cancel = options.schedule(() => { void tick(); }, intervalMs);
-      cleanups.add(cancel);
+      if (outcome.changed) markChanged();
+      if (!outcome.ok && states.size === 0 && !reportedError) {
+        reportedError = true;
+        options.error('upstream-error', `报价源 ${group.venue} 不可用`);
+      }
+      cancel = options.schedule(() => { void run(); }, intervalMs);
     };
-    cancel = options.schedule(() => { void tick(); }, intervalMs);
-    cleanups.add(cancel);
+    pollNow.push(() => { void run(); });
+    cleanups.add(() => { cancel?.(); });
+    cancel = options.schedule(() => { void run(); }, intervalMs);
   };
 
   const startTicker = async (group: Group, row: QuoteReadRow, supported: readonly string[]): Promise<void> => {
@@ -279,8 +309,8 @@ export function createQuotesSubscription(options: QuotesSubscriptionOptions): Qu
           const cells = tickerCellsOf(frame);
           const prev = states.get(row.id);
           const next = prev === undefined
-            ? quoteOfTicker(row.id, cells, frame.timestamp, now())
-            : mergeTicker(prev, cells, frame.timestamp, now());
+            ? quoteOfTicker(row.id, cells, supported, frame.timestamp, now())
+            : mergeTicker(prev, cells, supported, frame.timestamp, now());
           if (next !== undefined && (prev === undefined || !sameQuote(prev, next))) {
             states.set(row.id, next);
             markChanged();
@@ -299,14 +329,9 @@ export function createQuotesSubscription(options: QuotesSubscriptionOptions): Qu
         return;
       }
       cleanups.add(() => { handle.stop(); });
-    } catch (error) {
-      if (stopped) return;
-      const facet = options.facetOf(group.venue);
-      if (facet !== undefined) {
-        startPollOnce(group, supported);
-        return;
-      }
-      options.error('upstream-error', messageOf(error));
+    } catch {
+      // 推不了就退回轮询（没有 facet 时读路径仍会走 aggregator/bars）。
+      if (!stopped) startPollOnce(group, supported);
     }
   };
 
@@ -321,7 +346,8 @@ export function createQuotesSubscription(options: QuotesSubscriptionOptions): Qu
   const start = (group: Group): void => {
     const facet = options.facetOf(group.venue);
     const supported = supportedFields(fields, facet?.caps.fields);
-    const ticker = options.streamOf(group.venue)?.caps.channels.includes('ticker') === true;
+    const stream = options.streamOf(group.venue);
+    const ticker = stream?.caps.channels.includes('ticker') === true && stream.caps.push === true;
     const pushable = ticker && (facet === undefined || supported.every((field) => TICKER_FIELD_IDS.has(field)));
     if (pushable) {
       for (const row of group.rows) void startTicker(group, row, supported);
@@ -341,10 +367,14 @@ export function createQuotesSubscription(options: QuotesSubscriptionOptions): Qu
         merge(seed.quotes);
         emitNow();
       } else {
+        reportedError = true;
         options.error('upstream-error', seed.message);
       }
     } catch (error) {
-      if (!stopped) options.error('upstream-error', messageOf(error));
+      if (!stopped) {
+        reportedError = true;
+        options.error('upstream-error', messageOf(error));
+      }
     }
     for (const group of groups) {
       if (stopped) return;
@@ -356,7 +386,9 @@ export function createQuotesSubscription(options: QuotesSubscriptionOptions): Qu
   const mode: 'stream' | 'poll' = groups.some((group) => {
     const facet = options.facetOf(group.venue);
     const supported = supportedFields(fields, facet?.caps.fields);
-    return options.streamOf(group.venue)?.caps.channels.includes('ticker') === true
+    const stream = options.streamOf(group.venue);
+    return stream?.caps.channels.includes('ticker') === true
+      && stream.caps.push === true
       && (facet === undefined || supported.every((field) => TICKER_FIELD_IDS.has(field)));
   }) ? 'stream' : 'poll';
 
@@ -373,7 +405,11 @@ export function createQuotesSubscription(options: QuotesSubscriptionOptions): Qu
         }
       }
       cleanups.clear();
+      pollNow.length = 0;
       states.clear();
+    },
+    refresh() {
+      for (const poll of pollNow) poll();
     },
     mode,
     intervalMs,

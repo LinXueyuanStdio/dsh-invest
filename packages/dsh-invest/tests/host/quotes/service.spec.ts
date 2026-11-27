@@ -127,6 +127,25 @@ describe('QuoteService', () => {
     expect(result.quotes[0]?.vr).toBeUndefined();
   });
 
+  test('声明过的非有限 cells 也丢弃', async () => {
+    const quote = vi.fn(async (
+      _ids: readonly string[],
+      _port: EgressPort,
+      _options?: { readonly fields?: readonly string[] },
+    ) => ({
+      rows: [{ instrumentId: 'a:1', price: 10, timestamp: 2, cells: { turnover: Number.NaN, pe: 9 } }],
+      asOf: 2,
+    }));
+    const service = createQuoteService({
+      facetOf: () => ({ caps: { fields: ['turnover', 'pe'] }, quote }),
+      aggregator: { read: async () => ({ rows: [], asOf: 1 }) },
+      portFor: async () => port,
+    });
+    const result = await service.readRows([{ id: 'a:1' }], { fields: ['turnover', 'pe'] });
+    if (!result.ok) throw new Error('expected ok');
+    expect(result.quotes[0]?.cells).toEqual({ pe: 9 });
+  });
+
   test('缓存键含 fields：同字段复用，换字段重读', async () => {
     const quote = vi.fn(async (
       _ids: readonly string[],

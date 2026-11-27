@@ -57,6 +57,7 @@ export interface QuotesSubscriptionInput {
 /** 订阅工厂的句柄。 */
 export interface QuotesSubscriptionHandle {
   stop(): void;
+  refresh?(): void;
   readonly mode: 'stream' | 'poll';
   readonly intervalMs: number;
 }
@@ -225,6 +226,7 @@ export function createQuotesPlanner(options: QuotesPlannerOptions): MuxPlanner {
           });
           return {
             stop: () => handle.stop(),
+            ...(handle.refresh === undefined ? {} : { refresh: () => { handle.refresh?.(); } }),
             mode: handle.mode,
             intervalMs: handle.intervalMs,
           };

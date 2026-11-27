@@ -66,16 +66,17 @@ export type TickerField = 'price' | 'prevClose' | 'pct' | 'chg' | 'open' | 'high
  * @returns 只含出现过的字段；`chg` 需要 price 与 prevClose 同时存在。
  */
 export function tickerCellsOf(ticker: StreamTicker): Partial<Record<TickerField, number>> {
-  const price = ticker.last ?? ticker.bid ?? ticker.ask;
+  const finite = (value: number | undefined): value is number => typeof value === 'number' && Number.isFinite(value);
+  const price = [ticker.last, ticker.bid, ticker.ask].find(finite);
   const cells: Partial<Record<TickerField, number>> = {
     ...(price === undefined ? {} : { price }),
-    ...(ticker.prevClose === undefined ? {} : { prevClose: ticker.prevClose }),
-    ...(ticker.changePct === undefined ? {} : { pct: ticker.changePct }),
-    ...(ticker.open === undefined ? {} : { open: ticker.open }),
-    ...(ticker.high === undefined ? {} : { high: ticker.high }),
-    ...(ticker.low === undefined ? {} : { low: ticker.low }),
-    ...(ticker.baseVolume === undefined ? {} : { volume: ticker.baseVolume }),
-    ...(ticker.quoteVolume === undefined ? {} : { amount: ticker.quoteVolume }),
+    ...(finite(ticker.prevClose) ? { prevClose: ticker.prevClose } : {}),
+    ...(finite(ticker.changePct) ? { pct: ticker.changePct } : {}),
+    ...(finite(ticker.open) ? { open: ticker.open } : {}),
+    ...(finite(ticker.high) ? { high: ticker.high } : {}),
+    ...(finite(ticker.low) ? { low: ticker.low } : {}),
+    ...(finite(ticker.baseVolume) ? { volume: ticker.baseVolume } : {}),
+    ...(finite(ticker.quoteVolume) ? { amount: ticker.quoteVolume } : {}),
   };
   if (price !== undefined && ticker.prevClose !== undefined) cells.chg = price - ticker.prevClose;
   return cells;

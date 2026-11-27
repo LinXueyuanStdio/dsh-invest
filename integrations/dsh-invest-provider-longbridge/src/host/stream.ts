@@ -140,6 +140,7 @@ export function createLongbridgeStream(options: {
       channels: ['ticker', 'orderbook', 'trades'],
       markets: ['stock'],
       unwatch: true,
+      push: true,
       connKey: () => 'longbridge#quote',
     },
 

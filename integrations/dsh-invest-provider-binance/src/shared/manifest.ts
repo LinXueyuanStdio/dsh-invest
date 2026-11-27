@@ -356,6 +356,7 @@ function mergedStream(privateFacet?: StreamFacet): StreamFacet {
       // 但 connect 映射不出频道，订阅者只能永远等下一帧。
       timeframes: sharedResolutions([SPOT_VENUE, FUTURES_VENUE, COINM_VENUE]),
       unwatch: true,
+      push: true,
       // 按 ticker 而不是 family:客户端订阅只带 venue 级 marketType，市场键前缀是它
       // 唯一能表达「USDⓈ-M」的信号。同一市场的 spec 才共享一条物理连接。
       connKey: (spec) => `${SOURCE_IDS.main}:${marketOfSeries(spec.series)}#public`,
@@ -378,6 +379,7 @@ function mergedStream(privateFacet?: StreamFacet): StreamFacet {
         ? {}
         : { channelMarkets: { ...publicFacet.caps.channelMarkets, ...privateFacet.caps.channelMarkets } }),
       unwatch: publicFacet.caps.unwatch && privateFacet.caps.unwatch,
+      push: publicFacet.caps.push === true && privateFacet.caps.push !== false,
       connKey: (spec) => privateChannels.has(spec.channel)
         ? privateFacet.caps.connKey(spec)
         : publicFacet.caps.connKey(spec),

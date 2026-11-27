@@ -67,6 +67,13 @@ describe('key 归一', () => {
     });
   });
 
+  test('rows 与 ids 同时出现时 rows 优先', () => {
+    expect(normalizeQuotesKey({ ids: ['a'], rows: [{ id: 'b' }] })).toMatchObject({
+      rows: [{ id: 'b' }],
+      legacy: false,
+    });
+  });
+
   test('refreshSec 夹在 1..300', () => {
     expect(normalizeQuotesKey({ ids: ['a'], refreshSec: 0 }).refreshSec).toBe(1);
     expect(normalizeQuotesKey({ ids: ['a'], refreshSec: 10_000 }).refreshSec).toBe(300);
@@ -162,9 +169,10 @@ describe('轮询与合并', () => {
 
   test('planner 把窗口交给订阅工厂；handle 用工厂的 mode', async () => {
     const stop = vi.fn();
+    const refresh = vi.fn();
     const openSubscription = vi.fn((input: { emit(frame: unknown, meta: { asOf: number }): void }) => {
       input.emit({ quotes: [QUOTE('a', 1)] }, { asOf: 1 });
-      return { stop, mode: 'stream' as const, intervalMs: 5_000 };
+      return { stop, refresh, mode: 'stream' as const, intervalMs: 5_000 };
     });
     const planner = createQuotesPlanner({ workspaceOf: async () => '/ws', openSubscription } as never);
     const rec = recorder();
@@ -179,6 +187,8 @@ describe('轮询与合并', () => {
     expect(rec.frames).toEqual([{ quotes: [QUOTE('a', 1)] }]);
     expect(handle.mode).toBe('stream');
     expect(handle.intervalMs).toBe(5_000);
+    handle.refresh?.();
+    expect(refresh).toHaveBeenCalled();
     handle.stop();
     expect(stop).toHaveBeenCalled();
   });

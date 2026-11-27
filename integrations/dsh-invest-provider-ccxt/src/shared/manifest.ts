@@ -321,6 +321,7 @@ function proStream(
       ...(channels.includes('bars') ? { timeframes } : {}),
       // 三种驱动都真的发退订帧；说 false 只会让 Hub 白关连接。
       unwatch: true,
+      push: true,
       connKey: (spec) => {
         if (spec.channel === 'bars') {
           return `${venueId}#bars#${spec.series.symbol}#${VELA_OF[spec.series.timeframe] ?? ''}`;
@@ -408,6 +409,7 @@ function streamOf(
       timeframes: resolutionsOf(source),
       // 驱动只清本地订阅表，没有上游退订帧；Hub 只能靠关连接/重连退订。
       unwatch: false,
+      push: true,
       // 非合并流：一条 socket 只装一个 symbol+timeframe。
       connKey: (spec) => `${source.id}#${spec.series.symbol}#${VELA_OF[spec.series.timeframe] ?? ''}`,
     },
