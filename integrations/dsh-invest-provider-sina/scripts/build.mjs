@@ -8,8 +8,14 @@
  */
 import { build } from 'esbuild';
 import { mkdir, readFile, rm } from 'node:fs/promises';
+import {
+  CLIENT_EXTERNAL,
+  CLIENT_FOOTER,
+  clientBanner,
+} from '../../../packages/dsh-invest/scripts/esbuild-config.mjs';
 
 const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+const CLIENT_BANNER = clientBanner(pkg.name);
 
 await rm(new URL('../lib', import.meta.url), { recursive: true, force: true });
 await mkdir(new URL('../lib', import.meta.url), { recursive: true });
@@ -28,10 +34,28 @@ await build({
   charset: 'utf8',
 });
 
+await build({
+  absWorkingDir: new URL('..', import.meta.url).pathname,
+  entryPoints: ['src/client/index.ts'],
+  outfile: 'lib/client.js',
+  bundle: true,
+  format: 'cjs',
+  platform: 'browser',
+  target: ['es2022'],
+  external: [...CLIENT_EXTERNAL, 'dsh-invest'],
+  mainFields: ['browser', 'module', 'main'],
+  sourcemap: true,
+  charset: 'utf8',
+  banner: { js: CLIENT_BANNER },
+  footer: { js: CLIENT_FOOTER },
+});
+
 const indexJs = await readFile(new URL('../lib/index.js', import.meta.url), 'utf8');
+const clientJs = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8');
 const problems = [];
 
 if (indexJs.trim() === '') problems.push('lib/index.js 为空');
+if (clientJs.trim() === '') problems.push('lib/client.js 为空');
 if (pkg.name !== 'dsh-invest-provider-sina') {
   problems.push(`包名是 ${pkg.name},不是 dsh-invest-provider-sina`);
 }
@@ -41,8 +65,8 @@ if ((pkg.files ?? []).some((one) => one.endsWith('.map'))) {
 
 // 核心只能是类型依赖:产物里不该出现运行期的 dsh-invest(含副作用 import)。
 const CORE_IMPORT = /(?:from\s+|require\(\s*|import\s+)["']dsh-invest(?:\/[^"']*)?["']/;
-if (CORE_IMPORT.test(indexJs)) {
-  problems.push('lib/index.js 运行期 import 了核心 —— 只允许 `import type`。');
+if (CORE_IMPORT.test(indexJs) || CORE_IMPORT.test(clientJs)) {
+  problems.push('lib/ 运行期 import 了核心 —— 只允许 `import type`。');
 }
 
 // 核心被打进来的证据(说明符会随 bundle 消失,所以查运行期字符串)。
@@ -61,11 +85,14 @@ for (const marker of [
   if (!indexJs.includes(marker)) problems.push(`lib/index.js 里没有「${marker}」—— 行情面没被打包。`);
 }
 
+if (!clientJs.includes('sina:range')) problems.push('lib/client.js 里没有 sina:range —— 组合列没被打包。');
+
 if (problems.length > 0) {
   console.warn(`${pkg.name}: 产物自检失败:`);
   for (const problem of problems) console.warn(`  ${problem}`);
   process.exitCode = 1;
 } else {
-  const size = `${Math.round(Buffer.byteLength(indexJs) / 1024)}KB`;
-  console.log(`${pkg.name}: lib/index.js (${size}) 构建完成;运行期只依赖宿主的注册面。`);
+  const hostSize = `${Math.round(Buffer.byteLength(indexJs) / 1024)}KB`;
+  const clientSize = `${Math.round(Buffer.byteLength(clientJs) / 1024)}KB`;
+  console.log(`${pkg.name}: lib/index.js (${hostSize}) + lib/client.js (${clientSize}) 构建完成。`);
 }
