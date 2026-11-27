@@ -10,7 +10,7 @@
 import type { MarketKey } from './identity.ts';
 
 /** 行契约：`WatchlistQuote` 的非可选字段，订阅总是带上。 */
-export const ROW_CONTRACT_FIELDS = ['price', 'prevClose', 'pct', 'chg'] as const;
+export const ROW_CONTRACT_FIELDS = ['price', 'prev-close', 'pct', 'chg'] as const;
 
 /** 可选基础字段：只随可见列请求。 */
 export const OPTIONAL_QUOTE_FIELDS = ['amount', 'volume'] as const;
