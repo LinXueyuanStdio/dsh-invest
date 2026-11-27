@@ -203,11 +203,12 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
     const ttl = Math.max(cacheTtlMs, (readOptions.refreshSec ?? 5) * 1_000);
     const requested = requestedFields(readOptions.fields);
     const rows: QuoteRow[] = [];
-    const pending = new Set(uniqueRows(input).map((row) => row.id));
+    const unique = uniqueRows(input);
+    const pending = new Set(unique.map((row) => row.id));
     /** 本轮 facet 已证明上游不可用的 id:后面不再逐只票读 bar。 */
     const noFallback = new Set<string>();
 
-    for (const group of groupRows(uniqueRows(input), options.marketOf)) {
+    for (const group of groupRows(unique, options.marketOf)) {
       const { venue, market, ids: venueIds } = group;
       const facet = options.facetOf(venue);
       if (facet === undefined) continue;
