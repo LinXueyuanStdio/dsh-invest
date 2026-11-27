@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createQuotesPlanner, normalizeQuotesKey, QUOTES_KIND_INFO } from '../../../../src/host/mux/kinds/quotes.ts';
 import type { WatchlistQuote, WatchlistQuoteResult } from '../../../../src/shared/watchlist.ts';
+import type { QuoteReadRow } from '../../../../src/shared/invest/quote.ts';
 import type { MuxOpenRequest, MuxSink } from '../../../../src/host/mux/server.ts';
 import { createQuoteService } from '../../../../src/host/quotes/service.ts';
 
@@ -37,13 +38,33 @@ const QUOTE = (id: string, price: number): WatchlistQuote => ({
   instrumentId: id, price, fetchedAt: 1,
 } as unknown as WatchlistQuote);
 
+const BASE_FIELDS = ['amount', 'chg', 'pct', 'prev-close', 'price', 'volume'];
+const CONTRACT_FIELDS = ['chg', 'pct', 'prev-close', 'price'];
+
 afterEach(() => { vi.useRealTimers(); });
 
 describe('key 归一', () => {
-  test('ids 去重并排序：顺序不进身份；没有 global', () => {
-    expect(normalizeQuotesKey({ ids: ['b', 'a', 'b'] })).toEqual({ ids: ['a', 'b'], refreshSec: 5 });
+  test('旧 ids：行 + 基础六字段，legacy 标记', () => {
+    expect(normalizeQuotesKey({ ids: ['b', 'a', 'b'] })).toEqual({
+      rows: [{ id: 'a' }, { id: 'b' }],
+      fields: BASE_FIELDS,
+      refreshSec: 5,
+      legacy: true,
+    });
     expect(normalizeQuotesKey({ ids: ['b', 'a'] })).toEqual(normalizeQuotesKey({ ids: ['a', 'b'] }));
-    expect(normalizeQuotesKey({ ids: ['a'], global: true })).toEqual({ ids: ['a'], refreshSec: 5 });
+    expect(normalizeQuotesKey({ ids: ['a'], global: true })).toMatchObject({ rows: [{ id: 'a' }] });
+  });
+
+  test('新 rows + fields：并上行契约、去重排序、market 保留', () => {
+    expect(normalizeQuotesKey({
+      rows: [{ id: 'b' }, { id: 'a', market: 'stock' }, { id: 'b' }],
+      fields: ['turnover', 'pct', 'turnover'],
+    })).toEqual({
+      rows: [{ id: 'a', market: 'stock' }, { id: 'b' }],
+      fields: ['chg', 'pct', 'prev-close', 'price', 'turnover'],
+      refreshSec: 5,
+      legacy: false,
+    });
   });
 
   test('refreshSec 夹在 1..300', () => {
@@ -52,8 +73,14 @@ describe('key 归一', () => {
     expect(normalizeQuotesKey({ ids: ['a'], refreshSec: 7.6 }).refreshSec).toBe(8);
   });
 
-  test('空 ids、坏元素、超批量一律 bad-args', () => {
-    for (const bad of [undefined, [], { ids: [] }, { ids: [''] }, { ids: ['a', 1] }, { ids: ['a'], refreshSec: 'x' }]) {
+  test('空行、坏元素、坏字段、超批量一律 bad-args', () => {
+    for (const bad of [
+      undefined, [], { ids: [] }, { ids: [''] }, { ids: ['a', 1] }, { ids: ['a'], refreshSec: 'x' },
+      { rows: [] }, { rows: [{ id: '' }] }, { rows: [{ id: 'a', market: '' }] },
+      { rows: [{ id: 'a' }], fields: ['Price'] }, { rows: [{ id: 'a' }], fields: 'price' },
+      { rows: Array.from({ length: 501 }, (_, i) => ({ id: `a:${i}` })) },
+      { rows: [{ id: 'a' }], fields: Array.from({ length: 65 }, (_, i) => `f${i}`) },
+    ]) {
       expect(() => normalizeQuotesKey(bad)).toThrow();
     }
   });
@@ -64,56 +91,56 @@ describe('key 归一', () => {
 });
 
 describe('轮询与合并', () => {
-  test('先读一次，之后按 refreshSec；身份含工作区、排序后的 ids 与节奏', async () => {
+  test('先读一次，之后按 refreshSec；身份含工作区、排序后的行、字段与节奏', async () => {
     vi.useFakeTimers();
-    const read = vi.fn(async (_ids: readonly string[]): Promise<WatchlistQuoteResult> => ({
+    const readRows = vi.fn(async (_rows: readonly QuoteReadRow[], _fields: readonly string[]): Promise<WatchlistQuoteResult> => ({
       ok: true, quotes: [QUOTE('a', 1)],
     }));
-    const planner = createQuotesPlanner({ workspaceOf: async () => '/ws', read });
+    const planner = createQuotesPlanner({ workspaceOf: async () => '/ws', readRows });
     const rec = recorder();
-    const plan = await planner(request({ ids: ['b', 'a'], refreshSec: 2 }, rec.sink));
-    expect(plan.identity).toBe('quotes\u0000/ws\u00002000\u0000a,b');
+    const plan = await planner(request({ rows: [{ id: 'b' }, { id: 'a' }], refreshSec: 2 }, rec.sink));
+    expect(plan.identity).toBe(`quotes\u0000/ws\u00002000\u0000a\u0001,b\u0001\u0000${CONTRACT_FIELDS.join(',')}`);
 
     const handle = await plan.open(rec.sink);
-    expect(read).toHaveBeenCalledWith(['a', 'b'], { workspace: '/ws' });
+    expect(readRows).toHaveBeenCalledWith([{ id: 'a' }, { id: 'b' }], CONTRACT_FIELDS, { workspace: '/ws' });
     expect(handle.mode).toBe('poll');
     expect(handle.intervalMs).toBe(2_000);
     await vi.advanceTimersByTimeAsync(0);
-    expect(read).toHaveBeenCalledTimes(1);
+    expect(readRows).toHaveBeenCalledTimes(1);
     expect(rec.frames).toEqual([{ quotes: [QUOTE('a', 1)] }]);
 
     await vi.advanceTimersByTimeAsync(2_000);
-    expect(read).toHaveBeenCalledTimes(2);
+    expect(readRows).toHaveBeenCalledTimes(2);
     handle.stop();
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(read).toHaveBeenCalledTimes(2);
+    expect(readRows).toHaveBeenCalledTimes(2);
   });
 
   test('上游比设置慢：跳过这一拍，不并发再发一次', async () => {
     vi.useFakeTimers();
     let release: ((result: WatchlistQuoteResult) => void) | undefined;
-    const read = vi.fn(async (): Promise<WatchlistQuoteResult> => new Promise((resolve) => { release = resolve; }));
-    const planner = createQuotesPlanner({ workspaceOf: async () => '/ws', read });
+    const readRows = vi.fn(async (): Promise<WatchlistQuoteResult> => new Promise((resolve) => { release = resolve; }));
+    const planner = createQuotesPlanner({ workspaceOf: async () => '/ws', readRows });
     const rec = recorder();
     const plan = await planner(request({ ids: ['a'], refreshSec: 1 }, rec.sink));
     const handle = await plan.open(rec.sink);
     await vi.advanceTimersByTimeAsync(0);
-    expect(read).toHaveBeenCalledTimes(1);
+    expect(readRows).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(3_000);
-    expect(read).toHaveBeenCalledTimes(1);
+    expect(readRows).toHaveBeenCalledTimes(1);
 
     release?.({ ok: true, quotes: [QUOTE('a', 9)] });
     await vi.advanceTimersByTimeAsync(0);
     expect(rec.frames).toEqual([{ quotes: [QUOTE('a', 9)] }]);
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(read).toHaveBeenCalledTimes(2);
+    expect(readRows).toHaveBeenCalledTimes(2);
     handle.stop();
   });
 
   test('读失败只发 upstream-error 帧，订阅还在', async () => {
     vi.useFakeTimers();
-    const read = vi.fn(async (): Promise<WatchlistQuoteResult> => ({ ok: false, code: 'quote-failed', message: '没有来源' }));
-    const planner = createQuotesPlanner({ workspaceOf: async () => '/ws', read });
+    const readRows = vi.fn(async (): Promise<WatchlistQuoteResult> => ({ ok: false, code: 'quote-failed', message: '没有来源' }));
+    const planner = createQuotesPlanner({ workspaceOf: async () => '/ws', readRows });
     const rec = recorder();
     const plan = await planner(request({ ids: ['a'] }, rec.sink));
     await plan.open(rec.sink);
@@ -121,17 +148,18 @@ describe('轮询与合并', () => {
     expect(rec.errors).toEqual(['upstream-error']);
   });
 
-  test('refreshSec 进身份：偏好不同的两个页面不共用一个节奏', async () => {
+  test('refreshSec 与 fields 都进身份：偏好/可见列不同的两个页面不共用上游', async () => {
     const planner = createQuotesPlanner({
       workspaceOf: async () => '/ws',
-      read: async () => ({ ok: true, quotes: [] }),
+      readRows: async () => ({ ok: true, quotes: [] }),
     });
-    const fast = await planner(request({ ids: ['a'], refreshSec: 5 }, recorder().sink));
-    const slow = await planner(request({ ids: ['a'], refreshSec: 60 }, recorder().sink));
+    const fast = await planner(request({ rows: [{ id: 'a' }], fields: ['price'], refreshSec: 5 }, recorder().sink));
+    const slow = await planner(request({ rows: [{ id: 'a' }], fields: ['price'], refreshSec: 60 }, recorder().sink));
+    const wide = await planner(request({ rows: [{ id: 'a' }], fields: ['price', 'turnover'], refreshSec: 5 }, recorder().sink));
     expect(fast.identity).not.toBe(slow.identity);
+    expect(fast.identity).not.toBe(wide.identity);
   });
 });
-
 
 describe('quotes kind × QuoteService', () => {
   test('批量 + ticker + missing 只出一帧', async () => {
@@ -145,7 +173,7 @@ describe('quotes kind × QuoteService', () => {
     });
     const planner = createQuotesPlanner({
       workspaceOf: async () => '/ws',
-      read: (ids, options) => service.read(ids, options),
+      readRows: (rows, fields, options) => service.readRows(rows, { ...options, fields }),
     });
     const rec = recorder();
     const plan = await planner(request({ ids: ['a:1', 'b:1', 'c:1'] }, rec.sink));
