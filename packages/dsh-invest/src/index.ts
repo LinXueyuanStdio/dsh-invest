@@ -5318,7 +5318,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
            */
           const quotesPlanner = createQuotesPlanner({
             workspaceOf: async (sessionId) => resolveWorkspace.resolve(sessionId === undefined ? {} : { sessionId }),
-            read: (ids, options) => quoteService.read(ids, options),
+            readRows: (rows, fields, options) => quoteService.readRows(rows, { ...options, fields }),
           });
           const executorPlanners = createExecutorPlanners({
             apiFor: (sessionId) => executorSessionsFor(sessionId === undefined ? {} : { sessionId }),

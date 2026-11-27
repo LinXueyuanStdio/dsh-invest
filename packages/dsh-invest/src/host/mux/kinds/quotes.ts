@@ -1,18 +1,23 @@
 /**
- * 自选报价 kind：`workspace + sorted(ids)` → 宿主侧轮询合并。
+ * 自选报价 kind：`workspace + sorted(rows) + fields` → 宿主侧轮询合并。
  *
  * 旧路径是每个页面自己 `GET /watchlist/quotes`：两个页面 = 两倍请求，后台标签页
  * 也照发。收编之后**一个身份只查一次上游**，多个订阅者共用一帧；节奏由客户端给的
  * `refreshSec` 决定，作为宿主侧的**下限**（宿主不会比它更快，上游更慢时如实更慢）。
  *
- * 为什么 `refreshSec` 进身份：它决定轮询节奏，而节奏是这条上游的行为。两个页面
- * 偏好不同却共用一个上游，只能有一个赢 —— 那会让「设置里的 5 秒」变成谎话。
+ * 身份同时含可见列字段：两个窗口行相同、列不同，不能共用一条只带一侧字段的上游。
  *
  * @module dsh-invest/host/mux/kinds/quotes
  */
 
 import type { WatchlistQuote, WatchlistQuoteResult } from '../../../shared/watchlist.ts';
 import { WATCHLIST_LIMITS } from '../../../shared/watchlist.ts';
+import {
+  BASE_QUOTE_FIELDS,
+  ROW_CONTRACT_FIELDS,
+  isQuoteFieldId,
+  type QuoteReadRow,
+} from '../../../shared/invest/quote.ts';
 import type { KindInfo } from '../../../shared/mux/wire.ts';
 import type { MuxPlanner } from '../broker.ts';
 import type { MuxHandle, MuxSink } from '../server.ts';
@@ -28,9 +33,14 @@ export const QUOTES_KIND_INFO: KindInfo = {
 
 /** 归一后的 key。 */
 export interface QuotesKey {
-  readonly ids: readonly string[];
+  /** 可见行；`market` 是提示。 */
+  readonly rows: readonly QuoteReadRow[];
+  /** 请求字段；新形式含行契约四字段，旧形式是基础六字段。 */
+  readonly fields: readonly string[];
   /** 客户端要的最小推送间隔（秒）；宿主不会比它更快。 */
   readonly refreshSec: number;
+  /** 来自旧 `ids` 形式：字段固定为基础六字段。 */
+  readonly legacy: boolean;
 }
 
 /** 构造参数。 */
@@ -38,7 +48,11 @@ export interface QuotesPlannerOptions {
   /** 按浏览器会话解析工作区；报价 egress/cache 需要，不参与 id 语义。 */
   readonly workspaceOf?: (sessionId: string | undefined) => Promise<string | undefined>;
   /** 读一批报价；生产实现是通用 QuoteService。 */
-  readonly read: (ids: readonly string[], options: { readonly workspace?: string }) => Promise<WatchlistQuoteResult>;
+  readonly readRows: (
+    rows: readonly QuoteReadRow[],
+    fields: readonly string[],
+    options: { readonly workspace?: string },
+  ) => Promise<WatchlistQuoteResult>;
   /** 推送间隔的绝对下限（毫秒）；只用来让测试不必真的等 5 秒。 */
   readonly minIntervalMs?: number;
 }
@@ -58,20 +72,11 @@ const REFRESH_SEC_MIN = 1;
 const REFRESH_SEC_MAX = 300;
 const DEFAULT_REFRESH_SEC = 5;
 
-/**
- * 归一 quotes 的 key。
- *
- * `ids` 去重并**排序**：顺序不进身份，否则同一批标的换个顺序就是另一条上游。
- * @param raw - 客户端给的原始值。
- * @returns 规整后的 key；非法时抛 `bad-args`。
- */
-export function normalizeQuotesKey(raw: unknown): QuotesKey {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) badArgs('key 必须是对象');
-  const row = raw as Record<string, unknown>;
-  const rawIds = row['ids'];
-  if (!Array.isArray(rawIds) || rawIds.length === 0) badArgs('ids 必须是非空数组');
+/** 旧 `ids` 形式。 */
+function normalizeIds(raw: unknown): QuoteReadRow[] {
+  if (!Array.isArray(raw) || raw.length === 0) badArgs('ids 必须是非空数组');
   const ids: string[] = [];
-  for (const value of rawIds) {
+  for (const value of raw) {
     if (typeof value !== 'string' || value.trim() === '') badArgs('ids 只能包含非空字符串');
     ids.push(value.trim());
   }
@@ -79,6 +84,73 @@ export function normalizeQuotesKey(raw: unknown): QuotesKey {
   if (unique.length > WATCHLIST_LIMITS.quoteBatch) {
     badArgs(`一次最多查 ${String(WATCHLIST_LIMITS.quoteBatch)} 只标的`);
   }
+  return unique.map((id) => ({ id }));
+}
+
+/** 新 `rows` 形式：按 id 去重，`market` 取首条非空值。 */
+function normalizeRows(raw: unknown): QuoteReadRow[] {
+  if (!Array.isArray(raw) || raw.length === 0) badArgs('rows 必须是非空数组');
+  const byId = new Map<string, QuoteReadRow>();
+  for (const value of raw) {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) badArgs('rows 只能包含对象');
+    const item = value as Record<string, unknown>;
+    const id = item['id'];
+    if (typeof id !== 'string' || id.trim() === '') badArgs('rows[].id 必须是非空字符串');
+    const rawMarket = item['market'];
+    if (rawMarket !== undefined && (typeof rawMarket !== 'string' || rawMarket.trim() === '')) {
+      badArgs('rows[].market 必须是非空字符串');
+    }
+    const key = id.trim();
+    const market = rawMarket === undefined ? undefined : rawMarket.trim();
+    const existing = byId.get(key);
+    if (existing === undefined) {
+      byId.set(key, { id: key, ...(market === undefined ? {} : { market }) });
+    } else if (existing.market === undefined && market !== undefined) {
+      byId.set(key, { id: key, market });
+    }
+  }
+  const rows = [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
+  if (rows.length > WATCHLIST_LIMITS.quoteBatch) {
+    badArgs(`一次最多查 ${String(WATCHLIST_LIMITS.quoteBatch)} 只标的`);
+  }
+  return rows;
+}
+
+/** 请求字段：新形式并上行契约；旧形式固定基础六字段。 */
+function normalizeFields(raw: unknown, legacy: boolean): string[] {
+  if (legacy) return [...BASE_QUOTE_FIELDS].sort();
+  let requested: string[] = [];
+  if (raw !== undefined) {
+    if (!Array.isArray(raw)) badArgs('fields 必须是数组');
+    if (raw.length > WATCHLIST_LIMITS.quoteFields) {
+      badArgs(`一次最多 ${String(WATCHLIST_LIMITS.quoteFields)} 个列字段`);
+    }
+    for (const value of raw) {
+      if (!isQuoteFieldId(value)) badArgs(`字段 id 不合法:${String(value)}`);
+      requested.push(value);
+    }
+  }
+  const fields = [...new Set([...ROW_CONTRACT_FIELDS, ...requested])].sort();
+  if (fields.length > WATCHLIST_LIMITS.quoteFields + ROW_CONTRACT_FIELDS.length) {
+    badArgs('字段过多');
+  }
+  return fields;
+}
+
+/**
+ * 归一 quotes 的 key。
+ *
+ * `rows` 按 id 去重并排序，`fields` 去重排序：顺序进身份会让同一批标的换序就变成
+ * 另一条上游。
+ * @param raw - 客户端给的原始值。
+ * @returns 规整后的 key；非法时抛 `bad-args`。
+ */
+export function normalizeQuotesKey(raw: unknown): QuotesKey {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) badArgs('key 必须是对象');
+  const row = raw as Record<string, unknown>;
+  const legacy = row['rows'] === undefined;
+  const rows = legacy ? normalizeIds(row['ids']) : normalizeRows(row['rows']);
+  const fields = normalizeFields(row['fields'], legacy);
   const rawRefresh = row['refreshSec'];
   if (rawRefresh !== undefined && (typeof rawRefresh !== 'number' || !Number.isFinite(rawRefresh))) {
     badArgs('refreshSec 必须是数字');
@@ -86,7 +158,7 @@ export function normalizeQuotesKey(raw: unknown): QuotesKey {
   const refreshSec = rawRefresh === undefined
     ? DEFAULT_REFRESH_SEC
     : Math.min(REFRESH_SEC_MAX, Math.max(REFRESH_SEC_MIN, Math.round(rawRefresh)));
-  return { ids: unique, refreshSec };
+  return { rows, fields, refreshSec, legacy };
 }
 
 /**
@@ -111,7 +183,8 @@ export function createQuotesPlanner(options: QuotesPlannerOptions): MuxPlanner {
       'quotes',
       workspace ?? '',
       String(intervalMs),
-      key.ids.join(','),
+      key.rows.map((row) => `${row.id}\u0001${row.market ?? ''}`).join(','),
+      key.fields.join(','),
     ].join('\u0000');
 
     return {
@@ -126,7 +199,11 @@ export function createQuotesPlanner(options: QuotesPlannerOptions): MuxPlanner {
           if (stopped || inFlight) return;
           inFlight = true;
           try {
-            const result = await options.read(key.ids, workspace === undefined ? {} : { workspace });
+            const result = await options.readRows(
+              key.rows,
+              key.fields,
+              workspace === undefined ? {} : { workspace },
+            );
             if (stopped) return;
             if (result.ok) {
               sink.push({ quotes: result.quotes } satisfies { quotes: readonly WatchlistQuote[] }, { asOf: Date.now() });
