@@ -292,6 +292,8 @@ export interface WatchlistQuote {
   readonly funding?: number;
   /** 非基础字段的稀疏映射；缺席 = 不知道，不补 0。 */
   readonly cells?: Readonly<Record<string, number | string>>;
+  /** 字段级时间戳（wire field id → epoch ms）；缺席 = 该字段没有更新时间。 */
+  readonly fieldAsOf?: Readonly<Record<string, number>>;
   /** 分时序列(1 分钟收盘价),只取可见窗口。 */
   readonly spark?: readonly number[];
   /** 行情来源 id(`<plugin>:<local>`)。 */

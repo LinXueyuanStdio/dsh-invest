@@ -164,6 +164,23 @@ describe('QuoteService', () => {
     expect(quote).toHaveBeenCalledTimes(3);
   });
 
+  test('每行带字段级时间戳', async () => {
+    const quote = vi.fn(async () => ({
+      rows: [{ instrumentId: 'a:1', price: 10, timestamp: 5, cells: { pe: 9 } }],
+      asOf: 5,
+    }));
+    const service = createQuoteService({
+      facetOf: () => ({ caps: { fields: ['pe'] }, quote }),
+      aggregator: { read: async () => ({ rows: [], asOf: 1 }) },
+      portFor: async () => port,
+    });
+    const result = await service.readRows([{ id: 'a:1' }], { fields: ['pe'] });
+    if (!result.ok) throw new Error('expected ok');
+    expect(result.quotes[0]?.fieldAsOf).toMatchObject({
+      price: 5, 'prev-close': 5, pct: 5, chg: 5, pe: 5,
+    });
+  });
+
   test('声明过的非有限 cells 也丢弃', async () => {
     const quote = vi.fn(async (
       _ids: readonly string[],

@@ -63,6 +63,27 @@ describe('NeedBus', () => {
     bus.dispose();
   });
 
+  test('wireNeedOf 带 fields', () => {
+    expect(wireNeedOf({ kind: 'price', instrument: 'a', fields: ['turnover', 'price'] }).key)
+      .toMatchObject({ ids: ['a'], fields: ['price', 'turnover'] });
+  });
+
+  test('fields 取并集并排序', () => {
+    const { transport, calls } = fakeTransport();
+    const bus = createNeedBus({ transport: () => transport, graceMs: 1000, debounceMs: 20 });
+    const a = bus.createStore({ kind: 'quote-batch', ids: ['a'], fields: ['turnover', 'price'] });
+    const b = bus.createStore({ kind: 'quote-batch', ids: ['b'], fields: ['pct', 'turnover'] });
+    a.attach();
+    b.attach();
+    vi.advanceTimersByTime(25);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.need.key).toMatchObject({
+      ids: ['a', 'b'],
+      fields: ['pct', 'price', 'turnover'],
+    });
+    bus.dispose();
+  });
+
   test('不同 id 取并集；只在 id 集变化时重订阅一次', () => {
     const { transport, calls } = fakeTransport();
     const bus = createNeedBus({ transport: () => transport, graceMs: 1000, debounceMs: 20 });

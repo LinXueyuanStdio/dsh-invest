@@ -116,6 +116,43 @@ function sameQuote(a: WatchlistQuote, b: WatchlistQuote): boolean {
     && JSON.stringify(a.cells ?? {}) === JSON.stringify(b.cells ?? {});
 }
 
+function initialFieldAsOf(
+  cells: Partial<Record<TickerField, number>>,
+  wanted: ReadonlySet<string>,
+  timestamp: number,
+): Record<string, number> {
+  const out: Record<string, number> = {
+    price: timestamp,
+    'prev-close': timestamp,
+    pct: timestamp,
+    chg: timestamp,
+  };
+  for (const key of ['amount', 'volume', 'open', 'high', 'low'] as const) {
+    if (cells[key] !== undefined && wanted.has(key)) out[key] = timestamp;
+  }
+  return out;
+}
+
+function updatedFieldAsOf(
+  quote: WatchlistQuote,
+  cells: Partial<Record<TickerField, number>>,
+  wanted: ReadonlySet<string>,
+  timestamp: number,
+): Record<string, number> {
+  const out = { ...(quote.fieldAsOf ?? {}) };
+  const mark = (field: string, present: boolean): void => {
+    if (present) out[field] = timestamp;
+  };
+  mark('price', cells.price !== undefined);
+  mark('prev-close', cells.prevClose !== undefined);
+  mark('pct', cells.pct !== undefined);
+  mark('chg', cells.chg !== undefined);
+  for (const key of ['amount', 'volume', 'open', 'high', 'low'] as const) {
+    mark(key, cells[key] !== undefined && wanted.has(key));
+  }
+  return out;
+}
+
 /** 从一帧 ticker 建首条 quote；没有价格时 undefined。 */
 function quoteOfTicker(
   id: string,
@@ -148,6 +185,7 @@ function quoteOfTicker(
     ...(cells.high === undefined || !wanted.has('high') ? {} : { high: cells.high }),
     ...(cells.low === undefined || !wanted.has('low') ? {} : { low: cells.low }),
     ...(Object.keys(extras).length === 0 ? {} : { cells: extras }),
+    fieldAsOf: initialFieldAsOf(cells, wanted, timestamp),
     providerId: venueOf(id) ?? '',
     asOf: timestamp,
     fetchedAt: now,
@@ -181,6 +219,7 @@ function mergeTicker(
     ...(cells.high === undefined || !wanted.has('high') ? {} : { high: cells.high }),
     ...(cells.low === undefined || !wanted.has('low') ? {} : { low: cells.low }),
     ...(Object.keys(extras).length === 0 ? {} : { cells: extras }),
+    fieldAsOf: updatedFieldAsOf(quote, cells, wanted, timestamp),
     asOf: timestamp,
     fetchedAt: now,
     stale: false,
@@ -307,10 +346,13 @@ export function createQuotesSubscription(options: QuotesSubscriptionOptions): Qu
           const frame = payloadOf(payload) as StreamTicker;
           if (typeof frame !== 'object' || frame === null) return true;
           const cells = tickerCellsOf(frame);
+          const at = typeof frame.timestamp === 'number' && Number.isFinite(frame.timestamp)
+            ? frame.timestamp
+            : now();
           const prev = states.get(row.id);
           const next = prev === undefined
-            ? quoteOfTicker(row.id, cells, supported, frame.timestamp, now())
-            : mergeTicker(prev, cells, supported, frame.timestamp, now());
+            ? quoteOfTicker(row.id, cells, supported, at, now())
+            : mergeTicker(prev, cells, supported, at, now());
           if (next !== undefined && (prev === undefined || !sameQuote(prev, next))) {
             states.set(row.id, next);
             markChanged();
