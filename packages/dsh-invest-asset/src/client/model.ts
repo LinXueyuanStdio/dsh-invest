@@ -123,3 +123,119 @@ export function reconciliationIssuesOf(view: AssetPortfolio): readonly AssetReco
       return byDiff !== 0 ? byDiff : (left.instrumentId < right.instrumentId ? -1 : left.instrumentId > right.instrumentId ? 1 : 0);
     });
 }
+
+/** 多空构成:分母是毛敞口,空头取绝对值。 */
+export interface AssetComposition {
+  readonly gross: number;
+  readonly longPct: number;
+  readonly shortPct: number;
+}
+
+/**
+ * 多空构成。
+ *
+ * 刻意用 `notional` 而不是 `weight`:账户的 weight 以权益为分母、策略以 gross 为分母,
+ * 两种切片放在同一条带子上不可比。
+ * @param views - 当前切片的组合。
+ * @returns 构成;没有持仓时 gross 为 0、两个比例为 0。
+ */
+export function compositionOf(views: readonly AssetPortfolio[]): AssetComposition {
+  let long = 0;
+  let short = 0;
+  for (const view of views) {
+    for (const position of view.positions) {
+      if (position.notional > 0) long += position.notional;
+      else if (position.notional < 0) short += -position.notional;
+    }
+  }
+  const gross = long + short;
+  return {
+    gross,
+    longPct: gross === 0 ? 0 : long / gross,
+    shortPct: gross === 0 ? 0 : short / gross,
+  };
+}
+
+/** 集中度:一个标的占分母的份额。 */
+export interface AssetConcentration {
+  readonly instrumentId: string;
+  readonly share: number;
+}
+
+/**
+ * 集中度:同一标的跨组合合并后,取绝对值最大的那一个。
+ *
+ * 分母随切片不同(账户是权益、策略是毛敞口),所以调用方给;分母缺失或为 0 时
+ * 不编造比例。
+ * @param views - 当前切片的组合。
+ * @param denominator - 份额分母。
+ * @returns 集中度;没有持仓或分母不可用时 undefined。
+ */
+export function concentrationOf(
+  views: readonly AssetPortfolio[],
+  denominator: number | undefined,
+): AssetConcentration | undefined {
+  if (denominator === undefined || !(denominator > 0)) return undefined;
+  const byInstrument = new Map<string, number>();
+  for (const view of views) {
+    for (const position of view.positions) {
+      byInstrument.set(
+        position.instrumentId,
+        (byInstrument.get(position.instrumentId) ?? 0) + position.notional,
+      );
+    }
+  }
+  let best: { readonly instrumentId: string; readonly absolute: number } | undefined;
+  for (const [instrumentId, notional] of byInstrument) {
+    const absolute = Math.abs(notional);
+    if (best === undefined || absolute > best.absolute) best = { instrumentId, absolute };
+  }
+  if (best === undefined || best.absolute === 0) return undefined;
+  return { instrumentId: best.instrumentId, share: best.absolute / denominator };
+}
+
+/**
+ * 打开时该落在哪个切片:偏好那一侧没有组合时落到另一侧。
+ * @param views - 全部组合。
+ * @param preferred - 偏好切片。
+ * @returns 有数据的那一侧;两侧都没有时仍按偏好。
+ */
+export function preferredSliceOf(
+  views: readonly AssetPortfolio[],
+  preferred: AssetSlice,
+): AssetSlice {
+  const has = (slice: AssetSlice): boolean => views.some((view) => view.scope.kind === slice);
+  if (has(preferred)) return preferred;
+  const other: AssetSlice = preferred === 'account' ? 'strategy' : 'account';
+  return has(other) ? other : preferred;
+}
+
+/** 页级对账行:带上它属于哪个组合。 */
+export interface AssetReconRow extends AssetReconciliationRow {
+  readonly portfolioId: string;
+  readonly portfolioLabel: string;
+}
+
+/**
+ * 页级对账残差:所有账户切片的非零行,按差额绝对值降序。
+ * @param views - 全部组合(策略没有对账)。
+ * @returns 行。
+ */
+export function reconciliationRowsOf(views: readonly AssetPortfolio[]): readonly AssetReconRow[] {
+  const rows: AssetReconRow[] = [];
+  for (const view of views) {
+    if (view.scope.kind !== 'account') continue;
+    for (const row of reconciliationIssuesOf(view)) {
+      rows.push({ ...row, portfolioId: view.id, portfolioLabel: view.label });
+    }
+  }
+  return rows.sort((left, right) => {
+    const byDiff = Math.abs(right.diffQty) - Math.abs(left.diffQty);
+    if (byDiff !== 0) return byDiff;
+    return left.portfolioLabel < right.portfolioLabel
+      ? -1
+      : left.portfolioLabel > right.portfolioLabel
+        ? 1
+        : left.instrumentId < right.instrumentId ? -1 : left.instrumentId > right.instrumentId ? 1 : 0;
+  });
+}

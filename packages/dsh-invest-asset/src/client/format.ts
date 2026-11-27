@@ -110,24 +110,46 @@ export function formatWeight(value: number | undefined): string {
 }
 
 /**
- * 时钟(时:分:秒)。
+ * 构成/权重用的百分数:只给负数带符号。
  *
- * 不带 locale 时用 UTC 口径;带 locale 时走 `Intl`(仍是绝对时刻,不做时区换算)。
+ * 权重没有方向含义,`+61.90%` 会让人以为「涨了」;空头的负号仍然要留。
+ * @param ratio - 比例(0.62 = 62%)。
+ * @param digits - 小数位,默认 0。
+ * @returns 例如 `62%`、`-27%`;缺失时 `—`。
+ */
+export function formatShare(ratio: number | undefined, digits = 0): string {
+  if (ratio === undefined || !Number.isFinite(ratio)) return MISSING;
+  const sign = ratio < 0 ? '-' : '';
+  return `${sign}${pctFormat(digits).format(Math.abs(ratio) * 100)}%`;
+}
+
+/**
+ * 倍数(敞口/权益这类比值)。
+ * @param value - 比值。
+ * @returns 例如 `0.89×`;缺失时 `—`。
+ */
+export function formatMultiple(value: number | undefined): string {
+  if (value === undefined || !Number.isFinite(value)) return MISSING;
+  return `${value.toFixed(2)}×`;
+}
+
+/**
+ * 时钟(时:分:秒),按**用户本地时区**。
+ *
+ * 与核心的 `trading-format.formatClock` 同口径:显示的是「几点更新」,要和用户墙上
+ * 的钟对得上;UTC 会让东八区的人看到八小时前的时间。
  * @param value - epoch 毫秒。
- * @param locale - 语言标签。
+ * @param locale - 语言标签;缺省 `en-US`。
  * @returns 例如 `09:05:07`;0 / 非有限数时 `—`。
  */
 export function formatClock(value: number | undefined, locale?: string): string {
   if (value === undefined || !(value > 0) || !Number.isFinite(value)) return MISSING;
-  const date = new Date(value);
-  if (locale === undefined || locale === '') return date.toISOString().slice(11, 19);
-  return new Intl.DateTimeFormat(locale, {
-    timeZone: 'UTC',
+  return new Intl.DateTimeFormat(locale === undefined || locale === '' ? 'en-US' : locale, {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
     hour12: false,
-  }).format(date);
+  }).format(new Date(value));
 }
 
 /** 盈亏配色档。 */

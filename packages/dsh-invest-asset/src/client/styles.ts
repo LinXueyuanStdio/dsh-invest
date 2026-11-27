@@ -7,13 +7,15 @@
  *  2. 主题令牌只用宿主声明过的名字,并且都带 fallback(读不到时仍有可读颜色);
  *  3. 响应式走容器查询,不用视口 media:侧栏宽度跟随折叠/拖拽,而视口不动。
  *
+ * 这一版不再用描边卡片分隔信息:分区靠发丝线与留白,数字靠字号与墨色分级。
+ *
  * @module dsh-invest-asset/client/styles
  */
 
 export const ASSET_CSS = `
 .dsh-invest-asset-root {
   /*
-   * 涨=红、跌=绿,与自选/K 线的中文口径一致;分不清方向时用 --asset-muted。
+   * 涨=红、跌=绿,与自选/K 线的中文口径一致;多/空不是涨跌,用品牌色与警示色。
    * 颜色只作为**语义**给类用,数据本身不带方向假设。
    */
   --asset-up: var(--dsh-invest-up, var(--dsw-alias-state-error-primary, #f6465d));
@@ -27,6 +29,9 @@ export const ASSET_CSS = `
   --asset-text-soft: var(--dsw-alias-label-secondary, #a8adb5);
   --asset-accent: #4d8dff;
   --asset-warn: var(--dsw-alias-state-warn-primary, #d99a2b);
+  --asset-long: var(--asset-accent);
+  --asset-short: var(--asset-warn);
+  --asset-rule: color-mix(in srgb, var(--asset-border) 55%, transparent);
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -45,28 +50,18 @@ export const ASSET_CSS = `
   top: 0;
   z-index: 1;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 14px 8px;
+  padding: 12px 14px 6px;
   background: var(--asset-bg);
-}
-
-.dsh-invest-asset-heading {
-  min-width: 0;
 }
 
 .dsh-invest-asset-title {
   margin: 0;
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 0.01em;
-}
-
-.dsh-invest-asset-subtitle {
-  margin: 2px 0 0;
-  color: var(--asset-muted);
-  font-size: 12px;
 }
 
 .dsh-invest-asset-actions {
@@ -90,7 +85,7 @@ export const ASSET_CSS = `
   width: 28px;
   height: 28px;
   padding: 0;
-  border: 1px solid var(--asset-border);
+  border: 1px solid var(--asset-rule);
   border-radius: 7px;
   color: var(--asset-text-soft);
   background: transparent;
@@ -102,6 +97,14 @@ export const ASSET_CSS = `
     color: var(--asset-text);
     background: var(--asset-hover);
   }
+
+  .dsh-invest-asset-book-row:hover {
+    background: var(--asset-hover);
+  }
+
+  .dsh-invest-asset-table tbody tr:hover {
+    background: var(--asset-hover);
+  }
 }
 
 .dsh-invest-asset-icon-button:disabled {
@@ -109,26 +112,82 @@ export const ASSET_CSS = `
   opacity: 0.55;
 }
 
+.dsh-invest-asset-icon-button:focus-visible,
+.dsh-invest-asset-tab:focus-visible,
+.dsh-invest-asset-book-row:focus-visible,
+.dsh-invest-asset-inline-button:focus-visible,
+.dsh-invest-asset-empty-action:focus-visible,
+.dsh-invest-asset-symbol-button:focus-visible {
+  outline: 2px solid var(--asset-accent);
+  outline-offset: 2px;
+}
+
+.dsh-invest-asset-icon-button.is-refreshing .dsh-invest-asset-refresh-icon {
+  animation: dsh-invest-asset-spin 0.9s linear infinite;
+}
+
+@keyframes dsh-invest-asset-spin {
+  to { transform: rotate(360deg); }
+}
+
+.dsh-invest-asset-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--asset-rule);
+}
+
+.dsh-invest-asset-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: -1px;
+  padding: 7px 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--asset-text-soft);
+  background: transparent;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.dsh-invest-asset-tab[aria-selected='true'] {
+  border-bottom-color: var(--asset-accent);
+  color: var(--asset-text);
+}
+
+.dsh-invest-asset-tab-count {
+  color: var(--asset-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-asset-note {
+  padding: 6px 14px 0;
+  color: var(--asset-muted);
+  font-size: 11px;
+}
+
+.dsh-invest-asset-status {
+  padding: 8px 14px 0;
+  color: var(--asset-muted);
+  font-size: 12px;
+}
+
 .dsh-invest-asset-banner {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
-  margin: 0 14px 8px;
+  margin: 10px 14px 0;
   padding: 8px 10px;
-  border: 1px solid var(--asset-border);
-  border-radius: 8px;
+  border: 1px solid var(--asset-rule);
+  border-left: 2px solid var(--asset-up);
+  border-radius: 6px;
   background: var(--asset-layer);
   color: var(--asset-text-soft);
   font-size: 12px;
-}
-
-.dsh-invest-asset-banner.is-error {
-  border-color: color-mix(in srgb, var(--asset-up) 45%, var(--asset-border));
-}
-
-.dsh-invest-asset-banner.is-warn {
-  border-color: color-mix(in srgb, var(--asset-warn) 45%, var(--asset-border));
 }
 
 .dsh-invest-asset-banner-main {
@@ -137,7 +196,7 @@ export const ASSET_CSS = `
 
 .dsh-invest-asset-banner-title {
   color: var(--asset-text);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .dsh-invest-asset-banner-hint {
@@ -148,8 +207,8 @@ export const ASSET_CSS = `
 
 .dsh-invest-asset-inline-button {
   flex: none;
-  padding: 3px 8px;
-  border: 1px solid var(--asset-border);
+  padding: 4px 9px;
+  border: 1px solid var(--asset-rule);
   border-radius: 6px;
   color: var(--asset-text);
   background: transparent;
@@ -164,10 +223,10 @@ export const ASSET_CSS = `
 }
 
 .dsh-invest-asset-failures {
-  margin: 0 14px 8px;
+  margin: 10px 14px 0;
   padding: 8px 10px;
-  border: 1px dashed var(--asset-border);
-  border-radius: 8px;
+  border: 1px dashed var(--asset-rule);
+  border-radius: 6px;
   color: var(--asset-text-soft);
   font-size: 12px;
 }
@@ -194,22 +253,129 @@ export const ASSET_CSS = `
   font-family: var(--dsw-alias-font-mono, ui-monospace, SFMono-Regular, monospace);
 }
 
-.dsh-invest-asset-summary {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 8px;
-  padding: 0 14px 10px;
+.dsh-invest-asset-hero {
+  padding: 14px 14px 0;
 }
 
-.dsh-invest-asset-kpi {
+.dsh-invest-asset-hero-main {
   min-width: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--asset-border);
-  border-radius: 8px;
-  background: var(--asset-layer);
 }
 
-.dsh-invest-asset-kpi-label {
+.dsh-invest-asset-hero-label {
+  color: var(--asset-muted);
+  font-size: 11px;
+}
+
+.dsh-invest-asset-hero-value {
+  margin-top: 2px;
+  font-size: 26px;
+  font-weight: 500;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dsh-invest-asset-hero-sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin-top: 4px;
+  color: var(--asset-text-soft);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-asset-hero-sub-item {
+  white-space: nowrap;
+}
+
+.dsh-invest-asset-band {
+  margin-top: 12px;
+}
+
+.dsh-invest-asset-band-track {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  border-radius: 3px;
+  /* 12% 墨色的轨道在明暗两套主题里都看得见;bg-layer-1 在白底上几乎透明。 */
+  background: color-mix(in srgb, var(--asset-text) 12%, transparent);
+  overflow: hidden;
+}
+
+.dsh-invest-asset-band-seg {
+  flex-basis: 0;
+  min-width: 2px;
+  border-radius: 2px;
+}
+
+.dsh-invest-asset-band-seg.is-long {
+  background: var(--asset-long);
+}
+
+.dsh-invest-asset-band-seg.is-short {
+  background: var(--asset-short);
+}
+
+.dsh-invest-asset-band-legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 6px;
+  color: var(--asset-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-asset-band-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.dsh-invest-asset-band-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+}
+
+.dsh-invest-asset-band-dot.is-long {
+  background: var(--asset-long);
+}
+
+.dsh-invest-asset-band-dot.is-short {
+  background: var(--asset-short);
+}
+
+.dsh-invest-asset-band-empty {
+  color: var(--asset-muted);
+}
+
+.dsh-invest-asset-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 12px;
+  margin: 12px 0 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--asset-rule);
+  border-bottom: 1px solid var(--asset-rule);
+}
+
+.dsh-invest-asset-stats.is-inline {
+  margin-top: 0;
+  padding: 8px 0;
+  border-top: 0;
+  /* 组合体里是 2–4 格:窄档两列排,不留下落单的一格。 */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.dsh-invest-asset-stat {
+  min-width: 0;
+}
+
+.dsh-invest-asset-stat-label {
   color: var(--asset-muted);
   font-size: 11px;
   white-space: nowrap;
@@ -217,271 +383,113 @@ export const ASSET_CSS = `
   text-overflow: ellipsis;
 }
 
-.dsh-invest-asset-kpi-value {
-  margin-top: 2px;
-  font-size: 18px;
-  font-weight: 600;
+.dsh-invest-asset-stat-value {
+  margin: 2px 0 0;
+  font-size: 13px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.dsh-invest-asset-kpi-sub {
+.dsh-invest-asset-stat-sub {
+  display: block;
   margin-top: 1px;
   color: var(--asset-muted);
   font-size: 11px;
-  white-space: nowrap;
+  font-weight: 400;
+}
+
+.dsh-invest-asset-book {
+  padding: 2px 14px 16px;
+}
+
+.dsh-invest-asset-book-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 0 6px;
+}
+
+.dsh-invest-asset-book-label {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.dsh-invest-asset-switch {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 14px 8px;
-}
-
-.dsh-invest-asset-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  color: var(--asset-text-soft);
-  background: transparent;
-  cursor: pointer;
-  font-size: 12px;
-}
-
-@media (hover: hover) {
-  .dsh-invest-asset-tab:hover {
-    background: var(--asset-hover);
-  }
-}
-
-.dsh-invest-asset-tab[aria-selected='true'] {
-  border-color: color-mix(in srgb, var(--asset-accent) 55%, var(--asset-border));
-  color: var(--asset-text);
-  background: color-mix(in srgb, var(--asset-accent) 14%, transparent);
-}
-
-.dsh-invest-asset-tab-count {
-  padding: 0 5px;
-  border-radius: 999px;
+.dsh-invest-asset-book-meta {
+  flex: none;
   color: var(--asset-muted);
-  background: var(--asset-hover);
-  font-size: 10px;
+  font-size: 11px;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
-.dsh-invest-asset-status {
-  padding: 0 14px 8px;
-  color: var(--asset-muted);
-  font-size: 12px;
-}
-
-.dsh-invest-asset-empty {
-  margin: 0 14px 14px;
-  padding: 22px 16px;
-  border: 1px dashed var(--asset-border);
-  border-radius: 10px;
-  text-align: center;
-}
-
-.dsh-invest-asset-empty-title {
-  color: var(--asset-text);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.dsh-invest-asset-empty-action {
-  margin-top: 10px;
-  padding: 6px 12px;
-  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.24));
-  border-radius: 8px;
-  background: transparent;
-  color: var(--dsw-alias-label-primary, inherit);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.dsh-invest-asset-empty-hint {
-  margin-top: 4px;
-  color: var(--asset-muted);
-  font-size: 12px;
-}
-
-.dsh-invest-asset-layout {
-  display: grid;
-  grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
-  gap: 10px;
-  align-items: start;
-  padding: 0 14px 14px;
-  min-height: 0;
-}
-
-.dsh-invest-asset-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
+.dsh-invest-asset-book-list {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.dsh-invest-asset-card {
-  display: block;
+.dsh-invest-asset-book-item {
+  border-top: 1px solid var(--asset-rule);
+}
+
+.dsh-invest-asset-book-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   width: 100%;
-  padding: 8px 10px;
-  border: 1px solid var(--asset-border);
-  border-radius: 8px;
+  padding: 10px 0;
+  border: 0;
+  border-radius: 4px;
   color: inherit;
   background: transparent;
   cursor: pointer;
   text-align: left;
 }
 
-@media (hover: hover) {
-  .dsh-invest-asset-card:hover {
-    background: var(--asset-hover);
-  }
+.dsh-invest-asset-book-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
 }
 
-.dsh-invest-asset-card[aria-selected='true'] {
-  border-color: color-mix(in srgb, var(--asset-accent) 60%, var(--asset-border));
-  background: color-mix(in srgb, var(--asset-accent) 10%, transparent);
-}
-
-.dsh-invest-asset-card-head {
+.dsh-invest-asset-book-row-figures {
   display: flex;
   align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.dsh-invest-asset-card-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 600;
-}
-
-.dsh-invest-asset-card-scope {
+  gap: 10px;
   flex: none;
-  color: var(--asset-muted);
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.dsh-invest-asset-card-metrics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 10px;
-  margin-top: 3px;
-  color: var(--asset-muted);
-  font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 
-.dsh-invest-asset-card-metric {
-  white-space: nowrap;
+.dsh-invest-asset-book-figure {
+  font-size: 13px;
 }
 
-.dsh-invest-asset-card-metric strong {
-  color: var(--asset-text-soft);
-  font-weight: 500;
-}
-
-.dsh-invest-asset-card-scope-line {
-  margin-top: 2px;
-  color: var(--asset-muted);
-  font-size: 10px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.dsh-invest-asset-detail {
-  min-width: 0;
-  border: 1px solid var(--asset-border);
-  border-radius: 10px;
-  background: var(--asset-bg);
-}
-
-.dsh-invest-asset-detail-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 6px 10px;
-  padding: 10px 12px 8px;
-  border-bottom: 1px solid var(--asset-border);
-}
-
-.dsh-invest-asset-detail-title {
-  flex: 0 1 auto;
-  min-width: 180px;
-}
-
-.dsh-invest-asset-detail-label {
-  font-size: 14px;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.dsh-invest-asset-detail-id {
-  margin-top: 1px;
-  color: var(--asset-muted);
-  font-size: 11px;
-  font-family: var(--dsw-alias-font-mono, ui-monospace, SFMono-Regular, monospace);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.dsh-invest-asset-detail-totals {
-  display: flex;
-  flex: 0 1 auto;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 2px 12px;
-  max-width: 100%;
-  color: var(--asset-muted);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-
-.dsh-invest-asset-detail-total strong {
-  color: var(--asset-text-soft);
-  font-weight: 500;
-}
-
-.dsh-invest-asset-section {
-  padding: 10px 12px;
-}
-
-.dsh-invest-asset-section-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 6px;
-}
-
-.dsh-invest-asset-section-title {
+.dsh-invest-asset-book-pnl {
   font-size: 12px;
-  font-weight: 600;
 }
 
-.dsh-invest-asset-section-meta {
+.dsh-invest-asset-book-chevron {
+  align-self: center;
   color: var(--asset-muted);
-  font-size: 11px;
+  transition: transform 0.15s ease;
+}
+
+.dsh-invest-asset-book-row[aria-expanded='true'] .dsh-invest-asset-book-chevron {
+  transform: rotate(180deg);
+}
+
+.dsh-invest-asset-book-body {
+  padding: 0 0 10px;
 }
 
 .dsh-invest-asset-table-wrap {
@@ -491,24 +499,24 @@ export const ASSET_CSS = `
 
 .dsh-invest-asset-table {
   width: 100%;
-  min-width: 320px;
   border-collapse: collapse;
   font-variant-numeric: tabular-nums;
 }
 
 .dsh-invest-asset-table th {
-  padding: 4px 6px;
-  border-bottom: 1px solid var(--asset-border);
+  padding: 6px;
+  border-bottom: 1px solid var(--asset-rule);
   color: var(--asset-muted);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 500;
   text-align: left;
   white-space: nowrap;
 }
 
 .dsh-invest-asset-table td {
-  padding: 5px 6px;
-  border-bottom: 1px solid color-mix(in srgb, var(--asset-border) 55%, transparent);
+  padding: 8px 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--asset-rule) 70%, transparent);
+  vertical-align: top;
   white-space: nowrap;
 }
 
@@ -516,10 +524,14 @@ export const ASSET_CSS = `
   border-bottom: 0;
 }
 
-@media (hover: hover) {
-  .dsh-invest-asset-table tbody tr:hover {
-    background: var(--asset-hover);
-  }
+.dsh-invest-asset-table th:first-child,
+.dsh-invest-asset-table td:first-child {
+  padding-left: 0;
+}
+
+.dsh-invest-asset-table th:last-child,
+.dsh-invest-asset-table td:last-child {
+  padding-right: 0;
 }
 
 .dsh-invest-asset-num {
@@ -527,10 +539,24 @@ export const ASSET_CSS = `
   font-variant-numeric: tabular-nums;
 }
 
+.dsh-invest-asset-cell-symbol {
+  width: 44%;
+  white-space: normal;
+}
+
+.dsh-invest-asset-symbol-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .dsh-invest-asset-symbol {
-  margin-right: 6px;
+  min-width: 0;
   font-family: var(--dsw-alias-font-mono, ui-monospace, SFMono-Regular, monospace);
   font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .dsh-invest-asset-symbol-button {
@@ -542,36 +568,79 @@ export const ASSET_CSS = `
   text-align: left;
 }
 
-.dsh-invest-asset-symbol-button:hover {
-  color: var(--dsw-alias-label-primary, #202020);
-  text-decoration: underline;
-}
-
-.dsh-invest-asset-symbol-button:focus-visible {
-  outline: 2px solid var(--dsw-alias-accent, #4d8dff);
-  outline-offset: 2px;
+@media (hover: hover) {
+  .dsh-invest-asset-symbol-button:hover {
+    text-decoration: underline;
+  }
 }
 
 .dsh-invest-asset-side {
-  display: inline-block;
-  min-width: 28px;
-  vertical-align: middle;
+  flex: none;
   padding: 0 4px;
-  border: 1px solid var(--asset-border);
-  border-radius: 4px;
-  color: var(--asset-text-soft);
+  border: 1px solid var(--asset-rule);
+  border-radius: 3px;
+  color: var(--asset-muted);
   font-size: 10px;
-  text-align: center;
+  line-height: 1.5;
 }
 
 .dsh-invest-asset-side.is-long {
-  border-color: color-mix(in srgb, var(--asset-up) 45%, var(--asset-border));
-  color: var(--asset-up);
+  border-color: color-mix(in srgb, var(--asset-long) 45%, var(--asset-rule));
+  color: var(--asset-long);
 }
 
 .dsh-invest-asset-side.is-short {
-  border-color: color-mix(in srgb, var(--asset-down) 45%, var(--asset-border));
-  color: var(--asset-down);
+  border-color: color-mix(in srgb, var(--asset-short) 45%, var(--asset-rule));
+  color: var(--asset-short);
+}
+
+.dsh-invest-asset-position-meta {
+  display: block;
+  margin-top: 2px;
+  color: var(--asset-muted);
+  font-size: 11px;
+}
+
+.dsh-invest-asset-position-mark {
+  margin-left: 8px;
+  padding-left: 8px;
+  border-left: 1px solid var(--asset-rule);
+}
+
+.dsh-invest-asset-cell-weight {
+  width: 22%;
+}
+
+.dsh-invest-asset-weight-bar {
+  display: inline-block;
+  width: 40px;
+  height: 4px;
+  margin-right: 6px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--asset-text) 12%, transparent);
+  overflow: hidden;
+  vertical-align: middle;
+}
+
+.dsh-invest-asset-weight-fill {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--asset-long);
+}
+
+.dsh-invest-asset-weight-fill.is-short {
+  background: var(--asset-short);
+}
+
+.dsh-invest-asset-weight-value {
+  font-size: 12px;
+}
+
+.dsh-invest-asset-position-pct {
+  margin-left: 6px;
+  color: var(--asset-muted);
+  font-size: 11px;
 }
 
 .dsh-invest-asset-up {
@@ -587,28 +656,34 @@ export const ASSET_CSS = `
 }
 
 .dsh-invest-asset-empty-row {
-  padding: 10px 6px;
+  padding: 12px 0;
   color: var(--asset-muted);
   font-size: 12px;
   text-align: center;
 }
 
 .dsh-invest-asset-recon {
-  margin-top: 10px;
+  margin: 12px 14px 0;
   padding: 8px 10px;
-  border: 1px dashed color-mix(in srgb, var(--asset-warn) 45%, var(--asset-border));
-  border-radius: 8px;
+  border-left: 2px solid var(--asset-warn);
+  border-radius: 4px;
   background: color-mix(in srgb, var(--asset-warn) 7%, transparent);
 }
 
-.dsh-invest-asset-recon-title {
+.dsh-invest-asset-recon-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   color: var(--asset-warn);
+}
+
+.dsh-invest-asset-recon-title {
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .dsh-invest-asset-recon-hint {
-  margin-top: 2px;
+  margin: 2px 0 0;
   color: var(--asset-muted);
   font-size: 11px;
 }
@@ -629,26 +704,91 @@ export const ASSET_CSS = `
   white-space: nowrap;
 }
 
+.dsh-invest-asset-recon-table th:first-child,
+.dsh-invest-asset-recon-table td:first-child {
+  padding-left: 0;
+}
+
+.dsh-invest-asset-recon-table th:last-child,
+.dsh-invest-asset-recon-table td:last-child {
+  padding-right: 0;
+}
+
 .dsh-invest-asset-recon-table td {
   padding: 3px 6px;
   white-space: nowrap;
 }
 
+.dsh-invest-asset-empty {
+  margin: 14px;
+  padding: 24px 16px;
+  border: 1px dashed var(--asset-rule);
+  border-radius: 8px;
+  text-align: center;
+}
+
+.dsh-invest-asset-empty-title {
+  color: var(--asset-text);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.dsh-invest-asset-empty-hint {
+  margin-top: 4px;
+  color: var(--asset-muted);
+  font-size: 12px;
+}
+
+.dsh-invest-asset-empty-action {
+  margin-top: 10px;
+  padding: 6px 12px;
+  border: 1px solid var(--asset-rule);
+  border-radius: 7px;
+  color: var(--asset-text);
+  background: transparent;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .dsh-invest-asset-empty-action:hover {
+    background: var(--asset-hover);
+  }
+}
+
+/* 设置卡片沿用同一份作用域:错误/读取中只有一行字,不加框。 */
+
+.dsh-invest-asset-error {
+  color: var(--asset-muted);
+  font-size: 12px;
+}
+
 .dsh-invest-asset-root[data-density='compact'] .dsh-invest-asset-table td {
-  padding-top: 3px;
-  padding-bottom: 3px;
+  padding-top: 4px;
+  padding-bottom: 4px;
 }
 
-.dsh-invest-asset-root[data-density='compact'] .dsh-invest-asset-card {
-  padding: 6px 8px;
+.dsh-invest-asset-root[data-density='compact'] .dsh-invest-asset-book-row {
+  padding: 6px 0;
 }
 
-.dsh-invest-asset-root[data-density='compact'] .dsh-invest-asset-kpi {
-  padding: 6px 8px;
+.dsh-invest-asset-root[data-density='compact'] .dsh-invest-asset-hero-value {
+  font-size: 22px;
 }
 
-.dsh-invest-asset-root[data-density='compact'] .dsh-invest-asset-kpi-value {
-  font-size: 16px;
+.dsh-invest-asset-root[data-density='compact'] .dsh-invest-asset-stats {
+  gap: 8px 10px;
+  padding: 8px 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dsh-invest-asset-icon-button.is-refreshing .dsh-invest-asset-refresh-icon {
+    animation: none;
+  }
+
+  .dsh-invest-asset-book-chevron {
+    transition: none;
+  }
 }
 
 @media (pointer: coarse) {
@@ -660,7 +800,7 @@ export const ASSET_CSS = `
 
   .dsh-invest-asset-tab {
     min-height: 40px;
-    padding: 6px 12px;
+    padding: 8px 12px;
     font-size: 13px;
   }
 
@@ -670,7 +810,13 @@ export const ASSET_CSS = `
     font-size: 13px;
   }
 
-  .dsh-invest-asset-card {
+  .dsh-invest-asset-empty-action {
+    min-height: 40px;
+    padding: 8px 14px;
+    font-size: 13px;
+  }
+
+  .dsh-invest-asset-book-row {
     min-height: 44px;
   }
 
@@ -679,8 +825,8 @@ export const ASSET_CSS = `
   }
 
   /*
-   * iOS Safari 聚焦小于 16px 的文本框会放大整页，而且没有 JS 能还原。
-   * 只放大文本类控件；checkbox 的触控面积由它所在的 label 承担。
+   * iOS Safari 聚焦小于 16px 的文本框会放大整页,而且没有 JS 能还原。
+   * 只放大文本类控件;checkbox 的触控面积由它所在的 label 承担。
    */
   .dsh-invest-asset-check input:not([type='checkbox']),
   .dsh-invest-asset-check select {
@@ -689,63 +835,35 @@ export const ASSET_CSS = `
   }
 }
 
-@container (max-width: 720px) {
-  .dsh-invest-asset-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .dsh-invest-asset-summary {
-    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  }
-
-  .dsh-invest-asset-detail-head {
-    flex-direction: column;
-  }
-
+@container (min-width: 620px) {
   /*
-   * 列方向下 flex-basis 是高度：不覆写会让标题拿到 180px 的空白。
+   * 宽档把数字行铺成一行:列数由格子数决定(上限 6),策略切片的 3 格不会
+   * 在 6 列网格里留下半排空白。
    */
-  .dsh-invest-asset-detail-title {
-    flex: 0 0 auto;
-    min-width: 0;
-  }
-
-  .dsh-invest-asset-detail-label,
-  .dsh-invest-asset-detail-id {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  .dsh-invest-asset-detail-totals {
-    justify-content: flex-start;
+  .dsh-invest-asset-stats {
+    grid-template-columns: repeat(var(--asset-stat-cols, 3), minmax(0, 1fr));
   }
 }
 
 @container (max-width: 480px) {
   .dsh-invest-asset-header {
-    flex-direction: column;
-    align-items: stretch;
-    flex-wrap: nowrap;
+    gap: 6px;
   }
 
-  .dsh-invest-asset-actions {
-    justify-content: space-between;
+  .dsh-invest-asset-hero {
+    padding-top: 10px;
   }
 
-  .dsh-invest-asset-updated {
-    white-space: normal;
+  .dsh-invest-asset-hero-value {
+    font-size: 22px;
   }
 
-  .dsh-invest-asset-kpi-value {
-    font-size: 16px;
+  .dsh-invest-asset-stats {
+    gap: 8px 10px;
   }
 
-  /*
-   * 五张汇总卡在 320/390 是两列，最后一张独占一行会留下半格空白；
-   * 让它横跨整行，读起来是「总结」而不是漏了一张。
-   */
-  .dsh-invest-asset-summary > :last-child:nth-child(odd) {
-    grid-column: 1 / -1;
+  .dsh-invest-asset-book-row {
+    flex-wrap: wrap;
   }
 
   .dsh-invest-asset-recon-table td {
@@ -757,17 +875,6 @@ export const ASSET_CSS = `
 /*
  * 表格按**自己拿到的宽度**折叠列或改成卡片:侧栏里详情区通常只有 300–500px,
  * 而根容器可能很宽(窗口/全屏)。容器查询挂在 table-wrap 上,不靠根宽度猜。
- */
-@container (max-width: 680px) {
-  .dsh-invest-asset-table .is-avg,
-  .dsh-invest-asset-table .is-weight {
-    display: none;
-  }
-}
-
-/*
- * 再窄就不要再压列了:一行持仓变成一张卡片，所有字段都还在，不需要横向滚动。
- * 每个数值格用 data-label 当字段名，桌面表格里这个伪元素不显示。
  */
 @container (max-width: 520px) {
   .dsh-invest-asset-table {
@@ -787,8 +894,8 @@ export const ASSET_CSS = `
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 6px 12px;
-    padding: 9px 0;
-    border-bottom: 1px solid color-mix(in srgb, var(--asset-border) 55%, transparent);
+    padding: 10px 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--asset-rule) 70%, transparent);
   }
 
   .dsh-invest-asset-table tbody tr:last-child {
@@ -797,9 +904,7 @@ export const ASSET_CSS = `
 
   .dsh-invest-asset-table td,
   .dsh-invest-asset-table td.dsh-invest-asset-num,
-  .dsh-invest-asset-table td.is-avg,
-  .dsh-invest-asset-table td.is-mark,
-  .dsh-invest-asset-table td.is-weight {
+  .dsh-invest-asset-table td.dsh-invest-asset-cell-weight {
     display: block;
     padding: 0;
     border: 0;
@@ -815,12 +920,13 @@ export const ASSET_CSS = `
     line-height: 1.3;
   }
 
-  .dsh-invest-asset-table td:first-child {
+  .dsh-invest-asset-table td.dsh-invest-asset-cell-symbol {
     grid-column: 1 / -1;
+    width: auto;
     padding-bottom: 2px;
   }
 
-  .dsh-invest-asset-table td:first-child::before {
+  .dsh-invest-asset-table td.dsh-invest-asset-cell-symbol::before {
     content: none;
   }
 
@@ -829,10 +935,19 @@ export const ASSET_CSS = `
     grid-column: 1 / -1;
     padding: 10px 0;
     text-align: center;
+    border: 0;
   }
 
   .dsh-invest-asset-table td.dsh-invest-asset-empty-row::before {
     content: none;
+  }
+
+  .dsh-invest-asset-cell-weight {
+    width: auto;
+  }
+
+  .dsh-invest-asset-weight-bar {
+    width: 56px;
   }
 }
 `;

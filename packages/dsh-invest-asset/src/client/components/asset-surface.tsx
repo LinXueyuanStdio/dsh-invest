@@ -1,15 +1,25 @@
 /**
- * 资产页的展示面:汇总、账户/策略切片、组合列表、持仓与对账残差。
+ * 资产页的展示面:页头、切片、hero、告警与组合账目。
  *
- * 数据态约定沿用仓库约定:这是**展示面** —— 还没读到数据也把完整界面画出来,
- * 数字位画 `—`,并给一句可断言的状态文本;读失败给可重试的横幅,重试点跟着失败点走。
+ * 数据态约定沿用仓库约定:这是**展示面** —— 还没读到数据也把 hero 画出来,数字位画
+ * `—`,并给一句可断言的状态文本;读失败给可重试的横幅,重试点跟着失败点走。
  *
- * 这里不重算组合:账户/策略切片由核心派生,本组件只挑选、汇总与格式化。
+ * 这里不重算组合:账户/策略两种切片由核心派生,本组件只挑选、汇总与格式化。
  *
  * @module dsh-invest-asset/client/components/asset-surface
  */
 
-import { createElement, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
+import { RefreshCw } from 'lucide-react';
 import {
   createAssetApi,
   type AssetFailure,
@@ -17,27 +27,22 @@ import {
   type AssetReadResult,
   type FetchLike,
 } from '../api.ts';
+import { formatClock } from '../format.ts';
 import {
-  MISSING,
-  formatClock,
-  formatMoney,
-  formatPct,
-  formatPrice,
-  formatQty,
-  formatSignedMoney,
-  formatWeight,
-  pnlTone,
-} from '../format.ts';
-import {
-  positionRowsOf,
-  reconciliationIssuesOf,
+  compositionOf,
+  concentrationOf,
+  preferredSliceOf,
+  reconciliationRowsOf,
   sliceViews,
   totalsOf,
-  type AssetPositionRow,
   type AssetSlice,
 } from '../model.ts';
 import { useAssetKit, type LocaleSource } from '../viewkit.ts';
 import { useAssetSettings, type AssetSettingsStore } from '../settings.ts';
+import { AssetBook } from './book.tsx';
+import { AssetHero } from './hero.tsx';
+import { EmptyBlock } from './shared.tsx';
+import { ErrorBanner, FailureList, Reconciliation } from './warnings.tsx';
 
 /** 展示面 props。 */
 export interface AssetSurfaceProps {
@@ -51,7 +56,7 @@ export interface AssetSurfaceProps {
   readonly fetcher?: FetchLike;
   readonly basePath?: string;
   readonly onNotify?: (message: string) => void;
-  /** 点持仓标的名打开核心详情；旧核心没有详情面时不传。 */
+  /** 点持仓标的名打开核心详情;旧核心没有详情面时不传。 */
   readonly onOpenInstrument?: (instrumentId: string) => void;
   /** 空态里的「让引导跑一个 paper 账户」。 */
   readonly onRestartGuide?: () => void;
@@ -76,6 +81,12 @@ interface SurfaceState {
   readonly settled: number;
   readonly updatedAt: number;
 }
+
+/** 没有数据时的稳定空数组:effect 依赖它,不能每次渲染都给新身份。 */
+const NO_VIEWS: readonly AssetPortfolio[] = [];
+
+/** 同上,给 failures 用。 */
+const NO_FAILURES: readonly AssetFailure[] = [];
 
 /** 一次读取的初始状态。 */
 function initialState(): SurfaceState {
@@ -155,272 +166,6 @@ function usePortfolios(
   return { state, refresh };
 }
 
-/** 盈亏的配色类。 */
-function toneClass(value: number): string {
-  const tone = pnlTone(value);
-  if (tone === 'up') return 'dsh-invest-asset-up';
-  if (tone === 'down') return 'dsh-invest-asset-down';
-  return 'dsh-invest-asset-flat';
-}
-
-/** 一张汇总卡。 */
-function Kpi(props: {
-  readonly label: string;
-  readonly value: string;
-  readonly sub?: string;
-  readonly tone?: string;
-}): ReactElement {
-  return createElement('div', { className: 'dsh-invest-asset-kpi' },
-    createElement('div', { className: 'dsh-invest-asset-kpi-label' }, props.label),
-    createElement('div', {
-      className: `dsh-invest-asset-kpi-value${props.tone === undefined ? '' : ` ${props.tone}`}`,
-    }, props.value),
-    props.sub === undefined ? null : createElement('div', { className: 'dsh-invest-asset-kpi-sub' }, props.sub));
-}
-
-/** 一段横幅(错误或提示)。 */
-function Banner(props: {
-  readonly tone: 'error' | 'warn';
-  readonly title: string;
-  readonly hint?: string;
-  readonly action?: ReactElement;
-}): ReactElement {
-  return createElement('div', {
-    className: `dsh-invest-asset-banner is-${props.tone}`,
-    role: props.tone === 'error' ? 'alert' : 'status',
-  },
-  createElement('div', { className: 'dsh-invest-asset-banner-main' },
-    createElement('div', { className: 'dsh-invest-asset-banner-title' }, props.title),
-    props.hint === undefined ? null : createElement('div', { className: 'dsh-invest-asset-banner-hint' }, props.hint)),
-  props.action ?? null);
-}
-
-/** 方向标签。 */
-function sideOf(row: AssetPositionRow, t: (key: string, params?: Record<string, string | number>) => string): string {
-  if (row.side === 'long') return t('asset.side.long');
-  if (row.side === 'short') return t('asset.side.short');
-  return t('asset.side.flat');
-}
-
-/** 持仓表。 */
-function PositionsTable(props: {
-  readonly view: AssetPortfolio;
-  readonly t: (key: string, params?: Record<string, string | number>) => string;
-  readonly onOpenInstrument?: (instrumentId: string) => void;
-}): ReactElement {
-  const { view, t, onOpenInstrument } = props;
-  const rows = positionRowsOf(view);
-  return createElement('div', { className: 'dsh-invest-asset-table-wrap' },
-    createElement('table', { className: 'dsh-invest-asset-table' },
-      createElement('thead', null,
-        createElement('tr', null,
-          createElement('th', null, t('asset.col.instrument')),
-          createElement('th', { className: 'dsh-invest-asset-num' }, t('asset.col.qty')),
-          createElement('th', { className: 'dsh-invest-asset-num is-avg' }, t('asset.col.avgPrice')),
-          createElement('th', { className: 'dsh-invest-asset-num is-mark' }, t('asset.col.markPrice')),
-          createElement('th', { className: 'dsh-invest-asset-num' }, t('asset.col.notional')),
-          createElement('th', { className: 'dsh-invest-asset-num is-weight' }, t('asset.col.weight')),
-          createElement('th', { className: 'dsh-invest-asset-num' }, t('asset.col.unrealized')))),
-      createElement('tbody', null,
-        rows.length === 0
-          ? createElement('tr', null,
-            createElement('td', {
-              className: 'dsh-invest-asset-empty-row',
-              colSpan: 7,
-            }, t('asset.detail.noPositions')))
-          : rows.map((row) => createElement('tr', {
-            key: row.instrumentId,
-            className: 'dsh-invest-asset-position',
-          },
-          createElement('td', null,
-            onOpenInstrument === undefined
-              ? createElement('span', { className: 'dsh-invest-asset-symbol' }, row.instrumentId)
-              : createElement('button', {
-                type: 'button',
-                className: 'dsh-invest-asset-symbol dsh-invest-asset-symbol-button',
-                title: t('asset.col.instrument'),
-                onClick: () => { onOpenInstrument(row.instrumentId); },
-              }, row.instrumentId),
-            createElement('span', { className: `dsh-invest-asset-side is-${row.side}` }, sideOf(row, t))),
-          createElement('td', { className: 'dsh-invest-asset-num', 'data-label': t('asset.col.qty') }, formatQty(row.qty)),
-          createElement('td', { className: 'dsh-invest-asset-num is-avg', 'data-label': t('asset.col.avgPrice') }, formatPrice(row.avgPrice)),
-          createElement('td', { className: 'dsh-invest-asset-num is-mark', 'data-label': t('asset.col.markPrice') }, formatPrice(row.markPrice)),
-          createElement('td', { className: 'dsh-invest-asset-num', 'data-label': t('asset.col.notional') }, formatMoney(row.notional)),
-          createElement('td', { className: 'dsh-invest-asset-num is-weight', 'data-label': t('asset.col.weight') }, formatWeight(row.weight)),
-          createElement('td', { className: `dsh-invest-asset-num ${toneClass(row.unrealizedPnl)}`, 'data-label': t('asset.col.unrealized') },
-            formatSignedMoney(row.unrealizedPnl),
-            row.pnlPct === undefined ? null : createElement('span', { className: 'dsh-invest-asset-section-meta' }, ` ${formatPct(row.pnlPct)}`)))))));
-}
-
-/** 对账残差。 */
-function Reconciliation(props: {
-  readonly view: AssetPortfolio;
-  readonly t: (key: string, params?: Record<string, string | number>) => string;
-}): ReactElement | null {
-  const { view, t } = props;
-  const issues = reconciliationIssuesOf(view);
-  if (issues.length === 0) return null;
-  return createElement('div', { className: 'dsh-invest-asset-recon' },
-    createElement('div', { className: 'dsh-invest-asset-recon-title' },
-      t('asset.recon.title', { n: issues.length })),
-    createElement('div', { className: 'dsh-invest-asset-recon-hint' }, t('asset.recon.hint')),
-    createElement('table', { className: 'dsh-invest-asset-recon-table' },
-      createElement('thead', null,
-        createElement('tr', null,
-          createElement('th', null, t('asset.recon.instrument')),
-          createElement('th', { className: 'dsh-invest-asset-num' }, t('asset.recon.ours')),
-          createElement('th', { className: 'dsh-invest-asset-num' }, t('asset.recon.venue')),
-          createElement('th', { className: 'dsh-invest-asset-num' }, t('asset.recon.diff')))),
-      createElement('tbody', null, issues.map((row) => createElement('tr', { key: row.instrumentId },
-        createElement('td', { className: 'dsh-invest-asset-symbol' }, row.instrumentId),
-        createElement('td', { className: 'dsh-invest-asset-num' }, formatQty(row.oursQty)),
-        createElement('td', { className: 'dsh-invest-asset-num' }, formatQty(row.venueQty)),
-        createElement('td', {
-          className: `dsh-invest-asset-num ${toneClass(row.diffQty)}`,
-        }, formatQty(row.diffQty)))))));
-}
-
-/** 组合卡。 */
-function PortfolioCard(props: {
-  readonly view: AssetPortfolio;
-  readonly selected: boolean;
-  readonly t: (key: string, params?: Record<string, string | number>) => string;
-  readonly onSelect: () => void;
-}): ReactElement {
-  const { view, selected, t, onSelect } = props;
-  const metrics: ReactElement[] = [];
-  if (view.equity !== undefined) {
-    metrics.push(createElement('span', { key: 'equity', className: 'dsh-invest-asset-card-metric' },
-      `${t('asset.card.equity')} `, createElement('strong', null, formatMoney(view.equity))));
-  }
-  if (view.cash !== undefined) {
-    metrics.push(createElement('span', { key: 'cash', className: 'dsh-invest-asset-card-metric' },
-      `${t('asset.card.cash')} `, createElement('strong', null, formatMoney(view.cash))));
-  }
-  metrics.push(createElement('span', { key: 'gross', className: 'dsh-invest-asset-card-metric' },
-    `${t('asset.card.gross')} `, createElement('strong', null, formatMoney(view.exposure.gross))));
-  metrics.push(createElement('span', { key: 'positions', className: 'dsh-invest-asset-card-metric' },
-    t('asset.card.positions', { n: view.positions.length })));
-  return createElement('button', {
-    type: 'button',
-    className: 'dsh-invest-asset-card',
-    role: 'option',
-    'aria-selected': selected,
-    onClick: onSelect,
-  },
-  createElement('div', { className: 'dsh-invest-asset-card-head' },
-    createElement('span', { className: 'dsh-invest-asset-card-label' }, view.label),
-    createElement('span', { className: 'dsh-invest-asset-card-scope' },
-      t(view.scope.kind === 'account' ? 'asset.detail.scope.account' : 'asset.detail.scope.strategy'))),
-  createElement('div', { className: 'dsh-invest-asset-card-metrics' }, ...metrics),
-  createElement('div', { className: 'dsh-invest-asset-card-scope-line' },
-    t('asset.card.asOf', { time: formatClock(view.asOf) })));
-}
-
-/** 汇总卡组。 */
-function Summary(props: {
-  readonly views: readonly AssetPortfolio[];
-  readonly slice: AssetSlice;
-  readonly loaded: boolean;
-  readonly t: (key: string, params?: Record<string, string | number>) => string;
-}): ReactElement {
-  const { views, slice, loaded, t } = props;
-  const totals = totalsOf(views, slice);
-  // 还没读到数据时画 —,不把「空集合的 0」画成当前值。
-  const money = (value: number | undefined): string => (loaded ? formatMoney(value) : MISSING);
-  const signed = (value: number): string => (loaded ? formatSignedMoney(value) : MISSING);
-  if (slice === 'strategy') {
-    return createElement('section', { className: 'dsh-invest-asset-summary', 'aria-label': t('nav.title') },
-      createElement(Kpi, {
-        label: t('asset.kpi.gross'),
-        value: money(totals.gross),
-        sub: loaded ? t('asset.kpi.sub.positions', { n: totals.positions }) : undefined,
-      }),
-      createElement(Kpi, {
-        label: t('asset.kpi.net'),
-        value: signed(totals.net),
-        sub: loaded ? t('asset.kpi.sub.strategies', { n: totals.count }) : undefined,
-      }),
-      createElement(Kpi, {
-        label: t('asset.kpi.unrealized'),
-        value: signed(totals.unrealizedPnl),
-        tone: loaded ? toneClass(totals.unrealizedPnl) : undefined,
-      }),
-      createElement(Kpi, {
-        label: t('asset.kpi.realized'),
-        value: signed(totals.realizedPnl),
-        tone: loaded ? toneClass(totals.realizedPnl) : undefined,
-      }));
-  }
-  return createElement('section', { className: 'dsh-invest-asset-summary', 'aria-label': t('nav.title') },
-    createElement(Kpi, {
-      label: t('asset.kpi.equity'),
-      value: money(totals.equity),
-      sub: loaded ? t('asset.kpi.sub.accounts', { n: totals.count }) : undefined,
-    }),
-    createElement(Kpi, {
-      label: t('asset.kpi.cash'),
-      value: money(totals.cash),
-    }),
-    createElement(Kpi, {
-      label: t('asset.kpi.gross'),
-      value: money(totals.gross),
-      sub: loaded ? t('asset.kpi.sub.net', { value: signed(totals.net) }) : undefined,
-    }),
-    createElement(Kpi, {
-      label: t('asset.kpi.unrealized'),
-      value: signed(totals.unrealizedPnl),
-      tone: loaded ? toneClass(totals.unrealizedPnl) : undefined,
-    }),
-    createElement(Kpi, {
-      label: t('asset.kpi.realized'),
-      value: signed(totals.realizedPnl),
-      tone: loaded ? toneClass(totals.realizedPnl) : undefined,
-    }));
-}
-
-/** 详情面板。 */
-function Detail(props: {
-  readonly view: AssetPortfolio;
-  readonly showReconciliation: boolean;
-  readonly t: (key: string, params?: Record<string, string | number>) => string;
-  readonly onOpenInstrument?: (instrumentId: string) => void;
-}): ReactElement {
-  const { view, showReconciliation, t, onOpenInstrument } = props;
-  const totals: ReactElement[] = [];
-  if (view.equity !== undefined) {
-    totals.push(createElement('span', { key: 'equity', className: 'dsh-invest-asset-detail-total' },
-      `${t('asset.card.equity')} `, createElement('strong', null, formatMoney(view.equity))));
-  }
-  if (view.cash !== undefined) {
-    totals.push(createElement('span', { key: 'cash', className: 'dsh-invest-asset-detail-total' },
-      `${t('asset.card.cash')} `, createElement('strong', null, formatMoney(view.cash))));
-  }
-  totals.push(createElement('span', { key: 'gross', className: 'dsh-invest-asset-detail-total' },
-    `${t('asset.detail.gross')} `, createElement('strong', null, formatMoney(view.exposure.gross))));
-  totals.push(createElement('span', { key: 'net', className: 'dsh-invest-asset-detail-total' },
-    `${t('asset.detail.net')} `, createElement('strong', null, formatSignedMoney(view.exposure.net))));
-  totals.push(createElement('span', { key: 'realized', className: 'dsh-invest-asset-detail-total' },
-    `${t('asset.detail.realized')} `,
-    createElement('strong', { className: toneClass(view.realizedPnl) }, formatSignedMoney(view.realizedPnl))));
-  totals.push(createElement('span', { key: 'unrealized', className: 'dsh-invest-asset-detail-total' },
-    `${t('asset.detail.unrealized')} `,
-    createElement('strong', { className: toneClass(view.unrealizedPnl) }, formatSignedMoney(view.unrealizedPnl))));
-  return createElement('div', { className: 'dsh-invest-asset-detail' },
-    createElement('div', { className: 'dsh-invest-asset-detail-head' },
-      createElement('div', { className: 'dsh-invest-asset-detail-title' },
-        createElement('div', { className: 'dsh-invest-asset-detail-label' }, view.label),
-        createElement('div', { className: 'dsh-invest-asset-detail-id' }, t('asset.detail.id', { id: view.id }))),
-      createElement('div', { className: 'dsh-invest-asset-detail-totals' }, ...totals)),
-    createElement('section', { className: 'dsh-invest-asset-section' },
-      createElement('div', { className: 'dsh-invest-asset-section-head' },
-        createElement('span', { className: 'dsh-invest-asset-section-title' }, t('asset.detail.positions')),
-        createElement('span', { className: 'dsh-invest-asset-section-meta' },
-          t('asset.detail.positionsCount', { n: view.positions.length }))),
-      createElement(PositionsTable, { view, t, ...(onOpenInstrument === undefined ? {} : { onOpenInstrument }) })),
-    showReconciliation ? createElement(Reconciliation, { view, t }) : null);
-}
-
 /**
  * 资产页。
  * @param props - 见 {@link AssetSurfaceProps}。
@@ -449,132 +194,219 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
   };
   const { state, refresh } = usePortfolios(api, prefs.refreshSec, visible, notify);
 
+  const baseId = useId().replace(/:/g, '');
   const [slice, setSlice] = useState<AssetSlice>('account');
-  const sliceTouched = useRef(false);
-  useEffect(() => {
-    if (!sliceTouched.current) setSlice(prefs.defaultSlice);
-  }, [prefs.defaultSlice]);
-
-  const [selection, setSelection] = useState<Record<AssetSlice, string | undefined>>({
+  const [autoSlice, setAutoSlice] = useState<AssetSlice | undefined>(undefined);
+  const [expanded, setExpanded] = useState<Record<AssetSlice, string | undefined>>({
     account: undefined,
     strategy: undefined,
   });
-  const views = state.data?.portfolios ?? [];
-  const visibleViews = sliceViews(views, slice);
-  const selected = visibleViews.find((view) => view.id === selection[slice]) ?? visibleViews[0];
+  const sliceTouched = useRef(false);
+  const sliceSettled = useRef(false);
+
+  const views = state.data?.portfolios ?? NO_VIEWS;
+  const loaded = state.data !== undefined;
+  const current = sliceViews(views, slice);
+  const totals = totalsOf(views, slice);
+  const composition = compositionOf(current);
+  const concentration = concentrationOf(current, slice === 'account' ? totals.equity : totals.gross);
+  const reconRows = prefs.showReconciliation ? reconciliationRowsOf(views) : [];
+  const failures = state.data?.failures ?? NO_FAILURES;
+  const expandedId = current.find((view) => view.id === expanded[slice])?.id ?? current[0]?.id;
+
+  /*
+   * 打开时落在有数据的切片:账户切片只收非 paper 账户,而多数用户的数据在策略侧。
+   * 只决定**一次**——之后哪怕另一侧长出数据,也不在用户看的时候把页面挪走。
+   */
+  useEffect(() => {
+    if (!loaded) {
+      sliceSettled.current = false;
+      return;
+    }
+    if (sliceSettled.current) return;
+    sliceSettled.current = true;
+    if (sliceTouched.current) return;
+    const preferred = preferredSliceOf(views, prefs.defaultSlice);
+    setSlice(preferred);
+    setAutoSlice(preferred === prefs.defaultSlice ? undefined : preferred);
+  }, [loaded, views, prefs.defaultSlice]);
 
   const chooseSlice = (next: AssetSlice): void => {
     sliceTouched.current = true;
+    setAutoSlice(undefined);
     setSlice(next);
   };
 
-  const switchTab = (next: AssetSlice, label: string, count: number | undefined): ReactElement => createElement('button', {
-    type: 'button',
-    role: 'tab',
-    className: 'dsh-invest-asset-tab',
-    'aria-selected': slice === next,
-    onClick: () => chooseSlice(next),
-  },
-  label,
-  count === undefined
-    ? null
-    : createElement('span', { className: 'dsh-invest-asset-tab-count' }, t('asset.slice.count', { n: count })));
+  const onTabKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, id: AssetSlice): void => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== 'Home' && event.key !== 'End') return;
+    event.preventDefault();
+    const next: AssetSlice = event.key === 'Home'
+      ? 'account'
+      : event.key === 'End'
+        ? 'strategy'
+        : id === 'account' ? 'strategy' : 'account';
+    chooseSlice(next);
+    document.getElementById(`${baseId}-tab-${next}`)?.focus();
+  };
+
+  const tab = (id: AssetSlice): ReactElement => {
+    const selected = slice === id;
+    const count = loaded ? sliceViews(views, id).length : undefined;
+    return (
+      <button
+        type="button"
+        role="tab"
+        id={`${baseId}-tab-${id}`}
+        aria-selected={selected}
+        aria-controls={`${baseId}-panel`}
+        tabIndex={selected ? 0 : -1}
+        className="dsh-invest-asset-tab"
+        onClick={() => { chooseSlice(id); }}
+        onKeyDown={(event) => { onTabKeyDown(event, id); }}
+      >
+        {t(id === 'account' ? 'asset.slice.account' : 'asset.slice.strategy')}
+        {count === undefined ? null : <span className="dsh-invest-asset-tab-count">{count}</span>}
+      </button>
+    );
+  };
+
+  /*
+   * 轮询每 5 秒一次:刷新中不换文案,否则状态行每隔几秒消失一次、下面的内容跟着跳。
+   * 刷新中的反馈是旋转的图标与禁用态。
+   */
+  const status = loaded ? undefined : t('asset.loading');
+
+  const emptyAction = (label: string, run: () => void): ReactElement => (
+    <button type="button" className="dsh-invest-asset-empty-action" onClick={run}>{label}</button>
+  );
+
+  let body: ReactNode;
+  if (!loaded) {
+    body = (
+      <AssetHero
+        slice={slice}
+        loaded={false}
+        totals={totals}
+        composition={composition}
+        t={t}
+      />
+    );
+  } else if (views.length === 0) {
+    body = (
+      <EmptyBlock
+        title={t('asset.empty')}
+        hint={t('asset.emptyHint')}
+        action={props.onRestartGuide === undefined
+          ? undefined
+          : emptyAction(t('asset.emptyAction'), props.onRestartGuide)}
+      />
+    );
+  } else if (current.length === 0) {
+    const target: AssetSlice = slice === 'account' ? 'strategy' : 'account';
+    body = (
+      <EmptyBlock
+        title={t(slice === 'account' ? 'asset.empty.accounts.title' : 'asset.empty.strategies.title')}
+        hint={t(slice === 'account' ? 'asset.empty.accounts.hint' : 'asset.empty.strategies.hint')}
+        action={emptyAction(
+          t(target === 'strategy' ? 'asset.empty.showStrategies' : 'asset.empty.showAccounts'),
+          () => { chooseSlice(target); },
+        )}
+      />
+    );
+  } else {
+    body = (
+      <>
+        <AssetHero
+          slice={slice}
+          loaded
+          totals={totals}
+          composition={composition}
+          {...(concentration === undefined ? {} : { concentration })}
+          t={t}
+        />
+        <Reconciliation
+          rows={reconRows}
+          showPortfolio={new Set(reconRows.map((row) => row.portfolioId)).size > 1}
+          t={t}
+        />
+        <AssetBook
+          views={current}
+          {...(expandedId === undefined ? {} : { expandedId })}
+          onExpand={(id) => { setExpanded((old) => ({ ...old, [slice]: id })); }}
+          t={t}
+          locale={locale}
+          baseId={`${baseId}-${slice}`}
+          {...(onOpenInstrument === undefined ? {} : { onOpenInstrument })}
+        />
+      </>
+    );
+  }
 
   const error = state.error;
-  const failures = state.data?.failures ?? [];
 
-  return createElement('div', {
-    className: 'dsh-invest-asset-root',
-    'data-density': prefs.density,
-    'data-locale': locale,
-  },
-  createElement('header', { className: 'dsh-invest-asset-header' },
-    createElement('div', { className: 'dsh-invest-asset-heading' },
-      createElement('h2', { className: 'dsh-invest-asset-title' }, t('nav.title')),
-      createElement('p', { className: 'dsh-invest-asset-subtitle' }, t('nav.description'))),
-    createElement('div', { className: 'dsh-invest-asset-actions' },
-      createElement('span', {
-        className: 'dsh-invest-asset-updated',
-        title: t('asset.autoHint', { sec: prefs.refreshSec }),
-      }, state.updatedAt > 0
-        ? t('asset.updated', { time: formatClock(state.updatedAt, locale) })
-        : t('asset.neverUpdated')),
-      createElement('button', {
-        type: 'button',
-        className: 'dsh-invest-asset-icon-button',
-        'aria-label': t('asset.refresh'),
-        title: t('asset.refresh'),
-        disabled: state.refreshing,
-        onClick: refresh,
-      }, state.refreshing ? '…' : '↻'))),
+  return (
+    <div
+      className="dsh-invest-asset-root"
+      data-density={prefs.density}
+      data-locale={locale}
+    >
+      <header className="dsh-invest-asset-header">
+        <h2 className="dsh-invest-asset-title">{t('nav.title')}</h2>
+        <div className="dsh-invest-asset-actions">
+          <span
+            className="dsh-invest-asset-updated"
+            title={t('asset.autoHint', { sec: prefs.refreshSec })}
+          >
+            {state.updatedAt > 0
+              ? t('asset.updated', { time: formatClock(state.updatedAt, locale) })
+              : t('asset.neverUpdated')}
+          </span>
+          <button
+            type="button"
+            className={`dsh-invest-asset-icon-button${state.refreshing ? ' is-refreshing' : ''}`}
+            aria-label={t('asset.refresh')}
+            title={t('asset.refresh')}
+            disabled={state.refreshing}
+            onClick={refresh}
+          >
+            <RefreshCw size={14} className="dsh-invest-asset-refresh-icon" aria-hidden="true" />
+          </button>
+        </div>
+      </header>
 
-  error === undefined ? null : createElement(Banner, {
-    tone: 'error',
-    title: t('asset.error.title'),
-    hint: state.data === undefined
-      ? `${error.message} · ${t('asset.error.code', { code: error.code })}`
-      : `${error.message} ${t('asset.error.stale')}`,
-    action: error.retryable
-      ? createElement('button', {
-        type: 'button',
-        className: 'dsh-invest-asset-inline-button',
-        onClick: refresh,
-      }, t('asset.retry'))
-      : undefined,
-  }),
+      <div className="dsh-invest-asset-tabs" role="tablist" aria-label={t('asset.slices.label')}>
+        {tab('account')}
+        {tab('strategy')}
+      </div>
 
-  failures.length === 0 ? null : createElement('div', { className: 'dsh-invest-asset-failures' },
-    createElement('div', { className: 'dsh-invest-asset-banner-title' },
-      t('asset.failures.title', { n: failures.length })),
-    createElement('ul', { className: 'dsh-invest-asset-failure-list' },
-      failures.map((failure) => createElement('li', {
-        key: failure.id,
-        className: 'dsh-invest-asset-failure-item',
-      },
-      createElement('span', { className: 'dsh-invest-asset-failure-id' }, failure.id),
-      createElement('span', null, failure.message))))),
+      {autoSlice === undefined ? null : (
+        <div className="dsh-invest-asset-note" role="status">
+          {t(autoSlice === 'strategy' ? 'asset.empty.switchedToStrategy' : 'asset.empty.switchedToAccount')}
+        </div>
+      )}
 
-  createElement(Summary, { views, slice, loaded: state.data !== undefined, t }),
+      {error === undefined ? null : (
+        <ErrorBanner
+          error={error}
+          stale={loaded}
+          t={t}
+          onRetry={refresh}
+        />
+      )}
 
-  createElement('div', { className: 'dsh-invest-asset-switch', role: 'tablist' },
-    switchTab('account', t('asset.slice.account'), state.data === undefined ? undefined : sliceViews(views, 'account').length),
-    switchTab('strategy', t('asset.slice.strategy'), state.data === undefined ? undefined : sliceViews(views, 'strategy').length)),
+      <FailureList failures={failures} t={t} />
 
-  state.status === 'loading'
-    ? createElement('div', { className: 'dsh-invest-asset-status', role: 'status' }, t('asset.loading'))
-    : state.refreshing
-      ? createElement('div', { className: 'dsh-invest-asset-status', role: 'status' }, t('asset.refreshing'))
-      : null,
-
-  state.data === undefined
-    ? null
-    : views.length === 0
-      ? createElement('div', { className: 'dsh-invest-asset-empty' },
-        createElement('div', { className: 'dsh-invest-asset-empty-title' }, t('asset.empty')),
-        createElement('div', { className: 'dsh-invest-asset-empty-hint' }, t('asset.emptyHint')),
-        props.onRestartGuide === undefined
-          ? null
-          : createElement('button', {
-            type: 'button',
-            className: 'dsh-invest-asset-empty-action',
-            onClick: props.onRestartGuide,
-          }, t('asset.emptyAction')))
-      : createElement('div', { className: 'dsh-invest-asset-layout' },
-      createElement('ul', { className: 'dsh-invest-asset-list', role: 'listbox', 'aria-label': t('asset.list.label') },
-        visibleViews.length === 0
-          ? createElement('li', { className: 'dsh-invest-asset-empty-hint' }, t('asset.emptySlice'))
-          : visibleViews.map((view) => createElement('li', { key: view.id },
-            createElement(PortfolioCard, {
-              view,
-              selected: selected?.id === view.id,
-              t,
-              onSelect: () => {
-                setSelection((current) => ({ ...current, [slice]: view.id }));
-              },
-            })))),
-      selected === undefined
-        ? createElement('div', { className: 'dsh-invest-asset-detail' },
-          createElement('div', { className: 'dsh-invest-asset-section' },
-            createElement('div', { className: 'dsh-invest-asset-empty-hint' }, t('asset.detail.noSelection'))))
-        : createElement(Detail, { view: selected, showReconciliation: prefs.showReconciliation, t, ...(onOpenInstrument === undefined ? {} : { onOpenInstrument }) })));
+      <div
+        className="dsh-invest-asset-panel"
+        id={`${baseId}-panel`}
+        role="tabpanel"
+        aria-labelledby={`${baseId}-tab-${slice}`}
+      >
+        {status === undefined ? null : (
+          <div className="dsh-invest-asset-status" role="status">{status}</div>
+        )}
+        {body}
+      </div>
+    </div>
+  );
 }

@@ -7,9 +7,11 @@ import {
   MISSING,
   formatClock,
   formatMoney,
+  formatMultiple,
   formatPct,
   formatPrice,
   formatQty,
+  formatShare,
   formatSignedMoney,
   formatWeight,
   pnlTone,
@@ -55,13 +57,36 @@ describe('金额', () => {
     expect(formatWeight(-0.2666)).toBe('-26.66%');
     expect(formatWeight(undefined)).toBe(MISSING);
   });
+
+  it('构成/权重不带正号;空头的负号保留', () => {
+    expect(formatShare(0.619047619)).toBe('62%');
+    expect(formatShare(-0.2666)).toBe('-27%');
+    expect(formatShare(0.042, 1)).toBe('4.2%');
+    expect(formatShare(undefined)).toBe(MISSING);
+    expect(formatMultiple(0.8857)).toBe('0.89×');
+    expect(formatMultiple(undefined)).toBe(MISSING);
+  });
 });
 
 describe('时间与配色', () => {
-  it('时钟按 UTC 口径,缺失不画 1970', () => {
+  it('时钟按本地时区,缺失不画 1970', () => {
     expect(formatClock(0)).toBe(MISSING);
     expect(formatClock(Number.NaN)).toBe(MISSING);
-    expect(formatClock(Date.UTC(2026, 10, 15, 9, 5, 7))).toBe('09:05:07');
+    const at = Date.UTC(2026, 10, 15, 9, 5, 7);
+    // 期望值用同一个 Intl 口径算,不绑定跑测试的机器在哪个时区。
+    const expected = new Intl.DateTimeFormat('en-US', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    }).format(at);
+    expect(formatClock(at)).toBe(expected);
+    expect(formatClock(at, 'zh-CN')).toBe(new Intl.DateTimeFormat('zh-CN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    }).format(at));
   });
 
   it('0 是 flat,NaN 不冒充 up', () => {
