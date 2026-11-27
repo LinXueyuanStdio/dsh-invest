@@ -35,8 +35,16 @@ export function quotesWindowOf(
     const id = String(item.instrumentId);
     if (!marketById.has(id) && item.market !== undefined) marketById.set(id, item.market);
   }
-  const fields = [...new Set(columns.flatMap((column) => column.contribution.data ?? []))].sort();
-  return { rows: quotesRowsOf(visibleIds, marketById), fields };
+  return { rows: quotesRowsOf(visibleIds, marketById), fields: quotesFieldsOf(columns) };
+}
+
+/**
+ * 可见列声明的字段并集（去重、排序）。
+ * @param columns - 当前**可见**列。
+ * @returns 字段 id。
+ */
+export function quotesFieldsOf(columns: readonly ResolvedColumn[]): string[] {
+  return [...new Set(columns.flatMap((column) => column.contribution.data ?? []))].sort();
 }
 
 /**

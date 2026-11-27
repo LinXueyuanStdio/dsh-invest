@@ -103,7 +103,7 @@ import { WATCHLIST_WINDOW_ID } from '../constants.ts';
 const NO_QUOTES: ReadonlyMap<string, WatchlistQuote> = new Map();
 import { createWatchlistApi, type FetchLike, type WatchlistSourceInfo } from '../api.ts';
 import { observePanelVisibility } from '../visibility.ts';
-import { quotesRowsOf, quotesStreamOf } from '../quotes-window.ts';
+import { quotesFieldsOf, quotesRowsOf, quotesStreamOf } from '../quotes-window.ts';
 import { createWatchlistStore, type WatchlistQuotesStream } from '../store.ts';
 import {
   clampSplitPct,
@@ -1014,10 +1014,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     }
     return map;
   }, [document?.items]);
-  const quotesFields = useMemo(
-    () => [...new Set(visibleColumns.flatMap((column) => column.contribution.data ?? []))].sort().join(','),
-    [visibleColumns],
-  );
+  const quotesFields = useMemo(() => quotesFieldsOf(visibleColumns).join(','), [visibleColumns]);
   useEffect(() => {
     store.setQuotesFields(quotesFields === '' ? [] : quotesFields.split(','));
   }, [store, quotesFields]);

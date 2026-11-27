@@ -30,6 +30,8 @@ export interface QuoteServiceOptions {
   readonly now?: () => number;
   /** 批量快照缓存上限；缺省 5s，实际取 max(它, refreshSec)。 */
   readonly cacheTtlMs?: number;
+  /** 缓存的字段集条目上限；缺省 256，超过淘汰最旧的。 */
+  readonly cacheMaxEntries?: number;
 }
 
 /** 一次读取的选项。 */
@@ -193,6 +195,7 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
   const now = options.now ?? Date.now;
   const cache = new Map<string, Cached>();
   const cacheTtlMs = options.cacheTtlMs ?? 5_000;
+  const cacheMaxEntries = options.cacheMaxEntries ?? 256;
 
   const readRows = async (
     input: readonly QuoteReadRow[],
@@ -230,6 +233,11 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
           return cells === undefined ? row : { ...row, cells };
         });
         cache.set(cacheKey, { rows: clean, at: now() });
+        while (cache.size > cacheMaxEntries) {
+          const oldest = cache.keys().next().value;
+          if (oldest === undefined) break;
+          cache.delete(oldest);
+        }
         apply(clean, venueIds, rows, pending);
         for (const id of batch.missing ?? []) pending.add(id);
       } catch (error) {
