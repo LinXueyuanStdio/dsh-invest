@@ -145,6 +145,12 @@ describe('行情', () => {
     expect(fetch.calls[0]?.url).toBe('/dsh-invest/watchlist/quotes?ids=cn%3A600519,cn%3A1');
   });
 
+  it('fields 追加到查询串', async () => {
+    const fetch = fakeFetch(() => response(200, { quotes: [] }));
+    await createWatchlistApi({ fetcher: fetch.fetcher }).quotes('workspace', ['cn:1'], ['pe', 'turnover']);
+    expect(fetch.calls[0]?.url).toBe('/dsh-invest/watchlist/quotes?ids=cn%3A1&fields=pe,turnover');
+  });
+
   it('全局作用域追加 scope=global;成功返回 quotes', async () => {
     const fetch = fakeFetch(() => response(200, {
       quotes: [{ instrumentId: 'cn:1', price: 1 }],

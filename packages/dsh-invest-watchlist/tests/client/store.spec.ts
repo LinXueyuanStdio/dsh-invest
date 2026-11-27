@@ -389,8 +389,11 @@ describe('行情', () => {
 
 describe('行情订阅（核心的 ctx.invest.quotes）', () => {
   interface StreamCall {
-    ids: readonly string[];
-    options: { readonly refreshSec: number };
+    window: {
+      readonly rows: readonly { readonly id: string; readonly market?: string }[];
+      readonly fields: readonly string[];
+      readonly refreshSec: number;
+    };
     onQuotes: (quotes: readonly WatchlistQuote[]) => void;
     onError?: (error: { readonly code: string; readonly message: string }) => void;
     onStatus?: (status: 'live' | 'retrying' | 'down') => void;
@@ -402,10 +405,10 @@ describe('行情订阅（核心的 ctx.invest.quotes）', () => {
     return {
       calls,
       stream: {
-        subscribe(ids, options, onQuotes, onError, onStatus) {
-          const call: StreamCall = { ids, options, onQuotes, stopped: false, ...(onError === undefined ? {} : { onError }), ...(onStatus === undefined ? {} : { onStatus }) };
+        subscribe(window, onQuotes, onError, onStatus) {
+          const call: StreamCall = { window, onQuotes, stopped: false, ...(onError === undefined ? {} : { onError }), ...(onStatus === undefined ? {} : { onStatus }) };
           calls.push(call);
-          if (ids.length === 0) return undefined;
+          if (window.rows.length === 0) return undefined;
           return () => { call.stopped = true; };
         },
       },
@@ -427,8 +430,8 @@ describe('行情订阅（核心的 ctx.invest.quotes）', () => {
     await vi.advanceTimersByTimeAsync(300);
 
     expect(target.state.quoteCalls).toHaveLength(0);
-    expect(fake.last().ids).toEqual(['cn:0', 'cn:1']);
-    expect(fake.last().options).toEqual({ refreshSec: 5 });
+    expect(fake.last().window.rows).toEqual([{ id: 'cn:0' }, { id: 'cn:1' }]);
+    expect(fake.last().window.refreshSec).toBe(5);
 
     fake.last().onQuotes([{ ...quoteOf('cn:0', 7), stale: false }]);
     expect(store.getSnapshot().quotes.get('cn:0')?.price).toBe(7);
@@ -437,44 +440,50 @@ describe('行情订阅（核心的 ctx.invest.quotes）', () => {
     expect(fake.last().stopped).toBe(true);
   });
 
-  it('同一批标的重复 setQuotesVisible 不重订；换一批才重订，且旧的被退掉', () => {
+  it('同一批标的重复 setQuotesVisible 不重订；换一批才重订，且旧的被退掉', async () => {
     vi.useFakeTimers();
     const fake = fakeStream();
     const { store } = makeStore({ api: fakeApi(), quotesStream: fake.stream });
     store.setVisible(true);
     store.setQuotesVisible(['cn:1', 'cn:0']);
     store.setQuotesVisible(['cn:0', 'cn:1']);
+    await Promise.resolve();
     expect(fake.calls).toHaveLength(1);
 
     store.setQuotesVisible(['cn:1']);
+    await Promise.resolve();
     expect(fake.calls).toHaveLength(2);
     expect(fake.calls[0]?.stopped).toBe(true);
     store.dispose();
   });
 
-  it('不可见 = 退订（宿主的宽限期自己收上游）；恢复才重订', () => {
+  it('不可见 = 退订（宿主的宽限期自己收上游）；恢复才重订', async () => {
     vi.useFakeTimers();
     const fake = fakeStream();
     const { store } = makeStore({ api: fakeApi(), quotesStream: fake.stream });
     store.setVisible(true);
     store.setQuotesVisible(['cn:0']);
+    await Promise.resolve();
     expect(fake.calls).toHaveLength(1);
 
     store.setVisible(false);
     expect(fake.last().stopped).toBe(true);
     store.setVisible(true);
+    await Promise.resolve();
     expect(fake.calls).toHaveLength(2);
     store.dispose();
   });
 
-  it('节奏变了就重订，并把新的 refreshSec 交出去', () => {
+  it('节奏变了就重订，并把新的 refreshSec 交出去', async () => {
     const fake = fakeStream();
     const { store } = makeStore({ api: fakeApi(), quotesStream: fake.stream });
     store.setVisible(true);
     store.setQuotesVisible(['cn:0']);
+    await Promise.resolve();
     store.setRefreshSec(30);
+    await Promise.resolve();
     expect(fake.calls).toHaveLength(2);
-    expect(fake.last().options.refreshSec).toBe(30);
+    expect(fake.last().window.refreshSec).toBe(30);
     store.dispose();
   });
 
@@ -492,7 +501,7 @@ describe('行情订阅（核心的 ctx.invest.quotes）', () => {
     store.dispose();
   });
 
-  it('实测间隔进快照：两帧之后界面说得出「比设置慢」', () => {
+  it('实测间隔进快照：两帧之后界面说得出「比设置慢」', async () => {
     let clock = 1_000;
     const fake = fakeStream();
     const store = createWatchlistStore({
@@ -503,6 +512,7 @@ describe('行情订阅（核心的 ctx.invest.quotes）', () => {
     });
     store.setVisible(true);
     store.setQuotesVisible(['cn:0']);
+    await Promise.resolve();
     // 第一帧没有「间隔」可言。
     fake.last().onQuotes([quoteOf('cn:0', 1)]);
     expect(store.getSnapshot().quoteGapMs).toBeUndefined();
@@ -510,6 +520,37 @@ describe('行情订阅（核心的 ctx.invest.quotes）', () => {
     clock += 12_000;
     fake.last().onQuotes([quoteOf('cn:0', 2)]);
     expect(store.getSnapshot().quoteGapMs).toBe(12_000);
+    store.dispose();
+  });
+
+  it('可见行 + 可见列组成一次订阅；行/列变化才重订', async () => {
+    const fake = fakeStream();
+    const { store } = makeStore({ api: fakeApi(), quotesStream: fake.stream });
+    store.setVisible(true);
+    store.setQuotesVisible([{ id: 'b', market: 'stock' }, { id: 'a' }]);
+    store.setQuotesFields(['turnover', 'price']);
+    await Promise.resolve();
+    expect(fake.calls).toHaveLength(1);
+    expect(fake.last().window.rows).toEqual([{ id: 'a' }, { id: 'b', market: 'stock' }]);
+    expect(fake.last().window.fields).toEqual(['price', 'turnover']);
+
+    store.setQuotesFields(['price']);
+    await Promise.resolve();
+    expect(fake.calls).toHaveLength(2);
+
+    store.setQuotesVisible([{ id: 'a' }, { id: 'b', market: 'stock' }]);
+    await Promise.resolve();
+    expect(fake.calls).toHaveLength(2);
+    store.dispose();
+  });
+
+  it('空可见窗口不订阅', async () => {
+    const fake = fakeStream();
+    const { store } = makeStore({ api: fakeApi(), quotesStream: fake.stream });
+    store.setVisible(true);
+    store.setQuotesVisible([]);
+    await Promise.resolve();
+    expect(fake.calls).toHaveLength(0);
     store.dispose();
   });
 
@@ -521,6 +562,7 @@ describe('行情订阅（核心的 ctx.invest.quotes）', () => {
     const { store } = makeStore({ api: target, quotesStream: fake.stream });
     store.setVisible(true);
     store.setQuotesVisible(['cn:0']);
+    await Promise.resolve();
     expect(target.state.quoteCalls).toHaveLength(0);
 
     fake.last().onStatus?.('down');

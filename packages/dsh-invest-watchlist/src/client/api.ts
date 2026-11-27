@@ -204,7 +204,7 @@ export interface WatchlistApi {
     readonly patch?: Record<string, unknown>;
     readonly document?: WatchlistDocument;
   }): Promise<WriteResult>;
-  quotes(scope: WatchlistScopeKind, ids: readonly string[]): Promise<QuotesResult>;
+  quotes(scope: WatchlistScopeKind, ids: readonly string[], fields?: readonly string[]): Promise<QuotesResult>;
 }
 
 /** 从响应体里取一句可读错误。 */
@@ -444,10 +444,13 @@ export function createWatchlistApi(options: WatchlistApiOptions): WatchlistApi {
       };
     },
 
-    async quotes(scope, ids) {
+    async quotes(scope, ids, fields) {
       if (ids.length === 0) return { ok: true, quotes: [] };
       const encoded = ids.map((id) => encodeURIComponent(id)).join(',');
-      const response = await send(query(scope, `/quotes?ids=${encoded}`), {
+      const suffix = fields === undefined || fields.length === 0
+        ? ''
+        : `&fields=${fields.map((field) => encodeURIComponent(field)).join(',')}`;
+      const response = await send(query(scope, `/quotes?ids=${encoded}${suffix}`), {
         method: 'GET',
         headers: headersOf(),
       });
