@@ -30,12 +30,21 @@ import type { WatchlistApi } from './api.ts';
  */
 export interface WatchlistQuotesStream {
   subscribe(
-    ids: readonly string[],
-    options: { readonly refreshSec: number },
+    window: {
+      readonly rows: readonly WatchlistRowKey[];
+      readonly fields: readonly string[];
+      readonly refreshSec: number;
+    },
     onQuotes: (quotes: readonly WatchlistQuote[]) => void,
     onError?: (error: { readonly code: string; readonly message: string }) => void,
     onStatus?: (status: 'live' | 'retrying' | 'down') => void,
   ): (() => void) | undefined;
+}
+
+/** 可见行：`market` 是给宿主的提示。 */
+export interface WatchlistRowKey {
+  readonly id: string;
+  readonly market?: string;
 }
 
 /** 自选作用域。 */
@@ -136,7 +145,9 @@ export interface WatchlistStore {
   /** 选中一条 membership;`null` 取消。 */
   select(itemId: string | null): void;
   /** 表格把可见窗口的标的交给这里;store 只对**变化**的窗口取行情。 */
-  setQuotesVisible(instrumentIds: readonly string[]): void;
+  setQuotesVisible(rows: readonly (string | WatchlistRowKey)[]): void;
+  /** 可见列声明的字段并集；缺省/空 = 只靠宿主补的行契约。 */
+  setQuotesFields(fields: readonly string[]): void;
   /** 清定时器与订阅。 */
   dispose(): void;
 }
@@ -161,6 +172,18 @@ const QUOTES_DEBOUNCE_MS = 80;
  */
 function contentSignatureOf(document: WatchlistDocument): string {
   return JSON.stringify([document.groups, document.items, document.labels, document.view]);
+}
+
+/** 可见行归一：按 id 去重、`market` 取首条非空、按 id 排序。 */
+function normalizeRows(rows: readonly WatchlistRowKey[]): WatchlistRowKey[] {
+  const byId = new Map<string, WatchlistRowKey>();
+  for (const row of rows) {
+    if (row.id === '') continue;
+    const existing = byId.get(row.id);
+    if (existing === undefined) byId.set(row.id, row.market === undefined ? { id: row.id } : { id: row.id, market: row.market });
+    else if (existing.market === undefined && row.market !== undefined) byId.set(row.id, { id: row.id, market: row.market });
+  }
+  return [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
 }
 
 /** 夹一次刷新间隔。 */
@@ -195,7 +218,10 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
   let quotesStreamDown = false;
   let inflight: Promise<void> | undefined;
   let visible = false;
-  let visibleIds: readonly string[] = [];
+  let visibleRows: readonly WatchlistRowKey[] = [];
+  let visibleFields: readonly string[] = [];
+  /** 两个 setter 合进一次重订，避免同一帧里连开两条上游。 */
+  let syncScheduled = false;
   let quotesSignature = '';
   /*
    * 行情 Map **每次合并都换新引用**:Grid 的更新 effect 按引用比较 props,
@@ -245,6 +271,16 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       clearTimer(quotesTimer);
       quotesTimer = undefined;
     }
+  };
+
+  /** 把行/字段变化合并成一次 syncQuotes。 */
+  const scheduleSync = (): void => {
+    if (disposed || syncScheduled) return;
+    syncScheduled = true;
+    queueMicrotask(() => {
+      syncScheduled = false;
+      if (!disposed) syncQuotes();
+    });
   };
 
   /** 安排下一次轮询;不可见/已销毁时不安排。 */
@@ -300,11 +336,12 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       stopQuotes();
       return;
     }
-    const ids = [...new Set(visibleIds)];
-    if (ids.length === 0) {
+    const rows = normalizeRows(visibleRows);
+    if (rows.length === 0) {
       stopQuotes();
       return;
     }
+    const fields = [...new Set(visibleFields)].sort();
     const fallback = stream === undefined || quotesStreamUnavailable || quotesStreamDown;
     if (fallback) {
       stopQuotes();
@@ -315,12 +352,16 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       }, QUOTES_DEBOUNCE_MS);
       return;
     }
-    const key = [String(refreshSec), scope, [...ids].sort().join(',')].join('\u0000');
+    const key = [
+      String(refreshSec),
+      scope,
+      rows.map((row) => `${row.id}\u0001${row.market ?? ''}`).join(','),
+      fields.join(','),
+    ].join('\u0000');
     if (key === quotesStreamKey && stopQuotesStream !== undefined) return;
     stopQuotes();
     const stop = stream.subscribe(
-      ids,
-      { refreshSec },
+      { rows, fields, refreshSec },
       (incoming) => { if (!disposed) applyQuotes(incoming); },
       (error) => {
         if (disposed) return;
@@ -354,12 +395,14 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     if (disposed || !visible) return;
     // 推送面在管的时候不发 HTTP —— 这正是 T7 要消掉的那条轮询。
     if (quotesOnStream()) return;
-    const ids = [...new Set(visibleIds)];
-    if (ids.length === 0) return;
-    const signature = ids.join(',');
+    const rows = normalizeRows(visibleRows);
+    if (rows.length === 0) return;
+    const ids = rows.map((row) => row.id);
+    const fields = [...new Set(visibleFields)].sort();
+    const signature = [ids.join(','), fields.join(',')].join('\u0000');
     if (!force && signature === quotesSignature) return;
     quotesSignature = signature;
-    const result = await options.api.quotes(scope, ids);
+    const result = await options.api.quotes(scope, ids, fields.length === 0 ? undefined : fields);
     if (disposed) return;
     if (!result.ok) {
       // 行情失败不该把已有文档压成 error:表继续显示,状态行说明行情不可用。
@@ -490,7 +533,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       }
       // 恢复:只立即刷新一次,然后按 refreshSec 继续;报价按当前路径重新接上。
       void tick();
-      syncQuotes();
+      scheduleSync();
     },
     refresh,
     setRefreshSec(seconds) {
@@ -498,7 +541,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       if (next === refreshSec) return;
       refreshSec = next;
       if (visible) schedule();
-      syncQuotes();
+      scheduleSync();
     },
     add(items) {
       return write({ ops: [{ kind: 'add', items: items as never }] });
@@ -542,12 +585,18 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       if (snapshot.selected === itemId) return;
       commit({ selected: itemId });
     },
-    setQuotesVisible(instrumentIds) {
-      visibleIds = instrumentIds;
+    setQuotesVisible(rows) {
+      visibleRows = rows.map((row) => (typeof row === 'string' ? { id: row } : row));
       if (!visible || disposed) return;
       // 订阅路径：换一批标的 = 换一条身份，交给宿主归并；回退路径仍是防抖一次。
       stopQuotesTimer();
-      syncQuotes();
+      scheduleSync();
+    },
+    setQuotesFields(fields) {
+      visibleFields = fields;
+      if (!visible || disposed) return;
+      stopQuotesTimer();
+      scheduleSync();
     },
     dispose() {
       disposed = true;
