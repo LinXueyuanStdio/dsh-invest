@@ -24,6 +24,7 @@ import type {
   HistoryFacet,
   DetailFacet,
   QuoteFacet,
+  QuoteRow,
   ExecutionFacet,
   ExecutionMode,
   LakeFacet,
@@ -438,12 +439,53 @@ function lakeOfSource(source: CcxtSource): LakeFacet {
 }
 
 /** 一个 manifest。`info` 缺席时不投影 execution：宁可不提供，也不拿占位 URL/凭据冒充。 */
+/**
+ * 一行 ccxt ticker → QuoteRow；只映射请求到的附加字段。
+ * @param id - instrumentId。
+ * @param ticker - `fetchTickers` 的一行。
+ * @param requested - 请求字段集合。
+ * @returns 没有价格时 undefined。
+ */
+export function tickerRowOf(
+  id: string,
+  ticker: Record<string, unknown> | undefined,
+  requested: ReadonlySet<string>,
+): QuoteRow | undefined {
+  const price = ticker?.['last'] ?? ticker?.['close'] ?? ticker?.['bid'] ?? ticker?.['ask'];
+  if (typeof price !== 'number' || !Number.isFinite(price)) return undefined;
+  const number = (key: string): number | undefined => {
+    const value = ticker?.[key];
+    return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  };
+  const pct = number('percentage');
+  const amount = number('quoteVolume');
+  const prevClose = requested.has('prev-close') ? number('previousClose') : undefined;
+  const volume = requested.has('volume') ? number('baseVolume') : undefined;
+  const cells: Record<string, number> = {};
+  for (const key of ['open', 'high', 'low'] as const) {
+    if (!requested.has(key)) continue;
+    const value = number(key);
+    if (value !== undefined) cells[key] = value;
+  }
+  return {
+    instrumentId: id,
+    price,
+    ...(prevClose === undefined ? {} : { prevClose }),
+    ...(pct === undefined ? {} : { pct }),
+    ...(amount === undefined ? {} : { amount }),
+    ...(volume === undefined ? {} : { volume }),
+    ...(Object.keys(cells).length === 0 ? {} : { cells }),
+    timestamp: number('timestamp') ?? Date.now(),
+  };
+}
+
 /** 批量报价：ccxt `fetchTickers`；没有该能力的交易所不声明 quote 切面。 */
 function quoteOf(exchangeId: string, market: string): QuoteFacet {
   const clients = createClientCache(loadCcxtExchange);
   return {
-    caps: { markets: [market] },
-    async quote(ids, port) {
+    caps: { markets: [market], fields: ['open', 'high', 'low'] },
+    async quote(ids, port, options) {
+      const requested = new Set(options?.fields ?? []);
       const exchange = await clients(port.fetchJson, exchangeId);
       if (typeof exchange.fetchTickers !== 'function') {
         throw Object.assign(new Error(`${exchangeId} 没有 fetchTickers`), { code: 'not-covered' });
@@ -457,21 +499,12 @@ function quoteOf(exchangeId: string, market: string): QuoteFacet {
         : {};
       for (const id of ids) {
         const symbol = id.slice(id.indexOf(':') + 1);
-        const ticker = record[symbol] as Record<string, unknown> | undefined;
-        const price = ticker?.['last'] ?? ticker?.['close'] ?? ticker?.['bid'] ?? ticker?.['ask'];
-        if (typeof price !== 'number' || !Number.isFinite(price)) {
+        const row = tickerRowOf(id, record[symbol] as Record<string, unknown> | undefined, requested);
+        if (row === undefined) {
           missing.push(id);
           continue;
         }
-        const pct = typeof ticker?.['percentage'] === 'number' ? ticker['percentage'] as number : undefined;
-        const amount = typeof ticker?.['quoteVolume'] === 'number' ? ticker['quoteVolume'] as number : undefined;
-        rows.push({
-          instrumentId: id,
-          price,
-          ...(pct === undefined ? {} : { pct }),
-          ...(amount === undefined ? {} : { amount }),
-          timestamp: typeof ticker?.['timestamp'] === 'number' ? ticker['timestamp'] as number : Date.now(),
-        });
+        rows.push(row);
       }
       return { rows, asOf: Date.now(), ...(missing.length === 0 ? {} : { missing }) };
     },
