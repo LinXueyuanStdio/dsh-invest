@@ -39,7 +39,7 @@ import type {
   SeriesKey,
   VenueId,
 } from './identity.ts';
-import type { QuoteBatch, QuoteCaps } from './quote.ts';
+import type { QuoteBatch, QuoteCaps, QuoteReadOptions } from './quote.ts';
 import type { Timeframe } from './timeframe.ts';
 import type { ConnectionDriver, ConnectionInit, StreamChannel, StreamSpec } from './stream.ts';
 
@@ -391,7 +391,7 @@ export interface QuoteFacet {
    *
    * 未覆盖的 id 放 `missing`，不要抛整批错误；整批失败才 reject。
    */
-  quote(ids: readonly string[], port: EgressPort): Promise<QuoteBatch>;
+  quote(ids: readonly string[], port: EgressPort, options?: QuoteReadOptions): Promise<QuoteBatch>;
 }
 
 /** 可选的切面集合。 */

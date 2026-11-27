@@ -9,6 +9,41 @@
 
 import type { MarketKey } from './identity.ts';
 
+/** 行契约：`WatchlistQuote` 的非可选字段，订阅总是带上。 */
+export const ROW_CONTRACT_FIELDS = ['price', 'prevClose', 'pct', 'chg'] as const;
+
+/** 可选基础字段：只随可见列请求。 */
+export const OPTIONAL_QUOTE_FIELDS = ['amount', 'volume'] as const;
+
+/** 基础字段全集（旧 `read(ids)` 路径与 `caps.fields` 的默认支持集）。 */
+export const BASE_QUOTE_FIELDS = [...ROW_CONTRACT_FIELDS, ...OPTIONAL_QUOTE_FIELDS] as const;
+
+/** 字段 id：小写 kebab，可选 `<plugin>:` 前缀。 */
+const QUOTE_FIELD_ID = /^[a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)?$/;
+
+/**
+ * 一个值是不是合法字段 id。
+ * @param value - 待判定的值。
+ * @returns 合法时为 true。
+ */
+export function isQuoteFieldId(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= 64 && QUOTE_FIELD_ID.test(value);
+}
+
+/** 一条订阅行：`id` 是 instrumentId，`market` 是提示。 */
+export interface QuoteReadRow {
+  readonly id: string;
+  readonly market?: string;
+}
+
+/** 一次批量读取的字段与市场提示。 */
+export interface QuoteReadOptions {
+  /** 只返回这些字段；缺省 = 基础字段。 */
+  readonly fields?: readonly string[];
+  /** id → 规范市场键；同一 venue 多市场时用它。 */
+  readonly markets?: Readonly<Record<string, string>>;
+}
+
 /** 一条最小行情行。 */
 export interface QuoteRow {
   /** `<venue>:<ticker>`；与自选 membership 的身份同形。 */
@@ -24,6 +59,8 @@ export interface QuoteRow {
   readonly amount?: number;
   /** 成交量。 */
   readonly volume?: number;
+  /** 非基础字段的稀疏映射；缺席 = 不知道，不补 0。 */
+  readonly cells?: Readonly<Record<string, number | string>>;
   /** 数据点时间（epoch ms）；不是取数时间。 */
   readonly timestamp: number;
 }
@@ -42,4 +79,6 @@ export interface QuoteCaps {
   readonly markets?: readonly MarketKey[];
   /** 单次最多多少只；缺省不限制。 */
   readonly batch?: number;
+  /** **额外**能填的字段；缺省 = 只基础字段。 */
+  readonly fields?: readonly string[];
 }
