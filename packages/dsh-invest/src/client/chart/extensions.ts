@@ -88,7 +88,6 @@ export interface DshInvestExtensions {
       body: string;
       tags?: string[];
     }>;
-    migratedFromLocalStorage?: boolean;
   };
   watchlist?: {
     pins?: Array<{ provider: string; ticker: string; label: string }>;
@@ -1302,30 +1301,6 @@ export function installVelaExtensions(): void {
         try {
           const state = await store.read();
           entries = state.extensions.journal?.entries ?? [];
-          const legacy = (() => {
-            try { return window.localStorage.getItem('dsh-invest.journal'); } catch { return null; }
-          })();
-          if (legacy !== null && legacy.trim() !== '' && state.extensions.journal?.migratedFromLocalStorage !== true) {
-            const entry = {
-              id: `j_${Date.now()}`,
-              createdAt: Date.now(),
-              symbol: ctx.symbol,
-              timeframe: ctx.timeframe,
-              body: legacy,
-              tags: ['migrated'],
-            };
-            await store.update((current) => ({
-              ...current,
-              journal: {
-                entries: [...(current.journal?.entries ?? []), entry],
-                migratedFromLocalStorage: true,
-              },
-            }));
-            entries = [...entries, entry];
-            try { window.localStorage.removeItem('dsh-invest.journal'); } catch { /* 忽略 */ }
-            status.dataset['kind'] = 'success';
-            status.textContent = copy('已迁移旧日记。', 'Old journal migrated.');
-          }
           drawEntries();
         } catch (error) {
           drawEntries();

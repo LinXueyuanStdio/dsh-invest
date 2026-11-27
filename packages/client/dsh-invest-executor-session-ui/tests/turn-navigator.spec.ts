@@ -3,7 +3,7 @@ import type { ExecutorTurnView } from 'dsh-invest-executor-api';
 import { nextTurnNavIndex, turnNavWindow } from '../src/turn-navigator.ts';
 
 const turn = (value: number): ExecutorTurnView => ({
-  turn: value, anchorSeq: value, turnSeq: value, tickSeq: value, startSeq: value, time: value, status: 'closed', endSeq: value,
+  turn: value, anchorSeq: value, turnSeq: value, tickSeq: value, time: value, status: 'closed', endSeq: value,
 });
 
 describe('turn navigator', () => {

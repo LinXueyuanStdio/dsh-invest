@@ -10,7 +10,7 @@ const event = (seq: number, type: string, data: Record<string, unknown> = {}): A
 
 describe('conversation row set', () => {
   it('builds the whole window once and maps rows back to Node keys', () => {
-    const turn: ExecutorTurnView = { turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, startSeq: 2, time: 1, status: 'closed', endSeq: 5 };
+    const turn: ExecutorTurnView = { turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, time: 1, status: 'closed', endSeq: 5 };
     const controller = createConversationController();
     controller.replace([
       event(1, 'scheduler/tick'), event(2, 'cycle/start', { turn: 1 }),
@@ -30,7 +30,7 @@ describe('conversation row set', () => {
 
 
 describe('conversation row terminal state', () => {
-  const turn: ExecutorTurnView = { turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, startSeq: 2, time: 1, status: 'closed', endSeq: 9 };
+  const turn: ExecutorTurnView = { turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, time: 1, status: 'closed', endSeq: 9 };
   const build = (activity: readonly ActivityEventView[]) => {
     const controller = createConversationController();
     controller.replace(activity, [turn]);

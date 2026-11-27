@@ -50,13 +50,15 @@ describe('lake runtime', () => {
 describe('lake runtime rebuild', () => {
   it('rebuild-cache 之后调度器用新库，不抛', async () => {
     root = await mkdtemp(join(tmpdir(), 'lake-rebuild-'));
-    await mkdir(join(root, '_meta'), { recursive: true });
-    const { writeFile } = await import('node:fs/promises');
-    await writeFile(join(root, '_meta', 'subscriptions.json'), JSON.stringify({
-      version: 1, revision: 1,
-      subscriptions: [{ venue: 'fake', marketType: 'spot', symbols: ['AAA'], kinds: ['trade'], tf: ['5m'], since: '-1d' }],
-    }));
     const T = Date.UTC(2026, 9, 26);
+    await createIntent(root, {
+      venue: 'fake',
+      marketType: 'spot',
+      target: { kind: 'follow', from: T - 86_400_000 },
+      selector: { kind: 'list', symbols: ['AAA'], frozen: false },
+      kinds: ['trade'],
+      tfs: ['5m'],
+    }, T);
     const driver = {
       id: 'fake', marketTypes: ['spot'], kinds: ['trade' as const],
       limits: { weightPerMinute: 100, cost: () => 1 },

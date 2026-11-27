@@ -348,8 +348,6 @@ function normalizeCapability(raw: unknown): ExchangeCapabilitySettings | undefin
   const id = textOf(item['id']).toLowerCase();
   if (!EXCHANGE_CAPABILITY.test(id)) return undefined;
   const state = item['state'];
-  // 旧版本把「Key 还能提现」写成 degraded;那不是降级,读档时并回 connected。
-  const capabilityState = state === 'degraded' ? 'connected' : state;
   const message = textOf(item['message']);
   const label = textOf(item['label']);
   const kind = item['kind'];
@@ -360,8 +358,8 @@ function normalizeCapability(raw: unknown): ExchangeCapabilitySettings | undefin
     ...(kind === 'data' || kind === 'account' ? { kind } : {}),
     ...(EXCHANGE_MARKET.test(market) ? { market } : {}),
     available: flagOf(item['available'], false),
-    ...(capabilityState === 'connected' || capabilityState === 'read-only'
-      || capabilityState === 'unauthorized' || capabilityState === 'unreachable' ? { state: capabilityState } : {}),
+    ...(state === 'connected' || state === 'read-only'
+      || state === 'unauthorized' || state === 'unreachable' ? { state } : {}),
     ...(message === '' ? {} : { message }),
   };
 }
@@ -468,9 +466,9 @@ function normalizeGeneral(raw: unknown): GeneralSettings {
 }
 
 /** 规整回放偏好:数字夹在合理范围,布尔只认真值。 */
-function normalizeReplay(raw: unknown, legacyInterval: unknown): ReplaySettings {
+function normalizeReplay(raw: unknown): ReplaySettings {
   const item = asRecord(raw);
-  const interval = item?.['intervalMs'] ?? legacyInterval;
+  const interval = item?.['intervalMs'];
   return {
     intervalMs: typeof interval === 'number' && Number.isFinite(interval)
       ? Math.max(250, Math.min(5000, Math.round(interval)))
@@ -524,7 +522,7 @@ export function normalizeSettings(raw: unknown): InvestSettings {
     // 版本号由代码决定:让调用方写它等于允许把文件写成一个我们不认识的版本。
     schemaVersion: SETTINGS_SCHEMA_VERSION,
     general: normalizeGeneral(record['general']),
-    replay: normalizeReplay(record['replay'], asRecord(record['general'])?.['replayIntervalMs']),
+    replay: normalizeReplay(record['replay']),
     proxy: normalizeProxy(record['proxy']),
     builtins,
     custom,

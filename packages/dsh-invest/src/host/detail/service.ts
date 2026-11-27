@@ -56,16 +56,6 @@ export interface DetailServiceDeps {
   readonly connect?: DetailConnect;
   /** 按工作区解析代理 URL；给自己建 WS 的 provider（CCXT Pro）用。 */
   readonly proxyFor?: (hints: WorkspaceHints) => Promise<string | undefined>;
-  /**
-   * 按工作区 + provider 解一次凭据。
-   *
-   * 核心只对**自己声明了 `requiresApiKey`** 的 provider 调用它，并且每个 provider
-   * 各解各的（`providerId` 是过滤轴）：目标 venue 的凭据不能顺着「同一个
-   * `q.venue`」漏给另一个 provider（例如目标交易所的 Key 被币种资料源看到）。
-   */
-  /** @deprecated provider 自己经 `ctx.invest.credentials` 解析；核心不再读 provider 密钥。 */
-  readonly credentialsFor?: (venue: string, hints: WorkspaceHints, providerId: string)
-    => Promise<Readonly<Record<string, string>> | undefined>;
   readonly now?: () => number;
   readonly warn?: (message: string) => void;
   /**
@@ -181,18 +171,6 @@ function keyOf(section: DetailSection, query: DetailQuery): string {
   ].join('\u0000');
 }
 
-/**
- * 宿主私有的凭据声明。
- *
- * manifest 投影在 provider 上带了 `requiresApiKey`（顶层声明，detail-only 源没有
- * 市场），但它不是共享 wire 契约的一部分，所以这里按结构读取而不是扩 `DetailProvider`。
- * @param provider - 候选 provider。
- * @returns 是否需要宿主解析凭据。
- */
-function requiresApiKeyOf(provider: object): boolean {
-  return (provider as { readonly requiresApiKey?: boolean }).requiresApiKey === true;
-}
-
 /** 失败是否默认可重试。 */
 function retryableOf(code: DetailErrorCode): boolean {
   return code !== 'not-covered' && code !== 'bad-args';
@@ -265,19 +243,6 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
         return failure('upstream-error', `读取行情配置失败：${describeError(error)}`);
       }
       const proxyUrl = await deps.proxyFor?.(hints).catch(() => undefined);
-      /*
-       * 凭据与出站面同一条工作区解析：provider 只拿到 `q.credentials`，不再自己
-       * 读 `process.env`。解不到不阻塞公共详情（资讯/简况本来就不需要 Key）。
-       *
-       * **只在 provider 自己声明 `requiresApiKey` 时解析**，而且是逐 provider
-       * 各解一份：目标 venue 的凭据属于需要它的那个源，不属于同 venue 的所有源。
-       */
-      const queryFor = async (provider: { id: string }): Promise<DetailQuery> => {
-        if (query.credentials !== undefined) return query;
-        if (!requiresApiKeyOf(provider) || deps.credentialsFor === undefined) return query;
-        const credentials = await deps.credentialsFor(query.venue, hints, provider.id).catch(() => undefined);
-        return credentials === undefined ? query : { ...query, credentials };
-      };
 
       const candidates = deps.registry
         .providers({ venue: query.venue, ticker: query.ticker })
@@ -305,7 +270,7 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
           q: DetailQuery,
           p: DetailPorts,
         ) => Promise<DetailResult<unknown>>;
-        const effective = await queryFor(provider);
+        const effective = query;
         const started = now();
         let result: DetailResult<unknown>;
         try {
@@ -440,15 +405,9 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
       return undefined;
     }
     const proxyUrl = await deps.proxyFor?.(hints).catch(() => undefined);
-    const queryFor = async (provider: { id: string }): Promise<DetailQuery> => {
-      if (query.credentials !== undefined) return query;
-      if (!requiresApiKeyOf(provider) || deps.credentialsFor === undefined) return query;
-      const credentials = await deps.credentialsFor(query.venue, hints, provider.id).catch(() => undefined);
-      return credentials === undefined ? query : { ...query, credentials };
-    };
     for (const provider of candidates) {
       try {
-        const effective = await queryFor(provider);
+        const effective = query;
         const handle = await provider.live!(
           section,
           effective,

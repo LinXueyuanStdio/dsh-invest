@@ -471,40 +471,6 @@ describe('createHostFeed:标的列表', () => {
   });
 });
 
-describe('createHostFeed:凭据作用域', () => {
-  it('requiresApiKey 的 venue 由宿主注入工作区凭据', async () => {
-    const seen: Array<Readonly<Record<string, string>> | undefined> = [];
-    const venue: Venue = {
-      ...TEST_VENUE,
-      requiresApiKey: true,
-      bars: async (request) => { seen.push(request.credentials); return []; },
-    };
-    const feed = createHostFeed({
-      venues: [venue],
-      now: () => 1_700_000_000_000,
-      credentialsForExchange: async (id) => id === 'binance' ? { appKey: 'k', accessToken: 'Bearer t' } : undefined,
-    });
-    await feed.bars(query());
-    expect(seen).toEqual([{ appKey: 'k', accessToken: 'Bearer t' }]);
-  });
-
-  it('公共 venue 不查凭据；解析失败按没有凭据继续', async () => {
-    const resolver = vi.fn(async () => ({ appKey: 'k' }));
-    const venue: Venue = { ...TEST_VENUE, bars: async () => [] };
-    const feed = createHostFeed({ venues: [venue], now: () => 1_700_000_000_000, credentialsForExchange: resolver });
-    await feed.bars(query());
-    expect(resolver).not.toHaveBeenCalled();
-
-    const throwing: Venue = { ...TEST_VENUE, requiresApiKey: true, bars: async () => [] };
-    const tolerant = createHostFeed({
-      venues: [throwing],
-      now: () => 1_700_000_000_000,
-      credentialsForExchange: async () => { throw new Error('credential store down'); },
-    });
-    await expect(tolerant.bars(query())).resolves.toMatchObject({ bars: [] });
-  });
-});
-
 describe('createHostFeed:错误映射', () => {
   it('既没有缺省读取面、也没有 per-venue 时,折成 upstream-error 而不是裸异常', async () => {
     const feed = createHostFeed({ now: () => 1_700_000_000_000, venues: [...VENUES, TEST_VENUE] });

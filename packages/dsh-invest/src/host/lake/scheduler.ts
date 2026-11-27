@@ -468,7 +468,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         /*
          * 不写 `outcome:'error'`：error 是运行诊断，不是数据事实。这里记的是「这段
          * 没有取到数据」，原因放在 code/message；连续三次由 `blockedWindows` 挡住。
-         * 于是尝试表里只有 bars / empty，历史 error 行在启动迁移里清掉。
+         * 于是尝试表里只有 bars / empty。
          */
         await appendAttempt(root, {
           intentId: item.intentId,

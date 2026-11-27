@@ -210,7 +210,7 @@ describe('installVelaExtensions', () => {
     pine?.destroy?.();
   });
 
-  it('Journal 保存与旧 localStorage 迁移都写进 chart.json 桥', async () => {
+  it('Journal 保存写进 chart.json 桥', async () => {
     let ext: any = {};
     const update = vi.fn(async (mutator: (current: any) => any) => { ext = mutator(ext); });
     configureVelaExtensions({
@@ -221,12 +221,9 @@ describe('installVelaExtensions', () => {
     });
     const byId = (id: string) => captured.panels.find((p) => p.id === id);
     const { ctx } = fakeContext();
-    window.localStorage.setItem('dsh-invest.journal', '旧日记');
     const body = document.createElement('div');
     byId(VELA_PANELS.journal)!.mount(ctx, body, {});
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(ext.journal?.entries?.[0]?.body).toBe('旧日记');
-    expect(window.localStorage.getItem('dsh-invest.journal')).toBeNull();
 
     const area = body.querySelector('textarea')!;
     area.value = '新记录';

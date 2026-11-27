@@ -11,7 +11,7 @@
  * @module dsh-invest/host/lake/instrument
  */
 
-import { mkdir, open, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { instrumentKeyOf } from './paths.ts';
 import type { LakeCache, SeriesKey } from './types.ts';
@@ -142,71 +142,6 @@ export async function readInstrument(
 /** 写 `instrument.json`。 */
 export async function writeInstrument(root: string, file: InstrumentFile): Promise<void> {
   await writeJsonAtomic(instrumentPath(root, { venue: file.venue, marketType: file.marketType, symbol: file.symbol, kind: 'trade', tf: '5m' }), file);
-}
-
-/** 旧名录索引的位置（只剩迁移意义：新湖直接写 `_cache/lake.sqlite` 的 `instrument` 表）。 */
-export function legacyIndexPath(root: string): string {
-  return join(root, '_meta', 'instruments.index.json');
-}
-
-/**
- * 把旧 `_meta/instruments.index.json` 灌进 SQLite 的 `instrument` 表。
- *
- * 74 MB / 二十万标的的文件在真实湖上是常态，而拆表之后它没有第二个读者，所以迁移
- * 是「一次性」的：灌完就把文件改名成 `.migrated` 留在原地（不删，用户可能想看），
- * 下一次启动看到 `.migrated` 就跳过。灌失败时**文件原样保留**，下次再试 —— 这一条
- * 与 `migrate.ts` 的订阅迁移同口径。
- *
- * @returns 本次是否真的迁了（没有旧文件、或已经迁过时为 `false`）。
- */
-export async function migrateLegacyIndex(
-  root: string,
-  cache: Pick<LakeCache, 'replaceInstruments' | 'instrumentCount'>,
-  warn?: (message: string) => void,
-): Promise<boolean> {
-  const path = legacyIndexPath(root);
-  const raw = await readFile(path, 'utf8').catch(() => undefined);
-  if (raw === undefined) return false;
-  // 表里已经有名录时不再灌：多半是上一次灌到一半崩了，重灌会把「刷新写进去的新标的」
-  // 用旧快照盖掉。旧文件留着，等人工处理。
-  if (cache.instrumentCount() > 0) {
-    warn?.('[lake] 名录表非空，跳过旧 instruments.index.json 的迁移（文件保留）');
-    return false;
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch (error) {
-    warn?.(`[lake] 旧名录索引解析失败，跳过迁移（文件保留）：${error instanceof Error ? error.message : String(error)}`);
-    return false;
-  }
-  const record = parsed as { fetchedAt?: unknown; instruments?: unknown } | null;
-  if (record === null || typeof record !== 'object'
-    || typeof record.fetchedAt !== 'number' || !Array.isArray(record.instruments)) {
-    warn?.('[lake] 旧名录索引结构不合法，跳过迁移（文件保留）');
-    return false;
-  }
-  const instruments = record.instruments
-    .map(instrumentFileOf)
-    .filter((item): item is InstrumentFile => item !== undefined);
-  try {
-    cache.replaceInstruments(instruments, record.fetchedAt);
-    /*
-     * 回读校验后再删：表里至少要有这么多行，否则宁可让这份 74 MB 的旧索引继续占着，
-     * 也不要「文件删了、表却是空的」。
-     */
-    if (cache.instrumentCount() < instruments.length) {
-      warn?.(`[lake] 旧名录索引写入后行数不符（${cache.instrumentCount()} < ${instruments.length}），保留源文件`);
-      return false;
-    }
-    await unlink(path).catch((error: unknown) => {
-      warn?.(`[lake] 旧名录索引迁移成功但删不掉（不影响使用）：${error instanceof Error ? error.message : String(error)}`);
-    });
-  } catch (error) {
-    warn?.(`[lake] 旧名录索引写库失败（文件保留）：${error instanceof Error ? error.message : String(error)}`);
-    return false;
-  }
-  return true;
 }
 
 /**

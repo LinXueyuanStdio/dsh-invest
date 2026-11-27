@@ -8,8 +8,8 @@ import { mount, sessionView } from './helpers.ts';
 function closedTurnsView(): { readonly view: ExecutorSessionView; readonly turns: readonly ExecutorTurnView[] } {
   const base = sessionView();
   const turns: ExecutorTurnView[] = [
-    { turn: 1, anchorSeq: 1, turnSeq: 2, startSeq: 2, tickSeq: null, time: 2, status: 'closed', reason: 'completed' },
-    { turn: 2, anchorSeq: 5, turnSeq: 6, startSeq: 6, tickSeq: null, time: 6, status: 'closed', reason: 'completed' },
+    { turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: null, time: 2, status: 'closed', reason: 'completed' },
+    { turn: 2, anchorSeq: 5, turnSeq: 6, tickSeq: null, time: 6, status: 'closed', reason: 'completed' },
   ];
   const activity = [
     { seq: 1, time: 1, type: 'scheduler/tick', data: { evaluated: 1 } },

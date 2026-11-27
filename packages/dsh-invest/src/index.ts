@@ -179,7 +179,6 @@ import { createHostApproval } from './host/trading/approval.ts';
 import type { ApprovalBroker } from './host/trading/actions.ts';
 import { createExecutorRegistry, createLazyExecutorRegistry, type ExecutorFactory, type ExecutorRegistry, type ExecutorScope, type PaperBar, type PaperFundingRecord, type PaperInstrument } from './host/trading/executors.ts';
 import { createExchangeService, type ExchangeService } from './host/trading/exchanges.ts';
-import { readLegacyCredentials } from './host/trading/legacy-credentials.ts';
 import { createExchangeRegistry, type ExchangeAdapter, type InvestExchanges } from './host/trading/exchange-registry.ts';
 import type { ExecutionMode, Signal, TradingAccount, ExecutorSession } from './shared/trading/index.ts';
 import {
@@ -3704,9 +3703,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         runtime: tradingRuntimeFor(root),
         settings: () => runtime.settings({ cwd: root }),
         exchanges: exchangeRegistry,
-        // 升级迁移:0.4.0 之前交易所 Key 在工作区 credentials.json 里。
-        legacyCredentials: (connectionId, mode) =>
-          readLegacyCredentials(join(investDir(root), 'credentials.json'), `exchange:${connectionId}`, mode),
         warn: (message) => log.warn(message),
       });
       exchangeServices.set(key, service);
@@ -4879,9 +4875,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     registry: detailRegistry,
     ...(planeSelection === undefined ? {} : { selection: planeSelection }),
     fetchJsonFor: (hints) => runtime.fetchJson(hints),
-    // provider id 形如 `<manifest>:detail`；按它取源，而不是无条件用目标 venue，
-    // 否则目标交易所的 Key 会跟着 query.venue 漏给同标的的其它详情源。
-    credentialsFor: (venue, hints, providerId) => runtime.credentialsFor(hints, providerId.split(':')[0] || venue),
     connect: detailConnect,
     proxyFor: proxyUrlFor,
     warn: (message) => log.warn(`${message}`),

@@ -20,7 +20,7 @@ function fixture(events: number, turns: number): { activity: ActivityEventView[]
       activity.push({ seq: seq++, time: seq, type: 'action/call', data: { actionId: `a-${turn}-${index}`, turn } });
     }
     activity.push({ seq: seq++, time: seq, type: 'cycle/end', data: { turn, reason: 'completed' } });
-    outline.push({ turn, anchorSeq: anchor, turnSeq: start, tickSeq: turn, startSeq: start, endSeq: activity.at(-1)?.seq, time: anchor, status: 'closed' });
+    outline.push({ turn, anchorSeq: anchor, turnSeq: start, tickSeq: turn, endSeq: activity.at(-1)?.seq, time: anchor, status: 'closed' });
   }
   return { activity, outline };
 }

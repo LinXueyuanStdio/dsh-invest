@@ -6,7 +6,7 @@ import { translatorFor } from '../src/i18n.ts';
 import { liveProcessOf } from '../src/live-process.ts';
 
 const t = translatorFor('zh');
-const turn: ExecutorTurnView = { turn: 1, anchorSeq: 1, turnSeq: 2, startSeq: 2, tickSeq: null, time: 2, status: 'open' };
+const turn: ExecutorTurnView = { turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: null, time: 2, status: 'open' };
 
 function nodesOf(activity: readonly { seq: number; time: number; type: string; data: Record<string, unknown> }[]) {
   return buildExecutorNodes({ activity, turns: [turn] });

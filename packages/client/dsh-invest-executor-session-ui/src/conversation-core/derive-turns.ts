@@ -37,7 +37,6 @@ export function deriveTurns(
         anchorSeq: previous?.anchorSeq ?? lastTick?.seq ?? entry.seq,
         turnSeq: entry.seq,
         tickSeq: previous?.tickSeq ?? lastTick?.seq ?? null,
-        startSeq: entry.seq,
         time: previous?.time ?? lastTick?.time ?? entry.time,
         status: 'open',
         ...(previous?.endSeq === undefined ? {} : { endSeq: previous.endSeq }),

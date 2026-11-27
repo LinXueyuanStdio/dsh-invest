@@ -23,7 +23,6 @@ import {
   type ProviderProxySettings,
 } from '../../shared/settings.ts';
 import type { ExchangeDescriptor } from '../../shared/exchanges.ts';
-import { describeError } from '../../shared/errors.ts';
 import type { SettingsStore } from '../settings/store.ts';
 import { createEgressFetch, type EgressFetch } from '../feed/egress.ts';
 import { parseAccount, type TradingAccount } from '../../shared/trading/index.ts';
@@ -80,14 +79,6 @@ export interface ExchangeServiceOptions {
   readonly now?: () => number;
   /** 出站面工厂(测试注入);缺省按代理设置造。 */
   readonly egress?: (proxy: ProviderProxySettings, settings: InvestSettings) => Promise<EgressFetch>;
-  /**
-   * 旧版工作区 `credentials.json` 的读取面。
-   *
-   * 0.4.0 之前密钥写在那个文件里；升级后连接还在、新凭据域却是空的，重新探测会
-   * 报 `connection credentials are missing`。宿主注入这个函数后，刷新会先把旧值
-   * 迁进 provider 自己的存储再探。返回 undefined 表示没有可迁移的记录。
-   */
-  readonly legacyCredentials?: (connectionId: string, mode: 'live' | 'testnet') => Promise<Readonly<Record<string, string>> | undefined>;
   readonly warn?: (message: string) => void;
 }
 
@@ -305,26 +296,7 @@ export function createExchangeService(options: ExchangeServiceOptions): Exchange
         throw new ExchangeError('exchange-unavailable', `exchange adapter '${connection.exchangeId}' is not registered`);
       }
       const requiresCredentials = adapter.credentialFields.some((field) => field.required === true);
-      let secret = await adapter.credentials?.read({ id: connection.id, mode: connection.mode });
-      if (requiresCredentials && (secret === undefined || Object.keys(secret).length === 0)) {
-        /*
-         * 升级迁移:新凭据域没有这条记录,但旧版工作区 credentials.json 里可能还有。
-         * 只在「新存储完全为空」时读旧文件,避免把用户可能改过的新值覆盖回旧值;
-         * 写失败也不挡这次探测(下次刷新会再试)。
-         */
-        const legacy = await options.legacyCredentials?.(connection.id, connection.mode).catch(() => undefined);
-        if (legacy !== undefined) {
-          secret = legacy;
-          if (adapter.credentials !== undefined) {
-            try {
-              await adapter.credentials.write({ id: connection.id, mode: connection.mode }, legacy);
-              options.warn?.(`[dsh-invest] 已把旧版工作区凭据迁移到官方凭据域:${connection.id}`);
-            } catch (error) {
-              options.warn?.(`[dsh-invest] 旧版凭据迁移失败,本次仍用旧值探测:${describeError(error)}`);
-            }
-          }
-        }
-      }
+      const secret = await adapter.credentials?.read({ id: connection.id, mode: connection.mode });
       const missingRequired = requiresCredentials
         && adapter.credentialFields.some((field) => field.required === true && (secret?.[field.key] ?? '').trim() === '');
       if (missingRequired) {

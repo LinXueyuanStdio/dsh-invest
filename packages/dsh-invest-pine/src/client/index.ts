@@ -12,9 +12,8 @@
 import { createPineEngine } from './engine.ts';
 import { registerEngine, warnOf, type CtxLike } from '../shared/register.ts';
 
-/** 图表默认引擎接缝的最小形状（只用到 registerDefaultEngine）。 */
+/** 图表默认引擎接缝的最小形状（`ctx.invest.chart.defaultEngine`）。 */
 interface DefaultEngineSeam {
-  registerDefaultEngine?(language: string, make: () => unknown): () => void;
   defaultEngine?(contribution: { readonly id: string; readonly language: string; make(): unknown }): () => void;
 }
 
@@ -25,8 +24,8 @@ const PREFIX = '[dsh-invest-pine]';
 /**
  * 把 pine 接到图表侧的默认引擎接缝。
  *
- * 两条路都要走：`investIndicatorEngines` 给图表页/回测按语言取引擎，
- * `defaultEngine` 给 Vela 的「没有显式引擎时的默认值」。任一条缺席只告警。
+ * `investIndicatorEngines` 给图表页/回测按语言取引擎，`defaultEngine` 给 Vela
+ * 的「没有显式引擎时的默认值」。任一条缺席只告警。
  * @param ctx - 浏览器 plugin context。
  */
 function registerChartEngine(ctx: CtxLike): void {
@@ -37,16 +36,12 @@ function registerChartEngine(ctx: CtxLike): void {
     const seam = invest?.chart;
     if (seam === undefined) return; // host 半 / 老核心：没有图表接缝
     const registerContribution = seam.defaultEngine?.bind(seam);
-    const registerLegacy = seam.registerDefaultEngine?.bind(seam);
     try {
       const engine = createPineEngine();
       const register = (): (() => void) | undefined => {
         try {
           if (registerContribution !== undefined) {
             return registerContribution({ id: 'dsh-invest-pine:default-engine', language: LANGUAGE, make: () => engine.velaEngine?.() });
-          }
-          if (registerLegacy !== undefined) {
-            return registerLegacy(LANGUAGE, () => engine.velaEngine?.());
           }
           return undefined;
         } catch (error) {

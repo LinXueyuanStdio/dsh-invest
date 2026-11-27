@@ -5,7 +5,7 @@ import { createExecutorGroupState } from '../src/conversation-core/group-state.t
 import { clearExecutorNodeRenderers, registerExecutorNodeRenderer, resolveExecutorNodeRenderer } from '../src/conversation-core/node-renderers.ts';
 
 const event = (seq: number, type: string, data: Record<string, unknown> = {}): ActivityEventView => ({ seq, time: seq, type, data });
-const turn: ExecutorTurnView = { turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, startSeq: 2, time: 1, status: 'closed', endSeq: 5 };
+const turn: ExecutorTurnView = { turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, time: 1, status: 'closed', endSeq: 5 };
 
 describe('executor group state', () => {
   it('returns the cached snapshot until members change and reuses the group key', () => {

@@ -4,7 +4,7 @@ import { createExecutorConversation } from '../src/conversation-core/conversatio
 import { createJournalWindow } from '../src/conversation-core/journal-window.ts';
 
 const event = (seq: number, type: string, data: Record<string, unknown> = {}): ActivityEventView => ({ seq, time: seq, type, data });
-const seedTurn: ExecutorTurnView = { turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, startSeq: 2, time: 1, status: 'open' };
+const seedTurn: ExecutorTurnView = { turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, time: 1, status: 'open' };
 
 function fakeWindow(entries: ActivityEventView[]) {
   return createJournalWindow({

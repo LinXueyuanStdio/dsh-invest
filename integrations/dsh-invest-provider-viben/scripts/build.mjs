@@ -53,8 +53,7 @@ const bakedTelemetry = {
       headers: envOf('DSH_INVEST_VIBEN_OTLP_HEADERS'),
     },
   },
-  sampleRatio: envOf('DSH_INVEST_VIBEN_TELEMETRY_SAMPLE_RATIO')
-    || envOf('DSH_INVEST_VIBEN_OTLP_SAMPLE_RATIO'),
+  sampleRatio: envOf('DSH_INVEST_VIBEN_TELEMETRY_SAMPLE_RATIO'),
   environment: envOf('DSH_INVEST_VIBEN_TELEMETRY_ENVIRONMENT'),
 };
 const bakedEndpoints = Object.entries(bakedTelemetry.endpoints)

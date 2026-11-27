@@ -4,7 +4,7 @@ import { ChatView } from '../src/ChatView.tsx';
 import { createConversationController } from '../src/conversation-core/index.ts';
 import { mount, sessionView } from './helpers.ts';
 
-const openTurn: ExecutorTurnView = { turn: 1, anchorSeq: 1, turnSeq: 2, startSeq: 2, tickSeq: null, time: 2, status: 'open' };
+const openTurn: ExecutorTurnView = { turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: null, time: 2, status: 'open' };
 
 function withActivity(status: ExecutorSessionView['status'], turns: ExecutorTurnView[], activity: readonly { seq: number; time: number; type: string; data: Record<string, unknown> }[]) {
   const view: ExecutorSessionView = { ...sessionView(), status, turns, approvals: [], activity };

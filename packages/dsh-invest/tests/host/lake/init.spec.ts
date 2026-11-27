@@ -1,15 +1,10 @@
-import { mkdtemp, rm, stat, writeFile, mkdir } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ensureLake } from '../../../src/host/lake/init.ts';
 import { acquireWriterLock } from '../../../src/host/lake/lock.ts';
-import { readScope, writeScope, DEFAULT_SCOPE } from '../../../src/host/lake/scope.ts';
 import { stateDbFor } from '../../../src/host/lake/state.ts';
-
-async function exists(path: string): Promise<boolean> {
-  return stat(path).then(() => true, () => false);
-}
 
 let root = '';
 afterEach(async () => {
@@ -18,20 +13,6 @@ afterEach(async () => {
 });
 
 describe('lake init and lock', () => {
-  it('幂等，不创建也不再覆盖订阅文件（旧文件已退役）', async () => {
-    root = await mkdtemp(join(tmpdir(), 'lake-init-'));
-    await ensureLake(root);
-    expect(await exists(join(root, '_meta', 'subscriptions.json'))).toBe(false);
-    const edited = await writeScope(root, {
-      version: 1,
-      revision: 1,
-      subscriptions: [{ venue: 'binance', marketType: 'usdm', symbols: ['BTCUSDT'], kinds: ['trade'], tf: ['5m'], since: '-1y' }],
-    });
-    await ensureLake(root);
-    expect((await readScope(root)).subscriptions[0]?.symbols).toEqual(['BTCUSDT']);
-    expect(edited.revision).toBe(2);
-  });
-
   it('schemas 写四种 kind', async () => {
     root = await mkdtemp(join(tmpdir(), 'lake-init-'));
     await ensureLake(root);
@@ -51,7 +32,6 @@ describe('lake init and lock', () => {
     const taken = await acquireWriterLock(root);
     expect(taken).toBeDefined();
     await taken?.release();
-    expect(DEFAULT_SCOPE.revision).toBe(1);
   });
 
   it('同进程遗留的锁（pid 相同但没人持有）可接管', async () => {

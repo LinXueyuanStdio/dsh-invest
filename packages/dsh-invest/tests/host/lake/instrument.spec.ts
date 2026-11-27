@@ -3,9 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openLakeCache } from '../../../src/host/lake/cache.ts';
-import {
-  instrumentFileOf, legacyIndexPath, migrateLegacyIndex, readInstrument, writeInstrument,
-} from '../../../src/host/lake/instrument.ts';
+import { instrumentFileOf, readInstrument, writeInstrument } from '../../../src/host/lake/instrument.ts';
 import type { LakeCache, SeriesKey } from '../../../src/host/lake/types.ts';
 
 const key: SeriesKey = { venue: 'binance', marketType: 'usdm', symbol: 'BTCUSDT', kind: 'trade', tf: '5m' };
@@ -133,25 +131,4 @@ describe('lake instrument', () => {
     expect(c.instrumentsOf('binance', 'usdm')).toHaveLength(1);
   });
 
-  it('旧 instruments.index.json 一次性灌进表并改名归档', async () => {
-    const c = await open();
-    await writeFile(legacyIndexPath(root), JSON.stringify({ fetchedAt: 3, instruments: [file] }), 'utf8');
-    expect(await migrateLegacyIndex(root, c)).toBe(true);
-    expect(c.instrumentCount()).toBe(1);
-    expect(c.instrumentFetchedAt()).toBe(3);
-    // 回读校验通过后源文件被删掉：74 MB 的缓存不该再留一份副本。
-    expect(await readdir(join(root, '_meta'))).toEqual([]);
-    // 幂等：文件已经改名，第二次什么都不做。
-    expect(await migrateLegacyIndex(root, c)).toBe(false);
-    expect(c.instrumentCount()).toBe(1);
-  });
-
-  it('表非空时跳过旧文件迁移，避免用旧快照盖掉刷新结果', async () => {
-    const c = await open();
-    c.replaceInstruments([{ ...file, symbol: 'NEWUSDT' }], 9);
-    await writeFile(legacyIndexPath(root), JSON.stringify({ fetchedAt: 3, instruments: [file] }), 'utf8');
-    expect(await migrateLegacyIndex(root, c)).toBe(false);
-    expect(c.symbolsOf('binance', 'usdm')).toEqual(['NEWUSDT']);
-    expect(await readdir(join(root, '_meta'))).toContain('instruments.index.json');
-  });
 });

@@ -20,7 +20,7 @@ describe('executor node store', () => {
 
   it('exposes stable turn data, bottom, and process sources', () => {
     const nodes = buildExecutorNodes({
-      turns: [{ turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, startSeq: 2, time: 1, status: 'closed' }],
+      turns: [{ turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, time: 1, status: 'closed' }],
       activity: [event(1, 'scheduler/tick', {}), event(2, 'cycle/start', { turn: 1 }), event(3, 'action/call', { actionId: 'a1', turn: 1 })],
     });
     const store = createExecutorNodeStore(nodes);
@@ -36,7 +36,7 @@ describe('executor node store', () => {
   });
 
   it('groups one Turn, leaves tick/approval/error outside, and reuses the key on prepend', () => {
-    const turns = [{ turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, startSeq: 2, time: 1, status: 'closed' }] as const;
+    const turns = [{ turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, time: 1, status: 'closed' }] as const;
     const later = buildExecutorNodes({
       turns,
       activity: [
