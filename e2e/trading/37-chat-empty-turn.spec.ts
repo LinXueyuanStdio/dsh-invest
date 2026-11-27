@@ -8,16 +8,22 @@ test.describe('US-37 空 tick Turn', () => {
   test('空 tick 仍生成 Turn header、控制行和 process group', async ({ page }, testInfo) => {
     test.setTimeout(60_000);
     await openTrading(page);
-    const seeded = await seedJsonlSession(page, 'Chat Empty Tick', 'e2e-chat-empty-tick');
+    const seeded = await seedJsonlSession(page, 'Chat Empty Tick', 'e2e-chat-empty-tick', { synthetic: true });
+    const base = Date.now();
+    const tick = (index: number) => ({
+      type: 'scheduler/tick',
+      at: base + index * 1_000,
+      data: { at: base + index * 1_000, scheduledAt: base + index * 1_000, cause: 'schedule', evaluated: index + 1, fired: 0 },
+    });
     const events = [
-      { type: 'clock/tick', data: { barCount: 1, coalescedCount: 0 } },
-      { type: 'turn/start', data: { turn: 1, cause: 'schedule' } },
-      { type: 'clock/tick', data: { barCount: 1, coalescedCount: 0 } },
-      { type: 'turn/end', data: { turn: 1, reason: 'completed' } },
-      { type: 'clock/tick', data: { barCount: 1, coalescedCount: 0 } },
-      { type: 'turn/start', data: { turn: 2, cause: 'schedule' } },
-      { type: 'clock/tick', data: { barCount: 1, coalescedCount: 0 } },
-      { type: 'turn/end', data: { turn: 2, reason: 'completed' } },
+      tick(0),
+      { type: 'cycle/start', at: base + 1_000, data: { cycleId: 'cy_1', stimulus: { cause: 'schedule' } } },
+      tick(2),
+      { type: 'cycle/end', at: base + 3_000, data: { cycleId: 'cy_1', reason: 'completed' } },
+      tick(4),
+      { type: 'cycle/start', at: base + 5_000, data: { cycleId: 'cy_2', stimulus: { cause: 'schedule' } } },
+      tick(6),
+      { type: 'cycle/end', at: base + 7_000, data: { cycleId: 'cy_2', reason: 'completed' } },
     ];
     await appendJsonlSessionEvents(seeded.executorSessionId, events);
 

@@ -501,7 +501,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
   });
   const equityAccounts = view.accounts.map((account) => ({ accountId: account.accountId, label: account.label }));
   return (
-    <div className="dsh-invest-session-page dsh-invest-executor-session-page" data-executor-session-page>
+    <div className="dsh-invest-session-page dsh-invest-executor-session-page" data-executor-session-page data-executor-session-id={executorSessionId}>
       <ExecutorSessionSurface t={translate} view={surfaceView} renderOrderChart={(subject: OrderChartSubject) => <ExecutorOrderChart t={translate} locale={locale ?? (t?.locale === 'en' ? 'en' : 'zh')} view={surfaceView} subject={subject} />} onOpenInstrument={(subject: OrderChartSubject) => { currentInvestService()?.openInstrument(orderChartSymbol(subject) ?? subject.instrument); }} onDownloadTransactions={onDownloadTransactions} onDownloadPositions={onDownloadPositions} agentSessions={agentSessions} {...(currentSessionId === undefined ? {} : { currentSessionId })} {...(onOpenAgentSession === undefined ? {} : { onOpenAgentSession })} {...(onJoinAgentSession === undefined ? {} : { onJoinAgentSession })} joining={joining} ui={ui} onUi={onUi} chatHistory={chatHistory} chatConversation={conversationSnapshot} {...(onBack === undefined ? {} : { onBack })} tradeStats={tradeStats} equityCard={<ExecutorSessionEquityChart
       t={t ?? fallbackTranslate}
       agents={equityAgents}

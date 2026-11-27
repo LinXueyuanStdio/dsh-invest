@@ -5,7 +5,7 @@
  * 搜索/筛选、展开一条动作的字段 → 截图。
  *
  * 快照替身只换 activity：executor / account / action 目录仍来自真实会话，
- * 事件形状按 session.v1.jsonl 的 first-class payload 造，避免依赖交易所此刻的状态。
+ * 事件形状按当前日志的 first-class payload 造，避免依赖交易所此刻的状态。
  */
 import { expect, test, type Page } from '@playwright/test';
 import { openTrading, unique } from './helpers.ts';
@@ -60,26 +60,26 @@ function syntheticView(executorSessionId: string): SessionViewLike {
 function trajectoryActivity(executorId: string, accountId: string) {
   const at = (offset: number) => BASE + offset;
   return [
-    { seq: 1, time: at(0), type: 'session/created', data: {} },
-    { seq: 2, time: at(120), type: 'session/running', data: {} },
-    { seq: 3, time: at(240), type: 'clock/tick', data: { at: at(240), scheduledAt: at(220), cause: 'schedule', coalescedCount: 0, barCount: 12 } },
-    { seq: 4, time: at(300), type: 'turn/start', data: { turn: 1, trigger: { kind: 'clock', tickSeq: 3 } } },
-    { seq: 5, time: at(360), type: 'step/start', data: { turn: 1, step: 1 } },
+    { seq: 1, time: at(0), type: 'session/created', data: { by: 'human' } },
+    { seq: 2, time: at(120), type: 'session/started', data: { by: 'human' } },
+    { seq: 3, time: at(180), type: 'link/agent-opened', data: { agentSessionId: 'agent-e2e', by: 'human' } },
+    { seq: 4, time: at(200), type: 'link/agent-closed', data: { agentSessionId: 'agent-e2e', reason: 'completed' } },
+    { seq: 5, time: at(240), type: 'scheduler/tick', data: { at: at(240), scheduledAt: at(220), cause: 'schedule', evaluated: 12, fired: 0 } },
+    { seq: 6, time: at(300), type: 'cycle/start', data: { cycleId: 'cy_1', stimulus: { cause: 'schedule' } } },
     {
-      seq: 6, time: at(420), type: 'action/call',
+      seq: 7, time: at(420), type: 'action/call',
       data: {
-        actionId: 'e2e-traj-act', name: 'order.place', actor: 'agent', admission: 'next-step',
+        actionId: 'e2e-traj-act', name: 'order.place', actor: 'agent', agentSessionId: 'agent-e2e', admission: 'next-step',
         target: { kind: 'executor', executorId, accountId },
         args: { instrument: 'BTC/USDT', side: 'buy', type: 'limit', qty: '0.05', price: '68420' },
         rationale: '突破后补仓',
       },
     },
-    { seq: 7, time: at(480), type: 'risk/assess', data: { actionId: 'e2e-traj-act', verdict: 'ask', policy: 'human-approval', reason: '超过单笔上限' } },
-    { seq: 8, time: at(540), type: 'order/ack', data: { executorId, accountId, mode: 'paper', clientOrderId: 'e2e-traj-c1', status: 'ack', qty: 0.05, price: 68420 } },
-    { seq: 9, time: at(600), type: 'fill/fill', data: { fillId: 'e2e-traj-f1', orderId: 'e2e-traj-c1', executorId, accountId, mode: 'paper', qty: 0.05, price: 68420, fee: 0.1, source: 'session' } },
-    { seq: 10, time: at(660), type: 'step/end', data: { turn: 1, step: 1, status: 'ok' } },
-    { seq: 11, time: at(720), type: 'turn/end', data: { turn: 1, reason: 'completed' } },
-    { seq: 12, time: at(780), type: 'error/error', data: { code: 'venue_timeout', retryable: true, unknown: false } },
+    { seq: 8, time: at(480), type: 'risk/assess', data: { actionId: 'e2e-traj-act', verdict: 'ask', scope: 'single-order', policyVersion: 1, reason: '超过单笔上限' } },
+    { seq: 9, time: at(540), type: 'order/ack', data: { executorId, accountId, mode: 'paper', clientOrderId: 'e2e-traj-c1', status: 'ack', instrument: 'BTC/USDT', qty: 0.05, price: 68420 } },
+    { seq: 10, time: at(600), type: 'fill/fill', data: { fillId: 'e2e-traj-f1', orderId: 'e2e-traj-c1', executorId, accountId, mode: 'paper', instrument: 'BTC/USDT', qty: 0.05, price: 68420, fee: 0.1, source: 'session' } },
+    { seq: 11, time: at(720), type: 'cycle/end', data: { cycleId: 'cy_1', reason: 'completed' } },
+    { seq: 12, time: at(780), type: 'error/raised', data: { code: 'venue_timeout', scope: 'venue', retryable: true } },
   ];
 }
 
@@ -145,7 +145,7 @@ test.describe('US-EXEC-TRAJECTORY 轨迹 tab 的诊断内容', () => {
 
     const shell = page.locator('[data-session-shell]');
     await expect(shell).toBeVisible({ timeout: 25_000 });
-    await expect(shell.locator('[data-session-status="running"]')).toBeVisible({ timeout: 20_000 });
+    await expect(shell.locator('[data-chat]')).toBeVisible({ timeout: 20_000 });
 
     // tablist 与右侧暂停/停止共用 26px 行高；tab 间距收到 20px。
     const tablist = shell.locator('[role="tablist"]').first();

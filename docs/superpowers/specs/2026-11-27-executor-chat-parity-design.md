@@ -173,9 +173,9 @@ e2e（`e2e/trading/`）：收起轮次后 DOM 里仍有该轮行、`hidden` 属�
 
 ## 6.1 实现进度（2026-11-27）
 
-T1–T7 已落地：session-ui `vitest run` 49 文件 / 206 用例、两个 tsconfig 的 `tsc --noEmit`、核心 `build`（类名覆盖检查）与 `verify` 全绿；核心的 `tests/shared/chat-prefs.spec.ts`、`tests/client/chat-prefs.spec.ts`、两条 i18n 门禁全绿。
+T1–T7 已落地：session-ui `vitest run` 50 文件 / 218 用例、两个 tsconfig 的 `tsc --noEmit`、核心 `build`（类名覆盖检查）与 `verify` 全绿；核心的 `tests/shared/chat-prefs.spec.ts`、`tests/client/chat-prefs.spec.ts`、两条 i18n 门禁全绿。
 
-⚠️ 真页面 e2e **没有跑通**：`DSH_E2E_PATH=e2e/trading/36-chat-history.spec.ts` 在 seeding 阶段就失败（`no session.v1.jsonl for es_…`，页面还没打开），与本 spec 的改动无因果关系。首次接手时需要先修 seeding（或换一个已存在 log 的会话），再按 §6 的 e2e 清单补断言与截图。
+真页面 e2e 已恢复：夹具迁到 `session.jsonl` + v2 信封（`{v:2,seq,at,type,data}`），`33/36/37/39` 四条故事按新事件类型重写并通过。历史/折叠故事用 `seedJsonlSession({ synthetic: true })` 直接写一份 `created` 日志——活跃会话的 writer 握着自己的 seq，外部 append 会和它的 tick/stop 撞号。§6 的 e2e 清单（收起后仍在 DOM、beforematch 揭示、复制、running 行）以 36/37 的截图为准。
 
 ## 7. 实施顺序
 
