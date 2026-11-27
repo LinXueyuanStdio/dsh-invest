@@ -66,12 +66,18 @@ describe('CardFrame', () => {
     createElement('button', { 'data-card-interactive': 'true', type: 'button' }, 'inner'),
     // 没写 data-card-interactive 的原生控件也不该打开整卡。
     createElement('button', { type: 'button' }, 'plain'),
+    // 原生链接同理(卡片正文里的标题链接直接跳原文,不能顺带压开详情)。
+    createElement('a', { href: '#card-anchor' }, 'link'),
     // role=button 的非原生控件同理。
     createElement('div', { role: 'button', tabIndex: 0 }, 'role-button')));
 
     const inner = mounted.queryAll('button[data-card-interactive]')
       .find((one) => one.textContent === 'inner');
     await click(inner);
+    expect(onOpen).not.toHaveBeenCalled();
+
+    const link = mounted.queryAll('a').find((one) => one.textContent === 'link');
+    await click(link);
     expect(onOpen).not.toHaveBeenCalled();
 
     const plain = mounted.queryAll('button').find((one) => one.textContent === 'plain');

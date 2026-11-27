@@ -66,7 +66,12 @@ function summaryOf(title: string, summary: string): string {
   return normalize(trimmed) === normalize(title) ? '' : trimmed;
 }
 
-/** 一条要闻;导语显示摘要,其余只留标题。 */
+/**
+ * 一条要闻;导语显示摘要,其余只留标题。
+ *
+ * 标题有原文地址时就是链接:卡片上直接点标题跳原文,不必先进详情。链接天然命中
+ * 卡片外框的 `INTERACTIVE_SELECTOR`,所以整卡点击不会同时打开详情栈。
+ */
 function NewsRow(props: {
   readonly item: NewsItem;
   readonly index: number;
@@ -77,7 +82,15 @@ function NewsRow(props: {
     <li className="dsh-invest-eastmoney-today-row" data-today-index={props.index} data-lead={props.lead ? 'true' : 'false'}>
       <time className="dsh-invest-eastmoney-today-time" dateTime={props.item.time}>{clockOf(props.item.time)}</time>
       <div className="dsh-invest-eastmoney-today-main">
-        <h3 className="dsh-invest-eastmoney-today-title">{props.item.title}</h3>
+        <h3 className="dsh-invest-eastmoney-today-title">
+          {props.item.url === undefined
+            ? props.item.title
+            : (
+              <a href={props.item.url} target="_blank" rel="noreferrer noopener">
+                {props.item.title}
+              </a>
+            )}
+        </h3>
         {props.lead && props.item.summary !== '' ? (
           <p className="dsh-invest-eastmoney-today-summary">{props.item.summary}</p>
         ) : null}
