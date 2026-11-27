@@ -15,6 +15,8 @@
 - **状态只有七种**：`待排期` / `待开工` / `进行中` / `已落` / `阻塞` / `待定` / `不做`。
   `待排期` = 源与面都定了但还没进批次；`待开工` = 已在本批、等人领。
   改状态必须带日期与一句证据（例：`已落（2026-12-02，check:all + e2e provider-cboe）`）。
+- **包名按供应方**：`dsh-invest-provider-<供应方>`（`cftc` / `cboe` / `federal-reserve` / `ecb` / `bis` / `sec` / `worldbank`），
+  不用 `macro` / `cn-macro` 这类主题名；主题只出现在插件页的**分组**里。
 - **不做的事**：§7 与 [22 §6 负清单](../architecture/22-data-coverage-roadmap.md#6--负清单先别加附理由) 里列过的，
   不要因为「顺手」重新提出来；要翻案先改那两处的理由。
 - 本文件只排**新建包**。往现有包上扩 dataset / venue 的活记在 §6，不占卡片。
@@ -47,7 +49,8 @@
 1. **免 key 优先**：keyed 源是冗余与质量升级，不是前置条件（22 §4 D1）。
 2. **落已有面优先**：`dataset` > `detail` > `history`。不为一个数据点扩身份模型（`SeriesKind` 只有 `trade`）。
 3. **空白层优先**，且先补「整层没有」的（11 宏观利率），再补「只有一角」的（13 期货、7 美股公告）。
-4. **一包一源**；同形状的多个免 key 官方统计源可以合一个包，但必须在卡里写清理由（§4.3 是唯一一处）。
+4. **一包一供应方，不按主题聚合**：Fed / ECB / BIS 是三张卡，不是一张 `macro`；
+   哪怕形状相同、都免 key、都没有市场轴。同一个供应方的多个 API 才算一包（H.15 与 NY Fed 的 SOFR/EFFR 同属联邦储备系统）。
 5. **AGPL 红线**：Fincept 是 AGPL-3.0，我们的包是 MIT —— 端点是线索，代码重写（见盘点文档 §1.3）。
 6. **先易后难**：第一批的前两张卡刻意选小包，用来各验证一种「新包形态」（dataset-only / history-only）。
 
@@ -59,14 +62,17 @@
 |---|---|---|---|---|---|---|---|
 | **P0** | `provider-cftc` | dataset ×1 | 期货持仓（COT） | CFTC Socrata | 免 | 13 | 待开工（2026-11-28） |
 | **P0** | `provider-cboe` | history venue ×1 + dataset | 波动率指数日线 | CBOE CDN CSV | 免 | 1 | 待开工（2026-11-28） |
-| **P0** | `provider-macro` | dataset ×4 | 利率 / 政策利率 | Fed · NY Fed · ECB · BIS | 免 | 11 | 待开工（2026-11-28）· 有决策点 |
+| **P0** | `provider-federal-reserve` | dataset ×2 | 国债曲线 + SOFR/EFFR | Federal Reserve · NY Fed | 免 | 11 | 待开工（2026-11-28） |
+| **P0** | `provider-ecb` | dataset ×3 | 欧元区利率 / HICP | ECB SDMX | 免 | 11 | 待开工（2026-11-28） |
+| **P0** | `provider-bis` | dataset ×4 | 政策利率 / 信贷 / 房价 / REER | BIS SDMX | 免 | 11 | 待开工（2026-11-28） |
 | **P0** | `provider-worldbank` | dataset ×1 | 商品月度价（1960 起） | World Bank Pink Sheet | 免 | 13 | 待开工（2026-11-28） |
 | **P0** | `provider-sec` | detail venue + dataset | 美股公告 + XBRL | SEC EDGAR | 免 | 7 / 6 | 待开工（2026-11-28） |
 | P1 | `provider-kalshi` | venue（行情 + 执行） | 预测市场第二家 | Kalshi | 账户 | 21 | 待定（缺行情端点） |
 | P1 | `provider-defillama` | dataset ×2–3 | DeFi TVL / 稳定币 | DeFiLlama | 免 | — | 待排期（2026-11-28） |
 | P1 | `provider-dexscreener` | dataset ×1 | DEX 交易对 | DexScreener | 免 | — | 待排期（2026-11-28） |
-| P1 | `provider-crypto-alt` | dataset ×2 | 恐慌贪婪 / BTC 链上 | alternative.me · Blockchain.com | 免 | — | 待排期（2026-11-28） |
-| P1 | `provider-forex-calendar` | dataset ×1 | 全球财经日历 | Forex Factory | 免 | 12/14 | 待排期（2026-11-28） |
+| P1 | `provider-alternative-me` | dataset ×1 | 加密恐慌贪婪 | Alternative.me | 免 | — | 待排期（2026-11-28） |
+| P1 | `provider-blockchain-com` | dataset ×1 | BTC 链上统计 | Blockchain.com | 免 | — | 待排期（2026-11-28） |
+| P1 | `provider-forex-factory` | dataset ×1 | 全球财经日历 | Forex Factory | 免 | 12/14 | 待排期（2026-11-28） |
 | P1 | `provider-openfigi` | dataset ×1 | 标识映射（FIGI） | OpenFIGI | 免 | — | 待排期（2026-11-28） |
 | P1 | `provider-nasdaq` | dataset | IPO / 财报日历 / 选股 | api.nasdaq.com | 免 | 12/14 | 阻塞（本机 HTTP/2 失败） |
 | P1 | `provider-finnhub` | dataset | 美股一致预期 / 新闻 | Finnhub | key | 2 | 待定（要 key） |
@@ -115,27 +121,54 @@
 
 **为什么排第二**：验证另一种形态 ——「history-only venue + 重定向」，比 catalog/history 全切面的包轻得多。
 
-### 4.3 `provider-macro`
+### 4.3 `provider-federal-reserve`
 
-**一句话**：把利率那格从「一张日历」补到可用：美国国债曲线 + SOFR/EFFR + 欧元区利率 + 央行政策利率。
+**一句话**：美国国债曲线（H.15）+ SOFR/EFFR，两个 dataset 一个包。
 
 | 项 | 值 |
 |---|---|
-| 面 | `dataset` ×4：`macro:h15` / `macro:sofr` / `macro:ecb` / `macro:bis` |
-| 上游 | Fed `datadownload/Output.aspx?rel=H15…`；`markets.newyorkfed.org/api/rates/{secured,unsecured}/…`；`data-api.ecb.europa.eu/service/data`；`stats.bis.org/api/v1` |
-| 形状 | `(series, from, to, limit) -> [{ date, value }]`；H.15 用 `maturity` 选期限 |
-| 坑 | ① H.15 是「5 行元数据 + 宽表」，要跳头，`ND` ≠ 0；② H.15 整表 1 MB > dataset 载荷上限 512 KiB → 默认只回最近 N 期；③ ECB 的 series key 很长 → 做成白名单 + help；④ BIS 30 个命令只接 4 个（政策利率/信贷/房价/REER）；⑤ 四个源都没有市场轴 → 不要硬造 macro venue（`MARKET_FAMILIES` 里没有 macro） |
-| 验收 | `macro:h15` 10Y 序列 > 1000 点且最近一期与财政部当日一致（< 0.01）；`macro:sofr` 最近 30 个交易日 |
-| 依赖 / 体量 | 零依赖；1200–1600 行（参照 `sina` 2.3k / `ths` 635） |
-| 开工前置 | 见下方决策点 |
+| 面 | `dataset` ×2：`fed:h15`、`fed:sofr` |
+| 上游 | `federalreserve.gov/datadownload/Output.aspx?rel=H15…`（11 个期限的宽表）；`markets.newyorkfed.org/api/rates/{secured,unsecured}/…` |
+| 参数 | `fed:h15`：`maturity`（`1m`…`30y`）、`from` / `to`、`limit`；`fed:sofr`：`rate`（`sofr` / `effr`）、`limit` |
+| 形状 | `[{ date, value }]`；H.15 只回选中的那一列 |
+| 坑 | ① 跳 5 行元数据（`federal_reserve_data.py:328` 的 `header=5`），空值是 `ND` / 空串；② 整表 1 MB > dataset 载荷上限 512 KiB → 默认只回最近 N 期；③ 两个 dataset 的读路径各自独立失败（一个 502 不连坐另一个） |
+| 验收 | 10Y > 1000 点且最近一期与财政部当日一致（< 0.01）；`fed:sofr` 最近 30 个交易日 |
+| 依赖 / 体量 | 零依赖；400–600 行 |
+| 开工前置 | 无（实测 200） |
 
-**决策点（开工前拍一次）**：四个源合一个包，还是拆 `fed` / `ecb` / `bis` 三包？
-建议**合**：同形状（官方统计 API、无 key、无市场轴、dataset-only），拆包会得到四份重复的 series 解析、参数校验、locale 与 README；每个 dataset 读路径独立，坏一个不影响其余三个。
-反方理由：坏一个上游时发布节奏被绑在一起。**这条需要评审拍板，拍完把结论写回本卡。**
+### 4.4 `provider-ecb`
 
-**额外的核心侧改动**：插件页的 7 个分组里没有「宏观」，要么新增一个 `macro` 组（`provider-catalog.ts` 的 `ProviderGroupId` + `PROVIDER_GROUPS` + 中英两份 `pluginGroup.*` 字典），要么先归到 `discovery`。建议新增 —— 后面商品/期货也会落在这个组。
+**一句话**：欧元区收益率曲线、关键利率与 HICP。
 
-### 4.4 `provider-worldbank`
+| 项 | 值 |
+|---|---|
+| 面 | `dataset` ×3：`ecb:yield-curve`、`ecb:policy-rate`、`ecb:hicp`（第 4 个 `ecb:fx` 可选） |
+| 上游 | `data-api.ecb.europa.eu/service/data`，`?format=csvdata` |
+| 参数 | `ecb:yield-curve`：`maturity`（`2Y` / `5Y` / `10Y`）；`ecb:policy-rate`：`rate`（`MRO` / `DFR` / `MLF`）；`ecb:hicp`：`country`、`freq` |
+| 形状 | `[{ date, value }]`；series key 写成白名单：`YC/B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y`、`FM/F.U2.EUR.4F.KR.DFR.LEV`、`ICP/{freq}.{country}.N.000000.4.ANR` |
+| 坑 | ① key 长且拼错就 404 → 白名单 + `help`；② 用 `csvdata` 不用 XML；③ 只用 `data-api`，别混旧的 sdw 接口 |
+| 验收 | 10Y 有最近值；存款便利利率与 ECB 官网一致 |
+| 依赖 / 体量 | 零依赖；300–500 行 |
+| 开工前置 | 无（实测 200） |
+
+### 4.5 `provider-bis`
+
+**一句话**：央行政策利率、非金融部门信贷、房价、实际有效汇率。
+
+| 项 | 值 |
+|---|---|
+| 面 | `dataset` ×4：`bis:policy-rate`、`bis:credit`、`bis:house-price`、`bis:reer` |
+| 上游 | `stats.bis.org/api/v1`，`?format=csv` |
+| 参数 | `area`（`US` / `CN` / `XM`…）、`frequency`（`M` / `Q` / `A`）、`from` / `to` |
+| 形状 | `[{ date, value }]`；四个 dataflow：`WS_CBPOL` / `WS_CRD` / `WS_HP` / `WS_REER` |
+| 坑 | ① 30 个命令只接 4 个，其余是 SDMX 元数据浏览；② area 代码不是纯 ISO（`XM` = 欧元区）；③ SDMX CSV 的列名是 `TIME_PERIOD` / `OBS_VALUE` |
+| 验收 | 政策利率返回 US 与 CN 最近一期，频率/面积字段对得上 |
+| 依赖 / 体量 | 零依赖；400–600 行 |
+| 开工前置 | 无（实测 200） |
+
+> **三个包共用的核心侧改动**：插件页 7 个分组里没有「宏观」，建议新增 `macro` 组（`ProviderGroupId` + `PROVIDER_GROUPS` + 中英 `pluginGroup.*`），把 `federal-reserve` / `ecb` / `bis` / `worldbank` 都放进去；不新增就先归 `discovery`。分组改一次，四个包共用。
+
+### 4.6 `provider-worldbank`
 
 **一句话**：World Bank Pink Sheet 的商品月度价，1960 年至今，补商品长期序列。
 
@@ -150,7 +183,7 @@
 | 依赖 / 体量 | `xlsx`（`cnindex` 已在用；`verify-pack` 的依赖断言要跟着改成允许 `xlsx`）；500–700 行 |
 | 开工前置 | 确认 `EgressPort` 的 `binary: true` 路径在 dataset 读上下文里可用（盘点里已核实端口签名） |
 
-### 4.5 `provider-sec`
+### 4.7 `provider-sec`
 
 **一句话**：SEC EDGAR 落成 detail-only venue（公告 + 公司概况段）+ 一个 XBRL 单指标 dataset，让美股详情页第一次有公告。
 
@@ -164,9 +197,7 @@
 | 依赖 / 体量 | 零依赖；900–1200 行（参照 `cninfo` 764） |
 | 开工前置 | 定「美股 venue 白名单」写在哪（包里常量，还是读核心的 venue 注册表）—— 前者简单，后者会引入一次跨包读取 |
 
-**为什么排最后**：它是这批里唯一同时碰 `detail` + `accepts` + 体积坑的包，复杂度最高；前三张卡跑通后再做，流程最省。
-
----
+**为什么排最后**：它是这批里唯一同时碰 `detail` + `accepts` + 体积坑的包，复杂度最高；前面五张卡跑通后再做，流程最省。
 
 ## 5 · P1 卡片（按需，不排进本批）
 
@@ -176,8 +207,9 @@
 |---|---|---|---|
 | `provider-defillama` | 无 | `chains` 返回 > 100 条链，TVL 数值 > 0 | 不要取 `protocols` 整表（9.7 MB）；用 `chains` / `protocol/{slug}` / `stablecoins` |
 | `provider-dexscreener` | 无 | `search?q=pepe` 返回 ≥ 5 对，含价格与流动性 | 端点非官方，先看稳定性 |
-| `provider-crypto-alt` | 无 | F&G 最新值 + BTC 哈希率 | 两张卡的量级，攒一起做 |
-| `provider-forex-calendar` | 无 | 本周事件 > 50 条，含 impact / forecast / previous | 上游回 429 → 必须缓存（15 分钟） |
+| `provider-alternative-me` | 无 | F&G 最新值 | 一张卡的量级；独立成包才好按供应方命名 |
+| `provider-blockchain-com` | 无 | BTC 哈希率 / 难度 | 同上 |
+| `provider-forex-factory` | 无 | 本周事件 > 50 条，含 impact / forecast / previous | 上游回 429 → 必须缓存（15 分钟） |
 | `provider-openfigi` | 无 | `AAPL` → FIGI，`AAPL US` 能映射 | 无 key 限 25 次/分 |
 | `provider-nasdaq` | 先解决传输（HTTP/2 失败） | IPO 日历有行 | 解决不了就标 `不做` |
 | `provider-finnhub` | `FINNHUB_API_KEY` + 配置卡片 | 一致预期取 AAPL 的 eps/revenue estimate | 补美股一致预期；A 股它给不了 |
@@ -257,7 +289,7 @@
 | 根 [`package.json`](../../package.json) | 包名加进 `build:all`（`:9`）**和** `check:all`（`:20`）两条显式链 | 两条都加；只加一条另一条不会跑 |
 | [`apps/dsh-invest-workbench`](../../apps/dsh-invest-workbench) | `dependencies` 加一行 **且** `cordis.patch.yml` 加一行 | 自检是双向的：有依赖没行、有行没依赖都会红；`id === name` |
 | [`provider-catalog.ts`](../../packages/dsh-invest/src/client/provider-catalog.ts) | `PROVIDER_CATALOG` 加一项（`package` / `title` / `group` / `chips` / `summary` / `coverage` / `docs`） | 没登记就没有插件页那一行（不是落到「其它」组） |
-| 同文件 | 需要新分组时加 `ProviderGroupId` + `PROVIDER_GROUPS` | 本批 `provider-macro` 需要一个 `macro` 组 |
+| 同文件 | 需要新分组时加 `ProviderGroupId` + `PROVIDER_GROUPS` | 本批的 `federal-reserve` / `ecb` / `bis` / `worldbank` 共用一个 `macro` 组 |
 | [`i18nZh.ts`](../../packages/dsh-invest/src/client/i18nZh.ts) / [`i18nEn.ts`](../../packages/dsh-invest/src/client/i18nEn.ts) | 新分组的 `pluginGroup.*`；新 chip 的 `chip.*` | 英文那份是 `satisfies Record<DictKey, string>`，少一条编译错 |
 | `manifest.plugin` | 填包名 | 不填时 `/provider-status` 跳过这个 venue，插件页显示「已关闭」 |
 | `.github/workflows/` | 通常不动 | `ci.yml` 不枚举 provider；只有**新增 e2e 套件**时才往 `e2e.yml` 的 `SUITES` 加 |
@@ -278,9 +310,9 @@
 
 | 坑 | 影响谁 | 规避 |
 |---|---|---|
-| 出站响应体无上限（22 §4 C 档 6） | `provider-sec`、`provider-macro` | 只用 `companyconcept` / 只回最近 N 期 |
+| 出站响应体无上限（22 §4 C 档 6） | `provider-sec`、`provider-federal-reserve` | 只用 `companyconcept` / 只回最近 N 期 |
 | dataset 载荷上限 512 KiB | 全部 dataset 包 | 分页 / 参数收窄，不要整表回 |
-| 上游 429 | `provider-forex-calendar`、`provider-cftc` | 包内串行 + 缓存 + 长退避 |
+| 上游 429 | `provider-forex-factory`、`provider-cftc` | 包内串行 + 缓存 + 长退避 |
 | 重定向换主机 | `provider-cboe` | 冒烟按 307 也算通；跟随默认重定向 |
 | 新的运行期依赖 | `provider-worldbank` | 改 `verify-pack` 的断言（允许 `xlsx`），**不要删脚本** |
 | 锁文件 `minimumReleaseAge` | 有依赖变更的包 | 本机绿不算数，见 `pnpm-workspace.yaml` 顶部注释 |
@@ -292,3 +324,4 @@
 | 日期 | 变更 |
 |---|---|
 | 2026-11-28 | 初版：从 Fincept 盘点（204 connector / 145 免 key）与 22 号路线图收出 P0 五卡 + P1 十项 + A 股待定源清单。 |
+| 2026-11-28 | 第二版：按「一包一供应方」拆包 —— `provider-macro` 拆成 `federal-reserve` / `ecb` / `bis`，`provider-crypto-alt` 拆成 `alternative-me` / `blockchain-com`，`forex-calendar` 改名 `forex-factory`；P0 变七卡。 |

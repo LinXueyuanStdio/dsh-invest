@@ -11,15 +11,17 @@
 ## 0 · 一句话
 
 Fincept 的 README 写「800+ primary data sources」（`README.md:19`），代码里**目录化的是 204 个** connector（`fincept-qt/resources/data_connectors.json` 的 `connectors` 数组），脚本目录 253 个 `.py`。
-其中与本仓库有关的 **130 个**（Markets 34 / Crypto 12 / Macro 45 / China 5 / Energy 28 / News 6），但真正能补我们空白的只有 **20 个左右的源**（§4 与 §5），其中 **5 个包、8 个源**值得先做，且全部免 key：
+其中与本仓库有关的 **130 个**（Markets 34 / Crypto 12 / Macro 45 / China 5 / Energy 28 / News 6），但真正能补我们空白的只有 **20 个左右的源**（§4 与 §5），其中 **7 个包**值得先做（一包一供应方），且全部免 key：
 
 | 批次 | 包 | 一句话 | 填 22 号路线图的哪层 |
 |---|---|---|---|
-| A1 | `provider-macro` | Fed H.15 + NY Fed SOFR/EFFR + ECB SDMX + BIS 政策利率 | **11 宏观利率（现只有一张日历）** |
-| A2 | `provider-cftc` | CFTC 持仓报告（COT）7 张报表 | **13 期货（缺持仓排名）** |
-| A3 | `provider-sec` | SEC EDGAR 公告 + XBRL 单指标 | 7 公告（美股侧为 0）、6 基础 |
-| A4 | `provider-worldbank` | World Bank Pink Sheet 商品月度价（1960 起） | 13 期货/商品长期 |
-| A5 | `provider-cboe` | CBOE 指数日线 CSV（VIX/VVIX/SKEW…） | 1 行情（波动率） |
+| A1 | `provider-federal-reserve` | Fed H.15 国债曲线 + NY Fed SOFR/EFFR | **11 宏观利率（现只有一张日历）** |
+| A2 | `provider-ecb` | ECB SDMX：收益率曲线 / 关键利率 / HICP | **11 宏观利率** |
+| A3 | `provider-bis` | BIS：政策利率 / 信贷 / 房价 / REER | **11 宏观利率** |
+| A4 | `provider-cftc` | CFTC 持仓报告（COT）7 张报表 | **13 期货（缺持仓排名）** |
+| A5 | `provider-sec` | SEC EDGAR 公告 + XBRL 单指标 | 7 公告（美股侧为 0）、6 基础 |
+| A6 | `provider-worldbank` | World Bank Pink Sheet 商品月度价（1960 起） | 13 期货/商品长期 |
+| A7 | `provider-cboe` | CBOE 指数日线 CSV（VIX/VVIX/SKEW…） | 1 行情（波动率） |
 
 **它帮不上的地方同样明确**：A 股宏观（社融/PMI/中债/LPR）、研报 PDF 与一致预期、可转债条款、解禁/增减持/回购/调研、财联社与新闻联播 —— Fincept 这些要么没有，要么只是 AkShare 的 Python 封装（见 §6.2）。**中国市场不要指望它。**
 
@@ -100,9 +102,9 @@ Fincept 的 README 写「800+ primary data sources」（`README.md:19`），代�
 
 ---
 
-## 4 · 批次 A：建议接入（5 个包，全部免 key）
+## 4 · 批次 A：建议接入（7 个包，全部免 key）
 
-### 4.1 `provider-macro` —— 一次把 11 层填上
+### 4.1 利率三件套 —— Fed / ECB / BIS
 
 **上游与证据**
 
@@ -114,7 +116,8 @@ Fincept 的 README 写「800+ primary data sources」（`README.md:19`），代�
 | ECB SDMX | `data-api.ecb.europa.eu/service/data` | `scripts/ecb_sdmx_data.py:12` |
 | BIS SDMX | `stats.bis.org/api/v1` | `scripts/bis_data.py:48` |
 
-**面**：`dataset` ×4，id 建议 `macro:h15` / `macro:sofr` / `macro:ecb` / `macro:bis`。
+**面**：三个包各自只出 `dataset` —— `provider-federal-reserve`：`fed:h15` / `fed:sofr`；
+`provider-ecb`：`ecb:yield-curve` / `ecb:policy-rate` / `ecb:hicp`；`provider-bis`：`bis:policy-rate` / `bis:credit` / `bis:house-price` / `bis:reer`。
 **形状**：`(series, range) -> [{date, value}]`；H.15 一次给 11 个期限，用参数选期限而不是回整表。
 **坑**
 
@@ -124,9 +127,11 @@ Fincept 的 README 写「800+ primary data sources」（`README.md:19`），代�
 - BIS 有 30 个命令，只接 4 个：政策利率 / 信贷 / 房价 / 实际有效汇率。其余是 SDMX 元数据浏览，接进来只是把它的目录页搬过来。
 - 四个源**都没有市场轴** → 只能 `dataset`。不要为了上图硬造 `assetClass: 'macro'` 的 venue：`MARKET_FAMILIES` 里没有 macro，`assetClass` 只是展示轴（[`manifest.ts:440`](../../../packages/dsh-invest/src/shared/invest/manifest.ts#L440)）。
 
-**为什么合一个包**：四个源同形状（官方统计 API、无 key、无市场轴、dataset-only），拆成四包会得到四份重复的 series 解析、参数校验、locale 与 README。代价是"坏一个不连坐"变成"坏一个仍能读其余三个 dataset"——只要每个 dataset 读路径独立（像 `eastmoney` 的 23 个 dataset 那样），这个代价可以接受。**这条是我的判断，评审可推翻**；如果坚持一源一包，就拆成 `fed` / `ecb` / `bis`。
+**2026-11-28 裁定（用户）：不合包。** 拆成三个包 —— `provider-federal-reserve`（H.15 + SOFR/EFFR）、`provider-ecb`、`provider-bis`。
+依据是仓库的建包纪律：按供应方建包（`dsh-invest-provider-<供应方>`），不按主题聚合。
+逐包卡片（面 / 参数 / 验收 / 体量）见 [ROADMAP](../../provider/ROADMAP.md) §4.3–§4.5。
 
-**验收**：`macro:h15` 的 10Y 序列长度 > 1000 且最近一期与财政部当日 10Y 差 < 0.01；`macro:sofr` 有最近 30 个交易日。
+**验收**：`fed:h15` 的 10Y 序列长度 > 1000 且最近一期与财政部当日 10Y 差 < 0.01；`fed:sofr` 有最近 30 个交易日；`ecb:policy-rate` 与 ECB 官网一致；`bis:policy-rate` 有 US 与 CN 最近一期。
 
 ### 4.2 `provider-cftc` —— 期货持仓
 
@@ -206,8 +211,9 @@ Fincept 的 README 写「800+ primary data sources」（`README.md:19`），代�
 |---|---|---|---|
 | `provider-defillama` | `api.llama.fi`（`defillama_data.py:13-16`） | `dataset` ×2–3（chains / protocol / stablecoins） | 价值明确但**不是 K 线**；`protocols` 整表 9.7 MB 不能做载荷，只能单协议或链维度 |
 | `provider-dexscreener` | `api.dexscreener.com`（`dexscreener_data.py:12`） | `dataset` ×1 | DEX 交易对与 binance/ccxt 重叠一部分；无 key 但端点非官方 |
-| `provider-crypto-alt` | alternative.me（`alternative_me_data.py:14`）+ blockchain.com | `dataset` ×2 | 恐慌贪婪 / BTC 链上，都是"加一张卡"的量级，攒着一起做 |
-| `provider-forex-calendar` | Forex Factory 周历（`economic_calendar.py:31`） | `dataset` ×1 | 与 `eastmoney:calendar`（华尔街见闻）**同一格**，只多全球覆盖；且它回 429，要自己缓存（`:34-39`） |
+| `provider-alternative-me` | alternative.me（`alternative_me_data.py:14`） | `dataset` ×1 | 恐慌贪婪；一张卡的量级，单独成包 |
+| `provider-blockchain-com` | blockchain.com（`blockchain_com_data.py`） | `dataset` ×1 | BTC 链上；同上 |
+| `provider-forex-factory` | Forex Factory 周历（`economic_calendar.py:31`） | `dataset` ×1 | 与 `eastmoney:calendar`（华尔街见闻）**同一格**，只多全球覆盖；且它回 429，要自己缓存（`:34-39`） |
 | `provider-openfigi` | `api.openfigi.com/v3`（`openfigi_data.py:13`） | `dataset` ×1 | 是"标识映射"而不是行情；对自选/目录有用，但没有用户直接看得见的页面 |
 | `provider-nasdaq` | `api.nasdaq.com`（`nasdaq_data.py:32`；带 Origin/Referer，`:95-96`） | `dataset`（IPO/财报日历/选股） | 本机 HTTP/2 直接失败；非官方端点，稳定性未知 |
 | `provider-kalshi` | `api.elections.kalshi.com`（`prediction_kalshi.py:72-74`） | `venue`（catalog/history/quote + execution） | 22 号路线图的 P2；Fincept 只给了**交易侧**：RSA-PSS(SHA256) 签 `ts+METHOD+path`、头 `KALSHI-ACCESS-*`（`prediction_kalshi.py:97-110`），**没有行情端点**，要从 Kalshi 官方文档补 |
@@ -246,11 +252,13 @@ Fincept 的 README 写「800+ primary data sources」（`README.md:19`），代�
 
 | 顺序 | 包 | 面 | 体量（参照现有包 `src/` 行数） | 依赖 |
 |---|---|---|---|---|
-| 1 | `provider-macro` | 4 dataset | 1 200–1 600（`sina` 2.3k / `ths` 635） | 零 |
-| 2 | `provider-sec` | detail + 1 dataset | 900–1 200（`cninfo` 764） | 零 |
-| 3 | `provider-cftc` | 1 dataset | 500–700 | 零 |
-| 4 | `provider-worldbank` | 1 dataset | 500–700 | `xlsx`（`cnindex` 已在用） |
-| 5 | `provider-cboe` | history venue + 1 dataset | 400–500（`yahoo` 489） | 零 |
+| 1 | `provider-cftc` | 1 dataset | 500–700（`ths` 635） | 零 |
+| 2 | `provider-cboe` | history venue + 1 dataset | 400–500（`yahoo` 489） | 零 |
+| 3 | `provider-federal-reserve` | 2 dataset | 400–600 | 零 |
+| 4 | `provider-ecb` | 3 dataset | 300–500 | 零 |
+| 5 | `provider-bis` | 4 dataset | 400–600 | 零 |
+| 6 | `provider-worldbank` | 1 dataset | 500–700 | `xlsx`（`cnindex` 已在用） |
+| 7 | `provider-sec` | detail + 1 dataset | 900–1 200（`cninfo` 764） | 零 |
 
 **每个包的固定工序**（22 号 §4 B 档同款）：`locale/` + README + CHANGELOG + `tests/conformance.spec.ts` + `check:all` + 一条 e2e（SEC 走详情页、CBOE 走图表；纯 dataset 的用 `/dsh-invest/datasets` 读路由加一条真实宿主用例，别只看 200）。
 **验收口径**：不看 200，看数据到了 —— `bars.length > 1`、`dataset` 行数 > 0 且**值可核对**（如 VIX 2020-03-16 = 82.69、H.15 10Y 与财政部当日一致）。
@@ -271,5 +279,5 @@ Fincept 的 README 写「800+ primary data sources」（`README.md:19`），代�
 
 ## 9 · 一句话给决策者
 
-**要补 22 号路线图最容易的那几格（宏观利率、期货持仓、美股公告、商品长期、波动率），Fincept 恰好都有免 key 的官方端点，5 个包能在一个批次里做完。**
+**要补 22 号路线图最容易的那几格（宏观利率、期货持仓、美股公告、商品长期、波动率），Fincept 恰好都有免 key 的官方端点，7 个包能在一个批次里做完（一包一供应方，不按主题合包）。**
 **要补 A 股那几格（研报/一致预期、可转债条款、解禁增减持、财联社），它给不了 —— 那些还得靠 `a-stock-data` 的端点与现有包扩口。**
