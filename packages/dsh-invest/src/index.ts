@@ -4599,7 +4599,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const watchlist = createWatchlistService({
     storeFor: watchlistStoreFor,
     warn: (message) => log.warn(`${message}`),
-    quoteReader: (scope, ids) => quoteService.read(ids, scope.kind === 'workspace' ? { workspace: scope.workspace } : {}),
+    quoteReader: (scope, rows, fields) => quoteService.readRows(rows, {
+      ...(scope.kind === 'workspace' ? { workspace: scope.workspace } : {}),
+      ...(fields === undefined ? {} : { fields }),
+    }),
   });
   provideWatchlist(ctx, watchlist, log);
   /**
