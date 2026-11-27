@@ -1,5 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act } from 'react';
+import { describe, expect, it, vi } from 'vitest';
 import { OrderBook, type OrderBookFormat } from '../src/order-book.tsx';
 import { flush, mount } from './helpers/render.tsx';
 
@@ -22,8 +21,6 @@ const TEST_IDS = {
 
 const ASKS = [{ price: 10.01, size: 300 }, { price: 10.02, size: 200 }];
 const BIDS = [{ price: 9.99, size: 800 }, { price: 9.98, size: 200 }];
-
-afterEach(() => { vi.useRealTimers(); });
 
 describe('OrderBook', () => {
   it('draws header, asks far-to-best, bids best-to-far and cumulative totals', async () => {
@@ -80,8 +77,7 @@ describe('OrderBook', () => {
     view.unmount();
   });
 
-  it('flashes only the changed row and reuses the others', async () => {
-    vi.useFakeTimers();
+  it('updates only the changed row and reuses the others', async () => {
     const price = vi.fn(format.price);
     const ordered: OrderBookFormat = { ...format, price };
     const view = mount(
@@ -116,9 +112,8 @@ describe('OrderBook', () => {
     // 只有变了的 bid-1 重渲染：它的三列各调一次格式化。
     expect(price.mock.calls.length).toBeLessThan(6);
     expect(view.query('[data-testid="bid-2"]')).toBe(unchanged);
-    expect(view.query('[data-testid="bid-1"]')?.getAttribute('data-flash')).toBe('1');
-
-    act(() => { vi.advanceTimersByTime(400); });
+    // 数字不闪：只更新文本，不加任何闪烁标记。
+    expect(view.query('[data-testid="bid-1"]')?.textContent).toContain('900');
     expect(view.query('[data-testid="bid-1"]')?.getAttribute('data-flash')).toBeNull();
     view.unmount();
   });
