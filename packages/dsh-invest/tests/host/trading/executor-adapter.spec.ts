@@ -339,7 +339,7 @@ test('records action/result through compose on the real v2 service', async () =>
   const root = await mkdtemp(join(tmpdir(), 'executor-adapter-v2-'));
   roots.push(root);
   try {
-    const persistence = createJsonlExecutorSessionPersistence({ root, project: null });
+    const persistence = createJsonlExecutorSessionPersistence({ root });
     const service = createExecutorSessionService({ persistence, now: () => NOW });
     const handle = await service.create(parseExecutorSessionHeader({
       v: 2, kind: 'header', sessionId: 'es_1', seq: 0, createdAt: 0, by: 'human',

@@ -13,12 +13,12 @@ import {
   type ExecutorSessionWriter,
 } from 'dsh-invest-executor-session-persistence';
 import { acquireSessionLock, type SessionLock } from './lock.ts';
-import { projectDirectory, sessionDirectory, sessionFile, SessionPathError } from './paths.ts';
+import { adoptFlatLayout } from './layout.ts';
+import { sessionDirectory, sessionFile, SessionPathError } from './paths.ts';
 import type { ExecutorSessionWarning, WarningSink } from './types.ts';
 
 export interface JsonlExecutorSessionPersistenceOptions {
   root: string;
-  project: string | null;
   onWarning?: WarningSink;
 }
 
@@ -103,7 +103,7 @@ async function readSession(
   return { header, events, validBytes, torn: !endsWithNewline };
 }
 
-/** 只读扫描 project 目录；未实体化的目录跳过，坏会话只报诊断。 */
+/** 只读扫描 root；未实体化的目录跳过，坏会话只报诊断。 */
 async function listSummaries(
   directory: string,
   options: { onWarning?: WarningSink } = {},
@@ -143,13 +143,24 @@ async function listSummaries(
 export function createJsonlExecutorSessionPersistence(
   options: JsonlExecutorSessionPersistenceOptions,
 ): ExecutorSessionPersistence {
-  const { root, project } = options;
+  const { root } = options;
+  /** 旧布局只搬一次；四个读方法都要等它，否则 open/read 会找不到已存在但还没搬的会话。 */
+  let layout: Promise<void> | undefined;
+  async function readyLayout(): Promise<void> {
+    layout ??= adoptFlatLayout(root, options.onWarning);
+    try {
+      await layout;
+    } catch (error) {
+      throw asIo(error);
+    }
+  }
 
   function directoryOf(sessionId: string): string {
-    return sessionDirectory(root, project, sessionId);
+    return sessionDirectory(root, sessionId);
   }
 
   async function loadSession(sessionId: string): Promise<LoadedSession> {
+    await readyLayout();
     const directory = directoryOf(sessionId);
     return readSession(sessionFile(directory), options);
   }
@@ -257,6 +268,7 @@ export function createJsonlExecutorSessionPersistence(
       const parsed = parseExecutorSessionHeader(header);
       let directory: string;
       try {
+        await readyLayout();
         directory = directoryOf(parsed.sessionId);
       } catch (error) {
         throw asIo(error);
@@ -276,6 +288,7 @@ export function createJsonlExecutorSessionPersistence(
       let file: string;
       let loaded: LoadedSession;
       try {
+        await readyLayout();
         directory = directoryOf(sessionId);
         file = sessionFile(directory);
         loaded = await readSession(file, options);
@@ -317,7 +330,8 @@ export function createJsonlExecutorSessionPersistence(
     },
     async list() {
       try {
-        return await listSummaries(projectDirectory(root, project), {
+        await readyLayout();
+        return await listSummaries(root, {
           ...(options.onWarning === undefined ? {} : { onWarning: options.onWarning }),
         });
       } catch (error) {

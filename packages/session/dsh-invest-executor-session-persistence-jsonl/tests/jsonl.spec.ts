@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { appendFile, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
@@ -56,10 +56,9 @@ async function setup(onWarning?: (warning: ExecutorSessionWarning) => void) {
   roots.push(root);
   const persistence = createJsonlExecutorSessionPersistence({
     root,
-    project: 'p',
     ...(onWarning === undefined ? {} : { onWarning }),
   });
-  const fileOf = (sessionId: string): string => sessionFile(sessionDirectory(root, 'p', sessionId));
+  const fileOf = (sessionId: string): string => sessionFile(sessionDirectory(root, sessionId));
   return { root, persistence, fileOf };
 }
 
@@ -155,9 +154,8 @@ test('create rejects a duplicate and open rejects a missing session', async () =
 test('list skips an unreadable session and keeps the rest', async () => {
   const warnings: ExecutorSessionWarning[] = [];
   const { root, persistence } = await setup((warning) => { warnings.push(warning); });
-  const broken = sessionDirectory(root, 'p', 'exs_broken');
+  const broken = sessionDirectory(root, 'exs_broken');
   await rm(broken, { recursive: true, force: true });
-  const { mkdir } = await import('node:fs/promises');
   await mkdir(broken, { recursive: true });
   await appendFile(sessionFile(broken), '{"v":2,"kind":"header","sessionId":"exs_broken","seq":0}\n');
   const writer = await persistence.create(header('exs_7'));
@@ -197,9 +195,21 @@ test('an id that cannot become a path segment rejects as io', async () => {
   expect(await persistence.list()).toEqual([]);
 });
 
-test('list scans the project directory and skips unmaterialized sessions', async () => {
+test('list scans the root and skips unmaterialized sessions', async () => {
   const { persistence } = await setup();
   const writer = await persistence.create(header('exs_9'));
   await writer.close();
   expect(await persistence.list()).toEqual([]);
+});
+
+test('adopts sessions left in the legacy project directory', async () => {
+  const { root, persistence } = await setup();
+  const legacy = join(root, '_no-cwd', 'exs_legacy');
+  await mkdir(legacy, { recursive: true });
+  await appendFile(sessionFile(legacy), `${JSON.stringify(header('exs_legacy'))}\n${JSON.stringify(ev(1))}\n`);
+
+  expect(await persistence.list()).toEqual([{ sessionId: 'exs_legacy', createdAt: 1762596180000, lastSeq: 1 }]);
+  expect(existsSync(legacy)).toBe(false);
+  expect(existsSync(join(root, '_no-cwd'))).toBe(false);
+  expect(existsSync(sessionFile(sessionDirectory(root, 'exs_legacy')))).toBe(true);
 });
