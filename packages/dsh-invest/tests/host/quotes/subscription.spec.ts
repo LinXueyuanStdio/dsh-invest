@@ -1,0 +1,102 @@
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { createQuotesSubscription } from '../../../src/host/quotes/subscription.ts';
+import { tickerCellsOf } from '../../../src/host/quotes/ticker-aggregator.ts';
+import type { WatchlistQuote, WatchlistQuoteResult } from '../../../src/shared/watchlist.ts';
+
+const QUOTE = (id: string, price: number): WatchlistQuote => ({
+  instrumentId: id,
+  price,
+  prevClose: price,
+  pct: 0,
+  chg: 0,
+  providerId: 'a',
+  asOf: 1,
+  fetchedAt: 1,
+  stale: false,
+} as WatchlistQuote);
+
+afterEach(() => { vi.useRealTimers(); });
+
+describe('tickerCellsOf', () => {
+  test('只映射帧里出现过的字段；chg 需要 price+prevClose', () => {
+    expect(tickerCellsOf({ last: 11, timestamp: 1 })).toEqual({ price: 11 });
+    expect(tickerCellsOf({ last: 11, prevClose: 10, timestamp: 1 }))
+      .toEqual({ price: 11, prevClose: 10, chg: 1 });
+    expect(tickerCellsOf({ last: 11, changePct: 2, open: 9, high: 12, low: 8, timestamp: 1 }))
+      .toEqual({ price: 11, pct: 2, open: 9, high: 12, low: 8 });
+  });
+});
+
+describe('createQuotesSubscription', () => {
+  function fakeHub(): {
+    sinks: Array<{ push(payload: unknown): boolean; status(state: 'live' | 'retrying'): void; error(code: string, message: string): void }>;
+    stops: number[];
+    hub: unknown;
+  } {
+    const sinks: Array<{ push(payload: unknown): boolean; status(state: 'live' | 'retrying'): void; error(code: string, message: string): void }> = [];
+    const stops: number[] = [];
+    return {
+      sinks,
+      stops,
+      hub: {
+        async subscribe(_venue: string, _request: unknown, sink: { push(payload: unknown): boolean; status(state: 'live' | 'retrying'): void; error(code: string, message: string): void }) {
+          sinks.push(sink);
+          return { key: 'a:1', stop() { stops.push(1); } };
+        },
+      },
+    };
+  }
+
+  test('ticker 帧按字段合并，并按 refreshSec 节流成全量快照', async () => {
+    vi.useFakeTimers();
+    const frames: Array<{ quotes: readonly WatchlistQuote[] }> = [];
+    const fake = fakeHub();
+    const sub = createQuotesSubscription({
+      rows: [{ id: 'a:1' }],
+      fields: ['price', 'pct'],
+      refreshSec: 5,
+      facetOf: () => undefined,
+      streamOf: () => ({ caps: { channels: ['ticker'] } } as never),
+      hub: fake.hub as never,
+      quoteService: { readRows: async (): Promise<WatchlistQuoteResult> => ({ ok: true, quotes: [QUOTE('a:1', 10)] }) },
+      schedule: (fn, ms) => { const timer = setTimeout(fn, ms); return () => clearTimeout(timer); },
+      emit: (frame) => frames.push(frame),
+      error: () => {},
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(frames).toHaveLength(1);
+
+    fake.sinks[0]?.push({ last: 11 });
+    fake.sinks[0]?.push({ changePct: 2 });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(frames.at(-1)?.quotes[0]).toMatchObject({ instrumentId: 'a:1', price: 11, pct: 2 });
+
+    sub.stop();
+    expect(fake.stops).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(frames).toHaveLength(2);
+  });
+
+  test('推送被拒时退回轮询', async () => {
+    vi.useFakeTimers();
+    const readRows = vi.fn(async (): Promise<WatchlistQuoteResult> => ({ ok: true, quotes: [QUOTE('a:1', 10)] }));
+    const errors: string[] = [];
+    createQuotesSubscription({
+      rows: [{ id: 'a:1' }],
+      fields: ['price'],
+      refreshSec: 1,
+      facetOf: () => ({ caps: {}, quote: async () => ({ rows: [], asOf: 1 }) }),
+      streamOf: () => ({ caps: { channels: ['ticker'] } } as never),
+      hub: { subscribe: async () => { throw Object.assign(new Error('no'), { code: 'not-covered' }); } } as never,
+      quoteService: { readRows },
+      schedule: (fn, ms) => { const timer = setTimeout(fn, ms); return () => clearTimeout(timer); },
+      emit: () => {},
+      error: (code) => errors.push(code),
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(readRows).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(readRows).toHaveBeenCalledTimes(2);
+    expect(errors).not.toContain('upstream-error');
+  });
+});
