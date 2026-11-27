@@ -590,14 +590,29 @@ export async function readCliToken(): Promise<string | undefined> {
   }
 }
 
+export interface SeedJsonlSessionOptions {
+  /**
+   * 直接写一份 `created` 状态的日志，不启动会话。
+   *
+   * 用来 seed 历史/折叠故事：append 事件必须发生在没有活跃 writer 的时候，
+   * 否则主机自己的 tick/stop 会和夹具抢同一个 seq。
+   */
+  readonly synthetic?: boolean;
+}
+
 /**
  * 用当前 `session.create` 动作建一条会写 JSONL 的执行会话。
  * 旧 `/trading/sessions` 返回的 id 与 JSONL 文件不是同一个，页面会 404。
  */
-export async function seedJsonlSession(page: Page, name: string, slugPrefix: string): Promise<{ strategyId: string; executorSessionId: string; agentSessionId: string }> {
+export async function seedJsonlSession(
+  page: Page,
+  name: string,
+  slugPrefix: string,
+  options: SeedJsonlSessionOptions = {},
+): Promise<{ strategyId: string; executorSessionId: string; agentSessionId: string }> {
   const token = await readCliToken();
   if (token === undefined) throw new Error('缺少 CLI token，无法 seed JSONL 会话');
-  return page.evaluate(async ({ name, slugPrefix, token }) => {
+  const seeded = await page.evaluate(async ({ name, slugPrefix, token, synthetic }) => {
     const prefix = 'dsh-invest:session-workspace:';
     const key = Object.keys(localStorage).find((entry) => entry.startsWith(prefix));
     const agentSessionId = key === undefined ? '' : key.slice(prefix.length);
@@ -614,6 +629,7 @@ export async function seedJsonlSession(page: Page, name: string, slugPrefix: str
       body: JSON.stringify({ id: strategyId, slug: strategyId, name, createdAt: Date.now(), updatedAt: Date.now(), riskRuleId: 'full-access', baseRevision: state.strategies.revision }),
     });
     if (!created.ok) throw new Error(`strategy ${created.status}: ${await created.text()}`);
+    if (synthetic) return { strategyId, executorSessionId: '', agentSessionId };
     const session = await fetch('/dsh-invest/actions/session.create', {
       method: 'POST', headers,
       body: JSON.stringify({
@@ -627,43 +643,86 @@ export async function seedJsonlSession(page: Page, name: string, slugPrefix: str
     const executorSessionId = body.result?.id ?? body.result?.executorSessionId ?? '';
     if (executorSessionId === '') throw new Error('session action 没有返回 id');
     return { strategyId, executorSessionId, agentSessionId };
-  }, { name, slugPrefix, token });
-}
+  }, { name, slugPrefix, token, synthetic: options.synthetic === true });
+  if (options.synthetic !== true) return seeded;
 
-/**
- * Append deterministic events to a JSONL executor session for history-paging
- * stories. The host reads the file on the next snapshot; call this before
- * navigating to the session page.
- */
-export async function appendJsonlSessionEvents(
-  executorSessionId: string,
-  events: readonly { readonly type: string; readonly data: Record<string, unknown> }[],
-): Promise<void> {
   const workspace = process.env['DSH_E2E_WORKSPACE'];
   if (workspace === undefined || workspace === '') throw new Error('DSH_E2E_WORKSPACE is not set');
-  const { appendFileSync, readdirSync, statSync } = await import('node:fs');
+  const { mkdir, writeFile } = await import('node:fs/promises');
+  const { join } = await import('node:path');
+  const { randomUUID } = await import('node:crypto');
+  const executorSessionId = `es_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
+  const now = Date.now();
+  const accountId = `paper:${executorSessionId}:paper-binance-spot`;
+  const header = {
+    v: 2, kind: 'header', sessionId: executorSessionId, seq: 0, createdAt: now,
+    by: 'agent', timezone: 'UTC', restore: 'auto',
+    agents: seeded.agentSessionId === '' ? [] : [seeded.agentSessionId],
+    accounts: [{
+      executorId: 'paper:binance:spot', pluginId: 'binance', kind: 'spot', mode: 'paper', venue: 'binance',
+      accountId, accountRef: `paper:${executorSessionId}:paper:binance:spot`, instruments: [], initialCash: 10000,
+    }],
+    strategy: { strategyId: seeded.strategyId, revision: 1, digest: 'runtime' },
+    policies: {
+      risk: { version: 1, value: { mode: 'full-access', ruleId: 'full-access' } },
+      approval: { version: 1, value: {} },
+      reconcile: { version: 1, value: {} },
+      retention: { version: 1, value: {} },
+      scheduler: { version: 1, value: { kind: 'every', everyMs: 300_000 } },
+    },
+    generation: 1,
+  };
+  const events = [
+    { v: 2, seq: 1, at: now, type: 'session/created', data: { by: 'agent' } },
+    { v: 2, seq: 2, at: now, type: 'title/title', data: { title: name } },
+  ];
+  const directory = join(workspace, '.dsh', 'invest', 'executor-sessions', executorSessionId);
+  await mkdir(directory, { recursive: true });
+  await writeFile(join(directory, 'session.jsonl'), [header, ...events].map((line) => JSON.stringify(line)).join('\n') + '\n');
+  return { strategyId: seeded.strategyId, executorSessionId, agentSessionId: seeded.agentSessionId };
+}
+
+/** 这条会话当前的 JSONL 文件（`<工作区>/.dsh/invest/executor-sessions/<id>/session.jsonl`）。 */
+async function jsonlSessionFile(workspace: string, executorSessionId: string): Promise<string> {
+  const { readdirSync, statSync } = await import('node:fs');
   const { join } = await import('node:path');
   const root = join(workspace, '.dsh', 'invest', 'executor-sessions');
   const walk = (dir: string, found: string[] = []): string[] => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) walk(path, found);
-      else if (entry.isFile() && entry.name === 'session.v1.jsonl' && path.includes(executorSessionId)) found.push(path);
+      else if (entry.isFile() && entry.name === 'session.jsonl' && path.includes(executorSessionId)) found.push(path);
     }
     return found;
   };
   const file = walk(root).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
-  if (file === undefined) throw new Error(`no session.v1.jsonl for ${executorSessionId}`);
-  let seq = 1;
-  try {
-    const { readFileSync } = await import('node:fs');
-    const lines = readFileSync(file, 'utf8').trim().split('\n');
-    const last = JSON.parse(lines.at(-1) ?? '{}') as { seq?: number };
-    seq = typeof last.seq === 'number' ? last.seq : 0;
-  } catch { /* start after header */ }
+  if (file === undefined) throw new Error(`no session.jsonl for ${executorSessionId}`);
+  return file;
+}
+
+/**
+ * Append v2 events to a JSONL executor session for history-paging stories.
+ * The host reads the file on the next snapshot; call this before navigating to
+ * the session page.
+ */
+export async function appendJsonlSessionEvents(
+  executorSessionId: string,
+  events: readonly { readonly type: string; readonly data: Record<string, unknown>; readonly at?: number }[],
+): Promise<void> {
+  const workspace = process.env['DSH_E2E_WORKSPACE'];
+  if (workspace === undefined || workspace === '') throw new Error('DSH_E2E_WORKSPACE is not set');
+  const { appendFileSync, readFileSync } = await import('node:fs');
+  const file = await jsonlSessionFile(workspace, executorSessionId);
+  const lines = readFileSync(file, 'utf8').trim().split('\n');
+  const last = JSON.parse(lines.at(-1) ?? '{}') as { seq?: number };
+  const seq = typeof last.seq === 'number' ? last.seq : 0;
   const now = Date.now();
   appendFileSync(file, events.map((event, index) => JSON.stringify({
-    type: event.type, data: event.data, seq: seq + index + 1, time: now + index,
+    v: 2,
+    seq: seq + index + 1,
+    at: event.at ?? now + index,
+    type: event.type,
+    data: event.data,
   })).join('\n') + '\n');
 }
 
@@ -676,42 +735,42 @@ export async function readJsonlSessionHeader(executorSessionId: string): Promise
 }> {
   const workspace = process.env['DSH_E2E_WORKSPACE'];
   if (workspace === undefined || workspace === '') throw new Error('DSH_E2E_WORKSPACE is not set');
-  const { readdirSync, readFileSync } = await import('node:fs');
-  const { join } = await import('node:path');
-  const root = join(workspace, '.dsh', 'invest', 'executor-sessions');
-  const walk = (dir: string, found: string[] = []): string[] => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const path = join(dir, entry.name);
-      if (entry.isDirectory()) walk(path, found);
-      else if (entry.isFile() && entry.name === 'session.v1.jsonl' && path.includes(executorSessionId)) found.push(path);
-    }
-    return found;
-  };
-  const file = walk(root)[0];
-  if (file === undefined) throw new Error(`no session.v1.jsonl for ${executorSessionId}`);
+  const { readFileSync } = await import('node:fs');
+  const file = await jsonlSessionFile(workspace, executorSessionId);
   const header = JSON.parse(readFileSync(file, 'utf8').split('\n')[0] ?? '{}') as {
-    compose?: { executors?: { executorId?: string; accountId?: string; mode?: string; kind?: string }[] };
+    accounts?: { executorId?: string; accountId?: string; mode?: string; kind?: string; instruments?: readonly string[] }[];
   };
-  const executor = header.compose?.executors?.[0];
-  if (executor?.executorId === undefined || executor.accountId === undefined) throw new Error('seeded session has no executor');
+  const account = header.accounts?.[0];
+  if (account?.executorId === undefined || account.accountId === undefined) throw new Error('seeded session has no account');
   return {
-    executorId: executor.executorId,
-    accountId: executor.accountId,
-    mode: executor.mode ?? 'paper',
-    instrument: executor.kind === 'spot' || executor.kind === 'perp' ? 'BTCUSDT' : '0700.HK',
+    executorId: account.executorId,
+    accountId: account.accountId,
+    mode: account.mode ?? 'paper',
+    instrument: account.instruments?.[0]
+      ?? (account.kind === 'spot' || account.kind === 'perp' ? 'BTCUSDT' : '0700.HK'),
   };
 }
-
 
 /** 强制回到策略列表；reload 可能恢复到 session 页，此时 openTrading 不会再点导航。 */
 export async function openStrategyList(page: Page): Promise<void> {
   await openTrading(page);
   if (await page.locator('.dsh-invest-strategy-list').isVisible().catch(() => false)) return;
-  const back = page.getByRole('button', { name: /Back to strategies|返回策略/i }).first();
-  if (await back.isVisible().catch(() => false)) {
-    await back.click();
-  } else {
-    await page.locator('.dsh-invest-nav-item[data-nav-id="strategy"]').click({ timeout: 8_000 }).catch(() => undefined);
+  // 会话页 → 策略详情 → 列表：底部一级导航只会停在详情，必须走面包屑根节点。
+  const sessionBack = page.locator('[data-session-back]');
+  if (await sessionBack.isVisible().catch(() => false)) {
+    await sessionBack.click().catch(() => undefined);
+  }
+  const crumb = page.getByTestId('trading-breadcrumb-root');
+  if (await crumb.isVisible().catch(() => false)) {
+    await crumb.click().catch(() => undefined);
+  }
+  if (!(await page.locator('.dsh-invest-strategy-list').isVisible().catch(() => false))) {
+    const back = page.getByRole('button', { name: /Back to strategies|返回策略/i }).first();
+    if (await back.isVisible().catch(() => false)) {
+      await back.click();
+    } else {
+      await page.locator('.dsh-invest-nav-item[data-nav-id="strategy"]').click({ timeout: 8_000 }).catch(() => undefined);
+    }
   }
   await expect(page.locator('.dsh-invest-strategy-list')).toBeVisible({ timeout: 20_000 });
 }
@@ -724,9 +783,11 @@ export async function openSeededExecutorSession(
   page: Page,
   seeded: { readonly executorSessionId: string; readonly strategyId: string },
 ): Promise<void> {
-  const shell = page.locator('[data-session-shell]');
+  const opened = page.locator(`[data-executor-session-page][data-executor-session-id="${seeded.executorSessionId}"]`);
   for (let attempt = 0; attempt < 3; attempt += 1) {
     await page.reload({ waitUntil: 'domcontentloaded' });
+    // 上一次点击已经打开这条会话时，reload 会直接恢复到会话页，不再回策略列表。
+    if (await opened.isVisible({ timeout: 5_000 }).catch(() => false)) return;
     await openStrategyList(page);
     const legacyBack = page.locator('.dsh-invest-workspace-legacy-bar button');
     if (await legacyBack.isVisible().catch(() => false)) await legacyBack.click();
@@ -737,7 +798,7 @@ export async function openSeededExecutorSession(
     const open = page.getByTestId(`session-open-${seeded.executorSessionId}`);
     if (await open.isVisible({ timeout: 10_000 }).catch(() => false)) {
       await open.click();
-      if (await shell.isVisible({ timeout: 20_000 }).catch(() => false)) return;
+      if (await opened.isVisible({ timeout: 20_000 }).catch(() => false)) return;
     }
   }
   throw new Error(`seeded executor session ${seeded.executorSessionId} did not open`);

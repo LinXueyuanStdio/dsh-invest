@@ -11,7 +11,7 @@ test.describe('US-36 对话历史分页与折叠', () => {
   test('预加载历史、整轮自动折叠、切页签恢复', async ({ page }, testInfo) => {
     test.setTimeout(60_000);
     await openTrading(page);
-    const seeded = await seedJsonlSession(page, 'Chat History Strategy', 'e2e-chat-history');
+    const seeded = await seedJsonlSession(page, 'Chat History Strategy', 'e2e-chat-history', { synthetic: true });
     const account = await readJsonlSessionHeader(seeded.executorSessionId);
     const action = (turn: number) => ({
       type: 'action/call',
@@ -21,21 +21,36 @@ test.describe('US-36 对话历史分页与折叠', () => {
         args: { instrument: account.instrument, side: 'buy', type: 'limit', qty: '0.01', price: '100' },
       },
     });
-    const events = Array.from({ length: 120 }, (_, i) => {
-      const seq = i + 2;
-      const turn = Math.min(6, Math.ceil((seq - 2) / 20));
-      if ((seq - 3) % 20 === 0) return { type: 'turn/start', data: { turn, cause: 'schedule' } };
-      if (seq > 2 && (seq - 2) % 20 === 0) return { type: 'turn/end', data: { turn, reason: 'completed' } };
-      if (seq === 4) return { type: 'step/start', data: { turn, step: 1 } };
-      if (seq === 5) return action(turn);
-      if (seq === 6) return { type: 'risk/assess', data: { actionId: `e2e-history-act-${turn}`, verdict: 'ask', policy: 'human-approval', reason: '超过本会话单笔上限' } };
-      if (seq === 24) return action(turn);
-      if (seq === 25) return { type: 'order/intent', data: { clientOrderId: 'e2e-history-c1', executorId: account.executorId, accountId: account.accountId, mode: account.mode, instrument: account.instrument, side: 'buy', orderType: 'limit', qty: '0.01', price: '100', status: 'intent' } };
-      if (seq === 26) return { type: 'fill/fill', data: { fillId: 'e2e-history-f1', clientOrderId: 'e2e-history-c1', executorId: account.executorId, accountId: account.accountId, mode: account.mode, instrument: account.instrument, side: 'buy', qty: '0.01', price: '100', fee: '0.01', source: 'session' } };
-      if (seq === 44) return action(turn);
-      return { type: 'clock/tick', data: { barCount: 1, coalescedCount: 0 } };
+    const base = Date.now();
+    const tick = (offset: number) => ({
+      type: 'scheduler/tick',
+      at: base + offset,
+      data: { at: base + offset, scheduledAt: base + offset, cause: 'schedule', evaluated: 1, fired: 0 },
     });
-    // The 60th event is seq 61; keep the final turn closed.
+    const events: { type: string; at: number; data: Record<string, unknown> }[] = [];
+    let offset = 0;
+    for (let turn = 1; turn <= 6; turn += 1) {
+      events.push(tick(offset * 1_000));
+      offset += 1;
+      events.push({ type: 'cycle/start', at: base + offset * 1_000, data: { cycleId: `cy_${turn}`, stimulus: { cause: 'schedule' } } });
+      offset += 1;
+      if (turn === 1) {
+        events.push({ ...action(turn), at: base + offset * 1_000 });
+        offset += 1;
+        events.push({
+          type: 'approval/request',
+          at: base + offset * 1_000,
+          data: { approvalId: 'e2e-history-ap-1', actionId: 'e2e-history-act-1', policyId: 'human-approval', dueAt: base + 300_000 },
+        });
+        offset += 1;
+      }
+      for (let index = 0; index < 15; index += 1) {
+        events.push(tick(offset * 1_000));
+        offset += 1;
+      }
+      events.push({ type: 'cycle/end', at: base + offset * 1_000, data: { cycleId: `cy_${turn}`, reason: 'completed' } });
+      offset += 1;
+    }
     await appendJsonlSessionEvents(seeded.executorSessionId, events);
 
     await openSeededExecutorSession(page, seeded);
@@ -54,7 +69,7 @@ test.describe('US-36 对话历史分页与折叠', () => {
     await expect(shell.locator('[data-chat-turn-key="1"]').first()).toBeVisible({ timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath('chat-turn-nav-loaded.png'), fullPage: true });
 
-    // Turn controls are auto-folded after turn/end.
+    // Turn controls are auto-folded after cycle/end.
     await expect(shell.locator('[data-chat-turn-control]').first()).toBeVisible({ timeout: 20_000 });
     await expect(shell.locator('[data-chat-turn-control]').first()).toHaveAttribute('aria-expanded', 'false');
     await expect(shell.locator('[data-approval-thread]').first()).toBeVisible();
