@@ -1,6 +1,6 @@
 # 自选表：按可见行 × 可见列字段订阅
 
-Status: ready-for-agent（方案 A 已确认 2026-11-27；实施计划见 [plans/2026-11-27-watchlist-row-fields-subscription.md](../plans/2026-11-27-watchlist-row-fields-subscription.md)）
+Status: implemented (2026-11-27；S1/S2 已落地，S3 provider 铺开另立；落地记录见 §17)
 Date: 2026-11-27
 Decision: **D-74**（实现时写入 [27 · 前端订阅平面](../../architecture/27-frontend-subscription-plane.md)）
 关联：[27 · 前端订阅平面](../../architecture/27-frontend-subscription-plane.md) 的 D-58 / D-62 / D-67、
@@ -13,7 +13,7 @@ Decision: **D-74**（实现时写入 [27 · 前端订阅平面](../../architectu
 
 - 订阅 key 增加 `rows`（可见行，带 `market` 提示）与 `fields`（可见列声明的字段并集）；
   两者都去重排序，请求体是 O(行 + 列)，不是行 × 列。
-- 行契约四字段（`price`/`prevClose`/`pct`/`chg`）由宿主总是并进请求（用户 2026-11-27 裁定）；
+- 行契约四字段（`price`/`prev-close`/`pct`/`chg`）由宿主总是并进请求（用户 2026-11-27 裁定）；
   其余字段严格随可见列，隐藏的列不进请求。
 - payload 仍是 `{ quotes }`；`WatchlistQuote` 增加稀疏的
   `cells?: Record<fieldId, number | string>`（缺席 = 不知道，不补 0）。
@@ -98,7 +98,7 @@ store 去重排序后放进订阅 key（[store.ts:303-318](../../../packages/dsh
 | 行 | 一条可见 membership 对应的 `instrumentId`（`<venue>:<ticker>`），可带 `market` 提示 |
 | 字段 | 一个语义列值，如 `price` / `turnover` / `pe`；核心语义 id 不带命名空间，provider 私有字段带 `<plugin>:` |
 | cells | 一行里非基础字段的稀疏映射；缺席 = 不知道 |
-| 行契约字段 | `price` / `prevClose` / `pct` / `chg`：`WatchlistQuote` 的非可选字段，总是请求 |
+| 行契约字段 | `price` / `prev-close` / `pct` / `chg`：`WatchlistQuote` 的非可选字段，总是请求 |
 | 基础字段 | 行契约四字段 + `amount` / `volume`，仍用 `WatchlistQuote` 的具名槽 |
 | 订阅 | 一个 `quotes` kind 的逻辑订阅：`rows + fields + refreshSec` 一个身份 |
 | 快照帧 | 一次投递里包含**该身份全部行**的完整状态；不是 patch |
@@ -206,7 +206,7 @@ export interface WatchlistColumnContribution {
 | `spark` | `[]`（v1 不参与） |
 | `status` | `[]`（由行的 `asOf` 派生） |
 
-**行契约字段（用户 2026-11-27 裁定，方案 A）：** `price` / `prevClose` / `pct` / `chg`
+**行契约字段（用户 2026-11-27 裁定，方案 A）：** `price` / `prev-close` / `pct` / `chg`
 **总是**被请求。它们是 `WatchlistQuote` 的非可选字段，且不只被列消费：详情面板、
 分组均价、`chg` 排序、CSV/导出、动态分组候选都无条件读。把它们做成列驱动，就得改
 约 10 处读取并让所有缺值路径显示 `—`，收益只是请求里少三个字段名。
@@ -301,7 +301,7 @@ readonly cells?: Readonly<Record<string, number | string>>;
 
 ```ts
 /** 行契约：总是请求，且是 WatchlistQuote 的非可选字段。 */
-export const ROW_CONTRACT_FIELDS = ['price', 'prevClose', 'pct', 'chg'] as const;
+export const ROW_CONTRACT_FIELDS = ['price', 'prev-close', 'pct', 'chg'] as const;
 
 /** 可选基础字段：列驱动；旧 read(ids) 路径仍会把它们一起问。 */
 export const OPTIONAL_QUOTE_FIELDS = ['amount', 'volume'] as const;
@@ -322,6 +322,7 @@ export interface QuoteCaps {
 export interface QuoteRow {
   readonly instrumentId: string;
   readonly price: number;
+  /** 类型属性；wire 字段 id 是 `prev-close`（小写 kebab）。 */
   readonly prevClose?: number;
   readonly pct?: number;
   readonly chg?: number;
@@ -357,7 +358,7 @@ export interface QuoteFacet {
   形状：`/^[a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)?$/`，长度 ≤ 64。与列贡献 id 的
   `<plugin>:<local>` 风格一致（都小写），不要夹大写。
 - 单位由 id 约定：`turnover` 是百分数、`vr` 是倍数、`amount` 是计价货币、
-  `price`/`prevClose`/`chg` 同币种、`volume` 是基础货币量。provider 私有字段的百分数/倍数
+  `price`/`prev-close`/`chg` 同币种、`volume` 是基础货币量。provider 私有字段的百分数/倍数
   语义必须在 conformance fixture 里钉住，否则两张表的同名列不可比。
 - 字段是**语义 id**，不是展示文案；展示（标签/精度）归注册列的那一方。
 
@@ -407,7 +408,7 @@ open(identity):
   首帧立即发；之后每 refreshSec 至多发一帧全量快照
 ```
 
-- `TICKER_FIELDS = ['price','prevClose','pct','chg','open','high','low','volume','amount']`；
+- `TICKER_FIELDS = ['price','prev-close','pct','chg','open','high','low','volume','amount']`；
   ticker 帧可能只带变化字段，订阅侧**按字段合并**，不能用一帧覆盖整行。
 - `openTicker` 的 `StreamRequest` 用 `market` 解析 family/contract（`marketOfKey`，
   与 [ticker-aggregator.ts:127-140](../../../packages/dsh-invest/src/host/quotes/ticker-aggregator.ts#L127-L140) 一致）；
@@ -629,3 +630,30 @@ S1 单独就能解决「自定义列拿不到数」；S2 才解决「宿主每 5
 - 不删旧 `subscribe(ids)` / 旧 HTTP 调用。
 - 不把 `price` 变成可选字段。
 - 不改首页卡片的 `needs.ts`：它只发基础字段、`global` 被忽略；卡片要附加字段时另立票据。
+
+
+## 17 落地记录（2026-11-27）
+
+S1（契约 + 轮询）与 S2（ticker 持订阅 + 节流快照）已落地：
+
+- 契约：`ROW_CONTRACT_FIELDS` / `OPTIONAL_QUOTE_FIELDS` / `BASE_QUOTE_FIELDS`、`isQuoteFieldId`、
+  `QuoteRow.cells`、`QuoteCaps.fields`、`QuoteFacet.quote` 第三参。
+- 服务：`QuoteService.readRows`（字段交集、`(workspace, venue, market, fields)` 缓存、
+  `cells` 清洗与派生槽）；旧 `read(ids)` 仍走基础六字段。
+- 传输：`quotes` key 扩为 `rows` + `fields`，身份含字段；planner 交给
+  `host/quotes/subscription.ts`（ticker 持订阅 + 其余轮询 + `refreshSec` 节流全量快照）。
+- 自选：`WatchlistQuote.cells`；列贡献 `data`；注入列默认隐藏；store 两个 setter（微任务合并）；
+  surface 用 `quotesWindowOf` / `quotesStreamOf`；HTTP 兜底带 `fields`。
+- provider：腾讯参考（`open`/`high`/`low` + 一列）。
+
+**偏差与裁定**
+
+- 字段 id 统一小写 kebab：`prevClose` 的 wire id 是 `prev-close`，`WatchlistQuote.prevClose`
+  类型属性不变（服务负责对应）。
+- `setQuotesVisible` 运行时也接受字符串 id（兼容旧调用点）；类型是 `string | WatchlistRowKey`。
+- `createQuotesSubscription` 的 `mode` 在创建时按分组计划同步计算（推送被拒后不再翻转）。
+- 一个分组内某行 ticker 被拒会为该组开一次轮询；组内其它行的推送仍在（v1 取舍）。
+- 行契约四字段由**宿主**并进 `fields`，客户端只交可见列字段。
+
+**未做（S3）**：东财/新浪/Binance/CCXT/Longbridge 的字段与列铺开、字段目录 UI、
+`needs.ts` 的附加字段、字段级时间戳。它们不影响本接口的契约。

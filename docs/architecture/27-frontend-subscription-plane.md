@@ -336,6 +336,26 @@ schema/id）；默认推给所有 linked agent（违反不订阅不推送）；�
 扩展；`orders`/`positions` 私有 kind 的去留仍按 D-68 草案单独处理。设计记录见
 [2026-11-27-session-execution-events-design.md](../superpowers/specs/2026-11-27-session-execution-events-design.md)。
 
+### D-74 · 自选按「可见行 × 可见列字段」订阅
+
+**决定**：`quotes` kind 的 key 从 `ids` 扩成 `rows`（带 market 提示）+ `fields`；新形式并上
+行契约四字段（`price`/`prev-close`/`pct`/`chg`），旧 `ids` 仍为基础六字段。payload 仍是
+`{ quotes }`，`WatchlistQuote` 加稀疏 `cells`。provider 用 `QuoteFacet.caps.fields` 声明额外
+字段，`quote(ids, port, { fields, markets })` 只返回被要求的字段；`QuoteService.readRows`
+按 `(workspace, venue, market, fields)` 缓存并派生 `turnover`/`vr`/`funding`。planner 拆出
+`host/quotes/subscription.ts`：能推的分组持 ticker（帧按字段合并），其余按 `refreshSec`
+轮询，合并后按 `refreshSec` 节流成**全量快照**。列贡献加 `data`，注入列默认隐藏。
+接口**不读自选文档**：可见窗口与列字段都是客户端算好的事实。
+
+**为什么**：quote/ticker 的固定字段不够自定义列；让列声明字段、provider 声明能力，订阅体
+保持 O(行 + 列)。读文档复现不了客户端的过滤/排序/虚拟化，也会让行情身份随文档版本抖动。
+
+**否决**：新 dataset（2 KB 参数上限 + 5 s 地板）；服务端读文档（同上）；每列一条订阅。
+
+**后果**：`QuoteFacet` 第三参成为长期契约；字段 id 统一小写 kebab，`prevClose` 的 wire id
+是 `prev-close`，类型属性名不变；S3 的 provider 铺开另立。设计记录见
+[2026-11-27-watchlist-row-fields-subscription-design.md](../superpowers/specs/2026-11-27-watchlist-row-fields-subscription-design.md)。
+
 编号说明：D-68…D-72 目前只写在 `2026-11-25-mux-transport-only-design.md` 的草案里，尚未写入本篇；
 本条跳过这些号以免重号。
 
