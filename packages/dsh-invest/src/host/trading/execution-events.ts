@@ -1,0 +1,179 @@
+/**
+ * 执行事件提示：把会话日志里的 order/fill 事件折成 agent 的最小型唤醒载荷。
+ *
+ * 这里只做选择、归因与合并；投递面在 `executor-datasets.ts`，写侧通知在
+ * `executor-session-service.ts`。
+ */
+
+import { z } from 'zod';
+import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
+import {
+  SESSION_EXECUTION_EVENT_TYPES,
+  type SessionExecutionEventHint,
+} from '../../shared/invest/execution-events.ts';
+
+const SELECTED: ReadonlySet<string> = new Set(SESSION_EXECUTION_EVENT_TYPES);
+
+/** v1：字段稳定；type/status 用字符串，新增取值不改形状。 */
+export const SESSION_EXECUTION_EVENT_SCHEMA = z.object({
+  seq: z.number().int().nonnegative(),
+  eventType: z.string().min(1),
+  at: z.number().int().nonnegative(),
+  executorId: z.string().min(1).optional(),
+  accountId: z.string().min(1).optional(),
+  instrument: z.string().min(1).optional(),
+  clientOrderId: z.string().min(1).optional(),
+  orderId: z.string().min(1).optional(),
+  fillId: z.string().min(1).optional(),
+  status: z.string().min(1).optional(),
+  source: z.string().min(1).optional(),
+}).strict();
+
+export interface SessionExecutionEventParams {
+  readonly sessionId: string;
+  readonly accountId?: string;
+}
+
+const PARAM_KEYS: ReadonlySet<string> = new Set(['sessionId', 'accountId']);
+
+function badArgs(message: string): never {
+  throw Object.assign(new Error(message), { code: 'bad-args' });
+}
+
+/** 校验并归一订阅参数；未知键拒绝，避免同一语义出现多个 dataset 身份。 */
+export function sessionExecutionParams(raw: Readonly<Record<string, unknown>>): SessionExecutionEventParams {
+  for (const key of Object.keys(raw)) {
+    if (!PARAM_KEYS.has(key)) badArgs(`未知参数 ${key}`);
+  }
+  const sessionId = text(raw['sessionId']);
+  if (sessionId === undefined) badArgs('sessionId 必须是非空字符串');
+  const accountId = raw['accountId'] === undefined ? undefined : text(raw['accountId']);
+  if (raw['accountId'] !== undefined && accountId === undefined) badArgs('accountId 必须是非空字符串');
+  return { sessionId, ...(accountId === undefined ? {} : { accountId }) };
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
+}
+
+function plain(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined;
+}
+
+/**
+ * 一条日志事件 → 提示；不产生提示时返回 undefined。
+ * @param event - 已盖 seq/at 的日志事件。
+ * @param accountId - 订阅收窄的账户；缺省表示整个会话。
+ */
+export function hintOf(event: ExecutorEvent, accountId?: string): SessionExecutionEventHint | undefined {
+  if (!SELECTED.has(event.type)) return undefined;
+  const data = plain(event.data);
+  if (data === undefined) return undefined;
+  const eventAccount = text(data['accountId']);
+  // 没有归属的事件只进会话级订阅；账户收窄的订阅不猜归属。
+  if (accountId !== undefined && eventAccount !== accountId) return undefined;
+
+  const base = {
+    seq: event.seq,
+    eventType: event.type,
+    at: event.at,
+    ...(text(data['executorId']) === undefined ? {} : { executorId: text(data['executorId'])! }),
+    ...(eventAccount === undefined ? {} : { accountId: eventAccount }),
+    ...(text(data['instrument']) === undefined ? {} : { instrument: text(data['instrument'])! }),
+    ...(text(data['source']) === undefined ? {} : { source: text(data['source'])! }),
+  };
+
+  if (event.type === 'fill/fill') {
+    const fillId = text(data['fillId']);
+    const orderId = text(data['orderId']);
+    if (fillId === undefined || orderId === undefined) return undefined;
+    return {
+      ...base,
+      fillId,
+      orderId,
+      ...(text(data['clientOrderId']) === undefined ? {} : { clientOrderId: text(data['clientOrderId'])! }),
+      eventType: 'fill/fill',
+    };
+  }
+
+  const clientOrderId = text(data['clientOrderId']);
+  if (clientOrderId === undefined) return undefined;
+  return {
+    ...base,
+    clientOrderId,
+    status: event.type.slice('order/'.length),
+    ...(text(data['orderId']) === undefined ? {} : { orderId: text(data['orderId'])! }),
+    eventType: event.type as SessionExecutionEventHint['eventType'],
+  };
+}
+
+function rank(eventType: string): number {
+  if (eventType === 'fill/fill') return 3;
+  if (eventType === 'order/partial') return 1;
+  return 2;
+}
+
+/** 同一张单的两条提示合并：fill 优先，同优先级取后到；seq 取最大。 */
+export function mergeHints(
+  previous: SessionExecutionEventHint,
+  next: SessionExecutionEventHint,
+): SessionExecutionEventHint {
+  const representative = rank(next.eventType) >= rank(previous.eventType) ? next : previous;
+  return { ...representative, seq: Math.max(previous.seq, next.seq) };
+}
+
+export interface HintTimers {
+  setTimer(run: () => void, delayMs: number): unknown;
+  clearTimer(handle: unknown): void;
+}
+
+const defaultTimers: HintTimers = {
+  setTimer: (run, delay) => {
+    const handle = setTimeout(run, delay);
+    (handle as { unref?: () => void }).unref?.();
+    return handle;
+  },
+  clearTimer: (handle) => { clearTimeout(handle as ReturnType<typeof setTimeout>); },
+};
+
+/**
+ * 100ms 合并窗口：按 `clientOrderId`（缺失时 orderId）分组，窗口到了发一条。
+ * 窗口从该组第一条事件开始，不因后续事件重置。
+ */
+export class ExecutionEventCoalescer {
+  private readonly pending = new Map<string, { hint: SessionExecutionEventHint; timer: unknown }>();
+
+  constructor(
+    private readonly windowMs: number,
+    private readonly emit: (hint: SessionExecutionEventHint) => void,
+    private readonly timers: HintTimers = defaultTimers,
+  ) {}
+
+  get size(): number {
+    return this.pending.size;
+  }
+
+  push(hint: SessionExecutionEventHint): void {
+    const key = hint.clientOrderId ?? hint.orderId ?? `seq:${String(hint.seq)}`;
+    const existing = this.pending.get(key);
+    if (existing !== undefined) {
+      existing.hint = mergeHints(existing.hint, hint);
+      return;
+    }
+    const timer = this.timers.setTimer(() => {
+      const entry = this.pending.get(key);
+      if (entry === undefined) return;
+      this.pending.delete(key);
+      this.emit(entry.hint);
+    }, this.windowMs);
+    this.pending.set(key, { hint, timer });
+  }
+
+  /** 停止：丢弃未发出的提示，不补发。 */
+  stop(): void {
+    for (const entry of this.pending.values()) this.timers.clearTimer(entry.timer);
+    this.pending.clear();
+  }
+}

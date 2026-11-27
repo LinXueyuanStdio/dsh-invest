@@ -189,7 +189,13 @@ export async function reconcileSession(options: ReconcileOptions): Promise<Recon
         await options.append({
           v: 2,
           type: 'order/adopted',
-          data: { clientOrderId: diff.venue, status: 'adopted', source: 'external' },
+          data: {
+            clientOrderId: diff.venue,
+            status: 'adopted',
+            source: 'external',
+            executorId: account.executorId,
+            accountId: account.accountId,
+          },
         });
         if (venueBook !== undefined && !bookWritten) {
           bookWritten = true;

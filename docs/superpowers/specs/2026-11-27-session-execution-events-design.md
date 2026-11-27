@@ -114,8 +114,9 @@ core-owned dataset **`dsh-invest:session-execution-events`**（`kind: 'dataset'`
 ## 4. 写侧与实现接缝
 
 1. **append 监听**：`ExecutorSessionService` 增加 `watchAppend(sessionId, listener): () => void`；
-   `appendAll` 在 `handle.append()` 成功之后、`maybeCheckpoint` 之前逐个事件通知；监听器同步、
-   抛错被吞并 `warn`，**绝不阻断写链**。不校验 session 是否存在（§3.5）。
+   注册排进本会话的写链（注册前已落盘/在途的事件都算历史），`appendAll` 在
+   `handle.append()` 成功之后、`maybeCheckpoint` 之前逐个事件通知；监听器同步、抛错被吞并
+   `warn`，**绝不阻断写链**。不校验 session 是否存在（§3.5）。
 2. **host 面**：`ExecutorSessionHost.watchAppend` 透传；`createExecutorDatasets` 增加
    `watchAppend(workspace, sessionId, listener)`，由 `index.ts` 用 `executorHostFor(workspace)`
    接上（只创建/复用 stack，不 attach、不抢锁）。
@@ -126,8 +127,9 @@ core-owned dataset **`dsh-invest:session-execution-events`**（`kind: 'dataset'`
    - `order/adopted`（对账）：补 `executorId`、`accountId`、`instrument?`。
    两者都是 `order/*` / `fill/fill` 允许的执行器自定义字段，不改既有必填 schema；
    其中 adopted 的归属同时修正投影/UI 的归因。
-5. **共享契约**：`shared/invest/session.ts` 加 dataset id；提示类型与 v1 schema 放
-   `shared/invest/execution-events.ts`，供 host 与读侧引用。
+5. **共享契约**：`shared/invest/session.ts` 加 dataset id；提示类型放
+   `shared/invest/execution-events.ts`（shared 不引 zod）；v1 schema 放
+   `host/trading/execution-events.ts`，由 provider 声明给 dataset 注册表。
 6. **无死锁**：监听器在 append 序列链内同步 emit；dataset hub → broker → 订阅端口的
    inject 是异步链，不会在当前 append 上重入 `service.append`。
 

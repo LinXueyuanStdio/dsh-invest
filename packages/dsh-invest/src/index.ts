@@ -4901,6 +4901,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       ...createDetailDatasets({ service: detailService }),
       ...createExecutorDatasets({
         sessionsFor: (hints) => executorSessionsFor(hints),
+        watchAppend: (workspace, sessionId, listener) =>
+          executorHostFor(workspace).watchAppend(sessionId, listener),
         warn: (message) => log.warn(message),
       }),
     ]);

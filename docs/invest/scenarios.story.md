@@ -43,12 +43,14 @@ pnpm --filter dsh-invest exec vitest run tests/host/scenarios/executor-scenarios
   `session/stopped`。
 - 验证：`C6 / F1 / F11 stop：撤挂单、终局对账、session/stopped 最后一条`
 
-### M1 订阅 orders / positions
-- **作为** agent，**当** 我订阅 `orders` / `positions`，**那么** 本账户的
-  `order/*`、`fill/*`、`book/snapshot` 应该投给我。
-- **未实现（已知缺口）**：会话日志的订单事件没有任何扇出路径；mux 的私有 kind 是
-  venue 流，且 key 里的 `credentialRef` 与「本会话账户」的对应关系还没裁定。
-- 验证：`M1 ...`（`test.skip`，写明原因）
+### M1 订阅执行事件
+- **作为** agent，**当** 我订阅 `dsh-invest:session-execution-events`（`params:{sessionId, accountId?}`），
+  **那么** 本会话的 `order/partial|filled|canceled|rejected|unknown|adopted` 与 `fill/fill`
+  变成 100ms 合并后的一条提示：只带身份/归属/状态，不含量价费；不补历史。
+- **实现**：append 成功后即时通知 dataset；没有归属的事件只进会话级订阅；
+  对账采纳的外部单带 `executorId/accountId`。
+- 验证：`M1 执行事件：成交合并成一条 fill 提示，intent/ack 不产生提示`、
+  `M1 账户过滤、无回放与 adopted 归因`、`M1 缺失会话静默；stop 后不再提示`
 
 ### M2 退订
 - **作为** agent，**当** 我用 `unsubscribe{subscriptionId}` 退订，**那么** 下一条不再投递；
@@ -162,7 +164,7 @@ pnpm --filter dsh-invest exec vitest run tests/host/scenarios/executor-scenarios
 
 ## 已知差异
 
-- **M1 未实现**：见上；需要先裁定 orders/positions 订阅的 key 与账户映射。
+- **M1 已实现**：走 dataset `dsh-invest:session-execution-events`（D-73），不再订阅私有 `orders`/`positions`。
 - **H1 requestId 不做幂等去重**：重复提交同一个 requestId 会再下一单；`actionId` 仍去重。
 - **H3 修复**：重泵曾先跑风控、可能把已驳回的审批绕过；现在驳回/超时 stamp 先于风控复算。
 - **R3 修复**：halt 曾只拉闸不 adopt；现在 external-order 先 adopt 再拉闸。

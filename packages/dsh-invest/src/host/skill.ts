@@ -312,6 +312,10 @@ invest_action { "name": "executor.submit", "args": {
 - 退订：\`unsubscribe\` + \`{ subscriptionId }\`；id 在 \`executor.snapshot\` 的 \`subscriptions\` 里。
 - 每一帧会作为一条 user 消息注入当前会话（\`inject/prepared → sent → delivered\`），正文以 \`[dsh-invest <kind> <key>]\` 开头。
 - 不订阅就不推送；stop/退订之后不再有注入。
+- **订单/成交提示**订阅 \`dsh-invest:session-execution-events\`：
+  \`{"kind":"dataset","key":{"dataset":"dsh-invest:session-execution-events","params":{"sessionId":"es_7f2a"}}}\`。
+  提示只带身份/状态、不含量价费；收到后先 \`executor.snapshot\` 读权威状态再决策。
+  不要订阅 \`orders\`/\`positions\`（那是交易所私有流，paper 订阅会被拒）。
 
 没有实时推送时，价格来自：
 

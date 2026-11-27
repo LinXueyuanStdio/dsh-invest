@@ -918,6 +918,22 @@
         </table>
       </div>
     </section>
+      <h3 id="subscribe-execution-events">3.4 执行事件：agent 的订单/成交唤醒</h3>
+      <p>
+        agent 不订阅整个日志，也能知道自己的单发生了什么：core-owned dataset
+        <code>dsh-invest:session-execution-events</code>（<code>kind:'dataset'</code>，
+        <code>params:{sessionId, accountId?}</code>）。写侧 append 成功后即时通知；
+        同一 <code>clientOrderId</code> 在 100ms 内合并成一条提示。
+      </p>
+      <ul>
+        <li><b>只推</b> <code>order/partial|filled|canceled|rejected|unknown|adopted</code> 与
+            <code>fill/fill</code>；<code>intent</code> / <code>ack</code> / <code>book</code> 不推。</li>
+        <li><b>提示字段</b>：<code>seq, eventType, at, executorId?, accountId?, instrument?, clientOrderId?, orderId?, fillId?, status?, source?</code>；
+            不含量价费，权威状态仍在 <code>executor.snapshot</code>。</li>
+        <li><b>无回放</b>：只收订阅之后的事件；订阅不存在的会话静默无帧。</li>
+        <li><b>账户过滤</b>：没有归属的事件只进会话级订阅；paper、live 与对账采纳的外部单同一条通道。</li>
+      </ul>
+
     <section class="section" id="trigger">
       <div class="sec-head"><div class="sec-num">04</div><div><h2>触发与调度</h2><p>clock 是地板；推送只让 tick 提前。只有 fired 会进入订阅投递。</p></div></div>
 
@@ -1673,7 +1689,7 @@
             <tr><td>C4</td><td>agent 离线</td><td><code>inject/failed{reason:'offline'}</code></td><td>不排队、不探活</td></tr>
             <tr><td>C5</td><td>stopped 后 agent 想下单</td><td>API 拒绝，不写日志</td><td>stopped 终态</td></tr>
             <tr><td>C6</td><td>stop</td><td><code>scheduler/stopped → 撤单/终局对账 → session/stopped</code></td><td>stop 后不再接 action</td></tr>
-            <tr><td>M1</td><td>agent 订阅 orders / positions</td><td>该账户的 <code>order/*</code>/<code>fill/*</code>/<code>book/snapshot</code> 投给它</td><td>不看别的账户</td></tr>
+            <tr><td>M1</td><td>agent 订阅 <code>dsh-invest:session-execution-events</code></td><td>该会话的 <code>order/*</code> / <code>fill/fill</code> 变成 100ms 合并后的提示</td><td>不看别的账户；不补历史</td></tr>
             <tr><td>M2</td><td>agent 退订</td><td><code>action/call{name:'unsubscribe'} → action/result</code></td><td>下一条不再投</td></tr>
           </tbody>
         </table>

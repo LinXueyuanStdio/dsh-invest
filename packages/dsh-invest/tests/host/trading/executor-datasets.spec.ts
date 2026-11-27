@@ -1,9 +1,11 @@
 import { describe, expect, test, vi } from 'vitest';
 import { createExecutorDatasets } from '../../../src/host/trading/executor-datasets.ts';
 import {
+  SESSION_EXECUTION_EVENTS_DATASET_ID,
   SESSION_JOURNAL_DATASET_ID,
   SESSION_VIEW_DATASET_ID,
 } from '../../../src/shared/invest/session.ts';
+import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
 import type { DatasetReadContext } from '../../../src/shared/invest/dataset.ts';
 import type { ExecutorSessionApi } from 'dsh-invest-executor-api';
 
@@ -26,10 +28,11 @@ function api(patch: Partial<ExecutorSessionApi> = {}): ExecutorSessionApi {
 }
 
 describe('executor datasets', () => {
-  test('注册 session-view/journal，两者都是 journal delivery', () => {
+  test('注册 session-view/journal/execution-events，三者都是 journal delivery', () => {
     const datasets = createExecutorDatasets({ sessionsFor: async () => api() });
-    expect(datasets.map((one) => one.id)).toEqual([SESSION_VIEW_DATASET_ID, SESSION_JOURNAL_DATASET_ID]);
-    expect(datasets.map((one) => one.delivery)).toEqual(['journal', 'journal']);
+    expect(datasets.map((one) => one.id))
+      .toEqual([SESSION_VIEW_DATASET_ID, SESSION_JOURNAL_DATASET_ID, SESSION_EXECUTION_EVENTS_DATASET_ID]);
+    expect(datasets.map((one) => one.delivery)).toEqual(['journal', 'journal', 'journal']);
   });
 
   test('session-view 的 read 调 snapshot；journal 不支持一元读', async () => {
@@ -48,6 +51,114 @@ describe('executor datasets', () => {
     expect(() => view.subscribe!(context({}, '/ws') as never, () => {}))
       .toThrow('sessionId');
     expect(() => view.subscribe!(context({ sessionId: 'es1' }) as never, () => {}))
+      .toThrow('workspace');
+  });
+});
+
+
+function event(seq: number, type: string, data: Record<string, unknown>): ExecutorEvent {
+  return { v: 2, seq, at: 1_000 + seq, type, data } as unknown as ExecutorEvent;
+}
+
+describe('session-execution-events', () => {
+  test('只推选中的 order/fill；同单 100ms 合并成 fill；账户过滤', () => {
+    vi.useFakeTimers();
+    const emitted: unknown[] = [];
+    const datasets = createExecutorDatasets({
+      sessionsFor: async () => api(),
+      watchAppend: (_workspace, _sessionId, next) => {
+        captured = next;
+        return () => undefined;
+      },
+    });
+    let captured: ((event: ExecutorEvent) => void) | undefined;
+    const provider = datasets.find((one) => one.id === SESSION_EXECUTION_EVENTS_DATASET_ID)!;
+    const subscription = provider.subscribe!(
+      context({ sessionId: 'es1', accountId: 'a1' }, '/ws') as never,
+      (data) => emitted.push(data),
+    );
+
+    captured!(event(1, 'order/ack', { clientOrderId: 'co1', status: 'ack', executorId: 'e', accountId: 'a1' }));
+    captured!(event(2, 'order/partial', { clientOrderId: 'co1', status: 'partial', executorId: 'e', accountId: 'a1' }));
+    captured!(event(3, 'order/filled', { clientOrderId: 'co1', status: 'filled', executorId: 'e', accountId: 'a1' }));
+    captured!(event(4, 'fill/fill', {
+      clientOrderId: 'co1', fillId: 'f1', orderId: 'v1', instrument: 'BTC/USDT',
+      executorId: 'e', accountId: 'a1',
+    }));
+    captured!(event(5, 'order/ack', { clientOrderId: 'co2', status: 'ack', accountId: 'a2' }));
+    vi.advanceTimersByTime(100);
+
+    expect(emitted).toEqual([{
+      seq: 4, eventType: 'fill/fill', at: 1_004,
+      executorId: 'e', accountId: 'a1', instrument: 'BTC/USDT',
+      clientOrderId: 'co1', orderId: 'v1', fillId: 'f1',
+    }]);
+    subscription.stop();
+    vi.useRealTimers();
+  });
+
+  test('无归属事件只进会话级订阅；账户收窄的订阅跳过', () => {
+    vi.useFakeTimers();
+    const emitted: unknown[] = [];
+    let captured: ((event: ExecutorEvent) => void) | undefined;
+    const datasets = createExecutorDatasets({
+      sessionsFor: async () => api(),
+      watchAppend: (_workspace, _sessionId, next) => { captured = next; return () => undefined; },
+    });
+    const provider = datasets.find((one) => one.id === SESSION_EXECUTION_EVENTS_DATASET_ID)!;
+    const subscription = provider.subscribe!(
+      context({ sessionId: 'es1' }, '/ws') as never,
+      (data) => emitted.push(data),
+    );
+    captured!(event(1, 'order/adopted', { clientOrderId: 'ext_1', status: 'adopted', source: 'external' }));
+    vi.advanceTimersByTime(100);
+    expect(emitted).toEqual([{
+      seq: 1, eventType: 'order/adopted', at: 1_001,
+      clientOrderId: 'ext_1', status: 'adopted', source: 'external',
+    }]);
+    subscription.stop();
+    vi.useRealTimers();
+  });
+
+  test('stop 丢弃未发出的提示；read 不支持；v1 schema 已声明', async () => {
+    vi.useFakeTimers();
+    const emitted: unknown[] = [];
+    let captured: ((event: ExecutorEvent) => void) | undefined;
+    const datasets = createExecutorDatasets({
+      sessionsFor: async () => api(),
+      watchAppend: (_workspace, _sessionId, next) => { captured = next; return () => undefined; },
+    });
+    const provider = datasets.find((one) => one.id === SESSION_EXECUTION_EVENTS_DATASET_ID)!;
+    const subscription = provider.subscribe!(
+      context({ sessionId: 'es1' }, '/ws') as never,
+      (data) => emitted.push(data),
+    );
+    captured!(event(1, 'order/partial', { clientOrderId: 'co1', status: 'partial' }));
+    subscription.stop();
+    vi.advanceTimersByTime(100);
+    expect(emitted).toEqual([]);
+    await expect(provider.read(context({ sessionId: 'es1' }, '/ws')))
+      .rejects.toMatchObject({ code: 'not-implemented' });
+    expect(provider.current).toBe(1);
+    expect(provider.versions?.[1]?.schema).toBeDefined();
+    vi.useRealTimers();
+  });
+
+  test('坏参数与缺失监听在订阅入口拒绝', () => {
+    const missing = createExecutorDatasets({ sessionsFor: async () => api() })
+      .find((one) => one.id === SESSION_EXECUTION_EVENTS_DATASET_ID)!;
+    expect(() => missing.subscribe!(context({ sessionId: 'es1' }, '/ws') as never, () => {}))
+      .toThrow('没有接执行事件监听');
+
+    const provider = createExecutorDatasets({
+      sessionsFor: async () => api(),
+      watchAppend: () => () => undefined,
+    }).find((one) => one.id === SESSION_EXECUTION_EVENTS_DATASET_ID)!;
+    expect(() => provider.subscribe!(context({ sessionId: 'es1', unknown: 1 }, '/ws') as never, () => {}))
+      .toThrow('未知参数');
+    expect(() => provider.subscribe!(context({ sessionId: '' }, '/ws') as never, () => {}))
+      .toThrow('sessionId');
+    expect(() => provider.subscribe!(context({ sessionId: 'es1' }) as never, () => {}))
       .toThrow('workspace');
   });
 });

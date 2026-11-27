@@ -245,7 +245,10 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     await writeState();
   }
 
-  function writeFill(clientOrderId: string, fill: { qty: number; price: number; fee: number; orderId?: string; fillId?: string }): Promise<void> | undefined {
+  function writeFill(clientOrderId: string, fill: {
+    qty: number; price: number; fee: number;
+    orderId?: string; fillId?: string; instrument?: string;
+  }): Promise<void> | undefined {
     const next = (fillCounts.get(clientOrderId) ?? 0) + 1;
     fillCounts.set(clientOrderId, next);
     return write({
@@ -254,6 +257,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       data: {
         fillId: payloadText(fill.fillId) ?? payloadText(`${clientOrderId}:${String(now())}:${String(next)}`) ?? 'fill',
         orderId: payloadText(fill.orderId) ?? clientOrderId,
+        clientOrderId,
+        ...(payloadText(fill.instrument) === undefined ? {} : { instrument: payloadText(fill.instrument)! }),
         executorId: input.executorId,
         accountId: input.account.accountId,
         mode,
@@ -379,7 +384,11 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
             filledQty,
           });
           const fee = nonNegative(row['feeNotional']) ?? 0;
-          await writeFill(clientOrderId, { qty: filledQty, price: filledNotional / filledQty, fee, ...(orderId === undefined ? {} : { orderId }) });
+          await writeFill(clientOrderId, {
+            qty: filledQty, price: filledNotional / filledQty, fee,
+            instrument,
+            ...(orderId === undefined ? {} : { orderId }),
+          });
           await writeSnapshot();
         }
         return { requestId: call.actionId, status: 'accepted' };
@@ -397,7 +406,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         filledQty: fill?.qty ?? qty,
       });
       if (fill !== undefined) {
-        await writeFill(clientOrderId, fill);
+        await writeFill(clientOrderId, { ...fill, instrument });
         await writeSnapshot();
       }
       return { requestId: call.actionId, status: 'filled' };
@@ -507,6 +516,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       if (filledQty > already && price !== undefined) {
         await writeFill(id, {
           qty: filledQty - already, price, fee: fee ?? 0,
+          ...(order.instrument === undefined ? {} : { instrument: order.instrument }),
           ...(view.venueOrderId === undefined ? {} : { orderId: view.venueOrderId }),
         });
       }

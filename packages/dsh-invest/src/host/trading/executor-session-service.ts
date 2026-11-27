@@ -29,6 +29,8 @@ export interface ExecutorSessionServiceOptions {
   readonly now?: () => number;
   /** checkpoint 的间隔；缺省 500 条事件。 */
   readonly checkpointEvery?: number;
+  /** 订阅式 listener 抛错时的诊断出口；不影响写链。 */
+  readonly onListenerError?: (error: unknown) => void;
 }
 
 /**
@@ -50,6 +52,11 @@ export interface ExecutorSessionService {
   create(header: ExecutorSessionHeader): Promise<ExecutorSessionHandle>;
   open(sessionId: string): Promise<ExecutorSessionHandle | undefined>;
   append(handle: ExecutorSessionHandle, event: PendingExecutorEvent): Promise<void>;
+  /**
+   * 订阅本会话的成功 append（只为提示流，不是第二份日志）。
+   * 不校验会话是否存在；返回幂等 disposer。listener 同步调用，抛错被隔离。
+   */
+  watchAppend(sessionId: string, listener: (event: ExecutorEvent) => void): () => void;
   /** 终态返回 false；`created` 不可停（状态机只允许 created -> running）。 */
   stop(sessionId: string, reason?: string): Promise<boolean>;
   /** 已打开的 agent、终态或 session 不存在都返回 false。 */
@@ -121,6 +128,8 @@ export function createExecutorSessionService(
   const checkpoints = new Map<string, number>();
   /** 每条会话的 append 闸门；open/create 时建好，append 时增量维护。 */
   const gates = new Map<string, SessionGate>();
+  /** 会话 → append 监听者；since 保证订阅前的历史不会补发。 */
+  const appendWatchers = new Map<string, Set<{ listener: (event: ExecutorEvent) => void; since: number }>>();
 
   function gateOfHeader(header: ExecutorSessionHeader): SessionGate {
     return { index: createEventIndex([], header), subscriptions: new Set(), actionNames: new Map() };
@@ -231,8 +240,25 @@ export function createExecutorSessionService(
     }
     for (const event of stamped) assertExecutorEvent(event);
     await handle.append(stamped);
+    notifyAppend(handle.id, stamped);
     await maybeCheckpoint(handle, events[events.length - 1]!);
   };
+
+  /** 通知监听者；单个 listener 抛错不阻断其它订阅者，也不阻断写链。 */
+  function notifyAppend(sessionId: string, events: readonly ExecutorEvent[]): void {
+    const listeners = appendWatchers.get(sessionId);
+    if (listeners === undefined) return;
+    for (const event of events) {
+      for (const entry of [...listeners]) {
+        if (event.seq < entry.since) continue;
+        try {
+          entry.listener(event);
+        } catch (error) {
+          options.onListenerError?.(error);
+        }
+      }
+    }
+  }
 
   /**
    * 每 `checkpointEvery` 条事件写一次 `checkpoint/created`。digest 覆盖到当前 seq 的整份
@@ -365,6 +391,7 @@ export function createExecutorSessionService(
     stopping.clear();
     chains.clear();
     stoppingIds.clear();
+    appendWatchers.clear();
   };
 
   return {
@@ -376,6 +403,37 @@ export function createExecutorSessionService(
     },
 
     open: openOnce,
+
+    watchAppend(sessionId, listener) {
+      let disposed = false;
+      let added = false;
+      const entry = { listener, since: 0 };
+      /*
+       * 注册排进本会话的写链：在它之前已经写完（甚至已经落盘）的事件都属于历史，
+       * 不能因为通知还在微任务里就补发给新订阅者。之后的 append 排在注册之后，
+       * 不会被漏掉。
+       */
+      void serialized(sessionId, async () => {
+        if (disposed) return;
+        entry.since = (handles.get(sessionId)?.lastSeq ?? 0) + 1;
+        let set = appendWatchers.get(sessionId);
+        if (set === undefined) {
+          set = new Set();
+          appendWatchers.set(sessionId, set);
+        }
+        set.add(entry);
+        added = true;
+      });
+      return () => {
+        if (disposed) return;
+        disposed = true;
+        if (!added) return;
+        const current = appendWatchers.get(sessionId);
+        if (current === undefined) return;
+        current.delete(entry);
+        if (current.size === 0) appendWatchers.delete(sessionId);
+      };
+    },
 
     async append(handle, event) {
       // 判据放在入链之前：stop 已开始的写入 fail closed，而 stop 之前已经排队的写入由
