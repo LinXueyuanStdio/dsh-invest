@@ -314,6 +314,8 @@ export interface CalendarRow {
   readonly forecast?: string;
   /** 展示文本，已含上游单位。 */
   readonly actual?: string;
+  /** 华尔街见闻的日历条目页；没有原文页的事件不出现。只允许 http(s)。 */
+  readonly url?: string;
 }
 
 /**
@@ -329,9 +331,10 @@ export interface CalendarPayload {
 /**
  * 并购重组事件的一行。
  *
- * `name` 是**交易标的**（东财 `H_COMNAME`），不是上市公司名；`code` 是事件所属的
- * 上市公司（`SCODE`），可能缺席（标的不是上市公司时东财也不给代码）。`acquirer`
- * 是东财列的买方（`S_COMNAME`），卖方不在载荷里 —— 卡片只需要「谁在买什么」。
+ * `name` 是**交易标的**（东财 `H_COMNAME`），不是上市公司名；`code`/`listedName` 是
+ * 事件所属的上市公司（`SCODE`/`SNAME`），可能缺席（标的不是上市公司时东财也不给代码）。
+ * 界面把这两个字段标成「上市公司」，不与标的混读。`acquirer` 是东财列的买方
+ * （`S_COMNAME`），卖方不在载荷里 —— 卡片只需要「谁在买什么」。
  *
  * `amount` 是**人民币元**：上游 `JYJE` 是万元，host 已乘 10^4 换算。只有币种是人民币 /
  * CNY 时才输出，外币交易直接不输出 —— 载荷没有币种字段，把港元数字标成元就是假数。
@@ -343,6 +346,8 @@ export interface MaRow {
   readonly date: string;
   /** 6 位上市公司代码；上游没有或不合法时不出现。 */
   readonly code?: string;
+  /** 上市公司名（`SNAME`）；代码与名字都缺时只画标的，不编造。 */
+  readonly listedName?: string;
   /** 交易标的（`H_COMNAME`）。 */
   readonly name: string;
   /** 买方（`S_COMNAME`）；卖方的关联方常为空。 */

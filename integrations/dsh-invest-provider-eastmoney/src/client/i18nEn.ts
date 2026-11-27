@@ -66,6 +66,7 @@ export const DICT_EN = {
   'ma.date': 'Date',
   'ma.name': 'Target',
   'ma.code': 'Stock code',
+  'ma.listed': 'Listed co.',
   'ma.acquirer': 'Buyer',
   'ma.progress': 'Progress',
   'ma.amount': 'Amount',

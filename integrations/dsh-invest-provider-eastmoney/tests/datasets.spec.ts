@@ -784,6 +784,8 @@ const CALENDAR_FIXTURE = {
         previous: '3.15',
         calendar_type: 'FD',
         unit: '%',
+        // 非 http(s) 的 uri 不收:只有原文页才是可点的。
+        uri: 'javascript:alert(1)',
       },
       {
         id: 1,
@@ -796,6 +798,7 @@ const CALENDAR_FIXTURE = {
         previous: '0.1',
         calendar_type: 'FD',
         unit: '万人',
+        uri: 'https://wallstreetcn.com/calendar/US141129/overview',
       },
       {
         id: 3,
@@ -843,6 +846,7 @@ describe('eastmoney:calendar', () => {
           country: '美国',
           previous: '0.1万人',
           forecast: '0.2万人',
+          url: 'https://wallstreetcn.com/calendar/US141129/overview',
         },
         {
           date: '2026-11-20',
@@ -1130,6 +1134,7 @@ describe('eastmoney:ma', () => {
         {
           date: '2026-11-19',
           code: '600095',
+          listedName: '湘财股份',
           name: '上海大智慧股份有限公司',
           acquirer: '湘财股份有限公司',
           progress: '交易所中止审核',

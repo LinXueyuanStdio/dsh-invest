@@ -1,11 +1,10 @@
 /**
  * 并购重组卡与详情。
  *
- * 卡片画 6 个**最近披露**的事件（日期 / 交易标的 / 买方 / 进展 / 金额），**没有标的
- * 行** —— 并购标的未必是上市公司，点卡片任何位置都由首页外框打开详情，所以这里一行
- * 按钮都不挂。详情是更大的事件表：日期 / 交易标的 / 股票代码 / 买方 / 进展 / 金额
- * （股票代码属于事件所属的上市公司，卡片的交易标的栏里不放它，避免被读成标的代码）；
- * 最多 20 行（与 dataset 的默认 `limit` 一致，不再声称「全部」）。
+ * 卡片画 6 个**最近披露**的事件（日期 / 交易标的 / 进展 / 金额）。事件所属的上市公司
+ * （`code` + `listedName`）在标的下面画成带「上市公司」标签的按钮 —— 它不等于交易标的，
+ * 只给它挂动作；点整行仍然进详情。并购标的本身未必是上市公司，所以不挂动作。
+ * 详情是同一份行、最多 20 条（与 dataset 的默认 `limit` 一致，不再声称「全部」）。
  *
  * 载荷的解析规则只在 `eventsOf` 一处：缺日期/标的/进展的行丢掉；代码、买方、金额
  * 缺失就不出现（详情用 `—` 占位，卡片不画「买方 —」）。`amount` 已是人民币元（host
@@ -20,6 +19,7 @@
 
 import type { ReactElement } from 'react';
 import type { HomeCardDetailProps, HomeCardProps } from 'dsh-invest-home/client/service';
+import { instrumentIdOf } from '../../shared/descriptor.ts';
 import {
   CardBody,
   DASH,
@@ -42,6 +42,7 @@ const DETAIL_ROWS = 20;
 interface EventRow {
   readonly date: string;
   readonly code?: string;
+  readonly listedName?: string;
   readonly name: string;
   readonly acquirer?: string;
   readonly progress: string;
@@ -63,6 +64,7 @@ function eventsOf(value: unknown): readonly EventRow[] | undefined {
     const progress = textOf(row['progress']);
     if (date === undefined || name === undefined || progress === undefined) continue;
     const code = textOf(row['code']);
+    const listedName = textOf(row['listedName']);
     const acquirer = textOf(row['acquirer']);
     const amount = numberOf(row['amount']);
     parsed.push({
@@ -70,6 +72,7 @@ function eventsOf(value: unknown): readonly EventRow[] | undefined {
       name,
       progress,
       ...(code === undefined ? {} : { code }),
+      ...(listedName === undefined ? {} : { listedName }),
       ...(acquirer === undefined ? {} : { acquirer }),
       ...(amount === undefined ? {} : { amount }),
     });
@@ -83,16 +86,32 @@ function shortDateOf(date: string): string {
   return match === null ? date : `${match[1]}-${match[2]}`;
 }
 
-/** 卡片里的一行事件（不是按钮：整卡点击归首页外框）。 */
+/**
+ * 事件所属的上市公司。
+ *
+ * 只有代码能打开时才算「可点」；名字缺失就显示代码，不编造公司名。
+ * @param row - 一行事件。
+ * @returns instrument id、展示名与代码；没有代码时 undefined。
+ */
+function listedOf(row: EventRow): { readonly instrumentId: string; readonly name: string; readonly code: string } | undefined {
+  if (row.code === undefined) return undefined;
+  return {
+    instrumentId: instrumentIdOf(row.code),
+    name: row.listedName ?? row.code,
+    code: row.code,
+  };
+}
+
+/** 卡片里的一行事件（行本身不是按钮：整卡点击归首页外框；上市公司是行内按钮）。 */
 function MaLine(props: {
   readonly row: EventRow;
   readonly index: number;
   readonly locale?: string;
-  /** 详情多给一行股票代码:它是事件所属上市公司,不是交易标的。 */
-  readonly detail?: boolean;
+  openInstrument(instrumentId: string, template?: string, name?: string): void;
 }): ReactElement {
   const t = translator(props.locale);
   const { row } = props;
+  const listed = listedOf(row);
   return (
     <div
       className="dsh-invest-eastmoney-ma-row"
@@ -103,8 +122,20 @@ function MaLine(props: {
       <span className="dsh-invest-eastmoney-ma-main">
         <span className="dsh-invest-eastmoney-ma-name" title={row.name}>{row.name}</span>
         <span className="dsh-invest-eastmoney-ma-meta">
-          {props.detail !== true || row.code === undefined ? null : (
-            <span className="dsh-invest-eastmoney-ma-code">{row.code}</span>
+          {listed === undefined ? null : (
+            <button
+              type="button"
+              className="dsh-invest-eastmoney-ma-listed"
+              data-card-interactive="true"
+              data-ma-listed={listed.code}
+              onClick={() => { props.openInstrument(listed.instrumentId, undefined, listed.name); }}
+            >
+              <span className="dsh-invest-eastmoney-ma-listed-label">{t('ma.listed')}</span>
+              {row.listedName === undefined ? null : (
+                <span className="dsh-invest-eastmoney-ma-listed-name">{row.listedName}</span>
+              )}
+              <span className="dsh-invest-eastmoney-ma-code">{listed.code}</span>
+            </button>
           )}
           {row.acquirer === undefined ? null : (
             <span className="dsh-invest-eastmoney-ma-acquirer" title={row.acquirer}>
@@ -148,6 +179,7 @@ export function MaCard(props: HomeCardProps): ReactElement {
                     row={row}
                     index={index}
                     locale={props.locale}
+                    openInstrument={props.openInstrument}
                   />
                 ))}
               </div>
@@ -192,7 +224,7 @@ export function MaDetail(props: HomeCardDetailProps): ReactElement {
                     row={row}
                     index={index}
                     locale={props.locale}
-                    detail
+                    openInstrument={props.openInstrument}
                   />
                 ))}
               </div>

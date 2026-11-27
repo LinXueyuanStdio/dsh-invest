@@ -868,6 +868,7 @@ function parseCalendar(
       seen.add(id);
     }
     const country = textOf(item['country']);
+    const uri = textOf(item['uri']);
     const unit = textOf(item['unit']);
     const previous = calendarValueOf(item['previous'], unit);
     const forecast = calendarValueOf(item['forecast'], unit);
@@ -882,6 +883,7 @@ function parseCalendar(
       ...(previous === undefined ? {} : { previous }),
       ...(forecast === undefined ? {} : { forecast }),
       ...(actual === undefined ? {} : { actual }),
+      ...(uri === undefined || !/^https?:\/\//.test(uri) ? {} : { url: uri }),
     });
   }
   rows.sort((left, right) => left.sort - right.sort);
@@ -1035,6 +1037,7 @@ function parseMa(body: Record<string, unknown>, limit: number): MaPayload {
     const progress = textOf(row['JD']);
     if (date === undefined || name === undefined || progress === undefined) continue;
     const code = tickerOf(row['SCODE']);
+    const listedName = textOf(row['SNAME']);
     const acquirer = textOf(row['S_COMNAME']);
     const amount = maAmountOf(row);
     rows.push({
@@ -1042,6 +1045,7 @@ function parseMa(body: Record<string, unknown>, limit: number): MaPayload {
       name,
       progress,
       ...(code === undefined ? {} : { code }),
+      ...(listedName === undefined ? {} : { listedName }),
       ...(acquirer === undefined ? {} : { acquirer }),
       ...(amount === undefined ? {} : { amount }),
     });
