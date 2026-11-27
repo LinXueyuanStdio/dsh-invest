@@ -4,6 +4,7 @@
 |---|---|---|
 | US-1 | [`01-open-assets.spec.ts`](./01-open-assets.spec.ts) | 从交易页回到投资导航组，打开「资产」；默认落到有数据的策略切片、账户空态与「看策略」出口 |
 | US-2 | [`02-asset-layout.spec.ts`](./02-asset-layout.spec.ts) | 默认栏宽下的 hero/构成带/六格数字行/折叠账目/对账,以及 390 与深色下的可读性 |
+| US-3 | [`03-asset-sort-filter.spec.ts`](./03-asset-sort-filter.spec.ts) | 持仓按敞口/盈亏排序、按多空筛选、计数与恢复；两种排序给不同顺序才看得出来 |
 
 ## 前置数据
 
@@ -11,8 +12,9 @@ US-1 自己用真实点击建一条 Strategy 与一条 paper Executor Session（
 paper 账户是 Executor Session 的内部账，不出现在账户切片里；资产页因此落在策略切片。
 想看到真实持仓，需要在交易页启动 Executor Session 并下 paper 单。
 
-US-2 用 `page.route` 固定 `/dsh-invest/trading/portfolios` 的响应（多空持仓、两个账户、一条对账差额），
-判断的是版面而不是某一刻的真实权益；不依赖公网。
+US-2 / US-3 用 `page.route` 固定 `/dsh-invest/trading/portfolios` 的响应（多空持仓、多个账户、
+对账差额；US-3 的三行仓位让敞口序与盈亏序不同），判断的是版面与交互而不是某一刻的真实权益；
+不依赖公网。
 
 ## 跑
 

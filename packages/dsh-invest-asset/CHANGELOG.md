@@ -19,6 +19,8 @@
 
 ### Added
 
+- 持仓支持按敞口 / 盈亏排序与按多空筛选：表头工具条、筛选计数（可见 / 总数）、
+  筛选空态；选择是整页镜头，切组合与切切片都保持，且不改变 hero 与构成带的口径。
 - 策略切片说明合计口径（同一标的跨策略会被加两次），不与账户切片的真实敞口混同。
 - 新增 `asset.hero.*` / `asset.stat.*` / `asset.composition.*` / `asset.book.*` /
   `asset.empty.*` 文案；删除被替代的 `asset.kpi.*` 与 `asset.detail.*`。

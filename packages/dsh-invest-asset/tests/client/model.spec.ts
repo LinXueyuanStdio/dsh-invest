@@ -12,9 +12,10 @@ import {
   reconciliationRowsOf,
   sliceViews,
   totalsOf,
+  visiblePositionRows,
 } from '../../src/client/model.ts';
 import { createAssetApi, type AssetPortfolio } from '../../src/client/api.ts';
-import { BODY_WIRE } from './helpers/fixtures.ts';
+import { ACCOUNT_WIRE, BODY_WIRE } from './helpers/fixtures.ts';
 
 /** 用真实响应解析出模型对象,而不是手写第二份形状(避免夹具漂移)。 */
 async function parsed(): Promise<readonly AssetPortfolio[]> {
@@ -160,5 +161,47 @@ describe('preferredSliceOf / reconciliationRowsOf', () => {
     const rows = reconciliationRowsOf(views);
     expect(rows.map((row) => row.instrumentId)).toEqual(['ETH/USDT']);
     expect(rows[0]?.portfolioLabel).toBe('Paper · Main');
+  });
+});
+
+
+describe('visiblePositionRows', () => {
+  /** 敞口序与盈亏序刻意不同;另带一个平仓行验证筛选边界。 */
+  const view: AssetPortfolio = {
+    ...ACCOUNT_WIRE,
+    positions: [
+      { instrumentId: 'AAA', qty: 1, avgPrice: 3_000, markPrice: 3_000, notional: 3_000, unrealizedPnl: -100, weight: 0.3 },
+      { instrumentId: 'BBB', qty: -1, avgPrice: 2_000, markPrice: 2_000, notional: -2_000, unrealizedPnl: 900, weight: -0.2 },
+      { instrumentId: 'CCC', qty: 1, avgPrice: 1_000, markPrice: 1_000, notional: 1_000, unrealizedPnl: 50, weight: 0.1 },
+      { instrumentId: 'DDD', qty: 0, avgPrice: 500, markPrice: 500, notional: 0, unrealizedPnl: 0, weight: 0 },
+    ],
+    exposure: { net: 2_000, gross: 6_000 },
+    realizedPnl: 0,
+    unrealizedPnl: 850,
+  };
+  const ids = (sort: 'exposure' | 'pnl', side: 'all' | 'long' | 'short' = 'all'): string[] =>
+    visiblePositionRows(view, sort, side).map((row) => row.instrumentId);
+
+  it('默认按敞口降序', () => {
+    expect(ids('exposure')).toEqual(['AAA', 'BBB', 'CCC', 'DDD']);
+  });
+
+  it('按盈亏降序;并列时按敞口、再按标的', () => {
+    expect(ids('pnl')).toEqual(['BBB', 'CCC', 'DDD', 'AAA']);
+    const tie: AssetPortfolio = {
+      ...view,
+      positions: [
+        { instrumentId: 'X', qty: 1, avgPrice: 100, markPrice: 100, notional: 100, unrealizedPnl: 10, weight: 0 },
+        { instrumentId: 'Y', qty: 1, avgPrice: 100, markPrice: 100, notional: 200, unrealizedPnl: 10, weight: 0 },
+      ],
+    };
+    expect(visiblePositionRows(tie, 'pnl', 'all').map((row) => row.instrumentId)).toEqual(['Y', 'X']);
+  });
+
+  it('多/空筛选只留对应方向;平仓与排序无关', () => {
+    expect(ids('exposure', 'long')).toEqual(['AAA', 'CCC']);
+    expect(ids('exposure', 'short')).toEqual(['BBB']);
+    expect(ids('pnl', 'long')).toEqual(['CCC', 'AAA']);
+    expect(ids('pnl', 'short')).toEqual(['BBB']);
   });
 });

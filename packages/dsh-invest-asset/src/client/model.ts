@@ -110,6 +110,38 @@ export function positionRowsOf(view: AssetPortfolio): readonly AssetPositionRow[
     });
 }
 
+/** 持仓排序:敞口(市值绝对值)或未实现盈亏。 */
+export type PositionSort = 'exposure' | 'pnl';
+
+/** 持仓方向筛选。 */
+export type PositionSide = 'all' | 'long' | 'short';
+
+/**
+ * 持仓的可见行:先按方向筛,再按排序。
+ *
+ * 两个排序都按降序;并列时先看敞口再看标的,保证刷新之间顺序稳定。
+ * @param view - 组合切片。
+ * @param sort - 排序方式。
+ * @param side - 方向筛选。
+ * @returns 行。
+ */
+export function visiblePositionRows(
+  view: AssetPortfolio,
+  sort: PositionSort,
+  side: PositionSide,
+): readonly AssetPositionRow[] {
+  const rows = positionRowsOf(view).filter((row) => side === 'all' || row.side === side);
+  if (sort === 'exposure') return rows;
+  return [...rows].sort((left, right) => {
+    const byPnl = right.unrealizedPnl - left.unrealizedPnl;
+    if (byPnl !== 0) return byPnl;
+    const byNotional = Math.abs(right.notional) - Math.abs(left.notional);
+    return byNotional !== 0
+      ? byNotional
+      : (left.instrumentId < right.instrumentId ? -1 : left.instrumentId > right.instrumentId ? 1 : 0);
+  });
+}
+
 /**
  * 对账残差:只保留差额非零的行。
  * @param view - 组合切片(只有账户切片有对账)。

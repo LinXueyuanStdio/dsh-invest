@@ -66,9 +66,18 @@ export const DICT_EN = {
   'asset.col.weight': 'Weight',
   'asset.col.unrealized': 'Unrealized',
 
+  'asset.positions.title': 'Positions',
+  'asset.positions.countFiltered': '{n} / {total}',
   'asset.positions.qtyAvg': '{qty} @ {avg}',
   'asset.positions.mark': 'Mark {price}',
   'asset.positions.empty': 'No open positions.',
+  'asset.positions.filteredEmpty': 'No positions match the filter.',
+  'asset.positions.sort': 'Sort',
+  'asset.positions.sortBy': 'Sort positions by',
+  'asset.positions.sortExposure': 'Exposure',
+  'asset.positions.sortPnl': 'P&L',
+  'asset.positions.sideBy': 'Filter positions by side',
+  'asset.positions.sideAll': 'All',
 
   'asset.side.long': 'Long',
   'asset.side.short': 'Short',

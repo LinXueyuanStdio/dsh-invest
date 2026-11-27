@@ -492,6 +492,82 @@ export const ASSET_CSS = `
   padding: 0 0 10px;
 }
 
+.dsh-invest-asset-positions-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 2px 0 4px;
+}
+
+.dsh-invest-asset-positions-title {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--asset-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.dsh-invest-asset-positions-count {
+  color: var(--asset-text-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-asset-positions-tools {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.dsh-invest-asset-positions-label {
+  color: var(--asset-muted);
+  font-size: 11px;
+}
+
+.dsh-invest-asset-segment {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* 排序与方向是两组:一条发丝线把它们分开,否则五个小胶囊读成一串。 */
+.dsh-invest-asset-segment + .dsh-invest-asset-segment {
+  margin-left: 2px;
+  padding-left: 8px;
+  border-left: 1px solid var(--asset-rule);
+}
+
+.dsh-invest-asset-segment-btn {
+  padding: 2px 7px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: var(--asset-muted);
+  background: transparent;
+  cursor: pointer;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.dsh-invest-asset-segment-btn[aria-pressed='true'] {
+  border-color: var(--asset-rule);
+  color: var(--asset-text);
+}
+
+@media (hover: hover) {
+  .dsh-invest-asset-segment-btn:hover {
+    background: var(--asset-hover);
+  }
+}
+
+.dsh-invest-asset-segment-btn:focus-visible {
+  outline: 2px solid var(--asset-accent);
+  outline-offset: 2px;
+}
+
 .dsh-invest-asset-table-wrap {
   container-type: inline-size;
   overflow-x: auto;
@@ -820,6 +896,12 @@ export const ASSET_CSS = `
     min-height: 44px;
   }
 
+  .dsh-invest-asset-segment-btn {
+    min-height: 40px;
+    padding: 8px 10px;
+    font-size: 13px;
+  }
+
   .dsh-invest-asset-check {
     min-height: 40px;
   }
@@ -864,6 +946,10 @@ export const ASSET_CSS = `
 
   .dsh-invest-asset-book-row {
     flex-wrap: wrap;
+  }
+
+  .dsh-invest-asset-positions-head {
+    align-items: flex-start;
   }
 
   .dsh-invest-asset-recon-table td {

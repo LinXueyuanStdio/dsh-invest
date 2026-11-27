@@ -65,9 +65,18 @@ export const DICT_ZH = {
   'asset.col.weight': '权重',
   'asset.col.unrealized': '未实现',
 
+  'asset.positions.title': '持仓',
+  'asset.positions.countFiltered': '{n} / {total}',
   'asset.positions.qtyAvg': '{qty} @ {avg}',
   'asset.positions.mark': '现价 {price}',
   'asset.positions.empty': '没有持仓。',
+  'asset.positions.filteredEmpty': '没有符合筛选的持仓。',
+  'asset.positions.sort': '排序',
+  'asset.positions.sortBy': '排序方式',
+  'asset.positions.sortExposure': '敞口',
+  'asset.positions.sortPnl': '盈亏',
+  'asset.positions.sideBy': '方向筛选',
+  'asset.positions.sideAll': '全部',
 
   'asset.side.long': '多',
   'asset.side.short': '空',
