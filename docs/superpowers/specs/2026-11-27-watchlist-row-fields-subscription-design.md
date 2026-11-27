@@ -662,6 +662,8 @@ S1（契约 + 轮询）与 S2（ticker 持订阅 + 节流快照）已落地：
   `开盘价`/`Open`（I2）；surface 的 market 映射按 document 记忆（I3）；轮询分组支持
   `refresh()`（M11）；轮询过滤非有限值、单一 cancel 槽、ticker 拒绝无 facet 也回退
   轮询（M2–M5）。
+- 后续（2026-11-27）：字段并集抽成 `quotesFieldsOf`（M1）；`QuoteService` 缓存
+  条目上限 256、超过淘汰最旧（M7）。
 - 行契约四字段由**宿主**并进 `fields`，客户端只交可见列字段。
 
 **S3（部分，2026-11-27）**：东财 QuoteFacet 提供
