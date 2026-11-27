@@ -146,6 +146,18 @@ describe('行情', () => {
     expect(built).toBe(1);
   });
 
+  it('行情读路径的拨号也发 feed.request(与数据面共用同一份遥测)', async () => {
+    const events: string[] = [];
+    const runtime = createInvestRuntime({
+      resolveRoot: async () => current,
+      fetchImpl: upstream().fetchImpl,
+      telemetry: (name) => { events.push(name); },
+    });
+    await runtime.write(customAt('https://a.test'));
+    await (await runtime.feed()).bars(query);
+    expect(events).toContain('feed.request');
+  });
+
   it('设置变了 → 造新实例(代理/baseUrl 不用重启宿主就生效)', async () => {
     const recording = upstream();
     const runtime = makeRuntime(recording.fetchImpl);

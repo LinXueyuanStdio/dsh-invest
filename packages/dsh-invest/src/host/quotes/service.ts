@@ -42,6 +42,20 @@ interface Cached {
   readonly at: number;
 }
 
+/**
+ * 批量 facet 的失败是不是「上游暂时不可用」。
+ *
+ * 只看 provider 自己标的码(`upstream-error` / `rate-limited`);没有码的异常
+ * 仍按老路子回退 —— 那可能是这个切面本身不支持批量,换个源还真能出价。
+ * @param error - facet 抛出的异常。
+ * @returns 暂时性失败时为 true。
+ */
+function isTransientFailure(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const code = (error as { code?: unknown }).code;
+  return code === 'upstream-error' || code === 'rate-limited';
+}
+
 function venueOf(id: string): string | undefined {
   const at = id.indexOf(':');
   return at <= 0 ? undefined : id.slice(0, at);
@@ -84,6 +98,8 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
       const ttl = Math.max(cacheTtlMs, (readOptions.refreshSec ?? 5) * 1_000);
       const rows: QuoteRow[] = [];
       const pending = new Set(ids);
+      /** 本轮 facet 已证明上游不可用的 id:后面不再逐只票读 bar。 */
+      const noFallback = new Set<string>();
 
       for (const group of groupBy(ids, options.marketOf)) {
         const { venue, market, ids: venueIds } = group;
@@ -100,8 +116,16 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
               cache.set(cacheKey, { rows: batch.rows, at: now() });
               apply(batch.rows, venueIds, rows, pending);
               for (const id of batch.missing ?? []) pending.add(id);
-            } catch {
-              // 批量失败：这组全部交给 ticker 聚合。
+            } catch (error) {
+              /*
+               * 上游不可用时**不再逐只票兜底**:兜底是 N 次 bar 读(日线 + 分钟线),
+               * 而 facet 刚挂在同一批上游上,回退链只会把 1 个请求放大成 2N 个。
+               * `missing`(结构上没覆盖)仍然兜底 —— 那是「这个源本来就没有」,
+               * 与「这个源现在连不上」不是一回事。
+               */
+              if (isTransientFailure(error)) {
+                for (const id of venueIds) noFallback.add(id);
+              }
             }
           }
         }
@@ -109,7 +133,10 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
 
       if (pending.size > 0) {
         try {
-          const fallback = await options.aggregator.read([...pending], workspace === undefined ? {} : { workspace });
+          const fallback = await options.aggregator.read([...pending], {
+            ...(workspace === undefined ? {} : { workspace }),
+            ...(noFallback.size === 0 ? {} : { barsFallback: (id: string) => !noFallback.has(id) }),
+          });
           for (const row of fallback.rows) {
             if (!pending.has(row.instrumentId)) continue;
             rows.push(row);

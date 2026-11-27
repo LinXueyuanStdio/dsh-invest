@@ -39,6 +39,21 @@ describe('TickerAggregator', () => {
     expect(batch.missing).toEqual(['a:2']);
   });
 
+  test('barsFallback 说不的 id 不读 bar(流仍然等)', async () => {
+    const hub = { subscribe: vi.fn(async () => { throw Object.assign(new Error('no-ticker'), { code: 'not-covered' }); }) } as unknown as Pick<InvestHub, 'subscribe'>;
+    const bars = vi.fn(async (target: { readonly instrumentId: string }) => ({
+      instrumentId: target.instrumentId,
+      price: 3,
+      timestamp: 1,
+    }));
+    const aggregator = createTickerAggregator({ hub, timeoutMs: 20, bars });
+    const batch = await aggregator.read(['a:1', 'a:2'], { barsFallback: (id) => id === 'a:2' });
+    expect(bars).toHaveBeenCalledTimes(1);
+    expect(bars).toHaveBeenCalledWith(expect.objectContaining({ instrumentId: 'a:2' }), undefined);
+    expect(batch.rows.map((row) => row.instrumentId)).toEqual(['a:2']);
+    expect(batch.missing).toEqual(['a:1']);
+  });
+
   test('坏 id 直接 missing', async () => {
     const aggregator = createTickerAggregator({ hub: hubOf() });
     const batch = await aggregator.read(['bad']);

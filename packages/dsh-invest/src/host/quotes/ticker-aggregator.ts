@@ -20,9 +20,22 @@ export interface TickerTarget {
   readonly family?: 'spot' | 'stock' | 'perp' | 'future' | 'option' | 'fx';
 }
 
+/** 一次 ticker 首帧收集的选项。 */
+export interface TickerReadOptions {
+  readonly workspace?: string;
+  /**
+   * 这个 id 还允不允许 bars 兜底,缺省允许。
+   *
+   * 批量报价切面刚因上游不可用时,调用方会把这里关掉:每只票的兜底是一次日线 +
+   * 一次分钟线,一只票就把 1 个请求放大成 2 个。ticker 首帧仍然等 —— 流和 REST
+   * 不是同一条链路。
+   */
+  readonly barsFallback?: (id: string) => boolean;
+}
+
 /** 聚合面。 */
 export interface TickerAggregator {
-  read(ids: readonly string[], options?: { readonly workspace?: string }): Promise<QuoteBatch>;
+  read(ids: readonly string[], options?: TickerReadOptions): Promise<QuoteBatch>;
 }
 
 /** 构造参数。 */
@@ -100,7 +113,7 @@ export function createTickerAggregator(options: TickerAggregatorOptions): Ticker
             settled = true;
             subscription?.stop();
             if (timer !== undefined) clearTimeout(timer);
-            if (options.bars === undefined) {
+            if (options.bars === undefined || readOptions.barsFallback?.(id) === false) {
               missing.push(id);
               resolve();
               return;

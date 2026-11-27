@@ -855,7 +855,13 @@ describe('失败负缓存与退避', () => {
       10_000,
       { guard },
     );
-    const feed = createHostFeed({ fetchJson, venues: [...VENUES, TEST_VENUE], now: () => now });
+    // 这条测的是出站守卫:读级负缓存会先一步复用错误,把它关掉。
+    const feed = createHostFeed({
+      fetchJson,
+      venues: [...VENUES, TEST_VENUE],
+      now: () => now,
+      negativeTtlMs: 0,
+    });
     const query: FeedQuery = { venue: 'binance', ticker: 'BTCUSDT', timeframe: '1', limit: 5 };
 
     await expect(feed.bars(query)).rejects.toThrow(/ETIMEDOUT/);

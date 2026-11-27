@@ -103,3 +103,83 @@ describe('超时与并发闸', () => {
     expect(calls).toBe(1);
   });
 });
+
+describe('连接层失败的重拨', () => {
+  const socketError = (): Error => Object.assign(new TypeError('fetch failed'), {
+    cause: Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' }),
+  });
+
+  it('第一枪被掐断、第二枪通:结果照常,守卫不被点着', async () => {
+    let now = 0;
+    const guard = createOutboundGuard({ now: () => now, baseTtlMs: 2_000 });
+    let calls = 0;
+    const fetchJson = createFetchJson(async () => {
+      calls += 1;
+      if (calls === 1) throw socketError();
+      return { status: 200, text: async () => '{"ok":true}', json: async () => ({ ok: true }) };
+    }, 50, { guard });
+
+    await expect(fetchJson(EXCHANGE_INFO)).resolves.toMatchObject({ status: 200 });
+    expect(calls).toBe(2);
+    // 一次闪断不该把端点关进冷却:下一轮要能立刻再发。
+    expect(guard.admit(EXCHANGE_INFO)).toBeUndefined();
+  });
+
+  it('两枪都被掐断才报错:消息带 errno,守卫被点着一次', async () => {
+    let now = 0;
+    const guard = createOutboundGuard({ now: () => now, baseTtlMs: 2_000 });
+    let calls = 0;
+    const fetchJson = createFetchJson(async () => {
+      calls += 1;
+      throw socketError();
+    }, 50, { guard });
+
+    await expect(fetchJson(EXCHANGE_INFO)).rejects.toMatchObject({
+      code: 'upstream-error',
+      message: expect.stringContaining('fetch failed:UND_ERR_SOCKET'),
+    });
+    expect(calls).toBe(2);
+    expect(guard.admit(EXCHANGE_INFO)).toBe(2_000);
+  });
+
+  it('不是「连接被掐断」的失败不重拨:DNS/代理拒绝再打也不会变', async () => {
+    let calls = 0;
+    const fetchJson = createFetchJson(async () => {
+      calls += 1;
+      throw Object.assign(new TypeError('fetch failed'), {
+        cause: Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' }),
+      });
+    }, 50);
+
+    await expect(fetchJson(EXCHANGE_INFO)).rejects.toMatchObject({ code: 'upstream-error' });
+    expect(calls).toBe(1);
+  });
+
+  it('POST 不重拨:写操作可能已经生效,重发是赌博', async () => {
+    let calls = 0;
+    const fetchJson = createFetchJson(async () => {
+      calls += 1;
+      throw socketError();
+    }, 50);
+
+    await expect(fetchJson(EXCHANGE_INFO, { method: 'POST', body: '{}' })).rejects.toMatchObject({
+      code: 'upstream-error',
+      message: expect.stringContaining('fetch failed:UND_ERR_SOCKET'),
+    });
+    expect(calls).toBe(1);
+  });
+
+  it('超时不重拨:慢链路重拨只会把超时翻倍', async () => {
+    let calls = 0;
+    const fetchJson = createFetchJson(async () => {
+      calls += 1;
+      throw Object.assign(new Error('aborted'), { name: 'TimeoutError' });
+    }, 50);
+
+    await expect(fetchJson(EXCHANGE_INFO)).rejects.toMatchObject({
+      code: 'upstream-error',
+      message: expect.stringContaining('上游请求超时'),
+    });
+    expect(calls).toBe(1);
+  });
+});

@@ -6,7 +6,9 @@
  *
  * 四条不变量,每条都对应一类真实故障:
  *
- * 1. **失败不进缓存。** 否则一次 429 会被固化到进程结束,用户点重试也打不到上游。
+ * 1. **失败不进 K 线缓存。** 否则一次 429 会被固化到进程结束,用户点重试也打不到上游。
+ *    只有「上游不可用」的读另记一本 5 秒的负缓存(`negativeTtlMs`):同一窗口在这
+ *    5 秒里复用同一个错误、不重跑取数链 —— 那是防重放,不是把失败当数据。
  * 2. **同 key 并发只打一次上游。** 画布 + 状态行 + 指标引擎可能同时要同一根序列,
  *    各自打一次就是三次限速风险。
  * 3. **缓存键不含窗口,但缓存值记住「生效窗口」。** 键含 `from/to` 会让「每次
@@ -214,11 +216,57 @@ export type FetchJson = (
 /** 缺省的上游超时:挂住的 socket 不能让路由/单飞永远 pending。 */
 const DEFAULT_TIMEOUT_MS = 10_000;
 
+/**
+ * 连接被对端掐断时的重拨次数(含第一次)。
+ *
+ * 网关会成片地「连上了但一个字节不回」(empty reply),下一枪常常就通。只重拨这
+ * 一类:超时说明链路本来就慢,重拨会把 10 秒变成 20 秒;DNS/代理拒绝再打也不会变。
+ */
+const DIAL_ATTEMPTS = 2;
+
+/** 值得再拨一次的 errno 白名单(`fetch` 把原因放在 `cause.code` 上)。 */
+const RETRYABLE_DIAL_CODES = new Set([
+  'ECONNRESET',
+  'ECONNABORTED',
+  'EPIPE',
+  'UND_ERR_SOCKET',
+  'UND_ERR_CLOSED',
+]);
+
+/**
+ * 这次拨号失败是不是「连接被对端掐断」。
+ * @param error - 拨号时 reject 的异常。
+ * @returns 值得立即再拨一次时为 true。
+ */
+function isDroppedConnection(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const cause = (error as { cause?: unknown }).cause;
+  if (typeof cause !== 'object' || cause === null) return false;
+  const code = (cause as { code?: unknown }).code;
+  return typeof code === 'string' && RETRYABLE_DIAL_CODES.has(code);
+}
+
 /** 结构性判断 abort(DOMException 不一定是 `Error` 的实例)。 */
 function isAbortError(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false;
   const name = (error as { name?: unknown }).name;
   return name === 'AbortError' || name === 'TimeoutError';
+}
+
+/**
+ * 连接层失败的原文 + 真正的 errno。
+ *
+ * `fetch` 只把它压成 `fetch failed`,原因(`UND_ERR_SOCKET` / `ECONNRESET`)在
+ * `cause.code` 上。原文必须保留:湖与驱动按消息里的 `fetch failed` / `ECONN`
+ * 判断「暂时性」。
+ * @param error - 拨号时 reject 的异常。
+ * @returns 形如 `fetch failed:UND_ERR_SOCKET`。
+ */
+function transportDetailOf(error: unknown): string {
+  const base = describeError(error);
+  const cause = typeof error === 'object' && error !== null ? (error as { cause?: unknown }).cause : undefined;
+  const code = typeof cause === 'object' && cause !== null ? (cause as { code?: unknown }).code : undefined;
+  return typeof code === 'string' && !base.includes(code) ? `${base}:${code}` : base;
 }
 
 /**
@@ -264,6 +312,8 @@ export function createFetchJson(
     let raw: string | undefined;
     let body: unknown;
     let bytes: Uint8Array | undefined;
+    /** 真正拨了几枪(重拨算在内),错误消息据此说清「试过几次」。 */
+    let dials = 0;
     try {
       /*
        * 超时**从真正拨号那一刻**开始算,不是从排队那一刻。
@@ -274,9 +324,28 @@ export function createFetchJson(
        */
       const dial = (): Promise<Awaited<ReturnType<FetchImpl>>> => {
         signal = AbortSignal.timeout(timeoutMs);
+        dials += 1;
         return doFetch(url, { ...init, signal });
       };
-      const response = await (semaphore === undefined ? dial() : semaphore.run(dial));
+      /*
+       * 重拨在 `guard.fail` 之前:一次抖动不该把这条端点关进 2 秒冷却,否则
+       * 5 秒一轮的图表会把「闪断一次」看成「一分钟连不上」。
+       *
+       * 只有幂等请求重拨:POST 可能已经在服务端生效(下单、写库),重发等于
+       * 赌「那次失败发生在发送之前」。
+       */
+      const method = (init?.method ?? 'GET').toUpperCase();
+      const attempts = method === 'GET' || method === 'HEAD' ? DIAL_ATTEMPTS : 1;
+      const dialWithRetry = async (): Promise<Awaited<ReturnType<FetchImpl>>> => {
+        for (let left = attempts; ; left -= 1) {
+          try {
+            return await (semaphore === undefined ? dial() : semaphore.run(dial));
+          } catch (error) {
+            if (left <= 1 || !isDroppedConnection(error)) throw error;
+          }
+        }
+      };
+      const response = await dialWithRetry();
       status = response.status;
       if (init?.binary === true) {
         /*
@@ -329,7 +398,14 @@ export function createFetchJson(
         // 把一条中文超时提示猜成 fatal（湖里曾因此把超时写成永久 error attempt）。
         throw new FeedError('upstream-error', `上游请求超时(${timeoutMs}ms),请稍后重试。`);
       }
-      throw error;
+      /*
+       * 原文只有一句 `fetch failed`（真正的 errno 在 `cause.code` 里），面板上
+       * 既看不懂也没法判断该不该等 —— 保留原文（各驱动按它分类）再补上 errno。
+       */
+      throw new FeedError(
+        'upstream-error',
+        `上游连接失败(${transportDetailOf(error)})${dials > 1 ? `，已重试 ${dials - 1} 次` : ''}。`,
+      );
     } finally {
       const route = routeOf(url, init?.method);
       const responseBytes = bytes !== undefined
@@ -663,6 +739,14 @@ export interface HostFeedOptions {
   readonly liveTtlMs?: number;
   /** 标的列表能复用多久(毫秒),缺省 {@link DEFAULT_SYMBOLS_TTL_MS}。 */
   readonly symbolsTtlMs?: number;
+  /**
+   * 同一次读(同窗口)刚因上游不可用失败后,多久之内直接复用同一个错误而不重跑
+   * 链路(毫秒),缺省 {@link DEFAULT_NEGATIVE_TTL_MS};0 关闭。
+   *
+   * 只记 `upstream-error`(连接被掐断/解析不了):429 是上游明说「别来了」,由
+   * 出站守卫按端点回答更准确,也不该让一次限速把窗口冻住 5 秒。
+   */
+  readonly negativeTtlMs?: number;
   /**
    * 落盘缓存(按源/标的/周期分文件)。读路径**只读**它（上游失败时回退）；
    * 写者是 live recorder（`market-watch.persistBars`），不是这里。
@@ -1159,6 +1243,14 @@ function decodeLakeSymbolText(symbol: string): string {
 /** 24 小时快照的复用期:一分钟一次足够筛选,而一份快照是几百 KB。 */
 const TICKERS_TTL_MS = 60_000;
 
+/**
+ * 上游不可用的读在多长时间内直接复用同一个错误。
+ *
+ * 与调用方 5 秒一轮的节奏同量级:够把同一窗口的重复读并掉,又不至于让一次闪断
+ * 遮住十秒后的恢复。
+ */
+const DEFAULT_NEGATIVE_TTL_MS = 5_000;
+
 /** 磁盘上的标的目录在多久之内算新鲜(与 `exchangeInfo` 的日级变化对齐)。 */
 const SYMBOLS_DISK_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -1180,7 +1272,10 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
   const now = options.now ?? (() => Date.now());
   const liveTtlMs = options.liveTtlMs ?? DEFAULT_LIVE_TTL_MS;
   const symbolsTtlMs = options.symbolsTtlMs ?? DEFAULT_SYMBOLS_TTL_MS;
+  const negativeTtlMs = options.negativeTtlMs ?? DEFAULT_NEGATIVE_TTL_MS;
   const cache = createLru<string, CacheEntry>({ capacity: options.capacity ?? DEFAULT_CAPACITY });
+  /** 刚失败过的窗口 → 错误与到期时刻。失败不是数据,所以单独一本账。 */
+  const negative = createLru<string, { readonly error: FeedError; readonly until: number }>({ capacity: 128 });
   const flights = createFlightLedger();
   /** 标的列表按 venue 各一份(不进 LRU:venue 就那么多,而列表体积不该挤掉 K 线)。 */
   const symbolCache = new Map<string, SymbolCacheEntry>();
@@ -1497,6 +1592,13 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
         };
       }
       const flightKey = `${request.cacheKey}\u0000${request.windowKey}`;
+      /*
+       * 同一窗口刚因上游不可用失败过:原样返回那次错误,不再重跑「取数 → 分类 →
+       * 落盘回退」。只记 `upstream-error`:429 交给出站守卫按端点回答,
+       * `not-covered` / `bad-args` 是确定性答案,都不该被这本账挡住。
+       */
+      const failed = negative.get(flightKey);
+      if (failed !== undefined && at < failed.until) throw failed.error;
       const disk = options.diskCache;
       /*
        * 落盘缓存一条序列只装一套时段。非 regular 的读不回退读 —— 把 extended
@@ -1544,6 +1646,14 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
             sources: { lake: 0, cache: bars.length, upstream: 0 },
           };
         }));
+      if (negativeTtlMs > 0) {
+        // 副作用挂在旁路上:调用方拿到的仍是原来那条 promise,拒绝原因不变。
+        void flight.promise.catch((error: unknown) => {
+          if (!(error instanceof FeedError)) return;
+          if (error.code !== 'upstream-error') return;
+          negative.set(flightKey, { error, until: now() + negativeTtlMs });
+        });
+      }
       return flight.promise;
     },
 

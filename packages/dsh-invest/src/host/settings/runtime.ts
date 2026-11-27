@@ -225,6 +225,9 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
       meter,
       guard,
       semaphore,
+      // 遥测同一个出口:否则 venue 读(图表/自选/湖)的拨号进不了 feed.request,
+      // 排查「同一请求被打了几次」时只能看到数据面那半。
+      ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
       warn,
     });
     /*
