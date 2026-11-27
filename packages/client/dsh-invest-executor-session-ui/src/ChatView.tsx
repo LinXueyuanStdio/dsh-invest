@@ -127,12 +127,13 @@ function groupRows(rows: readonly ChatRow[], mode: ChatMode): readonly ChatRowGr
   return groups;
 }
 
+/** 折叠控件在轮次开始处，所以归属也从开始往后标注。 */
 function annotateTurnKeys(rows: readonly ChatRow[]): ChatRow[] {
   const annotated = [...rows];
   let current: string | undefined;
-  for (let index = annotated.length - 1; index >= 0; index -= 1) {
+  for (let index = 0; index < annotated.length; index += 1) {
     const row = annotated[index]!;
-    if (row.kind === 'turn' && row.turnClosed === true && row.turnKey !== undefined) {
+    if (row.kind === 'turn' && row.turnKey !== undefined) {
       current = row.turnKey;
       continue;
     }
@@ -391,10 +392,14 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   const previousBadRows = useRef<ReadonlySet<string>>(new Set());
   const lastFocused = useRef<Element | null>(null);
   const annotated = conversation !== undefined ? [...visible] : annotateTurnKeys(visible);
+  const turnStatus = new Map((conversation?.turns ?? []).map((turn) => [turn.turn, turn.status]));
   const conversationFolds: ChatTurnFold[] = conversation === undefined ? [] : conversation.groups.turns.flatMap((turn) => {
     const controlKey = turn.controlKey;
     const control = controlKey === null ? undefined : nodeRows.get(controlKey);
     if (control === undefined) return [];
+    /* 只有进行中与正常完成的轮次可折；失败/中断留全文（ui-chat 的 turnProcessAlwaysOpen）。 */
+    const collapsible = mode !== 'detailed'
+      && (turnStatus.get(turn.turn) === 'open' || turnStatus.get(turn.turn) === 'closed');
     const groups: ChatProcessGroup[] = turn.groups.map((group) => ({
       key: group.key,
       rows: group.members.flatMap((key) => { const row = nodeRows.get(key); return row === undefined ? [] : [row]; }),
@@ -415,7 +420,8 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
       turnKey: String(turn.turn),
       turn: turn.turn,
       control,
-      closed: mode === 'detailed' ? false : turn.closed,
+      closed: collapsible && turn.closed,
+      collapsible,
       groups,
     }];
   });
@@ -438,29 +444,42 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     previousFolds.current = folds;
   }, [foldSignature]);
   /*
-   * 自动收起与播报只认 `fold.closed` 的 false→true：用「当前是否打开」会把用户
+   * 完成只认轮次控制行的 `turnClosed` false→true：用「当前是否打开」会把用户
    * 手动收起的进行中轮次误判成刚完成（next-input 下还会把它重新弹开）。
    */
-  const previousClosedTurns = useRef<ReadonlySet<string> | null>(null);
+  const turnCompletion = rows
+    .filter((row) => row.kind === 'turn' && row.turnKey !== undefined && row.turnHeader !== true)
+    .map((row) => [row.turnKey!, row.turnClosed === true ? row.turnReason ?? 'closed' : 'open'] as const);
+  const turnCompletionSignature = turnCompletion.map(([key, status]) => `${key}:${status}`).join(';');
+  const previousTurnCompletion = useRef<ReadonlyMap<string, string> | null>(null);
   useEffect(() => {
-    const completed = new Set(folds.filter((fold) => fold.closed).map((fold) => fold.key));
-    const previous = previousClosedTurns.current;
-    previousClosedTurns.current = completed;
+    const current = new Map(turnCompletion);
+    const previous = previousTurnCompletion.current;
+    previousTurnCompletion.current = current;
     if (previous === null) return undefined;
-    const newlyClosed = [...completed].filter((key) => !previous.has(key));
-    if (newlyClosed.length === 0) return undefined;
+    const done = [...current.entries()]
+      .filter(([key, status]) => status !== 'open' && previous.get(key) === 'open'
+        && status !== 'error' && status !== 'failed' && status !== 'aborted' && status !== 'interrupted')
+      .map(([key]) => key);
+    if (done.length === 0) return undefined;
+    const foldOf = (key: string): ChatTurnFold | undefined => folds.find((fold) => fold.turnKey === key);
     const focusedGroup = lastFocused.current?.closest?.('[data-chat-fold]');
     const focusedKey = focusedGroup?.getAttribute('data-chat-anchor-key');
     const focusedFold = focusedKey === undefined ? undefined
       : folds.find((fold) => fold.groups.some((group) => `fold:${group.key}` === focusedKey));
-    if (focusedFold !== undefined && newlyClosed.includes(focusedFold.key)) {
+    if (focusedFold !== undefined && done.includes(focusedFold.turnKey)) {
       setFoldState((state) => ({ ...state, turns: { ...state.turns, [focusedFold.key]: true } }));
       return undefined;
     }
-    const finished = folds.find((fold) => fold.key === newlyClosed[0]);
-    setAnnouncement(t('executor.chat.announce.turnDone', { turn: finished?.turn ?? 0 }));
+    const firstFold = foldOf(done[0]!);
+    const firstTurn = firstFold?.turn
+      ?? rows.find((row) => row.kind === 'turn' && row.turnKey === done[0] && row.turnHeader !== true)?.turnNumber
+      ?? 0;
+    setAnnouncement(t('executor.chat.announce.turnDone', { turn: firstTurn }));
     /* 用户已经手动收起的轮次不再参与自动收起，否则 next-input 会把它重新展开。 */
-    const toClose = newlyClosed.filter((key) => foldState.turns[key] !== false);
+    const toClose = done
+      .filter((key) => foldOf(key)?.collapsible === true && foldState.turns[foldOf(key)!.key] !== false)
+      .map((key) => foldOf(key)!.key);
     if (toClose.length === 0) return undefined;
     if (collapseTiming === 'next-input') {
       setDeferredClosures((previous) => new Set([...previous, ...toClose]));
@@ -469,7 +488,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     setClosingTurns(new Set(toClose));
     const timer = window.setTimeout(() => { setClosingTurns(new Set()); }, 210);
     return () => { window.clearTimeout(timer); };
-  }, [foldSignature, foldState.turns]);
+  }, [foldSignature, foldState.turns, turnCompletionSignature]);
   /* `next-input`：一旦新一轮出现，把等着的已完成轮次按普通动画收起。 */
   const previousOpenFolds = useRef<ReadonlySet<string> | null>(null);
   const deferredTimer = useRef<number | null>(null);
@@ -607,9 +626,10 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   };
   const renderTurnControl = (row: ChatRow, fold: ChatTurnFold, empty: boolean): ReactElement => {
     const open = foldIsOpen(fold);
+    const plain = empty || !fold.collapsible;
     return (
       <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`row:${row.id}`} data-kind="turn" data-align="center" data-density={mode} data-chat-turn-key={row.turnKey}>
-        {empty ? (
+        {plain ? (
           <div className="dsh-invest-executor-session-chat-turn" data-chat-turn>
             <span>{row.title}</span>
             {row.meta === undefined ? null : <small>{row.meta.join(' · ')}</small>}
@@ -689,7 +709,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
         elements.push(controlNodeKey !== undefined && conversation !== undefined
           ? <NodeSeat key={row.id} store={conversation.nodes} nodeKey={controlNodeKey} render={(node) => renderer === undefined
             ? renderTurnControl(row, fold, empty)
-            : renderer({ node, row, view, t, mode, open: controlOpen, onToggle, empty })} />
+            : renderer({ node, row, view, t, mode, open: controlOpen, onToggle, empty, canCollapse: fold.collapsible })} />
           : renderTurnControl(row, fold, empty));
         continue;
       }
@@ -699,7 +719,8 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
         : <ChatRowView key={row.id} row={row} view={view} t={t} mode={mode} />);
     }
     /* 进行中的轮次在末尾补一行计时；status 一旦不再是 running 就整行消失。 */
-    const openTurn = [...folds].reverse().find((fold) => isTurnOpen(foldState, fold.key, fold.closed));
+    const openTurn = [...folds].reverse().find((fold) => fold.collapsible && !fold.closed
+      && isTurnOpen(foldState, fold.key, fold.closed));
     if (view.status === 'running' && openTurn !== undefined) {
       elements.push(<ChatRunningRow key="chat-running" t={t} turn={openTurn.turn} startTime={openTurn.control.time} />);
     }

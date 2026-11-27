@@ -23,7 +23,10 @@ export interface ChatTurnFold {
   /** 展示用的轮次序号。 */
   readonly turn: number;
   readonly control: ChatRow;
+  /** 默认开合：只有正常完成的轮次会默认收起。 */
   readonly closed: boolean;
+  /** 失败/中断/进行中的轮次只有标签，没有折叠控件。 */
+  readonly collapsible: boolean;
   readonly groups: readonly ChatProcessGroup[];
 }
 
@@ -94,12 +97,12 @@ export function buildTurnFolds(rows: readonly ChatRow[], mode: ChatMode): readon
       pending = [];
     };
     for (const row of rows) {
-      if (row === control) break;
+      if (row === control) continue;
       if (row.turnKey !== control.turnKey) continue;
       if (foldable(row, mode)) pending.push(row);
       else if (pending.length > 0) flush();
     }
-    // The control closes the turn; rows after it belong to a later turn.
+    // 控制行在轮次开始处；`turnKey` 已经按段标注，不需要再按位置截断。
     flush();
     if (groups.length === 0) continue;
     folds.push({
@@ -108,6 +111,7 @@ export function buildTurnFolds(rows: readonly ChatRow[], mode: ChatMode): readon
       turn: control.turnNumber ?? 0,
       control,
       closed: true,
+      collapsible: true,
       groups,
     });
   }

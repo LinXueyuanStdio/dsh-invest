@@ -623,7 +623,8 @@ function mergeTurnRows(rows: readonly ChatRow[]): readonly ChatRow[] {
     rest.push({
       ...first,
       id: `turn:${key}`,
-      time: last.time,
+      /* 合并后的轮次行是折叠控件，落在轮次开始处；`turnClosed` 仍取结束事件。 */
+      time: first.time,
       title: first.title,
       turnClosed: last.turnClosed === true,
       ...(last.turnReason === undefined ? {} : { turnReason: last.turnReason }),

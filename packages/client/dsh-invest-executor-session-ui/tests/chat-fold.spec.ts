@@ -15,6 +15,14 @@ describe('chat fold model', () => {
     expect([...keys.values()]).toEqual([before[0]!.groups[0]!.key]);
   });
 
+  it('collects process rows that follow the turn control', () => {
+    const folds = buildTurnFolds([
+      turn('t1', '1'), row('a', 'system', '1'), row('b', 'system', '1'),
+    ], 'balanced');
+    expect(folds).toHaveLength(1);
+    expect(folds[0]!.groups.flatMap((group) => group.rows).map((entry) => entry.id)).toEqual(['a', 'b']);
+  });
+
   it('folds a closed turn and keeps an approval outside it', () => {
     const folds = buildTurnFolds([
       row('a', 'system', '1'), row('approval', 'approval', '1', 'high'), row('b', 'system', '1'), turn('t1', '1'),

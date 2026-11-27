@@ -99,3 +99,31 @@ it('does not hide rows in detailed mode, where turns never fold', () => {
   expect(chat.queryAll('[data-chat-fold-header]')).toHaveLength(2);
   chat.unmount();
 });
+
+it('puts the turn control above the process it folds', () => {
+  const { view, turns } = closedTurnsView();
+  const chat = mount(<ChatView view={view} mode="balanced" onMode={() => {}} conversation={conversationOf(view, turns)} />);
+  const control = chat.queryAll('[data-chat-turn-control]')[0] as HTMLElement;
+  const slot = chat.query('[data-chat-row-slot][data-chat-row-turn="1"]') as HTMLElement;
+  expect(control.compareDocumentPosition(slot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  chat.unmount();
+});
+
+it('keeps a failed turn open without a fold control', () => {
+  const base = sessionView();
+  const failed: ExecutorTurnView = {
+    turn: 1, anchorSeq: 2, turnSeq: 2, tickSeq: null, time: 2, status: 'error', reason: 'error',
+  };
+  const activity = [
+    { seq: 1, time: 1, type: 'scheduler/tick', data: { evaluated: 1 } },
+    { seq: 2, time: 2, type: 'cycle/start', data: { turn: 1, cycleId: 'cy_1' } },
+    { seq: 3, time: 3, type: 'action/call', data: { actionId: 'act-1', name: 'order.place', actor: 'agent' } },
+    { seq: 4, time: 4, type: 'cycle/end', data: { turn: 1, cycleId: 'cy_1', reason: 'error' } },
+  ];
+  const view: ExecutorSessionView = { ...base, turns: [failed], approvals: [], activity };
+  const chat = mount(<ChatView view={view} mode="balanced" onMode={() => {}} conversation={conversationOf(view, [failed])} />);
+  expect(chat.query('[data-chat-turn-control]')).toBeNull();
+  expect(chat.query('[data-chat-turn]')!.textContent).toContain('失败');
+  expect(chat.query('[data-chat-row-slot]')!.hasAttribute('hidden')).toBe(false);
+  chat.unmount();
+});
