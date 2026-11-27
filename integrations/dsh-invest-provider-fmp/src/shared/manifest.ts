@@ -104,6 +104,7 @@ function historyOf(venue: Venue): HistoryFacet {
       pageSize: venue.maxLimit,
       adjust: ['none'],
       notCoveredStatus: venue.notCoveredStatus,
+      planes: { stock: 'stock:us' },
     },
     async fetch(q, port: EgressPort) {
       /*

@@ -41,7 +41,7 @@
 |---|---|---|
 | **契约层** | `shared/invest/` 的 venue manifest（七切面 + `quote`）+ dataset + scene；纯类型与纯函数，双半共享 | `src/shared/invest/{manifest,dataset,scene,identity,stream,timeframe,validation}.ts` |
 | **注册运行时** | `ctx.invest`（`InvestSeam`）：venue / dataset / scene 三张表；一次注册是一个事务（整批校验、投影，再一次性提交） | `src/host/invest/runtime.ts` |
-| **选源** | Router：目录选源 + 场景仲裁（`bars:history[:<market>]`）；单飞与命中计数只在这里 | `src/host/invest/router.ts`、`bars-selection.ts`、`src/host/invest/scenes/` |
+| **选源** | Router：目录选源 + 场景仲裁（`bars:history[:<plane>]`）；单飞与命中计数只在这里 | `src/host/invest/router.ts`、`bars-selection.ts`、`src/host/invest/scenes/` |
 | **取数/出站** | HostFeed：校验 → LRU → 单飞 → 上游 → 解析 → 缓存；出站经代理与并发闸 | `src/host/feed/` |
 | **长连接** | **唯一** WebSocket `/dsh-invest/mux`；行情/私有/dataset/detail/执行/报价都是它的 kind | `src/host/mux/`（`server.ts`、`broker.ts`、`kinds/`） |
 | **行情湖** | 本地 Parquet part + SQLite 索引/热表，可回填、可压实 | `src/host/lake/` |
@@ -356,7 +356,9 @@ interface VenueManifest {
 
 - **选源**：`host/invest/router.ts` 把一次目录/历史/报价读取折成**一个开放信封**；
   候选来自目录，K 线再经场景仲裁（`host/invest/scenes/` + `bars-selection.ts`，
-  候选按市场分面成 `bars:history:<market>`）。所有失败折成封闭码表
+  候选按**可互换分组**分面成 `bars:history:<plane>`：同一分组里的源要能回答同一批
+  请求，分组由 provider 在 `history.caps.planes` 里声明，缺省是市场键；`synthetic`
+  的源不进分组）。所有失败折成封闭码表
   `bad-args / not-covered / rate-limited / upstream-error / cancelled`；`stale` 是载荷标记，
   不是错误。
 - **单飞（single-flight）**：`host/feed/flight.ts`，键是规范化后的

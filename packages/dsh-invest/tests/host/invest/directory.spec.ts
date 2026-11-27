@@ -142,3 +142,36 @@ describe('InvestDirectory 用 supports() 判能力', () => {
     expect(directory.resolveCatalog(undefined, 'etf')).toHaveLength(1);
   });
 });
+
+describe('裸标的的自动选源跳过 synthetic', () => {
+  const history = (extra: Record<string, unknown> = {}) => ({
+    history: { markets: ['spot'], timeframes: ['1d'], pageSize: 100, adjust: ['none'], ...extra },
+  });
+
+  it('测试网不进裸标的候选，但显式前缀仍可读', () => {
+    const registry = createTestSources();
+    registry.register(source('binance', {
+      ...venue('binance', ['D'], () => true),
+      caps: history(),
+    } as never));
+    registry.register(source('binance-testnet', {
+      ...venue('binance-testnet', ['D'], () => true),
+      caps: history({ synthetic: true }),
+    } as never));
+    const directory = createInvestDirectory(registry);
+    expect(directory.resolveHistoryCandidates!('BTCUSDT', 'D').map((one) => one.id)).toEqual(['binance']);
+    expect(directory.resolveHistoryCandidates!('binance-testnet:BTCUSDT', 'D').map((one) => one.id))
+      .toEqual(['binance-testnet']);
+  });
+
+  it('只有 synthetic 能供时仍返回它：宁可读到测试网，也不要说这个标的没人供', () => {
+    const registry = createTestSources();
+    registry.register(source('binance-testnet', {
+      ...venue('binance-testnet', ['D'], () => true),
+      caps: history({ synthetic: true }),
+    } as never));
+    const directory = createInvestDirectory(registry);
+    expect(directory.resolveHistoryCandidates!('BTCUSDT', 'D').map((one) => one.id))
+      .toEqual(['binance-testnet']);
+  });
+});

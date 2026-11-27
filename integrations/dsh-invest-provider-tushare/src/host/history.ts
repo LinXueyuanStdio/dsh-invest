@@ -300,6 +300,8 @@ export function createTushareHistory(options: HistoryOptions): HistoryFacet {
       // 不声明 `none`：核心的旧投影按「有 none 就先取 none」挑默认值，声明了它
       // 图表默认就会画未复权价 —— A 股跨除权会有假缺口。第一档就是默认档。
       adjust: [...HISTORY_ADJUST],
+      // 三份 manifest 是沪深北三个交易所，同一批 A 股源，能互相顶替。
+      planes: { stock: 'stock:cn' },
     },
     async fetch(q: HistoryQuery, port) {
       const { venue } = options;

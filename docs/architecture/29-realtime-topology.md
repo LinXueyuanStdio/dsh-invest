@@ -70,7 +70,7 @@ Hub 的物理连接键是 `slotKey = workspace + venue + connKey`（`hub/slots.t
 | plane id | 谁声明 | 候选 `source` | 入口 |
 |---|---|---|---|
 | 场景 id，如 `market:index-valuation` | 应用插件 `provideScene` + provider `provideSceneBinding` | dataset id，如 `lixinger:index-valuation` | `DatasetHub` / mux `dataset` kind |
-| `bars:history:<market>` | 核心内建（`bars-selection.ts:20-45`） | venue id | `Router.tryBars` |
+| `bars:history:<plane>` | 核心内建（`bars-selection.ts`）；分组由 provider 的 `history.caps.planes` 声明，缺省是市场键 | venue id（`synthetic` 的不进平面） | `Router.tryBars` |
 | `detail:<section>` | 核心内建（`detail/selection.ts:74-87`） | detail provider id | `DetailService.read` |
 
 打分与选择（`scenes/score.ts`、`scenes/select.ts`、`scenes/arbiter.ts`）：

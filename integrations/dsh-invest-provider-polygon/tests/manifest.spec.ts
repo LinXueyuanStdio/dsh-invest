@@ -13,6 +13,7 @@ describe('polygonManifests', () => {
       timeframes: ['1m', '5m', '15m', '30m', '60m', '1d'],
       pageSize: 5000,
       adjust: ['none'],
+      planes: { stock: 'stock:us' },
     });
     expect(manifests[0]!.requiresApiKey).toBe(true);
   });

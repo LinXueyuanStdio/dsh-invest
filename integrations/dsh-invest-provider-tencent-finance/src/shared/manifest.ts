@@ -196,7 +196,9 @@ export function tencentManifests(): readonly VenueManifest[] {
       defaultMarket: 'stock',
       facets: {
         catalog: tencentCatalogFacet(),
-        history: tencentHistoryFacet(),
+        history: tencentHistoryFacet(undefined, undefined, undefined, {
+          planes: { stock: 'stock:cn', etf: 'etf:cn' },
+        }),
         lake: tencentLakeFacet(),
         execution: executionOf(SOURCE_ID, ['stock', 'etf'], 'stock', 'CNY', A_SHARE_RULES),
         stream: createTencentOrderBookStream({ warn: (message) => console.warn(`[tencent] ${message}`) }),
@@ -212,7 +214,11 @@ export function tencentManifests(): readonly VenueManifest[] {
       [],
       (ticker) => /^hk\d{5}$/i.test(ticker.trim()),
       tencentHkCatalogFacet(),
-      tencentHistoryFacet(undefined, undefined, tencentHkSymbolOf, { minute: false, label: '港股' }),
+      tencentHistoryFacet(undefined, undefined, tencentHkSymbolOf, {
+        minute: false,
+        label: '港股',
+        planes: { stock: 'stock:hk' },
+      }),
     ),
     dailyVenue(),
     indexVenue(),
@@ -280,7 +286,13 @@ function indexVenue(): VenueManifest {
       display: { zh: '指数', en: 'Indices' },
       symbols: { matches: tencentCnIndexAccepts },
     }],
-    facets: { history: tencentHistoryFacet(undefined, undefined, tencentCnIndexSymbolOf, { label: '指数', unadjusted: true }) },
+    facets: {
+      history: tencentHistoryFacet(undefined, undefined, tencentCnIndexSymbolOf, {
+        label: '指数',
+        unadjusted: true,
+        planes: { stock: 'index:cn' },
+      }),
+    },
   };
 }
 
@@ -309,7 +321,12 @@ function worldIndexVenue(): VenueManifest {
       symbols: { matches: tencentWorldIndexAccepts },
     }],
     facets: {
-      history: tencentHistoryFacet(undefined, undefined, tencentWorldIndexSymbolOf, { minute: false, label: '全球指数', unadjusted: true }),
+      history: tencentHistoryFacet(undefined, undefined, tencentWorldIndexSymbolOf, {
+        minute: false,
+        label: '全球指数',
+        unadjusted: true,
+        planes: { stock: 'index:world' },
+      }),
     },
   };
 }

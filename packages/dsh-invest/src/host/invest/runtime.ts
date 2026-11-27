@@ -412,6 +412,9 @@ function snapshotManifest(manifest: VenueManifest): VenueManifest {
               ...(manifest.facets.history.caps.notCoveredStatus === undefined
                 ? {}
                 : { notCoveredStatus: [...manifest.facets.history.caps.notCoveredStatus] }),
+              ...(manifest.facets.history.caps.planes === undefined
+                ? {}
+                : { planes: { ...manifest.facets.history.caps.planes } }),
             },
           },
         }),

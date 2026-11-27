@@ -152,6 +152,23 @@ export interface HistoryCaps {
   readonly adjust: readonly Adjust[];
   /** 这些 HTTP 状态表示「上游没有这个标的」，不是故障。 */
   readonly notCoveredStatus?: readonly number[];
+  /**
+   * 市场 → 「可互换分组」（K 线场景 `bars:history:<plane>`）。缺省 = 市场键。
+   *
+   * 分组的语义是**同一份数据的不同供应商**：组内任一源都能回答组内任一请求，
+   * 于是成功率/耗时可以互相比较、失败可以换源。同一市场键下覆盖不同标的的源
+   * 不能同组 —— A 股的源答不了美股、指数的源答不了个股，把它们放进同一组会让
+   * 「谁质量高」变成跨流量比较。所以按区域 × 品种拆：`stock:cn`、`stock:us`、
+   * `etf:cn`、`index:cn`。
+   */
+  readonly planes?: Readonly<Partial<Record<MarketKey, string>>>;
+  /**
+   * 上游是测试网 / 模拟环境，K 线不是真实市场行情。
+   *
+   * 它退出 K 线场景与裸标的的自动选源（显式 `VENUE:TICKER` 仍能读）：把测试网
+   * 与真实交易所放进同一组，冷探测会把真实读判给测试网，画出来的是假价格。
+   */
+  readonly synthetic?: true;
 }
 
 /** 列标的。 */

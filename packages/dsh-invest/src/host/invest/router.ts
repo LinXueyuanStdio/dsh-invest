@@ -48,6 +48,7 @@ import type { TopicSink } from './hub/topics.ts';
 import type { InvestHub } from './hub/index.ts';
 import { velaTimeframe, type Timeframe } from '../../shared/invest/timeframe.ts';
 import {
+  barPlaneKeyOf,
   barSample,
   barsSceneOf,
   noteBarAttempt,
@@ -632,7 +633,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
     | { readonly ok: true; readonly resolved: ResolvedSeries; readonly result: FeedResult }
     | { readonly ok: false; readonly error: unknown }
   > => {
-    const plane = barsSceneOf(candidates[0]?.market);
+    const plane = barsSceneOf(barPlaneKeyOf(candidates[0]?.market, candidates[0]?.venue.caps));
     const ordered = orderBarCandidates(candidates, options.selection, {
       topic: barsTopicOf(q),
       plane,

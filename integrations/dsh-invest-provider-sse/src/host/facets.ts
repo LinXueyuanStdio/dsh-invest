@@ -251,6 +251,7 @@ export function sseHistoryFacet(): HistoryFacet {
       pageSize: MAX_LIMIT,
       adjust: ['none'],
       notCoveredStatus: [],
+      planes: { etf: 'etf:cn' },
     },
     async fetch(q, port) {
       const code = sseCodeOf(q.series.symbol);

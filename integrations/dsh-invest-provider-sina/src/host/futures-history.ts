@@ -190,6 +190,9 @@ export function sinaFuturesHistoryFacet(baseUrl: string = KLINE_BASE): HistoryFa
       pageSize: 2000,
       adjust: ['none'],
       notCoveredStatus: [],
+      // 期货连续合约借 `stock` 市场轴存在（`future` 要逐合约的到期/结算），
+      // 分组按品种走：它和个股/ETF 互相答不了对方的代码。
+      planes: { stock: 'future:global' },
     },
     async fetch(q: HistoryQuery, port: EgressPort) {
       const id = q.series.symbol.trim().toLowerCase();

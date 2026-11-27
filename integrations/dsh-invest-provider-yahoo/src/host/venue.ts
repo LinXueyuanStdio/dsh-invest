@@ -45,6 +45,7 @@ export function yahooHistoryFacet(
       timeframes: [...TIMEFRAMES],
       pageSize: 2000,
       adjust: ['none'],
+      planes: { stock: `stock:${market}` },
     },
 
     async fetch(q: HistoryQuery, port) {

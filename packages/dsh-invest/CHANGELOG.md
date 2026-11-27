@@ -7,6 +7,13 @@
 
 ### Added
 
+- **K 线场景按「可互换分组」拆平面（`history.caps.planes`）**：分组成员能回答同一批
+  请求，成功率/耗时才可比。`stock` 不再是一个平面，而是 `stock:cn` / `stock:hk` /
+  `stock:us` / `stock:jp` …；指数、板块、ETF、期货各成一档。内置 provider 的 manifest
+  同步声明。另加 `history.caps.synthetic`：测试网的 K 线不是真实行情，不进平面、不进
+  裸标的的自动选源（显式 `VENUE:TICKER` 仍可读）。
+- **K 线平面的 pin / exclude 能用了**：场景 id 放开多段（`bars:history:stock:cn`），
+  候选源校验接受 venue id（`tencent.sh` 这类没有冒号的）。此前这类写请求一律 400。
 - **`openInstrument` 可带显示名**：`ctx.invest.openInstrument(instrumentId, template?, name?)`
   与 `instrument` 页面参数都接受 `name`。板块、海外指数这类没有目录/简况的标的打开后
   header 不再只显示裸代码。

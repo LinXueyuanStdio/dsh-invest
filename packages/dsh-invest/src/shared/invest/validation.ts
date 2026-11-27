@@ -90,6 +90,28 @@ function checkCapsMarkets(
   }
 }
 
+/** 场景平面键：小写，`family[:region]`，只允许 `[a-z0-9._-]` 与一个冒号。 */
+const PLANE_KEY = /^[a-z0-9][a-z0-9._-]*(?::[a-z0-9][a-z0-9._-]*)?$/;
+
+/**
+ * `history.caps.planes` 的键必须是本 venue 声明的市场，值必须是平面键。
+ *
+ * 键写错不会报错、只会让这个市场悄悄落回缺省平面（与其它区域混在一起），
+ * 那正是这张表要防的事。
+ */
+function checkPlanes(manifest: VenueManifest, marketKeys: readonly MarketKey[]): void {
+  const planes = manifest.facets.history?.caps.planes;
+  if (planes === undefined) return;
+  for (const [market, plane] of Object.entries(planes)) {
+    if (!marketKeys.includes(market)) {
+      conflict(`venue ${manifest.id} 的 history.caps.planes 含未声明的市场 '${market}'`);
+    }
+    if (typeof plane !== 'string' || !PLANE_KEY.test(plane)) {
+      invalid(`venue ${manifest.id} 的 history.caps.planes['${market}'] 不是合法的平面键：${JSON.stringify(plane)}`);
+    }
+  }
+}
+
 /** 校验一份 manifest。 */
 export function validateManifest(
   manifest: VenueManifest,
@@ -185,6 +207,7 @@ export function validateManifest(
   const history = normalized.facets.history;
   if (history !== undefined) {
     checkCapsMarkets(normalized, 'history', history.caps.markets, marketKeys);
+    checkPlanes(normalized, marketKeys);
     if (history.caps.timeframes.length === 0) {
       conflict(`venue ${id} 的 history.caps.timeframes 不能为空`);
     }

@@ -21,7 +21,7 @@ export function alpacaHistoryFacet(options: {
 }): HistoryFacet {
   const now = options.now ?? (() => Date.now());
   return {
-    caps: { timeframes: [...TIMEFRAMES], pageSize: 5000, adjust: ['none'] },
+    caps: { timeframes: [...TIMEFRAMES], pageSize: 5000, adjust: ['none'], planes: { stock: 'stock:us' } },
     async fetch(q: HistoryQuery, port) {
       const symbol = alpacaSymbolOf(q.series.symbol);
       if (symbol === undefined) throw new Error(`${q.series.symbol} 不是美股代码`);

@@ -188,13 +188,20 @@ export function createInvestDirectory(
       });
       if (accepting.length === 0) return [];
       const resolution = timeframeOfVela(vela);
-      return accepting.filter((venue) => {
+      const covered = accepting.filter((venue) => {
         const caps = venue.caps as VenueCaps | undefined;
         if (caps?.history === undefined) return venue.timeframes.includes(vela);
         const market = marketOfRead(venue, ticker);
         if (market === undefined || resolution === undefined) return false;
         return supports(caps, { kind: 'history', market, timeframe: resolution });
       });
+      /*
+       * 裸标的的自动选源不能把测试网算成一个候选：它与真实交易所同名同市场，
+       * 冷探测会真的选中它，画出来的是测试网价格。显式 `VENUE:TICKER` 仍读得到。
+       */
+      if (parsed !== undefined) return covered;
+      const real = covered.filter((venue) => venue.caps?.history?.synthetic !== true);
+      return real.length > 0 ? real : covered;
     },
 
     resolveQuote(instrument) {

@@ -129,7 +129,7 @@ describe('handleSceneRoute', () => {
     const { deps: d, setExcluded } = deps();
     const { res, state } = recorder();
     await handleSceneRoute(
-      request({ method: 'PUT', url: 'http://x/scenes/market%3Aglobal/exclude', body: { source: 'sina' } }),
+      request({ method: 'PUT', url: 'http://x/scenes/market%3Aglobal/exclude', body: { source: 'SINA' } }),
       res,
       '/scenes/market%3Aglobal/exclude',
       d,
@@ -167,7 +167,7 @@ describe('handleSceneRoute', () => {
     const setPinned = vi.fn();
     const { res, state } = recorder();
     await handleSceneRoute(
-      request({ method: 'PUT', url: 'http://x/scenes/market%3Aglobal/pin', body: { source: 'sina' } }),
+      request({ method: 'PUT', url: 'http://x/scenes/market%3Aglobal/pin', body: { source: 'SINA' } }),
       res,
       '/scenes/market%3Aglobal/pin',
       { ...deps().deps, setPinned },
@@ -196,6 +196,38 @@ describe('handleSceneRoute', () => {
       { ...deps().deps, setPinned: vi.fn() },
     );
     expect(state.status).toBe(403);
+  });
+
+  it('多段平面 id（bars:history:stock:cn）也能 exclude / pin', async () => {
+    const setPinned = vi.fn();
+    const { deps: d, setExcluded } = deps();
+    const plain = recorder();
+    await handleSceneRoute(
+      request({
+        method: 'PUT',
+        url: 'http://x/scenes/bars%3Ahistory%3Astock%3Acn/exclude',
+        body: { source: 'tencent.sh', excluded: true },
+      }),
+      plain.res,
+      '/scenes/bars%3Ahistory%3Astock%3Acn/exclude',
+      d,
+    );
+    expect(plain.state.status).toBe(200);
+    expect(setExcluded).toHaveBeenCalledWith('/ws/a', 'bars:history:stock:cn', 'tencent.sh', true);
+
+    const pinned = recorder();
+    await handleSceneRoute(
+      request({
+        method: 'PUT',
+        url: 'http://x/scenes/bars%3Ahistory%3Astock%3Acn/pin',
+        body: { source: 'tencent.sh' },
+      }),
+      pinned.res,
+      '/scenes/bars%3Ahistory%3Astock%3Acn/pin',
+      { ...d, setPinned },
+    );
+    expect(pinned.state.status).toBe(200);
+    expect(setPinned).toHaveBeenCalledWith('/ws/a', 'bars:history:stock:cn', 'tencent.sh');
   });
 
   it('未知路径不接管', async () => {

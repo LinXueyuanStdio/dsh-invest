@@ -132,6 +132,9 @@ export function longbridgeManifests(
       pageSize: venue.maxLimit,
       adjust: ['none'],
       notCoveredStatus: venue.notCoveredStatus,
+      // 一个 venue 同时覆盖港股与美股（按 ticker 后缀分时钟），分不出单一区域；
+      // 标成一个跨市场分组，不假装它是纯美股或纯港股源。
+      planes: { stock: 'stock:intl' },
     },
     async fetch(q, port) {
       const vela = VELA_OF[q.series.timeframe];

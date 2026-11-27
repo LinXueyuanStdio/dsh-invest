@@ -350,12 +350,15 @@ function toBar(bar: FeedBar): Bar {
  * @returns 日/周/月与分钟的统一读取面。
  */
 export function eastmoneyHistoryFacet(venue: string, baseUrl: string = KLINE_BASE): HistoryFacet {
+  // 分组按「区域 × 品种」：沪深北的个股同组，ETF 与个股互斥（各自一套代码与账本）。
+  const family = venueDeclOf(venue)?.marketType ?? 'etf';
   return {
     caps: {
       timeframes: ['1m', '5m', '15m', '30m', '60m', '1d', '1w', '1M'],
       pageSize: MAX_LIMIT,
       adjust: ['qfq'],
       notCoveredStatus: [],
+      planes: { [family]: family === 'etf' ? 'etf:cn' : 'stock:cn' },
     },
     async fetch(q, port) {
       const symbol = eastmoneySymbolOf(venue, q.series.symbol);

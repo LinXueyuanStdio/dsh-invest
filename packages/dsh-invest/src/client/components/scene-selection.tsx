@@ -18,7 +18,7 @@ import type { SceneCandidateReport, SceneReport, SceneSelectionMode } from '../.
 import type { ScenesApi } from '../scenes-api.ts';
 import { useInvestKit } from '../viewkit.ts';
 
-/** 菜单里「自动选择」那一项的 id；与候选 source 不可能撞（source 必须是 `<a>:<b>`）。 */
+/** 菜单里「自动选择」那一项的 id；候选 source 是 `<a>:<b>` 或 venue id，都不会以下划线开头。 */
 const AUTO_ID = '__auto__';
 
 /** 读取状态。 */
