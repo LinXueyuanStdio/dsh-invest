@@ -410,7 +410,7 @@ function settingsStore(value: Record<string, unknown> = {}) {
 }
 
 /** 渲染。 */
-function render(patch: Record<string, unknown> = {}) {
+function render(patch: Record<string, unknown> = {}, investPatch: Record<string, unknown> = {}) {
   const onNotify = vi.fn();
   const invest = {
     features: ['windowType', 'watchlist'],
@@ -422,6 +422,7 @@ function render(patch: Record<string, unknown> = {}) {
       snapshot: () => ({ columns: [], rowActions: [], detailTabs: [] }),
       subscribe: () => () => undefined,
     },
+    ...investPatch,
   };
   const view = mount(createElement(WatchlistSurface, {
     ctx: { effect: () => undefined } as never,
@@ -4497,4 +4498,23 @@ describe('自选分组 tablist 与管理', () => {
     view.unmount();
   });
 });
+});
+
+describe('行情窗口接线', () => {
+  it('可见行与可见列交给 subscribeRows', async () => {
+    const calls: Array<{ rows: readonly { id: string }[]; fields: readonly string[] }> = [];
+    const quotes = {
+      subscribeRows: vi.fn((window: { rows: readonly { id: string }[]; fields: readonly string[] }) => {
+        calls.push(window);
+        return () => {};
+      }),
+    };
+    makeFetch();
+    render({}, { features: ['windowType', 'watchlist', 'quoteFields'], quotes });
+    await flush(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(calls.length).toBeGreaterThan(0);
+    const window = calls.at(-1)!;
+    expect(window.rows.map((row) => row.id)).toEqual(['cn:0', 'cn:1']);
+    expect(window.fields).toEqual(['amount', 'pct', 'price']);
+  });
 });
