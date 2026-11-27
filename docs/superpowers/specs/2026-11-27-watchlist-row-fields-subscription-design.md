@@ -666,10 +666,12 @@ S1（契约 + 轮询）与 S2（ticker 持订阅 + 节流快照）已落地：
   条目上限 256、超过淘汰最旧（M7）。
 - 行契约四字段由**宿主**并进 `fields`，客户端只交可见列字段。
 
-**S3（部分，2026-11-27）**：东财 QuoteFacet 提供
+**S3（2026-11-27）**：东财 QuoteFacet 提供
 `open/high/low/turnover/vr/pe/pb/market-cap/volume`，并注册 `eastmoney:turnover` /
-`eastmoney:pe` 两列；新浪提供 `open/high/low`。Binance / CCXT / Longbridge 的 ticker
-驱动本来就带 `open/high/low/volume`，S2 的推送路径已覆盖，不需要改 provider。
+`eastmoney:pe` 两列；新浪提供 `open/high/low`；腾讯补 `turnover/vr`；CCXT 的
+`fetchTickers` 与 Binance 的 24h 快照补 `open/high/low/prevClose/volume`。推送源的
+首帧（`TickerAggregator.rowOf`）也把 `open/high/low` 放进 `cells`，所以开盘价列
+不用等第一帧 ticker。surface 增加了一条 `subscribeRows` 窗口接线测试。
 
 **仍未做**：新浪的客户端列（包内没有浏览器半）、Polymarket 的列、字段目录 UI、
-`needs.ts` 的附加字段、字段级时间戳。它们不影响本接口的契约。
+`needs.ts` 的附加字段、字段级时间戳、`quoteOfTicker` 的 prevClose/pct 伪造。
