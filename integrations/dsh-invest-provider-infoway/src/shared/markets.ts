@@ -20,6 +20,7 @@
 
 import type {
   ContractSpec,
+  HistoryCaps,
   LocalizedText,
   MarketFamily,
   Resolution,
@@ -72,6 +73,8 @@ export interface VenueSpec {
   readonly settleCurrency: string;
   readonly timeframes: readonly Resolution[];
   readonly markets: readonly MarketSpec[];
+  /** 市场 → K 线平面；七个股票市场各自一条，谁也不能顶替谁。 */
+  readonly planes?: HistoryCaps['planes'];
 }
 
 /** 至少有一个字符在 suffix 之前,且逐字以它结尾。 */
@@ -187,6 +190,8 @@ function stockVenue(input: {
     defaultInstrument: `${input.id}:${input.defaultTicker}`,
     settleCurrency: input.settleCurrency,
     timeframes: EQUITY_TIMEFRAMES,
+    // 身份就是 `infoway.<region>`：区域直接读 id 的后半段，不另留一份会写错的表。
+    planes: { stock: `stock:${input.id.slice('infoway.'.length)}` },
     markets: [{
       family: 'stock',
       display: input.label,

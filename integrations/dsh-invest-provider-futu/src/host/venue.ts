@@ -1,6 +1,6 @@
 /** Futu history 切面：符号 → OpenD 会话 → 行 → Bar → 裁窗口留尾部。 */
 
-import type { Bar, HistoryFacet, HistoryQuery, SocketLike } from 'dsh-invest';
+import type { Bar, HistoryCaps, HistoryFacet, HistoryQuery, SocketLike } from 'dsh-invest';
 import { KL_TYPE, PAGE_SIZE, TIMEFRAMES } from '../shared/descriptor.ts';
 import { FutuError, createFutuClient, type KLineRow } from './client.ts';
 import { dateOf, zonedMsOf } from './time.ts';
@@ -23,10 +23,12 @@ export function futuHistoryFacet(options: {
   readonly openWebSocket?: (url: string) => Promise<SocketLike>;
   readonly url?: string;
   readonly now?: () => number;
+  /** 市场 → K 线平面；四个 venue 分属港/美/沪/深。 */
+  readonly planes?: HistoryCaps['planes'];
 }): HistoryFacet {
   const now = options.now ?? (() => Date.now());
   return {
-    caps: { timeframes: [...TIMEFRAMES], pageSize: PAGE_SIZE, adjust: ['none'] },
+    caps: { timeframes: [...TIMEFRAMES], pageSize: PAGE_SIZE, adjust: ['none'], ...(options.planes === undefined ? {} : { planes: options.planes }) },
     async fetch(q: HistoryQuery, port) {
       const symbol = futuSymbolOf(q.series.symbol);
       if (symbol === undefined) throw new Error(`${q.series.symbol} 不是 Futu 代码（用 700.HK / AAPL.US / 600519.SH）`);

@@ -9,10 +9,11 @@
  */
 
 import type { FeedResult } from '../feed/index.ts';
+import type { VenueCaps } from '../../shared/invest/projection.ts';
 import type { SceneSample } from '../../shared/invest/scene.ts';
 import type { ScenePlane, SceneSourceInput } from './scenes/arbiter.ts';
 
-/** bars 平面的缺省场景身份（未知市场）。 */
+/** bars 平面的缺省场景身份（未知市场 / 未声明分组）。 */
 export const BARS_SCENE: ScenePlane = {
   id: 'bars:history',
   version: 1,
@@ -21,20 +22,34 @@ export const BARS_SCENE: ScenePlane = {
 };
 
 /**
- * 按市场拆统计：同一 venue 在 A 股日线与加密分钟线上是两种表现，混在一个
- * `(scene, source)` 里会让“谁更可靠”失去意义（D-4 的拆细）。
- * @param market - 行情身份的市场键；缺省/空串回落到 `bars:history`。
+ * 按「可互换分组」拆统计：同一 venue 在 A 股日线与加密分钟线上是两种表现，混在
+ * 一个 `(scene, source)` 里会让「谁更可靠」失去意义（D-4 的拆细）。分组本身由
+ * provider 在 `history.caps.planes` 里声明，缺省回落到市场键。
+ * @param plane - 平面键，如 `stock:cn`；缺省/空串回落到 `bars:history`。
  * @returns 场景身份。
  */
-export function barsSceneOf(market: string | undefined): ScenePlane {
-  if (market === undefined || market.trim() === '') return BARS_SCENE;
-  const key = market.trim();
+export function barsSceneOf(plane: string | undefined): ScenePlane {
+  if (plane === undefined || plane.trim() === '') return BARS_SCENE;
+  const key = plane.trim();
   return {
     id: `bars:history:${key}`,
     version: 1,
     budgetMs: 5_000,
     title: { zh: `K 线历史 · ${key}`, en: `Bar history · ${key}` },
   };
+}
+
+/**
+ * 一个候选的平面键：`history.caps.planes` 里声明的分组优先，缺省就是市场键。
+ * @param market - 这次读的市场键；缺省 = 平面未知。
+ * @param caps - 候选 venue 的能力投影。
+ * @returns 平面键；市场未知时为 undefined。
+ */
+export function barPlaneKeyOf(market: string | undefined, caps: VenueCaps | undefined): string | undefined {
+  const key = market?.trim();
+  if (key === undefined || key === '') return undefined;
+  const declared = caps?.history?.planes?.[key];
+  return declared !== undefined && declared.trim() !== '' ? declared.trim() : key;
 }
 
 /** 只依赖仲裁器的三件事；测试可只给这三件。 */

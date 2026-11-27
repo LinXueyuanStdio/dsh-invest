@@ -15,9 +15,37 @@
 import type { LocalizedText } from '../locale.ts';
 import { isDatasetId } from './dataset.ts';
 
-/** 场景 id 与 dataset id 同形：`<app>:<local>`，两段都小写。 */
+/**
+ * 场景 id：`<app>:<local>[:<plane>]`，各段小写。
+ *
+ * 与 dataset id 同形，但多允许后接平面段：核心自有的 K 线场景是
+ * `bars:history[:<plane>]`，而平面按区域再拆（`bars:history:stock:cn`）。
+ * 不在这里放开，pin / exclude 路由会把所有 K 线平面判成非法 id 回 400。
+ */
+const SCENE_ID = /^[a-z0-9][a-z0-9._-]*(?::[a-z0-9][a-z0-9._-]*)+$/;
+
+/**
+ * 判断一个值是不是合法的场景 id。
+ * @param value - 待判定的值。
+ * @returns 形如 `market:global` / `bars:history:stock:cn` 时为 true。
+ */
 export function isSceneId(value: unknown): value is string {
-  return isDatasetId(value);
+  return typeof value === 'string' && SCENE_ID.test(value);
+}
+
+/** venue id：小写单段。 */
+const VENUE_SOURCE_ID = /^[a-z0-9][a-z0-9._-]*$/;
+
+/**
+ * 一个候选源的 id：dataset 平面是 `<app>:<local>`，K 线平面是 venue id。
+ *
+ * pin / exclude 的 body 走这一条：只认 dataset id 会把 K 线平面的全部写请求打成
+ * 400 —— 那里的候选是 `tencent.sh` 这种 venue id，没有冒号。
+ * @param value - 待判定的值。
+ * @returns 形如 `market:global` 或 `eastmoney.sh.stock` 时为 true。
+ */
+export function isSceneSourceId(value: unknown): value is string {
+  return typeof value === 'string' && (isDatasetId(value) || VENUE_SOURCE_ID.test(value));
 }
 
 /** 部署方的场景选择开关。 */

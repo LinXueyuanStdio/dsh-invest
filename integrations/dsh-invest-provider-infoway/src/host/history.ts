@@ -59,6 +59,7 @@ export function createInfowayHistory(spec: VenueSpec, options: HistoryOptions = 
       pageSize: PAGE_SIZE,
       // 上游不区分复权:返回的就是它给的价。声明 `qfq` 会是一句谎。
       adjust: ['none'],
+      ...(spec.planes === undefined ? {} : { planes: spec.planes }),
     },
     async fetch(q: HistoryQuery, port: EgressPort) {
       const symbol = q.series.symbol.trim();

@@ -69,7 +69,15 @@ export function futuManifests(): VenueManifest[] {
       symbols: { matches: (ticker: string) => futuAccepts(ticker) && ticker.trim().toUpperCase().endsWith(`.${venue.suffix}`) },
       clock: { timezone: venue.clock.timezone, sessions: [...venue.clock.sessions], ...(venue.clock.holidays === undefined ? {} : { holidays: [...venue.clock.holidays] }) },
     }],
-    facets: { history: futuHistoryFacet({}) },
+    facets: {
+      history: futuHistoryFacet({
+        planes: {
+          stock: venue.suffix === 'HK' ? 'stock:hk'
+            : venue.suffix === 'US' ? 'stock:us'
+              : 'stock:cn',
+        },
+      }),
+    },
   }));
 }
 

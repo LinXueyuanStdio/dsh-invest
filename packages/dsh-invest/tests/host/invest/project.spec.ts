@@ -80,6 +80,21 @@ describe('projectVenue', () => {
     const m = withHistory({ classifyError: () => 'rate-limited' });
     expect(projectVenue(m)!.classifyError!(new Error('429'))).toBe('rate-limited');
   });
+  it('caps.planes / synthetic 投到 venue.caps.history（K 线平面与选源都读它）', () => {
+    const base = sampleManifest();
+    const m = sampleManifest({
+      facets: {
+        ...base.facets,
+        history: {
+          ...base.facets.history!,
+          caps: { ...base.facets.history!.caps, planes: { etf: 'etf:cn' }, synthetic: true },
+        },
+      },
+    });
+    const venue = projectVenue(m)!;
+    expect(venue.caps?.history?.planes).toEqual({ etf: 'etf:cn' });
+    expect(venue.caps?.history?.synthetic).toBe(true);
+  });
   it('caps.adjust 只有 qfq → 旧 Venue 默认请求 qfq（它没有 adjust 轴）', async () => {
     const base = sampleManifest();
     const seen: unknown[] = [];

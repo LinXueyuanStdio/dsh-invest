@@ -180,6 +180,8 @@ export function eastmoneyOverseasHistoryFacet(
       pageSize: 1000,
       adjust: ['none'],
       notCoveredStatus: [],
+      // 港股与美股是两套代码/时钟/上游市场号，互相不能顶替。
+      planes: { stock: kind === 'us' ? 'stock:us' : 'stock:hk' },
     },
     async fetch(q: HistoryQuery, port: EgressPort) {
       const symbol = kind === 'us'

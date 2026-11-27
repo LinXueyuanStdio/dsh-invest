@@ -160,6 +160,8 @@ export interface TencentHistoryOptions {
    * 主机同挡），而同标的的 `kline/kline` 同期 200。
    */
   readonly unadjusted?: boolean;
+  /** 市场 → 可互换分组；缺省 `stock:cn`（A 股）。 */
+  readonly planes?: HistoryCaps['planes'];
 }
 
 /**
@@ -190,6 +192,7 @@ export function tencentHistoryFacet(
     // （`host/invest/project.ts`），所以顺序决定图表默认画哪种价。
     adjust: options.unadjusted === true ? ['none'] : ['qfq', 'hfq'],
     notCoveredStatus: [],
+    planes: options.planes ?? { stock: 'stock:cn' },
   };
   return {
     caps,

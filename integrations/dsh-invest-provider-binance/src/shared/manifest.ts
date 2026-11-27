@@ -217,10 +217,15 @@ function mergedHistory(): HistoryFacet {
   };
 }
 
-/** 单上游的 history 切面（测试网）。 */
+/**
+ * 单上游的 history 切面（测试网）。
+ *
+ * 测试网的 K 线不是真实行情，标 `synthetic` 让它退出自动选源与场景统计：
+ * 它和 `binance` 同市场、同 ticker 形状，混在一组会让冷探测把真实读判给测试网。
+ */
 function venueHistory(venue: Venue): HistoryFacet {
   return {
-    caps: historyCapsOf([venue], [SPOT_MARKET]),
+    caps: { ...historyCapsOf([venue], [SPOT_MARKET]), synthetic: true },
     async fetch(q, port) {
       return readBars(venue, q.series.symbol.trim(), q, port);
     },

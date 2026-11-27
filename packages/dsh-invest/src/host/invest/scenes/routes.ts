@@ -12,8 +12,7 @@
  * @module dsh-invest/host/invest/scenes/routes
  */
 
-import { isSceneId, type SceneReport, type SceneSelectionMode } from '../../../shared/invest/scene.ts';
-import { isDatasetId } from '../../../shared/invest/dataset.ts';
+import { isSceneId, isSceneSourceId, type SceneReport, type SceneSelectionMode } from '../../../shared/invest/scene.ts';
 
 /** 请求的最小面。 */
 export interface SceneRouteRequest {
@@ -152,7 +151,7 @@ function parseExclude(value: unknown): { source: string; excluded: boolean } | u
   const record = value as Record<string, unknown>;
   const source = record['source'];
   const excluded = record['excluded'];
-  if (!isDatasetId(source) || typeof excluded !== 'boolean') return undefined;
+  if (!isSceneSourceId(source) || typeof excluded !== 'boolean') return undefined;
   return { source, excluded };
 }
 
@@ -163,7 +162,7 @@ function parsePin(value: unknown): { source: string | null } | undefined {
   if (!('source' in record)) return undefined;
   const source = record['source'];
   if (source === null) return { source: null };
-  if (!isDatasetId(source)) return undefined;
+  if (!isSceneSourceId(source)) return undefined;
   return { source };
 }
 

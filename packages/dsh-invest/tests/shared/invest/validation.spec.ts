@@ -50,6 +50,13 @@ describe('validateManifest', () => {
     expect(codeOf(() => validateManifest(withHistoryCaps({ timeframes: [] })))).toBe('capability-conflict');
     expect(codeOf(() => validateManifest(withHistoryCaps({ timeframes: ['1q'] as never })))).toBe('capability-conflict');
   });
+  it('caps.planes：键必须是声明的市场，值必须是平面键', () => {
+    expect(() => validateManifest(withHistoryCaps({ planes: { etf: 'etf:cn' } }))).not.toThrow();
+    expect(codeOf(() => validateManifest(withHistoryCaps({ planes: { spot: 'spot' } }))))
+      .toBe('capability-conflict');
+    expect(codeOf(() => validateManifest(withHistoryCaps({ planes: { etf: 'ETF CN' } }))))
+      .toBe('invalid-manifest');
+  });
   it('pageSize 必须是正整数', () => {
     expect(codeOf(() => validateManifest(withHistoryCaps({ pageSize: 0 })))).toBe('invalid-manifest');
   });

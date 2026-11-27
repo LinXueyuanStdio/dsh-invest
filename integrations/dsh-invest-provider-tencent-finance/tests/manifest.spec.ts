@@ -68,3 +68,19 @@ describe('分钟周期按市场声明', () => {
     expect(world.facets.history?.caps.adjust).toEqual(['none']);
   });
 });
+
+describe('K 线平面按区域/品种声明', () => {
+  const byId = (id: string) => tencentManifests().find((one) => one.id === id);
+
+  it('沪深北股票同组、港股美股各一组、指数与个股分开', () => {
+    expect(byId('tencent')?.facets.history?.caps.planes)
+      .toEqual({ stock: 'stock:cn', etf: 'etf:cn' });
+    for (const id of ['tencent.sh', 'tencent.sz', 'tencent.bj', 'tencent-1d']) {
+      expect(byId(id)?.facets.history?.caps.planes, id).toEqual({ stock: 'stock:cn' });
+    }
+    expect(byId('tencent.hk')?.facets.history?.caps.planes).toEqual({ stock: 'stock:hk' });
+    expect(byId('tencent.index')?.facets.history?.caps.planes).toEqual({ stock: 'index:cn' });
+    expect(byId('tencent.index.world')?.facets.history?.caps.planes)
+      .toEqual({ stock: 'index:world' });
+  });
+});

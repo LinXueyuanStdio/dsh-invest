@@ -71,6 +71,8 @@ export function eastmoneyIndexHistoryFacet(
       pageSize: 1000,
       adjust: ['none'],
       notCoveredStatus: [],
+      // 指数/板块与个股互斥：它们的 ticker 语法不同，谁也不能回答对方的请求。
+      planes: { stock: kind === 'world' ? 'index:world' : kind === 'board' ? 'board:cn' : 'index:cn' },
     },
     async fetch(q: HistoryQuery, port: EgressPort) {
       const symbol = q.series.symbol.trim().toUpperCase();

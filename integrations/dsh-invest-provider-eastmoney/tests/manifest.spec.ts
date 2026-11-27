@@ -66,3 +66,21 @@ describe('manifests', () => {
     expect(withDetail.map((m) => m.id)).toEqual(['eastmoney.sh.stock']);
   });
 });
+
+describe('K 线平面按区域/品种声明', () => {
+  const byId = (id: string) => eastmoneyManifests().find((one) => one.id === id);
+
+  it('沪深北同组、港股美股各一组、指数/板块/ETF 各一档', () => {
+    for (const id of ['eastmoney.sh.stock', 'eastmoney.sz.stock', 'eastmoney.bj.stock']) {
+      expect(byId(id)?.facets.history?.caps.planes, id).toEqual({ stock: 'stock:cn' });
+    }
+    for (const id of ['eastmoney.sh.etf', 'eastmoney.sz.etf']) {
+      expect(byId(id)?.facets.history?.caps.planes, id).toEqual({ etf: 'etf:cn' });
+    }
+    expect(byId('eastmoney.hk.stock')?.facets.history?.caps.planes).toEqual({ stock: 'stock:hk' });
+    expect(byId('eastmoney.us.stock')?.facets.history?.caps.planes).toEqual({ stock: 'stock:us' });
+    expect(byId('eastmoney.index')?.facets.history?.caps.planes).toEqual({ stock: 'index:cn' });
+    expect(byId('eastmoney.board')?.facets.history?.caps.planes).toEqual({ stock: 'board:cn' });
+    expect(byId('eastmoney.world')?.facets.history?.caps.planes).toEqual({ stock: 'index:world' });
+  });
+});
