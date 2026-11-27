@@ -262,7 +262,7 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
         for (const row of fallback.rows) {
           if (!pending.has(row.instrumentId)) continue;
           const cells = sanitizeCells(row.cells, requested);
-          rows.push(cells === undefined ? row : { ...row, cells });
+          rows.push(cells === undefined ? { ...row, cells: undefined } : { ...row, cells });
           pending.delete(row.instrumentId);
         }
       } catch {
