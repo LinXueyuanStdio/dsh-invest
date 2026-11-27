@@ -1,0 +1,59 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { WatchlistColumnContribution, WatchlistItem } from 'dsh-invest/client/service';
+import { quotesStreamOf, quotesWindowOf } from '../../src/client/quotes-window.ts';
+import type { ResolvedColumn } from '../../src/client/columns.ts';
+
+function item(id: string, market?: string): WatchlistItem {
+  return {
+    id: `m-${id}`,
+    instrumentId: id,
+    ...(market === undefined ? {} : { market }),
+    groupId: 'g',
+    order: 0,
+    addedAt: 1,
+  } as WatchlistItem;
+}
+
+function column(id: string, data?: readonly string[]): ResolvedColumn {
+  return {
+    contribution: {
+      id,
+      title: id,
+      width: 80,
+      ...(data === undefined ? {} : { data }),
+      cell: () => null,
+    } as WatchlistColumnContribution,
+    width: 80,
+    visible: true,
+    order: 0,
+  };
+}
+
+describe('可见窗口', () => {
+  it('可见列字段并集 + 行的 market 提示', () => {
+    const columns = [
+      column('dsh-invest-watchlist:price', ['price']),
+      column('tencent:open', ['open']),
+      column('dsh-invest-watchlist:name'),
+    ];
+    expect(quotesWindowOf([item('a', 'stock'), item('b')], ['a', 'b'], columns)).toEqual({
+      rows: [{ id: 'a', market: 'stock' }, { id: 'b' }],
+      fields: ['open', 'price'],
+    });
+  });
+
+  it('旧面没有 subscribeRows 时退回 ids', () => {
+    const old = { subscribe: vi.fn(() => () => undefined) };
+    const stream = quotesStreamOf(old as never);
+    stream?.subscribe({ rows: [{ id: 'a' }], fields: ['pe'], refreshSec: 5 }, () => {});
+    expect(old.subscribe).toHaveBeenCalledWith(['a'], { refreshSec: 5 }, expect.any(Function), undefined, undefined);
+  });
+
+  it('新面 subscribeRows 原样收窗口', () => {
+    const subscribeRows = vi.fn(() => () => undefined);
+    const stream = quotesStreamOf({ subscribe: vi.fn(), subscribeRows } as never);
+    const window = { rows: [{ id: 'a' }], fields: ['pe'], refreshSec: 5 };
+    stream?.subscribe(window, () => {});
+    expect(subscribeRows).toHaveBeenCalledWith(window, expect.any(Object));
+  });
+});

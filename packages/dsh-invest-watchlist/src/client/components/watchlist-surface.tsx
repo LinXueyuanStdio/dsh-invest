@@ -103,6 +103,7 @@ import { WATCHLIST_WINDOW_ID } from '../constants.ts';
 const NO_QUOTES: ReadonlyMap<string, WatchlistQuote> = new Map();
 import { createWatchlistApi, type FetchLike, type WatchlistSourceInfo } from '../api.ts';
 import { observePanelVisibility } from '../visibility.ts';
+import { quotesStreamOf, quotesWindowOf } from '../quotes-window.ts';
 import { createWatchlistStore, type WatchlistQuotesStream } from '../store.ts';
 import {
   clampSplitPct,
@@ -828,19 +829,10 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 报价推送面：核心给就订阅（一条 socket 上批量报价），不给就仍走 HTTP 防抖轮询。
    * 探测按存在性而不是版本号 —— 旧核心没有 `quotes` 这一面。
    */
-  const quotesStream = useMemo<WatchlistQuotesStream | undefined>(() => {
-    const face = props.invest?.quotes;
-    if (face === undefined) return undefined;
-    return {
-      subscribe: (ids, options, onQuotes, onError, onStatus) => face.subscribe(
-        ids,
-        options,
-        onQuotes,
-        onError === undefined ? undefined : (code, message) => onError({ code, message }),
-        onStatus,
-      ),
-    };
-  }, [props.invest]);
+  const quotesStream = useMemo<WatchlistQuotesStream | undefined>(
+    () => quotesStreamOf(props.invest?.quotes),
+    [props.invest],
+  );
   const queryScope = props.scope.kind === 'global' ? 'global' : 'workspace';
   const store = useMemo(() => createWatchlistStore({
     api,
@@ -1014,6 +1006,13 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * grid-table.tsx)。否则「挤压」的终点是把列静默吞掉,用户既看不到也没法滑到。
    */
   const visibleColumns = useMemo(() => columns.filter((column) => column.visible), [columns]);
+  const quotesFields = useMemo(
+    () => [...new Set(visibleColumns.flatMap((column) => column.contribution.data ?? []))].sort().join(','),
+    [visibleColumns],
+  );
+  useEffect(() => {
+    store.setQuotesFields(quotesFields === '' ? [] : quotesFields.split(','));
+  }, [store, quotesFields]);
 
   /*
    * 只有「按 order / 置顶排序」与「没有搜索词」这两件事都不读行情。默认视图正是
@@ -2890,7 +2889,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
               // 窄屏没有常驻右栏:点行就是「打开这只票的详情」。
               if (detailNarrow) setDetailOpen(true);
             },
-            onVisibleRange: (ids: readonly string[]) => store.setQuotesVisible(ids),
+            onVisibleRange: (ids: readonly string[]) => store.setQuotesVisible(quotesWindowOf(document?.items ?? [], ids, []).rows),
             /*
              * 右键先选中再开菜单。不选的话「置顶/从自选移除」作用于**上一个**
              * 选中行 —— 菜单明明开在 SOL 上,删掉的却是 ETH。
