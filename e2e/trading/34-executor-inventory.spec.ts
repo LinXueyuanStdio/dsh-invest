@@ -26,7 +26,7 @@ interface Group {
 }
 
 const GROUPS: readonly Group[] = [
-  { provider: 'Binance', ids: ['paper:binance:spot', 'paper:binance:usdm'] },
+  { provider: 'Binance', ids: ['paper:binance:spot', 'paper:binance:linear-usdt', 'paper:binance:inverse-btc'] },
   { provider: 'Longbridge', ids: ['testnet:longbridge:stock', 'live:longbridge:stock'] },
   {
     provider: 'CCXT',

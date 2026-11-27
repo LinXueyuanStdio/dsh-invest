@@ -675,7 +675,7 @@
               ],
             },
             {
-              id: 'usdm', label: 'U 本位合约', executor: 'paper:binance:usdm', symbols: 287, perp: true,
+              id: 'linear-usdt', label: 'U 本位合约', executor: 'paper:binance:linear-usdt', symbols: 287, perp: true,
               range: '2026-01-01 → 2026-11-01', state: 'needs', coverage: 96.4, progress: 0,
               bytes: '42.6 GB', bytesGB: 42.6, last: '2026-11-07',
               types: [
@@ -690,7 +690,7 @@
               ],
             },
             {
-              id: 'coinm', label: '币本位合约', executor: 'paper:binance:coinm', symbols: 42, perp: true,
+              id: 'inverse-btc', label: '币本位合约', executor: 'paper:binance:inverse-btc', symbols: 42, perp: true,
               range: '2026-01-01 → 2026-11-01', state: 'needs', coverage: 88.1, progress: 0,
               bytes: '7.4 GB', bytesGB: 7.4, last: '2026-11-06',
               types: [
@@ -863,7 +863,7 @@
     state.scenario = name;
     if (name === 'one') markReady(productOf('paper:binance-us:spot'));
     if (name === 'all') allProducts().forEach(markReady);
-    if (name === 'failed') productOf('paper:binance:usdm').state = 'failed';
+    if (name === 'failed') productOf('paper:binance:linear-usdt').state = 'failed';
     renderPanel();
     if (state.runOpen) renderRun();
   }

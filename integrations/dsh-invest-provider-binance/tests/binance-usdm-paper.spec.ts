@@ -25,7 +25,7 @@ function account(overrides: Partial<TradingAccount> = {}): TradingAccount {
   return {
     id: 'a1',
     label: 'paper perp',
-    executorId: 'paper:binance:usdm',
+    executorId: 'paper:binance:linear-usdt',
     mode: 'paper',
     balance: 1000,
     defaultRiskRuleId: 'full-access',
@@ -72,7 +72,7 @@ function executor(
 ) {
   return createBinanceUsdmPaperExecutor({
     scope: scope(options.data),
-    id: 'paper:binance:usdm',
+    id: 'paper:binance:linear-usdt',
     venue: 'binance',
     now: options.now ?? (() => T0),
     fundingCheckMs: options.fundingCheckMs ?? 0,
@@ -97,7 +97,7 @@ function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
 describe('Binance paper 执行器', () => {
   it('与线上执行器同形状:paper 模式、永续市场、两种订单', () => {
     const ex = executor({ data: { bars: { BTCUSDT: bar(60_000) } } });
-    expect(ex.id).toBe('paper:binance:usdm');
+    expect(ex.id).toBe('paper:binance:linear-usdt');
     expect(ex.venue).toBe('binance');
     expect(ex.mode).toBe('paper');
     expect(ex.modes).toEqual(['paper']);
@@ -175,7 +175,7 @@ describe('Binance paper 执行器', () => {
           async funding() { return []; },
         },
       },
-      id: 'paper:binance:usdm', venue: 'binance', now: () => clock.value, fundingCheckMs: 0,
+      id: 'paper:binance:linear-usdt', venue: 'binance', now: () => clock.value, fundingCheckMs: 0,
     });
 
     await ex.place(intent({ clientOrderId: 's1', side: 'sell', qty: 0.01 }), account());
@@ -245,7 +245,7 @@ describe('Binance paper 执行器', () => {
           async funding() { return []; },
         },
       },
-      id: 'paper:binance:usdm', venue: 'binance', now: () => T0, fundingCheckMs: 0,
+      id: 'paper:binance:linear-usdt', venue: 'binance', now: () => T0, fundingCheckMs: 0,
     });
     await ex.place(intent({ qty: 0.01 }), account());
     price = 61_000;
@@ -391,7 +391,7 @@ describe('Binance paper 执行器', () => {
         egress: async () => { throw new Error('unused'); },
         credentialStore: () => { throw new Error('paper executor should not read credentials'); },
       },
-      id: 'paper:binance:usdm', venue: 'binance', now: () => T0, fundingCheckMs: 0,
+      id: 'paper:binance:linear-usdt', venue: 'binance', now: () => T0, fundingCheckMs: 0,
     });
     const fill = await ex.place(intent({ referencePrice: 58_888 }), account()) as { price: number };
     expect(fill.price).toBe(58_888);
@@ -423,7 +423,7 @@ describe('执行面封闭码', () => {
         egress: async () => { throw new Error('paper executor should not read egress'); },
         credentialStore: () => { throw new Error('paper executor should not read credentials'); },
       },
-      id: 'paper:binance:usdm',
+      id: 'paper:binance:linear-usdt',
       venue: 'binance',
       now: () => T0,
     });

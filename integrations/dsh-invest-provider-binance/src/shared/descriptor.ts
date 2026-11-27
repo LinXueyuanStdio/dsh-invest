@@ -42,18 +42,6 @@ export const EXECUTION_MARKETS = [SPOT_MARKET, LINEAR_MARKET, INVERSE_MARKET] as
 /** 所有市场都支持的模式；COIN-M 由 {@link modesFor} 单独收窄。 */
 export const EXECUTION_MODES: readonly ExecutionMode[] = ['paper', 'testnet', 'live'];
 
-/**
- * 执行器 id 的市场段。
- *
- * 保留旧 id 语法（`<mode>:binance:usdm` / `coinm`）：交易账户与 paper 账本都按
- * executor id 索引，合并行情身份不能改它们。
- */
-export const EXECUTOR_SEGMENT: Readonly<Record<MarketKey, string>> = {
-  [SPOT_MARKET]: 'spot',
-  [LINEAR_MARKET]: 'usdm',
-  [INVERSE_MARKET]: 'coinm',
-};
-
 /** 某个市场真正支持的模式：现货、USDⓈ-M 与 COIN-M 都有本地模拟盘。 */
 export function binanceModesFor(market: MarketKey): readonly ExecutionMode[] {
   void market;
@@ -62,7 +50,7 @@ export function binanceModesFor(market: MarketKey): readonly ExecutionMode[] {
 
 /** 模式 × 市场 → 执行器 id（manifest 投影与 adapter.executorIds 的唯一来源）。 */
 export function binanceExecutorId(mode: ExecutionMode, market: MarketKey): string {
-  return `${mode}:binance:${EXECUTOR_SEGMENT[market] ?? market}`;
+  return `${mode}:binance:${market}`;
 }
 
 /**

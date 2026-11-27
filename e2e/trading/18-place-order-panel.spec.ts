@@ -60,7 +60,7 @@ async function createPerpAccount(page: Page, label: string): Promise<string> {
       body: JSON.stringify({
         id: accountId,
         label: accountLabel,
-        executorId: 'testnet:binance:usdm',
+        executorId: 'testnet:binance:linear-usdt',
         mode: 'testnet',
         defaultRiskRuleId: 'full-access',
         leverage: 20,

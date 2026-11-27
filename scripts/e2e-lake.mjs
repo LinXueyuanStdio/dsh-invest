@@ -225,7 +225,7 @@ async function main() {
       const now = Date.now();
       const enqueue = await api.call('/dsh-invest/lake/backfill', {
         method: 'POST',
-        body: JSON.stringify({ seriesIds: ['binance:usdm:BTCUSDT:trade:5m'], from: now - 12 * 3_600_000, to: now }),
+        body: JSON.stringify({ seriesIds: ['binance:linear-usdt:BTCUSDT:trade:5m'], from: now - 12 * 3_600_000, to: now }),
       });
       check(enqueue.status === 202 && typeof enqueue.body?.id === 'number', 'POST /lake/backfill 入队', JSON.stringify(enqueue.body));
 

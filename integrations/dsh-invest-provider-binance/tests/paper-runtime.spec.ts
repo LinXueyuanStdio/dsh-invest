@@ -64,7 +64,7 @@ async function makeRuntime(
     })
     : createBinanceUsdmPaperExecutor({
       scope: workspaceScope(root, funding),
-      id: 'paper:binance:usdm',
+      id: 'paper:binance:linear-usdt',
       venue: 'binance',
       now: () => clock,
       fundingCheckMs: 0,
@@ -79,7 +79,7 @@ async function makeRuntime(
   return { executor, runtime };
 }
 
-async function seed(runtime: ReturnType<typeof createTradingRuntime>, executorId = 'paper:binance:usdm', balance = 1000) {
+async function seed(runtime: ReturnType<typeof createTradingRuntime>, executorId = 'paper:binance:linear-usdt', balance = 1000) {
   const strategy = parseStrategy({
     id: 'pf1', name: '主组合', slug: 'main', riskRuleId: 'full-access',
     riskRuleConfig: { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100_000, maxDailyNotional: 100_000, maxPositionNotional: 100_000, symbolAllowlist: ['BTC/USDT', 'BTC/USDT:USDT'] } },
@@ -183,7 +183,7 @@ describe('核心 + provider paper 执行器', () => {
     const restored = await second.runtime.accountSummary(accountId, executorSession.id);
     expect(restored.cash).toBeCloseTo(999.64, 10);
     const positions = await second.executor.snapshotExecutorSession(
-      { id: accountId, label: 'paper', executorId: 'paper:binance:usdm', mode: 'paper', balance: 1000, defaultRiskRuleId: 'full-access', createdAt: 1, updatedAt: 1 } as never,
+      { id: accountId, label: 'paper', executorId: 'paper:binance:linear-usdt', mode: 'paper', balance: 1000, defaultRiskRuleId: 'full-access', createdAt: 1, updatedAt: 1 } as never,
       executorSession.id,
     );
     expect(positions.positions[0]).toMatchObject({ instrumentId: 'BTC/USDT:USDT', qty: 0.01, avgPrice: 60_000 });

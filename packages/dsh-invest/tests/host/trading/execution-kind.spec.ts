@@ -3,8 +3,9 @@ import { kindOfExecutorId, marketSegmentOf } from '../../../src/host/trading/exe
 
 it('maps every provider market family without inventing a drop', () => {
   expect(kindOfExecutorId('paper:binance:spot')).toBe('spot');
-  expect(kindOfExecutorId('live:binance:usdm')).toBe('perp');
-  expect(kindOfExecutorId('live:binance:coinm')).toBe('perp');
+  expect(kindOfExecutorId('paper:binance:linear-usdt')).toBe('perp');
+  expect(kindOfExecutorId('paper:binance:inverse-btc')).toBe('perp');
+  expect(kindOfExecutorId('paper:binance:linear-usdt:1d')).toBe('perp');
   expect(kindOfExecutorId('paper:ccxt.hyperliquid:linear-usdc')).toBe('perp');
   expect(kindOfExecutorId('paper:ccxt.polymarket:linear-pusd')).toBe('perp');
   expect(kindOfExecutorId('paper:ccxt.polymarket:prediction')).toBe('prediction');
@@ -18,5 +19,5 @@ it('maps every provider market family without inventing a drop', () => {
 
 it('keeps the real market segment for 1d executors', () => {
   expect(marketSegmentOf('paper:tencent:stock:1d')).toBe('stock');
-  expect(marketSegmentOf('paper:binance:usdm')).toBe('usdm');
+  expect(marketSegmentOf('paper:binance:linear-usdt')).toBe('linear-usdt');
 });

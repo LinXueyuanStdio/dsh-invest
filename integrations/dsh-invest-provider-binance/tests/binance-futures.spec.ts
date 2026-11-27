@@ -22,7 +22,7 @@ function account(
   credentialRef?: { testnet?: string; live?: string },
 ): TradingAccount {
   return {
-    id: 'fut1', label: 'binance perpetual', executorId: 'live:binance:usdm', mode,
+    id: 'fut1', label: 'binance perpetual', executorId: 'live:binance:linear-usdt', mode,
     ...(credentialRef === undefined ? {} : { credentialRef }),
     defaultRiskRuleId: 'full-access',  state: 'connected', createdAt: 1, updatedAt: 1,
   } as TradingAccount;

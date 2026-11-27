@@ -9,7 +9,7 @@
  *
  * 1. **市场按 Intent 自带的 `venue` / `marketType` 查**。`deps.markets` 的键是
  *    `venue:marketType`（见 {@link marketKeyOf}），不是标的代码：同一个 `BTCUSDT`
- *    在 binance/usdm 与 binance/spot 是两条序列、两套日历、两种权重，按代码查会拿错
+ *    在 binance/linear-usdt 与 binance/spot 是两条序列、两套日历、两种权重，按代码查会拿错
  *    日历算 `lastClosedBar`。市场不在映射里（未注册 / 未启用）时整个 Intent 跳过。
  * 2. **`targetEnd` 多一个 `tf`**。latest/follow 的终点是「该 tf 的最后一根已收盘
  *    bar」，一个 Intent 可以带多个 tf，它们不可能共用一个终点。计划里的四参签名

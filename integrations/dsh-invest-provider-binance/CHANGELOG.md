@@ -2,11 +2,12 @@
 
 ## Unreleased
 
-- **市场身份迁到规范市场键**：湖里的 `usdm` / `coinm` 改成 `linear-usdt` / `inverse-btc`
-  （`marketKey()` 的口径）。**执行器 id 段保持不变**（`paper:binance:usdm` 等）——交易账户、
-  paper 账本与执行会话日志都按 id 索引，改 id 等于重写交易事实。跟着换的：执行器的
-  `marketType`、湖的 `maps` / 驱动 `marketTypes`、paper 执行器读湖的市场参数，以及
-  `instrument.json` 与 parquet 里的 `instrumentId`。本机旧湖数据已一次性迁移（目录 +
+- **市场身份迁到规范市场键**：湖与执行器 id 里的 `usdm` / `coinm` 统一改成
+  `linear-usdt` / `inverse-btc`（`marketKey()` 的口径）。执行器自带的 `marketType` 与
+  **paper/live/testnet 的 id 段都按市场键命名**（`paper:binance:linear-usdt` /
+  `live:binance:inverse-btc`，日线变体加 `:1d`），与湖安装、图表标的同一条命名；
+  旧 id 不做兼容。跟着换的：湖的 `maps` / 驱动 `marketTypes`、paper 执行器读湖的市场参数，
+  以及 `instrument.json` 与 parquet 里的 `instrumentId`。本机旧湖数据已一次性迁移（目录 +
   `_cache/lake.sqlite` 行 + 文件内 id）。
 - **币本位盘口数量重新折成「币」**：`张 × contractSize / price` 那套换算只挂在已被删掉的
   detail `depth` 上；盘口改走 WS 之后，`@depth` / `@bookTicker` 的「张」被当成「币」画
@@ -36,7 +37,7 @@
   `BINANCE:inverse-btc:BTC/USD:BTC`。旧写法只在读取期兼容；
   `scripts/migrate-binance-identity.mjs` 负责把图库/自选里的旧值改写成新值。
 - **交易面标的身份**：行情面 ticker 经 `execution.instrumentIdOf` 折成
-  `BTC/USD:BTC`（COIN-M）/ `BTC/USDT`（现货与 USDⓈ-M）。`paper:binance:coinm`
+  `BTC/USD:BTC`（COIN-M）/ `BTC/USDT`（现货与 USDⓈ-M）。`paper:binance:inverse-btc`
   的账本键改用 DAPI 符号、持仓与成交报统一形式；旧的 `BTCUSDPERP` 形式不再产生。
   图表下单通过 `/trading/instrument` 取这个映射，宿主没有这条路由时回退原启发式。
 - 湖的币本位驱动按市场区分 `quoteAsset`（`USD`），名录不再恒为空。
@@ -45,7 +46,7 @@
 
 - **凭据交给 provider**：三个执行器与交易所适配器改用 `ctx.invest.credentialStore`，记录按连接共享，环境变量前缀（`BINANCE*` / `BINANCE_FUTURES*` / `BINANCE_COINM*`）只作默认值；核心不再保存 `credentials.json`。
 
-- **本地模拟盘执行器**:新增 `paper:binance:spot` / `paper:binance:usdm`（现货与永续是**两个独立实现**，不共用账户/费用模型）。它们实现核心的
+- **本地模拟盘执行器**:新增 `paper:binance:spot` / `paper:binance:linear-usdt` / `paper:binance:inverse-btc`（现货、U 本位与币本位是**独立实现**，不共用账户/费用模型）。它们实现核心的
   `TradingExecutor`，但账本**按 Run** 由执行器在内存计算、核心写进该 Run 的
   `checkpoint.json`；价格与资金费只读本地湖，不拉线上行情。永续带保证金检查、
   固定档费率与资金费结算(多头付/空头收)，现货保持只做多、零费率。核心只认接口，

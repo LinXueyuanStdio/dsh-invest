@@ -1,5 +1,5 @@
 /**
- * Binance **USDⓈ-M 永续**模拟盘执行器（`paper:binance:usdm`）。
+ * Binance **USDⓈ-M 永续**模拟盘执行器（`paper:binance:linear-usdt`）。
  *
  * 与现货执行器是两个独立实现：永续是 wallet + 有符号持仓，开仓只占保证金、
  * 平仓才把已实现盈亏记进现金；有资金费结算（正费率多头付、空头收）。共享的

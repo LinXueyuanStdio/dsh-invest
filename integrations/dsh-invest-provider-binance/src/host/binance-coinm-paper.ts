@@ -1,5 +1,5 @@
 /**
- * Binance **COIN-M 反向永续**模拟盘执行器（`paper:binance:coinm`）。
+ * Binance **COIN-M 反向永续**模拟盘执行器（`paper:binance:inverse-btc`）。
  *
  * 与 USDⓈ-M 的关键差别在**记账单位**，不是「又一份 perp」：
  *

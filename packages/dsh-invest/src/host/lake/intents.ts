@@ -22,7 +22,7 @@
  * 用户的一条事实就这样消失。宽进严出在这里是错的。
  *
  * `venue` / `marketType` 是 **Intent 自带的身份**，不是从 selector 或调用点猜的：
- * 同一个 `BTCUSDT` 在 binance/usdm 与 binance/spot 是两条序列、两套日历、两种权重。
+ * 同一个 `BTCUSDT` 在 binance/linear-usdt 与 binance/spot 是两条序列、两套日历、两种权重。
  * 少了它们，规划器只能按标的代码查市场，跨市场就是歧义（Task 9 的 `work.ts` 已经在
  * 注释里点名了这个缺口）。
  *

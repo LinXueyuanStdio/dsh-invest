@@ -25,7 +25,7 @@ node packages/dsh-invest/scripts/migrate-binance-identity.mjs <workspace> --writ
 | --- | --- |
 | `catalog` / `history` / `snapshot` | 现货、USDⓈ-M 与 COIN-M 的公开行情（三个市场都可读） |
 | `stream` | 现货 / USDⓈ-M / COIN-M 的 K 线推送；一条连接只装一个市场（三个 origin） |
-| `lake` | 三个驱动（spot / usdm / coinm），三个市场都可热读 |
+| `lake` | 三个驱动（spot / linear-usdt / inverse-btc），三个市场都可热读 |
 | `execution` | `paper`（现货 / USDⓈ-M / COIN-M）/ `testnet` / `live` 执行器 + Binance 交易所适配器；`instrumentIdOf` 提供图表下单的标的身份 |
 | `detail` | 币种资料 + Binance 公告（盘口走 `stream` 的 `orderbook`） |
 
@@ -89,7 +89,7 @@ USDⓈ-M），图表下单不再自己拼字符串。
 
 ### 本地模拟盘(paper):和线上同一个执行器接口
 
-`paper:binance:spot` 与 `paper:binance:usdm` 是**两个独立执行器**（现货/永续的账户与费用模型不同），
+`paper:binance:spot` / `paper:binance:linear-usdt` / `paper:binance:inverse-btc` 是**三个独立执行器**（现货、U 本位与币本位的账户与费用模型不同），
 都实现核心的 `TradingExecutor`，所以订单门、
 风控、账户页、`result.json` 采样与资金费路由都和实盘走同一条路径。不同之处都在本包内：
 
