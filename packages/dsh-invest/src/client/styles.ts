@@ -2662,7 +2662,11 @@ const CSS = `
   gap: 18px;
   padding: 0 1px;
   border-bottom: 1px solid var(--dsh-order-border-soft);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
 }
+.dsh-invest-order-types::-webkit-scrollbar { display: none; }
 
 .dsh-invest-order-type {
   position: relative;
