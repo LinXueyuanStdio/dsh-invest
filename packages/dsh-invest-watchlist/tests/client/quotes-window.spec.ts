@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { WatchlistColumnContribution, WatchlistItem } from 'dsh-invest/client/service';
-import { quotesRowsOf, quotesStreamOf, quotesWindowOf } from '../../src/client/quotes-window.ts';
+import { quotesFieldsOf, quotesRowsOf, quotesStreamOf, quotesWindowOf } from '../../src/client/quotes-window.ts';
 import type { ResolvedColumn } from '../../src/client/columns.ts';
 
 function item(id: string, market?: string): WatchlistItem {
@@ -40,6 +40,16 @@ describe('可见窗口', () => {
       rows: [{ id: 'a', market: 'stock' }, { id: 'b' }],
       fields: ['open', 'price'],
     });
+  });
+
+  it('quotesFieldsOf 只并可见列声明的字段', () => {
+    const columns = [
+      column('dsh-invest-watchlist:price', ['price']),
+      column('tencent:open', ['open']),
+      column('dsh-invest-watchlist:name'),
+      column('x:price', ['price']),
+    ];
+    expect(quotesFieldsOf(columns)).toEqual(['open', 'price']);
   });
 
   it('quotesRowsOf 只映射报来的 id，重复保序', () => {
