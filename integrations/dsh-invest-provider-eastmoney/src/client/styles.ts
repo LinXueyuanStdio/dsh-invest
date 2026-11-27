@@ -124,6 +124,7 @@ export const EASTMONEY_CSS = `
   color: inherit;
   font: inherit;
   text-align: left;
+  cursor: pointer;
 }
 
 .dsh-invest-eastmoney-row:last-child {
@@ -299,11 +300,16 @@ export const EASTMONEY_CSS = `
 .dsh-invest-eastmoney-sector-list { display: flex; flex-direction: column; min-width: 0; }
 .dsh-invest-eastmoney-sector-row {
   display: grid;
+  width: 100%;
   grid-template-columns: minmax(0, 1fr) minmax(3em, 1.1fr) 4.6em 5.8em minmax(0, 1fr);
   align-items: center; gap: 7px; min-width: 0; padding: 5px 0;
+  border: 0; border-radius: 0;
   border-bottom: 1px solid color-mix(in srgb, var(--eastmoney-border) 45%, transparent);
+  background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
 .dsh-invest-eastmoney-sector-row:last-child { border-bottom: 0; }
+@media (hover: hover) { .dsh-invest-eastmoney-sector-row:hover { background: var(--eastmoney-hover); } }
+.dsh-invest-eastmoney-sector-row:focus-visible { outline: 2px solid var(--eastmoney-accent, #2563eb); outline-offset: -2px; }
 .dsh-invest-eastmoney-sector-id { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .dsh-invest-eastmoney-sector-name {
   overflow: hidden; color: var(--eastmoney-text); font-size: 12px; font-weight: 500;

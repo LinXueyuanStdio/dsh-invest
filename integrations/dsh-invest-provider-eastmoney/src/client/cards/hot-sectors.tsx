@@ -1,9 +1,11 @@
 /**
  * 热门板块卡与详情。
  *
- * 板块代码不是可交易的标的(东财的 `BKxxxx`),所以行内**没有**动作 —— 点板块行与
- * 点卡片空白一样落到首页外框的整卡打开(进详情)。`inflow` / `leader` 在上游缺失时
- * 显示占位符,不补 0、不补空板块名。
+ * 板块行是**一行一个按钮**:点进去是板块详情(`eastmoney.board:<BKxxxx>`,K 线 +
+ * 成分股),与卡片空白处的整卡打开(进详情)分开。板块没有目录/简况,卡片的
+ * `openInstrument` 第三段把行里的板块名带进 header,否则那里只有裸代码 `BKxxxx`。
+ *
+ * `inflow` / `leader` 在上游缺失时显示占位符,不补 0、不补空板块名。
  *
  * @module dsh-invest-provider-eastmoney/client/cards/hot-sectors
  */
@@ -66,10 +68,14 @@ function sectorsOf(value: unknown): readonly SectorRow[] | undefined {
   return parsed;
 }
 
+/** 板块详情模板(行情插件注册;缺席时模板判定会退回 `index`)。 */
+const BOARD_TEMPLATE = 'market:board';
+
 /** 一列板块。 */
 function SectorsTable(props: {
   readonly rows: readonly SectorRow[];
   readonly locale?: string;
+  openInstrument(instrumentId: string, template?: string, name?: string): void;
 }): ReactElement {
   const t = translator(props.locale);
   return (
@@ -81,11 +87,14 @@ function SectorsTable(props: {
         <span>{t('sector.leader')}</span>
       </div>
       {props.rows.map((row, index) => (
-        <div
+        <button
           key={row.code}
+          type="button"
           className="dsh-invest-eastmoney-row dsh-invest-eastmoney-row-sectors"
+          data-card-interactive="true"
           data-sector-code={row.code}
           data-rank={index + 1}
+          onClick={() => { props.openInstrument(`eastmoney.board:${row.code}`, BOARD_TEMPLATE, row.name); }}
         >
           <span className="dsh-invest-eastmoney-name" title={row.name}>
             {row.name}
@@ -96,7 +105,7 @@ function SectorsTable(props: {
             {row.inflow === undefined ? DASH : formatSignedAmount(row.inflow, props.locale)}
           </span>
           <span className="dsh-invest-eastmoney-reason" title={row.leader ?? DASH}>{row.leader ?? DASH}</span>
-        </div>
+        </button>
       ))}
     </div>
   );
@@ -133,11 +142,14 @@ export function HotSectorsCard(props: HomeCardProps): ReactElement {
                   const tone = row.changePct > 0 ? 'up' : row.changePct < 0 ? 'down' : 'flat';
                   const ratio = maxAbs > 0 ? Math.min(1, Math.abs(row.changePct) / maxAbs) : 0;
                   return (
-                    <div
+                    <button
                       key={row.code}
+                      type="button"
                       className="dsh-invest-eastmoney-sector-row"
+                      data-card-interactive="true"
                       data-sector-code={row.code}
                       data-rank={index + 1}
+                      onClick={() => { props.openInstrument(`eastmoney.board:${row.code}`, BOARD_TEMPLATE, row.name); }}
                     >
                       <span className="dsh-invest-eastmoney-sector-id">
                         <span className="dsh-invest-eastmoney-sector-name" title={row.name}>{row.name}</span>
@@ -159,7 +171,7 @@ export function HotSectorsCard(props: HomeCardProps): ReactElement {
                       <span className="dsh-invest-eastmoney-sector-leader" title={row.leader ?? DASH}>
                         {row.leader ?? DASH}
                       </span>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -186,7 +198,11 @@ export function HotSectorsDetail(props: HomeCardDetailProps): ReactElement {
             <>
               <p className="dsh-invest-eastmoney-caption">{t('detail.sectors')}</p>
               {staleBlock(t, stale)}
-              <SectorsTable rows={rows.slice(0, DETAIL_ROWS)} locale={props.locale} />
+              <SectorsTable
+                rows={rows.slice(0, DETAIL_ROWS)}
+                locale={props.locale}
+                openInstrument={props.openInstrument}
+              />
             </>
           );
         }}

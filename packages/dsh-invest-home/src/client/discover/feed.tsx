@@ -203,14 +203,16 @@ export function DiscoverFeed(props: DiscoverFeedProps): ReactElement {
       },
       createElement('time', { className: 'dsh-invest-home-feed-time', dateTime: item.time }, clockOf(item.time)),
       createElement('div', { className: 'dsh-invest-home-feed-body' },
-        createElement('h3', { className: 'dsh-invest-home-feed-item-title' }, item.title),
-        item.summary === undefined ? null : createElement('p', { className: 'dsh-invest-home-feed-summary' }, item.summary),
-        item.url === undefined ? null : createElement('a', {
-          className: 'dsh-invest-home-feed-link',
-          href: item.url,
-          target: '_blank',
-          rel: 'noreferrer noopener',
-        }, t('feed.open'))))))
+        // 标题就是原文链接:和发现页卡片里的要闻一致,不必先找「查看原文」。
+        createElement('h3', { className: 'dsh-invest-home-feed-item-title' },
+          item.url === undefined
+            ? item.title
+            : createElement('a', {
+              href: item.url,
+              target: '_blank',
+              rel: 'noreferrer noopener',
+            }, item.title)),
+        item.summary === undefined ? null : createElement('p', { className: 'dsh-invest-home-feed-summary' }, item.summary)))))
     : null,
   createElement('div', { ref: sentinel, className: 'dsh-invest-home-feed-sentinel', 'aria-hidden': 'true' }),
   loadingMore ? createElement('div', { className: 'dsh-invest-home-feed-state', role: 'status' }, t('feed.loadingMore')) : null,

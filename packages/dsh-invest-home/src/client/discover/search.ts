@@ -163,7 +163,7 @@ export interface CatalogSearchProviderOptions {
    *
    * 缺席 = 当前部署没有标的详情面:结果全部 `disabled`,点了也不该假装能打开。
    */
-  readonly openInstrument?: (instrumentId: string, template?: string) => boolean;
+  readonly openInstrument?: (instrumentId: string, template?: string, name?: string) => boolean;
 }
 
 /** 把未知值收窄成普通对象(数组不算)。 */
@@ -206,7 +206,8 @@ function resultOf(
     open() {
       if (disabled) return;
       try {
-        openInstrument(instrumentId);
+        // 命中行自带名字:详情 header 不必等目录/简况就能显示它。
+        openInstrument(instrumentId, undefined, name);
       } catch {
         /* 详情面自己回答失败;搜索浮层没有第二种「打不开」的画法 */
       }

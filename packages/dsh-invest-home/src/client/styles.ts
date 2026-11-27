@@ -794,14 +794,12 @@ export const HOME_CSS = `
   overflow-wrap: anywhere;
 }
 
-.dsh-invest-home-feed-link {
-  align-self: flex-start;
-  color: var(--home-accent);
-  font-size: 10.5px;
+.dsh-invest-home-feed-item-title a {
+  color: inherit;
   text-decoration: none;
 }
 
-.dsh-invest-home-feed-link:hover { text-decoration: underline; }
+.dsh-invest-home-feed-item-title a:hover { text-decoration: underline; text-underline-offset: 2px; }
 
 .dsh-invest-home-feed-state {
   display: flex;

@@ -99,7 +99,6 @@ export const DICT_ZH = {
   'feed.empty': '暂时没有新的快讯',
   'feed.error': '信息流读取失败',
   'feed.retry': '重试',
-  'feed.open': '查看原文',
 
   'detail.back': '返回',
 

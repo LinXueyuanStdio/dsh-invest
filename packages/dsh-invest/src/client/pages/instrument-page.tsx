@@ -16,6 +16,8 @@ import type { PageRenderProps } from '../invest/pages.ts';
 export interface InstrumentPageParams {
   readonly instrumentId: string;
   readonly template?: string;
+  /** 调用方已知的显示名（板块/海外指数没有目录可查）。 */
+  readonly name?: string;
 }
 
 /**
@@ -29,7 +31,7 @@ export function createInstrumentPage(detail: InstrumentDetailFace): (props: Page
     const host = useRef<HTMLDivElement | null>(null);
     useEffect(() => {
       const created = detail.create({
-        target: { instrumentId: params.instrumentId },
+        target: { instrumentId: params.instrumentId, ...(params.name === undefined ? {} : { name: params.name }) },
         variant: 'page',
         // 页面在栈里就是「可见」；隐藏/切走由 visibilityRoot 观察，别让盘口在后台轮询。
         visible: true,
@@ -41,7 +43,7 @@ export function createInstrumentPage(detail: InstrumentDetailFace): (props: Page
       });
       setInstance(created);
       return () => { created.dispose(); };
-    }, [detail, params.instrumentId, params.template]);
+    }, [detail, params.instrumentId, params.template, params.name]);
     return instance === undefined
       ? null
       : createElement('div', { className: 'dsh-invest-instrument-page', ref: host }, createElement(instance.View));

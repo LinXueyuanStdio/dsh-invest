@@ -174,7 +174,7 @@ function instrumentDetailOf(invest: unknown): InstrumentDetailFace | undefined {
 
 /** 发现面拿到的两个外部打开动作(都是失败开放:没有对应服务时返回 false)。 */
 interface DiscoverOpeners {
-  openInstrument(instrumentId: string, template?: string): boolean;
+  openInstrument(instrumentId: string, template?: string, name?: string): boolean;
   openPage(pageId: string): boolean;
 }
 
@@ -193,11 +193,11 @@ function makeDiscoverOpeners(invest: unknown): DiscoverOpeners {
   const coreOpen = asRecord(invest)?.['openInstrument'];
   const nav = navFaceOf(invest)?.nav;
   return {
-    openInstrument(instrumentId, template) {
+    openInstrument(instrumentId, template, name) {
       if (typeof instrumentId !== 'string' || instrumentId === '') return false;
       if (typeof coreOpen === 'function') {
         try {
-          return (coreOpen as (id: string, tpl?: string) => boolean)(instrumentId, template) === true;
+          return (coreOpen as (id: string, tpl?: string, display?: string) => boolean)(instrumentId, template, name) === true;
         } catch {
           return false;
         }
@@ -207,6 +207,7 @@ function makeDiscoverOpeners(invest: unknown): DiscoverOpeners {
         void Promise.resolve(detail.open({
           instrumentId,
           ...(template === undefined ? {} : { template }),
+          ...(name === undefined ? {} : { name }),
         })).catch(() => undefined);
         return true;
       } catch {

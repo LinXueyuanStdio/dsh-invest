@@ -22,8 +22,8 @@ export interface HomeCardDetailProps {
   readonly data: HomeCardData;
   /** 退栈(页面 header 的返回也走同一条)。 */
   close(): void;
-  /** 打开标的详情(复用核心的详情面)。 */
-  openInstrument(instrumentId: string, template?: string): void;
+  /** 打开标的详情(复用核心的详情面)。`name` 是 header 的显示名。 */
+  openInstrument(instrumentId: string, template?: string, name?: string): void;
   /** 切到一级导航页。 */
   openPage(pageId: string): void;
 }

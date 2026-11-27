@@ -388,7 +388,7 @@ describe('热门股票卡', () => {
     const row = container.querySelector('[data-stock-ticker="600519"]');
     expect(row?.getAttribute('data-card-interactive')).toBe('true');
     click(row as Element);
-    expect(openInstrument).toHaveBeenCalledWith('eastmoney.sh.stock:600519', undefined);
+    expect(openInstrument).toHaveBeenCalledWith('eastmoney.sh.stock:600519', undefined, '贵州茅台');
     expect(open).not.toHaveBeenCalled();
 
     // 非交互区域(摘要行)冒泡到外框 → 整卡打开。
@@ -424,7 +424,7 @@ describe('热门股票详情', () => {
       openInstrument,
     })));
     click(container.querySelector('[data-stock-ticker="600519"]') as Element);
-    expect(openInstrument).toHaveBeenCalledWith('eastmoney.sh.stock:600519', undefined);
+    expect(openInstrument).toHaveBeenCalledWith('eastmoney.sh.stock:600519', undefined, '贵州茅台');
   });
 
   it('错误的详情也有重试', () => {
@@ -454,7 +454,7 @@ describe('热门板块卡', () => {
     expect((rows[1] as HTMLElement).textContent).toContain('—');
   });
 
-  it('行内没有动作,点击板块行落到整卡 open()', () => {
+  it('行点击进板块详情,整卡点击走 open()', () => {
     const open = vi.fn();
     const openInstrument = vi.fn();
     const container = mount(createElement(FrameHarness, {
@@ -462,9 +462,14 @@ describe('热门板块卡', () => {
       children: createElement(HotSectorsCard, props({ data: ready(HOT_SECTORS), open, openInstrument })),
     }));
     const row = container.querySelector('[data-sector-code="BK0475"]');
-    expect(row?.getAttribute('data-card-interactive')).toBeNull();
+    expect(row?.getAttribute('data-card-interactive')).toBe('true');
     click(row as Element);
-    expect(openInstrument).not.toHaveBeenCalled();
+    // 板块没有目录/简况,名字与模板都由行带进详情,header 才不会只显示 BK0475。
+    expect(openInstrument).toHaveBeenCalledWith('eastmoney.board:BK0475', 'market:board', '银行');
+    expect(open).not.toHaveBeenCalled();
+
+    // 非行区域仍然冒泡到整卡打开。
+    click(container.querySelector('.dsh-invest-eastmoney-sector-summary') as Element);
     expect(open).toHaveBeenCalledTimes(1);
   });
 });
@@ -478,6 +483,16 @@ describe('热门板块详情', () => {
     expect(container.textContent).toContain('半导体');
     expect(container.textContent).toContain('-2.50亿');
     expect(container.textContent).toContain('消费电子');
+  });
+
+  it('详情行也能进板块详情', () => {
+    const openInstrument = vi.fn();
+    const container = mount(createElement(HotSectorsDetail, detailProps({
+      data: ready(HOT_SECTORS),
+      openInstrument,
+    })));
+    click(container.querySelector('[data-sector-code="BK0447"]') as Element);
+    expect(openInstrument).toHaveBeenCalledWith('eastmoney.board:BK0447', 'market:board', '半导体');
   });
 });
 
@@ -554,7 +569,7 @@ describe('涨停聚焦卡', () => {
       children: createElement(LimitUpCard, props({ data: ready(LIMIT_UP), open, openInstrument })),
     }));
     click(container.querySelector('[data-limit-up-ticker="600519"]') as Element);
-    expect(openInstrument).toHaveBeenCalledWith('eastmoney.sh.stock:600519', undefined);
+    expect(openInstrument).toHaveBeenCalledWith('eastmoney.sh.stock:600519', undefined, '贵州茅台');
     expect(open).not.toHaveBeenCalled();
     click(container.querySelector('.dsh-invest-eastmoney-limitup-ladder') as Element);
     expect(open).toHaveBeenCalledTimes(1);
@@ -575,7 +590,7 @@ describe('涨停聚焦详情', () => {
     const openInstrument = vi.fn();
     const container = mount(createElement(LimitUpDetail, detailProps({ data: ready(LIMIT_UP), openInstrument })));
     click(container.querySelector('[data-limit-up-ticker="600519"]') as Element);
-    expect(openInstrument).toHaveBeenCalledWith('eastmoney.sh.stock:600519', undefined);
+    expect(openInstrument).toHaveBeenCalledWith('eastmoney.sh.stock:600519', undefined, '贵州茅台');
   });
 });
 
@@ -621,7 +636,7 @@ describe('主力资金卡', () => {
     const row = container.querySelector('[data-capital-flow-ticker="300750"]');
     expect(row?.getAttribute('data-card-interactive')).toBe('true');
     click(row as Element);
-    expect(openInstrument).toHaveBeenCalledWith('eastmoney.sz.stock:300750', undefined);
+    expect(openInstrument).toHaveBeenCalledWith('eastmoney.sz.stock:300750', undefined, '宁德时代');
     expect(open).not.toHaveBeenCalled();
 
     click(container.querySelector('.dsh-invest-eastmoney-flow-summary') as Element);
@@ -672,7 +687,7 @@ describe('主力资金详情', () => {
       openInstrument,
     })));
     click(container.querySelector('[data-capital-flow-ticker="300750"]') as Element);
-    expect(openInstrument).toHaveBeenCalledWith('eastmoney.sz.stock:300750', undefined);
+    expect(openInstrument).toHaveBeenCalledWith('eastmoney.sz.stock:300750', undefined, '宁德时代');
 
     const retry = vi.fn();
     const failed = mount(createElement(CapitalFlowDetail, detailProps({

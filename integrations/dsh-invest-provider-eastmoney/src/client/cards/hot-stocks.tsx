@@ -73,7 +73,7 @@ function StocksTable(props: {
   readonly rows: readonly StockRow[];
   readonly locale?: string;
   readonly detail: boolean;
-  openInstrument(instrumentId: string, template?: string): void;
+  openInstrument(instrumentId: string, template?: string, name?: string): void;
 }): ReactElement {
   const t = translator(props.locale);
   const detail = props.detail;
@@ -94,7 +94,7 @@ function StocksTable(props: {
           data-card-interactive="true"
           data-stock-ticker={row.ticker}
           data-rank={index + 1}
-          onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined); }}
+          onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined, row.name); }}
         >
           <span className="dsh-invest-eastmoney-rank">{index + 1}</span>
           <span className="dsh-invest-eastmoney-name" title={row.name}>
@@ -117,7 +117,7 @@ function StockRows(props: {
   readonly rows: readonly StockRow[];
   readonly locale?: string;
   readonly quotes?: ReadonlyMap<string, WatchlistQuote>;
-  openInstrument(instrumentId: string, template?: string): void;
+  openInstrument(instrumentId: string, template?: string, name?: string): void;
 }): ReactElement {
   return (
     <div className="dsh-invest-eastmoney-stock-list">
@@ -133,7 +133,7 @@ function StockRows(props: {
             data-card-interactive="true"
             data-stock-ticker={row.ticker}
             data-rank={index + 1}
-            onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined); }}
+            onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined, row.name); }}
           >
             <span className="dsh-invest-eastmoney-stock-rank">{index + 1}</span>
             <span className="dsh-invest-eastmoney-stock-id">
@@ -161,7 +161,7 @@ function StocksWithQuotes({
   readonly locale?: string;
   readonly active: boolean;
   readonly useQuoteBatch: UseQuoteBatch;
-  openInstrument(instrumentId: string, template?: string): void;
+  openInstrument(instrumentId: string, template?: string, name?: string): void;
 }): ReactElement {
   const quotes = useQuoteBatch(
     rows.map((row) => instrumentIdOf(row.ticker)),

@@ -37,7 +37,7 @@ export interface HomeCardPageParams {
 export interface HomeCardPageDeps {
   readonly slots: SlotsLike;
   readonly data: InvestDataApi;
-  readonly openInstrument: (instrumentId: string, template?: string) => boolean;
+  readonly openInstrument: (instrumentId: string, template?: string, name?: string) => boolean;
   readonly openPage: (pageId: string) => boolean;
 }
 
@@ -84,7 +84,9 @@ export function createHomeCardPage(deps: HomeCardPageDeps): (props: PageRenderPr
         card,
         data,
         close: back,
-        openInstrument: (instrumentId: string, template?: string): void => { void deps.openInstrument(instrumentId, template); },
+        openInstrument: (instrumentId: string, template?: string, name?: string): void => {
+          void deps.openInstrument(instrumentId, template, name);
+        },
         openPage: (pageId: string): void => { void deps.openPage(pageId); },
         ...(locale === undefined ? {} : { locale }),
         ...(sessionId === undefined ? {} : { sessionId }),

@@ -71,8 +71,8 @@ export interface DiscoverContainerProps {
   readonly workspace?: string;
   /** 打开卡片详情;没有详情/target 时返回 false,容器据此回退到 target。 */
   openCardDetail(cardId: string): boolean;
-  /** 打开标的详情。 */
-  openInstrument(instrumentId: string, template?: string): boolean;
+  /** 打开标的详情。`name` 是 header 的显示名(板块这类没有目录的标的靠它)。 */
+  openInstrument(instrumentId: string, template?: string, name?: string): boolean;
   /** 切到一级导航页。 */
   openPage(pageId: string): boolean;
   /** 「自定义首页」;缺省只打开弹窗(旧的注入回调仍会被调用)。 */
@@ -103,7 +103,7 @@ interface CardSlotProps {
   onDragStart?(event: ReactPointerEvent<HTMLElement>): void;
   onHandleActivate?(): void;
   openCardDetail(cardId: string): boolean;
-  openInstrument(instrumentId: string, template?: string): boolean;
+  openInstrument(instrumentId: string, template?: string, name?: string): boolean;
   openPage(pageId: string): boolean;
 }
 
@@ -208,7 +208,7 @@ function CardSlot(props: CardSlotProps): ReactElement {
     if (openCardDetail(view.id)) return;
     if (target === undefined) return;
     if (target.kind === 'instrument') {
-      openInstrument(target.instrumentId, target.template);
+      openInstrument(target.instrumentId, target.template, target.name);
       return;
     }
     if (target.kind === 'page') openPage(target.pageId);
@@ -234,8 +234,8 @@ function CardSlot(props: CardSlotProps): ReactElement {
       data: cardData,
       active,
       open,
-      openInstrument: (instrumentId: string, template?: string): void => {
-        openInstrument(instrumentId, template);
+      openInstrument: (instrumentId: string, template?: string, name?: string): void => {
+        openInstrument(instrumentId, template, name);
       },
       openPage: (pageId: string): void => { openPage(pageId); },
       ...(locale === undefined ? {} : { locale }),
