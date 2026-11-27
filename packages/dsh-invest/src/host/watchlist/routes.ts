@@ -25,6 +25,7 @@
 
 import { SESSION_HEADER, WORKSPACE_HEADER } from '../../shared/session.ts';
 import { isQuoteFieldId } from '../../shared/invest/quote.ts';
+import type { WatchlistFieldDecl } from '../../shared/watchlist-fields.ts';
 import {
   WATCHLIST_LIMITS,
   type WatchlistDocument,
@@ -66,6 +67,8 @@ export interface WatchlistRouteOptions {
   readonly service: WatchlistHostService;
   /** 服务端解析作用域:工作区走会话 cwd,全局走固定目录。 */
   resolveScope(hints: WatchlistScopeHints): Promise<WatchlistScope>;
+  /** 已注册报价面能提供的字段;缺席时目录为空。 */
+  fieldCatalog?: () => readonly WatchlistFieldDecl[];
 }
 
 /** 请求体上限:一次导入可能很大,但 2 MB 已经远超 10,000 行的真实需要。 */
@@ -204,6 +207,15 @@ export async function handleWatchlistRoute(
   const method = (req.method ?? 'GET').toUpperCase();
   // base 让任何路径都能被解析;真正不合法的情况在查询参数/请求体上。
   const url = new URL(req.url ?? route, 'http://dsh-invest.local');
+
+  if (route === '/watchlist/fields') {
+    if (method !== 'GET' && method !== 'HEAD') {
+      sendJson(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+      return true;
+    }
+    sendJson(res, 200, { fields: options.fieldCatalog?.() ?? [] });
+    return true;
+  }
 
   if (route === '/watchlist/quotes') {
     if (method !== 'GET' && method !== 'HEAD') {

@@ -88,6 +88,7 @@ import type {
   InstrumentDetailTarget,
   InvestScope,
   InvestWorkbenchServiceLike,
+  WatchlistFieldDecl,
   WatchlistGroup,
   WatchlistItem,
   WatchlistQuote,
@@ -120,6 +121,7 @@ import {
   COLUMN_WIDTH_MAX,
   COLUMN_WIDTH_MIN,
   defaultSortDir,
+  fieldCatalogColumns,
   isBuiltInColumnId,
   isSortableKind,
   moveColumn,
@@ -825,6 +827,15 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     sessionId: () => props.sessionId,
     workspace: () => props.workspace,
   }), [props.sessionId, props.workspace]);
+  const [fieldCatalog, setFieldCatalog] = useState<readonly WatchlistFieldDecl[]>([]);
+  useEffect(() => {
+    if (!props.visible) return;
+    let alive = true;
+    void api.fields()
+      .then((fields) => { if (alive) setFieldCatalog(fields); })
+      .catch(() => { /* 旧宿主没有目录：不显示目录列。 */ });
+    return () => { alive = false; };
+  }, [api, props.visible]);
   /*
    * 报价推送面：核心给就订阅（一条 socket 上批量报价），不给就仍走 HTTP 防抖轮询。
    * 探测按存在性而不是版本号 —— 旧核心没有 `quotes` 这一面。
@@ -997,8 +1008,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     const builtIns = builtInColumns(() => t);
     const byId = new Map(builtIns.map((column) => [column.id, column]));
     for (const column of registry?.snapshot().columns ?? []) byId.set(column.id, column);
-    return [...byId.values()];
-  }, [registry, registryVersion, t]);
+    const existing = [...byId.values()];
+    return [...existing, ...fieldCatalogColumns(fieldCatalog, existing, () => t, locale)];
+  }, [registry, registryVersion, t, fieldCatalog, locale]);
   const columns = useMemo(() => resolveColumns(contributions, view), [contributions, view]);
   /*
    * 交给 Grid 的列只由用户的显隐设置决定,不按面板宽度自动裁 —— 窄面板/分屏里

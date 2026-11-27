@@ -220,6 +220,8 @@ interface FetchOptions {
   readonly failSourcesOnce?: boolean;
   /** `/data/:venue/symbols` 的目录;缺省给一个只有两个 crypto 标的的源。 */
   readonly symbolsByVenue?: Readonly<Record<string, ReadonlyArray<{ ticker: string; market?: string; description?: string }>>>;
+  /** `/watchlist/fields` 的字段目录。 */
+  readonly fields?: readonly unknown[];
   /** 打开宿主的目录索引路径;给了才模拟 `/catalog/*` 三条路由。 */
   readonly catalog?: {
     readonly status?: unknown;
@@ -262,6 +264,9 @@ function makeFetch(initial: WatchlistDocument = baseDocument(), options: FetchOp
   const fetch = vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
     const method = init?.method ?? 'GET';
     calls.push({ url, method, ...(init?.body === undefined ? {} : { body: JSON.parse(init.body) }) });
+    if (method === 'GET' && url.includes('/dsh-invest/watchlist/fields')) {
+      return { ok: true, status: 200, json: async () => ({ fields: options.fields ?? [] }) };
+    }
     if (method === 'GET' && url.includes('/dsh-invest/sources')) {
       sourcesCalls += 1;
       if (options.failSourcesOnce === true && sourcesCalls === 1) {
@@ -1255,6 +1260,19 @@ describe('Vela 面板布局', () => {
 });
 
 describe('视图弹层(列)', () => {
+  it('字段目录提供未覆盖字段的列', async () => {
+    makeFetch(baseDocument(), { fields: [{ id: 'high', kind: 'price' }, { id: 'pe', kind: 'ratio' }] });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'columns-button'));
+    const popover = part(view, 'columns-popover')?.textContent ?? '';
+    expect(popover).toContain(DICT_EN['field.high']);
+    expect(popover).toContain(DICT_EN['field.pe']);
+    expect(view.queryAll('.dsh-invest-watchlist-check')).toHaveLength(12);
+    view.unmount();
+  });
+
   it('一行一列:勾选框 + 名称 + 宽度 + ↑/↓;排序控件已从弹层移除', async () => {
     makeFetch();
     const { view } = render();

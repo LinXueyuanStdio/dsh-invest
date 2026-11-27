@@ -375,4 +375,16 @@ export const DICT_EN = {
   'group.manageSubtitle': '{n} groups · {m} instruments',
   'group.groupShareTitle': 'Share group',
 
+  'field.open': 'Open',
+  'field.high': 'High',
+  'field.low': 'Low',
+  'field.volume': 'Volume',
+  'field.amount': 'Amount',
+  'field.turnover': 'Turnover',
+  'field.vr': 'Volume ratio',
+  'field.pe': 'PE',
+  'field.pb': 'PB',
+  'field.market-cap': 'Market cap',
+  'field.funding': 'Funding',
+
 } as const satisfies Record<DictKey, string>;

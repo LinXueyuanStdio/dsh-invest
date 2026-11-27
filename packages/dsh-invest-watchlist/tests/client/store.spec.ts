@@ -72,6 +72,7 @@ function fakeApi(initial: WatchlistDocument = documentOf(1, 3)) {
     async catalogStatus() { return { ok: false as const, code: 'unavailable', message: 'test' }; },
     async catalogWarm() { return { ok: false as const, code: 'unavailable', message: 'test' }; },
     async tickers() { return []; },
+    async fields() { return []; },
     async quotes(_scope, ids) {
       state.quoteCalls.push([...ids]);
       return state.quoteResult ?? { ok: true, quotes: ids.map((id) => quoteOf(id)) };
