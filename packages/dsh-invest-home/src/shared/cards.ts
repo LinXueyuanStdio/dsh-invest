@@ -34,7 +34,13 @@ export interface HomeCardDatasetRef {
 /** 卡片标题/整卡点击的目标。没有 target 表示这张卡没有可打开的详情。 */
 export type HomeCardTarget =
   | { readonly kind: 'detail' }
-  | { readonly kind: 'instrument'; readonly instrumentId: string; readonly template?: string }
+  | {
+    readonly kind: 'instrument';
+    readonly instrumentId: string;
+    readonly template?: string;
+    /** 调用方已知的显示名（板块这类没有目录的标的靠它进 header）。 */
+    readonly name?: string;
+  }
   | { readonly kind: 'page'; readonly pageId: string };
 
 /**
@@ -137,6 +143,7 @@ export interface HomeCardProps extends GlobalStandardProps {
   readonly card: HomeCardView;
   readonly data: HomeCardData;
   open(): void;
-  openInstrument(instrumentId: string, template?: string): void;
+  /** 第三段 `name` 只是 header 的显示名：没有目录/简况的标的按它显示，不给就露裸代码。 */
+  openInstrument(instrumentId: string, template?: string, name?: string): void;
   openPage(pageId: string): void;
 }

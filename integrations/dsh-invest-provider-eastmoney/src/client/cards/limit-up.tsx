@@ -107,7 +107,7 @@ function LimitUpTable(props: {
   readonly rows: readonly LimitUpRow[];
   readonly t: Translate;
   readonly quotes?: ReadonlyMap<string, WatchlistQuote>;
-  openInstrument(instrumentId: string, template?: string): void;
+  openInstrument(instrumentId: string, template?: string, name?: string): void;
 }): ReactElement {
   const { t } = props;
   const ladder = new Map<number, number>();
@@ -141,7 +141,7 @@ function LimitUpTable(props: {
               data-card-interactive="true"
               data-limit-up-ticker={row.ticker}
               data-rank={index + 1}
-              onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined); }}
+              onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined, row.name); }}
             >
               <span className="dsh-invest-eastmoney-limitup-name" title={row.name}>
                 <span>{row.name}</span>
@@ -168,7 +168,7 @@ function LimitUpWithQuotes({
   readonly t: Translate;
   readonly active: boolean;
   readonly useQuoteBatch: UseQuoteBatch;
-  openInstrument(instrumentId: string, template?: string): void;
+  openInstrument(instrumentId: string, template?: string, name?: string): void;
 }): ReactElement {
   const quotes = useQuoteBatch(
     rows.map((row) => instrumentIdOf(row.ticker)),
@@ -188,7 +188,7 @@ function LimitUpWithQuotes({
 function LimitUpDetailTable(props: {
   readonly rows: readonly LimitUpRow[];
   readonly t: Translate;
-  openInstrument(instrumentId: string, template?: string): void;
+  openInstrument(instrumentId: string, template?: string, name?: string): void;
 }): ReactElement {
   const { t } = props;
   return (
@@ -209,7 +209,7 @@ function LimitUpDetailTable(props: {
           data-card-interactive="true"
           data-limit-up-ticker={row.ticker}
           data-rank={index + 1}
-          onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined); }}
+          onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined, row.name); }}
         >
           <span className="dsh-invest-eastmoney-name" title={row.name}>
             {row.name}

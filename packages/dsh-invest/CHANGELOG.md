@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- **`openInstrument` 可带显示名**：`ctx.invest.openInstrument(instrumentId, template?, name?)`
+  与 `instrument` 页面参数都接受 `name`。板块、海外指数这类没有目录/简况的标的打开后
+  header 不再只显示裸代码。
+
 ### Changed
 
 - **盘口阶梯与逐笔表迁到 `dsh-invest-ui-primitives`**（`OrderBook` / `TradeTape`）：表头、

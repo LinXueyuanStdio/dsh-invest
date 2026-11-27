@@ -394,13 +394,17 @@ export function createInvestWorkbenchService(
     providerConfigPanels,
     charts: chartProviderRegistry,
     chart: chartContributionRegistry,
-    openInstrument: (instrumentId, template) => {
+    openInstrument: (instrumentId, template, name) => {
       if (options.pages === undefined) return false;
       try {
         options.pages.open({
           kind: 'instrument',
-          params: { instrumentId, ...(template === undefined ? {} : { template }) },
-          title: instrumentId,
+          params: {
+            instrumentId,
+            ...(template === undefined ? {} : { template }),
+            ...(name === undefined ? {} : { name }),
+          },
+          title: name ?? instrumentId,
         });
         return true;
       } catch {

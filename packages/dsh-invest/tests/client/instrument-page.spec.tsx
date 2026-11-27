@@ -46,4 +46,23 @@ describe('InstrumentPage', () => {
     expect(typeof created[0]?.visibilityRoot).toBe('function');
     act(() => { root.unmount(); });
   });
+
+  it('把入口的显示名带进 target（板块这类标的没有目录可查）', () => {
+    const { face, created } = faceOf();
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+    const page = createInstrumentPage(face);
+    act(() => {
+      root.render(createElement(page, {
+        params: { instrumentId: 'eastmoney.board:BK1325', name: '半导体设备' },
+        back: () => undefined,
+        t,
+      }));
+    });
+    expect(created[0]).toMatchObject({
+      target: { instrumentId: 'eastmoney.board:BK1325', name: '半导体设备' },
+      variant: 'page',
+    });
+  });
 });

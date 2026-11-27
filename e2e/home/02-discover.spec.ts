@@ -237,6 +237,27 @@ test.describe('US-2 首页发现卡片', () => {
     await page.keyboard.press('Escape');
     await expect(todayDetail).toBeHidden({ timeout: 15_000 });
 
+    /*
+     * ── 热门板块:行是按钮,直开板块详情(不是卡片详情栈)─────────────────
+     * 板块没有目录/简况,header 的板块名只能由 `openInstrument` 第三段带入;这里同时
+     * 验「点行进的是板块页、标题是行里的名字」。上游 clist 被拒时卡片不是 ready,跳过。
+     */
+    const sectors = slot(page, 'eastmoney:hot-sectors');
+    if (await sectors.getAttribute('data-card-state') === 'ready') {
+      const sectorRow = sectors.locator('[data-sector-code]').first();
+      const boardName = await sectorRow.locator('.dsh-invest-eastmoney-sector-name').getAttribute('title');
+      await expect(sectorRow).toHaveAttribute('data-card-interactive', 'true');
+      await sectorRow.click();
+      const boardPage = page.locator('.dsh-invest-instrument-page');
+      await expect(boardPage).toBeVisible({ timeout: 15_000 });
+      await expect(boardPage.locator('.dsh-invest-instrument-name')).toHaveText(boardName ?? '');
+      // 详情栈没有被顺带压开:板块行自己的动作优先。
+      await expect(page.locator('.dsh-invest-home-detail[data-card-id="eastmoney:hot-sectors"]')).toBeHidden();
+      await shot(page, testInfo, 'us2-board-detail');
+      await boardPage.locator('[data-testid="instrument-detail-back"]').click();
+      await expect(boardPage).toBeHidden({ timeout: 15_000 });
+    }
+
     // ── 成交趋势:真实腾讯日线,卡片就绪时画最新值与柱状走势 ─────────────
     /*
      * 上游是腾讯的公开日线(两个指数、60s 轮询),不绑定某一刻的成交额数字;这里只

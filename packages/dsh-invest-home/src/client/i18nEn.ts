@@ -98,7 +98,6 @@ export const DICT_EN = {
   'feed.empty': 'No new stories yet',
   'feed.error': 'Could not load the wire',
   'feed.retry': 'Retry',
-  'feed.open': 'Open story',
 
   'detail.back': 'Back',
 

@@ -73,7 +73,7 @@ function FlowTable(props: {
   readonly rows: readonly FlowRow[];
   readonly locale?: string;
   readonly detail: boolean;
-  openInstrument(instrumentId: string, template?: string): void;
+  openInstrument(instrumentId: string, template?: string, name?: string): void;
 }): ReactElement {
   const t = translator(props.locale);
   const detail = props.detail;
@@ -98,7 +98,7 @@ function FlowTable(props: {
           data-card-interactive="true"
           data-capital-flow-ticker={row.ticker}
           data-rank={index + 1}
-          onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined); }}
+          onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined, row.name); }}
         >
           {detail ? <span className="dsh-invest-eastmoney-rank">{index + 1}</span> : null}
           <span className="dsh-invest-eastmoney-name" title={row.name}>
@@ -155,7 +155,7 @@ export function CapitalFlowCard(props: HomeCardProps): ReactElement {
                       data-card-interactive="true"
                       data-capital-flow-ticker={row.ticker}
                       data-rank={index + 1}
-                      onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined); }}
+                      onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined, row.name); }}
                     >
                       <span className="dsh-invest-eastmoney-flow-id">
                         <span className="dsh-invest-eastmoney-flow-name" title={row.name}>{row.name}</span>

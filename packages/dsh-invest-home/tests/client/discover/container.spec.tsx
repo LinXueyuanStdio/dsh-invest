@@ -467,7 +467,8 @@ describe('DiscoverContainer:打开动作', () => {
 
     await flush(() => { buttonNamed(mounted!, '热门股票')?.click(); });
     expect(openCardDetail).toHaveBeenCalledWith('eastmoney:hot-stocks');
-    expect(openInstrument).toHaveBeenCalledWith('eastmoney.sh.stock:600519', undefined);
+    // 卡片 target 没有名字:第三段明确传 undefined,不猜显示名。
+    expect(openInstrument).toHaveBeenCalledWith('eastmoney.sh.stock:600519', undefined, undefined);
 
     await flush(() => { buttonNamed(mounted!, '热门板块')?.click(); });
     expect(openCardDetail).toHaveBeenCalledWith('eastmoney:hot-sectors');
@@ -480,7 +481,7 @@ describe('DiscoverContainer:打开动作', () => {
     await flush(() => {
       (hot?.querySelector('button[data-open-instrument]') as HTMLButtonElement | null)?.click();
     });
-    expect(openInstrument).toHaveBeenCalledWith('probe:instrument', 'stock');
+    expect(openInstrument).toHaveBeenCalledWith('probe:instrument', 'stock', undefined);
 
     await flush(() => {
       (hot?.querySelector('button[data-open-page]') as HTMLButtonElement | null)?.click();
