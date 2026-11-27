@@ -213,6 +213,13 @@ export interface StreamCaps {
   /** 驱动能否真的发退订帧；`false` 时 Hub 不调 `driver.unsubscribe`，只能靠关连接退订。 */
   readonly unwatch: boolean;
   /**
+   * 驱动是不是**真推送**（而不是自己的定时器轮询）。
+   *
+   * 缺省 false。轮询型驱动声明 true 会把「一条批量请求」放大成 N 条单标的 HTTP
+   * 请求 —— 自选的 ticker 快路径只认真推送。
+   */
+  readonly push?: boolean;
+  /**
    * 哪些 spec 共用一条物理连接；必须对 caps 覆盖的 spec 返回非空字符串。
    * 不能合并的源返回 `${venue}#${symbol}`，能合并的返回 `${venue}#public`。
    */
