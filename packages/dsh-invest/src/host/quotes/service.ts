@@ -130,6 +130,15 @@ function quoteOf(row: QuoteRow, now: number): WatchlistQuote {
   const turnover = numberCell(row.cells, 'turnover');
   const vr = numberCell(row.cells, 'vr');
   const funding = numberCell(row.cells, 'funding');
+  const fieldAsOf: Record<string, number> = {
+    price: row.timestamp,
+    'prev-close': row.timestamp,
+    pct: row.timestamp,
+    chg: row.timestamp,
+    ...(row.amount === undefined ? {} : { amount: row.timestamp }),
+    ...(row.volume === undefined ? {} : { volume: row.timestamp }),
+  };
+  for (const key of Object.keys(row.cells ?? {})) fieldAsOf[key] = row.timestamp;
   return {
     instrumentId: row.instrumentId as WatchlistQuote['instrumentId'],
     price: row.price,
@@ -139,6 +148,7 @@ function quoteOf(row: QuoteRow, now: number): WatchlistQuote {
     ...(row.amount === undefined ? {} : { amount: row.amount }),
     ...(row.volume === undefined ? {} : { volume: row.volume }),
     ...(row.cells === undefined ? {} : { cells: row.cells }),
+    fieldAsOf,
     ...(turnover === undefined ? {} : { turnover }),
     ...(vr === undefined ? {} : { vr }),
     ...(funding === undefined ? {} : { funding }),

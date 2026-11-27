@@ -21,12 +21,15 @@ export type Need =
       readonly instrument: string;
       readonly refreshSec?: number;
       readonly global?: boolean;
+      /** 额外列字段；宿主会再并上行契约。 */
+      readonly fields?: readonly string[];
     }
   | {
       readonly kind: 'quote-batch';
       readonly ids: readonly string[];
       readonly refreshSec?: number;
       readonly global?: boolean;
+      readonly fields?: readonly string[];
     }
   | {
       readonly kind: 'bars';
@@ -103,6 +106,8 @@ export interface NeedOptions {
   readonly active?: boolean;
   readonly refreshSec?: number;
   readonly global?: boolean;
+  /** price / quote-batch 的默认额外字段。 */
+  readonly fields?: readonly string[];
   /** journal 模式：每帧先交给回调，再更新 latest 状态。 */
   readonly onFrame?: (payload: unknown, meta?: NeedFrameMeta) => void;
 }
@@ -263,27 +268,42 @@ function sortedIds(ids: readonly string[]): string[] {
   return [...new Set(ids)].sort();
 }
 
+function sortedFields(fields: readonly string[] | undefined): string[] {
+  return [...new Set(fields ?? [])].filter((field) => field !== '').sort();
+}
+
+function fieldsOf(wire: WireNeed): readonly string[] {
+  const fields = wire.key['fields'];
+  return Array.isArray(fields) ? fields.filter((field): field is string => typeof field === 'string' && field !== '') : [];
+}
+
 /** 语义 need → wire need。 */
 export function wireNeedOf(need: Need, options: NeedOptions = {}): WireNeed {
   switch (need.kind) {
-    case 'price':
+    case 'price': {
+      const fields = sortedFields(need.fields ?? options.fields);
       return {
         kind: 'quotes',
         key: {
           ids: [need.instrument],
           refreshSec: need.refreshSec ?? options.refreshSec ?? DEFAULT_REFRESH_SEC,
           global: need.global ?? options.global === true,
+          ...(fields.length === 0 ? {} : { fields }),
         },
       };
-    case 'quote-batch':
+    }
+    case 'quote-batch': {
+      const fields = sortedFields(need.fields ?? options.fields);
       return {
         kind: 'quotes',
         key: {
           ids: sortedIds(need.ids),
           refreshSec: need.refreshSec ?? options.refreshSec ?? DEFAULT_REFRESH_SEC,
           global: need.global ?? options.global === true,
+          ...(fields.length === 0 ? {} : { fields }),
         },
       };
+    }
     case 'bars':
       return {
         kind: 'bars',
@@ -482,14 +502,22 @@ function desiredWireOf(group: Group): WireNeed | undefined {
   if (group.fallbackActive && first.fallbackWire !== undefined && !isQuotesWire(wire)) return wire;
   if (!isQuotesWire(wire)) return wire;
   const ids = new Set<string>();
+  const fields = new Set<string>();
   for (const store of group.stores) {
     const source = group.fallbackActive && store.fallbackWire !== undefined ? store.fallbackWire : store.wire;
     for (const id of idsOf(source)) ids.add(id);
+    for (const field of fieldsOf(source)) fields.add(field);
   }
   const params = quotesParamsOf(wire);
+  const sorted = [...fields].sort();
   return {
     kind: 'quotes',
-    key: { ids: sortedIds([...ids]), refreshSec: params.refreshSec, global: params.global },
+    key: {
+      ids: sortedIds([...ids]),
+      refreshSec: params.refreshSec,
+      global: params.global,
+      ...(sorted.length === 0 ? {} : { fields: sorted }),
+    },
   };
 }
 

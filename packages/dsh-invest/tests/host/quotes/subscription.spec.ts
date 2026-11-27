@@ -70,6 +70,10 @@ describe('createQuotesSubscription', () => {
     fake.sinks[0]?.push({ changePct: 2 });
     await vi.advanceTimersByTimeAsync(5_000);
     expect(frames.at(-1)?.quotes[0]).toMatchObject({ instrumentId: 'a:1', price: 11, pct: 2 });
+    expect(frames.at(-1)?.quotes[0]?.fieldAsOf).toMatchObject({
+      price: expect.any(Number),
+      pct: expect.any(Number),
+    });
 
     sub.stop();
     expect(fake.stops).toHaveLength(1);
