@@ -34,7 +34,8 @@ export interface FoldState {
 
 export type FoldAction =
   | { readonly type: 'toggle-turn'; readonly key: string }
-  | { readonly type: 'toggle-group'; readonly key: string }
+  /** 组默认开合取决于轮次是否还在跑，所以点击时必须带上当前生效的开合态。 */
+  | { readonly type: 'set-group'; readonly key: string; readonly open: boolean }
   /** Reveal for browser find: open, never toggle (beforematch can fire on an already-open row). */
   | { readonly type: 'open'; readonly turnKey: string; readonly groupKey?: string }
   | { readonly type: 'reset-turn'; readonly key: string; readonly groups: readonly string[] }
@@ -153,8 +154,8 @@ export function reduceFoldState(state: FoldState, action: FoldAction): FoldState
   if (action.type === 'toggle-turn') {
     return { ...state, turns: { ...state.turns, [action.key]: !(state.turns[action.key] ?? false) } };
   }
-  if (action.type === 'toggle-group') {
-    return { ...state, groups: { ...state.groups, [action.key]: !(state.groups[action.key] ?? false) } };
+  if (action.type === 'set-group') {
+    return { ...state, groups: { ...state.groups, [action.key]: action.open } };
   }
   if (action.type === 'open') {
     const turns = state.turns[action.turnKey] === true ? state.turns : { ...state.turns, [action.turnKey]: true };

@@ -45,6 +45,9 @@ describe('chat fold model', () => {
     expect(isGroupOpen(empty, 'g', true)).toBe(false);
     expect(isGroupOpen({ turns: {}, groups: { g: true } }, 'g', true)).toBe(true);
     expect(isGroupOpen({ turns: {}, groups: { g: false } }, 'g', false)).toBe(false);
+    // 默认展开的组，第一次点击必须真的收起（不能先写一个 true 再等第二次）。
+    const closed = reduceFoldState(empty, { type: 'set-group', key: 'g', open: false });
+    expect(isGroupOpen(closed, 'g', false)).toBe(false);
   });
 
   it('maps node kinds to non-duplicated UI categories', () => {
@@ -58,7 +61,7 @@ describe('chat fold model', () => {
 
   it('resets inner groups when a turn is reset', () => {
     let state = reduceFoldState({ turns: {}, groups: {} }, { type: 'toggle-turn', key: 't1' });
-    state = reduceFoldState(state, { type: 'toggle-group', key: 'g1' });
+    state = reduceFoldState(state, { type: 'set-group', key: 'g1', open: true });
     expect(state.groups['g1']).toBe(true);
     state = reduceFoldState(state, { type: 'reset-turn', key: 't1', groups: ['g1'] });
     expect(state.groups['g1']).toBeUndefined();

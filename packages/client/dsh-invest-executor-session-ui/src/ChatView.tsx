@@ -437,15 +437,17 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     }
     previousFolds.current = folds;
   }, [foldSignature]);
+  /*
+   * 自动收起与播报只认 `fold.closed` 的 false→true：用「当前是否打开」会把用户
+   * 手动收起的进行中轮次误判成刚完成（next-input 下还会把它重新弹开）。
+   */
   const previousClosedTurns = useRef<ReadonlySet<string> | null>(null);
   useEffect(() => {
-    const closed = new Set(folds.filter((fold) => !isTurnOpen(foldState, fold.key, fold.closed)).map((fold) => fold.key));
-    if (previousClosedTurns.current === null) {
-      previousClosedTurns.current = closed;
-      return undefined;
-    }
-    const newlyClosed = [...closed].filter((key) => !previousClosedTurns.current?.has(key));
-    previousClosedTurns.current = closed;
+    const completed = new Set(folds.filter((fold) => fold.closed).map((fold) => fold.key));
+    const previous = previousClosedTurns.current;
+    previousClosedTurns.current = completed;
+    if (previous === null) return undefined;
+    const newlyClosed = [...completed].filter((key) => !previous.has(key));
     if (newlyClosed.length === 0) return undefined;
     const focusedGroup = lastFocused.current?.closest?.('[data-chat-fold]');
     const focusedKey = focusedGroup?.getAttribute('data-chat-anchor-key');
@@ -457,11 +459,14 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     }
     const finished = folds.find((fold) => fold.key === newlyClosed[0]);
     setAnnouncement(t('executor.chat.announce.turnDone', { turn: finished?.turn ?? 0 }));
+    /* 用户已经手动收起的轮次不再参与自动收起，否则 next-input 会把它重新展开。 */
+    const toClose = newlyClosed.filter((key) => foldState.turns[key] !== false);
+    if (toClose.length === 0) return undefined;
     if (collapseTiming === 'next-input') {
-      setDeferredClosures((previous) => new Set([...previous, ...newlyClosed]));
+      setDeferredClosures((previous) => new Set([...previous, ...toClose]));
       return undefined;
     }
-    setClosingTurns(new Set(newlyClosed));
+    setClosingTurns(new Set(toClose));
     const timer = window.setTimeout(() => { setClosingTurns(new Set()); }, 210);
     return () => { window.clearTimeout(timer); };
   }, [foldSignature, foldState.turns]);
@@ -562,7 +567,10 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
             className="dsh-invest-executor-session-chat-fold-header"
             data-chat-fold-header
             aria-expanded={open}
-            onClick={(event) => { event.currentTarget.focus(); setFoldState((state) => reduceFoldState(state, { type: 'toggle-group', key: group.key })); }}
+            onClick={(event) => {
+              event.currentTarget.focus();
+              setFoldState((state) => reduceFoldState(state, { type: 'set-group', key: group.key, open: !open }));
+            }}
           >
             <span className="dsh-invest-executor-session-chat-fold-chevron" data-open={open} aria-hidden="true">›</span>
             <span className="dsh-invest-executor-session-chat-fold-categories">
@@ -571,7 +579,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
           </button>
         )}
         {/* key 固定：收起轮次的 group 没有 header，展开时插入 header 不能重挂 body 里的行。 */}
-        <div key="body" className="dsh-invest-executor-session-chat-fold-body" data-chat-fold-open={open}>
+        <div key="body" className="dsh-invest-executor-session-chat-fold-collapse" data-chat-fold-open={open}>
           <div className="dsh-invest-executor-session-chat-fold-inner">{group.nodeKeys !== undefined
             ? group.nodeKeys.map((key) => (
               <ChatRowSlot key={key} hidden={rowsHidden} foldKey={fold.key} turnKey={fold.turnKey} groupKey={group.key}>

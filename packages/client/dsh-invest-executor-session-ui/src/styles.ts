@@ -946,14 +946,20 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-chat-fold-header small { color: var(--ex-dim); font-size: 8.5px; }
 .dsh-invest-executor-session-chat-fold-categories { color: var(--ex-muted); font-family: var(--ex-mono); font-size: 8.5px; }
 .dsh-invest-executor-session-chat-fold-chevron[data-open="true"] { transform: rotate(90deg); }
-.dsh-invest-executor-session-chat-fold-body {
+/* 与 legacy details 的 .chat-fold-body 分开：那份是 flex，display 一样就不能靠 0fr 收起。 */
+.dsh-invest-executor-session-chat-fold-collapse {
   display: grid;
   grid-template-rows: 0fr;
   overflow: hidden;
   transition: grid-template-rows .18s ease;
 }
-.dsh-invest-executor-session-chat-fold-body[data-chat-fold-open="true"] { grid-template-rows: 1fr; }
-.dsh-invest-executor-session-chat-fold-body[data-chat-fold-open="true"] { max-height: min(52vh, 420px); overflow-y: auto; overscroll-behavior: contain; }
+.dsh-invest-executor-session-chat-fold-collapse[data-chat-fold-open="true"] {
+  grid-template-rows: 1fr;
+  max-height: min(52vh, 420px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px 0 4px;
+}
 .dsh-invest-executor-session-chat-fold[data-chat-turn-closing] { animation: dsh-invest-executor-session-fold-out .2s ease forwards; overflow: hidden; }
 @keyframes dsh-invest-executor-session-fold-out {
   from { opacity: 1; max-height: 5000px; margin: 2px auto; }
@@ -962,11 +968,11 @@ export const SESSION_UI_CSS = `
 @media (prefers-reduced-motion: reduce) {
   .dsh-invest-executor-session-chat-fold[data-chat-turn-closing] { animation: none; }
 }
-.dsh-invest-executor-session-chat-fold-inner { display: flex; flex-direction: column; gap: 2px; min-height: 0; padding: 2px 0 4px; }
+.dsh-invest-executor-session-chat-fold-inner { display: flex; flex-direction: column; gap: 2px; min-height: 0; }
 @media (prefers-reduced-motion: reduce) {
   .dsh-invest-executor-session-chat-turn-chevron,
   .dsh-invest-executor-session-chat-fold-chevron,
-  .dsh-invest-executor-session-chat-fold-body { transition: none; }
+  .dsh-invest-executor-session-chat-fold-collapse { transition: none; }
 }
 
 /* 收起轮次的行仍留在 DOM（hidden="until-found"），靠这个容器做行与行之间的边界。 */
