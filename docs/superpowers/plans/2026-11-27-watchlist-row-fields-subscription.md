@@ -563,6 +563,7 @@ git commit -m "feat(watchlist): derive the quotes window from visible rows and c
 **Files:**
 - Modify: `integrations/dsh-invest-provider-tencent-finance/src/host/datasets.ts:567-610`
 - Modify: `integrations/dsh-invest-provider-tencent-finance/src/client/index.tsx`
+- Create: `integrations/dsh-invest-provider-tencent-finance/src/client/locale.ts`
 - Modify: `integrations/dsh-invest-provider-tencent-finance/src/client/i18nZh.ts` / `i18nEn.ts`
 - Test: `integrations/dsh-invest-provider-tencent-finance/tests/datasets.spec.ts`, `integrations/dsh-invest-provider-tencent-finance/tests/client/columns.spec.tsx`（新建）
 
@@ -584,7 +585,7 @@ test('腾讯批量报价只返回被要求的字段', async () => {
 
 test('注册的参考列声明 data 并读 cells', () => {
   const invest = fakeInvest(); // watchlist.registerColumn 捕获
-  apply(clientCtx({ invest, locale: fakeLocale('en') })); // 见本包 tests/client/setup.ts
+  apply(clientCtx({ invest, locale: fakeLocale('en') })); // 测试自建最小 ctx/invest/locale 替身
   expect(invest.column).toMatchObject({ id: 'tencent:open', data: ['open'] });
   expect(invest.column?.title()).toBe('High');
   expect(invest.column?.cell({ item: fakeItem, quote: { cells: { open: 12 } } as never })).toBe('12.00');
@@ -599,7 +600,7 @@ Expected: FAIL，`caps.fields`/列未注册。
 
 - [ ] **Step 3: 实现**
 
-host：`caps.fields` + `cells`（复用 `parseQuoteFields` 已解析的 `open/high/low`）。client：`ctx.inject(['invest','locale'])`，按 `WATCHLIST_FEATURES` 的 `watchlist:columns` 注册列；标题用本包字典（新增 key）；`cell` 读 `cells.open`，缺失 `—`。
+host：`caps.fields` + `cells`（复用 `parseQuoteFields` 已解析的 `open/high/low`）。client：`ctx.inject(['invest','locale'])`，按 `WATCHLIST_FEATURES` 的 `watchlist:columns` 注册列；语言用本包 `locale.ts`（照 Eastmoney 的 `setLocaleFace`：`locale.bind` 存 active，缺席按中文），标题读新增字典 key，`cell` 读 `cells.open`（`toFixed(2)`），缺失 `—`。
 
 - [ ] **Step 4: 运行测试**
 
@@ -609,7 +610,7 @@ Expected: PASS。
 - [ ] **Step 5: 提交**
 
 ```bash
-git add integrations/dsh-invest-provider-tencent-finance/src/host/datasets.ts integrations/dsh-invest-provider-tencent-finance/src/client/index.tsx integrations/dsh-invest-provider-tencent-finance/src/client/i18nZh.ts integrations/dsh-invest-provider-tencent-finance/src/client/i18nEn.ts integrations/dsh-invest-provider-tencent-finance/tests/datasets.spec.ts integrations/dsh-invest-provider-tencent-finance/tests/client/columns.spec.tsx
+git add integrations/dsh-invest-provider-tencent-finance/src/host/datasets.ts integrations/dsh-invest-provider-tencent-finance/src/client/index.tsx integrations/dsh-invest-provider-tencent-finance/src/client/locale.ts integrations/dsh-invest-provider-tencent-finance/src/client/i18nZh.ts integrations/dsh-invest-provider-tencent-finance/src/client/i18nEn.ts integrations/dsh-invest-provider-tencent-finance/tests/datasets.spec.ts integrations/dsh-invest-provider-tencent-finance/tests/client/columns.spec.tsx
 git commit -m "feat(tencent): expose open/high/low fields and a watchlist column"
 ```
 
@@ -619,12 +620,13 @@ git commit -m "feat(tencent): expose open/high/low fields and a watchlist column
 
 **Files:**
 - Create: `packages/dsh-invest/src/host/quotes/subscription.ts`
-- Modify: `packages/dsh-invest/src/host/quotes/ticker-aggregator.ts`（抽出 `tickerRowOf`）
+- Modify: `packages/dsh-invest/src/host/quotes/ticker-aggregator.ts`（抽出 `tickerCellsOf`）
 - Test: `packages/dsh-invest/tests/host/quotes/subscription.spec.ts`（新建）
 
 **Interfaces:**
 - `createQuotesSubscription(options: QuotesSubscriptionOptions): { stop(): void; readonly mode: 'stream' | 'poll'; readonly intervalMs: number }`，其余字段见 spec §6.7（`mode` 供 planner 的 handle 使用）
-- `tickerRowOf(id: string, ticker: StreamTicker, now: number): QuoteRow`（从 aggregator 抽出，两个调用点共用）
+- `tickerCellsOf(ticker: StreamTicker): Partial<Record<'price' | 'prevClose' | 'pct' | 'chg' | 'open' | 'high' | 'low' | 'volume' | 'amount', number>>`（从 aggregator 抽出；只映射帧里出现过的字段，`chg` 只在 price+prevClose 都有时给）
+- aggregator 的 `rowOf` 改为 `tickerCellsOf` + 组装 `QuoteRow`（仍要求 price）
 
 行为：按 venue 分组；`supported = fields ∩ (BASE ∪ caps.fields)`；ticker 可用且 `supported ⊆ TICKER_FIELDS` → seed + 持订阅（帧按字段合并）；否则 facet → seed + `refreshSec` 后开始轮询；无 facet 有 ticker → seed + 持订阅；都没有 → aggregator/bars。首帧立即发；之后每 `refreshSec` 至多发一帧全量快照；至少一行值变化才发；`stop()` 后不再发。
 
