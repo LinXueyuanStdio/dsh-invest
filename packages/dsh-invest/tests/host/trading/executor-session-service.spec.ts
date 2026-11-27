@@ -474,3 +474,32 @@ test('accepts a ref to an earlier id and rejects a future one', async () => {
     actionId: 'a2', name: 'order.place', actor: 'human', admission: 'next-step', target: { kind: 'compose' }, args: {},
   }), refs: { cycle: 'cy_missing' } })).rejects.toThrow('dangling-ref');
 });
+
+test('watchAppend 只在 append 成功后通知，listener 抛错不影响写链', async () => {
+  const errors: unknown[] = [];
+  const root = await mkdtemp(join(tmpdir(), 'executor-session-watch-'));
+  roots.push(root);
+  const persistence = createJsonlExecutorSessionPersistence({ root });
+  const service = createExecutorSessionService({
+    persistence,
+    now: () => NOW,
+    onListenerError: (error) => errors.push(error),
+  });
+  const handle = await service.create(header('exs_watch'));
+  const seen: string[] = [];
+  const dispose = service.watchAppend('exs_watch', (event) => {
+    seen.push(`${String(event.seq)}:${event.type}`);
+    if (event.type === 'session/started') throw new Error('listener boom');
+  });
+  await service.append(handle, pending('session/created', { by: 'host' }));
+  await service.append(handle, pending('session/started', { by: 'host' }));
+  expect(seen).toEqual(['1:session/created', '2:session/started']);
+  expect(errors).toHaveLength(1);
+  expect((await persistence.read('exs_watch')).map((event) => event.type))
+    .toEqual(['session/created', 'session/started']);
+
+  dispose();
+  dispose();
+  await service.append(handle, pending('title/title', { title: 'x' }));
+  expect(seen).toHaveLength(2);
+});

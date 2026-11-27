@@ -134,7 +134,8 @@ test('writes only v2 events for an immediately filled limit order (submitted bec
     clientOrderId: 'es_1-act-1', status: 'filled', orderId: 'o-1', qty: 1, filledQty: 1,
   });
   expect(sink.events[4]?.data).toEqual({
-    fillId: 'es_1-act-1:1:1', orderId: 'o-1', executorId: 'paper:binance:usdm',
+    fillId: 'es_1-act-1:1:1', orderId: 'o-1', clientOrderId: 'es_1-act-1',
+    instrument: 'BTCUSDT', executorId: 'paper:binance:usdm',
     accountId: 'acc-1', mode: 'paper', qty: 1, price: 1, fee: 0, source: 'session',
   });
   expect(sink.events[5]?.data).toMatchObject({ executorId: 'paper:binance:usdm', method: 'order.place', ok: true });

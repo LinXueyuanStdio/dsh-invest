@@ -25,9 +25,13 @@ import { createJsonlExecutorSessionPersistence } from 'dsh-invest-executor-sessi
 import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
 import type { MuxOpenRequest } from '../../../src/host/mux/server.ts';
 import { createMuxSessionSubscriptions, type MuxSessionSubscriptions } from '../../../src/host/mux/session-subscriptions.ts';
+import { createDatasetPlanner } from '../../../src/host/mux/kinds/dataset.ts';
 import { adaptTradingExecutor } from '../../../src/host/trading/executor-adapter.ts';
 import { createExecutorSessionHost, type ExecutorSessionHost } from '../../../src/host/trading/executor-session-host.ts';
 import { reconcileSession } from '../../../src/host/trading/executor-session-reconcile.ts';
+import { createExecutorDatasets } from '../../../src/host/trading/executor-datasets.ts';
+import { SESSION_EXECUTION_EVENTS_DATASET_ID } from '../../../src/shared/invest/session.ts';
+import type { SessionExecutionEventHint } from '../../../src/shared/invest/execution-events.ts';
 import { deliverTriggerFire } from '../../../src/host/trading/executor-session-trigger-delivery.ts';
 import { createInjectionDelivery, recoverInjections } from '../../../src/host/trading/inject-delivery.ts';
 import type { OpenedExecution } from '../../../src/host/trading/executor-host.ts';
@@ -159,6 +163,8 @@ interface HarnessOptions {
   readonly beforeArm?: (handle: ExecutorSessionHandle) => Promise<void>;
   readonly policies?: Record<string, { version: number; value: unknown }>;
   readonly sessionId?: string;
+  /** 替身 broker 的 open；不传就只记录订阅请求。 */
+  readonly openSubscription?: (request: MuxOpenRequest) => Promise<{ stop: () => void }>;
 }
 
 interface Harness {
@@ -206,7 +212,8 @@ async function harness(options: HarnessOptions = {}): Promise<Harness> {
     broker: {
       async subscribe(request) {
         requests.push(request);
-        return { stop: () => undefined };
+        if (options.openSubscription === undefined) return { stop: () => undefined };
+        return options.openSubscription(request);
       },
     },
     workspaceOf: () => 'ws',
@@ -850,10 +857,149 @@ test('F6 agent 订阅 exec-journal：对账差异经订阅到达，而不是自�
     .toMatchObject({ agentSessionId: AGENT1, source: { kind: 'exec-journal' } });
 });
 
-test.skip('M1 订阅 orders / positions 收到本账户的 order/* / fill/* / book/snapshot', async () => {
-  /*
-   * 未实现：会话日志的 order/fill/book 事件没有任何扇出路径，只有 mux 的私有 venue
-   * 流（orders/positions）和 trigger 投递会写 inject。而且私有 kind 的 key 需要
-   * credentialRef，和「本会话账户」的对应关系还没裁定（next.html §14.1 M1）。
-   */
+function executionProvider(h: Harness): ReturnType<typeof createExecutorDatasets>[number] {
+  const provider = createExecutorDatasets({
+    sessionsFor: async () => { throw new Error('execution-events 不使用 API 读面'); },
+    watchAppend: (_workspace, sessionId, listener) => h.host.watchAppend(sessionId, listener),
+  }).find((one) => one.id === SESSION_EXECUTION_EVENTS_DATASET_ID);
+  if (provider === undefined) throw new Error('execution-events dataset missing');
+  return provider;
+}
+
+function listen(provider: ReturnType<typeof createExecutorDatasets>[number], params: Record<string, unknown>): {
+  readonly hints: SessionExecutionEventHint[];
+  readonly stop: () => void;
+} {
+  const hints: SessionExecutionEventHint[] = [];
+  const subscription = provider.subscribe!({
+    params,
+    workspace: 'ws',
+    minIntervalMs: 0,
+    signal: new AbortController().signal,
+  } as never, (data) => hints.push(data as SessionExecutionEventHint));
+  return { hints, stop: () => subscription.stop() };
+}
+
+const waitHints = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 150));
+
+test('M1 执行事件：成交合并成一条 fill 提示，intent/ack 不产生提示', async () => {
+  const h = await harness();
+  const listening = listen(executionProvider(h), { sessionId: h.sessionId });
+  await h.submit(call('order.place', orderArgs({ clientOrderId: 'co_m1' }), EXECUTOR_TARGET));
+  await h.tick();
+  await h.waitFor((list) => list.some((event) => event.type === 'fill/fill'));
+  await waitHints();
+
+  expect(listening.hints).toHaveLength(1);
+  expect(listening.hints[0]).toMatchObject({
+    eventType: 'fill/fill',
+    clientOrderId: 'co_m1',
+    accountId: ACCOUNT_ID,
+    executorId: EXEC,
+    instrument: 'BTC/USDT',
+  });
+  expect(listening.hints[0]?.fillId).toEqual(expect.any(String));
+  // 日志里 intent/ack 都在，但没有变成提示。
+  expect((await h.types()).filter((type) => type === 'order/intent')).toHaveLength(1);
+  expect((await h.types()).filter((type) => type === 'order/ack').length).toBeGreaterThan(0);
+  listening.stop();
+});
+
+test('M1 全链路：agent 订阅 dataset，成交后收到 inject 提示', async () => {
+  let planner: ((request: MuxOpenRequest) => Promise<{
+    open(sink: MuxOpenRequest['sink']): Promise<{ stop(): void }>;
+  }>) | undefined;
+  const h = await harness({
+    openSubscription: async (request) => {
+      if (planner === undefined) throw new Error('planner missing');
+      const plan = await planner(request);
+      const handle = await plan.open(request.sink);
+      return { stop: () => handle.stop() };
+    },
+  });
+  const provider = executionProvider(h);
+  const hub = {
+    async subscribe(
+      dataset: string,
+      params: Record<string, unknown>,
+      workspace: string,
+      sink: { push(event: { data: unknown }): boolean },
+    ) {
+      const subscription = provider.subscribe!(
+        { params, workspace, minIntervalMs: 0, signal: new AbortController().signal } as never,
+        (data) => { sink.push({ data }); },
+      );
+      return { key: dataset, stop: () => subscription.stop(), refresh: () => undefined };
+    },
+    refresh: () => undefined,
+  };
+  planner = createDatasetPlanner({
+    hub: hub as never,
+    providerOf: (id) => id === SESSION_EXECUTION_EVENTS_DATASET_ID ? provider : undefined,
+    workspaceOf: () => 'ws',
+  }) as never;
+
+  const subscribe = call('subscribe', {
+    kind: 'dataset',
+    key: { dataset: SESSION_EXECUTION_EVENTS_DATASET_ID, params: { sessionId: h.sessionId } },
+  }, COMPOSE);
+  await h.submit(subscribe);
+  await h.tick();
+  await h.waitFor((list) => list.some((event) => event.type === 'action/result'
+    && (event.data as { actionId?: string }).actionId === subscribe.actionId));
+
+  await h.submit(call('order.place', orderArgs({ clientOrderId: 'co_chain' }), EXECUTOR_TARGET));
+  await h.tick();
+  await h.waitFor((list) => list.some((event) => event.type === 'inject/delivered'));
+
+  expect(h.followups).toHaveLength(1);
+  expect(h.followups[0]?.text).toContain('session-execution-events');
+  const prepared = (await h.events()).find((event) => event.type === 'inject/prepared');
+  expect(prepared?.data).toMatchObject({
+    agentSessionId: AGENT1,
+    source: { kind: 'dataset' },
+  });
+});
+
+test('M1 账户过滤、无回放与 adopted 归因', async () => {
+  const h = await harness();
+  // 先发生一笔成交，再订阅：不补历史。
+  await h.submit(call('order.place', orderArgs({ clientOrderId: 'co_before' }), EXECUTOR_TARGET));
+  await h.tick();
+  await h.waitFor((list) => list.some((event) => event.type === 'fill/fill'));
+
+  const all = listen(executionProvider(h), { sessionId: h.sessionId });
+  const other = listen(executionProvider(h), { sessionId: h.sessionId, accountId: 'acc-other' });
+  await waitHints();
+  expect(all.hints).toHaveLength(0);
+  expect(other.hints).toHaveLength(0);
+
+  // 外部单采纳：带归属，账户订阅收得到。
+  await reconcileWith(h, { openOrders: () => [{ clientOrderId: 'ext_m1' }] });
+  await waitHints();
+  const adopted = all.hints.find((hint) => hint.eventType === 'order/adopted');
+  expect(adopted).toMatchObject({
+    clientOrderId: 'ext_m1',
+    accountId: ACCOUNT_ID,
+    executorId: EXEC,
+  });
+  expect(other.hints.some((hint) => hint.eventType === 'order/adopted')).toBe(false);
+  all.stop();
+  other.stop();
+});
+
+test('M1 缺失会话静默；stop 后不再提示', async () => {
+  const h = await harness();
+  const missing = listen(executionProvider(h), { sessionId: 'es_missing' });
+  await waitHints();
+  expect(missing.hints).toHaveLength(0);
+  missing.stop();
+
+  const listening = listen(executionProvider(h), { sessionId: h.sessionId });
+  listening.stop();
+  await h.submit(call('order.place', orderArgs({ clientOrderId: 'co_after_stop' }), EXECUTOR_TARGET));
+  await h.tick();
+  await h.waitFor((list) => list.some((event) => event.type === 'fill/fill'));
+  await waitHints();
+  expect(listening.hints).toHaveLength(0);
 });
