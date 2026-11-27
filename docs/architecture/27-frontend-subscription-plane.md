@@ -314,6 +314,31 @@ watchdog**（`client/mux/transport.ts` 里既没有 `ping` 也没有"多久没�
 `QuoteFacet` 成为 provider 长期契约。设计记录见
 [2026-11-26-quote-plane-batch-and-ticker-design.md](../superpowers/specs/2026-11-26-quote-plane-batch-and-ticker-design.md)。
 
+### D-73 · agent 的订单/成交提示走 core-owned dataset，不复用私有 kind
+
+**决定**：新增 core-owned dataset `dsh-invest:session-execution-events`（`kind:'dataset'`），
+`params = {sessionId, accountId?}`。写侧 append 成功后通知 dataset；同一 `clientOrderId`
+在 100ms 窗口内合并成一条**最小提示**（`seq/eventType/at` + 归属/身份/状态，不含量价费）；
+不补历史。只推 `order/partial|filled|canceled|rejected|unknown|adopted` 与 `fill/fill`。
+`fill/fill` 补 `clientOrderId/instrument`，对账 `order/adopted` 补 `executorId/accountId/instrument?`。
+
+**为什么**：mux 的 `orders`/`positions` 是交易所私有 user-data 流（`credentialRef` 身份、
+没有 `accountId/executorSessionId`、paper 直接 `forbidden`），与「本会话的订单」不是一个东西；
+agent 需要的是会话日志上的过滤视图，而不是 venue 原始流。dataset 是明确的扩展点，
+复用 `dataset` kind 不需要新增传输 kind；提示只唤醒、snapshot 仍是权威，符合「投影是读侧唯一权威」。
+即时推由 append 监听提供，`delivery:'journal'` 不经过 dataset 的 5 秒地板。
+
+**否决**：复用私有 `orders`/`positions`（paper 不可用、无账户轴）；新增第 18 个 kind
+（核心注册、wire 目录与身份的硬承诺）；给 `session-journal` 加过滤（全量日志与提示流混一个
+schema/id）；默认推给所有 linked agent（违反不订阅不推送）；只靠 agent 轮询 snapshot（没有唤醒）。
+
+**后果**：agent 契约多一个 dataset id 与 v1 字段表；`fill/fill`、`order/adopted` 的日志字段
+扩展；`orders`/`positions` 私有 kind 的去留仍按 D-68 草案单独处理。设计记录见
+[2026-11-27-session-execution-events-design.md](../superpowers/specs/2026-11-27-session-execution-events-design.md)。
+
+编号说明：D-68…D-72 目前只写在 `2026-11-25-mux-transport-only-design.md` 的草案里，尚未写入本篇；
+本条跳过这些号以免重号。
+
 ## 3. 否决过的替代方案（汇总）
 
 | 方案 | 为什么不 |
