@@ -24,6 +24,15 @@ describe('TickerAggregator', () => {
     }]);
   });
 
+  test('open/high/low 进 cells，首帧就能填列', async () => {
+    const hub = hubOf((sink) => {
+      sink.push({ last: 10, open: 9, high: 12, low: 8, timestamp: 7 });
+    });
+    const aggregator = createTickerAggregator({ hub });
+    const batch = await aggregator.read(['a:1']);
+    expect(batch.rows[0]).toMatchObject({ price: 10, cells: { open: 9, high: 12, low: 8 } });
+  });
+
   test('ticker 不可用时读 bars；bars 也没有就 missing', async () => {
     const hub = { subscribe: vi.fn(async () => { throw Object.assign(new Error('no-ticker'), { code: 'not-covered' }); }) } as unknown as Pick<InvestHub, 'subscribe'>;
     const aggregator = createTickerAggregator({

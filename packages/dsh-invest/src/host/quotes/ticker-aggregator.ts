@@ -90,6 +90,11 @@ function rowOf(id: string, ticker: StreamTicker, _now: number): QuoteRow {
   const prevClose = cells.prevClose
     ?? (pct !== undefined && pct !== -100 ? price / (1 + pct / 100) : undefined);
   const chg = cells.chg ?? (prevClose === undefined ? undefined : price - prevClose);
+  const extras: Record<string, number> = {};
+  for (const key of ['open', 'high', 'low'] as const) {
+    const value = cells[key];
+    if (value !== undefined) extras[key] = value;
+  }
   return {
     instrumentId: id,
     price,
@@ -98,6 +103,7 @@ function rowOf(id: string, ticker: StreamTicker, _now: number): QuoteRow {
     ...(chg === undefined ? {} : { chg }),
     ...(cells.amount === undefined ? {} : { amount: cells.amount }),
     ...(cells.volume === undefined ? {} : { volume: cells.volume }),
+    ...(Object.keys(extras).length === 0 ? {} : { cells: extras }),
     timestamp: ticker.timestamp,
   };
 }
