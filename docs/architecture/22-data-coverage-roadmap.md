@@ -229,6 +229,7 @@ dataset 指向新浪的 `sina:global` —— 卡片 id 保留 seed 的名字，*
 | **P3** | 研报 / 一致预期 | `dataset`（东财 `stock-research` 已有；缺 PDF/一致预期） | 一致预期卡在同花顺 GBK 页面（已可解） | 部分 |
 | **已落** | `provider-tushare` | catalog + history(`1d`/`1w`/`1M`，`qfq`/`hfq`) + **8 个 dataset** | POST + token 走 `EgressPort`；**门槛是积分**：目录/复权/周月线/基本面 2000 积分（日线 120 起）。没有权限时上游回 `code 40203` + 「没有接口访问权限」 | ✅ |
 | — | 北交所 | **不用加包** | 已有 `eastmoney.bj.stock` / `tushare.bj.stock` / 腾讯 `bj` 前缀；§7.1 已修 | ✅ |
+> 候选池的另一份对账：`references/FinceptTerminal`（204 个 connector、145 免 key）能补哪些空白、哪些不接，见 [2026-11-28 Fincept 数据源盘点](../superpowers/specs/2026-11-28-fincept-provider-survey.md)。
 
 ## 6 · 负清单（先别加，附理由）
 
