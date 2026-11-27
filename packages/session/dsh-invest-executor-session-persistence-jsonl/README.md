@@ -10,7 +10,7 @@ executor session 的唯一落盘实现：一目录一会话，`session.jsonl`（
   session.lock    跨进程独占（真实文件，非 flock）
 ```
 
-`<root>` 就是工作区自己的 executor-session 目录，所以没有项目分组层。root 必须是绝对路径；id 先拒绝空串与含 `/`、`\`、NUL、`..` 的值，再经 `encodeURIComponent` 变成单个路径段。早先落在 `_no-cwd/` 下的会话目录由 `adoptFlatLayout` 在首次使用时改名搬进 `<root>/`。
+`<root>` 就是工作区自己的 executor-session 目录，所以没有项目分组层。root 必须是绝对路径；id 先拒绝空串与含 `/`、`\`、NUL、`..` 的值，再经 `encodeURIComponent` 变成单个路径段。
 
 ## 公共出口
 
@@ -22,8 +22,6 @@ export function createJsonlExecutorSessionPersistence(options: {
 
 export function sessionDirectory(root: string, sessionId: string): string;
 export function sessionFile(directory: string): string; // session.jsonl
-export function legacyProjectDirectory(root: string): string; // <root>/_no-cwd
-export function adoptFlatLayout(root: string, onWarning?: WarningSink): Promise<void>;
 export function acquireSessionLock(directory: string): Promise<SessionLock>;
 ```
 
@@ -32,7 +30,6 @@ export function acquireSessionLock(directory: string): Promise<SessionLock>;
 - `create(header)` 只建目录与锁；首个非空 `append` 或 `flush` 才落 header。
 - `open(id)` 拿锁、读全量、截掉撕裂尾部。
 - `list()` 扫描 root：跳过未实体化会话，坏会话发 `unreadable-session` 后继续。
-- `create` / `open` / `list` / `read` 第一次被调用时先做一次旧布局迁移（搬不动发 `legacy-layout`，不阻断）。这是读路径唯一的写动作，迁移完即空转。
 - `read(id)` 返回 `structuredClone` 过的事件；`readHeader(id)` 用 `undefined` 表示「没有这条」。
 
 ## 不变量

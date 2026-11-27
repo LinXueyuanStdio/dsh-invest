@@ -141,10 +141,7 @@ export function parseAccount(raw: unknown): Parsed<TradingAccount> {
   if (label === undefined) return { ok: false, message: 'account.label is required' };
   if (executorId === undefined) return { ok: false, message: 'account.executorId is required' };
   if (mode === undefined) return { ok: false, message: 'account.mode is invalid' };
-  const state = oneOf(value.state, ACCOUNT_STATES)
-    // 旧版本把「这把 Key 还能提现」记成 degraded。交易照常可用,那不是降级:
-    // 并回 connected,而不是让它变成「未连接」或被整条丢弃。
-    ?? (value.state === 'degraded' ? 'connected' : undefined);
+  const state = oneOf(value.state, ACCOUNT_STATES);
   const leverage = amount(value.leverage);
   if (leverage !== undefined && (leverage < 1 || leverage > 125)) {
     return { ok: false, message: 'account.leverage must be between 1 and 125' };

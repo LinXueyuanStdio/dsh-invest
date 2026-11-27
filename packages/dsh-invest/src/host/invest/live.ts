@@ -41,7 +41,6 @@ export interface ManifestLiveOptions {
  * Hub 在 `pump` 里已经把驱动的 `StreamFrame` 剥成 `{ payload, closed? }`（`kind`
  * 属于驱动层，不属于 topic 层）；这里不能再要求 `kind === 'frame'` —— 那会让服务端
  * 盯盘把每一帧都当成坏帧丢掉，而浏览器侧因为直接透传 `payload` 看不出问题。
- * 兼容旧信封 `{ kind:'frame', payload }` 只是给已缓存的测试/驱动留一条退路。
  */
 function frameOf(payload: unknown): { bar?: FeedBar; closed?: boolean } | undefined {
   if (typeof payload !== 'object' || payload === null) return undefined;

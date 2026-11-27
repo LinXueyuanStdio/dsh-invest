@@ -6,7 +6,7 @@
  * （signal timed out）。索引由 record/index/compact 维护，已经是盘上事实的摘要；
  * 未索引的旧文件要等 reindex 后才进入统计。
  *
- * 元数据两处各走一次目录：`_meta`（迁移后只剩 `.migrated` 之类）与 `_state`
+ * 元数据两处各走一次目录：`_meta`（多为空目录）与 `_state`
  * （`invest.sqlite`：Intent / 结算 / 完成 / 抑制 / attempt）。`total` =
  * parts + tail + cache + meta。per-market 的 `bytes` 只含 parts + tail。
  *

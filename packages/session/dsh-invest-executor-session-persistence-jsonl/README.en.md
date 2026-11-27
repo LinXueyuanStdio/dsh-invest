@@ -10,7 +10,7 @@ The only on-disk executor-session backend: one directory per session, `session.j
   session.lock
 ```
 
-`<root>` is the workspace's own executor-session directory, so there is no project grouping level. The root must be absolute; ids reject empty strings and anything containing `/`, `\`, NUL or `..`, then are encoded as one path segment. Directories left in the earlier `_no-cwd/` grouping are renamed into `<root>/` by `adoptFlatLayout` on first use.
+`<root>` is the workspace's own executor-session directory, so there is no project grouping level. The root must be absolute; ids reject empty strings and anything containing `/`, `\`, NUL or `..`, then are encoded as one path segment.
 
 ## Public surface
 
@@ -18,12 +18,10 @@ The only on-disk executor-session backend: one directory per session, `session.j
 createJsonlExecutorSessionPersistence({ root, onWarning? }): ExecutorSessionPersistence;
 sessionDirectory(root, sessionId): string;
 sessionFile(directory): string; // session.jsonl
-legacyProjectDirectory(root): string; // <root>/_no-cwd
-adoptFlatLayout(root, onWarning?): Promise<void>;
 acquireSessionLock(directory): Promise<SessionLock>;
 ```
 
-`create(header)` only makes the directory and lock; the first non-empty `append` or `flush` materialises the header. `open(id)` takes the lock, reads the log and truncates a torn tail. `list()` skips unmaterialised sessions and reports unreadable ones as `unreadable-session`. One migration exception to read-only paths: the first `create` / `open` / `list` / `read` also adopts the legacy `_no-cwd` directories (`legacy-layout` on failure).
+`create(header)` only makes the directory and lock; the first non-empty `append` or `flush` materialises the header. `open(id)` takes the lock, reads the log and truncates a torn tail. `list()` skips unmaterialised sessions and reports unreadable ones as `unreadable-session`.
 
 ## Invariants
 

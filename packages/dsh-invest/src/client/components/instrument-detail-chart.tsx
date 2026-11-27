@@ -66,8 +66,6 @@ export interface DetailChartHandle {
   setMarket?(symbol: string, timeframe: string): Promise<void>;
   /** 涨跌色变化:直接改渲染配置,不重建图。 */
   setColors?(upColor?: string, downColor?: string): void;
-  /** 手机整页与宽分栏的 Vela 呈现切换。 */
-  setLayoutMode?(mobile: boolean): void;
   /** 读取失败后在原图上重试。 */
   retry?(): Promise<void>;
   /** 容器尺寸变化后重排(分裂条拖动、窄栏/整页切换)。 */
@@ -547,11 +545,6 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
       workspace.setTheme(next);
       applyThemeBackground(next);
       syncDialogTokens();
-    },
-    setLayoutMode(mobile) {
-      // workspace 的 layoutMode 是构造期选项;详情页只会在 split/full 切换时重建,
-      // 这里留给测试/兼容旧句柄,不强行改 Vela 的响应式类。
-      void mobile;
     },
     setLocale(locale) {
       workspace.setLocale(velaLocaleOf(locale));

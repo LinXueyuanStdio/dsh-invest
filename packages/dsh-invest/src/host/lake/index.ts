@@ -17,10 +17,8 @@ import { acquireWriterLock, readWriterPid, type WriterLock } from './lock.ts';
 import { lakeRoot } from './paths.ts';
 import { listSeries, reconcileAll, rebuildCache as rebuildCacheDb } from './reconcile.ts';
 import { createScheduler, type Scheduler } from './scheduler.ts';
-import { migrateLegacyQueue, migrateSubscriptions } from './migrate.ts';
 import { createInstrumentRefresher, INSTRUMENT_REFRESH_MS } from './instruments-refresh.ts';
 import { isTradableStatus } from './instrument.ts';
-import { migrateLegacyIndex } from './instrument.ts';
 import { closeStateDbs } from './state.ts';
 import { healthMap, impossibleForMarket, type MarketHealth } from './health.ts';
 import { projectIntent } from './projections.ts';
@@ -480,8 +478,7 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
     start(): Promise<void> {
       if (starting !== undefined) return starting;
       starting = (async (): Promise<void> => {
-        // 先只建目录：旧状态迁移会删文件，必须等写锁在手才做（见下面第二次 ensureLake）。
-        await ensureLake(root, warn, { migrate: false });
+        await ensureLake(root);
         if (closed) return;
         if (ensureCache() === undefined) { readOnly = true; return; }
         lock = await acquireWriterLock(root, now);
@@ -491,29 +488,6 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
         }
         await reconcileAll({ root, cache: ensureCache() as LakeCache, warn });
         if (closed) return;
-        /*
-         * 迁移必须在写锁里、且在定时器启动前完成：先让旧订阅变成 follow Intent，
-         * 调度器第一轮就能接着采；只读实例不迁（它没有写权限，迁了也写不进去）。
-         * 迁移失败不阻断启动 —— 旧的订阅文件仍在盘上，下一次启动会再试。
-         */
-        if (!readOnly) {
-          /*
-           * 拿到写锁之后再迁移旧状态：`_meta/*.json` 迁移完会删源文件，只读实例做这件事
-           * 等于在写者的背后动它的盘。第二次 `ensureLake` 顺带补上 schemas。
-           */
-          await ensureLake(root, warn).catch((error: unknown) => {
-            warn(`[lake] 旧状态迁移失败（文件保留，下次启动重试）: ${error instanceof Error ? error.message : String(error)}`);
-          });
-          await migrateLegacyIndex(root, ensureCache() as LakeCache, warn).catch((error: unknown) => {
-            warn(`[lake] 旧名录索引迁移失败: ${error instanceof Error ? error.message : String(error)}`);
-          });
-          await migrateSubscriptions(root, now(), warn).catch((error: unknown) => {
-            warn(`[lake] 订阅迁移失败: ${error instanceof Error ? error.message : String(error)}`);
-          });
-          await migrateLegacyQueue(root, warn).catch((error: unknown) => {
-            warn(`[lake] 旧回填队列清理失败: ${error instanceof Error ? error.message : String(error)}`);
-          });
-        }
         if (!readOnly) {
           await sweepCompaction({ root, cache: ensureCache() as LakeCache, warn, now, force: true });
           /*

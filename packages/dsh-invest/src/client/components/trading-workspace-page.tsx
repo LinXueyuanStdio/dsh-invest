@@ -43,7 +43,7 @@ import { SimulatorPage } from './simulator-page.tsx';
 import { SimulatorDataPage } from './simulator-data-page.tsx';
 import { TradingHeader, type TradingHeaderAction } from './trading-header.tsx';
 
-/** 本页路径的 sessionStorage 前缀;关掉侧栏 tab 再回来不该退回策略列表。 */
+/** 本页路径的 localStorage 前缀;关掉侧栏 tab 再回来不该退回策略列表。 */
 const VIEW_KEY_PREFIX = 'dsh-invest:workspace-view:';
 
 /* 会话投影的廉价签名:内容没变就不换引用,列表的 memo 才能真的省下工作。 */
@@ -89,15 +89,7 @@ function restoreView(sessionId: string | undefined): TradingWorkspaceView | unde
   if (sessionId === undefined) return undefined;
   try {
     const key = `${VIEW_KEY_PREFIX}${sessionId}`;
-    // localStorage 跨客户端重启存活;sessionStorage 只用于迁移上一版留下的路径。
-    let raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(key);
-    if (raw === null && typeof sessionStorage !== 'undefined') {
-      raw = sessionStorage.getItem(key);
-      if (raw !== null && typeof localStorage !== 'undefined') {
-        localStorage.setItem(key, raw);
-        sessionStorage.removeItem(key);
-      }
-    }
+    const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(key);
     if (raw === null) return undefined;
     const value = JSON.parse(raw) as Partial<TradingWorkspaceView>;
     if (value.kind === 'list') return { kind: 'list' };

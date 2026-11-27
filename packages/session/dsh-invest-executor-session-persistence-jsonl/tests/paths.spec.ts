@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { encodePathSegment, legacyProjectDirectory, sessionDirectory, sessionFile } from '../src/paths.ts';
+import { encodePathSegment, sessionDirectory, sessionFile } from '../src/paths.ts';
 
 test('encodes ids injectively into one safe segment', () => {
   expect(encodePathSegment('a/b')).toBe('a%2Fb');
@@ -11,7 +11,6 @@ test('encodes ids injectively into one safe segment', () => {
 test('builds the documented layout', () => {
   expect(sessionDirectory('/r', 'es_1')).toBe('/r/es_1');
   expect(sessionFile('/r/es_1')).toBe('/r/es_1/session.jsonl');
-  expect(legacyProjectDirectory('/r')).toBe('/r/_no-cwd');
 });
 
 test('rejects empty and traversal-shaped ids', () => {

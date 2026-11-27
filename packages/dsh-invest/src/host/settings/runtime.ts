@@ -59,13 +59,6 @@ export interface InvestRuntimeOptions {
   /** 注册表版本;它变了就必须重建 feed(插件可能比第一次取数晚注册)。 */
   readonly venueSignature?: () => string;
   /**
-   * @deprecated 凭据由 provider 自己解析（`ctx.invest.credentials` / 执行器/适配器的
-   * `credentials`）。这个口子保留给嵌入方与旧测试；生产装配不再实现它，核心不读
-   * 任何 provider 密钥。
-   */
-  readonly credentialsForExchange?: (root: string, venue: string)
-    => Promise<Readonly<Record<string, string>> | undefined>;
-  /**
    * 按工作区根取落盘缓存实例。不给时这里按根自建一个 —— 但同一个根在进程里
    * 只应有**一份**写队列,所以有多个消费者(行情、NAV、盯盘)时由装配侧注入。
    */
@@ -82,8 +75,6 @@ export interface InvestRuntime {
   write(raw: unknown, hints?: WorkspaceHints): Promise<InvestSettings>;
   /** 按当前设置造好的行情缓存(设置变了就重建)。 */
   feed(hints?: WorkspaceHints): Promise<HostFeed>;
-  /** 按工作区根 + venue 解一次凭据；没有配置或部署没接凭据面时 undefined。 */
-  credentialsFor(hints: WorkspaceHints, venue: string): Promise<Readonly<Record<string, string>> | undefined>;
   /**
    * 这个工作区的出站读取面(与行情**共用**同一份计量、退避与并发闸)。
    *
@@ -201,9 +192,6 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
        * 目录先问湖:与 K 线同一个来源,才不会「图能画、选择器搜不到」。
        * 湖没起来 / 索引没有 —— 一律 undefined,由磁盘与上游兜底。
        */
-      ...(options.credentialsForExchange === undefined ? {} : {
-        credentialsForExchange: (venue: string) => options.credentialsForExchange!(root, venue),
-      }),
       lakeIndex: async ({ venue, marketType }) => {
         const reader = options.lake?.();
         if (reader?.instruments === undefined) return undefined;
@@ -279,11 +267,6 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
     read,
     async feed(hints = {}) {
       return (await feedEntryOf(hints)).feed;
-    },
-    async credentialsFor(hints, venue) {
-      if (options.credentialsForExchange === undefined) return undefined;
-      const root = await options.resolveRoot(hints);
-      return options.credentialsForExchange(root, venue);
     },
 
     async write(raw, hints = {}) {

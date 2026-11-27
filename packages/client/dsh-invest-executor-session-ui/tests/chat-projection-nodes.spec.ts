@@ -16,7 +16,7 @@ describe('projection-only nodes', () => {
     expect(nodes.map((node) => node.key)).toEqual(['session:es1', 'approval:a1', 'account:x:a']);
     expect(nodes.every((node) => node.source === 'projection')).toBe(true);
     expect(nodes[1]?.anchorSeq).toBe(7);
-    const groups = buildExecutorGroups(nodes, [{ turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, startSeq: 2, time: 1, status: 'closed', endSeq: 3 }]);
+    const groups = buildExecutorGroups(nodes, [{ turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, time: 1, status: 'closed', endSeq: 3 }]);
     expect(groups.byNode.size).toBe(0);
   });
 

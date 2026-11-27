@@ -77,8 +77,7 @@ export function executionForAccount(account: TradingAccount): CreateExecutorSess
  * 账户探活态。
  *
  * 只有「连得上/连不上、有没有交易权限」这几种;**没有「降级」** —— 一把还能
- * 提现的 Key 交易照常可用,那不是一种降级态。旧版本写过 `degraded`,
- * 读档时并回 `connected`(见 schema.ts 的 parseAccount)。
+ * 提现的 Key 交易照常可用,那不是一种降级态。
  */
 export type AccountState = 'connected' | 'unauthorized' | 'unreachable' | 'read-only';
 

@@ -4,9 +4,7 @@
  * 一条 attempt 记「这段区间试过、结果是什么」，一条 retry 记「用户按了重试」。
  * 日志只追加，不修改已写的事实；retry 靠时间戳把计数重新开始，历史保留。
  *
- * 位置换了（原 `_meta/attempts.jsonl`），语义没换。原来手写的那套「未写完的尾行
- * 容错」随 JSONL 一起作废：单条 INSERT 自带原子性，不存在半行，也就不存在
- * 「追加前先修残片」这条路径。
+ * 单条 INSERT 自带原子性，不存在半行，也就不存在「追加前先修残片」这条路径。
  *
  * 三处刻意的取舍：
  *
@@ -22,8 +20,6 @@
  * @module dsh-invest/host/lake/attempts
  */
 
-import { readFile, unlink } from 'node:fs/promises';
-import { join } from 'node:path';
 import { mergeSegments, type Segment } from './segments.ts';
 import { existingStateDb, stateDbFor, stateDbPath } from './state.ts';
 import { readIntents } from './intents.ts';
@@ -70,15 +66,10 @@ export type AttemptEvent = AttemptRecord | RetryRecord;
 /**
  * 状态位置：`_state/invest.sqlite`。
  *
- * 导出的是**库文件**，不是某一行 —— 错误信息与迁移代码按它定位。
+ * 导出的是**库文件**，不是某一行 —— 错误信息按它定位。
  */
 export function attemptsPath(root: string): string {
   return stateDbPath(root);
-}
-
-/** 旧 JSONL 日志的位置（只剩迁移意义）。 */
-export function legacyAttemptsPath(root: string): string {
-  return join(root, '_meta', 'attempts.jsonl');
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -218,60 +209,6 @@ async function appendEvent(root: string, event: AttemptEvent): Promise<void> {
 }
 
 /**
- * 把旧 `_meta/attempts.jsonl` 灌进 `event` 表（一次性；灌完改名 `.migrated`）。
- *
- * 旧日志可能带着一次崩溃留下的残片：末尾没有换行的那半行**跳过**（它从未发生），
- * 已换行但读不懂的行也只告警、不阻断 —— 迁移的判据是「能救多少救多少」，而源文件
- * 只有在整份读完（或跳过）之后才改名，失败时原样留着等下次启动再试。
- *
- * @returns 本次是否真的迁了（没有旧文件、或表里已有事件时为 `false`）。
- */
-export async function migrateLegacyAttempts(
-  root: string,
-  warn?: (message: string) => void,
-): Promise<boolean> {
-  const path = legacyAttemptsPath(root);
-  const raw = await readFile(path, 'utf8').catch(() => undefined);
-  if (raw === undefined) return false;
-  const db = stateDbFor(root);
-  if (db.events().length > 0) {
-    warn?.('[lake] 尝试日志表非空，跳过旧 attempts.jsonl 的迁移（文件保留）');
-    return false;
-  }
-  const terminated = raw.endsWith('\n');
-  const lines = raw.split('\n');
-  if (terminated) lines.pop();
-  let imported = 0;
-  for (const [index, line] of lines.entries()) {
-    if (line.trim() === '') continue;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(line);
-    } catch {
-      // 残片与坏行：迁移不是修复工具，跳过并让人看得见。
-      warn?.(`[lake] 旧尝试日志第 ${index + 1} 行读不懂，跳过`);
-      continue;
-    }
-    const problem = eventProblem(parsed);
-    if (problem !== undefined) {
-      warn?.(`[lake] 旧尝试日志第 ${index + 1} 行不合法（${problem}），跳过`);
-      continue;
-    }
-    db.appendEvent(normalizeEvent(parsed as AttemptEvent));
-    imported += 1;
-  }
-  // 回读校验：能读懂的那些行必须真的进了表，再删源文件。
-  if (db.events().length < imported) {
-    warn?.('[lake] 旧尝试日志写入后行数不符，保留源文件');
-    return false;
-  }
-  await unlink(path).catch((error: unknown) => {
-    warn?.(`[lake] 旧尝试日志迁移成功但删不掉（不影响使用）：${error instanceof Error ? error.message : String(error)}`);
-  });
-  return true;
-}
-
-/**
  * 追加一条尝试。
  *
  * 入参在任何磁盘动作之前校验（非法抛 `TypeError`，不会留下半份文件）。
@@ -296,19 +233,6 @@ export async function appendAttempt(root: string, input: AttemptInput): Promise<
     ...(input.message === undefined ? {} : { message: input.message }),
   };
   await appendEvent(root, event);
-}
-
-/**
- * 迁移历史遗留的 `outcome:'error'` 尝试（详见 `StateDb.migrateErrorAttempts`）。
- *
- * 暂时性失败删掉；其余转成三条带 code/message 的 empty，等效于原来的永久封条。
- * 没有库时什么都不做（不建库）。
- * @returns 删掉与转换的条数。
- */
-export async function migrateLegacyErrorAttempts(
-  root: string,
-): Promise<{ purged: number; converted: number }> {
-  return existingStateDb(root)?.migrateErrorAttempts() ?? { purged: 0, converted: 0 };
 }
 
 /** 追加一条重试事件（不改历史；计数从 `at` 重新开始）。 */

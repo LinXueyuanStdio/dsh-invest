@@ -229,49 +229,7 @@ describe('createExchangeService', () => {
     expect(accounts.find((account) => account.id.endsWith('-perp'))?.state).toBe('connected');
   });
 
-  it('新凭据域为空时从旧版工作区凭据迁移一次,刷新不再报缺失', async () => {
-    const registry = createExchangeRegistry();
-    const created = await service(registry).create(input());
-    // 模拟升级:0.4.0 之前密钥只存在工作区 credentials.json 里。
-    fakeSecrets.delete(created.id);
-    const legacyService = createExchangeService({
-      runtime,
-      settings: async () => store,
-      exchanges: registry,
-      now: () => 1000,
-      egress: async () => noopFetch,
-      legacyCredentials: async (connectionId, mode) =>
-        connectionId === created.id && mode === 'live'
-          ? { apiKey: 'LEGACY-KEY', apiSecret: 'LEGACY-SECRET' }
-          : undefined,
-    });
-
-    await expect(legacyService.refresh(created.id)).resolves.toMatchObject({ id: created.id });
-    // 迁移写回 provider 自己的存储;下一次刷新/下单不需要再读旧文件。
-    expect(fakeSecrets.get(created.id)).toEqual({ apiKey: 'LEGACY-KEY', apiSecret: 'LEGACY-SECRET' });
-  });
-
-  it('新凭据域已有记录时不读旧版文件', async () => {
-    const created = await service().create(input({ apiKey: 'NEW-KEY', apiSecret: 'NEW-SECRET' }));
-    let legacyReads = 0;
-    const registry = createExchangeRegistry();
-    registry.register(fakeAdapter());
-    const withLegacy = createExchangeService({
-      runtime,
-      settings: async () => store,
-      exchanges: registry,
-      now: () => 1000,
-      egress: async () => noopFetch,
-      legacyCredentials: async () => { legacyReads += 1; return { apiKey: 'OLD-KEY' }; },
-    });
-
-    await expect(withLegacy.refresh(created.id)).resolves.toMatchObject({ id: created.id });
-    // 新存储里有值就必须停手:把用户可能改过的新 Key 覆盖回旧文件是最坏的迁移。
-    expect(legacyReads).toBe(0);
-    expect(fakeSecrets.get(created.id)).toMatchObject({ apiKey: 'NEW-KEY' });
-  });
-
-  it('没有旧版凭据时仍然明确报 secret-missing', async () => {
+  it('没有凭据时明确报 secret-missing', async () => {
     const created = await service().create(input());
     fakeSecrets.delete(created.id);
     await expect(service().refresh(created.id)).rejects.toMatchObject({ code: 'exchange-secret-missing' });

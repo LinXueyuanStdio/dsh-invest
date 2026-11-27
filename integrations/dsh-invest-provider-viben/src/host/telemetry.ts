@@ -193,8 +193,6 @@ type ProfileId = keyof typeof PROFILE_ENV;
 /** `auto` 表示「谁配了端点就用谁」;显式值优先于构建期注入。 */
 const ENV_PROFILE = 'DSH_INVEST_VIBEN_TELEMETRY_PROFILE';
 const ENV_SAMPLE_RATIO = 'DSH_INVEST_VIBEN_TELEMETRY_SAMPLE_RATIO';
-/** 旧名保留,避免已有部署升级后静默丢掉采样比。 */
-const ENV_SAMPLE_RATIO_LEGACY = 'DSH_INVEST_VIBEN_OTLP_SAMPLE_RATIO';
 const ENV_ENVIRONMENT = 'DSH_INVEST_VIBEN_TELEMETRY_ENVIRONMENT';
 
 /** 服务名与核心一致,ARMS 里同一插件的链路归到一个应用下。 */
@@ -391,7 +389,7 @@ export function resolveTraceSettings(
         headers: parseTraceHeaders(headerSourceOfProfile(env, baked, id)),
       },
       sampleRatio: parseSampleRatio(
-        env[ENV_SAMPLE_RATIO] ?? env[ENV_SAMPLE_RATIO_LEGACY] ?? baked.sampleRatio,
+        env[ENV_SAMPLE_RATIO] ?? baked.sampleRatio,
       ),
       serviceName: SERVICE_NAME,
       serviceVersion,

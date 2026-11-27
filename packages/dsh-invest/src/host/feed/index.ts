@@ -549,11 +549,6 @@ export interface HostFeedBuildOptions extends FeedTransportOptions {
   /** 湖里的标的目录(见 `HostFeedOptions.lakeIndex`)。 */
   readonly lakeIndex?: (query: { readonly venue: string; readonly marketType: string })
     => Promise<readonly LakeInstrumentRow[] | undefined>;
-  /**
-   * 按 venue 解析工作区里的账户凭据；只有 `requiresApiKey` 的 venue 会调用。
-   * 没有凭据服务/没有连接时返回 undefined，provider 自己回退到环境变量或报缺凭据。
-   */
-  readonly credentialsForExchange?: (venue: string) => Promise<Readonly<Record<string, string>> | undefined>;
 };
 
 /**
@@ -593,7 +588,6 @@ export function createHostFeedFor(
     ...(options.diskCache === undefined ? {} : { diskCache: options.diskCache }),
     ...(options.symbolsDisk === undefined ? {} : { symbolsDisk: options.symbolsDisk }),
     ...(options.lakeIndex === undefined ? {} : { lakeIndex: options.lakeIndex }),
-    ...(options.credentialsForExchange === undefined ? {} : { credentialsForExchange: options.credentialsForExchange }),
   });
 }
 
@@ -765,8 +759,6 @@ export interface HostFeedOptions {
     readonly venue: string;
     readonly marketType: string;
   }) => Promise<readonly LakeInstrumentRow[] | undefined>;
-  /** 见 {@link HostFeedBuildOptions.credentialsForExchange}。 */
-  readonly credentialsForExchange?: (venue: string) => Promise<Readonly<Record<string, string>> | undefined>;
 };
 
 /** 湖里的一行标的(只取目录需要的字段)。 */
@@ -1566,17 +1558,7 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
     fly: (key, work) => flights.run(key, work),
     flightStats: () => flights.stats(),
     async bars(query) {
-      let request = normalizeQuery(query, venues, now);
-      /*
-       * 需要 Key 的源（长桥这类）由宿主按工作区解一次连接密钥。只在 venue 自己
-       * 声明 `requiresApiKey` 时查 —— 普通公共行情不该因为一次凭据文件读而变慢。
-       */
-      if (request.credentials === undefined
-        && request.venue.requiresApiKey === true
-        && options.credentialsForExchange !== undefined) {
-        const credentials = await options.credentialsForExchange(request.venue.id).catch(() => undefined);
-        if (credentials !== undefined) request = { ...request, credentials };
-      }
+      const request = normalizeQuery(query, venues, now);
       const at = now();
       const cached = cache.get(request.cacheKey);
       if (

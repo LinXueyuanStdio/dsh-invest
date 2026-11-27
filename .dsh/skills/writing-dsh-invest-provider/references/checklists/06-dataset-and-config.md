@@ -89,7 +89,7 @@
 ## 4 · 凭据
 
 - [ ] **P0** 选对路：自己管账户/连接 → `credentialStore`；只读写官方引用 → `ctx.invest.credentials`。
-  **别依赖 `q.credentials`**：注入口 `credentialsForExchange` 已废弃、默认装配不填（[`../08-config-credentials.md`](../08-config-credentials.md) §3.5）。
+  **别依赖 `q.credentials`**：核心不再填这个字段，注入口已删除（[`../08-config-credentials.md`](../08-config-credentials.md) §3.5）。
 - [ ] **P0** 三层读取顺序（工作区 `.env` > 启动环境 > 全局凭据域）写成**一个** `resolveKey(q)`
   纯函数，不要散在三个切面里；facet 里没有 `workspaceRoot`，要根就自己从调用方拿。
 - [ ] **P0** 写永远落全局凭据域；工作区 `.env` 只读。

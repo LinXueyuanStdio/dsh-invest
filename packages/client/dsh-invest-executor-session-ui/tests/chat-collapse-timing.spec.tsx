@@ -16,7 +16,7 @@ const closedFirst: readonly Event[] = [...openFirst, turnEnd(4, 1)];
 const secondTurn: readonly Event[] = [...closedFirst, tick(5), turnStart(6, 2), tick(7, 2)];
 
 const turnView = (turn: number, anchorSeq: number, status: ExecutorTurnView['status']): ExecutorTurnView =>
-  ({ turn, anchorSeq, turnSeq: anchorSeq + 1, startSeq: anchorSeq + 1, tickSeq: null, time: anchorSeq, status, ...(status === 'closed' ? { reason: 'completed' } : {}) });
+  ({ turn, anchorSeq, turnSeq: anchorSeq + 1, tickSeq: null, time: anchorSeq, status, ...(status === 'closed' ? { reason: 'completed' } : {}) });
 
 function viewOf(activity: readonly Event[], turns: readonly ExecutorTurnView[]): { view: ExecutorSessionView; conversation: ReturnType<typeof createConversationController>['snapshot'] extends () => infer S ? S : never } {
   const view: ExecutorSessionView = { ...sessionView(), status: 'stopped', turns: [...turns], approvals: [], activity: [...activity] };

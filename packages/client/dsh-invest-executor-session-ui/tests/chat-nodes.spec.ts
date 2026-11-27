@@ -4,7 +4,7 @@ import { buildExecutorNodes } from '../src/conversation-core/build-nodes.ts';
 
 const event = (seq: number, type: string, data: Record<string, unknown>): ActivityEventView => ({ seq, time: seq, type, data });
 const turn = (overrides: Partial<ExecutorTurnView> = {}): ExecutorTurnView => ({
-  turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, startSeq: 2, time: 1, status: 'open', ...overrides,
+  turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, time: 1, status: 'open', ...overrides,
 });
 
 describe('executor chat nodes', () => {
@@ -61,7 +61,7 @@ describe('executor chat nodes', () => {
 describe('executor node data', () => {
   it('carries typed data on activity and projection nodes', () => {
     const nodes = buildExecutorNodes({
-      turns: [{ turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 7, startSeq: 2, time: 1, status: 'closed', endSeq: 5 }],
+      turns: [{ turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 7, time: 1, status: 'closed', endSeq: 5 }],
       activity: [
         event(1, 'scheduler/tick', { cause: 'clock' }), event(2, 'cycle/start', { turn: 1 }),
         event(3, 'action/call', { actionId: 'a1', name: 'order.place', actor: 'agent', admission: 'next-step', turn: 1 }),

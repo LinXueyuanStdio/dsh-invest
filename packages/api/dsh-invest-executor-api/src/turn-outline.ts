@@ -40,7 +40,6 @@ export function turnsOf(events: readonly ExecutorEvent[]): ExecutorTurnView[] {
         anchorSeq: lastTick?.seq ?? event.seq,
         turnSeq: event.seq,
         tickSeq: lastTick?.seq ?? null,
-        startSeq: event.seq,
         time: lastTick?.at ?? event.at,
         status: 'open',
       };

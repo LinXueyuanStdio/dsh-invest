@@ -162,9 +162,8 @@
 
 - **工作区数据根改为 `<workspace>/.dsh/invest/`**（原 `.dsh-invest/`）：与行情湖既有的
   `.dsh/invest/lake` 统一，一个工作区只有一个数据根；全局自选改到
-  `$DSH_HOME/invest/watchlist.json`。旧目录不自动迁移 —— 一次性搬迁用
-  `node packages/dsh-invest/scripts/migrate-invest-dir.mjs <workspace...> --write`
-  （加 `--home` 同时搬 home 下的旧目录）。
+  `$DSH_HOME/invest/watchlist.json`。旧目录不自动迁移 —— 手动把 `.dsh-invest/`
+  改名为 `.dsh/invest/`（全局那份同理）。
 - **detail 的 `depth` section 删除**：`DETAIL_SECTIONS` 只剩 `news` /
   `announcements` / `profile`；`DetailApi.depth`、`/dsh-invest/detail/.../depth`、
   `detail.read` 的 depth、controller 的 orderbook 订阅与 `sections.depth` 全部移除。

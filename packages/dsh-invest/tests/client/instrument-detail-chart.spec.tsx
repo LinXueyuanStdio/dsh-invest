@@ -23,7 +23,6 @@ function fakeChart(timeframe = 'D') {
   const setTheme = vi.fn();
   const setMarket = vi.fn(async () => {});
   const setColors = vi.fn();
-  const setLayoutMode = vi.fn();
   const retry = vi.fn(async () => {});
   const resize = vi.fn();
   const openSettings = vi.fn();
@@ -36,11 +35,11 @@ function fakeChart(timeframe = 'D') {
     { type: 'sma', title: 'Simple Moving Average', supported: true, present: false },
   ]);
   const handle: DetailChartHandle = {
-    destroy, setTheme, setMarket, setColors, setLayoutMode, retry, resize,
+    destroy, setTheme, setMarket, setColors, retry, resize,
     openSettings, addIndicator, availableIndicators, getState, applyState, setTimeframe, screenshot,
     getTimeframe: () => timeframe,
   };
-  return { handle, destroy, setTheme, setMarket, setColors, setLayoutMode, retry, resize, openSettings, addIndicator, getState, applyState, setTimeframe, screenshot };
+  return { handle, destroy, setTheme, setMarket, setColors, retry, resize, openSettings, addIndicator, getState, applyState, setTimeframe, screenshot };
 }
 
 function stateApi(state?: unknown) {

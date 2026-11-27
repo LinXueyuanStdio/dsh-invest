@@ -107,9 +107,8 @@ provider 的 execution 实现（paper 是核心内置的模拟；testnet/live �
   值的解析发生在调用点。第二道锁是声明式校验器 `record()`：它**只重建已声明的键**
   （`host/storage/validate.ts:108-129`），旧文件里残留的令牌键读进来就被丢掉，
   此后任何一次写入都不会把它写回。
-- **旧路径只保留一次性迁移读取。** 0.4.0 之前写在
-  `<workspace>/.dsh/invest/credentials.json`；今天只有 `legacy-credentials.ts`
-  读它一次，它不是新的读路径（文件头逐字写了这条）。
+- **旧路径已删除。** 0.4.0 之前写在 `<workspace>/.dsh/invest/credentials.json`
+  的那份文件不再被读取；升级后需要在设置里把 Key 重新填一次。
 - ★ **2026-10 实测：上面那条缝存在，而且就在我们要用的形状上。**
   `@deepseek-ai/dsh-credentials`（缝的定义，`ctx.credentials`）+
   `@deepseek-ai/dsh-credentials-local`（文件型实现，`$DSH_HOME/.credentials.yaml`，仅属主可读）。

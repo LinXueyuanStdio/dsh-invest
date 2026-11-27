@@ -7,8 +7,6 @@ import {
   appendRetry,
   attemptsPath,
   blockedWindows,
-  legacyAttemptsPath,
-  migrateLegacyAttempts,
   readAttempts,
   type AttemptInput,
   type AttemptRecord,
@@ -530,27 +528,6 @@ describe('attempts', () => {
 
   it('retry 事件本身不含 seriesId，blockedWindows 不会把它当成失败的尝试', () => {
     expect(blockedWindows([retryEvent(T0)], SERIES, 0)).toEqual([]);
-  });
-
-  it('旧 attempts.jsonl 一次性迁进 event 表：坏行与残片跳过，文件改名归档', async () => {
-    const root = await tempRoot();
-    await mkdir(join(root, '_meta'), { recursive: true });
-    const good = JSON.stringify(emptyEvent());
-    const withBars = JSON.stringify(barsEvent(T0, T0 + TF, T0 + 1));
-    /*
-     * 第一行好、第二行坏、第三行好、第四行是崩溃留下的半行（没有换行）。
-     * 迁移不是修复工具：坏行与残片都只告警跳过，能救的事实一条不丢。
-     */
-    await writeFile(legacyAttemptsPath(root), `${good}\n{broken}\n${withBars}\n{"type":"att`, 'utf8');
-    const warnings: string[] = [];
-    expect(await migrateLegacyAttempts(root, (message) => warnings.push(message))).toBe(true);
-    expect(await readAttempts(root)).toEqual([emptyEvent(), barsEvent(T0, T0 + TF, T0 + 1)]);
-    expect(warnings).toHaveLength(2);
-    // 回读校验通过后源文件被删掉，不再留一份 `.migrated`。
-    expect(await readdir(join(root, '_meta'))).toEqual([]);
-    // 幂等：源文件已经改名，第二次什么都不做。
-    expect(await migrateLegacyAttempts(root)).toBe(false);
-    expect(await readAttempts(root)).toHaveLength(2);
   });
 
   it('非法追加入参在磁盘动作之前抛 TypeError', async () => {

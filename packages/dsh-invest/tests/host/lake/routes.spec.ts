@@ -7,7 +7,6 @@ import { registerDownloadActions } from '../../../src/host/lake/actions.ts';
 import { createActionRegistry } from '../../../src/shared/actions/registry.ts';
 import { handleLakeRoute, type LakeRouteDeps } from '../../../src/host/lake/routes.ts';
 import type { HttpRequestLike as LakeRequestLike, HttpResponseLike as LakeResponseLike } from '../../../src/host/lake/http.ts';
-import { DEFAULT_SCOPE } from '../../../src/host/lake/scope.ts';
 import { appendAttempt, appendRetry, readAttempts } from '../../../src/host/lake/attempts.ts';
 import { openLakeCache } from '../../../src/host/lake/cache.ts';
 import { readCompletions, removeCompletion, setCompletion } from '../../../src/host/lake/completions.ts';
@@ -81,7 +80,6 @@ function openCache(root: string): LakeCache {
 }
 
 function deps(): LakeRouteDeps {
-  const scope = { ...DEFAULT_SCOPE };
   const root = '/lake';
   return {
     root,
@@ -268,13 +266,13 @@ describe('lake routes', () => {
 
   it('PUT /lake/subscriptions 已下线：410；只读实例仍是 409', async () => {
     const retired = fakeRes();
-    await handleLakeRoute(req('PUT', '/lake/subscriptions', JSON.stringify(DEFAULT_SCOPE)), retired, '/lake/subscriptions', deps());
+    await handleLakeRoute(req('PUT', '/lake/subscriptions', '{}'), retired, '/lake/subscriptions', deps());
     expect(retired.status).toBe(410);
     expect(JSON.parse(retired.body).code).toBe('subscriptions-retired');
 
     const readOnly = fakeRes();
     await handleLakeRoute(
-      req('PUT', '/lake/subscriptions', JSON.stringify(DEFAULT_SCOPE)),
+      req('PUT', '/lake/subscriptions', '{}'),
       readOnly,
       '/lake/subscriptions',
       { ...deps(), readOnly: () => true },

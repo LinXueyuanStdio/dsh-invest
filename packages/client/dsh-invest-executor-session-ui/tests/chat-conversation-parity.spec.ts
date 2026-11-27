@@ -3,7 +3,7 @@ import type { ActivityEventView, ExecutorTurnView } from 'dsh-invest-executor-ap
 import { checkConversationParity, checkNodeParity } from '../src/conversation-core/shadow-parity.ts';
 
 const event = (seq: number, type: string, data: Record<string, unknown> = {}): ActivityEventView => ({ seq, time: seq, type, data });
-const turn: ExecutorTurnView = { turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, startSeq: 2, time: 1, status: 'closed', endSeq: 6 };
+const turn: ExecutorTurnView = { turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, time: 1, status: 'closed', endSeq: 6 };
 
 describe('conversation shadow parity', () => {
   it('assigns every event to one node and keeps group members on their turn', () => {

@@ -51,7 +51,7 @@ export const acme: VenueManifest = {
 | `defaultMarket` | | 多市场时 `VENUE:TICKER` 落到哪个市场；缺省 = 「唯一匹配，多个则报错」 | `packages/dsh-invest/src/shared/invest/manifest.ts:435-436`；`packages/dsh-invest/src/host/invest/project.ts:269-277` |
 | `markets` | ✅ | 允许为空（**仅** detail-only 源） | `packages/dsh-invest/src/shared/invest/manifest.ts:438-445`；`packages/dsh-invest/src/shared/invest/validation.ts:116-126` |
 | `facets` | ✅ | 至少一个 | `packages/dsh-invest/src/shared/invest/validation.ts:179-181` |
-| `requiresApiKey` | | 只影响两件事：Vela 的「需要 Key」提示、同 ticker 换源时把要 Key 的源排最后。**它不是凭据注入承诺** —— 注入口 `credentialsForExchange` 已废弃、默认装配不填，要 Key 在 facet 里自己 `credentials.resolve`（见 [`08`](./08-config-credentials.md) §3.5） | `packages/dsh-invest/src/shared/invest/manifest.ts:425-426`；`packages/dsh-invest/src/host/catalog/routes.ts:270-275`；`packages/dsh-invest/src/host/settings/runtime.ts:59-66` |
+| `requiresApiKey` | | 只影响两件事：Vela 的「需要 Key」提示、同 ticker 换源时把要 Key 的源排最后。**它不是凭据注入承诺** —— 核心不再注入 `q.credentials`，要 Key 在 facet 里自己 `credentials.resolve`（见 [`08`](./08-config-credentials.md) §3.5） | `packages/dsh-invest/src/shared/invest/manifest.ts:425-426`；`packages/dsh-invest/src/host/catalog/routes.ts:270-275` |
 | `plugin` | | 提供它的 npm 包名（`dsh-invest-provider-acme`），非空才算；插件页的行页与 `/provider-status` 按它把 venue/dataset/config 归到包；**不带就没有归属**（不报错，但状态表与「被几张图使用」看不到这个源） | `packages/dsh-invest/src/shared/invest/manifest.ts:413-420`；`packages/dsh-invest/src/shared/invest/validation.ts:59-65`；`packages/dsh-invest/src/host/invest/provider-status.ts:68-79,102-107` |
 
 ## 3 · markets[]

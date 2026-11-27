@@ -20,7 +20,7 @@ const ALL_KINDS: readonly ExecutorChatNodeKind[] = [
 ];
 
 const event = (seq: number, type: string, data: Record<string, unknown> = {}): ActivityEventView => ({ seq, time: seq, type, data });
-const TURN: ExecutorTurnView = { turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, startSeq: 2, time: 1, status: 'closed', endSeq: 9 };
+const TURN: ExecutorTurnView = { turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, time: 1, status: 'closed', endSeq: 9 };
 
 describe('executor node renderers', () => {
   it('registers a renderer for every Node kind', () => {

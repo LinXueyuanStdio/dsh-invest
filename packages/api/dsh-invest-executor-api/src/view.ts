@@ -324,8 +324,6 @@ export interface ExecutorTurnView {
   readonly turnSeq: number;
   /** tickSeq from cycle/start; absent when the log cannot pair it. */
   readonly tickSeq: number | null;
-  /** Backward-compatible alias of turnSeq. */
-  readonly startSeq: number;
   readonly endSeq?: number;
   readonly time: number;
   readonly status: ExecutorTurnStatus;

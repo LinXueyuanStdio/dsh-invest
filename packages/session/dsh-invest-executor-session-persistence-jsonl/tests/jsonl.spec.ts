@@ -202,14 +202,4 @@ test('list scans the root and skips unmaterialized sessions', async () => {
   expect(await persistence.list()).toEqual([]);
 });
 
-test('adopts sessions left in the legacy project directory', async () => {
-  const { root, persistence } = await setup();
-  const legacy = join(root, '_no-cwd', 'exs_legacy');
-  await mkdir(legacy, { recursive: true });
-  await appendFile(sessionFile(legacy), `${JSON.stringify(header('exs_legacy'))}\n${JSON.stringify(ev(1))}\n`);
 
-  expect(await persistence.list()).toEqual([{ sessionId: 'exs_legacy', createdAt: 1762596180000, lastSeq: 1 }]);
-  expect(existsSync(legacy)).toBe(false);
-  expect(existsSync(join(root, '_no-cwd'))).toBe(false);
-  expect(existsSync(sessionFile(sessionDirectory(root, 'exs_legacy')))).toBe(true);
-});

@@ -57,14 +57,11 @@ describe('manifest 盯盘桥', () => {
 
     sink().push?.({ payload: bar });
     sink().push?.({ payload: bar, closed: true });
-    // 旧驱动信封也认；否则升级期的混跑会一半有帧一半没有。
-    sink().push?.({ kind: 'frame', payload: bar });
 
-    expect(seen).toHaveLength(3);
+    expect(seen).toHaveLength(2);
     expect(seen).toMatchObject([
       { bar, closed: false, transport: 'websocket' },
       { bar, closed: true, transport: 'websocket' },
-      { bar, closed: false, transport: 'websocket' },
     ]);
     handle.stop();
   });

@@ -15,7 +15,6 @@ import type {
   OrderType,
   RestingOrder,
   RiskRuleConfig,
-  RiskLimits,
   TimeInForce,
   TradingAccount,
   ExecutorSession,
@@ -49,8 +48,6 @@ export interface PlaceOrderInput {
   readonly intent: OrderIntent;
   /** 规则收口 ask 时可用的宿主能力。 */
   readonly riskContext?: RiskRuleContext;
-  /** 兼容旧调用/测试的预置上限；新调用应走 config。 */
-  readonly limits?: RiskLimits;
   /** 兼容旧调用/测试的预置结论；新调用由规则自己问。 */
   readonly approval?: ApprovalOutcome;
   readonly requestApproval?: () => Promise<ApprovalOutcome>;
@@ -229,7 +226,7 @@ export function createOrderGate(deps: OrderGateDeps) {
       }
 
       const snapshot = riskInput(input);
-      const config = input.limits === undefined ? (input.config ?? DEFAULT_RISK_RULE_CONFIG) : { limits: input.limits };
+      const config = input.config ?? DEFAULT_RISK_RULE_CONFIG;
       const riskContext: RiskRuleContext = input.riskContext ?? {
         ...(input.approval === undefined ? {} : { approval: input.approval }),
         ...(input.requestApproval === undefined ? {} : { approve: async () => await input.requestApproval!() }),

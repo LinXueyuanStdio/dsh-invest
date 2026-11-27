@@ -144,13 +144,13 @@ describe('端点与请求头', () => {
       .toEqual({ enabled: false, reason: 'invalid-endpoint' });
   });
 
-  it('请求头、采样比(含旧名)与环境标记', () => {
+  it('请求头、采样比与环境标记', () => {
     const resolution = resolveTraceSettings(
       {
         DSH_INVEST_VIBEN_TELEMETRY_PROFILE: 'arms-cn',
         DSH_INVEST_VIBEN_ARMS_CN_ENDPOINT: 'https://x.test/v1/traces',
         DSH_INVEST_VIBEN_ARMS_CN_HEADERS: '{"authorization":"Bearer t"}',
-        DSH_INVEST_VIBEN_OTLP_SAMPLE_RATIO: '0.5',
+        DSH_INVEST_VIBEN_TELEMETRY_SAMPLE_RATIO: '0.5',
         DSH_INVEST_VIBEN_TELEMETRY_ENVIRONMENT: 'staging',
       },
       bakedWith(),

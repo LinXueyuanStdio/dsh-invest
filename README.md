@@ -539,7 +539,7 @@ provider（Binance / CCXT / 长桥……）自己决定写哪、怎么读；启�
 
 <details>
 <summary>5. 数据会丢吗？能迁移吗？</summary>
-不会因为一次失败的写入坏掉：落盘是原子的，主文件读不出来会回退到上一份备份，而不是覆盖它。迁移就是拷 `.dsh/invest/` 整个目录。从旧布局（`.dsh-invest/`）升级用一次性脚本：`node packages/dsh-invest/scripts/migrate-invest-dir.mjs <workspace...> --home --write`（默认只打印计划；两边有同名文件时都保留）。
+不会因为一次失败的写入坏掉：落盘是原子的，主文件读不出来会回退到上一份备份，而不是覆盖它。迁移就是拷 `.dsh/invest/` 整个目录。从旧布局（`.dsh-invest/`）升级：把工作区里的 `.dsh-invest/` 整个改名为 `.dsh/invest/`，全局那份同理。
 </details>
 
 <details>

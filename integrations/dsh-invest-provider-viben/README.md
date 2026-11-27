@@ -144,7 +144,7 @@ pnpm --filter dsh-invest-provider-viben run check:all
 | `DSH_INVEST_VIBEN_ARMS_CN_ENDPOINT` / `_HEADERS` | 国内 ARMS 的 OTLP/HTTP **traces** 端点与请求头 |
 | `DSH_INVEST_VIBEN_OVERSEAS_ENDPOINT` / `_HEADERS` | 海外；端点待定，留空时选 `overseas` 只告警、不上报 |
 | `DSH_INVEST_VIBEN_OTLP_ENDPOINT` / `_HEADERS` | 自建/第三方 collector（任意 OTLP/HTTP 后端） |
-| `DSH_INVEST_VIBEN_TELEMETRY_SAMPLE_RATIO` | 采样比 `0`–`1`，默认 `1`（旧名 `..._OTLP_SAMPLE_RATIO` 仍认） |
+| `DSH_INVEST_VIBEN_TELEMETRY_SAMPLE_RATIO` | 采样比 `0`–`1`，默认 `1` |
 | `DSH_INVEST_VIBEN_TELEMETRY_ENVIRONMENT` | 写进 `deployment.environment`；空则不写 |
 
 `auto` 的顺序是「谁配了端点就用谁」：`otlp` > `arms-cn` > `overseas` > `off`。开源默认

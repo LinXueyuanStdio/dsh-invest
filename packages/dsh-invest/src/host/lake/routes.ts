@@ -1759,7 +1759,7 @@ export async function handleLakeRoute(
       res,
       410,
       'subscriptions-retired',
-      '订阅文件已下线（迁移为 follow Intent）。请用 POST /lake/subscriptions 建 follow Intent。',
+      '订阅文件已下线。请用 POST /lake/subscriptions 建 follow Intent。',
     );
     return true;
   }
@@ -1934,7 +1934,7 @@ export async function handleLakeRoute(
     await handleCreate(req, res, 'latest', deps);
     return true;
   }
-  // follow 走 POST /subscriptions；GET/PUT 仍是旧的订阅文件（Task 15 才迁移）。
+  // follow 走 POST /subscriptions；GET 列 Intent，PUT 已下线（410）。
   if (route === '/lake/subscriptions' && method === 'POST') {
     await handleCreate(req, res, 'follow', deps);
     return true;

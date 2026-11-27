@@ -1,9 +1,9 @@
 /**
  * 权威状态的 SQLite 信封：`<lakeRoot>/_state/invest.sqlite`。
  *
- * `_meta` 下原来是五份小 JSON（Intent / 结算 / 完成 / 抑制 / 列定义）加一份 attempt
- * 日志。它们都是**用户数据**，和 `_cache/` 里那份「可删可重建」的缓存是两种东西，
- * 所以不共用 `lake.sqlite`：
+ * `_meta` 下的五份小 JSON（Intent / 结算 / 完成 / 抑制 / 列定义）与 attempt 日志都是
+ * **用户数据**，和 `_cache/` 里那份「可删可重建」的缓存是两种东西，所以不共用
+ * `lake.sqlite`：
  *
  * - **不自动重置**。`cache.ts` 的库版本不符 / 湖根不符 / `quick_check` 不过时会把
  *   文件改名重建；状态库这么做等于静默删掉用户的下载意图与结算事实。这里只在版本
@@ -11,7 +11,7 @@
  * - **`synchronous=FULL`**。缓存用 NORMAL 是因为丢了能重算；Intent 与结算丢了不能。
  * - **值仍是原来那份 JSON**。每条记录的形状校验（`intents.ts` 的 `fileProblem`、
  *   `settlements.ts` 的 `first-wins`……）是契约的一部分，测试与文档按字面钉着它；
- *   信封只负责「放哪儿」，不负责「长什么样」。于是迁移只换了读写原语，判据一条没动。
+ *   信封只负责「放哪儿」，不负责「长什么样」。
  *
  * attempt 例外：它是 append-only 日志，17k 行、每次追加重写整份 JSON 不划算，所以
  * 落成真正的行（`event` 表），见 {@link StateDb.events}。
@@ -19,7 +19,7 @@
  * @module dsh-invest/host/lake/state
  */
 
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -39,7 +39,7 @@ export function stateDbPath(root: string): string {
   return join(root, '_state', 'invest.sqlite');
 }
 
-/** `_state` 目录（迁移与存储汇总都会用到）。 */
+/** `_state` 目录（存储汇总会用到）。 */
 export function stateDir(root: string): string {
   return join(root, '_state');
 }
@@ -87,16 +87,6 @@ export interface StateDb {
   vacuum(): void;
   /** 全部事件，按写入顺序。 */
   events(): StateEvent[];
-  /**
-   * 迁移遗留的 `outcome:'error'` 尝试。
-   *
-   * error 不是数据事实（旧设计拿它当永久封条，结果把限流/超时/过期目录一起钉死）。
-   * - 暂时性失败（rate-limited / 超时 / 网络）直接删掉：它们本来就不该落盘；
-   * - 其余（无效标的等）转成三条带 code/message 的 `empty`：保留「三次后挡住」的
-   *   语义，但尝试表里不再有 error。
-   * @returns 删掉与转换的条数。
-   */
-  migrateErrorAttempts(): { purged: number; converted: number };
   /** 库文件字节数（存储汇总用）。 */
   bytes(): number;
   close(): void;
@@ -263,45 +253,6 @@ export function openStateDb(path: string): StateDb {
         };
       });
     },
-    migrateErrorAttempts(): { purged: number; converted: number } {
-      const before = Number((db.prepare(
-        "SELECT COUNT(*) AS n FROM event WHERE type='attempt' AND outcome='error'",
-      ).get() as Row | undefined)?.['n'] ?? 0);
-      if (before === 0) return { purged: 0, converted: 0 };
-      /*
-       * 暂时性失败按「码或文案」识别：旧驱动把核心的退避/超时提示归成了 fatal，
-       * 码可能已经丢了，只剩 message。两类都删，不留永久封条。
-       */
-      const purge = db.prepare(`DELETE FROM event WHERE type='attempt' AND outcome='error' AND (
-        code IN ('rate-limited','upstream-error')
-        OR message LIKE '%超时%' OR message LIKE '%退避%'
-        OR message LIKE '%timeout%' OR message LIKE '%fetch failed%'
-        OR message LIKE '%network%' OR message LIKE '%ECONN%'
-        OR message LIKE '%ENOTFOUND%' OR message LIKE '%socket%'
-      )`);
-      /*
-       * 其余错误转成三条 empty：`blockedWindows` 数到 3 就挡住，语义与旧的一击封条
-       * 等价，但尝试表里只剩数据事实。`at + n` 让三条按发生顺序排列。
-       */
-      const convert = db.prepare(`INSERT INTO event(
-        type, intent_id, series_id, from_ts, to_ts, at, outcome, code, message
-      )
-      SELECT 'attempt', intent_id, series_id, from_ts, to_ts, at + n, 'empty',
-             COALESCE(code, 'fatal'), message
-      FROM event
-      CROSS JOIN (SELECT 0 AS n UNION ALL SELECT 1 UNION ALL SELECT 2)
-      WHERE type='attempt' AND outcome='error'`);
-      const remove = db.prepare("DELETE FROM event WHERE type='attempt' AND outcome='error'");
-      return transaction(() => {
-        const purged = Number(purge.run().changes);
-        const converted = before - purged;
-        if (converted > 0) {
-          convert.run();
-          remove.run();
-        }
-        return { purged, converted };
-      });
-    },
     bytes(): number {
       const page = db.prepare('PRAGMA page_count').get() as Row | undefined;
       const size = db.prepare('PRAGMA page_size').get() as Row | undefined;
@@ -351,36 +302,12 @@ export function existingStateDb(root: string): StateDb | undefined {
 }
 
 /**
- * 旧 `_meta` 信封与库里的键的对应。迁移与读回退共用这一张表，免得两处各写一份。
- */
-export const LEGACY_OBJECT_FILES: Readonly<Record<string, string>> = {
-  intents: 'intents.json',
-  settlements: 'settlements.json',
-  completions: 'completions.json',
-  suppressions: 'suppressions.json',
-  schemas: 'schemas.json',
-};
-
-/**
  * 读一份 JSON 信封，库不存在时当「没有这一行」。
  *
- * 各 store 的读入口都用它，于是 `_state/invest.sqlite` 的创建时机与旧实现里
- * `_meta/*.json` 的创建时机完全一致：只有写会创建。
- *
- * **只读回退**：库还没有这一行时，读一次旧 `_meta/<key>.json`。迁移要等写锁在手才做，
- * 于是「升级后先起了一个只读实例」的那段窗口里，它仍然能看见用户的 Intent 与结算，
- * 而不是显示一片空。写者一旦迁完（库里有了行、旧文件删掉），这条回退自然不再命中。
+ * 各 store 的读入口都用它：只有写会创建库。
  */
 export function readState(root: string, key: string): string | undefined {
-  const stored = existingStateDb(root)?.read(key);
-  if (stored !== undefined) return stored;
-  const file = LEGACY_OBJECT_FILES[key];
-  if (file === undefined) return undefined;
-  try {
-    return readFileSync(join(root, '_meta', file), 'utf8');
-  } catch {
-    return undefined;
-  }
+  return existingStateDb(root)?.read(key);
 }
 
 /** 关掉并忘掉全部状态库（运行时 stop 时调用）。 */

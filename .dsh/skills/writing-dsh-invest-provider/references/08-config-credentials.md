@@ -172,15 +172,10 @@ manifest 顶层的 `requiresApiKey?: boolean`（`shared/invest/manifest.ts:425-4
 换源时把要 Key 的源排最后（`host/catalog/routes.ts:270-275`）。
 
 契约里仍有 `HistoryQuery.credentials`（`shared/invest/manifest.ts:174-178`）与
-`DetailQuery.credentials`（`shared/detail.ts:53-57`）：装配方注入 `credentialsForExchange` 时，
-宿主只在 venue/provider 声明 `requiresApiKey` 时才查一次（`host/feed/index.ts:1479-1484`、
-`host/detail/service.ts:275-280,443-448`）。**但默认装配不填它们**：
-`createSettingsRuntime({ credentialsForExchange })` 已标 `@deprecated`，注明「生产装配不再实现」
-（`host/settings/runtime.ts:59-66`），于是 `runtime.credentialsFor` 恒为 `undefined`
-（`:279-283`），而详情那侧正是转调它（`packages/dsh-invest/src/index.ts:4817`）。只有测试/
-嵌入方注入这个口时 `q.credentials` 才有值（`packages/dsh-invest/tests/host/feed/feed.spec.ts:485-502`）。
+`DetailQuery.credentials`（`shared/detail.ts:53-57`），但**核心不再填它们**：旧的
+`credentialsForExchange` 注入面已删除，只有调用方显式传时才有值。
 
-结论：**别依赖 `q.credentials`**（两个字段现在都在类型上标了 `@deprecated`）。要 Key 就在 facet 里自己
+结论：**别依赖 `q.credentials`**。要 Key 就在 facet 里自己
 `ctx.invest.credentials.resolve(ref)`（或先 `credentialStore.read(target)`），解不到抛一条可
 重试的说明。`requiresApiKey: true` 照样该声明 —— 它只影响提示与排序，不是注入承诺。
 
@@ -230,15 +225,10 @@ manifest 顶层的 `requiresApiKey?: boolean`（`shared/invest/manifest.ts:425-4
 - 值只在调用点活着：`ProviderCredentials.read` 的契约就是「读一次」，调用方不缓存
   （`packages/dsh-invest/src/host/trading/credentials.ts:60-61`）。
 
-## 5 · 旧文件兼容（`credentials.json`）
+## 5 · 旧文件不再读取（`credentials.json`）
 
-`<workspace>/.dsh/invest/credentials.json` 只在**新凭据域没有这条连接记录**时读一次，把值一次性
-写进 provider 自己的存储（`host/trading/exchanges.ts:307-327`；解析在
-`host/trading/legacy-credentials.ts:27-49`；路径由 `packages/dsh-invest/src/index.ts:3695-3697`
-拼）。写失败只 warn，本次仍用旧值探测（`packages/dsh-invest/src/host/trading/exchanges.ts:320-325`）。
-
-它**不是**新的读路径：值不进 HTTP、日志或界面（`legacy-credentials.ts:1-13`）。文件缺失、JSON
-坏、形状不符都只是 `undefined`，不是错误。
+`<workspace>/.dsh/invest/credentials.json` 已**不再读取**（脚本与读取面都已删除）。升级后的连接
+仍保留，但要在设置里重新填一次 Key；provider 只认自己的凭据存储。
 
 ## 6 · 五条禁令
 
