@@ -869,6 +869,7 @@ function parseCalendar(
     }
     const country = textOf(item['country']);
     const uri = textOf(item['uri']);
+    const foresight = textOf(item['foresight']);
     const unit = textOf(item['unit']);
     const previous = calendarValueOf(item['previous'], unit);
     const forecast = calendarValueOf(item['forecast'], unit);
@@ -884,6 +885,7 @@ function parseCalendar(
       ...(forecast === undefined ? {} : { forecast }),
       ...(actual === undefined ? {} : { actual }),
       ...(uri === undefined || !/^https?:\/\//.test(uri) ? {} : { url: uri }),
+      ...(foresight === undefined ? {} : { foresight }),
     });
   }
   rows.sort((left, right) => left.sort - right.sort);

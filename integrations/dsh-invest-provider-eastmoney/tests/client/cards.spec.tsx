@@ -268,10 +268,11 @@ const CALENDAR: CalendarPayload = {
       date: '2026-11-19', time: '09:30', event: '中国11月LPR报价', importance: 4, country: '中国',
       previous: '3.10%', forecast: '3.10%', actual: '3.10%',
       url: 'https://wallstreetcn.com/calendar/CN123456/overview',
+      foresight: '前瞻:本周关注LPR与美联储表态',
     },
     { date: '2026-11-19', time: '21:30', event: '美国初请失业金人数', importance: 2, country: '美国', previous: '21.0万人', forecast: '21.5万人' },
     { date: '2026-11-20', event: '欧元区CPI同比', importance: 3, country: '欧元区', forecast: '2.1%' },
-    { date: '2026-11-20', time: '22:45', event: '美国11月Markit制造业PMI', importance: 3, country: '美国', previous: '51.2' },
+    { date: '2026-11-20', time: '22:45', event: '美国11月Markit制造业PMI', importance: 3, country: '美国', previous: '51.2', foresight: '前瞻:制造景气度' },
     { date: '2026-11-21', time: '02:00', event: '英国央行行长讲话', importance: 1, country: '英国' },
     { date: '2026-11-21', time: '07:30', event: '日本10月核心CPI', importance: 2, country: '日本', forecast: '2.8%', actual: '2.9%' },
     { date: '2026-11-22', time: '21:30', event: '加拿大9月零售销售', importance: 2, country: '加拿大', forecast: '0.4%' },
@@ -733,6 +734,9 @@ describe('财经日历卡', () => {
     expect((rows[1] as HTMLElement).textContent).not.toContain('实际');
     expect((rows[2] as HTMLElement).textContent).toContain('中');
     expect((rows[4] as HTMLElement).textContent).toContain('低');
+    // 前瞻正文只画一条;其余行留给详情。
+    expect(first.textContent).toContain('前瞻:本周关注LPR与美联储表态');
+    expect(container.textContent).not.toContain('前瞻:制造景气度');
     // 第 7 行留给详情。
     expect(container.textContent).not.toContain('加拿大9月零售销售');
     // 日历不是东财的数据，卡片底部要写清来源。
@@ -764,6 +768,23 @@ describe('财经日历卡', () => {
     click(row as Element);
     expect(open).toHaveBeenCalledTimes(1);
     expect(openInstrument).not.toHaveBeenCalled();
+  });
+
+  it('首行没有前瞻时,卡片画第一条有前瞻的行', () => {
+    const payload = {
+      rows: [
+        { date: '2026-11-24', event: '没有前瞻的事件', importance: 2 as const },
+        { date: '2026-11-24', time: '10:00', event: '有前瞻的事件', importance: 3 as const, foresight: '前瞻正文' },
+      ],
+    } satisfies CalendarPayload;
+    const container = mount(createElement(CalendarCard, props({
+      id: CALENDAR_ID,
+      card: cardView(CALENDAR_ID),
+      data: ready(payload),
+    })));
+    expect(container.querySelectorAll('.dsh-invest-eastmoney-calendar-foresight')).toHaveLength(1);
+    expect(container.querySelector('[data-calendar-index="1"] .dsh-invest-eastmoney-calendar-foresight')?.textContent)
+      .toBe('前瞻正文');
   });
 
   it('英文界面用英文标签', () => {
@@ -808,6 +829,9 @@ describe('财经日历详情', () => {
     // 详情与卡片同一个链接来源。
     expect(container.querySelector('.dsh-invest-eastmoney-calendar-event a')?.getAttribute('href'))
       .toBe('https://wallstreetcn.com/calendar/CN123456/overview');
+    // 详情每行的前瞻都画(卡片只画首行)。
+    expect(container.textContent).toContain('前瞻:本周关注LPR与美联储表态');
+    expect(container.textContent).toContain('前瞻:制造景气度');
     expect((rows[0] as HTMLElement).textContent).toContain('3.10%');
     expect(container.textContent).toContain('数据来源：华尔街见闻');
   });

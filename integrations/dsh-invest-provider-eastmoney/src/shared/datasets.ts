@@ -316,6 +316,8 @@ export interface CalendarRow {
   readonly actual?: string;
   /** 华尔街见闻的日历条目页；没有原文页的事件不出现。只允许 http(s)。 */
   readonly url?: string;
+  /** 上游的前瞻正文（已去空白）；卡片只画首行，详情全画。 */
+  readonly foresight?: string;
 }
 
 /**

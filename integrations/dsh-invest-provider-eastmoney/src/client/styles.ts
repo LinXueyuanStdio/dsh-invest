@@ -611,6 +611,24 @@ export const EASTMONEY_CSS = `
   white-space: nowrap;
 }
 
+.dsh-invest-eastmoney-calendar-foresight {
+  margin: 2px 0 0;
+  color: var(--eastmoney-soft);
+  font-size: 11px;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+/* 详情里前瞻不截断:卡片只有首行那一段,详情是读者主动打开来读的。 */
+.dsh-invest-eastmoney-calendar-list.is-detail .dsh-invest-eastmoney-calendar-foresight {
+  display: block;
+  overflow: visible;
+}
+
 .dsh-invest-eastmoney-calendar-list.is-detail .dsh-invest-eastmoney-calendar-row {
   padding: 8px 4px;
 }
