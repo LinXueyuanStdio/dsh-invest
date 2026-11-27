@@ -392,7 +392,7 @@ export function createQuotesSubscription(options: QuotesSubscriptionOptions): { 
 open(identity):
   for each venue 分组:
       supported = fields ∩ (BASE_QUOTE_FIELDS ∪ (facet?.caps.fields ?? []))
-      ticker = streamOf(venue)?.caps.channels.includes('ticker')
+      ticker = streamOf(venue)?.caps.channels.includes('ticker') && streamOf(venue)?.caps.push === true
       if ticker && supported ⊆ TICKER_FIELDS:
           seed(rows, supported)            // 首帧：这一组能给的字段
           openTicker(ids, market)          // 持订阅；帧是 patch，按行合并
@@ -410,6 +410,9 @@ open(identity):
 
 - `TICKER_FIELDS = ['price','prev-close','pct','chg','open','high','low','volume','amount']`；
   ticker 帧可能只带变化字段，订阅侧**按字段合并**，不能用一帧覆盖整行。
+- **只有 `StreamCaps.push === true` 的驱动才走 ticker 快路径**（Binance / CCXT Pro /
+  Longbridge 等原生推送）。腾讯 / 东财的 driver 虽然声明 `ticker`，其实是自己的定时器轮询；
+  它们必须继续走 facet 轮询，否则一条批量请求会被放大成 N 条单标的 HTTP 请求。
 - `openTicker` 的 `StreamRequest` 用 `market` 解析 family/contract（`marketOfKey`，
   与 [ticker-aggregator.ts:127-140](../../../packages/dsh-invest/src/host/quotes/ticker-aggregator.ts#L127-L140) 一致）；
   `market` 缺省时按 `marketOf(venue, ticker)` 或 `spot` 兜底。
@@ -613,6 +616,7 @@ S1 单独就能解决「自定义列拿不到数」；S2 才解决「宿主每 5
 | 问题 | 裁定 |
 |---|---|
 | 四个必需字段算不算“行契约”？ | 算（方案 A，用户 2026-11-27 裁定）：宿主总是并进请求；`amount`/`volume` 及 provider 字段仍列驱动。 |
+| 凭什么判断一个源能推送？ | `StreamCaps.push === true`；缺省 false。轮询型 driver 不得声明 true。 |
 | 宿主要不要按字段拆轮询节奏？ | 不拆。provider 自己缓存慢字段；宿主只按 `refreshSec` 一个拍。 |
 | 推送 + 慢字段混用？ | v1 不混：有非 ticker 字段就整组轮询；S3 再拆。 |
 | `spark` 进 `cells`？ | 不进。序列另有体积与节流语义，v1 保持现状。 |
@@ -653,6 +657,11 @@ S1（契约 + 轮询）与 S2（ticker 持订阅 + 节流快照）已落地：
 - `setQuotesVisible` 运行时也接受字符串 id（兼容旧调用点）；类型是 `string | WatchlistRowKey`。
 - `createQuotesSubscription` 的 `mode` 在创建时按分组计划同步计算（推送被拒后不再翻转）。
 - 一个分组内某行 ticker 被拒会为该组开一次轮询；组内其它行的推送仍在（v1 取舍）。
+- Review 修复（2026-11-27）：ticker 快路径要求 `StreamCaps.push === true`（C1）；
+  部分分组失败只缺行、全部失败才报一次 `upstream-error`（I1）；腾讯参考列标题是
+  `开盘价`/`Open`（I2）；surface 的 market 映射按 document 记忆（I3）；轮询分组支持
+  `refresh()`（M11）；轮询过滤非有限值、单一 cancel 槽、ticker 拒绝无 facet 也回退
+  轮询（M2–M5）。
 - 行契约四字段由**宿主**并进 `fields`，客户端只交可见列字段。
 
 **未做（S3）**：东财/新浪/Binance/CCXT/Longbridge 的字段与列铺开、字段目录 UI、

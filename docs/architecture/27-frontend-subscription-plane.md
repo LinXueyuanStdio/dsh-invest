@@ -343,8 +343,8 @@ schema/id）；默认推给所有 linked agent（违反不订阅不推送）；�
 `{ quotes }`，`WatchlistQuote` 加稀疏 `cells`。provider 用 `QuoteFacet.caps.fields` 声明额外
 字段，`quote(ids, port, { fields, markets })` 只返回被要求的字段；`QuoteService.readRows`
 按 `(workspace, venue, market, fields)` 缓存并派生 `turnover`/`vr`/`funding`。planner 拆出
-`host/quotes/subscription.ts`：能推的分组持 ticker（帧按字段合并），其余按 `refreshSec`
-轮询，合并后按 `refreshSec` 节流成**全量快照**。列贡献加 `data`，注入列默认隐藏。
+`host/quotes/subscription.ts`：只有 `StreamCaps.push === true` 的分组持 ticker
+（帧按字段合并），其余按 `refreshSec` 轮询，合并后按 `refreshSec` 节流成**全量快照**。列贡献加 `data`，注入列默认隐藏。
 接口**不读自选文档**：可见窗口与列字段都是客户端算好的事实。
 
 **为什么**：quote/ticker 的固定字段不够自定义列；让列声明字段、provider 声明能力，订阅体

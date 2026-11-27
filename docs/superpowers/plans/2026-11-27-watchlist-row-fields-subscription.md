@@ -23,7 +23,7 @@
 
 ## Review Focus
 
-1. **可见窗口 0 行 / 全部列隐藏**：不建立订阅、不发请求、不抛错。测试放在 Task 7。
+1. **可见窗口 0 行 / 全部列隐藏**：0 行不建立订阅；全部列隐藏仍请求行契约四字段（spec §8.1），不抛错。测试放在 Task 7。
 2. **provider 返回未声明的 `cells`、`NaN`、非数值**：服务端丢弃，不进入 `WatchlistQuote.cells`。测试放在 Task 2。
 3. **两个窗口行相同、可见列不同**：必须是两个身份，不能共用一条只带一侧字段的上游。测试放在 Task 3。
 4. **旧核心没有 `subscribeRows`**：watchlist 退回 `subscribe(ids)`，自定义列显示 `—`，不抛错。测试放在 Task 8。
@@ -587,7 +587,7 @@ test('注册的参考列声明 data 并读 cells', () => {
   const invest = fakeInvest(); // watchlist.registerColumn 捕获
   apply(clientCtx({ invest, locale: fakeLocale('en') })); // 测试自建最小 ctx/invest/locale 替身
   expect(invest.column).toMatchObject({ id: 'tencent:open', data: ['open'] });
-  expect(invest.column?.title()).toBe('High');
+  expect(invest.column?.title()).toBe('Open');
   expect(invest.column?.cell({ item: fakeItem, quote: { cells: { open: 12 } } as never })).toBe('12.00');
   expect(invest.column?.cell({ item: fakeItem, quote: undefined })).toBe('—');
 });
