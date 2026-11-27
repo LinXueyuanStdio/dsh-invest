@@ -7,6 +7,7 @@ import {
   binanceCoinmVenue,
   binanceFuturesVenue,
   binanceTestnetVenue,
+  binanceTickers,
   binanceVenue,
 } from '../src/host/venue.ts';
 
@@ -265,5 +266,17 @@ describe('Binance COIN-M venue', () => {
     expect(row).toMatchObject({ ticker: 'BTCUSD_PERP', price: 59099.7, changePct: -6.173 });
     expect(Math.round(row!.quoteVolume! / 1e6)).toBe(1269);
     expect(missing?.quoteVolume).toBeUndefined();
+  });
+});
+
+describe('binanceTickers', () => {
+  it('解析 open/high/low/prevClose/volume', () => {
+    const [row] = binanceTickers([{
+      symbol: 'BTCUSDT', lastPrice: '10', priceChangePercent: '1', quoteVolume: '100',
+      openPrice: '9', highPrice: '11', lowPrice: '8', prevClosePrice: '9.5', volume: '5',
+    }]);
+    expect(row).toMatchObject({
+      ticker: 'BTCUSDT', price: 10, open: 9, high: 11, low: 8, prevClose: 9.5, volume: 5,
+    });
   });
 });
