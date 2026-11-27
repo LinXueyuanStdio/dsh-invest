@@ -10,6 +10,12 @@ describe('UI primitives stylesheet', () => {
     expect(UI_PRIMITIVES_CSS).not.toMatch(/@media[^{]*\((?:max|min)-width/);
   });
 
+  it('keeps the depth bar width transition (no entry animation)', () => {
+    expect(UI_PRIMITIVES_CSS).toMatch(/\.dsh-invest-ui-book-bar\s*\{[^}]*transition:\s*width/);
+    expect(UI_PRIMITIVES_CSS).not.toContain('dsh-invest-ui-book-in');
+    expect(UI_PRIMITIVES_CSS).not.toContain('dsh-invest-ui-tape-in');
+  });
+
   it('keeps feature font weight <= 500 and guards hover by capability', () => {
     const weights = [...UI_PRIMITIVES_CSS.matchAll(/font-weight:\s*(\d+)/g)].map((match) => Number(match[1]));
     expect(weights.length).toBeGreaterThan(0);

@@ -11,7 +11,7 @@ dsh-invest 插件族共用的**高阶 UI 组件**。只放跨插件、标准化�
 | `DatePicker` | Ark UI DatePicker | 单日选择；日历弹层 portal 到 body |
 | `TimeField` | 原生 `<input type="time">` | 时刻输入；移动端直接给系统滚轮 |
 | `OrderBook` | 自研盘口阶梯 | 表头 + 档位 + 买一/卖一/价差 + 累计深度条；股票/加密由调用方给格式与列 |
-| `TradeTape` | 自研逐笔表 | 表头 + 最新在上的逐笔行；按笔入场动画，行复用 |
+| `TradeTape` | 自研逐笔表 | 表头 + 最新在上的逐笔行；行复用 |
 
 ## 为什么是 Ark UI
 
@@ -53,7 +53,7 @@ import { ensureUiPrimitivesStyles } from 'dsh-invest-ui-primitives';
 const dispose = ensureUiPrimitivesStyles();
 ```
 
-类名统一 `.dsh-invest-ui-*`；主题只读宿主令牌并带 fallback。`OrderBook`/`TradeTape` 的行以 `price`/成交 id 为 key：未变的行不重渲染，只有变化的行更新文本；数字不做闪烁，新行播一次入场动画、深度条做宽度过渡，`prefers-reduced-motion` 下全关。
+类名统一 `.dsh-invest-ui-*`；主题只读宿主令牌并带 fallback。`OrderBook` 的行以档位（卖1/买1…）为 key：价格变了也原地更新，不重建行、不做入场动画；未变的行不重渲染，数字不闪烁，深度条只做宽度过渡。`TradeTape` 的行以成交 id 复用。`prefers-reduced-motion` 下关掉宽度过渡。
 
 ## 验证
 

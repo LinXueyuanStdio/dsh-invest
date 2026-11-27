@@ -77,7 +77,7 @@ describe('OrderBook', () => {
     view.unmount();
   });
 
-  it('updates only the changed row and reuses the others', async () => {
+  it('updates the changed row in place (no remount) and reuses the others', async () => {
     const price = vi.fn(format.price);
     const ordered: OrderBookFormat = { ...format, price };
     const view = mount(
@@ -93,13 +93,16 @@ describe('OrderBook', () => {
       />,
     );
     await flush(() => {});
+    const first = view.query('[data-testid="bid-1"]');
+    const firstBar = first?.querySelector('.dsh-invest-ui-book-bar');
     const unchanged = view.query('[data-testid="bid-2"]');
     price.mockClear();
 
     view.rerender(
       <OrderBook
         asks={ASKS}
-        bids={[{ price: 9.99, size: 900 }, BIDS[1]!]}
+        // 同一档的价格与数量都变：行仍按「买1」复用，不重建。
+        bids={[{ price: 9.97, size: 900 }, BIDS[1]!]}
         rows={3}
         columns={COLUMNS}
         format={ordered}
@@ -112,7 +115,11 @@ describe('OrderBook', () => {
     // 只有变了的 bid-1 重渲染：它的三列各调一次格式化。
     expect(price.mock.calls.length).toBeLessThan(6);
     expect(view.query('[data-testid="bid-2"]')).toBe(unchanged);
+    expect(view.query('[data-testid="bid-1"]')).toBe(first);
+    // 深度条同一条 DOM：宽度变化交给 CSS transition，不靠重建元素。
+    expect(view.query('[data-testid="bid-1"]')?.querySelector('.dsh-invest-ui-book-bar')).toBe(firstBar);
     // 数字不闪：只更新文本，不加任何闪烁标记。
+    expect(view.query('[data-testid="bid-1"]')?.textContent).toContain('9.97');
     expect(view.query('[data-testid="bid-1"]')?.textContent).toContain('900');
     expect(view.query('[data-testid="bid-1"]')?.getAttribute('data-flash')).toBeNull();
     view.unmount();

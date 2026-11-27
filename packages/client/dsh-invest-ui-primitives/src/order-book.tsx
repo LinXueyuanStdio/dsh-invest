@@ -2,9 +2,9 @@
  * 盘口阶梯：表头、档位、买一/卖一/价差、累计深度条。
  *
  * 纯受控展示件：档位按「最优在前」传入，格式、单位、档位标签、买卖色都由调用方给。
- * 行以 `side:price` 为 key，价格没变的那一档复用同一个 DOM；数量变化只让那一行重渲染，
- * 数字本身不做闪烁，深度条只做宽度过渡。累计在组件内只算一次（按 `totalBasis`），
- * 不随父级的无关状态更新重算。
+ * 行以 `side:level` 为 key：价格变了也原地更新那一行，不重建、不做入场动画；数量变化只
+ * 让那一行重渲染，数字本身不做闪烁，深度条只做宽度过渡。累计在组件内只算一次
+ * （按 `totalBasis`），不随父级的无关状态更新重算。
  *
  * @module dsh-invest-ui-primitives/order-book
  */
@@ -110,17 +110,15 @@ const LevelRow = memo(function LevelRow(props: RowProps): ReactElement {
       <span className="dsh-invest-ui-book-total" role="cell">
         {total === undefined ? '—' : format.total(total)}
       </span>
-      {width === 0 ? null : (
-        <span
-          className="dsh-invest-ui-book-bar"
-          data-side={side}
-          aria-hidden="true"
-          style={{
-            width: `${width}%`,
-            ...(tone === undefined ? {} : { background: `color-mix(in srgb, ${tone} 14%, transparent)` }),
-          }}
-        />
-      )}
+      <span
+        className="dsh-invest-ui-book-bar"
+        data-side={side}
+        aria-hidden="true"
+        style={{
+          width: `${width}%`,
+          ...(tone === undefined ? {} : { background: `color-mix(in srgb, ${tone} 14%, transparent)` }),
+        }}
+      />
     </div>
   );
 });
@@ -177,7 +175,7 @@ export const OrderBook = memo(function OrderBook(props: OrderBookProps): ReactEl
     const levelText = levelLabel?.(side, level);
     return (
       <LevelRow
-        key={`${side}:${value === undefined ? `empty:${index}` : value.price}`}
+        key={`${side}:${level}`}
         side={side}
         level={level}
         {...(levelText === undefined ? {} : { levelText })}
