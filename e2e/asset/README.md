@@ -2,13 +2,17 @@
 
 | 故事 | 文件 | 回答什么 |
 |---|---|---|
-| US-1 | [`01-open-assets.spec.ts`](./01-open-assets.spec.ts) | 从交易页回到投资导航组，打开「资产」；账户空态、策略组合与空持仓都可读 |
+| US-1 | [`01-open-assets.spec.ts`](./01-open-assets.spec.ts) | 从交易页回到投资导航组，打开「资产」；默认落到有数据的策略切片、账户空态与「看策略」出口 |
+| US-2 | [`02-asset-layout.spec.ts`](./02-asset-layout.spec.ts) | 默认栏宽下的 hero/构成带/六格数字行/折叠账目/对账,以及 390 与深色下的可读性 |
 
 ## 前置数据
 
-故事自己用真实点击建一条 Strategy 与一条 paper Executor Session（**不启动**，所以不依赖公网行情）。
-paper 账户是 Executor Session 的内部账，不出现在账户切片里；资产页因此显示「账户空态 + 策略切片」。
+US-1 自己用真实点击建一条 Strategy 与一条 paper Executor Session（**不启动**，所以不依赖公网行情）。
+paper 账户是 Executor Session 的内部账，不出现在账户切片里；资产页因此落在策略切片。
 想看到真实持仓，需要在交易页启动 Executor Session 并下 paper 单。
+
+US-2 用 `page.route` 固定 `/dsh-invest/trading/portfolios` 的响应（多空持仓、两个账户、一条对账差额），
+判断的是版面而不是某一刻的真实权益；不依赖公网。
 
 ## 跑
 

@@ -49,7 +49,7 @@ describe('插值', () => {
 
   it('fallbackTranslate 走默认语言;未命中原样返回 key', () => {
     expect(fallbackTranslate('asset.refresh')).toBe(DICT_EN['asset.refresh']);
-    expect(fallbackTranslate('asset.kpi.sub.positions', { n: 3 })).toContain('3');
+    expect(fallbackTranslate('asset.hero.strategies', { n: 3 })).toContain('3');
     expect(fallbackTranslate('__missing__')).toBe('__missing__');
   });
 });

@@ -4,8 +4,12 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  compositionOf,
+  concentrationOf,
   positionRowsOf,
+  preferredSliceOf,
   reconciliationIssuesOf,
+  reconciliationRowsOf,
   sliceViews,
   totalsOf,
 } from '../../src/client/model.ts';
@@ -116,5 +120,45 @@ describe('reconciliationIssuesOf', () => {
   it('没有对账数据时给空数组', async () => {
     const view = (await parsed())[1]!;
     expect(reconciliationIssuesOf(view)).toEqual([]);
+  });
+});
+
+describe('compositionOf / concentrationOf', () => {
+  it('多空构成按毛敞口,空头取绝对值', async () => {
+    const views = await parsed();
+    const composition = compositionOf(sliceViews(views, 'account'));
+    expect(composition.gross).toBe(9_300);
+    expect(composition.longPct).toBeCloseTo(6_500 / 9_300, 6);
+    expect(composition.shortPct).toBeCloseTo(2_800 / 9_300, 6);
+  });
+
+  it('没有持仓时不编造比例', () => {
+    expect(compositionOf([])).toEqual({ gross: 0, longPct: 0, shortPct: 0 });
+  });
+
+  it('集中度按同一标的合并后取绝对值最大,分母由调用方给', async () => {
+    const views = await parsed();
+    const concentration = concentrationOf(sliceViews(views, 'account'), 10_500);
+    expect(concentration?.instrumentId).toBe('BTC/USDT');
+    expect(concentration?.share).toBeCloseTo(6_500 / 10_500, 6);
+    expect(concentrationOf(sliceViews(views, 'account'), undefined)).toBeUndefined();
+    expect(concentrationOf([], 10_500)).toBeUndefined();
+  });
+});
+
+describe('preferredSliceOf / reconciliationRowsOf', () => {
+  it('偏好那一侧没有组合时落到另一侧', async () => {
+    const views = await parsed();
+    expect(preferredSliceOf(views, 'account')).toBe('account');
+    expect(preferredSliceOf(views, 'strategy')).toBe('strategy');
+    expect(preferredSliceOf(sliceViews(views, 'strategy'), 'account')).toBe('strategy');
+    expect(preferredSliceOf([], 'account')).toBe('account');
+  });
+
+  it('页级对账行带上组合名,只收账户切片', async () => {
+    const views = await parsed();
+    const rows = reconciliationRowsOf(views);
+    expect(rows.map((row) => row.instrumentId)).toEqual(['ETH/USDT']);
+    expect(rows[0]?.portfolioLabel).toBe('Paper · Main');
   });
 });

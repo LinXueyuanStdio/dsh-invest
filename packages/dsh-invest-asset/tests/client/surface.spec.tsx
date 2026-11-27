@@ -1,5 +1,5 @@
 /**
- * 资产表面:加载态、汇总、账户/策略切换、持仓、对账与可重试失败。
+ * 资产表面:加载态、hero、构成带、账户/策略切换、组合账目、对账与可重试失败。
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -8,7 +8,7 @@ import { AssetSurface } from '../../src/client/components/asset-surface.tsx';
 import { createLocaleSource, DICT_EN } from '../../src/client/i18n.ts';
 import { createAssetSettings } from '../../src/client/settings.ts';
 import { DEFAULT_PREFS } from '../../src/shared/prefs.ts';
-import { BODY_WIRE } from './helpers/fixtures.ts';
+import { ACCOUNT_WIRE, BODY_WIRE, STRATEGY_WIRE } from './helpers/fixtures.ts';
 import { flush, mount, settle, type Mounted } from './helpers/kit.ts';
 
 let mounted: Mounted | undefined;
@@ -35,7 +35,10 @@ function okFetch(body: unknown = BODY_WIRE) {
 }
 
 /** 挂载资产表面。 */
-function render(fetcher: ReturnType<typeof okFetch> | ((input: string, init?: unknown) => Promise<unknown>), settings = readySettings()) {
+function render(
+  fetcher: ReturnType<typeof okFetch> | ((input: string, init?: unknown) => Promise<unknown>),
+  settings = readySettings(),
+) {
   mounted = mount(createElement(AssetSurface, {
     localeSource: createLocaleSource(),
     settings,
@@ -47,23 +50,30 @@ function render(fetcher: ReturnType<typeof okFetch> | ((input: string, init?: un
   return mounted;
 }
 
-describe('加载与汇总', () => {
+/** 按文案找页签。 */
+function tabOf(view: Mounted, label: string): HTMLElement {
+  const tab = view.queryAll('[role="tab"]').find((one) => one.textContent?.includes(label));
+  expect(tab).toBeDefined();
+  return tab as HTMLElement;
+}
+
+describe('加载与 hero', () => {
   it('先画加载态,不把空白或 0 当成默认值', () => {
     // 永不落定的请求:这个用例只关心「还没读到」这一帧。
     const fetcher = (() => new Promise(() => undefined)) as never;
     const view = render(fetcher);
     const text = view.text();
     expect(text).toContain(DICT_EN['asset.loading']);
-    // 还没读到数据时不能画「这个分类下还没有组合」,也不能把 0 画成当前值。
-    expect(text).not.toContain(DICT_EN['asset.emptySlice']);
+    // 还没读到数据时不能画空态,也不能把 0 画成当前值。
+    expect(text).not.toContain(DICT_EN['asset.empty.strategies.title']);
     expect(text).not.toContain('$0.00');
   });
 
-  it('读到数据后显示账户汇总与组合卡', async () => {
+  it('读到数据后显示权益 hero、现金副行与主标的', async () => {
     const view = render(okFetch());
     await settle();
     const text = view.text();
-    expect(text).toContain(DICT_EN['asset.kpi.equity']);
+    expect(text).toContain(DICT_EN['asset.hero.equity']);
     expect(text).toContain('$10,500.00');
     expect(text).toContain('$500.00');
     expect(text).toContain('+$700.00');
@@ -72,6 +82,37 @@ describe('加载与汇总', () => {
     expect(text).not.toContain(DICT_EN['asset.loading']);
   });
 
+  it('构成带按毛敞口算多空,并给出可读的 aria 文本', async () => {
+    const view = render(okFetch());
+    await settle();
+    const band = view.query('.dsh-invest-asset-band-track');
+    expect(band?.getAttribute('role')).toBe('img');
+    // 6500 多 / 2800 空 → 70% / 30%。
+    expect(band?.getAttribute('aria-label')).toBe('Long 70%, short 30%');
+    expect(view.text()).toContain('Long 70%');
+    expect(view.text()).toContain('Short 30%');
+  });
+
+  it('集中度与敞口/权益都是派生数,分母写在标签上', async () => {
+    const view = render(okFetch());
+    await settle();
+    const stat = (label: string): string => (view.queryAll('.dsh-invest-asset-stat')
+      .find((one) => one.textContent?.includes(label))?.textContent ?? '');
+    expect(stat(DICT_EN['asset.stat.leverage'])).toContain('0.89×');
+    const concentration = stat(DICT_EN['asset.stat.concentration']);
+    expect(concentration).toContain('62%');
+    expect(concentration).toContain('BTC/USDT');
+  });
+
+  it('只有一个组合时账目直接铺开,不出现要点的行', async () => {
+    const view = render(okFetch());
+    await settle();
+    expect(view.queryAll('.dsh-invest-asset-book-row')).toHaveLength(0);
+    expect(view.queryAll('.dsh-invest-asset-position')).toHaveLength(2);
+  });
+});
+
+describe('持仓账目', () => {
   it('点持仓标的把 instrumentId 交给核心详情入口', async () => {
     const onOpenInstrument = vi.fn();
     mounted = mount(createElement(AssetSurface, {
@@ -88,25 +129,29 @@ describe('加载与汇总', () => {
     expect(onOpenInstrument).toHaveBeenCalledWith(button?.textContent);
   });
 
-  it('账户卡片与持仓表都画出来', async () => {
+  it('四列 + 副行保住数量、均价与现价,权重带百分数与条', async () => {
     const view = render(okFetch());
     await settle();
-    expect(view.queryAll('.dsh-invest-asset-card')).toHaveLength(1);
-    expect(view.queryAll('.dsh-invest-asset-position')).toHaveLength(2);
-    expect(view.text()).toContain('ETH/USDT');
-    // 窄屏卡片模式用 data-label 显示字段名;桌面表格里它不显示。
     const first = view.query('.dsh-invest-asset-position');
-    expect(first?.querySelector('td[data-label="Qty"]')?.textContent).toContain('0.1');
-    expect(first?.querySelector('td[data-label="Unrealized"]')).not.toBeNull();
+    expect(first?.querySelector('td[data-label="Market value"]')?.textContent).toContain('$6,500.00');
+    expect(first?.querySelector('td[data-label="Weight"]')?.textContent).toContain('62%');
+    expect(first?.querySelector('.dsh-invest-asset-weight-fill')).not.toBeNull();
+    expect(first?.textContent).toContain('0.1 @ 60,000.00');
+    expect(first?.textContent).toContain('Mark 65,000.00');
+    expect(first?.querySelector('td[data-label="Unrealized"]')?.textContent).toContain('+$500.00');
   });
+});
 
-  it('对账差额只画有差额的行', async () => {
+describe('对账', () => {
+  it('只画有差额的行,并且升到页级', async () => {
     const view = render(okFetch());
     await settle();
     const recon = view.query('.dsh-invest-asset-recon');
     expect(recon).not.toBeNull();
     expect(recon?.textContent).toContain('ETH/USDT');
     expect(recon?.textContent).not.toContain('BTC/USDT');
+    // 只有一个账户时不必画账户列。
+    expect(recon?.querySelector('thead')?.textContent).not.toContain(DICT_EN['asset.recon.portfolio']);
   });
 
   it('设置关掉对账时整块不画', async () => {
@@ -117,25 +162,81 @@ describe('加载与汇总', () => {
 });
 
 describe('账户 / 策略切换', () => {
-  it('切到策略后汇总不再声称权益/现金,显示策略持仓', async () => {
+  it('切到策略后 hero 不再声称权益,显示策略持仓', async () => {
     const view = render(okFetch());
     await settle();
-    const strategyTab = view.queryAll('[role="tab"]').find((tab) => tab.textContent?.includes(DICT_EN['asset.slice.strategy']));
-    expect(strategyTab).toBeDefined();
-    await flush(() => { (strategyTab as HTMLElement).click(); });
+    await flush(() => { tabOf(view, DICT_EN['asset.slice.strategy']).click(); });
     const text = view.text();
     expect(text).toContain('BTC 动量');
     expect(text).toContain('SOL/USDT');
-    expect(text).toContain(DICT_EN['asset.kpi.gross']);
-    expect(text).not.toContain(DICT_EN['asset.kpi.equity']);
+    expect(text).toContain(DICT_EN['asset.hero.gross']);
+    expect(text).toContain(DICT_EN['asset.stat.unrealized']);
+    expect(text).not.toContain(DICT_EN['asset.hero.equity']);
   });
 
   it('空分类给可断言的空态,而不是一块空白', async () => {
-    const view = render(okFetch({ portfolios: [BODY_WIRE.portfolios[0]], failures: [] }));
+    const view = render(okFetch({ portfolios: [ACCOUNT_WIRE], failures: [] }));
     await settle();
-    const strategyTab = view.queryAll('[role="tab"]').find((tab) => tab.textContent?.includes(DICT_EN['asset.slice.strategy']));
-    await flush(() => { (strategyTab as HTMLElement).click(); });
-    expect(view.text()).toContain(DICT_EN['asset.emptySlice']);
+    await flush(() => { tabOf(view, DICT_EN['asset.slice.strategy']).click(); });
+    expect(view.text()).toContain(DICT_EN['asset.empty.strategies.title']);
+    expect(view.text()).toContain(DICT_EN['asset.empty.showAccounts']);
+  });
+
+  it('方向键可以在两个页签之间切换', async () => {
+    const view = render(okFetch());
+    await settle();
+    const first = view.queryAll('[role="tab"]')[0] as HTMLElement;
+    await flush(() => {
+      first.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    });
+    expect(view.text()).toContain('BTC 动量');
+  });
+});
+
+describe('默认切片', () => {
+  it('账户切片为空、策略有数据时落在策略并说明', async () => {
+    const view = render(okFetch({ portfolios: [STRATEGY_WIRE], failures: [] }));
+    await settle();
+    const text = view.text();
+    expect(text).toContain('BTC 动量');
+    expect(text).toContain(DICT_EN['asset.empty.switchedToStrategy']);
+    expect(view.queryAll('.dsh-invest-asset-position')).toHaveLength(1);
+  });
+
+  it('偏好策略时即使账户有数据也落在策略', async () => {
+    const view = render(okFetch(), readySettings({ defaultSlice: 'strategy' }));
+    await settle();
+    expect(view.text()).toContain('BTC 动量');
+    expect(view.text()).not.toContain(DICT_EN['asset.hero.equity']);
+  });
+});
+
+describe('多个组合', () => {
+  const second = {
+    ...ACCOUNT_WIRE,
+    id: 'acct:second',
+    label: 'Paper · Second',
+    scope: { kind: 'account', accountId: 'second' },
+  };
+
+  it('行头带关键数,一次只展开一个,aria 关系对得上', async () => {
+    const view = render(okFetch({ portfolios: [ACCOUNT_WIRE, second], failures: [] }));
+    await settle();
+    const rows = view.queryAll('.dsh-invest-asset-book-row');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.getAttribute('aria-expanded')).toBe('true');
+    expect(rows[1]?.getAttribute('aria-expanded')).toBe('false');
+    const bodyId = rows[1]?.getAttribute('aria-controls');
+    expect(bodyId).not.toBeNull();
+    await flush(() => { (rows[1] as HTMLElement).click(); });
+    const after = view.queryAll('.dsh-invest-asset-book-row');
+    expect(after[0]?.getAttribute('aria-expanded')).toBe('false');
+    expect(after[1]?.getAttribute('aria-expanded')).toBe('true');
+    expect(view.query(`#${bodyId}`)).not.toBeNull();
+    expect(view.queryAll('.dsh-invest-asset-position')).toHaveLength(2);
+    // 两个账户都有差额时,对账表才需要账户列。
+    expect(view.query('.dsh-invest-asset-recon thead')?.textContent)
+      .toContain(DICT_EN['asset.recon.portfolio']);
   });
 });
 
