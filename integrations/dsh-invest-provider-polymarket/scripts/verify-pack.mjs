@@ -48,7 +48,7 @@ try {
 }
 
 if (files !== null) {
-  for (const one of ['lib/index.js', 'cordis.patch.yml', 'package.json', 'locale/en.json', 'locale/zh.json', 'README.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md']) {
+  for (const one of ['lib/index.js', 'lib/client.js', 'cordis.patch.yml', 'package.json', 'locale/en.json', 'locale/zh.json', 'README.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md']) {
     check(files.includes(one), `包里含 ${one}`);
   }
   const leaked = files.filter(
