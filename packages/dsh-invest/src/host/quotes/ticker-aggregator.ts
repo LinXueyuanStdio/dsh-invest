@@ -57,20 +57,46 @@ export function targetOf(id: string): TickerTarget | undefined {
   return { instrumentId: id, venue: id.slice(0, at), ticker: id.slice(at + 1) };
 }
 
-function rowOf(id: string, ticker: StreamTicker, now: number): QuoteRow {
+/** ticker 帧能落成的字段；只映射帧里出现过的。 */
+export type TickerField = 'price' | 'prevClose' | 'pct' | 'chg' | 'open' | 'high' | 'low' | 'volume' | 'amount';
+
+/**
+ * 一帧 ticker → 稀疏字段。
+ * @param ticker - 上游帧。
+ * @returns 只含出现过的字段；`chg` 需要 price 与 prevClose 同时存在。
+ */
+export function tickerCellsOf(ticker: StreamTicker): Partial<Record<TickerField, number>> {
   const price = ticker.last ?? ticker.bid ?? ticker.ask;
+  const cells: Partial<Record<TickerField, number>> = {
+    ...(price === undefined ? {} : { price }),
+    ...(ticker.prevClose === undefined ? {} : { prevClose: ticker.prevClose }),
+    ...(ticker.changePct === undefined ? {} : { pct: ticker.changePct }),
+    ...(ticker.open === undefined ? {} : { open: ticker.open }),
+    ...(ticker.high === undefined ? {} : { high: ticker.high }),
+    ...(ticker.low === undefined ? {} : { low: ticker.low }),
+    ...(ticker.baseVolume === undefined ? {} : { volume: ticker.baseVolume }),
+    ...(ticker.quoteVolume === undefined ? {} : { amount: ticker.quoteVolume }),
+  };
+  if (price !== undefined && ticker.prevClose !== undefined) cells.chg = price - ticker.prevClose;
+  return cells;
+}
+
+function rowOf(id: string, ticker: StreamTicker, _now: number): QuoteRow {
+  const cells = tickerCellsOf(ticker);
+  const price = cells.price;
   if (price === undefined) throw new Error(`ticker ${id} 没有价格`);
-  const pct = ticker.changePct;
-  const prevClose = pct !== undefined && pct !== -100 ? price / (1 + pct / 100) : undefined;
-  const chg = prevClose === undefined ? undefined : price - prevClose;
+  const pct = cells.pct;
+  const prevClose = cells.prevClose
+    ?? (pct !== undefined && pct !== -100 ? price / (1 + pct / 100) : undefined);
+  const chg = cells.chg ?? (prevClose === undefined ? undefined : price - prevClose);
   return {
     instrumentId: id,
     price,
     ...(prevClose === undefined ? {} : { prevClose }),
     ...(pct === undefined ? {} : { pct }),
     ...(chg === undefined ? {} : { chg }),
-    ...(ticker.quoteVolume === undefined ? {} : { amount: ticker.quoteVolume }),
-    ...(ticker.baseVolume === undefined ? {} : { volume: ticker.baseVolume }),
+    ...(cells.amount === undefined ? {} : { amount: cells.amount }),
+    ...(cells.volume === undefined ? {} : { volume: cells.volume }),
     timestamp: ticker.timestamp,
   };
 }
