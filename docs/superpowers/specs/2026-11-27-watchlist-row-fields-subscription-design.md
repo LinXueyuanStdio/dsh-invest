@@ -622,7 +622,7 @@ S1 单独就能解决「自定义列拿不到数」；S2 才解决「宿主每 5
 | `spark` 进 `cells`？ | 不进。序列另有体积与节流语义，v1 保持现状。 |
 | `turnover/vr/funding` 放 `cells` 还是具名槽？ | 两者都有：`cells` 是 wire 真源，三个具名槽由它派生，旧列零改动。 |
 | provider 列默认显隐？ | 默认隐藏（§8.4）。 |
-| 字段目录 UI？ | 不做。列由 provider 自己注册；用户只做显隐/排序。 |
+| 字段目录 UI？ | v1 不做；2026-11-28 已加 `/watchlist/fields` + 通用列（见 §18）。 |
 | 要不要把 `quotes` 改名？ | 不改。语义扩了，但身份、端口、兜底都是同一条。 |
 | 字段级时间戳？ | v1 不做；行级 `asOf`/`stale` 先如实。 |
 
@@ -673,5 +673,19 @@ S1（契约 + 轮询）与 S2（ticker 持订阅 + 节流快照）已落地：
 首帧（`TickerAggregator.rowOf`）也把 `open/high/low` 放进 `cells`，所以开盘价列
 不用等第一帧 ticker。surface 增加了一条 `subscribeRows` 窗口接线测试。
 
-**仍未做**：新浪的客户端列（包内没有浏览器半）、Polymarket 的列、字段目录 UI、
-`needs.ts` 的附加字段、字段级时间戳、`quoteOfTicker` 的 prevClose/pct 伪造。
+**仍未做**：`quoteOfTicker` 的 prevClose/pct 伪造、字段级独立轮询节奏、
+FMP/Lixinger 的基本面字段 facet。
+
+## 18 字段目录、字段级时间戳与 provider 客户端半（2026-11-28）
+
+- 宿主 `GET /watchlist/fields`：从已注册 venue 的 `QuoteFacet.caps.fields` 聚合语义字段，
+  返回 `{ id, kind, precision }`；核心目录 `WATCHLIST_FIELD_CATALOG` 只列已知语义字段。
+- 客户端按目录补通用列（`dsh-invest-watchlist:field.<id>`），默认隐藏；单字段列按 id
+  后缀去重（`tencent:open`、`eastmoney:pe` 抑制同名目录列），组合列
+  （`sina:range`、`polymarket:notional`）不抑制。
+- `needs.ts` 的 `price` / `quote-batch` 支持 `fields`，同组取并集。
+- `WatchlistQuote.fieldAsOf`：字段级时间戳（wire field id → epoch ms），服务与订阅按
+  row/frame 时间写入；目录列的 cell 用 `title` 显示该字段时间。
+- 新浪补浏览器半：`sina:range`（开/高/低组合）；Polymarket 补浏览器半：
+  `polymarket:notional`（24h 成交额，美元缩写）。
+- 不做：字段级独立轮询节奏（仍按行 `refreshSec`）。
