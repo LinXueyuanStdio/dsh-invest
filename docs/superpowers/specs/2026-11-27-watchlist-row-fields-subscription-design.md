@@ -664,5 +664,10 @@ S1（契约 + 轮询）与 S2（ticker 持订阅 + 节流快照）已落地：
   轮询（M2–M5）。
 - 行契约四字段由**宿主**并进 `fields`，客户端只交可见列字段。
 
-**未做（S3）**：东财/新浪/Binance/CCXT/Longbridge 的字段与列铺开、字段目录 UI、
+**S3（部分，2026-11-27）**：东财 QuoteFacet 提供
+`open/high/low/turnover/vr/pe/pb/market-cap/volume`，并注册 `eastmoney:turnover` /
+`eastmoney:pe` 两列；新浪提供 `open/high/low`。Binance / CCXT / Longbridge 的 ticker
+驱动本来就带 `open/high/low/volume`，S2 的推送路径已覆盖，不需要改 provider。
+
+**仍未做**：新浪的客户端列（包内没有浏览器半）、Polymarket 的列、字段目录 UI、
 `needs.ts` 的附加字段、字段级时间戳。它们不影响本接口的契约。
