@@ -153,6 +153,13 @@ export interface TencentHistoryOptions {
   readonly minute?: boolean;
   /** 错误文案里的品种名。 */
   readonly label?: string;
+  /**
+   * 只声明 `none` 并走不复权端点。
+   *
+   * 指数没有除权；腾讯的 `fqkline/get` 又会整条被 WAF 挡成 501（2026-11-27 三台
+   * 主机同挡），而同标的的 `kline/kline` 同期 200。
+   */
+  readonly unadjusted?: boolean;
 }
 
 /**
@@ -181,7 +188,7 @@ export function tencentHistoryFacet(
     pageSize: MAX_LIMIT,
     // `qfq` 放第一：核心按「有 none 就先取 none，否则取第 0 个」挑默认值
     // （`host/invest/project.ts`），所以顺序决定图表默认画哪种价。
-    adjust: ['qfq', 'hfq'],
+    adjust: options.unadjusted === true ? ['none'] : ['qfq', 'hfq'],
     notCoveredStatus: [],
   };
   return {
@@ -213,16 +220,24 @@ export function tencentHistoryFacet(
       } else {
         const period = DAILY_PERIODS[timeframe];
         if (period === undefined) throw new Error(`tencent 不支持周期 ${timeframe}。`);
-        // 复权方式由查询决定，缺省前复权（caps 的第 0 项）。
-        const asked = q.series.adjust ?? 'qfq';
+        // 复权方式由查询决定。Router 的 bars 请求不带 adjust，缺省值必须与 caps 同一
+        // 条规则（有 none 就 none，否则第 0 项），否则只声明 none 的指数会被判成
+        // 「不支持复权方式」。
+        const asked = q.series.adjust
+          ?? (caps.adjust.includes('none') ? 'none' : (caps.adjust[0] ?? 'qfq'));
         if (!caps.adjust.includes(asked)) {
           throw new Error(`tencent 不支持复权方式 ${asked}。`);
         }
         const adjust: TencentAdjust = asked;
-        // `none` 在腾讯 URL 里是**空串**，不是字符串 'none'。
+        const fromDate = utcDateOfTime(from);
+        const toDate = utcDateOfTime(to);
+        // `none` 走另一条端点：`fqkline/get` 被 WAF 挡成 501 时 `kline/kline` 仍可用。
+        // `qfq` / `hfq` 原样进 URL；`none` 的复权段是空串。
         const upstream = adjust === 'none' ? '' : adjust;
         response = await fetchWithHostFallback(port.fetchJson, dailyBaseUrl, 'daily',
-          (host) => `${host}/appstock/app/fqkline/get?param=${symbol},${period},${utcDateOfTime(from)},${utcDateOfTime(to)},${limit},${upstream}`);
+          (host) => (adjust === 'none'
+            ? `${host}/appstock/app/kline/kline?param=${symbol},${period},${fromDate},${toDate},${limit}`
+            : `${host}/appstock/app/fqkline/get?param=${symbol},${period},${fromDate},${toDate},${limit},${upstream}`));
         if (response.status < 200 || response.status >= 300) {
           throw httpStatusError(response.status, '腾讯 K 线');
         }

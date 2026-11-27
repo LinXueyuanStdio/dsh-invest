@@ -269,8 +269,8 @@ function indexVenue(): VenueManifest {
     id: 'tencent.index',
     display: { zh: '腾讯指数', en: 'Tencent index' },
     description: {
-      zh: 'A 股指数 K 线（腾讯 fqkline）',
-      en: 'CN index candles (Tencent fqkline)',
+      zh: 'A 股指数 K 线（腾讯 kline，仅不复权）',
+      en: 'CN index candles (Tencent kline, unadjusted only)',
     },
     assetClass: 'index',
     marketType: 'stock',
@@ -280,7 +280,7 @@ function indexVenue(): VenueManifest {
       display: { zh: '指数', en: 'Indices' },
       symbols: { matches: tencentCnIndexAccepts },
     }],
-    facets: { history: tencentHistoryFacet(undefined, undefined, tencentCnIndexSymbolOf, { label: '指数' }) },
+    facets: { history: tencentHistoryFacet(undefined, undefined, tencentCnIndexSymbolOf, { label: '指数', unadjusted: true }) },
   };
 }
 
@@ -296,8 +296,8 @@ function worldIndexVenue(): VenueManifest {
     id: 'tencent.index.world',
     display: { zh: '腾讯全球指数', en: 'Tencent global indices' },
     description: {
-      zh: '港股 / 美股指数 K 线（腾讯 fqkline，仅日 / 周 / 月）',
-      en: 'HK / US index candles (Tencent fqkline, daily / weekly / monthly)',
+      zh: '港股 / 美股指数 K 线（腾讯 kline，仅日 / 周 / 月、不复权）',
+      en: 'HK / US index candles (Tencent kline, daily / weekly / monthly, unadjusted)',
     },
     assetClass: 'index',
     marketType: 'stock',
@@ -309,7 +309,7 @@ function worldIndexVenue(): VenueManifest {
       symbols: { matches: tencentWorldIndexAccepts },
     }],
     facets: {
-      history: tencentHistoryFacet(undefined, undefined, tencentWorldIndexSymbolOf, { minute: false, label: '全球指数' }),
+      history: tencentHistoryFacet(undefined, undefined, tencentWorldIndexSymbolOf, { minute: false, label: '全球指数', unadjusted: true }),
     },
   };
 }

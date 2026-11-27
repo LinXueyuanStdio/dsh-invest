@@ -372,16 +372,31 @@ describe('tencent 指数 K 线', () => {
     expect(calls[0]).toContain('mkline?param=sh000001,m5');
   });
 
-  it('港美指数保留大小写：hkHSI 走 fqkline，返回 bars', async () => {
+  it('港美指数走不复权端点，大小写原样保留', async () => {
     const { fetchJson, calls } = stub({ code: 0, data: { hkHSI: { day: [['2026-10-20', '1', '1', '1', '1', '100']] } } });
-    const page = await tencentHistoryFacet(undefined, undefined, tencentWorldIndexSymbolOf, { minute: false, label: '全球指数' }).fetch({
-      series: { venue: 'tencent.index.world', family: 'stock', symbol: 'hkHSI', timeframe: '1d', adjust: 'qfq' },
+    const page = await tencentHistoryFacet(undefined, undefined, tencentWorldIndexSymbolOf, { minute: false, label: '全球指数', unadjusted: true }).fetch({
+      series: { venue: 'tencent.index.world', family: 'stock', symbol: 'hkHSI', timeframe: '1d', adjust: 'none' },
       from: WINDOW.from,
       to: WINDOW.to,
       limit: 1,
     }, { fetchJson });
     expect(page.bars).toHaveLength(1);
-    expect(calls[0]).toContain('param=hkHSI,day,');
+    expect(calls[0]).toContain('/appstock/app/kline/kline?param=hkHSI,day,');
+    expect(calls[0]).not.toContain('fqkline');
+  });
+
+  it('指数只声明 none：Router 不带 adjust 时走 kline/kline，而不是撞上 qfq 校验', async () => {
+    const facet = tencentHistoryFacet(undefined, undefined, tencentWorldIndexSymbolOf, { minute: false, unadjusted: true });
+    expect(facet.caps.adjust).toEqual(['none']);
+    const { fetchJson, calls } = stub({ code: 0, data: { hkHSI: { day: [['2026-10-20', '1', '1', '1', '1', '100']] } } });
+    // Router 的 bars 请求不带 adjust。
+    await facet.fetch({
+      series: { venue: 'tencent.index.world', family: 'stock', symbol: 'hkHSI', timeframe: '1d' },
+      from: WINDOW.from,
+      to: WINDOW.to,
+      limit: 1,
+    }, { fetchJson });
+    expect(calls[0]).toContain('kline/kline');
   });
 
   it('指数代码按市场分开：A 股 / 港美 / 合并写法', () => {

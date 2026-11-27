@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **指数 K 线改走不复权端点**：`fqkline/get` 被腾讯 WAF 整条挡成 501（2026-11-27
+  三台主机同挡），`kline/kline` 同期 200。`tencent.index` / `tencent.index.world`
+  只声明 `adjust: ['none']` 并改读 `kline/kline`（指数本来就没有复权价）；
+  个股的 qfq 仍走 `fqkline`，被挡时如实报错，不拿不复权价冒充。
+
 - **补 `ticker` 通道**：与 `orderbook` 分成两条独立连接（`tencent#ticker#<symbol>` /
   `tencent#orderbook#<symbol>`），ticker 只读 `qt.gtimg.cn` 的报价字段、5s 一枪；
   盘口 3s。行情时间不再前进时降到 60s。覆盖 0/3/6 开头的 A 股；场内基金（5/1 开头）

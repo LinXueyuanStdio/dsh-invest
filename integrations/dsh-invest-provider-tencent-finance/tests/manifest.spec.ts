@@ -63,5 +63,8 @@ describe('分钟周期按市场声明', () => {
     expect(cnMatches('hkHSI')).toBe(false);
     expect(worldMatches('hkHSI')).toBe(true);
     expect(worldMatches('sh000001')).toBe(false);
+    // 指数没有除权，只声明 none（也决定走不复权端点）。
+    expect(cn.facets.history?.caps.adjust).toEqual(['none']);
+    expect(world.facets.history?.caps.adjust).toEqual(['none']);
   });
 });
