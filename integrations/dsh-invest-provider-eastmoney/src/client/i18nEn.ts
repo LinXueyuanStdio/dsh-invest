@@ -105,4 +105,6 @@ export const DICT_EN = {
   'intraday.unavailable': 'Intraday unavailable',
   'intraday.timeout': 'Timed out waiting for the first intraday frame ({seconds}s).',
   'intraday.loading': 'Loading intraday…',
+  'column.turnover': 'Turnover',
+  'column.pe': 'PE',
 } satisfies Record<DictKey, string>;

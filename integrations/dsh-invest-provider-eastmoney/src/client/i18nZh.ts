@@ -104,6 +104,8 @@ export const DICT_ZH = {
   'intraday.unavailable': '分时不可用',
   'intraday.timeout': '分时第一帧等待超时（{seconds}s）。',
   'intraday.loading': '分时加载中…',
+  'column.turnover': '换手率',
+  'column.pe': '市盈率',
 } as const;
 
 /** 一份字典必须覆盖的 key。 */
