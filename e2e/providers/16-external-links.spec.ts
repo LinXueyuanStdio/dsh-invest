@@ -95,7 +95,19 @@ test('外部链接开关写进宿主偏好，左栏全局面板里点链接压�
   await dialog.getByRole('tab', { name: /^(About|关于)$/ }).click({ timeout: 10_000 });
   const github = dialog.locator('.dsh-invest-dialog-link', { hasText: 'GitHub' }).first();
   await expect(github).toBeVisible({ timeout: 10_000 });
-  await github.click({ timeout: 10_000 });
+
+  /*
+   * 右键：宿主的链接菜单（我们注册的 `dsh-invest.link` 目标族）给出三个动作。
+   * 「在应用内打开」此刻可用（左侧栏全局面板就是 main 席位），点它 —— 与左键按偏好
+   * 打开是同一条落点，但这次是用户的显式选择。
+   */
+  await github.click({ button: 'right', timeout: 10_000 });
+  await expect(page.getByRole('menu')).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole('menuitem', { name: /^(Open in app|在应用内打开)$/ })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /^(Open in browser|在浏览器打开)$/ })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /^(Copy link|复制链接)$/ })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('external-links-menu.png') });
+  await page.getByRole('menuitem', { name: /^(Open in app|在应用内打开)$/ }).click({ timeout: 8_000 });
 
   // 应用内打开：没有弹出新页面，弹窗还在（我们只是往页面栈里压了一页）。
   await page.waitForTimeout(400);

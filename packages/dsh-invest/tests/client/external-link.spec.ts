@@ -10,6 +10,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   applyExternalLinkOpening,
+  canOpenInApp,
   currentExternalLinkOpening,
   httpUrlOf,
   installExternalLinkClicks,
@@ -18,6 +19,7 @@ import {
   isWorkbenchLink,
   openExternalLink,
   openInSystemBrowser,
+  openLinkInApp,
 } from '../../src/client/external-link.ts';
 
 let restore: (() => void) | undefined;
@@ -252,5 +254,98 @@ describe('点击拦截', () => {
     const event = click(link);
     expect(event.defaultPrevented).toBe(false);
     expect(inApp).not.toHaveBeenCalled();
+  });
+});
+
+describe('显式应用内打开', () => {
+  it('openLinkInApp 不看偏好、不退回浏览器；canOpenInApp 读目标的可用性', () => {
+    const inApp = vi.fn(() => true);
+    installExternalLinkTargets({ inApp, available: () => true });
+    applyExternalLinkOpening('browser');
+    expect(canOpenInApp()).toBe(true);
+    expect(openLinkInApp('https://example.com/a', '标题')).toBe(true);
+    expect(inApp).toHaveBeenCalledWith('https://example.com/a', '标题');
+
+    installExternalLinkTargets({ inApp: () => false, available: () => false });
+    expect(canOpenInApp()).toBe(false);
+    expect(openLinkInApp('https://example.com/a')).toBe(false);
+    // 非 http(s) 一律不碰。
+    expect(openLinkInApp('mailto:a@example.com')).toBe(false);
+    installExternalLinkTargets(undefined);
+    expect(canOpenInApp()).toBe(false);
+  });
+});
+
+describe('链接右键菜单', () => {
+  /** 右键一次。 */
+  function rightClick(link: Element, init: MouseEventInit = {}): MouseEvent {
+    const event = new MouseEvent('contextmenu', {
+      bubbles: true, cancelable: true, button: 2, clientX: 12, clientY: 34, ...init,
+    });
+    link.dispatchEvent(event);
+    return event;
+  }
+
+  it('右键本工作台的链接：把地址、标题与坐标交给菜单，并吃掉原生菜单', () => {
+    const openMenu = vi.fn(() => true);
+    const off = installExternalLinkClicks({ openMenu });
+    try {
+      const link = anchor('https://example.com/news', '要闻');
+      const event = rightClick(link);
+      expect(openMenu).toHaveBeenCalledWith({
+        url: 'https://example.com/news',
+        title: '要闻',
+        point: { x: 12, y: 34 },
+      });
+      expect(event.defaultPrevented).toBe(true);
+    } finally {
+      off();
+    }
+  });
+
+  it('菜单没弹出来（老宿主）就保留浏览器原生菜单', () => {
+    const openMenu = vi.fn(() => false);
+    const off = installExternalLinkClicks({ openMenu });
+    try {
+      const event = rightClick(anchor('https://example.com/a'));
+      expect(openMenu).toHaveBeenCalledTimes(1);
+      expect(event.defaultPrevented).toBe(false);
+    } finally {
+      off();
+    }
+  });
+
+  it('宿主自己的链接、同源链接、非 http(s) 都不弹我们的菜单', () => {
+    const openMenu = vi.fn(() => true);
+    const off = installExternalLinkClicks({ openMenu, selfOrigin: 'http://127.0.0.1:54847' });
+    try {
+      rightClick(anchor('https://example.com/a', '宿主', false));
+      rightClick(anchor('http://127.0.0.1:54847/settings'));
+      rightClick(anchor('mailto:a@example.com'));
+      expect(openMenu).not.toHaveBeenCalled();
+    } finally {
+      off();
+    }
+  });
+
+  it('键盘 ContextMenu / Shift+F10 也能弹（锚点底边作为坐标）', () => {
+    const openMenu = vi.fn(() => true);
+    const off = installExternalLinkClicks({ openMenu });
+    try {
+      const link = anchor('https://example.com/a');
+      for (const init of [{ key: 'ContextMenu' }, { key: 'F10', shiftKey: true }]) {
+        const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+        link.dispatchEvent(event);
+        expect(event.defaultPrevented, JSON.stringify(init)).toBe(true);
+      }
+      expect(openMenu).toHaveBeenCalledTimes(2);
+      expect(openMenu).toHaveBeenLastCalledWith(expect.objectContaining({ url: 'https://example.com/a' }));
+      // 其他键不弹。
+      const other = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'F10' });
+      link.dispatchEvent(other);
+      expect(openMenu).toHaveBeenCalledTimes(2);
+    } finally {
+      off();
+    }
   });
 });

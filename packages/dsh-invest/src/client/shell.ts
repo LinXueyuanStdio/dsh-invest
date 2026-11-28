@@ -293,6 +293,13 @@ export interface Shell {
    */
   openBrowserTab(url: string): boolean;
   /**
+   * 此刻能不能用宿主浏览器 tab 打开一个地址（类型在册 **且** 右侧栏服务已到）。
+   *
+   * 右键菜单用它决定「在应用内打开」是否禁用：只是类型在册、服务没到时点下去也开不了。
+   * @returns 能就 true。
+   */
+  canOpenBrowserTab(): boolean;
+  /**
    * 把窗口切到某个会话,并等它真的翻过去。
    *
    * 批准框与 `ui.ensure` 共用这一条:能力缺席、或翻不过去,一律返回 `false` ——
@@ -1315,6 +1322,10 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
     openBrowserTab(url) {
       if (!browserTabAvailable() || sidebarFace === undefined) return false;
       return openTabNow(sidebarFace, 'browser', { params: { url } }) === undefined;
+    },
+
+    canOpenBrowserTab() {
+      return browserTabAvailable() && sidebarFace !== undefined;
     },
 
     switchOnScreen,

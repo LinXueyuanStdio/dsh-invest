@@ -64,6 +64,7 @@ import {
   installExternalLinkTargets,
   applyExternalLinkOpening,
 } from './external-link.ts';
+import { installLinkContextMenu, openLinkMenu } from './link-menu.ts';
 import { useDataJournal, useDataNeed, usePrice, useQuoteBatch } from './use-data-need.ts';
 import { createInstrumentPage } from './pages/instrument-page.tsx';
 import { EXECUTOR_SESSION_PAGE, ExecutorSessionPageView, executorSessionPageTitle } from './pages/executor-session-page.tsx';
@@ -200,7 +201,10 @@ export function apply(ctx: ClientCtx): void {
    * 外部链接的点击拦截装在最前面:它不依赖 slots/locale/壳,任何一条早退都不该
    * 让「点链接」这件事失去偏好(插件详情页也在这条路里)。
    */
-  ctx.effect(() => installExternalLinkClicks(), 'dsh-invest: external links');
+  ctx.effect(
+    () => installExternalLinkClicks({ openMenu: (request) => openLinkMenu(request) }),
+    'dsh-invest: external links',
+  );
   // 只给发往 /dsh-invest* 的请求带 traceparent;宿主自己的请求不碰。
   ctx.effect(() => installTracePropagation(), 'dsh-invest: trace propagation');
   // 前端产物同样会陈旧:刷新页面会重新拉 lib/client.js,但**不会**重新拉 host 半。
@@ -448,6 +452,11 @@ export function apply(ctx: ClientCtx): void {
    * 席位)里压一页应用内浏览器。两者都做不到时 `inApp` 返回 false,调用方退回
    * 系统浏览器。
    */
+  /** 此刻能不能应用内打开：页面栈挂在 main 席位，或宿主有浏览器 tab。 */
+  const canOpenInAppNow = (): boolean => {
+    if (pages.seat() === 'main' && pages.hasSeat('main')) return true;
+    return getShell()?.canOpenBrowserTab() === true;
+  };
   ctx.effect(() => installExternalLinkTargets({
     inApp: (url, title) => {
       if (pages.seat() === 'main' && pages.hasSeat('main')) {
@@ -465,7 +474,16 @@ export function apply(ctx: ClientCtx): void {
       }
       return getShell()?.openBrowserTab(url) === true;
     },
+    available: canOpenInAppNow,
   }), 'dsh-invest: external link targets');
+  /*
+   * 链接右键菜单：应用内 / 在浏览器打开 / 复制链接。注册的是我们自己的目标族
+   * (`dsh-invest.link`)，不污染宿主那个通用的 `url` 菜单。
+   */
+  installLinkContextMenu(ctx, {
+    t: (key) => translateWith(localeSource, NAMESPACE, key),
+    warn: (message) => { log.warn(message); },
+  });
   const invest = createInvestWorkbenchService({
     warn: (message) => { log.warn(`${message}`); },
     instrumentDetail,

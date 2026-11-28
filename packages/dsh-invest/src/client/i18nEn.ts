@@ -69,6 +69,12 @@ export const DICT_EN = {
   'browserPage.embedBlocked': '{host} does not allow embedding',
   'browserPage.unavailable': 'This address cannot open in the app',
 
+  'linkMenu.inApp': 'Open in app',
+  'linkMenu.browser': 'Open in browser',
+  'linkMenu.copy': 'Copy link',
+  'linkMenu.copied': 'Link copied',
+  'linkMenu.copyFailed': 'Could not copy',
+
   'settings.title': 'Invest workbench',
   'approval.title': 'A background session wants the invest panel',
   'approval.body': 'Session {caller} asked for the panel in the background, while this window is showing {onScreen}. Approving moves the window to {caller}.',

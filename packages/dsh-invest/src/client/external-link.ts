@@ -36,6 +36,11 @@ export interface ExternalLinkTargets {
    * 测试注入它,就不必去替身 `window.open`。
    */
   external?(url: string): void;
+  /**
+   * 这个部署此刻能不能应用内打开(页面栈挂在 main 席位,或宿主有浏览器 tab)。
+   * 右键菜单用它把「在应用内打开」画成不可用,而不是按下去又退回系统浏览器。
+   */
+  available?(): boolean;
 }
 
 /** 识别链接文字时的上限:页面标题会省略号截断,这里只防止一整段正文进 header。 */
@@ -109,6 +114,33 @@ export function openInSystemBrowser(url: string): void {
 }
 
 /**
+ * **显式**在应用内打开(右键菜单的「在应用内打开」)。
+ *
+ * 与 {@link openExternalLink} 的区别:它不看偏好、也不在失败时退回系统浏览器 ——
+ * 菜单项是用户的一次明确选择,做不到就该是禁用的,而不是偷偷换个去处。
+ * @param url - 绝对 http(s) 地址。
+ * @param title - 链接文字(浏览器页拿它当标题)。
+ * @returns 是否真的放下了。
+ */
+export function openLinkInApp(url: string, title?: string): boolean {
+  const href = httpUrlOf(url);
+  if (href === undefined) return false;
+  return targets.inApp(href, title) === true;
+}
+
+/**
+ * 这个部署此刻能不能应用内打开(右键菜单据此禁用那一项)。
+ * @returns 能就 true。
+ */
+export function canOpenInApp(): boolean {
+  try {
+    return targets.available?.() === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * 按当前偏好打开一个外部链接。
  *
  * 应用内打开失败(右栏没有浏览器 tab 类型、没有在屏会话、页面栈没挂)时**退回**
@@ -131,6 +163,21 @@ export interface ExternalLinkClickOptions {
   readonly owns?: (anchor: Element) => boolean;
   /** 本应用的 origin;同源链接原样放行(界面内部导航)。缺省 `window.location.origin`。 */
   readonly selfOrigin?: string;
+  /**
+   * 右键(或 ContextMenu 键)落在我们的链接上时弹菜单。
+   * @returns 是否真的弹出了;`false` 时保留浏览器原生菜单。
+   */
+  readonly openMenu?: (request: ExternalLinkMenuRequest) => boolean;
+}
+
+/** 一次右键菜单请求。 */
+export interface ExternalLinkMenuRequest {
+  /** 绝对 http(s) 地址。 */
+  readonly url: string;
+  /** 链接文字(菜单动作复制/标题用)。 */
+  readonly title: string | undefined;
+  /** 视口坐标(CSS 像素)。 */
+  readonly point: { readonly x: number; readonly y: number };
 }
 
 /** `href` 解析成绝对地址;相对地址按文档 base 解析。 */
@@ -201,21 +248,61 @@ export function installExternalLinkClicks(options: ExternalLinkClickOptions = {}
     ?? (typeof window === 'undefined' ? undefined : window.location.origin);
   // 替身文档（verify/单测）可能没有 baseURI：没有就按原样比，不猜。
   const base = typeof doc.baseURI === 'string' ? doc.baseURI : undefined;
+  /** 一次手势落到的、**归本工作台管**的外部链接;否则 undefined。 */
+  const linkOf = (event: Event): { anchor: Element; url: string } | undefined => {
+    const target = event.target;
+    if (typeof (target as Element | null)?.closest !== 'function') return undefined;
+    const anchor = (target as Element).closest('a[href]');
+    if (anchor === null || !owns(anchor)) return undefined;
+    const url = httpUrlOf(absoluteHrefOf(anchor, base));
+    if (url === undefined) return undefined;
+    // 同源 = 界面内部导航:既不是「外部链接」,也不该被这条偏好改道。
+    if (isSameOriginUrl(url, selfOrigin)) return undefined;
+    return { anchor, url };
+  };
   const onClick = (event: MouseEvent): void => {
     // 修饰键/中键是用户明确要求「系统浏览器」的手势,不抢。
     if (event.defaultPrevented || event.button !== 0) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    const target = event.target;
-    if (typeof (target as Element | null)?.closest !== 'function') return;
-    const anchor = (target as Element).closest('a[href]');
-    if (anchor === null || !owns(anchor)) return;
-    const url = httpUrlOf(absoluteHrefOf(anchor, base));
-    if (url === undefined) return;
-    // 同源 = 界面内部导航:既不是「外部链接」,也不该被这条偏好改道。
-    if (isSameOriginUrl(url, selfOrigin)) return;
+    const link = linkOf(event);
+    if (link === undefined) return;
     event.preventDefault();
-    openExternalLink(url, titleOf(anchor));
+    openExternalLink(link.url, titleOf(link.anchor));
+  };
+  /*
+   * 右键 / 键盘菜单键:把「去哪开」摊开成一次明确选择(应用内 / 浏览器 / 复制)。
+   * 只有在真的弹出了菜单时才 preventDefault —— 没有 contextMenus 服务的部署
+   * (旧宿主)保留浏览器原生菜单。
+   */
+  const openMenuAt = (event: Event, point: { x: number; y: number }): void => {
+    if (options.openMenu === undefined || event.defaultPrevented) return;
+    const link = linkOf(event);
+    if (link === undefined) return;
+    const opened = options.openMenu({
+      url: link.url,
+      title: titleOf(link.anchor),
+      point,
+    });
+    if (opened) event.preventDefault();
+  };
+  const onContextMenu = (event: MouseEvent): void => {
+    openMenuAt(event, { x: event.clientX, y: event.clientY });
+  };
+  const onKeyDown = (event: KeyboardEvent): void => {
+    // 与宿主右键触发器同一组键:ContextMenu 键,或 Shift+F10。
+    if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
+    if (event.key !== 'ContextMenu' && !(event.key === 'F10' && event.shiftKey)) return;
+    const link = linkOf(event);
+    if (link === undefined) return;
+    const rect = link.anchor.getBoundingClientRect();
+    openMenuAt(event, { x: rect.left, y: rect.bottom });
   };
   doc.addEventListener('click', onClick, true);
-  return () => { doc.removeEventListener('click', onClick, true); };
+  doc.addEventListener('contextmenu', onContextMenu, true);
+  doc.addEventListener('keydown', onKeyDown, true);
+  return () => {
+    doc.removeEventListener('click', onClick, true);
+    doc.removeEventListener('contextmenu', onContextMenu, true);
+    doc.removeEventListener('keydown', onKeyDown, true);
+  };
 }
