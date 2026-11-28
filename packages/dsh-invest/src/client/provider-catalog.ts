@@ -291,6 +291,16 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     docs: `${REPO}/integrations/dsh-invest-provider-polymarket`,
   },
   {
+    package: 'dsh-invest-provider-kalshi',
+    title: { zh: 'Kalshi 预测市场', en: 'Kalshi' },
+    group: 'prediction',
+    order: 20,
+    chips: ['quote', 'catalog'],
+    summary: { zh: '事件合约的目录、概率 K 线与报价；只读，免 Key。', en: 'Event-contract directory, probability bars and quotes; read-only, no key needed.' },
+    coverage: { zh: 'Kalshi 事件合约：目录、60 分钟 / 日线概率 K 线与最新买一卖一（只读，不含下单）', en: 'Kalshi event contracts: directory, 60m/daily probability bars and top-of-book quotes (read-only, no orders)' },
+    docs: `${REPO}/integrations/dsh-invest-provider-kalshi`,
+  },
+  {
     package: 'dsh-invest-provider-cninfo',
     title: { zh: '巨潮资讯公告', en: 'CNINFO filings' },
     group: 'news',

@@ -208,11 +208,12 @@ Infoway 的九个市场是九个独立 venue(`infoway.us` / `.hk` / `.cn` / `.jp
 
 ### 🔮 预测市场
 
-当前开箱可用的是 **Polymarket 预测市场**,由独立 provider 提供:
+当前开箱可用的有两家预测市场,各由独立 provider 提供:
 
 | 名称  | 供应商插件包 | 功能支持 |
 | ---- | ------------ | --- |
 | [Polymarket](https://polymarket.com) | [dsh-invest-provider-polymarket](./integrations/dsh-invest-provider-polymarket) | 目录 / 概率 K 线 / 快照 / 简况(只读) |
+| [Kalshi](https://kalshi.com) | [dsh-invest-provider-kalshi](./integrations/dsh-invest-provider-kalshi) | 目录 / 60 分钟与日线概率 K 线 / 买一卖一(只读,免 Key) |
 
 Polymarket 的标的是**事件合约**(`Yes` / `No` 之类的 outcome),价格就是 0–1 的概率。
 ticker 写作 `polymarket:<marketId>` 或 `polymarket:<marketId>.<outcomeIndex>`;目录按

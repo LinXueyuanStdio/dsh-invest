@@ -67,7 +67,7 @@
 | **P0** | `provider-bis` | dataset ×4 | 政策利率 / 信贷缺口 / 房价 / REER | BIS SDMX | 免 | 11 | **已落**（2026-11-28，18 用例 + 真实读取） |
 | **P0** | `provider-worldbank` | dataset ×1 | 商品月度价（1960 起） | World Bank Pink Sheet | 免 | 13 | **已落**（2026-11-28，22 用例 + 真实读取） |
 | **P0** | `provider-sec` | detail venue + dataset | 美股公告 + XBRL | SEC EDGAR | 免 | 7 / 6 | **已落**（2026-11-28，61 用例 + 真实读取） |
-| P1 | `provider-kalshi` | venue（行情 + 执行） | 预测市场第二家 | Kalshi | 账户 | 21 | 待定（缺行情端点） |
+| P1 | `provider-kalshi` | venue（catalog/history/quote/detail） | 预测市场第二家 | Kalshi | 免（行情） | 21 | **已落**（2026-11-28，68 用例；执行未做） |
 | P1 | `provider-defillama` | dataset ×2–3 | DeFi TVL / 稳定币 | DeFiLlama | 免 | — | **已落**（2026-11-28，22 用例） |
 | P1 | `provider-dexscreener` | dataset ×1 | DEX 交易对 | DexScreener | 免 | — | **已落**（2026-11-28，16 用例） |
 | P1 | `provider-alternative-me` | dataset ×1 | 加密恐慌贪婪 | Alternative.me | 免 | — | **已落**（2026-11-28，14 用例） |
@@ -210,7 +210,7 @@
 
 ## 5 · P1 卡片（按需，不排进本批）
 
-免 key 的六张已落（2026-11-28）；剩下 `provider-kalshi`（展开在 §5.1）与三个 keyed 档待定。
+免 key 的六张与 `provider-kalshi`（§5.1）已落（2026-11-28）；剩下三个 keyed 档（finnhub / coinglass / quiverquant）与 `provider-tradier` 待定。
 
 | 包 | 开工前置 | 验收 | 备注 |
 |---|---|---|---|
@@ -228,14 +228,14 @@
 
 ### 5.1 `provider-kalshi`（展开）
 
-- **面**：`venue`：catalog（事件/合约）+ history（概率 K 线）+ snapshot + **paper** execution（照抄 `polymarket`）。
-- **卡片缺的那一半**：Fincept 只带了**交易侧**（`prediction_kalshi.py`：RSA-PSS(SHA256) 签 `ts+METHOD+path`，头 `KALSHI-ACCESS-*`），**没有行情端点**。
-- **开工前置**：
-  1. 从 Kalshi 官方文档确认行情端点（markets / orderbook / candlesticks）与分页形状；
-  2. 决定凭据形状：`api_key_id`（明文）+ `private_key_pem`（secret 字段），读法与 `credentialStore` 对齐；
-  3. 决定 venue id（`kalshi`）与 market family（`prediction`，与 `polymarket` 同形）。
-- **验收**：catalog 能列出即将到期的事件；history 返回某合约的概率序列（0–1）；`/venue-status` 正常。
-- **风险**：概率是 0–1 的价格，别当币价处理（22 §身份模型那条注释就是为这个写的）。
+- **面（已落）**：`venue`：catalog + history（60m 原生 / 1d 本地聚合）+ quote（单标的批量）+ detail(`profile`)。
+  **不做** execution / stream / lake / snapshot：行情端点公开，交易要 RSA-PSS 签名（`prediction_kalshi.py:97-110`），留给后续。
+- **实测结论**（2026-11-28）：
+  - 行情端点在 `api.elections.kalshi.com/trade-api/v2`，**免认证**：`/markets`（cursor 分页）、`/markets/{ticker}`、`/markets/{ticker}/orderbook`、`/series/{series}/markets/{ticker}/candlesticks`。
+  - `period_interval=1440` **恒回空**；`1` / `60` 可用 ⇒ 1d 由 60m 聚合；单次 candles 上限 **5000 根**。
+  - 价格是**美元字符串**（`0.0100` = 1% 概率），`volume_fp` 才是成交量。
+- **状态**：**已落**（2026-11-28，68 用例）：catalog 300 行（`mve_filter=exclude`）、60m 8 根、quote `bid 0.90 / ask 0.91`；`1d` 聚合 11-27 `0.82/0.86/0.77/0.86`。
+- **坑**：① 不带 `mve_filter=exclude` 时 `status=open` 前 1000 条全是 `KXMVE…` 组合，本地过滤会让目录为空；② ticker 带小数点（`…-T71249.99`），符号正则不能只收 `[A-Z0-9-]`；③ 稀疏小时只有 `previous_dollars`，不要造零振幅假 K 线；④ `previous_price_dollars="0.0000"` 是「没成交过」，不是昨收。
 
 ---
 
@@ -354,5 +354,6 @@
 | 2026-11-28 | `provider-cboe`（venue + `cboe:vix`）与 `provider-worldbank`（`worldbank:commodities`）落地；P0 七张卡全部转已落。 |
 | 2026-11-28 | `provider-sec`（detail `announcements` + `profile` + `sec:xbrl`）落地，P0 收口。 |
 | 2026-11-28 | P1 免 key 六包落地：defillama / dexscreener / alternative-me / blockchain-com / forex-factory / openfigi（共 127 用例）。 |
+| 2026-11-28 | `provider-kalshi` 落地（catalog / history / quote / detail，68 用例）；执行面未做。 |
 | 2026-11-28 | 第二版：按「一包一供应方」拆包 —— `provider-macro` 拆成 `federal-reserve` / `ecb` / `bis`，`provider-crypto-alt` 拆成 `alternative-me` / `blockchain-com`，`forex-calendar` 改名 `forex-factory`；P0 变七卡。 |
 | 2026-11-28 | §6 的待定源做完**[源选择调研](../superpowers/specs/2026-11-28-cn-macro-futures-misc-source-survey.md)**：17 个源全部实测（2026-11-27/28）。结论：11 个新包 + 4 处扩口 + 1 个 detail-only venue；许可分绿/黄/红三档（货币网**不做**）；大商所仍 412；单合约期货日线改由 `sina` 扩口解决、不新建 venue；见闻日历不新建包。 |

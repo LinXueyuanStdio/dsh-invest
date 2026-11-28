@@ -81,6 +81,7 @@
     "dsh-invest-provider-blockchain-com": "workspace:^",
     "dsh-invest-provider-forex-factory": "workspace:^",
     "dsh-invest-provider-openfigi": "workspace:^",
+    "dsh-invest-provider-kalshi": "workspace:^",
     "dsh-invest-provider-cninfo": "workspace:^",
     "dsh-invest-provider-coindesk": "workspace:^",
     "dsh-invest-provider-coingecko": "workspace:^",

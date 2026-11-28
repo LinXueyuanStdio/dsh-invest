@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Kalshi",
+    "description": "Kalshi event contracts: catalog, 0–1 probability candles and batch quotes (public market data, no API key, read-only)."
+  }
+}

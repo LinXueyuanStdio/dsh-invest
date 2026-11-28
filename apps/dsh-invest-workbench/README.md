@@ -19,6 +19,7 @@ dsh-invest                 内核(路由 / 数据服务面 / 窗口管理器 / �
 ├─ dsh-invest-provider-binance           加密现货/永续 + 执行器 + 行情湖
 ├─ dsh-invest-provider-ccxt              CCXT 全交易所
 ├─ dsh-invest-provider-polymarket        Polymarket 预测市场(只读)
+├─ dsh-invest-provider-kalshi            Kalshi 预测市场(只读,免 Key)
 ├─ dsh-invest-provider-federal-reserve   美联储利率(H.15 / SOFR / EFFR,dataset)
 ├─ dsh-invest-provider-ecb               欧洲央行(收益率曲线 / 关键利率 / HICP,dataset)
 ├─ dsh-invest-provider-bis               国际清算银行(政策利率 / 信贷缺口 / 房价 / REER,dataset)
