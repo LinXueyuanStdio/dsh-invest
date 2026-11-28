@@ -22,7 +22,6 @@ import {
   formatPct,
   isEnglish,
   stateBlock,
-  staleBlock,
   toneClass,
   translator,
   type Translate,
@@ -206,7 +205,7 @@ export function TurnoverDetail(props: HomeCardDetailProps): ReactElement {
       <CardBody
         locale={props.locale}
         data={props.data}
-        ready={(value, stale) => {
+        ready={(value) => {
           const points = pointsOf(value);
           if (points === undefined || points.length === 0) return stateBlock(t, 'state.empty');
           const latest = points[points.length - 1]!;
@@ -219,7 +218,6 @@ export function TurnoverDetail(props: HomeCardDetailProps): ReactElement {
           return (
             <>
               <p className="dsh-invest-tencent-caption">{t('detail.turnover', { count: points.length })}</p>
-              {staleBlock(t, stale)}
               <LatestBlock latest={latest} previous={previous} locale={props.locale} detail />
               <TurnoverChart points={points} locale={props.locale} large />
               {caveatBlock(t)}

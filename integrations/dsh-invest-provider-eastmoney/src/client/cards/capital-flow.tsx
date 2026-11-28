@@ -22,7 +22,6 @@ import {
   formatSignedAmount,
   numberOf,
   rowsOf,
-  staleBlock,
   stateBlock,
   textOf,
   toneClass,
@@ -177,13 +176,12 @@ export function CapitalFlowDetail(props: HomeCardDetailProps): ReactElement {
       <CardBody
         locale={props.locale}
         data={props.data}
-        ready={(value, stale) => {
+        ready={(value) => {
           const rows = flowsOf(value);
           if (rows === undefined || rows.length === 0) return stateBlock(t, 'state.empty');
           return (
             <>
               <p className="dsh-invest-eastmoney-caption">{t('detail.capitalFlow')}</p>
-              {staleBlock(t, stale)}
               <FlowTable
                 rows={rows.slice(0, DETAIL_ROWS)}
                 locale={props.locale}

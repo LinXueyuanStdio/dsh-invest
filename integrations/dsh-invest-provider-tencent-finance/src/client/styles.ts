@@ -117,11 +117,7 @@ export const TENCENT_CSS = `
   outline-offset: 1px;
 }
 
-.dsh-invest-tencent-stale {
-  margin: 0 0 4px;
-  color: var(--tencent-muted);
-  font-size: 11px;
-}
+
 
 /* 标签 / 数值 / 日期 / 涨跌各占一列:窄卡也不会折行,视觉起点永远一致。 */
 .dsh-invest-tencent-latest {

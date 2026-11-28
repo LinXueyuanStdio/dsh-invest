@@ -15,7 +15,6 @@ export const DICT_EN = {
   'state.emptyHint': 'Auto-refreshes shortly',
   'state.error': 'Failed to load',
   'state.retry': 'Retry',
-  'state.stale': 'Quotes may be stale',
 
   'turnover.latest': 'Latest',
   'turnover.change': 'vs. prior day',

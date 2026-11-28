@@ -24,7 +24,6 @@ import {
   formatPrice,
   numberOf,
   rowsOf,
-  staleBlock,
   stateBlock,
   textOf,
   toneClass,
@@ -237,13 +236,12 @@ export function HotStocksDetail(props: HomeCardDetailProps): ReactElement {
       <CardBody
         locale={props.locale}
         data={props.data}
-        ready={(value, stale) => {
+        ready={(value) => {
           const rows = stocksOf(value);
           if (rows === undefined || rows.length === 0) return stateBlock(t, 'state.empty');
           return (
             <>
               <p className="dsh-invest-eastmoney-caption">{t('detail.stocks')}</p>
-              {staleBlock(t, stale)}
               <StocksTable
                 rows={rows.slice(0, DETAIL_ROWS)}
                 locale={props.locale}

@@ -797,12 +797,12 @@ describe('主力资金详情', () => {
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
-  it('详情没有状态章,过期提示仍然画', () => {
+  it('详情页 header 已有状态章,body 不再画过期提示', () => {
     const container = mount(createElement(CapitalFlowDetail, detailProps({
       card: cardView(CAPITAL_FLOW_ID),
       data: ready(CAPITAL_FLOW, true),
     })));
-    expect(container.textContent).toContain('行情可能已过期');
+    expect(container.textContent).not.toContain('行情可能已过期');
     expect(container.textContent).toContain('宁德时代');
   });
 });
@@ -1489,13 +1489,13 @@ describe('风险警示卡', () => {
     expect(container.querySelectorAll('[data-ticker]')).toHaveLength(2);
   });
 
-  it('卡片不重复过期提示,详情保留', () => {
+  it('卡片与详情都不再重复过期提示', () => {
     const card = mount(createElement(StRiskCard, props({
       id: ST_RISK_ID, card: cardView(ST_RISK_ID), data: ready(ST_RISK, true),
     })));
     expect(card.textContent).not.toContain('行情可能已过期');
     const detail = mount(createElement(StRiskDetail, detailProps({ data: ready(ST_RISK, true) })));
-    expect(detail.textContent).toContain('行情可能已过期');
+    expect(detail.textContent).not.toContain('行情可能已过期');
   });
 });
 
@@ -1532,13 +1532,13 @@ describe('解禁日历卡', () => {
     }
   });
 
-  it('卡片不重复过期提示,详情保留', () => {
+  it('卡片与详情都不再重复过期提示', () => {
     const card = mount(createElement(LockupCard, props({
       id: LOCKUP_ID, card: cardView(LOCKUP_ID), data: ready(LOCKUP, true),
     })));
     expect(card.textContent).not.toContain('行情可能已过期');
     const detail = mount(createElement(LockupDetail, detailProps({ data: ready(LOCKUP, true) })));
-    expect(detail.textContent).toContain('行情可能已过期');
+    expect(detail.textContent).not.toContain('行情可能已过期');
   });
 });
 
@@ -1574,13 +1574,13 @@ describe('全市场龙虎榜卡', () => {
     expect(container.querySelectorAll('[data-ticker]')).toHaveLength(2);
   });
 
-  it('卡片不重复过期提示,详情保留', () => {
+  it('卡片与详情都不再重复过期提示', () => {
     const card = mount(createElement(LhbCard, props({
       id: LHB_ID, card: cardView(LHB_ID), data: ready(LHB, true),
     })));
     expect(card.textContent).not.toContain('行情可能已过期');
     const detail = mount(createElement(LhbDetail, detailProps({ data: ready(LHB, true) })));
-    expect(detail.textContent).toContain('行情可能已过期');
+    expect(detail.textContent).not.toContain('行情可能已过期');
   });
 });
 
@@ -1615,7 +1615,7 @@ describe('重点监控卡', () => {
     expect(container.textContent).toContain('监控期');
   });
 
-  it('卡片不重复过期提示,详情保留', () => {
+  it('卡片与详情都不再重复过期提示', () => {
     const card = mount(createElement(SignalCard, props({
       id: MONITOR_ID, card: cardView(MONITOR_ID), data: ready(MONITOR, true),
     })));
@@ -1623,7 +1623,7 @@ describe('重点监控卡', () => {
     const detail = mount(createElement(SignalDetail, detailProps({
       card: cardView(MONITOR_ID), data: ready(MONITOR, true),
     })));
-    expect(detail.textContent).toContain('行情可能已过期');
+    expect(detail.textContent).not.toContain('行情可能已过期');
   });
 });
 

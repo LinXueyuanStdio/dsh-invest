@@ -21,7 +21,6 @@ import {
   formatPct,
   numberOf,
   rowsOf,
-  staleBlock,
   stateBlock,
   textOf,
   toneClass,
@@ -183,7 +182,6 @@ function SignalBody(props: {
   readonly data: HomeCardProps['data'];
   readonly limit: number;
   readonly headers?: readonly string[];
-  readonly detail: boolean;
   openInstrument(instrumentId: string, template?: string, name?: string): void;
 }): ReactElement {
   const spec = SPECS[props.id];
@@ -193,12 +191,11 @@ function SignalBody(props: {
     <CardBody
       locale={props.locale}
       data={props.data}
-      ready={(value, stale) => {
+      ready={(value) => {
         const section = spec.read(value, props.locale);
         if (section === undefined || section.rows.length === 0) return stateBlock(t, 'state.empty');
         return (
           <>
-            {props.detail ? staleBlock(t, stale) : null}
             {section.note === undefined ? null : (
               <div className="dsh-invest-eastmoney-count">
                 <span className="dsh-invest-eastmoney-count-label">{section.note.label}</span>
@@ -222,7 +219,7 @@ function SignalBody(props: {
 /** 卡片。 */
 export function SignalCard(props: HomeCardProps): ReactElement {
   return (
-    <SignalBody id={props.id} locale={props.locale} data={props.data} limit={CARD_ROWS} detail={false}
+    <SignalBody id={props.id} locale={props.locale} data={props.data} limit={CARD_ROWS}
       openInstrument={props.openInstrument} />
   );
 }
@@ -232,7 +229,7 @@ export function SignalDetail(props: HomeCardDetailProps): ReactElement {
   const spec = SPECS[props.card.id];
   const t = translator(props.locale);
   return (
-    <SignalBody id={props.card.id} locale={props.locale} data={props.data} limit={DETAIL_ROWS} detail={true}
+    <SignalBody id={props.card.id} locale={props.locale} data={props.data} limit={DETAIL_ROWS}
       {...(spec === undefined ? {} : { headers: spec.headers(t) })}
       openInstrument={props.openInstrument} />
   );

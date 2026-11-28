@@ -14,7 +14,6 @@ export const DICT_ZH = {
   'state.emptyHint': '稍后自动刷新',
   'state.error': '加载失败',
   'state.retry': '重试',
-  'state.stale': '行情可能已过期',
 
   'turnover.latest': '最新',
   'turnover.change': '较前一交易日',

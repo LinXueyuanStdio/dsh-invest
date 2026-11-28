@@ -19,6 +19,7 @@ export const HOME_CSS = `
  * 否则里面所有 var(--home-*) 都会因为读不到值而整条失效。
  */
 .dsh-invest-home-root,
+.dsh-invest-home-detail,
 .dsh-invest-home-account-dialog,
 .dsh-invest-home-customize-dialog,
 .dsh-invest-home-update-dialog,

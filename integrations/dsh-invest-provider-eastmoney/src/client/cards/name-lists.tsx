@@ -17,7 +17,6 @@ import {
   formatPct,
   numberOf,
   rowsOf,
-  staleBlock,
   stateBlock,
   textOf,
   toneClass,
@@ -57,7 +56,6 @@ function StRiskBody(props: {
   readonly data: HomeCardProps['data'];
   readonly limit: number;
   readonly headers?: readonly string[];
-  readonly detail: boolean;
   readonly openInstrument: HomeCardProps['openInstrument'];
 }): ReactElement {
   const t = translator(props.locale);
@@ -65,12 +63,11 @@ function StRiskBody(props: {
     <CardBody
       locale={props.locale}
       data={props.data}
-      ready={(value, stale) => {
+      ready={(value) => {
         const view = stRiskOf(value);
         if (view === undefined || view.rows.length === 0) return stateBlock(t, 'state.empty');
         return (
           <>
-            {props.detail ? staleBlock(t, stale) : null}
             <CountLine t={t} label={t('stRisk.count')} count={view.count} />
             <ListTable rows={view.rows.slice(0, props.limit)} table="st-risk"
               {...(props.headers === undefined ? {} : { headers: props.headers })}
@@ -84,7 +81,7 @@ function StRiskBody(props: {
 
 export function StRiskCard(props: HomeCardProps): ReactElement {
   return (
-    <StRiskBody locale={props.locale} data={props.data} limit={CARD_ROWS} detail={false}
+    <StRiskBody locale={props.locale} data={props.data} limit={CARD_ROWS}
       openInstrument={props.openInstrument} />
   );
 }
@@ -92,7 +89,7 @@ export function StRiskCard(props: HomeCardProps): ReactElement {
 export function StRiskDetail(props: HomeCardDetailProps): ReactElement {
   const t = translator(props.locale);
   return (
-    <StRiskBody locale={props.locale} data={props.data} limit={DETAIL_ROWS} detail={true}
+    <StRiskBody locale={props.locale} data={props.data} limit={DETAIL_ROWS}
       headers={[t('stRisk.name'), t('stRisk.change')]}
       openInstrument={props.openInstrument} />
   );
@@ -137,7 +134,6 @@ function LockupBody(props: {
   readonly data: HomeCardProps['data'];
   readonly limit: number;
   readonly headers?: readonly string[];
-  readonly detail: boolean;
   readonly openInstrument: HomeCardProps['openInstrument'];
 }): ReactElement {
   const t = translator(props.locale);
@@ -145,14 +141,13 @@ function LockupBody(props: {
     <CardBody
       locale={props.locale}
       data={props.data}
-      ready={(value, stale) => {
+      ready={(value) => {
         const view = lockupOf(value, props.locale);
         if (view === undefined || view.rows.length === 0) {
           return stateBlock(t, 'state.empty');
         }
         return (
           <>
-            {props.detail ? staleBlock(t, stale) : null}
             <CountLine t={t} label={t('lockup.count')} count={view.count} />
             <ListTable rows={view.rows.slice(0, props.limit)} table="lockup"
               {...(props.headers === undefined ? {} : { headers: props.headers })}
@@ -166,7 +161,7 @@ function LockupBody(props: {
 
 export function LockupCard(props: HomeCardProps): ReactElement {
   return (
-    <LockupBody locale={props.locale} data={props.data} limit={CARD_ROWS} detail={false}
+    <LockupBody locale={props.locale} data={props.data} limit={CARD_ROWS}
       openInstrument={props.openInstrument} />
   );
 }
@@ -174,7 +169,7 @@ export function LockupCard(props: HomeCardProps): ReactElement {
 export function LockupDetail(props: HomeCardDetailProps): ReactElement {
   const t = translator(props.locale);
   return (
-    <LockupBody locale={props.locale} data={props.data} limit={DETAIL_ROWS} detail={true}
+    <LockupBody locale={props.locale} data={props.data} limit={DETAIL_ROWS}
       headers={[t('lockup.name'), t('lockup.date'), t('lockup.shares'), t('lockup.ratio')]}
       openInstrument={props.openInstrument} />
   );
@@ -218,7 +213,6 @@ function LhbBody(props: {
   readonly data: HomeCardProps['data'];
   readonly limit: number;
   readonly headers?: readonly string[];
-  readonly detail: boolean;
   readonly openInstrument: HomeCardProps['openInstrument'];
 }): ReactElement {
   const t = translator(props.locale);
@@ -226,14 +220,13 @@ function LhbBody(props: {
     <CardBody
       locale={props.locale}
       data={props.data}
-      ready={(value, stale) => {
+      ready={(value) => {
         const view = lhbOf(value, props.locale);
         if (view === undefined || view.rows.length === 0) {
           return stateBlock(t, 'state.empty');
         }
         return (
           <>
-            {props.detail ? staleBlock(t, stale) : null}
             <div className="dsh-invest-eastmoney-count">
               <span className="dsh-invest-eastmoney-count-label">{t('lhb.date')}</span>
               <span className="dsh-invest-eastmoney-count-value">{view.date}</span>
@@ -251,7 +244,7 @@ function LhbBody(props: {
 
 export function LhbCard(props: HomeCardProps): ReactElement {
   return (
-    <LhbBody locale={props.locale} data={props.data} limit={CARD_ROWS} detail={false}
+    <LhbBody locale={props.locale} data={props.data} limit={CARD_ROWS}
       openInstrument={props.openInstrument} />
   );
 }
@@ -259,7 +252,7 @@ export function LhbCard(props: HomeCardProps): ReactElement {
 export function LhbDetail(props: HomeCardDetailProps): ReactElement {
   const t = translator(props.locale);
   return (
-    <LhbBody locale={props.locale} data={props.data} limit={DETAIL_ROWS} detail={true}
+    <LhbBody locale={props.locale} data={props.data} limit={DETAIL_ROWS}
       headers={[t('lhb.name'), t('lhb.netBuy'), t('lhb.change')]}
       openInstrument={props.openInstrument} />
   );

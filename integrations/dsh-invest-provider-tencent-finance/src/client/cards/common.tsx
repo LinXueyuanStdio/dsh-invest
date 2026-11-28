@@ -112,11 +112,6 @@ export function CardBody(props: {
   }
 }
 
-/** 过期的旧值提示；不是错误，数据照画。 */
-export function staleBlock(t: Translate, stale: boolean): ReactElement | null {
-  return stale ? <div className="dsh-invest-tencent-stale" role="status">{t('state.stale')}</div> : null;
-}
-
 /** 涨跌幅：正数带 `+`，负数自带 `-`，零不带符号。 */
 export function formatPct(value: number): string {
   const text = `${value.toFixed(2)}%`;

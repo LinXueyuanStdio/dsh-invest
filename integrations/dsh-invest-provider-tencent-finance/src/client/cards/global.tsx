@@ -31,7 +31,6 @@ import {
   DASH,
   formatPct,
   stateBlock,
-  staleBlock,
   toneClass,
   translator,
   type Translate,
@@ -388,7 +387,7 @@ export function GlobalDetail(props: HomeCardDetailProps): ReactElement {
       <CardBody
         locale={props.locale}
         data={props.data}
-        ready={(value, stale, asOf) => {
+        ready={(value, _stale, asOf) => {
           const snapshot = snapshotOf(value);
           if (snapshot === undefined) return stateBlock(t, 'state.empty');
           return (
@@ -396,7 +395,6 @@ export function GlobalDetail(props: HomeCardDetailProps): ReactElement {
               <p className="dsh-invest-tencent-caption">
                 {t('global.detailCaption', { count: GLOBAL_ASSET_IDS.length })}
               </p>
-              {staleBlock(t, stale)}
               <div className="dsh-invest-tencent-global-table">
                 <div className="dsh-invest-tencent-global-table-row dsh-invest-tencent-global-table-head">
                   <span className="dsh-invest-tencent-global-cell">{t('global.asset')}</span>
