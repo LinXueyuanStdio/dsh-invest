@@ -44,6 +44,7 @@ import type { Market } from './market.ts';
 import { marketTypeMatches } from './market-type.ts';
 import { projectIntent, type AttemptSummary, type BlockedReason, type IntentState, type IntentView, type SeriesView } from './projections.ts';
 import { isPortableSegment, listParts, parseSeriesId, seriesDir, seriesIdOf, listSeriesDirs, tailPath } from './paths.ts';
+import { seriesKeyOf } from './paths.ts';
 import { resolveCoverageWithSummary } from './coverage.ts';
 import { clipSegments, subtractSegments } from './segments.ts';
 import {
@@ -1347,8 +1348,8 @@ export async function handleLakeRoute(
     const ready = new Set<string>();
     const bytesByCell = new Map<string, number>();
     for (const state of allSeries) {
-      let key;
-      try { key = parseSeriesId(state.seriesId); } catch { continue; }
+      const key = seriesKeyOf(state);
+      if (key === undefined) continue;
       if (key.venue !== venue || key.marketType !== marketType) continue;
       const cellId = `${key.kind}:${key.tf}`;
       if (state.lastTs >= recentFloor) ready.add(`${cellId}:${key.symbol}`);
@@ -1401,12 +1402,9 @@ export async function handleLakeRoute(
       .find((row) => row.venue === venue && row.marketType === marketType)?.count ?? 0;
     const keys: SeriesKey[] = [];
     for (const state of deps.cache.allSeries()) {
-      try {
-        const key = parseSeriesId(state.seriesId);
-        if (key.venue === venue && key.marketType === marketType) keys.push(key);
-      } catch {
-        // 坏 id 跳过：索引补的是市场范围，不是修文件名。
-      }
+      // 身份列由写入/回填给出；坏 id 的列是空串，与以前解析失败同样跳过。
+      const key = seriesKeyOf(state);
+      if (key !== undefined && key.venue === venue && key.marketType === marketType) keys.push(key);
     }
     const ready = new Set<string>();
     const segmentsByCell = new Map<string, number>();

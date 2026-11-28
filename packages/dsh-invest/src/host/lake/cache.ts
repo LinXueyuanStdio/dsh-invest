@@ -13,9 +13,10 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { InstrumentFile, InstrumentListing, InstrumentMarketCount } from './instrument.ts';
 import { marketTypeMatches } from './market-type.ts';
+import { parseSeriesId } from './paths.ts';
 import type { Segment } from './segments.ts';
 import {
-  bar, HOT_BARS, LAKE_SCHEMA_VERSION, type Bar, type LakeCache, type SeriesFacts, type SeriesPart,
+  bar, HOT_BARS, LAKE_SCHEMA_VERSION, type Bar, type LakeCache, type SeriesFacts, type SeriesKey, type SeriesPart,
   type SeriesState, type SeriesTailIndex,
 } from './types.ts';
 
@@ -34,7 +35,10 @@ function ddl(): string {
   return `
     CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS series_state(
-      series_id TEXT PRIMARY KEY, first_ts INTEGER NOT NULL, last_ts INTEGER NOT NULL,
+      series_id TEXT PRIMARY KEY,
+      venue TEXT NOT NULL DEFAULT '', market_type TEXT NOT NULL DEFAULT '',
+      symbol TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT '', tf TEXT NOT NULL DEFAULT '',
+      first_ts INTEGER NOT NULL, last_ts INTEGER NOT NULL,
       parts INTEGER NOT NULL DEFAULT 0, tail_rows INTEGER NOT NULL DEFAULT 0,
       tail_bytes INTEGER NOT NULL DEFAULT 0, tail_mtime INTEGER NOT NULL DEFAULT 0,
       hot_rows INTEGER NOT NULL DEFAULT 0, bytes INTEGER NOT NULL DEFAULT 0,
@@ -90,6 +94,13 @@ function ensureColumns(database: DatabaseSync): void {
   const seriesColumns = database.prepare('PRAGMA table_info(series_part)').all() as Row[];
   if (!seriesColumns.some((column) => String(column['name']) === 'mtime')) {
     database.exec('ALTER TABLE series_part ADD COLUMN mtime INTEGER NOT NULL DEFAULT 0');
+  }
+  // 水位行的身份列是后加的:旧库补五列,打开时按 series_id 回填一次。
+  const stateColumns = database.prepare('PRAGMA table_info(series_state)').all() as Row[];
+  for (const [name, fallback] of [['venue', ''], ['market_type', ''], ['symbol', ''], ['kind', ''], ['tf', '']] as const) {
+    if (!stateColumns.some((column) => String(column['name']) === name)) {
+      database.exec(`ALTER TABLE series_state ADD COLUMN ${name} TEXT NOT NULL DEFAULT '${fallback}'`);
+    }
   }
   // 名录的展示名是后加的:旧库补一列,下一次名录刷新会把它填上。
   const instrumentColumns = database.prepare('PRAGMA table_info(instrument)').all() as Row[];
@@ -166,9 +177,21 @@ function rowToBar(row: Row): Bar {
   );
 }
 
+/** 五段身份列；没有 key 时全空（由旧库回填补齐）。 */
+function identityOf(key: SeriesKey | undefined): readonly [string, string, string, string, string] {
+  return key === undefined
+    ? ['', '', '', '', '']
+    : [key.venue, key.marketType, key.symbol, key.kind, key.tf];
+}
+
 function rowToState(row: Row): SeriesState {
   return {
     seriesId: String(row['series_id']),
+    venue: String(row['venue']),
+    marketType: String(row['market_type']),
+    symbol: String(row['symbol']),
+    kind: String(row['kind']),
+    tf: String(row['tf']),
     firstTs: Number(row['first_ts']),
     lastTs: Number(row['last_ts']),
     parts: Number(row['parts']),
@@ -233,6 +256,27 @@ function rowToInstrument(row: Row): InstrumentFile {
 /**
  * 打开缓存。
  */
+/**
+ * 旧库的身份列回填。
+ *
+ * 只填 `venue` 为空的行 —— 那正是「迁移还没跑到」的标记；坏 id 保持空列，
+ * 读侧仍按旧行为跳过，不让一次回填把整库弄成不可用。
+ */
+function backfillSeriesIdentity(database: DatabaseSync): void {
+  const rows = database.prepare("SELECT series_id FROM series_state WHERE venue = ''").all() as Row[];
+  if (rows.length === 0) return;
+  const update = database.prepare('UPDATE series_state SET venue=?, market_type=?, symbol=?, kind=?, tf=? WHERE series_id=?');
+  for (const row of rows) {
+    const seriesId = String(row['series_id']);
+    try {
+      const key = parseSeriesId(seriesId);
+      update.run(key.venue, key.marketType, key.symbol, key.kind, key.tf, seriesId);
+    } catch {
+      // 读不回来的 id 留空：调用方本来就只信 series_id。
+    }
+  }
+}
+
 export function openLakeCache(options: Options): LakeCache {
   const now = options.now;
   let db = connect(options);
@@ -253,6 +297,7 @@ export function openLakeCache(options: Options): LakeCache {
     // 只在建库时执行 ddl 的话，之后新增的表在存量缓存里永远建不出来。全部 IF NOT EXISTS。
     database.exec(ddl());
     ensureColumns(database);
+    backfillSeriesIdentity(database);
     if (version === 0) {
       database.exec(`PRAGMA user_version = ${LAKE_SCHEMA_VERSION}`);
       const insert = database.prepare('INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)');
@@ -315,15 +360,19 @@ export function openLakeCache(options: Options): LakeCache {
       const rows = db.prepare('SELECT * FROM series_state ORDER BY series_id').all() as Row[];
       return rows.map(rowToState);
     },
-    setFacts(seriesId: string, facts: SeriesFacts): void {
-      db.prepare(`INSERT INTO series_state(series_id, first_ts, last_ts, parts, tail_rows, tail_bytes, tail_mtime, touched_at)
-        VALUES(?,?,?,?,?,?,?,?)
+    setFacts(seriesId: string, facts: SeriesFacts, key?: SeriesKey): void {
+      const [venue, marketType, symbol, kind, tf] = identityOf(key);
+      db.prepare(`INSERT INTO series_state(series_id, venue, market_type, symbol, kind, tf, first_ts, last_ts, parts, tail_rows, tail_bytes, tail_mtime, touched_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT(series_id) DO UPDATE SET first_ts=excluded.first_ts, last_ts=excluded.last_ts,
           parts=excluded.parts, tail_rows=excluded.tail_rows, tail_bytes=excluded.tail_bytes,
-          tail_mtime=excluded.tail_mtime, touched_at=excluded.touched_at`)
-        .run(seriesId, facts.firstTs, facts.lastTs, facts.parts, facts.tailRows, facts.tailBytes, facts.tailMtime, now());
+          tail_mtime=excluded.tail_mtime, touched_at=excluded.touched_at,
+          venue=COALESCE(NULLIF(excluded.venue,''), venue), market_type=COALESCE(NULLIF(excluded.market_type,''), market_type),
+          symbol=COALESCE(NULLIF(excluded.symbol,''), symbol), kind=COALESCE(NULLIF(excluded.kind,''), kind),
+          tf=COALESCE(NULLIF(excluded.tf,''), tf)`)
+        .run(seriesId, venue, marketType, symbol, kind, tf, facts.firstTs, facts.lastTs, facts.parts, facts.tailRows, facts.tailBytes, facts.tailMtime, now());
     },
-    recordBarsTx(seriesId: string, bars: readonly Bar[], facts: SeriesFacts): void {
+    recordBarsTx(seriesId: string, bars: readonly Bar[], facts: SeriesFacts, key?: SeriesKey): void {
       try {
         db.exec('BEGIN IMMEDIATE');
         try {
@@ -336,13 +385,17 @@ export function openLakeCache(options: Options): LakeCache {
             SELECT eventTime FROM hot_bars WHERE series_id=? ORDER BY eventTime DESC LIMIT 1 OFFSET ?)`)
             .run(seriesId, seriesId, HOT_BARS - 1);
           const count = db.prepare('SELECT COUNT(*) AS n FROM hot_bars WHERE series_id=?').get(seriesId) as Row | undefined;
-          db.prepare(`INSERT INTO series_state(series_id, first_ts, last_ts, parts, tail_rows, tail_bytes, tail_mtime, hot_rows, bytes, last_compacted_at, touched_at)
-            VALUES(?,?,?,?,?,?,?,?,?,COALESCE((SELECT last_compacted_at FROM series_state WHERE series_id=?), 0),?)
+          const [venue, marketType, symbol, kind, tf] = identityOf(key);
+          db.prepare(`INSERT INTO series_state(series_id, venue, market_type, symbol, kind, tf, first_ts, last_ts, parts, tail_rows, tail_bytes, tail_mtime, hot_rows, bytes, last_compacted_at, touched_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,COALESCE((SELECT last_compacted_at FROM series_state WHERE series_id=?), 0),?)
             ON CONFLICT(series_id) DO UPDATE SET first_ts=excluded.first_ts, last_ts=excluded.last_ts,
               parts=excluded.parts, tail_rows=excluded.tail_rows, tail_bytes=excluded.tail_bytes,
-              tail_mtime=excluded.tail_mtime, hot_rows=excluded.hot_rows, bytes=excluded.bytes, touched_at=excluded.touched_at`)
-            .run(seriesId, facts.firstTs, facts.lastTs, facts.parts, facts.tailRows, facts.tailBytes, facts.tailMtime,
-              Number(count?.['n'] ?? 0), facts.tailBytes, seriesId, now());
+              tail_mtime=excluded.tail_mtime, hot_rows=excluded.hot_rows, bytes=excluded.bytes, touched_at=excluded.touched_at,
+              venue=COALESCE(NULLIF(excluded.venue,''), venue), market_type=COALESCE(NULLIF(excluded.market_type,''), market_type),
+              symbol=COALESCE(NULLIF(excluded.symbol,''), symbol), kind=COALESCE(NULLIF(excluded.kind,''), kind),
+              tf=COALESCE(NULLIF(excluded.tf,''), tf)`)
+            .run(seriesId, venue, marketType, symbol, kind, tf, facts.firstTs, facts.lastTs, facts.parts, facts.tailRows, facts.tailBytes,
+              facts.tailMtime, Number(count?.['n'] ?? 0), facts.tailBytes, seriesId, now());
           db.exec('COMMIT');
         } catch (error) {
           db.exec('ROLLBACK');

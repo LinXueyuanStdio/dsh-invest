@@ -63,7 +63,7 @@ export async function recordBars(
         tailRows: coverage.tailRows,
         tailBytes: info?.size ?? 0,
         tailMtime: info?.mtimeMs ?? 0,
-      });
+      }, key);
     }
   });
   return { accepted: list.length };

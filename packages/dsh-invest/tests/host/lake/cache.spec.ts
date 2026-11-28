@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openLakeCache } from '../../../src/host/lake/cache.ts';
-import { bar, type SeriesFacts } from '../../../src/host/lake/types.ts';
+import { bar, type SeriesFacts, type SeriesKey } from '../../../src/host/lake/types.ts';
+import { seriesIdOf } from '../../../src/host/lake/paths.ts';
 
 const T0 = Date.UTC(2026, 9, 26, 0, 0, 0);
 let root = '';
@@ -201,5 +202,39 @@ describe('lake part / tail 覆盖索引', () => {
     expect(cache.partsOf(SERIES)).toEqual([]);
     expect(cache.tailIndex(SERIES)).toBeUndefined();
     cache.close();
+  });
+});
+
+
+describe('水位行的身份列', () => {
+  const key: SeriesKey = { venue: 'binance', marketType: 'spot', symbol: 'BTCUSDT', kind: 'trade', tf: '1m' };
+
+  it('写入时落五段身份，重开后仍在', async () => {
+    const path = await makePath();
+    const cache = openLakeCache({ path, lakeRoot: root, now: () => 1, warn: () => {} });
+    cache.recordBarsTx(seriesIdOf(key), [bar(T0, 1, 1, 1, 1)], facts, key);
+    expect(cache.seriesState(seriesIdOf(key))).toMatchObject(key);
+    cache.close();
+
+    const reopened = openLakeCache({ path, lakeRoot: root, now: () => 2, warn: () => {} });
+    expect(reopened.seriesState(seriesIdOf(key))).toMatchObject(key);
+    reopened.close();
+  });
+
+  it('旧库的身份列在打开时按 seriesId 回填', async () => {
+    const path = await makePath();
+    const cache = openLakeCache({ path, lakeRoot: root, now: () => 1, warn: () => {} });
+    cache.recordBarsTx(seriesIdOf(key), [bar(T0, 1, 1, 1, 1)], facts, key);
+    cache.close();
+
+    const raw = new DatabaseSync(path);
+    raw.exec("UPDATE series_state SET venue='', market_type='', symbol='', kind='', tf=''");
+    raw.close();
+
+    const reopened = openLakeCache({ path, lakeRoot: root, now: () => 2, warn: () => {} });
+    expect(reopened.seriesState(seriesIdOf(key))).toMatchObject({
+      venue: 'binance', marketType: 'spot', symbol: 'BTCUSDT', kind: 'trade', tf: '1m',
+    });
+    reopened.close();
   });
 });

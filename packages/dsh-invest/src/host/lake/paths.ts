@@ -110,6 +110,38 @@ export function parseSeriesId(id: string): SeriesKey {
   };
 }
 
+/**
+ * 从水位行的身份列还原 `SeriesKey`。
+ *
+ * 列由写入方或打开时的回填给出；旧行（列是空串）才回退到拆 `seriesId` —— 这条
+ * 兜底只服务还没迁移的行，代价是一次解析而不是每个读点各写一遍。
+ * @param state - 带五段身份列的水位行。
+ * @returns 序列键；列与 id 都读不出来时 undefined。
+ */
+export function seriesKeyOf(state: {
+  readonly seriesId: string;
+  readonly venue: string;
+  readonly marketType: string;
+  readonly symbol: string;
+  readonly kind: string;
+  readonly tf: string;
+}): SeriesKey | undefined {
+  if (state.venue && state.marketType && state.symbol && state.kind && state.tf) {
+    return {
+      venue: state.venue,
+      marketType: state.marketType,
+      symbol: state.symbol,
+      kind: state.kind as DataKind,
+      tf: state.tf as Timeframe,
+    };
+  }
+  try {
+    return parseSeriesId(state.seriesId);
+  } catch {
+    return undefined;
+  }
+}
+
 /** 写进 part 列的不透明身份（**不**反解）。 */
 export function instrumentKeyOf(key: SeriesKey): string {
   return [key.venue, key.marketType, key.symbol].map((part) => assertSegment(part)).join(':');
