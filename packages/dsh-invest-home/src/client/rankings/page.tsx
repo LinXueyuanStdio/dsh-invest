@@ -52,12 +52,13 @@ function CategoryPanel(props: {
   readonly category: RankingCategory;
   readonly active: boolean;
   readonly pageActive: boolean;
+  readonly preload: boolean;
   readonly locale?: string;
   readonly data?: InvestDataApi;
   readonly openInstrument: (id: string, template?: string, name?: string) => void;
   readonly t: (key: DictKey, params?: Record<string, string | number>) => string;
 }): ReactElement {
-  const { category, active, pageActive, locale, data, openInstrument, t } = props;
+  const { category, active, pageActive, preload, locale, data, openInstrument, t } = props;
   const [selected, setSelected] = useState<string | undefined>(category.rankings[0]?.entry.id);
   useEffect(() => {
     if (category.rankings.some((one) => one.entry.id === selected)) return;
@@ -87,6 +88,7 @@ function CategoryPanel(props: {
       component: ranking.component,
       pageActive,
       categoryActive: active,
+      preload,
       ...(locale === undefined ? {} : { locale }),
       ...(data === undefined ? {} : { data }),
       openInstrument,
@@ -117,6 +119,11 @@ export function RankingPage(props: RankingPageProps): ReactElement {
         t('ranking.empty')));
   }
   const current = categories.find((one) => one.id === activeId) ?? categories[0]!;
+  const currentIndex = categories.indexOf(current);
+  const neighbors = new Set([
+    categories[currentIndex - 1]?.id,
+    categories[currentIndex + 1]?.id,
+  ].filter((id): id is string => id !== undefined));
   const select = (id: string): void => {
     setActiveId(id);
     const root = rootRef.current?.closest('.dsh-invest-home-root');
@@ -154,6 +161,7 @@ export function RankingPage(props: RankingPageProps): ReactElement {
       category,
       active: isActive,
       pageActive: active,
+      preload: !isActive && neighbors.has(category.id),
       ...(locale === undefined ? {} : { locale }),
       ...(data === undefined ? {} : { data }),
       openInstrument,

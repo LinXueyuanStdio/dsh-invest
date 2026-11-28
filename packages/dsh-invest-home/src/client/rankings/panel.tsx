@@ -30,6 +30,8 @@ export interface RankingPanelHostProps {
   readonly component: RankingPanelComponent;
   readonly pageActive: boolean;
   readonly categoryActive: boolean;
+  /** 相邻类目的首帧预取；当前类目传 false（它是活订阅）。 */
+  readonly preload?: boolean;
   readonly locale?: string;
   readonly data?: InvestDataApi;
   readonly openInstrument: (id: string, template?: string, name?: string) => void;
@@ -133,13 +135,13 @@ function DefaultRows(props: {
 
 /** 一条榜的面板。 */
 export function RankingPanel(props: RankingPanelHostProps): ReactElement {
-  const { entry, component, pageActive, categoryActive, locale, data, openInstrument } = props;
+  const { entry, component, pageActive, categoryActive, preload, locale, data, openInstrument } = props;
   const t = (key: DictKey, params?: Record<string, string | number>): string => {
     const template = dictOf(locale)[key];
     return params === undefined ? template : interp(template, params);
   };
   const step = entry.revealSize ?? 20;
-  const warm = pageActive && !categoryActive;
+  const warm = pageActive && preload === true && !categoryActive;
   const feed = useRankingFeed({
     ...(data === undefined ? {} : { data }),
     entry,
