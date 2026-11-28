@@ -53,6 +53,9 @@ export interface StateEvent {
   readonly type: 'attempt' | 'retry';
   readonly intentId: string;
   readonly seriesId?: string;
+  /** 市场身份；旧行没有，读侧才拆 seriesId。 */
+  readonly venue?: string;
+  readonly marketType?: string;
   readonly from?: number;
   readonly to?: number;
   readonly at: number;
@@ -104,6 +107,8 @@ function ddl(): string {
       type TEXT NOT NULL,
       intent_id TEXT NOT NULL,
       series_id TEXT,
+      venue TEXT,
+      market_type TEXT,
       from_ts INTEGER,
       to_ts INTEGER,
       at INTEGER NOT NULL,
@@ -122,6 +127,19 @@ function ddl(): string {
  *
  * 由 {@link stateDbFor} 按路径复用；直接调用只在需要独立连接的测试里。
  */
+/**
+ * 事件表的加法迁移。
+ *
+ * `CREATE TABLE IF NOT EXISTS` 不给旧表加列，而 schema 版本没变时不重建库；身份列
+ * 缺席就补上，旧行留空由读侧兜底。
+ * @param db - 已打开的库。
+ */
+function ensureEventColumns(db: DatabaseSync): void {
+  const columns = db.prepare('PRAGMA table_info(event)').all() as Row[];
+  if (!columns.some((column) => String(column['name']) === 'venue')) db.exec('ALTER TABLE event ADD COLUMN venue TEXT');
+  if (!columns.some((column) => String(column['name']) === 'market_type')) db.exec('ALTER TABLE event ADD COLUMN market_type TEXT');
+}
+
 export function openStateDb(path: string): StateDb {
   mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
@@ -136,6 +154,7 @@ export function openStateDb(path: string): StateDb {
     throw new Error(`lake: 状态库版本 ${version} 比本代码认识的 ${STATE_SCHEMA_VERSION} 新（${path}）`);
   }
   db.exec(ddl());
+  ensureEventColumns(db);
   // 临时表按连接隔离；`prune_ids` 在 prepare 前必须存在（SQLite 在 prepare 时校表）。
   db.exec('CREATE TEMP TABLE IF NOT EXISTS prune_ids(id TEXT PRIMARY KEY)');
   if (version === 0) db.exec(`PRAGMA user_version = ${STATE_SCHEMA_VERSION}`);
@@ -143,8 +162,8 @@ export function openStateDb(path: string): StateDb {
   const readStatement = db.prepare('SELECT value FROM object WHERE key=?');
   const writeStatement = db.prepare('INSERT OR REPLACE INTO object(key, value) VALUES(?, ?)');
   const appendStatement = db.prepare(`INSERT INTO event(
-    type, intent_id, series_id, from_ts, to_ts, at, outcome, code, message
-  ) VALUES(?,?,?,?,?,?,?,?,?)`);
+    type, intent_id, series_id, venue, market_type, from_ts, to_ts, at, outcome, code, message
+  ) VALUES(?,?,?,?,?,?,?,?,?,?,?)`);
   const eventsStatement = db.prepare('SELECT * FROM event ORDER BY seq');
   const statsStatement = db.prepare('SELECT COUNT(*) AS n, MIN(at) AS oldest, MAX(at) AS newest FROM event');
   const intentsStatement = db.prepare('SELECT DISTINCT intent_id AS id FROM event');
@@ -181,6 +200,8 @@ export function openStateDb(path: string): StateDb {
         event.type,
         event.intentId,
         event.seriesId ?? null,
+        event.venue ?? null,
+        event.marketType ?? null,
         event.from ?? null,
         event.to ?? null,
         event.at,
@@ -235,6 +256,8 @@ export function openStateDb(path: string): StateDb {
       return rows.map((row) => {
         const type = String(row['type']) === 'retry' ? 'retry' as const : 'attempt' as const;
         const seriesId = row['series_id'];
+        const venue = row['venue'];
+        const marketType = row['market_type'];
         const from = row['from_ts'];
         const to = row['to_ts'];
         const outcome = row['outcome'];
@@ -244,6 +267,8 @@ export function openStateDb(path: string): StateDb {
           type,
           intentId: String(row['intent_id']),
           ...(typeof seriesId === 'string' ? { seriesId } : {}),
+          ...(typeof venue === 'string' ? { venue } : {}),
+          ...(typeof marketType === 'string' ? { marketType } : {}),
           ...(typeof from === 'number' ? { from } : {}),
           ...(typeof to === 'number' ? { to } : {}),
           at: Number(row['at']),
