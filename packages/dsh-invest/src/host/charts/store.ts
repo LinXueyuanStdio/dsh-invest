@@ -1,17 +1,13 @@
 /**
- * 图库门面：一个工作区里的多张图、它们共用的索引，以及「第一次取用」时的迁移。
+ * 图库门面：一个工作区里的多张图与它们共用的索引。
  *
- * ## 为什么所有公开方法都先 `ensure()`
- *
- * 迁移不能挂在某条 HTTP 路由上：`backtest.run` 是 host 侧工具，agent 可以在**没人
- * 打开过界面**的工作区里先跑一次回测；挂在 `GET /charts` 上会让那个工作区的旧图
- * 永远不迁。所以入口只有这里一个，`ensure()` 记一次结果，后续调用是等同一个 promise。
+ * 所有公开方法都先 `ensure()`：首次取用时建一张默认图，`ensure()` 记一次结果，
+ * 后续调用等同一个 promise。
  *
  * ## 为什么每个 slug 一个 `DocumentStore`
  *
- * 同一份 `chart.json` 上的内存文档、写队列与 CAS 必须落在同一个实例上（与单图时代
- * `documentsByRoot` 的理由逐字相同）；不同 slug 之间则必须互不相通 —— 那正是
- * 「A 图的布局写进 B 图」这条反目标的防线。
+ * 同一份 `chart.json` 上的内存文档、写队列与 CAS 必须落在同一个实例上；不同 slug
+ * 之间则必须互不相通 —— 那正是「A 图的布局写进 B 图」这条反目标的防线。
  *
  * @module dsh-invest/host/charts/store
  */
@@ -54,7 +50,7 @@ export class ChartsError extends Error {
 
 /** 图库门面。 */
 export interface ChartsStore {
-  /** 迁移 + 首次建默认图；幂等。 */
+  /** 首次取用时建一张默认图；幂等。 */
   ensure(): Promise<void>;
   list(): Promise<ChartsList>;
   create(input?: CreateChartInput): Promise<{ slug: string }>;

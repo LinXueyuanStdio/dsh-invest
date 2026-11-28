@@ -419,7 +419,7 @@ It is still a local file rather than the system keychain — anyone who can read
 
 <details>
 <summary>5. Can data be lost? Can I migrate?</summary>
-A failed write cannot corrupt it: writes are atomic, and a main file that fails to parse falls back to the previous backup instead of being overwritten. Migrating is copying the whole `.dsh/invest/` directory. Upgrading from the old layout (`.dsh-invest/`) means renaming that directory to `.dsh/invest/` (and the global one likewise).
+A failed write cannot corrupt it: writes are atomic, and a main file that fails to parse falls back to the previous backup instead of being overwritten. Migrating is copying the whole `.dsh/invest/` directory.
 </details>
 
 <details>

@@ -16,8 +16,7 @@ import { join } from 'node:path';
 /**
  * 投资数据在工作区里的相对段。
  *
- * 单个工作区只有这一个数据根:图库、设置、缓存、自选、交易数据都在它下面。行情湖
- * 也早就在 `<workspace>/.dsh/invest/lake`,所以这里不再造一个与它并列的目录名。
+ * 单个工作区只有这一个数据根:图库、设置、缓存、自选、交易数据与行情湖都在它下面。
  */
 export const INVEST_SEGMENTS = ['.dsh', 'invest'] as const;
 
