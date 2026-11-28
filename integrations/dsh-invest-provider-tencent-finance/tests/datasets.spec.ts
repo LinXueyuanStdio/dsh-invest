@@ -464,6 +464,42 @@ describe('tencent QuoteFacet', () => {
     expect(batch.rows[0]?.cells).toEqual({ turnover: 1.5, vr: 1.2 });
   });
 
+  it('估值与规模写进 cells（市值折成元，0 不当值）', async () => {
+    const port = {
+      fetchJson: async () => ({ status: 200, body: quoteLine('sh600519', {
+        1: '贵州茅台', 3: '1472.36', 4: '1469.00', 5: '1469.99', 30: '20261127161454',
+        31: '3.36', 32: '0.23', 33: '1481.41', 34: '1452.99',
+        35: '1472.36/39808/5849112431', 37: '584911', 38: '0.32',
+        39: '22.40', 44: '18405.70', 45: '18405.70', 46: '6.79', 49: '0.81', 52: '21.41',
+      }, 60) }),
+    } as unknown as EgressPort;
+    const facet = createTencentQuoteFacet();
+    const batch = await facet.quote(['tencent:600519'], port, {
+      fields: ['pe', 'pe-static', 'pb', 'market-cap', 'float-market-cap'],
+    });
+    expect(batch.rows[0]?.cells).toEqual({
+      pe: 22.4,
+      'pe-static': 21.41,
+      pb: 6.79,
+      'market-cap': 18405.7 * 1e8,
+      'float-market-cap': 18405.7 * 1e8,
+    });
+  });
+
+  it('亏损股 PE/PB 为 0 时不写 cells（0 不是有效估值）', async () => {
+    const port = {
+      fetchJson: async () => ({ status: 200, body: quoteLine('sz300750', {
+        1: '宁德时代', 3: '300.00', 4: '298.00', 30: '20261118100000',
+        31: '2.00', 32: '0.67', 33: '302.00', 34: '297.00',
+        35: '300.00/100/3000000', 37: '300', 39: '0', 46: '0', 52: '0', 44: '0', 45: '0',
+      }, 60) }),
+    } as unknown as EgressPort;
+    const batch = await createTencentQuoteFacet().quote(['tencent:300750'], port, {
+      fields: ['pe', 'pe-static', 'pb', 'market-cap', 'float-market-cap'],
+    });
+    expect(batch.rows[0]?.cells).toBeUndefined();
+  });
+
   it('只返回被要求的 cells；不传 options 没有 cells', async () => {
     const port = {
       fetchJson: async () => ({ status: 200, body: quoteLine('sh600519', {

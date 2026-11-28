@@ -123,6 +123,22 @@ export interface RawQuote {
   readonly turnover?: number;
   /** 量比；上游没给时缺省。 */
   readonly vr?: number;
+  /** 市盈率 TTM；亏损或上游没给时缺省（`0` 不是有效的 PE）。 */
+  readonly pe?: number;
+  /** 市盈率（静态）；口径同上。 */
+  readonly peStatic?: number;
+  /** 市净率；口径同上。 */
+  readonly pb?: number;
+  /** 总市值（亿元）；口径同上。 */
+  readonly marketCapYi?: number;
+  /** 流通市值（亿元）；口径同上。 */
+  readonly floatCapYi?: number;
+}
+
+/** 有效的估值/规模数：腾讯对亏损或缺失一律给 0，`0` 不能当成一个值。 */
+function positiveOf(value: unknown): number | undefined {
+  const parsed = numberOf(value);
+  return parsed === undefined || parsed <= 0 ? undefined : parsed;
 }
 
 /**
@@ -130,7 +146,8 @@ export interface RawQuote {
  *
  * 列序（腾讯公开报价的固定位置）：`3` 最新价、`4` 昨收、`5` 今开、`30` 行情时间、
  * `31` 涨跌额、`32` 涨跌幅、`33` 最高、`34` 最低；成交额优先取 `35` 的
- * `价格/成交量/成交额` 第三段，没有再退到 `37`（万元）。
+ * `价格/成交量/成交额` 第三段，没有再退到 `37`（万元）。估值与规模：`39` PE(TTM)、
+ * `46` PB、`45` 总市值（亿元）、`44` 流通市值（亿元）、`52` PE(静)。
  * @param fields - `~` 分隔字段。
  * @returns 快照；关键字段缺失/非数时 undefined。
  */
@@ -148,6 +165,11 @@ export function parseQuoteFields(fields: readonly string[]): RawQuote | undefine
   const marketTime = formatMarketTime(fields[30]);
   const turnover = numberOf(fields[38]);
   const vr = numberOf(fields[49]);
+  const pe = positiveOf(fields[39]);
+  const peStatic = positiveOf(fields[52]);
+  const pb = positiveOf(fields[46]);
+  const marketCapYi = positiveOf(fields[45]);
+  const floatCapYi = positiveOf(fields[44]);
   if (
     price === undefined || price <= 0
     || previousClose === undefined || previousClose <= 0
@@ -163,6 +185,11 @@ export function parseQuoteFields(fields: readonly string[]): RawQuote | undefine
     price, previousClose, open, high, low, change, changePct, amount, marketTime,
     ...(turnover === undefined ? {} : { turnover }),
     ...(vr === undefined ? {} : { vr }),
+    ...(pe === undefined ? {} : { pe }),
+    ...(peStatic === undefined ? {} : { peStatic }),
+    ...(pb === undefined ? {} : { pb }),
+    ...(marketCapYi === undefined ? {} : { marketCapYi }),
+    ...(floatCapYi === undefined ? {} : { floatCapYi }),
   };
 }
 
@@ -573,10 +600,38 @@ export const DATASET_TITLES: Readonly<Record<string, LocalizedText>> = {
 };
 
 
+/** 亿元 → 元；市值字段与东财 `f20`（元）同一口径。 */
+function yuanOfYi(value: number | undefined): number | undefined {
+  return value === undefined ? undefined : value * 1e8;
+}
+
+/**
+ * 批量报价能填的非基础字段：字段 id 与取值一一对应。
+ *
+ * `caps.fields` 与 `cells` 用同一份表：两处分别写一个字段 id 时，漏改一处的表现是
+ * 「列在菜单里、永远显示 —」，而前端看不到任何报错。
+ */
+const QUOTE_CELLS: ReadonlyArray<readonly [string, (raw: RawQuote) => number | undefined]> = [
+  ['open', (raw) => raw.open],
+  ['high', (raw) => raw.high],
+  ['low', (raw) => raw.low],
+  ['turnover', (raw) => raw.turnover],
+  ['vr', (raw) => raw.vr],
+  ['pe', (raw) => raw.pe],
+  ['pe-static', (raw) => raw.peStatic],
+  ['pb', (raw) => raw.pb],
+  ['market-cap', (raw) => yuanOfYi(raw.marketCapYi)],
+  ['float-market-cap', (raw) => yuanOfYi(raw.floatCapYi)],
+];
+
 /** A 股批量报价切面：复用 `tencent:quotes` 的解析。 */
 export function createTencentQuoteFacet(): QuoteFacet {
   return {
-    caps: { markets: ['stock'], batch: QUOTES_MAX_SYMBOLS, fields: ['open', 'high', 'low', 'turnover', 'vr'] },
+    caps: {
+      markets: ['stock'],
+      batch: QUOTES_MAX_SYMBOLS,
+      fields: QUOTE_CELLS.map(([field]) => field),
+    },
     async quote(ids, port, options): Promise<QuoteBatch> {
       const requested = new Set(options?.fields ?? []);
       const symbols: string[] = [];
@@ -606,11 +661,11 @@ export function createTencentQuoteFacet(): QuoteFacet {
         }
         const timestamp = Date.parse(`${raw.marketTime.replace(' ', 'T')}+08:00`);
         const cells: Record<string, number> = {};
-        if (requested.has('open')) cells['open'] = raw.open;
-        if (requested.has('high')) cells['high'] = raw.high;
-        if (requested.has('low')) cells['low'] = raw.low;
-        if (requested.has('turnover') && raw.turnover !== undefined) cells['turnover'] = raw.turnover;
-        if (requested.has('vr') && raw.vr !== undefined) cells['vr'] = raw.vr;
+        for (const [field, valueOf] of QUOTE_CELLS) {
+          if (!requested.has(field)) continue;
+          const value = valueOf(raw);
+          if (value !== undefined) cells[field] = value;
+        }
         rows.push({
           instrumentId: id,
           price: raw.price,

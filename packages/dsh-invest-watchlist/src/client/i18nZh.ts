@@ -380,8 +380,10 @@ export const DICT_ZH = {
   'field.turnover': '换手率',
   'field.vr': '量比',
   'field.pe': '市盈率',
+  'field.pe-static': '市盈率（静）',
   'field.pb': '市净率',
   'field.market-cap': '总市值',
+  'field.float-market-cap': '流通市值',
   'field.funding': '资金费率',
 
 } as const;
