@@ -396,17 +396,22 @@ export function createInvestWorkbenchService(
     providerConfigPanels,
     charts: chartProviderRegistry,
     chart: chartContributionRegistry,
-    openInstrument: (instrumentId, template, name) => {
+    openInstrument: (target, template, name) => {
       if (options.pages === undefined) return false;
+      const input = typeof target === 'string' ? { instrumentId: target } : target;
+      const displayName = input.name ?? name;
       try {
         options.pages.open({
           kind: 'instrument',
           params: {
-            instrumentId,
+            instrumentId: input.instrumentId,
+            ...(input.venue === undefined ? {} : { venue: input.venue }),
+            ...(input.ticker === undefined ? {} : { ticker: input.ticker }),
+            ...(input.market === undefined ? {} : { market: input.market }),
             ...(template === undefined ? {} : { template }),
-            ...(name === undefined ? {} : { name }),
+            ...(displayName === undefined ? {} : { name: displayName }),
           },
-          title: name ?? instrumentId,
+          title: displayName ?? input.instrumentId,
         });
         return true;
       } catch {

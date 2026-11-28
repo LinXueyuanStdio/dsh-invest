@@ -11,7 +11,7 @@ import type { DetailResponse, DetailSection, NewsFeed, ProfileDocument } from '.
 import type { MarketApi } from '../../shared/chart-contributions/types.ts';
 import { DetailClientError, type DetailApi } from '../detail-api.ts';
 import type { DetailStream } from '../detail-stream.ts';
-import { initialDetailState, parseDetailSymbol, type DetailSectionState } from '../detail-model.ts';
+import { initialDetailState, detailIdentityOf, type DetailSectionState } from '../detail-model.ts';
 import {
   contributionMatchesTemplate,
   type DetailChartPort,
@@ -235,7 +235,7 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
     if (disposed || !visible) return;
     if (flights.has(section)) return;
     const generationAtStart = generation;
-    const { venue, ticker } = parseDetailSymbol(snapshot.target.instrumentId);
+    const { venue, ticker } = detailIdentityOf(snapshot.target);
     if (venue === '' || ticker === '') {
       sectionState(section, { status: 'empty', message: '无法解析标的。' });
       return;
@@ -264,7 +264,7 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
   };
 
   const syncSubscriptions = (): void => {
-    const { venue, ticker } = parseDetailSymbol(snapshot.target.instrumentId);
+    const { venue, ticker } = detailIdentityOf(snapshot.target);
     const wanted = new Set(desiredSections());
     for (const [section, off] of [...subs.entries()]) {
       if (wanted.has(section)) continue;
@@ -428,7 +428,7 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
     const state = snapshot.sections.news;
     const cursor = state.nextCursor;
     if (cursor === undefined) return;
-    const { venue, ticker } = parseDetailSymbol(snapshot.target.instrumentId);
+    const { venue, ticker } = detailIdentityOf(snapshot.target);
     if (venue === '' || ticker === '') return;
     const controller = new AbortController();
     moreFlight = controller;

@@ -10,7 +10,7 @@
 
 import { createElement, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { parseDetailSymbol } from '../../detail-model.ts';
+import { detailIdentityOf } from '../../detail-model.ts';
 import type { DetailSection } from '../../../shared/detail.ts';
 import type { InstrumentDetailTemplateProps } from '../types.ts';
 
@@ -21,7 +21,7 @@ import type { InstrumentDetailTemplateProps } from '../types.ts';
  */
 export function DockLayout(props: InstrumentDetailTemplateProps): ReactNode {
   const { ctx, state, slots } = props;
-  const parsed = parseDetailSymbol(ctx.target.instrumentId);
+  const parsed = detailIdentityOf(ctx.target);
   const section = (state.tab.startsWith('core:') ? state.tab.slice('core:'.length) : state.tab) as DetailSection;
   const active = state.sections[section];
   const tabs = slots.tabs();
