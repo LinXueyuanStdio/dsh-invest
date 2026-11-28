@@ -48,6 +48,7 @@ import {
   BOARD_FLOW_DATASET,
   INDUSTRY_RESEARCH_DATASET,
   CONVERTIBLE_BONDS_DATASET,
+  LPR_DATASET,
   BOARD_FLOW_PERIODS,
   BOARD_FLOW_TYPES,
   STOCK_SECTORS_DATASET,
@@ -108,6 +109,8 @@ import {
   type ConvertibleBondRow,
   type ConvertibleBondsPayload,
   type ConvertibleBondStatus,
+  type LprPayload,
+  type LprRow,
   type BoardFlowPeriod,
   type BoardFlowRow,
   type BoardFlowType,
@@ -2363,6 +2366,91 @@ function parseConvertibleBonds(
   return { count: rows.length, rows: rows.slice(0, limit) };
 }
 
+/** LPR 分页上限：1578 行总共 4 页，给 20 页是格式变化时的止损。 */
+const LPR_MAX_PAGES = 20;
+
+/** LPR 单页行数。 */
+const LPR_PAGE_SIZE = 500;
+
+/** LPR 一次最多返回多少期：全历史 1500 多期，给 2000 就够。 */
+const LPR_LIMIT_MAX = 2000;
+
+/**
+ * 翻完一个数据中心的报表。
+ *
+ * 只给「全历史」这种必须完整的读用：中途失败直接抛，不把半份历史当全历史。
+ * @param port - 出站面。
+ * @param reportName - 报表名。
+ * @param columns - 需要的列。
+ * @param sortColumns - 排序列。
+ * @param sortTypes - 排序方向。
+ * @param what - 诊断名。
+ * @returns 全部行。
+ */
+async function datacenterAllRows(
+  port: EgressPort,
+  reportName: string,
+  columns: string,
+  sortColumns: string,
+  sortTypes: string,
+  what: string,
+): Promise<readonly Record<string, unknown>[]> {
+  const rows: Record<string, unknown>[] = [];
+  for (let page = 1; page <= LPR_MAX_PAGES; page += 1) {
+    const query = new URLSearchParams({
+      reportName,
+      columns,
+      pageNumber: String(page),
+      pageSize: String(LPR_PAGE_SIZE),
+      sortColumns,
+      sortTypes,
+      source: 'WEB',
+      client: 'WEB',
+    });
+    const body = await getJson(
+      port,
+      `${DATACENTER_BASE}/api/data/v1/get?${query.toString()}`,
+      what,
+      'https://data.eastmoney.com/',
+    );
+    if (body['success'] === false) {
+      if (body['code'] === 9201) return rows;
+      throw new FeedError('upstream-error', `${what}返回失败。`);
+    }
+    const result = recordOf(body['result']);
+    const data = result?.['data'];
+    if (!Array.isArray(data)) {
+      throw new FeedError('upstream-error', `${what}缺少 data 数组，接口可能已变。`);
+    }
+    for (const raw of data) {
+      const row = recordOf(raw);
+      if (row !== undefined) rows.push(row);
+    }
+    const pages = numberOf(result?.['pages']) ?? 1;
+    if (page >= pages) return rows;
+  }
+  throw new FeedError('upstream-error', `${what}超过 ${String(LPR_MAX_PAGES)} 页仍未取完，接口可能已变。`);
+}
+
+/** 解析 LPR 行；旧机制的「贷款基准利率」行 LPR1Y 为空，按上游约定剔除。 */
+function parseLpr(
+  raw: readonly Record<string, unknown>[],
+  from: string | undefined,
+  limit: number,
+): LprPayload {
+  const rows: LprRow[] = [];
+  for (const row of raw) {
+    const date = dateTextOf(row['TRADE_DATE']);
+    const lpr1y = numberOf(row['LPR1Y']);
+    if (date === undefined || lpr1y === undefined) continue;
+    if (from !== undefined && date < from) continue;
+    const lpr5y = numberOf(row['LPR5Y']);
+    rows.push({ date, lpr1y, ...(lpr5y === undefined ? {} : { lpr5y }) });
+  }
+  rows.sort((left, right) => right.date.localeCompare(left.date));
+  return { count: rows.length, rows: rows.slice(0, limit) };
+}
+
 /** 造 dataset 的可注入面（测试用；生产缺省值）。 */
 export interface DatasetOptions {
   /** 当前毫秒；涨停池的缺省 `date` 与日历的窗口起点用它算北京时间今天。 */
@@ -3585,12 +3673,45 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     },
   };
 
+  const lpr: DatasetProvider = {
+    ...baseOf(
+      LPR_DATASET,
+      { zh: 'LPR', en: 'Loan prime rate' },
+      { zh: '贷款市场报价利率全历史（1 年 / 5 年）', en: 'Full history of the 1y and 5y loan prime rates' },
+    ),
+    minIntervalMs: 3_600_000,
+    cacheTtlMs: 3_600_000,
+    params: {
+      from: { type: 'string', description: '起始日 YYYY-MM-DD，缺省全历史' },
+      limit: { type: 'number', description: `返回条数 1–${LPR_LIMIT_MAX}，缺省 60` },
+    },
+    async read(ctx) {
+      const rawFrom = ctx.params['from'];
+      if (rawFrom !== undefined && (typeof rawFrom !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(rawFrom))) {
+        throw new FeedError('bad-args', 'from 必须是 YYYY-MM-DD。');
+      }
+      const rawLimit = ctx.params['limit'];
+      const limit = typeof rawLimit === 'number' && Number.isFinite(rawLimit)
+        ? Math.min(LPR_LIMIT_MAX, Math.max(1, Math.round(rawLimit)))
+        : 60;
+      const rows = await datacenterAllRows(
+        ctx.port,
+        'RPTA_WEB_RATE',
+        'TRADE_DATE,LPR1Y,LPR5Y',
+        'TRADE_DATE',
+        '-1',
+        '东财 LPR',
+      );
+      return parseLpr(rows, rawFrom, limit);
+    },
+  };
+
   return [
     hotStocks, hotSectors, limitUp, breadth, indexQuotes, movers, hotspots,
     capitalFlow, calendar, ma, headlines, flash, trends, symbolTrends, indexConstituents,
     boardMembers, stockSectors, stockFundFlow, stockResearch, stockOwnership, etfHoldings,
     etfQuotes, hkMovers, usMovers, stRisk, lockup, lhb,
-    monitor, anomaly, ipo, hotRank, limitPools, boardFlow, industryResearch, convertibleBonds,
+    monitor, anomaly, ipo, hotRank, limitPools, boardFlow, industryResearch, convertibleBonds, lpr,
   ];
 }
 

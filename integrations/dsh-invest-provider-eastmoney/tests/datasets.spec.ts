@@ -30,6 +30,7 @@ import {
   BOARD_FLOW_DATASET,
   INDUSTRY_RESEARCH_DATASET,
   CONVERTIBLE_BONDS_DATASET,
+  LPR_DATASET,
   MONITOR_DATASET,
   ANOMALY_DATASET,
   IPO_DATASET,
@@ -153,7 +154,7 @@ function providerOf(
 }
 
 describe('dataset 声明', () => {
-  it('三十五个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
+  it('三十六个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
     const all = eastmoneyDatasetProviders();
     expect(all.map((one) => one.id)).toEqual([
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
@@ -167,7 +168,7 @@ describe('dataset 声明', () => {
       HK_MOVERS_DATASET, US_MOVERS_DATASET,
       ST_RISK_DATASET, LOCKUP_DATASET, LHB_DATASET,
       MONITOR_DATASET, ANOMALY_DATASET, IPO_DATASET, HOT_RANK_DATASET, LIMIT_POOLS_DATASET,
-      BOARD_FLOW_DATASET, INDUSTRY_RESEARCH_DATASET, CONVERTIBLE_BONDS_DATASET,
+      BOARD_FLOW_DATASET, INDUSTRY_RESEARCH_DATASET, CONVERTIBLE_BONDS_DATASET, LPR_DATASET,
     ]);
     const interval = new Map(all.map((one) => [one.id, one.minIntervalMs]));
     const ttl = new Map(all.map((one) => [one.id, one.cacheTtlMs]));
@@ -2539,6 +2540,64 @@ describe('eastmoney:convertible-bonds', () => {
   it('缺 data 数组是 upstream-error', async () => {
     const { port } = fakePort(() => ({ body: { success: true, code: 0, result: { count: 0 } } }));
     await expect(read(providerOf(CONVERTIBLE_BONDS_DATASET), {}, port))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+  });
+});
+
+/* ── LPR ─────────────────────────────────────────────────── */
+
+describe('eastmoney:lpr', () => {
+  /** 三行：两期 LPR + 一行旧机制的贷款基准利率（LPR1Y 为空）。 */
+  const LPR_PAGE_1 = [
+    { TRADE_DATE: '2026-11-20 00:00:00', LPR1Y: 3, LPR5Y: 3.5 },
+    { TRADE_DATE: '2026-10-20 00:00:00', LPR1Y: 3, LPR5Y: 3.5 },
+    { TRADE_DATE: '2015-10-24 00:00:00', LPR1Y: null, LPR5Y: null },
+  ];
+  const LPR_PAGE_2 = [
+    { TRADE_DATE: '2019-08-20 00:00:00', LPR1Y: 4.25, LPR5Y: 4.85 },
+    { TRADE_DATE: '2019-08-19 00:00:00', LPR1Y: 4.31, LPR5Y: null },
+  ];
+
+  function lprPort(pages = 2): { port: EgressPort; urls: string[] } {
+    return fakePort((url) => {
+      const page = Number(new URL(url).searchParams.get('pageNumber'));
+      const data = page === 1 ? LPR_PAGE_1 : LPR_PAGE_2;
+      return { body: { success: true, code: 0, result: { count: 5, pages, data } } };
+    });
+  }
+
+  it('翻完所有页、剔除旧贷款基准利率行、最新在前', async () => {
+    const { port, urls } = lprPort();
+    const payload = await read(providerOf(LPR_DATASET), {}, port) as {
+      count: number; rows: Array<{ date: string; lpr1y: number; lpr5y?: number }>;
+    };
+    expect(urls).toHaveLength(2);
+    expect(payload.count).toBe(4);
+    expect(payload.rows.map((one) => one.date)).toEqual([
+      '2026-11-20', '2026-10-20', '2019-08-20', '2019-08-19',
+    ]);
+    expect(payload.rows[2]).toMatchObject({ lpr1y: 4.25, lpr5y: 4.85 });
+    // 2019-08 之前的旧机制 1 年期没有 5 年期品种
+    expect(payload.rows[3]?.lpr5y).toBeUndefined();
+  });
+
+  it('from 过滤与 limit 截断：count 是过滤后的总数', async () => {
+    const { port } = lprPort();
+    const payload = await read(providerOf(LPR_DATASET), { from: '2020-01-01', limit: 1 }, port) as {
+      count: number; rows: unknown[];
+    };
+    expect(payload.count).toBe(2);
+    expect(payload.rows).toHaveLength(1);
+  });
+
+  it('from 格式错是 bad-args；页数异常（超过上限）抛错', async () => {
+    const { port } = lprPort();
+    await expect(read(providerOf(LPR_DATASET), { from: '20261120' }, port))
+      .rejects.toMatchObject({ code: 'bad-args' });
+    const endless = fakePort(() => ({
+      body: { success: true, code: 0, result: { count: 999999, pages: 999, data: LPR_PAGE_1 } },
+    })).port;
+    await expect(read(providerOf(LPR_DATASET), {}, endless))
       .rejects.toMatchObject({ code: 'upstream-error' });
   });
 });

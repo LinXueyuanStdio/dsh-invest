@@ -1029,3 +1029,24 @@ export interface ConvertibleBondsPayload {
   readonly count: number;
   readonly rows: readonly ConvertibleBondRow[];
 }
+
+/** 贷款市场报价利率（LPR）全历史。 */
+export const LPR_DATASET = 'eastmoney:lpr';
+
+/** 一期 LPR。 */
+export interface LprRow {
+  /** 报价日 `YYYY-MM-DD`。 */
+  readonly date: string;
+  /** 1 年期（百分数）。 */
+  readonly lpr1y: number;
+  /** 5 年期（百分数）；2019-08-20 之前没有这个品种。 */
+  readonly lpr5y?: number;
+}
+
+/** `eastmoney:lpr` 的载荷。 */
+export interface LprPayload {
+  /** 过滤后的总条数（不只是 `rows` 那一段）。 */
+  readonly count: number;
+  /** 报价日倒序（最新在前）。 */
+  readonly rows: readonly LprRow[];
+}
