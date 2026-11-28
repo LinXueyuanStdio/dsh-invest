@@ -212,6 +212,16 @@ describe('辅助', () => {
     });
   });
 
+  it('replaceGroupItems 用候选带的 provider，不拆 instrumentId 前缀', () => {
+    const doc = {
+      ...DOC,
+      groups: [...DOC.groups, { id: 'g2', name: 'B', parentId: null, order: 1 }],
+      items: [],
+    };
+    const next = replaceGroupItems(doc, 'g2', ['legacy:600519'], 10, new Map([['legacy:600519', 'eastmoney.sh.stock']]));
+    expect(next.find((item) => item.groupId === 'g2')).toMatchObject({ provider: 'eastmoney.sh.stock' });
+  });
+
   it('dynamicGroupId 每次都不同', () => {
     expect(dynamicGroupId(1)).not.toBe(dynamicGroupId(1));
   });

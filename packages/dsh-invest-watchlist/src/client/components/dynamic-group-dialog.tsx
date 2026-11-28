@@ -129,7 +129,8 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
   const sourceCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const candidate of candidates) {
-      const venue = candidate.instrumentId.split(':')[0] ?? '';
+      const colon = candidate.instrumentId.indexOf(':');
+      const venue = candidate.provider ?? (colon > 0 ? candidate.instrumentId.slice(0, colon) : '');
       counts.set(venue, (counts.get(venue) ?? 0) + 1);
     }
     return sources.map((id) => ({

@@ -144,6 +144,7 @@ export async function loadDynamicCandidates(
     if (quote === undefined) return [];
     return [{
       instrumentId: id,
+      provider: entry.venue,
       code: entry.ticker,
       name: quote.name ?? entry.base,
       price: quote.price,
