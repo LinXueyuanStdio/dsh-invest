@@ -49,34 +49,6 @@ function ErrorBody(props: {
   }, copy(props.locale, '重试', 'Retry')));
 }
 
-/** 一条 16px 线性图标（不引入图标库）。 */
-function NewsIcon(kind: 'news' | 'clock' | 'external'): ReactNode {
-  const paths = kind === 'news'
-    ? [
-      createElement('path', { key: 'a', d: 'M3 3.5h7.5A1.5 1.5 0 0 1 12 5v7.5H4.5A2.5 2.5 0 0 1 2 10V4.5A1 1 0 0 1 3 3.5Z' }),
-      createElement('path', { key: 'b', d: 'M4.5 6.5h5M4.5 9h3.5' }),
-    ]
-    : kind === 'clock'
-      ? [
-        createElement('circle', { key: 'a', cx: '8', cy: '8', r: '5.5' }),
-        createElement('path', { key: 'b', d: 'M8 4.8v3.4l2.2 1.3' }),
-      ]
-      : [
-        createElement('path', { key: 'a', d: 'M6.5 3.5h6v6M12 4 8 8' }),
-        createElement('path', { key: 'b', d: 'M11.5 9.5v2A1.5 1.5 0 0 1 10 13H4.5A1.5 1.5 0 0 1 3 11.5V6a1.5 1.5 0 0 1 1.5-1.5h2' }),
-      ];
-  return createElement('svg', {
-    className: `dsh-invest-detail-news-icon dsh-invest-detail-news-icon-${kind}`,
-    viewBox: '0 0 16 16',
-    fill: 'none',
-    stroke: 'currentColor',
-    'stroke-width': 1.3,
-    'stroke-linecap': 'round',
-    'stroke-linejoin': 'round',
-    'aria-hidden': 'true',
-  }, ...paths);
-}
-
 /** 新闻列表。 */
 function NewsBody(props: {
   readonly state: DetailSectionState;
@@ -102,15 +74,10 @@ function NewsBody(props: {
         const external = item.url !== undefined && /^https?:\/\//i.test(item.url);
         const content = [
           createElement('div', { className: 'dsh-invest-detail-news-top', key: 'top' },
-            createElement('span', { className: 'dsh-invest-detail-news-source' },
-              createElement('span', { className: 'dsh-invest-detail-news-source-icon' }, NewsIcon('news')),
-              createElement('span', null, item.source)),
-            createElement('span', { className: 'dsh-invest-detail-news-time' },
-              NewsIcon('clock'),
-              createElement('span', null, formatRelativeTime(item.publishedAt)))),
+            createElement('span', { className: 'dsh-invest-detail-news-source' }, item.source),
+            createElement('span', { className: 'dsh-invest-detail-news-time' }, formatRelativeTime(item.publishedAt))),
           createElement('span', { className: 'dsh-invest-detail-news-title', key: 't' }, item.title),
           item.summary === undefined ? null : createElement('span', { className: 'dsh-invest-detail-news-summary', key: 's' }, item.summary),
-          external ? createElement('span', { className: 'dsh-invest-detail-news-arrow', key: 'arrow' }, NewsIcon('external')) : null,
         ];
         return external
           ? createElement('a', {
