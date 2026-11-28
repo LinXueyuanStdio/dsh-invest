@@ -5,6 +5,7 @@
 
 不要开worktree或分支，请直接在本仓库 main 干活。可能有其他 agent 在同时干活，你提交自己的改动就行，不要丢弃别人的改动。
 实现小功能后测试时，不允许跑全量测试，只允许跑自己的那部分测试。
+任务完成后都要把自己的修改 commit 一下。
 
 ## 这是什么
 
@@ -212,6 +213,8 @@ src/client/frame-batch.ts 每帧批处理原语(拖动与缩放共用;调度器�
 `console` 只用来静音预期噪声;**不要** `vi.spyOn(console, …)` 再断言调用次数或文案 ——
 日志措辞会变,行为不会。要观察诊断就走代码已经注入的 `warn` 端口
 (`createChannel({ warn })`、`createLakeScheduler({ warn })` 这类),那才是契约。
+
+完全迁移时不允许对旧的实现进行断言和测试。
 
 ## 服务注入的判据
 
@@ -457,7 +460,9 @@ ticket 进 `.scratch/<feature>/issues/`。见 `docs/agents/issue-tracker.md`。
 没有 `GLOSSARY.md`：领域词与不可逆裁定的真源是 `docs/architecture/` 的编号篇与 `D-xx`。
 见 `docs/agents/domain.md`。
 
-## 提交前
+## push 到 github 前
+
+以下不能在实现功能和 commit 时做（实现时只能测对应的实现，不允许跑全量检查），只能在 commit 后要 push 到 github 前做。
 
 ```bash
 pnpm run check:all   # pine 构建 → 核心 check:all(含 build/typecheck/verify/verify:plugin/test)→ pine check:all
