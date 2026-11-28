@@ -336,6 +336,31 @@ export function topZ(doc: Pick<CanvasDocument, 'cards'>): number {
   return doc.cards.reduce((max, card) => Math.max(max, card.z), 0);
 }
 
+/**
+ * 新卡的默认位置:接在现有内容的右侧,与最上面一张卡对齐。
+ *
+ * agent 省略 x/y 时不能落到 (0,0) 压住已有卡片(参照实现也会把重叠的新节点向右顺延)。
+ * @param doc - 当前文档。
+ * @param size - 新卡尺寸。
+ * @returns 画布坐标。
+ */
+export function nextCardPosition(
+  doc: Pick<CanvasDocument, 'cards'>,
+  size: { readonly w: number; readonly h: number },
+): { readonly x: number; readonly y: number } {
+  if (doc.cards.length === 0) return { x: 0, y: 0 };
+  let right = -Infinity;
+  let top = Infinity;
+  for (const card of doc.cards) {
+    right = Math.max(right, card.x + card.w);
+    top = Math.min(top, card.y);
+  }
+  return {
+    x: Math.round((Number.isFinite(right) ? right : 0) + 80),
+    y: Math.round(Number.isFinite(top) ? top : 0),
+  };
+}
+
 /** 一张卡的边界。 */
 export function cardBounds(card: Pick<CanvasCard, 'x' | 'y' | 'w' | 'h'>): {
   readonly left: number;
@@ -543,14 +568,17 @@ export function addCard(
   if (doc.cards.some((card) => card.id === id)) {
     throw new CanvasShapeError('bad-args', `卡片 id 已存在:${id}`);
   }
+  const position = input.x === undefined && input.y === undefined
+    ? nextCardPosition(doc, size)
+    : { x: input.x ?? 0, y: input.y ?? 0 };
   const card: CanvasCard = {
     id,
     type,
     ...(optionalTextOf(input.title, '卡片标题', CANVAS_MAX_TITLE) === undefined
       ? {}
       : { title: optionalTextOf(input.title, '卡片标题', CANVAS_MAX_TITLE) }),
-    x: input.x === undefined ? 0 : finiteOf(input.x, '卡片 x', -CANVAS_COORD_LIMIT, CANVAS_COORD_LIMIT),
-    y: input.y === undefined ? 0 : finiteOf(input.y, '卡片 y', -CANVAS_COORD_LIMIT, CANVAS_COORD_LIMIT),
+    x: finiteOf(position.x, '卡片 x', -CANVAS_COORD_LIMIT, CANVAS_COORD_LIMIT),
+    y: finiteOf(position.y, '卡片 y', -CANVAS_COORD_LIMIT, CANVAS_COORD_LIMIT),
     ...size,
     z: input.z === undefined ? topZ(doc) + 1 : integerOf(input.z, '卡片 z', 1, 1_000_000),
     enabled: input.enabled !== false,

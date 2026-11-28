@@ -34,6 +34,7 @@ import {
   type CanvasSubscription,
   type CanvasSide,
 } from '../shared/canvas.ts';
+import { applyCanvasOps, canvasOpsOf, CANVAS_MAX_OPS } from '../shared/ops.ts';
 import { CanvasStoreError, type CanvasStore } from './store.ts';
 
 /** 动作失败码:能原样交给核心的只有这两个;其余折成 `not-implemented`。 */
@@ -310,6 +311,39 @@ export function registerCanvasActions(registry: ActionRegistry, deps: CanvasActi
         const removed = await store.remove(workspaceOf(context, env), canvas);
         if (!removed) throw new CanvasActionError('bad-args', `没有这个画布:${canvas}`);
         return { slug: canvas, removed: true };
+      });
+    },
+  });
+
+  action({
+    name: 'canvas.apply_ops',
+    side: 'host',
+    class: 'display',
+    title: '批量改画布:一次事务应用多条操作(加删卡 / 挪卡改尺寸 / 连线 / 改订阅),最多 200 条',
+    args: {
+      type: 'object',
+      properties: {
+        canvas: CANVAS_ARG,
+        ops: {
+          type: 'array',
+          description: `操作数组,最多 ${CANVAS_MAX_OPS} 条;type 支持 add_card / remove_card / move_card / resize_card / update_card / connect / disconnect / set_subscription`,
+          items: { type: 'object' },
+        },
+      },
+      required: ['canvas', 'ops'],
+    },
+    displayAt: DISPLAY_AT,
+    idempotency: 'mutable',
+    async run(args, context) {
+      return run(async () => {
+        const value = argsOf(args);
+        const canvas = text(value, 'canvas');
+        const ops = canvasOpsOf(value['ops']);
+        const workspace = workspaceOf(context, env);
+        const current = await store.load(workspace, canvas);
+        const { document, summary } = applyCanvasOps(current, ops);
+        const saved = await store.save(workspace, canvas, document, current.revision);
+        return { slug: canvas, summary, document: saved };
       });
     },
   });

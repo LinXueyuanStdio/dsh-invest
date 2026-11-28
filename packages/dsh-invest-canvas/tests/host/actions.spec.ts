@@ -41,6 +41,7 @@ describe('canvas.* 动作', () => {
   it('注册了全部动作,撤销一次全摘掉', () => {
     expect([...actions.keys()].sort()).toEqual([
       'canvas.add_card',
+      'canvas.apply_ops',
       'canvas.connect',
       'canvas.create',
       'canvas.delete',
@@ -96,6 +97,41 @@ describe('canvas.* 动作', () => {
     const subscribedCard = (subscribed['document'] as { cards: Array<{ id: string; subscription?: { id: string } }> }).cards
       .find((one) => one.id === cardIds[0]);
     expect(subscribedCard?.subscription?.id).toBe('eastmoney:hot-stocks');
+  });
+
+  it('apply_ops 一批只写一次盘,并回报变化摘要', async () => {
+    const { slug } = await run('canvas.create', { name: 'Batch' }) as { slug: string };
+    const applied = await run('canvas.apply_ops', {
+      canvas: slug,
+      ops: [
+        { type: 'add_card', cardType: 'note', id: 'c-1', x: 0, y: 0 },
+        { type: 'add_card', cardType: 'quote', id: 'c-2', x: 300, y: 0 },
+        { type: 'connect', from: 'c-1', to: 'c-2' },
+        { type: 'set_subscription', card: 'c-2', subscription: { id: 'sina:global' } },
+      ],
+    });
+    expect((applied['document'] as { revision: number }).revision).toBe(2);
+    expect((applied['document'] as { cards: unknown[] }).cards).toHaveLength(2);
+    expect((applied['summary'] as { addedEdgeIds: string[] }).addedEdgeIds).toHaveLength(1);
+    const read = await run('canvas.get', { canvas: slug });
+    expect((read['document'] as { edges: unknown[] }).edges).toHaveLength(1);
+  });
+
+  it('apply_ops 里任何一条失败都不写盘', async () => {
+    const { slug } = await run('canvas.create', { name: 'Atomic' }) as { slug: string };
+    await run('canvas.add_card', { canvas: slug, type: 'note', id: 'c-1' });
+    const before = await run('canvas.get', { canvas: slug });
+    await expect(run('canvas.apply_ops', {
+      canvas: slug,
+      ops: [
+        { type: 'add_card', cardType: 'note' },
+        { type: 'connect', from: 'c-1', to: 'missing' },
+      ],
+    })).rejects.toMatchObject({ code: 'bad-args' });
+    const after = await run('canvas.get', { canvas: slug });
+    expect((after['document'] as { revision: number }).revision)
+      .toBe((before['document'] as { revision: number }).revision);
+    expect((after['document'] as { cards: unknown[] }).cards).toHaveLength(1);
   });
 
   it('删卡连带删线;断线只删线', async () => {

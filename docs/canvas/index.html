@@ -459,20 +459,77 @@
         </tbody>
       </table>
 
-      <h3>用户点名的 basketikun/infinite-canvas</h3>
+      <h3>本地参照复核:infinite-canvas v1.0.0</h3>
       <p>
-        <a href="https://github.com/basketikun/infinite-canvas">infinite-canvas</a> 是一份很完整的
-        无限画布**应用**:MIT、10,749★、2,507 fork,2026-11-27 仍在 push。它适合当 UX 参照
-        (多画布项目、小地图、撤销重做、节点连线、导入导出),但不能当依赖:
+        仓库把 <code>references/infinite-canvas</code> 指向本地 checkout(<code>VERSION</code> 为
+        <code>v1.0.0</code>,提交 <code>a848b469</code>,2026-11-27;MIT)。复核后最重要的结论是:
+        <strong>它不是「另一个 React Flow」—— 画布引擎是自己写的 React 组件</strong>
+        (<code>packages/workbench/src/components/canvas/infinite-canvas.tsx:23</code>,文件头只
+        import 主题、store 与类型)。这反过来印证了本包不引节点图库的决定。
       </p>
-      <ul>
-        <li><code>packages/workbench</code> 的包名是 <code>@infinite-canvas/workbench</code>,<code>private: true</code>,
-          <code>exports</code> 直接指向 <code>src/*.tsx</code> —— 它是应用源码,不是可发布的库;</li>
-        <li>React 19 + Tailwind + 应用级依赖(AI SDK、react-router、radix 等),与 React 18 宿主冲突;</li>
-        <li>README 自己写明「目前处于开发阶段,不保证历史数据兼容」。画布引擎没有独立版本与数据契约。</li>
-      </ul>
+      <p>
+        它仍然是一份<strong>应用</strong>而不是可嵌入的库:<code>@infinite-canvas/workbench</code> 是
+        <code>private: true</code>、<code>exports</code> 直接指向 <code>src/*.tsx</code>、React 19 +
+        Tailwind + 应用级依赖(AI SDK、react-router 等)。所以照抄代码不行,抄模式可以。
+      </p>
+      <table>
+        <thead><tr><th>它做对的</th><th>证据(本地 checkout)</th><th>本包的决定</th></tr></thead>
+        <tbody>
+          <tr>
+            <td>文档操作是纯函数事务:任何一条失败,输入文档保持原样</td>
+            <td><code>packages/shared/src/canvas/ops/apply.ts:5-20</code> 的 op 联合;<code>:34-37</code> 的「只应用文档修改…失败时输入文档保持原样」</td>
+            <td><strong>已采纳</strong>:<code>canvas.apply_ops</code>(最多 200 条,只写一次盘)</td>
+          </tr>
+          <tr>
+            <td>agent 用一条批量工具改多节点,只回「变了什么」</td>
+            <td><code>packages/shared/src/canvas/tools/schemas.ts:84</code>(<code>max(200)</code>);<code>packages/shared/src/canvas/tools/tools.ts:111-140</code>(created / changed / deleted / added / removed 摘要)</td>
+            <td><strong>已采纳</strong>:返回 <code>summary</code>(新建 / 删除 / 变化卡,增删线)</td>
+          </tr>
+          <tr>
+            <td>新节点与旧内容重叠时向右顺延</td>
+            <td><code>packages/workbench/src/lib/canvas/canvas-agent-ops.ts:20-33</code>(<code>avoidOverlap</code>,间距 40)</td>
+            <td><strong>已采纳</strong>:省略 x/y 时落在现有内容右侧 80px(<code>nextCardPosition</code>)</td>
+          </tr>
+          <tr>
+            <td>撤销 / 重做 + 手势预览(拖动过程不入历史,结束时提交一次)</td>
+            <td><code>packages/workbench/src/lib/canvas/canvas-session.ts:13</code>、<code>:117-135</code>(past 最多 49 份)、<code>:181-212</code>(beginPreview/update/commit/cancel)、<code>:212-231</code>(undo/redo)</td>
+            <td><strong>未采纳</strong>:需要改页面与手势层,列进下一轮</td>
+          </tr>
+          <tr>
+            <td>viewport 是「偏好」而不是文档:<code>revision</code> 不因平移缩放增加,单独 500ms 防抖持久化</td>
+            <td><code>canvas-session.ts:235-242</code>;<code>packages/workbench/src/stores/canvas/use-canvas-store.ts:47-54</code>、<code>:500</code>(viewport/背景/信息开关不计入文档变化)</td>
+            <td><strong>未采纳</strong>:当前 <code>view</code> 在 <code>layout.json</code> 里,平移会和 agent 写抢 revision;列进下一轮</td>
+          </tr>
+          <tr>
+            <td>拖动 / 平移按 <code>requestAnimationFrame</code> 批处理</td>
+            <td><code>infinite-canvas.tsx:157-176</code>(平移);<code>pages/canvas/project.tsx:793-812</code>(拖动)</td>
+            <td><strong>未采纳</strong>:当前逐事件更新;列进下一轮</td>
+          </tr>
+          <tr>
+            <td>四角缩放手柄、48px 端口命中区、小地图、多选浮动工具条</td>
+            <td><code>components/canvas/canvas-node.tsx:149-150</code>(最小 220×160)、<code>:349-352</code>(四角)、<code>:404</code>(<code>size-12</code> 命中区);<code>canvas-mini-map.tsx:9</code>;<code>canvas-selection-toolbar.tsx:12</code></td>
+            <td><strong>未采纳</strong>:本包单角手柄 + 10px 端口 + 无小地图;逻辑图优先密度,列进下一轮</td>
+          </tr>
+          <tr>
+            <td>分组、复制粘贴、导入导出、生成流程</td>
+            <td><code>packages/shared/src/canvas/ops/groups.ts</code>;节点面板/素材库等应用级能力</td>
+            <td><strong>不采纳</strong>:超出「投资逻辑图」的目标,是媒体工作台的能力</td>
+          </tr>
+          <tr>
+            <td>多窗口「最后保存者赢」,不做覆盖拦截</td>
+            <td><code>AGENTS.md</code>「项目注意事项」:不考虑多人/多窗口协作,不做覆盖拦截</td>
+            <td><strong>不采纳</strong>:本包的写者有页面和 agent 两类,保留 CAS 409 与重载</td>
+          </tr>
+          <tr>
+            <td>滚轮始终缩放,范围 5%–500%</td>
+            <td><code>infinite-canvas.tsx:94-118</code>(<code>1.1^(deltaY/100)</code>,<code>clamp 0.05–5</code>)</td>
+            <td><strong>不采纳</strong>:触控板两指滚动在本仓库用于平移;25%–250% 保证卡片文字可读</td>
+          </tr>
+        </tbody>
+      </table>
       <p class="muted">
-        结论:可作为交互与信息密度的参照,不能作为画布内核。
+        已采纳的三项都落在 <code>shared</code> / <code>host</code> 层,可以在不碰页面手势的前提下独立验证;
+        未采纳的四项都需要改 <code>canvas-page</code> / <code>surface</code>,列在 §12 的下一轮清单里。
       </p>
 
       <h3>tldraw 为什么直接排除</h3>
@@ -775,6 +832,7 @@ ctx.slots.inject('dsh-invest-canvas.types', () => ctx.slots.register(
           <tr><td><code>canvas.create</code></td><td><code>name?</code></td><td><code>{ slug, document }</code></td><td>mutable</td></tr>
           <tr><td><code>canvas.rename</code></td><td><code>canvas, name</code></td><td><code>{ slug, document }</code></td><td>mutable</td></tr>
           <tr><td><code>canvas.delete</code></td><td><code>canvas</code></td><td><code>{ slug, removed: true }</code></td><td>mutable</td></tr>
+          <tr><td><code>canvas.apply_ops</code></td><td><code>canvas, ops[]</code>(最多 200 条)</td><td><code>{ slug, summary, document }</code></td><td>mutable</td></tr>
           <tr><td><code>canvas.add_card</code></td><td><code>canvas, type, x?, y?, w?, h?, title?, config?, subscription?</code></td><td><code>{ slug, card, document }</code></td><td>mutable</td></tr>
           <tr><td><code>canvas.remove_card</code></td><td><code>canvas, card</code></td><td><code>{ slug, removedEdges[], document }</code></td><td>mutable</td></tr>
           <tr><td><code>canvas.move_card</code></td><td><code>canvas, card, x, y</code></td><td><code>{ slug, document }</code></td><td>mutable</td></tr>
@@ -998,7 +1056,8 @@ invest_action('canvas.connect', {
         <tbody>
           <tr><td><code>tests/host/canvas-model.spec.ts</code></td><td>归一化、坏文档、尺寸下限、加删卡、连线、slug</td></tr>
           <tr><td><code>tests/host/store.spec.ts</code></td><td>读不造东西、原子写、CAS、坏文件、改名、.trash</td></tr>
-          <tr><td><code>tests/host/actions.spec.ts</code></td><td>13 条动作、撤销、无工作区、自环、删卡连带删线</td></tr>
+          <tr><td><code>tests/host/ops.spec.ts</code></td><td>批量解析与上限、顺序应用、变化摘要、失败不落半成品、默认落点</td></tr>
+          <tr><td><code>tests/host/actions.spec.ts</code></td><td>14 条动作、批量事务原子性、无工作区、自环、删卡连带删线</td></tr>
           <tr><td><code>tests/host/routes.spec.ts</code></td><td>本机门、工作区头、create/list/get/save/rename/delete、409、resolve</td></tr>
           <tr><td><code>tests/client/geometry.spec.ts</code></td><td>视图变换、缩放锚点、网格 + 辅助线、框选、边路径、适应画布</td></tr>
           <tr><td><code>tests/client/slots.spec.ts</code></td><td>priority 最小者生效、order 排序、描述符、entrySeated</td></tr>
@@ -1008,7 +1067,7 @@ invest_action('canvas.connect', {
           <tr><td><code>tests/client/i18n.spec.ts</code> / <code>styles.spec.ts</code></td><td>双语 key 与占位符奇偶、命名空间、容器查询、触控规则</td></tr>
         </tbody>
       </table>
-      <p class="muted">共 11 个文件、78 个用例,全部在包内运行(<code>pnpm --filter dsh-invest-canvas exec vitest run</code>)。</p>
+      <p class="muted">共 12 个文件、91 个用例,全部在包内运行(<code>pnpm --filter dsh-invest-canvas exec vitest run</code>)。</p>
 
       <h3>人工</h3>
       <ol>
@@ -1025,10 +1084,11 @@ invest_action('canvas.connect', {
       <h3>文件</h3>
       <pre><code>packages/dsh-invest-canvas/
 ├─ src/shared/canvas.ts              文档模型、校验、加删卡/连线/尺寸纯函数、slug
+├─ src/shared/ops.ts                 批量 op:解析、顺序应用、变化摘要
 ├─ src/host/paths.ts                 画布目录与 .trash 位置
 ├─ src/host/store.ts                 文件存储:原子写、CAS、坏文件、删除
 ├─ src/host/resolve.ts               场景 → 实际 dataset
-├─ src/host/actions.ts               canvas.* 13 条
+├─ src/host/actions.ts               canvas.* 14 条(含 apply_ops)
 ├─ src/host/routes.ts                /dsh-invest-canvas/*
 ├─ src/index.ts                      host 半入口(动态注入三件事)
 └─ src/client/
@@ -1051,7 +1111,9 @@ invest_action('canvas.connect', {
       <ul>
         <li>页面每 5s 轮询列表,不是 WS 推送;agent 改完到页面看见最多差 5s。</li>
         <li>pan/zoom 也进文档,所以每次平移/缩放都会写一次(防抖 600ms);这是「换机器打开视图一致」的代价。</li>
-        <li>不做撤销/重做:目前没有历史栈;误删的画布在 <code>.trash</code> 里,误删的卡片没有。</li>
+        <li>不做撤销/重做:目前没有历史栈;参照实现有 past/future + 手势预览,列进下一轮。</li>
+        <li>viewport 仍在文档里,平移/缩放会推高 revision;参照实现把它存成独立偏好(500ms 防抖),列进下一轮。</li>
+        <li>拖动/平移还没有按帧批处理;参照实现用 <code>requestAnimationFrame</code>,列进下一轮。</li>
         <li>不做分组、子流程、自动布局、协作。</li>
         <li>卡片类型的最小/默认尺寸在共享表与客户端描述符各有一份:前者给 agent 加卡兜底,后者表达渲染需要。</li>
         <li>保存冲突时服务端赢并重载;本地未保存的改动会丢,但界面明确说明。</li>
