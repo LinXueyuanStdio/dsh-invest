@@ -102,9 +102,8 @@ export function matchingExecutors(executors: readonly ExecutorInfo[], accounts: 
   const hint = marketHintOfSymbol(symbol);
   const rows: Array<{ match: ExecutorMatch; rank: number }> = [];
   for (const executor of executors) {
-    const mode = executor.mode ?? executor.modes[0] ?? executor.id.split(':')[0];
-    if (mode === 'backtest') continue;
-    const executorVenue = (executor.venue ?? executor.id.split(':')[1] ?? '').toLowerCase();
+    const mode = executor.mode ?? executor.modes[0];
+    const executorVenue = (executor.venue ?? '').toLowerCase();
     if (executorVenue !== venue) continue;
     const books: readonly (TradingAccount | undefined)[] = mode === 'paper'
       ? [undefined]
