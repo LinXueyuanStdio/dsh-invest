@@ -1,10 +1,12 @@
 # 00 · 契约地图
 
 这页只回答一个问题：**dsh-invest 开放给 provider 的面有哪些、每个面的契约在哪一行。**
-路线图在 [`01-decide.md`](./01-decide.md)，manifest 怎么写在 [`03-venue.md`](./03-venue.md)。
+路线图在 [`01-decide.md`](./01-decide.md)，manifest 怎么写在
+[`02-provide-data/venue-manifest.md`](./02-provide-data/venue-manifest.md)。
 
-> **所有引用都是仓库根相对路径 + 行号**（形如 `packages/dsh-invest/src/host/invest/runtime.ts:72-177`），核实于 2026-11-27。
-> 行号会随代码漂移，所以它只是「去哪找」，不是「内容是什么」。
+> **所有引用都是仓库根相对路径 + 行号**（形如
+> `packages/dsh-invest/src/host/invest/runtime.ts:184-192`）。行号会随代码漂移，它只是
+> 「去哪找」，不是「内容是什么」。
 
 ## 0 · 什么叫公开契约
 
@@ -12,47 +14,47 @@
 的 `exports` 子路径。** 不在那两处的符号（`projectVenue`、`sourceInfoOf`、`venueInfoOf`、
 内部投影类型、mux wire…）**一律视为核心内部实现**：不写进这个技能，插件里也别用。
 
-这条判据能一次性挡住「照着旧文档写出一个不存在的 API」这类事故 —— 本技能历史上就写过
-`provideDetail`（已删除）、`projectSource`（从来不存在）、`registerQuoteSource`（2026-11-26 删除，
-报价改走 manifest 的 `quote` 切面）、detail 的 `depth` section（已删除，盘口走 stream 的 `orderbook`）。
+这条判据能挡住「文档里写了一个不存在的 API」这类事故：**没导出的符号，写进文档就是错的**。
+需要某个核心类型却没导出时，只能结构重述，并写明「没有公开导出」。
 
 ## 1 · 包的五个代码入口
 
 | 入口 | 解析到 | 谁能 value-import | 给什么 |
 |---|---|---|---|
 | `dsh-invest` | `lib/index.js` / `lib/index.d.ts` | ❌ 只能 `import type` | host 契约类型（导出清单见 §9） |
-| `dsh-invest/client` | `lib/client.js` | ❌ 运行期入口，value-import 会把核心打进你的产物 | 浏览器半本体 + `observePanelVisibility` |
+| `dsh-invest/client` | `lib/client.js` | ✅ **仅当构建里标 external**：它是运行期外部模块（`PageHeader` 这类组件可值导入）；不打 external 会把核心打两份 | 浏览器半本体（`PageHeader` / `observePanelVisibility` 等） |
 | `dsh-invest/client/service` | 类型桶（`export type *`） | ✅ 但只有类型 | 浏览器半契约类型：`InvestWorkbenchServiceLike`、watchlist、`instrument/types`、chart 接缝 |
 | `dsh-invest/identity` | `lib/identity.js` | ✅ **值是合法的** | `marketKey` / `marketOfKey` / `parseInstrument` / `venueId` / `MARKET_FAMILIES` |
 | `dsh-invest/testing` | `lib/testing.js` | ✅ **值是合法的** | `describeVenue` / `assertVenue` manifest 一致性套件 |
 
-出处：`packages/dsh-invest/package.json:8-32`；身份入口的例外理由写在
-`packages/dsh-invest/src/identity.ts:1-9`（`marketKey` 只许有一处拼法）；
-纯度门在 `packages/dsh-invest/src/client/service.ts:1-16`。
+出处：`packages/dsh-invest/package.json:8-36`；身份入口的例外理由写在
+`packages/dsh-invest/src/identity.ts` 文件头（`marketKey` 只许有一处拼法）；
+浏览器半类型入口的纯度纪律在 `packages/dsh-invest/src/client/service.ts` 文件头。
 
 `dsh-invest/locale/*.json` 与 `./package.json` 是数据入口，不是代码。
 
-## 2 · host 半：`ctx.invest` 的 15 个成员
+## 2 · host 半：`ctx.invest` 的 16 个成员
 
-`InvestSeam = Pick<InvestRuntime, …>`（`packages/dsh-invest/src/host/invest/runtime.ts:170-177`），
-提供出去的是**冻结的窄面**，不是 runtime 本身（`packages/dsh-invest/src/host/invest/index.ts:57-97`）。
+`InvestSeam = Pick<InvestRuntime, …>`（`packages/dsh-invest/src/host/invest/runtime.ts:184-192`），
+提供出去的是**冻结的窄面**，不是 runtime 本身（`packages/dsh-invest/src/host/invest/index.ts:53-74`）。
 
 | 成员 | 你用它做什么 | 契约 |
 |---|---|---|
-| `provideVenue(m) → VenueHandle` | 注册**一个** venue（可调用撤销；`.replace(m)` 原子换 caps） | `host/invest/runtime.ts:65-69,614-709` |
-| `provideVenues(ms) → () => void` | 批量注册；整批校验/投影/提交，坏一个不留半批 | `host/invest/runtime.ts:583-612` |
-| `venues()` | 读回自己的投影（**detail-only 源不在其中**） | `host/invest/runtime.ts:711-720` |
-| `features` | 只增不减的能力清单，`includes()` 探测（12 项，见 §5） | `host/invest/runtime.ts:422-435` |
-| `credentialStore(opts)` | 造一份**你自己的**凭据存储（官方凭据域 + 工作区 `.env` + 启动环境） | `host/invest/runtime.ts:115-116,450-451` |
-| `provideProviderConfig(backend)` | 注册配置卡片的后端（字段声明 + 读写） | `host/invest/runtime.ts:121,811-817` |
-| `providerConfigs()` | 读**所有** provider 的配置后端（不是脱敏视图） | `host/invest/runtime.ts:122-123,819` |
-| `credentials` | 官方凭据域的接缝（`resolve` / `describe` / 记录读写） | `host/invest/runtime.ts:125` |
-| `provideDataset(p)` / `provideDatasets(ps)` | 注册命名、参数化的 JSON 数据面 | `host/invest/runtime.ts:134-136,821-829` |
-| `datasets()` | 读回 dataset 目录（地板已取过） | `host/invest/runtime.ts:138,831` |
-| `provideScene(declaration)` | 应用插件声明一个语义槽位（`market:global` 这类） | `host/invest/runtime.ts:146,835-846`；`shared/invest/scene.ts:46-84` |
-| `provideSceneBinding(binding)` | dataset provider 自荐「我能供这个场景的这一版」 | `host/invest/runtime.ts:148,848-851`；`shared/invest/scene.ts:86-126` |
-| `scenes()` | 读回场景投影（id / version / title / 候选） | `host/invest/runtime.ts:150,853-858` |
-| `homeDir` | 宿主编译好的 `$DSH_HOME`；**别自己再读环境变量** | `host/invest/runtime.ts:159,454` |
+| `provideVenue(m) → VenueHandle` | 注册**一个** venue（可调用撤销；`.replace(m)` 原子换 caps） | `packages/dsh-invest/src/host/invest/runtime.ts:74,560-612` |
+| `provideVenues(ms) → () => void` | 批量注册；整批校验/投影/提交，坏一个不留半批 | `packages/dsh-invest/src/host/invest/runtime.ts:76,614-643` |
+| `venues()` | 读回自己的投影（**detail-only 源不在其中**） | `packages/dsh-invest/src/host/invest/runtime.ts:78,742-751` |
+| `features` | 只增不减的能力清单，`includes()` 探测（**13 项**，见 §5） | `packages/dsh-invest/src/host/invest/runtime.ts:441-459` |
+| `credentialStore(opts)` | 造一份**你自己的**凭据存储（官方凭据域 + 工作区 `.env` + 启动环境） | `packages/dsh-invest/src/host/invest/runtime.ts:115` |
+| `provideProviderConfig(backend)` | 注册配置卡片的后端（字段声明 + 读写）；**没装配注册表时会抛** | `packages/dsh-invest/src/host/invest/runtime.ts:121,842-848` |
+| `providerConfigs()` | 读**所有** provider 的配置后端（不是脱敏视图） | `packages/dsh-invest/src/host/invest/runtime.ts:123` |
+| `credentials` | 官方凭据域的接缝（`resolve` / `describe` / 记录读写） | `packages/dsh-invest/src/host/invest/runtime.ts:125` |
+| `provideDataset(p)` / `provideDatasets(ps)` | 注册命名、参数化的 JSON 数据面 | `packages/dsh-invest/src/host/invest/runtime.ts:134-136,852-864` |
+| `datasets()` | 读回 dataset 目录（地板已取过） | `packages/dsh-invest/src/host/invest/runtime.ts:138` |
+| `provideScene(declaration)` | 应用插件声明一个语义槽位（`market:global` 这类） | `packages/dsh-invest/src/host/invest/runtime.ts:146,866-877`；`packages/dsh-invest/src/shared/invest/scene.ts:75-96` |
+| `provideSceneBinding(binding)` | dataset provider 自荐「我能供这个场景的这一版」 | `packages/dsh-invest/src/host/invest/runtime.ts:148`；`packages/dsh-invest/src/shared/invest/scene.ts:104-132` |
+| `scenes()` | 读回场景投影（id / version / title / 候选） | `packages/dsh-invest/src/host/invest/runtime.ts:150` |
+| `homeDir` | 宿主编译好的 `$DSH_HOME`；**别自己再读环境变量** | `packages/dsh-invest/src/host/invest/runtime.ts:159` |
+| `fetchBytes(url, init)` | 出站字节面（provider 动作下载文件用）；没有出站面时 reject | `packages/dsh-invest/src/host/invest/runtime.ts:176,607-612` |
 
 **刻意不在 seam 上**：`sources` / `revision` / `instrumentIdOf`（走 §3 的 `investMarket`）与
 `stats` / `dispose` / `venueObjects` / `streamOf` / **`quoteOf`** / `datasetOf` / `sceneRegistry` /
@@ -70,12 +72,12 @@
 | `investRiskRules` | 核心 | `host/trading/risk.ts` | 注册下单前的风控规则 |
 | `investTelemetry` | 核心 | `shared/observability.ts` | `logger(ns)` / `event()` / `snapshot()`；见 `docs/architecture/20-observability.md` |
 
-**报价不是注册面。** 2026-11-26 起自选报价走通用报价面：`manifest.facets.quote`（批量）→ 缺的 id
-落到 ticker 聚合（stream 首帧）→ 再兜底走 bars（`host/quotes/service.ts:1-6,80-140`、
-`host/quotes/ticker-aggregator.ts:1-20`、`packages/dsh-invest/src/index.ts:4500-4539`）。旧的
-`WatchlistService.registerQuoteSource` 已删除（`shared/watchlist.ts:329-336` 只剩一个残留类型）。
+**报价不是注册面。** 自选的报价走通用报价面：`manifest.facets.quote`（批量）→ 缺的 id
+落到 ticker 聚合（stream 首帧）→ 再兜底走 bars
+（`packages/dsh-invest/src/host/quotes/service.ts:210-288`、
+`packages/dsh-invest/src/host/quotes/ticker-aggregator.ts:144-192`）。
 
-消费方式统一是动态注入 + 形状再证（静态 `inject` 只有 `['invest']`，见 [`10-client.md`](./10-client.md) §1）：
+消费方式统一是动态注入 + 形状再证（静态 `inject` 只有 `['invest']`，见 [`03-provide-ui/README.md`](./03-provide-ui/README.md) §5）：
 
 ```ts
 ctx.inject(['investActions'], (injected) => {
@@ -86,47 +88,47 @@ ctx.inject(['investActions'], (injected) => {
 
 ## 4 · 浏览器半：`ctx.invest` 的表面
 
-契约：`packages/dsh-invest/src/client/invest/types.ts:246-348`；
-实现：`packages/dsh-invest/src/client/invest/service.ts:370-420`。
+契约：`packages/dsh-invest/src/client/invest/types.ts:246-353`；
+实现：`packages/dsh-invest/src/client/invest/service.ts:384-454`。
 
 | 成员 | 注册什么 | 契约 |
 |---|---|---|
-| `registerWindowType` / `registerWidget` / `registerDataView` | 工作台窗口 / 磁贴 / 数据视图 | `client/invest/types.ts:322-326` |
-| `openWindow` / `closeWindow` / `focusWindow` / `updateWindow` | 窗口几何与显隐 | `client/invest/service.ts` |
-| `setActiveInstrument` / `getSnapshot` / `subscribe` | 联动标的面 | `client/invest/service.ts` |
-| `watchlist` | 列 / 行动作 / 详情页 / 面板视图 / 事件 | `client/invest/watchlist.ts:141-167` |
-| `nav` | 一级页面（`id` 就是路径） | `client/invest/nav.ts` |
-| `instrumentDetail` | **标的详情服务面**：全局实例 + 工厂 + `templates` + `slots` 两张注册表 | `client/instrument/types.ts:205-220,416-450`；见 [`10-client.md`](./10-client.md) §7 |
-| `openInstrument(id, template?)` | 打开详情的入口（压页面栈；没有 `pages` 时返回 false，调用方自己回退） | `client/invest/service.ts:397-409` |
-| `quotes?` | 批量报价**订阅**面（自选/资产共用） | `client/quotes-api.ts:15-47` |
-| `pages?` | 页面栈：注册整页 + 按 kind 压栈/退栈 | `client/invest/types.ts:280-285` |
-| `data?` | dataset 的**推送**订阅面（没有 `read`） | `client/data-api.ts` |
+| `registerWindowType` / `registerWidget` / `registerDataView` | 工作台窗口 / 磁贴 / 数据视图 | `packages/dsh-invest/src/client/invest/types.ts:327-331` |
+| `openWindow` / `closeWindow` / `focusWindow` / `updateWindow` | 窗口几何与显隐 | `packages/dsh-invest/src/client/invest/service.ts` |
+| `setActiveInstrument` / `getSnapshot` / `subscribe` | 联动标的面 | `packages/dsh-invest/src/client/invest/service.ts` |
+| `watchlist` | 列 / 行动作 / 详情页 / 面板视图 / 事件 | `packages/dsh-invest/src/client/invest/watchlist.ts:143-170` |
+| `nav` | 一级页面（`id` 就是路径） | `packages/dsh-invest/src/client/invest/nav.ts:60-81` |
+| `instrumentDetail` | **标的详情服务面**：全局实例 + 工厂 + `templates` + `slots` 两张注册表 | `packages/dsh-invest/src/client/instrument/types.ts:205-220,435-446`；见 [`03-provide-ui/instrument-detail.md`](./03-provide-ui/instrument-detail.md) |
+| `openInstrument(id, template?)` | 打开详情的入口（压页面栈；没有 `pages` 时返回 false，调用方自己回退） | `packages/dsh-invest/src/client/invest/service.ts:399-415` |
+| `quotes?` | 批量报价**订阅**面（自选与任何订阅者） | `packages/dsh-invest/src/client/quotes-api.ts:38-64` |
+| `pages?` | 页面栈：注册整页 + 按 kind 压栈/退栈 | `packages/dsh-invest/src/client/invest/types.ts:285` |
+| `data?` | dataset 的**推送**订阅面（没有 `read`） | `packages/dsh-invest/src/client/data-api.ts:39-62` |
 | `providerConfigPanels` | 自定义配置面板（优先于通用表单） | `packages/dsh-invest/src/shared/provider-config.ts:92-114` |
-| `onboarding` | 请求重开首次引导 | `client/onboarding-request.ts` |
-| `update?` | 插件更新检查/安装面 | `client/update/types.ts` |
-| `report(event, fields)` | 浏览器侧行为事件（只收标量） | `client/invest/types.ts:312` |
-| `charts` | 图表 provider 发现面 + 周期表 | `client/chart/provider-registry.ts` |
-| `chart` | 图表接缝（见 [`10-client.md`](./10-client.md) §6） | `shared/chart-contributions/types.ts` |
+| `onboarding` | 请求重开首次引导 | `packages/dsh-invest/src/client/onboarding-request.ts` |
+| `update?` | 插件更新检查/安装面 | `packages/dsh-invest/src/client/update/types.ts` |
+| `report(event, fields)` | 浏览器侧行为事件（只收标量） | `packages/dsh-invest/src/client/invest/types.ts:317` |
+| `charts` | 图表 provider 发现面 + 周期表 | `packages/dsh-invest/src/client/chart/provider-registry.ts:30-42` |
+| `chart` | 图表接缝（见 [`03-provide-ui/other-surfaces.md`](./03-provide-ui/other-surfaces.md) §3） | `packages/dsh-invest/src/shared/chart-contributions/types.ts:329-344` |
 
 ## 5 · 两张 feature 表（探测用，不比较版本号）
 
-- **host**（`host/invest/runtime.ts:422-435`，12 个）：
+- **host**（`packages/dsh-invest/src/host/invest/runtime.ts:445-459`，13 个）：
   `manifest` `provideVenue` `provideVenues` `catalog` `history` `snapshot` `stream` `detail`
-  `lake` `execution` `datasets` `scenes`
-- **client**（`client/invest/service.ts:58-131`，33 个）：
+  `lake` `execution` `datasets` `scenes` `fetchBytes`
+- **client**（`packages/dsh-invest/src/client/invest/service.ts:60-129`，34 个）：
   `windowType` `widget` `dataView` `windowGeometry` `linkInstrument` `scopeGlobal` `update`
   `watchlist` `nav` `instrumentDetail` `instrumentDetailFactory` `instrumentDetailTemplate`
   `instrumentDetailSlots` `instrumentDetailGlobal` `chartProvider` `chartPanel` `chartAction`
   `chartIcon` `symbolRanking` `chartState` `chartType` `nativeIndicator` `rendererLayer`
   `layout` `legendAction` `legendCallout` `defaultEngine` `attachment` `keybinding` `marks`
-  `onboarding` `datasets` `pages`
+  `onboarding` `datasets` `pages` `quoteFields`
 
 三条必读：
 
 1. **`features` 混着两种词汇**：切面名（`catalog`…）与方法名（`provideVenue`…）。
 2. **host 表里没有 `quote`**，也没有 `provideScene` / `provideSceneBinding`；**client 表里没有
-   `quotes`**，也没有 `providerConfigPanels` / `openInstrument` / `report`。这些只能用
-   `typeof ctx.invest.X === …` 探测（Binance 探测 `credentialStore` 就是这么做的：
+   `quotes`**（有 `quoteFields`），也没有 `providerConfigPanels` / `openInstrument` / `report`。
+   这些只能用 `typeof ctx.invest.X === …` 探测（Binance 探测 `credentialStore` 就是这么做的：
    `integrations/dsh-invest-provider-binance/src/index.ts`）。
 3. **两半都有一个叫 `datasets` 的字符串，语义不同**：host 是注册表，client 是只推送的订阅面。
 
@@ -148,7 +150,7 @@ venue 级的是 `symbolIcon`（图标 URL 模板 `{ticker}` / `{base}`）。
 ## 7 · 十处非对称（代码就是这样，没人写下来）
 
 1. **`provideProviderConfig` 会抛**：没装配注册表时抛错，其余 seam 成员是降级告警
-   （`host/invest/runtime.ts:811-817` 对比 `host/invest/index.ts:57-97`）。注册它要 try/catch。
+   （`packages/dsh-invest/src/host/invest/runtime.ts:842-848` 对比 `packages/dsh-invest/src/host/invest/index.ts:53-74`）。注册它要 try/catch。
 2. **`providerConfigs()` 返回别人**：拿到的是 `ProviderConfigBackend`（带 `read`/`write`），
    不是脱敏投影 —— 脱敏只发生在 HTTP/动作路径。别去读别人的 secret。
 3. **`features` 的 `datasets` 两半语义不同**（§5）。
@@ -156,7 +158,7 @@ venue 级的是 `symbolIcon`（图标 URL 模板 `{ticker}` / `{base}`）。
    `typeof` 探测，或用 `venues()` 里的 caps 判断。
 5. **`quoteOf` 不在 provider 面上**：你只注册自己的 `quote` 切面，读别人的报价只能经自选/HTTP。
 6. **`ctx.invest.chart` 的运行时比类型多**：`list()` / `subscribe()` 在
-   `client/chart/contributions/registry.ts` 有，`shared/chart-contributions/types.ts` 的
+   `packages/dsh-invest/src/client/chart/contributions/registry.ts` 有，`packages/dsh-invest/src/shared/chart-contributions/types.ts` 的
    类型面里没有。
 7. **`chart.icon` 不可点击**：它只把一段 `<svg>` 注册进 Vela 的图标表，靠 `id` 被动作引用。
    要按钮请用 `chart.action`。
@@ -165,28 +167,21 @@ venue 级的是 `symbolIcon`（图标 URL 模板 `{ticker}` / `{base}`）。
 9. **插件详情页靠 `PROVIDER_CATALOG` 接线，不是靠 provider 自己注册**：漏登记的包不报错，
    但分组板与它的行页里都没有这个包。有配置后端的包还要置 `configurable: true`。
 10. **`DetailTarget` 的字段是 `symbol`，`DetailQuery` 的是 `ticker`**：两个对象长得像，
-    写错不报错、只是拿不到参数（`shared/invest/manifest.ts:271-274`、`shared/detail.ts:47-70`）。
+    写错不报错、只是拿不到参数（`packages/dsh-invest/src/shared/invest/manifest.ts:302-305`、`packages/dsh-invest/src/shared/detail.ts:47-70`）。
 
 ## 8 · 文档与代码不一致时信谁
 
-**信代码**。下面这些地方已经校正过（2026-11-27），再读到相反的旧版就说明你拿的是旧文档：
+**信代码。** 这一册的每一条结构事实都来自 `packages/dsh-invest/src/**` 与 `integrations/**`；
+其它地方（架构文档、包的 README、类型注释、设计计划）可能是意图或某个时刻的快照。
 
-- `docs/architecture/03-core-plugin.md` §2.2 现在写的是真实注册面（`InvestSeam`），
-  不再是那个从未落地的 `InvestDataService`。
-- `docs/architecture/15-cache-and-architecture.md` 的 B.4.2 表已把 host `ctx.invest` 标成已上线。
-- `docs/architecture/17-data-source-plugins.md` 的「今天断在哪」已改成现状：数据路径早已接进插件。
-- `docs/architecture/06-plugin-contract.md` §6.6 的 `accepts` 入参已改成 `DetailTarget{ venue, symbol }`。
-- `packages/dsh-invest/README.md` 与 `packages/dsh-invest-watchlist/README.md` 的报价示例
-  已改成 manifest 的 `quote` 切面（`registerQuoteSource` 已删除）。
-- `docs/architecture/29-realtime-topology.md` 的 §4.1–§4.3 是 W7 退场前的快照（文首已声明），
-  只读 §0–§3 与 §4.4。
+两条具体提醒：
 
-`docs/superpowers/plans/**` 是历史计划，不是现状：里面的 `DepthSnapshot`/`registerQuoteSource`/
-`InvestDataService` 都是当时的写法，不要拿来定契约。
+- `docs/superpowers/plans/**` 与 `docs/superpowers/specs/**` 是历史计划，不是现状。
+- 类型注释也可能过期（例如某处的 `@deprecated` 说明与实际装配相反）。以实现为准。
 
 ## 9 · 契约类型从哪 import
 
-不要背清单：`packages/dsh-invest/src/index.ts:266-488` 就是全部。按组看：
+不要背清单：`packages/dsh-invest/src/index.ts:276-492` 就是全部。按组看：
 
 | 组 | 常见类型 |
 |---|---|
@@ -194,7 +189,7 @@ venue 级的是 `symbolIcon`（图标 URL 模板 `{ticker}` / `{base}`）。
 | 身份 / 行情 | `Bar` `DataKind` `Timeframe` `Resolution` `MarketCalendar` `VenueClock` `InstrumentRef` `SeriesKey` `MarketKey` |
 | 流 | `StreamCaps` `StreamFacet` `StreamChannel` `StreamTicker` `StreamTrade` `StreamOrder` `StreamPosition` `ConnectionDriver` `ConnectionInit` `StreamSpec` `StreamFrame` |
 | 批量报价 | `QuoteFacet` `QuoteCaps` `QuoteBatch` `QuoteRow` |
-| 详情 | `DetailFacet` `DetailTarget` `DetailResult` `NewsFeed` `ProfileDocument` `DetailLive` `DetailSection`（`DepthSnapshot` 还在，但它是 `orderbook` 通道的载荷，不再是 detail section） |
+| 详情 | `DetailFacet` `DetailTarget` `DetailResult` `NewsFeed` `ProfileDocument` `DetailLive` `DetailSection`（`DepthSnapshot` 是 `orderbook` 通道的载荷，不在 detail 里） |
 | 场景 | `SceneDeclaration` `SceneBinding` `SceneInfo` `SceneReport` `SceneSample` |
 | 执行 | `ExecutionFacet` `ExecutionMode` `TradingExecutor` `ExecutorScope` `ExchangeAdapter` `ExchangeCredentialField` |
 | dataset | `DatasetProvider` `DatasetReadContext` `DatasetSubscribeContext` `DatasetInfo` `DatasetEvent` |
@@ -206,7 +201,7 @@ venue 级的是 `symbolIcon`（图标 URL 模板 `{ticker}` / `{base}`）。
 
 - `VenueDriver` —— `LakeFacet.create` 的返回（`packages/dsh-invest/src/shared/lake/driver.ts`）。
   先例：`integrations/dsh-invest-provider-binance/src/shared/manifest.ts` 的 lake 段。
-- `BacktestEngine` —— `packages/dsh-invest/src/shared/backtest/engines.ts`。见 [`11-engines.md`](./11-engines.md)。
+- `BacktestEngine` —— `packages/dsh-invest/src/shared/backtest/engines.ts`。见 [`07-engines.md`](./07-engines.md)。
 - `EpochMs` 与它的构造器 `epochMs()` —— `packages/dsh-invest/src/shared/market/time.ts`。
   所以 `Bar.eventTime` 在 provider 里只能本地转换：
   `Math.floor(t) as unknown as Bar['eventTime']`（先例

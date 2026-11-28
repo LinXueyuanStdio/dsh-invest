@@ -4,7 +4,7 @@
 
 适用：每个包，提交前。这里回答「用户装得上吗、根链路会不会漏、我怎么证明」。
 
-背景与模板见 [`../02-package.md`](../02-package.md) 与
+背景与模板见 [`../04-package.md`](../04-package.md) 与
 [`../../templates/README.md`](../../templates/README.md)。
 
 ---
@@ -19,7 +19,7 @@
 - [ ] **P0** `files` 含 `lib/index.js`、`cordis.patch.yml`、`locale/*.json`、README/CHANGELOG/
   LICENSE/THIRD-PARTY-NOTICES；不含 `*.map`/`src`/`tests`/`scripts`。
 - [ ] **P0** 默认**没有运行期 `dependencies`**（真有上游 SDK / `xlsx` 才写，并改 `verify-pack` 的断言，
-  见 [`../02-package.md`](../02-package.md) §2/§6）；核心只在 `peerDependencies` 里用 `workspace:`；
+  见 [`../04-package.md`](../04-package.md) §2/§6）；核心只在 `peerDependencies` 里用 `workspace:`；
   需要 schemastery 时才加它。
 - [ ] **P0** **有 `scripts/verify-pack.mjs`，并且 `check:all` 里有一环 `verify:pack`**。
   仓库里还有 3 个包没这个脚本（eastmoney / sse / szse）—— 别跟着学，那等于放弃「用户装到的内容对不对」这道闸。
@@ -75,7 +75,7 @@
 
 - [ ] **P0** 用 `runProviderStory`：目录非空 → 在选择器里点中 → 真的发出
   `/router/history`（或 `/data/:venue/bars`）→ HTTP 200。
-- [ ] **P0** **一页日线 > 1 根** —— helper 已经断言了（`e2e/providers/helpers.ts:225-243`，
+- [ ] **P0** **一页日线 > 1 根** —— helper 已经断言了（`e2e/providers/helpers.ts:225-242`，
   探针是 `/router/history?...&limit=100`），**不要为了让故事变绿去关它**。只有确实只有一根的源
   才写 `assertBarCount: false`。
 - [ ] **P0** 选一只**短历史/新上市**的标的跑一次，确认回溯到上市前会干净停止（不 502、不是 1 根）。

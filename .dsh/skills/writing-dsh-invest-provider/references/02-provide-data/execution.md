@@ -114,7 +114,7 @@ adapter 由 manifest 自动注册，不用再调一次注册面（`packages/dsh-
   （`packages/dsh-invest/src/shared/invest/projection.ts:188-190`，`host/invest/runtime.ts:509`）。
   仓库里现存的 `modesFor` **全是返回常量**
   （`integrations/dsh-invest-provider-ccxt/src/shared/manifest.ts:580` 等），按市场真正收窄的
-  做法没有先例。`packages/dsh-invest/src/shared/invest/manifest.ts:364` 那句「COIN-M 没有 paper」也已经过时：
+  做法没有先例。类型注释里那句「COIN-M 没有 paper」与实现不符：
   `integrations/dsh-invest-provider-binance/src/shared/descriptor.ts:57-61` 忽略 market 参数，
   三个市场都有 paper。
 - **`methods` 只进 `VenueInfo` 展示，不拦调用**（唯一的消费点是
@@ -129,7 +129,7 @@ V6（闭集）的准确方向：**manifest 会创建的执行器 ⊆ `adapter.ex
 多份 manifest 共用。
 
 `instrumentIdOf` 是**行情 ticker → 交易 instrumentId** 的纯函数
-（`packages/dsh-invest/src/shared/invest/manifest.ts:368-379`），
+（`packages/dsh-invest/src/shared/invest/manifest.ts:371-379`），
 运行时被两处消费：`/trading/instrument` 解析（`host/trading/routes.ts:194-204`）与 agent
 下单入参归一（`host/trading/executor-adapter.ts:147,295`）。抛错/返回空串都折成
 `undefined`（`host/invest/runtime.ts:749-758`），界面退回「按 ticker 猜」。它在请求路径上，
@@ -210,7 +210,7 @@ V6（闭集）的准确方向：**manifest 会创建的执行器 ⊆ `adapter.ex
 读法先例 `integrations/dsh-invest-provider-binance/src/host/binance-spot-paper.ts:156`。
 
 凭据怎么读、怎么掩码、env 怎么兜底见
-[`08-config-credentials.md`](./08-config-credentials.md)（「凭据：读三层，写一处」与「五条禁令」）；
+[`05-config-credentials.md`](../05-config-credentials.md)（「凭据：读三层，写一处」与「五条禁令」）；
 这里只强调执行面特有的两条：
 
 - **核心把用户填的值递过来只有三个口子**：`adapter.credentials.write(...)`（建连接，
@@ -260,7 +260,7 @@ V6（闭集）的准确方向：**manifest 会创建的执行器 ⊆ `adapter.ex
 5. **别在 `place` 里判断「是不是触发来的」，也别在 `place` 里做仓位/频率上限** ——
    那是另一条链（§10）。
 6. **测试里永远不下真单**：假 adapter / 假执行器；真实凭据只在 e2e 的 opt-in 套件里，
-   且只跑只读方法（[`checklists/05-execution.md`](./checklists/05-execution.md) §6）。
+   且只跑只读方法（[`10-checklists/05-execution.md`](../10-checklists/05-execution.md) §6）。
 
 ## 7 · 私有流：同一个凭据，另一个面
 
@@ -277,7 +277,7 @@ V6（闭集）的准确方向：**manifest 会创建的执行器 ⊆ `adapter.ex
   `integrations/dsh-invest-provider-binance/src/host/private-stream.ts:200-207`；存储与执行器
   同一份：`integrations/dsh-invest-provider-binance/src/host/binance-credentials.ts:41-50`）。
 - 这四个通道**目前没有浏览器消费者**（`packages/dsh-invest/src/host/mux/kinds/private.ts:31-36`）：
-  能用 ≠ 用户看得见。通道细节与 `connKey` 见 [`05`](./05-detail-quote-stream.md)。
+  能用 ≠ 用户看得见。通道细节与 `connKey` 见 [`detail-quote-stream.md`](./detail-quote-stream.md)。
 
 ## 8 · 注册顺序
 
@@ -312,7 +312,7 @@ export function apply(ctx: InvestHostCtx): void {
 下单前的硬规则（仓位上限、频率、黑名单）不是执行面的一部分：注册在
 `ctx.investRiskRules`（`packages/dsh-invest/src/index.ts:2761`），由订单门在调用 `place`
 之前跑（`host/trading/order-gate.ts:212-221`）。规则形状见 `host/trading/risk.ts:73-98`，
-注册表 `host/trading/risk.ts:110-113`。见 [`11-engines.md`](./11-engines.md) §3。
+注册表 `host/trading/risk.ts:110-113`。见 [`07-engines.md`](../07-engines.md) §3。
 
 一句边界：**agent 动作路径上的 gate 只判 `human-approval`**
 （`packages/dsh-invest/src/index.ts:3784-3792`），硬上限只在 HTTP 下单门那条路上生效 ——

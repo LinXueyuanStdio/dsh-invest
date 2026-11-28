@@ -3,7 +3,8 @@
 适用：你要在界面里加东西 —— 窗口、磁贴、表格、图表面板/动作、自选列、一级页面、详情页
 tab/模板、报价订阅。
 
-先读 [`../10-client.md`](../10-client.md)。
+先读 [`../03-provide-ui/README.md`](../03-provide-ui/README.md)（插入点位总表）与
+[`../03-provide-ui/data-in-ui.md`](../03-provide-ui/data-in-ui.md)（取数入口）。
 核实于 2026-11-27；行号以当日 main 为准。没写前缀的 `shared/…` / `host/…` / `client/…`
 都在 `packages/dsh-invest/src/` 下，`integrations/…` 是仓库根相对路径。
 
@@ -21,13 +22,14 @@ tab/模板、报价订阅。
   - **详情插槽/模板**不用 `entrySeated`：它们是核心自己 `createRegistry` 的账本
     （`packages/dsh-invest/src/client/index.ts:284-287`），`entrySeated` 只读 `ctx.slots.entries()`，永远查不到。
     重复注册同 id 会**抛错**；要防自家重复就先看 `slots.snapshot()` 或先 dispose。
-  - 执行会话页签用 `executorSessionTabs()` 的存在性（[`../10-client.md`](../10-client.md) §11），
+  - 执行会话页签用 `executorSessionTabs()` 的存在性（[`../03-provide-ui/other-surfaces.md`](../03-provide-ui/other-surfaces.md) §4），
     页面栈/窗口/自选注册表则靠各自的「同 id/同 kind 抛错」。
-- [ ] **P0** 不 value-import 核心（`dsh-invest` / `dsh-invest/client`）或 Vela 的注册面。
-  类型从 `dsh-invest/client/service` **type-only** 取。
+- [ ] **P0** 不 value-import `dsh-invest` 或 Vela 的注册面。类型从 `dsh-invest/client/service`
+  **type-only** 取。`dsh-invest/client` 是运行期外部模块：`PageHeader` 这类组件可以值导入，
+  但构建里必须标 external（否则产物里会有第二份核心）。
 - [ ] **P1** 服务缺席时**少一个功能**，不抛、不空白整页。
 - [ ] **P0** 卸载时把 `quotes.subscribe` 返回的停订函数、`pages`/`detail` 的 disposer、
-  定时器与 `ChartApi` 订阅全部放掉（没有停订函数 = 没有订阅，见 §2 的 `undefined`）。
+  定时器与 `ChartApi` 订阅全部放掉（`undefined` = 这个部署不支持订阅，见 [`../03-provide-ui/data-in-ui.md`](../03-provide-ui/data-in-ui.md) §4）。
 
 ## 2 · 注册项
 
@@ -39,13 +41,13 @@ tab/模板、报价订阅。
   不是另一套能力名；别拿它代替运行时的 `features` 探测。
 - [ ] **P1** 同类窗口只该有一个时用 `singleton`。
 - [ ] **P1** `instrumentAware: false` 给日历/任务栏这类不跟标的的窗口。
-- [ ] **P0** 要给**执行会话**加 tab 用 `registerExecutorSessionTab`（[`../10-client.md`](../10-client.md) §11）：
+- [ ] **P0** 要给**执行会话**加 tab 用 `registerExecutorSessionTab`（[`../03-provide-ui/other-surfaces.md`](../03-provide-ui/other-surfaces.md) §4）：
   id 是 `<plugin>:<local>`、`label` 是最终文案、`order` 默认 100、`component` 只读
   `{ view, selectedAccountIds, stats? }`。注册在 `ctx.effect` 里；重复先查
   `executorSessionTabs()`，不要用 `entrySeated`（那是 slots 的账）。
 - [ ] **P0** 执行会话页签**不轮询、不提交、不写 session**；换语言时先撤后注并用同一个
   `component` 引用（正文状态不丢）。
-- [ ] **P0** 要「在投资面板里打开一整页」就用 `ctx.invest.pages`（[`../10-client.md`](../10-client.md) §10）：
+- [ ] **P0** 要「在投资面板里打开一整页」就用 `ctx.invest.pages`（[`../03-provide-ui/pages.md`](../03-provide-ui/pages.md) §2）：
   `register` 在 `ctx.effect` 里，`open` 的 kind 必须先注册；页面自己画 `PageHeader`，
   Esc / 焦点 / 滚动交给栈。**不要**自己造全屏覆盖层。
 - [ ] **P0** 不要从左栏全局面板压栈：栈只画在右栏 tab 席位，压进去就是「点了没反应」。
@@ -55,7 +57,7 @@ tab/模板、报价订阅。
 
 **详情页（`instrumentDetail`）—— 要加 tab / 模板 / header 动作时：**
 
-- [ ] **P0** 只用 `invest.instrumentDetail.slots` / `.templates`（[`../10-client.md`](../10-client.md) §7）；
+- [ ] **P0** 只用 `invest.instrumentDetail.slots` / `.templates`（[`../03-provide-ui/instrument-detail.md`](../03-provide-ui/instrument-detail.md) §1）；
   不要自己造详情面板。先按 `features` 探 `instrumentDetailSlots` / `instrumentDetailTemplate`。
 - [ ] **P0** 插槽方法就是 8 个：`registerTab` / `registerTabFilter` / `registerHeader` /
   `registerHeaderAction` / `registerFact` / `registerChart` / `registerChartOverlay` /
@@ -65,20 +67,21 @@ tab/模板、报价订阅。
   （`client/instrument/registry.ts:114-122`）。**不要设 `core: true`**（那是核心保留，
   和 `core:` id 前缀必须成对，`packages/dsh-invest/src/client/instrument/registry.ts:132-138`）。
 - [ ] **P0** tab 要出现：`templates` 缺省/`'*'` 才对所有模板生效；给了数组就只在列出的
-  **解析后模板 id** 下出现（`instrument/types.ts:480-487`）。自带模板就写自己的 id。
+  **解析后模板 id** 下出现（`instrument/types.ts:478-485`）。自带模板就写自己的 id。
 - [ ] **P0** 模板 `defaults` 里**只有 `tabs` 被消费**（`instrument/controller.ts:334`）；
   `defaults.chart` / `defaults.chrome` 现在没有消费者。模板 `render` 必须自己调
   `slots.header()/tabs()/tabBody()/…`，否则插件贡献不出现（`packages/dsh-invest/src/client/instrument/types.ts:373-382`）。
-- [ ] **P1** `when` 是每次渲染求值、抛错按隐藏（`instrument/instance.tsx:191-197`）；
-  tab 解析时的 ctx **没有 `quote`**（`instrument/controller.ts:300-326`），别按价格决定 tab。
-- [ ] **P1** `toast()` 目前只落到 `log.warn`（`packages/dsh-invest/src/client/index.ts:301`），不是可见提示 ——
-  用户反馈要有自己的可断言文本。
+- [ ] **P1** `when` 在解析 tab 列表时求值一次，当前 tab 正文渲染前再求值一次；抛错按隐藏
+  （`packages/dsh-invest/src/client/instrument/instance.tsx:183-191`）。解析期的 ctx
+  **没有 `quote`**（`packages/dsh-invest/src/client/instrument/controller.ts:305-330`），别按价格决定 tab。
+- [ ] **P1** `toast()` 是**可见**提示（核心已接到通知面），可以当用户反馈；每个状态仍要有
+  自己的可断言文本。
 
-**报价（`quotes`）—— 自选/资产批量行情：**
+**报价（`quotes`）—— 自选批量行情（任何 quotes 订阅者）：**
 
 - [ ] **P0** 按 `typeof invest.quotes?.subscribe === 'function'` 探测；它**不在 `features`**。
 - [ ] **P0** 签名是 `subscribe(ids, { refreshSec? }, onQuotes, onError?, onStatus?)`，
-  返回 `(() => void) | undefined`（`client/quotes-api.ts:34-40`）。
+  返回 `(() => void) | undefined`（`packages/dsh-invest/src/client/quotes-api.ts:38-64`）。
 - [ ] **P0** 返回 `undefined` = 这个部署不支持 → **回退 HTTP `GET /dsh-invest/watchlist/quotes`**，
   不是把表压成空白；`onStatus === 'down'` 也要摘订阅回退（先例
   `packages/dsh-invest-watchlist/src/client/store.ts:297-346`）。
@@ -95,7 +98,7 @@ tab/模板、报价订阅。
 - [ ] **P0** 注册 dataset 时带 `plugin: <包名>`（venue 的 manifest 同理）：`/provider-status`
   按它归属，插件页那一行才数得出「N 个数据面」。不带不是报错，是那一行说「未注册」。
 - [ ] **P0** provider 包必须在 `packages/dsh-invest/src/client/provider-catalog.ts` 登记
-  （[`../10-client.md`](../10-client.md) §12）：没登记就没有分组行 / coverage / 文档链接；
+  （[`../03-provide-ui/other-surfaces.md`](../03-provide-ui/other-surfaces.md) §5）：没登记就没有分组行 / coverage / 文档链接；
   有 `provideProviderConfig` 的包还要 `configurable: true`，否则插件页里没有字段区。
 - [ ] **P1** 自定义配置面板的 `providerConfigPanels.register({ id, component })`：`id` 要等于
   **provider 配置后端 id**（不是包名；`client/components/provider-settings.tsx:270`）。
@@ -157,6 +160,6 @@ tab/模板、报价订阅。
 | 详情页里没有我的 tab | `templates` 数组排除了当前模板；或 id 没命名空间（注册已抛错）；或 `when` 里按 `ctx.quote` 判断了（tab 解析期拿不到） |
 | 详情页 tab 出现两遍 | 同一个插槽注册了两次（没 dispose 就重注册；`entrySeated` 管不到这里） |
 | 详情页模板里没有插件块 | 模板 `render` 没调 `slots.*()`；或 `defaults.chart/chrome` 被当成了开关（没人消费） |
-| 详情页 `toast()` 没反应 | 当前装配只落 `log.warn`（`packages/dsh-invest/src/client/index.ts:301`），不是可见提示 |
+| 详情页 `toast()` 没反应 | 核心已把 toast 接到通知面（`packages/dsh-invest/src/client/index.ts:324`）；没反应多半是装配里没有通知服务，用你自己的可断言文本兜底 |
 | 自选/资产一直没价格 | `quotes.subscribe` 返回 `undefined` 却没回退 HTTP；或忘了在不可见时停订 |
 | 自选/资产重复打上游 | 推送在用还同时轮询 HTTP（`quotesOnStream` 那条判据，`packages/dsh-invest-watchlist/src/client/store.ts:349-357`） |

@@ -5,7 +5,7 @@
 > 同样成立。
 >
 > 前置阅读:[17 数据源插件](./17-data-source-plugins.md)、[06 插件契约](./06-plugin-contract.md)、
-> [`writing-dsh-invest-provider`](../../.dsh/skills/writing-dsh-invest-provider/references/03-venue.md)。
+> [`writing-dsh-invest-provider`](../../.dsh/skills/writing-dsh-invest-provider/references/02-provide-data/venue-manifest.md)。
 
 ## 0 · 一句话
 

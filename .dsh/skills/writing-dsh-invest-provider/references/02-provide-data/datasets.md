@@ -1,6 +1,6 @@
-# 07 · dataset（榜单 / 资金流 / 任意 JSON）
+# dataset：榜单 / 资金流 / 任意 JSON
 
-> 引用都是仓库根相对路径 + 行号（同节内用文件名简写），核实于 2026-11-27。行号会随代码漂移，
+> 引用都是仓库根相对路径 + 行号（同节内用文件名简写）。行号会随代码漂移，
 > 它只回答「去哪找」。
 
 dataset 是**与 venue 平级**的第二条注册面：一份**命名、参数化**的 JSON 数据。它没有
@@ -8,8 +8,9 @@ venue / symbol / timeframe 轴，所以**不要**拿 venue 硬套
 （`packages/dsh-invest/src/shared/invest/dataset.ts:2-6`）。
 
 **场景（scene）不是第二个 dataset**：应用插件声明「语义槽位」，provider 用
-`provideSceneBinding` 自荐「我能以这个版本供它」。供行情页/首页卡片走 scene（§7），
-不要把每张卡片造成一个 dataset id。
+`provideSceneBinding` 自荐「我能以这个版本供它」。**行情页卡片走 scene**（见
+[`scenes.md`](./scenes.md)）；**首页卡片走 dataset + 首页卡片注册表**（见
+[`../03-provide-ui/home.md`](../03-provide-ui/home.md) §3），不要把每张卡片造成一个 scene。
 
 先例：`ths`（热榜/北向/涨停揭秘）、`sina`（全球行情快照）、`eastmoney`（热股/板块/涨停、涨跌家数等横截面）。
 
@@ -76,9 +77,9 @@ ctx.effect(() => ctx.invest.provideDatasets(
   dataset 出现在 `/datasets` 里」（`host/invest/datasets/registry.ts:160-177`）。
   `provideDataset` 只是它的一元特例（同文件 `:223`）。
 - **同 id 再注册抛错**，批内重复与批外重复分开报（`packages/dsh-invest/src/host/invest/datasets/registry.ts:166-171`）。
-- 运行期形状还查两件类型管不到的事（`packages/dsh-invest/src/host/invest/datasets/registry.ts:134-153`）：`control` **只能写
-  `true`**（写 `false` 会被当成数据源，白得多出 5s 地板与读缓存）；`plugin` 若给必须
-  是非空包名。
+- 运行期形状还查两件类型管不到的事（`packages/dsh-invest/src/host/invest/datasets/registry.ts:134-153`）：
+  `control` **只能写 `true`**（写 `false` 是**注册期抛错**，不是「当成数据源」）；
+  `plugin` 若给必须是非空包名。
 - **撤销按身份检查**：只删「现在挂着的还是这一项」的条目，迟到的清理不会误删别人
   后注册的同 id provider（`packages/dsh-invest/src/host/invest/datasets/registry.ts:179-187`）。
 - **真撤掉了才通知宿主**：`onDatasetRemoved` 只在条目确实被删时回调
@@ -90,7 +91,7 @@ ctx.effect(() => ctx.invest.provideDatasets(
   （`host/invest/provider-status.ts:72-74`）；没有 venue 的源（sina / ths / viben）
   才能在状态表里出现。缺了不会被拒，只是没有归属。
 - **与 venue 分开注册**：用一个独立的 `ctx.effect`，这样一块坏了另一块还在
-  （`integrations/dsh-invest-provider-eastmoney/src/index.ts:186-217` 的做法）。
+  （`integrations/dsh-invest-provider-eastmoney/src/index.ts` 的做法）。
 - ⚠️ **`dsh-invest:*` 是核心命名空间**，已被占满 5 个：`dsh-invest:detail-news` /
   `-announcements` / `-profile`（`shared/detail.ts:24-28`）与
   `dsh-invest:session-view` / `session-journal`（`shared/invest/session.ts:2-3`）。
@@ -189,85 +190,20 @@ const provider: DatasetProvider = {
   但那个钩子没有装配处）。所以 `read` 自己要做形状检查，别指望宿主替你拦。
 - 声明过的版本是长期承诺：删版本只能换新 id（`packages/dsh-invest/src/shared/invest/dataset.ts:136-140`）。
 
-## 7 · 场景（scene）：应用声明槽位，provider 自荐
+## 7 · 场景（scene）
 
-一句话：**应用插件拥有语义与版本，provider 只是候选人，核心做选择与记账**。核心里
-出现「全球快照/涨跌家数」就是缺陷（`shared/invest/scene.ts:1-13`）。
+场景不是第二个 dataset：它是**应用插件**声明的语义槽位，你只是候选。行情页的固定卡片
+（`market:global` / `market:breadth` / …）走这条面，首页卡片不走。
 
-`SceneDeclaration`（`scene.ts:47-68`）：`id`（与 dataset id 同形，`scene.ts:18-21`）、
-`version`（载荷版本）、`title`、`validate`（`true` 或失败原因；纯、快、不碰 IO）、
-`accept`（白名单，只能收紧）、`order`（先验顺序）、`budgetMs`（缺省 2000）、
-`minIntervalMs`（缺省 5000）—— 两个缺省值在 `scene.ts:36,39`。
+契约、现有场景、自荐写法、选择与失败码全部在 [`scenes.md`](./scenes.md)。这里只留三条
+与本篇有关的结论：
 
-`SceneBinding`（`scene.ts:76-104`）：`scene` / `sceneVersion` / `source`（dataset id）/
-`plugin` / `available()`（凭据配没配）/ `supports({ params, workspace })`（这组参数归不归我）。
-**`sceneVersion` 必须等于场景的 `version`** 才是候选；否则旧绑定自动退出（`host/invest/scenes/registry.ts:118-120`）。
-
-注册期就抛（`packages/dsh-invest/src/host/invest/scenes/registry.ts:182-222`）：场景 id 形状、`version` 正整数、`validate` 是函数、
-`budgetMs > 0`、`minIntervalMs ≥ 0`、`accept`/`order` 是合法 dataset id 数组；绑定查
-scene 形状、`sceneVersion` 正整数、`source` 合法、`available` 是函数。同 id 场景重复
-注册抛错（`:86-88`），`(scene, version, source)` 重复绑定也抛（`:101-103`）。
-
-核心怎么选（`host/invest/scenes/`，只需知道结论）：
-
-- `utility = reliability × speed × freshness`；可靠度 Beta(2,1) 平滑；窗口最近 40 条、
-  样本 ≤14 天；`speed = budget/(budget+p50)`；最近一次 `stale` 把 freshness 砍半
-  （`score.ts:15-23,68-96`）。
-- 冷启动补样本 `n < 3`、同候选间隔 ≥30s；每 30 分钟再探测；换源要有 60s 粘滞 +
-  δ=0.05 的优势（`select.ts:26-36,150-190`）。
-- 失败一次软降级 30s；连续 2 次硬熔断 60s 起、翻倍至 10 分钟，冷却后半开
-  （`arbiter.ts:29-35,140-216`）；`rate-limited` 用上游的 `retryAfterMs` 起冷却
-  （`arbiter.ts:204-214`）。
-- 一次读最多两个候选：首选失败且剩余预算够 `SCENE_MIN_ATTEMPT_MS`(300ms) 才回退；
-  手动 pin 的源不换（`packages/dsh-invest/src/host/invest/scenes/runtime.ts:426-452`）。`declared` 模式关掉整套，只按 `order`
-  取第一个（`packages/dsh-invest/src/config.ts:133-136`、`packages/dsh-invest/src/host/invest/scenes/runtime.ts:380-402`）。
-- `available()` / `supports()` 返回 false 的候选**不进选择、不记样本**；全 false →
-  场景返回 `unconfigured`，卡片据此默认隐藏（`scene.ts:85-104`、`packages/dsh-invest/src/host/invest/scenes/runtime.ts:345-375`）。
-  `not-covered` / `bad-args` / `unavailable` 是中性码：记一次尝试但不进打分、不熔断
-  （`scene.ts:106-116`）。
-
-`SCENE_SELECTION_MODES = ['auto','declared']`，默认 `auto`（`scene.ts:24,30`），
-部署方只从 `cordis.yml` 配（非 volatile，`packages/dsh-invest/src/config.ts:133-136`,190-193`）。
-
-### 本仓库实际存在的 scene id（2026-11-27）
-
-场景全部由**应用插件** `dsh-invest-market` 声明（`packages/dsh-invest-market/src/shared/scenes.ts:187-222`，
-注册在 `packages/dsh-invest-market/src/index.ts:170`）；provider 只自荐。
-
-| scene id | 供数 dataset（自荐方） | 备注 |
-|---|---|---|
-| `market:global` | `sina:global`（sina） | `order: ['sina:global']`（`scenes.ts:188-194`；`integrations/dsh-invest-provider-sina/src/index.ts:38-45`） |
-| `market:a-share-indices` | `tencent:index-quotes`（tencent）、`eastmoney:index-quotes`（eastmoney） | `order` 腾讯在前（`scenes.ts:202-209`；`integrations/dsh-invest-provider-tencent-finance/src/index.ts:176-184`；`integrations/dsh-invest-provider-eastmoney/src/index.ts:208-214`） |
-| `market:breadth` | `eastmoney:breadth`（eastmoney） | 无 `order`，单候选（`scenes.ts:210-215`；`integrations/dsh-invest-provider-eastmoney/src/index.ts:202-207`） |
-| `market:index-valuation` | `lixinger:index-fundamental`（lixinger）、`tushare:index-valuation`（tushare） | 两家都带 `available()`（Token）；tushare 另有 `supports()` 只认 A 股 6 位指数（`scenes.ts:195-201`；`integrations/dsh-invest-provider-lixinger/src/index.ts:56-75`；`integrations/dsh-invest-provider-tushare/src/index.ts:120-148`） |
-| `market:crypto-top` | `coingecko:top-coins`（coingecko） | 无 `order`（`scenes.ts:216-221`；`integrations/dsh-invest-provider-coingecko/src/index.ts:142-149`） |
-
-核心自有的 `detail:<section>` 与 `bars:history:<market>` 也是同一套账本里的 plane，
-但不在上面这张表里（`docs/architecture/29-realtime-topology.md` §2.2）。
-
-**载荷契约与版本**（`packages/dsh-invest-market/src/shared/scenes.ts:93,120-184`；版本一律 `1`，
-改形状就 +1，旧绑定自动退出）。绑定里的 `sceneVersion` 用 `ctx.invest.scenes()` 读回，不要硬编码：
-
-| scene id | `validate` 要求的形状 |
-|---|---|
-| `market:global` | `{ quotes: [{ id, price, change, changePct }] }` |
-| `market:a-share-indices` | `{ marketStatus, quotes: [{ id, ticker, price, changePct }] }` |
-| `market:index-valuation` | `{ market, index, peTtm?, peTtmPercentile10y?, pb?, … }`（字段都可选，有值就必须是有限数） |
-| `market:breadth` | `{ rising, falling, flat }`，三个有限数 |
-| `market:crypto-top` | `{ rows: [{ id, symbol, rank, price, changePct24h }] }` |
-
-`validate` 返回字符串（或抛错）= `malformed`，算一次失败；「这组参数不归我」用
-`not-covered` / `bad-args` / `unavailable` 这些中性码，别用 `upstream-error` 烧熔断
-（`shared/invest/scene.ts:106-116`）。
-
-**发现与诊断**：`GET /dsh-invest/scenes` 给读数（权重/样本/`next`/reason），并可
-`PUT /scenes/:scene/exclude` / `.../pin`（`host/invest/scenes/routes.ts:1-14`）。
-scene **不在** `ready.datasets` 里，原因见 §8。
-
-**别把 dataset 命名成 scene id**：同 id 两面都注册时，mux 的 planner 先取 provider
-（`host/mux/kinds/dataset.ts:82,96`），而 `DatasetHub.subscribe` 先判场景
-（`hub.ts:736-737`），两条传输会选到不同实现。目前靠命名约定避免
-（`docs/architecture/29-realtime-topology.md` §6.5）。
+- 订阅侧两者同形：`ctx.invest.data.subscribe('market:global', …)` 与订阅 dataset 是同一个
+  方法，Hub 先判场景再回落 provider（`packages/dsh-invest/src/host/invest/datasets/hub.ts:736-737`）。
+- **`GET /datasets/:id` 读不到 scene id**，`/datasets` 目录里也没有场景；发现场景只能
+  `GET /dsh-invest/scenes`。
+- **别把 dataset 命名成 scene id**：两面同名时 mux 的 planner 先取 provider，而
+  `DatasetHub.subscribe` 先判场景，两条路径会选到不同实现。
 
 ## 8 · 浏览器与目录（消费侧）
 
@@ -311,13 +247,13 @@ const off = invest.data?.subscribe('acme:hot-list', { market: 'cn' }, onData, on
 
 | 你有 | 该用 | 为什么 |
 |---|---|---|
-| symbol + K 线 | venue `history`（[`03`](./03-venue.md) / [`04`](./04-bars.md)） | OHLCV/周期/缺口语义会被摊平成字段表 |
+| symbol + K 线 | venue `history`（[`venue-manifest.md`](./venue-manifest.md) / [`bars.md`](./bars.md)） | OHLCV/周期/缺口语义会被摊平成字段表 |
 | 要出现在图表标的选择器 | venue `catalog` | 目录有市场/代码规则 |
-| 「一只标的的详情」 | venue `detail` 切面（[`05`](./05-detail-quote-stream.md)） | 核心已把三个 section 包成 core-owned dataset（`dsh-invest:detail-*`，`packages/dsh-invest/src/index.ts:4838-4848`），`DetailService` 仍是 resolver；**别自己注册这三个 id** |
-| 「自选/资产这几行的报价」 | venue `quote` 切面（`QuoteFacet`，`shared/invest/manifest.ts:386-396`） | 批量报价有 `caps.batch`、未覆盖的 id 放 `missing`；页面消费走 `ctx.invest.quotes`。**为每只标的开一份 dataset 就是返工** |
-| 「全市场 24h 涨跌/成交额」 | venue `snapshot` 切面（`Router.tickers`，`host/invest/router.ts:836-845`；宿主缓存 60s，`host/feed/index.ts:1160`） | 一次全量；不是一次命名读取 |
-| 应用页面的卡片槽位（涨跌家数/指数估值/全球快照…） | scene（§7） | 换源、熔断、`degraded` 由核心记账；造成 dataset 就得自己实现一遍 |
-| 给 agent 一个「读某份数据」的动作 | 动作（[`09`](./09-actions.md)） | dataset 没有动作族；agent 读一份只能走本机 `GET /datasets/:id` |
+| 「一只标的的详情」 | venue `detail` 切面（[`detail-quote-stream.md`](./detail-quote-stream.md)） | 核心已把三个 section 包成 core-owned dataset（`dsh-invest:detail-*`，`packages/dsh-invest/src/index.ts:4838-4848`），`DetailService` 仍是 resolver；**别自己注册这三个 id** |
+| 「自选这几行的报价」 | venue `quote` 切面（`QuoteFacet`，`packages/dsh-invest/src/shared/invest/manifest.ts:416-425`） | 批量报价有 `caps.batch`、未覆盖的 id 放 `missing`；页面消费走 `ctx.invest.quotes`。**为每只标的开一份 dataset 就是返工** |
+| 「全市场 24h 涨跌/成交额」 | venue `snapshot` 切面（`Router.tickers`，`packages/dsh-invest/src/host/invest/router.ts:836-846`；宿主缓存 60s，`packages/dsh-invest/src/host/feed/index.ts:1163`） | 一次全量；不是一次命名读取 |
+| 应用页面的卡片槽位（涨跌家数/指数估值/全球快照…） | scene（[`scenes.md`](./scenes.md)） | 换源、熔断、`degraded` 由核心记账；造成 dataset 就得自己实现一遍 |
+| 给 agent 一个「读某份数据」的动作 | 动作（[`06-actions.md`](../06-actions.md)） | dataset 没有动作族；agent 读一份只能走本机 `GET /datasets/:id` |
 
 一句话：**没有标的轴的横截面 JSON** → dataset；**有标的轴** → venue 的对应切面；
 **别人（应用）定义的语义槽位** → scene。

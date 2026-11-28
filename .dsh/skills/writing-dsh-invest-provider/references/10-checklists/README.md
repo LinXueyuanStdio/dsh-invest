@@ -1,4 +1,4 @@
-# Checklists
+# 10 · 检查清单
 
 写第一行代码之前过一遍，交付之前再过一遍。每条都是 yes/no 问题；
 **一条没勾的 P0 是 stop-ship，不是风格建议。**
@@ -16,7 +16,9 @@
 
 ## 怎么用
 
-1. 先读 [`../00-map.md`](../00-map.md)（有哪些面）与 [`../01-decide.md`](../01-decide.md)（选哪个面）。
+1. 先读 [`../00-map.md`](../00-map.md)（有哪些面）与 [`../01-decide.md`](../01-decide.md)（选哪个面）；
+   两个大场景直接进 [`../02-provide-data/README.md`](../02-provide-data/README.md) /
+   [`../03-provide-ui/README.md`](../03-provide-ui/README.md)。
 2. 挑对应分类的文件。
 3. 从上往下走。**P0 项先写测试**（配方通常就在条目里）——没有测试的清单项只是意见。
 4. 跑 [`08-packaging-and-verification.md`](./08-packaging-and-verification.md) 里的命令。

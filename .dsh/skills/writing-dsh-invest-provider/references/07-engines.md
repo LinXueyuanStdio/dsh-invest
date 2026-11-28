@@ -1,4 +1,4 @@
-# 11 · 引擎与风控规则
+# 07 · 引擎与风控规则
 
 > 引用都是仓库根相对路径 + 行号，核实于 2026-11-27。行号会随代码漂移，它只回答「去哪找」。
 
@@ -32,7 +32,7 @@ ctx.inject(['investIndicatorEngines'], (injected) => {
 
 `list()` 返回的是**投影**：只留 `language` / `side` / `incremental`，`run` 与 `velaEngine` 不下发
 （`packages/dsh-invest/src/shared/indicator/registry.ts:55-63`）。`defaultEngine` 图表接缝用来给某
-语言指定默认引擎（[`10`](./10-client.md) §3）。
+语言指定默认引擎（[`03-provide-ui/other-surfaces.md`](./03-provide-ui/other-surfaces.md) §3）。
 
 ⚠️ **`IndicatorEngineRegistry` 没有从 `dsh-invest` 导出**：`packages/dsh-invest/src/index.ts:272-281` 只导出引擎
 侧的 `IndicatorEngine` / `IndicatorEngineInfo` / bar·plot·marker 等类型。注册表那一面只能结构
@@ -123,7 +123,7 @@ ctx.inject(['investRiskRules'], (injected) => {
 | 一种新语言的脚本指标（Pine、Lua…） | 指标引擎 |
 | 一段策略在历史数据上跑一遍 | 回测引擎 |
 | 下单前挡一刀（仓位/频率/黑名单/人批） | 风控规则 |
-| 真的把单发到交易所 | **执行面**（[`06`](./06-execution.md)） |
+| 真的把单发到交易所 | **执行面**（[`execution.md`](./02-provide-data/execution.md)） |
 | 只是想读一段脚本的结果 | 指标引擎的 `run`，不要造动作 |
 
 ## 5 · 探测与降级

@@ -2,7 +2,7 @@
 
 适用：任何带 `facets.execution` 的包。这个清单的 P0 项**每一条都可能亏钱**。
 
-先读 [`../06-execution.md`](../06-execution.md)。
+先读 [`../02-provide-data/execution.md`](../02-provide-data/execution.md)。
 
 ---
 
@@ -108,7 +108,7 @@
 
 - [ ] **P0** 测试里**永远不下真单**：用假 adapter / 假执行器。
 - [ ] **P0** 一条「`place` 抛错 → 不产生成交，`error.code` 原样透传」的用例。
-- [ ] **P0** 一条「`place` 返回 `null` → 记 `unknown`」的用例（`executor-adapter.ts:318-321`）。
+- [ ] **P0** 一条「`place` 返回 `null` → 记 `unknown`」的用例（`executor-adapter.ts:315-321`）。
 - [ ] **P0** 一条「未知结果 → `orderStatus`/`openOrders` 能收敛」的用例。
 - [ ] **P0** 一条「paper-only 切面不带 adapter 也能注册」的用例（走豁免就钉住它）。
 - [ ] **P1** 一条「凭据缺失 → 明确的失败说明，不是崩溃」的用例。

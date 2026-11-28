@@ -1,7 +1,7 @@
-# 05 · 详情 / 批量报价 / 快照 / 推送
+# 详情 / 批量报价 / 快照 / 推送
 
-> 核实于 2026-11-27。四个切面共用一份 manifest，契约互不相同；详情源常常**没有
-> venue 轴**（见 [`03-venue.md`](./03-venue.md) §6）。
+> 四个切面共用一份 manifest，契约互不相同；详情源常常**没有 venue 轴**
+> （见 [`venue-manifest.md`](./venue-manifest.md) §6）。
 >
 > 行号路径：没写前缀的 `shared/…` / `host/…` / `client/…` 都在
 > `packages/dsh-invest/src/` 下；`integrations/…` 与 `packages/dsh-invest-*` 是仓库根相对路径。
@@ -13,7 +13,7 @@
 
 ## 1 · detail：三个 section
 
-契约在 `packages/dsh-invest/src/shared/invest/manifest.ts:260-293`
+契约在 `packages/dsh-invest/src/shared/invest/manifest.ts:290-323`
 （`DetailCaps` / `DetailTarget` / `DetailFacet`），payload 在
 `packages/dsh-invest/src/shared/detail.ts`。section 是**闭集**：
 `news` / `announcements` / `profile`（`shared/detail.ts:21`）。
@@ -34,9 +34,9 @@ detail: {
 |---|---|
 | **`sections` 与实现方法一一对应** | 声明了没实现、实现了没声明，**双向都拒**（`shared/invest/validation.ts:203-226`；`packages/dsh-invest/src/testing.ts:209-228` 同一条） |
 | `accepts` 是纯函数 | 核心 try/catch，抛错按 false（`host/invest/detail.ts:60-68`）；不许联网 |
-| `accepts` 入参是 `DetailTarget{ venue, symbol }` | 字段名是 **`symbol`**（`packages/dsh-invest/src/shared/invest/manifest.ts:271-274`） |
+| `accepts` 入参是 `DetailTarget{ venue, symbol }` | 字段名是 **`symbol`**（`packages/dsh-invest/src/shared/invest/manifest.ts:302-305`） |
 | 方法与 `live` 的第二个参数是 `DetailQuery{ venue, ticker, locale, limit?, cursor?, credentials? }` | 字段名是 **`ticker`**（`shared/detail.ts:42-58`）；`limit`/`cursor` 只对 `news` 有意义（`:49-52`） |
-| 返回 `DetailResult<T>` | `{ ok:true, data, asOf, stale? }` 或 `{ ok:false, code, message, retryable? }`（`shared/detail.ts:137-152`）。**不抛**；抛了核心折成 `upstream-error` 并继续问下一个（`host/detail/service.ts:317-331`） |
+| 返回 `DetailResult<T>` | `{ ok:true, data, asOf, stale? }` 或 `{ ok:false, code, message, retryable? }`（`shared/detail.ts:137-152`）。**不抛**；抛了核心折成 `upstream-error` 并继续问下一个（`packages/dsh-invest/src/host/detail/service.ts:276-296`） |
 | 同一 section 多个 provider | 按 `priority` 升序**回退**，首个成功胜出（`host/detail/merged.ts:71-74`、`packages/dsh-invest/src/host/detail/service.ts:364-384`）；`news`/`announcements` 还会先过场景仲裁器重排（`packages/dsh-invest/src/host/detail/service.ts:285-296`） |
 | **只有 `profile` 合并** | `MERGED_SECTIONS = ['profile']`（`packages/dsh-invest/src/host/detail/service.ts:114`）；段落按 provider 顺序拼接、同 id 后者丢弃、标题取第一份、`warnings` 全留（`packages/dsh-invest/src/host/detail/service.ts:133-153`） |
 | 一个 section 失败不拖垮别的 | 内部按 section 隔离；可选段失败用 `ProfileDocument.warnings`（`shared/detail.ts:241-243`），整体仍 `ok:true` |
@@ -61,19 +61,19 @@ detail: {
 
 **缓存 TTL 与推送节奏是两件事**：`host/detail/service.ts:41-46` 的 TTL 是
 `news 60s` / `announcements 300s` / `profile 600s`，失败不缓存（只有成功才
-`remember`，`packages/dsh-invest/src/host/detail/service.ts:237-239`,382,410`）。而 mux 的 `detail` kind 三个 section 都
+`remember`，`packages/dsh-invest/src/host/detail/service.ts:215,347`,382,410`）。而 mux 的 `detail` kind 三个 section 都
 **5 分钟**轮询一次（`host/mux/kinds/detail.ts:19-23`），详情 dataset 的
 `minIntervalMs` 才与 TTL 同值（`host/detail/datasets.ts:30-52`）。所以订阅面上看到的
 新鲜度由轮询决定，不是 TTL。
 
 **`live` 的语义与清理**：`DetailLivePorts` 里的 `connect` **一定存在**
-（`shared/detail.ts:124-126`）；`host/detail/service.ts:424-481` 在
+（`shared/detail.ts:124-126`）；`host/detail/service.ts:389-430` 在
 `deps.connect` 缺席时直接回 `undefined`（`:430`），provider 抛错或返回 `undefined`
 就试下一个（`:449-479`），全都不成时面板回退 REST 轮询。**现在生产里没有调用点**：
 mux 的 `detail` kind 只轮询 `read`（`host/mux/kinds/detail.ts:99-150`），
 `detail.read` 动作也只走 `read`（`host/detail/actions.ts:234`）。写 `live` 之前先
 确认谁调；清理责任在拿到 handle 的人 —— `close()` 之后不许再回调 `onResult`，这条是
-义务，代码不替你兜（`packages/dsh-invest/src/host/detail/service.ts:470-475` 只是把 `close` 转发出去）。
+义务，代码不替你兜（`packages/dsh-invest/src/host/detail/service.ts:420-430` 只是把 `close` 转发出去）。
 
 **没有数据给 `not-covered`，不要用 K 线编五档。** 「这家公司没有简况」不是错误：
 `not-covered` 不算 provider 失败、也不会被记住（`packages/dsh-invest/src/host/detail/service.ts:394-395`），全部候选都
@@ -83,7 +83,7 @@ mux 的 `detail` kind 只轮询 `read`（`host/mux/kinds/detail.ts:99-150`），
 端口 `DetailPorts`（`shared/detail.ts:98-114`）：`fetchJson`（唯一出站面，代理/并发/
 退避/计量都在宿主）、`now()`、`warn()`、`connect?`（只有 `live` 用，别自己 import
 `ws`）、`credentials?`（与 `q.credentials` 同值 —— 但**默认装配不填**：注入口已废弃，
-见 [`08`](./08-config-credentials.md) §3.5；要 Key 自己 `credentials.resolve`）、
+见 [`05-config-credentials.md`](../05-config-credentials.md) §3.5；要 Key 自己 `credentials.resolve`）、
 `proxyUrl?`（给自己建 WS 的驱动，REST 不需要）。
 
 **认领别人的 venue 是正常做法**：资讯源没有自己的行情，`accepts` 里比对的是「哪些
@@ -95,14 +95,15 @@ venue 的标的我能给资讯」（coindesk 认领各加密所）。巨潮认�
 
 ## 2 · quote：批量报价
 
-契约 `packages/dsh-invest/src/shared/invest/quote.ts`（`QuoteRow:13-29` /
-`QuoteBatch:32-37` / `QuoteCaps:40-45`），切面在 `packages/dsh-invest/src/shared/invest/manifest.ts:387-395`。
+契约 `packages/dsh-invest/src/shared/invest/quote.ts`（`QuoteRow:47-66` /
+`QuoteBatch:68-74` / `QuoteCaps:76-84`），切面在
+`packages/dsh-invest/src/shared/invest/manifest.ts:416-425`。
 
 ```ts
 quote: {
   caps: { markets: ['stock'], batch: 100 },   // batch = 上游单次真实上限
   async quote(ids, port) {
-    // ids 是 `<venue>:<ticker>`，与 QuoteRow.instrumentId 同形（quote.ts:14-15）
+    // ids 是 `<venue>:<ticker>`，与 QuoteRow.instrumentId 同形（`packages/dsh-invest/src/shared/invest/quote.ts:49`）
     return { rows, asOf: Date.now(), ...(missing.length === 0 ? {} : { missing }) };
   },
 }
@@ -110,29 +111,31 @@ quote: {
 
 | 规则 | 细节 |
 |---|---|
-| `instrumentId` 原样回填 | `<venue>:<ticker>`（`packages/dsh-invest/src/shared/invest/quote.ts:14-15`）；核心按 `venue + market` 分组后**整组一次**传给 facet（`host/quotes/service.ts:131-147,99`） |
-| **`missing` 是「这条没覆盖到」** | 不抛整批（`packages/dsh-invest/src/shared/invest/manifest.ts:391`；`packages/dsh-invest/src/shared/invest/quote.ts:35-36`）；核心把它们连同「整组失败的 id」交给 `ticker` 聚合兜底（`host/quotes/service.ts:102,110-121`） |
-| 整批失败才 reject | 抛出的那一组全部转 `ticker` 兜底（`packages/dsh-invest/src/host/quotes/service.ts:103-105`）；全都没有价时返回 `quote-failed`（`packages/dsh-invest/src/host/quotes/service.ts:123-126`） |
-| `caps.batch` 说真话 | 正整数（`validation.ts:230-233`）；**但核心不按它分片** —— `packages/dsh-invest/src/host/quotes/service.ts:99` 整组传给你，超了要自己分或自己拒 |
-| 缓存 | 键是 `(workspace, venue, market)`，TTL = `max(5s, refreshSec)`（`host/quotes/service.ts:78,84,92-96`）。**5 秒地板在缓存里**，不在 `refreshSec` 值域 |
-| 价格字段 | `price` 数字；`pct` 是百分数；`prevClose`/`chg` 可缺省（核心能反推时自己补，`host/quotes/service.ts:50-67`）；`timestamp` 是**数据点时间**（`packages/dsh-invest/src/shared/invest/quote.ts:27-28`） |
+| `instrumentId` 原样回填 | `<venue>:<ticker>`（`packages/dsh-invest/src/shared/invest/quote.ts:49`）；核心按 `venue + market` 分组后**整组一次**传给 facet（`packages/dsh-invest/src/host/quotes/service.ts:224-240`） |
+| **`missing` 是「这条没覆盖到」** | 不抛整批（`packages/dsh-invest/src/shared/invest/manifest.ts:422-424`；`packages/dsh-invest/src/shared/invest/quote.ts:68-74`）；核心把它们连同「整组失败的 id」交给 `ticker` 聚合兜底（`packages/dsh-invest/src/host/quotes/service.ts:266-281`） |
+| 整批失败才 reject | 抛出的那一组全部转 `ticker` 兜底（`packages/dsh-invest/src/host/quotes/service.ts:260-262`）；全都没有价时返回 `quote-failed`（`packages/dsh-invest/src/host/quotes/service.ts:283-285`） |
+| `caps.batch` 说真话 | 正整数（`packages/dsh-invest/src/shared/invest/validation.ts:227-234`）；**但核心不按它分片** —— `packages/dsh-invest/src/host/quotes/service.ts:224-240` 整组传给你，超了要自己分或自己拒 |
+| 缓存 | 键是 `(workspace, venue, market)`，TTL = `max(5s, refreshSec)`（`packages/dsh-invest/src/host/quotes/service.ts:207-251`）。**5 秒地板在缓存里**，不在 `refreshSec` 值域 |
+| 价格字段 | `price` 数字；`pct` 是百分数；`prevClose`/`chg` 可缺省（核心能反推时自己补，`packages/dsh-invest/src/host/quotes/service.ts:125-129`）；`timestamp` 是**数据点时间**（`packages/dsh-invest/src/shared/invest/quote.ts:63-64`） |
 
 **谁消费它**：
 
 ```
-自选页 → ctx.invest.quotes（client/index.ts:394, client/quotes-api.ts:52-75）
-       → mux `quotes` kind（host/mux/kinds/quotes.ts:97-162）
-       → QuoteService.read（index.ts:5250-5253）→ quote 切面 / ticker 聚合
-HTTP 回退 GET /watchlist/quotes → WatchlistService.getQuotes（host/watchlist/service.ts:330-364）
-       → 同一个 quoteReader = QuoteService.read（index.ts:4538）
+自选页 → ctx.invest.quotes（packages/dsh-invest/src/client/quotes-api.ts:38-64）
+       → mux `quotes` kind（packages/dsh-invest/src/host/mux/kinds/quotes.ts）
+       → QuoteService.read（packages/dsh-invest/src/host/quotes/service.ts:210-288）
+HTTP 回退 GET /dsh-invest/watchlist/quotes
+       → WatchlistService.getQuotes（packages/dsh-invest/src/host/watchlist/service.ts:345）
+       → 同一个 quoteReader
 ```
 
-`quotes` kind 的 `refreshSec` 缺省 **5 秒**、钳到 **1..300**（`host/mux/kinds/quotes.ts:56-59,82-88`），
-并且**进身份**（`:106-115`）：同一批 ids + 同一节奏才共用一条上游，两个页面偏好不同
+`quotes` kind 的 `refreshSec` 缺省 **5 秒**、钳到 **1..300**
+（`packages/dsh-invest/src/host/mux/kinds/quotes.ts:56-59,82-88`），
+并且**进身份**（同文件 `:106-115`）：同一批 ids + 同一节奏才共用一条上游，两个页面偏好不同
 就各一条，不会让「设置里的 5 秒」变成谎话。批量上限在系统层是
-`WATCHLIST_LIMITS.quoteBatch = 500`（`shared/watchlist.ts:78`），由 kind 与
-`WatchlistService.getQuotes` 各查一次（`kinds/quotes.ts:79`、
-`host/watchlist/service.ts:332-337`）。
+`WATCHLIST_LIMITS.quoteBatch = 500`（`packages/dsh-invest/src/shared/watchlist.ts:78`），由 kind 与
+`WatchlistService.getQuotes` 各查一次（`packages/dsh-invest/src/host/mux/kinds/quotes.ts:79`、
+`packages/dsh-invest/src/host/watchlist/service.ts:332-337`）。
 
 **资产页不在这里**：它读一次 `/asset` 组合，从来没有批量报价轮询
 （`packages/dsh-invest-asset/src/shared/prefs.ts:7-8`）。
@@ -170,11 +173,11 @@ snapshot: {
 （`host/feed/route.ts:143`）供给自选「加标的」候选表的一列
 （`packages/dsh-invest-watchlist/src/client/candidates.ts:63`）；以及
 `GET /router/quote?instrument=` 单只报价（`host/invest/routes.ts:9,49,158` →
-`packages/dsh-invest/src/host/invest/router.ts:956-980`，目前只有测试在调）。
+`packages/dsh-invest/src/host/invest/router.ts:957-981`，目前只有测试在调）。
 
 **它不是自选批量报价的推荐面**：自选表的现价/涨跌幅走 `quote`（§2）。两个口径也不
 一样 —— snapshot 是「24 小时涨跌」，自选列要的是「相对昨收」，由
-`QuoteRow.prevClose` 表达（`shared/invest/quote.ts:17-19`）。给自选加价，写 `quote`。
+`QuoteRow.prevClose` 表达（`packages/dsh-invest/src/shared/invest/quote.ts:40-46`）。给自选加价，写 `quote`。
 
 ## 4 · stream：推送
 
@@ -296,19 +299,19 @@ type StreamFrame =
 ## 5 · 浏览器只有一条 mux socket
 
 浏览器半不按 provider 建连：数据面统一走 **`/dsh-invest/mux`** 这一条 WS
-（`shared/mux/wire.ts:19`；`packages/dsh-invest/src/index.ts:5314` 是唯一的 `registerUpgrade` 注册点，旧的
-`/dsh-invest/ws`、`/stream`、`/detail/ws` 已经不在）。
+（`packages/dsh-invest/src/shared/mux/wire.ts:19`；唯一的 `registerUpgrade` 注册点在
+`packages/dsh-invest/src/index.ts:5329-5486`）。
 
 | 组 | kind | 后端 |
 |---|---|---|
 | 行情 8 | `bars` `orderbook` `ticker` `trades` `markPrice` `fundingRate` `liquidations` `bidsAsks` | `InvestHub`（`host/mux/kinds/market.ts:33-51`） |
 | 私有 4 | `balance` `orders` `positions` `myTrades` | `InvestHub`（`host/mux/kinds/private.ts:24-42`） |
-| 数据/详情 2 | `dataset` `detail` | `DatasetHub` / `DetailService.read`（`packages/dsh-invest/src/index.ts:5257-5293`） |
+| 数据/详情 2 | `dataset` `detail` | `DatasetHub` / `DetailService.read`（`packages/dsh-invest/src/index.ts:5387-5406`） |
 | 执行 2 | `exec-view` `exec-journal` | `ExecutorSessionApi`（`host/mux/kinds/executor.ts:34-37`） |
 | 自选 1 | `quotes` | `QuoteService.read`（§2） |
 
-共 **17 个**，闭集在 `shared/mux/wire.ts:22-41`；kind 注册表**只在核心构造**
-（`host/mux/kinds/index.ts:1-9`）—— provider 不能加 kind，它的扩展点是 dataset。
+共 **17 个**，闭集在 `packages/dsh-invest/src/shared/mux/wire.ts:21-41`；kind 注册表**只在核心构造**
+（`packages/dsh-invest/src/host/mux/kinds/index.ts:1-9`）—— provider 不能加 kind，它的扩展点是 dataset。
 
 进程内同一身份只开一份上游：broker 按 identity 共享、最后一个引用离开后 30 秒宽限、
 30 秒内回来命中 `last`（`host/mux/broker.ts:1-13,102-106`）。所以「两个页面订阅同一
@@ -327,7 +330,7 @@ type StreamFrame =
 | 自选表的现价与涨跌幅（一批） | `quote` |
 | 图表要实时跳动的最后一根 / 详情头的报价 / 五档盘口 | `stream`（`bars` / `ticker` / `orderbook`；没有推送就轮询） |
 | 加标的候选表里一列「24h 涨跌」 | `snapshot` |
-| 一股「全市场热度榜」 | **dataset**，不是 snapshot（[`07`](./07-dataset.md)） |
+| 一股「全市场热度榜」 | **dataset**，不是 snapshot（[`datasets.md`](./datasets.md)） |
 | 一条只在某只标的上出现的资讯 | `detail`（`accepts` 到那个 venue/symbol） |
 
 ## 7 · 自检
@@ -336,7 +339,7 @@ type StreamFrame =
   子集（`packages/dsh-invest/src/testing.ts:114-119`,147-158,175-207,209-228`）。**它没有 quote 专属条目**，
   也没有校验 `channelMarkets`。
 - 单测里**不要打网**：给 `DetailPorts` / `EgressPort` 传固定响应的 `fetchJson`
-  （配方见 [`12-testing.md`](./12-testing.md) §3）。
+  （配方见 [`08-testing.md`](../08-testing.md) §3）。
 - `live` 的清理：写一个「`close()` 后不再回调」的用例 —— 这是唯一会静默泄漏的地方。
 - `quote` 的回归：一次批量只有**一次** `fetchJson`；`missing` 里的 id 能吃到 ticker 兜底
   （`host/quotes/service.ts:110-121`）。

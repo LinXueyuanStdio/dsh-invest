@@ -1,4 +1,4 @@
-# 12 · 测试与验证
+# 08 · 测试与验证
 
 > 引用都是仓库根相对路径 + 行号，核实于 2026-11-27。
 
@@ -34,7 +34,7 @@ for (const manifest of acmeManifests()) {
 }
 ```
 
-它跑 12 条纯数据检查（`packages/dsh-invest/src/testing.ts:107-316`）：注册期校验 V1–V7、
+它跑 12 条纯数据检查（`packages/dsh-invest/src/testing.ts:107-323`）：注册期校验 V1–V7、
 markets 可空（仅 detail 源）/ `marketKey` 可重现且不重复、市场 display 双语、每个切面的
 `caps.markets` ⊆ 声明市场（含 `quote`）、history 周期可翻 Vela 且 `pageSize` 为正、stream 的
 `connKey`/`unwatch`、detail 的 section 与实现**双向**一一对应、lake ⊆ history（或

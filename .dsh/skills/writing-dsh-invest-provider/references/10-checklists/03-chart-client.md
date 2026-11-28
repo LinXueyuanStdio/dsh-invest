@@ -3,7 +3,7 @@
 适用：源不出现在图表里、标的搜不到、周期不对、K 线画不出，以及**你要往图表里加东西**
 （14 个接缝、图表 provider）。
 
-先读 [`../04-bars.md`](../04-bars.md)（数据路径）与 [`../10-client.md`](../10-client.md) §3（接缝）。
+先读 [`../02-provide-data/bars.md`](../02-provide-data/bars.md)（数据路径）与 [`../03-provide-ui/README.md`](../03-provide-ui/README.md) §3（接缝）。
 核实于 2026-11-27；行号以当日 main 为准。没写前缀的 `shared/…` / `host/…` / `client/…`
 都在 `packages/dsh-invest/src/` 下，`integrations/…` 是仓库根相对路径。
 
@@ -96,7 +96,7 @@
 | 只有一根 K 线 | [`01-data-source.md`](./01-data-source.md) §0.1 空页被当错误 |
 | 左拖没历史 | [`01-data-source.md`](./01-data-source.md) §0.2 没取尾 |
 | 日期差一天 | [`01-data-source.md`](./01-data-source.md) §0.3 日线用了本地零点 |
-| 最后一根冻住 | 没有 `stream` 时要返回形成中的 bar（[`../04-bars.md`](../04-bars.md) §8） |
+| 最后一根冻住 | 没有 `stream` 时要返回形成中的 bar（[`../02-provide-data/bars.md`](../02-provide-data/bars.md) §8） |
 | 面板画了两遍 | 缺 `entrySeated`（[`07-client-plugin.md`](./07-client-plugin.md) §1） |
 | 面板/按钮的图标是空白或问号 | `panel.icon` / `action.icon` 要是 Vela 的图标 id（先 `chart.icon` 注册，`packages/dsh-invest/src/shared/chart-contributions/types.ts:196-198`） |
 | 浏览器面板自己打起了交易所 | 注册了 `create`；本仓库只该登记 `timeframes`（§5） |

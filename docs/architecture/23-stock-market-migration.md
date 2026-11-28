@@ -12,7 +12,7 @@
 >
 > 前置阅读：[17 数据源插件](./17-data-source-plugins.md)、
 > [22 A 股数据覆盖路线图](./22-data-coverage-roadmap.md)、
-> [provider 协议](../../.dsh/skills/writing-dsh-invest-provider/references/02-package.md)。
+> [provider 协议](../../.dsh/skills/writing-dsh-invest-provider/references/04-package.md)。
 >
 > 核实时点：2026-11-18 初稿；2026-11-27 按当前代码对账（26 个 provider、69 个 dataset）。
 
@@ -209,7 +209,7 @@ stock.research / stock.news
 
 ## 6 · 打包与接线
 
-新增包按 [provider 协议](../../.dsh/skills/writing-dsh-invest-provider/references/02-package.md)
+新增包按 [provider 协议](../../.dsh/skills/writing-dsh-invest-provider/references/04-package.md)
 补齐：`package.json`（`peerDependencies` 用 `workspace:`，不能有运行时 `dependencies`）、
 `cordis.patch.yml`、`locale/{zh,en}.json`、README/CHANGELOG/LICENSE/THIRD-PARTY-NOTICES、
 `tsconfig*.json`、`vitest.config.ts`、`scripts/build.mjs`、`scripts/verify-pack.mjs`。

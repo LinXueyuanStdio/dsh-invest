@@ -1,4 +1,4 @@
-# 08 · 配置与凭据
+# 05 · 配置与凭据
 
 三个不同的问题，别混：
 
@@ -171,9 +171,9 @@ manifest 顶层的 `requiresApiKey?: boolean`（`shared/invest/manifest.ts:425-4
 事：Vela 的 `ProviderInfo.requiresApiKey` 提示（`host/feed/venues.ts:162-169`）、同 ticker
 换源时把要 Key 的源排最后（`host/catalog/routes.ts:270-275`）。
 
-契约里仍有 `HistoryQuery.credentials`（`shared/invest/manifest.ts:174-178`）与
-`DetailQuery.credentials`（`shared/detail.ts:53-57`），但**核心不再填它们**：旧的
-`credentialsForExchange` 注入面已删除，只有调用方显式传时才有值。
+`HistoryQuery.credentials`（`packages/dsh-invest/src/shared/invest/manifest.ts:192-198`）与
+`DetailQuery.credentials`（`packages/dsh-invest/src/shared/detail.ts:53-59`）都标了
+`@deprecated`：**默认装配不填**，只有嵌入方显式传时才有值。
 
 结论：**别依赖 `q.credentials`**。要 Key 就在 facet 里自己
 `ctx.invest.credentials.resolve(ref)`（或先 `credentialStore.read(target)`），解不到抛一条可
@@ -225,12 +225,7 @@ manifest 顶层的 `requiresApiKey?: boolean`（`shared/invest/manifest.ts:425-4
 - 值只在调用点活着：`ProviderCredentials.read` 的契约就是「读一次」，调用方不缓存
   （`packages/dsh-invest/src/host/trading/credentials.ts:60-61`）。
 
-## 5 · 旧文件不再读取（`credentials.json`）
-
-`<workspace>/.dsh/invest/credentials.json` 已**不再读取**（脚本与读取面都已删除）。升级后的连接
-仍保留，但要在设置里重新填一次 Key；provider 只认自己的凭据存储。
-
-## 6 · 五条禁令
+## 5 · 五条禁令
 
 1. 不进 **manifest**：`display` / `description` 是 `LocalizedText`（`shared/invest/manifest.ts:421-422`），
    会投影成 `/sources` 的 `label` / `description`（`host/sources/project.ts:82-83`）。
@@ -243,7 +238,7 @@ manifest 顶层的 `requiresApiKey?: boolean`（`shared/invest/manifest.ts:425-4
    （`provider-settings.tsx:442-459`）—— 别再让用户「把刚才那把 Key 粘回来确认」。
 5. 不进 **测试夹具**：用 `test-key-not-real`；e2e 用环境变量 + opt-in。
 
-## 7 · 常见错误
+## 6 · 常见错误
 
 | 症状 | 原因 |
 |---|---|

@@ -5,7 +5,7 @@
 适用：新建 venue、改 caps/markets/facets、给已有 provider 加一个切面，或排查
 「插件装了但源没出现 / 注册一半失败 / HMR 后重复注册 / 卸载后还活着」。
 
-先读 [`../00-map.md`](../00-map.md) §2 与 [`../03-venue.md`](../03-venue.md)。
+先读 [`../00-map.md`](../00-map.md) §2 与 [`../02-provide-data/venue-manifest.md`](../02-provide-data/venue-manifest.md)。
 
 ---
 
@@ -15,7 +15,7 @@
   **注意有点**：聚合器就是靠它（`ccxt.coinbase`）。`venueId` 只 trim、不改大小写，注册表里存的是 trim 后的 id
   （`packages/dsh-invest/src/shared/invest/validation.ts:98-109`）。
 - [ ] **P0** 对**图表可见**的 venue，id 只用 `[a-z0-9_.]`。Vela 的 provider 段是
-  `[A-Za-z0-9_.]+` —— **`-` 解析不了，`_` 和 `.` 可以**（`packages/dsh-invest/node_modules/@luxalgo/vela/dist/chunk-KPLC3LSH.js:801`）。
+  `[A-Za-z0-9_.]+` —— **`-` 解析不了，`_` 和 `.` 可以**（`packages/dsh-invest/src/shared/settings.ts:149`）。
 - [ ] **P0** `display` 双语且都非空（`packages/dsh-invest/src/shared/invest/validation.ts:51-57`）。
 - [ ] **P0** 股票/ETF 必须写 `assetClass: 'equity' | 'etf'`：缺省会被客户端**当 crypto**
   （`packages/dsh-invest/src/client/components/chart-page.tsx:316`），于是不进选择器；
@@ -24,11 +24,11 @@
   归到包；不带就没有归属，`inUse.charts/watchlist` 也看不到（`packages/dsh-invest/src/host/invest/provider-status.ts:68-79,102-107`）。
   给了空串会被拒（`packages/dsh-invest/src/shared/invest/validation.ts:59-65`）。
 - [ ] **P1** `defaultInstrument` 若是 `VENUE:TICKER`，ticker 必须在你自己的 grammar 内。
-- [ ] **P1** `aliases` **不只是迁移用**：它也参与选择器的 provider 段匹配与交易账户身份
-  （`packages/dsh-invest/src/client/components/chart-page.tsx:357`、`packages/dsh-invest/src/client/components/trading-accounts.tsx:124`）。新源不需要就别加。
+- [ ] **P1** `aliases` 参与选择器的 provider 段匹配（`packages/dsh-invest/src/client/components/chart-page.tsx:357-359`），
+  也会进 `/sources` 投影。新源不需要就别加。
 - [ ] **P1** `icon` / `links` 是 **manifest 顶层字段**，投影到 `/sources` 的**源行**
   （`packages/dsh-invest/src/shared/invest/manifest.ts:423-424`、`packages/dsh-invest/src/host/sources/project.ts:77-85`）；source 行与 venue 行的分法见 §5。
-  `symbolIcon` 只有旧 `Venue` 形状有（`packages/dsh-invest/src/host/feed/venues.ts:162`），**manifest 没有这个字段** —— 别照旧文档写。
+  `symbolIcon` 在投影出来的 `Venue` 上（`packages/dsh-invest/src/host/feed/venues.ts:168`），**manifest 没有这个字段**。
 
 ## 2 · markets
 
@@ -64,7 +64,7 @@
   盘口不在这里 —— 它读 `orderbook` 通道（`packages/dsh-invest/src/client/instrument/book-body.tsx:68`）。
 - [ ] **P0** `quote`：`quote()` 是函数；`caps.batch` 写了就必须是正整数
   （`packages/dsh-invest/src/shared/invest/validation.ts:227-234`）。入参是 `<venue>:<ticker>` 的 id 数组，返回行 `instrumentId`
-  必须原样回填；没覆盖的放 `missing`，整批失败才会让宿主回落 ticker 聚合；**核心不按 `batch` 分片**（整组一次传，`packages/dsh-invest/src/host/quotes/service.ts:99`）—— 超了要自己分或自己拒。
+  必须原样回填；没覆盖的放 `missing`，整批失败才会让宿主回落 ticker 聚合；**核心不按 `batch` 分片**（整组一次传，`packages/dsh-invest/src/host/quotes/service.ts:224-240`）—— 超了要自己分或自己拒。
 - [ ] **P0** `lake.caps.kinds` 非空；`weightPerMinute` 正数；`calendars` 的 key 是
   `caps.markets` 的子集；`map` 与 `maps` **二选一**；没有可读 history 时设
   `backfillOnly`（或按市场列 `backfillOnlyMarkets`）（`packages/dsh-invest/src/shared/invest/validation.ts:235-297`）。
@@ -82,7 +82,7 @@
   `adapter.executorIds` 里（V6，`packages/dsh-invest/src/shared/invest/validation.ts:334-352`）。
 - [ ] **P1** 多市场模式不同用 `execution.modesFor(market)`（返回静态集合），不要改全局 `caps.modes`
   （`packages/dsh-invest/src/shared/invest/manifest.ts:360-367`）；行情 ticker → 交易面 instrumentId 用 `instrumentIdOf`
-  （`packages/dsh-invest/src/shared/invest/manifest.ts:368-379`，由 `runtime.instrumentIdOf` 转出去，`packages/dsh-invest/src/host/invest/runtime.ts:749-750`）。
+  （`packages/dsh-invest/src/shared/invest/manifest.ts:371-379`，由 `runtime.instrumentIdOf` 转出去，`packages/dsh-invest/src/host/invest/runtime.ts:749-750`）。
 - [ ] **P1** 不要声明"以后可能用"的切面；未实现的 caps 是撒谎，UI 会按它显示入口。
 - [ ] **P1** caps 是**注册期**数据：不能闭包设置、不能看探测结果。**纯数据这条只由
   `describeVenue` 查**（`packages/dsh-invest/src/testing.ts:290-304`），`validateManifest` 不查函数混入。
@@ -99,7 +99,8 @@
   `dsh-invest/identity` 与 `dsh-invest/testing`（[`../00-map.md`](../00-map.md) §1）。
   运行期 `import 'dsh-invest'` 会被 build 自检拦下。
 - [ ] **P0** 无 venue 的资讯源用 **`markets: []` + 只放 `detail` 的 manifest**，
-  不要造一个假 venue。**没有 `provideDetail` 这个成员**（[`../03-venue.md`](../03-venue.md) §6）。
+  不要造一个假 venue：仍然是同一份 manifest —— `markets: []` + 只放 `detail` 切面
+  （[`../02-provide-data/venue-manifest.md`](../02-provide-data/venue-manifest.md) §6）。
 - [ ] **P0** 不注册第二份状态：动作、缓存、凭据、源列表都走核心的服务面。
 - [ ] **P1** `provideVenue(...).replace(manifest)` 只在 caps 真变了时用；只改 base URL/token/
   开关时在 facet 内部读。`replace` 先校验再投影、**拒绝改 id**（`invalid-manifest`），句柄撤销后再
@@ -160,4 +161,4 @@
   （`packages/dsh-invest/src/testing.ts:107-308`；第一条就是 `validateManifest` 那条「注册期校验（V1–V7）」）。
 - [ ] **P0** **包内** `tests/index.spec.ts`：`apply()` 在假 ctx 上注册/撤销各一次，不抛。
 - [ ] **P0** 如果用了 `provideVenue`/`replace`，测「replace 后 caps 生效、disposer 只撤自己的」。
-- [ ] **P1** 断言行为而不是日志文本（见 [`../12-testing.md`](../12-testing.md) §3）。
+- [ ] **P1** 断言行为而不是日志文本（见 [`../08-testing.md`](../08-testing.md) §3）。

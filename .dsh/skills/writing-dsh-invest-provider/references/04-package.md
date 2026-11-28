@@ -1,4 +1,4 @@
-# 02 · 包骨架与接线
+# 04 · 包骨架与接线
 
 > 引用都是仓库根相对路径 + 行号，核实于 2026-11-27。
 
@@ -121,18 +121,20 @@ resolve: { alias: {
 `packages/dsh-invest/scripts/build.mjs:246-260`），它们扫的是核心自己的
 `src/client/styles.ts` 与 `dsh-invest-*` 类名，provider 抄不到东西。
 
-## 6 · `verify-pack.mjs`：别学那三个省略了它的包
+## 6 · `verify-pack.mjs`：别跟着删
 
 它用 `pnpm pack --dry-run --json` 核对「用户真正装到的内容」：清单自洽、核心是
 `workspace:` peer、没有运行期 dependencies、包里不含 `src/`/`tests/`/`scripts/`/`*.map`、
 LICENSE 是全文。有客户端半时再多两条（`exports["./client"]`、`dsh.client.platform`）。
 
-仓库里有 **3 个包删掉了这个脚本**（eastmoney / sse / szse），
-于是它们的 `check:all` 少了一整环。**新包不要跟着学。**
+仓库里有三个例外：`sse` / `szse` 没有这个脚本，`eastmoney` 换成了自己的
+`scripts/verify.mjs`（产物自检，不跑 pack）。它们的 `check:all` 因此少了「打包内容」这一环；
+**新包不要跟着学。**
 
 有真实运行期依赖的包改的是这条断言，不是删脚本：
 `integrations/dsh-invest-provider-cnindex/scripts/verify-pack.mjs:28-29` 就只允许 `xlsx`
-一个依赖。默认的「没有运行期 `dependencies`」仍然是 23 个包的事实。
+一个依赖。40 个 provider 里 4 个有运行期 dependencies（cnindex / longbridge / viben /
+worldbank），其余都是零运行期依赖。
 
 ## 7 · 装完之后还要接线（缺一处就静默不生效）
 
@@ -151,7 +153,7 @@ LICENSE 是全文。有客户端半时再多两条（`exports["./client"]`、`ds
   （`packages/dsh-invest/src/client/i18nZh.ts:1636` 是「已关闭」，`:1580` 是「未注册」）。
 - dsh-invest 插件页的源分组行只遍历 `PROVIDER_CATALOG`
   （`packages/dsh-invest/src/client/plugin-page.tsx:305`；分组渲染在 `packages/dsh-invest/src/client/plugin-page.tsx:463-477`）：没登记的包**没有行**，
-  不是落到「其它」组；有配置后端的再置 `configurable: true`（`packages/dsh-invest/src/client/provider-catalog.ts:72`、
+  不是落到「其它」组；有配置后端的再置 `configurable: true`（`packages/dsh-invest/src/client/provider-catalog.ts:74`、
   `packages/dsh-invest/src/client/plugin-page.tsx:621-622`）。
 
 然后 `pnpm install` 更新锁文件。⚠️ 改了 `pnpm-lock.yaml` 时**本机绿不算数**：
@@ -167,8 +169,9 @@ cd integrations/dsh-invest-provider-acme
 grep -rln '__slug__\|__display_\|__MARKER_' . | xargs sed -i '' -e 's/__slug__/acme/g'   # 逐处核对，不要盲替
 ```
 
-模板里的占位符与「复制后必须改的 5 处」写在
-[`../templates/README.md`](../templates/README.md)。模板的 `src/shared/manifest.ts` 已带
+模板里的占位符与「复制后必须改的 6 处」写在
+[`../templates/README.md`](../templates/README.md)。`src/host/` 与 `src/client/` 是两种交付的
+**样例**（默认不参与构建），按需接通或删掉 —— 见各自目录的 README。模板的 `src/shared/manifest.ts` 已带
 `plugin: 'dsh-invest-provider-__slug__'`（改 slug 时与包名一起替换）；漏了它插件页会显示「已关闭」（§7）。
 **改完先跑** `pnpm --filter dsh-invest-provider-<slug> run check:all`，它会同时验构建、类型、
 清单与打包四件事。

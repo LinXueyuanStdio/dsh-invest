@@ -3,7 +3,7 @@
 适用：新增或修改 `HistoryFacet`、`CatalogFacet`、`LakeFacet`，以及“图表只有 1 根 K 线 /
 拉不到历史 / 价格不对 / 时间轴不对 / 搜不到标的”这类故障。
 
-先读 [`../03-venue.md`](../03-venue.md)（manifest/caps）与 [`../04-bars.md`](../04-bars.md)
+先读 [`../02-provide-data/venue-manifest.md`](../02-provide-data/venue-manifest.md)（manifest/caps）与 [`../02-provide-data/bars.md`](../02-provide-data/bars.md)
 （数据路径）。这里只列**能被测试钉住**的判据。
 
 > 引用都是仓库根相对路径 + 行号，核实于 2026-11-27。行号会随代码漂移，它只回答「去哪找」。
@@ -232,7 +232,7 @@ fixture 断言 pre/post 是否出现。
   放进目录却在 `accepts` 里只认 `600519`。
 - [ ] **P0** ticker 是**用户会敲的那个字符串**（股票裸 6 位 `600519`），上游身份
   （`600519.SH` / `sh600519`）只在发请求时折出来；`accepts` 可以宽容地认它们，但目录
-  只产出前者（[`03`](../03-venue.md) §10）。
+  只产出前者（[`venue-manifest.md`](../02-provide-data/venue-manifest.md) §10）。
 - [ ] **P0** **能枚举 vs 只能手写 `VENUE:TICKER`**：只有声明了 `catalog` 切面才进
   `/symbols` 与选标的列表（`packages/dsh-invest/src/host/invest/directory.ts:119-123`；
   `packages/dsh-invest/src/shared/invest/projection.ts:169-172`）。只有 `history` +
@@ -307,7 +307,7 @@ fixture 断言 pre/post 是否出现。
   错误分类、目录分页/去重。
 - [ ] **P0** 真实 e2e：搜到 → 点中 → `/router/history`（或 `/data/:venue/bars`）返回
   **非空且 bars.length > 1**；不能只断言 200。`runProviderStory` 已经这么断言
-  （`e2e/providers/helpers.ts:225-243`）——只有确实只有一根的源才该写
+  （`e2e/providers/helpers.ts:225-242`）——只有确实只有一根的源才该写
   `assertBarCount: false`。最好再选一只**短历史的新股**确认不是 1 根。
 - [ ] **P0** 同一条 e2e 再断言**时间跨度**：`newest - oldest >= (bars.length - 1) * barMs`
   （日线 `86_400_000`）。只数根数会放过「同一根重复 N 次」「时间戳全一样」这类假阳性

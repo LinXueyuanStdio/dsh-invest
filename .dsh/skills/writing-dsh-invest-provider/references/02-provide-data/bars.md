@@ -1,9 +1,9 @@
-# 04 · 行情数据路径（history / catalog / lake）
+# K 线：history / catalog / lake
 
-> 引用都是仓库根相对路径 + 行号，核实于 2026-11-27。行号会随代码漂移，它只回答「去哪找」。
+> 引用都是仓库根相对路径 + 行号。行号会随代码漂移，它只回答「去哪找」。
 
 这是「图表只有一根 K 线」「往左拖没历史」「日期差一天」这一族问题的**唯一**参考。
-检查清单是 [`checklists/01-data-source.md`](./checklists/01-data-source.md)。
+检查清单是 [`../10-checklists/01-data-source.md`](../10-checklists/01-data-source.md)。
 
 ## 1 · 一次读经过谁
 
@@ -77,17 +77,17 @@ Vela / 自选 / 盯盘
 
 | 事 | 规则 | 出处 |
 |---|---|---|
-| `limit` 夹取 | `min(5000, venue.maxLimit, max(1, floor(limit)))` | `packages/dsh-invest/src/host/feed/index.ts:734-741`（`MAX_LIMIT=5000` 在 `packages/dsh-invest/src/host/feed/index.ts:701`） |
+| `limit` 夹取 | `min(5000, venue.maxLimit, max(1, floor(limit)))` | `packages/dsh-invest/src/host/feed/index.ts:811-817`（`MAX_LIMIT=5000` 在 `packages/dsh-invest/src/host/feed/index.ts:777`） |
 | 缺省 `limit` | `min(300, maxLimit)` | `packages/dsh-invest/src/host/feed/index.ts:699,736` |
 | 没有 `to` | `to = 当前 bar 的开盘 + barMs - 1`（**含正在形成的 bar**） | `packages/dsh-invest/src/host/feed/index.ts:829-830` |
 | 没有 `from` | `from = to - limit * barMs` | `packages/dsh-invest/src/host/feed/index.ts:834` |
 | `from > to` | 已经 `bad-args`，轮不到你 | `packages/dsh-invest/src/host/feed/index.ts:835-840` |
 | `limit` 非法 | Router 先拒非整数 / `<1`（`bad-args`） | `packages/dsh-invest/src/host/invest/router.ts:482-491` |
 | `pageSize` | 只投影成 `Venue.maxLimit` 用来夹 `limit`；核心**不会**替你多页翻上游 | `packages/dsh-invest/src/host/invest/project.ts:238` |
-| 排序/去重 | 你返回后核心再按 `eventTime` 升序去重（保留**最后**一条） | `packages/dsh-invest/src/host/feed/venues.ts:274-278`，调用点 `packages/dsh-invest/src/host/feed/index.ts:950,997` |
+| 排序/去重 | 你返回后核心再按 `eventTime` 升序去重（保留**最后**一条） | `packages/dsh-invest/src/host/feed/venues.ts:280-285`，调用点 `packages/dsh-invest/src/host/feed/index.ts:1026,1073` |
 
 **它没替你做的**：裁剪到你请求的窗口、按 `to` 取那一页、按 `pageSize` 多页翻取。
-上游结果只过 `normalizeBars`（`packages/dsh-invest/src/host/feed/index.ts:950,997`），
+上游结果只过 `normalizeBars`（`packages/dsh-invest/src/host/feed/index.ts:1026,1073`），
 没有窗口裁剪 —— 所以窗口外的 bar 会原样出去，**自己裁**。
 
 ## 3 · 一页的契约（P0）
@@ -96,11 +96,11 @@ Vela / 自选 / 盯盘
 
 | 字段 | 含义 | 出处 |
 |---|---|---|
-| `series` | `SeriesKey`：venue / family / contract / symbol / timeframe / adjust / kind。`timeframe` 是**契约周期**：`60m` 不是 `1h`，`1m` 与 `1M` 大小写敏感 | `packages/dsh-invest/src/shared/invest/manifest.ts:164-165`；`packages/dsh-invest/src/shared/invest/timeframe.ts:17-40`；`packages/dsh-invest/src/shared/invest/identity.ts:88-93` |
-| `from` / `to` | epoch **毫秒**、闭区间；没给时核心已按周期算好（§2） | `packages/dsh-invest/src/shared/invest/manifest.ts:166-167` |
-| `limit` | 夹紧后的**本次请求根数**，不是总历史 | `packages/dsh-invest/src/shared/invest/manifest.ts:168`；`packages/dsh-invest/src/host/feed/index.ts:734-741` |
-| `session` | `'regular' \| 'extended'`；Router 总是显式传（缺省 regular），核心不按它过滤 bar | `packages/dsh-invest/src/shared/invest/manifest.ts:169-173`；`packages/dsh-invest/src/host/invest/router.ts:610-620`；`packages/dsh-invest/src/host/feed/index.ts:812-816` |
-| `credentials` | 只有 `requiresApiKey` 的 venue 才由宿主按工作区解一次；不进缓存键 | `packages/dsh-invest/src/shared/invest/manifest.ts:174-178`；`packages/dsh-invest/src/host/feed/index.ts:1479-1484` |
+| `series` | `SeriesKey`：venue / family / contract / symbol / timeframe / adjust / kind。`timeframe` 是**契约周期**：`60m` 不是 `1h`，`1m` 与 `1M` 大小写敏感 | `packages/dsh-invest/src/shared/invest/manifest.ts:182-183`；`packages/dsh-invest/src/shared/invest/timeframe.ts:17-40`；`packages/dsh-invest/src/shared/invest/identity.ts:88-93` |
+| `from` / `to` | epoch **毫秒**、闭区间；没给时核心已按周期算好（§2） | `packages/dsh-invest/src/shared/invest/manifest.ts:184-185` |
+| `limit` | 夹紧后的**本次请求根数**，不是总历史 | `packages/dsh-invest/src/shared/invest/manifest.ts:185`；`packages/dsh-invest/src/host/feed/index.ts:811-817` |
+| `session` | `'regular' \| 'extended'`；Router 总是显式传（缺省 regular），核心不按它过滤 bar | `packages/dsh-invest/src/shared/invest/manifest.ts:186-191`；`packages/dsh-invest/src/host/invest/router.ts:611-622`；`packages/dsh-invest/src/host/feed/index.ts:812-816` |
+| `credentials` | **默认不填**（`@deprecated`）。要 Key 就在 facet 里 `ctx.invest.credentials.resolve(ref)`；这里只有嵌入方会传 | `packages/dsh-invest/src/shared/invest/manifest.ts:192-198` |
 
 `series.adjust` 是投影挑的默认值（有 `none` 用 `none`，否则第一档），不是逐请求可选：
 `packages/dsh-invest/src/host/invest/project.ts:172-174,294`。
@@ -172,7 +172,7 @@ manifest 的 `fetch` 是 SDK 风格：HTTP 状态**到不了核心**，核心 ca
 | 200 但业务码说错 | 抛（分类按语义） |
 
 `notCoveredStatus` 只在 `request`/`parse` 那条老路上被读
-（`packages/dsh-invest/src/host/feed/index.ts:982`），对 manifest `fetch` **无效**（manifest 走的是 `venue.bars`
+（`packages/dsh-invest/src/host/feed/index.ts:1058`），对 manifest `fetch` **无效**（manifest 走的是 `venue.bars`
 那条 SDK 路径，`packages/dsh-invest/src/host/feed/index.ts:938-947`）—— 要在自己的错误里映射状态码。
 `classifyError` 只能返回 `'rate-limited' | 'not-covered' | 'upstream-error' | undefined`
 （`packages/dsh-invest/src/shared/invest/manifest.ts:190-191`），`undefined` 按 `upstream-error`；
@@ -185,7 +185,7 @@ manifest 的 `fetch` 是 SDK 风格：HTTP 状态**到不了核心**，核心 ca
   上游把盘前盘后混在一起时，用与 `clock` 相同的边界自己过滤。
   湖整条跳过 extended（只存常规时段，`packages/dsh-invest/src/host/feed/shared-feed.ts:318-319`）。
 - 只有真的存在盘前/盘后 bar 才声明 `clock.extended` —— 没验证过的阴影比没有更糟。
-- 假期两套口径见 [`03-venue.md`](./03-venue.md) §3 末。
+- 假期两套口径见 [`venue-manifest.md`](./venue-manifest.md) §3 末。
 - `clock` 还驱动 `getCalendar`、时段底纹、开市状态。时钟错了，实时图会显得「卡住」。
 
 ## 8 · 没有 stream 时
@@ -266,7 +266,7 @@ manifest 的 `fetch` 是 SDK 风格：HTTP 状态**到不了核心**，核心 ca
 `packages/dsh-invest/src/host/invest/project.ts:34-38`）；`classifyError` 返回
 `{ kind: 'rate-limit' | 'transient' | 'fatal', retryAfterMs? }`（`packages/dsh-invest/src/shared/lake/driver.ts:56-60`）。
 
-`LakeCaps` 全字段（`packages/dsh-invest/src/shared/invest/manifest.ts:296-308`）：`markets`（**必填**）、`kinds`
+`LakeCaps` 全字段（`packages/dsh-invest/src/shared/invest/manifest.ts:326-339`）：`markets`（**必填**）、`kinds`
 （必填、非空）、`weightPerMinute`（必填、正数）、`calendars?`、`backfillOnly?`、
 `backfillOnlyMarkets?`。
 

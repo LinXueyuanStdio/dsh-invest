@@ -1,12 +1,12 @@
-# 03 · venue manifest
+# venue manifest：一个身份 + 零到八个切面
 
-> 引用都是仓库根相对路径 + 行号，核实于 2026-11-27。
+> 引用都是仓库根相对路径 + 行号。行号会随代码漂移，它只回答「去哪找」。
 
-一份 manifest = **一个身份 + 零到八个切面**。切面的数据路径各自成篇：
-行情 [`04-bars.md`](./04-bars.md)、详情/报价/快照/流 [`05`](./05-detail-quote-stream.md)、
-执行 [`06`](./06-execution.md)、湖在 [`04`](./04-bars.md) 末节。
-**scene 与 dataset 不是切面**：它们是另两张注册表（`provideScene` /
-`provideSceneBinding`、`provideDataset`，`packages/dsh-invest/src/host/invest/runtime.ts:171-177`）。
+切面的数据路径各自成篇：行情 [`bars.md`](./bars.md)、详情/报价/快照/流
+[`detail-quote-stream.md`](./detail-quote-stream.md)、执行 [`execution.md`](./execution.md)、
+湖在 [`bars.md`](./bars.md) 末节。**scene 与 dataset 不是切面**：它们是另两张注册表
+（[`datasets.md`](./datasets.md) / [`scenes.md`](./scenes.md)，注册面在
+`packages/dsh-invest/src/host/invest/runtime.ts:184-192`）。
 
 ## 1 · 最小形状
 
@@ -28,7 +28,7 @@ export const acme: VenueManifest = {
   facets: {
     history: {
       caps: { timeframes: ['1d'], pageSize: 5000, adjust: ['none'] },
-      async fetch(q, port) { /* 见 04-bars.md */ return { bars: [] }; },
+      async fetch(q, port) { /* 见 bars.md */ return { bars: [] }; },
     },
   },
 };
@@ -47,12 +47,12 @@ export const acme: VenueManifest = {
 | `order` | | 排序权重，进 `/sources` 的源行 | `packages/dsh-invest/src/shared/invest/manifest.ts:431`；`packages/dsh-invest/src/host/sources/project.ts:89` |
 | `dynamicScreen` | | 允许「动态选股」入口；也是加密源进图表选择器的**唯一**放行条件 | `packages/dsh-invest/src/shared/invest/manifest.ts:432`；`packages/dsh-invest/src/client/components/chart-page.tsx:316-317` |
 | `defaultInstrument` | | 打开图表时的默认标的（`VENUE:TICKER`） | `packages/dsh-invest/src/shared/invest/manifest.ts:433` |
-| `aliases` | | 旧 id 的兼容别名；**也参与选择器与交易账户匹配**，不只是迁移用 | `packages/dsh-invest/src/shared/invest/manifest.ts:434`；`packages/dsh-invest/src/client/components/chart-page.tsx:357`；`packages/dsh-invest/src/client/components/trading-accounts.tsx:124` |
+| `aliases` | | 旧 id 的兼容别名；**也参与选择器的 provider 段匹配**，不只是迁移用（`packages/dsh-invest/src/client/components/chart-page.tsx:357-359`） | `packages/dsh-invest/src/shared/invest/manifest.ts:463` |
 | `defaultMarket` | | 多市场时 `VENUE:TICKER` 落到哪个市场；缺省 = 「唯一匹配，多个则报错」 | `packages/dsh-invest/src/shared/invest/manifest.ts:435-436`；`packages/dsh-invest/src/host/invest/project.ts:269-277` |
-| `markets` | ✅ | 允许为空（**仅** detail-only 源） | `packages/dsh-invest/src/shared/invest/manifest.ts:438-445`；`packages/dsh-invest/src/shared/invest/validation.ts:116-126` |
+| `markets` | ✅ | 允许为空（**仅** detail-only 源） | `packages/dsh-invest/src/shared/invest/manifest.ts:474-475`；`packages/dsh-invest/src/shared/invest/validation.ts:116-126` |
 | `facets` | ✅ | 至少一个 | `packages/dsh-invest/src/shared/invest/validation.ts:179-181` |
-| `requiresApiKey` | | 只影响两件事：Vela 的「需要 Key」提示、同 ticker 换源时把要 Key 的源排最后。**它不是凭据注入承诺** —— 核心不再注入 `q.credentials`，要 Key 在 facet 里自己 `credentials.resolve`（见 [`08`](./08-config-credentials.md) §3.5） | `packages/dsh-invest/src/shared/invest/manifest.ts:425-426`；`packages/dsh-invest/src/host/catalog/routes.ts:270-275` |
-| `plugin` | | 提供它的 npm 包名（`dsh-invest-provider-acme`），非空才算；插件页的行页与 `/provider-status` 按它把 venue/dataset/config 归到包；**不带就没有归属**（不报错，但状态表与「被几张图使用」看不到这个源） | `packages/dsh-invest/src/shared/invest/manifest.ts:413-420`；`packages/dsh-invest/src/shared/invest/validation.ts:59-65`；`packages/dsh-invest/src/host/invest/provider-status.ts:68-79,102-107` |
+| `requiresApiKey` | | 只影响两件事：Vela 的「需要 Key」提示、同 ticker 换源时把要 Key 的源排最后。**它不是凭据注入承诺** —— `q.credentials` 默认不填（`@deprecated`），要 Key 在 facet 里自己 `credentials.resolve`（见 [`05-config-credentials.md`](../05-config-credentials.md) §3.5） | `packages/dsh-invest/src/shared/invest/manifest.ts:455`；`packages/dsh-invest/src/host/catalog/routes.ts:270-275` |
+| `plugin` | | 提供它的 npm 包名（`dsh-invest-provider-acme`），非空才算；插件页的行页与 `/provider-status` 按它把 venue/dataset/config 归到包；**不带就没有归属**（不报错，但状态表与「被几张图使用」看不到这个源） | `packages/dsh-invest/src/shared/invest/manifest.ts:445-449`；`packages/dsh-invest/src/shared/invest/validation.ts:59-65`；`packages/dsh-invest/src/host/invest/provider-status.ts:68-79,102-107` |
 
 ## 3 · markets[]
 
@@ -80,12 +80,12 @@ export const acme: VenueManifest = {
 |---|---|---|---|
 | `catalog` | 选择器可搜、`/data/:venue/symbols`、`/router/catalog` | `markets?`、`names?` | `names: true` 表示目录行带展示名；有湖的源会先读湖，湖里只有代码时才回头问你（`packages/dsh-invest/src/host/feed/index.ts:1274-1281`） |
 | `history` | 图表 K 线、回测 | `timeframes`、`pageSize`、`adjust`、`markets?`、`notCoveredStatus?` | `pageSize` 是**上游单页真实上限**；投影的默认复权是「**含 `none` 就用 `none`，否则用第一档**」（`packages/dsh-invest/src/host/invest/project.ts:168-174`） |
-| `snapshot` | 24h 涨跌与成交额（`/data/:venue/tickers`） | `markets?` | 一次拿全市场；宿主缓存 60 s（`packages/dsh-invest/src/host/feed/index.ts:1160`） |
-| `quote` | 自选/报价面（批量报价，替代逐只打点） | `markets?`、`batch?` | 入参是 **`<venue>:<ticker>`** 的 id 数组，返回行的 `instrumentId` 必须原样回填（按它逐条配对）；未覆盖的 id 放 `missing`、**不要抛整批**。整批失败或没配上的 id 由宿主回落 ticker 聚合（`packages/dsh-invest/src/host/quotes/service.ts:80-126`）；`batch` 是上游单次真实上限，但**核心不按它分片**（整组一次传，`packages/dsh-invest/src/host/quotes/service.ts:99`），超了要自己分或自己拒（`packages/dsh-invest/src/shared/invest/manifest.ts:386-396`、`packages/dsh-invest/src/shared/invest/quote.ts:14-46`） |
+| `snapshot` | 24h 涨跌与成交额（`/data/:venue/tickers`） | `markets?` | 一次拿全市场；宿主缓存 60 s（`packages/dsh-invest/src/host/feed/index.ts:1163`） |
+| `quote` | 自选/报价面（批量报价，替代逐只打点） | `markets?`、`batch?` | 入参是 **`<venue>:<ticker>`** 的 id 数组，返回行的 `instrumentId` 必须原样回填（按它逐条配对）；未覆盖的 id 放 `missing`、**不要抛整批**。整批失败或没配上的 id 由宿主回落 ticker 聚合（`packages/dsh-invest/src/host/quotes/service.ts:210-288`）；`batch` 是上游单次真实上限，但**核心不按它分片**（整组一次传，`packages/dsh-invest/src/host/quotes/service.ts:224-240`），超了要自己分或自己拒（`packages/dsh-invest/src/shared/invest/manifest.ts:416-425`、`packages/dsh-invest/src/shared/invest/quote.ts:47-84`） |
 | `stream` | 推送代替 3 s 轮询（`packages/dsh-invest/src/client/chart/host-provider.ts:117`） | `channels`、`unwatch`、`connKey()`、`markets?`、`timeframes?`、`channelMarkets?` | `connKey` 会被**抽样调用**，抛错/空串当场拒注册；`channelMarkets` 把「这个通道不支持这个市场」提前成 `not-covered`（`packages/dsh-invest/src/host/invest/hub/index.ts:222-225`） |
 | `detail` | 详情页三个 section（`news`/`announcements`/`profile`） | `sections` | `sections` 与实现方法**一一对应**，双向都查；`priority` 在**切面上**，不在 caps。盘口不走这里 —— 那个 tab 读 `orderbook`（`packages/dsh-invest/src/client/instrument/builtin/tabs.tsx:41-48`；`packages/dsh-invest/src/client/instrument/book-body.tsx:68`） |
 | `lake` | 历史回填、读通 | `markets`、`kinds`、`weightPerMinute`、`calendars?`、`backfillOnly?`、`backfillOnlyMarkets?` | V7：能回填的市场必须能读，除非显式 `backfillOnly` / `backfillOnlyMarkets`（`packages/dsh-invest/src/shared/invest/validation.ts:251-259`） |
-| `execution` | 账户、下单、持仓 | `modes`、`markets`、`methods`（+ 切面上的 `credential`/`adapter`/`perMarket`/`modesFor`/`instrumentIdOf`） | `adapter` **必填**，唯一豁免是投影出的执行器**全是 paper**（`packages/dsh-invest/src/shared/invest/validation.ts:307-317`），见 [`06`](./06-execution.md) |
+| `execution` | 账户、下单、持仓 | `modes`、`markets`、`methods`（+ 切面上的 `credential`/`adapter`/`perMarket`/`modesFor`/`instrumentIdOf`） | `adapter` **必填**，唯一豁免是投影出的执行器**全是 paper**（`packages/dsh-invest/src/shared/invest/validation.ts:307-317`），见 [`execution.md`](./execution.md) |
 
 caps 的通用规则：
 
@@ -122,8 +122,8 @@ caps 的通用规则：
 | execution | `caps.markets` 空、市场 > 1 却 `perMarket !== true`、`modes`/`methods` 空、V6 → `capability-conflict`；缺 `adapter`（paper-only 除外）、`credential` 非数组、`perMarket` 缺 `createIn` 否则缺 `create`、`executorId` 非函数 → `invalid-manifest`（`:298-353`） |
 
 **它不检查你 `fetch` 的语义**，也不检查 `catalog.list` / `history.fetch` / `snapshot.read` /
-`stream.connect` 是不是函数 —— 那靠 [`12-testing.md`](./12-testing.md) 的一致性套件与单测。
-`describeVenue()` 把上面这些纯数据规则包成了 **12 条**可跑的检查（`packages/dsh-invest/src/testing.ts:107-308`，
+`stream.connect` 是不是函数 —— 那靠 [`08-testing.md`](../08-testing.md) 的一致性套件与单测。
+`describeVenue()` 把上面这些纯数据规则包成了 **12 条**可跑的检查（`packages/dsh-invest/src/testing.ts:107-323`，
 第一条就叫「注册期校验（V1–V7）」），新包先接它。
 
 ## 6 · 无行情的详情源（`markets: []`）
@@ -131,7 +131,7 @@ caps 的通用规则：
 RSS / 公告 / 币种资料这类源**不要造一个假 venue**：把 `markets` 设成空数组，`facets` 里只放
 `detail`。放行条件是**两条同时成立**：有 `detail` 切面，且
 `catalog`/`history`/`snapshot`/`stream`/`quote`/`lake`/`execution` 一个都没声明
-（`packages/dsh-invest/src/shared/invest/validation.ts:116-126`）。detail 的 caps **没有市场轴**（`packages/dsh-invest/src/shared/invest/manifest.ts:265-270`）。
+（`packages/dsh-invest/src/shared/invest/validation.ts:116-126`）。detail 的 caps **没有市场轴**（`packages/dsh-invest/src/shared/invest/manifest.ts:290-305`）。
 
 ```ts
 export const coindesk: VenueManifest = {
@@ -149,9 +149,9 @@ export const coindesk: VenueManifest = {
 };
 ```
 
-`accepts` 的入参是 `DetailTarget{ venue, symbol }`（`packages/dsh-invest/src/shared/invest/manifest.ts:271-274`）——
+`accepts` 的入参是 `DetailTarget{ venue, symbol }`（`packages/dsh-invest/src/shared/invest/manifest.ts:302-305`）——
 **字段名是 `symbol`**，不是 `ticker`（`docs/architecture/06-plugin-contract.md` §6.6 里的
-`{ venue, ticker }` 写法是旧的）。真实的资讯源通常认领**别人的 venue**（coindesk 认领各加密所），
+`{ venue, ticker }`）。真实的资讯源通常认领**别人的 venue**（coindesk 认领各加密所），
 所以 `accepts` 里比对的是 `venue` 而不是自己的 id。
 section 只有三个：`news`/`announcements`/`profile`（`packages/dsh-invest/src/shared/detail.ts:21`）。
 
@@ -181,7 +181,7 @@ section 只有三个：`news`/`announcements`/`profile`（`packages/dsh-invest/s
      不拆就得靠号段猜，猜错不报错。
 - 反向的判据同样成立：**同一个上游、同一个交易所、只是周期/资产类别不同的派生身份**
   不要再拆（`fmp` 与 `fmp-1d` 是执行器的需要，不是数据的需要；
-  `integrations/dsh-invest-provider-fmp/src/shared/manifest.ts:250-281`）。
+  `integrations/dsh-invest-provider-fmp/src/shared/manifest.ts:252-278`）。
 
 ## 8 · 预测市场
 
@@ -193,8 +193,10 @@ section 只有三个：`news`/`announcements`/`profile`（`packages/dsh-invest/s
 polymarket 的周期→fidelity 表在
 `integrations/dsh-invest-provider-polymarket/src/host/history.ts:171-176`）。
 
-现状：仓库里只有 `polymarket`。`ccxt.prediction.*` 与 Kalshi **没有实现**，
-`docs/architecture/21-prediction-venues.md:169,179` 把前者列为非目标 —— 别照名字写代码。
+现状：仓库里有 `polymarket` 与 `kalshi` 两个预测市场实现
+（`integrations/dsh-invest-provider-kalshi/src/shared/descriptor.ts:45`）；
+`ccxt.prediction.*` 没有实现，`docs/architecture/21-prediction-venues.md:169,179`
+把前者列为非目标 —— 别照名字写代码。
 
 ## 9 · 注册
 
@@ -210,11 +212,11 @@ export function apply(ctx: InvestHostCtx): void {
 ```
 
 - **批量注册是事务**：整批校验 → 整批投影 → 挂 sink → 一次性提交；任何一步失败都把
-  已挂的那几条回滚掉，坏一个不留半批；返回的 disposer 撤整批（`packages/dsh-invest/src/host/invest/runtime.ts:495-522,583-611`）。
+  已挂的那几条回滚掉，坏一个不留半批；返回的 disposer 撤整批（`packages/dsh-invest/src/host/invest/runtime.ts:519-546,614-643`）。
 - **单条注册**返回 `VenueHandle`：它**可调用**（撤销整条），也可 `.replace(m)`。
   `replace` 先校验再投影，**拒绝改 id**（`invalid-manifest`），撤销过的句柄再 replace 会
   `registration-disposed`；新条目挂 sink 失败时把旧条目挂回去，连旧条目都挂不回就让它
-  从表里消失（宁可没有，也不要半注册）（`packages/dsh-invest/src/host/invest/runtime.ts:637-706`）—— 只在 caps 真变了时用。
+  从表里消失（宁可没有，也不要半注册）（`packages/dsh-invest/src/host/invest/runtime.ts:668-737`）—— 只在 caps 真变了时用。
 - **manifest 会被快照**（`snapshotManifest`，`packages/dsh-invest/src/host/invest/runtime.ts:268-400`：display、
   markets、各切面 caps 的数组、detail.sections…），facet 函数按引用保留。
   唯一的漏网是 `stream.caps.channelMarkets` 里的数组（那里没复制），但结论不变：
@@ -222,7 +224,7 @@ export function apply(ctx: InvestHostCtx): void {
   **在 facet 内部读**。
 - **句柄就是 disposer**：`VenueHandle` 是「可调用对象 + `.replace`」，**没有 `.dispose` 成员**
   （`packages/dsh-invest/src/host/invest/runtime.ts:65-69`）。整张注册面的 `dispose()` 只在核心 fiber 卸载时调用，
-  而且**不在** provider 能看到的 seam 里（`packages/dsh-invest/src/host/invest/runtime.ts:171-177,864-881`）—— 别想着替宿主清表。
+  而且**不在** provider 能看到的 seam 里（`packages/dsh-invest/src/host/invest/runtime.ts:184-192,894-911`）—— 别想着替宿主清表。
 - 注册失败只该让这个源缺席，不该炸宿主启动链；但**形状错误**应该响亮地失败在加载期。
 
 ## 10 · ticker 约定（跨 provider 同码怎么办）

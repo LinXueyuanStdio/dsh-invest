@@ -2,7 +2,7 @@
 
 适用：任何 catalog/history 之外的**读**面与推送面。执行面见 [`05-execution.md`](./05-execution.md)。
 
-先读 [`../05-detail-quote-stream.md`](../05-detail-quote-stream.md)。
+先读 [`../02-provide-data/detail-quote-stream.md`](../02-provide-data/detail-quote-stream.md)。
 核实于 2026-11-27；行号以当日 main 为准。没写前缀的 `shared/…` / `host/…` / `client/…`
 都在 `packages/dsh-invest/src/` 下，`integrations/…` 是仓库根相对路径。
 
@@ -13,18 +13,18 @@
 - [ ] **P0** `caps.sections` 与实现的方法**一一对应**（声明了没实现、实现了没声明都拒）。
   三个 section：`news` / `announcements` / `profile`（`packages/dsh-invest/src/shared/detail.ts:21`）。
 - [ ] **P0** `accepts(ref)` 是纯函数；入参是 **`DetailTarget{ venue, symbol }`** —— 字段是
-  `symbol`，不是 `ticker`（`shared/invest/manifest.ts:271-274`）；抛错按 false。
+  `symbol`，不是 `ticker`（`packages/dsh-invest/src/shared/invest/manifest.ts:302-305`）；抛错按 false。
 - [ ] **P0** 方法收到的 `DetailQuery` 字段是 **`ticker`**（`shared/detail.ts:42-58`）。
   两个对象别混：桥在 `packages/dsh-invest/src/host/invest/detail.ts:60-68` 里把
   `symbol` 改名成 `ticker`。
 - [ ] **P0** 方法返回 **`DetailResult`**（`{ ok:true, data, asOf }` / `{ ok:false, code, … }`），
   **不抛**（`shared/detail.ts:137-152`）。它也不是行情那边的 `DataResult`。
-- [ ] **P0** **盘口不在 detail**：没有 depth section、没有 `DetailProvider.depth`；要盘口就写
+- [ ] **P0** **盘口不在 detail**：detail 只有 `news` / `announcements` / `profile`；要盘口就写
   `stream` 的 `orderbook` 通道（`shared/detail.ts:6`、`host/mux/kinds/market.ts:44`）。
 - [ ] **P0** 没有数据给 `not-covered`，不要把「没有简况」做成 error；空 `items` 是合法结果
   （`host/detail/selection.ts:38-49`）。
 - [ ] **P0** 出站只走 `ports.fetchJson`；`ports.credentials` 与 `q.credentials` 同值**但默认不填**
-  （注入口已废弃，要 Key 自己 `credentials.resolve`，见 [`../08-config-credentials.md`](../08-config-credentials.md) §3.5）；
+  （默认装配不填，要 Key 自己 `credentials.resolve`，见 [`../05-config-credentials.md`](../05-config-credentials.md) §3.5）；
   自己建 WS 才读 `ports.proxyUrl`（`shared/detail.ts:98-114`）。
 - [ ] **P1** 同一 section 多个 provider 时按 `priority` 升序**回退**（首个成功胜出，
   `host/detail/merged.ts:71-74`）；**只有 `profile` 会合并**（`host/detail/service.ts:114,133-153`）。
@@ -47,17 +47,17 @@
 ## 2 · quote（批量报价）
 
 - [ ] **P0** `quote(ids, port)` 的 id 是 `<venue>:<ticker>`，回填的 `instrumentId` 必须**原样**
-  （`shared/invest/quote.ts:13-15`）。
-- [ ] **P0** 覆盖不到的 id 放 **`missing`**，不为它抛整批（`packages/dsh-invest/src/shared/invest/quote.ts:32-37`；
-  `shared/invest/manifest.ts:387-395`）；核心会把它们交给 ticker 聚合兜底
+  （`packages/dsh-invest/src/shared/invest/quote.ts:47-66`）。
+- [ ] **P0** 覆盖不到的 id 放 **`missing`**，不为它抛整批（`packages/dsh-invest/src/shared/invest/quote.ts:68-74`；
+  `packages/dsh-invest/src/shared/invest/manifest.ts:416-425`）；核心会把它们交给 ticker 聚合兜底
   （`host/quotes/service.ts:102,110-121`）。
 - [ ] **P0** 整批失败才 reject；抛了会让**整组** id 转兜底（`host/quotes/service.ts:103-105`）。
 - [ ] **P0** `caps.batch` 是上游单次真实上限（正整数，`validation.ts:230-233`），但**核心不按
-  它分片**（`host/quotes/service.ts:99` 整组一次传）—— 超了要自己分或自己拒。
+  它分片**（`host/quotes/service.ts:224-240` 整组一次传）—— 超了要自己分或自己拒。
 - [ ] **P0** 出站只走 `port.fetchJson`；不要自己缓存（核心按 `(workspace, venue, market)` 缓存，
   TTL = `max(5s, refreshSec)`，`host/quotes/service.ts:78,84,92-96`）。
 - [ ] **P1** `price` 数字、`pct` 百分数、`timestamp` 是数据点时间（不是取数时间，
-  `packages/dsh-invest/src/shared/invest/quote.ts:13-29`）；缺 `prevClose`/`pct` 时核心能反推。
+  `packages/dsh-invest/src/shared/invest/quote.ts:47-84`）；缺 `prevClose`/`pct` 时核心能反推。
 - [ ] **P1** 「这只没覆盖」用 `missing` 表达：quote 切面**没有** `classifyError`，整批失败由核心
   统一回落 ticker 聚合（`host/quotes/service.ts:103-107`）。
 - [ ] **P1** `caps.markets` 只声明真的支持的市场；注册期会查它是声明市场的子集
@@ -79,7 +79,7 @@ ticker 兜底被走到，`host/quotes/service.ts:110-121`）。
   （`host/invest/router.ts:837-847`）。
 - [ ] **P1** **不要拿 snapshot 做自选批量报价**：自选走 `quote`；快照只服务加标的候选表
   （`packages/dsh-invest-watchlist/src/client/candidates.ts:63`）与 `/router/quote` 单只
-  （`packages/dsh-invest/src/host/invest/router.ts:956-980`），且口径是 24h 而不是昨收。
+  （`packages/dsh-invest/src/host/invest/router.ts:957-981`），且口径是 24h 而不是昨收。
 
 **回归**：一条「20 只标的」的用例（证明没有按 symbol 循环）；一条 429 的分类用例。
 

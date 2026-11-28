@@ -1,4 +1,4 @@
-# 09 · 动作（给 agent 与 CLI）
+# 06 · 动作（给 agent 与 CLI）
 
 > 引用都是仓库根相对路径 + 行号，核实于 2026-11-27。行号会随代码漂移，它只回答「去哪找」。
 
@@ -8,7 +8,8 @@
 
 > 先例：`packages/dsh-invest-home`（3 条卡片动作）与 `packages/dsh-invest-watchlist`（8 条自选
 > 动作）已经注册过宿主动作，照 `packages/dsh-invest-watchlist/src/host/actions.ts` 抄形状最省事；
-> `integrations/*` 目前零处（2026-11-27 核实）。
+> provider 侧的先例是东财的研报下载
+> （`integrations/dsh-invest-provider-eastmoney/src/host/actions.ts:92`）。
 
 ## 1 · 一条动作
 
@@ -75,7 +76,7 @@ ctx.inject(['investActions'], (injected) => {
 - **浏览器半也叫 `investActions`**，每个 shell 一份、随 shell 重挂重建
   （`packages/dsh-invest/src/client/shell.ts:610-613`）。客户端动作在此注册。
 - 动态注入 + 形状再证：老核心没有这个服务时少一个能力，不是整页起不来。完整写法见
-  `packages/dsh-invest-home/src/index.ts:307-321`（服务缺席/形状不符只 warn）。
+  `packages/dsh-invest-home/src/index.ts:344-358`（服务缺席/形状不符只 warn）。
 - 注册放 `ctx.effect` 里；注入回调自己的 `effect` 优先于外层 `ctx`（先例
   `packages/dsh-invest-pine/src/shared/register.ts:122-123`）。
 - 同 id 注册**抛**（`packages/dsh-invest/src/shared/registry.ts:71-74`）；`register` 返回的撤销
