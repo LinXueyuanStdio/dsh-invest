@@ -20,7 +20,7 @@ import type {
   HomeCardsSlotName,
   HomeCardProps,
 } from 'dsh-invest-home/client/service';
-import { fullCardId, localOfCardId } from 'dsh-invest-home/card-id';
+import { fullCardId } from 'dsh-invest-home/card-id';
 import type {
   InstrumentDetailFace,
   InvestDataApi,
@@ -119,47 +119,47 @@ interface LocaleLike {
 
 /** 一个组件注册项。 */
 interface ComponentSpec<P> {
-  readonly id: string;
+  readonly local: string;
   readonly Component: ComponentType<P>;
 }
 
 /** 七张卡(顺序只影响注册顺序,显示顺序由首页布局决定)。 */
 const CARDS: readonly ComponentSpec<HomeCardProps>[] = [
-  { id: TODAY_CARD, Component: TodayCard },
-  { id: HOT_STOCKS_DATASET, Component: HotStocksCard },
-  { id: HOT_SECTORS_DATASET, Component: HotSectorsCard },
-  { id: LIMIT_UP_DATASET, Component: LimitUpCard },
-  { id: CAPITAL_FLOW_DATASET, Component: CapitalFlowCard },
-  { id: CALENDAR_DATASET, Component: CalendarCard },
-  { id: MA_DATASET, Component: MaCard },
+  { local: 'today', Component: TodayCard },
+  { local: 'hot-stocks', Component: HotStocksCard },
+  { local: 'hot-sectors', Component: HotSectorsCard },
+  { local: 'limit-up', Component: LimitUpCard },
+  { local: 'capital-flow', Component: CapitalFlowCard },
+  { local: 'calendar', Component: CalendarCard },
+  { local: 'ma', Component: MaCard },
   // 静态入口:没有 dataset,也不注册详情;整卡与入口都切到一级页。
-  { id: DATA_CENTER_CARD, Component: DataCenterCard },
-  { id: ST_RISK_DATASET, Component: StRiskCard },
-  { id: LOCKUP_DATASET, Component: LockupCard },
-  { id: LHB_DATASET, Component: LhbCard },
-  { id: MONITOR_DATASET, Component: SignalCard },
-  { id: ANOMALY_DATASET, Component: SignalCard },
-  { id: IPO_DATASET, Component: SignalCard },
-  { id: HOT_RANK_DATASET, Component: SignalCard },
+  { local: 'data-center', Component: DataCenterCard },
+  { local: 'st-risk', Component: StRiskCard },
+  { local: 'lockup', Component: LockupCard },
+  { local: 'lhb', Component: LhbCard },
+  { local: 'monitor', Component: SignalCard },
+  { local: 'anomaly', Component: SignalCard },
+  { local: 'ipo-calendar', Component: SignalCard },
+  { local: 'hot-rank', Component: SignalCard },
 ];
 
 
 /** 六个详情,与卡片同 id 对齐。 */
 const DETAILS: readonly ComponentSpec<HomeCardDetailProps>[] = [
-  { id: TODAY_CARD, Component: TodayDetail },
-  { id: HOT_STOCKS_DATASET, Component: HotStocksDetail },
-  { id: HOT_SECTORS_DATASET, Component: HotSectorsDetail },
-  { id: LIMIT_UP_DATASET, Component: LimitUpDetail },
-  { id: CAPITAL_FLOW_DATASET, Component: CapitalFlowDetail },
-  { id: CALENDAR_DATASET, Component: CalendarDetail },
-  { id: MA_DATASET, Component: MaDetail },
-  { id: ST_RISK_DATASET, Component: StRiskDetail },
-  { id: LOCKUP_DATASET, Component: LockupDetail },
-  { id: LHB_DATASET, Component: LhbDetail },
-  { id: MONITOR_DATASET, Component: SignalDetail },
-  { id: ANOMALY_DATASET, Component: SignalDetail },
-  { id: IPO_DATASET, Component: SignalDetail },
-  { id: HOT_RANK_DATASET, Component: SignalDetail },
+  { local: 'today', Component: TodayDetail },
+  { local: 'hot-stocks', Component: HotStocksDetail },
+  { local: 'hot-sectors', Component: HotSectorsDetail },
+  { local: 'limit-up', Component: LimitUpDetail },
+  { local: 'capital-flow', Component: CapitalFlowDetail },
+  { local: 'calendar', Component: CalendarDetail },
+  { local: 'ma', Component: MaDetail },
+  { local: 'st-risk', Component: StRiskDetail },
+  { local: 'lockup', Component: LockupDetail },
+  { local: 'lhb', Component: LhbDetail },
+  { local: 'monitor', Component: SignalDetail },
+  { local: 'anomaly', Component: SignalDetail },
+  { local: 'ipo-calendar', Component: SignalDetail },
+  { local: 'hot-rank', Component: SignalDetail },
 ];
 
 /** 已经挂过本插件的席位面(同一页第二次挂载不再重复注册)。 */
@@ -232,7 +232,7 @@ function isSeated(slots: SlotsLike, name: string, id: string): boolean {
 function registerAll<P>(slots: SlotsLike, slot: string, specs: readonly ComponentSpec<P>[], owner: string): () => void {
   const disposers: Array<() => void> = [];
   for (const spec of specs) {
-    const id = fullCardId(owner, localOfCardId(spec.id) ?? spec.id);
+    const id = fullCardId(owner, spec.local);
     if (isSeated(slots, slot, id)) continue;
     try {
       disposers.push(slots.register({ name: slot, id }, spec.Component));

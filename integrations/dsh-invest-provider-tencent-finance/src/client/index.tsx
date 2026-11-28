@@ -20,7 +20,7 @@ import type {
   HomeCardsSlotName,
   HomeCardProps,
 } from 'dsh-invest-home/client/service';
-import { fullCardId, localOfCardId } from 'dsh-invest-home/card-id';
+import { fullCardId } from 'dsh-invest-home/card-id';
 import type { LocaleFace } from 'dsh-invest/client/service';
 import { GLOBAL_CARD_ID, TURNOVER_DATASET } from '../shared/datasets.ts';
 import { setLocaleFace, translateNow } from './locale.ts';
@@ -60,21 +60,21 @@ interface ClientCtx {
 
 /** 一个组件注册项。 */
 interface ComponentSpec<P> {
-  readonly id: string;
+  readonly local: string;
   readonly Component: ComponentType<P>;
 }
 
 /** 卡片；id 是首页布局里的卡片 id（与 host 元数据逐字一致）。 */
 const CARDS: readonly ComponentSpec<HomeCardProps>[] = [
-  { id: TURNOVER_DATASET, Component: TurnoverCard },
+  { local: 'turnover', Component: TurnoverCard },
   // 全球机会的数据是 `sina:global`，卡片 id 仍是 seed 的 `tencent:global`。
-  { id: GLOBAL_CARD_ID, Component: GlobalCard },
+  { local: 'global', Component: GlobalCard },
 ];
 
 /** 详情，与卡片同 id 对齐。 */
 const DETAILS: readonly ComponentSpec<HomeCardDetailProps>[] = [
-  { id: TURNOVER_DATASET, Component: TurnoverDetail },
-  { id: GLOBAL_CARD_ID, Component: GlobalDetail },
+  { local: 'turnover', Component: TurnoverDetail },
+  { local: 'global', Component: GlobalDetail },
 ];
 
 /** 已经挂过本插件的席位面（同一页第二次挂载不再重复注册）。 */
@@ -130,7 +130,7 @@ function isSeated(slots: SlotsLike, name: string, id: string): boolean {
 function registerAll<P>(slots: SlotsLike, slot: string, specs: readonly ComponentSpec<P>[], owner: string): () => void {
   const disposers: Array<() => void> = [];
   for (const spec of specs) {
-    const id = fullCardId(owner, localOfCardId(spec.id) ?? spec.id);
+    const id = fullCardId(owner, spec.local);
     if (isSeated(slots, slot, id)) continue;
     try {
       disposers.push(slots.register({ name: slot, id }, spec.Component));
