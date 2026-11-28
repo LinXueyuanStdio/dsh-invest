@@ -73,11 +73,6 @@ export function CardBody(props: {
   }
 }
 
-/** 过期的旧值提示;不是错误,数据照画。 */
-export function staleBlock(t: Translate, stale: boolean): ReactElement | null {
-  return stale ? <div className="dsh-invest-eastmoney-stale" role="status">{t('state.stale')}</div> : null;
-}
-
 /** 价格:两位小数,不编造货币符号(标的市场由卡片的来源决定)。 */
 export function formatPrice(value: number): string {
   return value.toFixed(2);

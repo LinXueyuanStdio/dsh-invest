@@ -118,6 +118,27 @@ describe('HomeCardPage', () => {
     expect(mounted.text()).not.toContain('暂无详情');
   });
 
+  it('header 右上角画状态章,详情 body 不再重复过期提示', () => {
+    const data = makeData();
+    const card = { ...cardOf(), dataset: { id: 'test:data' } } as HomeCardView;
+    (data.api as unknown as { peek: () => unknown }).peek = () => ({
+      data: { n: 1 },
+      asOf: 1,
+      stale: true,
+    });
+    const page = createHomeCardPage({
+      slots: slotsOf([{ options: { id: card.id, priority: 0 }, component: detailOf('热门股票详情') }]),
+      data: data.api,
+      openInstrument: () => true,
+      openPage: () => true,
+    });
+    mounted = mount(createElement(page, { params: { cardId: card.id, card }, back: () => undefined, t }));
+    const chip = mounted.query('.dsh-invest-home-card-chip');
+    expect(chip?.textContent).toBe('可能过期');
+    expect(chip?.getAttribute('role')).toBe('status');
+    expect(mounted.query('.dsh-invest-page-actions')?.contains(chip ?? null)).toBe(true);
+  });
+
   it('没有详情组件时渲染空态而不是抛错', async () => {
     const data = makeData();
     const card = cardOf();

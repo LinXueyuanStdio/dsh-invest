@@ -19,7 +19,6 @@ import {
   formatSignedAmount,
   numberOf,
   rowsOf,
-  staleBlock,
   stateBlock,
   textOf,
   toneClass,
@@ -190,13 +189,12 @@ export function HotSectorsDetail(props: HomeCardDetailProps): ReactElement {
       <CardBody
         locale={props.locale}
         data={props.data}
-        ready={(value, stale) => {
+        ready={(value) => {
           const rows = sectorsOf(value);
           if (rows === undefined || rows.length === 0) return stateBlock(t, 'state.empty');
           return (
             <>
               <p className="dsh-invest-eastmoney-caption">{t('detail.sectors')}</p>
-              {staleBlock(t, stale)}
               <SectorsTable
                 rows={rows.slice(0, DETAIL_ROWS)}
                 locale={props.locale}

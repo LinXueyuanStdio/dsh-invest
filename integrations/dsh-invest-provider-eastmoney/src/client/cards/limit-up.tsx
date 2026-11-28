@@ -19,7 +19,6 @@ import {
   formatPrice,
   numberOf,
   rowsOf,
-  staleBlock,
   stateBlock,
   textOf,
   toneClass,
@@ -270,14 +269,13 @@ export function LimitUpDetail(props: HomeCardDetailProps): ReactElement {
       <CardBody
         locale={props.locale}
         data={props.data}
-        ready={(value, stale) => {
+        ready={(value) => {
           const payload = limitUpOf(value);
           if (payload === undefined || payload.rows.length === 0) return stateBlock(t, 'state.empty');
           return (
             <>
               <p className="dsh-invest-eastmoney-caption">{t('detail.limitUp')}</p>
               <CountLine count={payload.count} t={t} />
-              {staleBlock(t, stale)}
               <LimitUpDetailTable
                 rows={payload.rows.slice(0, DETAIL_ROWS)}
                 t={t}

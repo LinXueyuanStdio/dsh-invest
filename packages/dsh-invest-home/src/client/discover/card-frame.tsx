@@ -35,8 +35,8 @@ import type { HTMLMotionProps } from 'motion/react';
 import { motion } from 'dsh-invest/client';
 import { GripVertical } from 'lucide-react';
 import { DICT_EN } from '../i18nEn.ts';
-import { interpolate } from '../i18n.ts';
 import { DICT_ZH, type DictKey } from '../i18nZh.ts';
+import { StatusChip } from './status-chip.tsx';
 
 /**
  * 卡片 body 里这些元素自己处理点击,整卡打开必须让路。
@@ -80,6 +80,13 @@ function titleOf(card: HomeCardView, locale: string | undefined): string {
   return locale === 'en' ? en : zh;
 }
 
+/** 来源标注(例如「同花顺」);没有就返回空串。 */
+function sourceOf(card: HomeCardView, locale: string | undefined): string {
+  if (card.source === undefined) return '';
+  const zh = card.source.zh ?? '';
+  return locale === 'en' ? (card.source.en ?? zh) : zh;
+}
+
 /** 卡片描述:标题下面那行短说明;缺英文时退回中文。 */
 function descriptionOf(card: HomeCardView, locale: string | undefined): string {
   const zh = card.description?.zh ?? '';
@@ -103,54 +110,6 @@ function dictionaryFor(locale: string | undefined): Readonly<Record<DictKey, str
   return locale === 'en' ? DICT_EN : DICT_ZH;
 }
 
-/** `HH:MM`;非法时间给空串(宁可没有,也不画一个假时间)。 */
-function clockOf(asOf: number): string {
-  if (!Number.isFinite(asOf)) return '';
-  const date = new Date(asOf);
-  if (Number.isNaN(date.getTime())) return '';
-  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
-}
-
-/** 头部的小状态章。 */
-interface StateChip {
-  readonly label: string;
-  readonly title: string;
-  readonly tone: 'live' | 'cached' | 'loading' | 'error' | 'empty';
-}
-
-/**
- * 把数据五态折成头部状态章。
- *
- * `static` 是「这张卡没有 dataset」(数据中心),不画章:它没有「现在新不新」这件事。
- * @param data - 数据五态。
- * @param t - 文案函数。
- * @returns 状态章;静态卡为 undefined。
- */
-function chipOf(data: HomeCardData | undefined, t: (key: DictKey) => string): StateChip | undefined {
-  if (data === undefined || data.status === 'static') return undefined;
-  if (data.status === 'loading') {
-    return { label: t('card.loading'), title: t('card.loading'), tone: 'loading' };
-  }
-  if (data.status === 'error') {
-    return { label: t('card.offline'), title: data.message, tone: 'error' };
-  }
-  if (data.status === 'empty') {
-    return { label: t('card.empty'), title: t('card.empty'), tone: 'empty' };
-  }
-  const time = clockOf(data.asOf);
-  if (data.cached === true) {
-    return {
-      label: t('card.cached'),
-      title: time === '' ? t('card.cached') : interpolate(t('card.cachedHint'), { time }),
-      tone: 'cached',
-    };
-  }
-  if (data.stale === true) {
-    return { label: t('card.staleShort'), title: t('card.stale'), tone: 'cached' };
-  }
-  return { label: t('card.live'), title: t('card.live'), tone: 'live' };
-}
-
 /**
  * 卡片外框。
  * @param props - 卡片视图、打开回调与 body。
@@ -161,9 +120,9 @@ export function CardFrame(props: CardFrameProps): ReactElement {
   const titleId = useId();
   const title = titleOf(card, locale);
   const description = descriptionOf(card, locale);
+  const source = sourceOf(card, locale);
   const available = card.available;
   const t = (key: DictKey): string => dictionaryFor(locale)[key];
-  const chip = chipOf(data, t);
   const loading = data?.status === 'loading';
 
   const onCardClick = (event: ReactMouseEvent<HTMLElement>): void => {
@@ -206,18 +165,14 @@ export function CardFrame(props: CardFrameProps): ReactElement {
   },
   createElement('header', { className: 'dsh-invest-home-card-head' },
     createElement('div', { className: 'dsh-invest-home-card-head-text' },
-      titleNode),
-    chip === undefined
-      ? null
-      : createElement('span', {
-        className: 'dsh-invest-home-card-chip',
-        'data-tone': chip.tone,
-        title: chip.title,
-        // 卡片 body 不再重复过期提示后，缓存/过期章就是读屏唯一的状态出口。
-        role: chip.tone === 'cached' ? 'status' : undefined,
-      },
-      createElement('span', { className: 'dsh-invest-home-card-chip-dot', 'aria-hidden': 'true' }),
-      createElement('span', { className: 'dsh-invest-home-card-chip-text' }, chip.label)),
+      titleNode,
+      source === ''
+        ? null
+        : createElement('span', { className: 'dsh-invest-home-card-source' }, source)),
+    createElement(StatusChip, {
+      data,
+      ...(locale === undefined ? {} : { locale }),
+    }),
     createElement('span', {
       className: 'dsh-invest-home-card-dot',
       'data-status': available ? 'available' : 'unavailable',

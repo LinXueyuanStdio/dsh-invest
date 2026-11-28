@@ -26,7 +26,6 @@ import {
   formatAmount,
   numberOf,
   rowsOf,
-  staleBlock,
   stateBlock,
   textOf,
   translator,
@@ -198,13 +197,12 @@ export function MaDetail(props: HomeCardDetailProps): ReactElement {
       <CardBody
         locale={props.locale}
         data={props.data}
-        ready={(value, stale) => {
+        ready={(value) => {
           const rows = eventsOf(value);
           if (rows === undefined || rows.length === 0) return stateBlock(t, 'state.empty');
           return (
             <>
               <p className="dsh-invest-eastmoney-caption">{t('detail.ma')}</p>
-              {staleBlock(t, stale)}
               {/*
                * 详情复用卡片的日期时间轴:六列桌面表格把「标的/代码/买方」拆成三列,
                * 标的被挤到省略号、买方也只剩半截。名称 + 代码 + 买方是一件事,该

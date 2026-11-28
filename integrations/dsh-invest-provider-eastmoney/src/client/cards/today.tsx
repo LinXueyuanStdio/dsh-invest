@@ -10,7 +10,7 @@
 import type { ReactElement } from 'react';
 import type { HomeCardDetailProps, HomeCardProps } from 'dsh-invest-home/client/service';
 import type { NewsItem } from '../../shared/datasets.ts';
-import { CardBody, stateBlock, staleBlock, translator, type Translate } from './common.tsx';
+import { CardBody, stateBlock, translator, type Translate } from './common.tsx';
 
 /** 卡片画几条;再多留给详情。 */
 const CARD_ROWS = 6;
@@ -143,13 +143,12 @@ export function TodayDetail(props: HomeCardDetailProps): ReactElement {
       <CardBody
         locale={props.locale}
         data={props.data}
-        ready={(value, stale) => {
+        ready={(value) => {
           const items = itemsOf(value);
           if (items === undefined || items.length === 0) return stateBlock(t, 'state.empty');
           return (
             <>
               <p className="dsh-invest-eastmoney-caption">{t('detail.today')}</p>
-              {staleBlock(t, stale)}
               <div className="dsh-invest-eastmoney-today-detail-list">
                 {items.slice(0, DETAIL_ROWS).map((item, index) => {
                   const when = dayOf(item.time);

@@ -15,6 +15,7 @@ import { HOME_CARD_DETAILS_SLOT } from '../constants.ts';
 import { readComponents, useSlotEntries } from '../slots.ts';
 import type { SlotsLike } from '../types.ts';
 import { useCardData } from '../discover/use-card-data.ts';
+import { StatusChip } from '../discover/status-chip.tsx';
 import { useHomeLayout } from '../discover/use-layout.ts';
 import type { HomeCardDetailProps } from '../discover/detail-props.ts';
 import type { HomeCardView } from '../../shared/cards.ts';
@@ -78,6 +79,10 @@ export function createHomeCardPage(deps: HomeCardPageDeps): (props: PageRenderPr
         title: card.name[locale === 'en' ? 'en' : 'zh'],
         back,
         t,
+        actions: createElement(StatusChip, {
+          data,
+          ...(locale === undefined ? {} : { locale }),
+        }),
         ...(sharedId === undefined ? {} : { layoutId: sharedId }),
       }),
       createElement('div', { className: 'dsh-invest-home-detail-body' }, createElement(Detail, {

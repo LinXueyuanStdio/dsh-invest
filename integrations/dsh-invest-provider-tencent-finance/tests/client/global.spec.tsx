@@ -353,9 +353,9 @@ describe('全球机会详情', () => {
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
-  it('详情没有状态章，过期提示仍然画', () => {
+  it('详情页 header 的状态章已经表达,body 不再画过期提示', () => {
     const container = mount(createElement(GlobalDetail, detailProps({ data: ready(PAYLOAD, true) })));
-    expect(container.textContent).toContain('行情可能已过期');
+    expect(container.textContent).not.toContain('行情可能已过期');
   });
 });
 

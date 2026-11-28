@@ -20,7 +20,6 @@ import {
   CardBody,
   numberOf,
   rowsOf,
-  staleBlock,
   stateBlock,
   textOf,
   translator,
@@ -241,13 +240,12 @@ export function CalendarDetail(props: HomeCardDetailProps): ReactElement {
       <CardBody
         locale={props.locale}
         data={props.data}
-        ready={(value, stale) => {
+        ready={(value) => {
           const rows = eventsOf(value);
           if (rows === undefined || rows.length === 0) return stateBlock(t, 'state.empty');
           return (
             <>
               <p className="dsh-invest-eastmoney-caption">{t('detail.calendar')}</p>
-              {staleBlock(t, stale)}
               {/*
                * 详情与卡片用同一行:日期块 + 事件 + 地区/重要度/值。八列桌面表格
                * 在 619px 里会把「日期」和「时间」挤成一串、表头互相压住;日历的
