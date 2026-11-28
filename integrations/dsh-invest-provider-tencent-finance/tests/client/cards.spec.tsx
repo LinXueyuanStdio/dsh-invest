@@ -166,8 +166,11 @@ describe('成交趋势卡', () => {
     expect(container.textContent).toContain(formatPct(CHANGE));
     expect(container.querySelectorAll('[data-turnover-bar]')).toHaveLength(30);
     expect(container.querySelector('[data-turnover-chart]')?.getAttribute('data-turnover-chart')).toBe('card');
-    expect(container.textContent).toContain('近 30 个交易日两市成交额（沪 + 深）');
-    // 盘中口径提示留在详情里,卡片只保留一句 caption(排版更紧凑)。
+    expect(container.textContent).toContain('30 日');
+    expect(container.textContent).toContain('两市成交额（沪 + 深）');
+    expect(container.querySelector('[data-turnover-delta]')?.textContent).toContain(formatPct(CHANGE));
+    expect(container.querySelector('[data-turnover-average]')).not.toBeNull();
+    // 盘中口径提示留在详情里,卡片只保留摘要行(排版更紧凑)。
     expect(container.textContent).not.toContain('盘中最新一根为部分成交额');
     // 最后一根是「最新」，用高亮类。
     expect(container.querySelector('[data-turnover-bar="29"]')?.classList)
@@ -186,7 +189,8 @@ describe('成交趋势卡', () => {
       }),
     })));
     expect(container.querySelectorAll('[data-turnover-bar]')).toHaveLength(1);
-    expect(container.textContent).toContain('近 1 个交易日两市成交额');
+    expect(container.textContent).toContain('1 日');
+    expect(container.textContent).toContain('两市成交额（沪 + 深）');
   });
 
   it('error：说明 + 重试走 data.retry', () => {
@@ -213,7 +217,8 @@ describe('成交趋势卡', () => {
     })));
     expect(container.textContent).toContain(formatAmount(LATEST.amount, 'en'));
     expect(container.textContent).toContain(`${LATEST.date}`);
-    expect(container.textContent).toContain('Shanghai + Shenzhen turnover, last 30 trading days');
+    expect(container.textContent).toContain('30 days');
+    expect(container.textContent).toContain('Shanghai + Shenzhen turnover');
   });
 });
 
