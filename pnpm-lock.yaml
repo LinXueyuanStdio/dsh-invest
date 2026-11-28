@@ -71,6 +71,9 @@ importers:
       dsh-invest-provider-ccxt:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-ccxt
+      dsh-invest-provider-cffex:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-cffex
       dsh-invest-provider-cftc:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-cftc
@@ -86,6 +89,9 @@ importers:
       dsh-invest-provider-coingecko:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-coingecko
+      dsh-invest-provider-czce:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-czce
       dsh-invest-provider-defillama:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-defillama
@@ -110,6 +116,9 @@ importers:
       dsh-invest-provider-futu:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-futu
+      dsh-invest-provider-ine:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-ine
       dsh-invest-provider-infoway:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-infoway
@@ -134,6 +143,9 @@ importers:
       dsh-invest-provider-sec:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-sec
+      dsh-invest-provider-shfe:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-shfe
       dsh-invest-provider-sina:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-sina
@@ -339,6 +351,24 @@ importers:
         specifier: ^3.2.4
         version: 3.2.7(@types/node@22.20.5)(jsdom@26.1.0(bufferutil@4.1.0))
 
+  integrations/dsh-invest-provider-cffex:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/node@22.20.5)(jsdom@26.1.0(bufferutil@4.1.0))
+
   integrations/dsh-invest-provider-cftc:
     devDependencies:
       '@types/node':
@@ -420,6 +450,24 @@ importers:
       '@deepseek-ai/schemastery':
         specifier: ^3.18.4
         version: 3.18.4
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/node@22.20.5)(jsdom@26.1.0(bufferutil@4.1.0))
+
+  integrations/dsh-invest-provider-czce:
+    devDependencies:
       '@types/node':
         specifier: ^22.20.5
         version: 22.20.5
@@ -607,6 +655,24 @@ importers:
         specifier: ^3.2.4
         version: 3.2.7(@types/node@22.20.5)(jsdom@26.1.0(bufferutil@4.1.0))
 
+  integrations/dsh-invest-provider-ine:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/node@22.20.5)(jsdom@26.1.0(bufferutil@4.1.0))
+
   integrations/dsh-invest-provider-infoway:
     devDependencies:
       '@deepseek-ai/dsh-client-ui-primitives':
@@ -777,6 +843,24 @@ importers:
         version: 3.2.7(@types/node@22.20.5)(jsdom@26.1.0(bufferutil@4.1.0))
 
   integrations/dsh-invest-provider-sec:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/node@22.20.5)(jsdom@26.1.0(bufferutil@4.1.0))
+
+  integrations/dsh-invest-provider-shfe:
     devDependencies:
       '@types/node':
         specifier: ^22.20.5
