@@ -62,9 +62,9 @@
 |---|---|---|---|---|---|---|---|
 | **P0** | `provider-cftc` | dataset ×1 | 期货持仓（COT） | CFTC Socrata | 免 | 13 | **已落**（2026-11-28，check:all + 真实读取三份报表） |
 | **P0** | `provider-cboe` | history venue ×1 + dataset | 波动率指数日线 | CBOE CDN CSV | 免 | 1 | 待开工（2026-11-28） |
-| **P0** | `provider-federal-reserve` | dataset ×2 | 国债曲线 + SOFR/EFFR | Federal Reserve · NY Fed | 免 | 11 | 待开工（2026-11-28） |
-| **P0** | `provider-ecb` | dataset ×3 | 欧元区利率 / HICP | ECB SDMX | 免 | 11 | 待开工（2026-11-28） |
-| **P0** | `provider-bis` | dataset ×4 | 政策利率 / 信贷 / 房价 / REER | BIS SDMX | 免 | 11 | 待开工（2026-11-28） |
+| **P0** | `provider-federal-reserve` | dataset ×2 | 国债曲线 + SOFR/EFFR | Federal Reserve · NY Fed | 免 | 11 | **已落**（2026-11-28，29 用例 + 真实读取） |
+| **P0** | `provider-ecb` | dataset ×3 | 欧元区利率 / HICP | ECB SDMX | 免 | 11 | **已落**（2026-11-28，25 用例；HICP 上游停用待跟进） |
+| **P0** | `provider-bis` | dataset ×4 | 政策利率 / 信贷缺口 / 房价 / REER | BIS SDMX | 免 | 11 | **已落**（2026-11-28，18 用例 + 真实读取） |
 | **P0** | `provider-worldbank` | dataset ×1 | 商品月度价（1960 起） | World Bank Pink Sheet | 免 | 13 | 待开工（2026-11-28） |
 | **P0** | `provider-sec` | detail venue + dataset | 美股公告 + XBRL | SEC EDGAR | 免 | 7 / 6 | 待开工（2026-11-28） |
 | P1 | `provider-kalshi` | venue（行情 + 执行） | 预测市场第二家 | Kalshi | 账户 | 21 | 待定（缺行情端点） |
@@ -131,44 +131,44 @@
 |---|---|
 | 面 | `dataset` ×2：`fed:h15`、`fed:sofr` |
 | 上游 | `federalreserve.gov/datadownload/Output.aspx?rel=H15…`（11 个期限的宽表）；`markets.newyorkfed.org/api/rates/{secured,unsecured}/…` |
-| 参数 | `fed:h15`：`maturity`（`1m`…`30y`）、`from` / `to`、`limit`；`fed:sofr`：`rate`（`sofr` / `effr`）、`limit` |
-| 形状 | `[{ date, value }]`；H.15 只回选中的那一列 |
-| 坑 | ① 跳 5 行元数据（`federal_reserve_data.py:328` 的 `header=5`），空值是 `ND` / 空串；② 整表 1 MB > dataset 载荷上限 512 KiB → 默认只回最近 N 期；③ 两个 dataset 的读路径各自独立失败（一个 502 不连坐另一个） |
-| 验收 | 10Y > 1000 点且最近一期与财政部当日一致（< 0.01）；`fed:sofr` 最近 30 个交易日 |
-| 依赖 / 体量 | 零依赖；400–600 行 |
-| 开工前置 | 无（实测 200） |
+| 参数 | `fed:h15`：`maturity`（`1m`…`30y`，缺省 `10y`）、`from` / `to`、`limit`；`fed:sofr`：`rate`（`sofr` / `effr`）、`from` / `to`、`limit` |
+| 形状 | `{ readings: [{ id, label, unit, points: [{ date, value }] }] }`；H.15 只回选中的那一列 |
+| 坑 | ① 前 5 行元数据、第 6 行才是表头，期限要从描述里解析，`ND` 跳过；② `from` / `to` 只认 **MM/DD/YYYY**，而**百分号编码的 `/` 会回 0 字节**（查询串必须手拼，不能交给 `URLSearchParams`）；③ 0 字节有两种含义（空区间 / 上游抖动）→ 读两次再认空；④ 整表 1 MB → 默认一年窗口 |
+| 验收 | 10Y 最近一期与财政部当日一致；`fed:sofr` 最近 30 个交易日 |
+| 依赖 / 体量 | 零依赖；约 600 行 |
+| 状态 | **已落**（2026-11-28）：29 个用例；10Y 2026-11-25 = 4.85 与财政部逐位一致 |
 
 ### 4.4 `provider-ecb`
 
-**一句话**：欧元区收益率曲线、关键利率与 HICP。
+**一句话**：欧元区收益率曲线、关键利率与 HICP 同比。
 
 | 项 | 值 |
 |---|---|
-| 面 | `dataset` ×3：`ecb:yield-curve`、`ecb:policy-rate`、`ecb:hicp`（第 4 个 `ecb:fx` 可选） |
-| 上游 | `data-api.ecb.europa.eu/service/data`，`?format=csvdata` |
-| 参数 | `ecb:yield-curve`：`maturity`（`2Y` / `5Y` / `10Y`）；`ecb:policy-rate`：`rate`（`MRO` / `DFR` / `MLF`）；`ecb:hicp`：`country`、`freq` |
-| 形状 | `[{ date, value }]`；series key 写成白名单：`YC/B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y`、`FM/F.U2.EUR.4F.KR.DFR.LEV`、`ICP/{freq}.{country}.N.000000.4.ANR` |
-| 坑 | ① key 长且拼错就 404 → 白名单 + `help`；② 用 `csvdata` 不用 XML；③ 只用 `data-api`，别混旧的 sdw 接口 |
-| 验收 | 10Y 有最近值；存款便利利率与 ECB 官网一致 |
-| 依赖 / 体量 | 零依赖；300–500 行 |
-| 开工前置 | 无（实测 200） |
+| 面 | `dataset` ×3：`ecb:yield-curve`、`ecb:policy-rate`、`ecb:hicp` |
+| 上游 | `data-api.ecb.europa.eu/service/data/{flow}/{key}?format=csvdata` |
+| 参数 | `ecb:yield-curve`：`maturity`（`2Y` / `5Y` / `10Y`）；`ecb:policy-rate`：`rate`（`MRO` / `DFR` / `MLF`）；`ecb:hicp`：`area`（缺省 `U2`）；三者都有 `from` / `to` / `limit` |
+| 形状 | `readings` 同 4.3；series key：`YC/B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y`、`FM/B.U2.EUR.4F.KR.DFR.LEV`、`ICP/M.U2.N.000000.4.ANR` |
+| 坑 | ① `FM` 的 FREQ 必须是 **`B`**，写 `F` 会 404；② `csvdata` 行里有引号包住的逗号 + CRLF，不能 `split(',')`；③ 不带 `lastNObservations` 会回整段历史（约 5 MB）；④ **`ICP` 数据流已被上游停用**（最新观测 2025-12），新 HICP flow 待跟进（§10） |
+| 验收 | 10Y 有最近值；DFR 与 ECB 官网一致；HICP 有 2025-12 及以前 |
+| 依赖 / 体量 | 零依赖；约 550 行 |
+| 状态 | **已落**（2026-11-28）：25 个用例；10Y 2026-11-26 = 3.3053、DFR 2.5；HICP 停在 2025-12（上游停用） |
 
 ### 4.5 `provider-bis`
 
-**一句话**：央行政策利率、非金融部门信贷、房价、实际有效汇率。
+**一句话**：央行政策利率、信贷缺口、房价与实际有效汇率。
 
 | 项 | 值 |
 |---|---|
-| 面 | `dataset` ×4：`bis:policy-rate`、`bis:credit`、`bis:house-price`、`bis:reer` |
-| 上游 | `stats.bis.org/api/v1`，`?format=csv` |
-| 参数 | `area`（`US` / `CN` / `XM`…）、`frequency`（`M` / `Q` / `A`）、`from` / `to` |
-| 形状 | `[{ date, value }]`；四个 dataflow：`WS_CBPOL` / `WS_CRD` / `WS_HP` / `WS_REER` |
-| 坑 | ① 30 个命令只接 4 个，其余是 SDMX 元数据浏览；② area 代码不是纯 ISO（`XM` = 欧元区）；③ SDMX CSV 的列名是 `TIME_PERIOD` / `OBS_VALUE` |
-| 验收 | 政策利率返回 US 与 CN 最近一期，频率/面积字段对得上 |
-| 依赖 / 体量 | 零依赖；400–600 行 |
-| 开工前置 | 无（实测 200） |
+| 面 | `dataset` ×4：`bis:policy-rate`、`bis:credit-gap`、`bis:house-price`、`bis:reer` |
+| 上游 | `stats.bis.org/api/v1/data/{flow}/{key}/all?format=csv&lastNObservations=N` |
+| 参数 | 每个 dataset 都是 `area`（`^[A-Z]{2,3}$`，缺省 `US`；`XM` = 欧元区）+ `limit`（1–500，缺省 60） |
+| 形状 | `readings` 同 4.3；`credit-gap` 一次回 3 条（HP 趋势 / 实际比率 / 缺口），`house-price` 回实际 + 名义两条，`id` 就是上游 series key |
+| 坑 | ① 旧 flow 名 `WS_CRD` / `WS_HP` / `WS_REER` 现在都 404，用 `WS_CREDIT_GAP` / `WS_SPP` / `WS_EER`；② `lastNObservations` 按**序列**算，不是按行数；③ 缺测值写成 `NaN`，不能当 0；④ 区域不存在也回 404（与 flow 改名同码，折 `not-covered`） |
+| 验收 | 政策利率 US 有最近一期；credit-gap 的 `CG_DTYPE=C` 是真缺口 |
+| 依赖 / 体量 | 零依赖；约 500 行 |
+| 状态 | **已落**（2026-11-28）：18 个用例；US 政策利率 3.875 @ 2026-11-24 |
 
-> **核心侧分组**：`futures`（期货：`cftc` / `worldbank`）已随 `cftc` 落地；`macro`（宏观：`federal-reserve` / `ecb` / `bis`）与第一张宏观卡一起加 —— 空组不画，所以不提前声明。两者**不合并**成一个「宏观 · 期货」组。
+> **核心侧分组**：`macro`（宏观：`federal-reserve` / `ecb` / `bis`）与 `futures`（期货：`cftc` / `worldbank`）是两个独立分组，都已落地，不合并。
 
 ### 4.6 `provider-worldbank`
 
@@ -315,6 +315,7 @@
 | 出站响应体无上限（22 §4 C 档 6） | `provider-sec`、`provider-federal-reserve` | 只用 `companyconcept` / 只回最近 N 期 |
 | dataset 载荷上限 512 KiB | 全部 dataset 包 | 分页 / 参数收窄，不要整表回 |
 | 上游 429 | `provider-forex-factory`、`provider-cftc` | 包内串行 + 缓存 + 长退避 |
+| ECB `ICP` flow 已停用（最新 2025-12） | `provider-ecb` | `ecb:hicp` 换新 HICP flow；在换之前 README/CHANGELOG 已写明停用 |
 | 重定向换主机 | `provider-cboe` | 冒烟按 307 也算通；跟随默认重定向 |
 | 新的运行期依赖 | `provider-worldbank` | 改 `verify-pack` 的断言（允许 `xlsx`），**不要删脚本** |
 | 锁文件 `minimumReleaseAge` | 有依赖变更的包 | 本机绿不算数，见 `pnpm-workspace.yaml` 顶部注释 |
@@ -328,4 +329,5 @@
 | 2026-11-28 | 初版：从 Fincept 盘点（204 connector / 145 免 key）与 22 号路线图收出 P0 五卡 + P1 十项 + A 股待定源清单。 |
 | 2026-11-28 | `provider-cftc` 落地（`cftc:cot`，legacy / disaggregated / TFF），P0 第一张卡转为已落。 |
 | 2026-11-28 | 插件页新增 `futures`（期货）组，`cftc` 归它；`macro`（宏观）与第一张宏观卡一起加，两者不合并。 |
+| 2026-11-28 | `provider-federal-reserve` / `provider-ecb` / `provider-bis` 落地；`macro` 组随之出现。ECB 的 `ICP` flow 被上游停用，记为跟进项。 |
 | 2026-11-28 | 第二版：按「一包一供应方」拆包 —— `provider-macro` 拆成 `federal-reserve` / `ecb` / `bis`，`provider-crypto-alt` 拆成 `alternative-me` / `blockchain-com`，`forex-calendar` 改名 `forex-factory`；P0 变七卡。 |

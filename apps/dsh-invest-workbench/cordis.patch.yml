@@ -63,6 +63,14 @@
     - id: dsh-invest-provider-polymarket
       name: dsh-invest-provider-polymarket
 
+    # ── 宏观利率:美联储 / 欧洲央行 / 国际清算银行(dataset,免 Key)──────────
+    - id: dsh-invest-provider-federal-reserve
+      name: dsh-invest-provider-federal-reserve
+    - id: dsh-invest-provider-ecb
+      name: dsh-invest-provider-ecb
+    - id: dsh-invest-provider-bis
+      name: dsh-invest-provider-bis
+
     # ── 期货持仓:CFTC 持仓报告(dataset `cftc:cot`,免 Key)──────────────────
     - id: dsh-invest-provider-cftc
       name: dsh-invest-provider-cftc

@@ -194,6 +194,14 @@ Infoway 的九个市场是九个独立 venue(`infoway.us` / `.hk` / `.cn` / `.jp
 | ---- | ------------ | --- |
 | [CFTC](https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm) | [dsh-invest-provider-cftc](./integrations/dsh-invest-provider-cftc) | 美国期货持仓周报(dataset `cftc:cot`):商业 / 非商业 / 管理基金的多空与周变化;legacy / 拆解 / TFF 三份报表,免 Key |
 
+### 🏛 宏观
+
+| 名称  | 供应商插件包 | 功能支持 |
+| ---- | ------------ | --- |
+| [美联储](https://www.federalreserve.gov/releases/h15/) | [dsh-invest-provider-federal-reserve](./integrations/dsh-invest-provider-federal-reserve) | H.15 国债收益率曲线(1m–30y)与 SOFR/EFFR(dataset,免 Key) |
+| [欧洲央行](https://data.ecb.europa.eu) | [dsh-invest-provider-ecb](./integrations/dsh-invest-provider-ecb) | 欧元区收益率曲线、关键利率与 HICP 同比(dataset,免 Key) |
+| [国际清算银行](https://stats.bis.org) | [dsh-invest-provider-bis](./integrations/dsh-invest-provider-bis) | 政策利率、信贷缺口、房价与实际有效汇率(dataset,免 Key) |
+
 ### 🔮 预测市场
 
 当前开箱可用的是 **Polymarket 预测市场**,由独立 provider 提供:
