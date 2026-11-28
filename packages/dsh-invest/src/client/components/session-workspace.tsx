@@ -115,19 +115,28 @@ function manualClientOrderId(at: number): string {
  * 实盘 Executor Session 的「引擎」就是执行器。
  *
  * 身份条第二行要回答「钱在哪条执行链路上」;`ExecutorSession` 上没有引擎字段,
- * 但账户的执行器就是这个答案。注册表 id 不直接画给用户(输入 74):
- * 已知执行器走字典,未知 id 才原样保留,便于诊断新执行器。
+ * 但账户的执行器就是这个答案。名字按账户的 `venue` 查字典,不拿整条 id 当 key
+ * （那永远命中不了）。
  * @param t - 翻译函数。
- * @param executorId - 账户的执行器 id。
+ * @param account - 账户视图。
  * @returns 人话名字;没有账户时 undefined(界面画 —)。
  */
-function executorEngineLabel(t: Translate, executorId: string | undefined): string | undefined {
-  if (executorId === undefined || executorId === '') return undefined;
-  if (executorId === 'paper' || executorId.startsWith('paper:')) return t('trading.provider.name.paper');
-  // 已知执行器的名字来自字典;未知 id 原样保留(客户端不认识具体交易所)。
-  const key = `trading.provider.name.${executorId}`;
+export function executorEngineLabel(
+  t: Translate,
+  account: { readonly mode: string; readonly venue?: string; readonly executorId: string } | undefined,
+): string | undefined {
+  if (account === undefined) return undefined;
+  if (account.mode === 'paper') return t('trading.provider.name.paper');
+  const venue = (account.venue ?? '').trim();
+  if (venue === '') return account.executorId;
+  // 聚合器的 venue 是 `ccxt.okx`：先试全名，再试命名空间最后一段。
+  const key = `trading.provider.name.${venue}`;
   const translated = t(key);
-  return translated === key ? executorId : translated;
+  if (translated !== key) return translated;
+  const leaf = venue.includes('.') ? venue.slice(venue.lastIndexOf('.') + 1) : venue;
+  const leafKey = `trading.provider.name.${leaf}`;
+  const leafTranslated = t(leafKey);
+  return leafTranslated === leafKey ? venue : leafTranslated;
 }
 
 /** Executor Session 页的四个明细页签。 */
@@ -1417,7 +1426,7 @@ export function ExecutorSessionWorkspace({ t, api, executorSessionId, manualOrde
    */
   const engineLabel = isBacktest
     ? engines.find((item) => item.id === engineId)?.label
-    : executorEngineLabel(t, account?.executorId);
+    : executorEngineLabel(t, account);
   const visibleExecutorSessionFiles = files.kind === 'ready'
     ? files.files.filter((file) => file.name.toLowerCase().includes(fileQuery.trim().toLowerCase()))
     : [];
