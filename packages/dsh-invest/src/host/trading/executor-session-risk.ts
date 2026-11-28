@@ -1,0 +1,210 @@
+/**
+ * 执行会话的下单前风控：读 header 里冻结的 `policies.risk`，按**净持仓**判一笔 order.place。
+ *
+ * v3 的 gate 面不带会话维度，只有 item.target；所以这里按 target 反查会话，再用该会话
+ * header 的 limits 与它自己的日志折叠出仓位/日计数。审批仍然只是「ask」，收口由 loop 的
+ * approval gate 做 —— 本模块不写任何 approval 事件。
+ *
+ * @module dsh-invest/host/trading/executor-session-risk
+ */
+
+import type {
+  ActionTarget,
+  ExecutorEvent,
+  ExecutorSessionHeader,
+} from 'dsh-invest-executor-session-format';
+import type { InboxItem } from 'dsh-invest-executor';
+import type { RiskGate } from 'dsh-invest-executor-loop';
+import { checkRiskLimits, type RiskInput } from './risk.ts';
+import { normalizeRiskLimits } from '../../shared/trading/schema.ts';
+import type { OrderIntent, RiskLimits } from '../../shared/trading/types.ts';
+
+const DAY_MS = 86_400_000;
+const APPROVAL_TIMEOUT_MS = 120_000;
+
+/** 一条会话的日志折叠结果；只保留判风控要用的那部分。 */
+interface SessionBook {
+  readonly positions: Map<string, { qty: number; cost: number }>;
+  realized: number;
+  filledNotional: number;
+  acceptedOrders: number;
+  pnl: number;
+  killSwitch: boolean;
+}
+
+export interface ExecutorRiskGateOptions {
+  readonly sessionOfTarget: (target: ActionTarget) => string | undefined;
+  readonly headerOf: (executorSessionId: string) => ExecutorSessionHeader | undefined;
+  readonly eventsOf: (executorSessionId: string) => Promise<readonly ExecutorEvent[]>;
+  readonly now?: () => number;
+}
+
+function record(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined;
+}
+
+function positive(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+function dayOf(at: number): number {
+  return Math.floor(at / DAY_MS);
+}
+
+function applyFill(book: SessionBook, instrumentId: string, side: string, qty: number, price: number): void {
+  const entry = book.positions.get(instrumentId) ?? { qty: 0, cost: 0 };
+  let remaining = qty;
+  const sign = side === 'buy' ? 1 : -1;
+  if (entry.qty !== 0 && Math.sign(entry.qty) !== sign) {
+    const held = Math.abs(entry.qty);
+    const closed = Math.min(held, remaining);
+    const average = entry.cost / entry.qty;
+    const realized = (price - average) * closed * Math.sign(entry.qty);
+    book.realized += realized;
+    book.pnl += realized;
+    entry.qty -= closed * Math.sign(entry.qty);
+    entry.cost -= average * closed * Math.sign(entry.qty);
+    remaining -= closed;
+  }
+  if (remaining > 0) {
+    entry.qty += sign * remaining;
+    entry.cost += sign * remaining * price;
+  }
+  book.positions.set(instrumentId, entry);
+}
+
+function foldBook(events: readonly ExecutorEvent[], at: number): SessionBook {
+  const book: SessionBook = {
+    positions: new Map(), realized: 0, filledNotional: 0, acceptedOrders: 0, pnl: 0, killSwitch: false,
+  };
+  const today = dayOf(at);
+  for (const event of events) {
+    const data = record(event.data);
+    if (data === undefined) continue;
+    if (event.type === 'risk/kill-switch') {
+      book.killSwitch = data['latched'] === true;
+      continue;
+    }
+    if (event.type !== 'order/filled') continue;
+    const price = positive(data['price']);
+    const filled = positive(data['filledQty']) ?? positive(data['qty']);
+    const instrumentId = data['instrument'];
+    const side = data['side'];
+    if (price === undefined || filled === undefined || instrumentId === undefined) continue;
+    if (typeof instrumentId !== 'string' || (side !== 'buy' && side !== 'sell')) continue;
+    applyFill(book, instrumentId, side, filled, price);
+    if (dayOf(event.at) === today) {
+      book.filledNotional += filled * price;
+      book.acceptedOrders += 1;
+    }
+  }
+  return book;
+}
+
+function limitsOf(header: ExecutorSessionHeader | undefined): { limits: RiskLimits; mode: string } | undefined {
+  const value = record(header?.policies['risk']?.value);
+  if (value === undefined) return undefined;
+  return {
+    limits: normalizeRiskLimits(value['limits']),
+    mode: typeof value['mode'] === 'string' ? value['mode'] : 'full-access',
+  };
+}
+
+function intentOf(
+  args: Record<string, unknown>,
+  item: Pick<InboxItem, 'actionId' | 'rationale'>,
+  executorSessionId: string,
+  accountId: string,
+): OrderIntent | undefined {
+  const instrumentId = args['instrument'];
+  const side = args['side'] === 'buy' ? 'buy' as const : args['side'] === 'sell' ? 'sell' as const : undefined;
+  const type = args['type'] === 'limit' ? 'limit' as const : args['type'] === 'market' ? 'market' as const : undefined;
+  const qty = positive(args['qty']);
+  if (typeof instrumentId !== 'string' || instrumentId === '' || qty === undefined) return undefined;
+  if (side === undefined || type === undefined) return undefined;
+  const price = positive(args['price']);
+  const referencePrice = positive(args['referencePrice']);
+  const leverage = positive(args['leverage']);
+  const base = {
+    clientOrderId: typeof args['clientOrderId'] === 'string' ? args['clientOrderId'] : `${executorSessionId}-${item.actionId}`,
+    executorSessionId,
+    accountId,
+    instrumentId,
+    side,
+    qty,
+    basis: typeof args['basis'] === 'string' ? args['basis'] : (item.rationale ?? ''),
+    ...(args['reduceOnly'] === true ? { reduceOnly: true as const } : {}),
+    ...(leverage === undefined ? {} : { leverage }),
+  };
+  if (type === 'limit') {
+    return price === undefined ? undefined : { ...base, type: 'limit', limitPrice: price };
+  }
+  const reference = referencePrice ?? price;
+  return reference === undefined ? undefined : { ...base, type: 'market', referencePrice: reference };
+}
+
+/**
+ * 造一个执行会话的 pretrade 风控门。
+ * @param options - 会话反查、header、日志与时钟。
+ * @returns RiskGate：allow / deny{reason} / ask{request}。
+ */
+export function createExecutorRiskGate(options: ExecutorRiskGateOptions): RiskGate {
+  const now = options.now ?? Date.now;
+  return async (item) => {
+    if (item.name !== 'order.place') return { verdict: 'allow' };
+    const executorSessionId = options.sessionOfTarget(item.target);
+    if (executorSessionId === undefined) return { verdict: 'deny', reason: 'session-unresolved' };
+    const args = record(item.args);
+    if (args === undefined) return { verdict: 'deny', reason: 'bad-args' };
+    // 减仓单必须始终能走，否则满仓亏损时平不掉。
+    if (args['reduceOnly'] === true) return { verdict: 'allow' };
+    const header = options.headerOf(executorSessionId);
+    const policy = limitsOf(header);
+    if (policy === undefined) return { verdict: 'deny', reason: 'risk-policy-missing' };
+    const accountId = item.target.kind === 'executor' ? item.target.accountId : '';
+    const intent = intentOf(args, item, executorSessionId, accountId);
+    if (intent === undefined) return { verdict: 'deny', reason: 'bad-args' };
+    const at = now();
+    const book = foldBook(await options.eventsOf(executorSessionId), at);
+    const cash = header?.accounts.find((account) => account.accountId === accountId)?.initialCash ?? 0;
+    const equity = cash > 0 ? cash + book.realized : undefined;
+    const positions = [...book.positions].flatMap(([instrumentId, entry]) => {
+      const average = entry.qty === 0 ? 0 : Math.abs(entry.cost / entry.qty);
+      const notional = Math.abs(entry.qty) * average;
+      return notional > 0 ? [{ instrumentId, notional }] : [];
+    });
+    const input: RiskInput = {
+      at,
+      account: { id: accountId, state: 'connected' },
+      executorSession: { id: executorSessionId, status: 'running' },
+      intent,
+      exposure: {
+        positions,
+        drawdownPct: equity === undefined || equity >= cash ? 0 : ((cash - equity) / cash) * 100,
+        consecutiveLosses: 0,
+        ...(equity === undefined ? {} : { equity }),
+      },
+      day: {
+        filledNotional: book.filledNotional,
+        acceptedOrders: book.acceptedOrders,
+        pnl: book.pnl,
+      },
+      market: { sourceState: 'ready', slippageBps: 0 },
+      killSwitch: book.killSwitch,
+    };
+    if (book.killSwitch) return { verdict: 'deny', reason: 'kill-switch: latched' };
+    const verdict = checkRiskLimits(input, policy.limits);
+    if (verdict.decision === 'deny') {
+      return { verdict: 'deny', reason: `${verdict.code}: ${verdict.detail}` };
+    }
+    if (policy.mode === 'human-approval') {
+      return {
+        verdict: 'ask',
+        request: { policy: 'human', deadline: at + APPROVAL_TIMEOUT_MS, summary: '下单前需要人工确认' },
+      };
+    }
+    return { verdict: 'allow' };
+  };
+}
