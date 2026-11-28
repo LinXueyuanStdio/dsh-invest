@@ -10,10 +10,18 @@
  * 参数归一(R7):缺省 / `null` 与 `{}` 是同一份身份。store 自己也会归一,但入口
  * 先折成 `{}`,订阅帧与 key 才都认这一份。
  *
+ * **账本按调用时解析,不在构造时烧死。** 面板组件(首页发现面的布局、卡片,provider
+ * 注册进来的 tab)会比插件应用活得久:宿主重挂核心时,席位去重会让页面上那份组件
+ * 留着,而它闭包里握着的是**上一轮**的数据面。若数据面还指着上一轮已 dispose 的
+ * store,每次订阅都成了静默空操作 —— 界面只能等 12s 首帧超时,然后把「页面在重载」
+ * 画成「数据源暂时不可用」。所以 store 是一个模块级槽位(与 `mux/port.ts` 的端口
+ * 同一套 install/get),旧面板下一帧就自己接上新账本。
+ *
  * @module dsh-invest/client/data-api
  */
 
 import type { DatasetEvent } from '../shared/invest/dataset.ts';
+import type { DataError } from '../shared/market/result.ts';
 import type {
   DatasetDataHandler,
   DatasetErrorHandler,
@@ -53,15 +61,46 @@ export interface InvestDataApi {
   status(): StreamStatus;
 }
 
+/** 当前正在服务的账本(模块级;上一轮的 store 被 dispose 后由这里换人)。 */
+let installedStore: DatasetStore | undefined;
+
+/**
+ * 装上/卸下页面级账本;返回幂等撤销(只摘自己装的那一个)。
+ *
+ * 撤销按身份比对:新账本已装上时,上一轮的清理不会把它抹掉。
+ * @param store - 账本;undefined 表示卸下。
+ * @returns 撤销函数。
+ */
+export function installDatasetStore(store: DatasetStore | undefined): () => void {
+  installedStore = store;
+  return () => {
+    if (installedStore === store) installedStore = undefined;
+  };
+}
+
+/** 账本缺席时的那一条失败:可重试,且说的是页面状态而不是上游。 */
+function noStoreError(dataset: string): DataError {
+  return {
+    code: 'upstream-error',
+    message: `页面数据面还没就绪,${dataset} 暂时读不到(宿主正在重载,稍后重试)`,
+    retryable: true,
+  };
+}
+
 /**
  * 造数据面。
- * @param options - 页面唯一的 dataset 账本(refcount/宽限/旧值都在它那里)。
+ *
+ * `store` 只作为没有安装过账本时的回退(测试与非装配环境);装配路径走
+ * `installDatasetStore`。
+ * @param options - 回退账本与诊断出口。
  * @returns 数据面。
  */
 export function createInvestDataApi(options: {
-  readonly store: DatasetStore;
-}): InvestDataApi {
-  const store = options.store;
+  readonly store?: DatasetStore;
+  readonly warn?: (message: string) => void;
+} = {}): InvestDataApi {
+  const fallback = options.store;
+  const storeOf = (): DatasetStore | undefined => installedStore ?? fallback;
   /**
    * R7:缺省 / `null` 与 `{}` 同一份身份。
    * @param params - 调用方给的参数。
@@ -70,10 +109,20 @@ export function createInvestDataApi(options: {
   const paramsOf = (params: unknown): unknown => (params === undefined || params === null ? {} : params);
 
   return {
-    subscribe: (dataset, params, onData, onError, onStatus) =>
-      store.subscribe(dataset, paramsOf(params), onData, onError, onStatus),
-    refresh: (dataset, params) => { store.refresh(dataset, paramsOf(params)); },
-    peek: (dataset, params) => store.peek(dataset, paramsOf(params)),
-    status: () => store.status(),
+    subscribe: (dataset, params, onData, onError, onStatus) => {
+      const store = storeOf();
+      if (store === undefined) {
+        options.warn?.(`dataset '${dataset}' 订阅时页面数据面尚未就绪。`);
+        onStatus?.('down');
+        onError?.(noStoreError(dataset));
+        return () => {};
+      }
+      return store.subscribe(dataset, paramsOf(params), onData, onError, onStatus);
+    },
+    refresh: (dataset, params) => {
+      storeOf()?.refresh(dataset, paramsOf(params));
+    },
+    peek: (dataset, params) => storeOf()?.peek(dataset, paramsOf(params)),
+    status: () => storeOf()?.status() ?? 'retrying',
   };
 }

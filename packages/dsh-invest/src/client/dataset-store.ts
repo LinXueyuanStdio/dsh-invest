@@ -484,7 +484,19 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
 
   return {
     subscribe(dataset, params, onData, onError, onStatus) {
-      if (disposed) return () => {};
+      /*
+       * dispose 之后**不能静默返回空退订**：调用方只会看到 12s 之后的首帧超时，
+       * 那是「上游慢」的形状。这条状态明确说清是页面侧的账本没了，可重试。
+       */
+      if (disposed) {
+        onStatus?.('down');
+        onError?.({
+          code: 'upstream-error',
+          message: `${dataset} 的页面数据账本已卸载(宿主正在重载),稍后重试`,
+          retryable: true,
+        });
+        return () => {};
+      }
       const normalized = normalizeParams(params);
       const key = keyOf(dataset, normalized);
       let entry = entries.get(key);

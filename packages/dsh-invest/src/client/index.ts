@@ -128,7 +128,7 @@ import { registerBuiltinTemplates } from './instrument/builtin/templates.tsx';
 import { createDetailMarketApi } from './instrument/market.ts';
 import type { VenueInfoPort } from './instrument/types.ts';
 import { createDatasetStore } from './dataset-store.ts';
-import { createInvestDataApi } from './data-api.ts';
+import { createInvestDataApi, installDatasetStore } from './data-api.ts';
 import { createInvestQuotesApi } from './quotes-api.ts';
 import { createInvestUpdateStore } from './update/store.ts';
 import { createUpdateInstallPort } from './update/remote.ts';
@@ -352,8 +352,22 @@ export function apply(ctx: ClientCtx): void {
     get status() { return (muxDatasetPort() ?? nullDatasetPort).status; },
   };
   const datasetStore = createDatasetStore({ stream: datasetBackend });
-  const data = createInvestDataApi({ store: datasetStore });
-  ctx.effect(() => () => datasetStore.dispose(), 'dsh-invest: dataset store');
+  const data = createInvestDataApi({
+    store: datasetStore,
+    warn: (message) => { log.warn(message); },
+  });
+  /*
+   * 账本装进数据面的模块级槽位，而不是让它只在**这一轮**的 `apply` 里可见：
+   * 首页发现面的布局/卡片和 provider 注册进来的 tab 会活过一轮宿主重挂，它们
+   * 握着的旧数据面必须能接上新账本（见 `data-api.ts` 的文件头）。
+   */
+  ctx.effect(() => {
+    const remove = installDatasetStore(datasetStore);
+    return () => {
+      remove();
+      datasetStore.dispose();
+    };
+  }, 'dsh-invest: dataset store');
   const pages = createPages({
     warn: (message) => { log.warn(`${message}`); },
     env: () => ({
