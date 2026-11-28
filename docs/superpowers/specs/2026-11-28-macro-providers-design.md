@@ -4,7 +4,7 @@
 **Date:** 2026-11-28
 **目标:** 三个**独立**包 `dsh-invest-provider-federal-reserve` / `-ecb` / `-bis`，各自注册 dataset；
 插件页新增 `macro`（宏观）分组。全部 dataset-only、免 key。
-**依据:** [ROADMAP](../provider/ROADMAP.md) §4.3–§4.5、[Fincept 盘点](./2026-11-28-fincept-provider-survey.md) §4.1。
+**依据:** [ROADMAP](../../provider/ROADMAP.md) §4.3–§4.5、[Fincept 盘点](./2026-11-28-fincept-provider-survey.md) §4.1。
 
 ---
 

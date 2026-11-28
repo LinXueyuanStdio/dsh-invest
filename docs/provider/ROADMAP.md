@@ -241,22 +241,36 @@
 
 ## 6 · P2：待定源（A 股那几格）
 
-这些**多数不是新包**，而是给现有包扩 dataset / section；源也还没定，先记在这里避免被忘掉。
+**源选择调研已完成**：端点、许可、限流、载荷、验收判据在
+[中国宏观利率 / 期货商品 / 零碎数据 源选择调研](../superpowers/specs/2026-11-28-cn-macro-futures-misc-source-survey.md)。
+下表只留结论与状态；「许可」一栏是决定能不能开箱的**唯一分水岭**。
 
-| 缺口 | 落点 | 现状 / 待定 |
+| 缺口 | 落点 | 状态（2026-11-28） |
 |---|---|---|
-| 中债收益率曲线、LPR、回购定盘利率 | 新包（`provider-chinabond`？）或东财扩口 | 源未定：`a-stock-data` 有端点，但要确认官方页面可直连与许可 |
-| 社融、PMI、货币供应 | 新包（`provider-stats`？） | 源未定（国家统计局页面 vs 东财转口） |
-| 五家期货交易所日行情、持仓排名、期货期权 | 新包（`provider-cffex/shfe`…）或 `sina` 扩口 | 主力连续卡在身份模型（`future` 家族要 `expiry`，22 §4 D 档） |
+| PMI | 新包 `provider-stats`（`stats:pmi`） | 待开工（**绿**：统计局条款明确允许下载，要求显著署名） |
+| LPR | **扩口** `eastmoney:lpr` | 待开工（绿：东财已是既有供应方；来源标「全国银行间同业拆借中心」） |
+| 社融 | 新包 `provider-pbc`（`pbc:afre`） | 待定（**黄**：`robots.txt` 全站 `Disallow: /`；建包但**不进 workbench**） |
+| 货币供应量 M0/M1/M2 | 同上（`provider-pbc` 第二个 dataset） | 待定（同一条许可；本次**未实测**，与社融同页族只是推断） |
+| 中债收益率曲线 | 新包 `provider-chinabond`（`chinabond:yield-curve`） | 待定（**黄**：营利性再使用需书面许可；同上不进 workbench） |
+| 回购定盘利率 FR/FDR | 新包 `provider-chinamoney` | **不做**（**红**：条款明确禁止「电子抓取系统获取」；要走就得先拿授权） |
+| 五家交易所日行情 / 期权 / 持仓排名 | 新包 `provider-{cffex,shfe,ine,czce,gfex}`，各 3 个 dataset | 待开工（W3）；`cffex` → `shfe` → `ine` → `czce` → `gfex`，`ine` 独立成包 |
+| 上金所现货 | 新包 `provider-sge`（`sge:spot-daily`） | 待开工（最简，可随时插） |
+| 单合约期货日线 | **扩口** `provider-sina`（`SINA_FUTURES_SYMBOLS` 加交割月规则） | 待开工（现在只有主力连续；不新建 venue） |
+| 申万行业变迁 | 新包 `provider-sws`（`sws:industry-history`） | 待定（许可未核实；载荷必须紧凑元组，对象形状 763 KB 超限） |
+| 新浪复权因子 | **扩口** `sina:adjust-factor` | 待开工（定位**校验 + 离线复算**，不进图表复权管道） |
+| 上交所 ETF 份额 | **扩口** `sse:etf-shares` | 待开工（绿） |
+| 深交所 ETF 份额 / 官方交易日历 | **扩口** `szse:etf-shares` / `szse:trading-calendar` | 阻塞（本机 `*.szse.cn` 不可达）；日历的**离线比较器**可以先做 |
+| 上证 e 互动 | **扩口** `provider-sse` 的新 detail-only venue（`profile` 段） | 待开工（**不并进 `cninfo`**：发布方是上交所） |
+| 见闻宏观日历 | **不新建** | 已由 `eastmoney:calendar` 覆盖（+ `forex-factory`）；可选加 `from`/`to`/`published` |
+| 大商所 | **不做** | 今天仍 412（首页/日行情/导出全 412） |
 | 研报 PDF、一致预期 | **扩口**：`ths`（GBK 页面）或 `eastmoney:stock-research` | 一致预期在 GBK 页面，端口已能解 |
 | 可转债条款、转股价值 | **扩口**：`sina:convertibles` 或东财 | 身份模型没有 `convertible` 家族，只能 dataset |
-| 解禁、增减持、回购、调研、业绩预告 | **扩口**：东财 / TuShare / 理杏仁 dataset | 上游有，本仓库没接 |
-| ETF 份额、筹码分布、ST、上市退市日、申万行业 | **扩口**：东财 / 理杏仁 / TuShare | 同上 |
+| 解禁、增减持、回购、调研、业绩预告 | **扩口**：东财 / TuShare / 理杏仁 dataset | 上游有，本仓库没接（东财已接解禁/ST/业绩预告等多数） |
+| 筹码分布、上市退市日 | **扩口**：东财 / 理杏仁 / TuShare | 上游有，本仓库没接 |
 | 财联社、新闻联播 | 新包或 `eastmoney` 扩口 | 源未定（财联社要签名） |
-| 上证 e 互动 | **扩口**：`cninfo` 的 `profile` 合并段（换上游，先确认） | 与互动易同类；`profile` 是合并语义，多一个段就能并存 |
 
-> 这些格子的源选择要另做一次短调研（端点 + 许可 + 限流），不要直接照着 AkShare 的函数名开工 ——
-> AkShare 是 Python 库，我们只能拿它当端点线索（[22 §6](../architecture/22-data-coverage-roadmap.md#6--负清单先别加附理由)）。
+> 排期与逐项验收判据见调研文档 §9。**源已经定完，别再重新调研**；许可是唯一还开着的问题。
+> 端点是线索不是能力 —— 不要照 AkShare 的函数名开工（[22 §6](../architecture/22-data-coverage-roadmap.md#6--负清单先别加附理由)）。
 
 ---
 
@@ -341,3 +355,4 @@
 | 2026-11-28 | `provider-sec`（detail `announcements` + `profile` + `sec:xbrl`）落地，P0 收口。 |
 | 2026-11-28 | P1 免 key 六包落地：defillama / dexscreener / alternative-me / blockchain-com / forex-factory / openfigi（共 127 用例）。 |
 | 2026-11-28 | 第二版：按「一包一供应方」拆包 —— `provider-macro` 拆成 `federal-reserve` / `ecb` / `bis`，`provider-crypto-alt` 拆成 `alternative-me` / `blockchain-com`，`forex-calendar` 改名 `forex-factory`；P0 变七卡。 |
+| 2026-11-28 | §6 的待定源做完**[源选择调研](../superpowers/specs/2026-11-28-cn-macro-futures-misc-source-survey.md)**：17 个源全部实测（2026-11-27/28）。结论：11 个新包 + 4 处扩口 + 1 个 detail-only venue；许可分绿/黄/红三档（货币网**不做**）；大商所仍 412；单合约期货日线改由 `sina` 扩口解决、不新建 venue；见闻日历不新建包。 |
