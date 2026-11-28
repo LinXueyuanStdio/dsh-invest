@@ -301,6 +301,16 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     docs: `${REPO}/integrations/dsh-invest-provider-cninfo`,
   },
   {
+    package: 'dsh-invest-provider-sec',
+    title: { zh: 'SEC EDGAR 公告', en: 'SEC EDGAR filings' },
+    group: 'news',
+    order: 40,
+    chips: ['filing'],
+    summary: { zh: '美股上市公司公告与 XBRL 单指标；免 Key。', en: 'US listed-company filings plus single-concept XBRL; no key needed.' },
+    coverage: { zh: '10-K/10-Q/8-K 等申报列表（详情面板公告 tab）与 companyconcept 单指标序列', en: '10-K/10-Q/8-K filing list (detail announcements tab) and companyconcept series' },
+    docs: `${REPO}/integrations/dsh-invest-provider-sec`,
+  },
+  {
     package: 'dsh-invest-provider-coindesk',
     title: { zh: 'CoinDesk 加密资讯', en: 'CoinDesk news' },
     group: 'news',
