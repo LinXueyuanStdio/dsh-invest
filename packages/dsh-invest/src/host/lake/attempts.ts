@@ -31,6 +31,9 @@ export type AttemptOutcome = 'bars' | 'empty' | 'verified-empty' | 'error';
 export interface AttemptInput {
   readonly intentId: string;
   readonly seriesId: string;
+  /** 市场身份；写了健康面板就不必再拆 seriesId。 */
+  readonly venue?: string;
+  readonly marketType?: string;
   readonly from: number;
   readonly to: number;
   readonly at: number;
@@ -45,6 +48,8 @@ export interface AttemptRecord {
   readonly type: 'attempt';
   readonly intentId: string;
   readonly seriesId: string;
+  readonly venue?: string;
+  readonly marketType?: string;
   readonly from: number;
   readonly to: number;
   readonly at: number;
@@ -89,10 +94,10 @@ function isOutcome(value: unknown): value is AttemptOutcome {
 }
 
 const ATTEMPT_KEYS: ReadonlySet<string> = new Set([
-  'type', 'intentId', 'seriesId', 'from', 'to', 'at', 'outcome', 'code', 'message',
+  'type', 'intentId', 'seriesId', 'venue', 'marketType', 'from', 'to', 'at', 'outcome', 'code', 'message',
 ]);
 const ATTEMPT_INPUT_KEYS: ReadonlySet<string> = new Set([
-  'intentId', 'seriesId', 'from', 'to', 'at', 'outcome', 'code', 'message',
+  'intentId', 'seriesId', 'venue', 'marketType', 'from', 'to', 'at', 'outcome', 'code', 'message',
 ]);
 const RETRY_KEYS: ReadonlySet<string> = new Set(['type', 'intentId', 'at']);
 
@@ -111,6 +116,8 @@ function attemptFieldsProblem(raw: Record<string, unknown>): string | undefined 
   if (raw['code'] !== undefined && !isName(raw['code'])) return 'code 不是非空字符串';
   // 空串也收：驱动偶尔给不出原因，断在这里会丢掉整条尝试事实。
   if (raw['message'] !== undefined && typeof raw['message'] !== 'string') return 'message 不是字符串';
+  if (raw['venue'] !== undefined && !isName(raw['venue'])) return 'venue 不是非空字符串';
+  if (raw['marketType'] !== undefined && !isName(raw['marketType'])) return 'marketType 不是非空字符串';
   return undefined;
 }
 
@@ -156,6 +163,8 @@ function normalizeEvent(event: AttemptEvent): AttemptEvent {
     type: 'attempt',
     intentId: event.intentId,
     seriesId: event.seriesId,
+    ...(event.venue === undefined ? {} : { venue: event.venue }),
+    ...(event.marketType === undefined ? {} : { marketType: event.marketType }),
     from: event.from,
     to: event.to,
     at: event.at,
@@ -187,6 +196,8 @@ export async function readAttempts(root: string): Promise<AttemptEvent[]> {
       type: 'attempt',
       intentId: row.intentId,
       seriesId: row.seriesId,
+      ...(row.venue === undefined ? {} : { venue: row.venue }),
+      ...(row.marketType === undefined ? {} : { marketType: row.marketType }),
       from: row.from,
       to: row.to,
       at: row.at,
@@ -225,6 +236,8 @@ export async function appendAttempt(root: string, input: AttemptInput): Promise<
     type: 'attempt',
     intentId: input.intentId,
     seriesId: input.seriesId,
+    ...(input.venue === undefined ? {} : { venue: input.venue }),
+    ...(input.marketType === undefined ? {} : { marketType: input.marketType }),
     from: input.from,
     to: input.to,
     at: input.at,

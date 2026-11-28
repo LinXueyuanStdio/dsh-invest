@@ -473,6 +473,8 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         await appendAttempt(root, {
           intentId: item.intentId,
           seriesId,
+          venue: item.key.venue,
+          marketType: item.key.marketType,
           from,
           to: item.to,
           at: Math.trunc(now()),

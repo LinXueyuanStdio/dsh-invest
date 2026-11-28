@@ -161,7 +161,7 @@ export function healthMap(
  * 一直挂在这个市场头上。只扫一遍日志，所有市场共用。
  */
 function buildErrorIndex(attempts: readonly AttemptEvent[]): ErrorIndex {
-  const latest = new Map<string, { at: number; outcome: string; code?: string; message?: string }>();
+  const latest = new Map<string, { at: number; outcome: string; venue?: string; marketType?: string; code?: string; message?: string }>();
   for (const event of attempts) {
     if (event.type !== 'attempt') continue;
     // 核心出站层的暂时性失败不是「这个市场坏了」：历史误写不该一直挂在卡片上。
@@ -171,6 +171,8 @@ function buildErrorIndex(attempts: readonly AttemptEvent[]): ErrorIndex {
       latest.set(event.seriesId, {
         at: event.at,
         outcome: event.outcome,
+        ...(event.venue === undefined ? {} : { venue: event.venue }),
+        ...(event.marketType === undefined ? {} : { marketType: event.marketType }),
         ...(event.code === undefined ? {} : { code: event.code }),
         ...(event.message === undefined ? {} : { message: event.message }),
       });
@@ -184,12 +186,17 @@ function buildErrorIndex(attempts: readonly AttemptEvent[]): ErrorIndex {
      */
     const failed = event.outcome === 'error' || (event.outcome === 'empty' && event.code !== undefined);
     if (!failed) continue;
+    // 新事件自带身份；旧行没有才拆 seriesId。
     let marketKey: string;
-    try {
-      const key = parseSeriesId(seriesId);
-      marketKey = `${key.venue}:${key.marketType}`;
-    } catch {
-      continue;
+    if (event.venue !== undefined && event.marketType !== undefined) {
+      marketKey = `${event.venue}:${event.marketType}`;
+    } else {
+      try {
+        const key = parseSeriesId(seriesId);
+        marketKey = `${key.venue}:${key.marketType}`;
+      } catch {
+        continue;
+      }
     }
     const previous = byMarket.get(marketKey);
     if (previous === undefined || event.at > previous.at) {
