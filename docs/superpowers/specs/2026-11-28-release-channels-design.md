@@ -274,3 +274,8 @@ node scripts/release.mjs promote [--from dist/npm] [--dry-run]
   这是有意的严格判据（不拿版本号后缀猜通道）。
 - **tag 预检不是原子的**（官方同样的限制）：并发发布仍可能把 tag 挪到别处；
   发布序列本身已在 `check:all` 里串行化。
+
+## 7. 相关设计
+
+- 只在预发布通道发布的应用级包（canvas 独立成包、通道成员与按通道打包）见
+  [2026-11-28-experimental-channel-package-design](2026-11-28-experimental-channel-package-design.md)。
