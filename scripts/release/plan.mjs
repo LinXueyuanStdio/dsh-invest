@@ -7,7 +7,7 @@
  * 没有关系。
  */
 import {
-  CHANNELS, channelDeclarationProblem, declaredChannels, parseChannel, publishesOn,
+  CHANNELS, channelDeclarationProblem, declaredChannels, parseChannel,
 } from './channels.mjs';
 
 /**
