@@ -138,11 +138,11 @@ test.describe('US 标的详情 · 窄档底部抽屉', () => {
     await shot(page, testInfo, 's17-narrow-sheet');
 
     /*
-     * 不是只有详情面板：订单 / 日记 / Pine 走同一条容器查询（Vela 自带的
+     * 不是只有详情面板：订单 / Pine 走同一条容器查询（Vela 自带的
      * 对象树、数据窗口也一样，但它们没有稳定入口，几何由这条规则兜住）。
      * 默认右侧栏（647）就是窄档，逐个开一遍，量到同一套贴底几何。
      */
-    for (const id of ['dsh-invest-orders', 'dsh-invest-journal', 'dsh-invest-pine', 'dsh-invest-stock-detail']) {
+    for (const id of ['dsh-invest-orders', 'dsh-invest-pine', 'dsh-invest-stock-detail']) {
       // 窄档的面板开关在「更多」菜单里;宽档在顶栏,入口差异由 helper 吸收。
       const surface = await openVelaPanel(page, id);
       await page.waitForTimeout(300);

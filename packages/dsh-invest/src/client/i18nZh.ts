@@ -1487,7 +1487,6 @@ export const DICT_ZH = {
   'vela.action.more': '更多',
   'vela.legend.indicatorSource': '在 Pine 编辑器中打开源码',
   'vela.panel.orders': '交易',
-  'vela.panel.journal': '交易日记',
   'vela.panel.pine': 'Pine 编辑器',
   'vela.panel.detail': '标的详情',
   'vela.toast.region': '通知',

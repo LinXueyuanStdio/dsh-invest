@@ -74,7 +74,7 @@ export interface ChartPageProps {
   readonly slug: string;
   /** 界面装饰词的翻译函数。 */
   readonly t?: Translate;
-  /** DSH 当前语言;Vela 贡献面(自选/订单/日记)用它,不读 navigator。 */
+  /** DSH 当前语言;Vela 贡献面(自选/订单)用它,不读 navigator。 */
   readonly locale?: LocaleId;
   /**
    * 页面准备好后交出一个 flush（画线同步 + workspace 写入队列）；卸载时以

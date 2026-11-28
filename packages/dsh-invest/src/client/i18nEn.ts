@@ -1491,7 +1491,6 @@ export const DICT_EN = {
   'vela.action.more': 'More',
   'vela.legend.indicatorSource': 'Open source in Pine Editor',
   'vela.panel.orders': 'Trade',
-  'vela.panel.journal': 'Journal',
   'vela.panel.pine': 'Pine Editor',
   'vela.panel.detail': 'Details',
   'vela.toast.region': 'Notifications',
