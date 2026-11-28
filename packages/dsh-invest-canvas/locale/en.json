@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Canvas",
+    "description": "Multiple boards with free-dragging cards and directed causal links; every card declares its own data subscription, and narrow screens browse read-only."
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "id": "dsh-invest-canvas",
+  "name": {
+    "zh": "画布",
+    "en": "Canvas"
+  },
+  "description": {
+    "zh": "把看什么、怎么摆、什么条件下提醒你,摆成一张投资逻辑图。多张画布、自由卡片、因果连线,每张卡片自己声明订阅。",
+    "en": "Lay out what you watch, how you place it and when to be reminded as one investment-logic map."
+  },
+  "version": "0.1.0",
+  "contributes": {}
+}

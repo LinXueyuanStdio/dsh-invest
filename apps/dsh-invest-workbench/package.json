@@ -58,6 +58,7 @@
   "dependencies": {
     "dsh-invest": "workspace:^",
     "dsh-invest-asset": "workspace:^",
+    "dsh-invest-canvas": "workspace:^",
     "dsh-invest-executor-context": "workspace:^",
     "dsh-invest-home": "workspace:^",
     "dsh-invest-market": "workspace:^",

@@ -1,0 +1,1147 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>画布 · 投资逻辑画布设计稿 — dsh-invest</title>
+<script type="importmap">
+{
+  "imports": {
+    "@luxalgo/vela-ui": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/index.js",
+    "@luxalgo/vela-ui/badge": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/badge.js",
+    "@luxalgo/vela-ui/button": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/button.js",
+    "@luxalgo/vela-ui/callout-bubble": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/callout-bubble.js",
+    "@luxalgo/vela-ui/checkbox": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/checkbox.js",
+    "@luxalgo/vela-ui/color": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/color.js",
+    "@luxalgo/vela-ui/color-picker": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/color-picker.js",
+    "@luxalgo/vela-ui/context-menu": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/context-menu.js",
+    "@luxalgo/vela-ui/css": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/css.js",
+    "@luxalgo/vela-ui/date-picker": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/date-picker.js",
+    "@luxalgo/vela-ui/dialog": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/dialog.js",
+    "@luxalgo/vela-ui/dispose": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/dispose.js",
+    "@luxalgo/vela-ui/drawer": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/drawer.js",
+    "@luxalgo/vela-ui/dropdown-menu": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/dropdown-menu.js",
+    "@luxalgo/vela-ui/empty": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/empty.js",
+    "@luxalgo/vela-ui/field": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/field.js",
+    "@luxalgo/vela-ui/glyph-select": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/glyph-select.js",
+    "@luxalgo/vela-ui/headless": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/headless.js",
+    "@luxalgo/vela-ui/icons": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/icons.js",
+    "@luxalgo/vela-ui/input": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/input.js",
+    "@luxalgo/vela-ui/kit-text": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/kit-text.js",
+    "@luxalgo/vela-ui/number-input": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/number-input.js",
+    "@luxalgo/vela-ui/palette": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/palette.js",
+    "@luxalgo/vela-ui/popover": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/popover.js",
+    "@luxalgo/vela-ui/select": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/select.js",
+    "@luxalgo/vela-ui/styles": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/styles.js",
+    "@luxalgo/vela-ui/surface-events": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/surface-events.js",
+    "@luxalgo/vela-ui/surface-exit": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/surface-exit.js",
+    "@luxalgo/vela-ui/t": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/t.js",
+    "@luxalgo/vela-ui/tabs": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/tabs.js",
+    "@luxalgo/vela-ui/text-area": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/text-area.js",
+    "@luxalgo/vela-ui/theme": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/theme.js",
+    "@luxalgo/vela-ui/toast": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/toast.js",
+    "@luxalgo/vela-ui/toggle-group": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/toggle-group.js",
+    "@luxalgo/vela-ui/tooltip": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/tooltip.js",
+    "@luxalgo/vela-ui/zag": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/zag.js",
+    "@zag-js/core": "https://cdn.jsdelivr.net/npm/@zag-js/core@1.42.0/+esm",
+    "@zag-js/dialog": "https://cdn.jsdelivr.net/npm/@zag-js/dialog@1.42.0/+esm",
+    "@zag-js/dom-query": "https://cdn.jsdelivr.net/npm/@zag-js/dom-query@1.42.0/+esm",
+    "@zag-js/listbox": "https://cdn.jsdelivr.net/npm/@zag-js/listbox@1.42.0/+esm",
+    "@zag-js/menu": "https://cdn.jsdelivr.net/npm/@zag-js/menu@1.42.0/+esm",
+    "@zag-js/number-input": "https://cdn.jsdelivr.net/npm/@zag-js/number-input@1.42.0/+esm",
+    "@zag-js/slider": "https://cdn.jsdelivr.net/npm/@zag-js/slider@1.42.0/+esm",
+    "@zag-js/switch": "https://cdn.jsdelivr.net/npm/@zag-js/switch@1.42.0/+esm",
+    "@zag-js/tabs": "https://cdn.jsdelivr.net/npm/@zag-js/tabs@1.42.0/+esm",
+    "@zag-js/toggle-group": "https://cdn.jsdelivr.net/npm/@zag-js/toggle-group@1.42.0/+esm",
+    "@zag-js/tooltip": "https://cdn.jsdelivr.net/npm/@zag-js/tooltip@1.42.0/+esm",
+    "@zag-js/types": "https://cdn.jsdelivr.net/npm/@zag-js/types@1.42.0/+esm",
+    "@zag-js/vanilla": "https://cdn.jsdelivr.net/npm/@zag-js/vanilla@1.42.0/+esm"
+  }
+}
+</script>
+<style>
+  :root,
+  [data-theme="dark"] {
+    --bg: #08090b;
+    --bg-soft: #0c0e12;
+    --panel: #111419;
+    --panel-2: #161a20;
+    --line: #23282f;
+    --line-2: #313842;
+    --text: #e8eaed;
+    --muted: #9aa3af;
+    --dim: #6b7480;
+    --accent: #e0a33e;
+    --accent-soft: rgba(224, 163, 62, 0.12);
+    --accent-line: rgba(224, 163, 62, 0.4);
+    --up: #f0616f;
+    --down: #2fbf8f;
+    --code-bg: #0b0d11;
+    --code-line: #23282f;
+    --dot: rgba(154, 163, 175, 0.16);
+    --shadow: 0 18px 48px rgba(0, 0, 0, 0.4);
+  }
+  [data-theme="light"] {
+    --bg: #f7f5f0;
+    --bg-soft: #f1eee7;
+    --panel: #ffffff;
+    --panel-2: #faf8f3;
+    --line: #e0dbd0;
+    --line-2: #cdc6b8;
+    --text: #1b1d21;
+    --muted: #5d6470;
+    --dim: #8a8f98;
+    --accent: #a16207;
+    --accent-soft: rgba(161, 98, 7, 0.1);
+    --accent-line: rgba(161, 98, 7, 0.35);
+    --up: #c22f3f;
+    --down: #0f7a5c;
+    --code-bg: #f2efe8;
+    --code-line: #e0dbd0;
+    --dot: rgba(93, 100, 112, 0.2);
+    --shadow: 0 18px 48px rgba(30, 25, 15, 0.12);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background:
+      radial-gradient(1100px 500px at 82% -8%, var(--accent-soft), transparent 62%),
+      var(--bg);
+    color: var(--text);
+    font: 15px/1.75 "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC",
+          -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; text-underline-offset: 3px; }
+  code, pre, kbd { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; }
+  code {
+    font-size: 0.88em;
+    background: var(--code-bg);
+    border: 1px solid var(--code-line);
+    border-radius: 4px;
+    padding: 0.08em 0.32em;
+    overflow-wrap: anywhere;
+  }
+  pre {
+    margin: 14px 0 18px;
+    padding: 15px 17px;
+    background: var(--code-bg);
+    border: 1px solid var(--code-line);
+    border-radius: 8px;
+    overflow-x: auto;
+    font-size: 12.5px;
+    line-height: 1.62;
+  }
+  pre code { background: none; border: 0; padding: 0; }
+  .page {
+    display: grid;
+    grid-template-columns: 250px minmax(0, 1fr);
+    gap: 46px;
+    max-width: 1380px;
+    margin: 0 auto;
+    padding: 32px 28px 120px;
+  }
+  .toc {
+    position: sticky;
+    top: 20px;
+    align-self: start;
+    max-height: calc(100vh - 40px);
+    overflow-y: auto;
+    padding: 4px 0 20px;
+    border-right: 1px solid var(--line);
+  }
+  .toc .brand {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 14px;
+    padding-right: 14px;
+  }
+  .toc .brand strong { font-size: 13px; letter-spacing: 0.01em; }
+  .toc .stamp { font-family: ui-monospace, monospace; font-size: 10px; color: var(--dim); }
+  .toc ol { list-style: none; margin: 0; padding: 0 14px 0 0; counter-reset: toc; }
+  .toc li { counter-increment: toc; }
+  .toc li a {
+    display: flex;
+    gap: 8px;
+    padding: 4px 0;
+    color: var(--muted);
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+  .toc li a::before {
+    content: counter(toc, decimal-leading-zero);
+    font-family: ui-monospace, monospace;
+    font-size: 9.5px;
+    color: var(--dim);
+    padding-top: 3px;
+  }
+  .toc li a:hover { color: var(--text); text-decoration: none; }
+  .themebtn {
+    margin-top: 16px;
+    margin-right: 14px;
+    padding: 4px 9px;
+    border: 1px solid var(--line-2);
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--muted);
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  main { min-width: 0; }
+  .hero { padding: 4px 0 26px; border-bottom: 1px solid var(--line); }
+  .hero h1 { margin: 0 0 8px; font-size: 30px; line-height: 1.25; letter-spacing: -0.01em; }
+  .hero .lead { margin: 0 0 14px; max-width: 62ch; color: var(--muted); font-size: 15px; }
+  .hero .meta { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--dim); font-size: 11.5px; }
+  .hero .meta b { color: var(--text); font-weight: 600; }
+  section { padding: 30px 0 6px; border-bottom: 1px solid var(--line); }
+  section:last-of-type { border-bottom: 0; }
+  h2 { margin: 0 0 14px; font-size: 21px; letter-spacing: -0.01em; }
+  h3 { margin: 22px 0 8px; font-size: 15px; }
+  h4 { margin: 16px 0 6px; font-size: 13px; color: var(--muted); }
+  p { margin: 8px 0; max-width: 78ch; }
+  ul, ol { margin: 8px 0; padding-left: 22px; max-width: 78ch; }
+  li { margin: 4px 0; }
+  .muted { color: var(--muted); }
+  .dim { color: var(--dim); }
+  .callout {
+    margin: 14px 0;
+    padding: 11px 13px;
+    border-left: 2px solid var(--accent);
+    background: var(--accent-soft);
+    border-radius: 0 6px 6px 0;
+    font-size: 13px;
+  }
+  table {
+    width: 100%;
+    margin: 12px 0 18px;
+    border-collapse: collapse;
+    font-size: 12.5px;
+  }
+  th, td { text-align: left; vertical-align: top; padding: 7px 9px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; font-size: 11.5px; border-bottom-color: var(--line-2); }
+  tr:hover td { background: var(--panel-2); }
+  td code, th code { font-size: 0.86em; }
+  .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .box {
+    padding: 13px 14px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--panel);
+  }
+  .box h4 { margin-top: 0; color: var(--text); }
+  .figure {
+    margin: 16px 0 20px;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--panel);
+    overflow-x: auto;
+  }
+  .figure figcaption { margin-top: 8px; color: var(--dim); font-size: 11.5px; }
+  .kbd { font-size: 10.5px; border: 1px solid var(--line-2); border-bottom-width: 2px; border-radius: 4px; padding: 1px 5px; color: var(--muted); background: var(--panel-2); }
+  .pill { display: inline-block; padding: 0 6px; border: 1px solid var(--line-2); border-radius: 999px; font-size: 10.5px; color: var(--muted); }
+
+  /* 原型 */
+  .proto {
+    margin: 14px 0 6px;
+    border: 1px solid var(--line-2);
+    border-radius: 10px;
+    background: var(--bg-soft);
+    overflow: hidden;
+    box-shadow: var(--shadow);
+  }
+  .proto-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--line);
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .proto-tab { padding: 3px 7px; border-bottom: 2px solid transparent; }
+  .proto-tab.on { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+  .proto-bar .spacer { flex: 1 1 auto; }
+  .proto-board {
+    position: relative;
+    height: 440px;
+    overflow: hidden;
+    background-image: radial-gradient(circle, var(--dot) 1px, transparent 1px);
+    background-size: 18px 18px;
+  }
+  .proto-card {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--line-2);
+    border-radius: 8px;
+    background: var(--panel);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
+    overflow: hidden;
+  }
+  .proto-card.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 10px 26px rgba(0, 0, 0, 0.2); }
+  .proto-card header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 7px;
+    border-bottom: 1px solid var(--line);
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+  .proto-card header .tag {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 17px;
+    height: 17px;
+    border-radius: 4px;
+    background: var(--panel-2);
+    color: var(--muted);
+    font: 8.5px ui-monospace, monospace;
+  }
+  .proto-card .body { flex: 1 1 auto; padding: 7px 8px; font-size: 11.5px; }
+  .proto-card .row { display: flex; gap: 6px; padding: 2px 0; }
+  .proto-card .row span:first-child { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .proto-card .num { font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .proto-card .up { color: var(--up); }
+  .proto-card .down { color: var(--down); }
+  .proto-note { color: var(--muted); line-height: 1.55; }
+  .proto-edges { position: absolute; inset: 0; pointer-events: none; }
+  .proto-zoom { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 4px; padding: 3px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); font: 10px ui-monospace, monospace; color: var(--muted); }
+  .proto-zoom span { padding: 2px 5px; }
+  #vela-demo { position: absolute; inset: 0; }
+  .vela-fallback { display: none; padding: 10px; color: var(--dim); font-size: 11px; }
+
+  @media (max-width: 980px) {
+    .page { grid-template-columns: 1fr; gap: 20px; padding: 20px 16px 80px; }
+    .toc { position: static; max-height: none; border-right: 0; border-bottom: 1px solid var(--line); padding-bottom: 14px; }
+    .toc ol { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
+    .cols { grid-template-columns: 1fr; }
+    .hero h1 { font-size: 24px; }
+  }
+  @media print {
+    .toc, .themebtn { display: none; }
+    .page { display: block; max-width: none; }
+    .proto { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <aside class="toc">
+    <div class="brand">
+      <strong>画布 · 设计稿</strong>
+      <span class="stamp">2026-11-28</span>
+    </div>
+    <ol>
+      <li><a href="#goal">定位与边界</a></li>
+      <li><a href="#selection">选型</a></li>
+      <li><a href="#model">画布模型</a></li>
+      <li><a href="#contract">卡片契约</a></li>
+      <li><a href="#data">订阅与场景</a></li>
+      <li><a href="#actions">动作表</a></li>
+      <li><a href="#storage">存储与并发</a></li>
+      <li><a href="#interaction">交互</a></li>
+      <li><a href="#responsive">窄屏与响应式</a></li>
+      <li><a href="#prototype">原型</a></li>
+      <li><a href="#acceptance">验收</a></li>
+      <li><a href="#files">实现映射与风险</a></li>
+    </ol>
+    <button class="themebtn" type="button" id="theme-toggle">切换明暗</button>
+  </aside>
+
+  <main>
+    <header class="hero">
+      <h1>画布:把投资判断摆成一张图</h1>
+      <p class="lead">
+        像在设计工具的白板上一样,把「看什么、怎么摆、什么条件下提醒我」摆成自己的投资逻辑图。
+        事件 → 预警 → 动作,卡片是节点,连线是因果;不是又一个行情页,也不是图表的第二个入口。
+      </p>
+      <div class="meta">
+        <span>实现:<b>packages/dsh-invest-canvas</b></span>
+        <span>宿主:<b>dsh-invest</b> 的导航组一级页面</span>
+        <span>测试:<b>78</b> 个用例(vitest / jsdom)</span>
+        <span>落盘:<b>&lt;workspace&gt;/.dsh/invest/canvas/&lt;slug&gt;/layout.json</b></span>
+      </div>
+    </header>
+
+    <section id="goal">
+      <h2>1 · 定位与边界</h2>
+      <p>
+        首页回答「今天发生了什么」,行情页回答「市场在什么位置」,图表回答「这只标的怎么走」。
+        画布回答的是另一个问题:<strong>我依据什么下判断,以及什么条件成立时我该做什么</strong>。
+        所以它的基本单位不是标的,而是一张<strong>可以自由摆放、彼此连线的卡片</strong>。
+      </p>
+      <div class="cols">
+        <div class="box">
+          <h4>要做的</h4>
+          <ul>
+            <li>多张画布:新建 / 命名 / 切换 / 删除,一张画布一个目录。</li>
+            <li>自由卡片:拖拽、网格吸附、对齐辅助线、最小尺寸、层叠、启停。</li>
+            <li>因果连线:带箭头、可选中、可断线;删卡连带删线。</li>
+            <li>每张卡自己声明订阅,场景由宿主解析,卡片里不写死数据源。</li>
+            <li>agent 与界面等价:同一批 <code>canvas.*</code> 动作经唯一的 <code>invest_action</code> 暴露。</li>
+          </ul>
+        </div>
+        <div class="box">
+          <h4>刻意不做</h4>
+          <ul>
+            <li>不做行情页的替代品;列表与图表仍归既有页面。</li>
+            <li>不做图表画布:K 线卡只是「打开现有图表」的入口,不打包第二份 Vela。</li>
+            <li>不绑会话、不绑标的:打开哪张画布由用户选,卡片各自订阅。</li>
+            <li>不做撤销/重做、分组/子流程、自动布局与协作(见 §12)。</li>
+          </ul>
+        </div>
+      </div>
+      <p class="muted">
+        画布是导航组的一级页面(与首页同级),不是窗口类型,也不占右侧栏 tab。
+        这一点与 <code>docs/architecture/04-window-manager.md</code> §6 的「窗口画布」是两条线:那条仍是设计稿。
+      </p>
+    </section>
+
+    <section id="selection">
+      <h2>2 · 选型</h2>
+      <p>
+        判据只有四条:React 18 可嵌入、MIT / Apache-2.0、能离线打进插件 bundle、支持拖拽/缩放/框选与
+        自定义节点连线。调研日期 2026-11-28,版本、星数、发布日期与 gzip 体积均来自当日抓取
+        (<a href="https://registry.npmjs.org/@xyflow/react">registry.npmjs.org</a>、
+        <a href="https://api.github.com/repos/xyflow/xyflow">api.github.com</a>、
+        <a href="https://bundlephobia.com/package/@xyflow/react@13.0.3">bundlephobia</a>)。
+      </p>
+
+      <table>
+        <thead>
+          <tr><th>候选</th><th>许可</th><th>维护活跃度</th><th>包体</th><th>自定义节点 + 箭头连线</th><th>框选</th><th>React 18 嵌入摩擦</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><a href="https://github.com/xyflow/xyflow">@xyflow/react</a> 13.0.3</td>
+            <td>MIT</td>
+            <td>39,199★;release / commit 2026-11-23</td>
+            <td>88.4 KB gzip(完整功能)</td>
+            <td>一等公民 <code>nodeTypes</code>;箭头 <code>MarkerType.ArrowClosed</code>;边工具条</td>
+            <td>内建 <code>selectionOnDrag</code></td>
+            <td>最低(<code>react &gt;=18</code> peer)</td>
+          </tr>
+          <tr>
+            <td><a href="https://github.com/antvis/X6">@antv/x6</a> 3.1.8 + <a href="https://www.npmjs.com/package/@antv/x6-react-shape">x6-react-shape</a></td>
+            <td>MIT(含插件)</td>
+            <td>6,774★;commit 2026-11-13</td>
+            <td>unpacked 8.56 MB;gzip 未获取(公开数值失真)</td>
+            <td>React 节点经 Portal;marker 注册表</td>
+            <td>selection 插件</td>
+            <td>中(多包 + 全局 CSS)</td>
+          </tr>
+          <tr>
+            <td><a href="https://github.com/retejs/rete">rete v2</a> 2.0.6</td>
+            <td>MIT(框选插件是 GPL-3.0)</td>
+            <td>12,326★;核心 release 2025-06</td>
+            <td>核心 3.1 KB gzip;需再拼 4 个插件</td>
+            <td>需 customize 配置;箭头自绘</td>
+            <td>官方插件 GPL → 不可用</td>
+            <td>高(styled-components peer)</td>
+          </tr>
+          <tr>
+            <td><a href="https://github.com/projectstorm/react-diagrams">@projectstorm/react-diagrams</a> 7.0.4</td>
+            <td>MIT</td>
+            <td>9,442★;release 2024-02(停约 21 个月)</td>
+            <td>49.9 KB gzip</td>
+            <td>Model/Factory 双写;箭头拼 SVG</td>
+            <td>内建</td>
+            <td>高(<code>react</code> 写成 dependency,双 React 风险)</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>用户点名的 basketikun/infinite-canvas</h3>
+      <p>
+        <a href="https://github.com/basketikun/infinite-canvas">infinite-canvas</a> 是一份很完整的
+        无限画布**应用**:MIT、10,749★、2,507 fork,2026-11-27 仍在 push。它适合当 UX 参照
+        (多画布项目、小地图、撤销重做、节点连线、导入导出),但不能当依赖:
+      </p>
+      <ul>
+        <li><code>packages/workbench</code> 的包名是 <code>@infinite-canvas/workbench</code>,<code>private: true</code>,
+          <code>exports</code> 直接指向 <code>src/*.tsx</code> —— 它是应用源码,不是可发布的库;</li>
+        <li>React 19 + Tailwind + 应用级依赖(AI SDK、react-router、radix 等),与 React 18 宿主冲突;</li>
+        <li>README 自己写明「目前处于开发阶段,不保证历史数据兼容」。画布引擎没有独立版本与数据契约。</li>
+      </ul>
+      <p class="muted">
+        结论:可作为交互与信息密度的参照,不能作为画布内核。
+      </p>
+
+      <h3>tldraw 为什么直接排除</h3>
+      <p>
+        <code>tldraw@5.6.2</code> 的 <code>license</code> 是 <code>SEE LICENSE IN LICENSE.md</code>,
+        GitHub SPDX 为 <code>NOASSERTION</code>。LICENSE.md 定义 License Key、要求不得在生产环境使用、
+        不得干扰 Key 校验,并声明会检测部署环境、按许可类型限制功能与显示水印 ——
+        与「离线、无运行时网络、MIT/Apache」三条同时冲突。
+        见 <a href="https://github.com/tldraw/tldraw/blob/main/LICENSE.md">LICENSE.md</a> 与
+        <a href="https://tldraw.dev/legal/tldraw-license">许可页</a>。
+      </p>
+
+      <h3>结论:推荐 @xyflow/react,但本包不引入它</h3>
+      <p>
+        如果这是一个新应用,<code>@xyflow/react</code> 是唯一把清单覆盖到「只剩对齐辅助线」的候选:
+        网格吸附、框选、平移缩放、自定义节点、箭头边、边删除都在核心包里,许可干净、维护最活跃。
+        <strong>但本包最终自己实现了表面引擎</strong>(约 740 行 <code>surface.tsx</code> + 纯几何
+        <code>geometry.ts</code>),理由是四条具体的约束,而不是「想自己写」:
+      </p>
+      <ol>
+        <li>
+          <strong>样式边界。</strong>插件产物是单个 CJS factory(<code>window.__ModuleLoader__</code>),
+          宿主不加载 CSS sidecar。React Flow 的必需样式只能复制并改名进本包
+          <code>.dsh-invest-canvas-*</code> 命名空间,等于 fork 上游样式,升级时两边都会漂。
+        </li>
+        <li>
+          <strong>React 版本。</strong>宿主是 React 18;唯一能整体照搬的 infinite-canvas 是 React 19 的私有应用包。
+        </li>
+        <li>
+          <strong>可测性。</strong>拖拽、吸附、框选、连线的几何是纯函数,能在 jsdom 的 vitest 里逐条钉住;
+          React Flow 的交互只能在真实浏览器里验,而本仓库的子插件测试不跑 Playwright。
+        </li>
+        <li>
+          <strong>归属。</strong>卡框、端口、层叠、持久化本来就归本插件;React Flow 的节点状态
+          (selection / dragging / handles)还要再映射一层,省下的代码没有想象中多。
+        </li>
+      </ol>
+      <div class="callout">
+        如果将来需要<strong>分组、子流程、自动布局、协同</strong>,再按本节的对比引入
+        <code>@xyflow/react</code>:<code>layout.json</code> 是自定义 schema,不是 React Flow 的
+        <code>ReactFlowJsonObject</code>,换库不需要改存储。
+      </div>
+    </section>
+
+    <section id="model">
+      <h2>3 · 画布模型</h2>
+      <p>
+        一张画布一个目录,目录名是创建时定下的 slug,此后<strong>不变</strong>;显示名在文档里,
+        改名只改 <code>name</code>。这与图库的一图一目录同构。
+      </p>
+      <figure class="figure">
+        <svg viewBox="0 0 720 210" width="100%" role="img" aria-label="目录与文档结构">
+          <defs>
+            <marker id="m-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M0,0 L10,5 L0,10 z" fill="var(--accent)"></path>
+            </marker>
+          </defs>
+          <g font-family="ui-monospace, monospace" font-size="11.5" fill="var(--text)">
+            <text x="10" y="22" fill="var(--muted)">&lt;workspace&gt;/.dsh/invest/</text>
+            <text x="10" y="44">canvas/</text>
+            <text x="26" y="66" fill="var(--muted)">├─ my-logic/</text>
+            <text x="42" y="88" fill="var(--accent)">│   └─ layout.json</text>
+            <text x="26" y="110" fill="var(--muted)">├─ rates/</text>
+            <text x="42" y="132">│   └─ layout.json</text>
+            <text x="26" y="154" fill="var(--dim)">└─ .trash/</text>
+            <text x="42" y="176" fill="var(--dim)">    └─ old-1732…/</text>
+          </g>
+          <line x1="240" y1="76" x2="330" y2="76" stroke="var(--accent)" stroke-width="1.2" marker-end="url(#m-arrow)"></line>
+          <g font-family="ui-monospace, monospace" font-size="11" fill="var(--text)">
+            <rect x="345" y="18" width="355" height="176" rx="7" fill="var(--panel)" stroke="var(--line-2)"></rect>
+            <text x="360" y="40">layout.json</text>
+            <text x="360" y="62" fill="var(--muted)">version / name / createdAt / updatedAt</text>
+            <text x="360" y="82" fill="var(--muted)">revision · snap{enabled,size} · view{x,y,zoom}</text>
+            <text x="360" y="106" fill="var(--accent)">cards[]  坐标 / 尺寸 / 层叠 / 启用 / 订阅 / config</text>
+            <text x="360" y="130" fill="var(--accent)">edges[]  from → to · 两侧边 · 标签</text>
+            <text x="360" y="160" fill="var(--dim)">坐标是画布坐标;view 只影响看</text>
+            <text x="360" y="178" fill="var(--dim)">slug 建后不变,改名只改 name</text>
+          </g>
+        </svg>
+        <figcaption>目录与文档结构。删除把目录移进 <code>.trash/</code>,不真删。</figcaption>
+      </figure>
+
+      <pre><code>{
+  "version": 1,
+  "name": "利率观察",
+  "createdAt": 1795000000000,
+  "updatedAt": 1795003600000,
+  "revision": 7,
+  "snap": { "enabled": true, "size": 16 },
+  "view": { "x": -120, "y": 40, "zoom": 1.1 },
+  "cards": [
+    {
+      "id": "c-1",
+      "type": "quote",
+      "title": "美债 10Y",
+      "x": 80, "y": 96, "w": 300, "h": 200,
+      "z": 1,
+      "enabled": true,
+      "subscription": {
+        "id": "sina:global",
+        "scene": "market:global",
+        "params": { "limit": 5 }
+      },
+      "config": {}
+    },
+    {
+      "id": "c-2",
+      "type": "note",
+      "x": 460, "y": 120, "w": 240, "h": 160,
+      "z": 2,
+      "enabled": true,
+      "config": { "text": "实际利率见顶 → 成长股先动" }
+    }
+  ],
+  "edges": [
+    { "id": "e-1", "from": "c-1", "to": "c-2", "fromSide": "right", "toSide": "left", "label": "意味着" }
+  ]
+}</code></pre>
+
+      <table>
+        <thead><tr><th>字段</th><th>含义</th><th>约束</th></tr></thead>
+        <tbody>
+          <tr><td><code>version</code></td><td>文档版本</td><td>只认 <code>1</code>;不认就判坏文件</td></tr>
+          <tr><td><code>name</code></td><td>显示名</td><td>1–80 字;目录 slug 不随它变</td></tr>
+          <tr><td><code>revision</code></td><td>写一次 +1</td><td>CAS 的唯一依据</td></tr>
+          <tr><td><code>snap</code></td><td>吸附开关与格宽</td><td>size 4–64,默认 16</td></tr>
+          <tr><td><code>view</code></td><td>pan / zoom</td><td>zoom 0.25–2.5;只影响看</td></tr>
+          <tr><td><code>cards[].type</code></td><td>卡片类型 id</td><td>开放字符串;不校验「已注册」</td></tr>
+          <tr><td><code>cards[].subscription</code></td><td>数据订阅</td><td><code>{ id, scene?, params?, sceneParams? }</code></td></tr>
+          <tr><td><code>cards[].config</code></td><td>类型专属配置</td><td>普通 JSON 对象,单卡 ≤ 32 KiB</td></tr>
+          <tr><td><code>edges[]</code></td><td>有向因果</td><td>同一对卡同向至多一条;不能自环</td></tr>
+        </tbody>
+      </table>
+
+      <table>
+        <thead><tr><th>上限</th><th>值</th><th>为什么</th></tr></thead>
+        <tbody>
+          <tr><td>卡片 / 连线</td><td>200 / 400</td><td>超过它一定不是手画的,而是脚本失控</td></tr>
+          <tr><td>单份文档</td><td>2 MiB</td><td>超过不解析;请求体上限同量级</td></tr>
+          <tr><td>坐标</td><td>±100 000</td><td>坏文件不能把卡片放到再也找不回来的地方</td></tr>
+          <tr><td>卡片尺寸</td><td>160×120 … 1600×1200</td><td>类型可以更大(K 线最小 280×200)</td></tr>
+          <tr><td>吸附格 / 缩放</td><td>4–64 / 0.25–2.5</td><td>再小看不清,再大没有意义</td></tr>
+        </tbody>
+      </table>
+
+      <p class="muted">
+        校验语义:缺省块补默认值、越界夹到范围并记一条修补;但版本不认、卡片 id 重复、
+        连线指向不存在的卡、自环 —— 直接判坏文件,原文件一个字节都不动。静默修补会把损坏藏起来。
+      </p>
+    </section>
+
+    <section id="contract">
+      <h2>4 · 卡片契约</h2>
+      <p>
+        卡片类型是<strong>扩展点</strong>,不是枚举。内置六种也走同一条席位(priority 0),
+        下游应用类插件用更小的 priority 就能换掉其中任何一个。下游只
+        <code>import type</code> 契约,不 value-import 本包。
+      </p>
+
+      <h3>两个席位</h3>
+      <table>
+        <thead><tr><th>席位</th><th>类型</th><th>条目 id</th><th>描述符</th><th>遮蔽规则</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><code>dsh-invest-canvas.types</code></td>
+            <td>list</td>
+            <td>卡片类型 id(= <code>card.type</code>)</td>
+            <td>挂在组件上的 <code>.cardType</code></td>
+            <td>同 id 取 priority 最小;平手先注册;再按 order 升序</td>
+          </tr>
+          <tr>
+            <td><code>dsh-invest-canvas.agents</code></td>
+            <td>list</td>
+            <td>渲染器 id</td>
+            <td>挂在组件上的 <code>.agentCard</code></td>
+            <td>同上;agent 卡按 <code>config.renderer</code> 找</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="muted">
+        席位挂在 <code>shell.overlay</code> 的空条目上先声明后注册(与首页同一条做法):
+        画布页面不是宿主画的席位,但下游仍走宿主的席位系统。
+      </p>
+
+      <h3>卡片拿到的环境</h3>
+      <pre><code>interface CanvasCardProps {
+  card: CanvasCard;                 // 文档里的那一张(坐标/尺寸由外框管)
+  locale?: string;                  // 当前语言;不要读 navigator
+  active: boolean;                  // 页面可见且卡片启用
+  sessionId?: string;
+  workspace?: string;
+  resolved?: { id, params?, via: 'scene' | 'dataset' };
+  unresolved?: true;                // 声明了订阅但宿主解析不到
+  data: CanvasCardDataPort;         // subscribe / refresh / quotes
+  edit?: CanvasCardEditor;          // 只读场景整个缺席
+  t: Translate;                     // 内置卡片的字典;下游可忽略
+  openInstrument(id, template?, name?): boolean;
+  openPage(pageId: string): boolean;
+}
+
+interface CanvasCardTypeDescriptor {
+  label: LocalizedText; description?: LocalizedText;
+  order?: number; priority?: number;
+  minWidth?: number; minHeight?: number;
+  defaultWidth?: number; defaultHeight?: number;
+  create?(): { config?, subscription? };   // 新建卡片时的初始值
+}</code></pre>
+
+      <h3>下游怎么注册</h3>
+      <pre><code>import type { CanvasCardProps, CanvasCardTypeComponent } from 'dsh-invest-canvas/client/service';
+
+const MyCard: CanvasCardTypeComponent = Object.assign(function MyCard(props: CanvasCardProps) {
+  return createElement('div', null, String(props.card.config['metric'] ?? ''));
+}, {
+  cardType: {
+    label: { zh: '我的指标', en: 'My metric' },
+    description: { zh: '一个下游渲染的卡片', en: 'A downstream card' },
+    order: 100,
+    priority: -1,            // 比内置小 → 若 id 撞上就盖过内置
+    minWidth: 220,
+  },
+});
+
+// 先声明后注册:席位由本插件声明,下游只注册条目。
+ctx.slots.inject('dsh-invest-canvas.types', () => ctx.slots.register(
+  { name: 'dsh-invest-canvas.types', id: 'my-metric', order: 100, priority: -1 },
+  MyCard,
+));</code></pre>
+
+      <h3>内置六种</h3>
+      <table>
+        <thead><tr><th>id</th><th>卡片</th><th>数据从哪来</th><th>默认尺寸</th></tr></thead>
+        <tbody>
+          <tr><td><code>quote</code></td><td>行情</td><td>dataset 场景订阅(<code>subscription</code>)</td><td>300×200,最小 240×140</td></tr>
+          <tr><td><code>watchlist</code></td><td>自选列表</td><td>核心报价面 <code>ctx.invest.quotes</code>(自选是用户数据,不是 provider dataset)</td><td>300×240,最小 240×180</td></tr>
+          <tr><td><code>kline</code></td><td>K 线</td><td>报价面 + 打开现有图表 / 标的详情(那张 Vela 图)</td><td>380×260,最小 280×200</td></tr>
+          <tr><td><code>session</code></td><td>策略 / 执行会话</td><td>无:一个指向策略页的动作节点</td><td>280×180,最小 220×140</td></tr>
+          <tr><td><code>note</code></td><td>笔记</td><td>无;正文写回 <code>config.text</code></td><td>240×160,最小 160×120</td></tr>
+          <tr><td><code>agent</code></td><td>自定义卡</td><td>无;正文由 <code>agents</code> 席位里 <code>config.renderer</code> 指定的组件渲染</td><td>300×200,最小 220×140</td></tr>
+        </tbody>
+      </table>
+      <p class="muted">
+        <code>agent</code> 卡是扩展点的活体证明:类型注册表管「形状」,渲染器注册表管「这一张卡的内容」,
+        下游可以给任意 React 渲染,而画布不需要认识它。
+      </p>
+    </section>
+
+    <section id="data">
+      <h2>5 · 订阅与场景</h2>
+      <p>
+        画布不绑上下文,所以每张卡自己声明订阅。订阅形状与首页的
+        <code>HomeCardDatasetRef</code> 同构:<code>id + scene + params</code>。
+        解析在宿主完成 —— 浏览器拿不到 <code>ctx.invest.scenes()</code> —— 顺序只有一条:
+      </p>
+      <pre><code>scene 在册且 candidates.length &gt; 0  →  { id: scene.id, params: sceneParams ?? params, via: 'scene' }
+否则 id 在 datasets 里                 →  { id, params, via: 'dataset' }
+否则                                   →  undefined(卡片收到 unresolved: true)</code></pre>
+      <p>
+        页面在文档变化时对订阅去重解析(<code>POST /dsh-invest-canvas/resolve</code>),
+        之后用 <code>ctx.invest.data.subscribe(resolved.id, params)</code> 订阅。
+        卡片自己<strong>不选 provider、不写死数据源、不打 HTTP</strong>。
+      </p>
+      <div class="cols">
+        <div class="box">
+          <h4>四态</h4>
+          <p class="muted">
+            <code>loading</code> / <code>ready</code>(带 <code>asOf</code>,可带 <code>stale</code>)/
+            <code>empty</code> / <code>error</code>(带 <code>retry</code>)。
+            没有订阅的卡是 <code>idle</code>。
+          </p>
+        </div>
+        <div class="box">
+          <h4>「不可用」与「没有数据」分开</h4>
+          <p class="muted">
+            订阅解析不到 → <code>unresolved</code>(说明订阅不可用);上游返回空页 → <code>empty</code>。
+            两者混在一起会让用户去重试一件永远不会好的事。
+          </p>
+        </div>
+      </div>
+      <p class="muted">
+        为什么自选/K 线走报价面而不是 dataset:自选是<strong>用户数据</strong>(工作区文件里的 membership),
+        不是某一家 provider 的命名 JSON;核心的 <code>ctx.invest.quotes.subscribe(ids)</code>
+        本来就是为「一批标的的最新价」准备的窄门面,不写死数据源。
+      </p>
+    </section>
+
+    <section id="actions">
+      <h2>6 · 动作表</h2>
+      <p>
+        所有动作 <code>side: host</code>、<code>class: display</code>、<code>displayAt: canvas</code>,
+        注册进核心的 <code>investActions</code>,由唯一的 <code>invest_action</code> 在运行期发现 ——
+        不另加工具。每条动作只做「读文档 → 一个 <code>shared/canvas.ts</code> 的纯编辑 → CAS 保存」;
+        界面上的拖动/连线调的是<strong>同一批纯函数</strong>,所以不存在「agent 能做、界面不能」。
+      </p>
+      <table>
+        <thead><tr><th>动作</th><th>参数</th><th>返回</th><th>幂等</th></tr></thead>
+        <tbody>
+          <tr><td><code>canvas.list</code></td><td>—</td><td><code>{ workspace, canvases[] }</code></td><td>pure</td></tr>
+          <tr><td><code>canvas.get</code></td><td><code>canvas</code></td><td><code>{ slug, document }</code></td><td>pure</td></tr>
+          <tr><td><code>canvas.create</code></td><td><code>name?</code></td><td><code>{ slug, document }</code></td><td>mutable</td></tr>
+          <tr><td><code>canvas.rename</code></td><td><code>canvas, name</code></td><td><code>{ slug, document }</code></td><td>mutable</td></tr>
+          <tr><td><code>canvas.delete</code></td><td><code>canvas</code></td><td><code>{ slug, removed: true }</code></td><td>mutable</td></tr>
+          <tr><td><code>canvas.add_card</code></td><td><code>canvas, type, x?, y?, w?, h?, title?, config?, subscription?</code></td><td><code>{ slug, card, document }</code></td><td>mutable</td></tr>
+          <tr><td><code>canvas.remove_card</code></td><td><code>canvas, card</code></td><td><code>{ slug, removedEdges[], document }</code></td><td>mutable</td></tr>
+          <tr><td><code>canvas.move_card</code></td><td><code>canvas, card, x, y</code></td><td><code>{ slug, document }</code></td><td>mutable</td></tr>
+          <tr><td><code>canvas.resize_card</code></td><td><code>canvas, card, w, h</code></td><td><code>{ slug, document }</code></td><td>mutable</td></tr>
+          <tr><td><code>canvas.update_card</code></td><td><code>canvas, card, title?, enabled?, z?, config?</code></td><td><code>{ slug, document }</code></td><td>mutable</td></tr>
+          <tr><td><code>canvas.connect</code></td><td><code>canvas, from, to, fromSide?, toSide?, label?</code></td><td><code>{ slug, edgeId, document }</code></td><td>mutable</td></tr>
+          <tr><td><code>canvas.disconnect</code></td><td><code>canvas, edge</code></td><td><code>{ slug, document }</code></td><td>mutable</td></tr>
+          <tr><td><code>canvas.set_subscription</code></td><td><code>canvas, card, subscription | null</code></td><td><code>{ slug, document }</code></td><td>mutable</td></tr>
+        </tbody>
+      </table>
+      <pre><code>// 1) 加一张行情卡:场景交给宿主解析,不写 provider
+invest_action('canvas.add_card', {
+  canvas: 'rates',
+  type: 'quote',
+  x: 80, y: 96,
+  subscription: { id: 'sina:global', scene: 'market:global', params: { limit: 5 } }
+});
+
+// 2) 拉一条「意味着」的线
+invest_action('canvas.connect', {
+  canvas: 'rates', from: 'c-1', to: 'c-2', label: '意味着'
+});</code></pre>
+      <p class="muted">
+        失败码:<code>bad-args</code>(参数/形状/目标不存在)、<code>stale-revision</code>(别处刚写过,
+        带当前 revision)。存储故障折成 <code>not-implemented</code>(「这个部署此刻做不了」),不让 agent 以为是自己参数写错了。
+      </p>
+    </section>
+
+    <section id="storage">
+      <h2>7 · 存储与并发</h2>
+      <p>
+        权威是工作区文件,不是宿主 domain,也不是内存。
+        写入先落同目录临时文件再 <code>rename</code> —— 崩溃不会留下半份 JSON。
+      </p>
+      <table>
+        <thead><tr><th>场景</th><th>行为</th></tr></thead>
+        <tbody>
+          <tr><td>读不存在的画布</td><td><code>not-found</code>;读路径不 <code>mkdir</code>(不会把「没存过」读成「存过默认」)</td></tr>
+          <tr><td>JSON 坏了 / 版本不认 / 悬空连线</td><td><code>corrupt</code>;原文件一个字节不动,<code>list</code> 里标不可读并带一句原因</td></tr>
+          <tr><td>保存版本过期</td><td><code>stale-revision</code>(409),带当前 revision;不合并、不覆盖</td></tr>
+          <tr><td>删除</td><td>目录移进 <code>.trash/&lt;slug&gt;-&lt;ts&gt;/</code>,可找回</td></tr>
+          <tr><td>工作区</td><td>请求头 <code>x-dsh-invest-workspace</code>;没有就 400,<strong>绝不</strong>退到 <code>process.cwd()</code></td></tr>
+          <tr><td>访问门</td><td>只允许 loopback;读不到 <code>remoteAddress</code> 时拒绝</td></tr>
+        </tbody>
+      </table>
+      <table>
+        <thead><tr><th>码</th><th>HTTP</th><th>谁的问题</th></tr></thead>
+        <tbody>
+          <tr><td><code>bad-args</code></td><td>400</td><td>参数形状 / slug 不合法</td></tr>
+          <tr><td><code>not-found</code></td><td>404</td><td>画布不存在</td></tr>
+          <tr><td><code>stale-revision</code></td><td>409</td><td>别人刚写过;重读后重做</td></tr>
+          <tr><td><code>corrupt</code></td><td>422</td><td>文件不认;修文件或从 .trash 恢复</td></tr>
+          <tr><td><code>payload-too-large</code></td><td>413</td><td>请求体超限</td></tr>
+          <tr><td><code>storage-unavailable</code></td><td>503</td><td>磁盘 / 权限 / 锁</td></tr>
+        </tbody>
+      </table>
+      <p class="muted">
+        页面每 5s 拉一次列表(本地 HTTP);当前画布 revision 变了、且本地没有未保存改动时,
+        静默重读。没有第二条 WS:文档是用户文件,不是推送数据。
+      </p>
+    </section>
+
+    <section id="interaction">
+      <h2>8 · 交互</h2>
+      <table>
+        <thead><tr><th>操作</th><th>结果</th><th>细节</th></tr></thead>
+        <tbody>
+          <tr><td>拖卡片</td><td>移动(多选时整组移动)</td><td>小于 3px 算点击,只选中不改坐标</td></tr>
+          <tr><td>拖动时吸附</td><td>网格 + 对齐辅助线</td><td>先吸网格,辅助线优先;阈值 6 屏幕 px;开关同时控制两者</td></tr>
+          <tr><td>右下角手柄</td><td>改尺寸</td><td>不小于类型最小尺寸;吸网格后仍夹一次</td></tr>
+          <tr><td>四边端口拖出</td><td>拉线</td><td>落到另一张卡上完成;目标侧取最近边;同向重复被拒</td></tr>
+          <tr><td>点边</td><td>选中</td><td>出现断线按钮;Delete 也断</td></tr>
+          <tr><td>空白处拖动</td><td>框选</td><td>矩形与卡片相交即选中;Shift 追加</td></tr>
+          <tr><td>Shift / Cmd 点卡</td><td>多选</td><td>再点一次取消该卡</td></tr>
+          <tr><td>空格 + 拖动 / 中键</td><td>平移</td><td>背景拖动默认是框选</td></tr>
+          <tr><td>滚轮</td><td>平移</td><td>触控板两指滚动不意外缩放</td></tr>
+          <tr><td>Ctrl / Cmd + 滚轮</td><td>以指针为锚缩放</td><td>0.25–2.5;工具栏 +/−/适应画布</td></tr>
+          <tr><td>Delete / Backspace</td><td>删选中</td><td>先删边,再删卡;删卡连带删线</td></tr>
+          <tr><td>点卡 / 拖卡</td><td>置顶</td><td>层叠 z = 当前最高 + 1</td></tr>
+        </tbody>
+      </table>
+      <div class="callout">
+        两处刻意的取舍:单击卡片只选中、不改变坐标(拖动阈值 3px);同一对卡片的同向连线至多一条 ——
+        「A 导致 B」重复画两遍不会让因果更强,只会让图更难读。
+      </div>
+    </section>
+
+    <section id="responsive">
+      <h2>9 · 窄屏与响应式</h2>
+      <p>
+        画布根是 <code>container-type: inline-size</code>,断点按<strong>容器</strong>宽度(720px),
+        不按视口 —— 面板会随侧栏折叠与拖拽变宽变窄,而视口在这个过程中一动不动。
+      </p>
+      <div class="cols">
+        <div class="box">
+          <h4>窄屏(&lt; 720)</h4>
+          <ul>
+            <li>画布仍可平移(单指拖动)与缩放(双指捏合 / 工具栏)。</li>
+            <li>点卡片弹全屏只读层:类型、标题、正文、关闭;没有输入框与端口。</li>
+            <li>加卡 / 吸附 / 改名 / 删除 / 缩放手柄全部隐藏。</li>
+            <li>输入框 16px(避免 iOS 聚焦缩放);触控目标 32px。</li>
+          </ul>
+        </div>
+        <div class="box">
+          <h4>全屏层为什么 portal 到 body</h4>
+          <p class="muted">
+            画布根有 <code>container-type</code>,它会成为 <code>position: fixed</code> 后代的包含块;
+            不 portal 的全屏层会被裁在画布里。弹层与只读层都挂到 <code>document.body</code>。
+          </p>
+        </div>
+      </div>
+      <figure class="figure">
+        <svg viewBox="0 0 680 260" width="100%" role="img" aria-label="窄屏只读浏览与全屏卡">
+          <g fill="var(--panel)" stroke="var(--line-2)">
+            <rect x="8" y="10" width="196" height="240" rx="8"></rect>
+            <rect x="228" y="10" width="196" height="240" rx="8"></rect>
+            <rect x="448" y="10" width="224" height="240" rx="8"></rect>
+          </g>
+          <g font-family="ui-monospace, monospace" font-size="10" fill="var(--muted)">
+            <text x="20" y="30">画布(只读浏览)</text>
+            <text x="20" y="48">点卡片 →</text>
+            <text x="240" y="30">全屏只读卡</text>
+            <text x="460" y="30">编辑留桌面</text>
+          </g>
+          <g stroke="var(--line-2)" fill="var(--panel-2)">
+            <rect x="20" y="60" width="80" height="52" rx="5"></rect>
+            <rect x="112" y="92" width="80" height="52" rx="5"></rect>
+            <rect x="34" y="160" width="146" height="44" rx="5"></rect>
+          </g>
+          <line x1="100" y1="86" x2="112" y2="108" stroke="var(--accent)" stroke-width="1.2"></line>
+          <g stroke="var(--line-2)" fill="var(--panel-2)">
+            <rect x="240" y="52" width="172" height="176" rx="6"></rect>
+          </g>
+          <g font-family="ui-monospace, monospace" font-size="9" fill="var(--dim)">
+            <text x="250" y="70">类型 · 标题</text>
+            <text x="250" y="88" fill="var(--muted)">正文(只读)</text>
+            <text x="360" y="216">关闭</text>
+          </g>
+          <g stroke="var(--line-2)" fill="var(--panel-2)">
+            <rect x="460" y="52" width="196" height="176" rx="6"></rect>
+          </g>
+          <g font-family="ui-monospace, monospace" font-size="9" fill="var(--dim)">
+            <text x="472" y="70">桌面:拖拽 / 端口 / 手柄</text>
+            <text x="472" y="88" fill="var(--muted)">加卡 · 吸附 · 改名 · 删除</text>
+            <text x="472" y="106" fill="var(--muted)">卡片设置(标题 / 启用 / 订阅)</text>
+          </g>
+          <text x="20" y="238" font-family="ui-monospace, monospace" font-size="9" fill="var(--dim)">断点按容器宽度,不按视口</text>
+        </svg>
+        <figcaption>窄屏只读、桌面可编辑;底部导航条通过 <code>navGeometry</code> 的 inset 让位。</figcaption>
+      </figure>
+    </section>
+
+    <section id="prototype">
+      <h2>10 · 原型</h2>
+      <p class="muted">
+        下面是一块<strong>原型</strong>,不是实现:K 线卡里挂的是真实的
+        <code>VelaWorkspace</code>(离线数据,无网络),其余卡片与连线是静态 mock。
+        实现见 <code>packages/dsh-invest-canvas</code>;离线打开时 Vela 不渲染,文档其余部分仍可读。
+      </p>
+      <div class="proto">
+        <div class="proto-bar">
+          <span class="proto-tab on">利率观察</span>
+          <span class="proto-tab">我的逻辑</span>
+          <span class="spacer"></span>
+          <span>已保存</span>
+          <span>吸附</span>
+          <span>100%</span>
+        </div>
+        <div class="proto-board" id="proto-board">
+          <svg class="proto-edges" viewBox="0 0 900 440" aria-hidden="true">
+            <defs>
+              <marker id="p-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+                <path d="M0,0 L10,5 L0,10 z" fill="var(--accent)"></path>
+              </marker>
+            </defs>
+            <path d="M 330 150 C 370 150, 380 130, 420 130" fill="none" stroke="var(--accent)" stroke-width="1.4" marker-end="url(#p-arrow)"></path>
+            <path d="M 660 170 C 700 170, 700 220, 660 240" fill="none" stroke="var(--accent)" stroke-width="1.4" marker-end="url(#p-arrow)"></path>
+          </svg>
+
+          <div class="proto-card" style="left:20px;top:64px;width:300px;height:186px">
+            <header><span class="tag">QU</span>美债 10Y · 行情</header>
+            <div class="body">
+              <div class="row"><span>US10Y</span><span class="num">4.182</span><span class="num up">+0.64%</span></div>
+              <div class="row"><span>US2Y</span><span class="num">4.041</span><span class="num down">-0.12%</span></div>
+              <div class="row"><span>10Y-2Y</span><span class="num">+0.141</span><span class="num up">+2.1bp</span></div>
+              <div class="row"><span>实际利率 10Y</span><span class="num">1.92</span><span class="num down">-1.4bp</span></div>
+            </div>
+          </div>
+
+          <div class="proto-card sel" style="left:420px;top:64px;width:240px;height:116px">
+            <header><span class="tag">NO</span>判断</header>
+            <div class="body proto-note">实际利率见顶 → 成长股先动;<br>但美元没走弱之前只加半仓。</div>
+          </div>
+
+          <div class="proto-card" style="left:420px;top:232px;width:300px;height:170px">
+            <header><span class="tag">KL</span>BTC/USDT · 1D</header>
+            <div class="body" style="position:relative;padding:0">
+              <div id="vela-demo"></div>
+              <div class="vela-fallback" id="vela-fallback">离线打开时这块原型不渲染(Vela 走 CDN);文档其余部分仍可读。</div>
+            </div>
+          </div>
+
+          <div class="proto-card" style="left:680px;top:240px;width:180px;height:120px">
+            <header><span class="tag">SE</span>动作</header>
+            <div class="body">
+              <div class="row"><span class="pill">策略</span><span class="num">rates-carry</span></div>
+              <div class="proto-note" style="margin-top:6px">条件:10Y-2Y &gt; 0 且实际利率下行</div>
+            </div>
+          </div>
+
+          <div class="proto-zoom"><span>−</span><span>100%</span><span>＋</span><span>适应</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="acceptance">
+      <h2>11 · 验收</h2>
+      <h3>自动</h3>
+      <table>
+        <thead><tr><th>文件</th><th>覆盖</th></tr></thead>
+        <tbody>
+          <tr><td><code>tests/host/canvas-model.spec.ts</code></td><td>归一化、坏文档、尺寸下限、加删卡、连线、slug</td></tr>
+          <tr><td><code>tests/host/store.spec.ts</code></td><td>读不造东西、原子写、CAS、坏文件、改名、.trash</td></tr>
+          <tr><td><code>tests/host/actions.spec.ts</code></td><td>13 条动作、撤销、无工作区、自环、删卡连带删线</td></tr>
+          <tr><td><code>tests/host/routes.spec.ts</code></td><td>本机门、工作区头、create/list/get/save/rename/delete、409、resolve</td></tr>
+          <tr><td><code>tests/client/geometry.spec.ts</code></td><td>视图变换、缩放锚点、网格 + 辅助线、框选、边路径、适应画布</td></tr>
+          <tr><td><code>tests/client/slots.spec.ts</code></td><td>priority 最小者生效、order 排序、描述符、entrySeated</td></tr>
+          <tr><td><code>tests/client/cards.spec.tsx</code></td><td>行情四态、自选报价、K 线入口、笔记防抖写回、agent 任意渲染</td></tr>
+          <tr><td><code>tests/client/apply.spec.tsx</code></td><td>导航页注册、内置类型席位、二次挂载守卫、清理</td></tr>
+          <tr><td><code>tests/client/canvas-page.spec.tsx</code></td><td>无工作区、空画布、列表 → 打开 → 渲染</td></tr>
+          <tr><td><code>tests/client/i18n.spec.ts</code> / <code>styles.spec.ts</code></td><td>双语 key 与占位符奇偶、命名空间、容器查询、触控规则</td></tr>
+        </tbody>
+      </table>
+      <p class="muted">共 11 个文件、78 个用例,全部在包内运行(<code>pnpm --filter dsh-invest-canvas exec vitest run</code>)。</p>
+
+      <h3>人工</h3>
+      <ol>
+        <li>新建两张画布 → 各摆几张卡 → 重启 DSH → 两张都还在,画布名与视图位置恢复。</li>
+        <li>拖一张卡靠近另一张:出现对齐辅助线并吸住;关掉吸附后不再吸。</li>
+        <li>从端口拉一条线到另一张卡:箭头方向正确;点线出现断线按钮;删起点卡后线消失。</li>
+        <li>让 agent 用 <code>canvas.add_card</code> / <code>canvas.connect</code> 改同一张画布:页面在 5s 内或切回时重读;若正好本地未保存,保存时提示「已在别处更新」并重载。</li>
+        <li>把面板拖窄到 &lt; 720:编辑入口消失,单指平移、双指缩放可用,点卡片全屏只读。</li>
+      </ol>
+    </section>
+
+    <section id="files">
+      <h2>12 · 实现映射与风险</h2>
+      <h3>文件</h3>
+      <pre><code>packages/dsh-invest-canvas/
+├─ src/shared/canvas.ts              文档模型、校验、加删卡/连线/尺寸纯函数、slug
+├─ src/host/paths.ts                 画布目录与 .trash 位置
+├─ src/host/store.ts                 文件存储:原子写、CAS、坏文件、删除
+├─ src/host/resolve.ts               场景 → 实际 dataset
+├─ src/host/actions.ts               canvas.* 13 条
+├─ src/host/routes.ts                /dsh-invest-canvas/*
+├─ src/index.ts                      host 半入口(动态注入三件事)
+└─ src/client/
+   ├─ index.tsx                      导航页 + 席位声明 + 内置类型注册
+   ├─ service.ts                     下游的纯类型契约(零值导出)
+   ├─ card-contract.ts               卡片环境/类型/渲染器
+   ├─ api.ts                         HTTP 客户端
+   ├─ geometry.ts                    视图/吸附/辅助线/边路径(纯函数)
+   ├─ slots.ts                       类型与渲染器账本投影
+   ├─ styles.ts                      作用域化样式 + 容器查询
+   ├─ i18n*.ts                       双语字典
+   ├─ components/surface.tsx         手势与几何
+   ├─ components/canvas-page.tsx     页面状态、保存、订阅解析
+   ├─ components/dialogs.tsx         加卡 / 设置 / 改名 / 删除
+   ├─ components/readonly-card.tsx   窄屏全屏只读
+   └─ cards/{builtin,hooks,format}   内置六种卡片
+</code></pre>
+
+      <h3>已知取舍</h3>
+      <ul>
+        <li>页面每 5s 轮询列表,不是 WS 推送;agent 改完到页面看见最多差 5s。</li>
+        <li>pan/zoom 也进文档,所以每次平移/缩放都会写一次(防抖 600ms);这是「换机器打开视图一致」的代价。</li>
+        <li>不做撤销/重做:目前没有历史栈;误删的画布在 <code>.trash</code> 里,误删的卡片没有。</li>
+        <li>不做分组、子流程、自动布局、协作。</li>
+        <li>卡片类型的最小/默认尺寸在共享表与客户端描述符各有一份:前者给 agent 加卡兜底,后者表达渲染需要。</li>
+        <li>保存冲突时服务端赢并重载;本地未保存的改动会丢,但界面明确说明。</li>
+      </ul>
+      <p class="muted">
+        设计稿版本:v1(2026-11-28)。改动 <code>layout.json</code> 形状时先改版本号,再改
+        <code>normalizeDocument</code>,然后回来更新本文与测试。
+      </p>
+    </section>
+  </main>
+</div>
+
+<script>
+  (function () {
+    var root = document.documentElement;
+    var button = document.getElementById('theme-toggle');
+    var stored = null;
+    try { stored = localStorage.getItem('dsh-canvas-doc-theme'); } catch (error) { stored = null; }
+    if (stored === 'light' || stored === 'dark') root.setAttribute('data-theme', stored);
+    if (button) {
+      button.textContent = root.getAttribute('data-theme') === 'light' ? '切换深色' : '切换浅色';
+      button.addEventListener('click', function () {
+        var next = root.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+        root.setAttribute('data-theme', next);
+        button.textContent = next === 'light' ? '切换深色' : '切换浅色';
+        try { localStorage.setItem('dsh-canvas-doc-theme', next); } catch (error) { /* 隐私模式不记忆 */ }
+        mountVela();
+      });
+    }
+  })();
+
+  var demo = null;
+  function makeBars(count) {
+    var bars = [];
+    var price = 61000;
+    var now = Math.floor(Date.now() / 1000);
+    for (var i = count; i >= 0; i -= 1) {
+      var change = Math.sin(i / 7) * 320 + Math.cos(i / 3) * 140;
+      var open = price;
+      var close = Math.max(48000, price + change);
+      bars.push({
+        time: now - i * 86400,
+        open: open,
+        high: Math.max(open, close) + 120,
+        low: Math.min(open, close) - 120,
+        close: close,
+        volume: 120 + (i % 9) * 11,
+      });
+      price = close;
+    }
+    return bars;
+  }
+
+  async function mountVela() {
+    var host = document.getElementById('vela-demo');
+    var fallback = document.getElementById('vela-fallback');
+    if (!host || !fallback) return;
+    if (demo) {
+      try { demo.destroy(); } catch (error) { /* 已销毁 */ }
+      demo = null;
+    }
+    host.replaceChildren();
+    fallback.style.display = 'none';
+    host.style.display = 'block';
+    try {
+      var module = await import('https://cdn.jsdelivr.net/npm/@luxalgo/vela@0.10.19/dist/workspace.js');
+      var VelaWorkspace = module.VelaWorkspace;
+      if (typeof VelaWorkspace !== 'function') throw new Error('VelaWorkspace missing');
+      demo = new VelaWorkspace(host, {
+        layout: false,
+        symbol: 'DEMO:BTCUSDT',
+        data: makeBars(90),
+        timeframe: '1D',
+        theme: document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark',
+        priceStyle: 'candle',
+        volume: false,
+        drawings: false,
+        live: false,
+        statusline: false,
+        watermark: false,
+        layoutMode: 'auto',
+        topbar: { left: ['symbol'], right: [] },
+      });
+    } catch (error) {
+      host.style.display = 'none';
+      fallback.style.display = 'block';
+    }
+  }
+
+  mountVela();
+</script>
+</body>
+</html>
