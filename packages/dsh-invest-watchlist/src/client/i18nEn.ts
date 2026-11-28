@@ -24,7 +24,6 @@ export const DICT_EN = {
   'surface.lastUpdated': 'Updated {time}',
   'surface.neverUpdated': 'Not updated yet',
   'surface.sourceBackup': 'The main file is damaged; showing .bak. Fix or delete it, then retry.',
-  'surface.sourceDefault': 'No watchlist.json in this workspace yet; an empty one was created.',
   'surface.count': '{n} rows',
   'surface.unique': '{n} instruments',
   // 汇总行数的是**网格里的数据行**(聚合后一行可能代表多个场所),与状态行的

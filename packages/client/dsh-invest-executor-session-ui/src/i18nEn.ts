@@ -66,7 +66,7 @@ export const DICT_EN = {
   'executor.header.status.linkBroken': 'Agent session is gone',
   'executor.header.link.linked': 'Linked',
   'executor.header.link.broken': 'Disconnected',
-  'executor.header.link.none': 'Not connected',
+  'executor.header.link.none': 'No agent',
   'executor.header.link.count': 'Linked · {count}',
   'executor.header.link.menu': 'Linked agent sessions ({count})',
   'executor.header.link.choose': 'Switch agent session',

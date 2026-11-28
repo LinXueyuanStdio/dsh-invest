@@ -415,3 +415,17 @@ it('例行对账开始画成「对账进行中」，只有 drift 才是「发现
   ]);
   expect(finished[0]).toMatchObject({ kind: 'reconcile', title: '对账完成', tone: 'ok' });
 });
+
+it('还没有第一次 tick 时,状态行不画 1970 的时间', () => {
+  const base = sessionView();
+  const rows = buildChatRows({
+    ...base,
+    activity: [],
+    clock: { ...base.clock, lastTickAt: null },
+  });
+  const status = rows.find((row) => row.id === 'session-status');
+  expect(status).toBeDefined();
+  // 1970/1/1 的毫秒数远小于任何真实会话时间。
+  expect(status!.time).toBeGreaterThan(1_000_000_000_000);
+  expect(status!.body).not.toContain('1970');
+});

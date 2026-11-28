@@ -25,7 +25,6 @@ export const DICT_ZH = {
   'surface.lastUpdated': '刷新于 {time}',
   'surface.neverUpdated': '还没刷新',
   'surface.sourceBackup': '主文件损坏,当前内容来自 .bak;修好或删除主文件后重试。',
-  'surface.sourceDefault': '工作区里还没有 watchlist.json,已创建空自选。',
   'surface.count': '{n} 条',
   'surface.unique': '{n} 只',
   /* 汇总行数的是网格里的数据行(英文按单复数分两条,中文同形)。 */
