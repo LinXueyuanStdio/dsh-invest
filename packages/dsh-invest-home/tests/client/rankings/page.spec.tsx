@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement, type ReactElement } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import { RankingPage } from '../../../src/client/rankings/page.tsx';
@@ -8,6 +8,10 @@ import { DICT_ZH } from '../../../src/client/i18nZh.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
 
 let mounted: Mounted | undefined;
+
+beforeEach(() => {
+  window.localStorage.removeItem('dsh-invest-home:rankings:display:v1');
+});
 
 afterEach(() => {
   mounted?.unmount();
@@ -97,13 +101,14 @@ describe('榜单页', () => {
     expect(next[1]?.hasAttribute('hidden')).toBe(false);
   });
 
-  it('一个类目有多条榜时出 chips，并默认第一条', () => {
+  it('一个类目有多条榜时出 chips，并默认第一条', async () => {
     const host = makeSlots([
       contribution(entry('a', 'a-share', 10)),
       contribution(entry('e1', 'etf', 10)),
       contribution(entry('e2', 'etf', 20)),
     ]);
     mounted = render(host.slots);
+    await flush(() => { (mounted!.queryAll('[role="tab"]')[1] as HTMLElement).click(); });
     const chips = mounted.queryAll('.dsh-invest-home-ranking-chip');
     expect(chips.map((node) => node.textContent)).toEqual(['e1', 'e2']);
     expect(chips[0]?.getAttribute('aria-pressed')).toBe('true');
@@ -143,5 +148,48 @@ describe('榜单页', () => {
     expect(subscribed.filter((id) => id !== 'dsh-invest-home:rankings')).toEqual(['demo:a']);
     await flush(() => { (mounted!.queryAll('[role="tab"]')[1] as HTMLElement).click(); });
     expect(subscribed.filter((id) => id !== 'dsh-invest-home:rankings')).toEqual(['demo:a', 'demo:e']);
+  });
+
+  it('类目懒挂载：初始只挂当前类目，点开另一个才挂', async () => {
+    const host = makeSlots([
+      contribution(entry('a', 'a-share', 10)),
+      contribution(entry('e', 'etf', 10)),
+    ]);
+    mounted = render(host.slots);
+    expect(mounted.queryAll('.dsh-invest-home-ranking-category')).toHaveLength(1);
+    await flush(() => { (mounted!.queryAll('[role="tab"]')[1] as HTMLElement).click(); });
+    expect(mounted.queryAll('.dsh-invest-home-ranking-category')).toHaveLength(2);
+  });
+
+  it('设置按钮可隐藏类目并写本地偏好，全部隐藏时仍能打开设置', async () => {
+    const host = makeSlots([
+      contribution(entry('a', 'a-share', 10)),
+      contribution(entry('e', 'etf', 10)),
+    ]);
+    mounted = render(host.slots);
+    const gear = mounted.query('.dsh-invest-home-ranking-settings-button') as HTMLElement;
+    expect(gear).not.toBeNull();
+    await flush(() => { gear.click(); });
+    const switches = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('[role="switch"]')];
+    expect(switches().map((one) => one.textContent)).toEqual(['A股', 'a', 'ETF', 'e']);
+    await flush(() => { switches()[0]!.click(); });
+    await flush(() => {
+      (document.querySelector('.dsh-invest-home-ranking-settings-done') as HTMLElement).click();
+    });
+    expect(JSON.parse(window.localStorage.getItem('dsh-invest-home:rankings:display:v1') ?? '{}'))
+      .toMatchObject({ hiddenCategories: ['a-share'], hiddenRankings: [] });
+    // 只剩一个类目时不出二级 tablist，但 ETF 的内容还在。
+    expect(mounted.text()).toContain('demo:e');
+    expect(mounted.queryAll('[role="tab"]')).toHaveLength(0);
+
+    // 把剩下的类目也隐藏：页脚仍留齿轮/空态，能再打开设置恢复。
+    await flush(() => { (mounted!.query('.dsh-invest-home-ranking-settings-button') as HTMLElement).click(); });
+    const all = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('[role="switch"]')];
+    await flush(() => { all().find((one) => one.textContent === 'ETF')!.click(); });
+    await flush(() => {
+      (document.querySelector('.dsh-invest-home-ranking-settings-done') as HTMLElement).click();
+    });
+    expect(mounted.text()).toContain(DICT_ZH['ranking.allHidden']);
+    expect(mounted.query('.dsh-invest-home-ranking-settings-button')).not.toBeNull();
   });
 });

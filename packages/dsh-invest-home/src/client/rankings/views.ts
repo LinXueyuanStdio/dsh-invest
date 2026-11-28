@@ -18,10 +18,11 @@ import { parseRankingViews } from './read.ts';
  */
 export function useRankingViews(
   data: InvestDataApi | undefined,
+  active: boolean,
 ): ReadonlyMap<string, HomeRankingView> {
   const [views, setViews] = useState<ReadonlyMap<string, HomeRankingView>>(() => new Map());
   useEffect(() => {
-    if (data === undefined) return undefined;
+    if (data === undefined || !active) return undefined;
     let stopped = false;
     let off: (() => void) | undefined;
     try {
@@ -41,6 +42,6 @@ export function useRankingViews(
       stopped = true;
       off?.();
     };
-  }, [data]);
+  }, [data, active]);
   return views;
 }
