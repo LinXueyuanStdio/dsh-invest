@@ -98,7 +98,7 @@ export interface CategoryMeta {
   readonly titleKey: DictKey;
   readonly summaryKey: DictKey;
   readonly coverage: CategoryCoverage;
-  /** 这一页实际订阅的 dataset id；空 = 不订阅任何数据。 */
+  /** 这一页实际订阅的 id（dataset 或场景）；空 = 不订阅任何数据。 */
   readonly datasets: readonly string[];
 }
 

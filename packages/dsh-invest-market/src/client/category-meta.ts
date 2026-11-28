@@ -52,9 +52,9 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     summaryKey: 'category.a-share.summary',
     coverage: 'full',
     datasets: [
-      'tencent:index-quotes',
+      'market:a-share-indices',
       'eastmoney:trends',
-      'eastmoney:breadth',
+      'market:breadth',
       'tencent:turnover',
       'eastmoney:capital-flow',
       'eastmoney:limit-up',
@@ -82,7 +82,7 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     titleKey: 'category.crypto',
     summaryKey: 'category.crypto.summary',
     coverage: 'full',
-    datasets: ['coingecko:top-coins'],
+    datasets: ['market:crypto-top'],
   },
   {
     id: 'etf',
