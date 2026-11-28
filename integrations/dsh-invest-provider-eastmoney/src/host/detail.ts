@@ -680,8 +680,31 @@ function researchSections(input: {
   readonly buyback: readonly Record<string, unknown>[] | undefined;
   readonly concepts: readonly Record<string, unknown>[] | undefined;
   readonly seats: { readonly buys: readonly Record<string, unknown>[]; readonly sells: readonly Record<string, unknown>[] } | undefined;
+  readonly pledge: readonly Record<string, unknown>[] | undefined;
 }): ProfileSection[] {
   const sections: ProfileSection[] = [];
+
+  const pledge = (input.pledge ?? []).slice(0, 6);
+  if (pledge.length > 0) {
+    sections.push({
+      id: 'pledge',
+      title: '股权质押',
+      kind: 'table',
+      columns: ['统计日', '质押比例', '质押股数', '质押市值', '笔数'],
+      rows: pledge.map((row) => {
+        const ratio = num(row['PLEDGE_RATIO']);
+        const shares = num(row['REPURCHASE_BALANCE']);
+        const cap = num(row['PLEDGE_MARKET_CAP']);
+        return [
+          day(row['TRADE_DATE']),
+          ratio === undefined ? '—' : `${ratio.toFixed(2)}%`,
+          shares === undefined ? '—' : money(shares * 1e4),
+          cap === undefined ? '—' : money(cap * 1e4),
+          cell(row['PLEDGE_DEAL_NUM']),
+        ];
+      }),
+    });
+  }
 
   const buys = (input.seats?.buys ?? []).slice(0, 5);
   const sells = (input.seats?.sells ?? []).slice(0, 5);
@@ -1041,7 +1064,7 @@ async function stockProfile(code: string, query: DetailQuery, ports: DetailPorts
   const business = await readF10(`BusinessAnalysis/PageAjax?code=${marketCode}`, ports, query.locale, warnings, '主营');
   const bonus = await readF10(`BonusFinancing/PageAjax?code=${marketCode}`, ports, query.locale, warnings, '分红');
   // 四段事件型数据与 F10 并行取：任一段缺席只少一段（记 warnings）。
-  const [surveyRows, insiderRows, buybackRows, conceptRows, seatRows] = await Promise.all([
+  const [surveyRows, insiderRows, buybackRows, conceptRows, seatRows, pledgeRows] = await Promise.all([
     readDatacenterRows(ports, 'RPT_ORG_SURVEYNEW', `(SECURITY_CODE="${code}")`, 6,
       'NOTICE_DATE', '-1', warnings, '机构调研'),
     readDatacenterRows(ports, 'RPT_SHARE_HOLDER_INCREASE', `(SECURITY_CODE="${code}")`, 6,
@@ -1050,6 +1073,8 @@ async function stockProfile(code: string, query: DetailQuery, ports: DetailPorts
       'UPD', '-1', warnings, '股份回购'),
     readHotConcepts(ports, code, warnings),
     readLhbSeats(ports, code, warnings),
+    readDatacenterRows(ports, 'RPT_CSDC_LIST', `(SECURITY_CODE="${code}")`, 6,
+      'TRADE_DATE', '-1', warnings, '股权质押'),
   ]);
   const jbzl = rowsOf(survey['jbzl'])[0] ?? {};
   const title = text(jbzl['SECURITY_NAME_ABBR']) ?? code;
@@ -1068,6 +1093,7 @@ async function stockProfile(code: string, query: DetailQuery, ports: DetailPorts
           buyback: buybackRows,
           concepts: conceptRows,
           seats: seatRows,
+          pledge: pledgeRows,
         }),
       ],
       ...(warnings.length === 0 ? {} : { warnings }),
