@@ -1,19 +1,21 @@
 # 24 — 宿主页面栈（Page Stack）
 
-> 状态：**已落地（2026-11-27 核对）**。D-18 的栈、整页层、Motion 转场、home 卡详情迁移、
-> core 的 `instrument` 页都已实现；**仍属计划**的条目在正文里逐条标了「未实现」。
+> 状态：**已落地（2026-11-27 核对；2026-11-28 补窄屏返回手势与浏览器返回）**。D-18 的
+> 栈、整页层、Motion 转场、home 卡详情迁移、core 的 `instrument` 页都已实现；**仍属计划**
+> 的条目在正文里逐条标了「未实现」。
 >
 > 实现文件（相对 `packages/dsh-invest/`）：
 > `src/client/invest/pages.ts`（注册表 + 栈 + seat）、`src/client/pages/page-stack-view.tsx`
 > （整页层 + Esc/焦点 + AnimatePresence）、`src/client/pages/page-header.tsx`（可选 header）、
-> `src/client/pages/motion.ts`（Motion 唯一入口）、`src/client/pages/instrument-page.tsx`、
+> `src/client/pages/motion.ts`（Motion 唯一入口）、`src/client/pages/back-swipe.ts`（返回手势）、
+> `src/client/pages/back-history.ts`（浏览器返回）、`src/client/pages/instrument-page.tsx`、
 > `src/client/pages/executor-session-page.tsx`、`src/client/pages/onboarding-page.tsx`、
 > `src/shared/pages.ts`（`PageEntry` / `PageSeat` / kind 常量）；
 > home：`packages/dsh-invest-home/src/client/pages/card-page.tsx`；
 > market：`packages/dsh-invest-market/src/client/pages/market-instrument-page.tsx`；
-> 装配：`src/client/index.ts` 的 `createPages` 与三处 `pages.register`，
+> 装配：`src/client/index.ts` 的 `createPages`、`attachPageHistory` 与三处 `pages.register`，
 > `src/client/components/invest-tab.tsx` 的 `ShellBody` 挂 `PageStackView`。
-> e2e：`e2e/home/03-page-stack.spec.ts`。
+> e2e：`e2e/home/03-page-stack.spec.ts`、`e2e/home/06-page-stack-gesture.spec.ts`。
 >
 > 历史计划：`docs/superpowers/plans/2026-11-19-page-stack.md`（实施记录，不是现状）。
 > 触发：卡片详情与标的详情都塞在 tab 的小块里；用户要求详情作为整页，窄屏的标的详情走页面管理。
@@ -232,6 +234,105 @@ interface InvestPagesApi {
 - **DSH 的 `main`/`sidebar.panellist`**：仍是左栏全局面板的落点，不改宿主契约。
   已实现，但**页面栈只在 tab 席位**（§2.2）。
 
+### 2.7 窄屏返回手势与浏览器返回（2026-11-28）
+
+**谁在动**：`src/client/pages/back-swipe.ts`（手势）、`src/client/pages/back-history.ts`
+（浏览器历史）、`page-stack-view.tsx`（sheet 层与 `data-dragging`）、`styles.ts`
+（`.dsh-invest-page-stack-sheet`）。history 桥在 `apply` 里用 `ctx.effect` 挂一次
+（`src/client/index.ts`）。
+
+**手势**
+
+- 只认触摸、只从左缘 28px 内起手；轴锁 10px 吞掉起手位移后再 1:1 跟手。位移写在
+  `.dsh-invest-page-stack-sheet` 的 inline `transform` 上，不经过 React state；
+  section 的 transform 仍归 Motion 的 enter/exit。两层叠加后，退场时页面带着手势
+  位移继续滑出去。
+- 松手判据：位移 ≥ max(64px, 页宽 30%) **或** 速度 ≥ 0.5px/ms → 退栈；否则 200ms
+  弹回。`useReducedMotion` 为真时落位 0ms。速度采样间隔 < 8ms 不更新（同一帧的
+  事件时间差可能是 0）。
+- 跟手期间 section 带 `data-dragging="true"`：sheet 左缘投影、`user-select:none`、
+  `will-change:transform`；`.dsh-invest-page-stack` 用 `overflow: clip` +
+  `overscroll-behavior-x: none`，不把横滑串给浏览器历史或底页。
+
+**「UI 已经处理右滑」的判据**（任一成立就让位）：
+
+1. 目标或祖先带 `data-dsh-invest-back-swipe="off"`；
+2. 目标或祖先的 `touch-action` 含 `pan-x` / `pan-y` / `none`（`pan-x pan-y` 与
+   `manipulation` 除外，那是浏览器全接管）；
+3. 目标到页面根之间有能继续向左滚的横向滚动容器（`scrollLeft > 0`）——滚到头了
+   才轮到返回；
+4. 目标在 `input` / `textarea` / `select` / `[contenteditable]` 里。
+
+现有界面已经按这条契约声明：Vela 挂载时给画布写 `touch-action: none`
+（`references/Vela` 0.10.8，`src/renderers/native/core/InputController.ts:277`）；
+标的详情的 `.dsh-invest-instrument-body` / switcher 与首页、行情的翻页器写
+`touch-action: pan-y`（`packages/dsh-invest/src/client/styles.ts`、
+`packages/dsh-invest-home/src/client/styles.ts:391`、
+`packages/dsh-invest-market/src/client/styles.ts:219`）。图表、横向列表、翻页器因此
+不会在横滑时把整页退掉。
+
+**浏览器返回**
+
+- 每打开一页压一条 `history` 条目，state 带 `{ dshInvestPageDepth: n }`；UI 自己退栈
+  （header / Esc / 手势 / `closeAll`）时用 `history.go(-n)` 把游标带回，`selfGo`
+  吞掉这次 popstate；真正来自浏览器的 popstate 按目标深度退栈。**不在 popstate 里
+  pushState**。
+- `pushState` 被拒时记一条 warn 并停用历史桥，页面栈本身照常工作。
+- 只做「返回」，不做 URL 路由：条目 URL 与底页相同，刷新/深链仍不恢复页面栈
+  （§3.2 的 URL 薄层仍未做）。前进（forward）不重建页面，只把游标深度认下来。
+- 手机系统返回（Android 手势/实体键、桌面后退、iOS 边缘返回）都走到这条 popstate；
+  页面内的 JS 手势覆盖 WebView、触屏桌面与三键导航这些系统不抢触摸的场合。
+  iOS Safari 的左缘右滑是浏览器级手势，网页拦不住（`swipe-pager.tsx` 文件头已有
+  同名结论），由原生历史后退兜底。
+
+**为什么不用 Chrome 指南的横向 scroll-snap 栈**
+
+[Modern Web Guidance: Stack Drill Down](https://developer.chrome.com/docs/modern-web-guidance/guides/ui-components/stack-drill-down)
+把「原生 scroll-snap + pushState/popstate + scrollsnapchange」列为首选：手指直接
+驱动，有原生惯性与中断。我们没有采用，因为页面栈只挂**当前页**（标的详情/执行会话
+各自持有数据与订阅，见 §2.4），DOM 里没有「上一页」可以露出来；把整条栈都挂上会
+重复取数、重复轮询并改变现有页面生命周期。JS transform 复刻的是同一套交互判据
+（跟手、轴锁、阈值/速度、history 同步），代价是没有原生惯性。
+
+**调研依据（2026-11-28）**
+
+网页：
+
+- [Stack Drill Down](https://developer.chrome.com/docs/modern-web-guidance/guides/ui-components/stack-drill-down)：
+  每次下钻 pushState、popstate 驱动、`inert`、焦点回收、`overscroll-behavior-x:none`、
+  显式返回键、`prefers-reduced-motion`；并明确「不要在 popstate 里 pushState」。
+- [MDN touch-action](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/touch-action)：
+  用 Pointer/Touch 事件接管手势时，除了 `preventDefault()` 还应声明 `touch-action`，
+  让浏览器在事件监听器之前知道应用意图。
+
+`references/deepseek-harness`（0.2.3-alpha.2）：
+
+- **没有浏览器返回处理**：`popstate` / `pushState` 只在登录页清理 token 与 inspector
+  里出现；`packages/client/remote-connection/src/login-page.ts:75` 是
+  `history.replaceState(null, '', clean)`。页面级导航是内存路由，没有「返回键退栈」
+  的先例可抄。
+- **移动端判据是 UA**：`packages/client/ui-primitives/src/focus.ts:12-18`
+  `const { userAgent, platform, maxTouchPoints } = navigator` +
+  `/Android|iPhone|iPad|iPod/i`；布局断点是视口宽度
+  （`packages/client/ui-layout/src/client/columns.ts:21-25`：768 抽屉 / 1024 自动折叠）。
+- **触摸只用于「有人开始读了」/终端输入**：
+  `packages/client/ui-chat/src/client/chat/use-chat-viewport.ts:73`
+  `const READING_INTENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown', 'beforematch'] as const`；
+  `packages/client/ui-sidebar-terminal/src/client/terminal.tsx:78` 把 `touchstart`
+  当作「刚有输入」。没有滑动手势。
+- **拖动统一用 Pointer Events + `setPointerCapture`**：
+  `packages/client/ui-layout/src/client/AppFrame.tsx:86-104`（栏杆拖拽，
+  `onPointerDown` 里 `e.currentTarget.setPointerCapture(e.pointerId)`）。页面手势
+  没有沿用：它要在手势中途 `preventDefault()` 才能从浏览器手里接管滚动，而
+  Pointer Events 的 `pointermove` 取消不了滚动；所以用非 passive 的触摸监听，
+  只在候选手势期间挂，结束后立即摘掉。
+- **能力查询只有一处**：
+  `packages/client/ui-sidebar-right/src/client/shell/SidebarRight.module.css:191`
+  `@media (pointer: coarse)`。没有横向手势，也没有 back 事件桥。
+
+结论：DSH 本身没有可复用的页面返回实现；页面栈归 dsh-invest 核心（D-18），手势与
+历史桥也落在核心里。
+
 ## 3. 备选与取舍
 
 ### 3.1 为什么不是 B/C、A1、2、3
@@ -245,7 +346,11 @@ interface InvestPagesApi {
 
 ### 3.2 未来的 URL 薄层（不在本次范围，仍未做）
 
-需要深链/刷新恢复时，在 core 的栈之上加 `location.hash`/Navigation API 同步：页面 path/params、浏览器 back、刷新引导。原语用原生 `History`/`Navigation API`（2026 起新浏览器 baseline），或参考 Obsidian `WorkspaceLeafHistory` 的 per-leaf back/forward 模型。**本次不实现**，但栈的 entry 保留可序列化的 `kind`/`params`（已兑现：`shared/pages.ts` 的 `PageEntry`）。
+需要深链/刷新恢复时，在 core 的栈之上加 `location.hash`/Navigation API 同步：页面 path/params、刷新引导。原语用原生 `History`/`Navigation API`（2026 起新浏览器 baseline），或参考 Obsidian `WorkspaceLeafHistory` 的 per-leaf back/forward 模型。
+
+**浏览器返回已实现（§2.7）**：每页一条 history 条目，popstate 退栈；但条目不带页面
+`kind`/`params`，URL 与底页相同，刷新/深链仍不恢复页面栈。真正的 URL 薄层仍未做，
+栈的 entry 仍保留可序列化的 `kind`/`params`（`shared/pages.ts` 的 `PageEntry`）。
 
 ### 3.3 第三方调研
 
@@ -291,7 +396,7 @@ interface InvestPagesApi {
   的 enter/exit 已接；rapid open/back 不残留（exit 层由 AnimatePresence 管）；
   `useReducedMotion` 时不跑动画（已接）；home 的 bundle 不重复打包 Motion（build 断言 external）。
 
-## 5. 验收（落地情况，2026-11-27）
+## 5. 验收（落地情况，2026-11-27；手势/返回 2026-11-28）
 
 - **单测（已存在）**：
   - `packages/dsh-invest/tests/client/invest-pages.spec.ts` —— 注册表/栈
@@ -300,6 +405,11 @@ interface InvestPagesApi {
   - `page-stack-view.spec.tsx` / `page-stack-base.spec.tsx` / `page-stack-exit.spec.tsx` /
     `page-stack-motion.spec.tsx` —— 整页覆盖、底页 `inert`、Esc、焦点归还、
     seat 判定、AnimatePresence 进出场、`useReducedMotion`；
+  - `page-stack-gesture.spec.tsx` —— 左缘跟手、阈值/速度退栈、弹回、非左缘/左滑
+    不抢、`touch-action: pan-y` 让位、`data-dsh-invest-back-swipe="off"` 与横向
+    滚动容器让位；
+  - `page-back-history.spec.ts` —— 每页一条历史、UI 退栈 `go(-n)`、popstate 按深度
+    退栈、一次退多级、`closeAll`、`pushState` 失败降级、卸载清理；
   - `view-request.spec.ts` —— 宿主请页面自动展示执行会话时的压栈与去重；
   - `executor-session-page.spec.tsx` / `executor-session-page-view.spec.tsx`、
     `onboarding-page.spec.tsx` —— 两个额外整页；
@@ -309,7 +419,9 @@ interface InvestPagesApi {
 - **未覆盖（仍是计划）**：core 的 `instrument` 页**没有**窄/宽分支用例（因为没有分支）；
   `actions` 的渲染用例不存在（功能未实现）；两席位共享栈的用例不存在。
 - **e2e（已存在）**：`e2e/home/03-page-stack.spec.ts` —— 卡详情整页、`inert`、back、
-  退场层消失；`e2e/home/02-discover.spec.ts` 用页面类名断言卡详情内容。
+  退场层消失；`e2e/home/02-discover.spec.ts` 用页面类名断言卡详情内容；
+  `e2e/home/06-page-stack-gesture.spec.ts`（390×844 + `hasTouch`，CDP 真触摸）——
+  左缘跟手/松手退栈、非左缘不误触、浏览器后退退栈。
   **未覆盖**：标的详情窄/宽分流（功能未实现）、back 后滚动位置断言、左栏席位。
 - **文档**：本设计已按代码更新；⚠️ `docs/home/arch.html` §10.1/§14 的 D9 → D-18 **仍未改**
   （`grep D9` 仍命中 2 处）；AGENTS 的布局段落**没有** `src/client/pages/` 这一行。

@@ -56,6 +56,7 @@ import type { FrameScheduler } from './frame-batch.ts';
 import { ALL_DICT_EN, ALL_DICT_ZH, DICT_EN, DICT_ZH, type Translate } from './i18n.ts';
 import { INVEST_FEATURES, createInvestWorkbenchService } from './invest/service.ts';
 import { createPages, type InvestPagesApi } from './invest/pages.ts';
+import { attachPageHistory } from './pages/back-history.ts';
 import { useDataJournal, useDataNeed, usePrice, useQuoteBatch } from './use-data-need.ts';
 import { createInstrumentPage } from './pages/instrument-page.tsx';
 import { EXECUTOR_SESSION_PAGE, ExecutorSessionPageView, executorSessionPageTitle } from './pages/executor-session-page.tsx';
@@ -359,6 +360,15 @@ export function apply(ctx: ClientCtx): void {
       t: (key, params) => translateWith(localeSource, NAMESPACE, key, params),
     }),
   });
+  /*
+   * 页面栈接浏览器历史：手机的系统返回（Android 返回手势/实体键、iOS 边缘）
+   * 走的是历史后退，不接这条桥就只能退出页面。没有 window 的环境（verify）里
+   * 它是 no-op。
+   */
+  ctx.effect(() => attachPageHistory({
+    pages,
+    warn: (message) => { log.warn(message); },
+  }), 'dsh-invest: page history');
   /*
    * 插件更新面。检查走 host 的 24h 缓存(懒启动:有人订阅才问),安装走 DSH
    * 插件管理器的远端面;两者都只在这一处装配,首页按钮与设置页共用同一份状态。
