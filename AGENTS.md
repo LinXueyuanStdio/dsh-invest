@@ -149,6 +149,8 @@ detail / execution 都是同一份 manifest 的切面;图表侧另走 `ctx.inves
 
 ```
 src/index.ts              host 半入口:只读路由 + apply
+src/generated/http-route-index.ts  构建期生成的路由清单(404 与 ROUTE_INDEX；
+                          真源是 scripts/http-routes.mjs，漏项构建失败)
 src/config.ts             host 半的入口配置 schema(volatile 偏好 + 非 volatile 观测开关)
 src/shared/prefs.ts       偏好的运行时单一真源(字段名/取值集合/默认值)
 src/shared/settings.ts    数据源/代理设置的纯模型(normalizeSettings,永不抛错)

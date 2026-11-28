@@ -18,6 +18,7 @@
 import { context } from 'esbuild';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { CLIENT_BUILD, HOST_BUILD } from './esbuild-config.mjs';
+import { generateRouteIndex } from './generate-route-index.mjs';
 
 const PID_FILE = '.tmp/watch.pid';
 
@@ -73,6 +74,7 @@ async function killPrevious() {
   return previous;
 }
 
+await generateRouteIndex();
 await mkdir('.tmp', { recursive: true });
 await killPrevious();
 await writeFile(PID_FILE, `${process.pid}\n`);
