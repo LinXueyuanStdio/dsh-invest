@@ -77,19 +77,39 @@ function finiteOf(value: unknown): number | undefined {
  */
 /** 与 adapter 共用的 book 归一；reconcile 也用它，避免两个位置各写一套形状。 */
 export function bookSnapshotOf(
-  snapshot: { readonly cash: number; readonly positions: readonly { readonly instrumentId?: unknown; readonly qty?: unknown; readonly avgPrice?: unknown }[]; readonly equity?: number },
+  snapshot: {
+    readonly cash: number;
+    readonly positions: readonly {
+      readonly instrumentId?: unknown;
+      readonly qty?: unknown;
+      readonly avgPrice?: unknown;
+      readonly markPrice?: unknown;
+      readonly notional?: unknown;
+    }[];
+    readonly equity?: number;
+  },
   settleCurrency?: string,
 ): {
-  readonly positions: ReadonlyArray<{ instrument: string; qty: number; avg: number }>;
+  readonly positions: ReadonlyArray<{ instrument: string; qty: number; avg: number; mark?: number; notional?: number }>;
   readonly balances: { currency?: string; cash?: number; equity?: number };
 } {
-  const positions: Array<{ instrument: string; qty: number; avg: number }> = [];
+  const positions: Array<{ instrument: string; qty: number; avg: number; mark?: number; notional?: number }> = [];
   for (const position of Array.isArray(snapshot.positions) ? snapshot.positions : []) {
     const instrument = payloadText(position.instrumentId);
     const qty = finiteOf(position.qty);
     const avg = finiteOf(position.avgPrice);
     if (instrument === undefined || qty === undefined || avg === undefined) continue;
-    positions.push({ instrument, qty, avg });
+    /*
+     * 平仓前的「敞口/浮盈」只能从这一帧算。丢掉 mark 就等于把账户行的
+     * Exposure/Unrealized PnL 永久留成空字符串。
+     */
+    const mark = finiteOf(position.markPrice);
+    const notional = finiteOf(position.notional) ?? (mark === undefined ? undefined : qty * mark);
+    positions.push({
+      instrument, qty, avg,
+      ...(mark === undefined ? {} : { mark }),
+      ...(notional === undefined ? {} : { notional }),
+    });
   }
   const cash = finiteOf(snapshot.cash);
   const equity = finiteOf(snapshot.equity) ?? cash;

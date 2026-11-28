@@ -588,6 +588,11 @@ function bookOf(snapshot: ExecutorSessionSnapshot): BookFacts {
     if (position === undefined) continue;
     const instrument = textOf(position['instrument']);
     if (instrument === undefined) continue;
+    const qty = numberField(position['qty']);
+    const avg = numberField(position['avg']);
+    const mark = numberField(position['mark']) ?? numberField(position['markPrice']);
+    const notional = numberField(position['notional']) ?? (qty === undefined || mark === undefined ? undefined : qty * mark);
+    const unrealized = qty === undefined || avg === undefined || mark === undefined ? undefined : (mark - avg) * qty;
     positions.push({
       executorId: book.executorId,
       accountId: book.accountId,
@@ -595,6 +600,9 @@ function bookOf(snapshot: ExecutorSessionSnapshot): BookFacts {
       mode: 'paper',
       qty: decimalOf(position['qty']),
       avg: decimalOf(position['avg']),
+      ...(mark === undefined ? {} : { mark: String(mark) }),
+      ...(notional === undefined ? {} : { notional: String(notional) }),
+      ...(unrealized === undefined ? {} : { unrealizedPnl: String(unrealized) }),
     });
   }
   const balances: Record<string, { currency: string | null; cash: string | null; equity: string | null }> = {};
@@ -650,6 +658,8 @@ export interface ExecutorSessionViewInput {
   readonly executorHealth?: Readonly<Record<string, 'ok' | 'degraded'>>;
   /** 执行器 id → 它自带的市场身份；视图不落盘，每次投影现取。 */
   readonly executorMarketTypeOf?: (executorId: string) => string | undefined;
+  /** 执行器 id → 记账币；账户还没有 book 快照时用它给 currency 兜底。 */
+  readonly executorSettleCurrencyOf?: (executorId: string) => string | undefined;
   readonly activity?: readonly ActivityEventView[];
   readonly turns?: readonly ExecutorTurnView[];
   readonly history?: ExecutorHistoryWindow;
@@ -674,7 +684,7 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
       mode: entry.mode,
       venue: entry.venue,
       equity: balance?.equity ?? (entry.initialCash === undefined ? null : String(entry.initialCash)),
-      currency: balance?.currency ?? null,
+      currency: balance?.currency ?? input.executorSettleCurrencyOf?.(entry.executorId) ?? null,
     };
   });
 
@@ -825,22 +835,42 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
   const pendingApprovals = approvals.filter((approval) => approval.outcome === undefined).length;
   const currencies = [...new Set(accounts.flatMap((account) => account.currency === null ? [] : [account.currency]))];
   const equityTotal = accounts.reduce((sum, account) => sum + (Number(account.equity) || 0), 0);
-  const portfolio: PortfolioView = {
-    asOfSeq: snapshot.asOfSeq,
-    currency: currencies.length === 0 ? '' : currencies.length === 1 ? currencies[0]! : 'mixed',
-    equity: accounts.some((account) => account.equity !== null) ? String(equityTotal) : '',
-    unrealizedPnl: '',
-    exposure: '',
-    openOrders,
-    pendingApprovals,
-    byAccount: accounts.map((account) => ({
+  /*
+   * 一条 book 只对应一个账户；按 accountId 把仓位归到各自的切片。空账本不是
+   * 「读不到」：没有持仓时浮盈与敞口就是 0，把空字符串留给界面会让账户行永远
+   * 显示「尚未读到」。
+   */
+  const sliceOf = (account: AccountView): PortfolioSlice => {
+    const rows = book.positions.filter((position) => position.accountId === account.accountId);
+    const total = (pick: (position: PositionView) => string | undefined): string => {
+      if (rows.length === 0) return '0.00';
+      const values = rows.map(pick);
+      if (values.some((value) => value === undefined)) return '';
+      return values.reduce<number>((sum, value) => sum + (Number(value) || 0), 0).toFixed(2);
+    };
+    return {
       executorId: account.executorId,
       accountId: account.accountId,
       currency: account.currency,
       equity: account.equity,
-      unrealizedPnl: '',
-      exposure: '',
-    })),
+      unrealizedPnl: total((position) => position.unrealizedPnl),
+      exposure: total((position) => position.notional),
+    };
+  };
+  const byAccount = accounts.map(sliceOf);
+  const totalOf = (pick: (slice: PortfolioSlice) => string): string => {
+    if (byAccount.some((slice) => pick(slice) === '')) return '';
+    return byAccount.reduce<number>((sum, slice) => sum + (Number(pick(slice)) || 0), 0).toFixed(2);
+  };
+  const portfolio: PortfolioView = {
+    asOfSeq: snapshot.asOfSeq,
+    currency: currencies.length === 0 ? '' : currencies.length === 1 ? currencies[0]! : 'mixed',
+    equity: accounts.some((account) => account.equity !== null) ? String(equityTotal) : '',
+    unrealizedPnl: totalOf((slice) => slice.unrealizedPnl),
+    exposure: totalOf((slice) => slice.exposure),
+    openOrders,
+    pendingApprovals,
+    byAccount,
   };
 
   const schedule = scheduleFromHeader(header);

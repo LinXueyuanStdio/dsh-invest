@@ -218,8 +218,8 @@ test('collapses account and position snapshots into one book/snapshot', async ()
     accountId: 'acc-1',
     source: 'venue',
     positions: [
-      { instrument: 'BTCUSDT', qty: 0.01, avg: 68000 },
-      { instrument: 'ETHUSDT', qty: 2, avg: 3000 },
+      { instrument: 'BTCUSDT', qty: 0.01, avg: 68000, mark: 68000, notional: 680 },
+      { instrument: 'ETHUSDT', qty: 2, avg: 3000, mark: 3000, notional: 6000 },
     ],
     balances: { currency: 'USDT', cash: 100, equity: 120 },
   });

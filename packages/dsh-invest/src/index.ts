@@ -4226,6 +4226,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       live: true,
       pollMs: 1_000,
       executorMarketTypeOf: (executorId) => executorsForRoot(root).get(executorId)?.marketType,
+      executorSettleCurrencyOf: (executorId) => executorsForRoot(root).get(executorId)?.settleCurrency,
     });
     executorApis.set(`${root}\u0000${id}`, api);
     return api;
