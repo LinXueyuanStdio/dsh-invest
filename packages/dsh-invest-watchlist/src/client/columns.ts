@@ -163,12 +163,14 @@ export function builtInColumns(t: () => Translate): WatchlistColumnContribution[
     width: number,
     align: 'left' | 'right' = 'right',
     data?: readonly string[],
+    category?: WatchlistColumnContribution['category'],
   ): WatchlistColumnContribution => ({
     id: `${BUILT_IN_PREFIX}${key}`,
     title: () => t()(`column.${key}`),
     width,
     align,
     ...(data === undefined ? {} : { data }),
+    ...(category === undefined ? {} : { category }),
     cell: (props) => value(props),
   });
 
@@ -178,17 +180,18 @@ export function builtInColumns(t: () => Translate): WatchlistColumnContribution[
       title: () => t()('column.name'),
       width: 152,
       align: 'left',
+      category: 'symbol',
       cell: ({ item, quote }) => displayNameOf(item, quote, undefined).name,
     },
     cellText('price', ({ quote }) => (quote === undefined ? '—' : quote.price.toFixed(2)), 92, 'right', ['price']),
     cellText('amount', ({ quote }) => (quote?.amount === undefined ? '—' : String(quote.amount)), 92, 'right', ['amount']),
     cellText('pct', ({ quote }) => (quote === undefined ? '—' : `${quote.pct.toFixed(2)}%`), 72, 'right', ['pct']),
-    cellText('spark', () => '', 84),
+    cellText('spark', () => '', 84, 'right', undefined, 'trend'),
     cellText('chg', ({ quote }) => (quote === undefined ? '—' : quote.chg.toFixed(2)), 80, 'right', ['chg']),
     cellText('turnover', ({ quote }) => (quote?.turnover === undefined ? '—' : `${quote.turnover.toFixed(2)}%`), 72, 'right', ['turnover']),
     cellText('vr', ({ quote }) => (quote?.vr === undefined ? '—' : quote.vr.toFixed(2)), 68, 'right', ['vr']),
     // 状态词由 `quoteStatusOf` 一个判据给出:这里只把状态翻成当前语言。
-    cellText('status', ({ quote }) => t()(quoteStatusKey(quoteStatusOf(quote, Date.now()))), 56, 'left'),
+    cellText('status', ({ quote }) => t()(quoteStatusKey(quoteStatusOf(quote, Date.now()))), 56, 'left', undefined, 'status'),
     /*
      * 资金费率排在最后:它是只在永续合约上存在的派生量,默认隐藏(见
      * HIDDEN_BY_DEFAULT)。宽度按 `-0.0100%` 这类最长文本留够。
