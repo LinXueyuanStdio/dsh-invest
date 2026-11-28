@@ -29,13 +29,20 @@ import { registerEastmoneyExecutorUi } from './executor-ui.tsx';
 import { registerIntradayTab } from './intraday-tab.tsx';
 import { setLocaleFace, translateNow } from './locale.ts';
 import {
+  ANOMALY_DATASET,
   CALENDAR_DATASET,
   CAPITAL_FLOW_DATASET,
+  HOT_RANK_DATASET,
+  IPO_DATASET,
+  MONITOR_DATASET,
   DATA_CENTER_CARD,
   HOT_SECTORS_DATASET,
   HOT_STOCKS_DATASET,
+  LHB_DATASET,
   LIMIT_UP_DATASET,
+  LOCKUP_DATASET,
   MA_DATASET,
+  ST_RISK_DATASET,
   TODAY_CARD,
 } from '../shared/datasets.ts';
 import { CalendarCard, CalendarDetail } from './cards/calendar.tsx';
@@ -44,6 +51,15 @@ import { DataCenterCard } from './cards/data-center.tsx';
 import { HotSectorsCard, HotSectorsDetail } from './cards/hot-sectors.tsx';
 import { HotStocksCard, HotStocksDetail } from './cards/hot-stocks.tsx';
 import { LimitUpCard, LimitUpDetail } from './cards/limit-up.tsx';
+import {
+  LhbCard,
+  LhbDetail,
+  LockupCard,
+  LockupDetail,
+  StRiskCard,
+  StRiskDetail,
+} from './cards/name-lists.tsx';
+import { SignalCard, SignalDetail } from './cards/signal-lists.tsx';
 import { MaCard, MaDetail } from './cards/ma.tsx';
 import { TodayCard, TodayDetail } from './cards/today.tsx';
 import { ensureStyles } from './styles.ts';
@@ -115,6 +131,13 @@ const CARDS: readonly ComponentSpec<HomeCardProps>[] = [
   { id: MA_DATASET, Component: MaCard },
   // 静态入口:没有 dataset,也不注册详情;整卡与入口都切到一级页。
   { id: DATA_CENTER_CARD, Component: DataCenterCard },
+  { id: ST_RISK_DATASET, Component: StRiskCard },
+  { id: LOCKUP_DATASET, Component: LockupCard },
+  { id: LHB_DATASET, Component: LhbCard },
+  { id: MONITOR_DATASET, Component: SignalCard },
+  { id: ANOMALY_DATASET, Component: SignalCard },
+  { id: IPO_DATASET, Component: SignalCard },
+  { id: HOT_RANK_DATASET, Component: SignalCard },
 ];
 
 /** 六个详情,与卡片同 id 对齐。 */
@@ -126,6 +149,13 @@ const DETAILS: readonly ComponentSpec<HomeCardDetailProps>[] = [
   { id: CAPITAL_FLOW_DATASET, Component: CapitalFlowDetail },
   { id: CALENDAR_DATASET, Component: CalendarDetail },
   { id: MA_DATASET, Component: MaDetail },
+  { id: ST_RISK_DATASET, Component: StRiskDetail },
+  { id: LOCKUP_DATASET, Component: LockupDetail },
+  { id: LHB_DATASET, Component: LhbDetail },
+  { id: MONITOR_DATASET, Component: SignalDetail },
+  { id: ANOMALY_DATASET, Component: SignalDetail },
+  { id: IPO_DATASET, Component: SignalDetail },
+  { id: HOT_RANK_DATASET, Component: SignalDetail },
 ];
 
 /** 已经挂过本插件的席位面(同一页第二次挂载不再重复注册)。 */

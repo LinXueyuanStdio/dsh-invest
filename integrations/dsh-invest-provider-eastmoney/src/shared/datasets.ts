@@ -623,3 +623,202 @@ export interface EtfQuoteRow {
 export interface EtfQuotesPayload {
   readonly rows: readonly EtfQuoteRow[];
 }
+
+/**
+ * 风险警示（ST / *ST）名单。
+ *
+ * 沪深走东财「风险警示板」过滤（含 B 股），北交所不在那个过滤里 —— 拉北交所全表
+ * 按名称筛，所以两边的行同形但行数口径不同。
+ */
+export const ST_RISK_DATASET = 'eastmoney:st-risk';
+
+/** 名单里的一行。 */
+export interface StRiskRow {
+  /** 6 位代码。 */
+  readonly ticker: string;
+  readonly name: string;
+  /** `sh` / `sz` / `bj`。 */
+  readonly market: 'sh' | 'sz' | 'bj';
+  /** 最新价（元）；停牌或上游没给时不出现。 */
+  readonly price?: number;
+  /** 涨跌幅（百分数）。 */
+  readonly changePct?: number;
+}
+
+/** `eastmoney:st-risk` 的载荷。 */
+export interface StRiskPayload {
+  /** 名单规模（可能大于 `rows`，`limit` 只截返回行数）。 */
+  readonly count: number;
+  readonly rows: readonly StRiskRow[];
+}
+
+/** 限售解禁日历（未来窗口）。 */
+export const LOCKUP_DATASET = 'eastmoney:lockup';
+
+/** 一批解禁。 */
+export interface LockupRow {
+  readonly ticker: string;
+  readonly name: string;
+  /** 解禁日 `YYYY-MM-DD`。 */
+  readonly date: string;
+  /** 解禁类型（首发原股东限售股份 / 定向增发机构配售股份 …）。 */
+  readonly type?: string;
+  /** 本次解禁股数（股）。 */
+  readonly shares?: number;
+  /** 实际可流通股数（股）；更贴近真实抛压。 */
+  readonly ableShares?: number;
+  /**
+   * 占总股本比例（百分数，`15.92` 即 15.92%）。
+   *
+   * 取自上游 `TOTAL_RATIO`；`FREE_RATIO` 是**占流通股**比，两者可以差 3 倍以上。
+   */
+  readonly ratioPct?: number;
+  /** 解禁市值（元）。 */
+  readonly marketCap?: number;
+}
+
+/** `eastmoney:lockup` 的载荷。 */
+export interface LockupPayload {
+  /** 窗口起点（北京时间的今天）。 */
+  readonly from: string;
+  /** 窗口终点。 */
+  readonly to: string;
+  /** 窗口内的批次数（可能大于 `rows`）。 */
+  readonly count: number;
+  readonly rows: readonly LockupRow[];
+}
+
+/** 全市场龙虎榜（单日）。 */
+export const LHB_DATASET = 'eastmoney:lhb';
+
+/** 一条上榜记录；同一只票可能因多个原因各占一行。 */
+export interface LhbRow {
+  readonly ticker: string;
+  readonly name: string;
+  /** 上榜原因。 */
+  readonly reason: string;
+  /** 龙虎榜净买入额（元）；净卖出为负。 */
+  readonly netBuy: number;
+  /** 龙虎榜买入额（元）。 */
+  readonly buy?: number;
+  /** 龙虎榜卖出额（元）。 */
+  readonly sell?: number;
+  /** 收盘价（元）。 */
+  readonly close?: number;
+  /** 当日涨跌幅（百分数）。 */
+  readonly changePct?: number;
+  /** 换手率（百分数）；可转债等品种没有。 */
+  readonly turnover?: number;
+}
+
+/** `eastmoney:lhb` 的载荷。 */
+export interface LhbPayload {
+  /** 这份榜单的交易日 `YYYY-MM-DD`。 */
+  readonly date: string;
+  /** A 股上榜条数（同一只票多个原因各算一条；可能大于 `rows`）。 */
+  readonly count: number;
+  readonly rows: readonly LhbRow[];
+}
+
+/** 交易所重点监控池（东财 App「重点监控」名单）。 */
+export const MONITOR_DATASET = 'eastmoney:monitor';
+
+/** 监控名单的一行。 */
+export interface MonitorRow {
+  /** 6 位代码（也可能是 ETF）。 */
+  readonly ticker: string;
+  readonly name: string;
+  /** `sh` / `sz` / `bj`；上游给了认不出的市场号时是 `other`，不猜。 */
+  readonly market: 'sh' | 'sz' | 'bj' | 'other';
+  /** 监控生效起 / 止日 `YYYY-MM-DD`。 */
+  readonly from: string;
+  readonly to: string;
+}
+
+/** `eastmoney:monitor` 的载荷。 */
+export interface MonitorPayload {
+  /** 窗口内（或全部）的条数；`limit` 只截返回行数。 */
+  readonly count: number;
+  readonly rows: readonly MonitorRow[];
+}
+
+/** 严重异常波动（交易所口径的异动池）。 */
+export const ANOMALY_DATASET = 'eastmoney:anomaly';
+
+/** 一条异动。 */
+export interface AnomalyRow {
+  readonly ticker: string;
+  readonly name: string;
+  readonly market: 'sh' | 'sz' | 'bj';
+  /** 当日涨跌幅（百分数）。 */
+  readonly changePct?: number;
+  /** 统计窗口内的累计偏离值（百分数）。 */
+  readonly deviation?: number;
+  /** 统计窗口天数。 */
+  readonly days?: number;
+  /** 上游规则码；`ruleText` 是它的中文解释。 */
+  readonly ruleCode?: number;
+  readonly ruleText?: string;
+  /** 上游板块码（1 主板 / 4 创业板 / 5·6 科创板 / 8 北交所），原样带出。 */
+  readonly board?: number;
+}
+
+/** `eastmoney:anomaly` 的载荷。 */
+export interface AnomalyPayload {
+  /** 上游的统计日 `YYYY-MM-DD`。 */
+  readonly date: string;
+  readonly count: number;
+  readonly rows: readonly AnomalyRow[];
+}
+
+/** 新股申购日历。 */
+export const IPO_DATASET = 'eastmoney:ipo-calendar';
+
+/** 一只新股。 */
+export interface IpoRow {
+  readonly ticker: string;
+  readonly name: string;
+  /** 板块（`深交所创业板` / `北交所` …）；上游两个字段合并后的结果。 */
+  readonly board?: string;
+  /** 申购日 `YYYY-MM-DD`。 */
+  readonly applyDate: string;
+  readonly ballotDate?: string;
+  readonly listingDate?: string;
+  /** 发行价（元）；定价前没有。 */
+  readonly issuePrice?: number;
+  /** 网上中签率（百分数）。 */
+  readonly winRatePct?: number;
+  /** 上市首日收盘涨幅（百分数）。 */
+  readonly firstDayChangePct?: number;
+}
+
+/** `eastmoney:ipo-calendar` 的载荷。 */
+export interface IpoPayload {
+  /** 窗口起点（申购日 ≥ 它）；缺省是北京时间的今天往前一周。 */
+  readonly from: string;
+  readonly count: number;
+  readonly rows: readonly IpoRow[];
+}
+
+/** 东财人气榜。 */
+export const HOT_RANK_DATASET = 'eastmoney:hot-rank';
+
+/** 人气榜的一行。 */
+export interface HotRankRow {
+  readonly ticker: string;
+  /** 名称与行情来自二次补全；补不上时不出现（排名仍然是真实的）。 */
+  readonly name?: string;
+  readonly price?: number;
+  readonly changePct?: number;
+  readonly rank: number;
+  /** 名次变化（正数 = 上升）。 */
+  readonly rankChange?: number;
+}
+
+/** `eastmoney:hot-rank` 的载荷。 */
+export interface HotRankPayload {
+  readonly count: number;
+  readonly rows: readonly HotRankRow[];
+  /** 名称/价格是否补全成功；false 时界面只画排名与变化。 */
+  readonly enriched: boolean;
+}

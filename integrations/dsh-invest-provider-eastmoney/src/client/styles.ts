@@ -78,6 +78,34 @@ export const EASTMONEY_CSS = `
   grid-template-columns: minmax(0, 1.2fr) auto auto auto auto minmax(0, 1.2fr);
 }
 
+.dsh-invest-eastmoney-table[data-table='st-risk'] {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.dsh-invest-eastmoney-table[data-table='lockup'] {
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+}
+
+.dsh-invest-eastmoney-table[data-table='lhb'] {
+  grid-template-columns: minmax(0, 1.2fr) auto auto;
+}
+
+.dsh-invest-eastmoney-table[data-table='monitor'] {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.dsh-invest-eastmoney-table[data-table='anomaly'] {
+  grid-template-columns: minmax(0, 1.1fr) auto auto;
+}
+
+.dsh-invest-eastmoney-table[data-table='ipo'] {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.dsh-invest-eastmoney-table[data-table='hot-rank'] {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
 .dsh-invest-eastmoney-table[data-table='capital-flow'] {
   grid-template-columns: minmax(0, 1fr) auto auto auto;
 }
@@ -103,7 +131,14 @@ export const EASTMONEY_CSS = `
 .dsh-invest-eastmoney-row-limit-up,
 .dsh-invest-eastmoney-row-limit-up-detail,
 .dsh-invest-eastmoney-row-capital-flow,
-.dsh-invest-eastmoney-row-capital-flow-detail {
+.dsh-invest-eastmoney-row-capital-flow-detail,
+.dsh-invest-eastmoney-row-st-risk,
+.dsh-invest-eastmoney-row-lockup,
+.dsh-invest-eastmoney-row-lhb,
+.dsh-invest-eastmoney-row-monitor,
+.dsh-invest-eastmoney-row-anomaly,
+.dsh-invest-eastmoney-row-ipo,
+.dsh-invest-eastmoney-row-hot-rank {
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
 }

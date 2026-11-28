@@ -68,7 +68,7 @@ function start(services: Record<string, unknown> = {}) {
 }
 
 describe('apply', () => {
-  it('用两个动态注入注册行情、二十三个榜单与十张卡片', () => {
+  it('用两个动态注入注册行情、三十一个榜单与十五张卡片', () => {
     const host = start();
     expect(host.injections.map((one) => one.deps)).toEqual([['invest'], ['investHomeCards']]);
 
@@ -98,11 +98,15 @@ describe('apply', () => {
       'eastmoney:stock-research', 'eastmoney:stock-ownership',
       'eastmoney:etf-holdings', 'eastmoney:etf-quotes',
       'eastmoney:hk-movers', 'eastmoney:us-movers',
+      'eastmoney:st-risk', 'eastmoney:lockup', 'eastmoney:lhb',
+      'eastmoney:monitor', 'eastmoney:anomaly', 'eastmoney:ipo-calendar', 'eastmoney:hot-rank',
     ]);
     expect(host.cards.map((one) => one.id)).toEqual([
       'eastmoney:today', 'eastmoney:hot-stocks', 'eastmoney:hot-sectors', 'eastmoney:limit-up',
       'eastmoney:capital-flow', 'eastmoney:calendar', 'eastmoney:ma',
       'eastmoney:data-center',
+      'eastmoney:st-risk', 'eastmoney:lockup', 'eastmoney:lhb',
+      'eastmoney:monitor', 'eastmoney:anomaly', 'eastmoney:ipo-calendar', 'eastmoney:hot-rank',
     ]);
     // 静态入口没有 dataset:它不订阅数据,所以不会因缺 dataset 不可用。
     expect(host.cards[7]?.dataset).toBeUndefined();

@@ -168,6 +168,24 @@ describe('eastmoney profile (F10)', () => {
   };
   const bonus = { fhyx: [{ NOTICE_DATE: '2026-06-20', IMPL_PLAN_PROFILE: '10派300元', ASSIGN_PROGRESS: '实施', EQUITY_RECORD_DATE: '2026-06-25', EX_DIVIDEND_DATE: '2026-06-26' }] };
 
+  /** 数据中心 / 概念热度的四段（与 F10 走不同主机）。 */
+  const datacenter = (data: readonly Record<string, unknown>[]) => ({
+    success: true, code: 0, result: { count: data.length, data },
+  });
+  const surveyRows = [{
+    NOTICE_DATE: '2026-11-02 00:00:00', RECEIVE_START_DATE: '2026-10-09 00:00:00', SUM: 11,
+    RECEIVE_WAY_EXPLAIN: '特定对象调研', RECEPTIONIST: '董秘 蒋焰',
+  }];
+  const insiderRows = [{
+    NOTICE_DATE: '2025-12-30 00:00:00', HOLDER_NAME: '茅台集团', DIRECTION: '增持',
+    CHANGE_NUM_SYMBOL: 127.4234, TRADE_AVERAGE_PRICE: 1443.1361,
+  }];
+  const buybackRows = [{
+    REPURPROGRESS: '004', REPURAMOUNTLOWER: 100000000, REPURAMOUNTLIMIT: 200000000,
+    REPURPRICECAP: 9.9, REPURAMOUNT: 50000000, UPDATEDATE: '2026-11-28 00:00:00',
+  }];
+  const conceptRows = [{ conceptName: '白酒', hitCount: 6867 }, { conceptName: '茅指数', hitCount: 116 }];
+
   function profileFetch(failPath?: string) {
     return vi.fn(async (url: string) => {
       if (failPath !== undefined && url.includes(failPath)) return { status: 500, body: {} };
@@ -176,6 +194,10 @@ describe('eastmoney profile (F10)', () => {
       if (url.includes('ShareholderResearch')) return { status: 200, body: shareholders };
       if (url.includes('BusinessAnalysis')) return { status: 200, body: business };
       if (url.includes('BonusFinancing')) return { status: 200, body: bonus };
+      if (url.includes('RPT_ORG_SURVEYNEW')) return { status: 200, body: datacenter(surveyRows) };
+      if (url.includes('RPT_SHARE_HOLDER_INCREASE')) return { status: 200, body: datacenter(insiderRows) };
+      if (url.includes('RPTA_WEB_GETHGLIST_NEW')) return { status: 200, body: datacenter(buybackRows) };
+      if (url.includes('getHotStockRankList')) return { status: 200, body: { data: conceptRows } };
       return { status: 404, body: {} };
     });
   }
@@ -189,9 +211,9 @@ describe('eastmoney profile (F10)', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.data.title).toBe('贵州茅台');
-    expect(result.data.sections.length).toBe(15);
+    expect(result.data.sections.length).toBe(19);
     const ids = result.data.sections.map((one) => one.id);
-    expect(ids).toEqual(expect.arrayContaining(['overview', 'ipo', 'sectors', 'themes', 'financials', 'forecast', 'opinions', 'shareholders', 'dividends', 'business', 'review', 'notices', 'profile', 'scope', 'features']));
+    expect(ids).toEqual(expect.arrayContaining(['overview', 'ipo', 'sectors', 'themes', 'financials', 'forecast', 'opinions', 'shareholders', 'dividends', 'business', 'review', 'notices', 'profile', 'scope', 'features', 'survey', 'insider-trades', 'buyback', 'hot-concepts']));
     const financials = result.data.sections.find((one) => one.id === 'financials');
     expect(financials?.kind).toBe('table');
     expect(result.data.sections.find((one) => one.id === 'overview')?.kind).toBe('facts');
@@ -201,6 +223,18 @@ describe('eastmoney profile (F10)', () => {
     expect(main?.kind).toBe('table');
     expect(main?.kind === 'table' ? main.rows[0] : undefined).toEqual(['产品', '茅台酒', '1000.00亿', '85.00%', '94.00%']);
     expect(result.data.warnings).toBeUndefined();
+    const surveySection = result.data.sections.find((one) => one.id === 'survey');
+    expect(surveySection?.kind === 'table' ? surveySection.rows[0] : undefined)
+      .toEqual(['2026-11-02', '2026-10-09', '11', '特定对象调研', '董秘 蒋焰']);
+    const insider = result.data.sections.find((one) => one.id === 'insider-trades');
+    expect(insider?.kind === 'table' ? insider.rows[0] : undefined)
+      .toEqual(['2025-12-30', '茅台集团', '增持', '127.4234', '1443.14元']);
+    const buybackSection = result.data.sections.find((one) => one.id === 'buyback');
+    expect(buybackSection?.kind === 'table' ? buybackSection.rows[0] : undefined)
+      .toEqual(['实施中', '1.00亿~2.00亿', '9.90元', '5000.00万', '2026-11-28']);
+    const concepts = result.data.sections.find((one) => one.id === 'hot-concepts');
+    expect(concepts?.kind === 'facts' ? concepts.facts[0] : undefined)
+      .toEqual({ label: '白酒', value: '6867' });
   });
 
   test('可选段失败 → ok + warnings；公司概况失败 → error', async () => {
