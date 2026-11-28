@@ -47,6 +47,7 @@ import {
   LIMIT_POOLS_DATASET,
   BOARD_FLOW_DATASET,
   INDUSTRY_RESEARCH_DATASET,
+  CONVERTIBLE_BONDS_DATASET,
   BOARD_FLOW_PERIODS,
   BOARD_FLOW_TYPES,
   STOCK_SECTORS_DATASET,
@@ -104,6 +105,9 @@ import {
   type LimitPoolsPayload,
   type BoardFlowPayload,
   type IndustryResearchPayload,
+  type ConvertibleBondRow,
+  type ConvertibleBondsPayload,
+  type ConvertibleBondStatus,
   type BoardFlowPeriod,
   type BoardFlowRow,
   type BoardFlowType,
@@ -2276,6 +2280,89 @@ function parseBoardFlow(
   return { boardType, period, rows };
 }
 
+/** 可转债单页上限：过滤掉已摘牌后仍够 `limit`，一次拿完不再翻页。 */
+const CONVERTIBLE_PAGE_SIZE = 500;
+
+/** 可转债的行情列（数据中心按 `quoteColumns` 现算，不需要 push2）。 */
+const CONVERTIBLE_QUOTES = 'f2~01~CONVERT_STOCK_CODE~CONVERT_STOCK_PRICE,'
+  + 'f235~10~SECURITY_CODE~TRANSFER_PRICE,'
+  + 'f236~10~SECURITY_CODE~TRANSFER_VALUE,'
+  + 'f2~10~SECURITY_CODE~CURRENT_BOND_PRICE,'
+  + 'f237~10~SECURITY_CODE~TRANSFER_PREMIUM_RATIO';
+
+/**
+ * 可转债状态。
+ *
+ * 东财在赎回/到期公告后就提前填上摘牌日，摘牌日之前仍在交易；上市日同理可能提前
+ * 填上，上市日之前算 `upcoming`。退市板块（`STAS00`）的转债两个日期都不填，按已
+ * 摘牌处理。市场号认不出时不猜。
+ * @param row - 上游行。
+ * @param today - 北京时间今天。
+ * @returns 状态。
+ */
+function convertibleStatusOf(row: Record<string, unknown>, today: string): ConvertibleBondStatus {
+  const listing = dateTextOf(row['LISTING_DATE']);
+  const delist = dateTextOf(row['DELIST_DATE']);
+  const market = textOf(row['TRADE_MARKET']);
+  const apply = dateTextOf(row['PUBLIC_START_DATE']);
+  if ((delist !== undefined && delist <= today) || market === 'STAS00') return 'delisted';
+  if (market !== 'CNSESH' && market !== 'CNSESZ') return 'unknown';
+  if (listing !== undefined && listing <= today) return 'listed';
+  if (listing !== undefined || apply !== undefined) return 'upcoming';
+  return 'unknown';
+}
+
+/** 解析可转债行。 */
+function parseConvertibleBonds(
+  raw: readonly Record<string, unknown>[],
+  today: string,
+  includeDelisted: boolean,
+  limit: number,
+): ConvertibleBondsPayload {
+  const rows: ConvertibleBondRow[] = [];
+  for (const row of raw) {
+    const code = tickerOf(row['SECURITY_CODE']);
+    const name = textOf(row['SECURITY_NAME_ABBR']);
+    if (code === undefined || name === undefined) continue;
+    const status = convertibleStatusOf(row, today);
+    if (status === 'delisted' && !includeDelisted) continue;
+    const stockCode = tickerOf(row['CONVERT_STOCK_CODE']);
+    const rating = textOf(row['RATING']);
+    const sizeYi = numberOf(row['ACTUAL_ISSUE_SCALE']);
+    const applyDate = dateTextOf(row['PUBLIC_START_DATE']);
+    const listingDate = dateTextOf(row['LISTING_DATE']);
+    const delistDate = dateTextOf(row['DELIST_DATE']);
+    const expireDate = dateTextOf(row['EXPIRE_DATE']);
+    const convertStart = dateTextOf(row['TRANSFER_START_DATE']);
+    const initialConvertPrice = numberOf(row['INITIAL_TRANSFER_PRICE']);
+    const convertPrice = numberOf(row['TRANSFER_PRICE']);
+    const bondPrice = numberOf(row['CURRENT_BOND_PRICE']);
+    const stockPrice = numberOf(row['CONVERT_STOCK_PRICE']);
+    const convertValue = numberOf(row['TRANSFER_VALUE']);
+    const premiumPct = numberOf(row['TRANSFER_PREMIUM_RATIO']);
+    rows.push({
+      code,
+      name,
+      status,
+      ...(stockCode === undefined ? {} : { stockCode }),
+      ...(rating === undefined ? {} : { rating }),
+      ...(sizeYi === undefined ? {} : { sizeYi }),
+      ...(applyDate === undefined ? {} : { applyDate }),
+      ...(listingDate === undefined ? {} : { listingDate }),
+      ...(delistDate === undefined ? {} : { delistDate }),
+      ...(expireDate === undefined ? {} : { expireDate }),
+      ...(convertStart === undefined ? {} : { convertStart }),
+      ...(initialConvertPrice === undefined ? {} : { initialConvertPrice }),
+      ...(convertPrice === undefined ? {} : { convertPrice }),
+      ...(bondPrice === undefined ? {} : { bondPrice }),
+      ...(stockPrice === undefined ? {} : { stockPrice }),
+      ...(convertValue === undefined ? {} : { convertValue }),
+      ...(premiumPct === undefined ? {} : { premiumPct }),
+    });
+  }
+  return { count: rows.length, rows: rows.slice(0, limit) };
+}
+
 /** 造 dataset 的可注入面（测试用；生产缺省值）。 */
 export interface DatasetOptions {
   /** 当前毫秒；涨停池的缺省 `date` 与日历的窗口起点用它算北京时间今天。 */
@@ -3444,12 +3531,66 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     },
   };
 
+  const convertibleBonds: DatasetProvider = {
+    ...baseOf(
+      CONVERTIBLE_BONDS_DATASET,
+      { zh: '可转债', en: 'Convertible bonds' },
+      {
+        zh: '可转债条款与行情（转股价/转股价值/溢价率/评级/规模）',
+        en: 'Convertible bond terms and quotes (conversion price, value, premium, rating, size)',
+      },
+    ),
+    minIntervalMs: 120_000,
+    cacheTtlMs: 600_000,
+    params: {
+      includeDelisted: { type: 'boolean', description: 'true 时连已摘牌的一起返回；缺省只留在市与待上市' },
+      limit: { type: 'number', description: `1–${DATASET_LIMIT_MAX}，缺省 ${DEFAULT_LIST_LIMIT}` },
+    },
+    async read(ctx) {
+      const limit = limitOf(ctx.params, DEFAULT_LIST_LIMIT);
+      const includeDelisted = ctx.params['includeDelisted'] === true;
+      const query = new URLSearchParams({
+        reportName: 'RPT_BOND_CB_LIST',
+        columns: 'ALL',
+        pageNumber: '1',
+        pageSize: String(CONVERTIBLE_PAGE_SIZE),
+        sortColumns: 'PUBLIC_START_DATE,SECURITY_CODE',
+        sortTypes: '-1,1',
+        source: 'WEB',
+        client: 'WEB',
+        quoteType: '0',
+        quoteColumns: CONVERTIBLE_QUOTES,
+      });
+      const body = await getJson(
+        ctx.port,
+        `${DATACENTER_BASE}/api/data/v1/get?${query.toString()}`,
+        '东财可转债',
+        'https://data.eastmoney.com/',
+      );
+      if (body['success'] === false) {
+        throw new FeedError('upstream-error', '东财可转债列表返回失败。');
+      }
+      const result = recordOf(body['result']);
+      const raw = result?.['data'];
+      if (!Array.isArray(raw)) {
+        throw new FeedError('upstream-error', '东财可转债列表缺少 data 数组，接口可能已变。');
+      }
+      return parseConvertibleBonds(
+        raw.filter((one): one is Record<string, unknown> =>
+          typeof one === 'object' && one !== null && !Array.isArray(one)),
+        shanghaiToday(now()),
+        includeDelisted,
+        limit,
+      );
+    },
+  };
+
   return [
     hotStocks, hotSectors, limitUp, breadth, indexQuotes, movers, hotspots,
     capitalFlow, calendar, ma, headlines, flash, trends, symbolTrends, indexConstituents,
     boardMembers, stockSectors, stockFundFlow, stockResearch, stockOwnership, etfHoldings,
     etfQuotes, hkMovers, usMovers, stRisk, lockup, lhb,
-    monitor, anomaly, ipo, hotRank, limitPools, boardFlow, industryResearch,
+    monitor, anomaly, ipo, hotRank, limitPools, boardFlow, industryResearch, convertibleBonds,
   ];
 }
 

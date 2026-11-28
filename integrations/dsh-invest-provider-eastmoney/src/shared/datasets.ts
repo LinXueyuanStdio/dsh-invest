@@ -984,3 +984,48 @@ export interface IndustryResearchPayload {
   readonly hits: number;
   readonly items: readonly IndustryResearchItem[];
 }
+
+/** 可转债条款与行情（东财数据中心，`RPT_BOND_CB_LIST`）。 */
+export const CONVERTIBLE_BONDS_DATASET = 'eastmoney:convertible-bonds';
+
+/** 可转债状态。 */
+export type ConvertibleBondStatus = 'listed' | 'upcoming' | 'delisted' | 'unknown';
+
+/** 一只可转债。 */
+export interface ConvertibleBondRow {
+  readonly code: string;
+  readonly name: string;
+  readonly status: ConvertibleBondStatus;
+  /** 正股代码。 */
+  readonly stockCode?: string;
+  /** 评级（AA- / AA / AAA…）。 */
+  readonly rating?: string;
+  /** 发行规模（亿元）。 */
+  readonly sizeYi?: number;
+  readonly applyDate?: string;
+  readonly listingDate?: string;
+  readonly delistDate?: string;
+  /** 到期日。 */
+  readonly expireDate?: string;
+  /** 转股起始日。 */
+  readonly convertStart?: string;
+  /** 初始转股价。 */
+  readonly initialConvertPrice?: number;
+  /** 最新转股价。 */
+  readonly convertPrice?: number;
+  /** 当前债价（元/张）；未上市或停牌时缺席。 */
+  readonly bondPrice?: number;
+  /** 正股价。 */
+  readonly stockPrice?: number;
+  /** 转股价值（元/张）。 */
+  readonly convertValue?: number;
+  /** 转股溢价率（百分数）。 */
+  readonly premiumPct?: number;
+}
+
+/** `eastmoney:convertible-bonds` 的载荷。 */
+export interface ConvertibleBondsPayload {
+  /** 过滤后的行数（上限等于单页 500）。 */
+  readonly count: number;
+  readonly rows: readonly ConvertibleBondRow[];
+}

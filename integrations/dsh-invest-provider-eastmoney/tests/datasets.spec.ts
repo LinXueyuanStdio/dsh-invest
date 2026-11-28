@@ -29,6 +29,7 @@ import {
   LIMIT_POOLS_DATASET,
   BOARD_FLOW_DATASET,
   INDUSTRY_RESEARCH_DATASET,
+  CONVERTIBLE_BONDS_DATASET,
   MONITOR_DATASET,
   ANOMALY_DATASET,
   IPO_DATASET,
@@ -152,7 +153,7 @@ function providerOf(
 }
 
 describe('dataset 声明', () => {
-  it('三十四个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
+  it('三十五个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
     const all = eastmoneyDatasetProviders();
     expect(all.map((one) => one.id)).toEqual([
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
@@ -166,7 +167,7 @@ describe('dataset 声明', () => {
       HK_MOVERS_DATASET, US_MOVERS_DATASET,
       ST_RISK_DATASET, LOCKUP_DATASET, LHB_DATASET,
       MONITOR_DATASET, ANOMALY_DATASET, IPO_DATASET, HOT_RANK_DATASET, LIMIT_POOLS_DATASET,
-      BOARD_FLOW_DATASET, INDUSTRY_RESEARCH_DATASET,
+      BOARD_FLOW_DATASET, INDUSTRY_RESEARCH_DATASET, CONVERTIBLE_BONDS_DATASET,
     ]);
     const interval = new Map(all.map((one) => [one.id, one.minIntervalMs]));
     const ttl = new Map(all.map((one) => [one.id, one.cacheTtlMs]));
@@ -2470,6 +2471,74 @@ describe('eastmoney:industry-research', () => {
   it('data 不是数组时是 upstream-error', async () => {
     const { port } = fakePort(() => ({ body: { hits: 1, data: { x: 1 } } }));
     await expect(read(providerOf(INDUSTRY_RESEARCH_DATASET), {}, port))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+  });
+});
+
+/* ── 可转债 ───────────────────────────────────────────────── */
+
+/** 上市 / 待上市 / 已摘牌 / 退市板块四种状态各一条。 */
+const CONVERTIBLE_ROWS = [
+  {
+    SECURITY_CODE: '123291', SECURITY_NAME_ABBR: '佐力转债', CONVERT_STOCK_CODE: '300181',
+    TRANSFER_PRICE: 13.13, TRANSFER_VALUE: 94.5925, TRANSFER_PREMIUM_RATIO: 40.59,
+    RATING: 'AA', ACTUAL_ISSUE_SCALE: 13.709297, LISTING_DATE: '2026-11-13 00:00:00',
+    EXPIRE_DATE: '2032-10-29 00:00:00', TRANSFER_START_DATE: '2027-05-06 00:00:00',
+    INITIAL_TRANSFER_PRICE: 13.13, PUBLIC_START_DATE: '2026-10-29 00:00:00',
+    TRADE_MARKET: 'CNSESZ', CURRENT_BOND_PRICE: 132.989, CONVERT_STOCK_PRICE: 12.42,
+  },
+  {
+    SECURITY_CODE: '113712', SECURITY_NAME_ABBR: '圣晖转债', LISTING_DATE: null,
+    PUBLIC_START_DATE: '2026-11-23 00:00:00', TRADE_MARKET: 'CNSESH',
+    TRANSFER_PRICE: 66.46, TRANSFER_VALUE: 80.8908, INITIAL_TRANSFER_PRICE: 66.46,
+    CURRENT_BOND_PRICE: '-',
+  },
+  {
+    SECURITY_CODE: '128001', SECURITY_NAME_ABBR: '已摘牌转债', TRADE_MARKET: 'CNSESZ',
+    DELIST_DATE: '2026-06-01 00:00:00', TRANSFER_PRICE: 5.0,
+  },
+  {
+    SECURITY_CODE: '404005', SECURITY_NAME_ABBR: '普利退债', TRADE_MARKET: 'STAS00',
+    TRANSFER_PRICE: 3.0,
+  },
+] as const;
+
+describe('eastmoney:convertible-bonds', () => {
+  it('四种状态；缺省剔掉已摘牌，行情缺失不补 0', async () => {
+    const { port, urls } = fakePort(() => ({
+      body: { success: true, code: 0, result: { count: CONVERTIBLE_ROWS.length, data: CONVERTIBLE_ROWS } },
+    }));
+    const provider = providerOf(CONVERTIBLE_BONDS_DATASET, {
+      now: () => Date.parse('2026-11-28T10:00:00+08:00'),
+    });
+    const payload = await read(provider, {}, port) as {
+      count: number;
+      rows: Array<{ code: string; status: string; bondPrice?: number; premiumPct?: number; sizeYi?: number }>;
+    };
+    expect(urls[0]).toContain('reportName=RPT_BOND_CB_LIST');
+    expect(urls[0]).toContain('quoteColumns');
+    expect(payload.count).toBe(2);
+    expect(payload.rows.map((one) => [one.code, one.status])).toEqual([
+      ['123291', 'listed'],
+      ['113712', 'upcoming'],
+    ]);
+    expect(payload.rows[0]).toMatchObject({ bondPrice: 132.989, premiumPct: 40.59, sizeYi: 13.709297 });
+    expect(payload.rows[1]?.bondPrice).toBeUndefined();
+  });
+
+  it('includeDelisted 连摘牌与退市板块一起给', async () => {
+    const { port } = fakePort(() => ({
+      body: { success: true, code: 0, result: { count: CONVERTIBLE_ROWS.length, data: CONVERTIBLE_ROWS } },
+    }));
+    const payload = await read(providerOf(CONVERTIBLE_BONDS_DATASET), { includeDelisted: true }, port) as {
+      count: number; rows: Array<{ code: string; status: string }>;
+    };
+    expect(payload.rows.map((one) => one.status)).toEqual(['listed', 'upcoming', 'delisted', 'delisted']);
+  });
+
+  it('缺 data 数组是 upstream-error', async () => {
+    const { port } = fakePort(() => ({ body: { success: true, code: 0, result: { count: 0 } } }));
+    await expect(read(providerOf(CONVERTIBLE_BONDS_DATASET), {}, port))
       .rejects.toMatchObject({ code: 'upstream-error' });
   });
 });
