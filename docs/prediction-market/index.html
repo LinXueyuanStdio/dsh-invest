@@ -1427,9 +1427,9 @@ hr { height: 1px; margin: 34px 0; border: 0; background: var(--line); }
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  width: 320px !important;
-  min-width: 320px;
-  max-width: 320px;
+  width: 420px !important;
+  min-width: 420px;
+  max-width: 420px;
   padding: 0 10px;
   overflow: hidden;
   white-space: normal;
@@ -1444,18 +1444,33 @@ hr { height: 1px; margin: 34px 0; border: 0; background: var(--line); }
   text-align: left;
 }
 .pm-symbol-line1 {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-family: var(--font);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pm-symbol-line2 {
   display: flex;
   align-items: center;
   gap: 5px;
+  width: 100%;
   min-width: 0;
-  color: var(--ink-2);
+  overflow: hidden;
+  color: var(--muted);
   font-family: var(--mono);
-  font-size: 9.5px;
-  line-height: 1.2;
+  font-size: 9px;
+  line-height: 1.25;
   letter-spacing: 0;
   white-space: nowrap;
 }
-.pm-symbol-line1 .label { overflow: hidden; text-overflow: ellipsis; }
+.pm-symbol-line2 .label { overflow: hidden; text-overflow: ellipsis; }
 .pm-symbol-dot {
   width: 6px;
   height: 6px;
@@ -1463,20 +1478,11 @@ hr { height: 1px; margin: 34px 0; border: 0; background: var(--line); }
   border-radius: 50%;
   background: var(--outcome-color, var(--muted));
 }
-.pm-symbol-line2 {
-  overflow: hidden;
-  color: var(--muted);
-  font-size: 9px;
-  line-height: 1.25;
-  letter-spacing: 0;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
 @media (max-width: 900px) {
   .live-workspace-wrap .vela-widget-symbol {
-    width: 250px !important;
-    min-width: 250px;
-    max-width: 250px;
+    width: 300px !important;
+    min-width: 300px;
+    max-width: 300px;
   }
 }
 
@@ -1561,7 +1567,7 @@ hr { height: 1px; margin: 34px 0; border: 0; background: var(--line); }
 <h2><span class="no">Live</span>Vela × Polymarket 原型</h2>
 <p class="lede" style="max-width:none;font-size:14.5px;">
   下面是真实数据 + 真实的 <code>VelaWorkspace</code>：Gamma 的活跃市场目录 + CLOB 的 <code>prices-history</code>，
-  浏览器直连、公开只读、无 API Key。左上角事件标给出 outcome / venue / 市场 id / 周期 / 概率与问题；
+  浏览器直连、公开只读、无 API Key。左上角事件标是「问题在上、标的在下」；
   读数、市场选择与 outcomes 在右侧「预测市场」面板里。图表的顶栏、底部范围条与侧栏都来自现有的 Vela 布局。
 </p>
 
@@ -2031,15 +2037,17 @@ hr { height: 1px; margin: 34px 0; border: 0; background: var(--line); }
 </figure>
 
 <h3>5.2 左上角事件标</h3>
-<p>Vela 顶栏的 symbol 槽原样只显示 <code>561974.1</code>：它说明了 ticker，却没有说明事件、outcome、venue 和当前概率。预测视图把 symbol 槽扩到 320px，并在原生按钮里换成两行事件标：</p>
-<pre><code>● No · POLYMARKET 561974.1 · 1h · 67.8%
-Will J.D. Vance win the 2028 Republican presidential nomination?</code></pre>
+<p>Vela 顶栏的 symbol 槽原样只显示 <code>561974.1</code>：它说明了 ticker，却没有说明事件与 outcome。预测视图把 symbol 槽扩到 420px，并在原生按钮里换成两行事件标：</p>
+<pre><code>Will J.D. Vance win the 2028 Republican presidential nomination?
+POLYMARKET · 561974.1 · No</code></pre>
 <ul>
-  <li>第一行：outcome 圆点 + outcome + venue + <code>marketId.outcomeIndex</code> + timeframe + 当前概率。</li>
-  <li>第二行：事件问题，单行省略；完整文本在 <code>title</code> / <code>aria-label</code> 里。</li>
+  <li>第一行：事件问题，单行省略；完整文本在 <code>title</code> / <code>aria-label</code> 里。</li>
+  <li>第二行：outcome 圆点 + venue + <code>marketId.outcomeIndex</code> + outcome。都是静态标识。</li>
+  <li>不放 timeframe 与当前概率：它们会随时间/选择变化，属于面板与状态条，不属于标的本身。</li>
   <li>点击整个事件标 = 打开「预测市场」面板并展开市场选择器；它本身就是市场入口。</li>
-  <li>实现是 <b>host 侧 patch symbol 槽内容</b>：<code>symbol</code> 是复合槽，不能换成简单 action；Vela 原生 symbol 按钮只渲染 ticker，所以在按钮里替换成两行内容，并把宽度设到 320px。点击由 host 接管，打开面板里的市场选择器。窄屏/移动端回到原始 ticker。</li>
+  <li>实现是 <b>host 侧 patch symbol 槽内容</b>：<code>symbol</code> 是复合槽，不能换成简单 action；Vela 原生 symbol 按钮只渲染 ticker，所以在按钮里替换成两行内容，并把宽度设到 420px。点击由 host 接管，打开面板里的市场选择器。窄屏收到 300px，移动端回到原始 ticker。</li>
   <li>这是原型做法：生产应给 Vela 一个 <code>symbolLabel</code> / 描述槽，或把事件标题作为 <code>SymbolInfo</code> 的展示字段，避免 host 直接改 Vela DOM。</li>
+  <li><b>翻译：</b>Polymarket Gamma/CLOB 没有本地化字段，<code>question</code> 只有英文；原型显示原文。要中文，host 侧翻译并缓存成 <code>questionZh</code>，图表优先读 <code>questionZh ?? question</code>。</li>
 </ul>
 
 <h3>5.3 预测市场面板里的读数</h3>
@@ -2458,7 +2466,7 @@ function installProbabilityAxis(chart: Vela, info: SymbolInfo): void {
 <h3>11.3 预测市场面板与状态条</h3>
 <ul>
   <li>预测市场面板用 <code>registerSidePanel</code> 注册，内容由 host 渲染；数据来自 <code>PredictionMeta</code> 与当前 cell 的 symbol info。</li>
-  <li>左上角事件标是 host 侧 patch 的 Vela symbol 槽：展示 outcome / venue / market.outcomeIndex / timeframe / 概率 + 问题；点击打开面板里的市场选择器；窄屏恢复 ticker。生产应换成 Vela 的 <code>symbolLabel</code> / 描述槽。</li>
+  <li>左上角事件标是 host 侧 patch 的 Vela symbol 槽：问题在上、<code>POLYMARKET · marketId.outcomeIndex · outcome</code> 在下；点击打开面板里的市场选择器；窄屏恢复 ticker。生产应换成 Vela 的 <code>symbolLabel</code> / 描述槽。</li>
   <li>状态条优先用 Vela 的 status line parts；如果 Vela 不提供 probability part，就在画布下方加一条 host dock strip（<code>ctx.dockStrip</code> 或页面自己的行），不要覆盖 Vela 的 canvas。</li>
   <li>所有文案走 <code>t()</code>；Vela chrome 文案走 <code>msg()</code>。新增 key 进 <code>i18nZh/En</code>。</li>
 </ul>
@@ -2586,7 +2594,7 @@ chart.marks.add({
 
 <h3>13.2 行为</h3>
 <ul class="checklist">
-  <li>左上角事件标显示 outcome / venue / market.outcomeIndex / timeframe / 当前概率 + 事件问题；点击它打开市场选择器。</li>
+  <li>左上角事件标是「问题在上、标的在下」：问题 + <code>POLYMARKET · marketId.outcomeIndex · outcome</code>，不带 timeframe / 概率；点击它打开市场选择器。</li>
   <li>标题/读数/选择器/outcomes 全在「预测市场」面板里，画布上方不再有第二行 header。</li>
   <li>市场选择器可搜索、可用 <code>↑</code>/<code>↓</code>/<code>Enter</code>/<code>Esc</code>，打开时滚到当前市场。</li>
   <li>叠加开关打开后，同一事件其他 outcome 以 raw 0–1 曲线叠加；关闭后恢复单线；不使用 Vela Compare 的 percent scale。</li>
@@ -2640,7 +2648,7 @@ chart.marks.add({
 <h3>14.1 待决</h3>
 <ul>
   <li><b>Q1</b>：P2 的 Vela 上游改动是本仓提 PR，还是维护本地补丁？<span class="hint">影响 P2 的时间与升级策略。</span></li>
-  <li><b>Q2</b>：Δpp 默认窗口只做 24h，还是同时给 7d？<span class="hint">面板空间有限；建议 24h 主、7d 放悬停或展开。</span></li>
+  <li><b>Q2</b>：Δpp 默认窗口只做 24h，还是同时给 7d？<span class="hint">面板空间有限；建议 24h 主、7d 放悬停或展开；左上角标只放静态问题与标的。</span></li>
   <li><b>Q3</b>：预测市场面板在窄屏默认打开还是收起？<span class="hint">它是唯一读数入口；建议桌面默认开，窄屏默认收起、只留顶栏 panels 按钮。</span></li>
   <li><b>Q4</b>：event view（多个独立市场）用分格 grid 还是同图叠加？<span class="hint">单市场的多 outcome 已有 native 叠加；跨市场的 event view 建议 P3 先做 grid，复用 Vela 多 cell 与 sync。</span></li>
 </ul>
@@ -3357,8 +3365,6 @@ interface PredictionMeta {
     var button = symbolButton;
     if (button === null || state.market === null) return;
     var market = state.market;
-    var points = currentPoints();
-    var last = points.length > 0 ? points[points.length - 1].price : market.prices[state.index];
     var detail = button.querySelector('.pm-symbol-detail');
     if (detail === null) {
       button.replaceChildren();
@@ -3366,28 +3372,27 @@ interface PredictionMeta {
       detail.className = 'pm-symbol-detail';
       var line1 = document.createElement('span');
       line1.className = 'pm-symbol-line1';
+      var line2 = document.createElement('span');
+      line2.className = 'pm-symbol-line2';
       var dot = document.createElement('span');
       dot.className = 'pm-symbol-dot';
       var label = document.createElement('span');
       label.className = 'label';
-      line1.appendChild(dot);
-      line1.appendChild(label);
-      var line2 = document.createElement('span');
-      line2.className = 'pm-symbol-line2';
+      line2.appendChild(dot);
+      line2.appendChild(label);
       detail.appendChild(line1);
       detail.appendChild(line2);
       button.appendChild(detail);
     }
     detail.style.setProperty('--outcome-color', colorOf(state.index));
-    var label = detail.querySelector('.pm-symbol-line1 .label');
+    var question = detail.querySelector('.pm-symbol-line1');
+    if (question !== null) question.textContent = market.question;
+    var label = detail.querySelector('.pm-symbol-line2 .label');
     if (label !== null) {
-      label.textContent = (market.outcomes[state.index] || '—') + ' · POLYMARKET '
-        + market.id + '.' + state.index + ' · 1h · ' + probabilityText(last, market);
+      label.textContent = 'POLYMARKET · ' + market.id + '.' + state.index + ' · ' + (market.outcomes[state.index] || '—');
     }
-    var line2 = detail.querySelector('.pm-symbol-line2');
-    if (line2 !== null) line2.textContent = market.question;
     button.title = market.question;
-    button.setAttribute('aria-label', market.question + '，' + (market.outcomes[state.index] || '') + ' ' + probabilityText(last, market) + '，点击切换市场');
+    button.setAttribute('aria-label', market.question + '，标的 POLYMARKET ' + market.id + '.' + state.index + ' ' + (market.outcomes[state.index] || '') + '，点击切换市场');
   }
 
   function ensureSymbolDetail() {
