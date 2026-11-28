@@ -7,12 +7,20 @@
  * market 保留原名，绝不丢注册。
  */
 
+import { parseExecutorId } from '../../shared/trading/executor-id.ts';
+
 const TIMEFRAME = /^\d+[mhdw]$/i;
 
-/** id 的 market 段：跳过年份周期后缀（stock:1d）。 */
-export function marketSegmentOf(executorId: string): string | undefined {
-  const parts = executorId.split(':').slice(2);
+/** 市场键里的周期段（`stock:1d`）不是市场，取第一个非周期段。 */
+function marketOfMarketType(marketType: string): string | undefined {
+  const parts = marketType.split(':');
   return parts.find((part) => part !== '' && !TIMEFRAME.test(part)) ?? parts.at(-1);
+}
+
+/** 执行器 id 的 market 段；只服务「工厂没声明 marketType」的旧插件。 */
+export function marketSegmentOf(executorId: string): string | undefined {
+  const rest = parseExecutorId(executorId).marketType;
+  return rest === undefined ? undefined : marketOfMarketType(rest);
 }
 
 /** market 段 → 新执行会话 kind。 */
@@ -48,4 +56,18 @@ export function kindOfExecutorId(executorId: string): string {
   const parts = executorId.split(':');
   const pluginId = parts[1] ?? '';
   return kindOfMarket(marketSegmentOf(executorId), pluginId);
+}
+
+/**
+ * 从执行器的显式字段算 kind。
+ *
+ * 显式 `marketType` 是权威；`venue` 参与「同一个市场键在不同 provider 有不同语义」
+ * 的分支（`stock` 在长桥是港股、在华泰是 A 股）。字段都没有时返回空串，由调用方决定
+ * 是否回退到 id 推导。
+ * @param executor - 带 `marketType` / `venue` 的执行器或工厂。
+ * @returns 执行会话 kind。
+ */
+export function kindOfExecutor(executor: { readonly marketType?: string; readonly venue?: string }): string {
+  const market = executor.marketType === undefined ? undefined : marketOfMarketType(executor.marketType);
+  return kindOfMarket(market, executor.venue ?? '');
 }
