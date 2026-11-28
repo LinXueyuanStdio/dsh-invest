@@ -256,11 +256,11 @@ const SPLIT_MIN_WIDTH = 640;
 const browserFetch: FetchLike = (input, init) => (globalThis.fetch as unknown as FetchLike)(input, init);
 
 /**
- * 量面板自己的宽度,供「窄宽时把次要控件收进更多」这条布局规则使用。
+ * 量面板自己的宽度,供详情「分栏 / 整页」这条布局规则使用。
  *
  * 用回调 ref 而不是 `useEffect` + 固定节点:tab / 工作台窗口 / Vela 侧栏三处
- * 各是一个根,视图切换时节点会换。量不到时返回 0 —— 调用方据此**不折叠**工具栏,
- * 宁可保持完整也不要在纯 jsdom / 首帧里把按钮藏掉。
+ * 各是一个根,视图切换时节点会换。量不到时返回 0 —— 调用方按宽屏画,
+ * 纯 jsdom / 首帧里先给分栏,真实宽度到位后再切换。
  * @returns `[挂到面板根上的 ref, 宽度]`。
  */
 function usePanelWidth(): [(node: HTMLDivElement | null) => void, number] {
@@ -685,7 +685,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const [splitPct, setSplitPct] = useState(readSplitPct);
   const [splitDragging, setSplitDragging] = useState(false);
   const splitContentRef = useRef<HTMLDivElement | null>(null);
-  /** 同一份面板根要给两处用:定位(openRowMode)与宽度(折叠工具栏)。 */
+  /** 同一份面板根要给两处用:定位(openRowMode)与宽度(详情分栏)。 */
   const rootRefCallback = useCallback((node: HTMLDivElement | null): void => {
     rootRef.current = node;
     panelRef(node);
@@ -707,15 +707,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       visibility.dispose();
     };
   }, []);
-  /**
-   * 窄宽折叠:面板放不下时工具栏只留分组/搜索/添加/更多,其余控件进「更多」菜单。
-   *
-   * 只在 Vela 侧栏里折叠 —— 它默认 400px,是几处挂载点里最窄的一档;
-   * tab / 工作台窗口的宽度由用户自己拉,现有的容器查询已经够用。
-   */
-  const compact = props.velaPanel === true && panelWidth > 0 && panelWidth < 560;
-  /** 再窄一档:添加也进菜单,否则连分组+搜索+更多都放不下(320px 的面板)。 */
-  const tiny = compact && panelWidth < 380;
   /*
    * 详情页由核心提供(服务面里的 `instrumentDetail`),tab / 工作台窗口 / Vela
    * 侧栏三处共用同一套宽度分支:够宽就列表 + 详情分栏,窄就点行开整页、可返回。
@@ -772,13 +763,10 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const morePanelRef = useRef<HTMLDivElement | null>(null);
   const rowModeButtonRef = useRef<HTMLButtonElement | null>(null);
   const rowModePanelRef = useRef<HTMLDivElement | null>(null);
-  /**
-   * 折叠时触发器是 `display:none`,聚焦不到 —— 焦点回到「更多」这个真实入口。
-   * @param target - 未折叠时的触发器。
-   */
+  /** 弹层关闭后把焦点还给触发它的按钮。 */
   const focusBack = useCallback((target: HTMLElement | null): void => {
-    (compact ? moreButtonRef.current : target)?.focus();
-  }, [compact]);
+    target?.focus();
+  }, []);
   const closeColumns = useCallback((returnFocus: boolean): void => {
     setColumnsOpen(false);
     if (returnFocus) focusBack(columnsButtonRef.current);
@@ -795,14 +783,10 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     setRowModeOpen(false);
     if (returnFocus) focusBack(rowModeButtonRef.current);
   }, [focusBack]);
-  /*
-   * 折叠时三个弹层都挂在「更多」的锚点下(见 toolbarParts),触发器也就是「更多」；
-   * 不传它的话,点「更多」会先关弹层再开菜单,看起来像点不动。
-   */
-  useDismiss(columnsOpen, columnsPanelRef, compact ? moreButtonRef : columnsButtonRef, closeColumns);
+  useDismiss(columnsOpen, columnsPanelRef, columnsButtonRef, closeColumns);
   useDismiss(moreOpen, morePanelRef, moreButtonRef, closeMore);
-  useDismiss(filterOpen, filterPanelRef, compact ? moreButtonRef : filterButtonRef, closeFilter);
-  useDismiss(rowModeOpen, rowModePanelRef, compact ? moreButtonRef : rowModeButtonRef, closeRowMode);
+  useDismiss(filterOpen, filterPanelRef, filterButtonRef, closeFilter);
+  useDismiss(rowModeOpen, rowModePanelRef, rowModeButtonRef, closeRowMode);
   // 新建分组菜单点外面关闭:不抢焦点,也不关别的弹层。
   useEffect(() => {
     if (!createOpen) return;
@@ -1873,7 +1857,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    *
    * 量不到尺寸(jsdom / 首帧)时用「贴着触发器、默认宽度」:那是一个合法布局,
    * 不是猜出来的坐标。
-   * @param trigger - 这个弹层挂在谁下面;折叠时是「更多」,否则是行模式按钮。
+   * @param trigger - 这个弹层挂在谁下面。
    */
   const openRowMode = (trigger: HTMLElement | null = rowModeButtonRef.current): void => {
     const button = trigger?.getBoundingClientRect();
@@ -1970,57 +1954,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     'aria-label': t('chrome.more'),
     'data-testid': 'more-menu',
   },
-  /*
-   * 折叠后工具栏只留分组/搜索/添加/更多,被收进来的控件在这里给同一个入口。
-   * 弹层(筛选/行模式/列)本身挪进了「更多」的锚点(见 toolbarParts),
-   * 所以这里只开各自的开合状态。
-   */
-  compact && hotbar.filter
-    ? createElement('button', {
-      type: 'button',
-      role: 'menuitem',
-      className: 'dsh-invest-watchlist-menu-item',
-      'data-action': 'filter',
-      onClick: () => { closeMore(false); setFilterOpen(true); },
-    }, t('filter.title'))
-    : null,
-  compact && hotbar.rowmode
-    ? createElement('button', {
-      type: 'button',
-      role: 'menuitem',
-      className: 'dsh-invest-watchlist-menu-item',
-      'data-action': 'rowmode',
-      onClick: () => { closeMore(false); openRowMode(moreButtonRef.current); },
-    }, t('rowMode.title'))
-    : null,
-  compact && hotbar.columns
-    ? createElement('button', {
-      type: 'button',
-      role: 'menuitem',
-      className: 'dsh-invest-watchlist-menu-item',
-      'data-action': 'columns',
-      onClick: () => { closeMore(false); setColumnsOpen(true); },
-    }, t('chrome.columns'))
-    : null,
-  compact
-    ? createElement('button', {
-      type: 'button',
-      role: 'menuitem',
-      className: 'dsh-invest-watchlist-menu-item',
-      'data-action': 'settings',
-      onClick: () => { closeMore(false); openSettings(); },
-    }, t('tableSettings.title'))
-    : null,
-  tiny && activeDynamic === undefined
-    ? createElement('button', {
-      type: 'button',
-      role: 'menuitem',
-      className: 'dsh-invest-watchlist-menu-item',
-      'data-action': 'add',
-      onClick: () => { closeMore(false); setAddOpen(true); },
-    }, t('batch.open'))
-    : null,
-  compact ? createElement('div', { className: 'dsh-invest-watchlist-group-separator', role: 'separator' }) : null,
   props.invest?.features.includes('windowType') === true
     ? createElement('button', {
       type: 'button',
@@ -2212,18 +2145,11 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       .map((item) => String(item.instrumentId)),
   );
 
-  /*
-   * 「更多」按钮。折叠时它同时是三个被收进来的弹层的触发器,所以展开态要一起算;
-   * 筛选生效时在它身上点一个强调色,否则收进去之后用户看不出列表被筛过。
-   */
-  const moreExpanded = moreOpen
-    || (compact && (filterOpen || rowModeOpen || columnsOpen));
+  const moreExpanded = moreOpen;
   const moreButton = createElement('button', {
     type: 'button',
     ref: moreButtonRef,
-    className: `dsh-invest-watchlist-icon-button${moreExpanded ? ' is-open' : ''}`
-      + (compact && (filter.asset !== 'all' || filter.venue !== 'all' || filter.market !== 'all' || filter.favoritesOnly)
-        ? ' is-filtered' : ''),
+    className: `dsh-invest-watchlist-icon-button${moreExpanded ? ' is-open' : ''}`,
     'data-testid': 'more-button',
     'aria-label': t('chrome.more'),
     title: t('chrome.more'),
@@ -2405,25 +2331,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       moreOpen ? moreMenu : null),
   };
   /*
-   * 折叠:把筛选/行模式/列整组(按钮 + 弹层)挪进「更多」的锚点。弹层是相对
-   * **自己的锚点**定位的,所以留在工具栏原位置会开在「更多」左边很远的地方;
-   * 挪进来之后按钮由 CSS 隐去,弹层仍从「更多」下方展开,一个入口一个位置。
-   */
-  const collapsedKit = compact
-    ? [toolbarParts.filter, toolbarParts.rowmode, toolbarParts.columns]
-    : [];
-  if (compact) {
-    toolbarParts.more = createElement('div', {
-      key: 'more',
-      className: 'dsh-invest-watchlist-toolbar-anchor is-more-anchor is-popover-host',
-      'data-hotbar-key': 'more',
-    },
-    moreButton,
-    moreOpen ? moreMenu : null,
-    ...collapsedKit);
-  }
-
-  /*
    * 添加/设置/更多不是「这一屏怎么排」的可重排项,但设置必须紧挨在更多左边。
    * 动态分组不允许手动加票,只保留动态条里的「刷新」。
    */
@@ -2456,13 +2363,12 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     className: 'dsh-invest-watchlist-icon', size: GLYPH_SIZE, strokeWidth: 1.75, 'aria-hidden': 'true',
   })));
   /*
-   * 折叠时筛选/行模式/列已经挪进「更多」的锚点,这里不能再画一遍。
-   * 其余键照旧:顺序表永远包含全部键,显隐另由 `hotbar-no-*` 决定。
+   * 顺序表永远包含全部键,显隐另由 `hotbar-no-*` 决定;分组入口在上一行的
+   * tablist 里,工具栏不再重复画一次。
    */
-  const collapsedKeys: readonly HotbarKey[] = compact ? ['filter', 'rowmode', 'columns'] : [];
   const toolbarItems: ReactNode[] = hotbarOrder.flatMap((key) => (key === 'more'
     ? [batchAddButton, settingsButton, toolbarParts[key]]
-    : key === 'group' || collapsedKeys.includes(key) ? [] : [toolbarParts[key]]));
+    : key === 'group' ? [] : [toolbarParts[key]]));
   if (!hotbarOrder.includes('more')) toolbarItems.push(batchAddButton, settingsButton);
   const toolbar = createElement('div', {
     className: 'dsh-invest-watchlist-toolbar',
@@ -2494,8 +2400,11 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       className: `dsh-invest-watchlist-group-tab${activeGroup === GROUP_ALL ? ' is-active' : ''}`,
       'data-testid': 'group-tab-all',
       'data-group-id': GROUP_ALL,
+      title: t('group.all'),
       onClick: () => chooseGroup(GROUP_ALL),
-    }, t('group.all'), createElement('span', { className: 'dsh-invest-watchlist-group-tab-count' }, String(document?.items.length ?? 0)))
+    },
+    createElement('span', { className: 'dsh-invest-watchlist-group-tab-label' }, t('group.all')),
+    createElement('span', { className: 'dsh-invest-watchlist-group-tab-count' }, String(document?.items.length ?? 0)))
     : null,
   ...groupOptions(orderedGroups).map((option) => createElement('button', {
     key: option.id,
@@ -2505,8 +2414,10 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     className: `dsh-invest-watchlist-group-tab${activeGroup === option.id ? ' is-active' : ''}${option.dynamic ? ' is-dynamic' : ''}`,
     'data-testid': `group-tab-${option.id}`,
     'data-group-id': option.id,
+    title: option.label,
     onClick: () => chooseGroup(option.id),
-  }, option.label,
+  },
+  createElement('span', { className: 'dsh-invest-watchlist-group-tab-label' }, option.label),
   createElement('span', { className: 'dsh-invest-watchlist-group-tab-count' }, String(groupCount(option.id)))))),
   createElement('div', { className: 'dsh-invest-watchlist-group-tabs-end' },
     createElement('button', {
@@ -2607,15 +2518,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const presentationClasses = `${prefs.density === 'compact' ? ' is-compact' : ''}`
     + `${prefs.colorScheme === 'intl' ? ' is-intl' : ''}`
     + `${iconStyle === 'hide' ? ' is-hide-icons' : ''}`
-    + `${iconStyle === 'monochrome' ? ' is-monochrome-icons' : ''}`
-    + `${compact ? ' is-toolbar-compact' : ''}`
-    + `${tiny ? ' is-toolbar-tiny' : ''}`;
-  /*
-   * 折叠时「更多」是唯一入口:用户把它关掉就等于把筛选/行模式/列/设置一起藏了,
-   * 所以这一档强制它可见(其余键仍按用户的显隐设置)。
-   */
+    + `${iconStyle === 'monochrome' ? ' is-monochrome-icons' : ''}`;
   const hotbarHideSuffix = HOTBAR_KEYS
-    .filter((key) => !hotbar[key] && !(compact && key === 'more'))
+    .filter((key) => !hotbar[key])
     .map((key) => ` hotbar-no-${key}`)
     .join('');
   const addDialog = addOpen

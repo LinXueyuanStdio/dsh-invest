@@ -29,6 +29,12 @@ describe('样式表', () => {
     expect(WATCHLIST_CSS).toContain('@container');
   });
 
+  it('分组 tablist 比工具栏高一档,组名有截断上限', () => {
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-group-tabs \{[^}]*height: 34px/);
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-group-tab-label \{[^}]*max-width: 168px/);
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-group-tab-label \{[^}]*overflow: hidden/);
+  });
+
   it('主题令牌都带 fallback', () => {
     const tokens = [...WATCHLIST_CSS.matchAll(/var\((--dsw-[a-z0-9-]+)\)/g)].map((match) => match[1]);
     expect(tokens).toEqual([]);

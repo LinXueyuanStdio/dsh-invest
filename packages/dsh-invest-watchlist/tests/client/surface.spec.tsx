@@ -2097,68 +2097,40 @@ describe('窄表面的列与横向滚动', () => {
     return made;
   }
 
-  it('Vela 侧栏窄到 400:筛选/行模式/列挪进「更多」,设置也收进去', async () => {
-    makeFetch();
-    const { view } = await renderInVelaPanel(400);
-    const root = part(view, 'watchlist-surface') as HTMLElement;
-    expect(root.className).toContain('is-toolbar-compact');
-    expect(root.className).not.toContain('is-toolbar-tiny');
-    // 三个控件整组挂进「更多」的锚点;设置留在原位但带 is-settings-anchor(由 CSS 隐藏)。
-    expect(root.querySelector('.is-more-anchor > .is-filter-anchor')).not.toBeNull();
-    expect(root.querySelector('.is-more-anchor > .is-rowmode-anchor')).not.toBeNull();
-    expect(root.querySelector('.is-more-anchor > .is-columns-anchor')).not.toBeNull();
-    expect(root.querySelector('.is-settings-anchor')).not.toBeNull();
-    // 工具栏里不再有它们(不在「更多」之外)。
-    expect(root.querySelector('.dsh-invest-watchlist-toolbar > .is-filter-anchor')).toBeNull();
-
-    await click(part(view, 'more-button') as HTMLElement);
-    const more = part(view, 'more-menu') as HTMLElement;
-    expect(more).not.toBeNull();
-    const actions = [...more.querySelectorAll('[data-action]')].map((one) => one.getAttribute('data-action'));
-    expect(actions).toContain('filter');
-    expect(actions).toContain('rowmode');
-    expect(actions).toContain('columns');
-    expect(actions).toContain('settings');
-    // 400px 还放得下「添加」,不折叠它。
-    expect(actions).not.toContain('add');
-
-    // 从「更多」打开列弹层:弹层挂在同一个锚点下,菜单收起。
-    await click([...more.querySelectorAll('[data-action]')].find((one) => one.getAttribute('data-action') === 'columns') as HTMLElement);
-    expect(part(view, 'columns-popover')).not.toBeUndefined();
-    expect(part(view, 'more-menu')).toBeUndefined();
-    view.unmount();
-  });
-
-  it('Vela 侧栏窄到 320:添加也进菜单;宽度回到 700 后工具栏复原', async () => {
+  it('Vela 侧栏 400/320 都不折叠:筛选/行模式/列/设置/添加留在工具栏', async () => {
     makeFetch();
     const resize = stubPanelWidth();
     const { view } = render({ velaPanel: true });
     await flush(async () => { await Promise.resolve(); });
-    await flush(() => { resize.resize(320); });
-    const root = part(view, 'watchlist-surface') as HTMLElement;
-    expect(root.className).toContain('is-toolbar-tiny');
+
+    for (const width of [400, 320]) {
+      await flush(() => { resize.resize(width); });
+      const root = part(view, 'watchlist-surface') as HTMLElement;
+      // 工具栏独占面板整宽,320(面板最小宽)也放得下全部控件。
+      expect(root.className).not.toContain('is-toolbar-compact');
+      for (const id of [
+        'filter-button', 'rowmode-button', 'columns-button', 'table-settings-button', 'batch-add-button',
+      ]) {
+        expect(root.querySelector(`[data-testid="${id}"]`)).not.toBeNull();
+      }
+    }
+
+    // 「更多」只留文档动作,不再承载被折叠的控件。
     await click(part(view, 'more-button') as HTMLElement);
     const more = part(view, 'more-menu') as HTMLElement;
     const actions = [...more.querySelectorAll('[data-action]')].map((one) => one.getAttribute('data-action'));
-    expect(actions).toContain('add');
-    await click(part(view, 'more-button') as HTMLElement);
-
-    await flush(() => { resize.resize(700); });
-    expect(root.className).not.toContain('is-toolbar-compact');
-    expect(root.querySelector('.is-more-anchor > .is-columns-anchor')).toBeNull();
-    expect(root.querySelector('.dsh-invest-watchlist-toolbar > .is-columns-anchor')).not.toBeNull();
+    expect(actions).toEqual(['open-window', 'import', 'export', 'reset']);
     view.unmount();
   });
 
-  it('tab / 工作台窗口不折叠:工具栏一直完整', async () => {
+  it('tab / 工作台窗口的工具栏也一直完整', async () => {
     makeFetch();
     const resize = stubPanelWidth();
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await flush(() => { resize.resize(340); });
-    const root = part(view, 'watchlist-surface') as HTMLElement;
-    expect(root.className).not.toContain('is-toolbar-compact');
     expect(part(view, 'table-settings-button')).not.toBeUndefined();
+    expect(part(view, 'columns-button')).not.toBeUndefined();
     view.unmount();
   });
 });
@@ -2286,12 +2258,9 @@ describe('表格样式契约', () => {
     expect(block).not.toContain('.is-chrome');
   });
 
-  it('Vela 侧栏折叠:设置/添加按类隐藏,被收进「更多」的控件只留弹层', () => {
-    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-root\.is-toolbar-compact \.is-settings-anchor/);
-    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-root\.is-toolbar-tiny \.is-add-anchor/);
-    expect(WATCHLIST_CSS).toMatch(/\.is-popover-host > \.is-columns-anchor > \.dsh-invest-watchlist-icon-button \{\s*display: none/);
-    expect(WATCHLIST_CSS).toMatch(/\.is-popover-host > \.is-rowmode-anchor > \.dsh-invest-watchlist-rowmode \{\s*left: auto !important;\s*right: 0 !important/);
-    // 工具栏与表格同处面板根,折叠阈值直接按面板宽度走,不再有 header 槽的第二套查询。
+  it('工具栏不再有折叠态:没有 is-toolbar-compact / is-chrome 的隐藏规则', () => {
+    expect(WATCHLIST_CSS).not.toContain('is-toolbar-compact');
+    expect(WATCHLIST_CSS).not.toContain('is-toolbar-tiny');
     expect(WATCHLIST_CSS).not.toContain('.is-chrome');
   });
 
@@ -4384,6 +4353,25 @@ describe('主从布局:自选 + 标的详情', () => {
   });
 
 describe('自选分组 tablist 与管理', () => {
+  it('分组名过长时只截断显示,title 保留完整名称', async () => {
+    const doc = baseDocument();
+    const longName = '消费电子与半导体设备材料供应链观察清单';
+    makeFetch({
+      ...doc,
+      groups: doc.groups.map((group) => (group.id === 'g2' ? { ...group, name: longName } : group)),
+    });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+
+    const tab = part(view, 'group-tab-g2');
+    expect(tab?.getAttribute('title')).toBe(longName);
+    expect(tab?.querySelector('.dsh-invest-watchlist-group-tab-label')?.textContent).toBe(longName);
+    // 截断交给 CSS:标签有最大宽度与省略号,tab 本身不换行。
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-group-tab-label \{[^}]*max-width: 168px/);
+    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-group-tab-label \{[^}]*text-overflow: ellipsis/);
+    view.unmount();
+  });
+
   it('点分组 tab 记录当天的浏览计数并写回 hosts 文档', async () => {
     const fake = makeFetch();
     const { view } = render();

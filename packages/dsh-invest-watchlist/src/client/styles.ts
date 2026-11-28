@@ -72,28 +72,6 @@ const CSS = `
   font-size: 13px;
 }
 
-/*
- * 折叠(surface 按面板宽度判定,类挂在根上):工具栏只留分组/搜索/添加/更多。
- * 筛选/行模式/列是整组挪进「更多」的锚点,所以这里只隐去它们原来的按钮;
- * 设置与添加留在原位,直接隐去。入口在「更多」菜单里,不会丢功能。
- */
-.dsh-invest-watchlist-root.is-toolbar-compact .is-settings-anchor,
-.dsh-invest-watchlist-root.is-toolbar-tiny .is-add-anchor {
-  display: none !important;
-}
-
-/* 被收进「更多」锚点的三个控件:触发按钮不画,弹层从「更多」下方朝左展开。 */
-.dsh-invest-watchlist-root .is-popover-host > .is-filter-anchor > .dsh-invest-watchlist-icon-button,
-.dsh-invest-watchlist-root .is-popover-host > .is-rowmode-anchor > .dsh-invest-watchlist-icon-button,
-.dsh-invest-watchlist-root .is-popover-host > .is-columns-anchor > .dsh-invest-watchlist-icon-button {
-  display: none !important;
-}
-
-.dsh-invest-watchlist-root .is-popover-host > .is-rowmode-anchor > .dsh-invest-watchlist-rowmode {
-  left: auto !important;
-  right: 0 !important;
-}
-
 /* Vela 面板里的内容区同样要能收缩,详情才能自己滚动而不是把表格顶出去。 */
 .dsh-invest-watchlist-root.is-vela-panel .dsh-invest-watchlist-content {
   min-height: 0;
@@ -3549,7 +3527,7 @@ const CSS = `
   align-items: center;
   gap: 2px;
   min-width: 0;
-  height: 28px;
+  height: 34px;
   padding: 0 8px;
   border-bottom: 1px solid var(--wl-border);
 }
@@ -3593,6 +3571,16 @@ const CSS = `
   border-bottom-color: var(--wl-accent);
   color: var(--wl-text);
   font-weight: 600;
+}
+
+/* 组名先截断再滚动:名字再长也只是一屏里的一段,整行横向滚动留给 tab 本身的数量。 */
+.dsh-invest-watchlist-group-tab-label {
+  display: block;
+  min-width: 0;
+  max-width: 168px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dsh-invest-watchlist-group-tab.is-dynamic {
