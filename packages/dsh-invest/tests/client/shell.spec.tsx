@@ -846,6 +846,62 @@ describe('导航', () => {
     expect(shell.getSnapshot().path).toBe('chart');
   });
 
+  test('openBrowserTab: 有浏览器 tab 类型时带 url 打开,没有就如实返回 false', () => {
+    const ctx = new TestCtx();
+    const shell = mountTestShell(ctx);
+    const opened: Array<[string, unknown]> = [];
+    ctx.provide('sidebarRight', {
+      openTab: (kind: string, options?: unknown) => { opened.push([kind, options]); },
+    });
+    // TestCtx 没有 `get()`;真实 cordis 一直有,这里按同形补一个读面。
+    const registry = {
+      register: () => () => {},
+      get: (kind: string) => (kind === 'browser' ? { id: 'browser' } : undefined),
+    };
+    ctx.provide('sidebarRightTabs', registry);
+    (ctx as unknown as { get(name: string): unknown }).get = (name: string) =>
+      (name === 'sidebarRightTabs' ? registry : undefined);
+
+    expect(shell.openBrowserTab('https://example.com/a')).toBe(true);
+    expect(opened).toEqual([['browser', { params: { url: 'https://example.com/a' } }]]);
+
+    // 这个部署没装浏览器 tab 类型(Web profile 默认如此):不开,也不退回我们的 tab。
+    (ctx as unknown as { get(name: string): unknown }).get = () => ({
+      register: () => () => {},
+      get: () => undefined,
+    });
+    opened.length = 0;
+    expect(shell.openBrowserTab('https://example.com/b')).toBe(false);
+    expect(opened).toEqual([]);
+  });
+
+  test('openBrowserTab: 宿主拒绝(没有在屏会话)时返回 false,不抛出', () => {
+    const ctx = new TestCtx();
+    const shell = mountTestShell(ctx);
+    const registry = { register: () => () => {}, get: () => ({ id: 'browser' }) };
+    ctx.provide('sidebarRightTabs', registry);
+    (ctx as unknown as { get(name: string): unknown }).get = () => registry;
+    ctx.provide('sidebarRight', {
+      openTab: () => { throw new Error('no session surface is mounted'); },
+    });
+
+    expect(shell.openBrowserTab('https://example.com/a')).toBe(false);
+  });
+
+  test('openBrowserTab: 右侧栏服务还没到时不排队(与 openTab 不同)', () => {
+    const ctx = new TestCtx();
+    const shell = mountTestShell(ctx);
+    const registry = { register: () => () => {}, get: () => ({ id: 'browser' }) };
+    ctx.provide('sidebarRightTabs', registry);
+    (ctx as unknown as { get(name: string): unknown }).get = () => registry;
+
+    expect(shell.openBrowserTab('https://example.com/a')).toBe(false);
+    const opened: string[] = [];
+    ctx.provide('sidebarRight', { openTab: (kind: string) => { opened.push(kind); } });
+    // 服务晚到也不会补开一个用户可能已经改主意不要的 tab。
+    expect(opened).toEqual([]);
+  });
+
   test('openTab 在服务晚到时只记最后一个 kind', () => {
     const ctx = new TestCtx();
     const shell = mountTestShell(ctx);

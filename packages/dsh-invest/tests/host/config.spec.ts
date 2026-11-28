@@ -190,11 +190,13 @@ describe('resolvePrefs', () => {
   });
 
   test('普通值(没有 .volatile() 的 schemastery)直接读', () => {
-    expect(resolvePrefs({ panelSwitch: 'ask' })).toEqual({ panelSwitch: 'ask', pinToSidebar: true, colorScheme: 'cn' });
-    expect(resolvePrefs({ panelSwitch: 'switch' })).toEqual({ panelSwitch: 'switch', pinToSidebar: true, colorScheme: 'cn' });
-    expect(resolvePrefs({ pinToSidebar: false })).toEqual({ panelSwitch: 'switch', pinToSidebar: false, colorScheme: 'cn' });
-    expect(resolvePrefs({ colorScheme: 'intl' })).toEqual({ panelSwitch: 'switch', pinToSidebar: true, colorScheme: 'intl' });
+    expect(resolvePrefs({ panelSwitch: 'ask' })).toEqual({ ...DEFAULT_PREFS, panelSwitch: 'ask' });
+    expect(resolvePrefs({ panelSwitch: 'switch' })).toEqual(DEFAULT_PREFS);
+    expect(resolvePrefs({ pinToSidebar: false })).toEqual({ ...DEFAULT_PREFS, pinToSidebar: false });
+    expect(resolvePrefs({ colorScheme: 'intl' })).toEqual({ ...DEFAULT_PREFS, colorScheme: 'intl' });
     expect(resolvePrefs({ colorScheme: 'jp' })).toEqual(DEFAULT_PREFS);
+    expect(resolvePrefs({ externalLinkOpening: 'in-app' })).toEqual({ ...DEFAULT_PREFS, externalLinkOpening: 'in-app' });
+    expect(resolvePrefs({ externalLinkOpening: 'sidebar' })).toEqual(DEFAULT_PREFS);
   });
 
   test('Volatile 引用要穿过 get() 才读得到值', () => {
@@ -203,7 +205,7 @@ describe('resolvePrefs', () => {
     const resolved = Config({ panelSwitch: 'ask', pinToSidebar: false });
     expect(typeof (resolved as { panelSwitch: unknown }).panelSwitch).toBe('object');
     expect(typeof (resolved as { pinToSidebar: unknown }).pinToSidebar).toBe('object');
-    expect(resolvePrefs(resolved as never)).toEqual({ panelSwitch: 'ask', pinToSidebar: false, colorScheme: 'cn' });
+    expect(resolvePrefs(resolved as never)).toEqual({ ...DEFAULT_PREFS, panelSwitch: 'ask', pinToSidebar: false });
   });
 
   test('过期/非法值降级为默认值(loose 生效)', () => {

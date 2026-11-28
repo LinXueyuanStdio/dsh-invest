@@ -154,7 +154,7 @@ export function normalizeBinding(value: ShellBinding): ShellBinding {
  */
 interface SidebarRightFace {
   /** 展开右侧栏,并把该 kind 的 tab 打开或切过去。 */
-  openTab(kind: string): void;
+  openTab(kind: string, options?: Record<string, unknown>): void;
   /** 右侧栏当前是否展开。 */
   isExpanded?(): boolean;
   /** 当前活动 tab;没有 on-screen surface 时 undefined。 */
@@ -280,6 +280,18 @@ export interface Shell {
    * （同一事件的第二步）。
    */
   openTab(kind: string): void;
+  /**
+   * 用宿主的浏览器 tab 打开一个地址,返回「真的开了」。
+   *
+   * 外部链接的应用内落点之一(`client/external-link.ts`):右栏 tab 里点链接时,
+   * 新开一个浏览器 tab 而不是把整页换掉。做不到的三种情况(宿主没装浏览器 tab
+   * 类型、右侧栏服务没到、没有在屏会话)都返回 `false` —— 调用方据此退回系统
+   * 浏览器。**不排队**:等一会儿再开一个用户已经改主意要别的去处的 tab 是更糟的
+   * 失败。
+   * @param url - 绝对 http(s) 地址。
+   * @returns 是否已经让宿主开了 tab。
+   */
+  openBrowserTab(url: string): boolean;
   /**
    * 把窗口切到某个会话,并等它真的翻过去。
    *
@@ -712,13 +724,43 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
       return '宿主里还没有 sidebarRight 服务';
     }
     pendingOpenKind = undefined;
+    return openTabNow(face, kind, undefined);
+  }
+
+  /**
+   * 立刻开一个 tab;服务没到就是失败,不排队(见 {@link Shell.openBrowserTab})。
+   * @param face - 右侧栏服务面。
+   * @param kind - tab 类型。
+   * @param options - 该类型的导航参数。
+   * @returns 失败原因;成功了就是 undefined。
+   */
+  function openTabNow(face: SidebarRightFace, kind: string, options: Record<string, unknown> | undefined): string | undefined {
     try {
-      face.openTab(kind);
+      face.openTab(kind, options);
       return undefined;
     } catch (error) {
       const message = describeError(error);
       warn(`打开 ${kind} tab 失败:${message}`);
       return message;
+    }
+  }
+
+  /**
+   * 宿主有没有注册浏览器 tab 类型。
+   *
+   * 这是「能不能应用内打开」的唯一判据:Web profile 默认不开那个包,桌面端才开
+   * (见宿主 `ui-sidebar-browser` 的 README)。没有它时 `openTab('browser')` 会
+   * 抛「unknown kind」,而那次抛错会被折成一条 warn,调用方拿不到「该退回」的信号。
+   * @returns 有就 true。
+   */
+  function browserTabAvailable(): boolean {
+    const registry = asRecord(ctx.get?.('sidebarRightTabs'));
+    const get = registry?.get;
+    if (typeof get !== 'function') return false;
+    try {
+      return (get as (this: unknown, kind: string) => unknown).call(registry, 'browser') !== undefined;
+    } catch {
+      return false;
     }
   }
 
@@ -769,8 +811,13 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
        * 但宿主里 openTab 会抛错,于是 navigate 永远打不开 tab。
        */
       const face: SidebarRightFace = {
-        openTab: (kind: string) => {
-          (openTab as (this: unknown, kind: string) => void).call(service, kind);
+        openTab: (kind: string, options?: Record<string, unknown>) => {
+          /*
+           * `options` 必须原样透传:宿主浏览器 tab 的地址就在 `params.url` 里
+           * (`SidebarRightTabParamsMap.browser`),丢了它开出来的是一张空标签页。
+           */
+          (openTab as (this: unknown, kind: string, options?: Record<string, unknown>) => void)
+            .call(service, kind, options);
         },
         ...(typeof service.isExpanded === 'function'
           ? {
@@ -1264,6 +1311,11 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
     },
 
     openTab: activateTab,
+
+    openBrowserTab(url) {
+      if (!browserTabAvailable() || sidebarFace === undefined) return false;
+      return openTabNow(sidebarFace, 'browser', { params: { url } }) === undefined;
+    },
 
     switchOnScreen,
 

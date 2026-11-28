@@ -613,6 +613,16 @@ export function makeSettingsCard(
             disabled={disabled}
             onChange={(next) => { settings.set('pinToSidebar', next); }}
           />
+          <PrefChoice
+            label={kit.t('settings.externalLinkOpening')}
+            value={prefs.externalLinkOpening}
+            options={[
+              { value: 'browser', label: kit.t('settings.externalLinkBrowser') },
+              { value: 'in-app', label: kit.t('settings.externalLinkInApp') },
+            ]}
+            disabled={disabled}
+            onChange={(next) => { settings.set('externalLinkOpening', next); }}
+          />
         </section>
         <WorkspaceSettingsSections t={kit.t} {...(workspaceSettings === undefined ? {} : { api: workspaceSettings })} />
         <section className="dsh-invest-pref-section">

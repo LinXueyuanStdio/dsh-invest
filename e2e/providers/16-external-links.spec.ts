@@ -1,0 +1,109 @@
+/**
+ * 用户故事：插件详情页的「外部链接」开关，以及应用内打开后的浏览页。
+ *
+ * 轨迹：Plugins → 「投资」详情页 → 外部链接切到「应用内打开」→ 刷新后仍是应用内打开
+ * → 左栏「投资」进工作台 → 设置 → 关于 → 点 GitHub → 关掉弹窗后，页面栈里压着一页
+ * 应用内浏览器（地址是 github.com），返回回到底下那一页。
+ *
+ * 为什么点「关于」里的链接：它在**左栏全局面板**（`main` 席位）里、不依赖任何行情
+ * 数据，是这条路径上最稳的一个外部链接。
+ */
+import { expect, test } from '@playwright/test';
+import { appUrl, passModalGates, suppressOnboarding } from '../trading/helpers.ts';
+
+/** 打开 Plugins 页并进入「投资」详情页。 */
+async function openInvestPluginPage(page: import('@playwright/test').Page): Promise<void> {
+  const plugins = page.getByRole('button', { name: /^Plugins$|^插件$/ }).first();
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    await passModalGates(page);
+    if (await plugins.click({ timeout: 3_000 }).then(() => true, () => false)) break;
+    await page.waitForTimeout(500);
+  }
+  const card = page.getByRole('button', { name: /^(View|查看) (投资|Invest)$/ }).first();
+  await expect(card).toBeVisible({ timeout: 20_000 });
+  await card.click({ timeout: 10_000 });
+  await expect(page.getByTestId('settings-board')).toBeVisible({ timeout: 20_000 });
+}
+
+/** 外部链接那一行的下拉触发按钮（可访问名称带当前取值）。 */
+function externalLinksTrigger(page: import('@playwright/test').Page) {
+  return page.getByRole('button', { name: /^(External links|外部链接):/ }).first();
+}
+
+test('外部链接开关写进宿主偏好，左栏全局面板里点链接压一页应用内浏览器', async ({ page }, testInfo) => {
+  test.setTimeout(240_000);
+  await suppressOnboarding(page);
+  await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(2_000);
+  await passModalGates(page);
+
+  // 1. 默认是「浏览器打开」：升级后点链接的去向不变。
+  await openInvestPluginPage(page);
+  const trigger = externalLinksTrigger(page);
+  await trigger.scrollIntoViewIfNeeded();
+  await expect(trigger).toContainText(/Open in browser|浏览器打开/);
+  await page.screenshot({ path: testInfo.outputPath('external-links-default.png'), fullPage: true });
+
+  // 2. 切到「应用内打开」，按钮上立刻显示新取值（乐观回显）。
+  await trigger.click();
+  await page.getByRole('menuitem', { name: /^(Open in app|应用内打开)$/ }).click();
+  await expect(trigger).toContainText(/Open in app|应用内打开/);
+  await page.screenshot({ path: testInfo.outputPath('external-links-in-app.png'), fullPage: true });
+
+  // 3. 刷新后还是它：说明写进了宿主的偏好（volatile 字段），不只是屏幕上的状态。
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(1_500);
+  await passModalGates(page);
+  await openInvestPluginPage(page);
+  await expect(externalLinksTrigger(page)).toContainText(/Open in app|应用内打开/);
+
+  // 4. 从左栏入口进工作台（main 席位）→ 图表页 → 设置 → 关于。
+  const entry = page.getByRole('button', { name: /^(Invest|投资)$/ }).first();
+  await expect(entry).toBeVisible({ timeout: 20_000 });
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    await passModalGates(page);
+    try {
+      await entry.click({ timeout: 5_000 });
+      break;
+    } catch (error) {
+      if (attempt === 3) throw error;
+      await page.waitForTimeout(600);
+    }
+  }
+  await expect(page.locator('.dsh-invest-home-root, .dsh-invest-chart-root').first())
+    .toBeVisible({ timeout: 20_000 });
+  const chartNav = page.locator('.dsh-invest-nav-item[data-nav-id="chart"]');
+  if (await chartNav.isVisible().catch(() => false)) await chartNav.click({ timeout: 8_000 });
+
+  const dialog = page.locator('.dsh-invest-dialog');
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    await passModalGates(page);
+    if (await dialog.isVisible().catch(() => false)) break;
+    await page.locator('.dsh-invest-chart-settings').click({ timeout: 2_000 }).catch(() => {});
+    await page.waitForTimeout(300);
+  }
+  await expect(dialog).toBeVisible({ timeout: 20_000 });
+  await dialog.getByRole('tab', { name: /^(About|关于)$/ }).click({ timeout: 10_000 });
+  const github = dialog.locator('.dsh-invest-dialog-link', { hasText: 'GitHub' }).first();
+  await expect(github).toBeVisible({ timeout: 10_000 });
+  await github.click({ timeout: 10_000 });
+
+  // 应用内打开：没有弹出新页面，弹窗还在（我们只是往页面栈里压了一页）。
+  await page.waitForTimeout(400);
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: /^(Close|关闭)$/i }).first().click({ timeout: 8_000 });
+  await expect(dialog).toBeHidden({ timeout: 10_000 });
+
+  const browserPage = page.locator('.dsh-invest-browser-page');
+  await expect(browserPage).toBeVisible({ timeout: 10_000 });
+  await expect(browserPage.locator('.dsh-invest-browser-page-address')).toContainText('github.com');
+  await expect(browserPage.locator('.dsh-invest-page-title')).toContainText('GitHub');
+  const src = await browserPage.locator('.dsh-invest-browser-page-frame').getAttribute('src');
+  expect(src).toContain('github.com');
+  await page.screenshot({ path: testInfo.outputPath('external-links-browser-page.png') });
+
+  // 5. 返回回到底下的工作台。
+  await browserPage.locator('.dsh-invest-page-back').click({ timeout: 8_000 });
+  await expect(page.locator('.dsh-invest-browser-page')).toHaveCount(0);
+  await expect(page.locator('.dsh-invest-chart-root')).toBeVisible({ timeout: 15_000 });
+});
