@@ -16,9 +16,11 @@
  * @module dsh-invest/client/link-menu
  */
 
+import { createElement, type ReactElement } from 'react';
+import { AppWindow, Copy, SquareArrowOutUpRight } from 'lucide-react';
 import { describeError } from '../shared/errors.ts';
 import type { ClientCtx } from './types.ts';
-import { asRecord } from './services.ts';
+import { asRecord, entrySeated, slotsOf } from './services.ts';
 import {
   canOpenInApp,
   openInSystemBrowser,
@@ -28,6 +30,25 @@ import {
 
 /** 我们注册的目标族。带命名空间，避免与宿主或其他插件的 kind 相撞。 */
 export const LINK_MENU_TARGET = 'dsh-invest.link';
+
+/**
+ * 菜单项图标在宿主 `contextMenu.icon` 席位上的 key。
+ *
+ * 宿主只按 key 找渲染器（`ui-open-in-app` 也是这么注册它的 reveal/copy/sidebar 图标的），
+ * 所以动作与渲染器共用同一组常量，改一处不会只改一半（只改动作 = 图标静默消失）。
+ */
+export const LINK_MENU_ICONS = {
+  inApp: 'dsh-invest.link.in-app',
+  browser: 'dsh-invest.link.browser',
+  copy: 'dsh-invest.link.copy',
+} as const;
+
+/** key → 图标组件；宿主渲染菜单项时按 `action.icon.key` 找它。 */
+const LINK_MENU_ICON_VIEWS: Record<string, () => ReactElement> = {
+  [LINK_MENU_ICONS.inApp]: () => createElement(AppWindow, { size: 14, 'aria-hidden': true }),
+  [LINK_MENU_ICONS.browser]: () => createElement(SquareArrowOutUpRight, { size: 14, 'aria-hidden': true }),
+  [LINK_MENU_ICONS.copy]: () => createElement(Copy, { size: 14, 'aria-hidden': true }),
+};
 
 /** 目标快照（menu 打开时捕获，之后的导航不影响这一次选择）。 */
 export interface LinkMenuTarget {
@@ -39,6 +60,8 @@ export interface LinkMenuTarget {
 export interface LinkMenuAction {
   readonly id: string;
   readonly label: string;
+  /** 宿主按 key 从 `contextMenu.icon` 席位取渲染器。 */
+  readonly icon?: { readonly key: string };
   readonly disabled?: boolean;
   /** `run` 拒绝时宿主展示这句。 */
   readonly failureLabel?: string;
@@ -114,17 +137,20 @@ export function linkMenuActions(
     {
       id: 'in-app',
       label: options.t('linkMenu.inApp'),
+      icon: { key: LINK_MENU_ICONS.inApp },
       disabled: !inApp,
       ...(inApp ? { run: () => { openLinkInApp(url, title); } } : {}),
     },
     {
       id: 'browser',
       label: options.t('linkMenu.browser'),
+      icon: { key: LINK_MENU_ICONS.browser },
       run: () => { openInSystemBrowser(url); },
     },
     {
       id: 'copy',
       label: options.t('linkMenu.copy'),
+      icon: { key: LINK_MENU_ICONS.copy },
       failureLabel: options.t('linkMenu.copyFailed'),
       run: async () => {
         await (options.copy ?? copyText)(url);
@@ -156,6 +182,33 @@ export function openLinkMenu(request: ExternalLinkMenuRequest): boolean {
 }
 
 /**
+ * 把三个图标注册到宿主的 `contextMenu.icon` 席位（keyed、inline）。
+ *
+ * 与菜单本身分开：图标只负责「长什么样」，菜单项的 key 才是契约；两边共用
+ * {@link LINK_MENU_ICONS}。
+ * @param ctx - 浏览器半 context。
+ * @param warn - 诊断出口。
+ */
+function registerLinkMenuIcons(ctx: ClientCtx, warn?: (message: string) => void): void {
+  const slots = slotsOf(ctx);
+  if (slots === undefined || typeof ctx.effect !== 'function') return;
+  ctx.effect(() => slots.inject('contextMenu.icon', () => {
+    const disposers: Array<() => void> = [];
+    for (const [key, Icon] of Object.entries(LINK_MENU_ICON_VIEWS)) {
+      if (entrySeated(ctx, 'contextMenu.icon', key)) continue;
+      try {
+        disposers.push(slots.register({ name: 'contextMenu.icon', key }, Icon));
+      } catch (error) {
+        warn?.(`链接菜单图标注册被拒:${describeError(error)}`);
+      }
+    }
+    return () => {
+      while (disposers.length > 0) disposers.pop()?.();
+    };
+  }), 'dsh-invest: link menu icons');
+}
+
+/**
  * 接上宿主的 `contextMenus` 并注册我们的目标族。
  *
  * 动态注入：宿主没有这个服务时只是少一个右键菜单，左键与页面照常。
@@ -163,6 +216,7 @@ export function openLinkMenu(request: ExternalLinkMenuRequest): boolean {
  * @param options - 文案、剪贴板与诊断出口。
  */
 export function installLinkContextMenu(ctx: ClientCtx, options: LinkMenuOptions): void {
+  registerLinkMenuIcons(ctx, options.warn);
   if (typeof ctx.inject !== 'function') return;
   ctx.inject(['contextMenus'], (injected) => {
     const raw = asRecord(injected.get('contextMenus'));

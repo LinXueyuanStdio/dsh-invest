@@ -5,6 +5,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  LINK_MENU_ICONS,
   LINK_MENU_TARGET,
   installLinkContextMenu,
   linkMenuActions,
@@ -97,6 +98,10 @@ describe('linkMenuActions', () => {
     const open = vi.spyOn(window, 'open').mockImplementation(() => null);
     const actions = linkMenuActions(target, { t }, vi.fn());
     expect(actions.map((action) => action.id)).toEqual(['in-app', 'browser', 'copy']);
+    // 每个菜单项都带图标 key（宿主按它去 contextMenu.icon 席位取渲染器）。
+    expect(actions.map((action) => action.icon?.key)).toEqual([
+      LINK_MENU_ICONS.inApp, LINK_MENU_ICONS.browser, LINK_MENU_ICONS.copy,
+    ]);
     const [inAppAction, browserAction] = actions;
     expect(inAppAction?.label).toBe('linkMenu.inApp');
     expect(inAppAction?.disabled).toBe(true);
@@ -150,6 +155,16 @@ describe('installLinkContextMenu', () => {
       target: { kind: LINK_MENU_TARGET, value: { url: 'https://example.com/a', title: '一条新闻' } },
       point: { x: 12, y: 34 },
     }]);
+  });
+
+  it('把三个图标注册到宿主的 contextMenu.icon 席位；卸载时一起撤', () => {
+    const { ctx } = useMenus();
+    installLinkContextMenu(ctx, { t });
+    for (const key of Object.values(LINK_MENU_ICONS)) {
+      expect(ctx.slots.componentOfKey('contextMenu.icon', key), key).toBeTypeOf('function');
+    }
+    ctx.disposeAll();
+    expect(ctx.slots.countOf('contextMenu.icon')).toBe(0);
   });
 
   it('resolve 只对认得出形状的目标给菜单项', () => {
