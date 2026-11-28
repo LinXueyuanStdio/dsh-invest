@@ -62,6 +62,7 @@ import {
   createElement,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useId,
   useRef,
@@ -176,6 +177,7 @@ import {
   useWatchlistSettings,
   type WatchlistSettingsStore,
 } from '../settings.ts';
+import { usePanelStack } from '../panel-stack.ts';
 import { GridTable } from './grid-table.tsx';
 import { DetailPanel } from './detail-panel.tsx';
 import { createPortal } from 'react-dom';
@@ -234,7 +236,16 @@ export interface WatchlistSurfaceProps {
   readonly showDetail?: boolean;
   /** 挂载在 Vela 侧栏面板里(header 只放标题,正文顶部才是分组栏与工具栏)。 */
   readonly velaPanel?: boolean;
+  /** 面板是否最大化;最大化时主图被盖住,详情才画自己的 Vela 图。 */
+  readonly panelMaximized?: () => boolean;
+  /** 最大化状态变化;返回取消订阅。 */
+  readonly onPanelMaximizedChange?: (listener: () => void) => () => void;
 }
+
+/** 面板栈里的一页。 */
+type PanelPage =
+  | { readonly kind: 'list' }
+  | { readonly kind: 'instrument'; readonly itemId: string };
 
 /** 一个打开着的右键菜单。 */
 interface MenuState {
@@ -254,6 +265,9 @@ const SPLIT_MIN_WIDTH = 640;
 
 /** 默认 fetch(测试注入的替身在 globalThis 上)。 */
 const browserFetch: FetchLike = (input, init) => (globalThis.fetch as unknown as FetchLike)(input, init);
+
+/** 没有外部可观察源时的空订阅。 */
+const EMPTY_SUBSCRIBE = (): (() => void) => () => undefined;
 
 /**
  * 量面板自己的宽度,供详情「分栏 / 整页」这条布局规则使用。
@@ -679,8 +693,22 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   /** 面板可能在 tab 与窗口里同时挂载:确认弹层的标题 id 不能写死。 */
   const confirmTitleId = useId();
   const [panelRef, panelWidth] = usePanelWidth();
-  /** 窄屏点行后是否停在详情页(宽屏不用这个:详情常驻右栏)。 */
-  const [detailOpen, setDetailOpen] = useState(false);
+  /*
+   * 面板自有的页面栈(不是宿主的整页路由):栈根是列表,点行把标的详情压上去。
+   * 宽屏时栈顶之外还同时显示列表,窄屏只显示栈顶。
+   */
+  const stack = usePanelStack<PanelPage>({ kind: 'list' });
+  const detailPageActive = stack.depth > 1 && stack.top.kind === 'instrument';
+  /*
+   * 主图在不在旁边:Vela 面板最大化时被盖住,并排或抽屉时仍在页面里。详情自带的
+   * Vela 图只在主图被盖住时才值得挂 —— 主图可见时再画一张同样的图是重复的。
+   */
+  const panelMaximized = useSyncExternalStore(
+    props.onPanelMaximizedChange ?? EMPTY_SUBSCRIBE,
+    () => props.panelMaximized?.() === true,
+    () => false,
+  );
+  const mainChartVisible = props.velaPanel === true && !panelMaximized;
   /** 宽屏分栏的左侧占比与拖动状态。 */
   const [splitPct, setSplitPct] = useState(readSplitPct);
   const [splitDragging, setSplitDragging] = useState(false);
@@ -751,6 +779,16 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   useEffect(() => {
     detailInstance?.controller.setColors(detailUpColor, detailDownColor);
   }, [detailInstance, detailUpColor, detailDownColor]);
+  /*
+   * chrome 跟着布局走:分栏里列表一直在,「返回列表」没有意义;主图在旁边时
+   * 也不再挂详情自己的 Vela 图。窄屏整页反过来 —— 返回是唯一出口,图也由详情画。
+   */
+  useLayoutEffect(() => {
+    detailInstance?.controller.setChrome({
+      back: detailNarrow && detailPageActive,
+      chart: !mainChartVisible,
+    });
+  }, [detailInstance, detailNarrow, detailPageActive, mainChartVisible]);
   /*
    * 两个弹层各记一对(触发器, 面板):关闭时把焦点还给触发器,焦点不会掉到
    * body 上 —— 用键盘的人按 Esc 之后要能继续从「⋯」往下走。
@@ -1221,8 +1259,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       ...(detailItem.provider === undefined ? {} : { provider: detailItem.provider }),
       ...(detailItem.market === undefined ? {} : { market: detailItem.market }),
     }, detailTargets);
-    detailInstance.controller.setVisible(detailHosted && (detailWide || (detailNarrow && detailOpen)));
-  }, [detailInstance, detailItem, detailQuote, detailTargets, detailHosted, detailWide, detailNarrow, detailOpen]);
+    detailInstance.controller.setVisible(detailHosted && (detailWide || (detailNarrow && detailPageActive)));
+  }, [detailInstance, detailItem, detailQuote, detailTargets, detailHosted, detailWide, detailNarrow, detailPageActive]);
   const detailContent = selectedItem === undefined
     ? null
     : createElement(DetailPanel, {
@@ -1244,6 +1282,14 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       store.select(null);
     }
   }, [document, state.selected, store]);
+
+  // 栈顶那页的 membership 被删掉时退回列表,不留一页指向不存在条目的详情。
+  const pageItemId = stack.top.kind === 'instrument' ? stack.top.itemId : undefined;
+  useEffect(() => {
+    if (pageItemId === undefined || document === undefined) return;
+    if (document.items.some((item) => item.id === pageItemId)) return;
+    stack.pop();
+  }, [document, pageItemId, stack.pop]);
 
   /*
    * 通知有两层:外面有 `notifications` 服务就交给它;没有(这个部署里不存在该
@@ -1440,6 +1486,17 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     }
   };
 
+  /**
+   * 打开一页标的详情(面板栈)。栈顶已经是详情时替换,避免连点几行把栈撑高;
+   * 没有详情能力的面(旧核心)只选中,不压栈。
+   */
+  const openDetailPage = (itemId: string): void => {
+    if (detailFace === undefined) return;
+    const page: PanelPage = { kind: 'instrument', itemId };
+    if (stack.depth > 1) stack.replace(page);
+    else stack.push(page);
+  };
+
   /** 网格容器是键盘的落点:Esc 关掉菜单后必须能从这里继续按方向键。 */
   const focusGrid = (): void => {
     const container = rootRef.current?.querySelector<HTMLElement>('[data-testid="watchlist-grid"]');
@@ -1448,9 +1505,12 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   detailHandlers.current = {
     select: (instrumentId) => {
       const item = viewItems.find((one) => String(one.instrumentId) === instrumentId);
-      if (item !== undefined) selectItem(item.id);
+      if (item === undefined) return;
+      selectItem(item.id);
+      // 详情自己的左右翻页也换页:否则栈里还记着旧的 membership。
+      if (stack.depth > 1) stack.replace({ kind: 'instrument', itemId: item.id });
     },
-    back: () => { setDetailOpen(false); focusGrid(); },
+    back: () => { stack.pop(); focusGrid(); },
     search: () => { setAddOpen(true); },
   };
 
@@ -1658,7 +1718,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       if (itemId !== null) {
         event.preventDefault();
         selectItem(itemId);
-        setDetailOpen(true);
+        openDetailPage(itemId);
       }
       return;
     }
@@ -2563,7 +2623,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     ? null
     : createElement(detailInstance.View);
   const detailPaneVisible = detailHosted
-    && (detailWide || (detailNarrow && detailOpen && detailItem !== undefined));
+    && (detailWide || (detailNarrow && detailPageActive && detailItem !== undefined));
   const splitDetailNode = detailPaneVisible
     ? createElement('div', {
       className: 'dsh-invest-watchlist-detail-pane',
@@ -2651,9 +2711,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     className: `dsh-invest-watchlist-root${presentationClasses}`
       + `${props.velaPanel === true ? ' is-vela-panel' : ''}`
       + hotbarHideSuffix
-      + (detailNarrow && detailOpen && detailInstance !== undefined ? ' is-detail-full' : ''),
+      + (detailNarrow && detailPageActive && detailInstance !== undefined ? ' is-detail-full' : ''),
     'data-testid': 'watchlist-surface',
-    ...(detailNarrow && detailOpen ? { 'data-layout': 'detail' } : {}),
+    ...(detailNarrow && detailPageActive ? { 'data-layout': 'detail' } : {}),
   },
   managerOpen
     ? createElement(GroupManager, {
@@ -2785,8 +2845,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
                 props.invest?.report?.('ui.instrument.select', { instrument: item.id, from: 'watchlist' });
               }
               selectItem(item.id);
-              // 窄屏没有常驻右栏:点行就是「打开这只票的详情」。
-              if (detailNarrow) setDetailOpen(true);
+              openDetailPage(item.id);
             },
             onVisibleRange: (ids: readonly string[]) => store.setQuotesVisible(quotesRowsOf(ids, marketById)),
             /*

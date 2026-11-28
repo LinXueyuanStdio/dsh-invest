@@ -18,6 +18,7 @@ import {
   type DetailContext,
   type DetailTabContribution,
   type DetailTabView,
+  type InstrumentDetailChrome,
   type InstrumentDetailController,
   type InstrumentDetailPersistence,
   type InstrumentDetailSnapshot,
@@ -42,7 +43,7 @@ export interface InstrumentDetailControllerDeps {
   readonly initialTab?: string;
   readonly variant?: InstrumentDetailVariant;
   readonly market?: MarketApi;
-  readonly chrome?: { readonly back?: boolean; readonly search?: boolean; readonly pager?: boolean };
+  readonly chrome?: Partial<InstrumentDetailChrome>;
   readonly upColor?: string;
   readonly downColor?: string;
   readonly now?: () => number;
@@ -116,10 +117,11 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
   let chartPort: DetailChartPort | undefined;
   let self: InstrumentDetailController;
   const market = deps.market ?? EMPTY_MARKET;
-  const chrome = {
+  const chrome: InstrumentDetailChrome = {
     back: deps.chrome?.back ?? deps.onBack !== undefined,
     search: deps.chrome?.search ?? deps.onSearch !== undefined,
     pager: deps.chrome?.pager ?? true,
+    chart: deps.chrome?.chart ?? true,
   };
   const colors = {
     ...(deps.upColor === undefined ? {} : { up: deps.upColor }),
@@ -134,6 +136,7 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
     tabs: [],
     visible: false,
     sections: initialDetailState(),
+    chrome: { ...chrome },
     version: 0,
   };
 
@@ -574,6 +577,19 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
         ...(up === undefined ? {} : { up }),
         ...(down === undefined ? {} : { down }),
       } });
+    },
+    setChrome(patch) {
+      if (disposed) return;
+      const next: InstrumentDetailChrome = {
+        back: patch.back ?? chrome.back,
+        search: patch.search ?? chrome.search,
+        pager: patch.pager ?? chrome.pager,
+        chart: patch.chart ?? chrome.chart,
+      };
+      if (next.back === chrome.back && next.search === chrome.search
+        && next.pager === chrome.pager && next.chart === chrome.chart) return;
+      Object.assign(chrome, next);
+      commit({ chrome: { ...chrome } });
     },
     getChartPort: () => chartPort,
     dispose() {

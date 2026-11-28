@@ -1050,6 +1050,18 @@ export function installVelaExtensions(): void {
         host.style.overflow = 'hidden';
         container.append(host);
         const binding = getShell()?.getBinding();
+        /*
+         * 面板最大化会盖住主图:自选里的详情只在「主图被盖住」时才值得再画一张。
+         * Vela 把状态写在 data-maximized 上,用 MutationObserver 反过来喂给视图。
+         */
+        const panelElement = container.closest('.vela-panel');
+        const panelMaximized = (): boolean => panelElement?.getAttribute('data-maximized') === '1';
+        const onPanelMaximizedChange = (listener: () => void): (() => void) => {
+          if (panelElement === null || typeof MutationObserver === 'undefined') return () => {};
+          const observer = new MutationObserver(() => { listener(); });
+          observer.observe(panelElement, { attributes: true, attributeFilter: ['data-maximized'] });
+          return () => { observer.disconnect(); };
+        };
         const dispose = rich.mount(host, {
           ...(binding?.sessionId === undefined ? {} : { sessionId: binding.sessionId }),
           ...(binding?.workspace === undefined ? {} : { workspace: binding.workspace }),
@@ -1060,6 +1072,8 @@ export function installVelaExtensions(): void {
           },
           ...(api.headerSlot === undefined ? {} : { headerSlot: api.headerSlot }),
           dockStrip: (element) => api.dockStrip(element),
+          panelMaximized,
+          onPanelMaximizedChange,
         });
         let opened = false;
         onShown = () => {

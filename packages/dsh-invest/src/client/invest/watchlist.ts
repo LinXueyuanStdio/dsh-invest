@@ -121,6 +121,13 @@ export interface WatchlistPanelApi {
    * 面板视图停靠自己的横条;用不到就直接忽略。
    */
   dockStrip?(element: HTMLElement): () => void;
+  /**
+   * 面板此刻是否最大化。最大化的面板盖住了主图,详情才有必要画自己的图表;
+   * 并排时主图就在旁边,再画一张是重复的。
+   */
+  panelMaximized?(): boolean;
+  /** 最大化状态变化;返回取消订阅。 */
+  onPanelMaximizedChange?(listener: () => void): () => void;
 }
 
 /** 一个可以挂进核心图表侧栏的富自选视图。 */

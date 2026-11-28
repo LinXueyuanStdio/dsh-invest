@@ -44,6 +44,7 @@ import {
   type DetailHeaderContribution,
   type DetailHeaderParts,
   type DetailTabContribution,
+  type InstrumentDetailChrome,
   type InstrumentDetailCreateOptions,
   type InstrumentDetailInstance,
   type InstrumentDetailInstanceDeps,
@@ -105,10 +106,11 @@ export function createInstrumentDetailInstance(
   if (options.quoteHint !== undefined) controller.setQuoteHint(options.quoteHint);
   if (options.visible === true) controller.setVisible(true);
 
-  const chrome = {
+  const initialChrome: InstrumentDetailChrome = {
     back: options.chrome?.back ?? options.onBack !== undefined,
     search: options.chrome?.search ?? options.onSearch !== undefined,
     pager: options.chrome?.pager ?? true,
+    chart: options.chrome?.chart ?? true,
   };
 
   const View: ComponentType<{ readonly className?: string }> = function InstrumentDetailView({ className }): ReactNode {
@@ -144,6 +146,7 @@ export function createInstrumentDetailInstance(
       [tickerState, state.quoteHint],
     );
 
+    const chrome: InstrumentDetailChrome = { ...initialChrome, ...(state.chrome ?? {}) };
     const ctx: DetailContext = {
       locale,
       target: state.target,
