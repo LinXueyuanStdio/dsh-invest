@@ -2422,6 +2422,11 @@ export const HOME_CSS = `
   padding: 10px 4px;
 }
 
+.dsh-invest-home-ranking-loading {
+  color: var(--home-muted);
+  font-size: 12px;
+}
+
 .dsh-invest-home-ranking-skel-row {
   display: flex;
   align-items: center;

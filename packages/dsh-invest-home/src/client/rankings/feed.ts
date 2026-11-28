@@ -42,6 +42,11 @@ function english(locale: string | undefined): boolean {
   return locale?.toLowerCase().startsWith('en') === true;
 }
 
+/** 数据面没就绪/连接断了：说人话，不用「数据面」这种内部词。 */
+function unavailableText(locale: string | undefined): string {
+  return english(locale) ? 'Market data is unavailable. Try again shortly.' : '行情源暂时不可用，稍后重试。';
+}
+
 function readPath(value: unknown, path: string): unknown {
   let current = value;
   for (const part of path.split('.')) {
@@ -118,7 +123,7 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
       return undefined;
     }
     if (data === undefined) {
-      setState({ status: 'error', code: 'unavailable', message: english(locale) ? 'Data is not ready' : '数据面未就绪' });
+      setState({ status: 'error', code: 'unavailable', message: unavailableText(locale) });
       return undefined;
     }
     if (!active || !docVisible) return undefined;
@@ -184,7 +189,7 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
         (status: 'live' | 'retrying' | 'down') => {
           if (stopped || status !== 'down' || gotFrame) return;
           finish();
-          setState({ status: 'error', code: 'down', message: english(locale) ? 'Data is not ready' : '数据面未就绪' });
+          setState({ status: 'error', code: 'down', message: unavailableText(locale) });
         },
       );
     } catch (failure) {
