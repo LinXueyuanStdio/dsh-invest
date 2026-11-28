@@ -166,8 +166,11 @@ class FakeIntersectionObserver {
     this.disconnected = true;
   }
 
-  intersect(): void {
-    this.callback([{ isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+  intersect(isIntersecting = true): void {
+    this.callback(
+      [{ isIntersecting } as IntersectionObserverEntry],
+      this as unknown as IntersectionObserver,
+    );
   }
 }
 
@@ -479,7 +482,7 @@ describe('useCardData', () => {
     expect(canonicalDatasetKey({ id: 'x:y' })).not.toBe(canonicalDatasetKey({ id: 'x:z' }));
   });
 
-  it('waits for one-screen IntersectionObserver prefetch before subscribing', async () => {
+  it('subscribes only once the card is visible', async () => {
     vi.useFakeTimers();
     FakeIntersectionObserver.instances = [];
     vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
@@ -492,16 +495,66 @@ describe('useCardData', () => {
 
     expect(FakeIntersectionObserver.instances).toHaveLength(1);
     const observer = FakeIntersectionObserver.instances[0];
-    expect(observer?.options).toMatchObject({ root: null, rootMargin: '0px 0px 100% 0px', threshold: 0 });
+    expect(observer?.options).toMatchObject({ root: null, threshold: 0 });
+    // 不预取:不可见的卡不该订阅。
+    expect(observer?.options?.rootMargin).toBeUndefined();
     expect(observer?.observed).toHaveLength(1);
 
     await advance(300);
     expect(data.subscribe).not.toHaveBeenCalled();
 
     await flush(() => { observer?.intersect(); });
-    expect(observer?.disconnected).toBe(true);
     await advance(300);
     expect(data.subscribe).toHaveBeenCalledTimes(1);
+    // 观察器留着:离开范围时还要靠它退订。
+    expect(observer?.disconnected).toBe(false);
+  });
+
+  it('never subscribes a card that stays invisible', async () => {
+    vi.useFakeTimers();
+    FakeIntersectionObserver.instances = [];
+    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
+    const data = makeData();
+    mounted = mount(createElement(ObservedProbe, {
+      data: data.api,
+      dataset: { id: 'x:y' },
+      active: true,
+    }));
+    const observer = FakeIntersectionObserver.instances[0];
+
+    await flush(() => { observer?.intersect(false); });
+    await advance(5_000);
+    expect(data.subscribe).not.toHaveBeenCalled();
+  });
+
+  it('releases while the card is invisible, keeping the view, and resubscribes on return', async () => {
+    vi.useFakeTimers();
+    FakeIntersectionObserver.instances = [];
+    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
+    const data = makeData();
+    mounted = mount(createElement(ObservedProbe, {
+      data: data.api,
+      dataset: { id: 'x:y' },
+      active: true,
+    }));
+    const observer = FakeIntersectionObserver.instances[0];
+
+    await flush(() => { observer?.intersect(); });
+    await advance(300);
+    expect(data.subscribe).toHaveBeenCalledTimes(1);
+    await flush(() => { data.emit('x:y', { data: { n: 1 }, asOf: 7 }); });
+    expect(mounted.text()).toBe('ready:{"n":1}:7');
+    const off = data.subs[0]?.off;
+
+    // 滚出视口:订阅还回去,画面保留。
+    await flush(() => { observer?.intersect(false); });
+    expect(off).toHaveBeenCalledTimes(1);
+    expect(mounted.text()).toBe('ready:{"n":1}:7');
+
+    // 滚回来:重新订阅(store 的 1s 宽限决定要不要真退)。
+    await flush(() => { observer?.intersect(); });
+    await advance(300);
+    expect(data.subscribe).toHaveBeenCalledTimes(2);
   });
 
   it('waits for a visible document and releases the subscription when hidden', async () => {

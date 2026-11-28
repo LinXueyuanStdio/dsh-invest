@@ -197,8 +197,9 @@ ctx.slots.register({ name: 'dsh-invest-home.hotboard.cards', id: 'ths:limit-up' 
 
 卡片组件收到发现页同一份 `HomeCardProps`（`src/shared/cards.ts`）：`card`（`HomeCardView`，
 含双语的 name/description/source、顺序、跨度、可用性）、`data`（五态，容器已按
-`card.dataset` 订阅并折好）、`open()`、`openInstrument`、`openPage`。外框（标题/状态章/
-拖拽把手/整卡点击）与三态归容器，组件只画有内容时的行。
+`card.dataset` 在卡片可见时订阅并折好；滚出视口即退订、画面保留，滚回来重新订阅）、
+`open()`、`openInstrument`、`openPage`。外框（标题/状态章/拖拽把手/整卡点击）与三态归
+容器，组件只画有内容时的行。
 
 用户对热榜的排序、启停与跨度**和发现页一样持久化**（`home.sqlite` 的 `board` 行），
 由「自定义热榜」弹窗写入；脏数据/坏库的读法、409 冲突语义与发现页共用同一条代码路径。

@@ -4,6 +4,10 @@
 
 ### Fixed
 
+- **卡片滚出视口后仍在订阅**：发现页与热榜页的卡片原来只认第一次进入视口，之后一直
+  挂着 dataset 订阅。`useCardData` 改为双向跟随 IntersectionObserver：卡不可见就退订
+  （已经画出来的画面保留，滚回来重新订阅），并去掉一屏预取边距 —— 不可见的卡不再
+  订阅上游。
 - **发现 tab 整页空白**：外壳不再把自己的 `renderSlot` 透传进发现面的 owner props。
   宿主把 owner props 排在 entry kit 之后，透传会顶掉发现面自己那一席的绑定（那里才
   声明了 `dsh-invest-home.cards`），卡片一渲染就抛 `slot ... not declared`，发现页只
