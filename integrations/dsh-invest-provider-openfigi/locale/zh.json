@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "OpenFIGI 标识映射",
+    "description": "把 TICKER / ISIN / CUSIP / SEDOL / FIGI 映射成 FIGI、交易所代码与证券类型（免 Key）。"
+  }
+}

@@ -68,12 +68,12 @@
 | **P0** | `provider-worldbank` | dataset ×1 | 商品月度价（1960 起） | World Bank Pink Sheet | 免 | 13 | **已落**（2026-11-28，22 用例 + 真实读取） |
 | **P0** | `provider-sec` | detail venue + dataset | 美股公告 + XBRL | SEC EDGAR | 免 | 7 / 6 | **已落**（2026-11-28，61 用例 + 真实读取） |
 | P1 | `provider-kalshi` | venue（行情 + 执行） | 预测市场第二家 | Kalshi | 账户 | 21 | 待定（缺行情端点） |
-| P1 | `provider-defillama` | dataset ×2–3 | DeFi TVL / 稳定币 | DeFiLlama | 免 | — | 待排期（2026-11-28） |
-| P1 | `provider-dexscreener` | dataset ×1 | DEX 交易对 | DexScreener | 免 | — | 待排期（2026-11-28） |
-| P1 | `provider-alternative-me` | dataset ×1 | 加密恐慌贪婪 | Alternative.me | 免 | — | 待排期（2026-11-28） |
-| P1 | `provider-blockchain-com` | dataset ×1 | BTC 链上统计 | Blockchain.com | 免 | — | 待排期（2026-11-28） |
-| P1 | `provider-forex-factory` | dataset ×1 | 全球财经日历 | Forex Factory | 免 | 12/14 | 待排期（2026-11-28） |
-| P1 | `provider-openfigi` | dataset ×1 | 标识映射（FIGI） | OpenFIGI | 免 | — | 待排期（2026-11-28） |
+| P1 | `provider-defillama` | dataset ×2–3 | DeFi TVL / 稳定币 | DeFiLlama | 免 | — | **已落**（2026-11-28，22 用例） |
+| P1 | `provider-dexscreener` | dataset ×1 | DEX 交易对 | DexScreener | 免 | — | **已落**（2026-11-28，16 用例） |
+| P1 | `provider-alternative-me` | dataset ×1 | 加密恐慌贪婪 | Alternative.me | 免 | — | **已落**（2026-11-28，14 用例） |
+| P1 | `provider-blockchain-com` | dataset ×1 | BTC 链上统计 | Blockchain.com | 免 | — | **已落**（2026-11-28，31 用例） |
+| P1 | `provider-forex-factory` | dataset ×1 | 全球财经日历 | Forex Factory | 免 | 12/14 | **已落**（2026-11-28，19 用例） |
+| P1 | `provider-openfigi` | dataset ×1 | 标识映射（FIGI） | OpenFIGI | 免 | — | **已落**（2026-11-28，25 用例） |
 | P1 | `provider-nasdaq` | dataset | IPO / 财报日历 / 选股 | api.nasdaq.com | 免 | 12/14 | 阻塞（本机 HTTP/2 失败） |
 | P1 | `provider-finnhub` | dataset | 美股一致预期 / 新闻 | Finnhub | key | 2 | 待定（要 key） |
 | P1 | `provider-coinglass` | dataset | 清算 / OI / 资金费 | CoinGlass | key | — | 待定（要 key） |
@@ -210,16 +210,16 @@
 
 ## 5 · P1 卡片（按需，不排进本批）
 
-只展开 `provider-kalshi`（22 号路线图的 P2，且有设计问题）；其余按表领取即可。
+免 key 的六张已落（2026-11-28）；剩下 `provider-kalshi`（展开在 §5.1）与三个 keyed 档待定。
 
 | 包 | 开工前置 | 验收 | 备注 |
 |---|---|---|---|
-| `provider-defillama` | 无 | `chains` 返回 > 100 条链，TVL 数值 > 0 | 不要取 `protocols` 整表（9.7 MB）；用 `chains` / `protocol/{slug}` / `stablecoins` |
-| `provider-dexscreener` | 无 | `search?q=pepe` 返回 ≥ 5 对，含价格与流动性 | 端点非官方，先看稳定性 |
-| `provider-alternative-me` | 无 | F&G 最新值 | 一张卡的量级；独立成包才好按供应方命名 |
-| `provider-blockchain-com` | 无 | BTC 哈希率 / 难度 | 同上 |
-| `provider-forex-factory` | 无 | 本周事件 > 50 条，含 impact / forecast / previous | 上游回 429 → 必须缓存（15 分钟） |
-| `provider-openfigi` | 无 | `AAPL` → FIGI，`AAPL US` 能映射 | 无 key 限 25 次/分 |
+| `provider-defillama` | 无 | `chains` 返回 > 100 条链，TVL 数值 > 0 | **已落**（2026-11-28，22 用例）：`chains` / `chain-tvl` / `stablecoins` 三个 dataset；不碰 `protocols` 整表（9.7 MB） |
+| `provider-dexscreener` | 无 | `search?q=pepe` 返回 ≥ 5 对，含价格与流动性 | **已落**（2026-11-28，16 用例）：`dexscreener:pairs`；上游没有 `limit`，本地排序截断；端点非官方 |
+| `provider-alternative-me` | 无 | F&G 最新值 | **已落**（2026-11-28，14 用例）：`alternative-me:fear-greed`；上游 `data` 倒序、`limit=0` 表示全量 |
+| `provider-blockchain-com` | 无 | BTC 哈希率 / 难度 | **已落**（2026-11-28，31 用例）：`blockchain-com:stats` + `chart`；`timespan=1month` 上游 404（映射成 `1months`） |
+| `provider-forex-factory` | 无 | 本周事件 > 50 条，含 impact / forecast / previous | **已落**（2026-11-28，19 用例）：`forex-factory:calendar`；14 档 impact 含 `Holiday`；15 分钟 TTL + 单飞 |
+| `provider-openfigi` | 无 | `AAPL` → FIGI，`AAPL US` 能映射 | **已落**（2026-11-28，25 用例）：`openfigi:map`；wire idType 要翻译（`ISIN`→`ID_ISIN`）；`BRK.B` 走不通，用 ISIN/CUSIP |
 | `provider-nasdaq` | 先解决传输（HTTP/2 失败） | IPO 日历有行 | 解决不了就标 `不做` |
 | `provider-finnhub` | `FINNHUB_API_KEY` + 配置卡片 | 一致预期取 AAPL 的 eps/revenue estimate | 补美股一致预期；A 股它给不了 |
 | `provider-coinglass` | 付费 key | 清算额按币种返回 | 与 binance 永续互补 |
@@ -339,4 +339,5 @@
 | 2026-11-28 | `provider-federal-reserve` / `provider-ecb` / `provider-bis` 落地；`macro` 组随之出现。ECB 的 `ICP` flow 被上游停用，记为跟进项。 |
 | 2026-11-28 | `provider-cboe`（venue + `cboe:vix`）与 `provider-worldbank`（`worldbank:commodities`）落地；P0 七张卡全部转已落。 |
 | 2026-11-28 | `provider-sec`（detail `announcements` + `profile` + `sec:xbrl`）落地，P0 收口。 |
+| 2026-11-28 | P1 免 key 六包落地：defillama / dexscreener / alternative-me / blockchain-com / forex-factory / openfigi（共 127 用例）。 |
 | 2026-11-28 | 第二版：按「一包一供应方」拆包 —— `provider-macro` 拆成 `federal-reserve` / `ecb` / `bis`，`provider-crypto-alt` 拆成 `alternative-me` / `blockchain-com`，`forex-calendar` 改名 `forex-factory`；P0 变七卡。 |

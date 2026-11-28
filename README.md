@@ -183,6 +183,7 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 | ---- | ------------ | --- |
 | [Infoway](https://docs.infoway.io) | [dsh-invest-provider-infoway](./integrations/dsh-invest-provider-infoway) | 美股 / 港股 / A 股 / 日股 / 印股 / 韩股 / 台股 / 加密 / 外汇:目录 + 多周期 K 线 + 盘口(需 API Key) |
 | [新浪财经](https://finance.sina.com.cn) | [dsh-invest-provider-sina](./integrations/dsh-invest-provider-sina) | 全球指数 / 期货 / 贵金属 / 可转债快照(dataset,免 Key) |
+| [OpenFIGI](https://www.openfigi.com) | [dsh-invest-provider-openfigi](./integrations/dsh-invest-provider-openfigi) | 证券标识映射:TICKER / ISIN / CUSIP / SEDOL → FIGI(dataset,免 Key) |
 
 Infoway 的九个市场是九个独立 venue(`infoway.us` / `.hk` / `.cn` / `.jp` / `.in` /
 `.kr` / `.tw` / `.crypto` / `.fx`),ticker 用上游原生写法(带交易所后缀,如 `AAPL.US`、
@@ -203,6 +204,7 @@ Infoway 的九个市场是九个独立 venue(`infoway.us` / `.hk` / `.cn` / `.jp
 | [美联储](https://www.federalreserve.gov/releases/h15/) | [dsh-invest-provider-federal-reserve](./integrations/dsh-invest-provider-federal-reserve) | H.15 国债收益率曲线(1m–30y)与 SOFR/EFFR(dataset,免 Key) |
 | [欧洲央行](https://data.ecb.europa.eu) | [dsh-invest-provider-ecb](./integrations/dsh-invest-provider-ecb) | 欧元区收益率曲线、关键利率与 HICP 同比(dataset,免 Key) |
 | [国际清算银行](https://stats.bis.org) | [dsh-invest-provider-bis](./integrations/dsh-invest-provider-bis) | 政策利率、信贷缺口、房价与实际有效汇率(dataset,免 Key) |
+| [Forex Factory](https://www.forexfactory.com/calendar) | [dsh-invest-provider-forex-factory](./integrations/dsh-invest-provider-forex-factory) | 本周财经日历(影响级别 / 预期 / 前值;dataset,免 Key) |
 
 ### 🔮 预测市场
 
@@ -237,6 +239,13 @@ Polymarket 的**永续**站是另一个产品:它由 ccxt provider 以 venue `cc
 | [Viben](https://viben.com) | [dsh-invest-provider-viben](./integrations/dsh-invest-provider-viben) | 社区账号登录(GitHub / Google / 邮箱)+ 首页关注 / 推荐 / 热榜三个 tab;匿名可读(数据走本包自己的路由,不注册 invest 数据面) |
 
 ### 🪙 加密货币
+| 名称 | 供应商插件包 | 功能支持 |
+| ---- | ------------ | --- |
+| [DeFiLlama](https://defillama.com) | [dsh-invest-provider-defillama](./integrations/dsh-invest-provider-defillama) | 链 TVL / 单链历史 / 稳定币流通量(dataset,免 Key) |
+| [DexScreener](https://dexscreener.com) | [dsh-invest-provider-dexscreener](./integrations/dsh-invest-provider-dexscreener) | DEX 交易对搜索与快照(dataset,免 Key) |
+| [Alternative.me](https://alternative.me/crypto/fear-and-greed-index/) | [dsh-invest-provider-alternative-me](./integrations/dsh-invest-provider-alternative-me) | 恐慌贪婪指数(dataset,免 Key) |
+| [Blockchain.com](https://www.blockchain.com/explorer) | [dsh-invest-provider-blockchain-com](./integrations/dsh-invest-provider-blockchain-com) | BTC 链上统计与图表(dataset,免 Key) |
+
 <!--- init list -->
 
 `dsh-invest-workbench` 目前支持以下 104 个加密货币市场和交易所。ccxt provider 注册的

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DEX pair search",
+    "description": "Search cross-chain DEX pairs by keyword: price, 24h change, volume and liquidity; no key needed."
+  }
+}

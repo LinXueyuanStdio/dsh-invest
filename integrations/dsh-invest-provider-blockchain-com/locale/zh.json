@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Blockchain.com 链上数据",
+    "description": "比特币链上统计与序列：价格 / 哈希率 / 交易数 / 难度 / 内存池（上游原值，免 Key）。"
+  }
+}

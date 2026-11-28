@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "OpenFIGI identifier mapping",
+    "description": "Maps TICKER, ISIN, CUSIP, SEDOL or FIGI to FIGI, exchange code and security type (no key needed)."
+  }
+}
