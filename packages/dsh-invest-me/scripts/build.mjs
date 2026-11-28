@@ -55,7 +55,7 @@ for (const marker of ['dsh-invest.windows', 'dsh-invest-root', 'chart.status.loa
 }
 
 // 稳定 id 必须在产物里:改错一个字的表现是「装了但没有这一项」。
-for (const marker of ['dsh-invest-me.items', 'dsh-invest-me', 'me.items.list', 'me:about', 'me:data', 'me:diagnostics']) {
+for (const marker of ['dsh-invest-me.items', 'dsh-invest-me', 'me:about', 'me:data', 'me:diagnostics']) {
   if (!clientJs.includes(marker)) problems.push(`lib/client.js 里没有稳定 id「${marker}」`);
 }
 for (const marker of ['dsh-invest-me.items', 'dshInvestMeEntry', 'meEntry']) {

@@ -1,8 +1,7 @@
 /**
  * host 半入口(最小):本插件没有 host 能力 —— 条目与二级页都在浏览器半。
  *
- * 保留一个空 `apply`,让 loader 有一行可挂;动作 `me.items.list` 也是**客户端**
- * 动作(条目只存在于浏览器半的席位账本),不在这里注册。
+ * 保留一个空 `apply`,让 loader 有一行可挂。
  *
  * @module dsh-invest-me
  */
