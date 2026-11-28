@@ -856,11 +856,40 @@ export const HOME_CSS = `
 }
 
 .dsh-invest-home-feed-item {
+  position: relative;
   display: grid;
   grid-template-columns: 42px minmax(0, 1fr);
   gap: 8px;
   padding: 7px 0;
   border-bottom: 1px solid color-mix(in srgb, var(--home-border) 55%, transparent);
+}
+
+/*
+ * 点击面积铺满整条:标题链接的 ::after 盖住时间与摘要,留白也算进来。
+ * 链接本身仍只包标题 —— 读屏器的链接名与「外部链接落点」拿到的页面标题
+ * 都还是标题,不会变成「时间 + 标题 + 摘要」。
+ */
+.dsh-invest-home-feed-item.is-link {
+  cursor: pointer;
+}
+
+.dsh-invest-home-feed-item.is-link .dsh-invest-home-feed-item-title a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.dsh-invest-home-feed-item.is-link:focus-within {
+  border-radius: 6px;
+  outline: 2px solid color-mix(in srgb, var(--home-accent) 65%, transparent);
+  outline-offset: -1px;
+}
+
+@media (hover: hover) {
+  .dsh-invest-home-feed-item.is-link:hover {
+    border-radius: 6px;
+    background: var(--home-hover);
+  }
 }
 
 .dsh-invest-home-feed-time {

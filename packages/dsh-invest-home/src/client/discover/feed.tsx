@@ -198,12 +198,15 @@ export function DiscoverFeed(props: DiscoverFeedProps): ReactElement {
     ? createElement('div', { className: 'dsh-invest-home-feed-list' },
       items.map((item) => createElement('article', {
         key: item.id,
-        className: 'dsh-invest-home-feed-item',
+        className: item.url === undefined
+          ? 'dsh-invest-home-feed-item'
+          : 'dsh-invest-home-feed-item is-link',
         'data-feed-id': item.id,
       },
       createElement('time', { className: 'dsh-invest-home-feed-time', dateTime: item.time }, clockOf(item.time)),
       createElement('div', { className: 'dsh-invest-home-feed-body' },
         // 标题就是原文链接:和发现页卡片里的要闻一致,不必先找「查看原文」。
+        // 点击面积由样式表铺满整条 —— 时间、摘要与留白都归这条链接。
         createElement('h3', { className: 'dsh-invest-home-feed-item-title' },
           item.url === undefined
             ? item.title

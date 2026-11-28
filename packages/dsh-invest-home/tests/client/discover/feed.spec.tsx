@@ -42,7 +42,29 @@ describe('发现页信息流', () => {
     expect(title?.getAttribute('href')).toBe('https://example.com/n1');
     expect(title?.getAttribute('target')).toBe('_blank');
     expect(title?.textContent).toBe('快讯标题');
-    expect(mounted.query('.dsh-invest-home-feed-link')).toBeNull();
+  });
+
+  it('整条快讯都可点:时间、标题与摘要同在一条可点的卡片里', async () => {
+    vi.useFakeTimers();
+    mounted = mount(createElement(DiscoverFeed, {
+      data: dataOf([{
+        id: 'n3',
+        title: '整卡可点',
+        time: '2026-11-20 09:32:00',
+        summary: '摘要也在点击面积里',
+        url: 'https://example.com/n3',
+      }]),
+      active: true,
+    }));
+    await flush(() => { vi.advanceTimersByTime(300); });
+
+    const card = mounted.query('.dsh-invest-home-feed-item');
+    // 点击面积由样式表铺满整张卡(styles.spec 钉住);这里是它依赖的结构。
+    expect(card?.classList.contains('is-link')).toBe(true);
+    expect(card?.querySelector('.dsh-invest-home-feed-item-title a')?.getAttribute('href'))
+      .toBe('https://example.com/n3');
+    expect(card?.querySelector('.dsh-invest-home-feed-time')?.textContent).toBe('09:32');
+    expect(card?.querySelector('.dsh-invest-home-feed-summary')?.textContent).toBe('摘要也在点击面积里');
   });
 
   it('没有原文地址的行退回纯文本', async () => {
@@ -54,6 +76,7 @@ describe('发现页信息流', () => {
     await flush(() => { vi.advanceTimersByTime(300); });
 
     expect(mounted.query('.dsh-invest-home-feed-item-title a')).toBeNull();
+    expect(mounted.query('.dsh-invest-home-feed-item')?.classList.contains('is-link')).toBe(false);
     expect(mounted.query('.dsh-invest-home-feed-item-title')?.textContent).toBe('无链接快讯');
   });
 });
