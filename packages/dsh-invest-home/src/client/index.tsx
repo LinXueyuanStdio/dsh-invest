@@ -54,7 +54,6 @@ import {
 } from './discover/shell.tsx';
 import { createLayoutHub, dataFaceOf } from './discover/use-layout.ts';
 import { HotRankCard } from './hotboard/cards/hot-rank.tsx';
-import { HotWireCard } from './hotboard/cards/hot-wire.tsx';
 import { HOT_PAGE_KIND, makeHotPage } from './hotboard/hot-page.tsx';
 import type { HomeCardProps } from '../shared/cards.ts';
 import {
@@ -386,7 +385,7 @@ function registerDiscoverTab(
 }
 
 /**
- * 注册首页自己的两张卡片**组件**(元数据在宿主半的 `register` 里)。
+ * 注册首页自己的热榜卡片**组件**(元数据在宿主半的 `register` 里)。
  *
  * 与下游卡片走同一条席位路径,id 与宿主的注册对齐;想换掉它们就注册同 id 的组件。
  * @param ctx - 插件 context。
@@ -400,7 +399,6 @@ function registerHomeCards(
 ): void {
   const cards: ReadonlyArray<{ readonly id: string; readonly component: (props: HomeCardProps) => ReactElement }> = [
     { id: 'dsh-invest-home:hot', component: HotRankCard },
-    { id: 'dsh-invest-home:wire', component: HotWireCard },
   ];
   try {
     ctx.effect(() => slots.inject(HOME_CARDS_SLOT, () => {

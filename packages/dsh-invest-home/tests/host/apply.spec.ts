@@ -21,11 +21,10 @@ import type { DatasetInfo, DatasetProvider } from 'dsh-invest';
 import type { HomeCardRegistration } from '../../src/shared/cards.ts';
 import { HOME_CARD_SEED } from '../../src/shared/catalog.ts';
 
-/** 发现面默认目录:十张 seed + 首页自己的两张卡(重排在末尾)。 */
+/** 发现面默认目录:十张 seed + 首页自己的热榜卡(重排在末尾)。 */
 const HOME_CARD_IDS: readonly string[] = [
   ...HOME_CARD_SEED.map((one) => one.id),
   'dsh-invest-home:hot',
-  'dsh-invest-home:wire',
 ];
 import { apply, name } from '../../src/index.ts';
 import type { InvestHomeCardsService } from '../../src/host/registry.ts';
@@ -281,7 +280,7 @@ describe('host 入口', () => {
         revision: 0,
         cards: HOME_CARD_IDS.length,
         boards: [
-          // 首页自己的两张卡(热榜 / 7×24)挂在发现面。
+          // 首页自己的热榜卡挂在发现面。
           { board: 'discover', revision: 0, cards: HOME_CARD_IDS.length, status: 'ready' },
           { board: 'hotboard', revision: 0, cards: 0, status: 'ready' },
         ],
@@ -425,7 +424,6 @@ describe('host 入口', () => {
     expect(reset.cards).toEqual([
       ...HOME_CARD_SEED.map((one) => ({ id: one.id, enabled: true, span: one.defaultSpan })),
       { id: 'dsh-invest-home:hot', enabled: true, span: 1 },
-      { id: 'dsh-invest-home:wire', enabled: true, span: 1 },
     ]);
     expect(reset.cards.length).toBe(HOME_CARD_IDS.length);
     expect(reset.persisted).toBe(true);
