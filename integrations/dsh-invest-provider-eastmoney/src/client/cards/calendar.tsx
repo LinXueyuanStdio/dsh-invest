@@ -205,7 +205,7 @@ export function CalendarCard(props: HomeCardProps): ReactElement {
       <CardBody
         locale={props.locale}
         data={props.data}
-        ready={(value, stale) => {
+        ready={(value) => {
           const rows = eventsOf(value);
           if (rows === undefined || rows.length === 0) return stateBlock(t, 'state.empty');
           const visible = rows.slice(0, CARD_ROWS);
@@ -213,7 +213,6 @@ export function CalendarCard(props: HomeCardProps): ReactElement {
           const foresightAt = visible.findIndex((row) => row.foresight !== undefined);
           return (
             <>
-              {staleBlock(t, stale)}
               <div className="dsh-invest-eastmoney-calendar-list">
                 {visible.map((row, index) => (
                   <CalendarLine

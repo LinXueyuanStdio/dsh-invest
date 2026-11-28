@@ -185,7 +185,7 @@ export function HotStocksCard({ useQuoteBatch, ...props }: HomeCardProps): React
       <CardBody
         locale={props.locale}
         data={props.data}
-        ready={(value, stale) => {
+        ready={(value) => {
           const all = stocksOf(value);
           if (all === undefined || all.length === 0) return stateBlock(t, 'state.empty');
           const rows = all.slice(0, CARD_ROWS);
@@ -194,7 +194,6 @@ export function HotStocksCard({ useQuoteBatch, ...props }: HomeCardProps): React
           const turnover = rows.reduce((sum, row) => sum + row.turnover, 0);
           return (
             <>
-              {staleBlock(t, stale)}
               <div className="dsh-invest-eastmoney-stock-summary">
                 <span className="dsh-invest-eastmoney-stock-summary-count">
                   {t('stock.summary.count', { count: rows.length })}

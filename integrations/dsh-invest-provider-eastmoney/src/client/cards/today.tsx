@@ -107,14 +107,13 @@ export function TodayCard(props: HomeCardProps): ReactElement {
       <CardBody
         locale={props.locale}
         data={props.data}
-        ready={(value, stale) => {
+        ready={(value) => {
           const items = itemsOf(value);
           if (items === undefined || items.length === 0) return stateBlock(t, 'state.empty');
           const visible = items.slice(0, CARD_ROWS);
           const latest = visible[0];
           return (
             <>
-              {staleBlock(t, stale)}
               <div className="dsh-invest-eastmoney-today-summary-bar">
                 <span className="dsh-invest-eastmoney-today-count">
                   {t('today.count', { count: visible.length })}

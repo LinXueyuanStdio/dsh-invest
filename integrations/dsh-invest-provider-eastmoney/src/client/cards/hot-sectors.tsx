@@ -119,7 +119,7 @@ export function HotSectorsCard(props: HomeCardProps): ReactElement {
       <CardBody
         locale={props.locale}
         data={props.data}
-        ready={(value, stale) => {
+        ready={(value) => {
           const all = sectorsOf(value);
           if (all === undefined || all.length === 0) return stateBlock(t, 'state.empty');
           const rows = all.slice(0, CARD_ROWS);
@@ -128,7 +128,6 @@ export function HotSectorsCard(props: HomeCardProps): ReactElement {
           const inflow = rows.reduce((sum, row) => sum + (row.inflow ?? 0), 0);
           return (
             <>
-              {staleBlock(t, stale)}
               <div className="dsh-invest-eastmoney-sector-summary">
                 <span className="dsh-invest-eastmoney-up">
                   {t('sector.summary.leader', { name: leader.name, pct: formatPct(leader.changePct) })}
