@@ -43,6 +43,10 @@ export const ASSET_CSS = `
   container-type: inline-size;
   font-size: 13px;
   line-height: 1.45;
+  box-sizing: border-box;
+  /* 一级导航是浮层：资产页自己让开它（竖栏让左、底部横栏让下，另一档是 0）。 */
+  padding-left: var(--dsh-invest-nav-inset-left, 0px);
+  padding-bottom: var(--dsh-invest-nav-inset-bottom, 0px);
 }
 
 .dsh-invest-asset-header {

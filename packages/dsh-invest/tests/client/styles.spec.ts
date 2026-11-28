@@ -119,8 +119,11 @@ describe('STYLE_TEXT', () => {
   });
 
   test('导航按钮无卡片背景，选中只换字色；fill 由 icon 工厂给，不走 CSS', () => {
-    // 亮色主题的 bg-layer-* 是纯白；导航条用模块底色托出，但按钮本身不画背景。
-    expect(STYLE_TEXT).toMatch(/\.dsh-invest-nav \{[\s\S]*?background: var\(--dsw-alias-bg-module-platform/);
+    // 亮色主题的 bg-layer-* 是纯白；导航条用模块底色托出（半透明玻璃），但按钮本身不画背景。
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-nav \{[\s\S]*?background: color-mix\(in srgb, var\(--dsw-alias-bg-module-platform/);
+    // 必须有模糊回退：没有 backdrop-filter 的内核上单靠 88% 上色仍要压住下面的内容。
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-nav \{[\s\S]*?-webkit-backdrop-filter: blur\(/);
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-nav \{[\s\S]*?backdrop-filter: blur\(/);
     const itemBlock = STYLE_TEXT.match(/\.dsh-invest-nav-item \{([\s\S]*?)\}/)?.[1] ?? '';
     expect(itemBlock).toContain('background: transparent');
     expect(itemBlock).toContain('border: 0');
@@ -129,27 +132,33 @@ describe('STYLE_TEXT', () => {
     expect(activeBlock).not.toContain('background');
     // 不能用 CSS 去覆盖第三方图标的 fill；选中态的实心由 icon(size, 'fill') 自己给。
     expect(STYLE_TEXT).not.toContain('.dsh-invest-nav-item[aria-current="page"] .dsh-invest-nav-icon svg');
-    // 底部横排与竖排共用同一套。
-    expect(STYLE_TEXT).toMatch(/\.dsh-invest-app\[data-layout="bottom"\] \.dsh-invest-nav \{[\s\S]*?background: var\(--dsw-alias-bg-module-platform|border-top: 1px solid var\(--dsw-alias-border-l2/);
+    // 底部横排与竖排共用同一套玻璃底，只是换成离底边 8px 的横胶囊。
+    const bottomBlock = STYLE_TEXT.match(/\.dsh-invest-app\[data-layout="bottom"\] \.dsh-invest-nav \{([\s\S]*?)\}/)?.[1] ?? '';
+    expect(bottomBlock).toContain('right: 8px');
+    expect(bottomBlock).toContain('left: 8px');
+    expect(bottomBlock).toContain('border-radius: 16px');
+    expect(bottomBlock).toContain('transform: none');
   });
 
   test('一级导航:宽档左侧竖排、窄档底部横排,触控目标够大', () => {
     // 宽档:导航在左、竖排、整组垂直居中。
     expect(STYLE_TEXT).toMatch(/\.dsh-invest-nav \{[\s\S]*?flex-direction: column;/);
     const navBlock = STYLE_TEXT.match(/\.dsh-invest-nav \{([\s\S]*?)\}/)?.[1] ?? '';
-    expect(navBlock).toContain('justify-content: center');
+    // 浮层胶囊：离左缘 8px、垂直居中、整条高度跟着条目走。
+    expect(navBlock).toContain('top: 50%');
+    expect(navBlock).toContain('left: 8px');
+    expect(navBlock).toContain('transform: translateY(-50%)');
+    expect(navBlock).toContain('border-radius: 16px');
     // 竖栏 60px 已经是最窄一档：英文最长标签 Watchlist 仍要放得下。
     expect(navBlock).toContain('width: 60px');
-    // 条目多到撑满整栏时要能退回贴顶，不然首项被推到滚动区外。
-    expect(navBlock).toContain('justify-content: safe center');
+    // 条目多到撑满视口时在胶囊内部滚动，首项不能被推到滚动区外。
+    expect(navBlock).toContain('max-height: calc(100% - 16px)');
+    expect(navBlock).toContain('overflow-y: auto');
     expect(STYLE_TEXT).toMatch(/\.dsh-invest-nav-item \{[\s\S]*?flex-direction: column;/);
     /*
      * 窄档由 `data-layout` 驱动（InvestApp 量自己的宽度），不是容器查询:
      * container-type 会成为 fixed 弹层的包含块。判据仍是面板宽度,视口不变。
      */
-    expect(STYLE_TEXT).toMatch(
-      /\.dsh-invest-app\[data-layout="bottom"\] \{[\s\S]*?flex-direction: column;/,
-    );
     expect(STYLE_TEXT).toMatch(
       /\.dsh-invest-app\[data-layout="bottom"\] \.dsh-invest-nav \{[\s\S]*?flex-direction: row;/,
     );
@@ -161,13 +170,38 @@ describe('STYLE_TEXT', () => {
     expect(STYLE_TEXT).toMatch(
       /\.dsh-invest-app\[data-layout="bottom"\] \.dsh-invest-nav-item \{[\s\S]*?flex: 1 1 0;/,
     );
-    expect(STYLE_TEXT).toMatch(
-      /\.dsh-invest-app\[data-layout="bottom"\] \.dsh-invest-app-body \{\s*order: 1;/,
-    );
     // 触屏:56px,不靠悬停揭示。
     expect(STYLE_TEXT).toMatch(/@media \(pointer: coarse\) \{[\s\S]*?\.dsh-invest-nav-item \{\s*min-height: 56px;/);
     // 文字标签永远可见(图标下文字) —— 窄档不藏它。
     expect(STYLE_TEXT).not.toMatch(/\.dsh-invest-nav-label \{[^}]*display:\s*none/);
+  });
+
+  test('一级导航是浮层：不占页面布局，页面按继承的 --dsh-invest-nav-inset-* 自己让位', () => {
+    const navBlock = STYLE_TEXT.match(/\.dsh-invest-nav \{([\s\S]*?)\}/)?.[1] ?? '';
+    // 浮层：绝对定位，页面内容铺满整个面板。
+    expect(navBlock).toContain('position: absolute');
+    expect(navBlock).toContain('z-index: 10');
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-page-stack \{[\s\S]*?z-index: 20/);
+
+    // 没有导航条时页面读到 0，不需要第二套默认值。
+    const appBlock = STYLE_TEXT.match(/\.dsh-invest-app \{([\s\S]*?)\}/)?.[1] ?? '';
+    for (const side of ['top', 'right', 'bottom', 'left']) {
+      expect(appBlock).toContain(`--dsh-invest-nav-inset-${side}: 0px`);
+    }
+    expect(appBlock).toContain('--dsh-invest-nav-width: 0px');
+    expect(appBlock).toContain('--dsh-invest-nav-height: 0px');
+
+    // 核心自己的两个一级页面消费同一组变量：竖栏让左、底部横栏让下。
+    for (const selector of ['.dsh-invest-chart-tabs-page', '.dsh-invest-trade-root.dsh-invest-workspace-page']) {
+      const block = STYLE_TEXT.match(new RegExp(`${selector} \\{([\\s\\S]*?)\\}`))?.[1] ?? '';
+      expect(block, selector).toContain('padding-left:');
+      expect(block, selector).toContain('var(--dsh-invest-nav-inset-left, 0px)');
+      expect(block, selector).toContain('padding-bottom:');
+      expect(block, selector).toContain('var(--dsh-invest-nav-inset-bottom, 0px)');
+    }
+
+    // 整页（页面栈）打开时导航条让位：不画第二份、也不会被 Tab 摸到。
+    expect(STYLE_TEXT).toMatch(/\[data-nav-covered='true'\] \.dsh-invest-nav \{[\s\S]*?visibility: hidden/);
   });
 
   test('自定义导航弹层:宽档从左往右、窄档从下往上，reduced-motion 关闭动画', () => {

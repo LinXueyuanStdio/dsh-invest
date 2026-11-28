@@ -28,6 +28,7 @@ import { describeError } from '../../shared/errors.ts';
 import { createRegistry } from '../../shared/registry.ts';
 import type { Translate } from '../i18n.ts';
 import type { RenderSlot } from '../types.ts';
+import type { NavGeometry } from './nav-geometry.ts';
 
 /** 一个一级页面在渲染时拿到的环境。页面组件是零全局假设的。 */
 export interface InvestNavPageProps {
@@ -48,6 +49,15 @@ export interface InvestNavPageProps {
    * 留着给需要区分入口的插件用。缺席按 `tab` 看待（旧宿主没有这个概念）。
    */
   readonly seat?: PageSeat;
+  /**
+   * 一级导航条当前压住页面的哪条边、多大（浮层，不占布局空间）。
+   *
+   * 页面可以据此自己加 padding，或让画布直接铺到导航条底下 —— 决定权在页面。
+   * 同一份值也写成继承的 CSS 自定义属性（`--dsh-invest-nav-inset-*`、
+   * `--dsh-invest-nav-width/height`），样式表不依赖 JS 也能读到。
+   * 没有导航条（精简部署/固定页面）时它缺席。
+   */
+  readonly navGeometry?: NavGeometry;
 }
 
 /**
