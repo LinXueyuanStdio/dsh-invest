@@ -274,6 +274,15 @@ ctx.effect(() => ctx.slots.inject(SLOT, () => ctx.slots.register({
 - `normalize` 在取列之前跑；`sort` 是客户端排序；`unavailablePath` + `section` 区分
   「这组没取到」与「真的没数据」。
 - 数据行为（预取、分段渲染、状态、重试）由首页统一做，插件不要在面板里再订阅一次。
+- 内置类目：`a-share` / `sector` / `etf` / `convertible` / `futures` / `hk` / `us` /
+  `index` / `crypto` / `commodity` / `global`。新类目仍随条目带 `categoryLabel` +
+  `categoryOrder`。
+- **场景优先**：`dataset` 可写 `{ id, scene, params, sceneParams }`；首页宿主在半边声明
+  场景并把解析后的 `resolved` 下发。想让别人也能供这条榜，优先走场景，不要只写死
+  dataset。下游新榜的宿主元数据用 `ctx.investHomeRankings.register({ id, category,
+  label, itemsPath, dataset, order? })`，客户端条目照旧走席位。
+- **缓存自动做**：首页按解析后的 identity + 规范化参数把每一帧写宿主 SQLite；打开/
+  切换先画缓存。插件不要在面板里再读缓存或轮询。
 - 完整描述符见 `dsh-invest-home/src/client/rankings/types.ts`；设计稿在
   `docs/superpowers/specs/2026-11-28-home-ranking-design.md`。
 ## 5 · 整页替换一个面
