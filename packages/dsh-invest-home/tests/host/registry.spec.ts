@@ -12,8 +12,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import type { DatasetInfo, LocalizedText } from 'dsh-invest';
-import type { HomeCardSeed, LayoutRow } from '../../src/shared/cards.ts';
+import type { DatasetInfo, LocalizedText, SceneInfo } from 'dsh-invest';
+import type { HomeCardRegistration, HomeCardSeed, LayoutRow } from '../../src/shared/cards.ts';
 import { createHomeCardRegistry, type HomeCardRegistry } from '../../src/host/catalog.ts';
 import {
   createLayoutDb,
@@ -48,7 +48,7 @@ const SEED: readonly HomeCardSeed[] = [
   },
 ];
 
-function registration(id: string, overrides: { defaultSpan?: 1 | 2 } = {}) {
+function registration(id: string, overrides: Partial<HomeCardRegistration> = {}) {
   return { id, name: text(id), description: text(id), ...overrides };
 }
 
@@ -141,6 +141,7 @@ function makeService(options: {
   readonly status?: 'ready' | 'unavailable';
   readonly detail?: string;
   readonly datasets?: readonly DatasetInfo[];
+  readonly scenes?: readonly SceneInfo[];
   readonly warn?: (message: string) => void;
 } = {}): { service: ReturnType<typeof createHomeCardsService>; registry: HomeCardRegistry; fake: FakeDb } {
   const registry = createHomeCardRegistry({ seed: SEED, warn: () => {} });
@@ -156,12 +157,37 @@ function makeService(options: {
     db: fake.db,
     registry,
     datasets: () => options.datasets ?? [],
+    scenes: () => options.scenes ?? [],
     ...(options.warn === undefined ? {} : { warn: options.warn }),
   });
   return { service, registry, fake };
 }
 
 describe('读路径', () => {
+  it('passes scenes into the catalog projection', async () => {
+    const scenes: readonly SceneInfo[] = [{
+      id: 'market:global',
+      version: 1,
+      title: text('global'),
+      candidates: ['sina:global'],
+      minIntervalMs: 30_000,
+    }];
+    const { service, registry } = makeService({
+      datasets: [dataset('sina:global')],
+      scenes,
+    });
+    registry.register({
+      ...registration('b'),
+      dataset: { id: 'sina:global', scene: 'market:global' },
+    });
+    const snapshot = await service.readLayout();
+    expect(snapshot.catalog.find((one) => one.id === 'b')).toMatchObject({
+      available: true,
+      resolved: { id: 'market:global', via: 'scene' },
+      minIntervalMs: 30_000,
+    });
+  });
+
   it('returns rows plus joined catalog views from the db snapshot', async () => {
     const { service, registry } = makeService({ datasets: [dataset('acme:b')] });
     registry.register(registration('a'));
