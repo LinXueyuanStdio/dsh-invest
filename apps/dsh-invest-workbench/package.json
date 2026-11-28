@@ -72,6 +72,8 @@
     "dsh-invest-provider-federal-reserve": "workspace:^",
     "dsh-invest-provider-ecb": "workspace:^",
     "dsh-invest-provider-bis": "workspace:^",
+    "dsh-invest-provider-cboe": "workspace:^",
+    "dsh-invest-provider-worldbank": "workspace:^",
     "dsh-invest-provider-cninfo": "workspace:^",
     "dsh-invest-provider-coindesk": "workspace:^",
     "dsh-invest-provider-coingecko": "workspace:^",

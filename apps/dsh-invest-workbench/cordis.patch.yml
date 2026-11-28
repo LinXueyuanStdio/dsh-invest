@@ -71,6 +71,14 @@
     - id: dsh-invest-provider-bis
       name: dsh-invest-provider-bis
 
+    # ── 期货/商品:World Bank 商品月度价(dataset,免 Key)─────────────────────
+    - id: dsh-invest-provider-worldbank
+      name: dsh-invest-provider-worldbank
+
+    # ── 波动率:Cboe 指数日线(VIX 等,免 Key)─────────────────────────────
+    - id: dsh-invest-provider-cboe
+      name: dsh-invest-provider-cboe
+
     # ── 期货持仓:CFTC 持仓报告(dataset `cftc:cot`,免 Key)──────────────────
     - id: dsh-invest-provider-cftc
       name: dsh-invest-provider-cftc
