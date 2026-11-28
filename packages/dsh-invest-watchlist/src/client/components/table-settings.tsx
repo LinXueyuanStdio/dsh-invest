@@ -31,6 +31,7 @@ import {
   type ResolvedColumn,
 } from '../columns.ts';
 import type { Translate } from '../i18n.ts';
+import { categoryOfColumn, type ColumnCategory } from '../column-category.ts';
 import { byOrderThenName } from '../query.ts';
 import type { WatchlistSettings, WatchlistSettingsStore } from '../settings.ts';
 import {
@@ -126,14 +127,8 @@ function titleOf(column: ResolvedColumn): string {
 }
 
 /** 列在设置里的分类(用于「添加列」的分组与行内 tag)。 */
-function categoryOf(column: ResolvedColumn): string {
-  const kind = column.contribution.id.split(':').at(-1) ?? '';
-  if (kind === 'name') return 'symbol';
-  if (kind === 'status') return 'status';
-  if (kind === 'price' || kind === 'pct' || kind === 'chg') return 'price';
-  if (kind === 'amount' || kind === 'turnover' || kind === 'vr') return 'volume';
-  if (kind === 'spark') return 'trend';
-  return 'other';
+function categoryOf(column: ResolvedColumn): ColumnCategory {
+  return categoryOfColumn(column);
 }
 
 /** 分类顺序与文案 key。 */

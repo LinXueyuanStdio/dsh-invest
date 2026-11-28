@@ -57,6 +57,13 @@ export interface WatchlistColumnContribution {
   readonly width: number;
   /** 对齐。缺省 `left`。 */
   readonly align?: 'left' | 'center' | 'right';
+  /**
+   * 设置面板里的分组。
+   *
+   * 缺省由 `data` 的字段推断；不要用 id 后缀猜 —— 第三方列叫 `x:price` 不该继承
+   * 内建价格列的语义。
+   */
+  readonly category?: 'symbol' | 'price' | 'volume' | 'trend' | 'status' | 'other';
   /** 要求的能力;不满足时注册被拒。 */
   readonly requires?: readonly string[];
   /** 这一列依赖的行情字段;缺省 = 不需要行情。 */
