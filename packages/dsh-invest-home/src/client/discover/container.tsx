@@ -264,6 +264,7 @@ function CardSlot(props: CardSlotProps): ReactElement {
   } else {
     const owner = {
       id: view.id,
+      local: view.local,
       card: view,
       data: cardData,
       active,

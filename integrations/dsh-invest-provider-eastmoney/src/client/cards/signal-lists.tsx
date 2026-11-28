@@ -186,7 +186,7 @@ function hotRankOf(value: unknown): { count: number; rows: readonly HotRankEntry
 /* ── 详情表格的规格 ─────────────────────────────────────────────── */
 
 const SPECS: Readonly<Record<string, CardSpec>> = {
-  [MONITOR_DATASET]: {
+  ['monitor']: {
     table: 'monitor',
     headers: (t) => [t('monitor.name'), t('monitor.window')],
     read: (value, locale) => {
@@ -201,7 +201,7 @@ const SPECS: Readonly<Record<string, CardSpec>> = {
       return { countLabel: translator(locale)('monitor.count'), count: view.count, rows };
     },
   },
-  [ANOMALY_DATASET]: {
+  ['anomaly']: {
     table: 'anomaly',
     headers: (t) => [t('anomaly.name'), t('anomaly.deviation'), t('anomaly.change')],
     read: (value, locale) => {
@@ -228,7 +228,7 @@ const SPECS: Readonly<Record<string, CardSpec>> = {
       };
     },
   },
-  [IPO_DATASET]: {
+  ['ipo-calendar']: {
     table: 'ipo',
     headers: (t) => [t('ipo.name'), t('ipo.applyDate'), t('ipo.price')],
     read: (value, locale) => {
@@ -249,7 +249,7 @@ const SPECS: Readonly<Record<string, CardSpec>> = {
       return { countLabel: translator(locale)('ipo.count'), count: view.count, rows };
     },
   },
-  [HOT_RANK_DATASET]: {
+  ['hot-rank']: {
     table: 'hot-rank',
     headers: (t) => [t('hotRank.name'), t('hotRank.rank'), t('hotRank.change')],
     read: (value, locale) => {
@@ -654,19 +654,21 @@ function SignalBody(props: {
 
 /** 卡片：按 dataset id 分派到对应的台账。 */
 export function SignalCard(props: HomeCardProps): ReactElement {
-  if (props.id === MONITOR_DATASET) return <MonitorCard {...props} />;
-  if (props.id === ANOMALY_DATASET) return <AnomalyCard {...props} />;
-  if (props.id === IPO_DATASET) return <IpoCard {...props} />;
+  const local = props.local ?? props.id.slice(props.id.indexOf(':') + 1);
+  if (local === 'monitor') return <MonitorCard {...props} />;
+  if (local === 'anomaly') return <AnomalyCard {...props} />;
+  if (local === 'ipo-calendar') return <IpoCard {...props} />;
   return <HotRankCard {...props} />;
 }
 
 /** 详情（同 id，画满并带表头）。 */
 export function SignalDetail(props: HomeCardDetailProps): ReactElement {
-  const spec = SPECS[props.card.id];
+  const local = props.card.local;
+  const spec = SPECS[local];
   const t = translator(props.locale);
   return (
     <div className="dsh-invest-eastmoney-detail" data-eastmoney-detail={props.card.id}>
-      <SignalBody id={props.card.id} locale={props.locale} data={props.data} limit={DETAIL_ROWS}
+      <SignalBody id={local} locale={props.locale} data={props.data} limit={DETAIL_ROWS}
         {...(spec === undefined ? {} : { headers: spec.headers(t) })}
         openInstrument={props.openInstrument} />
     </div>
