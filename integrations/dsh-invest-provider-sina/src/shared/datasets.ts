@@ -325,10 +325,10 @@ export interface SinaIndexConstituentsPayload {
   readonly rows: readonly SinaConstituentRow[];
 }
 
-/** ETF 期权链（新浪近月）。 */
+/** ETF 期权链（新浪近月；含希腊字母与隐含波动率）。 */
 export const SINA_OPTION_CHAIN_DATASET = 'sina:option-chain';
 
-/** 一个期权合约的 T 型报价。 */
+/** 一个期权合约的 T 型报价；希腊字母来自同一条链的 `CON_SO_`。 */
 export interface OptionContract {
   readonly code: string;
   readonly name: string;
@@ -338,6 +338,12 @@ export interface OptionContract {
   readonly changePct?: number;
   readonly openInterest?: number;
   readonly volume?: number;
+  readonly delta?: number;
+  readonly gamma?: number;
+  readonly theta?: number;
+  readonly vega?: number;
+  /** 隐含波动率（百分数，`10.67` 即 10.67%）。 */
+  readonly ivPct?: number;
 }
 
 /** `sina:option-chain` 的载荷。 */

@@ -607,6 +607,61 @@ function assignmentFields(text: string): string[] {
   return inside === undefined || inside === '' ? [] : inside.split(',');
 }
 
+/**
+ * 一份响应里的多个 `var hq_str_KEY="…";`（`KEY` 是 `CON_OP_10011426` 这种全名）。
+ *
+ * 新浪允许一次请求里逗号分隔多个代码，所以整条期权链只要两次请求：一次报价、
+ * 一次希腊字母。按单条 `assignmentFields` 逐个取会退化成每合约一次请求。
+ * @param text - GBK 解码后的响应文本。
+ * @returns KEY → 字段数组。
+ */
+export function assignmentMap(text: string): Map<string, readonly string[]> {
+  const map = new Map<string, readonly string[]>();
+  for (const match of text.matchAll(/var\s+hq_str_([A-Za-z0-9_]+)\s*=\s*"([^"]*)";?/g)) {
+    const key = match[1];
+    const body = match[2];
+    if (key === undefined || body === undefined) continue;
+    map.set(key, body === '' ? [] : body.split(','));
+  }
+  return map;
+}
+
+/** 期权希腊字母（`CON_SO_`）；上游缺的格子不补 0。 */
+export interface OptionGreeks {
+  readonly delta?: number;
+  readonly gamma?: number;
+  readonly theta?: number;
+  readonly vega?: number;
+  /** 隐含波动率（百分数，`10.67` 即 10.67%）。 */
+  readonly ivPct?: number;
+}
+
+/**
+ * 解析 `CON_SO_` 的希腊字母。
+ *
+ * 列序：`0` 名称、`1`–`3` 恒为空串、`4` 成交量、`5` Delta、`6` Gamma、`7` Theta、
+ * `8` Vega、`9` 隐含波动率（小数）、`12` 交易代码、`13` 行权价。
+ * 四个希腊字母与 IV 视为一组：任一格认不出就整组不返回，避免把半份数据画成曲线。
+ * @param fields - `,` 分隔字段。
+ * @returns 希腊字母；形状不足时 `{}`。
+ */
+export function greeksOf(fields: readonly string[]): OptionGreeks {
+  if (fields.length < 14) return {};
+  const numberAt = (at: number): number | undefined => {
+    const parsed = Number(fields[at]);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  };
+  const delta = numberAt(5);
+  const gamma = numberAt(6);
+  const theta = numberAt(7);
+  const vega = numberAt(8);
+  const iv = numberAt(9);
+  if (delta === undefined || gamma === undefined || theta === undefined
+    || vega === undefined || iv === undefined) return {};
+  // 0.1346 * 100 = 13.459999999999999：IV 给两位小数就够了
+  return { delta, gamma, theta, vega, ivPct: Math.round(iv * 10_000) / 100 };
+}
+
 /** 解析期权 T 报价。 */
 function optionOf(code: string, type: 'call' | 'put', fields: readonly string[]): OptionContract | undefined {
   if (fields.length < 43) return undefined;
@@ -629,22 +684,83 @@ function optionOf(code: string, type: 'call' | 'put', fields: readonly string[])
   };
 }
 
-/** 造 `sina:option-chain`（只取近月，每侧最多 5 档）。 */
+/** 每侧缺省取几档行权价。 */
+export const OPTION_STRIKES_DEFAULT = 5;
+
+/** 每侧最多取几档（再宽就不是 T 型报价了，而且表格读不完）。 */
+export const OPTION_STRIKES_MAX = 10;
+
+/** 期权清单值里的合约代码（`CON_OP_10011426`）；其余元素（空串）丢掉。 */
+function contractCodesOf(fields: readonly string[] | undefined): string[] {
+  return (fields ?? []).filter((one) => /^CON_OP_\d+$/.test(one));
+}
+
+/**
+ * 每侧取 `count` 个合约，按行权价离清单中位数最近取。
+ *
+ * 新浪的合约清单按行权价升序、从深度实值开始，直接取前 N 个会全落在实值一侧
+ * （Delta≈1），T 型报价里看不到平值附近那几档。
+ * @param rows - 全部可解析合约。
+ * @param count - 每侧档数。
+ * @returns 认购在前、认沽在后，各自行权价升序。
+ */
+export function centeredContracts(rows: readonly OptionContract[], count: number): OptionContract[] {
+  const out: OptionContract[] = [];
+  for (const type of ['call', 'put'] as const) {
+    const side = rows.filter((one) => one.type === type).sort((left, right) => left.strike - right.strike);
+    if (side.length === 0) continue;
+    const middle = side[Math.floor((side.length - 1) / 2)]!.strike;
+    const picked = [...side]
+      .sort((left, right) => Math.abs(left.strike - middle) - Math.abs(right.strike - middle)
+        || left.strike - right.strike)
+      .slice(0, count);
+    picked.sort((left, right) => left.strike - right.strike);
+    out.push(...picked);
+  }
+  return out;
+}
+
+/** 一个合约的希腊字母；行权价对不上（列序变了/拿错合约）时整组不返回。 */
+function greeksOfFor(map: Map<string, readonly string[]>, contract: OptionContract): OptionGreeks {
+  const fields = map.get(`CON_SO_${contract.code}`);
+  if (fields === undefined) return {};
+  const strike = Number(fields[13]);
+  if (!Number.isFinite(strike) || Math.abs(strike - contract.strike) > 1e-6) return {};
+  return greeksOf(fields);
+}
+
+/** 造 `sina:option-chain`（近月、每侧按中位行权价取 `count` 档）。 */
 function optionChain(): DatasetProvider {
   return {
     id: SINA_OPTION_CHAIN_DATASET,
     title: { zh: 'ETF 期权链', en: 'ETF option chain' },
-    description: { zh: '新浪近月 T 型报价（50/300/500/科创50ETF）', en: 'Sina near-month option quotes' },
+    description: {
+      zh: '新浪近月 T 型报价 + 希腊字母/隐含波动率（50/300/500/科创50ETF）',
+      en: 'Sina near-month quotes with greeks and implied volatility',
+    },
     minIntervalMs: 60_000,
     cacheTtlMs: 300_000,
     classifyError: classifyDatasetError,
-    params: { underlying: { type: 'string', description: '510050 / 510300 / 588000 / 510500' } },
+    params: {
+      underlying: { type: 'string', description: '510050 / 510300 / 588000 / 510500' },
+      count: { type: 'number', description: `每侧档数 1–${OPTION_STRIKES_MAX}，缺省 ${OPTION_STRIKES_DEFAULT}` },
+    },
     async read(ctx) {
       const raw = ctx.params['underlying'];
       const underlying = typeof raw === 'string' ? raw.trim() : '';
       const cate = OPTION_CATES[underlying];
       if (cate === undefined) {
         throw new DatasetError('bad-args', 'underlying 必须是 510050/510300/588000/510500。');
+      }
+      const rawCount = ctx.params['count'];
+      const count = rawCount === undefined
+        ? OPTION_STRIKES_DEFAULT
+        : typeof rawCount === 'number' && Number.isInteger(rawCount)
+          && rawCount >= 1 && rawCount <= OPTION_STRIKES_MAX
+          ? rawCount
+          : undefined;
+      if (count === undefined) {
+        throw new DatasetError('bad-args', `count 必须是 1–${OPTION_STRIKES_MAX} 的整数。`);
       }
       const monthsUrl = 'https://stock.finance.sina.com.cn/futures/api/openapi.php/'
         + `StockOptionService.getStockName?exchange=null&cate=${encodeURIComponent(cate)}`;
@@ -678,23 +794,42 @@ function optionChain(): DatasetProvider {
         `https://hq.sinajs.cn/list=OP_UP_${underlying}${yymm},OP_DOWN_${underlying}${yymm}`,
         '新浪期权合约清单',
       );
-      const lists = listText.split('\n').map(assignmentFields);
-      const callCodes = (lists[0] ?? []).filter((one) => one.startsWith('CON_OP_')).slice(0, 5);
-      const putCodes = (lists[1] ?? []).filter((one) => one.startsWith('CON_OP_')).slice(0, 5);
+      const lists = assignmentMap(listText);
+      const callCodes = contractCodesOf(lists.get(`OP_UP_${underlying}${yymm}`));
+      const putCodes = contractCodesOf(lists.get(`OP_DOWN_${underlying}${yymm}`));
+      if (callCodes.length === 0 || putCodes.length === 0) {
+        throw new DatasetError('not-covered', `新浪没有 ${underlying} ${first} 的期权合约。`);
+      }
       const wanted = [
         ...callCodes.map((code) => ({ code, type: 'call' as const })),
         ...putCodes.map((code) => ({ code, type: 'put' as const })),
       ];
-      const rows: OptionContract[] = [];
-      const quotes = await mapLimited(wanted, 4, async (one) => {
-        const text = await fetchSinaText(
-          ctx.port,
-          `https://hq.sinajs.cn/list=${one.code}`,
-          '新浪期权报价',
-        );
-        return optionOf(one.code, one.type, assignmentFields(text));
-      });
-      for (const quote of quotes) if (quote !== undefined) rows.push(quote);
+      // 一次请求拿整条链：每合约单独请求会变成 26 次上游（新浪对多代码逗号列表是原生支持的）。
+      const quoteText = await fetchSinaText(
+        ctx.port,
+        `https://hq.sinajs.cn/list=${wanted.map((one) => one.code).join(',')}`,
+        '新浪期权报价',
+      );
+      const quotes = assignmentMap(quoteText);
+      const all: OptionContract[] = [];
+      for (const one of wanted) {
+        const built = optionOf(one.code, one.type, quotes.get(one.code) ?? []);
+        if (built !== undefined) all.push(built);
+      }
+      if (all.length === 0) {
+        throw new DatasetError('upstream-error', '新浪期权报价没有一行能解析，接口可能已变。');
+      }
+      const window = centeredContracts(all, count);
+      const greeksText = await fetchSinaText(
+        ctx.port,
+        `https://hq.sinajs.cn/list=${window.map((one) => `CON_SO_${one.code}`).join(',')}`,
+        '新浪期权希腊字母',
+      );
+      const greeks = assignmentMap(greeksText);
+      const rows = window.map((one) => ({
+        ...one,
+        ...greeksOfFor(greeks, one),
+      }));
       return { underlying, month: first, rows } satisfies OptionChainPayload;
     },
   };
