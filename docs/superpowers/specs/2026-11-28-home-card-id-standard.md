@@ -1,195 +1,253 @@
-# 首页卡片 id 规范（提案）
+# 首页卡片 id 规范（提案 v2）
 
-Status: proposed（2026-11-28；先定规范，不改现有 id）
+Status: proposed（2026-11-28；v2：完整插件名 + 核心自动拼接 + 碰撞切换）
 
 ## 1. 为什么需要
 
-卡片 id 现在同时承担四种身份：
+卡片 id 同时承担四种身份：
 
 1. 布局行 id（落 `home.sqlite`，跨版本保留）；
 2. 卡片组件席位 id（`dsh-invest-home.cards`）；
 3. 卡片详情组件席位 id（`dsh-invest-home.card-details`）；
 4. `home-card` 页面参数 / `data-card-id` / e2e 选择器。
 
-它**不是** dataset id，也不是 scene id。但现有命名把这三者混在一起：
+它**不是** dataset id，也不是 scene id。但现有命名把三者混在一起：
 
 - `tencent:global`：腾讯包提供 UI，数据来自 `sina:global`，场景是 `market:global`；
 - `eastmoney:hot-stocks`：卡片 id 与 dataset id 完全相同；
 - `dsh-invest-home:hot`：首页自己的卡，数据来自 `ths:hot-list`；
-- `tencent:turnover`：卡片 id 与 dataset id 相同，且前缀 `tencent` 不是包名
-  `dsh-invest-provider-tencent-finance` 的后缀。
+- `tencent:turnover`：前缀 `tencent` 不是包名 `dsh-invest-provider-tencent-finance`。
 
 ## 2. 现状审计
 
-当前实际注册的 18 张卡：
+当前实际注册 18 张卡：
 
-| 卡片 id | dataset | scene | 说明 |
-|---|---|---|---|
-| `eastmoney:today` | `eastmoney:headlines` | — | 卡 id ≠ dataset |
-| `eastmoney:hot-stocks` | `eastmoney:hot-stocks` | — | 相等 |
-| `eastmoney:hot-sectors` | `eastmoney:hot-sectors` | — | 相等 |
-| `eastmoney:limit-up` | `eastmoney:limit-up` | — | 相等 |
-| `tencent:turnover` | `tencent:turnover` | — | 相等 |
-| `eastmoney:capital-flow` | `eastmoney:capital-flow` | — | 相等 |
-| `tencent:global` | `sina:global` | `market:global` | 三者都不同 |
-| `eastmoney:ma` | `eastmoney:ma` | — | 相等 |
-| `eastmoney:calendar` | `eastmoney:calendar` | — | 相等 |
-| `eastmoney:data-center` | 无 | — | 静态入口 |
-| `dsh-invest-home:hot` | `ths:hot-list` | — | 卡 id ≠ dataset |
-| `eastmoney:st-risk` | `eastmoney:st-risk` | — | 相等 |
-| `eastmoney:lockup` | `eastmoney:lockup` | — | 相等 |
-| `eastmoney:lhb` | `eastmoney:lhb` | — | 相等 |
-| `eastmoney:monitor` | `eastmoney:monitor` | — | 相等 |
-| `eastmoney:anomaly` | `eastmoney:anomaly` | — | 相等 |
-| `eastmoney:ipo-calendar` | `eastmoney:ipo-calendar` | — | 相等 |
-| `eastmoney:hot-rank` | `eastmoney:hot-rank` | — | 相等 |
+| 卡片 id | dataset | scene |
+|---|---|---|
+| `eastmoney:today` | `eastmoney:headlines` | — |
+| `eastmoney:hot-stocks` | `eastmoney:hot-stocks` | — |
+| `eastmoney:hot-sectors` | `eastmoney:hot-sectors` | — |
+| `eastmoney:limit-up` | `eastmoney:limit-up` | — |
+| `tencent:turnover` | `tencent:turnover` | — |
+| `eastmoney:capital-flow` | `eastmoney:capital-flow` | — |
+| `tencent:global` | `sina:global` | `market:global` |
+| `eastmoney:ma` | `eastmoney:ma` | — |
+| `eastmoney:calendar` | `eastmoney:calendar` | — |
+| `eastmoney:data-center` | 无（静态入口） | — |
+| `dsh-invest-home:hot` | `ths:hot-list` | — |
+| `eastmoney:st-risk` | `eastmoney:st-risk` | — |
+| `eastmoney:lockup` | `eastmoney:lockup` | — |
+| `eastmoney:lhb` | `eastmoney:lhb` | — |
+| `eastmoney:monitor` | `eastmoney:monitor` | — |
+| `eastmoney:anomaly` | `eastmoney:anomaly` | — |
+| `eastmoney:ipo-calendar` | `eastmoney:ipo-calendar` | — |
+| `eastmoney:hot-rank` | `eastmoney:hot-rank` | — |
 
-统计：18 张里 14 张卡 id 与 dataset id 相等，3 张不同，1 张静态。
+18 张里 14 张卡 id 与 dataset id 相等；这**不是契约**，只是历史写法。
 
-现有约束只有：
+## 3. 新规则
 
-- `docs/home/arch.html` 写「`<plugin>:<local>`，两段都非空」；
-- 测试用 `/^[a-z0-9][a-z0-9._-]*:[a-z0-9][a-z0-9._-]*$/` 校验 seed；
-- 运行时只查重（同 id 第二次注册抛错），**不校验语法、不校验保留前缀**。
+### 3.1 卡 id = 完整插件名 + 语义名，核心自动拼
 
-## 3. 问题
+插件只声明**语义名**（local）：
 
-1. **前缀语义不明**：它有时是 UI 归属（`tencent:global`），有时是数据源
-   （`eastmoney:hot-stocks`），有时是首页应用（`dsh-invest-home:hot`）。
-2. **卡 id 与 dataset id 耦合**：多数卡直接复用 dataset id。dataset 换源或改名时，
-   卡 id 应保持不变，但看起来像“dataset 的镜像”，容易被一起改掉。
-3. **重命名会孤儿化布局行**：布局 DB 只存 id；换 id 后旧行还在，但新卡不认领。
-4. **跨命名空间无隔离**：card / dataset / scene / ranking / page kind 都长成
-   `<a>:<b>`，人和工具都容易混。
-5. **没有保留命名空间**：任何插件都能注册 `dsh-invest-home:*` 或 `market:*`。
-
-## 4. 提案
-
-### 4.1 定义
-
-> 卡片 id 是**布局槽位的稳定标识**，不是数据身份。
-> 它标识“这张卡的 UI 与详情组件”，不标识它读哪份数据。
-
-数据源由 `HomeCardDatasetRef` 的 `id` / `scene` 表达；卡 id 只负责布局、席位对齐和详情查找。
-
-### 4.2 语法
-
-```text
-card-id  = namespace ":" local
-namespace = [a-z][a-z0-9-]{0,31}
-local     = [a-z][a-z0-9-]{0,47}
+```ts
+cards.register(ctx, {
+  local: 'global',
+  name: { zh: '全球机会', en: 'Global opportunities' },
+  dataset: { id: 'sina:global', scene: 'market:global' },
+})
 ```
 
-- 全小写 ASCII；只允许 `a-z0-9-`；不能以 `-` 开头或结尾；不能连续 `--`。
-- 总长 ≤ 80。
-- **不再允许 `.` / `_`**：现有卡片 id 都没有用到，dataset 才用它们。
-- 现有不符合新语法的 id 一律 grandfathered；新 id 必须通过校验。
+核心从 `ctx.fiber.name` 取**完整插件名**，拼成：
 
-### 4.3 namespace：注册方，而不是数据源
+```text
+dsh-invest-provider-tencent-finance:global
+```
 
-- namespace 表示**注册卡片元数据 / UI 的插件**，默认取该插件公开的短 id。
-- 对 provider：优先使用它在 dataset / venue 里已经在用的前缀
-  （`tencent`、`eastmoney`、`sina`、`ths`），而不是完整包名；
-  这样 `tencent:turnover` 与 `tencent:index-quotes` 仍在同一个前缀下。
-- 对首页自有卡：固定 `dsh-invest-home`（历史包袱，保留）。
-- 新 provider 若还没有自己的 dataset 前缀，就取包名去掉
-  `dsh-invest-provider-` 的部分；一个包有多个前缀时，必须在包 README 里写明
-  卡片用哪一个。
-- **前缀不是数据源**：`tencent:global` 的数据来自新浪，这是允许的；
-  数据源看 `dataset` / `scene`，不看卡 id。
-- 前缀一旦发布不可变；如果卡的所有权转移到别的包，**保留旧 id**，
-  由新 owner 注册同 id（或做布局迁移），不要静默换前缀。
+插件不传 `owner`、不拼冒号、不写包名前缀。`local` 是唯一由插件决定的 id 片段。
 
-### 4.4 local：语义名，不编码实现
+- 首端拼装只发生在宿主注册面；客户端组件注册也走同一个 helper
+  （`homeCardId(ctx, local)`），不手写全名。
+- `ctx.fiber.name` 缺失时注册失败（`bad-card-owner`），不猜、不回退到 `local`。
+- 完整插件名允许 npm 的 `@scope/name` 形状；namespace 只要求不含 `:`。
+- 卡 id 仍然是一个字符串，布局、`data-card-id`、页面参数都用它。
 
-- 用 kebab-case 的语义名：`global`、`hot-stocks`、`etf-holdings`、`data-center`。
+### 3.2 local 语法
+
+```text
+local = [a-z][a-z0-9-]{0,47}
+```
+
+- 全小写 ASCII，kebab-case；不允许 `.`、`_`、`:`、空格、大写。
 - 不写：
   - dataset / scene id（`sina-global`、`market-global`）；
   - 参数（`hot-stocks-limit-20`）；
   - 版本（`v2`、`2026`）；
   - 语言 / 环境 / 部署（`zh`、`prod`、`test`）；
   - 实现细节（`card`、`widget`、`panel`）。
-- 变体是不同卡，用不同 local：`hot-stocks` / `hot-stocks-hk`；
-  不要用同一 id + 参数表达两张卡。
-- 一卡一 id；卡 id 与详情组件 id 必须相同，不设第二套 detail id。
+- 变体是不同 local：`hot-stocks` / `hot-stocks-hk`；
+  不要用同一 local + 参数表达两张卡。
 
-### 4.5 与 dataset / scene 的关系
+### 3.3 namespace 的含义
 
-- 卡 id、dataset id、scene id 是**三个命名空间**；允许字符串偶然相同，
-  但相同不构成契约。
-- 新卡**默认不要**复用 dataset id 作为卡 id，除非它确实是该 dataset 的 1:1
-  视图，并且 owner 接受“dataset 改名 → 卡 id 也要迁移”的耦合。
-- 现有 14 张相等的卡保留，不改名。
-- 数据源变化时，**卡 id 不变**：`tencent:global` 从 `tencent:global`
-  （旧 dataset 占位）迁到 `sina:global` 是正确示范。
+- namespace 是**注册方插件的完整名称**，不是数据源，也不是品牌短名。
+- 数据源看 `dataset` / `scene`；`dsh-invest-provider-tencent-finance:global`
+  的数据来自 `sina:global` 是允许的。
+- 前缀不可变；插件改名 = 新 namespace + 布局迁移，不静默复用。
 
-### 4.6 生命周期
+## 4. 碰撞与切换
 
-- 首次发布后卡 id 不可变；布局 DB、缓存、页面参数、e2e 都靠它。
-- 改名 = 新 id + 显式迁移（布局行重写 / 别名），不做静默复用。
-- 退役 id 不再复用；布局里的旧行照旧保留（现有行为）。
-- 版本号属于 dataset / scene 的 `version`，不属于卡 id。
+### 4.1 什么叫碰撞
 
-### 4.7 保留 namespace
+卡 id（完整名）不会碰撞：不同插件前缀不同，同插件重复注册同 local 由注册表拒绝。
 
-| namespace | 归属 |
-|---|---|
-| `dsh-invest-home` | 首页自有卡（保留） |
-| `dsh-invest` | 核心保留，不用于卡片 |
-| `market` | 行情应用保留（页面 / dataset / 未来卡片） |
-| `watchlist` / `asset` | 对应子插件 |
-| provider 前缀 | 对应 provider（`eastmoney` / `tencent` / `sina` / `ths` / …） |
-| `system` / `core` / `test` / `demo` / `example` / `tmp` | 保留，不允许注册 |
+碰撞指**语义 local 相同**：多个插件都提供 `global` / `hot-stocks` 这类同名卡。
+它们各自有合法 full id，但对用户是同一个槽位。
 
-### 4.8 校验
+注册表按 `(board, local)` 分组：
 
-运行时：
+```text
+local = global
+  variants:
+    dsh-invest-provider-tencent-finance:global   (available)
+    dsh-invest-provider-sina:global              (available)
+```
 
-- `createHomeCardRegistry.register()` 和 seed 加载时校验语法；非法 id 抛
-  `bad-card-id`，不进入布局。
-- 保留 namespace 拒绝；是否校验“前缀 == 当前包”需要 owner 信息，可先只做
-  文档约定 + 测试，不在运行期猜。
-- seed 与注册同 id 仍然允许（seed 被注册覆盖），但同 id 两次注册继续抛错。
+### 4.2 布局只存 local + 选中的 variant
 
-测试：
+```ts
+interface LayoutRow {
+  readonly local: string;          // 语义槽位
+  readonly selected?: string;      // 选中的 full card id
+  readonly enabled: boolean;
+  readonly span: 1 | 2;
+}
+```
 
-- seed 全部卡 id 用新正则；
-- 已知 provider 的注册 id 用新正则；
-- 非法示例（裸 id、大写、`_`、`.`、保留前缀）逐个断言拒绝；
-- 现有 18 张卡的 id 列表作为快照测试，改名必须显式更新。
+- 默认布局每个 local 一行，不再因为多插件注册而多出多行。
+- `selected` 缺席时按默认优先级解析：
+  1. seed 声明的 `provider`（完整插件名）对应的 variant；
+  2. 注册里 `default: true` 的唯一 variant；
+  3. 其余按 `priority` 降序、插件名升序。
+- 选中的 variant 被卸载：保留 `selected`，回退到第一个 available variant；
+  重装后自动回到原选择。
+- 所有 variant 都不可用：占位卡；有多个 variant 时仍显示切换按钮（可切到另一个占位）。
+- `available` 仍是每个 variant 各自算（dataset/scene 在册）；
+  菜单里可以标出 unavailable。
+
+### 4.3 卡片右上角的切换按钮
+
+- 只有 `variants.length > 1` 时出现。
+- 位置：`CardFrame` header 右侧、状态点/拖拽把手之前；放一个
+  `Button`（图标 + `aria-haspopup="menu"` + `aria-expanded`）。
+- 菜单用宿主的 `Menu` / `MenuItemButton`
+  （`@deepseek-ai/dsh-client-ui-primitives`），不自己写弹层：
+  - `items`: 每个 variant 的 `{ id, label }`；
+  - `selectedId`: 当前选中的 full id；
+  - `align: 'end'`, `portal`；
+  - `onSelect(id)` 调布局保存 `{ select: { local, id } }`；
+  - `onClose` 收起。
+- 菜单标签：优先注册里的 `ownerLabel`（`LocalizedText`），否则显示完整插件名；
+  卡片标题相同的情况下，用 ownerLabel 区分。
+- 无 `onSaveLayout`（只读布局）时不显示按钮，不提供死菜单。
+- 切换是乐观更新 + 失败回滚（复用现有布局保存路径），成功后控制 dataset
+  会把新选择推给所有页面。
+
+### 4.4 视图与注册形状
+
+```ts
+interface HomeCardRegistration {
+  readonly local: string;                  // 插件只声明这个
+  readonly ownerLabel?: LocalizedText;     // 菜单显示名；缺省完整插件名
+  readonly name: LocalizedText;
+  readonly description: LocalizedText;
+  readonly source?: LocalizedText;
+  readonly defaultOrder?: number;
+  readonly defaultSpan?: 1 | 2;
+  readonly dataset?: HomeCardDatasetRef;
+  readonly target?: HomeCardTarget;
+  readonly priority?: number;              // 同 local 的默认选择
+  readonly default?: boolean;              // 同 local 只能一个
+}
+
+interface HomeCardVariant {
+  readonly id: string;                     // full card id
+  readonly owner: string;                  // full plugin name
+  readonly ownerLabel: LocalizedText;
+  readonly name: LocalizedText;
+  readonly available: boolean;
+}
+
+interface HomeCardView extends HomeCardRegistration {
+  readonly id: string;                     // 选中的 full id
+  readonly variants: readonly HomeCardVariant[];
+  // available / resolved / minIntervalMs 仍按选中 variant 算
+}
+```
+
+Seed 也改成语义槽位：
+
+```ts
+interface HomeCardSeed {
+  readonly local: string;                  // 不再写 plugin:local
+  readonly provider?: string;              // 期望的完整插件名
+  // name/description/defaultOrder/defaultSpan/dataset 不变
+}
+```
+
+首页自己的卡（`dsh-invest-home:hot`）注册时传 home 的 `ctx`，local 仍为 `hot`。
 
 ## 5. 迁移
 
-1. 本期只加规范与校验，**不改任何现有 id**。
-2. 新增卡片按新规则；`tencent:global` 作为“前缀是 owner、不是数据源”的
-   文档示例保留。
-3. 后续若要把 `dsh-invest-home:*` 改成 `home:*`，必须单独做布局迁移，
-   不能只改注册表。
-4. 如果未来统一 provider 前缀（例如 `tencent-finance`），同样需要迁移；
-   在此之前，以现有 dataset 前缀为准。
+现有 18 张卡不手工改名，走一次性映射：
 
-## 6. 示例
+| 旧前缀 | 新 namespace |
+|---|---|
+| `eastmoney:` | `dsh-invest-provider-eastmoney:` |
+| `tencent:` | `dsh-invest-provider-tencent-finance:` |
+| `dsh-invest-home:` | `dsh-invest-home:`（已完整） |
+| `viben:`（无卡） | `dsh-invest-provider-viben:` |
 
-| 场景 | 建议 id | 理由 |
-|---|---|---|
-| 腾讯包的全球卡（数据新浪） | `tencent:global` | owner 是腾讯；数据看 dataset |
-| 东财热门股票 | `eastmoney:hot-stocks` | 允许；1:1 dataset 视图 |
-| 首页自有热榜卡 | `dsh-invest-home:hot` | 首页 owner；dataset 是 `ths:hot-list` |
-| 新 provider 的 ETF 持仓卡 | `<provider>:etf-holdings` | 语义 local；dataset 另行声明 |
-| 同一 provider 的港股版本 | `<provider>:hot-stocks-hk` | 不同卡，不同 local |
-| 反例 | `hot-stocks` | 缺 namespace |
-| 反例 | `Eastmoney:HotStocks` | 大写 |
-| 反例 | `eastmoney:hot_stocks` | 下划线 |
-| 反例 | `eastmoney:hot-stocks-v2` | 版本不进 id |
-| 反例 | `eastmoney:hot-stocks-limit-20` | 参数不进 id |
+迁移动作：
+
+1. 布局 DB：旧 row `{ id: 'eastmoney:hot-stocks' }` →
+   `{ local: 'hot-stocks', selected: 'dsh-invest-provider-eastmoney:hot-stocks' }`；
+   顺序、enabled、span 不变。
+2. 卡片缓存键是 dataset，不迁移。
+3. 页面栈参数 `cardId` 用新 full id；旧页面参数读到旧 id 时用映射表解析。
+4. e2e 选择器改用 canonical full id；同时给卡加 `data-card-local`，
+   测试也可以只断语义槽位。
+5. 旧 id 作为**只读别名**保留一个版本周期：解析到新 full id，不再写入布局。
+
+迁移必须可回滚：读旧行、写新行之前先备份 `home.sqlite`（现有 DB 迁移惯例）。
+
+## 6. 校验
+
+运行时：
+
+- `local` 正则 + 长度；非法 `bad-card-local`。
+- `ctx.fiber.name` 必须存在；缺失 `bad-card-owner`。
+- 同 full id 重复注册抛错；同 local 允许多个 variant。
+- `default: true` 同 local 最多一个；多个 `default` 注册失败。
+- seed 的 `local` 也要合法；seed 与注册同 local 不冲突。
+
+测试：
+
+- local 语法正/反例（裸名、大写、`_`、`.`、`v2`、参数）。
+- 完整插件名拼接（含 `@scope/name`）。
+- 同 local 多 variant 的分组、默认选择、selected 卸载回退。
+- 切换按钮只在 >1 时出现；菜单用宿主 `Menu`；选择后布局更新。
+- 旧 id → 新 id 的布局迁移快照。
+- e2e：核心卡存在；有碰撞时切一次并刷新后仍生效。
 
 ## 7. 待拍板
 
-1. 新 provider 的 namespace 用 dataset 前缀（`tencent`）还是包后缀
-   （`tencent-finance`）？本提案建议沿用 dataset 前缀，避免同一包两套名字。
-2. 新卡是否**禁止**卡 id == dataset id？本提案建议“默认不相等，允许 1:1
-   例外”，避免把现有 14 张卡判成违规。
-3. 是否现在就把 `dsh-invest-home:*` 迁成 `home:*`？本提案建议不迁，
-   成本高于收益。
-4. 运行期是否校验“前缀属于当前包”？需要 registry 增加 owner 字段，
-   本提案先只做语法 + 保留前缀。
+1. `ctx.fiber.name` 对 `@scope/name` 是否直接用 `@scope/name:local`？
+   本提案：直接用，namespace 只禁止 `:`。
+2. 同 local 的多个 variant 默认选谁？
+   本提案：seed.provider → `default` → `priority` → 插件名升序。
+3. 菜单标签用 `ownerLabel` 还是完整包名？
+   本提案：`ownerLabel` 优先，缺省完整包名。
+4. 旧 id 别名保留多久？
+   本提案：一个版本周期，之后只读迁移完成即删除。
