@@ -310,6 +310,22 @@ describe('runtime.fetchJson', () => {
     expect(await runtime.feed()).toBe(feedB);
   });
 
+  it('按主机记账:pacing() 报出当前限额与刚打过的上游', async () => {
+    const runtime = makeRuntime(async () => ({
+      status: 200,
+      text: async () => '{"ok":true}',
+      json: async () => ({ ok: true }),
+    }));
+    const transport = await runtime.fetchJson();
+    await transport('https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=1');
+    await transport('https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=1.600519');
+    const snapshot = runtime.pacing();
+    expect(snapshot.limits).toMatchObject({ burst: 10, perSecond: 5 });
+    expect(snapshot.hosts.map((one) => one.host).sort())
+      .toEqual(['push2.eastmoney.com', 'push2his.eastmoney.com']);
+    expect(snapshot.hosts.every((one) => one.admitted === 1)).toBe(true);
+  });
+
   it('解构出来也能用(不依赖 this),而且与行情共用同一个出站面', async () => {
     const { fetchJson } = makeRuntime(async () => ({
       status: 200,

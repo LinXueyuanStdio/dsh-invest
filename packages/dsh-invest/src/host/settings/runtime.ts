@@ -30,6 +30,7 @@ import { createSymbolsDiskCache } from '../feed/symbols-cache.ts';
 import { createSharedFeed, type LakeReaderLike } from '../feed/shared-feed.ts';
 import type { LiveRegistry } from '../feed/live-registry.ts';
 import { createOutboundGuard, createSemaphore, type OutboundGuard, type Semaphore } from '../feed/guard.ts';
+import { hostGate as processHostGate, type HostGate, type HostGateSnapshot } from '../feed/host-gate.ts';
 import { investDir } from '../paths.ts';
 import type { WorkspaceHints } from '../workspace.ts';
 import { createSettingsStore, type SettingsStore } from './store.ts';
@@ -63,6 +64,12 @@ export interface InvestRuntimeOptions {
    * 只应有**一份**写队列,所以有多个消费者(行情、NAV、盯盘)时由装配侧注入。
    */
   readonly diskCacheFor?: (root: string) => BarsDiskCache;
+  /**
+   * 按主机的出站闸门（测试注入；缺省用进程里那一份）。
+   *
+   * 生产路径不传 —— 配额属于本机出口,不属于某个运行时。
+   */
+  readonly hostGate?: HostGate;
 }
 
 /** 运行时面。 */
@@ -89,6 +96,13 @@ export interface InvestRuntime {
    * 只为不改变调用点形状(路由与动作都按「会话线索」调用)。
    */
   updateCheck(hints?: WorkspaceHints, options?: { readonly force?: boolean }): Promise<InvestUpdateSnapshot>;
+  /**
+   * 按主机的出站配额快照(见 `host-gate.ts`)。
+   *
+   * 与工作区无关:出口 IP 是整台机器的。`/health` 用它回答「现在谁在退避、
+   * 还有几条在排队」。
+   */
+  pacing(): HostGateSnapshot;
 }
 
 /** 缓存的一条行情实例:签名相同才复用。 */
@@ -132,6 +146,12 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
     return entry;
   };
 
+  /*
+   * 按主机的出站闸门**不按工作区拆**,也不按运行时拆:出口 IP 的配额是整台
+   * 机器的,两个工作区各记一份等于两份配额。缺省拿进程里那一份,测试可注入。
+   */
+  const hostGate = options.hostGate ?? processHostGate();
+
   const settingsOf = async (hints: WorkspaceHints = {}): Promise<SettingsStore> =>
     storeFor(await options.resolveRoot(hints));
 
@@ -167,6 +187,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
       ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
       ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
       guard,
+      hostGate,
       semaphore,
       meter,
       warn,
@@ -290,6 +311,10 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
         };
       }
       return options.updateCheck(checkOptions);
+    },
+
+    pacing() {
+      return hostGate.snapshot();
     },
   };
 }
