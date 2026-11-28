@@ -102,6 +102,20 @@ describe('「我的」列表页', () => {
     view.unmount();
   });
 
+  it('不渲染说明性文案,只留标题、行与状态', () => {
+    const component = meEntry({
+      title: '报告',
+      status: () => ({ text: '3 条' }),
+      target: { kind: 'page', pageKind: 'plugin:reports' },
+    });
+    const view = mount(render({ rows: [row('reports', component)] }));
+    expect(view.query('.dsh-invest-me-lede')).toBeNull();
+    expect(view.text()).not.toContain('图表');
+    expect(view.text()).toContain('报告');
+    expect(view.text()).toContain('3 条');
+    view.unmount();
+  });
+
   it('二级页去处:先看 kind 是否注册,再带标题压栈', () => {
     const opened = makePages(['me:about']);
     const component = meEntry({
@@ -230,7 +244,7 @@ describe('「我的」列表页', () => {
 
   it('空账本给出空态,不画列表', () => {
     const view = mount(render({ rows: [] }));
-    expect(view.text()).toContain('No entries yet');
+    expect(view.text()).toContain('Nothing here');
     expect(view.query('.dsh-invest-me-row')).toBeNull();
     view.unmount();
   });
