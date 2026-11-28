@@ -67,6 +67,17 @@ export interface InstrumentDetailOpenInput extends Partial<InstrumentDetailTarge
 /** 三种落点：整页 / 分栏 / Vela dock。 */
 export type InstrumentDetailVariant = 'page' | 'pane' | 'dock';
 
+/**
+ * 详情自身的 chrome 开关。`chart` 关掉时连详情自带的 Vela 图也不挂载 ——
+ * 主图已经可见的宽屏分栏里，省掉一块只有 300px 宽、还要另起一个图表的区域。
+ */
+export interface InstrumentDetailChrome {
+  readonly back: boolean;
+  readonly search: boolean;
+  readonly pager: boolean;
+  readonly chart: boolean;
+}
+
 /** 工厂入参。 */
 export interface InstrumentDetailCreateOptions {
   readonly target?: InstrumentDetailTarget;
@@ -81,11 +92,7 @@ export interface InstrumentDetailCreateOptions {
   readonly visible?: boolean;
   /** 是否启用模态键盘层（全局浮层为 true；嵌入分栏为 false）。 */
   readonly modal?: boolean;
-  readonly chrome?: {
-    readonly back?: boolean;
-    readonly search?: boolean;
-    readonly pager?: boolean;
-  };
+  readonly chrome?: Partial<InstrumentDetailChrome>;
   readonly onBack?: () => void;
   readonly onSearch?: () => void;
   readonly onSelect?: (target: InstrumentDetailTarget) => void;
@@ -133,6 +140,11 @@ export interface InstrumentDetailSnapshot {
   readonly visible: boolean;
   readonly sections: Readonly<Record<DetailSection, DetailSectionState>>;
   readonly colors?: { readonly up?: string; readonly down?: string };
+  /**
+   * 运行期可改的 chrome；缺席时退回创建实例时的值。做成可选项是为了让
+   * 测试里的手写快照不必逐字段补齐。
+   */
+  readonly chrome?: Partial<InstrumentDetailChrome>;
   readonly version: number;
 }
 
@@ -177,6 +189,8 @@ export interface InstrumentDetailController {
   attachChart(port: DetailChartPort | undefined): void;
   /** 更新涨跌色（观察者的配色偏好可能晚到/在线改）。 */
   setColors(up?: string, down?: string): void;
+  /** 改 chrome 开关（返回按钮、详情自带图表的显隐）。无变化时不通知。 */
+  setChrome(patch: Partial<InstrumentDetailChrome>): void;
   /** 当前挂着的图表端口（agent 的 detail.chart.* 用）。 */
   getChartPort(): DetailChartPort | undefined;
   dispose(): void;
@@ -227,7 +241,13 @@ export interface DetailContext {
   readonly quoteHint?: QuoteHint;
   /** 当前报价（ticker 投影）；未就绪时缺席，界面退回 quoteHint。 */
   readonly quote?: DetailQuote;
-  readonly chrome: { readonly back: boolean; readonly search: boolean; readonly pager: boolean };
+  readonly chrome: {
+    readonly back: boolean;
+    readonly search: boolean;
+    readonly pager: boolean;
+    /** 缺省 true（旧上下文没有这个字段时照常画图）。 */
+    readonly chart?: boolean;
+  };
   readonly colors: { readonly up?: string; readonly down?: string };
   readonly template: string;
   readonly variant: InstrumentDetailVariant;

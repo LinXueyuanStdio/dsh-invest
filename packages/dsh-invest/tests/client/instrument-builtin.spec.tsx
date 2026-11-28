@@ -47,7 +47,7 @@ function context(patch: Partial<DetailContext> = {}): DetailContext {
     locale: 'zh',
     target: { instrumentId: 'binance:BTCUSDT', name: '比特币', code: 'BTCUSDT', market: 'linear-usdt' },
     symbols: [{ instrumentId: 'binance:BTCUSDT' }, { instrumentId: 'binance:ETHUSDT' }],
-    chrome: { back: true, search: true, pager: true },
+    chrome: { back: true, search: true, pager: true, chart: true },
     colors: {},
     template: 'stock',
     variant: 'page',
@@ -190,6 +190,23 @@ describe('StandardLayout', () => {
       body.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 160, clientY: 422 }));
     });
     expect(ctx.setTab).toHaveBeenCalledWith('core:news');
+    view.unmount();
+  });
+
+  test('chrome.chart=false：图表块、图表插槽与工具条都不挂载', () => {
+    const ctx = context({ chrome: { back: false, search: false, pager: false, chart: false } });
+    const view = mount(createElement(StandardLayout, {
+      ctx,
+      state: snapshot(),
+      controller: {} as never,
+      slots: slots(),
+    }));
+    expect(view.query('[data-testid="slot-chart"]')).toBeNull();
+    expect(view.query('[data-testid="slot-overlay"]')).toBeNull();
+    expect(view.query('[data-testid="slot-toolbar"]')).toBeNull();
+    // tab 与 body 仍在。
+    expect(view.query('[data-testid="slot-tabs"]')).not.toBeNull();
+    expect(view.query('[data-testid="slot-body"]')).not.toBeNull();
     view.unmount();
   });
 });

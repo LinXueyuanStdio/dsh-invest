@@ -44,7 +44,7 @@ function context(patch: Partial<DetailContext> = {}): DetailContext {
     locale: 'zh',
     target: { instrumentId: 'tencent:600519' },
     symbols: [],
-    chrome: { back: false, search: false, pager: false },
+    chrome: { back: false, search: false, pager: false, chart: true },
     colors: {},
     template: 'stock',
     variant: 'page',

@@ -44,6 +44,7 @@ function fakeController(): InstrumentDetailController {
     loadMore: vi.fn(async () => undefined),
     setTemplate: vi.fn(),
     setColors: vi.fn(),
+    setChrome: vi.fn(),
     setVisible: vi.fn((visible: boolean) => { state = { ...state, visible }; }),
     setEnvironmentVisible: vi.fn(),
     refresh: vi.fn(),

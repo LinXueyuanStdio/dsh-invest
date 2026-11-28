@@ -69,11 +69,13 @@ export function StandardLayout(props: InstrumentDetailTemplateProps): ReactNode 
         createElement('dt', null, fact.label),
         createElement('dd', null, fact.value))),
       slots.facts())),
-  createElement('div', { className: 'dsh-invest-instrument-chart-block' },
-    createElement('div', { className: 'dsh-invest-instrument-chart-stage-wrap' },
-      slots.chart(),
-      createElement('div', { className: 'dsh-invest-instrument-chart-overlay' }, slots.chartOverlay())),
-    slots.chartToolbar()),
+  ctx.chrome.chart !== false
+    ? createElement('div', { className: 'dsh-invest-instrument-chart-block' },
+      createElement('div', { className: 'dsh-invest-instrument-chart-stage-wrap' },
+        slots.chart(),
+        createElement('div', { className: 'dsh-invest-instrument-chart-overlay' }, slots.chartOverlay())),
+      slots.chartToolbar())
+    : null,
   slots.tabs(),
   createElement('div', {
     className: 'dsh-invest-instrument-body',

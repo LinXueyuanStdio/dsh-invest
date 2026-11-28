@@ -358,6 +358,21 @@ describe('InstrumentDetailController: header 与 loadMore', () => {
     expect(onSelect).toHaveBeenCalled();
   });
 
+  test('setChrome 合并开关;无变化不通知', () => {
+    const { controller } = setup();
+    expect(controller.getSnapshot().chrome).toEqual({
+      back: false, search: false, pager: true, chart: true,
+    });
+    const listener = vi.fn();
+    const off = controller.subscribe(listener);
+    controller.setChrome({ back: true, chart: false });
+    expect(controller.getSnapshot().chrome).toMatchObject({ back: true, chart: false });
+    expect(listener).toHaveBeenCalledTimes(1);
+    controller.setChrome({ back: true, chart: false });
+    expect(listener).toHaveBeenCalledTimes(1);
+    off();
+  });
+
   test('back/search 转发宿主回调', () => {
     const onBack = vi.fn();
     const onSearch = vi.fn();

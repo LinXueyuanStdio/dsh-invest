@@ -506,6 +506,10 @@ export function apply(ctx: ClientCtx): void {
                   showDetailHint: false,
                   // 详情由核心的 instrumentDetail 提供,宽分栏、窄整页,见 WatchlistSurface。
                   velaPanel: true,
+                  ...(api.panelMaximized === undefined ? {} : { panelMaximized: api.panelMaximized }),
+                  ...(api.onPanelMaximizedChange === undefined
+                    ? {}
+                    : { onPanelMaximizedChange: api.onPanelMaximizedChange }),
                   onNotify: (message) => notify(message),
                   onSelectInstrument: (instrumentId) => {
                     const [venue, ticker] = instrumentId.split(':');

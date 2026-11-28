@@ -4136,6 +4136,7 @@ function fakeDetailFace(): InstrumentDetailFace {
         }),
         setQuoteHint() { /* 测试不关心 */ },
         setColors() { /* 测试不关心 */ },
+        setChrome: vi.fn(),
         setTab: () => false,
         back: () => { options.onBack?.(); },
         search: () => { options.onSearch?.(); },
@@ -4320,35 +4321,83 @@ describe('主从布局:自选 + 标的详情', () => {
     view.unmount();
   });
 
-  it('Vela 面板够宽时列表 + 详情分栏,不再停靠到 dock strip', async () => {
+  it('Vela 面板够宽时列表 + 详情分栏,详情自带的 Vela 图不挂', async () => {
     makeFetch();
+    const invest = detailInvest();
+    const create = vi.spyOn(invest.instrumentDetail, 'create');
     const resize = stubPanelWidth();
-    const { view } = render({ velaPanel: true, invest: detailInvest() });
+    const { view } = render({ velaPanel: true, invest });
     await flush(async () => { await Promise.resolve(); });
     await flush(() => { resize.resize(700); });
     expect(part(view, 'watchlist-detail-pane')).not.toBeUndefined();
     expect(part(view, 'watchlist-splitter')).not.toBeUndefined();
     expect(part(view, 'fake-instrument-detail')?.getAttribute('data-variant')).toBe('pane');
+    const instance = create.mock.results[0]?.value as InstrumentDetailInstance;
+    // 分栏里列表一直在:不显示返回;旁边就是主图:详情不再挂自己的 Vela 图。
+    expect(instance.controller.setChrome).toHaveBeenLastCalledWith({ back: false, chart: false });
     view.unmount();
   });
 
-  it('Vela 面板窄时点行进整页详情,返回回到列表', async () => {
+  it('Vela 面板未最大化时详情整页也不挂自己的 Vela 图(主图在左侧)', async () => {
     makeFetch();
+    const invest = detailInvest();
+    const create = vi.spyOn(invest.instrumentDetail, 'create');
     const resize = stubPanelWidth();
-    const { view } = render({ velaPanel: true, invest: detailInvest() });
+    // 宽屏并排的 400px 面板:详情是面板内整页,但主图就在旁边。
+    const { view } = render({ velaPanel: true, invest, panelMaximized: () => false });
+    await flush(async () => { await Promise.resolve(); });
+    await flush(() => { resize.resize(400); });
+    const instance = create.mock.results[0]?.value as InstrumentDetailInstance;
+    expect(instance.controller.setChrome).toHaveBeenLastCalledWith({ back: false, chart: false });
+
+    await click(view.query('[data-testid="select-first"]') as HTMLElement);
+    expect(part(view, 'watchlist-surface')?.classList.contains('is-detail-full')).toBe(true);
+    expect(instance.controller.setChrome).toHaveBeenLastCalledWith({ back: true, chart: false });
+    view.unmount();
+  });
+
+  it('宽屏 tab/窗口里详情保留自己的 Vela 图', async () => {
+    makeFetch();
+    const invest = detailInvest();
+    const create = vi.spyOn(invest.instrumentDetail, 'create');
+    const resize = stubPanelWidth();
+    const { view } = render({ invest });
+    await flush(async () => { await Promise.resolve(); });
+    await flush(() => { resize.resize(1000); });
+    const instance = create.mock.results[0]?.value as InstrumentDetailInstance;
+    // tab/窗口里详情是唯一一张图,不能跟着图表页侧栏一起省掉。
+    expect(instance.controller.setChrome).toHaveBeenLastCalledWith({ back: false, chart: true });
+    view.unmount();
+  });
+
+  it('Vela 面板窄时点行压栈到整页详情,翻页换页,返回弹出', async () => {
+    makeFetch();
+    const invest = detailInvest();
+    const create = vi.spyOn(invest.instrumentDetail, 'create');
+    const resize = stubPanelWidth();
+    // 窄屏首次打开会被核心最大化:主图被盖住,详情该用自己的图。
+    const { view } = render({ velaPanel: true, invest, panelMaximized: () => true });
     await flush(async () => { await Promise.resolve(); });
     await flush(() => { resize.resize(400); });
     expect(part(view, 'watchlist-detail-pane')).toBeUndefined();
+    const instance = create.mock.results[0]?.value as InstrumentDetailInstance;
+    expect(instance.controller.setChrome).toHaveBeenLastCalledWith({ back: false, chart: true });
 
     await click(view.query('[data-testid="select-first"]') as HTMLElement);
     const root = part(view, 'watchlist-surface');
     expect(root?.classList.contains('is-detail-full')).toBe(true);
     expect(part(view, 'fake-instrument-detail')?.getAttribute('data-active')).toBe('cn:0');
-    expect(part(view, 'watchlist-grid')).not.toBeUndefined();
+    expect(instance.controller.setChrome).toHaveBeenLastCalledWith({ back: true, chart: true });
+
+    // 详情里的左右翻页也换栈里的那一页,不会还记着旧 membership。
+    await click(view.query('[data-testid="fake-detail-next"]') as HTMLElement);
+    await flush(async () => { await Promise.resolve(); });
+    expect(part(view, 'fake-instrument-detail')?.getAttribute('data-active')).toBe('cn:1');
 
     await click(view.query('[data-testid="fake-detail-back"]') as HTMLElement);
     expect(root?.classList.contains('is-detail-full')).toBe(false);
     expect(part(view, 'watchlist-grid')).not.toBeUndefined();
+    expect(instance.controller.setChrome).toHaveBeenLastCalledWith({ back: false, chart: true });
     view.unmount();
   });
 
