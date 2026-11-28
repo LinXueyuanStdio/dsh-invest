@@ -43,11 +43,11 @@ function makeUpdate(overrides: Partial<{ phase: string; installed: string; lates
     },
   };
   return {
-    subscribe: () => () => undefined,
+    subscribe: vi.fn(() => () => undefined),
     getSnapshot: () => state,
     check: vi.fn(async () => undefined),
-    start: async () => undefined,
-    setChannel: async () => undefined,
+    start: vi.fn(async () => undefined),
+    setChannel: vi.fn(async () => undefined),
     dismiss: () => undefined,
     setAllowed: () => undefined,
     dispose: () => undefined,
@@ -60,19 +60,45 @@ afterEach(() => {
 });
 
 describe('更新与关于', () => {
-  it('显示版本、通道与检查结论;按钮触发一次强制检查', async () => {
+  it('显示关于信息、自动订阅检查,并支持强制检查与通道切换', async () => {
     const update = makeUpdate();
     const store = createValueStore<InvestUpdateFace | undefined>(update);
     const Page = createAboutPage(store, fallbackTranslate);
     const view = mount(createElement(Page, pageProps({}) as never));
+    expect(update.subscribe).toHaveBeenCalled();
     expect(view.text()).toContain('0.2.0');
     expect(view.text()).toContain('latest');
     expect(view.text()).toContain('Update to 0.2.1');
+    expect(view.text()).toContain('MIT');
+    expect(view.text()).toContain('Changelog');
     await flush(() => {
       const button = [...view.queryAll('button')].find((one) => one.textContent === 'Check for updates');
       (button as HTMLElement | undefined)?.click();
     });
     expect(update.check).toHaveBeenCalledWith({ force: true });
+    await flush(() => {
+      const button = [...view.queryAll('button')].find((one) => one.textContent === 'next');
+      (button as HTMLElement | undefined)?.click();
+    });
+    expect(update.setChannel).toHaveBeenCalledWith('next');
+    view.unmount();
+  });
+
+  it('有更新时给出更新按钮,确认后调用 start()', async () => {
+    const update = makeUpdate();
+    const store = createValueStore<InvestUpdateFace | undefined>(update);
+    const Page = createAboutPage(store, fallbackTranslate);
+    const view = mount(createElement(Page, pageProps({}) as never));
+    await flush(() => {
+      const button = [...view.queryAll('button')].find((one) => one.textContent === 'Update to v0.2.1');
+      (button as HTMLElement | undefined)?.click();
+    });
+    expect(view.text()).toContain('This replaces v0.2.0 with v0.2.1');
+    await flush(() => {
+      const button = [...view.queryAll('button')].find((one) => one.textContent === 'Update now');
+      (button as HTMLElement | undefined)?.click();
+    });
+    expect(update.start).toHaveBeenCalled();
     view.unmount();
   });
 

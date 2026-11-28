@@ -66,7 +66,6 @@ export interface InvestFace {
 
 /** 浏览器插件 context 的最小切面。 */
 export interface ClientCtx {
-  readonly fiber?: { readonly name?: string };
   effect(fn: () => (() => void) | void, label?: string): void;
   get?(name: string): unknown;
   provide?(name: string, value: unknown): void;

@@ -27,8 +27,8 @@ export const OVERLAY_SLOT = 'shell.overlay';
 /** 样式表元素 id。 */
 export const ME_STYLE_ID = 'dsh-invest-me-styles';
 
-/** 本包的 npm 包名;「设置」条目用它打开插件详情页。 */
-export const ME_PLUGIN_PACKAGE = 'dsh-invest-me';
+/** 「设置」条目打开的 bundle 包名(DSH 插件详情页)。 */
+export const ME_BUNDLE_PACKAGE = 'dsh-invest-workbench';
 
 /** 首批条目自带的二级页 kind。 */
 export const ME_PAGE_ABOUT = 'me:about';

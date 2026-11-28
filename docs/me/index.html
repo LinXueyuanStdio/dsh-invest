@@ -502,18 +502,32 @@
   }
   .me-row .ms {
     grid-area: status;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
     min-width: 0;
     max-width: 240px;
     color: var(--muted);
     font-size: 12px;
     line-height: 1.4;
-    text-align: right;
-    white-space: nowrap;
+  }
+  .me-row .ms-text {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .me-row .ms-dot {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--rose);
   }
   .me-row .ms[data-tone="accent"] { color: var(--accent); }
   .me-row .ms[data-tone="warn"] { color: var(--amber); }
+  .me-row .ms[data-tone="alert"] { color: var(--rose); }
   .me-row .mch {
     grid-area: chevron;
     display: grid;
@@ -584,6 +598,36 @@
     cursor: pointer;
   }
   .me-mini:hover { border-color: var(--accent-2); color: var(--accent); }
+  .me-about-hero { display: flex; align-items: center; gap: 10px; padding: 8px 2px 16px; }
+  .me-about-mark {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    color: var(--accent);
+    background: var(--accent-soft);
+    font: 600 11px/1 var(--mono);
+    letter-spacing: 0.04em;
+  }
+  .me-about-name { display: flex; flex-direction: column; gap: 2px; }
+  .me-about-name b { color: var(--text); font-size: 13.5px; font-weight: 600; }
+  .me-about-name span { color: var(--faint); font-size: 11px; }
+  .me-about-links { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 12px 2px 0; }
+  .me-about-links a { color: var(--accent); font-size: 11.5px; }
+  .me-about-section { display: flex; flex-direction: column; gap: 4px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .me-about-section-title { color: var(--faint); font-size: 11px; }
+  .me-channel { display: inline-flex; gap: 4px; }
+  .me-channel button {
+    min-height: 26px;
+    padding: 2px 9px;
+    border: 1px solid var(--line-2);
+    border-radius: 6px;
+    color: var(--muted);
+    background: transparent;
+    font: 11px/1.2 var(--sans);
+  }
+  .me-channel button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent-2); }
   .me-status-line { display: flex; align-items: center; gap: 7px; padding: 11px 2px; color: var(--text-2); font-size: 12px; }
   .me-status-line .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
   .me-status-line[data-state="ok"] .dot { background: var(--accent); }
@@ -631,11 +675,11 @@
       padding: 12px 8px;
     }
     .me-row .ms {
+      justify-content: flex-start;
       max-width: none;
-      text-align: left;
-      white-space: normal;
       font-size: 13px;
     }
+    .me-row .ms-text { white-space: normal; overflow: visible; text-overflow: clip; }
     .me-row .mch { align-self: center; }
     .me-field {
       grid-template-columns: minmax(0, 1fr) auto;
@@ -796,7 +840,7 @@
             <div class="sm-title">我的</div>
             <div class="sm-lede">设置、工具与低频入口</div>
             <div class="sm-row"><span class="ic">⚙</span><span>设置</span><span class="st"></span></div>
-            <div class="sm-row sel"><span class="ic">◎</span><span>更新与关于</span><span class="st">可更新至 0.2.1</span></div>
+            <div class="sm-row sel"><span class="ic">◎</span><span>更新与关于</span><span class="st">有新版本 v0.2.1</span></div>
             <div class="sm-row"><span class="ic">▤</span><span>数据目录</span><span class="st">工作区与缓存</span></div>
             <div class="sm-row"><span class="ic">≋</span><span>诊断与日志</span><span class="st">客户端日志</span></div>
           </div>
@@ -928,8 +972,8 @@ ctx.effect(() =&gt; ctx.slots.inject(<span class="s">'dsh-invest-me.items'</span
 <table>
         <thead><tr><th>id</th><th>标题</th><th>一句话状态</th><th>去处</th><th>当前归属</th></tr></thead>
         <tbody>
-          <tr><td><code>settings</code></td><td>设置</td><td>—</td><td><code>plugin:dsh-invest-me</code></td><td>本包自带</td></tr>
-          <tr><td><code>about</code></td><td>更新与关于</td><td>可更新至 {version} / 已是最新</td><td><code>me:about</code></td><td>本包自带</td></tr>
+          <tr><td><code>settings</code></td><td>设置</td><td>—</td><td><code>plugin:dsh-invest-workbench</code></td><td>本包自带</td></tr>
+          <tr><td><code>about</code></td><td>更新与关于</td><td>有新版本 v{version} / 已是最新</td><td><code>me:about</code></td><td>本包自带</td></tr>
           <tr><td><code>data</code></td><td>数据目录</td><td>工作区与缓存位置</td><td><code>me:data</code></td><td>本包自带</td></tr>
           <tr><td><code>diagnostics</code></td><td>诊断与日志</td><td>客户端日志与运行诊断</td><td><code>me:diagnostics</code></td><td>本包自带</td></tr>
         </tbody>
@@ -968,7 +1012,7 @@ ctx.slots.register({
 
       <h3>4.1 三种输入</h3>
       <pre><code><span class="k">type</span> MeEntryStatusInput =
-  | MeEntryStatusValue                 <span class="c">// '可更新至 0.2.1' 或 { text, tone }</span>
+  | MeEntryStatusValue                 <span class="c">// '有新版本 v0.2.1' 或 { text, tone }</span>
   | (() =&gt; MeEntryStatusValue)        <span class="c">// 每次渲染求值(跟随语言)</span>
   | MeEntryStatusSource;              <span class="c">// { read, subscribe? } 可推送</span>
 
@@ -982,14 +1026,14 @@ ctx.slots.register({
         <li><strong>读不出来就是没有状态。</strong> thunk 抛错、源 <code>read</code> 抛错、空串或形状不符,都返回 <code>undefined</code>;那一行只少一句副标题。</li>
         <li><strong>状态不阻塞列表。</strong> 页面先按账本画行,状态在行内解析;没有「等所有状态就绪」的全局 loading。</li>
         <li><strong>语言变化后重新求值。</strong> 标题与状态 thunk 都读当前 <code>ctx.locale</code>;切换语言会让行重画,而不是把旧语言冻在登记时。</li>
-        <li><strong>tone 只影响颜色。</strong> <code>default / accent / warn</code> 三档,不改变可点性与排序。</li>
+        <li><strong>tone 只影响颜色。</strong> <code>default / accent / warn / alert</code>;alert 在状态文字前加一个红点,用于「有新版本」。</li>
         <li><strong>状态不是可用性。</strong> 页面是否已注册要等到点击时判断;不能拿「状态文字」当「能不能点」的判据。</li>
       </ul>
 
       <div class="grid2">
         <div class="card">
           <span class="tag">示例 · 可订阅</span>
-          <h3>可更新至 0.2.1</h3>
+          <h3>有新版本 v0.2.1</h3>
           <p class="small">更新面变化只通知「更新与关于」那一行,列表不重排、不闪烁。</p>
         </div>
         <div class="card">
@@ -1002,10 +1046,10 @@ ctx.slots.register({
       <h3>4.3 「更新与关于」的真实投影</h3>
       <p class="small">
         本包自带的条目就是一个可订阅源的例子:它把 <code>ctx.invest.update</code> 的五种结论折成一句话
-        (可更新至 x / 已是最新 / 需要更新的 DSH / 不支持在线更新 / 检查失败)。只有列表里真的挂出这一行时
+        (有新版本 vx / 已是最新 / 需要更新的 DSH / 不支持在线更新 / 检查失败)。只有列表里真的挂出这一行时
         才订阅,从而触发更新面那一次惰性检查 —— 没人看「我的」时不多打一次网络。
       </p>
-      <pre><code>available     → 可更新至 0.2.1        (accent)
+      <pre><code>available     → 有新版本 v0.2.1       (alert + 红点)
 up-to-date    → 已是最新版本
 checking      → 正在检查更新…
 blocked       → 新版本需要更新的 DSH  (warn)
@@ -1073,7 +1117,7 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
 <table>
         <thead><tr><th>kind</th><th>内容</th><th>数据来源</th><th>失败态</th></tr></thead>
         <tbody>
-          <tr><td><code>me:about</code></td><td>版本 / 通道 / 检查结论 + 手动检查</td><td><code>ctx.invest.update</code></td><td>说明这个部署没有更新能力</td></tr>
+          <tr><td><code>me:about</code></td><td>版本 / 构建 / 工作台 / 许可证 / 链接 + 自动检查、通道与更新</td><td><code>ctx.invest.update</code></td><td>说明这个部署没有更新能力</td></tr>
           <tr><td><code>me:data</code></td><td>工作区数据、图表、客户端日志、宿主日志路径</td><td>页面 params 里的 workspace</td><td>没有工作区信息时只显示宿主日志</td></tr>
           <tr><td><code>me:diagnostics</code></td><td>健康检查、版本、构建时间、存储状态、日志路径、复制诊断信息</td><td><code>GET /dsh-invest/health</code></td><td>可重试的读失败</td></tr>
         </tbody>
@@ -1133,7 +1177,7 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
         <li>page/nav/plugin 服务缺席时对应条目不出现;已出现的条目点击不抛错、不空白。</li>
         <li>状态源通知后行内文字更新,列表不重排;状态读失败不影响其它行。</li>
         <li>390px 单列、无横向溢出;粗指针下标题/状态 16px,行高与返回键 ≥40px。</li>
-        <li>设置条目打开 <code>dsh-invest-me</code> 的插件详情页;<code>pluginNavigation</code> 缺席时该行不出现。</li>
+        <li>设置条目打开 <code>dsh-invest-workbench</code> 的插件详情页;<code>pluginNavigation</code> 缺席时该行不出现。</li>
         <li>中文/英文两份字典齐全;切换语言后标题、状态、页面文案都跟着换。</li>
         <li>图表、自选、画布不在「我的」的条目与页面里。</li>
       </ul>
@@ -1204,7 +1248,7 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
 
   const entries = [
     { id: 'settings', title: '设置', status: '', target: 'plugin' },
-    { id: 'about', title: '更新与关于', status: '可更新至 0.2.1', tone: 'accent', target: 'page' },
+    { id: 'about', title: '更新与关于', status: '有新版本 v0.2.1', tone: 'alert', target: 'page' },
     { id: 'data', title: '数据目录', status: '工作区与缓存位置', target: 'page' },
     { id: 'diagnostics', title: '诊断与日志', status: '客户端日志与运行诊断', target: 'page' },
   ];
@@ -1235,7 +1279,7 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
         <button type="button" class="me-row" data-id="${entry.id}">
           <span class="mi" aria-hidden="true">${icons[entry.id] ?? ''}</span>
           <span class="mt">${entry.title}</span>
-          <span class="ms"${entry.tone ? ` data-tone="${entry.tone}"` : ''}>${entry.status}</span>
+          <span class="ms"${entry.tone ? ` data-tone="${entry.tone}"` : ''}>${entry.tone === 'alert' ? '<span class="ms-dot" aria-hidden="true"></span>' : ''}<span class="ms-text">${entry.status}</span></span>
           <span class="mch" aria-hidden="true">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
               <path d="M6 3.5 10.5 8 6 12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
@@ -1247,7 +1291,7 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
 
   function aboutStatus() {
     return aboutState === 'available'
-      ? { text: '可更新至 0.2.1', tone: 'accent' }
+      ? { text: '有新版本 v0.2.1', tone: 'alert' }
       : { text: '已是最新版本', tone: '' };
   }
 
@@ -1267,12 +1311,27 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
 
   const pages = {
     about: () => `
-      <div class="me-field"><span class="fl">已装版本</span><span class="fv">0.2.0</span></div>
-      <div class="me-field"><span class="fl">发布通道</span><span class="fv">latest</span></div>
-      <div class="me-field">
-        <span class="fl">状态</span>
-        <span class="fv" id="proto-about-state">${aboutStatus().text}</span>
-        <button type="button" class="me-mini" data-proto-action="check">检查更新</button>
+      <div class="me-about-hero">
+        <span class="me-about-mark" aria-hidden="true">ME</span>
+        <span class="me-about-name"><b>dsh-invest-me</b><span>v0.1.0</span></span>
+      </div>
+      <div class="me-field"><span class="fl">版本</span><span class="fv">v0.1.0</span></div>
+      <div class="me-field"><span class="fl">投资工作台</span><span class="fv">dsh-invest-workbench</span></div>
+      <div class="me-field"><span class="fl">工作台版本</span><span class="fv">v0.2.0</span></div>
+      <div class="me-field"><span class="fl">构建时间</span><span class="fv">2026-11-29T00:00:00Z</span></div>
+      <div class="me-field"><span class="fl">许可证</span><span class="fv"><a href="#" style="color: var(--accent)">MIT</a></span></div>
+      <div class="me-field"><span class="fl">设置文件</span><span class="fv mono">.dsh/invest/settings.json</span></div>
+      <div class="me-field"><span class="fl">作者</span><span class="fv">兮尘</span></div>
+      <div class="me-about-links"><a href="#">打开发布页</a><a href="#">官方网站</a><a href="#">GitHub</a><a href="#">更新日志</a><a href="#">问题反馈</a></div>
+      <div class="me-about-section">
+        <span class="me-about-section-title">更新</span>
+        <div class="me-field"><span class="fl">更新通道</span><span class="fv">latest</span><span class="me-channel"><button type="button" aria-pressed="true">latest</button><button type="button" aria-pressed="false">next</button></span></div>
+        <div class="me-field">
+          <span class="fl">状态</span>
+          <span class="fv" id="proto-about-state">${aboutStatus().text}</span>
+          <button type="button" class="me-mini" data-proto-action="check">检查更新</button>
+        </div>
+        <div class="me-field"><span class="fl">可用更新</span><span class="fv">v0.2.1</span><button type="button" class="me-mini" data-proto-action="check">更新到 v0.2.1</button></div>
       </div>`,
     data: () => `
       <div class="me-field"><span class="fl">工作区数据</span><span class="fv mono">/Users/you/project/.dsh/invest</span><button type="button" class="me-mini" data-copy="/Users/you/project/.dsh/invest">复制</button></div>

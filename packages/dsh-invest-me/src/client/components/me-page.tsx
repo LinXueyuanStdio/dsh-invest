@@ -99,7 +99,11 @@ function EntryRow(props: {
       createElement('span', {
         className: 'dsh-invest-me-row-status',
         'data-tone': status?.tone ?? 'default',
-      }, status?.text ?? ''),
+      },
+      status?.tone === 'alert'
+        ? createElement('span', { className: 'dsh-invest-me-row-alert', 'aria-hidden': 'true' })
+        : null,
+      createElement('span', { className: 'dsh-invest-me-row-status-text' }, status?.text ?? '')),
       createElement('span', { className: 'dsh-invest-me-row-chevron', 'aria-hidden': 'true' },
         createElement('svg', {
           width: 16,

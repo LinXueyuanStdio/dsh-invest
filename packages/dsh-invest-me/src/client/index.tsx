@@ -21,7 +21,7 @@ import type { InvestNavPageProps } from 'dsh-invest/client/service';
 import {
   ME_ITEMS_SLOT,
   ME_NAV_ID,
-  ME_PLUGIN_PACKAGE,
+  ME_BUNDLE_PACKAGE,
   ME_NAV_ORDER,
   ME_SEED_PRIORITY,
   ME_SLOT_OWNER_ID,
@@ -259,8 +259,7 @@ export function apply(ctx: ClientCtx): void {
   const pagesStore = createValueStore<InvestPagesApi | undefined>(undefined);
   const updateStore = createValueStore<InvestUpdateFace | undefined>(undefined);
   const pluginStore = createValueStore<PluginNavigationFace | undefined>(undefined);
-  const pluginPackage = ctx.fiber?.name ?? ME_PLUGIN_PACKAGE;
-  const seeds = seedEntries(t, createAboutStatusSource(updateStore, t), pluginPackage);
+  const seeds = seedEntries(t, createAboutStatusSource(updateStore, t), ME_BUNDLE_PACKAGE);
 
   declareMeSlots(ctx, slots, warn);
 

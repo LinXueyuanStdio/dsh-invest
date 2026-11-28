@@ -48,6 +48,8 @@ export const ENTRIES_BUILD = {
   charset: 'utf8',
 };
 
+const BUILD_STAMP = new Date().toISOString();
+
 /** 浏览器半:CJS factory。 */
 export const CLIENT_BUILD = {
   entryPoints: ['src/client/index.tsx'],
@@ -63,4 +65,8 @@ export const CLIENT_BUILD = {
   sourcemap: true,
   banner: { js: CLIENT_BANNER },
   footer: { js: CLIENT_FOOTER },
+  define: {
+    __ME_VERSION__: JSON.stringify(pkg.version),
+    __ME_BUILD__: JSON.stringify(BUILD_STAMP),
+  },
 };
