@@ -16,7 +16,7 @@
  * @module dsh-invest/client/plugin-page
  */
 
-import { createElement, useCallback, useDeferredValue, useEffect, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { createElement, Fragment, useCallback, useDeferredValue, useEffect, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { Button, Modal, StateDot, Switch } from '@deepseek-ai/dsh-client-ui-primitives';
 import { RefreshCw, Search, Settings, TrendingUp } from 'lucide-react';
 import { NAMESPACE, PANEL_ID, WORKBENCH_BUNDLE } from './constants.ts';
@@ -35,6 +35,7 @@ import {
   type ProviderChip,
 } from './provider-catalog.ts';
 import { BADGE_ID, ProviderBadges, ProviderDetailSection, SECTION_ID } from './plugin-detail.tsx';
+import { makeSettingsCard } from './components/settings-card.tsx';
 import { ProviderConfigEditor } from './components/provider-settings.tsx';
 import { SceneSelection } from './components/scene-selection.tsx';
 import { currentInvestService } from './invest/current.ts';
@@ -840,12 +841,22 @@ export function installPluginPage(ctx: ClientCtx, deps: InstallPluginPageDeps): 
     }), `dsh-invest: plugin ${name}`);
   }
 
-  /* workbench 的配置区:无卡片总览(摘要 + 七个分组行)。 */
+  /*
+   * workbench 的配置区 = 工作台偏好卡片 + 数据源总览。
+   *
+   * 偏好卡片在核心里按 `dsh-invest` 这个 key 注册,但**桌面端装的是
+   * `dsh-invest-workbench`**(内核只是它 patch 里的一行),那个 key 在用户真正打开的
+   * 这一页上永远不匹配 —— 于是「配色 / 左栏固定 / 外部链接」这些偏好对装工作台的
+   * 人不可见。这一页挂同一张卡片(同一个组件实例),两个安装形态都能看到。
+   */
+  const settingsCard = makeSettingsCard(deps.settings, deps.localeSource);
   ctx.effect(() => slots.inject('plugins.bundle.config', () => {
     if (entrySeated(ctx, 'plugins.bundle.config', WORKBENCH_BUNDLE)) return undefined;
     return slots.register(
       { name: 'plugins.bundle.config', key: WORKBENCH_BUNDLE, locale: NAMESPACE },
-      (props?: { view?: string }) => createElement(PluginSummary, { view: props?.view, bindings }),
+      (props?: { view?: string }) => createElement(Fragment, null,
+        createElement(settingsCard),
+        createElement(PluginSummary, { view: props?.view, bindings })),
     );
   }), 'dsh-invest: workbench summary');
 

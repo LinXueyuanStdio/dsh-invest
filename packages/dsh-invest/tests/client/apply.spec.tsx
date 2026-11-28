@@ -25,7 +25,7 @@ import { getShell } from '../../src/client/shell.ts';
 import { currentInvestService } from '../../src/client/invest/current.ts';
 import { BROWSER_PAGE } from '../../src/shared/pages.ts';
 import { InvestTab } from '../../src/client/components/invest-tab.tsx';
-import { NAMESPACE, PANEL_ID, PANEL_ORDER, TAB_ID } from '../../src/client/constants.ts';
+import { NAMESPACE, PANEL_ID, PANEL_ORDER, TAB_ID, WORKBENCH_BUNDLE } from '../../src/client/constants.ts';
 import { DICT_EN, DICT_ZH } from '../../src/client/i18n.ts';
 import { LIFECYCLE_STAGES } from '../../src/shared/stages.ts';
 import type { TabTypeDefinition } from '../../src/client/types.ts';
@@ -502,6 +502,32 @@ describe('设置卡片', () => {
     // 点开关 → 写的是布尔,不是字符串。
     await flush(() => { (toggles[0] as HTMLElement).click(); });
     expect(forms.get(NAMESPACE).writes.at(-1)).toEqual({ field: 'pinToSidebar', value: false });
+    view?.unmount();
+  });
+
+  test('工作台 bundle 页也带同一张偏好卡片(桌面端只装 workbench，内核是它的一行)', () => {
+    /*
+     * 用户真正打开的插件详情页是 `dsh-invest-workbench` 这一页；偏好卡片只按
+     * `dsh-invest` 这个 key 注册的话，那一页永远不匹配 —— 表现为「设置里没有
+     * 涨跌配色 / 外部链接这些开关」。
+     */
+    const ctx = new TestCtx();
+    apply(ctx);
+    ctx.provide('sidebarRightTabs', makeTabs());
+    const forms = new TestConfigForms();
+    ctx.provide('configForms', forms);
+    forms.serve(NAMESPACE);
+    forms.get(NAMESPACE).accept({ externalLinkOpening: 'in-app' });
+
+    const view = renderSeatKey(ctx, 'plugins.bundle.config', WORKBENCH_BUNDLE);
+    expect(view?.query('[data-testid="settings-board"]')).not.toBeNull();
+    expect(view?.query('[data-testid="plugin-summary"]')).not.toBeNull();
+    // 开关那一行按当前取值画出来。
+    const trigger = [...(view?.queryAll('[aria-haspopup="menu"]') ?? [])]
+      .find((one) => one.getAttribute('aria-label')?.startsWith(`${DICT_EN['settings.externalLinkOpening']}:`));
+    expect(trigger?.getAttribute('aria-label')).toBe(
+      `${DICT_EN['settings.externalLinkOpening']}:${DICT_EN['settings.externalLinkInApp']}`,
+    );
     view?.unmount();
   });
 
