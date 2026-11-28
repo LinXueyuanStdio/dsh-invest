@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { parseHot, pctOf } from '../../../src/client/hotboard/rows.ts';
+import { parseHot, pctOf } from '../../../src/client/discover/hot-rows.ts';
 
 describe('人气榜解析', () => {
   it('按名次排序,缺代码/名称的行跳过,其余字段原样保留', () => {

@@ -1,12 +1,12 @@
 /**
- * 热榜卡片作为**普通卡片 body**:数据来自容器折好的五态,
- * 「查看更多」就是卡片的 `open()`(宿主半把 target 指到页面栈)。
+ * 热榜卡片作为**普通卡片 body**:数据来自容器折好的五态；它只是发现页的前 10 名
+ * 预告，不再有「查看更多」。
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import type { HomeCardData, HomeCardProps, HomeCardView } from '../../../src/shared/cards.ts';
-import { HotRankCard } from '../../../src/client/hotboard/cards/hot-rank.tsx';
+import { HotRankCard } from '../../../src/client/discover/cards/hot-rank.tsx';
 import { DICT_EN } from '../../../src/client/i18nEn.ts';
 import { DICT_ZH } from '../../../src/client/i18nZh.ts';
 import { mount, type Mounted } from '../helpers/kit.ts';
@@ -31,13 +31,13 @@ function view(id: string): HomeCardView {
 }
 
 /** 一张卡片的 props(只给卡片 body 真正用到的字段)。 */
-function propsOf(data: HomeCardData, options: { locale?: string; open?: () => void } = {}): HomeCardProps {
+function propsOf(data: HomeCardData, options: { locale?: string } = {}): HomeCardProps {
   return {
     id: 'dsh-invest-home:hot',
     card: view('dsh-invest-home:hot'),
     data,
     active: true,
-    open: options.open ?? (() => undefined),
+    open: () => undefined,
     openInstrument: () => false,
     openPage: () => false,
     ...(options.locale === undefined ? {} : { locale: options.locale }),
@@ -68,15 +68,6 @@ describe('人气榜卡片', () => {
     expect(mounted.text()).toContain('小家电板块反弹');
     expect(mounted.query('.dsh-invest-home-hotrank-pct.is-up')?.textContent).toBe('+3.71%');
     expect(mounted.query('.dsh-invest-home-hotrank-pct.is-down')?.textContent).toBe('-7.21%');
-  });
-
-  it('底部「查看更多」走卡片的 open(),不另开一条打开路径', () => {
-    const open = vi.fn();
-    mounted = mount(createElement(HotRankCard, propsOf(hotData(), { open, locale: 'en' })));
-    const more = mounted.query('.dsh-invest-home-hotrank-more') as HTMLElement | null;
-    expect(more?.textContent).toBe(DICT_EN['hotboard.more']);
-    more?.click();
-    expect(open).toHaveBeenCalledTimes(1);
   });
 
   it('失败态给原因与重试,不再把状态词画一遍在 body 里', () => {

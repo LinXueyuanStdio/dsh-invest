@@ -6,20 +6,20 @@
  * 与自选/资产同形:通过 `ctx.invest.nav.register` 挂进核心的导航组,order 0 ——
  * 它是打开投资面板时的默认落点。本包不注册右侧栏 tab,也不抢宿主的任何席位。
  *
- * ## 对外两样
+ * ## 对外三样
  *
  *  · **tablist 席位** `dsh-invest-home.tabs`(list):下游插件注册 tab 条目,
  *    首页自己画 tablist 与面板;
  *  · **发现面席位** `dsh-invest-home.discover`(single):默认卡片容器以 priority
  *    1000 兜底,下游用更低的 priority 整页替换;同一个 overlay 条目还声明了卡片与
  *    卡片详情两个 list 席位;
+ *  · **榜单席位** `dsh-invest-home.rankings`(list):一条榜一个条目,描述符挂在
+ *    注册组件的 `.ranking` 上;
  *  · **服务面** `ctx.investHome`:登录协议 + 布局订阅/保存 + 搜索来源注册。
  *
- * 首页**自己**注册内建 `discover` tab(order 30,priority -1):旧版 viben 也注册同 id
- * 的 discover(priority 0),按席位规则被内建的遮蔽;旧首页 + 新 viben 则只剩 viben
- * 那一条。关注/推荐仍归 provider(10 / 20)。
- *
- * 原「热榜」tab 的卡片已迁到发现面;榜单页正在按新的分类榜单架构重建。
+ * 首页**自己**注册内建 `discover`(order 30)与 `hot`(order 40)两个 tab,priority
+ * 都是 -1:旧版 viben 也注册同 id 的条目(priority 0),按席位规则被内建的遮蔽;
+ * 旧首页 + 新 viben 则只剩 viben 那一条。关注/推荐仍归 provider(10 / 20)。
  *
  * ## 静态 inject 只有 `slots`
  *
@@ -40,6 +40,7 @@ import {
   HOME_CARDS_SLOT,
   HOME_DISCOVER_SLOT,
   HOME_NAV_ID,
+  HOME_RANKINGS_SLOT,
   HOME_SLOT_OWNER_ID,
   HOME_TABS_SLOT,
   NAMESPACE,
@@ -53,8 +54,9 @@ import {
   DiscoverShell,
 } from './discover/shell.tsx';
 import { createLayoutHub, dataFaceOf } from './discover/use-layout.ts';
-import { HotRankCard } from './hotboard/cards/hot-rank.tsx';
-import { HOT_PAGE_KIND, makeHotPage } from './hotboard/hot-page.tsx';
+import { HotRankCard } from './discover/cards/hot-rank.tsx';
+import { RankingPage } from './rankings/page.tsx';
+import { homeRankingBuiltins } from './rankings/builtin.ts';
 import type { HomeCardProps } from '../shared/cards.ts';
 import {
   createLocaleSource,
@@ -87,6 +89,7 @@ const INVEST_HOME_FEATURES: readonly string[] = Object.freeze([
   'cards',
   'cardDetails',
   'surfaces',
+  'rankings',
   'hotboard',
   'search',
   'layout',
@@ -426,6 +429,109 @@ function registerHomeCards(
   }
 }
 
+/** 热榜 tab 的 id：沿用旧 id，用户看到的入口名仍是「热榜」。 */
+const RANKING_TAB_ID = 'hot';
+
+/**
+ * 造热榜 tab 的组件。
+ * @param deps - 席位面、数据面与打开动作。
+ * @returns tab 组件。
+ */
+function makeRankingTabPage(deps: {
+  readonly slots: SlotsLike;
+  readonly data?: InvestDataApi;
+  readonly openers: DiscoverOpeners;
+}): (props: InvestHomeTabProps) => ReactElement {
+  return function RankingTab(props: InvestHomeTabProps): ReactElement {
+    return createElement(RankingPage, {
+      slots: deps.slots,
+      ...(deps.data === undefined ? {} : { data: deps.data }),
+      active: props.active,
+      ...(props.locale === undefined ? {} : { locale: props.locale }),
+      openInstrument: deps.openers.openInstrument,
+    });
+  };
+}
+
+/**
+ * 注册热榜 tab（order 40），并在自己的条目里声明榜单席位。
+ * @param ctx - 插件 context。
+ * @param slots - 席位面。
+ * @param component - tab 组件。
+ * @param label - 标题 thunk。
+ * @param warn - 诊断出口。
+ * @returns 撤销函数。
+ */
+function registerRankingTab(
+  ctx: ClientCtx,
+  slots: SlotsLike,
+  component: (props: InvestHomeTabProps) => ReactElement,
+  label: () => string,
+  warn: (message: string) => void,
+): () => void {
+  try {
+    return slots.inject(HOME_TABS_SLOT, () => {
+      if (entrySeated(slots, HOME_TABS_SLOT, RANKING_TAB_ID)) return undefined;
+      try {
+        return slots.register({
+          name: HOME_TABS_SLOT,
+          id: RANKING_TAB_ID,
+          order: 40,
+          priority: -1,
+          label,
+          children: {
+            [HOME_RANKINGS_SLOT]: { kind: 'list', scope: 'root' },
+          },
+        }, component);
+      } catch (error) {
+        warn(`热榜 tab 注册被拒:${messageOf(error)}`);
+        return undefined;
+      }
+    });
+  } catch (error) {
+    warn(`热榜 tab 席位注入失败:${messageOf(error)}`);
+    return () => undefined;
+  }
+}
+
+/**
+ * 注册首页自己的榜单条目（同花顺人气 + 期货四家）。
+ * @param ctx - 插件 context。
+ * @param slots - 席位面。
+ * @param warn - 诊断出口。
+ */
+function registerHomeRankings(ctx: ClientCtx, slots: SlotsLike, warn: (message: string) => void): void {
+  const builtins = homeRankingBuiltins();
+  try {
+    ctx.effect(() => slots.inject(HOME_RANKINGS_SLOT, () => {
+      const disposers: Array<() => void> = [];
+      for (const { entry, component } of builtins) {
+        if (entrySeated(slots, HOME_RANKINGS_SLOT, entry.id)) continue;
+        try {
+          disposers.push(slots.register({
+            name: HOME_RANKINGS_SLOT,
+            id: entry.id,
+            order: entry.order ?? 0,
+          }, component));
+        } catch (error) {
+          warn(`内置榜单注册被拒(${entry.id}):${messageOf(error)}`);
+        }
+      }
+      return () => {
+        for (const dispose of disposers.reverse()) {
+          try {
+            dispose();
+          } catch {
+            /* 已清理 */
+          }
+        }
+      };
+    }), 'dsh-invest-home: ranking builtins');
+  } catch (error) {
+    warn(`内置榜单注入失败:${messageOf(error)}`);
+  }
+}
+
 /**
  * 浏览器半入口。
  * @param ctx - 浏览器插件上下文。
@@ -579,22 +685,14 @@ export function apply(ctx: ClientCtx): void {
       warn,
     );
 
-    /*
-     * 发现页「热榜」卡片的「查看更多」压在核心的页面栈里;卡片 target 是
-     * `{kind:'stack'}`,外壳负责打开。
-     */
-    let disposeHotPage = (): void => { /* 没有页面栈时无事可撤 */ };
-    if (data !== undefined && pages !== undefined) {
-      try {
-        disposeHotPage = pages.register({
-          kind: HOT_PAGE_KIND,
-          title: () => t('hotboard.page.title'),
-          component: makeHotPage({ data }),
-        });
-      } catch (error) {
-        warn(`热榜整页注册被拒(只剩卡片里的十条):${messageOf(error)}`);
-      }
-    }
+    const disposeRankingTab = registerRankingTab(
+      ctx,
+      slots,
+      makeRankingTabPage({ slots, ...(data === undefined ? {} : { data }), openers }),
+      () => translateWith(localeSource, 'tab.hot'),
+      warn,
+    );
+    registerHomeRankings(ctx, slots, warn);
     registerHomeCards(ctx, slots, warn);
 
     /*
@@ -617,7 +715,7 @@ export function apply(ctx: ClientCtx): void {
     return () => {
       disposeSearch();
       disposeHomeCardPage();
-      disposeHotPage();
+      disposeRankingTab();
       disposeDiscoverTab();
       if (typeof disposeNav === 'function') disposeNav();
     };

@@ -82,7 +82,6 @@ export type {
  * `params.board` 都按它分支;下游只 `import type`。
  */
 export type { HomeBoard } from '../shared/boards.ts';
-export type { HotRankPageParams } from '../shared/hotboard.ts';
 
 /**
  * 布局快照/补丁。
