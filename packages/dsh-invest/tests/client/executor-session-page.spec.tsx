@@ -90,6 +90,39 @@ it('keeps the dock collapsed state and tab across top-tab switches', async () =>
   vi.unstubAllGlobals();
 });
 
+it('offers Stop only while the session is running, and drops it after the stop lands', async () => {
+  let status: 'running' | 'stopped' = 'running';
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input) === '/dsh-invest/executor-sessions/es_1/stop' && init?.method === 'POST') {
+      status = 'stopped';
+      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response(JSON.stringify({ ...view, status }), { status: 200, headers: { 'content-type': 'application/json' } });
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  const page = mount(<ExecutorSessionPage executorSessionId="es_1" t={translatorFor('zh')} />);
+  await flush(async () => { await Promise.resolve(); });
+  const stop = page.query('[data-session-stop]') as HTMLButtonElement;
+  expect(stop).not.toBeNull();
+  await flush(async () => { stop.click(); await Promise.resolve(); });
+  expect(fetchMock.mock.calls.some(([input, init]) => String(input) === '/dsh-invest/executor-sessions/es_1/stop' && init?.method === 'POST')).toBe(true);
+  await flush(async () => { await Promise.resolve(); });
+  expect(page.query('[data-session-stop]')).toBeNull();
+  page.unmount();
+  vi.unstubAllGlobals();
+});
+
+it('does not offer Stop for a created or terminal session', async () => {
+  for (const status of ['created', 'stopped', 'failed'] as const) {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ ...view, status }), { status: 200, headers: { 'content-type': 'application/json' } })));
+    const page = mount(<ExecutorSessionPage executorSessionId="es_1" t={translatorFor('zh')} />);
+    await flush(async () => { await Promise.resolve(); });
+    expect(page.query('[data-session-stop]'), status).toBeNull();
+    page.unmount();
+  }
+  vi.unstubAllGlobals();
+});
+
 it('reads the view again when the host reports an executor display action', async () => {
   let link: { status: string; sessionIds?: readonly string[] } = { status: 'none' };
   const fetchMock = vi.fn(async (_input?: RequestInfo | URL, _init?: RequestInit) => new Response(

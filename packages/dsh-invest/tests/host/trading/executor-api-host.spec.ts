@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import type { ExecutorSessionApi } from 'dsh-invest-executor-api';
+import { SessionLifecycleError } from 'dsh-invest-executor-session';
 import { createExecutorRouteHandler, type ExecutorApiHostOptions } from '../../../src/host/trading/executor-api-host.ts';
 import type { TriggerFireResult } from '../../../src/host/trading/executor-session-triggers.ts';
 
@@ -81,4 +82,36 @@ it('rejects a bad equity limit before sampling', async () => {
     '/executor-sessions/exs_1/equity',
   );
   expect(res.statusCode).toBe(400);
+});
+
+it('answers 200/409 from the stop command result', async () => {
+  for (const [ok, status] of [[true, 200], [false, 409]] as const) {
+    const handler = createExecutorRouteHandler({
+      api: {} as ExecutorSessionApi,
+      controlSession: async () => ok,
+    });
+    const { res } = recorder();
+    await handler(
+      { method: 'POST', url: '/dsh-invest/executor-sessions/exs_1/stop', headers: {} },
+      res,
+      '/executor-sessions/exs_1/stop',
+    );
+    expect(res.statusCode).toBe(status);
+  }
+});
+
+it('maps a stop refused by the session lifecycle to 409 instead of 500', async () => {
+  const handler = createExecutorRouteHandler({
+    api: {} as ExecutorSessionApi,
+    controlSession: async () => { throw new SessionLifecycleError('invalid-transition', 'created -> session/stopped'); },
+  });
+  const { res, body } = recorder();
+  const handled = await handler(
+    { method: 'POST', url: '/dsh-invest/executor-sessions/exs_1/stop', headers: {} },
+    res,
+    '/executor-sessions/exs_1/stop',
+  );
+  expect(handled).toBe(true);
+  expect(res.statusCode).toBe(409);
+  expect(JSON.parse(body())).toEqual({ code: 'invalid-state', message: '当前状态不允许这个操作' });
 });
