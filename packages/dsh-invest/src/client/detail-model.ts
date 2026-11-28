@@ -13,6 +13,7 @@ import type {
   NewsFeed,
   ProfileDocument,
 } from '../shared/detail.ts';
+import type { InstrumentDetailTarget } from './instrument/types.ts';
 
 /** 把双语常量取成当前语言。 */
 export function copy(locale: 'zh' | 'en', zh: string, en: string): string {
@@ -41,6 +42,23 @@ export function parseDetailSymbol(symbol: string | undefined): { venue: string; 
   return {
     venue: text.slice(0, at).toLowerCase(),
     ticker: text.slice(at + 1).trim(),
+  };
+}
+
+/**
+ * 标的详情目标的结构化身份。
+ *
+ * `venue`/`ticker` 是调用方已知的字段；只有旧调用方（只给了 `instrumentId`）才按
+ * 第一个冒号拆 —— 那条路对四段 id 读不出真正的 ticker。
+ * @param target - 详情目标。
+ * @returns venue（小写）与 ticker。
+ */
+export function detailIdentityOf(target: InstrumentDetailTarget | undefined): { venue: string; ticker: string } {
+  if (target === undefined) return { venue: '', ticker: '' };
+  if (target.ticker === undefined || target.ticker.trim() === '') return parseDetailSymbol(target.instrumentId);
+  return {
+    venue: (target.venue ?? parseDetailSymbol(target.instrumentId).venue).trim().toLowerCase(),
+    ticker: target.ticker.trim(),
   };
 }
 

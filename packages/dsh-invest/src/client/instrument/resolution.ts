@@ -10,7 +10,7 @@
 
 import type { AssetClass } from '../../shared/market/ids.ts';
 import { marketOfKey } from '../../shared/invest/identity.ts';
-import { parseDetailSymbol } from '../detail-model.ts';
+import { detailIdentityOf } from '../detail-model.ts';
 import type {
   CatalogPort,
   InstrumentDetailTarget,
@@ -43,7 +43,7 @@ const CACHE_LIMIT = 512;
 const DEFAULT_CACHE = new Map<string, TemplateResolution>();
 
 function cacheKey(target: InstrumentDetailTarget, templates: readonly InstrumentDetailTemplate[]): string {
-  const { venue, ticker } = parseDetailSymbol(target.instrumentId);
+  const { venue, ticker } = detailIdentityOf(target);
   // 同一标的的 hint（market/assetClass/provider）会改变匹配结果；模板表变化也要失效。
   return [
     venue,
@@ -105,7 +105,7 @@ function buildMatches(
 ): boolean | undefined {
   const match = template.match;
   if (match === undefined) return undefined;
-  const { venue } = parseDetailSymbol(target.instrumentId);
+  const { venue } = detailIdentityOf(target);
   const declarative = match.assetClasses !== undefined || match.families !== undefined || match.venues !== undefined;
   if (match.venues !== undefined && !match.venues.includes(venue)) return false;
   if (match.assetClasses !== undefined) {
@@ -186,7 +186,7 @@ export async function resolveTemplate(options: ResolveTemplateOptions): Promise<
   }
 
   const timeoutMs = options.timeoutMs ?? 600;
-  const { venue } = parseDetailSymbol(options.target.instrumentId);
+  const { venue } = detailIdentityOf(options.target);
   if (facts.assetClass === undefined || facts.family === undefined) {
     const venueInfo = options.venueInfo === undefined
       ? undefined
@@ -203,7 +203,7 @@ export async function resolveTemplate(options: ResolveTemplateOptions): Promise<
   }
 
   if (facts.assetClass === undefined) {
-    const { ticker } = parseDetailSymbol(options.target.instrumentId);
+    const { ticker } = detailIdentityOf(options.target);
     const catalog = options.catalog === undefined
       ? undefined
       : await withTimeout(options.catalog.symbol(venue, ticker), timeoutMs);

@@ -29,7 +29,7 @@ import {
 import type { DepthSnapshot } from '../../shared/detail.ts';
 import type { StreamTrade } from '../../shared/invest/stream.ts';
 import type { Need } from '../mux/needs.ts';
-import { copy, parseDetailSymbol } from '../detail-model.ts';
+import { copy, detailIdentityOf } from '../detail-model.ts';
 import {
   formatClock,
   formatCompact,
@@ -181,7 +181,7 @@ function bookPresentationOf(
 
 /** 盘口内容。 */
 export function BookBody({ ctx }: { readonly ctx: DetailContext }): ReactNode {
-  const parsed = parseDetailSymbol(ctx.target.instrumentId);
+  const parsed = detailIdentityOf(ctx.target);
   const market = marketOfTicker(parsed.ticker, ctx.target.market);
   const bookMarket = bookMarketOf(parsed.venue, ctx.target.assetClass);
   const identity = [

@@ -17,10 +17,18 @@ import type { Translate } from '../i18n.ts';
 import type { DetailApi } from '../detail-api.ts';
 import type { DetailStream } from '../detail-stream.ts';
 
-/** 一个标的的身份。`instrumentId` 是 `venue:ticker`。 */
+/** 一个标的的身份。`instrumentId` 是 `venue:ticker`（可能带市场段）。 */
 export interface InstrumentDetailTarget {
-  /** `venue:ticker`。 */
+  /** `venue[:market]:ticker`；持久化与展示用。 */
   readonly instrumentId: string;
+  /**
+   * 行情 venue 与源侧 ticker；调用方已知就填。
+   *
+   * 只给 `instrumentId` 时下游只能按第一个冒号拆，而 `BINANCE:linear-usdt:BTC/USDT:USDT`
+   * 这种四段 id 的 ticker 里还有市场段与结算段，拆出来的 ticker 查不到任何 section。
+   */
+  readonly venue?: string;
+  readonly ticker?: string;
   /** 已知类别；不给就由模板判定链去判。 */
   readonly assetClass?: AssetClass;
   /** 规范市场键（`spot` / `linear-usdt` / …）。 */

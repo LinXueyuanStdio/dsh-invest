@@ -21,7 +21,7 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives';
 import { InvestErrorBoundary } from '../components/error-boundary.tsx';
 import { observePanelVisibility } from '../panel-visibility.ts';
-import { copy, parseDetailSymbol } from '../detail-model.ts';
+import { copy, detailIdentityOf } from '../detail-model.ts';
 import { formatPercent, formatPrice } from '../detail-format.ts';
 import { DockLayout } from './builtin/dock.tsx';
 import { createInstrumentDetailController } from './controller.ts';
@@ -126,7 +126,7 @@ export function createInstrumentDetailInstance(
       return () => { off(); visibility.dispose(); };
     }, []);
 
-    const parsed = parseDetailSymbol(state.target.instrumentId);
+    const parsed = detailIdentityOf(state.target);
     const tickerMarket = marketOfTicker(parsed.ticker, state.target.market);
     const tickerNeed = useMemo<Need | undefined>(
       () => parsed.venue === '' || tickerMarket.ticker === ''

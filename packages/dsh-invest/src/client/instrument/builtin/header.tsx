@@ -8,7 +8,7 @@
  */
 
 import { createElement, useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import { parseDetailSymbol } from '../../detail-model.ts';
+import { detailIdentityOf } from '../../detail-model.ts';
 import { copy } from '../../detail-model.ts';
 import { marketIdentityOfKey } from '../../chart/venue-market.ts';
 import type { DetailContext, DetailHeaderParts } from '../types.ts';
@@ -29,7 +29,7 @@ function isContract(ctx: DetailContext): boolean {
 export function CoreHeader(props: { readonly ctx: DetailContext; readonly parts: DetailHeaderParts }): ReactNode {
   const { ctx, parts } = props;
   const swipe = useRef<{ x: number; y: number } | undefined>(undefined);
-  const parsed = parseDetailSymbol(ctx.target.instrumentId);
+  const parsed = detailIdentityOf(ctx.target);
   const code = ctx.target.code ?? parsed.ticker;
   const name = ctx.target.name ?? code;
   const index = ctx.symbols.findIndex((one) => one.instrumentId === ctx.target.instrumentId);

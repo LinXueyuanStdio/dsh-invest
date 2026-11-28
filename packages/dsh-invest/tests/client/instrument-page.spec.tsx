@@ -47,6 +47,35 @@ describe('InstrumentPage', () => {
     act(() => { root.unmount(); });
   });
 
+  it('把入口的 venue/ticker 带进 target，四段 id 不再被拆坏', () => {
+    const { face, created } = faceOf();
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+    const page = createInstrumentPage(face);
+    act(() => {
+      root.render(createElement(page, {
+        params: {
+          instrumentId: 'BINANCE:linear-usdt:BTC/USDT:USDT',
+          venue: 'binance',
+          ticker: 'BTC/USDT:USDT',
+          market: 'linear-usdt',
+        },
+        back: () => undefined,
+        t,
+      }));
+    });
+    expect(created[0]).toMatchObject({
+      target: {
+        instrumentId: 'BINANCE:linear-usdt:BTC/USDT:USDT',
+        venue: 'binance',
+        ticker: 'BTC/USDT:USDT',
+        market: 'linear-usdt',
+      },
+    });
+    act(() => { root.unmount(); });
+  });
+
   it('把入口的显示名带进 target（板块这类标的没有目录可查）', () => {
     const { face, created } = faceOf();
     container = document.createElement('div');
