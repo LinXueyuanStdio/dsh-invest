@@ -375,7 +375,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
           return [{
             executorId: account!.executorId,
             pluginId,
-            kind: info?.kind ?? info?.marketType ?? 'spot',
+            kind: info?.kind ?? info?.marketType ?? '',
             mode: account!.mode === 'testnet' ? 'testnet' as const : 'live' as const,
             accountId: account!.id,
             venue,

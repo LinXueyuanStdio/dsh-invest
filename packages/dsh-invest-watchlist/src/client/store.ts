@@ -42,9 +42,10 @@ export interface WatchlistQuotesStream {
   ): (() => void) | undefined;
 }
 
-/** 可见行：`market` 是给宿主的提示。 */
+/** 可见行：`ticker`/`market` 是给宿主的提示（宿主不再拆 id）。 */
 export interface WatchlistRowKey {
   readonly id: string;
+  readonly ticker?: string;
   readonly market?: string;
 }
 
@@ -175,14 +176,27 @@ function contentSignatureOf(document: WatchlistDocument): string {
   return JSON.stringify([document.groups, document.items, document.labels, document.view]);
 }
 
-/** 可见行归一：按 id 去重、`market` 取首条非空、按 id 排序。 */
+/** 可见行归一：按 id 去重、`ticker`/`market` 各取首条非空、按 id 排序。 */
 function normalizeRows(rows: readonly WatchlistRowKey[]): WatchlistRowKey[] {
   const byId = new Map<string, WatchlistRowKey>();
   for (const row of rows) {
     if (row.id === '') continue;
     const existing = byId.get(row.id);
-    if (existing === undefined) byId.set(row.id, row.market === undefined ? { id: row.id } : { id: row.id, market: row.market });
-    else if (existing.market === undefined && row.market !== undefined) byId.set(row.id, { id: row.id, market: row.market });
+    if (existing === undefined) {
+      byId.set(row.id, {
+        id: row.id,
+        ...(row.ticker === undefined ? {} : { ticker: row.ticker }),
+        ...(row.market === undefined ? {} : { market: row.market }),
+      });
+      continue;
+    }
+    const ticker = existing.ticker ?? row.ticker;
+    const market = existing.market ?? row.market;
+    byId.set(row.id, {
+      id: row.id,
+      ...(ticker === undefined ? {} : { ticker }),
+      ...(market === undefined ? {} : { market }),
+    });
   }
   return [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
 }
@@ -356,7 +370,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     const key = [
       String(refreshSec),
       scope,
-      rows.map((row) => `${row.id}\u0001${row.market ?? ''}`).join(','),
+      rows.map((row) => `${row.id}\u0001${row.ticker ?? ''}\u0001${row.market ?? ''}`).join(','),
       fields.join(','),
     ].join('\u0000');
     if (key === quotesStreamKey && stopQuotesStream !== undefined) return;

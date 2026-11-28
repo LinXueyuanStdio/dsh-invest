@@ -225,6 +225,7 @@ function normalizeInput(raw: unknown, allowed: readonly string[]): { input: Dyna
     if (instrumentId === '') return [];
     return [{
       instrumentId,
+      ...(typeof item.provider === 'string' && item.provider.trim() !== '' ? { provider: item.provider.trim() } : {}),
       ...(typeof item.code === 'string' ? { code: item.code } : {}),
       ...(typeof item.name === 'string' ? { name: item.name } : {}),
       ...(typeof item.price === 'number' && Number.isFinite(item.price) ? { price: item.price } : {}),
@@ -411,6 +412,7 @@ export function replaceGroupItems(
   instrumentIds: readonly string[],
   now: number,
   providerOf?: ReadonlyMap<string, string>,
+  tickerOf?: ReadonlyMap<string, string>,
 ): WatchlistItem[] {
   const kept = document.items.filter((item) => item.groupId !== groupId);
   const added: WatchlistItem[] = instrumentIds.map((instrumentId, index) => {
@@ -420,6 +422,7 @@ export function replaceGroupItems(
       id: `m-dyn-${now.toString(36)}-${index}`,
       instrumentId: instrumentId as never,
       ...(provider === '' ? {} : { provider }),
+      ...(tickerOf?.get(instrumentId) === undefined ? {} : { ticker: tickerOf.get(instrumentId) }),
       groupId,
       order: index,
       addedAt: now,
@@ -549,7 +552,9 @@ export async function runDynamic(
       const groups = existing === undefined
         ? [...baseDocument.groups, completed]
         : baseDocument.groups.map((group) => group.id === groupId ? completed : group);
-      const items = replaceGroupItems(baseDocument, groupId, selection.instruments, Date.now(), providerById);
+      const tickerById = new Map(input.candidates.flatMap((candidate) =>
+        candidate.code === undefined ? [] : [[candidate.instrumentId, candidate.code] as const]));
+      const items = replaceGroupItems(baseDocument, groupId, selection.instruments, Date.now(), providerById, tickerById);
       const commit = await deps.service.commit(scope, [{
         kind: 'patch',
         patch: { groups, items },
