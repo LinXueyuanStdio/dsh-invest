@@ -30,7 +30,6 @@ import {
   List,
   LoaderCircle,
   Newspaper,
-  NotebookPen,
   Pause,
   Pencil,
   Play,
@@ -64,7 +63,6 @@ export const VELA_PANELS = {
   // 新面里它由贡献 id `dsh-invest:watchlist` 派生（`:` → `--`）。不再保留旧 id。
   watchlist: 'dsh-invest--watchlist',
   orders: 'dsh-invest-orders',
-  journal: 'dsh-invest-journal',
   pine: 'dsh-invest-pine',
   detail: 'dsh-invest-stock-detail',
 } as const;
@@ -78,16 +76,6 @@ export interface DshInvestExtensions {
     draft?: string;
     fromIndicatorId?: string;
     updatedAt?: number;
-  };
-  journal?: {
-    entries?: Array<{
-      id: string;
-      createdAt: number;
-      symbol: string;
-      timeframe: string;
-      body: string;
-      tags?: string[];
-    }>;
   };
   watchlist?: {
     pins?: Array<{ provider: string; ticker: string; label: string }>;
@@ -647,7 +635,6 @@ export function installVelaExtensions(): void {
   registerIcon('dsh-pine', iconMarkup(CodeXml));
   registerIcon('dsh-watchlist', iconMarkup(List));
   registerIcon('dsh-orders', iconMarkup(CalendarClock));
-  registerIcon('dsh-journal', iconMarkup(NotebookPen));
   registerIcon('dsh-detail', iconMarkup(Newspaper));
   registerIcon('dsh-search', iconMarkup(Search));
   registerIcon('dsh-close', iconMarkup(X));
@@ -1214,111 +1201,6 @@ export function installVelaExtensions(): void {
     },
   };
   registerSidePanel(orders);
-
-  const journal: SidePanelDescriptor = {
-    id: VELA_PANELS.journal,
-    title: VELA_MESSAGES.journal,
-    icon: 'dsh-journal',
-    order: 12,
-    width: 280,
-    resizable: true,
-    mount(ctx, body) {
-      panelBody(body);
-      const root = el('section', 'dsh-invest-ext-section');
-      const list = el('div', 'dsh-invest-ext-list');
-      const area = el('textarea', 'dsh-invest-ext-textarea');
-      area.placeholder = copy('这笔交易为什么进场?失效条件是什么?…', 'Why this trade? What invalidates it?…');
-      area.setAttribute('aria-label', copy('新日记', 'New journal entry'));
-      const save = button(copy('保存记录', 'Save entry'), () => {
-        const text = area.value.trim();
-        if (text === '') {
-          status.dataset['kind'] = 'error';
-          status.textContent = copy('先写一点内容。', 'Write something first.');
-          return;
-        }
-        void saveEntry(text);
-      });
-      save.className = 'dsh-invest-ext-button dsh-invest-ext-button-primary';
-      const status = statusLine();
-      let entries: NonNullable<NonNullable<DshInvestExtensions['journal']>['entries']> = [];
-
-      const drawEntries = (): void => {
-        list.replaceChildren();
-        if (entries.length === 0) {
-          list.append(el('div', 'dsh-invest-ext-empty', copy('还没有记录。', 'No entries yet.')));
-          return;
-        }
-        for (const entry of [...entries].reverse().slice(0, 20)) {
-          const row = el('div', 'dsh-invest-ext-list-row');
-          row.append(
-            el('span', 'dsh-invest-ext-badge', new Date(entry.createdAt).toLocaleDateString()),
-            el('span', 'dsh-invest-ext-title', entry.body),
-          );
-          list.append(row);
-        }
-      };
-
-      async function saveEntry(text: string): Promise<void> {
-        const entry = {
-          id: `j_${Date.now()}`,
-          createdAt: Date.now(),
-          symbol: ctx.symbol,
-          timeframe: ctx.timeframe,
-          body: text,
-        };
-        const store = bridgeOf();
-        if (store === undefined) {
-          entries = [...entries, entry];
-          drawEntries();
-          area.value = '';
-          status.dataset['kind'] = 'error';
-          status.textContent = copy('页面未连接文档,记录只留在本页。', 'Document is not connected; entry kept on this page only.');
-          return;
-        }
-        try {
-          await store.update((current) => ({
-            ...current,
-            journal: { ...current.journal, entries: [...(current.journal?.entries ?? []), entry] },
-          }));
-          entries = [...entries, entry];
-          drawEntries();
-          area.value = '';
-          status.dataset['kind'] = 'success';
-          status.textContent = copy('已保存到 chart.json。', 'Saved to chart.json.');
-        } catch (error) {
-          status.dataset['kind'] = 'error';
-          status.textContent = copy(
-            `日记保存失败:${error instanceof Error ? error.message : String(error)}`,
-            `Could not save the journal: ${error instanceof Error ? error.message : String(error)}`,
-          );
-        }
-      }
-
-      root.append(list, area, save, status);
-      body.append(root);
-
-      void (async () => {
-        const store = bridgeOf();
-        if (store === undefined) {
-          drawEntries();
-          return;
-        }
-        try {
-          const state = await store.read();
-          entries = state.extensions.journal?.entries ?? [];
-          drawEntries();
-        } catch (error) {
-          drawEntries();
-          status.dataset['kind'] = 'error';
-          status.textContent = copy(
-            `日记读取失败:${error instanceof Error ? error.message : String(error)}`,
-            `Could not load the journal: ${error instanceof Error ? error.message : String(error)}`,
-          );
-        }
-      })();
-    },
-  };
-  registerSidePanel(journal);
 
   const pine: SidePanelDescriptor = {
     id: VELA_PANELS.pine,

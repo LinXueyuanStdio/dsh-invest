@@ -129,7 +129,7 @@ describe('installVelaExtensions', () => {
     installVelaExtensions();
     installVelaExtensions();
     applyCorePanels();
-    expect(captured.icons.length).toBe(11);
+    expect(captured.icons.length).toBe(10);
     expect(captured.actions.map((a) => a.id)).toEqual(['dsh-invest.layout', 'dsh-invest.replay', 'dsh-invest.replay-from-here']);
     expect(captured.panels.map((p) => p.id)).toContain(VELA_PANELS.pine);
     expect(captured.panels.map((p) => p.id)).toContain(VELA_PANELS.detail);
@@ -192,12 +192,6 @@ describe('installVelaExtensions', () => {
     expect(submit.disabled).toBe(true);
     expect(orderBody.textContent).toContain('交易服务不可用');
 
-    const journalBody = document.createElement('div');
-    byId(VELA_PANELS.journal)!.mount(ctx, journalBody, {});
-    const area = journalBody.querySelector('textarea')!;
-    area.value = 'note';
-    area.dispatchEvent(new Event('input', { bubbles: true }));
-
     const pineBody = document.createElement('div');
     const pine = byId(VELA_PANELS.pine)!.mount(ctx, pineBody, {});
     expect(pineBody.querySelector('.cm-content')).not.toBeNull();
@@ -208,28 +202,6 @@ describe('installVelaExtensions', () => {
     expect(pineBody.textContent).toContain('引擎拒绝');
     pine?.onOpen?.();
     pine?.destroy?.();
-  });
-
-  it('Journal 保存写进 chart.json 桥', async () => {
-    let ext: any = {};
-    const update = vi.fn(async (mutator: (current: any) => any) => { ext = mutator(ext); });
-    configureVelaExtensions({
-      async read() { return { extensions: ext, revision: 1 }; },
-      update,
-      saveReplayInterval: vi.fn(),
-      locale: () => 'zh',
-    });
-    const byId = (id: string) => captured.panels.find((p) => p.id === id);
-    const { ctx } = fakeContext();
-    const body = document.createElement('div');
-    byId(VELA_PANELS.journal)!.mount(ctx, body, {});
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    const area = body.querySelector('textarea')!;
-    area.value = '新记录';
-    (body.querySelector('.dsh-invest-ext-button') as HTMLButtonElement).click();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(ext.journal.entries.at(-1).body).toBe('新记录');
   });
 
   it('回放六态:loading/paused/playing/finished/error 与重试/关闭', async () => {
@@ -296,46 +268,6 @@ describe('installVelaExtensions', () => {
     failButtons[5]!.click();
     expect(failStrip.hidden).toBe(true);
     dispose();
-  });
-
-  it('Journal 空内容/未接文档/保存失败与读取失败都有文案', async () => {
-    const byId = (id: string) => captured.panels.find((p) => p.id === id);
-    configureVelaExtensions(undefined);
-    const noBridge = document.createElement('div');
-    byId(VELA_PANELS.journal)!.mount(fakeContext().ctx, noBridge, {});
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    const area = noBridge.querySelector('textarea')!;
-    area.value = '只在本页';
-    (noBridge.querySelector('.dsh-invest-ext-button') as HTMLButtonElement).click();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(noBridge.textContent).toContain('记录只留在本页');
-    area.value = '';
-    (noBridge.querySelector('.dsh-invest-ext-button') as HTMLButtonElement).click();
-    expect(noBridge.textContent).toContain('先写一点内容');
-
-    configureVelaExtensions({
-      async read() { return { extensions: {}, revision: 1 }; },
-      async update() { throw new Error('磁盘满'); },
-      saveReplayInterval: vi.fn(),
-      locale: () => 'zh',
-    });
-    const failing = document.createElement('div');
-    byId(VELA_PANELS.journal)!.mount(fakeContext().ctx, failing, {});
-    (failing.querySelector('textarea') as HTMLTextAreaElement).value = '失败记录';
-    (failing.querySelector('.dsh-invest-ext-button') as HTMLButtonElement).click();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(failing.textContent).toContain('磁盘满');
-
-    configureVelaExtensions({
-      async read() { throw new Error('读取坏了'); },
-      async update() {},
-      saveReplayInterval: vi.fn(),
-      locale: () => 'zh',
-    });
-    const readFail = document.createElement('div');
-    byId(VELA_PANELS.journal)!.mount(fakeContext().ctx, readFail, {});
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(readFail.textContent).toContain('读取坏了');
   });
 
   it('Watchlist 空列表/读取失败/筛选,Order Panel 非回放 gate', async () => {

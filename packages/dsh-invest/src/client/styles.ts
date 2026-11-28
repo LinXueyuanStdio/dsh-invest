@@ -2205,25 +2205,9 @@ const CSS = `
   font-size: 11px;
 }
 
-.dsh-invest-ext-input:focus,
-.dsh-invest-ext-textarea:focus {
+.dsh-invest-ext-input:focus {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
   outline-offset: 1px;
-}
-
-.dsh-invest-ext-textarea {
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 220px;
-  padding: 8px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 8px;
-  background: var(--dsw-alias-bg-layer-2, transparent);
-  color: var(--dsw-alias-label-primary, inherit);
-  font: inherit;
-  font-size: 11px;
-  line-height: 1.55;
-  resize: vertical;
 }
 
 .dsh-invest-ext-button {
@@ -13542,7 +13526,7 @@ const CSS = `
 }
 
 /*
- * 窄档把每一个侧栏面板(订单/日记/Pine/详情,含 Vela 自带的对象树与数据窗口)
+ * 窄档把每一个侧栏面板(订单/Pine/详情,含 Vela 自带的对象树与数据窗口)
  * 从右栏改成贴着图表下沿的抽屉:300–380px 的右栏在窄容器里会把 K 线压成一条
  * (660px 容器只剩 300px 画布),抽屉只盖下半屏,上面仍看得见图。判据跟图表页
  * 自己的查询容器走,侧栏拖宽拖窄时同一份 DOM 来回切。最大化仍按 Vela 的
