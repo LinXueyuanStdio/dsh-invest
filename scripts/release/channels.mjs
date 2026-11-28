@@ -18,6 +18,8 @@
  * 缺口的「往回挪」(`.agents/notes/implemented/process/2026-08-10-npm-release-sequences.md:185`)。
  */
 
+import { INSTALL_SECTIONS } from './order.mjs';
+
 /** 通道名(= npm dist-tag)。 */
 export const CHANNELS = ['latest', 'next'];
 
@@ -104,37 +106,111 @@ export function compareVersions(left, right) {
 }
 
 /**
- * 一个版本能不能用这个通道发布。
+ * 一个包声明的发布通道。
  *
- * @param input - 通道、待发版本、该包当前的 tag 表、registry 上有没有这个版本。
- * @returns 不行时的可读原因;可以时为 undefined。
+ * 缺省 = 两条都发;`dsh.releaseChannels: ["next"]` 表示只发预发布。这是清单事实,
+ * 不是脚本参数 —— 发版脚本的成员集合从它派生。
+ * @param manifest - 包的清单。
+ * @returns 通道列表(未声明时为全部)。
  */
-export function channelPublishProblem({ channel, version, tags, published }) {
+export function declaredChannels(manifest) {
+  const value = manifest?.dsh?.releaseChannels;
+  return value === undefined ? [...CHANNELS] : value;
+}
+
+/**
+ * 校验 `dsh.releaseChannels` 的形态。
+ * @param manifest - 包的清单。
+ * @returns 不符合时的可读原因;符合时为 undefined。
+ */
+export function channelDeclarationProblem(manifest) {
+  const value = manifest?.dsh?.releaseChannels;
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length === 0) {
+    return 'dsh.releaseChannels 必须是非空数组(latest / next)';
+  }
+  const unknown = value.filter((one) => !CHANNELS.includes(one));
+  if (unknown.length > 0) return `dsh.releaseChannels 里有不认识的通道:${unknown.join('、')}`;
+  if (new Set(value).size !== value.length) return 'dsh.releaseChannels 有重复项';
+  return undefined;
+}
+
+/**
+ * 这个包会不会发到某个通道。
+ * @param manifest - 包的清单。
+ * @param channel - 通道。
+ * @returns 会发时为 true。
+ */
+export function publishesOn(manifest, channel) {
+  return declaredChannels(manifest).includes(channel);
+}
+
+/**
+ * 清单里会随安装被拉取的依赖名。
+ * @param manifest - 包的清单。
+ * @returns 依赖包名。
+ */
+export function installDependencies(manifest) {
+  const names = [];
+  for (const section of INSTALL_SECTIONS) {
+    names.push(...Object.keys(manifest?.[section] ?? {}));
+  }
+  return names;
+}
+
+/**
+ * 一个版本在这个通道上的处理决定。
+ *
+ * 三种结果:
+ *  · `publish` —— 发;
+ *  · `present` —— 目标 tag 已经指向它,发布链按 integrity 幂等跳过;
+ *  · `skip` —— 这个成员不属于本次要动的东西(已发布到别的通道、或依赖仅预发布的包),
+ *    日志说明后继续;
+ *  · `refuse` —— 整批停下(任何一条 refuse 都不上传)。
+ *
+ * @param input - 通道、版本、该包当前 tag 表、registry 上有没有它、依赖名、被排除的包名。
+ * @returns 决定与可读原因。
+ */
+export function channelMemberDecision({
+  channel, version, tags, published, dependencies = [], excluded = [],
+}) {
   const tag = CHANNEL_TAGS[channel];
   const other = CHANNEL_TAGS[otherChannel(channel)];
   const bound = tags.get(tag);
   const boundOther = tags.get(other);
+  const refuse = (reason) => ({ action: 'refuse', reason });
+  const skip = (reason) => ({ action: 'skip', reason });
+
   if (channel === 'latest' && isPrerelease(version)) {
-    return `${version} 是预发布版本号,不能发到 ${tag};预发布走 ${other}`;
+    return refuse(`${version} 是预发布版本号,不能发到 ${tag};预发布走 ${other}`);
   }
   if (boundOther === version) {
-    return `${version} 已经在 ${other} 上,不能同时占两个通道;晋升请用 promote`;
+    return refuse(`${version} 已经在 ${other} 上,不能同时占两个通道;晋升请用 promote`);
   }
   // 幂等:tag 已经指向它,发布链会按 integrity 跳过。
-  if (bound === version) return undefined;
+  if (bound === version) return { action: 'present' };
+  if (channel === 'latest' && excluded.length > 0) {
+    const tainted = dependencies.filter((name) => excluded.includes(name));
+    if (tainted.length > 0) {
+      return skip(`依赖仅预发布的 ${tainted.join('、')},这次不上正式通道`);
+    }
+  }
   if (published) {
-    return `${version} 已发布但没有 ${tag};发布只发新版本,给已发布版本换 tag 请用 promote`;
+    // next 是滚动线:已发布到别处的成员不重绑,直接跳过;latest 换通道必须 promote。
+    return channel === 'next'
+      ? skip(`已发布但不在 ${tag} 上,跳过(不重绑)`)
+      : refuse(`${version} 已发布但没有 ${tag};发布只发新版本,给已发布版本换 tag 请用 promote`);
   }
   if (bound !== undefined && compareVersions(version, bound) < 0) {
-    return `${tag} 当前指向更高的 ${bound},不允许往回挪到 ${version}`;
+    return refuse(`${tag} 当前指向更高的 ${bound},不允许往回挪到 ${version}`);
   }
   if (channel === 'next') {
     const stable = tags.get(CHANNEL_TAGS.latest);
     if (stable !== undefined && compareVersions(version, stable) <= 0) {
-      return `候选版本 ${version} 必须高于 ${CHANNEL_TAGS.latest} 上的 ${stable}`;
+      return refuse(`候选版本 ${version} 必须高于 ${CHANNEL_TAGS.latest} 上的 ${stable}`);
     }
   }
-  return undefined;
+  return { action: 'publish' };
 }
 
 /**

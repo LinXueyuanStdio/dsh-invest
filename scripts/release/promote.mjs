@@ -12,15 +12,15 @@
  * integrity —— 否则「晋升的是被验证过的那些字节」就只是说法。
  */
 import { attemptEchoed, npmCommand } from './process.mjs';
-import { CHANNEL_TAGS, promoteProblem } from './channels.mjs';
+import { CHANNEL_TAGS, installDependencies, promoteProblem } from './channels.mjs';
 import { DEFAULT_REGISTRY, registryDistTags, registryState } from './publish.mjs';
-import { integrityOf, packedMembers } from './tarball.mjs';
+import { CHANNEL_MARKER_FILE, integrityOf, packedMembers, readChannelMarker } from './tarball.mjs';
 
 /**
  * 按打包目录晋升每个成员。
  * @param directory - 含 `publish-order.txt` 的目录,必须是当初发布用的那一份。
- * @param overrides - 注入点:dryRun / members / npm / registry / tags / integrity / execute / log。
- * @returns `{promoted, skipped}`;`skipped` 是已经晋升过的成员。
+ * @param overrides - 注入点与选项:dryRun / only / members / marker / npm / registry / tags / integrity / execute / log。
+ * @returns `{promoted, skipped}`;`skipped` 是不需要晋升的成员。
  */
 export async function promoteRelease(directory, overrides = {}) {
   const dryRun = overrides.dryRun === true;
@@ -35,10 +35,24 @@ export async function promoteRelease(directory, overrides = {}) {
       throw new Error(`npm ${args.join(' ')} 失败:\n${result.stdout}${result.stderr}`);
     }
   });
-  const members = (overrides.members ?? packedMembers(directory)).map((member) => ({
+  const marker = overrides.marker ?? (overrides.members === undefined ? readChannelMarker(directory) : undefined);
+  if (overrides.members === undefined && marker === undefined) {
+    throw new Error(`${directory} 里没有 ${CHANNEL_MARKER_FILE};晋升要拿 pack --channel next 的那份目录`);
+  }
+  if (marker !== undefined && marker.channel !== 'next') {
+    throw new Error(`这个目录属于 ${JSON.stringify(marker.channel)} 通道;晋升只从 next 的候选目录搬`);
+  }
+  const all = (overrides.members ?? packedMembers(directory)).map((member) => ({
     ...member,
     registry: member.registry ?? DEFAULT_REGISTRY,
   }));
+  const only = overrides.only === undefined ? undefined : new Set(overrides.only);
+  if (only !== undefined) {
+    const missing = [...only].filter((name) => !all.some((member) => member.name === name));
+    if (missing.length > 0) throw new Error(`--only 里有目录里没有的包:${missing.join('、')}`);
+  }
+  const members = only === undefined ? all : all.filter((member) => only.has(member.name));
+  const byName = new Map(all.map((member) => [member.name, member]));
 
   // 全部成员先预检完,再动 registry:搬到一半才发现某个包不合格,已搬的那些收不回来。
   const planned = [];
@@ -49,6 +63,22 @@ export async function promoteRelease(directory, overrides = {}) {
     if (stable === member.version && candidate === undefined) {
       log(`${member.name}@${member.version} 已经指向 latest,跳过`);
       continue;
+    }
+    if (candidate !== member.version) {
+      // 目录里有全量成员,但只有发到 next 的那些才是候选;其余跳过。
+      if (only?.has(member.name) === true) {
+        throw new Error(`${member.name}: ${promoteProblem({ version: member.version, tags: current })}`);
+      }
+      log(`${member.name}@${member.version} 不在 next 上,跳过`);
+      continue;
+    }
+    // 依赖仍是 next 上的候选时,先晋升依赖 —— 否则正式用户会被要求装一个还没晋升的包。
+    for (const dependency of installDependencies(member.manifest)) {
+      const target = byName.get(dependency);
+      if (target === undefined) continue;
+      if (tags(target.name, target.registry).get(CHANNEL_TAGS.next) !== undefined) {
+        throw new Error(`${member.name} 依赖的 ${dependency} 仍是预发布(next);先晋升它`);
+      }
     }
     const problem = promoteProblem({ version: member.version, tags: current });
     if (problem !== undefined) throw new Error(`${member.name}: ${problem}`);
@@ -87,6 +117,6 @@ export async function promoteRelease(directory, overrides = {}) {
     promoted += 1;
   }
 
-  log(`\n${dryRun ? '演练' : '晋升'}完成:${members.length} 个包,${promoted} ${dryRun ? '个会晋升' : '个已晋升'},${members.length - planned.length} 个已指向 latest`);
+  log(`\n${dryRun ? '演练' : '晋升'}完成:${members.length} 个候选成员,${promoted} ${dryRun ? '个会晋升' : '个已晋升'},${members.length - planned.length} 个不需要晋升`);
   return { promoted, skipped: members.length - planned.length };
 }

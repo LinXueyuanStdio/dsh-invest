@@ -8,12 +8,15 @@
  * `@deepseek-ai/dsh-base` = 0.2.1-rc.3)。
  */
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { capture } from './process.mjs';
 
 /** 记录一次打包里各 tarball 上传次序的文件名。 */
 export const PUBLISH_ORDER_FILE = 'publish-order.txt';
+
+/** 记录这个目录属于哪条发布通道的文件名。 */
+export const CHANNEL_MARKER_FILE = 'channel.json';
 
 /**
  * 一个包打出来的 tarball 文件名。
@@ -84,9 +87,29 @@ export function packedMembers(directory) {
       tarball,
       name: String(manifest.name),
       version: String(manifest.version),
+      manifest,
       ...(typeof manifest.publishConfig?.registry === 'string' ? { registry: manifest.publishConfig.registry } : {}),
     };
   });
+}
+
+/** 写一个打包目录的通道标记。 */
+export function writeChannelMarker(directory, marker) {
+  writeFileSync(join(directory, CHANNEL_MARKER_FILE), `${JSON.stringify(marker, undefined, 2)}\n`);
+}
+
+/**
+ * 读一个打包目录的通道标记;没有这个文件时 undefined。
+ * @param directory - 打包目录。
+ * @returns `{ channel, members, excluded }` 或 undefined。
+ */
+export function readChannelMarker(directory) {
+  try {
+    const parsed = JSON.parse(readFileSync(join(directory, CHANNEL_MARKER_FILE), 'utf8'));
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**

@@ -14,7 +14,7 @@ import { join, resolve } from 'node:path';
 import { pnpmCommand, runConcurrent } from './process.mjs';
 import {
   PUBLISH_ORDER_FILE, packedIdentity, packedManifest, tarballFiles, tarballName, tarballText,
-  validateBins, validatePayload,
+  validateBins, validatePayload, writeChannelMarker,
 } from './tarball.mjs';
 
 /** 没写 `--out` 时的输出目录。 */
@@ -67,10 +67,14 @@ async function packMember(root, member, destination) {
  * @param options.root - 仓库根。
  * @param options.plan - 已通过检查的发布计划。
  * @param options.destination - 输出目录;会被整个替换。
+ * @param options.plan.channel - 打包的通道;决定成员集合与 `channel.json`。
  * @param options.log - 输出。
  * @returns 按上传次序排列的 tarball 文件名。
  */
 export async function packRelease({ root, plan, destination, log = console.log }) {
+  if (plan.channel === undefined) {
+    throw new Error('打包必须指定发布通道(--channel latest|next):两条通道的成员集合不同,不能混进一个目录');
+  }
   await rm(destination, { recursive: true, force: true });
   await mkdir(destination, { recursive: true });
 
@@ -80,6 +84,11 @@ export async function packRelease({ root, plan, destination, log = console.log }
     log(`  ${member.name}@${member.version} → ${order[order.length - 1]}`);
   }
   writeFileSync(join(destination, PUBLISH_ORDER_FILE), `${order.join('\n')}\n`);
-  log(`\n打包完成:${order.length} 个 tarball 在 ${resolve(destination)},上传次序已写进 ${PUBLISH_ORDER_FILE}`);
+  writeChannelMarker(destination, {
+    channel: plan.channel,
+    members: plan.ordered.map((member) => `${member.name}@${member.version}`),
+    excluded: plan.excluded ?? [],
+  });
+  log(`\n打包完成:通道 ${plan.channel},${order.length} 个 tarball 在 ${resolve(destination)},上传次序已写进 ${PUBLISH_ORDER_FILE}`);
   return order;
 }

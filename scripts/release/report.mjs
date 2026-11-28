@@ -8,16 +8,23 @@
  * reviewable rather than only observable during a publication"*。
  */
 
+import { CHANNELS, declaredChannels } from './channels.mjs';
+
 /**
- * 打印成员、发布顺序,以及没有参与排序的 peer 声明。
+ * 打印成员、通道归属、发布顺序,以及没有参与排序的 peer 声明。
  * @param plan - `planRelease` 的结果。
  * @param log - 输出。
  * @returns 计划可用时为 true。
  */
 export function reportPlan(plan, log = console.log) {
-  log(`workspace 成员 ${plan.members.length} 个,其中可发布 ${plan.publishable.length} 个:`);
+  const aside = plan.channel === undefined
+    ? ''
+    : `;通道 ${plan.channel} 可发布 ${plan.publishable.length} 个,排除 ${plan.excluded.length} 个${plan.excluded.length > 0 ? `(${plan.excluded.join('、')})` : ''}`;
+  log(`workspace 成员 ${plan.members.length} 个,其中可发布 ${plan.members.filter((member) => !member.private).length} 个${aside}:`);
   for (const member of plan.members) {
-    log(`  ${member.private ? '·' : '✓'} ${member.name}@${member.version ?? '(无版本)'}  ${member.directory}`);
+    const channels = declaredChannels(member.manifest);
+    const only = !Array.isArray(channels) || channels.length === CHANNELS.length ? '' : `  (仅 ${channels.join('、')})`;
+    log(`  ${member.private ? '·' : '✓'} ${member.name}@${member.version ?? '(无版本)'}  ${member.directory}${only}`);
   }
   log('');
 

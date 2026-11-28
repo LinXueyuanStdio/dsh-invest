@@ -18,7 +18,7 @@ import { npmCommand, runConcurrent } from './process.mjs';
 
 /** 包都没声明 `publishConfig.registry` 时的默认源。 */
 const PUBLISH_REGISTRY = 'https://registry.npmjs.org/';
-import { packedIdentity, packedManifest, readPublishOrder } from './tarball.mjs';
+import { CHANNEL_MARKER_FILE, packedIdentity, packedManifest, readChannelMarker, readPublishOrder } from './tarball.mjs';
 
 /**
  * 自检脚本的源码。
@@ -28,9 +28,11 @@ import { packedIdentity, packedManifest, readPublishOrder } from './tarball.mjs'
  * 命令真的落到了消费者的 `.bin/`。第三件是 CLI 唯一的"装得上"证据 —— 它没有
  * `main`,前两件对它恒真。
  * @param packages - 打包目录里的包与它们是否有宿主入口。
+ * @param excluded - 不属于这条通道、装出来就不该出现的包名。
+ * @param channel - 通道名(只用于报错文案)。
  * @returns 一段可以直接跑的 ESM 源码。
  */
-export function probeSource(packages) {
+export function probeSource(packages, excluded = [], channel = '') {
   return `// 由 scripts/release/verify-installed.mjs 生成:装完之后的解析自检。
 import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -38,9 +40,20 @@ import { dirname, join } from 'node:path'
 
 const require = createRequire(import.meta.url)
 const spec = ${JSON.stringify(packages, undefined, 2)}
+const excluded = ${JSON.stringify(excluded)}
 const internal = new Set(spec.map((one) => one.name))
 const problems = []
 let binCount = 0
+
+for (const name of excluded) {
+  // 别的通道的包不该被这条通道的安装树拉进来:依赖边是隔离边界,tag 不是。
+  try {
+    require.resolve(\`\${name}/package.json\`)
+    problems.push(\`\${name} 不该出现在 \${${JSON.stringify(channel)}} 通道的安装树里\`)
+  } catch {
+    /* 解析不到才是对的。 */
+  }
+}
 
 for (const pkg of spec) {
   let manifestPath
@@ -100,10 +113,22 @@ export function consumerDirectory(root) {
  * 从一个打包目录装一遍并自检。
  * @param options.root - 仓库根。
  * @param options.directory - 含 `publish-order.txt` 的打包目录。
+ * @param options.channel - 这条目录的发布通道;给定时必须与 `channel.json` 一致。
  * @param options.npm - npm 可执行文件。
  * @param options.log - 输出。
  */
-export async function verifyInstalled({ root, directory, npm = npmCommand(), log = console.log }) {
+export async function verifyInstalled({ root, directory, channel, npm = npmCommand(), log = console.log }) {
+  const marker = readChannelMarker(directory);
+  if (channel !== undefined) {
+    if (marker === undefined) {
+      throw new Error(`${directory} 里没有 ${CHANNEL_MARKER_FILE};先跑 pack --channel ${channel} 重新打包`);
+    }
+    if (marker.channel !== channel) {
+      throw new Error(`这个目录属于 ${JSON.stringify(marker.channel)} 通道,不能用 --channel ${channel} 验证`);
+    }
+  }
+  const resolvedChannel = channel ?? marker?.channel;
+  const excluded = Array.isArray(marker?.excluded) ? marker.excluded : [];
   const order = readPublishOrder(directory);
   // 装的时候用**包自己要发布到的那一个源**:开发机的 ~/.npmrc 常指向镜像
   // (本项目实测是 registry.npmmirror.com),镜像滞后或缺包时这一步会挂在那里
@@ -127,7 +152,7 @@ export async function verifyInstalled({ root, directory, npm = npmCommand(), log
     type: 'module',
   }, undefined, 2)}\n`);
 
-  log(`在 ${relative(root, consumer)} 里装 ${order.length} 个 tarball(依赖从 ${registry} 取,会有下载)…`);
+  log(`在 ${relative(root, consumer)} 里装 ${order.length} 个 tarball(通道 ${resolvedChannel ?? '未标记'},依赖从 ${registry} 取,会有下载)…`);
   await runConcurrent(npm, [
     'install',
     '--no-audit',
@@ -143,7 +168,7 @@ export async function verifyInstalled({ root, directory, npm = npmCommand(), log
     ...order.map((filename) => join(directory, filename)),
   ], { cwd: consumer });
 
-  writeFileSync(join(consumer, 'probe.mjs'), probeSource(packages));
+  writeFileSync(join(consumer, 'probe.mjs'), probeSource(packages, excluded, resolvedChannel ?? ''));
   log('装完了,自检:');
   await runConcurrent(process.execPath, ['probe.mjs'], { cwd: consumer });
 }
