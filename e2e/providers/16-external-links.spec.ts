@@ -9,7 +9,7 @@
  * 数据，是这条路径上最稳的一个外部链接。
  */
 import { expect, test } from '@playwright/test';
-import { appUrl, passModalGates, suppressOnboarding } from '../trading/helpers.ts';
+import { appUrl, ensureRailNav, passModalGates, suppressOnboarding } from '../trading/helpers.ts';
 
 /** 打开 Plugins 页并进入工作台详情页（桌面端装的就是这一页）。 */
 async function openInvestPluginPage(page: import('@playwright/test').Page): Promise<void> {
@@ -82,7 +82,10 @@ test('外部链接开关写进宿主偏好，左栏全局面板里点链接压�
   await expect(page.locator('.dsh-invest-home-root, .dsh-invest-chart-root').first())
     .toBeVisible({ timeout: 20_000 });
   const chartNav = page.locator('.dsh-invest-nav-item[data-nav-id="chart"]');
-  if (await chartNav.isVisible().catch(() => false)) await chartNav.click({ timeout: 8_000 });
+  if (await chartNav.isVisible().catch(() => false)) {
+    await ensureRailNav(page);
+    await chartNav.click({ timeout: 8_000 });
+  }
 
   const dialog = page.locator('.dsh-invest-dialog');
   for (let attempt = 0; attempt < 6; attempt += 1) {

@@ -16,7 +16,11 @@
 /** 导航条的两档形态：宽屏左侧竖栏 / 窄屏底部横栏。 */
 export type NavDock = 'rail' | 'bottom';
 
-/** 内容至少要让出的四向内边距（px）；只有导航条压住的那一边非零。 */
+/**
+ * 内容至少要让出的四向内边距（px）；只有导航条压住的那一边非零。
+ *
+ * 宽档自动收起时左边距是 0：导航是「指针到左缘才出现」的浮层，不长期占页面。
+ */
 export interface NavInset {
   readonly top: number;
   readonly right: number;
@@ -74,9 +78,15 @@ function px(value: number): number {
  * @param dock - 当前形态。
  * @param rect - 导航条相对容器的矩形；null 表示没有导航条。
  * @param view - 应用容器尺寸（换算底边/右边距离用）。
+ * @param railOverlay - 竖栏是「自动收起的浮层」：页面不必再为它让出左边距。
  * @returns 几何快照。
  */
-export function navGeometryOf(dock: NavDock, rect: NavRect | null, view: NavViewport): NavGeometry {
+export function navGeometryOf(
+  dock: NavDock,
+  rect: NavRect | null,
+  view: NavViewport,
+  railOverlay = false,
+): NavGeometry {
   if (rect === null) return dock === NAV_GEOMETRY_NONE.dock ? NAV_GEOMETRY_NONE : { ...NAV_GEOMETRY_NONE, dock };
   const left = px(rect.left);
   const top = px(rect.top);
@@ -84,7 +94,7 @@ export function navGeometryOf(dock: NavDock, rect: NavRect | null, view: NavView
   const height = px(rect.height);
   const thickness = Math.max(0, dock === 'rail' ? width : height);
   const inset = dock === 'rail'
-    ? { top: 0, right: 0, bottom: 0, left: px(left + width) }
+    ? { top: 0, right: 0, bottom: 0, left: railOverlay ? 0 : px(left + width) }
     : { top: 0, right: 0, bottom: px(Math.max(0, view.height - top)), left: 0 };
   return {
     dock,

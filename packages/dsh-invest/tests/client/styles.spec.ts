@@ -204,6 +204,37 @@ describe('STYLE_TEXT', () => {
     expect(STYLE_TEXT).toMatch(/\[data-nav-covered='true'\] \.dsh-invest-nav \{[\s\S]*?visibility: hidden/);
   });
 
+  test('宽档竖栏自动收起：滑出左缘、左缘留一条提示、焦点仍能把它拉回', () => {
+    const navBlock = STYLE_TEXT.match(/\.dsh-invest-nav \{([\s\S]*?)\}/)?.[1] ?? '';
+    expect(navBlock).toContain('--dsh-invest-nav-slide: 0px');
+    expect(navBlock).toContain('translateX(var(--dsh-invest-nav-slide))');
+    const autoHide = STYLE_TEXT.match(
+      /\.dsh-invest-app\[data-nav-autohide='true'\] \.dsh-invest-nav \{([\s\S]*?)\}/,
+    )?.[1] ?? '';
+    expect(autoHide).toMatch(/transition:\s*transform 240ms cubic-bezier/);
+
+    const hidden = STYLE_TEXT.match(
+      /\.dsh-invest-app\[data-nav-autohide='true'\]\[data-nav-revealed='false'\] \.dsh-invest-nav \{([\s\S]*?)\}/,
+    )?.[1] ?? '';
+    expect(hidden).toContain('--dsh-invest-nav-slide: calc(-100% - 20px)');
+    expect(hidden).toContain('opacity: 0');
+    expect(hidden).toContain('pointer-events: none');
+    // 收起不用 visibility：键盘 Tab 还要能进导航，focusin 再把它拉回来。
+    expect(hidden).not.toContain('visibility');
+
+    // 收起后左缘留一条 3px 的提示线，位置就是热区。
+    const lip = STYLE_TEXT.match(
+      /\[data-nav-autohide='true'\]\[data-nav-revealed='false'\]:not\(\[data-nav-covered='true'\]\)::after \{([\s\S]*?)\}/,
+    )?.[1] ?? '';
+    expect(lip).toContain('width: 3px');
+    expect(lip).toContain('height: 56px');
+    expect(lip).toContain('pointer-events: none');
+
+    expect(STYLE_TEXT).toMatch(
+      /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\[data-nav-autohide='true'\] \.dsh-invest-nav \{\s*transition: none/,
+    );
+  });
+
   test('自定义导航弹层:宽档从左往右、窄档从下往上，reduced-motion 关闭动画', () => {
     expect(STYLE_TEXT).toMatch(
       /\.dsh-invest-nav-editor-sheet \{[\s\S]*?animation: dsh-invest-sheet-left-in[^;]*both/,

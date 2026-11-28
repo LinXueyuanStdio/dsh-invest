@@ -12,7 +12,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openChartTabs, tabs } from './helpers.ts';
+import { openChartTabs, revealRailNav, tabs } from './helpers.ts';
 
 test.describe('US 导航图表浮层', () => {
   test('悬停/再次点击展开，选一行切图，点空白收起，换档后锚点仍贴着按钮', async ({ page }, testInfo) => {
@@ -83,6 +83,8 @@ test.describe('US 导航图表浮层', () => {
     await fullscreen.click();
     await expect(page.locator('.dsh-invest-app')).toHaveAttribute('data-layout', 'rail', { timeout: 15_000 });
     await page.waitForTimeout(300);
+    // 竖栏自动收起：先移到左缘把它滑出来，再点图表按钮。
+    await revealRailNav(page);
 
     await chartNav.click();
     await expect(popover).toBeVisible({ timeout: 10_000 });

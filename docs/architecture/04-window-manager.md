@@ -58,8 +58,9 @@
 └─ InvestApp
    ├─ 当前一级页面      chart / strategy / home / market / watchlist / asset …
    │  └─ PageStackView 整页覆盖（活动席位：tab 或 main，详见 24；打开时导航条让位）
-   └─ InvestNav        浮层：宽档左侧竖排 / 窄档底部横排（按容器宽度切换，不 remount，
-                        也不占页面布局；页面读 --dsh-invest-nav-inset-* 自己让位）
+   └─ InvestNav        浮层：宽档左侧竖排（指针到左缘才滑出，平时自动收起）/ 窄档
+                        底部横排（按容器宽度切换，不 remount，也不占页面布局；
+                        页面读 --dsh-invest-nav-inset-* 自己让位）
 ─────────────────────────────────────────────────────────────
 shell.overlay（帧级，三个并列席位）
 ├─ dsh-invest.windows            窗口层（全局浮窗）

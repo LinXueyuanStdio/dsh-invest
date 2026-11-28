@@ -11,6 +11,7 @@
  */
 
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
+import { ensureRailNav } from '../trading/helpers.ts';
 import { openDiscover } from './helpers.ts';
 
 /** 这版发布时保证可点开的 10 张核心卡；新增卡不在这条故事里。 */
@@ -94,6 +95,7 @@ test.describe('US-5 每张卡的详情', () => {
         // 没有详情组件的静态入口:点开的是行情页。
         await expect(page.locator('.dsh-invest-market-root')).toBeVisible({ timeout: 20_000 });
         await shot(page, testInfo, `card-${index + 1}-data-center`);
+        await ensureRailNav(page);
         await page.locator('.dsh-invest-nav-item[data-nav-id="home"]').click();
         await expect(root).toBeVisible({ timeout: 20_000 });
         continue;

@@ -433,12 +433,13 @@ const CSS = `
 }
 
 .dsh-invest-nav {
+  --dsh-invest-nav-slide: 0px;
   position: absolute;
   /* 页面栈的整页层是 z-index 20：整页打开时导航条自然被盖住，并让出焦点。 */
   z-index: 10;
   top: 50%;
   left: 8px;
-  transform: translateY(-50%);
+  transform: translateY(-50%) translateX(var(--dsh-invest-nav-slide));
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -472,6 +473,56 @@ const CSS = `
  */
 .dsh-invest-app[data-nav-covered='true'] .dsh-invest-nav {
   visibility: hidden;
+}
+
+/*
+ * 宽档自动收起：鼠标离开后整条滑出左边，指针回到左缘再滑回来。
+ *
+ * 收起态不用 visibility（会让键盘 Tab 摸不到），改用位移 + 透明 + pointer-events，
+ * 焦点进入导航时由 data-nav-revealed 把它拉回来。
+ */
+.dsh-invest-app[data-nav-autohide='true'] .dsh-invest-nav {
+  will-change: transform;
+  /*
+   * 只有自动收起这一档需要滑动。底部横栏常驻，套上 transition 反而会在换档时
+   * 从「隐藏的竖栏」补一段横移。easeOutExpo 开头快、尾巴收得稳；关闭同一条曲线。
+   */
+  transition:
+    transform 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 180ms ease;
+}
+
+.dsh-invest-app[data-nav-autohide='true'][data-nav-revealed='false'] .dsh-invest-nav {
+  --dsh-invest-nav-slide: calc(-100% - 20px);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/*
+ * 收起后的入口提示：左缘一条很短的竖线，位置正是热区。3px 宽，不抢画布/表格的视线。
+ */
+.dsh-invest-app[data-nav-autohide='true'][data-nav-revealed='false']:not([data-nav-covered='true'])::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 3px;
+  height: 56px;
+  transform: translateY(-50%);
+  border-radius: 0 3px 3px 0;
+  background: linear-gradient(
+    to right,
+    transparent,
+    var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.4))
+  );
+  opacity: 0.8;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dsh-invest-app[data-nav-autohide='true'] .dsh-invest-nav {
+    transition: none;
+  }
 }
 
 .dsh-invest-nav-item {

@@ -13,7 +13,7 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
-import { openChartTabs } from './helpers.ts';
+import { openChartTabs, revealRailNav } from './helpers.ts';
 
 interface Rect {
   readonly x: number;
@@ -290,6 +290,20 @@ test.describe('图表的桌面回归', () => {
     await expect(fullscreen).toBeVisible({ timeout: 10_000 });
     await fullscreen.click();
     await page.waitForTimeout(600);
+
+    /*
+     * 宽档竖栏自动收起：先确认它确实滑到了屏幕外，再从左边缘把它拉出来量。
+     * 这一步同时证明「收起时页面左边距为 0」不是把导航藏起来就完事。
+     */
+    const appLocator = page.locator('.dsh-invest-app');
+    await expect(appLocator).toHaveAttribute('data-nav-revealed', 'false', { timeout: 10_000 });
+    await page.waitForTimeout(300);
+    const appBox = await appLocator.boundingBox();
+    const hiddenNav = await page.locator('.dsh-invest-nav').boundingBox();
+    expect(appBox).not.toBeNull();
+    expect(hiddenNav).not.toBeNull();
+    expect(hiddenNav!.x + hiddenNav!.width).toBeLessThanOrEqual(appBox!.x + 1);
+    await revealRailNav(page);
 
     const wide = await factsOf(page);
     expect(wide.navLayout).toBe('rail');

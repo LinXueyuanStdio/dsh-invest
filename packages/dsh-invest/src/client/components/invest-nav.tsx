@@ -66,6 +66,20 @@ const BOTTOM_MAX_WIDTH = 720;
  */
 const BOTTOM_MAX_HEIGHT = 520;
 
+/** 竖栏自动收起时，指针进入左缘多少像素内把它滑出来。 */
+const NAV_HOT_ZONE_PX = 16;
+
+/** 指针离开导航（和它的悬停浮层）后多久收起；留一点余量避免划过就闪。 */
+const NAV_HIDE_DELAY_MS = 320;
+
+/**
+ * 只有能悬停的精细指针才自动收起竖栏。
+ *
+ * 触摸屏没有「移到左缘」这个动作：收起后入口就只剩一条 3px 的提示线，等于把导航
+ * 藏起来。粗指针/无悬停环境保持常驻，页面按旧规则让出竖栏。
+ */
+const HOVER_POINTER_QUERY = '(hover: hover) and (pointer: fine)';
+
 /** 长按打开自定义弹层的阈值。 */
 const LONG_PRESS_MS = 550;
 
@@ -123,6 +137,33 @@ function useNavLayout(ref: RefObject<HTMLDivElement | null>, onNarrow?: (narrow:
     return () => { observer.disconnect(); };
   }, [ref, onNarrow]);
   return layout;
+}
+
+/**
+ * 指针是不是「能悬停的精细指针」。
+ *
+ * 初始值同步读 media query，避免宽档先画一帧常驻导航再弹走。旧内核没有
+ * `matchMedia` 时按「不能悬停」处理：宁可不收起，也不能把导航藏掉。
+ * @returns 能悬停的鼠标/触控板为 true。
+ */
+function useFinePointer(): boolean {
+  const [fine, setFine] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia(HOVER_POINTER_QUERY).matches;
+  });
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
+    const query = window.matchMedia(HOVER_POINTER_QUERY);
+    const sync = (): void => { setFine(query.matches); };
+    sync();
+    if (typeof query.addEventListener === 'function') {
+      query.addEventListener('change', sync);
+      return () => { query.removeEventListener('change', sync); };
+    }
+    query.addListener(sync);
+    return () => { query.removeListener(sync); };
+  }, []);
+  return fine;
 }
 
 /**
@@ -186,6 +227,16 @@ export interface InvestNavProps {
    * 整页是模态的，导航条留在它下面只会让键盘 Tab 摸到看不见的按钮。
    */
   readonly covered?: boolean;
+  /** 宽档自动收起且当前是收起态：悬停浮层必须一起收掉，不能留在原地。 */
+  readonly collapsed?: boolean;
+  /** 指针/焦点进入导航或它的浮层：取消收起。 */
+  readonly onReveal?: () => void;
+  /** 指针/焦点离开导航与浮层：安排收起。 */
+  readonly onDismiss?: () => void;
+  /** 键盘焦点是否在导航（含浮层）里；自动收起要等焦点离开才动。 */
+  readonly onFocusWithinChange?: (inside: boolean) => void;
+  /** 悬停/点击浮层开合；开着时导航不能被指针移动带收。 */
+  readonly onPopoverOpenChange?: (open: boolean) => void;
 }
 
 /** 取出条目的当前标题（thunk 跟随语言）。 */
@@ -208,6 +259,11 @@ export function InvestNav({
   containerRef,
   dock = 'rail',
   covered = false,
+  collapsed = false,
+  onReveal,
+  onDismiss,
+  onFocusWithinChange,
+  onPopoverOpenChange,
 }: InvestNavProps): ReactElement | null {
   const timer = useRef<number | undefined>(undefined);
   const origin = useRef<{ x: number; y: number } | undefined>(undefined);
@@ -327,6 +383,57 @@ export function InvestNav({
   useEffect(() => {
     if (covered) closePopover(false);
   }, [covered, closePopover]);
+
+  /*
+   * 自动收起时同理：导航条滑走了，浮层不能独自留在原地。用 layout effect，
+   * 免得收起的第一帧浮层还悬在半空。
+   */
+  useLayoutEffect(() => {
+    if (collapsed) closePopover(false);
+  }, [collapsed, closePopover]);
+
+  /*
+   * 告诉外层「悬停浮层开着」：指针移到页面内容上时外层会安排收起，而浮层
+   * 本身不是导航条的后代，必须让外层把这段交互算作「还在导航里」。
+   */
+  const previousPopoverOpen = useRef(false);
+  useEffect(() => {
+    const open = openPopoverId !== null;
+    if (previousPopoverOpen.current === open) return;
+    previousPopoverOpen.current = open;
+    onPopoverOpenChange?.(open);
+    if (open) onReveal?.();
+    else onDismiss?.();
+  }, [openPopoverId, onDismiss, onPopoverOpenChange, onReveal]);
+
+  const focusInside = useCallback((target: EventTarget | null): boolean => {
+    if (!(target instanceof Node)) return false;
+    if (navRef.current?.contains(target) === true) return true;
+    return popoverRef.current?.contains(target) === true;
+  }, []);
+
+  /*
+   * 只有「键盘可见」的焦点才拦自动收起：鼠标点一下按钮也会 focusin，若把它当成
+   * 键盘焦点，导航就再也不会在鼠标离开时收起了。:focus-visible 正是浏览器的
+   * 「这次焦点该画环」判据，和用户此刻用鼠标还是键盘一致。
+   */
+  const enterFocus = useCallback((event: React.FocusEvent<HTMLElement>): void => {
+    const target = event.target;
+    let keyboard = false;
+    try {
+      keyboard = target instanceof HTMLElement && target.matches(':focus-visible');
+    } catch {
+      keyboard = false;
+    }
+    onFocusWithinChange?.(keyboard);
+    onReveal?.();
+  }, [onFocusWithinChange, onReveal]);
+
+  const leaveFocus = useCallback((event: React.FocusEvent<HTMLElement>): void => {
+    if (focusInside(event.relatedTarget)) return;
+    onFocusWithinChange?.(false);
+    onDismiss?.();
+  }, [focusInside, onDismiss, onFocusWithinChange]);
 
   /* 条目被隐藏/卸载时不能继续停在一个已经不存在的内容上。 */
   useEffect(() => {
@@ -479,6 +586,8 @@ export function InvestNav({
         className="dsh-invest-nav"
         aria-label={t('nav.label')}
         data-covered={covered ? 'true' : 'false'}
+        onFocusCapture={enterFocus}
+        onBlurCapture={leaveFocus}
         {...(covered ? { 'aria-hidden': true } : {})}
       >
         {entries.map((entry) => {
@@ -508,6 +617,7 @@ export function InvestNav({
               onPointerCancel={end}
               onMouseEnter={(event) => {
                 if (touchPointer.current) return;
+                onReveal?.();
                 scheduleOpen(entry, event.currentTarget);
               }}
               onMouseLeave={() => {
@@ -577,8 +687,16 @@ export function InvestNav({
               ? { bottom: `${placement.bottom ?? 0}px` }
               : { top: `${placement.top}px` }),
           }}
-          onMouseEnter={cancelClose}
-          onMouseLeave={scheduleClose}
+          onMouseEnter={() => {
+            cancelClose();
+            onReveal?.();
+          }}
+          onMouseLeave={() => {
+            scheduleClose();
+            onDismiss?.();
+          }}
+          onFocusCapture={enterFocus}
+          onBlurCapture={leaveFocus}
         >
           {popoverEntry.popover?.({
             t,
@@ -658,6 +776,109 @@ export function InvestApp({
   const [editorOpen, setEditorOpen] = useState(false);
   const triggerRef = useRef<HTMLElement | null>(null);
   const [geometry, setGeometry] = useState<NavGeometry>(NAV_GEOMETRY_NONE);
+  const finePointer = useFinePointer();
+  /*
+   * 宽档 + 能悬停的指针：竖栏自动收起，页面不再为它让左边距。触摸设备没有
+   * 「移到左缘」这个动作，保持常驻并按旧规则让位。
+   */
+  const autoHide = layout === 'rail' && finePointer;
+  const [revealed, setRevealed] = useState(false);
+  const [popoverOpen, setPopoverOpen] = useState(false);
+  const hideTimer = useRef<number | undefined>(undefined);
+  /** 指针当前是否在导航条或左缘热区里（只由 pointer 事件更新，不触发渲染）。 */
+  const pointerInside = useRef(false);
+  /** 键盘焦点是否在导航（含悬停浮层）里；有焦点时不能被指针挪走。 */
+  const focusInside = useRef(false);
+
+  const cancelHide = useCallback((): void => {
+    if (hideTimer.current === undefined) return;
+    window.clearTimeout(hideTimer.current);
+    hideTimer.current = undefined;
+  }, []);
+
+  const reveal = useCallback((): void => {
+    cancelHide();
+    setRevealed(true);
+  }, [cancelHide]);
+
+  /*
+   * 收起只安排一次：指针在页面里持续移动不该每次 pointermove 都把计时器续命，
+   * 否则只要鼠标在动，导航就永远收不起来。
+   */
+  const dismiss = useCallback((): void => {
+    if (!autoHide || editorOpen) return;
+    if (pointerInside.current || focusInside.current) {
+      cancelHide();
+      return;
+    }
+    if (hideTimer.current !== undefined) return;
+    hideTimer.current = window.setTimeout(() => {
+      hideTimer.current = undefined;
+      setRevealed(false);
+    }, NAV_HIDE_DELAY_MS);
+  }, [autoHide, cancelHide, editorOpen]);
+
+  useEffect(() => () => { cancelHide(); }, [cancelHide]);
+
+  useLayoutEffect(() => {
+    cancelHide();
+    pointerInside.current = false;
+    focusInside.current = false;
+    // 换档发生在绘制前：不能让「刚切到宽档」的那一帧露出还没收起的导航条。
+    setRevealed(!autoHide);
+  }, [autoHide, cancelHide]);
+
+  useEffect(() => {
+    if (editorOpen) reveal();
+  }, [editorOpen, reveal]);
+
+  /** 指针是否落在左缘热区或导航条矩形里。收起时导航条在屏幕外，只看热区。 */
+  const pointerOverGroup = useCallback((event: React.PointerEvent<HTMLDivElement>): boolean => {
+    const app = ref.current;
+    if (app === null) return false;
+    if (event.clientX - app.getBoundingClientRect().left <= NAV_HOT_ZONE_PX) return true;
+    const element = navRef.current;
+    if (element === null) return false;
+    const box = element.getBoundingClientRect();
+    return event.clientX >= box.left && event.clientX <= box.right
+      && event.clientY >= box.top && event.clientY <= box.bottom;
+  }, []);
+
+  const onPointerMove = (event: React.PointerEvent<HTMLDivElement>): void => {
+    if (!autoHide || event.pointerType === 'touch') return;
+    // 按住拖拽时不把导航拉出来，免得挡住画布/表格里的落点。
+    if (event.buttons !== 0) return;
+    const inside = pointerOverGroup(event);
+    pointerInside.current = inside;
+    if (inside) {
+      reveal();
+      return;
+    }
+    if (!popoverOpen) dismiss();
+  };
+
+  const onPointerEnter = (event: React.PointerEvent<HTMLDivElement>): void => {
+    if (!autoHide || event.pointerType === 'touch') return;
+    const inside = pointerOverGroup(event);
+    pointerInside.current = inside;
+    if (inside) reveal();
+  };
+
+  const onPointerLeave = (): void => {
+    pointerInside.current = false;
+    dismiss();
+  };
+
+  const handlePopoverOpenChange = useCallback((open: boolean): void => {
+    setPopoverOpen(open);
+    if (open) reveal();
+    else dismiss();
+  }, [dismiss, reveal]);
+
+  const handleFocusWithinChange = useCallback((inside: boolean): void => {
+    focusInside.current = inside;
+    if (!inside) dismiss();
+  }, [dismiss]);
 
   /*
    * 导航条是浮层，页面要按它的真实矩形让位，所以这里量的是**元素本身**而不是
@@ -682,7 +903,7 @@ export function InvestApp({
         top: box.top - appBox.top,
         width: box.width,
         height: box.height,
-      }, { width: appBox.width, height: appBox.height });
+      }, { width: appBox.width, height: appBox.height }, autoHide);
       setGeometry((current) => (sameNavGeometry(current, next) ? current : next));
     };
     measure();
@@ -692,7 +913,7 @@ export function InvestApp({
     observer.observe(app);
     observer.observe(element);
     return () => { observer.disconnect(); };
-  }, [layout, entries.length]);
+  }, [layout, entries.length, autoHide]);
 
   // 先量到再通知页面壳：不在渲染期回调，避免一次提交里出现自我触发的更新链。
   useLayoutEffect(() => {
@@ -749,7 +970,13 @@ export function InvestApp({
       'data-layout': layout,
       /* 整页打开时导航条让位；样式表据此连 transitional 帧都不画它。 */
       'data-nav-covered': covered ? 'true' : 'false',
+      /* 宽档自动收起：收起时页面左边距为 0，指针到左缘再把它滑出来。 */
+      'data-nav-autohide': autoHide ? 'true' : 'false',
+      'data-nav-revealed': autoHide ? (revealed ? 'true' : 'false') : 'true',
       style: navGeometryStyle(geometry),
+      onPointerMove,
+      onPointerEnter,
+      onPointerLeave,
       // 弹层打开期间把它变成不可滚动的视口：sheet 的滑入/聚焦都不该让外层冒滚动条。
       'data-editor-open': editorOpen ? 'true' : 'false',
     },
@@ -763,6 +990,11 @@ export function InvestApp({
       containerRef: ref,
       dock: layout,
       covered,
+      collapsed: autoHide && !revealed,
+      onReveal: reveal,
+      onDismiss: dismiss,
+      onFocusWithinChange: handleFocusWithinChange,
+      onPopoverOpenChange: handlePopoverOpenChange,
     }),
     createElement('div', { className: 'dsh-invest-app-body' }, children),
     editorOpen

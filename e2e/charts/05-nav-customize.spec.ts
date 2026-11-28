@@ -13,10 +13,13 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
-import { openChartTabs } from './helpers.ts';
+import { ensureRailNav } from '../trading/helpers.ts';
+import { openChartTabs, revealRailNav } from './helpers.ts';
 
 /** 长按：按住 700ms（组件阈值 550ms），松手后弹层已在。 */
 async function longPress(page: Page, selector: string): Promise<void> {
+  // 宽档竖栏可能收在屏幕外（reload 之后尤其如此），先把指针放到左缘拉出来。
+  await ensureRailNav(page);
   const target = page.locator(selector).first();
   const box = await target.boundingBox();
   if (box === null) throw new Error(`找不到长按目标：${selector}`);
@@ -100,6 +103,8 @@ test.describe('US-导航自定义（宽屏）', () => {
       { timeout: 10_000 },
     ).toBe('rail');
     await page.waitForTimeout(300);
+    // 宽档竖栏自动收起：长按之前先把指针移到左缘让它滑出来。
+    await revealRailNav(page);
     const beforeOpen = await layoutSnapshot(page);
 
     await longPress(page, '.dsh-invest-nav-item[data-nav-id="strategy"]');
@@ -138,7 +143,7 @@ test.describe('US-导航自定义（宽屏）', () => {
     // 卡片：图标、标题、说明、勾选框、拖拽手柄都在。
     await expect(rows.filter({ hasText: /图表|Chart/ })).toContainText(/K 线图|Candlestick charts/);
     await expect(rows.filter({ hasText: /自选|Watchlist/ })).toContainText(/自选分组|Watchlist groups/);
-    await expect(rows.filter({ hasText: /策略|Strategy/ })).toContainText(/策略、运行|Strategies, sessions/);
+    await expect(rows.filter({ hasText: /策略|Strategy/ })).toContainText(/策略、运行|Strategies, (?:executor )?sessions/);
     for (let index = 0; index < rowCount; index += 1) {
       await expect(rows.nth(index).locator('.dsh-invest-nav-editor-icon svg')).toHaveCount(1);
       await expect(rows.nth(index).locator('input[type="checkbox"]')).toHaveCount(1);

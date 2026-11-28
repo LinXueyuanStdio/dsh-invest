@@ -14,6 +14,7 @@
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { ensureRailNav } from '../trading/helpers.ts';
 import { dismissStartupGates, layoutRowAction, openAllLayouts, openChartTabs, openMenu, tabs } from './helpers.ts';
 
 /** 这次运行的工作区（由 scripts/e2e.mjs 注入）。 */
@@ -159,6 +160,7 @@ test.describe('US 图表标签页 · 其余面板操作', () => {
     expect(await chartSlugs()).toContain(otherSlug);
 
     // 一级导航：策略页 / 图表页在同一个 tab 内切换；设置仍开对话框。
+    await ensureRailNav(page);
     await page.locator('.dsh-invest-nav-item[data-nav-id="strategy"]').click();
     await expect(page.locator('.dsh-invest-trade-root')).toBeVisible({ timeout: 20_000 });
     // 导航组常驻：点「图表」就回到图表页，不需要切 DSH tab。

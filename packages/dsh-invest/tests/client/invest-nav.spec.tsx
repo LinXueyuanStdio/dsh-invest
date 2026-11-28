@@ -47,6 +47,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   localStorage.clear();
 });
 
@@ -428,6 +429,20 @@ describe('InvestApp：导航条是浮层，几何写给页面', () => {
     });
   }
 
+  /** 让 matchMedia 报告「能悬停的精细指针」或相反。 */
+  function withFinePointer(fine: boolean): void {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: fine,
+      media: query,
+      onchange: null,
+      addEventListener: () => { /* 不看变化 */ },
+      removeEventListener: () => { /* 不看变化 */ },
+      addListener: () => { /* 旧内核 */ },
+      removeListener: () => { /* 旧内核 */ },
+      dispatchEvent: () => false,
+    }) as unknown as MediaQueryList);
+  }
+
   /** 一个只有单页的注册表。 */
   function onePage(): ReturnType<typeof createInvestNav> {
     const nav = createInvestNav();
@@ -513,6 +528,79 @@ describe('InvestApp：导航条是浮层，几何写给页面', () => {
     expect((element as HTMLElement & { inert?: boolean }).inert).toBe(true);
     // 隐藏不影响量尺寸：页面栈退场后导航条立刻回到正确位置。
     expect(app.style.getPropertyValue('--dsh-invest-nav-inset-left')).toBe('60px');
+    view.unmount();
+  });
+
+  test('宽档自动收起：初始收起、左缘滑出、离开后自动收回，左边距为 0', async () => {
+    withRects(rect(0, 0, 900, 800), rect(8, 0, 60, 800));
+    withFinePointer(true);
+    const view = mount(createElement(InvestApp, {
+      nav: onePage(),
+      active: 'chart',
+      t,
+      onSelect: () => { /* 不见 */ },
+      children: createElement('div', { 'data-testid': 'page-node' }, 'page'),
+    }));
+    const app = view.query('.dsh-invest-app') as HTMLElement;
+
+    expect(app.getAttribute('data-nav-autohide')).toBe('true');
+    expect(app.getAttribute('data-nav-revealed')).toBe('false');
+    // 自动收起时导航条是纯浮层：页面不再为它留左边距。
+    expect(app.style.getPropertyValue('--dsh-invest-nav-inset-left')).toBe('0px');
+
+    await flush(() => {
+      app.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 4, clientY: 400 }));
+    });
+    expect(app.getAttribute('data-nav-revealed')).toBe('true');
+
+    vi.useFakeTimers();
+    await flush(() => {
+      app.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 500, clientY: 400 }));
+    });
+    // 离开不是立刻收：留一段余量给「从按钮挪进浮层」那类移动。
+    expect(app.getAttribute('data-nav-revealed')).toBe('true');
+    await flush(() => { vi.advanceTimersByTime(400); });
+    expect(app.getAttribute('data-nav-revealed')).toBe('false');
+    view.unmount();
+  });
+
+  test('键盘焦点进导航会把它拉出来；焦点离开后自动收起', async () => {
+    withRects(rect(0, 0, 900, 800), rect(8, 0, 60, 800));
+    withFinePointer(true);
+    const view = mount(createElement(InvestApp, {
+      nav: onePage(),
+      active: 'chart',
+      t,
+      onSelect: () => { /* 不见 */ },
+      children: null,
+    }));
+    const app = view.query('.dsh-invest-app') as HTMLElement;
+    const button = view.query('.dsh-invest-nav-item') as HTMLElement;
+
+    vi.useFakeTimers();
+    await flush(() => { button.focus(); });
+    expect(app.getAttribute('data-nav-revealed')).toBe('true');
+
+    await flush(() => { button.blur(); });
+    await flush(() => { vi.advanceTimersByTime(400); });
+    expect(app.getAttribute('data-nav-revealed')).toBe('false');
+    view.unmount();
+  });
+
+  test('触摸/不可悬停的宽档不自动收起，页面照旧让出竖栏', () => {
+    withRects(rect(0, 0, 900, 800), rect(8, 0, 60, 800));
+    withFinePointer(false);
+    const view = mount(createElement(InvestApp, {
+      nav: onePage(),
+      active: 'chart',
+      t,
+      onSelect: () => { /* 不见 */ },
+      children: null,
+    }));
+    const app = view.query('.dsh-invest-app') as HTMLElement;
+    expect(app.getAttribute('data-nav-autohide')).toBe('false');
+    expect(app.getAttribute('data-nav-revealed')).toBe('true');
+    expect(app.style.getPropertyValue('--dsh-invest-nav-inset-left')).toBe('68px');
     view.unmount();
   });
 });
@@ -712,6 +800,30 @@ describe('图表按钮的悬停/再次点击浮层', () => {
       onSelect: () => { /* 不见 */ },
       covered: true,
     })));
+    await flush(() => { /* 收起 */ });
+    expect(view.query('.dsh-invest-nav-popover')).toBeNull();
+    view.unmount();
+  });
+
+  test('自动收起（collapsed）时浮层一起收掉', async () => {
+    const nav = createInvestNav();
+    nav.register({
+      ...entry('chart', 10),
+      popover: () => createElement('div', { 'data-testid': 'quick-list' }, 'list'),
+    });
+    const element = (collapsed: boolean) => createElement('div', { className: 'dsh-invest-app' }, createElement(InvestNav, {
+      entries: nav.list(),
+      active: 'chart',
+      t,
+      onSelect: () => { /* 不见 */ },
+      collapsed,
+    }));
+    const view = mount(element(false));
+    await flush(() => {
+      buttons(view)[0]?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(view.query('.dsh-invest-nav-popover')).not.toBeNull();
+    view.rerender(element(true));
     await flush(() => { /* 收起 */ });
     expect(view.query('.dsh-invest-nav-popover')).toBeNull();
     view.unmount();
