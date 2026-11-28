@@ -434,6 +434,7 @@
     transition: opacity 160ms ease, transform 160ms ease;
   }
   .me-view[data-hidden="true"] { opacity: 0; transform: translateX(-8px); pointer-events: none; }
+  .me-view-inner { width: 100%; max-width: 640px; margin: 0 auto; }
   .me-head { display: flex; flex-direction: column; gap: 3px; padding: 0 4px 12px; }
   .me-head h3 { margin: 0; color: var(--text); font: 600 20px/1.2 var(--sans); }
   .me-head p { margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.5; }
@@ -772,11 +773,13 @@
           </nav>
           <div class="proto-body">
             <div class="me-view" id="me-view">
-              <div class="me-head">
-                <h3>我的</h3>
-                <p>设置、工具与低频入口。图表、自选与画布留在它们自己的页面。</p>
+              <div class="me-view-inner">
+                <div class="me-head">
+                  <h3>我的</h3>
+                  <p>设置、工具与低频入口。图表、自选与画布留在它们自己的页面。</p>
+                </div>
+                <ul class="me-list" id="me-list"></ul>
               </div>
-              <ul class="me-list" id="me-list"></ul>
             </div>
           </div>
           <div class="host-page" id="host-page" data-open="false" aria-hidden="true">
@@ -1044,7 +1047,7 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
         <div class="metric"><div class="v">1</div><div class="l">列数(任何宽度)</div></div>
       </div>
       <ul>
-        <li><strong>单列,且占满宽度。</strong> 列表是入口,不是发现页;面板多宽它就多宽,不居中留白、不把一行拆成两栏。</li>
+        <li><strong>单列;列表有最大宽度并居中,二级页内容占满宽度。</strong> 列表是入口,不是发现页,宽屏下保持 640px 可读列;二级页是整页,内容列占满宿主页面栈给的宽度。</li>
         <li><strong>整行是按钮。</strong> 不是「标题链接 + 右侧小箭头」;行内所有文字都在同一个 <code>&lt;button&gt;</code> 里,点击目标覆盖整行,键盘只有一个 Tab 停靠点。</li>
         <li><strong>粗指针 16px。</strong> 用 <code>@media (pointer: coarse)</code>,不用宽度媒体查询 —— 手机横屏时面板仍可能很宽,宽度查询覆盖不到。标题、状态、二级页字段都到 16px;行高与返回键到 40px 以上。</li>
         <li><strong>响应式走容器查询。</strong> 面板宽度跟右侧栏折叠/拖拽走,而视口不动;窄档用 <code>@container</code> 收内边距与图标尺寸。</li>
