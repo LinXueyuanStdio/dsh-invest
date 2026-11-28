@@ -260,7 +260,7 @@ describe('TradingWorkspacePage', () => {
     }));
     const pages = createPages();
     pages.register({ kind: EXECUTOR_SESSION_PAGE, component: () => null });
-    const view = mount(<TradingWorkspacePage t={t} api={api()} pages={pages} seat="tab" />);
+    const view = mount(<TradingWorkspacePage t={t} api={api()} pages={pages} />);
     await flush(() => {});
     await flush(() => {});
     await flush(() => {});
@@ -832,17 +832,5 @@ describe('TradingWorkspacePage / Executor Session 整页', () => {
     view.unmount();
     localStorage.clear();
     setSessionId(undefined);
-  });
-});
-
-describe('TradingWorkspacePage / 左栏面板不压栈', () => {
-  test('seat=main 时仍用局部视图：压进去没人渲染', async () => {
-    const pages = pagesWithSessionPage();
-    const view = mount(<TradingWorkspacePage t={t} api={api()} pages={pages} seat="main" />);
-    await flush(() => {});
-    await openFirstSession(view);
-    expect(pages.stack()).toHaveLength(0);
-    expect(view.query('.dsh-invest-session-page')).not.toBeNull();
-    view.unmount();
   });
 });

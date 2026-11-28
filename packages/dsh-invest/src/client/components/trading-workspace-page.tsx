@@ -26,7 +26,6 @@ import { createDownloadsApi, type DownloadsApi, type InstallationView } from '..
 import type { ExecutorPageInfo, ExecutorPageOptions, PendingApproval, TradingApi, TradingState } from '../trading-api.ts';
 import { useExecutorPager } from '../executor-pager.ts';
 import type { InvestPagesApi } from '../invest/pages.ts';
-import type { PageSeat } from '../../shared/pages.ts';
 import { EXECUTOR_SESSION_PAGE, executorSessionPageTitle, type ExecutorSessionPageParams } from '../pages/executor-session-page.tsx';
 import { findExecutorSession, listStrategies, resolveView, type TradingWorkspaceView } from '../trading-workspace.ts';
 import { ActivityDialog } from './activity-dialog.tsx';
@@ -142,8 +141,6 @@ export interface TradingWorkspacePageProps {
    * 模块单例可能是上一个用例留下的。接线在 `client/index.ts` 的导航注册处。
    */
   readonly pages?: InvestPagesApi;
-  /** 本页画在哪个席位；页面栈只在右侧栏 tab 渲染，`main` 席位保持局部视图。 */
-  readonly seat?: PageSeat;
   /**
    * 在系统文件管理器里打开一个宿主目录。
    *
@@ -178,9 +175,8 @@ export function refreshesTradingPage(action: string): boolean {
  * @param props - 见 {@link TradingWorkspacePageProps}。
  * @returns 工作区页面。
  */
-export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSettings, downloadsApi, pages, seat: pageSeat, revealPath }: TradingWorkspacePageProps): ReactElement {
+export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSettings, downloadsApi, pages, revealPath }: TradingWorkspacePageProps): ReactElement {
   const client = api ?? getShell()?.trading;
-  const seat: PageSeat = pageSeat ?? 'tab';
   /** `/sources` 的双语字段按界面语言选；语言变了要重读那一次投影。 */
   const sourceLocale = t.locale ?? DEFAULT_LOCALE;
   /*
@@ -693,12 +689,6 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   const pageSession = view.kind === 'session'
     && pages !== undefined
     /*
-     * 页面栈只画在右侧栏 tab 里（D-18 的席位约定）。左栏面板即便拿到同一个
-     * `pages` 也不能压栈：压进去没人渲染，表现就是「点了没反应」。那边保持
-     * 局部视图。
-     */
-    && seat === 'tab'
-    /*
      * JSONL 会话不在 `state.executorSessions` 里；列表还没读到时也不能先判「不存在」，
      * 否则保存的路径会在第一帧把整页退掉（表现：自动打开失败 / 一开一关）。
      */
@@ -732,7 +722,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
    */
   useEffect(() => {
     const stackPages = pagesRef.current;
-    if (stackPages === undefined || seat !== 'tab' || view.kind !== 'session') return;
+    if (stackPages === undefined || view.kind !== 'session') return;
     const target = view;
     const currentState = stateRef.current;
     const targetSession = currentState === undefined ? undefined : findExecutorSession(currentState, target.executorSessionId);
@@ -777,7 +767,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
       params,
       title: executorSessionPageTitle(params),
     });
-  }, [pages, sessionTarget, statePhase, client, seat, jsonlLoaded, jsonlSessionIds, jsonlRow]);
+  }, [pages, sessionTarget, statePhase, client, jsonlLoaded, jsonlSessionIds, jsonlRow]);
 
   /*
    * 用户退了整页（返回键 / Esc）：底页回到进入前那一层，并补一次重读 ——

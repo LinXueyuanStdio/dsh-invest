@@ -67,7 +67,15 @@ export interface InvestPagesApi {
   subscribe(listener: () => void): () => void;
   /** 按 kind 取页面注册（渲染时用；注册被撤后返回 undefined）。 */
   registration(kind: string): PageRegistration | undefined;
-  /** 由 `InvestPage` 的 seat prop 调用。 */
+  /**
+   * 声明一个席位在场（`ShellBody` 挂载时调用，返回的 disposer 撤销）。
+   *
+   * 最后声明的席位是活动席位 —— 两个席位可能同时挂着（左栏面板 + 右栏 tab），
+   * 页面只能由其中一个渲染，否则同一页会画两遍、Esc 退两格。挂载时声明即
+   * 「这个席位刚被切到」；活动席位撤掉后回到仍在场的最近一个席位。
+   */
+  retainSeat(seat: PageSeat): () => void;
+  /** 直接指定活动席位（宿主请求「在 tab 里展示」这类不是由界面挂载驱动的场合）。 */
   setSeat(seat: PageSeat): void;
   seat(): PageSeat;
 }
@@ -93,6 +101,15 @@ export function createPages(options: CreatePagesOptions = {}): InvestPagesApi {
   let stack: readonly PageEntry[] = [];
   let seat: PageSeat = 'tab';
   let sequence = 0;
+  /** 在场席位声明，按挂载顺序排列；末项是活动席位。 */
+  const seats: Array<{ readonly id: number; readonly seat: PageSeat }> = [];
+  let seatSequence = 0;
+
+  const setSeatIfChanged = (next: PageSeat): void => {
+    if (next === seat) return;
+    seat = next;
+    notify();
+  };
 
   const notify = (): void => {
     for (const listener of [...listeners]) {
@@ -152,9 +169,23 @@ export function createPages(options: CreatePagesOptions = {}): InvestPagesApi {
       return registry.get(kind);
     },
     setSeat(next) {
-      if (next === seat) return;
-      seat = next;
-      notify();
+      setSeatIfChanged(next);
+    },
+    retainSeat(next) {
+      const claim = { id: ++seatSequence, seat: next };
+      seats.push(claim);
+      setSeatIfChanged(next);
+      let live = true;
+      return () => {
+        if (!live) return;
+        live = false;
+        const index = seats.findIndex((other) => other.id === claim.id);
+        if (index < 0) return;
+        seats.splice(index, 1);
+        // 已被别的席位或显式 setSeat 接管时不要抢回来。
+        if (seat !== next) return;
+        setSeatIfChanged(seats[seats.length - 1]?.seat ?? 'tab');
+      };
     },
     seat() {
       return seat;

@@ -23,7 +23,6 @@ import type {
 } from '../shared/onboarding.ts';
 import { currentInvestService } from './invest/current.ts';
 import type { InvestPagesApi } from './invest/pages.ts';
-import type { PageSeat } from '../shared/pages.ts';
 import { ONBOARDING_PAGE } from '../shared/pages.ts';
 import { buildOnboardingPrompt } from './onboarding-prompt.ts';
 import { prefillOnboardingSession, type OnboardingServices } from './onboarding-flow.ts';
@@ -215,13 +214,11 @@ export interface OnboardingHostProps {
   readonly workspace?: string;
   /**
    * 页面栈：窄屏把引导做成整页压进去；宽屏仍弹窗。
-   * 两个席位都会挂这个容器；只有 `seat === 'tab'` 能承载页面栈整页。
+   * 两个席位都会挂这个容器；`dialogClaimed` 保证整页只在其中一个席位打开一次。
    */
   readonly pages?: InvestPagesApi;
   /** 工作台当前是不是窄档（导航翻到底部）；`undefined` = 还没量到。 */
   readonly narrow?: boolean;
-  /** 当前席位（右栏 tab / 左栏 main 面板）。 */
-  readonly seat?: PageSeat;
   /** 是否允许自动打开。 */
   readonly autoOpen?: boolean;
 }
@@ -349,10 +346,10 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
     setOpen(true);
   };
 
-  /** 窄屏整页；只有 tab 席承载页面栈。 */
+  /** 窄屏整页；两个席位都能承载页面栈。 */
   const openPage = (): void => {
     const api = props.pages;
-    if (api === undefined || props.seat !== 'tab') return;
+    if (api === undefined) return;
     if (pageId.current !== undefined) return;
     /* 与弹窗共用同一个「本页只出一次」标记：两席都挂着时不要一页一弹窗。 */
     if (dialogClaimed) return;

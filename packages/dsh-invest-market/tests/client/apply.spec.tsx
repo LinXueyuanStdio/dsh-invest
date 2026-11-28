@@ -20,6 +20,8 @@ function makeHost(options: {
   omitLocale?: boolean;
   withDetail?: boolean;
   withPages?: boolean;
+  /** 模拟旧核心：`pages` 在，但没有「两个席位都承载整页」的 retainSeat。 */
+  legacyPages?: boolean;
 } = {}) {
   const navEntries: InvestNavEntry[] = [];
   const localeRegistrations: Array<{ namespace: string; dicts: Record<string, Record<string, string>> }> = [];
@@ -107,7 +109,11 @@ function makeHost(options: {
   const pagesRegister = vi.fn((_page: unknown) => () => {});
   const pagesOpen = vi.fn((_args: unknown) => 'page:1');
   const pages = options.withPages === true
-    ? { register: pagesRegister, open: pagesOpen }
+    ? {
+      register: pagesRegister,
+      open: pagesOpen,
+      ...(options.legacyPages === true ? {} : { retainSeat: () => () => undefined }),
+    }
     : undefined;
   const invest = options.omitInvest === true ? undefined : {
     features: [
@@ -307,7 +313,7 @@ describe('apply', () => {
     expect(templateIds).toEqual(['market:board', 'market:quote', 'market:index', 'market:bond', 'market:etf']);
   });
 
-  it('有页面栈时点卡片压进核心页面栈，而不是窗口级浮层', async () => {
+  it('有页面栈时点卡片压进核心页面栈（两个席位同一条路），而不是窗口级浮层', async () => {
     const host = makeHost({ withDetail: true, withPages: true });
     apply(host.ctx as never);
     host.runAll();
@@ -317,7 +323,7 @@ describe('apply', () => {
     expect(page.kind).toBe('market:instrument');
 
     const entry = host.navEntries[0]!;
-    const view = mount(createElement(entry.component as never, { t: (key: string) => key, locale: 'en', seat: 'tab' }));
+    const view = mount(createElement(entry.component as never, { t: (key: string) => key, locale: 'en' }));
     await flush();
     const card = view.query('[data-quote-id="hsi"].dsh-invest-market-quote-item.is-clickable') as HTMLElement | null;
     expect(card).not.toBeNull();
@@ -337,7 +343,7 @@ describe('apply', () => {
     view.unmount();
   });
 
-  it('全局面板席位退回窗口级浮层（页面栈只画在 tab 里）', async () => {
+  it('新核心里全局面板席位也压页面栈', async () => {
     const host = makeHost({ withDetail: true, withPages: true });
     apply(host.ctx as never);
     host.runAll();
@@ -348,12 +354,24 @@ describe('apply', () => {
     const card = view.query('[data-quote-id="hsi"].dsh-invest-market-quote-item.is-clickable') as HTMLElement | null;
     await flush(() => { card?.click(); });
 
+    expect(host.pagesOpen).toHaveBeenCalledWith(expect.objectContaining({ kind: 'market:instrument' }));
+    expect(host.detailOpen).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it('旧核心（没有 retainSeat）在全局面板席位仍退回窗口级浮层', async () => {
+    const host = makeHost({ withDetail: true, withPages: true, legacyPages: true });
+    apply(host.ctx as never);
+    host.runAll();
+
+    const entry = host.navEntries[0]!;
+    const view = mount(createElement(entry.component as never, { t: (key: string) => key, locale: 'en', seat: 'main' }));
+    await flush();
+    const card = view.query('[data-quote-id="hsi"].dsh-invest-market-quote-item.is-clickable') as HTMLElement | null;
+    await flush(() => { card?.click(); });
+
     expect(host.pagesOpen).not.toHaveBeenCalled();
-    expect(host.detailOpen).toHaveBeenCalledWith(expect.objectContaining({
-      instrumentId: 'tencent.index.world:hkHSI',
-      template: 'market:index',
-      quoteHint: { price: 22410.8, changePct: -1.89 },
-    }));
+    expect(host.detailOpen).toHaveBeenCalledWith(expect.objectContaining({ instrumentId: 'tencent.index.world:hkHSI' }));
     view.unmount();
   });
 

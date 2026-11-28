@@ -57,6 +57,38 @@ describe('pages', () => {
     expect(pages.setSeat('main')).toBeUndefined();
   });
 
+  it('retainSeat：后声明的席位是活动席位，撤销后回到仍在场的席位', () => {
+    const pages = createPages();
+    const releaseTab = pages.retainSeat('tab');
+    expect(pages.seat()).toBe('tab');
+    const releaseMain = pages.retainSeat('main');
+    expect(pages.seat()).toBe('main');
+    releaseMain();
+    expect(pages.seat()).toBe('tab');
+    releaseTab();
+    expect(pages.seat()).toBe('tab');
+  });
+
+  it('retainSeat：释放非活动席位不改活动席位；disposer 可重复调用', () => {
+    const pages = createPages();
+    const releaseMain = pages.retainSeat('main');
+    const releaseTab = pages.retainSeat('tab');
+    expect(pages.seat()).toBe('tab');
+    releaseTab();
+    releaseTab();
+    expect(pages.seat()).toBe('main');
+    releaseMain();
+    expect(pages.seat()).toBe('tab');
+  });
+
+  it('retainSeat：显式 setSeat 之后，别的席位撤销不把活动席位抢回去', () => {
+    const pages = createPages();
+    const releaseMain = pages.retainSeat('main');
+    pages.setSeat('tab');
+    releaseMain();
+    expect(pages.seat()).toBe('tab');
+  });
+
   it('entry 的 kind/params/sharedId 可序列化（为未来 URL 层保留）', () => {
     const pages = createPages();
     pages.register({ ...reg, sharedId: () => 'card-x-title' });

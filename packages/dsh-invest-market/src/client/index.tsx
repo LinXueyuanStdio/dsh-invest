@@ -150,12 +150,13 @@ export function apply(ctx: ClientCtx): void {
         }
       }
       /*
-       * 页面栈画在**右侧栏 tab** 里（核心 D-18 的席位约定：左栏全局面板不承载整页）。
-       * 所以从全局面板点卡片时走窗口级浮层 —— 反过来做的话，页面会被压进一个没在
-       * 渲染的栈里，表现是「点了没反应」。
+       * `retainSeat` 是「两个席位都承载整页」的核心版本标记：旧核心的页面栈只在
+       * 右栏 tab 渲染，从全局面板压进去会「点了没反应」，那种情况仍退回窗口级浮层。
        */
+      const pagesCarryMainSeat = pages !== undefined
+        && typeof (pages as { readonly retainSeat?: unknown }).retainSeat === 'function';
       const openInstrument = (target: OpenInstrumentTarget, seat?: 'tab' | 'main'): void => {
-        if (pageOpenable && pages !== undefined && seat !== 'main') {
+        if (pageOpenable && pages !== undefined && (seat !== 'main' || pagesCarryMainSeat)) {
           try {
             pages.open({
               kind: MARKET_INSTRUMENT_PAGE,
