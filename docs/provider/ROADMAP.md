@@ -241,38 +241,41 @@
 
 ## 6 · P2：待定源（A 股那几格）
 
-**源选择调研已完成**：端点、许可、限流、载荷、验收判据在
+**源选择调研已完成**，并追加了一条**准入标准**（[AGENTS.md §新 provider 的准入](../../AGENTS.md)）：
+新增 provider **只接官方公开接口** —— 有文档的 API，或官网数据栏目直链、无鉴权、按日/按期发布的
+静态数据文件；不做网页抓取，也不用网页/App 反向出来的无文档接口。
+完整复核（端点、许可原文、实测值、逐源判定）在
 [中国宏观利率 / 期货商品 / 零碎数据 源选择调研](../superpowers/specs/2026-11-28-cn-macro-futures-misc-source-survey.md)。
-下表只留结论与状态；「许可」一栏是决定能不能开箱的**唯一分水岭**。
+
+**按这条标准，17 个候选源只剩 4 家交易所**（12 个 dataset）；其余按通道不合规排除。
 
 | 缺口 | 落点 | 状态（2026-11-28） |
 |---|---|---|
-| PMI | 新包 `provider-stats`（`stats:pmi`） | 待开工（**绿**：统计局条款明确允许下载，要求显著署名） |
-| LPR | **扩口** `eastmoney:lpr` | 待开工（绿：东财已是既有供应方；来源标「全国银行间同业拆借中心」） |
-| 社融 | 新包 `provider-pbc`（`pbc:afre`） | 待定（**黄**：`robots.txt` 全站 `Disallow: /`；建包但**不进 workbench**） |
-| 货币供应量 M0/M1/M2 | 同上（`provider-pbc` 第二个 dataset） | 待定（同一条许可；本次**未实测**，与社融同页族只是推断） |
-| 中债收益率曲线 | 新包 `provider-chinabond`（`chinabond:yield-curve`） | 待定（**黄**：营利性再使用需书面许可；同上不进 workbench） |
-| 回购定盘利率 FR/FDR | 新包 `provider-chinamoney` | **不做**（**红**：条款明确禁止「电子抓取系统获取」；要走就得先拿授权） |
-| 五家交易所日行情 / 期权 / 持仓排名 | 新包 `provider-{cffex,shfe,ine,czce,gfex}`，各 3 个 dataset | 待开工（W3）；`cffex` → `shfe` → `ine` → `czce` → `gfex`，`ine` 独立成包 |
-| 上金所现货 | 新包 `provider-sge`（`sge:spot-daily`） | 待开工（最简，可随时插） |
-| 单合约期货日线 | **扩口** `provider-sina`（`SINA_FUTURES_SYMBOLS` 加交割月规则） | 待开工（现在只有主力连续；不新建 venue） |
-| 申万行业变迁 | 新包 `provider-sws`（`sws:industry-history`） | 待定（许可未核实；载荷必须紧凑元组，对象形状 763 KB 超限） |
-| 新浪复权因子 | **扩口** `sina:adjust-factor` | 待开工（定位**校验 + 离线复算**，不进图表复权管道） |
-| 上交所 ETF 份额 | **扩口** `sse:etf-shares` | 待开工（绿） |
-| 深交所 ETF 份额 / 官方交易日历 | **扩口** `szse:etf-shares` / `szse:trading-calendar` | 阻塞（本机 `*.szse.cn` 不可达）；日历的**离线比较器**可以先做 |
-| 上证 e 互动 | **扩口** `provider-sse` 的新 detail-only venue（`profile` 段） | 待开工（**不并进 `cninfo`**：发布方是上交所） |
-| 见闻宏观日历 | **不新建** | 已由 `eastmoney:calendar` 覆盖（+ `forex-factory`）；可选加 `from`/`to`/`published` |
-| 大商所 | **不做** | 今天仍 412（首页/日行情/导出全 412） |
+| 交易所日行情 / 期权 / 持仓排名 | 4 个新包：`provider-{cffex,shfe,ine,czce}`，各 3 个 dataset | **待开工**：`cffex` → `shfe` → `ine` → `czce`（官网页数据栏目直链、无鉴权、按日静态文件） |
+| 上金所现货、广期所 | 无 | **不做**：都是表单 POST 的网页后端，不是公开接口 |
+| 大商所 | 无 | **不做**：今天仍 412（首页/日行情/导出全 412） |
+| 社融、货币供应 | 无 | **不做**：PBC 是「索引页 → 年份页 → 专题页 → xls 附件」的网页链路（`robots.txt` 还是全站 Disallow） |
+| PMI | 无 | **不做**：统计局只有 HTML 发布页；`data.stats.gov.cn` 整域 403，没有对外 API |
+| 中债收益率曲线 | 无 | **不做**：只有网页查询（回 HTML 表）；官方程序化通道是 `datagate` / 授权数据商（付费） |
+| 回购定盘利率 FR/FDR | 无 | **不做**：页面图表用的静态 CSV，且条款明确禁止「电子抓取系统获取」 |
+| LPR | 无 | **不做**：首发源（货币网）同一条禁令；东财是转口 + 无文档报表接口 |
+| 见闻宏观日历 | 无 | **不做**：无文档第三方接口（现由 `eastmoney:calendar` 覆盖，属既有包） |
+| 单合约期货日线 | 无 | **不做**：四家都是按日文件 + 年/月包 zip，而我们没有解压能力；逐日回填一年 250 次请求，暂不做 |
+| 申万行业变迁 | 无 | **不做**：只有一个未文档化的 xls 附件（许可也未核实） |
+| 新浪复权因子 | 无 | **不做**：无文档的 `.js` 资源（顺带记录：腾讯 qfq 长区间真的出负价，见调研 §6.1） |
+| 上交所 / 深交所 ETF 份额 | 无 | **不做**：两边都是网页查询后端（`query.sse.com.cn` / `fund.szse.cn/api`） |
+| 上证 e 互动 | 无 | **不做**：网页 + AJAX 抓取（另：发布方是上交所，不是巨潮） |
+| 深交所官方交易日历 | 无 | **不做**：网页报告后端；现有的 `A_SHARE_HOLIDAYS` 常量 5 份副本今天逐日一致 |
 | 研报 PDF、一致预期 | **扩口**：`ths`（GBK 页面）或 `eastmoney:stock-research` | 一致预期在 GBK 页面，端口已能解 |
 | 可转债条款、转股价值 | **扩口**：`sina:convertibles` 或东财 | 身份模型没有 `convertible` 家族，只能 dataset |
 | 解禁、增减持、回购、调研、业绩预告 | **扩口**：东财 / TuShare / 理杏仁 dataset | 上游有，本仓库没接（东财已接解禁/ST/业绩预告等多数） |
 | 筹码分布、上市退市日 | **扩口**：东财 / 理杏仁 / TuShare | 上游有，本仓库没接 |
 | 财联社、新闻联播 | 新包或 `eastmoney` 扩口 | 源未定（财联社要签名） |
 
-> 排期与逐项验收判据见调研文档 §9。**源已经定完，别再重新调研**；许可是唯一还开着的问题。
-> 端点是线索不是能力 —— 不要照 AkShare 的函数名开工（[22 §6](../architecture/22-data-coverage-roadmap.md#6--负清单先别加附理由)）。
-
----
+> 表里最后几行是**既有包的扩口**，不新建通道，所以不受准入标准约束。
+> 若将来签了中债 / 上证所信息 / 深证信 的授权，「官方但不免费」也算合规 ——
+> 调研文档 §4.3、§6.2、§6.3 的端点与坑可以直接拿来开工。
+> 端点是线索不是能力，不要照 AkShare 的函数名开工（[22 §6](../architecture/22-data-coverage-roadmap.md#6--负清单先别加附理由)）。
 
 ## 7 · P3：不做
 
@@ -356,4 +359,4 @@
 | 2026-11-28 | P1 免 key 六包落地：defillama / dexscreener / alternative-me / blockchain-com / forex-factory / openfigi（共 127 用例）。 |
 | 2026-11-28 | `provider-kalshi` 落地（catalog / history / quote / detail，68 用例）；执行面未做。 |
 | 2026-11-28 | 第二版：按「一包一供应方」拆包 —— `provider-macro` 拆成 `federal-reserve` / `ecb` / `bis`，`provider-crypto-alt` 拆成 `alternative-me` / `blockchain-com`，`forex-calendar` 改名 `forex-factory`；P0 变七卡。 |
-| 2026-11-28 | §6 的待定源做完**[源选择调研](../superpowers/specs/2026-11-28-cn-macro-futures-misc-source-survey.md)**：17 个源全部实测（2026-11-27/28）。结论：11 个新包 + 4 处扩口 + 1 个 detail-only venue；许可分绿/黄/红三档（货币网**不做**）；大商所仍 412；单合约期货日线改由 `sina` 扩口解决、不新建 venue；见闻日历不新建包。 |
+| 2026-11-28 | §6 的待定源做完**[源选择调研](../superpowers/specs/2026-11-28-cn-macro-futures-misc-source-survey.md)**：17 个源全部实测（2026-11-27/28）。同日追加准入标准（只接官方公开接口），判定口径取「官方静态数据文件也算」⇒ **只剩 4 家交易所**（`cffex`/`shfe`/`ine`/`czce`，各 3 个 dataset）；宏观 6 项、零碎 5 项、上金所、大商所全部不做（通道不合规）。 |

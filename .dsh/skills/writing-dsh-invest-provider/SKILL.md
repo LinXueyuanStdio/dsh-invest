@@ -46,7 +46,7 @@ description: 'Use when adding, changing, or reviewing a dsh-invest plugin in thi
 | 「装了没反应 / 只有一根 K 线 / 搜不到 / 盘口空 / 自选没价」 | [`13-triage.md`](./references/13-triage.md) |
 | 提交前逐条过 | [`checklists/README.md`](./references/checklists/README.md) |
 
-## 十二条硬约束
+## 十三条硬约束
 
 1. **注册只有三张表**：`ctx.invest.provideVenue(s)`（venue 的切面是同一份 manifest）、
    `ctx.invest.provideDataset(s)`（命名 JSON 数据）、`ctx.invest.provideScene` /
@@ -84,6 +84,11 @@ description: 'Use when adding, changing, or reviewing a dsh-invest plugin in thi
     只断言 200 会放过「1 根 K 线」「空盘口」「自选一行价格都没有」。
 12. **场景不是第二套 dataset**：dataset 是「一次命名读取」，scene 是「一个应用槽位 + 多个候选」。
     供卡片用 `provideSceneBinding`，不要给每张卡片造一个 dataset id。
+13. **新增包只接官方公开接口**：发布方自己的、公开可访问的接口 —— 有文档的 API，或官网数据栏目
+    直链、无鉴权、按日/按期发布的**静态数据文件**。不做网页抓取（解析 HTML 页面），
+    也不用从网页/App 反向出来的无文档接口。判据只作用于**新增**包，老包原地不动；
+    官方但不免费的（中债 datagate、上证所信息、深证信、交易所会员接口）算合规，先确认授权再开工。
+    逐源复核见 `docs/superpowers/specs/2026-11-28-cn-macro-futures-misc-source-survey.md` §12。
 
 ## 一条经验
 

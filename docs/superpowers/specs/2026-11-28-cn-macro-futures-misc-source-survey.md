@@ -1,6 +1,14 @@
 # 中国宏观利率 / 期货商品 / 零碎数据：源选择调研
 
-**Status:** ready-for-agent
+> ⚠️ **准入标准已追加（2026-11-28，同日）**：只做**有官方公开 API** 的 provider，
+> 不做网页爬取，也不许用未公开的私有接口（含从网页/App 反向出来的无文档接口）。
+> 判定口径取 **B**：官网数据栏目直链、无鉴权、按日发布的**官方数据文件**算公开接口；
+> 网页解析与网页后端一律不算。**结果从 17 个源收窄到 4 家交易所 / 12 个 dataset** ——
+> 见 [§12](#12--准入复核官方公开-api) 与 [§9](#9--排期按-12-的-b-口径重写)。
+> 本文件其余部分是**端点与许可的原始记录**，仍然有效（它回答「上游有什么」），
+> 但「该不该做」以 §12 为准。
+
+**Status:** ready-for-agent（只含 4 家交易所；宏观与零碎项按 §12 不做）
 **Date:** 2026-11-28
 **问题:** [ROADMAP §6](../../provider/ROADMAP.md) 把 A 股剩下的几格标成「源未定（待定）」，
 并要求「源选择要另做一次短调研（端点 + 许可 + 限流）」。这份文档就是那次调研。
@@ -13,30 +21,27 @@
 
 ---
 
-## 0 · 结论（先看这个）
+## 0 · 结论（先看这个 · **已按 §12 的准入标准收窄**）
 
-**17 个源 / 20 个落点、26 个 dataset、11 个新包（其中 1 个不建议建）、4 处扩口、1 个 detail-only venue。**
-但**不是 26 个都能今天就开工** —— 真正的分水岭是**许可**，不是技术。
+调研覆盖 17 个源 / 26 个 dataset。**按「只走官方公开接口」这道门之后，只剩 4 个包 / 12 个 dataset**：
+`cffex` / `shfe` / `ine` / `czce` 的日行情 + 期权 + 持仓排名（官网按日发布的静态数据文件）。
+其余 13 个源是网页、网页后端或申请表 —— 不做，理由逐条在 §12。
 
-| 分档 | 源 | 处置 |
-|---|---|---|
-| **绿**（条款明确允许、或本仓已有同一供应方） | 统计局 PMI、东财 LPR、上交所 ETF 份额、上证 e 互动、新浪复权因子（+ 新浪单合约日线） | 可立即开工（6 源 / 7 个落点，见 §9 W1） |
-| **黄**（禁止性条款，或条款未核实） | 人民银行社融、中债收益率曲线、申万行业变迁 | 可建包，**先不进 workbench**；许可定了再开箱 |
-| **红**（明确禁止电子抓取） | 货币网 FR/FDR（及官方 LPR） | **不建包**，除非拿到书面授权 |
-| **通**（技术通、只有通用版权声明） | 五家期货交易所、上金所 | 排 W3；交易所侧要「按需读 + 缓存 + 不进导出物」 |
-| **阻塞** | 深交所两个（ETF 份额、交易日历） | 本机 `*.szse.cn` TLS 建连即断（链路问题，非上游改版）；换环境重测 |
-| **不做** | 大商所（今天仍 412）、见闻日历新包、单合约 history venue、修腾讯 qfq 负价 | 理由见 §7.1 |
+其余部分仍然有用：它记录了每家的端点、许可原文、实测值与坑，
+所以将来若放开口径（例如签了中债/上证所信息的授权），不必重跑一遍。
 
-**三条最值得记住的发现**
+**三条最值得记住的发现（B 口径下，只保留对剩下四家有用的）**
 
-1. **`sina.futures` 已经能取具体合约**（`CU2612`），只是 `SINA_FUTURES_SYMBOLS` 表里只写了主力连续。
-   单合约历史**不需要**新 venue —— 扩 40 行就够（§5.7）。这推翻了「期货缺历史」这条假设的一半。
-2. **腾讯 qfq 真的会出负价**：`sh600519` 2004-02-25 收盘 **−314.413**，该窗口 640/640 根 ≤ 0（§6.1）。
-   新浪因子是唯一的真值来源，但**它进不了图表的复权管道**（dataset 不参与 `/data/:venue/bars`）。
-3. **`A_SHARE_HOLIDAYS` 在仓库里有 5 份副本**（szse / sse / eastmoney / tushare 四份 TS 常量 +
-   tencent 的 `holidays.json`），今天逐日 diff **完全一致**，生成脚本
-   `integrations/dsh-invest-provider-tencent-finance/scripts/update-holidays.mjs` 也已在。
-   深交所日历的用途因此是**核对与生成**，不是替换（§6.6）。
+1. **CFFEX 的期货与期权在同一个 CSV**，但文件里**没有交易日列** ⇒ 必须用同目录 `index.xml`
+   逐合约核对 `(volume, closeprice, openinterest)`，对不上就拒绝出数。其余三家是日行情/期权/排名三份文件。
+2. **SHFE 与 INE 的文件互相混入对方品种**：SHFE 的 301 行里有 63 个是能源品种 ⇒ 不取 INE 的对照文件剔除，
+   就会与 `provider-ine` 重复计数。反向验收必须断言「`shfe` 里没有 `sc*`/`lu*`/`nr*`/`bc*`/`ec*`」。
+3. **单合约历史在 B 口径下没有便宜路径**：四家都有年包/月包 zip，而我们**没有解压能力**；
+   逐日回填一个合约一年要 250 次请求。所以本轮不提供单合约序列，只提供「某交易日的全市场横截面」。
+   （新浪那条一次给全历史的接口是无文档接口，按新标准排除。）
+
+> 许可这一维的原始结论（绿/黄/红）仍在 §7；但 B 口径先把 13 个源按**通道**排除了，
+> 现在只剩四家交易所，它们都只有通用版权声明，四个包都进 workbench。
 
 ---
 
@@ -399,34 +404,45 @@
 
 ---
 
-## 9 · 排期
+## 9 · 排期（按 §12 的 B 口径重写）
+
+**口径 B**：官方按日发布的数据文件算公开接口；网页解析与网页后端一律不做。
+**结果：只剩四家交易所，12 个 dataset。** 其余全部不做（理由见下表）。
 
 | 波次 | 项 | 为什么在这一波 |
 |---|---|---|
-| **W1 立即** | `stats:pmi`、`eastmoney:lpr`、`sina:adjust-factor`、`sse:etf-shares`、`sse-e`（e 互动）、`sina.futures` 扩口、`A_SHARE_HOLIDAYS` 纯函数比较器 | 上游已实测通过、许可绿或与本仓既有供应方同面 |
-| **W2 许可决策** | `pbc:afre`、`chinabond:yield-curve`、`sws:industry-history` | 技术通；pbc/chinabond 需产品签字，sws 许可未核实 |
-| **W3 期货** | `cffex` → `shfe` → `ine` → `czce` → `gfex` → `sge` | 按「三面一次跑通、载荷不逼近上限、坑最少」排序 |
-| **W4 等可达** | `szse:etf-shares`、`szse:trading-calendar` | `*.szse.cn` 本机不可达，换环境重测 |
-| **不做** | DCE、见闻新包、单合约 history venue、修腾讯 qfq 负价 | 见 §7.1 |
+| **W1** | `provider-cffex`（`cffex:futures-daily` / `option-daily` / `position-rank`） | 一个 CSV 通吃期货+期权，排名每品种一个文件；坑最少 |
+| **W2** | `provider-shfe`（同上三个 dataset） | 要跨域取 INE 的对照文件剔除能源品种 |
+| **W3** | `provider-ine`（同上三个 dataset） | 解析器与 SHFE 同构，可复制 |
+| **W4** | `provider-czce`（同上三个 dataset） | 编码嗅探（2017 GBK）+ 表头别名，工作量最大 |
+| **不做** | GFEX、上金所、宏观 5 项（社融/PMI/中债/FR·FDR/LPR）、零碎 5 项、DCE | 都不是官方公开接口：GFEX/SGE 是表单 POST 后端，宏观与零碎是网页/网页后端，DCE 412 |
 
-**W1 的验收判据（今天可核对）**
+上游（B 口径下全部是「官网数据栏目直链、无鉴权、按日静态」）：
 
-| 项 | 判据 |
+| 所 | 日行情 | 期权 | 持仓排名 |
+|---|---|---|---|
+| CFFEX | `http://www.cffex.com.cn/fzjy/mrhq/{YYYYMM}/{DD}/{YYYYMMDD}_1.csv`（+ 同目录 `index.xml`） | 同一个 CSV | `/sj/ccpm/{YYYYMM}/{DD}/{product}_1.csv` |
+| SHFE | `https://www.shfe.com.cn/data/tradedata/future/dailydata/kx{YYYYMMDD}.dat` | `/option/dailydata/kx{ud}.dat` | `/future/dailydata/pm{ud}.dat` |
+| INE | `https://www.ine.cn/data/tradedata/future/dailydata/kx{YYYYMMDD}.dat` | `/option/dailydata/kx{ud}.dat` | `/future/dailydata/pm{ud}.dat` |
+| CZCE | `https://www.czce.com.cn/cn/DFSStaticFiles/Future/{YYYY}/{YYYYMMDD}/FutureDataDaily.txt` | `/Option/{YYYY}/{ud}/OptionDataDaily.txt` | `/Future/{YYYY}/{ud}/FutureDataHolding.txt` |
+
+四家都有「历史打包 zip」——**不接**（没有解压能力，§3）。
+
+**验收判据（2026-11-27 实测值，可逐位核对）**
+
+| dataset | 判据 |
 |---|---|
-| `stats:pmi` | 2026-10 制造 **49.3** / 非制造 49.7 / 综合 49.7；大型 50.2、中型 48.4、小型 47.5 |
-| `eastmoney:lpr` | 1540 点；2026-11-20 1Y **3.00** / 5Y **3.50**；2019-08-20 4.25 / 4.85；最早 2013-10-25 = 5.71 |
-| `sina:adjust-factor` | `600519` qfq 33 条、最新 1.0；`202.52 ÷ 1.4116927027568 = 143.46`；`bj920982` **不报** not-covered；`sh999999` → not-covered |
-| `sse:etf-shares` | 2026-11-27 回 938 行、`510300` = **5763738.77**；2023-01-03 回 446 行；周六 → 空载荷不抛错 |
-| `sse-e` | `600797` 首条 id **1812666**、`question_time` 2026-11-25 09:55、`answer_time` 2026-11-27 18:31；`900901` → not-covered |
-| `sina.futures` | 取 `CU2612` 日线末根 = 2026-11-27 / c **95980** / s 94300 / v 50557 / p 80872；`XX9999` → not-covered |
-| 日历比较器 | 用真实常量跑 2024–2026，5 份副本零差异；合成 payload 能报出两侧差异 |
+| `cffex:futures-daily` / `option-daily` | `IF2612` 收盘 **4075** / 结算 4058.6 / 量 **159665**；`HO2612-C-2450` Delta **0.988**；且 CSV 与 `index.xml` 逐合约 `(volume, closeprice, openinterest)` 全等 |
+| `cffex:position-rank` | `IF_1.csv` rank1 成交量 = **中信期货(代客) 62543** |
+| `shfe:*` | `cu2612` 收盘 **95980** / 结算 94300 / 量 50557 / 持仓 80872；`ag2701C11000` Delta **0.329598**；`cu2612` rank1 = **国泰君安 15618** |
+| `shfe` 反向 | 日行情里**不能出现** `sc*`/`lu*`/`nr*`/`bc*`/`ec*`（能源品种归 INE） |
+| `ine:*` | `sc2701` 收盘 **602.4** / 结算 597.9 / 量 **111734**；`sc2701C415` Delta **0.996289** |
+| `czce:*` | `AP612` 收盘 **7009** / 结算 7007 / 量 433；`AP703C4500` DELTA **0.9378**；品种级 `AP` rank1 = 国泰君安（代客）76,711；**同一解析器要能读 2017-01-03（GBK）** |
 
 **每个新包的固定工序**照 [ROADMAP §8–§9](../../provider/ROADMAP.md)（骨架 → 面 → 测试 → 构建自检 →
-`check:all` → e2e → 文档 → 接线），一行不用新发明。接线成本：根 `package.json` 两条链 +
-workbench 两行 + `provider-catalog.ts` 一项 + 分组/chips 字典（`macro`/`futures` 组已存在，
-`client/provider-catalog.ts:13`；新包用 `snapshot`/`rank`/`fundamental` 三个既有 chip）。
-
----
+`check:all` → e2e → 文档 → 接线）。接线成本：根 `package.json` 两条链 + workbench 两行 +
+`provider-catalog.ts` 一项 + 分组字典（`futures` 组已存在，`client/provider-catalog.ts:13`；
+chips 用 `snapshot` 与 `rank`）。四个包**都进 workbench**（许可侧只有通用版权声明）。
 
 ## 10 · 未核实清单（不许猜）
 
@@ -447,3 +463,74 @@ workbench 两行 + `provider-catalog.ts` 一项 + 分组/chips 字典（`macro`/
 `futures.md`（三面实测、载荷实测、INE 归属、单合约历史四问）、`misc.md`（5 项零碎 +
 `A_SHARE_HOLIDAYS` 5 份副本比对）。长期保留的事实已摘进本文：结论、逐字条款、实测值与验收判据都在上面，
 底稿丢了不影响开工；需要再核一次就照各节的 URL 与日期重跑。
+
+---
+
+## 12 · 准入复核：官方公开 API
+
+**标准（2026-11-28 追加，用户明确）**：只做**有官方公开 API** 的 provider；
+不做网页爬取；不许用未公开的私有接口（含从网页/App 里逆向出来的无文档接口）。
+
+### 12.1 逐源复核：我们实测用的到底是哪条通道
+
+| 源 | 实测通道 | 通道性质 |
+|---|---|---|
+| 社融 | `pbc.gov.cn` 索引页 → 年份页 → 专题页 → 附件（htm/xls/pdf） | 网页 + 附件 |
+| PMI | `stats.gov.cn/sj/zxfb/` 文章页（HTML 正则） | 网页 |
+| 中债曲线 | `yield.chinabond.com.cn/.../historyQuery`（回 HTML 表） | 网页后端 |
+| 货币网 FR/FDR | `.../r/cms/www/chinamoney/data/currency/frr-chrt.csv`（页面图表用的静态资源） | 站点静态资源（未文档化） |
+| LPR | 东财 `datacenter-web` 报表 | 第三方网页后端 |
+| 见闻日历 | `api-one-wscn.awtmt.com/apiv1/finance/macrodatas` | 第三方网页后端 |
+| SHFE / INE | `/data/tradedata/.../kx<ymd>.dat`（内容是 JSON） | **官方按日发布的数据文件** |
+| CZCE | `/cn/DFSStaticFiles/.../<ymd>/<name>.txt` | **官方按日发布的数据文件** |
+| CFFEX | `/fzjy/mrhq/<ym>/<dd>/<ymd>_1.csv` + 同目录 `index.xml` | **官方按日发布的数据文件** |
+| GFEX | `POST /u/interfacesWebTiDayQuotes/loadList` | 网页后端（表单 POST） |
+| 上金所 | `POST /graph/Dailyhq` | 网页后端 |
+| 新浪复权因子 | `finance.sina.com.cn/realstock/company/<sym>/qfq.js` | 第三方静态资源（未文档化） |
+| 上交所 ETF 份额 | `query.sse.com.cn/commonQuery.do?sqlId=…` | 网页后端 |
+| 深交所 ETF 份额 | `fund.szse.cn/api/report/ShowReport/data` | 网页后端 |
+| 上证 e 互动 | `sns.sseinfo.com` 列表页 + AJAX | 网页 |
+| 申万行业 | `swsresearch.com/swindex/pdf/...xls` | 官方附件（未文档化） |
+| 深交所交易日历 | `szse.cn/api/report/exchange/onepersistenthour/monthList` | 网页后端 |
+
+**结论：17 个源里，没有一个满足「有文档的官方公开 API」。**
+最接近的是四家交易所的**按日数据文件**（静态 URL、无鉴权、官网「数据」栏目直链、官方发布），
+但它们也**不是 API**，且没有一份公开的接口文档。
+
+### 12.2 官方的程序化通道确实存在，但是**付费/授权**
+
+| 供应方 | 程序化通道 | 性质 |
+|---|---|---|
+| 上证所信息网络（上交所） | `sseinfo.com` 的「上证行情服务 Level-1 / Level-2 / 股票期权 / 固定收益 / 历史数据」 | 商业授权数据服务 |
+| 中央结算公司（中债） | ChinaBond **datagate** / **Dr.Quant** / 授权数据商（页脚逐字给出）| 商业授权 |
+| 深交所 | 深证信数据服务 | 商业授权 |
+| 五家期货交易所 | 会员/授权行情接口、数据服务 | 会员制或商业授权 |
+| 外汇交易中心（CFETS） | 向交易中心申请，或走「授权信息商」 | 书面许可 |
+
+这些是「官方且公开」的 API —— 只是**不免费**，且要先签合同拿凭据。
+**社融 / PMI / 中债曲线 / FR·FDR / LPR 里，社融与 PMI 连付费通道都没有对外 API**（统计局没有对外数据接口）。
+
+### 12.3 三种读法，各自能做什么（**B 已被采纳**）
+
+| 读法 | 含义 | 结果 |
+|---|---|---|
+| **A · 严格** | 只认有文档的免费官方 API | **这 17 个全部不做**。宏观要补只能改走 IMF / World Bank / BIS / OECD 的官方 API（能拿 CPI/储备/信贷/GDP，**拿不到社融、PMI、中债、FR/FDR、LPR**）；国内期货与 A 股零碎数据维持现状 |
+| **B · 官方数据文件也算** ✅**已采纳** | 「官方公开发布、无鉴权、静态地址」的数据文件视同公开接口，但**网页解析与网页后端一律不做** | 可做 4 家：`cffex` / `shfe` / `ine` / `czce` 的日行情 + 期权 + 持仓排名（GFEX 与 SGE 是 POST 后端，不做）；宏观 5 项与零碎 5 项全不做 |
+| **C · 允许官方付费/授权数据源** | 官方 API 但不免费（签合同、拿凭据） | 中债曲线、交易所全量行情/期权/持仓、沪深 ETF 份额与交易日历可做（凭据面已有）；**社融 / PMI 仍然做不了** |
+
+### 12.4 这条规则与现有代码的落差（**只约束新增，老包不动**）
+
+现有 A 股 provider **大多建在无文档的网页后台上**：`tencent`（`qt.gtimg.cn` / `ifzq.gtimg.cn`）、
+`eastmoney`（`push2` / `datacenter` / `clist`）、`sina`（`hq.sinajs.cn` / `jsonp`）、`ths`（GBK 页面）、
+`cninfo`（表单 POST）。若把新标准**追溯**到它们，那是另一个量级的改造，必须单独立项；
+若只约束**新增** provider，就要把这条写进 `AGENTS.md` / provider 技能，避免下一个包又按老路子来。
+
+### 12.5 决策（2026-11-28）
+
+- **口径取 B**：官方按日发布、无鉴权、静态地址的数据文件视同公开接口；网页解析与网页后端不算。
+- **规则只约束新增 provider**：现有 `tencent` / `eastmoney` / `sina` / `ths` / `cninfo` 等建在无文档接口上的包
+  **原样保留、不做追溯改造**。这条要写进 `AGENTS.md` 与 provider 技能，否则下一个包还会按老路子上。
+- 结论：§9 收窄为 4 个包（`cffex` / `shfe` / `ine` / `czce`，各 3 个 dataset）。
+  宏观（社融/PMI/中债/FR·FDR/LPR）与零碎（申万/因子/ETF 份额/e 互动/交易日历）**全部不做**，
+  端点与坑仍留在本文 §4–§6 备查。
+- 若将来签了中债 / 上证所信息 / 深证信 的授权（读法 C），这份文档的 §4.3、§6.2、§6.3 可以直接拿来开工。
