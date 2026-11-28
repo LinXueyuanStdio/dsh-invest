@@ -203,7 +203,10 @@ export type HomeCardData =
 
 /** 卡片组件 props。外框(标题/点击/状态点/拖拽把手)归容器,组件只画 body。 */
 export interface HomeCardProps extends GlobalStandardProps {
+  /** 完整卡 id（布局/详情查找用）。 */
   readonly id: string;
+  /** 语义槽位（组件做本地分派时用，不解析 id）。 */
+  readonly local?: string;
   readonly locale?: string;
   readonly sessionId?: string;
   readonly workspace?: string;
