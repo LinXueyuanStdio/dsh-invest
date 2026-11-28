@@ -24,6 +24,7 @@ import type { LocaleId } from '../../shared/locale.ts';
 import type { InvestPagesApi } from '../invest/pages.ts';
 import type { HTMLMotionProps, Variants } from 'motion/react';
 import { AnimatePresence, motion, useReducedMotion } from './motion.ts';
+import { useBackSwipe } from './back-swipe.ts';
 import type { Translate } from '../i18n.ts';
 
 /** 整页层的入参。 */
@@ -50,7 +51,19 @@ export function PageStackView({ pages, t, seat, locale, sessionId, workspace }: 
   const open = stack.length > 0 && activeSeat === seat;
   const top = stack[stack.length - 1];
   const registration = top === undefined ? undefined : pages.registration(top.kind);
+  const back = useCallback(() => { pages.back(); }, [pages]);
   const sectionRef = useRef<HTMLElement | null>(null);
+  const sheetRef = useRef<HTMLElement | null>(null);
+  /*
+   * 退场期间 AnimatePresence 会同时保留旧页与新页，两者共用同一个 ref 对象；
+   * 旧节点卸载时会把 ref 置空。回调 ref 只认非空赋值，ref 始终指向最新的一页。
+   */
+  const retainSection = useCallback((node: HTMLElement | null) => {
+    if (node !== null) sectionRef.current = node;
+  }, []);
+  const retainSheet = useCallback((node: HTMLElement | null) => {
+    if (node !== null) sheetRef.current = node;
+  }, []);
   const previousFocus = useRef<HTMLElement | null>(null);
   /** 栈长度变化的方向：前进 +1，返回 -1；只用于页面滑入/滑出的方向。 */
   const previousLength = useRef(stack.length);
@@ -84,7 +97,14 @@ export function PageStackView({ pages, t, seat, locale, sessionId, workspace }: 
     };
   }, [open, pages]);
 
-  const back = useCallback(() => { pages.back(); }, [pages]);
+  const dragging = useBackSwipe({
+    sectionRef,
+    sheetRef,
+    pageId: open ? top?.id : undefined,
+    enabled: open && top !== undefined && registration !== undefined,
+    reduceMotion,
+    onBack: back,
+  });
 
   // 进入快、退出慢：入场 120ms 让压栈跟手，退场 180ms 让层级关系看得清。
   const at = (duration: number) => ({ duration: reduceMotion ? 0 : duration, ease: 'easeOut' as const });
@@ -113,11 +133,12 @@ export function PageStackView({ pages, t, seat, locale, sessionId, workspace }: 
       motion.section,
       {
         key: top.id,
-        ref: sectionRef,
+        ref: retainSection,
         tabIndex: -1,
         className: 'dsh-invest-page-stack',
         'data-dsh-invest-page-stack': '',
         'data-page-direction': direction.current,
+        'data-dragging': dragging ? 'true' : 'false',
         role: 'region',
         'aria-label': top.title,
         custom: direction.current,
@@ -126,7 +147,11 @@ export function PageStackView({ pages, t, seat, locale, sessionId, workspace }: 
         animate: 'center',
         exit: 'exit',
       } as unknown as HTMLMotionProps<'section'>,
-      createElement('div', { className: 'dsh-invest-page-stack-body' }, body),
+      createElement(
+        'div',
+        { ref: retainSheet, className: 'dsh-invest-page-stack-sheet' },
+        createElement('div', { className: 'dsh-invest-page-stack-body' }, body),
+      ),
     );
   }
 

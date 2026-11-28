@@ -236,8 +236,31 @@ const CSS = `
   display: flex;
   flex-direction: column;
   min-height: 0;
+  /* 跟手时 sheet 会整体右移：裁掉越界的部分，别让面板产生横向滚动。 */
+  overflow: hidden;
+  overflow: clip;
+  /* 页面自己的横滑（返回手势/翻页器）不串到浏览器历史与底页滚动。 */
+  overscroll-behavior-x: none;
+}
+
+/*
+ * 跟手位移作用在这一层，而不是 section 上：section 的 transform 归 Motion 的
+ * enter/exit；两层叠在一起，退场时页面才能带着手势位移继续滑出去。
+ */
+.dsh-invest-page-stack-sheet {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
   background: var(--dsh-color-bg-elevated, #fff);
   color: var(--dsh-color-text, inherit);
+}
+
+.dsh-invest-page-stack[data-dragging='true'] .dsh-invest-page-stack-sheet {
+  /* 左缘阴影把「下面还有一页」交代清楚：底页本身不动，只能靠层次提示。 */
+  box-shadow: -10px 0 24px rgba(15, 23, 42, 0.18);
+  user-select: none;
+  will-change: transform;
 }
 
 .dsh-invest-page-header {
@@ -306,6 +329,8 @@ const CSS = `
   flex-direction: column;
   min-height: 0;
   overflow: auto;
+  /* 滚到两端时不把滚动传给底页/宿主。 */
+  overscroll-behavior: contain;
 }
 
 /*
