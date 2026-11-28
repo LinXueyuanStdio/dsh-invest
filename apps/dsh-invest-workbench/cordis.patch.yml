@@ -59,6 +59,10 @@
     - id: dsh-invest-provider-ccxt
       name: dsh-invest-provider-ccxt
 
+    # ── 预测市场:Kalshi 事件合约(只读行情,免 Key)───────────────────────────
+    - id: dsh-invest-provider-kalshi
+      name: dsh-invest-provider-kalshi
+
     # ── 预测市场:Polymarket 事件合约(只读行情,不含下单)────────────────────
     - id: dsh-invest-provider-polymarket
       name: dsh-invest-provider-polymarket
