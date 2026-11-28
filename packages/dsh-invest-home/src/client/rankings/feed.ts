@@ -9,6 +9,9 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
+import { cardCacheKeyOf } from '../../shared/card-cache.ts';
+import type { HomeRankingView } from '../../shared/rankings.ts';
+import { defaultCardCache, type CardCache } from '../discover/cache.ts';
 import { asRecord } from '../services.ts';
 import { rowsOf } from './rows.ts';
 import type { RankingEntry, RankingFeedState, RankingRow } from './types.ts';
@@ -23,6 +26,10 @@ export interface RankingFeedInput {
   readonly active: boolean;
   readonly warm: boolean;
   readonly locale?: string;
+  /** 宿主解析后的订阅身份；缺席时退回描述符里的 dataset。 */
+  readonly view?: HomeRankingView;
+  /** 快照缓存；缺省用页面级单例（测试注入替身）。 */
+  readonly cache?: CardCache;
 }
 
 /** hook 返回值。 */
@@ -62,11 +69,17 @@ function messageOf(error: unknown, locale: string | undefined): string {
  * @returns 状态、行与重试。
  */
 export function useRankingFeed(input: RankingFeedInput): RankingFeed {
-  const { data, entry, active, warm, locale } = input;
+  const { data, entry, active, warm, locale, view } = input;
+  const cache = input.cache ?? defaultCardCache;
   const [state, setState] = useState<RankingFeedState>({ status: 'loading' });
   const [rows, setRows] = useState<readonly RankingRow[]>([]);
   const [attempt, setAttempt] = useState(0);
   const prefetched = useRef(false);
+  const target = view?.resolved
+    ?? (entry.dataset === undefined
+      ? undefined
+      : { id: entry.dataset.id, ...(entry.dataset.params === undefined ? {} : { params: entry.dataset.params }), via: 'dataset' as const });
+  const targetKey = target === undefined ? '' : cardCacheKeyOf(target.id, target.params ?? {});
 
   useEffect(() => {
     setState({ status: 'loading' });
@@ -74,8 +87,11 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
     prefetched.current = false;
   }, [entry.id]);
 
-  const paramsKey = JSON.stringify(entry.dataset.params ?? {});
   useEffect(() => {
+    if (target === undefined) {
+      setState({ status: 'error', code: 'unavailable', message: english(locale) ? 'Data source not installed' : '数据源未安装' });
+      return undefined;
+    }
     if (data === undefined) {
       setState({ status: 'error', code: 'unavailable', message: english(locale) ? 'Data is not ready' : '数据面未就绪' });
       return undefined;
@@ -106,8 +122,8 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
     }, RANKING_FRAME_TIMEOUT_MS);
     try {
       off = data.subscribe(
-        entry.dataset.id,
-        entry.dataset.params ?? {},
+        target.id,
+        target.params ?? {},
         (event: { readonly data: unknown; readonly asOf: number; readonly stale?: true }) => {
           if (stopped) return;
           gotFrame = true;
@@ -128,6 +144,7 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
             }
           }
           const next = rowsOf(event.data, entry);
+          cache.save({ dataset: target.id, ...(target.params === undefined ? {} : { params: target.params }), data: event.data, asOf: event.asOf });
           setRows(next);
           setState(next.length === 0
             ? { status: 'empty' }
@@ -162,7 +179,22 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
       finish();
       stop();
     };
-  }, [data, entry, paramsKey, active, warm, locale, attempt]);
+  }, [data, entry, targetKey, active, warm, locale, attempt, cache]);
+
+  useEffect(() => {
+    if (target === undefined || data === undefined) return undefined;
+    let cancelled = false;
+    void cache.load().then(() => {
+      if (cancelled) return;
+      const hit = cache.read(target.id, target.params ?? {});
+      if (hit === undefined) return;
+      setState((current) => (current.status === 'ready' || current.status === 'empty'
+        ? current
+        : { status: 'ready', asOf: hit.asOf, cached: true, stale: true }));
+      setRows((current) => (current.length > 0 ? current : rowsOf(hit.data, entry)));
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [cache, targetKey, entry, data]);
 
   return {
     state,

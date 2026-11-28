@@ -12,6 +12,10 @@ describe('榜单契约', () => {
       'futures',
       'hk',
       'us',
+      'index',
+      'crypto',
+      'commodity',
+      'global',
     ]);
   });
 

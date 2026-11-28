@@ -424,10 +424,11 @@ export const HOME_CSS = `
    * 必须 border-box:flex-basis 的 100% 是对内容盒算的,加了 28px 内边距后
    * 每页会比视口宽 28px,transform 一联动整页就右移并被裁掉一条。
    */
+  --home-panel-inline: 14px;
   box-sizing: border-box;
   flex: 0 0 100%;
   min-width: 0;
-  padding: 10px 14px 18px;
+  padding: 10px var(--home-panel-inline) 18px;
 }
 
 .dsh-invest-home-discover-cards {
@@ -1613,7 +1614,8 @@ export const HOME_CSS = `
   }
 
   .dsh-invest-home-panel {
-    padding-inline: 10px;
+    --home-panel-inline: 10px;
+    padding-inline: var(--home-panel-inline);
   }
 
   .dsh-invest-home-empty {
@@ -2163,7 +2165,8 @@ export const HOME_CSS = `
   flex-direction: column;
   gap: 8px;
   min-width: 0;
-  max-width: 100%;
+  /* 榜单页贴边：抵消 tab 面板的横向留白，表头/行自己只留 4px。 */
+  margin-inline: calc(-1 * var(--home-panel-inline, 14px));
   padding: 4px 0 20px;
   overflow: hidden;
 }
@@ -2176,6 +2179,14 @@ export const HOME_CSS = `
   overflow-x: auto;
   padding: 2px 2px 6px;
   scrollbar-width: none;
+}
+
+.dsh-invest-home-ranking-cats > :first-child {
+  margin-inline-start: auto;
+}
+
+.dsh-invest-home-ranking-cats > :last-child {
+  margin-inline-end: auto;
 }
 
 .dsh-invest-home-ranking-cats::-webkit-scrollbar {
@@ -2214,6 +2225,7 @@ export const HOME_CSS = `
 .dsh-invest-home-ranking-chips {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 4px;
   padding: 0 2px;
 }
