@@ -61,11 +61,11 @@
 | 优先级 | 包 | 面 | 数据 | 源 | key | 层 | 状态 |
 |---|---|---|---|---|---|---|---|
 | **P0** | `provider-cftc` | dataset ×1 | 期货持仓（COT） | CFTC Socrata | 免 | 13 | **已落**（2026-11-28，check:all + 真实读取三份报表） |
-| **P0** | `provider-cboe` | history venue ×1 + dataset | 波动率指数日线 | CBOE CDN CSV | 免 | 1 | 待开工（2026-11-28） |
+| **P0** | `provider-cboe` | history venue ×1 + dataset | 波动率指数日线 | CBOE CDN CSV | 免 | 1 | **已落**（2026-11-28，46 用例 + 真实读取） |
 | **P0** | `provider-federal-reserve` | dataset ×2 | 国债曲线 + SOFR/EFFR | Federal Reserve · NY Fed | 免 | 11 | **已落**（2026-11-28，29 用例 + 真实读取） |
 | **P0** | `provider-ecb` | dataset ×3 | 欧元区利率 / HICP | ECB SDMX | 免 | 11 | **已落**（2026-11-28，25 用例；HICP 上游停用待跟进） |
 | **P0** | `provider-bis` | dataset ×4 | 政策利率 / 信贷缺口 / 房价 / REER | BIS SDMX | 免 | 11 | **已落**（2026-11-28，18 用例 + 真实读取） |
-| **P0** | `provider-worldbank` | dataset ×1 | 商品月度价（1960 起） | World Bank Pink Sheet | 免 | 13 | 待开工（2026-11-28） |
+| **P0** | `provider-worldbank` | dataset ×1 | 商品月度价（1960 起） | World Bank Pink Sheet | 免 | 13 | **已落**（2026-11-28，22 用例 + 真实读取） |
 | **P0** | `provider-sec` | detail venue + dataset | 美股公告 + XBRL | SEC EDGAR | 免 | 7 / 6 | 待开工（2026-11-28） |
 | P1 | `provider-kalshi` | venue（行情 + 执行） | 预测市场第二家 | Kalshi | 账户 | 21 | 待定（缺行情端点） |
 | P1 | `provider-defillama` | dataset ×2–3 | DeFi TVL / 稳定币 | DeFiLlama | 免 | — | 待排期（2026-11-28） |
@@ -113,13 +113,15 @@
 
 | 项 | 值 |
 |---|---|
-| 面 | `history`-only venue `cboe`（`assetClass: 'index'`、`family: 'stock'`、`1d`、`adjust: 'none'`）+ `dataset` ×1 `cboe:indices` |
-| 上游 | `cdn.cboe.com/api/global/us_indices/daily_prices/{SYMBOL}_History.csv` |
-| 形状 | CSV `DATE,OPEN,HIGH,LOW,CLOSE`；VIX 从 1990 起 |
-| 坑 | ① 必须先跟随 **307** 到 `cdn-api.cboe.com` 才 200（冒烟按「307 也算通」写）；② 只有日线，别声明分钟；③ `delayed_quotes` 与 VX 曲线被 Cloudflare 挡（403），不要接；④ 每个 symbol 接之前逐个探活 |
+| 面 | `history`-only venue `cboe`（`assetClass: 'index'`、`family: 'stock'`、`1d`、`adjust: 'none'`）+ `dataset` ×1 `cboe:vix`（VIX 一族的最新值与近期变化） |
+| 上游 | `cdn-api.cboe.com/api/global/us_indices/daily_prices/{SYMBOL}_History.csv`（直接用最终主机；`cdn.cboe.com` 同一路径会先回 307） |
+| 发布方 | **Cboe Global Markets** —— VIX / VVIX / SKEW 等指数的管理人，自己计算、自己发布（首发源，不是转载） |
+| 数据性质 | 指数日线 OHLC（不是期货、不是波动率衍生品报价）；VIX 从 1990 起，VVIX/SKEW/VIX3M/VIX9D/VIX1D 各自起点 |
+| 坑 | ① 用最终主机避免 307 依赖；② 只有日线，别声明分钟；③ `delayed_quotes` 与 VX 曲线被 Cloudflare 挡（403），不要接；④ 每个 symbol 接之前逐个探活 |
 | 验收 | 图表选 `cboe:VIX` 日线返回 > 5000 根；2020-03-16 收盘 82.69（±0.01） |
-| 依赖 / 体量 | 零依赖；400–500 行（参照 `yahoo` 489） |
-| 开工前置 | 无（CSV 实测 200） |
+| 依赖 / 体量 | 零依赖；约 900 行（含 venue + 解析 + 46 个用例） |
+| 状态 | **已落**（2026-11-28）：46 个用例（含 conformance）；VIX 9326 根、2020-03-16 = 82.69；`cboe:vix` 的 VIX = 23.81 @ 2026-11-27 |
+| 实测补丁 | **VVIX / SKEW 的 CSV 只有 `DATE,VVIX` 两列**（没有 OHLC），解析器按表头自适应；两列文件把四个价都取收盘价，不编造日内振幅 |
 
 **为什么排第二**：验证另一种形态 ——「history-only venue + 重定向」，比 catalog/history 全切面的包轻得多。
 
@@ -178,12 +180,15 @@
 |---|---|
 | 面 | `dataset` ×1：`worldbank:commodities` |
 | 上游 | `thedocs.worldbank.org/…/CMO-Historical-Data-Monthly.xlsx`（页面正则找链接） |
+| 发布方 | **World Bank** —— Pink Sheet 的发布方；价格汇编自市场报价（官方统计口径，不是交易所行情） |
+| 数据性质 | 商品月度价（70+ 品种，1960 起，名义美元；另有 2010=100 的指数页签） |
 | 参数 | `group`（energy / metals / agriculture / fertilizers / index）、`commodity`、`from` / `to`、`limit` |
 | 形状 | 月度 `[{ month, value }]`，70+ 品种 |
-| 坑 | ① 走 `binary: true` + `xlsx`（SheetJS），抄 `cnindex`；② multi-sheet + 说明行，表头按 sheet 定位，别写死行号；③ 月度不是 K 线，上图只能走 dataset 的 sparkline |
+| 坑 | ① 走 `binary: true` + `xlsx`（SheetJS），抄 `cnindex`；② 工作簿 5 个页签（Monthly Prices / Monthly Indices / Description / Index Weights / Mismatch Details），表头各自不同；③ 月度不是 K 线，只能走 dataset 的 sparkline；④ `Monthly Prices` **没有分组列**（分组只写在 Description 页签的小标题里）→ 包内维护一张关键词表；⑤ 缺值有 `…` / `...` / 空单元格三种写法，一律跳过 |
 | 验收 | 取 `energy`，Brent 覆盖 1960-01 至最近一个完整月，首行不丢 |
-| 依赖 / 体量 | `xlsx`（`cnindex` 已在用；`verify-pack` 的依赖断言要跟着改成允许 `xlsx`）；500–700 行 |
-| 开工前置 | 确认 `EgressPort` 的 `binary: true` 路径在 dataset 读上下文里可用（盘点里已核实端口签名） |
+| 依赖 / 体量 | `xlsx`（`cnindex` 已在用；`verify-pack` 的依赖断言要跟着改成允许 `xlsx`）；约 900 行 |
+| 状态 | **已落**（2026-11-28）：22 个用例；Brent 802 点（1960-01 = 1.6 → 2026-10 = 125），最近三月 90.9 / 116.8 / 125 |
+| 实测补丁 | 链接是**版本化 doc hash**（`-0050012026`），先 GET 页面正则找、失败才回退常量；`**` 后缀表示预报序列，只去星号 |
 
 ### 4.7 `provider-sec`
 
@@ -316,7 +321,7 @@
 | dataset 载荷上限 512 KiB | 全部 dataset 包 | 分页 / 参数收窄，不要整表回 |
 | 上游 429 | `provider-forex-factory`、`provider-cftc` | 包内串行 + 缓存 + 长退避 |
 | ECB `ICP` flow 已停用（最新 2025-12） | `provider-ecb` | `ecb:hicp` 换新 HICP flow；在换之前 README/CHANGELOG 已写明停用 |
-| 重定向换主机 | `provider-cboe` | 冒烟按 307 也算通；跟随默认重定向 |
+| 重定向换主机 | `provider-cboe` | 已直接用最终主机 `cdn-api.cboe.com`，不依赖 307 |
 | 新的运行期依赖 | `provider-worldbank` | 改 `verify-pack` 的断言（允许 `xlsx`），**不要删脚本** |
 | 锁文件 `minimumReleaseAge` | 有依赖变更的包 | 本机绿不算数，见 `pnpm-workspace.yaml` 顶部注释 |
 
@@ -330,4 +335,5 @@
 | 2026-11-28 | `provider-cftc` 落地（`cftc:cot`，legacy / disaggregated / TFF），P0 第一张卡转为已落。 |
 | 2026-11-28 | 插件页新增 `futures`（期货）组，`cftc` 归它；`macro`（宏观）与第一张宏观卡一起加，两者不合并。 |
 | 2026-11-28 | `provider-federal-reserve` / `provider-ecb` / `provider-bis` 落地；`macro` 组随之出现。ECB 的 `ICP` flow 被上游停用，记为跟进项。 |
+| 2026-11-28 | `provider-cboe`（venue + `cboe:vix`）与 `provider-worldbank`（`worldbank:commodities`）落地；P0 七张卡全部转已落。 |
 | 2026-11-28 | 第二版：按「一包一供应方」拆包 —— `provider-macro` 拆成 `federal-reserve` / `ecb` / `bis`，`provider-crypto-alt` 拆成 `alternative-me` / `blockchain-com`，`forex-calendar` 改名 `forex-factory`；P0 变七卡。 |

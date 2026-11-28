@@ -59,6 +59,9 @@ importers:
       dsh-invest-provider-bis:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-bis
+      dsh-invest-provider-cboe:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-cboe
       dsh-invest-provider-ccxt:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-ccxt
@@ -137,6 +140,9 @@ importers:
       dsh-invest-provider-viben:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-viben
+      dsh-invest-provider-worldbank:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-worldbank
       dsh-invest-provider-yahoo:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-yahoo
@@ -199,6 +205,24 @@ importers:
         version: 3.2.7(@types/node@22.20.5)(jsdom@26.1.0(bufferutil@4.1.0))
 
   integrations/dsh-invest-provider-bis:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/node@22.20.5)(jsdom@26.1.0(bufferutil@4.1.0))
+
+  integrations/dsh-invest-provider-cboe:
     devDependencies:
       '@types/node':
         specifier: ^22.20.5
@@ -830,6 +854,28 @@ importers:
       react-dom:
         specifier: ^18.3.1
         version: 18.3.1(react@18.3.1)
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/node@22.20.5)(jsdom@26.1.0(bufferutil@4.1.0))
+
+  integrations/dsh-invest-provider-worldbank:
+    dependencies:
+      xlsx:
+        specifier: 0.18.5
+        version: 0.18.5
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
       typescript:
         specifier: ^7.0.2
         version: 7.0.2

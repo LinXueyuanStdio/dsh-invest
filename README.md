@@ -151,6 +151,7 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 | 上交所 | [dsh-invest-provider-sse](./integrations/dsh-invest-provider-sse) | 沪市 ETF 目录 + 日线(周/月由日线聚合) |
 | 深交所 | [dsh-invest-provider-szse](./integrations/dsh-invest-provider-szse) | 深市 ETF 目录 + 日线(周/月由日线聚合) |
 | [中证 / 国证](https://www.csindex.com.cn) | [dsh-invest-provider-cnindex](./integrations/dsh-invest-provider-cnindex) | 官方指数成分、权重与估值(dataset) |
+| [Cboe](https://www.cboe.com/indices/) | [dsh-invest-provider-cboe](./integrations/dsh-invest-provider-cboe) | VIX / VVIX / SKEW 等 Cboe 指数的日线(venue)与最新截面(dataset,免 Key) |
 
 ### 🇭🇰 港股
 
@@ -192,6 +193,7 @@ Infoway 的九个市场是九个独立 venue(`infoway.us` / `.hk` / `.cn` / `.jp
 
 | 名称  | 供应商插件包 | 功能支持 |
 | ---- | ------------ | --- |
+| [World Bank](https://www.worldbank.org/en/research/commodity-markets) | [dsh-invest-provider-worldbank](./integrations/dsh-invest-provider-worldbank) | Pink Sheet 商品月度价(1960 起,70+ 品种;dataset,免 Key) |
 | [CFTC](https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm) | [dsh-invest-provider-cftc](./integrations/dsh-invest-provider-cftc) | 美国期货持仓周报(dataset `cftc:cot`):商业 / 非商业 / 管理基金的多空与周变化;legacy / 拆解 / TFF 三份报表,免 Key |
 
 ### 🏛 宏观
