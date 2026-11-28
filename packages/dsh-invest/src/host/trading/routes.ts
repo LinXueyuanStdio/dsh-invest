@@ -6,7 +6,8 @@
  *
  * @module dsh-invest/host/trading/routes
  */
-import { kindOfExecutorId } from './execution-kind.ts';
+import { kindOfExecutor, kindOfExecutorId } from './execution-kind.ts';
+import { parseExecutorId } from '../../shared/trading/executor-id.ts';
 
 import { randomUUID } from 'node:crypto';
 import { accountIdOfExecutorSession, normalizeRiskLimits, parseAccount, parseAllocation, parseExecutionInput, parseStrategy, parseOrderIntent, type Allocation, type OrderIntent, type TradingAccount } from '../../shared/trading/index.ts';
@@ -515,11 +516,12 @@ export async function handleTradingRoute(
         readonly marketType: string | undefined;
         readonly mode: string | undefined;
       } => {
-        const parts = executor.id.split(':');
+        const parsed = parseExecutorId(executor.id);
         return {
-          venue: executor.venue ?? (parts.length >= 2 ? parts[1] : undefined),
+          // 裸 id 不是执行器 id：宁可没有 venue，也不要拿整串顶替。
+          venue: executor.venue ?? (parsed.mode === undefined ? undefined : parsed.venue),
           marketType: executor.marketType,
-          mode: executor.mode ?? modeOfExecutorId(executor.id),
+          mode: executor.mode ?? parsed.mode,
         };
       };
       const selectable = runtime.executors.list().filter((executor) => executor.selectable !== false);
@@ -583,7 +585,9 @@ export async function handleTradingRoute(
         const doneSymbols = bucket?.done.size ?? 0;
         return {
           id: executor.id,
-          kind: kindOfExecutorId(executor.id),
+          kind: executor.marketType === undefined
+            ? kindOfExecutorId(executor.id)
+            : kindOfExecutor({ marketType: executor.marketType, venue }),
           modes: executor.modes,
           orderTypes: executor.orderTypes ?? ['limit'],
           orderEntryTypes: executor.orderEntryTypes ?? (executor.modes.includes('paper') ? ORDER_ENTRY_TYPES : (executor.orderTypes ?? ['limit'])),
