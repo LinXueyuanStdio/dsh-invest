@@ -15,7 +15,6 @@ export interface ExecutorSessionSurfaceProps {
   readonly chatConversation?: import('dsh-invest-executor-session-ui').ExecutorConversationSnapshot;
   onUi(action: SessionUiAction): void;
   onDecideApproval?(actionId: string, outcome: 'approved' | 'rejected'): void;
-  onPause?(): void;
   onStop?(): void;
   onApprovalPolicy?(actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent'): void;
   /** 页面栈里的返回键；局部视图（底页/面板）不传。 */

@@ -129,7 +129,7 @@ export function unlinkExecutorSession(executorSessionId: string): Promise<unknow
   return call(`/${encodeURIComponent(executorSessionId)}/unlink`, { method: 'POST' });
 }
 
-export function controlExecutorSession(executorSessionId: string, action: 'pause' | 'resume' | 'stop'): Promise<unknown> {
+export function controlExecutorSession(executorSessionId: string, action: 'stop'): Promise<unknown> {
   return call(`/${encodeURIComponent(executorSessionId)}/${action}`, { method: 'POST' });
 }
 

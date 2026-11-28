@@ -1,6 +1,7 @@
 import type { ExecutorSessionApi, ExecutorSessionRecord, ExecutorSessionSource } from 'dsh-invest-executor-api';
 import { createExecutorSessionRoutes } from 'dsh-invest-executor-api';
 import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
+import { SessionLifecycleError } from 'dsh-invest-executor-session';
 import type { TriggerFireResult } from './executor-session-triggers.ts';
 import type { ExecutorEquityQuery } from './executor-session-equity.ts';
 
@@ -29,7 +30,7 @@ export interface ExecutorApiHostOptions {
   readonly onError?: (error: unknown) => void;
   readonly decideApproval?: (executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected') => boolean | Promise<boolean>;
   readonly setApprovalPolicy?: (executorSessionId: string, actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent') => boolean | Promise<boolean>;
-  readonly controlSession?: (executorSessionId: string, action: 'pause' | 'resume' | 'stop') => boolean | Promise<boolean>;
+  readonly controlSession?: (executorSessionId: string) => boolean | Promise<boolean>;
   /** 新执行会话的权益曲线；GET 时按账户采样一次再返回。 */
   readonly readEquity?: (
     executorSessionId: string,
@@ -185,9 +186,25 @@ export function createExecutorRouteHandler(
         response.end(JSON.stringify(result));
         return true;
       }
-      const control = /^\/executor-sessions\/([^/]+)\/(pause|resume|stop)$/.exec(route);
+      const control = /^\/executor-sessions\/([^/]+)\/stop$/.exec(route);
       if (control !== null && (request.method ?? 'GET').toUpperCase() === 'POST' && options.controlSession !== undefined) {
-        const ok = await options.controlSession(decodeURIComponent(control[1]!), control[2] as 'pause' | 'resume' | 'stop');
+        let ok: boolean;
+        try {
+          ok = await options.controlSession(decodeURIComponent(control[1]!));
+        } catch (error) {
+          /*
+           * created 没有到 stopped 的合法迁移，service 拒绝时会抛出状态机错误。
+           * 那是「当前状态不允许」，不是服务端故障 —— 500 会让客户端把整页换成
+           * 读取失败，而它其实只是命令被拒。
+           */
+          if (error instanceof SessionLifecycleError && (error.code === 'invalid-transition' || error.code === 'closed')) {
+            response.statusCode = 409;
+            response.setHeader('content-type', 'application/json; charset=utf-8');
+            response.end(JSON.stringify({ code: 'invalid-state', message: '当前状态不允许这个操作' }));
+            return true;
+          }
+          throw error;
+        }
         response.statusCode = ok ? 200 : 409;
         response.setHeader('content-type', 'application/json; charset=utf-8');
         response.end(JSON.stringify(ok ? { ok: true } : { code: 'invalid-state', message: '当前状态不允许这个操作' }));
