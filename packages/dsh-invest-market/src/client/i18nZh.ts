@@ -298,6 +298,8 @@ export const DICT_ZH = {
   'options.last': '最新',
   'options.pct': '涨跌幅',
   'options.oi': '持仓量',
+  'options.delta': 'Delta',
+  'options.iv': '隐含波动率',
   'options.call': '认购',
   'options.put': '认沽',
   'options.emptyHint': '这个 ETF 没有近月期权。',

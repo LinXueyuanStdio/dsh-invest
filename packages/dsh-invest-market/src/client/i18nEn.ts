@@ -298,6 +298,8 @@ export const DICT_EN = {
   'options.last': 'Last',
   'options.pct': 'Change %',
   'options.oi': 'Open interest',
+  'options.delta': 'Delta',
+  'options.iv': 'Implied vol',
   'options.call': 'Call',
   'options.put': 'Put',
   'options.emptyHint': 'No near-month options for this ETF.',

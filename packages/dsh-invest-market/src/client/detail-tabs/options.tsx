@@ -1,5 +1,5 @@
 /**
- * ETF「期权链」tab（新浪近月 T 型报价）。
+ * ETF「期权链」tab（新浪近月 T 型报价 + 希腊字母/隐含波动率）。
  *
  * @module dsh-invest-market/client/detail-tabs/options
  */
@@ -50,6 +50,8 @@ function OptionsBody(props: {
               <th>{t('options.last')}</th>
               <th>{t('options.pct')}</th>
               <th>{t('options.oi')}</th>
+              <th>{t('options.delta')}</th>
+              <th>{t('options.iv')}</th>
             </tr>
           </thead>
           <tbody>
@@ -63,6 +65,8 @@ function OptionsBody(props: {
                   {row.changePct === undefined ? '—' : `${row.changePct.toFixed(2)}%`}
                 </td>
                 <td>{row.openInterest?.toLocaleString() ?? '—'}</td>
+                <td>{row.delta?.toFixed(4) ?? '—'}</td>
+                <td>{row.ivPct === undefined ? '—' : `${row.ivPct.toFixed(2)}%`}</td>
               </tr>
             ))}
           </tbody>
