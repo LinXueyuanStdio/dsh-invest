@@ -4,8 +4,9 @@
  * 这一支只钉两件事,都是**结构约束**而不是取数行为(那在 dataset-store 的用例里):
  *  1. 数据面**没有 `read`** —— 一旦有,卡片就会在「等推送」与「自己拉一次」之间分叉,
  *     前端轮询会以第二种形态长回来;
- *  2. 四个方法只是 store 的转交,包括 R7 的缺省参数归一(`undefined`/`null` → `{}`)。
- *     归一必须在入口做:store 自己也会归一,但订阅帧与 key 只认入口这一份。
+ *  2. 方法与 store 的转交,包括 R7 的缺省参数归一(`undefined`/`null` → `{}`)。
+ *     归一必须在入口做:store 自己也会归一,但订阅帧与 key 只认入口这一份;
+ *  3. 场景走 `data.scene`,与 dataset 分成两个入口 —— 宿主要靠入口区分两种 id。
  *
  * @module tests/client/data-api
  */
@@ -43,6 +44,15 @@ function fakeStore() {
     ): (() => void) => unsubscribe),
     refresh: vi.fn((_dataset: string, _params: unknown): void => { /* 替身不打上游 */ }),
     peek: vi.fn((_dataset: string, _params: unknown): DatasetEvent | undefined => undefined),
+    subscribeScene: vi.fn((
+      _scene: string,
+      _params: unknown,
+      _onData: DatasetDataHandler,
+      _onError?: DatasetErrorHandler,
+      _onStatus?: (status: StreamStatus) => void,
+    ): (() => void) => unsubscribe),
+    refreshScene: vi.fn((_scene: string, _params: unknown): void => { /* 替身不打上游 */ }),
+    peekScene: vi.fn((_scene: string, _params: unknown): DatasetEvent | undefined => undefined),
     status: vi.fn((): StreamStatus => 'retrying'),
     reconnect: vi.fn(),
     dispose: vi.fn(),
@@ -54,18 +64,54 @@ describe('InvestDataApi', () => {
   // 账本是模块级槽位：每个用例结束都恢复成「没有装过」。
   afterEach(() => { installDatasetStore(undefined); });
 
-  it('只有 subscribe / refresh / peek / status —— 没有 read', () => {
+  it('只有 subscribe / refresh / peek / status / scene —— 没有 read', () => {
     const { store } = fakeStore();
     const api = createInvestDataApi({ store });
 
     expect('read' in api).toBe(false);
-    expect(Object.keys(api).sort()).toEqual(['peek', 'refresh', 'status', 'subscribe']);
-    expect(api.subscribe).toBeTypeOf('function');
-    expect(api.refresh).toBeTypeOf('function');
-    expect(api.peek).toBeTypeOf('function');
-    expect(api.status).toBeTypeOf('function');
+    expect(Object.keys(api).sort()).toEqual(['peek', 'refresh', 'scene', 'status', 'subscribe']);
+    for (const name of ['subscribe', 'refresh', 'peek', 'status'] as const) {
+      expect(api[name]).toBeTypeOf('function');
+    }
+    expect(Object.keys(api.scene).sort()).toEqual(['peek', 'refresh', 'subscribe']);
     // store 自己的生命周期方法不借数据面漏出去。
     expect('dispose' in api).toBe(false);
+  });
+
+  it('scene 面转交 subscribeScene / refreshScene / peekScene，与 dataset 分开', () => {
+    const { store, unsubscribe } = fakeStore();
+    const api = createInvestDataApi({ store });
+    const onData = vi.fn();
+    const onError = vi.fn();
+    const onStatus = vi.fn();
+
+    const off = api.scene.subscribe('home:ranking:eastmoney.a-share-gainers', { limit: 100 }, onData, onError, onStatus);
+    expect(store.subscribeScene.mock.calls[0]).toEqual([
+      'home:ranking:eastmoney.a-share-gainers',
+      { limit: 100 },
+      onData,
+      onError,
+      onStatus,
+    ]);
+    expect(store.subscribe).not.toHaveBeenCalled();
+    expect(off).toBe(unsubscribe);
+
+    api.scene.refresh('home:ranking:eastmoney.a-share-gainers');
+    expect(store.refreshScene).toHaveBeenCalledWith('home:ranking:eastmoney.a-share-gainers', {});
+    expect(store.refresh).not.toHaveBeenCalled();
+
+    api.scene.peek('home:ranking:eastmoney.a-share-gainers');
+    expect(store.peekScene).toHaveBeenCalledWith('home:ranking:eastmoney.a-share-gainers', {});
+    expect(store.peek).not.toHaveBeenCalled();
+  });
+
+  it('没有账本时场景订阅也报一次可重试的失败', () => {
+    const api = createInvestDataApi({ warn: () => {} });
+    const onError = vi.fn();
+    const onStatus = vi.fn();
+    api.scene.subscribe('home:ranking:x', {}, () => {}, onError, onStatus);
+    expect(onStatus).toHaveBeenCalledWith('down');
+    expect(onError.mock.calls[0]![0].message).toContain('home:ranking:x');
   });
 
   it('subscribe 原样转发,并返回 store 的退订', () => {

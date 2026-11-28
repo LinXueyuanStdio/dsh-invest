@@ -77,12 +77,15 @@ export function fakeDataPort(input: {
   readonly value?: unknown;
   readonly quotes?: readonly CanvasQuote[];
   readonly fail?: { readonly code: string; readonly message: string };
-}): CanvasCardDataPort & { readonly calls: { readonly subscribes: number; readonly quotes: number } } {
-  const calls = { subscribes: 0, quotes: 0 };
+}): CanvasCardDataPort & {
+  readonly calls: { readonly subscribes: number; readonly quotes: number; readonly vias: Array<string | undefined> };
+} {
+  const calls = { subscribes: 0, quotes: 0, vias: [] as Array<string | undefined> };
   return {
     calls,
-    subscribe(_id, _params, onData, onError) {
+    subscribe(_id, _params, onData, onError, _onStatus, via) {
       calls.subscribes += 1;
+      calls.vias.push(via);
       void Promise.resolve().then(() => {
         if (input.fail !== undefined) onError?.(input.fail.code, input.fail.message);
         else onData(input.value, { asOf: Date.now() });

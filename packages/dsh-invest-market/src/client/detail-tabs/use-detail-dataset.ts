@@ -10,9 +10,11 @@ import { useDataset, type DatasetState } from '../use-dataset.ts';
 
 /** 一条详情数据来源。 */
 export interface DetailSource {
-  /** `<plugin>:<local>`。 */
+  /** dataset id，或（`scene: true` 时）场景 id。 */
   readonly id: string;
   readonly params: Readonly<Record<string, unknown>>;
+  /** `id` 是场景（虚拟 dataset）。 */
+  readonly scene?: boolean;
 }
 
 /**
@@ -27,5 +29,7 @@ export function useDetailDataset<T>(
   cache: DatasetCache,
   source: DetailSource,
 ): DatasetState<T> {
-  return useDataset<T>(data, source.id, source.params, 0, cache);
+  return useDataset<T>(data, source.id, source.params, 0, cache, {
+    ...(source.scene === true ? { scene: true } : {}),
+  });
 }

@@ -63,13 +63,17 @@ function makeSlots(entries: unknown[]): {
 }
 
 function makeData(): InvestDataApi {
+  const subscribe = ((dataset: string, _params: unknown, onData: (event: { data: unknown; asOf: number }) => void) => {
+    onData({ data: { items: [{ id: `${dataset}-1`, name: dataset, changePct: 1 }] }, asOf: 1 });
+    return () => undefined;
+  }) as unknown as InvestDataApi['subscribe'];
+  const refresh = vi.fn();
+  const peek = vi.fn();
   return {
-    subscribe: ((dataset: string, _params: unknown, onData: (event: { data: unknown; asOf: number }) => void) => {
-      onData({ data: { items: [{ id: `${dataset}-1`, name: dataset, changePct: 1 }] }, asOf: 1 });
-      return () => undefined;
-    }) as unknown as InvestDataApi['subscribe'],
-    refresh: vi.fn(),
-    peek: vi.fn(),
+    subscribe,
+    refresh,
+    peek,
+    scene: { subscribe, refresh, peek },
     status: () => 'live' as const,
   };
 }
@@ -129,14 +133,16 @@ describe('榜单页', () => {
 
   it('不可见的类目不订阅，切过去才订阅', async () => {
     const subscribed: string[] = [];
-    const data = {
-      subscribe: ((dataset: string, _params: unknown, onData: (event: { data: unknown; asOf: number }) => void) => {
-        subscribed.push(dataset);
-        onData({ data: { items: [{ id: `${dataset}-1`, name: dataset, changePct: 1 }] }, asOf: 1 });
-        return () => undefined;
-      }) as unknown as InvestDataApi['subscribe'],
+    const subscribe = ((dataset: string, _params: unknown, onData: (event: { data: unknown; asOf: number }) => void) => {
+      subscribed.push(dataset);
+      onData({ data: { items: [{ id: `${dataset}-1`, name: dataset, changePct: 1 }] }, asOf: 1 });
+      return () => undefined;
+    }) as unknown as InvestDataApi['subscribe'];
+    const data: InvestDataApi = {
+      subscribe,
       refresh: vi.fn(),
       peek: vi.fn(),
+      scene: { subscribe, refresh: vi.fn(), peek: vi.fn() },
       status: () => 'live' as const,
     };
     const host = makeSlots([

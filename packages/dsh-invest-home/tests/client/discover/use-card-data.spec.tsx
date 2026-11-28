@@ -33,6 +33,8 @@ interface FakeData {
   readonly api: InvestDataApi;
   readonly subscribe: ReturnType<typeof vi.fn>;
   readonly refresh: ReturnType<typeof vi.fn>;
+  readonly subscribeScene: ReturnType<typeof vi.fn>;
+  readonly refreshScene: ReturnType<typeof vi.fn>;
   readonly subs: FakeSubscription[];
   emit(dataset: string, event: { readonly data: unknown; readonly asOf: number; readonly stale?: true; readonly source?: string; readonly degraded?: true }): void;
   emitError(dataset: string, error: unknown): void;
@@ -42,7 +44,8 @@ interface FakeData {
 /** 一份只有推送的数据面替身:记录订阅,允许手动推帧/报错/报状态。 */
 function makeData(): FakeData {
   const subs: FakeSubscription[] = [];
-  const subscribe = vi.fn((
+  /** 记一条订阅；dataset 与场景各用一个 mock，测试才能断言走了哪个入口。 */
+  const recorder = () => vi.fn((
     dataset: string,
     params: unknown,
     onData: FakeSubscription['onData'],
@@ -62,16 +65,26 @@ function makeData(): FakeData {
     onStatus?.('live');
     return off;
   });
+  const subscribe = recorder();
+  const subscribeScene = recorder();
   const refresh = vi.fn();
+  const refreshScene = vi.fn();
   return {
     api: {
       subscribe: subscribe as unknown as InvestDataApi['subscribe'],
       refresh: refresh as unknown as InvestDataApi['refresh'],
       peek: vi.fn(),
+      scene: {
+        subscribe: subscribeScene as unknown as InvestDataApi['subscribe'],
+        refresh: refreshScene as unknown as InvestDataApi['refresh'],
+        peek: vi.fn(),
+      },
       status: () => 'live' as const,
     },
     subscribe,
     refresh,
+    subscribeScene,
+    refreshScene,
     subs,
     emit(dataset, event) {
       for (const sub of subs.filter((one) => one.dataset === dataset)) sub.onData(event);
@@ -625,9 +638,10 @@ describe('场景解析', () => {
       active: true,
     }));
     await advance(300);
-    expect(data.subscribe).toHaveBeenCalledTimes(1);
-    expect(data.subscribe.mock.calls[0]?.[0]).toBe('market:global');
-    expect(data.subscribe.mock.calls[0]?.[1]).toEqual({ market: 'global' });
+    expect(data.subscribeScene).toHaveBeenCalledTimes(1);
+    expect(data.subscribe.mock.calls.length).toBe(0);
+    expect(data.subscribeScene.mock.calls[0]?.[0]).toBe('market:global');
+    expect(data.subscribeScene.mock.calls[0]?.[1]).toEqual({ market: 'global' });
 
     await flush(() => { data.emit('market:global', { data: { ok: true }, asOf: 5 }); });
     expect(mounted.text()).toBe('ready:{"ok":true}:5');
@@ -686,7 +700,8 @@ describe('场景解析', () => {
     await flush(() => { data.emitError('market:global', { code: 'upstream-error', message: '上游挂了' }); });
     const retry = buttonNamed(mounted, DICT_ZH['card.retry']);
     await flush(() => { retry?.click(); });
-    expect(data.refresh).toHaveBeenCalledWith('market:global', {});
+    expect(data.refreshScene).toHaveBeenCalledWith('market:global', {});
+    expect(data.refresh).not.toHaveBeenCalled();
   });
 });
 

@@ -29,6 +29,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import { cardCacheKeyOf } from '../../shared/card-cache.ts';
 import type { HomeCardData, HomeCardDatasetRef, HomeCardResolved } from '../../shared/cards.ts';
+import type { DatasetVia } from 'dsh-invest/client/service';
 import { defaultCardCache, type CardCache } from './cache.ts';
 
 /** 挂载防抖:首屏一屏内的卡不必在同一毫秒一起订阅。 */
@@ -136,11 +137,17 @@ function cardDataOf(frame: Frame | undefined): HomeCardData {
  * @param dataset - 这条 demand 的 dataset;没有 dataset 的卡是 `static`。
  * @returns 可立即用的视图;store 里没有这一帧时为 undefined。
  */
-function seedOf(data: InvestDataApi, dataset: HomeCardDatasetRef | HomeCardResolved | undefined): HomeCardData | undefined {
+function seedOf(
+  data: InvestDataApi,
+  dataset: HomeCardDatasetRef | HomeCardResolved | undefined,
+  via: DatasetVia,
+): HomeCardData | undefined {
   if (dataset === undefined) return { status: 'static' };
   let event: unknown;
   try {
-    event = data.peek(dataset.id, dataset.params ?? {});
+    event = via === 'scene'
+      ? data.scene.peek(dataset.id, dataset.params ?? {})
+      : data.peek(dataset.id, dataset.params ?? {});
   } catch {
     return undefined;
   }
@@ -200,21 +207,24 @@ function observeTarget(targetRef: UseCardDataOptions['targetRef']): boolean {
 export function useCardData(options: UseCardDataOptions): HomeCardData {
   const { data, dataset, active, targetRef, locale, minIntervalMs } = options;
   const target = options.resolved ?? dataset;
+  /** 目标由宿主解析:场景走 `data.scene`,dataset 走 `data`。 */
+  const via: DatasetVia = options.resolved?.via ?? 'dataset';
   const cache = options.cache ?? defaultCardCache;
-  const key = target === undefined ? '' : canonicalDatasetKey(target);
+  const key = target === undefined ? '' : `${via}\u0000${canonicalDatasetKey(target)}`;
   const fallbackKey = dataset === undefined || options.resolved === undefined ? '' : canonicalDatasetKey(dataset);
   const staleAfter = staleAfterMs(minIntervalMs);
 
   // retry 与定时器回调都读最新的 data/dataset/locale;不捕获旧闭包。
   const dataRef = useRef(data);
   const dataTargetRef = useRef(target);
+  const viaRef = useRef<DatasetVia>(via);
   const fallbackRef = useRef(options.resolved === undefined ? undefined : dataset);
   const localeRef = useRef(locale);
 
   // 场景优先；迁移期先从兜底 dataset 的 store 帧/缓存取种子，避免首帧前闪空。
   const seedCard = (): HomeCardData | undefined =>
-    seedOf(data, target)
-    ?? (options.resolved === undefined || dataset === undefined ? undefined : seedOf(data, dataset));
+    seedOf(data, target, via)
+    ?? (options.resolved === undefined || dataset === undefined ? undefined : seedOf(data, dataset, 'dataset'));
 
   const [state, setState] = useState<HomeCardData>(() =>
     seedCard() ?? (target === undefined ? { status: 'static' } : { status: 'loading' }));
@@ -269,6 +279,7 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
   useEffect(() => {
     dataRef.current = data;
     dataTargetRef.current = target;
+    viaRef.current = via;
     fallbackRef.current = options.resolved === undefined ? undefined : dataset;
     localeRef.current = locale;
     stateRef.current = state;
@@ -289,7 +300,10 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
     setState(loading);
     armRef.current?.();
     try {
-      dataRef.current.refresh(current.id, current.params ?? {});
+      const api = dataRef.current;
+      const via = viaRef.current;
+      if (via === 'scene') api.scene.refresh(current.id, current.params ?? {});
+      else api.refresh(current.id, current.params ?? {});
     } catch {
       // 旧 store / 替代实现没有 refresh:保持 loading,用户还能等下一帧。
     }
@@ -407,9 +421,11 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
      */
     if (stateRef.current.status !== 'ready' && stateRef.current.status !== 'empty') arm();
 
+    const via = viaRef.current;
     debounce = setTimeout(() => {
       try {
-        off = data.subscribe(
+        const face = via === 'scene' ? data.scene : data;
+        off = face.subscribe(
           current.id,
           current.params ?? {},
           (frame: Frame) => {

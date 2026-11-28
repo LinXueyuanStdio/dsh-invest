@@ -16,6 +16,7 @@
 import {
   DATASET_FLOOR_MS,
   datasetTopicKey,
+  isDatasetId,
   type DatasetEvent,
   type DatasetProvider,
 } from '../../../shared/invest/dataset.ts';
@@ -32,15 +33,18 @@ export interface DatasetPlannerOptions {
   readonly hub: DatasetHub;
   /** 按 id 取 provider；被撤销后返回 undefined。 */
   readonly providerOf: (id: string) => DatasetProvider | undefined;
-  /** 场景读端口：provider 表里没有的 id 交给它判是不是场景。 */
+  /** 场景读端口：key 显式声明 `scene: true` 时用它解析。 */
   readonly scenes?: Pick<SceneReadPort, 'has' | 'floorMs'>;
   readonly workspaceOf?: (sessionId?: string) => Promise<string | undefined> | string | undefined;
 }
 
 /** 归一后的 key。 */
 interface DatasetKey {
+  /** dataset id，或（`scene: true` 时）场景 id。 */
   readonly dataset: string;
   readonly params?: Record<string, unknown>;
+  /** 显式场景订阅：key 是场景 id，不查 provider。 */
+  readonly scene?: true;
 }
 
 /** 一个 `bad-args` 错误。 */
@@ -57,14 +61,18 @@ export function normalizeDatasetKey(raw: unknown): DatasetKey {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) badArgs('key 必须是对象');
   const row = raw as Record<string, unknown>;
   const dataset = row['dataset'];
+  const scene = row['scene'];
+  if (scene !== undefined && typeof scene !== 'boolean') badArgs('scene 必须是布尔');
   /*
-   * key 是「主题 id」：dataset id 或场景 id。场景是虚拟 dataset，客户端直接发它，
-   * 而场景 id 允许多一段平面（`home:ranking:<id>`、`bars:history:stock:cn`）。
-   * 只认 dataset 形状会把它们打成 bad-args；isSceneId 的字符集与 dataset id 相同，
-   * 只是多允许冒号后的平面段。
+   * 场景 id 与 dataset id 不同形（场景多允许平面段，`home:ranking:<id>`、
+   * `bars:history:stock:cn`），不能靠 id 形状区分；订阅方用 `scene: true` 显式声明。
    */
-  if (typeof dataset !== 'string' || !isSceneId(dataset)) {
-    badArgs('dataset / 场景 id 需要 <plugin>:<local> 形状的 id');
+  if (scene === true) {
+    if (typeof dataset !== 'string' || !isSceneId(dataset)) {
+      badArgs('场景 id 需要 <plugin>:<local>[:<plane>] 形状');
+    }
+  } else if (typeof dataset !== 'string' || !isDatasetId(dataset)) {
+    badArgs('dataset 需要 <plugin>:<local> 形状的 id');
   }
   const params = row['params'];
   if (params !== undefined && (typeof params !== 'object' || params === null || Array.isArray(params))) {
@@ -73,6 +81,7 @@ export function normalizeDatasetKey(raw: unknown): DatasetKey {
   return {
     dataset,
     ...(params === undefined ? {} : { params: params as Record<string, unknown> }),
+    ...(scene === true ? { scene: true as const } : {}),
   };
 }
 
@@ -84,7 +93,8 @@ export function normalizeDatasetKey(raw: unknown): DatasetKey {
 export function createDatasetPlanner(options: DatasetPlannerOptions): MuxPlanner {
   return async (request) => {
     const key = normalizeDatasetKey(request.key);
-    const provider = options.providerOf(key.dataset);
+    const isScene = key.scene === true;
+    const provider = isScene ? undefined : options.providerOf(key.dataset);
 
     let workspace: string | undefined;
     try {
@@ -95,37 +105,40 @@ export function createDatasetPlanner(options: DatasetPlannerOptions): MuxPlanner
     const identity = datasetTopicKey(workspace, key.dataset, key.params);
 
     /*
-     * 场景是「虚拟 dataset」：`DatasetHub` 已经实现了「先场景、后 provider」的解析，
-     * 这里不再自己判 provider 表；场景没有 provider 载荷 schema，版本协商不适用。
+     * 场景是「虚拟 dataset」，但解析是显式的：只有 `scene: true` 的 key 才查场景表。
+     * 场景没有 provider 载荷 schema，版本协商不适用。
      */
-    if (provider === undefined) {
-      if (options.scenes?.has(key.dataset) === true) {
-        const floorMs = options.scenes.floorMs(key.dataset);
-        return {
-          identity,
-          open: async (sink) => {
-            const subscription = await options.hub.subscribe(key.dataset, key.params ?? {}, workspace, {
-              push(event) {
-                sink.push(event.data, {
-                  asOf: event.asOf,
-                  ...(event.stale === true ? { stale: true as const } : {}),
-                  ...(event.source === undefined ? {} : { source: event.source }),
-                  ...(event.degraded === true ? { degraded: true as const } : {}),
-                });
-                return true;
-              },
-              status: (state) => sink.status(state),
-              error: (failure) => sink.error(failure.code, failure.message),
-            } satisfies TopicSink<DatasetEvent>);
-            return {
-              stop: () => { subscription.stop(); },
-              refresh: () => { options.hub.refresh(subscription.key); },
-              mode: 'poll' as const,
-              intervalMs: Math.max(1_000, floorMs),
-            };
-          },
-        };
+    if (isScene) {
+      if (options.scenes?.has(key.dataset) !== true) {
+        throw Object.assign(new Error(`没有注册场景 '${key.dataset}'`), { code: 'not-covered' });
       }
+      const floorMs = options.scenes.floorMs(key.dataset);
+      return {
+        identity,
+        open: async (sink) => {
+          const subscription = await options.hub.subscribe(key.dataset, key.params ?? {}, workspace, {
+            push(event) {
+              sink.push(event.data, {
+                asOf: event.asOf,
+                ...(event.stale === true ? { stale: true as const } : {}),
+                ...(event.source === undefined ? {} : { source: event.source }),
+                ...(event.degraded === true ? { degraded: true as const } : {}),
+              });
+              return true;
+            },
+            status: (state) => sink.status(state),
+            error: (failure) => sink.error(failure.code, failure.message),
+          } satisfies TopicSink<DatasetEvent>, 'scene');
+          return {
+            stop: () => { subscription.stop(); },
+            refresh: () => { options.hub.refresh(subscription.key); },
+            mode: 'poll' as const,
+            intervalMs: Math.max(1_000, floorMs),
+          };
+        },
+      };
+    }
+    if (provider === undefined) {
       throw Object.assign(new Error(`没有注册 dataset '${key.dataset}'`), { code: 'not-covered' });
     }
 
@@ -171,7 +184,7 @@ export function createDatasetPlanner(options: DatasetPlannerOptions): MuxPlanner
           },
           status: (state) => sink.status(state),
           error: (failure) => sink.error(failure.code, failure.message),
-        } satisfies TopicSink<DatasetEvent>);
+        } satisfies TopicSink<DatasetEvent>, 'dataset');
         return {
           stop: () => { subscription.stop(); },
           refresh: () => { options.hub.refresh(subscription.key); },

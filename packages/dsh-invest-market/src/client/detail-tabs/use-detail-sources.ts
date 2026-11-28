@@ -42,7 +42,9 @@ export function useDetailSources<T>(
   const keys = sources.map(sourceKey).join('|');
   const [cursor, setCursor] = useState(0);
   const active = sources[Math.min(cursor, sources.length - 1)]!;
-  const state = useDataset<T>(data, active.id, active.params, cursor, cache);
+  const state = useDataset<T>(data, active.id, active.params, cursor, cache, {
+    ...(active.scene === true ? { scene: true } : {}),
+  });
   const errorCode = state.status === 'error' ? state.code : '';
 
   // 来源列表变化（换标的/换来源集合）时回到第一个；第一次挂载也会跑一次，幂等。

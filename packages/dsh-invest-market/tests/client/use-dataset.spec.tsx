@@ -36,7 +36,7 @@ function fakeData(seed?: Frame) {
     onStatus?: (status: string) => void;
   } = {};
   let closed = 0;
-  const subscribe = vi.fn((
+  const recorder = () => vi.fn((
     _id: string,
     _params: unknown,
     onData: (frame: Frame) => void,
@@ -50,15 +50,25 @@ function fakeData(seed?: Frame) {
       handlers = {};
     };
   });
+  const subscribe = recorder();
+  const subscribeScene = recorder();
+  const peekScene = vi.fn(() => seed as never);
   const api: InvestDataApi = {
     subscribe: subscribe as unknown as InvestDataApi['subscribe'],
     refresh: vi.fn(),
     peek: vi.fn(() => seed as never),
     status: () => 'live',
+    scene: {
+      subscribe: subscribeScene as unknown as InvestDataApi['subscribe'],
+      refresh: vi.fn(),
+      peek: peekScene,
+    },
   };
   return {
     api,
     subscribe,
+    subscribeScene,
+    peekScene,
     closed: () => closed,
     emit: (frame: Frame) => { handlers.onData?.(frame); },
     fail: (error: unknown) => { handlers.onError?.(error); },
@@ -91,7 +101,23 @@ function Probe(props: { data: InvestDataApi; nonce?: number; cache?: DatasetCach
       : null);
 }
 
+/** 探针：场景订阅（`scene: true`）。 */
+function SceneProbe(props: { data: InvestDataApi }) {
+  const state = useDataset<{ n: number }>(props.data, 'market:global', { market: 'global' }, 0, undefined, { scene: true });
+  return createElement('span', { 'data-testid': 'status' }, state.status);
+}
+
 describe('useDataset', () => {
+  it('scene: true 时走 data.scene，旧值也从场景面取', async () => {
+    const fake = fakeData({ data: { n: 9 }, asOf: 5 });
+    mounted = mount(createElement(SceneProbe, { data: fake.api }));
+    await settle();
+    expect(fake.subscribeScene).toHaveBeenCalledWith('market:global', { market: 'global' }, expect.any(Function), expect.any(Function), expect.any(Function));
+    expect(fake.subscribe).not.toHaveBeenCalled();
+    expect(fake.peekScene).toHaveBeenCalledWith('market:global', { market: 'global' });
+    expect(mounted.query('[data-testid="status"]')?.textContent).toBe('ready');
+  });
+
   it('初始 loading；收到帧后 ready；空帧是 empty', async () => {
     const fake = fakeData();
     mounted = mount(createElement(Probe, { data: fake.api }));

@@ -19,6 +19,7 @@ import type { DataError } from '../../src/shared/market/result.ts';
 interface SubscribeCall {
   readonly dataset: string;
   readonly params: unknown;
+  readonly via: 'dataset' | 'scene';
   readonly onData: (event: DatasetEvent) => void;
   readonly onError?: (error: DataError) => void;
 }
@@ -55,10 +56,11 @@ function fakeStream() {
   const subscribeDataset = vi.fn((
     dataset: string,
     params: unknown,
+    via: 'dataset' | 'scene',
     onData: (event: DatasetEvent) => void,
     onError?: (error: DataError) => void,
   ): DatasetStreamHandle => {
-    calls.push({ dataset, params, onData, onError });
+    calls.push({ dataset, params, via, onData, onError });
     const handle = new FakeHandle();
     handles.push(handle);
     return handle;
@@ -440,5 +442,38 @@ describe('dataset 快照缓存', () => {
     const second = createDatasetStore({ stream: fakeStream(), storage, now: () => 1_000 + 25 * 60 * 60 * 1000 });
     expect(second.peek('x:y', {})).toBeUndefined();
     second.dispose();
+  });
+});
+
+describe('dataset store 场景身份', () => {
+  it('同一个 id 按 dataset 与按场景订阅是两条账', () => {
+    const stream = fakeStream();
+    const store = createDatasetStore({ stream });
+    store.subscribe('market:global', {}, () => {});
+    store.subscribeScene('market:global', {}, () => {});
+    expect(stream.subscribeDataset).toHaveBeenCalledTimes(2);
+    expect(stream.calls.map((call) => call.via)).toEqual(['dataset', 'scene']);
+    store.dispose();
+  });
+
+  it('peek 与 peekScene 各认各的帧', () => {
+    const stream = fakeStream();
+    const store = createDatasetStore({ stream });
+    store.subscribeScene('home:ranking:x', { limit: 3 }, () => {});
+    stream.emit(0, { data: { items: 1 }, asOf: 7 });
+    expect(store.peekScene('home:ranking:x', { limit: 3 })).toMatchObject({ data: { items: 1 } });
+    expect(store.peek('home:ranking:x', { limit: 3 })).toBeUndefined();
+    store.dispose();
+  });
+
+  it('refreshScene 只刷新场景那条句柄', () => {
+    const stream = fakeStream();
+    const store = createDatasetStore({ stream });
+    store.subscribe('x:y', {}, () => {});
+    store.subscribeScene('x:y', {}, () => {});
+    store.refreshScene('x:y', {});
+    expect(stream.handles[0]!.refresh).not.toHaveBeenCalled();
+    expect(stream.handles[1]!.refresh).toHaveBeenCalledTimes(1);
+    store.dispose();
   });
 });

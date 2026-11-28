@@ -26,6 +26,14 @@ export const DATASET_PAYLOAD_MAX_BYTES = 524288;
 export const DATASET_MAX_DEPTH = 8;
 
 /**
+ * 一条订阅的来源：provider 直连的 dataset，还是场景（虚拟 dataset）。
+ *
+ * 场景 id 允许多一段平面，dataset id 不允许，所以两者不能靠 id 形状区分；
+ * 订阅方必须显式声明，宿主不再按 id 猜。
+ */
+export type DatasetVia = 'dataset' | 'scene';
+
+/**
  * dataset id：`<plugin>:<local>`，两段都非空且小写。
  *
  * 与 venue id 的同一条理由：id 会出现在 WS 帧、HTTP 路由与日志里，大小写混用会让

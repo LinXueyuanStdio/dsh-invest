@@ -98,7 +98,7 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
    * 壳只订阅一条指数：页头的「交易中 / 已收盘」是 A 股时段，用户最先看的就是它。
    * A 股分类页会再订阅同一条，核心的数据层按 key 去重，不会打两次上游。
    */
-  const indices = useDataset<IndexQuotesPayload>(data, SCENE_A_SHARE_INDICES, undefined, nonce, cache);
+  const indices = useDataset<IndexQuotesPayload>(data, SCENE_A_SHARE_INDICES, undefined, nonce, cache, { scene: true });
   const reported = indices.status === 'ready' ? indices.value.marketStatus : undefined;
   const phase = resolveMarketPhase(isMarketStatus(reported) ? reported : undefined, now());
 

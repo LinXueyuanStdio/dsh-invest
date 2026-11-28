@@ -8,7 +8,7 @@
 
 import type { OHLCV } from '@luxalgo/vela';
 import type { ContractSpec, MarketFamily } from '../shared/invest/identity.ts';
-import type { DatasetEvent } from '../shared/invest/dataset.ts';
+import type { DatasetEvent, DatasetVia } from '../shared/invest/dataset.ts';
 import type { DepthSnapshot } from '../shared/detail.ts';
 import type { StreamBalance, StreamBidAsk, StreamFundingRate, StreamLiquidation, StreamMarkPrice, StreamMyTrade, StreamOrder, StreamPosition, StreamTicker, StreamTrade } from '../shared/invest/stream.ts';
 import type { DataError } from '../shared/market/result.ts';
@@ -183,9 +183,10 @@ export interface DataStream {
   /** 订阅账户成交（私有流）。 */
   subscribeMyTrades(query: PrivateQuery, onTrade: MyTradeHandler, onError?: SeriesErrorHandler): () => void;
   /**
-   * 订阅一份 dataset;返回可以 `stop` / `refresh` 的句柄。
-   * @param dataset - `<plugin>:<local>` 形状的 dataset id。
+   * 订阅一份 dataset 或场景;返回可以 `stop` / `refresh` 的句柄。
+   * @param dataset - dataset id，或（`via: 'scene'` 时）场景 id。
    * @param params - 参数；由宿主规范化，这里原样放进订阅帧。
+   * @param via - 来源；缺省 dataset。
    * @param onData - 每帧数据；`stale` 表示上游这次没刷新成功。
    * @param onError - 宿主拒绝这条订阅时调用一次。
    * @returns 订阅句柄。
@@ -193,6 +194,7 @@ export interface DataStream {
   subscribeDataset(
     dataset: string,
     params: unknown,
+    via: DatasetVia,
     onData: DatasetDataHandler,
     onError?: DatasetErrorHandler,
   ): DatasetStreamHandle;

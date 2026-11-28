@@ -136,8 +136,9 @@ function cacheStateOf<T>(hit: CachedMarketFrame): InnerState<T> {
  * 立刻可渲染的种子：先 store 的上一帧（同一会话里最新），再缓存里的上一帧。
  * @param data - 浏览器数据面。
  * @param cache - 缓存面（可缺席）。
- * @param id - dataset id。
+ * @param id - dataset id 或场景 id。
  * @param params - 参数。
+ * @param scene - id 是场景时走 `data.scene` 的旧值。
  * @returns 可直接画的数据态；两者都没有时 undefined。
  */
 function seedOf<T>(
@@ -145,9 +146,10 @@ function seedOf<T>(
   cache: DatasetCache | undefined,
   id: string,
   params: Readonly<Record<string, unknown>> | undefined,
+  scene: boolean,
 ): InnerState<T> | undefined {
   try {
-    const event = data.peek(id, params ?? {});
+    const event = scene ? data.scene.peek(id, params ?? {}) : data.peek(id, params ?? {});
     if (event !== undefined) {
       return frameState<T>({
         data: event.data,
@@ -170,7 +172,8 @@ function seedOf<T>(
  * @param params - 参数；缺省 `{}`。
  * @param nonce - 外部刷新信号；变化时重新订阅。
  * @param cache - 缓存面；缺省不读写缓存（测试/没有宿主缓存时）。
- * @param options - `enabled: false` 时**不订阅、不读缓存**（模块被设置隐藏）。
+ * @param options - `enabled: false` 时**不订阅、不读缓存**（模块被设置隐藏）；
+ *   `scene: true` 表示 id 是场景，走 `data.scene`。
  * @returns 数据态 + `retry`。
  */
 export function useDataset<T>(
@@ -179,14 +182,15 @@ export function useDataset<T>(
   params?: Readonly<Record<string, unknown>>,
   nonce = 0,
   cache?: DatasetCache,
-  options: { readonly enabled?: boolean } = {},
+  options: { readonly enabled?: boolean; readonly scene?: boolean } = {},
 ): DatasetState<T> {
   const enabled = options.enabled !== false;
+  const scene = options.scene === true;
   const key = paramsKey(params);
-  const identity = `${id}\u0000${key}`;
+  const identity = `${scene ? 'scene' : 'dataset'}\u0000${id}\u0000${key}`;
   const loadingState: InnerState<T> = { status: 'loading' };
   const [state, setState] = useState<InnerState<T>>(() =>
-    enabled ? seedOf<T>(data, cache, id, params) ?? loadingState : loadingState);
+    enabled ? seedOf<T>(data, cache, id, params, scene) ?? loadingState : loadingState);
   /** 回调里要判断「现在到底有没有数据」，不能读渲染期闭包里的旧 state。 */
   const stateRef = useRef(state);
   /*
@@ -196,7 +200,7 @@ export function useDataset<T>(
   const [renderedIdentity, setRenderedIdentity] = useState(identity);
   if (renderedIdentity !== identity) {
     setRenderedIdentity(identity);
-    const next = enabled ? seedOf<T>(data, cache, id, params) ?? loadingState : loadingState;
+    const next = enabled ? seedOf<T>(data, cache, id, params, scene) ?? loadingState : loadingState;
     stateRef.current = next;
     setState(next);
   }
@@ -246,7 +250,7 @@ export function useDataset<T>(
     };
 
     // 先吃 store/缓存里已有的那一帧；没有才进入 loading。
-    const seeded = seedOf<T>(data, cache, id, params);
+    const seeded = seedOf<T>(data, cache, id, params, scene);
     if (seeded !== undefined) {
       settle(seeded);
     } else {
@@ -276,7 +280,8 @@ export function useDataset<T>(
     // 缓存里可能躺着上一次的 unconfigured；配置可能已经补上，照常定时重订阅。
     if (stateRef.current.status === 'unconfigured') scheduleUnconfiguredRetry();
 
-    const off = data.subscribe(
+    const face = scene ? data.scene : data;
+    const off = face.subscribe(
       id,
       params ?? {},
       (frame) => {
@@ -335,7 +340,7 @@ export function useDataset<T>(
       off();
     };
     // `key` 覆盖 params 的内容；params 对象本身不参与依赖，避免每次渲染重订阅。
-  }, [data, identity, nonce, generation, retry, cache, enabled]);
+  }, [data, identity, nonce, generation, retry, cache, enabled, scene]);
 
   // `retry` 每次渲染都是同一个 callback；把它挂到每个状态上，分区就能在任何
   // 非实时态（cached / stale）给出重试入口，而不只是 error。

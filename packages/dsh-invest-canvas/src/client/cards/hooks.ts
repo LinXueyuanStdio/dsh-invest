@@ -66,6 +66,7 @@ export function useDatasetData(props: CanvasCardProps): CanvasCardData {
           ? { status: 'error', code: 'down', message: '', retry }
           : previous);
       },
+      resolved.via,
     );
     return () => {
       alive = false;

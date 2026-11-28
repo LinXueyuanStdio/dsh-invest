@@ -35,11 +35,11 @@ function recorder(): { sink: MuxSink; frames: Array<{ payload: unknown; meta?: u
 /** 假 Hub：交出 sink 与 refresh。 */
 function fakeHub(): {
   hub: DatasetHub;
-  calls: Array<{ dataset: string; params: unknown; workspace: string | undefined; sink: { push(event: DatasetEvent): void | boolean; status?(state: string): void; error?(error: { code: string; message: string }): void } }>;
+  calls: Array<{ dataset: string; params: unknown; workspace: string | undefined; via: string | undefined; sink: { push(event: DatasetEvent): void | boolean; status?(state: string): void; error?(error: { code: string; message: string }): void } }>;
   refresh: ReturnType<typeof vi.fn>;
   stop: ReturnType<typeof vi.fn>;
 } {
-  const calls: Array<{ dataset: string; params: unknown; workspace: string | undefined; sink: never }> = [];
+  const calls: Array<{ dataset: string; params: unknown; workspace: string | undefined; via: string | undefined; sink: never }> = [];
   const refresh = vi.fn();
   const stop = vi.fn();
   return {
@@ -47,8 +47,8 @@ function fakeHub(): {
     refresh,
     stop,
     hub: {
-      subscribe: async (dataset: string, params: unknown, workspace: string | undefined, sink: never) => {
-        calls.push({ dataset, params, workspace, sink });
+      subscribe: async (dataset: string, params: unknown, workspace: string | undefined, sink: never, via?: string) => {
+        calls.push({ dataset, params, workspace, via, sink });
         return { key: 'k1', stop };
       },
       refresh,
@@ -88,15 +88,23 @@ function request(key: unknown, schemaVersion?: number): MuxOpenRequest {
 }
 
 describe('key 归一', () => {
-  test('dataset 必须是 <plugin>:<local>，params 必须是对象', () => {
+  test('dataset 只认 <plugin>:<local>，params 必须是对象', () => {
     expect(normalizeDatasetKey({ dataset: 'x:y' })).toEqual({ dataset: 'x:y' });
-    // 场景是虚拟 dataset,客户端直接发场景 id;场景 id 允许多段(`home:ranking:<id>`)。
-    expect(normalizeDatasetKey({ dataset: 'home:ranking:eastmoney.a-share-gainers' }))
-      .toEqual({ dataset: 'home:ranking:eastmoney.a-share-gainers' });
     expect(normalizeDatasetKey({ dataset: 'x:y', params: { limit: 1 } })).toEqual({ dataset: 'x:y', params: { limit: 1 } });
     for (const bad of [undefined, [], {}, { dataset: 'nope' }, { dataset: 'x:y', params: [] }, { dataset: 'x:y', params: 1 }]) {
       expect(() => normalizeDatasetKey(bad)).toThrow();
     }
+    // 场景 id 多一段平面,不带 scene 标记时按 dataset 形状拒绝。
+    expect(() => normalizeDatasetKey({ dataset: 'home:ranking:eastmoney.a-share-gainers' })).toThrow(/dataset/u);
+  });
+
+  test('scene: true 时 key 是场景 id，允许多段', () => {
+    expect(normalizeDatasetKey({ dataset: 'home:ranking:eastmoney.a-share-gainers', scene: true }))
+      .toEqual({ dataset: 'home:ranking:eastmoney.a-share-gainers', scene: true });
+    expect(normalizeDatasetKey({ dataset: 'market:global', scene: true }))
+      .toEqual({ dataset: 'market:global', scene: true });
+    expect(() => normalizeDatasetKey({ dataset: 'home:ranking:eastmoney.a-share-gainers', scene: 'yes' })).toThrow();
+    expect(() => normalizeDatasetKey({ dataset: 'nope', scene: true })).toThrow(/场景/u);
   });
 });
 
@@ -136,19 +144,41 @@ describe('版本协商', () => {
       .rejects.toMatchObject({ code: 'not-covered' });
   });
 
-  test('多段场景 id 交给场景表,不按 dataset 形状拒绝', async () => {
+  test('scene: true 的 key 只查场景表，并把 via=scene 交给 hub', async () => {
     const { hub, calls } = fakeHub();
     const rec = recorder();
     const plan = await createDatasetPlanner({
       hub,
-      providerOf: () => undefined,
+      providerOf: () => provider(),
       scenes: { has: (id) => id === 'home:ranking:eastmoney.a-share-gainers', floorMs: () => 5_000 },
-    })({ ...request({ dataset: 'home:ranking:eastmoney.a-share-gainers', params: { limit: 100 } }), sink: rec.sink });
+    })({ ...request({ dataset: 'home:ranking:eastmoney.a-share-gainers', scene: true, params: { limit: 100 } }), sink: rec.sink });
     const handle = await plan.open(rec.sink);
     expect(calls[0]?.dataset).toBe('home:ranking:eastmoney.a-share-gainers');
+    expect(calls[0]?.via).toBe('scene');
     expect(handle.mode).toBe('poll');
     expect(handle.intervalMs).toBeGreaterThanOrEqual(1_000);
     handle.stop();
+  });
+
+  test('已注册的场景 id 不带 scene 标记时按 dataset 解析（不探测场景）', async () => {
+    const { hub } = fakeHub();
+    const planner = createDatasetPlanner({
+      hub,
+      providerOf: () => undefined,
+      scenes: { has: (id) => id === 'market:global', floorMs: () => 5_000 },
+    });
+    await expect(planner(request({ dataset: 'market:global' }))).rejects.toMatchObject({ code: 'not-covered' });
+  });
+
+  test('scene: true 但没有注册这个场景 → not-covered', async () => {
+    const { hub } = fakeHub();
+    const planner = createDatasetPlanner({
+      hub,
+      providerOf: () => undefined,
+      scenes: { has: () => false, floorMs: () => 5_000 },
+    });
+    await expect(planner(request({ dataset: 'market:missing', scene: true })))
+      .rejects.toMatchObject({ code: 'not-covered' });
   });
 });
 
@@ -165,6 +195,7 @@ describe('打开与投递', () => {
     const handle = await plan.open(rec.sink);
     expect(calls).toHaveLength(1);
     expect(calls[0]?.dataset).toBe('x:hot');
+    expect(calls[0]?.via).toBe('dataset');
     expect(calls[0]?.params).toEqual({ limit: 20 });
     expect(calls[0]?.workspace).toBe('ws1');
     expect(handle.mode).toBe('poll');

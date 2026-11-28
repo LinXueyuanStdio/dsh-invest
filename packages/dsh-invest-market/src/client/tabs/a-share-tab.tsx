@@ -99,9 +99,9 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const sectorPrefs = useModulePrefs('a-share/sectors');
   const stockPrefs = useModulePrefs('a-share/stocks');
 
-  const indices = useDataset<IndexQuotesPayload>(data, SCENE_A_SHARE_INDICES, undefined, nonce, cache, { enabled: marketPrefs.enabled('a.indices') });
+  const indices = useDataset<IndexQuotesPayload>(data, SCENE_A_SHARE_INDICES, undefined, nonce, cache, { enabled: marketPrefs.enabled('a.indices'), scene: true });
   const trends = useDataset<TrendsPayload>(data, 'eastmoney:trends', undefined, nonce, cache, { enabled: marketPrefs.enabled('a.indices') });
-  const breadth = useDataset<MarketBreadth>(data, SCENE_BREADTH, undefined, nonce, cache, { enabled: marketPrefs.enabled('a.pulse') });
+  const breadth = useDataset<MarketBreadth>(data, SCENE_BREADTH, undefined, nonce, cache, { enabled: marketPrefs.enabled('a.pulse'), scene: true });
   const turnover = useDataset<TurnoverPayload>(data, 'tencent:turnover', TURNOVER_PARAMS, nonce, cache, { enabled: marketPrefs.enabled('a.pulse') });
   const capital = useDataset<CapitalFlowPayload>(data, 'eastmoney:capital-flow', CAPITAL_FLOW_PARAMS, nonce, cache, { enabled: marketPrefs.enabled('a.capital') });
   const limitUp = useDataset<LimitUpPayload>(data, 'eastmoney:limit-up', LIMIT_UP_PARAMS, nonce, cache, { enabled: stockPrefs.enabled('a.limit-up') });
@@ -110,13 +110,13 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const hotSectors = useDataset<HotSectorsPayload>(data, 'eastmoney:hot-sectors', HOT_SECTORS_PARAMS, nonce, cache, { enabled: sectorPrefs.enabled('a.hot-sectors') });
   const valuationEnabled = marketPrefs.enabled('a.valuation');
   const valuation300 = useDataset<IndexFundamentalPayload>(
-    data, SCENE_INDEX_VALUATION, { market: 'cn', index: '000300' }, nonce, cache, { enabled: valuationEnabled },
+    data, SCENE_INDEX_VALUATION, { market: 'cn', index: '000300' }, nonce, cache, { enabled: valuationEnabled, scene: true },
   );
   const valuation50 = useDataset<IndexFundamentalPayload>(
-    data, SCENE_INDEX_VALUATION, { market: 'cn', index: '000016' }, nonce, cache, { enabled: valuationEnabled },
+    data, SCENE_INDEX_VALUATION, { market: 'cn', index: '000016' }, nonce, cache, { enabled: valuationEnabled, scene: true },
   );
   const valuation500 = useDataset<IndexFundamentalPayload>(
-    data, SCENE_INDEX_VALUATION, { market: 'cn', index: '000905' }, nonce, cache, { enabled: valuationEnabled },
+    data, SCENE_INDEX_VALUATION, { market: 'cn', index: '000905' }, nonce, cache, { enabled: valuationEnabled, scene: true },
   );
 
   const states = [
