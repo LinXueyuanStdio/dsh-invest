@@ -27,6 +27,7 @@ import type {
 } from 'dsh-invest/client/service';
 import { registerEastmoneyExecutorUi } from './executor-ui.tsx';
 import { registerIntradayTab } from './intraday-tab.tsx';
+import { registerRankings } from './rankings.ts';
 import { setLocaleFace, translateNow } from './locale.ts';
 import {
   ANOMALY_DATASET,
@@ -395,4 +396,5 @@ export function apply(ctx: ClientCtx): void {
   ctx.effect(() => () => { mounted.delete(slots); }, 'eastmoney:mount-guard');
   injectSlot(ctx, slots, HOME_CARDS_SLOT, CARDS, 'eastmoney:cards');
   injectSlot(ctx, slots, HOME_CARD_DETAILS_SLOT, DETAILS, 'eastmoney:card-details');
+  registerRankings(ctx, slots);
 }
