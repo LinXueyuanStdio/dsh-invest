@@ -428,19 +428,47 @@ describe('getBarsProgressive', () => {
   });
 });
 
+describe('venue 周期表', () => {
+  it('源声明不供的周期 → DataUnavailableError（带最近的可用档位），且不请求路由', async () => {
+    registerHostVenue({ id: 'interval-test', timeframes: ['60', '240', 'D'], maxLimit: 0 });
+    const { fetchImpl, calls } = stubFetch({ body: SUCCESS });
+    const provider = createHostProvider('interval-test', fetchImpl);
+
+    await expect(provider.getBars('X', '15', {})).rejects.toMatchObject({
+      name: 'DataUnavailableError',
+      reason: 'timeframe',
+      symbol: 'interval-test:X',
+      timeframe: '15',
+      finest: '60',
+      default: '60',
+    });
+    expect(calls).toHaveLength(0);
+
+    await provider.getBars('X', 'D', {});
+    expect(calls).toHaveLength(1);
+  });
+
+  it('没有 venue 元数据时 fail open：不拦周期，交给宿主报错', async () => {
+    const { fetchImpl, calls } = stubFetch({ body: SUCCESS });
+    await createHostProvider('no-meta-test', fetchImpl).getBars('X', '15', {});
+    expect(calls).toHaveLength(1);
+  });
+});
+
 describe('getSymbolInfo / resolveSymbolIcon / getCalendar / configure', () => {
   it('getSymbolInfo:URL、字段与 pricescale 都来自宿主', async () => {
     const { fetchImpl, calls } = stubFetch({
       body: { ticker: 'BTCUSDT', description: 'BTC / USDT', type: 'crypto', mintick: 0.01 },
     });
-    const info = await createHostProvider('binance', fetchImpl).getSymbolInfo!('BTCUSDT');
+    // 独立 id：模块级的 venue 元数据表跨用例保留，用 binance 会读到别的用例登记的表。
+    const info = await createHostProvider('symbol-fields-test', fetchImpl).getSymbolInfo!('BTCUSDT');
     const url = new URL(calls[0]?.url ?? '', 'http://localhost');
-    expect(url.pathname).toBe('/dsh-invest/data/binance/symbol');
+    expect(url.pathname).toBe('/dsh-invest/data/symbol-fields-test/symbol');
     expect(url.searchParams.get('ticker')).toBe('BTCUSDT');
     expect(info).toEqual({
       ticker: 'BTCUSDT',
-      tickerid: 'binance:BTCUSDT',
-      prefix: 'binance',
+      tickerid: 'symbol-fields-test:BTCUSDT',
+      prefix: 'symbol-fields-test',
       description: 'BTC / USDT',
       type: 'crypto',
       basecurrency: 'BTC',
@@ -450,6 +478,34 @@ describe('getSymbolInfo / resolveSymbolIcon / getCalendar / configure', () => {
       mintick: 0.01,
       pricescale: 100,
     });
+  });
+
+  it('getSymbolInfo:预测市场没有成交量；周期表按 venue 声明排好序', async () => {
+    registerHostVenue({
+      id: 'prediction-test',
+      timeframes: ['240', '60', 'D', 'W', 'M'],
+      maxLimit: 0,
+      markets: ['prediction'],
+    });
+    const { fetchImpl } = stubFetch({
+      body: { ticker: '559652', description: 'Will X happen? · Yes', type: 'prediction', mintick: 0.001 },
+    });
+    const info = await createHostProvider('prediction-test', fetchImpl).getSymbolInfo!('559652');
+    expect(info).toMatchObject({
+      type: 'prediction',
+      volume: false,
+      pricescale: 1000,
+      timeframes: { finest: '60', list: ['60', '240', 'D', 'W', 'M'] },
+    });
+  });
+
+  it('getSymbolInfo:目录行说 prediction 就够了（venue 元数据可以晚到）', async () => {
+    const { fetchImpl } = stubFetch({
+      body: { ticker: 'KXTEST', description: 'Will Y happen? · No', type: 'prediction' },
+    });
+    const info = await createHostProvider('type-only-test', fetchImpl).getSymbolInfo!('KXTEST');
+    expect(info).toMatchObject({ type: 'prediction', volume: false });
+    expect(info).not.toHaveProperty('timeframes');
   });
 
   it('getSymbolInfo:宿主不认识这个标的(404)→ undefined,让引擎兜底', async () => {

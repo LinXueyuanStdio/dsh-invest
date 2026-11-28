@@ -35,6 +35,10 @@
 
 ### Changed
 
+- **图表页的预测市场按概率来画**：`/sources` 声明的周期表会写进 `SymbolInfo.timeframes`，
+  顶栏把源供不了的档位置灰；切到表外周期时不再停在空白图，而是切到最近的可用档位并说明
+  原因。预测市场（`type: 'prediction'`）的 `volume: false` 让图不再自动加一条永远空的
+  成交量栏；还没有存过 `priceStyle` 的新图默认用 Line（概率是阶梯，零振幅的蜡烛不画）。
 - **标的详情的 chrome 可在运行期改（新增 `setChrome` 与 `chrome.chart`）**：`chrome.chart: false`
   时布局不再挂载详情自带的 Vela 图（图表贡献、overlay、工具条一起不渲染），供「主图已经
   可见」的分栏使用；`back` 也可以跟着页面栈开关。
