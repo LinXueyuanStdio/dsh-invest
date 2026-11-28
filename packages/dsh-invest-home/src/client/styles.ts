@@ -2162,12 +2162,17 @@ export const HOME_CSS = `
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
   padding: 4px 0 20px;
+  overflow: hidden;
 }
 
 .dsh-invest-home-ranking-cats {
   display: flex;
   gap: 4px;
+  min-width: 0;
+  max-width: 100%;
   overflow-x: auto;
   padding: 2px 2px 6px;
   scrollbar-width: none;
@@ -2251,12 +2256,14 @@ export const HOME_CSS = `
 }
 
 .dsh-invest-home-ranking-head {
+  box-sizing: border-box;
   padding: 2px 4px 6px;
   color: var(--home-muted);
   font-size: 11px;
 }
 
 .dsh-invest-home-ranking-row {
+  box-sizing: border-box;
   margin: 0;
   padding: 8px 4px;
   border: 0;
