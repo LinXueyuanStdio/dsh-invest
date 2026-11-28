@@ -636,6 +636,33 @@ describe('trading routes', () => {
     await expect(call('/trading/executors', { method: 'POST' })).resolves.toMatchObject({ status: 405 });
   });
 
+  it('takes kind and venue from executor fields, not from the id', async () => {
+    const dispose = runtime.executors.register({
+      id: 'paper:mystery:thing', modes: ['paper'], venue: 'mystery', marketType: 'linear-usdt',
+      async place() { return { ok: true }; },
+    });
+    try {
+      const listed = await call('/trading/executors?venue=mystery');
+      expect(listed.status).toBe(200);
+      expect(listed.body.executors).toMatchObject([{ id: 'paper:mystery:thing', kind: 'perp', venue: 'mystery', marketType: 'linear-usdt' }]);
+    } finally {
+      dispose();
+    }
+  });
+
+  it('falls back to the id segment only for executors without marketType', async () => {
+    const dispose = runtime.executors.register({
+      id: 'paper:legacy:spot', modes: ['paper'],
+      async place() { return { ok: true }; },
+    });
+    try {
+      const listed = await call('/trading/executors?venue=legacy');
+      expect(listed.body.executors).toMatchObject([{ id: 'paper:legacy:spot', kind: 'spot', venue: 'legacy' }]);
+    } finally {
+      dispose();
+    }
+  });
+
   it('pages /trading/executors with a cursor and filters', async () => {
     const disposers = [0, 1, 2, 3, 4].map((index) => runtime.executors.register({
       id: `paper:bench:${index}`, modes: ['paper'], venue: 'bench', marketType: 'spot',

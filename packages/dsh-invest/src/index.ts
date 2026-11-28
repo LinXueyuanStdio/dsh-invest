@@ -204,7 +204,8 @@ import { reconcileSession } from './host/trading/executor-session-reconcile.ts';
 import { paperTradingAccountOf } from './host/trading/executor-session-paper-account.ts';
 import { createExecutorRiskGate } from './host/trading/executor-session-risk.ts';
 import { shouldWakeOnSubmit } from './host/trading/executor-session-contract.ts';
-import { kindOfExecutorId } from './host/trading/execution-kind.ts';
+import { kindOfExecutor, kindOfExecutorId } from './host/trading/execution-kind.ts';
+import { modeOfExecutorId, parseExecutorId } from './shared/trading/executor-id.ts';
 import {
   DEFAULT_CLOCK_EVERY_MS,
   type ComposedAccount,
@@ -4102,11 +4103,13 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const legacy = executorsForRoot(root);
     const infoOf = (executorId: string) => {
       const trading = legacy.get(executorId);
-      const pluginId = trading?.venue ?? executorId.split(':')[1] ?? 'unknown';
+      const venue = trading?.venue ?? parseExecutorId(executorId).venue;
       return {
-        pluginId,
-        kind: kindOfExecutorId(executorId),
-        venue: trading?.venue ?? executorId.split(':')[1] ?? 'unknown',
+        pluginId: venue === '' ? 'unknown' : venue,
+        kind: trading?.marketType === undefined
+          ? kindOfExecutorId(executorId)
+          : kindOfExecutor({ marketType: trading.marketType, venue }),
+        venue: venue === '' ? 'unknown' : venue,
       };
     };
     if (input.execution.kind === 'paper') {
@@ -5063,7 +5066,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         paperExecutorOf: (venue, marketType) => executorsForRoot(lakeProcessRoot()).list()
           .find((executor) => executor.venue === venue
             && executor.marketType === marketType
-            && (executor.mode ?? executor.id.split(':')[0]) === 'paper')?.id,
+            && (executor.mode ?? modeOfExecutorId(executor.id)) === 'paper')?.id,
         http: lakeHttp,
         registry: lakeVenueRegistry,
         warn: (message) => { log.warn(message); },
