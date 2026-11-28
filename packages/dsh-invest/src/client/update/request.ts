@@ -82,7 +82,7 @@ export function createUpdateRequest(options: {
     }
     return {
       check: check as unknown as InvestUpdateSnapshot['check'],
-      // 老宿主的响应没有这个字段:按正式版处理(它本来也只有正式版)。
+      // 老宿主的响应没有这个字段:按 `latest` 处理(它本来也只有正式版)。
       channel: isUpdateChannel(body['channel']) ? body['channel'] : DEFAULT_UPDATE_CHANNEL,
       checkedAt: typeof body['checkedAt'] === 'number' ? body['checkedAt'] : Date.now(),
       cached: body['cached'] === true,

@@ -14,11 +14,11 @@
  *   node scripts/release.mjs order
  *   node scripts/release.mjs pack      [--out dist/npm]
  *   node scripts/release.mjs verify-installed [--from dist/npm]
- *   node scripts/release.mjs publish   --channel stable|latest [--from dist/npm] [--dry-run] [--provenance]
+ *   node scripts/release.mjs publish   --channel latest|next [--from dist/npm] [--dry-run] [--provenance]
  *   node scripts/release.mjs promote   [--from dist/npm] [--dry-run]
  *
- * 两条通道的 tag:正式 `latest`(npm 默认安装目标)、预览 `next`。发布一条通道只发
- * 新版本;把已发布的候选版本搬到正式 tag 是 `promote`,不重新打包。
+ * 两条通道的名字就是 npm dist-tag:`latest`(npm 默认安装目标)与 `next`。发布一条
+ * 通道只发新版本;把 `next` 上的候选版本搬到 `latest` 是 `promote`,不重新打包。
  *
  * 走 pnpm 时不要加 `--`:pnpm 会把 `--` 原样传进来。`pnpm run release:publish --dry-run`。
  */
@@ -62,30 +62,30 @@ function refExists(ref) {
 }
 
 /**
- * 正式通道的来源判据:HEAD 正好打在 `v<核心包版本>` 上,且在 main 上。
+ * `latest` 通道的来源判据:HEAD 正好打在 `v<核心包版本>` 上,且在 main 上。
  *
  * 顺序不能反:先证明这个 tag 就是这次要发的版本,再证明它确实在主干上 —— 只查
  * 前缀会让 `v0.4.0` 的 tag 配 `0.5.0` 的 tarball 通过。
  * @param members - 打包目录里的成员。
  */
-function requireStableSource(members) {
+function requireLatestSource(members) {
   const core = members.find((member) => member.name === 'dsh-invest');
   if (core === undefined) throw new Error('打包目录里没有 dsh-invest,无法确认这次发布的版本名');
   let tag;
   try {
     tag = capture('git', ['describe', '--tags', '--exact-match', 'HEAD'], { cwd: root });
   } catch {
-    throw new Error('正式通道要求 HEAD 正好打在一个 tag 上,但 HEAD 没有 tag');
+    throw new Error('latest 通道要求 HEAD 正好打在一个 tag 上,但 HEAD 没有 tag');
   }
   if (tag !== `v${core.version}`) {
-    throw new Error(`正式通道要求 HEAD 的 tag 是 v${core.version},实际是 ${tag}`);
+    throw new Error(`latest 通道要求 HEAD 的 tag 是 v${core.version},实际是 ${tag}`);
   }
   const main = refExists('origin/main') ? 'origin/main' : refExists('main') ? 'main' : undefined;
   if (main === undefined) {
-    throw new Error('正式通道要求 HEAD 在 main 上,但本地既没有 origin/main 也没有 main —— 先 fetch');
+    throw new Error('latest 通道要求 HEAD 在 main 上,但本地既没有 origin/main 也没有 main —— 先 fetch');
   }
   if (spawnStatus('git', ['merge-base', '--is-ancestor', 'HEAD', main]) !== 0) {
-    throw new Error(`HEAD 不在 ${main} 上;正式版只从 main 的 tag 出`);
+    throw new Error(`HEAD 不在 ${main} 上;latest 只从 main 的 tag 出`);
   }
   console.log(`来源检查:HEAD = ${tag},在 ${main} 上`);
 }
@@ -144,7 +144,7 @@ async function main() {
     if (channel !== undefined && values['dist-tag'] !== undefined) {
       throw new Error('--channel 与 --dist-tag 不能同时用');
     }
-    if (channel === 'stable') requireStableSource(packedMembers(directory));
+    if (channel === 'latest') requireLatestSource(packedMembers(directory));
     if (values['require-tag'] !== undefined) requireTag(values['require-tag']);
     await publishRelease(directory, {
       ...(channel === undefined ? {} : { channel }),
@@ -157,7 +157,7 @@ async function main() {
 
   if (command === 'promote') {
     const directory = resolve(root, values.from ?? DEFAULT_OUTPUT);
-    requireStableSource(packedMembers(directory));
+    requireLatestSource(packedMembers(directory));
     await promoteRelease(directory, { dryRun: values['dry-run'] === true });
     return;
   }

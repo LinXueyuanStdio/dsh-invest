@@ -19,7 +19,7 @@ function fail(status: number, body: unknown): { ok: boolean; status: number; jso
 
 const SNAPSHOT = {
   check: { state: 'available', bundle: { name: 'dsh-invest-workbench', installed: '0.2.0' }, latest: '0.2.1' },
-  channel: 'stable',
+  channel: 'latest',
   checkedAt: 5,
   cached: false,
 };
@@ -35,11 +35,11 @@ describe('createUpdateRequest', () => {
     expect(DEFAULT_UPDATE_TIMEOUT_MS).toBeGreaterThan(10_000);
   });
 
-  it('响应里的通道被认出来;老宿主没有这个字段时按正式版', async () => {
-    const latest = createUpdateRequest({ fetchImpl: async () => ok({ ...SNAPSHOT, channel: 'latest' }) });
-    await expect(latest(false)).resolves.toMatchObject({ channel: 'latest' });
+  it('响应里的通道被认出来;老宿主没有这个字段时按 latest', async () => {
+    const next = createUpdateRequest({ fetchImpl: async () => ok({ ...SNAPSHOT, channel: 'next' }) });
+    await expect(next(false)).resolves.toMatchObject({ channel: 'next' });
     const legacy = createUpdateRequest({ fetchImpl: async () => ok({ check: SNAPSHOT.check, checkedAt: 5, cached: false }) });
-    await expect(legacy(false)).resolves.toMatchObject({ channel: 'stable' });
+    await expect(legacy(false)).resolves.toMatchObject({ channel: 'latest' });
   });
 
   it('非 2xx → 带 status 的可读错误', async () => {

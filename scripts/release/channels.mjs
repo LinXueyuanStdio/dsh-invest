@@ -1,15 +1,14 @@
 /**
  * 发布通道的判据 —— 纯函数,不碰 git / npm / registry。
  *
- * 两条通道的名字与界面一致,但它们对应的 npm dist-tag 刻意是另一对:
+ * 通道名字就是 npm dist-tag,界面也直接显示这两个词:
  *
- *   | 通道      | dist-tag | 谁在装它                       |
- *   | 正式 stable | `latest` | npm 不带 tag 的安装(默认目标) |
- *   | 预览 latest | `next`   | 主动选过预览通道的人            |
+ *   | 通道     | 谁在装它                       |
+ *   | `latest` | npm 不带 tag 的安装(默认目标) |
+ *   | `next`   | 主动选过候选通道的人            |
  *
- * 预发布通道不占 `latest`:那是 `npm install` 的默认落点,让候选版占住它等于让所有
- * 默认安装拿到候选版。所以界面上「预览版」对应的 tag 是 `next`,菜单里两个 tag 都
- * 写出来,`npm dist-tag ls` 才能与设置页逐项对照。
+ * 候选通道不占 `latest`:那是 `npm install` 的默认落点,让候选版占住它等于让所有
+ * 默认安装拿到候选版。
  *
  * 版本号与通道是两件事:晋升就是把同一个版本从 `next` 搬到 `latest`,版本号不变。
  * 因此通道归属只看 dist-tag,不看 `-rc` 后缀。
@@ -19,20 +18,20 @@
  * 缺口的「往回挪」(`.agents/notes/implemented/process/2026-08-10-npm-release-sequences.md:185`)。
  */
 
-/** 通道名。 */
-export const CHANNELS = ['stable', 'latest'];
+/** 通道名(= npm dist-tag)。 */
+export const CHANNELS = ['latest', 'next'];
 
-/** 通道 → npm dist-tag。 */
-export const CHANNEL_TAGS = { stable: 'latest', latest: 'next' };
+/** 通道 → npm dist-tag;两者同名,保留映射是为了让「通道」这个概念在代码里可见。 */
+export const CHANNEL_TAGS = { latest: 'latest', next: 'next' };
 
 /**
  * 校验并归一化一个通道名。
  * @param value - 命令行给的值。
- * @returns `stable` 或 `latest`。
+ * @returns `latest` 或 `next`。
  */
 export function parseChannel(value) {
-  if (value === 'stable' || value === 'latest') return value;
-  throw new Error(`不认识的发布通道 ${JSON.stringify(value)};可用:stable | latest`);
+  if (value === 'latest' || value === 'next') return value;
+  throw new Error(`不认识的发布通道 ${JSON.stringify(value)};可用:latest | next`);
 }
 
 /**
@@ -46,7 +45,7 @@ export function tagOfChannel(channel) {
 
 /** 另一个通道。 */
 function otherChannel(channel) {
-  return channel === 'stable' ? 'latest' : 'stable';
+  return channel === 'latest' ? 'next' : 'latest';
 }
 
 /**
@@ -115,8 +114,8 @@ export function channelPublishProblem({ channel, version, tags, published }) {
   const other = CHANNEL_TAGS[otherChannel(channel)];
   const bound = tags.get(tag);
   const boundOther = tags.get(other);
-  if (channel === 'stable' && isPrerelease(version)) {
-    return `${version} 是预发布版本号,不能走正式通道(${tag});预发布请走预览通道(${other})`;
+  if (channel === 'latest' && isPrerelease(version)) {
+    return `${version} 是预发布版本号,不能发到 ${tag};预发布走 ${other}`;
   }
   if (boundOther === version) {
     return `${version} 已经在 ${other} 上,不能同时占两个通道;晋升请用 promote`;
@@ -129,10 +128,10 @@ export function channelPublishProblem({ channel, version, tags, published }) {
   if (bound !== undefined && compareVersions(version, bound) < 0) {
     return `${tag} 当前指向更高的 ${bound},不允许往回挪到 ${version}`;
   }
-  if (channel === 'latest') {
-    const stable = tags.get(CHANNEL_TAGS.stable);
+  if (channel === 'next') {
+    const stable = tags.get(CHANNEL_TAGS.latest);
     if (stable !== undefined && compareVersions(version, stable) <= 0) {
-      return `候选版本 ${version} 必须高于正式 tag 上的 ${stable}`;
+      return `候选版本 ${version} 必须高于 ${CHANNEL_TAGS.latest} 上的 ${stable}`;
     }
   }
   return undefined;
@@ -147,14 +146,14 @@ export function channelPublishProblem({ channel, version, tags, published }) {
  * @returns 不行时的可读原因;可以时为 undefined。
  */
 export function promoteProblem({ version, tags }) {
-  if (isPrerelease(version)) return `${version} 是预发布版本号,不能晋升到正式通道`;
-  const candidate = tags.get(CHANNEL_TAGS.latest);
-  const stable = tags.get(CHANNEL_TAGS.stable);
+  if (isPrerelease(version)) return `${version} 是预发布版本号,不能晋升到 ${CHANNEL_TAGS.latest}`;
+  const candidate = tags.get(CHANNEL_TAGS.next);
+  const stable = tags.get(CHANNEL_TAGS.latest);
   if (candidate !== version) {
-    return `${version} 不在 ${CHANNEL_TAGS.latest} 上,只能晋升预览通道发布过的同一版本`;
+    return `${version} 不在 ${CHANNEL_TAGS.next} 上,只能晋升 ${CHANNEL_TAGS.next} 发布过的同一版本`;
   }
   if (stable !== undefined && compareVersions(version, stable) < 0) {
-    return `${CHANNEL_TAGS.stable} 当前指向更高的 ${stable},不允许往回挪到 ${version}`;
+    return `${CHANNEL_TAGS.latest} 当前指向更高的 ${stable},不允许往回挪到 ${version}`;
   }
   return undefined;
 }
@@ -165,8 +164,8 @@ export function promoteProblem({ version, tags }) {
  * @returns 违规原因;没有时为 undefined。
  */
 export function dualOccupancyProblem(tags) {
-  const stable = tags.get(CHANNEL_TAGS.stable);
-  const candidate = tags.get(CHANNEL_TAGS.latest);
+  const stable = tags.get(CHANNEL_TAGS.latest);
+  const candidate = tags.get(CHANNEL_TAGS.next);
   if (stable === undefined || candidate === undefined || stable !== candidate) return undefined;
-  return `${stable} 同时被 ${CHANNEL_TAGS.stable} 与 ${CHANNEL_TAGS.latest} 命名;只有 promote 的收尾窗口允许这样`;
+  return `${stable} 同时被 ${CHANNEL_TAGS.latest} 与 ${CHANNEL_TAGS.next} 命名;只有 promote 的收尾窗口允许这样`;
 }

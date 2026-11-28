@@ -172,8 +172,8 @@ async function publishTarball(member, distTag, deps) {
 /**
  * 按顺序上传一个打包目录。
  *
- * `channel` 与 `distTag` 互斥:前者带通道判据(正式版只收非预发布版本号、候选版必须
- * 高于正式 tag、已发布版本不能借发布挂新 tag),后者是低级逃生口。
+ * `channel` 与 `distTag` 互斥:前者带通道判据(latest 只收非预发布版本号、next 必须
+ * 高于 latest、已发布版本不能借发布挂新 tag),后者是低级逃生口。
  * @param directory - 含 `publish-order.txt` 的目录。
  * @param overrides - 注入点与选项:channel / distTag / dryRun / provenance / members / npm / registry / tags / integrity / attempt / log / sleep / spacingMs / publish。
  * @returns `{published, skipped}`。
@@ -211,10 +211,10 @@ export async function publishRelease(directory, overrides = {}) {
   // tag 的归属要在任何上传之前一次性问清 —— 发到一半才发现 tag 冲突,已经发出去的
   // 那几个版本是收不回来的。
   if (channel !== undefined) {
-    if (channel === 'stable') {
+    if (channel === 'latest') {
       const prerelease = members.find((member) => isPrerelease(member.version));
       if (prerelease !== undefined) {
-        throw new Error(`正式通道不接受预发布版本号:${prerelease.name}@${prerelease.version}`);
+        throw new Error(`latest 通道不接受预发布版本号:${prerelease.name}@${prerelease.version}`);
       }
     }
     for (const member of members) {

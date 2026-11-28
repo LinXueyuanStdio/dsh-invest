@@ -32,7 +32,7 @@ function memoryStorage(seed: {
 
 /** 一份检查结论。 */
 function snapshot(check: InvestUpdateSnapshot['check'], checkedAt = 1): InvestUpdateSnapshot {
-  return { check, channel: 'stable', checkedAt, cached: false };
+  return { check, channel: 'latest', checkedAt, cached: false };
 }
 
 const AVAILABLE = snapshot({
@@ -258,7 +258,7 @@ describe('createInvestUpdateStore', () => {
 
   it('切换通道:先落盘,再强制重查一次', async () => {
     const calls: { force: boolean }[] = [];
-    let channel: 'stable' | 'latest' = 'stable';
+    let channel: 'latest' | 'next' = 'latest';
     let notify: (() => void) | undefined;
     const request = vi.fn(async (force: boolean) => {
       calls.push({ force });
@@ -284,8 +284,8 @@ describe('createInvestUpdateStore', () => {
     });
     store.subscribe(() => {});
     await vi.waitFor(() => { expect(request).toHaveBeenCalledTimes(1); });
-    await store.setChannel('latest');
-    expect(store.getSnapshot().channel).toBe('latest');
+    await store.setChannel('next');
+    expect(store.getSnapshot().channel).toBe('next');
     expect(store.getSnapshot().channelSwitching).toBe(false);
     expect(request).toHaveBeenCalledTimes(2);
     expect(calls[1]).toEqual({ force: true });
@@ -295,7 +295,7 @@ describe('createInvestUpdateStore', () => {
   it('通道先落进界面,再画「正在检查」', async () => {
     let release: (() => void) | undefined;
     const gate = new Promise<void>((resolve) => { release = resolve; });
-    let channel: 'stable' | 'latest' = 'stable';
+    let channel: 'latest' | 'next' = 'latest';
     const request = vi.fn(async (force: boolean) => {
       if (force) await gate;
       return { ...AVAILABLE, channel };
@@ -313,9 +313,9 @@ describe('createInvestUpdateStore', () => {
     });
     store.subscribe(() => {});
     await vi.waitFor(() => { expect(request).toHaveBeenCalledTimes(1); });
-    const switching = store.setChannel('latest');
+    const switching = store.setChannel('next');
     // 重查还挂在网络上,但通道标签必须已经换了 —— 否则用户会以为切换没成功。
-    await vi.waitFor(() => { expect(store.getSnapshot().channel).toBe('latest'); });
+    await vi.waitFor(() => { expect(store.getSnapshot().channel).toBe('next'); });
     expect(store.getSnapshot().channelSwitching).toBe(false);
     release?.();
     await switching;
@@ -329,15 +329,15 @@ describe('createInvestUpdateStore', () => {
       storage: memoryStorage(),
       events: eventsTarget(),
       channel: {
-        read: () => 'stable',
+        read: () => 'latest',
         writable: () => true,
         write: async () => { throw new Error('read only'); },
       },
     });
     store.subscribe(() => {});
     await vi.waitFor(() => { expect(store.getSnapshot().phase).toBe('available'); });
-    await store.setChannel('latest');
-    expect(store.getSnapshot().channel).toBe('stable');
+    await store.setChannel('next');
+    expect(store.getSnapshot().channel).toBe('latest');
     expect(store.getSnapshot().channelFailure).toContain('read only');
     expect(store.getSnapshot().channelSwitching).toBe(false);
     store.dispose();
@@ -349,11 +349,11 @@ describe('createInvestUpdateStore', () => {
       install: async () => ({ kind: 'applied' }),
       storage: memoryStorage(),
       events: eventsTarget(),
-      channel: { read: () => 'stable', writable: () => false, write: async () => {} },
+      channel: { read: () => 'latest', writable: () => false, write: async () => {} },
     });
     store.subscribe(() => {});
-    await store.setChannel('latest');
-    expect(store.getSnapshot().channel).toBe('stable');
+    await store.setChannel('next');
+    expect(store.getSnapshot().channel).toBe('latest');
     expect(store.getSnapshot().channelFailure).toBeTruthy();
     store.dispose();
   });

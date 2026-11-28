@@ -31,9 +31,9 @@
 唯一 WS `/dsh-invest/mux`,旧的 `/dsh-invest/market` 已删除)与
 **自选**(`/watchlist*`)。另有一类**插件更新**请求:host 侧
 `/dsh-invest/update-check` 问 `ctx.pluginManager` 要「提供首页的那个 bundle 有没有
-新版本」,按**发布通道**挑版本(正式 `stable` 只看 npm 的 `latest` tag,候选 `latest`
-只看 `next`),24h 内最多真查一次(缓存键含通道,手动检查 `?force=1` 绕过);浏览器半的
-`updateBundle` 由首页按钮/设置→关于发起,关于页可切通道(落盘后强制重查一次)。它仍不碰凭据、不执行外部命令、不写宿主 domain
+新版本」,按**发布通道**挑版本(通道名就是 npm dist-tag:`latest` 只看正式 tag,
+`next` 只看候选 tag),24h 内最多真查一次(缓存键含通道,手动检查 `?force=1` 绕过);浏览器半的
+`updateBundle` 由首页按钮/设置→关于发起;关于页与插件详情页「通用」分区都可切通道(落盘后强制重查一次)。它仍不碰凭据、不执行外部命令、不写宿主 domain
 (装包动作属于宿主的插件管理器)。
 但**这不是"刻意不做"**:数据基础架构(契约层/存储/数据源/服务层)与窗口管理器都已在,
 缺的是**把它接进插件**(`apply` 目前既不 import `host/providers/**` 也不 import

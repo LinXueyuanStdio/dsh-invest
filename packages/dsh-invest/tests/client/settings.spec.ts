@@ -21,7 +21,7 @@ describe('prefsOf', () => {
     // tests/host/config.spec.ts 会红 —— 而不是线上表现成「点了没反应」。
     const recognisable = {
       panelSwitch: 'ask', pinToSidebar: false, colorScheme: 'intl', externalLinkOpening: 'in-app',
-      updateChannel: 'latest',
+      updateChannel: 'next',
     } as const;
     expect(Object.keys(recognisable).sort()).toEqual([...PREF_FIELDS].sort());
     expect(prefsOf(recognisable)).toEqual(recognisable);
@@ -44,8 +44,10 @@ describe('prefsOf', () => {
     expect(prefsOf({ externalLinkOpening: 'in-app' })).toEqual({ externalLinkOpening: 'in-app' });
     expect(prefsOf({ externalLinkOpening: 'sidebar' })).toEqual({});
     // 通道只认两条;旧版本写进去的 beta 退回默认,而不是让检查停摆。
-    expect(prefsOf({ updateChannel: 'stable' })).toEqual({ updateChannel: 'stable' });
     expect(prefsOf({ updateChannel: 'latest' })).toEqual({ updateChannel: 'latest' });
+    expect(prefsOf({ updateChannel: 'next' })).toEqual({ updateChannel: 'next' });
+    // 上一版用过的 stable 也降级为默认。
+    expect(prefsOf({ updateChannel: 'stable' })).toEqual({});
     expect(prefsOf({ updateChannel: 'beta' })).toEqual({});
   });
 
@@ -72,8 +74,8 @@ describe('createInvestSettings', () => {
     expect(DEFAULT_PREFS.colorScheme).toBe('cn');
     // 外部链接默认走系统浏览器:升级后点链接的行为不变。
     expect(DEFAULT_PREFS.externalLinkOpening).toBe('browser');
-    // 更新通道默认正式版:没人该被默认推到候选版上。
-    expect(DEFAULT_PREFS.updateChannel).toBe('stable');
+    // 更新通道默认 latest:没人该被默认推到候选版上。
+    expect(DEFAULT_PREFS.updateChannel).toBe('latest');
   });
 
   test('attach 后同步宿主分段', () => {
@@ -86,7 +88,7 @@ describe('createInvestSettings', () => {
       pinToSidebar: false,
       colorScheme: 'cn',
       externalLinkOpening: 'browser',
-      updateChannel: 'stable',
+      updateChannel: 'latest',
       status: 'ready',
       writable: true,
     });

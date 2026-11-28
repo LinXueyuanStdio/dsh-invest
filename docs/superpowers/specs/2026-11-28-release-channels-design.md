@@ -1,4 +1,4 @@
-# 发布通道：stable 与 latest（npm dist-tag）
+# 发布通道：latest 与 next（npm dist-tag）
 
 Status: implemented（2026-11-28，一次实现完，无分期）
 
@@ -16,11 +16,13 @@ Status: implemented（2026-11-28，一次实现完，无分期）
 
 ## 1. 目标
 
-1. 两条通道：`stable`（正式）与 `latest`（候选），包名不变，用 npm dist-tag 区分。
-2. 发版脚本按通道决定 dist-tag 和前置条件；正式版只从 main 的 tag 出；候选版可以
-   直接从任意已提交状态出；同一版本同一时刻只占一个通道，**晋升**是唯一的例外，
+1. 两条通道：`latest`（正式版，npm 的默认 tag）与 `next`（候选版），包名不变。
+   **通道名就是 dist-tag**，界面上也直接写这两个词，不再另起「正式版 / 预览版」
+   之类需要二次翻译的说法。
+2. 发版脚本按通道决定前置条件；`latest` 只从 main 的 tag 出；`next` 可以
+   直接从任意已提交状态出；同一版本同一时刻只占一个 tag，**晋升**是唯一的例外，
    且晋升在一条命令里完成。
-3. `update-check` 认通道：正式通道只返回正式版，候选通道返回候选版；
+3. `update-check` 认通道：`latest` 只返回正式版本，`next` 返回候选版本；
    正式用户在任何界面上都看不到只存在于候选通道的版本号。
 4. 设置 → 关于显示当前通道，可切换；切换落盘成功后立刻清掉 24h 缓存并重查一次。
 
@@ -107,18 +109,17 @@ Status: implemented（2026-11-28，一次实现完，无分期）
 ### D1 通道模型
 
 ```ts
-export const UPDATE_CHANNELS = ['stable', 'latest'] as const;
+export const UPDATE_CHANNELS = ['latest', 'next'] as const;
 export type UpdateChannel = (typeof UPDATE_CHANNELS)[number];
-export const UPDATE_CHANNEL_TAGS = { stable: 'latest', latest: 'next' } as const;
+export const UPDATE_CHANNEL_TAGS = { latest: 'latest', next: 'next' } as const;
 ```
 
-- `stable` → npm dist-tag **`latest`**（npm 不带 tag 安装时的目标）。
-- `latest` → npm dist-tag **`next`**。
+- `latest`：npm 的默认 tag，也是 `npm install` 不带 tag 时的落点 —— 正式版只发到这里。
+- `next`：候选通道。
 
-预发布通道**不占用 npm 的 `latest`**：否则 `npm install dsh-invest-workbench`
-会默认装到候选版。这是本文和「字面 stable/latest 两个 tag」方案的关键区别；
-界面文案把 `latest` 通道叫「预览版」，并把 tag 名一并显示，保证
-`npm dist-tag ls` 与界面能逐项对照。
+候选通道**不占用 npm 的 `latest`**：否则 `npm install dsh-invest-workbench`
+会默认装到候选版。通道名与 tag 同名之后，设置页、发版脚本与
+`npm dist-tag ls` 三处用的是同一组字面量。
 
 候选版本使用**正常版本号**（例如 `0.6.0`），不加 `-rc` 后缀：晋升就是把同一个
 版本从 `next` 搬到 `latest`，搬完之后正式用户拿到的仍是正常版本号。
@@ -130,9 +131,9 @@ export const UPDATE_CHANNEL_TAGS = { stable: 'latest', latest: 'next' } as const
 | 判据 | 规则 |
 |---|---|
 | 通道 → tag | 见 D1；未知通道直接拒绝 |
-| 正式版版本形态 | 打包目录里每个版本都不得带 semver 预发布后缀 |
-| 正式版来源 | `HEAD` 必须正好打在一个 tag 上，且 tag 名等于 `v<核心包版本>`；`HEAD` 必须是 `main`（优先 `origin/main`）的祖先 |
-| 候选版来源 | 任意已提交状态；版本必须**高于**当前 `latest` 指向的版本 |
+| `latest` 版本形态 | 打包目录里每个版本都不得带 semver 预发布后缀 |
+| `latest` 来源 | `HEAD` 必须正好打在一个 tag 上，且 tag 名等于 `v<核心包版本>`；`HEAD` 必须是 `main`（优先 `origin/main`）的祖先 |
+| `next` 来源 | 任意已提交状态；版本必须**高于**当前 `latest` 指向的版本 |
 | 同一版本不跨通道 | 该版本已被另一个通道的 tag 命名时拒绝；只有 `promote` 能搬 |
 | 已发布版本不加新 tag | registry 已有该版本而目标 tag 尚未命名它 → 拒绝，提示用 `promote`（沿用官方 `publish.ts:119` 的判据） |
 | 不往回挪 | 目标 tag 当前指向更高版本时拒绝（补上官方 `:185` 记录的缺口） |
@@ -145,12 +146,12 @@ export const UPDATE_CHANNEL_TAGS = { stable: 'latest', latest: 'next' } as const
 CLI：
 
 ```
-node scripts/release.mjs publish --channel stable|latest [--dry-run]
+node scripts/release.mjs publish --channel latest|next [--dry-run]
 node scripts/release.mjs promote [--from dist/npm] [--dry-run]
 ```
 
 `--dist-tag` 保留为低级逃生口（既有测试与文档依赖它），与 `--channel` 互斥。
-`--channel stable` / `promote` 隐式执行原来的 `--require-tag` 且更严。
+`--channel latest` / `promote` 隐式执行原来的 `--require-tag` 且更严。
 
 ### D3 消费侧契约
 
@@ -195,18 +196,22 @@ node scripts/release.mjs promote [--from dist/npm] [--dry-run]
 在「设置 → 关于」的更新区加一行，形态照官方 `DesktopChannelRow`：
 
 - `role="group"` + 标签「更新通道」+ 宿主 `Menu`；
-- 菜单项显示 `正式版（latest）` / `预览版（next）`，当前项 `selectedId`；
-- 切换到 `latest` 时，更新区显示「预览版」标记，按钮/确认文案带「预览版」；
-- 正式通道下，界面只有正式版本号（当前已装版本、可更新版本）；
+- 菜单项就是 `latest` / `next`，当前项 `selectedId`；
+- `next` 通道下，更新按钮/确认文案带 `（next）` 标记；
+- `latest` 下，界面只有正式版本号（当前已装版本、可更新版本）；
 - 切换失败用 `role="alert"` 显示一句可重试的失败说明。
+
+同一行也出现在**插件详情页 → 通用**分区（`plugins.bundle.config` 卡片），右侧是
+更新按钮 + 通道下拉：按钮在读状态，有可装版本时先弹确认再 `update.start()`，否则
+强制检查一次。两个入口共用同一个 `ctx.invest.update` store，不各存一份状态。
 
 ### D6 验收
 
 1. 发布一个正式版 `0.5.0`、一个候选版 `0.6.0`：
    - `npm dist-tag ls dsh-invest-workbench` → `latest: 0.5.0`、`next: 0.6.0`；
-   - 关于页切到「正式版」：显示的 tag 是 `latest`，可更新版本为 `0.5.0`（或已是最新）；
-   - 切到「预览版」：显示的 tag 是 `next`，可更新版本为 `0.6.0`。
-2. 正式用户（通道 `stable`，已装 `0.5.0`）：`update-check` 返回 `up-to-date`，
+   - 关于页选 `latest`：可更新版本为 `0.5.0`（或已是最新）；
+   - 切到 `next`：可更新版本为 `0.6.0`。
+2. `latest` 用户（已装 `0.5.0`）：`update-check` 返回 `up-to-date`，
    界面上不出现 `0.6.0` 这个数字；把它写进快照断言。
 3. 切换后立刻重查：缓存键含通道，`listVersions` 被再调一次；同通道再查走缓存。
 4. 发版脚本单测：正式版拒绝预发布版本 / 非 tag / 非 main；候选版拒绝低于
@@ -225,19 +230,20 @@ node scripts/release.mjs promote [--from dist/npm] [--dry-run]
 ## 3.5 实现后的实际接线
 
 - `InvestUpdateSnapshot` 带 `channel`;客户端 `createUpdateRequest` 认它,老宿主没有这个
-  字段时按 `stable`。
+  字段时按 `latest`。
 - `channelPublishProblem` / `promoteProblem` / `dualOccupancyProblem` 在
   `scripts/release/channels.mjs`;`publishRelease` 收 `channel`,正式通道在任何上传之前
   先拒绝预发布版本号并逐成员做通道预检;`promoteRelease` 在 `scripts/release/promote.mjs`。
 - `publishRelease` 的通道预检还拒绝已处于「两个 tag 同名」状态的包(上次 `promote` 搬到
   一半),提示先跑 `promote` 收尾。
-- `scripts/release.mjs`:`publish --channel stable|latest`;`promote` 子命令。
-  `--channel stable` 与 `promote` 共用 `requireStableSource`(HEAD 的 tag == `v<核心版本>`
+- `scripts/release.mjs`:`publish --channel latest|next`;`promote` 子命令。
+  `--channel latest` 与 `promote` 共用 `requireLatestSource`(HEAD 的 tag == `v<核心版本>`
   且在 `origin/main` / `main` 上)。`--dist-tag` 保留为低级逃生口,与 `--channel` 互斥。
-- `.github/workflows/release.yml` 新增 `channel` 选择(默认 `stable`):正式通道保留 tag
-  校验并建 GitHub Release;预览通道跳过这两步,上传走 `next`。
-- 关于面板的通道行把 tag 名一并显示(`正式版（latest）` / `预览版（next）`),折叠后的
-  按钮同样带 tag;预览通道下更新按钮与确认文案都写「预览版」。
+- `.github/workflows/release.yml` 新增 `channel` 选择(默认 `latest`):`latest` 保留 tag
+  校验并建 GitHub Release;`next` 跳过这两步。
+- 关于面板与插件详情页「通用」分区各有一行更新通道，直接显示 `latest` / `next`；
+  `next` 通道下更新按钮与确认文案带 `（next）` 标记。插件详情页那行右侧是更新按钮 +
+  通道下拉，和关于页共用同一个更新 store。
 - 宿主缓存键 = `<bundle>@<installed>#<channel>`;`setChannel` 先 `await` 进行中的检查,
   再落盘、确认、`check({ force: true })`,所以不会出现「旧通道的结论挂在新通道上」。
 
@@ -249,7 +255,7 @@ node scripts/release.mjs promote [--from dist/npm] [--dry-run]
 | 宿主检查 | `packages/dsh-invest/src/host/update/index.ts`、`packages/dsh-invest/src/index.ts` |
 | 偏好 | `packages/dsh-invest/src/shared/prefs.ts`、`packages/dsh-invest/src/config.ts`、`packages/dsh-invest/src/client/settings.ts` |
 | 浏览器半 | `packages/dsh-invest/src/client/update/{types,store,request}.ts`、`packages/dsh-invest/src/client/index.ts` |
-| 关于面板 | `packages/dsh-invest/src/client/components/preferences-dialog.tsx`、`i18nZh.ts`、`i18nEn.ts`、`styles.ts` |
+| 关于面板 / 插件详情页 | `packages/dsh-invest/src/client/components/{preferences-dialog,settings-card}.tsx`、`client/plugin-page.tsx`、`i18nZh.ts`、`i18nEn.ts`、`styles.ts` |
 | 发版 | `scripts/release.mjs`、`scripts/release/channels.mjs`、`scripts/release/publish.mjs`、`scripts/release/promote.mjs` |
 | 测试 | `packages/dsh-invest/tests/host/update/`、`packages/dsh-invest/tests/client/update/`、`packages/dsh-invest/tests/client/chart/preferences.spec.tsx`(关于页)、`scripts/release/{channels,promote,publish}.test.mjs` |
 | CI | `.github/workflows/release.yml` 的 `channel` 输入 |
@@ -263,7 +269,7 @@ node scripts/release.mjs promote [--from dist/npm] [--dry-run]
   切回正式通道后「当前版本」仍是 `0.6.0` —— 那是已装事实，不是候选通道的报价。
   验收口径是「不出现只存在于候选通道的可更新版本」。
 - **候选通道可能为空**：晋升会删掉 `next`，下一个候选发布之前 `npm dist-tag ls`
-  里没有 `next`；关于页显示「没有更新的预览版本」。
+  里没有 `next`；关于页显示「没有更新的版本」。
 - **旧宿主没有 `tags`**：该版本不属于任何通道，界面回到「没有更新的版本」；
   这是有意的严格判据（不拿版本号后缀猜通道）。
 - **tag 预检不是原子的**（官方同样的限制）：并发发布仍可能把 tag 挪到别处；

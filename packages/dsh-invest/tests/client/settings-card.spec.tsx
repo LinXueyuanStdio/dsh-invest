@@ -9,6 +9,7 @@ import type { InvestSettingsStore } from '../../src/client/settings.ts';
 import { createLocaleSource } from '../../src/client/locale-source.ts';
 import { DICT_EN, interpolate } from '../../src/client/i18n.ts';
 import type { SettingsApi } from '../../src/client/settings-api.ts';
+import type { InvestUpdateFace, InvestUpdateState } from '../../src/client/update/types.ts';
 import { flush, mount, type Mounted } from './helpers/kit.ts';
 
 const t = (key: string, params?: Record<string, string | number>): string =>
@@ -40,8 +41,52 @@ function fakeApi(initial: InvestSettings = DEFAULT_SETTINGS) {
   return { api, read, write, testProxy };
 }
 
-function render(api: SettingsApi | undefined): Mounted {
-  const Card = makeSettingsCard(prefsStore(), createLocaleSource(), api === undefined ? {} : { workspaceSettings: api });
+/**
+ * 假的更新面:通道读写走内存,重查计数,安装计数。
+ * @param initial - 初始状态覆盖。
+ * @returns 面与三个调用记录。
+ */
+function fakeUpdate(initial: Partial<InvestUpdateState> = {}): {
+  face: InvestUpdateFace;
+  setChannel: ReturnType<typeof vi.fn>;
+  start: ReturnType<typeof vi.fn>;
+  check: ReturnType<typeof vi.fn>;
+} {
+  let state: InvestUpdateState = {
+    phase: 'idle',
+    allowed: true,
+    channel: 'latest',
+    channelWritable: true,
+    channelSwitching: false,
+    ...initial,
+  };
+  const listeners = new Set<() => void>();
+  const emit = (): void => { for (const listener of [...listeners]) listener(); };
+  const setChannel = vi.fn(async (channel: 'latest' | 'next') => { state = { ...state, channel }; emit(); });
+  const start = vi.fn(async () => {});
+  const check = vi.fn(async () => {});
+  return {
+    face: {
+      subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+      getSnapshot: () => state,
+      check,
+      start,
+      setChannel,
+      dismiss() {},
+      setAllowed(allowed) { state = { ...state, allowed }; emit(); },
+      dispose() {},
+    },
+    setChannel,
+    start,
+    check,
+  };
+}
+
+function render(api: SettingsApi | undefined, update?: InvestUpdateFace): Mounted {
+  const Card = makeSettingsCard(prefsStore(), createLocaleSource(), {
+    ...(api === undefined ? {} : { workspaceSettings: api }),
+    ...(update === undefined ? {} : { update }),
+  });
   return mount(createElement(Card));
 }
 
@@ -143,6 +188,83 @@ describe('插件页的工作区设置', () => {
     await flush(() => { retry.click(); });
     await flush(async () => { await Promise.resolve(); });
     expect(mounted.query('[data-testid="settings-general"]')).not.toBeNull();
+  });
+
+  it('通用分区有更新通道行:通道名就是 dist-tag,切到 next 走 setChannel', async () => {
+    const fake = fakeApi();
+    const update = fakeUpdate();
+    mounted = render(fake.api, update.face);
+    await flush(async () => { await Promise.resolve(); });
+
+    const row = mounted.query('[data-testid="settings-general-channel"]');
+    expect(row).not.toBeNull();
+    expect(row?.textContent).toContain(t('prefs.about.channel'));
+    const menu = mounted.query('[data-testid="settings-channel-menu"]') as HTMLButtonElement;
+    expect(menu.textContent).toContain('latest');
+    await flush(() => { menu.click(); });
+    const items = [...document.querySelectorAll('[role="menuitem"]')];
+    expect(items.map((item) => item.textContent)).toEqual(['latest', 'next']);
+    const next = items.find((item) => item.textContent === 'next') as HTMLButtonElement | undefined;
+    await flush(() => { next!.click(); });
+    expect(update.setChannel).toHaveBeenCalledWith('next');
+  });
+
+  it('有可装版本时更新按钮先确认再装', async () => {
+    const fake = fakeApi();
+    const update = fakeUpdate({
+      phase: 'available',
+      check: {
+        check: {
+          state: 'available',
+          bundle: { name: 'dsh-invest-workbench', installed: '0.2.0' },
+          latest: '0.2.1',
+        },
+        channel: 'latest',
+        checkedAt: 1,
+        cached: false,
+      },
+    });
+    mounted = render(fake.api, update.face);
+    await flush(async () => { await Promise.resolve(); });
+
+    const button = mounted.query('[data-testid="settings-channel-update"]') as HTMLButtonElement;
+    expect(button.textContent).toBe(interpolate(DICT_EN['prefs.about.updateNow'], { version: '0.2.1' }));
+    await flush(() => { button.click(); });
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    const confirm = [...dialog!.querySelectorAll('button')]
+      .find((one) => one.textContent === t('prefs.about.updateConfirmAction')) as HTMLButtonElement | undefined;
+    await flush(() => { confirm!.click(); });
+    expect(update.start).toHaveBeenCalledOnce();
+  });
+
+  it('next 通道:按钮文案带（next）', async () => {
+    const fake = fakeApi();
+    const update = fakeUpdate({
+      phase: 'available',
+      channel: 'next',
+      check: {
+        check: {
+          state: 'available',
+          bundle: { name: 'dsh-invest-workbench', installed: '0.2.0' },
+          latest: '0.2.1',
+        },
+        channel: 'next',
+        checkedAt: 1,
+        cached: false,
+      },
+    });
+    mounted = render(fake.api, update.face);
+    await flush(async () => { await Promise.resolve(); });
+    const button = mounted.query('[data-testid="settings-channel-update"]') as HTMLButtonElement;
+    expect(button.textContent).toBe(interpolate(DICT_EN['prefs.about.updateNowNext'], { version: '0.2.1' }));
+  });
+
+  it('没有更新面时不画通道行', async () => {
+    const fake = fakeApi();
+    mounted = render(fake.api);
+    await flush(async () => { await Promise.resolve(); });
+    expect(mounted.query('[data-testid="settings-general-channel"]')).toBeNull();
   });
 
   it('没有设置客户端时如实说不可用', async () => {

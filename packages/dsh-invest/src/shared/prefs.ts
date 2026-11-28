@@ -94,7 +94,7 @@ export interface InvestPrefs {
    */
   externalLinkOpening: ExternalLinkOpening;
   /**
-   * 插件更新通道。默认 `stable`:正式版。
+   * 插件更新通道。默认 `latest`:npm 的默认 tag,也就是正式版。
    *
    * 它是**安装级**偏好(不是某个工作区的),因为装上的是 profile 里的 bundle;
    * 宿主用同一份值决定 `update-check` 报哪条通道的版本,所以客户端不能在请求里
