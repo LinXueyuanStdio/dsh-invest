@@ -1,6 +1,6 @@
 # 首页卡片 id v2 迁移计划
 
-Status: implemented（2026-11-28；代码与 e2e 已落地，05 详情故事仍有既有 flake）
+Status: implemented（2026-11-28；代码、测试与 e2e 已落地）
 
 目标：宿主用 `ctx.fiber.name` 自动拼完整插件名；插件只声明 `local`；布局存
 `local + selected`；同 local 多 variant 用右上角宿主 `Menu` 切换；旧布局**直接迁移**，
@@ -142,7 +142,7 @@ Provider 注册：
 - [x] client 注册 / 切换 UI + 单测
 - [x] seed / provider / home 卡迁移 + 单测
 - [x] e2e 选择器迁移（01/02/03/05/06）
-- [ ] 05 详情故事的既有 flake 单独收尾
+- [x] 05 详情故事只点核心卡，返回限定在页面栈
 
 ## 9. 顺序与提交
 
