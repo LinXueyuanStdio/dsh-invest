@@ -193,7 +193,7 @@ it('没有 book 快照时用执行器的记账币兜底，并把浮盈/敞口落
   });
   expect(view.accounts[0]).toMatchObject({ currency: 'USDT', equity: '10000' });
   expect(view.portfolio).toMatchObject({ currency: 'USDT', unrealizedPnl: '0.00', exposure: '0.00' });
-  expect(view.portfolio.byAccount[0]).toMatchObject({ currency: 'USDT', unrealizedPnl: '0.00', exposure: '0.00' });
+  expect(view.portfolio.byAccount[0]).toMatchObject({ mode: 'paper', currency: 'USDT', unrealizedPnl: '0.00', exposure: '0.00' });
 });
 
 it('book 快照带 mark/notional 时，持仓与组合的浮盈/敞口都是真值', () => {
@@ -219,5 +219,5 @@ it('book 快照带 mark/notional 时，持仓与组合的浮盈/敞口都是真�
     instrument: 'BTCUSDT', qty: '0.01', avg: '68000', mark: '69000', notional: '690', unrealizedPnl: '10',
   });
   expect(view.portfolio).toMatchObject({ currency: 'USDT', unrealizedPnl: '10.00', exposure: '690.00' });
-  expect(view.portfolio.byAccount[0]).toMatchObject({ currency: 'USDT', unrealizedPnl: '10.00', exposure: '690.00' });
+  expect(view.portfolio.byAccount[0]).toMatchObject({ mode: 'paper', currency: 'USDT', unrealizedPnl: '10.00', exposure: '690.00' });
 });

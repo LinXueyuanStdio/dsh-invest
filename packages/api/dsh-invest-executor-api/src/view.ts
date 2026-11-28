@@ -129,6 +129,8 @@ export interface PositionView {
 export interface PortfolioSlice {
   readonly executorId: string;
   readonly accountId: string;
+  /** 执行模式；paper 的 accountId 是本次会话生成的，界面不该拿它当账户名。 */
+  readonly mode: ExecutorMode;
   readonly currency: string | null;
   readonly equity: string | null;
   readonly unrealizedPnl: string;
@@ -851,6 +853,7 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
     return {
       executorId: account.executorId,
       accountId: account.accountId,
+      mode: account.mode,
       currency: account.currency,
       equity: account.equity,
       unrealizedPnl: total((position) => position.unrealizedPnl),
