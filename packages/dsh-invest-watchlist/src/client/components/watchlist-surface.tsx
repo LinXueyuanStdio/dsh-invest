@@ -1041,6 +1041,14 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     }
     return map;
   }, [document?.items]);
+  const tickerById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of document?.items ?? []) {
+      const id = String(item.instrumentId);
+      if (!map.has(id) && item.ticker !== undefined) map.set(id, item.ticker);
+    }
+    return map;
+  }, [document?.items]);
   const quotesFields = useMemo(() => quotesFieldsOf(visibleColumns).join(','), [visibleColumns]);
   useEffect(() => {
     store.setQuotesFields(quotesFields === '' ? [] : quotesFields.split(','));
@@ -1753,11 +1761,13 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     }
   };
 
+  /*
+   * 只有备份在用时才是警告。首次运行自动建空文件是正常路径：空态本身已经
+   * 说明怎么开始，再顶一条橙色系统提示会让新用户以为出了问题。
+   */
   const sourceBanner = state.source === 'backup'
     ? t('surface.sourceBackup')
-    : state.source === 'default'
-      ? t('surface.sourceDefault')
-      : undefined;
+    : undefined;
 
   /*
    * 状态行的五个字段:新鲜度 · 只数 · 均涨跌 · 数据源 · 更新时间。
@@ -2116,13 +2126,19 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       onClick: () => { chooseGroupMode('none'); },
     }, createElement('span', null, t('rowMode.clear'))));
 
-  const metaSegments: ReactNode[] = [
-    createElement('span', {
-      key: 'state',
-      className: 'dsh-invest-watchlist-meta-state',
-      'data-freshness': quoteStatus,
-    }, t(metaStatusKey(quoteStatus))),
-  ];
+  /*
+   * 空表没有行情可等。留着「等待行情」那颗橙点会像一个永远停不下来的状态，
+   * 而用户其实只缺一个标的。
+   */
+  const metaSegments: ReactNode[] = viewItems.length === 0
+    ? []
+    : [
+      createElement('span', {
+        key: 'state',
+        className: 'dsh-invest-watchlist-meta-state',
+        'data-freshness': quoteStatus,
+      }, t(metaStatusKey(quoteStatus))),
+    ];
   /*
    * 状态与汇总是**同一行**:「实时 · N 行 · 均涨跌 · 成交额 · 来源 · 时间」。
    * 汇总偏好关掉时只去掉中间那组数字,状态/来源/时间仍在。
@@ -2185,14 +2201,16 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     title: updatedTitle,
     'data-testid': 'meta-time',
   }, updatedAt));
-  const metaChildren: ReactNode[] = [
-    createElement('span', {
-      key: 'dot',
-      className: `dsh-invest-watchlist-meta-dot is-${quoteStatus === 'live' ? 'live' : 'warn'}`,
-      'aria-hidden': 'true',
-    }, '●'),
-    ' ',
-  ];
+  const metaChildren: ReactNode[] = viewItems.length === 0
+    ? []
+    : [
+      createElement('span', {
+        key: 'dot',
+        className: `dsh-invest-watchlist-meta-dot is-${quoteStatus === 'live' ? 'live' : 'warn'}`,
+        'aria-hidden': 'true',
+      }, '●'),
+      ' ',
+    ];
   metaSegments.forEach((segment, index) => {
     if (index > 0) metaChildren.push(META_SEPARATOR);
     metaChildren.push(segment);
@@ -2847,7 +2865,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
               selectItem(item.id);
               openDetailPage(item.id);
             },
-            onVisibleRange: (ids: readonly string[]) => store.setQuotesVisible(quotesRowsOf(ids, marketById)),
+            onVisibleRange: (ids: readonly string[]) => store.setQuotesVisible(quotesRowsOf(ids, marketById, tickerById)),
             /*
              * 右键先选中再开菜单。不选的话「置顶/从自选移除」作用于**上一个**
              * 选中行 —— 菜单明明开在 SOL 上,删掉的却是 ETH。

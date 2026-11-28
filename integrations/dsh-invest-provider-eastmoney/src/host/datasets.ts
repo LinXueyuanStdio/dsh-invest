@@ -3862,7 +3862,7 @@ export function createEastmoneyQuoteFacet(): QuoteFacet {
       batch: 100,
       fields: ['open', 'high', 'low', 'turnover', 'vr', 'pe', 'pb', 'market-cap', 'float-market-cap'],
     },
-    async quote(ids, port, options): Promise<QuoteBatch> {
+    async quote(quoteTargets, port, options): Promise<QuoteBatch> {
       const requested = new Set(options?.fields ?? []);
       const extras: ReadonlyArray<readonly [string, string]> = [
         ['volume', 'f5'], ['turnover', 'f8'], ['pe', 'f9'], ['vr', 'f10'],
@@ -3872,17 +3872,16 @@ export function createEastmoneyQuoteFacet(): QuoteFacet {
       const extraCodes = extras.filter(([field]) => requested.has(field)).map(([, code]) => code);
       const targets: Array<{ id: string; secid: string; code: string }> = [];
       const missing: string[] = [];
-      for (const id of ids) {
-        const at = id.indexOf(':');
-        const venue = at < 0 ? '' : id.slice(0, at);
-        const raw = (at < 0 ? id : id.slice(at + 1)).trim().toLowerCase();
+      for (const quoteTarget of quoteTargets) {
+        const raw = quoteTarget.ticker.trim().toLowerCase();
         const code = /^(?:sh|sz|bj)?(\d{6})$/.exec(raw)?.[1];
         if (code === undefined) {
-          missing.push(id);
+          missing.push(quoteTarget.instrumentId);
           continue;
         }
-        const market = venue.includes('.sh') || raw.startsWith('sh') || /^[569]/.test(code) ? 1 : 0;
-        targets.push({ id, secid: `${market}.${code}`, code });
+        // 沪/深靠 venue 与代码首位判：ticker 本身只有六位数字。
+        const market = quoteTarget.venue.includes('.sh') || raw.startsWith('sh') || /^[569]/.test(code) ? 1 : 0;
+        targets.push({ id: quoteTarget.instrumentId, secid: `${market}.${code}`, code });
       }
       if (targets.length === 0) return { rows: [], asOf: Date.now(), missing };
       const fields = ['f2', 'f3', 'f4', 'f6', 'f12', 'f13', 'f18', ...extraCodes].join(',');

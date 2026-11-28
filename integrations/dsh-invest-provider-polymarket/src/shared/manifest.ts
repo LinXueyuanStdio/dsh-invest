@@ -57,21 +57,19 @@ export interface PolymarketManifestOptions {
 function quoteOf(snapshot: SnapshotFacet): QuoteFacet {
   return {
     caps: { markets: snapshot.caps.markets },
-    async quote(ids, port) {
+    async quote(targets, port) {
       const page = await snapshot.read(port);
       const byTicker = new Map(page.tickers.map((ticker) => [ticker.ticker, ticker]));
       const rows = [];
       const missing: string[] = [];
-      for (const id of ids) {
-        const at = id.indexOf(':');
-        const ticker = at < 0 ? id : id.slice(at + 1);
-        const quote = byTicker.get(ticker);
+      for (const target of targets) {
+        const quote = byTicker.get(target.ticker);
         if (quote === undefined) {
-          missing.push(id);
+          missing.push(target.instrumentId);
           continue;
         }
         rows.push({
-          instrumentId: id,
+          instrumentId: target.instrumentId,
           price: quote.price,
           ...(quote.changePct === undefined ? {} : { pct: quote.changePct }),
           ...(quote.quoteVolume === undefined ? {} : { amount: quote.quoteVolume }),

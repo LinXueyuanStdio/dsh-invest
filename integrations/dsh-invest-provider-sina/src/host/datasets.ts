@@ -1356,17 +1356,16 @@ function convertibles(options: DatasetOptions): DatasetProvider {
 export function createSinaQuoteFacet(): QuoteFacet {
   return {
     caps: { markets: ['stock'], batch: SINA_FUTURES_ASSETS.length, fields: ['open', 'high', 'low'] },
-    async quote(ids, port, options): Promise<QuoteBatch> {
+    async quote(targets, port, options): Promise<QuoteBatch> {
       const requested = new Set(options?.fields ?? []);
       const wanted = new Map<string, typeof SINA_FUTURES_ASSETS[number]>();
       const missing: string[] = [];
-      for (const id of ids) {
-        const at = id.indexOf(':');
-        const ticker = (at < 0 ? id : id.slice(at + 1)).trim().toLowerCase();
+      for (const target of targets) {
+        const ticker = target.ticker.trim().toLowerCase();
         const asset = SINA_FUTURES_ASSETS.find((one) =>
           one.id.toLowerCase() === ticker || one.symbol.toLowerCase().endsWith(ticker));
-        if (asset === undefined) missing.push(id);
-        else wanted.set(id, asset);
+        if (asset === undefined) missing.push(target.instrumentId);
+        else wanted.set(target.instrumentId, asset);
       }
       if (wanted.size === 0) return { rows: [], asOf: Date.now(), missing };
       const assets = [...new Set([...wanted.values()])];

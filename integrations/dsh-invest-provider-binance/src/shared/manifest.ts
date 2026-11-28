@@ -313,21 +313,19 @@ export function snapshotRowOf(
 function quoteOf(snapshot: SnapshotFacet): QuoteFacet {
   return {
     caps: { markets: snapshot.caps.markets ?? READABLE_MARKETS, fields: ['open', 'high', 'low'] },
-    async quote(ids, port, options) {
+    async quote(targets, port, options) {
       const requested = new Set(options?.fields ?? []);
       const page = await snapshot.read(port);
       const byTicker = new Map(page.tickers.map((ticker) => [ticker.ticker, ticker]));
       const rows = [];
       const missing: string[] = [];
-      for (const id of ids) {
-        const at = id.indexOf(':');
-        const ticker = at < 0 ? id : id.slice(at + 1);
-        const quote = byTicker.get(ticker);
+      for (const target of targets) {
+        const quote = byTicker.get(target.ticker);
         if (quote === undefined) {
-          missing.push(id);
+          missing.push(target.instrumentId);
           continue;
         }
-        rows.push(snapshotRowOf(id, quote, requested, page.asOf));
+        rows.push(snapshotRowOf(target.instrumentId, quote, requested, page.asOf));
       }
       return { rows, asOf: page.asOf, ...(missing.length === 0 ? {} : { missing }) };
     },

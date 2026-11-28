@@ -20,7 +20,7 @@ import type { EgressPort, QuoteBatch, QuoteFacet, QuoteRow } from 'dsh-invest';
 import { BASE, MARKET_KEY, QUOTE_CONCURRENCY, QUOTE_FIELDS, USER_AGENT } from '../shared/descriptor.ts';
 import { errorOfResponse, KalshiError } from './errors.ts';
 import { parseMarketDetail, type MarketRecord } from './parse.ts';
-import { tickerOfId } from './ticker.ts';
+import { parseTicker } from './ticker.ts';
 import { marketUrl } from './urls.ts';
 
 /** 报价切面的构造参数。 */
@@ -136,10 +136,10 @@ export function createKalshiQuote(options: QuoteOptions = {}): QuoteFacet {
 
   return {
     caps: { markets: [MARKET_KEY], fields: [...QUOTE_FIELDS] },
-    async quote(ids, port): Promise<QuoteBatch> {
+    async quote(targets, port): Promise<QuoteBatch> {
       const asOf = now();
-      // id → 规范 ticker；写不对的 id 不发请求，但仍然按输入顺序进 missing。
-      const resolved = ids.map((id) => ({ id, ticker: tickerOfId(id) }));
+      // 目标自带 ticker；写不对的不发请求，但仍然按输入顺序进 missing。
+      const resolved = targets.map((target) => ({ id: target.instrumentId, ticker: parseTicker(target.ticker) }));
       // 同一 ticker 出现多次时只打一次上游（大小写/前后空白不同的写法都会折到一处）。
       const tickers = [...new Set(
         resolved.flatMap((one) => (one.ticker === undefined ? [] : [one.ticker])),

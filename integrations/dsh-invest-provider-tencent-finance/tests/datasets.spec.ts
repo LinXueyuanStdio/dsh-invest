@@ -22,6 +22,7 @@ import {
   turnoverUrl,
 } from '../src/host/datasets.ts';
 import {
+
   GLOBAL_CARD_ID,
   SINA_GLOBAL_DATASET,
   INDEX_QUOTES_DATASET,
@@ -30,6 +31,15 @@ import {
   TURNOVER_DATASET,
   type IndexQuote,
 } from '../src/shared/datasets.ts';
+
+/** 批量报价目标：ticker 按第一个冒号切（夹具里的 id 都是 `venue:ticker`）。 */
+function q(ids: readonly string[]): { instrumentId: string; venue: string; ticker: string }[] {
+  return ids.map((id) => {
+    const at = id.indexOf(':');
+    return { instrumentId: id, venue: at < 0 ? id : id.slice(0, at), ticker: at < 0 ? id : id.slice(at + 1) };
+  });
+}
+
 
 /** 造一行腾讯 `v_` 快照：默认 38 个位置，按索引覆盖。 */
 function quoteLine(code: string, fields: Readonly<Record<number, string>>, width = 38): string {
@@ -456,8 +466,7 @@ describe('tencent QuoteFacet', () => {
         35: '1500.00/100/150000000', 37: '15000', 38: '1.5', 49: '1.2',
       }, 50) }),
     } as unknown as EgressPort;
-    const batch = await createTencentQuoteFacet().quote(
-      ['tencent:600519'],
+    const batch = await createTencentQuoteFacet().quote(q(['tencent:600519']),
       port,
       { fields: ['turnover', 'vr'] },
     );
@@ -474,7 +483,7 @@ describe('tencent QuoteFacet', () => {
       }, 60) }),
     } as unknown as EgressPort;
     const facet = createTencentQuoteFacet();
-    const batch = await facet.quote(['tencent:600519'], port, {
+    const batch = await facet.quote(q(['tencent:600519']), port, {
       fields: ['pe', 'pe-static', 'pb', 'market-cap', 'float-market-cap'],
     });
     expect(batch.rows[0]?.cells).toEqual({
@@ -494,7 +503,7 @@ describe('tencent QuoteFacet', () => {
         35: '300.00/100/3000000', 37: '300', 39: '0', 46: '0', 52: '0', 44: '0', 45: '0',
       }, 60) }),
     } as unknown as EgressPort;
-    const batch = await createTencentQuoteFacet().quote(['tencent:300750'], port, {
+    const batch = await createTencentQuoteFacet().quote(q(['tencent:300750']), port, {
       fields: ['pe', 'pe-static', 'pb', 'market-cap', 'float-market-cap'],
     });
     expect(batch.rows[0]?.cells).toBeUndefined();
@@ -509,9 +518,9 @@ describe('tencent QuoteFacet', () => {
       }) }),
     } as unknown as EgressPort;
     const facet = createTencentQuoteFacet();
-    const batch = await facet.quote(['tencent:600519'], port, { fields: ['open', 'high', 'vr'] });
+    const batch = await facet.quote(q(['tencent:600519']), port, { fields: ['open', 'high', 'vr'] });
     expect(batch.rows[0]?.cells).toEqual({ open: 1490, high: 1510 });
-    const base = await facet.quote(['tencent:600519'], port);
+    const base = await facet.quote(q(['tencent:600519']), port);
     expect(base.rows[0]?.cells).toBeUndefined();
   });
 
@@ -523,7 +532,7 @@ describe('tencent QuoteFacet', () => {
         35: '1500.00/100/150000000', 37: '15000',
       }) }),
     } as unknown as EgressPort;
-    const batch = await createTencentQuoteFacet().quote(['tencent:600519', 'tencent:000001'], port);
+    const batch = await createTencentQuoteFacet().quote(q(['tencent:600519', 'tencent:000001']), port);
     expect(batch.rows[0]).toMatchObject({
       instrumentId: 'tencent:600519', price: 1500, prevClose: 1480, pct: 1.35, chg: 20,
     });
