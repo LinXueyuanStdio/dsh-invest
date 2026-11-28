@@ -185,6 +185,13 @@ describe('eastmoney profile (F10)', () => {
     REPURPRICECAP: 9.9, REPURAMOUNT: 50000000, UPDATEDATE: '2026-11-28 00:00:00',
   }];
   const conceptRows = [{ conceptName: '白酒', hitCount: 6867 }, { conceptName: '茅指数', hitCount: 116 }];
+  const seatBuyRows = [
+    { TRADE_DATE: '2026-11-27 00:00:00', OPERATEDEPT_NAME: '中信证券北京总部', OPERATEDEPT_CODE: '10361413', BUY: 266827239.7, SELL: 3984965, NET: 262842274.7 },
+    { TRADE_DATE: '2026-11-27 00:00:00', OPERATEDEPT_NAME: '机构专用', OPERATEDEPT_CODE: '0', BUY: 308320928.71, SELL: 349060687.52, NET: -40739758.81 },
+  ];
+  const seatSellRows = [
+    { TRADE_DATE: '2026-11-27 00:00:00', OPERATEDEPT_NAME: '华泰证券天津', OPERATEDEPT_CODE: '10147201', BUY: 1458323.2, SELL: 199561315.54, NET: -198102992.34 },
+  ];
 
   function profileFetch(failPath?: string) {
     return vi.fn(async (url: string) => {
@@ -198,6 +205,8 @@ describe('eastmoney profile (F10)', () => {
       if (url.includes('RPT_SHARE_HOLDER_INCREASE')) return { status: 200, body: datacenter(insiderRows) };
       if (url.includes('RPTA_WEB_GETHGLIST_NEW')) return { status: 200, body: datacenter(buybackRows) };
       if (url.includes('getHotStockRankList')) return { status: 200, body: { data: conceptRows } };
+      if (url.includes('RPT_BILLBOARD_DAILYDETAILSBUY')) return { status: 200, body: datacenter(seatBuyRows) };
+      if (url.includes('RPT_BILLBOARD_DAILYDETAILSSELL')) return { status: 200, body: datacenter(seatSellRows) };
       return { status: 404, body: {} };
     });
   }
@@ -211,9 +220,9 @@ describe('eastmoney profile (F10)', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.data.title).toBe('贵州茅台');
-    expect(result.data.sections.length).toBe(19);
+    expect(result.data.sections.length).toBe(20);
     const ids = result.data.sections.map((one) => one.id);
-    expect(ids).toEqual(expect.arrayContaining(['overview', 'ipo', 'sectors', 'themes', 'financials', 'forecast', 'opinions', 'shareholders', 'dividends', 'business', 'review', 'notices', 'profile', 'scope', 'features', 'survey', 'insider-trades', 'buyback', 'hot-concepts']));
+    expect(ids).toEqual(expect.arrayContaining(['overview', 'ipo', 'sectors', 'themes', 'financials', 'forecast', 'opinions', 'shareholders', 'dividends', 'business', 'review', 'notices', 'profile', 'scope', 'features', 'survey', 'insider-trades', 'buyback', 'hot-concepts', 'lhb-seats']));
     const financials = result.data.sections.find((one) => one.id === 'financials');
     expect(financials?.kind).toBe('table');
     expect(result.data.sections.find((one) => one.id === 'overview')?.kind).toBe('facts');
@@ -235,6 +244,13 @@ describe('eastmoney profile (F10)', () => {
     const concepts = result.data.sections.find((one) => one.id === 'hot-concepts');
     expect(concepts?.kind === 'facts' ? concepts.facts[0] : undefined)
       .toEqual({ label: '白酒', value: '6867' });
+    const seats = result.data.sections.find((one) => one.id === 'lhb-seats');
+    expect(seats?.kind).toBe('table');
+    if (seats?.kind === 'table') {
+      expect(seats.rows[0]).toEqual(['买入', '中信证券北京总部', '2.67亿', '398.50万', '2.63亿']);
+      expect(seats.rows.at(-1)?.[0]).toBe('卖出');
+      expect(seats.note).toBe('机构专用净额：-4073.98万');
+    }
   });
 
   test('可选段失败 → ok + warnings；公司概况失败 → error', async () => {

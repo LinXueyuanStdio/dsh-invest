@@ -634,14 +634,72 @@ async function readHotConcepts(
   }
 }
 
+/** 龙虎榜席位（买入前五 + 卖出前五 + 机构专用合计）。 */
+async function readLhbSeats(
+  ports: DetailPorts,
+  code: string,
+  warnings: string[],
+): Promise<{ readonly buys: readonly Record<string, unknown>[]; readonly sells: readonly Record<string, unknown>[] } | undefined> {
+  const buys = await readDatacenterRows(ports, 'RPT_BILLBOARD_DAILYDETAILSBUY',
+    `(SECURITY_CODE="${code}")`, 50, 'TRADE_DATE', '-1', warnings, '龙虎榜买入席位');
+  if (buys === undefined) return undefined;
+  if (buys.length === 0) return { buys: [], sells: [] };
+  const latest = text(buys[0]?.['TRADE_DATE']);
+  if (latest === undefined) return { buys: [], sells: [] };
+  const day = latest.slice(0, 10);
+  const sells = await readDatacenterRows(ports, 'RPT_BILLBOARD_DAILYDETAILSSELL',
+    `(SECURITY_CODE="${code}")(TRADE_DATE='${day}')`, 50, 'TRADE_DATE', '-1', warnings, '龙虎榜卖出席位');
+  if (sells === undefined) return undefined;
+  // 买入那一页按交易日倒序取的，可能混着更早的日期：只留最新那一天。
+  return { buys: buys.filter((row) => text(row['TRADE_DATE'])?.slice(0, 10) === day), sells };
+}
+
+/** 席位金额（元 → 亿/万）；缺值不补 0。 */
+function seatMoney(value: unknown): string {
+  const number = num(value);
+  return number === undefined ? '—' : money(number);
+}
+
+/** 机构专用席位的净额（买卖两侧同名席位会重复出现，只按买入侧算一次）。 */
+function institutionalNet(buys: readonly Record<string, unknown>[]): number | undefined {
+  const seats = buys.filter((row) => String(row['OPERATEDEPT_CODE'] ?? '') === '0');
+  if (seats.length === 0) return undefined;
+  let net = 0;
+  for (const row of seats) {
+    const value = num(row['NET']);
+    if (value === undefined) return undefined;
+    net += value;
+  }
+  return net;
+}
+
 /** 研报/事件/概念四段（都来自数据中心与 emappdata，缺一段只少一段）。 */
 function researchSections(input: {
   readonly survey: readonly Record<string, unknown>[] | undefined;
   readonly insider: readonly Record<string, unknown>[] | undefined;
   readonly buyback: readonly Record<string, unknown>[] | undefined;
   readonly concepts: readonly Record<string, unknown>[] | undefined;
+  readonly seats: { readonly buys: readonly Record<string, unknown>[]; readonly sells: readonly Record<string, unknown>[] } | undefined;
 }): ProfileSection[] {
   const sections: ProfileSection[] = [];
+
+  const buys = (input.seats?.buys ?? []).slice(0, 5);
+  const sells = (input.seats?.sells ?? []).slice(0, 5);
+  if (buys.length > 0 || sells.length > 0) {
+    const institutional = institutionalNet(buys);
+    const note = institutional === undefined ? undefined : `机构专用净额：${money(institutional)}`;
+    sections.push({
+      id: 'lhb-seats',
+      title: '龙虎榜席位',
+      kind: 'table',
+      columns: ['方向', '席位', '买入', '卖出', '净额'],
+      rows: [
+        ...buys.map((row) => ['买入', cell(row['OPERATEDEPT_NAME']), seatMoney(row['BUY']), seatMoney(row['SELL']), seatMoney(row['NET'])] as const),
+        ...sells.map((row) => ['卖出', cell(row['OPERATEDEPT_NAME']), seatMoney(row['BUY']), seatMoney(row['SELL']), seatMoney(row['NET'])] as const),
+      ],
+      ...(note === undefined ? {} : { note }),
+    });
+  }
 
   const survey = (input.survey ?? []).slice(0, 6);
   if (survey.length > 0) {
@@ -983,7 +1041,7 @@ async function stockProfile(code: string, query: DetailQuery, ports: DetailPorts
   const business = await readF10(`BusinessAnalysis/PageAjax?code=${marketCode}`, ports, query.locale, warnings, '主营');
   const bonus = await readF10(`BonusFinancing/PageAjax?code=${marketCode}`, ports, query.locale, warnings, '分红');
   // 四段事件型数据与 F10 并行取：任一段缺席只少一段（记 warnings）。
-  const [surveyRows, insiderRows, buybackRows, conceptRows] = await Promise.all([
+  const [surveyRows, insiderRows, buybackRows, conceptRows, seatRows] = await Promise.all([
     readDatacenterRows(ports, 'RPT_ORG_SURVEYNEW', `(SECURITY_CODE="${code}")`, 6,
       'NOTICE_DATE', '-1', warnings, '机构调研'),
     readDatacenterRows(ports, 'RPT_SHARE_HOLDER_INCREASE', `(SECURITY_CODE="${code}")`, 6,
@@ -991,6 +1049,7 @@ async function stockProfile(code: string, query: DetailQuery, ports: DetailPorts
     readDatacenterRows(ports, 'RPTA_WEB_GETHGLIST_NEW', `(DIM_SCODE="${code}")`, 4,
       'UPD', '-1', warnings, '股份回购'),
     readHotConcepts(ports, code, warnings),
+    readLhbSeats(ports, code, warnings),
   ]);
   const jbzl = rowsOf(survey['jbzl'])[0] ?? {};
   const title = text(jbzl['SECURITY_NAME_ABBR']) ?? code;
@@ -1008,6 +1067,7 @@ async function stockProfile(code: string, query: DetailQuery, ports: DetailPorts
           insider: insiderRows,
           buyback: buybackRows,
           concepts: conceptRows,
+          seats: seatRows,
         }),
       ],
       ...(warnings.length === 0 ? {} : { warnings }),
