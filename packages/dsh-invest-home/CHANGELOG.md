@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+- 热榜类目扩到指数 / 加密 / 黄金商品 / 全球，并把 A 股跌幅 / 主力净流出与板块主力资金接进目录。
+- 榜单目录增加宿主半：`dsh-invest-home:rankings` 控制 dataset 下发场景/ dataset 解析后的订阅身份、可用性与刷新下限；下游可用 `ctx.investHomeRankings.register` 注册新榜。
+- 榜单帧写宿主 SQLite 快照缓存（复用卡片缓存表），切换榜单先画缓存再等第一帧；缓存键是解析后的 identity + 规范化参数，完整载荷缓存，分页参数各成一条。
+- 二级类目与 chips 水平居中；榜单页取消 tab 面板的横向内边距，列表贴边。
+
+
 ### Changed
 
 - **热榜重建为分类榜单页**（id 仍为 `hot`）：二级类目 A 股 / 板块 / ETF / 可转债 /

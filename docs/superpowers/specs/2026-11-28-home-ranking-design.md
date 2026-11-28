@@ -8,7 +8,7 @@ Scope: `packages/dsh-invest-home`、`integrations/dsh-invest-provider-eastmoney`
 ## 0 · 一句话
 
 把首页原来那张「热榜」卡片面换成一个**榜单页**：二级类目 tablist（A 股 / 板块 / ETF /
-可转债 / 期货 / 港股 / 美股），每个类目下一条或多条榜；页面统一负责预加载、滚动自动加载
+可转债 / 期货 / 港股 / 美股 / 指数 / 加密 / 黄金商品 / 全球），每个类目下一条或多条榜；页面统一负责预加载、滚动自动加载
 与“加载到全部”，下游插件通过新席位注入榜单。**不给 dataset 加通用分页**。
 
 ## 1 · 目标与非目标
@@ -68,6 +68,9 @@ Scope: `packages/dsh-invest-home`、`integrations/dsh-invest-provider-eastmoney`
 | D-6 | 旧的 `home:hot` 页面栈与发现页热榜卡的「查看更多」一起退役 | 榜单页就是完整列表；保留第二套整页是重复面 |
 | D-7 | 基金 v1 不放；指数/加密留到后续 | 没有列表源 / 不在本轮范围 |
 | D-8 | 榜单 tab 的 id 用 `hot`，文案用「热榜」 | 用户要求保留旧名与旧 id；内容跨市场但入口仍叫热榜 |
+| D-9 | 榜单也走 scene：内置目录声明 `home:ranking:<id>`，宿主优先解析场景候选，没有候选才退回 dataset | 与卡片同一条来源选择/诊断；下游可追加候选源 |
+| D-10 | 宿主把解析结果投影成控制 dataset `dsh-invest-home:rankings`；客户端按 id 与描述符 join | 场景解析只在宿主有 `scenes()`；客户端不自己猜来源 |
+| D-11 | 每帧写宿主 SQLite 快照缓存（复用卡片缓存表与路由），打开/切换先画缓存 | 与卡片同一条「先缓存后推送」；分页参数进缓存键，完整载荷存储 |
 
 ## 4 · 备选方案与被否原因
 
@@ -212,6 +215,18 @@ slots.register({ name: HOME_RANKINGS_SLOT, id: entry.id, order: entry.order }, P
 - 数据型插件只写这一段；需要自定义时用 `data` / `rows` / `revealed` 自己画，
   `loadMore` 与 `retry` 由页面提供。
 - 面板抛错由页面包一层边界接住，回退成一句可断言的错误文案，不拖垮整页。
+
+### 5.3.1 场景与缓存
+
+- 内置目录在 `src/shared/rankings.ts`；每条榜带 `itemsPath`、dataset 兜底和 scene id。
+  宿主注册场景/默认绑定，`HomeRankingCatalog` 按 `datasets()`/`scenes()` 解析出
+  `{ id, params, via }`；控制 dataset 把 `available`、`minIntervalMs` 一并下发。
+- 客户端描述符仍负责列、行解析与点击；宿主视图只负责「从哪读、能不能读、多久刷新」。
+- 快照缓存键是解析后的 identity + 规范化参数，和卡片缓存同一套；页面挂载即读整表，
+  命中先画（`cached`/`stale`），第一帧覆盖。缓存的是 dataset 的完整载荷，不是渲染
+  出来的 20 行；dataset 自己带分页参数时，每页是一条独立缓存。
+- 控制 dataset 先发首帧，再 2s 复查一次（场景与 dataset 注册没有订阅面），补齐晚到的
+  provider；之后只在变化时推送。
 
 ### 5.4 类目
 
