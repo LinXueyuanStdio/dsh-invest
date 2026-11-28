@@ -216,7 +216,7 @@ describe('浏览器半入口', () => {
     ]);
     for (const item of items) expect(item.spec['priority']).toBe(1000);
     const settings = items.find((item) => item.spec['id'] === 'settings');
-    expect(meEntryOf(settings?.component)?.target).toEqual({ kind: 'plugin', packageName: 'dsh-invest-me' });
+    expect(meEntryOf(settings?.component)?.target).toEqual({ kind: 'plugin', packageName: 'dsh-invest-workbench' });
   });
 
   it('三个自带二级页注册进核心页面栈', () => {
@@ -232,7 +232,7 @@ describe('浏览器半入口', () => {
     apply(host.ctx);
     const about = host.registrations.find((entry) => entry.spec['id'] === 'about');
     const descriptor = meEntryOf(about?.component);
-    expect(readMeStatus(descriptor?.status)).toEqual({ text: 'Update to 0.2.1', tone: 'accent' });
+    expect(readMeStatus(descriptor?.status)).toEqual({ text: 'New version v0.2.1', tone: 'alert' });
   });
 
   it('注入 locale 时注册双语字典', () => {

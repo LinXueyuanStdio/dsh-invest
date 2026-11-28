@@ -22,7 +22,7 @@ export const ME_ENTRY_TAG = 'dshInvestMeEntry';
 export type MeText = string | (() => string);
 
 /** 状态的语气。只影响颜色,不影响排序或可点性。 */
-export type MeStatusTone = 'default' | 'accent' | 'warn';
+export type MeStatusTone = 'default' | 'accent' | 'warn' | 'alert';
 
 /** 一句话状态。 */
 export interface MeEntryStatus {
@@ -317,7 +317,7 @@ export function normalizeStatus(value: MeEntryStatusValue): MeEntryStatus | unde
   const tone = record['tone'];
   return {
     text: stringOf(record['text']),
-    ...(tone === 'accent' || tone === 'warn' || tone === 'default' ? { tone } : {}),
+    ...(tone === 'accent' || tone === 'warn' || tone === 'alert' || tone === 'default' ? { tone } : {}),
   };
 }
 

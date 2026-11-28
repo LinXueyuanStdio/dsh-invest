@@ -120,6 +120,18 @@ describe('「我的」列表页', () => {
     view.unmount();
   });
 
+  it('alert 状态在状态文字前渲染小红点', () => {
+    const component = meEntry({
+      title: '更新与关于',
+      status: () => ({ text: '有新版本 v0.2.1', tone: 'alert' }),
+      target: { kind: 'page', pageKind: 'me:about' },
+    });
+    const view = mount(render({ rows: [row('about', component)] }));
+    expect(view.query('.dsh-invest-me-row-alert')).not.toBeNull();
+    expect(view.query('.dsh-invest-me-row-status')?.textContent).toContain('有新版本');
+    view.unmount();
+  });
+
   it('二级页去处:先看 kind 是否注册,再带标题压栈', () => {
     const opened = makePages(['me:about']);
     const component = meEntry({
@@ -142,15 +154,15 @@ describe('「我的」列表页', () => {
 
   it('插件详情去处:调用 pluginNavigation.openBundle', () => {
     const openBundle = vi.fn();
-    const component = meEntry({ title: '设置', target: { kind: 'plugin', packageName: 'dsh-invest-me' } });
+    const component = meEntry({ title: '设置', target: { kind: 'plugin', packageName: 'dsh-invest-workbench' } });
     const view = mount(render({ rows: [row('settings', component)], plugin: { openBundle } }));
     act(() => { (view.query('.dsh-invest-me-row') as HTMLElement).click(); });
-    expect(openBundle).toHaveBeenCalledWith('dsh-invest-me');
+    expect(openBundle).toHaveBeenCalledWith('dsh-invest-workbench');
     view.unmount();
   });
 
   it('插件详情服务缺席时给提示,不假装打开', () => {
-    const component = meEntry({ title: '设置', target: { kind: 'plugin', packageName: 'dsh-invest-me' } });
+    const component = meEntry({ title: '设置', target: { kind: 'plugin', packageName: 'dsh-invest-workbench' } });
     const view = mount(render({ rows: [row('settings', component)] }));
     act(() => { (view.query('.dsh-invest-me-row') as HTMLElement).click(); });
     expect(view.query('.dsh-invest-me-notice')).not.toBeNull();

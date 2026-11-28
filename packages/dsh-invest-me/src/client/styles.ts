@@ -150,15 +150,22 @@ export const ME_CSS = `
 
 .dsh-invest-me-row-status {
   grid-area: status;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
   min-width: 0;
   max-width: 240px;
   color: var(--me-muted);
   font-size: 12px;
   line-height: 1.4;
-  text-align: right;
-  white-space: nowrap;
+}
+
+.dsh-invest-me-row-status-text {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dsh-invest-me-row-status[data-tone='accent'] {
@@ -169,8 +176,21 @@ export const ME_CSS = `
   color: var(--me-warn);
 }
 
+.dsh-invest-me-row-status[data-tone='alert'] {
+  color: var(--dsw-alias-state-error-primary, #f6465d);
+}
+
+.dsh-invest-me-row-alert {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-error-primary, #f6465d);
+}
+
 .dsh-invest-me-row-chevron {
   grid-area: chevron;
+  justify-self: end;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -342,6 +362,119 @@ export const ME_CSS = `
   background: var(--me-warn);
 }
 
+.dsh-invest-me-link {
+  color: var(--me-accent);
+  text-decoration: none;
+}
+
+.dsh-invest-me-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.dsh-invest-me-about-hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 4px 18px;
+}
+
+.dsh-invest-me-about-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  color: var(--me-accent);
+  background: var(--me-layer);
+  font: 600 13px/1 var(--me-text);
+  letter-spacing: 0.04em;
+}
+
+.dsh-invest-me-about-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dsh-invest-me-about-name b {
+  color: var(--me-text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.dsh-invest-me-about-name span {
+  color: var(--me-muted);
+  font-size: 12px;
+}
+
+.dsh-invest-me-about-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 14px 4px 2px;
+}
+
+.dsh-invest-me-about-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 22px;
+  padding: 14px 4px 0;
+  border-top: 1px solid color-mix(in srgb, var(--me-border) 60%, transparent);
+}
+
+.dsh-invest-me-about-section-title {
+  color: var(--me-muted);
+  font-size: 12px;
+}
+
+.dsh-invest-me-channel {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.dsh-invest-me-channel-button {
+  min-height: 28px;
+  padding: 3px 10px;
+  border: 1px solid var(--me-border);
+  border-radius: 7px;
+  color: var(--me-muted);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dsh-invest-me-channel-button[aria-pressed='true'] {
+  border-color: color-mix(in srgb, var(--me-accent) 50%, var(--me-border));
+  color: var(--me-accent);
+  background: color-mix(in srgb, var(--me-accent) 10%, transparent);
+}
+
+.dsh-invest-me-channel-button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.dsh-invest-me-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dsh-invest-me-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--me-text-soft);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 @media (hover: hover) {
   .dsh-invest-me-row:hover {
     background: var(--me-hover);
@@ -386,10 +519,15 @@ export const ME_CSS = `
   }
 
   .dsh-invest-me-row-status {
+    justify-content: flex-start;
     max-width: none;
-    text-align: left;
-    white-space: normal;
     font-size: 13px;
+  }
+
+  .dsh-invest-me-row-status-text {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
   }
 
   .dsh-invest-me-row-chevron {

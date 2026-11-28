@@ -29,13 +29,13 @@ function icon(glyph: typeof Info): (size: number) => ReturnType<typeof createEle
  * 造首批条目。
  * @param t - 当前语言的翻译函数(内部每次求值)。
  * @param aboutStatus - 「更新与关于」的状态源。
- * @param pluginPackage - 本包的 npm 包名(「设置」打开的插件详情)。
+ * @param bundlePackage - 「设置」打开的 bundle 包名。
  * @returns 按 order 排好的条目。
  */
 export function seedEntries(
   t: Translate,
   aboutStatus: MeEntryStatusSource,
-  pluginPackage: string,
+  bundlePackage: string,
 ): readonly SeedEntry[] {
   const entries: Array<{ id: string; order: number; descriptor: MeEntryDescriptor }> = [
     {
@@ -44,7 +44,7 @@ export function seedEntries(
       descriptor: {
         title: () => t('entry.settings.title'),
         icon: icon(Settings),
-        target: { kind: 'plugin', packageName: pluginPackage },
+        target: { kind: 'plugin', packageName: bundlePackage },
       },
     },
     {

@@ -20,7 +20,7 @@ function statusOf(face: InvestUpdateFace, t: Translate): MeEntryStatus {
     case 'available': {
       const check = state.check?.check;
       const version = check !== undefined && check.state === 'available' ? check.latest : '';
-      return { text: t('entry.about.status.available', { version }), tone: 'accent' };
+      return { text: t('entry.about.status.available', { version }), tone: 'alert' };
     }
     case 'up-to-date':
       return { text: t('entry.about.status.upToDate') };
