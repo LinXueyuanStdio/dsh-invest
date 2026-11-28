@@ -21,6 +21,8 @@
  */
 
 import type { ActionRegistry, InvestAction } from 'dsh-invest';
+import type { HomeBoard } from '../shared/boards.ts';
+import { homeBoardOf } from '../shared/boards.ts';
 import type { HomeCardView } from '../shared/cards.ts';
 import type {
   HomeLayoutPatch,
@@ -30,6 +32,8 @@ import type {
 
 /** 一次读/写之后交给 agent 的清单。`surface` 永远是 `unknown`:宿主不知道客户端选了哪个发现面。 */
 export interface HomeCardsActionView {
+  /** 改的是哪一个面(发现页 / 热榜)。 */
+  readonly board: HomeBoard;
   readonly revision: number;
   readonly status: 'ready' | 'unavailable';
   readonly persisted: boolean;
@@ -77,6 +81,14 @@ function translate(error: unknown): never {
   const code = (error as { code?: unknown } | null)?.code;
   if (code === 'bad-args' || code === 'stale-revision') throw error;
   throw codedError('storage-unavailable', `发现页布局读写失败:${describeError(error)}`);
+}
+
+/** 可选的卡片面;认不出是 `bad-args`。 */
+function optionalBoard(value: unknown): HomeBoard | undefined {
+  if (value === undefined) return undefined;
+  const board = homeBoardOf(value);
+  if (board === undefined) throw codedError('bad-args', "board 只允许 'discover' 或 'hotboard'");
+  return board;
 }
 
 /** 可选的非负整数。 */
@@ -137,10 +149,12 @@ export function layoutPatchOf(value: unknown): HomeLayoutPatch {
   if (!isPlainObject(value)) {
     throw codedError('bad-args', '参数必须是对象 { baseRevision?, order?, cards? }');
   }
+  const board = optionalBoard(value['board']);
   const baseRevision = optionalRevision(value['baseRevision']);
   const order = optionalOrder(value['order']);
   const cards = optionalCards(value['cards']);
   return {
+    ...(board === undefined ? {} : { board }),
     ...(baseRevision === undefined ? {} : { baseRevision }),
     ...(order === undefined ? {} : { order }),
     ...(cards === undefined ? {} : { cards }),
@@ -156,16 +170,21 @@ export function layoutPatchOf(value: unknown): HomeLayoutPatch {
  * @returns 收窄后的参数。
  * @throws 带 `code: 'bad-args'` 的错误。
  */
-export function layoutResetArgsOf(value: unknown): { readonly baseRevision?: number } {
+export function layoutResetArgsOf(value: unknown): { readonly baseRevision?: number; readonly board?: HomeBoard } {
   if (value === undefined) return {};
-  if (!isPlainObject(value)) throw codedError('bad-args', '参数必须是对象 { baseRevision? }');
+  if (!isPlainObject(value)) throw codedError('bad-args', '参数必须是对象 { baseRevision?, board? }');
   const baseRevision = optionalRevision(value['baseRevision']);
-  return baseRevision === undefined ? {} : { baseRevision };
+  const board = optionalBoard(value['board']);
+  return {
+    ...(baseRevision === undefined ? {} : { baseRevision }),
+    ...(board === undefined ? {} : { board }),
+  };
 }
 
 /** 把服务快照投影成 agent 看到的清单。 */
 function viewOf(snapshot: HomeLayoutSnapshot): HomeCardsActionView {
   return {
+    board: snapshot.board ?? 'discover',
     revision: snapshot.revision,
     status: snapshot.status,
     persisted: snapshot.persisted,
@@ -178,9 +197,16 @@ function viewOf(snapshot: HomeLayoutSnapshot): HomeCardsActionView {
 const DISPLAY_AT = 'home';
 
 /** `home.cards.set` 的参数 schema(agent 靠它自检)。 */
+const BOARD_SCHEMA = {
+  type: 'string',
+  enum: ['discover', 'hotboard'],
+  description: "卡片面:discover(发现页,缺省)或 hotboard(热榜)",
+} as const;
+
 const SET_ARGS = {
   type: 'object',
   properties: {
+    board: BOARD_SCHEMA,
     baseRevision: {
       type: 'integer',
       minimum: 0,
@@ -202,6 +228,7 @@ const SET_ARGS = {
 const RESET_ARGS = {
   type: 'object',
   properties: {
+    board: BOARD_SCHEMA,
     baseRevision: {
       type: 'integer',
       minimum: 0,
@@ -229,14 +256,14 @@ export function registerHomeCardActions(
     name: 'home.cards.list',
     side: 'host',
     class: 'display',
-    title: '列出发现页卡片:顺序、启停、跨度与可用性',
+    title: '列出卡片面(发现页/热榜)的卡片:顺序、启停、跨度与可用性',
     args: LIST_ARGS,
     displayAt: DISPLAY_AT,
     idempotency: 'pure',
     timeoutMs: 10_000,
-    async run() {
+    async run(args) {
       try {
-        return viewOf(await service.readLayout());
+        return viewOf(await service.readLayout(optionalBoard(isPlainObject(args) ? args['board'] : undefined)));
       } catch (error) {
         translate(error);
       }
@@ -247,7 +274,7 @@ export function registerHomeCardActions(
     name: 'home.cards.set',
     side: 'host',
     class: 'display',
-    title: '调整发现页卡片:改顺序、启停与跨度(带 baseRevision)',
+    title: '调整卡片面(发现页/热榜)的卡片:改顺序、启停与跨度(带 baseRevision)',
     args: SET_ARGS,
     displayAt: DISPLAY_AT,
     idempotency: 'mutable',
@@ -266,15 +293,15 @@ export function registerHomeCardActions(
     name: 'home.cards.reset',
     side: 'host',
     class: 'display',
-    title: '恢复发现页卡片的默认布局(可覆盖损坏的布局库)',
+    title: '恢复某个卡片面(发现页/热榜)的默认布局(可覆盖损坏的布局库)',
     args: RESET_ARGS,
     displayAt: DISPLAY_AT,
     idempotency: 'mutable',
     timeoutMs: 10_000,
     async run(args) {
-      const { baseRevision } = layoutResetArgsOf(args);
+      const { baseRevision, board } = layoutResetArgsOf(args);
       try {
-        return viewOf(await service.resetLayout(baseRevision));
+        return viewOf(await service.resetLayout(baseRevision, board));
       } catch (error) {
         translate(error);
       }

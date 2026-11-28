@@ -3,33 +3,30 @@
  *
  *  1. **登录协议**(`ctx.investHome.registerAccount`)—— 浏览器 OAuth(GitHub/Google)
  *     登录、登录态、退出与重试;首页只提供头像与账号面板外壳。
- *  2. **三个 tab**(`dsh-invest-home.tabs` 席位)—— 关注 / 推荐 / 热榜(发现页内建)。
+ *  2. **两个社交 tab**(`dsh-invest-home.tabs` 席位)—— 关注(order 10)/ 推荐(20);
+ *     发现与热榜由首页内建(20 / 40),本包不再注册它们。
  *  3. **卡片与详情**(`dsh-invest-home.cards` / `dsh-invest-home.card-details`)——
  *     「今天炒什么」(dataset `viben:today`)。
  *
- * 所有宿主服务都是动态注入:缺 `investHome` 只少登录与三个 tab,不会让插件 pending
+ * 所有宿主服务都是动态注入:缺 `investHome` 只少登录与两个 tab,不会让插件 pending
  * 挡住整条客户端启动链。静态 `inject` 只有 `slots`(外壳核心服务)。
  *
  * @module dsh-invest-provider-viben/client
  */
 
-import { createElement, type ComponentType, type ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import type {
   HomeTabsSlotName,
   InvestHomeAccountProtocol,
   InvestHomeRegistry,
   InvestHomeTabProps,
 } from 'dsh-invest-home/client/service';
-import type { PageRenderProps } from 'dsh-invest/client/service';
 import { createVibenAccount } from './account.tsx';
 import { createVibenApi } from './api.ts';
 import { makeFeedPanel } from './feed-panel.tsx';
-import { makeHotPage, type HotPageParams } from './hot-page.tsx';
-import { makeTrendingPanel } from './trending-panel.tsx';
 import { createLocaleSource, DICT_EN, DICT_ZH, translateWith, type LocaleSource } from './i18n.ts';
 import { ensureStyles } from './styles.ts';
 import type { ClientCtx, SlotsLike } from './types.ts';
-import type { InvestDataApi } from 'dsh-invest/client/service';
 import { LOG_PREFIX, PLUGIN_NAME } from '../shared/descriptor.ts';
 
 /** Cordis 插件名。 */
@@ -74,59 +71,10 @@ function investHomeOf(value: unknown): InvestHomeRegistry | undefined {
   return value as InvestHomeRegistry;
 }
 
-/**
- * 账本里是否已经坐着这个 id。
- *
- * 跨两次挂载时 runner 会给每次注册分配新的 priority,席位自带的同 id 去重不会触发;
- * 只有读原始账本才能挡住「同一张卡画两遍」。失败开放:探测不到就照常注册。
- * @param slots - 席位面。
- * @param name - 席位名。
- * @param id - 条目 id。
- * @returns 已在账本里时为 true。
- */
-function isSeated(slots: SlotsLike, name: string, id: string): boolean {
-  let entries: unknown;
-  try {
-    entries = slots.entries?.(name);
-  } catch {
-    return false;
-  }
-  if (!Array.isArray(entries)) return false;
-  for (const entry of entries) {
-    const options = asRecord(asRecord(entry)?.['options']);
-    if (options?.['id'] === id || options?.['key'] === id) return true;
-  }
-  return false;
-}
-
-/**
- * 整页榜单的页面 kind。
- *
- * 页面栈的注册表按 kind 全局唯一;带插件前缀,避免和别的插件撞名。
- */
-const HOT_PAGE_KIND = 'viben:hot';
-
-/** 页面栈里用得上的两个方法(形状再证后收窄)。 */
-interface PagesFace {
-  register(reg: {
-    readonly kind: string;
-    readonly component: (props: PageRenderProps<HotPageParams>) => ReactElement;
-  }): () => void;
-  open(args: { readonly kind: string; readonly params: unknown; readonly title?: string }): string;
-}
-
-/** 取页面栈面(`ctx.invest.pages`)。 */
-function pagesOf(value: unknown): PagesFace | undefined {
-  const face = asRecord(value);
-  if (face === null) return undefined;
-  if (typeof face['register'] !== 'function' || typeof face['open'] !== 'function') return undefined;
-  return face as unknown as PagesFace;
-}
-
-/** 三个 tab 的静态描述(发现页由 home 内建,不在这里注册)。 */
+/** 两个社交 tab 的静态描述(发现 / 热榜由首页内建,不在这里注册)。 */
 const TAB_SPECS = [
   { id: 'following', order: 10, titleKey: 'tab.following', kind: 'following' },
-  { id: 'recommended', order: 30, titleKey: 'tab.recommended', kind: 'recommended' },
+  { id: 'recommended', order: 20, titleKey: 'tab.recommended', kind: 'recommended' },
 ] as const;
 
 /**
@@ -227,8 +175,8 @@ export function apply(ctx: ClientCtx): void {
   });
 
   /*
-   * 三个 tab。注册要在首页声明席位之后才生效,所以走 `slots.inject`:席位没声明时
-   * 它会等,声明之后自动跑;首页卸载时这里也跟着撤。
+   * 两个社交 tab。注册要在核心声明席位之后才生效,所以走 `slots.inject`:席位没声明
+   * 时它会等,声明之后自动跑;插件卸载时这里也跟着撤。
    */
   ctx.effect(() => slots.inject(HOME_TABS_SLOT, () => {
     const disposers: Array<() => void> = [];
@@ -259,65 +207,8 @@ export function apply(ctx: ClientCtx): void {
   }), 'dsh-invest-provider-viben: home tabs');
 
   /*
-  * Trending 的数据不归 Viben:热榜走 `ths:hot-list`,快讯走 `eastmoney:flash`。
-  * 面板在 `ctx.invest.data` 到位后才注册,缺席时只是少一个 tab。
-  *
-  * 同一份数据在「查看更多」后面还有一整页:页面栈到位时先注册页 kind,再把打开
-  * 动作交给面板。缺页面栈(老核心)时只是少这个入口,不挡住 tab。
-  */
-  ctx.inject(['invest'], (injected) => {
-    const face = asRecord(injected.get('invest'));
-    const data = asRecord(face?.['data']);
-    if (data === null || typeof data['subscribe'] !== 'function') return;
-    const dataApi = data as unknown as InvestDataApi;
-    const pages = pagesOf(face?.['pages']);
-    let openMore: (() => void) | undefined;
-    let disposePage: () => void = () => { /* 没有页面栈时无事可撤 */ };
-    if (pages !== undefined) {
-      try {
-        disposePage = pages.register({ kind: HOT_PAGE_KIND, component: makeHotPage({ data: dataApi, localeSource }) });
-        openMore = () => {
-          try {
-            pages.open({
-              kind: HOT_PAGE_KIND,
-              params: {},
-              title: translateWith(localeSource, 'trending.hotPage.title'),
-            });
-          } catch (error) {
-            warn(`热榜整页打不开:${error instanceof Error ? error.message : String(error)}`);
-          }
-        };
-      } catch (error) {
-        warn(`热榜整页注册被拒(不出现「查看更多」):${error instanceof Error ? error.message : String(error)}`);
-        disposePage = () => { /* 注册失败时没有东西可撤 */ };
-      }
-    }
-    ctx.effect(() => {
-      const disposeTab = slots.inject(HOME_TABS_SLOT, () => {
-        if (isSeated(slots, HOME_TABS_SLOT, 'hot')) return () => {};
-        const label = (): string => translateWith(localeSource, 'tab.hot');
-        const component = makeTrendingPanel({
-          data: dataApi,
-          localeSource,
-          ...(openMore === undefined ? {} : { openMore }),
-        });
-        try {
-          return slots.register({ name: HOME_TABS_SLOT, id: 'hot', order: 40, label }, component);
-        } catch (error) {
-          warn(`tab 'hot' 注册失败:${error instanceof Error ? error.message : String(error)}`);
-          return () => {};
-        }
-      });
-      return () => {
-        disposeTab();
-        disposePage();
-      };
-    }, 'dsh-invest-provider-viben: trending tab');
-  });
-
-  /*
-   * 预取相邻 tab:发现是默认页,推荐/热榜是左右滑一下就到的地方。先让 host 的
-   * 本地缓存和浏览器短缓存热起来,切 tab 时就不用再等一轮网络。
+   * 预取相邻 tab:发现是默认页,推荐是左滑一格就到的地方。先让 host 的本地缓存和
+   * 浏览器短缓存热起来,切 tab 时就不用再等一轮网络。
    */
   const preloadTimer = setTimeout(() => { api.preload(); }, 0);
   ctx.effect(() => () => clearTimeout(preloadTimer), 'dsh-invest-provider-viben: preload');

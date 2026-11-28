@@ -9,6 +9,8 @@ import {
   HOME_CARD_DETAILS_SLOT,
   HOME_CARDS_SLOT,
   HOME_DISCOVER_SLOT,
+  HOME_HOTBOARD_CARDS_SLOT,
+  HOME_HOTBOARD_SLOT,
   HOME_NAV_ID,
   HOME_SLOT_OWNER_ID,
   HOME_TABS_SLOT,
@@ -151,18 +153,22 @@ describe('席位与导航页', () => {
     expect(children[HOME_DISCOVER_SLOT]).toBeUndefined();
     // 卡片槽由核心 Body 声明，home 只注册条目并消费 renderSlot。
     expect(children[HOME_CARDS_SLOT]).toBeUndefined();
+    expect(children[HOME_HOTBOARD_SLOT]).toBeUndefined();
+    expect(children[HOME_HOTBOARD_CARDS_SLOT]).toBeUndefined();
     expect(children[HOME_CARD_DETAILS_SLOT]).toEqual({ kind: 'list', scope: 'root' });
     // 条目本身什么都不画。
     expect((owner?.component as () => unknown)()).toBeNull();
   });
 
-  it('注册内建发现 tab(-1/20)与默认发现面(1000,无 id),并提名默认 tab', () => {
+  it('注册内建发现 tab(-1/30)与默认发现面(1000,无 id),并提名默认 tab', () => {
     const host = makeHost();
     apply(host.ctx as never);
     const tab = host.registrations.find(
       (entry) => entry.spec['name'] === HOME_TABS_SLOT && entry.spec['id'] === 'discover',
     );
-    expect(tab?.spec).toMatchObject({ order: 20, priority: -1 });
+    expect(tab?.spec).toMatchObject({ order: 30, priority: -1 });
+    // 发现 tab 在自己的条目里声明发现面(下游替换面的挂载点)。
+    expect(tab?.spec['children']).toEqual({ [HOME_DISCOVER_SLOT]: { kind: 'single', scope: 'root' } });
     const surface = host.registrations.find((entry) => entry.spec['name'] === HOME_DISCOVER_SLOT);
     expect(surface?.spec).toMatchObject({ priority: 1000 });
     // 默认面靠「无 id」被外壳识别;下游替换面则必须带 id。
@@ -170,6 +176,31 @@ describe('席位与导航页', () => {
 
     const registry = host.provided.get('investHome') as InvestHomeService;
     expect(registry.defaultTab()).toBe('discover');
+  });
+
+  it('内建热榜 tab 排在发现之后(40),并声明热榜面与默认面里的卡片席位', () => {
+    const host = makeHost();
+    apply(host.ctx as never);
+    const tab = host.registrations.find(
+      (entry) => entry.spec['name'] === HOME_TABS_SLOT && entry.spec['id'] === 'hot',
+    );
+    expect(tab?.spec).toMatchObject({ order: 40, priority: -1 });
+    expect(tab?.spec['children']).toEqual({ [HOME_HOTBOARD_SLOT]: { kind: 'single', scope: 'root' } });
+
+    const surface = host.registrations.find((entry) => entry.spec['name'] === HOME_HOTBOARD_SLOT);
+    expect(surface?.spec).toMatchObject({ priority: 1000 });
+    expect(surface?.spec['id']).toBeUndefined();
+    expect(surface?.spec['children']).toEqual({ [HOME_HOTBOARD_CARDS_SLOT]: { kind: 'list', scope: 'root' } });
+  });
+
+  it('两张默认热榜卡片的组件走席位(元数据在宿主半注册,id 对齐)', () => {
+    const host = makeHost();
+    apply(host.ctx as never);
+    const components = host.registrations
+      .filter((entry) => entry.spec['name'] === HOME_HOTBOARD_CARDS_SLOT);
+    expect(components.map((entry) => entry.spec['id']).sort())
+      .toEqual(['dsh-invest-home:hot', 'dsh-invest-home:wire']);
+    expect(components.every((entry) => typeof entry.component === 'function')).toBe(true);
   });
 
   it('ctx.investHome 暴露发现面/布局/搜索能力,账号协议不变', () => {
@@ -180,6 +211,7 @@ describe('席位与导航页', () => {
       'cards',
       'cardDetails',
       'surfaces',
+      'hotboard',
       'search',
       'layout',
     ]));
@@ -275,9 +307,11 @@ function layoutFrame(revision: number): unknown {
     const registry = host.provided.get('investHome') as InvestHomeService;
     const listener = vi.fn();
     const off = registry.subscribeLayout(listener);
+    // 布局订阅按面区分:发现页这一条带 board=discover。
     expect(layout.api.subscribe).toHaveBeenCalledWith(
       'dsh-invest-home:layout',
-      {},
+      { board: 'discover' },
+      expect.any(Function),
       expect.any(Function),
       expect.any(Function),
     );
@@ -294,7 +328,9 @@ function layoutFrame(revision: number): unknown {
     // 默认发现面也已在账本里,首帧后渲染真容器(空布局 → 全禁用空态)而不是内部占位。
     await flush(() => { layout.emit('dsh-invest-home:layout', layoutFrame(1)); });
     expect(mounted.text()).toContain('首页卡片都关掉了');
-    expect(listener).toHaveBeenCalledTimes(1);
+    // 服务面的 `subscribeLayout` 不区分板面(发现页 + 热榜各一条订阅);替身数据面
+    // 不按 params 分流,所以这里只断言「被通知过」。
+    expect(listener).toHaveBeenCalled();
 
     mounted.unmount();
     off();
@@ -367,8 +403,7 @@ function layoutFrame(revision: number): unknown {
     const owners = host.registrations.filter((entry) => entry.spec['id'] === HOME_SLOT_OWNER_ID);
     expect(owners).toHaveLength(1);
     const tabs = host.registrations.filter((entry) => entry.spec['name'] === HOME_TABS_SLOT);
-    expect(tabs).toHaveLength(1);
-    expect(tabs[0]?.spec['id']).toBe('discover');
+    expect(tabs.map((entry) => entry.spec['id'])).toEqual(['discover', 'hot']);
     const surfaces = host.registrations.filter((entry) => entry.spec['name'] === HOME_DISCOVER_SLOT);
     expect(surfaces).toHaveLength(1);
   });

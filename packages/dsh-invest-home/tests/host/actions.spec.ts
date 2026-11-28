@@ -157,7 +157,7 @@ describe('动作元数据', () => {
       // display 而不是 render:没有页面也能改布局,做完只是建议用户去首页看。
       expect(action.class).toBe('display');
       expect(action.displayAt).toBe('home');
-      expect(action.title).toContain('发现页卡片');
+      expect(action.title).toContain('卡片面');
       expect(action.args).toMatchObject({ type: 'object' });
     }
     expect(actions.get('home.cards.list')?.idempotency).toBe('pure');

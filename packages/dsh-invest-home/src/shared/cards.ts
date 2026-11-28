@@ -12,6 +12,7 @@
 
 import type { LocalizedText } from 'dsh-invest';
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots';
+import type { HomeBoard } from './boards.ts';
 
 /** 布局里的一行。数组顺序就是显示顺序 —— 不在行里再存一份 order。 */
 export interface LayoutRow {
@@ -41,7 +42,19 @@ export type HomeCardTarget =
     /** 调用方已知的显示名（板块这类没有目录的标的靠它进 header）。 */
     readonly name?: string;
   }
-  | { readonly kind: 'page'; readonly pageId: string };
+  | { readonly kind: 'page'; readonly pageId: string }
+  /**
+   * 压进核心的**页面栈**（不是一级导航页）。
+   *
+   * 热榜的「整页榜单」就是这一种：kind 由注册这张卡的插件自己 `pages.register`。
+   */
+  | {
+    readonly kind: 'stack';
+    readonly pageKind: string;
+    readonly params?: unknown;
+    /** 页面 header 的标题；thunk 跟随语言。 */
+    readonly title?: string | (() => string);
+  };
 
 /**
  * 期望目录里的一条。
@@ -52,8 +65,12 @@ export type HomeCardTarget =
 export interface HomeCardSeed {
   /** `<plugin>:<local>`。 */
   readonly id: string;
+  /** 这张卡属于哪个面;缺省发现页。 */
+  readonly board?: HomeBoard;
   readonly name: LocalizedText;
   readonly description: LocalizedText;
+  /** 来源标注(例如「同花顺」);缺省不画。 */
+  readonly source?: LocalizedText;
   /** 默认布局里的位置(1 基);数组顺序是目录顺序,这个数字给外部工具读。 */
   readonly defaultOrder: number;
   /** 默认列跨度。 */
@@ -68,8 +85,12 @@ export interface HomeCardSeed {
 export interface HomeCardRegistration {
   /** `<plugin>:<local>`。同 id 只能注册一次。 */
   readonly id: string;
+  /** 这张卡属于哪个面;缺省发现页。 */
+  readonly board?: HomeBoard;
   readonly name: LocalizedText;
   readonly description: LocalizedText;
+  /** 来源标注(例如「同花顺」);缺省不画。 */
+  readonly source?: LocalizedText;
   /** 覆盖 seed 的默认顺序;新 id 缺省按注册顺序追加。 */
   readonly defaultOrder?: number;
   /** 覆盖 seed 的默认跨度;缺省 1。 */

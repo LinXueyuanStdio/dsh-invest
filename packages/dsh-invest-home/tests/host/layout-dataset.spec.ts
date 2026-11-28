@@ -54,7 +54,7 @@ function registration(id: string, overrides: { defaultSpan?: 1 | 2 } = {}) {
 /** 一个可控的假 DB:内存行 + 同一条 CAS 判据,不碰文件(emit 判据不该依赖 sqlite 时序)。 */
 function fakeDb(options: {
   readonly cards?: readonly LayoutRow[];
-  readonly defaults?: () => readonly LayoutRow[];
+  readonly defaults?: (board: 'discover' | 'hotboard') => readonly LayoutRow[];
 } = {}): { db: LayoutDb; rows(): readonly LayoutRow[] } {
   let state: LayoutDbSnapshot = {
     revision: 0,
@@ -62,9 +62,9 @@ function fakeDb(options: {
     status: 'ready',
     cards: [...(options.cards ?? [])],
   };
-  const listeners = new Set<() => void>();
+  const listeners = new Set<(board: 'discover' | 'hotboard') => void>();
   const notify = (): void => {
-    for (const listener of [...listeners]) listener();
+    for (const listener of [...listeners]) listener('discover');
   };
   const snapshot = (): LayoutDbSnapshot => ({ ...state, cards: [...state.cards] });
 
@@ -93,7 +93,7 @@ function fakeDb(options: {
         revision: state.revision + 1,
         persisted: true,
         status: 'ready',
-        cards: (options.defaults?.() ?? []).map((row) => ({ ...row })),
+        cards: (options.defaults?.('discover') ?? []).map((row) => ({ ...row })),
       };
       notify();
       return snapshot();
@@ -119,7 +119,7 @@ function makeService(options: { readonly cards?: readonly LayoutRow[] } = {}): {
   const registry = createHomeCardRegistry({ seed: SEED, warn: () => {} });
   const fake = fakeDb({
     ...(options.cards === undefined ? {} : { cards: options.cards }),
-    defaults: () => registry.defaults(),
+    defaults: (board: 'discover' | 'hotboard') => registry.defaults(board),
   });
   const datasets = (): readonly DatasetInfo[] => [];
   const service = createHomeCardsService({ db: fake.db, registry, datasets, warn: () => {} });

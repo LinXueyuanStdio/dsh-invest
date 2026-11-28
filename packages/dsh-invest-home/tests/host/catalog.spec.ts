@@ -90,7 +90,7 @@ describe('期望目录', () => {
 describe('可用性', () => {
   it('marks a seed card without a registration as no-provider and keeps its expected provider', () => {
     const registry = createHomeCardRegistry({ warn: () => {} });
-    const view = registry.views(seedRows(), []).find((one) => one.id === 'eastmoney:hot-stocks');
+    const view = registry.views('discover', seedRows(), []).find((one) => one.id === 'eastmoney:hot-stocks');
     expect(view).toMatchObject({
       available: false,
       reason: 'no-provider',
@@ -110,16 +110,16 @@ describe('可用性', () => {
       dataset: { id: 'eastmoney:hot-stocks' },
     });
     const rows = seedRows();
-    expect(registry.views(rows, []).find((one) => one.id === 'eastmoney:hot-stocks'))
+    expect(registry.views('discover', rows, []).find((one) => one.id === 'eastmoney:hot-stocks'))
       .toMatchObject({ available: false, reason: 'dataset-missing' });
-    expect(registry.views(rows, [dataset('eastmoney:hot-stocks')]).find((one) => one.id === 'eastmoney:hot-stocks'))
+    expect(registry.views('discover', rows, [dataset('eastmoney:hot-stocks')]).find((one) => one.id === 'eastmoney:hot-stocks'))
       .toMatchObject({ available: true });
   });
 
   it('treats a registration without a dataset as available immediately', () => {
     const registry = createHomeCardRegistry({ warn: () => {} });
     registry.register(registration('eastmoney:data-center'));
-    const view = registry.views(seedRows(), []).find((one) => one.id === 'eastmoney:data-center');
+    const view = registry.views('discover', seedRows(), []).find((one) => one.id === 'eastmoney:data-center');
     expect(view).toMatchObject({ available: true });
     expect(view?.reason).toBeUndefined();
   });
@@ -128,17 +128,17 @@ describe('可用性', () => {
     const registry = createHomeCardRegistry({ warn: () => {} });
     registry.register(registration('eastmoney:calendar', { dataset: { id: 'eastmoney:calendar' } }));
     const view = registry
-      .views(seedRows(), [{ ...dataset('eastmoney:calendar'), minIntervalMs: 60_000 }])
+      .views('discover', seedRows(), [{ ...dataset('eastmoney:calendar'), minIntervalMs: 60_000 }])
       .find((one) => one.id === 'eastmoney:calendar');
     expect(view).toMatchObject({ available: true, minIntervalMs: 60_000 });
 
     // dataset 不在册时不带间隔:卡片不订阅,阈值也用不上。
-    const missing = registry.views(seedRows(), []).find((one) => one.id === 'eastmoney:calendar');
+    const missing = registry.views('discover', seedRows(), []).find((one) => one.id === 'eastmoney:calendar');
     expect(missing?.minIntervalMs).toBeUndefined();
     // 静态卡没有 dataset,同样没有间隔。
     const staticRegistry = createHomeCardRegistry({ warn: () => {} });
     staticRegistry.register(registration('eastmoney:data-center'));
-    expect(staticRegistry.views(seedRows(), []).find((one) => one.id === 'eastmoney:data-center')?.minIntervalMs)
+    expect(staticRegistry.views('discover', seedRows(), []).find((one) => one.id === 'eastmoney:data-center')?.minIntervalMs)
       .toBeUndefined();
   });
 
@@ -152,9 +152,9 @@ describe('可用性', () => {
       dataset: { id: 'acme:ticker' },
     });
     const layout = [...rows, { id: 'acme:ticker', enabled: true, span: 1 as const }];
-    expect(registry.views(layout, []).find((one) => one.id === 'acme:ticker')?.reason).toBe('dataset-missing');
-    expect(registry.views(layout, [dataset('acme:ticker')]).find((one) => one.id === 'acme:ticker')?.available).toBe(true);
-    expect(registry.views(layout, []).find((one) => one.id === 'acme:ticker')?.reason).toBe('dataset-missing');
+    expect(registry.views('discover', layout, []).find((one) => one.id === 'acme:ticker')?.reason).toBe('dataset-missing');
+    expect(registry.views('discover', layout, [dataset('acme:ticker')]).find((one) => one.id === 'acme:ticker')?.available).toBe(true);
+    expect(registry.views('discover', layout, []).find((one) => one.id === 'acme:ticker')?.reason).toBe('dataset-missing');
   });
 });
 
@@ -171,15 +171,15 @@ describe('合并与顺序', () => {
     });
     registry.register(registration('acme:new-card'));
 
-    expect(registry.defaults().slice(0, 3)).toEqual([
+    expect(registry.defaults('discover').slice(0, 3)).toEqual([
       { id: 'eastmoney:today', enabled: true, span: 2 },
       { id: 'eastmoney:hot-stocks', enabled: true, span: 1 },
       { id: 'eastmoney:hot-sectors', enabled: true, span: 1 },
     ]);
-    expect(registry.defaults().at(-1)).toEqual({ id: 'acme:new-card', enabled: true, span: 1 });
+    expect(registry.defaults('discover').at(-1)).toEqual({ id: 'acme:new-card', enabled: true, span: 1 });
 
     const view = registry
-      .views([...seedRows(), { id: 'acme:new-card', enabled: true, span: 2 }], [])
+      .views('discover', [...seedRows(), { id: 'acme:new-card', enabled: true, span: 2 }], [])
       .find((one) => one.id === 'eastmoney:hot-stocks');
     expect(view).toMatchObject({
       name: { zh: '自有标题', en: 'Own title' },
@@ -195,18 +195,18 @@ describe('合并与顺序', () => {
     different.register(registration('tencent:global', { dataset: { id: 'sina:global' } }));
     // seed 的 dataset 是 `{ id: 'tencent:global', params: { limit: 20 } }`;换数据源后
     // 参数不再是同一份契约,不能跟着继承(sina:global 拒绝任何 params)。
-    expect(different.views(seedRows(), []).find((one) => one.id === 'tencent:global')?.dataset)
+    expect(different.views('discover', seedRows(), []).find((one) => one.id === 'tencent:global')?.dataset)
       .toEqual({ id: 'sina:global' });
 
     const same = createHomeCardRegistry({ warn: () => {} });
     same.register(registration('tencent:global', { dataset: { id: 'tencent:global' } }));
-    expect(same.views(seedRows(), []).find((one) => one.id === 'tencent:global')?.dataset)
+    expect(same.views('discover', seedRows(), []).find((one) => one.id === 'tencent:global')?.dataset)
       .toEqual({ id: 'tencent:global', params: { limit: 20 } });
   });
 
   it('returns views in layout order and takes enabled/span from the layout row', () => {
     const registry = createHomeCardRegistry({ warn: () => {} });
-    const views = registry.views([
+    const views = registry.views('discover', [
       { id: 'eastmoney:limit-up', enabled: false, span: 2 },
       { id: 'unknown:card', enabled: true, span: 1 },
       { id: 'eastmoney:hot-stocks', enabled: true, span: 1 },
@@ -239,7 +239,7 @@ describe('注册纪律', () => {
     first();
     registry.register(registration('acme:card', { name: { zh: '第二版', en: 'second' } }));
     first();
-    expect(registry.views(layout, []).find((one) => one.id === 'acme:card')?.name.zh).toBe('第二版');
+    expect(registry.views('discover', layout, []).find((one) => one.id === 'acme:card')?.name.zh).toBe('第二版');
   });
 
   it('isolates a throwing subscriber so the registration still lands', () => {
@@ -265,7 +265,7 @@ describe('注册纪律', () => {
 
     registry.dispose();
     expect(listener).toHaveBeenCalledTimes(2);
-    expect(registry.views([{ id: 'acme:card', enabled: true, span: 1 }], [])).toEqual([]);
+    expect(registry.views('discover', [{ id: 'acme:card', enabled: true, span: 1 }], [])).toEqual([]);
     expect(() => registry.register(registration('acme:other'))).toThrow();
 
     disposeCard();

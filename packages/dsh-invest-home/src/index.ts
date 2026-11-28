@@ -22,6 +22,7 @@ import { join } from 'node:path';
 import type { ActionRegistry, DatasetInfo, DatasetProvider } from 'dsh-invest';
 import { registerHomeCardActions } from './host/actions.ts';
 import { createCardCacheDb } from './host/card-cache.ts';
+import { HOT_RANK_PAGE_KIND } from './shared/hotboard.ts';
 import { createHomeCardRegistry } from './host/catalog.ts';
 import { createLayoutDataset } from './host/layout-dataset.ts';
 import { createLayoutDb } from './host/layout-db.ts';
@@ -181,7 +182,7 @@ export function apply(ctx: HostCtx): void {
   const dbFile = join(homeDirOf(ctx), 'invest', 'home', 'home.sqlite');
   const db = createLayoutDb({
     file: dbFile,
-    defaultCards: () => registry.defaults(),
+    defaultCards: (board) => registry.defaults(board),
     warn: (message) => log.warn(message),
   });
   /*
@@ -217,10 +218,46 @@ export function apply(ctx: HostCtx): void {
     warn: (message) => log.warn(message),
   });
 
+  /*
+   * 热榜的两张卡由首页自己提供(内容在 `client/hotboard/`,数据来自 provider 的
+   * dataset)。它们和下游卡片走同一条 `register` —— 想换掉它们,注册同 id 由别人
+   * 提供即可,这里没有特殊照顾。
+   */
+  const disposeHotCards = [
+    service.register({
+      id: 'dsh-invest-home:hot',
+      board: 'hotboard',
+      name: { zh: '热榜', en: 'Hot list' },
+      description: { zh: '按人气排名的 A 股日榜', en: 'Daily A-share popularity ranking' },
+      source: { zh: '同花顺', en: 'THS' },
+      defaultOrder: 1,
+      defaultSpan: 1,
+      dataset: { id: 'ths:hot-list', params: { limit: 10, period: 'day' } },
+      target: { kind: 'stack', pageKind: HOT_RANK_PAGE_KIND },
+    }),
+    service.register({
+      id: 'dsh-invest-home:wire',
+      board: 'hotboard',
+      name: { zh: '7×24 资讯', en: '7×24 news' },
+      description: { zh: '东财 7×24 全球财经快讯', en: 'Eastmoney 7×24 market wire' },
+      source: { zh: '东方财富', en: 'Eastmoney' },
+      defaultOrder: 2,
+      defaultSpan: 1,
+      dataset: { id: 'eastmoney:flash', params: { limit: 30 } },
+    }),
+  ];
+
   ctx.effect(() => () => {
-    // 先摘注册表(它会通知一遍),再关库:反过来会让最后一次通知读到已释放的 DB。
+    // 先摘注册表与热榜卡(它们会通知一遍),再关库:反过来会让最后一次通知读到已释放的 DB。
     liveSeam = undefined;
     controlDataset = false;
+    for (const dispose of disposeHotCards.reverse()) {
+      try {
+        dispose();
+      } catch {
+        // 注册表已经释放时撤销是空操作;卸载路径上抛错会连累同一 fiber 的其它清理。
+      }
+    }
     registry.dispose();
     db.dispose();
     cache.dispose();

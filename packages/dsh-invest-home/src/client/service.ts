@@ -12,6 +12,8 @@ import type {
   HOME_CARD_DETAILS_SLOT,
   HOME_CARDS_SLOT,
   HOME_DISCOVER_SLOT,
+  HOME_HOTBOARD_CARDS_SLOT,
+  HOME_HOTBOARD_SLOT,
   HOME_TABS_SLOT,
 } from './constants.ts';
 
@@ -72,6 +74,16 @@ export type {
 } from '../shared/cards.ts';
 
 /**
+ * 卡片面(board):发现页与热榜共用同一套卡片模型(期望目录 → 宿主 join → 布局持久化
+ * → 自定义弹窗 → masonry 容器)。
+ *
+ * 宿主侧的 `register` / `readLayout` / `resetLayout` 与布局控制 dataset 的
+ * `params.board` 都按它分支;下游只 `import type`。
+ */
+export type { HomeBoard } from '../shared/boards.ts';
+export type { HotRankPageParams } from '../shared/hotboard.ts';
+
+/**
  * 布局快照/补丁。
  *
  * **只取类型**:宿主服务文件同时含有运行期实现,子插件 value-import 它会把宿主半
@@ -93,3 +105,7 @@ export type HomeTabsSlotName = typeof HOME_TABS_SLOT;
 export type HomeDiscoverSlotName = typeof HOME_DISCOVER_SLOT;
 export type HomeCardsSlotName = typeof HOME_CARDS_SLOT;
 export type HomeCardDetailsSlotName = typeof HOME_CARD_DETAILS_SLOT;
+/** 热榜面席位名(`single`):下游替换整页时注册到这里。 */
+export type HomeHotBoardSlotName = typeof HOME_HOTBOARD_SLOT;
+/** 热榜卡片席位名(`list`):下游加一张列表卡片时注册到这里。 */
+export type HomeHotBoardCardsSlotName = typeof HOME_HOTBOARD_CARDS_SLOT;

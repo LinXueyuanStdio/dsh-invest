@@ -369,12 +369,13 @@ describe('DiscoverShell:布局控制面', () => {
     mounted = mount(createElement(DiscoverShell, baseProps(data.api)));
     expect(data.subscribe).toHaveBeenCalledWith(
       'dsh-invest-home:layout',
-      {},
+      { board: 'discover' },
+      expect.any(Function),
       expect.any(Function),
       expect.any(Function),
     );
-    // 四参:额外加 onStatus 会改变宿主订阅契约(状态由首帧/错误帧回答)。
-    expect(data.subscribe.mock.calls[0]).toHaveLength(4);
+    // 第五参是 onStatus:宿主重载会换掉整个页内数据账本,必须靠它重新订阅。
+    expect(data.subscribe.mock.calls[0]).toHaveLength(5);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(intervalSpy).not.toHaveBeenCalled();
 
@@ -394,7 +395,7 @@ describe('DiscoverShell:布局控制面', () => {
     const peek = vi.fn(() => ({ data: snapshotOf(7), asOf: 1 }));
     (data.api as unknown as { peek: unknown }).peek = peek;
     mounted = mount(createElement(DiscoverShell, baseProps(data.api)));
-    expect(peek).toHaveBeenCalledWith('dsh-invest-home:layout', {});
+    expect(peek).toHaveBeenCalledWith('dsh-invest-home:layout', { board: 'discover' });
     expect(mounted.text()).toContain('revision 7');
   });
 
@@ -451,6 +452,7 @@ describe('useHomeLayout:保存', () => {
     expect(init.method).toBe('PUT');
     expect(init.headers).toEqual({ 'content-type': 'application/json' });
     expect(JSON.parse(String(init.body))).toEqual({
+      board: 'discover',
       baseRevision: 1,
       order: ['eastmoney:hot-stocks'],
       cards: { 'eastmoney:hot-stocks': { enabled: false } },
@@ -502,7 +504,8 @@ describe('createLayoutHub:提供顺序', () => {
     hub.attach(data.api);
     expect(data.subscribe).toHaveBeenCalledWith(
       'dsh-invest-home:layout',
-      {},
+      { board: 'discover' },
+      expect.any(Function),
       expect.any(Function),
       expect.any(Function),
     );

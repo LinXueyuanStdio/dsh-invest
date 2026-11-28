@@ -494,6 +494,14 @@ export const HOME_CSS = `
   }
 }
 
+/*
+ * 热榜只有两张默认卡(下游可以加),固定 4/6 列会让卡片挤在左侧、右半边留白。
+ * 这里按**能放几列放几列**并让空轨道坍塌:两张卡在宽容器里各占一半。
+ */
+.dsh-invest-home-discover-cards[data-board='hotboard'] .dsh-invest-home-masonry {
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+}
+
 @container (min-width: 2680px) {
   .dsh-invest-home-masonry {
     grid-template-columns: repeat(8, minmax(0, 1fr));
@@ -1527,6 +1535,581 @@ export const HOME_CSS = `
     gap: 4px;
   }
 }
+
+/* ── 卡片来源(热榜的两张卡由 provider 的 dataset 供数) ────────────── */
+.dsh-invest-home-card-source {
+  flex: none;
+  margin-left: 8px;
+  overflow: hidden;
+  color: var(--home-muted);
+  font-size: 11px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── 热榜卡片 body(卡片本身走发现页同一套外框与网格) ───────────────── */
+.dsh-invest-home-hotboard-unavailable {
+  padding: 24px 14px;
+  color: var(--home-muted);
+  font-size: 12px;
+}
+
+.dsh-invest-home-hotboard-retry {
+  appearance: none;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 1px solid var(--home-border);
+  border-radius: 7px;
+  background: var(--home-layer);
+  color: var(--home-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dsh-invest-home-hotboard-retry:focus-visible,
+.dsh-invest-home-hotwire-link:focus-visible,
+.dsh-invest-home-hotrank-more:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--home-accent) 65%, transparent);
+  outline-offset: -1px;
+}
+
+/* 骨架与真行同一套网格,数据到达时列表不跳。 */
+.dsh-invest-home-hotboard-skeleton {
+  display: flex;
+  flex-direction: column;
+}
+
+.dsh-invest-home-hotboard-skel {
+  display: block;
+  height: 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--home-text) 7%, transparent);
+}
+
+.dsh-invest-home-hotboard-skel.is-rank { width: 18px; height: 18px; border-radius: 6px; }
+.dsh-invest-home-hotboard-skel.is-name { width: 46%; }
+.dsh-invest-home-hotboard-skel.is-pct { width: 46px; justify-self: end; }
+
+.dsh-invest-home-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ── 榜单行 ──────────────────────────────────────────────────────── */
+.dsh-invest-home-hotrank {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dsh-invest-home-hotrank-row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  /* 行顶对齐:带归因的行比别的行多一行,居中对齐会把涨跌幅压到第二行的高度上。 */
+  align-items: start;
+  column-gap: 10px;
+  padding: 7px 0;
+  border-top: 1px solid color-mix(in srgb, var(--home-border) 45%, transparent);
+}
+
+.dsh-invest-home-hotrank-row:first-child {
+  border-top: 0;
+}
+
+.dsh-invest-home-hotrank-rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--home-muted);
+  font-family: var(--home-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 只有前三名有底色:名次越靠前越重,4 名之后退成普通数字。 */
+.dsh-invest-home-hotrank-rank[data-tier='top'] {
+  color: var(--home-text);
+  background: color-mix(in srgb, var(--home-text) 8%, transparent);
+  font-weight: 600;
+}
+
+.dsh-invest-home-hotrank-rank[data-first='true'] {
+  background: color-mix(in srgb, var(--home-text) 13%, transparent);
+}
+
+.dsh-invest-home-hotrank-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.dsh-invest-home-hotrank-name-line {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+
+.dsh-invest-home-hotrank-name {
+  overflow: hidden;
+  color: var(--home-text);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-home-hotrank-ticker {
+  flex: none;
+  color: var(--home-muted);
+  font-family: var(--home-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-home-hotrank-reason {
+  overflow: hidden;
+  color: var(--home-muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-home-hotrank-pct {
+  justify-self: end;
+  min-width: 62px;
+  padding-top: 1px;
+  font-family: var(--home-mono);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.dsh-invest-home-hotrank-pct.is-up { color: var(--home-up); }
+.dsh-invest-home-hotrank-pct.is-down { color: var(--home-down); }
+.dsh-invest-home-hotrank-pct.is-flat { color: var(--home-muted); }
+
+.dsh-invest-home-hotrank-state {
+  margin: 0;
+  padding: 12px 0;
+  color: var(--home-muted);
+  font-size: 12px;
+}
+
+.dsh-invest-home-hotrank-more {
+  appearance: none;
+  display: block;
+  width: 100%;
+  margin: 2px 0 0;
+  padding: 6px 0 2px;
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--home-border) 45%, transparent);
+  background: transparent;
+  color: var(--home-accent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  text-align: center;
+  cursor: pointer;
+}
+
+/* ── 快讯行 ──────────────────────────────────────────────────────── */
+.dsh-invest-home-hotwire {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dsh-invest-home-hotwire-row {
+  border-top: 1px solid color-mix(in srgb, var(--home-border) 45%, transparent);
+}
+
+.dsh-invest-home-hotwire-row:first-child {
+  border-top: 0;
+}
+
+.dsh-invest-home-hotwire-link {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: start;
+  column-gap: 10px;
+  padding: 7px 0;
+  border-radius: 6px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.dsh-invest-home-hotwire-link.is-static {
+  cursor: default;
+}
+
+.dsh-invest-home-hotwire-time {
+  padding-top: 1px;
+  color: var(--home-muted);
+  font-family: var(--home-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+}
+
+.dsh-invest-home-hotwire-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dsh-invest-home-hotwire-title {
+  color: var(--home-text);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-home-hotwire-summary {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--home-text-soft);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+/* ── 整页榜单(页面栈) ────────────────────────────────────────────── */
+.dsh-invest-home-hotpage {
+  container-type: inline-size;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--dsh-color-bg-elevated, transparent);
+  color: var(--dsw-alias-label-primary, #e6e8eb);
+  font-size: 13px;
+}
+
+.dsh-invest-home-hotpage-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
+  background: inherit;
+}
+
+.dsh-invest-home-hotpage-back {
+  appearance: none;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.dsh-invest-home-hotpage-back:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--dsw-alias-state-business-primary, #2563eb) 65%, transparent);
+  outline-offset: -1px;
+}
+
+.dsh-invest-home-hotpage-heading {
+  flex: 1;
+  min-width: 0;
+}
+
+.dsh-invest-home-hotpage-title {
+  margin: 0;
+  overflow: hidden;
+  color: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-home-hotpage-sub {
+  margin: 1px 0 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary, #8a8f98);
+  font-size: 11px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-home-hotpage-body {
+  flex: 1;
+  min-height: 0;
+  padding: 2px 14px 24px;
+  overflow: auto;
+}
+
+.dsh-invest-home-hotpage-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dsh-invest-home-hotpage-row {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 10px;
+  padding: 9px 0;
+  border-top: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22)) 45%, transparent);
+}
+
+.dsh-invest-home-hotpage-row:first-child {
+  border-top: 0;
+}
+
+.dsh-invest-home-hotpage-rank {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+
+.dsh-invest-home-hotpage-rank-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--dsw-alias-label-tertiary, #8a8f98);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-home-hotpage-rank[data-tier='top'] .dsh-invest-home-hotpage-rank-num {
+  color: inherit;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  font-weight: 600;
+}
+
+.dsh-invest-home-hotpage-rank[data-first='true'] .dsh-invest-home-hotpage-rank-num {
+  background: color-mix(in srgb, currentColor 13%, transparent);
+}
+
+.dsh-invest-home-hotpage-delta {
+  color: var(--dsw-alias-label-tertiary, #8a8f98);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.dsh-invest-home-hotpage-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dsh-invest-home-hotpage-name-line {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+
+.dsh-invest-home-hotpage-name {
+  overflow: hidden;
+  color: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-home-hotpage-ticker {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary, #8a8f98);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-home-hotpage-tag {
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22)) 80%, transparent);
+  border-radius: 4px;
+  color: var(--dsw-alias-label-secondary, #a8adb5);
+  font-size: 10px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.dsh-invest-home-hotpage-reason {
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary, #8a8f98);
+  font-size: 11.5px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-home-hotpage-pct {
+  justify-self: end;
+  min-width: 64px;
+  padding-top: 1px;
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 12.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.dsh-invest-home-hotpage-pct.is-up { color: var(--dsw-alias-state-error-primary, #f6465d); }
+.dsh-invest-home-hotpage-pct.is-down { color: var(--dsw-alias-state-success-primary, #0ecb81); }
+.dsh-invest-home-hotpage-pct.is-flat { color: var(--dsw-alias-label-tertiary, #8a8f98); }
+
+.dsh-invest-home-hotpage-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 28px 0;
+  color: var(--dsw-alias-label-tertiary, #8a8f98);
+  font-size: 12px;
+}
+
+.dsh-invest-home-hotpage-skel-row {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 10px;
+  padding: 12px 0;
+}
+
+/* 整页 50 行:宽容器里单列会拉成一条细线,分两栏/三栏。 */
+@container (min-width: 1100px) {
+  .dsh-invest-home-hotpage-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 40px;
+  }
+
+  .dsh-invest-home-hotpage-row:nth-child(2) {
+    border-top: 0;
+  }
+}
+
+@container (min-width: 1700px) {
+  .dsh-invest-home-hotpage-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .dsh-invest-home-hotpage-row:nth-child(3) {
+    border-top: 0;
+  }
+}
+
+@container (max-width: 380px) {
+  .dsh-invest-home-hotrank-row {
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+    column-gap: 8px;
+  }
+
+  .dsh-invest-home-hotrank-rank {
+    width: 20px;
+    height: 20px;
+    font-size: 10.5px;
+  }
+
+  .dsh-invest-home-hotrank-name {
+    font-size: 12.5px;
+  }
+
+  .dsh-invest-home-hotrank-pct {
+    min-width: 56px;
+  }
+
+  .dsh-invest-home-hotpage-body {
+    padding-inline: 12px;
+  }
+
+  .dsh-invest-home-hotpage-row,
+  .dsh-invest-home-hotpage-skel-row {
+    grid-template-columns: 26px minmax(0, 1fr) auto;
+    column-gap: 8px;
+  }
+
+  .dsh-invest-home-hotpage-pct {
+    min-width: 58px;
+  }
+}
+
+@media (hover: hover) {
+  .dsh-invest-home-hotboard-retry:hover,
+  .dsh-invest-home-hotrank-more:hover,
+  .dsh-invest-home-hotpage-back:hover {
+    background: var(--home-hover);
+  }
+
+  .dsh-invest-home-hotwire-link:not(.is-static):hover .dsh-invest-home-hotwire-title {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+}
+
+@media (pointer: coarse) {
+  .dsh-invest-home-hotboard-retry,
+  .dsh-invest-home-hotrank-more,
+  .dsh-invest-home-hotpage-back {
+    min-height: 40px;
+  }
+
+  .dsh-invest-home-hotwire-link {
+    padding: 10px 0;
+  }
+}
+
 /* 用户关了动效就不位移:翻页仍发生,只是没有 220ms 的过程。 */
 @media (prefers-reduced-motion: reduce) {
   .dsh-invest-home-pager,

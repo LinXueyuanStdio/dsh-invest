@@ -71,7 +71,7 @@ function fakeDb(options: {
   readonly persisted?: boolean;
   readonly status?: 'ready' | 'unavailable';
   readonly detail?: string;
-  readonly defaults?: () => readonly LayoutRow[];
+  readonly defaults?: (board: 'discover' | 'hotboard') => readonly LayoutRow[];
 } = {}): FakeDb {
   let state: LayoutDbSnapshot = {
     revision: options.revision ?? 0,
@@ -81,9 +81,9 @@ function fakeDb(options: {
     ...(options.detail === undefined ? {} : { detail: options.detail }),
   };
   let writeCount = 0;
-  const listeners = new Set<() => void>();
+  const listeners = new Set<(board: 'discover' | 'hotboard') => void>();
   const notify = (): void => {
-    for (const listener of [...listeners]) listener();
+    for (const listener of [...listeners]) listener('discover');
   };
   const snapshot = (): LayoutDbSnapshot => ({ ...state, cards: [...state.cards] });
 
@@ -113,7 +113,7 @@ function fakeDb(options: {
         revision: state.revision + 1,
         persisted: true,
         status: 'ready',
-        cards: (options.defaults?.() ?? []).map((row) => ({ ...row })),
+        cards: (options.defaults?.('discover') ?? []).map((row) => ({ ...row })),
       };
       writeCount += 1;
       notify();
@@ -150,7 +150,7 @@ function makeService(options: {
     ...(options.persisted === undefined ? {} : { persisted: options.persisted }),
     ...(options.status === undefined ? {} : { status: options.status }),
     ...(options.detail === undefined ? {} : { detail: options.detail }),
-    defaults: () => registry.defaults(),
+    defaults: (board: 'discover' | 'hotboard') => registry.defaults(board),
   });
   const service = createHomeCardsService({
     db: fake.db,
@@ -479,7 +479,7 @@ describe('订阅', () => {
 
   it('exposes the probe features of the service (Spec §6.2)', () => {
     const { service } = makeService();
-    expect(service.features).toEqual(['cards', 'layout', 'actions', 'catalog']);
+    expect(service.features).toEqual(['cards', 'layout', 'actions', 'catalog', 'hotboard']);
   });
 });
 
@@ -509,7 +509,7 @@ describe('与真实 DB 接线', () => {
     const registry = createHomeCardRegistry({ seed: SEED, warn: () => {} });
     const db = createLayoutDb({
       file: join(dir, 'home', 'home.sqlite'),
-      defaultCards: () => registry.defaults(),
+      defaultCards: (board) => registry.defaults(board),
       warn: () => {},
     });
     try {

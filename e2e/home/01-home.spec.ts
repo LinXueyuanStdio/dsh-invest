@@ -10,6 +10,7 @@
  */
 
 import { expect, test } from '@playwright/test';
+import { selectAcross, touchDrag } from '../support/touch.ts';
 import { openHome } from './helpers.ts';
 
 test.describe('US-1 首页', () => {
@@ -37,18 +38,19 @@ test.describe('US-1 首页', () => {
       await expect(auth).toBeHidden();
     }
 
-    // ── 第二行:内建 Discover + provider 注入的三个 tab ────────────────
+    // ── 第二行:provider 注入的关注/推荐 + 内建的发现/热榜 ──────────────
     const tabs = root.getByRole('tab');
     await expect(tabs).toHaveCount(4);
     await expect(tabs.nth(0)).toHaveText(/关注|Following/);
-    await expect(tabs.nth(1)).toHaveText(/发现|Discover/);
-    await expect(tabs.nth(2)).toHaveText(/推荐|For you/);
-    await expect(tabs.nth(3)).toHaveText(/热榜|Trending/);
+    await expect(tabs.nth(1)).toHaveText(/推荐|For you/);
+    await expect(tabs.nth(2)).toHaveText(/发现|Discover/);
+    await expect(tabs.nth(3)).toHaveText(/热榜|Hot list|Trending/);
 
     // ── 默认落在「发现」:匿名首屏先给内容,而不是登录引导 ────────────
-    await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+    await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
     const activePanel = root.locator('[role="tabpanel"]:not([aria-hidden="true"])');
-    await expect(activePanel.locator('.dsh-invest-home-card')).toHaveCount(10, { timeout: 20_000 });
+    await expect(activePanel.locator('.dsh-invest-home-masonry .dsh-invest-home-card'))
+      .toHaveCount(10, { timeout: 20_000 });
     await expect(activePanel).toContainText(/今天炒什么|What's hot today/);
 
     // 顶部(未滚动)的样子:头像 / 搜索 / 消息一块,tab 条在第二行。
@@ -82,17 +84,22 @@ test.describe('US-1 首页', () => {
     // 翻页有 220ms 的位移动画;截图/量几何前先让它落定。
     await page.waitForTimeout(350);
 
-    // ── 左右滑动切 tab(鼠标拖拽走同一套 pointer 手势)───────────────
+    // ── 触摸拖拽切 tab;鼠标横拖只选文字、不翻页 ──────────────────
     // 量视口,不是 track:track 有 n 页宽,按它算坐标会拖到屏幕外。
     const box = await pager.boundingBox();
     expect(box).not.toBeNull();
-    await page.mouse.move(box!.x + box!.width * 0.82, box!.y + 60);
-    await page.mouse.down();
-    await page.mouse.move(box!.x + box!.width * 0.18, box!.y + 60, { steps: 10 });
-    await page.mouse.up();
+    await touchDrag(page, box!, { from: 0.82, to: 0.18, y: box!.y + 60 });
     await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
-    await expect(activePanel.locator('.dsh-invest-viben-card')).toHaveCount(6, { timeout: 20_000 });
+    // 拖动时翻页器会临时取相邻页的高度，发现页的 feed 可能借机补页；首屏 10 张必须在。
+    const discoverCards = activePanel.locator('.dsh-invest-home-masonry .dsh-invest-home-card');
+    await expect.poll(() => discoverCards.count(), { timeout: 20_000 }).toBeGreaterThanOrEqual(10);
     await page.waitForTimeout(350);
+
+    const selected = await selectAcross(page, activePanel.locator('.dsh-invest-home-card-chip-text').first());
+    expect(selected.trim().length).toBeGreaterThan(0);
+    await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('[data-dsh-invest-page-stack]')).toHaveCount(0);
+    await page.evaluate(() => { window.getSelection()?.removeAllRanges(); });
 
     // ── 触控板横滑:一次手势只翻一页(惯性尾巴不许再翻) ────────────────
     await pager.hover();
@@ -111,11 +118,11 @@ test.describe('US-1 首页', () => {
     await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
     await page.waitForTimeout(350);
 
-    // ── 缓存:切回发现,卡片立刻还在(页被卸载过就得重新等 10 张) ──────
-    await tabs.nth(1).click();
-    await expect(
-      root.locator('[role="tabpanel"]:not([aria-hidden="true"]) .dsh-invest-home-card'),
-    ).toHaveCount(10, { timeout: 20_000 });
+    // ── 缓存:切回发现,卡片立刻还在(页被卸载过就得重新等首屏 10 张) ──
+    // 不要求恰好 10 张:预热/补页可能已经在发现页后面追加了 feed 卡。
+    await tabs.nth(2).click();
+    const cachedCards = root.locator('[role="tabpanel"]:not([aria-hidden="true"]) .dsh-invest-home-masonry .dsh-invest-home-card');
+    await expect.poll(() => cachedCards.count(), { timeout: 20_000 }).toBeGreaterThanOrEqual(10);
     await page.waitForTimeout(350);
 
     // ── 粘滞 + 视差:滚动后 tab 条贴在容器顶部,头部内容继续位移并淡出 ──

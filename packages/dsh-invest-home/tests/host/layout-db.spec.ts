@@ -32,7 +32,7 @@ function file(name = 'home'): string {
 }
 
 function open(path: string, options: {
-  readonly defaultCards?: () => readonly LayoutRow[];
+  readonly defaultCards?: (board: 'discover' | 'hotboard') => readonly LayoutRow[];
   readonly warn?: (message: string) => void;
 } = {}): LayoutDb {
   const db = createLayoutDb({
@@ -191,7 +191,7 @@ describe('损坏', () => {
 
     const raw = new DatabaseSync(path);
     try {
-      raw.exec("UPDATE home_layout SET cards = '{' WHERE id = 1");
+      raw.exec("UPDATE home_layout SET cards = '{' WHERE board = 'discover'");
     } finally {
       raw.close();
     }
@@ -205,7 +205,7 @@ describe('损坏', () => {
     });
     const still = new DatabaseSync(path);
     try {
-      expect(still.prepare('SELECT revision, cards FROM home_layout WHERE id = 1').get())
+      expect(still.prepare("SELECT revision, cards FROM home_layout WHERE board = 'discover'").get())
         .toMatchObject({ revision: 1, cards: '{' });
     } finally {
       still.close();
@@ -216,10 +216,11 @@ describe('损坏', () => {
 });
 
 describe('守则', () => {
-  it('落的是 WAL 单行表,id 固定为 1', async () => {
+  it('落的是 WAL 的按面分区表:一个面一行,board 是主键', async () => {
     const path = file('shape');
     const db = open(path);
-    await db.write({ baseRevision: 0, cards: DEFAULT_ROWS });
+    await db.write({ board: 'discover', baseRevision: 0, cards: DEFAULT_ROWS });
+    await db.write({ board: 'hotboard', baseRevision: 0, cards: OTHER_ROWS });
     db.dispose();
 
     const raw = new DatabaseSync(path);
@@ -227,16 +228,62 @@ describe('守则', () => {
       expect(raw.prepare('PRAGMA journal_mode').get()).toMatchObject({ journal_mode: 'wal' });
       const columns = raw.prepare('PRAGMA table_info(home_layout)').all()
         .map((row) => String(row['name']));
-      expect(columns).toEqual(['id', 'revision', 'cards', 'updated_at']);
+      expect(columns).toEqual(['board', 'revision', 'cards', 'updated_at']);
+      // 同一个面只能有一行(主键);写入走 upsert,不会长出第二行。
       expect(() => raw.prepare(
-        'INSERT INTO home_layout (id, revision, cards, updated_at) VALUES (?, ?, ?, ?)',
-      ).run(2, 1, '[]', Date.now())).toThrow();
-      const rows = raw.prepare('SELECT id, revision, cards FROM home_layout').all();
-      expect(rows).toHaveLength(1);
-      expect(rows[0]).toMatchObject({ id: 1, revision: 1 });
+        "INSERT INTO home_layout (board, revision, cards, updated_at) VALUES ('discover', 9, '[]', 0)",
+      ).run()).toThrow();
+      const rows = raw.prepare('SELECT board, revision, cards FROM home_layout ORDER BY board').all();
+      expect(rows).toHaveLength(2);
+      expect(rows[0]).toMatchObject({ board: 'discover', revision: 1 });
       expect(JSON.parse(String(rows[0]?.['cards']))).toEqual(DEFAULT_ROWS);
+      expect(rows[1]).toMatchObject({ board: 'hotboard', revision: 1 });
+      expect(JSON.parse(String(rows[1]?.['cards']))).toEqual(OTHER_ROWS);
     } finally {
       raw.close();
+    }
+  });
+
+  it('旧版单行库打开时原地迁移:旧行 = 发现页,热榜另起一份默认', async () => {
+    const path = file('legacy');
+    const raw = new DatabaseSync(path);
+    try {
+      raw.exec(`CREATE TABLE home_layout (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        revision INTEGER NOT NULL,
+        cards TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      )`);
+      raw.prepare('INSERT INTO home_layout (id, revision, cards, updated_at) VALUES (1, 7, ?, ?)')
+        .run(JSON.stringify(DEFAULT_ROWS), Date.now());
+    } finally {
+      raw.close();
+    }
+
+    const db = open(path, { defaultCards: (board) => (board === 'hotboard' ? OTHER_ROWS : DEFAULT_ROWS) });
+    expect(await db.read('discover')).toMatchObject({
+      revision: 7,
+      persisted: true,
+      status: 'ready',
+      cards: DEFAULT_ROWS,
+    });
+    // 热榜没有旧行:默认视图,不是把发现页的布局复制过去。
+    expect(await db.read('hotboard')).toMatchObject({
+      revision: 0,
+      persisted: false,
+      status: 'ready',
+      cards: OTHER_ROWS,
+    });
+    db.dispose();
+
+    const after = new DatabaseSync(path);
+    try {
+      const columns = after.prepare('PRAGMA table_info(home_layout)').all()
+        .map((row) => String(row['name']));
+      expect(columns).toEqual(['board', 'revision', 'cards', 'updated_at']);
+      expect(after.prepare('SELECT board FROM home_layout').all()).toEqual([{ board: 'discover' }]);
+    } finally {
+      after.close();
     }
   });
 

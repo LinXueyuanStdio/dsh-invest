@@ -58,7 +58,7 @@ function stringOf(value: unknown): string {
 }
 
 /** 账本里的 `options.label` 可能是 thunk(跟随语言);两种都要能读。 */
-function readLabel(value: unknown, fallback: string): string {
+export function readLabel(value: unknown, fallback: string): string {
   if (typeof value === 'string' && value.trim() !== '') return value;
   if (typeof value === 'function') {
     try {
@@ -187,6 +187,37 @@ export function readComponents(entries: readonly unknown[]): ReadonlyMap<string,
     components.set(candidate.id, candidate.component as ComponentType);
   }
   return components;
+}
+
+/**
+ * 一条 list 席位条目:赢家(id → priority 最小的那一条)的 options 与组件。
+ *
+ * 与 {@link readComponents} 同一套遮蔽规则,但把 options 一起交出去 —— 热榜卡片
+ * 的元数据(标题/来源/dataset/整页目标)写在 options 里,只拿组件不够。
+ */
+export interface HomeListItem {
+  readonly id: string;
+  readonly priority: number;
+  readonly options: Record<string, unknown>;
+  readonly component: unknown;
+}
+
+/**
+ * 读 list slot 的条目(按注册顺序;同 id 只留 priority 最小的那一条)。
+ * @param entries - 席位账本。
+ * @returns 条目;账本为空时是空数组。
+ */
+export function readListItemEntries(entries: readonly unknown[]): readonly HomeListItem[] {
+  const items: HomeListItem[] = [];
+  for (const candidate of lowestByKey(candidatesOf(entries, false)).values()) {
+    items.push({
+      id: candidate.id,
+      priority: candidate.priority,
+      options: candidate.options,
+      component: candidate.component,
+    });
+  }
+  return items;
 }
 
 /**

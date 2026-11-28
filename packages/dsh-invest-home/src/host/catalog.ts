@@ -22,6 +22,8 @@ import type {
   HomeCardView,
   LayoutRow,
 } from '../shared/cards.ts';
+import type { HomeBoard } from '../shared/boards.ts';
+import { DEFAULT_HOME_BOARD } from '../shared/boards.ts';
 import { HOME_CARD_SEED } from '../shared/catalog.ts';
 
 /** 造注册表的选项。 */
@@ -41,21 +43,31 @@ export interface HomeCardRegistry {
    */
   register(card: HomeCardRegistration): () => void;
   /**
-   * 把布局行拼成 joined 视图,顺序与布局行一致。
+   * 把某个面的布局行拼成 joined 视图,顺序与布局行一致。
    *
    * 目录里没有的布局 id(插件已卸载)跳过,但仍占一个 `position` 下标;
    * 不在布局里的卡片不出现 —— 补默认行是布局读路径的职责,不是这里的。
+   * @param board - 哪一个面。
    * @param layout - 当前布局行。
    * @param datasets - 核心此刻已注册的 dataset 投影。
    * @returns 按布局顺序排列的视图。
    */
-  views(layout: readonly LayoutRow[], datasets: readonly DatasetInfo[]): readonly HomeCardView[];
-  /** 默认布局行:seed 顺序 + 新注册 id(注册顺序追加)。 */
-  defaults(): readonly LayoutRow[];
-  /** 订阅注册表变化;返回退订函数。 */
-  subscribe(listener: () => void): () => void;
+  views(
+    board: HomeBoard,
+    layout: readonly LayoutRow[],
+    datasets: readonly DatasetInfo[],
+  ): readonly HomeCardView[];
+  /** 某个面的默认布局行:seed 顺序 + 新注册 id(注册顺序追加)。 */
+  defaults(board: HomeBoard): readonly LayoutRow[];
+  /** 订阅注册表变化;参数是变动的那一面(释放时 `undefined` = 全部)。 */
+  subscribe(listener: (board?: HomeBoard) => void): () => void;
   /** 释放全部注册与订阅;之后不再接受注册。可重复调用。 */
   dispose(): void;
+}
+
+/** 一张 seed/注册属于哪个面(缺省发现页)。 */
+function boardOf(card: { readonly board?: HomeBoard }): HomeBoard {
+  return card.board ?? DEFAULT_HOME_BOARD;
 }
 
 /** 把 seed 与注册合并成一份元数据;注册的已声明字段覆盖 seed。 */
@@ -69,10 +81,12 @@ function merge(
   }
   const base: HomeCardRegistration = {
     id: seed.id,
+    board: boardOf(seed),
     name: seed.name,
     description: seed.description,
     defaultOrder: seed.defaultOrder,
     defaultSpan: seed.defaultSpan,
+    ...(seed.source === undefined ? {} : { source: seed.source }),
     ...(seed.dataset === undefined ? {} : { dataset: seed.dataset }),
   };
   if (registration === undefined) return base;
@@ -118,14 +132,14 @@ export function createHomeCardRegistry(options: CreateHomeCardRegistryOptions = 
   const seedById = new Map(seed.map((one) => [one.id, one]));
   /** 插入顺序 = 新卡片追加顺序。 */
   const registrations = new Map<string, HomeCardRegistration>();
-  const listeners = new Set<() => void>();
+  const listeners = new Set<(board?: HomeBoard) => void>();
   let disposed = false;
 
-  const notify = (): void => {
+  const notify = (board?: HomeBoard): void => {
     // 先复制:listener 在通知里退订自己(极常见)不该让迭代跳过别人。
     for (const listener of [...listeners]) {
       try {
-        listener();
+        listener(board);
       } catch (error) {
         warn(`home cards: 订阅者抛错,已隔离(${describeError(error)})`);
       }
@@ -139,22 +153,25 @@ export function createHomeCardRegistry(options: CreateHomeCardRegistryOptions = 
         throw new Error(`home cards: id '${card.id}' 已经注册过了`);
       }
       registrations.set(card.id, card);
-      notify();
+      notify(boardOf(card));
       return () => {
         if (registrations.get(card.id) !== card) return;
         registrations.delete(card.id);
-        notify();
+        notify(boardOf(card));
       };
     },
 
-    views(layout, datasets) {
+    views(board, layout, datasets) {
       const datasetIds = new Set(datasets.map((one) => one.id));
       const intervalById = new Map(datasets.map((one) => [one.id, one.minIntervalMs]));
       const views: HomeCardView[] = [];
       layout.forEach((row, position) => {
         const seeded = seedById.get(row.id);
         const registration = registrations.get(row.id);
-        if (seeded === undefined && registration === undefined) return;
+        const source = seeded ?? registration;
+        if (source === undefined) return;
+        // 行 id 来自某个面的布局;另一个面的行不该在这里出现(防御,不是主判据)。
+        if (boardOf(source) !== board) return;
         const merged = merge(seeded, registration);
         const available = registration !== undefined
           && (merged.dataset === undefined || datasetIds.has(merged.dataset.id));
@@ -181,13 +198,15 @@ export function createHomeCardRegistry(options: CreateHomeCardRegistryOptions = 
       return views;
     },
 
-    defaults() {
+    defaults(board) {
       const rows: LayoutRow[] = [];
       for (const seeded of seed) {
+        if (boardOf(seeded) !== board) continue;
         const merged = merge(seeded, registrations.get(seeded.id));
         rows.push({ id: seeded.id, enabled: true, span: merged.defaultSpan ?? seeded.defaultSpan });
       }
       for (const registration of registrations.values()) {
+        if (boardOf(registration) !== board) continue;
         if (seedById.has(registration.id)) continue;
         rows.push({ id: registration.id, enabled: true, span: registration.defaultSpan ?? 1 });
       }

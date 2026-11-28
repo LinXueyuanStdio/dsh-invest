@@ -95,24 +95,23 @@ describe('VibenApi', () => {
     expect(calls).toHaveLength(3);
   });
 
-  it('preload 会预取会话、发现、推荐、热榜,之后面板直接拿缓存', async () => {
+  it('preload 会预取会话、发现、推荐(热榜已归首页,不再预取),之后面板直接拿缓存', async () => {
     const calls: string[] = [];
     const fetcher = vi.fn(async (url: string | URL | Request): Promise<Response> => {
       const path = String(url);
       calls.push(path);
       const body = path.includes('/session')
         ? { status: 'anonymous' }
-        : path.includes('/feed')
-          ? { feed: 'latest', items: [], hasMore: false }
-          : { source: 'hot-search', items: [] };
+        : { feed: 'latest', items: [], hasMore: false };
       return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
     }) as unknown as typeof fetch;
     const api = createVibenApi({ fetcher });
     api.preload();
-    await vi.waitFor(() => { expect(calls.length).toBe(4); });
+    // 会话 + 两条 feed(latest / recommended);匿名时没有关注流。
+    await vi.waitFor(() => { expect(calls.length).toBe(3); });
+    expect(calls.some((path) => path.includes('/hot'))).toBe(false);
     const before = calls.length;
     await api.feed('latest');
-    await api.hot();
     expect(calls.length).toBe(before);
   });
 

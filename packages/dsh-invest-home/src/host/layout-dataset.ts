@@ -17,11 +17,23 @@
  * @module dsh-invest-home/host/layout-dataset
  */
 
-import type { DatasetProvider, DatasetSubscription, DatasetSubscribeContext } from 'dsh-invest';
+import type { DatasetProvider, DatasetReadContext, DatasetSubscription, DatasetSubscribeContext } from 'dsh-invest';
+import type { HomeBoard } from '../shared/boards.ts';
+import { DEFAULT_HOME_BOARD, homeBoardOf } from '../shared/boards.ts';
 import type { HomeLayoutSnapshot, InvestHomeCardsService } from './registry.ts';
 
 /** 控制 dataset 的 id:插件名下唯一,页面与 agent 都按它订阅。 */
 export const LAYOUT_DATASET_ID = 'dsh-invest-home:layout';
+
+/**
+ * 一条订阅对应哪一个面。
+ *
+ * 面走 dataset 的 `params`(身份的一部分),所以发现页与热榜是两条独立订阅 ——
+ * 热榜保存不会让发现页重读。认不出的 board 按发现页处理(旧客户端的语义)。
+ */
+function boardOf(params: Readonly<Record<string, unknown>> | undefined): HomeBoard {
+  return homeBoardOf(params?.['board']) ?? DEFAULT_HOME_BOARD;
+}
 
 /**
  * 把卡片服务投影成布局控制 dataset。
@@ -31,20 +43,28 @@ export const LAYOUT_DATASET_ID = 'dsh-invest-home:layout';
 export function createLayoutDataset(service: InvestHomeCardsService): DatasetProvider {
   return {
     id: LAYOUT_DATASET_ID,
-    title: { zh: '发现页布局', en: 'Discover layout' },
+    title: { zh: '首页布局', en: 'Home layout' },
     description: {
-      zh: '卡片的顺序、启停与跨度;控制数据,随写路径推送',
-      en: 'Card order, enabled state and spans; control data pushed on every write',
+      zh: '卡片的顺序、启停与跨度(params.board = discover / hotboard);控制数据,随写路径推送',
+      en: 'Card order, enabled state and spans (params.board = discover / hotboard); control data pushed on every write',
+    },
+    params: {
+      board: {
+        type: 'string',
+        title: 'Board',
+        description: "discover | hotboard(缺省 discover)",
+      },
     },
     control: true,
     minIntervalMs: 0,
     cacheTtlMs: 0,
 
-    async read(): Promise<HomeLayoutSnapshot> {
-      return service.readLayout();
+    async read(ctx: DatasetReadContext): Promise<HomeLayoutSnapshot> {
+      return service.readLayout(boardOf(ctx.params));
     },
 
     subscribe(ctx: DatasetSubscribeContext, emit: (data: unknown) => void): DatasetSubscription {
+      const board = boardOf(ctx.params);
       let stopped = false;
       /** 已排队一次读:同一时刻只排一次,连点保存不会把读排成一队。 */
       let queued = false;
@@ -60,7 +80,7 @@ export function createLayoutDataset(service: InvestHomeCardsService): DatasetPro
             if (stopped) return;
             // 读失败(例如 DB 正在释放)没有错误通道可走:控制面由下一次变更或重连补齐,
             // 绝不能把异常抛成一串未处理的 rejection。
-            const snapshot = await service.readLayout().catch(() => undefined);
+            const snapshot = await service.readLayout(board).catch(() => undefined);
             if (stopped || snapshot === undefined) return;
             emit(snapshot);
           })
@@ -69,8 +89,10 @@ export function createLayoutDataset(service: InvestHomeCardsService): DatasetPro
           });
       };
 
-      // 先挂监听再起读(见文件头第 2 条)。
-      const unsubscribe = service.subscribeLayout(pump);
+      // 先挂监听再起读(见文件头第 2 条);只对自己的面重读。
+      const unsubscribe = service.subscribeLayout((changed) => {
+        if (changed === board) pump();
+      });
       const stop = (): void => {
         if (stopped) return;
         stopped = true;

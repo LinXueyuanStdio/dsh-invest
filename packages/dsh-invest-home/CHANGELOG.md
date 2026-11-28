@@ -14,40 +14,20 @@
 
 ### Added
 
-- **发现页 7×24 信息流的标题就是原文链接**：点了直接在新标签页打开，不再另挂一条
-  「查看原文」；没有原文地址的快讯仍是纯文本。
-- **卡片打开标的时可以带显示名**：`HomeCardProps.openInstrument(instrumentId, template?, name?)`；
-  目录搜索的命中行、以及各 provider 的行点击都会把行里的名字一起带进详情。
-- **发现页末尾的 7×24 信息流**：订阅 `eastmoney:flash`，首屏 20 条，哨兵进入一屏预取范围自动加 20 条，直到 100 条；只有外壳开启时渲染。
-- **「今天炒什么」改由东财要闻头条提供**（`eastmoney:headlines`）；Viben 不再注册这张卡或它的 dataset。
-
-- **发现页卡片快照缓存**：客户端收到新帧后批量写回宿主
-  `$DSH_HOME/invest/home/card-cache.sqlite`（`PUT/GET /dsh-invest-home/cards/cache`），
-  重新打开页面时先渲染上次那一帧并标「缓存」，WS 首帧到达后就地覆盖。缓存有单条
-  256 KiB、整表 4 MiB、128 条与 7 天四个上限；坏库/坏行只降级成「没有缓存」。
-- **卡片外框重做**：标题单行（说明收进 title 提示），右侧用状态章区分实时/缓存/读取中/离线；
-  拖动把手换成六点抓握图标（hover/键盘才显形）。卡片内外边距、表头与行距一并收紧。
-
-### Changed
-
-- 卡片详情页 header 右上角画同一枚数据状态章（缓存 / 过期 / 读取中 / 离线）；详情 body 不再重复「行情可能已过期」。
-- 热门股票的默认跨度从 2 改为 1：榜单只有 排名 / 名称 / 价格 / 涨跌幅 四列，
-  跨两列会把名称列和中段拉出一段空白。
-- 主力资金的默认跨度从 2 改为 1：卡片改成带表头的紧凑表格，单列宽度够用。
-- 卡片表面改为单层材料 + 内高光，不再每张卡叠投影；数据状态章取代只靠颜色的小圆点。
-- **发现页宽屏排版**：列数跟着容器宽度长（≥1280 四列、≥1960 六列、≥2680 八列；只加
-  **偶数**列 —— 奇数列会让跨 2 列的大卡每行剩一个单列洞，`dense` 只好拿后面的小卡去补，
-  顺序看起来就乱了）。4 列起启用 `grid-auto-flow: row dense` 填洞；槽间距 12px
-  （≥1280 起 16px）由同一个变量给出列间距与卡底留白。末尾「自定义首页」与全禁用空态在
-  宽容器里收窄到 560px 居中；末尾的 7×24 信息流 ≥900px 起按 2 列排（≥1500 三列、≥2200 四列）。
-
-## [0.2.0] - 2026-11-18
-
-### Added
-
+- **热榜 tab 回到首页，并与发现页成为同一个「卡片面」**（order 40）：同一套期望目录/
+  宿主 join/布局持久化/自定义弹窗/masonry 容器，只是 `board = 'hotboard'`。布局库从
+  「单行」扩成「按面一行」（旧单行库打开时原地迁移成发现页那一行）；布局控制 dataset
+  与 `/layout`、`/reset`、`home.cards.*` 动作都接受 `board`（缺省 discover）。
+  `home.sqlite` 里发现页与热榜的布局互不影响。
+- 新增 `dsh-invest-home.hotboard`（single）与 `dsh-invest-home.hotboard.cards`（list）
+  两个席位；热榜默认的两张卡（`dsh-invest-home:hot` 人气榜 / `dsh-invest-home:wire`
+  7×24 快讯）由宿主半 `register({ board: 'hotboard' })` 注册元数据、客户端半注册组件。
+  卡片 target 新增 `{ kind: 'stack' }`（「查看更多」→ 页面栈整页 `home:hot`）。
+  `ctx.investHomeCards.features` 增加 `hotboard`。
+- **tab 顺序改为 关注(10) / 推荐(20) / 发现(30) / 热榜(40)**：发现从 order 20 挪到 30。
 - **内建「发现」页**（0.2.0 的主功能）：masonry 卡片网格 + 卡片详情栈 + 自定义布局。
   首页自己注册 `discover` tab（priority `-1`）；viben 包里同名的那条已在本批删除，
-  本版起发现页只有这一份实现（viben 只保留关注 / 推荐 / 热榜三个 tab）。
+  本版起发现页只有这一份实现（viben 此后只保留关注 / 推荐两个 tab，热榜也回了首页）。
 - **卡片两半契约**：host 用 `ctx.investHomeCards.register` 注册元数据（名字 / 跨度 /
   dataset / `target`），浏览器用 `dsh-invest-home.cards` 与
   `dsh-invest-home.card-details` 注册组件，按 `<plugin>:<local>` 对齐。可用性由宿主

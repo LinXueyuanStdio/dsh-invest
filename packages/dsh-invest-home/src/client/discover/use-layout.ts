@@ -19,6 +19,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import type { HomeLayoutPatch, HomeLayoutSnapshot } from '../../host/registry.ts';
+import type { HomeBoard } from '../../shared/boards.ts';
+import { DEFAULT_HOME_BOARD } from '../../shared/boards.ts';
 
 /** 布局控制 dataset 的 id(宿主 `createLayoutDataset` 注册的那一条)。 */
 export const LAYOUT_DATASET_ID = 'dsh-invest-home:layout';
@@ -164,6 +166,7 @@ async function writeLayout(
  */
 export async function saveHomeLayout(patch: HomeLayoutPatch): Promise<HomeLayoutSnapshot> {
   const body: Record<string, unknown> = {};
+  if (patch.board !== undefined) body['board'] = patch.board;
   if (patch.baseRevision !== undefined) body['baseRevision'] = patch.baseRevision;
   if (patch.order !== undefined) body['order'] = patch.order;
   if (patch.cards !== undefined) body['cards'] = patch.cards;
@@ -175,8 +178,14 @@ export async function saveHomeLayout(patch: HomeLayoutPatch): Promise<HomeLayout
  * @param baseRevision - 读到的 revision;给出时过期仍然是 `stale-revision`。
  * @returns 写成功后的默认快照。
  */
-export async function resetHomeLayout(baseRevision?: number): Promise<HomeLayoutSnapshot> {
-  return writeLayout('POST', RESET_ROUTE, baseRevision === undefined ? {} : { baseRevision });
+export async function resetHomeLayout(
+  baseRevision?: number,
+  board: HomeBoard = DEFAULT_HOME_BOARD,
+): Promise<HomeLayoutSnapshot> {
+  return writeLayout('POST', RESET_ROUTE, {
+    board,
+    ...(baseRevision === undefined ? {} : { baseRevision }),
+  });
 }
 
 /** 一份布局控制面:状态 + 订阅 + 写。 */
@@ -204,10 +213,12 @@ function sameState(left: HomeLayoutState, right: HomeLayoutState): boolean {
  * @param data - 浏览器数据面。
  * @returns 控制面。
  */
-export function createLayoutFeed(data: InvestDataApi): LayoutFeed {
+export function createLayoutFeed(data: InvestDataApi, board: HomeBoard = DEFAULT_HOME_BOARD): LayoutFeed {
   let state: HomeLayoutState = { snapshot: undefined, status: 'loading' };
   const listeners = new Set<() => void>();
   let off: (() => void) | undefined;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let failures = 0;
 
   const publish = (next: HomeLayoutState): void => {
     if (sameState(state, next)) return;
@@ -224,28 +235,60 @@ export function createLayoutFeed(data: InvestDataApi): LayoutFeed {
   /** store 里最后那一帧(1s TTL);宽限内重新订阅时宿主不会再推它。 */
   const peekedSnapshot = (): HomeLayoutSnapshot | undefined => {
     try {
-      const event = data.peek(LAYOUT_DATASET_ID, {});
+      const event = data.peek(LAYOUT_DATASET_ID, { board });
       return event === undefined ? undefined : snapshotOf(event.data);
     } catch {
       return undefined;
     }
   };
 
+  /** 订阅失败(WS 刚重连、store 还没就绪)按退避重试,不让一次瞬时错误永久停在不可用。 */
+  const scheduleRetry = (): void => {
+    // 面板一直挂着就继续退避重试:页内数据账本会随宿主重载整个换掉(旧 store
+    // 直接报 `已卸载`),放弃得太早会永久停在「布局同步不可用」。
+    if (retryTimer !== undefined || failures >= 20) return;
+    failures += 1;
+    retryTimer = setTimeout(() => {
+      retryTimer = undefined;
+      start();
+    }, Math.min(3_000, 300 * failures));
+  };
+
   const start = (): void => {
     if (off !== undefined) return;
     try {
-      off = data.subscribe(LAYOUT_DATASET_ID, {}, (event) => {
+      off = data.subscribe(LAYOUT_DATASET_ID, { board }, (event) => {
         const snapshot = snapshotOf(event?.data);
-        publish(snapshot === undefined
-          ? { snapshot: state.snapshot, status: 'unavailable' }
-          : { snapshot, status: snapshot.status });
+        if (snapshot === undefined) {
+          // 形状不认识的一帧:保留上一帧、说不可用,并等下一帧或一次重试。
+          publish({ snapshot: state.snapshot, status: 'unavailable' });
+          scheduleRetry();
+          return;
+        }
+        failures = 0;
+        publish({ snapshot, status: snapshot.status });
       }, () => {
         publish({ snapshot: state.snapshot, status: 'unavailable' });
+        // 拆掉这条订阅再排一次重试:重连后的 store 可能已经换了上下文。
+        off?.();
+        off = undefined;
+        scheduleRetry();
+      }, (status: 'live' | 'retrying' | 'down') => {
+        /*
+         * 宿主重载会把整个页内数据账本换掉,旧句柄从此不再有帧(不是「上游慢」)。
+         * 只认 `down`:重新订阅一次就会挂到新 store 上;`live` 时什么都不做,
+         * 否则状态回调会把一条正常的订阅反复拆了重建。
+         */
+        if (status !== 'down') return;
+        off?.();
+        off = undefined;
+        scheduleRetry();
       });
     } catch {
       // 订阅被数据面当场拒绝(旧 store / 参数不合法的替代实现):按不可用处理,
-      // 不让异常穿出 effect。
+      // 不让异常穿出 effect;退避后再试,瞬时失败不该让页面一直停在占位。
       publish({ snapshot: state.snapshot, status: 'unavailable' });
+      scheduleRetry();
       return;
     }
     // 先补 store 的旧值(见文件头的宽限说明),它比「等下一帧」早一拍。
@@ -261,6 +304,10 @@ export function createLayoutFeed(data: InvestDataApi): LayoutFeed {
   const stop = (): void => {
     off?.();
     off = undefined;
+    if (retryTimer !== undefined) {
+      clearTimeout(retryTimer);
+      retryTimer = undefined;
+    }
   };
 
   return {
@@ -274,12 +321,12 @@ export function createLayoutFeed(data: InvestDataApi): LayoutFeed {
       };
     },
     async save(patch) {
-      const snapshot = await saveHomeLayout(patch);
+      const snapshot = await saveHomeLayout({ ...patch, board });
       publish({ snapshot, status: snapshot.status });
       return snapshot;
     },
     async reset(baseRevision) {
-      const snapshot = await resetHomeLayout(baseRevision);
+      const snapshot = await resetHomeLayout(baseRevision, board);
       publish({ snapshot, status: snapshot.status });
       return snapshot;
     },
@@ -302,10 +349,12 @@ export interface HomeLayoutController extends HomeLayoutState {
  */
 export function useHomeLayout(options: {
   readonly data: InvestDataApi;
+  readonly board?: HomeBoard;
   readonly active: boolean;
 }): HomeLayoutController {
   const { data, active } = options;
-  const feed = useMemo(() => createLayoutFeed(data), [data]);
+  const board = options.board ?? DEFAULT_HOME_BOARD;
+  const feed = useMemo(() => createLayoutFeed(data, board), [data, board]);
   const [state, setState] = useState<HomeLayoutState>(() => feed.getState());
 
   useEffect(() => {
@@ -331,6 +380,7 @@ export function useHomeLayout(options: {
  */
 export interface LayoutHub {
   attach(data: InvestDataApi | undefined): void;
+  /** 订阅**任一**面的布局变化(服务面的旧口径:调用方不区分板面)。 */
   subscribe(listener: () => void): () => void;
   save(patch: HomeLayoutPatch): Promise<HomeLayoutSnapshot>;
 }
@@ -347,24 +397,29 @@ interface HubSubscriber {
  * @returns 共享源。
  */
 export function createLayoutHub(): LayoutHub {
-  let feed: LayoutFeed | undefined;
+  const feeds = new Map<HomeBoard, LayoutFeed>();
   const subscribers = new Set<HubSubscriber>();
 
   return {
     attach(data) {
-      if (feed !== undefined || data === undefined) return;
-      const attached = createLayoutFeed(data);
-      feed = attached;
+      if (feeds.size > 0 || data === undefined) return;
+      for (const board of ['discover', 'hotboard'] as const) {
+        feeds.set(board, createLayoutFeed(data, board));
+      }
       // 先把 attach 之前就来的订阅补上:它们不该因为提供顺序而永远收不到帧。
       for (const subscriber of [...subscribers]) {
         if (!subscriber.active || subscriber.off !== undefined) continue;
-        subscriber.off = attached.subscribe(subscriber.listener);
+        const offs = [...feeds.values()].map((feed) => feed.subscribe(subscriber.listener));
+        subscriber.off = () => { for (const off of offs) off(); };
       }
     },
     subscribe(listener) {
       const subscriber: HubSubscriber = { listener, off: undefined, active: true };
       subscribers.add(subscriber);
-      if (feed !== undefined) subscriber.off = feed.subscribe(listener);
+      if (feeds.size > 0) {
+        const offs = [...feeds.values()].map((feed) => feed.subscribe(listener));
+        subscriber.off = () => { for (const off of offs) off(); };
+      }
       return () => {
         if (!subscriber.active) return;
         subscriber.active = false;
@@ -373,7 +428,10 @@ export function createLayoutHub(): LayoutHub {
         subscriber.off = undefined;
       };
     },
-    save: (patch) => feed?.save(patch) ?? saveHomeLayout(patch),
+    save: (patch) => {
+      const board = patch.board ?? DEFAULT_HOME_BOARD;
+      return feeds.get(board)?.save(patch) ?? saveHomeLayout({ ...patch, board });
+    },
   };
 }
 
