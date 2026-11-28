@@ -6,6 +6,7 @@
  */
 
 import { expect, test } from '@playwright/test';
+import { selectAcross, touchDrag } from '../support/touch.ts';
 import { marketPanel, marketTab, openMarket, openMarketTab, waitForRows } from './helpers.ts';
 
 test.describe('US-17 行情页的分类版式', () => {
@@ -82,13 +83,20 @@ test.describe('US-17 行情页的分类版式', () => {
     const tabs = panel.getByRole('tab');
     const pager = panel.locator('.dsh-invest-market-pager-viewport');
 
-    // ── 拖拽（鼠标走同一套 pointer 手势）──
+    // ── 鼠标横拖只选文字、不翻页 ──────────────────────────────────
+    // 报价格是 <button>（浏览器不允许拖选按钮文字），拿分区标题做选字目标。
+    const sectionTitle = panel.locator('section[data-section="global-indices"] .dsh-invest-market-section-title').first();
+    await expect(sectionTitle).toBeVisible({ timeout: 20_000 });
+    const selected = await selectAcross(page, sectionTitle);
+    expect(selected.trim().length).toBeGreaterThan(0);
+    await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('[data-dsh-invest-page-stack]')).toHaveCount(0);
+    await page.evaluate(() => { window.getSelection()?.removeAllRanges(); });
+
+    // ── 触摸拖拽仍翻页 ────────────────────────────────────────────
     const box = await pager.boundingBox();
     expect(box).not.toBeNull();
-    await page.mouse.move(box!.x + box!.width * 0.82, box!.y + 60);
-    await page.mouse.down();
-    await page.mouse.move(box!.x + box!.width * 0.18, box!.y + 60, { steps: 10 });
-    await page.mouse.up();
+    await touchDrag(page, box!, { from: 0.82, to: 0.18, y: box!.y + 60 });
     await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true', { timeout: 10_000 });
     await page.waitForTimeout(350);
 

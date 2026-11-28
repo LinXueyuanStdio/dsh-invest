@@ -246,7 +246,11 @@ export function SwipePager(props: SwipePagerProps): ReactElement {
   }, []);
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    /*
+     * 桌面上的鼠标拖动留给文字选择：页面里全是可复制的行情/资讯文本，鼠标横拖
+     * 既翻页又起选区，两个都做不完整。桌面翻页走触控板横滑与页签。
+     */
+    if (event.pointerType === 'mouse') return;
     if (gesture.current !== null) return;
     gesture.current = {
       pointerId: event.pointerId,
