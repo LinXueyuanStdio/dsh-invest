@@ -190,7 +190,6 @@ type RankingPanelComponent = ((props: RankingPanelProps) => ReactElement) & {
 interface RankingPanelProps {
   spec: RankingEntry;
   active: boolean;        // 当前类目里选中的那条榜
-  warm: boolean;          // 预加载（不一定是选中的那条）
   locale?: string;
   data: RankingFeedState;
   rows: readonly RankingRow[];   // 已 normalize + 排序；全部行
@@ -314,14 +313,12 @@ slots.register({ name: HOME_RANKINGS_SLOT, id: entry.id, order: entry.order }, P
 ### 7.1 预加载
 
 - 榜单 tab 激活时：
-  1. 立刻订阅当前类目当前榜；
-  2. **相邻类目**（当前类目 ±1）各取第一条榜做一次“预取”：订阅 → 收到首帧 → 立刻
-     退订，把帧留在页面缓存里。不是全部类目一起预取 —— 8 个上游同时打会触发限流
-     （eastmoney 在 e2e 里就因并发预取被风控退避）；其余类目点开时再订阅。
+  1. 只订阅当前类目当前榜；页面不活跃、类目不可见或文档隐藏时都不订阅；
+  2. 不做相邻类目预取 —— 不可见的榜不订阅，点开时再订阅。
 - 切到另一个类目：若缓存里有帧，先画缓存；再订阅该榜做实时更新。
 - 同一类目内切 chips：选中的榜立即订阅；未选中的不订阅。
 - 榜单 tab 不活跃（切到关注/发现等）时退订所有活订阅，保留缓存；回来先画缓存再订阅。
-- 同一时刻的活订阅上限：当前榜 + 首页上还在轮询的卡片；预取是短命的，不占长期
+- 同一时刻的活订阅上限：当前榜 + 首页上还在轮询的卡片；没有榜单预取。
   poller。这样不会把 hub 的 64 topic / 32 poller 上限吃满。
 
 ### 7.2 分段加载（“无限加载直到全部”）

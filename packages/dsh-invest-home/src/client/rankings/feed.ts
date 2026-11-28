@@ -1,8 +1,8 @@
 /**
  * 榜单数据订阅。
  *
- * `active` 时保持活订阅；`warm`（非当前类目）只取首帧就退订，帧留在 hook 状态里，
- * 切回来先画缓存再订阅。首帧 10s 看门狗与 retry 和卡片同一套数据态约定。
+ * 只有当前可见的榜（页面活跃、类目选中、文档可见）才订阅；切走立即退订。
+ * 首帧 10s 看门狗与 retry 和卡片同一套数据态约定。
  *
  * @module dsh-invest-home/client/rankings/feed
  */
@@ -24,7 +24,6 @@ export interface RankingFeedInput {
   readonly data?: InvestDataApi;
   readonly entry: RankingEntry;
   readonly active: boolean;
-  readonly warm: boolean;
   readonly locale?: string;
   /** 宿主解析后的订阅身份；缺席时退回描述符里的 dataset。 */
   readonly view?: HomeRankingView;
@@ -58,9 +57,26 @@ function codeOf(error: unknown): string {
   return typeof code === 'string' && code !== '' ? code : 'upstream-error';
 }
 
+/*
+ * 宿主失败以 `{ code, message, retryable }` 的普通对象过线,不是 Error。
+ * 只认 `instanceof Error` 会把「东财限流，39 秒后自动重试」这类可读说明丢掉,
+ * 界面只剩一句没有信息量的兜底文案。
+ */
 function messageOf(error: unknown, locale: string | undefined): string {
   if (error instanceof Error && error.message !== '') return error.message;
+  const message = asRecord(error)?.['message'];
+  if (typeof message === 'string' && message.trim() !== '') return message.trim();
   return english(locale) ? 'Failed to load this board' : '榜单读取失败';
+}
+
+/** 文档此刻是否可见（无 document 时按可见处理）。 */
+function documentVisible(): boolean {
+  try {
+    if (typeof document === 'undefined') return true;
+    return document.visibilityState !== 'hidden';
+  } catch {
+    return true;
+  }
 }
 
 /**
@@ -69,12 +85,15 @@ function messageOf(error: unknown, locale: string | undefined): string {
  * @returns 状态、行与重试。
  */
 export function useRankingFeed(input: RankingFeedInput): RankingFeed {
-  const { data, entry, active, warm, locale, view } = input;
+  const { data, entry, active, locale, view } = input;
   const cache = input.cache ?? defaultCardCache;
   const [state, setState] = useState<RankingFeedState>({ status: 'loading' });
   const [rows, setRows] = useState<readonly RankingRow[]>([]);
   const [attempt, setAttempt] = useState(0);
-  const prefetched = useRef(false);
+  const [docVisible, setDocVisible] = useState(documentVisible);
+  const entryRef = useRef(entry);
+  entryRef.current = entry;
+  const entryKey = `${entry.id}\u0000${entry.itemsPath}\u0000${entry.unavailablePath ?? ''}\u0000${entry.section ?? ''}`;
   const target = view?.resolved
     ?? (entry.dataset === undefined
       ? undefined
@@ -82,9 +101,15 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
   const targetKey = target === undefined ? '' : cardCacheKeyOf(target.id, target.params ?? {});
 
   useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+    const onChange = (): void => { setDocVisible(documentVisible()); };
+    document.addEventListener('visibilitychange', onChange);
+    return () => { document.removeEventListener('visibilitychange', onChange); };
+  }, []);
+
+  useEffect(() => {
     setState({ status: 'loading' });
     setRows([]);
-    prefetched.current = false;
   }, [entry.id]);
 
   useEffect(() => {
@@ -96,8 +121,7 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
       setState({ status: 'error', code: 'unavailable', message: english(locale) ? 'Data is not ready' : '数据面未就绪' });
       return undefined;
     }
-    if (!active && !warm) return undefined;
-    if (!active && prefetched.current) return undefined;
+    if (!active || !docVisible) return undefined;
     let off: (() => void) | undefined;
     let stopped = false;
     let gotFrame = false;
@@ -136,34 +160,26 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
                 code: 'unavailable',
                 message: english(locale) ? 'Data unavailable' : '数据暂不可用',
               });
-              if (warm && !active) {
-                prefetched.current = true;
-                stop();
-              }
               return;
             }
           }
-          const next = rowsOf(event.data, entry);
-          cache.save({ dataset: target.id, ...(target.params === undefined ? {} : { params: target.params }), data: event.data, asOf: event.asOf });
+          const next = rowsOf(event.data, entryRef.current);
           setRows(next);
+          if (next.length > 0) {
+            cache.save({ dataset: target.id, ...(target.params === undefined ? {} : { params: target.params }), data: event.data, asOf: event.asOf });
+          }
           setState(next.length === 0
             ? { status: 'empty' }
             : {
               status: 'ready',
               asOf: event.asOf,
-              ...(warm && !active ? { cached: true as const } : {}),
               ...(event.stale === true ? { stale: true as const } : {}),
             });
-          if (warm && !active) {
-            prefetched.current = true;
-            stop();
-          }
         },
         (failure: unknown) => {
           if (stopped) return;
           finish();
           setState({ status: 'error', code: codeOf(failure), message: messageOf(failure, locale) });
-          if (warm && !active) prefetched.current = true;
         },
         (status: 'live' | 'retrying' | 'down') => {
           if (stopped || status !== 'down' || gotFrame) return;
@@ -179,7 +195,7 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
       finish();
       stop();
     };
-  }, [data, entry, targetKey, active, warm, locale, attempt, cache]);
+  }, [data, entryKey, targetKey, active, docVisible, locale, attempt, cache]);
 
   useEffect(() => {
     if (target === undefined || data === undefined) return undefined;
@@ -191,16 +207,15 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
       setState((current) => (current.status === 'ready' || current.status === 'empty'
         ? current
         : { status: 'ready', asOf: hit.asOf, cached: true, stale: true }));
-      setRows((current) => (current.length > 0 ? current : rowsOf(hit.data, entry)));
+      setRows((current) => (current.length > 0 ? current : rowsOf(hit.data, entryRef.current)));
     }).catch(() => undefined);
     return () => { cancelled = true; };
-  }, [cache, targetKey, entry, data]);
+  }, [cache, targetKey, entryKey, data]);
 
   return {
     state,
     rows,
     retry: () => {
-      prefetched.current = false;
       setState((current) => (current.status === 'ready' || current.status === 'empty'
         ? current
         : { status: 'loading' }));

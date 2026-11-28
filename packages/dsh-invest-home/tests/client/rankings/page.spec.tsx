@@ -121,4 +121,27 @@ describe('榜单页', () => {
     await flush(() => { host.push(contribution(entry('e', 'etf', 10))); });
     expect(mounted.queryAll('[role="tab"]').map((node) => node.textContent)).toEqual(['A股', 'ETF']);
   });
+
+  it('不可见的类目不订阅，切过去才订阅', async () => {
+    const subscribed: string[] = [];
+    const data = {
+      subscribe: ((dataset: string, _params: unknown, onData: (event: { data: unknown; asOf: number }) => void) => {
+        subscribed.push(dataset);
+        onData({ data: { items: [{ id: `${dataset}-1`, name: dataset, changePct: 1 }] }, asOf: 1 });
+        return () => undefined;
+      }) as unknown as InvestDataApi['subscribe'],
+      refresh: vi.fn(),
+      peek: vi.fn(),
+      status: () => 'live' as const,
+    };
+    const host = makeSlots([
+      contribution(entry('a', 'a-share', 10)),
+      contribution(entry('e', 'etf', 10)),
+    ]);
+    mounted = render(host.slots, data);
+    await flush();
+    expect(subscribed.filter((id) => id !== 'dsh-invest-home:rankings')).toEqual(['demo:a']);
+    await flush(() => { (mounted!.queryAll('[role="tab"]')[1] as HTMLElement).click(); });
+    expect(subscribed.filter((id) => id !== 'dsh-invest-home:rankings')).toEqual(['demo:a', 'demo:e']);
+  });
 });

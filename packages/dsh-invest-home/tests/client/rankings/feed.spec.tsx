@@ -63,38 +63,27 @@ function makeData(): Fake {
   };
 }
 
-function Probe(props: { data: InvestDataApi; entry?: RankingEntry; active: boolean; warm: boolean }): ReactElement {
+function Probe(props: { data: InvestDataApi; entry?: RankingEntry; active: boolean }): ReactElement {
   const feed = useRankingFeed({
     data: props.data,
     entry: props.entry ?? ENTRY,
     active: props.active,
-    warm: props.warm,
   });
   latest = feed;
   return createElement('span', { 'data-status': feed.state.status }, String(feed.rows.length));
 }
 
 describe('榜单数据 hook', () => {
-  it('warm 收到首帧就退订，状态标 cached', async () => {
+  it('active 保持订阅；非 active 不订阅', async () => {
     const fake = makeData();
-    mounted = mount(createElement(Probe, { data: fake.api, active: false, warm: true }));
-    await flush(() => { fake.emit({ items: [{ id: 'a', name: 'A', changePct: 1 }] }); });
-    expect(fake.subscribe).toHaveBeenCalledTimes(1);
-    expect(fake.off).toHaveBeenCalledTimes(1);
-    expect(latest?.state).toMatchObject({ status: 'ready', cached: true });
-    expect(latest?.rows).toHaveLength(1);
-  });
-
-  it('active 保持订阅；非 active 非 warm 不订阅', async () => {
-    const fake = makeData();
-    mounted = mount(createElement(Probe, { data: fake.api, active: true, warm: false }));
+    mounted = mount(createElement(Probe, { data: fake.api, active: true }));
     await flush(() => { fake.emit({ items: [] }); });
     expect(fake.subscribe).toHaveBeenCalledTimes(1);
     expect(fake.off).not.toHaveBeenCalled();
     expect(latest?.state.status).toBe('empty');
 
     const next = makeData();
-    mounted.rerender(createElement(Probe, { data: next.api, active: false, warm: false }));
+    mounted.rerender(createElement(Probe, { data: next.api, active: false }));
     expect(next.subscribe).not.toHaveBeenCalled();
   });
 
@@ -106,17 +95,32 @@ describe('榜单数据 hook', () => {
       unavailablePath: 'unavailable',
       section: 'industry',
     };
-    mounted = mount(createElement(Probe, { data: fake.api, entry, active: true, warm: false }));
+    mounted = mount(createElement(Probe, { data: fake.api, entry, active: true }));
     await flush(() => { fake.emit({ industry: [], unavailable: ['industry'] }); });
     expect(latest?.state.status).toBe('unavailable');
   });
 
   it('错误后 retry 重新订阅', async () => {
     const fake = makeData();
-    mounted = mount(createElement(Probe, { data: fake.api, active: true, warm: false }));
+    mounted = mount(createElement(Probe, { data: fake.api, active: true }));
     await flush(() => { fake.fail(Object.assign(new Error('上游限速'), { code: 'rate-limited' })); });
     expect(latest?.state).toMatchObject({ status: 'error', code: 'rate-limited' });
     await flush(() => { latest?.retry(); });
     expect(fake.subscribe).toHaveBeenCalledTimes(2);
+  });
+
+  it('文档隐藏时不订阅，恢复可见后才订阅', async () => {
+    let visibility: DocumentVisibilityState = 'hidden';
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => visibility,
+    });
+    const fake = makeData();
+    mounted = mount(createElement(Probe, { data: fake.api, active: true }));
+    await flush();
+    expect(fake.subscribe).not.toHaveBeenCalled();
+    visibility = 'visible';
+    await flush(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(fake.subscribe).toHaveBeenCalledTimes(1);
   });
 });

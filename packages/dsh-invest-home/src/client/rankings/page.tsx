@@ -1,8 +1,8 @@
 /**
  * 「热榜」页：二级类目 tablist + 类目内榜单 chips + 通用面板。
  *
- * 所有类目面板都挂载（非当前类目 `hidden`），非当前类目以 `warm` 预取首帧；
- * 首页 tab 不活跃时 `active=false`，所有订阅退掉。
+ * 所有类目面板都挂载（非当前类目 `hidden`），但只有当前类目选中的那条榜在
+ * 页面活跃时订阅；首页 tab 不活跃或类目不可见都不订阅。
  *
  * @module dsh-invest-home/client/rankings/page
  */
@@ -53,13 +53,12 @@ function CategoryPanel(props: {
   readonly category: RankingCategory;
   readonly active: boolean;
   readonly pageActive: boolean;
-  readonly preload: boolean;
   readonly locale?: string;
   readonly data?: InvestDataApi;
   readonly openInstrument: (id: string, template?: string, name?: string) => void;
   readonly t: (key: DictKey, params?: Record<string, string | number>) => string;
 }): ReactElement {
-  const { category, active, pageActive, preload, locale, data, openInstrument, t } = props;
+  const { category, active, pageActive, locale, data, openInstrument, t } = props;
   const [selected, setSelected] = useState<string | undefined>(category.rankings[0]?.entry.id);
   useEffect(() => {
     if (category.rankings.some((one) => one.entry.id === selected)) return;
@@ -89,7 +88,6 @@ function CategoryPanel(props: {
       component: ranking.component,
       pageActive,
       categoryActive: active,
-      preload,
       ...(ranking.view === undefined ? {} : { view: ranking.view }),
       ...(locale === undefined ? {} : { locale }),
       ...(data === undefined ? {} : { data }),
@@ -122,11 +120,6 @@ export function RankingPage(props: RankingPageProps): ReactElement {
         t('ranking.empty')));
   }
   const current = categories.find((one) => one.id === activeId) ?? categories[0]!;
-  const currentIndex = categories.indexOf(current);
-  const neighbors = new Set([
-    categories[currentIndex - 1]?.id,
-    categories[currentIndex + 1]?.id,
-  ].filter((id): id is string => id !== undefined));
   const select = (id: string): void => {
     setActiveId(id);
     const root = rootRef.current?.closest('.dsh-invest-home-root');
@@ -164,7 +157,6 @@ export function RankingPage(props: RankingPageProps): ReactElement {
       category,
       active: isActive,
       pageActive: active,
-      preload: !isActive && neighbors.has(category.id),
       ...(locale === undefined ? {} : { locale }),
       ...(data === undefined ? {} : { data }),
       openInstrument,

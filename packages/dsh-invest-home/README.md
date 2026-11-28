@@ -166,8 +166,8 @@ tab 名「热榜」，id `hot`，order 40。内容不再是卡片网格，而是
   涨停 / 龙虎榜），多条时用 chips 切换；
 - 每条榜一次读取 dataset 的完整载荷（不逐页订阅），首屏显示 20 行，滚到底自动补到
   全部；没有「加载更多」按钮，也没有第二层榜单详情页；
-- 非当前类目只预取**相邻类目**首帧就退订；切回来先画缓存再订阅；首页 tab 不活跃时
-  全部退订；
+- 只有当前可见的榜（首页 tab 活跃 + 类目选中 + 文档可见）才订阅；切走立即退订，
+  切回来先画缓存；不可见的类目不做预取。
 - 内置目录在 `src/shared/rankings.ts`。宿主把它投影成控制 dataset
   `dsh-invest-home:rankings`：每条榜带 `resolved`（场景或 dataset）、可用性与刷新
   下限；宿主优先选场景的候选源，没有候选才退回 dataset。下游可以只注册客户端
@@ -264,7 +264,7 @@ ctx.effect(() => ctx.slots.inject(SLOT, () => ctx.slots.register({
   客户端排序；`unavailablePath` + `section` 区分「这组没取到」与「真的没数据」。
 - 类目 id 见 `src/shared/rankings.ts`；新类目在条目里带 `categoryLabel` +
   `categoryOrder`。
-- 数据行为由首页统一做：预取、分段渲染、状态、重试；不要在自己的面板里再订阅一次。
+- 数据行为由首页统一做：按可见性订阅、分段渲染、状态、重试；不要在自己的面板里再订阅一次。
 
 ### 3. 服务面 `ctx.investHome`
 
