@@ -11,7 +11,7 @@
 import { rename } from 'node:fs/promises';
 import { coverageOf } from './coverage.ts';
 import { openLakeCache } from './cache.ts';
-import { listSeriesDirs, parseSeriesId, seriesIdOf, tailPath } from './paths.ts';
+import { listSeriesDirs, parseSeriesId, seriesIdOf, seriesKeyOf, tailPath } from './paths.ts';
 import { readSeries } from './read.ts';
 import { tailFacts } from './tail.ts';
 import { HOT_BARS, type LakeCache, type SeriesKey, type SeriesSummary } from './types.ts';
@@ -33,9 +33,9 @@ async function reload(root: string, cache: LakeCache, key: SeriesKey): Promise<v
     tailBytes: factsInfo?.bytes ?? 0,
     tailMtime: factsInfo?.mtimeMs ?? 0,
   };
-  cache.setFacts(seriesId, facts);
+  cache.setFacts(seriesId, facts, key);
   const bars = await readSeries({ root }, key, { last: HOT_BARS });
-  if (bars.length > 0) cache.recordBarsTx(seriesId, bars, facts);
+  if (bars.length > 0) cache.recordBarsTx(seriesId, bars, facts, key);
 }
 
 /** 全量对账。 */
@@ -106,14 +106,11 @@ export async function listSeries(cache: LakeCache, query: { venue?: string; symb
   return cache.allSeries()
     .filter((state) => {
       if (query.venue === undefined && query.symbol === undefined) return true;
-      try {
-        const key = parseSeriesId(state.seriesId);
-        if (query.venue !== undefined && key.venue !== query.venue) return false;
-        if (query.symbol !== undefined && key.symbol !== query.symbol) return false;
-        return true;
-      } catch {
-        return false;
-      }
+      const key = seriesKeyOf(state);
+      if (key === undefined) return false;
+      if (query.venue !== undefined && key.venue !== query.venue) return false;
+      if (query.symbol !== undefined && key.symbol !== query.symbol) return false;
+      return true;
     })
     .map((state) => ({
       seriesId: state.seriesId,

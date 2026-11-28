@@ -25,6 +25,7 @@ import type { ProxySettings } from '../../shared/settings.ts';
 import { ExchangeError, type ExchangeService } from './exchanges.ts';
 import type { LakeRouteDeps } from '../lake/routes.ts';
 import { parseSeriesId } from '../lake/paths.ts';
+import { seriesKeyOf } from '../lake/paths.ts';
 import type { PluginSourceInfo } from '../../shared/sources.ts';
 
 /** 请求最小面。 */
@@ -556,21 +557,18 @@ export async function handleTradingRoute(
       const recentFloor = Date.now() - 2 * 24 * 60 * 60 * 1_000;
       if (page.length > 0 && options.lake !== undefined) {
         for (const state of options.lake.cache.allSeries()) {
-          try {
-            const key = parseSeriesId(state.seriesId);
-            const bucketKey = `${key.venue}\u0000${key.marketType}`;
-            let bucket = seriesByMarket.get(bucketKey);
-            if (bucket === undefined) {
-              bucket = { kinds: new Set(), timeframes: new Set(), symbols: new Set(), done: new Set() };
-              seriesByMarket.set(bucketKey, bucket);
-            }
-            bucket.kinds.add(key.kind);
-            bucket.timeframes.add(key.tf);
-            bucket.symbols.add(key.symbol);
-            if (state.lastTs >= recentFloor) bucket.done.add(key.symbol);
-          } catch {
-            // 坏的 seriesId 与以前一样跳过，不影响其它执行器。
+          const key = seriesKeyOf(state);
+          if (key === undefined) continue;
+          const bucketKey = `${key.venue}\u0000${key.marketType}`;
+          let bucket = seriesByMarket.get(bucketKey);
+          if (bucket === undefined) {
+            bucket = { kinds: new Set(), timeframes: new Set(), symbols: new Set(), done: new Set() };
+            seriesByMarket.set(bucketKey, bucket);
           }
+          bucket.kinds.add(key.kind);
+          bucket.timeframes.add(key.tf);
+          bucket.symbols.add(key.symbol);
+          if (state.lastTs >= recentFloor) bucket.done.add(key.symbol);
         }
       }
       const executors = page.map((executor) => {

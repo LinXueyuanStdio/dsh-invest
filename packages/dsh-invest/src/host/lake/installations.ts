@@ -11,8 +11,9 @@
  */
 
 import { impossibleForMarket } from './health.ts';
+import { seriesKeyOf } from './paths.ts';
 import type { IntentsFile } from './intents.ts';
-import { parseSeriesId } from './paths.ts';
+
 import type { LakeRouteDeps } from './routes.ts';
 
 /** 一个市场的安装状态。 */
@@ -74,8 +75,8 @@ export function listInstallations(
   const markets = new Map<string, MarketAgg>();
   const recentFloor = now - 2 * 24 * 60 * 60 * 1_000;
   for (const state of deps.cache.allSeries()) {
-    let key;
-    try { key = parseSeriesId(state.seriesId); } catch { continue; }
+    const key = seriesKeyOf(state);
+    if (key === undefined) continue;
     const id = `${key.venue}:${key.marketType}`;
     let agg = markets.get(id);
     if (agg === undefined) {

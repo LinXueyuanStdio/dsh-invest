@@ -209,6 +209,12 @@ export interface SeriesFacts {
 /** 水位的一行。 */
 export interface SeriesState extends SeriesFacts {
   seriesId: string;
+  /** 五段身份；旧库在打开时按 `seriesId` 回填，坏 id 保持空串。 */
+  venue: string;
+  marketType: string;
+  symbol: string;
+  kind: string;
+  tf: string;
   hotRows: number;
   bytes: number;
   lastCompactedAt: number;
@@ -265,8 +271,8 @@ export interface LakeCache {
   seriesCount(): number;
   seriesState(seriesId: string): SeriesState | undefined;
   allSeries(): SeriesState[];
-  setFacts(seriesId: string, facts: SeriesFacts): void;
-  recordBarsTx(seriesId: string, bars: readonly Bar[], facts: SeriesFacts): void;
+  setFacts(seriesId: string, facts: SeriesFacts, key?: SeriesKey): void;
+  recordBarsTx(seriesId: string, bars: readonly Bar[], facts: SeriesFacts, key?: SeriesKey): void;
   readBars(seriesId: string, range: { from?: number; to?: number; last?: number }): Bar[];
   putPart(seriesId: string, part: SeriesPart): void;
   partsOf(seriesId: string): SeriesPart[];

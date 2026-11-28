@@ -80,7 +80,7 @@ async function sweepOnce(deps: SweepDeps): Promise<{ compacted: number; merged: 
           tailRows: coverage.tailRows,
           tailBytes: afterTail?.bytes ?? 0,
           tailMtime: afterTail?.mtimeMs ?? 0,
-        });
+        }, key);
       }
       deps.cache.markCompacted(seriesIdOf(key), now());
 
@@ -97,7 +97,7 @@ async function sweepOnce(deps: SweepDeps): Promise<{ compacted: number; merged: 
             tailRows: mergedCoverage.tailRows,
             tailBytes: afterTail?.bytes ?? 0,
             tailMtime: afterTail?.mtimeMs ?? 0,
-          });
+          }, key);
         }
       }
       await new Promise((resolve) => { setImmediate(resolve); });
