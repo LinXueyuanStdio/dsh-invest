@@ -161,7 +161,7 @@ ctx.effect(() => ctx.slots.inject('dsh-invest-home.cards', () => ctx.slots.regis
 tab 名「热榜」，id `hot`，order 40。内容不再是卡片网格，而是一个**分类榜单页**：
 
 - 二级 tablist：A 股 / 板块 / ETF / 可转债 / 期货 / 港股 / 美股 / 指数 / 加密 /
-  黄金商品 / 全球；二级与类目内 chips 在放得下时水平居中，放不下时当前项滚到中间；
+  黄金商品 / 全球；二级与类目内 chips 在放得下时水平居中，放不下时横向滚动；
 - 每个类目下一条或多条榜（如 A 股的涨幅 / 人气 / 跌幅 / 主力净流入 / 主力净流出 /
   涨停 / 龙虎榜），多条时用 chips 切换；
 - 每条榜一次读取 dataset 的完整载荷（不逐页订阅），首屏显示 20 行，滚到底自动补到
@@ -274,7 +274,7 @@ ctx.effect(() => ctx.slots.inject(SLOT, () => ctx.slots.register({
 
 ```ts
 interface InvestHomeService extends InvestHomeAccountRegistry {
-  readonly features: readonly string[];   // cards / cardDetails / surfaces / rankings / hotboard / search / layout
+  readonly features: readonly string[];   // cards / cardDetails / surfaces / rankings / search / layout
   subscribeLayout(listener: () => void): () => void;
   saveLayout(patch: HomeLayoutPatch): Promise<HomeLayoutSnapshot>;
   registerSearch(provider: InvestHomeSearchProvider): () => void;

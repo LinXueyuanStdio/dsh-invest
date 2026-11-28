@@ -41,8 +41,8 @@ Scope: `packages/dsh-invest-home`、`integrations/dsh-invest-provider-eastmoney`
 - 原热榜 tab 的四张卡已经迁到发现面（`dsh-invest-home:hot` / `eastmoney:lhb` /
   `eastmoney:hot-rank`；7×24 资讯卡已删除，发现页末尾本来就有同一条
   `eastmoney:flash` 的信息流）。
-- 旧热榜 tab、热榜面席位与热榜卡片席位已下线；`hotboard` 的布局/路由/控制 dataset
-  接缝还在，但已经没有界面消费它。
+- 旧热榜 tab、热榜面席位与热榜卡片席位、样式与文案已删除；`hotboard` 仅作为旧布局行的
+  存储值保留在布局库/API 里，没有界面消费它。
 - 首页的 tablist 是一个 list 席位（`dsh-invest-home.tabs`）；卡片是「宿主元数据 +
   浏览器组件」两半；本页沿用同一套“先声明、再注册”的纪律。
 - **宿主的 list 席位只保留 `options` 里的 `key / id / order / label / priority`**，
