@@ -30,7 +30,10 @@
       "inject": [
         "dsh-invest"
       ]
-    }
+    },
+    "releaseChannels": [
+      "next"
+    ]
   },
   "files": [
     "lib/index.js",

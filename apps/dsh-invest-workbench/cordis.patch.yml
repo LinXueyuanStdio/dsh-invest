@@ -27,9 +27,6 @@
     # ── 首页 / 行情 / 自选 / 指标引擎:首页、行情页、右栏自选主表、Pine ───────
     - id: dsh-invest-home
       name: dsh-invest-home
-    # 投资逻辑画布:一级导航页 + 卡片类型席位 + canvas.* 宿主动作。
-    - id: dsh-invest-canvas
-      name: dsh-invest-canvas
     - id: dsh-invest-me
       name: dsh-invest-me
     - id: dsh-invest-watchlist
