@@ -36,6 +36,14 @@ export const HOME_CARDS_SLOT = 'dsh-invest-home.cards';
 export const HOME_CARD_DETAILS_SLOT = 'dsh-invest-home.card-details';
 
 /**
+ * 榜单席位(list):一条榜一个条目。
+ *
+ * 描述符挂在注册组件的 `.ranking` 上 —— 宿主的 list 席位只保留 `options` 里的
+ * `key/id/order/label/priority`,其余字段注册时会被丢掉。
+ */
+export const HOME_RANKINGS_SLOT = 'dsh-invest-home.rankings';
+
+/**
  * 热榜 tab 内容区的席位名(single slot)。
  *
  * 与发现面同形:默认面(同一个 `DiscoverShell`,board = hotboard)以 priority 1000
