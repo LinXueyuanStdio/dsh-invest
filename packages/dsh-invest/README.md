@@ -138,6 +138,9 @@ curl http://127.0.0.1:<port>/dsh-invest/update-check
 curl 'http://127.0.0.1:<port>/dsh-invest/telemetry?limit=200'  # 最近日志/事件 + 计数
 ```
 
+`/update-check` 按「设置 → 关于」里选的发布通道挑版本：正式通道只看 npm 的
+`latest` tag，预览通道只看 `next`；24h 缓存按通道分开，切换后立刻重查一次。
+
 界面**不依赖**这些路由：路由没注册时右侧栏照常渲染（设置读不到时图表用文档里的
 标的继续画，对话框给出可重试的说明）。设置按工作区存在
 `<workspace>/.dsh/invest/settings.json`；代理只作用于 host 侧的行情与更新检查，
