@@ -586,7 +586,8 @@ export function tencentCardRegistrations(): readonly HomeCardRegistration[] {
       name: { zh: '全球机会', en: 'Global opportunities' },
       description: { zh: '全球市场与跨境机会', en: 'Global markets and cross-border opportunities' },
       defaultSpan: 1,
-      dataset: { id: GLOBAL_DATASET },
+      // 场景优先：market:global 有候选时走场景容错，否则直连 sina:global。
+      dataset: { id: GLOBAL_DATASET, scene: 'market:global' },
       target: { kind: 'detail' },
     },
   ];

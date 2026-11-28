@@ -23,7 +23,7 @@
  * @module dsh-invest-home/host/registry
  */
 
-import type { DatasetInfo } from 'dsh-invest';
+import type { DatasetInfo, SceneInfo } from 'dsh-invest';
 import type { HomeBoard } from '../shared/boards.ts';
 import { DEFAULT_HOME_BOARD, homeBoardOf } from '../shared/boards.ts';
 import type { HomeCardRegistration, HomeCardView, LayoutRow } from '../shared/cards.ts';
@@ -94,6 +94,8 @@ export interface CreateHomeCardsServiceOptions {
   readonly registry: HomeCardRegistry;
   /** 核心此刻已注册的 dataset 投影;每次读取时现取,不缓存。 */
   readonly datasets: () => readonly DatasetInfo[];
+  /** 核心此刻已注册的场景投影;缺省按没有场景处理。 */
+  readonly scenes?: () => readonly SceneInfo[];
   /** 订阅者抛错的诊断出口;缺省静默(不写 `console`)。 */
   readonly warn?: (message: string) => void;
 }
@@ -270,6 +272,7 @@ function applyPatch(
 export function createHomeCardsService(options: CreateHomeCardsServiceOptions): InvestHomeCardsService {
   const { db, registry } = options;
   const datasets = options.datasets;
+  const scenes = options.scenes ?? (() => []);
   const warn = options.warn ?? (() => {});
 
   const catalogListeners = new Set<() => void>();
@@ -320,7 +323,7 @@ export function createHomeCardsService(options: CreateHomeCardsServiceOptions): 
       persisted: base.persisted,
       status: base.status,
       cards: rows,
-      catalog: registry.views(board, rows, datasets()),
+      catalog: registry.views(board, rows, datasets(), scenes()),
       ...(base.detail === undefined ? {} : { detail: base.detail }),
     };
   };
@@ -330,7 +333,7 @@ export function createHomeCardsService(options: CreateHomeCardsServiceOptions): 
 
     register: (card) => registry.register(card),
 
-    cards: (board = DEFAULT_HOME_BOARD) => registry.views(board, registry.defaults(board), datasets()),
+    cards: (board = DEFAULT_HOME_BOARD) => registry.views(board, registry.defaults(board), datasets(), scenes()),
 
     async readLayout(board = DEFAULT_HOME_BOARD) {
       return snapshotOf(board, await db.read(board));

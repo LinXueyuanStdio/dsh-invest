@@ -26,10 +26,22 @@ export interface LayoutRow {
 
 /** 卡片声明要订阅的 dataset。 */
 export interface HomeCardDatasetRef {
-  /** 已注册的 `DatasetProvider` id。 */
+  /** 兜底 dataset 的 `DatasetProvider` id。 */
   readonly id: string;
+  /** 首选场景 id;在册且有候选时优先于 `id`。 */
+  readonly scene?: string;
   /** 参数原样交给 dataset 面;缺省由 provider 决定。 */
   readonly params?: Readonly<Record<string, unknown>>;
+  /** 场景参数覆盖;场景与 dataset 参数不同时用。 */
+  readonly sceneParams?: Readonly<Record<string, unknown>>;
+}
+
+/** 宿主解析后的实际订阅身份。 */
+export interface HomeCardResolved {
+  /** 场景 id 或 dataset id。 */
+  readonly id: string;
+  readonly params?: Readonly<Record<string, unknown>>;
+  readonly via: 'scene' | 'dataset';
 }
 
 /** 卡片标题/整卡点击的目标。没有 target 表示这张卡没有可打开的详情。 */
@@ -114,6 +126,8 @@ export interface HomeCardView extends HomeCardRegistration {
   readonly reason?: HomeCardUnavailableReason;
   /** 期望提供方(来自 seed);注册新 id 时没有这份元数据。 */
   readonly provider?: string;
+  /** 宿主解析出的实际订阅身份;不可用时缺席。 */
+  readonly resolved?: HomeCardResolved;
   /**
    * 这张卡的 dataset **有效刷新间隔**(毫秒,核心已取过 5s 地板)。
    *
@@ -149,6 +163,10 @@ export type HomeCardData =
      * 上次看到的」;第一帧推送到达后两个字段一起消失。
      */
     readonly cached?: true;
+    /** 实际供数的 dataset id(场景选择层写入)。 */
+    readonly source?: string;
+    /** 发生了现场回退(场景选择层写入)。 */
+    readonly degraded?: true;
   }
   | { readonly status: 'empty' }
   | { readonly status: 'error'; readonly code: string; readonly message: string; readonly retry: () => void };

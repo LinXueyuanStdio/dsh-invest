@@ -33,6 +33,7 @@ describe('invest 场景接缝', () => {
       version: 1,
       title: { zh: 'market:global', en: 'market:global' },
       candidates: ['sina:global'],
+      minIntervalMs: 5_000,
     }]);
     expect(runtime.features).toContain('scenes');
     runtime.dispose();

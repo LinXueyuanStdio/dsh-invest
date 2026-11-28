@@ -210,4 +210,6 @@ export interface SceneInfo {
   readonly title: LocalizedText;
   /** 当前版本的候选 source，按先验顺序。 */
   readonly candidates: readonly string[];
+  /** 这个场景的轮询下限（ms）；与 sceneRuntime 的调度同口径。 */
+  readonly minIntervalMs: number;
 }

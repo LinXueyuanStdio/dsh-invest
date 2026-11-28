@@ -39,6 +39,7 @@ import { validateManifest, type ExistingVenue, type ValidatedManifest } from '..
 import { dshHome } from '../paths.ts';
 import { createDatasetRegistry } from './datasets/registry.ts';
 import { createSceneRegistry, type SceneRegistry } from './scenes/registry.ts';
+import { sceneFloorMs } from './scenes/floor.ts';
 import type { SceneBinding, SceneDeclaration, SceneInfo } from '../../shared/invest/scene.ts';
 import { projectDetail } from './detail.ts';
 import { projectExecution } from './execution.ts';
@@ -881,12 +882,20 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
       return sceneRegistry.provideBinding(binding);
     },
 
-    scenes: () => sceneRegistry.list().map((declaration) => ({
-      id: declaration.id,
-      version: declaration.version,
-      title: declaration.title,
-      candidates: sceneRegistry.candidatesOf(declaration.id).map((candidate) => candidate.source),
-    })),
+    scenes: () => sceneRegistry.list().map((declaration) => {
+      const candidates = sceneRegistry.candidatesOf(declaration.id);
+      return {
+        id: declaration.id,
+        version: declaration.version,
+        title: declaration.title,
+        candidates: candidates.map((candidate) => candidate.source),
+        minIntervalMs: sceneFloorMs(
+          declaration,
+          candidates,
+          (source) => datasets.get(source),
+        ),
+      };
+    }),
 
     sceneRegistry: () => sceneRegistry,
 

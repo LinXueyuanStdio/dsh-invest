@@ -19,13 +19,13 @@ import { describeError } from '../../../shared/errors.ts';
 import { dataError } from '../../../shared/market/result.ts';
 import {
   DEFAULT_SCENE_BUDGET_MS,
-  DEFAULT_SCENE_MIN_INTERVAL_MS,
   type SceneDeclaration,
   type SceneReport,
   type SceneSample,
   type SceneSelectionMode,
 } from '../../../shared/invest/scene.ts';
 import { datasetMinIntervalMs } from '../datasets/registry.ts';
+import { sceneFloorMs } from './floor.ts';
 import type { DatasetReadResult, DatasetReader } from '../datasets/read.ts';
 import type { DatasetProvider } from '../../../shared/invest/dataset.ts';
 import {
@@ -294,19 +294,11 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
     has: (sceneId) => registry.scene(sceneId) !== undefined,
 
     floorMs(sceneId) {
-      const scene = registry.scene(sceneId);
-      const base = Math.max(
-        1_000,
-        scene?.minIntervalMs ?? DEFAULT_SCENE_MIN_INTERVAL_MS,
+      return sceneFloorMs(
+        registry.scene(sceneId),
+        registry.candidatesOf(sceneId),
+        options.providerOf,
       );
-      let floor = base;
-      for (const candidate of registry.candidatesOf(sceneId)) {
-        const provider = options.providerOf(candidate.source);
-        if (provider !== undefined) {
-          floor = Math.max(floor, datasetMinIntervalMs(provider));
-        }
-      }
-      return floor;
     },
 
     candidates(sceneId) {
