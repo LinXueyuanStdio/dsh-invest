@@ -1,0 +1,237 @@
+/**
+ * 「我的」列表页:整行可点、两种去处、失败提示、状态跟随与空态。
+ */
+
+import { describe, expect, it, vi } from 'vitest';
+import { act, createElement, type ReactElement } from 'react';
+import { MePage } from '../../src/client/components/me-page.tsx';
+import { createValueStore } from '../../src/client/store.ts';
+import { createLocaleSource, type LocaleSource } from '../../src/client/i18n.ts';
+import { meEntry } from '../../src/entries.ts';
+import type { InvestNavRegistry, InvestPagesApi } from 'dsh-invest/client/service';
+import { flush, mount } from './helpers/kit.ts';
+
+/** 一个只读账本。 */
+function makeSlots(rows: unknown[]) {
+  return {
+    inject: (_name: string, fn: () => (() => void) | void) => {
+      const off = fn();
+      return () => { if (typeof off === 'function') off(); };
+    },
+    register: () => () => undefined,
+    entries: () => rows,
+    subscribe: () => () => undefined,
+  };
+}
+
+/** 页面替身:记录 open,按 kind 报注册。 */
+function makePages(kinds: readonly string[]) {
+  const open = vi.fn();
+  const pages = {
+    register: vi.fn(() => () => undefined),
+    open,
+    back: vi.fn(() => true),
+    subscribe: () => () => undefined,
+    registration: (kind: string) => (kinds.includes(kind) ? { kind, component: () => null } : undefined),
+    top: () => undefined,
+    stack: () => [],
+    seat: () => 'tab' as const,
+    retainSeat: () => () => undefined,
+    setSeat: () => undefined,
+    hasSeat: () => true,
+    closeAll: () => undefined,
+  };
+  return { pages, open };
+}
+
+/** 导航替身。 */
+function makeNav(ids: readonly string[]) {
+  const show = vi.fn((id: string) => ids.includes(id));
+  const nav = {
+    register: vi.fn(() => () => undefined),
+    get: () => undefined,
+    list: () => [],
+    subscribe: () => () => undefined,
+    has: (id: string) => ids.includes(id),
+    show,
+    attachHost: () => () => undefined,
+  };
+  return { nav, show };
+}
+
+/** 造一条可渲染的账本行。 */
+function row(id: string, component: unknown, order = 0) {
+  return { options: { id, order, priority: 0 }, component };
+}
+
+/** 渲染页面。 */
+function render(props: {
+  rows: unknown[];
+  pages?: ReturnType<typeof makePages>['pages'];
+  nav?: ReturnType<typeof makeNav>['nav'];
+  workspace?: string;
+  report?: (event: string, fields: Record<string, string | number | boolean>) => void;
+  localeSource?: LocaleSource;
+}): ReactElement {
+  const navStore = createValueStore<InvestNavRegistry | undefined>(props.nav as InvestNavRegistry | undefined);
+  const pagesStore = createValueStore<InvestPagesApi | undefined>(props.pages as InvestPagesApi | undefined);
+  return createElement(MePage, {
+    slots: makeSlots(props.rows),
+    localeSource: props.localeSource ?? createLocaleSource(),
+    navStore,
+    pagesStore,
+    ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
+    ...(props.report === undefined ? {} : { report: props.report }),
+  });
+}
+
+describe('「我的」列表页', () => {
+  it('整行是一个按钮:标题与状态都在里面,aria 两段都念', () => {
+    const component = meEntry({
+      title: '自动化任务',
+      status: () => ({ text: '3 个任务在跑', tone: 'accent' }),
+      target: { kind: 'page', pageKind: 'me:automation' },
+    });
+    const view = mount(render({ rows: [row('automation', component)] }));
+    const button = view.query('.dsh-invest-me-row');
+    expect(button).not.toBeNull();
+    expect(button?.textContent).toContain('自动化任务');
+    expect(button?.textContent).toContain('3 个任务在跑');
+    expect(button?.getAttribute('aria-label')).toContain('3 个任务在跑');
+    expect(view.query('.dsh-invest-me-row-status')?.getAttribute('data-tone')).toBe('accent');
+    view.unmount();
+  });
+
+  it('二级页去处:先看 kind 是否注册,再带标题压栈', () => {
+    const opened = makePages(['me:about']);
+    const component = meEntry({
+      title: '更新与关于',
+      target: {
+        kind: 'page',
+        pageKind: 'me:about',
+        params: (context) => ({ workspace: context.workspace ?? '' }),
+      },
+    });
+    const view = mount(render({ rows: [row('about', component)], pages: opened.pages, workspace: '/w' }));
+    act(() => { (view.query('.dsh-invest-me-row') as HTMLElement).click(); });
+    expect(opened.open).toHaveBeenCalledWith({
+      kind: 'me:about',
+      params: { workspace: '/w' },
+      title: '更新与关于',
+    });
+    view.unmount();
+  });
+
+  it('宿主已有页面:直接切一级页面', () => {
+    const nav = makeNav(['assets']);
+    const component = meEntry({ title: '钱包', target: { kind: 'nav', navId: 'assets' } });
+    const view = mount(render({ rows: [row('wallet', component)], nav: nav.nav }));
+    act(() => { (view.query('.dsh-invest-me-row') as HTMLElement).click(); });
+    expect(nav.show).toHaveBeenCalledWith('assets');
+    view.unmount();
+  });
+
+  it('去处还没注册:不压栈,落一行可读提示,并上报一次失败', async () => {
+    const opened = makePages([]);
+    const report = vi.fn();
+    const component = meEntry({ title: '复盘', target: { kind: 'page', pageKind: 'me:review' } });
+    const view = mount(render({ rows: [row('review', component)], pages: opened.pages, report }));
+    await flush(() => { (view.query('.dsh-invest-me-row') as HTMLElement).click(); });
+    expect(opened.open).not.toHaveBeenCalled();
+    expect(view.query('.dsh-invest-me-notice')?.textContent).toContain('复盘');
+    expect(report).toHaveBeenCalledWith('ui.me.open', { target: 'page', ok: false });
+    view.unmount();
+  });
+
+  it('导航页不在时也不谎称打开了', () => {
+    const nav = makeNav([]);
+    const component = meEntry({ title: '钱包', target: { kind: 'nav', navId: 'assets' } });
+    const view = mount(render({ rows: [row('wallet', component)], nav: nav.nav }));
+    act(() => { (view.query('.dsh-invest-me-row') as HTMLElement).click(); });
+    expect(nav.show).toHaveBeenCalledWith('assets');
+    expect(view.query('.dsh-invest-me-notice')).not.toBeNull();
+    view.unmount();
+  });
+
+  it('状态源通知后重读,行内文字跟着变', async () => {
+    let text = '3 个任务在跑';
+    const listeners = new Set<() => void>();
+    const status = {
+      read: () => ({ text }),
+      subscribe(listener: () => void) {
+        listeners.add(listener);
+        return () => { listeners.delete(listener); };
+      },
+    };
+    const component = meEntry({
+      title: '自动化任务',
+      status,
+      target: { kind: 'page', pageKind: 'me:automation' },
+    });
+    const view = mount(render({ rows: [row('automation', component)] }));
+    expect(view.text()).toContain('3 个任务在跑');
+    text = '4 个任务在跑';
+    await flush(() => { for (const listener of [...listeners]) listener(); });
+    expect(view.text()).toContain('4 个任务在跑');
+    view.unmount();
+  });
+
+  it('语言面变化后标题与状态重新求值(不是冻在登记时)', async () => {
+    let lang: 'en' | 'zh' = 'en';
+    const component = meEntry({
+      title: () => (lang === 'en' ? 'Automation' : '自动化任务'),
+      status: () => ({ text: lang === 'en' ? 'idle' : '空闲' }),
+      target: { kind: 'page', pageKind: 'me:automation' },
+    });
+    const source = createLocaleSource();
+    const view = mount(render({ rows: [row('automation', component)], localeSource: source }));
+    expect(view.text()).toContain('Automation');
+    lang = 'zh';
+    await flush(() => {
+      source.set({
+        register: () => () => undefined,
+        bind: () => (key: string) => key,
+        getSnapshot: () => ({ active: 'zh' }),
+        subscribe: () => () => undefined,
+      });
+    });
+    expect(view.text()).toContain('自动化任务');
+    expect(view.text()).toContain('空闲');
+    view.unmount();
+  });
+
+  it('语言服务自身切换(同一语言面对象)也会让标题与状态重新求值', async () => {
+    let lang: 'en' | 'zh' = 'en';
+    const listeners = new Set<() => void>();
+    const face = {
+      register: () => () => undefined,
+      bind: () => (key: string) => key,
+      getSnapshot: () => ({ active: lang }),
+      subscribe(listener: () => void) {
+        listeners.add(listener);
+        return () => { listeners.delete(listener); };
+      },
+    };
+    const component = meEntry({
+      title: () => (lang === 'en' ? 'Review' : '复盘'),
+      status: () => ({ text: lang === 'en' ? 'idle' : '空闲' }),
+      target: { kind: 'page', pageKind: 'me:review' },
+    });
+    const source = createLocaleSource();
+    source.set(face);
+    const view = mount(render({ rows: [row('review', component)], localeSource: source }));
+    expect(view.text()).toContain('Review');
+    lang = 'zh';
+    await flush(() => { for (const listener of [...listeners]) listener(); });
+    expect(view.text()).toContain('复盘');
+    expect(view.text()).toContain('空闲');
+    view.unmount();
+  });
+
+  it('空账本给出空态,不画列表', () => {
+    const view = mount(render({ rows: [] }));
+    expect(view.text()).toContain('No entries yet');
+    expect(view.query('.dsh-invest-me-row')).toBeNull();
+    view.unmount();
+  });
+});

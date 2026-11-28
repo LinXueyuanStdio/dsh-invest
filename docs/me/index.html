@@ -1,0 +1,1383 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script type="importmap">{"imports": {"@luxalgo/vela-ui": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/index.js", "@luxalgo/vela-ui/badge": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/badge.js", "@luxalgo/vela-ui/button": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/button.js", "@luxalgo/vela-ui/callout-bubble": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/callout-bubble.js", "@luxalgo/vela-ui/checkbox": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/checkbox.js", "@luxalgo/vela-ui/color": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/color.js", "@luxalgo/vela-ui/color-picker": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/color-picker.js", "@luxalgo/vela-ui/context-menu": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/context-menu.js", "@luxalgo/vela-ui/css": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/css.js", "@luxalgo/vela-ui/date-picker": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/date-picker.js", "@luxalgo/vela-ui/dialog": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/dialog.js", "@luxalgo/vela-ui/dispose": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/dispose.js", "@luxalgo/vela-ui/drawer": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/drawer.js", "@luxalgo/vela-ui/dropdown-menu": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/dropdown-menu.js", "@luxalgo/vela-ui/empty": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/empty.js", "@luxalgo/vela-ui/field": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/field.js", "@luxalgo/vela-ui/glyph-select": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/glyph-select.js", "@luxalgo/vela-ui/headless": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/headless.js", "@luxalgo/vela-ui/icons": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/icons.js", "@luxalgo/vela-ui/input": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/input.js", "@luxalgo/vela-ui/kit-text": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/kit-text.js", "@luxalgo/vela-ui/number-input": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/number-input.js", "@luxalgo/vela-ui/palette": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/palette.js", "@luxalgo/vela-ui/popover": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/popover.js", "@luxalgo/vela-ui/select": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/select.js", "@luxalgo/vela-ui/styles": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/styles.js", "@luxalgo/vela-ui/surface-events": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/surface-events.js", "@luxalgo/vela-ui/surface-exit": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/surface-exit.js", "@luxalgo/vela-ui/t": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/t.js", "@luxalgo/vela-ui/tabs": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/tabs.js", "@luxalgo/vela-ui/text-area": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/text-area.js", "@luxalgo/vela-ui/theme": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/theme.js", "@luxalgo/vela-ui/toast": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/toast.js", "@luxalgo/vela-ui/toggle-group": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/toggle-group.js", "@luxalgo/vela-ui/tooltip": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/tooltip.js", "@luxalgo/vela-ui/zag": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/zag.js", "@zag-js/core": "https://cdn.jsdelivr.net/npm/@zag-js/core@1.42.0/+esm", "@zag-js/dialog": "https://cdn.jsdelivr.net/npm/@zag-js/dialog@1.42.0/+esm", "@zag-js/dom-query": "https://cdn.jsdelivr.net/npm/@zag-js/dom-query@1.42.0/+esm", "@zag-js/listbox": "https://cdn.jsdelivr.net/npm/@zag-js/listbox@1.42.0/+esm", "@zag-js/menu": "https://cdn.jsdelivr.net/npm/@zag-js/menu@1.42.0/+esm", "@zag-js/number-input": "https://cdn.jsdelivr.net/npm/@zag-js/number-input@1.42.0/+esm", "@zag-js/slider": "https://cdn.jsdelivr.net/npm/@zag-js/slider@1.42.0/+esm", "@zag-js/switch": "https://cdn.jsdelivr.net/npm/@zag-js/switch@1.42.0/+esm", "@zag-js/tabs": "https://cdn.jsdelivr.net/npm/@zag-js/tabs@1.42.0/+esm", "@zag-js/toggle-group": "https://cdn.jsdelivr.net/npm/@zag-js/toggle-group@1.42.0/+esm", "@zag-js/tooltip": "https://cdn.jsdelivr.net/npm/@zag-js/tooltip@1.42.0/+esm", "@zag-js/types": "https://cdn.jsdelivr.net/npm/@zag-js/types@1.42.0/+esm", "@zag-js/vanilla": "https://cdn.jsdelivr.net/npm/@zag-js/vanilla@1.42.0/+esm"}}</script>
+<title>我的 · 收口页与条目契约 — dsh-invest 设计文档</title>
+<style>
+  :root {
+    --bg: #0a0d12;
+    --bg-soft: #0d1218;
+    --panel: #111821;
+    --panel-2: #15202b;
+    --panel-3: #1a2834;
+    --line: #22303d;
+    --line-2: #304454;
+    --text: #e8eef5;
+    --text-2: #c3cfdb;
+    --muted: #8b9bab;
+    --faint: #5f7182;
+    --accent: #7ee0c3;
+    --accent-2: #3fc3a0;
+    --accent-soft: rgba(126, 224, 195, 0.10);
+    --amber: #f0b35c;
+    --amber-soft: rgba(240, 179, 92, 0.10);
+    --rose: #f58aa0;
+    --rose-soft: rgba(245, 138, 160, 0.10);
+    --violet: #b9a6ff;
+    --violet-soft: rgba(185, 166, 255, 0.10);
+    --code-bg: #0b1118;
+    --code-line: #1b2a36;
+    --shadow: 0 24px 70px rgba(0, 0, 0, 0.42);
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
+            "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "STSong", serif;
+    --maxw: 1080px;
+    --toc: 248px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    color: var(--text);
+    background:
+      radial-gradient(1100px 560px at 86% -12%, rgba(126, 224, 195, 0.10), transparent 58%),
+      radial-gradient(900px 520px at -8% 18%, rgba(185, 166, 255, 0.07), transparent 55%),
+      var(--bg);
+    font: 15px/1.78 var(--sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; text-underline-offset: 3px; }
+  code, pre, kbd { font-family: var(--mono); }
+  code {
+    padding: 1px 5px;
+    border: 1px solid var(--code-line);
+    border-radius: 5px;
+    background: var(--code-bg);
+    color: #cfe8df;
+    font-size: 0.86em;
+  }
+  pre {
+    margin: 14px 0;
+    padding: 16px 18px;
+    border: 1px solid var(--code-line);
+    border-radius: 10px;
+    background: var(--code-bg);
+    color: #cfe8df;
+    font-size: 12.5px;
+    line-height: 1.65;
+    overflow: auto;
+  }
+  pre code { padding: 0; border: 0; background: none; font-size: inherit; }
+  .k { color: var(--violet); }
+  .s { color: var(--accent); }
+  .c { color: var(--faint); }
+  .n { color: var(--amber); }
+
+  .hero {
+    position: relative;
+    max-width: var(--maxw);
+    margin: 0 auto;
+    padding: 74px 34px 28px;
+  }
+  .kicker {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    align-items: center;
+    color: var(--muted);
+    font-size: 12px;
+    letter-spacing: 0.08em;
+  }
+  .kicker .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 14px var(--accent); }
+  h1 {
+    margin: 16px 0 10px;
+    font: 600 58px/1.05 var(--serif);
+    letter-spacing: -0.02em;
+  }
+  h1 em { color: var(--accent); font-style: normal; }
+  .lede {
+    max-width: 720px;
+    margin: 0;
+    color: var(--text-2);
+    font-size: 17px;
+    line-height: 1.8;
+  }
+  .lede b { color: var(--text); font-weight: 600; }
+  .summary {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 28px;
+  }
+  .summary-card {
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: linear-gradient(180deg, var(--panel-2), var(--panel));
+  }
+  .summary-card .n {
+    display: block;
+    color: var(--accent);
+    font: 600 24px/1.1 var(--serif);
+  }
+  .summary-card .k2 { display: block; margin-top: 5px; color: var(--muted); font-size: 11.5px; letter-spacing: 0.04em; }
+  .meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 18px;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 9px;
+    border: 1px solid var(--line-2);
+    border-radius: 999px;
+    color: var(--muted);
+    font-size: 11.5px;
+  }
+  .pill b { color: var(--text-2); font-weight: 600; }
+  .pill.ok { border-color: rgba(126, 224, 195, 0.35); color: var(--accent); background: var(--accent-soft); }
+
+  .layout {
+    display: grid;
+    grid-template-columns: var(--toc) minmax(0, 1fr);
+    gap: 46px;
+    max-width: var(--maxw);
+    margin: 0 auto;
+    padding: 30px 34px 100px;
+  }
+  .toc {
+    position: sticky;
+    top: 24px;
+    align-self: start;
+    max-height: calc(100vh - 48px);
+    overflow: auto;
+    padding: 4px 0;
+  }
+  .toc-title { margin: 0 0 10px; color: var(--faint); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; }
+  .toc ol { margin: 0; padding: 0; list-style: none; }
+  .toc li { margin: 1px 0; }
+  .toc a {
+    display: flex;
+    gap: 10px;
+    padding: 7px 10px;
+    border-left: 2px solid transparent;
+    border-radius: 0 7px 7px 0;
+    color: var(--muted);
+    font-size: 12.5px;
+    line-height: 1.4;
+  }
+  .toc a:hover { color: var(--text); background: var(--panel-2); text-decoration: none; }
+  .toc a.active { color: var(--accent); border-left-color: var(--accent); background: var(--accent-soft); }
+  .toc .num { width: 1.8em; color: var(--faint); font-variant-numeric: tabular-nums; }
+  .toc a.active .num { color: var(--accent); }
+
+  main { min-width: 0; }
+  section { margin: 0 0 64px; scroll-margin-top: 24px; }
+  h2 {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    margin: 0 0 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+    font: 600 25px/1.25 var(--serif);
+    letter-spacing: -0.01em;
+  }
+  h2 .no {
+    color: var(--accent);
+    font: 500 11px/1 var(--mono);
+    letter-spacing: 0.12em;
+  }
+  h3 { margin: 26px 0 8px; color: var(--text-2); font-size: 15px; font-weight: 620; }
+  p { margin: 10px 0; color: var(--text-2); }
+  ul, ol { margin: 10px 0; padding-left: 22px; color: var(--text-2); }
+  li { margin: 5px 0; }
+  strong { color: var(--text); font-weight: 620; }
+  .muted { color: var(--muted); }
+  .small { font-size: 12.5px; }
+  .lede-sm { color: var(--muted); font-size: 13.5px; max-width: 780px; }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .card {
+    padding: 16px 18px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--panel);
+  }
+  .card h3 { margin-top: 0; }
+  .card p:last-child { margin-bottom: 0; }
+  .card.in { border-top: 2px solid var(--accent); }
+  .card.out { border-top: 2px solid var(--rose); }
+  .card .tag { display: inline-block; margin-bottom: 6px; color: var(--muted); font: 11px/1 var(--mono); letter-spacing: 0.08em; }
+  .card.in .tag { color: var(--accent); }
+  .card.out .tag { color: var(--rose); }
+
+  .table-wrap { margin: 14px 0; overflow-x: auto; }
+  table { width: 100%; margin: 0; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 9px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  th { color: var(--faint); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+  tr:last-child td { border-bottom: 0; }
+  td code { white-space: nowrap; }
+  .num-col { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  .callout {
+    margin: 14px 0;
+    padding: 13px 16px;
+    border-left: 3px solid var(--accent);
+    border-radius: 0 8px 8px 0;
+    background: var(--accent-soft);
+    color: var(--text-2);
+    font-size: 13.5px;
+  }
+  .callout.warn { border-left-color: var(--amber); background: var(--amber-soft); }
+  .callout.rose { border-left-color: var(--rose); background: var(--rose-soft); }
+  .callout b { color: var(--text); }
+
+  .steps { counter-reset: step; margin: 14px 0; padding: 0; list-style: none; }
+  .steps li {
+    position: relative;
+    margin: 0 0 10px;
+    padding: 0 0 0 42px;
+    color: var(--text-2);
+  }
+  .steps li::before {
+    counter-increment: step;
+    content: counter(step, decimal-leading-zero);
+    position: absolute;
+    left: 0;
+    top: 1px;
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--line-2);
+    border-radius: 50%;
+    color: var(--accent);
+    font: 10px/1 var(--mono);
+  }
+
+  /* ---------- 工作台边界图 ---------- */
+  .boundary-figure {
+    margin: 18px 0;
+    padding: 18px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: linear-gradient(180deg, var(--panel-2), var(--panel));
+  }
+  .workbench-sketch {
+    display: grid;
+    grid-template-columns: 62px minmax(0, 0.9fr) minmax(0, 1.1fr);
+    min-height: 290px;
+    border: 1px solid var(--line-2);
+    border-radius: 10px;
+    background: var(--bg-soft);
+    overflow: hidden;
+  }
+  .sketch-rail {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 10px 6px;
+    border-right: 1px solid var(--line);
+    background: var(--panel);
+  }
+  .sketch-rail .rail-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    width: 100%;
+    padding: 7px 2px;
+    border-radius: 7px;
+    color: var(--faint);
+    font-size: 9.5px;
+  }
+  .sketch-rail .rail-item em { font-style: normal; font-size: 15px; line-height: 1; }
+  .sketch-rail .rail-item.on { color: var(--accent); background: var(--accent-soft); }
+  .sketch-rail .rail-item.off { opacity: 0.55; }
+  .sketch-me { padding: 16px 16px 18px; border-right: 1px dashed var(--line-2); }
+  .sketch-me .sm-title { font: 600 18px/1.2 var(--serif); }
+  .sketch-me .sm-lede { margin-top: 3px; color: var(--faint); font-size: 10.5px; }
+  .sketch-me .sm-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 0;
+    border-bottom: 1px solid rgba(34, 48, 61, 0.7);
+    font-size: 11.5px;
+  }
+  .sketch-me .sm-row .ic { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; background: var(--panel-3); color: var(--text-2); font-size: 11px; }
+  .sketch-me .sm-row .st { margin-left: auto; color: var(--faint); font-size: 10px; }
+  .sketch-me .sm-row.sel { color: var(--accent); }
+  .sketch-chart { padding: 12px 12px 8px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .sketch-chart .cap { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 10.5px; }
+  .sketch-chart .cap b { color: var(--text-2); font-weight: 600; }
+  #vela-demo {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 210px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow: hidden;
+    background: #070b10;
+  }
+  #vela-demo .vela-fallback {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 18px;
+    color: var(--faint);
+    font-size: 11px;
+    text-align: center;
+    line-height: 1.6;
+  }
+  .boundary-note { margin: 12px 2px 0; color: var(--faint); font-size: 11.5px; line-height: 1.6; }
+  .boundary-note b { color: var(--muted); font-weight: 600; }
+
+  /* ---------- 交互原型 ---------- */
+  .proto-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    margin: 16px 0 12px;
+  }
+  .seg {
+    display: inline-flex;
+    padding: 3px;
+    border: 1px solid var(--line-2);
+    border-radius: 9px;
+    background: var(--panel);
+  }
+  .seg button {
+    padding: 5px 11px;
+    border: 0;
+    border-radius: 6px;
+    color: var(--muted);
+    background: transparent;
+    font: 12px/1.2 var(--sans);
+    cursor: pointer;
+  }
+  .seg button[aria-pressed="true"] { color: var(--bg); background: var(--accent); }
+  .proto-hint { color: var(--faint); font-size: 11.5px; }
+  .proto-stage {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    padding: 22px 12px 26px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background:
+      radial-gradient(600px 300px at 50% -20%, rgba(126, 224, 195, 0.06), transparent 70%),
+      var(--bg-soft);
+  }
+  .workbench {
+    position: relative;
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    width: min(720px, 100%);
+    height: 520px;
+    border: 1px solid var(--line-2);
+    border-radius: 14px;
+    background: var(--panel);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+    transition: width 220ms ease;
+  }
+  .workbench[data-size="narrow"] { width: 390px; grid-template-columns: minmax(0, 1fr); }
+  .workbench[data-size="narrow"] .proto-rail { display: none; }
+  .proto-rail {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 12px 6px;
+    border-right: 1px solid var(--line);
+    background: var(--bg-soft);
+  }
+  .proto-rail .rail-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    width: 100%;
+    padding: 7px 2px;
+    border: 0;
+    border-radius: 8px;
+    color: var(--faint);
+    background: transparent;
+    font: 9.5px/1.2 var(--sans);
+    cursor: default;
+  }
+  .proto-rail .rail-item em { font-style: normal; font-size: 16px; line-height: 1; }
+  .proto-rail .rail-item.on { color: var(--accent); background: var(--accent-soft); }
+  .proto-body {
+    position: relative;
+    min-width: 0;
+    overflow: hidden;
+    container-type: inline-size;
+  }
+  .me-view {
+    height: 100%;
+    overflow: auto;
+    padding: 18px 16px 26px;
+    transition: opacity 160ms ease, transform 160ms ease;
+  }
+  .me-view[data-hidden="true"] { opacity: 0; transform: translateX(-8px); pointer-events: none; }
+  .me-head { display: flex; flex-direction: column; gap: 3px; padding: 0 4px 12px; }
+  .me-head h3 { margin: 0; color: var(--text); font: 600 20px/1.2 var(--sans); }
+  .me-head p { margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.5; }
+  .me-list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+  .me-row {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    width: 100%;
+    min-height: 56px;
+    padding: 9px 7px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 8px;
+    color: var(--text);
+    background: transparent;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .me-row:hover { background: rgba(255, 255, 255, 0.035); }
+  .me-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .me-row .mi {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    color: var(--text-2);
+    background: var(--panel-3);
+  }
+  .me-row .mi svg { width: 18px; height: 18px; }
+  .me-row .mc { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 auto; }
+  .me-row .mt { color: var(--text); font-size: 13.6px; font-weight: 500; line-height: 1.35; }
+  .me-row .ms { color: var(--muted); font-size: 11.8px; line-height: 1.35; }
+  .me-row .ms[data-tone="accent"] { color: var(--accent); }
+  .me-row .ms[data-tone="warn"] { color: var(--amber); }
+  .me-row .mch { flex: none; color: var(--faint); font-size: 15px; line-height: 1; }
+  .me-notice {
+    margin: 10px 4px 0;
+    color: var(--amber);
+    font-size: 11.5px;
+    line-height: 1.5;
+  }
+  .me-page {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--panel);
+    transform: translateX(100%);
+    opacity: 0;
+    pointer-events: none;
+    transition: transform 220ms cubic-bezier(.2, .7, .2, 1), opacity 140ms ease;
+    z-index: 2;
+  }
+  .me-page[data-open="true"] { transform: translateX(0); opacity: 1; pointer-events: auto; }
+  .me-page[data-open="false"] { visibility: hidden; }
+  .me-page-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 11px 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .me-page-back {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border: 1px solid var(--line-2);
+    border-radius: 8px;
+    color: var(--text-2);
+    background: transparent;
+    font: 15px/1 var(--sans);
+    cursor: pointer;
+  }
+  .me-page-back:hover { background: rgba(255, 255, 255, 0.05); }
+  .me-page-title { margin: 0; color: var(--text); font-size: 14px; font-weight: 600; }
+  .me-page-body { flex: 1 1 auto; overflow: auto; padding: 6px 16px 24px; }
+  .me-field {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 11px 2px;
+    border-bottom: 1px solid var(--line);
+  }
+  .me-field:last-child { border-bottom: 0; }
+  .me-field .fl { color: var(--muted); font-size: 11px; }
+  .me-field .fv { color: var(--text-2); font-size: 12.6px; line-height: 1.5; overflow-wrap: anywhere; }
+  .me-field .fv.mono { font-family: var(--mono); font-size: 11.6px; color: #cfe8df; }
+  .me-field .frow { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .me-mini {
+    min-height: 28px;
+    padding: 3px 9px;
+    border: 1px solid var(--line-2);
+    border-radius: 7px;
+    color: var(--text-2);
+    background: var(--panel-2);
+    font: 11px/1.2 var(--sans);
+    cursor: pointer;
+  }
+  .me-mini:hover { border-color: var(--accent-2); color: var(--accent); }
+  .me-status-line { display: flex; align-items: center; gap: 7px; padding: 11px 2px; color: var(--text-2); font-size: 12px; }
+  .me-status-line .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+  .me-status-line[data-state="ok"] .dot { background: var(--accent); }
+  .me-status-line[data-state="error"] .dot { background: var(--amber); }
+  .me-toast {
+    position: absolute;
+    left: 50%;
+    bottom: 16px;
+    z-index: 4;
+    max-width: calc(100% - 32px);
+    padding: 8px 13px;
+    border: 1px solid var(--line-2);
+    border-radius: 9px;
+    background: var(--panel-3);
+    color: var(--text-2);
+    font-size: 11.5px;
+    box-shadow: var(--shadow);
+    transform: translate(-50%, 8px);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 150ms ease, transform 150ms ease;
+  }
+  .me-toast[data-show="true"] { opacity: 1; transform: translate(-50%, 0); }
+
+  /* 粗指针模拟:同一套 DOM,只放大字号与触控目标 */
+  .workbench[data-coarse="true"] .me-row { min-height: 60px; }
+  .workbench[data-coarse="true"] .me-row .mt,
+  .workbench[data-coarse="true"] .me-row .ms,
+  .workbench[data-coarse="true"] .me-field .fv,
+  .workbench[data-coarse="true"] .me-status-line { font-size: 16px; }
+  .workbench[data-coarse="true"] .me-row .mi { width: 40px; height: 40px; }
+  .workbench[data-coarse="true"] .me-page-back { width: 40px; height: 40px; }
+  .workbench[data-coarse="true"] .me-mini { min-height: 40px; font-size: 16px; }
+
+  @container (max-width: 480px) {
+    .me-view { padding: 15px 12px 22px; }
+    .me-page-body { padding: 6px 12px 20px; }
+    .me-row { gap: 9px; padding: 9px 6px; }
+    .me-row .mi { width: 32px; height: 32px; }
+  }
+
+  .metric-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 14px 0; }
+  .metric {
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel);
+  }
+  .metric .v { color: var(--accent); font: 600 20px/1.1 var(--serif); }
+  .metric .l { margin-top: 4px; color: var(--faint); font-size: 10.5px; letter-spacing: 0.05em; }
+
+  .checklist { margin: 12px 0; padding: 0; list-style: none; }
+  .checklist li { position: relative; margin: 7px 0; padding-left: 26px; color: var(--text-2); font-size: 13.5px; }
+  .checklist li::before { content: "✓"; position: absolute; left: 0; top: 0; color: var(--accent); font-weight: 700; }
+
+  footer {
+    max-width: var(--maxw);
+    margin: 0 auto;
+    padding: 26px 34px 60px;
+    border-top: 1px solid var(--line);
+    color: var(--faint);
+    font-size: 11.5px;
+  }
+  footer code { font-size: 0.95em; }
+
+  @media (max-width: 980px) {
+    .hero { padding: 48px 20px 20px; }
+    h1 { font-size: 42px; }
+    .layout { grid-template-columns: 1fr; gap: 18px; padding: 20px 20px 70px; }
+    .toc { position: static; max-height: none; order: -1; }
+    .toc ol { display: flex; flex-wrap: wrap; gap: 4px; }
+    .toc a { border-left: 0; border-radius: 7px; padding: 6px 9px; }
+    .toc .num { width: auto; }
+    .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid2 { grid-template-columns: 1fr; }
+    .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .workbench-sketch { grid-template-columns: 56px minmax(0, 1fr); }
+    .sketch-chart { display: none; }
+  }
+  @media (max-width: 560px) {
+    .summary { grid-template-columns: 1fr; }
+    .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    h2 { font-size: 21px; }
+    .workbench { height: 470px; }
+    .workbench[data-size="narrow"] { width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="kicker">
+    <span class="dot"></span>
+    <span>dsh-invest · 应用层插件</span>
+    <span>/</span>
+    <span>dsh-invest-me</span>
+    <span>·</span>
+    <span>设计稿 · 2026-11-28</span>
+  </div>
+  <h1>我的，是一个<em>收口页</em>。</h1>
+  <p class="lede">
+    边缘性、支持性、低频的功能统一收进「我的」,不再各开一个 nav tab。
+    它是一个<strong>导航面</strong>:条目由插件注入,二级页由核心页面栈承载。
+    页面本身不认识任何具体条目 —— 这既是它不变成第二个首页的前提,也是新增功能不需要改它的原因。
+  </p>
+  <div class="summary">
+    <div class="summary-card"><span class="n">6</span><span class="k2">首批条目</span></div>
+    <div class="summary-card"><span class="n">1</span><span class="k2">唯一动作 me.items.list</span></div>
+    <div class="summary-card"><span class="n">2</span><span class="k2">去处:二级页 / 宿主页</span></div>
+    <div class="summary-card"><span class="n">0</span><span class="k2">常驻工作面</span></div>
+  </div>
+  <div class="meta-row">
+    <span class="pill ok"><b>已落地</b> packages/dsh-invest-me</span>
+    <span class="pill">核心页面栈 <b>ctx.invest.pages</b></span>
+    <span class="pill">席位 <b>dsh-invest-me.items</b></span>
+    <span class="pill">契约入口 <b>dsh-invest-me/entries</b></span>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="toc" aria-label="目录">
+    <p class="toc-title">目录</p>
+    <ol>
+      <li><a href="#summary"><span class="num">00</span>一页结论</a></li>
+      <li><a href="#boundary"><span class="num">01</span>边界:什么进「我的」</a></li>
+      <li><a href="#prototype"><span class="num">02</span>可点的设计稿</a></li>
+      <li><a href="#contract"><span class="num">03</span>条目契约</a></li>
+      <li><a href="#status"><span class="num">04</span>状态投影</a></li>
+      <li><a href="#routes"><span class="num">05</span>二级页路由</a></li>
+      <li><a href="#action"><span class="num">06</span>唯一动作</a></li>
+      <li><a href="#responsive"><span class="num">07</span>窄屏、触屏与可访问性</a></li>
+      <li><a href="#accept"><span class="num">08</span>降级与验收</a></li>
+    </ol>
+  </aside>
+
+  <main>
+    <section id="summary">
+      <h2><span class="no">00</span>一页结论</h2>
+      <p>先把三个最容易做错的地方说死。</p>
+      <ol>
+        <li><strong>「我的」只做导航,不做功能。</strong> 列表页不出现 <code>if (id === 'wallet')</code>。每个条目的标题、图标、一句话状态、去处都在条目自己的描述符里;页面只负责把它们摆出来,并按去处跳转。</li>
+        <li><strong>状态是投影,不是页面字段。</strong> 条目可以给静态文字、thunk,或一个可订阅的状态源。页面挂载时订阅、卸载时退订;某个状态读失败只让那一行少一行字,不让整页消失。</li>
+        <li><strong>二级页走核心页面栈。</strong> 条目声明 <code>{ kind: 'page', pageKind, params }</code>,「我的」调 <code>pages.open</code>;返回、Esc、左缘右滑与浏览器返回都由核心负责。去处是宿主已有页面时,声明 <code>{ kind: 'nav', navId }</code> 并调 <code>nav.show</code>。</li>
+      </ol>
+      <div class="callout">
+        <b>常驻工作面不进「我的」。</b>图表、自选、画布是用户长时间停留的主工作面,不是「低频入口」。它们继续留在一级导航里;「我的」只收那些<em>偶尔才用一次</em>的东西。
+      </div>
+    </section>
+
+    <section id="boundary">
+      <h2><span class="no">01</span>边界:什么进「我的」</h2>
+      <p class="lede-sm">
+        判据只有一条:<strong>这个功能是不是用户每次打开投资面板都需要的?</strong>
+        不是,且它没有自己的主工作面,就进「我的」;是,就留在一级导航。
+      </p>
+
+      <div class="grid2">
+        <div class="card in">
+          <span class="tag">进来</span>
+          <h3>支持性 / 低频 / 边缘</h3>
+          <ul>
+            <li>自动化任务、复盘、钱包这类「功能入口」</li>
+            <li>更新与关于、数据目录、诊断与日志这类「设置与支持」</li>
+            <li>以后出现的导入、导出、备份、迁移、快捷键说明</li>
+          </ul>
+        </div>
+        <div class="card out">
+          <span class="tag">不进来</span>
+          <h3>常驻工作面</h3>
+          <ul>
+            <li>图表(K 线、画布、指标)</li>
+            <li>自选主表</li>
+            <li>行情、资产、策略这些一级页面</li>
+            <li>任何需要一直开着、实时刷新的面</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="boundary-figure">
+        <div class="workbench-sketch" aria-label="工作台边界示意">
+          <div class="sketch-rail">
+            <span class="rail-item"><em>⌂</em>首页</span>
+            <span class="rail-item"><em>◔</em>图表</span>
+            <span class="rail-item"><em>☰</em>自选</span>
+            <span class="rail-item"><em>¥</em>资产</span>
+            <span class="rail-item on"><em>◉</em>我的</span>
+          </div>
+          <div class="sketch-me">
+            <div class="sm-title">我的</div>
+            <div class="sm-lede">设置、工具与低频入口</div>
+            <div class="sm-row sel"><span class="ic">◎</span><span>更新与关于</span><span class="st">可更新至 0.2.1</span></div>
+            <div class="sm-row"><span class="ic">▤</span><span>数据目录</span><span class="st">工作区与缓存</span></div>
+            <div class="sm-row"><span class="ic">≋</span><span>诊断与日志</span><span class="st">客户端日志</span></div>
+            <div class="sm-row"><span class="ic">◇</span><span>自动化任务</span><span class="st">尚未接入</span></div>
+            <div class="sm-row"><span class="ic">↺</span><span>复盘</span><span class="st">尚未接入</span></div>
+            <div class="sm-row"><span class="ic">¥</span><span>钱包</span><span class="st">账户、现金与持仓</span></div>
+          </div>
+          <div class="sketch-chart">
+            <div class="cap"><span><b>图表</b> · 常驻工作面</span><span>留在「图表」导航项</span></div>
+            <div id="vela-demo"><div class="vela-fallback">正在加载 Vela 演示图…<br>这张图属于图表页,不属于「我的」。</div></div>
+          </div>
+        </div>
+        <p class="boundary-note">
+          <b>为什么把 Vela 图放在这里:</b>它是边界的实物证据 —— 这张图留在「图表」导航项,
+          「我的」面板里没有任何图表容器。演示图从 CDN 加载;加载失败时这张卡片只说明「图表留在外面」,
+          不影响文档其余部分。
+        </p>
+      </div>
+
+      <div class="callout warn">
+        <b>判定「收口页」而不是「第二个首页」:</b>首页回答「今天市场发生了什么」,「我的」回答「我要去哪里改一个设置 / 看一条日志 / 进一个低频功能」。两者的内容来源、刷新节奏与布局都不同。
+      </div>
+    </section>
+
+    <section id="prototype">
+      <h2><span class="no">02</span>可点的设计稿</h2>
+      <p class="lede-sm">
+        下面是一个真实可点的 mock:点「更新与关于」「数据目录」「诊断与日志」会压入二级页,
+        点返回回列表;点「钱包」模拟切到宿主已有页面;点「自动化任务」「复盘」显示未接入提示。
+        切换 390px 与「粗指针」可以看单列与 16px 字号。
+      </p>
+      <div class="proto-toolbar">
+        <div class="seg" role="group" aria-label="宽度">
+          <button type="button" data-size="wide" aria-pressed="true">720px</button>
+          <button type="button" data-size="narrow" aria-pressed="false">390px</button>
+        </div>
+        <div class="seg" role="group" aria-label="输入能力">
+          <button type="button" data-coarse="false" aria-pressed="true">精确指针</button>
+          <button type="button" data-coarse="true" aria-pressed="false">粗指针 · 16px</button>
+        </div>
+        <span class="proto-hint">同一份 DOM;只有宽度与字号分档,不重新渲染整页。</span>
+      </div>
+      <div class="proto-stage">
+        <div class="workbench" id="workbench-demo" data-size="wide" data-coarse="false">
+          <nav class="proto-rail" aria-label="一级导航示意">
+            <span class="rail-item"><em>⌂</em>首页</span>
+            <span class="rail-item"><em>◔</em>图表</span>
+            <span class="rail-item"><em>☰</em>自选</span>
+            <span class="rail-item"><em>¥</em>资产</span>
+            <span class="rail-item on"><em>◉</em>我的</span>
+          </nav>
+          <div class="proto-body">
+            <div class="me-view" id="me-view">
+              <div class="me-head">
+                <h3>我的</h3>
+                <p>设置、工具与低频入口。图表、自选与画布留在它们自己的页面。</p>
+              </div>
+              <ul class="me-list" id="me-list"></ul>
+              <p class="me-notice" id="me-notice" role="status" hidden></p>
+            </div>
+          </div>
+          <div class="me-page" id="me-page" data-open="false" aria-hidden="true">
+            <div class="me-page-head">
+              <button type="button" class="me-page-back" id="me-page-back" aria-label="返回">←</button>
+              <h4 class="me-page-title" id="me-page-title">更新与关于</h4>
+            </div>
+            <div class="me-page-body" id="me-page-body"></div>
+          </div>
+          <div class="me-toast" id="me-toast" role="status"></div>
+        </div>
+      </div>
+      <p class="small muted">原型里的状态、版本与路径都是演示数据;真实实现从 <code>ctx.locale</code>、<code>ctx.invest.update</code> 与 <code>/dsh-invest/health</code> 取。</p>
+    </section>
+
+    <section id="contract">
+      <h2><span class="no">03</span>条目契约</h2>
+      <p>
+        条目由插件注入,「我的」只读账本。席位先由「我的」声明,下游再注册 —— 与首页的 tablist 同一套
+        「先声明后注册」:未声明的席位注册会抛。
+      </p>
+
+      <h3>3.1 席位与注册</h3>
+      <pre><code><span class="c">// 1. 「我的」在 shell.overlay 的空条目里声明子席位</span>
+slots.register({
+  name: <span class="s">'shell.overlay'</span>,
+  id: <span class="s">'dsh-invest-me.slots'</span>,
+  children: {
+    <span class="s">'dsh-invest-me.items'</span>: { kind: <span class="s">'list'</span>, scope: <span class="s">'root'</span> },
+  },
+}, () =&gt; null);
+
+<span class="c">// 2. 下游等声明完成后注册条目</span>
+ctx.effect(() =&gt; ctx.slots.inject(<span class="s">'dsh-invest-me.items'</span>, () =&gt; ctx.slots.register({
+  name: <span class="s">'dsh-invest-me.items'</span>,
+  id: <span class="s">'my-plugin:reports'</span>,
+  order: 30,
+  priority: 0,
+  label: () =&gt; <span class="s">'报告'</span>,
+}, meEntry({ ...descriptor }))));</code></pre>
+
+      <h3>3.2 描述符</h3>
+      <pre><code><span class="k">export interface</span> MeEntryDescriptor {
+  <span class="c">/** 行标题:字符串或跟随语言的 thunk。 */</span>
+  <span class="k">readonly</span> title: MeText;
+  <span class="c">/** 20px 行图标。 */</span>
+  <span class="k">readonly</span> icon?: (size: number) =&gt; ReactNode;
+  <span class="c">/** 一句话状态:静态值 / thunk / 可订阅源。 */</span>
+  <span class="k">readonly</span> status?: MeEntryStatusInput;
+  <span class="c">/** 去处:二级页或宿主已有页面。 */</span>
+  <span class="k">readonly</span> target: MeEntryTarget;
+  <span class="c">/** options.order 缺席时的排序兜底。 */</span>
+  <span class="k">readonly</span> order?: number;
+  <span class="c">/** 只给动作/诊断,不画在行上。 */</span>
+  <span class="k">readonly</span> description?: MeText;
+}</code></pre>
+
+      <div class="callout">
+        <b>为什么描述符挂在组件上?</b> 宿主的 list 席位只保留注册 options 里的
+        <code>key / id / order / label / priority</code>,其余字段会被丢掉(首页榜单也踩过同一条)。
+        所以 <code>meEntry(descriptor)</code> 返回一个返回 <code>null</code> 的组件,把描述符挂在组件的
+        <code>dshInvestMeEntry</code> 属性上;「我的」从账本的组件上读回它。
+      </div>
+
+      <h3>3.3 遮蔽规则</h3>
+      <ul>
+        <li><strong>同 id、priority 最小者生效。</strong> 平手取先注册的;这与首页的 slot 读取完全一致。</li>
+        <li><strong>同 id、不同 priority 可以共存。</strong> 宿主只拒绝同一 priority 的重复注册,所以「用更低 priority 遮蔽」是合法的接管方式。</li>
+        <li><strong>order 只决定显示顺序。</strong> options.order 优先,描述符的 order 是兜底;平手保持账本顺序。</li>
+        <li><strong>首批条目用 priority 1000 兜底。</strong> 所属插件用同一个 id、priority 0 注册即可整条接管,不需要「我的」配合。</li>
+      </ul>
+
+      <h3>3.4 首批六条</h3>
+      <div class="table-wrap">
+<table>
+        <thead><tr><th>id</th><th>标题</th><th>一句话状态</th><th>去处</th><th>当前归属</th></tr></thead>
+        <tbody>
+          <tr><td><code>automation</code></td><td>自动化任务</td><td>尚未接入</td><td><code>me:automation</code></td><td>等待后续插件</td></tr>
+          <tr><td><code>review</code></td><td>复盘</td><td>尚未接入</td><td><code>me:review</code></td><td>等待后续插件</td></tr>
+          <tr><td><code>wallet</code></td><td>钱包</td><td>账户、现金与持仓</td><td><code>nav:assets</code></td><td>宿主已有页面</td></tr>
+          <tr><td><code>about</code></td><td>更新与关于</td><td>可更新至 {version} / 已是最新</td><td><code>me:about</code></td><td>本包自带</td></tr>
+          <tr><td><code>data</code></td><td>数据目录</td><td>工作区与缓存位置</td><td><code>me:data</code></td><td>本包自带</td></tr>
+          <tr><td><code>diagnostics</code></td><td>诊断与日志</td><td>客户端日志与运行诊断</td><td><code>me:diagnostics</code></td><td>本包自带</td></tr>
+        </tbody>
+</table>
+</div>
+      <p class="small muted">
+        自动化任务与复盘是**声明先于实现**的例子:条目先在,页面 kind 由后续插件注册。在页面注册之前,
+        条目照常显示、状态如实说「尚未接入」,点击落一行提示,而不是假装能打开。
+      </p>
+
+      <h3>3.5 接管示例</h3>
+      <pre><code><span class="c">// 自动化插件加入后:同 id、更低 priority,整条接管</span>
+ctx.slots.register({
+  name: <span class="s">'dsh-invest-me.items'</span>,
+  id: <span class="s">'automation'</span>,
+  order: 10,
+  priority: 0,
+  label: () =&gt; t(<span class="s">'automation.title'</span>),
+}, meEntry({
+  title: () =&gt; t(<span class="s">'automation.title'</span>),
+  icon: (size) =&gt; createElement(Workflow, { size }),
+  status: {
+    read: () =&gt; ({ text: t(<span class="s">'automation.running'</span>, { count: store.running }) }),
+    subscribe: (listener) =&gt; store.subscribe(listener),
+  },
+  target: { kind: <span class="s">'page'</span>, pageKind: <span class="s">'me:automation'</span> },
+}));</code></pre>
+    </section>
+
+    <section id="status">
+      <h2><span class="no">04</span>状态投影</h2>
+      <p>
+        状态是条目自己的投影,不是「我的」的字段。条目可以只给一句话,也可以给一个可订阅源;
+        页面在行挂载时订阅、卸载时退订,状态变了只重读那一行。
+      </p>
+
+      <h3>4.1 三种输入</h3>
+      <pre><code><span class="k">type</span> MeEntryStatusInput =
+  | MeEntryStatusValue                 <span class="c">// '3 个任务在跑' 或 { text, tone }</span>
+  | (() =&gt; MeEntryStatusValue)        <span class="c">// 每次渲染求值(跟随语言)</span>
+  | MeEntryStatusSource;              <span class="c">// { read, subscribe? } 可推送</span>
+
+<span class="k">interface</span> MeEntryStatusSource {
+  read(): MeEntryStatusValue;
+  subscribe?(listener: () =&gt; void): () =&gt; void;
+}</code></pre>
+
+      <h3>4.2 投影规则</h3>
+      <ul>
+        <li><strong>读不出来就是没有状态。</strong> thunk 抛错、源 <code>read</code> 抛错、空串或形状不符,都返回 <code>undefined</code>;那一行只少一句副标题。</li>
+        <li><strong>状态不阻塞列表。</strong> 页面先按账本画行,状态在行内解析;没有「等所有状态就绪」的全局 loading。</li>
+        <li><strong>语言变化后重新求值。</strong> 标题与状态 thunk 都读当前 <code>ctx.locale</code>;切换语言会让行重画,而不是把旧语言冻在登记时。</li>
+        <li><strong>tone 只影响颜色。</strong> <code>default / accent / warn</code> 三档,不改变可点性与排序。</li>
+        <li><strong>状态不是可用性。</strong> 页面是否已注册要等到点击时判断;不能拿「状态文字」当「能不能点」的判据。</li>
+      </ul>
+
+      <div class="grid2">
+        <div class="card">
+          <span class="tag">示例 · 计数</span>
+          <h3>3 个任务在跑</h3>
+          <p class="small">自动化插件给一个可订阅源;任务开始/结束都通知那一行,列表不重排、不闪烁。</p>
+        </div>
+        <div class="card">
+          <span class="tag">示例 · 待办</span>
+          <h3>7 条判断待判定</h3>
+          <p class="small">复盘插件用自己的存储计数;没有待判定时给「暂无待判定」,而不是空串。</p>
+        </div>
+      </div>
+
+      <h3>4.3 「更新与关于」的真实投影</h3>
+      <p class="small">
+        本包自带的条目就是一个可订阅源的例子:它把 <code>ctx.invest.update</code> 的五种结论折成一句话
+        (可更新至 x / 已是最新 / 需要更新的 DSH / 不支持在线更新 / 检查失败)。只有列表里真的挂出这一行时
+        才订阅,从而触发更新面那一次惰性检查 —— 没人看「我的」时不多打一次网络。
+      </p>
+      <pre><code>available     → 可更新至 0.2.1        (accent)
+up-to-date    → 已是最新版本
+checking      → 正在检查更新…
+blocked       → 新版本需要更新的 DSH  (warn)
+unavailable   → 这个安装不支持在线更新
+error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
+    </section>
+
+    <section id="routes">
+      <h2><span class="no">05</span>二级页路由</h2>
+      <p>
+        条目只声明「去处」,不自己判断怎么去。「我的」在点击时做一次解析:二级页压核心栈,
+        宿主已有页面调一级导航。
+      </p>
+
+      <h3>5.1 两种去处</h3>
+      <pre><code><span class="k">type</span> MeEntryTarget =
+  | {
+      kind: <span class="s">'page'</span>;
+      pageKind: string;                 <span class="c">// 核心页面栈的 kind</span>
+      params?: Record&lt;string, unknown&gt;
+            | ((ctx: MeRouteContext) =&gt; Record&lt;string, unknown&gt;);
+      title?: MeText;                   <span class="c">// 压栈标题</span>
+    }
+  | {
+      kind: <span class="s">'nav'</span>;
+      navId: string;                    <span class="c">// 一级页面 id,例如 assets</span>
+    };
+
+<span class="k">interface</span> MeRouteContext {
+  sessionId?: string;
+  workspace?: string;
+  locale?: string;
+}</code></pre>
+
+      <h3>5.2 点击时发生什么</h3>
+      <ol class="steps">
+        <li><strong>nav 去处:</strong> 调 <code>ctx.invest.nav.show(navId)</code>。返回 <code>false</code> 或抛错 → 落一行「还没有接入」提示,不假装切过去了。</li>
+        <li><strong>page 去处:</strong> 先看 <code>ctx.invest.pages.registration(pageKind)</code> 是否存在。不存在 → 提示;存在 → 把 params 按上下文现算(若是函数),再 <code>pages.open({ kind, params, title })</code>。</li>
+        <li><strong>任何一步抛错</strong> 都折成一行可读提示,并上报一次 <code>ui.me.open { target, ok:false }</code>;不上抛、不空白、不弹系统对话框。</li>
+        <li><strong>页面栈负责其余:</strong> 整页层、进入/退出动画、焦点、Esc、左缘右滑、浏览器返回都由核心的 <code>PageStackView</code> 处理;二级页自己画 header(返回 + 标题),返回即弹栈回到列表。</li>
+      </ol>
+
+      <div class="callout">
+        <b>为什么不在渲染期把不可用的行灰掉?</b> 所属插件可能比「我的」晚挂载。渲染期判据会把「还没到」
+        冻成「永远不能点」。点击时再看,是对晚到插件唯一正确的时机;不可用就当场说明原因。
+      </div>
+
+      <h3>5.3 页面栈的边界</h3>
+      <ul>
+        <li><strong>不做 URL。</strong> 页面栈是内存栈,没有深链与刷新恢复;「我的」也不另造一套路由。</li>
+        <li><strong>两个席位共享同一栈。</strong> 右栏 tab 与左栏全局面板都承载页面;返回永远回到进入前的那一页。</li>
+        <li><strong>二级页不重画「我的」列表。</strong> 栈覆盖整个 workbench,底页保持挂载(滚动位置与焦点返回都由核心处理)。</li>
+        <li><strong>常驻工作面不进栈。</strong> 图表、自选、画布是一级页面,不是「我的」的二级页。</li>
+      </ul>
+
+      <h3>5.4 本包自带的三个页面</h3>
+      <div class="table-wrap">
+<table>
+        <thead><tr><th>kind</th><th>内容</th><th>数据来源</th><th>失败态</th></tr></thead>
+        <tbody>
+          <tr><td><code>me:about</code></td><td>版本 / 通道 / 检查结论 + 手动检查</td><td><code>ctx.invest.update</code></td><td>说明这个部署没有更新能力</td></tr>
+          <tr><td><code>me:data</code></td><td>工作区数据、图表、客户端日志、宿主日志路径</td><td>页面 params 里的 workspace</td><td>没有工作区信息时只显示宿主日志</td></tr>
+          <tr><td><code>me:diagnostics</code></td><td>健康检查、版本、构建时间、存储状态、日志路径、复制诊断信息</td><td><code>GET /dsh-invest/health</code></td><td>可重试的读失败</td></tr>
+        </tbody>
+</table>
+</div>
+    </section>
+
+    <section id="action">
+      <h2><span class="no">06</span>唯一动作</h2>
+      <p>
+        <code>me.items.list</code> 是「我的」唯一注册的动作。它只回答<strong>有哪些条目、各自什么状态、去处可不可用</strong>,
+        不打开页面、不执行条目动作。
+      </p>
+      <pre><code>{
+  <span class="s">"items"</span>: [
+    {
+      <span class="s">"id"</span>: <span class="s">"about"</span>,
+      <span class="s">"title"</span>: <span class="s">"更新与关于"</span>,
+      <span class="s">"status"</span>: { <span class="s">"text"</span>: <span class="s">"可更新至 0.2.1"</span>, <span class="s">"tone"</span>: <span class="s">"accent"</span> },
+      <span class="s">"target"</span>: { <span class="s">"kind"</span>: <span class="s">"page"</span>, <span class="s">"pageKind"</span>: <span class="s">"me:about"</span> },
+      <span class="s">"available"</span>: true
+    },
+    {
+      <span class="s">"id"</span>: <span class="s">"wallet"</span>,
+      <span class="s">"title"</span>: <span class="s">"钱包"</span>,
+      <span class="s">"status"</span>: { <span class="s">"text"</span>: <span class="s">"账户、现金与持仓"</span> },
+      <span class="s">"target"</span>: { <span class="s">"kind"</span>: <span class="s">"nav"</span>, <span class="s">"navId"</span>: <span class="s">"assets"</span> },
+      <span class="s">"available"</span>: true
+    }
+  ],
+  <span class="s">"count"</span>: 6,
+  <span class="s">"empty"</span>: false
+}</code></pre>
+      <ul>
+        <li><strong>side: client。</strong> 条目与状态只存在于浏览器半的席位账本,宿主侧无从投影。</li>
+        <li><strong>class: render。</strong> 如实说明「需要一个已就绪的客户端页面」;不声明 <code>autoOpen</code>,因为读清单不该把用户强行带到「我的」。</li>
+        <li><strong>只读。</strong> <code>idempotency: pure</code>;不写文件、不调用条目页面的任何动作。</li>
+        <li><strong>available 是点击时判据的快照。</strong> 页面 kind 已注册或导航页存在才是 true;它不保证打开一定成功,但能让 agent 不用猜。</li>
+      </ul>
+    </section>
+
+    <section id="responsive">
+      <h2><span class="no">07</span>窄屏、触屏与可访问性</h2>
+      <div class="metric-grid">
+        <div class="metric"><div class="v">390</div><div class="l">判据视口宽 / px</div></div>
+        <div class="metric"><div class="v">56</div><div class="l">行最小高度 / px</div></div>
+        <div class="metric"><div class="v">16</div><div class="l">粗指针字号 / px</div></div>
+        <div class="metric"><div class="v">1</div><div class="l">列数(任何宽度)</div></div>
+      </div>
+      <ul>
+        <li><strong>单列,不是卡片网格。</strong> 宽度再大也只有一列:这是入口列表,不是发现页;宽屏用 <code>max-width: 640px</code> 居中,不把一行拆成两栏。</li>
+        <li><strong>整行是按钮。</strong> 不是「标题链接 + 右侧小箭头」;行内所有文字都在同一个 <code>&lt;button&gt;</code> 里,点击目标覆盖整行,键盘只有一个 Tab 停靠点。</li>
+        <li><strong>粗指针 16px。</strong> 用 <code>@media (pointer: coarse)</code>,不用宽度媒体查询 —— 手机横屏时面板仍可能很宽,宽度查询覆盖不到。标题、状态、二级页字段都到 16px;行高与返回键到 40px 以上。</li>
+        <li><strong>响应式走容器查询。</strong> 面板宽度跟右侧栏折叠/拖拽走,而视口不动;窄档用 <code>@container</code> 收内边距与图标尺寸。</li>
+        <li><strong>可读的 aria。</strong> 行的 <code>aria-label</code> 是「标题,状态」两段;状态变化通过行重渲染反映,不另造 live region 的噪音。失败提示是 <code>role="status"</code>。</li>
+        <li><strong>二级页的返回。</strong> 页面自己画返回按钮(这是核心的约定:页面拥有 header);Esc、左缘右滑与浏览器返回由核心页面栈处理,不用插件再写一套。</li>
+        <li><strong>焦点。</strong> 压栈时核心把焦点放到整页 section;返回后还给触发它的那一行。</li>
+      </ul>
+      <div class="callout">
+        桌面观感不变:同一份 DOM 与同一套基础规则;只有 <code>data-size</code> 演示切换宽度,
+        真实界面靠容器宽度自动分档,不 remount、不丢焦点。
+      </div>
+    </section>
+
+    <section id="accept">
+      <h2><span class="no">08</span>降级与验收</h2>
+      <h3>8.1 每一层缺东西时</h3>
+      <div class="table-wrap">
+<table>
+        <thead><tr><th>缺什么</th><th>表现</th></tr></thead>
+        <tbody>
+          <tr><td><code>slots</code></td><td>「我的」不注册;控制台一句 warn(外壳核心服务,正常部署不会缺)</td></tr>
+          <tr><td><code>locale</code></td><td>界面回退英文默认字典;功能不变</td></tr>
+          <tr><td><code>invest.nav</code></td><td>条目与动作仍在,但导航组里没有「我的」</td></tr>
+          <tr><td><code>invest.pages</code></td><td>自带二级页不注册;条目点击落「还没有接入」提示</td></tr>
+          <tr><td><code>invest.update</code></td><td>「更新与关于」显示「版本信息不可用」;页面说明这个部署没有更新能力</td></tr>
+          <tr><td><code>investActions</code></td><td><code>me.items.list</code> 不注册;页面不受影响</td></tr>
+          <tr><td>条目状态源</td><td>该行只少一句副标题;其余行照常</td></tr>
+          <tr><td>条目目标页面</td><td>点击时提示,不压栈、不空白</td></tr>
+        </tbody>
+</table>
+</div>
+
+      <h3>8.2 验收</h3>
+      <ul class="checklist">
+        <li>导航组出现「我的」,排在策略之后;点击进入列表,<code>aria-current</code> 正确。</li>
+        <li>下游插件注册一个新条目后,无需改「我的」即出现;同 id 更低 priority 能接管。</li>
+        <li>条目按 order 升序;order 平手保持注册顺序;priority 平手先注册者生效。</li>
+        <li>页内行是整行按钮;键盘 Tab 一次到行,Enter/Space 打开;焦点可见。</li>
+        <li>page 去处压核心页面栈,返回/Esc/浏览器返回都回列表;nav 去处切到宿主页面。</li>
+        <li>未注册页面/导航时点击只落一行提示,不抛错、不空白。</li>
+        <li>状态源通知后行内文字更新,列表不重排;状态读失败不影响其它行。</li>
+        <li>390px 单列、无横向溢出;粗指针下标题/状态 16px,行高与返回键 ≥40px。</li>
+        <li>中文/英文两份字典齐全;切换语言后标题、状态、页面文案都跟着换。</li>
+        <li><code>me.items.list</code> 的返回与列表一致;条目数、状态、available 与页面一致。</li>
+        <li>图表、自选、画布不在「我的」的条目与页面里。</li>
+      </ul>
+
+      <div class="callout rose">
+        <b>不做的事:</b>不做 URL 深链;不替条目执行动作;不把条目页塞进「我的」组件内部;
+        不为每个功能新开 nav tab。需要这些东西时,先回来改这份契约,而不是在列表页里加 <code>if</code>。
+      </div>
+    </section>
+  </main>
+</div>
+
+<footer>
+  dsh-invest · <code>docs/me/index.html</code> · 设计稿与实现同在
+  <code>packages/dsh-invest-me</code> · 2026-11-28
+</footer>
+
+<script type="module">
+/* ============================================================
+   1. 边界图里的 Vela:一张留在「图表」页的真实图
+   ============================================================ */
+(async function mountVela() {
+  const host = document.getElementById('vela-demo');
+  if (!host) return;
+  try {
+    const { VelaWorkspace } = await import('https://cdn.jsdelivr.net/npm/@luxalgo/vela@0.10.19/dist/workspace.js');
+    const bars = [];
+    const start = Math.floor(Date.UTC(2026, 7, 1) / 1000);
+    let price = 100;
+    for (let index = 0; index < 90; index += 1) {
+      const drift = Math.sin(index / 7) * 1.8 + Math.cos(index / 11) * 1.1 + (index % 9 === 0 ? -1.4 : 1.1);
+      const open = price;
+      price = Math.max(40, price + drift);
+      const close = price;
+      const high = Math.max(open, close) + 0.7;
+      const low = Math.min(open, close) - 0.7;
+      bars.push({ time: start + index * 86400, open, high, low, close });
+    }
+    host.replaceChildren();
+    new VelaWorkspace(host, {
+      layout: false,
+      symbol: 'DEMO:WORKBENCH',
+      data: bars,
+      timeframe: '1D',
+      theme: 'dark',
+      volume: false,
+      drawings: false,
+      live: false,
+      statusline: false,
+      watermark: false,
+      layoutMode: 'auto',
+    });
+  } catch (error) {
+    host.innerHTML = '<div class="vela-fallback">Vela 演示图加载失败(需要访问 jsDelivr CDN)。<br>这张图只用于说明边界:它留在「图表」页,不在「我的」里。</div>';
+  }
+})();
+
+/* ============================================================
+   2. 交互原型
+   ============================================================ */
+(function prototype() {
+  const icons = {
+    automation: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 7h6v6H5zM13 11h6v6h-6zM8 7V4M16 11V8M8 13v3M16 17v3"/></svg>',
+    review: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 5v5h5"/><path d="M12 8v4l3 2"/></svg>',
+    wallet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H18a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6.5A2.5 2.5 0 0 1 4 16.5v-9Z"/><path d="M16 12h2"/></svg>',
+    about: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.8v.4"/></svg>',
+    data: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3.5 7.5h6l2 2h9v8.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7.5Z"/></svg>',
+    diagnostics: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 12h4l2.5-6 4 12 2.5-6h5"/></svg>',
+  };
+
+  const entries = [
+    { id: 'automation', title: '自动化任务', status: '尚未接入', target: 'pending' },
+    { id: 'review', title: '复盘', status: '尚未接入', target: 'pending' },
+    { id: 'wallet', title: '钱包', status: '账户、现金与持仓', target: 'nav' },
+    { id: 'about', title: '更新与关于', status: '可更新至 0.2.1', tone: 'accent', target: 'page' },
+    { id: 'data', title: '数据目录', status: '工作区与缓存位置', target: 'page' },
+    { id: 'diagnostics', title: '诊断与日志', status: '客户端日志与运行诊断', target: 'page' },
+  ];
+
+  const list = document.getElementById('me-list');
+  const view = document.getElementById('me-view');
+  const page = document.getElementById('me-page');
+  const pageTitle = document.getElementById('me-page-title');
+  const pageBody = document.getElementById('me-page-body');
+  const toast = document.getElementById('me-toast');
+  const notice = document.getElementById('me-notice');
+  const workbench = document.getElementById('workbench-demo');
+  let toastTimer;
+  let lastTrigger = null;
+  let aboutState = 'available';
+
+  function showToast(text) {
+    if (!toast) return;
+    toast.textContent = text;
+    toast.dataset.show = 'true';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toast.dataset.show = 'false'; }, 2400);
+  }
+
+  function showNotice(text) {
+    if (!notice) return;
+    notice.textContent = text;
+    notice.hidden = false;
+    clearTimeout(notice._timer);
+    notice._timer = setTimeout(() => { notice.hidden = true; }, 3200);
+  }
+
+  function renderList() {
+    if (!list) return;
+    list.innerHTML = entries.map((entry) => `
+      <li>
+        <button type="button" class="me-row" data-id="${entry.id}">
+          <span class="mi" aria-hidden="true">${icons[entry.id] ?? ''}</span>
+          <span class="mc">
+            <span class="mt">${entry.title}</span>
+            <span class="ms"${entry.tone ? ` data-tone="${entry.tone}"` : ''}>${entry.status}</span>
+          </span>
+          <span class="mch" aria-hidden="true">›</span>
+        </button>
+      </li>`).join('');
+  }
+
+  function aboutStatus() {
+    return aboutState === 'available'
+      ? { text: '可更新至 0.2.1', tone: 'accent' }
+      : { text: '已是最新版本', tone: '' };
+  }
+
+  function syncAboutRow() {
+    const entry = entries.find((one) => one.id === 'about');
+    if (!entry) return;
+    const status = aboutStatus();
+    entry.status = status.text;
+    entry.tone = status.tone || undefined;
+    const row = list?.querySelector('[data-id="about"] .ms');
+    if (row) {
+      row.textContent = status.text;
+      if (status.tone) row.dataset.tone = status.tone;
+      else delete row.dataset.tone;
+    }
+  }
+
+  const pages = {
+    about: () => `
+      <div class="me-field"><span class="fl">已装版本</span><span class="fv">0.2.0</span></div>
+      <div class="me-field"><span class="fl">发布通道</span><span class="fv">latest</span></div>
+      <div class="me-field">
+        <span class="fl">状态</span>
+        <div class="frow"><span class="fv" id="proto-about-state">${aboutStatus().text}</span>
+          <button type="button" class="me-mini" data-proto-action="check">检查更新</button></div>
+      </div>
+      <p class="small muted">安装新版本请到宿主的「设置 → 关于」。</p>`,
+    data: () => `
+      <div class="me-field"><span class="fl">工作区数据</span><div class="frow"><span class="fv mono">/Users/you/project/.dsh/invest</span><button type="button" class="me-mini" data-copy="/Users/you/project/.dsh/invest">复制</button></div></div>
+      <div class="me-field"><span class="fl">图表</span><div class="frow"><span class="fv mono">/Users/you/project/.dsh/invest/charts</span><button type="button" class="me-mini" data-copy="/Users/you/project/.dsh/invest/charts">复制</button></div></div>
+      <div class="me-field"><span class="fl">客户端日志</span><div class="frow"><span class="fv mono">/Users/you/project/.dsh/invest/client.log</span><button type="button" class="me-mini" data-copy="/Users/you/project/.dsh/invest/client.log">复制</button></div></div>
+      <div class="me-field"><span class="fl">宿主日志</span><div class="frow"><span class="fv mono">$DSH_HOME/invest/logs</span><button type="button" class="me-mini" data-copy="$DSH_HOME/invest/logs">复制</button></div></div>`,
+    diagnostics: () => `
+      <div class="me-status-line" data-state="ok"><span class="dot"></span><span>健康检查:正常</span></div>
+      <div class="me-field"><span class="fl">插件版本</span><span class="fv">0.2.0</span></div>
+      <div class="me-field"><span class="fl">构建时间</span><span class="fv">2026-11-28T13:20:00Z</span></div>
+      <div class="me-field"><span class="fl">存储</span><span class="fv">ready</span></div>
+      <div class="me-field"><span class="fl">界面语言</span><span class="fv">zh</span></div>
+      <div class="me-field"><span class="fl">客户端日志</span><div class="frow"><span class="fv mono">/Users/you/project/.dsh/invest/client.log</span><button type="button" class="me-mini" data-copy="/Users/you/project/.dsh/invest/client.log">复制</button></div></div>
+      <div class="me-field"><button type="button" class="me-mini" data-proto-action="diagnostics">复制诊断信息</button></div>`,
+  };
+
+  function openPage(id) {
+    const title = entries.find((entry) => entry.id === id)?.title ?? '我的';
+    if (!page || !pageBody || !pageTitle) return;
+    pageTitle.textContent = title;
+    pageBody.innerHTML = pages[id] ? pages[id]() : '';
+    page.dataset.open = 'true';
+    page.setAttribute('aria-hidden', 'false');
+    view?.setAttribute('data-hidden', 'true');
+    lastTrigger = document.activeElement;
+    page.querySelector('.me-page-back')?.focus();
+  }
+
+  function closePage() {
+    if (!page) return;
+    page.dataset.open = 'false';
+    page.setAttribute('aria-hidden', 'true');
+    view?.setAttribute('data-hidden', 'false');
+    if (lastTrigger && typeof lastTrigger.focus === 'function') lastTrigger.focus();
+    else document.querySelector('.me-row')?.focus();
+  }
+
+  list?.addEventListener('click', (event) => {
+    const button = event.target.closest('.me-row');
+    if (!button) return;
+    const id = button.dataset.id;
+    const entry = entries.find((one) => one.id === id);
+    if (!entry) return;
+    if (entry.target === 'page') { openPage(id); return; }
+    if (entry.target === 'nav') {
+      showToast('切到宿主已有页面「资产」');
+      return;
+    }
+    showNotice(`「${entry.title}」还没有接入页面。`);
+  });
+
+  document.getElementById('me-page-back')?.addEventListener('click', closePage);
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && page?.dataset.open === 'true') closePage();
+  });
+
+  pageBody?.addEventListener('click', (event) => {
+    const copy = event.target.closest('[data-copy]');
+    if (copy) {
+      const value = copy.getAttribute('data-copy') || '';
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(value).then(() => {
+          copy.textContent = '已复制';
+          setTimeout(() => { copy.textContent = '复制'; }, 1200);
+        }).catch(() => showToast('复制失败'));
+      } else {
+        showToast('复制失败:剪贴板不可用');
+      }
+      return;
+    }
+    const action = event.target.closest('[data-proto-action]');
+    if (!action) return;
+    if (action.dataset.protoAction === 'check') {
+      aboutState = aboutState === 'available' ? 'up-to-date' : 'available';
+      syncAboutRow();
+      const state = document.getElementById('proto-about-state');
+      if (state) state.textContent = aboutStatus().text;
+      showToast('已重新检查更新(演示)');
+    } else {
+      showToast('已复制诊断信息(演示)');
+    }
+  });
+
+  const sizeButtons = [...document.querySelectorAll('.proto-toolbar [data-size]')];
+  for (const button of sizeButtons) {
+    button.addEventListener('click', () => {
+      const size = button.dataset.size;
+      workbench.dataset.size = size;
+      for (const one of sizeButtons) one.setAttribute('aria-pressed', String(one === button));
+    });
+  }
+  const coarseButtons = [...document.querySelectorAll('.proto-toolbar [data-coarse]')];
+  for (const button of coarseButtons) {
+    button.addEventListener('click', () => {
+      workbench.dataset.coarse = button.dataset.coarse;
+      for (const one of coarseButtons) one.setAttribute('aria-pressed', String(one === button));
+    });
+  }
+
+  // 每 5 秒换一次更新状态,演示「状态是投影」。
+  setInterval(() => {
+    if (page?.dataset.open === 'true' && pageTitle?.textContent === '更新与关于') return;
+    aboutState = aboutState === 'available' ? 'up-to-date' : 'available';
+    syncAboutRow();
+  }, 5000);
+
+  renderList();
+})();
+
+/* ============================================================
+   3. 目录高亮
+   ============================================================ */
+(function tocHighlight() {
+  const links = [...document.querySelectorAll('.toc a[href^="#"]')];
+  const sections = links
+    .map((link) => document.querySelector(link.getAttribute('href')))
+    .filter(Boolean);
+  if (sections.length === 0) return;
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      for (const link of links) {
+        link.classList.toggle('active', link.getAttribute('href') === `#${entry.target.id}`);
+      }
+    }
+  }, { rootMargin: '-15% 0px -75% 0px', threshold: 0 });
+  for (const section of sections) observer.observe(section);
+})();
+</script>
+</body>
+</html>
