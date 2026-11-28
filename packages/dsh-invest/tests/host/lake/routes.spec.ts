@@ -95,7 +95,11 @@ function deps(): LakeRouteDeps {
       lastError: null,
     }),
     rebuildCache: vi.fn(async () => undefined),
-    listSeries: async () => [{ seriesId: 'binance:usdm:BTCUSDT:trade:5m', firstTs: 1, lastTs: 2, parts: 1, tailRows: 0, bytes: 10 }],
+    listSeries: async () => [{
+      seriesId: 'binance:usdm:BTCUSDT:trade:5m',
+      venue: 'binance', marketType: 'usdm', symbol: 'BTCUSDT', kind: 'trade', tf: '5m',
+      firstTs: 1, lastTs: 2, parts: 1, tailRows: 0, bytes: 10,
+    }],
     // Task 12 的 Intent 控制面：旧用例不碰它们，但要满足依赖形状。
     readOnly: () => false,
     writerPid: () => 4321,
