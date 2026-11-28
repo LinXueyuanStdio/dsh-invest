@@ -325,7 +325,7 @@ function indexValuation(): DatasetProvider {
         '中证估值文件',
       );
       if (rows.length === 0) {
-        return { index, asOf: '' } satisfies IndexValuationPayload;
+        return { market: 'cn', index } satisfies IndexValuationPayload;
       }
       if (!hasAnyColumn(rows, ['市盈率1'])) {
         throw new OfficialError('upstream-error', '中证估值文件缺少市盈率列。');
@@ -338,6 +338,7 @@ function indexValuation(): DatasetProvider {
         throw new OfficialError('upstream-error', `中证估值文件返回了不同指数（${code}）。`);
       }
       return {
+        market: 'cn',
         index,
         asOf,
         ...(numberOf(field(latest, ['市盈率1'])) === undefined

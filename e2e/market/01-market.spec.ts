@@ -46,7 +46,7 @@ test.describe('US-17 行情页的分类版式', () => {
     const segments = aShare.locator('.dsh-invest-market-segment');
 
     await expect(segments).toHaveCount(3, { timeout: 20_000 });
-    // 默认「大盘」：指数 / 脉搏 /（配了理杏仁 Token 才有估值）/ 主力资金。
+    // 默认「大盘」：指数 / 脉搏 / 估值（有候选就画）/ 主力资金。
     const sectionIds = await aShare.locator('section[data-section]').evaluateAll(
       (nodes) => nodes.map((node) => node.getAttribute('data-section')),
     );

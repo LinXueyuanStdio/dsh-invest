@@ -2,7 +2,7 @@
  * 指数详情页的报价 facts：今开 / 最高 / 最低 / 昨收 / 成交额。
  *
  * 指数没有 depth section（不是可交易标的），核心的 facts 行会是空的；这里从
- * `tencent:index-quotes` 补上同样的五格，让指数页与个股页读起来一致。只在
+ * `market:a-share-indices` 场景补上同样的五格，让指数页与个股页读起来一致。只在
  * `index` 模板、且标的是沪深指数时出现。
  *
  * @module dsh-invest-market/client/detail-tabs/index-facts
@@ -13,6 +13,7 @@ import type { DetailContext, InvestDataApi } from 'dsh-invest/client/service';
 import type { DatasetCache } from '../dataset-cache.ts';
 import { formatAmount, formatPrice } from '../format.ts';
 import { indexCodeOfInstrument } from '../instrument-link.ts';
+import { SCENE_A_SHARE_INDICES } from '../../shared/scenes.ts';
 import type { LocaleSource } from '../i18n.ts';
 import { useLocale } from '../components/modules/shared.tsx';
 import type { IndexQuotesPayload } from '../market-data.ts';
@@ -32,8 +33,9 @@ export function IndexFacts(props: {
   const { ctx, data, cache, localeSource } = props;
   const code = ctx.template === 'index' ? indexCodeOfInstrument(ctx.target.instrumentId) : undefined;
   const { t, locale } = useLocale(localeSource);
-  const state = useDataset<IndexQuotesPayload>(data, 'tencent:index-quotes', undefined, 0, cache, {
+  const state = useDataset<IndexQuotesPayload>(data, SCENE_A_SHARE_INDICES, undefined, 0, cache, {
     enabled: code !== undefined,
+    scene: true,
   });
   if (code === undefined || state.status !== 'ready') return null;
   const quote = state.value.quotes.find((one) => one.ticker.endsWith(code));

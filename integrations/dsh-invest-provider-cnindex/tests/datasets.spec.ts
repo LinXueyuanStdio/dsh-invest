@@ -142,6 +142,7 @@ describe('中证估值', () => {
       fakePort(() => ({ bytes: fixture('csi-indicator.xls') })).port,
     );
     expect(payload).toEqual({
+      market: 'cn',
       index: '000300',
       asOf: '2026-11-19',
       peTotal: 13.77,

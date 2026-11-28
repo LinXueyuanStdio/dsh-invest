@@ -48,8 +48,10 @@ function ValuationBody(props: {
   readonly locale: string;
 }): ReactNode {
   const { value, t, locale } = props;
-  const hasAny = value.peTtm !== undefined || value.pb !== undefined || value.dividendYieldPercent !== undefined;
-  if (!hasAny) {
+  const rich = value.peTtm !== undefined || value.pb !== undefined || value.dividendYieldPercent !== undefined;
+  const official = value.peTotal !== undefined || value.peCalculation !== undefined
+    || value.dividendYieldTotalPercent !== undefined || value.dividendYieldCalculationPercent !== undefined;
+  if (!rich && !official) {
     return (
       <p className="dsh-invest-market-valuation-empty">
         {t('valuation.emptyHint')}
@@ -58,38 +60,62 @@ function ValuationBody(props: {
   }
   return (
     <dl className="dsh-invest-market-valuation">
-      <div className="dsh-invest-market-valuation-row">
-        <dt>{t('valuation.peTtm')}</dt>
-        <dd>
-          {value.peTtm === undefined ? t('valuation.noValue') : value.peTtm.toFixed(2)}
-          {value.peTtmPercentile10y === undefined ? null : (
-            <span className="dsh-invest-market-valuation-pct">
-              {t('valuation.percentile10y')} {formatCount(value.peTtmPercentile10y, locale)}%
-            </span>
-          )}
-        </dd>
-        {value.peTtmPercentile10y === undefined ? null : <PercentileBar value={value.peTtmPercentile10y} />}
-      </div>
-      <div className="dsh-invest-market-valuation-row">
-        <dt>{t('valuation.pb')}</dt>
-        <dd>
-          {value.pb === undefined ? t('valuation.noValue') : value.pb.toFixed(2)}
-          {value.pbPercentile10y === undefined ? null : (
-            <span className="dsh-invest-market-valuation-pct">
-              {t('valuation.percentile10y')} {formatCount(value.pbPercentile10y, locale)}%
-            </span>
-          )}
-        </dd>
-        {value.pbPercentile10y === undefined ? null : <PercentileBar value={value.pbPercentile10y} />}
-      </div>
-      <div className="dsh-invest-market-valuation-row">
-        <dt>{t('valuation.dividend')}</dt>
-        <dd>
-          {value.dividendYieldPercent === undefined
-            ? t('valuation.noValue')
-            : formatPct(value.dividendYieldPercent)}
-        </dd>
-      </div>
+      {rich ? (
+        <>
+          <div className="dsh-invest-market-valuation-row">
+            <dt>{t('valuation.peTtm')}</dt>
+            <dd>
+              {value.peTtm === undefined ? t('valuation.noValue') : value.peTtm.toFixed(2)}
+              {value.peTtmPercentile10y === undefined ? null : (
+                <span className="dsh-invest-market-valuation-pct">
+                  {t('valuation.percentile10y')} {formatCount(value.peTtmPercentile10y, locale)}%
+                </span>
+              )}
+            </dd>
+            {value.peTtmPercentile10y === undefined ? null : <PercentileBar value={value.peTtmPercentile10y} />}
+          </div>
+          <div className="dsh-invest-market-valuation-row">
+            <dt>{t('valuation.pb')}</dt>
+            <dd>
+              {value.pb === undefined ? t('valuation.noValue') : value.pb.toFixed(2)}
+              {value.pbPercentile10y === undefined ? null : (
+                <span className="dsh-invest-market-valuation-pct">
+                  {t('valuation.percentile10y')} {formatCount(value.pbPercentile10y, locale)}%
+                </span>
+              )}
+            </dd>
+            {value.pbPercentile10y === undefined ? null : <PercentileBar value={value.pbPercentile10y} />}
+          </div>
+          <div className="dsh-invest-market-valuation-row">
+            <dt>{t('valuation.dividend')}</dt>
+            <dd>
+              {value.dividendYieldPercent === undefined
+                ? t('valuation.noValue')
+                : formatPct(value.dividendYieldPercent)}
+            </dd>
+          </div>
+        </>
+      ) : null}
+      {official ? (
+        <>
+          <div className="dsh-invest-market-valuation-row">
+            <dt>{t('valuation.peTotal')}</dt>
+            <dd>{value.peTotal === undefined ? t('valuation.noValue') : value.peTotal.toFixed(2)}</dd>
+          </div>
+          <div className="dsh-invest-market-valuation-row">
+            <dt>{t('valuation.peCalc')}</dt>
+            <dd>{value.peCalculation === undefined ? t('valuation.noValue') : value.peCalculation.toFixed(2)}</dd>
+          </div>
+          <div className="dsh-invest-market-valuation-row">
+            <dt>{t('valuation.dividendTotal')}</dt>
+            <dd>{value.dividendYieldTotalPercent === undefined ? t('valuation.noValue') : formatPct(value.dividendYieldTotalPercent)}</dd>
+          </div>
+          <div className="dsh-invest-market-valuation-row">
+            <dt>{t('valuation.dividendCalc')}</dt>
+            <dd>{value.dividendYieldCalculationPercent === undefined ? t('valuation.noValue') : formatPct(value.dividendYieldCalculationPercent)}</dd>
+          </div>
+        </>
+      ) : null}
       {value.asOf === undefined ? null : (
         <div className="dsh-invest-market-valuation-asof">{t('valuation.asOf')} {value.asOf}</div>
       )}

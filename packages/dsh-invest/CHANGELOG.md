@@ -7,6 +7,10 @@
 
 ### Added
 
+- **场景订阅显式化**：`ctx.invest.data.scene.subscribe / refresh / peek` 成为独立入口，
+  wire 上 dataset key 带 `scene: true`。dataset 订阅只收 `<plugin>:<local>`、场景 id
+  允许多段；宿主按标记二选一，**不再**用 `scenes.has()` 猜未标记的 key。旧写法
+  （把场景 id 塞进 `data.subscribe`）对多段场景 id 会得到 `bad-args`。
 - **工作台插件页直接显示「工作台偏好」**：桌面端装的是 `dsh-invest-workbench`，
   内核只是它 patch 里的一行 —— 偏好卡片原先只按 `dsh-invest` 这个 key 注册，那一页
   永远不匹配，于是涨跌配色 / 左栏固定 / 外部链接这些开关对装工作台的人不可见。现在
@@ -101,6 +105,10 @@
 
 ### Fixed
 
+- **经代理读二进制文件不再被 utf8 往返毁掉**：代理出站只实现了 `text()` / `json()`，
+  `binary: true` 只能把已按 utf8 解码的文本再编码回字节，官方 xls（中证/上交所/深交所）
+  被解析成「能打开但内容全错」的文件（症状是「文件缺少市盈率列」）。代理响应现在实现
+  `arrayBuffer()`，按 `content-encoding` 解压后交原始字节。
 - **一级页面拿不到会话/工作区**：`InvestTab` 已经算出了 `sessionId` / `workspace`，却
   没传给 `ShellBody`，于是所有 `ctx.invest.nav` 注册的页面收到的都是 `undefined`。
   画布因此永远停在「没有工作区，画布不能保存」；自选也只能退回会话作用域。现在两者

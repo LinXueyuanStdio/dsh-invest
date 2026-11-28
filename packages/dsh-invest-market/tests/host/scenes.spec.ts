@@ -21,11 +21,21 @@ describe('行情场景校验', () => {
     expect(MARKET_SCENES.every((scene) => scene.version === 1)).toBe(true);
   });
 
-  it('index valuation 由理杏仁供，缺 token 时由 available 拦截', () => {
+  it('index valuation 富字段优先、官方文件兜底；两种载荷都过校验', () => {
     const scene = MARKET_SCENES.find((one) => one.id === 'market:index-valuation');
-    expect(scene?.order).toEqual(['lixinger:index-fundamental', 'tushare:index-valuation']);
+    expect(scene?.order).toEqual([
+      'lixinger:index-fundamental',
+      'tushare:index-valuation',
+      'cnindex:index-valuation',
+    ]);
     expect(validateIndexFundamental({ market: 'cn', index: '000300', peTtm: 12.3 })).toBe(true);
     expect(validateIndexFundamental({ market: 'cn', index: '000300', peTtm: '12.3' })).toMatch(/peTtm/u);
+    expect(validateIndexFundamental({
+      market: 'cn', index: '000300', asOf: '2026-11-19',
+      peTotal: 13.77, peCalculation: 15,
+      dividendYieldTotalPercent: 3.04, dividendYieldCalculationPercent: 2.73,
+    })).toBe(true);
+    expect(validateIndexFundamental({ market: 'cn', index: '000300', peTotal: '13.77' })).toMatch(/peTotal/u);
   });
 
   it('global 由 sina:global 供，载荷要求 id/price/change/changePct', () => {
