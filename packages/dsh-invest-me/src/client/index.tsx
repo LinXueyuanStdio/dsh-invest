@@ -21,6 +21,7 @@ import type { InvestNavPageProps } from 'dsh-invest/client/service';
 import {
   ME_ITEMS_SLOT,
   ME_NAV_ID,
+  ME_PLUGIN_PACKAGE,
   ME_NAV_ORDER,
   ME_SEED_PRIORITY,
   ME_SLOT_OWNER_ID,
@@ -40,6 +41,7 @@ import {
   navOf,
   pagesOf,
   reportOf,
+  pluginNavigationOf,
   slotsOf,
   updateOf,
 } from './services.ts';
@@ -50,6 +52,7 @@ import type {
   InvestPagesApi,
   InvestUpdateFace,
   LocaleFace,
+  PluginNavigationFace,
   SlotsLike,
 } from './types.ts';
 
@@ -130,15 +133,18 @@ function declareMeSlots(ctx: ClientCtx, slots: SlotsLike, warn: (message: string
 }
 
 /**
- * 注册首批三条条目(低优先级兜底)。
+ * 注册首批条目(低优先级兜底)。
  *
- * 只在对应页面 kind 已经注册之后才注册条目:列表里不会出现「有行、点了却
- * 没有页面」的条目。返回 disposer,由 invest 注入的清理持有。
+ * 每次只注册一类去处:页面条目由 invest 注入持有,插件详情条目由
+ * pluginNavigation 注入持有。对应能力不在时那一条不出现 —— 列表里不会留下
+ * 「有行、点了却没有去处」的条目。
  */
 function registerSeedEntries(
   slots: SlotsLike,
   entries: ReturnType<typeof seedEntries>,
-  pages: InvestPagesApi,
+  only: 'page' | 'plugin',
+  pagesStore: ValueStore<InvestPagesApi | undefined>,
+  pluginStore: ValueStore<PluginNavigationFace | undefined>,
   warn: (message: string) => void,
 ): () => void {
   let disposed = false;
@@ -149,10 +155,12 @@ function registerSeedEntries(
         if (entrySeated(slots, ME_ITEMS_SLOT, entry.id)) continue;
         const descriptor = meEntryOf(entry.component);
         const target = descriptor?.target;
-        if (target !== undefined && target.kind === 'page') {
+        if (target?.kind !== only) continue;
+        if (only === 'plugin' && pluginStore.getSnapshot() === undefined) continue;
+        if (only === 'page' && target.kind === 'page') {
           let registered = false;
           try {
-            registered = pages.registration(target.pageKind) !== undefined;
+            registered = pagesStore.getSnapshot()?.registration(target.pageKind) !== undefined;
           } catch {
             registered = false;
           }
@@ -202,6 +210,7 @@ function makeMeNavPage(deps: {
   readonly localeSource: LocaleSource;
   readonly navStore: ValueStore<InvestNavRegistry | undefined>;
   readonly pagesStore: ValueStore<InvestPagesApi | undefined>;
+  readonly pluginStore: ValueStore<PluginNavigationFace | undefined>;
   readonly report?: (event: string, fields: Record<string, string | number | boolean>) => void;
 }): (props: InvestNavPageProps) => ReactElement {
   return function MeNavPage(props: InvestNavPageProps): ReactElement {
@@ -210,6 +219,7 @@ function makeMeNavPage(deps: {
       localeSource: deps.localeSource,
       navStore: deps.navStore,
       pagesStore: deps.pagesStore,
+      pluginStore: deps.pluginStore,
       ...(props.locale === undefined ? {} : { locale: props.locale }),
       ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
       ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
@@ -248,6 +258,9 @@ export function apply(ctx: ClientCtx): void {
   const navStore = createValueStore<InvestNavRegistry | undefined>(undefined);
   const pagesStore = createValueStore<InvestPagesApi | undefined>(undefined);
   const updateStore = createValueStore<InvestUpdateFace | undefined>(undefined);
+  const pluginStore = createValueStore<PluginNavigationFace | undefined>(undefined);
+  const pluginPackage = ctx.fiber?.name ?? ME_PLUGIN_PACKAGE;
+  const seeds = seedEntries(t, createAboutStatusSource(updateStore, t), pluginPackage);
 
   declareMeSlots(ctx, slots, warn);
 
@@ -268,6 +281,20 @@ export function apply(ctx: ClientCtx): void {
     return () => {
       localeSource.set(undefined);
       disposeDictionaries();
+    };
+  });
+
+  ctx.inject(['pluginNavigation'], (injected) => {
+    const face = pluginNavigationOf(injected.get('pluginNavigation'));
+    if (face === undefined) {
+      warn('pluginNavigation 形状不符,「设置」打不开插件详情页。');
+      return undefined;
+    }
+    pluginStore.set(face);
+    const disposeSeed = registerSeedEntries(slots, seeds, 'plugin', pagesStore, pluginStore, warn);
+    return () => {
+      disposeSeed();
+      pluginStore.set(undefined);
     };
   });
 
@@ -299,6 +326,7 @@ export function apply(ctx: ClientCtx): void {
             localeSource,
             navStore,
             pagesStore,
+            pluginStore,
             ...(report === undefined ? {} : { report }),
           }),
         });
@@ -314,12 +342,7 @@ export function apply(ctx: ClientCtx): void {
       warn('invest 没有 pages 能力面:首批二级页与条目都不注册。');
     } else {
       disposePages = registerSeedPages({ pages, updateStore, translate: t, warn });
-      disposeSeedEntries = registerSeedEntries(
-        slots,
-        seedEntries(t, createAboutStatusSource(updateStore, t)),
-        pages,
-        warn,
-      );
+      disposeSeedEntries = registerSeedEntries(slots, seeds, 'page', pagesStore, pluginStore, warn);
     }
 
     return () => {

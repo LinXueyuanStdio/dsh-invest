@@ -47,7 +47,7 @@ ctx.invest.pages.register({
 });
 ```
 
-`target.kind === 'nav'` 时不压栈，直接 `ctx.invest.nav.show(navId)`。
+`target.kind === 'nav'` 时不压栈，直接 `ctx.invest.nav.show(navId)`；`target.kind === 'plugin'` 时调 `pluginNavigation.openBundle(packageName)`，打开 DSH 插件详情页。
 
 首批条目只在对应页面 kind 注册成功后才注册,列表里不会出现指向未注册页面的行。
 
@@ -70,6 +70,6 @@ src/entries.ts              条目契约 + 账本读取（下游可 value-import
 src/client/service.ts       纯类型入口（export type only）
 src/client/index.tsx        apply：声明席位、注入首批条目、注册 nav 页与动作
 src/client/components/      「我的」列表页、二级页页头与字段
-src/client/seed/            首批三个条目（更新与关于 / 数据目录 / 诊断与日志）及其二级页
+src/client/seed/            首批四个条目（设置 / 更新与关于 / 数据目录 / 诊断与日志）及其去处
 src/client/styles.ts        作用域化样式（容器查询 + 粗指针 16px）
 ```

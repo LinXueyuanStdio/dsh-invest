@@ -13,11 +13,13 @@ export const DICT_ZH = {
   'me.title': '我的',
   'me.empty.title': '暂无内容',
   'me.notice.unavailable': '「{title}」还没有接入页面。',
+  'me.notice.plugin': '插件详情页当前不可用。',
   'me.notice.failed': '打不开「{title}」,稍后再试。',
   'me.loading': '正在读取…',
   'me.retry': '重试',
   'me.rowAria': '{title}，{status}',
 
+  'entry.settings.title': '设置',
   'entry.about.title': '更新与关于',
   'entry.about.status.idle': '版本与更新',
   'entry.about.status.checking': '正在检查更新…',

@@ -49,6 +49,12 @@ export interface LocaleFace {
   subscribe(listener: () => void): () => void;
 }
 
+/** DSH 插件详情页的导航面(ui-plugin-manager 提供)。 */
+export interface PluginNavigationFace {
+  /** 打开某个 bundle 的详情页;包不存在时由宿主退回列表。 */
+  openBundle(packageName: string): void;
+}
+
 /** `ctx.invest` 里本插件用到的字段。 */
 export interface InvestFace {
   readonly features: readonly string[];

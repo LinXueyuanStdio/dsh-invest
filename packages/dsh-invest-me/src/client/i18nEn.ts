@@ -12,11 +12,13 @@ export const DICT_EN = {
   'me.title': 'Me',
   'me.empty.title': 'Nothing here',
   'me.notice.unavailable': '"{title}" has no page yet.',
+  'me.notice.plugin': 'The plugin details page is unavailable.',
   'me.notice.failed': 'Could not open "{title}"; try again later.',
   'me.loading': 'Reading…',
   'me.retry': 'Retry',
   'me.rowAria': '{title}, {status}',
 
+  'entry.settings.title': 'Settings',
   'entry.about.title': 'Updates & About',
   'entry.about.status.idle': 'Version and updates',
   'entry.about.status.checking': 'Checking for updates…',

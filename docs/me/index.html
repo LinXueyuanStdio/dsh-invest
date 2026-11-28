@@ -713,7 +713,7 @@
     页面本身不认识任何具体条目 —— 这既是它不变成第二个首页的前提,也是新增功能不需要改它的原因。
   </p>
   <div class="summary">
-    <div class="summary-card"><span class="n">3</span><span class="k2">首批条目</span></div>
+    <div class="summary-card"><span class="n">4</span><span class="k2">首批条目</span></div>
     <div class="summary-card"><span class="n">0</span><span class="k2">invest_action</span></div>
     <div class="summary-card"><span class="n">1</span><span class="k2">去处:核心页面栈</span></div>
     <div class="summary-card"><span class="n">0</span><span class="k2">常驻工作面</span></div>
@@ -767,7 +767,7 @@
           <span class="tag">进来</span>
           <h3>支持性 / 低频 / 边缘</h3>
           <ul>
-            <li>更新与关于、数据目录、诊断与日志这类「设置与支持」</li>
+            <li>设置、更新与关于、数据目录、诊断与日志</li>
             <li>以后出现的导入、导出、备份、迁移、快捷键说明</li>
           </ul>
         </div>
@@ -795,6 +795,7 @@
           <div class="sketch-me">
             <div class="sm-title">我的</div>
             <div class="sm-lede">设置、工具与低频入口</div>
+            <div class="sm-row"><span class="ic">⚙</span><span>设置</span><span class="st"></span></div>
             <div class="sm-row sel"><span class="ic">◎</span><span>更新与关于</span><span class="st">可更新至 0.2.1</span></div>
             <div class="sm-row"><span class="ic">▤</span><span>数据目录</span><span class="st">工作区与缓存</span></div>
             <div class="sm-row"><span class="ic">≋</span><span>诊断与日志</span><span class="st">客户端日志</span></div>
@@ -819,7 +820,7 @@
     <section id="prototype">
       <h2><span class="no">02</span>可点的设计稿</h2>
       <p class="lede-sm">
-        下面是一个真实可点的 mock:点三条中任意一条会压入核心页面栈的整页层,点返回回列表。
+        下面是一个真实可点的 mock:设置跳到插件详情页,其余三条压入核心页面栈的整页层。
         这里的整页层模拟核心的 <code>PageStackView</code>;dsh-invest-me 只调
         <code>ctx.invest.pages.open</code>,没有自己的栈。切换 390px 与「粗指针」可以看单列与 16px 字号。
       </p>
@@ -922,11 +923,12 @@ ctx.effect(() =&gt; ctx.slots.inject(<span class="s">'dsh-invest-me.items'</span
         <li><strong>首批条目用 priority 1000 兜底。</strong> 所属插件用同一个 id、priority 0 注册即可整条接管,不需要「我的」配合。</li>
       </ul>
 
-      <h3>3.4 首批三条</h3>
+      <h3>3.4 首批四条</h3>
       <div class="table-wrap">
 <table>
         <thead><tr><th>id</th><th>标题</th><th>一句话状态</th><th>去处</th><th>当前归属</th></tr></thead>
         <tbody>
+          <tr><td><code>settings</code></td><td>设置</td><td>—</td><td><code>plugin:dsh-invest-me</code></td><td>本包自带</td></tr>
           <tr><td><code>about</code></td><td>更新与关于</td><td>可更新至 {version} / 已是最新</td><td><code>me:about</code></td><td>本包自带</td></tr>
           <tr><td><code>data</code></td><td>数据目录</td><td>工作区与缓存位置</td><td><code>me:data</code></td><td>本包自带</td></tr>
           <tr><td><code>diagnostics</code></td><td>诊断与日志</td><td>客户端日志与运行诊断</td><td><code>me:diagnostics</code></td><td>本包自带</td></tr>
@@ -934,8 +936,8 @@ ctx.effect(() =&gt; ctx.slots.inject(<span class="s">'dsh-invest-me.items'</span
 </table>
 </div>
       <p class="small muted">
-        三条都有**已经注册**的页面 kind;实现上条目在页面 kind 注册成功之后才注册,
-        所以列表里不会出现没有实现的条目,也不会出现指向未注册页面的条目。
+        三条页面条目在页面 kind 注册成功后才注册;设置条目在 <code>pluginNavigation</code> 到位后才注册。
+        列表里不会出现没有实现的条目,也不会出现指向未注册去处的条目。
       </p>
 
       <h3>3.5 接管示例</h3>
@@ -1015,10 +1017,10 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
       <h2><span class="no">05</span>二级页路由</h2>
       <p>
         条目只声明「去处」,不自己判断怎么去。「我的」在点击时做一次解析:二级页压核心栈,
-        宿主已有页面调一级导航。
+        宿主已有页面调一级导航,插件详情页交给宿主的 <code>pluginNavigation</code>。
       </p>
 
-      <h3>5.1 两种去处</h3>
+      <h3>5.1 三种去处</h3>
       <pre><code><span class="k">type</span> MeEntryTarget =
   | {
       kind: <span class="s">'page'</span>;
@@ -1030,6 +1032,10 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
   | {
       kind: <span class="s">'nav'</span>;
       navId: string;                    <span class="c">// 一级页面 id,例如 assets</span>
+    }
+  | {
+      kind: <span class="s">'plugin'</span>;
+      packageName: string;              <span class="c">// 要打开的插件详情</span>
     };
 
 <span class="k">interface</span> MeRouteContext {
@@ -1040,6 +1046,7 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
 
       <h3>5.2 点击时发生什么</h3>
       <ol class="steps">
+        <li><strong>plugin 去处:</strong> 调 <code>ctx.pluginNavigation.openBundle(packageName)</code>;服务缺席时这一条不会注册,点击不落空。</li>
         <li><strong>nav 去处:</strong> 调 <code>ctx.invest.nav.show(navId)</code>。返回 <code>false</code> 或抛错 → 落一行「还没有接入」提示,不假装切过去了。</li>
         <li><strong>page 去处:</strong> 先看 <code>ctx.invest.pages.registration(pageKind)</code> 是否存在。不存在 → 提示;存在 → 把 params 按上下文现算(若是函数),再 <code>pages.open({ kind, params, title })</code>。</li>
         <li><strong>任何一步抛错</strong> 都折成一行可读提示,并上报一次 <code>ui.me.open { target, ok:false }</code>;不上抛、不空白、不弹系统对话框。</li>
@@ -1107,8 +1114,9 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
           <tr><td><code>slots</code></td><td>「我的」不注册;控制台一句 warn(外壳核心服务,正常部署不会缺)</td></tr>
           <tr><td><code>locale</code></td><td>界面回退英文默认字典;功能不变</td></tr>
           <tr><td><code>invest.nav</code></td><td>条目仍在,但导航组里没有「我的」</td></tr>
-          <tr><td><code>invest.pages</code></td><td>自带二级页不注册;条目点击落「还没有接入」提示</td></tr>
+          <tr><td><code>invest.pages</code></td><td>三条页面条目与二级页都不注册;设置条目不受影响</td></tr>
           <tr><td><code>invest.update</code></td><td>「更新与关于」显示「版本信息不可用」;页面说明这个部署没有更新能力</td></tr>
+          <tr><td><code>pluginNavigation</code></td><td>设置条目不注册;其余条目照常</td></tr>
           <tr><td>条目状态源</td><td>该行只少一句副标题;其余行照常</td></tr>
           <tr><td>条目目标页面</td><td>点击时提示,不压栈、不空白</td></tr>
         </tbody>
@@ -1121,10 +1129,11 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
         <li>下游插件注册一个新条目后,无需改「我的」即出现;同 id 更低 priority 能接管。</li>
         <li>条目按 order 升序;order 平手保持注册顺序;priority 平手先注册者生效。</li>
         <li>页内行是整行按钮;键盘 Tab 一次到行,Enter/Space 打开;焦点可见。</li>
-        <li>page 去处压核心页面栈,返回/Esc/浏览器返回都回列表;nav 去处切到宿主页面。</li>
-        <li>未注册页面/导航时点击只落一行提示,不抛错、不空白。</li>
+        <li>page 去处压核心页面栈,返回/Esc/浏览器返回都回列表;nav 去处切到宿主页面;plugin 去处打开插件详情页。</li>
+        <li>page/nav/plugin 服务缺席时对应条目不出现;已出现的条目点击不抛错、不空白。</li>
         <li>状态源通知后行内文字更新,列表不重排;状态读失败不影响其它行。</li>
         <li>390px 单列、无横向溢出;粗指针下标题/状态 16px,行高与返回键 ≥40px。</li>
+        <li>设置条目打开 <code>dsh-invest-me</code> 的插件详情页;<code>pluginNavigation</code> 缺席时该行不出现。</li>
         <li>中文/英文两份字典齐全;切换语言后标题、状态、页面文案都跟着换。</li>
         <li>图表、自选、画布不在「我的」的条目与页面里。</li>
       </ul>
@@ -1187,12 +1196,14 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
    ============================================================ */
 (function prototype() {
   const icons = {
+    settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14.2 3h-4.4l-.3 2.7a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.4-1a7 7 0 0 0 2 1.2l.3 2.7h4.4l.3-2.7a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2Z"/></svg>',
     about: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.8v.4"/></svg>',
     data: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3.5 7.5h6l2 2h9v8.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7.5Z"/></svg>',
     diagnostics: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 12h4l2.5-6 4 12 2.5-6h5"/></svg>',
   };
 
   const entries = [
+    { id: 'settings', title: '设置', status: '', target: 'plugin' },
     { id: 'about', title: '更新与关于', status: '可更新至 0.2.1', tone: 'accent', target: 'page' },
     { id: 'data', title: '数据目录', status: '工作区与缓存位置', target: 'page' },
     { id: 'diagnostics', title: '诊断与日志', status: '客户端日志与运行诊断', target: 'page' },
@@ -1305,6 +1316,10 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
     const id = button.dataset.id;
     const entry = entries.find((one) => one.id === id);
     if (!entry) return;
+    if (entry.target === 'plugin') {
+      showToast('打开插件详情页');
+      return;
+    }
     openPage(id);
   });
 
