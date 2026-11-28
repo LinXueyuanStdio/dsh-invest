@@ -1,0 +1,230 @@
+/**
+ * 「我的」列表页。
+ *
+ * 这里**不认识任何具体条目**:只读 `dsh-invest-me.items` 的账本、投影出标题/图标/
+ * 状态,并按条目自己声明的去处压栈或切一级页面。新增一个功能不需要改这个文件。
+ *
+ * 不可用不是渲染期判据:条目所属插件可能比「我的」晚挂载。所以行永远可点,点击时
+ * 再看页面是否注册;打不开就落一行可读的提示,而不是把行灰掉却没人解释。
+ *
+ * @module dsh-invest-me/client/components/me-page
+ */
+
+import { createElement, useCallback, useMemo, useState, type ReactElement, type ReactNode } from 'react';
+import type { InvestNavRegistry, InvestPagesApi } from 'dsh-invest/client/service';
+import {
+  meStatusSourceOf,
+  meTextOf,
+  readMeEntries,
+  readMeStatus,
+  type MeEntryView,
+  type MeRouteContext,
+} from '../../entries.ts';
+import { ME_ITEMS_SLOT } from '../constants.ts';
+import { useLocaleFace, useLocaleRevision, useSlotEntries, useStatusRevision, useValue } from '../hooks.ts';
+import { boundTranslate, type LocaleSource, type Translate } from '../i18n.ts';
+import type { ValueStore } from '../store.ts';
+import type { SlotsLike } from '../types.ts';
+
+/** 列表页入参。 */
+export interface MePageProps {
+  readonly slots: SlotsLike;
+  readonly localeSource: LocaleSource;
+  readonly navStore: ValueStore<InvestNavRegistry | undefined>;
+  readonly pagesStore: ValueStore<InvestPagesApi | undefined>;
+  readonly locale?: string;
+  readonly sessionId?: string;
+  readonly workspace?: string;
+  readonly report?: (event: string, fields: Record<string, string | number | boolean>) => void;
+}
+
+/** 默认图标:条目没给图标时留一个同尺寸的占位,行高不塌。 */
+function defaultIcon(): ReactElement {
+  return createElement('svg', {
+    width: 20,
+    height: 20,
+    viewBox: '0 0 20 20',
+    fill: 'none',
+    'aria-hidden': 'true',
+  }, createElement('circle', {
+    cx: 10,
+    cy: 10,
+    r: 3.4,
+    stroke: 'currentColor',
+    strokeWidth: 1.5,
+  }));
+}
+
+/** 一行的状态投影(订阅源变化就重读)。 */
+function useEntryStatus(entry: MeEntryView): ReturnType<typeof readMeStatus> {
+  const source = useMemo(() => meStatusSourceOf(entry.descriptor.status), [entry]);
+  const revision = useStatusRevision(source);
+  // revision 是触发重读的版本号;读的值本身不参与 memo 依赖。
+  return useMemo(() => readMeStatus(entry.descriptor.status), [entry, revision]);
+}
+
+/** 一行。 */
+function EntryRow(props: {
+  readonly entry: MeEntryView;
+  readonly t: Translate;
+  readonly onOpen: (entry: MeEntryView) => void;
+}): ReactElement {
+  const { entry, t } = props;
+  const status = useEntryStatus(entry);
+  let icon: ReactNode = defaultIcon();
+  try {
+    icon = entry.descriptor.icon?.(20) ?? defaultIcon();
+  } catch {
+    icon = defaultIcon();
+  }
+  const label = status === undefined
+    ? entry.title
+    : t('me.rowAria', { title: entry.title, status: status.text });
+  return createElement(
+    'li',
+    { className: 'dsh-invest-me-item' },
+    createElement(
+      'button',
+      {
+        type: 'button',
+        className: 'dsh-invest-me-row',
+        'data-entry-id': entry.id,
+        'aria-label': label,
+        title: label,
+        onClick: () => { props.onOpen(entry); },
+      },
+      createElement('span', { className: 'dsh-invest-me-row-icon', 'aria-hidden': 'true' }, icon),
+      createElement(
+        'span',
+        { className: 'dsh-invest-me-row-copy' },
+        createElement('span', { className: 'dsh-invest-me-row-title' }, entry.title),
+        status === undefined
+          ? null
+          : createElement('span', {
+              className: 'dsh-invest-me-row-status',
+              'data-tone': status.tone ?? 'default',
+            }, status.text),
+      ),
+      createElement('span', { className: 'dsh-invest-me-row-chevron', 'aria-hidden': 'true' }, '›'),
+    ),
+  );
+}
+
+/**
+ * 「我的」列表页。
+ * @param props - 见 {@link MePageProps}。
+ * @returns 整页内容。
+ */
+export function MePage(props: MePageProps): ReactElement {
+  const face = useLocaleFace(props.localeSource);
+  const localeRevision = useLocaleRevision(face);
+  const t = useMemo(() => boundTranslate(face), [face, localeRevision]);
+  const ledger = useSlotEntries(props.slots, ME_ITEMS_SLOT);
+  // 语言变化要让标题/状态重新求值:条目的 title/status 是 thunk,不是冻住的字符串。
+  const entries = useMemo(() => readMeEntries(ledger), [ledger, face, localeRevision]);
+  const nav = useValue(props.navStore);
+  const pages = useValue(props.pagesStore);
+  const [notice, setNotice] = useState<string | undefined>(undefined);
+
+  const fail = useCallback((entry: MeEntryView, reason: 'unavailable' | 'failed'): void => {
+    setNotice(reason === 'unavailable'
+      ? t('me.notice.unavailable', { title: entry.title })
+      : t('me.notice.failed', { title: entry.title }));
+    props.report?.('ui.me.open', { target: entry.descriptor.target.kind, ok: false });
+  }, [props.report, t]);
+
+  const open = useCallback((entry: MeEntryView): void => {
+    const target = entry.descriptor.target;
+    const context: MeRouteContext = {
+      ...(props.locale === undefined ? {} : { locale: props.locale }),
+      ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
+      ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
+    };
+
+    if (target.kind === 'nav') {
+      let opened = false;
+      try {
+        opened = nav?.show(target.navId) === true;
+      } catch {
+        opened = false;
+      }
+      if (!opened) {
+        fail(entry, 'unavailable');
+        return;
+      }
+      setNotice(undefined);
+      props.report?.('ui.me.open', { target: 'nav', ok: true });
+      return;
+    }
+
+    if (pages === undefined) {
+      fail(entry, 'unavailable');
+      return;
+    }
+    let registered = false;
+    try {
+      registered = pages.registration(target.pageKind) !== undefined;
+    } catch {
+      registered = false;
+    }
+    if (!registered) {
+      fail(entry, 'unavailable');
+      return;
+    }
+
+    let params: Record<string, unknown> = {};
+    try {
+      params = typeof target.params === 'function'
+        ? { ...target.params(context) }
+        : { ...(target.params ?? {}) };
+    } catch {
+      fail(entry, 'failed');
+      return;
+    }
+    const rawTitle = target.title === undefined ? entry.title : meTextOf(target.title, entry.title);
+    const title = rawTitle.trim() === '' ? entry.title : rawTitle;
+    try {
+      pages.open({ kind: target.pageKind, params, title });
+    } catch {
+      fail(entry, 'failed');
+      return;
+    }
+    setNotice(undefined);
+    props.report?.('ui.me.open', { target: 'page', ok: true });
+  }, [fail, nav, pages, props.locale, props.report, props.sessionId, props.workspace]);
+
+  return createElement(
+    'div',
+    { className: 'dsh-invest-me-root' },
+    createElement(
+      'div',
+      { className: 'dsh-invest-me-inner' },
+      createElement(
+        'header',
+        { className: 'dsh-invest-me-header' },
+        createElement('h1', { className: 'dsh-invest-me-title' }, t('me.title')),
+        createElement('p', { className: 'dsh-invest-me-lede' }, t('me.lede')),
+      ),
+      entries.length === 0
+        ? createElement(
+            'div',
+            { className: 'dsh-invest-me-empty' },
+            createElement('p', { className: 'dsh-invest-me-empty-title' }, t('me.empty.title')),
+            createElement('p', { className: 'dsh-invest-me-empty-hint' }, t('me.empty.hint')),
+          )
+        : createElement(
+            'ul',
+            { className: 'dsh-invest-me-list' },
+            ...entries.map((entry) => createElement(EntryRow, {
+              key: entry.id,
+              entry,
+              t,
+              onOpen: open,
+            })),
+          ),
+      notice === undefined
+        ? null
+        : createElement('p', { className: 'dsh-invest-me-notice', role: 'status' }, notice),
+    ),
+  );
+}
