@@ -213,6 +213,8 @@ export function CardFrame(props: CardFrameProps): ReactElement {
         className: 'dsh-invest-home-card-chip',
         'data-tone': chip.tone,
         title: chip.title,
+        // 卡片 body 不再重复过期提示后，缓存/过期章就是读屏唯一的状态出口。
+        role: chip.tone === 'cached' ? 'status' : undefined,
       },
       createElement('span', { className: 'dsh-invest-home-card-chip-dot', 'aria-hidden': 'true' }),
       createElement('span', { className: 'dsh-invest-home-card-chip-text' }, chip.label)),

@@ -169,7 +169,21 @@ describe('CardFrame:数据状态', () => {
     expect(chip?.getAttribute('data-tone')).toBe('cached');
     expect(chip?.textContent).toBe('缓存');
     expect(chip?.getAttribute('title')).toContain('14:05');
+    expect(chip?.getAttribute('role')).toBe('status');
     expect(mounted.query('article')?.getAttribute('data-cached')).toBe('true');
+  });
+
+  it('过期的非缓存帧画「可能过期」章,也是状态区', () => {
+    mounted = mount(createElement(CardFrame, {
+      card: cardOf(),
+      openable: true,
+      data: { status: 'ready', value: { n: 1 }, asOf: 1, stale: true },
+      onOpen: () => undefined,
+    }, createElement('div', null, 'body')));
+    const chip = mounted.query('.dsh-invest-home-card-chip');
+    expect(chip?.getAttribute('data-tone')).toBe('cached');
+    expect(chip?.textContent).toBe('可能过期');
+    expect(chip?.getAttribute('role')).toBe('status');
   });
 
   it('读取中 body 仍然挂载,状态章说明正在读取', () => {
@@ -194,6 +208,8 @@ describe('CardFrame:数据状态', () => {
       onOpen: () => undefined,
     }, createElement('div', null, 'body')));
     expect(mounted.query('.dsh-invest-home-card-chip')?.getAttribute('data-tone')).toBe('live');
+    // 实时章不播报:每次推送都会变的是数字,不是状态。
+    expect(mounted.query('.dsh-invest-home-card-chip')?.getAttribute('role')).toBeNull();
 
     mounted.rerender(createElement(CardFrame, {
       card: cardOf(),
