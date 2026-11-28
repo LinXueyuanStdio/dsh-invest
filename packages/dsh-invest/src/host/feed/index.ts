@@ -42,6 +42,7 @@ import { createFlightLedger, type Flight } from './flight.ts';
 import { createLru } from './lru.ts';
 import type { TrafficMeter } from './meter.ts';
 import type { OutboundGuard, Semaphore } from './guard.ts';
+import { HostGateError, type HostGate } from './host-gate.ts';
 import type { SymbolsDiskCache, SymbolsDiskEntry } from './symbols-cache.ts';
 import { createProxyFetch, parseProxyUrl, type ProxyEndpoint } from './proxy.ts';
 import { openWindows } from './session.ts';
@@ -168,12 +169,25 @@ export class FeedError extends Error {
    * `/health.errors` 把一次 404 答成两次。构造时的默认 `false` 表示「还没人计过」。
    */
   readonly counted: boolean;
+  /**
+   * 上限层建议的重试间隔（毫秒）；只有 `rate-limited` 会带。
+   *
+   * 界面据此说「约 N 秒后自动重试」，而不是让用户连点重试把上游再打一轮。
+   */
+  readonly retryAfterMs?: number;
 
-  constructor(code: FeedErrorCode, message: string, options: { readonly counted?: boolean } = {}) {
+  constructor(
+    code: FeedErrorCode,
+    message: string,
+    options: { readonly counted?: boolean; readonly retryAfterMs?: number } = {},
+  ) {
     super(message);
     this.name = 'FeedError';
     this.code = code;
     this.counted = options.counted === true;
+    if (options.retryAfterMs !== undefined && Number.isFinite(options.retryAfterMs)) {
+      this.retryAfterMs = Math.max(0, Math.round(options.retryAfterMs));
+    }
   }
 }
 
@@ -289,6 +303,17 @@ export function createFetchJson(
   options: {
     readonly meter?: TrafficMeter;
     readonly guard?: OutboundGuard;
+    /**
+     * 按主机的配额闸门。与 `guard` 是两层:
+     *
+     * · `guard` 按 **host + pathname** 退避:同一个端点失败后短时间内不再打;
+     * · `gate` 按 **host** 限速与退避:同一台主机的所有端点共用一份配额 ——
+     *   上游按 IP 记配额时,端点级退避挡不住「换个端点继续打」。
+     *
+     * 省略它 = 不设闸(测试与直接调用 `createFetchJson` 的地方)。生产路径由
+     * 运行时注入同一份实例,所以所有 provider 共用一份账。
+     */
+    readonly hostGate?: HostGate;
     readonly semaphore?: Semaphore;
     /** 结构化遥测出口;每个出站请求一条 `feed.request`。 */
     readonly telemetry?: (name: string, fields: Record<string, string | number | boolean | null>) => void;
@@ -296,16 +321,44 @@ export function createFetchJson(
 ): FetchJson {
   const meter = options.meter;
   const guard = options.guard;
+  const hostGate = options.hostGate;
   const semaphore = options.semaphore;
   const telemetry = options.telemetry;
   return async (url, init) => {
+    /*
+     * 上限在**拨号之前**,而且分两步:
+     *
+     *  1. 冷却中直接拒 —— 不带排队。已经知道这台主机在退避时,再排一秒纯属浪费;
+     *  2. 没冷却就排队拿令牌 —— 突发之外的请求按补充速度放行,而不是全打出去。
+     *
+     * 端点级退避夹在中间:它比主机级更便宜(一个 Map 查表),先在本地挡掉
+     * 「同一个端点刚坏过」的那一类。
+     */
+    const hostLeft = hostGate?.cooling(url) ?? 0;
+    if (hostLeft > 0) {
+      throw new FeedError(
+        'rate-limited',
+        `上游主机正在退避，约 ${Math.max(1, Math.ceil(hostLeft / 1000))} 秒后自动重试。`,
+        { retryAfterMs: hostLeft },
+      );
+    }
     /*
      * 退避在**拨号之前**:上一次读这个端点是超时/5xx,这一次连请求都不发。
      * 这是打断「慢链路 → 超时 → 立刻重试 → 更慢」那条死循环的唯一一刀。
      */
     const wait = guard?.admit(url);
     if (wait !== undefined) {
-      throw new FeedError('rate-limited', '上游请求正在退避，下一轮自动重试。');
+      throw new FeedError('rate-limited', '上游请求正在退避，下一轮自动重试。', { retryAfterMs: wait });
+    }
+    if (hostGate !== undefined) {
+      try {
+        await hostGate.acquire(url);
+      } catch (error) {
+        if (error instanceof HostGateError) {
+          throw new FeedError('rate-limited', error.message, { retryAfterMs: error.retryAfterMs });
+        }
+        throw error;
+      }
     }
     let signal: AbortSignal | undefined;
     let status = 0;
@@ -393,6 +446,7 @@ export function createFetchJson(
     } catch (error) {
       // 超时与网络错误都是「暂时性」:退避它,别让 5 秒一轮的调用方把它变成风暴。
       guard?.fail(url);
+      hostGate?.fail(url);
       if (isAbortError(error)) {
         // 带核心错误码：驱动自己的 classifyError 只认识各自上游的异常，不该让它
         // 把一条中文超时提示猜成 fatal（湖里曾因此把超时写成永久 error attempt）。
@@ -432,8 +486,13 @@ export function createFetchJson(
      * 状态码也是失败的一种:429 是交易所明说「别来了」,5xx 是它自己坏了。
      * 4xx 里的其余(400/404)是调用方的错 —— 退避它只会把参数错误藏起来。
      */
-    if (status >= 200 && status < 300) guard?.succeed(url);
-    else if (status === 429 || status >= 500) guard?.fail(url);
+    if (status >= 200 && status < 300) {
+      guard?.succeed(url);
+      hostGate?.succeed(url);
+    } else if (status === 429 || status >= 500) {
+      guard?.fail(url);
+      hostGate?.fail(url);
+    }
     return bytes === undefined ? { status, body } : { status, body, bytes };
   };
 }
@@ -478,6 +537,13 @@ export interface FeedTransportOptions {
   readonly meter?: TrafficMeter;
   /** 失败退避;每个工作区一份(与 meter 同生命周期)。 */
   readonly guard?: OutboundGuard;
+  /**
+   * 按主机的出站配额;进程里只该有一份(见 `host-gate.ts`)。
+   *
+   * 它按**主机**记,所以不能像 `guard` 那样按工作区各造一份 —— 同一个出口 IP
+   * 的配额不会因为页面换了工作区就重置。
+   */
+  readonly hostGate?: HostGate;
   /** 并发闸;一次 tick 里 26 个标的各一条请求,必须先排队再拨号。 */
   readonly semaphore?: Semaphore;
   /** 结构化遥测出口;每个出站请求一条 `feed.request`。 */
@@ -498,12 +564,14 @@ export interface FeedTransportOptions {
 function meterOption(options: FeedTransportOptions): {
   meter?: TrafficMeter;
   guard?: OutboundGuard;
+  hostGate?: HostGate;
   semaphore?: Semaphore;
   telemetry?: (name: string, fields: Record<string, string | number | boolean | null>) => void;
 } {
   return {
     ...(options.meter === undefined ? {} : { meter: options.meter }),
     ...(options.guard === undefined ? {} : { guard: options.guard }),
+    ...(options.hostGate === undefined ? {} : { hostGate: options.hostGate }),
     ...(options.semaphore === undefined ? {} : { semaphore: options.semaphore }),
     ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
   };

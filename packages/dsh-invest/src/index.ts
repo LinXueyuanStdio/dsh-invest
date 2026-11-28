@@ -975,6 +975,12 @@ export interface InvestHandlerExtras {
   routerStats?: () => RouterStats;
   /** bars:history 的仲裁器；缺口时 Router 保持旧行为。 */
   barSelection?: BarSelection;
+  /**
+   * `/health.pacing`：按主机的出站配额（谁在退避、排了几条、被拒了多少）。
+   *
+   * 与工作区无关：出口 IP 是整台机器的。缺席时这一段不出现（旧装配/测试替身）。
+   */
+  pacing?: () => import('./host/feed/host-gate.ts').HostGateSnapshot;
   /** 注册面的统计（venues / facets / detailProviders）。 */
   investStats?: () => InvestStats;
   /**
@@ -2586,6 +2592,12 @@ export function createInvestHandler(
          * 没了」只能靠抓包回答；有了它，一行 `curl /health` 就能看出是哪条 route。
          */
         traffic: trafficTotal(),
+        /*
+         * 按主机的出站配额：退避多久、排了几条、被拒了几次。没有这一段，
+         * 「为什么所有卡片一起没数据」就只能靠抓包 —— 而它通常就是一行
+         * `pacing.hosts` 里某台主机在冷却。
+         */
+        ...(extras?.pacing === undefined ? {} : { pacing: extras.pacing() }),
         ...(extras?.observability === undefined ? {} : { observability: extras.observability() }),
         /*
          * 行情湖的命中率:一次读是内存/实时推送/盘上/上游哪一层给的。湖如果是空转的,
@@ -5199,6 +5211,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           },
           investDirectory,
           hubStats: () => investHub.stats(),
+          pacing: () => runtime.pacing(),
           /*
            * 闭包而不是值：mux server 在这段代码**之后**才建（upgrade 注册段），
            * 而 extras 在这里就要交出去。取不到就说明这个部署没有 mux。
