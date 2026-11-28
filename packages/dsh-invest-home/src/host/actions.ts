@@ -87,7 +87,7 @@ function translate(error: unknown): never {
 function optionalBoard(value: unknown): HomeBoard | undefined {
   if (value === undefined) return undefined;
   const board = homeBoardOf(value);
-  if (board === undefined) throw codedError('bad-args', "board 只允许 'discover' 或 'hotboard'");
+  if (board === undefined) throw codedError('bad-args', "board 只允许 'discover'");
   return board;
 }
 
@@ -199,8 +199,8 @@ const DISPLAY_AT = 'home';
 /** `home.cards.set` 的参数 schema(agent 靠它自检)。 */
 const BOARD_SCHEMA = {
   type: 'string',
-  enum: ['discover', 'hotboard'],
-  description: "卡片面:discover(发现页,缺省)或 hotboard(热榜)",
+  enum: ['discover'],
+  description: "卡片面:discover(发现页,缺省)",
 } as const;
 
 const SET_ARGS = {

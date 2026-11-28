@@ -16,14 +16,14 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import type { ComponentType } from 'react';
-import type { InvestHomeTabProps } from './tab.ts';
+import type { InvestHomeTabComponent } from './tab.ts';
 
 /** 首页渲染一个 tab 需要的最小形状(都从席位条目的 options 里读)。 */
 export interface HomeTab {
   readonly id: string;
   readonly title: string;
   readonly order: number;
-  readonly component: ComponentType<InvestHomeTabProps>;
+  readonly component: InvestHomeTabComponent;
 }
 
 /**
@@ -155,7 +155,7 @@ export function readTabs(entries: readonly unknown[]): readonly HomeTab[] {
       id: candidate.id,
       title: readLabel(candidate.options['label'], candidate.id),
       order: numberOf(candidate.options['order'], 0),
-      component: candidate.component as ComponentType<InvestHomeTabProps>,
+      component: candidate.component as InvestHomeTabComponent,
     });
   }
   // JS 的 sort 稳定:order 相同的两项保留上面的顺序。

@@ -55,16 +55,6 @@ export const DICT_ZH = {
 
   'tab.hot': '热榜',
 
-  'hotboard.customize': '自定义热榜',
-  'hotboard.allHidden': '热榜卡片都关掉了',
-  'hotboard.allHiddenHint': '用「自定义热榜」把想看的卡片打开。',
-  'hotboard.more': '查看更多',
-  'hotboard.unavailable': '数据面不可用',
-  'hotboard.page.title': '同花顺热榜',
-  'hotboard.page.subtitle': '按人气排名的日榜',
-  'hotboard.back': '返回',
-  'hotboard.rank.up': '排名上升 {count} 位',
-  'hotboard.rank.down': '排名下降 {count} 位',
 
   'cards.label': '首页卡片',
   'cards.customize': '自定义首页',

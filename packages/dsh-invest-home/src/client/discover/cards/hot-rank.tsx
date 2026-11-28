@@ -5,7 +5,7 @@
  * 第二行。整页(点卡片或底部「查看更多」)多画名次变化与标签 —— 十行以内看的是
  * 「现在谁最热」,不是「它比昨天升了几位」。
  *
- * @module dsh-invest-home/client/hotboard/cards/hot-rank
+ * @module dsh-invest-home/client/discover/cards/hot-rank
  */
 
 import { createElement, type ReactElement } from 'react';

@@ -424,11 +424,14 @@ export const HOME_CSS = `
    * 必须 border-box:flex-basis 的 100% 是对内容盒算的,加了 28px 内边距后
    * 每页会比视口宽 28px,transform 一联动整页就右移并被裁掉一条。
    */
-  --home-panel-inline: 14px;
   box-sizing: border-box;
   flex: 0 0 100%;
   min-width: 0;
-  padding: 10px var(--home-panel-inline) 18px;
+  padding: 10px 14px 18px;
+}
+
+.dsh-invest-home-panel.is-bleed {
+  padding-inline: 0;
 }
 
 .dsh-invest-home-discover-cards {
@@ -499,10 +502,6 @@ export const HOME_CSS = `
  * 热榜只有两张默认卡(下游可以加),固定 4/6 列会让卡片挤在左侧、右半边留白。
  * 这里按**能放几列放几列**并让空轨道坍塌:两张卡在宽容器里各占一半。
  */
-.dsh-invest-home-discover-cards[data-board='hotboard'] .dsh-invest-home-masonry {
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-}
-
 @container (min-width: 2680px) {
   .dsh-invest-home-masonry {
     grid-template-columns: repeat(8, minmax(0, 1fr));
@@ -1647,8 +1646,11 @@ export const HOME_CSS = `
   }
 
   .dsh-invest-home-panel {
-    --home-panel-inline: 10px;
-    padding-inline: var(--home-panel-inline);
+    padding-inline: 10px;
+  }
+
+  .dsh-invest-home-panel.is-bleed {
+    padding-inline: 0;
   }
 
   .dsh-invest-home-empty {
@@ -1710,11 +1712,6 @@ export const HOME_CSS = `
 }
 
 /* ── 热榜卡片 body(卡片本身走发现页同一套外框与网格) ───────────────── */
-.dsh-invest-home-hotboard-unavailable {
-  padding: 24px 14px;
-  color: var(--home-muted);
-  font-size: 12px;
-}
 
 .dsh-invest-home-hotrank-more:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--home-accent) 65%, transparent);
@@ -1722,21 +1719,8 @@ export const HOME_CSS = `
 }
 
 /* 骨架与真行同一套网格,数据到达时列表不跳。 */
-.dsh-invest-home-hotboard-skeleton {
-  display: flex;
-  flex-direction: column;
-}
 
-.dsh-invest-home-hotboard-skel {
-  display: block;
-  height: 10px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--home-text) 7%, transparent);
-}
 
-.dsh-invest-home-hotboard-skel.is-rank { width: 18px; height: 18px; border-radius: 6px; }
-.dsh-invest-home-hotboard-skel.is-name { width: 46%; }
-.dsh-invest-home-hotboard-skel.is-pct { width: 46px; justify-self: end; }
 
 .dsh-invest-home-sr {
   position: absolute;
@@ -2198,8 +2182,6 @@ export const HOME_CSS = `
   flex-direction: column;
   gap: 8px;
   min-width: 0;
-  /* 榜单页贴边：抵消 tab 面板的横向留白，表头/行自己只留 4px。 */
-  margin-inline: calc(-1 * var(--home-panel-inline, 14px));
   padding: 4px 0 20px;
   overflow: hidden;
 }
@@ -2209,6 +2191,7 @@ export const HOME_CSS = `
   gap: 4px;
   min-width: 0;
   max-width: 100%;
+  margin-inline: auto;
   overflow-x: auto;
   padding: 2px 2px 6px;
   scrollbar-width: none;

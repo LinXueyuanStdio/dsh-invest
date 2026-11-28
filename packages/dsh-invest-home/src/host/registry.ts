@@ -114,13 +114,13 @@ export interface CreateHomeCardsServiceOptions {
  *
  * **只增不减**:消费方用 `includes()` 探测,删掉一项等于让旧界面静默降级。
  */
-const FEATURES: readonly string[] = Object.freeze(['cards', 'layout', 'actions', 'catalog', 'hotboard']);
+const FEATURES: readonly string[] = Object.freeze(['cards', 'layout', 'actions', 'catalog']);
 
 /** 补丁里的 board;认不出是 `bad-args`,缺省发现页(旧客户端的语义)。 */
 function boardOfPatch(input: HomeLayoutPatch): HomeBoard {
   if (input.board === undefined) return DEFAULT_HOME_BOARD;
   const board = homeBoardOf(input.board);
-  if (board === undefined) throw new BadLayoutArgsError('board 只允许 \'discover\' 或 \'hotboard\'');
+  if (board === undefined) throw new BadLayoutArgsError('board 只允许 \'discover\'');
   return board;
 }
 
@@ -312,13 +312,7 @@ export function createHomeCardsService(options: CreateHomeCardsServiceOptions): 
   void db.subscribe((board) => notifyLayout(board));
   void registry.subscribe((board) => {
     notify(catalogListeners, '目录');
-    // 注册/卸载只影响一张卡所属的面;`undefined`(释放)按两个面都通知。
-    if (board === undefined) {
-      notifyLayout('discover');
-      notifyLayout('hotboard');
-      return;
-    }
-    notifyLayout(board);
+    notifyLayout(board ?? 'discover');
   });
 
   const snapshotOf = (board: HomeBoard, base: LayoutDbSnapshot): HomeLayoutSnapshot => {

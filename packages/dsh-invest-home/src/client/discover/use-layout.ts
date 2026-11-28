@@ -403,7 +403,7 @@ export function createLayoutHub(): LayoutHub {
   return {
     attach(data) {
       if (feeds.size > 0 || data === undefined) return;
-      for (const board of ['discover', 'hotboard'] as const) {
+      for (const board of ['discover'] as const) {
         feeds.set(board, createLayoutFeed(data, board));
       }
       // 先把 attach 之前就来的订阅补上:它们不该因为提供顺序而永远收不到帧。

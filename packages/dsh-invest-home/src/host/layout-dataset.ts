@@ -45,14 +45,14 @@ export function createLayoutDataset(service: InvestHomeCardsService): DatasetPro
     id: LAYOUT_DATASET_ID,
     title: { zh: '首页布局', en: 'Home layout' },
     description: {
-      zh: '卡片的顺序、启停与跨度(params.board = discover / hotboard);控制数据,随写路径推送',
-      en: 'Card order, enabled state and spans (params.board = discover / hotboard); control data pushed on every write',
+      zh: '卡片的顺序、启停与跨度(params.board = discover);控制数据,随写路径推送',
+      en: 'Card order, enabled state and spans (params.board = discover); control data pushed on every write',
     },
     params: {
       board: {
         type: 'string',
         title: 'Board',
-        description: "discover | hotboard(缺省 discover)",
+        description: "discover(缺省 discover)",
       },
     },
     control: true,

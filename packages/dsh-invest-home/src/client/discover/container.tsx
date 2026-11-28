@@ -36,7 +36,7 @@ import type {
 } from '../../shared/cards.ts';
 import { HOME_CARD_SEED } from '../../shared/catalog.ts';
 import { fullCardId } from '../../shared/card-id.ts';
-import { HOME_CARDS_SLOT, HOME_HOTBOARD_CARDS_SLOT } from '../constants.ts';
+import { HOME_CARDS_SLOT } from '../constants.ts';
 import type { HomeBoard } from '../../shared/boards.ts';
 import type { HomeLayoutPatch, HomeLayoutSnapshot } from '../../host/registry.ts';
 import { CardFrame } from './card-frame.tsx';
@@ -365,7 +365,7 @@ export function DiscoverContainer(props: DiscoverContainerProps): ReactElement {
   const { config, components, locale } = props;
   const t = (key: DictKey): string => dictionaryFor(locale)[key];
   const cardsSlot = props.cardsSlot
-    ?? (props.board === 'hotboard' ? HOME_HOTBOARD_CARDS_SLOT : HOME_CARDS_SLOT);
+    ?? HOME_CARDS_SLOT;
   const copy = props.copy ?? {
     customize: t('cards.customize'),
     customizeTitle: t('cards.customize.title'),
@@ -435,19 +435,6 @@ export function DiscoverContainer(props: DiscoverContainerProps): ReactElement {
     }));
   });
   if (dragging && drag.targetIndex === views.length) slots.push(dragLine('line-end'));
-
-  /*
-   * 热榜没有「期望目录」的客户端副本(卡片元数据在宿主半),所以拿不到布局快照时
-   * 不能退回发现页的 seed —— 那会把十张发现页占位画进热榜。这里只说明还在同步。
-   */
-  if (config === undefined && props.board === 'hotboard') {
-    return createElement('section', {
-      className: 'dsh-invest-home-discover-cards',
-      'aria-label': copy.customize,
-    },
-    createElement('p', { className: 'dsh-invest-home-discover-placeholder-status', role: 'status' },
-      t('cards.customize.syncing')));
-  }
 
   return createElement('section', {
     className: 'dsh-invest-home-discover-cards',
