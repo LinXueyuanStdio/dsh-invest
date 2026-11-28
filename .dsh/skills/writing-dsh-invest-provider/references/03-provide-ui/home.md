@@ -10,15 +10,14 @@
 
 - 首页在 `shell.overlay` 里放一个**画 `null`** 的条目，只把子席位写进 `children` 表
   （`packages/dsh-invest-home/src/client/index.tsx:284-304`）。
-- 内建发现 tab（order 30）由首页自己注册，`priority: -1`
-  （`packages/dsh-invest-home/src/client/index.tsx:349-389`）。
+- 内建发现 tab（order 30）与热榜 tab（order 40）由首页自己注册，`priority: -1`
+  （`packages/dsh-invest-home/src/client/index.tsx`）。
 - 读账本的规则三处共用：**同位置取 `priority` 最小的一条；相同 priority 取先注册的**
   （`packages/dsh-invest-home/src/client/slots.ts:119-130`）。`id` 重复也按这条遮蔽。
 - 读不出组件的条目（`component` 不是函数/对象）在入口就被丢掉；list 席位还要求非空 `id`
   （`packages/dsh-invest-home/src/client/slots.ts:93-112`）。
 
-四个席位（原热榜的 `hotboard` / `hotboard.cards` 两个席位已随旧热榜 tab 下线，榜单页
-按新的分类榜单架构重建，别再往里注册）：
+五个席位（原热榜的 `hotboard` / `hotboard.cards` 两个席位已下线，别再往里注册）：
 
 | 席位名 | kind | 谁声明 | 你往里放什么 |
 |---|---|---|---|
@@ -26,6 +25,7 @@
 | `dsh-invest-home.discover` | single | 首页的发现 tab 条目 | 整页替换发现面（默认面 priority 1000） |
 | `dsh-invest-home.cards` | list | 首页的默认发现面条目（`packages/dsh-invest-home/src/client/index.tsx:322-336`） | 一张卡片的**组件**（id 与宿主元数据对齐） |
 | `dsh-invest-home.card-details` | list | 首页挂在 `shell.overlay` 的空条目 | 卡片详情组件 |
+| `dsh-invest-home.rankings` | list | 首页的热榜 tab 条目 | 一条榜：描述符挂在组件 `.ranking` 上 |
 
 ⚠️ **先声明后注册**：宿主的席位系统要求席位已声明，`slots.register` 才不抛。所以一律用
 `ctx.slots.inject(NAME, () => ctx.slots.register(...))`，不要直接 `register`。
@@ -51,7 +51,7 @@ export function apply(ctx: ClientCtx): void {
       return ctx.slots!.register({
         name: HOME_TABS_SLOT,
         id: 'acme:feed',        // 稳定 id；见下
-        order: 10,              // 升序；内建发现 30
+        order: 10,              // 升序；内建发现 30、热榜 40
         label: () => t('acme.feed'),   // thunk 才跟随语言
       }, FeedTab);
     } catch (error) {
@@ -72,7 +72,7 @@ function FeedTab(props: InvestHomeTabProps) {
 | 字段 | 语义 |
 |---|---|
 | `id` | **没有命名空间校验**。内建与 viben 用裸 slug（`discover` / `following`）；建议用 `<plugin>:<local>` 避免跨插件撞名 —— 撞了按 priority 决定谁赢 |
-| `priority` | 缺省 0。同 id 取**最小**；内建发现是 **-1**，想覆盖它得 `<= -2` |
+| `priority` | 缺省 0。同 id 取**最小**；内建发现/热榜是 **-1**，想覆盖得 `<= -2` |
 | `order` | 升序，缺省 0。`order` 缺省会排到最前面，甚至成为默认落点 |
 | `label` | 字符串或 thunk；thunk 抛错会**回退成 id**（不是空标题） |
 | 组件 props | `InvestHomeTabProps`：`locale?` / `active` / `warm?` / `sessionId?` / `workspace?` / `renderSlot?` / `search` / `onSignIn?`（`packages/dsh-invest-home/src/client/tab.ts:14-46`） |
@@ -224,16 +224,58 @@ type HomeCardTarget =
 `apply` 只注册账号协议与两个 tab，`src/index.ts` 里也没有 `investHomeCards` 注入。
 别把它当卡片先例（`integrations/dsh-invest-provider-viben/src/client/index.tsx:84-215`）。
 
-## 4 · 热榜卡片（已迁到发现面）
+## 4 · 热榜：分类榜单席位
 
-原「热榜」tab 里的三张卡（同花顺热榜、全市场龙虎榜、东财人气榜）现在都挂在发现面；
-7×24 资讯那张已移除（发现页末尾本来就有同一条 dataset 的无限加载信息流）。注册方式与
-任何一张发现页卡片相同：宿主半 `board` 缺省、浏览器半注册到
-`dsh-invest-home.cards`。`board: 'hotboard'` 的两半写法不要再使用 —— 没有 tab 声明那个
-面了，组件注册进去也不会被渲染。
+热榜 tab（id `hot`，order 40）是一个分类榜单页，不再是卡片网格。原热榜的三张卡
+（同花顺热榜 / 全市场龙虎榜 / 东财人气榜）留在发现面当预告；旧 `home:hot` 整页已退役。
 
-榜单页会以新的分类榜单架构重建（见 `docs/superpowers/specs/` 里的设计稿）。
+### 4.1 一条榜
 
+席位 `dsh-invest-home.rankings`（list），**一条榜一个条目**。描述符挂在注册组件的
+`.ranking` 上：宿主的 list 席位只保留 `options` 的 `id / order / priority`，其余字段
+注册时被丢掉；`label` 只收 string/thunk，所以双语文案也在描述符里。
+
+```tsx
+import type {
+  HomeRankingsSlotName,
+  RankingPanelComponent,
+  RankingPanelProps,
+} from 'dsh-invest-home/client/service';
+
+const SLOT: HomeRankingsSlotName = 'dsh-invest-home.rankings';
+
+const entry = {
+  id: 'acme:limit-up',
+  label: { zh: '涨停', en: 'Limit up' },
+  order: 40,
+  category: 'a-share',                    // 已知类目见 shared/rankings.ts
+  dataset: { id: 'acme:limit-up', params: { limit: 100 } },
+  itemsPath: 'rows',
+  row: { idPath: 'ticker', namePath: 'name', codePath: 'ticker', subtitlePath: 'reason' },
+  columns: [
+    { key: 'changePct', label: { zh: '涨跌', en: 'Change' }, path: 'changePct', kind: 'percent', tone: 'change' },
+    { key: 'streak', label: { zh: '连板', en: 'Streak' }, path: 'streak', kind: 'integer', tier: 'secondary' },
+  ],
+  instrumentOf: (row) => ({ id: `acme.stock:${String(row['ticker'])}`, name: String(row['name']) }),
+} as const;
+
+const Panel: RankingPanelComponent = Object.assign(
+  (props: RankingPanelProps) => props.renderDefault(),
+  { ranking: entry },
+);
+
+ctx.effect(() => ctx.slots.inject(SLOT, () => ctx.slots.register({
+  name: SLOT, id: entry.id, order: entry.order,
+}, Panel)), 'acme:ranking');
+```
+
+- 列 `kind`：`price` / `percent` / `money` / `integer` / `delta` / `text`；`tier` 控制
+  窄容器下是否隐藏。
+- `normalize` 在取列之前跑；`sort` 是客户端排序；`unavailablePath` + `section` 区分
+  「这组没取到」与「真的没数据」。
+- 数据行为（预取、分段渲染、状态、重试）由首页统一做，插件不要在面板里再订阅一次。
+- 完整描述符见 `dsh-invest-home/src/client/rankings/types.ts`；设计稿在
+  `docs/superpowers/specs/2026-11-28-home-ranking-design.md`。
 ## 5 · 整页替换一个面
 
 ```ts

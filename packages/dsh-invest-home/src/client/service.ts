@@ -29,6 +29,17 @@ export type {
 } from './account.ts';
 export type { InvestHomeTabProps } from './tab.ts';
 export type { HomeSurface, HomeTab } from './slots.ts';
+
+/** 榜单的纯类型契约(描述符、列、行、面板 props)。只 type 导出。 */
+export type {
+  RankingColumn,
+  RankingEntry,
+  RankingFeedState,
+  RankingInstrument,
+  RankingPanelComponent,
+  RankingPanelProps,
+  RankingRow,
+} from './rankings/types.ts';
 /*
  * 发现面的契约:外壳/外框 props(下游替换面与卡片详情组件按它们对齐)与
  * `ctx.investHome` 的完整服务面。仍然全部是 `export type` —— 本文件禁止值导出。

@@ -8,9 +8,11 @@
 
 首页自己**不认任何具体内容**：关注 / 推荐由 provider 注册进来
 （例如 [`dsh-invest-provider-viben`](../../integrations/dsh-invest-provider-viben)）；
-首页**内建**的「发现」tab 也不画具体内容 —— 它是一张卡片面：期望目录 + 宿主 join +
-布局持久化 + 自定义弹窗 + masonry 容器，卡片由数据源插件注册（宿主侧元数据 +
-浏览器侧组件）。原「热榜」tab 的卡片已全部迁到发现面，榜单页按新的分类榜单架构重建。
+首页**内建**的「发现」tab 是一张卡片面：期望目录 + 宿主 join + 布局持久化 + 自定义
+弹窗 + masonry 容器，卡片由数据源插件注册（宿主侧元数据 + 浏览器侧组件）。
+「热榜」tab 是一个**分类榜单页**：A 股 / 板块 / ETF / 可转债 / 期货 / 港股 / 美股，
+每条榜一次读完整、滚到底自动加载到全部；榜单由下游通过
+`dsh-invest-home.rankings` 席位注入。
 
 ## 运行
 
@@ -28,6 +30,7 @@ pnpm dev:web                                  # 重启 dsh web
 | 头部 | 登录头像 / 搜索浮层入口 / 消息 | 首页自己 |
 | tablist | `dsh-invest-home.tabs` 席位里的条目 | provider 注册，首页画 |
 | 发现 tab（order 30） | masonry 卡片网格 + 卡片详情栈 + 自定义布局 | **首页内建**（priority `-1`），卡片由数据源插件注册 |
+| 热榜 tab（order 40） | 二级类目 tablist + 类目内榜单 chips + 通用列表 | **首页内建**（priority `-1`），榜单由数据源插件注册 |
 | 关注 / 推荐（order 10 / 20） | provider 自己的面板 | Viben 等 provider |
 
 ## 发现页（0.2.0）
@@ -153,19 +156,25 @@ ctx.effect(() => ctx.slots.inject('dsh-invest-home.cards', () => ctx.slots.regis
 容器以 priority `1000` 注册；下游用更低的 priority 可以整页替换发现面，卸载后自动
 回到默认面。`?dsh-invest-home=default` 是只在本次页面生命周期内生效的逃生口，不写盘。
 
-## 原「热榜」tab 的卡片（已迁到发现面）
+## 热榜（分类榜单）
 
-原热榜 tab 里的三张卡现在与普通发现页卡片完全一样：
+tab 名「热榜」，id `hot`，order 40。内容不再是卡片网格，而是一个**分类榜单页**：
 
-| 卡片 id | dataset | 目标 |
-|---|---|---|
-| `dsh-invest-home:hot`（同花顺热榜） | `ths:hot-list`（`limit: 10, period: 'day'`） | 页面栈整页 `home:hot`（50 名，带名次变化与标签） |
-| `eastmoney:lhb`（全市场龙虎榜） | `eastmoney:lhb` | 卡片详情 |
-| `eastmoney:hot-rank`（东财人气榜） | `eastmoney:hot-rank` | 卡片详情 |
+- 二级 tablist：A 股 / 板块 / ETF / 可转债 / 期货 / 港股 / 美股；
+- 每个类目下一条或多条榜（如 A 股的涨幅 / 人气 / 主力净流入 / 涨停 / 龙虎榜），
+  多条时用 chips 切换；
+- 每条榜一次读取 dataset 的完整载荷（不逐页订阅），首屏显示 20 行，滚到底自动补到
+  全部；没有「加载更多」按钮，也没有第二层榜单详情页；
+- 非当前类目只预取首帧就退订；切回来先画缓存再订阅；首页 tab 不活跃时全部退订。
 
-宿主半缺省 `board`、浏览器半注册到 `dsh-invest-home.cards`；`board: 'hotboard'` 的
-两半写法不再使用。旧热榜 tab 已下线，榜单页会以新的分类榜单架构重建。
+内置榜单由数据所在的 provider 注册：东财（A 股 / 板块 / ETF / 港股 / 美股）、新浪
+（可转债）；同花顺人气与四家期货交易所（host-only，没有客户端半）暂由首页 fallback
+注册。下游加榜走下面的榜单席位，不用改首页。
 
+发现页还保留三张原热榜卡（同花顺热榜 / 东财龙虎榜 / 东财人气榜）作为前 10 名预告；
+发现页的热榜卡没有「查看更多」，旧 `home:hot` 整页已经退役。
+
+## 对外契约
 ## 对外契约
 
 ### 1. tablist 席位 `dsh-invest-home.tabs`
@@ -190,24 +199,77 @@ ctx.effect(() => ctx.slots.inject('dsh-invest-home.tabs', () => ctx.slots.regist
 
 > 宿主的席位核心要求**先声明后注册**，而声明可以挂在任何一个条目的 `children` 表里：
 > `dsh-invest-home.tabs` 由核心的投资 tab 正文条目声明；发现 tab 的条目声明
-> `dsh-invest-home.discover`；默认面声明自己的卡片 list 席位；`dsh-invest-home.card-details`
-> 挂在 `shell.overlay` 的空条目上。页面渲染仍然由首页接管。
+> `dsh-invest-home.discover`；热榜 tab 的条目声明 `dsh-invest-home.rankings`；
+> 默认面声明自己的卡片 list 席位；`dsh-invest-home.card-details` 挂在
+> `shell.overlay` 的空条目上。页面渲染仍然由首页接管。
 
-四个席位（原热榜的两个席位已随旧 tab 下线）：
+五个席位：
 
 | 席位 | 形状 | 下游注册什么 |
 |---|---|---|
 | `dsh-invest-home.discover` | single | 整页替换的发现面（priority 更低的赢） |
 | `dsh-invest-home.cards` | list | 单卡组件，id = 卡 id |
 | `dsh-invest-home.card-details` | list | 单卡详情组件，id = 卡 id |
+| `dsh-invest-home.rankings` | list | 一条榜：描述符挂在组件 `.ranking` 上 |
 
-### 2. 服务面 `ctx.investHome`
+### 2. 榜单席位 `dsh-invest-home.rankings`
+
+一个 `list` 席位，**一条榜一个条目**。描述符挂在注册组件的 `.ranking` 上：宿主的
+list 席位只保留 `options` 的 `id / order / priority`，其余字段注册时会被丢掉。
+
+```ts
+import type {
+  HomeRankingsSlotName,
+  RankingPanelComponent,
+  RankingPanelProps,
+} from 'dsh-invest-home/client/service';
+
+const SLOT: HomeRankingsSlotName = 'dsh-invest-home.rankings';
+
+const entry = {
+  id: 'acme:limit-up',
+  label: { zh: '涨停', en: 'Limit up' },
+  order: 40,
+  category: 'a-share',                 // 已知类目；新类目带 categoryLabel/categoryOrder
+  dataset: { id: 'acme:limit-up', params: { limit: 100 } },
+  itemsPath: 'rows',
+  row: { idPath: 'ticker', namePath: 'name', codePath: 'ticker', subtitlePath: 'reason' },
+  columns: [
+    { key: 'changePct', label: { zh: '涨跌', en: 'Change' }, path: 'changePct', kind: 'percent', tone: 'change' },
+    { key: 'streak', label: { zh: '连板', en: 'Streak' }, path: 'streak', kind: 'integer', tier: 'secondary' },
+  ],
+  instrumentOf: (row) => ({ id: `acme.stock:${String(row['ticker'])}`, name: String(row['name']) }),
+} as const;
+
+const Panel: RankingPanelComponent = Object.assign(
+  (props: RankingPanelProps) => props.renderDefault(),
+  { ranking: entry },
+);
+
+ctx.effect(() => ctx.slots.inject(SLOT, () => ctx.slots.register({
+  name: SLOT,
+  id: entry.id,
+  order: entry.order,
+}, Panel)), 'acme:ranking');
+```
+
+- 列 `kind`：`price` / `percent` / `money` / `integer` / `delta` / `text`；`tier` 控制
+  窄容器下是否隐藏。
+- `normalize` 在取列之前跑（期货用它把 `close/prevSettle` 算成涨跌幅）；`sort` 在
+  客户端排序；`unavailablePath` + `section` 区分「这组没取到」与「真的没数据」。
+- 类目 id 见 `src/shared/rankings.ts`；新类目在条目里带 `categoryLabel` +
+  `categoryOrder`。
+- 数据行为由首页统一做：预取、分段渲染、状态、重试；不要在自己的面板里再订阅一次。
+
+### 3. 服务面 `ctx.investHome`
+
+
 
 首页提供 `ctx.investHome`（旧名 `InvestHomeRegistry`，类型就是 `InvestHomeService`）：
 
 ```ts
 interface InvestHomeService extends InvestHomeAccountRegistry {
-  readonly features: readonly string[];   // cards / cardDetails / surfaces / hotboard / search / layout
+  readonly features: readonly string[];   // cards / cardDetails / surfaces / rankings / hotboard / search / layout
   subscribeLayout(listener: () => void): () => void;
   saveLayout(patch: HomeLayoutPatch): Promise<HomeLayoutSnapshot>;
   registerSearch(provider: InvestHomeSearchProvider): () => void;

@@ -39,7 +39,7 @@ test.describe('US-1 首页', () => {
     }
 
     // ── 第二行:provider 注入的关注/推荐 + 内建的发现/热榜 ──────────────
-    const tabs = root.getByRole('tab');
+    const tabs = root.locator('.dsh-invest-home-tab');
     await expect(tabs).toHaveCount(4);
     await expect(tabs.nth(0)).toHaveText(/关注|Following/);
     await expect(tabs.nth(1)).toHaveText(/推荐|For you/);
@@ -48,7 +48,7 @@ test.describe('US-1 首页', () => {
 
     // ── 默认落在「发现」:匿名首屏先给内容,而不是登录引导 ────────────
     await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
-    const activePanel = root.locator('[role="tabpanel"]:not([aria-hidden="true"])');
+    const activePanel = root.locator('.dsh-invest-home-panel:not([aria-hidden="true"])');
     await expect(activePanel.locator('.dsh-invest-home-masonry .dsh-invest-home-card'))
       .toHaveCount(10, { timeout: 20_000 });
     await expect(activePanel).toContainText(/今天炒什么|What's hot today/);
@@ -59,7 +59,7 @@ test.describe('US-1 首页', () => {
     // ── 「关注」未登录:卡片里就有登录按钮,点了直接开账号弹窗 ────────
     await tabs.nth(0).click();
     await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
-    const loginPanel = root.locator('[role="tabpanel"]:not([aria-hidden="true"])');
+    const loginPanel = root.locator('.dsh-invest-home-panel:not([aria-hidden="true"])');
     await expect(loginPanel).toContainText(/登录后查看关注|Sign in to see Following/);
     await loginPanel.getByRole('button', { name: /^Sign in$|^登录$/ }).click();
     await expect(auth).toBeVisible();
@@ -121,7 +121,7 @@ test.describe('US-1 首页', () => {
     // ── 缓存:切回发现,卡片立刻还在(页被卸载过就得重新等首屏 10 张) ──
     // 不要求恰好 10 张:预热/补页可能已经在发现页后面追加了 feed 卡。
     await tabs.nth(2).click();
-    const cachedCards = root.locator('[role="tabpanel"]:not([aria-hidden="true"]) .dsh-invest-home-masonry .dsh-invest-home-card');
+    const cachedCards = root.locator('.dsh-invest-home-panel:not([aria-hidden="true"]) .dsh-invest-home-masonry .dsh-invest-home-card');
     await expect.poll(() => cachedCards.count(), { timeout: 20_000 }).toBeGreaterThanOrEqual(10);
     await page.waitForTimeout(350);
 
