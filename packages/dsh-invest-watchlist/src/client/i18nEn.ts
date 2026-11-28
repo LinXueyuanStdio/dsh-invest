@@ -383,8 +383,10 @@ export const DICT_EN = {
   'field.turnover': 'Turnover',
   'field.vr': 'Volume ratio',
   'field.pe': 'PE',
+  'field.pe-static': 'PE (static)',
   'field.pb': 'PB',
   'field.market-cap': 'Market cap',
+  'field.float-market-cap': 'Float cap',
   'field.funding': 'Funding',
 
 } as const satisfies Record<DictKey, string>;

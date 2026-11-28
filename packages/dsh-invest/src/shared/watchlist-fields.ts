@@ -16,8 +16,10 @@ export const WATCHLIST_FIELD_CATALOG: readonly WatchlistFieldDecl[] = [
   { id: 'turnover', kind: 'percent' },
   { id: 'vr', kind: 'ratio' },
   { id: 'pe', kind: 'ratio' },
+  { id: 'pe-static', kind: 'ratio' },
   { id: 'pb', kind: 'ratio' },
   { id: 'market-cap', kind: 'number' },
+  { id: 'float-market-cap', kind: 'number' },
   { id: 'funding', kind: 'percent', precision: 4 },
 ];
 
