@@ -25,7 +25,7 @@ interface Registration {
 }
 
 /** 一个够真的宿主替身。 */
-function makeHost(options: { omitNav?: boolean; omitPages?: boolean; omitActions?: boolean; update?: InvestUpdateFace } = {}) {
+function makeHost(options: { omitNav?: boolean; omitPages?: boolean; omitActions?: boolean; failPages?: readonly string[]; update?: InvestUpdateFace } = {}) {
   const registrations: Registration[] = [];
   const listeners = new Map<string, Set<() => void>>();
   const navEntries: Array<Record<string, unknown>> = [];
@@ -84,6 +84,7 @@ function makeHost(options: { omitNav?: boolean; omitPages?: boolean; omitActions
 
   const pages = {
     register(registration: { kind: string }) {
+      if (options.failPages?.includes(registration.kind) === true) throw new Error(`page ${registration.kind} unavailable`);
       if (pageRegistrations.has(registration.kind)) throw new Error(`duplicate page ${registration.kind}`);
       pageRegistrations.set(registration.kind, registration);
       return () => { pageRegistrations.delete(registration.kind); };
@@ -285,13 +286,22 @@ describe('浏览器半入口', () => {
     expect(host.registrations.filter((entry) => entry.spec['name'] === ME_ITEMS_SLOT)).toHaveLength(itemCount);
   });
 
-  it('缺少 nav / pages 只降级:条目与动作仍在', () => {
+  it('缺少 nav 只降级;缺少 pages 时不注册没有页面的条目', () => {
     const host = makeHost({ omitNav: true, omitPages: true });
     apply(host.ctx);
     expect(host.navEntries).toHaveLength(0);
     expect(host.pageRegistrations.size).toBe(0);
-    expect(host.registrations.filter((entry) => entry.spec['name'] === ME_ITEMS_SLOT)).toHaveLength(3);
+    expect(host.registrations.filter((entry) => entry.spec['name'] === ME_ITEMS_SLOT)).toHaveLength(0);
     expect(host.actions.map((action) => action.name)).toEqual([ME_ACTION_LIST]);
+  });
+
+  it('页面 kind 没注册成功时,对应条目不出现', () => {
+    const host = makeHost({ failPages: [ME_PAGE_ABOUT] });
+    apply(host.ctx);
+    expect(host.pageRegistrations.has(ME_PAGE_ABOUT)).toBe(false);
+    expect(host.registrations.filter((entry) => entry.spec['name'] === ME_ITEMS_SLOT).map((entry) => entry.spec['id'])).toEqual([
+      'data', 'diagnostics',
+    ]);
   });
 
   it('卸载时撤掉导航页、条目与二级页', () => {

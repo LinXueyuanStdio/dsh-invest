@@ -54,7 +54,7 @@ export function registerSeedPages(deps: SeedPageDeps): () => void {
       if (pages.registration(registration.kind) !== undefined) continue;
       disposers.push(pages.register(registration));
     } catch (error) {
-      deps.warn?.(`二级页 ${registration.kind} 注册被拒(条目点击时只会提示未接入):${String(error)}`);
+      deps.warn?.(`二级页 ${registration.kind} 注册被拒(对应条目不会出现):${String(error)}`);
     }
   }
   return () => {
