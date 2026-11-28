@@ -15,6 +15,7 @@
 | **Vela 界面跟随宿主语言** | 打开图表（默认英文）→ 宿主设置切中文 → 等 Vela 原地重绘 → 切回英文 | Vela 根元素 `lang` 从 `en` 变 `zh-Hans`（只能由 `setLocale()` 写入）；图例 `Volume`→`成交量`、范围条 `ALL`→`全部`、顶栏按钮 aria-label `Indicators`→`指标`（截图里时间轴 `Nov 9`→`11月9日` 也可见）；截图 `charts-language-en.png`/`charts-language-zh.png` |
 | **画线工具开关** | 打开图表 → 展开全屏侧栏 → 看左侧与顶栏的默认状态 → 点右上角铅笔 → 再点一次收起 | 共享画线栏（`.vela-ws-toolbar`）不再创建；默认 `.vela-dtb` 与顶栏撤销/重做都隐藏（走 Vela 的 `showToolbar` / `topbar.setVisible`，不是 CSS）；点铅笔后三者一起出现、左侧留出 gutter，再点一次全部收起；截图 `chart-drawing-tools-shown.png`/`chart-drawing-tools-hidden.png` |
 | **设置里的数据与交易分区** | 打开图表 → 设置 → 确认没有「金融数据」→ 交易账户页看交易所连接 → 提供商配置页打开选择器搜索 binance → 选中 | 六个分区；交易账户页有交易所连接表单与已连接列表、没有保存 footer；选择器可搜索，选中后出现字段与「插件详情」入口；截图 `prefs-tabs.png`/`prefs-trading-tab.png`/`prefs-provider-picker.png`/`prefs-provider-selected.png` |
+| **关于页的发布通道** | 打开图表 → 设置 → 关于 → 通道显示「正式版（latest）」→ 切到「预览版（next）」→ 刷新页面再进关于 → 切回正式版 | 通道按钮把 npm dist-tag 一并写出来（`正式版（latest）` / `预览版（next）`）；切换后标签立刻变；刷新后仍是预览版（宿主落盘）；收尾切回正式版；截图 `update-channel-stable.png`/`update-channel-preview.png`/`update-channel-persisted.png` |
 | **顶栏窄档折叠** | 打开图表 → 全屏（1200：面板开关在顶栏）→ 收到 900（面板开关进「更多」）→ 菜单点「订单」→ 收到 660（截图/画线工具/回放/布局也进菜单）→ 菜单点「布局」打开弹层 → 回到 1440 | 宽档 `.vela-widget-panels` 可见、「更多」隐藏；≤1000 面板开关隐藏、「更多」出现；900/660 顶栏最右按钮不越过画布右边界（裁剪不报错，必须量）；菜单行含订单/截图、660 时含回放/布局，点「订单」真开面板、点「布局」真开弹层；回宽档按钮全部回来；截图 `topbar-wide.png`/`topbar-more-open.png`/`topbar-more-orders.png`/`topbar-more-tight.png` |
 | **图表的手机 chrome** | 390×844（触屏）打开图表 → 打开标签菜单 → 打开布局弹层再点一次关掉 → 打开「更多」抽屉 → 压到 320、横屏 844×390、平板 768×1024 | Vela `data-layout=mobile` 且 topbar 退场、底栏出现；底栏有布局/回放/更多；布局弹层贴边、不出视口、不盖住底栏，再点一次能关；菜单行高 44；导航三个按钮 ≥48 且水平排列（图标上文字下）、设置与标签关闭 ≥40、底栏项 ≥44；四档都没有横向溢出；桌面 1440 回归仍是 topbar + 左侧竖排导航（图标上文字下）；截图 `chart-mobile-390.png`/`chart-mobile-menu.png`/`chart-mobile-layout.png`/`chart-mobile-more.png`/`chart-mobile-320.png`/`chart-mobile-landscape.png`/`chart-mobile-tablet.png`/`chart-desktop.png` |
 
@@ -33,6 +34,7 @@ DSH_E2E_PATH=e2e/charts/06-vela-language.spec.ts node scripts/e2e.mjs  # Vela �
 DSH_E2E_PATH=e2e/charts/07-drawing-tools.spec.ts node scripts/e2e.mjs   # 画线工具开关
 DSH_E2E_PATH=e2e/charts/09-preferences-providers.spec.ts node scripts/e2e.mjs  # 设置分区
 DSH_E2E_PATH=e2e/charts/10-topbar-more.spec.ts node scripts/e2e.mjs            # 顶栏窄档折叠
+DSH_E2E_PATH=e2e/charts/11-update-channel.spec.ts node scripts/e2e.mjs          # 关于页的发布通道
 ```
 
 `scripts/e2e.mjs` 会建临时 `DSH_HOME` + 临时工作区、注册核心包、起 `dsh web --no-open`，
