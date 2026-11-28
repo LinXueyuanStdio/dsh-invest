@@ -55,7 +55,7 @@ describe('样式表', () => {
     }
   });
 
-  it('烛台配色:表/汇总行/状态行/详情条共用同一对宿主状态令牌', () => {
+  it('烛台配色:表/汇总行/状态行/内联详情共用同一对宿主状态令牌', () => {
     const rule = [...WATCHLIST_CSS.matchAll(
       /(?:^|\n)(\.dsh-invest-watchlist-grid\.is-candle-colors,[\s\S]*?)\{([^}]*)\}/g,
     )][0];
@@ -63,13 +63,11 @@ describe('样式表', () => {
     const selectors = rule?.[1] ?? '';
     /*
      * 汇总行与状态行读自己的 `var(--wl-up)`,都不在表根里:只给表挂类的话,
-     * 同一屏会出现「表里绿涨、汇总行红涨」。Vela 的详情条是第三棵树。
+     * 同一屏会出现「表里绿涨、汇总行红涨」。旧核心的内联详情也是独立一块。
      */
     expect(selectors).toContain('.dsh-invest-watchlist-grid.is-candle-colors');
     expect(selectors).toContain('.dsh-invest-watchlist-summary.is-candle-colors');
     expect(selectors).toContain('.dsh-invest-watchlist-meta.is-candle-colors');
-    expect(selectors).toContain('.dsh-invest-watchlist-root.is-detail-strip.is-candle-colors');
-    // 内联详情(tab/窗口里贴在表格下方的那份)也是独立一块,和 Vela 的详情条同等对待。
     expect(selectors).toContain('.dsh-invest-watchlist-detail.is-candle-colors');
     // 涨=success、跌=error,与 K 线同源;两处都带 fallback(全局令牌用例也兜着)。
     expect(rule?.[2]).toMatch(/--wl-up:\s*var\(--dsw-alias-state-success-primary,\s*#[0-9a-f]{6}\)/);

@@ -1183,66 +1183,6 @@ describe('Vela 面板布局', () => {
     view.unmount();
   });
 
-  it('Vela 的 detailTarget 把详情停靠到 dockStrip,选中前整条收起', async () => {
-    makeFetch();
-    const slot = document.createElement('div');
-    const strip = document.createElement('div');
-    document.body.append(slot, strip);
-    strip.hidden = true;
-    const { view } = render({
-      showDetail: false,
-      showDetailHint: false,
-      showAddBar: false,
-      velaPanel: true,
-      detailTarget: strip,
-    });
-    await flush(async () => { await Promise.resolve(); });
-
-    expect(strip.hidden).toBe(true);
-    await click(part(view, 'select-first'));
-    await flush(async () => { await Promise.resolve(); });
-    expect(strip.hidden).toBe(false);
-    expect(strip.querySelector('.dsh-invest-watchlist-detail')).not.toBeNull();
-    expect(strip.querySelector('[data-testid="detail-title"]')?.textContent).not.toBe('');
-
-    view.unmount();
-    slot.remove();
-    strip.remove();
-  });
-
-  it('Vela:详情条是三棵树之一,同一份呈现类也挂在它上面', async () => {
-    // 详情条 portal 到 dockStrip,是**另一棵**根:主根上的密度/方向/图标/烛台类
-    // 都进不去。不挂的话停靠的详情会用回默认配色,而表格已经是烛台色。
-    seedTablePrefs({ iconStyle: 'hide', candleColors: true });
-    makeFetch();
-    const slot = document.createElement('div');
-    const strip = document.createElement('div');
-    document.body.append(slot, strip);
-    strip.hidden = true;
-    const { view } = render({
-      showDetail: false,
-      showDetailHint: false,
-      showAddBar: false,
-      velaPanel: true,
-      detailTarget: strip,
-      settings: settingsStore({ density: 'compact', colorScheme: 'intl' }),
-    });
-    await flush(async () => { await Promise.resolve(); });
-    await click(part(view, 'select-first'));
-    await flush(async () => { await Promise.resolve(); });
-
-    const root = strip.querySelector('.dsh-invest-watchlist-root.is-detail-strip') as HTMLElement | null;
-    expect(root).not.toBeNull();
-    expect(root?.className).toContain('is-compact');
-    expect(root?.className).toContain('is-intl');
-    expect(root?.className).toContain('is-hide-icons');
-    expect(root?.className).toContain('is-candle-colors');
-
-    view.unmount();
-    slot.remove();
-    strip.remove();
-  });
-
 });
 
 describe('视图弹层(列)', () => {
@@ -4411,14 +4351,35 @@ describe('主从布局:自选 + 标的详情', () => {
     view.unmount();
   });
 
-  it('Vela 面板仍走 dock strip,不在 body 里加第二块详情', async () => {
+  it('Vela 面板够宽时列表 + 详情分栏,不再停靠到 dock strip', async () => {
     makeFetch();
     const resize = stubPanelWidth();
     const { view } = render({ velaPanel: true, invest: detailInvest() });
     await flush(async () => { await Promise.resolve(); });
-    await flush(() => { resize.resize(1000); });
+    await flush(() => { resize.resize(700); });
+    expect(part(view, 'watchlist-detail-pane')).not.toBeUndefined();
+    expect(part(view, 'watchlist-splitter')).not.toBeUndefined();
+    expect(part(view, 'fake-instrument-detail')?.getAttribute('data-variant')).toBe('pane');
+    view.unmount();
+  });
+
+  it('Vela 面板窄时点行进整页详情,返回回到列表', async () => {
+    makeFetch();
+    const resize = stubPanelWidth();
+    const { view } = render({ velaPanel: true, invest: detailInvest() });
+    await flush(async () => { await Promise.resolve(); });
+    await flush(() => { resize.resize(400); });
     expect(part(view, 'watchlist-detail-pane')).toBeUndefined();
-    expect(view.query('[data-testid="fake-instrument-detail"]')).toBeNull();
+
+    await click(view.query('[data-testid="select-first"]') as HTMLElement);
+    const root = part(view, 'watchlist-surface');
+    expect(root?.classList.contains('is-detail-full')).toBe(true);
+    expect(part(view, 'fake-instrument-detail')?.getAttribute('data-active')).toBe('cn:0');
+    expect(part(view, 'watchlist-grid')).not.toBeUndefined();
+
+    await click(view.query('[data-testid="fake-detail-back"]') as HTMLElement);
+    expect(root?.classList.contains('is-detail-full')).toBe(false);
+    expect(part(view, 'watchlist-grid')).not.toBeUndefined();
     view.unmount();
   });
 

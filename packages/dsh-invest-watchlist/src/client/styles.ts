@@ -94,40 +94,9 @@ const CSS = `
   right: 0 !important;
 }
 
-/* 详情在 tab/窗口里贴在表格下方;Vela 面板把它交给图表,不再在 body 里挤一行。 */
+/* Vela 面板里的内容区同样要能收缩,详情才能自己滚动而不是把表格顶出去。 */
 .dsh-invest-watchlist-root.is-vela-panel .dsh-invest-watchlist-content {
   min-height: 0;
-}
-
-/*
- * Vela dockStrip 里的详情:全宽横条,放在图表和底部栏之间。概览行排成网格,
- * 避免把一条 200px 的 strip 撑成纵向长表。
- */
-.dsh-invest-watchlist-root.is-detail-strip {
-  height: auto;
-  max-height: 220px;
-  min-height: 0;
-  overflow: auto;
-  border-top: 1px solid var(--wl-border);
-  background: var(--wl-bg);
-  container-type: normal;
-}
-
-.dsh-invest-watchlist-root.is-detail-strip .dsh-invest-watchlist-detail {
-  max-height: none;
-  min-height: 0;
-  border-top: 0;
-  padding: 6px 12px 8px;
-}
-
-.dsh-invest-watchlist-root.is-detail-strip .dsh-invest-watchlist-detail-rows {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(150px, 1fr));
-  gap: 0 18px;
-}
-
-.dsh-invest-watchlist-root.is-detail-strip .dsh-invest-watchlist-detail-tabs {
-  margin-bottom: 4px;
 }
 
 .dsh-invest-watchlist-root.is-intl {
@@ -142,13 +111,12 @@ const CSS = `
  *
  * 为什么不是只挂表根:表下面的汇总行与上方的状态行各读自己的 var(--wl-up),
  * 都不在表根里。只给表挂类的话,开关打开后「表里绿涨、汇总行红涨」—— 同一屏两套
- * 涨跌色。内联详情与 Vela 的详情条是另外两处,同样要挂。
+ * 涨跌色。内联详情(旧核心的兜底)是另外一处,同样要挂。
  *
  * 声明在元素上也压过从根继承来的 .is-intl(继承值不是声明),所以烛台与
  * 宿主方向同时开时以烛台为准。
  */
 .dsh-invest-watchlist-grid.is-candle-colors,
-.dsh-invest-watchlist-root.is-detail-strip.is-candle-colors,
 .dsh-invest-watchlist-detail.is-candle-colors,
 .dsh-invest-watchlist-meta.is-candle-colors,
 .dsh-invest-watchlist-summary.is-candle-colors {
