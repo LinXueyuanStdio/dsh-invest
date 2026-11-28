@@ -9,6 +9,7 @@ import { createValueStore } from '../../src/client/store.ts';
 import { createLocaleSource, type LocaleSource } from '../../src/client/i18n.ts';
 import { meEntry } from '../../src/entries.ts';
 import type { InvestNavRegistry, InvestPagesApi } from 'dsh-invest/client/service';
+import type { PluginNavigationFace } from '../../src/client/types.ts';
 import { flush, mount } from './helpers/kit.ts';
 
 /** 一个只读账本。 */
@@ -69,17 +70,20 @@ function render(props: {
   rows: unknown[];
   pages?: ReturnType<typeof makePages>['pages'];
   nav?: ReturnType<typeof makeNav>['nav'];
+  plugin?: PluginNavigationFace;
   workspace?: string;
   report?: (event: string, fields: Record<string, string | number | boolean>) => void;
   localeSource?: LocaleSource;
 }): ReactElement {
   const navStore = createValueStore<InvestNavRegistry | undefined>(props.nav as InvestNavRegistry | undefined);
   const pagesStore = createValueStore<InvestPagesApi | undefined>(props.pages as InvestPagesApi | undefined);
+  const pluginStore = createValueStore<PluginNavigationFace | undefined>(props.plugin);
   return createElement(MePage, {
     slots: makeSlots(props.rows),
     localeSource: props.localeSource ?? createLocaleSource(),
     navStore,
     pagesStore,
+    pluginStore,
     ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
     ...(props.report === undefined ? {} : { report: props.report }),
   });
@@ -133,6 +137,23 @@ describe('「我的」列表页', () => {
       params: { workspace: '/w' },
       title: '更新与关于',
     });
+    view.unmount();
+  });
+
+  it('插件详情去处:调用 pluginNavigation.openBundle', () => {
+    const openBundle = vi.fn();
+    const component = meEntry({ title: '设置', target: { kind: 'plugin', packageName: 'dsh-invest-me' } });
+    const view = mount(render({ rows: [row('settings', component)], plugin: { openBundle } }));
+    act(() => { (view.query('.dsh-invest-me-row') as HTMLElement).click(); });
+    expect(openBundle).toHaveBeenCalledWith('dsh-invest-me');
+    view.unmount();
+  });
+
+  it('插件详情服务缺席时给提示,不假装打开', () => {
+    const component = meEntry({ title: '设置', target: { kind: 'plugin', packageName: 'dsh-invest-me' } });
+    const view = mount(render({ rows: [row('settings', component)] }));
+    act(() => { (view.query('.dsh-invest-me-row') as HTMLElement).click(); });
+    expect(view.query('.dsh-invest-me-notice')).not.toBeNull();
     view.unmount();
   });
 

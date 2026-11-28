@@ -24,7 +24,7 @@ import { ME_ITEMS_SLOT } from '../constants.ts';
 import { useLocaleFace, useLocaleRevision, useSlotEntries, useStatusRevision, useValue } from '../hooks.ts';
 import { boundTranslate, type LocaleSource, type Translate } from '../i18n.ts';
 import type { ValueStore } from '../store.ts';
-import type { SlotsLike } from '../types.ts';
+import type { PluginNavigationFace, SlotsLike } from '../types.ts';
 
 /** 列表页入参。 */
 export interface MePageProps {
@@ -32,6 +32,7 @@ export interface MePageProps {
   readonly localeSource: LocaleSource;
   readonly navStore: ValueStore<InvestNavRegistry | undefined>;
   readonly pagesStore: ValueStore<InvestPagesApi | undefined>;
+  readonly pluginStore: ValueStore<PluginNavigationFace | undefined>;
   readonly locale?: string;
   readonly sessionId?: string;
   readonly workspace?: string;
@@ -131,12 +132,15 @@ export function MePage(props: MePageProps): ReactElement {
   const entries = useMemo(() => readMeEntries(ledger), [ledger, face, localeRevision]);
   const nav = useValue(props.navStore);
   const pages = useValue(props.pagesStore);
+  const pluginNav = useValue(props.pluginStore);
   const [notice, setNotice] = useState<string | undefined>(undefined);
 
-  const fail = useCallback((entry: MeEntryView, reason: 'unavailable' | 'failed'): void => {
+  const fail = useCallback((entry: MeEntryView, reason: 'unavailable' | 'failed' | 'plugin'): void => {
     setNotice(reason === 'unavailable'
       ? t('me.notice.unavailable', { title: entry.title })
-      : t('me.notice.failed', { title: entry.title }));
+      : reason === 'plugin'
+        ? t('me.notice.plugin')
+        : t('me.notice.failed', { title: entry.title }));
     props.report?.('ui.me.open', { target: entry.descriptor.target.kind, ok: false });
   }, [props.report, t]);
 
@@ -147,6 +151,22 @@ export function MePage(props: MePageProps): ReactElement {
       ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
       ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
     };
+
+    if (target.kind === 'plugin') {
+      if (pluginNav === undefined) {
+        fail(entry, 'plugin');
+        return;
+      }
+      try {
+        pluginNav.openBundle(target.packageName);
+      } catch {
+        fail(entry, 'failed');
+        return;
+      }
+      setNotice(undefined);
+      props.report?.('ui.me.open', { target: 'plugin', ok: true });
+      return;
+    }
 
     if (target.kind === 'nav') {
       let opened = false;
@@ -198,7 +218,7 @@ export function MePage(props: MePageProps): ReactElement {
     }
     setNotice(undefined);
     props.report?.('ui.me.open', { target: 'page', ok: true });
-  }, [fail, nav, pages, props.locale, props.report, props.sessionId, props.workspace]);
+  }, [fail, nav, pages, pluginNav, props.locale, props.report, props.sessionId, props.workspace]);
 
   return createElement(
     'div',

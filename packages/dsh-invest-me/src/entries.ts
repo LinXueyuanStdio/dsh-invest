@@ -79,8 +79,15 @@ export interface MeNavTarget {
   readonly navId: string;
 }
 
+/** 去处:DSH 插件详情页(由 `pluginNavigation.openBundle` 打开)。 */
+export interface MePluginTarget {
+  readonly kind: 'plugin';
+  /** 要打开的 bundle / 包名。 */
+  readonly packageName: string;
+}
+
 /** 一个条目的去处。 */
-export type MeEntryTarget = MePageTarget | MeNavTarget;
+export type MeEntryTarget = MePageTarget | MeNavTarget | MePluginTarget;
 
 /** 条目描述符。 */
 export interface MeEntryDescriptor {
@@ -148,6 +155,7 @@ export function isMeTarget(value: unknown): value is MeEntryTarget {
   if (record === null) return false;
   if (record['kind'] === 'page') return stringOf(record['pageKind']).trim() !== '';
   if (record['kind'] === 'nav') return stringOf(record['navId']).trim() !== '';
+  if (record['kind'] === 'plugin') return stringOf(record['packageName']).trim() !== '';
   return false;
 }
 

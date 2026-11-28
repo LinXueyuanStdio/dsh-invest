@@ -24,7 +24,7 @@ interface Registration {
 }
 
 /** 一个够真的宿主替身。 */
-function makeHost(options: { omitNav?: boolean; omitPages?: boolean; failPages?: readonly string[]; update?: InvestUpdateFace } = {}) {
+function makeHost(options: { omitNav?: boolean; omitPages?: boolean; omitPluginNavigation?: boolean; failPages?: readonly string[]; update?: InvestUpdateFace } = {}) {
   const registrations: Registration[] = [];
   const listeners = new Map<string, Set<() => void>>();
   const navEntries: Array<Record<string, unknown>> = [];
@@ -119,9 +119,12 @@ function makeHost(options: { omitNav?: boolean; omitPages?: boolean; failPages?:
     report: vi.fn(),
   };
 
+  const pluginNavigation = { openBundle: vi.fn() };
+
   const services: Record<string, unknown> = {
     invest,
     locale,
+    ...(options.omitPluginNavigation === true ? {} : { pluginNavigation }),
   };
 
   const ctx = {
@@ -209,9 +212,11 @@ describe('浏览器半入口', () => {
     apply(host.ctx);
     const items = host.registrations.filter((entry) => entry.spec['name'] === ME_ITEMS_SLOT);
     expect(items.map((entry) => entry.spec['id'])).toEqual([
-      'about', 'data', 'diagnostics',
+      'settings', 'about', 'data', 'diagnostics',
     ]);
     for (const item of items) expect(item.spec['priority']).toBe(1000);
+    const settings = items.find((item) => item.spec['id'] === 'settings');
+    expect(meEntryOf(settings?.component)?.target).toEqual({ kind: 'plugin', packageName: 'dsh-invest-me' });
   });
 
   it('三个自带二级页注册进核心页面栈', () => {
@@ -249,12 +254,20 @@ describe('浏览器半入口', () => {
     expect(host.registrations.filter((entry) => entry.spec['name'] === ME_ITEMS_SLOT)).toHaveLength(itemCount);
   });
 
-  it('缺少 nav 只降级;缺少 pages 时不注册没有页面的条目', () => {
+  it('缺少 nav 只降级;缺少 pages 时只留下插件详情条目', () => {
     const host = makeHost({ omitNav: true, omitPages: true });
     apply(host.ctx);
     expect(host.navEntries).toHaveLength(0);
     expect(host.pageRegistrations.size).toBe(0);
-    expect(host.registrations.filter((entry) => entry.spec['name'] === ME_ITEMS_SLOT)).toHaveLength(0);
+    expect(host.registrations.filter((entry) => entry.spec['name'] === ME_ITEMS_SLOT).map((entry) => entry.spec['id'])).toEqual(['settings']);
+  });
+
+  it('插件详情导航缺席时不注册「设置」条目', () => {
+    const host = makeHost({ omitPluginNavigation: true });
+    apply(host.ctx);
+    expect(host.registrations.filter((entry) => entry.spec['name'] === ME_ITEMS_SLOT).map((entry) => entry.spec['id'])).toEqual([
+      'about', 'data', 'diagnostics',
+    ]);
   });
 
   it('页面 kind 没注册成功时,对应条目不出现', () => {
@@ -262,7 +275,7 @@ describe('浏览器半入口', () => {
     apply(host.ctx);
     expect(host.pageRegistrations.has(ME_PAGE_ABOUT)).toBe(false);
     expect(host.registrations.filter((entry) => entry.spec['name'] === ME_ITEMS_SLOT).map((entry) => entry.spec['id'])).toEqual([
-      'data', 'diagnostics',
+      'settings', 'data', 'diagnostics',
     ]);
   });
 

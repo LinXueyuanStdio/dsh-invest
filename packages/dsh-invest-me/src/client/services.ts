@@ -8,7 +8,7 @@
  */
 
 import type { InvestNavRegistry, InvestPagesApi, InvestUpdateFace } from 'dsh-invest/client/service';
-import type { ClientCtx, LocaleFace, SlotsLike } from './types.ts';
+import type { ClientCtx, LocaleFace, PluginNavigationFace, SlotsLike } from './types.ts';
 
 /** 把未知值收窄成普通对象(数组不算)。 */
 export function asRecord(value: unknown): Record<string, unknown> | null {
@@ -55,6 +55,14 @@ export function pagesOf(value: unknown): InvestPagesApi | undefined {
     if (typeof pages[name] !== 'function') return undefined;
   }
   return pages as unknown as InvestPagesApi;
+}
+
+/** DSH 插件详情页导航(`pluginNavigation`)。 */
+export function pluginNavigationOf(value: unknown): PluginNavigationFace | undefined {
+  const face = asRecord(value);
+  if (face === null) return undefined;
+  if (typeof face['openBundle'] !== 'function') return undefined;
+  return value as PluginNavigationFace;
 }
 
 /** 插件更新面(`ctx.invest.update`)。 */
