@@ -41,16 +41,16 @@ describe('分类注册表', () => {
     }
   });
 
-  it('覆盖度与数据源自洽：每个分类都订阅 dataset，没有覆盖的分类不声明 dataset', () => {
+  it('覆盖度与数据源自洽：每个分类都订阅数据，没有覆盖的分类不声明', () => {
     for (const meta of CATEGORY_META) {
       if (meta.id === 'all') continue; // 索引页不订阅数据
       if (meta.coverage === 'none') {
-        expect(meta.datasets, `${meta.id} 没有数据源却声明了 dataset`).toEqual([]);
+        expect(meta.datasets, `${meta.id} 没有数据源却声明了 id`).toEqual([]);
       } else {
-        expect(meta.datasets.length, `${meta.id} 没有订阅任何 dataset`).toBeGreaterThan(0);
+        expect(meta.datasets.length, `${meta.id} 没有订阅任何数据`).toBeGreaterThan(0);
       }
-      // 声明了 dataset 的分类，dataset id 必须是 `<plugin>:<local>`。
-      for (const id of meta.datasets) expect(id).toMatch(/^[a-z-]+:[a-z0-9-]+$/);
+      // 声明了订阅的分类，id 必须是 `<scope>:<local>[:<plane>]`（dataset 或场景）。
+      for (const id of meta.datasets) expect(id).toMatch(/^[a-z][a-z0-9-]*(:[a-z0-9-]+)+$/);
     }
   });
 
@@ -66,7 +66,7 @@ describe('分类注册表', () => {
     expect(CATEGORY_META.filter((one) => one.coverage === 'none')).toEqual([]);
   });
 
-  it('每个分类指向自己的 dataset，不再共用 sina:global', () => {
+  it('每个分类指向自己的订阅身份，不再共用 sina:global', () => {
     const byId = new Map(CATEGORY_META.map((one) => [one.id, one]));
     expect(byId.get('hk')?.datasets).toEqual(['sina:hk']);
     expect(byId.get('us')?.datasets).toEqual(['sina:us']);
@@ -74,6 +74,6 @@ describe('分类注册表', () => {
     expect(byId.get('gold')?.datasets).toEqual(['sina:metals']);
     expect(byId.get('convertible')?.datasets).toEqual(['sina:convertibles']);
     expect(byId.get('etf')?.datasets).toEqual(['eastmoney:etf-quotes']);
-    expect(byId.get('crypto')?.datasets).toEqual(['coingecko:top-coins']);
+    expect(byId.get('crypto')?.datasets).toEqual(['market:crypto-top']);
   });
 });
