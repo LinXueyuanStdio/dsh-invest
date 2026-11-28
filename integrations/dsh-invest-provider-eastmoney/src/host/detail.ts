@@ -4,10 +4,11 @@
  * ETF 与 A 股走**不同的上游**：A 股的简况是公司 F10，ETF 的简况是基金资料
  * （跟踪指数/费率/规模），两者不能互相顶替。ETF 的盘口走东财行情快照。
  *
- * 所有请求都直接走 `ports.fetchJson`：并发/限速是核心出站层的职责。东财不是
- * 交易所、并发会把 IP 送进风控，所以那条限速能力必须留在出站层（跨工作区共用
- * 一份），而不是在 provider 里排队——provider 的模块级队列会被所有工作区共享，
- * 却看不见谁在用。
+ * 出站一律过 `./pacing` 的按主机配额与退避：东财不是交易所，并发与突发会把本机
+ * IP 送进风控（实测一分钟后就整片 `Empty reply`）。核心出站层的 `OutboundGuard`
+ * 按 host+pathname 退避 2s→60s——粒度过细（K 线/分时/目录各退各的）且太短（一次
+ * 封禁按小时计），所以配额按主机记、退避到分钟级。配额挂在进程上，与核心出站层
+ * 同一粒度（跨工作区共用一份）。
  *
  * @module dsh-invest-provider-eastmoney/host/detail
  */
@@ -27,6 +28,7 @@ import type {
   StreamTicker,
 } from 'dsh-invest';
 import { DETAIL_LABEL, SOURCE_ID } from '../shared/descriptor.ts';
+import { pacedFetch } from './pacing.ts';
 import { eastmoneySymbolOf, eastmoneySymbolOfAny, type EastmoneySymbol } from './symbol.ts';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36';
@@ -324,6 +326,18 @@ function rowsOf(value: unknown): Record<string, unknown>[] {
     .filter((one): one is Record<string, unknown> => one !== undefined);
 }
 
+/**
+ * 详情切面的出站一律过配额闸。
+ *
+ * `DetailPorts` 是宿主 `EgressPort` 的结构重述（这里不 import host），形状对不上，
+ * 所以按函数套，而不是按端口套。
+ * @param ports - 宿主提供的端口。
+ * @returns 同形的出站函数。
+ */
+function outbound(ports: DetailPorts): DetailPorts['fetchJson'] {
+  return pacedFetch(ports.fetchJson);
+}
+
 /** 读一份 JSON；失败折成 undefined + warning（可选段共用）。 */
 async function readJson(
   url: string,
@@ -334,7 +348,7 @@ async function readJson(
   label: string,
 ): Promise<Record<string, unknown> | undefined> {
   try {
-    const { status, body } = await ports.fetchJson(url, { headers });
+    const { status, body } = await outbound(ports)(url, { headers });
     if (status < 200 || status >= 300) {
       warnings.push(locale === 'en' ? `${label} failed (HTTP ${status}).` : `${label}读取失败（HTTP ${status}）。`);
       return undefined;
@@ -392,7 +406,7 @@ async function readQuoteOptional(
   label: string,
 ): Promise<Record<string, unknown> | undefined> {
   try {
-    const { status, body } = await ports.fetchJson(quoteUrl(symbol), { headers: QUOTE_HEADERS });
+    const { status, body } = await outbound(ports)(quoteUrl(symbol), { headers: QUOTE_HEADERS });
     if (status < 200 || status >= 300) {
       warnings.push(locale === 'en' ? `${label} failed (HTTP ${status}).` : `${label}读取失败（HTTP ${status}）。`);
       return undefined;
@@ -524,6 +538,182 @@ function depthOf(data: Record<string, unknown>, now: number): DetailResult<Depth
   };
 }
 
+
+/** 数据中心（调研/增减持/回购）。 */
+const DATACENTER_URL = 'https://datacenter-web.eastmoney.com/api/data/v1/get';
+
+/** 个股概念热度（emappdata，POST）。 */
+const HOT_CONCEPT_URL = 'https://emappdata.eastmoney.com/stockrank/getHotStockRankList';
+
+/** 概念热度的公开 appId。 */
+const HOT_CONCEPT_BODY = { appId: 'appId01', globalId: '786e4c21-70dc-435a-93bb-38' } as const;
+
+/** 回购进度码 → 文字；上游另有两个未公开码，认不出就留原码。 */
+const BUYBACK_PROGRESS: Readonly<Record<string, string>> = {
+  '001': '董事会预案',
+  '002': '股东大会通过',
+  '003': '股东大会否决',
+  '004': '实施中',
+  '005': '停止实施',
+  '006': '完成实施',
+};
+
+/** 回购进度。 */
+function buybackProgress(value: unknown): string {
+  const code = text(value);
+  if (code === undefined) return '—';
+  return BUYBACK_PROGRESS[code] ?? code;
+}
+
+/** 数据中心的一页（可选段：失败记 warning，不拖垮简况）。 */
+async function readDatacenterRows(
+  ports: DetailPorts,
+  reportName: string,
+  filter: string,
+  pageSize: number,
+  sortColumns: string,
+  sortTypes: string,
+  warnings: string[],
+  label: string,
+): Promise<readonly Record<string, unknown>[] | undefined> {
+  const query = new URLSearchParams({
+    reportName,
+    columns: 'ALL',
+    filter,
+    pageNumber: '1',
+    pageSize: String(pageSize),
+    sortColumns,
+    sortTypes,
+    source: 'WEB',
+    client: 'WEB',
+  });
+  try {
+    const { status, body } = await outbound(ports)(`${DATACENTER_URL}?${query.toString()}`, {
+      headers: { 'user-agent': UA, referer: 'https://data.eastmoney.com/' },
+    });
+    if (status < 200 || status >= 300) {
+      warnings.push(`${label}：东财数据中心返回 HTTP ${String(status)}。`);
+      return undefined;
+    }
+    const payload = recordOf(body);
+    // 9201 = 这个条件确实没有数据，不是失败。
+    if (payload?.['success'] === false) {
+      if (payload['code'] === 9201) return [];
+      warnings.push(`${label}：东财数据中心返回失败。`);
+      return undefined;
+    }
+    const result = recordOf(payload?.['result']);
+    return rowsOf(result?.['data']);
+  } catch (error) {
+    warnings.push(`${label}：${error instanceof Error ? error.message : String(error)}`);
+    return undefined;
+  }
+}
+
+/** 个股被归到哪些概念在炒（按热度降序）。 */
+async function readHotConcepts(
+  ports: DetailPorts,
+  code: string,
+  warnings: string[],
+): Promise<readonly Record<string, unknown>[] | undefined> {
+  const market = code.startsWith('92') || /^[48]/.test(code) ? 'BJ' : /^[569]/.test(code) ? 'SH' : 'SZ';
+  try {
+    const { status, body } = await outbound(ports)(HOT_CONCEPT_URL, {
+      method: 'POST',
+      headers: { 'user-agent': UA, 'content-type': 'application/json', referer: 'https://quote.eastmoney.com/' },
+      body: JSON.stringify({ ...HOT_CONCEPT_BODY, srcSecurityCode: `${market}${code}` }),
+    });
+    if (status < 200 || status >= 300) {
+      warnings.push(`概念热度：东财返回 HTTP ${String(status)}。`);
+      return undefined;
+    }
+    return rowsOf(recordOf(body)?.['data']);
+  } catch (error) {
+    warnings.push(`概念热度：${error instanceof Error ? error.message : String(error)}`);
+    return undefined;
+  }
+}
+
+/** 研报/事件/概念四段（都来自数据中心与 emappdata，缺一段只少一段）。 */
+function researchSections(input: {
+  readonly survey: readonly Record<string, unknown>[] | undefined;
+  readonly insider: readonly Record<string, unknown>[] | undefined;
+  readonly buyback: readonly Record<string, unknown>[] | undefined;
+  readonly concepts: readonly Record<string, unknown>[] | undefined;
+}): ProfileSection[] {
+  const sections: ProfileSection[] = [];
+
+  const survey = (input.survey ?? []).slice(0, 6);
+  if (survey.length > 0) {
+    sections.push({
+      id: 'survey',
+      title: '机构调研',
+      kind: 'table',
+      columns: ['公告日', '接待日', '机构数', '方式', '接待人'],
+      rows: survey.map((row) => [
+        day(row['NOTICE_DATE']),
+        day(row['RECEIVE_START_DATE']),
+        cell(row['SUM']),
+        cell(row['RECEIVE_WAY_EXPLAIN']),
+        cell(row['RECEPTIONIST']),
+      ]),
+    });
+  }
+
+  const insider = (input.insider ?? []).slice(0, 6);
+  if (insider.length > 0) {
+    sections.push({
+      id: 'insider-trades',
+      title: '股东增减持',
+      kind: 'table',
+      columns: ['公告日', '股东', '方向', '变动(万股)', '均价'],
+      rows: insider.map((row) => [
+        day(row['NOTICE_DATE']),
+        cell(row['HOLDER_NAME']),
+        cell(row['DIRECTION']),
+        cell(row['CHANGE_NUM_SYMBOL']),
+        row['TRADE_AVERAGE_PRICE'] === undefined ? '—' : `${num(row['TRADE_AVERAGE_PRICE'])?.toFixed(2) ?? '—'}元`,
+      ]),
+    });
+  }
+
+  const buyback = (input.buyback ?? []).slice(0, 4);
+  if (buyback.length > 0) {
+    sections.push({
+      id: 'buyback',
+      title: '股份回购',
+      kind: 'table',
+      columns: ['进度', '金额区间', '价格上限', '已回购', '公告日'],
+      rows: buyback.map((row) => {
+        const lower = num(row['REPURAMOUNTLOWER']);
+        const upper = num(row['REPURAMOUNTLIMIT']);
+        const range = lower === undefined || upper === undefined
+          ? (lower === undefined ? money(upper) : money(lower))
+          : `${money(lower)}~${money(upper)}`;
+        const cap = num(row['REPURPRICECAP']);
+        return [
+          buybackProgress(row['REPURPROGRESS']),
+          range,
+          cap === undefined ? '—' : `${cap.toFixed(2)}元`,
+          money(row['REPURAMOUNT']),
+          day(row['UPDATEDATE']),
+        ];
+      }),
+    });
+  }
+
+  const concepts = (input.concepts ?? []).slice(0, 8);
+  if (concepts.length > 0) {
+    sections.push({
+      id: 'hot-concepts',
+      title: '概念热度',
+      kind: 'facts',
+      facts: factsOf(concepts.map((row) => [cell(row['conceptName']), text(row['hitCount'])] as const)),
+    });
+  }
+
+  return sections;
+}
 
 /** 构造 15 段。 */
 function profileSections(
@@ -792,6 +982,16 @@ async function stockProfile(code: string, query: DetailQuery, ports: DetailPorts
   const shareholders = await readF10(`ShareholderResearch/PageAjax?code=${marketCode}`, ports, query.locale, warnings, '股东');
   const business = await readF10(`BusinessAnalysis/PageAjax?code=${marketCode}`, ports, query.locale, warnings, '主营');
   const bonus = await readF10(`BonusFinancing/PageAjax?code=${marketCode}`, ports, query.locale, warnings, '分红');
+  // 四段事件型数据与 F10 并行取：任一段缺席只少一段（记 warnings）。
+  const [surveyRows, insiderRows, buybackRows, conceptRows] = await Promise.all([
+    readDatacenterRows(ports, 'RPT_ORG_SURVEYNEW', `(SECURITY_CODE="${code}")`, 6,
+      'NOTICE_DATE', '-1', warnings, '机构调研'),
+    readDatacenterRows(ports, 'RPT_SHARE_HOLDER_INCREASE', `(SECURITY_CODE="${code}")`, 6,
+      'NOTICE_DATE', '-1', warnings, '股东增减持'),
+    readDatacenterRows(ports, 'RPTA_WEB_GETHGLIST_NEW', `(DIM_SCODE="${code}")`, 4,
+      'UPD', '-1', warnings, '股份回购'),
+    readHotConcepts(ports, code, warnings),
+  ]);
   const jbzl = rowsOf(survey['jbzl'])[0] ?? {};
   const title = text(jbzl['SECURITY_NAME_ABBR']) ?? code;
   const subtitle = [text(jbzl['SECURITY_CODE']), text(jbzl['EM2016'])].filter((one): one is string => one !== undefined).join(' · ');
@@ -801,7 +1001,15 @@ async function stockProfile(code: string, query: DetailQuery, ports: DetailPorts
     data: {
       title,
       ...(subtitle === '' ? {} : { subtitle }),
-      sections: profileSections(survey, operations, shareholders, business, bonus),
+      sections: [
+        ...profileSections(survey, operations, shareholders, business, bonus),
+        ...researchSections({
+          survey: surveyRows,
+          insider: insiderRows,
+          buyback: buybackRows,
+          concepts: conceptRows,
+        }),
+      ],
       ...(warnings.length === 0 ? {} : { warnings }),
     },
   };
@@ -846,7 +1054,7 @@ async function readQuoteData(
   what: string,
 ): Promise<DetailResult<Record<string, unknown>>> {
   try {
-    const { status, body } = await ports.fetchJson(quoteUrl(symbol), { headers: QUOTE_HEADERS });
+    const { status, body } = await outbound(ports)(quoteUrl(symbol), { headers: QUOTE_HEADERS });
     if (status === 404) return { ok: false, code: 'not-covered', message: `东财没有这只${what}的行情。` };
     if (status === 429) return { ok: false, code: 'rate-limited', message: '东财限速，请稍后重试。', retryable: true };
     if (status < 200 || status >= 300) {
@@ -972,7 +1180,7 @@ export function eastmoneyDetailProvider(): DetailProvider {
       });
       const url = `${NEWS_URL}?cb=&param=${encodeURIComponent(inner)}`;
       try {
-        const { status, body } = await ports.fetchJson(url, {
+        const { status, body } = await outbound(ports)(url, {
           headers: { 'user-agent': UA, referer: 'https://so.eastmoney.com/' },
         });
         const failed = failureOf(status);

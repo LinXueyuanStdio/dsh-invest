@@ -23,6 +23,13 @@ import {
   STOCK_OWNERSHIP_DATASET,
   STOCK_RESEARCH_DATASET,
   STOCK_SECTORS_DATASET,
+  ST_RISK_DATASET,
+  LOCKUP_DATASET,
+  LHB_DATASET,
+  MONITOR_DATASET,
+  ANOMALY_DATASET,
+  IPO_DATASET,
+  HOT_RANK_DATASET,
   BREADTH_DATASET,
   CALENDAR_DATASET,
   CAPITAL_FLOW_DATASET,
@@ -142,7 +149,7 @@ function providerOf(
 }
 
 describe('dataset 声明', () => {
-  it('二十四个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
+  it('三十一个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
     const all = eastmoneyDatasetProviders();
     expect(all.map((one) => one.id)).toEqual([
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
@@ -154,6 +161,8 @@ describe('dataset 声明', () => {
       STOCK_OWNERSHIP_DATASET, ETF_HOLDINGS_DATASET,
       ETF_QUOTES_DATASET,
       HK_MOVERS_DATASET, US_MOVERS_DATASET,
+      ST_RISK_DATASET, LOCKUP_DATASET, LHB_DATASET,
+      MONITOR_DATASET, ANOMALY_DATASET, IPO_DATASET, HOT_RANK_DATASET,
     ]);
     const interval = new Map(all.map((one) => [one.id, one.minIntervalMs]));
     const ttl = new Map(all.map((one) => [one.id, one.cacheTtlMs]));
@@ -1368,18 +1377,22 @@ describe('eastmoney:trends', () => {
 });
 
 describe('宿主卡片元数据', () => {
-  it('七张卡的 id / 跨度 / dataset / target 与首页 seed 对齐', () => {
+  it('十四张卡的 id / 跨度 / dataset / target 与首页 seed 对齐', () => {
     const cards = eastmoneyCardRegistrations();
     expect(cards.map((one) => one.id)).toEqual([
       TODAY_CARD,
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
       CAPITAL_FLOW_DATASET, CALENDAR_DATASET, MA_DATASET, DATA_CENTER_CARD,
+      ST_RISK_DATASET, LOCKUP_DATASET, LHB_DATASET,
+      MONITOR_DATASET, ANOMALY_DATASET, IPO_DATASET, HOT_RANK_DATASET,
     ]);
-    expect(cards.map((one) => one.defaultSpan)).toEqual([2, 1, 1, 1, 1, 2, 2, 1]);
+    expect(cards.map((one) => one.defaultSpan)).toEqual([2, 1, 1, 1, 1, 2, 2, 1, 1, 2, 1, 1, 1, 1, 1]);
     expect(cards.map((one) => one.dataset?.id)).toEqual([
       HEADLINES_DATASET,
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
       CAPITAL_FLOW_DATASET, CALENDAR_DATASET, MA_DATASET, undefined,
+      ST_RISK_DATASET, LOCKUP_DATASET, LHB_DATASET,
+      MONITOR_DATASET, ANOMALY_DATASET, IPO_DATASET, HOT_RANK_DATASET,
     ]);
     for (const card of cards) {
       expect(card.name.zh.length).toBeGreaterThan(0);
@@ -1889,5 +1902,377 @@ describe('eastmoney:hk-movers / us-movers', () => {
     expect(payload.unavailable).toEqual(['gainers']);
     expect(payload.gainers).toEqual([]);
     expect(payload.losers).toHaveLength(2);
+  });
+});
+
+/** `push2 clist` 的风险警示板响应；`f13` 1 = 沪、0 = 深。 */
+const ST_RISK_FIXTURE = {
+  rc: 0,
+  data: {
+    total: 2,
+    diff: [
+      { f2: 3.21, f3: -1.2, f12: '600001', f13: 1, f14: '*ST沪市' },
+      { f2: 1.05, f3: 4.9, f12: '000002', f13: 0, f14: 'ST深市' },
+    ],
+  },
+} as const;
+
+/** 北交所全表：一条 ST、一条正常（正常的必须被筛掉）。 */
+const BJ_ALL_FIXTURE = {
+  rc: 0,
+  data: {
+    total: 2,
+    diff: [
+      { f2: 10.1, f3: 2.0, f12: '920001', f13: 0, f14: '*ST北交' },
+      { f2: 5.0, f3: 1.0, f12: '920002', f13: 0, f14: '北交正常' },
+    ],
+  },
+} as const;
+
+/** `RPT_LIFT_STAGE`：一行在窗口内、一行在窗口外。 */
+const LOCKUP_FIXTURE = {
+  success: true,
+  result: {
+    count: 2,
+    data: [
+      {
+        SECURITY_CODE: '301568', SECURITY_NAME_ABBR: '思泰克', FREE_DATE: '2026-12-05 00:00:00',
+        FREE_SHARES_TYPE: '首发原股东限售股份', FREE_SHARES: 6337.545,
+        ABLE_FREE_SHARES: 5069.8248, FREE_RATIO: 0.3501, TOTAL_RATIO: 0.1592,
+        LIFT_MARKET_CAP: 68302.879184,
+      },
+      {
+        SECURITY_CODE: '600268', SECURITY_NAME_ABBR: '国电南自', FREE_DATE: '2027-06-01 00:00:00',
+        FREE_SHARES_TYPE: '股权激励限售股份', FREE_SHARES: 1015, TOTAL_RATIO: 0.001,
+      },
+    ],
+  },
+} as const;
+
+/** `RPT_DAILYBILLBOARD_DETAILSNEW`：含可转债（12 开头）与同一只票的重复原因。 */
+const LHB_FIXTURE = {
+  success: true,
+  result: {
+    count: 4,
+    data: [
+      {
+        SECURITY_CODE: '300502', SECURITY_NAME_ABBR: '新易盛', EXPLANATION: '日涨幅达到15%',
+        BILLBOARD_NET_AMT: 6.278e8, BILLBOARD_BUY_AMT: 9e8, BILLBOARD_SELL_AMT: 2.72e8,
+        CLOSE_PRICE: 120.5, CHANGE_RATE: 16.2, TURNOVERRATE: 8.1,
+      },
+      {
+        SECURITY_CODE: '300502', SECURITY_NAME_ABBR: '新易盛', EXPLANATION: '日涨幅达到15%',
+        BILLBOARD_NET_AMT: 6.278e8,
+      },
+      {
+        SECURITY_CODE: '123255', SECURITY_NAME_ABBR: '鼎龙转债', EXPLANATION: '日涨幅达到15%的前5只可转债',
+        BILLBOARD_NET_AMT: 7.2e7,
+      },
+      {
+        SECURITY_CODE: '900901', SECURITY_NAME_ABBR: '云赛B股', EXPLANATION: '日跌幅达到7%',
+        BILLBOARD_NET_AMT: -1e7,
+      },
+    ],
+  },
+} as const;
+
+describe('eastmoney:st-risk', () => {
+  it('沪深风险警示板 + 北交所按名称筛，count 是筛后规模', async () => {
+    const { port } = fakePort((url) => ({
+      body: url.includes('t:81') ? BJ_ALL_FIXTURE : ST_RISK_FIXTURE,
+    }));
+    const payload = await read(providerOf(ST_RISK_DATASET), {}, port) as {
+      count: number;
+      rows: Array<{ ticker: string; market: string; price?: number; changePct?: number }>;
+    };
+    expect(payload.count).toBe(3);
+    expect(payload.rows.map((one) => `${one.market}:${one.ticker}`).sort())
+      .toEqual(['bj:920001', 'sh:600001', 'sz:000002']);
+    const bj = payload.rows.find((one) => one.market === 'bj');
+    expect(bj).toMatchObject({ ticker: '920001', price: 10.1, changePct: 2 });
+  });
+
+  it('limit 只截行数，count 不跟着变；主板为空是 upstream-error（不是「今天没 ST」）', async () => {
+    const { port } = fakePort((url) => ({ body: url.includes('t:81') ? BJ_ALL_FIXTURE : ST_RISK_FIXTURE }));
+    const limited = await read(providerOf(ST_RISK_DATASET), { limit: 1 }, port) as {
+      count: number; rows: unknown[];
+    };
+    expect(limited.count).toBe(3);
+    expect(limited.rows).toHaveLength(1);
+    const empty = fakePort(() => ({ body: { rc: 0, data: { total: 0, diff: [] } } })).port;
+    await expect(read(providerOf(ST_RISK_DATASET), {}, empty))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+  });
+
+  it('风险警示板返回上千行时按过滤失效报错（不把全市场画成 ST）', async () => {
+    const flood = Array.from({ length: 901 }, (_, index) => ({
+      f2: 10, f3: 0, f12: String(600000 + index), f13: 1, f14: '普通股',
+    }));
+    const { port } = fakePort((url) => ({
+      body: url.includes('t:81')
+        ? BJ_ALL_FIXTURE
+        : { rc: 0, data: { total: flood.length, diff: flood } },
+    }));
+    await expect(read(providerOf(ST_RISK_DATASET), {}, port))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+  });
+});
+
+describe('eastmoney:lockup', () => {
+  it('按窗口过滤，万股折成股、占比折成百分数', async () => {
+    const port = fakePort((url) => {
+      expect(url).toContain('RPT_LIFT_STAGE');
+      expect(url).toContain('sortTypes=1');
+      return { body: LOCKUP_FIXTURE };
+    });
+    const provider = providerOf(LOCKUP_DATASET, {
+      now: () => Date.parse('2026-11-28T10:00:00+08:00'),
+    });
+    const payload = await read(provider, { days: 30 }, port.port) as {
+      from: string; to: string; count: number;
+      rows: Array<{ ticker: string; date: string; shares?: number; ratioPct?: number; marketCap?: number }>;
+    };
+    expect(payload.from).toBe('2026-11-28');
+    expect(payload.to).toBe('2026-12-28');
+    expect(payload.count).toBe(1);
+    expect(payload.rows[0]).toMatchObject({
+      ticker: '301568',
+      date: '2026-12-05',
+      shares: 63375450,
+      ratioPct: 15.92,
+    });
+    expect(payload.rows[0]?.marketCap).toBeCloseTo(683028791.84, 0);
+  });
+
+  it('days 越界是 bad-args', async () => {
+    const { port } = fakePort(() => ({ body: LOCKUP_FIXTURE }));
+    await expect(read(providerOf(LOCKUP_DATASET), { days: 0 }, port))
+      .rejects.toMatchObject({ code: 'bad-args' });
+    await expect(read(providerOf(LOCKUP_DATASET), { days: 400 }, port))
+      .rejects.toMatchObject({ code: 'bad-args' });
+  });
+});
+
+describe('eastmoney:lhb', () => {
+  it('缺省问最近交易日；剔除可转债/B 股，重复原因只留一条', async () => {
+    const urls: string[] = [];
+    const { port } = fakePort((url) => {
+      urls.push(url);
+      if (url.includes('pageSize=1')) {
+        return { body: { success: true, result: { count: 271933, data: [{ TRADE_DATE: '2026-11-27 00:00:00' }] } } };
+      }
+      return { body: LHB_FIXTURE };
+    });
+    const payload = await read(providerOf(LHB_DATASET), {}, port) as {
+      date: string; count: number; rows: Array<{ ticker: string; netBuy: number }>;
+    };
+    expect(payload.date).toBe('2026-11-27');
+    expect(urls.some((url) => url.includes('TRADE_DATE'))).toBe(true);
+    expect(payload.count).toBe(1);
+    expect(payload.rows[0]).toMatchObject({ ticker: '300502', netBuy: 6.278e8 });
+  });
+
+  it('给了 date 只发一次查询；格式错是 bad-args', async () => {
+    const urls: string[] = [];
+    const { port } = fakePort((url) => {
+      urls.push(url);
+      return { body: LHB_FIXTURE };
+    });
+    const payload = await read(providerOf(LHB_DATASET), { date: '2026-11-27' }, port) as { date: string };
+    expect(payload.date).toBe('2026-11-27');
+    expect(urls).toHaveLength(1);
+    expect(urls[0]).toContain('2026-11-27');
+    await expect(read(providerOf(LHB_DATASET), { date: '20261127' }, port))
+      .rejects.toMatchObject({ code: 'bad-args' });
+  });
+
+  it('最近交易日取不到时是 upstream-error', async () => {
+    const { port } = fakePort(() => ({ body: { success: true, result: { count: 0, data: [] } } }));
+    await expect(read(providerOf(LHB_DATASET), {}, port))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+  });
+});
+
+/** 重点监控名单：顶层数组，`MARKET` 是 `1`/`0`/`B`。 */
+const MONITOR_ROWS = [
+  { MARKET: '1', STKNAME: '*ST沪市', VALIDATESTARTDATE: '2026-11-30', VALIDATEENDDATE: '2026-12-04', STKCODE: '600001' },
+  { MARKET: 'B', STKNAME: '*ST北交', VALIDATESTARTDATE: '2026-11-30', VALIDATEENDDATE: '2026-12-04', STKCODE: '920575' },
+  { MARKET: '9', STKNAME: '认不出的市场', VALIDATESTARTDATE: '2026-11-30', VALIDATEENDDATE: '2026-12-04', STKCODE: '000002' },
+  { MARKET: '0', STKNAME: '已过期标的', VALIDATESTARTDATE: '2026-10-01', VALIDATEENDDATE: '2026-10-10', STKCODE: '300001' },
+] as const;
+
+describe('eastmoney:monitor', () => {
+  it('只留窗口内的；市场号认不出给 other；all 连过期的一起给', async () => {
+    const { port } = fakePort(() => ({ body: MONITOR_ROWS }));
+    const provider = providerOf(MONITOR_DATASET, {
+      now: () => Date.parse('2026-11-28T10:00:00+08:00'),
+    });
+    const active = await read(provider, {}, port) as {
+      count: number; rows: Array<{ ticker: string; market: string }>;
+    };
+    expect(active.count).toBe(3);
+    expect(active.rows.map((one) => one.market).sort()).toEqual(['bj', 'other', 'sh']);
+    expect(active.rows.some((one) => one.ticker === '300001')).toBe(false);
+    const all = await read(provider, { all: true }, port) as { count: number };
+    expect(all.count).toBe(4);
+  });
+
+  it('一行都解析不出时是 upstream-error（不是「今天没有监控」）', async () => {
+    const { port } = fakePort(() => ({ body: [{ FOO: 'bar' }] }));
+    await expect(read(providerOf(MONITOR_DATASET), {}, port))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+  });
+});
+
+/** 异动池：`s` 是板块码（1 主板 / 4 创业板 / 5 科创板），`e` 是规则码。 */
+const ANOMALY_BODY = {
+  result: 0,
+  msg: '',
+  date: 20261127,
+  pages: 1,
+  data: [
+    { m: 1, c: '603324', n: '盛剑科技', s: 1, e: 4, x: 97.46, d: 9, a: 5.35, o: 2 },
+    { m: 1, c: '600001', n: '主板次数类', s: 1, e: 1, x: 12.3, d: 10, a: 3.1, o: 2 },
+    { m: 0, c: '920090', n: '*ST北交', s: 8, e: 8, x: -20.5, d: 10, a: -4.2, o: 1 },
+  ],
+} as const;
+
+describe('eastmoney:anomaly', () => {
+  it('解析统计日与逐条异动；次数类规则带文字，累计偏离档只给代码', async () => {
+    const { port, urls } = fakePort(() => ({ body: ANOMALY_BODY }));
+    const payload = await read(providerOf(ANOMALY_DATASET), {}, port) as {
+      date: string; count: number;
+      rows: Array<{ ticker: string; market: string; ruleCode?: number; ruleText?: string; deviation?: number; days?: number }>;
+    };
+    expect(payload.date).toBe('2026-11-27');
+    expect(payload.count).toBe(3);
+    expect(urls[0]).toContain('team=h5');
+    const main = payload.rows.find((one) => one.ticker === '603324');
+    expect(main).toMatchObject({ market: 'sh', ruleCode: 4, deviation: 97.46, days: 9 });
+    // 4–7 是累计偏离档，科创板用更严阈值：贴阈值文字会说错，所以不给文字。
+    expect(main?.ruleText).toBeUndefined();
+    expect(payload.rows.find((one) => one.ticker === '600001')?.ruleText).toContain('4 次');
+    expect(payload.rows.find((one) => one.ticker === '920090')?.market).toBe('bj');
+  });
+
+  it('缺 team 时上游回 result=1001：抛错，不当作「今天没有异动」', async () => {
+    const { port } = fakePort(() => ({ body: { result: 1001, msg: 'unknow team' } }));
+    await expect(read(providerOf(ANOMALY_DATASET), {}, port))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+  });
+
+  it('没有统计日 / data 不是行集合都抛', async () => {
+    for (const body of [{ result: 0, data: [] }, { result: 0, date: 20261127, data: {} }]) {
+      const { port } = fakePort(() => ({ body }));
+      await expect(read(providerOf(ANOMALY_DATASET), {}, port))
+        .rejects.toMatchObject({ code: 'upstream-error' });
+    }
+  });
+});
+
+/** 新股日历：`ONLINE_ISSUE_LWR` 已经是百分数。 */
+const IPO_ROWS = [
+  {
+    SECURITY_CODE: '301661', SECURITY_NAME: '猎奇智能', APPLY_DATE: '2026-11-26 00:00:00',
+    BALLOT_NUM_DATE: '2026-11-30 00:00:00', MARKET: '深交所创业板', MARKET_TYPE_NEW: '深交所其他',
+    ISSUE_PRICE: 97.53, ONLINE_ISSUE_LWR: 0.0181, LD_CLOSE_CHANGE: null,
+  },
+  {
+    SECURITY_CODE: '920319', SECURITY_NAME: '天广实', APPLY_DATE: '2026-12-02 00:00:00',
+    MARKET: null, MARKET_TYPE_NEW: '北交所', ISSUE_PRICE: null,
+  },
+  {
+    SECURITY_CODE: '600000', SECURITY_NAME: '早于窗口', APPLY_DATE: '2026-11-01 00:00:00',
+  },
+] as const;
+
+describe('eastmoney:ipo-calendar', () => {
+  it('按申购日升序、窗口外的滤掉；定价前没有发行价，中签率原样是百分数', async () => {
+    const { port, urls } = fakePort(() => ({
+      body: { success: true, code: 0, result: { count: IPO_ROWS.length, data: IPO_ROWS } },
+    }));
+    const payload = await read(providerOf(IPO_DATASET), { from: '2026-11-26' }, port) as {
+      from: string; count: number;
+      rows: Array<{ ticker: string; board?: string; issuePrice?: number; winRatePct?: number }>;
+    };
+    expect(payload.from).toBe('2026-11-26');
+    expect(payload.count).toBe(2);
+    expect(urls[0]).toContain("APPLY_DATE%3E%3D%272026-11-26%27");
+    expect(payload.rows[0]).toMatchObject({
+      ticker: '301661', board: '深交所创业板', issuePrice: 97.53, winRatePct: 0.0181,
+    });
+    expect(payload.rows[1]).toMatchObject({ ticker: '920319', board: '北交所' });
+    expect(payload.rows[1]?.issuePrice).toBeUndefined();
+  });
+
+  it('from 格式错是 bad-args；数据中心 9201 是空表而不是失败', async () => {
+    const { port } = fakePort(() => ({ body: {} }));
+    await expect(read(providerOf(IPO_DATASET), { from: '20261126' }, port))
+      .rejects.toMatchObject({ code: 'bad-args' });
+    const empty = fakePort(() => ({
+      body: { success: false, code: 9201, message: '返回数据为空', result: null },
+    })).port;
+    await expect(read(providerOf(IPO_DATASET), {}, empty))
+      .resolves.toMatchObject({ count: 0, rows: [] });
+  });
+});
+
+/** 人气榜：上游只给 `sc`/`rk`/`hisRc`，名称与价格靠 `ulist` 补。 */
+const HOT_RANK_BODY = {
+  code: 0,
+  data: [
+    { sc: 'SZ002242', rk: 1, rc: 0, hisRc: 2 },
+    { sc: 'SH600519', rk: 2, rc: 0, hisRc: -1 },
+  ],
+} as const;
+
+describe('eastmoney:hot-rank', () => {
+  it('补全后带名称/价格；名次变化与涨跌幅都上色用的原值', async () => {
+    const { port, urls } = fakePort((url) => {
+      if (url.includes('ulist.np')) {
+        return {
+          body: {
+            rc: 0,
+            data: {
+              total: 2,
+              diff: [
+                { f12: '002242', f14: '九阳股份', f2: 12.3, f3: -1.2 },
+                { f12: '600519', f14: '贵州茅台', f2: 1472.36, f3: 0.23 },
+              ],
+            },
+          },
+        };
+      }
+      return { body: HOT_RANK_BODY };
+    });
+    const payload = await read(providerOf(HOT_RANK_DATASET), {}, port) as {
+      count: number; enriched: boolean;
+      rows: Array<{ ticker: string; name?: string; rank: number; rankChange?: number; price?: number }>;
+    };
+    expect(payload.count).toBe(2);
+    expect(payload.enriched).toBe(true);
+    expect(payload.rows[0]).toMatchObject({ ticker: '002242', name: '九阳股份', rank: 1, rankChange: 2, price: 12.3 });
+    expect(urls.some((url) => url.includes('getAllCurrentList'))).toBe(true);
+  });
+
+  it('补全失败只降级成「没有名称」，排名照给', async () => {
+    const { port } = fakePort((url) => {
+      if (url.includes('ulist.np')) return { status: 500, body: {} };
+      return { body: HOT_RANK_BODY };
+    });
+    const payload = await read(providerOf(HOT_RANK_DATASET), {}, port) as {
+      enriched: boolean; rows: Array<{ ticker: string; name?: string }>;
+    };
+    expect(payload.enriched).toBe(false);
+    expect(payload.rows).toHaveLength(2);
+    expect(payload.rows[0]?.name).toBeUndefined();
+  });
+
+  it('data 不是行集合 / 返回错误码都抛', async () => {
+    for (const body of [{ code: 0, data: null }, { code: -1, data: [] }]) {
+      const { port } = fakePort(() => ({ body }));
+      await expect(read(providerOf(HOT_RANK_DATASET), {}, port))
+        .rejects.toMatchObject({ code: 'upstream-error' });
+    }
   });
 });

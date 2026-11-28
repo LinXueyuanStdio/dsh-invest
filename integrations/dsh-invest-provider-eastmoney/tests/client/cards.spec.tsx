@@ -36,6 +36,15 @@ import { HotSectorsCard, HotSectorsDetail } from '../../src/client/cards/hot-sec
 import { TodayCard, TodayDetail } from '../../src/client/cards/today.tsx';
 import { HotStocksCard, HotStocksDetail } from '../../src/client/cards/hot-stocks.tsx';
 import { LimitUpCard, LimitUpDetail } from '../../src/client/cards/limit-up.tsx';
+import {
+  LhbCard,
+  LhbDetail,
+  LockupCard,
+  LockupDetail,
+  StRiskCard,
+  StRiskDetail,
+} from '../../src/client/cards/name-lists.tsx';
+import { SignalCard, SignalDetail } from '../../src/client/cards/signal-lists.tsx';
 import { MaCard, MaDetail } from '../../src/client/cards/ma.tsx';
 import { EASTMONEY_CSS } from '../../src/client/styles.ts';
 import {
@@ -71,6 +80,13 @@ const LIMIT_UP_ID = 'eastmoney:limit-up';
 const CAPITAL_FLOW_ID = 'eastmoney:capital-flow';
 const CALENDAR_ID = 'eastmoney:calendar';
 const MA_ID = 'eastmoney:ma';
+const ST_RISK_ID = 'eastmoney:st-risk';
+const LOCKUP_ID = 'eastmoney:lockup';
+const LHB_ID = 'eastmoney:lhb';
+const MONITOR_ID = 'eastmoney:monitor';
+const ANOMALY_ID = 'eastmoney:anomaly';
+const IPO_ID = 'eastmoney:ipo-calendar';
+const HOT_RANK_ID = 'eastmoney:hot-rank';
 
 /* ── 渲染工具 ─────────────────────────────────────────────────────── */
 
@@ -1284,7 +1300,7 @@ describe('样式表', () => {
 /* ── 注册面 ───────────────────────────────────────────────────────── */
 
 describe('client 半注册', () => {
-  it('七张卡与六个详情按 Task 19 的 id 注册到首页席位', () => {
+  it('十四张卡与十三个详情按 id 注册到首页席位', () => {
     const registered = new Map<string, string[]>();
     const slots = {
       inject(_name: string, fn: () => (() => void) | void): () => void {
@@ -1314,16 +1330,19 @@ describe('client 半注册', () => {
 
     expect(registered.get('dsh-invest-home.cards')).toEqual([
       TODAY_ID, HOT_STOCKS_ID, HOT_SECTORS_ID, LIMIT_UP_ID, CAPITAL_FLOW_ID, CALENDAR_ID, MA_ID,
-      DATA_CENTER_CARD,
+      DATA_CENTER_CARD, ST_RISK_ID, LOCKUP_ID, LHB_ID,
+      MONITOR_ID, ANOMALY_ID, IPO_ID, HOT_RANK_ID,
     ]);
     expect(registered.get('dsh-invest-home.card-details')).toEqual([
       TODAY_ID, HOT_STOCKS_ID, HOT_SECTORS_ID, LIMIT_UP_ID, CAPITAL_FLOW_ID, CALENDAR_ID, MA_ID,
+      ST_RISK_ID, LOCKUP_ID, LHB_ID,
+      MONITOR_ID, ANOMALY_ID, IPO_ID, HOT_RANK_ID,
     ]);
 
     // 同页第二次挂载不重复注册(席位账本跨挂载不去重)。
     apply(ctx);
-    expect(registered.get('dsh-invest-home.cards')).toHaveLength(8);
-    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(7);
+    expect(registered.get('dsh-invest-home.cards')).toHaveLength(15);
+    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(14);
   });
 
   it('账本里已经坐着的 id 不再注册', () => {
@@ -1351,8 +1370,9 @@ describe('client 半注册', () => {
 
     expect(registered.get('dsh-invest-home.cards')).toEqual([
       TODAY_ID, HOT_SECTORS_ID, LIMIT_UP_ID, CAPITAL_FLOW_ID, CALENDAR_ID, MA_ID, DATA_CENTER_CARD,
+      ST_RISK_ID, LOCKUP_ID, LHB_ID, MONITOR_ID, ANOMALY_ID, IPO_ID, HOT_RANK_ID,
     ]);
-    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(7);
+    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(14);
   });
 });
 
@@ -1421,5 +1441,256 @@ describe('今天炒什么卡', () => {
     })));
     expect(container.textContent).not.toContain('行情可能已过期');
     expect(container.textContent).toContain('要闻标题 1');
+  });
+});
+
+/* ── 三张名单卡（风险警示 / 解禁日历 / 全市场龙虎榜） ───────────── */
+
+describe('风险警示卡', () => {
+  const ST_RISK = {
+    count: 3,
+    rows: [
+      { ticker: '600001', name: '*ST沪市', market: 'sh', price: 3.21, changePct: 4.9 },
+      { ticker: '920001', name: '*ST北交', market: 'bj', changePct: -1.2 },
+    ],
+  };
+
+  it('画总数 + 5 行以内；缺价格时只给涨跌幅', () => {
+    const container = mount(createElement(StRiskCard, props({
+      id: ST_RISK_ID, card: cardView(ST_RISK_ID), data: ready(ST_RISK),
+    })));
+    expect(container.textContent).toContain('3 条');
+    const rows = container.querySelectorAll('[data-ticker]');
+    expect(rows).toHaveLength(2);
+    expect((rows[0] as HTMLElement).textContent).toContain('*ST沪市');
+    expect((rows[0] as HTMLElement).textContent).toContain('+4.90%');
+    expect((rows[1] as HTMLElement).textContent).toContain('-1.20%');
+  });
+
+  it('点一行打开标的详情', () => {
+    const openInstrument = vi.fn();
+    const container = mount(createElement(StRiskCard, props({
+      id: ST_RISK_ID, card: cardView(ST_RISK_ID), data: ready(ST_RISK), openInstrument,
+    })));
+    click(container.querySelectorAll('[data-ticker]')[0] as Element);
+    expect(openInstrument).toHaveBeenCalledTimes(1);
+    expect(String(openInstrument.mock.calls[0]?.[0])).toContain('600001');
+  });
+
+  it('坏载荷是空态，不编造行', () => {
+    expect(mount(createElement(StRiskCard, props({
+      id: ST_RISK_ID, card: cardView(ST_RISK_ID), data: ready({ rows: [{}] }),
+    }))).textContent).toContain('暂无数据');
+  });
+
+  it('详情画表头与完整名单', () => {
+    const container = mount(createElement(StRiskDetail, detailProps({ data: ready(ST_RISK) })));
+    expect(container.textContent).toContain('涨跌幅');
+    expect(container.querySelectorAll('[data-ticker]')).toHaveLength(2);
+  });
+
+  it('卡片不重复过期提示,详情保留', () => {
+    const card = mount(createElement(StRiskCard, props({
+      id: ST_RISK_ID, card: cardView(ST_RISK_ID), data: ready(ST_RISK, true),
+    })));
+    expect(card.textContent).not.toContain('行情可能已过期');
+    const detail = mount(createElement(StRiskDetail, detailProps({ data: ready(ST_RISK, true) })));
+    expect(detail.textContent).toContain('行情可能已过期');
+  });
+});
+
+describe('解禁日历卡', () => {
+  const LOCKUP = {
+    from: '2026-11-28',
+    to: '2027-02-26',
+    count: 12,
+    rows: [
+      {
+        ticker: '301568', name: '思泰克', date: '2026-12-05', type: '首发原股东限售股份',
+        shares: 63_375_450, ratioPct: 35.01,
+      },
+      { ticker: '600268', name: '国电南自', date: '2026-12-10' },
+    ],
+  };
+
+  it('画批次数、解禁日、股数与占比；缺字段用占位', () => {
+    const container = mount(createElement(LockupCard, props({
+      id: LOCKUP_ID, card: cardView(LOCKUP_ID), data: ready(LOCKUP),
+    })));
+    expect(container.textContent).toContain('12 条');
+    const rows = container.querySelectorAll('[data-ticker]');
+    expect((rows[0] as HTMLElement).textContent).toContain('12-05');
+    expect((rows[0] as HTMLElement).textContent).toContain('万');
+    expect((rows[0] as HTMLElement).textContent).toContain('35.01%');
+    expect((rows[1] as HTMLElement).textContent).toContain('—');
+  });
+
+  it('详情画四列表头', () => {
+    const container = mount(createElement(LockupDetail, detailProps({ data: ready(LOCKUP) })));
+    for (const header of ['解禁日', '解禁股数', '占总股本']) {
+      expect(container.textContent).toContain(header);
+    }
+  });
+
+  it('卡片不重复过期提示,详情保留', () => {
+    const card = mount(createElement(LockupCard, props({
+      id: LOCKUP_ID, card: cardView(LOCKUP_ID), data: ready(LOCKUP, true),
+    })));
+    expect(card.textContent).not.toContain('行情可能已过期');
+    const detail = mount(createElement(LockupDetail, detailProps({ data: ready(LOCKUP, true) })));
+    expect(detail.textContent).toContain('行情可能已过期');
+  });
+});
+
+describe('全市场龙虎榜卡', () => {
+  const LHB = {
+    date: '2026-11-27',
+    count: 86,
+    rows: [
+      {
+        ticker: '300502', name: '新易盛', reason: '日涨幅达到15%', netBuy: 627_800_000,
+        buy: 9e8, sell: 2.72e8, close: 120.5, changePct: 16.2,
+      },
+      { ticker: '900901', name: '云赛B股', reason: '日跌幅达到7%', netBuy: -10_000_000 },
+    ],
+  };
+
+  it('画交易日、条数、净买入与涨跌幅', () => {
+    const container = mount(createElement(LhbCard, props({
+      id: LHB_ID, card: cardView(LHB_ID), data: ready(LHB),
+    })));
+    expect(container.textContent).toContain('2026-11-27');
+    expect(container.textContent).toContain('86 条');
+    const rows = container.querySelectorAll('[data-ticker]');
+    expect((rows[0] as HTMLElement).textContent).toContain('新易盛');
+    expect((rows[0] as HTMLElement).textContent).toContain('6.28亿');
+    expect((rows[0] as HTMLElement).textContent).toContain('+16.20%');
+    expect((rows[1] as HTMLElement).textContent).toContain('-1000.00万');
+  });
+
+  it('详情画表头并保留全部行', () => {
+    const container = mount(createElement(LhbDetail, detailProps({ data: ready(LHB) })));
+    for (const header of ['净买入', '涨跌幅']) expect(container.textContent).toContain(header);
+    expect(container.querySelectorAll('[data-ticker]')).toHaveLength(2);
+  });
+
+  it('卡片不重复过期提示,详情保留', () => {
+    const card = mount(createElement(LhbCard, props({
+      id: LHB_ID, card: cardView(LHB_ID), data: ready(LHB, true),
+    })));
+    expect(card.textContent).not.toContain('行情可能已过期');
+    const detail = mount(createElement(LhbDetail, detailProps({ data: ready(LHB, true) })));
+    expect(detail.textContent).toContain('行情可能已过期');
+  });
+});
+
+/* ── 四张信号卡（重点监控 / 异动 / 新股 / 人气榜） ─────────────────── */
+
+function cardOf(id: string, value: unknown, openInstrument = vi.fn()) {
+  return mount(createElement(SignalCard, props({
+    id, card: cardView(id), data: ready(value), openInstrument,
+  })));
+}
+
+describe('重点监控卡', () => {
+  const MONITOR = {
+    count: 2,
+    rows: [
+      { ticker: '600001', name: '*ST沪市', market: 'sh', from: '2026-11-30', to: '2026-12-04' },
+      { ticker: '920575', name: '*ST北交', market: 'bj', from: '2026-11-30', to: '2026-12-11' },
+    ],
+  };
+
+  it('画条数与监控窗口', () => {
+    const container = cardOf(MONITOR_ID, MONITOR);
+    expect(container.textContent).toContain('2 条');
+    expect(container.textContent).toContain('11-30~12-04');
+    expect(container.querySelectorAll('[data-ticker]')).toHaveLength(2);
+  });
+
+  it('详情带表头', () => {
+    const container = mount(createElement(SignalDetail, detailProps({
+      card: cardView(MONITOR_ID), data: ready(MONITOR),
+    })));
+    expect(container.textContent).toContain('监控期');
+  });
+
+  it('卡片不重复过期提示,详情保留', () => {
+    const card = mount(createElement(SignalCard, props({
+      id: MONITOR_ID, card: cardView(MONITOR_ID), data: ready(MONITOR, true),
+    })));
+    expect(card.textContent).not.toContain('行情可能已过期');
+    const detail = mount(createElement(SignalDetail, detailProps({
+      card: cardView(MONITOR_ID), data: ready(MONITOR, true),
+    })));
+    expect(detail.textContent).toContain('行情可能已过期');
+  });
+});
+
+describe('严重异动卡', () => {
+  const ANOMALY = {
+    date: '2026-11-27',
+    count: 2,
+    rows: [
+      { ticker: '603324', name: '盛剑科技', market: 'sh', changePct: 5.35, deviation: 97.46, days: 9, ruleCode: 4 },
+      { ticker: '600001', name: '主板次数类', market: 'sh', changePct: -1.2, deviation: 12.3, days: 10, ruleCode: 1, ruleText: '主板连续 10 个交易日内 4 次同向异常波动' },
+    ],
+  };
+
+  it('统计日 + 累计偏离；规则文字进副标题', () => {
+    const container = cardOf(ANOMALY_ID, ANOMALY);
+    expect(container.textContent).toContain('2026-11-27');
+    expect(container.textContent).toContain('9日+97.46%');
+    expect(container.textContent).toContain('+5.35%');
+    expect(container.textContent).toContain('4 次同向异常波动');
+  });
+});
+
+describe('新股申购卡', () => {
+  const IPO = {
+    from: '2026-11-26',
+    count: 2,
+    rows: [
+      { ticker: '301661', name: '猎奇智能', board: '深交所创业板', applyDate: '2026-11-26', issuePrice: 97.53, winRatePct: 0.0181 },
+      { ticker: '920319', name: '天广实', board: '北交所', applyDate: '2026-12-02' },
+    ],
+  };
+
+  it('申购日与发行价；定价前发行价是占位符', () => {
+    const container = cardOf(IPO_ID, IPO);
+    expect(container.textContent).toContain('11-26');
+    expect(container.textContent).toContain('97.53');
+    expect(container.textContent).toContain('中签率 0.0181%');
+    expect(container.querySelectorAll('[data-ticker]')[1]?.textContent).toContain('—');
+  });
+});
+
+describe('人气榜卡', () => {
+  const HOT_RANK = {
+    count: 2,
+    enriched: true,
+    rows: [
+      { ticker: '002242', name: '九阳股份', rank: 1, rankChange: 2, price: 12.3, changePct: -1.2 },
+      { ticker: '600519', name: '贵州茅台', rank: 2, rankChange: -1, price: 1472.36, changePct: 0.23 },
+    ],
+  };
+
+  it('名次变化带符号、涨跌幅上色', () => {
+    const container = cardOf(HOT_RANK_ID, HOT_RANK);
+    const rows = container.querySelectorAll('[data-ticker]');
+    expect((rows[0] as HTMLElement).textContent).toContain('+2');
+    expect((rows[0] as HTMLElement).textContent).toContain('-1.20%');
+    expect((rows[1] as HTMLElement).textContent).toContain('-1');
+  });
+
+  it('补全失败时画代码而不是空行；点开仍能进详情', () => {
+    const openInstrument = vi.fn();
+    const container = cardOf(HOT_RANK_ID, {
+      count: 1, enriched: false, rows: [{ ticker: '002242', rank: 1 }],
+    }, openInstrument);
+    const row = container.querySelectorAll('[data-ticker]')[0] as HTMLElement;
+    expect(row.textContent).toContain('002242');
+    click(row);
+    expect(openInstrument).toHaveBeenCalledTimes(1);
   });
 });
