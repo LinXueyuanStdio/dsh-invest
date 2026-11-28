@@ -699,13 +699,22 @@ export async function handleTradingRoute(
         return true;
       }
       const [accounts, strategies] = await Promise.all([runtime.accounts.read(), runtime.strategies.read()]);
+      /*
+       * `venue` 由执行器注册表派生：`accounts.json` 只存 `executorId`，而执行器可能
+       * 已经被卸载 —— 那就没有 venue，界面退到 `label`，不拿 id 的段去猜。
+       */
+      const withVenue = (account: TradingAccount): TradingAccount => {
+        if (account.venue !== undefined) return account;
+        const venue = runtime.executors.get(account.executorId)?.venue;
+        return venue === undefined || venue === '' ? account : { ...account, venue };
+      };
       // paper 账户是每条 Executor Session 的内部账，不属于用户可管理的账户列表；Executor Session 页面
       // 通过单独的 `paperAccounts` 按 accountId 找到它。
-      const visibleAccounts = { ...accounts, items: accounts.items.filter((account) => account.mode !== 'paper') };
+      const visibleAccounts = { ...accounts, items: accounts.items.filter((account) => account.mode !== 'paper').map(withVenue) };
       const synthesized = runtime.paperAccounts();
       const known = new Set(synthesized.map((account) => account.id));
       // 旧数据的 paper 账户可能还在 accounts.json；新数据只从 Executor Session 的 execution 合成。
-      const paperAccounts = [...synthesized, ...accounts.items.filter((account) => account.mode === 'paper' && !known.has(account.id))];
+      const paperAccounts = [...synthesized.map(withVenue), ...accounts.items.filter((account) => account.mode === 'paper' && !known.has(account.id)).map(withVenue)];
       send(res, 200, { accounts: visibleAccounts, ...(paperAccounts.length === 0 ? {} : { paperAccounts }), strategies, executorSessions: runtime.listExecutorSessions() });
       return true;
     }

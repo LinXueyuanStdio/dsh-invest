@@ -141,6 +141,15 @@ describe('defaultAccountFor', () => {
     expect(defaultAccountFor(accounts, 'CCXT.COINBASE:BTC/USDT')?.id).toBe('cb');
   });
 
+  it('账户自带 venue 时优先于 executorId 的段', () => {
+    const accounts = [
+      account({ id: 'a', executorId: 'live:mystery:spot', mode: 'live', venue: 'binance' }),
+      account({ id: 'b', executorId: 'live:mystery:spot', mode: 'live', venue: 'coinbase' }),
+    ];
+    expect(defaultAccountFor(accounts, 'BINANCE:BTCUSDT')?.id).toBe('a');
+    expect(defaultAccountFor(accounts, 'COINBASE:BTC-USD')?.id).toBe('b');
+  });
+
   it('没有 provider 账户时回落到 paper', () => {
     const accounts = [account({ id: 'paper' }), account({ id: 'binance', executorId: 'binance', mode: 'live' })];
     expect(defaultAccountFor(accounts, 'COINBASE:BTC-USD')?.id).toBe('paper');

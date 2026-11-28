@@ -33,6 +33,7 @@ import type { InstallationView } from '../downloads-api.ts';
 import { DEFAULT_LOCALE, resolveText, type LocaleId } from '../../shared/locale.ts';
 import { sourceLabel } from '../trading-format.ts';
 import { RiskRuleMissingDialog, isRiskRuleMissing } from './risk-rule-missing.tsx';
+import { accountVenueOf } from '../trading-account.ts';
 
 /** 启动器的两种模式。 */
 export type ExecutorSessionLauncherMode = 'live' | 'backtest';
@@ -349,8 +350,8 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
       const executorSessionId = newExecutorSessionId();
       const executors = paperTarget
         ? paperSelected.map((target) => {
-          const pluginId = target.venue ?? target.source ?? target.id.split(':')[1] ?? 'unknown';
-          const venue = target.venue ?? target.id.split(':')[1] ?? 'unknown';
+          const pluginId = target.venue ?? '';
+          const venue = target.venue ?? '';
           const kind = target.kind ?? target.marketType ?? (target.market === 'perp' ? 'perp' : 'spot');
           const leverage = (target.supportsLeverage ?? target.market === 'perp') && paperLeverage.trim() !== ''
             ? Number(paperLeverage)
@@ -369,14 +370,15 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
         })
         : await (async () => {
           const info = await resolveExecutorInfo(account!.executorId);
-          const pluginId = info?.venue ?? account!.executorId.split(':')[1] ?? 'unknown';
+          const venue = info?.venue ?? accountVenueOf(account!);
+          const pluginId = venue;
           return [{
             executorId: account!.executorId,
             pluginId,
             kind: info?.kind ?? info?.marketType ?? 'spot',
             mode: account!.mode === 'testnet' ? 'testnet' as const : 'live' as const,
             accountId: account!.id,
-            venue: info?.venue ?? account!.executorId.split(':')[1] ?? 'unknown',
+            venue,
             accountRef: account!.id,
           }];
         })();

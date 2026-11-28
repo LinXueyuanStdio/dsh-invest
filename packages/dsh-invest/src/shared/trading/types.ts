@@ -213,6 +213,13 @@ export interface TradingAccount {
   readonly connectionId?: string;
   /** 受管账户对应的市场(由交易所适配器定义);手工账户不填。 */
   readonly market?: string;
+  /**
+   * 行情 venue;`/trading/state` 按执行器注册表派生，不落 `accounts.json`。
+   *
+   * 没有它时界面只能拆 `executorId` 的前缀，而前缀读不出「同一个 marketplace
+   * 下两个不同 venue」这种差异。
+   */
+  readonly venue?: string;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
