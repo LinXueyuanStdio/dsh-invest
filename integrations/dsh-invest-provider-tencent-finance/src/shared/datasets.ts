@@ -19,7 +19,7 @@ export const TURNOVER_DATASET = 'tencent:turnover';
  * 首页「全球机会」卡的兼容 id（seed 里就叫 `tencent:global`）。
  *
  * 卡片元数据仍由本包注册，但**数据不来自腾讯**：七个资产全部走新浪的
- * `sina:global`（见 {@link GLOBAL_DATASET}）。改 id 会让已有默认布局里的位置
+ * `sina:global`（见 {@link SINA_GLOBAL_DATASET}）。改 id 会让已有默认布局里的位置
  * 变成残留行，所以保留 seed 的名字，数据源单独声明。
  */
 export const GLOBAL_CARD_ID = 'tencent:global';
@@ -31,7 +31,7 @@ export const GLOBAL_CARD_ID = 'tencent:global';
  * （见 sina 包的 `paramsOf`），所以注册卡片元数据时不能带 seed 写的
  * `{ limit: 20 }` —— 那会让卡片以 `bad-args` 订阅。
  */
-export const GLOBAL_DATASET = 'sina:global';
+export const SINA_GLOBAL_DATASET = 'sina:global';
 
 /** 新浪全球行情的七个资产 id；顺序就是界面顺序。 */
 export const GLOBAL_ASSET_IDS = [

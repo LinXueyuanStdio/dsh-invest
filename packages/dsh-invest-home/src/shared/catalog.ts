@@ -75,7 +75,7 @@ export const HOME_CARD_SEED: readonly HomeCardSeed[] = Object.freeze([
     description: { zh: '全球市场与跨境机会', en: 'Global markets and cross-border opportunities' },
     defaultOrder: 7,
     defaultSpan: 1,
-    dataset: { id: 'tencent:global', params: { limit: 20 } },
+    dataset: { id: 'sina:global', scene: 'market:global' },
     provider: 'tencent-finance',
   },
   {

@@ -23,7 +23,7 @@ import {
 } from '../src/host/datasets.ts';
 import {
   GLOBAL_CARD_ID,
-  GLOBAL_DATASET,
+  SINA_GLOBAL_DATASET,
   INDEX_QUOTES_DATASET,
   QUOTES_DATASET,
   QUOTES_MAX_SYMBOLS,
@@ -432,7 +432,7 @@ describe('声明', () => {
       description: { zh: '全球市场与跨境机会', en: 'Global markets and cross-border opportunities' },
       defaultSpan: 1,
       // 数据来自新浪，不是腾讯；seed 的 { limit: 20 } 不适用（sina:global 不收任何参数）。
-      dataset: { id: GLOBAL_DATASET, scene: 'market:global' },
+      dataset: { id: SINA_GLOBAL_DATASET, scene: 'market:global' },
       target: { kind: 'detail' },
     });
     expect(global?.dataset?.params).toBeUndefined();

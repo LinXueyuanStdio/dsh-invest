@@ -109,19 +109,19 @@ describe('SceneRuntime', () => {
     const harness = makeRuntime({
       providers: [
         provider('sina:global', async () => { throw new Error('boom'); }),
-        provider('tencent:global', async () => ({ ok: true, from: 'b' })),
+        provider('alt:global', async () => ({ ok: true, from: 'b' })),
       ],
     });
     const result = await harness.runtime.read('market:global', {}, { topic: 't1' });
     expect(result).toMatchObject({
       ok: true,
-      source: 'tencent:global',
+      source: 'alt:global',
       degraded: true,
       data: { ok: true, from: 'b' },
     });
     expect(harness.stats.window('market:global', 1, 'sina:global', 10, 0))
       .toEqual([{ at: 0, ms: 0, outcome: 'error', code: 'upstream-error' }]);
-    expect(harness.stats.window('market:global', 1, 'tencent:global', 10, 0))
+    expect(harness.stats.window('market:global', 1, 'alt:global', 10, 0))
       .toEqual([{ at: 0, ms: 0, outcome: 'ok' }]);
     harness.reader.dispose();
     harness.stats.dispose();
@@ -150,11 +150,11 @@ describe('SceneRuntime', () => {
     const harness = makeRuntime({
       providers: [
         provider('sina:global', async () => ({ ok: false, bad: true })),
-        provider('tencent:global', async () => ({ ok: true })),
+        provider('alt:global', async () => ({ ok: true })),
       ],
     });
     const result = await harness.runtime.read('market:global', {}, { topic: 't1' });
-    expect(result).toMatchObject({ ok: true, source: 'tencent:global', degraded: true });
+    expect(result).toMatchObject({ ok: true, source: 'alt:global', degraded: true });
     expect(harness.stats.window('market:global', 1, 'sina:global', 10, 0)[0])
       .toMatchObject({ outcome: 'malformed' });
     harness.reader.dispose();
@@ -169,14 +169,14 @@ describe('SceneRuntime', () => {
           now += 2_500;
           throw new Error('slow failure');
         }),
-        provider('tencent:global', async () => ({ ok: true })),
+        provider('alt:global', async () => ({ ok: true })),
       ],
       now: () => now,
       scene: scene({ budgetMs: 2_000 }),
     });
     const result = await harness.runtime.read('market:global', {}, { topic: 't1' });
     expect(result.ok).toBe(false);
-    expect(harness.stats.window('market:global', 1, 'tencent:global', 10, 0)).toEqual([]);
+    expect(harness.stats.window('market:global', 1, 'alt:global', 10, 0)).toEqual([]);
     harness.reader.dispose();
     harness.stats.dispose();
   });
@@ -185,12 +185,12 @@ describe('SceneRuntime', () => {
     const harness = makeRuntime({
       providers: [
         provider('sina:global', async () => ({ ok: true, fast: true })),
-        provider('tencent:global', async () => ({ ok: true, slow: true })),
+        provider('alt:global', async () => ({ ok: true, slow: true })),
       ],
       excluded: ['sina:global'],
     });
     const result = await harness.runtime.read('market:global', {}, { topic: 't1' });
-    expect(result).toMatchObject({ ok: true, source: 'tencent:global' });
+    expect(result).toMatchObject({ ok: true, source: 'alt:global' });
     harness.reader.dispose();
     harness.stats.dispose();
   });
@@ -208,12 +208,12 @@ describe('SceneRuntime', () => {
     const harness = makeRuntime({
       providers: [
         // 绑定里有 a，但 providerOf 没有它。
-        provider('tencent:global', async () => ({ ok: true })),
+        provider('alt:global', async () => ({ ok: true })),
       ],
-      bindings: [binding('sina:global'), binding('tencent:global')],
+      bindings: [binding('sina:global'), binding('alt:global')],
     });
     const result = await harness.runtime.read('market:global', {}, { topic: 't1' });
-    expect(result).toMatchObject({ ok: true, source: 'tencent:global', degraded: true });
+    expect(result).toMatchObject({ ok: true, source: 'alt:global', degraded: true });
     expect(harness.stats.window('market:global', 1, 'sina:global', 10, 0)[0])
       .toMatchObject({ outcome: 'error', code: 'not-covered' });
     harness.reader.dispose();
@@ -226,7 +226,7 @@ describe('SceneRuntime.report', () => {
     const harness = makeRuntime({
       providers: [
         provider('sina:global', async () => ({ ok: true, v: 1 })),
-        provider('tencent:global', async () => ({ ok: true, v: 2 })),
+        provider('alt:global', async () => ({ ok: true, v: 2 })),
       ],
     });
     await harness.runtime.read('market:global', {}, { topic: 't1' });
@@ -270,7 +270,7 @@ describe('SceneRuntime 校验器抛错', () => {
     const harness = makeRuntime({
       providers: [
         provider('sina:global', async () => ({ ok: false })),
-        provider('tencent:global', async () => ({ ok: true })),
+        provider('alt:global', async () => ({ ok: true })),
       ],
       scene: scene({
         validate: (data) => {
@@ -280,7 +280,7 @@ describe('SceneRuntime 校验器抛错', () => {
       }),
     });
     const result = await harness.runtime.read('market:global', {}, { topic: 't1' });
-    expect(result).toMatchObject({ ok: true, source: 'tencent:global', degraded: true });
+    expect(result).toMatchObject({ ok: true, source: 'alt:global', degraded: true });
     expect(harness.stats.window('market:global', 1, 'sina:global', 10, 0)[0])
       .toMatchObject({ outcome: 'malformed' });
     harness.reader.dispose();
@@ -294,14 +294,14 @@ describe('SceneRuntime declared 模式', () => {
     const harness = makeRuntime({
       providers: [
         provider('sina:global', async () => { throw new Error('first fails'); }),
-        provider('tencent:global', async () => ({ ok: true })),
+        provider('alt:global', async () => ({ ok: true })),
       ],
       mode: 'declared',
     });
     const result = await harness.runtime.read('market:global', {}, { topic: 't1' });
     expect(result.ok).toBe(false);
     expect(harness.stats.window('market:global', 1, 'sina:global', 10, 0)).toEqual([]);
-    expect(harness.stats.window('market:global', 1, 'tencent:global', 10, 0)).toEqual([]);
+    expect(harness.stats.window('market:global', 1, 'alt:global', 10, 0)).toEqual([]);
     harness.reader.dispose();
     harness.stats.dispose();
   });
@@ -310,7 +310,7 @@ describe('SceneRuntime declared 模式', () => {
     const harness = makeRuntime({
       providers: [
         provider('sina:global', async () => ({ ok: true, from: 'first' })),
-        provider('tencent:global', async () => ({ ok: true, from: 'second' })),
+        provider('alt:global', async () => ({ ok: true, from: 'second' })),
       ],
       mode: 'declared',
     });
@@ -326,15 +326,15 @@ describe('SceneRuntime 熔断', () => {
     const harness = makeRuntime({
       providers: [
         provider('sina:global', async () => { throw new FeedError('not-covered', 'no'); }),
-        provider('tencent:global', async () => ({ ok: true })),
+        provider('alt:global', async () => ({ ok: true })),
       ],
     });
     const first = await harness.runtime.read('market:global', {}, { topic: 't1' });
-    expect(first).toMatchObject({ ok: true, source: 'tencent:global', degraded: true });
+    expect(first).toMatchObject({ ok: true, source: 'alt:global', degraded: true });
 
     harness.advance(31_000);
     const second = await harness.runtime.read('market:global', {}, { topic: 't1' });
-    expect(second).toMatchObject({ ok: true, source: 'tencent:global', degraded: true });
+    expect(second).toMatchObject({ ok: true, source: 'alt:global', degraded: true });
 
     const report = harness.runtime.report('market:global');
     const a = report?.candidates.find((one) => one.source === 'sina:global');
@@ -349,7 +349,7 @@ describe('SceneRuntime 熔断', () => {
     const harness = makeRuntime({
       providers: [
         provider('sina:global', async () => ({ ok: true })),
-        provider('tencent:global', async () => ({ ok: true })),
+        provider('alt:global', async () => ({ ok: true })),
       ],
     });
     harness.stats.record('market:global', 1, 'sina:global', {
@@ -369,26 +369,26 @@ describe('SceneRuntime 熔断', () => {
     const harness = makeRuntime({
       providers: [
         provider('sina:global', async () => { throw new Error('a fails'); }),
-        provider('tencent:global', async () => ({ ok: true })),
+        provider('alt:global', async () => ({ ok: true })),
       ],
     });
     const first = await harness.runtime.read('market:global', {}, { topic: 't1' });
-    expect(first).toMatchObject({ ok: true, source: 'tencent:global', degraded: true });
+    expect(first).toMatchObject({ ok: true, source: 'alt:global', degraded: true });
 
     harness.advance(31_000);
     const second = await harness.runtime.read('market:global', {}, { topic: 't1' });
-    expect(second).toMatchObject({ ok: true, source: 'tencent:global', degraded: true });
+    expect(second).toMatchObject({ ok: true, source: 'alt:global', degraded: true });
     const opened = harness.runtime.report('market:global');
     const aOpen = opened?.candidates.find((one) => one.source === 'sina:global');
     expect(aOpen?.blocked).toBe(true);
     expect((aOpen?.breakerUntil ?? 0) > 31_000).toBe(true);
 
     const third = await harness.runtime.read('market:global', {}, { topic: 't1' });
-    expect(third).toMatchObject({ ok: true, source: 'tencent:global' });
+    expect(third).toMatchObject({ ok: true, source: 'alt:global' });
 
     harness.advance(61_000);
     const fourth = await harness.runtime.read('market:global', {}, { topic: 't1' });
-    expect(fourth).toMatchObject({ ok: true, source: 'tencent:global', degraded: true });
+    expect(fourth).toMatchObject({ ok: true, source: 'alt:global', degraded: true });
     const reopened = harness.runtime.report('market:global');
     const aReopened = reopened?.candidates.find((one) => one.source === 'sina:global');
     expect((aReopened?.breakerUntil ?? 0) > 92_000).toBe(true);
@@ -522,13 +522,13 @@ describe('SceneRuntime 手动指定', () => {
     const first = vi.fn(async () => ({ ok: true, from: 'a' }));
     const second = vi.fn(async () => ({ ok: true, from: 'b' }));
     const harness = makeRuntime({
-      providers: [provider('sina:global', first), provider('tencent:global', second)],
-      pinned: 'tencent:global',
+      providers: [provider('sina:global', first), provider('alt:global', second)],
+      pinned: 'alt:global',
     });
     const result = await harness.runtime.read('market:global', {}, { topic: 't1' });
-    expect(result).toMatchObject({ ok: true, source: 'tencent:global' });
+    expect(result).toMatchObject({ ok: true, source: 'alt:global' });
     expect(first).not.toHaveBeenCalled();
-    expect(harness.stats.window('market:global', 1, 'tencent:global', 10, 0)).toHaveLength(1);
+    expect(harness.stats.window('market:global', 1, 'alt:global', 10, 0)).toHaveLength(1);
     harness.reader.dispose();
     harness.stats.dispose();
   });
@@ -536,8 +536,8 @@ describe('SceneRuntime 手动指定', () => {
   it('pin 的源失败时不换源', async () => {
     const fallback = vi.fn(async () => ({ ok: true, from: 'a' }));
     const harness = makeRuntime({
-      providers: [provider('sina:global', fallback), provider('tencent:global', async () => { throw new Error('boom'); })],
-      pinned: 'tencent:global',
+      providers: [provider('sina:global', fallback), provider('alt:global', async () => { throw new Error('boom'); })],
+      pinned: 'alt:global',
     });
     const result = await harness.runtime.read('market:global', {}, { topic: 't1' });
     expect(result.ok).toBe(false);
@@ -563,12 +563,12 @@ describe('SceneRuntime 手动指定', () => {
   it('pin 的源没有配置时不自动切到别人', async () => {
     const other = vi.fn(async () => ({ ok: true, from: 'a' }));
     const harness = makeRuntime({
-      providers: [provider('sina:global', other), provider('tencent:global', async () => ({ ok: true, from: 'b' }))],
+      providers: [provider('sina:global', other), provider('alt:global', async () => ({ ok: true, from: 'b' }))],
       bindings: [
         { scene: 'market:global', sceneVersion: 1, source: 'sina:global' },
-        { scene: 'market:global', sceneVersion: 1, source: 'tencent:global', available: () => false },
+        { scene: 'market:global', sceneVersion: 1, source: 'alt:global', available: () => false },
       ],
-      pinned: 'tencent:global',
+      pinned: 'alt:global',
     });
     const result = await harness.runtime.read('market:global', {}, { topic: 't1' });
     expect(result.ok).toBe(false);

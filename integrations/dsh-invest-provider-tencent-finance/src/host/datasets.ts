@@ -17,7 +17,7 @@ import type { HomeCardRegistration } from 'dsh-invest-home';
 import { DAILY_BASE_URL, DAILY_FALLBACK_URL } from '../shared/descriptor.ts';
 import {
   GLOBAL_CARD_ID,
-  GLOBAL_DATASET,
+  SINA_GLOBAL_DATASET,
   INDEX_CODES,
   INDEX_QUOTES_DATASET,
   INDEX_QUOTES_MIN_INTERVAL_MS,
@@ -587,7 +587,7 @@ export function tencentCardRegistrations(): readonly HomeCardRegistration[] {
       description: { zh: '全球市场与跨境机会', en: 'Global markets and cross-border opportunities' },
       defaultSpan: 1,
       // 场景优先：market:global 有候选时走场景容错，否则直连 sina:global。
-      dataset: { id: GLOBAL_DATASET, scene: 'market:global' },
+      dataset: { id: SINA_GLOBAL_DATASET, scene: 'market:global' },
       target: { kind: 'detail' },
     },
   ];
