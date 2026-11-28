@@ -11,9 +11,10 @@
  */
 
 import { createElement, type ReactElement } from 'react';
-import { ArrowLeft, RefreshCw } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import type { InvestDataApi, PageRenderProps } from 'dsh-invest/client/service';
 import type { HomeCardData } from '../../shared/cards.ts';
+import { CardErrorState } from '../discover/card-state.tsx';
 import { useCardData } from '../discover/use-card-data.ts';
 import { HOT_RANK_DATASET, parseHot, pctOf, RANK_PAGE_LIMIT, type HotRow } from './rows.ts';
 import { HOT_RANK_PAGE_KIND, type HotRankPageParams } from '../../shared/hotboard.ts';
@@ -97,17 +98,13 @@ function PageSkeleton(props: { readonly label: string }): ReactElement {
 function PageBody(props: {
   readonly data: HomeCardData;
   readonly t: (key: DictKey, params?: Record<string, string | number>) => string;
+  readonly locale?: string;
 }): ReactElement {
-  const { data, t } = props;
+  const { data, t, locale } = props;
   if (data.status === 'loading') return createElement(PageSkeleton, { label: t('card.loading') });
   if (data.status === 'error') {
-    return createElement('div', { className: 'dsh-invest-home-hotpage-state' },
-      createElement('span', { title: data.message }, t('card.error', { message: data.message })),
-      createElement('button', {
-        type: 'button',
-        className: 'dsh-invest-home-hotboard-retry',
-        onClick: data.retry,
-      }, createElement(RefreshCw, { size: 13, 'aria-hidden': true }), t('card.retry')));
+    return createElement('div', { className: 'dsh-invest-home-hotpage-state', 'data-kind': 'error' },
+      createElement(CardErrorState, { data, ...(locale === undefined ? {} : { locale }) }));
   }
   const rows = data.status === 'ready' ? parseHot(data.value) : [];
   if (rows.length === 0) {
@@ -153,6 +150,6 @@ export function makeHotPage(deps: HotPageDeps): (props: PageRenderProps<HotPageP
           createElement('h2', { className: 'dsh-invest-home-hotpage-title' }, t('hotboard.page.title')),
           createElement('p', { className: 'dsh-invest-home-hotpage-sub' }, t('hotboard.page.subtitle')))),
       createElement('div', { className: 'dsh-invest-home-hotpage-body' },
-        createElement(PageBody, { data: hot, t })));
+        createElement(PageBody, { data: hot, t, ...(props.locale === undefined ? {} : { locale: props.locale }) })));
   };
 }

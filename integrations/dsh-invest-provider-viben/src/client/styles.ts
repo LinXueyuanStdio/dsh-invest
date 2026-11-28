@@ -640,33 +640,73 @@ export const VIBEN_CSS = `
   }
 }
 
+/*
+ * 失败态:左侧一道警告色状态轨 + 原因 + 重试。琥珀不是错误红:这张卡的红/绿
+ * 是涨跌方向,故障不是一次行情;也不再套第二层圆角框。
+ */
 .dsh-invest-viben-today-state-error {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary, #f6465d) 40%, var(--viben-border));
-  border-radius: 10px;
+  align-items: flex-start;
+  gap: 8px;
+  /* 贴内容:原因与重试是一句话,宽卡里也不许拉成一条通栏横幅。 */
+  width: fit-content;
+  max-width: 100%;
+  margin: 2px 0 1px;
+  padding: 6px 8px 6px 9px;
+  border-left: 2px solid color-mix(in srgb, var(--dsw-alias-state-warn-label, #b26b00) 62%, transparent);
+  border-radius: 0 6px 6px 0;
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-label, #b26b00) 6%, transparent);
 }
 
 .dsh-invest-viben-today-error-message {
-  color: var(--viben-muted);
-  font-size: 11px;
+  display: -webkit-box;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
   overflow-wrap: anywhere;
+  color: var(--viben-text);
+  font-size: 12px;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .dsh-invest-viben-today-retry {
-  margin-left: auto;
-  min-height: 26px;
-  padding: 3px 10px;
-  border: 1px solid var(--viben-border);
-  border-radius: 8px;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-height: 22px;
+  padding: 0 9px;
+  border: 1px solid var(--viben-border-strong);
+  border-radius: 6px;
   background: transparent;
-  color: var(--viben-text);
+  color: var(--viben-soft);
   font: inherit;
-  font-size: 12px;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
   cursor: pointer;
+}
+
+.dsh-invest-viben-today-retry:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--viben-accent) 65%, transparent);
+  outline-offset: 1px;
+}
+
+@media (hover: hover) {
+  .dsh-invest-viben-today-retry:hover {
+    color: var(--viben-text);
+    background: var(--viben-hover);
+  }
+}
+
+@media (pointer: coarse) {
+  .dsh-invest-viben-today-retry {
+    min-height: 40px;
+  }
 }
 
 .dsh-invest-viben-today-stale {

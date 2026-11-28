@@ -626,10 +626,19 @@ export const HOME_CSS = `
   background: color-mix(in srgb, var(--home-warn) 8%, transparent);
 }
 
+/*
+ * 失败态用警告琥珀,不用错误红:这个界面里红/绿是涨跌方向。圆点空心 —— 没有读数,
+ * 与缓存那枚实心点区分开(它们同色,形状是第二层信号)。
+ */
 .dsh-invest-home-card-chip[data-tone='error'] {
-  border-color: color-mix(in srgb, var(--home-up) 34%, transparent);
-  color: var(--home-up);
-  background: color-mix(in srgb, var(--home-up) 8%, transparent);
+  border-color: color-mix(in srgb, var(--home-warn) 38%, transparent);
+  color: var(--home-warn);
+  background: color-mix(in srgb, var(--home-warn) 8%, transparent);
+}
+
+.dsh-invest-home-card-chip[data-tone='error'] .dsh-invest-home-card-chip-dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px currentColor;
 }
 
 .dsh-invest-home-card-chip[data-tone='loading'] .dsh-invest-home-card-chip-dot {
@@ -697,6 +706,94 @@ export const HOME_CSS = `
   min-height: 0;
   padding: 8px 10px 10px;
 }
+
+/*
+ * 卡片 body 的失败态:左侧一道警告色状态轨 + 原因 + 重试。不再套第二层卡片
+ * (卡里再画一个圆角框是「卡片套卡片」);原因最多两行,细节留在这行的 title 里。
+ */
+/*
+ * 这个块两处用到:卡片 body(在 home 根节点里)与整页榜单(在核心页面栈里,
+ * 没有 home 的令牌)。每个值都退到宿主令牌,两处都不会丢样式。
+ */
+.dsh-invest-home-card-state {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  /* 贴内容:原因与重试是一句话,宽卡里也不许拉成一条通栏横幅。 */
+  width: fit-content;
+  max-width: 100%;
+  margin: 2px 0 1px;
+  padding: 6px 8px 6px 9px;
+  border-left: 2px solid
+    color-mix(in srgb, var(--home-warn, var(--dsw-alias-state-warn-label, #b26b00)) 62%, transparent);
+  border-radius: 0 6px 6px 0;
+  background:
+    color-mix(in srgb, var(--home-warn, var(--dsw-alias-state-warn-label, #b26b00)) 6%, transparent);
+}
+
+.dsh-invest-home-card-state-text {
+  display: -webkit-box;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--home-text, var(--dsw-alias-label-primary, #e6e8eb));
+  font-size: 12.5px;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.dsh-invest-home-card-state-action {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-height: 22px;
+  padding: 0 9px;
+  border: 1px solid
+    var(--home-border-strong, var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.32)));
+  border-radius: 6px;
+  background: transparent;
+  color: var(--home-text-soft, var(--dsw-alias-label-secondary, #a8adb5));
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dsh-invest-home-card-state-action:focus-visible {
+  outline: 2px solid
+    color-mix(in srgb, var(--home-accent, var(--dsw-alias-state-business-primary, #2563eb)) 65%, transparent);
+  outline-offset: 1px;
+}
+
+@media (hover: hover) {
+  .dsh-invest-home-card-state-action:hover {
+    color: var(--home-text, var(--dsw-alias-label-primary, #e6e8eb));
+    background: var(--home-hover, var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.10)));
+  }
+}
+
+.dsh-invest-home-card-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 6px 0 4px;
+}
+
+.dsh-invest-home-card-skeleton-line {
+  display: block;
+  height: 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--home-text) 7%, transparent);
+}
+
+.dsh-invest-home-card-skeleton-line:nth-child(2) { width: 78%; }
+.dsh-invest-home-card-skeleton-line:nth-child(3) { width: 52%; }
 
 /* 头部的读取中圆点与(可选)body 的加载态共用这一个脉冲。 */
 @keyframes dsh-invest-home-pulse { from { opacity: 1 } 50% { opacity: 0.45 } to { opacity: 1 } }
@@ -1555,23 +1652,6 @@ export const HOME_CSS = `
   font-size: 12px;
 }
 
-.dsh-invest-home-hotboard-retry {
-  appearance: none;
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 10px;
-  border: 1px solid var(--home-border);
-  border-radius: 7px;
-  background: var(--home-layer);
-  color: var(--home-text);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.dsh-invest-home-hotboard-retry:focus-visible,
 .dsh-invest-home-hotwire-link:focus-visible,
 .dsh-invest-home-hotrank-more:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--home-accent) 65%, transparent);
@@ -2019,6 +2099,14 @@ export const HOME_CSS = `
   font-size: 12px;
 }
 
+/* 失败态自带状态轨与留白,外层不再叠一段 28px 的空。 */
+.dsh-invest-home-hotpage-state[data-kind='error'] {
+  gap: 0;
+  padding: 10px 0;
+}
+
+
+
 .dsh-invest-home-hotpage-skel-row {
   display: grid;
   grid-template-columns: 30px minmax(0, 1fr) auto;
@@ -2086,7 +2174,6 @@ export const HOME_CSS = `
 }
 
 @media (hover: hover) {
-  .dsh-invest-home-hotboard-retry:hover,
   .dsh-invest-home-hotrank-more:hover,
   .dsh-invest-home-hotpage-back:hover {
     background: var(--home-hover);
@@ -2099,7 +2186,7 @@ export const HOME_CSS = `
 }
 
 @media (pointer: coarse) {
-  .dsh-invest-home-hotboard-retry,
+  .dsh-invest-home-card-state-action,
   .dsh-invest-home-hotrank-more,
   .dsh-invest-home-hotpage-back {
     min-height: 40px;

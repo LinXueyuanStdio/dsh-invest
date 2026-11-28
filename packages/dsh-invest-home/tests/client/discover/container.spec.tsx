@@ -23,7 +23,6 @@ import {
   type DiscoverContainerProps,
 } from '../../../src/client/discover/container.tsx';
 import { DICT_ZH } from '../../../src/client/i18nZh.ts';
-import { interpolate } from '../../../src/client/i18n.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
 
 /** 三个真的装了客户端组件的东财卡(Task 20 的那三张)。 */
@@ -208,8 +207,7 @@ function StateBody(props: HomeCardProps): ReactElement {
         `值:${JSON.stringify(data.value)}${data.stale === true ? `(${DICT_ZH['card.stale']})` : ''}`);
     case 'error':
       return createElement('div', null,
-        createElement('span', { 'data-state': 'error' },
-          interpolate(DICT_ZH['card.error'], { message: data.message })),
+        createElement('span', { 'data-state': 'error' }, data.message),
         createElement('button', { type: 'button', 'data-retry': 'true', onClick: data.retry },
           DICT_ZH['card.retry']));
   }

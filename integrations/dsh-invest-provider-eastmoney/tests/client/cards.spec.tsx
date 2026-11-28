@@ -322,12 +322,12 @@ const MA: MaPayload = {
 /* ── 五态 ─────────────────────────────────────────────────────────── */
 
 const CARD_CASES = [
-  { name: '热门股票', id: HOT_STOCKS_ID, Card: HotStocksCard, loading: '加载中', empty: '暂无数据', error: '加载失败' },
-  { name: '热门板块', id: HOT_SECTORS_ID, Card: HotSectorsCard, loading: '加载中', empty: '暂无数据', error: '加载失败' },
-  { name: '涨停聚焦', id: LIMIT_UP_ID, Card: LimitUpCard, loading: '加载中', empty: '暂无数据', error: '加载失败' },
-  { name: '主力资金', id: CAPITAL_FLOW_ID, Card: CapitalFlowCard, loading: '加载中', empty: '暂无数据', error: '加载失败' },
-  { name: '财经日历', id: CALENDAR_ID, Card: CalendarCard, loading: '加载中', empty: '暂无数据', error: '加载失败' },
-  { name: '并购重组', id: MA_ID, Card: MaCard, loading: '加载中', empty: '暂无数据', error: '加载失败' },
+  { name: '热门股票', id: HOT_STOCKS_ID, Card: HotStocksCard, loading: '加载中', empty: '暂无数据' },
+  { name: '热门板块', id: HOT_SECTORS_ID, Card: HotSectorsCard, loading: '加载中', empty: '暂无数据' },
+  { name: '涨停聚焦', id: LIMIT_UP_ID, Card: LimitUpCard, loading: '加载中', empty: '暂无数据' },
+  { name: '主力资金', id: CAPITAL_FLOW_ID, Card: CapitalFlowCard, loading: '加载中', empty: '暂无数据' },
+  { name: '财经日历', id: CALENDAR_ID, Card: CalendarCard, loading: '加载中', empty: '暂无数据' },
+  { name: '并购重组', id: MA_ID, Card: MaCard, loading: '加载中', empty: '暂无数据' },
 ] as const;
 
 for (const item of CARD_CASES) {
@@ -354,17 +354,26 @@ for (const item of CARD_CASES) {
       expect(container.textContent).toContain(item.empty);
     });
 
-    it('error 带说明与可重试的按钮', () => {
+    it('error 只答原因与重试,状态词留给外框状态章', () => {
       const retry = vi.fn();
       const container = mount(createElement(Card, props({
         id: item.id,
         card: cardView(item.id),
         data: { status: 'error', code: 'upstream-error', message: '上游不可用', retry },
       })));
-      expect(container.textContent).toContain(item.error);
       expect(container.textContent).toContain('上游不可用');
+      expect(container.textContent).not.toContain('加载失败');
       click(byText(container, '重试'));
       expect(retry).toHaveBeenCalledTimes(1);
+    });
+
+    it('error 没有消息时退回状态词,不画空行', () => {
+      const container = mount(createElement(Card, props({
+        id: item.id,
+        card: cardView(item.id),
+        data: { status: 'error', code: 'upstream-error', message: '  ', retry: () => undefined },
+      })));
+      expect(container.textContent).toContain('加载失败');
     });
   });
 }
@@ -474,7 +483,7 @@ describe('热门股票详情', () => {
     const container = mount(createElement(HotStocksDetail, detailProps({
       data: { status: 'error', code: 'upstream-error', message: '上游不可用', retry },
     })));
-    expect(container.textContent).toContain('加载失败');
+    expect(container.textContent).toContain('上游不可用');
     click(byText(container, '重试'));
     expect(retry).toHaveBeenCalledTimes(1);
   });
@@ -799,7 +808,7 @@ describe('主力资金详情', () => {
       card: cardView(CAPITAL_FLOW_ID),
       data: { status: 'error', code: 'upstream-error', message: '上游不可用', retry },
     })));
-    expect(failed.textContent).toContain('加载失败');
+    expect(failed.textContent).toContain('上游不可用');
     click(byText(failed, '重试'));
     expect(retry).toHaveBeenCalledTimes(1);
   });
@@ -978,7 +987,7 @@ describe('财经日历详情', () => {
       card: cardView(CALENDAR_ID),
       data: { status: 'error', code: 'upstream-error', message: '上游不可用', retry },
     })));
-    expect(failed.textContent).toContain('加载失败');
+    expect(failed.textContent).toContain('上游不可用');
     click(byText(failed, '重试'));
     expect(retry).toHaveBeenCalledTimes(1);
   });
@@ -1152,7 +1161,7 @@ describe('并购重组详情', () => {
       card: cardView(MA_ID),
       data: { status: 'error', code: 'upstream-error', message: '上游不可用', retry },
     })));
-    expect(failed.textContent).toContain('加载失败');
+    expect(failed.textContent).toContain('上游不可用');
     click(byText(failed, '重试'));
     expect(retry).toHaveBeenCalledTimes(1);
   });

@@ -36,12 +36,16 @@ export function stateBlock(t: Translate, key: 'state.loading' | 'state.empty'): 
   return <div className="dsh-invest-eastmoney-state" role="status">{t(key)}</div>;
 }
 
-/** 失败态:说明 + 重试;重试走同一条 dataset 订阅,不新开请求。 */
+/**
+ * 失败态:原因(两行以内)+ 重试;重试走同一条 dataset 订阅,不新开请求。
+ *
+ * 不给「加载失败」再起一行:状态词归卡片外框的状态章,这里只答「为什么没有数据」。
+ */
 function errorBlock(t: Translate, data: Extract<HomeCardData, { status: 'error' }>): ReactElement {
+  const message = data.message.trim() === '' ? t('state.error') : data.message.trim();
   return (
-    <div className="dsh-invest-eastmoney-state dsh-invest-eastmoney-state-error" role="alert">
-      <span>{t('state.error')}</span>
-      <span className="dsh-invest-eastmoney-error-message">{data.message}</span>
+    <div className="dsh-invest-eastmoney-state-error" role="status">
+      <p className="dsh-invest-eastmoney-error-message" title={message}>{message}</p>
       <button
         type="button"
         className="dsh-invest-eastmoney-retry"

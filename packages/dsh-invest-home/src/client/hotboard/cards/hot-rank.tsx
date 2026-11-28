@@ -10,6 +10,7 @@
 
 import { createElement, type ReactElement } from 'react';
 import type { HomeCardProps } from '../../../shared/cards.ts';
+import { CardErrorState, CardLoadingState } from '../../discover/card-state.tsx';
 import { parseHot, pctOf, type HotRow } from '../rows.ts';
 import { DICT_EN } from '../../i18nEn.ts';
 import { DICT_ZH, type DictKey } from '../../i18nZh.ts';
@@ -46,6 +47,8 @@ function RankRow(props: { readonly row: HotRow }): ReactElement {
  */
 export function HotRankCard(props: HomeCardProps): ReactElement {
   const dict = dictOf(props.locale);
+  if (props.data.status === 'loading') return createElement(CardLoadingState, { locale: props.locale });
+  if (props.data.status === 'error') return createElement(CardErrorState, { data: props.data, locale: props.locale });
   const rows = props.data.status === 'ready' ? parseHot(props.data.value) : [];
   if (rows.length === 0) {
     return createElement('p', { className: 'dsh-invest-home-hotrank-state' }, dict['card.empty']);

@@ -200,7 +200,7 @@ describe('CardFrame:数据状态', () => {
     expect(mounted.query('.dsh-invest-home-card-chip')?.textContent).toBe('正在读取');
   });
 
-  it('实时帧画「实时」章,错误画「离线」', () => {
+  it('实时帧画「实时」章,失败画「读取失败」并把原因留在 title 里', () => {
     mounted = mount(createElement(CardFrame, {
       card: cardOf(),
       openable: true,
@@ -219,7 +219,7 @@ describe('CardFrame:数据状态', () => {
     }, createElement('div', null, 'body')));
     const chip = mounted.query('.dsh-invest-home-card-chip');
     expect(chip?.getAttribute('data-tone')).toBe('error');
-    expect(chip?.textContent).toBe('离线');
+    expect(chip?.textContent).toBe('读取失败');
     expect(chip?.getAttribute('title')).toBe('上游挂了');
   });
 });
