@@ -30,7 +30,8 @@ await build({
   platform: 'node',
   target: 'node20',
   sourcemap: true,
-  external: ['dsh-invest', '@deepseek-ai/*'],
+  // `dsh-invest/identity` 是唯一允许的运行期值导入（executorIdOf 等纯函数）。
+  external: ['dsh-invest', 'dsh-invest/identity', '@deepseek-ai/*'],
   charset: 'utf8',
 });
 

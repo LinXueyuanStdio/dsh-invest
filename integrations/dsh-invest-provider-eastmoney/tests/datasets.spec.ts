@@ -30,6 +30,8 @@ import {
   BOARD_FLOW_DATASET,
   INDUSTRY_RESEARCH_DATASET,
   CONVERTIBLE_BONDS_DATASET,
+  CONVERTIBLE_QUOTES_DATASET,
+  WORLD_INDICES_DATASET,
   LPR_DATASET,
   MONITOR_DATASET,
   ANOMALY_DATASET,
@@ -154,7 +156,7 @@ function providerOf(
 }
 
 describe('dataset 声明', () => {
-  it('三十六个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
+  it('三十八个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
     const all = eastmoneyDatasetProviders();
     expect(all.map((one) => one.id)).toEqual([
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
@@ -164,7 +166,8 @@ describe('dataset 声明', () => {
       INDEX_CONSTITUENTS_DATASET, BOARD_MEMBERS_DATASET,
       STOCK_SECTORS_DATASET, STOCK_FUND_FLOW_DATASET, STOCK_RESEARCH_DATASET,
       STOCK_OWNERSHIP_DATASET, ETF_HOLDINGS_DATASET,
-      ETF_QUOTES_DATASET,
+      ETF_QUOTES_DATASET, CONVERTIBLE_QUOTES_DATASET,
+      WORLD_INDICES_DATASET,
       HK_MOVERS_DATASET, US_MOVERS_DATASET,
       ST_RISK_DATASET, LOCKUP_DATASET, LHB_DATASET,
       MONITOR_DATASET, ANOMALY_DATASET, IPO_DATASET, HOT_RANK_DATASET, LIMIT_POOLS_DATASET,
@@ -190,8 +193,12 @@ describe('dataset 声明', () => {
     expect(ttl.get(INDEX_CONSTITUENTS_DATASET)).toBe(600_000);
     expect(interval.get(BOARD_MEMBERS_DATASET)).toBe(60_000);
     expect(ttl.get(BOARD_MEMBERS_DATASET)).toBe(600_000);
-    expect(interval.get(ETF_QUOTES_DATASET)).toBe(20_000);
-    expect(ttl.get(ETF_QUOTES_DATASET)).toBe(20_000);
+    for (const id of [ETF_QUOTES_DATASET, CONVERTIBLE_QUOTES_DATASET]) {
+      expect(interval.get(id)).toBe(20_000);
+      expect(ttl.get(id)).toBe(20_000);
+    }
+    expect(interval.get(WORLD_INDICES_DATASET)).toBe(10_000);
+    expect(ttl.get(WORLD_INDICES_DATASET)).toBe(10_000);
     expect(all.find((one) => one.id === ETF_QUOTES_DATASET)?.maxBytes).toBe(256 * 1024);
     for (const provider of all) {
       expect(provider.subscribe).toBeUndefined();
@@ -773,6 +780,103 @@ describe('eastmoney:etf-quotes', () => {
   });
 });
 
+
+/** `clist` 的可转债榜响应；字段名与 ETF 榜相同。 */
+const CONVERTIBLE_QUOTES_FIXTURE = {
+  rc: 0,
+  data: {
+    total: 2,
+    diff: [
+      { f2: 205.269, f3: -2.703, f4: -5.703, f5: 51560570, f6: 1.1e10, f12: '111024', f13: 1, f14: '澳弘转债', f15: 229.5, f16: 197.236, f17: 217, f18: 210.972 },
+      { f2: 120.5, f3: 3.1, f4: 3.6, f12: '123001', f14: '蓝标转债', f18: 116.9 },
+    ],
+  },
+} as const;
+
+describe('eastmoney:convertible-quotes', () => {
+  it('成交额榜：fs 是可转债板块，行映射与 ETF 榜同形', async () => {
+    const { port, urls } = fakePort(() => ({ body: CONVERTIBLE_QUOTES_FIXTURE }));
+    const payload = await read(providerOf(CONVERTIBLE_QUOTES_DATASET), { limit: 2 }, port);
+    expect(payload).toEqual({
+      rows: [
+        {
+          code: '111024', name: '澳弘转债', price: 205.269, changePct: -2.703, change: -5.703,
+          amount: 1.1e10, volume: 51560570, market: 1, open: 217, high: 229.5, low: 197.236,
+        },
+        {
+          code: '123001', name: '蓝标转债', price: 120.5, changePct: 3.1, change: 3.6,
+        },
+      ],
+    });
+    const url = new URL(urls[0]!);
+    expect(url.pathname).toBe('/api/qt/clist/get');
+    expect(url.searchParams.get('fs')).toBe('b:MK0354,b:MK0355');
+    expect(url.searchParams.get('fid')).toBe('f6');
+    expect(url.searchParams.get('pz')).toBe('2');
+  });
+
+  it('跌幅榜把 po 反过来；limit 越界夹到 1–100', async () => {
+    const { port, urls } = fakePort(() => ({ body: { rc: 0, data: { diff: [] } } }));
+    await read(providerOf(CONVERTIBLE_QUOTES_DATASET), { sort: 'losers' }, port);
+    expect(new URL(urls[0]!).searchParams.get('po')).toBe('0');
+    await read(providerOf(CONVERTIBLE_QUOTES_DATASET), { limit: 500 }, port);
+    expect(new URL(urls[1]!).searchParams.get('pz')).toBe('100');
+  });
+
+  it('rc!=0 / diff 不是数组 → upstream-error', async () => {
+    for (const body of [{ rc: 1, data: { diff: [] } }, { rc: 0, data: { diff: 42 } }]) {
+      const { port } = fakePort(() => ({ body }));
+      await expect(read(providerOf(CONVERTIBLE_QUOTES_DATASET), {}, port))
+        .rejects.toMatchObject({ code: 'upstream-error' });
+    }
+  });
+});
+
+/** `ulist` 的全球指数响应；九格里给了两格。 */
+const WORLD_INDICES_FIXTURE = {
+  rc: 0,
+  data: {
+    total: 2,
+    diff: [
+      {
+        f2: 22694.77, f3: 2.11, f4: 467.89, f12: 'HSI', f13: 100,
+        f15: 22781.03, f16: 22263.7, f17: 22263.7, f18: 22226.88, f124: 1795000000,
+      },
+      { f2: 59024.06, f3: 0.28, f4: 163.63, f12: 'N225', f13: 100, f18: 58860.43 },
+    ],
+  },
+} as const;
+
+describe('eastmoney:world-indices', () => {
+  it('一次 ulist 取九个 secid；缺格进 unavailable，可选格缺就是 null', async () => {
+    const { port, urls } = fakePort(() => ({ body: WORLD_INDICES_FIXTURE }));
+    const payload = await read(providerOf(WORLD_INDICES_DATASET), {}, port) as {
+      quotes: Array<Record<string, unknown>>;
+      unavailable: string[];
+    };
+    expect(payload.quotes).toHaveLength(2);
+    expect(payload.quotes[0]).toMatchObject({
+      id: 'hsi', price: 22694.77, change: 467.89, changePct: 2.11,
+      previousClose: 22226.88, open: 22263.7, high: 22781.03, low: 22263.7,
+    });
+    expect(payload.quotes[1]).toMatchObject({
+      id: 'nikkei', price: 59024.06, previousClose: 58860.43, open: null, high: null, low: null,
+    });
+    expect(payload.unavailable).toHaveLength(7);
+    const url = new URL(urls[0]!);
+    expect(url.pathname).toBe('/api/qt/ulist.np/get');
+    expect(url.searchParams.get('secids')?.split(',')).toEqual([
+      '100.HSI', '100.HSCEI', '100.N225', '100.FTSE', '100.GDAXI',
+      '100.FCHI', '100.DJIA', '100.IXIC', '100.SPX',
+    ]);
+  });
+
+  it('一格都解析不出 → upstream-error', async () => {
+    const { port } = fakePort(() => ({ body: { rc: 0, data: { diff: [] } } }));
+    await expect(read(providerOf(WORLD_INDICES_DATASET), {}, port))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+  });
+});
 
 /** 宏观日历的「今天」：2026-11-19 10:00 北京时间（周四）。 */
 const CALENDAR_NOW = Date.parse('2026-11-19T10:00:00+08:00');

@@ -52,7 +52,7 @@ describe('东财榜单注册', () => {
     expect(rankings.map((entry) => entry.spec['id'])).toEqual(RANKING_IDS);
     expect(rankings.every((entry) => entry.component.ranking !== undefined)).toBe(true);
     expect(new Set(rankings.map((entry) => entry.component.ranking?.category))).toEqual(new Set([
-      'a-share', 'sector', 'etf', 'hk', 'us',
+      'a-share', 'sector', 'etf', 'hk', 'us', 'index',
     ]));
   });
 
