@@ -1976,7 +1976,7 @@ interface SymbolInfo {
 </div>
 
 <h3>11.2 逐 cell 概率轴（host 预设）</h3>
-<pre><code>// 概念示意：每个 cell 按自己的 symbol 设置，不能设到 workspace 顶层
+<pre><code>// 概念示意：每个 cell 按自己的 symbol 设置；混用符号时不能只设 workspace 顶层
 function installProbabilityAxis(chart: Vela, info: SymbolInfo): void {
   if (info.probability !== true) {
     chart.renderer.set('priceAxisTicks', null);
