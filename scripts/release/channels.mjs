@@ -136,16 +136,6 @@ export function channelDeclarationProblem(manifest) {
 }
 
 /**
- * 这个包会不会发到某个通道。
- * @param manifest - 包的清单。
- * @param channel - 通道。
- * @returns 会发时为 true。
- */
-export function publishesOn(manifest, channel) {
-  return declaredChannels(manifest).includes(channel);
-}
-
-/**
  * 清单里会随安装被拉取的依赖名。
  * @param manifest - 包的清单。
  * @returns 依赖包名。
