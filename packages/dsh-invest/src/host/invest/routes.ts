@@ -191,7 +191,7 @@ export async function handleRouterRoute(
       return true;
     }
     writeResult(req, res, await router.coverage({
-      instrument: series.instrument,
+      instrument: series.instrument ?? '',
       timeframe: series.timeframe,
       from: series.from,
       to: series.to,

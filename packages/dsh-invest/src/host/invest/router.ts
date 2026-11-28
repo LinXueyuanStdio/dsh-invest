@@ -75,8 +75,13 @@ export type DataResult<T> =
 
 /** 一次历史读取。 */
 export interface HistoryRequest {
-  /** `VENUE:TICKER` 或裸 ticker。 */
-  readonly instrument: string;
+  /** `VENUE:TICKER` 或裸 ticker（HTTP 串入口）。与 `venue`+`ticker` 二选一。 */
+  readonly instrument?: string;
+  /** 结构化入口：调用方已经知道身份时用它，省掉拼串再拆一次。 */
+  readonly venue?: string;
+  readonly ticker?: string;
+  /** 规范市场键；结构化入口里显式给。 */
+  readonly market?: string;
   /** 契约层周期（`'1d'` / `'1w'` / `'1M'` / `'60m'` …）。 */
   readonly timeframe: string;
   readonly from?: number;
@@ -152,10 +157,32 @@ function resolvedForVenue(
  * @param timeframe - 契约周期。
  * @returns 候选或一个失败信封。
  */
+/** 结构化入口的身份；缺 venue/ticker 时返回 undefined（走串入口）。 */
+function structuredRefOf(target: { readonly venue?: string; readonly ticker?: string; readonly market?: string }): {
+  readonly venue: string;
+  readonly ticker: string;
+  readonly market?: string;
+} | undefined {
+  if (target.venue === undefined || target.venue === '' || target.ticker === undefined) return undefined;
+  return {
+    venue: target.venue,
+    ticker: target.ticker,
+    ...(target.market === undefined || target.market === '' ? {} : { market: target.market }),
+  };
+}
+
+/** 串入口的兼容写法：只给旧目录（没有结构化 resolver）与 feed 兜底用。 */
+function instrumentOfTarget(target: { readonly instrument?: string; readonly venue?: string; readonly ticker?: string; readonly market?: string }): string {
+  if (target.instrument !== undefined) return target.instrument;
+  const ref = structuredRefOf(target);
+  if (ref === undefined) return '';
+  return ref.market === undefined ? `${ref.venue}:${ref.ticker}` : `${ref.venue}:${ref.market}:${ref.ticker}`;
+}
+
 function resolveSeriesCandidates(
   directory: InvestDirectory,
   feed: HostFeed,
-  instrument: string,
+  target: { readonly instrument?: string; readonly venue?: string; readonly ticker?: string; readonly market?: string },
   timeframe: string,
 ): { ok: true; value: readonly ResolvedSeries[] } | { ok: false; result: DataResult<never> } {
   const vela = velaTimeframe(timeframe as Timeframe);
@@ -165,20 +192,44 @@ function resolveSeriesCandidates(
       result: fail('bad-args', `周期 ${timeframe} 没有 Vela 写法（tick / 1q / 1y 不在 M2 范围）`),
     };
   }
-  const venues = directory.resolveHistoryCandidates?.(instrument, vela) ?? [];
-  const resolved: ResolvedSeries[] = [];
-  for (const venue of venues) {
-    const one = resolvedForVenue(directory, venue, instrument, timeframe, vela);
-    if (one !== undefined) resolved.push(one);
+  const instrument = instrumentOfTarget(target);
+  if (instrument === '') {
+    return { ok: false, result: fail('bad-args', 'instrument 不能为空') };
   }
-  if (resolved.length > 0) return { ok: true, value: resolved };
+  const ref = structuredRefOf(target);
+  if (ref !== undefined && directory.resolveHistoryRefCandidates !== undefined) {
+    /*
+     * 结构化入口：venue 与 ticker 已经分开，目录不必再拆串。候选为空时仍回落到
+     * 串入口，兜住「目录没有、feed 认识」的交易所 Key 派生源。
+     */
+    const venues = directory.resolveHistoryRefCandidates(ref, vela);
+    const resolved: ResolvedSeries[] = venues.map((venue) => ({
+      venue,
+      ticker: ref.ticker,
+      ...(ref.market === undefined ? {} : { market: ref.market }),
+      timeframe: timeframe as Timeframe,
+      vela,
+    }));
+    if (resolved.length > 0) return { ok: true, value: resolved };
+  } else {
+    const venues = directory.resolveHistoryCandidates?.(instrument, vela) ?? [];
+    const resolved: ResolvedSeries[] = [];
+    for (const venue of venues) {
+      const one = resolvedForVenue(directory, venue, instrument, timeframe, vela);
+      if (one !== undefined) resolved.push(one);
+    }
+    if (resolved.length > 0) return { ok: true, value: resolved };
+  }
   const single = resolveSeriesOf(directory, feed, instrument, timeframe);
   return single.ok ? { ok: true, value: [single.value] } : single;
 }
 
 export interface SeriesQuery {
-  /** `VENUE:TICKER`。 */
-  readonly instrument: string;
+  /** `VENUE:TICKER`（串入口）。与 `venue`+`ticker` 二选一。 */
+  readonly instrument?: string;
+  readonly venue?: string;
+  readonly ticker?: string;
+  readonly market?: string;
   /** 契约层周期，如 `'1d'`。 */
   readonly timeframe: string;
   readonly from?: number;
@@ -623,7 +674,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
 
   /** bars 的订阅/粘滞主题：同一标的同一周期共享一个现任，按工作区分开。 */
   const barsTopicOf = (q: SeriesQuery): string =>
-    ['bars:history', q.instrument, q.timeframe, options.workspace ?? ''].join('\u0000');
+    ['bars:history', instrumentOfTarget(q), q.timeframe, options.workspace ?? ''].join('\u0000');
 
   /** 尝试候选；湖/缓存命中不记账，只有上游尝试才记。失败返回错误给调用方折信封。 */
   const tryBars = async (
@@ -692,7 +743,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
   const read = async (candidates: readonly ResolvedSeries[], q: SeriesQuery): Promise<DataResult<DataFrame>> => {
     try {
       const attempt = await tryBars(candidates, q);
-      if (!attempt.ok) return errorOf(attempt.error, q.instrument);
+      if (!attempt.ok) return errorOf(attempt.error, instrumentOfTarget(q));
       const { resolved, result } = attempt;
       const sources = result.sources;
       if (result.bars.length === 0) {
@@ -723,7 +774,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
         ...(stale ? { stale: true as const } : {}),
       };
     } catch (error) {
-      return errorOf(error, q.instrument);
+      return errorOf(error, instrumentOfTarget(q));
     }
   };
 
@@ -742,7 +793,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
   ].join('\u0000');
 
   const queryOf = async (q: SeriesQuery): Promise<DataResult<DataFrame>> => {
-    const checked = resolveSeriesCandidates(directory, feed, q.instrument, q.timeframe);
+    const checked = resolveSeriesCandidates(directory, feed, q, q.timeframe);
     if (!checked.ok) return checked.result;
     const problem = argsProblem(q);
     if (problem !== undefined) return fail('bad-args', problem);
@@ -772,7 +823,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
   ): Promise<DataResult<HistoryData>> => {
     try {
       const attempt = await tryBars(candidates, q);
-      if (!attempt.ok) return errorOf(attempt.error, q.instrument);
+      if (!attempt.ok) return errorOf(attempt.error, instrumentOfTarget(q));
       const { resolved, result } = attempt;
       const truncated = truncatedByLimit(resolved, q, now());
       return {
@@ -787,12 +838,12 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
         ...(result.stale === true ? { stale: true as const } : {}),
       };
     } catch (error) {
-      return errorOf(error, q.instrument);
+      return errorOf(error, instrumentOfTarget(q));
     }
   };
 
   const historyOf = async (q: HistoryRequest): Promise<DataResult<HistoryData>> => {
-    const checked = resolveSeriesCandidates(directory, feed, q.instrument, q.timeframe);
+    const checked = resolveSeriesCandidates(directory, feed, q, q.timeframe);
     if (!checked.ok) return checked.result;
     /*
      * 与 query 同一份参数校验：`from > to`、`limit < 1` 在 `/router/query` 是 400，

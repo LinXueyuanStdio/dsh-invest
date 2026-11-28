@@ -58,7 +58,7 @@ describe('createRouterQueryFacade', () => {
       venue: 'sse', ticker: '510050', timeframe: '60', from: 1, to: 2, limit: 30, session: 'extended',
     });
     expect(history).toHaveBeenCalledWith({
-      instrument: 'sse:510050', timeframe: '60m', from: 1, to: 2, limit: 30, session: 'extended',
+      venue: 'sse', ticker: '510050', timeframe: '60m', from: 1, to: 2, limit: 30, session: 'extended',
     });
     // 两条形状并存：旧顶层字段 + 新信封；truncated 两边都有，旧客户端也看得见。
     expect(result).toEqual({
@@ -82,7 +82,7 @@ describe('createRouterQueryFacade', () => {
       venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt', timeframe: '60',
     });
     expect(history).toHaveBeenCalledWith(expect.objectContaining({
-      instrument: 'binance:linear-usdt:BTCUSDT',
+      venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt',
     }));
   });
 
