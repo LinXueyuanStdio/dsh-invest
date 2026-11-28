@@ -13686,7 +13686,8 @@ const CSS = `
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 2px 12px 14px;
+  /* 左右不留内边距:外层 instrument-body 已给 12px,再叠一层就是 24px。 */
+  padding: 2px 0 14px;
 }
 
 .dsh-invest-detail-news-list {
