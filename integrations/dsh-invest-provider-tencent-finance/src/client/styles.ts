@@ -86,35 +86,73 @@ export const TENCENT_CSS = `
 }
 
 
+/*
+ * 失败态：左侧一道警告色状态轨 + 原因 + 重试。琥珀不是错误红：这张卡的红/绿
+ * 是涨跌方向，故障不是一次行情。
+ */
 .dsh-invest-tencent-state-error {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  color: var(--tencent-text);
+  align-items: flex-start;
+  gap: 8px;
+  /* 贴内容:原因与重试是一句话,宽卡里也不许拉成一条通栏横幅。 */
+  width: fit-content;
+  max-width: 100%;
+  margin: 2px 0 1px;
+  padding: 6px 8px 6px 9px;
+  border-left: 2px solid color-mix(in srgb, var(--dsw-alias-state-warn-label, #b26b00) 62%, transparent);
+  border-radius: 0 6px 6px 0;
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-label, #b26b00) 6%, transparent);
 }
 
 .dsh-invest-tencent-error-message {
-  color: var(--tencent-muted);
+  display: -webkit-box;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  color: var(--tencent-text);
+  font-size: 12px;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .dsh-invest-tencent-retry {
-  min-height: 28px;
-  padding: 2px 10px;
-  border: 1px solid var(--tencent-border);
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-height: 22px;
+  padding: 0 9px;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.32));
   border-radius: 6px;
   background: transparent;
-  color: inherit;
+  color: var(--tencent-soft);
   font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
   cursor: pointer;
 }
 
 .dsh-invest-tencent-retry:focus-visible {
-  outline: 2px solid var(--dsw-alias-state-business-primary, #2563eb);
+  outline: 2px solid color-mix(in srgb, var(--dsw-alias-state-business-primary, #2563eb) 65%, transparent);
   outline-offset: 1px;
+}
+
+@media (hover: hover) {
+  .dsh-invest-tencent-retry:hover {
+    color: var(--tencent-text);
+    background: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.10));
+  }
+}
+
+@media (pointer: coarse) {
+  .dsh-invest-tencent-retry {
+    min-height: 40px;
+  }
 }
 
 

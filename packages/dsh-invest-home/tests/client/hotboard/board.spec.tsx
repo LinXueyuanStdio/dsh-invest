@@ -155,6 +155,8 @@ describe('热榜整页', () => {
     expect(view.query('.dsh-invest-home-hotboard-skeleton')).not.toBeNull();
     await flush(() => { vi.advanceTimersByTime(10_000); });
     expect(view.query('.dsh-invest-home-hotpage-state')).not.toBeNull();
+    expect(view.query('.dsh-invest-home-card-state')?.textContent).toContain('No data arrived within 10 seconds');
+    expect(view.query('.dsh-invest-home-card-state-action')?.textContent).toBe(DICT_EN['card.retry']);
   });
 
   it('返回按钮回到栈顶的上一页', async () => {

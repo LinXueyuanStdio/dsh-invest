@@ -16,7 +16,6 @@ import {
   useCardData,
 } from '../../../src/client/discover/use-card-data.ts';
 import { DICT_ZH } from '../../../src/client/i18nZh.ts';
-import { interpolate } from '../../../src/client/i18n.ts';
 import type { CardCache, CachedCardFrame } from '../../../src/client/discover/cache.ts';
 import { cardCacheKeyOf, type CardCacheWrite } from '../../../src/shared/card-cache.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
@@ -101,7 +100,7 @@ function stateBody(data: HomeCardData): ReactElement {
         + `${data.stale === true ? ':stale' : ''}${data.cached === true ? ':cached' : ''}`);
     case 'error':
       return createElement('div', null,
-        createElement('span', null, interpolate(DICT_ZH['card.error'], { message: data.message })),
+        createElement('span', null, data.message),
         createElement('button', { type: 'button', onClick: data.retry }, DICT_ZH['card.retry']));
   }
 }

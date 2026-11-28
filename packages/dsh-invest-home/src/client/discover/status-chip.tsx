@@ -46,7 +46,7 @@ export function chipOf(
     return { label: t('card.loading'), title: t('card.loading'), tone: 'loading' };
   }
   if (data.status === 'error') {
-    return { label: t('card.offline'), title: data.message, tone: 'error' };
+    return { label: t('card.failed'), title: data.message, tone: 'error' };
   }
   if (data.status === 'empty') {
     return { label: t('card.empty'), title: t('card.empty'), tone: 'empty' };

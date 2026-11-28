@@ -295,7 +295,7 @@ describe('全球机会卡', () => {
     const container = mount(createElement(GlobalCard, props({
       data: { status: 'error', code: 'upstream-error', message: '上游不可用', retry },
     })));
-    expect(container.textContent).toContain('加载失败');
+    expect(container.textContent).toContain('上游不可用');
     expect(container.textContent).toContain('上游不可用');
     click(byText(container, '重试'));
     expect(retry).toHaveBeenCalledTimes(1);

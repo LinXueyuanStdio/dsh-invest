@@ -94,6 +94,27 @@ describe('人气榜卡片', () => {
     expect(open).toHaveBeenCalledTimes(1);
   });
 
+  it('失败态给原因与重试,不再把状态词画一遍在 body 里', () => {
+    const retry = vi.fn();
+    mounted = mount(createElement(HotRankCard, propsOf({
+      status: 'error',
+      code: 'upstream-error',
+      message: '上游限速，5 秒后重试',
+      retry,
+    }, { locale: 'zh' })));
+    expect(mounted.text()).toContain('上游限速，5 秒后重试');
+    expect(mounted.text()).toContain(DICT_ZH['card.retry']);
+    (mounted.query('.dsh-invest-home-card-state-action') as HTMLElement).click();
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('读取中画骨架,不说「暂无数据」', () => {
+    mounted = mount(createElement(HotRankCard, propsOf({ status: 'loading' }, { locale: 'zh' })));
+    expect(mounted.query('.dsh-invest-home-card-skeleton')).not.toBeNull();
+    expect(mounted.text()).toContain(DICT_ZH['card.loading']);
+    expect(mounted.text()).not.toContain(DICT_ZH['card.empty']);
+  });
+
   it('空数据说「暂无数据」,不画空列表', () => {
     mounted = mount(createElement(HotRankCard, propsOf({ status: 'empty' }, { locale: 'zh' })));
     expect(mounted.query('.dsh-invest-home-hotrank')).toBeNull();
@@ -111,6 +132,21 @@ describe('7×24 快讯卡片', () => {
     expect(mounted.text()).toContain('03:41');
     expect(mounted.queryAll('.dsh-invest-home-hotwire-summary')).toHaveLength(1);
     expect(mounted.text()).toContain('库克表示当前金融条件过于宽松');
+  });
+
+  it('失败态与榜单卡同一套:原因 + 重试', () => {
+    const retry = vi.fn();
+    mounted = mount(createElement(HotWireCard, propsOf({
+      status: 'error',
+      code: 'upstream-error',
+      message: '数据源不可用',
+      retry,
+    }, { locale: 'zh' })));
+    expect(mounted.text()).toContain('数据源不可用');
+    const action = mounted.query('.dsh-invest-home-card-state-action') as HTMLElement;
+    expect(action.textContent).toBe(DICT_ZH['card.retry']);
+    action.click();
+    expect(retry).toHaveBeenCalledTimes(1);
   });
 
   it('没有原文地址的行退回纯文本', () => {
