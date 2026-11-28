@@ -142,6 +142,20 @@ export const DICT_ZH = {
   'update.banner.restored': '更新失败,已装回 v{version}。',
   'update.banner.cancelled': '更新已取消,仍是原来的版本。',
   'update.banner.dismiss': '关闭提示',
+  'ranking.categories': '榜单类目',
+  'ranking.chips': '榜单切换',
+  'ranking.list': '榜单',
+  'ranking.name': '名称',
+  'ranking.empty': '还没有榜单',
+  'ranking.noData': '暂无数据',
+  'ranking.loading': '正在加载…',
+  'ranking.allLoaded': '已加载全部 {count} 条',
+  'ranking.updatedAt': '更新于 {time}',
+  'ranking.cachedAt': '上次更新 {time}',
+  'ranking.stale': '旧数据',
+  'ranking.unavailable': '数据暂不可用',
+  'ranking.updateFailed': '更新失败',
+  'ranking.panelError': '这个榜单出错了',
 } as const;
 
 /** 中文键集合。 */
