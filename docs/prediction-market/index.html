@@ -1463,17 +1463,18 @@ hr { height: 1px; margin: 34px 0; border: 0; background: var(--line); }
   width: 100%;
   min-width: 0;
   overflow: hidden;
-  color: var(--muted);
-  font-family: var(--mono);
-  font-size: 9px;
-  line-height: 1.25;
+  color: var(--outcome-color, var(--ink));
+  font-family: var(--font);
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.2;
   letter-spacing: 0;
   white-space: nowrap;
 }
 .pm-symbol-line2 .label { overflow: hidden; text-overflow: ellipsis; }
 .pm-symbol-dot {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   flex: none;
   border-radius: 50%;
   background: var(--outcome-color, var(--muted));
@@ -1567,7 +1568,7 @@ hr { height: 1px; margin: 34px 0; border: 0; background: var(--line); }
 <h2><span class="no">Live</span>Vela × Polymarket 原型</h2>
 <p class="lede" style="max-width:none;font-size:14.5px;">
   下面是真实数据 + 真实的 <code>VelaWorkspace</code>：Gamma 的活跃市场目录 + CLOB 的 <code>prices-history</code>，
-  浏览器直连、公开只读、无 API Key。左上角事件标是「问题在上、标的在下」；
+  浏览器直连、公开只读、无 API Key。左上角 symbol 是「问题在上、outcome 在下」；venue/ticker 移到图内 legend；
   读数、市场选择与 outcomes 在右侧「预测市场」面板里。图表的顶栏、底部范围条与侧栏都来自现有的 Vela 布局。
 </p>
 
@@ -1689,7 +1690,7 @@ hr { height: 1px; margin: 34px 0; border: 0; background: var(--line); }
 <ul>
   <li>不做交易面板、下单、仓位与收益预测；图表只表达概率。</li>
   <li>不建模结算裁决、预言机争议与归 1/归 0 的兑付；这些只作为展示状态。</li>
-  <li>P0 不做同一事件的多曲线叠加；P1 提供可选的 native indicator 叠加（默认关）。</li>
+  <li>P0 不做同一事件的多曲线叠加；P1 提供 native indicator 叠加，默认开、可关。</li>
   <li>不新建一套图表库，也不 fork Vela；只在公开扩展点与上游契约上做。</li>
   <li>不用「概率」包装投资建议；不承诺概率会兑现。</li>
 </ul>
@@ -2037,15 +2038,19 @@ hr { height: 1px; margin: 34px 0; border: 0; background: var(--line); }
 </figure>
 
 <h3>5.2 左上角事件标</h3>
-<p>Vela 顶栏的 symbol 槽原样只显示 <code>561974.1</code>：它说明了 ticker，却没有说明事件与 outcome。预测视图把 symbol 槽扩到 420px，并在原生按钮里换成两行事件标：</p>
+<p>Vela 顶栏的 symbol 槽原样只显示 <code>561974.1</code>。现在把它拆成两层：symbol 只保留<b>问题 + outcome</b>，venue / ticker / 对比 outcome 移到折线图内部的 native indicator legend。</p>
 <pre><code>Will J.D. Vance win the 2028 Republican presidential nomination?
-POLYMARKET · 561974.1 · No</code></pre>
+● No</code></pre>
+<p>折线图内部左上角的 legend 由 native indicator 的 per-instance <code>shortTitle</code> 提供：</p>
+<pre><code>POLYMARKET · 561974.1 · No vs Yes    32.1%</code></pre>
 <ul>
-  <li>第一行：事件问题，单行省略；完整文本在 <code>title</code> / <code>aria-label</code> 里。</li>
-  <li>第二行：outcome 圆点 + venue + <code>marketId.outcomeIndex</code> + outcome。都是静态标识。</li>
-  <li>不放 timeframe 与当前概率：它们会随时间/选择变化，属于面板与状态条，不属于标的本身。</li>
-  <li>点击整个事件标 = 打开「预测市场」面板并展开市场选择器；它本身就是市场入口。</li>
+  <li>symbol 第一行：事件问题，单行省略；完整文本在 <code>title</code> / <code>aria-label</code> 里。</li>
+  <li>symbol 第二行：<b>只放 outcome</b>，字号加大、用 outcome 色；去掉 venue 与 ticker。</li>
+  <li>legend 第一段：venue + <code>marketId.outcomeIndex</code> + 当前 outcome vs 叠加 outcome；后面的值是叠加线的最后概率。</li>
+  <li>不放 timeframe 与当前概率到 symbol：它们会随时间/选择变化，属于面板、状态条和 legend。</li>
+  <li>点击 symbol = 打开「预测市场」面板并展开市场选择器；它本身就是市场入口。</li>
   <li>实现是 <b>host 侧 patch symbol 槽内容</b>：<code>symbol</code> 是复合槽，不能换成简单 action；Vela 原生 symbol 按钮只渲染 ticker，所以在按钮里替换成两行内容，并把宽度设到 420px。点击由 host 接管，打开面板里的市场选择器。窄屏收到 300px，移动端回到原始 ticker。</li>
+  <li>legend 不改 Vela DOM：native indicator 的 <code>ctx.emit({ title, shortTitle })</code> 支持 per-instance 标题，每次 emit 随 market/outcome 更新。</li>
   <li>这是原型做法：生产应给 Vela 一个 <code>symbolLabel</code> / 描述槽，或把事件标题作为 <code>SymbolInfo</code> 的展示字段，避免 host 直接改 Vela DOM。</li>
   <li><b>翻译：</b>Polymarket Gamma/CLOB 没有本地化字段，<code>question</code> 只有英文；原型显示原文。要中文，host 侧翻译并缓存成 <code>questionZh</code>，图表优先读 <code>questionZh ?? question</code>。</li>
 </ul>
@@ -2093,7 +2098,7 @@ POLYMARKET · 561974.1 · No</code></pre>
   <li><b>市场选择器</b>：自定义 searchable combobox，不用原生 <code>&lt;select&gt;</code>。trigger 是两行问题 + 当前概率 + chevron；打开后 portal 到 <code>body</code> 的 popover，搜索框 + 列表（问题 / 概率），当前行用左侧强调条 + 淡底；打开时自动滚到当前市场。支持 <code>↑</code> / <code>↓</code> / <code>Enter</code> / <code>Esc</code>，点击外部关闭。</li>
   <li><b>读数</b>：outcome 徽标、主概率、Δpp、结算倒计时、概率条、报价与 <code>as of</code>。所有颜色跟 outcome，不跟涨跌。</li>
   <li><b>outcomes</b>：行是 button，含圆点、名称、当前概率、Δpp、sparkline；当前行用左侧强调条 + 淡底；点击切换且保留范围。行颜色与叠加线一致。</li>
-  <li><b>叠加开关</b>：默认关；打开时把同一事件的其他 outcome 用 native indicator 多序列叠到 price pane，raw 0–1；颜色与面板一致。</li>
+  <li><b>叠加开关</b>：默认开，可关；把同一事件的其他 outcome 用 native indicator 多序列叠到 price pane，raw 0–1；颜色与面板一致。</li>
   <li><b>底部</b>：<code>sum 100%</code>、来源；偏离 1 超过阈值时标「盘口/流动性异常」，但不要说成套利机会。</li>
 </ul>
 
@@ -2106,7 +2111,7 @@ POLYMARKET · 561974.1 · No</code></pre>
   <li><b>用 native indicator 的多序列能力</b>：注册一个 <code>catalog:false</code> 的 native，<code>overlay:true</code>、<code>paneHint:'price'</code>，一次 <code>emit</code> 多条 raw series；每条按当前 chart bars 对齐，持有上一个已知概率（step）。</li>
   <li><b>数据</b>：选中 outcome 走主图；其他 outcome 的点由 host 预先取好，native 只做时间对齐，不额外打 provider。</li>
   <li><b>样式</b>：颜色与 outcomes 行一致；主图线保持选中 outcome 的粗线，叠加线 1.5px；轴仍由 probability formatter 负责。</li>
-  <li><b>取舍</b>：叠加会把轴拉到所有 outcome 的范围内，选中线可能被压缩；所以默认关，用户显式打开。outcome 很多时先只画前 N 个，并在面板里说明。</li>
+  <li><b>取舍</b>：叠加会把轴拉到所有 outcome 的范围内，选中线可能被压缩；默认开是为了让「另一个 outcome」一眼可见，用户可关。outcome 很多时先只画前 N 个，并在面板里说明。</li>
 </ul>
 </section>
 
@@ -2212,9 +2217,9 @@ POLYMARKET · 561974.1 · No</code></pre>
 
 <h3>7.7 叠加</h3>
 <ul>
-  <li>默认关。打开时先补齐同一事件全部 outcome 的历史，再挂 native indicator；关闭时移除，恢复单线。</li>
+  <li>默认开。加载时先补齐同一事件全部 outcome 的历史，再挂 native indicator；关闭时移除，恢复单线。</li>
   <li>切换 outcome 时，叠加排除当前 outcome；主图线仍是最粗的选中线，叠加线 1.5px。</li>
-  <li>颜色与 outcomes 行一致；叠加期间轴可能被拉宽，所以不默认开。outcome 超过 8 个时只画前 8 个并在面板里说明。</li>
+  <li>颜色与 outcomes 行一致；叠加期间轴可能被拉宽，所以保留开关让用户关闭。outcome 超过 8 个时只画前 8 个并在面板里说明。</li>
 </ul>
 
 <h3>7.8 持久化</h3>
@@ -2466,7 +2471,7 @@ function installProbabilityAxis(chart: Vela, info: SymbolInfo): void {
 <h3>11.3 预测市场面板与状态条</h3>
 <ul>
   <li>预测市场面板用 <code>registerSidePanel</code> 注册，内容由 host 渲染；数据来自 <code>PredictionMeta</code> 与当前 cell 的 symbol info。</li>
-  <li>左上角事件标是 host 侧 patch 的 Vela symbol 槽：问题在上、<code>POLYMARKET · marketId.outcomeIndex · outcome</code> 在下；点击打开面板里的市场选择器；窄屏恢复 ticker。生产应换成 Vela 的 <code>symbolLabel</code> / 描述槽。</li>
+  <li>左上角 symbol 是 host 侧 patch 的 Vela symbol 槽：问题在上、outcome 在下；<code>POLYMARKET · marketId.outcomeIndex</code> 与对比 outcome 进 native indicator legend（per-instance <code>shortTitle</code>）。点击 symbol 打开面板里的市场选择器；窄屏恢复 ticker。</li>
   <li>状态条优先用 Vela 的 status line parts；如果 Vela 不提供 probability part，就在画布下方加一条 host dock strip（<code>ctx.dockStrip</code> 或页面自己的行），不要覆盖 Vela 的 canvas。</li>
   <li>所有文案走 <code>t()</code>；Vela chrome 文案走 <code>msg()</code>。新增 key 进 <code>i18nZh/En</code>。</li>
 </ul>
@@ -2551,7 +2556,7 @@ chart.marks.add({
     <div>
       <h4>预测市场面板 + 叠加 + 结算状态</h4>
       <p>把标题/读数/选择器/outcomes 合并进一个「预测市场」side panel；自定义 searchable market picker；native indicator 叠加其它 outcome 的原始概率；结算竖线、倒计时、终态；stale 与无成交。</p>
-      <div class="out">验收：选择器可搜索/键盘操作；叠加开关可开可关；切换 outcome 不丢范围；结算后停止轮询并冻结。</div>
+      <div class="out">验收：选择器可搜索/键盘操作；叠加默认开、可关；切换 outcome 不丢范围；结算后停止轮询并冻结。</div>
     </div>
   </div>
   <div class="phase">
@@ -2594,10 +2599,10 @@ chart.marks.add({
 
 <h3>13.2 行为</h3>
 <ul class="checklist">
-  <li>左上角事件标是「问题在上、标的在下」：问题 + <code>POLYMARKET · marketId.outcomeIndex · outcome</code>，不带 timeframe / 概率；点击它打开市场选择器。</li>
+  <li>左上角 symbol 是「问题在上、outcome 在下」，不带 venue/ticker/timeframe/概率；venue/ticker/对比 outcome 在 native indicator legend 里。</li>
   <li>标题/读数/选择器/outcomes 全在「预测市场」面板里，画布上方不再有第二行 header。</li>
   <li>市场选择器可搜索、可用 <code>↑</code>/<code>↓</code>/<code>Enter</code>/<code>Esc</code>，打开时滚到当前市场。</li>
-  <li>叠加开关打开后，同一事件其他 outcome 以 raw 0–1 曲线叠加；关闭后恢复单线；不使用 Vela Compare 的 percent scale。</li>
+  <li>叠加开关默认开；同一事件其他 outcome 以 raw 0–1 曲线叠加；关闭后恢复单线；不使用 Vela Compare 的 percent scale。</li>
   <li>点击 outcomes 行切换 outcome，周期与可视窗口保留；不支持时按最近档位回退并说明。</li>
   <li>固定轴/自动缩放切换只影响当前 chart，刷新后保留选择。</li>
   <li>结算后停止实时轮询；作废后不再更新概率。</li>
@@ -2638,7 +2643,7 @@ chart.marks.add({
     <tr><td>step line 视觉上不如 line 顺滑</td><td>用户可能觉得“卡顿”</td><td>默认 step，提供 line；在设置里说明两者语义。</td></tr>
     <tr><td>结算数据缺失</td><td>无法画竖线/倒计时</td><td>不伪造；显示 unknown，并保留实时。</td></tr>
     <tr><td>多 outcome 之和偏离 1</td><td>可能被误读成套利</td><td>只标“盘口/流动性异常”，不承诺可执行套利；盘口深度在 detail/orderbook。</td></tr>
-    <tr><td>多 outcome 叠加的颜色与性能</td><td>多曲线重叠、图例拥挤、轴被拉宽</td><td>默认关；最多 8 条；native indicator 按 bar 对齐，raw 0–1；event view 再单独评审。</td></tr>
+    <tr><td>多 outcome 叠加的颜色与性能</td><td>多曲线重叠、图例拥挤、轴被拉宽</td><td>默认开、可关；最多 8 条；native indicator 按 bar 对齐，raw 0–1；event view 再单独评审。</td></tr>
     <tr><td>market picker 的 popover 被 panel 裁剪</td><td>下拉列表显示不全</td><td>portal 到 <code>body</code> + fixed 定位；打开时按视口上下翻转。</td></tr>
     <tr><td>上游排期</td><td>P2 可能长期不到位</td><td>P0/P1 用公开扩展点可独立交付；契约先按上游形状写。</td></tr>
   </tbody>
@@ -2809,7 +2814,7 @@ interface PredictionMeta {
     <tr><td>D11</td><td>标题/读数合并进「预测市场」面板</td><td>不另起一行 header；选择器、63%、outcomes、叠加都在侧栏</td><td>画布上方再放一条 host header：占高度、与 Vela 顶栏重复</td></tr>
     <tr><td>D12</td><td>自定义 searchable 市场 picker</td><td>100 个市场需要搜索与键盘；原生 select 不能承载问题文本与概率</td><td>原生 <code>&lt;select&gt;</code>：样式不可控、移动端体验差</td></tr>
     <tr><td>D13</td><td>叠加用 native indicator 多序列</td><td>Vela Compare 的 <code>same</code> 强制 percent 归一化，不是绝对概率</td><td>Compare same：把 63% 重标成相对涨跌；new-scale/new-pane：不是同轴</td></tr>
-    <tr><td>D14</td><td>左上角事件标用 host 侧 patch symbol 槽</td><td>symbol 是复合槽，不能换成带 label 的简单 action；两行详情只能放在原生按钮里。原型直接替换按钮内容，生产应收口到 Vela 的 symbolLabel/描述槽。</td><td>改 symbol 字符串：ticker 会变成说明文字、切市场还会触发重载；纯 host overlay：DOM 上仍是两块</td></tr>
+    <tr><td>D14</td><td>symbol 只留问题 + outcome，身份进 legend</td><td>symbol 是复合槽，不能换成简单 action；问题+outcome 放原生按钮，venue/ticker 用 native indicator 的 per-instance <code>shortTitle</code>。原型 patch 按钮内容，生产应收口到 Vela 的 symbolLabel/描述槽。</td><td>把 venue/ticker 继续塞 symbol：问题被挤掉；纯 host overlay：DOM 上仍是两块</td></tr>
   </tbody>
 </table>
 </div>
@@ -2899,7 +2904,7 @@ interface PredictionMeta {
     panelBody: null,
     histories: new Map(),
     inflight: new Map(),
-    overlay: false,
+    overlay: true,
     overlaySeries: [],
     overlayHandle: null,
     pickerOpen: false,
@@ -3388,11 +3393,9 @@ interface PredictionMeta {
     var question = detail.querySelector('.pm-symbol-line1');
     if (question !== null) question.textContent = market.question;
     var label = detail.querySelector('.pm-symbol-line2 .label');
-    if (label !== null) {
-      label.textContent = 'POLYMARKET · ' + market.id + '.' + state.index + ' · ' + (market.outcomes[state.index] || '—');
-    }
+    if (label !== null) label.textContent = market.outcomes[state.index] || '—';
     button.title = market.question;
-    button.setAttribute('aria-label', market.question + '，标的 POLYMARKET ' + market.id + '.' + state.index + ' ' + (market.outcomes[state.index] || '') + '，点击切换市场');
+    button.setAttribute('aria-label', market.question + '，当前 outcome ' + (market.outcomes[state.index] || '') + '，点击切换市场');
   }
 
   function ensureSymbolDetail() {
@@ -3489,6 +3492,7 @@ interface PredictionMeta {
           if (ctx === undefined || ctx === null) return;
           var bars = ctx.bars();
           var series = [];
+          var labels = [];
           for (var i = 0; i < state.overlaySeries.length; i += 1) {
             var item = state.overlaySeries[i];
             if (item.index === state.index) continue;
@@ -3504,6 +3508,7 @@ interface PredictionMeta {
               }
               points[b] = { time: time, value: last };
             }
+            labels.push(item.label);
             series.push({
               id: 'pm-outcome-' + item.index,
               title: item.label,
@@ -3513,7 +3518,15 @@ interface PredictionMeta {
               style: { color: colorOf(item.index), width: 1.5 },
             });
           }
-          ctx.emit({ series: series, paneHint: 'price' });
+          var selected = state.market ? (state.market.outcomes[state.index] || '') : '';
+          var identity = state.market ? 'POLYMARKET · ' + state.market.id + '.' + state.index : 'Outcome overlay';
+          var compare = labels.length === 1
+            ? ' · ' + selected + ' vs ' + labels[0]
+            : labels.length > 1
+              ? ' · ' + selected + ' vs ' + labels.length + ' outcomes'
+              : '';
+          var shortTitle = identity + compare;
+          ctx.emit({ title: 'Outcome overlay · ' + shortTitle, shortTitle: shortTitle, series: series, paneHint: 'price' });
         },
       };
     },
@@ -3612,15 +3625,6 @@ interface PredictionMeta {
     }
     if (seq !== state.seq) return;
 
-    if (state.overlay) {
-      await ensureOverlayData(market);
-    } else if (market.outcomes.length <= 3) {
-      await Promise.allSettled(market.tokens.map(function (token, index) {
-        return index === state.index ? Promise.resolve(points) : historyOf(token);
-      }));
-    }
-    if (seq !== state.seq) return;
-
     renderPanel();
     updateOverlayButton();
 
@@ -3648,9 +3652,27 @@ interface PredictionMeta {
     }
     applySeriesColor();
     applyResolution(market, points);
-    syncOverlay();
+    if (!state.overlay) syncOverlay();
     setLoading(false);
     setStatus('ready');
+
+    // 先画选中 outcome，再补叠加数据；默认开时不必等另一条曲线才出图。
+    if (state.overlay) {
+      ensureOverlayData(market).then(function () {
+        if (seq !== state.seq) return;
+        renderOutcomesPanel(market);
+        syncOverlay();
+      }).catch(function (error) {
+        if (seq !== state.seq) return;
+        setError('叠加读取失败：' + String(error.message || error));
+      });
+    } else if (market.outcomes.length <= 3) {
+      Promise.allSettled(market.tokens.map(function (token, index) {
+        return index === state.index ? Promise.resolve(points) : historyOf(token);
+      })).then(function () {
+        if (seq === state.seq) renderOutcomesPanel(market);
+      });
+    }
   }
 
   function closePicker(returnFocus) {
@@ -3901,7 +3923,7 @@ interface PredictionMeta {
         + '</div>'
         + '<div class="pm-toggle-row">'
         + '  <label class="pm-toggle">'
-        + '    <input type="checkbox" id="pm-overlay">'
+        + '    <input type="checkbox" id="pm-overlay" checked>'
         + '    <span class="pm-toggle-track"><span></span></span>'
         + '    <span>叠加全部 outcome</span>'
         + '  </label>'
@@ -3910,6 +3932,7 @@ interface PredictionMeta {
         + '<div class="pm-source">source Polymarket · public CLOB</div>';
       body.appendChild(root);
       state.panelBody = root;
+      updateOverlayButton();
       root.querySelector('#pm-picker-trigger').addEventListener('click', openPicker);
       root.querySelector('#pm-overlay').addEventListener('change', function (event) {
         state.overlay = event.target.checked;
