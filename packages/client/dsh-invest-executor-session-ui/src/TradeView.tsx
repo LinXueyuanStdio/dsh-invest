@@ -218,9 +218,9 @@ export function TradeView({ t = LOCAL_TRANSLATE, view, selectedAccountIds = [], 
               </span>
               <span className="dsh-invest-executor-session-account-slice-cell"><small>{t('executor.trade.accountEquity')}</small>{money(t, numeric(slice.equity))}</span>
               <span className={pnl !== undefined && pnl < 0 ? 'dsh-invest-executor-session-account-slice-cell dsh-invest-executor-session-trade-down' : 'dsh-invest-executor-session-account-slice-cell dsh-invest-executor-session-trade-up'}>
-                <small>{t('executor.trade.accountPnl')}</small>{slice.unrealizedPnl === '' ? t('executor.unread') : slice.unrealizedPnl}
+                <small>{t('executor.trade.accountPnl')}</small>{slice.unrealizedPnl === '' ? t('executor.dash') : slice.unrealizedPnl}
               </span>
-              <span className="dsh-invest-executor-session-account-slice-cell"><small>{t('executor.trade.accountExposure')}</small>{slice.exposure === '' ? t('executor.unread') : slice.exposure}</span>
+              <span className="dsh-invest-executor-session-account-slice-cell"><small>{t('executor.trade.accountExposure')}</small>{slice.exposure === '' ? t('executor.dash') : slice.exposure}</span>
             </div>
           );
         })}
