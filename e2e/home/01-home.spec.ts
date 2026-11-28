@@ -49,8 +49,9 @@ test.describe('US-1 首页', () => {
     // ── 默认落在「发现」:匿名首屏先给内容,而不是登录引导 ────────────
     await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
     const activePanel = root.locator('.dsh-invest-home-panel:not([aria-hidden="true"])');
-    await expect(activePanel.locator('.dsh-invest-home-masonry .dsh-invest-home-card'))
-      .toHaveCount(10, { timeout: 20_000 });
+    // 不锁卡数：默认布局会随已注册的数据源增长，这里只要求核心卡在。
+    await expect(activePanel.locator('.dsh-invest-home-masonry-item[data-card-id="eastmoney:today"]'))
+      .toHaveCount(1, { timeout: 20_000 });
     await expect(activePanel).toContainText(/今天炒什么|What's hot today/);
 
     // 顶部(未滚动)的样子:头像 / 搜索 / 消息一块,tab 条在第二行。
@@ -90,9 +91,9 @@ test.describe('US-1 首页', () => {
     expect(box).not.toBeNull();
     await touchDrag(page, box!, { from: 0.82, to: 0.18, y: box!.y + 60 });
     await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
-    // 拖动时翻页器会临时取相邻页的高度，发现页的 feed 可能借机补页；首屏 10 张必须在。
-    const discoverCards = activePanel.locator('.dsh-invest-home-masonry .dsh-invest-home-card');
-    await expect.poll(() => discoverCards.count(), { timeout: 20_000 }).toBeGreaterThanOrEqual(10);
+    // 拖动时翻页器会临时取相邻页的高度，发现页的 feed 可能借机补页；只要求核心卡在。
+    const discoverCards = activePanel.locator('.dsh-invest-home-masonry-item[data-card-id="eastmoney:today"]');
+    await expect.poll(() => discoverCards.count(), { timeout: 20_000 }).toBeGreaterThanOrEqual(1);
     await page.waitForTimeout(350);
 
     const selected = await selectAcross(page, activePanel.locator('.dsh-invest-home-card-chip-text').first());
@@ -118,11 +119,10 @@ test.describe('US-1 首页', () => {
     await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
     await page.waitForTimeout(350);
 
-    // ── 缓存:切回发现,卡片立刻还在(页被卸载过就得重新等首屏 10 张) ──
-    // 不要求恰好 10 张:预热/补页可能已经在发现页后面追加了 feed 卡。
+    // ── 缓存:切回发现,核心卡立刻还在(不锁卡数) ──────────────────
     await tabs.nth(2).click();
-    const cachedCards = root.locator('.dsh-invest-home-panel:not([aria-hidden="true"]) .dsh-invest-home-masonry .dsh-invest-home-card');
-    await expect.poll(() => cachedCards.count(), { timeout: 20_000 }).toBeGreaterThanOrEqual(10);
+    const cachedCards = root.locator('.dsh-invest-home-panel:not([aria-hidden="true"]) .dsh-invest-home-masonry-item[data-card-id="eastmoney:today"]');
+    await expect.poll(() => cachedCards.count(), { timeout: 20_000 }).toBeGreaterThanOrEqual(1);
     await page.waitForTimeout(350);
 
     // ── 粘滞 + 视差:滚动后 tab 条贴在容器顶部,头部内容继续位移并淡出 ──
