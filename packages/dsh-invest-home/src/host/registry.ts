@@ -27,7 +27,7 @@ import type { DatasetInfo, SceneInfo } from 'dsh-invest';
 import type { HomeBoard } from '../shared/boards.ts';
 import { DEFAULT_HOME_BOARD, homeBoardOf } from '../shared/boards.ts';
 import type { HomeCardRegistration, HomeCardView, LayoutRow } from '../shared/cards.ts';
-import { CardIdError, fullCardId } from '../shared/card-id.ts';
+import { homeCardId } from '../shared/card-id.ts';
 import type { HomeCardRegistry } from './catalog.ts';
 import { StaleLayoutRevisionError, type LayoutDb, type LayoutDbSnapshot } from './layout-db.ts';
 
@@ -338,11 +338,9 @@ export function createHomeCardsService(options: CreateHomeCardsServiceOptions): 
     features: FEATURES,
 
     register: (ctx, card) => {
-      const owner = ctx?.fiber?.name;
-      if (typeof owner !== 'string' || owner.trim() === '') {
-        throw new CardIdError('bad-card-owner', '注册卡片需要插件的 Cordis fiber.name');
-      }
-      return registry.register({ ...card, owner, id: fullCardId(owner, card.local) });
+      const id = homeCardId(ctx, card.local);
+      const owner = ctx?.fiber?.name as string;
+      return registry.register({ ...card, owner, id });
     },
 
     cards: (board = DEFAULT_HOME_BOARD) => registry.views(board, registry.defaults(board), datasets(), scenes()),

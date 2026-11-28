@@ -29,8 +29,8 @@ const CORE_MARKERS = ['dsh-invest/client', 'dsh-invest.windows', 'dsh-invest-roo
 const CLIENT_MARKERS = [
   'dsh-invest-home.cards',
   'dsh-invest-home.card-details',
-  'tencent:turnover',
-  'tencent:global',
+  'turnover',
+  'global',
 ];
 
 /** host 半必须真的带上的面：少一个就是「装上没数据」。 */
@@ -42,7 +42,7 @@ const HOST_MARKERS = [
   'getBoardRankList',
   'rank_list',
   'tencent:index-quotes',
-  'tencent:turnover',
+  'turnover',
   'sina:global',
 ];
 

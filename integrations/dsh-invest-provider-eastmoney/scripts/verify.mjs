@@ -29,12 +29,12 @@ const CORE_MARKERS = ['dsh-invest/client', 'dsh-invest.windows', 'dsh-invest-roo
 const CLIENT_MARKERS = [
   'dsh-invest-home.cards',
   'dsh-invest-home.card-details',
-  'eastmoney:hot-stocks',
-  'eastmoney:hot-sectors',
-  'eastmoney:limit-up',
-  'eastmoney:capital-flow',
-  'eastmoney:calendar',
-  'eastmoney:ma',
+  'hot-stocks',
+  'hot-sectors',
+  'limit-up',
+  'capital-flow',
+  'calendar',
+  'ma',
 ];
 
 /** host 半必须真的带上的面:少一个就是「装上没数据」。 */

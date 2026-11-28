@@ -51,6 +51,25 @@ export function fullCardId(owner: string, local: string): string {
   return `${owner}:${local}`;
 }
 
+/** 最小插件 context：卡片注册方只需要完整插件名。 */
+export interface CardOwnerContext {
+  readonly fiber?: { readonly name?: string };
+}
+
+/**
+ * 从插件 context 自动拼卡 id；插件只传 local。
+ * @param ctx - Cordis 插件 context。
+ * @param local - 语义名。
+ * @returns `<ctx.fiber.name>:<local>`。
+ */
+export function homeCardId(ctx: CardOwnerContext | undefined, local: string): string {
+  const owner = ctx?.fiber?.name;
+  if (typeof owner !== 'string' || owner.trim() === '') {
+    throw new CardIdError('bad-card-owner', '注册卡片需要插件的 Cordis fiber.name');
+  }
+  return fullCardId(owner, local);
+}
+
 /** 从完整卡 id 取 owner；不认识时 undefined。 */
 export function ownerOfCardId(value: string): string | undefined {
   const at = value.indexOf(':');
