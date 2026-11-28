@@ -69,6 +69,27 @@ export function readPublishOrder(directory) {
 }
 
 /**
+ * 读一个打包目录里每个成员的身份与发布 registry。
+ *
+ * 发布链的每一步都从**目录里那些 tarball**读身份,不问 checkout;`registry` 取
+ * 包自己声明的 `publishConfig.registry`,没声明时由调用方补默认源。
+ * @param directory - 打包输出目录。
+ * @returns tarball 路径、包名、版本与可选的 registry。
+ */
+export function packedMembers(directory) {
+  return readPublishOrder(directory).map((filename) => {
+    const tarball = join(directory, filename);
+    const manifest = packedManifest(tarball);
+    return {
+      tarball,
+      name: String(manifest.name),
+      version: String(manifest.version),
+      ...(typeof manifest.publishConfig?.registry === 'string' ? { registry: manifest.publishConfig.registry } : {}),
+    };
+  });
+}
+
+/**
  * npm 记录在 packument 里的 subresource integrity。
  * @param tarball - 绝对路径。
  * @returns `sha512-<base64>`。

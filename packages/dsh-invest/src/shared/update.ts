@@ -14,6 +14,41 @@
 /** 自动检查的最短间隔:一天一次。手动检查(`force`)不受它限制。 */
 export const UPDATE_CHECK_TTL_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * 两条发布通道。
+ *
+ * `stable` 是往 npm 的默认 tag `latest` 上发的正式版;`latest` 是候选通道,走
+ * `next`。候选通道**刻意不占 npm 的 `latest`** —— 那是 `npm install` 不带 tag 时
+ * 的目标,让预发布占住它等于让所有默认安装拿到候选版。
+ */
+export const UPDATE_CHANNELS = ['stable', 'latest'] as const;
+
+/** 发布通道。 */
+export type UpdateChannel = (typeof UPDATE_CHANNELS)[number];
+
+/** 默认通道:正式版。 */
+export const DEFAULT_UPDATE_CHANNEL: UpdateChannel = 'stable';
+
+/**
+ * 通道 → npm dist-tag。
+ *
+ * tag 才是通道的**唯一真源**:版本号后缀只说明它像不像预发布,不说明它属于哪条
+ * 通道(晋升不改变版本号)。
+ */
+export const UPDATE_CHANNEL_TAGS: Readonly<Record<UpdateChannel, string>> = {
+  stable: 'latest',
+  latest: 'next',
+};
+
+/**
+ * 一个值是不是合法通道。
+ * @param value - 待检查的值。
+ * @returns 是 `stable` 或 `latest` 时为 true。
+ */
+export function isUpdateChannel(value: unknown): value is UpdateChannel {
+  return value === 'stable' || value === 'latest';
+}
+
 /** bundle 的展示标题:宿主给的是语言表,包名兜底。 */
 export type InvestUpdateTitle = string | Readonly<Record<string, string>>;
 
@@ -61,6 +96,8 @@ export type InvestUpdateCheck =
 /** 路由与 store 之间传的那一份。 */
 export interface InvestUpdateSnapshot {
   readonly check: InvestUpdateCheck;
+  /** 产生这份结论的通道。缓存命中时是产生缓存的那条通道。 */
+  readonly channel: UpdateChannel;
   /** 这次结论的时刻(epoch 毫秒);缓存命中时是**那次检查**的时刻。 */
   readonly checkedAt: number;
   /** 是否来自 host 的 24h 缓存。 */
@@ -72,6 +109,8 @@ export interface InvestUpdateVersion {
   readonly version: string;
   /** 带 semver 预发布后缀。 */
   readonly prerelease: boolean;
+  /** registry 上指向这个版本的 dist-tag;通道归属只看这个字段。 */
+  readonly tags: readonly string[];
   /** registry 的弃用说明。 */
   readonly deprecated?: string;
   /** 是否声明了 `dsh.bundle`;false 的版本装上也接不进来。 */
@@ -126,17 +165,28 @@ function requiredOf(incompatible: NonNullable<InvestUpdateVersion['incompatible'
 /**
  * 从 `listVersions` 的列表里挑一个可装的版本。
  *
- * 列表已经是「比已装版本新、从新到旧」,所以只按顺序取**第一个稳定、未弃用、
+ * 列表已经是「比已装版本新、从新到旧」,所以只按顺序取**第一个属于本通道、未弃用、
  * 声明了 bundle、且当前 DSH 接受**的版本。跳过不兼容的更高版本是刻意的:
  * 0.3.0 要求新 DSH 而 0.2.9 兼容时,该给用户 0.2.9,而不是一句「无法更新」。
  *
+ * 通道归属只看 dist-tag(`tags`),不看版本号后缀:晋升不改变版本号,后缀只说明
+ * 「像不像预发布」。正式通道额外防御性跳过预发布版本号 —— 正式 tag 上本不该出现
+ * 它们,一旦出现宁可不报价,也不要让正式用户看到 `-rc` 号。
+ *
  * @param versions - 版本列表(从新到旧)。
+ * @param channel - 当前通道。
  * @returns 目标版本、被 DSH 挡住的最高版本、或没有可装的版本。
  */
-export function pickUpdateTarget(versions: readonly InvestUpdateVersion[]): InvestUpdateTarget {
+export function pickUpdateTarget(
+  versions: readonly InvestUpdateVersion[],
+  channel: UpdateChannel,
+): InvestUpdateTarget {
+  const tag = UPDATE_CHANNEL_TAGS[channel];
   let blocked: Extract<InvestUpdateTarget, { kind: 'blocked' }> | undefined;
   for (const version of versions) {
-    if (!version.bundle || version.prerelease || version.deprecated !== undefined) continue;
+    if (!version.tags.includes(tag)) continue;
+    if (!version.bundle || version.deprecated !== undefined) continue;
+    if (channel === 'stable' && version.prerelease) continue;
     if (version.incompatible !== undefined) {
       blocked ??= {
         kind: 'blocked',

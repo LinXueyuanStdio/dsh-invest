@@ -190,7 +190,7 @@ function settingsWith(patch: { pinToSidebar?: boolean }): InvestSettingsStore {
     subscribe: () => () => { /* 本用例不改偏好 */ },
     getSnapshot: () => ({ ...DEFAULT_PREFS, status: 'ready', writable: true, ...patch }),
     attach: () => () => { /* 不接宿主 */ },
-    set: () => { /* 不写 */ },
+    set: async () => { /* 不写 */ },
   };
 }
 

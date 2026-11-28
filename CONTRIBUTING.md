@@ -106,12 +106,25 @@ pnpm --filter dsh-invest exec vitest run -t "服务到达时序"              # 
   拓扑排序让组合包必然排在最后。
 - **重跑是安全的**：registry 上已有这个版本、且 tarball 的 sha512 与 `dist.integrity` 相同就跳过；
   不同则**失败**——那说明改了东西没升版本号。发到一半断了，重跑会从断点继续。
+- **两条发布通道**：`publish --channel stable` 走 npm 的 `latest`（不带 tag 的安装拿到的就是它），
+  只接受不带预发布后缀的版本号，且要求 HEAD 正好打在 `v<核心版本>` 上、这个 tag 在 `main` 上；
+  `publish --channel latest` 走 `next`，候选版本必须高于正式 tag 上的版本。同一版本不允许同时占
+  两条通道——把预览通道上的版本搬到正式通道用 `promote`：
+
+  ```bash
+  node scripts/release.mjs publish --channel latest        # 候选:发到 next
+  node scripts/release.mjs promote                          # 晋升:next → latest,并删掉 next
+  ```
+
+  `promote` 不重新打包：它拿 `dist/npm/` 里那份 tarball 与 registry 的 integrity 对照，然后搬 tag。
+  设置 → 关于 里显示的通道与 tag 名，可以直接和 `npm dist-tag ls dsh-invest-workbench` 对照。
 - **本机发**：`npm login` 一次（凭据落在 `~/.npmrc`）。`release:publish` 调的是
   `npm publish <tarball>`，所以 PATH 里要有 npm —— 只有 pnpm 不够（`pnpm publish` 会自己
   再打一次包，发出去的就不是验过的那份字节）。
-- **CI 发**：Actions 手动跑 [`release.yml`](./.github/workflows/release.yml)。它比本地多三件事：
-  完整 `check:all`、`--require-tag v` 要求 HEAD 正好打在 `v<核心版本>` tag 上、`--provenance`
-  （要 `secrets.NPM_TOKEN` 与公开仓库）。**第一次跑把 `dry_run` 打开**，先看它打算发什么。
+- **CI 发**：Actions 手动跑 [`release.yml`](./.github/workflows/release.yml)，选通道（默认 `stable`）。
+  它比本地多两件事：完整 `check:all`、`--provenance`（要 `secrets.NPM_TOKEN` 与公开仓库）。
+  正式通道在 CI 里同样要求 tag 与 `package.json` 一致、且 tag 在 `main` 上；候选通道跳过 tag
+  校验，也不建 GitHub Release。**第一次跑把 `dry_run` 打开**，先看它打算发什么。
 - **profile 里装的插件不会自动更新**：升级要先卸载再装。
 
 ## 🕳️ 会咬人的坑

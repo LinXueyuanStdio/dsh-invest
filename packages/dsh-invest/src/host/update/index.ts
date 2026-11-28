@@ -22,6 +22,7 @@
 
 import { describeError } from '../../shared/errors.ts';
 import {
+  DEFAULT_UPDATE_CHANNEL,
   UPDATE_CHECK_TTL_MS,
   pickUpdateTarget,
   type InvestUpdateBundle,
@@ -29,6 +30,7 @@ import {
   type InvestUpdateSnapshot,
   type InvestUpdateTitle,
   type InvestUpdateVersion,
+  type UpdateChannel,
 } from '../../shared/update.ts';
 
 /** 提供投资首页的模块名:用它反查是哪个已装 bundle 在提供这个页面。 */
@@ -41,6 +43,8 @@ export const BUNDLE_PRIORITY: readonly string[] = ['dsh-invest-workbench', 'dsh-
 export interface InvestUpdateServiceOptions {
   /** 取 DSH 插件管理器服务;晚到/缺席都返回 undefined。 */
   readonly manager: () => unknown;
+  /** 当前发布通道;**每次检查时现读**(偏好是 volatile,改了不重挂)。 */
+  readonly channel?: () => UpdateChannel;
   /** 时钟(测试)。 */
   readonly now?: () => number;
   /** 缓存时长(测试);默认一天。 */
@@ -180,9 +184,14 @@ function versionOf(value: unknown): InvestUpdateVersion | undefined {
           ),
         }),
     };
+  // 通道归属只看 dist-tag。缺失/畸形一律折成空表:没有 tag 的版本不属于任何通道。
+  const tags = Array.isArray(record['tags'])
+    ? record['tags'].filter((tag): tag is string => typeof tag === 'string' && tag.trim() !== '')
+    : [];
   return {
     version,
     prerelease: record['prerelease'] === true,
+    tags,
     bundle: record['bundle'] === true,
     ...(deprecated === undefined ? {} : { deprecated }),
     ...(incompatible === undefined ? {} : { incompatible }),
@@ -247,11 +256,16 @@ export function createInvestUpdateService(options: InvestUpdateServiceOptions): 
     return snapshot;
   };
 
-  /** 一次真正要问管理器的检查。 */
+    /** 一次真正要问管理器的检查。 */
   const run = async (force: boolean): Promise<InvestUpdateSnapshot> => {
+    // 通道每次现读:偏好是 volatile,切换后下一次检查必须用新通道,缓存键也随它变。
+    const channel = options.channel?.() ?? DEFAULT_UPDATE_CHANNEL;
+    /** 一份结论 + 产生它的通道。 */
+    const snapshot = (check: InvestUpdateCheck, cached = false, at = now()): InvestUpdateSnapshot =>
+      ({ check, channel, checkedAt: at, cached });
     const manager = managerOf(options.manager());
     if (manager === undefined) {
-      return { check: { state: 'unavailable', reason: 'host' }, checkedAt: now(), cached: false };
+      return snapshot({ state: 'unavailable', reason: 'host' });
     }
     let bundles: readonly unknown[];
     try {
@@ -259,11 +273,11 @@ export function createInvestUpdateService(options: InvestUpdateServiceOptions): 
       bundles = Array.isArray(listed) ? listed : [];
     } catch (error) {
       warn(`插件更新:listBundles 失败(${describeError(error)})`);
-      return { check: errorCheckOf(error), checkedAt: now(), cached: false };
+      return snapshot(errorCheckOf(error));
     }
     const picked = pickInvestBundle(bundles);
     if (picked === undefined) {
-      return { check: { state: 'unavailable', reason: 'missing' }, checkedAt: now(), cached: false };
+      return snapshot({ state: 'unavailable', reason: 'missing' });
     }
     const bundle: InvestUpdateBundle = {
       name: picked.name,
@@ -271,33 +285,31 @@ export function createInvestUpdateService(options: InvestUpdateServiceOptions): 
       ...(picked.title === undefined ? {} : { title: picked.title }),
       ...(picked.source === undefined ? {} : { source: picked.source }),
     };
-    const key = `${picked.name}@${picked.installed}`;
+    // 缓存键带通道:换通道必然冷启动,等于「切换后清掉 24h 缓存」。
+    const key = `${picked.name}@${picked.installed}#${channel}`;
     if (!force && cache !== undefined && cache.key === key && now() - cache.snapshot.checkedAt < ttl) {
       return { ...cache.snapshot, cached: true };
     }
     if (picked.update !== 'registry') {
-      return remember(key, {
-        check: { state: 'unavailable', reason: 'install' },
-        checkedAt: now(),
-        cached: false,
-      });
+      return remember(key, snapshot({ state: 'unavailable', reason: 'install' }));
     }
     if (manager.listVersions === undefined) {
-      return remember(key, { check: { state: 'unavailable', reason: 'host' }, checkedAt: now(), cached: false });
+      return remember(key, snapshot({ state: 'unavailable', reason: 'host' }));
     }
     let listed: VersionsResult;
     try {
       listed = versionsOf(await manager.listVersions(picked.name));
     } catch (error) {
       warn(`插件更新:listVersions 失败(${describeError(error)})`);
-      return remember(key, { check: errorCheckOf(error), checkedAt: now(), cached: false });
+      return remember(key, snapshot(errorCheckOf(error)));
     }
     if (listed === undefined) {
-      return remember(key, {
-        check: { state: 'error', code: 'unknown', message: '插件管理器给出的版本列表形状不认识。', bundle },
-        checkedAt: now(),
-        cached: false,
-      });
+      return remember(key, snapshot({
+        state: 'error',
+        code: 'unknown',
+        message: '插件管理器给出的版本列表形状不认识。',
+        bundle,
+      }));
     }
     if (listed.status === 'refused') {
       const check: InvestUpdateCheck = listed.problem === 'network'
@@ -305,30 +317,22 @@ export function createInvestUpdateService(options: InvestUpdateServiceOptions): 
         : listed.problem === 'not-updatable'
           ? { state: 'unavailable', reason: 'install' }
           : { state: 'error', code: 'unknown', message: listed.reason === '' ? listed.problem : listed.reason, bundle };
-      return remember(key, { check, checkedAt: now(), cached: false });
+      return remember(key, snapshot(check));
     }
-    const target = pickUpdateTarget(listed.versions);
+    const target = pickUpdateTarget(listed.versions, channel);
     if (target.kind === 'target') {
-      return remember(key, {
-        check: { state: 'available', bundle, latest: target.version },
-        checkedAt: now(),
-        cached: false,
-      });
+      return remember(key, snapshot({ state: 'available', bundle, latest: target.version }));
     }
     if (target.kind === 'blocked') {
-      return remember(key, {
-        check: {
-          state: 'blocked',
-          bundle,
-          latest: target.version,
-          ...(target.required === undefined ? {} : { required: target.required }),
-          ...(target.runtimeVersion === undefined ? {} : { runtimeVersion: target.runtimeVersion }),
-        },
-        checkedAt: now(),
-        cached: false,
-      });
+      return remember(key, snapshot({
+        state: 'blocked',
+        bundle,
+        latest: target.version,
+        ...(target.required === undefined ? {} : { required: target.required }),
+        ...(target.runtimeVersion === undefined ? {} : { runtimeVersion: target.runtimeVersion }),
+      }));
     }
-    return remember(key, { check: { state: 'up-to-date', bundle }, checkedAt: now(), cached: false });
+    return remember(key, snapshot({ state: 'up-to-date', bundle }));
   };
 
   return {
@@ -336,7 +340,12 @@ export function createInvestUpdateService(options: InvestUpdateServiceOptions): 
       if (inflight !== undefined) return inflight;
       const promise = run(force).catch((error: unknown): InvestUpdateSnapshot => {
         warn(`插件更新:检查抛错(${describeError(error)})`);
-        return { check: errorCheckOf(error), checkedAt: now(), cached: false };
+        return {
+          check: errorCheckOf(error),
+          channel: options.channel?.() ?? DEFAULT_UPDATE_CHANNEL,
+          checkedAt: now(),
+          cached: false,
+        };
       }).finally(() => {
         if (inflight === promise) inflight = undefined;
       });

@@ -430,6 +430,16 @@ export function apply(ctx: ClientCtx): void {
   const update = createInvestUpdateStore({
     request: createUpdateRequest(),
     install: (input) => createUpdateInstallPort(getService ? () => getService('remote') : undefined).install(input),
+    /*
+     * 通道偏好就住在这个 store 旁边:读的是偏好快照,写走同一条受围栏的写入。
+     * 宿主那边的检查读同一份配置,所以这里不需要把通道塞进请求。
+     */
+    channel: {
+      read: () => settings.getSnapshot().updateChannel,
+      writable: () => settings.getSnapshot().writable,
+      write: (channel) => settings.set('updateChannel', channel),
+      subscribe: (listener) => settings.subscribe(listener),
+    },
     warn: (message) => { log.warn(message); },
   });
   ctx.effect(() => () => update.dispose(), 'dsh-invest: update store');

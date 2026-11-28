@@ -14,17 +14,24 @@
  *   node scripts/release.mjs order
  *   node scripts/release.mjs pack      [--out dist/npm]
  *   node scripts/release.mjs verify-installed [--from dist/npm]
- *   node scripts/release.mjs publish   [--from dist/npm] [--dist-tag next] [--dry-run] [--provenance] [--require-tag v]
+ *   node scripts/release.mjs publish   --channel stable|latest [--from dist/npm] [--dry-run] [--provenance]
+ *   node scripts/release.mjs promote   [--from dist/npm] [--dry-run]
+ *
+ * 两条通道的 tag:正式 `latest`(npm 默认安装目标)、预览 `next`。发布一条通道只发
+ * 新版本;把已发布的候选版本搬到正式 tag 是 `promote`,不重新打包。
  *
  * 走 pnpm 时不要加 `--`:pnpm 会把 `--` 原样传进来。`pnpm run release:publish --dry-run`。
  */
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { capture, isEntry } from './release/process.mjs';
+import { attempt, capture, isEntry } from './release/process.mjs';
+import { parseChannel } from './release/channels.mjs';
 import { DEFAULT_OUTPUT, packRelease } from './release/pack.mjs';
 import { planRelease } from './release/plan.mjs';
+import { promoteRelease } from './release/promote.mjs';
 import { publishRelease } from './release/publish.mjs';
 import { reportPlan } from './release/report.mjs';
+import { packedMembers } from './release/tarball.mjs';
 import { verifyInstalled } from './release/verify-installed.mjs';
 import { readWorkspace } from './release/workspace.mjs';
 
@@ -48,6 +55,46 @@ function requireTag(prefix) {
   console.log(`tag 检查:HEAD = ${tag}`);
 }
 
+/** 一个 git ref 是否存在(不存在时不该把「没拉过分支」说成「不在 main 上」)。 */
+function refExists(ref) {
+  const result = spawnStatus('git', ['rev-parse', '--verify', '--quiet', ref]);
+  return result === 0;
+}
+
+/**
+ * 正式通道的来源判据:HEAD 正好打在 `v<核心包版本>` 上,且在 main 上。
+ *
+ * 顺序不能反:先证明这个 tag 就是这次要发的版本,再证明它确实在主干上 —— 只查
+ * 前缀会让 `v0.4.0` 的 tag 配 `0.5.0` 的 tarball 通过。
+ * @param members - 打包目录里的成员。
+ */
+function requireStableSource(members) {
+  const core = members.find((member) => member.name === 'dsh-invest');
+  if (core === undefined) throw new Error('打包目录里没有 dsh-invest,无法确认这次发布的版本名');
+  let tag;
+  try {
+    tag = capture('git', ['describe', '--tags', '--exact-match', 'HEAD'], { cwd: root });
+  } catch {
+    throw new Error('正式通道要求 HEAD 正好打在一个 tag 上,但 HEAD 没有 tag');
+  }
+  if (tag !== `v${core.version}`) {
+    throw new Error(`正式通道要求 HEAD 的 tag 是 v${core.version},实际是 ${tag}`);
+  }
+  const main = refExists('origin/main') ? 'origin/main' : refExists('main') ? 'main' : undefined;
+  if (main === undefined) {
+    throw new Error('正式通道要求 HEAD 在 main 上,但本地既没有 origin/main 也没有 main —— 先 fetch');
+  }
+  if (spawnStatus('git', ['merge-base', '--is-ancestor', 'HEAD', main]) !== 0) {
+    throw new Error(`HEAD 不在 ${main} 上;正式版只从 main 的 tag 出`);
+  }
+  console.log(`来源检查:HEAD = ${tag},在 ${main} 上`);
+}
+
+/** 跑 git 只要退出码。 */
+function spawnStatus(command, args) {
+  return attempt(command, args, { cwd: root }).status ?? 1;
+}
+
 /** 读 workspace 并算计划;顺带把顺序打出来。 */
 async function planned() {
   const members = await readWorkspace(root);
@@ -64,6 +111,7 @@ async function main() {
     options: {
       out: { type: 'string' },
       from: { type: 'string' },
+      channel: { type: 'string' },
       'dist-tag': { type: 'string' },
       'dry-run': { type: 'boolean' },
       provenance: { type: 'boolean' },
@@ -91,12 +139,26 @@ async function main() {
   }
 
   if (command === 'publish') {
+    const directory = resolve(root, values.from ?? DEFAULT_OUTPUT);
+    const channel = values.channel === undefined ? undefined : parseChannel(values.channel);
+    if (channel !== undefined && values['dist-tag'] !== undefined) {
+      throw new Error('--channel 与 --dist-tag 不能同时用');
+    }
+    if (channel === 'stable') requireStableSource(packedMembers(directory));
     if (values['require-tag'] !== undefined) requireTag(values['require-tag']);
-    await publishRelease(resolve(root, values.from ?? DEFAULT_OUTPUT), {
+    await publishRelease(directory, {
+      ...(channel === undefined ? {} : { channel }),
       distTag: values['dist-tag'],
       dryRun: values['dry-run'] === true,
       provenance: values.provenance === true,
     });
+    return;
+  }
+
+  if (command === 'promote') {
+    const directory = resolve(root, values.from ?? DEFAULT_OUTPUT);
+    requireStableSource(packedMembers(directory));
+    await promoteRelease(directory, { dryRun: values['dry-run'] === true });
     return;
   }
 
@@ -105,7 +167,7 @@ async function main() {
     return;
   }
 
-  throw new Error(`不认识的命令 ${JSON.stringify(command)};可用:order | pack | verify-installed | publish`);
+  throw new Error(`不认识的命令 ${JSON.stringify(command)};可用:order | pack | verify-installed | publish | promote`);
 }
 
 if (isEntry(import.meta.url)) {

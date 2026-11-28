@@ -17,6 +17,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { DEFAULT_PREFS, PREF_FIELDS, type InvestPrefs } from '../shared/prefs.ts';
+import { isUpdateChannel } from '../shared/update.ts';
 import { asRecord } from './services.ts';
 import type { SettingsScopeLike } from './types.ts';
 
@@ -41,10 +42,14 @@ export interface InvestSettingsStore {
   attach(scope: SettingsScopeLike): () => void;
   /**
    * 持久化一项偏好(先本地回显,再写)。
+   *
+   * resolve 时这次写入已经收场(成功,或被拒并已回滚);所以「写完再做下一件事」
+   * 的调用方(切换更新通道后强制重查)不会看到宿主的旧值。
    * @param field - 字段名。
    * @param value - 新值(开关是布尔,下拉是字符串)。
+   * @returns 写入收场后 resolve;不会被拒绝。
    */
-  set(field: string, value: string | boolean): void;
+  set(field: string, value: string | boolean): Promise<void>;
 }
 
 /** 可读的偏好子集(全是标量,所以浅比较就够)。 */
@@ -65,11 +70,13 @@ export function prefsOf(value: unknown): Prefs {
   const pinToSidebar = record.pinToSidebar;
   const colorScheme = record.colorScheme;
   const externalLinkOpening = record.externalLinkOpening;
+  const updateChannel = record.updateChannel;
   return {
     ...(panelSwitch === 'switch' || panelSwitch === 'ask' ? { panelSwitch } : {}),
     ...(typeof pinToSidebar === 'boolean' ? { pinToSidebar } : {}),
     ...(colorScheme === 'cn' || colorScheme === 'intl' ? { colorScheme } : {}),
     ...(externalLinkOpening === 'browser' || externalLinkOpening === 'in-app' ? { externalLinkOpening } : {}),
+    ...(isUpdateChannel(updateChannel) ? { updateChannel } : {}),
   };
 }
 
@@ -133,13 +140,17 @@ export function createInvestSettings(): InvestSettingsStore {
         if (scope === bound) scope = undefined;
       };
     },
-    set(field, value) {
+    async set(field, value) {
       publish({ ...state, ...prefsOf({ [field]: value }) });
       const bound = scope;
       if (bound === undefined) return;
       // 传输失败时这个 promise 会 **reject**,所以绝不能让它悬着:
       // 回滚到宿主的真值,被拒的写入会通过订阅自行收敛。
-      void Promise.resolve(bound.set(field, value)).catch(() => { sync(bound); });
+      try {
+        await bound.set(field, value);
+      } catch {
+        sync(bound);
+      }
     },
   };
 }

@@ -12,6 +12,8 @@
  * @module dsh-invest/shared/prefs
  */
 
+import { DEFAULT_UPDATE_CHANNEL, type UpdateChannel } from './update.ts';
+
 /**
  * 后台会话请求打开面板时的处理方式。
  *
@@ -62,7 +64,9 @@ export type ExternalLinkOpening = (typeof EXTERNAL_LINK_OPENING)[number];
  * 只剩行为类偏好:显示类那三条(产出物/常见错误/密度)在阶段页退化成兜底页之后
  * 已经没有使用者 —— 一个能改却什么都不影响的开关比没有更糟。
  */
-export const PREF_FIELDS = ['colorScheme', 'panelSwitch', 'pinToSidebar', 'externalLinkOpening'] as const;
+export const PREF_FIELDS = [
+  'colorScheme', 'panelSwitch', 'pinToSidebar', 'externalLinkOpening', 'updateChannel',
+] as const;
 
 /** 字段名联合。 */
 export type SettingsField = (typeof PREF_FIELDS)[number];
@@ -89,6 +93,14 @@ export interface InvestPrefs {
    * 也是「这个部署没有宿主浏览器 tab」时唯一能走通的那条路。
    */
   externalLinkOpening: ExternalLinkOpening;
+  /**
+   * 插件更新通道。默认 `stable`:正式版。
+   *
+   * 它是**安装级**偏好(不是某个工作区的),因为装上的是 profile 里的 bundle;
+   * 宿主用同一份值决定 `update-check` 报哪条通道的版本,所以客户端不能在请求里
+   * 自己声明正式/预发布。
+   */
+  updateChannel: UpdateChannel;
 }
 
 /**
@@ -102,4 +114,5 @@ export const DEFAULT_PREFS: InvestPrefs = {
   pinToSidebar: true,
   colorScheme: 'cn',
   externalLinkOpening: 'browser',
+  updateChannel: DEFAULT_UPDATE_CHANNEL,
 };

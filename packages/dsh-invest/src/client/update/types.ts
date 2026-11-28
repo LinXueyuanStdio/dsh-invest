@@ -8,7 +8,7 @@
  * @module dsh-invest/client/update/types
  */
 
-import type { InvestUpdateSnapshot } from '../../shared/update.ts';
+import type { InvestUpdateSnapshot, UpdateChannel } from '../../shared/update.ts';
 
 /** 更新动作的步骤(来自 `plugin-manager/update-state`)。 */
 export type InvestUpdateStep = 'checking' | 'removing' | 'installing' | 'restoring';
@@ -65,8 +65,28 @@ export interface InvestUpdateState {
   readonly step?: InvestUpdateStep;
   /** 上一次更新失败的可读说明。 */
   readonly failure?: string;
+  /** 当前更新通道(来自偏好 store;读不到时退回正式版)。 */
+  readonly channel: UpdateChannel;
+  /** 通道能不能改(没有设置面/只读时为 false)。 */
+  readonly channelWritable: boolean;
+  /** 正在切换通道。 */
+  readonly channelSwitching: boolean;
+  /** 上一次切换通道失败的可读说明。 */
+  readonly channelFailure?: string;
   /** 当前会话有没有安装权限(只读 peer 没有)。 */
   readonly allowed: boolean;
+}
+
+/** 通道偏好的读写端口(装配侧接到偏好 store 上)。 */
+export interface InvestUpdateChannelPort {
+  /** 当前通道。 */
+  read(): UpdateChannel;
+  /** 现在能不能写(宿主侧设置面尚未到达/只读时为 false)。 */
+  writable(): boolean;
+  /** 落盘;resolve 时写入已经收场(成功或被拒并回滚)。 */
+  write(channel: UpdateChannel): Promise<void>;
+  /** 订阅偏好变化;别的界面改了通道时通知 store。 */
+  subscribe?(listener: () => void): () => void;
 }
 
 /** 浏览器半的更新面(`ctx.invest.update`)。 */
@@ -82,6 +102,14 @@ export interface InvestUpdateFace {
   check(options?: { readonly force?: boolean }): Promise<void>;
   /** 安装已知的新版本;只在 `available` 时有效。 */
   start(): Promise<void>;
+  /**
+   * 切换更新通道:落盘成功后强制重查一次。
+   *
+   * 落盘失败或宿主没接受时保留旧通道并写 `channelFailure`,不会留下一个只活在
+   * 屏幕上的选择。
+   * @param channel - 目标通道。
+   */
+  setChannel(channel: UpdateChannel): Promise<void>;
   /** 清掉一次性提示。 */
   dismiss(): void;
   /**

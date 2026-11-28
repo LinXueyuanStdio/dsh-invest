@@ -1189,13 +1189,19 @@ describe('设置对话框:打开、读取失败与保存', () => {
      * 不再随壳下发；单挂 ChartPage 的测试要自己把它放进去。
      */
     let notify = (): void => {};
-    let snapshot: import('../../../src/client/update/types.ts').InvestUpdateState = { phase: 'idle', allowed: true };
+    let snapshot: import('../../../src/client/update/types.ts').InvestUpdateState = {
+      phase: 'idle', allowed: true, channel: 'stable', channelWritable: true, channelSwitching: false,
+    };
     setCurrentInvestService({
       update: {
         subscribe(listener: () => void) { notify = listener; return () => { notify = (): void => {}; }; },
         getSnapshot: () => snapshot,
-        async check() { snapshot = { phase: 'error', failure: 'boom', allowed: true }; notify(); },
+        async check() {
+          snapshot = { ...snapshot, phase: 'error', failure: 'boom' };
+          notify();
+        },
         async start() {},
+        async setChannel() {},
         dismiss() {},
         setAllowed() {},
         dispose() {},

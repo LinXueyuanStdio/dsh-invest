@@ -170,6 +170,44 @@ test('已发布的版本不能顺手绑到新 channel', async () => {
   assert.deepEqual(calls.published, []);
 });
 
+test('通道发布:正式通道拒绝预发布版本号', async () => {
+  const { options, calls } = harness({
+    options: {
+      members: [{ tarball: '/p/a.tgz', name: 'a', version: '1.0.0-rc.1' }],
+      channel: 'stable',
+    },
+  });
+  await assert.rejects(() => publishRelease('/packed', options), /正式通道不接受预发布版本号/u);
+  assert.deepEqual(calls.published, []);
+});
+
+test('通道发布:只存在于另一条通道的版本不能顺手发', async () => {
+  const { options, calls } = harness({
+    options: {
+      channel: 'stable',
+      tags: (name) => new Map(name === 'a' ? [['next', '1.0.0']] : []),
+    },
+  });
+  await assert.rejects(() => publishRelease('/packed', options), /不能同时占两个通道/u);
+  assert.deepEqual(calls.published, []);
+});
+
+test('通道发布:候选版必须高于正式 tag', async () => {
+  const { options, calls } = harness({
+    options: {
+      channel: 'latest',
+      tags: () => new Map([['latest', '1.1.0']]),
+    },
+  });
+  await assert.rejects(() => publishRelease('/packed', options), /必须高于正式 tag/u);
+  assert.deepEqual(calls.published, []);
+});
+
+test('channel 与 dist-tag 互斥', async () => {
+  const { options } = harness({ options: { channel: 'stable', distTag: 'next' } });
+  await assert.rejects(() => publishRelease('/packed', options), /不能同时用/u);
+});
+
 test('哪些退出码值得重试', () => {
   assert.equal(isTransientFailure('npm error code E409'), true);
   assert.equal(isTransientFailure('npm error code E403'), false);

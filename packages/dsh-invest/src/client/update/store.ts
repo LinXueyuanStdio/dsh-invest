@@ -20,9 +20,10 @@
  */
 
 import { describeError } from '../../shared/errors.ts';
-import type { InvestUpdateSnapshot } from '../../shared/update.ts';
+import { DEFAULT_UPDATE_CHANNEL, type InvestUpdateSnapshot, type UpdateChannel } from '../../shared/update.ts';
 import { createUpdateStorage, type UpdateStoragePort } from './storage.ts';
 import type {
+  InvestUpdateChannelPort,
   InvestUpdateFace,
   InvestUpdateOutcome,
   InvestUpdatePending,
@@ -47,6 +48,8 @@ export interface InvestUpdateStoreOptions {
     readonly version: string;
     readonly onStep: (step: InvestUpdateStep) => void;
   }) => Promise<InvestUpdateOutcome>;
+  /** 通道偏好端口;缺席时只看正式版且不能切换。 */
+  readonly channel?: InvestUpdateChannelPort;
   /** 本地持有(测试);缺省取浏览器存储。 */
   readonly storage?: UpdateStoragePort;
   /** 时钟(测试)。 */
@@ -136,7 +139,16 @@ export function createInvestUpdateStore(options: InvestUpdateStoreOptions): Inve
   const warn = options.warn ?? (() => { /* 没有诊断出口时静默 */ });
   const events = options.events === undefined ? defaultEvents() : options.events;
   const listeners = new Set<() => void>();
-  let state: InvestUpdateState = { phase: 'idle', allowed: true };
+  const channelPort = options.channel;
+  const readChannel = (): UpdateChannel => (channelPort === undefined ? DEFAULT_UPDATE_CHANNEL : channelPort.read());
+  const channelWritable = (): boolean => channelPort !== undefined && channelPort.writable();
+  let state: InvestUpdateState = {
+    phase: 'idle',
+    allowed: true,
+    channel: readChannel(),
+    channelWritable: channelWritable(),
+    channelSwitching: false,
+  };
   let started = false;
   let disposed = false;
   let checking: Promise<void> | undefined;
@@ -226,6 +238,8 @@ export function createInvestUpdateStore(options: InvestUpdateStoreOptions): Inve
       if (pending !== undefined && reconcile(pending, check)) return;
       set({
         check: snapshot,
+        // 宿主是通道的真值来源:偏好快照还没到时,以它给出的通道为准。
+        ...(state.channelSwitching ? {} : { channel: snapshot.channel }),
         phase: pending !== undefined
           ? 'updating'
           : state.receipt === undefined ? phaseOf(check) : receiptPhase(state.receipt),
@@ -240,6 +254,14 @@ export function createInvestUpdateStore(options: InvestUpdateStoreOptions): Inve
         failure,
       });
     }
+  };
+
+  /** 把通道偏好同步进状态;别的界面(Plugins 表单)改了通道时也走这里。 */
+  const syncChannel = (): void => {
+    const channel = readChannel();
+    const writable = channelWritable();
+    if (channel === state.channel && writable === state.channelWritable) return;
+    set({ channel, channelWritable: writable });
   };
 
   /** 惰性启动:第一次有人看时才问 host。 */
@@ -261,6 +283,8 @@ export function createInvestUpdateStore(options: InvestUpdateStoreOptions): Inve
     }
     void runCheck(false);
   };
+
+  const detachChannel = channelPort?.subscribe?.(() => { syncChannel(); });
 
   const onResult = (event: Event): void => {
     const detail = (event as CustomEvent<UpdateEventDetail>).detail;
@@ -329,6 +353,32 @@ export function createInvestUpdateStore(options: InvestUpdateStoreOptions): Inve
       }
     },
 
+    async setChannel(channel) {
+      if (disposed || channelPort === undefined) return;
+      if (state.channelSwitching || channel === state.channel) return;
+      if (!channelPort.writable()) {
+        set({ channelFailure: '无法保存更新通道。' });
+        return;
+      }
+      // 进行中的检查是按旧通道发的;等它收场,免得旧结论落到新通道上。
+      if (checking !== undefined) await checking;
+      if (disposed) return;
+      set({ channel, channelSwitching: true, channelFailure: undefined, failure: undefined });
+      try {
+        await channelPort.write(channel);
+      } catch (error) {
+        // 偏好 store 已经回滚;这里只补一句可读的说明。
+        set({ channelFailure: describeError(error) });
+      }
+      const applied = channelPort.read();
+      if (applied !== channel) {
+        set({ channel: applied, channelSwitching: false, ...(state.channelFailure === undefined ? { channelFailure: '无法保存更新通道。' } : {}) });
+        return;
+      }
+      await runCheck(true);
+      set({ channelSwitching: false });
+    },
+
     setAllowed(allowed) {
       set({ allowed });
     },
@@ -341,6 +391,11 @@ export function createInvestUpdateStore(options: InvestUpdateStoreOptions): Inve
 
     dispose() {
       disposed = true;
+      try {
+        detachChannel?.();
+      } catch {
+        /* 退订失败只意味着下一次偏好变化多跑一次同步。 */
+      }
       if (events !== undefined) {
         try {
           events.removeEventListener(UPDATE_EVENT, onResult);

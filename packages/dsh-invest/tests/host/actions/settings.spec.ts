@@ -27,6 +27,7 @@ beforeEach(async () => {
     // 更新检查由装配侧接上插件管理器;这里给一份固定结论,动作只需原样转交。
     updateCheck: async () => ({
       check: { state: 'available', bundle: { name: 'dsh-invest-workbench', installed: '0.2.0' }, latest: '0.2.1' },
+      channel: 'stable',
       checkedAt: 5,
       cached: false,
     }),
