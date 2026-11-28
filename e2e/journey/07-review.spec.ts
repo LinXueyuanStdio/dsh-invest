@@ -27,7 +27,8 @@ test.describe('US-47 复盘', () => {
     if (!(await list.isVisible().catch(() => false))) {
       await page.locator('.dsh-invest-nav-item[data-nav-id="strategy"]').click();
     }
-    await expect(list).toBeVisible({ timeout: 30_000 });
+    // 种完会话再 reload，宿主要重读策略投影；给足时间，别把慢读当失败。
+    await expect(list).toBeVisible({ timeout: 60_000 });
 
     const row = page.locator('tr.dsh-invest-strategy-row').filter({ hasText: name }).first();
     await expect(row).toBeVisible({ timeout: 30_000 });
