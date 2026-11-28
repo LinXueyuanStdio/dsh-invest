@@ -435,45 +435,93 @@
   }
   .me-view[data-hidden="true"] { opacity: 0; transform: translateX(-8px); pointer-events: none; }
   .me-view-inner { width: 100%; max-width: 640px; margin: 0 auto; }
-  .me-head { display: flex; flex-direction: column; gap: 3px; padding: 0 4px 12px; }
-  .me-head h3 { margin: 0; color: var(--text); font: 600 20px/1.2 var(--sans); }
-  .me-head p { margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.5; }
-  .me-list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+  .me-head { display: flex; align-items: baseline; padding: 4px 4px 16px; }
+  .me-head h3 { margin: 0; color: var(--text); font: 600 26px/1.15 var(--sans); letter-spacing: -0.015em; }
+  .me-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+  }
   .me-row {
-    display: flex;
+    position: relative;
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr) auto 16px;
+    grid-template-areas: "icon title status chevron";
     align-items: center;
-    gap: 11px;
+    column-gap: 14px;
+    row-gap: 3px;
     width: 100%;
-    min-height: 56px;
-    padding: 9px 7px;
+    min-height: 64px;
+    padding: 10px 8px;
     border: 0;
     border-bottom: 1px solid var(--line);
-    border-radius: 8px;
     color: var(--text);
     background: transparent;
     font: inherit;
     text-align: left;
     cursor: pointer;
+    transition: background-color 120ms ease;
   }
+  .me-list li:last-child .me-row { border-bottom: 0; }
+  .me-row::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 12px;
+    bottom: 12px;
+    width: 2px;
+    border-radius: 2px;
+    background: var(--accent);
+    opacity: 0;
+    transition: opacity 120ms ease;
+  }
+  .me-row:hover::before, .me-row:focus-visible::before { opacity: 1; }
   .me-row:hover { background: rgba(255, 255, 255, 0.035); }
   .me-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .me-row .mi {
+    grid-area: icon;
     display: grid;
     place-items: center;
-    flex: none;
-    width: 34px;
-    height: 34px;
-    border-radius: 9px;
+    width: 24px;
+    height: 24px;
     color: var(--text-2);
-    background: var(--panel-3);
+    transition: color 120ms ease;
   }
-  .me-row .mi svg { width: 18px; height: 18px; }
-  .me-row .mc { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 auto; }
-  .me-row .mt { color: var(--text); font-size: 13.6px; font-weight: 500; line-height: 1.35; }
-  .me-row .ms { color: var(--muted); font-size: 11.8px; line-height: 1.35; }
+  .me-row:hover .mi { color: var(--accent); }
+  .me-row .mi svg { width: 19px; height: 19px; }
+  .me-row .mt {
+    grid-area: title;
+    min-width: 0;
+    color: var(--text);
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+  .me-row .ms {
+    grid-area: status;
+    min-width: 0;
+    max-width: 240px;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.4;
+    text-align: right;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .me-row .ms[data-tone="accent"] { color: var(--accent); }
   .me-row .ms[data-tone="warn"] { color: var(--amber); }
-  .me-row .mch { flex: none; color: var(--faint); font-size: 15px; line-height: 1; }
+  .me-row .mch {
+    grid-area: chevron;
+    display: grid;
+    place-items: center;
+    color: var(--faint);
+    transition: color 120ms ease, transform 120ms ease;
+  }
+  .me-row:hover .mch { color: var(--text-2); transform: translateX(2px); }
   .host-page {
     position: absolute;
     inset: 0;
@@ -511,17 +559,20 @@
   .host-page-title { margin: 0; color: var(--text); font-size: 14px; font-weight: 600; }
   .host-page-body { flex: 1 1 auto; overflow: auto; padding: 6px 16px 24px; }
   .me-field {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    padding: 11px 2px;
+    display: grid;
+    grid-template-columns: minmax(120px, 180px) minmax(0, 1fr) auto;
+    grid-template-areas: "label value action";
+    align-items: center;
+    column-gap: 24px;
+    row-gap: 4px;
+    padding: 14px 2px;
     border-bottom: 1px solid var(--line);
   }
   .me-field:last-child { border-bottom: 0; }
-  .me-field .fl { color: var(--muted); font-size: 11px; }
-  .me-field .fv { color: var(--text-2); font-size: 12.6px; line-height: 1.5; overflow-wrap: anywhere; }
-  .me-field .fv.mono { font-family: var(--mono); font-size: 11.6px; color: #cfe8df; }
-  .me-field .frow { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .me-field .fl { grid-area: label; color: var(--muted); font-size: 12px; line-height: 1.4; }
+  .me-field .fv { grid-area: value; min-width: 0; color: var(--text-2); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+  .me-field .fv.mono { font-family: var(--mono); font-size: 12px; color: #cfe8df; }
+  .me-field > .me-mini { grid-area: action; justify-self: end; }
   .me-mini {
     min-height: 28px;
     padding: 3px 9px;
@@ -558,20 +609,43 @@
   .me-toast[data-show="true"] { opacity: 1; transform: translate(-50%, 0); }
 
   /* 粗指针模拟:同一套 DOM,只放大字号与触控目标 */
-  .workbench[data-coarse="true"] .me-row { min-height: 60px; }
+  .workbench[data-coarse="true"] .me-row { min-height: 68px; }
   .workbench[data-coarse="true"] .me-row .mt,
   .workbench[data-coarse="true"] .me-row .ms,
   .workbench[data-coarse="true"] .me-field .fv,
   .workbench[data-coarse="true"] .me-status-line { font-size: 16px; }
-  .workbench[data-coarse="true"] .me-row .mi { width: 40px; height: 40px; }
+  .workbench[data-coarse="true"] .me-row .mi { width: 26px; height: 26px; }
   .workbench[data-coarse="true"] .host-page-back { width: 40px; height: 40px; }
   .workbench[data-coarse="true"] .me-mini { min-height: 40px; font-size: 16px; }
 
   @container (max-width: 480px) {
-    .me-view { padding: 15px 12px 22px; }
-    .host-page-body { padding: 6px 12px 20px; }
-    .me-row { gap: 9px; padding: 9px 6px; }
-    .me-row .mi { width: 32px; height: 32px; }
+    .me-view { padding: 12px 12px 22px; }
+    .host-page-body { padding: 8px 12px 20px; }
+    .me-row {
+      grid-template-columns: 24px minmax(0, 1fr) 16px;
+      grid-template-areas:
+        "icon title chevron"
+        "icon status chevron";
+      align-items: start;
+      column-gap: 12px;
+      padding: 12px 8px;
+    }
+    .me-row .ms {
+      max-width: none;
+      text-align: left;
+      white-space: normal;
+      font-size: 13px;
+    }
+    .me-row .mch { align-self: center; }
+    .me-field {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas:
+        "label action"
+        "value value";
+      column-gap: 12px;
+      row-gap: 2px;
+      padding: 12px 2px;
+    }
   }
 
   .metric-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 14px 0; }
@@ -776,7 +850,6 @@
               <div class="me-view-inner">
                 <div class="me-head">
                   <h3>我的</h3>
-                  <p>设置、工具与低频入口。图表、自选与画布留在它们自己的页面。</p>
                 </div>
                 <ul class="me-list" id="me-list"></ul>
               </div>
@@ -1189,11 +1262,13 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
       <li>
         <button type="button" class="me-row" data-id="${entry.id}">
           <span class="mi" aria-hidden="true">${icons[entry.id] ?? ''}</span>
-          <span class="mc">
-            <span class="mt">${entry.title}</span>
-            <span class="ms"${entry.tone ? ` data-tone="${entry.tone}"` : ''}>${entry.status}</span>
+          <span class="mt">${entry.title}</span>
+          <span class="ms"${entry.tone ? ` data-tone="${entry.tone}"` : ''}>${entry.status}</span>
+          <span class="mch" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+              <path d="M6 3.5 10.5 8 6 12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
           </span>
-          <span class="mch" aria-hidden="true">›</span>
         </button>
       </li>`).join('');
   }
@@ -1224,22 +1299,21 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
       <div class="me-field"><span class="fl">发布通道</span><span class="fv">latest</span></div>
       <div class="me-field">
         <span class="fl">状态</span>
-        <div class="frow"><span class="fv" id="proto-about-state">${aboutStatus().text}</span>
-          <button type="button" class="me-mini" data-proto-action="check">检查更新</button></div>
-      </div>
-      <p class="small muted">安装新版本请到宿主的「设置 → 关于」。</p>`,
+        <span class="fv" id="proto-about-state">${aboutStatus().text}</span>
+        <button type="button" class="me-mini" data-proto-action="check">检查更新</button>
+      </div>`,
     data: () => `
-      <div class="me-field"><span class="fl">工作区数据</span><div class="frow"><span class="fv mono">/Users/you/project/.dsh/invest</span><button type="button" class="me-mini" data-copy="/Users/you/project/.dsh/invest">复制</button></div></div>
-      <div class="me-field"><span class="fl">图表</span><div class="frow"><span class="fv mono">/Users/you/project/.dsh/invest/charts</span><button type="button" class="me-mini" data-copy="/Users/you/project/.dsh/invest/charts">复制</button></div></div>
-      <div class="me-field"><span class="fl">客户端日志</span><div class="frow"><span class="fv mono">/Users/you/project/.dsh/invest/client.log</span><button type="button" class="me-mini" data-copy="/Users/you/project/.dsh/invest/client.log">复制</button></div></div>
-      <div class="me-field"><span class="fl">宿主日志</span><div class="frow"><span class="fv mono">$DSH_HOME/invest/logs</span><button type="button" class="me-mini" data-copy="$DSH_HOME/invest/logs">复制</button></div></div>`,
+      <div class="me-field"><span class="fl">工作区数据</span><span class="fv mono">/Users/you/project/.dsh/invest</span><button type="button" class="me-mini" data-copy="/Users/you/project/.dsh/invest">复制</button></div>
+      <div class="me-field"><span class="fl">图表</span><span class="fv mono">/Users/you/project/.dsh/invest/charts</span><button type="button" class="me-mini" data-copy="/Users/you/project/.dsh/invest/charts">复制</button></div>
+      <div class="me-field"><span class="fl">客户端日志</span><span class="fv mono">/Users/you/project/.dsh/invest/client.log</span><button type="button" class="me-mini" data-copy="/Users/you/project/.dsh/invest/client.log">复制</button></div>
+      <div class="me-field"><span class="fl">宿主日志</span><span class="fv mono">$DSH_HOME/invest/logs</span><button type="button" class="me-mini" data-copy="$DSH_HOME/invest/logs">复制</button></div>`,
     diagnostics: () => `
       <div class="me-status-line" data-state="ok"><span class="dot"></span><span>健康检查:正常</span></div>
       <div class="me-field"><span class="fl">插件版本</span><span class="fv">0.2.0</span></div>
       <div class="me-field"><span class="fl">构建时间</span><span class="fv">2026-11-28T13:20:00Z</span></div>
       <div class="me-field"><span class="fl">存储</span><span class="fv">ready</span></div>
       <div class="me-field"><span class="fl">界面语言</span><span class="fv">zh</span></div>
-      <div class="me-field"><span class="fl">客户端日志</span><div class="frow"><span class="fv mono">/Users/you/project/.dsh/invest/client.log</span><button type="button" class="me-mini" data-copy="/Users/you/project/.dsh/invest/client.log">复制</button></div></div>
+      <div class="me-field"><span class="fl">客户端日志</span><span class="fv mono">/Users/you/project/.dsh/invest/client.log</span><button type="button" class="me-mini" data-copy="/Users/you/project/.dsh/invest/client.log">复制</button></div>
       <div class="me-field"><button type="button" class="me-mini" data-proto-action="diagnostics">复制诊断信息</button></div>`,
   };
 

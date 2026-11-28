@@ -38,7 +38,7 @@ export interface MePageProps {
   readonly report?: (event: string, fields: Record<string, string | number | boolean>) => void;
 }
 
-/** 默认图标:条目没给图标时留一个同尺寸的占位,行高不塌。 */
+/** 默认图标:条目没给图标时留一个同尺寸的占位。 */
 function defaultIcon(): ReactElement {
   return createElement('svg', {
     width: 20,
@@ -63,7 +63,7 @@ function useEntryStatus(entry: MeEntryView): ReturnType<typeof readMeStatus> {
   return useMemo(() => readMeStatus(entry.descriptor.status), [entry, revision]);
 }
 
-/** 一行。 */
+/** 一行:图标 / 标题 / 状态 / 箭头。 */
 function EntryRow(props: {
   readonly entry: MeEntryView;
   readonly t: Translate;
@@ -94,18 +94,25 @@ function EntryRow(props: {
         onClick: () => { props.onOpen(entry); },
       },
       createElement('span', { className: 'dsh-invest-me-row-icon', 'aria-hidden': 'true' }, icon),
-      createElement(
-        'span',
-        { className: 'dsh-invest-me-row-copy' },
-        createElement('span', { className: 'dsh-invest-me-row-title' }, entry.title),
-        status === undefined
-          ? null
-          : createElement('span', {
-              className: 'dsh-invest-me-row-status',
-              'data-tone': status.tone ?? 'default',
-            }, status.text),
-      ),
-      createElement('span', { className: 'dsh-invest-me-row-chevron', 'aria-hidden': 'true' }, '›'),
+      createElement('span', { className: 'dsh-invest-me-row-title' }, entry.title),
+      createElement('span', {
+        className: 'dsh-invest-me-row-status',
+        'data-tone': status?.tone ?? 'default',
+      }, status?.text ?? ''),
+      createElement('span', { className: 'dsh-invest-me-row-chevron', 'aria-hidden': 'true' },
+        createElement('svg', {
+          width: 16,
+          height: 16,
+          viewBox: '0 0 16 16',
+          fill: 'none',
+          focusable: 'false',
+        }, createElement('path', {
+          d: 'M6 3.5 10.5 8 6 12.5',
+          stroke: 'currentColor',
+          'stroke-width': 1.5,
+          'stroke-linecap': 'round',
+          'stroke-linejoin': 'round',
+        }))),
     ),
   );
 }
@@ -203,15 +210,9 @@ export function MePage(props: MePageProps): ReactElement {
         'header',
         { className: 'dsh-invest-me-header' },
         createElement('h1', { className: 'dsh-invest-me-title' }, t('me.title')),
-        createElement('p', { className: 'dsh-invest-me-lede' }, t('me.lede')),
       ),
       entries.length === 0
-        ? createElement(
-            'div',
-            { className: 'dsh-invest-me-empty' },
-            createElement('p', { className: 'dsh-invest-me-empty-title' }, t('me.empty.title')),
-            createElement('p', { className: 'dsh-invest-me-empty-hint' }, t('me.empty.hint')),
-          )
+        ? createElement('p', { className: 'dsh-invest-me-empty' }, t('me.empty.title'))
         : createElement(
             'ul',
             { className: 'dsh-invest-me-list' },

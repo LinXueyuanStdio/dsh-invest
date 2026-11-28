@@ -8,15 +8,11 @@ import type { DictKey } from './i18nZh.ts';
 
 export const DICT_EN = {
   'nav.title': 'Me',
-  'nav.description': 'Settings, tools and low-frequency entries. Charts, watchlist and canvas stay on their own pages.',
 
   'me.title': 'Me',
-  'me.lede': 'Entry points for edge, support and low-frequency features. Charts, watchlist and canvas stay on their own pages.',
-  'me.empty.title': 'No entries yet',
-  'me.empty.hint': 'Install a plugin that contributes entries to Me and they appear here.',
+  'me.empty.title': 'Nothing here',
   'me.notice.unavailable': '"{title}" has no page yet.',
   'me.notice.failed': 'Could not open "{title}"; try again later.',
-  'me.back': 'Back',
   'me.loading': 'Reading…',
   'me.retry': 'Retry',
   'me.rowAria': '{title}, {status}',
@@ -46,7 +42,6 @@ export const DICT_EN = {
   'page.about.checking': 'Checking…',
   'page.about.unknown': 'Unknown',
   'page.about.unavailable': 'This deployment has no update capability.',
-  'page.about.note': 'Install a new version from the host\'s Settings → About.',
   'page.about.state.idle': 'Not checked yet',
   'page.about.state.available': 'Update to {version}',
   'page.about.state.upToDate': 'Up to date',

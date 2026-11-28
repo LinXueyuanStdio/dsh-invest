@@ -52,7 +52,13 @@ describe('样式表', () => {
     expect(ME_CSS).toMatch(/\.dsh-invest-me-list\s*\{[^}]*flex-direction:\s*column/);
     expect(ME_CSS).toMatch(/\.dsh-invest-me-row\s*\{[^}]*width:\s*100%/);
     expect(ME_CSS).toMatch(/\.dsh-invest-me-row\s*\{[^}]*text-align:\s*left/);
-    expect(ME_CSS).toMatch(/\.dsh-invest-me-row\s*\{[^}]*min-height:\s*56px/);
+    expect(ME_CSS).toMatch(/\.dsh-invest-me-row\s*\{[^}]*min-height:\s*64px/);
+    expect(ME_CSS).toMatch(/\.dsh-invest-me-row\s*\{[^}]*grid-template-areas:\s*"icon title status chevron"/);
+  });
+
+  it('窄容器把状态换到标题下方,不横向挤压', () => {
+    expect(ME_CSS).toContain('"icon title chevron"');
+    expect(ME_CSS).toContain('"icon status chevron"');
   });
 
   it('主题令牌都带 fallback', () => {

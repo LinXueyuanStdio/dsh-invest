@@ -84,7 +84,6 @@ function AboutBody(props: {
         onClick: () => { void update.check({ force: true }); },
       }, busy ? t('page.about.checking') : t('page.about.check')),
     }, createElement('span', { role: 'status' }, phaseText(state, t))),
-    createElement('p', { className: 'dsh-invest-me-note' }, t('page.about.note')),
   );
 }
 

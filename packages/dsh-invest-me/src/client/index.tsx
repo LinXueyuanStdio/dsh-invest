@@ -312,7 +312,6 @@ export function apply(ctx: ClientCtx): void {
           id: ME_NAV_ID,
           order: ME_NAV_ORDER,
           title: () => t('nav.title'),
-          description: () => t('nav.description'),
           icon: (size: number, selected: boolean) => meIcon(size, selected),
           component: makeMeNavPage({
             slots,

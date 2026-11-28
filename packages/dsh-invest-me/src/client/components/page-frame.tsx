@@ -15,7 +15,7 @@ export function MePageContent({ children }: { readonly children?: ReactNode }): 
 }
 
 /**
- * 一行「标签 + 值」。
+ * 一行「标签 + 值 + 可选动作」。
  * @param props - 标签、值、可选动作。
  * @returns 字段。
  */
@@ -27,12 +27,10 @@ export function MeField(props: {
   return createElement(
     'div',
     { className: 'dsh-invest-me-field' },
-    createElement(
-      'div',
-      { className: 'dsh-invest-me-field-head' },
-      createElement('span', { className: 'dsh-invest-me-label' }, props.label),
-      props.action ?? null,
-    ),
-    createElement('div', { className: 'dsh-invest-me-value' }, props.children),
+    createElement('span', { className: 'dsh-invest-me-label' }, props.label),
+    createElement('span', { className: 'dsh-invest-me-value' }, props.children),
+    props.action === undefined
+      ? null
+      : createElement('span', { className: 'dsh-invest-me-field-action' }, props.action),
   );
 }

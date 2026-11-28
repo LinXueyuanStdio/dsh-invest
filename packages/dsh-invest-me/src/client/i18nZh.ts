@@ -9,15 +9,11 @@
 
 export const DICT_ZH = {
   'nav.title': '我的',
-  'nav.description': '设置、工具与低频入口。图表、自选与画布在它们自己的页面。',
 
   'me.title': '我的',
-  'me.lede': '边缘性、支持性与低频功能的入口。图表、自选与画布留在它们自己的页面。',
-  'me.empty.title': '还没有入口',
-  'me.empty.hint': '安装带「我的」条目的插件后,这里会出现。',
+  'me.empty.title': '暂无内容',
   'me.notice.unavailable': '「{title}」还没有接入页面。',
   'me.notice.failed': '打不开「{title}」,稍后再试。',
-  'me.back': '返回',
   'me.loading': '正在读取…',
   'me.retry': '重试',
   'me.rowAria': '{title}，{status}',
@@ -47,7 +43,6 @@ export const DICT_ZH = {
   'page.about.checking': '正在检查…',
   'page.about.unknown': '未知',
   'page.about.unavailable': '这个部署没有更新能力。',
-  'page.about.note': '安装新版本请到宿主的「设置 → 关于」。',
   'page.about.state.idle': '还没有检查',
   'page.about.state.available': '可更新至 {version}',
   'page.about.state.upToDate': '已是最新版本',
