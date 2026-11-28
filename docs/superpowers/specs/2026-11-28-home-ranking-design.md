@@ -1,6 +1,6 @@
-# 首页「榜单」页：类目 tablist + 通用榜单壳
+# 首页「热榜」页（分类榜单）：类目 tablist + 通用榜单壳
 
-Status: needs-triage（待维护者批准后改 `ready-for-agent`）
+Status: ready-for-agent
 Date: 2026-11-28
 Scope: `packages/dsh-invest-home`、`integrations/dsh-invest-provider-eastmoney`、
 `integrations/dsh-invest-provider-sina`
@@ -67,7 +67,7 @@ Scope: `packages/dsh-invest-home`、`integrations/dsh-invest-provider-eastmoney`
 | D-5 | 第一方榜单由数据所在的 provider 注册；期货因四家都是 host-only，暂由首页 fallback 注册 | 行点击映射留在 provider；期货没有客户端半，首页只声明 dataset/列，不写协议 |
 | D-6 | 旧的 `home:hot` 页面栈与发现页热榜卡的「查看更多」一起退役 | 榜单页就是完整列表；保留第二套整页是重复面 |
 | D-7 | 基金 v1 不放；指数/加密留到后续 | 没有列表源 / 不在本轮范围 |
-| D-8 | 榜单 tab 的 id 用 `ranking`，文案用「榜单」 | 内容已跨市场，不再只是“热榜”；如需保留旧名只改文案 key |
+| D-8 | 榜单 tab 的 id 用 `hot`，文案用「热榜」 | 用户要求保留旧名与旧 id；内容跨市场但入口仍叫热榜 |
 
 ## 4 · 备选方案与被否原因
 
@@ -332,7 +332,7 @@ slots.register({ name: HOME_RANKINGS_SLOT, id: entry.id, order: entry.order }, P
 | unavailable（载荷点名这一组没取到） | `数据暂不可用` + `重试`；不画成 `暂无数据` |
 | error（无数据） | 原因 + `重试`（重试走同一条 dataset key） |
 | error（有缓存） | 行保留，表尾标 `更新失败` + 重试 |
-| 无任何榜单条目 | `还没有榜单来源` + 一句“安装数据源插件后会出现榜单” |
+| 无任何榜单条目 | `还没有榜单` |
 
 - 首帧 10s 看门狗：到时仍无帧 → error，不永远转圈。
 - `retry` 清该榜缓存并重新订阅。
@@ -350,7 +350,7 @@ slots.register({ name: HOME_RANKINGS_SLOT, id: entry.id, order: entry.order }, P
 ## 8 · 界面
 
 ```
-tabpanel「榜单」
+tabpanel「热榜」
 ├─ 二级 tablist: A股 | 板块 | ETF | 可转债 | 期货 | 港股 | 美股   (横向，可滑)
 ├─ chips（>1 条榜时）: 涨幅 | 人气 | 主力净流入 | 涨停 | 龙虎榜
 ├─ 列表
@@ -391,7 +391,8 @@ tabpanel「榜单」
 - `src/client/constants.ts`：`HOME_RANKINGS_SLOT`。
 - `src/client/service.ts`：导出 `HomeRankingsSlotName` 与上述纯类型（只 type）。
 - `src/client/index.tsx`：
-  - 注册榜单 tab（id `ranking`，order 40，priority -1，children 声明 rankings 席位）；
+  - 注册热榜 tab（id `hot`，order 40，priority -1，label 复用 `tab.hot`，children 声明
+    rankings 席位）；
   - 移除 `home:hot` 页面注册、`HOT_PAGE_KIND` / `makeHotPage` 接线；
   - 注册首页 fallback 榜单（同花顺人气、期货四家）；
   - `INVEST_HOME_FEATURES` 加 `'rankings'`。
@@ -400,8 +401,8 @@ tabpanel「榜单」
 - 移动：`src/client/hotboard/cards/hot-rank.tsx` → `src/client/discover/cards/hot-rank.tsx`；
   `src/client/hotboard/rows.ts` → `src/client/discover/hot-rows.ts`。
 - `src/client/i18nZh.ts` / `i18nEn.ts`：新增
-  `tab.ranking` / `ranking.categories` / `ranking.chips` / `ranking.list` /
-  `ranking.empty` / `ranking.emptyHint` / `ranking.noData` / `ranking.loading` /
+  `tab.hot`（复用旧 key）/ `ranking.categories` / `ranking.chips` / `ranking.list` /
+  `ranking.empty` / `ranking.noData` / `ranking.loading` /
   `ranking.allLoaded` / `ranking.updatedAt` / `ranking.cachedAt` / `ranking.stale` /
   `ranking.updateFailed`。
 - `src/client/styles.ts`：`.dsh-invest-home-ranking-*` 全套 + 窄容器规则。
@@ -430,7 +431,8 @@ tabpanel「榜单」
 
 ### 文档
 
-- 本设计稿；`packages/dsh-invest-home/README.md` 的「热榜」章节改成「榜单」；
+- 本设计稿；`packages/dsh-invest-home/README.md` 的「热榜」章节改写成分类榜单
+  （tab 仍叫热榜）；
   `CHANGELOG.md` 的 Unreleased；`.dsh/skills/.../03-provide-ui/home.md` 增加榜单席位
   与描述符说明。
 
@@ -477,6 +479,6 @@ e2e（用真实公开端点；只断言形状/计数/文案，不绑定名次）
 
 ## 12 · 待批准的三个默认决定
 
-1. tab 叫「榜单」（id `ranking`），不是保留「热榜」旧名。
+1. tab 叫「热榜」（id `hot`），保留旧名。
 2. 发现页热榜卡不再有「查看更多」，旧 `home:hot` 整页删除。
 3. 基金 v1 不放；期货四家由首页 fallback 注册。
