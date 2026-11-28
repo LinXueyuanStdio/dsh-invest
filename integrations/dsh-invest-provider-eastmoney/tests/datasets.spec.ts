@@ -1392,7 +1392,7 @@ describe('宿主卡片元数据', () => {
       ST_RISK_DATASET, LOCKUP_DATASET, LHB_DATASET,
       MONITOR_DATASET, ANOMALY_DATASET, IPO_DATASET, HOT_RANK_DATASET,
     ]);
-    expect(cards.map((one) => one.defaultSpan)).toEqual([2, 1, 1, 1, 1, 2, 2, 1, 1, 2, 1, 1, 1, 1, 1]);
+    expect(cards.map((one) => one.defaultSpan)).toEqual([2, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1]);
     expect(cards.map((one) => one.dataset?.id)).toEqual([
       HEADLINES_DATASET,
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
@@ -1427,10 +1427,14 @@ describe('宿主卡片元数据', () => {
       id: CALENDAR_DATASET,
       name: { zh: '财经日历', en: 'Financial calendar' },
       description: { zh: '重要财经事件与数据发布', en: 'Key events and data releases' },
-      defaultSpan: 2,
+      defaultSpan: 1,
       dataset: { id: CALENDAR_DATASET, params: { limit: 20 } },
       target: { kind: 'detail' },
     });
+    // 龙虎榜与东财人气榜是热榜面:发现页与热榜共用卡片模型,但布局行分开存。
+    expect(cards[10]).toMatchObject({ id: LHB_DATASET, board: 'hotboard' });
+    expect(cards[14]).toMatchObject({ id: HOT_RANK_DATASET, board: 'hotboard' });
+    expect(cards.filter((one) => one.board === 'hotboard')).toHaveLength(2);
     // 第 6 张（并购重组）同样与 seed 一致；没有标的可打开，整卡进自己的详情。
     expect(cards[6]).toMatchObject({
       id: MA_DATASET,

@@ -74,7 +74,7 @@ function cardView(): HomeCardView {
     id: GLOBAL_CARD_ID,
     name: { zh: '全球机会', en: 'Global opportunities' },
     description: { zh: '全球市场与跨境机会', en: 'Global markets and cross-border opportunities' },
-    defaultSpan: 2,
+    defaultSpan: 1,
     // seed 里写的是卡片的兼容 id 与 {limit:20}；注册覆盖成新浪的 dataset，且不带参数。
     dataset: { id: GLOBAL_DATASET },
     available: true,
@@ -252,9 +252,9 @@ describe('全球机会卡', () => {
     expect(container.querySelector('[data-card-interactive]')).toBeNull();
   });
 
-  it('分组、涨跌家数与零轴发散条：指数/商品分开读，条形颜色跟方向', () => {
+  it('分组、涨跌家数与表头：没有横条，表头与数据列同一套轨道', () => {
     const container = mount(createElement(GlobalCard, props({ data: ready(PAYLOAD) })));
-    const groups = [...container.querySelectorAll<HTMLElement>('.dsh-invest-tencent-global-group')];
+    const groups = [...container.querySelectorAll<HTMLElement>('.dsh-invest-tencent-global-group-head')];
     expect(groups).toHaveLength(2);
     expect(groups[0]!.textContent).toContain('全球指数');
     expect(groups[0]!.textContent).toContain('5');
@@ -266,12 +266,18 @@ describe('全球机会卡', () => {
     expect(breadth).toContain('2 跌');
     expect(breadth).not.toContain('平');
 
+    const header = container.querySelector('[data-global-head]');
+    for (const label of ['资产', '最新', '涨跌', '涨跌幅']) {
+      expect(header?.textContent).toContain(label);
+    }
+    // 横条已移除：卡片行里只剩名称与三个数值。
+    expect(container.querySelector('.dsh-invest-tencent-global-quote-bar')).toBeNull();
+    expect(container.querySelector('.dsh-invest-tencent-global-quote-fill')).toBeNull();
     const quotes = [...container.querySelectorAll<HTMLElement>('[data-global-asset]')];
-    const sseFill = quotes[0]!.querySelector('.dsh-invest-tencent-global-quote-fill');
-    expect(sseFill?.getAttribute('data-tone')).toBe('up');
-    expect((sseFill as HTMLElement | null)?.style.width).toMatch(/%$/);
-    const nasdaqFill = quotes[2]!.querySelector('.dsh-invest-tencent-global-quote-fill');
-    expect(nasdaqFill?.getAttribute('data-tone')).toBe('down');
+    expect(quotes[0]!.children).toHaveLength(4);
+    expect(quotes[0]!.textContent).toContain('3,587.83');
+    expect(quotes[2]!.querySelector('.dsh-invest-tencent-global-quote-pct')?.textContent)
+      .toBe('-0.25%');
   });
 
   it('unavailable：缺失的资产画灰行，不把整张卡说成失败', () => {
