@@ -202,10 +202,33 @@ describe('席位与导航页', () => {
     );
     expect(entries.map((entry) => entry.spec['id'])).toEqual([
       'dsh-invest-home:ths-hot',
+      'eastmoney:a-share-gainers',
+      'eastmoney:a-share-main-inflow',
+      'eastmoney:a-share-losers',
+      'eastmoney:a-share-net-outflow',
+      'eastmoney:a-share-limit-up',
+      'eastmoney:a-share-lhb',
+      'eastmoney:sector-gainers',
+      'eastmoney:sector-industry',
+      'eastmoney:sector-concept',
+      'eastmoney:sector-flow',
+      'eastmoney:etf-amount',
+      'eastmoney:etf-gainers',
+      'eastmoney:etf-losers',
+      'eastmoney:hk-gainers',
+      'eastmoney:hk-losers',
+      'eastmoney:us-gainers',
+      'eastmoney:us-losers',
       'dsh-invest-home:futures-cffex',
       'dsh-invest-home:futures-shfe',
       'dsh-invest-home:futures-czce',
       'dsh-invest-home:futures-ine',
+      'dsh-invest-home:index-quotes',
+      'dsh-invest-home:crypto-market-cap',
+      'dsh-invest-home:crypto-gainers',
+      'dsh-invest-home:crypto-volume',
+      'dsh-invest-home:metals',
+      'dsh-invest-home:global-indices',
     ]);
     expect(entries.every((entry) =>
       (entry.component as { ranking?: unknown }).ranking !== undefined)).toBe(true);

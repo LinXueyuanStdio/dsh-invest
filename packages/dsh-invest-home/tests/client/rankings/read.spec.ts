@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { readRankingCategories } from '../../../src/client/rankings/read.ts';
+import { parseRankingViews, readRankingCategories } from '../../../src/client/rankings/read.ts';
 
 const entry = (id: string, category: string, order = 0) => ({
   id,
@@ -30,7 +30,7 @@ describe('榜单账本读取', () => {
     const warn = vi.fn();
     const categories = readRankingCategories([
       { options: { id: 'x', dataset: { id: 'demo:x' } }, component: () => null },
-    ], warn);
+    ], new Map(), warn);
     expect(categories).toEqual([]);
     expect(warn).toHaveBeenCalled();
   });
@@ -54,5 +54,53 @@ describe('榜单账本读取', () => {
       },
     ]);
     expect(categories.map((one) => one.id)).toEqual(['acme:crypto']);
+  });
+
+  it('宿主视图覆盖类目/标签/顺序；不可用的榜跳过', () => {
+    const view = {
+      id: 'a',
+      category: 'sector',
+      label: { zh: '宿主标签', en: 'Host label' },
+      order: 3,
+      itemsPath: 'rows',
+      dataset: { id: 'demo:x' },
+      available: true,
+      resolved: { id: 'home:ranking:a', params: { limit: 5 }, via: 'scene' as const },
+      minIntervalMs: 3000,
+    };
+    const categories = readRankingCategories([
+      { options: { id: 'a', priority: 0 }, component: panel(entry('a', 'a-share', 20)) },
+      {
+        options: { id: 'b', priority: 0 },
+        component: panel(entry('b', 'a-share', 30)),
+      },
+    ], new Map([
+      ['a', view],
+      ['b', { ...view, id: 'b', available: false }],
+    ]));
+    expect(categories.map((one) => one.id)).toEqual(['sector']);
+    expect(categories[0]?.label).toEqual({ zh: '板块', en: 'Sectors' });
+    expect(categories[0]?.rankings.map((one) => one.entry.id)).toEqual(['a']);
+    expect(categories[0]?.rankings[0]?.view?.resolved?.via).toBe('scene');
+  });
+
+  it('控制 dataset 的目录只认完整条目', () => {
+    const views = parseRankingViews({
+      entries: [
+        {
+          id: 'a',
+          category: 'a-share',
+          label: { zh: '涨幅', en: 'Gainers' },
+          order: 10,
+          itemsPath: 'rows',
+          dataset: { id: 'demo:rows', params: { limit: 5 } },
+          available: true,
+          resolved: { id: 'home:ranking:a', params: { limit: 5 }, via: 'scene' },
+        },
+        { id: 'broken' },
+      ],
+    });
+    expect(views.get('a')?.resolved?.id).toBe('home:ranking:a');
+    expect(views.has('broken')).toBe(false);
   });
 });

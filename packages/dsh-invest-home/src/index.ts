@@ -19,13 +19,23 @@
 
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { ActionRegistry, DatasetInfo, DatasetProvider, SceneInfo } from 'dsh-invest';
+import type {
+  ActionRegistry,
+  DatasetInfo,
+  DatasetProvider,
+  SceneBinding,
+  SceneDeclaration,
+  SceneInfo,
+} from 'dsh-invest';
 import { registerHomeCardActions } from './host/actions.ts';
 import { createCardCacheDb } from './host/card-cache.ts';
 import { createHomeCardRegistry } from './host/catalog.ts';
 import { createLayoutDataset } from './host/layout-dataset.ts';
 import { createLayoutDb } from './host/layout-db.ts';
 import { createHomeCardsService } from './host/registry.ts';
+import { createHomeRankingCatalog, createHomeRankingsService } from './host/ranking-catalog.ts';
+import { createRankingDataset, rankingScenes } from './host/ranking-dataset.ts';
+import { HOME_RANKING_SEED, RANKING_SCENE_VERSION } from './shared/rankings.ts';
 import {
   handleHomeRoute,
   HOME_ROUTE_PREFIX,
@@ -83,6 +93,8 @@ export interface HostCtx {
 interface InvestSeamLike {
   readonly homeDir?: string;
   provideDataset?(provider: DatasetProvider): (() => void) | void;
+  provideScene?(declaration: SceneDeclaration): (() => void) | void;
+  provideSceneBinding?(binding: SceneBinding): (() => void) | void;
   datasets?(): readonly DatasetInfo[];
   scenes?(): readonly SceneInfo[];
 }
@@ -229,6 +241,14 @@ export function apply(ctx: HostCtx): void {
     warn: (message) => log.warn(message),
   });
 
+  const rankingCatalog = createHomeRankingCatalog({ warn: (message) => log.warn(message) });
+  const rankingsService = createHomeRankingsService({
+    catalog: rankingCatalog,
+    datasets: datasetsOf,
+    scenes: scenesOf,
+    warn: (message) => log.warn(message),
+  });
+
   /*
    * 首页自己的热榜卡片(内容在 `client/hotboard/`,数据来自 provider 的 dataset)
    * 挂在发现面。它和下游卡片走同一条 `register` —— 想换掉它,注册同 id 由别人
@@ -258,6 +278,7 @@ export function apply(ctx: HostCtx): void {
       }
     }
     registry.dispose();
+    rankingCatalog.dispose();
     db.dispose();
     cache.dispose();
   }, 'dsh-invest-home: lifecycle');
@@ -269,6 +290,11 @@ export function apply(ctx: HostCtx): void {
       ctx.provide('investHomeCards', service);
     } catch (error) {
       log.warn(`investHomeCards 未提供(可能已被提供):${describeError(error)}`);
+    }
+    try {
+      ctx.provide('investHomeRankings', rankingsService);
+    } catch (error) {
+      log.warn(`investHomeRankings 未提供(可能已被提供):${describeError(error)}`);
     }
   }
 
@@ -288,20 +314,61 @@ export function apply(ctx: HostCtx): void {
       log.warn('invest 没有 provideDataset,布局控制 dataset 未注册(页面退回默认布局)。');
       return;
     }
+    const disposers: Array<() => void> = [];
+    let layoutDispose: (() => void) | undefined;
     try {
-      const dispose = seam.provideDataset(createLayoutDataset(service));
+      layoutDispose = seam.provideDataset(createLayoutDataset(service)) ?? undefined;
       controlDataset = true;
       log.info('已注册控制 dataset dsh-invest-home:layout');
-      return () => {
-        // 注入 fiber 重载/卸载:健康面要立刻改口说「没有控制 dataset」。
-        controlDataset = false;
-        if (typeof dispose === 'function') dispose();
-      };
     } catch (error) {
       // 同 id 已注册(重挂/HMR):只告警,布局仍然能读 —— 页面只是收不到这一条推送。
       log.warn(`布局控制 dataset 未注册(可能已被注册):${describeError(error)}`);
-      return;
     }
+    try {
+      const dispose = seam.provideDataset(createRankingDataset(rankingsService));
+      if (typeof dispose === 'function') disposers.push(dispose);
+      log.info('已注册控制 dataset dsh-invest-home:rankings');
+    } catch (error) {
+      log.warn(`榜单控制 dataset 未注册(可能已被注册):${describeError(error)}`);
+    }
+    if (typeof seam.provideScene === 'function') {
+      for (const scene of rankingScenes()) {
+        try {
+          const dispose = seam.provideScene(scene);
+          if (typeof dispose === 'function') disposers.push(dispose);
+        } catch (error) {
+          log.warn(`榜单场景 ${scene.id} 注册失败:${describeError(error)}`);
+        }
+      }
+    }
+    if (typeof seam.provideSceneBinding === 'function') {
+      for (const entry of HOME_RANKING_SEED) {
+        if (entry.dataset.scene === undefined) continue;
+        try {
+          const dispose = seam.provideSceneBinding({
+            scene: entry.dataset.scene,
+            sceneVersion: RANKING_SCENE_VERSION,
+            source: entry.dataset.id,
+            plugin: entry.provider ?? name,
+          });
+          if (typeof dispose === 'function') disposers.push(dispose);
+        } catch (error) {
+          log.warn(`榜单场景 ${entry.dataset.scene} 的默认绑定失败:${describeError(error)}`);
+        }
+      }
+    }
+    return () => {
+      // 注入 fiber 重载/卸载:健康面要立刻改口说「没有控制 dataset」。
+      controlDataset = false;
+      if (typeof layoutDispose === 'function') layoutDispose();
+      for (const dispose of disposers.reverse()) {
+        try {
+          dispose();
+        } catch {
+          /* 已清理 */
+        }
+      }
+    };
   });
 
   ctx.inject(['webServer'], (injected) => {

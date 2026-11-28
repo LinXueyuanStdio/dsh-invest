@@ -26,6 +26,7 @@ import { HOME_RANKINGS_SLOT } from '../constants.ts';
 import { localizedText } from './format.ts';
 import { RankingPanel } from './panel.tsx';
 import { readRankingCategories, type RankingCategory } from './read.ts';
+import { useRankingViews } from './views.ts';
 import type { RankingContribution } from './read.ts';
 
 /** 页面 props。 */
@@ -89,6 +90,7 @@ function CategoryPanel(props: {
       pageActive,
       categoryActive: active,
       preload,
+      ...(ranking.view === undefined ? {} : { view: ranking.view }),
       ...(locale === undefined ? {} : { locale }),
       ...(data === undefined ? {} : { data }),
       openInstrument,
@@ -105,14 +107,25 @@ export function RankingPage(props: RankingPageProps): ReactElement {
     return params === undefined ? template : interp(template, params);
   };
   const entries = useSlotEntries(slots, HOME_RANKINGS_SLOT);
-  const categories = useMemo(() => readRankingCategories(entries, (message) => {
+  const views = useRankingViews(data);
+  const categories = useMemo(() => readRankingCategories(entries, views, (message) => {
     console.warn(`[dsh-invest-home] ${message}`);
-  }), [entries]);
+  }), [entries, views]);
   const [activeId, setActiveId] = useState<string | undefined>(categories[0]?.id);
   useEffect(() => {
     if (categories.some((one) => one.id === activeId)) return;
     setActiveId(categories[0]?.id);
   }, [categories, activeId]);
+  useEffect(() => {
+    const root = rootRef.current;
+    if (root === null) return;
+    const cats = root.querySelector<HTMLElement>('.dsh-invest-home-ranking-cats');
+    const selected = cats?.querySelector<HTMLElement>('.dsh-invest-home-ranking-cat[aria-selected="true"]');
+    if (cats === undefined || cats === null || selected === null || selected === undefined) return;
+    const left = selected.offsetLeft - (cats.clientWidth - selected.offsetWidth) / 2;
+    if (typeof cats.scrollTo === 'function') cats.scrollTo({ left, behavior: 'smooth' });
+    else cats.scrollLeft = left;
+  }, [activeId]);
   if (categories.length === 0) {
     return createElement('div', { className: 'dsh-invest-home-ranking', 'data-testid': 'ranking-page' },
       createElement('div', { className: 'dsh-invest-home-ranking-empty', role: 'status' },

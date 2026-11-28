@@ -15,14 +15,14 @@
 /** 缓存载荷的版本;provider 改了行形状就 +1,旧行自然失效。 */
 export const CARD_CACHE_VERSION = 1;
 
-/** 单条载荷的硬上限(与核心 dataset 的单份载荷上限同量级)。 */
-export const CARD_CACHE_MAX_ENTRY_BYTES = 256 * 1024;
+/** 单条载荷的硬上限(核心 dataset 单份载荷上限是 512 KiB,留信封余量)。 */
+export const CARD_CACHE_MAX_ENTRY_BYTES = 640 * 1024;
 
 /** 缓存最多保留多少条 key;超出按 `cachedAt` 淘汰最旧的。 */
-export const CARD_CACHE_MAX_ENTRIES = 128;
+export const CARD_CACHE_MAX_ENTRIES = 160;
 
 /** 整表载荷的硬上限;一次 GET 不能把几十 MB 缓存塞给页面。 */
-export const CARD_CACHE_MAX_TOTAL_BYTES = 4 * 1024 * 1024;
+export const CARD_CACHE_MAX_TOTAL_BYTES = 8 * 1024 * 1024;
 
 /** 一条缓存最多能用多久;更旧的读出来只会误导。 */
 export const CARD_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;

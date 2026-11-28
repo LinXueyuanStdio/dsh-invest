@@ -4,6 +4,7 @@ import type { InvestDataApi } from 'dsh-invest/client/service';
 import { RankingPanel } from '../../../src/client/rankings/panel.tsx';
 import type { RankingEntry, RankingPanelComponent, RankingPanelProps } from '../../../src/client/rankings/types.ts';
 import { DICT_ZH } from '../../../src/client/i18nZh.ts';
+import type { CardCache } from '../../../src/client/discover/cache.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
 
 let mounted: Mounted | undefined;
@@ -79,6 +80,7 @@ function render(fake: Fake, options: {
   readonly entry?: RankingEntry;
   readonly component?: RankingPanelComponent;
   readonly openInstrument?: (id: string, template?: string, name?: string) => void;
+  readonly cache?: CardCache;
 } = {}): Mounted {
   return mount(createElement(RankingPanel, {
     entry: options.entry ?? ENTRY,
@@ -87,6 +89,7 @@ function render(fake: Fake, options: {
     categoryActive: true,
     locale: 'zh',
     data: fake.api,
+    ...(options.cache === undefined ? {} : { cache: options.cache }),
     openInstrument: options.openInstrument ?? (() => undefined),
   }));
 }
@@ -175,5 +178,27 @@ describe('榜单面板', () => {
     await flush(() => { FakeIntersectionObserver.instances.at(-1)?.trigger(); });
     expect(mounted.queryAll('.dsh-invest-home-ranking-row')).toHaveLength(25);
     expect(mounted.text()).toContain(DICT_ZH['ranking.allLoaded'].replace('{count}', '25'));
+  });
+
+  it('先吃缓存，再用第一帧覆盖并写回', async () => {
+    const fake = makeData();
+    const cache: CardCache = {
+      load: vi.fn(async () => undefined),
+      read: vi.fn(() => ({
+        data: { items: [{ id: 'cached', name: '缓存行', changePct: 1.2 }] },
+        asOf: Date.parse('2026-11-28T14:00:00+08:00'),
+        cachedAt: Date.now(),
+      })),
+      save: vi.fn(),
+      flush: vi.fn(async () => undefined),
+      dispose: vi.fn(),
+    };
+    mounted = render(fake, { cache });
+    await flush(() => undefined);
+    expect(mounted.text()).toContain('缓存行');
+    expect(mounted.text()).toContain(DICT_ZH['ranking.cachedAt'].replace('{time}', '14:00'));
+    await flush(() => { fake.emit({ items: [{ id: 'live', name: '实时行', changePct: 2 }] }); });
+    expect(cache.save).toHaveBeenCalledWith(expect.objectContaining({ dataset: 'demo:rows' }));
+    expect(mounted.text()).toContain('实时行');
   });
 });

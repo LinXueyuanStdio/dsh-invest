@@ -10,6 +10,7 @@
 import type { LocalizedText } from 'dsh-invest';
 import { RANKING_CATEGORIES } from '../../shared/rankings.ts';
 import { asRecord } from '../services.ts';
+import type { HomeRankingView } from '../../shared/rankings.ts';
 import type {
   RankingColumn,
   RankingEntry,
@@ -23,6 +24,8 @@ export interface RankingContribution {
   readonly priority: number;
   /** 全局注册序号；同 order 时按它保持注册顺序。 */
   readonly seq: number;
+  /** 宿主解析出的订阅身份与可用性；旧宿主没有时为 undefined。 */
+  readonly view?: HomeRankingView;
 }
 
 /** 一个类目。 */
@@ -161,6 +164,57 @@ function specOnComponent(component: unknown): RankingEntry | undefined {
   return specOf(raw);
 }
 
+/**
+ * 解析控制 dataset 的榜单目录。
+ * @param value - `dsh-invest-home:rankings` 的载荷。
+ * @returns id → 宿主视图。
+ */
+export function parseRankingViews(value: unknown): ReadonlyMap<string, HomeRankingView> {
+  const views = new Map<string, HomeRankingView>();
+  const record = asRecord(value);
+  const entries = record?.['entries'];
+  if (!Array.isArray(entries)) return views;
+  for (const item of entries) {
+    const row = asRecord(item);
+    const id = textOf(row?.['id']);
+    const category = textOf(row?.['category']);
+    const label = labelOf(row?.['label']);
+    const itemsPath = textOf(row?.['itemsPath']);
+    const dataset = datasetOf(row?.['dataset']);
+    if (id === undefined || category === undefined || label === undefined
+      || itemsPath === undefined || dataset === undefined) continue;
+    const order = numberOf(row?.['order']);
+    const categoryLabel = labelOf(row?.['categoryLabel']);
+    const categoryOrder = numberOf(row?.['categoryOrder']);
+    const minIntervalMs = numberOf(row?.['minIntervalMs']);
+    const resolvedRecord = asRecord(row?.['resolved']);
+    const resolvedId = textOf(resolvedRecord?.['id']);
+    const resolvedParams = asRecord(resolvedRecord?.['params']);
+    const via = resolvedRecord?.['via'];
+    const resolved = resolvedId === undefined || (via !== 'scene' && via !== 'dataset')
+      ? undefined
+      : {
+        id: resolvedId,
+        ...(resolvedParams === null ? {} : { params: resolvedParams }),
+        via: via as 'scene' | 'dataset',
+      };
+    views.set(id, {
+      id,
+      category,
+      label,
+      itemsPath,
+      dataset,
+      ...(order === undefined ? {} : { order }),
+      ...(categoryLabel === undefined ? {} : { categoryLabel }),
+      ...(categoryOrder === undefined ? {} : { categoryOrder }),
+      ...(resolved === undefined ? {} : { resolved }),
+      ...(minIntervalMs === undefined ? {} : { minIntervalMs }),
+      available: row?.['available'] === true,
+    });
+  }
+  return views;
+}
+
 interface MutableCategory {
   readonly id: string;
   readonly label: LocalizedText;
@@ -176,6 +230,7 @@ interface MutableCategory {
  */
 export function readRankingCategories(
   entries: readonly unknown[],
+  views: ReadonlyMap<string, HomeRankingView> = new Map(),
   warn: (message: string) => void = () => undefined,
 ): readonly RankingCategory[] {
   const categories = new Map<string, MutableCategory>();
@@ -196,19 +251,25 @@ export function readRankingCategories(
       seq += 1;
       continue;
     }
-    const seed = RANKING_CATEGORIES.find((one) => one.id === spec.category);
-    const label = seed?.label ?? spec.categoryLabel;
-    const order = seed?.order ?? spec.categoryOrder;
+    const view = views.get(spec.id);
+    if (view !== undefined && !view.available) {
+      seq += 1;
+      continue;
+    }
+    const categoryId = view?.category ?? spec.category;
+    const seed = RANKING_CATEGORIES.find((one) => one.id === categoryId);
+    const label = seed?.label ?? view?.categoryLabel ?? spec.categoryLabel;
+    const order = seed?.order ?? view?.categoryOrder ?? spec.categoryOrder;
     if (label === undefined || order === undefined) {
-      warn(`榜单 '${spec.id}' 的类目 '${spec.category}' 缺少 categoryLabel/categoryOrder，已跳过。`);
+      warn(`榜单 '${spec.id}' 的类目 '${categoryId}' 缺少 categoryLabel/categoryOrder，已跳过。`);
       seq += 1;
       continue;
     }
     const priority = numberOf(options?.['priority']) ?? 0;
-    let category = categories.get(spec.category);
+    let category = categories.get(categoryId);
     if (category === undefined) {
-      category = { id: spec.category, label, order, rankings: new Map() };
-      categories.set(spec.category, category);
+      category = { id: categoryId, label, order, rankings: new Map() };
+      categories.set(categoryId, category);
     }
     const existing = category.rankings.get(spec.id);
     if (existing === undefined || priority < existing.priority) {
@@ -217,6 +278,7 @@ export function readRankingCategories(
         component: component as RankingPanelComponent,
         priority,
         seq,
+        ...(view === undefined ? {} : { view }),
       });
     }
     seq += 1;
