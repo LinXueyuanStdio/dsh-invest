@@ -71,6 +71,13 @@ export function marketOf(item: WatchlistItem, venues?: VenueMetaLookup): 'spot' 
   return venues?.get(venueOf(item))?.marketType === 'perp' ? 'perp' : 'spot';
 }
 
+/** 旧文档（没有 `ticker`）才按第一个冒号拆；新条目都自带 ticker。 */
+function bareTickerOf(item: WatchlistItem): string {
+  const raw = String(item.instrumentId);
+  const colon = raw.indexOf(':');
+  return (colon < 0 ? raw : raw.slice(colon + 1)).trim();
+}
+
 /**
  * 聚合用的代码键。
  *
@@ -81,9 +88,8 @@ export function marketOf(item: WatchlistItem, venues?: VenueMetaLookup): 'spot' 
  * @returns 规范化后的代码键。
  */
 export function tickerKeyOf(item: WatchlistItem, venues?: VenueMetaLookup): string {
-  const raw = String(item.instrumentId);
-  const colon = raw.indexOf(':');
-  const ticker = (colon < 0 ? raw : raw.slice(colon + 1)).trim().toUpperCase();
+  const raw = item.ticker?.trim() ?? '';
+  const ticker = (raw === '' ? bareTickerOf(item) : raw).toUpperCase();
   if (assetOf(item, venues) !== 'crypto') return ticker;
   const match = /(USDT|USDC|USD)$/.exec(ticker);
   if (match === null || ticker.length === (match[1] ?? '').length) return ticker;

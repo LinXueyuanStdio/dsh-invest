@@ -135,11 +135,13 @@ export function applyWatchlistOps(
           while (ids.has(id)) id = newId();
           ids.add(id);
           const provider = nonEmpty(addition.provider);
+          const ticker = nonEmpty(addition.ticker);
           const market = nonEmpty(addition.market);
           const item: WatchlistItem = {
             id,
             instrumentId: instrumentId as InstrumentId,
             ...(provider === undefined ? {} : { provider }),
+            ...(ticker === undefined ? {} : { ticker }),
             ...(market === undefined ? {} : { market }),
             groupId,
             order: nextOrder(next, groupId) + added.length,

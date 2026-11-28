@@ -164,6 +164,13 @@ export interface WatchlistItem {
    */
   readonly provider?: string;
   /**
+   * 源侧 ticker（不含 venue / 市场段）；加入时从目录投影记下。
+   *
+   * 四段 id（`BINANCE:linear-usdt:BTC/USDT:USDT`）的 ticker 里还有段，
+   * 消费方按第一个冒号拆会把它们算进代码。
+   */
+  readonly ticker?: string;
+  /**
    * 规范市场键(`spot` / `linear-usdt` / …),加入时从目录投影记下。
    *
    * `instrumentId` 只带 venue 与 ticker,表达不了「同一 venue 的现货与永续」;
@@ -384,6 +391,8 @@ export interface WatchlistAddition {
   readonly instrumentId: InstrumentId;
   /** 行情来源 id;目录里选出来的条目必须带上。 */
   readonly provider?: string;
+  /** 源侧 ticker;目录里选出来的条目必须带上。 */
+  readonly ticker?: string;
   /** 规范市场键;目录里有这一轴时必须带上。 */
   readonly market?: string;
   readonly groupId: string;

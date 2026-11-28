@@ -332,6 +332,9 @@ function parseItems(
     if (entry.provider !== undefined && nonEmptyString(entry.provider) === undefined) {
       return { error: `items[${index}].provider 必须是字符串` };
     }
+    if (entry.ticker !== undefined && nonEmptyString(entry.ticker) === undefined) {
+      return { error: `items[${index}].ticker 必须是字符串` };
+    }
     if (entry.market !== undefined && nonEmptyString(entry.market) === undefined) {
       return { error: `items[${index}].market 必须是字符串` };
     }
@@ -354,6 +357,7 @@ function parseItems(
       ...(entry.note === undefined ? {} : { note: entry.note }),
       ...(entry.tags === undefined ? {} : { tags: entry.tags as readonly string[] }),
       ...(entry.provider === undefined ? {} : { provider: String(entry.provider).trim() }),
+      ...(entry.ticker === undefined ? {} : { ticker: String(entry.ticker).trim() }),
       ...(entry.market === undefined ? {} : { market: String(entry.market).trim() }),
       ...(entry.origin === undefined ? {} : { origin: entry.origin as 'manual' | 'dynamic' }),
       addedAt,

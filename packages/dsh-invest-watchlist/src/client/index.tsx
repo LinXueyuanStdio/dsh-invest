@@ -35,6 +35,7 @@ import {
 import { makeSettingsCard } from './components/settings-card.tsx';
 import { WatchlistSurface } from './components/watchlist-surface.tsx';
 import { makeWatchlistWindow } from './window.tsx';
+import { chartSymbolOf } from './symbol.ts';
 import { builtInColumns } from './columns.ts';
 import { boundTranslate, translateWith, createLocaleSource, type LocaleSource } from './i18n.ts';
 import { DICT_EN, DICT_ZH } from './i18n.ts';
@@ -512,9 +513,8 @@ export function apply(ctx: ClientCtx): void {
                     : { onPanelMaximizedChange: api.onPanelMaximizedChange }),
                   onNotify: (message) => notify(message),
                   onSelectInstrument: (instrumentId) => {
-                    const [venue, ticker] = instrumentId.split(':');
-                    if (ticker === undefined || ticker === '') return;
-                    api.onSelectSymbol(`${(venue ?? '').toUpperCase()}:${ticker.toUpperCase()}`);
+                    const symbol = chartSymbolOf(instrumentId);
+                    if (symbol !== undefined) api.onSelectSymbol(symbol);
                   },
                 }));
               };

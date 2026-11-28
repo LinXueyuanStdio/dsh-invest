@@ -128,6 +128,7 @@ export interface AddSymbolDialogProps {
   readonly onAdd: (items: ReadonlyArray<{
     instrumentId: string;
     provider?: string;
+    ticker?: string;
     market?: string;
     groupId: string;
   }>) => Promise<boolean>;
@@ -997,7 +998,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
       const entry = byId.get(instrumentId);
       return {
         instrumentId,
-        ...(entry === undefined ? {} : { provider: entry.provider }),
+        ...(entry === undefined ? {} : { provider: entry.provider, ticker: entry.ticker }),
         ...(entry?.market === undefined ? {} : { market: entry.market }),
         groupId: props.groupId!,
       };

@@ -154,6 +154,19 @@ describe('分组与 membership', () => {
     if (reread.ok) expect(reread.document.items[0]).toMatchObject({ provider: 'binance', market: 'linear-usdt' });
   });
 
+  it('加入时记下 ticker，读回不再拆 instrumentId', async () => {
+    const { service } = makeService();
+    const base = await seed(service);
+    const added = await service.add(global, [{
+      instrumentId: 'ccxt.bybit:BTC/USDT:USDT' as never,
+      groupId: 'g-default',
+      ticker: 'BTC/USDT:USDT',
+    }], base);
+    expect(added.ok).toBe(true);
+    if (!added.ok) return;
+    expect(added.document.items[0]).toMatchObject({ ticker: 'BTC/USDT:USDT' });
+  });
+
   it('同一 (groupId,instrumentId) 重复 add 被拒;不同组允许', async () => {
     const { service } = makeService();
     const base = await seed(service);

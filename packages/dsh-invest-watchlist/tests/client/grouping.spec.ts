@@ -89,6 +89,8 @@ describe('聚合规则', () => {
     expect(tickerKeyOf(item('cn:600519'), VENUES)).toBe('600519');
     // 没有源投影就不去后缀:客户端不按前缀猜哪家是 crypto。
     expect(tickerKeyOf(item('binance:BTCUSDT'))).toBe('BTCUSDT');
+    // 条目自带 ticker 时不再拆 instrumentId（四段 id 的 ticker 里还有市场段）。
+    expect(tickerKeyOf(item('BINANCE:linear-usdt:BTC/USDT', { ticker: 'BTC/USDT' }), VENUES)).toBe('BTC/USDT');
     // 畸形身份保持原样,不编一个空代码。
     expect(tickerKeyOf(item('binance:'), VENUES)).toBe('');
     expect(tickerKeyOf(item('noColon'), VENUES)).toBe('NOCOLON');
