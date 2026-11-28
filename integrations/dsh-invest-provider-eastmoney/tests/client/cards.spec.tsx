@@ -385,6 +385,17 @@ describe('热门股票卡', () => {
     expect(calls[0]?.options?.active).toBe(true);
   });
 
+  it('宿主没注入 useQuoteBatch 时退回 dataset 价格(整块发现面不该因此炸掉)', () => {
+    const container = mount(createElement(HotStocksCard, props({
+      data: ready(HOT_STOCKS),
+      useQuoteBatch: undefined,
+    })));
+    const rows = container.querySelectorAll('[data-stock-ticker]');
+    expect(rows.length).toBe(10);
+    expect((rows[0] as HTMLElement).textContent).toContain('1500.00');
+    expect((rows[0] as HTMLElement).textContent).toContain('+1.20%');
+  });
+
   it('行点击进标的详情,整卡点击走 open()', () => {
     const open = vi.fn();
     const openInstrument = vi.fn();
@@ -564,6 +575,18 @@ describe('涨停聚焦卡', () => {
       data: ready(LIMIT_UP),
       useQuoteBatch,
     })));
+    const first = container.querySelector('[data-limit-up-ticker="600519"]') as HTMLElement;
+    expect(first.textContent).toContain('1500.00');
+    expect(first.textContent).toContain('+10.00%');
+  });
+
+  it('宿主没注入 useQuoteBatch 时退回 dataset 行内价格', () => {
+    const container = mount(createElement(LimitUpCard, props({
+      id: LIMIT_UP_ID,
+      data: ready(LIMIT_UP),
+      useQuoteBatch: undefined,
+    })));
+    expect(container.textContent).toContain('42 只');
     const first = container.querySelector('[data-limit-up-ticker="600519"]') as HTMLElement;
     expect(first.textContent).toContain('1500.00');
     expect(first.textContent).toContain('+10.00%');

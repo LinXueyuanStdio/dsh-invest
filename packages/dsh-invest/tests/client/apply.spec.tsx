@@ -144,8 +144,9 @@ describe('服务到达时序', () => {
      * 这些都必须是**可选**依赖:一个都没有时界面照常起得来。
      */
     // 侧栏、语言、设置、窗口层、左栏、引导基础面、引导草稿面、插件页的 layout 座位、
-    // 板式开关的 remote、湖目录的 remote.session（File 管理器）、插件行开关的 remote。
-    expect(ctx.pendingCount()).toBe(12);
+    // 板式开关的 remote、湖目录的 remote.session（File 管理器）、插件行开关的 remote、
+    // 执行会话目录的 sessions。
+    expect(ctx.pendingCount()).toBe(13);
   });
 
   test('ctx.inject 不可用时直接返回,不抛错(只是没有 tab)', () => {
@@ -671,6 +672,26 @@ describe('二次挂载守卫', () => {
     expect(tabs.types).toHaveLength(1);
     expect(ctx.slots.countOf('sidebar.right.pane.tab')).toBe(1);
     expect(ctx.slots.countOf('sidebar.right.pane.tab.title')).toBe(1);
+  });
+
+  test('守卫早退时仍补标准 props(席位还在、hooks 不能丢)', () => {
+    /*
+     * 席位可能比它那一轮的上下文活得久;那一轮的 `provideRoot` 已经撤销,而
+     * `apply` 的入口守卫看到席位就早退 —— 漏掉的 hooks 会让卡片下一次渲染
+     * 直接 `useQuoteBatch is not a function`,整块发现面回退成默认占位。
+     */
+    const ctx = new TestCtx();
+    ctx.slots.register({ name: 'sidebar.right.pane.tab', key: TAB_ID }, () => null);
+    apply(ctx);
+    expect(typeof ctx.slots.rootProps()['useQuoteBatch']).toBe('function');
+  });
+
+  test('另一份挂载已提供标准 props 时不重复、也不中断 apply', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    const hook = ctx.slots.rootProps()['useQuoteBatch'];
+    expect(() => apply(ctx)).not.toThrow();
+    expect(ctx.slots.rootProps()['useQuoteBatch']).toBe(hook);
   });
 
   test('sidebarRightTabs 被替换时旧注册先撤、新注册只加一次(不留重复席位)', () => {

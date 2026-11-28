@@ -199,18 +199,28 @@ export function apply(ctx: ClientCtx): void {
     log.warn('slots 服务形状不符,右侧栏 tab 未注册。');
     return;
   }
+  /*
+   * 标准 props 先于二次挂载守卫。席位可能在上一轮挂载里还坐着(守卫据此早退),
+   * 但上一轮的 `provideRoot` 已随它自己的上下文撤销 —— 早退会把 hooks 一起漏掉,
+   * 页面上握着旧席位的卡片下一次渲染就是 `useQuoteBatch is not a function`。
+   * 另一份挂载还活着时同名 prop 会撞,那份已够用,吞掉即可。
+   */
+  if (slots.provideRoot !== undefined) {
+    try {
+      ctx.effect(
+        () => slots.provideRoot!({
+          props: { useDataNeed, usePrice, useQuoteBatch, useDataJournal },
+        }),
+        'dsh-invest: standard props',
+      );
+    } catch (error) {
+      log.info(`标准 props 已由另一份挂载提供:${String(error)}`);
+    }
+  }
   // 二次挂载守卫(见文件头)。失败开放:探测失误只会导致重复注册,不会导致不注册。
   if (entrySeated(ctx, BODY_SLOT, TAB_ID)) {
     log.info('本页已经挂载过本插件,跳过重复注册。');
     return;
-  }
-  if (slots.provideRoot !== undefined) {
-    ctx.effect(
-      () => slots.provideRoot!({
-        props: { useDataNeed, usePrice, useQuoteBatch, useDataJournal },
-      }),
-      'dsh-invest: standard props',
-    );
   }
   if (typeof ctx.inject !== 'function') {
     log.warn('ctx.inject 不可用,右侧栏 tab 未注册。');
@@ -478,6 +488,12 @@ export function apply(ctx: ClientCtx): void {
       const removeDatasetPort = mux === undefined
         ? undefined
         : installMuxDatasetPort(createMuxDatasetPort(mux));
+      /*
+       * 端口是晚到的：发现面的布局、卡片可能在它之前就订阅了（那时后端落到
+       * 空端口上，句柄永远收不到帧）。装好后必须让账本按新端口重开一次 ——
+       * 否则只能等 12s 首帧超时，把「连接晚到」画成「布局同步不可用」。
+       */
+      if (removeDatasetPort !== undefined) datasetStore.reconnect();
       const removeDetailPort = mux === undefined
         ? undefined
         : installMuxDetailPort(createMuxDetailPort(mux));

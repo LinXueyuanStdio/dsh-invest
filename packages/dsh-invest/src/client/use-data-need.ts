@@ -218,11 +218,16 @@ export interface UseQuoteBatch {
 }
 
 
+/*
+ * 可选:这份能力由宿主经 entry kit 注入,只有走 `renderSlot` 的渲染路径才存在。
+ * 老宿主、或核心缺席时的回退路径会直接 `createElement` 卡片 —— 那里没有这些
+ * props,写成必填会让消费方以为一律有,一次空调用就炸掉整块发现面。
+ */
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface GlobalStandardProps {
-    useDataNeed: UseDataNeed;
-    usePrice: UsePrice;
-    useQuoteBatch: UseQuoteBatch;
-    useDataJournal: UseDataJournal;
+    useDataNeed?: UseDataNeed;
+    usePrice?: UsePrice;
+    useQuoteBatch?: UseQuoteBatch;
+    useDataJournal?: UseDataJournal;
   }
 }

@@ -46,6 +46,27 @@ function interpolate(template: string, params?: Record<string, string | number>)
 /** 席位账本替身。 */
 export class TestSlots implements SlotsLike {
   private readonly byName = new Map<string, Array<{ component: unknown; options: Record<string, unknown> }>>();
+  /** 宿主根 props 的各份贡献;宿主规则是同名 prop 跨贡献即冲突。 */
+  private readonly rootContributions: Array<Readonly<Record<string, unknown>>> = [];
+
+  /** 模拟 `ctx.slots.provideRoot`;同名冲突按宿主的行为抛错。 */
+  provideRoot(contribution: { readonly props?: Readonly<Record<string, unknown>> }): () => void {
+    const props = contribution.props ?? {};
+    const taken = new Set(this.rootContributions.flatMap((one) => Object.keys(one)));
+    for (const name of Object.keys(props)) {
+      if (taken.has(name)) throw new Error(`duplicate root standard prop '${name}'`);
+    }
+    this.rootContributions.push(props);
+    return () => {
+      const index = this.rootContributions.indexOf(props);
+      if (index >= 0) this.rootContributions.splice(index, 1);
+    };
+  }
+
+  /** 当前会注入给每个席位的标准 props(合并视图,断言用)。 */
+  rootProps(): Readonly<Record<string, unknown>> {
+    return Object.assign({}, ...this.rootContributions);
+  }
 
   inject(_name: string, fn: () => (() => void) | void): () => void {
     const off = fn();

@@ -244,13 +244,17 @@ export function LimitUpCard({ useQuoteBatch, ...props }: HomeCardProps): ReactEl
             <>
               <CountLine count={payload.count} t={t} />
               {staleBlock(t, stale)}
-              <LimitUpWithQuotes
-                rows={rows}
-                t={t}
-                active={props.active}
-                useQuoteBatch={useQuoteBatch}
-                openInstrument={props.openInstrument}
-              />
+              {useQuoteBatch === undefined
+                ? <LimitUpTable rows={rows} t={t} openInstrument={props.openInstrument} />
+                : (
+                  <LimitUpWithQuotes
+                    rows={rows}
+                    t={t}
+                    active={props.active}
+                    useQuoteBatch={useQuoteBatch}
+                    openInstrument={props.openInstrument}
+                  />
+                )}
             </>
           );
         }}

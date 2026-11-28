@@ -339,6 +339,36 @@ describe('dataset store', () => {
     store.dispose();
   });
 
+  it('reconnect 按当前载体重开句柄，帧继续到达；旧值留着', async () => {
+    const stream = fakeStream();
+    const store = createDatasetStore({ stream, storage: null });
+    const seen: number[] = [];
+    store.subscribe('x:y', {}, (event) => { seen.push(event.asOf); });
+    stream.emit(0, eventOf(1));
+    expect(seen).toEqual([1]);
+
+    // 载体从空端口换到真端口：重开一条，旧句柄停掉。
+    store.reconnect();
+    expect(stream.handles[0]?.stop).toHaveBeenCalledTimes(1);
+    expect(stream.subscribeDataset).toHaveBeenCalledTimes(2);
+    stream.emit(1, eventOf(2));
+    expect(seen).toEqual([1, 2]);
+    expect(store.peek('x:y', {})?.asOf).toBe(2);
+  });
+
+  it('reconnect 之后的旧首帧计时器不再误报（只剩新句柄那一次）', async () => {
+    vi.useFakeTimers();
+    const stream = fakeStream();
+    const store = createDatasetStore({ stream, storage: null });
+    const errors: string[] = [];
+    store.subscribe('x:y', {}, () => {}, (error) => { errors.push(error.message); });
+
+    store.reconnect();
+    await vi.advanceTimersByTimeAsync(12_000);
+    // 旧计时器若没撤，会连着新句柄的一起报两次。
+    expect(errors).toHaveLength(1);
+  });
+
   it('dispose 立刻停句柄、取消宽限，之后不再建订阅', async () => {
     vi.useFakeTimers();
     const stream = fakeStream();

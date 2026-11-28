@@ -44,6 +44,7 @@ function fakeStore() {
     refresh: vi.fn((_dataset: string, _params: unknown): void => { /* 替身不打上游 */ }),
     peek: vi.fn((_dataset: string, _params: unknown): DatasetEvent | undefined => undefined),
     status: vi.fn((): StreamStatus => 'retrying'),
+    reconnect: vi.fn(),
     dispose: vi.fn(),
   } satisfies DatasetStore;
   return { store, unsubscribe };
