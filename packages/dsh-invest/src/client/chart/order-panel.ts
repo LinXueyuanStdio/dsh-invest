@@ -27,6 +27,7 @@ import { createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { ChartExecutorTicket } from './executor-ticket.tsx';
 import { marketOfKey } from '../../shared/invest/identity.ts';
+import { accountVenueOf } from '../trading-account.ts';
 import type { ExecutorInfo, PendingApproval, PlaceOrderInput, TradingApi, TradingState } from '../trading-api.ts';
 import { clientChartProviders } from './provider-registry.ts';
 import { hostVenueIds } from './host-provider.ts';
@@ -90,24 +91,7 @@ function modeRank(account: TradingAccount): number {
   return 2;
 }
 
-/** 执行器 id 里可能的模式前缀；只有它在第一段时才按三段式读 venue。 */
-const EXECUTION_MODES: ReadonlySet<string> = new Set(['paper', 'testnet', 'live']);
 
-/**
- * 执行器 id → venue 段。
- *
- * 真实 id 是 `${mode}:${venue}:${market}`（`live:binance:spot`），不是裸 venue；
- * 直接拿整个 id 和 `venueOfSymbol()` 比永远不相等。这里按段取第二段；旧的两段
- * `venue:market` 与裸 `venue` 也兼容。
- * @param executorId - `TradingAccount.executorId`。
- * @returns 小写 venue（`binance` / `coinbase` / `paper`）。
- */
-function executorVenueOf(executorId: string): string {
-  const parts = executorId.trim().toLowerCase().split(':');
-  const first = parts[0] ?? '';
-  if (EXECUTION_MODES.has(first) && parts.length >= 2) return parts[1] ?? '';
-  return first;
-}
 
 /**
  * 当前 K 线 provider 对应的默认账户。
@@ -124,7 +108,7 @@ export function defaultAccountFor(
   symbol: string,
 ): TradingAccount | undefined {
   const venue = venueOfSymbol(symbol);
-  const matched = accounts.filter((account) => executorVenueOf(account.executorId) === venue);
+  const matched = accounts.filter((account) => accountVenueOf(account) === venue);
   if (matched.length > 0) {
     return [...matched].sort((a, b) => modeRank(a) - modeRank(b))[0];
   }
@@ -1534,7 +1518,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     const venue = venueOfSymbol(currentSymbol).toUpperCase();
     // 用户自己选过账户时不再念「没有 X 账户」：那是自动回落时的解释，不是选择后的噪音。
     const mismatched = !accountTouched && account !== undefined && venue !== ''
-      && executorVenueOf(account.executorId) !== venue.toLowerCase();
+      && accountVenueOf(account) !== venue.toLowerCase();
     const unselected = !accountTouched && account === undefined && accounts.length > 0 && venue !== '';
     accountHint.textContent = mismatched
       ? (account.mode === 'paper'

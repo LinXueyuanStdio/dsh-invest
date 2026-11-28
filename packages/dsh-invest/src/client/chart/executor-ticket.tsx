@@ -48,7 +48,7 @@ function accountKeyOf(match: ExecutorMatch): string {
 }
 
 function pluginIdOf(match: ExecutorMatch): string {
-  return match.executor.venue ?? match.executor.id.split(':')[1] ?? 'unknown';
+  return match.executor.venue ?? '';
 }
 
 function modeOf(match: ExecutorMatch): AccountView['mode'] {
@@ -56,7 +56,7 @@ function modeOf(match: ExecutorMatch): AccountView['mode'] {
 }
 
 function venueOf(match: ExecutorMatch): string {
-  return (match.executor.venue ?? match.executor.id.split(':')[1] ?? '').trim().toLowerCase();
+  return (match.executor.venue ?? '').trim().toLowerCase();
 }
 
 /**
@@ -103,7 +103,7 @@ function newSessionId(): string {
 
 function createInputOf(match: ExecutorMatch, executorSessionId: string): ExecutorSessionCreateInput {
   const executor = match.executor;
-  const pluginId = executor.venue ?? executor.id.split(':')[1] ?? 'unknown';
+  const pluginId = executor.venue ?? '';
   const kind = executor.kind ?? executor.market ?? 'spot';
   const account = match.account;
   const mode = account === undefined ? 'paper' : (account.mode === 'testnet' ? 'testnet' : 'live');
