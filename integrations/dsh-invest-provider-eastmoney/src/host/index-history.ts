@@ -16,6 +16,7 @@ import type { Bar, EgressPort, HistoryFacet, HistoryQuery } from 'dsh-invest';
 import { KLINE_BASE, KLINE_UT } from '../shared/descriptor.ts';
 import { fetchEastmoneyTrends } from './facets.ts';
 import { parseEastmoneyKline } from './facets.ts';
+import { classifyPacing, pacedFetchJson } from './pacing.ts';
 
 /** 三类 K 线共享的周期表。 */
 const KLT: Readonly<Record<string, number>> = { '1d': 101, '1w': 102, '1M': 103 };
@@ -102,7 +103,7 @@ export function eastmoneyIndexHistoryFacet(
         end: to > 0 ? stampOf(to) : '20500101',
         lmt: String(limit),
       });
-      const response = await port.fetchJson(`${baseUrl}/api/qt/stock/kline/get?${params.toString()}`);
+      const response = await pacedFetchJson(port, `${baseUrl}/api/qt/stock/kline/get?${params.toString()}`);
       if (response.status < 200 || response.status >= 300) {
         throw new Error(`东方财富${meta.label} K 线返回 HTTP ${response.status}。`);
       }
@@ -111,6 +112,8 @@ export function eastmoneyIndexHistoryFacet(
       return { bars: sliced.map(toBar) };
     },
     classifyError(error) {
+      const paced = classifyPacing(error);
+      if (paced !== undefined) return paced;
       if (error instanceof Error && /HTTP 429/.test(error.message)) return 'rate-limited';
       return undefined;
     },

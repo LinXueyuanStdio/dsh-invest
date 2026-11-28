@@ -76,7 +76,7 @@ describe('catalog', () => {
     expect(url.searchParams.get('fields')).toBe('f12,f13,f14');
   });
 
-  it('逐页读完:短页即停,重复代码按市场去重', async () => {
+  it('逐页读完:重复代码按市场去重,这一页没有新标的就停', async () => {
     const urls: string[] = [];
     const pages = [
       page([
@@ -99,6 +99,64 @@ describe('catalog', () => {
       '1.510050',
       '1.510300',
     ]);
+  });
+
+  it('上游把 pz 夹小：按真实行数推进后续页，不截断也不漏行', async () => {
+    const all = ['510050', '510300', '510500', '512880', '513100'];
+    const calls: string[] = [];
+    const http = async (url: string): Promise<{ status: number; body: unknown }> => {
+      const parsed = new URL(url);
+      const pn = Number(parsed.searchParams.get('pn'));
+      const pz = Number(parsed.searchParams.get('pz'));
+      calls.push(`${pn}:${pz}`);
+      // 不管 pz 要多大，上游只给 2 行；offset 按 pz 算。
+      const slice = all.slice((pn - 1) * Math.min(pz, 2), (pn - 1) * Math.min(pz, 2) + 2);
+      return {
+        status: 200,
+        body: page(slice.map((f12) => ({ f12, f13: 1, f14: '' })), all.length),
+      };
+    };
+    const instruments = await fetchCatalog('eastmoney.sh.etf', http, { pageSize: 5 });
+    expect(instruments.map((one) => one.code)).toEqual(all);
+    // 第一页按请求的 5 要，之后按真实的 2 推进。
+    expect(calls).toEqual(['1:5', '2:2', '3:2']);
+  });
+
+  it('被夹且 total 报成页大小：仍然读全（total 只在比这一页大时才算数）', async () => {
+    const all = ['510050', '510300', '510500', '512880', '513100'];
+    const http = async (url: string): Promise<{ status: number; body: unknown }> => {
+      const parsed = new URL(url);
+      const pn = Number(parsed.searchParams.get('pn'));
+      const pz = Number(parsed.searchParams.get('pz'));
+      const slice = all.slice((pn - 1) * pz, (pn - 1) * pz + 2);
+      // total 每次都只报这一页的行数 —— 夹小时的典型谎报。
+      return {
+        status: 200,
+        body: page(slice.map((f12) => ({ f12, f13: 1, f14: '' })), slice.length),
+      };
+    };
+    const instruments = await fetchCatalog('eastmoney.sh.etf', http, { pageSize: 5 });
+    expect(instruments.map((one) => one.code)).toEqual(all);
+    expect(instruments).toHaveLength(5);
+  });
+
+  it('total 可信且收够就停，不为最后一页多打一枪', async () => {
+    const all = ['510050', '510300', '510500', '512880', '513100', '588000', '588080', '561300'];
+    const calls: string[] = [];
+    const http = async (url: string): Promise<{ status: number; body: unknown }> => {
+      const parsed = new URL(url);
+      const pn = Number(parsed.searchParams.get('pn'));
+      const pz = Number(parsed.searchParams.get('pz'));
+      calls.push(`${pn}:${pz}`);
+      const slice = all.slice((pn - 1) * pz, (pn - 1) * pz + pz);
+      return {
+        status: 200,
+        body: page(slice.map((f12) => ({ f12, f13: 1, f14: '' })), all.length),
+      };
+    };
+    const instruments = await fetchCatalog('eastmoney.sh.etf', http, { pageSize: 5 });
+    expect(instruments).toHaveLength(8);
+    expect(calls).toEqual(['1:5', '2:5']);
   });
 
   it('HTTP 非 2xx 折成可读错误', async () => {

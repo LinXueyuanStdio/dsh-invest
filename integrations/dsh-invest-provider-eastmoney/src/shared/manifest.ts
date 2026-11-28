@@ -15,6 +15,7 @@ import { createEastmoneyQuoteFacet } from '../host/datasets.ts';
 import { eastmoneyExecutionFacet } from '../host/execution.ts';
 import { eastmoneyCatalogFacet, eastmoneyHistoryFacet, eastmoneyMarkets } from '../host/facets.ts';
 import { createEastmoneyEtfDriver, LAKE_CALENDAR, lakeMarketTypeOf } from '../host/lake.ts';
+import { pacedFetch } from '../host/pacing.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL, VENUES } from './descriptor.ts';
 import { eastmoneyIndexManifests } from './index-manifest.ts';
 import { eastmoneyOverseasManifests } from './overseas-manifest.ts';
@@ -53,7 +54,7 @@ export function eastmoneyLakeFacet(venue: string): LakeFacet {
     },
     map: { venue, marketType: lakeMarketTypeOf(venue) },
     create(port) {
-      const bars = createEastmoneyEtfDriver(venue, port.fetchJson as never);
+      const bars = createEastmoneyEtfDriver(venue, pacedFetch(port.fetchJson) as never);
       // 湖读市场元数据时看的是这一层；只给 bars 会丢掉 timeframes。
       return { id: bars.id, marketTypes: bars.marketTypes, kinds: bars.kinds, bars };
     },

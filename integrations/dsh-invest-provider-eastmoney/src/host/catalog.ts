@@ -19,10 +19,16 @@ import type { VenueSymbol } from 'dsh-invest';
 import { CATALOG_BASE, CATALOG_HOSTS, CATALOG_UT, venueDeclOf, type EastmoneyVenueId } from '../shared/descriptor.ts';
 import { eastmoneySymbolOf, marketOfField, type EastmoneyMarket } from './symbol.ts';
 
-/** 上游单页最多 100 条(`pz` 超过 100 会被夹回 100)。 */
-export const CATALOG_PAGE_SIZE = 100;
+/**
+ * 目录单页请求条数。
+ *
+ * 上游 `clist` 的 `pz` 没有 100 的硬上限（同一个接口上，社区实现按 200 取到过 496 个
+ * 板块）；但**被夹回时不报错**：行数少给，`total` 还可能跟着报成页大小。所以这里只是
+ * 「想要的」页大小，真实步长由 {@link fetchCatalog} 按上一页回来的行数自适应。
+ */
+export const CATALOG_PAGE_SIZE = 1000;
 
-/** 分页上限(100 × 100 = 1 万只);防止 `total` 恒缺席时的死循环。 */
+/** 翻页次数上限：`total` 恒缺席或恒谎报时防止死循环。 */
 export const CATALOG_MAX_PAGES = 100;
 
 /** 目录里的一只 ETF。 */
@@ -152,7 +158,7 @@ export async function fetchCatalog(
     readonly hosts?: readonly string[];
   } = {},
 ): Promise<EastmoneyInstrument[]> {
-  const pageSize = Math.max(1, Math.min(CATALOG_PAGE_SIZE, Math.floor(options.pageSize ?? CATALOG_PAGE_SIZE)));
+  let pageSize = Math.max(1, Math.min(CATALOG_PAGE_SIZE, Math.floor(options.pageSize ?? CATALOG_PAGE_SIZE)));
   const maxPages = Math.max(1, Math.floor(options.maxPages ?? CATALOG_MAX_PAGES));
   /*
    * 主机回退。`base` 只用于测试/代理镜像:给了它就**只**用那一台,避免用例
@@ -189,15 +195,32 @@ export async function fetchCatalog(
     }
 
     const parsed = parseCatalogPage(venue, body);
+    const before = out.length;
     for (const instrument of parsed.instruments) {
       const key = `${instrument.market}.${instrument.code}`;
       if (seen.has(key)) continue;
       seen.add(key);
       out.push(instrument);
     }
-    // 空页 / 短页 / 已到总数,三种都说明读完了。
-    if (parsed.rows === 0 || parsed.rows < pageSize) break;
-    if (parsed.total !== undefined && page * pageSize >= parsed.total) break;
+    /*
+     * 三个信号，任何一个成立就停：空页、这一页一条新的都没有（页被忽略，或越界页
+     * 回了最后一页）、`total` 可信（比这一页大）且已经收够。
+     *
+     * **不能只用短页判完**：`pz` 被夹小时每一页都比请求的短，短页不代表到底。
+     */
+    if (parsed.rows === 0) break;
+    if (out.length === before) break;
+    /*
+     * `total` 只在比这一页大时才当真 —— 被夹小 `pz` 时它会跟着报成页大小
+     * （参考实现对同一个接口的记录：496 个板块按 `pz=200` 取，`total` 也报 200）。
+     */
+    const total = parsed.total !== undefined && parsed.total > parsed.rows ? parsed.total : undefined;
+    if (total !== undefined && out.length >= total) break;
+    /*
+     * 这一页比请求的短：上游把 `pz` 夹小了。后续页按**真实行数**推进，否则下一页的
+     * offset 可能按请求值算，中间那几千只会被静默跳过；也就能靠「这一页没新增」收敛。
+     */
+    if (parsed.rows < pageSize) pageSize = parsed.rows;
   }
   return out;
 }
