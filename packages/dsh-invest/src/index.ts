@@ -251,6 +251,8 @@ import {
   type ActionResult,
   type InvestActionInfo,
 } from './shared/actions.ts';
+import { browserUrlOf, type BrowserProbeResult } from './shared/browser.ts';
+import { createBrowserProbe } from './host/browser/probe.ts';
 import type { PluginSourceInfo } from './shared/sources.ts';
 
 /** 插件名(loader 诊断用)。 */
@@ -848,6 +850,11 @@ export interface InvestHandlerExtras {
   telemetry?: (limit: number) => TelemetrySnapshot;
   /** `/health` 的观测段。 */
   observability?: () => ObservabilityStatus;
+  /**
+   * 内嵌探测（`GET /browser-probe?url=…`）：读目标站点的响应头，回答「这个页面
+   * 能不能被 iframe 内嵌」。缺席时该路由回 503（老装配 / 单测替身）。
+   */
+  browserProbe?: (url: string) => Promise<BrowserProbeResult>;
   /**
    * 客户端诊断日志的落盘口。
    *
@@ -1878,6 +1885,7 @@ function sendError(
  *  · GET|HEAD /dsh-invest/data/:venue/bars → `{ bars, asOf }`(接上 feed 时);
  *  · GET|HEAD /dsh-invest/datasets → dataset 目录;`GET /datasets/:id?params=` 读一份;
  *  · GET|HEAD /dsh-invest/data/:venue/calendar → `{ windows }`(开市窗口);
+ *  · GET|HEAD /dsh-invest/browser-probe?url= → `{ probe }`(目标站点能否被 iframe 内嵌);
  *  · 其余 → 404,响应里列出可用路由(免得下一个人靠猜)。
  *
  * `/chart`(等磁盘)与 `/data/...`(等上游)是异步的;其余路径在任何 `await`
@@ -1942,6 +1950,35 @@ export function createInvestHandler(
       return;
     }
     /*
+     * 内嵌探测：浏览器页打开一个外部链接之前问一次「这个站点允许被内嵌吗」。
+     *
+     * 拒绝内嵌的站点在 iframe 里只给一片空白，没有任何可捕获的错误，所以判据
+     * 只能由 host 读响应头（`x-frame-options` / `frame-ancestors`）拿到。只读头、
+     * 不读体；loopback 与非法地址在这里就拒（`browserUrlOf` 与页面共用）。
+     */
+    if (route === '/browser-probe') {
+      if (method !== 'GET' && method !== 'HEAD') {
+        sendError(res, route, 405, 'method-not-allowed', '只接受 GET。');
+        return;
+      }
+      if (extras?.browserProbe === undefined) {
+        sendError(res, route, 503, 'not-implemented', '这个部署没有接内嵌探测。');
+        return;
+      }
+      const rawUrl = new URL(raw, 'http://localhost').searchParams.get('url') ?? '';
+      const target = browserUrlOf(rawUrl);
+      if (target.kind !== 'ok') {
+        sendError(res, route, 400, 'bad-request', `不能探测这个地址(${target.reason})。`);
+        return;
+      }
+      sendJson(res, 200, { ok: true, probe: await extras.browserProbe(rawUrl) });
+      return;
+    }
+    /*
+     * 行情路由在方法门之前分派,但**只在 data 路径上 await**:把它对每个请求都
+     * `await` 一次,连 `/health` 都会晚一个微任务才写响应 —— 而同步调用本处理器的
+     * 既有代码(用例、verify.mjs)拿到的是「还没写」的替身。
+     */    /*
      * 只读遥测快照。与 `/health` 同一条门:loopback 才答,且不缓存。
      * 没有 extras.telemetry 的部署(单测直接构造处理器)回 503,不假装有一份空账本。
      */
@@ -2725,6 +2762,7 @@ export function createInvestHandler(
           `POST ${ROUTE_PREFIX}/provider-config/:id`,
           `GET ${ROUTE_PREFIX}/datasets`,
           `GET ${ROUTE_PREFIX}/datasets/:id`,
+          `GET ${ROUTE_PREFIX}/browser-probe`,
           `GET ${ROUTE_PREFIX}/watchlist`,
           `PUT ${ROUTE_PREFIX}/watchlist`,
           `GET ${ROUTE_PREFIX}/watchlist/quotes`,
@@ -5130,6 +5168,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           log: ctx.logger,
           telemetry: (limit) => observability.snapshot(limit),
           observability: () => observability.status(),
+          browserProbe: createBrowserProbe({ warn: (message) => { log.warn(message); } }),
           charts,
           backtestEngines,
           lake: async () => lakeRuntime.deps(),

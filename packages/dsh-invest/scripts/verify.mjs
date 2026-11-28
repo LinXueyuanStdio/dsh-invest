@@ -257,10 +257,23 @@ const telemetryWithLayer = call(
 check(telemetryWithLayer.statusCode === 200, 'GET /telemetry 有观测层 → 200', String(telemetryWithLayer.statusCode));
 check(json(telemetryWithLayer)?.ok === true && json(telemetryWithLayer)?.limit === 7,
   '/telemetry 回 ok 与限流后的条数', JSON.stringify(json(telemetryWithLayer)));
+// 内嵌探测:产物里真的挂上了这条路由,且地址门与页面共用(loopback 不进)。
+const probeHandler = host.createInvestHandler(TEST_PREFS, undefined, {
+  browserProbe: async (url) => ({ reachable: true, url, status: 200, xFrameOptions: 'DENY' }),
+});
+const probed = await callAsync(probeHandler, {
+  url: `/browser-probe?url=${encodeURIComponent('https://example.com/a')}`,
+});
+check(probed.statusCode === 200 && json(probed)?.probe?.xFrameOptions === 'DENY',
+  '/browser-probe 回探测结果', `${probed.statusCode} ${probed.body}`);
+const probeLocal = await callAsync(probeHandler, {
+  url: `/browser-probe?url=${encodeURIComponent('http://127.0.0.1:3000/')}`,
+});
+check(probeLocal.statusCode === 400, '/browser-probe 拒绝本机地址', String(probeLocal.statusCode));
 const missing = call(handler, { url: '/nope' });
 check(missing.statusCode === 404, '未知路由 → 404', String(missing.statusCode));
 check(
-  Array.isArray(json(missing)?.error?.routes) && json(missing).error.routes.length === 70,
+  Array.isArray(json(missing)?.error?.routes) && json(missing).error.routes.length === 71,
   '404 响应里列出可用路由(含 /actions、/charts、/settings、watchlist、update-check、行情与 lake 路由)',
   JSON.stringify(json(missing)?.error?.routes),
 );

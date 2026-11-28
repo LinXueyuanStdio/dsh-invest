@@ -58,7 +58,7 @@ import { INVEST_FEATURES, createInvestWorkbenchService } from './invest/service.
 import { createPages, type InvestPagesApi } from './invest/pages.ts';
 import { attachPageHistory } from './pages/back-history.ts';
 import { BROWSER_PAGE } from '../shared/pages.ts';
-import { BrowserPageView, browserPageTitle } from './pages/browser-page.tsx';
+import { browserPageTitle, createBrowserPage } from './pages/browser-page.tsx';
 import {
   installExternalLinkClicks,
   installExternalLinkTargets,
@@ -488,7 +488,7 @@ export function apply(ctx: ClientCtx): void {
   ctx.effect(() => pages.register({
     kind: BROWSER_PAGE,
     title: (params: Parameters<typeof browserPageTitle>[0], env) => browserPageTitle(params, env.t),
-    component: BrowserPageView,
+    component: createBrowserPage(),
   }), 'dsh-invest: browser page');
   /*
    * 宿主 Connection 的 WS 载体(桌面端的「自带 ws」)。页面在 `dsh-app://app` 下时

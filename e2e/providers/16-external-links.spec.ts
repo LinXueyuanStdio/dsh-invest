@@ -98,8 +98,21 @@ test('外部链接开关写进宿主偏好，左栏全局面板里点链接压�
   await expect(browserPage).toBeVisible({ timeout: 10_000 });
   await expect(browserPage.locator('.dsh-invest-browser-page-address')).toContainText('github.com');
   await expect(browserPage.locator('.dsh-invest-page-title')).toContainText('GitHub');
-  const src = await browserPage.locator('.dsh-invest-browser-page-frame').getAttribute('src');
-  expect(src).toContain('github.com');
+  /*
+   * GitHub 对所有页面回 `X-Frame-Options: DENY`：探测必须判死并给替代面板，
+   * 而不是一帧空白。这一条同时验证 host 的 `/browser-probe` 真的被调用、
+   * 响应头被读对。
+   */
+  const blocked = browserPage.locator('[data-testid="browser-page-blocked"]');
+  await expect(blocked).toBeVisible({ timeout: 25_000 });
+  await expect(blocked).toContainText('github.com');
+  await page.screenshot({ path: testInfo.outputPath('external-links-embed-blocked.png') });
+
+  // 「仍然加载」是用户明确的绕过：iframe 放回来，站点自己的策略仍可能不给内容。
+  const frame = browserPage.locator('[data-testid="browser-page-frame"]');
+  await browserPage.getByRole('button', { name: /^(Load anyway|仍然加载)$/ }).click({ timeout: 8_000 });
+  await expect(frame).toBeVisible({ timeout: 10_000 });
+  expect(await frame.getAttribute('src')).toContain('github.com');
   await page.screenshot({ path: testInfo.outputPath('external-links-browser-page.png') });
 
   // 5. 返回回到底下的工作台。
