@@ -1406,14 +1406,10 @@ describe('client 半注册', () => {
       ST_RISK_ID, LOCKUP_ID, LHB_ID,
       MONITOR_ID, ANOMALY_ID, IPO_ID, HOT_RANK_ID,
     ]);
-    // 热榜面的卡片组件:宿主元数据把这两张标成 board: 'hotboard'。
-    expect(registered.get('dsh-invest-home.hotboard.cards')).toEqual([LHB_ID, HOT_RANK_ID]);
-
     // 同页第二次挂载不重复注册(席位账本跨挂载不去重)。
     apply(ctx);
     expect(registered.get('dsh-invest-home.cards')).toHaveLength(15);
     expect(registered.get('dsh-invest-home.card-details')).toHaveLength(14);
-    expect(registered.get('dsh-invest-home.hotboard.cards')).toHaveLength(2);
   });
 
   it('账本里已经坐着的 id 不再注册', () => {
@@ -1444,7 +1440,6 @@ describe('client 半注册', () => {
       ST_RISK_ID, LOCKUP_ID, LHB_ID, MONITOR_ID, ANOMALY_ID, IPO_ID, HOT_RANK_ID,
     ]);
     expect(registered.get('dsh-invest-home.card-details')).toHaveLength(14);
-    expect(registered.get('dsh-invest-home.hotboard.cards')).toEqual([LHB_ID, HOT_RANK_ID]);
   });
 });
 

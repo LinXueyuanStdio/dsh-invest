@@ -3806,7 +3806,6 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
     },
     {
       id: LHB_DATASET,
-      board: 'hotboard',
       name: { zh: '全市场龙虎榜', en: 'Dragon-tiger list' },
       description: { zh: '最近一个交易日的全部 A 股上榜记录', en: 'Every A-share billboard entry for the latest session' },
       defaultSpan: 1,
@@ -3839,7 +3838,6 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
     },
     {
       id: HOT_RANK_DATASET,
-      board: 'hotboard',
       name: { zh: '人气榜', en: 'Popularity rank' },
       description: { zh: '东财人气排名与名次变化', en: 'Eastmoney popularity ranking' },
       defaultSpan: 1,

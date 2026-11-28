@@ -19,7 +19,6 @@ import type {
   HomeCardDetailsSlotName,
   HomeCardsSlotName,
   HomeCardProps,
-  HomeHotBoardCardsSlotName,
 } from 'dsh-invest-home/client/service';
 import type {
   InstrumentDetailFace,
@@ -76,9 +75,6 @@ const HOME_CARDS_SLOT: HomeCardsSlotName = 'dsh-invest-home.cards';
 
 /** 卡片详情组件席位。 */
 const HOME_CARD_DETAILS_SLOT: HomeCardDetailsSlotName = 'dsh-invest-home.card-details';
-
-/** 热榜卡片组件席位:宿主元数据用 `board: 'hotboard'` 注册的卡片只能挂在这里。 */
-const HOME_HOTBOARD_CARDS_SLOT: HomeHotBoardCardsSlotName = 'dsh-invest-home.hotboard.cards';
 
 /** 首页席位面的最小形状(只声明用到的方法)。 */
 interface SlotsLike {
@@ -144,14 +140,6 @@ const CARDS: readonly ComponentSpec<HomeCardProps>[] = [
   { id: HOT_RANK_DATASET, Component: SignalCard },
 ];
 
-/**
- * 热榜面的两张卡:宿主元数据把它们的 `board` 标成 `hotboard`,组件必须挂到热榜
- * 卡片席位(发现席位的 renderSlot 看不到它们)。
- */
-const HOTBOARD_CARDS: readonly ComponentSpec<HomeCardProps>[] = [
-  { id: LHB_DATASET, Component: LhbCard },
-  { id: HOT_RANK_DATASET, Component: SignalCard },
-];
 
 /** 六个详情,与卡片同 id 对齐。 */
 const DETAILS: readonly ComponentSpec<HomeCardDetailProps>[] = [
@@ -406,6 +394,5 @@ export function apply(ctx: ClientCtx): void {
   mounted.add(slots);
   ctx.effect(() => () => { mounted.delete(slots); }, 'eastmoney:mount-guard');
   injectSlot(ctx, slots, HOME_CARDS_SLOT, CARDS, 'eastmoney:cards');
-  injectSlot(ctx, slots, HOME_HOTBOARD_CARDS_SLOT, HOTBOARD_CARDS, 'eastmoney:hotboard-cards');
   injectSlot(ctx, slots, HOME_CARD_DETAILS_SLOT, DETAILS, 'eastmoney:card-details');
 }
