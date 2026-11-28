@@ -18,9 +18,10 @@
  */
 import { attempt, attemptEchoed, npmCommand } from './process.mjs';
 import {
-  CHANNEL_TAGS, channelPublishProblem, dualOccupancyProblem, isPrerelease, parseChannel, tagOfChannel,
+  CHANNEL_TAGS, channelMemberDecision, dualOccupancyProblem, installDependencies, isPrerelease,
+  parseChannel, tagOfChannel,
 } from './channels.mjs';
-import { integrityOf, packedMembers } from './tarball.mjs';
+import { CHANNEL_MARKER_FILE, integrityOf, packedMembers, readChannelMarker } from './tarball.mjs';
 
 /**
  * 三态查询问哪个 registry。
@@ -175,7 +176,7 @@ async function publishTarball(member, distTag, deps) {
  * `channel` 与 `distTag` 互斥:前者带通道判据(latest 只收非预发布版本号、next 必须
  * 高于 latest、已发布版本不能借发布挂新 tag),后者是低级逃生口。
  * @param directory - 含 `publish-order.txt` 的目录。
- * @param overrides - 注入点与选项:channel / distTag / dryRun / provenance / members / npm / registry / tags / integrity / attempt / log / sleep / spacingMs / publish。
+ * @param overrides - 注入点与选项:channel / distTag / dryRun / provenance / members / marker / npm / registry / tags / integrity / attempt / log / sleep / spacingMs / publish。
  * @returns `{published, skipped}`。
  */
 export async function publishRelease(directory, overrides = {}) {
@@ -208,9 +209,18 @@ export async function publishRelease(directory, overrides = {}) {
     registry: member.registry ?? DEFAULT_REGISTRY,
   }));
 
-  // tag 的归属要在任何上传之前一次性问清 —— 发到一半才发现 tag 冲突,已经发出去的
-  // 那几个版本是收不回来的。
+  // 通道标记与每个成员的决定,都要在任何上传之前一次性问清 —— 发到一半才发现
+  // tag 冲突或成员不属于这条通道,已经发出去的那几个版本是收不回来的。
+  const decisions = new Map();
   if (channel !== undefined) {
+    const marker = overrides.marker ?? (overrides.members === undefined ? readChannelMarker(directory) : undefined);
+    if (overrides.members === undefined && marker === undefined) {
+      throw new Error(`${directory} 里没有 ${CHANNEL_MARKER_FILE};先跑 pack --channel ${channel} 重新打包`);
+    }
+    if (marker !== undefined && marker.channel !== channel) {
+      throw new Error(`这个目录属于 ${JSON.stringify(marker.channel)} 通道,不能用 --channel ${channel} 发布`);
+    }
+    const excluded = Array.isArray(marker?.excluded) ? marker.excluded : [];
     if (channel === 'latest') {
       const prerelease = members.find((member) => isPrerelease(member.version));
       if (prerelease !== undefined) {
@@ -222,13 +232,17 @@ export async function publishRelease(directory, overrides = {}) {
       const current = tags(member.name, member.registry);
       const dual = dualOccupancyProblem(current);
       if (dual !== undefined) throw new Error(`${member.name}: ${dual};先跑 promote 收尾`);
-      const problem = channelPublishProblem({
+      const decision = channelMemberDecision({
         channel,
         version: member.version,
         tags: current,
         published: state.kind === 'present',
+        dependencies: installDependencies(member.manifest),
+        excluded,
       });
-      if (problem !== undefined) throw new Error(problem);
+      if (decision.action === 'refuse') throw new Error(`${member.name}: ${decision.reason}`);
+      if (decision.action === 'skip') log(`${member.name}@${member.version}: ${decision.reason}`);
+      decisions.set(member.name, decision);
     }
     log(`发布通道 ${channel} → ${CHANNEL_TAGS[channel]}`);
   } else if (distTag !== undefined) {
@@ -241,6 +255,11 @@ export async function publishRelease(directory, overrides = {}) {
   let skipped = 0;
   for (const [index, member] of members.entries()) {
     const progress = `[${index + 1}/${members.length}]`;
+    if (decisions.get(member.name)?.action === 'skip') {
+      log(`${progress} ${member.name}@${member.version} 跳过`);
+      skipped += 1;
+      continue;
+    }
     const state = registry(member.name, member.version, member.registry);
 
     if (state.kind === 'present') {

@@ -96,35 +96,44 @@ pnpm --filter dsh-invest exec vitest run -t "服务到达时序"              # 
 
 | 命令 | 做什么 | 要什么 |
 |---|---|---|
-| `pnpm run release:order` | 谁必须先上 registry；清单层面的全部否决项（`workspace:` 协议、`publishConfig.access`、private 包被依赖、安装边成环） | 只读 checkout |
-| `pnpm run release:pack` | 按那个次序打包进 `dist/npm/`，写下 `publish-order.txt` | 已构建的 `lib/` 与 CLI 的 `bin/` |
-| `pnpm run release:verify-installed` | 把刚打的 tarball 装进一次性消费者，证明用户装得上 | 网络 |
-| `pnpm run release:publish` | 按次序上传；对着 registry 三态决定发还是跳过 | npm 凭据 |
+| `node scripts/release.mjs order [--channel latest\|next]` | 谁必须先上 registry；清单层面的全部否决项（`workspace:` 协议、`publishConfig.access`、private 包被依赖、安装边成环、通道成员与依赖边） | 只读 checkout |
+| `node scripts/release.mjs pack --channel latest\|next` | 按该通道的次序打包进 `dist/npm/<channel>/`，写 `publish-order.txt` 与 `channel.json` | 已构建的 `lib/` 与 CLI 的 `bin/` |
+| `node scripts/release.mjs verify-installed --channel latest\|next` | 把该通道的 tarball 装进一次性消费者，并断言别的通道的包没被拉进来 | 网络 |
+| `node scripts/release.mjs publish --channel latest\|next` | 按次序上传；对着 registry 决定发、跳过还是拒绝 | npm 凭据 |
 
 - **顺序为什么是硬的**：`dsh-invest-workbench` 的 `dependencies` 指着除 `cli` 外的全部组件。它先发，
   用户 `pnpm add` 就会失败 —— 而那个错报在 registry 那一侧，和我们自己的代码无关。
   拓扑排序让组合包必然排在最后。
 - **重跑是安全的**：registry 上已有这个版本、且 tarball 的 sha512 与 `dist.integrity` 相同就跳过；
   不同则**失败**——那说明改了东西没升版本号。发到一半断了，重跑会从断点继续。
-- **两条发布通道，名字就是 npm dist-tag**：`publish --channel latest` 打正式版（不带 tag 的安装
-  拿到的就是它），只接受不带预发布后缀的版本号，且要求 HEAD 正好打在 `v<核心版本>` 上、
-  这个 tag 在 `main` 上；`publish --channel next` 打候选版，版本必须高于 `latest` 上的版本。
-  同一版本不允许同时占两个 tag —— 把 `next` 上的版本搬到 `latest` 用 `promote`：
+- **两条发布通道，名字就是 npm dist-tag**：`latest` 是正式版（不带 tag 的安装拿到的就是它），
+  `next` 是候选版。每个包用清单里的 `dsh.releaseChannels` 声明自己发哪条（缺省两条都发，
+  例如实验包写 `["next"]`）。`order` 会守住一条硬规则：**一个包的发布通道必须是它全部依赖的
+  通道的子集** —— 依赖边是隔离边界，dist-tag 不是（版本范围会跨 tag 解析）。所以正式包里
+  一旦有人依赖仅预发布的包，`order --channel latest` 直接失败。
+  - `latest`：只收不带预发布后缀的版本号；要求 HEAD 正好打在 `v<核心版本>` 上且在 `main` 上；
+    已发布版本不能借发布挂新 tag（换通道必须 `promote`）。
+  - `next`：滚动线 —— 版本必须高于 `latest`，已发布但不在 `next` 上的成员**跳过**，
+    只发真正变了的包。打包目录按通道分开，`channel.json` 记住成员与被排除的包。
+  - 晋升：
 
   ```bash
-  node scripts/release.mjs publish --channel next          # 候选:发到 next
-  node scripts/release.mjs promote                          # 晋升:next → latest,并删掉 next
+  node scripts/release.mjs pack --channel next --out dist/npm/next
+  node scripts/release.mjs publish --channel next --from dist/npm/next
+  node scripts/release.mjs promote --from dist/npm/next [--only 包名,...]
   ```
 
-  `promote` 不重新打包：它拿 `dist/npm/` 里那份 tarball 与 registry 的 integrity 对照，然后搬 tag。
-  设置 → 关于 里显示的就是这两个 tag，可以直接和 `npm dist-tag ls dsh-invest-workbench` 对照。
+  `promote` 拿 `next` 目录里的 tarball 与 registry 的 integrity 对照后搬 tag，不重新打包；
+  目录里不在 `next` 上的成员跳过；依赖仍停在 `next` 上时先晋升依赖。`--only` 用来只搬
+  一个包（被点名却不在 `next` 上会拒绝）。
 - **本机发**：`npm login` 一次（凭据落在 `~/.npmrc`）。`release:publish` 调的是
   `npm publish <tarball>`，所以 PATH 里要有 npm —— 只有 pnpm 不够（`pnpm publish` 会自己
   再打一次包，发出去的就不是验过的那份字节）。
 - **CI 发**：Actions 手动跑 [`release.yml`](./.github/workflows/release.yml)，选通道（默认 `latest`）。
   它比本地多两件事：完整 `check:all`、`--provenance`（要 `secrets.NPM_TOKEN` 与公开仓库）。
   `latest` 在 CI 里同样要求 tag 与 `package.json` 一致、且 tag 在 `main` 上；`next` 跳过 tag
-  校验，也不建 GitHub Release。**第一次跑把 `dry_run` 打开**，先看它打算发什么。
+  校验，也不建 GitHub Release。打包与装一遍都按所选通道走各自的目录。
+  **第一次跑把 `dry_run` 打开**，先看它打算发什么。
 - **profile 里装的插件不会自动更新**：升级要先卸载再装。
 
 ## 🕳️ 会咬人的坑

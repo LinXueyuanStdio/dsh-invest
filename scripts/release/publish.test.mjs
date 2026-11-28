@@ -214,6 +214,65 @@ test('通道发布:上次晋升搬到一半(两个 tag 同名)时先收尾', asy
   assert.deepEqual(calls.published, []);
 });
 
+test('next 滚动线:已发布但不在 next 上的成员跳过,不按内容不同报错', async () => {
+  const states = new Map([['a@0.9.0', { kind: 'present', integrity: 'sha512-别的' }]]);
+  const { options, calls } = harness({
+    states,
+    options: {
+      members: [{ tarball: '/p/a.tgz', name: 'a', version: '0.9.0' }],
+      channel: 'next',
+      tags: () => new Map([['latest', '0.8.0']]),
+    },
+  });
+  const result = await publishRelease('/packed', options);
+  assert.deepEqual(calls.published, []);
+  assert.deepEqual(result, { published: 0, skipped: 1 });
+});
+
+test('latest 通道:已发布但不在 latest 上的成员拒绝(换通道走 promote)', async () => {
+  const states = new Map([['a@0.9.0', { kind: 'present', integrity: 'sha512-/p/a.tgz' }]]);
+  const { options, calls } = harness({
+    states,
+    options: {
+      members: [{ tarball: '/p/a.tgz', name: 'a', version: '0.9.0' }],
+      channel: 'latest',
+      tags: () => new Map([['latest', '0.8.0']]),
+    },
+  });
+  await assert.rejects(() => publishRelease('/packed', options), /请用 promote/u);
+  assert.deepEqual(calls.published, []);
+});
+
+test('latest 通道:依赖仅预发布包的成员跳过,不把实验包带上正式线', async () => {
+  const { options, calls } = harness({
+    options: {
+      members: [{
+        tarball: '/p/a.tgz',
+        name: 'a',
+        version: '1.1.0',
+        manifest: { dependencies: { 'dsh-invest-canvas': 'workspace:*' } },
+      }],
+      channel: 'latest',
+      marker: { channel: 'latest', excluded: ['dsh-invest-canvas'] },
+      tags: () => new Map([['latest', '1.0.0']]),
+    },
+  });
+  const result = await publishRelease('/packed', options);
+  assert.deepEqual(calls.published, []);
+  assert.deepEqual(result, { published: 0, skipped: 1 });
+});
+
+test('目录的通道与 --channel 不一致:拒绝', async () => {
+  const { options, calls } = harness({
+    options: {
+      channel: 'latest',
+      marker: { channel: 'next', excluded: [] },
+    },
+  });
+  await assert.rejects(() => publishRelease('/packed', options), /这个目录属于 "next" 通道/u);
+  assert.deepEqual(calls.published, []);
+});
+
 test('channel 与 dist-tag 互斥', async () => {
   const { options } = harness({ options: { channel: 'latest', distTag: 'next' } });
   await assert.rejects(() => publishRelease('/packed', options), /不能同时用/u);

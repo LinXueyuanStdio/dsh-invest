@@ -480,6 +480,8 @@ pnpm run check:all   # pine 构建 → 核心 check:all(含 build/typecheck/veri
 顺带守住「包间依赖一律 `workspace:`」;后者用 node 自带的 test runner 钉住它的判据。
 
 要真发版时走同一条链的另外三步(`pack` → `verify-installed` → `publish`)。
+三步都要带 `--channel latest|next`:每个包用清单里的 `dsh.releaseChannels` 声明自己发哪条,
+打包目录与 `channel.json` 按通道分开;`latest` 成员不得依赖仅 `next` 的包。
 四步的分工、各步要什么、凭据放在哪,见 [CONTRIBUTING.md](CONTRIBUTING.md#-发布)。
 顺序错了的症状是用户 `pnpm add` **直接失败**,而那个错报在 registry 那一侧,
 和我们自己的代码没有关系。

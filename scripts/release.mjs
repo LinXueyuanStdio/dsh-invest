@@ -11,18 +11,20 @@
  * 要网络,第四步要 token。混在一起会让"只想看一眼顺序"的人也被迫提供 token。
  *
  * 用法:
- *   node scripts/release.mjs order
- *   node scripts/release.mjs pack      [--out dist/npm]
- *   node scripts/release.mjs verify-installed [--from dist/npm]
- *   node scripts/release.mjs publish   --channel latest|next [--from dist/npm] [--dry-run] [--provenance]
- *   node scripts/release.mjs promote   [--from dist/npm] [--dry-run]
+ *   node scripts/release.mjs order             [--channel latest|next]
+ *   node scripts/release.mjs pack              --channel latest|next [--out dist/npm/<channel>]
+ *   node scripts/release.mjs verify-installed  --channel latest|next [--from dist/npm/<channel>]
+ *   node scripts/release.mjs publish           --channel latest|next [--from ...] [--dry-run] [--provenance]
+ *   node scripts/release.mjs promote           [--from dist/npm/next] [--only pkg,...] [--dry-run]
  *
- * 两条通道的名字就是 npm dist-tag:`latest`(npm 默认安装目标)与 `next`。发布一条
- * 通道只发新版本;把 `next` 上的候选版本搬到 `latest` 是 `promote`,不重新打包。
+ * 两条通道的名字就是 npm dist-tag:`latest`(npm 默认安装目标)与 `next`。
+ * 每个包用 package.json 的 `dsh.releaseChannels` 声明自己发哪几条通道(缺省两条);
+ * 打包目录按通道分开(dist/npm/<channel>),`channel.json` 记住成员与被排除的包。
+ * 发布一条通道只发新版本;把 `next` 上的候选版本搬到 `latest` 是 `promote`,不重新打包。
  *
  * 走 pnpm 时不要加 `--`:pnpm 会把 `--` 原样传进来。`pnpm run release:publish --dry-run`。
  */
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { attempt, capture, isEntry } from './release/process.mjs';
 import { parseChannel } from './release/channels.mjs';
@@ -95,11 +97,27 @@ function spawnStatus(command, args) {
   return attempt(command, args, { cwd: root }).status ?? 1;
 }
 
+/** 一条通道的默认打包目录。 */
+function channelDirectory(channel) {
+  return join(DEFAULT_OUTPUT, channel);
+}
+
 /** 读 workspace 并算计划;顺带把顺序打出来。 */
-async function planned() {
+async function planned(channel) {
   const members = await readWorkspace(root);
-  const plan = planRelease(members);
+  const plan = planRelease(members, channel === undefined ? {} : { channel });
   return { members, plan };
+}
+
+/**
+ * 命令要求的通道。
+ * @param value - `--channel`。
+ * @param command - 命令名(报错用)。
+ * @returns 通道。
+ */
+function requiredChannel(value, command) {
+  if (value === undefined) throw new Error(`${command} 需要 --channel latest|next`);
+  return parseChannel(value);
 }
 
 async function main() {
@@ -113,6 +131,7 @@ async function main() {
       from: { type: 'string' },
       channel: { type: 'string' },
       'dist-tag': { type: 'string' },
+      only: { type: 'string' },
       'dry-run': { type: 'boolean' },
       provenance: { type: 'boolean' },
       'require-tag': { type: 'string' },
@@ -121,26 +140,27 @@ async function main() {
   const command = positionals[0] ?? 'order';
 
   if (command === 'order') {
-    const { plan } = await planned();
+    const { plan } = await planned(values.channel === undefined ? undefined : parseChannel(values.channel));
     process.exitCode = reportPlan(plan) ? 0 : 1;
     return;
   }
 
   if (command === 'pack') {
-    const { plan } = await planned();
+    const channel = requiredChannel(values.channel, 'pack');
+    const { plan } = await planned(channel);
     if (!reportPlan(plan)) {
       console.error('\n计划不成立,不打包。');
       process.exitCode = 1;
       return;
     }
     console.log('');
-    await packRelease({ root, plan, destination: resolve(root, values.out ?? DEFAULT_OUTPUT) });
+    await packRelease({ root, plan, destination: resolve(root, values.out ?? channelDirectory(channel)) });
     return;
   }
 
   if (command === 'publish') {
-    const directory = resolve(root, values.from ?? DEFAULT_OUTPUT);
     const channel = values.channel === undefined ? undefined : parseChannel(values.channel);
+    const directory = resolve(root, values.from ?? (channel === undefined ? DEFAULT_OUTPUT : channelDirectory(channel)));
     if (channel !== undefined && values['dist-tag'] !== undefined) {
       throw new Error('--channel 与 --dist-tag 不能同时用');
     }
@@ -156,14 +176,25 @@ async function main() {
   }
 
   if (command === 'promote') {
-    const directory = resolve(root, values.from ?? DEFAULT_OUTPUT);
+    const directory = resolve(root, values.from ?? channelDirectory('next'));
     requireLatestSource(packedMembers(directory));
-    await promoteRelease(directory, { dryRun: values['dry-run'] === true });
+    const only = values.only === undefined
+      ? undefined
+      : values.only.split(',').map((one) => one.trim()).filter((one) => one !== '');
+    await promoteRelease(directory, {
+      ...(only === undefined ? {} : { only }),
+      dryRun: values['dry-run'] === true,
+    });
     return;
   }
 
   if (command === 'verify-installed') {
-    await verifyInstalled({ root, directory: resolve(root, values.from ?? DEFAULT_OUTPUT) });
+    const channel = requiredChannel(values.channel, 'verify-installed');
+    await verifyInstalled({
+      root,
+      channel,
+      directory: resolve(root, values.from ?? channelDirectory(channel)),
+    });
     return;
   }
 

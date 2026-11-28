@@ -65,7 +65,7 @@ Status: proposed（2026-11-28；未实现，待确认后开工）
 ### D3 按通道打包
 
 - 目录：`dist/npm/<channel>/`，内含 `publish-order.txt` 与新增的
-  `channel.json`（`{"channel":"latest"}` 或 `{"channel":"next"}`）。
+  `channel.json`（`{ channel, members, excluded }`：这条通道的成员与这次被排除的包）。
 - `pack --channel <c>`：只打该通道的成员，按该子集的拓扑顺序（canvas 在它的依赖之后）。
 - `pack` 不带 `--channel` 时报错，避免两个集合混进同一目录；根脚本给 `latest` 默认。
 - `publish` / `promote` 校验 `channel.json` 与 `--channel` 一致，防混目录。
@@ -91,10 +91,11 @@ Status: proposed（2026-11-28；未实现，待确认后开工）
 
 ### D5 promote 按子集
 
-- `promote --from dist/npm/<channel>` 只处理该目录里的成员（通常只有 canvas，
-  或毕业时的 workbench）。
-- 守卫：被晋升成员的依赖闭包不得包含**仍是 next-only** 的成员；顺序是被依赖者先晋升。
-- 晋升后删掉 `next` tag；目录里已经指向 `latest` 的成员幂等跳过。
+- `promote --from dist/npm/next` 只从 `next` 的候选目录搬；目录里不在 `next` 上的
+  成员**跳过**（一个目录通常含全量成员）。
+- `--only pkg,...` 把范围再收窄；被点名却不在 `next` 上时**拒绝**，不静默跳过。
+- 守卫：被晋升成员的直接依赖若仍在 `next` 上，先晋升依赖，否则拒绝。
+- 晋升后删掉 `next` tag；已经指向 `latest` 的成员幂等跳过。
 
 ### D6 更新检查
 
@@ -139,7 +140,7 @@ node scripts/release.mjs publish --channel next --from dist/npm/next
 4. `publish --channel latest` 不上传 canvas；把 next 目录传给 `--channel latest` 被拒。
 5. `verify-installed --channel latest` 的安装树里没有 canvas；
    `--channel next` 的树里有。
-6. `promote` 只搬目录里的成员；依赖仍是 next-only 时拒绝。
+6. `promote` 跳过目录里不在 next 上的成员；`--only` 点名时拒绝；依赖仍在 next 上时拒绝。
 7. 本地同时装 workbench@latest 与 canvas@next：插件页两个 bundle，
    workbench 的组件列表里没有 canvas。
 

@@ -97,13 +97,13 @@ jobs:
       # 命令行是唯一带 bin 的包:它的 bin/ 不是版本库里的文件,pack 之前必须构建过,
       # 否则打出的 tarball 装得上却没有 dsh-invest 这条命令(release:pack 会当场拦住)。
       - name: 打包(按发布顺序)
-        run: pnpm run release:pack
+        run: node scripts/release.mjs pack --channel "${{ inputs.channel }}"
 
       # 唯一能证明"用户装得上"的一步:把刚打出来的 tarball 装进一个一次性消费者,
       # 再验每个包解析得到、每个 workspace 内部依赖也解析得到。
       # 打包目录自洽、publish 三态都对,都推不出这一条。
       - name: 装一遍(证明用户装得上)
-        run: pnpm run release:verify-installed
+        run: node scripts/release.mjs verify-installed --channel "${{ inputs.channel }}"
 
       # 上传只认 `dist/npm/` 里那些字节:pack 之后 checkout 再怎么变都不影响发出去的东西。
       #
