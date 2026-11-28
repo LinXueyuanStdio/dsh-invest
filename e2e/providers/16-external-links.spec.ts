@@ -11,7 +11,7 @@
 import { expect, test } from '@playwright/test';
 import { appUrl, passModalGates, suppressOnboarding } from '../trading/helpers.ts';
 
-/** 打开 Plugins 页并进入「投资」详情页。 */
+/** 打开 Plugins 页并进入工作台详情页（桌面端装的就是这一页）。 */
 async function openInvestPluginPage(page: import('@playwright/test').Page): Promise<void> {
   const plugins = page.getByRole('button', { name: /^Plugins$|^插件$/ }).first();
   for (let attempt = 0; attempt < 8; attempt += 1) {
@@ -19,10 +19,19 @@ async function openInvestPluginPage(page: import('@playwright/test').Page): Prom
     if (await plugins.click({ timeout: 3_000 }).then(() => true, () => false)) break;
     await page.waitForTimeout(500);
   }
-  const card = page.getByRole('button', { name: /^(View|查看) (投资|Invest)$/ }).first();
-  await expect(card).toBeVisible({ timeout: 20_000 });
-  await card.click({ timeout: 10_000 });
+  /*
+   * 两种安装形态都认：桌面端装的是工作台组合包（`dsh-invest-workbench`，内核是它的
+   * 一行），开发机/CI 的 e2e profile 装的是内核本身。偏好卡片现在两边都在，所以
+   * 哪一个卡片在场就打开哪一个 —— 断言的是「插件详情页上有这张卡片」。
+   */
+  const workbenchCard = page.getByRole('button', { name: /^(View|查看) (DSH Invest Workbench|大烧货投资)/ }).first();
+  const coreCard = page.getByRole('button', { name: /^(View|查看) (投资|Invest)$/ }).first();
+  await expect(coreCard.or(workbenchCard)).toBeVisible({ timeout: 20_000 });
+  const workbench = (await workbenchCard.count()) > 0;
+  await (workbench ? workbenchCard : coreCard).click({ timeout: 10_000 });
   await expect(page.getByTestId('settings-board')).toBeVisible({ timeout: 20_000 });
+  // 工作台页上偏好卡片与数据源总览并存（卡片排在总览前面）；内核页没有总览。
+  if (workbench) await expect(page.getByTestId('plugin-summary')).toBeVisible({ timeout: 20_000 });
 }
 
 /** 外部链接那一行的下拉触发按钮（可访问名称带当前取值）。 */
