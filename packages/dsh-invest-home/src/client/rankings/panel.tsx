@@ -16,7 +16,7 @@ import { DICT_EN } from '../i18nEn.ts';
 import { DICT_ZH, type DictKey } from '../i18nZh.ts';
 import { SurfaceBoundary } from '../surface-boundary.tsx';
 import { useRankingFeed } from './feed.ts';
-import { formatRankingValue, toneOf } from './format.ts';
+import { formatRankingValue, localizedText, toneOf } from './format.ts';
 import type {
   RankingEntry,
   RankingPanelComponent,
@@ -48,10 +48,6 @@ function clockOf(asOf: number): string {
 function interp(template: string, params: Record<string, string | number>): string {
   return template.replace(/\{(\w+)\}/g, (match: string, name: string) =>
     (Object.hasOwn(params, name) ? String(params[name]) : match));
-}
-
-function nameOf(locale: string | undefined, label: RankingEntry['label']): string {
-  return locale?.toLowerCase().startsWith('en') === true ? label.en : label.zh;
 }
 
 function Row(props: {
@@ -123,7 +119,7 @@ function DefaultRows(props: {
         key: column.key,
         className: 'dsh-invest-home-ranking-metric',
         'data-tier': column.tier ?? 'primary',
-      }, nameOf(locale, column.label)))),
+      }, localizedText(locale, column.label)))),
     createElement('ol', { className: 'dsh-invest-home-ranking-list' },
       visible.map((row, index) => createElement(Row, {
         key: row.key,
