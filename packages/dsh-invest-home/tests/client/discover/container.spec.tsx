@@ -84,6 +84,55 @@ function makeData(): FakeData {
   };
 }
 
+/** 可控的 IntersectionObserver:逐卡触发进出视口。 */
+class FakeIntersectionObserver {
+  static instances: FakeIntersectionObserver[] = [];
+
+  readonly observed: Element[] = [];
+  disconnected = false;
+  private readonly callback: IntersectionObserverCallback;
+
+  constructor(callback: IntersectionObserverCallback, _options?: IntersectionObserverInit) {
+    this.callback = callback;
+    FakeIntersectionObserver.instances.push(this);
+  }
+
+  observe(node: Element): void {
+    this.observed.push(node);
+  }
+
+  unobserve(): void {
+    /* 用例不关心单项取消 */
+  }
+
+  disconnect(): void {
+    this.disconnected = true;
+  }
+
+  enter(): void {
+    this.fire(true);
+  }
+
+  leave(): void {
+    this.fire(false);
+  }
+
+  private fire(isIntersecting: boolean): void {
+    this.callback(
+      [{ isIntersecting } as IntersectionObserverEntry],
+      this as unknown as IntersectionObserver,
+    );
+  }
+}
+
+/** 找到观察某张卡的观察器(观察目标就是那个卡槽)。 */
+function observerOf(cardId: string): FakeIntersectionObserver | undefined {
+  return FakeIntersectionObserver.instances.find((one) => {
+    const node = one.observed[0];
+    return node instanceof Element && node.getAttribute('data-card-id') === cardId;
+  });
+}
+
 /** 按 seed 拼一条 joined 视图。 */
 function viewOf(
   seed: HomeCardSeed,
@@ -177,6 +226,7 @@ afterEach(() => {
   mounted = undefined;
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 /** 基础 props。 */
@@ -251,6 +301,43 @@ describe('DiscoverContainer:布局', () => {
     expect(ids).toEqual([...REGISTERED].sort());
     // 订阅面是五参数:最后一个 onStatus 不能丢。
     expect(data.subscribe.mock.calls[0]).toHaveLength(5);
+  });
+
+  it('subscribes only visible cards, releasing them on scroll-out and re-subscribing on return', async () => {
+    vi.useFakeTimers();
+    FakeIntersectionObserver.instances = [];
+    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
+    const data = makeData();
+    mounted = mount(createElement(DiscoverContainer, propsOf(
+      data.api,
+      snapshotOf({ available: new Set(REGISTERED) }),
+      componentsOf(REGISTERED, StateBody),
+    )));
+
+    // 一张卡都还没进入视口:300ms 防抖之后也不许订阅。
+    await advance(300);
+    expect(data.subscribe).not.toHaveBeenCalled();
+
+    const hotStocks = observerOf('eastmoney:hot-stocks');
+    expect(hotStocks).toBeDefined();
+    await flush(() => { hotStocks?.enter(); });
+    await advance(300);
+    expect(data.subscribe).toHaveBeenCalledTimes(1);
+    expect(data.subscribe.mock.calls[0]?.[0]).toBe('eastmoney:hot-stocks');
+
+    await flush(() => { data.emit('eastmoney:hot-stocks', { data: { n: 1 }, asOf: 5 }); });
+    expect(mounted.text()).toContain('值:{"n":1}');
+
+    // 滚出视口:退订,已经画出来的画面留着。之后的新帧不再进来。
+    await flush(() => { hotStocks?.leave(); });
+    await flush(() => { data.emit('eastmoney:hot-stocks', { data: { n: 2 }, asOf: 6 }); });
+    expect(mounted.text()).toContain('值:{"n":1}');
+    expect(mounted.text()).not.toContain('值:{"n":2}');
+
+    // 滚回来:重新订阅(store 的 1s 宽限决定要不要真退)。
+    await flush(() => { hotStocks?.enter(); });
+    await advance(300);
+    expect(data.subscribe).toHaveBeenCalledTimes(2);
   });
 
   it('renders only enabled rows and skips ids the catalog no longer knows', async () => {

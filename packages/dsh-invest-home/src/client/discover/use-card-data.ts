@@ -3,10 +3,10 @@
  *
  * 四条纪律:
  *
- * 1. **只订阅一次、且只在真的需要时。** 挂载后先等 300ms(一屏 10 张卡同时订阅会
- *    在连接建立瞬间打一串请求);元素进入一屏预取范围(IntersectionObserver,
- *    `rootMargin` 一屏)且页面可见才订阅;`active` 为假、dataset 变了、组件卸载都
- *    立刻退订。占位卡没有 dataset,一次都不订阅。
+ * 1. **只在真的需要时订阅。** 挂载后先等 300ms(一屏 10 张卡同时订阅会在连接建立
+ *    瞬间打一串请求);卡片可见(IntersectionObserver)且页面可见才订阅;离开视口、
+ *    `active` 为假、dataset 变了、组件卸载都退订 —— 滚过去的卡不能继续挂着订阅。
+ *    滚动抖动由 store 的 1s 宽限吸收。占位卡没有 dataset,一次都不订阅。
  * 2. **身份用 canonical key。** dataset 的 `params` 键序不同不算换了一份数据 ——
  *    否则每次父组件重建对象都会退订再订阅。
  * 3. **没有帧要说出来。** 10s 没收到第一帧就转 `error` 并给 `retry`;订阅**不**拆,
@@ -60,9 +60,6 @@ export function staleAfterMs(minIntervalMs: number | undefined): number {
   return Math.max(STALE_FLOOR_MS, STALE_INTERVAL_FACTOR * minIntervalMs);
 }
 
-/** 一屏预取的观察边距(向下的一个视口高度)。 */
-export const PREFETCH_ROOT_MARGIN = '0px 0px 100% 0px';
-
 /** 这条 dataset 订阅自己的状态(与核心 `StreamStatus` 结构相同,不引值)。 */
 type DatasetStatus = 'live' | 'retrying' | 'down';
 
@@ -81,7 +78,7 @@ export interface UseCardDataOptions {
   readonly dataset?: HomeCardDatasetRef;
   /** 发现 tab 是否活跃;为假时不订阅并释放已有订阅。 */
   readonly active: boolean;
-  /** 观察这个元素是否进入一屏预取范围;缺省视为在视野内(无 DOM 的探针)。 */
+  /** 观察这个元素是否在视口内;缺省视为在视野内(无 DOM 的探针)。 */
   readonly targetRef?: { readonly current: Element | null };
   /** 超时/上游不可用时消息的语言;缺省中文。 */
   readonly locale?: string;
@@ -320,18 +317,26 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
     let observer: IntersectionObserver | undefined;
     try {
       observer = new IntersectionObserver((entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) return;
-        setVisible(true);
-        // 预取是单程的:进入过一屏范围后不再因为滚出而退订。
-        observer?.disconnect();
-      }, { root: null, rootMargin: PREFETCH_ROOT_MARGIN, threshold: 0 });
+        const latest = entries[entries.length - 1];
+        if (latest === undefined) return;
+        /*
+         * 双向跟随,而且不 disconnect:卡槽是常驻的,只认第一次进入的那版会让
+         * 滚过去的卡一直挂着 dataset 订阅。不给 rootMargin —— 预取一屏等于让
+         * 不可见的卡也订阅,而 store 的 1s 宽限已经够吸收抖动。
+         */
+        setVisible(latest.isIntersecting);
+      }, { root: null, threshold: 0 });
       observer.observe(node);
     } catch {
       setVisible(true);
       return undefined;
     }
     return () => { observer?.disconnect(); };
-  }, [targetRef]);
+    /*
+     * `active` / `docVisible` 在依赖里:tab 面板是横滑进来的,整页也会被隐藏;
+     * 重新观察一次,拿到的首个通知才是当前真实的可见性(旧观察只记着离场那一刻)。
+     */
+  }, [targetRef, active, docVisible]);
 
   useEffect(() => {
     const current = datasetRef.current;
