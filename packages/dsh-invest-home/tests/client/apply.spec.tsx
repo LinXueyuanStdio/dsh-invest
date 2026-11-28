@@ -174,13 +174,12 @@ describe('席位与导航页', () => {
     expect(registry.defaultTab()).toBe('discover');
   });
 
-  it('首页自己的两张卡片走发现面席位(元数据在宿主半注册,id 对齐)', () => {
+  it('首页自己的热榜卡片走发现面席位(元数据在宿主半注册,id 对齐)', () => {
     const host = makeHost();
     apply(host.ctx as never);
     const components = host.registrations
       .filter((entry) => entry.spec['name'] === HOME_CARDS_SLOT);
-    expect(components.map((entry) => entry.spec['id']).sort())
-      .toEqual(['dsh-invest-home:hot', 'dsh-invest-home:wire']);
+    expect(components.map((entry) => entry.spec['id'])).toEqual(['dsh-invest-home:hot']);
     expect(components.every((entry) => typeof entry.component === 'function')).toBe(true);
   });
 

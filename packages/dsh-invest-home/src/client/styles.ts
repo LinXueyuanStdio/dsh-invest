@@ -1662,7 +1662,7 @@ export const HOME_CSS = `
   }
 }
 
-/* ── 卡片来源(热榜的两张卡由 provider 的 dataset 供数) ────────────── */
+/* ── 卡片来源(卡片的数据来自 provider 的 dataset) ────────────── */
 .dsh-invest-home-card-source {
   flex: none;
   margin-left: 8px;
@@ -1681,7 +1681,6 @@ export const HOME_CSS = `
   font-size: 12px;
 }
 
-.dsh-invest-home-hotwire-link:focus-visible,
 .dsh-invest-home-hotrank-more:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--home-accent) 65%, transparent);
   outline-offset: -1px;
@@ -1842,73 +1841,6 @@ export const HOME_CSS = `
   font-weight: 500;
   text-align: center;
   cursor: pointer;
-}
-
-/* ── 快讯行 ──────────────────────────────────────────────────────── */
-.dsh-invest-home-hotwire {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.dsh-invest-home-hotwire-row {
-  border-top: 1px solid color-mix(in srgb, var(--home-border) 45%, transparent);
-}
-
-.dsh-invest-home-hotwire-row:first-child {
-  border-top: 0;
-}
-
-.dsh-invest-home-hotwire-link {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
-  align-items: start;
-  column-gap: 10px;
-  padding: 7px 0;
-  border-radius: 6px;
-  color: inherit;
-  text-decoration: none;
-}
-
-.dsh-invest-home-hotwire-link.is-static {
-  cursor: default;
-}
-
-.dsh-invest-home-hotwire-time {
-  padding-top: 1px;
-  color: var(--home-muted);
-  font-family: var(--home-mono);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.5;
-}
-
-.dsh-invest-home-hotwire-main {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.dsh-invest-home-hotwire-title {
-  color: var(--home-text);
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.dsh-invest-home-hotwire-summary {
-  display: -webkit-box;
-  overflow: hidden;
-  color: var(--home-text-soft);
-  font-size: 12px;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
 }
 
 /* ── 整页榜单(页面栈) ────────────────────────────────────────────── */
@@ -2207,11 +2139,6 @@ export const HOME_CSS = `
   .dsh-invest-home-hotpage-back:hover {
     background: var(--home-hover);
   }
-
-  .dsh-invest-home-hotwire-link:not(.is-static):hover .dsh-invest-home-hotwire-title {
-    text-decoration: underline;
-    text-underline-offset: 2px;
-  }
 }
 
 @media (pointer: coarse) {
@@ -2219,10 +2146,6 @@ export const HOME_CSS = `
   .dsh-invest-home-hotrank-more,
   .dsh-invest-home-hotpage-back {
     min-height: 40px;
-  }
-
-  .dsh-invest-home-hotwire-link {
-    padding: 10px 0;
   }
 }
 

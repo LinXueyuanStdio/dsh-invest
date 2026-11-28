@@ -155,12 +155,11 @@ ctx.effect(() => ctx.slots.inject('dsh-invest-home.cards', () => ctx.slots.regis
 
 ## 原「热榜」tab 的卡片（已迁到发现面）
 
-原热榜 tab 里的四张卡现在与普通发现页卡片完全一样：
+原热榜 tab 里的三张卡现在与普通发现页卡片完全一样：
 
 | 卡片 id | dataset | 目标 |
 |---|---|---|
 | `dsh-invest-home:hot`（同花顺热榜） | `ths:hot-list`（`limit: 10, period: 'day'`） | 页面栈整页 `home:hot`（50 名，带名次变化与标签） |
-| `dsh-invest-home:wire`（7×24 资讯） | `eastmoney:flash`（`limit: 30`） | 无（不可点） |
 | `eastmoney:lhb`（全市场龙虎榜） | `eastmoney:lhb` | 卡片详情 |
 | `eastmoney:hot-rank`（东财人气榜） | `eastmoney:hot-rank` | 卡片详情 |
 

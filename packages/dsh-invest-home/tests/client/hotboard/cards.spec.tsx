@@ -1,5 +1,5 @@
 /**
- * 热榜的两张卡片(人气榜 / 7×24 快讯)作为**普通卡片 body**:数据来自容器折好的五态,
+ * 热榜卡片作为**普通卡片 body**:数据来自容器折好的五态,
  * 「查看更多」就是卡片的 `open()`(宿主半把 target 指到页面栈)。
  */
 
@@ -7,7 +7,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import type { HomeCardData, HomeCardProps, HomeCardView } from '../../../src/shared/cards.ts';
 import { HotRankCard } from '../../../src/client/hotboard/cards/hot-rank.tsx';
-import { HotWireCard } from '../../../src/client/hotboard/cards/hot-wire.tsx';
 import { DICT_EN } from '../../../src/client/i18nEn.ts';
 import { DICT_ZH } from '../../../src/client/i18nZh.ts';
 import { mount, type Mounted } from '../helpers/kit.ts';
@@ -59,20 +58,6 @@ function hotData(): HomeCardData {
   };
 }
 
-/** 快讯的一帧(第 1 条的摘要与标题重复)。 */
-function wireData(): HomeCardData {
-  return {
-    status: 'ready',
-    asOf: Date.now(),
-    value: {
-      items: [
-        { id: 'n1', title: '恐慌指数升破 32 点', time: '2026-11-21 03:41:00', summary: '恐慌指数升破 32 点', url: 'https://example.test/n1' },
-        { id: 'n2', title: '美联储理事库克讲话', time: '2026-11-21 03:36:00', summary: '库克表示当前金融条件过于宽松' },
-      ],
-    },
-  };
-}
-
 describe('人气榜卡片', () => {
   it('名次/名称/代码/归因/涨跌幅都在,方向按涨跌着色', () => {
     mounted = mount(createElement(HotRankCard, propsOf(hotData())));
@@ -119,39 +104,5 @@ describe('人气榜卡片', () => {
     mounted = mount(createElement(HotRankCard, propsOf({ status: 'empty' }, { locale: 'zh' })));
     expect(mounted.query('.dsh-invest-home-hotrank')).toBeNull();
     expect(mounted.text()).toContain(DICT_ZH['card.empty']);
-  });
-});
-
-describe('7×24 快讯卡片', () => {
-  it('时钟 + 标题,标题是原文链接;与标题重复的摘要不画第二遍', () => {
-    mounted = mount(createElement(HotWireCard, propsOf(wireData())));
-    const links = mounted.queryAll('.dsh-invest-home-hotwire-link');
-    expect(links).toHaveLength(2);
-    expect(links[0]?.getAttribute('href')).toBe('https://example.test/n1');
-    expect(links[0]?.getAttribute('target')).toBe('_blank');
-    expect(mounted.text()).toContain('03:41');
-    expect(mounted.queryAll('.dsh-invest-home-hotwire-summary')).toHaveLength(1);
-    expect(mounted.text()).toContain('库克表示当前金融条件过于宽松');
-  });
-
-  it('失败态与榜单卡同一套:原因 + 重试', () => {
-    const retry = vi.fn();
-    mounted = mount(createElement(HotWireCard, propsOf({
-      status: 'error',
-      code: 'upstream-error',
-      message: '数据源不可用',
-      retry,
-    }, { locale: 'zh' })));
-    expect(mounted.text()).toContain('数据源不可用');
-    const action = mounted.query('.dsh-invest-home-card-state-action') as HTMLElement;
-    expect(action.textContent).toBe(DICT_ZH['card.retry']);
-    action.click();
-    expect(retry).toHaveBeenCalledTimes(1);
-  });
-
-  it('没有原文地址的行退回纯文本', () => {
-    mounted = mount(createElement(HotWireCard, propsOf(wireData())));
-    const second = mounted.queryAll('.dsh-invest-home-hotwire-link')[1];
-    expect(second?.tagName.toLowerCase()).toBe('span');
   });
 });

@@ -219,8 +219,8 @@ export function apply(ctx: HostCtx): void {
   });
 
   /*
-   * 首页自己的两张卡(内容在 `client/hotboard/`,数据来自 provider 的 dataset)
-   * 挂在发现面。它们和下游卡片走同一条 `register` —— 想换掉它们,注册同 id 由别人
+   * 首页自己的热榜卡片(内容在 `client/hotboard/`,数据来自 provider 的 dataset)
+   * 挂在发现面。它和下游卡片走同一条 `register` —— 想换掉它,注册同 id 由别人
    * 提供即可,这里没有特殊照顾。
    */
   const disposeHomeCards = [
@@ -233,15 +233,6 @@ export function apply(ctx: HostCtx): void {
       defaultSpan: 1,
       dataset: { id: 'ths:hot-list', params: { limit: 10, period: 'day' } },
       target: { kind: 'stack', pageKind: HOT_RANK_PAGE_KIND },
-    }),
-    service.register({
-      id: 'dsh-invest-home:wire',
-      name: { zh: '7×24 资讯', en: '7×24 news' },
-      description: { zh: '东财 7×24 全球财经快讯', en: 'Eastmoney 7×24 market wire' },
-      source: { zh: '东方财富', en: 'Eastmoney' },
-      defaultOrder: 12,
-      defaultSpan: 1,
-      dataset: { id: 'eastmoney:flash', params: { limit: 30 } },
     }),
   ];
 
