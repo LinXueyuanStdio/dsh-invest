@@ -221,3 +221,23 @@ it('book 快照带 mark/notional 时，持仓与组合的浮盈/敞口都是真�
   expect(view.portfolio).toMatchObject({ currency: 'USDT', unrealizedPnl: '10.00', exposure: '690.00' });
   expect(view.portfolio.byAccount[0]).toMatchObject({ mode: 'paper', currency: 'USDT', unrealizedPnl: '10.00', exposure: '690.00' });
 });
+
+it('实盘账户还没有 book 时不把未知敞口写成 0', () => {
+  const events = [...BASE];
+  const base = header();
+  const liveHeader = {
+    ...base,
+    accounts: [{ ...base.accounts[0]!, mode: 'live' as const, initialCash: undefined }],
+  };
+  const view = createExecutorSessionView({
+    executorSessionId: 'exs_1',
+    header: liveHeader,
+    snapshot: projectExecutorSession(events, { agents: liveHeader.agents }),
+    events,
+    actions: [listing()],
+    now: 2_000,
+    executorSettleCurrencyOf: () => 'USDT',
+  });
+  expect(view.portfolio.byAccount[0]).toMatchObject({ mode: 'live', currency: 'USDT', unrealizedPnl: '', exposure: '' });
+  expect(view.portfolio).toMatchObject({ unrealizedPnl: '', exposure: '' });
+});
