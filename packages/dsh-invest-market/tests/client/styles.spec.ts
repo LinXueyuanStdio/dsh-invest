@@ -142,3 +142,11 @@ describe('ensureStyles', () => {
     expect(typeof ensureStyles()).toBe('boolean');
   });
 });
+
+describe('一级导航浮层', () => {
+  it('页面根按导航几何自己让位（竖栏让左、底部横栏让下）', () => {
+    const block = MARKET_CSS.match(/\.dsh-invest-market-root\s*\{([\s\S]*?)\}/)?.[1] ?? '';
+    expect(block).toContain('padding-left: var(--dsh-invest-nav-inset-left, 0px)');
+    expect(block).toContain('padding-bottom: var(--dsh-invest-nav-inset-bottom, 0px)');
+  });
+});

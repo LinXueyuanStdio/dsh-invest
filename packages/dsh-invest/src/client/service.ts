@@ -23,6 +23,7 @@ export type * from './update/types.ts';
 export type * from '../shared/update.ts';
 export type * from './instrument/types.ts';
 export type * from './invest/nav.ts';
+export type * from './invest/nav-geometry.ts';
 export type * from './invest/pages.ts';
 export type * from './invest/watchlist.ts';
 export type * from './invest/scope.ts';

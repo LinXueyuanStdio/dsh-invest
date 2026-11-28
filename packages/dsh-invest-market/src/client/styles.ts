@@ -65,7 +65,11 @@ export const MARKET_CSS = `
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
+  box-sizing: border-box;
   padding: 0;
+  /* 一级导航是浮层：行情页自己让开它（竖栏让左、底部横栏让下，另一档是 0）。 */
+  padding-left: var(--dsh-invest-nav-inset-left, 0px);
+  padding-bottom: var(--dsh-invest-nav-inset-bottom, 0px);
   color: var(--market-text);
   background: var(--market-bg);
   container-type: inline-size;

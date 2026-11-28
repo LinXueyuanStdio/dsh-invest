@@ -408,10 +408,22 @@ const CSS = `
 }
 
 /*
- * 页面 + 一级导航组。宽档:导航在左、竖排、整组垂直居中;窄档(InvestApp 量宽度后写
- * data-layout)翻成底部横排。同一份 DOM 两档共用,切宽度不 remount 页面。
+ * 页面 + 一级导航组。
+ *
+ * 导航条是**浮层**（position: absolute）：它压在 tab 页面内容之上，不再用一条
+ * 硬边距把页面挤窄。页面照旧铺满整个面板，要不要给导航条让位由页面自己声明 ——
+ * 读 InvestApp 写下的 --dsh-invest-nav-inset-*。宽档是左侧竖栏，窄档（InvestApp
+ * 量宽度后写 data-layout）翻成底部横栏；同一份 DOM 两档共用，切宽度不 remount
+ * 页面。
  */
 .dsh-invest-app {
+  /* 没有导航条 / 还没量到时页面不额外让位；InvestApp 会把这组值写在内联样式里。 */
+  --dsh-invest-nav-width: 0px;
+  --dsh-invest-nav-height: 0px;
+  --dsh-invest-nav-inset-top: 0px;
+  --dsh-invest-nav-inset-right: 0px;
+  --dsh-invest-nav-inset-bottom: 0px;
+  --dsh-invest-nav-inset-left: 0px;
   position: relative;
   display: flex;
   flex: 1 1 auto;
@@ -421,25 +433,45 @@ const CSS = `
 }
 
 .dsh-invest-nav {
-  flex: none;
+  position: absolute;
+  /* 页面栈的整页层是 z-index 20：整页打开时导航条自然被盖住，并让出焦点。 */
+  z-index: 10;
+  top: 50%;
+  left: 8px;
+  transform: translateY(-50%);
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  /*
-   * 图标整组在栏内垂直居中。条目多到撑满整栏时用 safe 退回贴顶 —— 纯 center
-   * 会把首项推进滚动区上方，滚不回去。
-   */
-  justify-content: center;
-  justify-content: safe center;
+  justify-content: flex-start;
   gap: 4px;
   width: 60px;
-  padding: 8px 4px;
-  /* 亮色下 bg-layer-* 是纯白，导航条会与图表页面糊在一起；用模块底色的浅灰
-     （暗色是 neutral-800）把整条导航托出来。按钮本身不再有卡片/胶囊背景。 */
-  background: var(--dsw-alias-bg-module-platform, rgba(127, 127, 127, 0.06));
-  border-right: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.18));
-  box-sizing: border-box;
+  /* 条目多到撑满视口时在胶囊内部滚动，别把首项顶出可视区。 */
+  max-height: calc(100% - 16px);
+  /* 横向只留 3px：左右各 1px 描边已经吃掉两像素，60px 宽要保住 Watchlist 不被截。 */
+  padding: 6px 3px;
+  /*
+   * 玻璃胶囊：页面内容从它下面/旁边经过时是一体的，而不是一条把页面切开的硬边。
+   * 用模块底色（亮色下是浅灰、暗色是 neutral-800）染色，避免浅色主题里与图表糊在一起。
+   */
+  background: color-mix(in srgb, var(--dsw-alias-bg-module-platform, rgba(127, 127, 127, 0.06)) 84%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.18));
+  border-radius: 16px;
+  /* 只有一层很浅的落影：它是浮层，但不该在页面上切出一道硬边。 */
+  box-shadow: 0 10px 30px -14px rgba(15, 23, 42, 0.28), 0 2px 8px -4px rgba(15, 23, 42, 0.12);
   overflow-y: auto;
+}
+
+/*
+ * 整页（页面栈）打开时导航条让位。
+ *
+ * z-index 已经让整页盖住它；这里再显式隐藏，免得整页入场的第一帧（opacity 0）
+ * 从缝里露出导航按钮，也免得键盘 Tab 摸到看不见的项（inert 是 JS 那一半）。
+ */
+.dsh-invest-app[data-nav-covered='true'] .dsh-invest-nav {
+  visibility: hidden;
 }
 
 .dsh-invest-nav-item {
@@ -520,21 +552,26 @@ const CSS = `
   overflow-anchor: none;
 }
 
-.dsh-invest-app[data-layout="bottom"] {
-  flex-direction: column;
-}
-
+/*
+ * 窄档：导航条翻到底部。横栏同样是浮层，页面最后一段要自己留出
+ * --dsh-invest-nav-inset-bottom（含胶囊离窗口底边的间距与安全区）。
+ */
 .dsh-invest-app[data-layout="bottom"] .dsh-invest-nav {
-  order: 2;
+  top: auto;
+  right: 8px;
+  bottom: max(8px, env(safe-area-inset-bottom));
+  left: 8px;
+  transform: none;
   flex-direction: row;
   align-items: stretch;
   /* 竖栏的垂直居中是宽档的事；横排从左边排起，溢出时也从头滚。 */
   justify-content: flex-start;
-  width: 100%;
+  width: auto;
   min-height: 56px;
-  padding: 4px 6px max(4px, env(safe-area-inset-bottom));
-  border-right: 0;
-  border-top: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.18));
+  max-height: none;
+  padding: 4px;
+  border-radius: 16px;
+  box-shadow: 0 -2px 24px -14px rgba(15, 23, 42, 0.24), 0 8px 24px -16px rgba(15, 23, 42, 0.16);
   overflow-x: auto;
   overflow-y: hidden;
 }
@@ -544,10 +581,6 @@ const CSS = `
   min-width: 56px;
   min-height: 48px;
   height: auto;
-}
-
-.dsh-invest-app[data-layout="bottom"] .dsh-invest-app-body {
-  order: 1;
 }
 
 /* ---------- 自定义导航弹层（底部 bottom sheet / 左侧 left sheet） ---------- */
@@ -7333,6 +7366,10 @@ const CSS = `
 .dsh-invest-workspace-legacy {
   display: grid;
   gap: 7px;
+  box-sizing: border-box;
+  /* 管理页同样是策略一级页面的一个分支：浮层导航条的让位不能漏在这里。 */
+  padding-left: var(--dsh-invest-nav-inset-left, 0px);
+  padding-bottom: var(--dsh-invest-nav-inset-bottom, 0px);
 }
 
 .dsh-invest-workspace-legacy-bar {
@@ -8679,6 +8716,12 @@ const CSS = `
    */
   height: 100%;
   box-sizing: border-box;
+  /*
+   * 一级导航是浮层：交易页自己让开它（再叠上本页原来的 12px/20px 呼吸）。
+   * 竖栏让左，底部横栏让下；另一档的变量是 0px。
+   */
+  padding-left: calc(12px + var(--dsh-invest-nav-inset-left, 0px));
+  padding-bottom: calc(20px + var(--dsh-invest-nav-inset-bottom, 0px));
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -11227,6 +11270,13 @@ const CSS = `
   min-width: 0;
   min-height: 0;
   height: 100%;
+  box-sizing: border-box;
+  /*
+   * 一级导航是浮层：图表页自己让开它。竖栏让左，底部横栏让下；另一档的变量是 0px。
+   * 画布本身仍然填满页面，只是可操作区域不再落在导航条底下。
+   */
+  padding-left: var(--dsh-invest-nav-inset-left, 0px);
+  padding-bottom: var(--dsh-invest-nav-inset-bottom, 0px);
 }
 
 .dsh-invest-chart-tabs-loading,

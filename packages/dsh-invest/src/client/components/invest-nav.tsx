@@ -8,6 +8,9 @@
  * 布局分档在样式表里（`data-layout`），这里刻意不按宽度分支渲染：同一份 DOM 在
  * 宽档是竖排、窄档是底部横排，切宽度不 remount、不丢焦点。
  *
+ * 导航条是**浮层**：它盖在 tab 页面内容之上，不占页面的布局。页面自己决定让不让位，
+ * 见 {@link NavGeometry} 与 `--dsh-invest-nav-inset-*`。
+ *
  * 长按任意导航按钮（桌面也可右键 / Shift+F10）打开 {@link NavEditor}。
  *
  * @module dsh-invest/client/components/invest-nav
@@ -22,6 +25,8 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
+  type MutableRefObject,
   type ReactElement,
   type ReactNode,
   type RefObject,
@@ -29,6 +34,12 @@ import {
 import type { NavPreferenceInput, NavPreferenceRow } from '../../shared/nav.ts';
 import { mergeNavPreferences } from '../../shared/nav.ts';
 import type { InvestNavEntry, InvestNavRegistry } from '../invest/nav.ts';
+import {
+  NAV_GEOMETRY_NONE,
+  navGeometryOf,
+  sameNavGeometry,
+  type NavGeometry,
+} from '../invest/nav-geometry.ts';
 import type { Translate } from '../i18n.ts';
 import { readNavPreferences, writeNavPreferences } from '../nav-storage.ts';
 import { NavEditor, type NavEditorRow } from './nav-editor.tsx';
@@ -142,6 +153,14 @@ export interface InvestNavProps {
   readonly onLongPress?: (trigger: HTMLElement) => void;
   /** 界面装饰词的翻译函数（导航组的 aria-label）。 */
   readonly t: Translate;
+  /** 让外层量导航条矩形用的引用。 */
+  readonly elementRef?: MutableRefObject<HTMLElement | null>;
+  /**
+   * 被整页（页面栈）盖住：不可点、不可聚焦，也不画。
+   *
+   * 整页是模态的，导航条留在它下面只会让键盘 Tab 摸到看不见的按钮。
+   */
+  readonly covered?: boolean;
 }
 
 /** 取出条目的当前标题（thunk 跟随语言）。 */
@@ -154,11 +173,37 @@ function titleOf(entry: InvestNavEntry): string {
  * @param props - 见 {@link InvestNavProps}。
  * @returns 导航条；一个条目都没有时什么都不画（旧核心/精简部署）。
  */
-export function InvestNav({ entries, active, onSelect, onLongPress, t }: InvestNavProps): ReactElement | null {
+export function InvestNav({
+  entries,
+  active,
+  onSelect,
+  onLongPress,
+  t,
+  elementRef,
+  covered = false,
+}: InvestNavProps): ReactElement | null {
   const timer = useRef<number | undefined>(undefined);
   const origin = useRef<{ x: number; y: number } | undefined>(undefined);
   /** 这一次 pointerdown 已经变成长按：随后的 click 不能再切页。 */
   const longPressed = useRef(false);
+
+  /*
+   * 把节点写给外层。用回调 ref 而不是直接把 RefObject 交给 JSX：仓库的 React 类型
+   * 还停在 RefObject<T> 不接受 null 的那一版，直接传会得到一个只为类型服务的断言。
+   */
+  const attachElement = useCallback((node: HTMLElement | null): void => {
+    if (elementRef !== undefined) elementRef.current = node;
+  }, [elementRef]);
+
+  /*
+   * inert 走 DOM 属性，不靠 JSX：宿主 React 版本不一定把它作为自家 prop 渲染出来。
+   * 与页面壳的同一条做法（见 ShellBody）。
+   */
+  useLayoutEffect(() => {
+    const element = elementRef?.current;
+    if (element != null) element.inert = covered;
+    // 元素可能晚于这次挂载才出现（空注册表之后才注册页面），那时补一次。
+  }, [elementRef, covered, entries.length]);
 
   const cancelTimer = useCallback((): void => {
     if (timer.current === undefined) return;
@@ -198,7 +243,13 @@ export function InvestNav({ entries, active, onSelect, onLongPress, t }: InvestN
 
   if (entries.length === 0) return null;
   return (
-    <nav className="dsh-invest-nav" aria-label={t('nav.label')}>
+    <nav
+      ref={attachElement}
+      className="dsh-invest-nav"
+      aria-label={t('nav.label')}
+      data-covered={covered ? 'true' : 'false'}
+      {...(covered ? { 'aria-hidden': true } : {})}
+    >
       {entries.map((entry) => {
         const label = titleOf(entry);
         const selected = entry.id === active;
@@ -266,6 +317,33 @@ export interface InvestAppProps {
   readonly children: ReactNode;
   /** 布局翻到窄档（底部导航）时回报；引导用它选整页而不是弹窗。 */
   readonly onNarrowChange?: (narrow: boolean) => void;
+  /**
+   * 导航条几何变了（首次量到、换档、尺寸变化）。
+   *
+   * 由页面壳转成 `navGeometry` 传给页面：CSS 自定义属性在 {@link InvestApp} 自己身上，
+   * 这个回调是给需要按矩形排版的 JS 用的。
+   */
+  readonly onNavGeometry?: (geometry: NavGeometry) => void;
+  /** 被整页盖住：导航条让位（见 {@link InvestNavProps.covered}）。 */
+  readonly covered?: boolean;
+}
+
+/**
+ * 造导航条几何的 CSS 自定义属性。
+ *
+ * 写在 app 根上，页面子树直接继承 —— 子插件不必 import 核心的运行期代码。
+ * @param geometry - 当前几何。
+ * @returns 可直接交给 `style` 的自定义属性。
+ */
+function navGeometryStyle(geometry: NavGeometry): CSSProperties {
+  return {
+    '--dsh-invest-nav-width': `${geometry.rect?.width ?? 0}px`,
+    '--dsh-invest-nav-height': `${geometry.rect?.height ?? 0}px`,
+    '--dsh-invest-nav-inset-top': `${geometry.inset.top}px`,
+    '--dsh-invest-nav-inset-right': `${geometry.inset.right}px`,
+    '--dsh-invest-nav-inset-bottom': `${geometry.inset.bottom}px`,
+    '--dsh-invest-nav-inset-left': `${geometry.inset.left}px`,
+  } as CSSProperties;
 }
 
 /**
@@ -273,13 +351,64 @@ export interface InvestAppProps {
  * @param props - 见 {@link InvestAppProps}。
  * @returns 页面壳。
  */
-export function InvestApp({ nav, active, onSelect, t, children, onNarrowChange }: InvestAppProps): ReactElement {
+export function InvestApp({
+  nav,
+  active,
+  onSelect,
+  t,
+  children,
+  onNarrowChange,
+  onNavGeometry,
+  covered = false,
+}: InvestAppProps): ReactElement {
   const ref = useRef<HTMLDivElement | null>(null);
+  const navRef = useRef<HTMLElement | null>(null);
   const layout = useNavLayout(ref, onNarrowChange);
   const entries = useSyncExternalStore(nav.subscribe, nav.list, nav.list);
   const { pages, unavailable, saving, saveError, save } = useNavPreferences();
   const [editorOpen, setEditorOpen] = useState(false);
   const triggerRef = useRef<HTMLElement | null>(null);
+  const [geometry, setGeometry] = useState<NavGeometry>(NAV_GEOMETRY_NONE);
+
+  /*
+   * 导航条是浮层，页面要按它的真实矩形让位，所以这里量的是**元素本身**而不是
+   * 再算一遍常量：底部横栏的高度含安全区与 padding，写死 56 在 iPhone 上就会
+   * 差一条 home indicator。
+   *
+   * 依赖里的 `entries.length` 是给「空注册表时整个导航条不画、之后才出现」那一
+   * 刻用的：元素还不在 DOM 里时 ResizeObserver 观察不到它，只能靠这个重跑。
+   */
+  useLayoutEffect(() => {
+    const app = ref.current;
+    const element = navRef.current;
+    if (app === null || element === null) {
+      setGeometry((current) => (current === NAV_GEOMETRY_NONE ? current : NAV_GEOMETRY_NONE));
+      return undefined;
+    }
+    const measure = (): void => {
+      const appBox = app.getBoundingClientRect();
+      const box = element.getBoundingClientRect();
+      const next = navGeometryOf(layout, {
+        left: box.left - appBox.left,
+        top: box.top - appBox.top,
+        width: box.width,
+        height: box.height,
+      }, { width: appBox.width, height: appBox.height });
+      setGeometry((current) => (sameNavGeometry(current, next) ? current : next));
+    };
+    measure();
+    // jsdom/旧内核没有 ResizeObserver：尺寸不会变，量一次就够。
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(app);
+    observer.observe(element);
+    return () => { observer.disconnect(); };
+  }, [layout, entries.length]);
+
+  // 先量到再通知页面壳：不在渲染期回调，避免一次提交里出现自我触发的更新链。
+  useLayoutEffect(() => {
+    onNavGeometry?.(geometry);
+  }, [geometry, onNavGeometry]);
 
   const ordered = useMemo(() => mergeNavPreferences(entries, pages), [entries, pages]);
   const byId = useMemo(() => new Map(entries.map((entry) => [entry.id, entry])), [entries]);
@@ -329,6 +458,9 @@ export function InvestApp({ nav, active, onSelect, t, children, onNarrowChange }
       ref,
       className: 'dsh-invest-app',
       'data-layout': layout,
+      /* 整页打开时导航条让位；样式表据此连 transitional 帧都不画它。 */
+      'data-nav-covered': covered ? 'true' : 'false',
+      style: navGeometryStyle(geometry),
       // 弹层打开期间把它变成不可滚动的视口：sheet 的滑入/聚焦都不该让外层冒滚动条。
       'data-editor-open': editorOpen ? 'true' : 'false',
     },
@@ -338,6 +470,8 @@ export function InvestApp({ nav, active, onSelect, t, children, onNarrowChange }
       t,
       onSelect,
       onLongPress: openEditor,
+      elementRef: navRef,
+      covered,
     }),
     createElement('div', { className: 'dsh-invest-app-body' }, children),
     editorOpen

@@ -144,11 +144,14 @@ test.describe('图表的手机 chrome', () => {
     for (let index = 1; index < phone.navItems.length; index += 1) {
       expect(phone.navItems[index]!.centerX).toBeGreaterThan(phone.navItems[index - 1]!.centerX);
     }
-    // 导航贴在页面底部（在图表内容之下），而不是挤在顶部。
+    // 导航是浮在页面底部的胶囊：离底边与左右边各有一小段间距，而不是挤在顶部。
     expect(phone.nav).not.toBeNull();
     expect(phone.app).not.toBeNull();
-    expect(phone.nav!.bottom).toBeLessThanOrEqual(phone.app!.bottom + 1);
-    expect(phone.nav!.bottom).toBeGreaterThan(phone.app!.bottom - 4);
+    const bottomGap = phone.app!.bottom - phone.nav!.bottom;
+    expect(bottomGap).toBeGreaterThanOrEqual(4);
+    expect(bottomGap).toBeLessThanOrEqual(60);
+    expect(phone.nav!.x - phone.app!.x).toBeGreaterThanOrEqual(4);
+    expect(phone.app!.right - phone.nav!.right).toBeGreaterThanOrEqual(4);
     expect(phone.nav!.y).toBeGreaterThan(phone.app!.y + phone.app!.h / 2);
     // 设置按钮还在（图表页自己的动作），触控目标 40px。
     expect(phone.settings).not.toBeNull();
@@ -302,8 +305,11 @@ test.describe('图表的桌面回归', () => {
     for (let index = 1; index < wide.navItems.length; index += 1) {
       expect(wide.navItems[index]!.centerY).toBeGreaterThan(wide.navItems[index - 1]!.centerY);
     }
-    // 竖栏收窄到 60px；再宽就会把 Vela 往手机布局挤。
+    // 竖栏收窄到 60px；再宽就会把 Vela 往手机布局挤。它离左缘有一小段间距。
     expect(wide.nav!.w).toBeLessThanOrEqual(60);
+    expect(wide.nav!.x - wide.app!.x).toBeGreaterThanOrEqual(4);
+    // 胶囊高度跟着条目走，不拉满整栏。
+    expect(wide.nav!.h).toBeLessThan(wide.app!.h - 8);
     /*
      * 整组垂直居中：首项上沿到末项下沿的中线落在导航条中线上。
      * 不能只看第一项 —— 那在「贴顶」和「居中」两种排法下都可能成立。

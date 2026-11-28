@@ -51,6 +51,11 @@ import { InvestPage } from './invest-page.tsx';
 import { PageStackView } from '../pages/page-stack-view.tsx';
 import type { PageSeat } from '../../shared/pages.ts';
 import type { InvestPagesApi } from '../invest/pages.ts';
+import {
+  NAV_GEOMETRY_NONE,
+  sameNavGeometry,
+  type NavGeometry,
+} from '../invest/nav-geometry.ts';
 import { OnboardingHost } from '../onboarding-host.tsx';
 
 /**
@@ -356,6 +361,15 @@ function ShellBody({ shell, t, locale, seat, pages, sessionId, workspace, naviga
     [navigate, shell],
   );
   /*
+   * 导航条几何：InvestApp 量自己的浮层后回报，页面通过 props 拿到同一份值。
+   * 只有真的变了才换对象 —— 量尺寸发生在 layout effect 里，每个新对象都会让页面
+   * 再渲染一次（图表页尤其贵）。
+   */
+  const [navGeometry, setNavGeometry] = useState<NavGeometry>(NAV_GEOMETRY_NONE);
+  const handleNavGeometry = useCallback((next: NavGeometry): void => {
+    setNavGeometry((current) => (sameNavGeometry(current, next) ? current : next));
+  }, []);
+  /*
    * 页面栈 push/pop 也会让 ShellBody 订阅到新栈，但**底层页面不该跟着重渲染**：
    * 它已经整棵画好了，栈变化只影响盖在上面的那一层。旧写法在每次 push 时重建
    * `content`/`InvestApp` 元素，React 于是把底页（首页卡片、自选表、图表）整棵
@@ -384,11 +398,12 @@ function ShellBody({ shell, t, locale, seat, pages, sessionId, workspace, naviga
           t,
           locale,
           seat,
+          navGeometry,
           ...(sessionId === undefined ? {} : { sessionId }),
           ...(workspace === undefined ? {} : { workspace }),
           ...(renderSlot === undefined ? {} : { renderSlot }),
         }),
-    [page, snapshot.path, t, locale, seat, sessionId, workspace, renderSlot],
+    [page, snapshot.path, t, locale, seat, navGeometry, sessionId, workspace, renderSlot],
   );
   const onSelect = useCallback((id: string) => {
     // 点导航条才算用户行为:页面内的程序化跳转不经过这里。
@@ -404,9 +419,11 @@ function ShellBody({ shell, t, locale, seat, pages, sessionId, workspace, naviga
           t,
           onSelect,
           children: content,
+          covered: pageOpen,
+          onNavGeometry: handleNavGeometry,
           ...(onNarrowChange === undefined ? {} : { onNarrowChange }),
         }),
-    [shell, content, snapshot.path, t, onSelect, onNarrowChange],
+    [shell, content, snapshot.path, t, onSelect, onNarrowChange, pageOpen, handleNavGeometry],
   );
   /*
    * 页面层也 memo：它自己订阅 `pages`，栈变化时由 store 通知它重画；ShellBody

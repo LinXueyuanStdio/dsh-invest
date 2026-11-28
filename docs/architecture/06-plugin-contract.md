@@ -480,11 +480,25 @@ const off = ctx.invest.nav.register({
   ⚠️ 窗口/页面布局本身**还没有**落盘（[13](./13-layout-state.md) 是设计稿），
   导航偏好是今天唯一被持久化的那份 UI 编排状态。
 
-布局：面板宽（>720px）时导航固定在左上角、竖排、图标在上文字在下；窄面板或矮面板
+布局：面板宽（>720px）时导航在左上、竖排、图标在上文字在下；窄面板或矮面板
 （手机横屏）翻成底部横排、每项均分宽度。判据跟随**面板自身尺寸**（`ResizeObserver`
 写 `data-layout`），不是视口宽度 —— 右侧栏的宽度跟折叠/拖拽/全屏走，视口不动。
 这里没有用容器查询，因为 `container-type` 会成为页面内联 `position: fixed` 弹层的
 包含块（自选的三个弹层就是这种形态）。
+
+导航条是**浮层**（`position: absolute`），压在页面内容之上，不占页面的布局空间：
+页面照旧铺满整个面板，要不要让位由页面自己声明。同一份几何有两个消费面：
+
+- CSS：`InvestApp` 在根上写继承的自定义属性 —— `--dsh-invest-nav-width/height` 与
+  `--dsh-invest-nav-inset-{top,right,bottom,left}`。竖栏只有 `inset-left` 非零，底部
+  横栏只有 `inset-bottom` 非零，页面同时写 `padding-left:
+  var(--dsh-invest-nav-inset-left, 0px)` 与 `padding-bottom:
+  var(--dsh-invest-nav-inset-bottom, 0px)` 就能覆盖两档（另一档读到 0）。
+- JS：`InvestNavPageProps.navGeometry` 给出 `{ dock, thickness, inset, rect }`，
+  给画布这类需要按导航矩形排版/落点的页面。缺省（无导航条）时它缺席。
+
+整页（页面栈）打开时导航条让位：整页层 `z-index: 20` 盖住它，`InvestApp` 同时把
+导航条标成 `covered`（`inert` + 不画），键盘也摸不到它。
 
 ## 6.8 · 凭据与提供商配置（provider 自己读写）
 

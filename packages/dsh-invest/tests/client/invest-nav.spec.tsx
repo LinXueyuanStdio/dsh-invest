@@ -14,6 +14,7 @@ import {
   type InvestNavHost,
 } from '../../src/client/invest/nav.ts';
 import { NAV_STORAGE_KEY } from '../../src/client/nav-storage.ts';
+import type { NavGeometry } from '../../src/client/invest/nav-geometry.ts';
 import {
   NAV_PREFERENCE_SCHEMA_VERSION,
   type NavPreferenceRow,
@@ -405,5 +406,113 @@ describe('InvestApp：偏好合并、隐藏当前页与保存', () => {
       view.unmount();
       vi.restoreAllMocks();
     }
+  });
+});
+
+describe('InvestApp：导航条是浮层，几何写给页面', () => {
+  /** 造一份 DOMRect 形状。 */
+  function rect(x: number, y: number, width: number, height: number): DOMRect {
+    return {
+      x, y, width, height,
+      top: y, left: x, right: x + width, bottom: y + height,
+      toJSON: () => ({}),
+    } as DOMRect;
+  }
+
+  /** 只给 app 与 nav 两份真实矩形；其余元素（含 body）给零。 */
+  function withRects(app: DOMRect, nav: DOMRect): void {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains('dsh-invest-nav')) return nav;
+      if (this.classList.contains('dsh-invest-app')) return app;
+      return rect(0, 0, 0, 0);
+    });
+  }
+
+  /** 一个只有单页的注册表。 */
+  function onePage(): ReturnType<typeof createInvestNav> {
+    const nav = createInvestNav();
+    nav.register(entry('chart', 10));
+    return nav;
+  }
+
+  test('宽档：竖栏量到「离左缘多远才越过它」，页面在 app 根上直接读 CSS 变量', () => {
+    withRects(rect(0, 0, 900, 800), rect(8, 0, 60, 800));
+    const geometries: NavGeometry[] = [];
+    const view = mount(createElement(InvestApp, {
+      nav: onePage(),
+      active: 'chart',
+      t,
+      onSelect: () => { /* 不见 */ },
+      onNavGeometry: (next: NavGeometry) => { geometries.push(next); },
+      children: createElement('div', { 'data-testid': 'page-node' }, 'page'),
+    }));
+
+    const app = view.query('.dsh-invest-app') as HTMLElement;
+    // 胶囊离左缘 8px：内容要让到 68px，而不是只让 60px 的宽度。
+    expect(app.style.getPropertyValue('--dsh-invest-nav-inset-left')).toBe('68px');
+    expect(app.style.getPropertyValue('--dsh-invest-nav-inset-bottom')).toBe('0px');
+    expect(app.style.getPropertyValue('--dsh-invest-nav-width')).toBe('60px');
+    expect(app.style.getPropertyValue('--dsh-invest-nav-height')).toBe('800px');
+
+    const last = geometries[geometries.length - 1];
+    expect(last).toMatchObject({
+      dock: 'rail',
+      thickness: 60,
+      inset: { top: 0, right: 0, bottom: 0, left: 68 },
+      rect: { left: 8, top: 0, width: 60, height: 800 },
+    });
+    // 页面节点还在原处：量尺寸不会 remount 页面。
+    expect(view.query('[data-testid="page-node"]')).not.toBeNull();
+    view.unmount();
+  });
+
+  test('窄档：底部横栏量到「离底边多远才越过它」，含安全区那一段也照实反映', () => {
+    withRects(rect(0, 0, 500, 800), rect(8, 730, 484, 70));
+    const geometries: NavGeometry[] = [];
+    const view = mount(createElement(InvestApp, {
+      nav: onePage(),
+      active: 'chart',
+      t,
+      onSelect: () => { /* 不见 */ },
+      onNavGeometry: (next: NavGeometry) => { geometries.push(next); },
+      children: null,
+    }));
+
+    const app = view.query('.dsh-invest-app') as HTMLElement;
+    expect(app.getAttribute('data-layout')).toBe('bottom');
+    expect(app.style.getPropertyValue('--dsh-invest-nav-inset-bottom')).toBe('70px');
+    expect(app.style.getPropertyValue('--dsh-invest-nav-inset-left')).toBe('0px');
+    expect(app.style.getPropertyValue('--dsh-invest-nav-height')).toBe('70px');
+
+    const last = geometries[geometries.length - 1];
+    expect(last).toMatchObject({
+      dock: 'bottom',
+      thickness: 70,
+      inset: { top: 0, right: 0, bottom: 70, left: 0 },
+    });
+    view.unmount();
+  });
+
+  test('被整页盖住时导航条让位：inert、aria-hidden、data-nav-covered', () => {
+    withRects(rect(0, 0, 900, 800), rect(0, 0, 60, 800));
+    const nav = onePage();
+    const view = mount(createElement(InvestApp, {
+      nav,
+      active: 'chart',
+      t,
+      onSelect: () => { /* 不见 */ },
+      covered: true,
+      children: null,
+    }));
+
+    const app = view.query('.dsh-invest-app') as HTMLElement;
+    const element = view.query('.dsh-invest-nav') as HTMLElement;
+    expect(app.getAttribute('data-nav-covered')).toBe('true');
+    expect(element.getAttribute('data-covered')).toBe('true');
+    expect(element.getAttribute('aria-hidden')).toBe('true');
+    expect((element as HTMLElement & { inert?: boolean }).inert).toBe(true);
+    // 隐藏不影响量尺寸：页面栈退场后导航条立刻回到正确位置。
+    expect(app.style.getPropertyValue('--dsh-invest-nav-inset-left')).toBe('60px');
+    view.unmount();
   });
 });

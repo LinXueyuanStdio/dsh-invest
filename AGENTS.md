@@ -192,7 +192,7 @@ src/host/feed/bars-cache.ts  行情落盘缓存:`cache/bars.sqlite` 行存,主�
                           `(symbol,source,tf,t)`、滚动上限 20k 根;上游失败时回退带
                           `stale`;NAV 的 mark 也从这里取
 src/host/service/         服务层:选源 + as-of 缓存 + 单飞 + 回声校验
-src/client/invest/        插件宿主(scope / service / geometry / window-layer / nav 注册表)
+src/client/invest/        插件宿主(scope / service / geometry / window-layer / nav 注册表与几何)
 src/client/nav-storage.ts 导航偏好的 localStorage(键 dsh-invest:nav:v1;读/写/不可用三态)
 src/client/charts-api.ts  图库 HTTP 客户端(与 chart-page 的按 slug 文档客户端分开)
 src/shared/charts.ts      图库的双半共享类型(ChartSummary / ChartsList / ChartIndex)

@@ -35,6 +35,13 @@
 
 ### Changed
 
+- **一级导航改成浮层玻璃胶囊**：导航条不再占一条硬边距，而是压在 tab 页面内容之上。
+  宽档是左侧竖栏、窄档（含手机横屏这类矮面板）是底部横栏，离页面边缘各留 8px 并带
+  模糊底；页面照旧铺满整个面板，由自己声明让位。收起的是硬边距，不是页面宽度 ——
+  图表 Vela 的可操作区域不再被导航条盖住。整页（页面栈）打开时导航条让位，
+  `inert` 保证键盘不会停在看不见的按钮上。新接缝：CSS 继承变量
+  `--dsh-invest-nav-{width,height,inset-*}`（核心的图表/交易页与首页/行情/自选/资产页
+  已接），以及 `InvestNavPageProps.navGeometry` 给需要按导航矩形排版的画布。
 - **（对 provider 是破坏性变更）批量报价改成结构化目标**：`QuoteFacet.quote` 的入参
   从 `readonly string[]` 改为 `readonly QuoteTarget[]`（`{ instrumentId, venue, ticker, market? }`）。
   核心已经按 venue/市场分组并把 ticker 填好，provider 直接用 `target.ticker`，不再从
