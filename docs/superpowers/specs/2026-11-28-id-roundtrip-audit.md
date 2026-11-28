@@ -333,3 +333,80 @@ HTTP 入口解析失败给 400（`routes.ts:1279,1796,1878`）。这部分**不�
    若必须保留，`<mode>:<venue>:<marketType>` 就只能当**不透明 tag**，`kind` 必须另有来源。
 4. **`order-ledger` 的 `标的` 列有损是有意的吗？** 若只为展示，`readTransactions`
    把 `expand()` 的结果当权威 `instrumentId` 用（`order-ledger.ts:304`）就是缺陷。
+
+## 7 · 用「补契约字段」消灭反解（可执行清单）
+
+结论：超过四分之三的解析点不需要「更聪明的解析器」，需要的是**让消费者手里本来就有字段**。
+下面每一条都是「加/改一个字段 → 删掉 N 处解析」。全部是**只增不改**的可选字段，
+可以按发布节奏分批落，中间态用 `x ?? 旧解析` 过渡，下一版删旧解析。
+
+### 7.1 交易面
+
+| # | 契约改动 | 落点 | 生产者填什么 | 消灭的反解 |
+|---|---|---|---|---|
+| CF-1 | `ExecutorFactory` 加 `marketType?: MarketKey`（+ `timeframe?`） | `host/trading/executors.ts:290-298`；生产端 `host/invest/execution.ts:26-36` 手里已有 `market` | 工厂派生时原样写 `market` | `executor-host.ts:17`（`marketSegmentOf(factory.id)`）、`executor-host.ts:26-29`（market+kind）、`execution-kind.ts:14` 的「跳过 `1d`」启发式 |
+| CF-2 | `TradingAccount` 加 `venue?: string`、`marketType?: string` | `shared/trading/types.ts:185-218`；账户卡生成处（`binance-exchange.ts` 一带）与 `parseAccount`（`shared/trading/schema.ts:133-173`） | 执行器/工厂的 `venue`、`marketType` | `order-panel.ts:105-111`（`executorVenueOf`）、`session-launcher.tsx:372,379`、`session-workspace.tsx:791-796`、`executor-ticket.tsx:59,106` |
+| CF-3 | `ExecutorInfo` 的 `venue`/`mode`/`kind` **已存在**（`client/trading-api.ts:176-226`，host 在 `routes.ts:603-605` 无条件发出） | 无需改，只需删客户端兜底 | — | `executor-match.ts:105,107`、`executor-ticket.tsx:51`、`session-launcher.tsx:148,197,353`、`strategy-manage.tsx:76`、`executor-host.ts:21` 的 `??` 右侧 |
+| CF-4 | `TradingExecutor.mode` 改为注册期归一（或加 `kind?: string`），`kind` 只在一处从显式字段算 | `executors.ts:36-105`；`kindOfMarket`（`execution-kind.ts:19`） | 注册时校验/补齐 | `routes.ts:586`、`index.ts:4108`、`index.ts:5066`、`runtime.ts:2049` 之外的 `kindOfExecutorId(...)` |
+| CF-5 | session header 的 `accounts[].venue/kind/pluginId` **已存在**（`header.ts:54-56`） | 生产端 `index.ts:4103-4110` 改为读 `executor-factory/registry`（`execution.accounts` 里也自带 `venue`，见 `index.ts:4093-4100`） | 注册表查到的 `venue`/`kind` | `index.ts:4105,4109` 的 `executorId.split(':')[1] ?? 'unknown'`；查不到应让创建失败，而不是写 `'unknown'` |
+| CF-6 | `binance-rest.ts:270` 改读 `TradingAccount.market`（字段已存在，`types.ts:214-215`） | `provider-binance/src/host/binance-rest.ts:270` | 探针账户补 `market` | 该行 `account.executorId.split(':')[2]` |
+| CF-7 | `executorIdOf` 进 `shared/trading/executor-id.ts` 并从 `dsh-invest/identity` 值导出，provider 一律用它拼（现在 10 处手拼 + 构造器零调用） | `executors.ts:23`；10 个 provider 手拼处 | — | 不是删解析，是**让编码可逆**：构造器拒绝 `:` 形态的二义性（否则 CF-1 之外永远要猜） |
+
+### 7.2 标的 / 行情面
+
+| # | 契约改动 | 落点 | 生产者填什么 | 消灭的反解 |
+|---|---|---|---|---|
+| CF-8 | `InstrumentDetailTarget` 加 `venue?: string`、`ticker?: string` | `client/instrument/types.ts:21-32`（已有 `provider`/`market`，缺的正是这两段） | 每个 `openInstrument` 调用方：自选行 `item.provider`/`item.ticker`、行情卡片行、详情页切标的 | `detail-model.ts:37` 的 `parseDetailSymbol`（**14 个调用点**）、`resolution.ts:206-209`、`detail-bars.ts:57`、`book-body.tsx:113-134` 的 ticker 再解析 |
+| CF-9 | `openInstrument` 改收 `string \| InstrumentTarget`（`{ instrumentId, venue?, ticker?, market?, name? }`） | `client/invest/types.ts:292`、`home/shared/cards.ts:219`、`client/invest/service.ts:399` | 生产者把行里已有的 `ticker`/`market` 一起传 | 同上：CF-8 的字段得有人填，入口就是这一个 API |
+| CF-10 | `WatchlistItem` 加 `ticker?: string`（已有 `provider`/`market`） | `shared/watchlist.ts:153-172` | 加入自选时从目录行投影（`provider`/`market` 已是这么来的） | `watchlist/grouping.ts:83` 的 `tickerKeyOf`、`watchlist/index.tsx:515`（改传 `{instrumentId, provider, ticker, market}`）、`query.ts:124`、`extensions.ts:280` |
+| CF-11 | `HistoryRequest` 加结构化 `venue?/ticker?/market?`（`instrument` 保留给 HTTP 串） | `host/invest/router.ts:77-93` | `feed-facade.ts:52-57` 手里就是 `FeedQuery{venue,ticker,market}` | `feed-facade.ts:52` 拼串 + router 里 `parseInstrument`/`splitMarketPrefix` 的进程内往返 |
+| CF-12 | `QuoteFacet.quote` 入参从 `ids: readonly string[]` 改为 `targets: readonly { id: string; ticker: string; market?: MarketKey }[]` | `shared/invest/manifest.ts:424`；调用方 `host/quotes/service.ts:237` 已按 `{venue, market}` 分组（`groupRows`），分组里同时有 ticker | `group` 里带上 ticker | provider 的 4 处剥 venue：`ccxt/shared/manifest.ts:493`、`binance/shared/manifest.ts:323`、`polymarket/shared/manifest.ts:65`、`kalshi/host/ticker.ts:50` |
+| CF-13 | `DynamicCandidate` / `DynamicCandidateInput` 加 `provider`（+`market`） | `watchlist/src/host/dynamic.ts:46-53`、`client/dynamic.ts:23` | 客户端候选构造处（`candidates.ts:141-152`）本来就知道 venue | `dynamic.ts:413`、`dynamic-group-dialog.tsx:132` |
+| CF-14 | 换源候选的 wire **已经有** `venue`/`ticker`/`market`（`catalog/routes.ts:288-296`） | 无需改 | — | 消费方改用字段、别用合成出来的 `instrument`（`catalog/routes.ts:287` 那个串只留给 URL/日志） |
+| CF-15 | `DetailTarget` **已经是** `{venue, symbol}`（`shared/invest/manifest.ts:303-306`） | 无需改 | 客户端按 CF-8 填 | `detail-routes` 透传 + provider `accepts` 的容错链 |
+
+### 7.3 湖 / 持久化
+
+| # | 契约改动 | 落点 | 生产者填什么 | 消灭的反解 |
+|---|---|---|---|---|
+| CF-16 | `series_state` 加 5 列（venue/market_type/symbol/kind/tf）+ `SeriesState` 加同名字段 | DDL `host/lake/cache.ts:36-43`、类型 `host/lake/types.ts:210-216`；用 `ensureColumns` 加法迁移（`:89-99`），**不要** bump `LAKE_SCHEMA_VERSION` | 写索引时 `seriesIdOf` 的入参本来就有 `SeriesKey` | `storage.ts:117`、`reconcile.ts:110`、`installations.ts:78`、`routes.ts:1351,1405`、`trading/routes.ts:558` |
+| CF-17 | `SeriesSummary` 加 `venue/marketType/symbol/kind/tf` | `host/lake/types.ts:219-226`；产出端 `reconcile.ts:118` 手里有 `SeriesKey` | 原样回填 | `index.ts:3357`（纸面取价热路径）、`series.ts:489`（同请求第二次解析） |
+| CF-18 | `SeriesStorageDeps.knownSeries` 从 `readonly string[]` 改为 `readonly SeriesKey[]` | `host/lake/storage.ts:28`；调用方 `routes.ts:684` 刚 `seriesIdOf(...)` 完 | 直接传 key | `storage.ts:152`（真往返） |
+| CF-19 | `AttemptRecord` 加 `venue`/`marketType`（JSONL 只增字段，旧行缺就回退解析一次） | `host/lake/attempts.ts:44-54`；写端 `scheduler.ts:510` 手里有 `SeriesKey` | 写事件时带上 | `health.ts:189`（只留旧行兼容） |
+| CF-20 | 台账 `标的` 列**原样写 `instrumentId`**（CSV 引号已能处理 `/`、`:`、`,`） | `host/trading/order-ledger.ts:129-138` | — | `expand()` 的猜测；`readTransactions`（`:304`）不再是另一个身份 |
+
+### 7.4 界面契约
+
+| # | 契约改动 | 落点 | 消灭的反解 |
+|---|---|---|---|
+| CF-21 | `WatchlistColumnContribution` 加 `category?: 'symbol'\|'price'\|'volume'\|'trend'\|'status'\|'other'`（缺省按 `data` 推断，**不再按 id 后缀猜**） | `client/invest/watchlist.ts:51-66` | `watchlist/table-settings.tsx:129-137,194`；顺带修 5 个在册列分错类（`tencent:open`、`sina:range`、`polymarket:notional`、`field.amount`、`field.open`） |
+| CF-22 | `HomeCardProps.local` 从可选改为必填（`container.tsx:281` 本来就总传） | `home/shared/cards.ts:209` | `eastmoney/signal-lists.tsx:657` 的 `props.id.slice(indexOf(':'))` |
+| CF-23 | 展示名走 `ExecutorInfo.label`/`description`（字段已存在，`trading-api.ts:213`） | 消费端 `session-workspace.tsx:124-131,791-796` | 拿整条 id 当 i18n key、`trading.provider.name.${venue}` 拼 key 再回退 `charAt(0).toUpperCase()` |
+| CF-24 | 仲裁动作视图改签名收 `{ mode, kind, pluginId }`（`InboxView` 三个字段都已存在，`packages/api/.../view.ts:73-75`） | `executor-action-ui/src/describe.ts:58` | `target.executorId.split(':')` |
+| CF-25 | dataset / 榜单声明 `official?: boolean`（现在靠 id 命名空间推） | `market/src/client/detail-tabs/index-constituents.tsx:104` | 用 `id.startsWith('...')` 判「官方」 |
+
+### 7.5 补字段之后仍然要解析的四类（无法消除，但可以收敛）
+
+1. **用户手输**：`watchlist/src/client/manual.ts:43`。只能解析，现在是全仓唯一「拒绝二义」的实现
+   （`TICKER` 拒第二冒号）——应反向统一：`VENUE` 允许 `.`（现在 `eastmoney.sh.etf` 手输被拒）。
+2. **旧磁盘行**：`home/layout-db.ts:153`（旧 `{id}`）、`watchlist` 旧条目无 `provider`。
+   读时迁移 + 写回（现在已经这么做），迁移完成后就能删解析。
+3. **HTTP 路径/查询参数**：`/detail/:venue/:ticker`、`/lake/...?seriesId=`。边界解析必须留，
+   但只该出现在 handler 入口；CF-11/CF-16 之后，进程内不再需要第二遍。
+4. **第三方字符串**：Vela symbol（`BINANCE:linear-usdt:BTC/USDT:USDT`）。`order-panel.ts:48-84`
+   与 `executor-match.ts:24-56` 的 R1+R2 实现已经正确，保留；但它应该是 **shared 里的一份**，
+   而不是每个消费点各写一遍。
+
+### 7.6 落地顺序（按「删掉的解析数 / 改动面」排）
+
+1. **CF-8 + CF-9**（详情目标结构化）→ 删 ~17 处，且 D1 的两个 bug 顺手消失（自选点击与
+   图表同步都能拿到结构化身份）。
+2. **CF-16 + CF-17 + CF-18 + CF-19**（湖的身份列）→ 删 8 处，且去掉纸面取价热路径的全表解析。
+3. **CF-1 + CF-2 + CF-3**（执行器/账户字段）→ 删 ~13 处，且 `execution-kind` 的启发式可删。
+4. **CF-12**（报价切面结构化）→ 删 4 个 provider 的剥前缀。
+5. **CF-10 + CF-21 + CF-22**（自选/界面契约）→ 删 5 处，修列分类错误。
+6. **CF-11 + CF-13 + CF-14**（进程内往返与候选）→ 删 4 处。
+7. **CF-7**（唯一构造器 + 值导出）→ 让编码重新可逆，是前 6 步不反弹的前提。
+
+每一批的验收标准都一样：**删掉解析之后，同名的旧测试里不许再出现「拼一个 id 再断言拆出来」的用例** ——
+那类测试会把反解固化成契约。
