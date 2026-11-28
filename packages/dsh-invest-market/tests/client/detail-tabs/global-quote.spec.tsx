@@ -22,18 +22,24 @@ afterEach(() => {
 
 function fakeData(payload: unknown) {
   const calls: Array<{ id: string; params: unknown }> = [];
-  const api = {
-    subscribe(id: string, params: unknown, onData: (frame: unknown) => void, _onError?: unknown, onStatus?: (status: string) => void) {
-      calls.push({ id, params });
+  const sceneCalls: Array<{ id: string; params: unknown }> = [];
+  const recorder = (log: Array<{ id: string; params: unknown }>) =>
+    (id: string, params: unknown, onData: (frame: unknown) => void, _onError?: unknown, onStatus?: (status: string) => void) => {
+      log.push({ id, params });
       onStatus?.('live');
       onData({ data: payload, asOf: 1 });
       return () => {};
-    },
+    };
+  const subscribe = recorder(calls);
+  const subscribeScene = recorder(sceneCalls);
+  const api = {
+    subscribe,
     refresh: vi.fn(),
     peek: () => undefined,
     status: () => 'live',
+    scene: { subscribe: subscribeScene, refresh: vi.fn(), peek: () => undefined },
   } as unknown as InvestDataApi;
-  return { api, calls };
+  return { api, calls, sceneCalls };
 }
 
 function tab(data: InvestDataApi) {
@@ -51,7 +57,8 @@ describe('market:global-quote', () => {
     });
     mounted = mount(tab(fake.api));
     await settle();
-    expect(fake.calls[0]).toEqual({ id: 'market:global', params: {} });
+    expect(fake.sceneCalls[0]).toEqual({ id: 'market:global', params: {} });
+    expect(fake.calls).toEqual([]);
     expect(mounted.text()).toContain('5,067.44');
     expect(mounted.text()).toContain('1.99%');
   });

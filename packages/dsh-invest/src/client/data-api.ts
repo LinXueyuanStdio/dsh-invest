@@ -1,7 +1,8 @@
 /**
  * 浏览器侧 dataset 数据面(`ctx.invest.data`)。
  *
- * 这一层**只有推送**:`subscribe` / `refresh` / `peek` / `status`。刻意没有 `read`,
+ * 这一层**只有推送**:`subscribe` / `refresh` / `peek` / `status`,以及场景的
+ * `scene.subscribe` / `refresh` / `peek`。刻意没有 `read`,
  * 与 [`dataset-store.ts`](./dataset-store.ts) 同一条理由 —— 一旦暴露一次性读取,
  * 卡片就会在「等推送」与「自己拉一次」之间分叉,前端轮询会以第二种形态长回来,
  * 随之而来的是第二套缓存与第二套重试。宿主侧的读路径(读缓存/单飞/轮询)只服务
@@ -30,9 +31,39 @@ import type {
 import type { DatasetStore } from './dataset-store.ts';
 
 /**
+ * 场景订阅面(`ctx.invest.data.scene`)。
+ *
+ * 场景是虚拟 dataset:与 dataset 共用同一条推送通道与同一份账本,但身份是场景 id
+ * (允许多段,`home:ranking:<id>`、`bars:history:stock:cn`),也不查 provider 表。
+ * 订阅方必须显式走这个面 —— 宿主要靠它区分两种 id,不按形状猜。
+ */
+export interface InvestSceneApi {
+  /**
+   * 订阅一个场景;返回退订(幂等)。
+   * @param scene - 场景 id。
+   * @param params - 参数;缺省 / null 与 `{}` 同一份身份。
+   * @param onData - 每帧数据;`source` 是这次实际供数的 dataset id。
+   * @param onError - 宿主拒绝这条订阅时调用。
+   * @param onStatus - 这条订阅的状态变化;注册时立即回调一次。
+   * @returns 退订函数。
+   */
+  subscribe(
+    scene: string,
+    params: unknown,
+    onData: DatasetDataHandler,
+    onError?: DatasetErrorHandler,
+    onStatus?: (status: StreamStatus) => void,
+  ): () => void;
+  /** 让宿主重读一次这个场景;没有活跃订阅时什么也不做。 */
+  refresh(scene: string, params?: unknown): void;
+  /** 这个场景最后收到的一帧(`lastTtlMs` 内);没有则 undefined。 */
+  peek(scene: string, params?: unknown): DatasetEvent | undefined;
+}
+
+/**
  * 页面级 dataset 订阅面。
  *
- * 形状是**四个方法**,不是 store 的别名:卡片只需要「订阅/刷新/旧值/页面状态」,
+ * 形状不是 store 的别名:卡片只需要「订阅/刷新/旧值/页面状态」,
  * 可见性与 teardown 归装配方(`index.ts` 的 `apply`)。子插件拿到的是一个门面,
  * 而不是能停掉整页推送的账本。
  */
@@ -59,6 +90,8 @@ export interface InvestDataApi {
   peek(dataset: string, params?: unknown): DatasetEvent | undefined;
   /** 页面/market 连接状态;dataset 订阅自己的状态在 `subscribe` 的 `onStatus` 上。 */
   status(): StreamStatus;
+  /** 场景(虚拟 dataset)订阅面;dataset 与场景的身份、校验都分开。 */
+  readonly scene: InvestSceneApi;
 }
 
 /** 当前正在服务的账本(模块级;上一轮的 store 被 dispose 后由这里换人)。 */
@@ -108,21 +141,42 @@ export function createInvestDataApi(options: {
    */
   const paramsOf = (params: unknown): unknown => (params === undefined || params === null ? {} : params);
 
+  /** 一条订阅的转交;没有账本时给一次可重试的失败,不静默等到首帧超时。 */
+  const subscribeOf = (
+    via: 'dataset' | 'scene',
+    id: string,
+    params: unknown,
+    onData: DatasetDataHandler,
+    onError: DatasetErrorHandler | undefined,
+    onStatus: ((status: StreamStatus) => void) | undefined,
+  ): (() => void) => {
+    const store = storeOf();
+    if (store === undefined) {
+      options.warn?.(`${via === 'scene' ? '场景' : 'dataset'} '${id}' 订阅时页面数据面尚未就绪。`);
+      onStatus?.('down');
+      onError?.(noStoreError(id));
+      return () => {};
+    }
+    return via === 'scene'
+      ? store.subscribeScene(id, paramsOf(params), onData, onError, onStatus)
+      : store.subscribe(id, paramsOf(params), onData, onError, onStatus);
+  };
+
   return {
-    subscribe: (dataset, params, onData, onError, onStatus) => {
-      const store = storeOf();
-      if (store === undefined) {
-        options.warn?.(`dataset '${dataset}' 订阅时页面数据面尚未就绪。`);
-        onStatus?.('down');
-        onError?.(noStoreError(dataset));
-        return () => {};
-      }
-      return store.subscribe(dataset, paramsOf(params), onData, onError, onStatus);
-    },
+    subscribe: (dataset, params, onData, onError, onStatus) =>
+      subscribeOf('dataset', dataset, params, onData, onError, onStatus),
     refresh: (dataset, params) => {
       storeOf()?.refresh(dataset, paramsOf(params));
     },
     peek: (dataset, params) => storeOf()?.peek(dataset, paramsOf(params)),
     status: () => storeOf()?.status() ?? 'retrying',
+    scene: {
+      subscribe: (scene, params, onData, onError, onStatus) =>
+        subscribeOf('scene', scene, params, onData, onError, onStatus),
+      refresh: (scene, params) => {
+        storeOf()?.refreshScene(scene, paramsOf(params));
+      },
+      peek: (scene, params) => storeOf()?.peekScene(scene, paramsOf(params)),
+    },
   };
 }

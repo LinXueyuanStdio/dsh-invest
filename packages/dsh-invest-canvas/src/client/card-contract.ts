@@ -69,12 +69,13 @@ export interface CanvasQuoteHandlers {
 /** 卡片的数据端口。场景解析已经由页面完成。 */
 export interface CanvasCardDataPort {
   /**
-   * 订阅一份 dataset。
+   * 订阅一份 dataset 或场景。
    * @param id - 实际订阅的 id(场景 id 或 dataset id)。
    * @param params - 参数。
    * @param onData - 每帧。
    * @param onError - 拒绝/上游失败。
    * @param onStatus - 连接状态。
+   * @param via - `resolved.via`;场景必须显式声明,缺省按 dataset。
    * @returns 退订。
    */
   subscribe(
@@ -83,9 +84,10 @@ export interface CanvasCardDataPort {
     onData: (value: unknown, meta: { readonly asOf: number; readonly stale?: boolean; readonly source?: string }) => void,
     onError?: (code: string, message: string) => void,
     onStatus?: (status: string) => void,
+    via?: 'dataset' | 'scene',
   ): () => void;
   /** 让宿主重读一次;没有活跃订阅时无操作。 */
-  refresh(id: string, params?: Readonly<Record<string, unknown>>): void;
+  refresh(id: string, params?: Readonly<Record<string, unknown>>, via?: 'dataset' | 'scene'): void;
   /**
    * 订阅一批标的的报价;`undefined` = 这个部署没有报价面。
    *

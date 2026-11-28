@@ -49,6 +49,7 @@ const COMPONENT: RankingPanelComponent = Object.assign(
 interface Fake {
   readonly api: InvestDataApi;
   readonly subscribe: ReturnType<typeof vi.fn>;
+  readonly subscribeScene: ReturnType<typeof vi.fn>;
   readonly off: ReturnType<typeof vi.fn>;
   emit(data: unknown): void;
   fail(error: unknown): void;
@@ -58,19 +59,28 @@ function makeData(): Fake {
   let onData: ((event: { data: unknown; asOf: number }) => void) | undefined;
   let onError: ((error: unknown) => void) | undefined;
   const off = vi.fn();
-  const subscribe = vi.fn((_d: string, _p: unknown, next: typeof onData, error?: typeof onError) => {
-    onData = next;
-    onError = error;
-    return off;
-  });
+  const recorder = () =>
+    vi.fn((_d: string, _p: unknown, next: typeof onData, error?: typeof onError) => {
+      onData = next;
+      onError = error;
+      return off;
+    });
+  const subscribe = recorder();
+  const subscribeScene = recorder();
   return {
     api: {
       subscribe: subscribe as unknown as InvestDataApi['subscribe'],
       refresh: vi.fn(),
       peek: vi.fn(),
+      scene: {
+        subscribe: subscribeScene as unknown as InvestDataApi['subscribe'],
+        refresh: vi.fn(),
+        peek: vi.fn(),
+      },
       status: () => 'live' as const,
     },
     subscribe,
+    subscribeScene,
     off,
     emit(data) { onData?.({ data, asOf: Date.parse('2026-11-28T15:30:00+08:00') }); },
     fail(error) { onError?.(error); },
@@ -226,7 +236,8 @@ describe('榜单面板', () => {
       resolved: { id: 'home:ranking:demo.rows', params: { limit: 5 }, via: 'scene' },
     };
     mounted = render(fake, { cache, view });
-    expect(fake.subscribe).toHaveBeenCalledWith('home:ranking:demo.rows', { limit: 5 }, expect.any(Function), expect.any(Function), expect.any(Function));
+    expect(fake.subscribeScene).toHaveBeenCalledWith('home:ranking:demo.rows', { limit: 5 }, expect.any(Function), expect.any(Function), expect.any(Function));
+    expect(fake.subscribe).not.toHaveBeenCalled();
     await flush(() => { fake.emit({ items: [{ id: 'a', name: 'A', changePct: 1 }] }); });
     expect(cache.save).toHaveBeenCalledWith(expect.objectContaining({
       dataset: 'home:ranking:demo.rows',

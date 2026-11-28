@@ -389,13 +389,18 @@ describe('标的详情服务面', () => {
 });
 
 describe('数据集服务面(ctx.invest.data)', () => {
-  /** 契约上只有四个方法的数据面替身。 */
+  /** 契约上的数据面替身（dataset + 场景两个入口）。 */
   function fakeDataApi(): InvestDataApi {
     return {
       subscribe: () => () => { /* 替身不退订 */ },
       refresh: () => { /* 替身不刷新 */ },
       peek: () => undefined,
       status: () => 'live' as const,
+      scene: {
+        subscribe: () => () => { /* 替身不退订 */ },
+        refresh: () => { /* 替身不刷新 */ },
+        peek: () => undefined,
+      },
     };
   }
 

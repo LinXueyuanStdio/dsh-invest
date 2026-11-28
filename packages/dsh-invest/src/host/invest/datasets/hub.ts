@@ -30,6 +30,7 @@ import {
   type DatasetSubscribeContext,
   type DatasetDelivery,
   type DatasetSubscription,
+  type DatasetVia,
 } from '../../../shared/invest/dataset.ts';
 import type { EgressPort } from '../../../shared/invest/manifest.ts';
 import { FeedError } from '../../feed/index.ts';
@@ -72,8 +73,8 @@ export interface DatasetHubOptions {
   /** 按 dataset id 取 provider；provider 被撤销后返回 undefined。 */
   providerOf(id: string): DatasetProvider | undefined;
   /**
-   * 场景读端口。给了它就**先**判断 id 是不是场景：是则整条 source 由场景层供数
-   * （选择/回退/记账），不再查 provider；不是则走原来的 provider 路径。
+   * 场景读端口。订阅方声明 `via: 'scene'` 时，整条 source 由场景层供数
+   * （选择/回退/记账）；dataset 订阅不查这张表。
    */
   readonly scenes?: SceneReadPort;
   /** 宿主读路径（缓存/单飞/超时/载荷上限都在它里面）。 */
@@ -138,13 +139,14 @@ export interface DatasetHubSubscription {
 /** dataset hub 面。 */
 export interface DatasetHub {
   /**
-   * 订阅一份 dataset。
+   * 订阅一份 dataset 或场景。
    *
    * 首个 sink 会触发首帧读取；之后同 key 的 sink 只挂到已有的 topic 上，不再打上游。
-   * @param dataset - provider id。
+   * @param dataset - dataset id（`via: 'dataset'`）或场景 id（`via: 'scene'`）。
    * @param params - 参数；缺省/null 按 `{}` 处理，非法（非普通 JSON 对象）回 `bad-args`。
    * @param workspace - 按工作区取设置；缺省 = 全局。
    * @param sink - 投递目标；帧是 {@link DatasetEvent}。
+   * @param via - 这一条订阅的是 provider 还是场景；缺省 dataset。
    * @returns topic 键与停止句柄；句柄幂等。
    */
   subscribe(
@@ -152,6 +154,7 @@ export interface DatasetHub {
     params: unknown,
     workspace: string | undefined,
     sink: TopicSink<DatasetEvent>,
+    via?: DatasetVia,
   ): Promise<DatasetHubSubscription>;
   /** 用户重试：丢掉该 dataset 的读缓存，并在数据地板之后重读一次（control/push 无操作）。 */
   refresh(key: string): void;
@@ -731,11 +734,15 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
   };
 
   return {
-    async subscribe(dataset, params, workspace, sink) {
+    async subscribe(dataset, params, workspace, sink, via = 'dataset') {
       if (disposed) throw new FeedError('cancelled', 'dataset hub 已释放');
-      const scene = options.scenes?.has(dataset) === true ? options.scenes : undefined;
-      const provider = scene === undefined ? options.providerOf(dataset) : undefined;
-      if (scene === undefined && provider === undefined) {
+      const scenery = via === 'scene';
+      const scene = scenery ? options.scenes : undefined;
+      if (scenery && (scene === undefined || !scene.has(dataset))) {
+        throw new FeedError('not-covered', `没有注册场景 '${dataset}'`);
+      }
+      const provider = scenery ? undefined : options.providerOf(dataset);
+      if (!scenery && provider === undefined) {
         throw new FeedError('not-covered', `没有注册 dataset '${dataset}'`);
       }
       // R7：缺省/null 与 `{}` 是同一份身份；非法参数是 bad-args，不能落成 sentinel 键。

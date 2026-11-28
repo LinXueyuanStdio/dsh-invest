@@ -69,7 +69,7 @@ Hub 的物理连接键是 `slotKey = workspace + venue + connKey`（`hub/slots.t
 
 | plane id | 谁声明 | 候选 `source` | 入口 |
 |---|---|---|---|
-| 场景 id，如 `market:index-valuation` | 应用插件 `provideScene` + provider `provideSceneBinding` | dataset id，如 `lixinger:index-valuation` | `DatasetHub` / mux `dataset` kind |
+| 场景 id，如 `market:index-valuation` | 应用插件 `provideScene` + provider `provideSceneBinding` | dataset id，如 `lixinger:index-valuation` | `DatasetHub` / mux `dataset` kind（key 带 `scene: true`） |
 | `bars:history:<plane>` | 核心内建（`bars-selection.ts`）；分组由 provider 的 `history.caps.planes` 声明，缺省是市场键 | venue id（`synthetic` 的不进平面） | `Router.tryBars` |
 | `detail:<section>` | 核心内建（`detail/selection.ts:74-87`） | detail provider id | `DetailService.read` |
 
@@ -183,9 +183,9 @@ InvestHub.subscribe
 dataset 上游：
 
 ```
-DatasetHub.subscribe
-  → 场景 id？→ SceneRuntime.read（选择/回退/记账）
-  → 普通 dataset？→ DatasetProvider.read / subscribe
+DatasetHub.subscribe(dataset, params, workspace, sink, via = 'dataset')
+  → via = 'scene'？→ SceneRuntime.read（选择/回退/记账）；没注册 → not-covered
+  → via = 'dataset'？→ DatasetProvider.read / subscribe（不探测场景表）
   → topic key = datasetTopicKey(workspace, dataset, params)
   → 5s 地板、首帧立即、1→0 等 5s、maxTopics 64、maxPollers 32
 ```

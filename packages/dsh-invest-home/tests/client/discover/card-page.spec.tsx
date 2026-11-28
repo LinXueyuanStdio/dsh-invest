@@ -14,16 +14,20 @@ interface Handler { readonly onData: (event: { readonly data: unknown; readonly 
 
 function makeData(): { api: InvestDataApi; emit(dataset: string, event: { data: unknown; asOf: number }): void } {
   const handlers = new Map<string, Set<Handler>>();
+  const subscribe = ((dataset: string, _params: unknown, onData: Handler['onData']) => {
+    const set = handlers.get(dataset) ?? new Set<Handler>();
+    handlers.set(dataset, set);
+    set.add({ onData });
+    return () => { set.delete({ onData } as unknown as Handler); };
+  }) as unknown as InvestDataApi['subscribe'];
+  const refresh = vi.fn();
+  const peek = vi.fn(() => undefined);
   return {
     api: {
-      subscribe: ((dataset: string, _params: unknown, onData: Handler['onData']) => {
-        const set = handlers.get(dataset) ?? new Set<Handler>();
-        handlers.set(dataset, set);
-        set.add({ onData });
-        return () => { set.delete({ onData } as unknown as Handler); };
-      }) as unknown as InvestDataApi['subscribe'],
-      refresh: vi.fn(),
-      peek: vi.fn(() => undefined),
+      subscribe,
+      refresh,
+      peek,
+      scene: { subscribe, refresh, peek },
       status: () => 'live' as const,
     },
     emit(dataset, event) {

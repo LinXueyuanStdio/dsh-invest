@@ -75,6 +75,17 @@ export interface InvestDataFace {
     onStatus?: (status: string) => void,
   ): () => void;
   refresh(dataset: string, params?: unknown): void;
+  /** 场景面（`ctx.invest.data.scene`）；缺席时场景卡片走 `no-data`，不崩。 */
+  readonly scene?: {
+    subscribe(
+      scene: string,
+      params: unknown,
+      onData: (value: unknown, meta?: Record<string, unknown>) => void,
+      onError?: (error: { readonly code?: string; readonly message?: string; readonly retryable?: boolean }) => void,
+      onStatus?: (status: string) => void,
+    ): () => void;
+    refresh(scene: string, params?: unknown): void;
+  };
 }
 
 /** 报价面(与核心 `ctx.invest.quotes` 同形的最小面)。 */

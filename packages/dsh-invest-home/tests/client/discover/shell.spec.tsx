@@ -87,6 +87,11 @@ function fakeDataApi(): {
       subscribe: subscribe as unknown as InvestDataApi['subscribe'],
       refresh: vi.fn(),
       peek: vi.fn(),
+      scene: {
+        subscribe: subscribe as unknown as InvestDataApi['subscribe'],
+        refresh: vi.fn(),
+        peek: vi.fn(),
+      },
       status: () => 'live' as const,
     },
     subscribe,

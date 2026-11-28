@@ -242,12 +242,17 @@ export function CanvasPage(props: CanvasPageProps): ReactElement {
   }, [props.open]);
 
   const dataPort = useMemo<CanvasCardDataPort>(() => ({
-    subscribe(id, params, onData, onError, onStatus) {
+    subscribe(id, params, onData, onError, onStatus, via) {
       if (props.data === undefined) {
         onError?.('no-data', '');
         return () => undefined;
       }
-      return props.data.subscribe(
+      const face = via === 'scene' ? props.data.scene : props.data;
+      if (face === undefined) {
+        onError?.('no-data', '');
+        return () => undefined;
+      }
+      return face.subscribe(
         id,
         params ?? {},
         (value) => {
@@ -265,8 +270,9 @@ export function CanvasPage(props: CanvasPageProps): ReactElement {
         (status) => onStatus?.(status),
       );
     },
-    refresh(id, params) {
-      props.data?.refresh(id, params ?? {});
+    refresh(id, params, via) {
+      const face = via === 'scene' ? props.data?.scene : props.data;
+      face?.refresh(id, params ?? {});
     },
     quotes(ids, handlers) {
       if (props.quotes === undefined) return undefined;

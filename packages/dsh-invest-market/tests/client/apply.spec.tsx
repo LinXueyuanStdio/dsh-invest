@@ -65,21 +65,23 @@ function makeHost(options: {
       unavailable: [],
     },
   };
+  const subscribe = (
+    id: string,
+    _params: unknown,
+    onData: (frame: unknown) => void,
+    _onError?: unknown,
+    onStatus?: (status: string) => void,
+  ) => {
+    onStatus?.('live');
+    onData({ data: frames[id] ?? null, asOf: Date.now() });
+    return () => {};
+  };
   const data = {
-    subscribe(
-      id: string,
-      _params: unknown,
-      onData: (frame: unknown) => void,
-      _onError?: unknown,
-      onStatus?: (status: string) => void,
-    ) {
-      onStatus?.('live');
-      onData({ data: frames[id] ?? null, asOf: Date.now() });
-      return () => {};
-    },
+    subscribe,
     refresh: vi.fn(),
     peek: () => undefined,
     status: () => 'live',
+    scene: { subscribe, refresh: vi.fn(), peek: () => undefined },
   } as unknown as InvestDataApi;
 
   const locale: LocaleFace | undefined = options.omitLocale === true ? undefined : {

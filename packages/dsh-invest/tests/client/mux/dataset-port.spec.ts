@@ -57,7 +57,7 @@ describe('dataset 端口', () => {
     const client = new FakeClient();
     const port = createMuxDatasetPort(client);
     const events: DatasetEvent[] = [];
-    port.subscribeDataset('ths:hot-list', { limit: 20 }, (event) => events.push(event));
+    port.subscribeDataset('ths:hot-list', { limit: 20 }, 'dataset', (event) => events.push(event));
 
     expect(client.last().need).toEqual({
       kind: 'dataset',
@@ -69,15 +69,33 @@ describe('dataset 端口', () => {
 
   test('params 缺省折成 {}（与 store 的归一一致）', () => {
     const client = new FakeClient();
-    createMuxDatasetPort(client).subscribeDataset('x:y', undefined, () => {});
+    createMuxDatasetPort(client).subscribeDataset('x:y', undefined, 'dataset', () => {});
     expect(client.last().need).toEqual({ kind: 'dataset', key: { dataset: 'x:y', params: {} } });
+  });
+
+  test('场景订阅在 wire key 上带 scene: true', () => {
+    const client = new FakeClient();
+    createMuxDatasetPort(client).subscribeDataset(
+      'home:ranking:eastmoney.a-share-gainers',
+      { limit: 100 },
+      'scene',
+      () => {},
+    );
+    expect(client.last().need).toEqual({
+      kind: 'dataset',
+      key: {
+        dataset: 'home:ranking:eastmoney.a-share-gainers',
+        params: { limit: 100 },
+        scene: true,
+      },
+    });
   });
 
   test('错误码折成 DataError；未知码按 upstream-error（可重试）', () => {
     const client = new FakeClient();
     const port = createMuxDatasetPort(client);
     const errors: DataError[] = [];
-    port.subscribeDataset('x:y', {}, () => {}, (error) => errors.push(error));
+    port.subscribeDataset('x:y', {}, 'dataset', () => {}, (error) => errors.push(error));
     client.last().handlers.onError?.('rate-limited', '慢点');
     client.last().handlers.onError?.('weird', '未知');
     expect(errors.map((error) => [error.code, error.retryable])).toEqual([
@@ -89,7 +107,7 @@ describe('dataset 端口', () => {
   test('句柄状态跟着订阅走；onStatus 立即回调一次', () => {
     const client = new FakeClient();
     const seen: string[] = [];
-    const handle = createMuxDatasetPort(client).subscribeDataset('x:y', {}, () => {});
+    const handle = createMuxDatasetPort(client).subscribeDataset('x:y', {}, 'dataset', () => {});
     handle.onStatus((status) => seen.push(status));
     expect(seen).toEqual(['retrying']);
     client.last().handlers.onStatus?.('live');
@@ -98,7 +116,7 @@ describe('dataset 端口', () => {
 
   test('refresh 与 stop 转发到 mux 订阅', () => {
     const client = new FakeClient();
-    const handle = createMuxDatasetPort(client).subscribeDataset('x:y', {}, () => {});
+    const handle = createMuxDatasetPort(client).subscribeDataset('x:y', {}, 'dataset', () => {});
     handle.refresh();
     expect(client.refreshed).toEqual(['dataset:1']);
     handle.stop();

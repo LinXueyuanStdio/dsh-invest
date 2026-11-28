@@ -9,7 +9,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import type { InvestDataApi } from 'dsh-invest/client/service';
+import type { DatasetVia, InvestDataApi } from 'dsh-invest/client/service';
 import { cardCacheKeyOf } from '../../shared/card-cache.ts';
 import type { HomeRankingView } from '../../shared/rankings.ts';
 import { staleAfterMs } from '../discover/use-card-data.ts';
@@ -120,11 +120,14 @@ function peekState(
   data: InvestDataApi | undefined,
   target: { readonly id: string; readonly params?: Readonly<Record<string, unknown>> } | undefined,
   entry: RankingEntry,
+  via: DatasetVia,
 ): { readonly state: RankingFeedState; readonly rows: readonly RankingRow[] } | undefined {
-  if (data === undefined || target === undefined || typeof data.peek !== 'function') return undefined;
+  if (data === undefined || target === undefined) return undefined;
   let event: unknown;
   try {
-    event = data.peek(target.id, target.params ?? {});
+    event = via === 'scene'
+      ? data.scene.peek(target.id, target.params ?? {})
+      : data.peek(target.id, target.params ?? {});
   } catch {
     return undefined;
   }
@@ -155,12 +158,13 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
     ?? (entry.dataset === undefined
       ? undefined
       : { id: entry.dataset.id, ...(entry.dataset.params === undefined ? {} : { params: entry.dataset.params }), via: 'dataset' as const });
+  const via: DatasetVia = target?.via ?? 'dataset';
   const targetKey = target === undefined ? '' : cardCacheKeyOf(target.id, target.params ?? {});
-  const renderKey = `${targetKey}\u0000${entryKey}`;
+  const renderKey = `${via}\u0000${targetKey}\u0000${entryKey}`;
   const staleAfter = staleAfterMs(view?.minIntervalMs);
 
-  const [state, setState] = useState<RankingFeedState>(() => peekState(data, target, entry)?.state ?? { status: 'loading' });
-  const [rows, setRows] = useState<readonly RankingRow[]>(() => peekState(data, target, entry)?.rows ?? []);
+  const [state, setState] = useState<RankingFeedState>(() => peekState(data, target, entry, via)?.state ?? { status: 'loading' });
+  const [rows, setRows] = useState<readonly RankingRow[]>(() => peekState(data, target, entry, via)?.rows ?? []);
   const [renderedKey, setRenderedKey] = useState(renderKey);
   const [attempt, setAttempt] = useState(0);
   const [docVisible, setDocVisible] = useState(documentVisible);
@@ -170,10 +174,12 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
   dataRef.current = data;
   const targetRef = useRef(target);
   targetRef.current = target;
+  const targetViaRef = useRef<DatasetVia>(via);
+  targetViaRef.current = via;
 
   if (renderedKey !== renderKey) {
     setRenderedKey(renderKey);
-    const seeded = peekState(data, target, entry);
+    const seeded = peekState(data, target, entry, via);
     setState(seeded?.state ?? { status: 'loading' });
     setRows(seeded?.rows ?? []);
   }
@@ -253,7 +259,8 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
       off = undefined;
     };
     try {
-      off = data.subscribe(
+      const face = via === 'scene' ? data.scene : data;
+      off = face.subscribe(
         target.id,
         target.params ?? {},
         (event: { readonly data: unknown; readonly asOf: number; readonly stale?: true }) => {
@@ -316,7 +323,7 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
       finish();
       stop();
     };
-  }, [data, entryKey, targetKey, active, docVisible, locale, attempt, cache]);
+  }, [data, via, entryKey, targetKey, active, docVisible, locale, attempt, cache]);
 
   useEffect(() => {
     if (target === undefined || data === undefined) return undefined;
@@ -349,7 +356,9 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
       });
       armRef.current?.();
       try {
-        api.refresh(currentTarget.id, currentTarget.params ?? {});
+        const via = targetViaRef.current;
+        if (via === 'scene') api.scene.refresh(currentTarget.id, currentTarget.params ?? {});
+        else api.refresh(currentTarget.id, currentTarget.params ?? {});
         return;
       } catch {
         // 旧数据面没有 refresh:退回重开订阅。

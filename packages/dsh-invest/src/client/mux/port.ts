@@ -17,7 +17,7 @@ import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 import type { ExecutorJournalFrame, ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { WatchlistQuote } from '../../shared/watchlist.ts';
 import { SESSION_JOURNAL_DATASET_ID, SESSION_VIEW_DATASET_ID } from '../../shared/invest/session.ts';
-import type { DatasetEvent } from '../../shared/invest/dataset.ts';
+import type { DatasetEvent, DatasetVia } from '../../shared/invest/dataset.ts';
 import { DETAIL_DATASET_IDS, type DetailResponse } from '../../shared/detail.ts';
 import type { DetailStream, DetailStreamQuery } from '../detail-stream.ts';
 import { dataError, type DataErrorCode } from '../../shared/market/result.ts';
@@ -305,7 +305,13 @@ function datasetErrorCodeOf(code: string): DataErrorCode {
 
 /** `DatasetStore` 需要的四个面。 */
 export interface DatasetPort {
-  subscribeDataset(dataset: string, params: unknown, onData: DatasetDataHandler, onError?: DatasetErrorHandler): DatasetStreamHandle;
+  subscribeDataset(
+    dataset: string,
+    params: unknown,
+    via: DatasetVia,
+    onData: DatasetDataHandler,
+    onError?: DatasetErrorHandler,
+  ): DatasetStreamHandle;
   onStatus(callback: (connected: boolean) => void): () => void;
   readonly connected: boolean;
   readonly status: StreamStatus;
@@ -322,11 +328,18 @@ export interface DatasetPort {
  */
 export function createMuxDatasetPort(client: MuxClient): DatasetPort {
   return {
-    subscribeDataset(dataset, params, onData, onError) {
+    subscribeDataset(dataset, params, via, onData, onError) {
       let current: StreamStatus = 'retrying';
       const listeners = new Set<(status: StreamStatus) => void>();
       const sub = client.subscribe(
-        { kind: 'dataset', key: { dataset, params: params ?? {} } },
+        {
+          kind: 'dataset',
+          key: {
+            dataset,
+            params: params ?? {},
+            ...(via === 'scene' ? { scene: true as const } : {}),
+          },
+        },
         {
           onFrame(payload, meta) {
             const event: DatasetEvent = {

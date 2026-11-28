@@ -63,6 +63,19 @@ describe('行情卡', () => {
     view.unmount();
   });
 
+  it('场景解析的订阅把 via 交给页面端口', async () => {
+    const port = fakeDataPort({ value: { rows: [] } });
+    const view = mount(createElement(QuoteCard, props({
+      card: card({ subscription: { id: 'market:global', scene: 'market:global' } }),
+      resolved: { id: 'market:global', via: 'scene' },
+      data: port,
+    })));
+    await settle();
+    expect(port.calls.subscribes).toBe(1);
+    expect(port.calls.vias).toEqual(['scene']);
+    view.unmount();
+  });
+
   it('订阅解析不到时说「不可用」,不是空白', async () => {
     const view = mount(createElement(QuoteCard, props({
       card: card({ subscription: { id: 'nope:missing' } }),

@@ -91,6 +91,9 @@ WS 上没有任何 dataset 目录（旧 `stream-channel.ts` 的 `hello` 分支�
 `ctx.invest.{data,market,detail,executor,quotes}` 是只做 key 归一与状态翻译的薄 facade；`useDataNeed` 是 React 包装。
 `DataNeed = { kind, key, active?, delivery? }`，订阅面仍然**没有 `read`**。
 
+`data` 的 dataset 与场景是两个入口：`data.subscribe` 只收 dataset id，`data.scene.subscribe` 收场景 id
+（wire key 带 `scene: true`）。场景 id 允许多段，不能靠形状与 dataset id 区分，所以由入口显式声明。
+
 **为什么**：子插件拿不到 bars/详情/执行会话的订阅面，只能看核心内部单例；
 而只有 facade 会把扩展性锁死在核心的发版节奏上（新 kind 要核心加方法）。
 

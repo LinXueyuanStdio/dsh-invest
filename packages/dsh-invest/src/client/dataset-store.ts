@@ -21,7 +21,7 @@
  * @module dsh-invest/client/dataset-store
  */
 
-import { canonicalParams, type DatasetEvent } from '../shared/invest/dataset.ts';
+import { canonicalParams, type DatasetEvent, type DatasetVia } from '../shared/invest/dataset.ts';
 import type { DataError } from '../shared/market/result.ts';
 import type {
   DataStream,
@@ -81,10 +81,27 @@ export interface DatasetStore {
     onError?: DatasetErrorHandler,
     onStatus?: (status: StreamStatus) => void,
   ): () => void;
+  /**
+   * 订阅一个场景（虚拟 dataset）。
+   *
+   * 与 {@link subscribe} 共用合并、宽限与旧值；身份里带 `scene`，同一个 id
+   * 按 dataset 与按场景订阅是两条账。
+   */
+  subscribeScene(
+    scene: string,
+    params: unknown,
+    onData: DatasetDataHandler,
+    onError?: DatasetErrorHandler,
+    onStatus?: (status: StreamStatus) => void,
+  ): () => void;
   /** 让宿主重读一次这份 dataset；没有活跃句柄时什么也不做。 */
   refresh(dataset: string, params: unknown): void;
+  /** 让宿主重读一次这个场景；没有活跃句柄时什么也不做。 */
+  refreshScene(scene: string, params: unknown): void;
   /** 这份身份最后收到的一帧（`lastTtlMs` 内）；没有则 undefined。 */
   peek(dataset: string, params: unknown): DatasetEvent | undefined;
+  /** 这个场景最后收到的一帧（`lastTtlMs` 内）；没有则 undefined。 */
+  peekScene(scene: string, params: unknown): DatasetEvent | undefined;
   /** 页面/market 连接状态；dataset 订阅自己的状态在 `subscribe` 的 `onStatus` 上。 */
   status(): StreamStatus;
   /**
@@ -109,6 +126,7 @@ interface Consumer {
 /** 一份身份的账：需求（listeners）、句柄、宽限计时器与旧值。 */
 interface Entry {
   readonly dataset: string;
+  readonly via: DatasetVia;
   readonly params: unknown;
   readonly consumers: Set<Consumer>;
   handle: DatasetStreamHandle | undefined;
@@ -129,16 +147,17 @@ function normalizeParams(params: unknown): unknown {
 }
 
 /**
- * `dataset + '\0' + canonicalParams(params)`。
+ * `via + '\0' + id + '\0' + canonicalParams(params)`。
  *
  * 非法参数落哨兵段而不是 `{}`：把坏身份并进合法身份，会让一张参数写错的卡片
- * 借走另一张卡片的数据。
- * @param dataset - dataset id。
+ * 借走另一张卡片的数据。`via` 进键：同一个 id 按 dataset 与按场景订阅是两份账。
+ * @param via - 来源（dataset / 场景）。
+ * @param id - dataset id 或场景 id。
  * @param params - 已归一化的参数。
  * @returns 合并身份键。
  */
-function keyOf(dataset: string, params: unknown): string {
-  return `${dataset}\u0000${canonicalParams(params) ?? INVALID_PARAMS}`;
+function keyOf(via: DatasetVia, id: string, params: unknown): string {
+  return `${via}\u0000${id}\u0000${canonicalParams(params) ?? INVALID_PARAMS}`;
 }
 
 /**
@@ -426,6 +445,7 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
     const handle = stream.subscribeDataset(
       entry.dataset,
       entry.params,
+      entry.via,
       (event) => {
         clearFirstFrame(entry);
         remember(key, entry, event);
@@ -482,90 +502,130 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
     }, graceMs);
   };
 
+  /**
+   * 一条订阅（dataset 或场景）的实现；两个入口只是把 `via` 钉死。
+   * @param via - 来源。
+   * @param id - dataset id 或场景 id。
+   * @param params - 调用方给的参数。
+   * @param onData - 每帧。
+   * @param onError - 宿主拒绝这条订阅时调用。
+   * @param onStatus - 这条订阅自己的状态。
+   * @returns 退订。
+   */
+  function subscribeAt(
+    via: DatasetVia,
+    id: string,
+    params: unknown,
+    onData: DatasetDataHandler,
+    onError: DatasetErrorHandler | undefined,
+    onStatus: ((status: StreamStatus) => void) | undefined,
+  ): () => void {
+    /*
+     * dispose 之后**不能静默返回空退订**：调用方只会看到 12s 之后的首帧超时，
+     * 那是「上游慢」的形状。这条状态明确说清是页面侧的账本没了，可重试。
+     */
+    if (disposed) {
+      onStatus?.('down');
+      onError?.({
+        code: 'upstream-error',
+        message: `${id} 的页面数据账本已卸载(宿主正在重载),稍后重试`,
+        retryable: true,
+      });
+      return () => {};
+    }
+    const normalized = normalizeParams(params);
+    const key = keyOf(via, id, normalized);
+    let entry = entries.get(key);
+    if (entry === undefined) {
+      entry = {
+        dataset: id,
+        via,
+        params: normalized,
+        consumers: new Set(),
+        handle: undefined,
+        releaseTimer: undefined,
+        firstFrameTimer: undefined,
+        last: undefined,
+        lastAt: undefined,
+      };
+      entries.set(key, entry);
+    }
+    const consumer: Consumer = { onData, onError, onStatus, statusOff: undefined };
+    entry.consumers.add(consumer);
+    // 宽限内回来：撤掉退订计时器，继续用原句柄。
+    cancelRelease(entry);
+    if (entry.last === undefined) {
+      const cached = readSnapshot(key);
+      if (cached !== undefined) {
+        entry.last = cached.event;
+        // 内存里保留一段以旧值兜底；新鲜度由事件自己的 stale 表达，不靠 lastAt。
+        entry.lastAt = now();
+      }
+    }
+    if (entry.handle === undefined) {
+      openHandle(key, entry);
+    } else if (onStatus !== undefined) {
+      consumer.statusOff = entry.handle.onStatus(onStatus);
+    }
+
+    let active = true;
+    return () => {
+      if (!active) return;
+      active = false;
+      consumer.statusOff?.();
+      consumer.statusOff = undefined;
+      if (!entry.consumers.delete(consumer)) return;
+      release(key, entry);
+    };
+  }
+
+  /** 一个 id 的旧值（dataset 或场景）。 */
+  function peekAt(via: DatasetVia, id: string, params: unknown): DatasetEvent | undefined {
+    if (disposed) return undefined;
+    const key = keyOf(via, id, normalizeParams(params));
+    const entry = entries.get(key);
+    if (entry === undefined) {
+      return readSnapshot(key)?.event;
+    }
+    if (entry.last === undefined) {
+      const cached = readSnapshot(key);
+      if (cached === undefined) return undefined;
+      entry.last = cached.event;
+      entry.lastAt = now();
+      return cached.event;
+    }
+    if (expired(entry)) {
+      dropLast(key, entry);
+      return undefined;
+    }
+    return entry.last;
+  }
+
   return {
     subscribe(dataset, params, onData, onError, onStatus) {
-      /*
-       * dispose 之后**不能静默返回空退订**：调用方只会看到 12s 之后的首帧超时，
-       * 那是「上游慢」的形状。这条状态明确说清是页面侧的账本没了，可重试。
-       */
-      if (disposed) {
-        onStatus?.('down');
-        onError?.({
-          code: 'upstream-error',
-          message: `${dataset} 的页面数据账本已卸载(宿主正在重载),稍后重试`,
-          retryable: true,
-        });
-        return () => {};
-      }
-      const normalized = normalizeParams(params);
-      const key = keyOf(dataset, normalized);
-      let entry = entries.get(key);
-      if (entry === undefined) {
-        entry = {
-          dataset,
-          params: normalized,
-          consumers: new Set(),
-          handle: undefined,
-          releaseTimer: undefined,
-          firstFrameTimer: undefined,
-          last: undefined,
-          lastAt: undefined,
-        };
-        entries.set(key, entry);
-      }
-      const consumer: Consumer = { onData, onError, onStatus, statusOff: undefined };
-      entry.consumers.add(consumer);
-      // 宽限内回来：撤掉退订计时器，继续用原句柄。
-      cancelRelease(entry);
-      if (entry.last === undefined) {
-        const cached = readSnapshot(key);
-        if (cached !== undefined) {
-          entry.last = cached.event;
-          // 内存里保留一段以旧值兜底；新鲜度由事件自己的 stale 表达，不靠 lastAt。
-          entry.lastAt = now();
-        }
-      }
-      if (entry.handle === undefined) {
-        openHandle(key, entry);
-      } else if (onStatus !== undefined) {
-        consumer.statusOff = entry.handle.onStatus(onStatus);
-      }
+      return subscribeAt('dataset', dataset, params, onData, onError, onStatus);
+    },
 
-      let active = true;
-      return () => {
-        if (!active) return;
-        active = false;
-        consumer.statusOff?.();
-        consumer.statusOff = undefined;
-        if (!entry.consumers.delete(consumer)) return;
-        release(key, entry);
-      };
+    subscribeScene(scene, params, onData, onError, onStatus) {
+      return subscribeAt('scene', scene, params, onData, onError, onStatus);
     },
 
     refresh(dataset, params) {
       if (disposed) return;
-      entries.get(keyOf(dataset, normalizeParams(params)))?.handle?.refresh();
+      entries.get(keyOf('dataset', dataset, normalizeParams(params)))?.handle?.refresh();
+    },
+
+    refreshScene(scene, params) {
+      if (disposed) return;
+      entries.get(keyOf('scene', scene, normalizeParams(params)))?.handle?.refresh();
     },
 
     peek(dataset, params) {
-      if (disposed) return undefined;
-      const key = keyOf(dataset, normalizeParams(params));
-      const entry = entries.get(key);
-      if (entry === undefined) {
-        return readSnapshot(key)?.event;
-      }
-      if (entry.last === undefined) {
-        const cached = readSnapshot(key);
-        if (cached === undefined) return undefined;
-        entry.last = cached.event;
-        entry.lastAt = now();
-        return cached.event;
-      }
-      if (expired(entry)) {
-        dropLast(key, entry);
-        return undefined;
-      }
-      return entry.last;
+      return peekAt('dataset', dataset, params);
+    },
+
+    peekScene(scene, params) {
+      return peekAt('scene', scene, params);
     },
 
     status() {

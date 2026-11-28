@@ -33,32 +33,34 @@ export function framesData(
 ): FakeData {
   let calls = 0;
   const perId = new Map<string, number>();
-  const api = {
-    subscribe(
-      id: string,
-      _params: unknown,
-      onData: (frame: unknown) => void,
-      onError?: (error: unknown) => void,
-      onStatus?: (status: string) => void,
-    ) {
-      calls += 1;
-      perId.set(id, (perId.get(id) ?? 0) + 1);
-      onStatus?.('live');
-      if (options.silent === true) return () => {};
-      if (options.errors?.[id] !== undefined) {
-        onError?.(options.errors[id]);
-        return () => {};
-      }
-      if (options.failAll === true) {
-        onError?.({ code: 'upstream-error', message: 'boom' });
-        return () => {};
-      }
-      onData({ data: frames[id] ?? null, asOf: Date.now() });
+  const subscribe = (
+    id: string,
+    _params: unknown,
+    onData: (frame: unknown) => void,
+    onError?: (error: unknown) => void,
+    onStatus?: (status: string) => void,
+  ) => {
+    calls += 1;
+    perId.set(id, (perId.get(id) ?? 0) + 1);
+    onStatus?.('live');
+    if (options.silent === true) return () => {};
+    if (options.errors?.[id] !== undefined) {
+      onError?.(options.errors[id]);
       return () => {};
-    },
+    }
+    if (options.failAll === true) {
+      onError?.({ code: 'upstream-error', message: 'boom' });
+      return () => {};
+    }
+    onData({ data: frames[id] ?? null, asOf: Date.now() });
+    return () => {};
+  };
+  const api = {
+    subscribe,
     refresh: vi.fn(),
     peek: () => undefined,
     status: () => 'live',
+    scene: { subscribe, refresh: vi.fn(), peek: () => undefined },
   } as unknown as InvestDataApi;
   return {
     api,
@@ -74,5 +76,6 @@ export function silentData(): InvestDataApi {
     refresh: vi.fn(),
     peek: () => undefined,
     status: () => 'live',
+    scene: { subscribe: () => () => {}, refresh: vi.fn(), peek: () => undefined },
   } as unknown as InvestDataApi;
 }

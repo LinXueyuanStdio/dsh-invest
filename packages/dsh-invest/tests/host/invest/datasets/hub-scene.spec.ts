@@ -98,7 +98,7 @@ describe('DatasetHub 场景模式', () => {
     }));
     const hub = makeHub(makeScenes(read), makeReader());
     const { frames, sink } = collector();
-    await hub.subscribe('market:global', {}, undefined, sink);
+    await hub.subscribe('market:global', {}, undefined, sink, 'scene');
     expect(frames).toHaveLength(1);
     expect(frames[0]).toMatchObject({ source: 'sina:global', data: { v: 1 } });
     expect(read).toHaveBeenCalledTimes(1);
@@ -114,7 +114,7 @@ describe('DatasetHub 场景模式', () => {
     const configured = vi.fn(async () => false);
     const hub = makeHub(makeScenes(read, { configured }), makeReader());
     const { frames, errors, sink } = collector();
-    await hub.subscribe('market:global', {}, undefined, sink);
+    await hub.subscribe('market:global', {}, undefined, sink, 'scene');
     expect(configured).toHaveBeenCalledTimes(1);
     expect(errors).toHaveLength(1);
     expect(errors[0]).toMatchObject({ code: 'unconfigured' });
@@ -132,7 +132,7 @@ describe('DatasetHub 场景模式', () => {
     }));
     const hub = makeHub(makeScenes(read), makeReader());
     const { sink } = collector();
-    await hub.subscribe('market:global', {}, undefined, sink);
+    await hub.subscribe('market:global', {}, undefined, sink, 'scene');
     expect(read).toHaveBeenCalledTimes(1);
     hub.refreshScenes();
     await vi.advanceTimersByTimeAsync(0);
@@ -153,7 +153,7 @@ describe('DatasetHub 场景模式', () => {
     });
     const hub = makeHub(makeScenes(read), makeReader());
     const { frames, errors, sink } = collector();
-    await hub.subscribe('market:global', {}, undefined, sink);
+    await hub.subscribe('market:global', {}, undefined, sink, 'scene');
     expect(errors[0]).toMatchObject({ code: 'unconfigured' });
     await vi.advanceTimersByTimeAsync(6_000);
     expect(read).toHaveBeenCalledTimes(2);
@@ -171,7 +171,7 @@ describe('DatasetHub 场景模式', () => {
     const reader = makeReader();
     const hub = makeHub(makeScenes(read), reader);
     const { sink } = collector();
-    const sub = await hub.subscribe('market:global', {}, undefined, sink);
+    const sub = await hub.subscribe('market:global', {}, undefined, sink, 'scene');
     hub.refresh(sub.key);
     await vi.advanceTimersByTimeAsync(6_000);
     expect(read.mock.calls.some(([, , options]) => (options as { force?: boolean }).force === true)).toBe(true);
@@ -187,7 +187,7 @@ describe('DatasetHub 场景模式', () => {
     }));
     const hub = makeHub(makeScenes(read), makeReader(), {});
     const { sink } = collector();
-    await hub.subscribe('market:global', {}, undefined, sink);
+    await hub.subscribe('market:global', {}, undefined, sink, 'scene');
     await vi.advanceTimersByTimeAsync(5_000);
     expect(read).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(25_000);
@@ -204,12 +204,12 @@ describe('DatasetHub 场景模式', () => {
     }));
     const hub = makeHub(makeScenes(read), makeReader());
     const { errors, sink } = collector();
-    await hub.subscribe('market:global', {}, undefined, sink);
+    await hub.subscribe('market:global', {}, undefined, sink, 'scene');
     expect(errors[0]?.code).toBe('not-covered');
     hub.dispose();
   });
 
-  it('未知 scene 仍走普通 provider，不误伤旧路径', async () => {
+  it('dataset 订阅不查场景表，照常走 provider', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(0);
     const scenes = makeScenes(async () => ({ ok: true, data: {}, asOf: 0 }));
@@ -221,13 +221,24 @@ describe('DatasetHub 场景模式', () => {
     hub.dispose();
   });
 
+  it('scene 模式的 id 没注册场景 → not-covered，不回落到 provider', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const scenes = makeScenes(async () => ({ ok: true, data: {}, asOf: 0 }));
+    const hub = makeHub(scenes, makeReader());
+    const { sink } = collector();
+    await expect(hub.subscribe('x:y', {}, undefined, sink, 'scene'))
+      .rejects.toMatchObject({ code: 'not-covered' });
+    hub.dispose();
+  });
+
   it('dispose 停掉场景轮询', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(0);
     const read = vi.fn<SceneRead>(async () => ({ ok: true, data: { v: 1 }, asOf: 0, source: 'sina:global' }));
     const hub = makeHub(makeScenes(read), makeReader());
     const { sink } = collector();
-    await hub.subscribe('market:global', {}, undefined, sink);
+    await hub.subscribe('market:global', {}, undefined, sink, 'scene');
     hub.dispose();
     await vi.advanceTimersByTimeAsync(30_000);
     expect(read).toHaveBeenCalledTimes(1);
