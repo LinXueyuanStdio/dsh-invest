@@ -75,6 +75,22 @@
     - id: dsh-invest-provider-sec
       name: dsh-invest-provider-sec
 
+    # ── 加密链上/情绪/DeFi:DexScreener / Alternative.me / Blockchain.com / DeFiLlama ──
+    - id: dsh-invest-provider-defillama
+      name: dsh-invest-provider-defillama
+    - id: dsh-invest-provider-dexscreener
+      name: dsh-invest-provider-dexscreener
+    - id: dsh-invest-provider-alternative-me
+      name: dsh-invest-provider-alternative-me
+    - id: dsh-invest-provider-blockchain-com
+      name: dsh-invest-provider-blockchain-com
+
+    # ── 宏观日历/标识映射:Forex Factory / OpenFIGI(免 Key)───────────────────
+    - id: dsh-invest-provider-forex-factory
+      name: dsh-invest-provider-forex-factory
+    - id: dsh-invest-provider-openfigi
+      name: dsh-invest-provider-openfigi
+
     # ── 期货/商品:World Bank 商品月度价(dataset,免 Key)─────────────────────
     - id: dsh-invest-provider-worldbank
       name: dsh-invest-provider-worldbank

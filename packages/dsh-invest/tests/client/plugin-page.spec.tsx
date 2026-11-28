@@ -316,7 +316,7 @@ describe('插件详情页：徽章与注册内容', () => {
     });
     await withView(createElement(ProviderBadges, { subject: subjectOf(), bindings }), async (view) => {
       await flush(async () => { await Promise.resolve(); });
-      expect(view.text()).toContain(copy('pluginBadge.sources', { count: 33 }));
+      expect(view.text()).toContain(copy('pluginBadge.sources', { count: 39 }));
       // 3 个在状态表里 + Viben（只做首页，永远不在状态表里，但它是装好且在用的）。
       expect(view.text()).toContain(copy('pluginBadge.running', { count: 4 }));
       expect(view.text()).toContain(copy('pluginBadge.needConfig', { count: 1 }));
@@ -438,7 +438,7 @@ describe('插件详情页：徽章与注册内容', () => {
 });
 
 describe('安装', () => {
-  test('登记头部动作、workbench 总览与 33 个 provider × 2 种组合的行页', () => {
+  test('登记头部动作、workbench 总览与 39 个 provider × 2 种组合的行页', () => {
     const ctx = new TestCtx();
     installPluginPage(ctx as unknown as ClientCtx, {
       localeSource: localeOf(),
@@ -531,8 +531,8 @@ describe('workbench 总览', () => {
       expect(view.text()).toContain(copy('pluginPage.openInvest'));
       // 无卡片:不再出现设置卡片的容器类。
       expect(view.query('.dsh-invest-settings-group')).toBeNull();
-      // 摘要:33 个源,4 个已注册 + Viben(只做首页),1 个需配置,1 个失败。
-      expect(view.text()).toContain(copy('pluginPage.summarySources', { count: 33 }));
+      // 摘要:39 个源,4 个已注册 + Viben(只做首页),1 个需配置,1 个失败。
+      expect(view.text()).toContain(copy('pluginPage.summarySources', { count: 39 }));
       expect(view.text()).toContain(copy('pluginPage.summaryRunning', { count: 5 }));
       expect(view.text()).toContain(copy('pluginPage.summaryNeedsConfig', { count: 1 }));
       expect(view.text()).toContain(copy('pluginPage.summaryFailed', { count: 1 }));
@@ -543,7 +543,7 @@ describe('workbench 总览', () => {
       const shares = view.query('[data-group="a-share"]');
       expect(shares?.textContent).toContain(copy('pluginPage.groupEnabled', { on: 1, total: 8 }));
       const crypto = view.query('[data-group="crypto"]');
-      expect(crypto?.textContent).toContain(copy('pluginPage.groupEnabled', { on: 2, total: 3 }));
+      expect(crypto?.textContent).toContain(copy('pluginPage.groupEnabled', { on: 2, total: 7 }));
       // 组件组只有总数（状态表不覆盖组件），且不列逐个组件。
       expect(view.query('[data-group="workbench"]')?.textContent).toContain(copy('pluginPage.componentsRowMeta'));
       expect(view.text()).toContain(copy('pluginPage.componentsRowTitle'));
@@ -591,8 +591,8 @@ describe('workbench 总览', () => {
     });
     await withView(createElement(PluginSummary, { view: 'page', bindings }), async (view) => {
       await flush(async () => { await Promise.resolve(); });
-      // 33 个源都画成行。
-      expect(view.queryAll('[data-source]')).toHaveLength(33);
+      // 39 个源都画成行。
+      expect(view.queryAll('[data-source]')).toHaveLength(39);
       expect(view.text()).toContain('FMP US equities');
       expect(view.text()).toContain(copy('pluginPage.stateNeedsConfig'));
       expect(view.text()).toContain(copy('pluginPage.stateRunning'));
@@ -642,7 +642,7 @@ describe('workbench 总览', () => {
     const bindings = bindingsOf({ providerStatus: { list: () => new Promise(() => { /* 永不落地 */ }) } });
     await withView(createElement(PluginSummary, { view: 'page', bindings }), (view) => {
       expect(view.text()).toContain(copy('pluginPage.summaryLoading'));
-      expect(view.query('[data-group="crypto"]')?.textContent).toContain(copy('pluginPage.groupCount', { count: 3 }));
+      expect(view.query('[data-group="crypto"]')?.textContent).toContain(copy('pluginPage.groupCount', { count: 7 }));
       expect(view.text()).not.toContain(copy('pluginPage.groupRunning', { count: 0 }));
     });
   });
@@ -838,9 +838,9 @@ describe('provider 行页', () => {
     });
   });
 
-  test('分类表覆盖全部 33 个 provider,并给每个组至少一个成员', () => {
-    expect(ALL_PROVIDER_PACKAGES).toHaveLength(33);
-    expect(new Set(ALL_PROVIDER_PACKAGES).size).toBe(33);
+  test('分类表覆盖全部 39 个 provider,并给每个组至少一个成员', () => {
+    expect(ALL_PROVIDER_PACKAGES).toHaveLength(39);
+    expect(new Set(ALL_PROVIDER_PACKAGES).size).toBe(39);
     expect(new Set(PROVIDER_CATALOG.map((entry) => entry.group))).toEqual(
       new Set(['a-share', 'global-equity', 'crypto', 'prediction', 'news', 'macro', 'futures', 'discovery']),
     );
