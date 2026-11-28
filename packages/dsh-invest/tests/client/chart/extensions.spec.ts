@@ -604,8 +604,9 @@ describe('installVelaExtensions', () => {
 
 
 describe('富自选视图宿主', () => {
-  it('注册的核心视图会挂进图表侧栏,点击行走 onSelectSymbol,销毁时卸载', () => {
+  it('宽屏打开不自动最大化,窄屏首次打开才铺满;点击行走 onSelectSymbol', () => {
     installVelaExtensions();
+    applyCorePanels();
     const dispose = vi.fn();
     const mount = vi.fn((host: HTMLElement, api: { onSelectSymbol(symbol: string): void }) => {
       host.dataset['rich'] = 'yes';
@@ -613,26 +614,49 @@ describe('富自选视图宿主', () => {
       return dispose;
     });
     const off = setWatchlistPanelProvider(() => ({ id: 'test:panel', mount }));
+
+    const root = document.createElement('div');
+    root.className = 'dsh-invest-chart-root';
+    const width = { value: 1200 };
+    root.getBoundingClientRect = () => ({ width: width.value, height: 800 }) as DOMRect;
+    document.body.append(root);
+
     const panel = captured.panels.find((one) => one.id === VELA_PANELS.watchlist)!;
-    const ctx: any = fakeContext().ctx;
-    const body = document.createElement('div');
-    const setMaximized = vi.fn();
-    const handle = panel.mount(ctx, body, { setMaximized } as never);
-    expect(mount).toHaveBeenCalledTimes(1);
-    handle?.onOpen?.();
-    handle?.onOpen?.();
-    expect(setMaximized).toHaveBeenCalledTimes(1);
-    expect(body.querySelector('[data-rich="yes"]')).not.toBeNull();
-    expect(ctx.setSymbol).toHaveBeenCalledWith('BINANCE:ETHUSDT');
-    // Vela 的 .vela-panel-body 默认 8px 内边距 + overflow:auto;富表要铺满、自己滚动。
-    expect(body.style.padding).toBe('0px');
-    expect(body.style.overflow).toBe('hidden');
-    handle?.destroy?.();
-    expect(dispose).toHaveBeenCalledTimes(1);
-    // 内联样式属于宿主元素,销毁后还回去。
-    expect(body.style.padding).toBe('');
-    expect(body.style.overflow).toBe('');
-    off();
+    try {
+      const wideBody = document.createElement('div');
+      root.append(wideBody);
+      const wideMaximize = vi.fn();
+      const wide = panel.mount(fakeContext().ctx, wideBody, { setMaximized: wideMaximize } as never);
+      wide?.onOpen?.();
+      wide?.onOpen?.();
+      // 宽屏并排就够用,自动铺满会把图表整个遮掉。
+      expect(wideMaximize).not.toHaveBeenCalled();
+
+      width.value = 700;
+      const narrowBody = document.createElement('div');
+      root.append(narrowBody);
+      const narrowMaximize = vi.fn();
+      const narrow = panel.mount(fakeContext().ctx, narrowBody, { setMaximized: narrowMaximize } as never);
+      expect(mount).toHaveBeenCalledTimes(2);
+      narrow?.onOpen?.();
+      narrow?.onOpen?.();
+      expect(narrowMaximize).toHaveBeenCalledTimes(1);
+      expect(narrowMaximize).toHaveBeenCalledWith(true);
+      expect(narrowBody.querySelector('[data-rich="yes"]')).not.toBeNull();
+      // Vela 的 .vela-panel-body 默认 8px 内边距 + overflow:auto;富表要铺满、自己滚动。
+      expect(narrowBody.style.padding).toBe('0px');
+      expect(narrowBody.style.overflow).toBe('hidden');
+
+      narrow?.destroy?.();
+      wide?.destroy?.();
+      expect(dispose).toHaveBeenCalledTimes(2);
+      // 内联样式属于宿主元素,销毁后还回去。
+      expect(narrowBody.style.padding).toBe('');
+      expect(narrowBody.style.overflow).toBe('');
+    } finally {
+      off();
+      root.remove();
+    }
   });
 });
 

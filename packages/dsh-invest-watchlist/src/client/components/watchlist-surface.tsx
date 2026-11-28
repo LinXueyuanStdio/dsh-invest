@@ -1,11 +1,11 @@
 /**
  * 自选主表:右侧栏 tab 与 `watchlist:table` 窗口共用的同一份表面。
  *
- * ## tab 与 Vela 面板共享数据、不共享布局
+ * ## tab、工作台窗口与 Vela 侧栏面板共用同一份布局
  *
- * tab/窗口是完整工作区:自己的工具栏 + 表格 + 底部详情。挂进 Vela 图表侧栏时,
- * 工具栏 portal 到 Vela 的 `header.slot`,body 只留表格;选中行走 `onSelectInstrument`
- * 切图表,底部详情交给图表面,不在侧栏里再挤一块。
+ * 三处都是「工具栏 + 表格 + 详情」,详情用核心的 `instrumentDetail`:
+ * 面板够宽(SPLIT_MIN_WIDTH)时列表与详情左右分栏,窄时点行进整页详情、可返回。
+ * Vela 面板的 header 只放标题与面板按钮,分组栏/工具栏画在正文顶部。
  *
  * 这一层只做组合:store(数据/刷新)、core 的扩展注册表(列/行动作/详情页)、
  * 纯查询函数(过滤/排序/统计)与 Grid 适配器。所有写都经 store → 核心
@@ -230,12 +230,10 @@ export interface WatchlistSurfaceProps {
   readonly showAddBar?: boolean;
   /** 图表页侧栏不显示「选中一行查看详情」提示。 */
   readonly showDetailHint?: boolean;
-  /** 图表页侧栏不渲染底部详情;选中行只联动图表,详情由 Vela 的图表面承担。 */
+  /** 不渲染详情(只留列表,选中行只联动图表)。 */
   readonly showDetail?: boolean;
   /** 挂载在 Vela 侧栏面板里(header 只放标题,正文顶部才是分组栏与工具栏)。 */
   readonly velaPanel?: boolean;
-  /** Vela 的底部 dock strip:把详情停在这里,列表 body 不再自己画详情。 */
-  readonly detailTarget?: HTMLElement;
 }
 
 /** 一个打开着的右键菜单。 */
@@ -719,9 +717,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   /** 再窄一档:添加也进菜单,否则连分组+搜索+更多都放不下(320px 的面板)。 */
   const tiny = compact && panelWidth < 380;
   /*
-   * 详情页由核心提供(服务面里的 `instrumentDetail`),自选只决定放在哪:
-   *  · Vela 侧栏(chrome)继续把详情停到 dock strip,不在这里改它的布局;
-   *  · tab / 工作台窗口:宽屏常驻右栏,窄屏点行开整页。
+   * 详情页由核心提供(服务面里的 `instrumentDetail`),tab / 工作台窗口 / Vela
+   * 侧栏三处共用同一套宽度分支:够宽就列表 + 详情分栏,窄就点行开整页、可返回。
    * 宽度还没量到(0)时按宽屏画:首帧没有可用宽度,先画出分栏比先画一张全宽表
    * 更接近用户上一次看到的样子(窄屏一帧后就会切换)。
    */
@@ -729,10 +726,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const detailUpColor = prefs.colorScheme === 'intl' ? '#0ecb81' : '#f6465d';
   const detailDownColor = prefs.colorScheme === 'intl' ? '#f6465d' : '#0ecb81';
   const detailLocale: 'zh' | 'en' = locale === 'en' ? 'en' : 'zh';
-  const detailHosted = detailFace !== undefined
-    && props.velaPanel !== true
-    && props.detailTarget === undefined
-    && props.showDetail !== false;
+  const detailHosted = detailFace !== undefined && props.showDetail !== false;
   const detailWide = detailHosted && (panelWidth === 0 || panelWidth >= SPLIT_MIN_WIDTH);
   const detailNarrow = detailHosted && panelWidth > 0 && panelWidth < SPLIT_MIN_WIDTH;
   /*
@@ -1258,12 +1252,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       // 不额外包一层 wrapper(那会改掉 `.dsh-invest-watchlist-detail` 的 flex 位置)。
       className: candleClass,
     });
-
-  // 停靠在 Vela strip 里的详情:没选中时把整条 strip 收起,避免空白占掉图表高度。
-  useEffect(() => {
-    if (props.detailTarget === undefined) return;
-    props.detailTarget.hidden = !symbolPanel || selectedItem === undefined;
-  }, [props.detailTarget, selectedItem, symbolPanel]);
 
   // 文档刷新后选中项可能已经不在了:清掉,避免详情面板指着一个不存在的 membership。
   useEffect(() => {
@@ -2762,11 +2750,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     'data-testid': 'watchlist-surface',
     ...(detailNarrow && detailOpen ? { 'data-layout': 'detail' } : {}),
   },
-  props.detailTarget === undefined || !symbolPanel
-    ? null
-    : createPortal(createElement('div', {
-      className: `dsh-invest-watchlist-root is-detail-strip${presentationClasses}${candleClass}`,
-    }, detailContent), props.detailTarget),
   managerOpen
     ? createElement(GroupManager, {
       groups,
@@ -2911,8 +2894,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
             },
             onKeyDown,
           })),
-      props.detailTarget !== undefined || props.showDetail === false || !symbolPanel
-        || detailHosted || selectedItem === undefined
+      props.showDetail === false || !symbolPanel || detailHosted || selectedItem === undefined
         ? null
         : detailContent),
     splitHandle,

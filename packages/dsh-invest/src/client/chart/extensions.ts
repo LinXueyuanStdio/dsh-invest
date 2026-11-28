@@ -1079,9 +1079,14 @@ export function installVelaExtensions(): void {
           rich.onOpen?.();
           if (opened) return;
           opened = true;
-          // 富表在 520px 侧栏里只能挤下 127px 图表;首次打开直接铺满图表区,
-          // 用户仍可用标题栏的恢复按钮回到并排。
-          api.setMaximized(true);
+          /*
+           * 首次打开只在小容器里铺满:660px 的图表区并排一个 400px 侧栏会把 K 线
+           * 压成一条;宽/中等屏并排就够用,自动铺满反而把图表整个遮掉。
+           * 860 与 styles.ts 的抽屉容器查询同一个阈值 —— 那里本来就只给半屏。
+           */
+          const chartRoot = host.closest('.dsh-invest-chart-root');
+          const width = chartRoot instanceof HTMLElement ? chartRoot.getBoundingClientRect().width : 0;
+          if (width > 0 && width <= 860) api.setMaximized(true);
         };
         watchlistOnShown = onShown;
         return () => {

@@ -55,7 +55,7 @@ test.describe('US-7 投资 tab 里的富自选表', () => {
     await expect(rich.getByTestId('watchlist-toolbar')).toBeVisible();
     const headerBox = await header.boundingBox();
     const toolbarBox = await rich.getByTestId('watchlist-toolbar').boundingBox();
-    expect(headerBox?.height ?? 0).toBeLessThanOrEqual(38);
+    expect(headerBox?.height ?? 0).toBeLessThanOrEqual(34);
     expect(toolbarBox?.y ?? 0).toBeGreaterThanOrEqual((headerBox?.y ?? 0) + (headerBox?.height ?? 0) - 1);
     const tableWidth = await rich.locator('.dsh-invest-watchlist-table').evaluate((element) => element.clientWidth);
     const gridWidth = await rich.getByTestId('watchlist-grid').evaluate((element) => element.getBoundingClientRect().width);
@@ -83,17 +83,17 @@ test.describe('US-7 投资 tab 里的富自选表', () => {
     await expect(rich.locator('tbody tr')).toHaveCount(3, { timeout: 20_000 });
     await expect(rowOf(page, 'SOLUSDT')).toBeVisible({ timeout: 20_000 });
 
-    // 点击联动：选 ETH，然后关闭侧栏，图表应切到 ETH。
+    // 点击联动：选 ETH，图表切到 ETH,详情在自选面板内部(宽分栏或整页)。
     await rich.locator('tbody tr').filter({ hasText: 'ETHUSDT' }).first().click();
     await page.waitForTimeout(1_500);
     await expect(page.locator('body')).toContainText(/ETHUSDT\s*1h/, { timeout: 20_000 });
     await expect(page.locator('body')).toContainText(/BINANCE/);
-    // 详情属于 Vela 的 dockStrip:侧栏 body 里没有,但图表下方有一条 symbol 详情。
+    const detailPane = rich.getByTestId('watchlist-detail-pane');
+    await expect(detailPane).toBeVisible();
+    await expect(detailPane).toContainText('ETHUSDT');
+    // 不再另画一条 dock strip,也不回到自选自己的轻量详情。
+    await expect(page.locator('.dsh-invest-watchlist-detail-host')).toHaveCount(0);
     await expect(rich.locator('.dsh-invest-watchlist-detail')).toHaveCount(0);
-    const detailStrip = page.locator('.dsh-invest-watchlist-detail-host');
-    await expect(detailStrip).toBeVisible();
-    await expect(detailStrip.locator('.dsh-invest-watchlist-detail')).toBeVisible();
-    await expect(detailStrip).toContainText('ETHUSDT');
 
     await page.screenshot({ path: testInfo.outputPath('us7-invest-rich-table.png') });
   });

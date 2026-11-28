@@ -4325,15 +4325,15 @@ const CSS = `
 }
 
 /*
- * 侧栏面板共用一条 header:标题 + 右侧操作一行,统一 36px 高。
+ * 侧栏面板共用一条 header:标题 + 右侧操作一行,统一 32px 高。
  *
  * Vela 自己的 47px(10px 上下内边距 + 14px 字号)对一列并排的侧栏太占高;订单面板
- * 与详情面板此前各自写了一套 padding,三个面板三种高度。这里按「26px 操作按钮 +
- * 28px 详情 tab」定一个内容高 35px 的盒子,各面板只改颜色,不再改高度。
+ * 与详情面板此前各自写了一套 padding,几个面板几种高度。这里按「26px 操作按钮 +
+ * 28px 详情 tab」定一个内容高 31px 的盒子,各面板只改颜色,不再改高度。
  */
 .dsh-invest-chart-canvas .vela-panel-header {
   box-sizing: border-box;
-  height: 36px;
+  height: 32px;
   padding: 0 6px 0 10px;
   gap: 6px;
   font-size: 13px;
@@ -13516,7 +13516,7 @@ const CSS = `
 @media (pointer: coarse) {
   /* 触屏 header 跟着点按目标长高,但所有面板仍是同一条高度。 */
   .dsh-invest-chart-canvas .vela-panel-header {
-    height: 44px;
+    height: 42px;
   }
 
   .dsh-invest-stock-detail-panel .vela-panel-header-slot .dsh-invest-instrument-tab {

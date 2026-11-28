@@ -116,7 +116,10 @@ export interface WatchlistPanelApi {
    * 自选自己的分组栏与工具栏画在 body 顶部,header 保持一行。
    */
   readonly headerSlot?: HTMLElement;
-  /** Vela 的底部 dock strip:选中标的的详情面板应停在这里,而不是挤在自选 body 里。 */
+  /**
+   * Vela 的底部 dock strip。内置视图已不再用它(详情画在面板内部),留给第三方
+   * 面板视图停靠自己的横条;用不到就直接忽略。
+   */
   dockStrip?(element: HTMLElement): () => void;
 }
 

@@ -465,28 +465,13 @@ export function apply(ctx: ClientCtx): void {
        */
       if (typeof invest.watchlist.registerPanelView === 'function') {
         try {
-          let openDetail: (() => void) | undefined;
           disposers.push(invest.watchlist.registerPanelView({
             id: 'dsh-invest-watchlist:panel',
-            onOpen() { openDetail?.(); },
             mount(container, api) {
               container.style.height = '100%';
               container.style.overflow = 'hidden';
               let root: ReturnType<typeof createRoot> | undefined;
               let observer: ResizeObserver | undefined;
-              let undock: (() => void) | undefined;
-              let detailHost: HTMLElement | undefined;
-              if (typeof api.dockStrip === 'function') {
-                detailHost = document.createElement('div');
-                detailHost.className = 'dsh-invest-watchlist-detail-host';
-                detailHost.hidden = true;
-              }
-              /** 面板可见后再 dock:构造期的 Vela workspace 还没有 stripsEl。 */
-              const dockDetail = (): void => {
-                if (undock !== undefined || detailHost === undefined || typeof api.dockStrip !== 'function') return;
-                undock = api.dockStrip(detailHost);
-              };
-              openDetail = dockDetail;
               /*
                * 侧栏先建 DOM、点开才最大化。容器还是 0×0 时建 Grid,虚拟化会把
                * 首行算到窗口外;等它真的有尺寸再挂 React。
@@ -519,9 +504,8 @@ export function apply(ctx: ClientCtx): void {
                   ...(api.workspace === undefined ? {} : { workspace: api.workspace }),
                   showAddBar: false,
                   showDetailHint: false,
-                  showDetail: detailHost === undefined,
-                  ...(detailHost === undefined ? {} : { detailTarget: detailHost }),
-                  ...(api.headerSlot === undefined ? {} : { velaPanel: true }),
+                  // 详情由核心的 instrumentDetail 提供,宽分栏、窄整页,见 WatchlistSurface。
+                  velaPanel: true,
                   onNotify: (message) => notify(message),
                   onSelectInstrument: (instrumentId) => {
                     const [venue, ticker] = instrumentId.split(':');
@@ -539,9 +523,6 @@ export function apply(ctx: ClientCtx): void {
               return () => {
                 observer?.disconnect();
                 root?.unmount();
-                openDetail = undefined;
-                undock?.();
-                detailHost?.remove();
               };
             },
           }));
