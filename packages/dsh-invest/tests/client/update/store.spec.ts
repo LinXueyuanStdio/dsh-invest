@@ -292,6 +292,36 @@ describe('createInvestUpdateStore', () => {
     store.dispose();
   });
 
+  it('通道先落进界面,再画「正在检查」', async () => {
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let channel: 'stable' | 'latest' = 'stable';
+    const request = vi.fn(async (force: boolean) => {
+      if (force) await gate;
+      return { ...AVAILABLE, channel };
+    });
+    const store = createInvestUpdateStore({
+      request,
+      install: async () => ({ kind: 'applied' }),
+      storage: memoryStorage(),
+      events: eventsTarget(),
+      channel: {
+        read: () => channel,
+        writable: () => true,
+        write: async (next) => { channel = next; },
+      },
+    });
+    store.subscribe(() => {});
+    await vi.waitFor(() => { expect(request).toHaveBeenCalledTimes(1); });
+    const switching = store.setChannel('latest');
+    // 重查还挂在网络上,但通道标签必须已经换了 —— 否则用户会以为切换没成功。
+    await vi.waitFor(() => { expect(store.getSnapshot().channel).toBe('latest'); });
+    expect(store.getSnapshot().channelSwitching).toBe(false);
+    release?.();
+    await switching;
+    store.dispose();
+  });
+
   it('切换通道落盘失败:保留旧通道并给出说明', async () => {
     const store = createInvestUpdateStore({
       request: async () => AVAILABLE,

@@ -375,8 +375,10 @@ export function createInvestUpdateStore(options: InvestUpdateStoreOptions): Inve
         set({ channel: applied, channelSwitching: false, ...(state.channelFailure === undefined ? { channelFailure: '无法保存更新通道。' } : {}) });
         return;
       }
+      // 先把通道落进界面,再让那次重查自己画「正在检查」;网络慢不该把按钮卡在
+      // 「正在切换…」—— 那会让用户以为切换本身没成功。
+      set({ channel: applied, channelSwitching: false });
       await runCheck(true);
-      set({ channelSwitching: false });
     },
 
     setAllowed(allowed) {
