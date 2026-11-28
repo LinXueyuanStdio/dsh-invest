@@ -2376,7 +2376,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       id: CAPITAL_FLOW_DATASET,
       name: { zh: '主力资金', en: 'Main funds' },
       description: { zh: '主力资金流向与净流入', en: 'Main-fund flows and net inflows' },
-      defaultSpan: 2,
+      defaultSpan: 1,
       dataset: { id: CAPITAL_FLOW_DATASET, params: { limit: DEFAULT_CAPITAL_FLOW_LIMIT } },
       target: { kind: 'detail' },
     },

@@ -628,12 +628,21 @@ describe('涨停聚焦详情', () => {
 /* ── 主力资金 ─────────────────────────────────────────────────────── */
 
 describe('主力资金卡', () => {
-  it('5–8 行,带名称/代码/主力净流入/净占比/涨跌幅', () => {
+  it('5–8 行,表头与列对齐(名称/涨跌幅/主力净流入/净占比)', () => {
     const container = mount(createElement(CapitalFlowCard, props({
       id: CAPITAL_FLOW_ID,
       card: cardView(CAPITAL_FLOW_ID),
       data: ready(CAPITAL_FLOW),
     })));
+    const head = container.querySelector('.dsh-invest-eastmoney-head');
+    expect(head?.textContent).toContain('名称');
+    expect(head?.textContent).toContain('涨跌幅');
+    expect(head?.textContent).toContain('主力净流入');
+    expect(head?.textContent).toContain('主力净占比');
+    expect(container.querySelector('.dsh-invest-eastmoney-table')?.getAttribute('data-table'))
+      .toBe('capital-flow');
+    // 发散条已移除:数值只靠列对齐。
+    expect(container.querySelector('.dsh-invest-eastmoney-flow-bar')).toBeNull();
     const rows = container.querySelectorAll('[data-capital-flow-ticker]');
     expect(rows.length).toBe(6);
     const first = rows[0] as HTMLElement;
@@ -649,6 +658,32 @@ describe('主力资金卡', () => {
     expect((rows[5] as HTMLElement).textContent).toContain('+420.00万');
     // 第 7 行留给详情。
     expect(container.textContent).not.toContain('中信证券');
+  });
+
+  it('底部「查看更多」是详情的第二个入口', () => {
+    const open = vi.fn();
+    const container = mount(createElement(CapitalFlowCard, props({
+      id: CAPITAL_FLOW_ID,
+      card: cardView(CAPITAL_FLOW_ID),
+      data: ready(CAPITAL_FLOW),
+      open,
+    })));
+    const more = container.querySelector('[data-capital-flow-more]') as HTMLElement;
+    expect(more.tagName).toBe('BUTTON');
+    expect(more.textContent).toContain('查看更多');
+    expect(more.getAttribute('data-card-interactive')).toBe('true');
+    click(more);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('只有卡片放得下全部行时不给「查看更多」', () => {
+    const container = mount(createElement(CapitalFlowCard, props({
+      id: CAPITAL_FLOW_ID,
+      card: cardView(CAPITAL_FLOW_ID),
+      data: ready({ rows: CAPITAL_FLOW.rows.slice(0, 6) }),
+    })));
+    expect(container.querySelectorAll('[data-capital-flow-ticker]').length).toBe(6);
+    expect(container.querySelector('[data-capital-flow-more]')).toBeNull();
   });
 
   it('行点击进标的详情,整卡点击走 open()', () => {
@@ -683,17 +718,21 @@ describe('主力资金卡', () => {
     })));
     expect(container.textContent).toContain('Net in');
     expect(container.textContent).toContain('Net out');
+    expect(container.textContent).toContain('Main net inflow');
+    expect(container.textContent).toContain('View all');
     expect(container.textContent).toContain('+12.34%');
   });
 
-  it('stale 数据有提示,但不挡住旧值', () => {
+  it('stale 时照画旧值,提示交给外框的状态章', () => {
     const container = mount(createElement(CapitalFlowCard, props({
       id: CAPITAL_FLOW_ID,
       card: cardView(CAPITAL_FLOW_ID),
       data: ready(CAPITAL_FLOW, true),
     })));
-    expect(container.textContent).toContain('行情可能已过期');
+    // 卡片右上角已经有「缓存 / 可能过期」状态章,body 不再重复一句。
+    expect(container.textContent).not.toContain('行情可能已过期');
     expect(container.textContent).toContain('宁德时代');
+    expect(container.textContent).toContain('主力净流入');
   });
 });
 

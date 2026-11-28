@@ -65,7 +65,7 @@ export const HOME_CARD_SEED: readonly HomeCardSeed[] = Object.freeze([
     name: { zh: '主力资金', en: 'Main funds' },
     description: { zh: '主力资金流向与净流入', en: 'Main-fund flows and net inflows' },
     defaultOrder: 6,
-    defaultSpan: 2,
+    defaultSpan: 1,
     dataset: { id: 'eastmoney:capital-flow', params: { limit: 20 } },
     provider: 'eastmoney',
   },

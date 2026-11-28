@@ -235,57 +235,26 @@ export const EASTMONEY_CSS = `
 }
 
 
-/* 暗盘资金:净流入/流出摘要 + 带发散条的资金榜 */
+/* 主力资金:净流入/流出摘要 + 与详情同一张表 + 底部「查看更多」 */
 .dsh-invest-eastmoney-flow-summary {
   display: flex; align-items: baseline; gap: 9px; margin: 0 0 3px; padding: 0 0 5px;
   border-bottom: 1px solid color-mix(in srgb, var(--eastmoney-border) 60%, transparent);
   font-size: 10px; font-variant-numeric: tabular-nums;
 }
-.dsh-invest-eastmoney-flow-list { display: flex; flex-direction: column; min-width: 0; }
-.dsh-invest-eastmoney-flow-row {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(3em, 1.2fr) 5.8em 4.6em;
-  align-items: center; gap: 7px; min-width: 0; padding: 5px 0;
-  border: 0; border-bottom: 1px solid color-mix(in srgb, var(--eastmoney-border) 45%, transparent);
-  background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+.dsh-invest-eastmoney-flow-more {
+  display: flex; align-items: center; justify-content: flex-end; gap: 2px;
+  width: 100%; margin: 0; padding: 6px 0 0;
+  border: 0; border-radius: 4px; background: transparent;
+  color: var(--eastmoney-accent, #2563eb); font: inherit; font-size: 11px; line-height: 1.4;
+  text-align: right; cursor: pointer;
 }
-.dsh-invest-eastmoney-flow-row:last-child { border-bottom: 0; }
-@media (hover: hover) { .dsh-invest-eastmoney-flow-row:hover { background: var(--eastmoney-hover); } }
-.dsh-invest-eastmoney-flow-row:focus-visible { outline: 2px solid var(--eastmoney-accent, #2563eb); outline-offset: -2px; }
-.dsh-invest-eastmoney-flow-id { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.dsh-invest-eastmoney-flow-name {
-  overflow: hidden; color: var(--eastmoney-text); font-size: 12px; font-weight: 500;
-  text-overflow: ellipsis; white-space: nowrap;
+@media (hover: hover) {
+  .dsh-invest-eastmoney-flow-more:hover { text-decoration: underline; text-underline-offset: 2px; }
 }
-.dsh-invest-eastmoney-flow-meta {
-  overflow: hidden; color: var(--eastmoney-muted);
-  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace); font-size: 9.5px;
-  text-overflow: ellipsis; white-space: nowrap;
+.dsh-invest-eastmoney-flow-more:focus-visible {
+  outline: 2px solid var(--eastmoney-accent, #2563eb); outline-offset: -2px;
 }
-.dsh-invest-eastmoney-flow-bar {
-  position: relative; height: 3px; border-radius: 2px;
-  background: color-mix(in srgb, var(--eastmoney-text) 7%, transparent);
-}
-.dsh-invest-eastmoney-flow-bar::before {
-  content: ''; position: absolute; top: -2px; bottom: -2px; left: 50%; width: 1px;
-  background: color-mix(in srgb, var(--eastmoney-border) 90%, transparent);
-}
-.dsh-invest-eastmoney-flow-bar-fill {
-  position: absolute; top: 0; bottom: 0; left: 50%; border-radius: 2px; background: var(--eastmoney-up);
-}
-.dsh-invest-eastmoney-flow-bar-fill[data-tone='down'] { right: 50%; left: auto; background: var(--eastmoney-down); }
-.dsh-invest-eastmoney-flow-bar-fill[data-tone='flat'] { width: 0; }
-.dsh-invest-eastmoney-flow-net, .dsh-invest-eastmoney-flow-pct {
-  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace); font-size: 10.5px;
-  font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap;
-}
-@container (max-width: 380px) {
-  .dsh-invest-eastmoney-flow-row { grid-template-columns: minmax(0, 1fr) 5.8em 4.6em; gap: 6px; }
-  .dsh-invest-eastmoney-flow-bar { display: none; }
-}
-@container (max-width: 300px) {
-  .dsh-invest-eastmoney-flow-row { grid-template-columns: minmax(0, 1fr) 5.8em; }
-  .dsh-invest-eastmoney-flow-pct { display: none; }
-}
+.dsh-invest-eastmoney-flow-more-arrow { font-size: 13px; line-height: 1; }
 
 
 /* 热门板块:领涨摘要 + 相对强弱条 */
@@ -941,6 +910,19 @@ export const EASTMONEY_CSS = `
 
 .dsh-invest-eastmoney-detail .dsh-invest-eastmoney-row {
   padding-block: 6px;
+}
+
+/* 半宽卡片里不画胶囊:宽度让给列,方向已经由红绿表达。 */
+.dsh-invest-eastmoney-card .dsh-invest-eastmoney-pct {
+  justify-self: end;
+  padding: 0;
+  background: transparent;
+  font-size: 11px;
+}
+
+/* 半宽卡片把数值字号收一档,给名称列留出宽度。 */
+.dsh-invest-eastmoney-card .dsh-invest-eastmoney-table[data-table='capital-flow'] .dsh-invest-eastmoney-num {
+  font-size: 11px;
 }
 
 /* 详情是长列表:涨跌幅用颜色说话就够,每行一块淡底胶囊会把表读成一片色块。 */

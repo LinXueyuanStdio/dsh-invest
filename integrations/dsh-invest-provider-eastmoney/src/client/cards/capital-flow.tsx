@@ -2,8 +2,9 @@
  * 暗盘资金卡与详情。
  *
  * 卡片画 6 行主力净流入榜（名称+代码 / 涨跌幅 / 主力净流入 / 主力净占比），行点击
- * 进标的详情，整卡点击交给首页外框（本组件不为整卡挂 onClick）。详情是同一份
- * dataset 的完整列表，多出排名与价格；代码仍压在名称下面，不单占一列。
+ * 进标的详情，整卡点击交给首页外框（本组件不为整卡挂 onClick），底部的「查看更多」
+ * 是同一个详情入口。卡片与详情共用一张表：表头与数据行用 subgrid 共享列宽，所以
+ * 列是对齐的；详情多出排名与价格，代码仍压在名称下面，不单占一列。
  *
  * 载荷来自 `eastmoney:capital-flow`，解析规则只在 `flowsOf` 一处：缺任一必需数值
  * 字段的行丢掉，而不是用 0 顶替 —— 那会把「没有这一格」画成「净流入是 0」。
@@ -117,7 +118,7 @@ function FlowTable(props: {
   );
 }
 
-/** 卡片 body:主力净流入做成带发散条的榜单。 */
+/** 卡片 body:主力净流入表 + 「查看更多」;整卡点击仍走首页外框。 */
 export function CapitalFlowCard(props: HomeCardProps): ReactElement {
   const t = translator(props.locale);
   return (
@@ -125,16 +126,14 @@ export function CapitalFlowCard(props: HomeCardProps): ReactElement {
       <CardBody
         locale={props.locale}
         data={props.data}
-        ready={(value, stale) => {
+        ready={(value) => {
           const all = flowsOf(value);
           if (all === undefined || all.length === 0) return stateBlock(t, 'state.empty');
           const rows = all.slice(0, CARD_ROWS);
           const inflow = rows.reduce((sum, row) => sum + Math.max(0, row.mainNet), 0);
           const outflow = rows.reduce((sum, row) => sum + Math.min(0, row.mainNet), 0);
-          const maxAbs = rows.reduce((top, row) => Math.max(top, Math.abs(row.mainNet)), 0);
           return (
             <>
-              {staleBlock(t, stale)}
               <div className="dsh-invest-eastmoney-flow-summary">
                 <span className="dsh-invest-eastmoney-up">
                   {t('flow.summary.in', { amount: formatSignedAmount(inflow, props.locale) })}
@@ -143,43 +142,25 @@ export function CapitalFlowCard(props: HomeCardProps): ReactElement {
                   {t('flow.summary.out', { amount: formatSignedAmount(outflow, props.locale) })}
                 </span>
               </div>
-              <div className="dsh-invest-eastmoney-flow-list">
-                {rows.map((row, index) => {
-                  const tone = row.mainNet > 0 ? 'up' : row.mainNet < 0 ? 'down' : 'flat';
-                  const ratio = maxAbs > 0 ? Math.min(1, Math.abs(row.mainNet) / maxAbs) : 0;
-                  return (
-                    <button
-                      key={row.ticker}
-                      type="button"
-                      className="dsh-invest-eastmoney-flow-row"
-                      data-card-interactive="true"
-                      data-capital-flow-ticker={row.ticker}
-                      data-rank={index + 1}
-                      onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined, row.name); }}
-                    >
-                      <span className="dsh-invest-eastmoney-flow-id">
-                        <span className="dsh-invest-eastmoney-flow-name" title={row.name}>{row.name}</span>
-                        <span className="dsh-invest-eastmoney-flow-meta">
-                          {row.ticker} · {formatPrice(row.price)} · {formatPct(row.changePct)}
-                        </span>
-                      </span>
-                      <span className="dsh-invest-eastmoney-flow-bar" aria-hidden="true">
-                        <span
-                          className="dsh-invest-eastmoney-flow-bar-fill"
-                          data-tone={tone}
-                          style={{ width: `${ratio * 50}%` }}
-                        />
-                      </span>
-                      <span className={`dsh-invest-eastmoney-flow-net ${toneClass(row.mainNet)}`}>
-                        {formatSignedAmount(row.mainNet, props.locale)}
-                      </span>
-                      <span className={`dsh-invest-eastmoney-flow-pct ${toneClass(row.mainPct)}`}>
-                        {formatPct(row.mainPct)}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+              <FlowTable
+                rows={rows}
+                locale={props.locale}
+                detail={false}
+                openInstrument={props.openInstrument}
+              />
+              {/* 没有更多行就不给入口:点开一页同长的列表不是入口。 */}
+              {all.length > rows.length ? (
+                <button
+                  type="button"
+                  className="dsh-invest-eastmoney-flow-more"
+                  data-card-interactive="true"
+                  data-capital-flow-more="true"
+                  onClick={props.open}
+                >
+                  {t('flow.more')}
+                  <span className="dsh-invest-eastmoney-flow-more-arrow" aria-hidden="true">›</span>
+                </button>
+              ) : null}
             </>
           );
         }}

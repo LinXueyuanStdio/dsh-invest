@@ -49,6 +49,7 @@ export const DICT_EN = {
   'flow.summary.out': 'Net out {amount}',
   'flow.mainNet': 'Main net inflow',
   'flow.mainPct': 'Main net %',
+  'flow.more': 'View all',
 
   'calendar.date': 'Date',
   'calendar.time': 'Time',
