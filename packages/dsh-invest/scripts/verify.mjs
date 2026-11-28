@@ -273,10 +273,13 @@ check(probeLocal.statusCode === 400, '/browser-probe 拒绝本机地址', String
 const missing = call(handler, { url: '/nope' });
 check(missing.statusCode === 404, '未知路由 → 404', String(missing.statusCode));
 check(
-  Array.isArray(json(missing)?.error?.routes) && json(missing).error.routes.length === 71,
-  '404 响应里列出可用路由(含 /actions、/charts、/settings、watchlist、update-check、行情与 lake 路由)',
-  JSON.stringify(json(missing)?.error?.routes),
+  Array.isArray(json(missing)?.error?.routes) && json(missing).error.routes.length === host.ROUTE_INDEX.length,
+  '404 响应里的路由清单与构建期生成的 ROUTE_INDEX 同长',
+  `${json(missing)?.error?.routes?.length} vs ${host.ROUTE_INDEX.length}`,
 );
+for (const key of ['GET /dsh-invest/executor-sessions', 'POST /dsh-invest/trading/orders', 'GET /dsh-invest/scenes', 'GET /dsh-invest/datasets', 'GET /dsh-invest/router/query']) {
+  check(json(missing)?.error?.routes?.includes(key), `路由清单包含 ${key}`, JSON.stringify(json(missing)?.error?.routes));
+}
 check(
   json(missing)?.error?.routes?.includes('GET /dsh-invest/telemetry'),
   '路由清单里点名 /telemetry',
@@ -324,6 +327,22 @@ check(
   '路由清单里点名设置与更新检查',
   JSON.stringify(json(missing)?.error?.routes),
 );
+
+/*
+ * 清单里每一条**静态** GET 都必须真的被分派。
+ * 只跳过带 `:id` 的条目：它们会按资源是否存在回 404，不能拿 404 判“路由没接”。
+ * 这条闸门抓的是「从分派里删了路由、忘了删清单」—— 那正是手写数组最常出的错。
+ */
+for (const line of host.ROUTE_INDEX) {
+  if (!line.startsWith('GET ') || line.includes(':')) continue;
+  // `/catalog/*` 在没接目录索引时是**条件分派**：整段落到 404，而不是 503。
+  // 这里没有 extras，跳过；它真的有处理函数由 catalog 自己的用例钉住。
+  if (line.includes('/dsh-invest/catalog/')) continue;
+  const full = line.slice('GET '.length);
+  const url = full === '/dsh-invest' ? '/' : full.slice('/dsh-invest'.length);
+  const res = await callAsync(handler, { url });
+  check(res.statusCode !== 404, `路由清单条目真的被分派:${full}`, String(res.statusCode));
+}
 
 /*
  * `/charts` 在**没有图库**时降级成 503,而不是 500 或静默 404 ——

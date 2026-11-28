@@ -80,6 +80,7 @@ import {
 import type { CommitResult, DocumentStore, LoadResult } from './host/document/index.ts';
 import { createIndicatorEngineRegistry } from './shared/indicator/registry.ts';
 import type { FeedErrorCode, HostFeed } from './host/feed/index.ts';
+import { HTTP_ROUTE_INDEX } from './generated/http-route-index.ts';
 import { handleBarsRoute } from './host/feed/route.ts';
 import { createCatalogIndex } from './host/catalog/index.ts';
 import { createCatalogWarmer } from './host/catalog/warm.ts';
@@ -260,6 +261,9 @@ export const name = 'dsh-invest';
 
 /** 路由前缀。 */
 export const ROUTE_PREFIX = '/dsh-invest';
+
+/** 构建期生成的完整路由清单（404 响应与 verify 共用）。 */
+export { HTTP_ROUTE_INDEX as ROUTE_INDEX };
 
 /**
  * 入口配置 schema。
@@ -2738,79 +2742,8 @@ export function createInvestHandler(
         message: `没有这条路由:${raw}`,
         // `/chart` 有两种方法,所以清单从这一条开始带方法名 —— 只写路径会让人以为
         // GET 与 POST 是同一个入口。
-        routes: [
-          `GET ${ROUTE_PREFIX}/health`,
-          `GET ${ROUTE_PREFIX}/stages`,
-          `GET ${ROUTE_PREFIX}/telemetry`,
-          `GET ${ROUTE_PREFIX}/actions`,
-          `POST ${ROUTE_PREFIX}/actions/:name`,
-          `GET ${ROUTE_PREFIX}/charts`,
-          `POST ${ROUTE_PREFIX}/charts`,
-          `GET ${ROUTE_PREFIX}/charts/:slug`,
-          `POST ${ROUTE_PREFIX}/charts/:slug`,
-          `PATCH ${ROUTE_PREFIX}/charts/:slug`,
-          `DELETE ${ROUTE_PREFIX}/charts/:slug`,
-          `PUT ${ROUTE_PREFIX}/charts/active`,
-          `GET ${ROUTE_PREFIX}/charts/explore`,
-          `GET ${ROUTE_PREFIX}/settings`,
-          `PUT ${ROUTE_PREFIX}/settings`,
-          `GET ${ROUTE_PREFIX}/onboarding`,
-          `PUT ${ROUTE_PREFIX}/onboarding`,
-          `GET ${ROUTE_PREFIX}/profile`,
-          `PUT ${ROUTE_PREFIX}/profile`,
-          `GET ${ROUTE_PREFIX}/provider-config`,
-          `POST ${ROUTE_PREFIX}/provider-config/:id`,
-          `GET ${ROUTE_PREFIX}/datasets`,
-          `GET ${ROUTE_PREFIX}/datasets/:id`,
-          `GET ${ROUTE_PREFIX}/browser-probe`,
-          `GET ${ROUTE_PREFIX}/watchlist`,
-          `PUT ${ROUTE_PREFIX}/watchlist`,
-          `GET ${ROUTE_PREFIX}/watchlist/quotes`,
-          `GET ${ROUTE_PREFIX}/watchlist/fields`,
-          `GET ${ROUTE_PREFIX}/update-check`,
-          `GET ${ROUTE_PREFIX}/data/:venue/bars`,
-          `GET ${ROUTE_PREFIX}/data/:venue/calendar`,
-          `GET ${ROUTE_PREFIX}/catalog/search`,
-          `GET ${ROUTE_PREFIX}/catalog/alternatives`,
-          `GET ${ROUTE_PREFIX}/catalog/status`,
-          `POST ${ROUTE_PREFIX}/catalog/warm`,
-          `GET ${ROUTE_PREFIX}/detail/:venue/:ticker/:section`,
-          `GET ${ROUTE_PREFIX}/detail-chart/:venue/:ticker`,
-          `PUT ${ROUTE_PREFIX}/detail-chart/:venue/:ticker`,
-          `GET ${ROUTE_PREFIX}/lake/status`,
-          `GET ${ROUTE_PREFIX}/lake/venues`,
-          `GET ${ROUTE_PREFIX}/lake/series`,
-          `GET ${ROUTE_PREFIX}/lake/coverage`,
-          `GET ${ROUTE_PREFIX}/lake/markets`,
-          `GET ${ROUTE_PREFIX}/lake/markets/:venue/:marketType/symbols`,
-          `GET ${ROUTE_PREFIX}/lake/storage`,
-          `GET ${ROUTE_PREFIX}/lake/subscriptions`,
-          `GET ${ROUTE_PREFIX}/lake/intents`,
-          `GET ${ROUTE_PREFIX}/lake/intents/:id`,
-          `GET ${ROUTE_PREFIX}/lake/suppressions`,
-          `PUT ${ROUTE_PREFIX}/lake/subscriptions`,
-          `POST ${ROUTE_PREFIX}/lake/subscriptions`,
-          `POST ${ROUTE_PREFIX}/lake/downloads/static`,
-          `POST ${ROUTE_PREFIX}/lake/downloads/latest`,
-          `POST ${ROUTE_PREFIX}/lake/intents/:id/pause`,
-          `POST ${ROUTE_PREFIX}/lake/intents/:id/resume`,
-          `POST ${ROUTE_PREFIX}/lake/intents/:id/retry`,
-          `POST ${ROUTE_PREFIX}/lake/intents/:id/extend`,
-          `DELETE ${ROUTE_PREFIX}/lake/intents/:id`,
-          `POST ${ROUTE_PREFIX}/lake/symbols/:venue/:marketType/:symbol/pause`,
-          `POST ${ROUTE_PREFIX}/lake/symbols/:venue/:marketType/:symbol/resume`,
-          `POST ${ROUTE_PREFIX}/lake/backfill`,
-          `POST ${ROUTE_PREFIX}/lake/backfill/cancel`,
-          `POST ${ROUTE_PREFIX}/lake/pause`,
-          `POST ${ROUTE_PREFIX}/lake/resume`,
-          `POST ${ROUTE_PREFIX}/lake/rebuild-cache`,
-          `POST ${ROUTE_PREFIX}/lake/reindex`,
-          `POST ${ROUTE_PREFIX}/lake/compact`,
-          `GET ${ROUTE_PREFIX}/lake/missing-checks`,
-          `POST ${ROUTE_PREFIX}/lake/missing-checks`,
-          `GET ${ROUTE_PREFIX}/lake/calendar`,
-          `PUT ${ROUTE_PREFIX}/lake/calendar`,
-        ],
+        // 构建期生成（scripts/http-routes.mjs → src/generated/http-route-index.ts）。
+        routes: [...HTTP_ROUTE_INDEX],
       },
     });
   };

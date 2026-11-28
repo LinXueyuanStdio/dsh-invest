@@ -16,6 +16,7 @@
 import { build } from 'esbuild';
 import { mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
+import { generateRouteIndex } from './generate-route-index.mjs';
 import {
   BUILD_STAMP,
   CLIENT_BUILD,
@@ -261,6 +262,7 @@ await checkThemeTokens();
 
 // ---------- 构建 ----------
 
+await generateRouteIndex();
 await rm('lib', { recursive: true, force: true });
 await mkdir('lib', { recursive: true });
 
