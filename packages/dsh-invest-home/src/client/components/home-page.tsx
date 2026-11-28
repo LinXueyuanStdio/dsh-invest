@@ -157,7 +157,6 @@ export function HomePage(props: HomePageProps): ReactElement {
     ?? tabs.find((tab) => tab.id === defaultTabId)
     ?? tabs[0];
   const activeIndex = activeTab === undefined ? -1 : tabs.indexOf(activeTab);
-  const bleed = activeTab?.component.bleed === true;
 
   /*
    * 已访问过的面板 id。面板外壳永远渲染(track 位移与 aria 关系都靠它),
@@ -308,7 +307,7 @@ export function HomePage(props: HomePageProps): ReactElement {
       id: panelIdOf(index),
       role: 'tabpanel',
       'aria-labelledby': idOf(index),
-      className: `dsh-invest-home-panel${bleed ? ' is-bleed' : ''}`,
+      className: `dsh-invest-home-panel${tab.component.bleed === true ? ' is-bleed' : ''}`,
       'aria-hidden': tab.id === activeTab?.id ? undefined : true,
       tabIndex: tab.id === activeTab?.id ? 0 : -1,
       ref: (node: HTMLDivElement | null): void => {
