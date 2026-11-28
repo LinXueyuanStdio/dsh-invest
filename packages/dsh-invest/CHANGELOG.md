@@ -95,6 +95,10 @@
 
 ### Fixed
 
+- **一级页面拿不到会话/工作区**：`InvestTab` 已经算出了 `sessionId` / `workspace`，却
+  没传给 `ShellBody`，于是所有 `ctx.invest.nav` 注册的页面收到的都是 `undefined`。
+  画布因此永远停在「没有工作区，画布不能保存」；自选也只能退回会话作用域。现在两者
+  随页面 props 一起透传。
 - **左栏全局面板压栈后「点了没反应」**：页面栈此前只在右栏 tab 席位渲染
   （`ShellBody` 硬编码 `setSeat('tab')`），全局面板拿得到同一个栈却看不见它。现在席位由
   真实挂载驱动（`pages.retainSeat`）：两个席位都承载整页，最后挂上的席位是活动席位，

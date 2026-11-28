@@ -270,6 +270,8 @@ export function InvestTab({
                 t={kit.t}
                 locale={kit.locale}
                 seat={seat}
+                {...(currentSessionId === undefined ? {} : { sessionId: currentSessionId })}
+                {...(workspace === undefined ? {} : { workspace })}
                 {...(pages === undefined ? {} : { pages })}
                 {...(renderSlot === undefined ? {} : { renderSlot })}
                 onNarrowChange={handleNarrow}

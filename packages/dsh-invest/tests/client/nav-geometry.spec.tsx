@@ -14,6 +14,7 @@ import type { NavGeometry } from '../../src/client/invest/nav-geometry.ts';
 import { createInvestNav } from '../../src/client/invest/nav.ts';
 import { createLocaleSource } from '../../src/client/locale-source.ts';
 import { getShell, mountShell } from '../../src/client/shell.ts';
+import type { SessionsSelectorLike } from '../../src/client/types.ts';
 import { TestCtx } from './helpers/harness.ts';
 import { flush, mount } from './helpers/kit.ts';
 
@@ -117,6 +118,44 @@ describe('导航几何透传', () => {
         thickness: 56,
         inset: { top: 0, right: 0, bottom: 64, left: 0 },
       });
+    } finally {
+      view.unmount();
+      detach();
+    }
+  });
+
+  test('一级页面拿到会话与工作区（不透传时画布永远停在「没有工作区」）', async () => {
+    withRects(rect(0, 0, 900, 800), rect(8, 0, 60, 800));
+    const ctx = new TestCtx();
+    const nav = createInvestNav();
+    const shell = mountShell(ctx, { WebSocketImpl: NoopSocket as never, nav });
+    const detach = nav.attachHost({
+      setPage: (id, component) => { shell.setPage(id, component); },
+      activate: (id) => { shell.setPath(id); },
+    });
+    const seen: Array<{ sessionId?: string; workspace?: string }> = [];
+    nav.register({
+      id: 'home',
+      title: 'Home',
+      component: (props) => {
+        seen.push({
+          ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
+          ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
+        });
+        return createElement('div', { 'data-page': '' }, 'home');
+      },
+    });
+    shell.setPath('home');
+    const useSessions: SessionsSelectorLike = (selector) => selector({ byId: { s1: { cwd: '/ws/a' } } });
+
+    const view = mount(createElement(InvestTab, {
+      localeSource: createLocaleSource(),
+      sessionId: 's1',
+      useSessions,
+    }));
+    try {
+      await flush(() => { /* 等页面拿到 props */ });
+      expect(seen[seen.length - 1]).toEqual({ sessionId: 's1', workspace: '/ws/a' });
     } finally {
       view.unmount();
       detach();
