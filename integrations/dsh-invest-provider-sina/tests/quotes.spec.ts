@@ -4,18 +4,23 @@ import type { EgressPort } from 'dsh-invest';
 import {
   convertiblesLimitOf,
   DatasetError,
+  etfQuotesLimitOf,
+  etfQuotesSortOf,
   parseAssignments,
   parseConvertiblesPayload,
+  parseEtfQuotesPayload,
   parseQuotesPayload,
   parseSinaQuote,
   sinaConvertiblesUrl,
   sinaDatasets,
+  sinaEtfQuotesUrl,
   sinaQuotesUrl,
 } from '../src/host/datasets.ts';
 import {
   CONVERTIBLES_DEFAULT_LIMIT,
   SINA_CONVERTIBLES_DATASET,
   SINA_CONVERTIBLES_URL,
+  SINA_ETF_QUOTES_DATASET,
   SINA_FUTURES_ASSETS,
   SINA_FUTURES_DATASET,
   SINA_HK_ASSETS,
@@ -27,6 +32,7 @@ import {
   SINA_US_ASSETS,
   SINA_US_DATASET,
   type SinaConvertiblesPayload,
+  type SinaEtfQuotesPayload,
   type SinaQuotesPayload,
 } from '../src/shared/datasets.ts';
 
@@ -84,6 +90,22 @@ const CONVERTIBLE = {
   volume: 12465540,
   amount: 9428647043,
   ticktime: '15:00:00',
+};
+
+/** 场内 ETF 列表行（2026-11-29 实测的字段与类型）。 */
+const ETF = {
+  symbol: 'sh511360',
+  code: '511360',
+  name: '短融ETF海富通',
+  trade: '114.184',
+  pricechange: -0.022,
+  changepercent: -0.019,
+  open: '114.213',
+  high: '114.214',
+  low: '114.177',
+  volume: 587067683,
+  amount: 67043964360,
+  ticktime: '15:34:59',
 };
 
 function port(handler: (url: string, init?: unknown) => { status?: number; body: unknown }): {
@@ -347,6 +369,7 @@ describe('dataset', () => {
       SINA_FUTURES_DATASET,
       SINA_METALS_DATASET,
       SINA_CONVERTIBLES_DATASET,
+      SINA_ETF_QUOTES_DATASET,
       'sina:index-constituents',
       'sina:option-chain',
     ]);
@@ -358,9 +381,11 @@ describe('dataset', () => {
       expect(one.cacheTtlMs).toBe(10_000);
       expect(one.maxBytes).toBe(64 * 1024);
     }
-    const list = datasets.find((one) => one.id === SINA_CONVERTIBLES_DATASET)!;
-    expect(list.minIntervalMs).toBe(30_000);
-    expect(list.cacheTtlMs).toBe(30_000);
+    for (const id of [SINA_CONVERTIBLES_DATASET, SINA_ETF_QUOTES_DATASET]) {
+      const list = datasets.find((one) => one.id === id)!;
+      expect(list.minIntervalMs).toBe(30_000);
+      expect(list.cacheTtlMs).toBe(30_000);
+    }
   });
 
   it('四个快照各只请求一次、带上游全部代码并带 Referer', async () => {
@@ -438,6 +463,46 @@ describe('dataset', () => {
     await expect(dataset.read(readContext(egress, { limit: 101 })))
       .rejects.toMatchObject({ code: 'bad-args' });
     expect(calls).toHaveLength(before);
+  });
+
+  it('ETF：与可转债同端点，只换 node；limit 进 num=', async () => {
+    expect(sinaEtfQuotesUrl(10, 'amount')).toBe(
+      `${SINA_CONVERTIBLES_URL}?page=1&num=10&sort=amount&asc=0&node=etf_hq_fund`,
+    );
+    expect(sinaEtfQuotesUrl(10, 'losers')).toContain('sort=changepercent&asc=1');
+
+    const { port: egress, calls } = port(() => ({ body: [ETF] }));
+    const dataset = sinaDatasets({ fetch: egress.fetchJson })
+      .find((one) => one.id === SINA_ETF_QUOTES_DATASET)!;
+    const payload = await dataset.read(
+      readContext(egress, { limit: 10, sort: 'gainers' }),
+    ) as SinaEtfQuotesPayload;
+    expect(payload.rows).toHaveLength(1);
+    expect(calls[0]!.url).toContain('node=etf_hq_fund');
+    expect(calls[0]!.url).toContain('num=10');
+    expect(calls[0]!.url).toContain('sort=changepercent&asc=0');
+  });
+
+  it('ETF：limit / sort 与可转债同一套校验', () => {
+    expect(etfQuotesLimitOf({})).toBe(CONVERTIBLES_DEFAULT_LIMIT);
+    expect(() => etfQuotesLimitOf({ limit: 0 })).toThrowError(DatasetError);
+    expect(() => etfQuotesLimitOf({ page: 1 })).toThrowError(DatasetError);
+    expect(etfQuotesSortOf({ sort: 'gainers' })).toBe('gainers');
+    expect(() => etfQuotesSortOf({ sort: 'x' })).toThrowError(DatasetError);
+  });
+
+  it('ETF：字段映射与空表', () => {
+    const payload = parseEtfQuotesPayload([ETF]);
+    expect(payload.rows[0]).toMatchObject({
+      code: '511360',
+      name: '短融ETF海富通',
+      price: 114.184,
+      changePct: -0.019,
+      amount: 67043964360,
+      marketTime: '15:34:59',
+    });
+    expect(() => parseEtfQuotesPayload([])).toThrowError(DatasetError);
+    expect(() => parseEtfQuotesPayload({ rows: [] })).toThrowError(DatasetError);
   });
 
   it('可转债：空列表 / HTTP 失败 → upstream-error', async () => {
