@@ -1375,7 +1375,7 @@ describe('宿主卡片元数据', () => {
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
       CAPITAL_FLOW_DATASET, CALENDAR_DATASET, MA_DATASET, DATA_CENTER_CARD,
     ]);
-    expect(cards.map((one) => one.defaultSpan)).toEqual([2, 1, 1, 1, 2, 2, 2, 1]);
+    expect(cards.map((one) => one.defaultSpan)).toEqual([2, 1, 1, 1, 1, 2, 2, 1]);
     expect(cards.map((one) => one.dataset?.id)).toEqual([
       HEADLINES_DATASET,
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,

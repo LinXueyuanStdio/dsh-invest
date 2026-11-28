@@ -48,6 +48,7 @@ export const DICT_ZH = {
   'flow.summary.out': '净流出 {amount}',
   'flow.mainNet': '主力净流入',
   'flow.mainPct': '主力净占比',
+  'flow.more': '查看更多',
 
   'calendar.date': '日期',
   'calendar.time': '时间',
