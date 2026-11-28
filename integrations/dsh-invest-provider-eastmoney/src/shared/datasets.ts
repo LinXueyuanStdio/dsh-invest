@@ -822,3 +822,87 @@ export interface HotRankPayload {
   /** 名称/价格是否补全成功；false 时界面只画排名与变化。 */
   readonly enriched: boolean;
 }
+
+/** 涨停四池 + 派生情绪（打板层）。 */
+export const LIMIT_POOLS_DATASET = 'eastmoney:limit-pools';
+
+/** 炸板池的一行（涨停后开板）。 */
+export interface LimitBrokenRow {
+  readonly ticker: string;
+  readonly name: string;
+  readonly price: number;
+  /** 涨停价（元）。 */
+  readonly limitPrice: number;
+  readonly changePct: number;
+  readonly turnover?: number;
+  /** 首次封板时间 `HH:MM:SS`。 */
+  readonly firstSeal?: string;
+  /** 当日炸板次数。 */
+  readonly breakTimes?: number;
+  /** 振幅（百分数）。 */
+  readonly amplitude?: number;
+  /** 所属行业（上游 `hybk`）。 */
+  readonly industry?: string;
+}
+
+/** 跌停池的一行。 */
+export interface LimitDownRow {
+  readonly ticker: string;
+  readonly name: string;
+  readonly price: number;
+  readonly changePct: number;
+  readonly turnover?: number;
+  /** 封单资金（元，上游 `fund`）。 */
+  readonly sealFund?: number;
+  /** 最后封板时间 `HH:MM:SS`。 */
+  readonly lastSeal?: string;
+  /** 连续跌停天数（上游 `days`）。 */
+  readonly days?: number;
+  /** 开板次数。 */
+  readonly openTimes?: number;
+  readonly industry?: string;
+}
+
+/** 昨日涨停池的一行（今日表现）。 */
+export interface YesterdayLimitUpRow {
+  readonly ticker: string;
+  readonly name: string;
+  readonly price: number;
+  /** 今日涨跌幅（百分数）。 */
+  readonly changePct: number;
+  /** 昨日封板时间 `HH:MM:SS`。 */
+  readonly yesterdaySeal?: string;
+  /** 昨日连板数。 */
+  readonly yesterdayStreak?: number;
+  /** 今日是否仍是涨停（按板块涨跌幅上限判定）。 */
+  readonly promoted: boolean;
+  readonly industry?: string;
+}
+
+/** 打板情绪：由四池直接派生，不再额外请求。 */
+export interface LimitSentiment {
+  /** 炸板率（百分数）= 炸板数 / (涨停数 + 炸板数)。 */
+  readonly breakRatePct?: number;
+  /** 最高连板数（涨停池）。 */
+  readonly maxStreak: number;
+  /** 连板梯队：板数 → 家数。 */
+  readonly ladder: Readonly<Record<string, number>>;
+  /** 晋级率（百分数）= 昨日涨停今日仍涨停 / 昨日涨停数。 */
+  readonly promotionPct?: number;
+}
+
+/** `eastmoney:limit-pools` 的载荷。 */
+export interface LimitPoolsPayload {
+  /** 交易日 `YYYY-MM-DD`。 */
+  readonly date: string;
+  readonly limitUp: { readonly count: number; readonly rows: readonly LimitUpRow[] };
+  readonly broken: { readonly count: number; readonly rows: readonly LimitBrokenRow[] };
+  readonly limitDown: { readonly count: number; readonly rows: readonly LimitDownRow[] };
+  readonly yesterday: {
+    readonly count: number;
+    /** 今日仍涨停的家数（按返回的全部行统计，不受 `limit` 影响）。 */
+    readonly promoted: number;
+    readonly rows: readonly YesterdayLimitUpRow[];
+  };
+  readonly sentiment: LimitSentiment;
+}

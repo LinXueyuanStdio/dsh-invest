@@ -44,6 +44,7 @@ import {
   ANOMALY_DATASET,
   IPO_DATASET,
   HOT_RANK_DATASET,
+  LIMIT_POOLS_DATASET,
   STOCK_SECTORS_DATASET,
   CALENDAR_DATASET,
   CAPITAL_FLOW_DATASET,
@@ -94,6 +95,10 @@ import {
   type IpoRow,
   type HotRankPayload,
   type HotRankRow,
+  type LimitBrokenRow,
+  type LimitDownRow,
+  type LimitPoolsPayload,
+  type YesterdayLimitUpRow,
   type IndexTrend,
   type IndexTrendPoint,
   type HotSectorRow,
@@ -2030,6 +2035,176 @@ function parseHotRank(
   return { count: out.length, rows: out, enriched: out.every((one) => one.name !== undefined) };
 }
 
+/** 四池一页的上限：一次就取全，`limit` 只截返回行数（计数要用全量算）。 */
+const POOL_PAGE_SIZE = 10_000;
+
+/** 缺省的每池行数。 */
+const DEFAULT_POOL_LIMIT = 30;
+
+/** 四池的端点（上游四个接口只差端点与排序）。 */
+type PoolKind = 'getTopicZTPool' | 'getTopicZBPool' | 'getTopicDTPool' | 'getYesterdayZTPool';
+
+/** 请求一个池；空池是合法结果（当天没有跌停）。 */
+async function limitPoolOf(
+  port: EgressPort,
+  kind: PoolKind,
+  sort: string,
+  day: string,
+  what: string,
+): Promise<Record<string, unknown> | undefined> {
+  const url = `${ZT_BASE}/${kind}?ut=${ZT_UT}&dpt=wz.ztzt&Pageindex=0`
+    + `&pagesize=${String(POOL_PAGE_SIZE)}&sort=${sort}&date=${day}`;
+  const body = await getJson(port, url, what);
+  return dataOf(body, what);
+}
+
+/**
+ * 当日涨跌幅上限（百分数，留 0.5 的容差）。
+ *
+ * 顺序不能反：创业板/科创板的 ST 仍是 20%，先按代码段判再按名称判 ST。
+ * @param ticker - 6 位代码。
+ * @param name - 证券简称。
+ * @returns 判定晋级用的阈值。
+ */
+function limitPctOf(ticker: string, name: string): number {
+  if (/^(300|301|688|689)/.test(ticker)) return 19.5;
+  if (ticker.startsWith('92') || /^[48]/.test(ticker)) return 29.5;
+  if (name.toUpperCase().includes('ST')) return 4.8;
+  return 9.5;
+}
+
+/** 炸板池行。 */
+function brokenRowOf(row: Record<string, unknown>): LimitBrokenRow | undefined {
+  const ticker = tickerOf(row['c']);
+  const name = textOf(row['n']);
+  const scaled = numberOf(row['p']);
+  const limitScaled = numberOf(row['ztp']);
+  const changePct = numberOf(row['zdp']);
+  if (ticker === undefined || name === undefined) return undefined;
+  if (scaled === undefined || limitScaled === undefined || changePct === undefined) return undefined;
+  const turnover = numberOf(row['hs']);
+  const firstSeal = sealTimeOf(row['fbt']);
+  const breakTimes = numberOf(row['zbc']);
+  const amplitude = numberOf(row['zf']);
+  const industry = textOf(row['hybk']);
+  return {
+    ticker,
+    name,
+    price: scaled / 1000,
+    limitPrice: limitScaled / 1000,
+    changePct,
+    ...(turnover === undefined ? {} : { turnover }),
+    ...(firstSeal === undefined ? {} : { firstSeal }),
+    ...(breakTimes === undefined ? {} : { breakTimes }),
+    ...(amplitude === undefined ? {} : { amplitude }),
+    ...(industry === undefined ? {} : { industry }),
+  };
+}
+
+/** 跌停池行。 */
+function limitDownRowOf(row: Record<string, unknown>): LimitDownRow | undefined {
+  const ticker = tickerOf(row['c']);
+  const name = textOf(row['n']);
+  const scaled = numberOf(row['p']);
+  const changePct = numberOf(row['zdp']);
+  if (ticker === undefined || name === undefined) return undefined;
+  if (scaled === undefined || changePct === undefined) return undefined;
+  const turnover = numberOf(row['hs']);
+  const sealFund = numberOf(row['fund']);
+  const lastSeal = sealTimeOf(row['lbt']);
+  const days = numberOf(row['days']);
+  const openTimes = numberOf(row['oc']);
+  const industry = textOf(row['hybk']);
+  return {
+    ticker,
+    name,
+    price: scaled / 1000,
+    changePct,
+    ...(turnover === undefined ? {} : { turnover }),
+    ...(sealFund === undefined ? {} : { sealFund }),
+    ...(lastSeal === undefined ? {} : { lastSeal }),
+    ...(days === undefined ? {} : { days }),
+    ...(openTimes === undefined ? {} : { openTimes }),
+    ...(industry === undefined ? {} : { industry }),
+  };
+}
+
+/** 昨日涨停池行；`promoted` 按板块上限判「今天还是涨停」。 */
+function yesterdayRowOf(row: Record<string, unknown>): YesterdayLimitUpRow | undefined {
+  const ticker = tickerOf(row['c']);
+  const name = textOf(row['n']);
+  const scaled = numberOf(row['p']);
+  const changePct = numberOf(row['zdp']);
+  if (ticker === undefined || name === undefined) return undefined;
+  if (scaled === undefined || changePct === undefined) return undefined;
+  const yesterdaySeal = sealTimeOf(row['yfbt']);
+  const yesterdayStreak = numberOf(row['ylbc']);
+  const industry = textOf(row['hybk']);
+  return {
+    ticker,
+    name,
+    price: scaled / 1000,
+    changePct,
+    ...(yesterdaySeal === undefined ? {} : { yesterdaySeal }),
+    ...(yesterdayStreak === undefined ? {} : { yesterdayStreak }),
+    promoted: changePct >= limitPctOf(ticker, name),
+    ...(industry === undefined ? {} : { industry }),
+  };
+}
+
+/** 连板梯队：板数 → 家数（1 板即首板）。 */
+function ladderOf(rows: readonly LimitUpRow[]): Record<string, number> {
+  const ladder: Record<string, number> = {};
+  for (const row of rows) {
+    const key = String(row.streak === undefined || row.streak < 1 ? 1 : row.streak);
+    ladder[key] = (ladder[key] ?? 0) + 1;
+  }
+  return ladder;
+}
+
+/** 把一个已经是百分数的值收成两位小数。 */
+function pctOf2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+/** 把四池装配成一份载荷；行按 `limit` 截断，计数与派生指标用全量。 */
+function assembleLimitPools(input: {
+  readonly date: string;
+  readonly limitUp: readonly LimitUpRow[];
+  readonly limitUpCount: number;
+  readonly broken: readonly LimitBrokenRow[];
+  readonly brokenCount: number;
+  readonly limitDown: readonly LimitDownRow[];
+  readonly limitDownCount: number;
+  readonly yesterday: readonly YesterdayLimitUpRow[];
+  readonly yesterdayCount: number;
+  readonly limit: number;
+}): LimitPoolsPayload {
+  const promoted = input.yesterday.filter((one) => one.promoted).length;
+  const ladder = ladderOf(input.limitUp);
+  const streaks = Object.keys(ladder).map(Number);
+  const both = input.limitUpCount + input.brokenCount;
+  return {
+    date: input.date,
+    limitUp: { count: input.limitUpCount, rows: input.limitUp.slice(0, input.limit) },
+    broken: { count: input.brokenCount, rows: input.broken.slice(0, input.limit) },
+    limitDown: { count: input.limitDownCount, rows: input.limitDown.slice(0, input.limit) },
+    yesterday: {
+      count: input.yesterdayCount,
+      promoted,
+      rows: input.yesterday.slice(0, input.limit),
+    },
+    sentiment: {
+      ...(both === 0 ? {} : { breakRatePct: pctOf2(input.brokenCount / both * 100) }),
+      maxStreak: streaks.length === 0 ? 0 : Math.max(...streaks),
+      ladder,
+      ...(input.yesterdayCount === 0
+        ? {}
+        : { promotionPct: pctOf2(promoted / input.yesterdayCount * 100) }),
+    },
+  };
+}
+
 /** 造 dataset 的可注入面（测试用；生产缺省值）。 */
 export interface DatasetOptions {
   /** 当前毫秒；涨停池的缺省 `date` 与日历的窗口起点用它算北京时间今天。 */
@@ -3036,12 +3211,63 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     },
   };
 
+  const limitPools: DatasetProvider = {
+    ...baseOf(
+      LIMIT_POOLS_DATASET,
+      { zh: '涨停四池', en: 'Limit-up pools' },
+      {
+        zh: '涨停 / 炸板 / 跌停 / 昨日涨停 + 炸板率与晋级率',
+        en: 'Limit-up, opened, limit-down and yesterday pools with break and promotion rates',
+      },
+    ),
+    minIntervalMs: 60_000,
+    cacheTtlMs: 60_000,
+    params: {
+      limit: { type: 'number', description: `每池行数 1–${DATASET_LIMIT_MAX}，缺省 ${DEFAULT_POOL_LIMIT}` },
+      date: { type: 'string', description: '交易日 YYYY-MM-DD，缺省北京时间今天' },
+    },
+    async read(ctx) {
+      const limit = limitOf(ctx.params, DEFAULT_POOL_LIMIT);
+      const date = dateOf(ctx.params, now());
+      const compact = date.replaceAll('-', '');
+      const [up, broken, down, yesterday] = await Promise.all([
+        limitPoolOf(ctx.port, 'getTopicZTPool', 'fbt:asc', compact, '东财涨停池'),
+        limitPoolOf(ctx.port, 'getTopicZBPool', 'fbt:asc', compact, '东财炸板池'),
+        limitPoolOf(ctx.port, 'getTopicDTPool', 'fund:asc', compact, '东财跌停池'),
+        limitPoolOf(ctx.port, 'getYesterdayZTPool', 'zs:desc', compact, '东财昨日涨停池'),
+      ]);
+      // 涨停池沿用已有解析（`p` 是元×1000、`zttj` 退到连板数）。
+      const upPayload = parseLimitUp({ data: up });
+      const brokenRows = rankRowsOf(broken, 'pool', '东财炸板池')
+        .map(brokenRowOf)
+        .filter((one): one is LimitBrokenRow => one !== undefined);
+      const downRows = rankRowsOf(down, 'pool', '东财跌停池')
+        .map(limitDownRowOf)
+        .filter((one): one is LimitDownRow => one !== undefined);
+      const yesterdayRows = rankRowsOf(yesterday, 'pool', '东财昨日涨停池')
+        .map(yesterdayRowOf)
+        .filter((one): one is YesterdayLimitUpRow => one !== undefined);
+      return assembleLimitPools({
+        date,
+        limitUp: upPayload.rows,
+        limitUpCount: upPayload.count,
+        broken: brokenRows,
+        brokenCount: countOf(broken, brokenRows.length),
+        limitDown: downRows,
+        limitDownCount: countOf(down, downRows.length),
+        yesterday: yesterdayRows,
+        yesterdayCount: countOf(yesterday, yesterdayRows.length),
+        limit,
+      });
+    },
+  };
+
   return [
     hotStocks, hotSectors, limitUp, breadth, indexQuotes, movers, hotspots,
     capitalFlow, calendar, ma, headlines, flash, trends, symbolTrends, indexConstituents,
     boardMembers, stockSectors, stockFundFlow, stockResearch, stockOwnership, etfHoldings,
     etfQuotes, hkMovers, usMovers, stRisk, lockup, lhb,
-    monitor, anomaly, ipo, hotRank,
+    monitor, anomaly, ipo, hotRank, limitPools,
   ];
 }
 
