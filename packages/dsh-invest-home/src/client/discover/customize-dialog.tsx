@@ -28,6 +28,8 @@ export interface CustomizeDialogProps {
   readonly open: boolean;
   /** 当前布局;`undefined` 表示还没收到首帧(只读)。 */
   readonly snapshot: HomeLayoutSnapshot | undefined;
+  /** 标题;缺省用字典里的「自定义首页」。 */
+  readonly title?: string;
   readonly locale?: string;
   onClose(): void;
   /** 一次 `PUT /layout`;失败按 `code` 显示,409 不清草稿。 */
@@ -298,7 +300,7 @@ export function CustomizeDialog(props: CustomizeDialogProps): ReactElement {
   return createElement(Modal, {
     open,
     onClose,
-    title: t('cards.customize.title'),
+    title: props.title ?? t('cards.customize.title'),
     closeLabel: t('cards.customize.close'),
     className: 'dsh-invest-home-customize-dialog',
     footer,

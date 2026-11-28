@@ -24,12 +24,16 @@
  */
 
 import type { DatasetInfo } from 'dsh-invest';
+import type { HomeBoard } from '../shared/boards.ts';
+import { DEFAULT_HOME_BOARD, homeBoardOf } from '../shared/boards.ts';
 import type { HomeCardRegistration, HomeCardView, LayoutRow } from '../shared/cards.ts';
 import type { HomeCardRegistry } from './catalog.ts';
 import { StaleLayoutRevisionError, type LayoutDb, type LayoutDbSnapshot } from './layout-db.ts';
 
 /** 一次布局读/写的结果:行是权威顺序,视图是 join 出来的渲染数据。 */
 export interface HomeLayoutSnapshot {
+  /** 这是哪一个面的布局(发现页 / 热榜);缺省发现页。 */
+  readonly board?: HomeBoard;
   readonly revision: number;
   /** DB 里真有那一行时为真;`false` 表示这是补出来的默认视图,还没保存过。 */
   readonly persisted: boolean;
@@ -44,6 +48,8 @@ export interface HomeLayoutSnapshot {
 
 /** 一次布局修改。三项都可省略:没有 `order` 就保留当前顺序,没有 `cards` 就只改顺序。 */
 export interface HomeLayoutPatch {
+  /** 改哪一个面;缺省发现页(旧客户端的语义)。 */
+  readonly board?: HomeBoard;
   /** 读到的 revision;不给表示无条件提交(仍会自增)。 */
   readonly baseRevision?: number;
   /** 目录的完整排列:seed + 注册 id 各出现一次(含禁用的)。残留行可以不列,不会丢。 */
@@ -61,18 +67,21 @@ export interface HomeLayoutPatch {
 export interface InvestHomeCardsService {
   /** 注册一张卡的宿主元数据;返回幂等撤销函数。 */
   register(card: HomeCardRegistration): () => void;
-  /** 当前目录投影(默认顺序,与布局无关);同步查询,不读 DB。 */
-  cards(): readonly HomeCardView[];
-  /** 读当前布局;补上目录里缺的行,不写库。 */
-  readLayout(): Promise<HomeLayoutSnapshot>;
+  /** 某个面的目录投影(默认顺序,与布局无关);同步查询,不读 DB。 */
+  cards(board?: HomeBoard): readonly HomeCardView[];
+  /** 读某个面的布局;补上目录里缺的行,不写库。缺省发现页。 */
+  readLayout(board?: HomeBoard): Promise<HomeLayoutSnapshot>;
   /** 应用补丁并写库;参数非法抛 `bad-args`,revision 过期抛 `stale-revision`。 */
   setLayout(input: HomeLayoutPatch): Promise<HomeLayoutSnapshot>;
-  /** 写回注册表的默认行;参数非法抛 `bad-args`。 */
-  resetLayout(baseRevision?: number): Promise<HomeLayoutSnapshot>;
-  /** 订阅目录变化;返回退订函数。 */
+  /** 写回某个面注册表的默认行;参数非法抛 `bad-args`。 */
+  resetLayout(baseRevision?: number, board?: HomeBoard): Promise<HomeLayoutSnapshot>;
+  /** 订阅目录变化(任何面);返回退订函数。 */
   subscribe(listener: () => void): () => void;
-  /** 订阅布局**与**目录变化(写成功、注册/卸载都会触发);返回退订函数。 */
-  subscribeLayout(listener: () => void): () => void;
+  /**
+   * 订阅布局**与**目录变化(写成功、注册/卸载都会触发)。参数是变动的面 ——
+   * 控制 dataset 按面过滤,不必每次重读另一面的布局。
+   */
+  subscribeLayout(listener: (board: HomeBoard) => void): () => void;
   /** 能力清单;宿主健康面与 agent 自检读它,只增不减。 */
   readonly features: readonly string[];
 }
@@ -98,7 +107,15 @@ export interface CreateHomeCardsServiceOptions {
  *
  * **只增不减**:消费方用 `includes()` 探测,删掉一项等于让旧界面静默降级。
  */
-const FEATURES: readonly string[] = Object.freeze(['cards', 'layout', 'actions', 'catalog']);
+const FEATURES: readonly string[] = Object.freeze(['cards', 'layout', 'actions', 'catalog', 'hotboard']);
+
+/** 补丁里的 board;认不出是 `bad-args`,缺省发现页(旧客户端的语义)。 */
+function boardOfPatch(input: HomeLayoutPatch): HomeBoard {
+  if (input.board === undefined) return DEFAULT_HOME_BOARD;
+  const board = homeBoardOf(input.board);
+  if (board === undefined) throw new BadLayoutArgsError('board 只允许 \'discover\' 或 \'hotboard\'');
+  return board;
+}
 
 /** 请求参数不合法。路由/动作层按 `code` 折成 400 / `bad-args`。 */
 export class BadLayoutArgsError extends Error {
@@ -256,7 +273,7 @@ export function createHomeCardsService(options: CreateHomeCardsServiceOptions): 
   const warn = options.warn ?? (() => {});
 
   const catalogListeners = new Set<() => void>();
-  const layoutListeners = new Set<() => void>();
+  const layoutListeners = new Set<(board: HomeBoard) => void>();
 
   const notify = (listeners: ReadonlySet<() => void>, what: string): void => {
     // 先复制:listener 在通知里退订自己(极常见)不该让迭代跳过别人。
@@ -269,24 +286,41 @@ export function createHomeCardsService(options: CreateHomeCardsServiceOptions): 
     }
   };
 
+  const notifyLayout = (board: HomeBoard): void => {
+    for (const listener of [...layoutListeners]) {
+      try {
+        listener(board);
+      } catch (error) {
+        warn(`home cards: 布局订阅者抛错,已隔离(${describeError(error)})`);
+      }
+    }
+  };
+
   /*
    * 服务的生命周期与 DB/注册表一致,所以这里不保退订句柄;两者 dispose 时都会清掉
    * 自己的 listener,残留的只是一次闭包引用,不会在释放后还被通知。
    */
-  void db.subscribe(() => notify(layoutListeners, '布局'));
-  void registry.subscribe(() => {
+  void db.subscribe((board) => notifyLayout(board));
+  void registry.subscribe((board) => {
     notify(catalogListeners, '目录');
-    notify(layoutListeners, '布局');
+    // 注册/卸载只影响一张卡所属的面;`undefined`(释放)按两个面都通知。
+    if (board === undefined) {
+      notifyLayout('discover');
+      notifyLayout('hotboard');
+      return;
+    }
+    notifyLayout(board);
   });
 
-  const snapshotOf = (base: LayoutDbSnapshot): HomeLayoutSnapshot => {
-    const rows = withMissingCards(base.cards, registry.defaults());
+  const snapshotOf = (board: HomeBoard, base: LayoutDbSnapshot): HomeLayoutSnapshot => {
+    const rows = withMissingCards(base.cards, registry.defaults(board));
     return {
+      board,
       revision: base.revision,
       persisted: base.persisted,
       status: base.status,
       cards: rows,
-      catalog: registry.views(rows, datasets()),
+      catalog: registry.views(board, rows, datasets()),
       ...(base.detail === undefined ? {} : { detail: base.detail }),
     };
   };
@@ -296,18 +330,19 @@ export function createHomeCardsService(options: CreateHomeCardsServiceOptions): 
 
     register: (card) => registry.register(card),
 
-    cards: () => registry.views(registry.defaults(), datasets()),
+    cards: (board = DEFAULT_HOME_BOARD) => registry.views(board, registry.defaults(board), datasets()),
 
-    async readLayout() {
-      return snapshotOf(await db.read());
+    async readLayout(board = DEFAULT_HOME_BOARD) {
+      return snapshotOf(board, await db.read(board));
     },
 
     async setLayout(input) {
       assertPlainObject(input, '布局补丁');
       // 先把参数判死(非法写不碰库),再读当前行补齐目录行,最后交给 DB 做 CAS。
       assertBaseRevision(input.baseRevision);
-      const defaults = registry.defaults();
-      const base = await db.read();
+      const board = boardOfPatch(input);
+      const defaults = registry.defaults(board);
+      const base = await db.read(board);
       const current = withMissingCards(base.cards, defaults);
       const patch = applyPatch(current, defaults.map((row) => row.id), input);
       /*
@@ -322,19 +357,20 @@ export function createHomeCardsService(options: CreateHomeCardsServiceOptions): 
         if (input.baseRevision !== undefined && input.baseRevision !== base.revision) {
           throw new StaleLayoutRevisionError(base.revision);
         }
-        return snapshotOf(base);
+        return snapshotOf(board, base);
       }
       const written = await db.write({
+        board,
         ...(input.baseRevision === undefined ? {} : { baseRevision: input.baseRevision }),
         cards: patch,
       });
-      return snapshotOf(written);
+      return snapshotOf(board, written);
     },
 
-    async resetLayout(baseRevision) {
+    async resetLayout(baseRevision, board = DEFAULT_HOME_BOARD) {
       assertBaseRevision(baseRevision);
-      const written = await db.reset(baseRevision);
-      return snapshotOf(written);
+      const written = await db.reset(baseRevision, board);
+      return snapshotOf(board, written);
     },
 
     subscribe(listener) {

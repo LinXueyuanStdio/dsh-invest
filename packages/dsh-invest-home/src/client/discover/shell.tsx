@@ -31,7 +31,6 @@
  */
 
 import {
-  Component,
   createElement,
   useCallback,
   useEffect,
@@ -39,14 +38,24 @@ import {
   useState,
   type ComponentType,
   type ReactElement,
-  type ReactNode,
 } from 'react';
 import type { InvestDataApi, RenderSlot } from 'dsh-invest/client/service';
 import type { HomeCardProps, HomeCardView } from '../../shared/cards.ts';
 import type { InvestPagesApi } from 'dsh-invest/client/service';
 import type { HomeLayoutPatch, HomeLayoutSnapshot } from '../../host/registry.ts';
-import { HOME_CARDS_SLOT, HOME_CARD_DETAILS_SLOT, HOME_DISCOVER_SLOT } from '../constants.ts';
+import type { HomeBoard } from '../../shared/boards.ts';
+import { DEFAULT_HOME_BOARD } from '../../shared/boards.ts';
+import {
+  HOME_CARDS_SLOT,
+  HOME_CARD_DETAILS_SLOT,
+  HOME_DISCOVER_SLOT,
+  HOME_HOTBOARD_CARDS_SLOT,
+  HOME_HOTBOARD_SLOT,
+} from '../constants.ts';
+import { DICT_EN } from '../i18nEn.ts';
+import { DICT_ZH, type DictKey } from '../i18nZh.ts';
 import { asRecord } from '../services.ts';
+import { SurfaceBoundary } from '../surface-boundary.tsx';
 import { readComponents, readSurface, useSlotEntries, type HomeSurface } from '../slots.ts';
 import type { SlotsLike } from '../types.ts';
 import type { HomeCardDetailProps } from './detail-props.ts';
@@ -68,6 +77,17 @@ export const DEFAULT_DISCOVER_SURFACE_PRIORITY = 1000;
  * 什么,不收这两项 —— 即使它没有 id 也一样。
  */
 export interface DiscoverSurfaceProps {
+  /** 哪一个卡片面(发现页 / 热榜);替换面可以据此换版式。 */
+  readonly board?: HomeBoard;
+  /** 卡片组件席位的名字(发现页 / 热榜各一个 list)。 */
+  readonly cardsSlot?: string;
+  /** 面级文案(自定义入口 / 全禁用空态);默认面用,替换面可以忽略。 */
+  readonly copy?: {
+    readonly customize: string;
+    readonly customizeTitle: string;
+    readonly allHidden: string;
+    readonly allHiddenHint: string;
+  };
   /**
    * 内容区是否活跃:发现 tab 不是当前 tab、或详情栈开着时为 false。为假时发现面
    * 必须停掉自己的订阅/动画(详情的数据 demand 由外壳自己保持)。
@@ -109,62 +129,50 @@ export interface DiscoverSurfaceProps {
   readonly showFeed?: boolean;
 }
 
-/** 发现面外壳的 props(快照由内部 hook 取,详情栈也归外壳,都不从外部注入)。 */
+/** 一个卡片面(发现页 / 热榜)外壳的 props。 */
 export interface DiscoverShellProps extends Omit<DiscoverSurfaceProps, 'config' | 'components' | 'openCardDetail'> {
+  /** 哪一个面;缺省发现页。 */
+  readonly board?: HomeBoard;
   /** 席位面;缺席时只剩默认占位。 */
   readonly slots?: SlotsLike;
   /** 宿主页面栈；缺席时详情按 target 回退（老核心）。 */
   readonly pages?: InvestPagesApi;
 }
 
-/** 发现面/详情出错时的本地回退。 */
-interface SurfaceBoundaryProps {
-  /** 替换面出错时切回默认面;默认面自己出错时不给按钮(再点还是同一个面)。 */
-  readonly onFallback?: () => void;
-  /** 自定义回退内容(默认面用占位,详情用「返回发现页」)。 */
-  readonly fallback?: ReactNode;
-  /** 出错说明的前缀;缺省按发现面写。 */
-  readonly label?: string;
-  readonly children?: ReactNode;
+/** 一个面的席位名与文案 key(发现页与热榜共用同一套实现,只换这些)。 */
+export interface BoardNames {
+  readonly surface: string;
+  readonly cards: string;
+  readonly customizeKey: DictKey;
+  readonly allHiddenKey: DictKey;
+  readonly allHiddenHintKey: DictKey;
 }
 
-interface SurfaceBoundaryState {
-  readonly failed: boolean;
-  readonly detail?: string;
-}
+/** 两个面的席位与文案 key。 */
+const BOARD_NAMES: Readonly<Record<HomeBoard, BoardNames>> = {
+  discover: {
+    surface: HOME_DISCOVER_SLOT,
+    cards: HOME_CARDS_SLOT,
+    customizeKey: 'cards.customize',
+    allHiddenKey: 'cards.allHidden',
+    allHiddenHintKey: 'cards.allHiddenHint',
+  },
+  hotboard: {
+    surface: HOME_HOTBOARD_SLOT,
+    cards: HOME_HOTBOARD_CARDS_SLOT,
+    customizeKey: 'hotboard.customize',
+    allHiddenKey: 'hotboard.allHidden',
+    allHiddenHintKey: 'hotboard.allHiddenHint',
+  },
+};
 
 /**
- * 捕获发现面的渲染期异常。
- *
- * 用 class 而不是函数 + hook:错误边界是 React 唯一要求 class 的地方。回退只改本地
- * 选择,不写盘 —— 用户刷新后仍然会看到下游的面。
+ * 一个面的席位与文案 key。
+ * @param board - 面。
+ * @returns 名字与 key。
  */
-class SurfaceBoundary extends Component<SurfaceBoundaryProps, SurfaceBoundaryState> {
-  override state: SurfaceBoundaryState = { failed: false };
-
-  static getDerivedStateFromError(error: unknown): SurfaceBoundaryState {
-    return { failed: true, detail: error instanceof Error ? error.message : String(error) };
-  }
-
-  override render(): ReactNode {
-    if (!this.state.failed) return this.props.children;
-    const detail = this.state.detail === undefined ? '' : `(${this.state.detail})`;
-    return createElement('div', { className: 'dsh-invest-home-discover-error', role: 'alert' },
-      createElement('p', { className: 'dsh-invest-home-discover-error-text' },
-        `${this.props.label ?? '发现面出错,已回退默认'}${detail}`),
-      this.props.fallback ?? null,
-      this.props.onFallback === undefined
-        ? null
-        : createElement('button', {
-          type: 'button',
-          className: 'dsh-invest-home-discover-error-action',
-          onClick: () => {
-            // 先清错误状态再换默认面:否则恢复后的替换面(若又被选中)还停在错误态。
-            this.setState({ failed: false, detail: undefined });
-            this.props.onFallback?.();
-          },
-        }, '使用默认发现面'));
-  }
+export function boardNamesOf(board: HomeBoard): BoardNames {
+  return BOARD_NAMES[board];
 }
 
 /** 一个席位条目的 priority(缺失 / 非数字按 0,与席位读取面同一套规则)。 */
@@ -269,18 +277,20 @@ function openerOf(root: ParentNode | null, cardId: string): HTMLElement | null {
 }
 
 /**
- * 发现面外壳。
+ * 一个卡片面的外壳。
  * @param props - 席位面、环境与打开动作。
  * @returns 选中的发现面(详情打开时换成栈顶),或可回退的默认占位。
  */
 export function DiscoverShell(props: DiscoverShellProps): ReactElement {
   const { data, slots } = props;
-  // 逃生口与边界回退都是**本地**选择:页面刷新后 URL 参数仍然生效,但按钮不写盘。
-  const [urlDefault] = useState(() => forceDefaultFromUrl());
+  const board = props.board ?? DEFAULT_HOME_BOARD;
+  const names = boardNamesOf(board);
+  // 逃生口只属于发现页(URL 参数是发现面专用的);面内回退两个面都有。
+  const [urlDefault] = useState(() => board === DEFAULT_HOME_BOARD && forceDefaultFromUrl());
   const [overrideDefault, setOverrideDefault] = useState(false);
 
-  const discoverEntries = useSlotEntries(slots, HOME_DISCOVER_SLOT);
-  const cardEntries = useSlotEntries(slots, HOME_CARDS_SLOT);
+  const discoverEntries = useSlotEntries(slots, names.surface);
+  const cardEntries = useSlotEntries(slots, names.cards);
   const detailEntries = useSlotEntries(slots, HOME_CARD_DETAILS_SLOT);
   /*
    * `readComponents` 的投影不知道单卡 props(它服务于任意 list 席位);这里按
@@ -295,7 +305,7 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
     () => readComponents(detailEntries) as unknown as ReadonlyMap<string, ComponentType<HomeCardDetailProps>>,
     [detailEntries],
   );
-  const layout = useHomeLayout({ data, active: props.active });
+  const layout = useHomeLayout({ data, board, active: props.active });
 
   /** 给默认面判断「`target.kind === 'detail'` 的标题能不能点」。 */
   const detailIds = useMemo(() => new Set(details.keys()), [details]);
@@ -326,6 +336,16 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
     const target = card?.target;
     if (target?.kind === 'instrument') return props.openInstrument(target.instrumentId, target.template, target.name);
     if (target?.kind === 'page') return props.openPage(target.pageId);
+    if (target?.kind === 'stack') {
+      if (props.pages === undefined) return false;
+      const title = typeof target.title === 'function' ? target.title() : target.title;
+      props.pages.open({
+        kind: target.pageKind,
+        params: target.params ?? {},
+        ...(title === undefined ? {} : { title }),
+      });
+      return true;
+    }
     return false;
   }, [details, layout.snapshot, props.pages, props.openInstrument, props.openPage]);
 
@@ -356,11 +376,23 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
      * 时发现面本来就拿不到,容器按组件账本直接画卡。
      */
     detailIds,
-    showFeed: true,
+    cardsSlot: names.cards,
+    // 信息流只属于发现页:它是内容流,不是卡片面的一部分。
+    showFeed: board === DEFAULT_HOME_BOARD,
     openCardDetail,
     openInstrument: props.openInstrument,
     openPage: props.openPage,
   };
+
+  const dict = props.locale !== undefined && props.locale.toLowerCase().startsWith('en') ? DICT_EN : DICT_ZH;
+  const copy = {
+    customize: dict[names.customizeKey],
+    customizeTitle: dict[names.customizeKey],
+    allHidden: dict[names.allHiddenKey],
+    allHiddenHint: dict[names.allHiddenHintKey],
+  };
+  const surfaceLabel = board === DEFAULT_HOME_BOARD ? '发现面出错,已回退默认' : '热榜出错,已回退默认';
+  const actionText = board === DEFAULT_HOME_BOARD ? '使用默认发现面' : '使用默认热榜';
 
   let surfaceNode: ReactElement;
   let surfaceName: string;
@@ -369,26 +401,33 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
     surfaceNode = createElement(SurfaceBoundary, {
       // 换了一个替换面就重开边界:旧面的异常状态不该困住新面。
       key: surface.id,
+      label: surfaceLabel,
+      actionText,
       onFallback: () => { setOverrideDefault(true); },
     }, props.renderSlot === undefined
       ? createElement(surface.component, surfaceProps)
-      : props.renderSlot('dsh-invest-home.discover', surfaceProps) as ReactElement);
+      : props.renderSlot(names.surface, surfaceProps) as ReactElement);
   } else if (surface !== undefined && layout.snapshot !== undefined) {
     surfaceName = 'default';
     surfaceNode = createElement(SurfaceBoundary, {
       // 默认面(Task 15 的容器)抛错时回退到占位,而不是把整页带走。
       key: 'default',
+      label: surfaceLabel,
       fallback: placeholderOf(layout),
     }, props.renderSlot === undefined
       ? createElement(surface.component, {
         ...surfaceProps,
+        board,
+        copy,
         config: layout.snapshot,
         components,
         onSaveLayout: layout.save,
         onResetLayout: layout.reset,
       })
-      : props.renderSlot('dsh-invest-home.discover', {
+      : props.renderSlot(names.surface, {
         ...surfaceProps,
+        board,
+        copy,
         config: layout.snapshot,
         components,
         onSaveLayout: layout.save,
@@ -412,9 +451,12 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
       }, layoutBannerText(layout)),
       createElement(SurfaceBoundary, {
         key: 'default',
+        label: surfaceLabel,
         fallback: placeholderOf(layout),
       }, createElement(surface.component, {
         ...surfaceProps,
+        board,
+        copy,
         components,
       })));
   } else {

@@ -273,9 +273,19 @@ describe('GET /health', () => {
     const path = dbFile();
     const { status, json, res } = await call(request({ url: '/health' }), depsOf(fakeService(), { dbFile: path }));
     expect(status).toBe(200);
-    expect(json).toEqual({
+    expect(json).toMatchObject({
       ok: true,
-      data: { db: path, exists: false, revision: 3, cards: 2, controlDataset: true },
+      data: {
+        db: path,
+        exists: false,
+        revision: 3,
+        cards: 2,
+        boards: [
+          { board: 'discover', revision: 3, cards: 2 },
+          { board: 'hotboard', revision: 3, cards: 2 },
+        ],
+        controlDataset: true,
+      },
     });
     expect(res.headers['content-type']).toContain('application/json');
     expect(res.headers['cache-control']).toBe('no-store');

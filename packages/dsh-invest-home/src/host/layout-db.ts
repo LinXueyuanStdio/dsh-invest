@@ -1,8 +1,9 @@
 /**
- * 布局的宿主全局存储:`$DSH_HOME/invest/home/home.sqlite` 的单行表。
+ * 布局的宿主全局存储:`$DSH_HOME/invest/home/home.sqlite`。
  *
- * 布局是一份很小的有序文档,所以整份 `cards` 走一个 JSON 列,`revision` 与
- * `updated_at` 同一行 —— 顺序、启停、跨度在一次写里原子落盘,不需要临时文件与 rename。
+ * 一张**面**(board:发现页 / 热榜)一行;`cards` 是那一面的有序行列表(JSON),`revision`
+ * 与 `updated_at` 同一行 —— 顺序、启停、跨度在一次写里原子落盘,不需要临时文件与
+ * rename。旧版本只有一张单行表(`id = 1`,发现页),打开时原地迁移成按 board 分区的表。
  *
  * 四条故障语义由这里守,上层(服务/路由)不再各自兜底:
  *
@@ -21,6 +22,8 @@
 import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import type { HomeBoard } from '../shared/boards.ts';
+import { DEFAULT_HOME_BOARD } from '../shared/boards.ts';
 import type { LayoutRow } from '../shared/cards.ts';
 
 /** 一次布局快照。`persisted` 只在 DB 里真有那一行时为真。 */
@@ -28,7 +31,7 @@ export interface LayoutDbSnapshot {
   readonly revision: number;
   readonly persisted: boolean;
   readonly status: 'ready' | 'unavailable';
-  /** 完整、有序的行列表;顺序就是显示顺序。缺省/损坏时是 `defaultCards()`。 */
+  /** 完整、有序的行列表;顺序就是显示顺序。缺省/损坏时是 `defaultCards(board)`。 */
   readonly cards: readonly LayoutRow[];
   /** 不可用的原因(诊断用,不进界面文案)。 */
   readonly detail?: string;
@@ -36,20 +39,22 @@ export interface LayoutDbSnapshot {
 
 /** 一次写。不给 `baseRevision` 表示无条件提交(仍会自增 revision)。 */
 export interface LayoutDbWriteInput {
+  /** 写哪一个面;缺省发现页(旧调用方的语义)。 */
+  readonly board?: HomeBoard;
   readonly baseRevision?: number;
   readonly cards: readonly LayoutRow[];
 }
 
 /** 宿主全局布局存储。写失败一律抛出,调用方(服务/路由)负责折成 HTTP/动作码。 */
 export interface LayoutDb {
-  /** 读快照;库/表/行缺失给默认视图,坏库给 `unavailable`。不创建任何东西。 */
-  read(): Promise<LayoutDbSnapshot>;
-  /** 写整份有序行列表;`baseRevision` 过期抛 {@link StaleLayoutRevisionError}。 */
+  /** 读某一面的快照;库/表/行缺失给默认视图,坏库给 `unavailable`。不创建任何东西。 */
+  read(board?: HomeBoard): Promise<LayoutDbSnapshot>;
+  /** 写某一面的整份有序行列表;`baseRevision` 过期抛 {@link StaleLayoutRevisionError}。 */
   write(input: LayoutDbWriteInput): Promise<LayoutDbSnapshot>;
-  /** 写回默认布局;库打不开时改名保留现场后重建,`baseRevision` 在坏库上无意义。 */
-  reset(baseRevision?: number): Promise<LayoutDbSnapshot>;
-  /** 成功写/重置之后通知;返回退订函数。 */
-  subscribe(listener: () => void): () => void;
+  /** 写回某一面的默认布局;库打不开时改名保留现场后重建,`baseRevision` 在坏库上无意义。 */
+  reset(baseRevision?: number, board?: HomeBoard): Promise<LayoutDbSnapshot>;
+  /** 成功写/重置之后通知;参数是变动的面。返回退订函数。 */
+  subscribe(listener: (board: HomeBoard) => void): () => void;
   /** 关连接、摘订阅;**幂等**。之后读写一律抛错,不静默丢弃。 */
   dispose(): void;
 }
@@ -58,8 +63,8 @@ export interface LayoutDb {
 export interface CreateLayoutDbOptions {
   /** 库文件绝对路径(通常是 `$DSH_HOME/invest/home/home.sqlite`)。 */
   readonly file: string;
-  /** 缺失/损坏时的默认布局行。每次求值,所以注册表变化后下一次读就能看到。 */
-  readonly defaultCards: () => readonly LayoutRow[];
+  /** 缺失/损坏时某一面的默认布局行。每次求值,所以注册表变化后下一次读就能看到。 */
+  readonly defaultCards: (board: HomeBoard) => readonly LayoutRow[];
   /** 订阅者抛错的诊断出口;缺省静默(不写 `console`)。 */
   readonly warn?: (message: string) => void;
 }
@@ -77,20 +82,30 @@ export class StaleLayoutRevisionError extends Error {
   }
 }
 
+/** 按面一行的表。 */
 const DDL = `CREATE TABLE IF NOT EXISTS home_layout (
-  id         INTEGER PRIMARY KEY CHECK (id = 1),
+  board      TEXT PRIMARY KEY,
   revision   INTEGER NOT NULL,
   cards      TEXT    NOT NULL,
   updated_at INTEGER NOT NULL
 )`;
 
-const UPSERT = 'INSERT INTO home_layout (id, revision, cards, updated_at) VALUES (1, ?, ?, ?)'
-  + ' ON CONFLICT(id) DO UPDATE SET revision = excluded.revision,'
+/** 旧版本(单行,发现页)的表结构判定:一次 `PRAGMA table_info` 看有没有 id 列。 */
+const SELECT_COLUMNS = 'PRAGMA table_info(home_layout)';
+
+/** 迁移:把旧单行表读出来,写进按面分区的新表。 */
+const MIGRATE_INSERT = "INSERT OR REPLACE INTO home_layout (board, revision, cards, updated_at)"
+  + ' SELECT ?, revision, cards, updated_at FROM home_layout_legacy';
+const DROP_LEGACY = 'DROP TABLE home_layout_legacy';
+const RENAME_LEGACY = 'ALTER TABLE home_layout RENAME TO home_layout_legacy';
+
+const UPSERT = 'INSERT INTO home_layout (board, revision, cards, updated_at) VALUES (?, ?, ?, ?)'
+  + ' ON CONFLICT(board) DO UPDATE SET revision = excluded.revision,'
   + ' cards = excluded.cards, updated_at = excluded.updated_at';
 
 const SELECT_TABLE = "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'home_layout'";
-const SELECT_CARDS = 'SELECT revision, cards FROM home_layout WHERE id = 1';
-const SELECT_REVISION = 'SELECT revision FROM home_layout WHERE id = 1';
+const SELECT_CARDS = 'SELECT revision, cards FROM home_layout WHERE board = ?';
+const SELECT_REVISION = 'SELECT revision FROM home_layout WHERE board = ?';
 
 const READ_PRAGMAS = 'PRAGMA busy_timeout = 3000;';
 const WRITE_PRAGMAS = 'PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 3000;';
@@ -135,7 +150,7 @@ function parseCards(raw: string): readonly LayoutRow[] {
 /**
  * 只留三个字段:调用方顺手传进来的视图字段不该进库。
  *
- * 这仍然不是 Task 11 的「完整排列」校验(顺序、去重、全集都归服务层);它只保证
+ * 这仍然不是「完整排列」校验(顺序、去重、全集都归服务层);它只保证
  * 「写进去的 JSON 读得回来」—— 否则一次非法写会把库自己弄成 `unavailable`。
  */
 function rowsOf(cards: readonly LayoutRow[]): LayoutRow[] {
@@ -163,10 +178,50 @@ export function createLayoutDb(options: CreateLayoutDbOptions): LayoutDb {
 
   /** 一个连接由宿主持有;读路径可能先用 rollback journal 开,写之前再统一成 WAL。 */
   let connection: DatabaseSync | undefined;
-  const listeners = new Set<() => void>();
+  const listeners = new Set<(board: HomeBoard) => void>();
   let disposed = false;
 
-  /** 开库 + 自检(+ 写路径建表);任何一步不对就抛,由调用方决定是「不可用」还是「重建」。 */
+  /**
+   * 旧单行表转成按面分区的表。
+   *
+   * 旧行是发现页的布局;新表建好后把它搬过去,再把旧表删掉。只在新表还不存在时
+   * 跑一次(migrated 标记),所以重复打开不会反复改表。
+   */
+  function migrateLegacy(db: DatabaseSync, create: boolean): void {
+    const table = db.prepare(SELECT_TABLE).get();
+    if (table === undefined) {
+      // 只有写路径建表:读一个没有布局的空库不该把它建出来。
+      if (create) db.exec(DDL);
+      return;
+    }
+    const columns = db.prepare(SELECT_COLUMNS).all() as Array<Record<string, unknown>>;
+    const legacy = columns.some((column) => column['name'] === 'id');
+    if (!legacy) {
+      if (create) db.exec(DDL);
+      return;
+    }
+    db.exec('BEGIN IMMEDIATE');
+    let committed = false;
+    try {
+      db.exec(RENAME_LEGACY);
+      db.exec(DDL);
+      db.prepare(MIGRATE_INSERT).run(DEFAULT_HOME_BOARD);
+      db.exec(DROP_LEGACY);
+      db.exec('COMMIT');
+      committed = true;
+    } finally {
+      if (!committed) {
+        try {
+          db.exec('ROLLBACK');
+        } catch {
+          // 事务可能已经因为错误自己回滚了。
+        }
+      }
+    }
+    warn('home layout: 已把单行布局库迁移成按面分区(旧数据 = 发现页)');
+  }
+
+  /** 开库 + 自检(+ 写路径建表/迁移);任何一步不对就抛,由调用方决定是「不可用」还是「重建」。 */
   function open(mode: 'read' | 'write'): DatabaseSync {
     // 只有写路径能建目录。读一个不存在的路径必须是默认视图,不能顺手建出来。
     if (mode === 'write') mkdirSync(dirname(file), { recursive: true });
@@ -178,7 +233,7 @@ export function createLayoutDb(options: CreateLayoutDbOptions): LayoutDb {
       const check = db.prepare('PRAGMA quick_check').get();
       const verdict = String(check?.['quick_check'] ?? '');
       if (verdict !== 'ok') throw new Error(`quick_check 未通过(${verdict || '空结果'})`);
-      if (mode === 'write') db.exec(DDL);
+      migrateLegacy(db, mode === 'write');
       return db;
     } catch (error) {
       closeQuietly(db);
@@ -188,10 +243,10 @@ export function createLayoutDb(options: CreateLayoutDbOptions): LayoutDb {
 
   function connectionFor(mode: 'read' | 'write'): DatabaseSync {
     if (connection !== undefined) {
-      // 连接是读路径开的时候还没进 WAL;写之前补上。
+      // 连接是读路径开的时候还没进 WAL;写之前补上(顺带补一次表/迁移)。
       if (mode === 'write') {
         connection.exec(WRITE_PRAGMAS);
-        connection.exec(DDL);
+        migrateLegacy(connection, true);
       }
       return connection;
     }
@@ -227,18 +282,19 @@ export function createLayoutDb(options: CreateLayoutDbOptions): LayoutDb {
   /** 在已开连接上做一次 CAS + upsert 事务;失败整体回滚,异常原样抛出。 */
   function commitOn(
     db: DatabaseSync,
+    board: HomeBoard,
     cards: readonly LayoutRow[],
     baseRevision: number | undefined,
   ): LayoutDbSnapshot {
     db.exec('BEGIN IMMEDIATE');
     let committed = false;
     try {
-      const current = revisionOf(db.prepare(SELECT_REVISION).get());
+      const current = revisionOf(db.prepare(SELECT_REVISION).get(board));
       if (baseRevision !== undefined && baseRevision !== current) {
         throw new StaleLayoutRevisionError(current);
       }
       const revision = current + 1;
-      db.prepare(UPSERT).run(revision, JSON.stringify(cards), Date.now());
+      db.prepare(UPSERT).run(board, revision, JSON.stringify(cards), Date.now());
       db.exec('COMMIT');
       committed = true;
       return { revision, persisted: true, status: 'ready', cards };
@@ -253,11 +309,11 @@ export function createLayoutDb(options: CreateLayoutDbOptions): LayoutDb {
     }
   }
 
-  function notify(): void {
+  function notify(board: HomeBoard): void {
     // 先复制:listener 在通知里退订自己(极常见)不该让迭代跳过别人。
     for (const listener of [...listeners]) {
       try {
-        listener();
+        listener(board);
       } catch (error) {
         warn(`home layout: 订阅者抛错,已隔离(${describeError(error)})`);
       }
@@ -269,21 +325,21 @@ export function createLayoutDb(options: CreateLayoutDbOptions): LayoutDb {
   }
 
   return {
-    async read() {
+    async read(board = DEFAULT_HOME_BOARD) {
       assertOpen();
       // 缺文件连开都不开:DatabaseSync 会把不存在的文件建出来。
       if (!existsSync(file)) {
-        return { revision: 0, persisted: false, status: 'ready', cards: defaultCards() };
+        return { revision: 0, persisted: false, status: 'ready', cards: defaultCards(board) };
       }
       try {
         const db = connectionFor('read');
         const table = db.prepare(SELECT_TABLE).get();
         if (table === undefined) {
-          return { revision: 0, persisted: false, status: 'ready', cards: defaultCards() };
+          return { revision: 0, persisted: false, status: 'ready', cards: defaultCards(board) };
         }
-        const row = db.prepare(SELECT_CARDS).get();
+        const row = db.prepare(SELECT_CARDS).get(board);
         if (row === undefined) {
-          return { revision: 0, persisted: false, status: 'ready', cards: defaultCards() };
+          return { revision: 0, persisted: false, status: 'ready', cards: defaultCards(board) };
         }
         return {
           revision: revisionOf(row),
@@ -298,7 +354,7 @@ export function createLayoutDb(options: CreateLayoutDbOptions): LayoutDb {
           revision: 0,
           persisted: false,
           status: 'unavailable',
-          cards: defaultCards(),
+          cards: defaultCards(board),
           detail: describeError(error),
         };
       }
@@ -306,15 +362,16 @@ export function createLayoutDb(options: CreateLayoutDbOptions): LayoutDb {
 
     async write(input) {
       assertOpen();
+      const board = input.board ?? DEFAULT_HOME_BOARD;
       const cards = rowsOf(input.cards);
-      const snapshot = commitOn(connectionFor('write'), cards, input.baseRevision);
-      notify();
+      const snapshot = commitOn(connectionFor('write'), board, cards, input.baseRevision);
+      notify(board);
       return snapshot;
     },
 
-    async reset(baseRevision) {
+    async reset(baseRevision, board = DEFAULT_HOME_BOARD) {
       assertOpen();
-      const cards = rowsOf(defaultCards());
+      const cards = rowsOf(defaultCards(board));
       let db: DatabaseSync;
       try {
         db = connectionFor('write');
@@ -326,8 +383,8 @@ export function createLayoutDb(options: CreateLayoutDbOptions): LayoutDb {
         moveAside();
         db = connectionFor('write');
       }
-      const snapshot = commitOn(db, cards, baseRevision);
-      notify();
+      const snapshot = commitOn(db, board, cards, baseRevision);
+      notify(board);
       return snapshot;
     },
 

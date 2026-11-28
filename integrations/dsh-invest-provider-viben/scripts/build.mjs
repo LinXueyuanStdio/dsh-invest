@@ -146,12 +146,6 @@ for (const marker of ['/dsh-invest-viben']) {
 for (const marker of ['dsh-invest-home.tabs', 'investHome']) {
   if (!clientJs.includes(marker)) problems.push(`lib/client.js 里没有稳定标记「${marker}」`);
 }
-// Trending 不读 Viben 的金融接口:两个 dataset id 必须出现在 client 产物里,
-// 写错一个字的表现是「tab 在,但热榜/快讯永远空着」。
-for (const marker of ['ths:hot-list', 'eastmoney:flash']) {
-  if (!clientJs.includes(marker)) problems.push(`lib/client.js 里没有 Trending dataset「${marker}」`);
-}
-
 // 运行时零 CDN:不引用外部脚本/样式 URL。
 if (/https?:\/\/[^"'\s]+\.(?:js|css)/.test(clientJs)) {
   problems.push('lib/client.js 里出现了外部脚本/样式 URL(运行时零 CDN)。');

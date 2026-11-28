@@ -11,12 +11,16 @@ import {
   HOME_CARD_DETAILS_SLOT,
   HOME_CARDS_SLOT,
   HOME_DISCOVER_SLOT,
+  HOME_HOTBOARD_CARDS_SLOT,
+  HOME_HOTBOARD_SLOT,
   HOME_TABS_SLOT,
 } from '../../../src/client/constants.ts';
 import type {
   HomeCardDetailsSlotName,
   HomeCardsSlotName,
   HomeDiscoverSlotName,
+  HomeHotBoardCardsSlotName,
+  HomeHotBoardSlotName,
   HomeTabsSlotName,
 } from '../../../src/client/service.ts';
 
@@ -178,12 +182,23 @@ describe('席位常量', () => {
       HomeDiscoverSlotName,
       HomeCardsSlotName,
       HomeCardDetailsSlotName,
-    ] = [HOME_TABS_SLOT, HOME_DISCOVER_SLOT, HOME_CARDS_SLOT, HOME_CARD_DETAILS_SLOT];
+      HomeHotBoardSlotName,
+      HomeHotBoardCardsSlotName,
+    ] = [
+      HOME_TABS_SLOT,
+      HOME_DISCOVER_SLOT,
+      HOME_CARDS_SLOT,
+      HOME_CARD_DETAILS_SLOT,
+      HOME_HOTBOARD_SLOT,
+      HOME_HOTBOARD_CARDS_SLOT,
+    ];
     expect(names).toEqual([
       'dsh-invest-home.tabs',
       'dsh-invest-home.discover',
       'dsh-invest-home.cards',
       'dsh-invest-home.card-details',
+      'dsh-invest-home.hotboard',
+      'dsh-invest-home.hotboard.cards',
     ]);
   });
 });

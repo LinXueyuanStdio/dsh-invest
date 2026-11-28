@@ -219,13 +219,12 @@ export function createVibenApi(options: {
     )),
     preload() {
       /*
-       * 首页默认打开发现;推荐/热榜/关注是相邻页。预取只填缓存,不 setState,
-       * 任何失败都留给对应面板在激活时给可重试的错误。
+       * 首页默认打开发现;推荐 / 关注是相邻页。预取只填缓存,不 setState,任何失败
+       * 都留给对应面板在激活时给可重试的错误。
        */
       void this.session().then((session) => {
         void this.feed('latest');
         void this.feed('recommended');
-        void this.hot();
         if (session.ok && session.value.status === 'authenticated') void this.feed('following');
       }).catch(() => undefined);
     },

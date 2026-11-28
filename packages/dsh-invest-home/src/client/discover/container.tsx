@@ -35,6 +35,8 @@ import type {
   HomeCardView,
 } from '../../shared/cards.ts';
 import { HOME_CARD_SEED } from '../../shared/catalog.ts';
+import { HOME_CARDS_SLOT, HOME_HOTBOARD_CARDS_SLOT } from '../constants.ts';
+import type { HomeBoard } from '../../shared/boards.ts';
 import type { HomeLayoutPatch, HomeLayoutSnapshot } from '../../host/registry.ts';
 import { CardFrame } from './card-frame.tsx';
 import { CustomizeDialog } from './customize-dialog.tsx';
@@ -50,10 +52,26 @@ import { useCardData } from './use-card-data.ts';
 export interface DiscoverContainerProps {
   /** 发现 tab 是否活跃;为假时卡片停止 demand 数据。 */
   readonly active: boolean;
+  /** 哪一个卡片面;只影响文案(默认发现页)。 */
+  readonly board?: HomeBoard;
+  /** 面级文案;缺省用本包字典里发现页那几句。 */
+  readonly copy?: {
+    readonly customize: string;
+    readonly customizeTitle: string;
+    readonly allHidden: string;
+    readonly allHiddenHint: string;
+  };
   /** 浏览器数据面(只有 WS 推送)。 */
   readonly data: InvestDataApi;
   /** 宿主 renderSlot。 */
   readonly renderSlot?: RenderSlot;
+  /**
+   * 卡片组件席位的名字。发现页与热榜各有一个(list);缺省发现页。
+   *
+   * 必须由外壳给:宿主按**这一席**的 children 声明校验 `renderSlot`,用错名字会
+   * 抛 `slot ... is not declared by this entry's children`。
+   */
+  readonly cardsSlot?: string;
   /** 布局快照;缺席时用 seed 默认布局(全部占位)。 */
   readonly config?: HomeLayoutSnapshot;
   /** 单卡组件账本,按卡 id 取;缺席时全部按「组件未加载」画。 */
@@ -91,6 +109,7 @@ interface CardSlotProps {
   readonly active: boolean;
   readonly data: InvestDataApi;
   readonly renderSlot?: RenderSlot;
+  readonly cardsSlot: string;
   readonly component: ComponentType<HomeCardProps> | undefined;
   readonly locale?: string;
   readonly sessionId?: string;
@@ -133,6 +152,7 @@ function buildDefaultConfig(): HomeLayoutSnapshot {
     span: seed.defaultSpan,
   }));
   return {
+    board: 'discover',
     revision: 0,
     persisted: false,
     status: 'ready',
@@ -175,7 +195,7 @@ function dictionaryFor(locale: string | undefined): Readonly<Record<DictKey, str
  */
 function CardSlot(props: CardSlotProps): ReactElement {
   const {
-    view, active, data, renderSlot, component, locale, sessionId, workspace, t, dragging, detailIds,
+    view, active, data, renderSlot, cardsSlot, component, locale, sessionId, workspace, t, dragging, detailIds,
     onDragStart, onHandleActivate,
     openCardDetail, openInstrument, openPage,
   } = props;
@@ -244,7 +264,7 @@ function CardSlot(props: CardSlotProps): ReactElement {
     };
     body = renderSlot === undefined
       ? createElement(component, owner as HomeCardProps)
-      : renderSlot('dsh-invest-home.cards', owner, { only: view.id }) as ReactElement;
+      : renderSlot(cardsSlot, owner, { only: view.id }) as ReactElement;
   }
 
   return createElement('div', {
@@ -327,6 +347,14 @@ function dragLine(key: string): ReactElement {
 export function DiscoverContainer(props: DiscoverContainerProps): ReactElement {
   const { config, components, locale } = props;
   const t = (key: DictKey): string => dictionaryFor(locale)[key];
+  const cardsSlot = props.cardsSlot
+    ?? (props.board === 'hotboard' ? HOME_HOTBOARD_CARDS_SLOT : HOME_CARDS_SLOT);
+  const copy = props.copy ?? {
+    customize: t('cards.customize'),
+    customizeTitle: t('cards.customize.title'),
+    allHidden: t('cards.allHidden'),
+    allHiddenHint: t('cards.allHiddenHint'),
+  };
   const ledger = components ?? NO_COMPONENTS;
   const [pendingVisible, setPendingVisible] = useState<readonly string[] | undefined>(undefined);
   const [reorderFailed, setReorderFailed] = useState(false);
@@ -364,6 +392,7 @@ export function DiscoverContainer(props: DiscoverContainerProps): ReactElement {
       active: props.active,
       data: props.data,
       ...(props.renderSlot === undefined ? {} : { renderSlot: props.renderSlot }),
+      cardsSlot,
       component: ledger.get(view.id),
       ...(locale === undefined ? {} : { locale }),
       ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
@@ -382,8 +411,22 @@ export function DiscoverContainer(props: DiscoverContainerProps): ReactElement {
   });
   if (dragging && drag.targetIndex === views.length) slots.push(dragLine('line-end'));
 
+  /*
+   * 热榜没有「期望目录」的客户端副本(卡片元数据在宿主半),所以拿不到布局快照时
+   * 不能退回发现页的 seed —— 那会把十张发现页占位画进热榜。这里只说明还在同步。
+   */
+  if (config === undefined && props.board === 'hotboard') {
+    return createElement('section', {
+      className: 'dsh-invest-home-discover-cards',
+      'aria-label': copy.customize,
+    },
+    createElement('p', { className: 'dsh-invest-home-discover-placeholder-status', role: 'status' },
+      t('cards.customize.syncing')));
+  }
+
   return createElement('section', {
     className: 'dsh-invest-home-discover-cards',
+    'data-board': props.board ?? 'discover',
     'data-active': props.active ? 'true' : 'false',
     'data-dragging': drag.draggingId === undefined ? 'false' : 'true',
     'data-drag-target': drag.targetIndex === undefined ? '' : String(drag.targetIndex),
@@ -391,8 +434,8 @@ export function DiscoverContainer(props: DiscoverContainerProps): ReactElement {
   },
   views.length === 0
     ? createElement('div', { className: 'dsh-invest-home-discover-empty', role: 'status' },
-      createElement('div', { className: 'dsh-invest-home-discover-empty-title' }, t('cards.allHidden')),
-      createElement('div', { className: 'dsh-invest-home-discover-empty-hint' }, t('cards.allHiddenHint')))
+      createElement('div', { className: 'dsh-invest-home-discover-empty-title' }, copy.allHidden),
+      createElement('div', { className: 'dsh-invest-home-discover-empty-hint' }, copy.allHiddenHint))
     : createElement('div', { className: 'dsh-invest-home-masonry' }, slots),
   reorderFailed
     ? createElement('p', {
@@ -414,10 +457,11 @@ export function DiscoverContainer(props: DiscoverContainerProps): ReactElement {
       props.onCustomize?.();
       setCustomizeOpen(true);
     },
-  }, t('cards.customize')),
+  }, copy.customize),
   createElement(CustomizeDialog, {
     open: customizeOpen,
     snapshot: config,
+    title: copy.customizeTitle,
     ...(locale === undefined ? {} : { locale }),
     onClose: () => { setCustomizeOpen(false); },
     onSave: saveLayout ?? saveUnavailable,

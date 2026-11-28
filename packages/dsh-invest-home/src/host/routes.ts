@@ -29,6 +29,8 @@
 
 import { existsSync } from 'node:fs';
 import { layoutPatchOf, layoutResetArgsOf } from './actions.ts';
+import type { HomeBoard } from '../shared/boards.ts';
+import { DEFAULT_HOME_BOARD, HOME_BOARDS, homeBoardOf } from '../shared/boards.ts';
 import type { CardCacheDb } from './card-cache.ts';
 import type { HomeLayoutSnapshot, InvestHomeCardsService } from './registry.ts';
 
@@ -247,15 +249,31 @@ function parseBody(
   }
 }
 
-/** 快照 → 诊断载荷(与 Spec A.1 同形)。 */
+/** 快照 → 诊断载荷(与 Spec A.1 同形,多一个 `board`)。 */
 function diagnosticOf(snapshot: HomeLayoutSnapshot): unknown {
   return {
+    board: snapshot.board,
     revision: snapshot.revision,
     persisted: snapshot.persisted,
     status: snapshot.status,
     cards: snapshot.cards,
     catalog: snapshot.catalog,
   };
+}
+
+/**
+ * 从查询串读 `board`(GET / 恢复默认用;写路径优先读请求体)。
+ *
+ * 缺省返回 `undefined`(按发现页)。给了但认不出是 `bad-args`,不静默当缺省 ——
+ * 拼错一个 board 却看到「保存成功」比 400 糟得多。
+ * @param raw - `req.url`。
+ * @returns 合法面/缺省,或 `null` 表示参数非法。
+ */
+function boardOfQuery(raw: string | undefined): HomeBoard | undefined | null {
+  const query = (raw ?? '').split('?')[1] ?? '';
+  const value = new URLSearchParams(query).get('board');
+  if (value === null || value === '') return undefined;
+  return homeBoardOf(value) ?? null;
 }
 
 /**
@@ -296,22 +314,32 @@ export async function handleHomeRoute(
       return true;
     }
     try {
-      const snapshot = await deps.service.readLayout();
+      const snapshots = await Promise.all(HOME_BOARDS.map(async (board) => ({
+        board,
+        snapshot: await deps.service.readLayout(board),
+      })));
       /*
        * 坏库是**健康面要如实报出来的状态**,不是 503:读路径本身没抛,服务给了默认视图 +
        * `status: 'unavailable'`。503 只留给「读都读不了」(库已释放这类)。
        */
-      const unavailable = snapshot.status === 'unavailable'
-        ? (snapshot.detail ?? '布局库不可用')
-        : undefined;
+      const discover = snapshots.find((one) => one.board === DEFAULT_HOME_BOARD)?.snapshot;
+      const unavailable = snapshots.find((one) => one.snapshot.status === 'unavailable')
+        ?.snapshot.detail ?? undefined;
       write(req, res, 200, {
         ok: true,
         data: {
           db: deps.dbFile,
           exists: existsSync(deps.dbFile),
-          revision: snapshot.revision,
+          // 旧字段 = 发现页;多面版本另给 `boards`,旧读法不会因为多了热榜而变。
+          revision: discover?.revision ?? 0,
           // 行本身在 `GET /layout` 里;健康面只要一个低基数计数。
-          cards: snapshot.cards.length,
+          cards: discover?.cards.length ?? 0,
+          boards: snapshots.map(({ board, snapshot }) => ({
+            board,
+            revision: snapshot.revision,
+            cards: snapshot.cards.length,
+            status: snapshot.status,
+          })),
           controlDataset: deps.controlDataset,
           ...(deps.cardCacheFile === undefined
             ? {}
@@ -327,9 +355,14 @@ export async function handleHomeRoute(
   }
 
   if (route === '/layout') {
+    const board = boardOfQuery(req.url);
+    if (board === null) {
+      fail(req, res, 400, 'bad-args', "board 只允许 'discover' 或 'hotboard'。");
+      return true;
+    }
     if (method === 'GET' || method === 'HEAD') {
       try {
-        write(req, res, 200, { ok: true, data: diagnosticOf(await deps.service.readLayout()) });
+        write(req, res, 200, { ok: true, data: diagnosticOf(await deps.service.readLayout(board)) });
       } catch (error) {
         const failure = failureOf(error);
         fail(req, res, failure.status, failure.code, '读不到布局。');
@@ -357,7 +390,10 @@ export async function handleHomeRoute(
       return true;
     }
     try {
-      const patch = layoutPatchOf(parsed.value);
+      const parsedPatch = layoutPatchOf(parsed.value);
+      const patch = board !== undefined && parsedPatch.board === undefined
+        ? { ...parsedPatch, board }
+        : parsedPatch;
       const snapshot = await deps.service.setLayout(patch);
       write(req, res, 200, { ok: true, data: diagnosticOf(snapshot) });
     } catch (error) {
@@ -452,8 +488,13 @@ export async function handleHomeRoute(
     return true;
   }
   try {
-    const { baseRevision } = layoutResetArgsOf(parsed.value);
-    const snapshot = await deps.service.resetLayout(baseRevision);
+    const { baseRevision, board: bodyBoard } = layoutResetArgsOf(parsed.value);
+    const queryBoard = boardOfQuery(req.url);
+    if (queryBoard === null) {
+      fail(req, res, 400, 'bad-args', "board 只允许 'discover' 或 'hotboard'。");
+      return true;
+    }
+    const snapshot = await deps.service.resetLayout(baseRevision, bodyBoard ?? queryBoard);
     write(req, res, 200, { ok: true, data: diagnosticOf(snapshot) });
   } catch (error) {
     const failure = failureOf(error);

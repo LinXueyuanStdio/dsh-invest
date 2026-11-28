@@ -13,11 +13,14 @@
  *  · **发现面席位** `dsh-invest-home.discover`(single):默认卡片容器以 priority
  *    1000 兜底,下游用更低的 priority 整页替换;同一个 overlay 条目还声明了卡片与
  *    卡片详情两个 list 席位;
+ *  · **热榜面席位** `dsh-invest-home.hotboard`(single)+ **热榜卡片席位**
+ *    `dsh-invest-home.hotboard.cards`(list):同样 1000 兜底、更低 priority 替换;
+ *    卡片由下游按 `<plugin>:<local>` 注册,首页只排序、订阅 dataset、画外框;
  *  · **服务面** `ctx.investHome`:登录协议 + 布局订阅/保存 + 搜索来源注册。
  *
- * 首页**自己**注册内建 `discover` tab(priority -1):旧版 viben 也注册同 id 的
- * discover(priority 0),按席位规则被内建的遮蔽;旧首页 + 新 viben 则只有 viben
- * 那一条,行为不变。
+ * 首页**自己**注册内建 `discover`(order 20)与 `hot`(order 40)两个 tab,priority
+ * 都是 -1:旧版 viben 也注册同 id 的 discover/hot(priority 0),按席位规则被内建的
+ * 遮蔽;旧首页 + 新 viben 则只剩 viben 那一条。关注/推荐仍归 provider(10 / 30)。
  *
  * ## 静态 inject 只有 `slots`
  *
@@ -36,6 +39,8 @@ import { createInvestHomeRegistry } from './account.ts';
 import {
   HOME_CARD_DETAILS_SLOT,
   HOME_DISCOVER_SLOT,
+  HOME_HOTBOARD_CARDS_SLOT,
+  HOME_HOTBOARD_SLOT,
   HOME_NAV_ID,
   HOME_SLOT_OWNER_ID,
   HOME_TABS_SLOT,
@@ -48,8 +53,13 @@ import { createSearchHub, registerCatalogSearch } from './discover/search.ts';
 import {
   DEFAULT_DISCOVER_SURFACE_PRIORITY,
   DiscoverShell,
+  type DiscoverSurfaceProps,
 } from './discover/shell.tsx';
 import { createLayoutHub, dataFaceOf } from './discover/use-layout.ts';
+import { HotRankCard } from './hotboard/cards/hot-rank.tsx';
+import { HotWireCard } from './hotboard/cards/hot-wire.tsx';
+import { HOT_PAGE_KIND, makeHotPage } from './hotboard/hot-page.tsx';
+import type { HomeCardProps } from '../shared/cards.ts';
 import {
   createLocaleSource,
   DICT_EN,
@@ -81,6 +91,7 @@ const INVEST_HOME_FEATURES: readonly string[] = Object.freeze([
   'cards',
   'cardDetails',
   'surfaces',
+  'hotboard',
   'search',
   'layout',
 ]);
@@ -258,7 +269,7 @@ function UnavailableDiscoverTab(): ReactElement {
 }
 
 /**
- * 声明首页的四个子席位。
+ * 声明挂在 overlay 上的子席位(目前只有卡片详情)。
  *
  * 挂到宿主的 `shell.overlay` 上:那是一个 list 席位(宿主一定有),条目本身返回
  * `null`、什么都不画,只把子席位写进 `children` 表。宿主的席位核心要求「先声明后
@@ -354,7 +365,7 @@ function registerDiscoverTab(
         disposeTab = slots.register({
           name: HOME_TABS_SLOT,
           id: DISCOVER_TAB_ID,
-          order: 20,
+          order: 30,
           priority: -1,
           label,
           children: {
@@ -374,6 +385,173 @@ function registerDiscoverTab(
   } catch (error) {
     warn(`内建发现 tab 席位注入失败:${messageOf(error)}`);
     return () => undefined;
+  }
+}
+
+/** 内建热榜 tab 的 id(与旧版 viben 的 `hot` 同名,靠 priority 遮蔽而不是换名字)。 */
+const HOT_TAB_ID = 'hot';
+
+/**
+ * 造内建热榜 tab 的组件。
+ *
+ * 与发现页**同一个外壳**,只换 board:布局、自定义、卡片详情、替换面全套都共用。
+ * @param deps - 席位面、数据面与页面栈。
+ * @returns tab 组件。
+ */
+function makeHotTabPage(deps: {
+  readonly slots: SlotsLike;
+  readonly data: InvestDataApi;
+  readonly openers: DiscoverOpeners;
+  readonly pages?: InvestPagesApi;
+}): (props: InvestHomeTabProps) => ReactElement {
+  return function HotTab(props: InvestHomeTabProps): ReactElement {
+    return createElement(DiscoverShell, {
+      board: 'hotboard',
+      active: props.active,
+      slots: deps.slots,
+      data: deps.data,
+      openInstrument: deps.openers.openInstrument,
+      openPage: deps.openers.openPage,
+      ...(props.locale === undefined ? {} : { locale: props.locale }),
+      ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
+      ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
+      ...(props.renderSlot === undefined ? {} : { renderSlot: props.renderSlot }),
+      ...(deps.pages === undefined ? {} : { pages: deps.pages }),
+    });
+  };
+}
+
+/** 没有数据面时的热榜 tab:只说明它缺什么,不假装有内容。 */
+function UnavailableHotTab(props: InvestHomeTabProps): ReactElement {
+  const en = (props.locale ?? '').toLowerCase().startsWith('en');
+  return createElement('div', { className: 'dsh-invest-home-hotboard-unavailable' },
+    en ? DICT_EN['hotboard.unavailable'] : DICT_ZH['hotboard.unavailable']);
+}
+
+/**
+ * 注册内建热榜 tab(order 40,紧跟发现)。
+ *
+ * 它在自己的条目里声明 `dsh-invest-home.hotboard`(single),所以热榜面的替换者
+ * 与发现面同一套写法。
+ * @param ctx - 插件 context。
+ * @param slots - 席位面。
+ * @param component - tab 组件。
+ * @param label - 标题 thunk。
+ * @param warn - 诊断出口。
+ * @returns 撤销函数。
+ */
+function registerHotTab(
+  ctx: ClientCtx,
+  slots: SlotsLike,
+  component: (props: InvestHomeTabProps) => ReactElement,
+  label: () => string,
+  warn: (message: string) => void,
+): () => void {
+  try {
+    return slots.inject(HOME_TABS_SLOT, () => {
+      if (entrySeated(slots, HOME_TABS_SLOT, HOT_TAB_ID)) return undefined;
+      try {
+        return slots.register({
+          name: HOME_TABS_SLOT,
+          id: HOT_TAB_ID,
+          order: 40,
+          priority: -1,
+          label,
+          children: {
+            [HOME_HOTBOARD_SLOT]: { kind: 'single', scope: 'root' },
+          },
+        }, component);
+      } catch (error) {
+        warn(`内建热榜 tab 注册被拒:${messageOf(error)}`);
+        return undefined;
+      }
+    });
+  } catch (error) {
+    warn(`内建热榜 tab 席位注入失败:${messageOf(error)}`);
+    return () => undefined;
+  }
+}
+
+/**
+ * 注册默认热榜面(priority 1000 的兜底条目)。
+ *
+ * 与默认发现面**同一个组件**(`DiscoverShell`),只把 board 固定成 hotboard;它同时
+ * 声明 `dsh-invest-home.hotboard.cards` 席位 —— 下游热榜卡片因此不需要另找挂载点。
+ * @param ctx - 插件 context。
+ * @param slots - 席位面。
+ * @param warn - 诊断出口。
+ */
+function registerDefaultHotBoardSurface(
+  ctx: ClientCtx,
+  slots: SlotsLike,
+  warn: (message: string) => void,
+): void {
+  /*
+   * 默认面是**卡片容器**(与发现页同一个 `DiscoverContainer`),不是外壳自己:
+   * 外壳会把「默认面组件」再渲染一次,拿外壳当默认面会递归。
+   */
+  const HotBoardSurface = (props: DiscoverSurfaceProps): ReactElement =>
+    createElement(DiscoverContainer, { ...props, board: 'hotboard' });
+  try {
+    ctx.effect(() => slots.inject(HOME_HOTBOARD_SLOT, () => {
+      try {
+        return slots.register({
+          name: HOME_HOTBOARD_SLOT,
+          priority: DEFAULT_DISCOVER_SURFACE_PRIORITY,
+          children: {
+            [HOME_HOTBOARD_CARDS_SLOT]: { kind: 'list', scope: 'root' },
+          },
+        }, HotBoardSurface);
+      } catch (error) {
+        warn(`默认热榜面注册被拒(热榜 tab 只剩占位):${messageOf(error)}`);
+        return undefined;
+      }
+    }), 'dsh-invest-home: default hotboard surface');
+  } catch (error) {
+    warn(`默认热榜面注入失败(热榜 tab 只剩占位):${messageOf(error)}`);
+  }
+}
+
+/**
+ * 注册首页自己的两张热榜卡片**组件**(元数据在宿主半的 `register` 里)。
+ *
+ * 与下游卡片走同一条席位路径,id 与宿主的注册对齐;想换掉它们就注册同 id 的组件。
+ * @param ctx - 插件 context。
+ * @param slots - 席位面。
+ * @param warn - 诊断出口。
+ */
+function registerHotBoardCards(
+  ctx: ClientCtx,
+  slots: SlotsLike,
+  warn: (message: string) => void,
+): void {
+  const cards: ReadonlyArray<{ readonly id: string; readonly component: (props: HomeCardProps) => ReactElement }> = [
+    { id: 'dsh-invest-home:hot', component: HotRankCard },
+    { id: 'dsh-invest-home:wire', component: HotWireCard },
+  ];
+  try {
+    ctx.effect(() => slots.inject(HOME_HOTBOARD_CARDS_SLOT, () => {
+      const disposers: Array<() => void> = [];
+      for (const card of cards) {
+        if (entrySeated(slots, HOME_HOTBOARD_CARDS_SLOT, card.id)) continue;
+        try {
+          disposers.push(slots.register({ name: HOME_HOTBOARD_CARDS_SLOT, id: card.id }, card.component));
+        } catch (error) {
+          warn(`默认热榜卡片组件注册被拒(${card.id}):${messageOf(error)}`);
+        }
+      }
+      return () => {
+        for (const dispose of disposers.reverse()) {
+          try {
+            dispose();
+          } catch {
+            /* 已清理 */
+          }
+        }
+      };
+    }), 'dsh-invest-home: hotboard card components');
+  } catch (error) {
+    warn(`默认热榜卡片组件注入失败:${messageOf(error)}`);
   }
 }
 
@@ -432,6 +610,7 @@ export function apply(ctx: ClientCtx): void {
 
   declareHomeSlots(ctx, slots, warn);
   registerDefaultDiscoverSurface(ctx, slots, warn);
+  registerDefaultHotBoardSurface(ctx, slots, warn);
 
   // 语言:注册字典 + 把服务面交给界面。缺了走本地默认语言。
   ctx.inject(['locale'], (injected) => {
@@ -531,6 +710,34 @@ export function apply(ctx: ClientCtx): void {
     );
 
     /*
+     * 热榜:tab 紧跟在发现之后(40),内容是**同一个卡片面**(board = hotboard)。
+     * 整页榜单压在核心的页面栈里;卡片 target 是 `{kind:'stack'}`,外壳负责打开。
+     */
+    const hotComponent = data === undefined
+      ? UnavailableHotTab
+      : makeHotTabPage({ slots, data, openers, ...(pages === undefined ? {} : { pages }) });
+    let disposeHotPage = (): void => { /* 没有页面栈时无事可撤 */ };
+    if (data !== undefined && pages !== undefined) {
+      try {
+        disposeHotPage = pages.register({
+          kind: HOT_PAGE_KIND,
+          title: () => t('hotboard.page.title'),
+          component: makeHotPage({ data }),
+        });
+      } catch (error) {
+        warn(`热榜整页注册被拒(只剩卡片里的十条):${messageOf(error)}`);
+      }
+    }
+    const disposeHotTab = registerHotTab(
+      ctx,
+      slots,
+      hotComponent,
+      () => translateWith(localeSource, 'tab.hot'),
+      warn,
+    );
+    registerHotBoardCards(ctx, slots, warn);
+
+    /*
      * 默认搜索来源 = 核心目录索引。`registerCatalogSearch` 给它一个兜底 order,
      * 社区源(例如 viben)注册更小的 order 就能整条覆盖。
      *
@@ -550,7 +757,9 @@ export function apply(ctx: ClientCtx): void {
     return () => {
       disposeSearch();
       disposeHomeCardPage();
+      disposeHotPage();
       disposeDiscoverTab();
+      disposeHotTab();
       if (typeof disposeNav === 'function') disposeNav();
     };
   });
