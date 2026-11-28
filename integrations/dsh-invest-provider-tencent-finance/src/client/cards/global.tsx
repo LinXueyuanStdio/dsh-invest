@@ -325,14 +325,13 @@ export function GlobalCard(props: HomeCardProps): ReactElement {
       <CardBody
         locale={props.locale}
         data={props.data}
-        ready={(value, stale, asOf) => {
+        ready={(value, _stale, asOf) => {
           const snapshot = snapshotOf(value);
           if (snapshot === undefined) return stateBlock(t, 'state.empty');
           const breadth = breadthOf(snapshot.quotes);
           const maxAbs = snapshot.quotes.reduce((top, quote) => Math.max(top, Math.abs(quote.changePct)), 0);
           return (
             <>
-              {staleBlock(t, stale)}
               <p className="dsh-invest-tencent-global-summary">
                 <span className="dsh-invest-tencent-global-summary-title">
                   {t('global.caption', { count: GLOBAL_ASSET_IDS.length })}

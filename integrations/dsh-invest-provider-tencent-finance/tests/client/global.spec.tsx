@@ -295,9 +295,9 @@ describe('全球机会卡', () => {
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
-  it('stale：提示旧值但不挡住数据', () => {
+  it('stale：照画旧值，提示交给外框状态章', () => {
     const container = mount(createElement(GlobalCard, props({ data: ready(PAYLOAD, true) })));
-    expect(container.textContent).toContain('行情可能已过期');
+    expect(container.textContent).not.toContain('行情可能已过期');
     expect(container.textContent).toContain('上证指数');
   });
 
@@ -351,6 +351,11 @@ describe('全球机会详情', () => {
     })));
     click(byText(failed, '重试'));
     expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('详情没有状态章，过期提示仍然画', () => {
+    const container = mount(createElement(GlobalDetail, detailProps({ data: ready(PAYLOAD, true) })));
+    expect(container.textContent).toContain('行情可能已过期');
   });
 });
 
