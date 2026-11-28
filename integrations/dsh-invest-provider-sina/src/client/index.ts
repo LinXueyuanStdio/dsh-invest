@@ -5,6 +5,7 @@
  */
 
 import type { WatchlistColumnContribution, WatchlistQuote } from 'dsh-invest/client/service';
+import { registerRankings } from './rankings.ts';
 
 interface WatchlistFace {
   readonly features?: readonly string[];
@@ -19,6 +20,12 @@ interface InvestFace {
 interface LocaleFace {
   getSnapshot(): { readonly active: string };
   subscribe?(listener: () => void): () => void;
+}
+
+interface SlotsLike {
+  inject(name: string, fn: () => (() => void) | void): () => void;
+  register(spec: Record<string, unknown>, component: unknown): () => void;
+  entries?(name: string): unknown;
 }
 
 interface ClientCtx {
@@ -52,6 +59,13 @@ function cellValueOf(quote: WatchlistQuote | undefined, field: 'open' | 'high' |
 /** 浏览器半入口。 */
 export function apply(ctx: ClientCtx): void {
   if (typeof ctx.inject !== 'function') return;
+  ctx.inject(['slots'], (injected) => {
+    const slots = recordOf(injected.get('slots'));
+    if (slots === undefined || typeof slots['inject'] !== 'function' || typeof slots['register'] !== 'function') {
+      return undefined;
+    }
+    return registerRankings(slots as unknown as SlotsLike);
+  });
   ctx.inject(['invest', 'locale'], (injected) => {
     const invest = investOf(injected.get('invest'));
     const watchlist = invest?.watchlist;
