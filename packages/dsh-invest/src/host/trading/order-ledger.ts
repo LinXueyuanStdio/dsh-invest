@@ -125,14 +125,14 @@ function numberOf(value: string | undefined): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
-/** 内部 `BTC/USDT` → `BTCUSDT`。 */
-function compact(instrumentId: string): string {
-  return instrumentId.replace('/', '');
-}
-
-/** `BTCUSDT` → `BTC/USDT`。 */
+/**
+ * 旧文件里被压过的代码（`BTCUSDT`）才展开；带 `/` 或 `:` 的一律原样返回。
+ *
+ * 压缩是有损的（`BTC/USD:BTC` 与 `BTCUSD:BTC` 压成同一个串），所以新行不再压：
+ * 读回的身份必须与写侧的 `instrumentId` 逐字相同。
+ */
 function expand(symbol: string): string {
-  if (symbol.includes('/')) return symbol;
+  if (symbol.includes('/') || symbol.includes(':')) return symbol;
   const match = /^(.*?)(USDT|USDC|BUSD|USD)$/.exec(symbol);
   return match === null || match[1] === '' ? symbol : `${match[1]}/${match[2]}`;
 }
@@ -339,7 +339,7 @@ export function createOrderLedger(options: {
         csvDate(row.placedAt),
         csvClock(row.placedAt),
         '加密货币',
-        compact(row.instrumentId),
+        row.instrumentId,
         row.side === 'buy' ? '买' : '卖',
         row.type === 'market' ? '市价单' : '限价单',
         csvNumber(row.filledQty),
