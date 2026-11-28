@@ -464,6 +464,31 @@ ticket 进 `.scratch/<feature>/issues/`。见 `docs/agents/issue-tracker.md`。
 没有 `GLOSSARY.md`：领域词与不可逆裁定的真源是 `docs/architecture/` 的编号篇与 `D-xx`。
 见 `docs/agents/domain.md`。
 
+## 双通道发布
+
+通道名就是 npm dist-tag:**界面、配置、脚本、CLI 一律只说 `latest` / `next`**,
+不要另起「正式版 / 预览版」这类要二次翻译的说法。
+
+- `latest` 是正式通道(npm 默认安装目标);`next` 是候选通道。
+- 每个包用清单里的 `dsh.releaseChannels` 声明自己发哪条(缺省两条都发);
+  只发预发布的包(如 `dsh-invest-canvas`)写 `["next"]`。
+- **依赖边是唯一的隔离边界**:一个包的发布通道必须是它全部依赖通道的子集。
+  `order` 拦「latest 成员依赖仅 next 的包」;dist-tag 不是隔离边界 —— 版本范围会跨 tag
+  解析,只打 `next` 的包照样会被 stable 包的范围装上。
+- `order` / `pack` / `verify-installed` / `publish` 都带 `--channel latest|next`;
+  打包目录按通道分开(`dist/npm/<channel>` + `channel.json`),两个集合不能混。
+- `next` 是滚动线:版本必须高于 `latest`,已发布但不在 `next` 上的成员跳过;
+  `latest` 严格:只收非预发布版本号,已发布版本不能借发布挂新 tag(换通道走 `promote`),
+  且 HEAD 的 tag 必须是 `v<核心版本>`、在 `main` 上。
+- 同一个版本只允许在**晋升那一刻**同时占两个 tag:
+  `promote --from dist/npm/next [--only 包名]` 搬 tag 并删掉 `next`;依赖仍停在 `next`
+  上时先晋升依赖(毕业顺序:`promote` 依赖,再 `promote` 使用者)。
+- 客户端:关于页与插件详情页「通用」分区可选 `latest` / `next`,切换落盘后强制重查一次;
+  `update-check` 的缓存键含通道,正式用户看不到只存在于 `next` 的版本号。
+
+命令、目录与验收细节见 [CONTRIBUTING.md](CONTRIBUTING.md#-发布) 和
+[发布通道设计](docs/superpowers/specs/2026-11-28-release-channels-design.md)。
+
 ## push 到 github 前
 
 以下不能在实现功能和 commit 时做（实现时只能测对应的实现，不允许跑全量检查），只能在 commit 后要 push 到 github 前做。
@@ -479,10 +504,9 @@ pnpm run check:all   # pine 构建 → 核心 check:all(含 build/typecheck/veri
 (都在 `scripts/release/`)。前者按 **npm 安装时会解析的段**算出「谁必须先上 registry」,
 顺带守住「包间依赖一律 `workspace:`」;后者用 node 自带的 test runner 钉住它的判据。
 
-要真发版时走同一条链的另外三步(`pack` → `verify-installed` → `publish`)。
-三步都要带 `--channel latest|next`:每个包用清单里的 `dsh.releaseChannels` 声明自己发哪条,
-打包目录与 `channel.json` 按通道分开;`latest` 成员不得依赖仅 `next` 的包。
-四步的分工、各步要什么、凭据放在哪,见 [CONTRIBUTING.md](CONTRIBUTING.md#-发布)。
+要真发版时走同一条链的另外三步(`pack` → `verify-installed` → `publish`),
+三步都要带 `--channel`;规则见上面的「双通道发布」。
+各步要什么、凭据放在哪,见 [CONTRIBUTING.md](CONTRIBUTING.md#-发布)。
 顺序错了的症状是用户 `pnpm add` **直接失败**,而那个错报在 registry 那一侧,
 和我们自己的代码没有关系。
 
