@@ -1,0 +1,709 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script type="importmap">{"imports": {"@luxalgo/vela-ui": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/index.js", "@luxalgo/vela-ui/styles": "https://cdn.jsdelivr.net/npm/@luxalgo/vela-ui@0.4.5/dist/styles.js"}}</script>
+<title>自动化任务 · invest 内部的 schedule 服务 — dsh-invest 设计文档</title>
+<style>
+  :root {
+    --bg: #0a0d12;
+    --bg-soft: #0d1218;
+    --panel: #111821;
+    --panel-2: #15202b;
+    --panel-3: #1a2834;
+    --line: #22303d;
+    --line-2: #304454;
+    --text: #e8eef5;
+    --text-2: #c3cfdb;
+    --muted: #8b9bab;
+    --faint: #5f7182;
+    --accent: #7ee0c3;
+    --accent-2: #3fc3a0;
+    --accent-soft: rgba(126, 224, 195, 0.10);
+    --amber: #f0b35c;
+    --amber-soft: rgba(240, 179, 92, 0.10);
+    --rose: #f58aa0;
+    --rose-soft: rgba(245, 138, 160, 0.10);
+    --violet: #b9a6ff;
+    --violet-soft: rgba(185, 166, 255, 0.10);
+    --code-bg: #0b1118;
+    --code-line: #1b2a36;
+    --shadow: 0 24px 70px rgba(0, 0, 0, 0.42);
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
+            "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+    --maxw: 1080px;
+    --toc: 236px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    color: var(--text);
+    background:
+      radial-gradient(1100px 560px at 86% -12%, rgba(126, 224, 195, 0.10), transparent 58%),
+      radial-gradient(900px 520px at -8% 18%, rgba(185, 166, 255, 0.07), transparent 55%),
+      var(--bg);
+    font: 15px/1.78 var(--sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; text-underline-offset: 3px; }
+  code, pre, kbd { font-family: var(--mono); }
+  code {
+    padding: 1px 5px;
+    border: 1px solid var(--code-line);
+    border-radius: 5px;
+    background: var(--code-bg);
+    color: #cfe8df;
+    font-size: 0.86em;
+  }
+  pre {
+    margin: 14px 0;
+    padding: 16px 18px;
+    border: 1px solid var(--code-line);
+    border-radius: 10px;
+    background: var(--code-bg);
+    color: #cfe8df;
+    font-size: 12.5px;
+    line-height: 1.65;
+    overflow: auto;
+  }
+  pre code { padding: 0; border: 0; background: none; font-size: inherit; }
+  .k { color: var(--violet); }
+  .s { color: var(--accent); }
+  .c { color: var(--faint); }
+  .n { color: var(--amber); }
+  .layout { display: flex; min-height: 100vh; }
+  aside.toc {
+    position: sticky; top: 0; align-self: flex-start;
+    width: var(--toc); flex: none; height: 100vh; overflow: auto;
+    padding: 34px 18px 40px 28px;
+    border-right: 1px solid rgba(48, 68, 84, 0.45);
+    background: rgba(10, 13, 18, 0.55);
+    backdrop-filter: blur(10px);
+  }
+  .toc-kicker { font: 600 10.5px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--faint); }
+  .toc a {
+    display: block; padding: 6px 8px; margin: 1px 0;
+    border-radius: 6px; color: var(--muted); font-size: 12.5px;
+  }
+  .toc a:hover, .toc a.active { color: var(--text); background: var(--panel-2); text-decoration: none; }
+  .toc a.sub { padding-left: 20px; font-size: 12px; color: var(--faint); }
+  main { flex: 1; min-width: 0; padding: 52px 44px 100px; }
+  .wrap { width: 100%; max-width: var(--maxw); margin: 0 auto; }
+  .eyebrow { font: 600 11px/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); }
+  h1 { margin: 12px 0 10px; font-size: clamp(28px, 4vw, 42px); line-height: 1.12; letter-spacing: -0.02em; }
+  .lede { max-width: 820px; margin: 0; color: var(--text-2); font-size: 16px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px; margin: 22px 0 0; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 9px; border: 1px solid var(--line); border-radius: 999px;
+    background: var(--panel); color: var(--muted); font-size: 11.5px;
+  }
+  .chip b { color: var(--text-2); font-weight: 600; }
+  .chip.ok { border-color: rgba(126, 224, 195, 0.3); color: var(--accent); background: var(--accent-soft); }
+  .chip.warn { border-color: rgba(240, 179, 92, 0.3); color: var(--amber); background: var(--amber-soft); }
+  section { margin-top: 58px; scroll-margin-top: 22px; }
+  h2 {
+    display: flex; align-items: baseline; gap: 10px;
+    margin: 0 0 14px; font-size: 24px; letter-spacing: -0.015em;
+  }
+  h2 .num { font: 600 11px/1 var(--mono); color: var(--faint); }
+  h3 { margin: 26px 0 8px; font-size: 15.5px; color: var(--text); }
+  p { margin: 9px 0; color: var(--text-2); }
+  ul, ol { margin: 8px 0; padding-left: 22px; color: var(--text-2); }
+  li { margin: 5px 0; }
+  li > code { white-space: nowrap; }
+  .card {
+    margin: 16px 0; padding: 18px 20px;
+    border: 1px solid var(--line); border-radius: 12px;
+    background: linear-gradient(180deg, var(--panel), var(--bg-soft));
+  }
+  .card h3 { margin-top: 0; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  .note {
+    margin: 14px 0; padding: 12px 14px; border-left: 3px solid var(--violet);
+    background: var(--violet-soft); border-radius: 0 8px 8px 0; color: var(--text-2); font-size: 13.5px;
+  }
+  .note.warn { border-left-color: var(--amber); background: var(--amber-soft); }
+  .note.bad { border-left-color: var(--rose); background: var(--rose-soft); }
+  .note.ok { border-left-color: var(--accent); background: var(--accent-soft); }
+  .note b { color: var(--text); }
+  table { width: 100%; margin: 14px 0; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 9px 11px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  th { color: var(--faint); font: 600 10.5px/1.4 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; }
+  td { color: var(--text-2); }
+  td code { white-space: nowrap; }
+  .flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin: 16px 0; }
+  .flow .step {
+    flex: 1 1 150px; min-width: 140px; padding: 12px; border: 1px solid var(--line);
+    border-radius: 9px; background: var(--panel); font-size: 12.5px; color: var(--text-2);
+  }
+  .flow .step b { display: block; margin-bottom: 3px; color: var(--text); font-size: 12px; }
+  .flow .arrow { align-self: center; color: var(--faint); font-family: var(--mono); }
+  /* ── 界面示意 ───────────────────────────────────────────── */
+  .demo {
+    margin: 18px 0; padding: 18px; border: 1px solid var(--line); border-radius: 14px;
+    background: #0c1016; box-shadow: var(--shadow);
+  }
+  .demo-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; color: var(--faint); font-size: 11.5px; }
+  .demo-bar .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line-2); }
+  .demo-bar .dot:first-child { background: #f57b7b; }
+  .demo-bar .dot:nth-child(2) { background: #f0b35c; }
+  .demo-bar .dot:nth-child(3) { background: #6fd39a; }
+  .demo-page {
+    display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 14px;
+    min-height: 380px;
+  }
+  .demo-list, .demo-detail {
+    border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden;
+  }
+  .demo-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 14px 10px; }
+  .demo-head h4 { margin: 0; font-size: 16px; }
+  .demo-filters { display: flex; gap: 5px; padding: 0 14px 10px; }
+  .demo-filter {
+    padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px;
+    color: var(--muted); font-size: 11.5px; background: transparent;
+  }
+  .demo-filter.on { color: #0b1118; background: var(--accent); border-color: var(--accent); font-weight: 600; }
+  .demo-search { margin: 0 14px 10px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--faint); font-size: 12px; }
+  .demo-rows { border-top: 1px solid var(--line); }
+  .demo-row {
+    display: grid; grid-template-columns: 1fr auto; gap: 4px 10px;
+    padding: 11px 14px; border-bottom: 1px solid rgba(34, 48, 61, 0.55);
+  }
+  .demo-row:last-child { border-bottom: 0; }
+  .demo-row.on { background: var(--accent-soft); }
+  .demo-row .t { color: var(--text); font-size: 13px; }
+  .demo-row .s { color: var(--faint); font-size: 11.5px; font-family: var(--mono); }
+  .demo-row .badge { align-self: center; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; }
+  .badge.ok { color: var(--accent); background: var(--accent-soft); }
+  .badge.warn { color: var(--amber); background: var(--amber-soft); }
+  .badge.bad { color: var(--rose); background: var(--rose-soft); }
+  .demo-detail .demo-head { border-bottom: 1px solid var(--line); }
+  .demo-tabs { display: flex; gap: 16px; padding: 0 14px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+  .demo-tabs .on { color: var(--accent); border-bottom: 2px solid var(--accent); padding: 10px 0 8px; }
+  .demo-tabs .off { color: var(--faint); padding: 10px 0 8px; }
+  .demo-fields { padding: 14px; display: grid; gap: 11px; }
+  .demo-field { display: grid; grid-template-columns: 82px 1fr; gap: 8px; font-size: 12.5px; }
+  .demo-field .l { color: var(--faint); }
+  .demo-field .v { color: var(--text-2); }
+  .demo-rule { margin: 0 14px 14px; padding: 10px 12px; border: 1px dashed var(--line-2); border-radius: 8px; font: 11.5px/1.7 var(--mono); color: var(--accent); }
+  .demo-actions { display: flex; gap: 8px; padding: 0 14px 14px; }
+  .demo-btn { padding: 6px 11px; border: 1px solid var(--line-2); border-radius: 7px; font-size: 12px; color: var(--text-2); background: var(--panel-2); }
+  .demo-btn.primary { color: #06120e; background: var(--accent); border-color: var(--accent); font-weight: 600; }
+  .demo-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 14px; border-top: 1px solid var(--line); font-size: 12px; }
+  .demo-switch .track { width: 34px; height: 19px; border-radius: 999px; background: var(--line-2); position: relative; flex: none; }
+  .demo-switch .track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 15px; height: 15px; border-radius: 50%; background: #cbd5e1; }
+  .demo-switch.on .track { background: var(--accent); }
+  .demo-switch.on .track::after { left: 17px; background: #06120e; }
+  .small { font-size: 12px; color: var(--faint); }
+  .divider { height: 1px; margin: 40px 0; background: linear-gradient(90deg, transparent, var(--line), transparent); }
+  @media (max-width: 960px) {
+    aside.toc { display: none; }
+    main { padding: 34px 20px 80px; }
+    .demo-page { grid-template-columns: 1fr; }
+  }
+  @media (pointer: coarse) {
+    .demo-row .t, .demo-field { font-size: 16px; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="toc">
+    <div class="toc-kicker">dsh-invest / design</div>
+    <nav style="margin-top:10px">
+      <a href="#boundary">0 · 边界与分工</a>
+      <a href="#research">1 · 宿主调研</a>
+      <a href="#record">2 · 任务记录</a>
+      <a href="#tick">3 · tick 契约</a>
+      <a href="#storage">4 · 存储与 CAS</a>
+      <a href="#injection">5 · 宿主页注入点</a>
+      <a href="#ui">6 · 界面规格</a>
+      <a class="sub" href="#ui-list">列表与筛选</a>
+      <a class="sub" href="#ui-detail">详情两页签</a>
+      <a class="sub" href="#ui-empty">空态推荐</a>
+      <a class="sub" href="#ui-touch">窄屏与粗指针</a>
+      <a href="#actions">7 · schedule.* 动作</a>
+      <a href="#tests">8 · 验证与开放问题</a>
+    </nav>
+  </aside>
+
+  <main>
+    <div class="wrap">
+      <div class="eyebrow">dsh-invest · 自动化任务</div>
+      <h1>schedule 是投资插件的时间底座，<br>不是第二个对话投递器</h1>
+      <p class="lede">
+        executor clock、复盘判定、行情预警、事件提醒共用一套任务存储、一个宿主定时器与一条投递语义。
+        任务的“去处”是<b>处理器</b>（handler），不是对话；要把消息发进对话，交给宿主的
+        <code>ctx.schedule</code>，本插件不重复造。
+      </p>
+      <div class="meta">
+        <span class="chip ok">新包 <b>dsh-invest-schedule</b></span>
+        <span class="chip">宿主参照 <b>deepseek-harness 0.2.2-rc.3</b></span>
+        <span class="chip">domain <b>dsh_invest_schedule</b></span>
+        <span class="chip warn">宿主页开关：实验</span>
+      </div>
+
+      <section id="boundary">
+        <h2><span class="num">00</span>边界与分工</h2>
+        <div class="grid2">
+          <div class="card">
+            <h3>宿主的 schedule</h3>
+            <p>
+              管理跨 Session 的“定时对话”。目标只有三种：已有 Session、预留一次再复用、每次新建。
+              它拥有对话收件箱、Session 激活与 <code>schedule/changed</code>。
+            </p>
+            <p class="small">我们只消费它：需要“到点发一句话给用户”时，创建宿主任务。</p>
+          </div>
+          <div class="card">
+            <h3>invest 的 schedule</h3>
+            <p>
+              管理投资侧“到点跑一段逻辑”。目标是一个具名处理器：<code>executor.tick</code>、
+              <code>market.alert</code>、<code>review.judge</code>、<code>event.remind</code>……
+              处理器由功能包注册，任务记录只存处理器名与参数。
+            </p>
+            <p class="small">投递不等模型完成；回执只证明处理器被调用、返回或失败。</p>
+          </div>
+        </div>
+        <div class="note">
+          <b>判据：</b>任务最终要把“文本”送进对话，就走宿主；要让“代码/回调”在到点时跑一次，就走 invest。
+          两条链可以并存，但不能互相代理：invest 不维护 Session 收件箱，宿主也不认识投资处理器。
+        </div>
+      </section>
+
+      <section id="research">
+        <h2><span class="num">01</span>宿主调研：抄什么、不抄什么</h2>
+        <p>
+          参照 <code>references/deepseek-harness</code> @ <code>0.2.2-rc.3</code>。证据优先级按
+          <code>AGENTS.md</code>：代码 &gt; 子系统文档 &gt; README。
+        </p>
+        <table>
+          <thead><tr><th>语义</th><th>宿主实现（证据）</th><th>invest 的决定</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>rrule 与 cron 都是一等</td>
+              <td><code>packages/schedule/schedule/src/domain.ts</code> 的七种 timing；Cron 保留
+                <code>expression + timeZone</code>，从不转成 RRULE（README.zh.md §存储格式）</td>
+              <td>只保留 <code>rrule</code> 与 <code>cron</code>。两者都存“权威表达式 + 已提交
+                <code>scheduledAt</code>”，等价编辑不重算。</td>
+            </tr>
+            <tr>
+              <td>已提交的 <code>scheduledAt</code></td>
+              <td>每个 task 的 <code>record.scheduledAt</code> 是四位数年份、毫秒精度 UTC；
+                解码不按当前时区重算（schedule.zh.md §重复规则）</td>
+              <td>同一格式。新建时算第一个严格未来的时点；读取不重算。</td>
+            </tr>
+            <tr>
+              <td>重启只补最近一次</td>
+              <td><code>runtime.ts</code> 的 <code>drive()</code> 对每个到期任务投递一次，然后
+                <code>advanced()</code> 把 <code>scheduledAt</code> 推进到 <code>resolveRecurringOccurrence</code>
+                给出的下一个未来时点</td>
+              <td>同一策略。错过 N 次只跑 1 次，然后把任务推进到 <code>nextAfter(now)</code>。</td>
+            </tr>
+            <tr>
+              <td>投递串行与执行槽</td>
+              <td><code>ScheduleRuntime</code> 用 <code>transact</code> 串行化管理写与投递；
+                <code>executing</code> 集合把同一任务占住到目标 Agent 空闲（runtime.ts:71、:141-178）</td>
+              <td>一个任务同时只有一个运行实例；运行期间再次到期或手动触发返回
+                <code>busy</code>，不排队第二次。</td>
+            </tr>
+            <tr>
+              <td>失败与重试</td>
+              <td><b>宿主刻意没有重试循环</b>：失败保留任务并告警，等下一次管理变更/唤醒/重启再试
+                （README.zh.md §已知限制）</td>
+              <td><b>这里要偏离</b>：处理器失败是常态（网络、行情源），必须有界重试。指数退避 +
+                失败上限 + <code>disabled</code>，阈值到了停止调度并在界面显示。</td>
+            </tr>
+            <tr>
+              <td>乐观并发</td>
+              <td><code>expectedUpdatedAt</code> 与已存 <code>updatedAt</code> 比较，不一致返回
+                <code>schedule_conflict</code>（schedule.zh.md §任务管理）</td>
+              <td>同一错误码。CAS 放进 <code>table.update()</code> 的同步变换里，天然不交错。</td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="note warn">
+          <b>为什么敢偏离“宿主无重试”：</b>宿主投递的是对话消息，重试会制造重复对话；invest 投递的是
+          处理器，处理器契约要求幂等，失败后用同一个 <code>scheduledAt</code> 重试才是正确语义。
+        </div>
+      </section>
+
+      <section id="record">
+        <h2><span class="num">02</span>任务记录格式</h2>
+        <p>
+          domain 名 <code>dsh_invest_schedule</code>（宿主 <code>UNIT_NAME_RE</code> 是
+          <code>^[a-z][a-z0-9_]*$</code>，不能用连字符；包名仍是 <code>dsh-invest-schedule</code>）。
+          <code>version: 1</code>，<code>layout: 'per-record'</code>，两张表：
+          <code>tasks</code> 与 <code>runs</code>。
+        </p>
+        <pre><code><span class="c">// tasks 表：key = task.id</span>
+{
+  <span class="s">"id"</span>: <span class="s">"task-8f1c…"</span>,
+  <span class="s">"title"</span>: <span class="s">"开盘前检查"</span>,              <span class="c">// 1..120 字符</span>
+  <span class="s">"handler"</span>: <span class="s">"executor.tick"</span>,          <span class="c">// 处理器名，不是 Session id</span>
+  <span class="s">"payload"</span>: { <span class="s">"venue"</span>: <span class="s">"SSE"</span> },      <span class="c">// 处理器自己的参数（JSON）</span>
+  <span class="s">"workspace"</span>: <span class="s">"/Users/me/projects/a"</span>,   <span class="c">// 全局任务，但记住取上下文的目录</span>
+  <span class="s">"timing"</span>: {
+    <span class="s">"kind"</span>: <span class="s">"cron"</span>,
+    <span class="s">"expression"</span>: <span class="s">"20 9 * * 1-5"</span>,       <span class="c">// 五字段；显式时区</span>
+    <span class="s">"timeZone"</span>: <span class="s">"Asia/Shanghai"</span>
+  },
+  <span class="s">"scheduledAt"</span>: <span class="s">"2026-11-30T01:20:00.000Z"</span>, <span class="c">// 已提交的发生时点</span>
+  <span class="s">"status"</span>: <span class="s">"active"</span>,                  <span class="c">// active | paused | ended | disabled</span>
+  <span class="s">"disabledReason"</span>: <span class="s">"failures"</span>,         <span class="c">// failures | workspace-missing</span>
+  <span class="s">"failures"</span>: 0,                          <span class="c">// 连续失败数，成功清零</span>
+  <span class="s">"nextAttemptAt"</span>: <span class="s">"2026-11-30T01:20:30.000Z"</span>, <span class="c">// 退避后的下次尝试</span>
+  <span class="s">"lastResult"</span>: {
+    <span class="s">"at"</span>: <span class="s">"2026-11-29T01:20:00.120Z"</span>,
+    <span class="s">"occurrenceAt"</span>: <span class="s">"2026-11-29T01:20:00.000Z"</span>,
+    <span class="s">"ok"</span>: true,
+    <span class="s">"durationMs"</span>: 120
+  },
+  <span class="s">"createdAt"</span>: <span class="s">"2026-11-28T08:00:00.000Z"</span>,
+  <span class="s">"updatedAt"</span>: <span class="s">"2026-11-29T01:20:00.121Z"</span>  <span class="c">// CAS 版本；单调不减</span>
+}</code></pre>
+        <pre><code><span class="c">// runs 表：key = run.id；每次执行一条，按任务裁剪</span>
+{
+  <span class="s">"id"</span>: <span class="s">"run-3a97…"</span>,
+  <span class="s">"taskId"</span>: <span class="s">"task-8f1c…"</span>,
+  <span class="s">"trigger"</span>: <span class="s">"schedule"</span>,              <span class="c">// schedule | manual | catchup</span>
+  <span class="s">"occurrenceAt"</span>: <span class="s">"2026-11-29T01:20:00.000Z"</span>,
+  <span class="s">"startedAt"</span>: <span class="s">"2026-11-29T01:20:00.000Z"</span>,
+  <span class="s">"finishedAt"</span>: <span class="s">"2026-11-29T01:20:00.120Z"</span>,
+  <span class="s">"ok"</span>: true,
+  <span class="s">"durationMs"</span>: 120,
+  <span class="s">"error"</span>: <span class="s">"upstream 429"</span>             <span class="c">// 失败时才有</span>
+}</code></pre>
+        <h3>timing 判别</h3>
+        <table>
+          <thead><tr><th>kind</th><th>权威字段</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td><code>cron</code></td><td><code>expression</code> + <code>timeZone</code></td>
+              <td>五字段 Vixie；显式 IANA 时区。秒字段、名称、宏一律拒绝。</td></tr>
+            <tr><td><code>rrule</code></td><td><code>rrule</code></td>
+              <td>恰好两行：<code>DTSTART</code>（带 <code>Z</code> 或 <code>TZID</code>）与
+                <code>RRULE</code>。锚点和时区都在字符串里。</td></tr>
+          </tbody>
+        </table>
+        <div class="note">
+          <b>等价编辑：</b>比较的是 <code>timing</code> 的规范化键（cron 的 trim 后表达式 + 时区；
+          rrule 的两行 trim 后文本），不是对象引用。键相等 ⇒ 保留 <code>scheduledAt</code>；
+          键不等或显式恢复/暂停 ⇒ 从 <code>now</code> 重新求第一个严格未来时点。
+        </div>
+      </section>
+
+      <section id="tick">
+        <h2><span class="num">03</span>tick 契约</h2>
+        <div class="flow">
+          <div class="step"><b>1 · 单一 timer</b>取所有 active 任务的 <code>min(nextAttemptAt ?? scheduledAt)</code>，只留一个 setTimeout。</div>
+          <div class="step"><b>2 · drive</b>到期任务并发执行；每个任务用 <code>running</code> 集合占槽，重复到期直接跳过。</div>
+          <div class="step"><b>3 · 执行</b>处理器收到 <code>{ task, occurrenceAt, signal, workspace }</code>；超时上限 60s。</div>
+          <div class="step"><b>4 · 提交</b>成功推进 <code>scheduledAt</code>、清零 failures；失败退避或 disabled。</div>
+          <div class="step"><b>5 · 重算</b>写盘完成后重算下一个 timer；SSE 把 <code>domain/changed</code> 推给界面。</div>
+        </div>
+
+        <h3>补跑</h3>
+        <p>
+          服务打开时不做“逐次重放”。对每个 active 且 <code>scheduledAt &lt;= now</code> 的任务：
+          执行一次（<code>trigger = "catchup"</code>），然后
+          <code>scheduledAt = resolver.nextAfter(now)</code>。规则耗尽（<code>nextAfter</code> 返回
+          undefined）时 <code>status = "ended"</code>。
+        </p>
+
+        <h3>失败退避</h3>
+        <pre><code>failures += 1
+if failures &gt;= 5:  status = "disabled"; disabledReason = "failures"
+else:               nextAttemptAt = now + min(30s × 2^(failures-1), 6h)
+// scheduledAt 不动：重试的是同一个发生时点</code></pre>
+        <p>
+          成功时 <code>failures = 0</code>、<code>nextAttemptAt</code> 清空。退避只由“处理器失败”
+          触发；存储写失败不虚构一次运行，下一轮 drive 会重新看到该任务。
+        </p>
+
+        <h3>超时与单实例</h3>
+        <ul>
+          <li>处理器拿到 <code>AbortSignal</code>；60 秒未 settle 即视为失败（<code>code: "timeout"</code>），
+            <code>AbortController.abort()</code>，但<b>不等待</b>处理器真正退出。</li>
+          <li>同一任务的 <code>running</code> 占槽在 Promise settle（或超时）后释放。手动执行与定时执行
+            共用这把槽；占槽期间 <code>schedule.run</code> 返回 <code>busy</code>。</li>
+          <li>不同任务可以并发；single timer 只负责“什么时候开始”，不串行化处理器。</li>
+        </ul>
+
+        <h3>工作区消失</h3>
+        <p>
+          任务记录存 <code>workspace</code>（绝对路径）。每次启动与每轮 drive 用
+          <code>workspaceRegistry.list()</code> 核对；没有 registry 的部署 fail open，不误杀。
+          找不到时把任务标成 <code>disabled</code> / <code>workspace-missing</code>，
+          <b>不删除任务</b>，也不清空 <code>scheduledAt</code>；用户恢复工作区后可以手动恢复。
+        </p>
+
+        <h3>幂等</h3>
+        <p>
+          契约要求处理器幂等：崩溃发生在“处理器已执行、任务未提交”之间时，同一个
+          <code>occurrenceAt</code> 会被再投一次。回执只证明调用发生，不证明副作用只发生一次。
+        </p>
+      </section>
+
+      <section id="storage">
+        <h2><span class="num">04</span>存储：宿主的 storageDomain</h2>
+        <p>
+          <code>defineDomain</code> 声明一次，<code>ctx.storageDomain.open(spec)</code> 打开，
+          挂在 <code>ctx.effect</code> 里，卸载时 <code>close()</code>。后端由宿主配置决定
+          （SQLite 或 JSON），插件不写文件、不建 sqlite、不碰路径。
+        </p>
+        <div class="grid2">
+          <div class="card">
+            <h3>读</h3>
+            <p>同步读内存快照；<code>list/view/runs</code> 不写介质。</p>
+          </div>
+          <div class="card">
+            <h3>写</h3>
+            <p>按 domain 的唯一写链排队；<code>put/update/delete</code> 在落盘后才 resolve。</p>
+          </div>
+        </div>
+        <h3>CAS 放在 update 的变换里</h3>
+        <pre><code>await tasks.update(id, current =&gt; {
+  if (expectedUpdatedAt !== undefined &amp;&amp; current.updatedAt !== expectedUpdatedAt) {
+    throw new ScheduleConflictError()   <span class="c">// 变换跑在写链上，比较与写不交错</span>
+  }
+  return next(current)
+})
+<span class="c">// 捕获 conflict → { ok: false, code: "schedule_conflict" }</span></code></pre>
+        <div class="note ok">
+          <b>不做乐观更新：</b>界面只在收到 <code>domain/changed</code>（经 SSE 转发）后重读。
+          写被拒时不会发出变更事件，界面自然保留旧值；编辑器把这次草稿留在本地等用户复核。
+        </div>
+        <h3>版本</h3>
+        <p>
+          <code>version: 1</code> 只增不改。当前 schema 必须能解码所有已存行；新增字段一律 optional
+          并在读取时归一化。如果同名字段的含义改变，用显式判别字段或完整升级，不做静默迁移。
+        </p>
+      </section>
+
+      <section id="injection">
+        <h2><span class="num">05</span>宿主 ui-schedule 有没有可注入点？</h2>
+        <p>结论写在前面：<b>没有</b>。至少 <code>0.2.2-rc.3</code> 的
+          <code>packages/client/ui-schedule</code> 没有给外部插件留行级/列表级 slot。</p>
+        <table>
+          <thead><tr><th>看的地方</th><th>发现</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><code>src/client/index.ts</code> 的注册</td>
+              <td><code>packages/client/ui-schedule/src/client/index.ts:223-245</code>：管理页整页注册在
+                <code>main</code> 的 <code>key: "schedules"</code> 上，组件是固定的
+                <code>TaskManagerPage</code>；同文件 :246-253 是 <code>sidebar.panellist</code> 的同 key
+                图标。两处都没有 <code>children</code> 子席位。</td>
+            </tr>
+            <tr>
+              <td><code>TaskManagerPage.tsx</code></td>
+              <td><code>TaskManagerPage.tsx:69-72</code> 的行来自 <code>useCatalog</code>；目录源由
+                <code>index.ts:126-129</code> 的 <code>createCatalogSource</code> 经
+                <code>ctx.remote.schedule.catalog()</code> 读取（<code>catalog-source.ts:47,86</code>）。
+                没有接受外部数组的 prop，也没有列表 slot。</td>
+            </tr>
+            <tr>
+              <td><code>ctx.remote.schedule</code></td>
+              <td>只管理宿主自己的任务（create/list/catalog/view/history/edit/run）。
+                外部任务没有可注册的“行”或“服务”。</td>
+            </tr>
+            <tr>
+              <td>宿主 schedule 的公开服务</td>
+              <td><code>ctx.schedule</code> 是宿主任务服务，投递目标是对话；不能拿来投影 invest
+                任务，也不该为了展示去伪造宿主任务。</td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="note warn">
+          <b>所以开关标为实验：</b>「在宿主的自动化任务页显示」只写本机显示偏好，<b>只影响宿主页的展示</b>，
+          不影响 invest 任务的调度、执行与结果。宿主没有注入点时，打开开关不会凭空出现行；
+          等宿主提供 slot 或投影服务后再接。
+        </div>
+        <p>
+          不采用“注册 <code>main/schedules</code> 抢占宿主页面”的做法：那会替换掉宿主的任务管理页，
+          违反“插件不改宿主页面所有权”的边界。也不采用“把 invest 任务创建成宿主任务”的伪装：
+          宿主会按对话投递，语义错误且重复存储。
+        </p>
+      </section>
+
+      <section id="ui">
+        <h2><span class="num">06</span>界面：我的 → 自动化任务</h2>
+        <p>
+          默认入口是「我的」的条目，<b>不新开一级 nav tab</b>。条目状态显示任务数与最近一次结果；
+          二级页 kind 由本插件用 <code>ctx.invest.pages.register</code> 注册。
+        </p>
+        <div class="demo">
+          <div class="demo-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span>
+            <span style="margin-left:6px">我的 / 自动化任务</span></div>
+          <div class="demo-page">
+            <div class="demo-list">
+              <div class="demo-head"><h4>自动化任务</h4><span class="demo-btn primary">新建</span></div>
+              <div class="demo-filters">
+                <span class="demo-filter on">已开启 3</span>
+                <span class="demo-filter">已暂停 1</span>
+                <span class="demo-filter">已结束 2</span>
+                <span class="demo-filter">全部</span>
+              </div>
+              <div class="demo-search">搜索标题或处理器…</div>
+              <div class="demo-rows">
+                <div class="demo-row on">
+                  <span class="t">开盘前检查</span><span class="badge ok">成功</span>
+                  <span class="s">下次 明天 09:20 · executor.tick</span><span class="s">刚刚 · 120ms</span>
+                </div>
+                <div class="demo-row">
+                  <span class="t">收盘复盘</span><span class="badge warn">重试中</span>
+                  <span class="s">下次 今天 15:10 · review.judge</span><span class="s">2 次失败</span>
+                </div>
+                <div class="demo-row">
+                  <span class="t">自选异动</span><span class="badge bad">已停用</span>
+                  <span class="s">连续失败 5 次 · market.alert</span><span class="s">3 小时前</span>
+                </div>
+              </div>
+              <div class="demo-switch on">
+                <span>在宿主的自动化任务页显示 <span class="small">实验</span></span>
+                <span class="track"></span>
+              </div>
+            </div>
+            <div class="demo-detail">
+              <div class="demo-head"><h4>开盘前检查</h4><span class="badge ok">已开启</span></div>
+              <div class="demo-tabs"><span class="on">规则</span><span class="off">运行记录</span></div>
+              <div class="demo-fields">
+                <div class="demo-field"><span class="l">处理器</span><span class="v">executor.tick</span></div>
+                <div class="demo-field"><span class="l">工作区</span><span class="v">…/projects/a</span></div>
+                <div class="demo-field"><span class="l">下次触发</span><span class="v">2026-11-30 09:20</span></div>
+                <div class="demo-field"><span class="l">上次结果</span><span class="v">成功 · 120ms</span></div>
+              </div>
+              <div class="demo-rule">cron · 20 9 * * 1-5<br>Asia/Shanghai · 已提交 2026-11-30T01:20:00.000Z</div>
+              <div class="demo-actions">
+                <span class="demo-btn primary">立即执行</span>
+                <span class="demo-btn">暂停</span>
+                <span class="demo-btn">删除</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <h3 id="ui-list">列表与筛选</h3>
+        <ul>
+          <li>四个筛选：<b>已开启 / 已暂停 / 已结束 / 全部</b>，加一个标题/处理器搜索框。</li>
+          <li>“已结束”包含 <code>ended</code> 与 <code>disabled</code>：停用任务必须看得见，不能消失。</li>
+          <li>每行：标题、下次触发、上次结果（成功/失败/未运行）、连续失败次数。停用行显示停用原因。</li>
+          <li>排序：活动优先，然后按 <code>nextAttemptAt ?? scheduledAt</code> 升序；没有下次触发的排最后。</li>
+          <li>空态按当前筛选给一句话；只有“已开启”或“全部”且无搜索时显示三个推荐任务。</li>
+        </ul>
+
+        <h3 id="ui-detail">详情两页签</h3>
+        <div class="grid2">
+          <div class="card">
+            <h3>规则</h3>
+            <p>标题、处理器、参数（只读 JSON）、工作区、timing 原文、已提交 <code>scheduledAt</code>、
+              状态与停用原因。可编辑标题与 timing；保存带当前 <code>updatedAt</code>。</p>
+          </div>
+          <div class="card">
+            <h3>运行记录</h3>
+            <p>按时间倒序的 runs：触发方式、发生时点、开始/结束、耗时、结果、错误摘要。
+              保留最近 50 条。</p>
+          </div>
+        </div>
+        <p>底部动作：<b>立即执行</b>（不移动 <code>scheduledAt</code>）、<b>暂停/恢复</b>、<b>删除</b>（二次确认）。</p>
+
+        <h3 id="ui-empty">空态三个推荐任务</h3>
+        <ul>
+          <li><b>开盘前检查</b> — <code>cron 20 9 * * 1-5</code>，<code>executor.tick</code>。</li>
+          <li><b>收盘复盘</b> — <code>cron 10 15 * * 1-5</code>，<code>review.judge</code>。</li>
+          <li><b>自选异动</b> — <code>cron */15 * * * 1-5</code>（交易时段内由处理器自行判断），
+            <code>market.alert</code>。</li>
+        </ul>
+        <p>点推荐卡直接创建（工作区取当前会话的 cwd）；没有工作区时打开编辑器让用户选，不静默落到进程目录。</p>
+
+        <h3 id="ui-touch">窄屏与粗指针</h3>
+        <ul>
+          <li>页面容器 <code>container-type: inline-size</code>；窄容器（<code>@container (max-width: 640px)</code>）
+            改为单列，内边距 <b>20px</b>。</li>
+          <li><code>@media (pointer: coarse)</code> 把正文与输入字号抬到 <b>16px</b>，按钮最小高度 40px；
+            这是输入能力查询，不是视口宽度查询。</li>
+          <li>所有文案走 <code>ctx.locale</code>（命名空间 <code>dsh-invest-schedule</code>）；
+            没有语言服务时用本地 zh/en 字典，键位奇偶由类型强制。</li>
+        </ul>
+      </section>
+
+      <section id="actions">
+        <h2><span class="num">07</span><code>schedule.*</code> 动作</h2>
+        <p>动作注册进核心的 <code>investActions</code>，由唯一的 <code>invest_action</code> 工具发现。
+          执行体在本包；核心只认识动作形状。</p>
+        <table>
+          <thead><tr><th>动作</th><th>参数</th><th>返回</th></tr></thead>
+          <tbody>
+            <tr><td><code>schedule.list</code></td><td><code>{ status?, search? }</code></td>
+              <td>任务摘要：id/title/handler/status/nextAt/failures/lastResult</td></tr>
+            <tr><td><code>schedule.pause</code></td><td><code>{ id }</code></td>
+              <td>更新后的任务；已暂停/已结束不报错</td></tr>
+            <tr><td><code>schedule.resume</code></td><td><code>{ id }</code></td>
+              <td>更新后的任务；重新求下一个未来时点</td></tr>
+            <tr><td><code>schedule.run</code></td><td><code>{ id }</code></td>
+              <td>本次运行结果（<code>ok/durationMs/error</code>）；不移动计划时点</td></tr>
+            <tr><td><code>schedule.lastResult</code></td><td><code>{ id }</code></td>
+              <td>任务 + 最近一条 run</td></tr>
+          </tbody>
+        </table>
+        <div class="note">
+          需要“现在发一句话给用户”时，动作应转向宿主的 schedule，而不是在这里造一个
+          <code>handler: "chat"</code>。本包的处理器名表里没有对话投递。
+        </div>
+      </section>
+
+      <section id="tests">
+        <h2><span class="num">08</span>验证与开放问题</h2>
+        <h3>包内验证（只跑本包）</h3>
+        <ul>
+          <li><b>domain 形状：</b>名字/版本/两张表；zod 拒绝缺字段、坏 timing、坏时间戳。</li>
+          <li><b>recurrence：</b>cron 显式时区、rrule 两行；<code>nextAfter</code> 严格递增；无未来时点。</li>
+          <li><b>服务：</b>CAS 冲突、等价编辑不挪点、补跑只一次、单实例、超时、失败退避到 disabled、
+            工作区消失标 disabled 不删除。</li>
+          <li><b>路由：</b>404/400/409/503 的映射；SSE 在写入后发 <code>changed</code>。</li>
+          <li><b>客户端：</b>四筛选、行字段、两个页签、空态推荐、开关默认关且标注实验。</li>
+        </ul>
+        <h3>开放问题</h3>
+        <ul>
+          <li>宿主将来给 ui-schedule 加行级 slot 或投影服务时，开关从“实验”转正；届时只影响展示。</li>
+          <li>处理器清单由宿主侧注册表决定；界面新建任务时只能选已注册的处理器（内置四个 + 插件注册）。</li>
+          <li>要不要支持一次性 <code>at</code>？当前只做 cron/rrule；事件提醒用 rrule <code>COUNT=1</code>
+            表达，语义相同且不增加第三种时间类型。</li>
+          <li>运行记录裁剪策略（每任务 50 条）是本地常量；若宿主提供统一的保留配置，再提升为配置项。</li>
+        </ul>
+        <div class="divider"></div>
+        <p class="small">
+          证据文件（本机 checkout，版本 0.2.2-rc.3）：
+          <code>docs/subsystems/schedule.zh.md</code>、
+          <code>packages/schedule/schedule/src/runtime.ts</code>、
+          <code>packages/schedule/schedule/src/storage.ts</code>、
+          <code>packages/client/ui-schedule/src/client/index.ts</code>、
+          <code>packages/client/ui-schedule/src/client/TaskManagerPage.tsx</code>。
+        </p>
+      </section>
+    </div>
+  </main>
+</div>
+<script>
+  // 目录高亮
+  (function tocHighlight() {
+    const links = [...document.querySelectorAll('.toc a[href^="#"]')];
+    const sections = links.map((link) => document.querySelector(link.getAttribute('href'))).filter(Boolean);
+    if (sections.length === 0) return;
+    const byId = new Map(links.map((link) => [link.getAttribute('href').slice(1), link]));
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        for (const link of links) link.classList.remove('active');
+        byId.get(entry.target.id)?.classList.add('active');
+      }
+    }, { rootMargin: '-12% 0px -76% 0px', threshold: 0 });
+    for (const section of sections) observer.observe(section);
+  })();
+</script>
+</body>
+</html>

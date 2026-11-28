@@ -1,0 +1,77 @@
+/**
+ * 纯格式化:时间、状态、处理器名。没有 React,也没有请求。
+ *
+ * @module dsh-invest-schedule/client/format
+ */
+
+import type { ScheduleStatus, ScheduleTaskView, ScheduleTiming } from '../shared/schedule.ts';
+import type { Translate } from './i18n.ts';
+
+/** 语言 id → Intl 标签。 */
+function tagOf(locale: string | undefined): string {
+  return locale?.toLowerCase().startsWith('zh') === true ? 'zh-CN' : 'en-US';
+}
+
+/** 本地日期时间。 */
+export function formatDateTime(iso: string | undefined, locale: string | undefined): string {
+  if (iso === undefined) return '—';
+  const at = Date.parse(iso);
+  if (!Number.isFinite(at)) return iso;
+  try {
+    return new Intl.DateTimeFormat(tagOf(locale), {
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(new Date(at));
+  } catch {
+    return iso;
+  }
+}
+
+/** 相对时间;未来时间返回日期,过去时间返回“x 分钟前”。 */
+export function formatRelative(iso: string | undefined, now: number, t: Translate): string {
+  if (iso === undefined) return '—';
+  const at = Date.parse(iso);
+  if (!Number.isFinite(at)) return iso;
+  const delta = now - at;
+  if (delta < 60_000) return t('relative.justNow');
+  if (delta < 3_600_000) return t('relative.minutes', { n: Math.floor(delta / 60_000) });
+  if (delta < 86_400_000) return t('relative.hours', { n: Math.floor(delta / 3_600_000) });
+  return t('relative.days', { n: Math.floor(delta / 86_400_000) });
+}
+
+/** 状态文案。 */
+export function statusLabel(status: ScheduleStatus, t: Translate): string {
+  return t(`status.${status}`);
+}
+
+/** 任务的下次触发文案。 */
+export function nextLabel(task: ScheduleTaskView, locale: string | undefined, t: Translate): string {
+  if (task.nextAt === undefined) return t('row.noNext');
+  return t('row.next', { at: formatDateTime(task.nextAt, locale) });
+}
+
+/** 上次结果文案。 */
+export function lastLabel(task: ScheduleTaskView, locale: string | undefined, t: Translate): string {
+  if (task.lastResult === undefined) return t('row.never');
+  const at = formatDateTime(task.lastResult.at, locale);
+  return task.lastResult.ok
+    ? `${t('result.ok')} · ${String(task.lastResult.durationMs)}ms · ${at}`
+    : `${t('result.failed')} · ${at}`;
+}
+
+/** 时间规则的原文。 */
+export function timingText(timing: ScheduleTiming): string {
+  return timing.kind === 'cron'
+    ? `${timing.expression} · ${timing.timeZone}`
+    : timing.rrule;
+}
+
+/** 停用原因。 */
+export function disabledText(task: ScheduleTaskView, t: Translate): string | undefined {
+  if (task.status !== 'disabled') return undefined;
+  if (task.disabledReason === 'workspace-missing') return t('disabled.workspace');
+  return t('disabled.failures', { count: task.failures });
+}

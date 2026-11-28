@@ -1,0 +1,78 @@
+# dsh-invest-schedule
+
+DSH 插件：invest 的**自动化任务**。到点运行一个具名处理器（executor tick、行情预警、
+复盘判定、事件提醒），不新建对话。
+
+## 边界
+
+- **本包投递处理器**。任务记录存 `handler` 与 `payload`；处理器由功能包通过
+  `ctx.investSchedule.registerHandler(id, fn)` 注册。
+- **宿主 `ctx.schedule` 投递对话**。要“到点发一句话给用户”时创建宿主任务；本包不维护
+  Session 收件箱，也不把任务伪装成宿主任务。
+- 存储是全局的：任务不属于某个工作区，但记录里存 `workspace` 供处理器取上下文。
+  工作区消失时任务标为 `disabled`，不删除。
+
+## 语义
+
+- 时间规则：五字段 Cron + 显式 IANA 时区，或两行 `DTSTART`/`RRULE`。两者都保留权威
+  表达式与已提交的 `scheduledAt`；等价编辑不移动发生时点。
+- 重启或错过窗口只补跑最近一次；处理器必须幂等。
+- 同一任务同时只跑一个实例；单次执行 60 秒上限。
+- 失败按 30s × 2^(n-1) 退避，上限 6 小时；连续 5 次后 `disabled` 并在界面显示。
+- 编辑用 `expectedUpdatedAt` 做 CAS，不一致返回 `schedule_conflict`。
+
+## 存储
+
+`defineDomain({ name: 'dsh_invest_schedule', version: 1, layout: 'per-record' })`，两张表：
+
+| 表 | 内容 |
+|---|---|
+| `tasks` | 任务记录（timing、scheduledAt、status、failures、lastResult、workspace） |
+| `runs` | 每次执行的记录（trigger、occurrenceAt、耗时、错误） |
+
+`ctx.storageDomain.open(spec)` 挂在 `ctx.effect` 里，卸载时 `close()`。读是同步内存读，
+写按 domain 的唯一写链排队；界面只在 `domain/changed`（经 SSE）后重读。
+
+## 界面
+
+「我的 → 自动化任务」二级页：已开启 / 已暂停 / 已结束 / 全部筛选 + 搜索；行显示标题、
+下次触发、上次结果、失败次数；详情两页签「规则 / 运行记录」，可立即执行、暂停恢复、删除；
+空态三个推荐任务。
+
+设置里的「在宿主的自动化任务页显示」是**实验**：宿主 `ui-schedule` 没有可注入的 slot，
+开关只保存本机显示偏好，只影响宿主页展示，不影响调度与执行。
+
+## 动作
+
+`schedule.list`、`schedule.pause`、`schedule.resume`、`schedule.run`、
+`schedule.lastResult` 注册进核心的 `investActions`。
+
+## 路由
+
+`/dsh-invest-schedule/*`（loopback）：`GET/POST /tasks`、`GET/PATCH/DELETE /tasks/:id`、
+`POST /tasks/:id/{run,pause,resume}`、`GET /events`（SSE）、`GET /status`。
+
+## 注册处理器
+
+```ts
+ctx.investSchedule.registerHandler('executor.tick', async ({ task, occurrenceAt, signal }) => {
+  // 处理器必须幂等：崩溃恢复时同一个 occurrenceAt 可能再来一次。
+  // signal 在 60s 超时或服务卸载时 abort。
+  await runTickFor(task.workspace, occurrenceAt, signal)
+})
+```
+
+`task.workspace` 就是记录里保存的工作区路径；处理器按它取上下文。
+
+## 处理器的四个内置名
+
+`executor.tick`、`market.alert`、`review.judge`、`event.remind`。没有注册实现时，它们分别
+发出 `invest-schedule/tick`、`invest-schedule/alert`、`invest-schedule/review`、
+`invest-schedule/remind`。功能包可以注册同名处理器覆盖事件桥。
+
+## 已知限制
+
+- 任务与运行记录分两条写；崩在中间会重跑同一个发生时点。处理器必须幂等。
+- 宿主页开关目前不会在宿主页产生行：`ui-schedule` 的 `main/schedules` 是整页注册，
+  没有行级 slot 或外部投影服务。
+- 运行记录每个任务保留最近 50 条。

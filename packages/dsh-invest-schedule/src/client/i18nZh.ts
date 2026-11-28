@@ -1,0 +1,123 @@
+/**
+ * 中文界面字典。key 集合是类型真源;英文那份缺一条就是编译错误。
+ *
+ * @module dsh-invest-schedule/client/i18nZh
+ */
+
+export const DICT_ZH = {
+  'entry.title': '自动化任务',
+  'entry.loading': '正在读取…',
+  'entry.empty': '还没有任务',
+  'entry.error': '读取失败',
+  'entry.summary': '{count} 个任务 · 下次 {next}',
+  'entry.failed': '{count} 个任务 · {failed} 个停用',
+
+  'title': '自动化任务',
+  'new': '新建',
+  'search': '搜索标题或处理器',
+  'filter.active': '已开启',
+  'filter.paused': '已暂停',
+  'filter.ended': '已结束',
+  'filter.all': '全部',
+
+  'empty.title': '还没有自动化任务',
+  'empty.body': '选一个推荐任务开始，或自己建一条',
+  'empty.search': '没有匹配的任务',
+  'empty.filter': '这个筛选下没有任务',
+  'recommend.open': '开盘前检查',
+  'recommend.open.desc': '工作日 09:20 触发 executor tick。',
+  'recommend.review': '收盘复盘',
+  'recommend.review.desc': '工作日 15:10 跑一次复盘判定。',
+  'recommend.alert': '自选异动',
+  'recommend.alert.desc': '工作日每 15 分钟检查一次行情预警。',
+  'recommend.use': '使用',
+
+  'row.next': '下次 {at}',
+  'row.noNext': '不再触发',
+  'row.last': '上次 {result}',
+  'row.never': '还没运行过',
+  'row.failures': '连续失败 {count} 次',
+
+  'status.active': '已开启',
+  'status.paused': '已暂停',
+  'status.ended': '已结束',
+  'status.disabled': '已停用',
+  'status.retrying': '重试中',
+  'disabled.failures': '连续失败 {count} 次后停用',
+  'disabled.workspace': '工作区已不存在',
+
+  'handler.executor.tick': '执行器 tick',
+  'handler.market.alert': '行情预警',
+  'handler.review.judge': '复盘判定',
+  'handler.event.remind': '事件提醒',
+
+  'detail.rule': '规则',
+  'detail.runs': '运行记录',
+  'detail.handler': '处理器',
+  'detail.workspace': '工作区',
+  'detail.next': '下次触发',
+  'detail.last': '上次结果',
+  'detail.rule.raw': '时间规则',
+  'detail.created': '创建',
+  'detail.updated': '更新',
+  'detail.trigger': '触发方式',
+  'detail.duration': '耗时',
+  'detail.error': '错误',
+  'detail.none': '还没有运行记录',
+  'detail.missing': '任务不存在或已被删除',
+
+  'action.run': '立即执行',
+  'action.running': '执行中…',
+  'action.pause': '暂停',
+  'action.resume': '恢复',
+  'action.delete': '删除',
+  'action.confirmDelete': '确认删除',
+  'action.cancel': '取消',
+  'action.back': '返回',
+  'action.retry': '重试',
+  'action.edit': '编辑',
+  'action.save': '保存',
+  'action.saving': '保存中…',
+
+  'form.new': '新建任务',
+  'form.edit': '编辑规则',
+  'form.title': '标题',
+  'form.handler': '处理器',
+  'form.timing': '时间规则',
+  'form.cron': '表达式',
+  'form.zone': '时区',
+  'form.rrule': 'RRULE',
+  'form.workspace': '工作区',
+  'form.workspace.placeholder': '/path/to/workspace',
+  'form.kind.cron': 'Cron',
+  'form.kind.rrule': 'RRULE',
+  'form.invalid': '标题、处理器、工作区与时间规则都必填',
+
+  'notice.created': '已创建',
+  'notice.saved': '已保存',
+  'notice.deleted': '已删除',
+  'notice.ran': '已执行',
+  'notice.conflict': '任务已被其他修改更新，草稿保留，请复核后重试',
+  'notice.error': '操作失败：{message}',
+  'notice.storage': '存储还没就绪',
+  'error.load': '读取失败：{message}',
+
+  'settings.title': '设置',
+  'settings.hostPage': '在宿主的自动化任务页显示',
+  'settings.experimental': '实验',
+  'settings.hostPage.note': '宿主的自动化任务页没有可注入的 slot；这个开关只影响宿主页的展示，不影响本页任务的调度与执行',
+
+  'trigger.schedule': '定时',
+  'trigger.manual': '手动',
+  'trigger.catchup': '补跑',
+  'result.ok': '成功',
+  'result.failed': '失败',
+
+  'relative.justNow': '刚刚',
+  'relative.minutes': '{n} 分钟前',
+  'relative.hours': '{n} 小时前',
+  'relative.days': '{n} 天前',
+} as const;
+
+/** 中文 key 集合。 */
+export type DictKey = keyof typeof DICT_ZH;

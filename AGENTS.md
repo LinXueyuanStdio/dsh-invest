@@ -72,6 +72,8 @@ packages/dsh-invest-home/       首页子插件(头像/搜索/消息 + 可注入
 packages/dsh-invest-asset/      资产页子插件(账户/策略持仓、敞口与盈亏)
 packages/dsh-invest-market/     行情页子插件(全球/指数/脉搏/分时/排行/热点/资讯;消费 dataset)
 packages/dsh-invest-executor-context/  执行会话的「交易动态 + 动作」页签(只注册页签,不改核心)
+packages/dsh-invest-schedule/      自动化任务:宿主存储上的定时处理器(executor tick / 预警 / 复盘 / 事件),
+                                  入口在「我的」,不新建对话
 packages/core/                  executor 内核包组(executor / clock / loop;private,从 src/index.ts 直接导出)
 packages/session/               executor 会话包组(format / persistence / persistence-jsonl / session / projection / title)
 packages/client/                executor 浏览器半包组(session-ui / action-ui / ticket)
