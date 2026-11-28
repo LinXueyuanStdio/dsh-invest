@@ -4,7 +4,13 @@
  * @module dsh-invest-home/client/rankings/format
  */
 
+import type { LocalizedText } from 'dsh-invest';
 import type { RankingColumn } from './types.ts';
+
+/** 双语文案取当前语言。 */
+export function localizedText(locale: string | undefined, label: LocalizedText): string {
+  return locale?.toLowerCase().startsWith('en') === true ? label.en : label.zh;
+}
 
 function numberOf(value: unknown): number | undefined {
   if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
