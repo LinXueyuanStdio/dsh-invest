@@ -89,9 +89,9 @@ describe('ConvertibleTab', () => {
     expect(cards.map((one) => one.getAttribute('data-module'))).toEqual(['cb-amount', 'cb-gainers', 'cb-losers']);
   });
 
-  it('页脚说明点开有 K 线（东财日线），不再写「未接」', async () => {
+  it('不显示数据源脚注', async () => {
     mounted = mountConvertible();
     await flush();
-    expect(mounted.text()).toContain('Eastmoney daily chart');
+    expect(mounted.text()).not.toContain('Eastmoney');
   });
 });

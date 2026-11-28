@@ -110,10 +110,10 @@ describe('QuoteTab', () => {
     }));
   });
 
-  it('页脚说清覆盖范围与还差什么', async () => {
+  it('不显示数据源脚注', async () => {
     mounted = mountQuote('hk', HK_QUOTE_CONFIG);
     await flush();
-    expect(mounted.text()).toContain('Longbridge');
+    expect(mounted.text()).not.toContain('Longbridge');
   });
 
   it('期货页：24 个合约分股指 / 国债 / 国内商品 / 外盘四组', async () => {

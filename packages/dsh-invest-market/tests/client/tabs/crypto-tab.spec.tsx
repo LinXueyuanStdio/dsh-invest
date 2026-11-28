@@ -128,11 +128,10 @@ describe('CryptoTab', () => {
     expect(stats?.querySelector('.dsh-invest-market-stat-value.is-down')).not.toBeNull();
   });
 
-  it('页脚点名数据源与刷新节奏', async () => {
+  it('不显示数据源脚注', async () => {
     const { view } = mountCrypto();
     mounted = view;
     await flush();
-    expect(view.text()).toContain('CoinGecko');
-    expect(view.text()).toContain('30s');
+    expect(view.text()).not.toContain('CoinGecko');
   });
 });

@@ -465,35 +465,6 @@ export const MARKET_CSS = `
   background: var(--market-warn-bg);
 }
 
-/* ── 部分覆盖页与缺口页 ───────────────────────────────────────────────── */
-
-.dsh-invest-market-global-grid.is-flat {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.dsh-invest-market-provider-note {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 12px 14px;
-  border-radius: 10px;
-  background: var(--market-card);
-}
-
-.dsh-invest-market-provider-note-title {
-  margin: 0;
-  color: var(--market-text-soft);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.dsh-invest-market-provider-note-body {
-  margin: 0;
-  color: var(--market-muted);
-  font-size: 11px;
-  line-height: 1.55;
-}
-
 .dsh-invest-market-placeholder {
   display: flex;
   flex-direction: column;
@@ -515,12 +486,6 @@ export const MARKET_CSS = `
   color: var(--market-text-soft);
   font-size: 12px;
   line-height: 1.55;
-}
-
-/* 缺口卡里已经有底色，里面的数据源说明不再叠一层。 */
-.dsh-invest-market-placeholder .dsh-invest-market-provider-note {
-  padding: 0;
-  background: transparent;
 }
 
 /* ── 分类页容器 ───────────────────────────────────────────────────────── */
@@ -1737,19 +1702,6 @@ export const MARKET_CSS = `
   font-variant-numeric: tabular-nums;
 }
 
-/* 数据源说明：ETF 的脚注是一段说明，不再是一张缺口灰卡。 */
-.dsh-invest-market-provider-note.is-plain {
-  padding: 10px 2px 0;
-  border-top: 1px solid var(--market-border);
-  border-radius: 0;
-  background: transparent;
-}
-
-.dsh-invest-market-provider-note.is-plain .dsh-invest-market-provider-note-title {
-  color: var(--market-text-soft);
-  font-size: 11px;
-}
-
 /* ── 指数估值 ─────────────────────────────────────────────────────────── */
 
 .dsh-invest-market-valuations {
@@ -2212,6 +2164,11 @@ export const MARKET_CSS = `
   font-family: inherit;
   font-size: 12px;
   cursor: pointer;
+}
+
+.dsh-invest-market-guide-entry {
+  display: flex;
+  justify-content: flex-start;
 }
 
 .dsh-invest-market-hint {

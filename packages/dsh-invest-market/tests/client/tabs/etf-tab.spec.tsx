@@ -112,11 +112,11 @@ describe('EtfTab', () => {
     expect(buttons[1]?.getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('页脚说清榜单口径', async () => {
+  it('不显示数据源脚注', async () => {
     const { view } = mountEtf();
     mounted = view;
     await flush();
-    expect(view.text()).toContain('Eastmoney');
+    expect(view.text()).not.toContain('Eastmoney');
   });
 
   it('空载荷给空态', async () => {

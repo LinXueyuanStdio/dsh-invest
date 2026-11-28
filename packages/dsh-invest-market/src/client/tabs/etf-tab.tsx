@@ -105,11 +105,6 @@ export function EtfTab(props: MarketTabProps): ReactNode {
       <ModuleSlot prefs={prefs} id="e.profiles">
         <EtfProfiles data={data} cache={cache} nonce={nonce} localeSource={localeSource} />
       </ModuleSlot>
-
-      <section className="dsh-invest-market-provider-note is-plain" aria-label={t('etf.note.title')}>
-        <h3 className="dsh-invest-market-provider-note-title">{t('etf.note.title')}</h3>
-        <p className="dsh-invest-market-provider-note-body">{t('etf.note')}</p>
-      </section>
     </div>
   );
 }

@@ -52,10 +52,8 @@ export function AllCategoriesTab(props: MarketTabProps): ReactNode {
         ))}
       </ul>
 
-      <section className="dsh-invest-market-provider-note" aria-label={t('category.provider.title')}>
-        <h3 className="dsh-invest-market-provider-note-title">{t('category.provider.title')}</h3>
-        <p className="dsh-invest-market-provider-note-body">{t('emptyCard.body')}</p>
-        {props.onRestartGuide === undefined ? null : (
+      {props.onRestartGuide === undefined ? null : (
+        <div className="dsh-invest-market-guide-entry">
           <button
             type="button"
             className="dsh-invest-market-empty-card-action"
@@ -63,8 +61,8 @@ export function AllCategoriesTab(props: MarketTabProps): ReactNode {
           >
             {t('emptyCard.action')}
           </button>
-        )}
-      </section>
+        </div>
+      )}
     </div>
   );
 }

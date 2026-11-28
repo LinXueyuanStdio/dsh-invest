@@ -112,14 +112,13 @@ describe('AllCategoriesTab', () => {
     expect(calls()).toBe(0);
   });
 
-  it('页脚说清数据源并给引导入口', async () => {
+  it('只给引导入口，不写数据源说明', async () => {
     const onRestartGuide = vi.fn();
     const { view } = mountAll({ onRestartGuide });
     mounted = view;
     await flush();
-    expect(view.text()).toContain('About the data');
-    expect(view.text()).toContain('data-source plugins');
-    const action = view.query('.dsh-invest-market-provider-note .dsh-invest-market-empty-card-action') as HTMLElement | null;
+    expect(view.text()).not.toContain('About the data');
+    const action = view.query('.dsh-invest-market-guide-entry .dsh-invest-market-empty-card-action') as HTMLElement | null;
     await flush(() => { action?.click(); });
     expect(onRestartGuide).toHaveBeenCalledTimes(1);
   });

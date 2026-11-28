@@ -88,7 +88,7 @@ export type MarketCategoryId =
  * 这一分类当前能画多少。
  *
  * `full` = 页内每一块都有数据源；`partial` = 只有部分资产/模块有；`none` = 还没有
- * 任何 provider 覆盖。全部分类页按它画徽标，缺口页按它决定要不要画「需要什么」。
+ * 任何 provider 覆盖。全部分类页按它画徽标。
  */
 export type CategoryCoverage = 'full' | 'partial' | 'none';
 
@@ -97,8 +97,6 @@ export interface CategoryMeta {
   readonly id: MarketCategoryId;
   readonly titleKey: DictKey;
   readonly summaryKey: DictKey;
-  /** 需要什么数据源；`partial` / `none` 时必有。 */
-  readonly providerKey?: DictKey;
   readonly coverage: CategoryCoverage;
   /** 这一页实际订阅的 dataset id；空 = 不订阅任何数据。 */
   readonly datasets: readonly string[];

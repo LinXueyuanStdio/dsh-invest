@@ -2,8 +2,8 @@
  * 全球分类页：全球指数（按三个区域）+ 股指期货 + 外盘异动 + 要闻 + 快讯。
  *
  * 参考图的全球页就是前三块：九格指数、八格股指期货、财经资讯；外盘异动是
- * 后来补的 —— 原来页脚写着「需要 FMP / 长桥」，而东财的港美涨跌榜早就装在这套
- * 里了（美股/港股页一直在用），这里接同一份 dataset，不再让全球页只有指数。
+ * 后来补的 —— 东财的港美涨跌榜早就装在这套里了（美股/港股页一直在用），这里接
+ * 同一份 dataset，不再让全球页只有指数。
  *
  * @module dsh-invest-market/client/tabs/global-tab
  */
@@ -209,11 +209,6 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
         </div>
       </Section>
       </ModuleSlot>
-
-      <section className="dsh-invest-market-provider-note" aria-label={t('category.provider.title')}>
-        <h3 className="dsh-invest-market-provider-note-title">{t('category.provider.title')}</h3>
-        <p className="dsh-invest-market-provider-note-body">{t('global.note')}</p>
-      </section>
     </div>
   );
 }

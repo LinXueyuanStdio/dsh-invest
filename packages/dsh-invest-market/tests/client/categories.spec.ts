@@ -32,11 +32,7 @@ describe('分类注册表', () => {
 
   it('每一类的文案 key 在中文与英文字典里都有值', () => {
     for (const meta of CATEGORY_META) {
-      const keys = [
-        meta.titleKey,
-        meta.summaryKey,
-        ...(meta.providerKey === undefined ? [] : [meta.providerKey]),
-      ];
+      const keys = [meta.titleKey, meta.summaryKey];
       for (const key of keys) {
         for (const [name, dict] of DICTS) {
           expect(dict[key], `${name} 缺少 ${key}`).toBeTypeOf('string');
@@ -45,16 +41,13 @@ describe('分类注册表', () => {
     }
   });
 
-  it('覆盖度与数据源自洽：每个分类都订阅 dataset，部分覆盖必须点名缺什么', () => {
+  it('覆盖度与数据源自洽：每个分类都订阅 dataset，没有覆盖的分类不声明 dataset', () => {
     for (const meta of CATEGORY_META) {
       if (meta.id === 'all') continue; // 索引页不订阅数据
       if (meta.coverage === 'none') {
         expect(meta.datasets, `${meta.id} 没有数据源却声明了 dataset`).toEqual([]);
       } else {
         expect(meta.datasets.length, `${meta.id} 没有订阅任何 dataset`).toBeGreaterThan(0);
-      }
-      if (meta.coverage === 'partial' || meta.coverage === 'none') {
-        expect(meta.providerKey, `${meta.id} 缺 provider 说明`).toBeTypeOf('string');
       }
       // 声明了 dataset 的分类，dataset id 必须是 `<plugin>:<local>`。
       for (const id of meta.datasets) expect(id).toMatch(/^[a-z-]+:[a-z0-9-]+$/);

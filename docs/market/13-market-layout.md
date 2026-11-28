@@ -61,10 +61,8 @@ main.dsh-invest-market-root        ← 唯一纵向滚动容器，container-type
 | 全部分类 | `all` | — | `tabs/all-categories-tab.tsx` | 无订阅（索引） |
 
 **覆盖度是诚实度，不是规划**：只有 provider 真的供数才写 `full` / `partial`；
-十个分类现在都有真实数据，`none` 只留给将来的新分类。部分覆盖的页面必须在页脚
-回答「数据来自哪里、覆盖到哪」—— 港股/美股点名长桥凭据与 FMP Key，ETF/可转债
-点名榜单口径；这些说明在 `quotes.note.*` / `etf.note` / `convertible.note`，
-不是一句泛泛的「更多数据待接入」。
+十个分类现在都有真实数据，`none` 只留给将来的新分类。部分覆盖的页面只画有代表性
+的那一批，覆盖度落在分类徽标（`partial`）上，页脚不再重复数据源说明。
 
 **K 线不是另一条 dataset**：指数/期货/转债的日线走 venue（`tencent.index` /
 `tencent.index.world` / `eastmoney.world` / `sina.futures` / 东财股票 venue），详情页的模板只决定
@@ -88,7 +86,7 @@ ETF 的三张榜共用一张行情板：每条榜各自带数据态与重试，�
 两条（港股/美股）都失败时整段隐藏，不在页面上摆「数据源暂时不可用」；有 Token 时先进
 loading 再出数。分位点画成 0–100 的细条（≤30 accent、≥70 warn），比写「贵/便宜」客观。
 
-港股/美股/期货/黄金共用 `quote-tab.tsx`：只有 dataset、分组、标签与页脚说明不同，
+港股/美股/期货/黄金共用 `quote-tab.tsx`：只有 dataset、分组与标签不同，
 所以是一份带配置的页面（`HK_QUOTE_CONFIG` 等），不是四份复制。报价板本身
 （`modules/quote-board.tsx`）与全球指数同一种格：名字 / 价格 / 涨跌药丸，缺格画
 「暂不可用」而不是 0。

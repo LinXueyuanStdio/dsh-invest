@@ -1,9 +1,8 @@
 /**
  * 海外分类页：港股 / 美股 / 期货 / 黄金共用的一页。
  *
- * 四页的差别只有「订阅哪条 dataset、按什么分组、缺什么要说明」，所以是一个带配置
- * 的页面，不是四份复制。分组标题与资产标签都走字典（载荷里没有名字，见
- * `quote-board` 的注释）。
+ * 四页的差别只有订阅哪条 dataset、按什么分组，所以是一个带配置的页面，不是四份
+ * 复制。分组标题与资产标签都走字典（载荷里没有名字，见 `quote-board` 的注释）。
  *
  * @module dsh-invest-market/client/tabs/quote-tab
  */
@@ -44,8 +43,6 @@ export interface QuotePageConfig {
   readonly datasetId: string;
   /** 分级组：组标题 + 资产 id。 */
   readonly groups: readonly QuoteBoardGroup[];
-  /** 页脚说清数据来自哪里、覆盖到哪。 */
-  readonly noteKey: DictKey;
   /** 点一格时的标的与模板（期货/贵金属有 K 线，港美个股仍只有报价）。 */
   readonly targetOf: (id: string) => QuoteTarget;
 }
@@ -58,7 +55,6 @@ export const HK_QUOTE_CONFIG: QuotePageConfig = {
     { id: 'blueChips', titleKey: 'quotes.group.hkBlue', ids: ['00700', '09988', '03690', '01810', '00939', '02318', '00388'] },
     { id: 'tech', titleKey: 'quotes.group.hkTech', ids: ['09999', '09618', '00981', '01024', '09868'] },
   ],
-  noteKey: 'quotes.note.hk',
   targetOf: (id) => {
     // 三条指数在腾讯有 K 线；个股走东财港股 venue；两个都没有时退回 quote-only。
     const index = worldIndexTargetOf(id);
@@ -84,7 +80,6 @@ export const US_QUOTE_CONFIG: QuotePageConfig = {
     { id: 'megaCaps', titleKey: 'quotes.group.usMega', ids: ['aapl', 'msft', 'nvda', 'tsla', 'amzn', 'googl', 'meta'] },
     { id: 'china', titleKey: 'quotes.group.usChina', ids: ['pdd', 'baba', 'jd', 'nio', 'bidu'] },
   ],
-  noteKey: 'quotes.note.us',
   targetOf: (id) => {
     // 美股页的指数 id 是 `dji/ixic/spx`，全球页那份快照里标普叫 `sp500`。
     const index = worldIndexTargetOf(US_INDEX_WORLD_ID[id] ?? id);
@@ -104,7 +99,6 @@ export const FUTURES_QUOTE_CONFIG: QuotePageConfig = {
     { id: 'domestic', titleKey: 'quotes.group.futuresDomestic', ids: ['au', 'ag', 'cu', 'rb', 'i', 'sc', 'ru', 'm'] },
     { id: 'overseas', titleKey: 'quotes.group.futuresOverseas', ids: ['gc', 'si', 'cl', 'oil'] },
   ],
-  noteKey: 'quotes.note.futures',
   targetOf: (id) => ({ instrumentId: futuresInstrumentOf(id), template: 'market:index' }),
 };
 
@@ -116,7 +110,6 @@ export const GOLD_QUOTE_CONFIG: QuotePageConfig = {
     { id: 'futures', titleKey: 'quotes.group.metalsFutures', ids: ['gc', 'si', 'au', 'ag'] },
     { id: 'etf', titleKey: 'quotes.group.metalsEtf', ids: ['518880', '161226'] },
   ],
-  noteKey: 'quotes.note.gold',
   targetOf: (id) => {
     // 两只场内基金不是期货：K 线与持仓走腾讯/东财的 ETF 面，模板也不同。
     const etf = etfInstrumentOf(id);
@@ -171,11 +164,6 @@ export function QuoteTab(props: MarketTabProps & {
           )}
         </SectionBody>
       </Section>
-
-      <section className="dsh-invest-market-provider-note" aria-label={t('category.provider.title')}>
-        <h3 className="dsh-invest-market-provider-note-title">{t('category.provider.title')}</h3>
-        <p className="dsh-invest-market-provider-note-body">{t(config.noteKey)}</p>
-      </section>
     </div>
   );
 }
