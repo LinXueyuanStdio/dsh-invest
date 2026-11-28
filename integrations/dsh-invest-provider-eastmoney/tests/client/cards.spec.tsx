@@ -1859,3 +1859,10 @@ describe('人气榜卡', () => {
     expect(openInstrument).toHaveBeenCalledTimes(1);
   });
 });
+
+
+it('没有 props.local 时用 card.local 分派，不看完整 id 的后缀', () => {
+  const card = { ...cardView('x:monitor'), local: 'anomaly' };
+  const container = mount(createElement(SignalCard, props({ id: 'x:monitor', card, local: undefined })));
+  expect(container.querySelector('[data-eastmoney-card="anomaly"]')).not.toBeNull();
+});

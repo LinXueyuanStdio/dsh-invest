@@ -11,6 +11,7 @@
 import { useEffect, useState, type CSSProperties, type ReactElement } from 'react';
 import { InstrumentDetailButton, OrderBook, OrderCardFrame, registerExecutorUi, useOrderBookFeed, type OrderBookLevel, type OrderCardUiProps, type PositionCardUiProps, type TicketUiProps } from 'dsh-invest-executor-ui';
 import { createTicketDraft, createTicketModel, Ticket, type TicketKind } from 'dsh-invest-executor-ticket';
+import { exchangeIdOfVenue } from '../shared/descriptor.ts';
 
 const panel: CSSProperties = {
   display: 'grid', gap: 6, padding: '8px 10px',
@@ -35,7 +36,7 @@ const button: CSSProperties = {
 };
 
 function exchangeOf(pluginId: string): string {
-  return pluginId.startsWith('ccxt.') ? pluginId.slice(5) : pluginId;
+  return exchangeIdOfVenue(pluginId) ?? pluginId;
 }
 
 /**

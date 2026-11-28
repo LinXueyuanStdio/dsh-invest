@@ -654,7 +654,8 @@ function SignalBody(props: {
 
 /** 卡片：按 dataset id 分派到对应的台账。 */
 export function SignalCard(props: HomeCardProps): ReactElement {
-  const local = props.local ?? props.id.slice(props.id.indexOf(':') + 1);
+  // `card.local` 是外框已解析出的语义槽位；`id` 是拼出来的，不该再拆。
+  const local = props.local ?? props.card.local;
   if (local === 'monitor') return <MonitorCard {...props} />;
   if (local === 'anomaly') return <AnomalyCard {...props} />;
   if (local === 'ipo-calendar') return <IpoCard {...props} />;
