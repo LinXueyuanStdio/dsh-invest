@@ -13,8 +13,8 @@ it('keeps perp and spot variants and dedupes exact keys', () => {
   ]);
   expect(merged).toHaveLength(2);
   expect(merged.map((item) => item.target)).toEqual([
-    { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' },
-    { kind: 'executor', executorId: 'paper:binance:spot', accountId: 'a2' },
+    { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1', pluginId: 'binance', kindLabel: 'perp', mode: 'paper' },
+    { kind: 'executor', executorId: 'paper:binance:spot', accountId: 'a2', pluginId: 'binance', kindLabel: 'spot', mode: 'paper' },
   ]);
   expect(merged.map((item) => item.actionId)).toEqual([
     'executor:order.place:paper:binance:usdm:a1',

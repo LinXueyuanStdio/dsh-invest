@@ -35,6 +35,7 @@ export const DICT_ZH = {
   'executor.action.kind.ashare': 'A 股',
   'executor.action.mode.paper': '模拟',
   'executor.action.mode.live': '实盘',
+  'executor.action.mode.testnet': '测试网',
   'executor.action.venueFallback': '执行器',
   'executor.action.order.buy': '买入',
   'executor.action.order.sell': '卖出',

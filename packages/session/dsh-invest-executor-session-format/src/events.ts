@@ -54,4 +54,12 @@ export function isEventType(value: string): value is ExecutorEventType {
 /** action/call 与执行器归属的目标；compose 是主 agent 面。 */
 export type ActionTarget =
   | { readonly kind: 'compose' }
-  | { readonly kind: 'executor'; readonly executorId: string; readonly accountId: string };
+  | {
+    readonly kind: 'executor';
+    readonly executorId: string;
+    readonly accountId: string;
+    /** 执行器身份；旧事件没有，展示层才需要拆 `executorId`。 */
+    readonly pluginId?: string;
+    readonly kindLabel?: string;
+    readonly mode?: string;
+  };

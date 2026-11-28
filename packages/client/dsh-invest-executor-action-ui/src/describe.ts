@@ -52,13 +52,36 @@ const KIND_KEY: Readonly<Record<string, string>> = {
   ashare: 'executor.action.kind.ashare',
 };
 
-/** 审批/动作卡上的执行器标签：不暴露内部 executorId/accountId。 */
-export function executorTargetLabel(t: Translate, target: { readonly kind: 'compose' | 'executor'; readonly executorId?: string; readonly mode?: string }): string {
+/**
+ * 审批/动作卡上的执行器标签：不暴露内部 executorId/accountId。
+ *
+ * 优先用事件里带的身份字段；旧事件（只有 executorId）才按 `<mode>:<venue>:<market>`
+ * 兜底拆一次 —— 拆出来的 mode 曾把 testnet 一律说成模拟。
+ * @param t - 翻译函数。
+ * @param target - 动作目标；`pluginId`/`kindLabel`/`mode` 是后加的。
+ * @returns 人读标签。
+ */
+export function executorTargetLabel(t: Translate, target: {
+  readonly kind: 'compose' | 'executor';
+  readonly executorId?: string;
+  readonly accountId?: string;
+  readonly mode?: string;
+  readonly pluginId?: string;
+  readonly kindLabel?: string;
+}): string {
   if (target.kind !== 'executor' || target.executorId === undefined) return t('executor.action.compose');
-  const [mode = '', plugin = '', market = ''] = target.executorId.split(':');
+  const [idMode = '', idPlugin = '', idMarket = ''] = target.executorId.split(':');
+  const mode = target.mode ?? idMode;
+  const plugin = target.pluginId ?? idPlugin;
+  const market = target.kindLabel ?? idMarket;
   const venue = plugin === '' ? t('executor.action.venueFallback') : plugin.charAt(0).toUpperCase() + plugin.slice(1);
   const kind = market === '' ? '' : ` ${KIND_KEY[market] === undefined ? market : t(KIND_KEY[market]!)}`;
-  return `${venue}${kind} · ${mode === 'live' ? t('executor.action.mode.live') : t('executor.action.mode.paper')}`;
+  const modeText = mode === 'live'
+    ? t('executor.action.mode.live')
+    : mode === 'testnet'
+      ? t('executor.action.mode.testnet')
+      : t('executor.action.mode.paper');
+  return `${venue}${kind} · ${modeText}`;
 }
 
 /** 审批订单摘要：交易所英文动词/类型 → 当前语言。 */

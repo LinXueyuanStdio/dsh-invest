@@ -54,9 +54,17 @@ function approvalsOf(prefix: readonly ExecutorEvent[]): ApprovalView[] {
     const actionId = text(data?.['actionId']);
     const target = objectOf(data?.['target']);
     if (actionId === '' || target === undefined) continue;
+    const textOf = (key: string): string | undefined => (typeof target[key] === 'string' ? target[key] as string : undefined);
     targets.set(actionId, target['kind'] === 'executor'
       && typeof target['executorId'] === 'string' && typeof target['accountId'] === 'string'
-      ? { kind: 'executor', executorId: target['executorId'], accountId: target['accountId'] }
+      ? {
+        kind: 'executor',
+        executorId: target['executorId'],
+        accountId: target['accountId'],
+        ...(textOf('pluginId') === undefined ? {} : { pluginId: textOf('pluginId') }),
+        ...(textOf('kindLabel') === undefined ? {} : { kindLabel: textOf('kindLabel') }),
+        ...(textOf('mode') === undefined ? {} : { mode: textOf('mode') }),
+      }
       : { kind: 'compose' });
   }
   const rows = new Map<string, ApprovalView>();
