@@ -1302,6 +1302,12 @@ hr { height: 1px; margin: 34px 0; border: 0; background: var(--line); }
   background: var(--accent-soft);
   box-shadow: inset 2px 0 0 var(--accent);
 }
+.pm-picker-row .q-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
 .pm-picker-row .q {
   display: -webkit-box;
   overflow: hidden;
@@ -1310,6 +1316,12 @@ hr { height: 1px; margin: 34px 0; border: 0; background: var(--line); }
   line-height: 1.35;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+}
+.pm-picker-kind {
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: .02em;
 }
 .pm-picker-row .p {
   color: var(--ink);
@@ -1487,6 +1499,75 @@ hr { height: 1px; margin: 34px 0; border: 0; background: var(--line); }
   }
 }
 
+
+/* 图内左上角：所有 outcome 的概率，当前 symbol 高亮 */
+.pm-legend {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-width: calc(100% - 80px);
+  padding: 4px 6px;
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  border-radius: 5px;
+  background: var(--panel);
+  background: color-mix(in srgb, var(--panel) 86%, transparent);
+  pointer-events: none;
+  font-size: 10.5px;
+  line-height: 1.2;
+}
+.pm-legend-head {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: .02em;
+}
+.pm-legend-items {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+}
+.pm-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.pm-legend-item b {
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.pm-legend-item .dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--c, var(--muted));
+  opacity: .45;
+}
+.pm-legend-item.active {
+  margin: -1px -4px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--c) 12%, transparent);
+  color: var(--c);
+  font-weight: 700;
+}
+.pm-legend-item.active b { color: var(--c); }
+.pm-legend-item.active .dot {
+  opacity: 1;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--c) 24%, transparent);
+}
+@media (max-width: 900px) {
+  .pm-legend { max-width: calc(100% - 60px); font-size: 10px; }
+}
+
 </style>
 </head>
 <body>
@@ -1537,7 +1618,7 @@ hr { height: 1px; margin: 34px 0; border: 0; background: var(--line); }
     dsh-invest 负责把事件、outcome、结算时间与同一事件的全部 outcome 接进来。
   </p>
   <div class="meta-row">
-    <span class="chip ok">14 项决策已定</span>
+    <span class="chip ok">16 项决策已定</span>
     <span class="chip">状态：<b>草案 · 待评审</b></span>
     <span class="chip">范围：<b>Vela 契约 + 图表页</b></span>
     <span class="chip">基线：<b>Vela 0.10.19</b></span>
@@ -1567,8 +1648,10 @@ hr { height: 1px; margin: 34px 0; border: 0; background: var(--line); }
 <section id="live">
 <h2><span class="no">Live</span>Vela × Polymarket 原型</h2>
 <p class="lede" style="max-width:none;font-size:14.5px;">
-  下面是真实数据 + 真实的 <code>VelaWorkspace</code>：Gamma 的活跃市场目录 + CLOB 的 <code>prices-history</code>，
-  浏览器直连、公开只读、无 API Key。左上角 symbol 是「问题在上、outcome 在下」；venue/ticker 移到图内 legend；
+  下面是真实数据 + 真实的 <code>VelaWorkspace</code>：Gamma 的 <code>/markets</code>（二元）与
+  <code>/events</code>（<code>negRisk</code> 多 outcome）目录 + CLOB 的 <code>prices-history</code>，
+  浏览器直连、公开只读、无 API Key。目录里有多 outcome 事件，默认也落在一个多 outcome 事件上；
+  overlay 默认打开。左上角 symbol 是「问题在上、outcome 在下」；venue/ticker 与各 outcome 概率在图内 legend；
   读数、市场选择与 outcomes 在右侧「预测市场」面板里。图表的顶栏、底部范围条与侧栏都来自现有的 Vela 布局。
 </p>
 
@@ -1600,7 +1683,7 @@ hr { height: 1px; margin: 34px 0; border: 0; background: var(--line); }
   <b>原型与 §5 目标规格的差异：</b>为了在单文件 HTML 里直接跑，这个原型用离线 <code>data</code> 喂真实的 <code>VelaWorkspace</code>，
   不是走 provider 插件；为了不让 chart 级 formatter 把指标 pane 也改成 %，顶栏省略了 indicators 与 timeframe。
   「叠加全部 outcome」用 Vela 的 native indicator 多序列能力画原始概率曲线——内建 Compare 的 same scale 是百分比归一化，
-  不适合绝对概率。结算竖线只在结算时刻落在当前数据窗口内时显示。数据来自 Polymarket 公共接口，可能被上游限流或区域限制；
+  不适合绝对概率。结算竖线只在结算时刻落在当前数据窗口内时显示。目录来自 Gamma 的 <code>/markets</code> 与 <code>/events</code>；数据来自 Polymarket 公共接口，可能被上游限流或区域限制；
   页面只做展示，不构成投资建议。
 </p>
 </section>
@@ -2038,19 +2121,23 @@ hr { height: 1px; margin: 34px 0; border: 0; background: var(--line); }
 </figure>
 
 <h3>5.2 左上角事件标</h3>
-<p>Vela 顶栏的 symbol 槽原样只显示 <code>561974.1</code>。现在把它拆成两层：symbol 只保留<b>问题 + outcome</b>，venue / ticker / 对比 outcome 移到折线图内部的 native indicator legend。</p>
+<p>Vela 顶栏的 symbol 槽原样只显示 <code>561974.1</code>。现在把它拆成两层：symbol 只保留<b>问题 + outcome</b>，venue / ticker / 各 outcome 概率移到折线图内部的 outcome legend。</p>
 <pre><code>Will J.D. Vance win the 2028 Republican presidential nomination?
 ● No</code></pre>
-<p>折线图内部左上角的 legend 由 native indicator 的 per-instance <code>shortTitle</code> 提供：</p>
-<pre><code>POLYMARKET · 561974.1 · No vs Yes    32.1%</code></pre>
+<p>图内左上角不是 Vela 原生 legend，而是 host 画的 outcome legend（原生 legend 只能一行标题 + 一个值，无法表达「每个 outcome 各是多少、哪个是当前选中」）：</p>
+<pre><code>POLYMARKET · 1432228.0
+● Manchester United FC 42%   ○ Draw 26%   ○ Brentford FC 33%</code></pre>
+<pre><code>POLYMARKET · 770450.3
+● 25 bps increase 94.5%   ○ No change 3.8%   ○ 50+ bps increase 1.8%   …</code></pre>
 <ul>
   <li>symbol 第一行：事件问题，单行省略；完整文本在 <code>title</code> / <code>aria-label</code> 里。</li>
   <li>symbol 第二行：<b>只放 outcome</b>，字号加大、用 outcome 色；去掉 venue 与 ticker。</li>
-  <li>legend 第一段：venue + <code>marketId.outcomeIndex</code> + 当前 outcome vs 叠加 outcome；后面的值是叠加线的最后概率。</li>
+  <li>legend 第一段：venue + <code>marketId.outcomeIndex</code>；下面每个 outcome 一个 chip，各自带概率；当前 symbol 的 chip 用实心点、outcome 色、加粗和淡底高亮。</li>
+  <li>不再用 native legend 的「标题 + 单值」：它只能显示一个数，当前选中 No、叠加 Yes 时会让人误读成 No=32.1%。</li>
   <li>不放 timeframe 与当前概率到 symbol：它们会随时间/选择变化，属于面板、状态条和 legend。</li>
   <li>点击 symbol = 打开「预测市场」面板并展开市场选择器；它本身就是市场入口。</li>
   <li>实现是 <b>host 侧 patch symbol 槽内容</b>：<code>symbol</code> 是复合槽，不能换成简单 action；Vela 原生 symbol 按钮只渲染 ticker，所以在按钮里替换成两行内容，并把宽度设到 420px。点击由 host 接管，打开面板里的市场选择器。窄屏收到 300px，移动端回到原始 ticker。</li>
-  <li>legend 不改 Vela DOM：native indicator 的 <code>ctx.emit({ title, shortTitle })</code> 支持 per-instance 标题，每次 emit 随 market/outcome 更新。</li>
+  <li>legend 挂在 Vela 的 chart cell 上：native indicator 设 <code>legend:false</code>，host 在 cell 左上角画 outcome chips；不遮挡交互（<code>pointer-events:none</code>）。</li>
   <li>这是原型做法：生产应给 Vela 一个 <code>symbolLabel</code> / 描述槽，或把事件标题作为 <code>SymbolInfo</code> 的展示字段，避免 host 直接改 Vela DOM。</li>
   <li><b>翻译：</b>Polymarket Gamma/CLOB 没有本地化字段，<code>question</code> 只有英文；原型显示原文。要中文，host 侧翻译并缓存成 <code>questionZh</code>，图表优先读 <code>questionZh ?? question</code>。</li>
 </ul>
@@ -2102,15 +2189,16 @@ hr { height: 1px; margin: 34px 0; border: 0; background: var(--line); }
   <li><b>底部</b>：<code>sum 100%</code>、来源；偏离 1 超过阈值时标「盘口/流动性异常」，但不要说成套利机会。</li>
 </ul>
 
-<h3>5.7 多结果叠加（P1）</h3>
+<h3>5.7 多 outcome 叠加（P1）</h3>
 <div class="callout warn">
   <span class="label">Vela 的 Compare 不够用</span>
   <p>Vela 内建 <code>addCompare(symbol, 'same')</code> 会调用 <code>ensurePercentForCompare()</code> 把 <code>scaleMode</code> 切到 <code>percent</code>：它比较的是「相对首根可见 bar 的涨跌%」，不是绝对概率。<code>new-scale</code> / <code>new-pane</code> 也不是「同一条 0–100% 轴上的多条概率线」。</p>
 </div>
 <ul>
-  <li><b>用 native indicator 的多序列能力</b>：注册一个 <code>catalog:false</code> 的 native，<code>overlay:true</code>、<code>paneHint:'price'</code>，一次 <code>emit</code> 多条 raw series；每条按当前 chart bars 对齐，持有上一个已知概率（step）。</li>
+  <li><b>多 outcome 目录</b>：Gamma <code>/markets</code> 给二元市场；多 outcome 在 <code>/events</code> 里，一个 <code>negRisk</code> 事件下每个 leg 的 Yes 价格是一个 outcome 概率。现在两路都拉，事件最多取 8 个 outcome。</li>
+  <li><b>用 native indicator 的多序列能力</b>：注册一个 <code>catalog:false</code> 的 native，<code>overlay:true</code>、<code>paneHint:'price'</code>、<code>legend:false</code>，一次 <code>emit</code> 多条 raw series；每条按当前 chart bars 对齐，持有上一个已知概率（step）。</li>
   <li><b>数据</b>：选中 outcome 走主图；其他 outcome 的点由 host 预先取好，native 只做时间对齐，不额外打 provider。</li>
-  <li><b>样式</b>：颜色与 outcomes 行一致；主图线保持选中 outcome 的粗线，叠加线 1.5px；轴仍由 probability formatter 负责。</li>
+  <li><b>样式</b>：颜色与 outcomes 行一致；主图线保持选中 outcome 的粗线，叠加线 1.5px；图内 legend 逐项列出所有 outcome 概率并高亮选中项。</li>
   <li><b>取舍</b>：叠加会把轴拉到所有 outcome 的范围内，选中线可能被压缩；默认开是为了让「另一个 outcome」一眼可见，用户可关。outcome 很多时先只画前 N 个，并在面板里说明。</li>
 </ul>
 </section>
@@ -2217,9 +2305,9 @@ hr { height: 1px; margin: 34px 0; border: 0; background: var(--line); }
 
 <h3>7.7 叠加</h3>
 <ul>
-  <li>默认开。加载时先补齐同一事件全部 outcome 的历史，再挂 native indicator；关闭时移除，恢复单线。</li>
+  <li>默认开。加载时先补齐同一事件全部 outcome 的历史（二元 2 个；多元来自 <code>/events</code> 的 <code>negRisk</code> legs），再挂 native indicator；关闭时移除，恢复单线。</li>
   <li>切换 outcome 时，叠加排除当前 outcome；主图线仍是最粗的选中线，叠加线 1.5px。</li>
-  <li>颜色与 outcomes 行一致；叠加期间轴可能被拉宽，所以保留开关让用户关闭。outcome 超过 8 个时只画前 8 个并在面板里说明。</li>
+  <li>颜色与 outcomes 行一致；图内 legend 逐项列出每个 outcome 的概率并高亮当前项。叠加期间轴可能被拉宽，所以保留开关让用户关闭。outcome 超过 8 个时只画前 8 个并在面板里说明。</li>
 </ul>
 
 <h3>7.8 持久化</h3>
@@ -2313,10 +2401,11 @@ interface SymbolInfo {
 <h3>9.2 host 侧：事件与 outcome 不进 Vela</h3>
 <pre><code>// dsh-invest 的扩展面（不进 SymbolInfo 的 Vela 契约）
 interface PredictionOutcome {
-  eventId: string;          // 同一事件的分组键；Polymarket 用 marketId
+  eventId: string;          // 同一事件的分组键；二元用 marketId，多 outcome 用 Gamma eventId
   outcomeIndex: number;     // 0, 1, …
-  label: string;            // Yes / No / 候选人
+  label: string;            // Yes / No / 候选人 / 区间
   probability: number;      // 0–1
+  marketId?: string;        // 多 outcome 事件里该 outcome 对应的 leg marketId
   changePp24h?: number;     // 百分点，已经换算好
 }
 
@@ -2351,7 +2440,8 @@ deltaPp = (probabilityNow - probabilityThen) * 100
     <tr><td>当前概率 / Δpp</td><td><code>snapshot</code> / 最后两根 bar</td><td>有 <code>price</code> / <code>changePct</code></td><td>重算 pp；缺失时 <code>—</code></td></tr>
     <tr><td>事件问题 / outcome</td><td><code>catalog</code> 行的 description</td><td>已有「问题 · outcome」</td><td>拆成结构化 eventId / label，或 host 解析</td></tr>
     <tr><td>结算时间 / 来源</td><td><code>detail</code> 的 profile facts</td><td>已有 endDate/规则</td><td>进 <code>PredictionMeta.resolution</code></td></tr>
-    <tr><td>同事件全部 outcome</td><td><code>catalog</code> 同一 marketId 的行</td><td>目录按成交额分页</td><td>按 eventId 聚合；目录外的市场按已知 ticker 补</td></tr>
+    <tr><td>多 outcome 事件</td><td>Gamma <code>/events</code> 的 <code>negRisk:true</code> 事件；每个 leg 取第一个 outcomePrice / 第一个 clobTokenId（Yes）</td><td>原型已拉 <code>/events?limit=25</code>，最多取 8 个 outcome</td><td>按 eventId 建 <code>PredictionMeta.outcomes</code>；大事件只取前 8 个</td></tr>
+    <tr><td>同事件全部 outcome</td><td>二元用 <code>catalog</code> 同一 marketId 的行；多元用 <code>/events</code> 的 legs</td><td>目录按成交额分页</td><td>按 eventId 聚合；目录外的市场按已知 ticker 补</td></tr>
   </tbody>
 </table>
 </div>
@@ -2471,7 +2561,7 @@ function installProbabilityAxis(chart: Vela, info: SymbolInfo): void {
 <h3>11.3 预测市场面板与状态条</h3>
 <ul>
   <li>预测市场面板用 <code>registerSidePanel</code> 注册，内容由 host 渲染；数据来自 <code>PredictionMeta</code> 与当前 cell 的 symbol info。</li>
-  <li>左上角 symbol 是 host 侧 patch 的 Vela symbol 槽：问题在上、outcome 在下；<code>POLYMARKET · marketId.outcomeIndex</code> 与对比 outcome 进 native indicator legend（per-instance <code>shortTitle</code>）。点击 symbol 打开面板里的市场选择器；窄屏恢复 ticker。</li>
+  <li>左上角 symbol 是 host 侧 patch 的 Vela symbol 槽：问题在上、outcome 在下；<code>POLYMARKET · marketId.outcomeIndex</code> 与每个 outcome 的概率进图内 custom outcome legend（native legend 关闭）。点击 symbol 打开面板里的市场选择器；窄屏恢复 ticker。</li>
   <li>状态条优先用 Vela 的 status line parts；如果 Vela 不提供 probability part，就在画布下方加一条 host dock strip（<code>ctx.dockStrip</code> 或页面自己的行），不要覆盖 Vela 的 canvas。</li>
   <li>所有文案走 <code>t()</code>；Vela chrome 文案走 <code>msg()</code>。新增 key 进 <code>i18nZh/En</code>。</li>
 </ul>
@@ -2494,7 +2584,7 @@ chart.marks.add({
 <h3>11.5 预测市场面板</h3>
 <ul>
   <li>用 <code>registerSidePanel</code> 注册一个 <code>dsh-invest.prediction</code> 面板，标题「预测市场」；内容包含市场选择器、主读数、outcomes、叠加开关与来源。</li>
-  <li>选择器是自定义 searchable combobox：trigger 在面板内，popover portal 到 <code>body</code>（避免被 panel 的滚动/裁剪）；选中后走 <code>chart.setMarket({ symbol: 'venue:ticker' })</code>。</li>
+  <li>选择器是自定义 searchable combobox：trigger 在面板内，popover portal 到 <code>body</code>（避免被 panel 的滚动/裁剪）；选中后走 <code>chart.setMarket({ symbol: 'venue:ticker' })</code>。多 outcome 事件在行内标 <code>N outcomes</code>，来自 Gamma <code>/events</code>。</li>
   <li>数据来自 <code>PredictionMeta.outcomes</code>；当前行用 <code>aria-current</code> + 强调条；行颜色与叠加线一致。</li>
   <li>不直接改文档；由现有 <code>onMarketChange</code> 落盘。面板宽度与开合由 Vela 的 panel 状态保存；不额外写 localStorage。</li>
 </ul>
@@ -2506,13 +2596,14 @@ chart.marks.add({
   <li>不要在一次 workspace 级别设置里写死某个 symbol 的 probability，除非全是同一事件。</li>
 </ul>
 
-<h3>11.7 多结果叠加</h3>
-<p>Vela 的 <code>addCompare(symbol, 'same')</code> 会强制 percent scale，不能用；这里注册一个 <code>catalog:false</code> 的 native indicator，一次 emit 多条 raw series：</p>
+<h3>11.7 多 outcome 叠加</h3>
+<p>Vela 的 <code>addCompare(symbol, 'same')</code> 会强制 percent scale，不能用；这里注册一个 <code>catalog:false</code>、<code>legend:false</code> 的 native indicator，一次 emit 多条 raw series：</p>
 <pre><code>registerNativeIndicator({
   type: 'prediction-outcomes',
   overlay: true,
   paneHint: 'price',
   catalog: false,
+  legend: false,
   inputsSchema: () =&gt; [],
   defaultInputs: () =&gt; ({}),
   create: () =&gt; ({
@@ -2534,6 +2625,8 @@ chart.marks.add({
 <ul>
   <li>其他 outcome 的点由 host 预先取好，native 只做时间对齐（bar 时间 ≤ 当前时间就持有上一个值），不额外打 provider。</li>
   <li>开关打开时补齐全部 outcome 历史，再 <code>addNativeIndicator</code>；关闭时 <code>handle.remove()</code>。</li>
+  <li>多 outcome 来自 Gamma <code>/events</code>：<code>negRisk:true</code>、每个 leg 取 Yes token / first outcomePrice；最多 8 个 outcome。二元市场仍来自 <code>/markets</code>。</li>
+  <li><code>legend:false</code> 关掉原生 legend；host 在 chart cell 左上角画每个 outcome 的概率 chip，当前选中项用实心点/outcome 色/淡底高亮，避免「标题 + 单值」的歧义。</li>
   <li>超过 8 个 outcome 只画前 8 个；轴可能被拉宽，面板要说明这是叠加的代价。</li>
 </ul>
 </section>
@@ -2555,8 +2648,8 @@ chart.marks.add({
     <div class="p">P1</div>
     <div>
       <h4>预测市场面板 + 叠加 + 结算状态</h4>
-      <p>把标题/读数/选择器/outcomes 合并进一个「预测市场」side panel；自定义 searchable market picker；native indicator 叠加其它 outcome 的原始概率；结算竖线、倒计时、终态；stale 与无成交。</p>
-      <div class="out">验收：选择器可搜索/键盘操作；叠加默认开、可关；切换 outcome 不丢范围；结算后停止轮询并冻结。</div>
+      <p>把标题/读数/选择器/outcomes 合并进一个「预测市场」side panel；自定义 searchable market picker；目录接 Gamma <code>/events</code> 的多 outcome 事件；native indicator 叠加其它 outcome 的原始概率；图内 legend 逐项列概率并高亮当前项；结算竖线、倒计时、终态；stale 与无成交。</p>
+      <div class="out">验收：选择器可搜索/键盘操作；二元与多 outcome 都能切；叠加默认开、可关；图内 legend 逐项概率且高亮当前；切换 outcome 不丢范围；结算后停止轮询并冻结。</div>
     </div>
   </div>
   <div class="phase">
@@ -2599,7 +2692,9 @@ chart.marks.add({
 
 <h3>13.2 行为</h3>
 <ul class="checklist">
-  <li>左上角 symbol 是「问题在上、outcome 在下」，不带 venue/ticker/timeframe/概率；venue/ticker/对比 outcome 在 native indicator legend 里。</li>
+  <li>目录同时包含 <code>/markets</code> 二元与 <code>/events</code> 多 outcome；多 outcome 行标 <code>N outcomes</code>，默认可落在多 outcome 事件。</li>
+  <li>左上角 symbol 是「问题在上、outcome 在下」，不带 venue/ticker/timeframe/概率；venue/ticker 与各 outcome 概率在图内 outcome legend 里。</li>
+  <li>图内 legend 每个 outcome 一个 chip + 自己的概率；当前 symbol 的 chip 高亮，不能出现「No vs Yes 32.1%」这种单值歧义。</li>
   <li>标题/读数/选择器/outcomes 全在「预测市场」面板里，画布上方不再有第二行 header。</li>
   <li>市场选择器可搜索、可用 <code>↑</code>/<code>↓</code>/<code>Enter</code>/<code>Esc</code>，打开时滚到当前市场。</li>
   <li>叠加开关默认开；同一事件其他 outcome 以 raw 0–1 曲线叠加；关闭后恢复单线；不使用 Vela Compare 的 percent scale。</li>
@@ -2814,7 +2909,9 @@ interface PredictionMeta {
     <tr><td>D11</td><td>标题/读数合并进「预测市场」面板</td><td>不另起一行 header；选择器、63%、outcomes、叠加都在侧栏</td><td>画布上方再放一条 host header：占高度、与 Vela 顶栏重复</td></tr>
     <tr><td>D12</td><td>自定义 searchable 市场 picker</td><td>100 个市场需要搜索与键盘；原生 select 不能承载问题文本与概率</td><td>原生 <code>&lt;select&gt;</code>：样式不可控、移动端体验差</td></tr>
     <tr><td>D13</td><td>叠加用 native indicator 多序列</td><td>Vela Compare 的 <code>same</code> 强制 percent 归一化，不是绝对概率</td><td>Compare same：把 63% 重标成相对涨跌；new-scale/new-pane：不是同轴</td></tr>
-    <tr><td>D14</td><td>symbol 只留问题 + outcome，身份进 legend</td><td>symbol 是复合槽，不能换成简单 action；问题+outcome 放原生按钮，venue/ticker 用 native indicator 的 per-instance <code>shortTitle</code>。原型 patch 按钮内容，生产应收口到 Vela 的 symbolLabel/描述槽。</td><td>把 venue/ticker 继续塞 symbol：问题被挤掉；纯 host overlay：DOM 上仍是两块</td></tr>
+    <tr><td>D14</td><td>symbol 只留问题 + outcome，身份与各 outcome 概率进图内 legend</td><td>symbol 是复合槽，不能换成简单 action；问题+outcome 放原生按钮，venue/ticker + 概率用 custom legend。原型 patch 按钮内容，生产应收口到 Vela 的 symbolLabel/描述槽。</td><td>把 venue/ticker 继续塞 symbol：问题被挤掉；继续用 native legend：单值歧义</td></tr>
+    <tr><td>D15</td><td>多 outcome 从 <code>/events</code> 取</td><td>Gamma 的 <code>/markets</code> 顶层列表主要是二元；<code>negRisk:true</code> 事件下的 legs 才是同事件多 outcome，取每个 leg 的 Yes price/token，最多 8 个</td><td>把时间阶梯或同场 props 当 outcome：概率和不为 1，曲线没有互斥语义</td></tr>
+    <tr><td>D16</td><td>图内 legend 用 custom chips，关闭 native legend</td><td>native legend 只有标题 + 一个值，无法逐项显示并高亮；custom legend 在 chart cell 左上角列每个 outcome 概率</td><td>继续用 native legend：No 选中时 32.1% 会被误读成 No 的概率</td></tr>
   </tbody>
 </table>
 </div>
@@ -2895,6 +2992,7 @@ interface PredictionMeta {
   var DARK_COLORS = ['#63d6a3', '#ff8a80', '#c4b5fd', '#f0b35c', '#93b4ff', '#7ee3d3', '#f9a8d4', '#bef264'];
   var symbolButton = null;
   var symbolObserver = null;
+  var legendEl = null;
   var state = {
     markets: [],
     market: null,
@@ -2972,6 +3070,42 @@ interface PredictionMeta {
       closed: row.closed === true,
       tick: numberOf(row.orderPriceMinTickSize) || 0.01,
       volume24h: numberOf(row.volume24hr) || 0,
+      kind: outcomes.length > 2 ? 'multi' : 'binary',
+    };
+  }
+
+  function parseEvent(row) {
+    if (row === null || row.negRisk !== true) return undefined;
+    var legs = Array.isArray(row.markets) ? row.markets : [];
+    var outcomes = [];
+    var tokens = [];
+    var prices = [];
+    for (var i = 0; i < legs.length; i += 1) {
+      var leg = legs[i];
+      if (leg.active === false || leg.closed === true) continue;
+      var legTokens = arrayOf(leg.clobTokenIds);
+      var legPrices = arrayOf(leg.outcomePrices).map(numberOf);
+      if (legTokens.length < 2 || !Number.isFinite(legPrices[0])) continue;
+      var label = typeof leg.groupItemTitle === 'string' && leg.groupItemTitle.trim() !== '' && leg.groupItemTitle !== 'None'
+        ? leg.groupItemTitle
+        : (typeof leg.question === 'string' && leg.question !== '' ? leg.question : 'Outcome ' + (outcomes.length + 1));
+      outcomes.push(label);
+      tokens.push(String(legTokens[0]));
+      prices.push(legPrices[0]);
+    }
+    if (outcomes.length < 2 || outcomes.length > 8) return undefined;
+    var endDate = typeof row.endDate === 'string' ? Date.parse(row.endDate) : NaN;
+    return {
+      id: String(row.id),
+      question: typeof row.title === 'string' && row.title !== '' ? row.title : 'Event ' + String(row.id),
+      outcomes: outcomes,
+      tokens: tokens,
+      prices: prices,
+      endDate: Number.isFinite(endDate) ? endDate : undefined,
+      closed: row.closed === true,
+      tick: numberOf(legs[0].orderPriceMinTickSize) || 0.01,
+      volume24h: numberOf(row.volume24hr) || 0,
+      kind: 'multi',
     };
   }
 
@@ -3199,6 +3333,27 @@ interface PredictionMeta {
     return best;
   }
 
+  function bestMultiMarket() {
+    var best;
+    for (var m = 0; m < state.markets.length; m += 1) {
+      var market = state.markets[m];
+      if (market.kind !== 'multi' || market.outcomes.length < 3 || market.outcomes.length > 8) continue;
+      var sum = sumOfPrices(market);
+      if (sum === undefined || sum < 0.9 || sum > 1.1) continue;
+      var meaningful = 0;
+      for (var p = 0; p < market.prices.length; p += 1) {
+        if (Number.isFinite(market.prices[p]) && market.prices[p] >= 0.05) meaningful += 1;
+      }
+      if (meaningful < 2) continue;
+      var index = bestOutcome(market);
+      var price = market.prices[index];
+      if (!Number.isFinite(price)) continue;
+      var score = Math.abs(price - 0.5) + (market.outcomes.length - 3) * 0.01;
+      if (best === undefined || score < best.score) best = { marketIndex: m, outcomeIndex: index, score: score };
+    }
+    return best;
+  }
+
   function resolutionOf(market) {
     if (market.closed) return { main: 'resolved', sub: market.endDate === undefined ? '' : dateText(market.endDate) };
     if (market.endDate === undefined) return { main: 'resolution date unknown', sub: '' };
@@ -3364,6 +3519,7 @@ interface PredictionMeta {
     $('pm-status-source').textContent = 'source Polymarket';
     $('pm-status-updated').textContent = points.length > 0 ? 'as of ' + timeText(points[points.length - 1].time) : 'updated —';
     ensureSymbolDetail();
+    ensureOutcomeLegend();
   }
 
   function renderSymbolDetail() {
@@ -3416,6 +3572,55 @@ interface PredictionMeta {
       symbolObserver.observe(button, { childList: true, subtree: true, characterData: true });
     }
     renderSymbolDetail();
+  }
+
+  function renderOutcomeLegend() {
+    if (legendEl === null || state.market === null) return;
+    var market = state.market;
+    legendEl.replaceChildren();
+    var head = document.createElement('div');
+    head.className = 'pm-legend-head';
+    head.textContent = 'POLYMARKET · ' + market.id + '.' + state.index;
+    var items = document.createElement('div');
+    items.className = 'pm-legend-items';
+    for (var i = 0; i < market.outcomes.length; i += 1) {
+      var points = cachedHistory(market.tokens[i]);
+      var price = points !== undefined && points.length > 0 ? points[points.length - 1].price : market.prices[i];
+      var item = document.createElement('span');
+      item.className = 'pm-legend-item' + (i === state.index ? ' active' : '');
+      item.style.setProperty('--c', colorOf(i));
+      var dot = document.createElement('span');
+      dot.className = 'dot';
+      var label = document.createElement('span');
+      label.className = 'pm-legend-label';
+      label.textContent = market.outcomes[i] || '—';
+      var value = document.createElement('b');
+      value.textContent = probabilityText(price, market);
+      item.appendChild(dot);
+      item.appendChild(label);
+      item.appendChild(value);
+      items.appendChild(item);
+    }
+    legendEl.appendChild(head);
+    legendEl.appendChild(items);
+    legendEl.title = market.question;
+    legendEl.setAttribute('aria-label', market.question + '，' + market.outcomes.map(function (outcome, index) {
+      return outcome + ' ' + probabilityText(market.prices[index], market);
+    }).join('，'));
+  }
+
+  function ensureOutcomeLegend() {
+    if (state.ws === null) return;
+    var cell = document.querySelector('#pm-workspace .vela-cell');
+    if (cell === null) return;
+    var el = cell.querySelector('.pm-legend');
+    if (el === null) {
+      el = document.createElement('div');
+      el.className = 'pm-legend';
+      cell.appendChild(el);
+    }
+    legendEl = el;
+    renderOutcomeLegend();
   }
 
   function openPickerFromTopbar() {
@@ -3477,6 +3682,7 @@ interface PredictionMeta {
     paneHint: 'price',
     overlay: true,
     catalog: false,
+    legend: false,
     inputsSchema: function () { return []; },
     defaultInputs: function () { return {}; },
     create: function () {
@@ -3492,7 +3698,6 @@ interface PredictionMeta {
           if (ctx === undefined || ctx === null) return;
           var bars = ctx.bars();
           var series = [];
-          var labels = [];
           for (var i = 0; i < state.overlaySeries.length; i += 1) {
             var item = state.overlaySeries[i];
             if (item.index === state.index) continue;
@@ -3508,7 +3713,6 @@ interface PredictionMeta {
               }
               points[b] = { time: time, value: last };
             }
-            labels.push(item.label);
             series.push({
               id: 'pm-outcome-' + item.index,
               title: item.label,
@@ -3518,15 +3722,7 @@ interface PredictionMeta {
               style: { color: colorOf(item.index), width: 1.5 },
             });
           }
-          var selected = state.market ? (state.market.outcomes[state.index] || '') : '';
-          var identity = state.market ? 'POLYMARKET · ' + state.market.id + '.' + state.index : 'Outcome overlay';
-          var compare = labels.length === 1
-            ? ' · ' + selected + ' vs ' + labels[0]
-            : labels.length > 1
-              ? ' · ' + selected + ' vs ' + labels.length + ' outcomes'
-              : '';
-          var shortTitle = identity + compare;
-          ctx.emit({ title: 'Outcome overlay · ' + shortTitle, shortTitle: shortTitle, series: series, paneHint: 'price' });
+          ctx.emit({ title: 'Outcome overlay', series: series, paneHint: 'price' });
         },
       };
     },
@@ -3595,6 +3791,7 @@ interface PredictionMeta {
       return state.chart.ready().then(function () {
         try { state.ws.context().togglePanel(PANEL_ID, true); } catch (error) { /* no-op */ }
         ensureSymbolDetail();
+        ensureOutcomeLegend();
         return true;
       });
     }
@@ -3604,6 +3801,7 @@ interface PredictionMeta {
       timeframe: TIMEFRAME,
     })).then(function () {
       ensureSymbolDetail();
+      ensureOutcomeLegend();
       return true;
     });
   }
@@ -3661,6 +3859,7 @@ interface PredictionMeta {
       ensureOverlayData(market).then(function () {
         if (seq !== state.seq) return;
         renderOutcomesPanel(market);
+        renderOutcomeLegend();
         syncOverlay();
       }).catch(function (error) {
         if (seq !== state.seq) return;
@@ -3741,14 +3940,23 @@ interface PredictionMeta {
       button.setAttribute('role', 'option');
       button.setAttribute('aria-selected', row.index === state.marketIndex ? 'true' : 'false');
       button.dataset.highlight = r === state.pickerHighlight ? 'true' : 'false';
+      var qwrap = document.createElement('span');
+      qwrap.className = 'q-wrap';
       var q = document.createElement('span');
       q.className = 'q';
       q.textContent = row.market.question;
+      qwrap.appendChild(q);
+      if (row.market.kind === 'multi') {
+        var kind = document.createElement('span');
+        kind.className = 'pm-picker-kind';
+        kind.textContent = row.market.outcomes.length + ' outcomes';
+        qwrap.appendChild(kind);
+      }
       var p = document.createElement('span');
       p.className = 'p';
       var best = bestOutcome(row.market);
       p.textContent = probabilityText(row.market.prices[best], row.market);
-      button.appendChild(q);
+      button.appendChild(qwrap);
       button.appendChild(p);
       (function (index) {
         button.addEventListener('click', function () { chooseMarket(index); });
@@ -3863,13 +4071,23 @@ interface PredictionMeta {
     clearError();
     setLoading(true);
     setStatus('loading');
-    var url = GAMMA + '/markets?limit=100&active=true&closed=false&enableOrderBook=true&order=volumeNum&ascending=false';
-    var rows = await fetchJson(url);
-    state.markets = (Array.isArray(rows) ? rows : [])
-      .map(parseMarket)
-      .filter(function (market) { return market !== undefined && market.closed !== true; });
+    var marketsUrl = GAMMA + '/markets?limit=100&active=true&closed=false&enableOrderBook=true&order=volumeNum&ascending=false';
+    var eventsUrl = GAMMA + '/events?limit=25&active=true&closed=false&order=volume24hr&ascending=false';
+    var loaded = await Promise.all([
+      fetchJson(marketsUrl),
+      fetchJson(eventsUrl).catch(function () { return []; }),
+    ]);
+    var rows = Array.isArray(loaded[0]) ? loaded[0] : [];
+    var eventRows = Array.isArray(loaded[1]) ? loaded[1] : [];
+    var multi = eventRows.map(parseEvent).filter(function (market) {
+      return market !== undefined && market.closed !== true;
+    });
+    var binary = rows.map(parseMarket).filter(function (market) {
+      return market !== undefined && market.closed !== true;
+    });
+    state.markets = multi.concat(binary);
     if (state.markets.length === 0) throw new Error('Gamma 没有返回可画的活跃市场。');
-    var best = bestMarket();
+    var best = bestMultiMarket() || bestMarket();
     state.marketIndex = best.marketIndex;
     state.market = state.markets[best.marketIndex];
     state.index = best.outcomeIndex;
