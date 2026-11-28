@@ -6,8 +6,7 @@
  * 注册表 → 全部分类页 → 注册表 的循环 import。
  *
  * `coverage` 是**诚实**的一部分：它说明这个分类当前能画多少，不是「规划」。
- * 只有 provider 真的供数了才写 `full` / `partial`；没有就写 `none` 并给出
- * `providerKey`，缺口页据此说明需要装什么。
+ * 只有 provider 真的供数了才写 `full` / `partial`；没有就写 `none`。
  *
  * @module dsh-invest-market/client/category-meta
  */
@@ -68,7 +67,6 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     id: 'hk',
     titleKey: 'category.hk',
     summaryKey: 'category.hk.summary',
-    providerKey: 'category.hk.provider',
     coverage: 'partial',
     datasets: ['sina:hk'],
   },
@@ -76,7 +74,6 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     id: 'us',
     titleKey: 'category.us',
     summaryKey: 'category.us.summary',
-    providerKey: 'category.us.provider',
     coverage: 'partial',
     datasets: ['sina:us'],
   },
@@ -84,7 +81,6 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     id: 'crypto',
     titleKey: 'category.crypto',
     summaryKey: 'category.crypto.summary',
-    providerKey: 'category.crypto.provider',
     coverage: 'full',
     datasets: ['coingecko:top-coins'],
   },
@@ -92,7 +88,6 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     id: 'etf',
     titleKey: 'category.etf',
     summaryKey: 'category.etf.summary',
-    providerKey: 'category.etf.provider',
     coverage: 'partial',
     datasets: ['eastmoney:etf-quotes'],
   },
@@ -100,7 +95,6 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     id: 'futures',
     titleKey: 'category.futures',
     summaryKey: 'category.futures.summary',
-    providerKey: 'category.futures.provider',
     coverage: 'partial',
     datasets: ['sina:futures'],
   },
@@ -108,7 +102,6 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     id: 'gold',
     titleKey: 'category.gold',
     summaryKey: 'category.gold.summary',
-    providerKey: 'category.gold.provider',
     coverage: 'full',
     datasets: ['sina:metals'],
   },
@@ -116,7 +109,6 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     id: 'convertible',
     titleKey: 'category.convertible',
     summaryKey: 'category.convertible.summary',
-    providerKey: 'category.convertible.provider',
     coverage: 'partial',
     datasets: ['sina:convertibles'],
   },

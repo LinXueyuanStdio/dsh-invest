@@ -172,11 +172,6 @@ export function CryptoTab(props: MarketTabProps): ReactNode {
           <ModuleSlot prefs={prefs} id="c.losers">{board(t('crypto.losers'), 'coin-losers', losers)}</ModuleSlot>
         </div>
       </Section>
-
-      <section className="dsh-invest-market-provider-note" aria-label={t('category.provider.title')}>
-        <h3 className="dsh-invest-market-provider-note-title">{t('category.provider.title')}</h3>
-        <p className="dsh-invest-market-provider-note-body">{t('crypto.note')}</p>
-      </section>
     </div>
   );
 }

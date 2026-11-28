@@ -121,11 +121,6 @@ export function ConvertibleTab(props: MarketTabProps): ReactNode {
           <ModuleSlot prefs={prefs} id="cb.losers">{board(t('convertible.losers'), 'cb-losers', losers)}</ModuleSlot>
         </div>
       </Section>
-
-      <section className="dsh-invest-market-provider-note" aria-label={t('category.provider.title')}>
-        <h3 className="dsh-invest-market-provider-note-title">{t('category.provider.title')}</h3>
-        <p className="dsh-invest-market-provider-note-body">{t('convertible.note')}</p>
-      </section>
     </div>
   );
 }
