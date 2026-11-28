@@ -15,22 +15,8 @@ import type { CredentialStoreOptions, ProviderCredentials } from './credentials.
 import { describeError } from '../../shared/errors.ts';
 import type { EgressFetch } from '../feed/egress.ts';
 
-/**
- * 执行器 id：`<mode>:<venue>:<marketType>`。
- *
- * testnet/live 共用实现但必须是两个 id；否则凭据、账户、审计会互相覆盖。
- */
-export function executorIdOf(mode: ExecutionMode, venue: string, marketType: string): string {
-  const id = `${mode}:${venue}:${marketType}`;
-  if (venue === '' || marketType === '' || id.includes('::')) throw new TypeError('executor id invalid');
-  return id;
-}
-
-/** 从 id 前缀读 mode；不是三段式 id 时返回 undefined。 */
-export function modeOfExecutorId(id: string): ExecutionMode | undefined {
-  const mode = id.split(':')[0];
-  return mode === 'paper' || mode === 'testnet' || mode === 'live' ? mode : undefined;
-}
+/* 执行器 id 的构造与解析只有一份实现，host 半与浏览器半共用。 */
+export { executorIdOf, modeOfExecutorId } from '../../shared/trading/executor-id.ts';
 
 /** 执行器最小面。 */
 export interface TradingExecutor {
