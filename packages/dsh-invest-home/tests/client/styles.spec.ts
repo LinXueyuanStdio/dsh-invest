@@ -100,6 +100,14 @@ describe('样式表', () => {
     expect(HOME_CSS).toMatch(/\.dsh-invest-home-tab\[aria-selected='true'\]::after/);
   });
 
+  it('整条快讯都可点:链接的伪元素铺满卡片,焦点与悬停落在整条上', () => {
+    expect(HOME_CSS).toMatch(
+      /\.dsh-invest-home-feed-item\.is-link \.dsh-invest-home-feed-item-title a::after\s*\{[^}]*position:\s*absolute[^}]*inset:\s*0/,
+    );
+    expect(HOME_CSS).toMatch(/\.dsh-invest-home-feed-item\.is-link:focus-within\s*\{[^}]*outline:/);
+    expect(HOME_CSS).toMatch(/\.dsh-invest-home-feed-item\.is-link:hover\s*\{[^}]*background:\s*var\(--home-hover\)/);
+  });
+
   it('宽容器里信息流按列排,列数随容器变多', () => {
     // 一列 flex 在 2000px 的页面上是一条横跨整页的标题;900px 起改网格。
     const at = (minWidth: number): string => {
