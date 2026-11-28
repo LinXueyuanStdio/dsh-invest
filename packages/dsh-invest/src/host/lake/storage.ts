@@ -16,8 +16,8 @@
 import { readdir, stat, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import { thresholdReached } from './compact.ts';
-import { parseSeriesId } from './paths.ts';
-import type { LakeCache } from './types.ts';
+import { parseSeriesId, seriesIdOf } from './paths.ts';
+import type { LakeCache, SeriesKey } from './types.ts';
 
 /** 存储汇总依赖。 */
 export interface StorageDeps {
@@ -25,7 +25,7 @@ export interface StorageDeps {
   readonly cache: LakeCache;
   readonly now?: () => number;
   /** 当前 Intent 想要的序列；即使还没索引，也要出现在汇总里（0 字节）。 */
-  readonly knownSeries?: readonly string[];
+  readonly knownSeries?: readonly SeriesKey[];
 }
 
 /** 字节分解。 */
@@ -145,14 +145,12 @@ async function computeStorageSnapshot(deps: StorageDeps): Promise<StorageSnapsho
     }
   }
 
-  for (const seriesId of new Set(deps.knownSeries ?? [])) {
+  const known = new Map<string, SeriesKey>();
+  for (const key of deps.knownSeries ?? []) {
+    try { known.set(seriesIdOf(key), key); } catch { /* 非法路径段 */ }
+  }
+  for (const [seriesId, key] of known) {
     if (seen.has(seriesId)) continue;
-    let key;
-    try {
-      key = parseSeriesId(seriesId);
-    } catch {
-      continue;
-    }
     unindexed += 1;
     const bucketKey = `${key.venue}:${key.marketType}`;
     const bucket = markets.get(bucketKey) ?? {
@@ -194,7 +192,7 @@ async function computeStorageSnapshot(deps: StorageDeps): Promise<StorageSnapsho
       tailBytes: candidates.reduce((sum, candidate) => sum + candidate.tailBytes, 0),
     },
     cache: { bytes: cacheBytes, series: deps.cache.seriesCount() },
-    series: { total: indexed + unindexed, indexed, unindexed, unknown: 0, wanted: new Set(deps.knownSeries ?? []).size },
+    series: { total: indexed + unindexed, indexed, unindexed, unknown: 0, wanted: known.size },
     freeBytes: await freeBytesOf(deps.root),
   };
 }

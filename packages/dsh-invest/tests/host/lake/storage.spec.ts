@@ -75,9 +75,9 @@ describe('lake storage 汇总', () => {
     await writePart(key, [bar(T0, 1, 1, 1, 1)]);
     await indexSeries({ root, cache: lake, warn: () => {} }, key);
     const wanted = [
-      'binance:usdm:BTCUSDT:trade:5m',
-      'binance:usdm:ETHUSDT:trade:5m',
-    ];
+      { venue: 'binance', marketType: 'usdm', symbol: 'BTCUSDT', kind: 'trade', tf: '5m' },
+      { venue: 'binance', marketType: 'usdm', symbol: 'ETHUSDT', kind: 'trade', tf: '5m' },
+    ] as const;
     const snapshot = await storageSnapshot({ root, cache: lake, knownSeries: wanted, now: () => T0 + DAY });
     expect(snapshot.series).toMatchObject({ total: 2, indexed: 1, unindexed: 1 });
     expect(snapshot.markets).toHaveLength(1);

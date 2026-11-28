@@ -112,12 +112,20 @@ export async function listSeries(cache: LakeCache, query: { venue?: string; symb
       if (query.symbol !== undefined && key.symbol !== query.symbol) return false;
       return true;
     })
-    .map((state) => ({
-      seriesId: state.seriesId,
-      firstTs: state.firstTs,
-      lastTs: state.lastTs,
-      parts: state.parts,
-      tailRows: state.tailRows,
-      bytes: state.bytes,
-    }));
+    .map((state) => {
+      const key = seriesKeyOf(state);
+      return {
+        seriesId: state.seriesId,
+        venue: key?.venue ?? '',
+        marketType: key?.marketType ?? '',
+        symbol: key?.symbol ?? '',
+        kind: key?.kind ?? '',
+        tf: key?.tf ?? '',
+        firstTs: state.firstTs,
+        lastTs: state.lastTs,
+        parts: state.parts,
+        tailRows: state.tailRows,
+        bytes: state.bytes,
+      };
+    });
 }

@@ -224,6 +224,12 @@ export interface SeriesState extends SeriesFacts {
 /** 控制面列序列时的摘要。 */
 export interface SeriesSummary {
   seriesId: string;
+  /** 五段身份；旧行回填前可能是空串，调用方应优先用它而不是拆 seriesId。 */
+  venue: string;
+  marketType: string;
+  symbol: string;
+  kind: string;
+  tf: string;
   firstTs: number;
   lastTs: number;
   parts: number;

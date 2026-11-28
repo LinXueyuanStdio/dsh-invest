@@ -45,6 +45,15 @@ describe('lake reconcile', () => {
     cache.close();
   });
 
+  it('摘要带五段身份，调用方不用再拆 seriesId', async () => {
+    const path = await setup();
+    const cache = openLakeCache({ path, lakeRoot: root, now: () => 1, warn: () => {} });
+    await reconcileAll({ root, cache, warn: () => {} });
+    const [summary] = await listSeries(cache, { venue: 'binance' });
+    expect(summary).toMatchObject({ venue: 'binance', marketType: 'usdm', symbol: 'BTCUSDT', kind: 'trade', tf: '5m' });
+    cache.close();
+  });
+
   it('目录消失时删除幽灵行', async () => {
     const path = await setup();
     const cache = openLakeCache({ path, lakeRoot: root, now: () => 1, warn: () => {} });

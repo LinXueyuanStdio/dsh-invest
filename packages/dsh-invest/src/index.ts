@@ -116,7 +116,7 @@ import type { ConnectionSocket } from './shared/invest/stream.ts';
 import type { EgressPort } from './shared/invest/manifest.ts';
 import { createLakeReader } from './host/lake/venues/reader.ts';
 import { handleLakeRoute, type LakeRouteDeps } from './host/lake/routes.ts';
-import { parseSeriesId } from './host/lake/paths.ts';
+import type { SeriesKey, Timeframe } from './host/lake/types.ts';
 import { createBarsDiskCache, type BarsDiskCache } from './host/feed/bars-cache.ts';
 import { tickerOf } from './host/feed/live.ts';
 import {
@@ -3353,16 +3353,16 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     if (reader === undefined) return undefined;
     try {
       const listed = await reader.listSeries({ venue, symbol: paperLakeSymbolOf(instrumentId) });
-      const candidates: Array<{ key: ReturnType<typeof parseSeriesId>; lastTs: number }> = [];
+      const candidates: Array<{ key: SeriesKey; lastTs: number }> = [];
       for (const item of listed) {
-        try {
-          const key = parseSeriesId(item.seriesId);
-          if (key.marketType !== marketType || key.kind !== 'trade') continue;
-          if (timeframe !== undefined && key.tf !== timeframe) continue;
-          candidates.push({ key, lastTs: item.lastTs });
-        } catch {
-          // 坏 id 跳过：一条读不出来的序列不该把整次取价变成“没有数据”。
-        }
+        // 摘要自带五段身份；身份列还没回填的行（空串）跳过，与以前解析失败同样处理。
+        if (item.venue === '' || item.marketType === '' || item.symbol === '' || item.kind === '' || item.tf === '') continue;
+        if (item.marketType !== marketType || item.kind !== 'trade') continue;
+        if (timeframe !== undefined && item.tf !== timeframe) continue;
+        candidates.push({
+          key: { venue: item.venue, marketType: item.marketType, symbol: item.symbol, kind: 'trade', tf: item.tf as Timeframe },
+          lastTs: item.lastTs,
+        });
       }
       /*
        * 没指定周期时取**最新**的那条序列,而不是目录里的第一条:目录顺序与
