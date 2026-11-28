@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 vi.mock('../../../src/client/chart/vela-controller.ts', () => import('../chart/fake-vela.ts'));
 
 import { ChartTabsPage, switchToChart } from '../../../src/client/components/chart-tabs-page.tsx';
+import { requestChartActivation, takePendingChartActivation } from '../../../src/client/invest/chart-activation.ts';
 import { DICT_ZH, interpolate } from '../../../src/client/i18n.ts';
 import { mountShell, type FetchInitLike, type FetchLike, type FetchResponseLike, type Shell } from '../../../src/client/shell.ts';
 import type { WebSocketLike } from '../../../src/client/channel/client.ts';
@@ -136,7 +137,7 @@ async function deleteFromAllDialog(slug: string): Promise<void> {
 
 const servers: Array<ReturnType<typeof fakeServer>> = [];
 
-beforeEach(() => { servers.length = 0; });
+beforeEach(() => { servers.length = 0; takePendingChartActivation(); });
 afterEach(() => { servers.length = 0; });
 
 describe('switchToChart', () => {
@@ -164,6 +165,49 @@ describe('switchToChart', () => {
 });
 
 describe('ChartTabsPage', () => {
+  test('导航浮层广播切图：列表就绪时走与标签条相同的切换路径', async () => {
+    const server = fakeServer();
+    servers.push(server);
+    mountWith(server);
+    const view = mount(createElement(ChartTabsPage, { t }));
+    await settle();
+
+    await flush(() => { requestChartActivation('eth'); });
+    await settle();
+
+    const put = server.calls.filter((call) => call.method === 'PUT' && call.url === '/dsh-invest/charts/active').at(-1);
+    expect(put?.body).toBe(JSON.stringify({ active: 'eth', open: ['btc', 'eth'] }));
+    expect(view.query('.dsh-invest-chart-tabs [role="tab"][aria-selected="true"]')?.getAttribute('data-slug')).toBe('eth');
+    view.unmount();
+  });
+
+  test('列表还没到时收到请求：先记下，列表到达后再切', async () => {
+    const server = fakeServer();
+    servers.push(server);
+    mountWith(server);
+    const view = mount(createElement(ChartTabsPage, { t }));
+    // 挂载后立刻请求，此时 GET /charts 还在飞。
+    await flush(() => { requestChartActivation('eth'); });
+    await settle();
+
+    const put = server.calls.filter((call) => call.method === 'PUT' && call.url === '/dsh-invest/charts/active').at(-1);
+    expect(put?.body).toBe(JSON.stringify({ active: 'eth', open: ['btc', 'eth'] }));
+    view.unmount();
+  });
+
+  test('图表页还没挂载就先请求：挂载后取走这条请求', async () => {
+    const server = fakeServer();
+    servers.push(server);
+    mountWith(server);
+    requestChartActivation('eth');
+    const view = mount(createElement(ChartTabsPage, { t }));
+    await settle();
+
+    const put = server.calls.filter((call) => call.method === 'PUT' && call.url === '/dsh-invest/charts/active').at(-1);
+    expect(put?.body).toBe(JSON.stringify({ active: 'eth', open: ['btc', 'eth'] }));
+    view.unmount();
+  });
+
   test('加载后渲染 open 里的 tab，并把当前图挂起来', async () => {
     const server = fakeServer();
     servers.push(server);

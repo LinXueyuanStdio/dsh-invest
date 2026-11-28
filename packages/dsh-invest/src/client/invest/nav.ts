@@ -30,6 +30,18 @@ import type { Translate } from '../i18n.ts';
 import type { RenderSlot } from '../types.ts';
 import type { NavGeometry } from './nav-geometry.ts';
 
+/** 导航按钮浮层拿到的能力。 */
+export interface InvestNavPopoverProps {
+  /** 界面装饰词的翻译函数（与导航条同一门语言）。 */
+  readonly t: Translate;
+  /** 这一项是不是当前页。 */
+  readonly active: boolean;
+  /** 关闭浮层。 */
+  readonly close: () => void;
+  /** 切到这一项页面（不展开浮层）。 */
+  readonly navigate: () => void;
+}
+
 /** 一个一级页面在渲染时拿到的环境。页面组件是零全局假设的。 */
 export interface InvestNavPageProps {
   /** 界面装饰词的翻译函数（与 tab 正文同一门语言）。 */
@@ -88,6 +100,13 @@ export interface InvestNavEntry {
   readonly icon?: (size: number, selected: boolean) => ReactNode;
   /** 页面本体。切到这一项时由页面壳渲染。 */
   readonly component: (props: InvestNavPageProps) => ReactNode;
+  /**
+   * 悬停在按钮上、或当前项再次被点击时展开的浮层。
+   *
+   * 浮层由导航条定位（跟随竖栏/底部横栏换档、跟随滚动与容器尺寸），内容自己
+   * 只需要画列表并调用 `close` / `navigate`。缺席时按钮保持普通切页行为。
+   */
+  readonly popover?: (props: InvestNavPopoverProps) => ReactNode;
 }
 
 /**

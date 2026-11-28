@@ -21,6 +21,7 @@ export const DICT_EN = {
   'sidebar.guideDescription': 'Let DeepSeek Harness create wealth.',
   'nav.label': 'Invest pages',
   'nav.chart': 'Chart',
+  'nav.chartQuick': 'Switch chart',
   'detail.tab.depth': 'Depth',
   'detail.tab.news': 'News',
   'detail.tab.announcements': 'Filings',

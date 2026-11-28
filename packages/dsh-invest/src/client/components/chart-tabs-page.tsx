@@ -16,6 +16,7 @@ import { describeError } from '../../shared/errors.ts';
 import type { LocaleId } from '../../shared/locale.ts';
 import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
+import { subscribeChartActivation, takePendingChartActivation } from '../invest/chart-activation.ts';
 import { OPEN_CHART_SETTINGS_EVENT } from '../chart/extensions.ts';
 import { ChartPage } from './chart-page.tsx';
 import { tickerOf } from './chart-avatar.ts';
@@ -71,6 +72,13 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
   const [importOpen, setImportOpen] = useState(false);
   const [allOpen, setAllOpen] = useState(false);
   const flushRef = useRef<(() => Promise<void>) | undefined>(undefined);
+  /*
+   * 导航条浮层发来的切图请求。浮层与图表页是两棵子树，请求可能在列表到达前
+   * 就到了；先记下，等列表能解释 slug 之后再走与标签条相同的切换路径。
+   */
+  const pendingActivation = useRef<string | null>(null);
+  const listRef = useRef<ChartsList | null>(null);
+  const selectRef = useRef<(slug: string) => void>(() => { /* 挂载后才有效 */ });
 
   const reload = useCallback(async (): Promise<void> => {
     const shell = getShell();
@@ -85,6 +93,18 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
   }, []);
 
   useEffect(() => { void reload(); }, [reload]);
+
+  useEffect(() => {
+    listRef.current = list;
+  }, [list]);
+
+  useEffect(() => subscribeChartActivation((slug) => {
+    if (listRef.current === null) {
+      pendingActivation.current = slug;
+      return;
+    }
+    selectRef.current(slug);
+  }), []);
 
   const open = list?.open ?? [];
   const active = list?.active !== null && list?.active !== undefined && open.includes(list.active)
@@ -116,6 +136,25 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
       timeoutMs: FLUSH_TIMEOUT_MS,
     }, slug);
   }, [activate, active, t]);
+
+  useEffect(() => {
+    selectRef.current = (slug) => { onSelect(slug); };
+  }, [onSelect]);
+
+  /*
+   * 列表刚到达时消费两类请求：页面挂载前记在模块里的，以及挂载后、列表还没
+   * 到时暂存在本地的。只切列表里真的有的 slug，避免一个已经删掉的标签把页面
+   * 带到空状态。
+   */
+  useEffect(() => {
+    if (list === null) return;
+    // 本地暂存与模块暂存只会有一边有值；两边都取走，别留给下一次列表变化。
+    const queued = takePendingChartActivation();
+    const slug = pendingActivation.current ?? queued;
+    if (slug === null || slug === undefined) return;
+    pendingActivation.current = null;
+    if (list.charts.some((chart) => chart.slug === slug)) onSelect(slug);
+  }, [list, onSelect]);
 
   const onClose = useCallback((slug: string): void => {
     const index = open.indexOf(slug);

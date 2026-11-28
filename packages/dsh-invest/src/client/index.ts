@@ -42,6 +42,7 @@ import { ChartNavFill, StrategyNavFill } from './components/nav-fill-icons.tsx';
 import { BUILD_STAMP } from '../shared/about.ts';
 import type { LocaleId } from '../shared/locale.ts';
 import { ChartTabsPage } from './components/chart-tabs-page.tsx';
+import { ChartQuickSwitch } from './components/chart-quick-switch.tsx';
 import { TradingWorkspacePage } from './components/trading-workspace-page.tsx';
 import { InvestTab } from './components/invest-tab.tsx';
 import { makeSettingsCard } from './components/settings-card.tsx';
@@ -735,6 +736,7 @@ export function apply(ctx: ClientCtx): void {
         ? createElement(ChartNavFill, { size })
         : createElement(CandlestickChart, { size, strokeWidth: 1.8, 'aria-hidden': true }),
       component: ChartTabsPage,
+      popover: (props) => createElement(ChartQuickSwitch, props),
     });
     const disposeStrategy = invest.nav.register({
       id: 'strategy',

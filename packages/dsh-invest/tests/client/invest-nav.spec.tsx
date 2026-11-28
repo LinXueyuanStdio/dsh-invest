@@ -516,3 +516,204 @@ describe('InvestApp：导航条是浮层，几何写给页面', () => {
     view.unmount();
   });
 });
+
+/** 与组件一致的悬停延迟（测试只关心这段时间的边界，不复制实现常量）。 */
+const POPOVER_HOVER_MS = 150;
+/** 与组件一致的收起延迟：离开按钮后还要留出挪进浮层的时间。 */
+const POPOVER_CLOSE_MS = 220;
+
+describe('图表按钮的悬停/再次点击浮层', () => {
+  /** 造一个带浮层的导航 + 一块应用容器（浮层定位的参照系）。 */
+  function popoverView(options: {
+    active?: string;
+    dock?: 'rail' | 'bottom';
+    onSelect?: (id: string) => void;
+    onPick?: () => void;
+  } = {}) {
+    const nav = createInvestNav();
+    nav.register({
+      ...entry('chart', 10),
+      popover: (props) => createElement('div', { 'data-testid': 'quick-list' }, [
+        createElement('button', {
+          key: 'pick',
+          type: 'button',
+          className: 'dsh-invest-nav-popover-item',
+          'data-testid': 'pick',
+          'data-active': 'true',
+          onClick: () => { options.onPick?.(); props.close(); },
+        }, 'pick'),
+        createElement('button', {
+          key: 'go',
+          type: 'button',
+          'data-testid': 'go',
+          onClick: props.navigate,
+        }, 'go'),
+      ]),
+    });
+    nav.register(entry('watchlist', 20));
+    const selected: string[] = [];
+    const view = mount(createElement('div', { className: 'dsh-invest-app' }, createElement(InvestNav, {
+      entries: nav.list(),
+      active: options.active ?? 'chart',
+      t,
+      ...(options.dock === undefined ? {} : { dock: options.dock }),
+      onSelect: (id: string) => { selected.push(id); options.onSelect?.(id); },
+    })));
+    return { view, selected, chart: buttons(view)[0]! };
+  }
+
+  /** 模拟「鼠标从外面移进某个元素」。 */
+  function hoverIn(node: Element): void {
+    node.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body }));
+  }
+
+  /** 模拟「鼠标从某个元素移到外面」。 */
+  function hoverOut(node: Element): void {
+    node.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }));
+  }
+
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  test('悬停防抖 150ms 后才展开；数据是展开后异步取的（这里只验证浮层挂载点）', async () => {
+    vi.useFakeTimers();
+    const { view, chart } = popoverView();
+    hoverIn(chart);
+    await flush(() => { vi.advanceTimersByTime(POPOVER_HOVER_MS - 10); });
+    expect(view.query('.dsh-invest-nav-popover')).toBeNull();
+    await flush(() => { vi.advanceTimersByTime(20); });
+    expect(view.query('.dsh-invest-nav-popover')).not.toBeNull();
+    expect(view.query('[data-testid="quick-list"]')).not.toBeNull();
+    view.unmount();
+  });
+
+  test('指针移入浮层不会把它关掉；离开浮层后延迟收起', async () => {
+    vi.useFakeTimers();
+    const { view, chart } = popoverView();
+    hoverIn(chart);
+    await flush(() => { vi.advanceTimersByTime(160); });
+    const popover = view.query('.dsh-invest-nav-popover')!;
+    hoverOut(chart);
+    hoverIn(popover);
+    await flush(() => { vi.advanceTimersByTime(POPOVER_HOVER_MS); });
+    expect(view.query('.dsh-invest-nav-popover')).not.toBeNull();
+
+    hoverOut(popover);
+    await flush(() => { vi.advanceTimersByTime(POPOVER_CLOSE_MS); });
+    expect(view.query('.dsh-invest-nav-popover')).toBeNull();
+    view.unmount();
+  });
+
+  test('当前页再次点击展开，再点一次收起', async () => {
+    const { view, chart } = popoverView();
+    await flush(() => { chart.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(view.query('.dsh-invest-nav-popover')).not.toBeNull();
+    await flush(() => { chart.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(view.query('.dsh-invest-nav-popover')).toBeNull();
+    view.unmount();
+  });
+
+  test('不是当前页时点击仍是切页，不展开浮层', async () => {
+    const { view, chart, selected } = popoverView({ active: 'watchlist' });
+    await flush(() => { chart.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(selected).toEqual(['chart']);
+    expect(view.query('.dsh-invest-nav-popover')).toBeNull();
+    view.unmount();
+  });
+
+  test('键盘：方向键也能展开，焦点落到当前图表行', async () => {
+    const { view, chart } = popoverView();
+    await flush(() => {
+      chart.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    });
+    const popover = view.query('.dsh-invest-nav-popover');
+    expect(popover).not.toBeNull();
+    expect(document.activeElement?.getAttribute('data-testid')).toBe('pick');
+    view.unmount();
+  });
+
+  test('点击空白处立即收起；浮层里的条目仍能触发切换', async () => {
+    const picked: string[] = [];
+    const { view, chart } = popoverView({ onPick: () => { picked.push('picked'); } });
+    await flush(() => { chart.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await flush(() => {
+      view.query('[data-testid="pick"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(picked).toEqual(['picked']);
+    expect(view.query('.dsh-invest-nav-popover')).toBeNull();
+
+    await flush(() => { chart.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await flush(() => {
+      document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    });
+    expect(view.query('.dsh-invest-nav-popover')).toBeNull();
+    view.unmount();
+  });
+
+  test('浮层跟随锚点：竖栏贴按钮右侧，底部横栏贴按钮上方', async () => {
+    const buttonsRect = (left: number, top: number, width = 60, height = 52): DOMRect => ({
+      x: left, y: top, width, height,
+      left, top, right: left + width, bottom: top + height,
+      toJSON: () => ({}),
+    } as DOMRect);
+    const app = buttonsRect(0, 0, 900, 800);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains('dsh-invest-app')) return app;
+      if (this.classList.contains('dsh-invest-nav-item')) return buttonsRect(8, 100);
+      return buttonsRect(0, 0, 0, 0);
+    });
+
+    const rail = popoverView();
+    await flush(() => { rail.chart.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    const railStyle = (rail.view.query('.dsh-invest-nav-popover') as HTMLElement).style;
+    expect(railStyle.left).toBe('76px');
+    expect(railStyle.top).toBe('100px');
+    expect(railStyle.width).toBe('320px');
+    expect(railStyle.maxHeight).toBe('692px');
+    rail.view.unmount();
+    vi.restoreAllMocks();
+
+    const appBottom = buttonsRect(0, 0, 390, 800);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains('dsh-invest-app')) return appBottom;
+      if (this.classList.contains('dsh-invest-nav-item')) return buttonsRect(160, 730, 56, 48);
+      return buttonsRect(0, 0, 0, 0);
+    });
+    const bottom = popoverView({ dock: 'bottom' });
+    await flush(() => { bottom.chart.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    const bottomStyle = (bottom.view.query('.dsh-invest-nav-popover') as HTMLElement).style;
+    expect(bottomStyle.bottom).toBe('78px');
+    expect(bottomStyle.top).toBe('');
+    expect(bottomStyle.maxHeight).toBe('360px');
+    bottom.view.unmount();
+  });
+
+  test('整页盖住导航时浮层收起', async () => {
+    const nav = createInvestNav();
+    nav.register({
+      ...entry('chart', 10),
+      popover: () => createElement('div', { 'data-testid': 'quick-list' }, 'list'),
+    });
+    const view = mount(createElement('div', { className: 'dsh-invest-app' }, createElement(InvestNav, {
+      entries: nav.list(),
+      active: 'chart',
+      t,
+      onSelect: () => { /* 不见 */ },
+    })));
+    await flush(() => {
+      buttons(view)[0]?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(view.query('.dsh-invest-nav-popover')).not.toBeNull();
+    view.rerender(createElement('div', { className: 'dsh-invest-app' }, createElement(InvestNav, {
+      entries: nav.list(),
+      active: 'chart',
+      t,
+      onSelect: () => { /* 不见 */ },
+      covered: true,
+    })));
+    await flush(() => { /* 收起 */ });
+    expect(view.query('.dsh-invest-nav-popover')).toBeNull();
+    view.unmount();
+  });
+});

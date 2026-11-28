@@ -109,3 +109,77 @@ export function sameNavGeometry(a: NavGeometry, b: NavGeometry): boolean {
   return a.rect.left === b.rect.left && a.rect.top === b.rect.top
     && a.rect.width === b.rect.width && a.rect.height === b.rect.height;
 }
+
+/**
+ * 导航浮层的锚点矩形（相对应用容器，px）。
+ *
+ * 只要触发按钮的位置：浮层贴在这一项旁边，而不是贴在导航条旁边 —— 底部横栏
+ * 条目多时导航条自己会横向滚动，贴导航条会让浮层指向整条栏而不是那个图标。
+ */
+export interface NavPopoverAnchor {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** 浮层在应用容器里的落点。`top` 与 `bottom` 互斥，给样式直接用。 */
+export interface NavPopoverPlacement {
+  readonly left: number;
+  readonly width: number;
+  readonly top: number | null;
+  readonly bottom: number | null;
+  /** 可用高度上限；超出时内容区自己滚动。 */
+  readonly maxHeight: number;
+}
+
+/** 浮层与锚点/容器边缘的间距。 */
+const POPOVER_MARGIN = 8;
+
+/** 浮层与触发按钮之间的间距。 */
+const POPOVER_GAP = 8;
+
+/** 从「锚点 + 容器」算出浮层落点。纯函数，框外/零尺寸也给出确定值。 */
+export function navPopoverPlacement(
+  dock: NavDock,
+  anchor: NavPopoverAnchor,
+  container: NavViewport,
+): NavPopoverPlacement {
+  const width = Math.max(0, container.width);
+  const height = Math.max(0, container.height);
+  if (dock === 'bottom') {
+    const popWidth = Math.max(160, Math.min(320, width - POPOVER_MARGIN * 2));
+    const centered = anchor.left + anchor.width / 2 - popWidth / 2;
+    const left = clamp(centered, POPOVER_MARGIN, Math.max(POPOVER_MARGIN, width - popWidth - POPOVER_MARGIN));
+    // 底边贴着锚点上方；`bottom` 是相对容器底边的距离，容器变矮也不会把浮层顶出视口。
+    const bottom = Math.max(POPOVER_MARGIN, height - anchor.top + POPOVER_GAP);
+    const maxHeight = Math.max(0, Math.min(360, anchor.top - POPOVER_GAP - POPOVER_MARGIN));
+    return { left: px(left), width: px(popWidth), top: null, bottom: px(bottom), maxHeight: px(maxHeight) };
+  }
+  const left = anchor.left + anchor.width + POPOVER_GAP;
+  const popWidth = Math.max(160, Math.min(320, width - left - POPOVER_MARGIN));
+  const top = clamp(anchor.top, POPOVER_MARGIN, Math.max(POPOVER_MARGIN, height - POPOVER_MARGIN - 120));
+  const maxHeight = Math.max(0, height - top - POPOVER_MARGIN);
+  return { left: px(left), width: px(popWidth), top: px(top), bottom: null, maxHeight: px(maxHeight) };
+}
+
+/** 把尺寸夹进 `[low, high]`；区间反了（极小容器）时取 `high`。 */
+function clamp(value: number, low: number, high: number): number {
+  return Math.min(Math.max(value, low), high);
+}
+
+/**
+ * 两份浮层落点是否一模一样（挡住滚动/尺寸观察里的无意义重渲染）。
+ * @param a - 一份。
+ * @param b - 另一份。
+ * @returns 所有数值都相等时为 true。
+ */
+export function sameNavPopoverPlacement(
+  a: NavPopoverPlacement | null,
+  b: NavPopoverPlacement | null,
+): boolean {
+  if (a === b) return true;
+  if (a === null || b === null) return false;
+  return a.left === b.left && a.width === b.width && a.top === b.top
+    && a.bottom === b.bottom && a.maxHeight === b.maxHeight;
+}

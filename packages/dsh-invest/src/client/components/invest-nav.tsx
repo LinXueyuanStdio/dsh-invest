@@ -20,6 +20,7 @@ import {
   createElement,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -31,14 +32,18 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import { MenuSurface } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { NavPreferenceInput, NavPreferenceRow } from '../../shared/nav.ts';
 import { mergeNavPreferences } from '../../shared/nav.ts';
 import type { InvestNavEntry, InvestNavRegistry } from '../invest/nav.ts';
 import {
   NAV_GEOMETRY_NONE,
   navGeometryOf,
+  navPopoverPlacement,
   sameNavGeometry,
+  sameNavPopoverPlacement,
   type NavGeometry,
+  type NavPopoverPlacement,
 } from '../invest/nav-geometry.ts';
 import type { Translate } from '../i18n.ts';
 import { readNavPreferences, writeNavPreferences } from '../nav-storage.ts';
@@ -66,6 +71,22 @@ const LONG_PRESS_MS = 550;
 
 /** 手指/鼠标移动超过它就不再算长按（留给点击/滚动）。 */
 const LONG_PRESS_CANCEL_PX = 8;
+
+/**
+ * 悬停多久才展开浮层。
+ *
+ * 指针扫过导航条时不该每掠过一个按钮就发一次图库请求，所以先等这一小段；
+ * 真正的数据是展开后才异步取的（见 ChartQuickSwitch）。
+ */
+const POPOVER_OPEN_MS = 150;
+
+/**
+ * 指针离开按钮/浮层后多久收起。
+ *
+ * 留这段是因为「从按钮挪进浮层」要经过一条不属于任何一方的空隙；立刻关会让
+ * 浮层在鼠标到达之前消失。点击空白处仍然立即关。
+ */
+const POPOVER_CLOSE_MS = 220;
 
 /** 导航组的两档形态。 */
 type NavLayout = 'rail' | 'bottom';
@@ -155,6 +176,10 @@ export interface InvestNavProps {
   readonly t: Translate;
   /** 让外层量导航条矩形用的引用。 */
   readonly elementRef?: MutableRefObject<HTMLElement | null>;
+  /** 应用容器（浮层定位的参照系），由 {@link InvestApp} 传入。 */
+  readonly containerRef?: RefObject<HTMLDivElement | null>;
+  /** 导航条当前形态：浮层据此决定放在右侧还是上方。 */
+  readonly dock?: NavLayout;
   /**
    * 被整页（页面栈）盖住：不可点、不可聚焦，也不画。
    *
@@ -180,20 +205,98 @@ export function InvestNav({
   onLongPress,
   t,
   elementRef,
+  containerRef,
+  dock = 'rail',
   covered = false,
 }: InvestNavProps): ReactElement | null {
   const timer = useRef<number | undefined>(undefined);
   const origin = useRef<{ x: number; y: number } | undefined>(undefined);
   /** 这一次 pointerdown 已经变成长按：随后的 click 不能再切页。 */
   const longPressed = useRef(false);
+  /**
+   * 最近一次指针是触摸：触摸点按后浏览器仍可能补发 mouseenter/mouseleave，
+   * 不挡住的话刚点开的浮层会被那条 mouseleave 在 220ms 后关掉。
+   */
+  const touchPointer = useRef(false);
+
+  const popoverElementId = useId();
+  const [openPopoverId, setOpenPopoverId] = useState<string | null>(null);
+  const [openReason, setOpenReason] = useState<'hover' | 'point' | 'keyboard'>('hover');
+  const [placement, setPlacement] = useState<NavPopoverPlacement | null>(null);
+  const navRef = useRef<HTMLElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const openTimer = useRef<number | undefined>(undefined);
+  const closeTimer = useRef<number | undefined>(undefined);
 
   /*
    * 把节点写给外层。用回调 ref 而不是直接把 RefObject 交给 JSX：仓库的 React 类型
    * 还停在 RefObject<T> 不接受 null 的那一版，直接传会得到一个只为类型服务的断言。
    */
   const attachElement = useCallback((node: HTMLElement | null): void => {
+    navRef.current = node;
     if (elementRef !== undefined) elementRef.current = node;
   }, [elementRef]);
+
+  const clearOpenTimer = useCallback((): void => {
+    if (openTimer.current === undefined) return;
+    window.clearTimeout(openTimer.current);
+    openTimer.current = undefined;
+  }, []);
+
+  const clearCloseTimer = useCallback((): void => {
+    if (closeTimer.current === undefined) return;
+    window.clearTimeout(closeTimer.current);
+    closeTimer.current = undefined;
+  }, []);
+
+  const closePopover = useCallback((restoreFocus = false): void => {
+    clearOpenTimer();
+    clearCloseTimer();
+    setOpenPopoverId(null);
+    if (restoreFocus) triggerRef.current?.focus();
+  }, [clearCloseTimer, clearOpenTimer]);
+
+  const openPopover = useCallback((
+    id: string,
+    trigger: HTMLButtonElement,
+    reason: 'hover' | 'point' | 'keyboard',
+  ): void => {
+    clearOpenTimer();
+    clearCloseTimer();
+    triggerRef.current = trigger;
+    setOpenReason(reason);
+    setOpenPopoverId(id);
+  }, [clearCloseTimer, clearOpenTimer]);
+
+  const cancelClose = useCallback((): void => { clearCloseTimer(); }, [clearCloseTimer]);
+
+  const scheduleClose = useCallback((): void => {
+    clearOpenTimer();
+    clearCloseTimer();
+    closeTimer.current = window.setTimeout(() => {
+      closeTimer.current = undefined;
+      setOpenPopoverId(null);
+    }, POPOVER_CLOSE_MS);
+  }, [clearCloseTimer, clearOpenTimer]);
+
+  /*
+   * 鼠标扫过时先等一小段再展开；真正的图库读取在展开后才发生。用
+   * mouseenter/mouseleave 而不是 pointer 事件，触摸就不会被当成悬停 ——
+   * 手机上第一次点按应该直接切页，而不是先被一个悬停浮层挡住。
+   */
+  const scheduleOpen = (entry: InvestNavEntry, trigger: HTMLButtonElement): void => {
+    if (entry.popover === undefined) return;
+    /* 按住不放是在走长按（自定义导航），别让悬停抢先把浮层推到它上面。 */
+    if (origin.current !== undefined) return;
+    clearCloseTimer();
+    if (openPopoverId === entry.id) return;
+    clearOpenTimer();
+    openTimer.current = window.setTimeout(() => {
+      openTimer.current = undefined;
+      openPopover(entry.id, trigger, 'hover');
+    }, POPOVER_OPEN_MS);
+  };
 
   /*
    * inert 走 DOM 属性，不靠 JSX：宿主 React 版本不一定把它作为自家 prop 渲染出来。
@@ -211,9 +314,129 @@ export function InvestNav({
     timer.current = undefined;
   }, []);
 
-  useEffect(() => () => { cancelTimer(); }, [cancelTimer]);
+  useEffect(() => () => {
+    cancelTimer();
+    clearOpenTimer();
+    clearCloseTimer();
+  }, [cancelTimer, clearCloseTimer, clearOpenTimer]);
+
+  /*
+   * 整个面板让位（页面栈盖上来）时浮层也要收：它是挂在导航旁边的兄弟节点，
+   * 不跟着 `data-nav-covered` 一起隐藏，留着就会浮在整页上面。
+   */
+  useEffect(() => {
+    if (covered) closePopover(false);
+  }, [covered, closePopover]);
+
+  /* 条目被隐藏/卸载时不能继续停在一个已经不存在的内容上。 */
+  useEffect(() => {
+    if (openPopoverId === null) return;
+    const entry = entries.find((one) => one.id === openPopoverId);
+    if (entry?.popover === undefined) closePopover(false);
+  }, [entries, openPopoverId, closePopover]);
+
+  const resolveContainer = useCallback((): Element | null => {
+    if (containerRef?.current !== null && containerRef?.current !== undefined) return containerRef.current;
+    return navRef.current?.parentElement ?? null;
+  }, [containerRef]);
+
+  const measure = useCallback((): void => {
+    const trigger = triggerRef.current;
+    const container = resolveContainer();
+    if (trigger === null || container === null) return;
+    const app = container.getBoundingClientRect();
+    const box = trigger.getBoundingClientRect();
+    const next = navPopoverPlacement(dock, {
+      left: box.left - app.left,
+      top: box.top - app.top,
+      width: box.width,
+      height: box.height,
+    }, { width: app.width, height: app.height });
+    setPlacement((current) => (sameNavPopoverPlacement(current, next) ? current : next));
+  }, [dock, resolveContainer]);
+
+  /*
+   * 跟随锚点：导航条自己会换档（竖栏↔横栏）、底部横栏会横向滚动、容器也会被
+   * 拖宽拖窄。三类变化都只改「按钮在容器里的位置」，所以一次测量就够，用 rAF
+   * 把连续的 resize/scroll 合成一帧，不在滚动事件里同步读布局。
+   */
+  useLayoutEffect(() => {
+    if (openPopoverId === null) {
+      setPlacement((current) => (current === null ? current : null));
+      return undefined;
+    }
+    let frame = 0;
+    const schedule = (): void => {
+      if (frame !== 0) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        measure();
+      });
+    };
+    measure();
+    const container = resolveContainer();
+    const trigger = triggerRef.current;
+    const observer = typeof ResizeObserver === 'undefined'
+      ? undefined
+      : new ResizeObserver(schedule);
+    if (observer !== undefined) {
+      if (container !== null) observer.observe(container);
+      if (trigger !== null) observer.observe(trigger);
+    }
+    window.addEventListener('resize', schedule);
+    // scroll 不冒泡，但捕获阶段能收到导航条内部的滚动。
+    document.addEventListener('scroll', schedule, true);
+    return () => {
+      if (frame !== 0) window.cancelAnimationFrame(frame);
+      observer?.disconnect();
+      window.removeEventListener('resize', schedule);
+      document.removeEventListener('scroll', schedule, true);
+    };
+  }, [measure, openPopoverId, resolveContainer]);
+
+  /*
+   * 点击空白处关闭。触发按钮自己不算空白 —— 那一下的 click 还要负责开/关。
+   */
+  useEffect(() => {
+    if (openPopoverId === null) return undefined;
+    const onPointerDown = (event: Event): void => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (popoverRef.current?.contains(target) === true) return;
+      if (triggerRef.current?.contains(target) === true) return;
+      closePopover(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => { document.removeEventListener('pointerdown', onPointerDown, true); };
+  }, [closePopover, openPopoverId]);
+
+  /* Esc 关闭并把焦点还给触发按钮 —— 否则焦点会落在刚卸载的浮层里。 */
+  useEffect(() => {
+    if (openPopoverId === null) return undefined;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      closePopover(true);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => { document.removeEventListener('keydown', onKeyDown); };
+  }, [closePopover, openPopoverId]);
+
+  /*
+   * 悬停打开不抢焦点；点击打开才把焦点送进列表。否则鼠标只是划过导航条，
+   * 键盘焦点就跳走了。
+   */
+  useEffect(() => {
+    if (openPopoverId === null || openReason === 'hover') return;
+    const surface = popoverRef.current;
+    if (surface === null) return;
+    const target = surface.querySelector<HTMLElement>('.dsh-invest-nav-popover-item[data-active="true"]')
+      ?? surface.querySelector<HTMLElement>('.dsh-invest-nav-popover-item');
+    target?.focus({ preventScroll: true });
+  }, [openPopoverId, openReason, placement]);
 
   const start = (event: React.PointerEvent<HTMLButtonElement>): void => {
+    touchPointer.current = event.pointerType === 'touch';
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     if (onLongPress === undefined) return;
     origin.current = { x: event.clientX, y: event.clientY };
@@ -223,11 +446,13 @@ export function InvestNav({
     timer.current = window.setTimeout(() => {
       timer.current = undefined;
       longPressed.current = true;
+      closePopover(false);
       onLongPress(button);
     }, LONG_PRESS_MS);
   };
 
   const move = (event: React.PointerEvent<HTMLButtonElement>): void => {
+    if (event.pointerType === 'mouse') touchPointer.current = false;
     const from = origin.current;
     if (from === undefined) return;
     if (Math.abs(event.clientX - from.x) > LONG_PRESS_CANCEL_PX
@@ -242,64 +467,128 @@ export function InvestNav({
   };
 
   if (entries.length === 0) return null;
+
+  const popoverEntry = openPopoverId === null
+    ? undefined
+    : entries.find((entry) => entry.id === openPopoverId && entry.popover !== undefined);
+
   return (
-    <nav
-      ref={attachElement}
-      className="dsh-invest-nav"
-      aria-label={t('nav.label')}
-      data-covered={covered ? 'true' : 'false'}
-      {...(covered ? { 'aria-hidden': true } : {})}
-    >
-      {entries.map((entry) => {
-        const label = titleOf(entry);
-        const selected = entry.id === active;
-        return (
-          <button
-            key={entry.id}
-            type="button"
-            className="dsh-invest-nav-item"
-            data-nav-id={entry.id}
-            aria-current={selected ? 'page' : undefined}
-            /*
-             * 文字标签在窄档永远显示（图标下文字），但英文长标签会截断 —— title
-             * 与 aria-label 保证全名仍可读到，不是把信息藏进悬停。
-             */
-            title={label}
-            aria-label={label}
-            aria-keyshortcuts={onLongPress === undefined ? undefined : 'Shift+F10'}
-            onPointerDown={start}
-            onPointerMove={move}
-            onPointerUp={end}
-            onPointerCancel={end}
-            onPointerLeave={end}
-            onContextMenu={(event) => {
-              // 移动端长按会弹系统菜单；导航按钮上没有别的右键语义，直接换成自定义弹层。
-              if (onLongPress === undefined) return;
-              event.preventDefault();
-              onLongPress(event.currentTarget);
-            }}
-            onKeyDown={(event) => {
-              if (onLongPress === undefined) return;
-              if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
-              event.preventDefault();
-              onLongPress(event.currentTarget);
-            }}
-            onClick={() => {
-              if (longPressed.current) {
-                longPressed.current = false;
-                return;
-              }
-              onSelect(entry.id);
-            }}
-          >
-            <span className="dsh-invest-nav-icon" aria-hidden="true">
-              {entry.icon?.(18, entry.id === active)}
-            </span>
-            <span className="dsh-invest-nav-label">{label}</span>
-          </button>
-        );
-      })}
-    </nav>
+    <>
+      <nav
+        ref={attachElement}
+        className="dsh-invest-nav"
+        aria-label={t('nav.label')}
+        data-covered={covered ? 'true' : 'false'}
+        {...(covered ? { 'aria-hidden': true } : {})}
+      >
+        {entries.map((entry) => {
+          const label = titleOf(entry);
+          const selected = entry.id === active;
+          const hasPopover = entry.popover !== undefined;
+          return (
+            <button
+              key={entry.id}
+              type="button"
+              className="dsh-invest-nav-item"
+              data-nav-id={entry.id}
+              aria-current={selected ? 'page' : undefined}
+              aria-haspopup={hasPopover ? 'dialog' : undefined}
+              aria-expanded={hasPopover ? openPopoverId === entry.id : undefined}
+              aria-controls={hasPopover ? popoverElementId : undefined}
+              /*
+               * 文字标签在窄档永远显示（图标下文字），但英文长标签会截断 —— title
+               * 与 aria-label 保证全名仍可读到，不是把信息藏进悬停。
+               */
+              title={label}
+              aria-label={label}
+              aria-keyshortcuts={onLongPress === undefined ? undefined : 'Shift+F10'}
+              onPointerDown={start}
+              onPointerMove={move}
+              onPointerUp={end}
+              onPointerCancel={end}
+              onMouseEnter={(event) => {
+                if (touchPointer.current) return;
+                scheduleOpen(entry, event.currentTarget);
+              }}
+              onMouseLeave={() => {
+                end();
+                if (!hasPopover || touchPointer.current) return;
+                scheduleClose();
+              }}
+              onContextMenu={(event) => {
+                // 移动端长按会弹系统菜单；导航按钮上没有别的右键语义，直接换成自定义弹层。
+                if (onLongPress === undefined) return;
+                event.preventDefault();
+                closePopover(false);
+                onLongPress(event.currentTarget);
+              }}
+              onKeyDown={(event) => {
+                if (hasPopover && (event.key === 'ArrowRight' || event.key === 'ArrowDown')) {
+                  event.preventDefault();
+                  openPopover(entry.id, event.currentTarget, 'keyboard');
+                  return;
+                }
+                if (onLongPress === undefined) return;
+                if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+                event.preventDefault();
+                closePopover(false);
+                onLongPress(event.currentTarget);
+              }}
+              onClick={(event) => {
+                if (longPressed.current) {
+                  longPressed.current = false;
+                  return;
+                }
+                if (hasPopover && openPopoverId === entry.id) {
+                  /* 当前页上的那次点击是「再点一下」：展开/收起，而不是无动作。 */
+                  if (selected) {
+                    closePopover(true);
+                    return;
+                  }
+                  closePopover(false);
+                } else if (hasPopover && selected) {
+                  openPopover(entry.id, event.currentTarget, 'point');
+                  return;
+                }
+                onSelect(entry.id);
+              }}
+            >
+              <span className="dsh-invest-nav-icon" aria-hidden="true">
+                {entry.icon?.(18, entry.id === active)}
+              </span>
+              <span className="dsh-invest-nav-label">{label}</span>
+            </button>
+          );
+        })}
+      </nav>
+      {popoverEntry !== undefined && placement !== null ? (
+        <MenuSurface
+          ref={popoverRef}
+          id={popoverElementId}
+          className="dsh-invest-nav-popover"
+          data-dock={dock}
+          role="dialog"
+          aria-label={titleOf(popoverEntry)}
+          style={{
+            left: `${placement.left}px`,
+            width: `${placement.width}px`,
+            maxHeight: `${placement.maxHeight}px`,
+            ...(placement.top === null
+              ? { bottom: `${placement.bottom ?? 0}px` }
+              : { top: `${placement.top}px` }),
+          }}
+          onMouseEnter={cancelClose}
+          onMouseLeave={scheduleClose}
+        >
+          {popoverEntry.popover?.({
+            t,
+            active: popoverEntry.id === active,
+            close: () => { closePopover(false); },
+            navigate: () => { onSelect(popoverEntry.id); },
+          })}
+        </MenuSurface>
+      ) : null}
+    </>
   );
 }
 
@@ -471,6 +760,8 @@ export function InvestApp({
       onSelect,
       onLongPress: openEditor,
       elementRef: navRef,
+      containerRef: ref,
+      dock: layout,
       covered,
     }),
     createElement('div', { className: 'dsh-invest-app-body' }, children),
