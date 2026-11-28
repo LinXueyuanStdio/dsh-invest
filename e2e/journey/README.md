@@ -1,0 +1,43 @@
+# journey —— 新用户路径的真实页面故事
+
+回答的问题：**一个刚装好 dsh-invest 的人，按「首跑 → 看盘 → 自选 → 建策略 →
+纸面盘 → 复盘」走一遍，每一步都走得通吗？**
+
+这套故事按安装顺序编号，但每条自己建数据，可以单独跑。共用 `scripts/e2e.mjs`
+起的隔离 DSH（临时 `DSH_HOME` + 临时工作区 + mock Viben），行情走公网。
+
+| 文件 | 用户轨迹 | 钉住什么 | 截图（`testInfo.outputPath`） |
+|---|---|---|---|
+| `01-install.spec.ts` | 装好之后打开投资面板 | 左栏有入口；六个一级页面都在；`/dsh-invest/health` 200 且 `ok`；不是「装上了但什么都没注册」 | `journey-installed.png` |
+| `02-first-run.spec.ts` | 干净 home 首开 → 选市场/目标 → 关掉 → 刷新 | 引导自动出现；没选市场时禁用原因贴着选项；选完提示消失；关掉后刷新不再弹 | `journey-onboarding.png` |
+| `03-chart.spec.ts` | 打开图表 → 切到与当前不同的一档周期 | K 线画出来（canvas 可见）、没有「数据源不可用」死屏；图上周期标识跟着换。文档落盘由 `e2e/charts` 覆盖（那条要等 4h 数据） | `journey-chart.png` |
+| `04-watchlist.spec.ts` | 打开空自选 → 加一只 BTC/USDT | 空态有可读出路；空表不显示「等待行情」；首次建空文件不弹系统警告；加完行里有真实价格与「实时」 | `journey-watchlist-empty.png`、`journey-watchlist.png` |
+| `05-strategy.spec.ts` | 新建策略 → 免责门 → 提示词/名字/风控 → 确认 | 走完五步向导；列表出现该策略；右侧栏默认宽度下名字完整可读、行上有 `strategies/<slug>` | `journey-strategy.png` |
+| `06-paper.spec.ts` | 策略行 → Executor Session → 选 paper 执行器/资金 → 开始 | 执行会话页出现 Stop、五个视图都在、状态是 running；没有 1970 这种坏日期 | `journey-paper.png` |
+| `07-review.spec.ts` | 从策略列表打开 paper 会话 → 交易详情 / 订单历史 / 成交历史 | 权益与「至少需要两个样本」的曲线说明；订单/成交空态都有下一步；不是空白表 | `journey-review-trade.png`、`journey-review-orders.png`、`journey-review-fills.png` |
+| `08-hot-list.spec.ts` | 首页「热榜」→ 快速连切到最远的类目再切回 | 只预取相邻类目时，快速切换的落点仍有行 / 可见加载标签 / 可重试失败说明之一；不是空卡，也没有「数据面未就绪」这种内部词 | `journey-ranking.png` |
+
+## 跑
+
+```bash
+# 第一次/改过 src：先构建
+DSH_E2E_PATH=e2e/journey pnpm run e2e
+
+# 已构建过，只重跑
+DSH_E2E_PATH=e2e/journey pnpm run e2e:run
+
+# 只跑一条
+DSH_E2E_GREP='US-44' pnpm run e2e:run
+```
+
+需要公网（Binance / 腾讯 / 新浪的行情），Viben 的 tab 走 `e2e/fixtures/mock-viben.mjs`。
+`07` 用 host 路由种一条 paper 执行会话（创建轨迹由 05/06 覆盖），不需要真实模型凭据。
+
+## 已知边界
+
+- 「装包」本身由 `scripts/e2e.mjs` 的 `dsh plugin add` 完成；`01` 钉的是装完后的
+  可观察结果（入口、六个页面、health），不是再点一遍安装。
+- 首跑引导里的「开始引导」会打开一条 agent 会话；这条故事只验 UI 的引导与关闭，
+  不验模型对话（需要脚本化模型的 agent 故事在 `e2e/trading/16-agent-led-trading.spec.ts`）。
+- 行情失败时首页/图表会落到各自的错误态；这套故事不注入失败时序，失败分支由各包的
+  vitest 覆盖。
