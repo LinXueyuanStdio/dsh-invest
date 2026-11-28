@@ -70,6 +70,7 @@ export function provideInvest(ctx: HostCtxLike, runtime: InvestRuntime, log?: In
     provideSceneBinding: (binding) => runtime.provideSceneBinding(binding),
     scenes: () => runtime.scenes(),
     homeDir: runtime.homeDir,
+    fetchBytes: (url, init) => runtime.fetchBytes(url, init),
   });
   try {
     ctx.provide('invest', seam);
