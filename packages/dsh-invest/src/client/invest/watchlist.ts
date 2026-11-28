@@ -65,10 +65,19 @@ export interface WatchlistColumnContribution {
   cell(props: WatchlistCellProps): ReactNode;
 }
 
+/** 加入自选的入参；目录投影字段可省，省了读取期只能拆 instrumentId。 */
+export interface WatchlistAddInput {
+  readonly instrumentId: string;
+  readonly groupId: string;
+  readonly provider?: string;
+  readonly ticker?: string;
+  readonly market?: string;
+}
+
 /** 主表写操作面(交给行动作)。 */
 export interface WatchlistApi {
-  /** 新增 membership(服务端分配 id/order/addedAt)。 */
-  add(items: readonly Pick<WatchlistItem, 'instrumentId' | 'groupId'>[]): Promise<void>;
+  /** 新增 membership(服务端分配 id/order/addedAt)。目录里选的条目应带上投影字段。 */
+  add(items: readonly WatchlistAddInput[]): Promise<void>;
   /** 按 membership id 删除。 */
   remove(itemIds: readonly string[]): Promise<void>;
   /** 改 membership 的 groupId。 */
