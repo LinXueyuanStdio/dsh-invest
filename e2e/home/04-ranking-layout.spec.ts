@@ -34,12 +34,15 @@ test.describe('US-4 热榜布局', () => {
     }
 
     const centered = await ranking.locator('.dsh-invest-home-ranking-cats').evaluate((cats) => {
-      const root = cats.closest('.dsh-invest-home-ranking');
-      if (root === null) return false;
+      const tabs = [...cats.querySelectorAll<HTMLElement>('[role="tab"]')];
+      const first = tabs[0];
+      const last = tabs[tabs.length - 1];
+      if (first === undefined || last === undefined) return false;
       if (cats.scrollWidth > cats.clientWidth + 1) return false;
-      const a = cats.getBoundingClientRect();
-      const b = root.getBoundingClientRect();
-      return Math.abs((a.left + a.width / 2) - (b.left + b.width / 2)) < 8;
+      const a = first.getBoundingClientRect();
+      const b = last.getBoundingClientRect();
+      const box = cats.getBoundingClientRect();
+      return Math.abs((a.left - box.left) - (box.right - b.right)) < 8;
     });
     expect(centered).toBe(true);
 
@@ -56,6 +59,21 @@ test.describe('US-4 热榜布局', () => {
     expect(geometry).toBeDefined();
     expect(Math.abs((geometry!.root - geometry!.panel) - 8)).toBeLessThanOrEqual(1);
     expect(geometry!.table - geometry!.root).toBeLessThanOrEqual(6);
+
+    const gear = ranking.locator('.dsh-invest-home-ranking-settings-button');
+    await expect(gear).toBeVisible();
+    const atRight = await gear.evaluate((button) => {
+      const row = button.parentElement;
+      if (row === null) return false;
+      return Math.abs(row.getBoundingClientRect().right - button.getBoundingClientRect().right) <= 8;
+    });
+    expect(atRight).toBe(true);
+    await gear.click();
+    await expect(page.locator('[role="dialog"]')).toBeVisible();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: testInfo.outputPath('ranking-settings.png') });
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[role="dialog"]')).toHaveCount(0);
 
     await page.screenshot({ path: testInfo.outputPath('ranking-layout.png') });
   });

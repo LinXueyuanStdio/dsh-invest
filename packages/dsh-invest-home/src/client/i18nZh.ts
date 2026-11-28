@@ -146,6 +146,10 @@ export const DICT_ZH = {
   'ranking.stale': '旧数据',
   'ranking.unavailable': '数据暂不可用',
   'ranking.updateFailed': '更新失败',
+  'ranking.settings.open': '榜单显示设置',
+  'ranking.settings.title': '榜单显示',
+  'ranking.settings.done': '完成',
+  'ranking.allHidden': '所有榜单已隐藏',
   'ranking.panelError': '这个榜单出错了',
 } as const;
 

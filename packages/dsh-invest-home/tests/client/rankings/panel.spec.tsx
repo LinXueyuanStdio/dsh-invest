@@ -141,7 +141,8 @@ describe('榜单面板', () => {
     expect(mounted.text()).toContain('上游限速');
     expect(mounted.text()).toContain(DICT_ZH['card.retry']);
     await flush(() => { (mounted!.query('.dsh-invest-home-ranking-retry') as HTMLElement).click(); });
-    expect(fake.subscribe).toHaveBeenCalledTimes(2);
+    expect(fake.api.refresh).toHaveBeenCalledTimes(1);
+    expect(fake.subscribe).toHaveBeenCalledTimes(1);
   });
 
   it('空数据说暂无数据', async () => {

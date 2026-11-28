@@ -31,11 +31,13 @@ interface Fake {
   readonly off: ReturnType<typeof vi.fn>;
   emit(data: unknown): void;
   fail(error: unknown): void;
+  status(value: 'live' | 'retrying' | 'down'): void;
 }
 
 function makeData(): Fake {
   let onData: ((event: { data: unknown; asOf: number }) => void) | undefined;
   let onError: ((error: unknown) => void) | undefined;
+  let onStatus: ((value: 'live' | 'retrying' | 'down') => void) | undefined;
   const off = vi.fn();
   const subscribe = vi.fn((
     _dataset: string,
@@ -46,6 +48,7 @@ function makeData(): Fake {
   ) => {
     onData = next;
     onError = failure;
+    onStatus = status as typeof onStatus;
     status?.('live');
     return off;
   });
@@ -60,6 +63,7 @@ function makeData(): Fake {
     off,
     emit(data) { onData?.({ data, asOf: 1 }); },
     fail(error) { onError?.(error); },
+    status(value) { onStatus?.(value); },
   };
 }
 
@@ -106,7 +110,8 @@ describe('榜单数据 hook', () => {
     await flush(() => { fake.fail(Object.assign(new Error('上游限速'), { code: 'rate-limited' })); });
     expect(latest?.state).toMatchObject({ status: 'error', code: 'rate-limited' });
     await flush(() => { latest?.retry(); });
-    expect(fake.subscribe).toHaveBeenCalledTimes(2);
+    expect(fake.api.refresh).toHaveBeenCalledTimes(1);
+    expect(fake.subscribe).toHaveBeenCalledTimes(1);
   });
 
   it('文档隐藏时不订阅，恢复可见后才订阅', async () => {
@@ -122,5 +127,26 @@ describe('榜单数据 hook', () => {
     visibility = 'visible';
     await flush(() => { document.dispatchEvent(new Event('visibilitychange')); });
     expect(fake.subscribe).toHaveBeenCalledTimes(1);
+  });
+
+  it('store 里已有帧时 peek 直接种子，不等订阅', async () => {
+    const fake = makeData();
+    fake.api.peek = vi.fn(() => ({
+      data: { items: [{ id: 'seed', name: 'Seed', changePct: 1 }] },
+      asOf: 1,
+    })) as unknown as InvestDataApi['peek'];
+    mounted = mount(createElement(Probe, { data: fake.api, active: true }));
+    await flush();
+    expect(latest?.state.status).toBe('ready');
+    expect(latest?.rows).toHaveLength(1);
+  });
+
+  it('retrying/down 保留已有行并标 stale', async () => {
+    const fake = makeData();
+    mounted = mount(createElement(Probe, { data: fake.api, active: true }));
+    await flush(() => { fake.emit({ items: [{ id: 'a', name: 'A', changePct: 1 }] }); });
+    await flush(() => { fake.status('retrying'); });
+    expect(latest?.state).toMatchObject({ status: 'ready', stale: true });
+    expect(latest?.rows).toHaveLength(1);
   });
 });

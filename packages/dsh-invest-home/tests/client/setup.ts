@@ -22,3 +22,20 @@ if (typeof globalThis.ResizeObserver === 'undefined') {
 if (typeof globalThis.AbortSignal !== 'undefined' && typeof AbortSignal.timeout !== 'function') {
   (AbortSignal as unknown as { timeout(ms: number): AbortSignal }).timeout = () => new AbortController().signal;
 }
+
+/*
+ * Node 22 的全局 localStorage 在 jsdom 里会覆盖 window.localStorage，且没有
+ * removeItem/clear。测试只需要一个内存实现，避免依赖运行时实验特性。
+ */
+if (typeof window !== 'undefined' && typeof window.localStorage?.removeItem !== 'function') {
+  const entries = new Map<string, string>();
+  const storage: Storage = {
+    get length() { return entries.size; },
+    clear: () => { entries.clear(); },
+    getItem: (key: string) => entries.get(key) ?? null,
+    key: (index: number) => [...entries.keys()][index] ?? null,
+    removeItem: (key: string) => { entries.delete(key); },
+    setItem: (key: string, value: string) => { entries.set(key, String(value)); },
+  };
+  Object.defineProperty(window, 'localStorage', { configurable: true, value: storage });
+}

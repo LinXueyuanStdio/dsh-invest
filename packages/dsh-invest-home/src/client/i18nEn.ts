@@ -145,5 +145,9 @@ export const DICT_EN = {
   'ranking.stale': 'Stale',
   'ranking.unavailable': 'Data unavailable',
   'ranking.updateFailed': 'Update failed',
+  'ranking.settings.open': 'Ranking display settings',
+  'ranking.settings.title': 'Ranking display',
+  'ranking.settings.done': 'Done',
+  'ranking.allHidden': 'All rankings are hidden',
   'ranking.panelError': 'This board failed',
 } satisfies Record<DictKey, string>;

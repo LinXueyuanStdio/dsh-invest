@@ -2,6 +2,7 @@
  * 榜单数据订阅。
  *
  * 只有当前可见的榜（页面活跃、类目选中、文档可见）才订阅；切走立即退订。
+ * store 里的上一帧通过 `peek` 同步种子，SQLite 快照作为第二层缓存；
  * 首帧 10s 看门狗与 retry 和卡片同一套数据态约定。
  *
  * @module dsh-invest-home/client/rankings/feed
@@ -11,6 +12,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import { cardCacheKeyOf } from '../../shared/card-cache.ts';
 import type { HomeRankingView } from '../../shared/rankings.ts';
+import { staleAfterMs } from '../discover/use-card-data.ts';
 import { defaultCardCache, type CardCache } from '../discover/cache.ts';
 import { asRecord } from '../services.ts';
 import { rowsOf } from './rows.ts';
@@ -84,6 +86,60 @@ function documentVisible(): boolean {
   }
 }
 
+/** 一帧 store 快照折成可立即渲染的状态。 */
+function stateOf(
+  value: unknown,
+  asOf: number,
+  entry: RankingEntry,
+  stale: boolean,
+): { readonly state: RankingFeedState; readonly rows: readonly RankingRow[] } {
+  if (entry.unavailablePath !== undefined && entry.section !== undefined) {
+    const unavailable = readPath(value, entry.unavailablePath);
+    if (Array.isArray(unavailable) && unavailable.includes(entry.section)) {
+      return {
+        state: {
+          status: 'unavailable',
+          code: 'unavailable',
+          message: english(undefined) ? 'Data unavailable' : '数据暂不可用',
+        },
+        rows: [],
+      };
+    }
+  }
+  const rows = rowsOf(value, entry);
+  return {
+    state: rows.length === 0
+      ? { status: 'empty' }
+      : { status: 'ready', asOf, ...(stale ? { stale: true as const } : {}) },
+    rows,
+  };
+}
+
+/** store 里这一帧还在时直接种子；没有就不发请求。 */
+function peekState(
+  data: InvestDataApi | undefined,
+  target: { readonly id: string; readonly params?: Readonly<Record<string, unknown>> } | undefined,
+  entry: RankingEntry,
+): { readonly state: RankingFeedState; readonly rows: readonly RankingRow[] } | undefined {
+  if (data === undefined || target === undefined || typeof data.peek !== 'function') return undefined;
+  let event: unknown;
+  try {
+    event = data.peek(target.id, target.params ?? {});
+  } catch {
+    return undefined;
+  }
+  if (typeof event !== 'object' || event === null || !('data' in event)) return undefined;
+  const record = event as Readonly<Record<string, unknown>>;
+  const value = record['data'];
+  if (value === null || value === undefined) {
+    return { state: { status: 'empty' }, rows: [] };
+  }
+  const asOf = typeof record['asOf'] === 'number' && Number.isFinite(record['asOf'])
+    ? record['asOf']
+    : Date.now();
+  return stateOf(value, asOf, entry, record['stale'] === true);
+}
+
 /**
  * 订阅一条榜。
  * @param input - 数据面、描述符与激活状态。
@@ -92,10 +148,6 @@ function documentVisible(): boolean {
 export function useRankingFeed(input: RankingFeedInput): RankingFeed {
   const { data, entry, active, locale, view } = input;
   const cache = input.cache ?? defaultCardCache;
-  const [state, setState] = useState<RankingFeedState>({ status: 'loading' });
-  const [rows, setRows] = useState<readonly RankingRow[]>([]);
-  const [attempt, setAttempt] = useState(0);
-  const [docVisible, setDocVisible] = useState(documentVisible);
   const entryRef = useRef(entry);
   entryRef.current = entry;
   const entryKey = `${entry.id}\u0000${entry.itemsPath}\u0000${entry.unavailablePath ?? ''}\u0000${entry.section ?? ''}`;
@@ -104,6 +156,27 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
       ? undefined
       : { id: entry.dataset.id, ...(entry.dataset.params === undefined ? {} : { params: entry.dataset.params }), via: 'dataset' as const });
   const targetKey = target === undefined ? '' : cardCacheKeyOf(target.id, target.params ?? {});
+  const renderKey = `${targetKey}\u0000${entryKey}`;
+  const staleAfter = staleAfterMs(view?.minIntervalMs);
+
+  const [state, setState] = useState<RankingFeedState>(() => peekState(data, target, entry)?.state ?? { status: 'loading' });
+  const [rows, setRows] = useState<readonly RankingRow[]>(() => peekState(data, target, entry)?.rows ?? []);
+  const [renderedKey, setRenderedKey] = useState(renderKey);
+  const [attempt, setAttempt] = useState(0);
+  const [docVisible, setDocVisible] = useState(documentVisible);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const targetRef = useRef(target);
+  targetRef.current = target;
+
+  if (renderedKey !== renderKey) {
+    setRenderedKey(renderKey);
+    const seeded = peekState(data, target, entry);
+    setState(seeded?.state ?? { status: 'loading' });
+    setRows(seeded?.rows ?? []);
+  }
 
   useEffect(() => {
     if (typeof document === 'undefined') return undefined;
@@ -112,10 +185,26 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
     return () => { document.removeEventListener('visibilitychange', onChange); };
   }, []);
 
+  /*
+   * 没有新帧时由本地定时器把旧值标旧；和卡片一样用 3× 有效刷新间隔、15s 地板。
+   * 只挂一个定时器，不是轮询。
+   */
   useEffect(() => {
-    setState({ status: 'loading' });
-    setRows([]);
-  }, [entry.id]);
+    if (state.status !== 'ready' || state.stale === true) return undefined;
+    const wait = Math.min(2_147_483_647, Math.max(0, state.asOf + staleAfter - Date.now()));
+    const timer = setTimeout(() => {
+      setState((current) => {
+        if (current.status !== 'ready' || current.stale === true) return current;
+        if (Date.now() - current.asOf < staleAfter) return current;
+        const next: RankingFeedState = { ...current, stale: true };
+        stateRef.current = next;
+        return next;
+      });
+    }, wait);
+    return () => { clearTimeout(timer); };
+  }, [state, staleAfter]);
+
+  const armRef = useRef<(() => void) | undefined>(undefined);
 
   useEffect(() => {
     if (target === undefined) {
@@ -135,20 +224,34 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
       if (timer !== undefined) clearTimeout(timer);
       timer = undefined;
     };
+    const markStale = (): void => {
+      setState((current) => {
+        if (current.status !== 'ready' || current.stale === true) return current;
+        const next: RankingFeedState = { ...current, stale: true };
+        stateRef.current = next;
+        return next;
+      });
+    };
+    const arm = (): void => {
+      finish();
+      timer = setTimeout(() => {
+        if (stopped || gotFrame) return;
+        setState({
+          status: 'error',
+          code: 'timeout',
+          message: english(locale) ? 'No data arrived within 10 seconds' : '数据在 10 秒内没有到达',
+        });
+      }, RANKING_FRAME_TIMEOUT_MS);
+    };
+    armRef.current = arm;
+    if (stateRef.current.status !== 'ready' && stateRef.current.status !== 'empty') arm();
+
     const stop = (): void => {
       if (stopped) return;
       stopped = true;
       off?.();
       off = undefined;
     };
-    timer = setTimeout(() => {
-      if (stopped || gotFrame) return;
-      setState({
-        status: 'error',
-        code: 'timeout',
-        message: english(locale) ? 'No data arrived within 10 seconds' : '数据在 10 秒内没有到达',
-      });
-    }, RANKING_FRAME_TIMEOUT_MS);
     try {
       off = data.subscribe(
         target.id,
@@ -184,12 +287,24 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
         (failure: unknown) => {
           if (stopped) return;
           finish();
+          if (stateRef.current.status === 'ready') {
+            markStale();
+            return;
+          }
           setState({ status: 'error', code: codeOf(failure), message: messageOf(failure, locale) });
         },
         (status: 'live' | 'retrying' | 'down') => {
-          if (stopped || status !== 'down' || gotFrame) return;
-          finish();
-          setState({ status: 'error', code: 'down', message: unavailableText(locale) });
+          if (stopped) return;
+          if (status === 'retrying' || status === 'down') {
+            if (stateRef.current.status === 'ready') {
+              markStale();
+              return;
+            }
+            if (status === 'down' && stateRef.current.status === 'loading') {
+              finish();
+              setState({ status: 'error', code: 'down', message: unavailableText(locale) });
+            }
+          }
         },
       );
     } catch (failure) {
@@ -197,6 +312,7 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
       setState({ status: 'error', code: codeOf(failure), message: messageOf(failure, locale) });
     }
     return () => {
+      armRef.current = undefined;
       finish();
       stop();
     };
@@ -221,9 +337,23 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
     state,
     rows,
     retry: () => {
-      setState((current) => (current.status === 'ready' || current.status === 'empty'
-        ? current
-        : { status: 'loading' }));
+      const currentTarget = targetRef.current;
+      const api = dataRef.current;
+      if (currentTarget === undefined || api === undefined) return;
+      setState((current) => {
+        const next: RankingFeedState = current.status === 'ready'
+          ? { ...current, stale: true }
+          : { status: 'loading' };
+        stateRef.current = next;
+        return next;
+      });
+      armRef.current?.();
+      try {
+        api.refresh(currentTarget.id, currentTarget.params ?? {});
+        return;
+      } catch {
+        // 旧数据面没有 refresh:退回重开订阅。
+      }
       setAttempt((value) => value + 1);
     },
   };

@@ -27,6 +27,13 @@ import { localizedText } from './format.ts';
 import { RankingPanel } from './panel.tsx';
 import { readRankingCategories, type RankingCategory } from './read.ts';
 import { useRankingViews } from './views.ts';
+import {
+  readRankingDisplayPrefs,
+  visibleRankingCategories,
+  writeRankingDisplayPrefs,
+  type RankingDisplayPrefs,
+} from './prefs.ts';
+import { RankingSettings } from './settings.tsx';
 import type { RankingContribution } from './read.ts';
 
 /** 页面 props。 */
@@ -95,6 +102,24 @@ function CategoryPanel(props: {
     }));
 }
 
+/** 设置按钮的齿轮图标；按钮本身只靠 aria-label / title 说明用途。 */
+function SettingsIcon(): ReactElement {
+  return createElement('svg', {
+    viewBox: '0 0 24 24',
+    width: 14,
+    height: 14,
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.7,
+    strokeLinecap: 'round',
+    'aria-hidden': 'true',
+  },
+  createElement('path', { d: 'M4 6h16M4 12h16M4 18h16' }),
+  createElement('circle', { cx: 9, cy: 6, r: 2 }),
+  createElement('circle', { cx: 15, cy: 12, r: 2 }),
+  createElement('circle', { cx: 8, cy: 18, r: 2 }));
+}
+
 /** 热榜页。 */
 export function RankingPage(props: RankingPageProps): ReactElement {
   const { slots, data, active, locale, openInstrument } = props;
@@ -105,20 +130,67 @@ export function RankingPage(props: RankingPageProps): ReactElement {
     return params === undefined ? template : interp(template, params);
   };
   const entries = useSlotEntries(slots, HOME_RANKINGS_SLOT);
-  const views = useRankingViews(data);
-  const categories = useMemo(() => readRankingCategories(entries, views, (message) => {
+  const views = useRankingViews(data, active);
+  const allCategories = useMemo(() => readRankingCategories(entries, views, (message) => {
     console.warn(`[dsh-invest-home] ${message}`);
   }), [entries, views]);
+  const [prefs, setPrefs] = useState<RankingDisplayPrefs>(readRankingDisplayPrefs);
+  const categories = useMemo(
+    () => visibleRankingCategories(allCategories, prefs),
+    [allCategories, prefs],
+  );
   const [activeId, setActiveId] = useState<string | undefined>(categories[0]?.id);
+  const [mounted, setMounted] = useState<ReadonlySet<string>>(() => new Set());
+  const [settingsOpen, setSettingsOpen] = useState(false);
   useEffect(() => {
     if (categories.some((one) => one.id === activeId)) return;
     setActiveId(categories[0]?.id);
   }, [categories, activeId]);
-  if (categories.length === 0) {
+  useEffect(() => {
+    if (activeId === undefined) return;
+    setMounted((current) => (current.has(activeId) ? current : new Set(current).add(activeId)));
+  }, [activeId]);
+
+  const updatePrefs = (next: RankingDisplayPrefs): void => {
+    setPrefs(next);
+    writeRankingDisplayPrefs(next);
+  };
+
+  if (allCategories.length === 0) {
     return createElement('div', { className: 'dsh-invest-home-ranking', 'data-testid': 'ranking-page' },
       createElement('div', { className: 'dsh-invest-home-ranking-empty', role: 'status' },
         t('ranking.empty')));
   }
+
+  const settingsButton = createElement('button', {
+    type: 'button',
+    className: 'dsh-invest-home-ranking-settings-button',
+    'aria-label': t('ranking.settings.open'),
+    title: t('ranking.settings.open'),
+    onClick: () => { setSettingsOpen(true); },
+  }, createElement(SettingsIcon));
+
+  if (categories.length === 0) {
+    return createElement('div', {
+      ref: rootRef,
+      className: 'dsh-invest-home-ranking',
+      'data-testid': 'ranking-page',
+    },
+    createElement('div', { className: 'dsh-invest-home-ranking-cats-row' }, settingsButton),
+    createElement('div', { className: 'dsh-invest-home-ranking-all-hidden', role: 'status' },
+      t('ranking.allHidden')),
+    settingsOpen
+      ? createElement(RankingSettings, {
+        categories: allCategories,
+        prefs,
+        onChange: updatePrefs,
+        onClose: () => { setSettingsOpen(false); },
+        ...(locale === undefined ? {} : { locale }),
+        t,
+      })
+      : null);
+  }
+
   const current = categories.find((one) => one.id === activeId) ?? categories[0]!;
   const select = (id: string): void => {
     setActiveId(id);
@@ -127,25 +199,29 @@ export function RankingPage(props: RankingPageProps): ReactElement {
   };
   const idOf = (index: number): string => `${base}-cat-${index}`;
   const panelIdOf = (index: number): string => `${base}-panel-${index}`;
+
   return createElement('div', {
     ref: rootRef,
     className: 'dsh-invest-home-ranking',
     'data-testid': 'ranking-page',
   },
-  categories.length > 1
-    ? createElement(TabList, {
-      items: categories.map((one) => ({ value: one.id, label: localizedText(locale, one.label) })),
-      value: current.id,
-      onValueChange: select,
-      label: t('ranking.categories'),
-      idOf: (_value: string, index: number) => idOf(index),
-      panelIdOf: (_value: string, index: number) => panelIdOf(index),
-      className: 'dsh-invest-home-ranking-cats',
-      itemClassName: 'dsh-invest-home-ranking-cat',
-    })
-    : null,
+  createElement('div', { className: 'dsh-invest-home-ranking-cats-row' },
+    categories.length > 1
+      ? createElement(TabList, {
+        items: categories.map((one) => ({ value: one.id, label: localizedText(locale, one.label) })),
+        value: current.id,
+        onValueChange: select,
+        label: t('ranking.categories'),
+        idOf: (_value: string, index: number) => idOf(index),
+        panelIdOf: (_value: string, index: number) => panelIdOf(index),
+        className: 'dsh-invest-home-ranking-cats',
+        itemClassName: 'dsh-invest-home-ranking-cat',
+      })
+      : null,
+    settingsButton),
   categories.map((category, index) => {
     const isActive = category.id === current.id;
+    const isMounted = isActive || mounted.has(category.id);
     return createElement('div', {
       key: category.id,
       id: panelIdOf(index),
@@ -153,14 +229,26 @@ export function RankingPage(props: RankingPageProps): ReactElement {
       ...(categories.length > 1 ? { 'aria-labelledby': idOf(index) } : {}),
       className: 'dsh-invest-home-ranking-catpanel',
       hidden: !isActive,
-    }, createElement(CategoryPanel, {
-      category,
-      active: isActive,
-      pageActive: active,
+    }, isMounted
+      ? createElement(CategoryPanel, {
+        category,
+        active: isActive,
+        pageActive: active,
+        ...(locale === undefined ? {} : { locale }),
+        ...(data === undefined ? {} : { data }),
+        openInstrument,
+        t,
+      })
+      : null);
+  }),
+  settingsOpen
+    ? createElement(RankingSettings, {
+      categories: allCategories,
+      prefs,
+      onChange: updatePrefs,
+      onClose: () => { setSettingsOpen(false); },
       ...(locale === undefined ? {} : { locale }),
-      ...(data === undefined ? {} : { data }),
-      openInstrument,
       t,
-    }));
-  }));
+    })
+    : null);
 }

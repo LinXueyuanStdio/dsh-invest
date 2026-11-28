@@ -22,6 +22,7 @@ export const HOME_CSS = `
 .dsh-invest-home-detail,
 .dsh-invest-home-account-dialog,
 .dsh-invest-home-customize-dialog,
+.dsh-invest-home-ranking-settings-dialog,
 .dsh-invest-home-update-dialog,
 .dsh-invest-home-search-overlay {
   --home-up: var(--dsh-invest-up, var(--dsw-alias-state-error-primary, #f6465d));
@@ -266,6 +267,7 @@ export const HOME_CSS = `
   flex: none;
   width: 24px;
   height: 24px;
+  margin-inline-start: auto;
   padding: 0;
   border: 1px solid transparent;
   border-radius: 6px;
@@ -2193,6 +2195,150 @@ export const HOME_CSS = `
   margin-inline-end: auto;
 }
 
+
+.dsh-invest-home-ranking-cats-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dsh-invest-home-ranking-cats-row .dsh-invest-home-ranking-cats {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-inline: 0;
+}
+
+.dsh-invest-home-ranking-settings-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-inline-start: auto;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--home-muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.dsh-invest-home-ranking-settings-button:hover {
+  border-color: var(--home-border);
+  color: var(--home-text);
+  background: var(--home-hover);
+}
+
+.dsh-invest-home-ranking-settings-button:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--home-accent) 65%, transparent);
+  outline-offset: 1px;
+}
+
+.dsh-invest-home-ranking-all-hidden {
+  padding: 32px 12px;
+  color: var(--home-muted);
+  text-align: center;
+}
+
+ .dsh-invest-home-ranking-settings-dialog[role='dialog'] {
+  background: var(--dsw-alias-bg-base, #fff) !important;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.28);
+}
+
+.dsh-invest-home-ranking-settings-dialog .dsh-invest-home-ranking-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: min(60vh, 520px);
+  overflow: auto;
+}
+
+.dsh-invest-home-ranking-settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid color-mix(in srgb, var(--home-border) 70%, transparent);
+  border-radius: 8px;
+}
+
+.dsh-invest-home-ranking-settings-head {
+  display: flex;
+  min-width: 0;
+}
+
+.dsh-invest-home-ranking-settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-inline-start: 10px;
+}
+
+.dsh-invest-home-ranking-settings-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 7px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--home-text);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-invest-home-ranking-settings-switch:hover {
+  background: var(--home-hover);
+}
+
+.dsh-invest-home-ranking-settings-switch[aria-checked='false'] {
+  color: var(--home-muted);
+}
+
+.dsh-invest-home-ranking-settings-switch::after {
+  content: '—';
+  flex: none;
+  color: var(--home-muted);
+  font-size: 11px;
+}
+
+.dsh-invest-home-ranking-settings-switch[aria-checked='true']::after {
+  content: '✓';
+  color: var(--home-accent);
+}
+
+.dsh-invest-home-ranking-settings-switch.is-category {
+  font-weight: 600;
+}
+
+.dsh-invest-home-ranking-settings-switch-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-home-ranking-settings-foot {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.dsh-invest-home-ranking-settings-done {
+  padding: 5px 12px;
+  border: 1px solid var(--home-border);
+  border-radius: 6px;
+  color: var(--home-text);
+  background: var(--home-hover);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
 .dsh-invest-home-ranking-cats::-webkit-scrollbar {
   display: none;
 }
