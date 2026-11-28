@@ -46,6 +46,7 @@ import {
   HOT_RANK_DATASET,
   LIMIT_POOLS_DATASET,
   BOARD_FLOW_DATASET,
+  INDUSTRY_RESEARCH_DATASET,
   BOARD_FLOW_PERIODS,
   BOARD_FLOW_TYPES,
   STOCK_SECTORS_DATASET,
@@ -102,6 +103,7 @@ import {
   type LimitDownRow,
   type LimitPoolsPayload,
   type BoardFlowPayload,
+  type IndustryResearchPayload,
   type BoardFlowPeriod,
   type BoardFlowRow,
   type BoardFlowType,
@@ -3368,12 +3370,86 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     },
   };
 
+  const industryResearch: DatasetProvider = {
+    ...baseOf(
+      INDUSTRY_RESEARCH_DATASET,
+      { zh: '行业研报', en: 'Industry research' },
+      { zh: '东财行业研报（行业 / 机构 / 评级 / 日期 / PDF）', en: 'Eastmoney industry research with ratings and PDF links' },
+    ),
+    minIntervalMs: 60_000,
+    cacheTtlMs: 900_000,
+    params: {
+      industry: { type: 'string', description: "东财行业码（如 474）或 '*' 全行业，缺省 '*'" },
+      limit: { type: 'number', description: '最多条数，缺省 20，上限 50' },
+    },
+    async read(ctx) {
+      const rawIndustry = ctx.params['industry'];
+      const industry = typeof rawIndustry === 'string' && rawIndustry.trim() !== ''
+        ? rawIndustry.trim()
+        : '*';
+      const rawLimit = ctx.params['limit'];
+      const limit = typeof rawLimit === 'number' && Number.isFinite(rawLimit)
+        ? Math.min(50, Math.max(1, Math.round(rawLimit)))
+        : 20;
+      const query = new URLSearchParams({
+        qType: '1',
+        industryCode: industry,
+        pageSize: String(limit),
+        pageNo: '1',
+        beginTime: '2000-01-01',
+        endTime: shanghaiToday(now()),
+        industry: '*',
+        rating: '*',
+        ratingChange: '*',
+      });
+      const body = await getJson(
+        ctx.port,
+        `${REPORT_BASE}/report/list?${query.toString()}`,
+        '东财行业研报',
+        'https://data.eastmoney.com/',
+      );
+      const list = body['data'];
+      if (list === null || list === undefined) {
+        // 行业码写错与「这个行业确实没有研报」上游分不出来：都按空表给，hits 为 0。
+        return { industry, hits: 0, items: [] } satisfies IndustryResearchPayload;
+      }
+      if (!Array.isArray(list)) {
+        throw new FeedError('upstream-error', '东财行业研报 data 不是数组，接口可能已变。');
+      }
+      const items: IndustryResearchPayload['items'][number][] = [];
+      for (const raw of list) {
+        if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) continue;
+        const row = raw as Record<string, unknown>;
+        const id = textOf(row['infoCode']);
+        const title = textOf(row['title']);
+        const org = textOf(row['orgSName']) ?? textOf(row['orgName']);
+        const publishedAt = textOf(row['publishDate'])?.slice(0, 10);
+        if (id === undefined || title === undefined || org === undefined || publishedAt === undefined) continue;
+        const industryName = textOf(row['industryName']);
+        const rating = textOf(row['emRatingName']);
+        const pages = numberOf(row['attachPages']);
+        items.push({
+          id,
+          title,
+          org,
+          publishedAt,
+          ...(industryName === undefined ? {} : { industryName }),
+          ...(rating === undefined ? {} : { rating }),
+          ...(pages === undefined ? {} : { pages }),
+          url: `https://pdf.dfcfw.com/pdf/H3_${encodeURIComponent(id)}_1.pdf`,
+        });
+      }
+      const hits = numberOf(body['hits']) ?? items.length;
+      return { industry, hits, items } satisfies IndustryResearchPayload;
+    },
+  };
+
   return [
     hotStocks, hotSectors, limitUp, breadth, indexQuotes, movers, hotspots,
     capitalFlow, calendar, ma, headlines, flash, trends, symbolTrends, indexConstituents,
     boardMembers, stockSectors, stockFundFlow, stockResearch, stockOwnership, etfHoldings,
     etfQuotes, hkMovers, usMovers, stRisk, lockup, lhb,
-    monitor, anomaly, ipo, hotRank, limitPools, boardFlow,
+    monitor, anomaly, ipo, hotRank, limitPools, boardFlow, industryResearch,
   ];
 }
 
