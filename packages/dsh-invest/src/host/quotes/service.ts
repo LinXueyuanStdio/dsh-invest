@@ -14,6 +14,7 @@ import {
   type QuoteBatch,
   type QuoteReadRow,
   type QuoteRow,
+  type QuoteTarget,
 } from '../../shared/invest/quote.ts';
 import type { WatchlistQuote, WatchlistQuoteResult } from '../../shared/watchlist.ts';
 import type { TickerAggregator, TickerTarget } from './ticker-aggregator.ts';
@@ -57,6 +58,8 @@ interface RowGroup {
   readonly venue: string;
   readonly market?: string;
   readonly ids: string[];
+  /** 给 facet 的结构化目标；ticker 优先取行上的显式值。 */
+  readonly targets: QuoteTarget[];
   /** 只收**显式**的 market 提示；缺省让 provider 自己解析。 */
   markets?: Record<string, string>;
 }
@@ -182,12 +185,19 @@ function groupRows(
     const derived = marketOf?.(venue, tickerOf(row.id));
     const market = row.market ?? derived;
     const key = `${venue}\u0000${market ?? ''}`;
+    const ticker = row.ticker?.trim() ?? '';
     let group = groups.get(key);
     if (group === undefined) {
-      group = { venue, ...(market === undefined ? {} : { market }), ids: [] };
+      group = { venue, ...(market === undefined ? {} : { market }), ids: [], targets: [] };
       groups.set(key, group);
     }
     group.ids.push(row.id);
+    group.targets.push({
+      instrumentId: row.id,
+      venue,
+      ticker: ticker === '' ? tickerOf(row.id) : ticker,
+      ...(market === undefined ? {} : { market }),
+    });
     if (row.market !== undefined) {
       group.markets ??= {};
       group.markets[row.id] = row.market;
@@ -222,7 +232,7 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
     const noFallback = new Set<string>();
 
     for (const group of groupRows(unique, options.marketOf)) {
-      const { venue, market, ids: venueIds } = group;
+      const { venue, market, ids: venueIds, targets } = group;
       const facet = options.facetOf(venue);
       if (facet === undefined) continue;
       const supported = supportedFields(requested, facet.caps.fields);
@@ -234,7 +244,7 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
       }
       try {
         const port = await options.portFor(workspace);
-        const batch = await facet.quote(venueIds, port, {
+        const batch = await facet.quote(targets, port, {
           fields: supported,
           ...(group.markets === undefined ? {} : { markets: group.markets }),
         });

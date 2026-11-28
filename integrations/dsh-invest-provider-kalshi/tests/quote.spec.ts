@@ -4,6 +4,15 @@ import { KalshiError } from '../src/host/errors.ts';
 import { QUOTE_CONCURRENCY } from '../src/shared/descriptor.ts';
 import { BTC_DETAIL, BTC_MARKET, fakePort, NOT_FOUND_BODY } from './helpers.ts';
 
+/** 批量报价目标：ticker 按第一个冒号切（夹具里的 id 都是 `venue:ticker`）。 */
+function q(ids: readonly string[]): { instrumentId: string; venue: string; ticker: string }[] {
+  return ids.map((id) => {
+    const at = id.indexOf(':');
+    return { instrumentId: id, venue: at < 0 ? id : id.slice(0, at), ticker: at < 0 ? id : id.slice(at + 1) };
+  });
+}
+
+
 const NOW = Date.UTC(2026, 10, 28, 4, 45);
 const TICKER = 'KXBTCD-26NOV2817-T58999.99';
 
@@ -16,7 +25,7 @@ function respond(url: string) {
 describe('kalshi quote', () => {
   it('价格取买一卖一中间价，买卖一/最近成交/成交量进 cells，时间戳是取数时刻', async () => {
     const port = fakePort(respond);
-    const batch = await createKalshiQuote({ now: () => NOW }).quote([`kalshi:${TICKER}`], port);
+    const batch = await createKalshiQuote({ now: () => NOW }).quote(q([`kalshi:${TICKER}`]), port);
     expect(batch.asOf).toBe(NOW);
     expect(batch.missing).toBeUndefined();
     expect(batch.rows).toHaveLength(1);
@@ -38,8 +47,7 @@ describe('kalshi quote', () => {
 
   it('上游 404 与写不对的 id 都放 missing，不抛整批错', async () => {
     const port = fakePort(respond);
-    const batch = await createKalshiQuote({ now: () => NOW }).quote(
-      [`kalshi:${TICKER}`, 'kalshi:KXNOPE-XXX', 'kalshi:not a ticker', 'kalshi:'],
+    const batch = await createKalshiQuote({ now: () => NOW }).quote(q([`kalshi:${TICKER}`, 'kalshi:KXNOPE-XXX', 'kalshi:not a ticker', 'kalshi:']),
       port,
     );
     expect(batch.rows.map((row) => row.instrumentId)).toEqual([`kalshi:${TICKER}`]);
@@ -54,15 +62,14 @@ describe('kalshi quote', () => {
 
   it('裸 ticker 也认（宿主传 `venue:ticker`，但手写的报价只给代码时要能用）', async () => {
     const port = fakePort(respond);
-    const batch = await createKalshiQuote({ now: () => NOW }).quote([TICKER], port);
+    const batch = await createKalshiQuote({ now: () => NOW }).quote(q([TICKER]), port);
     expect(batch.rows).toHaveLength(1);
     expect(batch.rows[0]!.instrumentId).toBe(TICKER);
   });
 
   it('同一 ticker 的多种写法只打一次上游', async () => {
     const port = fakePort(respond);
-    const batch = await createKalshiQuote({ now: () => NOW }).quote(
-      [`kalshi:${TICKER}`, `kalshi:${TICKER.toLowerCase()}`],
+    const batch = await createKalshiQuote({ now: () => NOW }).quote(q([`kalshi:${TICKER}`, `kalshi:${TICKER.toLowerCase()}`]),
       port,
     );
     expect(port.calls).toHaveLength(1);
@@ -81,7 +88,7 @@ describe('kalshi quote', () => {
       return { status: 200, body: BTC_DETAIL };
     });
     const ids = Array.from({ length: QUOTE_CONCURRENCY * 2 + 3 }, (_, index) => `kalshi:KXT${String(index)}-26NOV28`);
-    const batch = await createKalshiQuote({ now: () => NOW }).quote(ids, port);
+    const batch = await createKalshiQuote({ now: () => NOW }).quote(q(ids), port);
     expect(batch.rows).toHaveLength(ids.length);
     expect(peak).toBeLessThanOrEqual(QUOTE_CONCURRENCY);
     expect(peak).toBeGreaterThan(1);
@@ -100,7 +107,7 @@ describe('kalshi quote', () => {
         },
       },
     }));
-    const batch = await createKalshiQuote({ now: () => NOW }).quote([`kalshi:${TICKER}`], port);
+    const batch = await createKalshiQuote({ now: () => NOW }).quote(q([`kalshi:${TICKER}`]), port);
     expect(batch.rows).toEqual([]);
     expect(batch.missing).toEqual([`kalshi:${TICKER}`]);
   });
@@ -123,7 +130,7 @@ describe('kalshi quote', () => {
     ] as const;
     for (const [reply, code] of cases) {
       const error = await createKalshiQuote({ now: () => NOW })
-        .quote([`kalshi:${TICKER}`], fakePort(() => reply))
+        .quote(q([`kalshi:${TICKER}`]), fakePort(() => reply))
         .catch((one: unknown) => one);
       expect(error).toBeInstanceOf(KalshiError);
       expect((error as KalshiError).code).toBe(code);

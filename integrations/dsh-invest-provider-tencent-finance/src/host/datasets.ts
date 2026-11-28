@@ -633,21 +633,19 @@ export function createTencentQuoteFacet(): QuoteFacet {
       batch: QUOTES_MAX_SYMBOLS,
       fields: QUOTE_CELLS.map(([field]) => field),
     },
-    async quote(ids, port, options): Promise<QuoteBatch> {
+    async quote(targets, port, options): Promise<QuoteBatch> {
       const requested = new Set(options?.fields ?? []);
       const symbols: string[] = [];
       const byId = new Map<string, string>();
       const missing: string[] = [];
-      for (const id of ids) {
-        const at = id.indexOf(':');
-        const ticker = at < 0 ? id : id.slice(at + 1);
-        const symbol = tencentSymbolOf(ticker);
+      for (const target of targets) {
+        const symbol = tencentSymbolOf(target.ticker);
         if (symbol === undefined) {
-          missing.push(id);
+          missing.push(target.instrumentId);
           continue;
         }
-        if (!byId.has(id)) symbols.push(symbol);
-        byId.set(id, symbol);
+        if (!byId.has(target.instrumentId)) symbols.push(symbol);
+        byId.set(target.instrumentId, symbol);
       }
       if (symbols.length === 0) return { rows: [], asOf: Date.now(), missing };
       const text = await getText(port, quoteUrl(symbols), '腾讯批量行情');

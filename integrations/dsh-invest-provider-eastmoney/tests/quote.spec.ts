@@ -2,6 +2,15 @@ import { describe, expect, it, vi } from 'vitest';
 import type { EgressPort } from 'dsh-invest';
 import { createEastmoneyQuoteFacet } from '../src/host/datasets.ts';
 
+/** 批量报价目标：ticker 按第一个冒号切（夹具里的 id 都是 `venue:ticker`）。 */
+function q(ids: readonly string[]): { instrumentId: string; venue: string; ticker: string }[] {
+  return ids.map((id) => {
+    const at = id.indexOf(':');
+    return { instrumentId: id, venue: at < 0 ? id : id.slice(0, at), ticker: at < 0 ? id : id.slice(at + 1) };
+  });
+}
+
+
 const BODY = {
   data: {
     diff: [{
@@ -19,8 +28,7 @@ function makePort() {
 describe('东财 QuoteFacet 字段', () => {
   it('只把请求到的 f-code 拼进查询，并写进 cells', async () => {
     const { fetchJson, port } = makePort();
-    const batch = await createEastmoneyQuoteFacet().quote(
-      ['eastmoney.sh.stock:600519'],
+    const batch = await createEastmoneyQuoteFacet().quote(q(['eastmoney.sh.stock:600519']),
       port,
       { fields: ['turnover', 'pe', 'open', 'high', 'low', 'pb', 'market-cap', 'vr'] },
     );
@@ -33,7 +41,7 @@ describe('东财 QuoteFacet 字段', () => {
 
   it('不传 options 时只查基础字段，没有 cells', async () => {
     const { fetchJson, port } = makePort();
-    const batch = await createEastmoneyQuoteFacet().quote(['eastmoney.sh.stock:600519'], port);
+    const batch = await createEastmoneyQuoteFacet().quote(q(['eastmoney.sh.stock:600519']), port);
     const url = new URL(String(fetchJson.mock.calls[0]?.[0]));
     expect(url.searchParams.get('fields')).toBe('f2,f3,f4,f6,f12,f13,f18');
     expect(batch.rows[0]?.cells).toBeUndefined();
@@ -42,8 +50,7 @@ describe('东财 QuoteFacet 字段', () => {
 
   it('volume 是基础字段，请求时写具名槽', async () => {
     const { fetchJson, port } = makePort();
-    const batch = await createEastmoneyQuoteFacet().quote(
-      ['eastmoney.sh.stock:600519'],
+    const batch = await createEastmoneyQuoteFacet().quote(q(['eastmoney.sh.stock:600519']),
       port,
       { fields: ['volume'] },
     );

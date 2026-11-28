@@ -484,24 +484,22 @@ function quoteOf(exchangeId: string, market: string): QuoteFacet {
   const clients = createClientCache(loadCcxtExchange);
   return {
     caps: { markets: [market], fields: ['open', 'high', 'low'] },
-    async quote(ids, port, options) {
+    async quote(targets, port, options) {
       const requested = new Set(options?.fields ?? []);
       const exchange = await clients(port.fetchJson, exchangeId);
       if (typeof exchange.fetchTickers !== 'function') {
         throw Object.assign(new Error(`${exchangeId} 没有 fetchTickers`), { code: 'not-covered' });
       }
-      const symbols = ids.map((id) => id.slice(id.indexOf(':') + 1));
-      const raw = await exchange.fetchTickers(symbols);
+      const raw = await exchange.fetchTickers(targets.map((target) => target.ticker));
       const rows = [];
       const missing: string[] = [];
       const record = typeof raw === 'object' && raw !== null && !Array.isArray(raw)
         ? raw as Record<string, unknown>
         : {};
-      for (const id of ids) {
-        const symbol = id.slice(id.indexOf(':') + 1);
-        const row = tickerRowOf(id, record[symbol] as Record<string, unknown> | undefined, requested);
+      for (const target of targets) {
+        const row = tickerRowOf(target.instrumentId, record[target.ticker] as Record<string, unknown> | undefined, requested);
         if (row === undefined) {
-          missing.push(id);
+          missing.push(target.instrumentId);
           continue;
         }
         rows.push(row);

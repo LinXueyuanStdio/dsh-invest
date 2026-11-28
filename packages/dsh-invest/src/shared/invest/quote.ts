@@ -33,7 +33,27 @@ export function isQuoteFieldId(value: unknown): value is string {
 /** 一条订阅行：`id` 是 instrumentId，`market` 是提示。 */
 export interface QuoteReadRow {
   readonly id: string;
+  /** 源侧 ticker；给了就省掉一次拆 id。 */
+  readonly ticker?: string;
   readonly market?: string;
+}
+
+/**
+ * 批量报价的一个目标。
+ *
+ * `ticker` 由调用方给出（目录/自选条目本来就有），provider 直接用它 —— 从
+ * `instrumentId` 里剥 venue 对三/四段 id（`BINANCE:linear-usdt:BTC/USDT:USDT`）
+ * 会把市场段留在 ticker 里。
+ */
+export interface QuoteTarget {
+  /** `<venue>[:<market>]:<ticker>`；回填到 `QuoteRow.instrumentId`。 */
+  readonly instrumentId: string;
+  /** 这一批所属的 venue（facet 已按它分组）。 */
+  readonly venue: string;
+  /** 源侧 ticker。 */
+  readonly ticker: string;
+  /** 规范市场键；同一 venue 多市场时用它。 */
+  readonly market?: MarketKey;
 }
 
 /** 一次批量读取的字段与市场提示。 */

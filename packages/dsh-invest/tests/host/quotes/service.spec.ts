@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from 'vitest';
 import { createQuoteService } from '../../../src/host/quotes/service.ts';
 import type { QuoteFacet } from '../../../src/shared/invest/manifest.ts';
-import type { QuoteBatch } from '../../../src/shared/invest/quote.ts';
+import type { QuoteBatch, QuoteTarget } from '../../../src/shared/invest/quote.ts';
 import type { TickerAggregator, TickerReadOptions } from '../../../src/host/quotes/ticker-aggregator.ts';
 import type { EgressPort } from '../../../src/shared/invest/manifest.ts';
 
@@ -19,7 +19,7 @@ describe('QuoteService', () => {
   test('有 QuoteFacet 的 venue 走批量；缺批量的 id 交给聚合器', async () => {
     const batch = vi.fn();
     const facets = new Map<string, QuoteFacet>([
-      ['a', { caps: {}, quote: async (ids, port) => { batch(ids, port); return { rows: [{ instrumentId: 'a:1', price: 10, timestamp: 2 }], asOf: 2 }; } }],
+      ['a', { caps: {}, quote: async (targets, port) => { batch(targets, port); return { rows: [{ instrumentId: 'a:1', price: 10, timestamp: 2 }], asOf: 2 }; } }],
     ]);
     const agg = aggregator([{ instrumentId: 'b:1', price: 20, timestamp: 3 }]);
     const service = createQuoteService({
@@ -29,7 +29,7 @@ describe('QuoteService', () => {
       now: () => 5,
     });
     const result = await service.read(['a:1', 'b:1']);
-    expect(batch).toHaveBeenCalledWith(['a:1'], port);
+    expect(batch).toHaveBeenCalledWith([{ instrumentId: 'a:1', venue: 'a', ticker: '1' }], port);
     expect(result).toMatchObject({ ok: true });
     if (!result.ok) throw new Error('expected ok');
     expect(result.quotes.map((quote) => quote.instrumentId)).toEqual(['a:1', 'b:1']);
@@ -98,7 +98,7 @@ describe('QuoteService', () => {
 
   test('readRows 只问 supported 字段，映射 cells 与派生槽', async () => {
     const quote = vi.fn(async (
-      _ids: readonly string[],
+      _targets: readonly QuoteTarget[],
       _port: EgressPort,
       _options?: { readonly fields?: readonly string[]; readonly markets?: Readonly<Record<string, string>> },
     ) => ({
@@ -148,7 +148,7 @@ describe('QuoteService', () => {
 
   test('缓存有上限：超过后最旧的字段集被淘汰', async () => {
     const quote = vi.fn(async (
-      _ids: readonly string[],
+      _targets: readonly QuoteTarget[],
       _port: EgressPort,
       _options?: { readonly fields?: readonly string[] },
     ) => ({ rows: [{ instrumentId: 'a:1', price: 10, timestamp: 2 }], asOf: 2 }));
@@ -183,7 +183,7 @@ describe('QuoteService', () => {
 
   test('声明过的非有限 cells 也丢弃', async () => {
     const quote = vi.fn(async (
-      _ids: readonly string[],
+      _targets: readonly QuoteTarget[],
       _port: EgressPort,
       _options?: { readonly fields?: readonly string[] },
     ) => ({
@@ -202,7 +202,7 @@ describe('QuoteService', () => {
 
   test('缓存键含 fields：同字段复用，换字段重读', async () => {
     const quote = vi.fn(async (
-      _ids: readonly string[],
+      _targets: readonly QuoteTarget[],
       _port: EgressPort,
       _options?: { readonly fields?: readonly string[] },
     ) => ({ rows: [{ instrumentId: 'a:1', price: 10, timestamp: 2 }], asOf: 2 }));
