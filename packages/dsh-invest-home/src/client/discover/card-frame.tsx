@@ -31,7 +31,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react';
-import type { HomeCardData, HomeCardView } from '../../shared/cards.ts';
+import type { HomeCardData, HomeCardVariant, HomeCardView } from '../../shared/cards.ts';
 import type { HTMLMotionProps } from 'motion/react';
 import { motion } from 'dsh-invest/client';
 import { ChevronDown, GripVertical } from 'lucide-react';
@@ -55,6 +55,9 @@ const INTERACTIVE_SELECTOR = [
   '[role="button"]',
   '[data-card-interactive]',
 ].join(', ');
+
+/** 没有 variant 时的空表(同一引用,避免每帧新数组)。 */
+const NO_VARIANTS: readonly HomeCardVariant[] = Object.freeze([]);
 
 /** 卡片外框 props。 */
 export interface CardFrameProps {
@@ -127,6 +130,11 @@ export function CardFrame(props: CardFrameProps): ReactElement {
   const description = descriptionOf(card, locale);
   const source = sourceOf(card, locale);
   const available = card.available;
+  /*
+   * 旧宿主(升级后只刷新了页面、host 半还没重启)的布局帧里没有 `variants`。
+   * 按「没有可切换的源」画,而不是让 `undefined.length` 把整个发现面打回占位。
+   */
+  const variants = card.variants ?? NO_VARIANTS;
   const t = (key: DictKey): string => dictionaryFor(locale)[key];
   const loading = data?.status === 'loading';
 
@@ -178,14 +186,14 @@ export function CardFrame(props: CardFrameProps): ReactElement {
       source === ''
         ? null
         : createElement('span', { className: 'dsh-invest-home-card-source' }, source)),
-    card.variants.length > 1 && onSelectVariant !== undefined
+    variants.length > 1 && onSelectVariant !== undefined
       ? createElement(Menu, {
         open: variantOpen,
         align: 'end',
         portal: true,
         selection: 'fill',
         selectedId: card.id,
-        items: card.variants.map((variant) => ({
+        items: variants.map((variant) => ({
           id: variant.id,
           label: locale === 'en' ? variant.ownerLabel.en : variant.ownerLabel.zh,
         })),
