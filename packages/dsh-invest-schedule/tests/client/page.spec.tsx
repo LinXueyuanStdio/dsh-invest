@@ -1,0 +1,143 @@
+import { describe, expect, it } from 'vitest';
+import { createElement } from 'react';
+import type { ScheduleApi } from '../../src/client/api.ts';
+import { SchedulePage } from '../../src/client/components/schedule-page.tsx';
+import { createLocaleSource, DICT_EN, DICT_ZH } from '../../src/client/i18n.ts';
+import { ScheduleStore } from '../../src/client/store.ts';
+import type { ScheduleHandlerInfo, ScheduleTaskView } from '../../src/shared/schedule.ts';
+import { flush, mount, settle } from './kit.ts';
+
+const HANDLERS: readonly ScheduleHandlerInfo[] = [
+  { id: 'executor.tick', label: 'Executor tick' },
+  { id: 'market.alert', label: 'Market alert' },
+  { id: 'review.judge', label: 'Review judgement' },
+  { id: 'event.remind', label: 'Event reminder' },
+];
+
+const ACTIVE: ScheduleTaskView = {
+  id: 'task-1',
+  title: 'Open check',
+  handler: 'executor.tick',
+  payload: {},
+  workspace: '/tmp/ws',
+  timing: { kind: 'cron', expression: '20 9 * * 1-5', timeZone: 'Asia/Shanghai' },
+  scheduledAt: '2026-11-30T01:20:00.000Z',
+  status: 'active',
+  failures: 0,
+  nextAt: '2026-11-30T01:20:00.000Z',
+  createdAt: '2026-11-28T00:00:00.000Z',
+  updatedAt: '2026-11-28T00:00:00.000Z',
+};
+
+const PAUSED: ScheduleTaskView = {
+  ...ACTIVE,
+  id: 'task-2',
+  title: 'Close review',
+  handler: 'review.judge',
+  status: 'paused',
+  nextAt: undefined,
+};
+
+function fakeApi(tasks: readonly ScheduleTaskView[]): { api: ScheduleApi; calls: string[] } {
+  const calls: string[] = [];
+  const api: ScheduleApi = {
+    async list() {
+      return { ok: true, value: { tasks, handlers: HANDLERS } };
+    },
+    async detail(id) {
+      calls.push(`detail:${id}`);
+      const task = tasks.find((one) => one.id === id);
+      return task === undefined
+        ? { ok: false as const, code: 'not-found', message: 'missing' }
+        : { ok: true as const, value: { task, runs: [] } };
+    },
+    async create() { calls.push('create'); return { ok: false, code: 'not-implemented', message: 'test' }; },
+    async update() { calls.push('update'); return { ok: false, code: 'not-implemented', message: 'test' }; },
+    async run(id) { calls.push(`run:${id}`); return { ok: true, value: { id: 'r', taskId: id, trigger: 'manual', occurrenceAt: ACTIVE.scheduledAt, startedAt: ACTIVE.updatedAt, finishedAt: ACTIVE.updatedAt, ok: true, durationMs: 1 } }; },
+    async pause(id) { calls.push(`pause:${id}`); return { ok: true, value: { ...ACTIVE, id, status: 'paused' } }; },
+    async resume(id) { calls.push(`resume:${id}`); return { ok: true, value: { ...ACTIVE, id } }; },
+    async remove(id) { calls.push(`remove:${id}`); return { ok: true, value: { deleted: true } }; },
+    async status() { return { ok: true, value: { ready: true } }; },
+  };
+  return { api, calls };
+}
+
+function page(tasks: readonly ScheduleTaskView[], api: ScheduleApi) {
+  const store = new ScheduleStore(api);
+  const localeSource = createLocaleSource();
+  return { store, localeSource, element: createElement(SchedulePage, {
+    params: {},
+    back: () => undefined,
+    t: (key: string) => key,
+    store,
+    localeSource,
+    api,
+  }) };
+}
+
+describe('自动化任务页', () => {
+  it('中英字典键位一致且都非空', () => {
+    expect(Object.keys(DICT_EN).sort()).toEqual(Object.keys(DICT_ZH).sort());
+    for (const value of Object.values(DICT_EN)) expect(value.trim()).not.toBe('');
+  });
+
+  it('列表显示状态、下次触发与宿主页实验开关', async () => {
+    const { api } = fakeApi([ACTIVE, PAUSED]);
+    const { store, element } = page([ACTIVE, PAUSED], api);
+    await store.refresh();
+    const mounted = mount(element);
+    const text = mounted.text();
+    expect(text).toContain('Open check');
+    expect(text).toContain('Active');
+    expect(text).toContain('Next');
+    expect(text).toContain('Show on the Host scheduled tasks page');
+    expect(text).toContain('Experimental');
+    const toggle = mounted.query('[role="switch"]');
+    expect(toggle?.getAttribute('aria-checked')).toBe('false');
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('切换到全部后显示暂停任务', async () => {
+    const { api } = fakeApi([ACTIVE, PAUSED]);
+    const { store, element } = page([ACTIVE, PAUSED], api);
+    await store.refresh();
+    const mounted = mount(element);
+    const all = mounted.queryAll('.dsh-invest-schedule-filter').find((one) => one.textContent?.startsWith('All'));
+    await flush(() => { all?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(mounted.text()).toContain('Close review');
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('空态给出三个推荐任务', async () => {
+    const { api } = fakeApi([]);
+    const { store, element } = page([], api);
+    await store.refresh();
+    const mounted = mount(element);
+    const text = mounted.text();
+    expect(text).toContain('Pre-open check');
+    expect(text).toContain('Close review');
+    expect(text).toContain('Watchlist alert');
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('立即执行调用 api.run 并显示结果', async () => {
+    const { api, calls } = fakeApi([ACTIVE]);
+    const { store, element } = page([ACTIVE], api);
+    await store.refresh();
+    const mounted = mount(element);
+    const row = mounted.query('.dsh-invest-schedule-row') as HTMLElement | null;
+    await flush(() => { row?.click(); });
+    await settle();
+    const run = mounted.queryAll('button').find((one) => one.textContent === 'Run now');
+    await flush(() => { run?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(calls).toContain('run:task-1');
+    expect(mounted.text()).toContain('Run finished');
+    mounted.unmount();
+    store.dispose();
+  });
+});

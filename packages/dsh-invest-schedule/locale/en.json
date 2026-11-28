@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Scheduled tasks",
+    "description": "Run invest-side scheduled handlers on the Host storage domain: executor ticks, market alerts, review judgements and event reminders. No conversation is created."
+  }
+}

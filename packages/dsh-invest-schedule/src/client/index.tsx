@@ -1,0 +1,228 @@
+/**
+ * 浏览器半入口:把「自动化任务」挂进「我的」,并注册页面与条目。
+ *
+ * 不新开一级 nav tab —— 这是「我的」的二级页。条目只携带描述符,页面 kind 由
+ * `ctx.invest.pages.register` 注册;两者都在本包,dsh-invest-me 只负责读账本。
+ *
+ * @module dsh-invest-schedule/client
+ */
+
+import { createElement, type ComponentType, type ReactNode } from 'react';
+import { CalendarClock } from 'lucide-react';
+import type { PageRenderProps } from 'dsh-invest/client/service';
+import { SchedulePage } from './components/schedule-page.tsx';
+import { createScheduleApi } from './api.ts';
+import {
+  DICT_EN,
+  DICT_ZH,
+  NAMESPACE,
+  boundTranslate,
+  createLocaleSource,
+  localeIdOf,
+  translateWith,
+} from './i18n.ts';
+import { formatDateTime } from './format.ts';
+import { ScheduleStore, type ScheduleSnapshot } from './store.ts';
+import { ensureScheduleStyles } from './styles.ts';
+import { localeFaceOf, pagesOf, slotsOf } from './services.ts';
+import type { ClientCtx, PagesFace, SlotsLike } from './types.ts';
+
+/** 插件名。 */
+export const name = 'dsh-invest-schedule';
+
+/** 静态依赖:只有外壳核心服务。 */
+export const inject = ['slots'];
+
+/** 页面 kind。 */
+export const SCHEDULE_PAGE_KIND = 'invest:schedule';
+
+/** 「我的」条目席位名(契约来自 dsh-invest-me/entries)。 */
+const ME_ITEMS_SLOT = 'dsh-invest-me.items';
+
+/** 条目描述符在组件上的键(契约来自 dsh-invest-me/entries)。 */
+const ME_ENTRY_TAG = 'dshInvestMeEntry' as const;
+
+/** 已经挂过本插件的宿主。 */
+const mountedHosts = new WeakSet<object>();
+
+/** 本包自己的条目描述符(与 dsh-invest-me 的公开形状一致)。 */
+interface MeEntryDescriptor {
+  readonly title: string | (() => string);
+  readonly icon?: (size: number) => ReactNode;
+  readonly status?: {
+    read(): { readonly text: string; readonly tone?: 'default' | 'accent' | 'warn' | 'alert' } | undefined;
+    subscribe?(listener: () => void): () => void;
+  };
+  readonly target:
+    | { readonly kind: 'page'; readonly pageKind: string; readonly params?: Readonly<Record<string, unknown>>; readonly title?: string | (() => string) }
+    | { readonly kind: 'nav'; readonly navId: string }
+    | { readonly kind: 'plugin'; readonly packageName: string };
+  readonly order?: number;
+}
+
+/** 带描述符的条目组件。 */
+type TaggedEntry = ComponentType<Record<string, never>> & { readonly [ME_ENTRY_TAG]?: MeEntryDescriptor };
+
+/** 造一个只携带描述符、不画东西的组件。 */
+function entryComponent(descriptor: MeEntryDescriptor): TaggedEntry {
+  const component = (() => null) as TaggedEntry & { [ME_ENTRY_TAG]?: MeEntryDescriptor };
+  component[ME_ENTRY_TAG] = descriptor;
+  return component;
+}
+
+/** 读 options.id / options.key,做二次挂载守卫。 */
+function entrySeated(slots: SlotsLike, id: string): boolean {
+  try {
+    const entries = slots.entries?.(ME_ITEMS_SLOT);
+    if (!Array.isArray(entries)) return false;
+    return entries.some((entry) => {
+      if (typeof entry !== 'object' || entry === null) return false;
+      const options = (entry as { options?: unknown }).options;
+      if (typeof options !== 'object' || options === null) return false;
+      const record = options as { id?: unknown; key?: unknown };
+      return record.id === id || record.key === id;
+    });
+  } catch {
+    return false;
+  }
+}
+
+/** 目录 → 条目状态文本。 */
+function entryStatus(snapshot: ScheduleSnapshot, t: (key: string, params?: Record<string, string | number>) => string, locale: string): { text: string; tone: 'default' | 'warn' } {
+  if (snapshot.status === 'loading') return { text: t('entry.loading'), tone: 'default' };
+  if (snapshot.status === 'error') return { text: t('entry.error'), tone: 'warn' };
+  if (snapshot.tasks.length === 0) return { text: t('entry.empty'), tone: 'default' };
+  const active = snapshot.tasks.filter((task) => task.status === 'active');
+  const disabled = snapshot.tasks.filter((task) => task.status === 'disabled').length;
+  if (disabled > 0) return { text: t('entry.failed', { count: snapshot.tasks.length, failed: disabled }), tone: 'warn' };
+  const next = active
+    .map((task) => task.nextAt)
+    .filter((value): value is string => value !== undefined)
+    .sort()[0];
+  return {
+    text: t('entry.summary', {
+      count: snapshot.tasks.length,
+      next: next === undefined ? '—' : formatDateTime(next, locale),
+    }),
+    tone: 'default',
+  };
+}
+
+/**
+ * 插件入口。
+ * @param ctx - 浏览器插件上下文。
+ */
+export function apply(ctx: ClientCtx): void {
+  const host: object = ctx;
+  if (mountedHosts.has(host)) return;
+  mountedHosts.add(host);
+  ensureScheduleStyles();
+
+  const localeSource = createLocaleSource();
+  const api = createScheduleApi();
+  const store = new ScheduleStore(api);
+  store.start();
+  const slots = slotsOf(ctx);
+  if (slots === undefined) {
+    store.dispose();
+    mountedHosts.delete(host);
+    return;
+  }
+
+  try {
+    ctx.effect(() => () => {
+      store.dispose();
+      mountedHosts.delete(host);
+    }, 'dsh-invest-schedule: client runtime');
+  } catch {
+    /* 没有 effect 的替身宿主:不影响页面注册 */
+  }
+
+  // 语言面可能晚到;先注册字典再持有它。
+  ctx.inject?.(['locale'], (injected) => {
+    const face = localeFaceOf(injected.get('locale'));
+    if (face === undefined) return;
+    localeSource.set(face);
+    const dispose = face.register(NAMESPACE, { zh: DICT_ZH, en: DICT_EN });
+    return () => {
+      try {
+        dispose();
+      } catch {
+        /* 已清理 */
+      }
+      localeSource.set(undefined);
+    };
+  });
+
+  /** 「我的」条目：页面 kind 已注册时才登记，避免出现点了没有去处的行。 */
+  const registerEntry = (): (() => void) | undefined => {
+    try {
+      return slots.inject(ME_ITEMS_SLOT, () => {
+        if (entrySeated(slots, 'schedule')) return undefined;
+        const status = {
+          read: () => entryStatus(
+            store.getSnapshot(),
+            (key, params) => boundTranslate(localeSource.getSnapshot())(key, params),
+            localeIdOf(localeSource.getSnapshot()),
+          ),
+          subscribe: store.subscribe,
+        };
+        const component = entryComponent({
+          title: () => translateWith(localeSource, 'entry.title'),
+          icon: (size: number) => createElement(CalendarClock, { size, strokeWidth: 1.75, 'aria-hidden': 'true' }),
+          status,
+          target: { kind: 'page', pageKind: SCHEDULE_PAGE_KIND, params: {}, title: () => translateWith(localeSource, 'entry.title') },
+        });
+        try {
+          return slots.register({
+            name: ME_ITEMS_SLOT,
+            id: 'schedule',
+            order: 25,
+            label: () => translateWith(localeSource, 'entry.title'),
+          }, component);
+        } catch {
+          return undefined;
+        }
+      });
+    } catch {
+      return undefined;
+    }
+  };
+
+  // 页面栈由 core 提供；页面与「我的」条目一起登记，条目才有去处。
+  ctx.inject?.(['invest'], (injected) => {
+    const pages: PagesFace | undefined = pagesOf(injected.get('invest'));
+    if (pages === undefined) return;
+    let pageDispose: (() => void) | undefined;
+    try {
+      if (pages.registration?.(SCHEDULE_PAGE_KIND) === undefined) {
+        pageDispose = pages.register({
+          kind: SCHEDULE_PAGE_KIND,
+          title: () => translateWith(localeSource, 'entry.title'),
+          component: (props: PageRenderProps<unknown>) => createElement(SchedulePage, {
+            ...props,
+            store,
+            localeSource,
+            api,
+          }),
+        });
+      }
+    } catch {
+      // 页面已由另一次挂载注册；条目照常登记。
+      pageDispose = undefined;
+    }
+    const entryDispose = registerEntry();
+    return () => {
+      try {
+        entryDispose?.();
+      } catch {
+        /* 已清理 */
+      }
+      try {
+        pageDispose?.();
+      } catch {
+        /* 已清理 */
+      }
+    };
+  });
+}

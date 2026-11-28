@@ -1,0 +1,409 @@
+/**
+ * `/dsh-invest-schedule/*` 的 HTTP 面。
+ *
+ * 读/写全部走服务;这里只做四件事:方法/路径分派、请求体上限、错误码映射、
+ * 以及一条 **SSE** 把宿主的 `domain/changed` 转给浏览器。
+ *
+ * ## 为什么是 SSE
+ *
+ * 任务界面要的是“写落地后重读”,不是双向通道。SSE 比再开一条 WS 便宜:
+ * 浏览器原生 `EventSource` 自带重连,服务端只需在 domain 变更时写一行。
+ * 界面收到事件后重读快照,**不做乐观更新**,所以写被拒时界面保持原值。
+ *
+ * ## 门
+ *
+ * 与核心其它写路由同一条:只允许 loopback;读不到地址时拒绝。
+ *
+ * @module dsh-invest-schedule/host/routes
+ */
+
+import type { ScheduleService, ScheduleErrorCode } from './service.ts';
+import { SCHEDULE_ROUTE_PREFIX } from '../shared/schedule.ts';
+import type { CreateScheduleInput, ScheduleFilter, ScheduleTiming, UpdateSchedulePatch } from '../shared/schedule.ts';
+
+export { SCHEDULE_ROUTE_PREFIX };
+
+/** 请求体上限。任务只有标题与一小段 JSON,64 KiB 足够。 */
+export const SCHEDULE_BODY_LIMIT = 64 * 1024;
+
+/** 请求的最小面。 */
+export interface ScheduleRouteRequest {
+  readonly method?: string;
+  readonly url?: string;
+  readonly headers?: Readonly<Record<string, string | readonly string[] | undefined>>;
+  readonly socket?: { readonly remoteAddress?: string };
+  on?(event: string, listener: (...args: unknown[]) => void): unknown;
+  destroy?(): void;
+}
+
+/** 响应的最小面。SSE 需要 `write` / `flushHeaders`。 */
+export interface ScheduleRouteResponse {
+  statusCode: number;
+  setHeader(name: string, value: string): void;
+  write?(chunk: string): boolean;
+  flushHeaders?(): void;
+  end(body?: string): void;
+  readonly writableEnded?: boolean;
+}
+
+/** 路由依赖。 */
+export interface ScheduleRouteDeps {
+  /** 服务可能晚于路由就绪;每次请求现取,未就绪时回 503。 */
+  readonly service: () => ScheduleService | undefined;
+  /** 订阅宿主的 `domain/changed`(已按 domain 名过滤)。 */
+  readonly subscribeChanged: (listener: () => void) => () => void;
+  readonly warn?: (message: string) => void;
+}
+
+type JsonBody =
+  | { readonly status: 'ok'; readonly value: Record<string, unknown> }
+  | { readonly status: 'empty' }
+  | { readonly status: 'invalid' }
+  | { readonly status: 'too-large' };
+
+function isLoopback(req: ScheduleRouteRequest): boolean {
+  const address = req.socket?.remoteAddress ?? '';
+  return address === '127.0.0.1'
+    || address === '::1'
+    || address === '::ffff:127.0.0.1'
+    || address === '::ffff:7f00:1';
+}
+
+function pathOf(raw: string | undefined): string {
+  const path = (raw ?? '/').split('?')[0] ?? '';
+  return path === '' ? '/' : path;
+}
+
+function isUnderPrefix(raw: string | undefined): boolean {
+  const path = pathOf(raw);
+  return path === SCHEDULE_ROUTE_PREFIX || path.startsWith(`${SCHEDULE_ROUTE_PREFIX}/`);
+}
+
+/** 前缀之后的相对路径;空串归一成 `/`。 */
+function routeOf(raw: string | undefined): string {
+  const path = pathOf(raw);
+  const relative = path === SCHEDULE_ROUTE_PREFIX
+    ? ''
+    : path.startsWith(`${SCHEDULE_ROUTE_PREFIX}/`)
+      ? path.slice(SCHEDULE_ROUTE_PREFIX.length)
+      : path;
+  return relative === '' ? '/' : relative;
+}
+
+function queryOf(raw: string | undefined): URLSearchParams {
+  const index = (raw ?? '').indexOf('?');
+  return new URLSearchParams(index < 0 ? '' : (raw ?? '').slice(index + 1));
+}
+
+function write(
+  req: ScheduleRouteRequest,
+  res: ScheduleRouteResponse,
+  status: number,
+  payload: unknown,
+): void {
+  res.statusCode = status;
+  res.setHeader('content-type', 'application/json; charset=utf-8');
+  res.setHeader('cache-control', 'no-store');
+  if ((req.method ?? 'GET').toUpperCase() === 'HEAD') {
+    res.end();
+    return;
+  }
+  res.end(JSON.stringify(payload));
+}
+
+function fail(
+  req: ScheduleRouteRequest,
+  res: ScheduleRouteResponse,
+  status: number,
+  code: string,
+  message: string,
+): void {
+  write(req, res, status, { ok: false, code, message });
+}
+
+/** 未命中的 404(包装器兜底也用它)。 */
+export function writeScheduleNotFound(req: ScheduleRouteRequest, res: ScheduleRouteResponse): void {
+  write(req, res, 404, { ok: false, code: 'not-found', message: '没有这条 dsh-invest-schedule 路由。' });
+}
+
+/** 错误码 → HTTP 状态。 */
+function statusOf(code: ScheduleErrorCode): number {
+  switch (code) {
+    case 'not-found': return 404;
+    case 'invalid-input':
+    case 'no-future-occurrence': return 400;
+    case 'schedule_conflict':
+    case 'busy':
+    case 'workspace-missing': return 409;
+    case 'storage-unavailable': return 503;
+    case 'handler-missing':
+    case 'handler-failed':
+    case 'timeout': return 500;
+    default: return 500;
+  }
+}
+
+function readBody(req: ScheduleRouteRequest): Promise<JsonBody> {
+  if (typeof req.on !== 'function') return Promise.resolve({ status: 'empty' });
+  const on = req.on.bind(req);
+  return new Promise((resolve) => {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    let settled = false;
+    const settle = (result: JsonBody): void => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+    on('data', (chunk: unknown) => {
+      if (settled) return;
+      const bytes = chunk instanceof Uint8Array
+        ? chunk
+        : new TextEncoder().encode(typeof chunk === 'string' ? chunk : String(chunk));
+      size += bytes.byteLength;
+      if (size > SCHEDULE_BODY_LIMIT) {
+        settle({ status: 'too-large' });
+        return;
+      }
+      chunks.push(bytes);
+    });
+    on('end', () => {
+      const merged = new Uint8Array(size);
+      let offset = 0;
+      for (const chunk of chunks) {
+        merged.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      const text = new TextDecoder().decode(merged).trim();
+      if (text === '') {
+        settle({ status: 'empty' });
+        return;
+      }
+      try {
+        const value: unknown = JSON.parse(text);
+        if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+          settle({ status: 'invalid' });
+          return;
+        }
+        settle({ status: 'ok', value: value as Record<string, unknown> });
+      } catch {
+        settle({ status: 'invalid' });
+      }
+    });
+    on('error', () => { settle({ status: 'invalid' }); });
+    on('aborted', () => { settle({ status: 'invalid' }); });
+  });
+}
+
+function stringField(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
+
+function recordField(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined;
+}
+
+/** timing 的结构收窄;表达式本身由服务侧的时间工具校验。 */
+function timingField(value: unknown): ScheduleTiming | undefined {
+  const record = recordField(value);
+  if (record === undefined) return undefined;
+  if (record['kind'] === 'cron') {
+    const expression = stringField(record['expression']);
+    const timeZone = stringField(record['timeZone']);
+    return expression === undefined || timeZone === undefined ? undefined : { kind: 'cron', expression, timeZone };
+  }
+  if (record['kind'] === 'rrule') {
+    const rrule = stringField(record['rrule']);
+    return rrule === undefined ? undefined : { kind: 'rrule', rrule };
+  }
+  return undefined;
+}
+
+/** 把请求体收窄成创建输入。 */
+function createInputOf(body: Record<string, unknown>): CreateScheduleInput | undefined {
+  const title = stringField(body['title']);
+  const handler = stringField(body['handler']);
+  const workspace = stringField(body['workspace']);
+  const timing = timingField(body['timing']);
+  if (title === undefined || handler === undefined || workspace === undefined || timing === undefined) return undefined;
+  return {
+    title,
+    handler,
+    workspace,
+    payload: recordField(body['payload']) ?? {},
+    timing,
+  };
+}
+
+/** 编辑 patch;允许平铺字段,也允许 `{ patch: {...} }`。 */
+function patchOf(body: Record<string, unknown>): UpdateSchedulePatch {
+  const nested = recordField(body['patch']);
+  const source = nested ?? body;
+  return {
+    ...(stringField(source['title']) === undefined ? {} : { title: stringField(source['title']) }),
+    ...(stringField(source['handler']) === undefined ? {} : { handler: stringField(source['handler']) }),
+    ...(recordField(source['payload']) === undefined ? {} : { payload: recordField(source['payload']) }),
+    ...(timingField(source['timing']) === undefined ? {} : { timing: timingField(source['timing']) }),
+  };
+}
+
+function filterOf(value: string | null): ScheduleFilter {
+  return value === 'active' || value === 'paused' || value === 'ended' ? value : 'all';
+}
+
+/**
+ * 处理一条前缀路由。
+ * @param req - 请求。
+ * @param res - 响应。
+ * @param deps - 任务服务与变更订阅。
+ * @returns 是否由本路由处理;false 时调用方回 404。
+ */
+export async function handleScheduleRoute(
+  req: ScheduleRouteRequest,
+  res: ScheduleRouteResponse,
+  deps: ScheduleRouteDeps,
+): Promise<boolean> {
+  if (!isUnderPrefix(req.url)) return false;
+  if (!isLoopback(req)) {
+    fail(req, res, 403, 'forbidden', '只允许 loopback 访问自动化任务。');
+    return true;
+  }
+  const method = (req.method ?? 'GET').toUpperCase();
+  const path = routeOf(req.url);
+  const parts = path.split('/').filter((part) => part !== '');
+
+  // GET /events —— SSE;不结束响应,直到连接关闭。
+  if (method === 'GET' && (path === '/events' || path === '/events/')) {
+    if (typeof res.write !== 'function') {
+      fail(req, res, 500, 'unsupported', '这个 webServer 不支持流式响应。');
+      return true;
+    }
+    res.statusCode = 200;
+    res.setHeader('content-type', 'text/event-stream; charset=utf-8');
+    res.setHeader('cache-control', 'no-cache, no-transform');
+    res.setHeader('connection', 'keep-alive');
+    res.setHeader('x-accel-buffering', 'no');
+    res.flushHeaders?.();
+    res.write('retry: 2000\n\n');
+    let closed = false;
+    const close = (): void => {
+      if (closed) return;
+      closed = true;
+      clearInterval(heartbeat);
+      unsubscribe();
+      if (res.writableEnded !== true) res.end();
+    };
+    const unsubscribe = deps.subscribeChanged(() => {
+      if (!closed) res.write?.('event: changed\ndata: {}\n\n');
+    });
+    // 心跳让代理/浏览器知道连接还活着;30 秒一次,足够便宜。
+    const heartbeat = setInterval(() => {
+      if (!closed) res.write?.(': ping\n\n');
+    }, 30_000);
+    (heartbeat as { unref?: () => void }).unref?.();
+    req.on?.('close', close);
+    req.on?.('error', close);
+    return true;
+  }
+
+  // GET /status —— 界面用它区分“还没有任务”与“存储还没打开”。
+  if (method === 'GET' && (path === '/status' || path === '/status/')) {
+    write(req, res, 200, { ok: true, value: { ready: deps.service() !== undefined } });
+    return true;
+  }
+
+  const service = deps.service();
+  if (service === undefined) {
+    fail(req, res, 503, 'storage-unavailable', '自动化任务存储尚未就绪。');
+    return true;
+  }
+
+  // GET /tasks
+  if (method === 'GET' && parts.length === 1 && parts[0] === 'tasks') {
+    const query = queryOf(req.url);
+    write(req, res, 200, {
+      ok: true,
+      value: {
+        tasks: service.list({ status: filterOf(query.get('status')), search: query.get('search') ?? '' }),
+        handlers: service.handlersList(),
+      },
+    });
+    return true;
+  }
+
+  // POST /tasks
+  if (method === 'POST' && parts.length === 1 && parts[0] === 'tasks') {
+    const body = await readBody(req);
+    if (body.status !== 'ok') {
+      fail(req, res, body.status === 'too-large' ? 413 : 400, 'invalid-input', '请求体必须是 JSON 对象。');
+      return true;
+    }
+    const input = createInputOf(body.value);
+    if (input === undefined) {
+      fail(req, res, 400, 'invalid-input', 'title / handler / workspace / timing 都必填。');
+      return true;
+    }
+    const result = await service.create(input);
+    if (!result.ok) fail(req, res, statusOf(result.code), result.code, result.message);
+    else write(req, res, 201, result);
+    return true;
+  }
+
+  // /tasks/:id...
+  if (parts.length >= 2 && parts[0] === 'tasks') {
+    const id = decodeURIComponent(parts[1] ?? '');
+    const action = parts[2];
+    if (id === '') {
+      writeScheduleNotFound(req, res);
+      return true;
+    }
+    if (method === 'GET' && action === undefined) {
+      const found = service.runsOf(id, 50);
+      if (found === undefined) {
+        fail(req, res, 404, 'not-found', `没有任务 ${id}。`);
+        return true;
+      }
+      write(req, res, 200, { ok: true, value: found });
+      return true;
+    }
+    if (method === 'DELETE' && action === undefined) {
+      const result = await service.remove(id);
+      if (!result.ok) fail(req, res, statusOf(result.code), result.code, result.message);
+      else write(req, res, 200, result);
+      return true;
+    }
+    if (method === 'PATCH' && action === undefined) {
+      const body = await readBody(req);
+      if (body.status !== 'ok') {
+        fail(req, res, body.status === 'too-large' ? 413 : 400, 'invalid-input', '请求体必须是 JSON 对象。');
+        return true;
+      }
+      const expected = stringField(body.value['expectedUpdatedAt']);
+      const result = await service.update(id, patchOf(body.value), expected);
+      if (!result.ok) fail(req, res, statusOf(result.code), result.code, result.message);
+      else write(req, res, 200, result);
+      return true;
+    }
+    if (method === 'POST' && action === 'run') {
+      const result = await service.runNow(id);
+      if (!result.ok) fail(req, res, statusOf(result.code), result.code, result.message);
+      else write(req, res, 200, result);
+      return true;
+    }
+    if (method === 'POST' && (action === 'pause' || action === 'resume')) {
+      const body = await readBody(req);
+      const expected = body.status === 'ok' ? stringField(body.value['expectedUpdatedAt']) : undefined;
+      const result = action === 'pause'
+        ? await service.pause(id, expected)
+        : await service.resume(id, expected);
+      if (!result.ok) fail(req, res, statusOf(result.code), result.code, result.message);
+      else write(req, res, 200, result);
+      return true;
+    }
+  }
+
+  writeScheduleNotFound(req, res);
+  return true;
+}

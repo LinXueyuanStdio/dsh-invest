@@ -1,0 +1,123 @@
+/**
+ * English dictionary; `satisfies Record<DictKey, string>` makes a missing or
+ * extra key a compile error against the Chinese source.
+ *
+ * @module dsh-invest-schedule/client/i18nEn
+ */
+
+import type { DictKey } from './i18nZh.ts';
+
+export const DICT_EN = {
+  'entry.title': 'Scheduled tasks',
+  'entry.loading': 'Loading…',
+  'entry.empty': 'No tasks yet',
+  'entry.error': 'Could not load',
+  'entry.summary': '{count} tasks · next {next}',
+  'entry.failed': '{count} tasks · {failed} disabled',
+
+  'title': 'Scheduled tasks',
+  'new': 'New',
+  'search': 'Search title or handler',
+  'filter.active': 'Active',
+  'filter.paused': 'Paused',
+  'filter.ended': 'Ended',
+  'filter.all': 'All',
+
+  'empty.title': 'No scheduled tasks yet',
+  'empty.body': 'Start from a recommendation, or create one.',
+  'empty.search': 'No matching tasks',
+  'empty.filter': 'Nothing in this filter',
+  'recommend.open': 'Pre-open check',
+  'recommend.open.desc': 'Runs an executor tick at 09:20 on weekdays.',
+  'recommend.review': 'Close review',
+  'recommend.review.desc': 'Runs the review judgement at 15:10 on weekdays.',
+  'recommend.alert': 'Watchlist alert',
+  'recommend.alert.desc': 'Checks market alerts every 15 minutes on weekdays.',
+  'recommend.use': 'Use',
+
+  'row.next': 'Next {at}',
+  'row.noNext': 'No next run',
+  'row.last': 'Last {result}',
+  'row.never': 'Never run',
+  'row.failures': '{count} failures in a row',
+
+  'status.active': 'Active',
+  'status.paused': 'Paused',
+  'status.ended': 'Ended',
+  'status.disabled': 'Disabled',
+  'status.retrying': 'Retrying',
+  'disabled.failures': 'Disabled after {count} failures',
+  'disabled.workspace': 'Workspace is gone',
+
+  'handler.executor.tick': 'Executor tick',
+  'handler.market.alert': 'Market alert',
+  'handler.review.judge': 'Review judgement',
+  'handler.event.remind': 'Event reminder',
+
+  'detail.rule': 'Rule',
+  'detail.runs': 'Runs',
+  'detail.handler': 'Handler',
+  'detail.workspace': 'Workspace',
+  'detail.next': 'Next run',
+  'detail.last': 'Last result',
+  'detail.rule.raw': 'Timing',
+  'detail.created': 'Created',
+  'detail.updated': 'Updated',
+  'detail.trigger': 'Trigger',
+  'detail.duration': 'Duration',
+  'detail.error': 'Error',
+  'detail.none': 'No runs yet',
+  'detail.missing': 'The task no longer exists',
+
+  'action.run': 'Run now',
+  'action.running': 'Running…',
+  'action.pause': 'Pause',
+  'action.resume': 'Resume',
+  'action.delete': 'Delete',
+  'action.confirmDelete': 'Confirm delete',
+  'action.cancel': 'Cancel',
+  'action.back': 'Back',
+  'action.retry': 'Retry',
+  'action.edit': 'Edit',
+  'action.save': 'Save',
+  'action.saving': 'Saving…',
+
+  'form.new': 'New task',
+  'form.edit': 'Edit rule',
+  'form.title': 'Title',
+  'form.handler': 'Handler',
+  'form.timing': 'Timing',
+  'form.cron': 'Expression',
+  'form.zone': 'Time zone',
+  'form.rrule': 'RRULE',
+  'form.workspace': 'Workspace',
+  'form.workspace.placeholder': '/path/to/workspace',
+  'form.kind.cron': 'Cron',
+  'form.kind.rrule': 'RRULE',
+  'form.invalid': 'Title, handler, workspace and timing are required.',
+
+  'notice.created': 'Created',
+  'notice.saved': 'Saved',
+  'notice.deleted': 'Deleted',
+  'notice.ran': 'Run finished',
+  'notice.conflict': 'The task changed elsewhere. Your draft is kept; review and retry.',
+  'notice.error': 'Action failed: {message}',
+  'notice.storage': 'Storage is not ready.',
+  'error.load': 'Could not load: {message}',
+
+  'settings.title': 'Settings',
+  'settings.hostPage': 'Show on the Host scheduled tasks page',
+  'settings.experimental': 'Experimental',
+  'settings.hostPage.note': 'The Host scheduled tasks page exposes no injectable slot; this switch only affects its display, not this page\u2019s scheduling or execution.',
+
+  'trigger.schedule': 'Scheduled',
+  'trigger.manual': 'Manual',
+  'trigger.catchup': 'Catch-up',
+  'result.ok': 'success',
+  'result.failed': 'failure',
+
+  'relative.justNow': 'just now',
+  'relative.minutes': '{n} min ago',
+  'relative.hours': '{n} h ago',
+  'relative.days': '{n} d ago',
+} satisfies Record<DictKey, string>;

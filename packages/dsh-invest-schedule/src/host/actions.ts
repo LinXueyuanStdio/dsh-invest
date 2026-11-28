@@ -1,0 +1,184 @@
+/**
+ * 宿主动作 `schedule.*` —— 列任务、暂停/恢复、立即触发、看上次结果。
+ *
+ * 执行体在 invest 的 schedule 服务上,不碰对话、不碰 Session。动作失败用封闭集合里的码
+ * 抛给核心,由代理翻成 `ActionResult`;本包不 import 核心的运行期。
+ *
+ * @module dsh-invest-schedule/host/actions
+ */
+
+import type { ActionRegistry, InvestAction } from 'dsh-invest';
+import type { ScheduleService, ScheduleErrorCode } from './service.ts';
+import type { ScheduleFilter } from '../shared/schedule.ts';
+
+/** 能原样交给核心的动作码。 */
+type ActionCode =
+  | 'bad-args'
+  | 'stale-revision'
+  | 'data-unavailable'
+  | 'strategy-in-use'
+  | 'script-error'
+  | 'timeout'
+  | 'not-implemented';
+
+/** 带码的失败。 */
+class ScheduleActionError extends Error {
+  constructor(
+    readonly code: ActionCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'ScheduleActionError';
+  }
+}
+
+/** 本地失败码 → 动作码。 */
+function actionCodeOf(code: ScheduleErrorCode): ActionCode {
+  switch (code) {
+    case 'not-found':
+    case 'invalid-input':
+    case 'no-future-occurrence':
+    case 'workspace-missing':
+    case 'handler-missing':
+      return 'bad-args';
+    case 'schedule_conflict':
+      return 'stale-revision';
+    case 'busy':
+      return 'strategy-in-use';
+    case 'handler-failed':
+      return 'script-error';
+    case 'timeout':
+      return 'timeout';
+    case 'storage-unavailable':
+      return 'data-unavailable';
+    default:
+      return 'not-implemented';
+  }
+}
+
+/** 从动作参数里读 id。 */
+function idOf(args: unknown): string {
+  if (typeof args !== 'object' || args === null || Array.isArray(args)) {
+    throw new ScheduleActionError('bad-args', 'args must be an object');
+  }
+  const id = (args as { id?: unknown }).id;
+  if (typeof id !== 'string' || id.trim() === '') {
+    throw new ScheduleActionError('bad-args', 'id must be a non-empty string');
+  }
+  return id.trim();
+}
+
+/** 一次动作结果或抛错。 */
+function settled<T>(result: { ok: true; value: T } | { ok: false; code: ScheduleErrorCode; message: string }): T {
+  if (result.ok) return result.value;
+  throw new ScheduleActionError(actionCodeOf(result.code), result.message);
+}
+
+/** 一个动作的公共元数据。 */
+function actionMeta(name: string, title: string, idempotency: 'pure' | 'mutable'): Pick<InvestAction, 'name' | 'side' | 'class' | 'title' | 'idempotency'> {
+  return { name, side: 'host', class: 'headless', title, idempotency };
+}
+
+const ID_ARGS = {
+  type: 'object',
+  properties: { id: { type: 'string', description: 'Task id' } },
+  required: ['id'],
+} as const;
+
+const EDIT_ARGS = {
+  type: 'object',
+  properties: {
+    id: { type: 'string', description: 'Task id' },
+    expectedUpdatedAt: { type: 'string', description: 'Last observed updatedAt for optimistic concurrency' },
+  },
+  required: ['id'],
+} as const;
+
+/** 读可选的 expectedUpdatedAt。 */
+function expectedOf(args: unknown): string | undefined {
+  if (typeof args !== 'object' || args === null || Array.isArray(args)) return undefined;
+  const value = (args as { expectedUpdatedAt?: unknown }).expectedUpdatedAt;
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
+/**
+ * 注册 `schedule.*`。
+ * @param registry - 核心的 `investActions` 注册表。
+ * @param service - 自动化任务服务。
+ * @returns 撤销器。
+ */
+export function registerScheduleActions(registry: ActionRegistry, service: ScheduleService): () => void {
+  const disposers: Array<() => void> = [];
+  const add = (action: InvestAction): void => {
+    disposers.push(registry.register(action));
+  };
+
+  add({
+    ...actionMeta('schedule.list', 'List scheduled invest handlers', 'pure'),
+    args: {
+      type: 'object',
+      properties: {
+        status: { type: 'string', enum: ['active', 'paused', 'ended', 'all'] },
+        search: { type: 'string' },
+      },
+      required: [],
+    },
+    async run(args: unknown): Promise<unknown> {
+      const source = typeof args === 'object' && args !== null && !Array.isArray(args)
+        ? args as Record<string, unknown>
+        : {};
+      const status = source['status'];
+      const filter: ScheduleFilter = status === 'active' || status === 'paused' || status === 'ended'
+        ? status
+        : 'all';
+      const search = typeof source['search'] === 'string' ? source['search'] : '';
+      return { tasks: service.list({ status: filter, search }) };
+    },
+  });
+
+  add({
+    ...actionMeta('schedule.pause', 'Pause a scheduled invest handler', 'mutable'),
+    args: EDIT_ARGS,
+    async run(args: unknown): Promise<unknown> {
+      return settled(await service.pause(idOf(args), expectedOf(args)));
+    },
+  });
+
+  add({
+    ...actionMeta('schedule.resume', 'Resume a scheduled invest handler', 'mutable'),
+    args: EDIT_ARGS,
+    async run(args: unknown): Promise<unknown> {
+      return settled(await service.resume(idOf(args), expectedOf(args)));
+    },
+  });
+
+  add({
+    ...actionMeta('schedule.run', 'Run a scheduled invest handler now', 'mutable'),
+    timeoutMs: 70_000,
+    args: ID_ARGS,
+    async run(args: unknown): Promise<unknown> {
+      return settled(await service.runNow(idOf(args)));
+    },
+  });
+
+  add({
+    ...actionMeta('schedule.lastResult', 'Read the latest run of a scheduled invest handler', 'pure'),
+    args: ID_ARGS,
+    async run(args: unknown): Promise<unknown> {
+      const id = idOf(args);
+      const found = service.runsOf(id, 1);
+      if (found === undefined) throw new ScheduleActionError('bad-args', `没有任务 ${id}。`);
+      return found;
+    },
+  });
+
+  return () => {
+    for (const dispose of disposers.splice(0).reverse()) {
+      try {
+        dispose();
+      } catch {
+        /* 已清理 */
+      }
+    }
+  };
+}

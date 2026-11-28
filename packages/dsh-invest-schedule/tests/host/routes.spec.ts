@@ -1,0 +1,215 @@
+import { describe, expect, it } from 'vitest';
+import type { Domain } from '@deepseek-ai/dsh-storage-domain';
+import type { ScheduleDomain } from '../../src/host/domain.ts';
+import { handleScheduleRoute, type ScheduleRouteRequest, type ScheduleRouteResponse } from '../../src/host/routes.ts';
+import { ScheduleService } from '../../src/host/service.ts';
+import { FakeClock, flush } from './fake-clock.ts';
+import { FakeDomain } from './fake-domain.ts';
+
+interface FakeResponse extends ScheduleRouteResponse {
+  readonly status: number;
+  readonly body: string;
+  readonly headers: Record<string, string>;
+}
+
+function response(): FakeResponse {
+  const headers: Record<string, string> = {};
+  const state = { status: 200, body: '' };
+  return {
+    get status() { return state.status; },
+    set statusCode(value: number) { state.status = value; },
+    get body() { return state.body; },
+    get headers() { return headers; },
+    setHeader(name, value) { headers[name.toLowerCase()] = value; },
+    end(body) { state.body = body ?? ''; },
+  };
+}
+
+function request(method: string, url: string, body?: unknown): ScheduleRouteRequest {
+  const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
+  const req: ScheduleRouteRequest = {
+    method,
+    url,
+    socket: { remoteAddress: '127.0.0.1' },
+    on(event, listener) {
+      const list = listeners.get(event) ?? [];
+      list.push(listener);
+      listeners.set(event, list);
+      if (event === 'end') {
+        queueMicrotask(() => {
+          if (body !== undefined) {
+            for (const one of listeners.get('data') ?? []) one(JSON.stringify(body));
+          }
+          for (const one of listeners.get('end') ?? []) one();
+        });
+      }
+      return req;
+    },
+  };
+  return req;
+}
+
+function makeService(clock: FakeClock): { service: ScheduleService; domain: FakeDomain } {
+  const domain = new FakeDomain();
+  const service = new ScheduleService({
+    domain: domain as unknown as Domain<ScheduleDomain>,
+    now: () => clock.now,
+    timers: clock.timersPort,
+    randomId: (() => {
+      let next = 0;
+      return () => `id-${String(++next)}`;
+    })(),
+  });
+  return { service, domain };
+}
+
+const base = '/dsh-invest-schedule';
+
+describe('HTTP 路由', () => {
+  it('没有服务时 503，/status 说明未就绪', async () => {
+    const res = response();
+    await handleScheduleRoute(request('GET', `${base}/tasks`), res, { service: () => undefined, subscribeChanged: () => () => {} });
+    expect(res.status).toBe(503);
+    expect(JSON.parse(res.body)).toMatchObject({ ok: false, code: 'storage-unavailable' });
+
+    const status = response();
+    await handleScheduleRoute(request('GET', `${base}/status`), status, { service: () => undefined, subscribeChanged: () => () => {} });
+    expect(JSON.parse(status.body)).toMatchObject({ ok: true, value: { ready: false } });
+  });
+
+  it('创建、列表、详情与 404', async () => {
+    const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
+    const { service } = makeService(clock);
+    const deps = { service: () => service, subscribeChanged: () => () => {} };
+
+    const created = response();
+    await handleScheduleRoute(request('POST', `${base}/tasks`, {
+      title: '每分钟检查',
+      handler: 'executor.tick',
+      workspace: '/tmp/ws',
+      payload: {},
+      timing: { kind: 'cron', expression: '* * * * *', timeZone: 'UTC' },
+    }), created, deps);
+    expect(created.status).toBe(201);
+    const createdBody = JSON.parse(created.body) as { value: { id: string; scheduledAt: string } };
+    expect(createdBody.value.scheduledAt).toBe('2026-11-29T00:01:00.000Z');
+
+    const list = response();
+    await handleScheduleRoute(request('GET', `${base}/tasks?status=all`), list, deps);
+    expect(list.status).toBe(200);
+    const listBody = JSON.parse(list.body) as { value: { tasks: unknown[]; handlers: unknown[] } };
+    expect(listBody.value.tasks).toHaveLength(1);
+    expect(listBody.value.handlers.length).toBeGreaterThanOrEqual(4);
+
+    const detail = response();
+    await handleScheduleRoute(request('GET', `${base}/tasks/${createdBody.value.id}`), detail, deps);
+    expect(detail.status).toBe(200);
+
+    const missing = response();
+    await handleScheduleRoute(request('GET', `${base}/tasks/nope`), missing, deps);
+    expect(missing.status).toBe(404);
+    await service.dispose();
+  });
+
+  it('PATCH 版本不一致回 409 schedule_conflict', async () => {
+    const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
+    const { service } = makeService(clock);
+    const deps = { service: () => service, subscribeChanged: () => () => {} };
+    const created = await service.create({
+      title: '原',
+      handler: 'executor.tick',
+      workspace: '/tmp/ws',
+      payload: {},
+      timing: { kind: 'cron', expression: '* * * * *', timeZone: 'UTC' },
+    });
+    if (!created.ok) throw new Error('create failed');
+
+    const conflict = response();
+    await handleScheduleRoute(request('PATCH', `${base}/tasks/${created.value.id}`, {
+      patch: { title: '新' },
+      expectedUpdatedAt: '2020-01-01T00:00:00.000Z',
+    }), conflict, deps);
+    expect(conflict.status).toBe(409);
+    expect(JSON.parse(conflict.body)).toMatchObject({ ok: false, code: 'schedule_conflict' });
+    expect(service.view(created.value.id)?.title).toBe('原');
+    await service.dispose();
+  });
+
+  it('run/pause/resume/delete 走同一服务', async () => {
+    const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
+    const { service } = makeService(clock);
+    let called = 0;
+    service.registerHandler('executor.tick', () => { called += 1; });
+    const deps = { service: () => service, subscribeChanged: () => () => {} };
+    const created = await service.create({
+      title: '跑一次',
+      handler: 'executor.tick',
+      workspace: '/tmp/ws',
+      payload: {},
+      timing: { kind: 'cron', expression: '* * * * *', timeZone: 'UTC' },
+    });
+    if (!created.ok) throw new Error('create failed');
+
+    const run = response();
+    await handleScheduleRoute(request('POST', `${base}/tasks/${created.value.id}/run`), run, deps);
+    expect(run.status).toBe(200);
+    expect(called).toBe(1);
+    expect(service.view(created.value.id)?.scheduledAt).toBe(created.value.scheduledAt);
+
+    const pause = response();
+    await handleScheduleRoute(request('POST', `${base}/tasks/${created.value.id}/pause`), pause, deps);
+    expect(JSON.parse(pause.body)).toMatchObject({ ok: true, value: { status: 'paused' } });
+
+    const resume = response();
+    await handleScheduleRoute(request('POST', `${base}/tasks/${created.value.id}/resume`), resume, deps);
+    expect(JSON.parse(resume.body)).toMatchObject({ ok: true, value: { status: 'active' } });
+
+    const deleted = response();
+    await handleScheduleRoute(request('DELETE', `${base}/tasks/${created.value.id}`), deleted, deps);
+    expect(JSON.parse(deleted.body)).toMatchObject({ ok: true, value: { deleted: true } });
+    expect(service.list({ status: 'all' })).toHaveLength(0);
+    await service.dispose();
+    await flush();
+  });
+
+  it('SSE 在 domain 变更通知时写 changed', async () => {
+    const clock = new FakeClock(0);
+    const { service } = makeService(clock);
+    const writes: string[] = [];
+    const listeners: Array<() => void> = [];
+    const res: ScheduleRouteResponse & { writes: string[] } = {
+      statusCode: 200,
+      writes,
+      setHeader() {},
+      flushHeaders() {},
+      write(chunk: string) { writes.push(chunk); return true; },
+      end() {},
+    };
+    const handled = await handleScheduleRoute(request('GET', `${base}/events`), res, {
+      service: () => service,
+      subscribeChanged: (listener) => {
+        listeners.push(listener);
+        return () => {
+          const at = listeners.indexOf(listener);
+          if (at >= 0) listeners.splice(at, 1);
+        };
+      },
+    });
+    expect(handled).toBe(true);
+    expect(writes[0]).toContain('retry:');
+    for (const listener of listeners) listener();
+    expect(writes.some((chunk) => chunk.includes('event: changed'))).toBe(true);
+    await service.dispose();
+  });
+
+  it('非 loopback 拒绝', async () => {
+    const clock = new FakeClock(0);
+    const { service } = makeService(clock);
+    const res = response();
+    const req = request('GET', `${base}/tasks`);
+    const reqWithOtherAddress: ScheduleRouteRequest = { ...req, socket: { remoteAddress: '10.0.0.1' } };
+    await handleScheduleRoute(reqWithOtherAddress, res, { service: () => service, subscribeChanged: () => () => {} });
+    expect(res.status).toBe(403);
+    await service.dispose();
+  });
+});

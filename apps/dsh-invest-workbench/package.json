@@ -62,6 +62,7 @@
     "dsh-invest-home": "workspace:^",
     "dsh-invest-market": "workspace:^",
     "dsh-invest-me": "workspace:^",
+    "dsh-invest-schedule": "workspace:^",
     "dsh-invest-pine": "workspace:^",
     "dsh-invest-provider-binance": "workspace:^",
     "dsh-invest-provider-ccxt": "workspace:^",

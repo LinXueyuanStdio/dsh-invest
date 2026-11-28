@@ -29,6 +29,9 @@
       name: dsh-invest-home
     - id: dsh-invest-me
       name: dsh-invest-me
+    # 自动化任务:宿主存储上的定时处理器;入口在「我的」条目。
+    - id: dsh-invest-schedule
+      name: dsh-invest-schedule
     - id: dsh-invest-watchlist
       name: dsh-invest-watchlist
     - id: dsh-invest-asset
