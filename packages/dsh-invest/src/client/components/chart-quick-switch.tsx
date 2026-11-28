@@ -1,9 +1,9 @@
 /**
- * 导航条上「图表」按钮的悬停浮层：把整份图库列出来，点一行就切过去。
+ * 导航条上「图表」按钮的悬停浮层：把**打开着的**图列出来，点一行就切过去。
  *
- * 数据是**打开浮层时**才去取的（异步），不是预先铺在页面里：图库要读磁盘上的
- * 目录索引，而大多数悬停并不打算切图。取不到就给出可重试的说明，不落进永恒
- * 的转圈。
+ * 列表与图表页顶部标签条共用 {@link openedCharts}：磁盘上的图不等于 tab，
+ * 悬停列表的个数必须与标签条一致。数据是**打开浮层时**才去取的（异步）；
+ * 取不到就给出可重试的说明，不落进永恒的转圈。
  *
  * 选中一行时先把 active 写进图库索引（这样图表页没挂载时选择也不会丢），再广播
  * slug（{@link requestChartActivation}）；真正切换由图表页按自己的「先 flush 再切」
@@ -14,7 +14,7 @@
 
 import { Check, X } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
-import type { ChartsList } from '../../shared/charts.ts';
+import { openedCharts, type ChartsList } from '../../shared/charts.ts';
 import { describeError } from '../../shared/errors.ts';
 import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
@@ -110,11 +110,12 @@ export function ChartQuickSwitch({ t, active, close, navigate }: ChartQuickSwitc
     }
   };
 
+  const rows = state.status === 'ready' ? openedCharts(state.list) : [];
   const header = (
     <div className="dsh-invest-nav-popover-head">
       <span className="dsh-invest-nav-popover-title">{t('nav.chartQuick')}</span>
-      {state.status === 'ready' && state.list.charts.length > 0 ? (
-        <span className="dsh-invest-nav-popover-count" aria-hidden="true">{state.list.charts.length}</span>
+      {rows.length > 0 ? (
+        <span className="dsh-invest-nav-popover-count" aria-hidden="true">{rows.length}</span>
       ) : null}
       <button
         type="button"
@@ -156,12 +157,14 @@ export function ChartQuickSwitch({ t, active, close, navigate }: ChartQuickSwitc
   }
 
   const { list } = state;
-  if (list.charts.length === 0) {
+  if (rows.length === 0) {
     return (
       <>
         {header}
         {noticeText(notice)}
-        <div className="dsh-invest-nav-popover-state" role="status">{t('chartTabs.empty')}</div>
+        <div className="dsh-invest-nav-popover-state" role="status">
+          {list.charts.length === 0 ? t('chartTabs.empty') : t('nav.chartQuickNoOpen')}
+        </div>
       </>
     );
   }
@@ -171,7 +174,7 @@ export function ChartQuickSwitch({ t, active, close, navigate }: ChartQuickSwitc
       {header}
       {noticeText(notice)}
       <div className="dsh-invest-nav-popover-list">
-        {list.charts.map((chart) => {
+        {rows.map((chart) => {
           const selected = chart.slug === list.active;
           const ticker = tickerOf(chart.symbol);
           const meta = ticker === '' || chart.timeframe === '' ? '' : `${ticker} · ${chart.timeframe}`;

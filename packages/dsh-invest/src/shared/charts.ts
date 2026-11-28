@@ -57,3 +57,19 @@ export interface ChartIndex {
   open: string[];
   active: string | null;
 }
+
+/**
+ * 「打开着的」图：按 `open` 的顺序取列表里真实存在的摘要。
+ *
+ * 标签条、布局菜单与导航浮层共用这一条，避免三处各自过滤后个数对不上：
+ * 磁盘上一份图不等于被打开的一个 tab，`open` 才是 tab 的集合。
+ * @param list - 一次图库列表。
+ * @returns 只含打开着的图，顺序即 tab 顺序。
+ */
+export function openedCharts(list: Pick<ChartsList, 'charts' | 'open'>): ChartSummary[] {
+  const bySlug = new Map(list.charts.map((chart) => [chart.slug, chart]));
+  return list.open.flatMap((slug) => {
+    const chart = bySlug.get(slug);
+    return chart === undefined ? [] : [chart];
+  });
+}

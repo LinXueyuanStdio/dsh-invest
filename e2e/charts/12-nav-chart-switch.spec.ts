@@ -23,6 +23,15 @@ test.describe('US 导航图表浮层', () => {
       await page.locator('.dsh-invest-chart-tabs-new').click();
       await expect(tabs(page)).toHaveCount(2, { timeout: 20_000 });
     }
+    /*
+     * 再建一张后关掉：磁盘上比打开的多一张。悬停列表只应列「打开着的」，
+     * 个数要与顶部标签条一模一样 —— 这正是用户报的那处不一致。
+     */
+    await page.locator('.dsh-invest-chart-tabs-new').click();
+    await expect(tabs(page)).toHaveCount(3, { timeout: 20_000 });
+    await tabs(page).last().locator('.dsh-invest-chart-tab-close').click();
+    await expect(tabs(page)).toHaveCount(2, { timeout: 15_000 });
+    const openCount = await tabs(page).count();
     const firstActive = await page.locator('.dsh-invest-chart-tabs [role="tab"][aria-selected="true"]')
       .getAttribute('data-slug');
     expect(firstActive).not.toBeNull();
@@ -37,6 +46,8 @@ test.describe('US 导航图表浮层', () => {
     await expect(popover.locator('.dsh-invest-nav-popover-item').first()).toBeVisible({ timeout: 15_000 });
     await expect(popover.locator('.dsh-invest-nav-popover-item[data-active="true"]'))
       .toHaveAttribute('data-slug', firstActive!);
+    await expect(popover.locator('.dsh-invest-nav-popover-item')).toHaveCount(openCount);
+    await expect(popover.locator('.dsh-invest-nav-popover-count')).toHaveText(String(openCount));
     // 高度上限由 JS 按容器算，列表自己可滚 —— 条目多时不能把浮层撑出视口。
     const scrollable = await popover.locator('.dsh-invest-nav-popover-list').evaluate(
       (element) => getComputedStyle(element).overflowY,
