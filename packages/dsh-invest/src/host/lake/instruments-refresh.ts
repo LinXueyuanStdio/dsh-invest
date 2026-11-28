@@ -3,7 +3,7 @@
  *
  * 旧 `sync.ts` 是唯一的写入口，它下线时这一条被漏掉了：`writeInstrument` / `writeIndex`
  * 变成零调用者，新湖的 `/lake/markets` 永远是 0 个标的。这里把那段语义补回来，并按
- * 「名录是慢变量」给它一个 6 小时 TTL。
+ * 「名录是慢变量」给它一个 24 小时 TTL（跨进程，见 `INSTRUMENT_REFRESHED_AT_KEY`）。
  *
  * 四条边界（前三条照抄旧实现的口径，第四条是因为 E2E 踩到过）：
  *
@@ -29,8 +29,16 @@ import type { VenueRegistry } from './venues/registry.ts';
 /** 没有注入诊断出口时的后备(console)。 */
 const fallbackLog = createLogger(undefined, 'dsh-invest/lake/instruments');
 
-/** 名录的 TTL：目录是慢变量，6 小时足够。 */
-export const INSTRUMENT_REFRESH_MS = 6 * 3_600_000;
+/** 名录的 TTL：目录是慢变量，一天足够；与标的落盘副本的 SYMBOLS_DISK_TTL_MS 同一档。 */
+export const INSTRUMENT_REFRESH_MS = 24 * 3_600_000;
+
+/**
+ * 上次成功刷新的落盘键（`_cache/lake.sqlite` 的 `meta`）。
+ *
+ * 没有它，TTL 只在进程内成立：桌面端每重启一次，五个市场 × 2500 只标的的目录
+ * 就得按 100 行/页重拉一遍（2026-11-27 实测两次各 78 次 `clist`、一秒 22 次）。
+ */
+export const INSTRUMENT_REFRESHED_AT_KEY = 'instruments.refreshedAt';
 
 /** 同时在途的 `listInstruments()` 上限。 */
 const DEFAULT_CONCURRENCY = 4;
@@ -83,6 +91,21 @@ export function createInstrumentRefresher(options: InstrumentRefresherOptions): 
   let lastAt: number | undefined;
   let inFlight: Promise<RefreshResult> | undefined;
 
+  /** 上次成功刷新的时刻：进程内那份优先，否则读缓存里那份。 */
+  const lastRefreshTime = (): number | undefined => {
+    if (lastAt !== undefined) return lastAt;
+    const cache = options.cache?.();
+    if (cache === undefined) return undefined;
+    try {
+      const raw = cache.meta(INSTRUMENT_REFRESHED_AT_KEY);
+      if (raw === undefined) return undefined;
+      const parsed = Number(raw);
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+
   /** 一轮刷新：并发有界地问每个市场，最后合并写一次索引。 */
   async function run(at: number): Promise<RefreshResult> {
     /*
@@ -132,7 +155,7 @@ export function createInstrumentRefresher(options: InstrumentRefresherOptions): 
     };
     await Promise.all(Array.from({ length: Math.min(concurrency, Math.max(1, tasks.length)) }, worker));
 
-    // 一个市场都没问成时不算刷新成功：下一次调用立刻重试，而不是等满 6 小时。
+    // 一个市场都没问成时不算刷新成功：下一次调用立刻重试，而不是等满一天。
     if (markets === 0) return { markets, instruments: 0 };
     /*
      * 名录只写一次：表的主键是 (venue, marketType, symbol)，upsert 天然让 spot/linear-usdt
@@ -148,6 +171,8 @@ export function createInstrumentRefresher(options: InstrumentRefresherOptions): 
           const separator = key.indexOf(':');
           cache.pruneInstruments(key.slice(0, separator), key.slice(separator + 1), ids);
         }
+        // 表写成功才落盘时刻：写失败时下一次启动应当重试，而不是跳过一整天。
+        cache.setMeta(INSTRUMENT_REFRESHED_AT_KEY, String(at));
       } catch (error) {
         warn(`[lake] 名录写不进缓存：${error instanceof Error ? error.message : String(error)}`);
       }
@@ -158,14 +183,18 @@ export function createInstrumentRefresher(options: InstrumentRefresherOptions): 
 
   return {
     lastRefreshAt() {
-      return lastAt;
+      return lastRefreshTime();
     },
 
     maybeRefresh(force = false) {
-      // 在途的一份优先：启动时的刷新与 6 小时定时器撞上时不该跑两遍。
+      // 在途的一份优先：启动时的刷新与定时器撞上时不该跑两遍。
       if (inFlight !== undefined) return inFlight;
       const at = now();
-      if (!force && lastAt !== undefined && at - lastAt < ttlMs) return Promise.resolve(undefined);
+      /*
+       * 时刻在未来的那份（改过钟）当作没有：否则 `at - last` 恒负，TTL 永远不生效。
+       */
+      const last = lastRefreshTime();
+      if (!force && last !== undefined && last <= at && at - last < ttlMs) return Promise.resolve(undefined);
       const task = run(at).finally(() => {
         if (inFlight === task) inFlight = undefined;
       });

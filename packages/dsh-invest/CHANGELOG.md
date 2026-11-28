@@ -68,6 +68,11 @@
   席位可能比它那一轮的上下文活得久，守卫早退会把 `useDataNeed` / `useQuoteBatch` 一起
   漏掉 —— 握着旧席位的卡片下一次渲染就是 `useQuoteBatch is not a function`，整块发现页
   回退成默认占位。另一份挂载已提供同名 prop 时吞掉冲突，不再中断 `apply`。
+- **名录刷新的 24 小时 TTL 跨进程生效**：上次成功刷新的时刻写进 `_cache/lake.sqlite` 的 `meta`
+  （`instruments.refreshedAt`），重启落在冷却期内就不再拉名录 —— 此前 `lastAt` 只在内存里，
+  桌面端每重启一次就按 100 行/页重翻五个市场共 70 页目录（2026-11-27 实测一秒 22 次 `clist`，
+  把 IP 打进东财风控）。名录表写失败不落时刻，下次启动照常重试；时刻坏掉或在未来（改过钟）
+  当作没有。
 - **窄档抽屉里的「盘口」页不再套两层滚动**：逐笔列表在抽屉里取消自己的 320px 滚动区，整个 body 只留一个滚动条，最后几笔能直接滚到。
 - **标的详情页（页面栈里的整页）不订阅任何行情**：`instrument` / `market:instrument`
   两个页面创建详情实例时没有 `setVisible(true)`，盘口、ticker 与 tab 数据都停在

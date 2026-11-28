@@ -9,6 +9,7 @@
 
 import type { EgressPort } from 'dsh-invest';
 import { FeedError } from './errors.ts';
+import { classifyPacing, pacedFetchJson } from './pacing.ts';
 
 /** 出站 UA。东财对无 UA 的请求会给风控，带上更稳。 */
 export const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36';
@@ -38,13 +39,15 @@ export async function getJson(
 ): Promise<Record<string, unknown>> {
   let response: { readonly status: number; readonly body: unknown };
   try {
-    response = await port.fetchJson(url, {
+    response = await pacedFetchJson(port, url, {
       headers: { 'user-agent': UA, referer },
     });
   } catch (error) {
+    // 退避期的拒绝原样上抛：包成 upstream-error 会让界面绕过冷却一直重试。
+    if (classifyPacing(error) !== undefined) throw error;
     throw new FeedError(
       'upstream-error',
-      `${what}请求失败：${error instanceof Error ? error.message : String(error)}`,
+      `${what}被上游拒绝连接（东财行情接口，多为限流/风控，稍后自动重试）：${error instanceof Error ? error.message : String(error)}`,
       { transport: true },
     );
   }

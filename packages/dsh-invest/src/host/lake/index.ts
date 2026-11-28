@@ -149,7 +149,7 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
    * `driver.bars.listInstruments()` 是一次**网络请求**（binance 的 exchangeInfo、
    * ccxt 的 load_markets），而 follow 的 `all` / `rank` 每拍都要重解 selector —— 让
    * 调度器每一拍都打一次上游，既费配额也会在上游变慢时把 tick 卡住。名录是慢变量
-   * （6 小时一刷），索引就是它的权威读面；新湖上索引还没建时才回退到实时目录。
+   * （一天一刷），索引就是它的权威读面；新湖上索引还没建时才回退到实时目录。
    */
   async function symbolsOfVenue(
     venue: string,
@@ -518,8 +518,8 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
           current?.evict(256 * 1024 * 1024);
           current?.indicatorEvict(128 * 1024 * 1024);
         }, BUDGET_MS);
-        // 名录是慢变量，6 小时一轮；只读实例不写（刷新的每一步都是写盘）。
-        // 尝试日志的保留策略：6 小时一轮，和名录刷新同一档（都是后台维护）。
+        // 名录是慢变量，一天一轮；只读实例不写（刷新的每一步都是写盘）。
+        // 尝试日志的保留策略：6 小时一轮（比名录更勤，它只是删旧日志）。
         const attemptsPrune = setInterval(() => {
           if (lock === undefined) return;
           void pruneAttempts(root, { now: now() }).catch((error: unknown) => {

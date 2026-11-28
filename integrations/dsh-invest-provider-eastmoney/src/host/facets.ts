@@ -21,6 +21,7 @@ import {
   MAX_LIMIT,
 } from '../shared/descriptor.ts';
 import { fetchCatalog, venueSymbolOf } from './catalog.ts';
+import { classifyPacing, pacedFetch, pacedFetchJson } from './pacing.ts';
 import { eastmoneySymbolOf } from './symbol.ts';
 import { venueDeclOf } from '../shared/descriptor.ts';
 
@@ -258,7 +259,7 @@ export async function fetchEastmoneyTrends(input: TrendsBarsInput): Promise<Feed
     ndays: String(trendsDaysOf(input.from, input.to)),
     iscr: '0',
   });
-  const response = await input.port.fetchJson(`${input.baseUrl}/api/qt/stock/trends2/get?${params.toString()}`);
+  const response = await pacedFetchJson(input.port, `${input.baseUrl}/api/qt/stock/trends2/get?${params.toString()}`);
   if (response.status < 200 || response.status >= 300) {
     throw new Error(`东方财富分时接口返回 HTTP ${response.status}。`);
   }
@@ -312,7 +313,7 @@ export function eastmoneyCatalogFacet(venue: string, catalogBase: string = CATAL
   return {
     caps: {},
     async list(_market, port): Promise<readonly SymbolRow[]> {
-      const instruments = await fetchCatalog(venue, port.fetchJson, {
+      const instruments = await fetchCatalog(venue, pacedFetch(port.fetchJson), {
         hosts: catalogBase === CATALOG_BASE ? CATALOG_HOSTS : [catalogBase],
       });
       return instruments.map((instrument) => {
@@ -389,7 +390,7 @@ export function eastmoneyHistoryFacet(venue: string, baseUrl: string = KLINE_BAS
         end: to > 0 ? dateStampOf(to) : '20500101',
         lmt: String(limit),
       });
-      const response = await port.fetchJson(`${baseUrl}/api/qt/stock/kline/get?${params.toString()}`);
+      const response = await pacedFetchJson(port, `${baseUrl}/api/qt/stock/kline/get?${params.toString()}`);
       if (response.status < 200 || response.status >= 300) {
         throw new Error(`东方财富 K 线接口返回 HTTP ${response.status}。`);
       }
@@ -398,6 +399,8 @@ export function eastmoneyHistoryFacet(venue: string, baseUrl: string = KLINE_BAS
       return { bars: sliced.map(toBar) };
     },
     classifyError(error) {
+      const paced = classifyPacing(error);
+      if (paced !== undefined) return paced;
       if (error instanceof Error && /HTTP 429/.test(error.message)) return 'rate-limited';
       return undefined;
     },

@@ -17,6 +17,7 @@ export default defineConfig({
           include: ['tests/**/*.spec.ts'],
           exclude: ['tests/client/**'],
           environment: 'node',
+          setupFiles: ['tests/host-setup.ts'],
         },
       },
       {

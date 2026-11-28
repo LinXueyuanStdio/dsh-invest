@@ -18,6 +18,7 @@ import type {
   StreamTicker,
 } from 'dsh-invest';
 import { eastmoneyQuoteReader, type EastmoneyQuoteReader } from './detail.ts';
+import { pacedFetch } from './pacing.ts';
 
 const INTERVAL_MS = 3_000;
 const TICKER_INTERVAL_MS = 5_000;
@@ -40,7 +41,7 @@ function channelOf(spec: StreamSpec): PolledChannel | undefined {
 
 function portOf(init: ConnectionInit, warn: (message: string) => void): DetailPorts {
   return {
-    fetchJson: init.port.fetchJson as DetailPorts['fetchJson'],
+    fetchJson: pacedFetch(init.port.fetchJson) as DetailPorts['fetchJson'],
     now: Date.now,
     warn,
   };

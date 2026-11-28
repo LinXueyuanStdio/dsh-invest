@@ -20,6 +20,7 @@
 import type { Bar, EgressPort, FeedBar, HistoryFacet, HistoryQuery, Resolution } from 'dsh-invest';
 import { KLINE_BASE, KLINE_UT } from '../shared/descriptor.ts';
 import { fetchEastmoneyTrends, parseEastmoneyKline } from './facets.ts';
+import { classifyPacing, pacedFetchJson } from './pacing.ts';
 
 /** 周期 → 上游 `klt`；1 分钟不在表里（它只有 `trends2`）。 */
 const KLT: Readonly<Record<EastmoneyOverseasKind, Readonly<Record<string, number>>>> = {
@@ -153,7 +154,7 @@ async function klinePage(
     end: input.to > 0 ? stampOf(input.to, input.timezone) : '20500101',
     lmt: String(input.limit),
   });
-  const response = await port.fetchJson(`${input.baseUrl}/api/qt/stock/kline/get?${params.toString()}`);
+  const response = await pacedFetchJson(port, `${input.baseUrl}/api/qt/stock/kline/get?${params.toString()}`);
   if (response.status < 200 || response.status >= 300) {
     throw new Error(`东方财富${input.label} K 线返回 HTTP ${response.status}。`);
   }
@@ -236,6 +237,8 @@ export function eastmoneyOverseasHistoryFacet(
         : new Error(`东方财富${meta.label} K 线取不到：${symbol}。`);
     },
     classifyError(error) {
+      const paced = classifyPacing(error);
+      if (paced !== undefined) return paced;
       if (error instanceof Error && /HTTP 429/.test(error.message)) return 'rate-limited';
       return undefined;
     },

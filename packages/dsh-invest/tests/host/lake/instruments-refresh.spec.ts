@@ -8,6 +8,7 @@ import type { FetchJson } from '../../../src/host/feed/index.ts';
 import { acquireWriterLock } from '../../../src/host/lake/lock.ts';
 import {
   createInstrumentRefresher,
+  INSTRUMENT_REFRESHED_AT_KEY,
   INSTRUMENT_REFRESH_MS,
 } from '../../../src/host/lake/instruments-refresh.ts';
 import type { InstrumentFile } from '../../../src/host/lake/instrument.ts';
@@ -199,6 +200,54 @@ describe('lake instruments refresh', () => {
     expect(list).toHaveBeenCalledTimes(2);
   });
 
+  it('TTL 跨进程：重启后的新实例先看盘上的刷新时刻，不到期不问上游', async () => {
+    const at = await freshRoot();
+    const list = vi.fn(async () => [instrument('fake', 'spot', 'AAA')]);
+    const make = (now: number): ReturnType<typeof createInstrumentRefresher> => createInstrumentRefresher({
+      root: at,
+      cache: () => cacheAt(at),
+      registry: registryOf([driverOf('fake', 'spot', [], { listInstruments: list })]),
+      now: () => now,
+      warn: () => {},
+    });
+
+    await make(NOW).maybeRefresh();
+    expect(list).toHaveBeenCalledTimes(1);
+
+    // 一小时后重启：内存里的 lastAt 是空的，只能靠盘上那份。
+    const restarted = make(NOW + 3_600_000);
+    expect(await restarted.maybeRefresh()).toBeUndefined();
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(restarted.lastRefreshAt()).toBe(NOW);
+
+    // 满一天后重启：照常刷，并把新时刻写回。
+    const expiredAt = NOW + INSTRUMENT_REFRESH_MS;
+    const expired = make(expiredAt);
+    expect(await expired.maybeRefresh()).toBeDefined();
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(cacheAt(at).meta(INSTRUMENT_REFRESHED_AT_KEY)).toBe(String(expiredAt));
+  });
+
+  it('盘上的刷新时刻坏掉或在未来时当作没有，不会把刷新永久关掉', async () => {
+    const at = await freshRoot();
+    const list = vi.fn(async () => [instrument('fake', 'spot', 'AAA')]);
+    const refresherFor = (stamp: string, now: number): ReturnType<typeof createInstrumentRefresher> => {
+      cacheAt(at).setMeta(INSTRUMENT_REFRESHED_AT_KEY, stamp);
+      return createInstrumentRefresher({
+        root: at,
+        cache: () => cacheAt(at),
+        registry: registryOf([driverOf('fake', 'spot', [], { listInstruments: list })]),
+        now: () => now,
+        warn: () => {},
+      });
+    };
+
+    expect(await refresherFor('不是数字', NOW).maybeRefresh()).toBeDefined();
+    // 改过钟：时刻在未来的那份不能把 `at - last` 变成负数。
+    expect(await refresherFor(String(NOW + 86_400_000), NOW).maybeRefresh()).toBeDefined();
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+
   it('同一 venue:marketType 被两个驱动声明时只刷一次（不并发抢同一个 instrument 路径）', async () => {
     const at = await freshRoot();
     const list = vi.fn(async () => [instrument('fake', 'spot', 'AAA')]);
@@ -279,6 +328,38 @@ describe('lake instruments on the runtime', () => {
     expect(JSON.parse(fallback.body).markets[0]).toMatchObject({ symbols: 0, symbolsIndexed: false });
     expect(cacheAt(at).instrumentCount()).toBe(0);
     await cold.stop();
+  });
+
+  it('重启落在冷却期里：同一根再起一个运行时，不再问上游要名录', async () => {
+    const at = await freshRoot();
+    const firstList = vi.fn(async () => [instrument('fake', 'spot', 'AAA')]);
+    const first = createLakeRuntime({
+      root: at,
+      http,
+      warn: () => {},
+      drivers: [driverOf('fake', 'spot', [], { listInstruments: firstList })],
+      now: () => NOW,
+    });
+    await first.start();
+    await waitFor(async () => cacheAt(at).instrumentCount() > 0);
+    await first.stop();
+    expect(firstList).toHaveBeenCalledTimes(1);
+
+    // 一小时后的重启：内存状态全丢，只剩 `_cache/lake.sqlite` 里那份时刻。
+    const secondList = vi.fn(async () => [instrument('fake', 'spot', 'AAA')]);
+    const second = createLakeRuntime({
+      root: at,
+      http,
+      warn: () => {},
+      drivers: [driverOf('fake', 'spot', [], { listInstruments: secondList })],
+      now: () => NOW + 3_600_000,
+    });
+    await second.start();
+    // 名录刷新是后台跑的：给后台一拍的时间，真去拉了这里的调用数就会变。
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(secondList).not.toHaveBeenCalled();
+    expect(cacheAt(at).symbolsOf('fake', 'spot')).toEqual(['AAA']);
+    await second.stop();
   });
 
   it('初始刷新不挡启动与调度器第一拍：gated 目录就绪后索引才落盘', async () => {

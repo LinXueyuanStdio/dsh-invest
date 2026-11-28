@@ -110,9 +110,12 @@ pnpm add dsh-invest-provider-eastmoney
 
 二十一个横截面 dataset，走 `ctx.invest.provideDatasets`（不是 venue 切面 —— 它们没有标的与周期）。
 **读取节奏**：首页四个榜单 5s、财经日历 60s、涨跌家数/个股排行 30s、ETF 榜 20s、板块热点/资讯 60s；
-核心按 `(dataset, params)` 单飞，经同一条 WS 推给页面。provider **不**在 dataset 之间做
-串行闸：东财的风控由每源轮询下限与 `limit` 上限共同约束；一个 provider 内部的多张榜
-用 `Promise.allSettled` 并发，缺一张只记 `unavailable`。
+核心按 `(dataset, params)` 单飞，经同一条 WS 推给页面。dataset 之间仍不排队：一个 provider
+内部的多张榜用 `Promise.allSettled` 并发，缺一张只记 `unavailable`。真正管风控的是
+`host/pacing.ts` 的**按主机配额**（K 线、分时、目录、详情、轮询、湖驱动全部同一条闸）：
+突发 5 发、稳态 2 发/秒；一次失败后该主机退避 10s 起翻倍、封顶 10 分钟，退避期内请求
+**不发出**，直接给一句可读的 `rate-limited`。配额按主机（push2 / push2his / push2ex 各一份）
+记，不按 dataset 或切面记 —— 东财掐的是 IP 与子域，不是某条路径。
 
 | id | 载荷 | 水印 |
 |---|---|---|
@@ -224,7 +227,8 @@ dataset，所以它恒为 `static`，不画五态。日历不是东财的
 
 ## 数据完整性
 
-- 目录分页读取，`total` 缺席时最多读 `100 × 100` 条就停，不猜上限死循环。
+- 目录分页读取：一页要 1000 条；上游把 `pz` 夹小时按**上一页真实行数**推进，
+  `total` 只在比这一页大时才当权威（夹小时它会跟着报成页大小），最多翻 100 页。
 - K 线列序是 `date, open, close, high, low, volume, amount`（**不是** OHLC），
   用例钉住它。
 - 日线时间戳固定为该交易日的 `00:00 UTC`；分钟线按上海时区换算。
