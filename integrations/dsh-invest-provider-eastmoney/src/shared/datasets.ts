@@ -953,3 +953,34 @@ export interface BoardFlowPayload {
   readonly period: BoardFlowPeriod;
   readonly rows: readonly BoardFlowRow[];
 }
+
+/** 行业研报（同一 reportapi，`qType=1`）。 */
+export const INDUSTRY_RESEARCH_DATASET = 'eastmoney:industry-research';
+
+/** 一条行业研报。 */
+export interface IndustryResearchItem {
+  /** 上游 `infoCode`，也是 PDF 文件名。 */
+  readonly id: string;
+  readonly title: string;
+  /** 机构简称。 */
+  readonly org: string;
+  /** 发布日 `YYYY-MM-DD`。 */
+  readonly publishedAt: string;
+  /** 东财行业名（如 `保险Ⅱ`）。 */
+  readonly industryName?: string;
+  /** 行业评级（买入/增持/中性…）。 */
+  readonly rating?: string;
+  /** PDF 页数。 */
+  readonly pages?: number;
+  /** PDF 直链（`pdf.dfcfw.com` 的 H3 模板）。 */
+  readonly url?: string;
+}
+
+/** `eastmoney:industry-research` 的载荷。 */
+export interface IndustryResearchPayload {
+  /** 请求的行业码；`*` 表示全行业。 */
+  readonly industry: string;
+  /** 上游自报的命中数（可能大于 `items`）。 */
+  readonly hits: number;
+  readonly items: readonly IndustryResearchItem[];
+}

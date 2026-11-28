@@ -28,6 +28,7 @@ import {
   LHB_DATASET,
   LIMIT_POOLS_DATASET,
   BOARD_FLOW_DATASET,
+  INDUSTRY_RESEARCH_DATASET,
   MONITOR_DATASET,
   ANOMALY_DATASET,
   IPO_DATASET,
@@ -151,7 +152,7 @@ function providerOf(
 }
 
 describe('dataset 声明', () => {
-  it('三十三个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
+  it('三十四个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
     const all = eastmoneyDatasetProviders();
     expect(all.map((one) => one.id)).toEqual([
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
@@ -165,7 +166,7 @@ describe('dataset 声明', () => {
       HK_MOVERS_DATASET, US_MOVERS_DATASET,
       ST_RISK_DATASET, LOCKUP_DATASET, LHB_DATASET,
       MONITOR_DATASET, ANOMALY_DATASET, IPO_DATASET, HOT_RANK_DATASET, LIMIT_POOLS_DATASET,
-      BOARD_FLOW_DATASET,
+      BOARD_FLOW_DATASET, INDUSTRY_RESEARCH_DATASET,
     ]);
     const interval = new Map(all.map((one) => [one.id, one.minIntervalMs]));
     const ttl = new Map(all.map((one) => [one.id, one.cacheTtlMs]));
@@ -2422,5 +2423,53 @@ describe('eastmoney:board-flow', () => {
     const empty = fakePort(() => ({ body: { rc: 0, data: { total: 0, diff: [] } } })).port;
     await expect(read(providerOf(BOARD_FLOW_DATASET), {}, empty))
       .resolves.toMatchObject({ rows: [] });
+  });
+});
+
+/* ── 行业研报 ─────────────────────────────────────────────── */
+
+const INDUSTRY_RESEARCH_FIXTURE = {
+  hits: 12979,
+  size: 2,
+  data: [
+    {
+      title: '保险行业10月保费：寿险增速提升', orgSName: '东吴证券', publishDate: '2026-11-28 00:00:00.000',
+      infoCode: 'AP202611281832128778', industryName: '保险Ⅱ', emRatingName: '增持', attachPages: 5,
+    },
+    {
+      title: '银行业2027年度策略', orgSName: '中信证券', publishDate: '2026-11-27 00:00:00.000',
+      infoCode: 'AP202611271111', industryName: '银行',
+    },
+  ],
+} as const;
+
+describe('eastmoney:industry-research', () => {
+  it('qType=1 拉行业研报：行业名/评级/页数与 PDF 直链', async () => {
+    const { port, urls } = fakePort(() => ({ body: INDUSTRY_RESEARCH_FIXTURE }));
+    const payload = await read(providerOf(INDUSTRY_RESEARCH_DATASET), {}, port) as {
+      industry: string; hits: number;
+      items: Array<{ id: string; industryName?: string; rating?: string; pages?: number; url?: string }>;
+    };
+    expect(urls[0]).toContain('qType=1');
+    expect(urls[0]).toContain('industryCode=*');
+    expect(payload).toMatchObject({ industry: '*', hits: 12979 });
+    expect(payload.items[0]).toMatchObject({ industryName: '保险Ⅱ', rating: '增持', pages: 5 });
+    expect(payload.items[0]?.url).toBe('https://pdf.dfcfw.com/pdf/H3_AP202611281832128778_1.pdf');
+    expect(payload.items[1]?.rating).toBeUndefined();
+  });
+
+  it('行业码原样进 query；data:null 给空表（码写错与「确实没有」分不开）', async () => {
+    const { port, urls } = fakePort(() => ({ body: { hits: 0, data: null } }));
+    const payload = await read(providerOf(INDUSTRY_RESEARCH_DATASET), { industry: '474' }, port) as {
+      industry: string; hits: number; items: unknown[];
+    };
+    expect(urls[0]).toContain('industryCode=474');
+    expect(payload).toEqual({ industry: '474', hits: 0, items: [] });
+  });
+
+  it('data 不是数组时是 upstream-error', async () => {
+    const { port } = fakePort(() => ({ body: { hits: 1, data: { x: 1 } } }));
+    await expect(read(providerOf(INDUSTRY_RESEARCH_DATASET), {}, port))
+      .rejects.toMatchObject({ code: 'upstream-error' });
   });
 });
