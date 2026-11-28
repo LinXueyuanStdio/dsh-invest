@@ -45,6 +45,9 @@ import {
   IPO_DATASET,
   HOT_RANK_DATASET,
   LIMIT_POOLS_DATASET,
+  BOARD_FLOW_DATASET,
+  BOARD_FLOW_PERIODS,
+  BOARD_FLOW_TYPES,
   STOCK_SECTORS_DATASET,
   CALENDAR_DATASET,
   CAPITAL_FLOW_DATASET,
@@ -98,6 +101,10 @@ import {
   type LimitBrokenRow,
   type LimitDownRow,
   type LimitPoolsPayload,
+  type BoardFlowPayload,
+  type BoardFlowPeriod,
+  type BoardFlowRow,
+  type BoardFlowType,
   type YesterdayLimitUpRow,
   type IndexTrend,
   type IndexTrendPoint,
@@ -2205,6 +2212,68 @@ function assembleLimitPools(input: {
   };
 }
 
+/** 板块口径 → clist 的 `fs`。 */
+const BOARD_FLOW_FS: Readonly<Record<BoardFlowType, string>> = {
+  industry: 'm:90+t:2',
+  concept: 'm:90+t:3',
+  region: 'm:90+t:1',
+};
+
+/**
+ * 周期 → 排序字段、主力净额、主力净占比、涨跌幅、领涨股。
+ *
+ * 10 日没有领涨股字段（上游不给），所以那一格是 `undefined`。
+ */
+const BOARD_FLOW_FIELDS: Readonly<Record<BoardFlowPeriod, {
+  readonly sort: string;
+  readonly main: string;
+  readonly pct: string;
+  readonly change: string;
+  readonly leader?: string;
+}>> = {
+  today: { sort: 'f62', main: 'f62', pct: 'f184', change: 'f3', leader: 'f128' },
+  '5d': { sort: 'f164', main: 'f164', pct: 'f165', change: 'f109', leader: 'f257' },
+  '10d': { sort: 'f174', main: 'f174', pct: 'f175', change: 'f160' },
+};
+
+/** 解析板块资金流行；`today` 额外带四档。 */
+function parseBoardFlow(
+  body: Record<string, unknown>,
+  boardType: BoardFlowType,
+  period: BoardFlowPeriod,
+  what: string,
+): BoardFlowPayload {
+  const spec = BOARD_FLOW_FIELDS[period];
+  const rows: BoardFlowRow[] = [];
+  for (const row of rankRowsOf(dataOf(body, what), 'diff', what)) {
+    const code = textOf(row['f12']);
+    const name = textOf(row['f14']);
+    if (code === undefined || name === undefined) continue;
+    const changePct = numberOf(row[spec.change]);
+    const mainNet = numberOf(row[spec.main]);
+    const mainPct = numberOf(row[spec.pct]);
+    const leader = spec.leader === undefined ? undefined : textOf(row[spec.leader]);
+    const tiers = period === 'today'
+      ? {
+          ...(numberOf(row['f66']) === undefined ? {} : { superLarge: numberOf(row['f66']) }),
+          ...(numberOf(row['f72']) === undefined ? {} : { large: numberOf(row['f72']) }),
+          ...(numberOf(row['f78']) === undefined ? {} : { medium: numberOf(row['f78']) }),
+          ...(numberOf(row['f84']) === undefined ? {} : { small: numberOf(row['f84']) }),
+        }
+      : undefined;
+    rows.push({
+      code,
+      name,
+      ...(changePct === undefined ? {} : { changePct }),
+      ...(mainNet === undefined ? {} : { mainNet }),
+      ...(mainPct === undefined ? {} : { mainPct }),
+      ...(leader === undefined ? {} : { leader }),
+      ...(tiers === undefined || Object.keys(tiers).length === 0 ? {} : { tiers }),
+    });
+  }
+  return { boardType, period, rows };
+}
+
 /** 造 dataset 的可注入面（测试用；生产缺省值）。 */
 export interface DatasetOptions {
   /** 当前毫秒；涨停池的缺省 `date` 与日历的窗口起点用它算北京时间今天。 */
@@ -3262,12 +3331,49 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     },
   };
 
+  const boardFlow: DatasetProvider = {
+    ...baseOf(
+      BOARD_FLOW_DATASET,
+      { zh: '板块资金流', en: 'Board fund flow' },
+      {
+        zh: '行业 / 概念 / 地域 × 今日 / 5 日 / 10 日的主力净额与四档',
+        en: 'Industry, concept and region net inflows for today, 5d and 10d',
+      },
+    ),
+    params: {
+      boardType: { type: 'string', description: 'industry / concept / region，缺省 industry' },
+      period: { type: 'string', description: 'today / 5d / 10d，缺省 today' },
+      limit: { type: 'number', description: `1–${DATASET_LIMIT_MAX}，缺省 ${DEFAULT_SECTORS_LIMIT}` },
+    },
+    async read(ctx) {
+      const rawType = ctx.params['boardType'];
+      if (rawType !== undefined && !BOARD_FLOW_TYPES.includes(rawType as never)) {
+        throw new FeedError('bad-args', 'boardType 必须是 industry / concept / region。');
+      }
+      const rawPeriod = ctx.params['period'];
+      if (rawPeriod !== undefined && !BOARD_FLOW_PERIODS.includes(rawPeriod as never)) {
+        throw new FeedError('bad-args', 'period 必须是 today / 5d / 10d。');
+      }
+      const boardType = (rawType ?? 'industry') as BoardFlowType;
+      const period = (rawPeriod ?? 'today') as BoardFlowPeriod;
+      const limit = limitOf(ctx.params, DEFAULT_SECTORS_LIMIT);
+      const spec = BOARD_FLOW_FIELDS[period];
+      // 四档只在今日这一档请求：5 日/10 日上游没有分单口径。
+      const tierFields = period === 'today' ? ',f66,f72,f78,f84' : '';
+      const fields = `f3,f12,f14,${spec.main},${spec.pct}${spec.leader === undefined ? '' : `,${spec.leader}`}${tierFields}`;
+      const query = `pn=1&pz=${limit}&po=1&np=1&fltt=2&invt=2&fid=${spec.sort}`
+        + `&fs=${BOARD_FLOW_FS[boardType]}&fields=${fields}`;
+      const body = await getClist(ctx.port, query, '东财板块资金流');
+      return parseBoardFlow(body, boardType, period, '东财板块资金流');
+    },
+  };
+
   return [
     hotStocks, hotSectors, limitUp, breadth, indexQuotes, movers, hotspots,
     capitalFlow, calendar, ma, headlines, flash, trends, symbolTrends, indexConstituents,
     boardMembers, stockSectors, stockFundFlow, stockResearch, stockOwnership, etfHoldings,
     etfQuotes, hkMovers, usMovers, stRisk, lockup, lhb,
-    monitor, anomaly, ipo, hotRank, limitPools,
+    monitor, anomaly, ipo, hotRank, limitPools, boardFlow,
   ];
 }
 
