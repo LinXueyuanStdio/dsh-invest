@@ -22,6 +22,8 @@ export interface DynamicModelInfo {
 
 export interface DynamicCandidateInput {
   readonly instrumentId: string;
+  /** 目录里的行情来源；宿主存 membership 时不再拆 id。 */
+  readonly provider?: string;
   readonly code?: string;
   readonly name?: string;
   readonly price?: number;

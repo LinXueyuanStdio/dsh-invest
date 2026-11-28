@@ -45,6 +45,8 @@ export interface DynamicModelInfo {
 /** 一个候选（真实行情）。 */
 export interface DynamicCandidate {
   readonly instrumentId: string;
+  /** 目录里的行情来源；给了就不从 instrumentId 前缀推。 */
+  readonly provider?: string;
   readonly code?: string;
   readonly name?: string;
   readonly price?: number;
@@ -408,11 +410,12 @@ export function replaceGroupItems(
   groupId: string,
   instrumentIds: readonly string[],
   now: number,
+  providerOf?: ReadonlyMap<string, string>,
 ): WatchlistItem[] {
   const kept = document.items.filter((item) => item.groupId !== groupId);
   const added: WatchlistItem[] = instrumentIds.map((instrumentId, index) => {
     const colon = instrumentId.indexOf(':');
-    const provider = colon > 0 ? instrumentId.slice(0, colon).trim() : '';
+    const provider = providerOf?.get(instrumentId) ?? (colon > 0 ? instrumentId.slice(0, colon).trim() : '');
     return {
       id: `m-dyn-${now.toString(36)}-${index}`,
       instrumentId: instrumentId as never,
@@ -537,6 +540,8 @@ export async function runDynamic(
         ...(selection.rationale === undefined ? {} : { rationale: selection.rationale }),
       },
     };
+    const providerById = new Map(input.candidates.flatMap((candidate) =>
+      candidate.provider === undefined ? [] : [[candidate.instrumentId, candidate.provider] as const]));
     let baseDocument = document;
     let baseRevision = document.revision;
     for (let attempt = 0; ; attempt += 1) {
@@ -544,7 +549,7 @@ export async function runDynamic(
       const groups = existing === undefined
         ? [...baseDocument.groups, completed]
         : baseDocument.groups.map((group) => group.id === groupId ? completed : group);
-      const items = replaceGroupItems(baseDocument, groupId, selection.instruments, Date.now());
+      const items = replaceGroupItems(baseDocument, groupId, selection.instruments, Date.now(), providerById);
       const commit = await deps.service.commit(scope, [{
         kind: 'patch',
         patch: { groups, items },
