@@ -46,7 +46,7 @@ describe('executor session UI 的双语', () => {
       accountIds: view.accounts.map((entry) => entry.accountId),
     });
     const en = renderToStaticMarkup(<SessionHeader t={translatorFor('en')} view={view} onBack={() => {}} />);
-    expect(en).toContain('Not connected');
+    expect(en).toContain('No agent');
     expect(en).toContain('Copy session summary');
     expect(en).toContain('title="Back"');
     expect(en).not.toContain('已连接到当前会话');

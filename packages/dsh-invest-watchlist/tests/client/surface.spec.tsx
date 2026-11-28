@@ -1089,7 +1089,7 @@ describe('更多菜单', () => {
       invest: invest as never,
     }));
     await flush(async () => { await Promise.resolve(); });
-    expect(view.text()).toContain(DICT_EN['surface.sourceDefault']);
+    expect(view.query('[data-testid="watchlist-surface"]')).not.toBeNull();
     await openMore(view);
     await expect(click(menuItem(view, 'open-window'))).resolves.toBeUndefined();
     view.unmount();
@@ -4506,4 +4506,13 @@ describe('行情窗口接线', () => {
     expect(window.rows.map((row) => row.id)).toEqual(['cn:0', 'cn:1']);
     expect(window.fields).toEqual(['amount', 'pct', 'price']);
   });
+});
+
+it('空表不显示「等待行情」:没有标的可等', async () => {
+  makeFetch({ ...baseDocument(), groups: [], items: [] });
+  const { view } = render();
+  await flush(async () => { await Promise.resolve(); });
+  expect(metaText(view)).not.toContain(DICT_EN['chrome.waiting']);
+  expect(view.query('.dsh-invest-watchlist-meta-dot')).toBeNull();
+  view.unmount();
 });

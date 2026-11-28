@@ -671,12 +671,19 @@ export function buildChatRows(
     : view.status === 'stopped' ? 'executor.chat.status.stopped'
       : view.status === 'failed' ? 'executor.chat.status.failed'
         : 'executor.chat.status.created';
+  /*
+   * 还没有第一次 tick 时 `lastTickAt` 是 null/0。直接拿它当行时间会画出
+   * 1970/1/1，新用户第一眼看到的是一个明显坏掉的日期；这一行表达的是
+   * 「此刻的状态」，没有 tick 就用当下。
+   */
+  const hasTick = view.clock.lastTickAt !== null && view.clock.lastTickAt > 0;
+  const statusTime = hasTick ? view.clock.lastTickAt : Date.now();
   const statusText = t(statusKey);
   const clockText = view.clock.scheduleKind === null
     ? t('executor.chat.clock.none')
-    : `${t('executor.chat.clock.every', { kind: view.clock.scheduleKind === 'every' ? t('executor.chat.clock.second60') : view.clock.scheduleKind })}${view.clock.lastTickAt === null ? '' : ` · ${t('executor.chat.clock.lastTick', { time: new Date(view.clock.lastTickAt).toLocaleTimeString(dateLocale(t), { hour12: false }) })}`}`;
+    : `${t('executor.chat.clock.every', { kind: view.clock.scheduleKind === 'every' ? t('executor.chat.clock.second60') : view.clock.scheduleKind })}${hasTick ? ` · ${t('executor.chat.clock.lastTick', { time: new Date(statusTime).toLocaleTimeString(dateLocale(t), { hour12: false }) })}` : ''}`;
   rows.push({
-    id: 'session-status', priority: 'high', kind: 'system', time: view.clock.lastTickAt ?? 0, title: statusText, event: t('executor.chat.event.status'),
+    id: 'session-status', priority: 'high', kind: 'system', time: statusTime, title: statusText, event: t('executor.chat.event.status'),
     body: `${view.executors.map((entry) => executorLabel(t, entry)).join(' · ') || t('executor.digest.noExecutor')} · ${clockText}`,
   });
   const keepAccount = (accountId: string): boolean => selectedAccountIds.length === 0

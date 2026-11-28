@@ -69,7 +69,7 @@ export const DICT_ZH = {
   'executor.header.status.linkBroken': 'Agent 会话已断开',
   'executor.header.link.linked': '已连接',
   'executor.header.link.broken': '已断开',
-  'executor.header.link.none': '未连接',
+  'executor.header.link.none': '未连接 Agent',
   'executor.header.link.count': '已连接 · {count}',
   'executor.header.link.menu': '已连接的 Agent 会话（{count}）',
   'executor.header.link.choose': '切换 Agent 会话',
