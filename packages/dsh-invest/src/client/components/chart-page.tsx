@@ -57,7 +57,7 @@ import { ChartEmptyState } from './chart-empty-state.tsx';
 import { useChangeToast } from './use-change-toast.ts';
 import { createDrawingSync, type DrawingSync } from '../chart/drawings.ts';
 import { fetchSourceAlternatives, type SourceAlternative } from '../chart/alternatives.ts';
-import { registerHostVenue } from '../chart/host-provider.ts';
+import { hostVenueIsPrediction, registerHostVenue } from '../chart/host-provider.ts';
 import { clientChartProviderOf } from '../chart/provider-registry.ts';
 import { fallbackTranslate, type Translate } from '../i18n.ts';
 import type { LocaleId } from '../../shared/locale.ts';
@@ -1068,6 +1068,14 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         };
         setDocumentState(documentStateRef.current);
 
+        /*
+         * 预测市场的价格是阶梯：没有成交的小时天然零振幅，蜡烛在 Vela 里画不出来
+         * （README 的「概率 K 线」一节）。新图给一个 Line 的初值；用户自己选过的
+         * `priceStyle`（文档里存了）仍然优先，已有 workspace 的图也完全不动。
+         */
+        const initialPriceStyle = document.priceStyle
+          ?? (hostVenueIsPrediction(venueOfSymbol(symbol)) ? 'line' : undefined);
+
         // 容器由本组件同步渲染,effect 运行时一定在。
         const canvas = canvasRef.current!;
         created = vela.createVelaController(canvas, {
@@ -1091,7 +1099,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           ...(hasWorkspace
             ? {}
             : {
-              ...(document.priceStyle === undefined ? {} : { priceStyle: document.priceStyle }),
+              ...(initialPriceStyle === undefined ? {} : { priceStyle: initialPriceStyle }),
               ...(viewIsUsable(document.view, document.timeframe) ? { visibleRange: document.view } : {}),
               ...(document.config === undefined ? {} : { config: document.config }),
             }),

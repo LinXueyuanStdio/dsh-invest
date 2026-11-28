@@ -50,6 +50,7 @@ import {
 } from '../../shared/venue-clock.ts';
 import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 import type { Timeframe } from '../../shared/invest/timeframe.ts';
+import { timeframeMs } from '../../shared/timeframe.ts';
 import { shouldPollNow } from '../panel-visibility.ts';
 import { withSessionHeader } from '../session.ts';
 import { sharedMarketStream, type MarketStream } from './market-stream.ts';
@@ -225,6 +226,70 @@ function metaOf(venueId: string): ProviderVenueInfo | undefined {
   return HOST_VENUES_META.get(id) ?? longestPrefixOf(id);
 }
 
+/**
+ * 这个 venue 的标的是不是预测市场（事件合约）。
+ *
+ * 读 manifest 的市场声明而不是 `SymbolInfo.type`：新建一张图要在**第一次取数之前**
+ * 决定默认画法，而 `type` 要等 `/symbol` 回来才有时。
+ * @param venueId - provider id。
+ * @returns 声明里含 `prediction` 市场时为 true。
+ */
+export function hostVenueIsPrediction(venueId: string): boolean {
+  return metaOf(venueId)?.markets?.includes('prediction') === true;
+}
+
+/**
+ * venue 的周期表 → Vela 的 `SymbolInfo.timeframes`。
+ *
+ * Vela 只用它把「这个源不供的周期」在顶栏置灰，并据 `finest` 判断更细的档位；
+ * 所以 `list` 必须精确（缺一个会灰错，多一个会放过一次 not-covered）。
+ * @param venueId - provider id。
+ * @returns `{ finest, list }`；没有元数据时 undefined。
+ */
+function timeframesOfVenue(venueId: string): { finest: string; list: string[] } | undefined {
+  const declared = metaOf(venueId)?.timeframes;
+  if (declared === undefined || declared.length === 0) return undefined;
+  const list = [...new Set(declared)].sort((left, right) => timeframeMs(left) - timeframeMs(right));
+  const finest = list[0];
+  return finest === undefined ? undefined : { finest, list };
+}
+
+/** 从一组周期里挑一个离请求最近的支持档位。 */
+function nearestTimeframe(requested: string, supported: readonly string[]): string | undefined {
+  const target = timeframeMs(requested);
+  let best: string | undefined;
+  let distance = Number.POSITIVE_INFINITY;
+  for (const candidate of supported) {
+    const next = Math.abs(timeframeMs(candidate) - target);
+    if (next >= distance) continue;
+    best = candidate;
+    distance = next;
+  }
+  return best;
+}
+
+/**
+ * 造一个 Vela 的 `DataUnavailableError`（不 import 图表库）。
+ *
+ * Vela 的 `isDataUnavailableError` 只认 `name` + 字段，不认类的身份（provider 可能
+ * 自带另一份 Vela）；被它识别后，工作区会切到 `default` 并说明原因，而不是把一次
+ * 永久不支持当成空数据一直轮询。
+ * @param details - reason、symbol、timeframe 与建议的 default/finest。
+ * @returns 带 Vela 错误名的 Error。
+ */
+function dataUnavailable(details: {
+  reason: string;
+  symbol?: string;
+  timeframe?: string;
+  finest?: string;
+  default?: string;
+}): Error {
+  return Object.assign(new Error(`不支持的周期:${details.timeframe ?? ''}`), {
+    name: 'DataUnavailableError',
+    ...details,
+  });
+}
+
 /** 把任意值收成普通对象;不是对象时 null。 */
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
@@ -338,6 +403,22 @@ function applyClock(info: SymbolInfo, clock: VenueClock | undefined): void {
 }
 
 /**
+ * 把「这个标的能画成什么」写进 `SymbolInfo`。
+ *
+ * 预测市场的价格是 0–1 的概率、上游没有成交量：`volume: false` 让 Vela 不再自动
+ * 加一条永远空的成交量栏（用户自己加的不会被删）。周期表来自 `/sources` 的 venue
+ * 投影，Vela 据此把源供不了的档位置灰，而不是让用户切过去换一次 `not-covered`。
+ * @param info - 正在组装的 `SymbolInfo`。
+ * @param venueId - provider id。
+ * @param type - 目录行的资产类别（可能缺席）。
+ */
+function applyDisplayFacts(info: SymbolInfo, venueId: string, type?: string): void {
+  if (type === 'prediction' || hostVenueIsPrediction(venueId)) info['volume'] = false;
+  const timeframes = timeframesOfVenue(venueId);
+  if (timeframes !== undefined) info['timeframes'] = timeframes;
+}
+
+/**
  * 没有 `/symbol` 响应时，用 venue 级时钟组一份最小元数据。
  *
  * 场景：源没有目录（长桥）或 `capabilities.symbolInfo === false`。只要有时钟，
@@ -354,6 +435,7 @@ function minimalSymbolInfo(venueId: string, ticker: string, clock: VenueClock | 
     basecurrency: baseAssetOf({ ticker }),
   };
   applyClock(info, normalized);
+  applyDisplayFacts(info, venueId);
   return info;
 }
 
@@ -406,6 +488,7 @@ function symbolInfoOf(
     info['mintick'] = mintick;
     info['pricescale'] = Math.round(1 / mintick);
   }
+  applyDisplayFacts(info, venueId, descriptor.type);
   return info;
 }
 
@@ -501,6 +584,22 @@ export function createHostProvider(
   ): Promise<OHLCV[]> => {
     const requested = range.limit ?? DEFAULT_LIMIT;
     const limit = Math.min(MAX_TRANSPORT_LIMIT, Math.max(1, Math.floor(requested)));
+    /*
+     * 源声明了周期表却收到表外的周期：这是一次**永久**拒绝，不是空数据。抛 Vela 的
+     * `DataUnavailableError`（带最近的可用档位），工作区会切过去并说明；否则图表
+     * 只会安静地停在空白上，用户以为「这只票没数据」。
+     */
+    const supported = timeframesOfVenue(venueId);
+    if (supported !== undefined && !supported.list.includes(timeframe)) {
+      const nearest = nearestTimeframe(timeframe, supported.list);
+      throw dataUnavailable({
+        reason: 'timeframe',
+        symbol: `${venueId}:${ticker}`,
+        timeframe,
+        finest: supported.finest,
+        ...(nearest === undefined ? {} : { default: nearest }),
+      });
+    }
     /*
      * 常规/扩展时段都走 Router（合并视图 + session 轴）；只有 Router 表达不了的
      * 周期才退回旧 `/data`。

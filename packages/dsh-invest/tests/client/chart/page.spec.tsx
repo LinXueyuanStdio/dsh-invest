@@ -22,7 +22,7 @@ vi.mock('../../../src/client/chart/vela-controller.ts', () => import('./fake-vel
 
 import { ChartPage } from '../../../src/client/components/chart-page.tsx';
 import { InvestToastHost } from '../../../src/client/components/toast-host.tsx';
-import { createHostProvider } from '../../../src/client/chart/host-provider.ts';
+import { createHostProvider, registerHostVenue } from '../../../src/client/chart/host-provider.ts';
 import { setCurrentInvestService } from '../../../src/client/invest/current.ts';
 import { OPEN_CHART_SETTINGS_EVENT, OPEN_LAYOUT_EVENT, OPEN_TRADING_SETTINGS_EVENT } from '../../../src/client/chart/extensions.ts';
 import type { WorkspaceInfo } from '../../../src/client/chart/controller.ts';
@@ -313,6 +313,79 @@ describe('首帧:框架先出来', () => {
     expect(created.calls.setDrawings).toHaveLength(1);
     expect((created.calls.setDrawings[0] as unknown[]).length).toBe(1);
     expect(created.calls.addStudy).toHaveLength(1);
+
+    view.unmount();
+  });
+
+  it('预测市场的新图默认用 Line：概率是阶梯，蜡烛会空档', async () => {
+    // 页面先读 /sources 再建图是异步的；这里直接登记元数据，避免用例依赖两条读的先后。
+    registerHostVenue({
+      id: 'prediction-test',
+      timeframes: ['60', 'D'],
+      maxLimit: 2000,
+      markets: ['prediction'],
+    });
+    const prediction = {
+      id: 'prediction-test',
+      label: { zh: '预测市场', en: 'Prediction' },
+      assetClass: 'prediction',
+      venue: {
+        id: 'prediction-test',
+        timeframes: ['60', 'D'],
+        maxLimit: 2000,
+        markets: ['prediction'],
+        caps: { history: { markets: ['prediction'], timeframes: ['60m', '1d'], pageSize: 2000, adjust: ['none'] } },
+      },
+    };
+    mountTestShell(
+      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'prediction-test:559652', timeframe: '60' })],
+      undefined,
+      undefined,
+      [prediction],
+    );
+
+    const view = mount(createElement(ChartPage, { slug: 'prediction', t }));
+    await settle();
+
+    expect(controller().options['priceStyle']).toBe('line');
+
+    view.unmount();
+  });
+
+  it('已有 priceStyle 的预测市场图不被默认值盖掉', async () => {
+    registerHostVenue({
+      id: 'prediction-keep-test',
+      timeframes: ['60'],
+      maxLimit: 2000,
+      markets: ['prediction'],
+    });
+    mountTestShell(
+      [okDocument({
+        ...DEFAULT_CHART_DOCUMENT,
+        symbol: 'prediction-keep-test:1',
+        timeframe: '60',
+        priceStyle: 'candles',
+      })],
+      undefined,
+      undefined,
+      [{
+        id: 'prediction-keep-test',
+        label: { zh: '预测市场', en: 'Prediction' },
+        assetClass: 'prediction',
+        venue: {
+          id: 'prediction-keep-test',
+          timeframes: ['60'],
+          maxLimit: 2000,
+          markets: ['prediction'],
+          caps: { history: { markets: ['prediction'], timeframes: ['60m'], pageSize: 2000, adjust: ['none'] } },
+        },
+      }],
+    );
+
+    const view = mount(createElement(ChartPage, { slug: 'prediction-keep', t }));
+    await settle();
+
+    expect(controller().options['priceStyle']).toBe('candles');
 
     view.unmount();
   });
