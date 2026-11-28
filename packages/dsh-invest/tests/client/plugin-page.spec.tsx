@@ -537,7 +537,7 @@ describe('workbench 总览', () => {
       expect(view.text()).toContain(copy('pluginPage.summaryNeedsConfig', { count: 1 }));
       expect(view.text()).toContain(copy('pluginPage.summaryFailed', { count: 1 }));
       // 七组都有标题;A 股组 8 个,加密组 3 个。
-      for (const key of ['pluginGroup.aShare', 'pluginGroup.globalEquity', 'pluginGroup.crypto', 'pluginGroup.prediction', 'pluginGroup.news', 'pluginGroup.macro', 'pluginGroup.discovery', 'pluginGroup.workbench'] as const) {
+      for (const key of ['pluginGroup.aShare', 'pluginGroup.globalEquity', 'pluginGroup.crypto', 'pluginGroup.prediction', 'pluginGroup.news', 'pluginGroup.futures', 'pluginGroup.discovery', 'pluginGroup.workbench'] as const) {
         expect(view.text()).toContain(copy(key));
       }
       const shares = view.query('[data-group="a-share"]');
@@ -842,7 +842,7 @@ describe('provider 行页', () => {
     expect(ALL_PROVIDER_PACKAGES).toHaveLength(27);
     expect(new Set(ALL_PROVIDER_PACKAGES).size).toBe(27);
     expect(new Set(PROVIDER_CATALOG.map((entry) => entry.group))).toEqual(
-      new Set(['a-share', 'global-equity', 'crypto', 'prediction', 'news', 'macro', 'discovery']),
+      new Set(['a-share', 'global-equity', 'crypto', 'prediction', 'news', 'futures', 'discovery']),
     );
     expect(WORKBENCH_COMPONENTS).toHaveLength(6);
     expect(CONFIGURABLE_PROVIDERS).toHaveLength(8);
