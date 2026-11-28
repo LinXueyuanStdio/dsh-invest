@@ -8,9 +8,9 @@
 
 首页自己**不认任何具体内容**：关注 / 推荐由 provider 注册进来
 （例如 [`dsh-invest-provider-viben`](../../integrations/dsh-invest-provider-viben)）；
-首页**内建**的「发现」与「热榜」两个 tab 也不画具体内容 —— 两个 tab 是**同一个卡片面**
-（board）：期望目录 + 宿主 join + 布局持久化 + 自定义弹窗 + masonry 容器，卡片由数据源
-插件注册（宿主侧元数据 + 浏览器侧组件）。
+首页**内建**的「发现」tab 也不画具体内容 —— 它是一张卡片面：期望目录 + 宿主 join +
+布局持久化 + 自定义弹窗 + masonry 容器，卡片由数据源插件注册（宿主侧元数据 +
+浏览器侧组件）。原「热榜」tab 的卡片已全部迁到发现面，榜单页按新的分类榜单架构重建。
 
 ## 运行
 
@@ -27,8 +27,7 @@ pnpm dev:web                                  # 重启 dsh web
 |---|---|---|
 | 头部 | 登录头像 / 搜索浮层入口 / 消息 | 首页自己 |
 | tablist | `dsh-invest-home.tabs` 席位里的条目 | provider 注册，首页画 |
-| 发现 tab（order 30） | masonry 卡片网格 + 卡片详情栈 + 自定义布局 | **首页内建**（priority `-1`） |
-| 热榜 tab（order 40） | 与发现页**同一个**卡片面（masonry + 自定义 + 布局），默认两张卡：人气榜 / 7×24 快讯 | **首页内建**（priority `-1`），卡片由数据源插件注册 |
+| 发现 tab（order 30） | masonry 卡片网格 + 卡片详情栈 + 自定义布局 | **首页内建**（priority `-1`），卡片由数据源插件注册 |
 | 关注 / 推荐（order 10 / 20） | provider 自己的面板 | Viben 等 provider |
 
 ## 发现页（0.2.0）
@@ -154,55 +153,19 @@ ctx.effect(() => ctx.slots.inject('dsh-invest-home.cards', () => ctx.slots.regis
 容器以 priority `1000` 注册；下游用更低的 priority 可以整页替换发现面，卸载后自动
 回到默认面。`?dsh-invest-home=default` 是只在本次页面生命周期内生效的逃生口，不写盘。
 
-热榜面 `dsh-invest-home.hotboard` 是同一套写法（默认面 priority `1000`，组件就是
-`DiscoverShell` 换 board）；它的卡片组件在 `dsh-invest-home.hotboard.cards` 里，元数据
-在宿主半注册（见下一节）。
+## 原「热榜」tab 的卡片（已迁到发现面）
 
-## 热榜（发现页的第二个 board）
+原热榜 tab 里的四张卡现在与普通发现页卡片完全一样：
 
-tab 名「热榜」，order 40，排在发现之后。它**不是**另写的一套面板：与发现页共用
-`DiscoverShell` + 卡片容器 + 自定义弹窗 + 布局库，只是 `board = 'hotboard'`。
+| 卡片 id | dataset | 目标 |
+|---|---|---|
+| `dsh-invest-home:hot`（同花顺热榜） | `ths:hot-list`（`limit: 10, period: 'day'`） | 页面栈整页 `home:hot`（50 名，带名次变化与标签） |
+| `dsh-invest-home:wire`（7×24 资讯） | `eastmoney:flash`（`limit: 30`） | 无（不可点） |
+| `eastmoney:lhb`（全市场龙虎榜） | `eastmoney:lhb` | 卡片详情 |
+| `eastmoney:hot-rank`（东财人气榜） | `eastmoney:hot-rank` | 卡片详情 |
 
-| 面 | 布局行 | 卡片组件席位 | 布局控制 dataset |
-|---|---|---|---|
-| 发现页 | `home.sqlite` 的 `board = 'discover'` 行 | `dsh-invest-home.cards` | `dsh-invest-home:layout`（`params.board = 'discover'`） |
-| 热榜 | `home.sqlite` 的 `board = 'hotboard'` 行 | `dsh-invest-home.hotboard.cards` | 同一条 dataset（`params.board = 'hotboard'`） |
-
-默认两张卡由**首页的宿主半**注册（`register({ board: 'hotboard', ... })`），客户端半只
-注册它们的组件：
-
-| 卡片 id | 顺序/跨度 | dataset | 目标 |
-|---|---|---|---|
-| `dsh-invest-home:hot` | 1 / 1 列 | `ths:hot-list`（`limit: 10, period: 'day'`） | 页面栈整页 `home:hot`（50 名，带名次变化与标签） |
-| `dsh-invest-home:wire` | 2 / 1 列 | `eastmoney:flash`（`limit: 30`） | 无（不可点） |
-
-下游加一张卡，走与发现页完全相同的两步：
-
-```ts
-// 1) 宿主半：元数据（标题/来源/顺序/跨度/dataset/目标 + 属于哪个面）
-ctx.investHomeCards.register({
-  id: 'ths:limit-up',
-  board: 'hotboard',
-  name: { zh: '涨停池', en: 'Limit-up pool' },
-  description: { zh: '连板梯队与封单', en: 'Streak ladder and sealed orders' },
-  source: { zh: '同花顺', en: 'THS' },
-  defaultSpan: 1,
-  dataset: { id: 'ths:limit-up', params: { limit: 20 } },
-  target: { kind: 'detail' },     // 或 instrument / page / stack
-}));
-
-// 2) 浏览器半：组件（同一个 id）
-ctx.slots.register({ name: 'dsh-invest-home.hotboard.cards', id: 'ths:limit-up' }, LimitUpCard);
-```
-
-卡片组件收到发现页同一份 `HomeCardProps`（`src/shared/cards.ts`）：`card`（`HomeCardView`，
-含双语的 name/description/source、顺序、跨度、可用性）、`data`（五态，容器已按
-`card.dataset` 在卡片可见时订阅并折好；滚出视口即退订、画面保留，滚回来重新订阅）、
-`open()`、`openInstrument`、`openPage`。外框（标题/状态章/拖拽把手/整卡点击）与三态归
-容器，组件只画有内容时的行。
-
-用户对热榜的排序、启停与跨度**和发现页一样持久化**（`home.sqlite` 的 `board` 行），
-由「自定义热榜」弹窗写入；脏数据/坏库的读法、409 冲突语义与发现页共用同一条代码路径。
+宿主半缺省 `board`、浏览器半注册到 `dsh-invest-home.cards`；`board: 'hotboard'` 的
+两半写法不再使用。旧热榜 tab 已下线，榜单页会以新的分类榜单架构重建。
 
 ## 对外契约
 
@@ -228,19 +191,16 @@ ctx.effect(() => ctx.slots.inject('dsh-invest-home.tabs', () => ctx.slots.regist
 
 > 宿主的席位核心要求**先声明后注册**，而声明可以挂在任何一个条目的 `children` 表里：
 > `dsh-invest-home.tabs` 由核心的投资 tab 正文条目声明；发现 tab 的条目声明
-> `dsh-invest-home.discover`；热榜 tab 的条目声明 `dsh-invest-home.hotboard`；两个默认
-> 面各自声明自己的卡片 list 席位；`dsh-invest-home.card-details` 挂在 `shell.overlay`
-> 的空条目上。页面渲染仍然由首页接管。
+> `dsh-invest-home.discover`；默认面声明自己的卡片 list 席位；`dsh-invest-home.card-details`
+> 挂在 `shell.overlay` 的空条目上。页面渲染仍然由首页接管。
 
-五个席位：
+四个席位（原热榜的两个席位已随旧 tab 下线）：
 
 | 席位 | 形状 | 下游注册什么 |
 |---|---|---|
 | `dsh-invest-home.discover` | single | 整页替换的发现面（priority 更低的赢） |
 | `dsh-invest-home.cards` | list | 单卡组件，id = 卡 id |
 | `dsh-invest-home.card-details` | list | 单卡详情组件，id = 卡 id |
-| `dsh-invest-home.hotboard` | single | 整页替换的热榜面（priority 更低的赢；默认面 = `DiscoverShell` board=`hotboard`） |
-| `dsh-invest-home.hotboard.cards` | list | 热榜卡片的**组件**（元数据走宿主 `investHomeCards.register({ board: 'hotboard' })`，同 id 对齐） |
 
 ### 2. 服务面 `ctx.investHome`
 

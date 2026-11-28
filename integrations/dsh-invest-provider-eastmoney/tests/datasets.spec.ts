@@ -1431,10 +1431,10 @@ describe('宿主卡片元数据', () => {
       dataset: { id: CALENDAR_DATASET, params: { limit: 20 } },
       target: { kind: 'detail' },
     });
-    // 龙虎榜与东财人气榜是热榜面:发现页与热榜共用卡片模型,但布局行分开存。
-    expect(cards[10]).toMatchObject({ id: LHB_DATASET, board: 'hotboard' });
-    expect(cards[14]).toMatchObject({ id: HOT_RANK_DATASET, board: 'hotboard' });
-    expect(cards.filter((one) => one.board === 'hotboard')).toHaveLength(2);
+    // 龙虎榜与东财人气榜都挂在发现面。
+    expect(cards[10]).toMatchObject({ id: LHB_DATASET });
+    expect(cards[14]).toMatchObject({ id: HOT_RANK_DATASET });
+    expect(cards.filter((one) => one.board !== undefined)).toHaveLength(0);
     // 第 6 张（并购重组）同样与 seed 一致；没有标的可打开，整卡进自己的详情。
     expect(cards[6]).toMatchObject({
       id: MA_DATASET,

@@ -1,4 +1,4 @@
-# 首页：tab、卡片、热榜
+# 首页：tab 与卡片
 
 首页是仓库里**唯一**给下游开内容口子的应用插件。它自己画页面，不用宿主的渲染席位；
 下游注册的是**席位条目**，首页读**席位账本**自行渲染。
@@ -10,14 +10,15 @@
 
 - 首页在 `shell.overlay` 里放一个**画 `null`** 的条目，只把子席位写进 `children` 表
   （`packages/dsh-invest-home/src/client/index.tsx:284-304`）。
-- 内建发现 tab（order 30）与热榜 tab（order 40）由首页自己注册，`priority: -1`
-  （`packages/dsh-invest-home/src/client/index.tsx:352-389,443-473`）。
+- 内建发现 tab（order 30）由首页自己注册，`priority: -1`
+  （`packages/dsh-invest-home/src/client/index.tsx:349-389`）。
 - 读账本的规则三处共用：**同位置取 `priority` 最小的一条；相同 priority 取先注册的**
-  （`packages/dsh-invest-home/src/client/slots.ts:114-126`）。`id` 重复也按这条遮蔽。
+  （`packages/dsh-invest-home/src/client/slots.ts:119-130`）。`id` 重复也按这条遮蔽。
 - 读不出组件的条目（`component` 不是函数/对象）在入口就被丢掉；list 席位还要求非空 `id`
   （`packages/dsh-invest-home/src/client/slots.ts:93-112`）。
 
-六个席位：
+四个席位（原热榜的 `hotboard` / `hotboard.cards` 两个席位已随旧热榜 tab 下线，榜单页
+按新的分类榜单架构重建，别再往里注册）：
 
 | 席位名 | kind | 谁声明 | 你往里放什么 |
 |---|---|---|---|
@@ -25,8 +26,6 @@
 | `dsh-invest-home.discover` | single | 首页的发现 tab 条目 | 整页替换发现面（默认面 priority 1000） |
 | `dsh-invest-home.cards` | list | 首页的默认发现面条目（`packages/dsh-invest-home/src/client/index.tsx:322-336`） | 一张卡片的**组件**（id 与宿主元数据对齐） |
 | `dsh-invest-home.card-details` | list | 首页挂在 `shell.overlay` 的空条目 | 卡片详情组件 |
-| `dsh-invest-home.hotboard` | single | 首页的热榜 tab 条目 | 整页替换热榜面 |
-| `dsh-invest-home.hotboard.cards` | list | 首页的默认热榜面条目 | 热榜卡片的**组件** |
 
 ⚠️ **先声明后注册**：宿主的席位系统要求席位已声明，`slots.register` 才不抛。所以一律用
 `ctx.slots.inject(NAME, () => ctx.slots.register(...))`，不要直接 `register`。
@@ -52,7 +51,7 @@ export function apply(ctx: ClientCtx): void {
       return ctx.slots!.register({
         name: HOME_TABS_SLOT,
         id: 'acme:feed',        // 稳定 id；见下
-        order: 10,              // 升序；内建发现 30、热榜 40
+        order: 10,              // 升序；内建发现 30
         label: () => t('acme.feed'),   // thunk 才跟随语言
       }, FeedTab);
     } catch (error) {
@@ -73,7 +72,7 @@ function FeedTab(props: InvestHomeTabProps) {
 | 字段 | 语义 |
 |---|---|
 | `id` | **没有命名空间校验**。内建与 viben 用裸 slug（`discover` / `following`）；建议用 `<plugin>:<local>` 避免跨插件撞名 —— 撞了按 priority 决定谁赢 |
-| `priority` | 缺省 0。同 id 取**最小**；内建发现/热榜是 **-1**，想覆盖它们得 `<= -2` |
+| `priority` | 缺省 0。同 id 取**最小**；内建发现是 **-1**，想覆盖它得 `<= -2` |
 | `order` | 升序，缺省 0。`order` 缺省会排到最前面，甚至成为默认落点 |
 | `label` | 字符串或 thunk；thunk 抛错会**回退成 id**（不是空标题） |
 | 组件 props | `InvestHomeTabProps`：`locale?` / `active` / `warm?` / `sessionId?` / `workspace?` / `renderSlot?` / `search` / `onSignIn?`（`packages/dsh-invest-home/src/client/tab.ts:14-46`） |
@@ -144,7 +143,7 @@ ctx.inject(['investHomeCards'], (injected) => {
 | 字段 | 说明 |
 |---|---|
 | `id` | `<plugin>:<local>`；**同 id 只能注册一次**，重复抛错 |
-| `board` | 缺省发现页；热榜卡写 `'hotboard'` |
+| `board` | 缺省发现页；旧热榜面的 `'hotboard'` 已不再有界面声明 |
 | `name` / `description` | `LocalizedText`（中英都必填）。`name` 漏写不会在注册期报错，但点开标题时会抛 TypeError（`card.name.zh` 无可选链） |
 | `source` | 来源标注，可省 |
 | `defaultOrder` / `defaultSpan` | 覆盖 seed 的默认顺序/跨度；新 id 按注册顺序追加 |
@@ -225,29 +224,14 @@ type HomeCardTarget =
 `apply` 只注册账号协议与两个 tab，`src/index.ts` 里也没有 `investHomeCards` 注入。
 别把它当卡片先例（`integrations/dsh-invest-provider-viben/src/client/index.tsx:84-215`）。
 
-## 4 · 热榜卡片
+## 4 · 热榜卡片（已迁到发现面）
 
-与发现页卡片同一个模型，只多一个 `board`：
+原「热榜」tab 里的四张卡（同花顺热榜、7×24 资讯、全市场龙虎榜、东财人气榜）现在都挂在
+发现面，注册方式与任何一张发现页卡片相同：宿主半 `board` 缺省、浏览器半注册到
+`dsh-invest-home.cards`。`board: 'hotboard'` 的两半写法不要再使用 —— 没有 tab 声明那个
+面了，组件注册进去也不会被渲染。
 
-```ts
-// host：board 换成 hotboard
-cards.register({
-  id: 'acme:limit-up',
-  board: 'hotboard',
-  name: { zh: '涨停池', en: 'Limit-up pool' },
-  description: { zh: '连板梯队与封单', en: '…' },
-  source: { zh: 'Acme', en: 'Acme' },
-  dataset: { id: 'acme:limit-up', params: { limit: 20 } },
-  target: { kind: 'detail' },
-});
-
-// client：注册到热榜卡片席位（同 id）
-slots.register({ name: 'dsh-invest-home.hotboard.cards', id: 'acme:limit-up' }, LimitUpCard);
-```
-
-唯一权威先例是首页自己的两张热榜卡：元数据在
-`packages/dsh-invest-home/src/index.ts:226-248`，组件在
-`packages/dsh-invest-home/src/client/index.tsx:523-556`。目前**没有第三方热榜卡先例**。
+榜单页会以新的分类榜单架构重建（见 `docs/superpowers/specs/` 里的设计稿）。
 
 ## 5 · 整页替换一个面
 
@@ -266,7 +250,7 @@ ctx.effect(() => ctx.slots!.inject('dsh-invest-home.discover', () =>
   `openCardDetail` / `openInstrument` / `openPage` …；**不收** `config` / `components` /
   `detailIds` / `onSaveLayout` / `renderSlot`（那几项只给默认面）。
 - 替换面抛错由 `SurfaceBoundary` 接住并回退默认面；发现页另有 `?dsh-invest-home=default`
-  逃生口，热榜没有。
+  逃生口。
 - 没有第三方先例，接口在但未经实战。
 
 ## 6 · 布局：读、写、订阅
@@ -275,7 +259,7 @@ ctx.effect(() => ctx.slots!.inject('dsh-invest-home.discover', () =>
   `PUT /dsh-invest-home/layout`（本机）。host 侧对应 `ctx.investHomeCards.setLayout`。
 - **`patch.order` 必须是目录的完整排列**（seed + 注册 id 各出现一次，含禁用的）；
   少一个、重复、未知 id 都是 `bad-args`。`cards` 补丁的键只能是目录 id。
-- 缺省 `board` 是 `discover`；写热榜必须显式 `board: 'hotboard'`。
+- 缺省 `board` 是 `discover`；`'hotboard'` 仍被宿主接受但已没有界面消费它（旧布局行原地保留）。
 - `subscribeLayout(listener)` **只通知变化、不带 board、也没有配套的 `readLayout`**。
   要读布局就订阅控制 dataset `dsh-invest-home:layout`（`params.board` 区分两个面），
   或退到 host 半的 `ctx.investHomeCards.readLayout`。
