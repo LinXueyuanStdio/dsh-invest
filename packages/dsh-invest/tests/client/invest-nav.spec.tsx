@@ -423,7 +423,13 @@ describe('InvestApp：导航条是浮层，几何写给页面', () => {
   /** 只给 app 与 nav 两份真实矩形；其余元素（含 body）给零。 */
   function withRects(app: DOMRect, nav: DOMRect): void {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      if (this.classList.contains('dsh-invest-nav')) return nav;
+      if (this.classList.contains('dsh-invest-nav')) {
+        // 收起时真实浏览器把它平移出左缘；jsdom 不跑 transition，按 data 属性模拟。
+        const host = document.querySelector('.dsh-invest-app');
+        return host?.getAttribute('data-nav-revealed') === 'false'
+          ? rect(-200, nav.y, nav.width, nav.height)
+          : nav;
+      }
       if (this.classList.contains('dsh-invest-app')) return app;
       return rect(0, 0, 0, 0);
     });
@@ -548,8 +554,13 @@ describe('InvestApp：导航条是浮层，几何写给页面', () => {
     // 自动收起时导航条是纯浮层：页面不再为它留左边距。
     expect(app.style.getPropertyValue('--dsh-invest-nav-inset-left')).toBe('0px');
 
+    // 热区是 28px；40px 已经不触发，24px 仍在里面。
     await flush(() => {
-      app.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 4, clientY: 400 }));
+      app.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 40, clientY: 400 }));
+    });
+    expect(app.getAttribute('data-nav-revealed')).toBe('false');
+    await flush(() => {
+      app.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 24, clientY: 400 }));
     });
     expect(app.getAttribute('data-nav-revealed')).toBe('true');
 

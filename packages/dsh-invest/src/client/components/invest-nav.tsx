@@ -67,7 +67,7 @@ const BOTTOM_MAX_WIDTH = 720;
 const BOTTOM_MAX_HEIGHT = 520;
 
 /** 竖栏自动收起时，指针进入左缘多少像素内把它滑出来。 */
-const NAV_HOT_ZONE_PX = 16;
+const NAV_HOT_ZONE_PX = 28;
 
 /** 指针离开导航（和它的悬停浮层）后多久收起；留一点余量避免划过就闪。 */
 const NAV_HIDE_DELAY_MS = 320;
