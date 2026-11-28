@@ -35,6 +35,7 @@ import type {
   HomeCardView,
 } from '../../shared/cards.ts';
 import { HOME_CARD_SEED } from '../../shared/catalog.ts';
+import { fullCardId } from '../../shared/card-id.ts';
 import { HOME_CARDS_SLOT, HOME_HOTBOARD_CARDS_SLOT } from '../constants.ts';
 import type { HomeBoard } from '../../shared/boards.ts';
 import type { HomeLayoutPatch, HomeLayoutSnapshot } from '../../host/registry.ts';
@@ -121,6 +122,8 @@ interface CardSlotProps {
   readonly t: (key: DictKey) => string;
   onDragStart?(event: ReactPointerEvent<HTMLElement>): void;
   onHandleActivate?(): void;
+  /** 同 local 多 variant 时切换；缺席不画按钮。 */
+  onSelectVariant?(id: string): void;
   openCardDetail(cardId: string): boolean;
   openInstrument(instrumentId: string, template?: string, name?: string): boolean;
   openPage(pageId: string): boolean;
@@ -138,12 +141,15 @@ const NO_COMPONENTS: ReadonlyMap<string, ComponentType<HomeCardProps>> = new Map
  */
 function buildDefaultConfig(): HomeLayoutSnapshot {
   const cards = HOME_CARD_SEED.map((seed) => ({
-    id: seed.id,
+    local: seed.local,
+    selected: fullCardId(seed.provider, seed.local),
     enabled: true,
     span: seed.defaultSpan,
   }));
   const catalog: HomeCardView[] = HOME_CARD_SEED.map((seed, position) => ({
     ...seed,
+    id: fullCardId(seed.provider, seed.local),
+    variants: [],
     available: false,
     reason: 'no-provider',
     provider: seed.provider,
@@ -171,11 +177,11 @@ const DEFAULT_CONFIG: HomeLayoutSnapshot = buildDefaultConfig();
  */
 function joinedViews(config: HomeLayoutSnapshot | undefined): HomeCardView[] {
   const snapshot = config ?? DEFAULT_CONFIG;
-  const byId = new Map(snapshot.catalog.map((view) => [view.id, view]));
+  const byLocal = new Map(snapshot.catalog.map((view) => [view.local, view]));
   const views: HomeCardView[] = [];
   snapshot.cards.forEach((row, position) => {
     if (!row.enabled) return;
-    const view = byId.get(row.id);
+    const view = byLocal.get(row.local);
     // 已卸载插件的残留行:行留着(顺序/启停还在),渲染时跳过。
     if (view === undefined) return;
     views.push({ ...view, enabled: row.enabled, position, span: row.span });
@@ -196,7 +202,7 @@ function dictionaryFor(locale: string | undefined): Readonly<Record<DictKey, str
 function CardSlot(props: CardSlotProps): ReactElement {
   const {
     view, active, data, renderSlot, cardsSlot, component, locale, sessionId, workspace, t, dragging, detailIds,
-    onDragStart, onHandleActivate,
+    onDragStart, onHandleActivate, onSelectVariant,
     openCardDetail, openInstrument, openPage,
   } = props;
   const slotRef = useRef<HTMLDivElement | null>(null);
@@ -279,6 +285,7 @@ function CardSlot(props: CardSlotProps): ReactElement {
     ref: slotRef,
     className: 'dsh-invest-home-masonry-item',
     'data-card-id': view.id,
+    'data-card-local': view.local,
     'data-span': view.span,
     'data-card-state': cardData.status,
     'data-dragging': dragging === true ? 'true' : 'false',
@@ -288,8 +295,9 @@ function CardSlot(props: CardSlotProps): ReactElement {
     openable,
     data: cardData,
     onOpen: open,
-    onDragStart,
-    onHandleActivate,
+    ...(onDragStart === undefined ? {} : { onDragStart }),
+    ...(onHandleActivate === undefined ? {} : { onHandleActivate }),
+    ...(onSelectVariant === undefined ? {} : { onSelectVariant }),
     ...(locale === undefined ? {} : { locale }),
   }, body));
 }
@@ -320,15 +328,15 @@ function withPendingOrder(
   pending: readonly string[] | undefined,
 ): HomeCardView[] {
   if (pending === undefined) return [...views];
-  const byId = new Map(views.map((view) => [view.id, view]));
+  const byLocal = new Map(views.map((view) => [view.local, view]));
   const ordered: HomeCardView[] = [];
-  for (const id of pending) {
-    const view = byId.get(id);
+  for (const local of pending) {
+    const view = byLocal.get(local);
     if (view !== undefined) ordered.push(view);
   }
-  const known = new Set(ordered.map((view) => view.id));
+  const known = new Set(ordered.map((view) => view.local));
   for (const view of views) {
-    if (!known.has(view.id)) ordered.push(view);
+    if (!known.has(view.local)) ordered.push(view);
   }
   return ordered;
 }
@@ -377,9 +385,9 @@ export function DiscoverContainer(props: DiscoverContainerProps): ReactElement {
   const saveLayout = props.onSaveLayout;
   const commitOrder = useCallback((next: readonly HomeCardView[]): void => {
     if (config === undefined || saveLayout === undefined) return;
-    const visibleIds = next.map((view) => view.id);
-    const order = mergeVisibleOrder(config.catalog.map((view) => view.id), visibleIds);
-    setPendingVisible(visibleIds);
+    const visibleLocals = next.map((view) => view.local);
+    const order = mergeVisibleOrder(config.catalog.map((view) => view.local), visibleLocals);
+    setPendingVisible(visibleLocals);
     setReorderFailed(false);
     void saveLayout({ baseRevision: config.revision, order }).catch(() => {
       // 失败(含 409):撤掉乐观顺序,等下一帧或用户重试。
@@ -411,6 +419,14 @@ export function DiscoverContainer(props: DiscoverContainerProps): ReactElement {
         ? {}
         : { onDragStart: (event: ReactPointerEvent<HTMLElement>) => { drag.onPointerDown(view.id, event); } }),
       onHandleActivate: () => { setCustomizeOpen(true); },
+      ...(saveLayout === undefined ? {} : {
+        onSelectVariant: (id: string) => {
+          void saveLayout({
+            ...(config === undefined ? {} : { baseRevision: config.revision }),
+            cards: { [view.local]: { selected: id } },
+          }).catch(() => { setReorderFailed(true); });
+        },
+      }),
       t,
       openCardDetail: props.openCardDetail,
       openInstrument: props.openInstrument,

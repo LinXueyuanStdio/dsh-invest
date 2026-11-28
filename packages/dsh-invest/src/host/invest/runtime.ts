@@ -195,6 +195,8 @@ export type InvestSeam = Pick<
 /** provider 的上下文切面（静态 `inject = ['invest']`）。 */
 export interface InvestHostCtx {
   readonly invest: InvestSeam;
+  /** Cordis 插件运行时；卡片等注册面从这里取完整插件名。 */
+  readonly fiber?: { readonly name?: string };
   effect(fn: () => (() => void) | void, label?: string): unknown;
 }
 

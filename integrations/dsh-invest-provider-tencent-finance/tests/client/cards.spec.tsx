@@ -29,6 +29,8 @@ import { TENCENT_CSS } from '../../src/client/styles.ts';
 import { GLOBAL_CARD_ID } from '../../src/shared/datasets.ts';
 
 const TURNOVER_ID = 'tencent:turnover';
+const FULL_TURNOVER_ID = 'dsh-invest-provider-tencent-finance:turnover';
+const FULL_GLOBAL_ID = 'dsh-invest-provider-tencent-finance:global';
 
 /* ── 渲染工具 ─────────────────────────────────────────────────────── */
 
@@ -76,6 +78,8 @@ function click(element: Element): void {
 function cardView(id: string): HomeCardView {
   return {
     id,
+    local: id.split(':').at(-1) ?? id,
+    variants: [],
     name: { zh: '成交趋势', en: 'Turnover trend' },
     description: { zh: '两市成交额趋势', en: 'Market turnover trend' },
     defaultSpan: 1,
@@ -348,8 +352,8 @@ describe('client 半注册', () => {
 
     apply(ctx);
 
-    expect(registered.get('dsh-invest-home.cards')).toEqual([TURNOVER_ID, GLOBAL_CARD_ID]);
-    expect(registered.get('dsh-invest-home.card-details')).toEqual([TURNOVER_ID, GLOBAL_CARD_ID]);
+    expect(registered.get('dsh-invest-home.cards')).toEqual([FULL_TURNOVER_ID, FULL_GLOBAL_ID]);
+    expect(registered.get('dsh-invest-home.card-details')).toEqual([FULL_TURNOVER_ID, FULL_GLOBAL_ID]);
 
     apply(ctx);
     expect(registered.get('dsh-invest-home.cards')).toHaveLength(2);
@@ -372,14 +376,14 @@ describe('client 半注册', () => {
         return () => {};
       },
       entries(name: string): unknown {
-        return name === 'dsh-invest-home.cards' ? [{ options: { id: TURNOVER_ID } }] : [];
+        return name === 'dsh-invest-home.cards' ? [{ options: { id: FULL_TURNOVER_ID } }] : [];
       },
     };
 
     apply({ effect: (fn) => fn(), slots });
 
-    expect(registered.get('dsh-invest-home.cards')).toEqual([GLOBAL_CARD_ID]);
-    expect(registered.get('dsh-invest-home.card-details')).toEqual([TURNOVER_ID, GLOBAL_CARD_ID]);
+    expect(registered.get('dsh-invest-home.cards')).toEqual([FULL_GLOBAL_ID]);
+    expect(registered.get('dsh-invest-home.card-details')).toEqual([FULL_TURNOVER_ID, FULL_GLOBAL_ID]);
   });
 
   it('没有 slots 时什么都不做，也不抛', () => {

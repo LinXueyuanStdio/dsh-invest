@@ -665,6 +665,39 @@ export const HOME_CSS = `
   display: none;
 }
 
+.dsh-invest-home-card-variant {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  color: var(--home-muted);
+  background: transparent;
+  cursor: pointer;
+  opacity: 0.62;
+}
+
+.dsh-invest-home-card:hover .dsh-invest-home-card-variant,
+.dsh-invest-home-card-variant:focus-visible {
+  opacity: 1;
+}
+
+.dsh-invest-home-card-variant:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--home-accent) 65%, transparent);
+  outline-offset: 1px;
+}
+
+@media (hover: hover) {
+  .dsh-invest-home-card-variant:hover {
+    background: var(--home-hover);
+  }
+}
+
 .dsh-invest-home-card-handle {
   display: inline-flex;
   flex: none;

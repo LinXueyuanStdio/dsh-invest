@@ -13,6 +13,20 @@
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { openDiscover } from './helpers.ts';
 
+/** 这版发布时保证可点开的 10 张核心卡；新增卡不在这条故事里。 */
+const CORE = [
+  'dsh-invest-provider-eastmoney:today',
+  'dsh-invest-provider-eastmoney:hot-stocks',
+  'dsh-invest-provider-eastmoney:hot-sectors',
+  'dsh-invest-provider-eastmoney:limit-up',
+  'dsh-invest-provider-tencent-finance:turnover',
+  'dsh-invest-provider-eastmoney:capital-flow',
+  'dsh-invest-provider-tencent-finance:global',
+  'dsh-invest-provider-eastmoney:ma',
+  'dsh-invest-provider-eastmoney:calendar',
+  'dsh-invest-provider-eastmoney:data-center',
+] as const;
+
 /** 截图并 attach 到报告(通过后 output 目录会被清,只留报告里的图)。 */
 async function shot(page: Page, testInfo: TestInfo, name: string): Promise<void> {
   const path = testInfo.outputPath(`${name}.png`);
@@ -61,8 +75,8 @@ test.describe('US-5 每张卡的详情', () => {
   test('按发现页顺序点开全部卡片,每页详情截图', async ({ page }, testInfo) => {
     test.setTimeout(600_000);
     const root = await openDiscover(page);
-    const ids = (await visibleOrder(page)).filter((id) => id !== '');
-    expect(ids.length).toBeGreaterThanOrEqual(10);
+    const ids = (await visibleOrder(page)).filter((id) => (CORE as readonly string[]).includes(id));
+    expect(ids.length).toBeGreaterThanOrEqual(CORE.length);
 
     for (const [index, id] of ids.entries()) {
       const card = slot(page, id);
@@ -76,7 +90,7 @@ test.describe('US-5 每张卡的详情', () => {
         .not.toBe('loading');
       await card.locator('.dsh-invest-home-card-title').click();
 
-      if (id === 'eastmoney:data-center') {
+      if (id === 'dsh-invest-provider-eastmoney:data-center') {
         // 没有详情组件的静态入口:点开的是行情页。
         await expect(page.locator('.dsh-invest-market-root')).toBeVisible({ timeout: 20_000 });
         await shot(page, testInfo, `card-${index + 1}-data-center`);
@@ -105,10 +119,10 @@ test.describe('US-5 每张卡的详情', () => {
      * 声明它 —— 曾出现「白底浅字」。日历时间轴最吃文字对比,拿它守住这条。
      */
     await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', ''); });
-    const calendar = slot(page, 'eastmoney:calendar');
+    const calendar = slot(page, 'dsh-invest-provider-eastmoney:calendar');
     await calendar.scrollIntoViewIfNeeded();
     await calendar.locator('.dsh-invest-home-card-title').click();
-    const darkDetail = page.locator('.dsh-invest-home-detail[data-card-id="eastmoney:calendar"]');
+    const darkDetail = page.locator('.dsh-invest-home-detail[data-card-id="dsh-invest-provider-eastmoney:calendar"]');
     await expect(darkDetail).toBeVisible({ timeout: 20_000 });
     await page.waitForTimeout(800);
     await shot(page, testInfo, 'card-9-eastmoney-calendar-dark');

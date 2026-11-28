@@ -22,5 +22,5 @@
       "dsh-invest/client": ["../dsh-invest/lib/client/index.d.ts"]
     }
   },
-  "include": ["src/index.ts", "src/client/service.ts"]
+  "include": ["src/index.ts", "src/client/service.ts", "src/card-id.ts"]
 }

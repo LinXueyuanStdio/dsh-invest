@@ -16,8 +16,10 @@ import type { HomeBoard } from './boards.ts';
 
 /** 布局里的一行。数组顺序就是显示顺序 —— 不在行里再存一份 order。 */
 export interface LayoutRow {
-  /** 卡片 id(`<plugin>:<local>`);可能对应一个已卸载插件,读的时候保留、渲染时跳过。 */
-  readonly id: string;
+  /** 语义槽位；同 local 的多个插件卡片共用一行。 */
+  readonly local: string;
+  /** 选中的完整卡 id；缺省按 seed.provider / default / priority 解析。 */
+  readonly selected?: string;
   /** 是否渲染。禁用只是不画,行与顺序都留着,管理弹窗里还能重新打开。 */
   readonly enabled: boolean;
   /** 列跨度;窄容器由 CSS 统一压成 1 列。 */
@@ -75,8 +77,8 @@ export type HomeCardTarget =
  * 占位文案与「需要装哪个插件」。`provider` 是期望的插件 id,不是注册方。
  */
 export interface HomeCardSeed {
-  /** `<plugin>:<local>`。 */
-  readonly id: string;
+  /** 语义槽位；完整卡 id 由插件注册时自动拼。 */
+  readonly local: string;
   /** 这张卡属于哪个面;缺省发现页。 */
   readonly board?: HomeBoard;
   readonly name: LocalizedText;
@@ -89,27 +91,49 @@ export interface HomeCardSeed {
   readonly defaultSpan: 1 | 2;
   /** 所需 dataset;`eastmoney:data-center` 这类静态入口没有。 */
   readonly dataset?: HomeCardDatasetRef;
-  /** 期望提供方的插件 id(例如 `eastmoney` / `tencent-finance`)。 */
+  /** 期望提供方的**完整插件名**（例如 `dsh-invest-provider-eastmoney`）。 */
   readonly provider: string;
 }
 
 /** 插件在宿主侧注册的卡片元数据。 */
 export interface HomeCardRegistration {
-  /** `<plugin>:<local>`。同 id 只能注册一次。 */
-  readonly id: string;
+  /** 语义槽位；完整卡 id 由核心用插件名自动拼。 */
+  readonly local: string;
   /** 这张卡属于哪个面;缺省发现页。 */
   readonly board?: HomeBoard;
   readonly name: LocalizedText;
   readonly description: LocalizedText;
   /** 来源标注(例如「同花顺」);缺省不画。 */
   readonly source?: LocalizedText;
-  /** 覆盖 seed 的默认顺序;新 id 缺省按注册顺序追加。 */
+  /** 菜单里区分多个 variant 的显示名;缺省显示完整插件名。 */
+  readonly ownerLabel?: LocalizedText;
+  /** 覆盖 seed 的默认顺序;新 local 缺省按注册顺序追加。 */
   readonly defaultOrder?: number;
   /** 覆盖 seed 的默认跨度;缺省 1。 */
   readonly defaultSpan?: 1 | 2;
   /** 声明后,dataset 未注册时这张卡不可用(`dataset-missing`)。 */
   readonly dataset?: HomeCardDatasetRef;
   readonly target?: HomeCardTarget;
+  /** 同 local 的默认选择权重；越大越优先。 */
+  readonly priority?: number;
+  /** 同 local 的默认 variant；同一 local 最多一个。 */
+  readonly default?: boolean;
+}
+
+/** 一个已解析 owner 的注册项（宿主内部用）。 */
+export interface HomeCardEntry extends HomeCardRegistration {
+  readonly id: string;
+  readonly owner: string;
+}
+
+/** 同 local 的一个可选 variant，给切换菜单用。 */
+export interface HomeCardVariant {
+  /** 完整卡 id。 */
+  readonly id: string;
+  readonly owner: string;
+  readonly ownerLabel: LocalizedText;
+  readonly name: LocalizedText;
+  readonly available: boolean;
 }
 
 /** 卡片不可用的原因。可用时该字段不出现。 */
@@ -122,6 +146,12 @@ export type HomeCardUnavailableReason = 'no-provider' | 'dataset-missing';
  * 每次读取时现算 —— 不落库,所以插件卸载后占位立即可见。
  */
 export interface HomeCardView extends HomeCardRegistration {
+  /** 选中的完整卡 id。 */
+  readonly id: string;
+  /** 语义槽位。 */
+  readonly local: string;
+  /** 同 local 的全部 variant（含不可用）。 */
+  readonly variants: readonly HomeCardVariant[];
   readonly available: boolean;
   readonly reason?: HomeCardUnavailableReason;
   /** 期望提供方(来自 seed);注册新 id 时没有这份元数据。 */

@@ -34,6 +34,17 @@ export const HOST_BUILD = {
   charset: 'utf8',
 };
 
+/** 纯值入口：卡片 id 拼装，客户端可 value-import。 */
+export const CARD_ID_BUILD = {
+  entryPoints: ['src/card-id.ts'],
+  outfile: 'lib/card-id.js',
+  bundle: true,
+  format: 'esm',
+  platform: 'node',
+  target: 'node20',
+  charset: 'utf8',
+};
+
 /** 浏览器半:CJS factory。 */
 export const CLIENT_BUILD = {
   entryPoints: ['src/client/index.tsx'],

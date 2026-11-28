@@ -116,7 +116,7 @@ function optionalOrder(value: unknown): string[] | undefined {
 function optionalCards(value: unknown): HomeLayoutPatch['cards'] {
   if (value === undefined) return undefined;
   if (!isPlainObject(value)) throw codedError('bad-args', 'cards 必须是对象');
-  const cards: Record<string, { enabled?: boolean; span?: 1 | 2 }> = {};
+  const cards: Record<string, { enabled?: boolean; span?: 1 | 2; selected?: string }> = {};
   for (const [id, change] of Object.entries(value)) {
     if (!isPlainObject(change)) throw codedError('bad-args', `cards['${id}'] 必须是对象`);
     const enabled = change['enabled'];
@@ -215,11 +215,11 @@ const SET_ARGS = {
     order: {
       type: 'array',
       items: { type: 'string' },
-      description: '当前卡片集合(期望目录 + 已注册,含禁用卡)的完整排列,各出现一次',
+      description: '当前卡片集合（期望目录 + 已注册，含禁用卡）的完整 local 排列，各出现一次',
     },
     cards: {
       type: 'object',
-      description: "按 id 打补丁:{ '<cardId>': { enabled?: boolean, span?: 1|2 } }",
+      description: "按 local 打补丁:{ '<local>': { enabled?: boolean, span?: 1|2, selected?: '<full card id>' } }",
     },
   },
 } as const;

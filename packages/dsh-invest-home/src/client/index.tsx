@@ -58,6 +58,7 @@ import { HotRankCard } from './discover/cards/hot-rank.tsx';
 import { RankingPage } from './rankings/page.tsx';
 import { homeRankingBuiltins } from './rankings/builtin.ts';
 import type { HomeCardProps } from '../shared/cards.ts';
+import { fullCardId } from '../shared/card-id.ts';
 import {
   createLocaleSource,
   DICT_EN,
@@ -400,8 +401,9 @@ function registerHomeCards(
   slots: SlotsLike,
   warn: (message: string) => void,
 ): void {
+  const owner = ctx.fiber?.name ?? 'dsh-invest-home';
   const cards: ReadonlyArray<{ readonly id: string; readonly component: (props: HomeCardProps) => ReactElement }> = [
-    { id: 'dsh-invest-home:hot', component: HotRankCard },
+    { id: fullCardId(owner, 'hot'), component: HotRankCard },
   ];
   try {
     ctx.effect(() => slots.inject(HOME_CARDS_SLOT, () => {

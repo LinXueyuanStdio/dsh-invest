@@ -17,11 +17,13 @@ import type { LayoutRow } from '../../src/shared/cards.ts';
 import { createLayoutDb, type LayoutDb } from '../../src/host/layout-db.ts';
 
 const DEFAULT_ROWS: readonly LayoutRow[] = [
-  { id: 'eastmoney:hot-stocks', enabled: true, span: 2 },
-  { id: 'eastmoney:today', enabled: false, span: 1 },
+  { local: 'hot-stocks', selected: 'dsh-invest-provider-eastmoney:hot-stocks', enabled: true, span: 2 },
+  { local: 'today', selected: 'dsh-invest-provider-eastmoney:today', enabled: false, span: 1 },
 ];
 
-const OTHER_ROWS: readonly LayoutRow[] = [{ id: 'tencent:global', enabled: true, span: 1 }];
+const OTHER_ROWS: readonly LayoutRow[] = [
+  { local: 'global', selected: 'dsh-invest-provider-tencent-finance:global', enabled: true, span: 1 },
+];
 
 let dir = '';
 const opened: LayoutDb[] = [];
@@ -285,6 +287,33 @@ describe('守则', () => {
     } finally {
       after.close();
     }
+  });
+
+  it('旧 { id } 行读取时直接迁移成 local + selected 并写回', async () => {
+    const path = file('legacy-card-id');
+    const first = open(path);
+    await first.write({ cards: DEFAULT_ROWS });
+    first.dispose();
+
+    const raw = new DatabaseSync(path);
+    raw.prepare("UPDATE home_layout SET cards = ? WHERE board = 'discover'")
+      .run(JSON.stringify([{ id: 'eastmoney:hot-stocks', enabled: true, span: 2 }]));
+    raw.close();
+
+    const reopened = open(path);
+    const snapshot = await reopened.read();
+    expect(snapshot.cards).toEqual([{
+      local: 'hot-stocks',
+      selected: 'dsh-invest-provider-eastmoney:hot-stocks',
+      enabled: true,
+      span: 2,
+    }]);
+
+    reopened.dispose();
+    const again = new DatabaseSync(path);
+    const stored = again.prepare("SELECT cards FROM home_layout WHERE board = 'discover'").get();
+    again.close();
+    expect(JSON.parse(String(stored?.['cards']))).toEqual(snapshot.cards);
   });
 
   it('成功写与 reset 后才通知订阅者,listener 抛错被隔离,退订生效', async () => {

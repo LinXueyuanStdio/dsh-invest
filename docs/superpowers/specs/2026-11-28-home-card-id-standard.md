@@ -1,6 +1,6 @@
 # 首页卡片 id 规范（提案 v2）
 
-Status: proposed（2026-11-28；v2：完整插件名 + 核心自动拼接 + 碰撞切换）
+Status: accepted / implementing（2026-11-28；完整插件名 + 核心自动拼接 + 碰撞切换）
 
 ## 1. 为什么需要
 
@@ -49,7 +49,7 @@ Status: proposed（2026-11-28；v2：完整插件名 + 核心自动拼接 + 碰�
 
 ### 3.1 卡 id = 完整插件名 + 语义名，核心自动拼
 
-插件只声明**语义名**（local）：
+插件只声明**语义名**（local）；宿主注册面从 `ctx.fiber.name` 取完整插件名：
 
 ```ts
 cards.register(ctx, {
@@ -67,8 +67,8 @@ dsh-invest-provider-tencent-finance:global
 
 插件不传 `owner`、不拼冒号、不写包名前缀。`local` 是唯一由插件决定的 id 片段。
 
-- 首端拼装只发生在宿主注册面；客户端组件注册也走同一个 helper
-  （`homeCardId(ctx, local)`），不手写全名。
+- 首端拼装只发生在宿主注册面；客户端组件注册走 `dsh-invest-home/card-id` 的
+  `fullCardId(owner, local)`（owner 同样取 `ctx.fiber.name`），不手写全名。
 - `ctx.fiber.name` 缺失时注册失败（`bad-card-owner`），不猜、不回退到 `local`。
 - 完整插件名允许 npm 的 `@scope/name` 形状；namespace 只要求不含 `:`。
 - 卡 id 仍然是一个字符串，布局、`data-card-id`、页面参数都用它。
@@ -241,13 +241,21 @@ interface HomeCardSeed {
 - 旧 id → 新 id 的布局迁移快照。
 - e2e：核心卡存在；有碰撞时切一次并刷新后仍生效。
 
-## 7. 待拍板
+## 7. 已拍板
 
-1. `ctx.fiber.name` 对 `@scope/name` 是否直接用 `@scope/name:local`？
-   本提案：直接用，namespace 只禁止 `:`。
-2. 同 local 的多个 variant 默认选谁？
-   本提案：seed.provider → `default` → `priority` → 插件名升序。
-3. 菜单标签用 `ownerLabel` 还是完整包名？
-   本提案：`ownerLabel` 优先，缺省完整包名。
-4. 旧 id 别名保留多久？
-   本提案：一个版本周期，之后只读迁移完成即删除。
+1. `@scope/name` 直接用 `@scope/name:local`，namespace 只禁止 `:`。
+2. 同 local 的默认 variant：seed.provider → `default` → `priority` → 插件名升序。
+3. 菜单标签：`ownerLabel` 优先，缺省完整包名。
+4. 旧 id：**不留别名，直接迁移**。
+
+## 8. 实现对应
+
+- 宿主：`InvestHomeCardsService.register(ctx, card)`；`ctx.fiber.name` 缺失
+  `bad-card-owner`，local 非法 `bad-card-local`。
+- 客户端：`dsh-invest-home/card-id` 导出 `fullCardId` / `localOfCardId` /
+  `migrateLegacyCardId`，provider client 只传 local。
+- 布局：`LayoutRow { local, selected?, enabled, span }`；`home.sqlite` 旧行在
+  `layout-db.read()` 里直接改写。
+- UI：`CardFrame` 在 `variants.length > 1` 时渲染切换按钮，菜单用宿主 `Menu`；
+  卡槽与卡框都带 `data-card-local`，`data-card-id` 是完整 id。
+- e2e 用 `data-card-local` 定位槽位，详情页仍用完整 `data-card-id`。

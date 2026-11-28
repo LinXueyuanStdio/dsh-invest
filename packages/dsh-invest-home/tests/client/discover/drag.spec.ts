@@ -17,6 +17,7 @@ import {
 } from '../../../src/client/discover/drag.ts';
 import { DiscoverContainer } from '../../../src/client/discover/container.tsx';
 import { DICT_ZH } from '../../../src/client/i18nZh.ts';
+import { fullCardId } from '../../../src/shared/card-id.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
 
 let mounted: Mounted | undefined;
@@ -155,9 +156,11 @@ describe('useCardDrag:插入位置与提交', () => {
 });
 
 /** 三张目录卡(全为占位,不订阅数据)。 */
-function viewOf(id: string, name: string, position: number): HomeCardView {
+function viewOf(local: string, name: string, position: number): HomeCardView {
   return {
-    id,
+    id: fullCardId('dsh-invest-provider-eastmoney', local),
+    local,
+    variants: [],
     name: { zh: name, en: name },
     description: { zh: name, en: name },
     available: false,
@@ -172,16 +175,21 @@ function viewOf(id: string, name: string, position: number): HomeCardView {
 /** 一份三张卡、全部启用的布局。 */
 function snapshotOf(revision = 1): HomeLayoutSnapshot {
   const ids = [
-    ['eastmoney:hot-stocks', '热门股票'],
-    ['eastmoney:hot-sectors', '热门板块'],
-    ['eastmoney:limit-up', '涨停聚焦'],
+    ['hot-stocks', '热门股票'],
+    ['hot-sectors', '热门板块'],
+    ['limit-up', '涨停聚焦'],
   ] as const;
   return {
     revision,
     persisted: true,
     status: 'ready',
-    cards: ids.map(([id]) => ({ id, enabled: true, span: 1 as const })),
-    catalog: ids.map(([id, name], position) => viewOf(id, name, position)),
+    cards: ids.map(([local]) => ({
+      local,
+      selected: fullCardId('dsh-invest-provider-eastmoney', local),
+      enabled: true,
+      span: 1 as const,
+    })),
+    catalog: ids.map(([local, name], position) => viewOf(local, name, position)),
   };
 }
 
@@ -197,20 +205,20 @@ function fakeData(): InvestDataApi {
 
 /** 容器里某张卡的拖拽把手。 */
 function handleOf(cardId: string): HTMLButtonElement | null {
-  return (mounted?.query(`article[data-card-id="${cardId}"] button.dsh-invest-home-card-handle`)
+  return (mounted?.query(`article[data-card-local="${cardId}"] button.dsh-invest-home-card-handle`)
     ?? null) as HTMLButtonElement | null;
 }
 
 /** 当前 masonry 的卡顺序。 */
 function slotOrder(): string[] {
   return (mounted?.queryAll('.dsh-invest-home-masonry-item') ?? [])
-    .map((slot) => slot.getAttribute('data-card-id') ?? '');
+    .map((slot) => slot.getAttribute('data-card-local') ?? '');
 }
 
 /** 在容器里按下第一张卡的把手。 */
 async function grabFirstCard(): Promise<void> {
   await flush(() => {
-    handleOf('eastmoney:hot-stocks')?.dispatchEvent(new MouseEvent('pointerdown', {
+    handleOf('hot-stocks')?.dispatchEvent(new MouseEvent('pointerdown', {
       bubbles: true,
       clientX: 0,
       clientY: 0,
@@ -249,31 +257,31 @@ describe('DiscoverContainer:拖拽排序', () => {
     const onSaveLayout = vi.fn(async () => snapshotOf(2));
     mounted = mount(containerProps(config, onSaveLayout));
     expect(slotOrder()).toEqual([
-      'eastmoney:hot-stocks',
-      'eastmoney:hot-sectors',
-      'eastmoney:limit-up',
+      'hot-stocks',
+      'hot-sectors',
+      'limit-up',
     ]);
 
     await grabFirstCard();
     await pointerOnWindow('pointermove', 100);
     expect(mounted.query('.dsh-invest-home-drag-line')).not.toBeNull();
     expect(slotOrder()).toEqual([
-      'eastmoney:hot-stocks',
-      'eastmoney:hot-sectors',
-      'eastmoney:limit-up',
+      'hot-stocks',
+      'hot-sectors',
+      'limit-up',
     ]);
 
     await pointerOnWindow('pointerup', 100);
     expect(onSaveLayout).toHaveBeenCalledWith({
       baseRevision: 1,
-      order: ['eastmoney:hot-sectors', 'eastmoney:limit-up', 'eastmoney:hot-stocks'],
+      order: ['hot-sectors', 'limit-up', 'hot-stocks'],
     });
     expect(mounted.query('.dsh-invest-home-drag-line')).toBeNull();
     // 保存还没推回新快照时先按新顺序画(乐观),不是等下一帧。
     expect(slotOrder()).toEqual([
-      'eastmoney:hot-sectors',
-      'eastmoney:limit-up',
-      'eastmoney:hot-stocks',
+      'hot-sectors',
+      'limit-up',
+      'hot-stocks',
     ]);
   });
 
@@ -288,9 +296,9 @@ describe('DiscoverContainer:拖拽排序', () => {
 
     expect(onSaveLayout).toHaveBeenCalledTimes(1);
     expect(slotOrder()).toEqual([
-      'eastmoney:hot-stocks',
-      'eastmoney:hot-sectors',
-      'eastmoney:limit-up',
+      'hot-stocks',
+      'hot-sectors',
+      'limit-up',
     ]);
     expect(mounted.text()).toContain(DICT_ZH['cards.reorderFailed']);
   });

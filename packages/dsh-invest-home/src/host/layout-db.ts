@@ -25,6 +25,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { HomeBoard } from '../shared/boards.ts';
 import { DEFAULT_HOME_BOARD } from '../shared/boards.ts';
 import type { LayoutRow } from '../shared/cards.ts';
+import { migrateLegacyCardId } from '../shared/card-id.ts';
 
 /** 一次布局快照。`persisted` 只在 DB 里真有那一行时为真。 */
 export interface LayoutDbSnapshot {
@@ -128,23 +129,40 @@ function isBusy(error: unknown): boolean {
   return /locked|busy|SQLITE_BUSY/i.test(describeError(error));
 }
 
-/** 读一行的形状;不认就抛,由调用方折成 `unavailable`。 */
-function rowOf(value: unknown, index: number): LayoutRow {
+/** 读一行的形状;旧 `{id}` 行当场迁移成 `{local, selected}`。 */
+function rowOf(value: unknown, index: number): { row: LayoutRow; migrated: boolean } {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new Error(`cards[${index}] 不是对象`);
   }
   const record = value as Record<string, unknown>;
-  const { id, enabled, span } = record;
-  if (typeof id !== 'string' || id === '') throw new Error(`cards[${index}].id 不是非空字符串`);
+  const { local, selected, id, enabled, span } = record;
   if (typeof enabled !== 'boolean') throw new Error(`cards[${index}].enabled 不是布尔`);
   if (span !== 1 && span !== 2) throw new Error(`cards[${index}].span 不是 1/2`);
-  return { id, enabled, span };
+  if (typeof local === 'string' && local !== '') {
+    return {
+      row: {
+        local,
+        ...(typeof selected === 'string' && selected !== '' ? { selected } : {}),
+        enabled,
+        span,
+      },
+      migrated: false,
+    };
+  }
+  if (typeof id !== 'string' || id === '') throw new Error(`cards[${index}].local 不是非空字符串`);
+  const legacy = migrateLegacyCardId(id);
+  if (legacy === undefined) throw new Error(`cards[${index}].id '${id}' 无法迁移`);
+  return {
+    row: { local: legacy.local, selected: legacy.id, enabled, span },
+    migrated: true,
+  };
 }
 
-function parseCards(raw: string): readonly LayoutRow[] {
+function parseCards(raw: string): { rows: readonly LayoutRow[]; migrated: boolean } {
   const parsed: unknown = JSON.parse(raw);
   if (!Array.isArray(parsed)) throw new Error('cards 不是数组');
-  return parsed.map(rowOf);
+  const mapped = parsed.map(rowOf);
+  return { rows: mapped.map((one) => one.row), migrated: mapped.some((one) => one.migrated) };
 }
 
 /**
@@ -154,7 +172,7 @@ function parseCards(raw: string): readonly LayoutRow[] {
  * 「写进去的 JSON 读得回来」—— 否则一次非法写会把库自己弄成 `unavailable`。
  */
 function rowsOf(cards: readonly LayoutRow[]): LayoutRow[] {
-  return cards.map((one, index) => rowOf(one, index));
+  return cards.map((one, index) => rowOf(one, index).row);
 }
 
 function revisionOf(row: Record<string, unknown> | undefined): number {
@@ -341,11 +359,23 @@ export function createLayoutDb(options: CreateLayoutDbOptions): LayoutDb {
         if (row === undefined) {
           return { revision: 0, persisted: false, status: 'ready', cards: defaultCards(board) };
         }
+        const revision = revisionOf(row);
+        const parsed = parseCards(String(row['cards']));
+        if (parsed.migrated) {
+          try {
+            db.prepare('UPDATE home_layout SET cards = ?, updated_at = ? WHERE board = ? AND revision = ?')
+              .run(JSON.stringify(parsed.rows), Date.now(), board, revision);
+            warn('home layout: 已把旧卡片 id 迁移成 local + selected');
+          } catch (error) {
+            // 迁移写不进去不影响本次读取；下一次写会覆盖。
+            warn(`home layout: 旧卡片 id 迁移写回失败(${describeError(error)})`);
+          }
+        }
         return {
-          revision: revisionOf(row),
+          revision,
           persisted: true,
           status: 'ready',
-          cards: parseCards(String(row['cards'])),
+          cards: parsed.rows,
         };
       } catch (error) {
         // 坏库/坏行:给默认视图与不可用,原文件与原行一个字节都不动。

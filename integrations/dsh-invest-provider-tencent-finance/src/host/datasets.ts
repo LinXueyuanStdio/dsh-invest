@@ -14,6 +14,7 @@
 
 import type { DatasetProvider, DatasetReadContext, EgressPort, LocalizedText, QuoteBatch, QuoteFacet } from 'dsh-invest';
 import type { HomeCardRegistration } from 'dsh-invest-home';
+import { localOfCardId } from 'dsh-invest-home/card-id';
 import { DAILY_BASE_URL, DAILY_FALLBACK_URL } from '../shared/descriptor.ts';
 import {
   GLOBAL_CARD_ID,
@@ -574,7 +575,7 @@ export function tencentDatasets(options: DatasetOptions = {}): readonly DatasetP
 export function tencentCardRegistrations(): readonly HomeCardRegistration[] {
   return [
     {
-      id: TURNOVER_DATASET,
+      local: localOfCardId(TURNOVER_DATASET)!,
       name: { zh: '成交趋势', en: 'Turnover trend' },
       description: { zh: '两市成交额趋势', en: 'Market turnover trend' },
       defaultSpan: 1,
@@ -582,7 +583,7 @@ export function tencentCardRegistrations(): readonly HomeCardRegistration[] {
       target: { kind: 'detail' },
     },
     {
-      id: GLOBAL_CARD_ID,
+      local: localOfCardId(GLOBAL_CARD_ID)!,
       name: { zh: '全球机会', en: 'Global opportunities' },
       description: { zh: '全球市场与跨境机会', en: 'Global markets and cross-border opportunities' },
       defaultSpan: 1,

@@ -28,15 +28,17 @@ function text(value: string): { zh: string; en: string } {
   return { zh: value, en: value };
 }
 
-function row(id: string, overrides: Partial<LayoutRow> = {}): LayoutRow {
-  return { id, enabled: true, span: 1, ...overrides };
+function row(local: string, overrides: Partial<LayoutRow> = {}): LayoutRow {
+  return { local, enabled: true, span: 1, ...overrides };
 }
 
-function view(id: string, position: number, overrides: Partial<HomeCardView> = {}): HomeCardView {
+function view(local: string, position: number, overrides: Partial<HomeCardView> = {}): HomeCardView {
   return {
-    id,
-    name: text(id),
-    description: text(id),
+    id: `acme:${local}`,
+    local,
+    variants: [],
+    name: text(local),
+    description: text(local),
     available: false,
     reason: 'no-provider',
     enabled: true,
@@ -92,9 +94,9 @@ function fakeService(): FakeService {
       revision += 1;
       persisted = true;
       if (patch.order !== undefined) {
-        const byId = new Map(rows.map((one) => [one.id, one]));
-        rows = patch.order.map((id) => byId.get(id) ?? row(id));
-        catalog = rows.map((one, position) => view(one.id, position, { span: one.span, enabled: one.enabled }));
+        const byId = new Map(rows.map((one) => [one.local, one]));
+        rows = patch.order.map((local) => byId.get(local) ?? row(local));
+        catalog = rows.map((one, position) => view(one.local, position, { span: one.span, enabled: one.enabled }));
       }
       return snapshot();
     },
@@ -202,7 +204,7 @@ describe('home.cards.list', () => {
       persisted: false,
       surface: 'unknown',
     });
-    expect((result['views'] as HomeCardView[]).map((one) => one.id)).toEqual(['a', 'b']);
+    expect((result['views'] as HomeCardView[]).map((one) => one.local)).toEqual(['a', 'b']);
     expect(fake.setCalls).toHaveLength(0);
     expect(fake.resetCalls).toHaveLength(0);
   });
@@ -236,7 +238,7 @@ describe('home.cards.set', () => {
       { baseRevision: 0, order: ['b', 'a'], cards: { a: { enabled: false, span: 2 } } },
     ]);
     expect(result).toMatchObject({ revision: 1, persisted: true, status: 'ready', surface: 'unknown' });
-    expect((result['views'] as HomeCardView[]).map((one) => one.id)).toEqual(['b', 'a']);
+    expect((result['views'] as HomeCardView[]).map((one) => one.local)).toEqual(['b', 'a']);
   });
 
   it('只给 cards 时 order 不出现(不是空数组)', async () => {
@@ -325,7 +327,7 @@ describe('home.cards.reset', () => {
     const { actions, fake } = setup();
     const result = await actions.get('home.cards.reset')!.run({}) as Record<string, unknown>;
     expect(result).toMatchObject({ revision: 1, persisted: true, status: 'ready', surface: 'unknown' });
-    expect((result['views'] as HomeCardView[]).map((one) => one.id)).toEqual(['a', 'b']);
+    expect((result['views'] as HomeCardView[]).map((one) => one.local)).toEqual(['a', 'b']);
     expect(fake.rows).toHaveLength(2);
   });
 

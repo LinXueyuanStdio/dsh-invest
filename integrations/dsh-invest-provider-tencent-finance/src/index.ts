@@ -95,6 +95,8 @@ interface InjectedCtx {
 
 /** 宿主半的 ctx 最小切面（invest 是静态依赖，卡片服务可选）。 */
 export interface HostCtx {
+  /** Cordis 插件运行时；卡片 id 前缀来自这里。 */
+  readonly fiber?: { readonly name?: string };
   readonly invest: InvestHostCtx['invest'];
   effect(fn: () => (() => void) | void, label?: string): unknown;
   inject?(
@@ -138,7 +140,7 @@ function loggerOf(ctx: HostCtx): LoggerLike {
 
 /** `ctx.investHomeCards` 的最小面。 */
 interface HomeCardsLike {
-  register(card: HomeCardRegistration): () => void;
+  register(ctx: { readonly fiber?: { readonly name?: string } } | undefined, card: HomeCardRegistration): () => void;
 }
 
 /** 收窄 `ctx.investHomeCards`；没有 `register` 就当没有这个服务。 */
@@ -200,7 +202,7 @@ export function apply(ctx: HostCtx): void {
         // 逐张注册：Task 7 的第二张卡不该被第一张的失败带走。
         registerVenueEffect(ctx, 'tencent:cards', () => registerEach(
           tencentCardRegistrations(),
-          (card) => cards.register(card),
+          (card) => cards.register(ctx, card),
           log,
           'tencent:cards',
         ), log);

@@ -27,6 +27,7 @@ import type { DatasetInfo, SceneInfo } from 'dsh-invest';
 import type { HomeBoard } from '../shared/boards.ts';
 import { DEFAULT_HOME_BOARD, homeBoardOf } from '../shared/boards.ts';
 import type { HomeCardRegistration, HomeCardView, LayoutRow } from '../shared/cards.ts';
+import { CardIdError, fullCardId } from '../shared/card-id.ts';
 import type { HomeCardRegistry } from './catalog.ts';
 import { StaleLayoutRevisionError, type LayoutDb, type LayoutDbSnapshot } from './layout-db.ts';
 
@@ -52,10 +53,14 @@ export interface HomeLayoutPatch {
   readonly board?: HomeBoard;
   /** 读到的 revision;不给表示无条件提交(仍会自增)。 */
   readonly baseRevision?: number;
-  /** 目录的完整排列:seed + 注册 id 各出现一次(含禁用的)。残留行可以不列,不会丢。 */
+  /** 目录的完整排列：每个 local 各出现一次（含禁用的）。残留行可以不列，不会丢。 */
   readonly order?: readonly string[];
-  /** 按 id 打的补丁;键必须是目录 id(残留行不可打补丁)。 */
-  readonly cards?: Readonly<Record<string, { readonly enabled?: boolean; readonly span?: 1 | 2 }>>;
+  /** 按 local 打的补丁；键必须是目录 local（残留行不可打补丁）。 */
+  readonly cards?: Readonly<Record<string, {
+    readonly enabled?: boolean;
+    readonly span?: 1 | 2;
+    readonly selected?: string;
+  }>>;
 }
 
 /**
@@ -65,8 +70,8 @@ export interface HomeLayoutPatch {
  * —— 控制 dataset 要的是后者,而只画目录的界面不必因为别人拖了一下就重算。
  */
 export interface InvestHomeCardsService {
-  /** 注册一张卡的宿主元数据;返回幂等撤销函数。 */
-  register(card: HomeCardRegistration): () => void;
+  /** 注册一张卡的宿主元数据；owner 来自注册方的 Cordis context。 */
+  register(ctx: { readonly fiber?: { readonly name?: string } } | undefined, card: HomeCardRegistration): () => void;
   /** 某个面的目录投影(默认顺序,与布局无关);同步查询,不读 DB。 */
   cards(board?: HomeBoard): readonly HomeCardView[];
   /** 读某个面的布局;补上目录里缺的行,不写库。缺省发现页。 */
@@ -152,58 +157,56 @@ function assertBaseRevision(value: unknown): asserts value is number | undefined
   }
 }
 
-/** 把行里缺的目录行补在末尾;按 id 去重,不改变已有行的顺序。 */
+/** 把行里缺的目录行补在末尾;按 local 去重,不改变已有行的顺序。 */
 function withMissingCards(
   rows: readonly LayoutRow[],
   defaults: readonly LayoutRow[],
 ): LayoutRow[] {
   const merged = rows.map((row) => ({ ...row }));
-  const known = new Set(rows.map((row) => row.id));
+  const known = new Set(rows.map((row) => row.local));
   for (const row of defaults) {
-    if (known.has(row.id)) continue;
-    known.add(row.id);
-    merged.push({ id: row.id, enabled: row.enabled, span: row.span });
+    if (known.has(row.local)) continue;
+    known.add(row.local);
+    merged.push({ local: row.local, ...(row.selected === undefined ? {} : { selected: row.selected }), enabled: row.enabled, span: row.span });
   }
   return merged;
 }
 
-/** 两份行是否逐项相同(顺序、id、启停、跨度)。 */
+/** 两份行是否逐项相同(顺序、local、selected、启停、跨度)。 */
 function sameRows(left: readonly LayoutRow[], right: readonly LayoutRow[]): boolean {
   if (left.length !== right.length) return false;
   return left.every((row, index) => {
     const other = right[index];
-    return other !== undefined && row.id === other.id && row.enabled === other.enabled && row.span === other.span;
+    return other !== undefined
+      && row.local === other.local
+      && row.selected === other.selected
+      && row.enabled === other.enabled
+      && row.span === other.span;
   });
 }
 
 /**
  * 校验补丁并算出下一份行。
  *
- * `order` 的判据只针对**目录 id**:界面从 `catalog` 拿到哪些卡,就只需要把哪些卡列全。
- * 库里残留的已卸载插件行**不要求**出现 —— 否则它们的查看页永远过不了校验、布局再也
- * 保存不了;没提到的残留行按库里相对顺序补在末尾,永远不丢。反过来,给残留行打 `cards`
- * 补丁仍是 `bad-args`:客户端根本拿不到它的目录元数据,那种写入只可能是拼错了 id。
- *
- * @param current - 已补齐目录行的当前行。
- * @param catalogIds - 目录 id(seed + 注册,有序;每个都必须出现在 `order` 里)。
- * @param input - 原样来自 wire 的补丁。
- * @returns 有序的下一份行;不合法时抛 {@link BadLayoutArgsError}。
+ * `order` 只认目录 local；库里残留的 local 不要求列出，未列出的按原相对顺序补在末尾。
+ * `cards` 的键只能是目录 local，`selected` 必须是该 local 已注册的 full id。
  */
 function applyPatch(
   current: readonly LayoutRow[],
-  catalogIds: readonly string[],
+  catalog: readonly HomeCardView[],
   input: Readonly<Record<string, unknown>>,
 ): readonly LayoutRow[] {
-  /** 行在补丁阶段必须可写(只在内存里,写出去时再收窄回 `LayoutRow`)。 */
   interface MutableRow {
-    id: string;
+    local: string;
+    selected?: string;
     enabled: boolean;
     span: 1 | 2;
   }
 
-  const catalog = new Set(catalogIds);
+  const catalogLocals = new Set(catalog.map((one) => one.local));
+  const variantsByLocal = new Map(catalog.map((one) => [one.local, new Set(one.variants.map((variant) => variant.id))]));
   const candidates: MutableRow[] = current.map((row) => ({ ...row }));
-  const byId = new Map(candidates.map((row) => [row.id, row]));
+  const byLocal = new Map(candidates.map((row) => [row.local, row]));
 
   const order = input['order'];
   if (order !== undefined) {
@@ -214,27 +217,24 @@ function applyPatch(
       if (typeof value !== 'string' || value === '') {
         throw new BadLayoutArgsError('order 里的每一项都必须是非空字符串');
       }
-      // 既不在目录、也不在库里:纯粹的未知 id。
-      const row = byId.get(value);
+      const row = byLocal.get(value);
       if (row === undefined) throw new BadLayoutArgsError(`order 里的 '${value}' 不在当前卡片集合里`);
       if (seen.has(value)) throw new BadLayoutArgsError(`order 里的 '${value}' 出现了两次`);
       seen.add(value);
       ordered.push(row);
     }
-    // 目录卡片必须全在:半份 order 会静默丢卡,是这里最不能容忍的一类写。
-    const missing = catalogIds.filter((id) => !seen.has(id));
+    const missing = [...catalogLocals].filter((local) => !seen.has(local));
     if (missing.length > 0) {
       throw new BadLayoutArgsError(
-        `order 不是当前目录的完整排列(缺少 '${missing[0]}',需要 ${catalogIds.length} 张目录卡片)`,
+        `order 不是当前目录的完整排列(缺少 '${missing[0]}',需要 ${catalogLocals.size} 张目录卡片)`,
       );
     }
     candidates.length = 0;
     candidates.push(...ordered);
-    // 没被 order 提到的残留行:按库里相对顺序补在末尾(提到的已按 order 的位置排好)。
     for (const row of current) {
-      if (catalog.has(row.id) || seen.has(row.id)) continue;
-      seen.add(row.id);
-      const stored = byId.get(row.id);
+      if (catalogLocals.has(row.local) || seen.has(row.local)) continue;
+      seen.add(row.local);
+      const stored = byLocal.get(row.local);
       if (stored !== undefined) candidates.push(stored);
     }
   }
@@ -242,20 +242,26 @@ function applyPatch(
   const patches = input['cards'];
   if (patches !== undefined) {
     assertPlainObject(patches, 'cards');
-    for (const [id, change] of Object.entries(patches)) {
-      if (!catalog.has(id)) throw new BadLayoutArgsError(`cards 里的 '${id}' 不是目录卡片`);
-      const row = byId.get(id);
-      if (row === undefined) throw new BadLayoutArgsError(`cards 里的 '${id}' 不在当前卡片集合里`);
-      assertPlainObject(change, `cards['${id}']`);
+    for (const [local, change] of Object.entries(patches)) {
+      if (!catalogLocals.has(local)) throw new BadLayoutArgsError(`cards 里的 '${local}' 不是目录卡片`);
+      const row = byLocal.get(local);
+      if (row === undefined) throw new BadLayoutArgsError(`cards 里的 '${local}' 不在当前卡片集合里`);
+      assertPlainObject(change, `cards['${local}']`);
       const enabled = change['enabled'];
       const span = change['span'];
+      const selected = change['selected'];
       if (enabled !== undefined && typeof enabled !== 'boolean') {
-        throw new BadLayoutArgsError(`cards['${id}'].enabled 必须是布尔`);
+        throw new BadLayoutArgsError(`cards['${local}'].enabled 必须是布尔`);
       }
       if (span !== undefined && span !== 1 && span !== 2) {
-        throw new BadLayoutArgsError(`cards['${id}'].span 只允许 1 或 2`);
+        throw new BadLayoutArgsError(`cards['${local}'].span 只允许 1 或 2`);
       }
-      // 只改行里的三个字段;别把视图字段(available/position)写进库。
+      if (selected !== undefined) {
+        if (typeof selected !== 'string' || !(variantsByLocal.get(local)?.has(selected) ?? false)) {
+          throw new BadLayoutArgsError(`cards['${local}'].selected 不是这个 local 的 variant`);
+        }
+        row.selected = selected;
+      }
       if (enabled !== undefined) row.enabled = enabled;
       if (span !== undefined) row.span = span;
     }
@@ -331,7 +337,13 @@ export function createHomeCardsService(options: CreateHomeCardsServiceOptions): 
   return {
     features: FEATURES,
 
-    register: (card) => registry.register(card),
+    register: (ctx, card) => {
+      const owner = ctx?.fiber?.name;
+      if (typeof owner !== 'string' || owner.trim() === '') {
+        throw new CardIdError('bad-card-owner', '注册卡片需要插件的 Cordis fiber.name');
+      }
+      return registry.register({ ...card, owner, id: fullCardId(owner, card.local) });
+    },
 
     cards: (board = DEFAULT_HOME_BOARD) => registry.views(board, registry.defaults(board), datasets(), scenes()),
 
@@ -347,7 +359,8 @@ export function createHomeCardsService(options: CreateHomeCardsServiceOptions): 
       const defaults = registry.defaults(board);
       const base = await db.read(board);
       const current = withMissingCards(base.cards, defaults);
-      const patch = applyPatch(current, defaults.map((row) => row.id), input);
+      const catalog = registry.views(board, defaults, datasets(), scenes());
+      const patch = applyPatch(current, catalog, input);
       /*
        * 没有 `order`、补丁也没改到任何一行 = 空写。它不该涨 revision:那会让每个开着的
        * 页面白重读一帧,也让并发的写者白拿一次 `stale-revision`。但**冲突检查仍要做**

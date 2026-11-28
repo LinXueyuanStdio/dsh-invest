@@ -77,6 +77,8 @@ export interface NotificationsLike {
 
 /** 浏览器插件 context 的最小切面。 */
 export interface ClientCtx {
+  /** Cordis 插件运行时；卡片 id 前缀来自这里。 */
+  readonly fiber?: { readonly name?: string };
   effect(fn: () => (() => void) | void, label?: string): void;
   get?(name: string): unknown;
   provide?(name: string, value: unknown): void;

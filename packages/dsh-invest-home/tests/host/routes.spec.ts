@@ -63,15 +63,17 @@ function text(value: string): { zh: string; en: string } {
   return { zh: value, en: value };
 }
 
-function row(id: string, overrides: Partial<LayoutRow> = {}): LayoutRow {
-  return { id, enabled: true, span: 1, ...overrides };
+function row(local: string, overrides: Partial<LayoutRow> = {}): LayoutRow {
+  return { local, enabled: true, span: 1, ...overrides };
 }
 
-function view(id: string, position: number): HomeCardView {
+function view(local: string, position: number): HomeCardView {
   return {
-    id,
-    name: text(id),
-    description: text(id),
+    id: `acme:${local}`,
+    local,
+    variants: [],
+    name: text(local),
+    description: text(local),
     available: false,
     reason: 'no-provider',
     enabled: true,
@@ -106,7 +108,7 @@ function fakeService(): FakeService {
     persisted,
     status: mode.unavailable === undefined ? 'ready' : 'unavailable',
     cards: [...rows],
-    catalog: rows.map((one, position) => view(one.id, position)),
+    catalog: rows.map((one, position) => view(one.local, position)),
     ...(mode.unavailable === undefined ? {} : { detail: mode.unavailable }),
   });
 
@@ -135,8 +137,8 @@ function fakeService(): FakeService {
         revision += 1;
         persisted = true;
         if (patch.order !== undefined) {
-          const byId = new Map(rows.map((one) => [one.id, one]));
-          rows = patch.order.map((id) => byId.get(id) ?? row(id));
+          const byId = new Map(rows.map((one) => [one.local, one]));
+          rows = patch.order.map((local) => byId.get(local) ?? row(local));
         }
         return snapshot();
       },
@@ -328,8 +330,8 @@ describe('GET /layout(诊断)', () => {
     expect(status).toBe(200);
     const data = json['data'] as Record<string, unknown>;
     expect(data).toMatchObject({ revision: 3, persisted: true, status: 'ready' });
-    expect((data['cards'] as LayoutRow[]).map((one) => one.id)).toEqual(['a', 'b']);
-    expect((data['catalog'] as HomeCardView[]).map((one) => one.id)).toEqual(['a', 'b']);
+    expect((data['cards'] as LayoutRow[]).map((one) => one.local)).toEqual(['a', 'b']);
+    expect((data['catalog'] as HomeCardView[]).map((one) => one.local)).toEqual(['a', 'b']);
   });
 
   it('HEAD 只回头,不写 body', async () => {

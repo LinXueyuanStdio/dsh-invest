@@ -28,28 +28,30 @@ import { openDiscover } from './helpers.ts';
  * 顺序按默认布局。
  */
 const REAL = [
-  'eastmoney:today',
-  'eastmoney:hot-stocks',
-  'eastmoney:hot-sectors',
-  'eastmoney:limit-up',
-  'tencent:turnover',
-  'eastmoney:capital-flow',
-  'tencent:global',
-  'eastmoney:ma',
-  'eastmoney:calendar',
-  'eastmoney:data-center',
+  'today',
+  'hot-stocks',
+  'hot-sectors',
+  'limit-up',
+  'turnover',
+  'capital-flow',
+  'global',
+  'ma',
+  'calendar',
+  'data-center',
 ] as const;
+
+/** local 对应的完整卡 id（详情页的 data-card-id 用完整 id）。 */
+function fullOf(local: string): string {
+  const owner = local === 'turnover' || local === 'global'
+    ? 'dsh-invest-provider-tencent-finance'
+    : 'dsh-invest-provider-eastmoney';
+  return `${owner}:${local}`;
+}
 /** 目录里有、但这版没有数据源的 0 个位置(全球机会已接真数据)。 */
 const PLACEHOLDERS: readonly string[] = [];
 
 /** 默认布局必须一直在的核心卡（其余卡随已注册数据源增长，不锁数量）。 */
-const CORE = [
-  'eastmoney:today',
-  'eastmoney:hot-stocks',
-  'tencent:turnover',
-  'tencent:global',
-  'eastmoney:data-center',
-] as const;
+const CORE = ['today', 'hot-stocks', 'turnover', 'global', 'data-center'] as const;
 
 /**
  * 每张真卡 body 根上的「客户端组件已挂载」标记。
@@ -58,9 +60,9 @@ const CORE = [
  * `data-viben-card`),所以按 id 取;缺省是东财的那条。
  */
 const CARD_MARKERS: Record<string, string> = {
-  'eastmoney:today': '[data-eastmoney-card="today"]',
-  'tencent:turnover': '[data-tencent-card="turnover"]',
-  'tencent:global': '[data-tencent-card="global"]',
+  today: '[data-eastmoney-card="today"]',
+  turnover: '[data-tencent-card="turnover"]',
+  global: '[data-tencent-card="global"]',
 };
 const DEFAULT_CARD_MARKER = '[data-eastmoney-card]';
 
@@ -71,15 +73,15 @@ const CUSTOMIZE_TITLE = /自定义首页|Customize home/;
 const SAVE = /^保存$|^Save$/;
 const RESET = /恢复默认|Restore defaults/;
 
-/** 一个卡槽(外框 + 状态)。`data-card-id` 同时出现在外框与卡槽上,所以从卡槽取。 */
-function slot(page: Page, id: string): Locator {
-  return page.locator(`.dsh-invest-home-masonry-item[data-card-id="${id}"]`);
+/** 一个卡槽（外框 + 状态）。`data-card-local` 是语义槽位，不随 owner 变。 */
+function slot(page: Page, local: string): Locator {
+  return page.locator(`.dsh-invest-home-masonry-item[data-card-local="${local}"]`);
 }
 
-/** 当前渲染出来的卡片 id 顺序。 */
+/** 当前渲染出来的卡片 local 顺序。 */
 function visibleOrder(page: Page): Promise<string[]> {
   return page.locator('.dsh-invest-home-masonry-item').evaluateAll((items) =>
-    items.map((item) => item.getAttribute('data-card-id') ?? ''));
+    items.map((item) => item.getAttribute('data-card-local') ?? ''));
 }
 
 /**
@@ -139,7 +141,7 @@ async function ensureDefaultLayout(page: Page): Promise<void> {
   const order = await visibleOrder(page);
   const hasCore = CORE.every((id) => order.includes(id));
   const defaultOrder = hasCore
-    && order.indexOf('eastmoney:hot-stocks') < order.indexOf('eastmoney:hot-sectors');
+    && order.indexOf('hot-stocks') < order.indexOf('hot-sectors');
   if (defaultOrder) return;
   const dialog = await openCustomize(page);
   await dialog.getByRole('button', { name: RESET }).click();
@@ -159,7 +161,7 @@ test.describe('US-2 首页发现卡片', () => {
     const masonry = root.locator('.dsh-invest-home-masonry');
     await expect(masonry).toBeVisible();
     expect(await masonry.evaluate((element) => getComputedStyle(element).display)).toBe('grid');
-    await expect(slot(page, 'eastmoney:hot-stocks')).toHaveAttribute('data-span', '1');
+    await expect(slot(page, 'hot-stocks')).toHaveAttribute('data-span', '1');
 
     const customize = root.locator('.dsh-invest-home-discover-customize');
     await expect(customize).toBeVisible();
@@ -198,7 +200,7 @@ test.describe('US-2 首页发现卡片', () => {
      * 上游是东财公开接口,标题随时间变化;这里只断言结构(6 条要闻)与详情入口,
      * 不绑定某一刻的新闻内容。
      */
-    const today = slot(page, 'eastmoney:today');
+    const today = slot(page, 'today');
     await expect(today).toHaveAttribute('data-card-state', 'ready', { timeout: 30_000 });
     await expect(today.locator('[data-eastmoney-card="today"]')).toBeVisible();
     await expect.poll(async () => today.locator('[data-today-index]').count(), { timeout: 30_000 })
@@ -229,7 +231,7 @@ test.describe('US-2 首页发现卡片', () => {
       page.waitForEvent('popup', { timeout: 15_000 }),
       leadLink.click(),
     ]);
-    await expect(page.locator('.dsh-invest-home-detail[data-card-id="eastmoney:today"]')).toBeHidden();
+    await expect(page.locator(`.dsh-invest-home-detail[data-card-id="${fullOf('today')}"]`)).toBeHidden();
     await article.close();
     await today.scrollIntoViewIfNeeded();
     await page.waitForTimeout(400);
@@ -239,7 +241,7 @@ test.describe('US-2 首页发现卡片', () => {
      * 详情是同一份数据的完整列表,并多出原文入口。点标题进栈、Esc 回网格。
      */
     await today.locator('.dsh-invest-home-card-title').click();
-    const todayDetail = page.locator('.dsh-invest-home-detail[data-card-id="eastmoney:today"]');
+    const todayDetail = page.locator(`.dsh-invest-home-detail[data-card-id="${fullOf('today')}"]`);
     await expect(todayDetail).toBeVisible({ timeout: 15_000 });
     await expect(todayDetail.locator('[data-eastmoney-detail="today"]')).toBeVisible();
     await expect.poll(async () => todayDetail.locator('[data-today-index]').count(), { timeout: 15_000 })
@@ -254,7 +256,7 @@ test.describe('US-2 首页发现卡片', () => {
      * 板块没有目录/简况,header 的板块名只能由 `openInstrument` 第三段带入;这里同时
      * 验「点行进的是板块页、标题是行里的名字」。上游 clist 被拒时卡片不是 ready,跳过。
      */
-    const sectors = slot(page, 'eastmoney:hot-sectors');
+    const sectors = slot(page, 'hot-sectors');
     if (await sectors.getAttribute('data-card-state') === 'ready') {
       const sectorRow = sectors.locator('[data-sector-code]').first();
       const boardName = await sectorRow.locator('.dsh-invest-eastmoney-sector-name').getAttribute('title');
@@ -264,7 +266,7 @@ test.describe('US-2 首页发现卡片', () => {
       await expect(boardPage).toBeVisible({ timeout: 15_000 });
       await expect(boardPage.locator('.dsh-invest-instrument-name')).toHaveText(boardName ?? '');
       // 详情栈没有被顺带压开:板块行自己的动作优先。
-      await expect(page.locator('.dsh-invest-home-detail[data-card-id="eastmoney:hot-sectors"]')).toBeHidden();
+      await expect(page.locator(`.dsh-invest-home-detail[data-card-id="${fullOf('hot-sectors')}"]`)).toBeHidden();
       await shot(page, testInfo, 'us2-board-detail');
       await boardPage.locator('[data-testid="instrument-detail-back"]').click();
       await expect(boardPage).toBeHidden({ timeout: 15_000 });
@@ -275,14 +277,14 @@ test.describe('US-2 首页发现卡片', () => {
      * 上游是腾讯的公开日线(两个指数、60s 轮询),不绑定某一刻的成交额数字;这里只
      * 证明组件在真页面上挂上、截一张用户看得到的图,数据面失败时不在这里断言。
      */
-    const turnover = slot(page, 'tencent:turnover');
+    const turnover = slot(page, 'turnover');
     await settleCard(page, turnover);
     await shot(page, testInfo, 'us2-turnover', false);
     if (await turnover.getAttribute('data-card-state') === 'ready') {
       await expect(turnover).toContainText(/成交额|Turnover/);
       // 详情是同一份数据的放大图 + 逐日列表；点标题进栈、Esc 回网格。
       await turnover.locator('.dsh-invest-home-card-title').click();
-      const turnoverDetail = page.locator('.dsh-invest-home-detail[data-card-id="tencent:turnover"]');
+      const turnoverDetail = page.locator(`.dsh-invest-home-detail[data-card-id="${fullOf('turnover')}"]`);
       await expect(turnoverDetail).toBeVisible({ timeout: 15_000 });
       await expect(turnoverDetail.locator('[data-tencent-detail="turnover"]')).toBeVisible();
       // 上游缺一根时是 29 行，不把「最近 30 个交易日」绑成固定行数。
@@ -301,7 +303,7 @@ test.describe('US-2 首页发现卡片', () => {
      * 允许是 error/loading。就绪时断言「七个资产都在、来源是新浪」,数据面失败时
      * 只截图不进详情。
      */
-    const global = slot(page, 'tencent:global');
+    const global = slot(page, 'global');
     await settleCard(page, global);
     await shot(page, testInfo, 'us2-global', false);
     if (await global.getAttribute('data-card-state') === 'ready') {
@@ -312,7 +314,7 @@ test.describe('US-2 首页发现卡片', () => {
       await expect(global.locator('[data-global-asset]')).toHaveCount(7);
       await expect(global).toContainText(/数据来源：新浪财经|Source: Sina Finance/);
       await global.locator('.dsh-invest-home-card-title').click();
-      const globalDetail = page.locator('.dsh-invest-home-detail[data-card-id="tencent:global"]');
+      const globalDetail = page.locator(`.dsh-invest-home-detail[data-card-id="${fullOf('global')}"]`);
       await expect(globalDetail).toBeVisible({ timeout: 15_000 });
       await expect(globalDetail.locator('[data-tencent-detail="global"]')).toBeVisible();
       await expect(globalDetail.locator('[data-global-detail-index]')).toHaveCount(7);
@@ -328,7 +330,7 @@ test.describe('US-2 首页发现卡片', () => {
      * 底部必须写清数据来源(华尔街见闻),值带单位(`13.5%`)。上游临时不可用时
      * 卡片是 error,来源脚注不画 —— 那是数据面,不让故事在这里失败。
      */
-    const calendar = slot(page, 'eastmoney:calendar');
+    const calendar = slot(page, 'calendar');
     await settleCard(page, calendar);
     await shot(page, testInfo, 'us2-calendar');
     if (await calendar.getAttribute('data-card-state') === 'ready') {
@@ -344,7 +346,7 @@ test.describe('US-2 首页发现卡片', () => {
           page.waitForEvent('popup', { timeout: 15_000 }),
           eventLink.click(),
         ]);
-        await expect(page.locator('.dsh-invest-home-detail[data-card-id="eastmoney:calendar"]')).toBeHidden();
+        await expect(page.locator(`.dsh-invest-home-detail[data-card-id="${fullOf('calendar')}"]`)).toBeHidden();
         await source.close();
       }
     }
@@ -355,7 +357,7 @@ test.describe('US-2 首页发现卡片', () => {
      * 做成按钮;点它进标的详情。卡片标题仍进卡片自己的 `card-details` 栈。
      * 上游临时不可用时详情画错误态,不在这里断言数据面。
      */
-    const ma = slot(page, 'eastmoney:ma');
+    const ma = slot(page, 'ma');
     await settleCard(page, ma);
     await shot(page, testInfo, 'us2-ma');
     /*
@@ -376,7 +378,7 @@ test.describe('US-2 首页发现卡片', () => {
       await expect(listedPage).toBeHidden({ timeout: 15_000 });
     }
     await ma.locator('.dsh-invest-home-card-title').click();
-    const maDetail = page.locator('.dsh-invest-home-detail[data-card-id="eastmoney:ma"]');
+    const maDetail = page.locator(`.dsh-invest-home-detail[data-card-id="${fullOf('ma')}"]`);
     await expect(maDetail).toBeVisible({ timeout: 15_000 });
     await expect(maDetail.locator('[data-eastmoney-detail="ma"]')).toBeVisible();
     if (maHasRows) {
@@ -406,11 +408,11 @@ test.describe('US-2 首页发现卡片', () => {
      * 数据(验证「卡片有数据、详情空白」不会发生);两个 clist 榜单在部分网络里
      * 还在 loading,拿它们截图证明不了详情的数据面。
      */
-    await expect(slot(page, 'eastmoney:limit-up'))
+    await expect(slot(page, 'limit-up'))
       .toHaveAttribute('data-card-state', 'ready', { timeout: 60_000 });
-    const title = slot(page, 'eastmoney:limit-up').locator('.dsh-invest-home-card-title');
+    const title = slot(page, 'limit-up').locator('.dsh-invest-home-card-title');
     await title.click();
-    const detail = page.locator('.dsh-invest-home-detail[data-card-id="eastmoney:limit-up"]');
+    const detail = page.locator(`.dsh-invest-home-detail[data-card-id="${fullOf('limit-up')}"]`);
     await expect(detail).toBeVisible({ timeout: 15_000 });
     await expect(detail).toBeVisible();
     await expect(page.locator('[data-dsh-invest-page-stack]')).toBeVisible();
@@ -438,31 +440,31 @@ test.describe('US-2 首页发现卡片', () => {
     await dialog.getByRole('button', { name: SAVE }).click();
     await expect(dialog).toBeHidden({ timeout: 15_000 });
 
-    await expect(slot(page, 'eastmoney:limit-up')).toHaveCount(0);
+    await expect(slot(page, 'limit-up')).toHaveCount(0);
     await expect.poll(async () => {
       const order = await visibleOrder(page);
-      return order.indexOf('eastmoney:hot-sectors') < order.indexOf('eastmoney:hot-stocks');
+      return order.indexOf('hot-sectors') < order.indexOf('hot-stocks');
     }, { timeout: 15_000 }).toBe(true);
-    await expect(slot(page, 'eastmoney:hot-sectors')).toBeVisible();
+    await expect(slot(page, 'hot-sectors')).toBeVisible();
 
     // ── 刷新后仍是新布局(布局落在工作区 SQLite,不是内存)─────────────
     await page.reload({ waitUntil: 'domcontentloaded' });
     await dismissStartupGates(page);
     await openDiscover(page);
-    await expect(slot(page, 'eastmoney:limit-up')).toHaveCount(0);
+    await expect(slot(page, 'limit-up')).toHaveCount(0);
     await expect.poll(async () => {
       const order = await visibleOrder(page);
-      return order.indexOf('eastmoney:hot-sectors') < order.indexOf('eastmoney:hot-stocks');
+      return order.indexOf('hot-sectors') < order.indexOf('hot-stocks');
     }, { timeout: 15_000 }).toBe(true);
 
     // ── 恢复默认,把工作区还给后面的故事 ─────────────────────────────
     const restore = await openCustomize(page);
     await restore.getByRole('button', { name: RESET }).click();
     await expect(restore).toBeHidden({ timeout: 15_000 });
-    await expect(slot(page, 'eastmoney:limit-up')).toHaveCount(1, { timeout: 15_000 });
+    await expect(slot(page, 'limit-up')).toHaveCount(1, { timeout: 15_000 });
     await expect.poll(async () => {
       const order = await visibleOrder(page);
-      return order.indexOf('eastmoney:hot-stocks') < order.indexOf('eastmoney:hot-sectors');
+      return order.indexOf('hot-stocks') < order.indexOf('hot-sectors');
     }, { timeout: 15_000 }).toBe(true);
 
     await expect(root).toBeVisible();
@@ -471,7 +473,7 @@ test.describe('US-2 首页发现卡片', () => {
   test('数据中心:静态入口卡把整卡与入口都落到行情页', async ({ page }, testInfo) => {
     const root = await openDiscover(page);
     // 上一条失败了可能留下关掉的卡;静态入口没有 dataset,布局里必须先有它。
-    if (await slot(page, 'eastmoney:data-center').count() === 0) {
+    if (await slot(page, 'data-center').count() === 0) {
       const reset = await openCustomize(page);
       await reset.getByRole('button', { name: RESET }).click();
       await expect(reset).toBeHidden({ timeout: 15_000 });
@@ -481,7 +483,7 @@ test.describe('US-2 首页发现卡片', () => {
       }, { timeout: 15_000 }).toBe(true);
     }
 
-    const card = slot(page, 'eastmoney:data-center');
+    const card = slot(page, 'data-center');
     /*
      * 截图取景:把数据中心卡滚到视口中央。别的卡会随数据晚到继续长高、把它往下推,
      * 所以不是滚一次就算 —— 每轮先滚再量可见比例,直到它真的完整可见(这不是数据
@@ -539,7 +541,7 @@ test.describe('US-2 首页发现卡片', () => {
 
     // 回首页:同一个 page target 也从整卡标题走通(没有详情组件,不该进详情栈)。
     await openDiscover(page);
-    const again = slot(page, 'eastmoney:data-center');
+    const again = slot(page, 'data-center');
     // 离开首页去行情页会把首页卸掉,所以「没进详情栈」必须在这里断言 —— 切页之后再断言是空的。
     await expect(root.locator('.dsh-invest-home-detail')).toHaveCount(0);
     await again.locator('.dsh-invest-home-card-title').click();
@@ -677,11 +679,11 @@ test.describe('US-2 首页发现卡片', () => {
     await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', ''); });
     await page.waitForTimeout(400);
     // 深色只换令牌,卡片外框与标题必须还在(数据列由上游决定,不在这一步断言)。
-    await expect(slot(page, 'eastmoney:limit-up').locator('.dsh-invest-home-card-title')).toBeVisible();
+    await expect(slot(page, 'limit-up').locator('.dsh-invest-home-card-title')).toBeVisible();
     await shot(page, testInfo, 'us2-dark');
     // 全球机会是这次改版里结构最复杂的一张:深色下单独看一眼分组台账与涨跌条。
-    await slot(page, 'tencent:global').scrollIntoViewIfNeeded();
-    await expect(slot(page, 'tencent:global').locator('[data-global-asset]')).toHaveCount(7, { timeout: 20_000 });
+    await slot(page, 'global').scrollIntoViewIfNeeded();
+    await expect(slot(page, 'global').locator('[data-global-asset]')).toHaveCount(7, { timeout: 20_000 });
     await page.waitForTimeout(300);
     await shot(page, testInfo, 'us2-global-dark');
     await page.evaluate(() => { document.body.removeAttribute('data-ds-dark-theme'); });
@@ -696,8 +698,8 @@ test.describe('US-2 首页发现卡片', () => {
     expect(overflowX).toBeLessThanOrEqual(0);
     await shot(page, testInfo, 'us2-narrow');
     // 窄容器把条形与涨跌额依次收掉,但名称/价格/涨跌幅仍在;单独留一张证据。
-    await slot(page, 'tencent:global').scrollIntoViewIfNeeded();
-    await expect(slot(page, 'tencent:global').locator('[data-global-asset]')).toHaveCount(7, { timeout: 20_000 });
+    await slot(page, 'global').scrollIntoViewIfNeeded();
+    await expect(slot(page, 'global').locator('[data-global-asset]')).toHaveCount(7, { timeout: 20_000 });
     await page.waitForTimeout(300);
     await shot(page, testInfo, 'us2-global-narrow');
     await page.setViewportSize({ width: 1440, height: 900 });

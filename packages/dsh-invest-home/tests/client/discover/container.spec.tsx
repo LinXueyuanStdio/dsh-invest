@@ -17,6 +17,7 @@ import type {
   HomeCardView,
 } from '../../../src/shared/cards.ts';
 import { HOME_CARD_SEED } from '../../../src/shared/catalog.ts';
+import { fullCardId } from '../../../src/shared/card-id.ts';
 import type { HomeLayoutSnapshot } from '../../../src/host/registry.ts';
 import {
   DiscoverContainer,
@@ -26,14 +27,22 @@ import { DICT_ZH } from '../../../src/client/i18nZh.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
 
 /** 三个真的装了客户端组件的东财卡(Task 20 的那三张)。 */
-const REGISTERED = ['eastmoney:hot-stocks', 'eastmoney:hot-sectors', 'eastmoney:limit-up'] as const;
+const REGISTERED = ['hot-stocks', 'hot-sectors', 'limit-up'] as const;
+const REGISTERED_DATASETS = ['eastmoney:hot-stocks', 'eastmoney:hot-sectors', 'eastmoney:limit-up'] as const;
+
+/** 测试里的 local 对应的完整卡 id。 */
+function fullOf(local: string): string {
+  const seed = HOME_CARD_SEED.find((one) => one.local === local);
+  if (seed === undefined) throw new Error(`unknown local ${local}`);
+  return fullCardId(seed.provider, seed.local);
+}
 
 /** 三个已装卡各自的可打开目标。 */
 const TARGETS: Readonly<Record<string, HomeCardTarget>> = {
-  'eastmoney:hot-stocks': { kind: 'instrument', instrumentId: 'eastmoney.sh.stock:600519' },
-  'eastmoney:hot-sectors': { kind: 'detail' },
-  'eastmoney:limit-up': { kind: 'page', pageId: 'limit-up' },
-  'eastmoney:data-center': { kind: 'page', pageId: 'data-center' },
+  'hot-stocks': { kind: 'instrument', instrumentId: 'eastmoney.sh.stock:600519' },
+  'hot-sectors': { kind: 'detail' },
+  'limit-up': { kind: 'page', pageId: 'limit-up' },
+  'data-center': { kind: 'page', pageId: 'data-center' },
 };
 
 interface FakeData {
@@ -128,7 +137,7 @@ class FakeIntersectionObserver {
 function observerOf(cardId: string): FakeIntersectionObserver | undefined {
   return FakeIntersectionObserver.instances.find((one) => {
     const node = one.observed[0];
-    return node instanceof Element && node.getAttribute('data-card-id') === cardId;
+    return node instanceof Element && node.getAttribute('data-card-local') === cardId;
   });
 }
 
@@ -144,7 +153,9 @@ function viewOf(
   },
 ): HomeCardView {
   return {
-    id: seed.id,
+    id: fullCardId(seed.provider, seed.local),
+    local: seed.local,
+    variants: [],
     name: seed.name,
     description: seed.description,
     defaultOrder: seed.defaultOrder,
@@ -165,21 +176,22 @@ function snapshotOf(options: {
   readonly available?: ReadonlySet<string>;
   readonly disabled?: ReadonlySet<string>;
   readonly spans?: Readonly<Record<string, 1 | 2>>;
-  readonly extraRows?: readonly { readonly id: string }[];
+  readonly extraRows?: readonly { readonly local: string; readonly selected: string }[];
 } = {}): HomeLayoutSnapshot {
   const available = options.available ?? new Set<string>();
   const disabled = options.disabled ?? new Set<string>();
   const cards = HOME_CARD_SEED.map((seed) => ({
-    id: seed.id,
-    enabled: !disabled.has(seed.id),
-    span: options.spans?.[seed.id] ?? seed.defaultSpan,
+    local: seed.local,
+    selected: fullCardId(seed.provider, seed.local),
+    enabled: !disabled.has(seed.local),
+    span: options.spans?.[seed.local] ?? seed.defaultSpan,
   }));
-  for (const row of options.extraRows ?? []) cards.push({ id: row.id, enabled: true, span: 1 });
+  for (const row of options.extraRows ?? []) cards.push({ local: row.local, selected: row.selected, enabled: true, span: 1 });
   const catalog = HOME_CARD_SEED.map((seed, position) => viewOf(seed, position, {
-    available: available.has(seed.id),
-    enabled: !disabled.has(seed.id),
-    span: options.spans?.[seed.id] ?? seed.defaultSpan,
-    ...(TARGETS[seed.id] === undefined ? {} : { target: TARGETS[seed.id] }),
+    available: available.has(seed.local),
+    enabled: !disabled.has(seed.local),
+    span: options.spans?.[seed.local] ?? seed.defaultSpan,
+    ...(TARGETS[seed.local] === undefined ? {} : { target: TARGETS[seed.local] }),
   }));
   return { revision: 1, persisted: true, status: 'ready', cards, catalog };
 }
@@ -268,7 +280,7 @@ describe('DiscoverContainer:布局', () => {
     mounted = mount(createElement(DiscoverContainer, propsOf(
       data.api,
       snapshotOf({ available: new Set(REGISTERED) }),
-      componentsOf(REGISTERED, StateBody),
+      componentsOf(REGISTERED.map(fullOf), StateBody),
     )));
 
     expect(mounted.queryAll('article.dsh-invest-home-card')).toHaveLength(10);
@@ -279,8 +291,8 @@ describe('DiscoverContainer:布局', () => {
     expect(buttonNamed(mounted, DICT_ZH['cards.customize'])).toBeDefined();
     expect(mounted.query('.dsh-invest-home-discover-cards')?.getAttribute('data-active')).toBe('true');
     // 顺序来自 config.cards(seed 顺序),不是目录的排序。
-    expect(mounted.queryAll('.dsh-invest-home-masonry-item').map((slot) => slot.getAttribute('data-card-id')))
-      .toEqual(HOME_CARD_SEED.map((seed) => seed.id));
+    expect(mounted.queryAll('.dsh-invest-home-masonry-item').map((slot) => slot.getAttribute('data-card-local')))
+      .toEqual(HOME_CARD_SEED.map((seed) => seed.local));
   });
 
   it('subscribes only the three real cards, after the mount debounce', async () => {
@@ -289,14 +301,14 @@ describe('DiscoverContainer:布局', () => {
     mounted = mount(createElement(DiscoverContainer, propsOf(
       data.api,
       snapshotOf({ available: new Set(REGISTERED) }),
-      componentsOf(REGISTERED, StateBody),
+      componentsOf(REGISTERED.map(fullOf), StateBody),
     )));
 
     expect(data.subscribe).not.toHaveBeenCalled();
     await advance(300);
     expect(data.subscribe).toHaveBeenCalledTimes(3);
     const ids = data.subscribe.mock.calls.map((call) => call[0] as string).sort();
-    expect(ids).toEqual([...REGISTERED].sort());
+    expect(ids).toEqual([...REGISTERED_DATASETS].sort());
     // 订阅面是五参数:最后一个 onStatus 不能丢。
     expect(data.subscribe.mock.calls[0]).toHaveLength(5);
   });
@@ -309,14 +321,14 @@ describe('DiscoverContainer:布局', () => {
     mounted = mount(createElement(DiscoverContainer, propsOf(
       data.api,
       snapshotOf({ available: new Set(REGISTERED) }),
-      componentsOf(REGISTERED, StateBody),
+      componentsOf(REGISTERED.map(fullOf), StateBody),
     )));
 
     // 一张卡都还没进入视口:300ms 防抖之后也不许订阅。
     await advance(300);
     expect(data.subscribe).not.toHaveBeenCalled();
 
-    const hotStocks = observerOf('eastmoney:hot-stocks');
+    const hotStocks = observerOf('hot-stocks');
     expect(hotStocks).toBeDefined();
     await flush(() => { hotStocks?.enter(); });
     await advance(300);
@@ -338,6 +350,38 @@ describe('DiscoverContainer:布局', () => {
     expect(data.subscribe).toHaveBeenCalledTimes(2);
   });
 
+  it('switching a variant saves the selected full id for the local', async () => {
+    const data = makeData();
+    const base = snapshotOf({ available: new Set(['hot-stocks']) });
+    const config: HomeLayoutSnapshot = {
+      ...base,
+      catalog: base.catalog.map((view) => view.local === 'hot-stocks'
+        ? {
+          ...view,
+          variants: [
+            { id: fullOf('hot-stocks'), owner: 'a', ownerLabel: { zh: '甲', en: 'A' }, name: view.name, available: true },
+            { id: 'other:hot-stocks', owner: 'other', ownerLabel: { zh: '乙', en: 'B' }, name: view.name, available: true },
+          ],
+        }
+        : view),
+    };
+    const onSaveLayout = vi.fn(async () => config);
+    mounted = mount(createElement(DiscoverContainer, {
+      ...propsOf(data.api, config, componentsOf([fullOf('hot-stocks')], StateBody)),
+      onSaveLayout,
+    }));
+
+    await flush(() => {
+      (mounted?.query('[data-card-local="hot-stocks"] .dsh-invest-home-card-variant') as HTMLButtonElement | null)?.click();
+    });
+    const items = Array.from(document.querySelectorAll('[role="menuitem"]'));
+    await flush(() => { (items[1] as HTMLButtonElement | undefined)?.click(); });
+    expect(onSaveLayout).toHaveBeenCalledWith({
+      baseRevision: 1,
+      cards: { 'hot-stocks': { selected: 'other:hot-stocks' } },
+    });
+  });
+
   it('renders only enabled rows and skips ids the catalog no longer knows', async () => {
     vi.useFakeTimers();
     const data = makeData();
@@ -345,10 +389,10 @@ describe('DiscoverContainer:布局', () => {
       data.api,
       snapshotOf({
         available: new Set(REGISTERED),
-        disabled: new Set(['eastmoney:hot-stocks', 'eastmoney:today']),
-        extraRows: [{ id: 'ghost:card' }],
+        disabled: new Set(['hot-stocks', 'today']),
+        extraRows: [{ local: 'ghost', selected: 'ghost:card' }],
       }),
-      componentsOf(REGISTERED, StateBody),
+      componentsOf(REGISTERED.map(fullOf), StateBody),
     )));
 
     expect(mounted.queryAll('article.dsh-invest-home-card')).toHaveLength(8);
@@ -362,7 +406,7 @@ describe('DiscoverContainer:布局', () => {
     const data = makeData();
     mounted = mount(createElement(DiscoverContainer, propsOf(
       data.api,
-      snapshotOf({ disabled: new Set(HOME_CARD_SEED.map((seed) => seed.id)) }),
+      snapshotOf({ disabled: new Set(HOME_CARD_SEED.map((seed) => seed.local)) }),
       new Map(),
     )));
 
@@ -386,14 +430,14 @@ describe('DiscoverContainer:布局', () => {
     const data = makeData();
     mounted = mount(createElement(DiscoverContainer, propsOf(
       data.api,
-      snapshotOf({ available: new Set(REGISTERED), spans: { 'eastmoney:hot-stocks': 2 } }),
-      componentsOf(REGISTERED, StateBody),
+      snapshotOf({ available: new Set(REGISTERED), spans: { 'hot-stocks': 2 } }),
+      componentsOf(REGISTERED.map(fullOf), StateBody),
     )));
 
     const slots = mounted.queryAll('.dsh-invest-home-masonry-item');
     expect(slots).toHaveLength(10);
-    const hot = mounted.query('.dsh-invest-home-masonry-item[data-card-id="eastmoney:hot-stocks"]');
-    const sector = mounted.query('.dsh-invest-home-masonry-item[data-card-id="eastmoney:hot-sectors"]');
+    const hot = mounted.query('.dsh-invest-home-masonry-item[data-card-local="hot-stocks"]');
+    const sector = mounted.query('.dsh-invest-home-masonry-item[data-card-local="hot-sectors"]');
     expect(hot?.getAttribute('data-span')).toBe('2');
     expect(sector?.getAttribute('data-span')).toBe('1');
     expect(hot?.getAttribute('style')).toContain('grid-row-end');
@@ -403,16 +447,16 @@ describe('DiscoverContainer:布局', () => {
 describe('DiscoverContainer:renderSlot', () => {
   it('卡片槽存在时交给宿主 renderSlot，而不是自己 createElement', () => {
     const data = makeData();
-    const config = snapshotOf({ available: new Set(['eastmoney:hot-stocks']) });
+    const config = snapshotOf({ available: new Set(['hot-stocks']) });
     const renderSlot = vi.fn(() => createElement('div', { 'data-host-card': '1' }));
     mounted = mount(createElement(DiscoverContainer, {
-      ...propsOf(data.api, config, new Map([['eastmoney:hot-stocks', (() => null) as unknown as ComponentType<HomeCardProps>]])),
+      ...propsOf(data.api, config, new Map([[fullOf('hot-stocks'), (() => null) as unknown as ComponentType<HomeCardProps>]])),
       renderSlot,
     }));
     expect(renderSlot).toHaveBeenCalledWith(
       'dsh-invest-home.cards',
-      expect.objectContaining({ id: 'eastmoney:hot-stocks' }),
-      { only: 'eastmoney:hot-stocks' },
+      expect.objectContaining({ id: fullOf('hot-stocks') }),
+      { only: fullOf('hot-stocks') },
     );
     expect(mounted.query('[data-host-card]')).not.toBeNull();
   });
@@ -424,8 +468,8 @@ describe('DiscoverContainer:卡片状态', () => {
     const data = makeData();
     mounted = mount(createElement(DiscoverContainer, propsOf(
       data.api,
-      snapshotOf({ available: new Set(['eastmoney:hot-stocks']) }),
-      componentsOf(['eastmoney:hot-stocks'], StateBody),
+      snapshotOf({ available: new Set(['hot-stocks']) }),
+      componentsOf([fullOf('hot-stocks')], StateBody),
     )));
 
     expect(mounted.text()).toContain(DICT_ZH['card.loading']);
@@ -460,8 +504,8 @@ describe('DiscoverContainer:卡片状态', () => {
     const data = makeData();
     mounted = mount(createElement(DiscoverContainer, propsOf(
       data.api,
-      snapshotOf({ available: new Set(['eastmoney:data-center']) }),
-      componentsOf(['eastmoney:data-center'], StateBody),
+      snapshotOf({ available: new Set(['data-center']) }),
+      componentsOf([fullOf('data-center')], StateBody),
     )));
 
     expect(mounted.text()).toContain('static');
@@ -475,7 +519,7 @@ describe('DiscoverContainer:卡片状态', () => {
     const data = makeData();
     mounted = mount(createElement(DiscoverContainer, propsOf(
       data.api,
-      snapshotOf({ available: new Set(['eastmoney:hot-stocks']) }),
+      snapshotOf({ available: new Set(['hot-stocks']) }),
       new Map(),
     )));
 
@@ -490,14 +534,14 @@ describe('DiscoverContainer:打开动作', () => {
     const data = makeData();
     mounted = mount(createElement(DiscoverContainer, propsOf(
       data.api,
-      snapshotOf({ available: new Set(['eastmoney:hot-sectors']) }),
-      componentsOf(['eastmoney:hot-sectors'], StateBody),
+      snapshotOf({ available: new Set(['hot-sectors']) }),
+      componentsOf([fullOf('hot-sectors')], StateBody),
     )));
 
     // `target.kind === 'detail'` 只是声明;详情组件没注册时标题退回 <h3>,点击不装死。
     expect(buttonNamed(mounted, '热门板块')).toBeUndefined();
     expect(mounted.query(
-      '.dsh-invest-home-masonry-item[data-card-id="eastmoney:hot-sectors"] h3.dsh-invest-home-card-title',
+      '.dsh-invest-home-masonry-item[data-card-local="hot-sectors"] h3.dsh-invest-home-card-title',
     )?.textContent).toBe('热门板块');
   });
 
@@ -505,9 +549,9 @@ describe('DiscoverContainer:打开动作', () => {
     const data = makeData();
     mounted = mount(createElement(DiscoverContainer, propsOf(
       data.api,
-      snapshotOf({ available: new Set(['eastmoney:hot-sectors']) }),
-      componentsOf(['eastmoney:hot-sectors'], StateBody),
-      new Set(['eastmoney:hot-sectors']),
+      snapshotOf({ available: new Set(['hot-sectors']) }),
+      componentsOf([fullOf('hot-sectors')], StateBody),
+      new Set([fullOf('hot-sectors')]),
     )));
 
     expect(buttonNamed(mounted, '热门板块')).toBeDefined();
@@ -536,13 +580,13 @@ describe('DiscoverContainer:打开动作', () => {
     // 详情栈说「这次没有详情可开」:容器必须回退到卡片的 target。
     const openCardDetail = vi.fn(() => false);
     const onCustomize = vi.fn();
-    const available = [...REGISTERED, 'eastmoney:data-center'];
+    const available = [...REGISTERED, 'data-center'];
     mounted = mount(createElement(DiscoverContainer, {
       ...propsOf(
         data.api,
         snapshotOf({ available: new Set(available) }),
-        componentsOf(available, RecordingBody),
-        new Set(['eastmoney:hot-sectors']),
+        componentsOf(available.map(fullOf), RecordingBody),
+        new Set([fullOf('hot-sectors')]),
       ),
       openInstrument,
       openPage,
@@ -551,18 +595,18 @@ describe('DiscoverContainer:打开动作', () => {
     }));
 
     await flush(() => { buttonNamed(mounted!, '热门股票')?.click(); });
-    expect(openCardDetail).toHaveBeenCalledWith('eastmoney:hot-stocks');
+    expect(openCardDetail).toHaveBeenCalledWith(fullOf('hot-stocks'));
     // 卡片 target 没有名字:第三段明确传 undefined,不猜显示名。
     expect(openInstrument).toHaveBeenCalledWith('eastmoney.sh.stock:600519', undefined, undefined);
 
     await flush(() => { buttonNamed(mounted!, '热门板块')?.click(); });
-    expect(openCardDetail).toHaveBeenCalledWith('eastmoney:hot-sectors');
+    expect(openCardDetail).toHaveBeenCalledWith(fullOf('hot-sectors'));
 
     await flush(() => { buttonNamed(mounted!, '涨停聚焦')?.click(); });
-    expect(openCardDetail).toHaveBeenCalledWith('eastmoney:limit-up');
+    expect(openCardDetail).toHaveBeenCalledWith(fullOf('limit-up'));
     expect(openPage).toHaveBeenCalledWith('limit-up');
 
-    const hot = mounted.query('[data-card-id="eastmoney:hot-stocks"]');
+    const hot = mounted.query('[data-card-local="hot-stocks"]');
     await flush(() => {
       (hot?.querySelector('button[data-open-instrument]') as HTMLButtonElement | null)?.click();
     });

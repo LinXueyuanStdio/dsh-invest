@@ -34,7 +34,8 @@ import type { HomeCardDetailProps } from '../../../src/client/discover/detail-pr
 import { DICT_ZH } from '../../../src/client/i18nZh.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
 
-const CARD_ID = 'eastmoney:hot-stocks';
+const CARD_ID = 'dsh-invest-provider-eastmoney:hot-stocks';
+const CARD_LOCAL = 'hot-stocks';
 
 let mounted: Mounted | undefined;
 
@@ -57,6 +58,8 @@ function cardOf(options: {
 } = {}): HomeCardView {
   return {
     id: CARD_ID,
+    local: CARD_LOCAL,
+    variants: [],
     name: { zh: options.name ?? '热门股票', en: 'Hot stocks' },
     description: { zh: '热门股票列表', en: 'Hot stocks list' },
     defaultOrder: 1,
@@ -77,7 +80,7 @@ function snapshotOf(card: HomeCardView, revision = 1): HomeLayoutSnapshot {
     revision,
     persisted: true,
     status: 'ready',
-    cards: [{ id: card.id, enabled: true, span: 1 }],
+    cards: [{ local: card.local, selected: card.id, enabled: true, span: 1 }],
     catalog: [card],
   };
 }

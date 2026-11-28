@@ -419,7 +419,7 @@ describe('声明', () => {
   it('卡片元数据沿用 seed 的 id/跨度/target，dataset 可改指向', () => {
     const [turnover, global] = tencentCardRegistrations();
     expect(turnover).toEqual({
-      id: TURNOVER_DATASET,
+      local: 'turnover',
       name: { zh: '成交趋势', en: 'Turnover trend' },
       description: { zh: '两市成交额趋势', en: 'Market turnover trend' },
       defaultSpan: 1,
@@ -427,7 +427,7 @@ describe('声明', () => {
       target: { kind: 'detail' },
     });
     expect(global).toEqual({
-      id: GLOBAL_CARD_ID,
+      local: 'global',
       name: { zh: '全球机会', en: 'Global opportunities' },
       description: { zh: '全球市场与跨境机会', en: 'Global markets and cross-border opportunities' },
       defaultSpan: 1,

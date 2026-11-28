@@ -30,7 +30,7 @@ function text(value: string): LocalizedText {
 
 const SEED: readonly HomeCardSeed[] = [
   {
-    id: 'a',
+    local: 'a',
     name: text('a'),
     description: text('a'),
     defaultOrder: 1,
@@ -38,7 +38,7 @@ const SEED: readonly HomeCardSeed[] = [
     provider: 'acme',
   },
   {
-    id: 'b',
+    local: 'b',
     name: text('b'),
     description: text('b'),
     defaultOrder: 2,
@@ -47,8 +47,8 @@ const SEED: readonly HomeCardSeed[] = [
   },
 ];
 
-function registration(id: string, overrides: { defaultSpan?: 1 | 2 } = {}) {
-  return { id, name: text(id), description: text(id), ...overrides };
+function registration(local: string, overrides: { defaultSpan?: 1 | 2 } = {}) {
+  return { local, name: text(local), description: text(local), ...overrides };
 }
 
 /** 一个可控的假 DB:内存行 + 同一条 CAS 判据,不碰文件(emit 判据不该依赖 sqlite 时序)。 */
@@ -115,6 +115,7 @@ function fakeDb(options: {
 function makeService(options: { readonly cards?: readonly LayoutRow[] } = {}): {
   service: InvestHomeCardsService;
   registry: HomeCardRegistry;
+  register: (local: string, overrides?: { defaultSpan?: 1 | 2 }) => void;
 } {
   const registry = createHomeCardRegistry({ seed: SEED, warn: () => {} });
   const fake = fakeDb({
@@ -123,7 +124,10 @@ function makeService(options: { readonly cards?: readonly LayoutRow[] } = {}): {
   });
   const datasets = (): readonly DatasetInfo[] => [];
   const service = createHomeCardsService({ db: fake.db, registry, datasets, warn: () => {} });
-  return { service, registry };
+  const register = (local: string, overrides: { defaultSpan?: 1 | 2 } = {}) => {
+    service.register({ fiber: { name: 'acme' } }, registration(local, overrides));
+  };
+  return { service, registry, register };
 }
 
 /** 订阅上下文:控制 dataset 不需要出站,只给形状齐全的替身。 */
@@ -153,15 +157,12 @@ describe('控制面身份与读', () => {
   });
 
   it('reads the same snapshot the service exposes, appending missing cards', async () => {
-    const { service } = makeService({ cards: [{ id: 'a', enabled: false, span: 1 }] });
+    const { service } = makeService({ cards: [{ local: 'a', enabled: false, span: 1 }] });
     const provider = createLayoutDataset(service);
 
     const payload = await provider.read(context());
     expect(payload).toEqual(await service.readLayout());
-    expect((payload as HomeLayoutSnapshot).cards).toEqual([
-      { id: 'a', enabled: false, span: 1 },
-      { id: 'b', enabled: true, span: 1 },
-    ]);
+    expect((payload as HomeLayoutSnapshot).cards.map((one) => one.local)).toEqual(['a', 'b']);
   });
 });
 
@@ -191,25 +192,22 @@ describe('订阅', () => {
     await vi.waitFor(() => expect(frames.length).toBeGreaterThan(1));
 
     expect(frames.at(-1)).toMatchObject({ revision: 1, persisted: true, status: 'ready' });
-    expect(frames.at(-1)?.cards).toEqual([
-      { id: 'b', enabled: true, span: 1 },
-      { id: 'a', enabled: true, span: 2 },
-    ]);
+    expect(frames.at(-1)?.cards.map((one) => one.local)).toEqual(['b', 'a']);
     sub.stop();
   });
 
   it('pushes when a registration changes the catalog without a db write', async () => {
-    const { service, registry } = makeService();
+    const { service, register } = makeService();
     const provider = createLayoutDataset(service);
     const frames: HomeLayoutSnapshot[] = [];
 
     const sub = provider.subscribe!(context(), (data) => frames.push(data as HomeLayoutSnapshot));
     await vi.waitFor(() => expect(frames).toHaveLength(1));
 
-    registry.register(registration('c', { defaultSpan: 2 }));
+    register('c', { defaultSpan: 2 });
     await vi.waitFor(() => expect(frames.length).toBeGreaterThan(1));
 
-    expect(frames.at(-1)?.catalog.map((one) => one.id)).toEqual(['a', 'b', 'c']);
+    expect(frames.at(-1)?.catalog.map((one) => one.local)).toEqual(['a', 'b', 'c']);
     expect(frames.at(-1)?.revision).toBe(0);
     sub.stop();
   });

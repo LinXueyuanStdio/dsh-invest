@@ -75,6 +75,8 @@ interface InjectedCtx {
 
 /** host 半的 ctx 最小切面(与其它 host 半同形:三条服务接缝都可缺席)。 */
 export interface HostCtx {
+  /** Cordis 的插件运行时；卡片 id 的完整插件名前缀来自这里。 */
+  readonly fiber?: { readonly name?: string };
   effect(fn: () => (() => void) | void, label?: string): void;
   /** cordis 内建日志服务;缺席时退回 console。 */
   logger?: unknown;
@@ -255,8 +257,8 @@ export function apply(ctx: HostCtx): void {
    * 提供即可,这里没有特殊照顾。
    */
   const disposeHomeCards = [
-    service.register({
-      id: 'dsh-invest-home:hot',
+    service.register(ctx, {
+      local: 'hot',
       name: { zh: '热榜', en: 'Hot list' },
       description: { zh: '按人气排名的 A 股日榜', en: 'Daily A-share popularity ranking' },
       source: { zh: '同花顺', en: 'THS' },

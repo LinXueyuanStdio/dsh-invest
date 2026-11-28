@@ -20,6 +20,7 @@ import type {
   HomeCardsSlotName,
   HomeCardProps,
 } from 'dsh-invest-home/client/service';
+import { fullCardId, localOfCardId } from 'dsh-invest-home/card-id';
 import type { LocaleFace } from 'dsh-invest/client/service';
 import { GLOBAL_CARD_ID, TURNOVER_DATASET } from '../shared/datasets.ts';
 import { setLocaleFace, translateNow } from './locale.ts';
@@ -48,6 +49,7 @@ interface SlotsLike {
 
 /** 浏览器插件 context 的最小切面。 */
 interface ClientCtx {
+  readonly fiber?: { readonly name?: string };
   effect(fn: () => (() => void) | void, label?: string): unknown;
   slots?: SlotsLike;
   inject?(
@@ -125,12 +127,13 @@ function isSeated(slots: SlotsLike, name: string, id: string): boolean {
  * @param specs - 组件注册项。
  * @returns 撤销函数。
  */
-function registerAll<P>(slots: SlotsLike, slot: string, specs: readonly ComponentSpec<P>[]): () => void {
+function registerAll<P>(slots: SlotsLike, slot: string, specs: readonly ComponentSpec<P>[], owner: string): () => void {
   const disposers: Array<() => void> = [];
   for (const spec of specs) {
-    if (isSeated(slots, slot, spec.id)) continue;
+    const id = fullCardId(owner, localOfCardId(spec.id) ?? spec.id);
+    if (isSeated(slots, slot, id)) continue;
     try {
-      disposers.push(slots.register({ name: slot, id: spec.id }, spec.Component));
+      disposers.push(slots.register({ name: slot, id }, spec.Component));
     } catch {
       // 一个 id 撞了（或席位没声明）不该挡住其余项。
     }
@@ -160,10 +163,11 @@ function injectSlot<P>(
   slot: string,
   specs: readonly ComponentSpec<P>[],
   label: string,
+  owner: string,
 ): void {
   ctx.effect(() => {
     try {
-      return slots.inject(slot, () => registerAll(slots, slot, specs));
+      return slots.inject(slot, () => registerAll(slots, slot, specs, owner));
     } catch {
       return () => {};
     }
@@ -234,6 +238,7 @@ export function apply(ctx: ClientCtx): void {
   if (typeof ctx.effect !== 'function') return;
   mounted.add(slots);
   ctx.effect(() => () => { mounted.delete(slots); }, 'tencent:mount-guard');
-  injectSlot(ctx, slots, HOME_CARDS_SLOT, CARDS, 'tencent:cards');
-  injectSlot(ctx, slots, HOME_CARD_DETAILS_SLOT, DETAILS, 'tencent:card-details');
+  const owner = ctx.fiber?.name ?? name;
+  injectSlot(ctx, slots, HOME_CARDS_SLOT, CARDS, 'tencent:cards', owner);
+  injectSlot(ctx, slots, HOME_CARD_DETAILS_SLOT, DETAILS, 'tencent:card-details', owner);
 }
