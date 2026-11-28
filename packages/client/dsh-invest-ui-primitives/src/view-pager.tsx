@@ -6,6 +6,9 @@
  * 自己接管 pointer 事件：Ark 已处理横滑与纵向滚动分离，并且在窄屏上拖动时仍让
  * 页面纵向滚动（track 上 `touch-action: pan-y`）。
  *
+ * 鼠标拖动不翻页（`allowMouseDrag` 不开）：页面里的文字要能用鼠标拖选；桌面翻页
+ * 走圆点/箭头与键盘。触摸不受影响。
+ *
  * 不按宽度切换结构：控制条在窄容器里只改触控尺寸，slide 始终是同一份 DOM。
  *
  * @module dsh-invest-ui-primitives/view-pager
@@ -93,7 +96,6 @@ export function ViewPager({
       slideCount={count}
       onPageChange={(details) => { onIndexChange(details.page); }}
       loop={loop}
-      allowMouseDrag
       aria-label={label}
       onKeyDown={onKeyDown}
     >
