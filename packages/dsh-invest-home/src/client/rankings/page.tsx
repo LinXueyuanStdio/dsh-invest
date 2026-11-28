@@ -120,9 +120,11 @@ export function RankingPage(props: RankingPageProps): ReactElement {
     const root = rootRef.current;
     if (root === null) return;
     const cats = root.querySelector<HTMLElement>('.dsh-invest-home-ranking-cats');
-    const selected = cats?.querySelector<HTMLElement>('.dsh-invest-home-ranking-cat[aria-selected="true"]');
+    const selected = cats?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
     if (cats === undefined || cats === null || selected === null || selected === undefined) return;
-    const left = selected.offsetLeft - (cats.clientWidth - selected.offsetWidth) / 2;
+    const box = cats.getBoundingClientRect();
+    const tab = selected.getBoundingClientRect();
+    const left = cats.scrollLeft + (tab.left - box.left) - (box.width - tab.width) / 2;
     if (typeof cats.scrollTo === 'function') cats.scrollTo({ left, behavior: 'smooth' });
     else cats.scrollLeft = left;
   }, [activeId]);
