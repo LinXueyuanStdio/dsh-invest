@@ -521,7 +521,7 @@ export function apply(ctx: ClientCtx): void {
                   showDetailHint: false,
                   showDetail: detailHost === undefined,
                   ...(detailHost === undefined ? {} : { detailTarget: detailHost }),
-                  ...(api.headerSlot === undefined ? {} : { chromeTarget: api.headerSlot }),
+                  ...(api.headerSlot === undefined ? {} : { velaPanel: true }),
                   onNotify: (message) => notify(message),
                   onSelectInstrument: (instrumentId) => {
                     const [venue, ticker] = instrumentId.split(':');

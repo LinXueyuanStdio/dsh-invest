@@ -232,8 +232,8 @@ export interface WatchlistSurfaceProps {
   readonly showDetailHint?: boolean;
   /** 图表页侧栏不渲染底部详情;选中行只联动图表,详情由 Vela 的图表面承担。 */
   readonly showDetail?: boolean;
-  /** Vela 面板的 header.slot:把工具栏挂进宿主 header,而不是再叠一行自绘 chrome。 */
-  readonly chromeTarget?: HTMLElement;
+  /** 挂载在 Vela 侧栏面板里(header 只放标题,正文顶部才是分组栏与工具栏)。 */
+  readonly velaPanel?: boolean;
   /** Vela 的底部 dock strip:把详情停在这里,列表 body 不再自己画详情。 */
   readonly detailTarget?: HTMLElement;
 }
@@ -712,11 +712,10 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   /**
    * 窄宽折叠:面板放不下时工具栏只留分组/搜索/添加/更多,其余控件进「更多」菜单。
    *
-   * 只在 Vela 侧栏(chrome)里折叠 —— tab / 工作台窗口的工具栏独占一行、宽度就是
-   * 面板宽度,现有的容器查询已经够用;而 Vela 的 header 还要分给面板标题和
-   * 最大化/关闭按钮,同样的面板宽度下工具栏只有 2/3 的空间。
+   * 只在 Vela 侧栏里折叠 —— 它默认 400px,是几处挂载点里最窄的一档;
+   * tab / 工作台窗口的宽度由用户自己拉,现有的容器查询已经够用。
    */
-  const compact = props.chromeTarget !== undefined && panelWidth > 0 && panelWidth < 560;
+  const compact = props.velaPanel === true && panelWidth > 0 && panelWidth < 560;
   /** 再窄一档:添加也进菜单,否则连分组+搜索+更多都放不下(320px 的面板)。 */
   const tiny = compact && panelWidth < 380;
   /*
@@ -731,7 +730,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const detailDownColor = prefs.colorScheme === 'intl' ? '#f6465d' : '#0ecb81';
   const detailLocale: 'zh' | 'en' = locale === 'en' ? 'en' : 'zh';
   const detailHosted = detailFace !== undefined
-    && props.chromeTarget === undefined
+    && props.velaPanel !== true
     && props.detailTarget === undefined
     && props.showDetail !== false;
   const detailWide = detailHosted && (panelWidth === 0 || panelWidth >= SPLIT_MIN_WIDTH);
@@ -2757,17 +2756,12 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   return createElement('div', {
     ref: rootRefCallback,
     className: `dsh-invest-watchlist-root${presentationClasses}`
-      + `${props.chromeTarget === undefined ? '' : ' is-vela-panel'}`
+      + `${props.velaPanel === true ? ' is-vela-panel' : ''}`
       + hotbarHideSuffix
       + (detailNarrow && detailOpen && detailInstance !== undefined ? ' is-detail-full' : ''),
     'data-testid': 'watchlist-surface',
     ...(detailNarrow && detailOpen ? { 'data-layout': 'detail' } : {}),
   },
-  props.chromeTarget === undefined
-    ? null
-    : createPortal(createElement('div', {
-      className: `dsh-invest-watchlist-root is-chrome${presentationClasses}${hotbarHideSuffix}`,
-    }, head), props.chromeTarget),
   props.detailTarget === undefined || !symbolPanel
     ? null
     : createPortal(createElement('div', {
@@ -2791,7 +2785,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     })
     : null,
   toastNode,
-  (props.chromeTarget === undefined ? head : null),
+  head,
   /*
    * 刷新中只说给读屏听:spinner 是 aria-hidden,按钮禁用也不播报。live region
    * 必须**先存在**再改文本才会被念出来,所以它一直挂着,空的时候没有视觉占位。

@@ -11,6 +11,7 @@
 import { expect, test } from '@playwright/test';
 import { addSymbol, appUrl, openWatchlist, resetWatchlist, rowOf, surface } from './helpers.ts';
 import { openVelaPanel } from '../support/vela-panels.ts';
+import { openChartTabs } from '../charts/helpers.ts';
 
 test.describe('US-7 投资 tab 里的富自选表', () => {
   test.beforeEach(async ({ page }) => {
@@ -29,16 +30,11 @@ test.describe('US-7 投资 tab 里的富自选表', () => {
       await page.waitForTimeout(1_200);
     }
 
-    // 切到核心图表页:建立会话后新开一个投资 tab(不复用上一故事留下的空 tab)。
-    const addTab = page.getByRole('button', { name: /新标签页|New tab/ }).first();
-    await expect(addTab).toBeVisible({ timeout: 10_000 });
-    await addTab.click();
-    await page.waitForTimeout(500);
-    await page.getByText(/^投资$|^Invest$/).first().click();
-    await expect(page.locator('body')).toContainText(/数据源|Data source|Source BINANCE|Data window/, { timeout: 20_000 });
+    // 切到核心图表页:入口由 charts 套件负责,不赌「新标签页 → 投资」落在哪一页。
+    await openChartTabs(page);
 
     // 图表顶栏的「自选」面板开关（宽档在顶栏，窄档在「更多」菜单里）。
-    await openVelaPanel(page, 'dsh-invest--watchlist');
+    const panel = await openVelaPanel(page, 'dsh-invest--watchlist');
 
     const rich = page.locator('.dsh-invest-ext-rich [data-testid="watchlist-surface"]');
     await expect(rich).toBeVisible({ timeout: 20_000 });
@@ -49,9 +45,18 @@ test.describe('US-7 投资 tab 里的富自选表', () => {
     await expect(page.locator('body')).toContainText(/Watchlist|自选/);
     await expect(rich).toContainText('BTCUSDT');
 
-    // Vela 面板用宿主 header.slot 放工具栏,body 只留表格;不再叠一条自己的 chrome。
-    await expect(rich.locator('[data-testid="watchlist-toolbar"]')).toHaveCount(0);
-    await expect(page.locator('[data-testid="watchlist-toolbar"]')).not.toHaveCount(0);
+    /*
+     * header 只放标题与面板操作按钮;分组栏和工具栏在 header 下方(正文顶部)。
+     * 高度与其它侧栏面板统一成一条(桌面 36px)。
+     */
+    const header = panel.locator('.vela-panel-header');
+    await expect(header.locator('.vela-panel-title')).toContainText(/自选|Watchlist/);
+    await expect(header.getByTestId('watchlist-toolbar')).toHaveCount(0);
+    await expect(rich.getByTestId('watchlist-toolbar')).toBeVisible();
+    const headerBox = await header.boundingBox();
+    const toolbarBox = await rich.getByTestId('watchlist-toolbar').boundingBox();
+    expect(headerBox?.height ?? 0).toBeLessThanOrEqual(38);
+    expect(toolbarBox?.y ?? 0).toBeGreaterThanOrEqual((headerBox?.y ?? 0) + (headerBox?.height ?? 0) - 1);
     const tableWidth = await rich.locator('.dsh-invest-watchlist-table').evaluate((element) => element.clientWidth);
     const gridWidth = await rich.getByTestId('watchlist-grid').evaluate((element) => element.getBoundingClientRect().width);
     expect(gridWidth).toBeGreaterThanOrEqual(tableWidth - 4);

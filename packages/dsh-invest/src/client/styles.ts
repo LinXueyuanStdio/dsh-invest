@@ -2422,16 +2422,9 @@ const CSS = `
 }
 
 .dsh-invest-order-panel .vela-panel-header {
-  padding: 8px 8px 8px 12px;
   border-bottom-color: var(--dsh-order-border-soft);
   background: var(--dsh-order-bg);
   color: var(--dsh-order-bright);
-  font-size: 13.5px;
-}
-
-.dsh-invest-order-panel .vela-panel-title {
-  font-size: 13.5px;
-  font-weight: 600;
 }
 
 .dsh-invest-order-panel .vela-panel-close {
@@ -4329,6 +4322,21 @@ const CSS = `
   min-height: 0;
   min-width: 0;
   position: relative;
+}
+
+/*
+ * 侧栏面板共用一条 header:标题 + 右侧操作一行,统一 36px 高。
+ *
+ * Vela 自己的 47px(10px 上下内边距 + 14px 字号)对一列并排的侧栏太占高;订单面板
+ * 与详情面板此前各自写了一套 padding,三个面板三种高度。这里按「26px 操作按钮 +
+ * 28px 详情 tab」定一个内容高 35px 的盒子,各面板只改颜色,不再改高度。
+ */
+.dsh-invest-chart-canvas .vela-panel-header {
+  box-sizing: border-box;
+  height: 36px;
+  padding: 0 6px 0 10px;
+  gap: 6px;
+  font-size: 13px;
 }
 
 /*
@@ -13433,17 +13441,14 @@ const CSS = `
 /* 详情的「单列 / 两列」跟着**弹窗**宽度走(弹窗是独立查询容器,见上面的 dialog 规则)。 */
 
 /*
- * Vela 侧栏里的详情面板:header 里只有 tab 条(标题被清空),所以高度按
- * 控制条算,而不是沿用整页详情那套 40px 的 tab 行高 —— 40px 的行高加
- * Vela header 自己的上下内边距,会把一条空 header 撑到 60px 以上。
- * 触屏仍保 40px 点按目标,见下面的 pointer: coarse 一档。
+ * Vela 侧栏里的详情面板:header 里只有 tab 条(标题被清空)。高度与其它面板同一条
+ * 共用规则(见本文件 .dsh-invest-chart-canvas .vela-panel-header),这里只改配色;
+ * tab 自己压进 28px,不把 header 撑高。触屏仍保 40px 点按目标,见 pointer: coarse。
  */
 .dsh-invest-stock-detail-panel .vela-panel-header {
   gap: 4px;
-  padding: 3px 6px 3px 10px;
   border-bottom-color: var(--vela-border, var(--dsw-alias-border-l1, #e3e3e3));
   background: var(--vela-bg, var(--dsw-alias-bg-base, #fff));
-  font-size: 13px;
 }
 
 /* tab 条从 body 吸顶版挪进 header:header 已有下边框,这里不再画第二条。 */
@@ -13509,6 +13514,11 @@ const CSS = `
 }
 
 @media (pointer: coarse) {
+  /* 触屏 header 跟着点按目标长高,但所有面板仍是同一条高度。 */
+  .dsh-invest-chart-canvas .vela-panel-header {
+    height: 44px;
+  }
+
   .dsh-invest-stock-detail-panel .vela-panel-header-slot .dsh-invest-instrument-tab {
     min-height: 40px;
     padding: 9px 0;

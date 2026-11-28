@@ -111,7 +111,10 @@ export interface WatchlistPanelApi {
   readonly workspace?: string;
   /** 点击一行时切换图表标的(完整 Vela 写法,如 `BINANCE:BTCUSDT`)。 */
   onSelectSymbol(symbol: string): void;
-  /** Vela 面板标题栏的插槽;面板的紧凑控制件应挂在这里,而不是再画一条自己的 chrome。 */
+  /**
+   * Vela 面板标题栏的插槽。标题与面板操作按钮之外不要再往这里挂控件 ——
+   * 自选自己的分组栏与工具栏画在 body 顶部,header 保持一行。
+   */
   readonly headerSlot?: HTMLElement;
   /** Vela 的底部 dock strip:选中标的的详情面板应停在这里,而不是挤在自选 body 里。 */
   dockStrip?(element: HTMLElement): () => void;
