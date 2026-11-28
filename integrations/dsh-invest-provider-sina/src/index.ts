@@ -12,6 +12,7 @@
 
 import type { InvestHostCtx } from 'dsh-invest';
 import { sinaDatasets } from './host/datasets.ts';
+import { SINA_ETF_QUOTES_DATASET } from './shared/datasets.ts';
 import { sinaManifests } from './shared/manifest.ts';
 
 /** 插件名（宿主 loader 诊断用）。 */
@@ -34,13 +35,30 @@ export function apply(ctx: InvestHostCtx): void {
       sinaManifests().map((manifest) => ({ ...manifest, plugin: name })),
     ), 'sina:venues');
   }
-  // 自荐行情页/首页的全球快照场景；旧核心没有这个面时只少一个候选。
+  // 自荐行情页/首页的三个场景；旧核心没有这个面时只少候选。
   if (typeof ctx.invest.provideSceneBinding === 'function') {
-    ctx.effect(() => ctx.invest.provideSceneBinding!({
-      scene: 'market:global',
-      sceneVersion: 1,
-      source: 'sina:global',
-      plugin: name,
-    }), 'sina:scene');
+    const bindings: ReadonlyArray<{ scene: string; source: string }> = [
+      { scene: 'market:global', source: 'sina:global' },
+      { scene: 'market:world-indices', source: 'sina:world-indices' },
+      { scene: 'market:hk-quotes', source: 'sina:hk' },
+      { scene: 'market:us-quotes', source: 'sina:us' },
+      { scene: 'market:etf-ranking', source: SINA_ETF_QUOTES_DATASET },
+      { scene: 'market:convertible-ranking', source: 'sina:convertibles' },
+    ];
+    ctx.effect(() => {
+      const disposers: Array<() => void> = [];
+      for (const binding of bindings) {
+        const dispose = ctx.invest.provideSceneBinding!({
+          scene: binding.scene,
+          sceneVersion: 1,
+          source: binding.source,
+          plugin: name,
+        });
+        if (typeof dispose === 'function') disposers.push(dispose);
+      }
+      return () => {
+        for (const dispose of [...disposers].reverse()) dispose();
+      };
+    }, 'sina:scene');
   }
 }

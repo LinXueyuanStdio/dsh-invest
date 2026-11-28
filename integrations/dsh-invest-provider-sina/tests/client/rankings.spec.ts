@@ -40,10 +40,13 @@ describe('新浪可转债榜单', () => {
     registerRankings(host.slots);
     const rankings = host.entries.filter((entry) => entry.spec['name'] === SLOT);
     expect(rankings.map((entry) => entry.spec['id'])).toEqual(RANKING_IDS);
-    expect(rankings.map((entry) => entry.component.ranking?.category)).toEqual([
+    // 同一槽位还有黄金白银与全球指数两条只读榜；可转债这一组只看三条。
+    const convertibles = rankings.filter((entry) =>
+      String(entry.spec['id']).startsWith('sina:convertible-'));
+    expect(convertibles.map((entry) => entry.component.ranking?.category)).toEqual([
       'convertible', 'convertible', 'convertible',
     ]);
-    expect(rankings.map((entry) => entry.component.ranking?.dataset.params)).toEqual([
+    expect(convertibles.map((entry) => entry.component.ranking?.dataset.params)).toEqual([
       { limit: 100, sort: 'gainers' },
       { limit: 100, sort: 'amount' },
       { limit: 100, sort: 'losers' },

@@ -30,6 +30,7 @@ describe('apply', () => {
       'sina:futures',
       'sina:metals',
       'sina:convertibles',
+      'sina:etf-quotes',
       'sina:index-constituents',
       'sina:option-chain',
     ]);
@@ -51,12 +52,14 @@ describe('apply 场景自荐', () => {  it('核心有 provideSceneBinding 时绑
       },
     } as unknown as InvestHostCtx;
     apply(ctx);
-    expect(bindings).toEqual([{
-      scene: 'market:global',
-      sceneVersion: 1,
-      source: 'sina:global',
-      plugin: name,
-    }]);
+    expect(bindings).toEqual([
+      { scene: 'market:global', sceneVersion: 1, source: 'sina:global', plugin: name },
+      { scene: 'market:world-indices', sceneVersion: 1, source: 'sina:world-indices', plugin: name },
+      { scene: 'market:hk-quotes', sceneVersion: 1, source: 'sina:hk', plugin: name },
+      { scene: 'market:us-quotes', sceneVersion: 1, source: 'sina:us', plugin: name },
+      { scene: 'market:etf-ranking', sceneVersion: 1, source: 'sina:etf-quotes', plugin: name },
+      { scene: 'market:convertible-ranking', sceneVersion: 1, source: 'sina:convertibles', plugin: name },
+    ]);
   });
 });
 

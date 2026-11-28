@@ -27,13 +27,14 @@ import {
   QUOTE_MIN_INTERVAL_MS,
   SINA_COMPONENT_URL,
   SINA_CONVERTIBLES_DATASET,
-  SINA_CONVERTIBLES_URL,
+  SINA_ETF_QUOTES_DATASET,
   SINA_FUTURES_ASSETS,
   SINA_FUTURES_DATASET,
   SINA_GLOBAL_DATASET,
   SINA_HK_ASSETS,
   SINA_HK_DATASET,
   SINA_INDEX_CONSTITUENTS_DATASET,
+  SINA_LIST_URL,
   SINA_METALS_ASSETS,
   SINA_METALS_DATASET,
   SINA_OPTION_CHAIN_DATASET,
@@ -53,6 +54,8 @@ import {
   type SinaConstituentRow,
   type SinaConvertibleRow,
   type SinaConvertiblesPayload,
+  type SinaEtfQuotesPayload,
+  type SinaListRow,
   type SinaQuote,
   type SinaQuoteAsset,
   type SinaQuotesPayload,
@@ -364,6 +367,7 @@ export function sinaDatasets(options: DatasetOptions = {}): readonly DatasetProv
     futuresQuotes(options),
     metalsQuotes(options),
     convertibles(options),
+    etfQuotes(options),
     indexConstituents(),
     optionChain(),
   ];
@@ -1208,10 +1212,10 @@ function metalsQuotes(options: DatasetOptions): DatasetProvider {
  * @returns 1–100 之间的条数；缺省 20。
  * @throws DatasetError `bad-args`（未知参数、非整数、越界）。
  */
-export function convertiblesLimitOf(params: DatasetReadContext['params']): number {
+function listLimitOf(params: DatasetReadContext['params'], datasetId: string): number {
   for (const key of Object.keys(params)) {
     if (key !== 'limit' && key !== 'sort') {
-      throw new DatasetError('bad-args', `sina:convertibles 只接受 limit / sort 参数（收到 ${key}）。`);
+      throw new DatasetError('bad-args', `${datasetId} 只接受 limit / sort 参数（收到 ${key}）。`);
     }
   }
   const raw = params['limit'];
@@ -1223,14 +1227,30 @@ export function convertiblesLimitOf(params: DatasetReadContext['params']): numbe
   return raw;
 }
 
+export function convertiblesLimitOf(params: DatasetReadContext['params']): number {
+  return listLimitOf(params, SINA_CONVERTIBLES_DATASET);
+}
+
+export function etfQuotesLimitOf(params: DatasetReadContext['params']): number {
+  return listLimitOf(params, SINA_ETF_QUOTES_DATASET);
+}
+
+/** 列表接口的排序参数：`sort` 字段 + 升降序。 */
+function listSortQuery(sort: ConvertibleSort): [string, string] {
+  if (sort === 'amount') return ['amount', '0'];
+  return sort === 'gainers' ? ['changepercent', '0'] : ['changepercent', '1'];
+}
+
 /** 可转债列表 URL。 */
 export function sinaConvertiblesUrl(limit: number, sort: ConvertibleSort = 'amount'): string {
-  const [field, asc] = sort === 'amount'
-    ? ['amount', '0']
-    : sort === 'gainers'
-      ? ['changepercent', '0']
-      : ['changepercent', '1'];
-  return `${SINA_CONVERTIBLES_URL}?page=1&num=${limit}&sort=${field}&asc=${asc}&node=hskzz_z`;
+  const [field, asc] = listSortQuery(sort);
+  return `${SINA_LIST_URL}?page=1&num=${limit}&sort=${field}&asc=${asc}&node=hskzz_z`;
+}
+
+/** 场内 ETF 榜单 URL；与可转债同一个端点，只换 `node`。 */
+export function sinaEtfQuotesUrl(limit: number, sort: ConvertibleSort = 'amount'): string {
+  const [field, asc] = listSortQuery(sort);
+  return `${SINA_LIST_URL}?page=1&num=${limit}&sort=${field}&asc=${asc}&node=etf_hq_fund`;
 }
 
 /**
@@ -1238,7 +1258,7 @@ export function sinaConvertiblesUrl(limit: number, sort: ConvertibleSort = 'amou
  * @param params - 调用方参数。
  * @returns 三种口径之一；缺省成交额。
  */
-export function convertiblesSortOf(params: DatasetReadContext['params']): ConvertibleSort {
+function listSortOf(params: DatasetReadContext['params']): ConvertibleSort {
   const raw = params['sort'];
   if (raw === undefined) return 'amount';
   const found = CONVERTIBLE_SORTS.find((one) => one === raw);
@@ -1246,6 +1266,14 @@ export function convertiblesSortOf(params: DatasetReadContext['params']): Conver
     throw new DatasetError('bad-args', `sort 必须是 amount / gainers / losers（收到 ${String(raw)}）。`);
   }
   return found;
+}
+
+export function convertiblesSortOf(params: DatasetReadContext['params']): ConvertibleSort {
+  return listSortOf(params);
+}
+
+export function etfQuotesSortOf(params: DatasetReadContext['params']): ConvertibleSort {
+  return listSortOf(params);
 }
 
 /** JSON 里的数字；上游两张表类型不一致（`trade` 是字符串、`pricechange` 是数字）。 */
@@ -1261,8 +1289,8 @@ function positiveValueOf(value: unknown): number | undefined {
   return parsed !== undefined && parsed > 0 ? parsed : undefined;
 }
 
-/** 解析可转债的一行；关键字段缺失时 undefined（整行丢弃）。 */
-function convertibleOf(raw: Record<string, unknown>): SinaConvertibleRow | undefined {
+/** 解析列表接口的一行；关键字段缺失时 undefined（整行丢弃）。 */
+function listRowOf(raw: Record<string, unknown>): SinaListRow | undefined {
   const code = typeof raw['code'] === 'string' ? raw['code'].trim() : '';
   const name = typeof raw['name'] === 'string' ? raw['name'].trim() : '';
   const price = positiveValueOf(raw['trade']);
@@ -1308,11 +1336,33 @@ export function parseConvertiblesPayload(body: unknown): SinaConvertiblesPayload
   const rows: SinaConvertibleRow[] = [];
   for (const raw of body) {
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) continue;
-    const row = convertibleOf(raw as Record<string, unknown>);
+    const row = listRowOf(raw as Record<string, unknown>);
     if (row !== undefined) rows.push(row);
   }
   if (rows.length === 0) {
     throw new DatasetError('upstream-error', '新浪可转债没有一行能解析，接口可能已变。');
+  }
+  return { rows };
+}
+
+/**
+ * 解析场内 ETF 榜单。与可转债共用一个列表端点与一套行解析，全部丢光才是结构变了。
+ * @param body - 上游响应体（JSON 数组）。
+ * @returns ETF 行，顺序即上游的排序序。
+ * @throws DatasetError 不是数组，或没有一行能解析。
+ */
+export function parseEtfQuotesPayload(body: unknown): SinaEtfQuotesPayload {
+  if (!Array.isArray(body)) {
+    throw new DatasetError('upstream-error', '新浪 ETF 榜单响应不是 JSON 数组。');
+  }
+  const rows: SinaListRow[] = [];
+  for (const raw of body) {
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) continue;
+    const row = listRowOf(raw as Record<string, unknown>);
+    if (row !== undefined) rows.push(row);
+  }
+  if (rows.length === 0) {
+    throw new DatasetError('upstream-error', '新浪 ETF 榜单没有一行能解析，接口可能已变。');
   }
   return { rows };
 }
@@ -1347,6 +1397,35 @@ function convertibles(options: DatasetOptions): DatasetProvider {
         options,
       );
       return parseConvertiblesPayload(body);
+    },
+  };
+}
+
+/** 造 `sina:etf-quotes`。 */
+function etfQuotes(options: DatasetOptions): DatasetProvider {
+  return {
+    id: SINA_ETF_QUOTES_DATASET,
+    title: { zh: 'ETF 榜单', en: 'ETF ranking' },
+    description: {
+      zh: '按成交额或涨跌幅排序的场内 ETF（新浪基金列表）',
+      en: 'Exchange-traded funds ranked by turnover or change (Sina fund list)',
+    },
+    minIntervalMs: LIST_MIN_INTERVAL_MS,
+    cacheTtlMs: LIST_CACHE_TTL_MS,
+    maxBytes: SNAPSHOT_MAX_BYTES,
+    classifyError: classifyDatasetError,
+    params: {
+      limit: {
+        type: 'number',
+        description: `1–${CONVERTIBLES_MAX_LIMIT}，缺省 ${CONVERTIBLES_DEFAULT_LIMIT}`,
+      },
+      sort: { type: 'string', description: 'amount / gainers / losers，缺省 amount' },
+    },
+    async read(ctx: DatasetReadContext): Promise<SinaEtfQuotesPayload> {
+      const limit = etfQuotesLimitOf(ctx.params);
+      const sort = etfQuotesSortOf(ctx.params);
+      const body = await readSinaBody(ctx, sinaEtfQuotesUrl(limit, sort), 'ETF 榜单', options);
+      return parseEtfQuotesPayload(body);
     },
   };
 }

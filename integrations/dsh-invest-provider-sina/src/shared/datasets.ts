@@ -260,9 +260,14 @@ export interface SinaQuotesPayload {
   readonly unavailable: readonly string[];
 }
 
-/** 可转债列表端点（UTF-8 JSON）。 */
-export const SINA_CONVERTIBLES_URL =
+/**
+ * 新浪的「列表」端点（UTF-8 JSON）；可转债与场内 ETF 共用，靠 `node` 区分。
+ */
+export const SINA_LIST_URL =
   'https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeData';
+
+/** 旧名；可转债的调用点与测试还在用。 */
+export const SINA_CONVERTIBLES_URL = SINA_LIST_URL;
 
 /** 可转债缺省条数。 */
 export const CONVERTIBLES_DEFAULT_LIMIT = 20;
@@ -276,8 +281,11 @@ export type ConvertibleSort = 'amount' | 'gainers' | 'losers';
 /** 三种排序的取值（参数校验与错误消息共用）。 */
 export const CONVERTIBLE_SORTS: readonly ConvertibleSort[] = ['amount', 'gainers', 'losers'];
 
-/** 可转债的一行（JSON 接口给的是 UTF-8，中文名可用）。 */
-export interface SinaConvertibleRow {
+/**
+ * 列表接口的一行。可转债与场内 ETF 的字段完全相同（`trade`/`pricechange`/
+ * `changepercent`/`amount`），只是 `node` 不同。
+ */
+export interface SinaListRow {
   /** 6 位代码。 */
   readonly code: string;
   readonly name: string;
@@ -297,9 +305,23 @@ export interface SinaConvertibleRow {
   readonly marketTime?: string;
 }
 
+/** 可转债的一行。 */
+export type SinaConvertibleRow = SinaListRow;
+
 /** `sina:convertibles` 的载荷。 */
 export interface SinaConvertiblesPayload {
   readonly rows: readonly SinaConvertibleRow[];
+}
+
+/** 场内 ETF 榜单（成交额 / 涨幅 / 跌幅）。 */
+export const SINA_ETF_QUOTES_DATASET = 'sina:etf-quotes';
+
+/** 场内 ETF 的一行；字段与可转债同形（同一个列表端点）。 */
+export type SinaEtfQuoteRow = SinaListRow;
+
+/** `sina:etf-quotes` 的载荷。 */
+export interface SinaEtfQuotesPayload {
+  readonly rows: readonly SinaEtfQuoteRow[];
 }
 
 /** 指数成分（GBK HTML 回退源）。 */
