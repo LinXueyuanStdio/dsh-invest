@@ -143,7 +143,7 @@ describe('首页卡片', () => {
         name: { zh: '全球机会', en: 'Global opportunities' },
         description: { zh: '全球市场与跨境机会', en: 'Global markets and cross-border opportunities' },
         defaultSpan: 1,
-        dataset: { id: 'sina:global' },
+        dataset: { id: 'sina:global', scene: 'market:global' },
         target: { kind: 'detail' },
       },
     ]);

@@ -14,10 +14,11 @@
  * @module dsh-invest-home/host/catalog
  */
 
-import type { DatasetInfo } from 'dsh-invest';
+import type { DatasetInfo, SceneInfo } from 'dsh-invest';
 import type {
   HomeCardDatasetRef,
   HomeCardRegistration,
+  HomeCardResolved,
   HomeCardSeed,
   HomeCardView,
   LayoutRow,
@@ -50,12 +51,14 @@ export interface HomeCardRegistry {
    * @param board - 哪一个面。
    * @param layout - 当前布局行。
    * @param datasets - 核心此刻已注册的 dataset 投影。
+   * @param scenes - 核心此刻已注册的场景投影；缺省按没有场景处理。
    * @returns 按布局顺序排列的视图。
    */
   views(
     board: HomeBoard,
     layout: readonly LayoutRow[],
     datasets: readonly DatasetInfo[],
+    scenes?: readonly SceneInfo[],
   ): readonly HomeCardView[];
   /** 某个面的默认布局行:seed 顺序 + 新注册 id(注册顺序追加)。 */
   defaults(board: HomeBoard): readonly LayoutRow[];
@@ -105,15 +108,22 @@ function merge(
   };
 }
 
-/** 合并 dataset 引用;未声明时回落到 seed。 */
+/** 合并 dataset 引用;同 id 时未声明的字段回落到 seed。 */
 function mergeDataset(
   seeded: HomeCardDatasetRef | undefined,
   registered: HomeCardDatasetRef | undefined,
 ): HomeCardDatasetRef | undefined {
   if (registered === undefined) return seeded;
-  if (registered.params !== undefined) return registered;
-  if (seeded === undefined || seeded.id !== registered.id || seeded.params === undefined) return registered;
-  return { ...registered, params: seeded.params };
+  const sameId = seeded !== undefined && seeded.id === registered.id;
+  const params = registered.params ?? (sameId ? seeded?.params : undefined);
+  const scene = registered.scene ?? (sameId ? seeded?.scene : undefined);
+  const sceneParams = registered.sceneParams ?? (sameId ? seeded?.sceneParams : undefined);
+  return {
+    id: registered.id,
+    ...(params === undefined ? {} : { params }),
+    ...(scene === undefined ? {} : { scene }),
+    ...(sceneParams === undefined ? {} : { sceneParams }),
+  };
 }
 
 /** 把异常折成一句可读文本(不 value-import 核心的 describeError)。 */
@@ -161,9 +171,10 @@ export function createHomeCardRegistry(options: CreateHomeCardRegistryOptions = 
       };
     },
 
-    views(board, layout, datasets) {
+    views(board, layout, datasets, scenes = []) {
       const datasetIds = new Set(datasets.map((one) => one.id));
       const intervalById = new Map(datasets.map((one) => [one.id, one.minIntervalMs]));
+      const sceneById = new Map(scenes.map((one) => [one.id, one]));
       const views: HomeCardView[] = [];
       layout.forEach((row, position) => {
         const seeded = seedById.get(row.id);
@@ -173,22 +184,45 @@ export function createHomeCardRegistry(options: CreateHomeCardRegistryOptions = 
         // 行 id 来自某个面的布局;另一个面的行不该在这里出现(防御,不是主判据)。
         if (boardOf(source) !== board) return;
         const merged = merge(seeded, registration);
+        const wanted = merged.dataset;
+        let resolved: HomeCardResolved | undefined;
+        if (wanted !== undefined) {
+          const sceneDef = wanted.scene === undefined ? undefined : sceneById.get(wanted.scene);
+          const sceneParams = wanted.sceneParams ?? wanted.params;
+          if (sceneDef !== undefined && sceneDef.candidates.length > 0) {
+            resolved = {
+              id: sceneDef.id,
+              ...(sceneParams === undefined ? {} : { params: sceneParams }),
+              via: 'scene',
+            };
+          } else if (datasetIds.has(wanted.id)) {
+            resolved = {
+              id: wanted.id,
+              ...(wanted.params === undefined ? {} : { params: wanted.params }),
+              via: 'dataset',
+            };
+          }
+        }
+        const scene = wanted?.scene === undefined ? undefined : sceneById.get(wanted.scene);
         const available = registration !== undefined
-          && (merged.dataset === undefined || datasetIds.has(merged.dataset.id));
+          && (wanted === undefined || resolved !== undefined);
         const reason = available
           ? undefined
           : registration === undefined
             ? 'no-provider' as const
             : 'dataset-missing' as const;
-        // 有效间隔只在 dataset 真的在册时才有意义:不可用时卡片不订阅,阈值也用不上。
-        const minIntervalMs = merged.dataset === undefined
+        // 有效间隔按解析后的身份算；场景值来自 SceneInfo，避免首页重算地板。
+        const minIntervalMs = resolved === undefined
           ? undefined
-          : intervalById.get(merged.dataset.id);
+          : resolved.via === 'scene'
+            ? scene?.minIntervalMs
+            : intervalById.get(resolved.id);
         views.push({
           ...merged,
           available,
           ...(reason === undefined ? {} : { reason }),
           ...(seeded === undefined ? {} : { provider: seeded.provider }),
+          ...(resolved === undefined ? {} : { resolved }),
           ...(minIntervalMs === undefined ? {} : { minIntervalMs }),
           enabled: row.enabled,
           position,

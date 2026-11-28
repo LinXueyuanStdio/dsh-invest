@@ -9,7 +9,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement, useRef, type ReactElement } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
-import type { HomeCardData, HomeCardDatasetRef } from '../../../src/shared/cards.ts';
+import type { HomeCardData, HomeCardDatasetRef, HomeCardResolved } from '../../../src/shared/cards.ts';
 import {
   canonicalDatasetKey,
   staleAfterMs,
@@ -23,7 +23,7 @@ import { flush, mount, type Mounted } from '../helpers/kit.ts';
 interface FakeSubscription {
   readonly dataset: string;
   readonly params: unknown;
-  readonly onData: (event: { readonly data: unknown; readonly asOf: number; readonly stale?: true }) => void;
+  readonly onData: (event: { readonly data: unknown; readonly asOf: number; readonly stale?: true; readonly source?: string; readonly degraded?: true }) => void;
   readonly onError?: (error: unknown) => void;
   readonly onStatus?: (status: string) => void;
   readonly off: ReturnType<typeof vi.fn>;
@@ -34,7 +34,7 @@ interface FakeData {
   readonly subscribe: ReturnType<typeof vi.fn>;
   readonly refresh: ReturnType<typeof vi.fn>;
   readonly subs: FakeSubscription[];
-  emit(dataset: string, event: { readonly data: unknown; readonly asOf: number; readonly stale?: true }): void;
+  emit(dataset: string, event: { readonly data: unknown; readonly asOf: number; readonly stale?: true; readonly source?: string; readonly degraded?: true }): void;
   emitError(dataset: string, error: unknown): void;
   emitStatus(dataset: string, status: string): void;
 }
@@ -97,7 +97,8 @@ function stateBody(data: HomeCardData): ReactElement {
     case 'ready':
       return createElement('span', null,
         `ready:${JSON.stringify(data.value)}:${data.asOf}`
-        + `${data.stale === true ? ':stale' : ''}${data.cached === true ? ':cached' : ''}`);
+        + `${data.stale === true ? ':stale' : ''}${data.cached === true ? ':cached' : ''}`
+        + `${data.source === undefined ? '' : `:source=${data.source}`}${data.degraded === true ? ':degraded' : ''}`);
     case 'error':
       return createElement('div', null,
         createElement('span', null, data.message),
@@ -108,6 +109,7 @@ function stateBody(data: HomeCardData): ReactElement {
 interface ProbeProps {
   readonly data: InvestDataApi;
   readonly dataset?: HomeCardDatasetRef;
+  readonly resolved?: HomeCardResolved;
   readonly active: boolean;
   readonly minIntervalMs?: number;
   readonly cache?: CardCache;
@@ -118,6 +120,7 @@ function Probe(props: ProbeProps): ReactElement {
   const card = useCardData({
     data: props.data,
     ...(props.dataset === undefined ? {} : { dataset: props.dataset }),
+    ...(props.resolved === undefined ? {} : { resolved: props.resolved }),
     ...(props.minIntervalMs === undefined ? {} : { minIntervalMs: props.minIntervalMs }),
     ...(props.cache === undefined ? {} : { cache: props.cache }),
     active: props.active,
@@ -131,6 +134,7 @@ function ObservedProbe(props: ProbeProps): ReactElement {
   const card = useCardData({
     data: props.data,
     ...(props.dataset === undefined ? {} : { dataset: props.dataset }),
+    ...(props.resolved === undefined ? {} : { resolved: props.resolved }),
     active: props.active,
     targetRef: ref,
     ...(props.cache === undefined ? {} : { cache: props.cache }),
@@ -609,6 +613,82 @@ function makeCache(options: {
     },
   };
 }
+
+describe('场景解析', () => {
+  it('subscribes the resolved scene id and params instead of the fallback dataset', async () => {
+    vi.useFakeTimers();
+    const data = makeData();
+    mounted = mount(createElement(Probe, {
+      data: data.api,
+      dataset: { id: 'sina:global' },
+      resolved: { id: 'market:global', params: { market: 'global' }, via: 'scene' },
+      active: true,
+    }));
+    await advance(300);
+    expect(data.subscribe).toHaveBeenCalledTimes(1);
+    expect(data.subscribe.mock.calls[0]?.[0]).toBe('market:global');
+    expect(data.subscribe.mock.calls[0]?.[1]).toEqual({ market: 'global' });
+
+    await flush(() => { data.emit('market:global', { data: { ok: true }, asOf: 5 }); });
+    expect(mounted.text()).toBe('ready:{"ok":true}:5');
+  });
+
+  it('passes source and degraded through the ready state', async () => {
+    vi.useFakeTimers();
+    const data = makeData();
+    mounted = mount(createElement(Probe, {
+      data: data.api,
+      resolved: { id: 'market:global', via: 'scene' },
+      active: true,
+    }));
+    await advance(300);
+    await flush(() => {
+      data.emit('market:global', { data: { n: 1 }, asOf: 7, source: 'sina:global', degraded: true });
+    });
+    expect(mounted.text()).toBe('ready:{"n":1}:7:source=sina:global:degraded');
+  });
+
+  it('seeds from the fallback dataset cache when the scene cache is cold', async () => {
+    vi.useFakeTimers();
+    const data = makeData();
+    const hits = new Map<string, CachedCardFrame>([[
+      cardCacheKeyOf('sina:global', {}),
+      { data: { n: 0 }, asOf: 1, cachedAt: 2 },
+    ]]);
+    const fake = makeCache({ hits });
+    mounted = mount(createElement(Probe, {
+      data: data.api,
+      dataset: { id: 'sina:global' },
+      resolved: { id: 'market:global', via: 'scene' },
+      active: true,
+      cache: fake.cache,
+    }));
+
+    await flush();
+    expect(mounted.text()).toBe('ready:{"n":0}:1:stale:cached');
+
+    await advance(300);
+    await flush(() => { data.emit('market:global', { data: { n: 1 }, asOf: 5 }); });
+    expect(mounted.text()).toBe('ready:{"n":1}:5');
+    expect(fake.saves[0]?.dataset).toBe('market:global');
+  });
+
+  it('retries through the resolved identity', async () => {
+    vi.useFakeTimers();
+    const data = makeData();
+    mounted = mount(createElement(Probe, {
+      data: data.api,
+      dataset: { id: 'sina:global' },
+      resolved: { id: 'market:global', via: 'scene' },
+      active: true,
+    }));
+    await advance(300);
+    await flush(() => { data.emitError('market:global', { code: 'upstream-error', message: '上游挂了' }); });
+    const retry = buttonNamed(mounted, DICT_ZH['card.retry']);
+    await flush(() => { retry?.click(); });
+    expect(data.refresh).toHaveBeenCalledWith('market:global', {});
+  });
+});
 
 describe('缓存', () => {
   it('先渲染缓存(带 cached/stale),推送到达后覆盖并写回', async () => {

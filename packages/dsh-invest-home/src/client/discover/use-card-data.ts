@@ -28,7 +28,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import { cardCacheKeyOf } from '../../shared/card-cache.ts';
-import type { HomeCardData, HomeCardDatasetRef } from '../../shared/cards.ts';
+import type { HomeCardData, HomeCardDatasetRef, HomeCardResolved } from '../../shared/cards.ts';
 import { defaultCardCache, type CardCache } from './cache.ts';
 
 /** 挂载防抖:首屏一屏内的卡不必在同一毫秒一起订阅。 */
@@ -68,13 +68,17 @@ interface Frame {
   readonly data: unknown;
   readonly asOf: number;
   readonly stale?: true;
+  readonly source?: string;
+  readonly degraded?: true;
 }
 
 /** hook 选项。 */
 export interface UseCardDataOptions {
   /** 浏览器数据面(只有推送)。 */
   readonly data: InvestDataApi;
-  /** 卡片声明的 dataset;没有时返回 `static`,不订阅。 */
+  /** 宿主解析后的实际订阅身份;缺省回落到 `dataset`。 */
+  readonly resolved?: HomeCardResolved;
+  /** 卡片声明的 dataset;没有 `resolved` 时直接订阅它。 */
   readonly dataset?: HomeCardDatasetRef;
   /** 发现 tab 是否活跃;为假时不订阅并释放已有订阅。 */
   readonly active: boolean;
@@ -99,7 +103,7 @@ export interface UseCardDataOptions {
  * @param dataset - 卡片声明的 dataset。
  * @returns 稳定的键。
  */
-export function canonicalDatasetKey(dataset: HomeCardDatasetRef): string {
+export function canonicalDatasetKey(dataset: HomeCardDatasetRef | HomeCardResolved): string {
   // 键的规范化只在 `shared/card-cache` 存一份:宿主 SQLite 主键与浏览器 Map 必须
   // 逐字相同,各写一份迟早会在「同一个 dataset,参数键序不同」上演成两套缓存。
   return cardCacheKeyOf(dataset.id, dataset.params ?? {});
@@ -116,6 +120,8 @@ function cardDataOf(frame: Frame | undefined): HomeCardData {
     value: frame.data,
     asOf,
     ...(frame.stale === true ? { stale: true as const } : {}),
+    ...(frame.source === undefined ? {} : { source: frame.source }),
+    ...(frame.degraded === true ? { degraded: true as const } : {}),
   };
 }
 
@@ -130,7 +136,7 @@ function cardDataOf(frame: Frame | undefined): HomeCardData {
  * @param dataset - 这条 demand 的 dataset;没有 dataset 的卡是 `static`。
  * @returns 可立即用的视图;store 里没有这一帧时为 undefined。
  */
-function seedOf(data: InvestDataApi, dataset: HomeCardDatasetRef | undefined): HomeCardData | undefined {
+function seedOf(data: InvestDataApi, dataset: HomeCardDatasetRef | HomeCardResolved | undefined): HomeCardData | undefined {
   if (dataset === undefined) return { status: 'static' };
   let event: unknown;
   try {
@@ -145,6 +151,8 @@ function seedOf(data: InvestDataApi, dataset: HomeCardDatasetRef | undefined): H
     data: record['data'],
     asOf: typeof record['asOf'] === 'number' && Number.isFinite(record['asOf']) ? record['asOf'] : Date.now(),
     ...(record['stale'] === true ? { stale: true as const } : {}),
+    ...(typeof record['source'] === 'string' ? { source: record['source'] } : {}),
+    ...(record['degraded'] === true ? { degraded: true as const } : {}),
   });
 }
 
@@ -191,17 +199,25 @@ function observeTarget(targetRef: UseCardDataOptions['targetRef']): boolean {
  */
 export function useCardData(options: UseCardDataOptions): HomeCardData {
   const { data, dataset, active, targetRef, locale, minIntervalMs } = options;
+  const target = options.resolved ?? dataset;
   const cache = options.cache ?? defaultCardCache;
-  const key = dataset === undefined ? '' : canonicalDatasetKey(dataset);
+  const key = target === undefined ? '' : canonicalDatasetKey(target);
+  const fallbackKey = dataset === undefined || options.resolved === undefined ? '' : canonicalDatasetKey(dataset);
   const staleAfter = staleAfterMs(minIntervalMs);
 
   // retry 与定时器回调都读最新的 data/dataset/locale;不捕获旧闭包。
   const dataRef = useRef(data);
-  const datasetRef = useRef(dataset);
+  const dataTargetRef = useRef(target);
+  const fallbackRef = useRef(options.resolved === undefined ? undefined : dataset);
   const localeRef = useRef(locale);
 
+  // 场景优先；迁移期先从兜底 dataset 的 store 帧/缓存取种子，避免首帧前闪空。
+  const seedCard = (): HomeCardData | undefined =>
+    seedOf(data, target)
+    ?? (options.resolved === undefined || dataset === undefined ? undefined : seedOf(data, dataset));
+
   const [state, setState] = useState<HomeCardData>(() =>
-    seedOf(data, dataset) ?? (dataset === undefined ? { status: 'static' } : { status: 'loading' }));
+    seedCard() ?? (target === undefined ? { status: 'static' } : { status: 'loading' }));
   const stateRef = useRef(state);
   /*
    * 换 dataset 时**在渲染期**重置(React 的「跟随 props 调整 state」模式):
@@ -211,8 +227,7 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
   const [renderedKey, setRenderedKey] = useState(key);
   if (renderedKey !== key) {
     setRenderedKey(key);
-    setState(seedOf(data, dataset)
-      ?? (dataset === undefined ? { status: 'static' } : { status: 'loading' }));
+    setState(seedCard() ?? (target === undefined ? { status: 'static' } : { status: 'loading' }));
   }
 
   /*
@@ -223,12 +238,15 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
    * 后者让外框能说清「这是上次看到的」,第一帧推送到达后两者一起消失。
    */
   useEffect(() => {
-    const current = dataset;
+    const current = target;
     if (current === undefined || cache === undefined) return undefined;
     let cancelled = false;
     const apply = (): void => {
       if (cancelled) return;
-      const hit = cache.read(current.id, current.params ?? {});
+      // resolved 优先；迁移期再读一次兜底 dataset 的快照，避免第一帧前整排空卡。
+      const fallback = fallbackRef.current;
+      const hit = cache.read(current.id, current.params ?? {})
+        ?? (fallback === undefined ? undefined : cache.read(fallback.id, fallback.params ?? {}));
       if (hit === undefined) return;
       const state = stateRef.current;
       if (state.status === 'ready' || state.status === 'empty') return;
@@ -244,13 +262,14 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
     };
     void cache.load().then(apply, apply);
     return () => { cancelled = true; };
-  }, [cache, key]);
+  }, [cache, key, fallbackKey]);
 
   // 每个 commit 同步一次 ref。放在所有其它 effect 之前:订阅 effect 与 retry 在
   // 同一次 commit 里读到的都是刚提交的值,而不是尚未生效的下一次渲染。
   useEffect(() => {
     dataRef.current = data;
-    datasetRef.current = dataset;
+    dataTargetRef.current = target;
+    fallbackRef.current = options.resolved === undefined ? undefined : dataset;
     localeRef.current = locale;
     stateRef.current = state;
   });
@@ -262,7 +281,7 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
   const armRef = useRef<(() => void) | undefined>(undefined);
 
   const retry = useCallback((): void => {
-    const current = datasetRef.current;
+    const current = dataTargetRef.current;
     if (current === undefined) return;
     const loading: HomeCardData = { status: 'loading' };
     // 先更新 ref:同一 tick 内紧跟的 onStatus('down') 不该把刚点下的重试又判成错误。
@@ -339,7 +358,7 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
   }, [targetRef, active, docVisible]);
 
   useEffect(() => {
-    const current = datasetRef.current;
+    const current = dataTargetRef.current;
     if (current === undefined || !active || !visible || !docVisible) {
       armRef.current = undefined;
       return undefined;

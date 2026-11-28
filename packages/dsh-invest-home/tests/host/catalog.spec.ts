@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import type { DatasetInfo, LocalizedText } from 'dsh-invest';
+import type { DatasetInfo, LocalizedText, SceneInfo } from 'dsh-invest';
 import type { HomeCardRegistration } from '../../src/shared/cards.ts';
 import { HOME_CARD_SEED } from '../../src/shared/catalog.ts';
 import { createHomeCardRegistry } from '../../src/host/catalog.ts';
@@ -155,6 +155,99 @@ describe('可用性', () => {
     expect(registry.views('discover', layout, []).find((one) => one.id === 'acme:ticker')?.reason).toBe('dataset-missing');
     expect(registry.views('discover', layout, [dataset('acme:ticker')]).find((one) => one.id === 'acme:ticker')?.available).toBe(true);
     expect(registry.views('discover', layout, []).find((one) => one.id === 'acme:ticker')?.reason).toBe('dataset-missing');
+  });
+});
+
+describe('场景解析', () => {
+  /** 一份场景投影。 */
+  function scene(id: string, candidates: readonly string[], minIntervalMs = 30_000): SceneInfo {
+    return { id, version: 1, title: text(id), candidates, minIntervalMs };
+  }
+
+  it('prefers a registered scene with candidates over the fallback dataset', () => {
+    const registry = createHomeCardRegistry({ warn: () => {} });
+    registry.register(registration('tencent:global', {
+      dataset: { id: 'sina:global', scene: 'market:global' },
+    }));
+    const view = registry
+      .views('discover', seedRows(), [], [scene('market:global', ['sina:global'], 30_000)])
+      .find((one) => one.id === 'tencent:global');
+    expect(view).toMatchObject({
+      available: true,
+      resolved: { id: 'market:global', via: 'scene' },
+      minIntervalMs: 30_000,
+    });
+  });
+
+  it('falls back to the dataset when the scene has no candidates', () => {
+    const registry = createHomeCardRegistry({ warn: () => {} });
+    registry.register(registration('tencent:global', {
+      dataset: { id: 'sina:global', scene: 'market:global' },
+    }));
+    const view = registry
+      .views('discover', seedRows(), [dataset('sina:global')], [scene('market:global', [])])
+      .find((one) => one.id === 'tencent:global');
+    expect(view).toMatchObject({
+      available: true,
+      resolved: { id: 'sina:global', via: 'dataset' },
+      minIntervalMs: 5000,
+    });
+  });
+
+  it('is unavailable when neither the scene nor the dataset is registered', () => {
+    const registry = createHomeCardRegistry({ warn: () => {} });
+    registry.register(registration('tencent:global', {
+      dataset: { id: 'sina:global', scene: 'market:global' },
+    }));
+    const view = registry.views('discover', seedRows(), [], []).find((one) => one.id === 'tencent:global');
+    expect(view).toMatchObject({ available: false, reason: 'dataset-missing' });
+    expect(view?.resolved).toBeUndefined();
+  });
+
+  it('uses sceneParams when the scene and dataset take different params', () => {
+    const registry = createHomeCardRegistry({ warn: () => {} });
+    registry.register(registration('acme:valuation', {
+      dataset: {
+        id: 'acme:valuation-dataset',
+        params: { limit: 1 },
+        scene: 'acme:valuation',
+        sceneParams: { market: 'cn', index: '000300' },
+      },
+    }));
+    const view = registry
+      .views('discover', [...seedRows(), { id: 'acme:valuation', enabled: true, span: 1 }], [], [scene('acme:valuation', ['acme:valuation-dataset'])])
+      .find((one) => one.id === 'acme:valuation');
+    expect(view?.resolved).toEqual({
+      id: 'acme:valuation',
+      params: { market: 'cn', index: '000300' },
+      via: 'scene',
+    });
+  });
+
+  it('inherits the seed scene on the same id and drops it when the id changes', () => {
+    const seed = [{
+      id: 'acme:card',
+      name: text('acme'),
+      description: text('acme'),
+      defaultOrder: 1,
+      defaultSpan: 1 as const,
+      dataset: { id: 'acme:base', scene: 'market:global' },
+      provider: 'acme',
+    }];
+    const rows = [{ id: 'acme:card', enabled: true, span: 1 as const }];
+    const sceneList = [scene('market:global', ['acme:base'])];
+
+    const inherited = createHomeCardRegistry({ seed, warn: () => {} });
+    inherited.register(registration('acme:card', { dataset: { id: 'acme:base' } }));
+    expect(inherited.views('discover', rows, [dataset('acme:base')], sceneList)
+      .find((one) => one.id === 'acme:card')?.resolved)
+      .toEqual({ id: 'market:global', via: 'scene' });
+
+    const changed = createHomeCardRegistry({ seed, warn: () => {} });
+    changed.register(registration('acme:card', { dataset: { id: 'acme:other' } }));
+    expect(changed.views('discover', rows, [dataset('acme:other')], sceneList)
+      .find((one) => one.id === 'acme:card')?.resolved)
+      .toEqual({ id: 'acme:other', via: 'dataset' });
   });
 });
 
