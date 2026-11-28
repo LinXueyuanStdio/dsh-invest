@@ -16,12 +16,12 @@
 import {
   DATASET_FLOOR_MS,
   datasetTopicKey,
-  isDatasetId,
   type DatasetEvent,
   type DatasetProvider,
 } from '../../../shared/invest/dataset.ts';
 import type { DatasetHub } from '../../invest/datasets/hub.ts';
 import { declaredVersions, validatePayload } from '../../invest/datasets/schema.ts';
+import { isSceneId } from '../../../shared/invest/scene.ts';
 import type { SceneReadPort } from '../../invest/scenes/port.ts';
 import type { TopicSink } from '../../invest/hub/topics.ts';
 import type { MuxPlanner } from '../broker.ts';
@@ -57,8 +57,14 @@ export function normalizeDatasetKey(raw: unknown): DatasetKey {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) badArgs('key 必须是对象');
   const row = raw as Record<string, unknown>;
   const dataset = row['dataset'];
-  if (typeof dataset !== 'string' || !isDatasetId(dataset)) {
-    badArgs('dataset 需要 <plugin>:<local> 形状的 id');
+  /*
+   * key 是「主题 id」：dataset id 或场景 id。场景是虚拟 dataset，客户端直接发它，
+   * 而场景 id 允许多一段平面（`home:ranking:<id>`、`bars:history:stock:cn`）。
+   * 只认 dataset 形状会把它们打成 bad-args；isSceneId 的字符集与 dataset id 相同，
+   * 只是多允许冒号后的平面段。
+   */
+  if (typeof dataset !== 'string' || !isSceneId(dataset)) {
+    badArgs('dataset / 场景 id 需要 <plugin>:<local> 形状的 id');
   }
   const params = row['params'];
   if (params !== undefined && (typeof params !== 'object' || params === null || Array.isArray(params))) {

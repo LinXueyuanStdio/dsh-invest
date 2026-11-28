@@ -90,6 +90,9 @@ function request(key: unknown, schemaVersion?: number): MuxOpenRequest {
 describe('key 归一', () => {
   test('dataset 必须是 <plugin>:<local>，params 必须是对象', () => {
     expect(normalizeDatasetKey({ dataset: 'x:y' })).toEqual({ dataset: 'x:y' });
+    // 场景是虚拟 dataset,客户端直接发场景 id;场景 id 允许多段(`home:ranking:<id>`)。
+    expect(normalizeDatasetKey({ dataset: 'home:ranking:eastmoney.a-share-gainers' }))
+      .toEqual({ dataset: 'home:ranking:eastmoney.a-share-gainers' });
     expect(normalizeDatasetKey({ dataset: 'x:y', params: { limit: 1 } })).toEqual({ dataset: 'x:y', params: { limit: 1 } });
     for (const bad of [undefined, [], {}, { dataset: 'nope' }, { dataset: 'x:y', params: [] }, { dataset: 'x:y', params: 1 }]) {
       expect(() => normalizeDatasetKey(bad)).toThrow();
@@ -131,6 +134,21 @@ describe('版本协商', () => {
     const { hub } = fakeHub();
     await expect(createDatasetPlanner({ hub, providerOf: () => undefined })(request({ dataset: 'x:none' })))
       .rejects.toMatchObject({ code: 'not-covered' });
+  });
+
+  test('多段场景 id 交给场景表,不按 dataset 形状拒绝', async () => {
+    const { hub, calls } = fakeHub();
+    const rec = recorder();
+    const plan = await createDatasetPlanner({
+      hub,
+      providerOf: () => undefined,
+      scenes: { has: (id) => id === 'home:ranking:eastmoney.a-share-gainers', floorMs: () => 5_000 },
+    })({ ...request({ dataset: 'home:ranking:eastmoney.a-share-gainers', params: { limit: 100 } }), sink: rec.sink });
+    const handle = await plan.open(rec.sink);
+    expect(calls[0]?.dataset).toBe('home:ranking:eastmoney.a-share-gainers');
+    expect(handle.mode).toBe('poll');
+    expect(handle.intervalMs).toBeGreaterThanOrEqual(1_000);
+    handle.stop();
   });
 });
 
