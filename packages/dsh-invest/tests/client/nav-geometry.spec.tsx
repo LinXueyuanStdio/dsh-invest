@@ -10,7 +10,7 @@
 import { createElement } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { InvestTab } from '../../src/client/components/invest-tab.tsx';
-import type { NavGeometry } from '../../src/client/invest/nav-geometry.ts';
+import { navPopoverPlacement, type NavGeometry } from '../../src/client/invest/nav-geometry.ts';
 import { createInvestNav } from '../../src/client/invest/nav.ts';
 import { createLocaleSource } from '../../src/client/locale-source.ts';
 import { getShell, mountShell } from '../../src/client/shell.ts';
@@ -160,5 +160,59 @@ describe('导航几何透传', () => {
       view.unmount();
       detach();
     }
+  });
+});
+
+describe('navPopoverPlacement', () => {
+  test('竖栏：浮层贴按钮右侧，高度受容器下缘约束', () => {
+    const placement = navPopoverPlacement('rail', {
+      left: 8, top: 100, width: 60, height: 52,
+    }, { width: 900, height: 800 });
+    expect(placement).toEqual({
+      left: 76,
+      width: 320,
+      top: 100,
+      bottom: null,
+      maxHeight: 692,
+    });
+  });
+
+  test('竖栏：按钮贴近底部时把浮层上移，保住上下可滚动的区域', () => {
+    const placement = navPopoverPlacement('rail', {
+      left: 8, top: 760, width: 60, height: 52,
+    }, { width: 900, height: 800 });
+    expect(placement.top).toBe(672);
+    expect(placement.maxHeight).toBe(120);
+  });
+
+  test('底部横栏：浮层放到按钮上方，宽屏也给可读宽度', () => {
+    const placement = navPopoverPlacement('bottom', {
+      left: 160, top: 730, width: 56, height: 48,
+    }, { width: 390, height: 800 });
+    expect(placement).toEqual({
+      left: 28,
+      width: 320,
+      top: null,
+      bottom: 78,
+      maxHeight: 360,
+    });
+  });
+
+  test('底部横栏：屏幕矮时可用高度跟着锚点上方收缩', () => {
+    const placement = navPopoverPlacement('bottom', {
+      left: 20, top: 300, width: 56, height: 48,
+    }, { width: 390, height: 800 });
+    expect(placement.maxHeight).toBe(284);
+    expect(placement.bottom).toBe(508);
+  });
+
+  test('还没量到尺寸（jsdom）时也给出确定值，不产生 NaN', () => {
+    const placement = navPopoverPlacement('rail', {
+      left: 0, top: 0, width: 0, height: 0,
+    }, { width: 0, height: 0 });
+    expect(placement.left).toBe(8);
+    expect(placement.width).toBe(160);
+    expect(placement.maxHeight).toBe(0);
+    expect(Number.isFinite(placement.top)).toBe(true);
   });
 });

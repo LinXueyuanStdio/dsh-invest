@@ -583,6 +583,222 @@ const CSS = `
   height: auto;
 }
 
+/* ---------- 导航按钮的悬停/再次点击浮层（图表快捷切换） ---------- */
+
+/*
+ * 落点由 InvestApp/InvestNav 量触发按钮后以内联 left/top/bottom/width/maxHeight
+ * 给出；这里只负责材质、内部排版与滚动。竖栏浮层在按钮右侧，底部横栏在按钮上方
+ * （样式靠 data-dock 区分方向，位置本身不写死）。
+ */
+.dsh-invest-nav-popover {
+  position: absolute;
+  z-index: 15;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow: hidden;
+  padding: 8px;
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
+  box-shadow: var(--dsw-elevation-prominent, 0 12px 32px rgba(0, 0, 0, 0.3));
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-nav-popover-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 2px 5px 4px;
+}
+
+.dsh-invest-nav-popover-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-nav-popover-count {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.12));
+  font-size: 9.5px;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-nav-popover-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  cursor: pointer;
+}
+
+.dsh-invest-nav-popover-close:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-nav-popover-close:focus-visible,
+.dsh-invest-nav-popover-item:focus-visible,
+.dsh-invest-nav-popover-retry:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
+  outline-offset: -1px;
+}
+
+/*
+ * 列表自己滚：外层的 maxHeight 是「容器里还剩多少高」，超出就把这一块变成
+ * 可上下滑的区域，标题与关闭按钮留在顶部不跟着走。
+ */
+.dsh-invest-nav-popover-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.dsh-invest-nav-popover-item {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 7px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-invest-nav-popover-item:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+}
+
+.dsh-invest-nav-popover-item:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.dsh-invest-nav-popover-item[data-active='true'] {
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 12%, transparent);
+  color: var(--dsw-alias-state-business-primary, #4d6bfe);
+}
+
+.dsh-invest-nav-popover-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #fff;
+  background: #8a8f98;
+}
+
+.dsh-invest-nav-popover-avatar[data-tone='0'] { background: #f7931a; }
+.dsh-invest-nav-popover-avatar[data-tone='1'] { background: #627eea; }
+.dsh-invest-nav-popover-avatar[data-tone='2'] { background: #14b8a6; }
+.dsh-invest-nav-popover-avatar[data-tone='3'] { background: #8b5cf6; }
+.dsh-invest-nav-popover-avatar[data-tone='4'] { background: #ef4444; }
+.dsh-invest-nav-popover-avatar[data-tone='5'] { background: #0ea5e9; }
+
+.dsh-invest-nav-popover-text {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.dsh-invest-nav-popover-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.dsh-invest-nav-popover-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 9.5px;
+  line-height: 1.2;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-nav-popover-broken {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--dsw-alias-state-warning-primary, #f59e0b);
+}
+
+.dsh-invest-nav-popover-check {
+  flex: none;
+  color: var(--dsw-alias-state-business-primary, #4d6bfe);
+}
+
+.dsh-invest-nav-popover-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 5px 6px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-nav-popover-state[data-error='true'] {
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-nav-popover-detail {
+  flex-basis: 100%;
+  font-size: 10.5px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-nav-popover-retry {
+  min-height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dsh-invest-nav-popover-retry:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+}
+
 /* ---------- 自定义导航弹层（底部 bottom sheet / 左侧 left sheet） ---------- */
 
 .dsh-invest-nav-editor-layer {
