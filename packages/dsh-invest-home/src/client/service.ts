@@ -14,6 +14,7 @@ import type {
   HOME_DISCOVER_SLOT,
   HOME_HOTBOARD_CARDS_SLOT,
   HOME_HOTBOARD_SLOT,
+  HOME_RANKINGS_SLOT,
   HOME_TABS_SLOT,
 } from './constants.ts';
 
@@ -109,3 +110,5 @@ export type HomeCardDetailsSlotName = typeof HOME_CARD_DETAILS_SLOT;
 export type HomeHotBoardSlotName = typeof HOME_HOTBOARD_SLOT;
 /** 热榜卡片席位名(`list`):下游加一张列表卡片时注册到这里。 */
 export type HomeHotBoardCardsSlotName = typeof HOME_HOTBOARD_CARDS_SLOT;
+/** 榜单席位名(`list`):一条榜一个条目。 */
+export type HomeRankingsSlotName = typeof HOME_RANKINGS_SLOT;
