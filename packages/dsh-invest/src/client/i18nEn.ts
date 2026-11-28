@@ -1717,6 +1717,8 @@ export const DICT_EN = {
   'pluginGroup.predictionDesc': 'Probability markets for event contracts.',
   'pluginGroup.news': 'News · Filings',
   'pluginGroup.newsDesc': 'Filings, news and RSS.',
+  'pluginGroup.macro': 'Macro',
+  'pluginGroup.macroDesc': 'Rates, inflation and central-bank policy.',
   'pluginGroup.futures': 'Futures',
   'pluginGroup.futuresDesc': 'Positioning reports and commodity prices.',
   'pluginGroup.discovery': 'Discovery · Community',

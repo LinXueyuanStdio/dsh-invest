@@ -10,7 +10,7 @@
 import type { LocalizedText } from '../shared/locale.ts';
 
 /** 分组 id。顺序即页面顺序。 */
-export type ProviderGroupId = 'a-share' | 'global-equity' | 'crypto' | 'prediction' | 'news' | 'futures' | 'discovery' | 'workbench';
+export type ProviderGroupId = 'a-share' | 'global-equity' | 'crypto' | 'prediction' | 'news' | 'macro' | 'futures' | 'discovery' | 'workbench';
 
 /** 一行能标的能力；文案在字典里（`chip.*`）。 */
 export type ProviderChip =
@@ -64,6 +64,7 @@ export const PROVIDER_GROUPS: readonly ProviderGroup[] = [
   { id: 'crypto', order: 30, titleKey: 'pluginGroup.crypto', descriptionKey: 'pluginGroup.cryptoDesc' },
   { id: 'prediction', order: 40, titleKey: 'pluginGroup.prediction', descriptionKey: 'pluginGroup.predictionDesc' },
   { id: 'news', order: 50, titleKey: 'pluginGroup.news', descriptionKey: 'pluginGroup.newsDesc' },
+  { id: 'macro', order: 55, titleKey: 'pluginGroup.macro', descriptionKey: 'pluginGroup.macroDesc' },
   { id: 'futures', order: 57, titleKey: 'pluginGroup.futures', descriptionKey: 'pluginGroup.futuresDesc' },
   { id: 'discovery', order: 60, titleKey: 'pluginGroup.discovery', descriptionKey: 'pluginGroup.discoveryDesc' },
   { id: 'workbench', order: 70, titleKey: 'pluginGroup.workbench', descriptionKey: 'pluginGroup.workbenchDesc' },
@@ -318,6 +319,36 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '加密新闻 RSS；免 Key。', en: 'Crypto news RSS; no key needed.' },
     coverage: { zh: '加密新闻 RSS；免 Key', en: 'Crypto news RSS; no key needed' },
     docs: `${REPO}/integrations/dsh-invest-provider-theblock`,
+  },
+  {
+    package: 'dsh-invest-provider-federal-reserve',
+    title: { zh: '美联储利率数据', en: 'Federal Reserve rates' },
+    group: 'macro',
+    order: 10,
+    chips: ['snapshot'],
+    summary: { zh: '美国国债收益率曲线与 SOFR/EFFR 日频利率；免 Key。', en: 'US Treasury yield curve plus daily SOFR/EFFR; no key needed.' },
+    coverage: { zh: 'H.15 国债收益率（1m–30y，按期限取一列）与纽约联储 SOFR/EFFR', en: 'H.15 Treasury yields (1m–30y, one maturity per read) and NY Fed SOFR/EFFR' },
+    docs: `${REPO}/integrations/dsh-invest-provider-federal-reserve`,
+  },
+  {
+    package: 'dsh-invest-provider-ecb',
+    title: { zh: '欧洲央行数据', en: 'ECB' },
+    group: 'macro',
+    order: 20,
+    chips: ['snapshot'],
+    summary: { zh: '欧元区收益率曲线、关键利率与 HICP 同比；免 Key。', en: 'Euro-area yield curve, key rates and HICP headline inflation; no key needed.' },
+    coverage: { zh: 'AAA 收益率曲线（2Y/5Y/10Y）、关键利率（MRO/DFR/MLF）与 HICP 同比', en: 'AAA yield curve (2Y/5Y/10Y), key rates (MRO/DFR/MLF) and HICP annual rate' },
+    docs: `${REPO}/integrations/dsh-invest-provider-ecb`,
+  },
+  {
+    package: 'dsh-invest-provider-bis',
+    title: { zh: '国际清算银行数据', en: 'BIS' },
+    group: 'macro',
+    order: 30,
+    chips: ['fundamental'],
+    summary: { zh: '央行政策利率、信贷缺口、房价与实际有效汇率；免 Key。', en: 'Policy rates, credit gap, house prices and real effective exchange rates; no key needed.' },
+    coverage: { zh: 'BIS SDMX：WS_CBPOL / WS_CREDIT_GAP / WS_SPP / WS_EER，按经济体取序列', en: 'BIS SDMX: WS_CBPOL / WS_CREDIT_GAP / WS_SPP / WS_EER, one economy per read' },
+    docs: `${REPO}/integrations/dsh-invest-provider-bis`,
   },
   {
     package: 'dsh-invest-provider-cftc',
