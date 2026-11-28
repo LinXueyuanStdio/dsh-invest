@@ -42,6 +42,15 @@ const REAL = [
 /** 目录里有、但这版没有数据源的 0 个位置(全球机会已接真数据)。 */
 const PLACEHOLDERS: readonly string[] = [];
 
+/** 默认布局必须一直在的核心卡（其余卡随已注册数据源增长，不锁数量）。 */
+const CORE = [
+  'eastmoney:today',
+  'eastmoney:hot-stocks',
+  'tencent:turnover',
+  'tencent:global',
+  'eastmoney:data-center',
+] as const;
+
 /**
  * 每张真卡 body 根上的「客户端组件已挂载」标记。
  *
@@ -128,14 +137,17 @@ async function openCustomize(page: Page): Promise<Locator> {
  */
 async function ensureDefaultLayout(page: Page): Promise<void> {
   const order = await visibleOrder(page);
-  const defaultOrder = order.includes('eastmoney:limit-up')
-    && order.indexOf('eastmoney:hot-stocks') < order.indexOf('eastmoney:hot-sectors')
-    && order.length === 10;
+  const hasCore = CORE.every((id) => order.includes(id));
+  const defaultOrder = hasCore
+    && order.indexOf('eastmoney:hot-stocks') < order.indexOf('eastmoney:hot-sectors');
   if (defaultOrder) return;
   const dialog = await openCustomize(page);
   await dialog.getByRole('button', { name: RESET }).click();
   await expect(dialog).toBeHidden({ timeout: 15_000 });
-  await expect.poll(async () => (await visibleOrder(page)).length, { timeout: 15_000 }).toBe(10);
+  await expect.poll(async () => {
+    const next = await visibleOrder(page);
+    return CORE.every((id) => next.includes(id));
+  }, { timeout: 15_000 }).toBe(true);
 }
 
 test.describe('US-2 首页发现卡片', () => {
@@ -293,6 +305,10 @@ test.describe('US-2 首页发现卡片', () => {
     await settleCard(page, global);
     await shot(page, testInfo, 'us2-global', false);
     if (await global.getAttribute('data-card-state') === 'ready') {
+      // 场景链路：market:global 在册时卡片走场景，实际数据源仍是 sina:global。
+      const frame = global.locator('article.dsh-invest-home-card');
+      await expect(frame).toHaveAttribute('data-via', 'scene');
+      await expect(frame).toHaveAttribute('data-source', 'sina:global');
       await expect(global.locator('[data-global-asset]')).toHaveCount(7);
       await expect(global).toContainText(/数据来源：新浪财经|Source: Sina Finance/);
       await global.locator('.dsh-invest-home-card-title').click();
@@ -459,7 +475,10 @@ test.describe('US-2 首页发现卡片', () => {
       const reset = await openCustomize(page);
       await reset.getByRole('button', { name: RESET }).click();
       await expect(reset).toBeHidden({ timeout: 15_000 });
-      await expect.poll(async () => (await visibleOrder(page)).length, { timeout: 15_000 }).toBe(10);
+      await expect.poll(async () => {
+        const next = await visibleOrder(page);
+        return CORE.every((id) => next.includes(id));
+      }, { timeout: 15_000 }).toBe(true);
     }
 
     const card = slot(page, 'eastmoney:data-center');
@@ -629,7 +648,8 @@ test.describe('US-2 首页发现卡片', () => {
     // ── 全部关掉 → 网格位置换成一句可断言的空态 ──────────────────────
     const dialog = await openCustomize(page);
     const rows = dialog.locator('.dsh-invest-home-customize-row');
-    await expect(rows).toHaveCount(10);
+    // 不锁卡数：默认布局会随已注册的数据源增长，但核心卡必须都在。
+    await expect.poll(() => rows.count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(CORE.length);
     for (let index = 0; index < await rows.count(); index += 1) {
       const toggle = rows.nth(index).getByRole('switch');
       if (await toggle.getAttribute('aria-checked') === 'true') await toggle.click();
@@ -648,7 +668,10 @@ test.describe('US-2 首页发现卡片', () => {
     await restore.getByRole('button', { name: RESET }).click();
     await expect(restore).toBeHidden({ timeout: 15_000 });
     await expect(empty).toBeHidden({ timeout: 15_000 });
-    await expect.poll(async () => (await visibleOrder(page)).length, { timeout: 15_000 }).toBe(10);
+    await expect.poll(async () => {
+      const next = await visibleOrder(page);
+      return CORE.every((id) => next.includes(id));
+    }, { timeout: 15_000 }).toBe(true);
 
     // ── 深色:同一份 DOM 只换令牌,卡片仍可读 ─────────────────────────
     await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', ''); });
