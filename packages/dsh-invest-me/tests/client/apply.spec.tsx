@@ -76,7 +76,7 @@ function makeHost(options: { omitNav?: boolean; omitPages?: boolean; omitActions
     },
     get: (id: string) => navEntries.find((entry) => entry['id'] === id),
     list: () => [...navEntries],
-    has: (id: string) => id === 'assets' || navEntries.some((entry) => entry['id'] === id),
+    has: (id: string) => navEntries.some((entry) => entry['id'] === id),
     subscribe: () => () => undefined,
     show: vi.fn(() => true),
     attachHost: () => () => undefined,
@@ -220,12 +220,12 @@ describe('浏览器半入口', () => {
     expect(typeof entry['component']).toBe('function');
   });
 
-  it('首批六条条目走公开席位路径,priority 1000 让所属插件接管', () => {
+  it('首批三条条目走公开席位路径,priority 1000 让所属插件接管', () => {
     const host = makeHost();
     apply(host.ctx);
     const items = host.registrations.filter((entry) => entry.spec['name'] === ME_ITEMS_SLOT);
     expect(items.map((entry) => entry.spec['id'])).toEqual([
-      'automation', 'review', 'wallet', 'about', 'data', 'diagnostics',
+      'about', 'data', 'diagnostics',
     ]);
     for (const item of items) expect(item.spec['priority']).toBe(1000);
   });
@@ -247,13 +247,12 @@ describe('浏览器半入口', () => {
       count: number;
       empty: boolean;
     };
-    expect(result.count).toBe(6);
+    expect(result.count).toBe(3);
     expect(result.empty).toBe(false);
     const byId = new Map(result.items.map((item) => [item.id, item]));
-    expect(byId.get('wallet')?.available).toBe(true);
     expect(byId.get('about')?.available).toBe(true);
-    expect(byId.get('automation')?.available).toBe(false);
-    expect(byId.get('review')?.status?.text).toBe('Not connected yet');
+    expect(byId.get('data')?.available).toBe(true);
+    expect(byId.get('diagnostics')?.available).toBe(true);
   });
 
   it('更新面到位后「更新与关于」状态可读', async () => {
@@ -291,7 +290,7 @@ describe('浏览器半入口', () => {
     apply(host.ctx);
     expect(host.navEntries).toHaveLength(0);
     expect(host.pageRegistrations.size).toBe(0);
-    expect(host.registrations.filter((entry) => entry.spec['name'] === ME_ITEMS_SLOT)).toHaveLength(6);
+    expect(host.registrations.filter((entry) => entry.spec['name'] === ME_ITEMS_SLOT)).toHaveLength(3);
     expect(host.actions.map((action) => action.name)).toEqual([ME_ACTION_LIST]);
   });
 

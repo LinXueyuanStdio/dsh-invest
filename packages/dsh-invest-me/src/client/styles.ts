@@ -41,9 +41,7 @@ export const ME_CSS = `
 
 .dsh-invest-me-inner {
   width: 100%;
-  max-width: 640px;
-  margin: 0 auto;
-  padding: 20px 16px 32px;
+  padding: 20px 20px 32px;
   box-sizing: border-box;
 }
 
@@ -184,7 +182,7 @@ export const ME_CSS = `
   line-height: 1.5;
 }
 
-.dsh-invest-me-page {
+.dsh-invest-me-page-content {
   --me-text: var(--dsw-alias-label-primary, #e6e8eb);
   --me-text-soft: var(--dsw-alias-label-secondary, #a8adb5);
   --me-muted: var(--dsw-alias-label-tertiary, #8a8f98);
@@ -195,72 +193,20 @@ export const ME_CSS = `
   --me-accent: var(--dsw-alias-brand-primary, #4d8dff);
   --me-warn: var(--dsw-alias-state-warn-primary, #d99a2b);
   display: flex;
+  flex: 1 0 auto;
   flex-direction: column;
+  width: 100%;
   min-width: 0;
-  min-height: 0;
-  height: 100%;
-  overflow: auto;
   color: var(--me-text);
   background: var(--me-bg);
-  container-type: inline-size;
   font-size: 13px;
   line-height: 1.5;
 }
 
-.dsh-invest-me-page-inner {
+.dsh-invest-me-body {
   width: 100%;
-  max-width: 640px;
-  margin: 0 auto;
-  padding: 0 16px 32px;
+  padding: 4px 16px 24px;
   box-sizing: border-box;
-}
-
-.dsh-invest-me-page-head {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 -8px;
-  padding: 10px 8px;
-  background: var(--me-bg);
-}
-
-.dsh-invest-me-back {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 1px solid var(--me-border);
-  border-radius: 8px;
-  color: var(--me-text-soft);
-  background: transparent;
-  font: inherit;
-  font-size: 16px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.dsh-invest-me-back:focus-visible {
-  outline: 2px solid var(--me-accent);
-  outline-offset: 2px;
-}
-
-.dsh-invest-me-page-title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-}
-
-.dsh-invest-me-page-body {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-top: 6px;
 }
 
 .dsh-invest-me-field {
@@ -388,11 +334,6 @@ export const ME_CSS = `
     background: var(--me-hover);
   }
 
-  .dsh-invest-me-back:hover {
-    color: var(--me-text);
-    background: var(--me-hover);
-  }
-
   .dsh-invest-me-button:hover:not(:disabled) {
     background: var(--me-hover);
   }
@@ -403,8 +344,8 @@ export const ME_CSS = `
     padding: 16px 12px 28px;
   }
 
-  .dsh-invest-me-page-inner {
-    padding: 0 12px 28px;
+  .dsh-invest-me-body {
+    padding: 4px 12px 20px;
   }
 
   .dsh-invest-me-row {
@@ -435,10 +376,13 @@ export const ME_CSS = `
     height: 40px;
   }
 
-  .dsh-invest-me-back {
+  .dsh-invest-me-page-content .dsh-invest-page-back {
     width: 40px;
     height: 40px;
-    font-size: 18px;
+  }
+
+  .dsh-invest-me-page-content .dsh-invest-page-title {
+    font-size: 16px;
   }
 
   .dsh-invest-me-button {
@@ -454,7 +398,6 @@ export const ME_CSS = `
 
 @media (prefers-reduced-motion: reduce) {
   .dsh-invest-me-row,
-  .dsh-invest-me-back,
   .dsh-invest-me-button {
     transition: none;
   }

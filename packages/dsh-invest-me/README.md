@@ -69,6 +69,6 @@ src/entries.ts              条目契约 + 账本读取（下游可 value-import
 src/client/service.ts       纯类型入口（export type only）
 src/client/index.tsx        apply：声明席位、注入首批条目、注册 nav 页与动作
 src/client/components/      「我的」列表页、二级页页头与字段
-src/client/seed/            首批六个条目，以及「关于」「数据目录」「诊断」三个二级页
+src/client/seed/            首批三个条目（更新与关于 / 数据目录 / 诊断与日志）及其二级页
 src/client/styles.ts        作用域化样式（容器查询 + 粗指针 16px）
 ```

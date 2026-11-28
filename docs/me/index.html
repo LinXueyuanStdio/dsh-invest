@@ -473,13 +473,7 @@
   .me-row .ms[data-tone="accent"] { color: var(--accent); }
   .me-row .ms[data-tone="warn"] { color: var(--amber); }
   .me-row .mch { flex: none; color: var(--faint); font-size: 15px; line-height: 1; }
-  .me-notice {
-    margin: 10px 4px 0;
-    color: var(--amber);
-    font-size: 11.5px;
-    line-height: 1.5;
-  }
-  .me-page {
+  .host-page {
     position: absolute;
     inset: 0;
     display: flex;
@@ -491,16 +485,16 @@
     transition: transform 220ms cubic-bezier(.2, .7, .2, 1), opacity 140ms ease;
     z-index: 2;
   }
-  .me-page[data-open="true"] { transform: translateX(0); opacity: 1; pointer-events: auto; }
-  .me-page[data-open="false"] { visibility: hidden; }
-  .me-page-head {
+  .host-page[data-open="true"] { transform: translateX(0); opacity: 1; pointer-events: auto; }
+  .host-page[data-open="false"] { visibility: hidden; }
+  .host-page-head {
     display: flex;
     align-items: center;
     gap: 8px;
     padding: 11px 12px;
     border-bottom: 1px solid var(--line);
   }
-  .me-page-back {
+  .host-page-back {
     display: grid;
     place-items: center;
     width: 30px;
@@ -512,9 +506,9 @@
     font: 15px/1 var(--sans);
     cursor: pointer;
   }
-  .me-page-back:hover { background: rgba(255, 255, 255, 0.05); }
-  .me-page-title { margin: 0; color: var(--text); font-size: 14px; font-weight: 600; }
-  .me-page-body { flex: 1 1 auto; overflow: auto; padding: 6px 16px 24px; }
+  .host-page-back:hover { background: rgba(255, 255, 255, 0.05); }
+  .host-page-title { margin: 0; color: var(--text); font-size: 14px; font-weight: 600; }
+  .host-page-body { flex: 1 1 auto; overflow: auto; padding: 6px 16px 24px; }
   .me-field {
     display: flex;
     flex-direction: column;
@@ -569,12 +563,12 @@
   .workbench[data-coarse="true"] .me-field .fv,
   .workbench[data-coarse="true"] .me-status-line { font-size: 16px; }
   .workbench[data-coarse="true"] .me-row .mi { width: 40px; height: 40px; }
-  .workbench[data-coarse="true"] .me-page-back { width: 40px; height: 40px; }
+  .workbench[data-coarse="true"] .host-page-back { width: 40px; height: 40px; }
   .workbench[data-coarse="true"] .me-mini { min-height: 40px; font-size: 16px; }
 
   @container (max-width: 480px) {
     .me-view { padding: 15px 12px 22px; }
-    .me-page-body { padding: 6px 12px 20px; }
+    .host-page-body { padding: 6px 12px 20px; }
     .me-row { gap: 9px; padding: 9px 6px; }
     .me-row .mi { width: 32px; height: 32px; }
   }
@@ -644,9 +638,9 @@
     页面本身不认识任何具体条目 —— 这既是它不变成第二个首页的前提,也是新增功能不需要改它的原因。
   </p>
   <div class="summary">
-    <div class="summary-card"><span class="n">6</span><span class="k2">首批条目</span></div>
+    <div class="summary-card"><span class="n">3</span><span class="k2">首批条目</span></div>
     <div class="summary-card"><span class="n">1</span><span class="k2">唯一动作 me.items.list</span></div>
-    <div class="summary-card"><span class="n">2</span><span class="k2">去处:二级页 / 宿主页</span></div>
+    <div class="summary-card"><span class="n">1</span><span class="k2">去处:核心页面栈</span></div>
     <div class="summary-card"><span class="n">0</span><span class="k2">常驻工作面</span></div>
   </div>
   <div class="meta-row">
@@ -678,7 +672,7 @@
       <h2><span class="no">00</span>一页结论</h2>
       <p>先把三个最容易做错的地方说死。</p>
       <ol>
-        <li><strong>「我的」只做导航,不做功能。</strong> 列表页不出现 <code>if (id === 'wallet')</code>。每个条目的标题、图标、一句话状态、去处都在条目自己的描述符里;页面只负责把它们摆出来,并按去处跳转。</li>
+        <li><strong>「我的」只做导航,不做功能。</strong> 列表页不出现 <code>if (id === 'some-id')</code>。每个条目的标题、图标、一句话状态、去处都在条目自己的描述符里;页面只负责把它们摆出来,并按去处跳转。</li>
         <li><strong>状态是投影,不是页面字段。</strong> 条目可以给静态文字、thunk,或一个可订阅的状态源。页面挂载时订阅、卸载时退订;某个状态读失败只让那一行少一行字,不让整页消失。</li>
         <li><strong>二级页走核心页面栈。</strong> 条目声明 <code>{ kind: 'page', pageKind, params }</code>,「我的」调 <code>pages.open</code>;返回、Esc、左缘右滑与浏览器返回都由核心负责。去处是宿主已有页面时,声明 <code>{ kind: 'nav', navId }</code> 并调 <code>nav.show</code>。</li>
       </ol>
@@ -699,7 +693,6 @@
           <span class="tag">进来</span>
           <h3>支持性 / 低频 / 边缘</h3>
           <ul>
-            <li>自动化任务、复盘、钱包这类「功能入口」</li>
             <li>更新与关于、数据目录、诊断与日志这类「设置与支持」</li>
             <li>以后出现的导入、导出、备份、迁移、快捷键说明</li>
           </ul>
@@ -731,9 +724,6 @@
             <div class="sm-row sel"><span class="ic">◎</span><span>更新与关于</span><span class="st">可更新至 0.2.1</span></div>
             <div class="sm-row"><span class="ic">▤</span><span>数据目录</span><span class="st">工作区与缓存</span></div>
             <div class="sm-row"><span class="ic">≋</span><span>诊断与日志</span><span class="st">客户端日志</span></div>
-            <div class="sm-row"><span class="ic">◇</span><span>自动化任务</span><span class="st">尚未接入</span></div>
-            <div class="sm-row"><span class="ic">↺</span><span>复盘</span><span class="st">尚未接入</span></div>
-            <div class="sm-row"><span class="ic">¥</span><span>钱包</span><span class="st">账户、现金与持仓</span></div>
           </div>
           <div class="sketch-chart">
             <div class="cap"><span><b>图表</b> · 常驻工作面</span><span>留在「图表」导航项</span></div>
@@ -755,9 +745,9 @@
     <section id="prototype">
       <h2><span class="no">02</span>可点的设计稿</h2>
       <p class="lede-sm">
-        下面是一个真实可点的 mock:点「更新与关于」「数据目录」「诊断与日志」会压入二级页,
-        点返回回列表;点「钱包」模拟切到宿主已有页面;点「自动化任务」「复盘」显示未接入提示。
-        切换 390px 与「粗指针」可以看单列与 16px 字号。
+        下面是一个真实可点的 mock:点三条中任意一条会压入核心页面栈的整页层,点返回回列表。
+        这里的整页层模拟核心的 <code>PageStackView</code>;dsh-invest-me 只调
+        <code>ctx.invest.pages.open</code>,没有自己的栈。切换 390px 与「粗指针」可以看单列与 16px 字号。
       </p>
       <div class="proto-toolbar">
         <div class="seg" role="group" aria-label="宽度">
@@ -769,6 +759,7 @@
           <button type="button" data-coarse="true" aria-pressed="false">粗指针 · 16px</button>
         </div>
         <span class="proto-hint">同一份 DOM;只有宽度与字号分档,不重新渲染整页。</span>
+        <span class="proto-hint">整页层 = 核心 <code>PageStackView</code> 的示意;「我的」没有自己的栈。</span>
       </div>
       <div class="proto-stage">
         <div class="workbench" id="workbench-demo" data-size="wide" data-coarse="false">
@@ -786,15 +777,14 @@
                 <p>设置、工具与低频入口。图表、自选与画布留在它们自己的页面。</p>
               </div>
               <ul class="me-list" id="me-list"></ul>
-              <p class="me-notice" id="me-notice" role="status" hidden></p>
             </div>
           </div>
-          <div class="me-page" id="me-page" data-open="false" aria-hidden="true">
-            <div class="me-page-head">
-              <button type="button" class="me-page-back" id="me-page-back" aria-label="返回">←</button>
-              <h4 class="me-page-title" id="me-page-title">更新与关于</h4>
+          <div class="host-page" id="host-page" data-open="false" aria-hidden="true">
+            <div class="host-page-head">
+              <button type="button" class="host-page-back" id="host-page-back" aria-label="返回">←</button>
+              <h4 class="host-page-title" id="host-page-title">更新与关于</h4>
             </div>
-            <div class="me-page-body" id="me-page-body"></div>
+            <div class="host-page-body" id="host-page-body"></div>
           </div>
           <div class="me-toast" id="me-toast" role="status"></div>
         </div>
@@ -859,14 +849,11 @@ ctx.effect(() =&gt; ctx.slots.inject(<span class="s">'dsh-invest-me.items'</span
         <li><strong>首批条目用 priority 1000 兜底。</strong> 所属插件用同一个 id、priority 0 注册即可整条接管,不需要「我的」配合。</li>
       </ul>
 
-      <h3>3.4 首批六条</h3>
+      <h3>3.4 首批三条</h3>
       <div class="table-wrap">
 <table>
         <thead><tr><th>id</th><th>标题</th><th>一句话状态</th><th>去处</th><th>当前归属</th></tr></thead>
         <tbody>
-          <tr><td><code>automation</code></td><td>自动化任务</td><td>尚未接入</td><td><code>me:automation</code></td><td>等待后续插件</td></tr>
-          <tr><td><code>review</code></td><td>复盘</td><td>尚未接入</td><td><code>me:review</code></td><td>等待后续插件</td></tr>
-          <tr><td><code>wallet</code></td><td>钱包</td><td>账户、现金与持仓</td><td><code>nav:assets</code></td><td>宿主已有页面</td></tr>
           <tr><td><code>about</code></td><td>更新与关于</td><td>可更新至 {version} / 已是最新</td><td><code>me:about</code></td><td>本包自带</td></tr>
           <tr><td><code>data</code></td><td>数据目录</td><td>工作区与缓存位置</td><td><code>me:data</code></td><td>本包自带</td></tr>
           <tr><td><code>diagnostics</code></td><td>诊断与日志</td><td>客户端日志与运行诊断</td><td><code>me:diagnostics</code></td><td>本包自带</td></tr>
@@ -874,26 +861,25 @@ ctx.effect(() =&gt; ctx.slots.inject(<span class="s">'dsh-invest-me.items'</span
 </table>
 </div>
       <p class="small muted">
-        自动化任务与复盘是**声明先于实现**的例子:条目先在,页面 kind 由后续插件注册。在页面注册之前,
-        条目照常显示、状态如实说「尚未接入」,点击落一行提示,而不是假装能打开。
+        三条都有**已经注册**的页面 kind;列表里不出现没有实现的条目,也不出现指向未注册页面的条目。
       </p>
 
       <h3>3.5 接管示例</h3>
-      <pre><code><span class="c">// 自动化插件加入后:同 id、更低 priority,整条接管</span>
+      <pre><code><span class="c">// 一个新插件加入后:同 id、更低 priority,整条接管</span>
 ctx.slots.register({
   name: <span class="s">'dsh-invest-me.items'</span>,
-  id: <span class="s">'automation'</span>,
-  order: 10,
+  id: <span class="s">'my-plugin:reports'</span>,
+  order: 40,
   priority: 0,
-  label: () =&gt; t(<span class="s">'automation.title'</span>),
+  label: () =&gt; t(<span class="s">'reports.title'</span>),
 }, meEntry({
-  title: () =&gt; t(<span class="s">'automation.title'</span>),
-  icon: (size) =&gt; createElement(Workflow, { size }),
+  title: () =&gt; t(<span class="s">'reports.title'</span>),
+  icon: (size) =&gt; createElement(ClipboardList, { size }),
   status: {
-    read: () =&gt; ({ text: t(<span class="s">'automation.running'</span>, { count: store.running }) }),
+    read: () =&gt; ({ text: t(<span class="s">'reports.pending'</span>, { count: store.pending }) }),
     subscribe: (listener) =&gt; store.subscribe(listener),
   },
-  target: { kind: <span class="s">'page'</span>, pageKind: <span class="s">'me:automation'</span> },
+  target: { kind: <span class="s">'page'</span>, pageKind: <span class="s">'my-plugin:reports'</span> },
 }));</code></pre>
     </section>
 
@@ -906,7 +892,7 @@ ctx.slots.register({
 
       <h3>4.1 三种输入</h3>
       <pre><code><span class="k">type</span> MeEntryStatusInput =
-  | MeEntryStatusValue                 <span class="c">// '3 个任务在跑' 或 { text, tone }</span>
+  | MeEntryStatusValue                 <span class="c">// '可更新至 0.2.1' 或 { text, tone }</span>
   | (() =&gt; MeEntryStatusValue)        <span class="c">// 每次渲染求值(跟随语言)</span>
   | MeEntryStatusSource;              <span class="c">// { read, subscribe? } 可推送</span>
 
@@ -926,14 +912,14 @@ ctx.slots.register({
 
       <div class="grid2">
         <div class="card">
-          <span class="tag">示例 · 计数</span>
-          <h3>3 个任务在跑</h3>
-          <p class="small">自动化插件给一个可订阅源;任务开始/结束都通知那一行,列表不重排、不闪烁。</p>
+          <span class="tag">示例 · 可订阅</span>
+          <h3>可更新至 0.2.1</h3>
+          <p class="small">更新面变化只通知「更新与关于」那一行,列表不重排、不闪烁。</p>
         </div>
         <div class="card">
-          <span class="tag">示例 · 待办</span>
-          <h3>7 条判断待判定</h3>
-          <p class="small">复盘插件用自己的存储计数;没有待判定时给「暂无待判定」,而不是空串。</p>
+          <span class="tag">示例 · 静态</span>
+          <h3>工作区与缓存位置</h3>
+          <p class="small">静态状态直接给字符串;没有状态时行内只少这一句,不留空行。</p>
         </div>
       </div>
 
@@ -983,7 +969,7 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
         <li><strong>nav 去处:</strong> 调 <code>ctx.invest.nav.show(navId)</code>。返回 <code>false</code> 或抛错 → 落一行「还没有接入」提示,不假装切过去了。</li>
         <li><strong>page 去处:</strong> 先看 <code>ctx.invest.pages.registration(pageKind)</code> 是否存在。不存在 → 提示;存在 → 把 params 按上下文现算(若是函数),再 <code>pages.open({ kind, params, title })</code>。</li>
         <li><strong>任何一步抛错</strong> 都折成一行可读提示,并上报一次 <code>ui.me.open { target, ok:false }</code>;不上抛、不空白、不弹系统对话框。</li>
-        <li><strong>页面栈负责其余:</strong> 整页层、进入/退出动画、焦点、Esc、左缘右滑、浏览器返回都由核心的 <code>PageStackView</code> 处理;二级页自己画 header(返回 + 标题),返回即弹栈回到列表。</li>
+        <li><strong>页面栈负责其余:</strong> 整页层、进入/退出动画、焦点、Esc、左缘右滑、浏览器返回都由核心的 <code>PageStackView</code> 处理;页面头用核心导出的 <code>PageHeader</code>(返回 + 标题),返回即弹栈回到列表。</li>
       </ol>
 
       <div class="callout">
@@ -993,7 +979,9 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
 
       <h3>5.3 页面栈的边界</h3>
       <ul>
-        <li><strong>不做 URL。</strong> 页面栈是内存栈,没有深链与刷新恢复;「我的」也不另造一套路由。</li>
+        <li><strong>栈只有核心一份。</strong> 「我的」只调 <code>ctx.invest.pages.open/register</code>,
+          不渲染自己的整页层、不维护自己的栈;页面头用核心导出的 <code>PageHeader</code>。</li>
+        <li><strong>不用 URL。</strong> 页面栈是内存栈,没有深链与刷新恢复;「我的」也不另造一套路由。</li>
         <li><strong>两个席位共享同一栈。</strong> 右栏 tab 与左栏全局面板都承载页面;返回永远回到进入前的那一页。</li>
         <li><strong>二级页不重画「我的」列表。</strong> 栈覆盖整个 workbench,底页保持挂载(滚动位置与焦点返回都由核心处理)。</li>
         <li><strong>常驻工作面不进栈。</strong> 图表、自选、画布是一级页面,不是「我的」的二级页。</li>
@@ -1028,10 +1016,10 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
       <span class="s">"available"</span>: true
     },
     {
-      <span class="s">"id"</span>: <span class="s">"wallet"</span>,
-      <span class="s">"title"</span>: <span class="s">"钱包"</span>,
-      <span class="s">"status"</span>: { <span class="s">"text"</span>: <span class="s">"账户、现金与持仓"</span> },
-      <span class="s">"target"</span>: { <span class="s">"kind"</span>: <span class="s">"nav"</span>, <span class="s">"navId"</span>: <span class="s">"assets"</span> },
+      <span class="s">"id"</span>: <span class="s">"data"</span>,
+      <span class="s">"title"</span>: <span class="s">"数据目录"</span>,
+      <span class="s">"status"</span>: { <span class="s">"text"</span>: <span class="s">"工作区与缓存位置"</span> },
+      <span class="s">"target"</span>: { <span class="s">"kind"</span>: <span class="s">"page"</span>, <span class="s">"pageKind"</span>: <span class="s">"me:data"</span> },
       <span class="s">"available"</span>: true
     }
   ],
@@ -1055,7 +1043,7 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
         <div class="metric"><div class="v">1</div><div class="l">列数(任何宽度)</div></div>
       </div>
       <ul>
-        <li><strong>单列,不是卡片网格。</strong> 宽度再大也只有一列:这是入口列表,不是发现页;宽屏用 <code>max-width: 640px</code> 居中,不把一行拆成两栏。</li>
+        <li><strong>单列,且占满宽度。</strong> 列表是入口,不是发现页;面板多宽它就多宽,不居中留白、不把一行拆成两栏。</li>
         <li><strong>整行是按钮。</strong> 不是「标题链接 + 右侧小箭头」;行内所有文字都在同一个 <code>&lt;button&gt;</code> 里,点击目标覆盖整行,键盘只有一个 Tab 停靠点。</li>
         <li><strong>粗指针 16px。</strong> 用 <code>@media (pointer: coarse)</code>,不用宽度媒体查询 —— 手机横屏时面板仍可能很宽,宽度查询覆盖不到。标题、状态、二级页字段都到 16px;行高与返回键到 40px 以上。</li>
         <li><strong>响应式走容器查询。</strong> 面板宽度跟右侧栏折叠/拖拽走,而视口不动;窄档用 <code>@container</code> 收内边距与图标尺寸。</li>
@@ -1161,18 +1149,12 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
    ============================================================ */
 (function prototype() {
   const icons = {
-    automation: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 7h6v6H5zM13 11h6v6h-6zM8 7V4M16 11V8M8 13v3M16 17v3"/></svg>',
-    review: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 5v5h5"/><path d="M12 8v4l3 2"/></svg>',
-    wallet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H18a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6.5A2.5 2.5 0 0 1 4 16.5v-9Z"/><path d="M16 12h2"/></svg>',
     about: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.8v.4"/></svg>',
     data: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3.5 7.5h6l2 2h9v8.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7.5Z"/></svg>',
     diagnostics: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 12h4l2.5-6 4 12 2.5-6h5"/></svg>',
   };
 
   const entries = [
-    { id: 'automation', title: '自动化任务', status: '尚未接入', target: 'pending' },
-    { id: 'review', title: '复盘', status: '尚未接入', target: 'pending' },
-    { id: 'wallet', title: '钱包', status: '账户、现金与持仓', target: 'nav' },
     { id: 'about', title: '更新与关于', status: '可更新至 0.2.1', tone: 'accent', target: 'page' },
     { id: 'data', title: '数据目录', status: '工作区与缓存位置', target: 'page' },
     { id: 'diagnostics', title: '诊断与日志', status: '客户端日志与运行诊断', target: 'page' },
@@ -1180,11 +1162,10 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
 
   const list = document.getElementById('me-list');
   const view = document.getElementById('me-view');
-  const page = document.getElementById('me-page');
-  const pageTitle = document.getElementById('me-page-title');
-  const pageBody = document.getElementById('me-page-body');
+  const page = document.getElementById('host-page');
+  const pageTitle = document.getElementById('host-page-title');
+  const pageBody = document.getElementById('host-page-body');
   const toast = document.getElementById('me-toast');
-  const notice = document.getElementById('me-notice');
   const workbench = document.getElementById('workbench-demo');
   let toastTimer;
   let lastTrigger = null;
@@ -1196,14 +1177,6 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
     toast.dataset.show = 'true';
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { toast.dataset.show = 'false'; }, 2400);
-  }
-
-  function showNotice(text) {
-    if (!notice) return;
-    notice.textContent = text;
-    notice.hidden = false;
-    clearTimeout(notice._timer);
-    notice._timer = setTimeout(() => { notice.hidden = true; }, 3200);
   }
 
   function renderList() {
@@ -1275,7 +1248,7 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
     page.setAttribute('aria-hidden', 'false');
     view?.setAttribute('data-hidden', 'true');
     lastTrigger = document.activeElement;
-    page.querySelector('.me-page-back')?.focus();
+    page.querySelector('.host-page-back')?.focus();
   }
 
   function closePage() {
@@ -1293,15 +1266,10 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
     const id = button.dataset.id;
     const entry = entries.find((one) => one.id === id);
     if (!entry) return;
-    if (entry.target === 'page') { openPage(id); return; }
-    if (entry.target === 'nav') {
-      showToast('切到宿主已有页面「资产」');
-      return;
-    }
-    showNotice(`「${entry.title}」还没有接入页面。`);
+    openPage(id);
   });
 
-  document.getElementById('me-page-back')?.addEventListener('click', closePage);
+  document.getElementById('host-page-back')?.addEventListener('click', closePage);
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && page?.dataset.open === 'true') closePage();
   });

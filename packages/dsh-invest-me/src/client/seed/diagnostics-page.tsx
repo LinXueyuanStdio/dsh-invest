@@ -9,8 +9,9 @@
  */
 
 import { createElement, useEffect, useState, type ReactElement } from 'react';
+import { PageHeader } from 'dsh-invest/client';
 import type { PageRenderProps } from 'dsh-invest/client/service';
-import { MeField, MePageFrame } from '../components/page-frame.tsx';
+import { MeField, MePageContent } from '../components/page-frame.tsx';
 import type { Translate } from '../i18n.ts';
 import type { MeWorkspacePageParams } from './data-page.tsx';
 import { useCopy } from './use-copy.ts';
@@ -52,7 +53,7 @@ function textOf(value: unknown): string | undefined {
 export function createDiagnosticsPage(
   t: Translate,
 ): (props: PageRenderProps<MeWorkspacePageParams>) => ReactElement {
-  return function DiagnosticsPage({ params, back, locale }: PageRenderProps<MeWorkspacePageParams>): ReactElement {
+  return function DiagnosticsPage({ params, back, locale, t: coreT }: PageRenderProps<MeWorkspacePageParams>): ReactElement {
     const [state, setState] = useState<HealthState>({ kind: 'loading' });
     const [reload, setReload] = useState(0);
     const { state: copy, copy: onCopy } = useCopy();
@@ -112,9 +113,13 @@ export function createDiagnosticsPage(
     ].join('\n');
 
     return createElement(
-      MePageFrame,
-      { title: t('page.diagnostics.title'), back, t },
-      state.kind === 'loading'
+      MePageContent,
+      null,
+      createElement(PageHeader, { title: t('page.diagnostics.title'), back, t: coreT }),
+      createElement(
+        'div',
+        { className: 'dsh-invest-me-body' },
+        state.kind === 'loading'
         ? createElement('p', { className: 'dsh-invest-me-loading', role: 'status' }, t('page.diagnostics.loading'))
         : state.kind === 'error'
           ? createElement(
@@ -162,9 +167,10 @@ export function createDiagnosticsPage(
           className: 'dsh-invest-me-button',
           onClick: () => { onCopy('diagnostics', diagnostics()); },
         }, copy.copied && copy.key === 'diagnostics' ? t('page.diagnostics.copied') : t('page.diagnostics.copy'))),
-      copy.failed
-        ? createElement('p', { className: 'dsh-invest-me-error', role: 'status' }, t('page.diagnostics.failed'))
-        : null,
+        copy.failed
+          ? createElement('p', { className: 'dsh-invest-me-error', role: 'status' }, t('page.diagnostics.failed'))
+          : null,
+      ),
     );
   };
 }

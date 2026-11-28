@@ -8,13 +8,14 @@
  */
 
 import { createElement, Fragment, useSyncExternalStore, type ReactElement } from 'react';
+import { PageHeader } from 'dsh-invest/client';
 import type {
   InvestUpdateCheck,
   InvestUpdateFace,
   InvestUpdateState,
   PageRenderProps,
 } from 'dsh-invest/client/service';
-import { MeField, MePageFrame } from '../components/page-frame.tsx';
+import { MeField, MePageContent } from '../components/page-frame.tsx';
 import type { Translate } from '../i18n.ts';
 import { useValue } from '../hooks.ts';
 import type { ValueStore } from '../store.ts';
@@ -97,14 +98,19 @@ export function createAboutPage(
   updateStore: ValueStore<InvestUpdateFace | undefined>,
   t: Translate,
 ): (props: PageRenderProps<Record<string, never>>) => ReactElement {
-  return function AboutPage({ back }: PageRenderProps<Record<string, never>>): ReactElement {
+  return function AboutPage({ back, t: coreT }: PageRenderProps<Record<string, never>>): ReactElement {
     const update = useValue(updateStore);
     return createElement(
-      MePageFrame,
-      { title: t('page.about.title'), back, t },
-      update === undefined
-        ? createElement('p', { className: 'dsh-invest-me-note' }, t('page.about.unavailable'))
-        : createElement(AboutBody, { update, t }),
+      MePageContent,
+      null,
+      createElement(PageHeader, { title: t('page.about.title'), back, t: coreT }),
+      createElement(
+        'div',
+        { className: 'dsh-invest-me-body' },
+        update === undefined
+          ? createElement('p', { className: 'dsh-invest-me-note' }, t('page.about.unavailable'))
+          : createElement(AboutBody, { update, t }),
+      ),
     );
   };
 }

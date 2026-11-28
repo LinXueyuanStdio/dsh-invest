@@ -1,51 +1,17 @@
 /**
- * 二级页的公共页头:返回 + 标题 + 正文。
+ * 二级页共用的内容块。
  *
- * 核心的页面栈只提供整页层与 `back`,不替页面画 header;这里把「我的」自带二级页
- * 的那份画法收在一处,免得三个页面各写一遍退栈按钮。
+ * 页面头用核心导出的 `PageHeader`(与首页卡详情同一份),这里只提供「整页内容列 +
+ * 字段行」两个小件,不重画宿主页面栈的 header/返回键。
  *
  * @module dsh-invest-me/client/components/page-frame
  */
 
 import { createElement, type ReactElement, type ReactNode } from 'react';
-import type { Translate } from '../i18n.ts';
 
-/** 页头 + 正文。 */
-export interface MePageFrameProps {
-  readonly title: string;
-  readonly back: () => void;
-  readonly t: Translate;
-  readonly children?: ReactNode;
-}
-
-/**
- * 画一个二级页。
- * @param props - 见 {@link MePageFrameProps}。
- * @returns 整页内容。
- */
-export function MePageFrame({ title, back, t, children }: MePageFrameProps): ReactElement {
-  const label = t('me.back');
-  return createElement(
-    'div',
-    { className: 'dsh-invest-me-page' },
-    createElement(
-      'div',
-      { className: 'dsh-invest-me-page-inner' },
-      createElement(
-        'header',
-        { className: 'dsh-invest-me-page-head' },
-        createElement('button', {
-          type: 'button',
-          className: 'dsh-invest-me-back',
-          onClick: back,
-          'aria-label': label,
-          title: label,
-        }, createElement('span', { 'aria-hidden': 'true' }, '←')),
-        createElement('h1', { className: 'dsh-invest-me-page-title' }, title),
-      ),
-      createElement('div', { className: 'dsh-invest-me-page-body' }, children),
-    ),
-  );
+/** 二级页的内容根(撑满宿主页面栈给的宽度)。 */
+export function MePageContent({ children }: { readonly children?: ReactNode }): ReactElement {
+  return createElement('div', { className: 'dsh-invest-me-page-content' }, children);
 }
 
 /**

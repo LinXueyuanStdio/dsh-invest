@@ -4,7 +4,7 @@
  * ## 「我的」是导航面
  *
  * 页面自己**不认识**任何条目:条目由插件往 `dsh-invest-me.items` 席位注入,页面
- * 只读账本、投影状态、按去处压栈或切一级页面。首批六个条目也走同一条公开路径
+ * 只读账本、投影状态、按去处压栈或切一级页面。首批三个条目也走同一条公开路径
  * (priority 1000),所属插件用同 id 的低 priority 注册即可接管。
  *
  * ## 静态 inject 只有 `slots`
@@ -132,7 +132,7 @@ function declareMeSlots(ctx: ClientCtx, slots: SlotsLike, warn: (message: string
   }
 }
 
-/** 注册首批六条条目(低优先级兜底)。 */
+/** 注册首批三条条目(低优先级兜底)。 */
 function registerSeedEntries(
   ctx: ClientCtx,
   slots: SlotsLike,

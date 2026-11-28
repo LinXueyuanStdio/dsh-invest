@@ -88,14 +88,14 @@ function render(props: {
 describe('「我的」列表页', () => {
   it('整行是一个按钮:标题与状态都在里面,aria 两段都念', () => {
     const component = meEntry({
-      title: '自动化任务',
+      title: '报告',
       status: () => ({ text: '3 个任务在跑', tone: 'accent' }),
       target: { kind: 'page', pageKind: 'me:automation' },
     });
     const view = mount(render({ rows: [row('automation', component)] }));
     const button = view.query('.dsh-invest-me-row');
     expect(button).not.toBeNull();
-    expect(button?.textContent).toContain('自动化任务');
+    expect(button?.textContent).toContain('报告');
     expect(button?.textContent).toContain('3 个任务在跑');
     expect(button?.getAttribute('aria-label')).toContain('3 个任务在跑');
     expect(view.query('.dsh-invest-me-row-status')?.getAttribute('data-tone')).toBe('accent');
@@ -124,7 +124,7 @@ describe('「我的」列表页', () => {
 
   it('宿主已有页面:直接切一级页面', () => {
     const nav = makeNav(['assets']);
-    const component = meEntry({ title: '钱包', target: { kind: 'nav', navId: 'assets' } });
+    const component = meEntry({ title: '设置', target: { kind: 'nav', navId: 'assets' } });
     const view = mount(render({ rows: [row('wallet', component)], nav: nav.nav }));
     act(() => { (view.query('.dsh-invest-me-row') as HTMLElement).click(); });
     expect(nav.show).toHaveBeenCalledWith('assets');
@@ -134,18 +134,18 @@ describe('「我的」列表页', () => {
   it('去处还没注册:不压栈,落一行可读提示,并上报一次失败', async () => {
     const opened = makePages([]);
     const report = vi.fn();
-    const component = meEntry({ title: '复盘', target: { kind: 'page', pageKind: 'me:review' } });
+    const component = meEntry({ title: '报告', target: { kind: 'page', pageKind: 'plugin:reports' } });
     const view = mount(render({ rows: [row('review', component)], pages: opened.pages, report }));
     await flush(() => { (view.query('.dsh-invest-me-row') as HTMLElement).click(); });
     expect(opened.open).not.toHaveBeenCalled();
-    expect(view.query('.dsh-invest-me-notice')?.textContent).toContain('复盘');
+    expect(view.query('.dsh-invest-me-notice')?.textContent).toContain('报告');
     expect(report).toHaveBeenCalledWith('ui.me.open', { target: 'page', ok: false });
     view.unmount();
   });
 
   it('导航页不在时也不谎称打开了', () => {
     const nav = makeNav([]);
-    const component = meEntry({ title: '钱包', target: { kind: 'nav', navId: 'assets' } });
+    const component = meEntry({ title: '设置', target: { kind: 'nav', navId: 'assets' } });
     const view = mount(render({ rows: [row('wallet', component)], nav: nav.nav }));
     act(() => { (view.query('.dsh-invest-me-row') as HTMLElement).click(); });
     expect(nav.show).toHaveBeenCalledWith('assets');
@@ -164,7 +164,7 @@ describe('「我的」列表页', () => {
       },
     };
     const component = meEntry({
-      title: '自动化任务',
+      title: '报告',
       status,
       target: { kind: 'page', pageKind: 'me:automation' },
     });
@@ -179,13 +179,13 @@ describe('「我的」列表页', () => {
   it('语言面变化后标题与状态重新求值(不是冻在登记时)', async () => {
     let lang: 'en' | 'zh' = 'en';
     const component = meEntry({
-      title: () => (lang === 'en' ? 'Automation' : '自动化任务'),
+      title: () => (lang === 'en' ? 'Reports' : '报告'),
       status: () => ({ text: lang === 'en' ? 'idle' : '空闲' }),
       target: { kind: 'page', pageKind: 'me:automation' },
     });
     const source = createLocaleSource();
     const view = mount(render({ rows: [row('automation', component)], localeSource: source }));
-    expect(view.text()).toContain('Automation');
+    expect(view.text()).toContain('Reports');
     lang = 'zh';
     await flush(() => {
       source.set({
@@ -195,7 +195,7 @@ describe('「我的」列表页', () => {
         subscribe: () => () => undefined,
       });
     });
-    expect(view.text()).toContain('自动化任务');
+    expect(view.text()).toContain('报告');
     expect(view.text()).toContain('空闲');
     view.unmount();
   });
@@ -213,17 +213,17 @@ describe('「我的」列表页', () => {
       },
     };
     const component = meEntry({
-      title: () => (lang === 'en' ? 'Review' : '复盘'),
+      title: () => (lang === 'en' ? 'Reports' : '报告'),
       status: () => ({ text: lang === 'en' ? 'idle' : '空闲' }),
-      target: { kind: 'page', pageKind: 'me:review' },
+      target: { kind: 'page', pageKind: 'plugin:reports' },
     });
     const source = createLocaleSource();
     source.set(face);
     const view = mount(render({ rows: [row('review', component)], localeSource: source }));
-    expect(view.text()).toContain('Review');
+    expect(view.text()).toContain('Reports');
     lang = 'zh';
     await flush(() => { for (const listener of [...listeners]) listener(); });
-    expect(view.text()).toContain('复盘');
+    expect(view.text()).toContain('报告');
     expect(view.text()).toContain('空闲');
     view.unmount();
   });

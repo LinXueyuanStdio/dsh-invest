@@ -21,12 +21,6 @@ export const DICT_EN = {
   'me.retry': 'Retry',
   'me.rowAria': '{title}, {status}',
 
-  'entry.automation.title': 'Automation',
-  'entry.automation.status': 'Not connected yet',
-  'entry.review.title': 'Review',
-  'entry.review.status': 'Not connected yet',
-  'entry.wallet.title': 'Wallet',
-  'entry.wallet.status': 'Accounts, cash and positions',
   'entry.about.title': 'Updates & About',
   'entry.about.status.idle': 'Version and updates',
   'entry.about.status.checking': 'Checking for updates…',
