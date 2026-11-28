@@ -10,8 +10,8 @@
  * @module tests/client/data-api
  */
 
-import { describe, expect, it, vi } from 'vitest';
-import { createInvestDataApi } from '../../src/client/data-api.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createInvestDataApi, installDatasetStore } from '../../src/client/data-api.ts';
 import type { DatasetStore } from '../../src/client/dataset-store.ts';
 import type {
   DatasetDataHandler,
@@ -51,6 +51,9 @@ function fakeStore() {
 }
 
 describe('InvestDataApi', () => {
+  // 账本是模块级槽位：每个用例结束都恢复成「没有装过」。
+  afterEach(() => { installDatasetStore(undefined); });
+
   it('只有 subscribe / refresh / peek / status —— 没有 read', () => {
     const { store } = fakeStore();
     const api = createInvestDataApi({ store });
@@ -133,5 +136,51 @@ describe('InvestDataApi', () => {
     store.status.mockReturnValueOnce('down');
     expect(api.status()).toBe('down');
     expect(store.status).toHaveBeenCalledTimes(2);
+  });
+
+  it('宿主重挂之后,旧面板握着的旧数据面接上新账本', () => {
+    const { store: first } = fakeStore();
+    const { store: second } = fakeStore();
+    const api = createInvestDataApi({ store: first });
+    const onData = (): void => { /* 替身不投帧 */ };
+
+    api.subscribe('eastmoney:hot-stocks', { limit: 10 }, onData);
+    expect(first.subscribe).toHaveBeenCalledTimes(1);
+
+    const removeFirst = installDatasetStore(first);
+    api.subscribe('eastmoney:hot-stocks', { limit: 10 }, onData);
+    expect(first.subscribe).toHaveBeenCalledTimes(2);
+
+    // 新一轮 apply 装上新账本,旧清理随后才跑:不能把新账本摘掉。
+    const removeSecond = installDatasetStore(second);
+    removeFirst();
+    api.subscribe('eastmoney:hot-stocks', { limit: 10 }, onData);
+    expect(first.subscribe).toHaveBeenCalledTimes(2);
+    expect(second.subscribe).toHaveBeenCalledTimes(1);
+
+    removeSecond();
+    // 没有账本了:回到构造时的回退,而不是停在已卸下的那个上。
+    api.subscribe('eastmoney:hot-stocks', { limit: 10 }, onData);
+    expect(first.subscribe).toHaveBeenCalledTimes(3);
+  });
+
+  it('没有账本时报一次可重试的失败,而不是静默等到 12s 首帧超时', () => {
+    const warn = vi.fn();
+    const api = createInvestDataApi({ warn });
+    const onError = vi.fn();
+    const onStatus = vi.fn();
+
+    const off = api.subscribe('ths:hot-list', { limit: 10 }, () => {}, onError, onStatus);
+
+    expect(onStatus).toHaveBeenCalledWith('down');
+    expect(onError).toHaveBeenCalledTimes(1);
+    const error = onError.mock.calls[0]![0];
+    expect(error.code).toBe('upstream-error');
+    expect(error.retryable).toBe(true);
+    expect(error.message).toContain('ths:hot-list');
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(off).toBeTypeOf('function');
+    expect(api.peek('ths:hot-list')).toBeUndefined();
+    expect(api.status()).toBe('retrying');
   });
 });

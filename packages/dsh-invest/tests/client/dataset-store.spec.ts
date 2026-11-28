@@ -384,9 +384,15 @@ describe('dataset store', () => {
     expect(stream.handles[0]!.stop).toHaveBeenCalledTimes(1);
     expect(store.peek('x:y', {})).toBeUndefined();
 
-    // 销毁后的需求不再建句柄，迟到的帧也不投递。
-    const late = store.subscribe('x:y', {}, (event) => seen.push(event));
+    // 销毁后的需求不再建句柄，迟到的帧也不投递；并且明确报一次可重试失败 ——
+    // 静默返回空退订只会让界面以为是「上游慢」，12s 后才画成不可用。
+    const lateError = vi.fn();
+    const lateStatus = vi.fn();
+    const late = store.subscribe('x:y', {}, (event) => seen.push(event), lateError, lateStatus);
     expect(stream.subscribeDataset).toHaveBeenCalledTimes(1);
+    expect(lateStatus).toHaveBeenCalledWith('down');
+    expect(lateError).toHaveBeenCalledTimes(1);
+    expect(lateError.mock.calls[0]![0]).toMatchObject({ code: 'upstream-error', retryable: true });
     late();
     stream.emit(0, eventOf(1));
     expect(seen).toEqual([]);
