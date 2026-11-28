@@ -11,7 +11,7 @@
 
 import { Settings as SettingsIcon } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
-import type { ChartsList } from '../../shared/charts.ts';
+import { openedCharts, type ChartsList } from '../../shared/charts.ts';
 import { describeError } from '../../shared/errors.ts';
 import type { LocaleId } from '../../shared/locale.ts';
 import type { Translate } from '../i18n.ts';
@@ -294,9 +294,7 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
     );
   }
 
-  const openCharts = open
-    .map((slug) => list.charts.find((chart) => chart.slug === slug))
-    .filter((chart): chart is NonNullable<typeof chart> => chart !== undefined);
+  const openCharts = openedCharts(list);
 
   return (
     <div className="dsh-invest-chart-tabs-page">

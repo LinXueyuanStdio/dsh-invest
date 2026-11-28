@@ -22,6 +22,7 @@ export const DICT_EN = {
   'nav.label': 'Invest pages',
   'nav.chart': 'Chart',
   'nav.chartQuick': 'Switch chart',
+  'nav.chartQuickNoOpen': 'No open charts',
   'detail.tab.depth': 'Depth',
   'detail.tab.news': 'News',
   'detail.tab.announcements': 'Filings',

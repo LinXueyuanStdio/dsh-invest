@@ -45,11 +45,14 @@ function summary(slug: string, name: string): ChartSummary {
   };
 }
 
-function fakeServer(initial: ChartSummary[] = [summary('btc', 'BTC'), summary('eth', 'ETH')]) {
+function fakeServer(
+  initial: ChartSummary[] = [summary('btc', 'BTC'), summary('eth', 'ETH')],
+  open: string[] = initial.map((chart) => chart.slug),
+) {
   const state = {
     charts: [...initial],
-    open: initial.map((chart) => chart.slug),
-    active: initial[0]?.slug ?? null as string | null,
+    open: [...open],
+    active: open[0] ?? null as string | null,
   };
   const calls: Array<{ url: string; method: string; body?: string }> = [];
   let failList = false;
@@ -103,7 +106,7 @@ afterEach(() => {
 });
 
 describe('ChartQuickSwitch', () => {
-  test('挂载后异步读图库，列出全部图并标出当前图', async () => {
+  test('挂载后异步读图库，列出打开着的图并标出当前图', async () => {
     const server = fakeServer();
     mountWith(server);
     const view = mount(createElement(ChartQuickSwitch, {
@@ -114,6 +117,35 @@ describe('ChartQuickSwitch', () => {
     const rows = view.queryAll('.dsh-invest-nav-popover-item');
     expect(rows.map((row) => row.getAttribute('data-slug'))).toEqual(['btc', 'eth']);
     expect(rows.map((row) => row.getAttribute('data-active'))).toEqual(['true', 'false']);
+    view.unmount();
+  });
+
+  test('只列打开着的图：磁盘上有、但没打开的不进悬停列表，个数与标签条同源', async () => {
+    const server = fakeServer(
+      [summary('btc', 'BTC'), summary('eth', 'ETH'), summary('sol', 'SOL')],
+      ['btc', 'eth'],
+    );
+    mountWith(server);
+    const view = mount(createElement(ChartQuickSwitch, {
+      t, active: true, close: () => { /* 不见 */ }, navigate: () => { /* 不见 */ },
+    }));
+    await settle();
+    expect(view.queryAll('.dsh-invest-nav-popover-item').map((row) => row.getAttribute('data-slug')))
+      .toEqual(['btc', 'eth']);
+    expect(view.query('.dsh-invest-nav-popover-count')?.textContent).toBe('2');
+    expect(view.text()).not.toContain('SOL');
+    view.unmount();
+  });
+
+  test('有布局但一个都没打开：说没有打开的图表，而不是「还没有图表」', async () => {
+    const server = fakeServer([summary('btc', 'BTC')], []);
+    mountWith(server);
+    const view = mount(createElement(ChartQuickSwitch, {
+      t, active: true, close: () => { /* 不见 */ }, navigate: () => { /* 不见 */ },
+    }));
+    await settle();
+    expect(view.text()).toContain(t('nav.chartQuickNoOpen'));
+    expect(view.text()).not.toContain(t('chartTabs.empty'));
     view.unmount();
   });
 

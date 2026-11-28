@@ -20,6 +20,7 @@ export const DICT_ZH = {
   'nav.label': '投资页面',
   'nav.chart': '图表',
   'nav.chartQuick': '切换图表',
+  'nav.chartQuickNoOpen': '没有打开的图表',
   'detail.tab.depth': '盘口',
   'detail.tab.news': '资讯',
   'detail.tab.announcements': '公告',
