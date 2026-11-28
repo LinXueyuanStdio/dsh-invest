@@ -103,11 +103,18 @@ test('外部链接开关写进宿主偏好，左栏全局面板里点链接压�
    */
   await github.click({ button: 'right', timeout: 10_000 });
   await expect(page.getByRole('menu')).toBeVisible({ timeout: 10_000 });
-  await expect(page.getByRole('menuitem', { name: /^(Open in app|在应用内打开)$/ })).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: /^(Open in browser|在浏览器打开)$/ })).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: /^(Copy link|复制链接)$/ })).toBeVisible();
+  const inAppItem = page.getByRole('menuitem', { name: /^(Open in app|在应用内打开)$/ });
+  const browserItem = page.getByRole('menuitem', { name: /^(Open in browser|在浏览器打开)$/ });
+  const copyItem = page.getByRole('menuitem', { name: /^(Copy link|复制链接)$/ });
+  await expect(inAppItem).toBeVisible();
+  await expect(browserItem).toBeVisible();
+  await expect(copyItem).toBeVisible();
+  // 每一项都有图标（我们自己注册在宿主 contextMenu.icon 席位上的渲染器）。
+  for (const item of [inAppItem, browserItem, copyItem]) {
+    await expect(item.locator('svg').first()).toBeVisible();
+  }
   await page.screenshot({ path: testInfo.outputPath('external-links-menu.png') });
-  await page.getByRole('menuitem', { name: /^(Open in app|在应用内打开)$/ }).click({ timeout: 8_000 });
+  await inAppItem.click({ timeout: 8_000 });
 
   // 应用内打开：没有弹出新页面，弹窗还在（我们只是往页面栈里压了一页）。
   await page.waitForTimeout(400);
