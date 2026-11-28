@@ -28,6 +28,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
   type ReactElement,
   type ReactNode,
 } from 'react';
@@ -735,13 +736,17 @@ export function CanvasPage(props: CanvasPageProps): ReactElement {
         ? t('status.failed')
         : t('status.dirty');
 
-  const insets = props.navGeometry?.inset;
+  /*
+   * 画布是铺满的：不吃导航条的内边距（那会把白板缩成一块画框）。导航条浮在画布
+   * 之上，方格从它背后穿过去就是想要的效果。只把底部那排控制件抬到导航条上方，
+   * 它们在底部横栏下会被胶囊盖住 —— 这是定位问题，不是给页面让位。
+   */
+  const navBottom = props.navGeometry?.dock === 'bottom'
+    ? props.navGeometry.inset?.bottom ?? 0
+    : 0;
   const rootStyle = {
-    ...(insets?.top === undefined ? {} : { paddingTop: `${insets.top}px` }),
-    ...(insets?.right === undefined ? {} : { paddingRight: `${insets.right}px` }),
-    ...(insets?.bottom === undefined ? {} : { paddingBottom: `${insets.bottom}px` }),
-    ...(insets?.left === undefined ? {} : { paddingLeft: `${insets.left}px` }),
-  };
+    '--dsh-invest-canvas-nav-bottom': `${navBottom}px`,
+  } as CSSProperties;
 
   const stageMessage = ((): ReactNode => {
     if (props.workspace === undefined || props.workspace === '') {
@@ -807,7 +812,7 @@ export function CanvasPage(props: CanvasPageProps): ReactElement {
   })();
 
   return (
-    <div className="dsh-invest-canvas-root" ref={rootRef} style={rootStyle as never}>
+    <div className="dsh-invest-canvas-root" ref={rootRef} style={rootStyle}>
       <header className="dsh-invest-canvas-toolbar">
         <div className="dsh-invest-canvas-switcher" role="tablist" aria-label={t('canvas.switcher')}>
           {items.map((item) => (

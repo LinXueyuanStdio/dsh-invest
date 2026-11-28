@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import type { CanvasDocument } from '../../src/shared/canvas.ts';
-import { CanvasPage } from '../../src/client/components/canvas-page.tsx';
+import { CanvasPage, type CanvasPageProps } from '../../src/client/components/canvas-page.tsx';
 import { BUILTIN_CARD_TYPES } from '../../src/client/cards/builtin.tsx';
 import { CANVAS_TYPES_SLOT } from '../../src/client/constants.ts';
 import { createLocaleSource } from '../../src/client/i18n.ts';
@@ -50,6 +50,7 @@ function slots() {
 function page(options: {
   readonly workspace?: string;
   readonly canvases?: readonly unknown[];
+  readonly navGeometry?: CanvasPageProps['navGeometry'];
 } = {}) {
   const localeSource = createLocaleSource();
   localeSource.set(fakeLocale('zh'));
@@ -59,6 +60,7 @@ function page(options: {
     data: fakeInvestData(null),
     open: { nav: { register: () => () => undefined, show: () => true }, openInstrument: () => true },
     ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
+    ...(options.navGeometry === undefined ? {} : { navGeometry: options.navGeometry }),
   });
 }
 
@@ -112,6 +114,33 @@ describe('画布页面', () => {
     const textarea = view.query('textarea');
     expect(textarea).not.toBeNull();
     expect((textarea as HTMLTextAreaElement).value).toBe('看财报');
+    view.unmount();
+  });
+
+  it('画布铺满：不吃导航内边距，只把底部控制件抬到导航条上方', async () => {
+    vi.stubGlobal('fetch', fakeFetch(() => ({ body: { ok: true, data: { canvases: [] } } })));
+    const view = mount(page({
+      workspace: '/tmp/workspace',
+      navGeometry: { dock: 'bottom', inset: { bottom: 64 } },
+    }));
+    await settle();
+    const root = view.query('.dsh-invest-canvas-root') as HTMLElement;
+    expect(root.style.padding).toBe('');
+    expect(root.style.paddingBottom).toBe('');
+    expect(root.style.getPropertyValue('--dsh-invest-canvas-nav-bottom')).toBe('64px');
+    view.unmount();
+  });
+
+  it('竖栏不抬底部控制件：导航条在左侧,底边还是整块画布', async () => {
+    vi.stubGlobal('fetch', fakeFetch(() => ({ body: { ok: true, data: { canvases: [] } } })));
+    const view = mount(page({
+      workspace: '/tmp/workspace',
+      navGeometry: { dock: 'rail', inset: { left: 68 } },
+    }));
+    await settle();
+    const root = view.query('.dsh-invest-canvas-root') as HTMLElement;
+    expect(root.style.paddingLeft).toBe('');
+    expect(root.style.getPropertyValue('--dsh-invest-canvas-nav-bottom')).toBe('0px');
     view.unmount();
   });
 });

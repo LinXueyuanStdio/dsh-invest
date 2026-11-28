@@ -38,8 +38,8 @@ export interface InvestNavPageProps {
   /**
    * 一级导航条压住页面哪条边(核心新版才有)。
    *
-   * 画布是**铺满**的页面:它不吃这个内边距,只把导航条那一条的浮层高度让出来,
-   * 否则底栏会盖住画布的缩放控件。缺省按没有导航条处理。
+   * 画布是**铺满**的页面:不吃导航条的内边距。只用 `dock` / `inset.bottom` 把浮在
+   * 底部的控制件抬到横栏上方。缺省按没有导航条处理。
    */
   readonly navGeometry?: {
     readonly dock?: string;

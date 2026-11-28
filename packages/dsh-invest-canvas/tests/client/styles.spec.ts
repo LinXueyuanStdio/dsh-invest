@@ -30,6 +30,18 @@ describe('样式表', () => {
     expect(CANVAS_CSS).toContain('container-type: inline-size');
   });
 
+  it('画布铺满,底部控制件按导航几何抬高', () => {
+    const root = CANVAS_CSS.match(/\.dsh-invest-canvas-root \{([\s\S]*?)\}/)?.[1] ?? '';
+    // 画布根不再有导航内边距;只留一个默认值给底部控制件。
+    expect(root).toContain('--dsh-invest-canvas-nav-bottom: 0px');
+    expect(root).not.toContain('padding');
+
+    for (const cls of ['dsh-invest-canvas-zoom', 'dsh-invest-canvas-readonly-chip', 'dsh-invest-canvas-notice']) {
+      const block = CANVAS_CSS.match(new RegExp(`\\.${cls} \\{([\\s\\S]*?)\\}`))?.[1] ?? '';
+      expect(block, cls).toContain('var(--dsh-invest-canvas-nav-bottom');
+    }
+  });
+
   it('画布表面不吃浏览器手势;卡片最小尺寸交给模型', () => {
     expect(CANVAS_CSS).toMatch(/\.dsh-invest-canvas-board\s*\{[^}]*touch-action:\s*none/);
     expect(CANVAS_CSS).toMatch(/\.dsh-invest-canvas-card\s*\{[^}]*position:\s*absolute/);
