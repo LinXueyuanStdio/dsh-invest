@@ -57,15 +57,15 @@ describe('createSceneRegistry', () => {
     const registry = createSceneRegistry();
     registry.provideScene(scene('market:global', { version: 2 }));
     registry.provideBinding(binding('sina:global', { sceneVersion: 1 }));
-    registry.provideBinding(binding('tencent:global', { sceneVersion: 2 }));
-    expect(registry.candidatesOf('market:global').map((one) => one.source)).toEqual(['tencent:global']);
+    registry.provideBinding(binding('alt:global', { sceneVersion: 2 }));
+    expect(registry.candidatesOf('market:global').map((one) => one.source)).toEqual(['alt:global']);
   });
 
   it('accept 收紧候选，空数组表示没有候选', () => {
     const registry = createSceneRegistry();
     registry.provideScene(scene('market:global', { accept: ['sina:global'] }));
     registry.provideBinding(binding('sina:global'));
-    registry.provideBinding(binding('tencent:global'));
+    registry.provideBinding(binding('alt:global'));
     expect(registry.candidatesOf('market:global').map((one) => one.source)).toEqual(['sina:global']);
 
     registry.provideScene(scene('market:empty', { accept: [] }));
@@ -102,9 +102,9 @@ describe('createSceneRegistry', () => {
     const registry = createSceneRegistry();
     registry.provideScene(scene('market:global'));
     const first = registry.provideBinding(binding('sina:global'));
-    registry.provideBinding(binding('tencent:global'));
+    registry.provideBinding(binding('alt:global'));
     first();
-    expect(registry.candidatesOf('market:global').map((one) => one.source)).toEqual(['tencent:global']);
+    expect(registry.candidatesOf('market:global').map((one) => one.source)).toEqual(['alt:global']);
   });
 
   it('subscribe 在场景与绑定变化时都通知', () => {

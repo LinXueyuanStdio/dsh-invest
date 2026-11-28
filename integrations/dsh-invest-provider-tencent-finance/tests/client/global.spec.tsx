@@ -22,7 +22,7 @@ import { GlobalCard, GlobalDetail, snapshotOf } from '../../src/client/cards/glo
 import { TENCENT_CSS } from '../../src/client/styles.ts';
 import {
   GLOBAL_CARD_ID,
-  GLOBAL_DATASET,
+  SINA_GLOBAL_DATASET,
   type GlobalQuote,
 } from '../../src/shared/datasets.ts';
 
@@ -76,7 +76,7 @@ function cardView(): HomeCardView {
     description: { zh: '全球市场与跨境机会', en: 'Global markets and cross-border opportunities' },
     defaultSpan: 1,
     // seed 里写的是卡片的兼容 id 与 {limit:20}；注册覆盖成新浪的 dataset，且不带参数。
-    dataset: { id: GLOBAL_DATASET },
+    dataset: { id: SINA_GLOBAL_DATASET },
     available: true,
     enabled: true,
     position: 6,

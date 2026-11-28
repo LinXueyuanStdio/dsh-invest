@@ -81,6 +81,13 @@ describe('期望目录', () => {
     }
   });
 
+  it('points the global card seed at the real sina dataset and its scene', () => {
+    const card = HOME_CARD_SEED.find((one) => one.id === 'tencent:global');
+    // 卡 id 的前缀是注册插件（腾讯包提供 UI），不是数据源；数据来自新浪。
+    expect(card?.provider).toBe('tencent-finance');
+    expect(card?.dataset).toEqual({ id: 'sina:global', scene: 'market:global' });
+  });
+
   it('leaves only the static data-center card without a dataset', () => {
     expect(HOME_CARD_SEED.filter((one) => one.dataset === undefined).map((one) => one.id))
       .toEqual(['eastmoney:data-center']);
@@ -285,16 +292,15 @@ describe('合并与顺序', () => {
 
   it('inherits seed params only while the dataset id stays the same', () => {
     const different = createHomeCardRegistry({ warn: () => {} });
-    different.register(registration('tencent:global', { dataset: { id: 'sina:global' } }));
-    // seed 的 dataset 是 `{ id: 'tencent:global', params: { limit: 20 } }`;换数据源后
-    // 参数不再是同一份契约,不能跟着继承(sina:global 拒绝任何 params)。
-    expect(different.views('discover', seedRows(), []).find((one) => one.id === 'tencent:global')?.dataset)
-      .toEqual({ id: 'sina:global' });
+    different.register(registration('eastmoney:hot-stocks', { dataset: { id: 'acme:other' } }));
+    // 换数据源后参数不再是同一份契约,不能跟着继承。
+    expect(different.views('discover', seedRows(), []).find((one) => one.id === 'eastmoney:hot-stocks')?.dataset)
+      .toEqual({ id: 'acme:other' });
 
     const same = createHomeCardRegistry({ warn: () => {} });
-    same.register(registration('tencent:global', { dataset: { id: 'tencent:global' } }));
-    expect(same.views('discover', seedRows(), []).find((one) => one.id === 'tencent:global')?.dataset)
-      .toEqual({ id: 'tencent:global', params: { limit: 20 } });
+    same.register(registration('eastmoney:hot-stocks', { dataset: { id: 'eastmoney:hot-stocks' } }));
+    expect(same.views('discover', seedRows(), []).find((one) => one.id === 'eastmoney:hot-stocks')?.dataset)
+      .toEqual({ id: 'eastmoney:hot-stocks', params: { limit: 20 } });
   });
 
   it('returns views in layout order and takes enabled/span from the layout row', () => {
