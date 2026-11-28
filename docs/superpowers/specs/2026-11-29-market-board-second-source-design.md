@@ -191,3 +191,9 @@ price/previousClose/change/changePct；拿不到的进 `unavailable`。
 **一条教训**：场景的 `order` 只是**先验顺序**，列在里面的 dataset 还必须由 provider 自己
 `provideSceneBinding`。只写 `order` 不写绑定，那个候选根本不存在——本轮第一版就漏了
 sina 对港美/全球/可转债的绑定，全球九格直接落到唯一候选东财并报错（e2e 抓到的）。
+
+**e2e（隔离 DSH，2026-11-29）**：`e2e/market` 16 passed / 3 skipped / 2 failed。两条失败都不在本轮
+改动路径上：`全球指数详情：恒生有 K 线，日经只有报价` 断言日经没有 K 线，而 `worldIndexTargetOf`
+自 11-24 起就把日经指到 `eastmoney.world`（有图模板）；`ETF 榜单点行打开 ETF 详情` 期望「持仓」
+默认选中，实际东财的 Intraday tab 排在它前面。两条都只在 ETF/指数榜有行时才会跑到，之前
+因上游不可达被 skip，属于既有断言的过期。
