@@ -13681,96 +13681,74 @@ const CSS = `
 }
 
 
+/* 资讯按流水列表排,不做卡片:行与行之间只有一条分隔线。 */
 .dsh-invest-detail-news {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 10px 10px 14px;
+  padding: 2px 12px 14px;
 }
 
 .dsh-invest-detail-news-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
 }
 
 .dsh-invest-detail-news-item {
-  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 11px 12px;
-  border: 1px solid var(--vela-border, var(--dsw-alias-border-l1, #e3e3e3));
-  border-radius: 10px;
-  background: var(--dsw-alias-bg-layer-1, #ffffff);
+  gap: 3px;
+  padding: 10px 0;
+  border-top: 1px solid var(--vela-border, var(--dsw-alias-border-l1, #e3e3e3));
   color: inherit;
   text-decoration: none;
-  transition: border-color 120ms ease, box-shadow 120ms ease, transform 120ms ease;
 }
 
-.dsh-invest-detail-news-item:hover {
-  border-color: var(--vela-accent, var(--dsw-alias-brand-primary, #4d6bfe));
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
-  transform: translateY(-1px);
+.dsh-invest-detail-news-item:first-child {
+  padding-top: 4px;
+  border-top: 0;
+}
+
+.dsh-invest-detail-news-item[href]:hover .dsh-invest-detail-news-title {
+  color: var(--vela-accent, var(--dsw-alias-brand-primary, #4d6bfe));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.dsh-invest-detail-news-item[href]:focus-visible {
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary, #4d6bfe));
+  outline-offset: -2px;
 }
 
 .dsh-invest-detail-news-top {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 8px;
   min-width: 0;
 }
 
 .dsh-invest-detail-news-source {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
   min-width: 0;
+  overflow: hidden;
   color: var(--vela-fg-muted, var(--dsw-alias-label-secondary, #606060));
   font-size: 10.5px;
-  font-weight: 600;
-}
-
-.dsh-invest-detail-news-source > span:last-child {
-  overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.dsh-invest-detail-news-source-icon {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 5px;
-  background: var(--vela-accent-soft, rgba(77, 107, 254, 0.12));
-  color: var(--vela-accent, var(--dsw-alias-brand-primary, #4d6bfe));
-}
-
-.dsh-invest-detail-news-icon {
-  flex: none;
-  width: 12px;
-  height: 12px;
-}
-
 .dsh-invest-detail-news-time {
-  display: inline-flex;
   flex: none;
-  align-items: center;
-  gap: 3px;
   margin-left: auto;
   color: var(--vela-fg-muted, var(--dsw-alias-label-tertiary, #808080));
   font-size: 10.5px;
 }
 
 .dsh-invest-detail-news-title {
-  padding-right: 16px;
   color: var(--vela-fg, var(--dsw-alias-label-primary, #202020));
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .dsh-invest-detail-news-summary {
@@ -13781,21 +13759,6 @@ const CSS = `
   color: var(--vela-fg-muted, var(--dsw-alias-label-secondary, #606060));
   font-size: 11.5px;
   line-height: 1.5;
-}
-
-.dsh-invest-detail-news-arrow {
-  position: absolute;
-  right: 10px;
-  top: 10px;
-  display: inline-flex;
-  color: var(--vela-fg-muted, var(--dsw-alias-label-tertiary, #808080));
-  opacity: 0.45;
-  transition: opacity 120ms ease, color 120ms ease;
-}
-
-.dsh-invest-detail-news-item:hover .dsh-invest-detail-news-arrow {
-  color: var(--vela-accent, var(--dsw-alias-brand-primary, #4d6bfe));
-  opacity: 1;
 }
 
 .dsh-invest-detail-more {
