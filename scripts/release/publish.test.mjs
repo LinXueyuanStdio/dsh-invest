@@ -203,6 +203,17 @@ test('通道发布:候选版必须高于正式 tag', async () => {
   assert.deepEqual(calls.published, []);
 });
 
+test('通道发布:上次晋升搬到一半(两个 tag 同名)时先收尾', async () => {
+  const { options, calls } = harness({
+    options: {
+      channel: 'stable',
+      tags: () => new Map([['latest', '0.5.0'], ['next', '0.5.0']]),
+    },
+  });
+  await assert.rejects(() => publishRelease('/packed', options), /同时被.*命名/u);
+  assert.deepEqual(calls.published, []);
+});
+
 test('channel 与 dist-tag 互斥', async () => {
   const { options } = harness({ options: { channel: 'stable', distTag: 'next' } });
   await assert.rejects(() => publishRelease('/packed', options), /不能同时用/u);
