@@ -12,6 +12,7 @@ import {
   combineTurnoverPoints,
   parseAssignments,
   parseIndexQuotes,
+  parseOverseasQuoteFields,
   parseQuoteFields,
   parseTurnoverRows,
   quoteUrl,
@@ -24,12 +25,17 @@ import {
 import {
 
   GLOBAL_CARD_ID,
+  HK_SNAPSHOT_DATASET,
   SINA_GLOBAL_DATASET,
   INDEX_QUOTES_DATASET,
   QUOTES_DATASET,
   QUOTES_MAX_SYMBOLS,
   TURNOVER_DATASET,
+  TENCENT_HK_ASSETS,
+  TENCENT_US_ASSETS,
+  US_SNAPSHOT_DATASET,
   type IndexQuote,
+  type OverseasSnapshotPayload,
 } from '../src/shared/datasets.ts';
 
 /** 批量报价目标：ticker 按第一个冒号切（夹具里的 id 都是 `venue:ticker`）。 */
@@ -401,10 +407,73 @@ describe('combineTurnoverPoints', () => {
   });
 });
 
+/** 港美快照的一行；字段位置与真实报文一致（3 价、4 昨收、5 开、30 时间、31/32 涨跌、33/34 高低下、37 成交额）。 */
+function overseasLine(symbol: string, fields: Readonly<Record<number, string>>): string {
+  return quoteLine(symbol, fields, 40);
+}
+
+describe('港美快照', () => {
+  it('列序与 A 股相同，行情时间把 / 归一成 -', () => {
+    const text = overseasLine('hk00700', {
+      3: '352.000', 4: '341.000', 5: '340.000', 30: '2026/11/27 16:09:04',
+      31: '11.000', 32: '3.23', 33: '353.400', 34: '339.600',
+    });
+    const fields = parseAssignments(text).get('hk00700')!;
+    expect(parseOverseasQuoteFields(fields)).toEqual({
+      price: 352,
+      previousClose: 341,
+      open: 340,
+      high: 353.4,
+      low: 339.6,
+      change: 11,
+      changePct: 3.23,
+      marketTime: '2026-11-27 16:09:04',
+    });
+  });
+
+  it('缺关键字段时整行丢弃', () => {
+    const fields = parseAssignments(overseasLine('usAAPL', { 3: '0', 4: '355' })).get('usAAPL')!;
+    expect(parseOverseasQuoteFields(fields)).toBeUndefined();
+  });
+
+  it('港股快照：一次请求带全部 15 个代码，缺行进 unavailable', async () => {
+    const { port, urls } = fakePort(() => ({
+      body: [
+        overseasLine('hkHSI', { 3: '22694.77', 4: '22226.88', 5: '22263.7', 30: '2026/11/27 18:30:57', 31: '467.89', 32: '2.11', 33: '22781.03', 34: '22263.7' }),
+      ].join('\n'),
+    }));
+    const payload = await read(providerOf(HK_SNAPSHOT_DATASET), {}, port) as OverseasSnapshotPayload;
+    expect(urls).toHaveLength(1);
+    expect(urls[0]).toBe(quoteUrl(TENCENT_HK_ASSETS.map((asset) => asset.symbol)));
+    expect(payload.quotes).toHaveLength(1);
+    expect(payload.quotes[0]).toMatchObject({ id: 'hsi', price: 22694.77, changePct: 2.11 });
+    expect(payload.unavailable).toHaveLength(14);
+    expect(payload.unavailable).toContain('00700');
+  });
+
+  it('美股快照：一行都解析不出 → upstream-error', async () => {
+    const { port } = fakePort(() => ({ body: 'v_usAAPL="200~苹果~AAPL.OQ";' }));
+    await expect(read(providerOf(US_SNAPSHOT_DATASET), {}, port))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+  });
+
+  it('美股快照：15 个代码与新浪 id 对齐', () => {
+    expect(TENCENT_US_ASSETS.map((asset) => asset.id)).toEqual([
+      'dji', 'ixic', 'spx', 'aapl', 'msft', 'nvda', 'tsla', 'amzn', 'googl',
+      'meta', 'pdd', 'baba', 'jd', 'nio', 'bidu',
+    ]);
+  });
+});
+
 describe('声明', () => {
-  it('三个 read-only dataset：指数 5s、成交趋势 60s、批量行情 5s', () => {
+  it('五个 read-only dataset：指数 5s、成交趋势 60s、批量行情 5s、港美快照 10s', () => {
     const all = tencentDatasets();
-    expect(all.map((one) => one.id)).toEqual([INDEX_QUOTES_DATASET, TURNOVER_DATASET, QUOTES_DATASET]);
+    expect(all.map((one) => one.id)).toEqual([
+      INDEX_QUOTES_DATASET, TURNOVER_DATASET, QUOTES_DATASET,
+      HK_SNAPSHOT_DATASET, US_SNAPSHOT_DATASET,
+    ]);
+    expect(all[3]?.minIntervalMs).toBe(10_000);
+    expect(all[4]?.minIntervalMs).toBe(10_000);
     expect(all[0]?.minIntervalMs).toBe(5000);
     expect(all[1]?.minIntervalMs).toBe(60_000);
     expect(all[1]?.cacheTtlMs).toBe(60_000);

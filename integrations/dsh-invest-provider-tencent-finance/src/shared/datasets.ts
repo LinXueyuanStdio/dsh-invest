@@ -236,3 +236,91 @@ export interface TurnoverPayload {
   /** 近 N 个交易日的两市成交额，按日期升序。 */
   readonly points: readonly TurnoverPoint[];
 }
+
+
+/** 港股快照：15 个固定标的，供行情页港股板换源。 */
+export const HK_SNAPSHOT_DATASET = 'tencent:hk-snapshot';
+
+/** 美股快照：15 个固定标的，供行情页美股板换源。 */
+export const US_SNAPSHOT_DATASET = 'tencent:us-snapshot';
+
+/** 快照轮的轮询下限；与新浪的港美快照同一节奏。 */
+export const OVERSEAS_SNAPSHOT_MIN_INTERVAL_MS = 10_000;
+
+/** 快照读缓存 TTL；与轮询同一量级。 */
+export const OVERSEAS_SNAPSHOT_CACHE_TTL_MS = 10_000;
+
+/** 单份载荷上限；15 行只有几 KB，留出上游加字段的余量。 */
+export const OVERSEAS_SNAPSHOT_MAX_BYTES = 64 * 1024;
+
+/** 一个快照标的：应用侧 id + 腾讯代码。 */
+export interface OverseasSnapshotAsset {
+  /** 与新浪 `sina:hk` / `sina:us` 相同的 id；界面按它写标签。 */
+  readonly id: string;
+  /** 腾讯 `q=` 里的写法。 */
+  readonly symbol: string;
+}
+
+/** 港股：三个指数在前，然后是 12 只个股（顺序与新浪一致）。 */
+export const TENCENT_HK_ASSETS: readonly OverseasSnapshotAsset[] = [
+  { id: 'hsi', symbol: 'hkHSI' },
+  { id: 'hscei', symbol: 'hkHSCEI' },
+  { id: 'hstech', symbol: 'hkHSTECH' },
+  { id: '00700', symbol: 'hk00700' },
+  { id: '09988', symbol: 'hk09988' },
+  { id: '03690', symbol: 'hk03690' },
+  { id: '01810', symbol: 'hk01810' },
+  { id: '00939', symbol: 'hk00939' },
+  { id: '02318', symbol: 'hk02318' },
+  { id: '00388', symbol: 'hk00388' },
+  { id: '09999', symbol: 'hk09999' },
+  { id: '09618', symbol: 'hk09618' },
+  { id: '00981', symbol: 'hk00981' },
+  { id: '01024', symbol: 'hk01024' },
+  { id: '09868', symbol: 'hk09868' },
+];
+
+/** 美股：三个指数在前，然后是 12 只个股（顺序与新浪一致）。 */
+export const TENCENT_US_ASSETS: readonly OverseasSnapshotAsset[] = [
+  { id: 'dji', symbol: 'usDJI' },
+  { id: 'ixic', symbol: 'usIXIC' },
+  { id: 'spx', symbol: 'usINX' },
+  { id: 'aapl', symbol: 'usAAPL' },
+  { id: 'msft', symbol: 'usMSFT' },
+  { id: 'nvda', symbol: 'usNVDA' },
+  { id: 'tsla', symbol: 'usTSLA' },
+  { id: 'amzn', symbol: 'usAMZN' },
+  { id: 'googl', symbol: 'usGOOGL' },
+  { id: 'meta', symbol: 'usMETA' },
+  { id: 'pdd', symbol: 'usPDD' },
+  { id: 'baba', symbol: 'usBABA' },
+  { id: 'jd', symbol: 'usJD' },
+  { id: 'nio', symbol: 'usNIO' },
+  { id: 'bidu', symbol: 'usBIDU' },
+];
+
+/** 不含 id 的一份港美行情；id 由标的表补。 */
+export interface RawOverseasQuote {
+  readonly price: number;
+  readonly previousClose: number | null;
+  readonly open: number | null;
+  readonly high: number | null;
+  readonly low: number | null;
+  readonly change: number;
+  /** 百分数：`-1.89` 表示 −1.89%。 */
+  readonly changePct: number;
+  /** 上游的行情时间，已把 `YYYY/MM/DD` 归一成 `YYYY-MM-DD`。 */
+  readonly marketTime?: string;
+}
+
+/** 一份港美快照。数值缺失时显式 `null`，与 `sina:hk` / `sina:us` 同形。 */
+export interface OverseasSnapshotQuote extends RawOverseasQuote {
+  readonly id: string;
+}
+
+/** `tencent:hk-snapshot` / `tencent:us-snapshot` 的载荷。 */
+export interface OverseasSnapshotPayload {
+  readonly quotes: readonly OverseasSnapshotQuote[];
+  /** 这次没解析出有效行情的 id；其余行照常返回。 */
+  readonly unavailable: readonly string[];
+}

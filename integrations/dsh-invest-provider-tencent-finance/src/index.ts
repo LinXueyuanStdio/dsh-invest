@@ -16,6 +16,10 @@
 
 import type { InvestHostCtx } from 'dsh-invest';
 import type { HomeCardRegistration } from 'dsh-invest-home';
+import {
+  HK_SNAPSHOT_DATASET,
+  US_SNAPSHOT_DATASET,
+} from './shared/datasets.ts';
 import { tencentCardRegistrations, tencentDatasets } from './host/datasets.ts';
 import { tencentManifests } from './shared/manifest.ts';
 
@@ -174,15 +178,29 @@ export function apply(ctx: HostCtx): void {
     ), log);
   }
 
-  // 自荐行情页的 A 股指数场景；场景 id/版本属于应用契约，这里只是字符串。
+  // 自荐行情页的三个场景；场景 id/版本属于应用契约，这里只是字符串。
   const provideSceneBinding = ctx.invest.provideSceneBinding;
   if (typeof provideSceneBinding === 'function') {
-    registerVenueEffect(ctx, 'tencent:scene', () => provideSceneBinding.call(ctx.invest, {
-      scene: 'market:a-share-indices',
-      sceneVersion: 1,
-      source: 'tencent:index-quotes',
-      plugin: name,
-    }), log);
+    const bindings: ReadonlyArray<{ scene: string; source: string }> = [
+      { scene: 'market:a-share-indices', source: 'tencent:index-quotes' },
+      { scene: 'market:hk-quotes', source: HK_SNAPSHOT_DATASET },
+      { scene: 'market:us-quotes', source: US_SNAPSHOT_DATASET },
+    ];
+    registerVenueEffect(ctx, 'tencent:scene', () => {
+      const disposers: Array<() => void> = [];
+      for (const binding of bindings) {
+        const dispose = provideSceneBinding.call(ctx.invest, {
+          scene: binding.scene,
+          sceneVersion: 1,
+          source: binding.source,
+          plugin: name,
+        });
+        if (typeof dispose === 'function') disposers.push(dispose);
+      }
+      return () => {
+        for (const dispose of [...disposers].reverse()) dispose();
+      };
+    }, log);
   }
 
   // 首页发现页的两张卡（成交趋势 / 全球机会）：卡片服务由首页提供，比核心晚到也照样接上；

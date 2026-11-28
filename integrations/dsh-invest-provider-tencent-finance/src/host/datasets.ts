@@ -17,7 +17,14 @@ import type { HomeCardRegistration } from 'dsh-invest-home';
 import { DAILY_BASE_URL, DAILY_FALLBACK_URL } from '../shared/descriptor.ts';
 import {
   GLOBAL_CARD_ID,
+  HK_SNAPSHOT_DATASET,
+  OVERSEAS_SNAPSHOT_CACHE_TTL_MS,
+  OVERSEAS_SNAPSHOT_MAX_BYTES,
+  OVERSEAS_SNAPSHOT_MIN_INTERVAL_MS,
   SINA_GLOBAL_DATASET,
+  TENCENT_HK_ASSETS,
+  TENCENT_US_ASSETS,
+  US_SNAPSHOT_DATASET,
   INDEX_CODES,
   INDEX_QUOTES_DATASET,
   INDEX_QUOTES_MIN_INTERVAL_MS,
@@ -37,6 +44,10 @@ import {
   USER_AGENT,
   type IndexId,
   type IndexQuote,
+  type OverseasSnapshotAsset,
+  type OverseasSnapshotPayload,
+  type OverseasSnapshotQuote,
+  type RawOverseasQuote,
   type IndexQuotesPayload,
   type BatchQuote,
   type MarketStatus,
@@ -89,8 +100,8 @@ function formatMarketTime(value: string | undefined): string | undefined {
   return `${match[1]}-${match[2]}-${match[3]} ${match[4]}:${match[5]}:${match[6]}`;
 }
 
-/** 一行 `v_<code>="…";`。 */
-const ASSIGNMENT = /(?:^|[\r\n])\s*v_([a-z0-9]+)="([^"]*)";?/g;
+/** 一行 `v_<code>="…";`；港美代码是大小写混合（`v_hkHSI`），不能只认小写。 */
+const ASSIGNMENT = /(?:^|[\r\n])\s*v_([A-Za-z0-9]+)="([^"]*)";?/g;
 
 /**
  * 拆出 `code → 字段数组`。
@@ -190,6 +201,87 @@ export function parseQuoteFields(fields: readonly string[]): RawQuote | undefine
     ...(pb === undefined ? {} : { pb }),
     ...(marketCapYi === undefined ? {} : { marketCapYi }),
     ...(floatCapYi === undefined ? {} : { floatCapYi }),
+  };
+}
+
+/**
+ * 港美快照的数值面。
+ *
+ * 列序与 A 股相同（`3` 价、`4` 昨收、`5` 开、`30` 时间、`31` 涨跌、`32` 涨跌幅、
+ * `33` 高、`34` 低），但成交额不在这里读：A 股在 `35` 的复合段、`37` 是万元，
+ * 港股 `37` 已是元、美股 `35` 是币种；这张板不需要成交额。
+ * @param fields - `~` 分隔字段。
+ * @returns 数值面；关键字段缺失/非数时 undefined。
+ */
+export function parseOverseasQuoteFields(fields: readonly string[]): RawOverseasQuote | undefined {
+  const price = numberOf(fields[3]);
+  const previousClose = numberOf(fields[4]);
+  const open = numberOf(fields[5]);
+  const change = numberOf(fields[31]);
+  const changePct = numberOf(fields[32]);
+  const high = numberOf(fields[33]);
+  const low = numberOf(fields[34]);
+  const marketTime = overseasMarketTime(fields[30]);
+  if (
+    price === undefined || price <= 0
+    || previousClose === undefined || previousClose <= 0
+    || open === undefined || open < 0
+    || change === undefined || changePct === undefined
+    || high === undefined || low === undefined
+  ) return undefined;
+  return {
+    price, previousClose, open, high, low, change, changePct,
+    ...(marketTime === undefined ? {} : { marketTime }),
+  };
+}
+
+/** 港美行情时间：`2026/11/27 16:09:04` 或 `2026-11-27 13:00:01`，只做分隔符归一。 */
+function overseasMarketTime(value: string | undefined): string | undefined {
+  const text = value?.trim();
+  if (text === undefined || text === '') return undefined;
+  return text.replaceAll('/', '-');
+}
+
+/** 造一份港美快照 dataset（固定标的表、零参）。 */
+function overseasSnapshotProvider(
+  id: string,
+  label: LocalizedText,
+  description: LocalizedText,
+  assets: readonly OverseasSnapshotAsset[],
+): DatasetProvider {
+  return {
+    id,
+    title: label,
+    description,
+    minIntervalMs: OVERSEAS_SNAPSHOT_MIN_INTERVAL_MS,
+    cacheTtlMs: OVERSEAS_SNAPSHOT_CACHE_TTL_MS,
+    maxBytes: OVERSEAS_SNAPSHOT_MAX_BYTES,
+    classifyError: classifyDatasetError,
+    async read(ctx: DatasetReadContext): Promise<OverseasSnapshotPayload> {
+      const text = await getText(ctx.port, quoteUrl(assets.map((asset) => asset.symbol)), `腾讯${label.zh}`);
+      const rows = parseAssignments(text);
+      if (rows.size === 0) {
+        throw new DatasetError('upstream-error', `腾讯${label.zh}响应里没有 v_ 行。`);
+      }
+      // 上游的 `v_` 键大小写跟着请求走，但不保证；查不到时按小写再试一次。
+      const folded = new Map<string, readonly string[]>();
+      for (const [code, fields] of rows) folded.set(code.toLowerCase(), fields);
+      const quotes: OverseasSnapshotQuote[] = [];
+      const unavailable: string[] = [];
+      for (const asset of assets) {
+        const fields = rows.get(asset.symbol) ?? folded.get(asset.symbol.toLowerCase());
+        const raw = fields === undefined ? undefined : parseOverseasQuoteFields(fields);
+        if (raw === undefined) {
+          unavailable.push(asset.id);
+          continue;
+        }
+        quotes.push({ id: asset.id, ...raw });
+      }
+      if (quotes.length === 0) {
+        throw new DatasetError('upstream-error', `腾讯${label.zh}没有一行能解析，接口可能已变。`);
+      }
+      return { quotes, unavailable };
+    },
   };
 }
 
@@ -555,7 +647,23 @@ export interface DatasetOptions {
  */
 export function tencentDatasets(options: DatasetOptions = {}): readonly DatasetProvider[] {
   const now = options.now ?? Date.now;
-  return [indexQuotesProvider(now), turnoverProvider(), quotesProvider()];
+  return [
+    indexQuotesProvider(now),
+    turnoverProvider(),
+    quotesProvider(),
+    overseasSnapshotProvider(
+      HK_SNAPSHOT_DATASET,
+      { zh: '港股快照', en: 'HK snapshot' },
+      { zh: '港股指数与 12 只个股的固定快照（腾讯）', en: 'Fixed HK index and stock snapshot (Tencent)' },
+      TENCENT_HK_ASSETS,
+    ),
+    overseasSnapshotProvider(
+      US_SNAPSHOT_DATASET,
+      { zh: '美股快照', en: 'US snapshot' },
+      { zh: '美股指数与 12 只个股的固定快照（腾讯）', en: 'Fixed US index and stock snapshot (Tencent)' },
+      TENCENT_US_ASSETS,
+    ),
+  ];
 }
 
 /**
@@ -598,6 +706,8 @@ export const DATASET_TITLES: Readonly<Record<string, LocalizedText>> = {
   [INDEX_QUOTES_DATASET]: { zh: '指数快照', en: 'Index quotes' },
   [TURNOVER_DATASET]: { zh: '成交趋势', en: 'Turnover trend' },
   [QUOTES_DATASET]: { zh: '批量行情', en: 'Batch quotes' },
+  [HK_SNAPSHOT_DATASET]: { zh: '港股快照', en: 'HK snapshot' },
+  [US_SNAPSHOT_DATASET]: { zh: '美股快照', en: 'US snapshot' },
 };
 
 

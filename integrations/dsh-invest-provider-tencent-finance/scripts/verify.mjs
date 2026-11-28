@@ -103,7 +103,10 @@ export async function verifyArtifacts() {
 
   if (indexJs !== undefined) {
     if (indexJs.trim() === '') problems.push('lib/index.js 为空');
-    if (DEP_IMPORT.test(indexJs)) problems.push('lib/index.js 运行期 import 了核心/首页 —— 只允许 import type。');
+    // `dsh-invest/identity` 是唯一允许的运行期值导入；先剥掉再判。
+    if (DEP_IMPORT.test(indexJs.replaceAll('dsh-invest/identity', ''))) {
+      problems.push('lib/index.js 运行期 import 了核心/首页 —— 只允许 import type（例外：dsh-invest/identity）。');
+    }
     for (const marker of HOST_MARKERS) {
       if (!indexJs.includes(marker)) problems.push(`lib/index.js 里没有「${marker}」—— 某个 host 面没被打包。`);
     }
