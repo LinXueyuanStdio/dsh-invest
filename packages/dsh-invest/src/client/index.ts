@@ -556,6 +556,8 @@ export function apply(ctx: ClientCtx): void {
   ctx.effect(() => shell.onViewRequested((view) => {
     try {
       shell.openTab(TAB_ID);
+      // 宿主请求的是「在投资 tab 里展示」：两个席位都挂着时也要落在 tab 上。
+      pages.setSeat('tab');
       applyViewRequest(view, pages);
     } catch (error) {
       log.warn(`自动展示 ${view.kind} 失败:${String(error)}`);
@@ -652,14 +654,10 @@ export function apply(ctx: ClientCtx): void {
       icon: (size, selected) => selected
         ? createElement(StrategyNavFill, { size })
         : createElement(Wallet, { size, strokeWidth: 1.8, 'aria-hidden': true }),
-      /*
-       * 只有这一页需要页面栈与席位：Executor Session 压栈要 `pages`，底页导航桥
-       * 要按席位注册。其余一级页面保持零入参。
-       */
+      /* 只有这一页需要页面栈：Executor Session 压栈要 `pages`。其余一级页面保持零入参。 */
       component: (props) => createElement(TradingWorkspacePage, {
         t: props.t,
         ...(props.locale === undefined ? {} : { locale: props.locale }),
-        ...(props.seat === undefined ? {} : { seat: props.seat }),
         pages,
         // 数据页的「打开目录」：宿主 Remote 缺席时按钮照常画，点击给出可读失败。
         revealPath: revealInstalledPath,

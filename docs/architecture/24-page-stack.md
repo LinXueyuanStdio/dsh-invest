@@ -1,8 +1,8 @@
 # 24 — 宿主页面栈（Page Stack）
 
-> 状态：**已落地（2026-11-27 核对；2026-11-28 补窄屏返回手势与浏览器返回）**。D-18 的
-> 栈、整页层、Motion 转场、home 卡详情迁移、core 的 `instrument` 页都已实现；**仍属计划**
-> 的条目在正文里逐条标了「未实现」。
+> 状态：**已落地（2026-11-27 核对；2026-11-28 补窄屏返回手势、浏览器返回与两席位承载）**。
+> D-18 的栈、整页层、Motion 转场、home 卡详情迁移、core 的 `instrument` 页都已实现；
+> **仍属计划**的条目在正文里逐条标了「未实现」。
 >
 > 实现文件（相对 `packages/dsh-invest/`）：
 > `src/client/invest/pages.ts`（注册表 + 栈 + seat）、`src/client/pages/page-stack-view.tsx`
@@ -76,9 +76,10 @@
   （`invest/service.ts`）；`instrumentDetail.open()` 仍走全局浮层；dock/pane 只在图表侧栏与
   自选页内部由**各自插件**创建，不由宽度切换。原计划的 720px 分流**未实现**（§2.4）。
 - 两个席位（右栏 tab 与左栏 `main`）**共享同一栈**；DSH 外层（侧栏、聊天）不动。
-  ✅ 两个席位确实是**同一个 `pages` 单例**（`apply` 建一次，两处 `InvestTab` 都收）。
-  ⚠️ **页面只在 tab 席位渲染**：`ShellBody` 调 `pages.setSeat('tab')`（硬编码），
-  `PageStackView` 只在 `activeSeat === seat` 时出内容。左栏全局面板不承载整页。
+  ✅ 两个席位确实是**同一个 `pages` 单例**（`apply` 建一次，两处 `InvestTab` 都收），
+  且**两个席位都承载整页**：`ShellBody` 用 `pages.retainSeat(seat)` 声明在场，最后挂上的
+  席位是活动席位，`PageStackView` 只在 `activeSeat === seat` 时出内容。切换席位不清栈，
+  也不会同一页画两遍。
 
 ## 2. 设计
 
@@ -124,7 +125,8 @@ interface InvestPagesApi {
   stack(): readonly PageEntry[];
   subscribe(listener: () => void): () => void;
   registration(kind: string): PageRegistration | undefined; // 渲染时用；注册被撤后 undefined
-  setSeat(seat: PageSeat): void;
+  retainSeat(seat: PageSeat): () => void; // 席位在场声明（ShellBody 挂载时），末项是活动席位
+  setSeat(seat: PageSeat): void;          // 显式指定（宿主请求「在 tab 展示」等非挂载驱动场合）
   seat(): PageSeat;
 }
 ```
@@ -154,11 +156,13 @@ interface InvestPagesApi {
 - 注意 `container-type` 会让 `position:fixed` 的后代以容器为包含块（AGENTS「样式」条）：
   页面层用 `absolute`（相对 `.dsh-invest-page-root` 的 `position:relative`）而不是 `fixed`；
   `.dsh-invest-page-stack` 自己 `container-type: inline-size`，页面内可以用容器查询。
-- **只有一个席位**承载页面：`ShellBody` 里 `pages.setSeat('tab')` 是硬编码的
-  （`invest-tab.tsx`），左栏 `main` 席位拿到的 `pages` 一样，但 `PageStackView` 因
-  `activeSeat !== 'main'` 不渲染。原设计的"两席位都渲染同一栈"**未实现**。
-  外部证据：market 的 `openInstrument(target, seat)` 自己按席位分流 ——
-  `seat === 'main'` 时走窗口级浮层，因为压进栈里没人渲染（`packages/dsh-invest-market/src/client/index.tsx`）。
+- **两个席位都承载页面，但同一时刻只有一个在渲染**：`ShellBody` 挂载时
+  `pages.retainSeat(seat)` 声明在场，最后挂上的席位是活动席位；活动席位卸载后回到仍在场的
+  最近一个（`invest/pages.ts`）。`PageStackView` 因 `activeSeat === seat` 才出内容，所以
+  左栏全局面板压栈能看见、两个席位都挂上时同一页也只画一份、Esc 只退一格。
+  两个席位同时可见时，点击/聚焦（栈空时）把活动席位带过去，随后的 `open` 落在这一边；
+  栈非空时不抢，已打开的页面不因点了别处就搬家。
+  席位互斥在宿主那一侧也有保证：全局 panel 激活时右栏 `active=false`，tab 正文卸载。
 - 页面正文独立滚动（`.dsh-invest-page-stack-body { overflow:auto }`）；header 由页面自己画，
   可复用 `PageHeader` —— 它是 `position:sticky; top:0`（固定住），但**只有用了这个组件才有**；
   页面自定义 header 时自己负责。`overscroll-behavior: contain` 没加在 `.dsh-invest-page-stack-body` 上。
@@ -182,7 +186,8 @@ interface InvestPagesApi {
   `mode="popLayout"` 没有显式传（默认行为）。
 - **仍然成立的约束**：`useReducedMotion()` 为真时必须直接切换（已接）；
   流式/异步数据到达**不参与** layout 动画（页面自己管 loading/error，共享元素只对 header）；
-  若将来两个席位都渲染页面，`LayoutGroup` 要按席位分 id，否则同一个 `layoutId` 会打架。
+  席位切换时旧席位的退场与活动席位的入场可能短暂重叠（各自渲染同一页 ~180ms）；
+  `LayoutGroup` 未挂载，所以 `layoutId` 不会跨席位打架；以后挂载它时要按席位分 id。
 
 ### 2.4 响应式
 
@@ -232,7 +237,7 @@ interface InvestPagesApi {
 - **DSH 的 `shell.overlay`**：不用于页面（那是全 shell 覆盖层，会盖住 DSH 侧栏/聊天）；
   页面只在 workbench 内。已实现：整页层是 tab 正文里的 `absolute`，不是 overlay 席位。
 - **DSH 的 `main`/`sidebar.panellist`**：仍是左栏全局面板的落点，不改宿主契约。
-  已实现，但**页面栈只在 tab 席位**（§2.2）。
+  已实现；页面的承载席位也包含这块全局面板（`main`），按 §2.2 的活动席位规则渲染。
 
 ### 2.7 窄屏返回手势与浏览器返回（2026-11-28）
 
@@ -372,9 +377,9 @@ interface InvestPagesApi {
 ## 4. 边界与风险
 
 - **两席位**：同一个 `pages` 单例 + 两个 `InvestTab` 实例共享栈；切换席位不清栈。
-  **现状**：`ShellBody` 硬编码 `pages.setSeat('tab')`，页面只在 tab 席位渲染；
-  左栏面板拿得到同一个栈但看不见它。若将来要两席位都渲染，必须先把 `setSeat`
-  改成由真实席位驱动，并给 `LayoutGroup` 分 id（§2.3）。
+  **现状**：席位由挂载驱动（`retainSeat`），两个席位都能承载整页；同一时刻只由活动席位
+  渲染，不会双画。宿主层面全局 panel 激活时右栏 tab 正文会卸载，所以两席通常不会长期
+  同时挂着。`LayoutGroup` 仍未挂载，多席位时不需要按席位分 id。
 - **container-type/fixed**：见 §2.2；全屏覆盖必须 `absolute`（相对 workbench）或 portal
   到 body，不能 `fixed` 在容器里。**已按 absolute 实现**。
 - **焦点/滚动**：back 后恢复触发元素焦点（已实现，`previousFocus` + rAF）。
@@ -392,6 +397,9 @@ interface InvestPagesApi {
 - **发布**：core 的 `ctx.invest.pages` 是服务面；旧版本的 home/market 不认识它 ——
   它们都带 `pages === undefined` 的降级路径（home 退回 `target` 兜底，market 不注册页），
   所以**老核心 + 新插件**不会崩，只是没有整页。
+  反向的「新 core + 旧插件」也成立：旧插件不知道 `retainSeat`，行为不变。
+  **新 market + 旧 core** 时 `pages` 在但 `retainSeat` 不在：market 用它作为「两席位
+  都承载整页」的版本标记，`seat === 'main'` 仍退回窗口级浮层，不会压进看不见的栈。
 - **动画**：共享元素 `layoutId` 在同一 id 的卡片与页面 header 之间；`AnimatePresence`
   的 enter/exit 已接；rapid open/back 不残留（exit 层由 AnimatePresence 管）；
   `useReducedMotion` 时不跑动画（已接）；home 的 bundle 不重复打包 Motion（build 断言 external）。
@@ -413,11 +421,13 @@ interface InvestPagesApi {
   - `view-request.spec.ts` —— 宿主请页面自动展示执行会话时的压栈与去重；
   - `executor-session-page.spec.tsx` / `executor-session-page-view.spec.tsx`、
     `onboarding-page.spec.tsx` —— 两个额外整页；
+  - `page-stack-seat.spec.tsx` —— 左栏面板压栈后整页画在面板里、两个席位都挂着时只画
+    一份、活动席位卸载后换另一边、点哪边就把空栈的活动席位带过去；
   - home：`discover/card-page.spec.tsx`、`discover/detail.spec.tsx`、
     `discover/shell.spec.tsx` —— `home-card` 页与卡详情内容；
   - market：`tests/client/instrument-page.spec.tsx` —— `market:instrument` 页。
 - **未覆盖（仍是计划）**：core 的 `instrument` 页**没有**窄/宽分支用例（因为没有分支）；
-  `actions` 的渲染用例不存在（功能未实现）；两席位共享栈的用例不存在。
+  `actions` 的渲染用例不存在（功能未实现）。
 - **e2e（已存在）**：`e2e/home/03-page-stack.spec.ts` —— 卡详情整页、`inert`、back、
   退场层消失；`e2e/home/02-discover.spec.ts` 用页面类名断言卡详情内容；
   `e2e/home/06-page-stack-gesture.spec.ts`（390×844 + `hasTouch`，CDP 真触摸）——
@@ -435,7 +445,7 @@ interface InvestPagesApi {
 | 窄屏阈值 720px（标的详情分流） | ❌ **未实现**：`openInstrument` 无条件压栈，没有宽度判断（§2.4） |
 | header 只做 back + 标题（`actions` 留 API 不实现 UI） | ✅ 现在更进一步：**header 由页面自己画**，`PageHeader` 提供 back + 标题 + 可选 `actions`；注册表的 `actions` 仍是空壳 |
 | 动画用 Motion v12（`AnimatePresence` 页面 enter/exit、`layoutId` 共享元素、nav cross-fade、`useReducedMotion`、core 导出 home external 复用） | ✅ 除 **nav cross-fade** 外都实现了（§2.3）；`LayoutGroup`/`MotionConfig` 未挂载 |
-| 两席位共享栈、页面只在活动席位（`pages.setSeat`）渲染 | ⚠️ **单例已共享，但页面只在 tab**：`setSeat('tab')` 是硬编码，左栏面板不承载整页 |
+| 两席位共享栈、页面只在活动席位渲染 | ✅ 单例共享；席位由挂载驱动（`retainSeat`），两个席位都承载整页，同一时刻只画一份 |
 | `openPage`（nav）与 `pages.open`（栈）并存；data-center 的 market 仍走 nav | ✅ 已实现（`nav.show` vs `pages.open`） |
 | 页面深度不设硬上限 | ✅ 栈是数组，没有上限 |
 | 不做 URL，entry 保留可序列化 `kind`/`params`，深链留作以后 | ✅ 已实现（`shared/pages.ts` 的 `PageEntry`） |
@@ -449,4 +459,4 @@ interface InvestPagesApi {
 `pages/page-stack-view.tsx`（整页 + 焦点/Esc）→ `pages/motion.ts` + 转场 →
 home 迁移（`pages/card-page.tsx`）→ core `instrument` 页 → market/executor/onboarding 页
 → e2e。历史计划与任务拆分见 `docs/superpowers/plans/2026-11-19-page-stack.md`
-（**实施记录，不是现状**；其中"窄/宽分流"与"两席位渲染"两项没有做）。
+（**实施记录，不是现状**；其中"窄/宽分流"仍未做，"两席位渲染"已于 2026-11-28 补上）。

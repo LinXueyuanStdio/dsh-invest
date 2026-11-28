@@ -275,7 +275,6 @@ export function InvestTab({
                 {...(workspace === undefined ? {} : { workspace })}
                 {...(pages === undefined ? {} : { pages })}
                 narrow={narrow}
-                seat={seat}
               />
             </>
           )}
@@ -325,7 +324,7 @@ function ShellBody({ shell, t, locale, seat, pages, sessionId, workspace, naviga
   const pagesSeat = useCallback(() => pages?.seat() ?? 'tab', [pages]);
   const stack = useSyncExternalStore(pagesSubscribe, pagesStack, pagesStack);
   const activeSeat = useSyncExternalStore(pagesSubscribe, pagesSeat, pagesSeat);
-  const pageOpen = pages !== undefined && seat === 'tab' && activeSeat === 'tab' && stack.length > 0;
+  const pageOpen = pages !== undefined && activeSeat === seat && stack.length > 0;
   const pageShellRef = useRef<HTMLDivElement | null>(null);
   // inert 走 DOM 属性：宿主 React 版本不一定把 inert 作为自家 prop 渲染出来。
   useEffect(() => {
@@ -333,11 +332,24 @@ function ShellBody({ shell, t, locale, seat, pages, sessionId, workspace, naviga
     if (element !== null) element.inert = pageOpen;
   }, [pageOpen]);
 
-  // 页面只属于 invest tab（宿主就是这块 tab）：左栏全局面板不承载整页。
+  /*
+   * 席位在场声明：两个席位可能同时挂着（左栏面板 + 右侧栏 tab），而页面只能由
+   * 其中一个渲染。最后挂上的那个成为活动席位；它卸载后回到仍在场的席位。
+   */
   useEffect(() => {
-    if (pages === undefined) return;
-    pages.setSeat('tab');
-  }, [pages]);
+    if (pages === undefined) return undefined;
+    return pages.retainSeat(seat);
+  }, [pages, seat]);
+
+  /*
+   * 两个席位同时可见时，光靠挂载顺序会把页面压进「另一个」席位。点击/聚焦是
+   * 用户表达「我在这一边」的时刻：栈空时先把活动席位带过来，随后的 open 就落在
+   * 这边。栈非空时不抢 —— 已经打开的页面不该因为点了别处就搬家。
+   */
+  const claimSeat = useCallback(() => {
+    if (pages === undefined || pages.stack().length > 0) return;
+    pages.setSeat(seat);
+  }, [pages, seat]);
   const page = shell.resolvePage(snapshot.path);
   const go = useMemo(
     () => navigate ?? ((path: string) => { shell.navigate(path); }),
@@ -427,7 +439,12 @@ function ShellBody({ shell, t, locale, seat, pages, sessionId, workspace, naviga
    */
   return createElement(
     'div',
-    { className: 'dsh-invest-page-root', 'data-page': snapshot.path },
+    {
+      className: 'dsh-invest-page-root',
+      'data-page': snapshot.path,
+      onPointerDown: claimSeat,
+      onFocusCapture: claimSeat,
+    },
     snapshot.readonly
       ? createElement('div', { className: 'dsh-invest-readonly', role: 'status' }, t('page.readonly'))
       : null,
