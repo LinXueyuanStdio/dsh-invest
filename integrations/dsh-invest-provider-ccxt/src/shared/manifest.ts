@@ -16,7 +16,7 @@
  * @module dsh-invest-provider-ccxt/shared/manifest
  */
 
-import { marketKey } from 'dsh-invest/identity';
+import { marketKey, executorIdOf } from 'dsh-invest/identity';
 import type {
   Bar,
   CatalogFacet,
@@ -611,7 +611,7 @@ function paperExecutionOf(markets: readonly MarketDecl[], venueId: string): Exec
     },
     credential: [],
     modesFor: () => ['paper'],
-    executorId: (mode, one) => `${mode}:${venueId}:${one}`,
+    executorId: (mode, one) => executorIdOf(mode, venueId, one),
     createIn: (mode, one, scope) => createCcxtPaperExecutor({
       scope,
       id: `${mode}:${venueId}:${one}`,

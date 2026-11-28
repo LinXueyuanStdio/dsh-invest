@@ -238,3 +238,26 @@ describe('水位行的身份列', () => {
     reopened.close();
   });
 });
+
+
+describe('旧表的加法迁移', () => {
+  const key: SeriesKey = { venue: 'binance', marketType: 'spot', symbol: 'ETHUSDT', kind: 'trade', tf: '5m' };
+
+  it('缺身份列的真实旧表被 ALTER 补上并回填', async () => {
+    const path = await makePath();
+    const first = openLakeCache({ path, lakeRoot: root, now: () => 1, warn: () => {} });
+    first.recordBarsTx(seriesIdOf(key), [bar(T0, 1, 1, 1, 1)], facts, key);
+    first.close();
+
+    // 真的把列删掉：只测 backfill 的话，ALTER 分支永远跑不到。
+    const raw = new DatabaseSync(path);
+    for (const column of ['venue', 'market_type', 'symbol', 'kind', 'tf']) {
+      raw.exec(`ALTER TABLE series_state DROP COLUMN ${column}`);
+    }
+    raw.close();
+
+    const reopened = openLakeCache({ path, lakeRoot: root, now: () => 2, warn: () => {} });
+    expect(reopened.seriesState(seriesIdOf(key))).toMatchObject(key);
+    reopened.close();
+  });
+});

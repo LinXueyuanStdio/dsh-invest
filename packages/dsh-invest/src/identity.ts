@@ -9,6 +9,14 @@
  */
 
 export {
+  EXECUTION_MODES,
+  executorIdOf,
+  isExecutionMode,
+  modeOfExecutorId,
+  parseExecutorId,
+} from './shared/trading/executor-id.ts';
+export type { ExecutorIdParts } from './shared/trading/executor-id.ts';
+export {
   MARKET_FAMILIES,
   marketKey,
   marketOfKey,

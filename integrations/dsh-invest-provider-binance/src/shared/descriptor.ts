@@ -10,6 +10,7 @@
  */
 
 import type { ExecutionMode, MarketKey } from 'dsh-invest';
+import { executorIdOf } from 'dsh-invest/identity';
 import { INVERSE_MARKET, LINEAR_MARKET, SPOT_MARKET } from './market.ts';
 
 /** 插件名(宿主 loader 诊断用)。 */
@@ -50,7 +51,7 @@ export function binanceModesFor(market: MarketKey): readonly ExecutionMode[] {
 
 /** 模式 × 市场 → 执行器 id（manifest 投影与 adapter.executorIds 的唯一来源）。 */
 export function binanceExecutorId(mode: ExecutionMode, market: MarketKey): string {
-  return `${mode}:binance:${market}`;
+  return executorIdOf(mode, 'binance', market);
 }
 
 /**

@@ -167,6 +167,16 @@ describe('分组与 membership', () => {
     expect(added.document.items[0]).toMatchObject({ ticker: 'BTC/USDT:USDT' });
   });
 
+  it('ticker 与 instrumentId 不一致的 add 被拒', async () => {
+    const { service } = makeService();
+    const base = await seed(service);
+    expect(await service.add(global, [{
+      instrumentId: 'binance:spot:BTCUSDT' as never,
+      groupId: 'g-default',
+      ticker: 'ETHUSDT',
+    }], base)).toMatchObject({ ok: false, code: 'invalid' });
+  });
+
   it('同一 (groupId,instrumentId) 重复 add 被拒;不同组允许', async () => {
     const { service } = makeService();
     const base = await seed(service);

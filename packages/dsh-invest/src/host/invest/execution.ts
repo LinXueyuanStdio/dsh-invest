@@ -8,6 +8,7 @@
  */
 
 import type { ExecutionFacet, VenueManifest } from '../../shared/invest/manifest.ts';
+import { executorIdOf } from '../../shared/trading/executor-id.ts';
 import type { ExecutorFactory } from '../trading/executors.ts';
 
 /**
@@ -30,7 +31,7 @@ export function projectExecution(
   if (facet.perMarket === true) {
     if (facet.createIn === undefined) return [];
     return facet.caps.markets.flatMap((market) => (facet.modesFor?.(market) ?? facet.caps.modes).map((mode) => ({
-      id: facet.executorId?.(mode, market) ?? `${mode}:${manifest.id}:${market}`,
+      id: facet.executorId?.(mode, market) ?? executorIdOf(mode, manifest.id, market),
       venue: manifest.id,
       mode,
       marketType: market,
@@ -38,7 +39,7 @@ export function projectExecution(
     })));
   }
   return (facet.modesFor?.(suffix) ?? facet.caps.modes).map((mode) => ({
-    id: facet.executorId?.(mode, suffix) ?? `${mode}:${manifest.id}:${suffix}`,
+    id: facet.executorId?.(mode, suffix) ?? executorIdOf(mode, manifest.id, suffix),
     venue: manifest.id,
     mode,
     marketType: suffix,

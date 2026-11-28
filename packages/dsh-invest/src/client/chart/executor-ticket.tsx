@@ -48,7 +48,8 @@ function accountKeyOf(match: ExecutorMatch): string {
 }
 
 function pluginIdOf(match: ExecutorMatch): string {
-  return match.executor.venue ?? '';
+  // 没有 venue 的只有裸 id（host 不给推导）；用整条 id 当展示名，别让标签只剩品种词。
+  return match.executor.venue ?? match.executor.id;
 }
 
 function modeOf(match: ExecutorMatch): AccountView['mode'] {

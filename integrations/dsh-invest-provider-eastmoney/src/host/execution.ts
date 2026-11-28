@@ -13,6 +13,7 @@
  */
 
 import type { ExecutionFacet } from 'dsh-invest';
+import { executorIdOf } from 'dsh-invest/identity';
 import { createEastmoneyPaperExecutor } from './eastmoney-paper.ts';
 
 /**
@@ -32,7 +33,7 @@ export function eastmoneyExecutionFacet(venue: string, market: string): Executio
     // 本地模拟盘不碰任何交易所凭据。
     credential: [],
     modesFor: () => ['paper'],
-    executorId: (mode, one) => `${mode}:${venue}:${one}`,
+    executorId: (mode, one) => executorIdOf(mode, venue, one),
     createIn: (mode, one, scope) => createEastmoneyPaperExecutor({
       id: `${mode}:${venue}:${one}`,
       venue,

@@ -8,6 +8,7 @@
  */
 
 import type { ExecutionFacet } from 'dsh-invest';
+import { executorIdOf } from 'dsh-invest/identity';
 import { createFmpPaperExecutor } from './fmp-paper.ts';
 
 /**
@@ -22,7 +23,7 @@ export function fmpExecutionFacet(
   executorId?: (mode: 'paper' | 'testnet' | 'live', market: string) => string,
   timeframe?: string,
 ): ExecutionFacet {
-  const idOf = executorId ?? ((mode: string, one: string) => `${mode}:${venue}:${one}`);
+  const idOf = executorId ?? ((mode: string, one: string) => executorIdOf(mode as 'paper' | 'testnet' | 'live', venue, one));
   return {
     perMarket: true,
     caps: {
