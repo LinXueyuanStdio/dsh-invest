@@ -218,3 +218,26 @@ describe('QuoteService', () => {
     expect(quote).toHaveBeenCalledTimes(2);
   });
 });
+
+
+describe('QuoteTarget 的 ticker 只信 id 尾巴', () => {
+  test('对不上的 ticker 回退到拆 id', async () => {
+    const seen: string[] = [];
+    const facets = new Map<string, QuoteFacet>([
+      ['binance', { caps: {}, quote: async (targets) => { seen.push(...targets.map((one) => one.ticker)); return { rows: [], asOf: 1 }; } }],
+    ]);
+    const service = createQuoteService({ facetOf: (venue) => facets.get(venue), aggregator: aggregator([]), portFor: async () => port });
+    await service.readRows([{ id: 'binance:linear-usdt:BTCUSDT', ticker: 'WRONG' }]);
+    expect(seen).toEqual(['linear-usdt:BTCUSDT']);
+  });
+
+  test('对得上时用显式 ticker', async () => {
+    const seen: string[] = [];
+    const facets = new Map<string, QuoteFacet>([
+      ['binance', { caps: {}, quote: async (targets) => { seen.push(...targets.map((one) => one.ticker)); return { rows: [], asOf: 1 }; } }],
+    ]);
+    const service = createQuoteService({ facetOf: (venue) => facets.get(venue), aggregator: aggregator([]), portFor: async () => port });
+    await service.readRows([{ id: 'binance:linear-usdt:BTCUSDT', ticker: 'BTCUSDT' }]);
+    expect(seen).toEqual(['BTCUSDT']);
+  });
+});

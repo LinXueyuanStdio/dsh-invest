@@ -335,6 +335,10 @@ function parseItems(
     if (entry.ticker !== undefined && nonEmptyString(entry.ticker) === undefined) {
       return { error: `items[${index}].ticker 必须是字符串` };
     }
+    // ticker 是身份的投影，不是第二个身份：它必须就是 instrumentId 的尾巴。
+    if (entry.ticker !== undefined && !instrumentId.endsWith(`:${String(entry.ticker).trim()}`)) {
+      return { error: `items[${index}].ticker 与 instrumentId 不一致` };
+    }
     if (entry.market !== undefined && nonEmptyString(entry.market) === undefined) {
       return { error: `items[${index}].market 必须是字符串` };
     }

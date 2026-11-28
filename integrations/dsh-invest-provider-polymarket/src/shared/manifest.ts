@@ -11,6 +11,7 @@
  */
 
 import type { DataKind, ExecutionFacet, LakeFacet, QuoteFacet, SnapshotFacet, VenueManifest } from 'dsh-invest';
+import { executorIdOf } from 'dsh-invest/identity';
 import { createPolymarketCatalog } from '../host/catalog.ts';
 import { createPolymarketDetail } from '../host/detail.ts';
 import { createPolymarketHistory } from '../host/history.ts';
@@ -191,7 +192,7 @@ function polymarketExecution(): ExecutionFacet {
     caps: { modes: ['paper'], markets: [MARKET_KEY], methods: ['createOrder', 'cancelOrder', 'fetchBalance', 'fetchPositions'] },
     credential: [],
     modesFor: () => ['paper'],
-    executorId: (mode, market) => `${mode}:${VENUE_ID}:${market}`,
+    executorId: (mode, market) => executorIdOf(mode, VENUE_ID, market),
     createIn: (mode, market, scope) => createPolymarketPaperExecutor({
       scope,
       id: `${mode}:${VENUE_ID}:${market}`,

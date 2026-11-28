@@ -8,6 +8,7 @@
  */
 
 import type { DataKind, ExecutionFacet, HistoryFacet, LakeFacet, MarketKey, Timeframe, VenueManifest } from 'dsh-invest';
+import { executorIdOf } from 'dsh-invest/identity';
 import {
   tencentCnIndexSymbolOf,
   tencentHkSymbolOf,
@@ -100,7 +101,7 @@ function executionOf(
   timeframe?: string,
   executorId?: (mode: 'paper' | 'testnet' | 'live', market: MarketKey) => string,
 ): ExecutionFacet {
-  const idOf = executorId ?? ((mode: 'paper' | 'testnet' | 'live', market: MarketKey) => `${mode}:${venue}:${market}`);
+  const idOf = executorId ?? ((mode: 'paper' | 'testnet' | 'live', market: MarketKey) => executorIdOf(mode, venue, market));
   return {
     perMarket: true,
     caps: { modes: ['paper'], markets, methods: ['createOrder', 'cancelOrder', 'fetchBalance', 'fetchPositions'] },

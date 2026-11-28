@@ -21,6 +21,7 @@ import type {
   InvestHostCtx,
   TradingAccount,
 } from 'dsh-invest';
+import { executorIdOf } from 'dsh-invest/identity';
 import type { BinanceFetch } from './host/binance-rest.ts';
 import { createBinanceExecutor } from './host/binance-spot.ts';
 import { createBinanceFuturesExecutor } from './host/binance-futures.ts';
@@ -195,7 +196,7 @@ export function binanceDailyExecutionFacet(): ExecutionFacet {
     },
     credential: [],
     modesFor: () => ['paper'],
-    executorId: (mode, one) => `${mode}:binance:${one}:1d`,
+    executorId: (mode, one) => executorIdOf(mode, 'binance', `${one}:1d`),
     createIn: (mode, one, scope) => {
       const id = `${mode}:binance:${one}:1d`;
       const common = { scope, id, venue: 'binance', dataVenue: 'binance', timeframe: '1d', now: scope.now } as const;

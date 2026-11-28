@@ -185,7 +185,10 @@ function groupRows(
     const derived = marketOf?.(venue, tickerOf(row.id));
     const market = row.market ?? derived;
     const key = `${venue}\u0000${market ?? ''}`;
-    const ticker = row.ticker?.trim() ?? '';
+    const explicit = row.ticker?.trim() ?? '';
+    // 显式 ticker 必须就是 id 的尾巴（`venue:…:ticker`）；对不上时回到拆 id，
+    // 免得「取价用一个标的、回填用另一个」。
+    const ticker = explicit !== '' && row.id.endsWith(`:${explicit}`) ? explicit : '';
     let group = groups.get(key);
     if (group === undefined) {
       group = { venue, ...(market === undefined ? {} : { market }), ids: [], targets: [] };

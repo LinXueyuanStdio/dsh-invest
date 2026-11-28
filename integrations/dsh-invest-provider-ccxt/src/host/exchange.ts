@@ -24,6 +24,7 @@ import type {
   ProviderCredentials,
   Venue,
 } from 'dsh-invest';
+import { executorIdOf } from 'dsh-invest/identity';
 import type { CcxtExchangeInfo } from './discovery.ts';
 import { canonicalMarketKeyOf } from './discovery.ts';
 import { venueIdOfExchange } from '../shared/descriptor.ts';
@@ -55,7 +56,7 @@ export type CcxtExecutorMode = 'live' | 'testnet';
  * @returns 执行器 id。
  */
 export function executorIdFor(exchange: string, marketType: string, mode: CcxtExecutorMode): string {
-  return `${mode}:${venueIdOfExchange(exchange)}:${marketType}`;
+  return executorIdOf(mode, venueIdOfExchange(exchange), marketType);
 }
 
 /**

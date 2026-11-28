@@ -19,6 +19,7 @@
 import { DETAIL_SECTIONS, type DetailSection } from './shared/detail.ts';
 import { InvestError } from './shared/invest/errors.ts';
 import { marketKey, type MarketKey } from './shared/invest/identity.ts';
+import { executorIdOf } from './shared/trading/executor-id.ts';
 import type { Facets, MarketDecl, VenueManifest } from './shared/invest/manifest.ts';
 import { velaTimeframe } from './shared/invest/timeframe.ts';
 import { validateManifest, type ExistingVenue } from './shared/invest/validation.ts';
@@ -267,9 +268,9 @@ export function describeVenue(
       const suffix = execution.caps.markets[0]!;
       const projected = execution.perMarket === true
         ? execution.caps.markets.flatMap((market) => (execution.modesFor?.(market) ?? execution.caps.modes).map((mode) =>
-          execution.executorId?.(mode, market) ?? `${mode}:${manifest.id}:${market}`))
+          execution.executorId?.(mode, market) ?? executorIdOf(mode, manifest.id, market)))
         : (execution.modesFor?.(suffix) ?? execution.caps.modes).map((mode) =>
-          execution.executorId?.(mode, suffix) ?? `${mode}:${manifest.id}:${suffix}`);
+          execution.executorId?.(mode, suffix) ?? executorIdOf(mode, manifest.id, suffix));
       for (const id of projected) {
         if (!adapter.executorIds.includes(id)) fail(manifest, `executor '${id}' 没有被 adapter 声明`);
       }

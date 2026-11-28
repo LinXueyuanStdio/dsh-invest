@@ -8,6 +8,7 @@
  */
 
 import type { ExecutionFacet } from 'dsh-invest';
+import { executorIdOf } from 'dsh-invest/identity';
 import { createSzsePaperExecutor, type SzseMarketRules } from './szse-paper.ts';
 
 /** 境内 ETF 现货规则：100 份一手、T+1、10% 涨跌停、佣金万三最低 5 元，免印花税/过户费。 */
@@ -34,7 +35,7 @@ export function szseExecutionFacet(venue: string, market: string): ExecutionFace
     caps: { modes: ['paper'], markets: [market], methods: ['createOrder', 'cancelOrder', 'fetchBalance', 'fetchPositions'] },
     credential: [],
     modesFor: () => ['paper'],
-    executorId: (mode, one) => `${mode}:${venue}:${one}`,
+    executorId: (mode, one) => executorIdOf(mode, venue, one),
     createIn: (mode, one, scope) => createSzsePaperExecutor({
       id: `${mode}:${venue}:${one}`,
       venue,

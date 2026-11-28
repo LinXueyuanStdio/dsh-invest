@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  instrumentKeyOf, isPortableSegment, lakeRoot, listParts, parsePartName, parseSeriesId, partName, seriesDir, seriesIdOf, tailPath,
+  instrumentKeyOf, isPortableSegment, lakeRoot, listParts, parsePartName, parseSeriesId, partName, seriesDir, seriesIdOf, seriesKeyOf, tailPath,
 } from '../../../src/host/lake/paths.ts';
 import type { SeriesKey } from '../../../src/host/lake/types.ts';
 
@@ -92,4 +92,13 @@ describe('lake paths', () => {
       if (saved === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = saved;
     }
   });
+});
+
+
+it('身份列与 seriesId 冲突时回退到解析 id', () => {
+  const row = {
+    seriesId: seriesIdOf({ venue: 'binance', marketType: 'spot', symbol: 'BTCUSDT', kind: 'trade', tf: '1m' }),
+    venue: 'okx', marketType: 'spot', symbol: 'ETHUSDT', kind: 'trade', tf: '5m',
+  };
+  expect(seriesKeyOf(row)).toEqual({ venue: 'binance', marketType: 'spot', symbol: 'BTCUSDT', kind: 'trade', tf: '1m' });
 });

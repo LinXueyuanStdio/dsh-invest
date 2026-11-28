@@ -127,13 +127,18 @@ export function seriesKeyOf(state: {
   readonly tf: string;
 }): SeriesKey | undefined {
   if (state.venue && state.marketType && state.symbol && state.kind && state.tf) {
-    return {
+    const fromColumns: SeriesKey = {
       venue: state.venue,
       marketType: state.marketType,
       symbol: state.symbol,
       kind: state.kind as DataKind,
       tf: state.tf as Timeframe,
     };
+    /*
+     * 列只用来免去拆分；与 `seriesId` 冲突时以 id 为准 —— 两份身份不一致的行
+     * 宁可多解析一次，也不要把错误的列信到底。
+     */
+    if (seriesIdOf(fromColumns) === state.seriesId) return fromColumns;
   }
   try {
     return parseSeriesId(state.seriesId);

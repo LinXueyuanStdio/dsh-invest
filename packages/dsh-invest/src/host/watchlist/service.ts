@@ -136,6 +136,9 @@ export function applyWatchlistOps(
           ids.add(id);
           const provider = nonEmpty(addition.provider);
           const ticker = nonEmpty(addition.ticker);
+          if (ticker !== undefined && !instrumentId.endsWith(`:${ticker}`)) {
+            reject(`ticker '${ticker}' 与 instrumentId 不一致`);
+          }
           const market = nonEmpty(addition.market);
           const item: WatchlistItem = {
             id,
