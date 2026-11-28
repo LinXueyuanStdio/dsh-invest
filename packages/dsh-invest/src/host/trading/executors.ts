@@ -280,6 +280,13 @@ export interface ExecutorFactory {
   readonly venue?: string;
   /** 工厂只产出一个 mode；id 必须是 `<mode>:<venue>:<marketType>`。 */
   readonly mode?: ExecutionMode;
+  /**
+   * 这个工厂交易的规范市场键；见 {@link TradingExecutor.marketType}。
+   *
+   * id 里的市场段不一定读得回来（日线变体是 `paper:binance:spot:1d`），所以工厂要
+   * 自带它；缺席才回退到 id 推导。
+   */
+  readonly marketType?: string;
   create(scope: ExecutorScope): TradingExecutor;
 }
 

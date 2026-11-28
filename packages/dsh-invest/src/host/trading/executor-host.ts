@@ -1,4 +1,5 @@
-import { kindOfExecutorId, marketSegmentOf } from './execution-kind.ts';
+import { kindOfExecutor, kindOfExecutorId, marketSegmentOf } from './execution-kind.ts';
+import { parseExecutorId } from '../../shared/trading/executor-id.ts';
 import type { ExecutionMode, TradingAccount } from '../../shared/trading/index.ts';
 import type { ExecutorFactory as LegacyExecutorFactory, TradingExecutor } from './executors.ts';
 
@@ -13,20 +14,29 @@ export interface OpenedExecution {
   readonly tradingAccount: TradingAccount;
 }
 
-export function marketTypeOf(factoryId: string): string | undefined {
-  return marketSegmentOf(factoryId);
+export function marketTypeOf(factory: LegacyExecutorFactory): string | undefined {
+  return factory.marketType ?? marketSegmentOf(factory.id);
 }
 
 function pluginOf(factory: LegacyExecutorFactory): string {
-  return factory.venue ?? factory.id.split(':')[1] ?? '';
+  return factory.venue ?? parseExecutorId(factory.id).venue;
+}
+
+function modeOf(factory: LegacyExecutorFactory): ExecutionMode | undefined {
+  return factory.mode ?? parseExecutorId(factory.id).mode;
 }
 
 export function kindOfExecution(factory: LegacyExecutorFactory, rules: readonly ExecutionKindRule[]): string | undefined {
   const pluginId = pluginOf(factory);
-  const market = marketTypeOf(factory.id);
+  const market = marketTypeOf(factory);
   const matches = rules.filter((rule) => rule.pluginId === pluginId
     && (rule.marketType === undefined || rule.marketType === market));
-  return matches.find((rule) => rule.marketType !== undefined)?.kind ?? matches[0]?.kind ?? kindOfExecutorId(factory.id);
+  const fromRules = matches.find((rule) => rule.marketType !== undefined)?.kind ?? matches[0]?.kind;
+  if (fromRules !== undefined) return fromRules;
+  // 显式 marketType 是权威；没有它才回退到 id 段（旧插件）。
+  return factory.marketType === undefined
+    ? kindOfExecutorId(factory.id)
+    : kindOfExecutor({ marketType: factory.marketType, venue: pluginId });
 }
 
 export function legacyFactoryOf(
@@ -34,8 +44,8 @@ export function legacyFactoryOf(
   rules: readonly ExecutionKindRule[],
   entry: { readonly executorId?: string; readonly pluginId: string; readonly kind: string; readonly mode: ExecutionMode },
 ): LegacyExecutorFactory | undefined {
-  return factories.find((factory) => factory.id === entry.executorId && (factory.mode ?? factory.id.split(':')[0]) === entry.mode)
+  return factories.find((factory) => factory.id === entry.executorId && modeOf(factory) === entry.mode)
     ?? factories.find((factory) => pluginOf(factory) === entry.pluginId
       && kindOfExecution(factory, rules) === entry.kind
-      && (factory.mode ?? factory.id.split(':')[0]) === entry.mode);
+      && modeOf(factory) === entry.mode);
 }

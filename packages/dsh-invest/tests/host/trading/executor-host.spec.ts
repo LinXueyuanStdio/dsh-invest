@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { kindOfExecution, legacyFactoryOf } from '../../../src/host/trading/executor-host.ts';
+import { kindOfExecutor } from '../../../src/host/trading/execution-kind.ts';
 import type { ExecutorFactory, TradingExecutor } from '../../../src/host/trading/executors.ts';
 
 const rules = [
@@ -33,4 +34,21 @@ it('picks the factory by explicit id first, then by plugin/kind/mode', () => {
   expect(legacyFactoryOf([paper, testnet], rules, { pluginId: 'binance', kind: 'perp', mode: 'testnet' })?.id)
     .toBe('testnet:binance:usdm');
   expect(legacyFactoryOf([paper, testnet], rules, { pluginId: 'binance', kind: 'perp', mode: 'live' })).toBeUndefined();
+});
+
+it('工厂自带 marketType 时不再从 id 拆市场', () => {
+  const factory: ExecutorFactory = {
+    id: 'paper:binance:custom-shape',
+    venue: 'binance',
+    mode: 'paper',
+    marketType: 'linear-usdt',
+    create: () => ({ id: 'paper:binance:custom-shape' } as TradingExecutor),
+  };
+  expect(kindOfExecution(factory, rules)).toBe('perp');
+});
+
+it('kindOfExecutor 只看显式字段，市场段里的周期被忽略', () => {
+  expect(kindOfExecutor({ marketType: 'inverse-btc', venue: 'binance' })).toBe('perp');
+  expect(kindOfExecutor({ marketType: 'stock:1d', venue: 'tencent' })).toBe('stock');
+  expect(kindOfExecutor({ marketType: 'stock', venue: 'longbridge' })).toBe('hk');
 });

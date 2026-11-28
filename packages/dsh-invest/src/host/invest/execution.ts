@@ -33,6 +33,7 @@ export function projectExecution(
       id: facet.executorId?.(mode, market) ?? `${mode}:${manifest.id}:${market}`,
       venue: manifest.id,
       mode,
+      marketType: market,
       create: (scope) => facet.createIn!(mode, market, scope),
     })));
   }
@@ -40,6 +41,7 @@ export function projectExecution(
     id: facet.executorId?.(mode, suffix) ?? `${mode}:${manifest.id}:${suffix}`,
     venue: manifest.id,
     mode,
+    marketType: suffix,
     create: (scope) => facet.create!(mode, scope),
   }));
 }
