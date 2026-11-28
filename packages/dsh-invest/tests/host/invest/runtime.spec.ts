@@ -213,7 +213,7 @@ describe('provideVenue(s)', () => {
     handle();
   });
   it('features 是单调清单', () => {
-    expect(harness().features).toEqual(['manifest', 'provideVenue', 'provideVenues', 'catalog', 'history', 'snapshot', 'stream', 'detail', 'lake', 'execution', 'datasets', 'scenes']);
+    expect(harness().features).toEqual(['manifest', 'provideVenue', 'provideVenues', 'catalog', 'history', 'snapshot', 'stream', 'detail', 'lake', 'execution', 'datasets', 'scenes', 'fetchBytes']);
   });
 
   it('detailProviders 投影一份 provider；replace 后原子换掉', () => {
@@ -772,5 +772,27 @@ describe('execution.instrumentIdOf', () => {
     const runtime = harness();
     runtime.provideVenue(manifestWith(() => '   '));
     expect(runtime.instrumentIdOf('sse', '510050')).toBeUndefined();
+  });
+});
+
+describe('fetchBytes', () => {
+  it('转发出站字节面（provider 动作用的文件下载）', async () => {
+    const calls: string[] = [];
+    const runtime = createInvestRuntime({
+      fetchBytes: async (url) => {
+        calls.push(url);
+        return { status: 200, bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]) };
+      },
+    });
+    const response = await runtime.fetchBytes('https://pdf.example/a.pdf', { headers: { a: 'b' } });
+    expect(calls).toEqual(['https://pdf.example/a.pdf']);
+    expect(response.status).toBe(200);
+    expect(response.bytes?.byteLength).toBe(4);
+  });
+
+  it('嵌入没给这条面时拒绝（unsupported-feature），不是静默空响应', async () => {
+    const runtime = harness();
+    await expect(runtime.fetchBytes('https://pdf.example/a.pdf'))
+      .rejects.toMatchObject({ code: 'unsupported-feature' });
   });
 });

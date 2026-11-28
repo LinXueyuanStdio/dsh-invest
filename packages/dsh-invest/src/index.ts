@@ -2951,6 +2951,20 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const venueHealth = createVenueHealth();
   investRuntime = createInvestRuntime({
     taken: () => investRuntime.ids(),
+    /*
+     * provider 动作（文件类下载）没有 facets 的 EgressPort，只有这一条被记账的出站路。
+     * 指向 dataset 端口：同一份代理/重试/退避，不另开一条。
+     */
+    fetchBytes: async (url, init) => {
+      const response = await datasetPort.fetchJson(url, {
+        ...(init?.headers === undefined ? {} : { headers: init.headers }),
+        binary: true,
+      });
+      return {
+        status: response.status,
+        ...(response.bytes === undefined ? {} : { bytes: response.bytes }),
+      };
+    },
     // 首页这类插件要一个宿主解析好的本机 home（`home.sqlite` 落在它下面）。
     homeDir: dshHome(),
     credentials: () => credentialsService,

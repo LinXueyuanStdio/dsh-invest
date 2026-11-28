@@ -68,9 +68,9 @@ function start(services: Record<string, unknown> = {}) {
 }
 
 describe('apply', () => {
-  it('用两个动态注入注册行情、三十六个榜单与十五张卡片', () => {
+  it('用三个动态注入注册行情、三十六个榜单、十五张卡片与研报下载动作', () => {
     const host = start();
-    expect(host.injections.map((one) => one.deps)).toEqual([['invest'], ['investHomeCards']]);
+    expect(host.injections.map((one) => one.deps)).toEqual([['invest'], ['investActions'], ['investHomeCards']]);
 
     expect(name).toBe('dsh-invest-provider-eastmoney');
 

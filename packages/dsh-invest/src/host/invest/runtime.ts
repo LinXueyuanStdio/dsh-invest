@@ -163,6 +163,20 @@ export interface InvestRuntime {
   stats(): InvestStats;
   /** 单调不减的能力清单；provider 用 `includes()` 探测。 */
   readonly features: readonly string[];
+  /**
+   * 出站读一份**非 JSON** 资源（研报 PDF 之类），走与 dataset 同一条出站面
+   * （代理、限速、计量都在宿主）。返回原始字节，不解析。
+   *
+   * provider 的动作（`investActions`）没有 `providers` 的 `EgressPort`，文件类下载
+   * 只有这一条被记账的路。
+   * @param url - 绝对 URL。
+   * @param init - 只要请求头；method/body 不在这一版。
+   * @returns 状态码与字节；2xx 之外的字节也可能是错误页，由调用方判 `status`。
+   */
+  fetchBytes(url: string, init?: { readonly headers?: Readonly<Record<string, string>> }): Promise<{
+    readonly status: number;
+    readonly bytes?: Uint8Array;
+  }>;
   /** 撤销全部注册（核心 fiber 卸载时调用）。 */
   dispose(): void;
 }
@@ -174,6 +188,7 @@ export type InvestSeam = Pick<
   | 'provideProviderConfig' | 'providerConfigs' | 'credentials'
   | 'provideDataset' | 'provideDatasets' | 'datasets' | 'homeDir'
   | 'provideScene' | 'provideSceneBinding' | 'scenes'
+  | 'fetchBytes'
 >;
 
 /** provider 的上下文切面（静态 `inject = ['invest']`）。 */
@@ -199,6 +214,11 @@ export interface InvestRuntimeOptions {
    * 都要把工厂注册/注销。返回 disposer。
    */
   readonly lakeSink?: (factory: ManifestLakeFactory) => () => void;
+  /** 出站字节面；缺省时 `fetchBytes` 拒绝（老嵌入不实现它）。 */
+  readonly fetchBytes?: (url: string, init?: { readonly headers?: Readonly<Record<string, string>> }) => Promise<{
+    readonly status: number;
+    readonly bytes?: Uint8Array;
+  }>;
   /** 把 manifest 的执行器工厂同步进真实 `execution 切面`。 */
   readonly executorSink?: (factory: ExecutorFactory) => () => void;
   /** 把 manifest 的交易所适配器同步进真实 `execution 切面`。 */
@@ -435,6 +455,7 @@ const FEATURES = Object.freeze([
   'execution',
   'datasets',
   'scenes',
+  'fetchBytes',
 ] as const);
 
 /**
@@ -583,6 +604,13 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
   };
 
   return {
+    fetchBytes(url, init) {
+      if (options.fetchBytes === undefined) {
+        return Promise.reject(new InvestError('这个部署没有提供出站字节面', 'unsupported-feature'));
+      }
+      return options.fetchBytes(url, init);
+    },
+
     provideVenues(manifests) {
       assertActive();
       if (manifests.length === 0) return () => {};

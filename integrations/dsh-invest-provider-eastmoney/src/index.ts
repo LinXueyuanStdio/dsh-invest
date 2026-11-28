@@ -13,8 +13,9 @@
  * @module dsh-invest-provider-eastmoney
  */
 
-import type { DatasetProvider, SceneBinding, VenueManifest } from 'dsh-invest';
+import type { DatasetProvider, InvestAction, SceneBinding, VenueManifest } from 'dsh-invest';
 import type { HomeCardRegistration } from 'dsh-invest-home';
+import { researchPdfAction } from './host/actions.ts';
 import {
   eastmoneyCardRegistrations,
   eastmoneyDatasetProviders,
@@ -51,6 +52,16 @@ interface InvestLike {
   provideVenues(batch: readonly VenueManifest[]): (() => void) | void;
   provideDatasets(batch: readonly DatasetProvider[]): (() => void) | void;
   readonly provideSceneBinding?: (binding: SceneBinding) => (() => void) | void;
+  /** 出站字节面（研报 PDF）；老核心没有它时动作报 `not-implemented`。 */
+  readonly fetchBytes?: (
+    url: string,
+    init?: { readonly headers?: Readonly<Record<string, string>> },
+  ) => Promise<{ readonly status: number; readonly bytes?: Uint8Array }>;
+}
+
+/** `ctx.investActions` 的最小面。 */
+interface InvestActionsLike {
+  register(action: InvestAction): () => void;
 }
 
 /** `ctx.investHomeCards` 的最小面。 */
@@ -61,6 +72,13 @@ interface HomeCardsLike {
 /** 异常 → 一句可读文本（不 value-import 核心的 describeError）。 */
 function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** `investActions` 的形状再证（只认 register）。 */
+function actionsOf(value: unknown): InvestActionsLike | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const face = value as Record<string, unknown>;
+  return typeof face['register'] === 'function' ? value as InvestActionsLike : undefined;
 }
 
 /**
@@ -175,6 +193,12 @@ export function apply(ctx: HostCtx): void {
     return;
   }
 
+  /*
+   * 动作的依赖来自两条注入：`fetchBytes` 在 `invest` 上、注册表在 `investActions` 上。
+   * 先到一个、后到一个都不影响：动作在 run 时才读 `seams`，缺面时给 `not-implemented`。
+   */
+  const seams: { fetchBytes?: NonNullable<InvestLike['fetchBytes']> } = {};
+
   try {
     ctx.inject(['invest'], (injected) => {
       const invest = investOf(injected.get('invest'));
@@ -196,6 +220,10 @@ export function apply(ctx: HostCtx): void {
         );
         return typeof dispose === 'function' ? dispose : () => {};
       });
+      if (typeof invest.fetchBytes === 'function') {
+        const fetchBytes = invest.fetchBytes.bind(invest);
+        seams.fetchBytes = (url, init) => fetchBytes(url, init);
+      }
       // 自荐行情页的涨跌家数场景；旧核心没有这个面时只少一个候选。
       if (typeof invest.provideSceneBinding === 'function') {
         registerEffect(ctx, log, 'eastmoney:scene', () => {
@@ -220,6 +248,19 @@ export function apply(ctx: HostCtx): void {
     });
   } catch (error) {
     log.warn?.(`invest 接线失败（行情与榜单不注册）：${describeError(error)}`);
+  }
+
+  try {
+    ctx.inject(['investActions'], (injected) => {
+      const registry = actionsOf(injected.get('investActions'));
+      if (registry === undefined) {
+        log.warn?.('investActions 未就绪：research.download_pdf 未注册。');
+        return;
+      }
+      registerEffect(ctx, log, 'eastmoney:actions', () => registry.register(researchPdfAction(seams)));
+    });
+  } catch (error) {
+    log.warn?.(`investActions 接线失败（研报下载动作不注册）：${describeError(error)}`);
   }
 
   try {
