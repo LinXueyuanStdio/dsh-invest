@@ -65,7 +65,7 @@ export interface InvestUpdateState {
   readonly step?: InvestUpdateStep;
   /** 上一次更新失败的可读说明。 */
   readonly failure?: string;
-  /** 当前更新通道(来自偏好 store;读不到时退回正式版)。 */
+  /** 当前更新通道(来自偏好 store;读不到时退回 `latest`)。 */
   readonly channel: UpdateChannel;
   /** 通道能不能改(没有设置面/只读时为 false)。 */
   readonly channelWritable: boolean;

@@ -48,7 +48,7 @@ export interface InvestUpdateStoreOptions {
     readonly version: string;
     readonly onStep: (step: InvestUpdateStep) => void;
   }) => Promise<InvestUpdateOutcome>;
-  /** 通道偏好端口;缺席时只看正式版且不能切换。 */
+  /** 通道偏好端口;缺席时只看 `latest` 且不能切换。 */
   readonly channel?: InvestUpdateChannelPort;
   /** 本地持有(测试);缺省取浏览器存储。 */
   readonly storage?: UpdateStoragePort;

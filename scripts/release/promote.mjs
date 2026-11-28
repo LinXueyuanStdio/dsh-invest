@@ -1,5 +1,5 @@
 /**
- * 晋升:把预览通道发布过的**同一个版本**从 `next` 搬到 `latest`。
+ * 晋升:把发布到 `next` 的**同一个版本**搬到 `latest`。
  *
  * 为什么是一条独立命令:`publish` 的判据明确拒绝「给已发布版本挂新 tag」
  * (照 references/deepseek-harness 的 `scripts/release/publish.ts:119`),而晋升
@@ -44,10 +44,10 @@ export async function promoteRelease(directory, overrides = {}) {
   const planned = [];
   for (const member of members) {
     const current = tags(member.name, member.registry);
-    const stable = current.get(CHANNEL_TAGS.stable);
-    const candidate = current.get(CHANNEL_TAGS.latest);
+    const stable = current.get(CHANNEL_TAGS.latest);
+    const candidate = current.get(CHANNEL_TAGS.next);
     if (stable === member.version && candidate === undefined) {
-      log(`${member.name}@${member.version} 已经是正式版,跳过`);
+      log(`${member.name}@${member.version} 已经指向 latest,跳过`);
       continue;
     }
     const problem = promoteProblem({ version: member.version, tags: current });
@@ -68,25 +68,25 @@ export async function promoteRelease(directory, overrides = {}) {
 
   let promoted = 0;
   for (const member of planned) {
-    const head = `${member.name}@${member.version}: ${CHANNEL_TAGS.latest} → ${CHANNEL_TAGS.stable}`;
+    const head = `${member.name}@${member.version}: ${CHANNEL_TAGS.next} → ${CHANNEL_TAGS.latest}`;
     if (dryRun) {
       log(`${head}(演练,没动 registry)`);
       promoted += 1;
       continue;
     }
-    execute(['dist-tag', 'add', `${member.name}@${member.version}`, CHANNEL_TAGS.stable, '--registry', member.registry]);
-    execute(['dist-tag', 'rm', member.name, CHANNEL_TAGS.latest, '--registry', member.registry]);
+    execute(['dist-tag', 'add', `${member.name}@${member.version}`, CHANNEL_TAGS.latest, '--registry', member.registry]);
+    execute(['dist-tag', 'rm', member.name, CHANNEL_TAGS.next, '--registry', member.registry]);
     const after = tags(member.name, member.registry);
-    if (after.get(CHANNEL_TAGS.stable) !== member.version) {
-      throw new Error(`${member.name}: 晋升后 ${CHANNEL_TAGS.stable} 没有指向 ${member.version}`);
+    if (after.get(CHANNEL_TAGS.latest) !== member.version) {
+      throw new Error(`${member.name}: 晋升后 ${CHANNEL_TAGS.latest} 没有指向 ${member.version}`);
     }
-    if (after.get(CHANNEL_TAGS.latest) !== undefined) {
-      throw new Error(`${member.name}: 晋升后 ${CHANNEL_TAGS.latest} 仍然指向 ${after.get(CHANNEL_TAGS.latest)}`);
+    if (after.get(CHANNEL_TAGS.next) !== undefined) {
+      throw new Error(`${member.name}: 晋升后 ${CHANNEL_TAGS.next} 仍然指向 ${after.get(CHANNEL_TAGS.next)}`);
     }
     log(head);
     promoted += 1;
   }
 
-  log(`\n${dryRun ? '演练' : '晋升'}完成:${members.length} 个包,${promoted} ${dryRun ? '个会晋升' : '个已晋升'},${members.length - planned.length} 个已是正式版`);
+  log(`\n${dryRun ? '演练' : '晋升'}完成:${members.length} 个包,${promoted} ${dryRun ? '个会晋升' : '个已晋升'},${members.length - planned.length} 个已指向 latest`);
   return { promoted, skipped: members.length - planned.length };
 }

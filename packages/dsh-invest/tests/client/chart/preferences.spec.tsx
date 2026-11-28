@@ -45,7 +45,7 @@ type UpdateStateInput = Omit<InvestUpdateState, 'channel' | 'channelWritable' | 
   & Partial<Pick<InvestUpdateState, 'channel' | 'channelWritable' | 'channelSwitching'>>;
 
 function withChannel(state: UpdateStateInput): InvestUpdateState {
-  return { channel: 'stable', channelWritable: true, channelSwitching: false, ...state };
+  return { channel: 'latest', channelWritable: true, channelSwitching: false, ...state };
 }
 
 function makeUpdate(initial: UpdateStateInput = { phase: 'idle', allowed: true }): {
@@ -447,7 +447,7 @@ describe('关于页', () => {
       allowed: true,
       check: {
         check: { state: 'up-to-date', bundle: { name: 'dsh-invest-workbench', title: { zh: '大烧货投资' }, installed: '0.2.1' } },
-        channel: 'stable',
+        channel: 'latest',
         checkedAt: 1,
         cached: true,
       },
@@ -473,7 +473,7 @@ describe('关于页', () => {
           bundle: { name: 'dsh-invest-workbench', installed: '0.2.0' },
           latest: '0.2.1',
         },
-        channel: 'stable',
+        channel: 'latest',
         checkedAt: 1,
         cached: false,
       },
@@ -504,7 +504,7 @@ describe('关于页', () => {
           latest: '0.3.0',
           required: '>=0.3.0',
         },
-        channel: 'stable',
+        channel: 'latest',
         checkedAt: 1,
         cached: false,
       },
@@ -525,7 +525,7 @@ describe('关于页', () => {
     view.unmount();
   });
 
-  it('显示更新通道;切到预览版会调 setChannel', async () => {
+  it('显示更新通道;通道名就是 dist-tag,切到 next 会调 setChannel', async () => {
     const update = makeUpdate({ phase: 'up-to-date', allowed: true });
     const { view } = render({ update: update.face });
     await tab(DICT_ZH['prefs.tab.about']);
@@ -533,13 +533,13 @@ describe('关于页', () => {
     expect(group.textContent).toContain(DICT_ZH['prefs.about.channel']);
     const trigger = group.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
     expect(trigger).not.toBeNull();
-    expect(trigger!.textContent).toContain(DICT_ZH['prefs.about.channelStable']);
+    expect(trigger!.textContent).toContain('latest');
     await click(trigger!);
     const items = qa('[role="menuitem"]');
-    const preview = items.find((item) => item.textContent === DICT_ZH['prefs.about.channelLatestTag']);
-    expect(preview).toBeDefined();
-    await click(preview!);
-    expect(update.setChannel).toHaveBeenCalledWith('latest');
+    expect(items.map((item) => item.textContent)).toEqual(['latest', 'next']);
+    const next = items.find((item) => item.textContent === 'next');
+    await click(next!);
+    expect(update.setChannel).toHaveBeenCalledWith('next');
     view.unmount();
   });
 
@@ -552,18 +552,18 @@ describe('关于页', () => {
     view.unmount();
   });
 
-  it('预览通道:更新按钮与确认文案都标出「预览版」', async () => {
+  it('next 通道:更新按钮与确认文案带（next）', async () => {
     const update = makeUpdate({
       phase: 'available',
       allowed: true,
-      channel: 'latest',
+      channel: 'next',
       check: {
         check: {
           state: 'available',
           bundle: { name: 'dsh-invest-workbench', installed: '0.2.0' },
           latest: '0.2.1',
         },
-        channel: 'latest',
+        channel: 'next',
         checkedAt: 1,
         cached: false,
       },
@@ -571,11 +571,11 @@ describe('关于页', () => {
     const { view } = render({ update: update.face });
     await tab(DICT_ZH['prefs.tab.about']);
     const updateNow = [...q('.dsh-invest-dialog-update').querySelectorAll<HTMLButtonElement>('.dsh-invest-dialog-button')]
-      .find((one) => one.textContent === interpolate(DICT_ZH['prefs.about.updateNowPreview'], { version: '0.2.1' }));
+      .find((one) => one.textContent === interpolate(DICT_ZH['prefs.about.updateNowNext'], { version: '0.2.1' }));
     expect(updateNow).toBeDefined();
     await click(updateNow!);
     expect(q('.dsh-invest-dialog-update-confirm').textContent)
-      .toContain(interpolate(DICT_ZH['prefs.about.updateConfirmPreview'], { from: '0.2.0', to: '0.2.1' }));
+      .toContain(interpolate(DICT_ZH['prefs.about.updateConfirmNext'], { from: '0.2.0', to: '0.2.1' }));
     view.unmount();
   });
 

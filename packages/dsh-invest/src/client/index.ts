@@ -278,9 +278,53 @@ export function apply(ctx: ClientCtx): void {
   // 行情湖在宿主目录（可能在工作区之外），文件管理器的打开入口只来自宿主 Remote。
   // 先装它：插件页的安装哪怕抛错，数据页的「打开目录」仍应可用。
   installPathReveal(ctx, (message) => { log.warn(message); });
+  // 更新面要赶在插件页之前建好：插件详情页的「通用」分区里有一行更新通道。
+  /*
+   * 插件更新面。检查走 host 的 24h 缓存(懒启动:有人订阅才问),安装走 DSH
+   * 插件管理器的远端面;两者都只在这一处装配,首页按钮与设置页共用同一份状态。
+   */
+  const getService = typeof ctx.get === 'function' ? (name: string) => ctx.get?.(name) : undefined;
+  const update = createInvestUpdateStore({
+    request: createUpdateRequest(),
+    install: (input) => createUpdateInstallPort(getService ? () => getService('remote') : undefined).install(input),
+    /*
+     * 通道偏好就住在这个 store 旁边:读的是偏好快照,写走同一条受围栏的写入。
+     * 宿主那边的检查读同一份配置,所以这里不需要把通道塞进请求。
+     */
+    channel: {
+      read: () => settings.getSnapshot().updateChannel,
+      writable: () => settings.getSnapshot().writable,
+      write: (channel) => settings.set('updateChannel', channel),
+      subscribe: (listener) => settings.subscribe(listener),
+    },
+    warn: (message) => { log.warn(message); },
+  });
+  ctx.effect(() => () => update.dispose(), 'dsh-invest: update store');
+  /*
+   * 只读 peer(liveshare 访客)没有安装权限:先按「没有」放着,`remoteAccess` 说
+   * 可以时再放开。服务缺席(老宿主)则维持默认的「有权限」—— 那时也没有远端可调,
+   * 真正的失败会以一次可读的错误出现在更新尝试里。
+   */
+  const remoteAccess = getService?.('remoteAccess') as {
+    whenAccess?(action: string, callback: () => (() => void) | void): (() => void) | void;
+  } | undefined;
+  if (remoteAccess !== undefined && typeof remoteAccess.whenAccess === 'function') {
+    update.setAllowed(false);
+    try {
+      ctx.effect(() => remoteAccess.whenAccess?.('pluginManager/updateBundle', () => {
+        update.setAllowed(true);
+        return () => { update.setAllowed(false); };
+      }) as (() => void) | void, 'dsh-invest: update access');
+    } catch (error) {
+      update.setAllowed(true);
+      log.warn(`更新权限探测失败,按有权限处理:${String(error)}`);
+    }
+  }
+
   installPluginPage(ctx, {
     localeSource,
     settings,
+    update,
     warn: (message) => { log.warn(message); },
   });
 
@@ -422,47 +466,6 @@ export function apply(ctx: ClientCtx): void {
       return getShell()?.openBrowserTab(url) === true;
     },
   }), 'dsh-invest: external link targets');
-  /*
-   * 插件更新面。检查走 host 的 24h 缓存(懒启动:有人订阅才问),安装走 DSH
-   * 插件管理器的远端面;两者都只在这一处装配,首页按钮与设置页共用同一份状态。
-   */
-  const getService = typeof ctx.get === 'function' ? (name: string) => ctx.get?.(name) : undefined;
-  const update = createInvestUpdateStore({
-    request: createUpdateRequest(),
-    install: (input) => createUpdateInstallPort(getService ? () => getService('remote') : undefined).install(input),
-    /*
-     * 通道偏好就住在这个 store 旁边:读的是偏好快照,写走同一条受围栏的写入。
-     * 宿主那边的检查读同一份配置,所以这里不需要把通道塞进请求。
-     */
-    channel: {
-      read: () => settings.getSnapshot().updateChannel,
-      writable: () => settings.getSnapshot().writable,
-      write: (channel) => settings.set('updateChannel', channel),
-      subscribe: (listener) => settings.subscribe(listener),
-    },
-    warn: (message) => { log.warn(message); },
-  });
-  ctx.effect(() => () => update.dispose(), 'dsh-invest: update store');
-  /*
-   * 只读 peer(liveshare 访客)没有安装权限:先按「没有」放着,`remoteAccess` 说
-   * 可以时再放开。服务缺席(老宿主)则维持默认的「有权限」—— 那时也没有远端可调,
-   * 真正的失败会以一次可读的错误出现在更新尝试里。
-   */
-  const remoteAccess = getService?.('remoteAccess') as {
-    whenAccess?(action: string, callback: () => (() => void) | void): (() => void) | void;
-  } | undefined;
-  if (remoteAccess !== undefined && typeof remoteAccess.whenAccess === 'function') {
-    update.setAllowed(false);
-    try {
-      ctx.effect(() => remoteAccess.whenAccess?.('pluginManager/updateBundle', () => {
-        update.setAllowed(true);
-        return () => { update.setAllowed(false); };
-      }) as (() => void) | void, 'dsh-invest: update access');
-    } catch (error) {
-      update.setAllowed(true);
-      log.warn(`更新权限探测失败,按有权限处理:${String(error)}`);
-    }
-  }
   const invest = createInvestWorkbenchService({
     warn: (message) => { log.warn(`${message}`); },
     instrumentDetail,
@@ -900,7 +903,7 @@ export function apply(ctx: ClientCtx): void {
     ctx.effect(() => settings.attach(forms.get(NAMESPACE)), 'dsh-invest: settings scope');
     ctx.effect(() => forms.whileServed([NAMESPACE], () => slots.inject('plugins.bundle.config', () => slots.register(
       { name: 'plugins.bundle.config', key: NAMESPACE, locale: NAMESPACE },
-      makeSettingsCard(settings, localeSource),
+      makeSettingsCard(settings, localeSource, { update }),
     ))), 'dsh-invest: settings card');
   });
 

@@ -202,7 +202,7 @@ describe('更新检查', () => {
         seen.push(options);
         return {
           check: { state: 'up-to-date', bundle: { name: 'b', installed: '1.0.0' } },
-          channel: 'stable',
+          channel: 'latest',
           checkedAt: 9,
           cached: false,
         };

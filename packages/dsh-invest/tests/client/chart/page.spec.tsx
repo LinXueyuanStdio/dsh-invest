@@ -1190,7 +1190,7 @@ describe('设置对话框:打开、读取失败与保存', () => {
      */
     let notify = (): void => {};
     let snapshot: import('../../../src/client/update/types.ts').InvestUpdateState = {
-      phase: 'idle', allowed: true, channel: 'stable', channelWritable: true, channelSwitching: false,
+      phase: 'idle', allowed: true, channel: 'latest', channelWritable: true, channelSwitching: false,
     };
     setCurrentInvestService({
       update: {

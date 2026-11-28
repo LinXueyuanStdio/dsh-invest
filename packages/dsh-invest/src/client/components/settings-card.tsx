@@ -12,11 +12,12 @@
  * @module dsh-invest/client/components/settings-card
  */
 
-import { createElement, useEffect, useState, type ReactElement } from 'react';
+import { createElement, useCallback, useEffect, useState, useSyncExternalStore, type ReactElement } from 'react';
 import {
   Button,
   IconChevronDownOutlineRegular,
   Menu,
+  Modal,
   Switch,
 } from '@deepseek-ai/dsh-client-ui-primitives';
 import { NAMESPACE } from '../constants.ts';
@@ -31,6 +32,8 @@ import type { SettingsApi } from '../settings-api.ts';
 import { isHttpUrl, type InvestSettings } from '../../shared/settings.ts';
 import type { ProxyTestResult } from '../../host/feed/egress.ts';
 import type { Translate } from '../i18n.ts';
+import type { InvestUpdateFace } from '../update/types.ts';
+import type { UpdateChannel } from '../../shared/update.ts';
 import {
   ONBOARDING_GOALS,
   ONBOARDING_MARKETS,
@@ -334,9 +337,10 @@ type ProxyCheck =
  * @param props - 翻译函数与可注入的设置客户端（测试用）。
  * @returns 三个分组。
  */
-function WorkspaceSettingsSections({ t, api }: {
+function WorkspaceSettingsSections({ t, api, update }: {
   readonly t: Translate;
   readonly api?: SettingsApi;
+  readonly update?: InvestUpdateFace;
 }): ReactElement {
   const [state, setState] = useState<WorkspaceSettingsState>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
@@ -442,6 +446,7 @@ function WorkspaceSettingsSections({ t, api }: {
           testId="settings-general-compact"
           onChange={(compact) => { patch((current) => ({ ...current, general: { ...current.general, compact } })); }}
         />
+        {update === undefined ? null : <ChannelUpdateRow update={update} t={t} disabled={disabled} />}
       </section>
 
       <section className="dsh-invest-pref-section" data-testid="settings-replay">
@@ -538,10 +543,131 @@ function WorkspaceSettingsSections({ t, api }: {
   );
 }
 
+/**
+ * 「通用」分区里的更新通道行:左边标签,右边更新按钮 + 通道下拉。
+ *
+ * 通道名就是 npm dist-tag(`latest` / `next`),不另起中文别名 —— 用户在这里看到的
+ * 词必须能和 `npm dist-tag ls` 直接对上。更新按钮沿用同一个 `ctx.invest.update`
+ * store:有可装版本时先确认再装,否则强制检查一次。
+ * @param props - 更新面、翻译与「偏好不可写」的禁用位。
+ * @returns 一行。
+ */
+function ChannelUpdateRow({ update, t, disabled }: {
+  readonly update: InvestUpdateFace;
+  readonly t: Translate;
+  readonly disabled: boolean;
+}): ReactElement {
+  const subscribe = useCallback((listener: () => void) => update.subscribe(listener), [update]);
+  const getSnapshot = useCallback(() => update.getSnapshot(), [update]);
+  const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const [open, setOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const check = state.check?.check;
+  const available = check !== undefined && check.state === 'available' ? check : undefined;
+  const checking = state.phase === 'checking';
+  const updating = state.phase === 'updating';
+  const restarting = state.phase === 'restart-required';
+  const busy = checking || updating || state.channelSwitching;
+  const label = ((): string => {
+    if (checking) return t('prefs.about.checking');
+    if (updating) return t('prefs.about.updating');
+    if (restarting) return t('prefs.general.restart');
+    if (available !== undefined) {
+      return t(state.channel === 'next' ? 'prefs.about.updateNowNext' : 'prefs.about.updateNow', {
+        version: available.latest,
+      });
+    }
+    return t('prefs.about.check');
+  })();
+  return (
+    <div className="dsh-invest-pref-row" data-testid="settings-general-channel">
+      <div className="dsh-invest-pref-copy">
+        <strong>{t('prefs.about.channel')}</strong>
+        {state.channelFailure === undefined ? null : (
+          <small className="dsh-invest-pref-note" role="alert">{t('prefs.about.channelFailed')}</small>
+        )}
+      </div>
+      <div className="dsh-invest-pref-control">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-testid="settings-channel-update"
+          disabled={disabled || busy || restarting || !state.allowed}
+          onClick={() => {
+            if (available === undefined) { void update.check({ force: true }); return; }
+            setConfirming(true);
+          }}
+        >
+          {label}
+        </Button>
+        <Menu
+          open={open}
+          onClose={() => { setOpen(false); }}
+          align="end"
+          portal
+          selectedId={state.channel}
+          items={[{ id: 'latest', label: 'latest' }, { id: 'next', label: 'next' }]}
+          onSelect={(id) => {
+            setOpen(false);
+            if (id !== state.channel) void update.setChannel(id as UpdateChannel);
+          }}
+          anchor={(
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="settings-channel-menu"
+              aria-label={`${t('prefs.about.channel')}:${state.channel}`}
+              aria-haspopup="menu"
+              aria-expanded={open}
+              aria-busy={state.channelSwitching}
+              disabled={disabled || !state.channelWritable || state.channelSwitching || updating}
+              onClick={() => { setOpen((value) => !value); }}
+            >
+              {state.channelSwitching ? t('prefs.about.channelBusy') : state.channel}
+              {createElement(IconChevronDownOutlineRegular, { size: 12 })}
+            </Button>
+          )}
+        />
+      </div>
+      {confirming && available !== undefined ? (
+        <Modal
+          open
+          title={t('prefs.general.updateTitle')}
+          closeLabel={t('prefs.about.updateCancel')}
+          onClose={() => { setConfirming(false); }}
+          className="dsh-invest-dialog"
+        >
+          <p className="dsh-invest-pref-note">
+            {t(state.channel === 'next' ? 'prefs.about.updateConfirmNext' : 'prefs.about.updateConfirm', {
+              from: available.bundle.installed,
+              to: available.latest,
+            })}
+          </p>
+          <div className="dsh-invest-pref-actions">
+            <Button type="button" variant="ghost" size="md" onClick={() => { setConfirming(false); }}>
+              {t('prefs.about.updateCancel')}
+            </Button>
+            <Button type="button" variant="outline" size="md" onClick={() => {
+              setConfirming(false);
+              void update.start();
+            }}>
+              {t('prefs.about.updateConfirmAction')}
+            </Button>
+          </div>
+        </Modal>
+      ) : null}
+    </div>
+  );
+}
+
 /** `makeSettingsCard` 的可注入项。 */
 export interface SettingsCardOptions {
   /** 工作区设置客户端；缺省取壳上的那个（测试注入）。 */
   readonly workspaceSettings?: SettingsApi;
+  /** 插件更新面；缺席时不画更新通道行（测试注入）。 */
+  readonly update?: InvestUpdateFace;
 }
 
 export function makeSettingsCard(
@@ -624,7 +750,11 @@ export function makeSettingsCard(
             onChange={(next) => { settings.set('externalLinkOpening', next); }}
           />
         </section>
-        <WorkspaceSettingsSections t={kit.t} {...(workspaceSettings === undefined ? {} : { api: workspaceSettings })} />
+        <WorkspaceSettingsSections
+        t={kit.t}
+        {...(workspaceSettings === undefined ? {} : { api: workspaceSettings })}
+        {...(options.update === undefined ? {} : { update: options.update })}
+      />
         <section className="dsh-invest-pref-section">
           <div className="dsh-invest-pref-section-head">
             <h3 className="dsh-invest-pref-section-title">{kit.t('onboarding.restartGroup')}</h3>

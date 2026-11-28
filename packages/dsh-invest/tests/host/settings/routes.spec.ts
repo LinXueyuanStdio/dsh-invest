@@ -316,7 +316,7 @@ describe('GET /update-check', () => {
       bundle: { name: 'dsh-invest-workbench', installed: '0.2.0' },
       latest: '0.2.1',
     },
-    channel: 'stable',
+    channel: 'latest',
     checkedAt: 1,
     cached: false,
   };

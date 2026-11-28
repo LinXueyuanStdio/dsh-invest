@@ -123,7 +123,7 @@ export const Config = z.object({
     z.union(EXTERNAL_LINK_OPENING).default(DEFAULT_PREFS.externalLinkOpening).loose(),
   ),
   /*
-   * 插件更新通道。默认正式版;候选版走 npm 的 `next` tag。
+   * 插件更新通道。默认 `latest`;候选版走 `next`。两个名字就是 npm dist-tag。
    * 界面在「设置 → 关于」里改(不需要重挂 entry),宿主每次检查现读当前值。
    */
   updateChannel: volatileField(
@@ -201,14 +201,14 @@ function currentValue(field: unknown): unknown {
 /**
  * 插件更新通道。
  *
- * 只认两个字面量:一个过期的持久化值(比如旧版本写进去的 `beta`)降级为正式版,
- * 而不是让检查停摆 —— 停在正式版最多是晚一点看到候选版。
+ * 只认两个字面量:一个过期的持久化值(包括上一版用过的 `stable`)降级为 `latest`,
+ * 而不是让检查停摆 —— 停在 `latest` 最多是晚一点看到候选版。
  * @param config - 入口配置(可能为空)。
- * @returns `stable` 或 `latest`。
+ * @returns `latest` 或 `next`。
  */
 export function resolveUpdateChannel(config: ConfigInput | undefined): UpdateChannel {
   const value = currentValue(config?.updateChannel);
-  return value === 'latest' ? 'latest' : DEFAULT_UPDATE_CHANNEL;
+  return value === 'next' ? 'next' : DEFAULT_UPDATE_CHANNEL;
 }
 
 /**

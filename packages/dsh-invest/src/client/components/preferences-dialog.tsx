@@ -569,7 +569,7 @@ export function PreferencesDialog({
       ? check.bundle
       : undefined;
     const available = check?.state === 'available' ? check : undefined;
-    const preview = updateView.channel === 'latest';
+    const candidate = updateView.channel === 'next';
     const busy = updateView.phase === 'checking' || updateView.phase === 'updating' || updateView.channelSwitching;
     const canRetry = updateView.phase === 'failed' && available !== undefined && updateView.allowed;
     const status = ((): ReactElement | null => {
@@ -579,7 +579,7 @@ export function PreferencesDialog({
         case 'up-to-date':
           return (
             <p className="dsh-invest-dialog-hint">
-              {t(preview ? 'prefs.about.upToDatePreview' : 'prefs.about.upToDate', { current: bundle?.installed ?? '' })}
+              {t('prefs.about.upToDate', { current: bundle?.installed ?? '' })}
             </p>
           );
         case 'available': {
@@ -589,7 +589,7 @@ export function PreferencesDialog({
             return (
               <div className="dsh-invest-dialog-actions">
                 <button type="button" className="dsh-invest-dialog-button" onClick={() => { setConfirming(true); }}>
-                  {t(preview ? 'prefs.about.updateNowPreview' : 'prefs.about.updateNow', { version: available.latest })}
+                  {t(candidate ? 'prefs.about.updateNowNext' : 'prefs.about.updateNow', { version: available.latest })}
                 </button>
               </div>
             );
@@ -597,7 +597,7 @@ export function PreferencesDialog({
           return (
             <div className="dsh-invest-dialog-update-confirm">
               <p className="dsh-invest-dialog-hint">
-                {t(preview ? 'prefs.about.updateConfirmPreview' : 'prefs.about.updateConfirm', { from: available.bundle.installed, to: available.latest })}
+                {t(candidate ? 'prefs.about.updateConfirmNext' : 'prefs.about.updateConfirm', { from: available.bundle.installed, to: available.latest })}
               </p>
               <div className="dsh-invest-dialog-actions">
                 <button type="button" className="dsh-invest-dialog-button" onClick={() => { setConfirming(false); }}>
@@ -671,9 +671,9 @@ export function PreferencesDialog({
   };
 
   /**
-   * 更新通道那一行。形态照宿主的桌面渠道设置:一行 `role="group"` + `Menu`,
-   * 菜单项把 npm dist-tag 一并写出来,于是「`npm dist-tag ls` 与界面一致」可以
-   * 逐项对照,而不是靠猜「预览版」对应哪个 tag。
+   * 更新通道那一行。形态照宿主的桌面渠道设置:一行 `role="group"` + `Menu`。
+   * 选项直接写 npm dist-tag,不再另起「正式版 / 预览版」这类要二次翻译的说法 ——
+   * 界面上的字必须能直接和 `npm dist-tag ls` 对上。
    */
   const aboutChannel = (): ReactElement | null => {
     if (updateFace === undefined) return null;
@@ -693,10 +693,7 @@ export function PreferencesDialog({
           align="end"
           portal
           selectedId={channel}
-          items={[
-            { id: 'stable', label: t('prefs.about.channelStableTag') },
-            { id: 'latest', label: t('prefs.about.channelLatestTag') },
-          ]}
+          items={[{ id: 'latest', label: 'latest' }, { id: 'next', label: 'next' }]}
           onSelect={(id) => {
             setChannelOpen(false);
             if (id !== channel) void updateFace.setChannel(id as UpdateChannel);
@@ -712,9 +709,7 @@ export function PreferencesDialog({
               aria-label={t('prefs.about.channel')}
               onClick={() => { setChannelOpen((open) => !open); }}
             >
-              {t(busy
-                ? 'prefs.about.channelBusy'
-                : channel === 'stable' ? 'prefs.about.channelStableTag' : 'prefs.about.channelLatestTag')}
+              {busy ? t('prefs.about.channelBusy') : channel}
               <IconChevronDownOutlineRegular size={12} />
             </button>
           )}

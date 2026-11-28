@@ -170,21 +170,21 @@ test('已发布的版本不能顺手绑到新 channel', async () => {
   assert.deepEqual(calls.published, []);
 });
 
-test('通道发布:正式通道拒绝预发布版本号', async () => {
+test('通道发布:latest 通道拒绝预发布版本号', async () => {
   const { options, calls } = harness({
     options: {
       members: [{ tarball: '/p/a.tgz', name: 'a', version: '1.0.0-rc.1' }],
-      channel: 'stable',
+      channel: 'latest',
     },
   });
-  await assert.rejects(() => publishRelease('/packed', options), /正式通道不接受预发布版本号/u);
+  await assert.rejects(() => publishRelease('/packed', options), /latest 通道不接受预发布版本号/u);
   assert.deepEqual(calls.published, []);
 });
 
 test('通道发布:只存在于另一条通道的版本不能顺手发', async () => {
   const { options, calls } = harness({
     options: {
-      channel: 'stable',
+      channel: 'latest',
       tags: (name) => new Map(name === 'a' ? [['next', '1.0.0']] : []),
     },
   });
@@ -195,18 +195,18 @@ test('通道发布:只存在于另一条通道的版本不能顺手发', async (
 test('通道发布:候选版必须高于正式 tag', async () => {
   const { options, calls } = harness({
     options: {
-      channel: 'latest',
+      channel: 'next',
       tags: () => new Map([['latest', '1.1.0']]),
     },
   });
-  await assert.rejects(() => publishRelease('/packed', options), /必须高于正式 tag/u);
+  await assert.rejects(() => publishRelease('/packed', options), /必须高于 latest/u);
   assert.deepEqual(calls.published, []);
 });
 
 test('通道发布:上次晋升搬到一半(两个 tag 同名)时先收尾', async () => {
   const { options, calls } = harness({
     options: {
-      channel: 'stable',
+      channel: 'latest',
       tags: () => new Map([['latest', '0.5.0'], ['next', '0.5.0']]),
     },
   });
@@ -215,7 +215,7 @@ test('通道发布:上次晋升搬到一半(两个 tag 同名)时先收尾', asy
 });
 
 test('channel 与 dist-tag 互斥', async () => {
-  const { options } = harness({ options: { channel: 'stable', distTag: 'next' } });
+  const { options } = harness({ options: { channel: 'latest', distTag: 'next' } });
   await assert.rejects(() => publishRelease('/packed', options), /不能同时用/u);
 });
 

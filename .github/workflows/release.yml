@@ -12,13 +12,13 @@ on:
   workflow_dispatch:
     inputs:
       channel:
-        description: '发布通道：stable 正式版（需要 vX.Y.Z tag 在 main 上）/ latest 预览版（候选版本）'
+        description: '发布通道（npm dist-tag）：latest 正式版（需要 vX.Y.Z tag 在 main 上）/ next 候选版本'
         required: true
         type: choice
         options:
-          - stable
           - latest
-        default: stable
+          - next
+        default: latest
       tag:
         description: '要发布的 tag（vX.Y.Z）；留空则用当前 ref 名（在 tag 上手动运行时就是那个 tag）'
         required: false
@@ -67,11 +67,11 @@ jobs:
 
       # tag 与 package.json 不一致是最容易犯的发布错：它会安静地发错版本号。
       # 手动触发时两个来源都接受：输入框里的 tag，或当前 ref（在 tag 上手动运行）。
-      # 预览通道不走 tag:候选版本从任意已提交状态出,版本号必须高于正式 tag,
-      # 由 scripts/release/channels.mjs 在发布前判。正式通道的 tag 校验留给
-      # `publish --channel stable`(它还会验证这个 tag 在 main 上)。
+      # next 通道不走 tag:候选版本从任意已提交状态出,版本号必须高于 latest,
+      # 由 scripts/release/channels.mjs 在发布前判。latest 的 tag 校验留给
+      # `publish --channel latest`(它还会验证这个 tag 在 main 上)。
       - name: 校验 tag 与 package.json 版本一致
-        if: ${{ inputs.channel == 'stable' }}
+        if: ${{ inputs.channel == 'latest' }}
         run: |
           set -euo pipefail
           tag="${{ inputs.tag }}"
@@ -139,7 +139,7 @@ jobs:
       # 演练不建 Release：dry_run 第一次跑就建出来，会留下一个指向旧提交、
       # notes 还重复的 release（v0.4.0 真发前就踩过）。
       - name: 建 GitHub Release
-        if: ${{ inputs.channel == 'stable' && !inputs.dry_run }}
+        if: ${{ inputs.channel == 'latest' && !inputs.dry_run }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}

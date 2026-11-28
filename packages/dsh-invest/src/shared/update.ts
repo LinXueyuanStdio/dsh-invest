@@ -15,38 +15,41 @@
 export const UPDATE_CHECK_TTL_MS = 24 * 60 * 60 * 1000;
 
 /**
- * 两条发布通道。
+ * 两条发布通道,名字就是 npm dist-tag。
  *
- * `stable` 是往 npm 的默认 tag `latest` 上发的正式版;`latest` 是候选通道,走
- * `next`。候选通道**刻意不占 npm 的 `latest`** —— 那是 `npm install` 不带 tag 时
- * 的目标,让预发布占住它等于让所有默认安装拿到候选版。
+ * `latest` 是 npm 的默认 tag,也是 `npm install` 不带 tag 时的落点 —— 正式版只发
+ * 到这里;`next` 是候选通道。两个名字必须与 `npm dist-tag ls` 逐字一致,界面不再
+ * 另起「正式版 / 预览版」这种说法,否则用户要在一张对照表里做二次翻译。
+ *
+ * 候选通道**刻意不占 `latest`**:让预发布占住它等于让所有默认安装拿到候选版。
  */
-export const UPDATE_CHANNELS = ['stable', 'latest'] as const;
+export const UPDATE_CHANNELS = ['latest', 'next'] as const;
 
-/** 发布通道。 */
+/** 发布通道(= npm dist-tag)。 */
 export type UpdateChannel = (typeof UPDATE_CHANNELS)[number];
 
-/** 默认通道:正式版。 */
-export const DEFAULT_UPDATE_CHANNEL: UpdateChannel = 'stable';
+/** 默认通道:`latest`(正式版)。 */
+export const DEFAULT_UPDATE_CHANNEL: UpdateChannel = 'latest';
 
 /**
  * 通道 → npm dist-tag。
  *
- * tag 才是通道的**唯一真源**:版本号后缀只说明它像不像预发布,不说明它属于哪条
- * 通道(晋升不改变版本号)。
+ * 两者同名是刻意的;保留这张表是给读代码的人一个显式映射,也防止将来有人把
+ * 界面名字改得和 tag 不一样。tag 才是通道的**唯一真源** —— 版本号后缀只说明它
+ * 像不像预发布,不说明它属于哪条通道(晋升不改变版本号)。
  */
 export const UPDATE_CHANNEL_TAGS: Readonly<Record<UpdateChannel, string>> = {
-  stable: 'latest',
-  latest: 'next',
+  latest: 'latest',
+  next: 'next',
 };
 
 /**
  * 一个值是不是合法通道。
  * @param value - 待检查的值。
- * @returns 是 `stable` 或 `latest` 时为 true。
+ * @returns 是 `latest` 或 `next` 时为 true。
  */
 export function isUpdateChannel(value: unknown): value is UpdateChannel {
-  return value === 'stable' || value === 'latest';
+  return value === 'latest' || value === 'next';
 }
 
 /** bundle 的展示标题:宿主给的是语言表,包名兜底。 */
@@ -170,8 +173,8 @@ function requiredOf(incompatible: NonNullable<InvestUpdateVersion['incompatible'
  * 0.3.0 要求新 DSH 而 0.2.9 兼容时,该给用户 0.2.9,而不是一句「无法更新」。
  *
  * 通道归属只看 dist-tag(`tags`),不看版本号后缀:晋升不改变版本号,后缀只说明
- * 「像不像预发布」。正式通道额外防御性跳过预发布版本号 —— 正式 tag 上本不该出现
- * 它们,一旦出现宁可不报价,也不要让正式用户看到 `-rc` 号。
+ * 「像不像预发布」。`latest` 通道额外防御性跳过预发布版本号 —— 正式 tag 上本不该
+ * 出现它们,一旦出现宁可不报价,也不要让正式用户看到 `-rc` 号。
  *
  * @param versions - 版本列表(从新到旧)。
  * @param channel - 当前通道。
@@ -186,7 +189,8 @@ export function pickUpdateTarget(
   for (const version of versions) {
     if (!version.tags.includes(tag)) continue;
     if (!version.bundle || version.deprecated !== undefined) continue;
-    if (channel === 'stable' && version.prerelease) continue;
+    // 正式 tag 上本不该出现预发布版本号;出现了宁可不报价。
+    if (channel === 'latest' && version.prerelease) continue;
     if (version.incompatible !== undefined) {
       blocked ??= {
         kind: 'blocked',

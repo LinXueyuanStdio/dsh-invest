@@ -41,6 +41,7 @@ import { SceneSelection } from './components/scene-selection.tsx';
 import { currentInvestService } from './invest/current.ts';
 import type { InvestSettingsStore } from './settings.ts';
 import type { LocaleSource } from './locale-source.ts';
+import type { InvestUpdateFace } from './update/types.ts';
 import { entrySeated, slotsOf } from './services.ts';
 import { createRowToggleSeat, type RowToggleSeat } from './row-toggle.ts';
 import { getShell } from './shell.ts';
@@ -781,6 +782,8 @@ export interface InstallPluginPageDeps {
   readonly localeSource: LocaleSource;
   readonly settings: InvestSettingsStore;
   readonly warn: (message: string) => void;
+  /** 插件更新面；插件详情页「通用」分区里的更新通道行要用它。 */
+  readonly update?: InvestUpdateFace;
   /** 测试注入:provider 配置客户端。 */
   readonly providerConfigs?: ProviderConfigApi;
   /** 测试注入:provider 状态客户端。 */
@@ -849,7 +852,9 @@ export function installPluginPage(ctx: ClientCtx, deps: InstallPluginPageDeps): 
    * 这一页上永远不匹配 —— 于是「配色 / 左栏固定 / 外部链接」这些偏好对装工作台的
    * 人不可见。这一页挂同一张卡片(同一个组件实例),两个安装形态都能看到。
    */
-  const settingsCard = makeSettingsCard(deps.settings, deps.localeSource);
+  const settingsCard = makeSettingsCard(deps.settings, deps.localeSource, {
+    ...(deps.update === undefined ? {} : { update: deps.update }),
+  });
   ctx.effect(() => slots.inject('plugins.bundle.config', () => {
     if (entrySeated(ctx, 'plugins.bundle.config', WORKBENCH_BUNDLE)) return undefined;
     return slots.register(
