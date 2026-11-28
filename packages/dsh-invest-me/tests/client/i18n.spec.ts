@@ -38,7 +38,7 @@ describe('字典', () => {
 
   it('语言服务缺席走本地默认语言(英文)', () => {
     expect(fallbackTranslate('nav.title')).toBe('Me');
-    expect(fallbackTranslate('me.notice.unavailable', { title: '钱包' })).toContain('钱包');
+    expect(fallbackTranslate('me.notice.unavailable', { title: '更新与关于' })).toContain('更新与关于');
   });
 
   it('语言服务到位后绑定的翻译与离线回退对同一字典给出同一结果', () => {
@@ -53,7 +53,7 @@ describe('字典', () => {
     };
     const t = boundTranslate(face);
     expect(t('page.data.copy')).toBe(fallbackTranslate('page.data.copy'));
-    expect(t('me.notice.unavailable', { title: '钱包' })).toBe('"{title}" has no page yet.'.replace('{title}', '钱包'));
+    expect(t('me.notice.unavailable', { title: '更新与关于' })).toBe('"{title}" has no page yet.'.replace('{title}', '更新与关于'));
   });
 
   it('绑定的语言服务抛错时退回离线回退', () => {

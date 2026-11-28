@@ -22,12 +22,6 @@ export const DICT_ZH = {
   'me.retry': '重试',
   'me.rowAria': '{title}，{status}',
 
-  'entry.automation.title': '自动化任务',
-  'entry.automation.status': '尚未接入',
-  'entry.review.title': '复盘',
-  'entry.review.status': '尚未接入',
-  'entry.wallet.title': '钱包',
-  'entry.wallet.status': '账户、现金与持仓',
   'entry.about.title': '更新与关于',
   'entry.about.status.idle': '版本与更新',
   'entry.about.status.checking': '正在检查更新…',

@@ -8,8 +8,9 @@
  */
 
 import { createElement, type ReactElement } from 'react';
+import { PageHeader } from 'dsh-invest/client';
 import type { PageRenderProps } from 'dsh-invest/client/service';
-import { MeField, MePageFrame } from '../components/page-frame.tsx';
+import { MeField, MePageContent } from '../components/page-frame.tsx';
 import type { Translate } from '../i18n.ts';
 import { useCopy, type CopyState } from './use-copy.ts';
 
@@ -51,7 +52,7 @@ function PathField(props: {
 export function createDataPage(
   t: Translate,
 ): (props: PageRenderProps<MeWorkspacePageParams>) => ReactElement {
-  return function DataPage({ params, back }: PageRenderProps<MeWorkspacePageParams>): ReactElement {
+  return function DataPage({ params, back, t: coreT }: PageRenderProps<MeWorkspacePageParams>): ReactElement {
     const { state: copy, copy: onCopy } = useCopy();
 
     const workspace = params.workspace;
@@ -103,15 +104,20 @@ export function createDataPage(
     }));
 
     return createElement(
-      MePageFrame,
-      { title: t('page.data.title'), back, t },
-      base === undefined
-        ? createElement('p', { className: 'dsh-invest-me-note' }, t('page.data.noWorkspace'))
-        : null,
-      ...fields,
-      copy.failed
-        ? createElement('p', { className: 'dsh-invest-me-error', role: 'status' }, t('page.data.copyFailed'))
-        : null,
+      MePageContent,
+      null,
+      createElement(PageHeader, { title: t('page.data.title'), back, t: coreT }),
+      createElement(
+        'div',
+        { className: 'dsh-invest-me-body' },
+        base === undefined
+          ? createElement('p', { className: 'dsh-invest-me-note' }, t('page.data.noWorkspace'))
+          : null,
+        ...fields,
+        copy.failed
+          ? createElement('p', { className: 'dsh-invest-me-error', role: 'status' }, t('page.data.copyFailed'))
+          : null,
+      ),
     );
   };
 }

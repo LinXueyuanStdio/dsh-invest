@@ -39,6 +39,13 @@ describe('样式表', () => {
     expect(coarse).toContain('width: 40px');
   });
 
+  it('宽度占满:内容列不再居中或限制最大宽度', () => {
+    expect(ME_CSS).not.toContain('max-width: 640');
+    expect(ME_CSS).toMatch(/\.dsh-invest-me-inner\s*\{[^}]*width:\s*100%/);
+    expect(ME_CSS).toMatch(/\.dsh-invest-me-inner\s*\{[^}]*box-sizing:\s*border-box/);
+    expect(ME_CSS).toMatch(/\.dsh-invest-me-page-content\s*\{[^}]*width:\s*100%/);
+  });
+
   it('列表是单列,行是整行按钮', () => {
     expect(ME_CSS).toMatch(/\.dsh-invest-me-list\s*\{[^}]*flex-direction:\s*column/);
     expect(ME_CSS).toMatch(/\.dsh-invest-me-row\s*\{[^}]*width:\s*100%/);
