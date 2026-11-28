@@ -65,6 +65,12 @@ export const DICT_ZH = {
   'browserPage.embedBlocked': '{host} 不允许内嵌',
   'browserPage.unavailable': '这个地址不能在应用内打开',
 
+  'linkMenu.inApp': '在应用内打开',
+  'linkMenu.browser': '在浏览器打开',
+  'linkMenu.copy': '复制链接',
+  'linkMenu.copied': '已复制链接',
+  'linkMenu.copyFailed': '复制失败',
+
   'settings.title': '投资工作台',
   'approval.title': '后台会话要打开投资面板',
   'approval.body': '会话 {caller} 在后台请求打开面板,而当前窗口画的是 {onScreen}。同意会把窗口切到 {caller}。',

@@ -147,8 +147,8 @@ describe('服务到达时序', () => {
      */
     // 侧栏、语言、设置、窗口层、左栏、引导基础面、引导草稿面、插件页的 layout 座位、
     // 板式开关的 remote、湖目录的 remote.session（File 管理器）、插件行开关的 remote、
-    // 执行会话目录的 sessions。
-    expect(ctx.pendingCount()).toBe(13);
+    // 执行会话目录的 sessions、链接右键菜单的 contextMenus。
+    expect(ctx.pendingCount()).toBe(14);
   });
 
   test('ctx.inject 不可用时直接返回,不抛错(只是没有 tab)', () => {
@@ -1089,6 +1089,59 @@ describe('外部链接的落点', () => {
       pages!.closeAll();
       release();
       remove();
+    }
+  });
+
+  test('右键链接交给宿主的链接菜单:应用内那一项按「这一刻能不能放下」禁用', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    ctx.provide('sidebarRightTabs', makeTabs());
+    const forms = new TestConfigForms();
+    ctx.provide('configForms', forms);
+    forms.serve(NAMESPACE);
+    forms.get(NAMESPACE).accept({ externalLinkOpening: 'in-app' });
+
+    const opened: Array<{ target: unknown; point: unknown }> = [];
+    const contributions: Array<{
+      id: string; target: string; order: number; resolve(value: unknown): readonly { id: string; disabled?: boolean }[];
+    }> = [];
+    ctx.provide('contextMenus', {
+      register(contribution: typeof contributions[number]) {
+        contributions.push(contribution);
+        return () => {
+          const index = contributions.indexOf(contribution);
+          if (index >= 0) contributions.splice(index, 1);
+        };
+      },
+      open(target: unknown, point: unknown) { opened.push({ target, point }); },
+      notify() { /* 反馈不是这条用例的判据 */ },
+    });
+
+    expect(contributions.map((contribution) => contribution.target)).toEqual(['dsh-invest.link']);
+    const { link, remove } = workbenchLink();
+    try {
+      link.dispatchEvent(new MouseEvent('contextmenu', {
+        bubbles: true, cancelable: true, button: 2, clientX: 5, clientY: 6,
+      }));
+      expect(opened).toEqual([{
+        target: { kind: 'dsh-invest.link', value: { url: 'https://example.com/news', title: '要闻' } },
+        point: { x: 5, y: 6 },
+      }]);
+    } finally {
+      remove();
+    }
+
+    const actions = contributions[0]!.resolve({ url: 'https://example.com/news' });
+    expect(actions.map((action) => action.id)).toEqual(['in-app', 'browser', 'copy']);
+    // 没有工作台席位时「在应用内打开」不可用；main 席位一挂上就可用了。
+    expect(actions[0]?.disabled).toBe(true);
+    const pages = currentInvestService()!.pages!;
+    const release = pages.retainSeat('main');
+    try {
+      expect(contributions[0]!.resolve({ url: 'https://example.com/news' })[0]?.disabled).toBe(false);
+    } finally {
+      release();
+      pages.closeAll();
     }
   });
 
