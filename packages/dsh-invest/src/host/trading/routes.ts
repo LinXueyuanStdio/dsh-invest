@@ -24,7 +24,6 @@ import { parseProxyUrl } from '../feed/proxy.ts';
 import type { ProxySettings } from '../../shared/settings.ts';
 import { ExchangeError, type ExchangeService } from './exchanges.ts';
 import type { LakeRouteDeps } from '../lake/routes.ts';
-import { parseSeriesId } from '../lake/paths.ts';
 import { seriesKeyOf } from '../lake/paths.ts';
 import type { PluginSourceInfo } from '../../shared/sources.ts';
 

@@ -11,7 +11,7 @@
 import { rename } from 'node:fs/promises';
 import { coverageOf } from './coverage.ts';
 import { openLakeCache } from './cache.ts';
-import { listSeriesDirs, parseSeriesId, seriesIdOf, seriesKeyOf, tailPath } from './paths.ts';
+import { listSeriesDirs, seriesIdOf, seriesKeyOf, tailPath } from './paths.ts';
 import { readSeries } from './read.ts';
 import { tailFacts } from './tail.ts';
 import { HOT_BARS, type LakeCache, type SeriesKey, type SeriesSummary } from './types.ts';

@@ -35,6 +35,12 @@
 
 ### Changed
 
+- **（对 provider 是破坏性变更）批量报价改成结构化目标**：`QuoteFacet.quote` 的入参
+  从 `readonly string[]` 改为 `readonly QuoteTarget[]`（`{ instrumentId, venue, ticker, market? }`）。
+  核心已经按 venue/市场分组并把 ticker 填好，provider 直接用 `target.ticker`，不再从
+  `instrumentId` 里剥 venue 前缀 —— 三/四段 id（`BINANCE:linear-usdt:BTC/USDT:USDT`）按
+  冒号切会把市场段留在 ticker 里。仓内 provider 已全部迁移；尚未迁移的第三方 provider
+  需要同时升级。
 - **图表页的预测市场按概率来画**：`/sources` 声明的周期表会写进 `SymbolInfo.timeframes`，
   顶栏把源供不了的档位置灰；切到表外周期时不再停在空白图，而是切到最近的可用档位并说明
   原因。预测市场（`type: 'prediction'`）的 `volume: false` 让图不再自动加一条永远空的

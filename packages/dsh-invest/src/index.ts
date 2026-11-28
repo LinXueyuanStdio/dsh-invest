@@ -4106,20 +4106,21 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
      * 身份只来自注册表（或 id 的兜底解析）；两者都拿不到时让创建失败。
      * 写 `'unknown'` 会冻进 header —— 那是事后无法纠正的记录。
      */
-    const infoOf = (executorId: string) => {
+    const infoOf = (executorId: string, fallback?: { readonly venue?: string; readonly kind?: string; readonly pluginId?: string }) => {
       const identity = executorIdentityOf(legacy, executorId);
-      if (identity === undefined) throw new Error(`executor-not-registered: ${executorId}`);
-      return { pluginId: identity.venue, venue: identity.venue, kind: identity.kind };
+      // 注册表是权威；只有它认不出（旧执行器/已卸载插件）才用浏览器随请求带来的字段。
+      const venue = identity?.venue ?? fallback?.venue?.trim() ?? '';
+      if (venue === '') throw new Error(`executor-not-registered: ${executorId}`);
+      const kind = identity?.kind ?? (fallback?.kind?.trim() ? fallback.kind.trim() : undefined) ?? venue;
+      return { pluginId: identity?.venue ?? fallback?.pluginId ?? venue, venue, kind };
     };
     if (input.execution.kind === 'paper') {
       for (const account of input.execution.accounts) {
-        const info = infoOf(account.executorId);
-        const venue = account.venue ?? info.venue;
+        const info = infoOf(account.executorId, account);
         executors.push({
           executorId: account.executorId,
-          pluginId: account.pluginId ?? venue,
-          kind: account.kind ?? info.kind,
-          venue,
+          ...info,
+          venue: info.venue,
           mode: 'paper',
           accountId: `paper:${executorSessionId}:${account.executorId.replaceAll(':', '-')}`,
           accountRef: `paper:${executorSessionId}:${account.executorId}`,

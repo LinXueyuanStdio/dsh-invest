@@ -24,9 +24,9 @@ import { readCalendar } from './calendar.ts';
 import { completionOf, type Completion, type CompletionsFile } from './completions.ts';
 import { coverageOf, resolveCoverage, resolveCoverageWithSummary, type CoverageDeps, type CoverageSegment } from './coverage.ts';
 import type { Intent, Selector } from './intents.ts';
-import { listSeriesDirs, parseSeriesId, seriesIdOf } from './paths.ts';
+import { listSeriesDirs, seriesIdOf, seriesKeyOf } from './paths.ts';
 import type { SeriesView, SeriesWant } from './projections.ts';
-import { DATA_KINDS, TIMEFRAMES, type DataKind, type LakeCache, type SeriesKey, type Timeframe } from './types.ts';
+import { DATA_KINDS, TIMEFRAMES, type DataKind, type LakeCache, type SeriesKey, type SeriesSummary, type Timeframe } from './types.ts';
 import { targetEnd, targetStart } from './work.ts';
 import type { Market } from './market.ts';
 import type { MarketCalendar } from './venues/types.ts';
@@ -78,7 +78,7 @@ export interface SeriesPageOptions {
   readonly limit?: number;
   readonly cursor?: string;
   /** 缓存水位里的序列 id；由调用方从 `listSeries` 取，解析器不反向依赖那个端口。 */
-  readonly cached?: readonly { readonly seriesId: string }[];
+  readonly cached?: readonly SeriesSummary[];
 }
 
 /** `seriesForIntent` 的可选参数：分页后的标的子集与已读到的完成事实。 */
@@ -468,7 +468,7 @@ async function wantsOf(
 async function candidateKeys(
   deps: SeriesResolverDeps,
   query: SeriesQuery,
-  cached: readonly { readonly seriesId: string }[],
+  cached: readonly SeriesSummary[],
 ): Promise<Map<string, SeriesKey>> {
   const keys = new Map<string, SeriesKey>();
   const keep = (key: SeriesKey): void => {
@@ -485,11 +485,9 @@ async function candidateKeys(
   };
   for await (const key of listSeriesDirs(deps.root)) keep(key);
   for (const state of cached) {
-    try {
-      keep(parseSeriesId(state.seriesId));
-    } catch {
-      // 缓存里的坏 id 只是派生副本的噪音，不值得让整个读接口失败。
-    }
+    // 摘要自带五段身份；还没回填的旧行由 seriesKeyOf 回退解析一次。
+    const key = seriesKeyOf(state);
+    if (key !== undefined) keep(key);
   }
   return keys;
 }

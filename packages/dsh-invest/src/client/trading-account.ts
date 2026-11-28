@@ -15,5 +15,10 @@ import { parseExecutorId } from '../shared/trading/executor-id.ts';
  * @returns venue；认不出时为空串。
  */
 export function accountVenueOf(account: { readonly executorId: string; readonly venue?: string }): string {
-  return (account.venue ?? parseExecutorId(account.executorId).venue).trim().toLowerCase();
+  const id = account.executorId.trim();
+  const parsed = parseExecutorId(id);
+  // 旧账户是两段 `<venue>:<market>`：没有模式前缀，但首段仍是 venue。
+  const legacy = parsed.mode === undefined ? id.split(':') : [];
+  const venue = account.venue ?? (legacy.length === 2 ? legacy[0]! : parsed.venue);
+  return venue.trim().toLowerCase();
 }

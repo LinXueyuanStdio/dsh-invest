@@ -124,12 +124,12 @@ function manualClientOrderId(at: number): string {
  */
 export function executorEngineLabel(
   t: Translate,
-  account: { readonly mode: string; readonly venue?: string; readonly executorId: string } | undefined,
+  account: { readonly mode: string; readonly venue?: string; readonly executorId: string; readonly label?: string } | undefined,
 ): string | undefined {
   if (account === undefined) return undefined;
   if (account.mode === 'paper') return t('trading.provider.name.paper');
   const venue = (account.venue ?? '').trim();
-  if (venue === '') return account.executorId;
+  if (venue === '') return account.label;
   // 聚合器的 venue 是 `ccxt.okx`：先试全名，再试命名空间最后一段。
   const key = `trading.provider.name.${venue}`;
   const translated = t(key);

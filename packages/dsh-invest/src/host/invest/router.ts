@@ -163,7 +163,7 @@ function structuredRefOf(target: { readonly venue?: string; readonly ticker?: st
   readonly ticker: string;
   readonly market?: string;
 } | undefined {
-  if (target.venue === undefined || target.venue === '' || target.ticker === undefined) return undefined;
+  if (target.venue === undefined || target.venue === '' || target.ticker === undefined || target.ticker === '') return undefined;
   return {
     venue: target.venue,
     ticker: target.ticker,
