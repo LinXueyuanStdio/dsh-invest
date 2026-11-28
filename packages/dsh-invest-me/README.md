@@ -49,6 +49,8 @@ ctx.invest.pages.register({
 
 `target.kind === 'nav'` 时不压栈，直接 `ctx.invest.nav.show(navId)`。
 
+首批条目只在对应页面 kind 注册成功后才注册,列表里不会出现指向未注册页面的行。
+
 ## 唯一的动作
 
 `me.items.list`（客户端动作）只回答**有哪些条目、各自什么状态、去处可不可用**。

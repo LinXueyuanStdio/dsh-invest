@@ -132,26 +132,43 @@ function declareMeSlots(ctx: ClientCtx, slots: SlotsLike, warn: (message: string
   }
 }
 
-/** 注册首批三条条目(低优先级兜底)。 */
+/**
+ * 注册首批三条条目(低优先级兜底)。
+ *
+ * 只在对应页面 kind 已经注册之后才注册条目:列表里不会出现「有行、点了却
+ * 没有页面」的条目。返回 disposer,由 invest 注入的清理持有。
+ */
 function registerSeedEntries(
-  ctx: ClientCtx,
   slots: SlotsLike,
   entries: ReturnType<typeof seedEntries>,
+  pages: InvestPagesApi,
   warn: (message: string) => void,
-): void {
+): () => void {
+  let disposed = false;
   try {
-    ctx.effect(() => slots.inject(ME_ITEMS_SLOT, () => {
+    const disposeInject = slots.inject(ME_ITEMS_SLOT, () => {
       const disposers: Array<() => void> = [];
       for (const entry of entries) {
         if (entrySeated(slots, ME_ITEMS_SLOT, entry.id)) continue;
-        const title = meTextOf(meEntryOf(entry.component)?.title, entry.id);
+        const descriptor = meEntryOf(entry.component);
+        const target = descriptor?.target;
+        if (target !== undefined && target.kind === 'page') {
+          let registered = false;
+          try {
+            registered = pages.registration(target.pageKind) !== undefined;
+          } catch {
+            registered = false;
+          }
+          if (!registered) continue;
+        }
+        const title = meTextOf(descriptor?.title, entry.id);
         try {
           disposers.push(slots.register({
             name: ME_ITEMS_SLOT,
             id: entry.id,
             order: entry.order,
             priority: ME_SEED_PRIORITY,
-            label: () => meTextOf(meEntryOf(entry.component)?.title, title),
+            label: () => meTextOf(descriptor?.title, title),
           }, entry.component));
         } catch (error) {
           warn(`首批条目 ${entry.id} 注册被拒:${messageOf(error)}`);
@@ -166,9 +183,15 @@ function registerSeedEntries(
           }
         }
       };
-    }), 'dsh-invest-me: seed entries');
+    });
+    return () => {
+      if (disposed) return;
+      disposed = true;
+      disposeInject();
+    };
   } catch (error) {
     warn(`首批条目注入失败:${messageOf(error)}`);
+    return () => { /* 没注册成功,不需要撤销 */ };
   }
 }
 
@@ -230,12 +253,6 @@ export function apply(ctx: ClientCtx): void {
   const updateStore = createValueStore<InvestUpdateFace | undefined>(undefined);
 
   declareMeSlots(ctx, slots, warn);
-  registerSeedEntries(
-    ctx,
-    slots,
-    seedEntries(t, createAboutStatusSource(updateStore, t)),
-    warn,
-  );
 
   // 语言:注册字典 + 把服务面交给界面。缺了走本地默认语言。
   ctx.inject(['locale'], (injected) => {
@@ -312,13 +329,21 @@ export function apply(ctx: ClientCtx): void {
     }
 
     let disposePages = (): void => { /* 没有页面栈时无事可撤 */ };
+    let disposeSeedEntries = (): void => { /* 没有页面栈时也没有条目 */ };
     if (pages === undefined) {
-      warn('invest 没有 pages 能力面:首批二级页不注册(条目点击时只会提示未接入)。');
+      warn('invest 没有 pages 能力面:首批二级页与条目都不注册。');
     } else {
       disposePages = registerSeedPages({ pages, updateStore, translate: t, warn });
+      disposeSeedEntries = registerSeedEntries(
+        slots,
+        seedEntries(t, createAboutStatusSource(updateStore, t)),
+        pages,
+        warn,
+      );
     }
 
     return () => {
+      disposeSeedEntries();
       disposePages();
       if (typeof disposeNav === 'function') disposeNav();
       navStore.set(undefined);
