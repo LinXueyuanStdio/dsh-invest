@@ -24,9 +24,6 @@ export const ME_SLOT_OWNER_ID = 'dsh-invest-me.slots';
 /** 宿主唯一保证存在的全屏浮层席位;声明子席位的挂载点。 */
 export const OVERLAY_SLOT = 'shell.overlay';
 
-/** 唯一动作名。 */
-export const ME_ACTION_LIST = 'me.items.list';
-
 /** 样式表元素 id。 */
 export const ME_STYLE_ID = 'dsh-invest-me-styles';
 

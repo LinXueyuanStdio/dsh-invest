@@ -42,7 +42,6 @@ check(!/(?:from\s+|require\(\s*|import\s+)["']dsh-invest["']/.test(indexJs), 'ho
 check(!/(?:from\s+|require\(\s*|import\s+)["']react["']/.test(entriesJs), '契约值入口没有运行期 import React');
 check(clientJs.includes('dsh-invest-me'), '客户端产物里带命名空间');
 check(clientJs.includes('dsh-invest-me.items'), '客户端产物里带条目席位名');
-check(clientJs.includes('me.items.list'), '客户端产物里带唯一动作名');
 check(clientJs.includes('me:about'), '客户端产物里带二级页 kind');
 check(entriesJs.includes('dshInvestMeEntry'), '契约值入口里带描述符标记');
 check(!/https?:\/\/[^"'\s]+\.(?:js|css)/.test(clientJs), '运行时零 CDN');

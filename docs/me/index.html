@@ -714,7 +714,7 @@
   </p>
   <div class="summary">
     <div class="summary-card"><span class="n">3</span><span class="k2">首批条目</span></div>
-    <div class="summary-card"><span class="n">1</span><span class="k2">唯一动作 me.items.list</span></div>
+    <div class="summary-card"><span class="n">0</span><span class="k2">invest_action</span></div>
     <div class="summary-card"><span class="n">1</span><span class="k2">去处:核心页面栈</span></div>
     <div class="summary-card"><span class="n">0</span><span class="k2">常驻工作面</span></div>
   </div>
@@ -736,9 +736,8 @@
       <li><a href="#contract"><span class="num">03</span>条目契约</a></li>
       <li><a href="#status"><span class="num">04</span>状态投影</a></li>
       <li><a href="#routes"><span class="num">05</span>二级页路由</a></li>
-      <li><a href="#action"><span class="num">06</span>唯一动作</a></li>
-      <li><a href="#responsive"><span class="num">07</span>窄屏、触屏与可访问性</a></li>
-      <li><a href="#accept"><span class="num">08</span>降级与验收</a></li>
+      <li><a href="#responsive"><span class="num">06</span>窄屏、触屏与可访问性</a></li>
+      <li><a href="#accept"><span class="num">07</span>降级与验收</a></li>
     </ol>
   </aside>
 
@@ -906,8 +905,6 @@ ctx.effect(() =&gt; ctx.slots.inject(<span class="s">'dsh-invest-me.items'</span
   <span class="k">readonly</span> target: MeEntryTarget;
   <span class="c">/** options.order 缺席时的排序兜底。 */</span>
   <span class="k">readonly</span> order?: number;
-  <span class="c">/** 只给动作/诊断,不画在行上。 */</span>
-  <span class="k">readonly</span> description?: MeText;
 }</code></pre>
 
       <div class="callout">
@@ -1077,42 +1074,8 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
 </div>
     </section>
 
-    <section id="action">
-      <h2><span class="no">06</span>唯一动作</h2>
-      <p>
-        <code>me.items.list</code> 是「我的」唯一注册的动作。它只回答<strong>有哪些条目、各自什么状态、去处可不可用</strong>,
-        不打开页面、不执行条目动作。
-      </p>
-      <pre><code>{
-  <span class="s">"items"</span>: [
-    {
-      <span class="s">"id"</span>: <span class="s">"about"</span>,
-      <span class="s">"title"</span>: <span class="s">"更新与关于"</span>,
-      <span class="s">"status"</span>: { <span class="s">"text"</span>: <span class="s">"可更新至 0.2.1"</span>, <span class="s">"tone"</span>: <span class="s">"accent"</span> },
-      <span class="s">"target"</span>: { <span class="s">"kind"</span>: <span class="s">"page"</span>, <span class="s">"pageKind"</span>: <span class="s">"me:about"</span> },
-      <span class="s">"available"</span>: true
-    },
-    {
-      <span class="s">"id"</span>: <span class="s">"data"</span>,
-      <span class="s">"title"</span>: <span class="s">"数据目录"</span>,
-      <span class="s">"status"</span>: { <span class="s">"text"</span>: <span class="s">"工作区与缓存位置"</span> },
-      <span class="s">"target"</span>: { <span class="s">"kind"</span>: <span class="s">"page"</span>, <span class="s">"pageKind"</span>: <span class="s">"me:data"</span> },
-      <span class="s">"available"</span>: true
-    }
-  ],
-  <span class="s">"count"</span>: 6,
-  <span class="s">"empty"</span>: false
-}</code></pre>
-      <ul>
-        <li><strong>side: client。</strong> 条目与状态只存在于浏览器半的席位账本,宿主侧无从投影。</li>
-        <li><strong>class: render。</strong> 如实说明「需要一个已就绪的客户端页面」;不声明 <code>autoOpen</code>,因为读清单不该把用户强行带到「我的」。</li>
-        <li><strong>只读。</strong> <code>idempotency: pure</code>;不写文件、不调用条目页面的任何动作。</li>
-        <li><strong>available 是点击时判据的快照。</strong> 页面 kind 已注册或导航页存在才是 true;它不保证打开一定成功,但能让 agent 不用猜。</li>
-      </ul>
-    </section>
-
     <section id="responsive">
-      <h2><span class="no">07</span>窄屏、触屏与可访问性</h2>
+      <h2><span class="no">06</span>窄屏、触屏与可访问性</h2>
       <div class="metric-grid">
         <div class="metric"><div class="v">390</div><div class="l">判据视口宽 / px</div></div>
         <div class="metric"><div class="v">56</div><div class="l">行最小高度 / px</div></div>
@@ -1135,7 +1098,7 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
     </section>
 
     <section id="accept">
-      <h2><span class="no">08</span>降级与验收</h2>
+      <h2><span class="no">07</span>降级与验收</h2>
       <h3>8.1 每一层缺东西时</h3>
       <div class="table-wrap">
 <table>
@@ -1143,10 +1106,9 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
         <tbody>
           <tr><td><code>slots</code></td><td>「我的」不注册;控制台一句 warn(外壳核心服务,正常部署不会缺)</td></tr>
           <tr><td><code>locale</code></td><td>界面回退英文默认字典;功能不变</td></tr>
-          <tr><td><code>invest.nav</code></td><td>条目与动作仍在,但导航组里没有「我的」</td></tr>
+          <tr><td><code>invest.nav</code></td><td>条目仍在,但导航组里没有「我的」</td></tr>
           <tr><td><code>invest.pages</code></td><td>自带二级页不注册;条目点击落「还没有接入」提示</td></tr>
           <tr><td><code>invest.update</code></td><td>「更新与关于」显示「版本信息不可用」;页面说明这个部署没有更新能力</td></tr>
-          <tr><td><code>investActions</code></td><td><code>me.items.list</code> 不注册;页面不受影响</td></tr>
           <tr><td>条目状态源</td><td>该行只少一句副标题;其余行照常</td></tr>
           <tr><td>条目目标页面</td><td>点击时提示,不压栈、不空白</td></tr>
         </tbody>
@@ -1164,12 +1126,11 @@ error/failed  → 更新检查失败 / 上次更新失败 (warn)</code></pre>
         <li>状态源通知后行内文字更新,列表不重排;状态读失败不影响其它行。</li>
         <li>390px 单列、无横向溢出;粗指针下标题/状态 16px,行高与返回键 ≥40px。</li>
         <li>中文/英文两份字典齐全;切换语言后标题、状态、页面文案都跟着换。</li>
-        <li><code>me.items.list</code> 的返回与列表一致;条目数、状态、available 与页面一致。</li>
         <li>图表、自选、画布不在「我的」的条目与页面里。</li>
       </ul>
 
       <div class="callout rose">
-        <b>不做的事:</b>不做 URL 深链;不替条目执行动作;不把条目页塞进「我的」组件内部;
+        <b>不做的事:</b>不做 URL 深链;不替条目执行操作;不把条目页塞进「我的」组件内部;
         不为每个功能新开 nav tab。需要这些东西时,先回来改这份契约,而不是在列表页里加 <code>if</code>。
       </div>
     </section>

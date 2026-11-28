@@ -15,4 +15,3 @@
 
 export type * from '../entries.ts';
 export type * from './types.ts';
-export type * from './action.ts';

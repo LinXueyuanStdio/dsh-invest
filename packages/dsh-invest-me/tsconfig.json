@@ -21,7 +21,7 @@
 
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
-    "types": [],
+    "types": ["node"],
 
     /*
      * 本包对核心只有类型依赖(与首页/自选同款)。核心不发运行期 `.d.ts`,所以
@@ -29,8 +29,7 @@
      */
     "paths": {
       "dsh-invest": ["../dsh-invest/src/index.ts"],
-      "dsh-invest/client/service": ["../dsh-invest/src/client/service.ts"],
-      "dsh-invest/client": ["../dsh-invest/src/client/index.ts"]
+      "dsh-invest/client/service": ["../dsh-invest/src/client/service.ts"]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.d.ts"]

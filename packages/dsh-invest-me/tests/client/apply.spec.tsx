@@ -1,11 +1,10 @@
 /**
- * 浏览器半入口:席位声明、首批条目、导航页、唯一动作与清理。
+ * 浏览器半入口:席位声明、首批条目、导航页与清理。
  */
 
 import { describe, expect, it, vi } from 'vitest';
 import { apply } from '../../src/client/index.tsx';
 import {
-  ME_ACTION_LIST,
   ME_ITEMS_SLOT,
   ME_NAV_ID,
   ME_NAV_ORDER,
@@ -15,8 +14,8 @@ import {
   ME_SLOT_OWNER_ID,
   OVERLAY_SLOT,
 } from '../../src/client/constants.ts';
-import type { ActionRegistry, InvestAction } from 'dsh-invest';
 import type { InvestPagesApi, InvestUpdateFace } from 'dsh-invest/client/service';
+import { meEntryOf, readMeStatus } from '../../src/entries.ts';
 
 /** 一条席位注册。 */
 interface Registration {
@@ -25,12 +24,11 @@ interface Registration {
 }
 
 /** 一个够真的宿主替身。 */
-function makeHost(options: { omitNav?: boolean; omitPages?: boolean; omitActions?: boolean; failPages?: readonly string[]; update?: InvestUpdateFace } = {}) {
+function makeHost(options: { omitNav?: boolean; omitPages?: boolean; failPages?: readonly string[]; update?: InvestUpdateFace } = {}) {
   const registrations: Registration[] = [];
   const listeners = new Map<string, Set<() => void>>();
   const navEntries: Array<Record<string, unknown>> = [];
   const pageRegistrations = new Map<string, unknown>();
-  const actions: InvestAction[] = [];
   const locales: Array<{ namespace: string; dicts: Record<string, Record<string, string>> }> = [];
   const cleanups: Array<() => void> = [];
   const opened = vi.fn();
@@ -102,19 +100,6 @@ function makeHost(options: { omitNav?: boolean; omitPages?: boolean; omitActions
     hasSeat: () => true,
   };
 
-  const actionsRegistry = {
-    register(action: InvestAction) {
-      actions.push(action);
-      return () => {
-        const at = actions.indexOf(action);
-        if (at >= 0) actions.splice(at, 1);
-      };
-    },
-    get: (name: string) => actions.find((action) => action.name === name),
-    list: () => [...actions],
-    subscribe: () => () => undefined,
-  };
-
   const locale = {
     register(namespace: string, dicts: Record<string, Record<string, string>>) {
       locales.push({ namespace, dicts });
@@ -137,7 +122,6 @@ function makeHost(options: { omitNav?: boolean; omitPages?: boolean; omitActions
   const services: Record<string, unknown> = {
     invest,
     locale,
-    ...(options.omitActions === true ? {} : { investActions: actionsRegistry }),
   };
 
   const ctx = {
@@ -162,7 +146,6 @@ function makeHost(options: { omitNav?: boolean; omitPages?: boolean; omitActions
     registrations,
     navEntries,
     pageRegistrations,
-    actions,
     locales,
     cleanups,
     opened,
@@ -239,32 +222,12 @@ describe('浏览器半入口', () => {
     ].sort());
   });
 
-  it('唯一动作 me.items.list:列出条目、状态与去处可用性', async () => {
-    const host = makeHost();
-    apply(host.ctx);
-    expect(host.actions.map((action) => action.name)).toEqual([ME_ACTION_LIST]);
-    const result = await host.actions[0]!.run({}, {}) as {
-      items: Array<{ id: string; title: string; status?: { text: string }; available: boolean }>;
-      count: number;
-      empty: boolean;
-    };
-    expect(result.count).toBe(3);
-    expect(result.empty).toBe(false);
-    const byId = new Map(result.items.map((item) => [item.id, item]));
-    expect(byId.get('about')?.available).toBe(true);
-    expect(byId.get('data')?.available).toBe(true);
-    expect(byId.get('diagnostics')?.available).toBe(true);
-  });
-
-  it('更新面到位后「更新与关于」状态可读', async () => {
+  it('更新面到位后「更新与关于」的状态源可读', () => {
     const host = makeHost({ update: makeUpdate() });
     apply(host.ctx);
-    const action = host.actions[0]!;
-    const result = await action.run({}, {}) as {
-      items: Array<{ id: string; status?: { text: string; tone?: string } }>;
-    };
-    const about = result.items.find((item) => item.id === 'about');
-    expect(about?.status).toEqual({ text: 'Update to 0.2.1', tone: 'accent' });
+    const about = host.registrations.find((entry) => entry.spec['id'] === 'about');
+    const descriptor = meEntryOf(about?.component);
+    expect(readMeStatus(descriptor?.status)).toEqual({ text: 'Update to 0.2.1', tone: 'accent' });
   });
 
   it('注入 locale 时注册双语字典', () => {
@@ -292,7 +255,6 @@ describe('浏览器半入口', () => {
     expect(host.navEntries).toHaveLength(0);
     expect(host.pageRegistrations.size).toBe(0);
     expect(host.registrations.filter((entry) => entry.spec['name'] === ME_ITEMS_SLOT)).toHaveLength(0);
-    expect(host.actions.map((action) => action.name)).toEqual([ME_ACTION_LIST]);
   });
 
   it('页面 kind 没注册成功时,对应条目不出现', () => {

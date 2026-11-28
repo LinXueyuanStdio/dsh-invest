@@ -94,8 +94,6 @@ export interface MeEntryDescriptor {
   readonly target: MeEntryTarget;
   /** 排序的兜底;注册 options 里的 `order` 优先。 */
   readonly order?: number;
-  /** 给动作/诊断用的补充说明,不画在列表行上。 */
-  readonly description?: MeText;
 }
 
 /** 注册进席位的组件形状:它不画东西,只携带描述符。 */
@@ -211,8 +209,6 @@ export interface MeEntryView {
   readonly options: Readonly<Record<string, unknown>>;
   /** 标题(已按当前语言求值)。 */
   readonly title: string;
-  /** 补充说明(已按当前语言求值)。 */
-  readonly description?: string;
 }
 
 /**
@@ -252,9 +248,6 @@ export function readMeEntries(entries: readonly unknown[]): readonly MeEntryView
   for (const candidate of best.values()) {
     const fromTitle = meTextOf(candidate.descriptor.title, '').trim();
     const title = fromTitle === '' ? readLabel(candidate.options['label'], candidate.id) : fromTitle;
-    const description = candidate.descriptor.description === undefined
-      ? undefined
-      : meTextOf(candidate.descriptor.description, '');
     views.push({
       id: candidate.id,
       order: candidate.order,
@@ -262,7 +255,6 @@ export function readMeEntries(entries: readonly unknown[]): readonly MeEntryView
       descriptor: candidate.descriptor,
       options: candidate.options,
       title,
-      ...(description === undefined || description === '' ? {} : { description }),
     });
   }
   // JS 的 sort 稳定:order 相同的两项保留账本里的先后。

@@ -1,5 +1,5 @@
 /**
- * 浏览器半入口:「我的」一级页面、条目席位、首批条目与唯一动作。
+ * 浏览器半入口:「我的」一级页面、条目席位与首批条目。
  *
  * ## 「我的」是导航面
  *
@@ -10,17 +10,15 @@
  * ## 静态 inject 只有 `slots`
  *
  * 与首页同一条判据:`slots` 是外壳核心服务,任何部署都有;`locale`、`invest`、
- * `investActions` 都可能晚到或不存在,一律动态注入 + 形状再证。缺了只降级。
+ * 都可能晚到或不存在,一律动态注入 + 形状再证。缺了只降级。
  *
  * @module dsh-invest-me/client
  */
 
 import { createElement, type ReactElement } from 'react';
 import { CircleUserRound } from 'lucide-react';
-import type { ActionRegistry } from 'dsh-invest';
 import type { InvestNavPageProps } from 'dsh-invest/client/service';
 import {
-  ME_ACTION_LIST,
   ME_ITEMS_SLOT,
   ME_NAV_ID,
   ME_NAV_ORDER,
@@ -31,7 +29,6 @@ import {
 } from './constants.ts';
 import { readEntries, meEntryOf, meTextOf } from '../entries.ts';
 import { MePage } from './components/me-page.tsx';
-import { registerMeActions } from './action.ts';
 import { registerSeedPages } from './seed/pages.ts';
 import { createAboutStatusSource } from './seed/about-status.ts';
 import { seedEntries } from './seed/entries.ts';
@@ -274,22 +271,6 @@ export function apply(ctx: ClientCtx): void {
     };
   });
 
-  // 唯一动作:只读账本。与 invest 无关,但注册表本身来自核心壳。
-  ctx.inject(['investActions'], (injected) => {
-    const registry = asRecord(injected.get('investActions'));
-    if (registry === null || typeof registry['register'] !== 'function') {
-      warn('investActions 形状不符,me.items.list 未注册(页面不受影响)。');
-      return undefined;
-    }
-    return registerMeActions(registry as unknown as ActionRegistry, {
-      slots,
-      localeSource,
-      navStore,
-      pagesStore,
-      warn,
-    });
-  });
-
   ctx.inject(['invest'], (injected) => {
     const invest = injected.get('invest');
     const nav = navOf(invest);
@@ -353,4 +334,4 @@ export function apply(ctx: ClientCtx): void {
 }
 
 export type { InvestNavPageProps };
-export { ME_ACTION_LIST, ME_ITEMS_SLOT, ME_NAV_ID, ME_NAV_ORDER, NAMESPACE };
+export { ME_ITEMS_SLOT, ME_NAV_ID, ME_NAV_ORDER, NAMESPACE };
