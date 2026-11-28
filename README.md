@@ -196,6 +196,10 @@ Infoway 的九个市场是九个独立 venue(`infoway.us` / `.hk` / `.cn` / `.jp
 | ---- | ------------ | --- |
 | [World Bank](https://www.worldbank.org/en/research/commodity-markets) | [dsh-invest-provider-worldbank](./integrations/dsh-invest-provider-worldbank) | Pink Sheet 商品月度价(1960 起,70+ 品种;dataset,免 Key) |
 | [CFTC](https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm) | [dsh-invest-provider-cftc](./integrations/dsh-invest-provider-cftc) | 美国期货持仓周报(dataset `cftc:cot`):商业 / 非商业 / 管理基金的多空与周变化;legacy / 拆解 / TFF 三份报表,免 Key |
+| [中金所](http://www.cffex.com.cn) | [dsh-invest-provider-cffex](./integrations/dsh-invest-provider-cffex) | 期货与期权日行情(含 Delta)+ 会员持仓前 20 名(dataset `cffex:*`),免 Key |
+| [上期所](https://www.shfe.com.cn) | [dsh-invest-provider-shfe](./integrations/dsh-invest-provider-shfe) | 期货与期权日行情(含 Delta)+ 会员持仓前 20 名(dataset `shfe:*`),免 Key |
+| [上期能源](https://www.ine.cn) | [dsh-invest-provider-ine](./integrations/dsh-invest-provider-ine) | 原油 / 燃料油 / 20 号胶 / 国际铜 / 集运指数的日行情、期权与持仓排名(dataset `ine:*`),免 Key |
+| [郑商所](https://www.czce.com.cn) | [dsh-invest-provider-czce](./integrations/dsh-invest-provider-czce) | 期货与期权日行情(含 Delta 与隐含波动率)+ 品种级 / 合约级持仓排名(dataset `czce:*`),免 Key |
 
 ### 🏛 宏观
 

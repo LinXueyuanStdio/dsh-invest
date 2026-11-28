@@ -107,6 +107,16 @@
     - id: dsh-invest-provider-cftc
       name: dsh-invest-provider-cftc
 
+    # ── 国内期货:四家交易所的日行情 / 期权 / 持仓排名(官网按日文件,免 Key)──
+    - id: dsh-invest-provider-cffex
+      name: dsh-invest-provider-cffex
+    - id: dsh-invest-provider-shfe
+      name: dsh-invest-provider-shfe
+    - id: dsh-invest-provider-ine
+      name: dsh-invest-provider-ine
+    - id: dsh-invest-provider-czce
+      name: dsh-invest-provider-czce
+
     # ── A 股发现页榜单:同花顺人气热榜(dataset `ths:hot-list`)──────────────
     - id: dsh-invest-provider-ths
       name: dsh-invest-provider-ths

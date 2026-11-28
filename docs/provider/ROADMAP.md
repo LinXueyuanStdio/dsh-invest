@@ -251,7 +251,7 @@
 
 | 缺口 | 落点 | 状态（2026-11-28） |
 |---|---|---|
-| 交易所日行情 / 期权 / 持仓排名 | 4 个新包：`provider-{cffex,shfe,ine,czce}`，各 3 个 dataset | **待开工**：`cffex` → `shfe` → `ine` → `czce`（官网页数据栏目直链、无鉴权、按日静态文件） |
+| 交易所日行情 / 期权 / 持仓排名 | 4 个新包：`provider-{cffex,shfe,ine,czce}`，各 3 个 dataset | **已落**（2026-11-28，四个包各 `check:all` 绿 + 真实读取验收；共 12 个 dataset） |
 | 上金所现货、广期所 | 无 | **不做**：都是表单 POST 的网页后端，不是公开接口 |
 | 大商所 | 无 | **不做**：今天仍 412（首页/日行情/导出全 412） |
 | 社融、货币供应 | 无 | **不做**：PBC 是「索引页 → 年份页 → 专题页 → xls 附件」的网页链路（`robots.txt` 还是全站 Disallow） |
@@ -360,3 +360,4 @@
 | 2026-11-28 | `provider-kalshi` 落地（catalog / history / quote / detail，68 用例）；执行面未做。 |
 | 2026-11-28 | 第二版：按「一包一供应方」拆包 —— `provider-macro` 拆成 `federal-reserve` / `ecb` / `bis`，`provider-crypto-alt` 拆成 `alternative-me` / `blockchain-com`，`forex-calendar` 改名 `forex-factory`；P0 变七卡。 |
 | 2026-11-28 | §6 的待定源做完**[源选择调研](../superpowers/specs/2026-11-28-cn-macro-futures-misc-source-survey.md)**：17 个源全部实测（2026-11-27/28）。同日追加准入标准（只接官方公开接口），判定口径取「官方静态数据文件也算」⇒ **只剩 4 家交易所**（`cffex`/`shfe`/`ine`/`czce`，各 3 个 dataset）；宏观 6 项、零碎 5 项、上金所、大商所全部不做（通道不合规）。 |
+| 2026-11-28 | `provider-{cffex,shfe,ine,czce}` 落地：四家交易所各 3 个 dataset（日行情 / 期权 / 持仓排名），只走官网按日静态文件；`shfe` 与 `ine` 按品种白名单互相剔除，`cffex` 的期货与期权同表按合约代码拆，`czce` 解码按字节嗅探（2017 是 GBK）。 |
