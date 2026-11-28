@@ -87,6 +87,13 @@ export interface DatasetStore {
   peek(dataset: string, params: unknown): DatasetEvent | undefined;
   /** 页面/market 连接状态；dataset 订阅自己的状态在 `subscribe` 的 `onStatus` 上。 */
   status(): StreamStatus;
+  /**
+   * 数据面载体换了（mux 端口刚到位或被重装）：停掉现有句柄，按当前 stream 重开。
+   *
+   * 订阅比载体先建立时，句柄会落在一个永远断开的端口上；不重开就只能等满 12s
+   * 首帧超时，把「连接晚到」画成「数据源不可用」。
+   */
+  reconnect(): void;
   /** 清定时器、停句柄、丢监听；之后不再订阅，幂等。 */
   dispose(): void;
 }
@@ -106,6 +113,8 @@ interface Entry {
   readonly consumers: Set<Consumer>;
   handle: DatasetStreamHandle | undefined;
   releaseTimer: ReturnType<typeof setTimeout> | undefined;
+  /** 首帧计时器；跟着句柄走，句柄停掉时必须撤掉。 */
+  firstFrameTimer: ReturnType<typeof setTimeout> | undefined;
   last: DatasetEvent | undefined;
   lastAt: number | undefined;
 }
@@ -319,6 +328,13 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
     if (idle(entry)) entries.delete(key);
   };
 
+  /** 撤掉首帧计时器（句柄停掉/换端口时都要撤，否则旧计时器会误报一次失败）。 */
+  const clearFirstFrame = (entry: Entry): void => {
+    if (entry.firstFrameTimer === undefined) return;
+    clearTimeout(entry.firstFrameTimer);
+    entry.firstFrameTimer = undefined;
+  };
+
   /**
    * 摘掉状态转发再停句柄。
    *
@@ -326,6 +342,7 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
    * 卡片，用户切个标签页就会看到一次假故障。
    */
   const stopHandle = (entry: Entry): void => {
+    clearFirstFrame(entry);
     for (const consumer of entry.consumers) {
       consumer.statusOff?.();
       consumer.statusOff = undefined;
@@ -388,8 +405,9 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
      * 没有它的时候，「上游很慢」和「订阅根本没建起来」在界面上长得一模一样：都是转圈。
      * 计时器只报一次：反复报同一件事只会把界面的重试按钮刷成噪音。
      */
-    let firstFrameTimer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
-      firstFrameTimer = undefined;
+    clearFirstFrame(entry);
+    entry.firstFrameTimer = setTimeout(() => {
+      entry.firstFrameTimer = undefined;
       if (disposed || entry.consumers.size === 0) return;
       const error = {
         code: 'upstream-error' as const,
@@ -405,16 +423,11 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
         }
       }
     }, FIRST_FRAME_TIMEOUT_MS);
-    const clearFirstFrame = (): void => {
-      if (firstFrameTimer === undefined) return;
-      clearTimeout(firstFrameTimer);
-      firstFrameTimer = undefined;
-    };
     const handle = stream.subscribeDataset(
       entry.dataset,
       entry.params,
       (event) => {
-        clearFirstFrame();
+        clearFirstFrame(entry);
         remember(key, entry, event);
         for (const consumer of [...entry.consumers]) {
           // 某个 listener 在回调里 dispose 了 store：剩下的不该再收到这一帧。
@@ -431,7 +444,7 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
         }
       },
       (error: DataError) => {
-        clearFirstFrame();
+        clearFirstFrame(entry);
         for (const consumer of [...entry.consumers]) {
           if (disposed) break;
           try {
@@ -482,6 +495,7 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
           consumers: new Set(),
           handle: undefined,
           releaseTimer: undefined,
+          firstFrameTimer: undefined,
           last: undefined,
           lastAt: undefined,
         };
@@ -544,6 +558,19 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
 
     status() {
       return stream.status;
+    },
+
+    reconnect() {
+      if (disposed) return;
+      /*
+       * 只重开已有句柄：没有消费者的条目本来就不该占着上游；旧值（`last`）留着，
+       * 重开后的首帧到了再覆盖。
+       */
+      for (const [key, entry] of [...entries]) {
+        if (entry.handle === undefined) continue;
+        stopHandle(entry);
+        openHandle(key, entry);
+      }
     },
 
     dispose() {

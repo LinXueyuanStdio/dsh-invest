@@ -260,7 +260,7 @@ check(json(telemetryWithLayer)?.ok === true && json(telemetryWithLayer)?.limit =
 const missing = call(handler, { url: '/nope' });
 check(missing.statusCode === 404, '未知路由 → 404', String(missing.statusCode));
 check(
-  Array.isArray(json(missing)?.error?.routes) && json(missing).error.routes.length === 69,
+  Array.isArray(json(missing)?.error?.routes) && json(missing).error.routes.length === 70,
   '404 响应里列出可用路由(含 /actions、/charts、/settings、watchlist、update-check、行情与 lake 路由)',
   JSON.stringify(json(missing)?.error?.routes),
 );

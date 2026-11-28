@@ -205,13 +205,23 @@ export function HotStocksCard({ useQuoteBatch, ...props }: HomeCardProps): React
                   {t('stock.summary.turnover', { amount: formatAmount(turnover, props.locale) })}
                 </span>
               </div>
-              <StocksWithQuotes
-                rows={rows}
-                active={props.active}
-                useQuoteBatch={useQuoteBatch}
-                {...(props.locale === undefined ? {} : { locale: props.locale })}
-                openInstrument={props.openInstrument}
-              />
+              {useQuoteBatch === undefined
+                ? (
+                  <StockRows
+                    rows={rows}
+                    {...(props.locale === undefined ? {} : { locale: props.locale })}
+                    openInstrument={props.openInstrument}
+                  />
+                )
+                : (
+                  <StocksWithQuotes
+                    rows={rows}
+                    active={props.active}
+                    useQuoteBatch={useQuoteBatch}
+                    {...(props.locale === undefined ? {} : { locale: props.locale })}
+                    openInstrument={props.openInstrument}
+                  />
+                )}
             </>
           );
         }}

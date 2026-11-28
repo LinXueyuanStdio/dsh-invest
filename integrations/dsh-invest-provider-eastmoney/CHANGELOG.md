@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **宿主没注入 `useQuoteBatch` 时卡片退回 dataset 价格**：热门股票与涨停聚焦此前直接调用
+  props 里的批量报价 hook，旧宿主/直挂渲染路径没有它，一次空调用就让整块发现面回退成
+  默认占位。现在缺这个 hook 时只少一层实时覆盖，页面照常画。
 - **财经日历的事件标题可点**：上游给了原文页（华尔街见闻 `uri`）时标题是链接，新标签页打开；
   非 http(s) 的 uri 丢弃。载荷新增 `CalendarRow.url`。
 - **财经日历显示前瞻**：载荷新增 `CalendarRow.foresight`（上游 `foresight`，去空白）；卡片只画
