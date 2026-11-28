@@ -18,6 +18,35 @@ import { suppressOnboarding } from '../support/onboarding.ts';
 
 export { appUrl, passModalGates, suppressOnboarding, unique };
 
+/**
+ * 宽档竖栏自动收起：把指针移到左缘热区，等它滑出来。
+ *
+ * 收起状态下按钮仍在 DOM 里（键盘可聚焦），但坐标在屏幕外；点击前必须走这一步。
+ * @param page - Playwright 页面。
+ */
+export async function revealRailNav(page: Page): Promise<void> {
+  const app = page.locator('.dsh-invest-app');
+  const box = await app.boundingBox();
+  if (box === null) throw new Error('找不到 .dsh-invest-app');
+  await page.mouse.move(box.x + 4, box.y + box.height / 2);
+  await expect(app).toHaveAttribute('data-nav-revealed', 'true', { timeout: 10_000 });
+  // 等 240ms 的滑入结束再量/点，免得拿到动画中途的包围盒。
+  await page.waitForTimeout(300);
+}
+
+/**
+ * 只有宽档收起时才滑出竖栏；已经是可见的就不动（避免把指针从按钮上拽走）。
+ * @param page - Playwright 页面。
+ */
+export async function ensureRailNav(page: Page): Promise<void> {
+  const app = page.locator('.dsh-invest-app');
+  const autoHide = await app.getAttribute('data-nav-autohide').catch(() => null);
+  if (autoHide !== 'true') return;
+  const revealed = await app.getAttribute('data-nav-revealed').catch(() => null);
+  if (revealed === 'true') return;
+  await revealRailNav(page);
+}
+
 /** 打开右侧栏，并从指南里点「投资」；标签跟随界面语言（投资 / Invest）。 */
 async function openInvestTab(page: Page): Promise<void> {
   // API-key 引导可能在首屏之后才挂到 DOM 上,遮罩会拦住右侧栏点击。重试几次,
@@ -43,7 +72,10 @@ async function openInvestTab(page: Page): Promise<void> {
    */
   await page.locator('.dsh-invest-chart-root, [data-sidebar-right-guide]').first()
     .waitFor({ state: 'visible', timeout: 10_000 }).catch(() => {});
-  if (await page.locator('.dsh-invest-chart-root').isVisible().catch(() => false)) return;
+  if (await page.locator('.dsh-invest-chart-root').isVisible().catch(() => false)) {
+    await ensureRailNav(page);
+    return;
+  }
 
   // 指南里的入口按钮名字是「标题 + 描述」，所以不能按精确名匹配。
   const guide = page.locator('[data-sidebar-right-guide]');
@@ -63,6 +95,7 @@ async function openInvestTab(page: Page): Promise<void> {
   await page.waitForTimeout(600);
   const chartNav = page.locator('.dsh-invest-nav-item[data-nav-id="chart"]');
   if (await chartNav.isVisible().catch(() => false)) {
+    await ensureRailNav(page);
     await chartNav.click({ timeout: 8_000 }).catch(() => {});
   }
 }

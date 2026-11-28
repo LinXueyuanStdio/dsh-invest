@@ -11,7 +11,7 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { openTrading } from './helpers.ts';
+import { ensureRailNav, openTrading } from './helpers.ts';
 
 test.describe('US-29 策略 tab 的 Executor Session 整页', () => {
   test('点 Executor Session 压栈成整页，返回回到进入前那一层', async ({ page }, testInfo) => {
@@ -84,6 +84,7 @@ test.describe('US-29 策略 tab 的 Executor Session 整页', () => {
     const list = page.locator('.dsh-invest-strategy-list');
     if (!(await list.isVisible().catch(() => false))) {
       // 有的落点是图表页（空工作区/上次路径）；导航组还在，直接切到策略。
+      await ensureRailNav(page);
       const nav = page.locator('.dsh-invest-nav-item[data-nav-id="strategy"]');
       if (await nav.isVisible().catch(() => false)) await nav.click();
     }

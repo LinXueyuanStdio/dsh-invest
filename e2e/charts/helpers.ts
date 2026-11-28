@@ -9,7 +9,9 @@
 
 import { expect, type Locator, type Page } from '@playwright/test';
 import { dismissStartupGates } from '../support/gates.ts';
-import { openChart } from '../trading/helpers.ts';
+import { openChart, revealRailNav } from '../trading/helpers.ts';
+
+export { revealRailNav };
 
 export { dismissStartupGates };
 

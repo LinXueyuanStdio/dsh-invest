@@ -12,7 +12,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openChart, seedJsonlSession } from '../trading/helpers.ts';
+import { ensureRailNav, openChart, seedJsonlSession } from '../trading/helpers.ts';
 import { appUrl, dismissOnboarding, openPanel } from './helpers.ts';
 import { passStartupGates } from '../watchlist/helpers.ts';
 
@@ -38,6 +38,7 @@ async function ensureStrategyPage(page: import('@playwright/test').Page): Promis
     await passStartupGates(page);
     await dismissOnboarding(page).catch(() => {});
     // 不按 Escape：`PageStackView` 有全局 Esc → `pages.back()`，按一下就会把页退掉。
+    await ensureRailNav(page);
     const nav = page.locator('.dsh-invest-nav-item[data-nav-id="strategy"]');
     if (await nav.isVisible().catch(() => false)) {
       await nav.click({ timeout: 2_000 }).catch(() => {});

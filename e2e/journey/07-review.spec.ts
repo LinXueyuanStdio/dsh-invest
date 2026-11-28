@@ -8,7 +8,7 @@
  * 执行会话由 host 路由种下（创建轨迹由 05/06 覆盖），这条只证复盘页。
  */
 import { expect, test } from '@playwright/test';
-import { openTrading } from '../trading/helpers.ts';
+import { ensureRailNav, openTrading } from '../trading/helpers.ts';
 import { seedPaperSession, unique } from './helpers.ts';
 
 test.describe('US-47 复盘', () => {
@@ -25,6 +25,7 @@ test.describe('US-47 复盘', () => {
     if (await legacyBack.isVisible().catch(() => false)) await legacyBack.click();
     const list = page.locator('.dsh-invest-strategy-list');
     if (!(await list.isVisible().catch(() => false))) {
+      await ensureRailNav(page);
       await page.locator('.dsh-invest-nav-item[data-nav-id="strategy"]').click();
     }
     // 种完会话再 reload，宿主要重读策略投影；给足时间，别把慢读当失败。

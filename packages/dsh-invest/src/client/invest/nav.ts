@@ -64,7 +64,9 @@ export interface InvestNavPageProps {
   /**
    * 一级导航条当前压住页面的哪条边、多大（浮层，不占布局空间）。
    *
-   * 页面可以据此自己加 padding，或让画布直接铺到导航条底下 —— 决定权在页面。
+   * 宽档自动收起时 `inset.left` 是 0：导航只在指针到左缘时滑出，页面不必留
+   * 左边距。页面可以据此自己加 padding，或让画布直接铺到导航条底下 —— 决定权
+   * 在页面。
    * 同一份值也写成继承的 CSS 自定义属性（`--dsh-invest-nav-inset-*`、
    * `--dsh-invest-nav-width/height`），样式表不依赖 JS 也能读到。
    * 没有导航条（精简部署/固定页面）时它缺席。
