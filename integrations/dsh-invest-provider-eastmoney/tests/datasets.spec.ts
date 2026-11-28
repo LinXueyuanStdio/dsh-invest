@@ -26,6 +26,7 @@ import {
   ST_RISK_DATASET,
   LOCKUP_DATASET,
   LHB_DATASET,
+  LIMIT_POOLS_DATASET,
   MONITOR_DATASET,
   ANOMALY_DATASET,
   IPO_DATASET,
@@ -149,7 +150,7 @@ function providerOf(
 }
 
 describe('dataset 声明', () => {
-  it('三十一个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
+  it('三十二个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
     const all = eastmoneyDatasetProviders();
     expect(all.map((one) => one.id)).toEqual([
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
@@ -162,7 +163,7 @@ describe('dataset 声明', () => {
       ETF_QUOTES_DATASET,
       HK_MOVERS_DATASET, US_MOVERS_DATASET,
       ST_RISK_DATASET, LOCKUP_DATASET, LHB_DATASET,
-      MONITOR_DATASET, ANOMALY_DATASET, IPO_DATASET, HOT_RANK_DATASET,
+      MONITOR_DATASET, ANOMALY_DATASET, IPO_DATASET, HOT_RANK_DATASET, LIMIT_POOLS_DATASET,
     ]);
     const interval = new Map(all.map((one) => [one.id, one.minIntervalMs]));
     const ttl = new Map(all.map((one) => [one.id, one.cacheTtlMs]));
@@ -2274,5 +2275,90 @@ describe('eastmoney:hot-rank', () => {
       await expect(read(providerOf(HOT_RANK_DATASET), {}, port))
         .rejects.toMatchObject({ code: 'upstream-error' });
     }
+  });
+});
+
+/* ── 涨停四池 ─────────────────────────────────────────────── */
+
+/** 涨停池：`p` 是元×1000，`fbt` 是「时分的整数」。 */
+const ZT_ROW = {
+  c: '600229', n: '城市传媒', p: 6040, zdp: 10.01, lbc: 3, fbt: 93002, lbt: 145959, hybk: '出版',
+};
+const ZB_ROW = {
+  c: '300998', n: '宁波方正', p: 28550, ztp: 29520, zdp: 16.06, hs: 10.4, fbt: 95115, zbc: 2, zf: 18.46, hybk: '汽车零部',
+};
+const DT_ROW = {
+  c: '600001', n: '跌停示例', p: 5000, zdp: -10.02, hs: 2.1, fund: 3.2e7, lbt: 143000, days: 2, oc: 1, hybk: '钢铁',
+};
+/** 昨日涨停池：`zdp` 是今日涨跌幅；`yfbt`/`ylbc` 是昨日封板时间与连板。 */
+const YZT_ROWS = [
+  { c: '000158', n: '常山北明', p: 15270, zdp: 10.01, yfbt: 100439, ylbc: 1, hybk: 'IT服务' },
+  { c: '300750', n: '创业板示例', p: 20000, zdp: 10.0, yfbt: 100000, ylbc: 2 },
+  { c: '920090', n: '*ST北交', p: 800, zdp: 5.0, yfbt: 93000, ylbc: 1 },
+  { c: '000530', n: '冰山冷热', p: 15450, zdp: -4.45, yfbt: 112318, ylbc: 1 },
+] as const;
+
+function poolBody(tc: number, pool: readonly unknown[]) {
+  return { rc: 0, data: tc === 0 ? { tc: 0, qdate: 20261127 } : { tc, qdate: 20261127, pool } };
+}
+
+function poolsPort(): { port: EgressPort; urls: string[] } {
+  return fakePort((url) => {
+    if (url.includes('getTopicZTPool')) return { body: poolBody(42, [ZT_ROW]) };
+    if (url.includes('getTopicZBPool')) return { body: poolBody(11, [ZB_ROW]) };
+    if (url.includes('getTopicDTPool')) return { body: poolBody(0, []) };
+    if (url.includes('getYesterdayZTPool')) return { body: poolBody(YZT_ROWS.length, YZT_ROWS) };
+    return { status: 404, body: {} };
+  });
+}
+
+describe('eastmoney:limit-pools', () => {
+  it('四池一次读全：计数用上游 tc，派生炸板率/晋级率/梯队', async () => {
+    const { port, urls } = poolsPort();
+    const payload = await read(providerOf(LIMIT_POOLS_DATASET), { date: '2026-11-27' }, port) as {
+      date: string;
+      limitUp: { count: number; rows: Array<{ ticker: string; price: number; streak?: number }> };
+      broken: { count: number; rows: Array<{ limitPrice: number; breakTimes?: number }> };
+      limitDown: { count: number; rows: unknown[] };
+      yesterday: { count: number; promoted: number };
+      sentiment: { breakRatePct?: number; maxStreak: number; ladder: Record<string, number>; promotionPct?: number };
+    };
+    expect(payload.date).toBe('2026-11-27');
+    expect(urls).toHaveLength(4);
+    expect(payload.limitUp).toMatchObject({ count: 42 });
+    expect(payload.limitUp.rows[0]).toMatchObject({ ticker: '600229', price: 6.04, streak: 3 });
+    expect(payload.broken.rows[0]).toMatchObject({ limitPrice: 29.52, breakTimes: 2 });
+    expect(payload.limitDown).toEqual({ count: 0, rows: [] });
+    // 分母用 tc：11 / (42 + 11)
+    expect(payload.sentiment.breakRatePct).toBe(20.75);
+    expect(payload.sentiment.maxStreak).toBe(3);
+    expect(payload.sentiment.ladder).toEqual({ '3': 1 });
+  });
+
+  it('晋级按板块上限判：主板 10%、创业板 20%、北交所 30%、ST 5%', async () => {
+    const { port } = poolsPort();
+    const payload = await read(providerOf(LIMIT_POOLS_DATASET), { date: '2026-11-27' }, port) as {
+      yesterday: { count: number; promoted: number; rows: Array<{ ticker: string; promoted: boolean }> };
+      sentiment: { promotionPct?: number };
+    };
+    const byTicker = new Map(payload.yesterday.rows.map((one) => [one.ticker, one.promoted]));
+    expect(byTicker.get('000158')).toBe(true);    // 主板 +10.01
+    expect(byTicker.get('300750')).toBe(false);   // 创业板 +10 不是涨停
+    expect(byTicker.get('920090')).toBe(false);   // 北交所 +5 也不是
+    expect(byTicker.get('000530')).toBe(false);
+    expect(payload.yesterday.promoted).toBe(1);
+    expect(payload.sentiment.promotionPct).toBe(25);
+  });
+
+  it('limit 只截行数，计数与派生指标仍按全量', async () => {
+    const { port } = poolsPort();
+    const payload = await read(providerOf(LIMIT_POOLS_DATASET), { date: '2026-11-27', limit: 1 }, port) as {
+      yesterday: { count: number; promoted: number; rows: Array<{ ticker: string }> };
+      sentiment: { promotionPct?: number };
+    };
+    expect(payload.yesterday.rows).toHaveLength(1);
+    expect(payload.yesterday.count).toBe(4);
+    expect(payload.yesterday.promoted).toBe(1);
+    expect(payload.sentiment.promotionPct).toBe(25);
   });
 });
