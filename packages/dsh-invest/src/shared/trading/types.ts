@@ -46,17 +46,21 @@ export type ExecutorSessionExecution =
  * paper 不再要求一个**全局**账户：每条 Executor Session 自带起始资金与执行器，运行时就地生成
  * 该 Executor Session 自己的隐藏账户（`paper:<executorSessionId>`）。testnet/live 仍然绑定既有账户。
  */
+/** 新建会话时的 paper 账户；比 {@link PaperAccountSpec} 多三个建会话时已知的身份字段。 */
+export interface CreatePaperAccountSpec {
+  readonly accountId?: string;
+  readonly executorId: string;
+  readonly initialCash: number;
+  readonly leverage?: number;
+  /** 浏览器已知的 venue；host 只在注册表也查不到时才需要它兜底。 */
+  readonly venue?: string;
+  readonly kind?: string;
+  readonly pluginId?: string;
+}
+
 export type CreateExecutorSessionExecution =
-  | ExecutorSessionExecution
-  | {
-    readonly kind: 'paper';
-    readonly accounts: readonly {
-      readonly accountId?: string;
-      readonly executorId: string;
-      readonly initialCash: number;
-      readonly leverage?: number;
-    }[];
-  };
+  | Exclude<ExecutorSessionExecution, { readonly kind: 'paper' }>
+  | { readonly kind: 'paper'; readonly accounts: readonly CreatePaperAccountSpec[] };
 
 /** 既有账户 → 新建 Executor Session 的执行目标。paper 账户按它自己的一条市场列表生成。 */
 export function executionForAccount(account: TradingAccount): CreateExecutorSessionExecution {

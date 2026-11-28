@@ -43,6 +43,7 @@ import {
   resolvePrefs,
   resolveRestoreOnBoot,
   resolveSceneSelection,
+  resolveUpdateChannel,
   type InvestPrefs,
 } from './config.ts';
 import { createLogger, type InvestLogger } from './shared/log.ts';
@@ -204,8 +205,8 @@ import { reconcileSession } from './host/trading/executor-session-reconcile.ts';
 import { paperTradingAccountOf } from './host/trading/executor-session-paper-account.ts';
 import { createExecutorRiskGate } from './host/trading/executor-session-risk.ts';
 import { shouldWakeOnSubmit } from './host/trading/executor-session-contract.ts';
-import { kindOfExecutor, kindOfExecutorId } from './host/trading/execution-kind.ts';
-import { modeOfExecutorId, parseExecutorId } from './shared/trading/executor-id.ts';
+import { executorIdentityOf } from './host/trading/executor-host.ts';
+import { modeOfExecutorId } from './shared/trading/executor-id.ts';
 import {
   DEFAULT_CLOCK_EVERY_MS,
   type ComposedAccount,
@@ -4101,23 +4102,24 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       accountId: string; venue: string; accountRef: string; initialCash?: number; leverage?: number;
     }> = [];
     const legacy = executorsForRoot(root);
+    /*
+     * 身份只来自注册表（或 id 的兜底解析）；两者都拿不到时让创建失败。
+     * 写 `'unknown'` 会冻进 header —— 那是事后无法纠正的记录。
+     */
     const infoOf = (executorId: string) => {
-      const trading = legacy.get(executorId);
-      const venue = trading?.venue ?? parseExecutorId(executorId).venue;
-      return {
-        pluginId: venue === '' ? 'unknown' : venue,
-        kind: trading?.marketType === undefined
-          ? kindOfExecutorId(executorId)
-          : kindOfExecutor({ marketType: trading.marketType, venue }),
-        venue: venue === '' ? 'unknown' : venue,
-      };
+      const identity = executorIdentityOf(legacy, executorId);
+      if (identity === undefined) throw new Error(`executor-not-registered: ${executorId}`);
+      return { pluginId: identity.venue, venue: identity.venue, kind: identity.kind };
     };
     if (input.execution.kind === 'paper') {
       for (const account of input.execution.accounts) {
         const info = infoOf(account.executorId);
+        const venue = account.venue ?? info.venue;
         executors.push({
           executorId: account.executorId,
-          ...info,
+          pluginId: account.pluginId ?? venue,
+          kind: account.kind ?? info.kind,
+          venue,
           mode: 'paper',
           accountId: `paper:${executorSessionId}:${account.executorId.replaceAll(':', '-')}`,
           accountRef: `paper:${executorSessionId}:${account.executorId}`,
@@ -4716,6 +4718,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    */
   const pluginUpdate = createInvestUpdateService({
     manager: () => (typeof ctx.get === 'function' ? ctx.get('pluginManager') : undefined),
+    // 通道是 volatile 偏好:每次检查现读,切换后不重挂也能立刻换通道。
+    channel: () => resolveUpdateChannel(config),
     warn: (message) => { log.warn(message); },
   });
   const runtime = createSettingsRuntime({
