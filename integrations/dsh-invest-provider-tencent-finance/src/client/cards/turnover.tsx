@@ -180,14 +180,13 @@ export function TurnoverCard(props: HomeCardProps): ReactElement {
       <CardBody
         locale={props.locale}
         data={props.data}
-        ready={(value, stale) => {
+        ready={(value) => {
           const points = pointsOf(value);
           if (points === undefined || points.length === 0) return stateBlock(t, 'state.empty');
           const latest = points[points.length - 1]!;
           const previous = points.length > 1 ? points[points.length - 2] : undefined;
           return (
             <>
-              {staleBlock(t, stale)}
               <LatestBlock latest={latest} previous={previous} locale={props.locale} detail={false} />
               <TurnoverChart points={points} locale={props.locale} large={false} />
               <p className="dsh-invest-tencent-caption">{t('turnover.caption', { count: points.length })}</p>

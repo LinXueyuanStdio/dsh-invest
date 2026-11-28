@@ -200,9 +200,9 @@ describe('成交趋势卡', () => {
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
-  it('stale：提示旧值但不挡住数据', () => {
+  it('stale：照画旧值，提示交给外框状态章', () => {
     const container = mount(createElement(TurnoverCard, props({ data: ready({ points: POINTS }, true) })));
-    expect(container.textContent).toContain('行情可能已过期');
+    expect(container.textContent).not.toContain('行情可能已过期');
     expect(container.textContent).toContain(LATEST.date);
   });
 
@@ -250,6 +250,11 @@ describe('成交趋势详情', () => {
     })));
     click(byText(failed, '重试'));
     expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('详情没有状态章，过期提示仍然画', () => {
+    const container = mount(createElement(TurnoverDetail, detailProps({ data: ready({ points: POINTS }, true) })));
+    expect(container.textContent).toContain('行情可能已过期');
   });
 });
 
