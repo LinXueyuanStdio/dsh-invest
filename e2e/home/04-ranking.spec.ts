@@ -45,7 +45,7 @@ test.describe('US-4 热榜', () => {
     expect(labels.join(' ')).toMatch(/A股|A-shares/);
     expect(labels.join(' ')).toMatch(/板块|Sectors/);
     expect(labels.join(' ')).toMatch(/ETF/);
-    expect(labels.join(' ')).toMatch(/期货|Futures/);
+    expect(labels.join(' ')).toMatch(/可转债|Convertibles/);
 
     // ── 可转债（新浪公开端点，比东财榜单更稳）：行、涨跌形状、chips ──────
     await ranking.getByRole('tab', { name: /可转债|Convertibles/ }).first().click();

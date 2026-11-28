@@ -292,6 +292,6 @@ describe('订阅与投影', () => {
 
   it('exposes probe features', () => {
     const { service } = makeService();
-    expect(service.features).toEqual(['cards', 'layout', 'actions', 'catalog', 'hotboard']);
+    expect(service.features).toEqual(['cards', 'layout', 'actions', 'catalog']);
   });
 });

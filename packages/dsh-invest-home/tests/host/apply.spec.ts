@@ -264,7 +264,7 @@ describe('host 入口', () => {
 
     const service = h.provided.get('investHomeCards') as InvestHomeCardsService;
     expect(service).toBeDefined();
-    expect(service.features).toEqual(['cards', 'layout', 'actions', 'catalog', 'hotboard']);
+    expect(service.features).toEqual(['cards', 'layout', 'actions', 'catalog']);
 
     expect(h.datasets.map((one) => one.id)).toEqual(['dsh-invest-home:layout', 'dsh-invest-home:rankings']);
     expect(h.datasets[0]).toMatchObject({ control: true, minIntervalMs: 0, cacheTtlMs: 0 });
@@ -286,9 +286,7 @@ describe('host 入口', () => {
         revision: 0,
         cards: HOME_CARD_IDS.length,
         boards: [
-          // 首页自己的热榜卡挂在发现面。
           { board: 'discover', revision: 0, cards: HOME_CARD_IDS.length, status: 'ready' },
-          { board: 'hotboard', revision: 0, cards: 0, status: 'ready' },
         ],
         controlDataset: true,
         cardCache: {

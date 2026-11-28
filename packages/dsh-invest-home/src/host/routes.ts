@@ -357,7 +357,7 @@ export async function handleHomeRoute(
   if (route === '/layout') {
     const board = boardOfQuery(req.url);
     if (board === null) {
-      fail(req, res, 400, 'bad-args', "board 只允许 'discover' 或 'hotboard'。");
+      fail(req, res, 400, 'bad-args', "board 只允许 'discover'。");
       return true;
     }
     if (method === 'GET' || method === 'HEAD') {
@@ -491,7 +491,7 @@ export async function handleHomeRoute(
     const { baseRevision, board: bodyBoard } = layoutResetArgsOf(parsed.value);
     const queryBoard = boardOfQuery(req.url);
     if (queryBoard === null) {
-      fail(req, res, 400, 'bad-args', "board 只允许 'discover' 或 'hotboard'。");
+      fail(req, res, 400, 'bad-args', "board 只允许 'discover'。");
       return true;
     }
     const snapshot = await deps.service.resetLayout(baseRevision, bodyBoard ?? queryBoard);

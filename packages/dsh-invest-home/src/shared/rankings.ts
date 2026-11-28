@@ -151,13 +151,13 @@ export const HOME_RANKING_SEED: readonly HomeRankingSeed[] = Object.freeze([
   seed('eastmoney:us-gainers', 'us', '涨幅', 'Gainers', 10, 'gainers', 'eastmoney:us-movers', { limit: 50 }, 'eastmoney'),
   seed('eastmoney:us-losers', 'us', '跌幅', 'Losers', 20, 'losers', 'eastmoney:us-movers', { limit: 50 }, 'eastmoney'),
 
-  seed('dsh-invest-home:index-quotes', 'index', '指数', 'Indices', 10, 'quotes', 'eastmoney:index-quotes', undefined, 'eastmoney'),
+  seed('eastmoney:index-quotes', 'index', '指数', 'Indices', 10, 'quotes', 'eastmoney:index-quotes', undefined, 'eastmoney'),
 
   seed('dsh-invest-home:crypto-market-cap', 'crypto', '市值', 'Market cap', 10, 'rows', 'coingecko:top-coins', { limit: 50, sort: 'market_cap' }, 'coingecko'),
   seed('dsh-invest-home:crypto-gainers', 'crypto', '涨幅', 'Gainers', 20, 'rows', 'coingecko:top-coins', { limit: 50, sort: 'gainers' }, 'coingecko'),
   seed('dsh-invest-home:crypto-volume', 'crypto', '成交额', 'Turnover', 30, 'rows', 'coingecko:top-coins', { limit: 50, sort: 'volume' }, 'coingecko'),
 
-  seed('dsh-invest-home:metals', 'commodity', '黄金白银', 'Metals', 10, 'quotes', 'sina:metals', undefined, 'sina'),
+  seed('sina:metals', 'commodity', '黄金白银', 'Metals', 10, 'quotes', 'sina:metals', undefined, 'sina'),
 
-  seed('dsh-invest-home:global-indices', 'global', '全球指数', 'World indices', 10, 'quotes', 'sina:world-indices', undefined, 'sina'),
+  seed('sina:world-indices', 'global', '全球指数', 'World indices', 10, 'quotes', 'sina:world-indices', undefined, 'sina'),
 ]);

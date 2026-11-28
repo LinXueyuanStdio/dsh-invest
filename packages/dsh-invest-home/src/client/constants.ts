@@ -43,23 +43,6 @@ export const HOME_CARD_DETAILS_SLOT = 'dsh-invest-home.card-details';
  */
 export const HOME_RANKINGS_SLOT = 'dsh-invest-home.rankings';
 
-/**
- * 热榜 tab 内容区的席位名(single slot)。
- *
- * 与发现面同形:默认面(同一个 `DiscoverShell`,board = hotboard)以 priority 1000
- * 兜底,下游可以整页替换。
- */
-export const HOME_HOTBOARD_SLOT = 'dsh-invest-home.hotboard';
-
-/**
- * 热榜卡片**组件**的席位名(list)。
- *
- * 与发现页的 `HOME_CARDS_SLOT` 同一条分工:元数据(标题/来源/期望顺序/跨度/dataset/
- * 整页目标)由宿主半的 `investHomeCards.register({ board: 'hotboard', ... })` 注册,
- * 这里只放组件,按同一个 `<plugin>:<local>` id 对齐。
- */
-export const HOME_HOTBOARD_CARDS_SLOT = 'dsh-invest-home.hotboard.cards';
-
 /** 声明 tab 席位的那个空条目的 id(挂在 `shell.overlay` 里,什么都不画)。 */
 export const HOME_SLOT_OWNER_ID = 'dsh-invest-home.slots';
 

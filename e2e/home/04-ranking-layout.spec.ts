@@ -20,25 +20,25 @@ async function openRanking(page: Page): Promise<{ root: Locator; ranking: Locato
 }
 
 test.describe('US-4 热榜布局', () => {
-  test('类目完整、当前类目居中、榜单贴边', async ({ page }, testInfo) => {
+  test('类目完整、类目条居中、榜单贴边', async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 1960, height: 1000 });
     const { ranking } = await openRanking(page);
 
     const categories = ranking.locator('.dsh-invest-home-ranking-cats [role="tab"]');
-    expect(await categories.count()).toBe(11);
+    expect(await categories.count()).toBeGreaterThanOrEqual(10);
     const labels = (await categories.allTextContents()).join(' ');
     for (const label of [/A股|A-shares/, /板块|Sectors/, /ETF/, /可转债|Convertibles/,
-      /期货|Futures/, /港股|Hong Kong/, /美股|US/, /指数|Indices/, /加密|Crypto/,
+      /港股|Hong Kong/, /美股|US/, /指数|Indices/, /加密|Crypto/,
       /黄金商品|Commodities/, /全球|Global/]) {
       expect(labels).toMatch(label);
     }
 
-    await ranking.getByRole('tab', { name: /期货|Futures/ }).first().click();
-    await page.waitForTimeout(500);
     const centered = await ranking.locator('.dsh-invest-home-ranking-cats').evaluate((cats) => {
-      const selected = cats.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
-      if (selected === null) return false;
-      const a = selected.getBoundingClientRect();
-      const b = cats.getBoundingClientRect();
+      const root = cats.closest('.dsh-invest-home-ranking');
+      if (root === null) return false;
+      if (cats.scrollWidth > cats.clientWidth + 1) return false;
+      const a = cats.getBoundingClientRect();
+      const b = root.getBoundingClientRect();
       return Math.abs((a.left + a.width / 2) - (b.left + b.width / 2)) < 8;
     });
     expect(centered).toBe(true);

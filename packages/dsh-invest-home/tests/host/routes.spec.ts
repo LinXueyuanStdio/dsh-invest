@@ -284,7 +284,6 @@ describe('GET /health', () => {
         cards: 2,
         boards: [
           { board: 'discover', revision: 3, cards: 2 },
-          { board: 'hotboard', revision: 3, cards: 2 },
         ],
         controlDataset: true,
       },

@@ -49,8 +49,6 @@ import {
   HOME_CARDS_SLOT,
   HOME_CARD_DETAILS_SLOT,
   HOME_DISCOVER_SLOT,
-  HOME_HOTBOARD_CARDS_SLOT,
-  HOME_HOTBOARD_SLOT,
 } from '../constants.ts';
 import { DICT_EN } from '../i18nEn.ts';
 import { DICT_ZH, type DictKey } from '../i18nZh.ts';
@@ -148,8 +146,8 @@ export interface BoardNames {
   readonly allHiddenHintKey: DictKey;
 }
 
-/** 两个面的席位与文案 key。 */
-const BOARD_NAMES: Readonly<Record<HomeBoard, BoardNames>> = {
+/** 发现面的席位与文案 key；旧 hotboard 行也按发现面读取。 */
+const BOARD_NAMES = {
   discover: {
     surface: HOME_DISCOVER_SLOT,
     cards: HOME_CARDS_SLOT,
@@ -157,22 +155,15 @@ const BOARD_NAMES: Readonly<Record<HomeBoard, BoardNames>> = {
     allHiddenKey: 'cards.allHidden',
     allHiddenHintKey: 'cards.allHiddenHint',
   },
-  hotboard: {
-    surface: HOME_HOTBOARD_SLOT,
-    cards: HOME_HOTBOARD_CARDS_SLOT,
-    customizeKey: 'hotboard.customize',
-    allHiddenKey: 'hotboard.allHidden',
-    allHiddenHintKey: 'hotboard.allHiddenHint',
-  },
-};
+} as const;
 
 /**
  * 一个面的席位与文案 key。
  * @param board - 面。
  * @returns 名字与 key。
  */
-export function boardNamesOf(board: HomeBoard): BoardNames {
-  return BOARD_NAMES[board];
+export function boardNamesOf(_board: HomeBoard): BoardNames {
+  return BOARD_NAMES.discover;
 }
 
 /** 一个席位条目的 priority(缺失 / 非数字按 0,与席位读取面同一套规则)。 */

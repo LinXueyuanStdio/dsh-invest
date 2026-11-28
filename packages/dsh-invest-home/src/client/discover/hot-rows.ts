@@ -4,7 +4,7 @@
  * 卡片与整页共用这一份:同一份数据在两处画,行形状与解析规则不能各自长一个。
  * 这里不订阅、不碰 DOM —— 订阅归容器的 `useCardData`,排版归卡片与整页。
  *
- * @module dsh-invest-home/client/hotboard/rows
+ * @module dsh-invest-home/client/discover/hot-rows
  */
 
 /** 人气榜 dataset(同花顺)。 */

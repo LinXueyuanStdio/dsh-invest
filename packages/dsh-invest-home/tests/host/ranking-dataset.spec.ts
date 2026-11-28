@@ -10,8 +10,8 @@ describe('榜单控制 dataset 与场景声明', () => {
     const first = scenes[0]!;
     const seed = HOME_RANKING_SEED[0]!;
     expect(first.id).toBe(seed.dataset.scene);
-    expect(first.validate({ [seed.itemsPath]: [] }, {})).toBe(true);
-    expect(first.validate({}, {})).toContain('rows');
+    expect(first.validate({ [seed.itemsPath]: [] })).toBe(true);
+    expect(first.validate({})).toContain('rows');
   });
 
   it('控制 dataset 读出当前视图', async () => {

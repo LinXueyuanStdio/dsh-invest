@@ -116,18 +116,6 @@ export function RankingPage(props: RankingPageProps): ReactElement {
     if (categories.some((one) => one.id === activeId)) return;
     setActiveId(categories[0]?.id);
   }, [categories, activeId]);
-  useEffect(() => {
-    const root = rootRef.current;
-    if (root === null) return;
-    const cats = root.querySelector<HTMLElement>('.dsh-invest-home-ranking-cats');
-    const selected = cats?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
-    if (cats === undefined || cats === null || selected === null || selected === undefined) return;
-    const box = cats.getBoundingClientRect();
-    const tab = selected.getBoundingClientRect();
-    const left = cats.scrollLeft + (tab.left - box.left) - (box.width - tab.width) / 2;
-    if (typeof cats.scrollTo === 'function') cats.scrollTo({ left, behavior: 'smooth' });
-    else cats.scrollLeft = left;
-  }, [activeId]);
   if (categories.length === 0) {
     return createElement('div', { className: 'dsh-invest-home-ranking', 'data-testid': 'ranking-page' },
       createElement('div', { className: 'dsh-invest-home-ranking-empty', role: 'status' },

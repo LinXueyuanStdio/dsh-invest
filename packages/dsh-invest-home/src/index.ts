@@ -252,7 +252,7 @@ export function apply(ctx: HostCtx): void {
   });
 
   /*
-   * 首页自己的热榜卡片(内容在 `client/hotboard/`,数据来自 provider 的 dataset)
+   * 首页自己的热榜卡片(内容在 `client/discover/cards/hot-rank.tsx`,数据来自 provider 的 dataset)
    * 挂在发现面。它和下游卡片走同一条 `register` —— 想换掉它,注册同 id 由别人
    * 提供即可,这里没有特殊照顾。
    */

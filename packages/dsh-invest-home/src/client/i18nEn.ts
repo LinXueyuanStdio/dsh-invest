@@ -54,16 +54,6 @@ export const DICT_EN = {
 
   'tab.hot': 'Hot list',
 
-  'hotboard.customize': 'Customize hot board',
-  'hotboard.allHidden': 'All hot-board cards are turned off',
-  'hotboard.allHiddenHint': 'Use "Customize hot board" to turn the cards you want back on.',
-  'hotboard.more': 'See all',
-  'hotboard.unavailable': 'Data is unavailable',
-  'hotboard.page.title': 'THS hot list',
-  'hotboard.page.subtitle': 'Daily popularity ranking',
-  'hotboard.back': 'Back',
-  'hotboard.rank.up': 'Up {count} places',
-  'hotboard.rank.down': 'Down {count} places',
 
   'cards.label': 'Home cards',
   'cards.customize': 'Customize home',
