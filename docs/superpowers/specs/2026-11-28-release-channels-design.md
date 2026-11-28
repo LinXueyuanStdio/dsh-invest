@@ -229,6 +229,8 @@ node scripts/release.mjs promote [--from dist/npm] [--dry-run]
 - `channelPublishProblem` / `promoteProblem` / `dualOccupancyProblem` 在
   `scripts/release/channels.mjs`;`publishRelease` 收 `channel`,正式通道在任何上传之前
   先拒绝预发布版本号并逐成员做通道预检;`promoteRelease` 在 `scripts/release/promote.mjs`。
+- `publishRelease` 的通道预检还拒绝已处于「两个 tag 同名」状态的包(上次 `promote` 搬到
+  一半),提示先跑 `promote` 收尾。
 - `scripts/release.mjs`:`publish --channel stable|latest`;`promote` 子命令。
   `--channel stable` 与 `promote` 共用 `requireStableSource`(HEAD 的 tag == `v<核心版本>`
   且在 `origin/main` / `main` 上)。`--dist-tag` 保留为低级逃生口,与 `--channel` 互斥。

@@ -18,7 +18,7 @@
  */
 import { attempt, attemptEchoed, npmCommand } from './process.mjs';
 import {
-  CHANNEL_TAGS, channelPublishProblem, isPrerelease, parseChannel, tagOfChannel,
+  CHANNEL_TAGS, channelPublishProblem, dualOccupancyProblem, isPrerelease, parseChannel, tagOfChannel,
 } from './channels.mjs';
 import { integrityOf, packedMembers } from './tarball.mjs';
 
@@ -219,10 +219,13 @@ export async function publishRelease(directory, overrides = {}) {
     }
     for (const member of members) {
       const state = registry(member.name, member.version, member.registry);
+      const current = tags(member.name, member.registry);
+      const dual = dualOccupancyProblem(current);
+      if (dual !== undefined) throw new Error(`${member.name}: ${dual};先跑 promote 收尾`);
       const problem = channelPublishProblem({
         channel,
         version: member.version,
-        tags: tags(member.name, member.registry),
+        tags: current,
         published: state.kind === 'present',
       });
       if (problem !== undefined) throw new Error(problem);

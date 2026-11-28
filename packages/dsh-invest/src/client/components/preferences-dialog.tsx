@@ -678,7 +678,7 @@ export function PreferencesDialog({
   const aboutChannel = (): ReactElement | null => {
     if (updateFace === undefined) return null;
     const channel = updateView.channel;
-    const busy = updateView.channelSwitching;
+    const busy = updateView.channelSwitching || updateView.phase === 'updating';
     return (
       <div className="dsh-invest-dialog-channel" role="group" aria-label={t('prefs.about.channel')}>
         <div className="dsh-invest-dialog-channel-copy">
