@@ -78,6 +78,13 @@ export interface InvestPagesApi {
   /** 直接指定活动席位（宿主请求「在 tab 里展示」这类不是由界面挂载驱动的场合）。 */
   setSeat(seat: PageSeat): void;
   seat(): PageSeat;
+  /**
+   * 这个席位此刻有没有工作台在挂着（{@link retainSeat} 的在场声明）。
+   *
+   * 页面栈只在挂着的那一席里渲染，所以「压一页给用户看」之前必须先问这一句：
+   * 设置页占着主列时压栈不会有任何东西出现（见 `client/external-link.ts`）。
+   */
+  hasSeat(seat: PageSeat): boolean;
 }
 
 /** `createPages` 的选项。 */
@@ -189,6 +196,9 @@ export function createPages(options: CreatePagesOptions = {}): InvestPagesApi {
     },
     seat() {
       return seat;
+    },
+    hasSeat(next) {
+      return seats.some((claim) => claim.seat === next);
     },
   };
 }

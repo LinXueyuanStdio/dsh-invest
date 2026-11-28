@@ -57,6 +57,13 @@ import { ALL_DICT_EN, ALL_DICT_ZH, DICT_EN, DICT_ZH, type Translate } from './i1
 import { INVEST_FEATURES, createInvestWorkbenchService } from './invest/service.ts';
 import { createPages, type InvestPagesApi } from './invest/pages.ts';
 import { attachPageHistory } from './pages/back-history.ts';
+import { BROWSER_PAGE } from '../shared/pages.ts';
+import { BrowserPageView, browserPageTitle } from './pages/browser-page.tsx';
+import {
+  installExternalLinkClicks,
+  installExternalLinkTargets,
+  applyExternalLinkOpening,
+} from './external-link.ts';
 import { useDataJournal, useDataNeed, usePrice, useQuoteBatch } from './use-data-need.ts';
 import { createInstrumentPage } from './pages/instrument-page.tsx';
 import { EXECUTOR_SESSION_PAGE, ExecutorSessionPageView, executorSessionPageTitle } from './pages/executor-session-page.tsx';
@@ -189,6 +196,11 @@ export function apply(ctx: ClientCtx): void {
    * 下面任何一条 return 正在发生的时候。
    */
   ctx.effect(() => installDiagnostics(ctx.logger), 'dsh-invest: diagnostics');
+  /*
+   * 外部链接的点击拦截装在最前面:它不依赖 slots/locale/壳,任何一条早退都不该
+   * 让「点链接」这件事失去偏好(插件详情页也在这条路里)。
+   */
+  ctx.effect(() => installExternalLinkClicks(), 'dsh-invest: external links');
   // 只给发往 /dsh-invest* 的请求带 traceparent;宿主自己的请求不碰。
   ctx.effect(() => installTracePropagation(), 'dsh-invest: trace propagation');
   // 前端产物同样会陈旧:刷新页面会重新拉 lib/client.js,但**不会**重新拉 host 半。
@@ -245,15 +257,18 @@ export function apply(ctx: ClientCtx): void {
    */
   ctx.effect(() => {
     const sync = (): void => {
-      applyColorScheme(resolveColorScheme(settings.getSnapshot().colorScheme));
+      const snapshot = settings.getSnapshot();
+      applyColorScheme(resolveColorScheme(snapshot.colorScheme));
+      applyExternalLinkOpening(snapshot.externalLinkOpening);
     };
     sync();
     const unsubscribe = settings.subscribe(sync);
     return () => {
       unsubscribe();
       clearColorScheme();
+      applyExternalLinkOpening(undefined);
     };
-  }, 'dsh-invest: color scheme');
+  }, 'dsh-invest: color scheme and links');
   const localeSource = createLocaleSource();
   /*
    * 插件页上的三块贡献(打开投资 / workbench 总览 / provider 行页)。它们是
@@ -384,6 +399,30 @@ export function apply(ctx: ClientCtx): void {
     warn: (message) => { log.warn(message); },
   }), 'dsh-invest: page history');
   /*
+   * 外部链接的应用内去路。判据放在**调用时**:偏好可以在线改,而且两个席位谁在
+   * 屏上也是会变的。右栏 tab 里开宿主的浏览器 tab;左栏全局面板(页面栈挂在 main
+   * 席位)里压一页应用内浏览器。两者都做不到时 `inApp` 返回 false,调用方退回
+   * 系统浏览器。
+   */
+  ctx.effect(() => installExternalLinkTargets({
+    inApp: (url, title) => {
+      if (pages.seat() === 'main' && pages.hasSeat('main')) {
+        try {
+          pages.open({
+            kind: BROWSER_PAGE,
+            params: { url, ...(title === undefined ? {} : { title }) },
+          });
+          return true;
+        } catch (error) {
+          // 页面没注册(精简装配)时不能把这一次点击变成「点了没反应」:退回系统浏览器。
+          log.warn(`压入应用内浏览器页失败,改开系统浏览器:${String(error)}`);
+          return false;
+        }
+      }
+      return getShell()?.openBrowserTab(url) === true;
+    },
+  }), 'dsh-invest: external link targets');
+  /*
    * 插件更新面。检查走 host 的 24h 缓存(懒启动:有人订阅才问),安装走 DSH
    * 插件管理器的远端面;两者都只在这一处装配,首页按钮与设置页共用同一份状态。
    */
@@ -445,6 +484,12 @@ export function apply(ctx: ClientCtx): void {
     kind: ONBOARDING_PAGE,
     component: OnboardingPageView,
   }), 'dsh-invest: onboarding page');
+  /* 应用内浏览器页:偏好「应用内打开」时,全局页面里的外部链接压这一页。 */
+  ctx.effect(() => pages.register({
+    kind: BROWSER_PAGE,
+    title: (params: Parameters<typeof browserPageTitle>[0], env) => browserPageTitle(params, env.t),
+    component: BrowserPageView,
+  }), 'dsh-invest: browser page');
   /*
    * 宿主 Connection 的 WS 载体(桌面端的「自带 ws」)。页面在 `dsh-app://app` 下时
    * 只有它知道真实 origin 与宿主的认证;三条 WS 的构造器在**连接时**读这份载体,

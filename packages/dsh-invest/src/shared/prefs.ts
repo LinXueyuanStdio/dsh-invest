@@ -42,12 +42,27 @@ export const COLOR_SCHEMES = ['cn', 'intl'] as const;
 export type ColorScheme = (typeof COLOR_SCHEMES)[number];
 
 /**
+ * 工作台里的外部链接(资讯、公告、研报、provider 文档、关于页链接)往哪开。
+ *
+ *  · `browser` —— 系统浏览器的新标签页(默认,也是改造前的行为);
+ *  · `in-app` —— 留在应用里:右栏 tab 里点链接时开一个新的宿主浏览器 tab;
+ *    左侧栏全局面板里点链接时压进页面栈的浏览器页。
+ *
+ * 工作台里有链接的地方很多(核心 + 子插件 + 第三方 provider),所以这条偏好由
+ * 核心统一执行(见 `client/external-link.ts`),各页面不再各开各的。
+ */
+export const EXTERNAL_LINK_OPENING = ['browser', 'in-app'] as const;
+
+/** 外部链接的打开方式。 */
+export type ExternalLinkOpening = (typeof EXTERNAL_LINK_OPENING)[number];
+
+/**
  * 可以被用户改的字段名。顺序即表单顺序。
  *
  * 只剩行为类偏好:显示类那三条(产出物/常见错误/密度)在阶段页退化成兜底页之后
  * 已经没有使用者 —— 一个能改却什么都不影响的开关比没有更糟。
  */
-export const PREF_FIELDS = ['colorScheme', 'panelSwitch', 'pinToSidebar'] as const;
+export const PREF_FIELDS = ['colorScheme', 'panelSwitch', 'pinToSidebar', 'externalLinkOpening'] as const;
 
 /** 字段名联合。 */
 export type SettingsField = (typeof PREF_FIELDS)[number];
@@ -69,6 +84,11 @@ export interface InvestPrefs {
    * 图表此前用 Vela 默认才显得是绿涨。切到 `intl` 只是把两个语义色对调。
    */
   colorScheme: ColorScheme;
+  /**
+   * 外部链接的打开方式。默认 `browser`:保持改造前的行为(系统浏览器新标签页),
+   * 也是「这个部署没有宿主浏览器 tab」时唯一能走通的那条路。
+   */
+  externalLinkOpening: ExternalLinkOpening;
 }
 
 /**
@@ -81,4 +101,5 @@ export const DEFAULT_PREFS: InvestPrefs = {
   panelSwitch: 'switch',
   pinToSidebar: true,
   colorScheme: 'cn',
+  externalLinkOpening: 'browser',
 };

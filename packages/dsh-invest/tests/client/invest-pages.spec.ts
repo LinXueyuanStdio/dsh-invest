@@ -89,6 +89,21 @@ describe('pages', () => {
     expect(pages.seat()).toBe('tab');
   });
 
+  it('hasSeat 只在席位真的在场时为 true（页面栈渲染在挂着的席位里）', () => {
+    const pages = createPages();
+    expect(pages.hasSeat('tab')).toBe(false);
+    expect(pages.hasSeat('main')).toBe(false);
+    const releaseMain = pages.retainSeat('main');
+    expect(pages.hasSeat('main')).toBe(true);
+    expect(pages.hasSeat('tab')).toBe(false);
+    releaseMain();
+    expect(pages.hasSeat('main')).toBe(false);
+    // 显式 setSeat 不代表有界面挂着 —— 它只是把活动席位指向一边。
+    pages.setSeat('main');
+    expect(pages.seat()).toBe('main');
+    expect(pages.hasSeat('main')).toBe(false);
+  });
+
   it('entry 的 kind/params/sharedId 可序列化（为未来 URL 层保留）', () => {
     const pages = createPages();
     pages.register({ ...reg, sharedId: () => 'card-x-title' });

@@ -22,6 +22,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { apply, inject, name } from '../../src/client/index.ts';
 import { getShell } from '../../src/client/shell.ts';
+import { currentInvestService } from '../../src/client/invest/current.ts';
+import { BROWSER_PAGE } from '../../src/shared/pages.ts';
 import { InvestTab } from '../../src/client/components/invest-tab.tsx';
 import { NAMESPACE, PANEL_ID, PANEL_ORDER, TAB_ID } from '../../src/client/constants.ts';
 import { DICT_EN, DICT_ZH } from '../../src/client/i18n.ts';
@@ -436,11 +438,17 @@ describe('设置卡片', () => {
     // 枚举偏好是宿主原语的下拉(Menu + Button),不再是浏览器原生 select。
     expect(view?.queryAll('select')).toHaveLength(0);
     const triggers = view?.queryAll('[aria-haspopup="menu"]') as HTMLButtonElement[] | undefined;
-    expect(triggers).toHaveLength(2);
+    expect(triggers).toHaveLength(3);
     const trigger = triggers!.find((one) =>
       one.getAttribute('aria-label')?.startsWith(`${DICT_EN['settings.panelSwitch']}:`))!;
     const schemeTrigger = triggers!.find((one) =>
       one.getAttribute('aria-label')?.startsWith(`${DICT_EN['settings.colorScheme']}:`))!;
+    const linkTrigger = triggers!.find((one) =>
+      one.getAttribute('aria-label')?.startsWith(`${DICT_EN['settings.externalLinkOpening']}:`))!;
+    // 外部链接默认走系统浏览器:改造前的行为,升级不改变点链接的去向。
+    expect(linkTrigger.getAttribute('aria-label')).toBe(
+      `${DICT_EN['settings.externalLinkOpening']}:${DICT_EN['settings.externalLinkBrowser']}`,
+    );
     // 可访问名称带上当前取值:按钮上只有「Switch」时离开这一行就不知道在改什么。
     expect(trigger.getAttribute('aria-label')).toBe(
       `${DICT_EN['settings.panelSwitch']}:${DICT_EN['settings.panelSwitchSwitch']}`,
@@ -480,6 +488,16 @@ describe('设置卡片', () => {
     await flush(() => { (items[1] as HTMLElement).click(); });
     expect(forms.get(NAMESPACE).writes.at(-1)).toEqual({ field: 'panelSwitch', value: 'ask' });
     expect(view?.queryAll('[role="menuitem"]')).toHaveLength(0);
+
+    // 打开外部链接下拉:两项,默认项是「浏览器打开」。
+    await flush(() => { linkTrigger.click(); });
+    const linkItems = view?.queryAll('[role="menuitem"]') ?? [];
+    expect(linkItems.map((one) => one.textContent)).toEqual([
+      DICT_EN['settings.externalLinkBrowser'],
+      DICT_EN['settings.externalLinkInApp'],
+    ]);
+    await flush(() => { (linkItems[1] as HTMLElement).click(); });
+    expect(forms.get(NAMESPACE).writes.at(-1)).toEqual({ field: 'externalLinkOpening', value: 'in-app' });
 
     // 点开关 → 写的是布尔,不是字符串。
     await flush(() => { (toggles[0] as HTMLElement).click(); });
@@ -523,7 +541,7 @@ describe('设置卡片', () => {
     expect(view?.queryAll('[aria-haspopup="menu"]')).toHaveLength(0);
 
     await flush(() => { forms.get(NAMESPACE).accept({ panelSwitch: 'ask' }); });
-    expect(view?.queryAll('[aria-haspopup="menu"]')).toHaveLength(2);
+    expect(view?.queryAll('[aria-haspopup="menu"]')).toHaveLength(3);
     expect(view?.text()).not.toContain(DICT_EN['settings.loading']);
     // 下拉按钮上画的是当前取值。
     const panelTrigger = (view?.queryAll('[aria-haspopup="menu"]') as HTMLButtonElement[] | undefined)
@@ -976,5 +994,106 @@ describe('核心的 client 半接线:ctx.invest 服务面与窗口层', () => {
     // 同一个 ctx 再 apply 一次:整个 apply 会在开头早退(那是另一条守卫)。
     apply(ctx);
     expect(ctx.slots.countOf('shell.overlay')).toBe(3);
+  });
+});
+
+/**
+ * 外部链接的落点（偏好 `externalLinkOpening`）。
+ *
+ * 覆盖的是 `apply` 里那份 `inApp` 判据：左栏全局面板（页面栈挂在 `main` 席位）
+ * 压一页应用内浏览器，右栏 tab 开宿主的浏览器 tab，默认回系统浏览器。
+ */
+describe('外部链接的落点', () => {
+  /** 在 body 里摆一个「本工作台渲染的」链接。 */
+  function workbenchLink(url = 'https://example.com/news', text = '要闻'): { link: HTMLAnchorElement; remove: () => void } {
+    const host = document.createElement('div');
+    host.className = 'dsh-invest-home-feed-item';
+    const link = document.createElement('a');
+    link.setAttribute('href', url);
+    link.setAttribute('target', '_blank');
+    link.textContent = text;
+    host.append(link);
+    document.body.append(host);
+    return { link, remove: () => { host.remove(); } };
+  }
+
+  /** 派发一次普通左键。 */
+  function click(link: HTMLAnchorElement): void {
+    link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+  }
+
+  test('默认「浏览器打开」:仍然开系统浏览器,不改道', () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+    const ctx = new TestCtx();
+    apply(ctx);
+    ctx.provide('sidebarRightTabs', makeTabs());
+    const forms = new TestConfigForms();
+    ctx.provide('configForms', forms);
+    forms.serve(NAMESPACE);
+    forms.get(NAMESPACE).accept({});
+
+    const { link, remove } = workbenchLink();
+    try {
+      click(link);
+      expect(open).toHaveBeenCalledWith('https://example.com/news', '_blank', 'noopener,noreferrer');
+    } finally {
+      remove();
+    }
+  });
+
+  test('「应用内打开」+ 左侧栏全局面板:压一页应用内浏览器到页面栈', () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    ctx.provide('sidebarRightTabs', makeTabs());
+    const forms = new TestConfigForms();
+    ctx.provide('configForms', forms);
+    forms.serve(NAMESPACE);
+    forms.get(NAMESPACE).accept({ externalLinkOpening: 'in-app' });
+
+    const pages = currentInvestService()?.pages;
+    expect(pages).toBeDefined();
+    // ShellBody 在 main 席位挂载时做的事；这里直接声明，省掉整棵工作台的渲染。
+    const release = pages!.retainSeat('main');
+    const { link, remove } = workbenchLink();
+    try {
+      click(link);
+      expect(pages!.top()?.kind).toBe(BROWSER_PAGE);
+      expect(pages!.top()?.params).toEqual({ url: 'https://example.com/news', title: '要闻' });
+    } finally {
+      pages!.closeAll();
+      release();
+      remove();
+    }
+  });
+
+  test('「应用内打开」+ 右栏 tab:开一个新的宿主浏览器 tab,不动页面栈', () => {
+    const ctx = new TestCtx();
+    const opened: Array<[string, unknown]> = [];
+    const registry = {
+      ...makeTabs(),
+      get: (kind: string) => (kind === 'browser' ? { id: 'browser' } : undefined),
+    };
+    // TestCtx 没有 `get()`;真实 cordis 一直有 —— 宿主浏览器 tab 的探测走它。
+    (ctx as unknown as { get(name: string): unknown }).get = (name: string) =>
+      (name === 'sidebarRightTabs' ? registry : undefined);
+    apply(ctx);
+    ctx.provide('sidebarRightTabs', registry);
+    ctx.provide('sidebarRight', {
+      openTab: (kind: string, options?: unknown) => { opened.push([kind, options]); },
+    });
+    const forms = new TestConfigForms();
+    ctx.provide('configForms', forms);
+    forms.serve(NAMESPACE);
+    forms.get(NAMESPACE).accept({ externalLinkOpening: 'in-app' });
+
+    const pages = currentInvestService()?.pages;
+    const { link, remove } = workbenchLink();
+    try {
+      click(link);
+      expect(opened).toEqual([['browser', { params: { url: 'https://example.com/news' } }]]);
+      expect(pages!.stack()).toEqual([]);
+    } finally {
+      remove();
+    }
   });
 });

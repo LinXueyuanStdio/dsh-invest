@@ -58,6 +58,8 @@ export const DICT_ZH = {
   'page.pending': '正在准备图表…',
   'page.readonly': '本页已被更新的连接接管,现在是只读的。',
   'pageStack.back': '返回',
+  'browserPage.title': '外部链接',
+  'browserPage.openExternal': '在浏览器打开',
 
   'settings.title': '投资工作台',
   'approval.title': '后台会话要打开投资面板',
@@ -82,6 +84,9 @@ export const DICT_ZH = {
   'settings.panelSwitchHint': '直接切:窗口会自己切到请求方会话;先问我:停下等你批准。',
   'settings.panelSwitchSwitch': '直接切',
   'settings.panelSwitchAsk': '先问我',
+  'settings.externalLinkOpening': '外部链接',
+  'settings.externalLinkBrowser': '浏览器打开',
+  'settings.externalLinkInApp': '应用内打开',
   'settings.pinToSidebar': '固定到左侧栏',
   'settings.pinToSidebarHint': '打开后左侧栏常驻「投资」入口,点开在中列整页打开工作台;右侧栏的投资 tab 照旧。',
   'settings.loading': '正在读取当前设置…',

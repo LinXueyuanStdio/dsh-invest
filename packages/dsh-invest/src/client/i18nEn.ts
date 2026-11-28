@@ -62,6 +62,8 @@ export const DICT_EN = {
   'page.pending': 'Preparing the chart…',
   'page.readonly': 'A newer connection took over; this page is read-only.',
   'pageStack.back': 'Back',
+  'browserPage.title': 'External link',
+  'browserPage.openExternal': 'Open in browser',
 
   'settings.title': 'Invest workbench',
   'approval.title': 'A background session wants the invest panel',
@@ -86,6 +88,9 @@ export const DICT_EN = {
   'settings.panelSwitchHint': 'Switch: the window moves to the requesting session by itself. Ask: it stops and waits for your approval.',
   'settings.panelSwitchSwitch': 'Switch',
   'settings.panelSwitchAsk': 'Ask me',
+  'settings.externalLinkOpening': 'External links',
+  'settings.externalLinkBrowser': 'Open in browser',
+  'settings.externalLinkInApp': 'Open in app',
   'settings.pinToSidebar': 'Pin to the left sidebar',
   'settings.pinToSidebarHint': 'Keep an Invest entry in the left sidebar; opening it shows the workbench as a full page. The right-sidebar Invest tab still works as before.',
   'settings.loading': 'Reading the current settings…',

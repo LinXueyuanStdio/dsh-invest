@@ -19,7 +19,9 @@ describe('prefsOf', () => {
   test('认全 PREF_FIELDS 里的每一个字段(与 host schema 的运行时耦合)', () => {
     // 这条断言是「两边字段名一致」的客户端一侧。改名漏改一边时,这里或
     // tests/host/config.spec.ts 会红 —— 而不是线上表现成「点了没反应」。
-    const recognisable = { panelSwitch: 'ask', pinToSidebar: false, colorScheme: 'intl' } as const;
+    const recognisable = {
+      panelSwitch: 'ask', pinToSidebar: false, colorScheme: 'intl', externalLinkOpening: 'in-app',
+    } as const;
     expect(Object.keys(recognisable).sort()).toEqual([...PREF_FIELDS].sort());
     expect(prefsOf(recognisable)).toEqual(recognisable);
   });
@@ -37,6 +39,9 @@ describe('prefsOf', () => {
     expect(prefsOf({ colorScheme: 'intl' })).toEqual({ colorScheme: 'intl' });
     expect(prefsOf({ colorScheme: 'jp' })).toEqual({});
     expect(prefsOf({ colorScheme: true })).toEqual({});
+    expect(prefsOf({ externalLinkOpening: 'browser' })).toEqual({ externalLinkOpening: 'browser' });
+    expect(prefsOf({ externalLinkOpening: 'in-app' })).toEqual({ externalLinkOpening: 'in-app' });
+    expect(prefsOf({ externalLinkOpening: 'sidebar' })).toEqual({});
   });
 
   test('非对象一律返回空(畸形分段不该抛错)', () => {
@@ -60,6 +65,8 @@ describe('createInvestSettings', () => {
     expect(DEFAULT_PREFS.panelSwitch).toBe('switch');
     expect(DEFAULT_PREFS.pinToSidebar).toBe(true);
     expect(DEFAULT_PREFS.colorScheme).toBe('cn');
+    // 外部链接默认走系统浏览器:升级后点链接的行为不变。
+    expect(DEFAULT_PREFS.externalLinkOpening).toBe('browser');
   });
 
   test('attach 后同步宿主分段', () => {
@@ -71,6 +78,7 @@ describe('createInvestSettings', () => {
       panelSwitch: 'ask',
       pinToSidebar: false,
       colorScheme: 'cn',
+      externalLinkOpening: 'browser',
       status: 'ready',
       writable: true,
     });

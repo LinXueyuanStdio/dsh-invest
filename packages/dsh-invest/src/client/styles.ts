@@ -323,6 +323,38 @@ const CSS = `
   min-height: 0;
 }
 
+/*
+ * 应用内浏览器页:header 下面一条地址线 + 撑满剩余高度的 iframe。
+ * 不滚动整页(body 的 overflow:auto 留给别的页面),所以这里自己吃掉高度。
+ */
+.dsh-invest-browser-page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--dsw-alias-bg-layer-1, #fff);
+}
+
+.dsh-invest-browser-page-address {
+  flex: none;
+  padding: 3px 12px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.2));
+  color: var(--dsw-alias-label-tertiary, #8a8a8a);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dsh-invest-browser-page-frame {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: 0;
+  background: #fff;
+}
+
 .dsh-invest-page-stack-body {
   display: flex;
   flex: 1;

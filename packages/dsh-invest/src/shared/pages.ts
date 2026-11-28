@@ -21,6 +21,14 @@ export type PageSeat = 'tab' | 'main';
 export const EXECUTOR_SESSION_PAGE = 'executor-session';
 
 /**
+ * 应用内浏览器页的 kind。
+ *
+ * 偏好 `externalLinkOpening = in-app` 时，左栏全局页面里的外部链接压进页面栈；
+ * 右栏 tab 里则开宿主的浏览器 tab（不进这个栈）。放共享层只为和别的 kind 排在一起。
+ */
+export const BROWSER_PAGE = 'browser';
+
+/**
  * 首跑引导页的 kind（窄屏走页面栈，宽屏仍弹窗）。
  *
  * 同样放共享层：host 侧的 provider 要 open，浏览器侧要注册同一个字符串。

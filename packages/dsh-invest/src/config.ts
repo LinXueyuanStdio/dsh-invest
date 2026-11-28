@@ -37,6 +37,7 @@ import z from '@deepseek-ai/schemastery';
 import {
   COLOR_SCHEMES,
   DEFAULT_PREFS,
+  EXTERNAL_LINK_OPENING,
   PANEL_SWITCH,
   type InvestPrefs,
 } from './shared/prefs.ts';
@@ -109,6 +110,13 @@ export const Config = z.object({
    * 降级成默认值,而不是让整条 entry 校验失败 —— 界面上少一个入口远好过插件不加载。
    */
   pinToSidebar: volatileField(z.boolean().default(DEFAULT_PREFS.pinToSidebar).loose()),
+  /*
+   * 外部链接往哪开。枚举值与偏好卡片的两项一一对应;默认 `browser` 保持改造前
+   * 的行为,所以升级后点链接不会有任何变化,要留在应用里得自己打开。
+   */
+  externalLinkOpening: volatileField(
+    z.union(EXTERNAL_LINK_OPENING).default(DEFAULT_PREFS.externalLinkOpening).loose(),
+  ),
   /*
    * agent 面向的唯一工具开关:插件详情页的通用 Config 表单会把它画成开关。
    * 默认保持旧行为(注册),关掉后 agent 不再拿到 invest_action;界面侧
@@ -219,8 +227,10 @@ export function resolvePrefs(config: ConfigInput | undefined): InvestPrefs {
   const panelSwitch = currentValue(config?.panelSwitch);
   const pinToSidebar = currentValue(config?.pinToSidebar);
   const colorScheme = currentValue(config?.colorScheme);
+  const externalLinkOpening = currentValue(config?.externalLinkOpening);
   return {
     colorScheme: colorScheme === 'intl' ? 'intl' : DEFAULT_PREFS.colorScheme,
+    externalLinkOpening: externalLinkOpening === 'in-app' ? 'in-app' : DEFAULT_PREFS.externalLinkOpening,
     panelSwitch: panelSwitch === 'ask' ? 'ask' : DEFAULT_PREFS.panelSwitch,
     /*
      * 布尔值只认真正的 `false`:schema 已经用过 `.loose()`,这里再收窄一次是同一

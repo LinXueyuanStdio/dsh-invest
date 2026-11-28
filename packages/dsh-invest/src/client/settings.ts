@@ -20,7 +20,7 @@ import { DEFAULT_PREFS, PREF_FIELDS, type InvestPrefs } from '../shared/prefs.ts
 import { asRecord } from './services.ts';
 import type { SettingsScopeLike } from './types.ts';
 
-export type { PanelSwitch, SettingsField } from '../shared/prefs.ts';
+export type { ExternalLinkOpening, PanelSwitch, SettingsField } from '../shared/prefs.ts';
 
 /** 界面读到的偏好快照。 */
 export interface InvestSettings extends InvestPrefs {
@@ -64,10 +64,12 @@ export function prefsOf(value: unknown): Prefs {
   const panelSwitch = record.panelSwitch;
   const pinToSidebar = record.pinToSidebar;
   const colorScheme = record.colorScheme;
+  const externalLinkOpening = record.externalLinkOpening;
   return {
     ...(panelSwitch === 'switch' || panelSwitch === 'ask' ? { panelSwitch } : {}),
     ...(typeof pinToSidebar === 'boolean' ? { pinToSidebar } : {}),
     ...(colorScheme === 'cn' || colorScheme === 'intl' ? { colorScheme } : {}),
+    ...(externalLinkOpening === 'browser' || externalLinkOpening === 'in-app' ? { externalLinkOpening } : {}),
   };
 }
 
