@@ -168,7 +168,7 @@
 | 依赖 / 体量 | 零依赖；400–600 行 |
 | 开工前置 | 无（实测 200） |
 
-> **三个包共用的核心侧改动**：插件页 7 个分组里没有「宏观」，建议新增 `macro` 组（`ProviderGroupId` + `PROVIDER_GROUPS` + 中英 `pluginGroup.*`），把 `federal-reserve` / `ecb` / `bis` / `worldbank` 都放进去；不新增就先归 `discovery`。分组改一次，四个包共用。
+> **核心侧分组**：`futures`（期货：`cftc` / `worldbank`）已随 `cftc` 落地；`macro`（宏观：`federal-reserve` / `ecb` / `bis`）与第一张宏观卡一起加 —— 空组不画，所以不提前声明。两者**不合并**成一个「宏观 · 期货」组。
 
 ### 4.6 `provider-worldbank`
 
@@ -327,4 +327,5 @@
 |---|---|
 | 2026-11-28 | 初版：从 Fincept 盘点（204 connector / 145 免 key）与 22 号路线图收出 P0 五卡 + P1 十项 + A 股待定源清单。 |
 | 2026-11-28 | `provider-cftc` 落地（`cftc:cot`，legacy / disaggregated / TFF），P0 第一张卡转为已落。 |
+| 2026-11-28 | 插件页新增 `futures`（期货）组，`cftc` 归它；`macro`（宏观）与第一张宏观卡一起加，两者不合并。 |
 | 2026-11-28 | 第二版：按「一包一供应方」拆包 —— `provider-macro` 拆成 `federal-reserve` / `ecb` / `bis`，`provider-crypto-alt` 拆成 `alternative-me` / `blockchain-com`，`forex-calendar` 改名 `forex-factory`；P0 变七卡。 |

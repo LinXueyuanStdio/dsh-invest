@@ -10,7 +10,7 @@
 import type { LocalizedText } from '../shared/locale.ts';
 
 /** 分组 id。顺序即页面顺序。 */
-export type ProviderGroupId = 'a-share' | 'global-equity' | 'crypto' | 'prediction' | 'news' | 'macro' | 'discovery' | 'workbench';
+export type ProviderGroupId = 'a-share' | 'global-equity' | 'crypto' | 'prediction' | 'news' | 'futures' | 'discovery' | 'workbench';
 
 /** 一行能标的能力；文案在字典里（`chip.*`）。 */
 export type ProviderChip =
@@ -64,7 +64,7 @@ export const PROVIDER_GROUPS: readonly ProviderGroup[] = [
   { id: 'crypto', order: 30, titleKey: 'pluginGroup.crypto', descriptionKey: 'pluginGroup.cryptoDesc' },
   { id: 'prediction', order: 40, titleKey: 'pluginGroup.prediction', descriptionKey: 'pluginGroup.predictionDesc' },
   { id: 'news', order: 50, titleKey: 'pluginGroup.news', descriptionKey: 'pluginGroup.newsDesc' },
-  { id: 'macro', order: 55, titleKey: 'pluginGroup.macro', descriptionKey: 'pluginGroup.macroDesc' },
+  { id: 'futures', order: 57, titleKey: 'pluginGroup.futures', descriptionKey: 'pluginGroup.futuresDesc' },
   { id: 'discovery', order: 60, titleKey: 'pluginGroup.discovery', descriptionKey: 'pluginGroup.discoveryDesc' },
   { id: 'workbench', order: 70, titleKey: 'pluginGroup.workbench', descriptionKey: 'pluginGroup.workbenchDesc' },
 ];
@@ -322,7 +322,7 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
   {
     package: 'dsh-invest-provider-cftc',
     title: { zh: 'CFTC 持仓报告', en: 'CFTC Commitments of Traders' },
-    group: 'macro',
+    group: 'futures',
     order: 10,
     chips: ['rank'],
     summary: { zh: '期货持仓周报：商业 / 非商业 / 管理基金的多空与周变化；免 Key。', en: 'Weekly futures positioning: commercial, non-commercial and managed-money long/short; no key needed.' },
