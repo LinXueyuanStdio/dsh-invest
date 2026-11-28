@@ -17,6 +17,21 @@ afterEach(async () => {
 });
 
 describe('transaction.csv', () => {
+  it('keeps 反向永续的 instrumentId 逐字不变', async () => {
+    const ledger = createOrderLedger({ store: createFileStore({ root }), path: 'transaction.csv', executorSessionId: 'r1', accountId: 'a1' });
+    await ledger.apply({
+      type: 'intent',
+      intent: {
+        clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USD:BTC',
+        side: 'buy', type: 'limit', qty: 1, limitPrice: 60000,
+      },
+    }, 1000);
+    const transactions = await ledger.readTransactions();
+    expect(transactions.records[0]?.intent).toMatchObject({ instrumentId: 'BTC/USD:BTC' });
+    const table = parseCsv(await readFile(join(root, 'transaction.csv'), 'utf8'));
+    expect(table[1]?.[3]).toBe('BTC/USD:BTC');
+  });
+
   it('keeps one row per order, updates fills, and folds back into intent/fill', async () => {
     const ledger = createOrderLedger({ store: createFileStore({ root }), path: 'transaction.csv', executorSessionId: 'r1', accountId: 'a1' });
     await ledger.apply({
