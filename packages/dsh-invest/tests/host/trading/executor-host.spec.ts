@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { kindOfExecution, legacyFactoryOf } from '../../../src/host/trading/executor-host.ts';
+import { executorIdentityOf, kindOfExecution, legacyFactoryOf } from '../../../src/host/trading/executor-host.ts';
 import { kindOfExecutor } from '../../../src/host/trading/execution-kind.ts';
 import type { ExecutorFactory, TradingExecutor } from '../../../src/host/trading/executors.ts';
 
@@ -51,4 +51,13 @@ it('kindOfExecutor 只看显式字段，市场段里的周期被忽略', () => {
   expect(kindOfExecutor({ marketType: 'inverse-btc', venue: 'binance' })).toBe('perp');
   expect(kindOfExecutor({ marketType: 'stock:1d', venue: 'tencent' })).toBe('stock');
   expect(kindOfExecutor({ marketType: 'stock', venue: 'longbridge' })).toBe('hk');
+});
+
+it('executorIdentityOf 用注册表字段，注册不上的裸 id 返回 undefined', () => {
+  const registry = { get: (id: string) => (id === 'paper:binance:spot'
+    ? { id, venue: 'binance', marketType: 'spot' } as TradingExecutor
+    : undefined) };
+  expect(executorIdentityOf(registry, 'paper:binance:spot')).toEqual({ venue: 'binance', kind: 'spot' });
+  expect(executorIdentityOf(registry, 'live:mystery:thing')).toEqual({ venue: 'mystery', kind: 'thing' });
+  expect(executorIdentityOf(registry, 'binance')).toBeUndefined();
 });

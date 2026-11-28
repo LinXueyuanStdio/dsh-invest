@@ -280,7 +280,7 @@ export function parseExecutionInput(raw: unknown): Parsed<CreateExecutorSessionE
     const value = raw as Record<string, unknown>;
     if (value.kind === 'paper') {
       if (!Array.isArray(value.accounts)) return { ok: false, message: 'session.execution.accounts is required' };
-      const accounts: Array<{ executorId: string; initialCash: number; leverage?: number }> = [];
+      const accounts: Array<{ executorId: string; initialCash: number; leverage?: number; venue?: string; kind?: string; pluginId?: string }> = [];
       for (const rawAccount of value.accounts) {
         if (typeof rawAccount !== 'object' || rawAccount === null) return { ok: false, message: 'session.execution.accounts item is invalid' };
         const row = rawAccount as Record<string, unknown>;
@@ -290,7 +290,17 @@ export function parseExecutionInput(raw: unknown): Parsed<CreateExecutorSessionE
         if (initialCash === undefined || initialCash <= 0) return { ok: false, message: 'session.execution.accounts[].initialCash must be positive' };
         const leverage = amount(row.leverage);
         if (row.leverage !== undefined && (leverage === undefined || leverage < 1 || leverage > 125)) return { ok: false, message: 'session.execution.accounts[].leverage must be 1..125' };
-        accounts.push({ executorId, initialCash, ...(leverage === undefined ? {} : { leverage }) });
+        const venue = text(row.venue);
+        const kind = text(row.kind);
+        const pluginId = text(row.pluginId);
+        accounts.push({
+          executorId,
+          initialCash,
+          ...(leverage === undefined ? {} : { leverage }),
+          ...(venue === undefined ? {} : { venue }),
+          ...(kind === undefined ? {} : { kind }),
+          ...(pluginId === undefined ? {} : { pluginId }),
+        });
       }
       if (accounts.length === 0) return { ok: false, message: 'session.execution.accounts must not be empty' };
       return { ok: true, value: { kind: 'paper', accounts } };

@@ -39,6 +39,32 @@ export function kindOfExecution(factory: LegacyExecutorFactory, rules: readonly 
     : kindOfExecutor({ marketType: factory.marketType, venue: pluginId });
 }
 
+/**
+ * 执行器的对外身份（venue + kind）。
+ *
+ * 注册表里有执行器就用它的显式字段；没有（旧会话、已卸载插件）才拆 id，
+ * 两者都拿不到 venue 时返回 undefined —— 调用方据此失败，不要写 `'unknown'`。
+ * @param registry - 只读执行器表。
+ * @param executorId - 执行器 id。
+ * @returns 身份；无法确定时为 undefined。
+ */
+export function executorIdentityOf(
+  registry: { get(id: string): TradingExecutor | undefined },
+  executorId: string,
+): { readonly venue: string; readonly kind: string } | undefined {
+  const executor = registry.get(executorId);
+  const parsed = parseExecutorId(executorId);
+  // 没有模式前缀的串不是执行器 id（裸 venue、账户 id），不要拿整串当 venue。
+  const venue = executor?.venue ?? (parsed.mode === undefined ? '' : parsed.venue);
+  if (venue === '') return undefined;
+  return {
+    venue,
+    kind: executor?.marketType === undefined
+      ? kindOfExecutorId(executorId)
+      : kindOfExecutor({ marketType: executor.marketType, venue }),
+  };
+}
+
 export function legacyFactoryOf(
   factories: readonly LegacyExecutorFactory[],
   rules: readonly ExecutionKindRule[],
