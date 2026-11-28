@@ -17,13 +17,14 @@ export const DICT_EN = {
   'state.retry': 'Retry',
 
   'turnover.latest': 'Latest',
+  'turnover.days': '{count} days',
+  'turnover.scope': 'Shanghai + Shenzhen turnover',
   'turnover.change': 'vs. prior day',
   'turnover.dayChange': 'Day change',
   'turnover.date': 'Date',
   'turnover.amount': 'Turnover (yuan)',
-  'turnover.caption': 'Shanghai + Shenzhen turnover, last {count} trading days',
   'turnover.caveat': 'Daily turnover; while the market is open the latest bar is partial, so the day change understates',
-  'turnover.chartAria': 'Turnover over the last {count} trading days',
+  'turnover.chartAria': 'Turnover over the last {count} trading days (dashed line: average)',
   'detail.turnover': 'Market turnover: last {count} trading days',
 
   'global.asset.sse': 'SSE Composite',

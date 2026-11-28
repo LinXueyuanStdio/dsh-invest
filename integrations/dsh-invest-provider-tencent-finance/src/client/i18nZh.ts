@@ -16,13 +16,14 @@ export const DICT_ZH = {
   'state.retry': '重试',
 
   'turnover.latest': '最新',
+  'turnover.days': '{count} 日',
+  'turnover.scope': '两市成交额（沪 + 深）',
   'turnover.change': '较前一交易日',
   'turnover.dayChange': '较前日',
   'turnover.date': '日期',
   'turnover.amount': '成交额（元）',
-  'turnover.caption': '近 {count} 个交易日两市成交额（沪 + 深）',
   'turnover.caveat': '日成交额；盘中最新一根为部分成交额，较前日的涨跌幅会偏低',
-  'turnover.chartAria': '近 {count} 个交易日两市成交额走势',
+  'turnover.chartAria': '近 {count} 个交易日两市成交额走势（虚线为均值）',
   'detail.turnover': '两市成交额：最近 {count} 个交易日',
 
   // 全球机会：数据来自新浪，标签按资产 id 写（载荷里没有中文名）。

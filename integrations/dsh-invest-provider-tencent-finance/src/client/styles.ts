@@ -158,6 +158,64 @@ export const TENCENT_CSS = `
 
 
 /* 标签 / 数值 / 日期 / 涨跌各占一列:窄卡也不会折行,视觉起点永远一致。 */
+/* 成交趋势卡:摘要行(交易日数 + 口径 + 较前日)+ 最新值一行 + 走势图。 */
+.dsh-invest-tencent-turnover-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  margin: 0 0 3px;
+  padding: 0 0 4px;
+  border-bottom: 1px solid color-mix(in srgb, var(--tencent-border) 60%, transparent);
+}
+
+.dsh-invest-tencent-turnover-count {
+  flex: none;
+  color: var(--tencent-text);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-tencent-turnover-hint {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--tencent-muted);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-tencent-turnover-delta {
+  flex: none;
+  margin-left: auto;
+  padding: 0 5px;
+  border: 1px solid color-mix(in srgb, var(--tencent-bar-latest) 28%, transparent);
+  border-radius: 4px;
+  color: var(--tencent-bar-latest);
+  background: color-mix(in srgb, var(--tencent-bar-latest) 8%, transparent);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 9.5px;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dsh-invest-tencent-turnover-hero {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  margin: 0 0 2px;
+}
+
+.dsh-invest-tencent-turnover-hero .dsh-invest-tencent-date {
+  justify-self: end;
+}
+
 .dsh-invest-tencent-latest {
   display: grid;
   grid-template-columns: auto auto minmax(0, 1fr) auto;
@@ -229,10 +287,12 @@ export const TENCENT_CSS = `
   overflow: hidden;
 }
 
-.dsh-invest-tencent-chart-baseline {
-  stroke: color-mix(in srgb, var(--tencent-border) 90%, transparent);
-  stroke-width: 0.4;
-  stroke-dasharray: 1.2 1.8;
+.dsh-invest-tencent-chart-average {
+  stroke: color-mix(in srgb, var(--tencent-muted) 82%, transparent);
+  stroke-width: 0.8;
+  stroke-dasharray: 2 2;
+  opacity: 0.7;
+  vector-effect: non-scaling-stroke;
 }
 
 .dsh-invest-tencent-chart-detail {

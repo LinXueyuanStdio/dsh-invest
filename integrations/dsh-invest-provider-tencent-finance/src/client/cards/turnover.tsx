@@ -109,6 +109,10 @@ function TurnoverChart(props: {
    */
   const barWidth = Math.max(0.35, (width / Math.max(1, props.points.length)) * 0.72);
   const step = props.points.length > 1 ? (width - barWidth) / (props.points.length - 1) : 0;
+  const average = props.points.reduce((sum, point) => sum + point.amount, 0) / props.points.length;
+  const averageY = max > 0
+    ? height - Math.max(0.8, (average / max) * (height - 2))
+    : height;
   return (
     <svg
       className={`dsh-invest-tencent-chart${props.large ? ' dsh-invest-tencent-chart-detail' : ''}`}
@@ -118,14 +122,6 @@ function TurnoverChart(props: {
       aria-label={t('turnover.chartAria', { count: props.points.length })}
       data-turnover-chart={props.large ? 'detail' : 'card'}
     >
-      {/* 顶部基准线:让柱子的相对高度有参照,不是一排孤立的矩形。 */}
-      <line
-        className="dsh-invest-tencent-chart-baseline"
-        x1={0}
-        x2={width}
-        y1={0.5}
-        y2={0.5}
-      />
       {props.points.map((point, index) => {
         const ratio = max > 0 ? point.amount / max : 0;
         const barHeight = max > 0 ? Math.max(0.8, ratio * (height - 2)) : 0.8;
@@ -144,6 +140,15 @@ function TurnoverChart(props: {
           />
         );
       })}
+      {/* 均值线是这段走势的参照:柱子的绝对高度不说明「比平时忙还是闲」。 */}
+      <line
+        className="dsh-invest-tencent-chart-average"
+        data-turnover-average
+        x1={0}
+        x2={width}
+        y1={averageY}
+        y2={averageY}
+      />
     </svg>
   );
 }
@@ -171,6 +176,28 @@ function LatestBlock(props: {
   );
 }
 
+/** 卡片的摘要行:交易日数 + 口径 + 较前日变化。 */
+function TurnoverSummary(props: {
+  readonly count: number;
+  readonly change: number | null;
+  readonly locale?: string;
+}): ReactElement {
+  const t = translator(props.locale);
+  return (
+    <div className="dsh-invest-tencent-turnover-summary">
+      <span className="dsh-invest-tencent-turnover-count">{t('turnover.days', { count: props.count })}</span>
+      <span className="dsh-invest-tencent-turnover-hint" title={t('turnover.scope')}>
+        {t('turnover.scope')}
+      </span>
+      {props.change === null ? null : (
+        <span className="dsh-invest-tencent-turnover-delta" data-turnover-delta title={t('turnover.change')}>
+          {t('turnover.dayChange')} {formatPct(props.change)}
+        </span>
+      )}
+    </div>
+  );
+}
+
 /** 卡片 body。 */
 export function TurnoverCard(props: HomeCardProps): ReactElement {
   const t = translator(props.locale);
@@ -186,9 +213,17 @@ export function TurnoverCard(props: HomeCardProps): ReactElement {
           const previous = points.length > 1 ? points[points.length - 2] : undefined;
           return (
             <>
-              <LatestBlock latest={latest} previous={previous} locale={props.locale} detail={false} />
+              <TurnoverSummary
+                count={points.length}
+                change={changeOf(latest, previous)}
+                locale={props.locale}
+              />
+              <div className="dsh-invest-tencent-turnover-hero">
+                <span className="dsh-invest-tencent-latest-label">{t('turnover.latest')}</span>
+                <span className="dsh-invest-tencent-amount">{formatAmount(latest.amount, props.locale)}</span>
+                <span className="dsh-invest-tencent-date">{latest.date}</span>
+              </div>
               <TurnoverChart points={points} locale={props.locale} large={false} />
-              <p className="dsh-invest-tencent-caption">{t('turnover.caption', { count: points.length })}</p>
             </>
           );
         }}
