@@ -179,3 +179,45 @@ it('counts the header birth roster as a linked agent when the log has no link ev
   });
   expect(view.link).toEqual({ status: 'linked', sessionIds: ['agent-born'] });
 });
+
+it('没有 book 快照时用执行器的记账币兜底，并把浮盈/敞口落成 0', () => {
+  const events = [...BASE];
+  const view = createExecutorSessionView({
+    executorSessionId: 'exs_1',
+    header: header(),
+    snapshot: projectExecutorSession(events, { agents: header().agents }),
+    events,
+    actions: [listing()],
+    now: 2_000,
+    executorSettleCurrencyOf: () => 'USDT',
+  });
+  expect(view.accounts[0]).toMatchObject({ currency: 'USDT', equity: '10000' });
+  expect(view.portfolio).toMatchObject({ currency: 'USDT', unrealizedPnl: '0.00', exposure: '0.00' });
+  expect(view.portfolio.byAccount[0]).toMatchObject({ currency: 'USDT', unrealizedPnl: '0.00', exposure: '0.00' });
+});
+
+it('book 快照带 mark/notional 时，持仓与组合的浮盈/敞口都是真值', () => {
+  const events = [
+    ...BASE,
+    event(20, 'book/snapshot', {
+      executorId: PERP, accountId: 'a-perp', source: 'venue',
+      positions: [
+        { instrument: 'BTCUSDT', qty: 0.01, avg: 68_000, mark: 69_000, notional: 690 },
+      ],
+      balances: { currency: 'USDT', cash: 100, equity: 790 },
+    }),
+  ];
+  const view = createExecutorSessionView({
+    executorSessionId: 'exs_1',
+    header: header(),
+    snapshot: projectExecutorSession(events, { agents: header().agents }),
+    events,
+    actions: [listing()],
+    now: 2_000,
+  });
+  expect(view.positions[0]).toMatchObject({
+    instrument: 'BTCUSDT', qty: '0.01', avg: '68000', mark: '69000', notional: '690', unrealizedPnl: '10',
+  });
+  expect(view.portfolio).toMatchObject({ currency: 'USDT', unrealizedPnl: '10.00', exposure: '690.00' });
+  expect(view.portfolio.byAccount[0]).toMatchObject({ currency: 'USDT', unrealizedPnl: '10.00', exposure: '690.00' });
+});
