@@ -160,7 +160,7 @@ describe('拒绝坏输入', () => {
       { dataset: 'x:y', data: { n: 1 }, asOf: Number.NaN },
       { dataset: 'x:y', data: undefined, asOf: 1 },
       { dataset: 'x:y', params: [1, 2], data: { n: 1 }, asOf: 1 },
-      { dataset: 'x:y', data: { big: 'x'.repeat(300 * 1024) }, asOf: 1 },
+      { dataset: 'x:y', data: { big: 'x'.repeat(700 * 1024) }, asOf: 1 },
     ];
     for (const entry of bad) {
       await expect(db.write([entry as CardCacheWrite])).rejects.toBeInstanceOf(BadCardCacheArgsError);

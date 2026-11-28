@@ -163,6 +163,8 @@ function FrameHarness(props: { readonly open: () => void; readonly children: Rea
 function cardView(id: string): HomeCardView {
   return {
     id,
+    local: id.split(':').at(-1) ?? id,
+    variants: [],
     name: { zh: '卡片', en: 'Card' },
     description: { zh: '说明', en: 'Description' },
     defaultSpan: 1,
@@ -1396,15 +1398,18 @@ describe('client 半注册', () => {
 
     apply(ctx);
 
+    const full = (id: string) => `dsh-invest-provider-eastmoney:${id.split(':').at(-1)}`;
     expect(registered.get('dsh-invest-home.cards')).toEqual([
-      TODAY_ID, HOT_STOCKS_ID, HOT_SECTORS_ID, LIMIT_UP_ID, CAPITAL_FLOW_ID, CALENDAR_ID, MA_ID,
-      DATA_CENTER_CARD, ST_RISK_ID, LOCKUP_ID, LHB_ID,
-      MONITOR_ID, ANOMALY_ID, IPO_ID, HOT_RANK_ID,
+      full(TODAY_ID), full(HOT_STOCKS_ID), full(HOT_SECTORS_ID), full(LIMIT_UP_ID),
+      full(CAPITAL_FLOW_ID), full(CALENDAR_ID), full(MA_ID), full(DATA_CENTER_CARD),
+      full(ST_RISK_ID), full(LOCKUP_ID), full(LHB_ID), full(MONITOR_ID),
+      full(ANOMALY_ID), full(IPO_ID), full(HOT_RANK_ID),
     ]);
     expect(registered.get('dsh-invest-home.card-details')).toEqual([
-      TODAY_ID, HOT_STOCKS_ID, HOT_SECTORS_ID, LIMIT_UP_ID, CAPITAL_FLOW_ID, CALENDAR_ID, MA_ID,
-      ST_RISK_ID, LOCKUP_ID, LHB_ID,
-      MONITOR_ID, ANOMALY_ID, IPO_ID, HOT_RANK_ID,
+      full(TODAY_ID), full(HOT_STOCKS_ID), full(HOT_SECTORS_ID), full(LIMIT_UP_ID),
+      full(CAPITAL_FLOW_ID), full(CALENDAR_ID), full(MA_ID),
+      full(ST_RISK_ID), full(LOCKUP_ID), full(LHB_ID), full(MONITOR_ID),
+      full(ANOMALY_ID), full(IPO_ID), full(HOT_RANK_ID),
     ]);
     // 同页第二次挂载不重复注册(席位账本跨挂载不去重)。
     apply(ctx);
@@ -1429,15 +1434,18 @@ describe('client 半注册', () => {
       },
       entries(name: string): unknown {
         if (name !== 'dsh-invest-home.cards') return [];
-        return [{ options: { id: HOT_STOCKS_ID } }];
+        return [{ options: { id: `dsh-invest-provider-eastmoney:${HOT_STOCKS_ID.split(':').at(-1)}` } }];
       },
     };
 
     apply({ effect: (fn) => fn(), slots });
 
+    const full = (id: string) => `dsh-invest-provider-eastmoney:${id.split(':').at(-1)}`;
     expect(registered.get('dsh-invest-home.cards')).toEqual([
-      TODAY_ID, HOT_SECTORS_ID, LIMIT_UP_ID, CAPITAL_FLOW_ID, CALENDAR_ID, MA_ID, DATA_CENTER_CARD,
-      ST_RISK_ID, LOCKUP_ID, LHB_ID, MONITOR_ID, ANOMALY_ID, IPO_ID, HOT_RANK_ID,
+      full(TODAY_ID), full(HOT_SECTORS_ID), full(LIMIT_UP_ID), full(CAPITAL_FLOW_ID),
+      full(CALENDAR_ID), full(MA_ID), full(DATA_CENTER_CARD),
+      full(ST_RISK_ID), full(LOCKUP_ID), full(LHB_ID), full(MONITOR_ID),
+      full(ANOMALY_ID), full(IPO_ID), full(HOT_RANK_ID),
     ]);
     expect(registered.get('dsh-invest-home.card-details')).toHaveLength(14);
   });

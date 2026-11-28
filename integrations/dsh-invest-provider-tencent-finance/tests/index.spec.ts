@@ -114,7 +114,7 @@ describe('首页卡片', () => {
         callback({
           get: (service: string) => (service === 'investHomeCards'
             ? {
-              register(card: HomeCardRegistration) {
+              register(_ctx: unknown, card: HomeCardRegistration) {
                 registered.push(card);
                 return () => {
                   const index = registered.indexOf(card);
@@ -131,7 +131,7 @@ describe('首页卡片', () => {
     expect(depsSeen).toEqual([['investHomeCards']]);
     expect(registered).toEqual([
       {
-        id: 'tencent:turnover',
+        local: 'turnover',
         name: { zh: '成交趋势', en: 'Turnover trend' },
         description: { zh: '两市成交额趋势', en: 'Market turnover trend' },
         defaultSpan: 1,
@@ -139,7 +139,7 @@ describe('首页卡片', () => {
         target: { kind: 'detail' },
       },
       {
-        id: 'tencent:global',
+        local: 'global',
         name: { zh: '全球机会', en: 'Global opportunities' },
         description: { zh: '全球市场与跨境机会', en: 'Global markets and cross-border opportunities' },
         defaultSpan: 1,

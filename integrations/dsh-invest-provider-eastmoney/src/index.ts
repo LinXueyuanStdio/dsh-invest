@@ -32,6 +32,8 @@ interface InjectedCtx {
 
 /** 宿主半的 ctx 最小切面（三个服务接缝都可缺席）。 */
 export interface HostCtx {
+  /** Cordis 插件运行时；卡片 id 前缀来自这里。 */
+  readonly fiber?: { readonly name?: string };
   effect(fn: () => (() => void) | void, label?: string): unknown;
   /** 动态注入：依赖到位才执行回调，依赖缺席不会让插件 pending。 */
   inject?(
@@ -66,7 +68,7 @@ interface InvestActionsLike {
 
 /** `ctx.investHomeCards` 的最小面。 */
 interface HomeCardsLike {
-  register(card: HomeCardRegistration): () => void;
+  register(ctx: { readonly fiber?: { readonly name?: string } } | undefined, card: HomeCardRegistration): () => void;
 }
 
 /** 异常 → 一句可读文本（不 value-import 核心的 describeError）。 */
@@ -272,7 +274,7 @@ export function apply(ctx: HostCtx): void {
       }
       registerEffect(ctx, log, 'eastmoney:cards', () => registerEach(
         eastmoneyCardRegistrations(),
-        (card) => cards.register(card),
+        (card) => cards.register(ctx, card),
         log,
         'eastmoney:cards',
       ));

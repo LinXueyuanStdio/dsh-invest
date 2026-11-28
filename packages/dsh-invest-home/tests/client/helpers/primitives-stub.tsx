@@ -6,7 +6,7 @@
  * simple-icons / mdast-util-* —— 在 pnpm 的 isolated linker 下 vitest 会在收集阶段
  * 就红(`Cannot find package 'clsx'`)。所以测试里只顶替模块名。
  *
- * 本文件只导出**首页真的 value-import 的那三个成员**(`Modal` / `Button` / `Switch`,
+ * 本文件只导出**首页真的 value-import 的那几个成员**(`Modal` / `Button` / `Switch` / `Menu`,
  * 与核心 `tests/client/helpers/primitives-stub.tsx` 同一份维护契约):少一个 → 测试红;
  * 多一个 → 一份没人核对的假契约。
  *
@@ -92,4 +92,30 @@ export function Modal({ open, onClose, title, closeLabel, children, className, f
     createElement('button', { type: 'button', 'aria-label': closeLabel, onClick: onClose }, 'close'),
     children,
     footer ?? null)), document.body);
+}
+
+/** 菜单替身:受控展开 + `role=menuitem`，够断言切换项。 */
+export function Menu({ open, items, selectedId, onSelect, anchor }: {
+  readonly open: boolean;
+  readonly items: readonly { readonly id: string; readonly label: string }[];
+  readonly selectedId?: string;
+  readonly onSelect: (id: string) => void;
+  readonly onClose: () => void;
+  readonly anchor?: ReactNode;
+  readonly align?: 'start' | 'end';
+  readonly portal?: boolean;
+  readonly selection?: 'fill' | 'none';
+}): ReactNode {
+  return createElement('div', null,
+    anchor,
+    open
+      ? createElement('div', { role: 'menu' },
+        items.map((item) => createElement('button', {
+          key: item.id,
+          type: 'button',
+          role: 'menuitem',
+          'aria-checked': item.id === selectedId,
+          onClick: () => onSelect(item.id),
+        }, item.label)))
+      : null);
 }

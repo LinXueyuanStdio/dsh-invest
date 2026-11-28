@@ -231,7 +231,7 @@ export function vibenCardRegistrations(): readonly HomeCardRegistration[] {
   };
   return [
     {
-      id: TODAY_DATASET,
+      local: 'today',
       name,
       description,
       defaultSpan: 2,

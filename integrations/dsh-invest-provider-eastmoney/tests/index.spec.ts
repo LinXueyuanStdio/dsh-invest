@@ -15,7 +15,7 @@ function fakeHost(services: Record<string, unknown>) {
   const warnings: string[] = [];
   const manifests: VenueManifest[] = [];
   const datasets: DatasetProvider[] = [];
-  const cards: HomeCardRegistration[] = [];
+  const cards: Array<HomeCardRegistration & { readonly id: string }> = [];
 
   const invest = {
     provideVenues(batch: readonly VenueManifest[]) {
@@ -28,10 +28,12 @@ function fakeHost(services: Record<string, unknown>) {
     },
   };
   const investHomeCards = {
-    register(card: HomeCardRegistration) {
-      cards.push(card);
+    register(ctx: { readonly fiber?: { readonly name?: string } }, card: HomeCardRegistration) {
+      const id = `${ctx.fiber?.name ?? 'dsh-invest-provider-eastmoney'}:${card.local}`;
+      const entry = { ...card, id };
+      cards.push(entry);
       return () => {
-        const at = cards.findIndex((one) => one.id === card.id);
+        const at = cards.findIndex((one) => one.id === id);
         if (at >= 0) cards.splice(at, 1);
       };
     },
@@ -39,6 +41,7 @@ function fakeHost(services: Record<string, unknown>) {
   const resolved = { invest, investHomeCards, ...services };
 
   const ctx = {
+    fiber: { name: 'dsh-invest-provider-eastmoney' },
     effect(run: () => (() => void) | void, label?: string) {
       void label;
       const dispose = run();
@@ -104,11 +107,21 @@ describe('apply', () => {
       'eastmoney:convertible-bonds', 'eastmoney:lpr',
     ]);
     expect(host.cards.map((one) => one.id)).toEqual([
-      'eastmoney:today', 'eastmoney:hot-stocks', 'eastmoney:hot-sectors', 'eastmoney:limit-up',
-      'eastmoney:capital-flow', 'eastmoney:calendar', 'eastmoney:ma',
-      'eastmoney:data-center',
-      'eastmoney:st-risk', 'eastmoney:lockup', 'eastmoney:lhb',
-      'eastmoney:monitor', 'eastmoney:anomaly', 'eastmoney:ipo-calendar', 'eastmoney:hot-rank',
+      'dsh-invest-provider-eastmoney:today',
+      'dsh-invest-provider-eastmoney:hot-stocks',
+      'dsh-invest-provider-eastmoney:hot-sectors',
+      'dsh-invest-provider-eastmoney:limit-up',
+      'dsh-invest-provider-eastmoney:capital-flow',
+      'dsh-invest-provider-eastmoney:calendar',
+      'dsh-invest-provider-eastmoney:ma',
+      'dsh-invest-provider-eastmoney:data-center',
+      'dsh-invest-provider-eastmoney:st-risk',
+      'dsh-invest-provider-eastmoney:lockup',
+      'dsh-invest-provider-eastmoney:lhb',
+      'dsh-invest-provider-eastmoney:monitor',
+      'dsh-invest-provider-eastmoney:anomaly',
+      'dsh-invest-provider-eastmoney:ipo-calendar',
+      'dsh-invest-provider-eastmoney:hot-rank',
     ]);
     // 静态入口没有 dataset:它不订阅数据,所以不会因缺 dataset 不可用。
     expect(host.cards[7]?.dataset).toBeUndefined();
@@ -171,15 +184,17 @@ describe('effect 失败回滚', () => {
       },
     };
     const investHomeCards = {
-      register(card: HomeCardRegistration) {
-        cards.push(card.id);
+      register(ctx: { readonly fiber?: { readonly name?: string } }, card: HomeCardRegistration) {
+        const id = `${ctx.fiber?.name ?? 'dsh-invest-provider-eastmoney'}:${card.local}`;
+        cards.push(id);
         return () => {
-          const at = cards.indexOf(card.id);
+          const at = cards.indexOf(id);
           if (at >= 0) cards.splice(at, 1);
         };
       },
     };
     const ctx = {
+      fiber: { name: 'dsh-invest-provider-eastmoney' },
       effect(run: () => (() => void) | void) {
         run();
         // cordis 在 effect 回调之后才报错：注册已经发生，必须被撤销。

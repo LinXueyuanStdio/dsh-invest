@@ -72,6 +72,8 @@ function click(element: Element): void {
 function cardView(): HomeCardView {
   return {
     id: GLOBAL_CARD_ID,
+    local: 'global',
+    variants: [],
     name: { zh: '全球机会', en: 'Global opportunities' },
     description: { zh: '全球市场与跨境机会', en: 'Global markets and cross-border opportunities' },
     defaultSpan: 1,

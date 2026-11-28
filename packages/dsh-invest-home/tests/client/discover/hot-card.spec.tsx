@@ -21,6 +21,8 @@ afterEach(() => {
 function view(id: string): HomeCardView {
   return {
     id,
+    local: id.split(':').at(-1) ?? id,
+    variants: [],
     name: { zh: id, en: id },
     description: { zh: id, en: id },
     available: true,

@@ -50,7 +50,7 @@ test.describe('US-1 首页', () => {
     await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
     const activePanel = root.locator('.dsh-invest-home-panel:not([aria-hidden="true"])');
     // 不锁卡数：默认布局会随已注册的数据源增长，这里只要求核心卡在。
-    await expect(activePanel.locator('.dsh-invest-home-masonry-item[data-card-id="eastmoney:today"]'))
+    await expect(activePanel.locator('.dsh-invest-home-masonry-item[data-card-local="today"]'))
       .toHaveCount(1, { timeout: 20_000 });
     await expect(activePanel).toContainText(/今天炒什么|What's hot today/);
 
@@ -92,7 +92,7 @@ test.describe('US-1 首页', () => {
     await touchDrag(page, box!, { from: 0.82, to: 0.18, y: box!.y + 60 });
     await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
     // 拖动时翻页器会临时取相邻页的高度，发现页的 feed 可能借机补页；只要求核心卡在。
-    const discoverCards = activePanel.locator('.dsh-invest-home-masonry-item[data-card-id="eastmoney:today"]');
+    const discoverCards = activePanel.locator('.dsh-invest-home-masonry-item[data-card-local="today"]');
     await expect.poll(() => discoverCards.count(), { timeout: 20_000 }).toBeGreaterThanOrEqual(1);
     await page.waitForTimeout(350);
 
@@ -121,7 +121,7 @@ test.describe('US-1 首页', () => {
 
     // ── 缓存:切回发现,核心卡立刻还在(不锁卡数) ──────────────────
     await tabs.nth(2).click();
-    const cachedCards = root.locator('.dsh-invest-home-panel:not([aria-hidden="true"]) .dsh-invest-home-masonry-item[data-card-id="eastmoney:today"]');
+    const cachedCards = root.locator('.dsh-invest-home-panel:not([aria-hidden="true"]) .dsh-invest-home-masonry-item[data-card-local="today"]');
     await expect.poll(() => cachedCards.count(), { timeout: 20_000 }).toBeGreaterThanOrEqual(1);
     await page.waitForTimeout(350);
 

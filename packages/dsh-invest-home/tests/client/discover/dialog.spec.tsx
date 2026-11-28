@@ -14,6 +14,7 @@ import type { HomeLayoutPatch, HomeLayoutSnapshot } from '../../../src/host/regi
 import { CustomizeDialog } from '../../../src/client/discover/customize-dialog.tsx';
 import { DiscoverContainer } from '../../../src/client/discover/container.tsx';
 import { DICT_ZH } from '../../../src/client/i18nZh.ts';
+import { fullCardId } from '../../../src/shared/card-id.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
 
 let mounted: Mounted | undefined;
@@ -28,7 +29,9 @@ afterEach(() => {
 /** 一张目录卡(宿主 join 出来的视图的子集)。 */
 function viewOf(id: string, name: string, position: number, span: 1 | 2, enabled = true): HomeCardView {
   return {
-    id,
+    id: fullCardId('dsh-invest-provider-eastmoney', id),
+    local: id,
+    variants: [],
     name: { zh: name, en: name },
     description: { zh: name, en: name },
     available: false,
@@ -48,21 +51,22 @@ function snapshotOf(overrides: {
   readonly status?: 'ready' | 'unavailable';
 } = {}): HomeLayoutSnapshot {
   const ids = [
-    ['eastmoney:today', '今天炒什么'],
-    ['eastmoney:hot-stocks', '热门股票'],
-    ['eastmoney:hot-sectors', '热门板块'],
+    ['today', '今天炒什么'],
+    ['hot-stocks', '热门股票'],
+    ['hot-sectors', '热门板块'],
   ] as const;
-  const cards: { id: string; enabled: boolean; span: 1 | 2 }[] = ids.map(([id]) => ({
-    id,
-    enabled: overrides.enabled?.[id] ?? true,
-    span: overrides.spans?.[id] ?? (id === 'eastmoney:today' ? 2 as const : 1 as const),
+  const cards: { local: string; selected: string; enabled: boolean; span: 1 | 2 }[] = ids.map(([local]) => ({
+    local,
+    selected: fullCardId('dsh-invest-provider-eastmoney', local),
+    enabled: overrides.enabled?.[local] ?? true,
+    span: overrides.spans?.[local] ?? (local === 'today' ? 2 as const : 1 as const),
   }));
-  cards.push({ id: 'ghost:card', enabled: true, span: 1 });
+  cards.push({ local: 'ghost', selected: 'ghost:card', enabled: true, span: 1 });
   const catalog = ids.map(([id, name], position) => viewOf(
     id,
     name,
     position,
-    overrides.spans?.[id] ?? (id === 'eastmoney:today' ? 2 : 1),
+    overrides.spans?.[id] ?? (id === 'today' ? 2 : 1),
     overrides.enabled?.[id] ?? true,
   ));
   return {
@@ -127,16 +131,16 @@ describe('CustomizeDialog:保存', () => {
       onSave,
     }));
 
-    expect(rowOrder()).toEqual(['eastmoney:today', 'eastmoney:hot-stocks', 'eastmoney:hot-sectors']);
+    expect(rowOrder()).toEqual(['today', 'hot-stocks', 'hot-sectors']);
     await click(switchNamed('热门股票'));
     await click(buttonNamed('上移 热门板块'));
-    expect(rowOrder()).toEqual(['eastmoney:today', 'eastmoney:hot-sectors', 'eastmoney:hot-stocks']);
+    expect(rowOrder()).toEqual(['today', 'hot-sectors', 'hot-stocks']);
 
     await click(buttonNamed(DICT_ZH['cards.customize.save']));
     expect(onSave).toHaveBeenCalledWith({
       baseRevision: 1,
-      order: ['eastmoney:today', 'eastmoney:hot-sectors', 'eastmoney:hot-stocks'],
-      cards: { 'eastmoney:hot-stocks': { enabled: false } },
+      order: ['today', 'hot-sectors', 'hot-stocks'],
+      cards: { 'hot-stocks': { enabled: false } },
     });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -154,8 +158,8 @@ describe('CustomizeDialog:保存', () => {
     await click(buttonNamed(DICT_ZH['cards.customize.save']));
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
       baseRevision: 1,
-      order: ['eastmoney:today', 'eastmoney:hot-stocks', 'eastmoney:hot-sectors'],
-      cards: { 'eastmoney:hot-sectors': { span: 2 } },
+      order: ['today', 'hot-stocks', 'hot-sectors'],
+      cards: { 'hot-sectors': { span: 2 } },
     }));
   });
 
@@ -176,13 +180,13 @@ describe('CustomizeDialog:保存', () => {
 
     expect(dialog()?.textContent).toContain('布局已被别处修改');
     expect(switchNamed('热门股票')?.checked).toBe(false);
-    expect(rowOrder()).toEqual(['eastmoney:today', 'eastmoney:hot-stocks', 'eastmoney:hot-sectors']);
+    expect(rowOrder()).toEqual(['today', 'hot-stocks', 'hot-sectors']);
     expect(onClose).not.toHaveBeenCalled();
     // 草稿还在:再点一次保存仍会带着用户的修改发出去。
     await click(buttonNamed(DICT_ZH['cards.customize.save']));
     expect(onSave).toHaveBeenCalledTimes(2);
     expect(onSave.mock.calls[1]?.[0]).toMatchObject({
-      cards: { 'eastmoney:hot-stocks': { enabled: false } },
+      cards: { 'hot-stocks': { enabled: false } },
     });
   });
 
@@ -198,9 +202,9 @@ describe('CustomizeDialog:保存', () => {
     expect(buttonNamed('上移 今天炒什么')?.disabled).toBe(true);
     expect(buttonNamed('下移 热门板块')?.disabled).toBe(true);
     await click(buttonNamed('下移 今天炒什么'));
-    expect(rowOrder()).toEqual(['eastmoney:hot-stocks', 'eastmoney:today', 'eastmoney:hot-sectors']);
+    expect(rowOrder()).toEqual(['hot-stocks', 'today', 'hot-sectors']);
     await click(buttonNamed('上移 今天炒什么'));
-    expect(rowOrder()).toEqual(['eastmoney:today', 'eastmoney:hot-stocks', 'eastmoney:hot-sectors']);
+    expect(rowOrder()).toEqual(['today', 'hot-stocks', 'hot-sectors']);
   });
 });
 
@@ -336,8 +340,8 @@ describe('DiscoverContainer:自定义入口', () => {
     await click(buttonNamed(DICT_ZH['cards.customize.save']));
     expect(onSaveLayout).toHaveBeenCalledWith(expect.objectContaining({
       baseRevision: 1,
-      order: ['eastmoney:today', 'eastmoney:hot-stocks', 'eastmoney:hot-sectors'],
-      cards: { 'eastmoney:hot-stocks': { enabled: false } },
+      order: ['today', 'hot-stocks', 'hot-sectors'],
+      cards: { 'hot-stocks': { enabled: false } },
     }));
   });
 
@@ -346,9 +350,9 @@ describe('DiscoverContainer:自定义入口', () => {
     mounted = mount(containerProps({
       config: snapshotOf({
         enabled: {
-          'eastmoney:today': false,
-          'eastmoney:hot-stocks': false,
-          'eastmoney:hot-sectors': false,
+          'today': false,
+          'hot-stocks': false,
+          'hot-sectors': false,
         },
       }),
       onSaveLayout,
@@ -363,7 +367,7 @@ describe('DiscoverContainer:自定义入口', () => {
   it('opens from the card handle for keyboard users', async () => {
     mounted = mount(containerProps({ config: snapshotOf() }));
     const handle = mounted.query(
-      'article[data-card-id="eastmoney:hot-stocks"] button.dsh-invest-home-card-handle',
+      'article[data-card-local="hot-stocks"] button.dsh-invest-home-card-handle',
     );
     await flush(() => {
       handle?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));

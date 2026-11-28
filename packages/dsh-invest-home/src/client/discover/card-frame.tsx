@@ -24,6 +24,7 @@
 import {
   createElement,
   useId,
+  useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
@@ -33,7 +34,8 @@ import {
 import type { HomeCardData, HomeCardView } from '../../shared/cards.ts';
 import type { HTMLMotionProps } from 'motion/react';
 import { motion } from 'dsh-invest/client';
-import { GripVertical } from 'lucide-react';
+import { ChevronDown, GripVertical } from 'lucide-react';
+import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import { DICT_EN } from '../i18nEn.ts';
 import { DICT_ZH, type DictKey } from '../i18nZh.ts';
 import { StatusChip } from './status-chip.tsx';
@@ -71,6 +73,8 @@ export interface CardFrameProps {
   readonly locale?: string;
   /** 数据五态;缺席时按「没有数据面」画(旧宿主/测试)。 */
   readonly data?: HomeCardData;
+  /** 同 local 有多个 variant 时切换；缺席则不画切换按钮。 */
+  readonly onSelectVariant?: (id: string) => void;
 }
 
 /** 卡片标题:按语言取双语名,缺语言时用中文名/ id。 */
@@ -116,7 +120,8 @@ function dictionaryFor(locale: string | undefined): Readonly<Record<DictKey, str
  * @returns 一张可点击、可拖动的卡片。
  */
 export function CardFrame(props: CardFrameProps): ReactElement {
-  const { card, openable, onOpen, onDragStart, onHandleActivate, children, locale, data } = props;
+  const { card, openable, onOpen, onDragStart, onHandleActivate, children, locale, data, onSelectVariant } = props;
+  const [variantOpen, setVariantOpen] = useState(false);
   const titleId = useId();
   const title = titleOf(card, locale);
   const description = descriptionOf(card, locale);
@@ -159,6 +164,7 @@ export function CardFrame(props: CardFrameProps): ReactElement {
     'aria-busy': loading ? 'true' : undefined,
     'data-card-id': card.id,
     'data-available': available ? 'true' : 'false',
+    'data-card-local': card.local,
     'data-state': data?.status ?? 'none',
     'data-cached': data?.status === 'ready' && data.cached === true ? 'true' : 'false',
     'data-source': data?.status === 'ready' ? data.source : undefined,
@@ -172,6 +178,34 @@ export function CardFrame(props: CardFrameProps): ReactElement {
       source === ''
         ? null
         : createElement('span', { className: 'dsh-invest-home-card-source' }, source)),
+    card.variants.length > 1 && onSelectVariant !== undefined
+      ? createElement(Menu, {
+        open: variantOpen,
+        align: 'end',
+        portal: true,
+        selection: 'fill',
+        selectedId: card.id,
+        items: card.variants.map((variant) => ({
+          id: variant.id,
+          label: locale === 'en' ? variant.ownerLabel.en : variant.ownerLabel.zh,
+        })),
+        onSelect: (id: string) => {
+          setVariantOpen(false);
+          if (id !== card.id) onSelectVariant(id);
+        },
+        onClose: () => { setVariantOpen(false); },
+        anchor: createElement('button', {
+          type: 'button',
+          className: 'dsh-invest-home-card-variant',
+          'data-card-interactive': 'true',
+          'aria-haspopup': 'menu',
+          'aria-expanded': variantOpen,
+          'aria-label': dictionaryFor(locale)['card.switchVariant'],
+          title: dictionaryFor(locale)['card.switchVariant'],
+          onClick: () => { setVariantOpen((open) => !open); },
+        }, createElement(ChevronDown, { size: 13, 'aria-hidden': 'true' })),
+      })
+      : null,
     createElement(StatusChip, {
       data,
       ...(locale === undefined ? {} : { locale }),

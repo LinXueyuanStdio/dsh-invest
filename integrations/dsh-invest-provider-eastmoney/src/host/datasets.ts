@@ -28,6 +28,7 @@ import type {
   QuoteFacet,
 } from 'dsh-invest';
 import type { HomeCardRegistration } from 'dsh-invest-home';
+import { localOfCardId } from 'dsh-invest-home/card-id';
 import {
   BOARD_MEMBERS_DATASET,
   BREADTH_DATASET,
@@ -3725,7 +3726,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
 export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
   return [
     {
-      id: TODAY_CARD,
+      local: localOfCardId(TODAY_CARD)!,
       name: { zh: '今天炒什么', en: "What's hot today" },
       description: { zh: '今日要闻与市场热点', en: "Today's headlines and market talking points" },
       defaultSpan: 2,
@@ -3733,7 +3734,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       target: { kind: 'detail' },
     },
     {
-      id: HOT_STOCKS_DATASET,
+      local: localOfCardId(HOT_STOCKS_DATASET)!,
       name: { zh: '热门股票', en: 'Hot stocks' },
       description: { zh: '按涨跌幅排序的 A 股列表（附成交额）', en: 'A-shares ranked by change, with turnover' },
       defaultSpan: 1,
@@ -3741,7 +3742,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       target: { kind: 'detail' },
     },
     {
-      id: HOT_SECTORS_DATASET,
+      local: localOfCardId(HOT_SECTORS_DATASET)!,
       name: { zh: '热门板块', en: 'Hot sectors' },
       description: { zh: '板块涨幅与领涨股', en: 'Sector moves and their leaders' },
       defaultSpan: 1,
@@ -3749,7 +3750,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       target: { kind: 'detail' },
     },
     {
-      id: LIMIT_UP_DATASET,
+      local: localOfCardId(LIMIT_UP_DATASET)!,
       name: { zh: '涨停聚焦', en: 'Limit-up focus' },
       description: { zh: '涨停池与连板梯队', en: 'Limit-up pool and streak ladder' },
       defaultSpan: 1,
@@ -3757,7 +3758,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       target: { kind: 'detail' },
     },
     {
-      id: CAPITAL_FLOW_DATASET,
+      local: localOfCardId(CAPITAL_FLOW_DATASET)!,
       name: { zh: '主力资金', en: 'Main funds' },
       description: { zh: '主力资金流向与净流入', en: 'Main-fund flows and net inflows' },
       defaultSpan: 1,
@@ -3765,7 +3766,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       target: { kind: 'detail' },
     },
     {
-      id: CALENDAR_DATASET,
+      local: localOfCardId(CALENDAR_DATASET)!,
       name: { zh: '财经日历', en: 'Financial calendar' },
       description: { zh: '重要财经事件与数据发布', en: 'Key events and data releases' },
       defaultSpan: 1,
@@ -3773,7 +3774,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       target: { kind: 'detail' },
     },
     {
-      id: MA_DATASET,
+      local: localOfCardId(MA_DATASET)!,
       name: { zh: '并购重组', en: 'M&A and restructuring' },
       description: { zh: '并购重组事件与进展', en: 'Merger and restructuring events' },
       defaultSpan: 2,
@@ -3781,7 +3782,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       target: { kind: 'detail' },
     },
     {
-      id: DATA_CENTER_CARD,
+      local: localOfCardId(DATA_CENTER_CARD)!,
       name: { zh: '数据中心', en: 'Data center' },
       description: { zh: '公告、研报与数据入口', en: 'Filings, research and data entry points' },
       defaultSpan: 1,
@@ -3789,7 +3790,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       target: { kind: 'page', pageId: DATA_CENTER_PAGE_ID },
     },
     {
-      id: ST_RISK_DATASET,
+      local: localOfCardId(ST_RISK_DATASET)!,
       name: { zh: '风险警示', en: 'Risk warnings' },
       description: { zh: '沪深京 ST / *ST 名单与当日表现', en: 'ST / *ST names and today\'s moves' },
       defaultSpan: 1,
@@ -3797,7 +3798,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       target: { kind: 'detail' },
     },
     {
-      id: LOCKUP_DATASET,
+      local: localOfCardId(LOCKUP_DATASET)!,
       name: { zh: '解禁日历', en: 'Lock-up calendar' },
       description: { zh: '未来 90 天的限售解禁批次', en: 'Share lock-up expiries over the next 90 days' },
       defaultSpan: 1,
@@ -3805,7 +3806,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       target: { kind: 'detail' },
     },
     {
-      id: LHB_DATASET,
+      local: localOfCardId(LHB_DATASET)!,
       name: { zh: '全市场龙虎榜', en: 'Dragon-tiger list' },
       description: { zh: '最近一个交易日的全部 A 股上榜记录', en: 'Every A-share billboard entry for the latest session' },
       defaultSpan: 1,
@@ -3813,7 +3814,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       target: { kind: 'detail' },
     },
     {
-      id: MONITOR_DATASET,
+      local: localOfCardId(MONITOR_DATASET)!,
       name: { zh: '重点监控', en: 'Exchange watch list' },
       description: { zh: '交易所重点监控名单与生效窗口', en: 'Exchange watch list with its effective window' },
       defaultSpan: 1,
@@ -3821,7 +3822,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       target: { kind: 'detail' },
     },
     {
-      id: ANOMALY_DATASET,
+      local: localOfCardId(ANOMALY_DATASET)!,
       name: { zh: '严重异动', en: 'Price anomalies' },
       description: { zh: '交易所口径的严重异常波动名单', en: 'Exchange-defined severe price anomalies' },
       defaultSpan: 1,
@@ -3829,7 +3830,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       target: { kind: 'detail' },
     },
     {
-      id: IPO_DATASET,
+      local: localOfCardId(IPO_DATASET)!,
       name: { zh: '新股申购', en: 'IPO calendar' },
       description: { zh: '按申购日排列的新股与中签率', en: 'Upcoming IPOs with allotment rates' },
       defaultSpan: 1,
@@ -3837,7 +3838,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       target: { kind: 'detail' },
     },
     {
-      id: HOT_RANK_DATASET,
+      local: localOfCardId(HOT_RANK_DATASET)!,
       name: { zh: '人气榜', en: 'Popularity rank' },
       description: { zh: '东财人气排名与名次变化', en: 'Eastmoney popularity ranking' },
       defaultSpan: 1,

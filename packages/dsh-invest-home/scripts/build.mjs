@@ -9,6 +9,7 @@ import { mkdir, readFile, rm } from 'node:fs/promises';
 import {
   CLIENT_BANNER,
   CLIENT_BUILD,
+  CARD_ID_BUILD,
   CLIENT_FOOTER,
   HOST_BUILD,
   pkg,
@@ -19,6 +20,7 @@ await mkdir('lib', { recursive: true });
 
 await build(HOST_BUILD);
 await build(CLIENT_BUILD);
+await build(CARD_ID_BUILD);
 
 const problems = [];
 const indexJs = await readFile('lib/index.js', 'utf8');

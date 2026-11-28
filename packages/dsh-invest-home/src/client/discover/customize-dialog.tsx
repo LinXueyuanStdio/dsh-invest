@@ -65,7 +65,7 @@ function titleOf(row: DraftRow, locale: string | undefined): string {
 
 /** 把目录视图折成草稿行。 */
 function rowOf(view: HomeCardView): DraftRow {
-  return { id: view.id, name: view.name, enabled: view.enabled, span: view.span };
+  return { id: view.local, name: view.name, enabled: view.enabled, span: view.span };
 }
 
 /**
@@ -78,7 +78,7 @@ function rowOf(view: HomeCardView): DraftRow {
  * @returns 合并后的草稿。
  */
 function mergeDraft(current: DraftState | undefined, snapshot: HomeLayoutSnapshot): DraftState {
-  const views = new Map(snapshot.catalog.map((view) => [view.id, view]));
+  const views = new Map(snapshot.catalog.map((view) => [view.local, view]));
   if (current === undefined) {
     return { rows: snapshot.catalog.map(rowOf), touched: new Set() };
   }
@@ -91,8 +91,8 @@ function mergeDraft(current: DraftState | undefined, snapshot: HomeLayoutSnapsho
     rows.push(current.touched.has(row.id) ? { ...row, name: view.name } : rowOf(view));
   }
   for (const view of snapshot.catalog) {
-    if (seen.has(view.id)) continue;
-    seen.add(view.id);
+    if (seen.has(view.local)) continue;
+    seen.add(view.local);
     rows.push(rowOf(view));
   }
   return {
@@ -185,7 +185,7 @@ export function CustomizeDialog(props: CustomizeDialogProps): ReactElement {
     const cards: Record<string, { enabled?: boolean; span?: 1 | 2 }> = {};
     for (const row of current.rows) {
       if (!current.touched.has(row.id)) continue;
-      const view = base.catalog.find((one) => one.id === row.id);
+      const view = base.catalog.find((one) => one.local === row.id);
       if (view === undefined) continue;
       const change: { enabled?: boolean; span?: 1 | 2 } = {};
       if (row.enabled !== view.enabled) change.enabled = row.enabled;

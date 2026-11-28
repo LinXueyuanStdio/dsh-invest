@@ -21,7 +21,9 @@ afterEach(() => {
 /** 一张可用的静态卡(与宿主 join 出来的视图同形)。 */
 function cardOf(overrides: Partial<HomeCardView> = {}): HomeCardView {
   return {
-    id: 'eastmoney:hot-stocks',
+    id: 'dsh-invest-provider-eastmoney:hot-stocks',
+    local: 'hot-stocks',
+    variants: [],
     name: { zh: '热门股票', en: 'Hot stocks' },
     description: { zh: '涨跌幅与成交额', en: 'Change and turnover' },
     available: true,
@@ -38,6 +40,27 @@ async function click(node: Element | null | undefined): Promise<void> {
 }
 
 describe('CardFrame', () => {
+
+  it('shows a source switch only when the local has multiple variants', async () => {
+    const variants = [
+      { id: 'a:global', owner: 'a', ownerLabel: { zh: '甲', en: 'A' }, name: { zh: '甲', en: 'A' }, available: true },
+      { id: 'b:global', owner: 'b', ownerLabel: { zh: '乙', en: 'B' }, name: { zh: '乙', en: 'B' }, available: true },
+    ];
+    const onSelectVariant = vi.fn();
+    mounted = mount(createElement(CardFrame, {
+      card: cardOf({ id: 'a:global', local: 'global', variants }),
+      openable: false,
+      onOpen: () => undefined,
+      onSelectVariant,
+    }));
+    const button = mounted.query('.dsh-invest-home-card-variant');
+    expect(button).not.toBeNull();
+    await click(button);
+    const items = Array.from(document.querySelectorAll('[role="menuitem"]'));
+    expect(items.length).toBe(2);
+    await click(items[1]);
+    expect(onSelectVariant).toHaveBeenCalledWith('b:global');
+  });
   it('renders an article with an accessible title button and a status dot', () => {
     mounted = mount(createElement(CardFrame, {
       card: cardOf(),

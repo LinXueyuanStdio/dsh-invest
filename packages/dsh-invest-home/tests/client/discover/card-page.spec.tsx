@@ -43,7 +43,9 @@ function slotsOf(details: readonly Seed[]): SlotsLike {
 
 function cardOf(): HomeCardView {
   return {
-    id: 'eastmoney:hot-stocks',
+    id: 'dsh-invest-provider-eastmoney:hot-stocks',
+    local: 'hot-stocks',
+    variants: [],
     name: { zh: '热门股票', en: 'Hot stocks' },
     description: { zh: '热门股票', en: 'Hot stocks' },
     available: true,
@@ -55,7 +57,7 @@ function cardOf(): HomeCardView {
 }
 
 function snapshotOf(card: HomeCardView): HomeLayoutSnapshot {
-  return { revision: 1, persisted: true, status: 'ready', cards: [{ id: card.id, enabled: true, span: 1 }], catalog: [card] };
+  return { revision: 1, persisted: true, status: 'ready', cards: [{ local: card.local, selected: card.id, enabled: true, span: 1 }], catalog: [card] };
 }
 
 function detailOf(label: string, probe?: { props: HomeCardDetailProps[] }): ComponentType<HomeCardDetailProps> {

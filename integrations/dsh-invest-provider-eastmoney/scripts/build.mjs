@@ -30,7 +30,7 @@ await build({
   platform: 'node',
   target: 'node20',
   sourcemap: true,
-  external: ['dsh-invest', 'dsh-invest-home', '@deepseek-ai/*'],
+  external: ['dsh-invest', '@deepseek-ai/*'],
   charset: 'utf8',
 });
 
@@ -43,7 +43,7 @@ await build({
   platform: 'browser',
   target: ['es2022'],
   jsx: 'automatic',
-  external: [...CLIENT_EXTERNAL, 'dsh-invest', 'dsh-invest-home'],
+  external: [...CLIENT_EXTERNAL, 'dsh-invest'],
   mainFields: ['browser', 'module', 'main'],
   sourcemap: true,
   charset: 'utf8',

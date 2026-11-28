@@ -89,7 +89,7 @@ interface InvestLike {
 
 /** `ctx.investHomeCards` 的最小面。 */
 interface HomeCardsLike {
-  register(card: HomeCardRegistration): () => void;
+  register(ctx: { readonly fiber?: { readonly name?: string } } | undefined, card: HomeCardRegistration): () => void;
 }
 
 /** 异常 → 一句可读文本(不 value-import 核心的 describeError)。 */

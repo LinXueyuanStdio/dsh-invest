@@ -19,11 +19,16 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { DatasetInfo, DatasetProvider } from 'dsh-invest';
 import type { HomeCardRegistration } from '../../src/shared/cards.ts';
+import { fullCardId } from '../../src/shared/card-id.ts';
 import { HOME_CARD_SEED } from '../../src/shared/catalog.ts';
 
 /** 发现面默认目录:十张 seed + 首页自己的热榜卡(重排在末尾)。 */
+const HOME_CARD_LOCALS: readonly string[] = [
+  ...HOME_CARD_SEED.map((one) => one.local),
+  'hot',
+];
 const HOME_CARD_IDS: readonly string[] = [
-  ...HOME_CARD_SEED.map((one) => one.id),
+  ...HOME_CARD_SEED.map((one) => fullCardId(one.provider, one.local)),
   'dsh-invest-home:hot',
 ];
 import { apply, name } from '../../src/index.ts';
@@ -35,8 +40,8 @@ function text(value: string): { zh: string; en: string } {
 }
 
 /** 一份最小卡片注册。 */
-function registration(id: string): HomeCardRegistration {
-  return { id, name: text(id), description: text(id) };
+function registration(local: string): HomeCardRegistration {
+  return { local, name: text(local), description: text(local) };
 }
 
 interface RouteRegistration {
@@ -130,6 +135,7 @@ function host(options: {
   };
 
   const ctx: Record<string, unknown> = {
+    fiber: { name: 'dsh-invest-home' },
     effect(fn: () => (() => void) | void) {
       const off = fn();
       if (typeof off === 'function') effectCleanups.push(off);
@@ -260,7 +266,7 @@ describe('host 入口', () => {
     expect(service).toBeDefined();
     expect(service.features).toEqual(['cards', 'layout', 'actions', 'catalog', 'hotboard']);
 
-    expect(h.datasets.map((one) => one.id)).toEqual(['dsh-invest-home:layout']);
+    expect(h.datasets.map((one) => one.id)).toEqual(['dsh-invest-home:layout', 'dsh-invest-home:rankings']);
     expect(h.datasets[0]).toMatchObject({ control: true, minIntervalMs: 0, cacheTtlMs: 0 });
 
     expect(h.routes.map((one) => one.path)).toEqual(['/dsh-invest-home']);
@@ -300,7 +306,7 @@ describe('host 入口', () => {
     const file = join(dir, 'invest', 'home', 'home.sqlite');
 
     expect(existsSync(file)).toBe(false);
-    await service.setLayout({ order: HOME_CARD_IDS });
+    await service.setLayout({ order: HOME_CARD_LOCALS });
     expect(existsSync(file)).toBe(true);
   });
 
@@ -308,7 +314,7 @@ describe('host 入口', () => {
     const h = host({ homeDir: dir });
     apply(h.ctx as never);
     const service = h.provided.get('investHomeCards') as InvestHomeCardsService;
-    await service.setLayout({ order: [...HOME_CARD_IDS].reverse() });
+    await service.setLayout({ order: [...HOME_CARD_LOCALS].reverse() });
 
     const { json } = await callRoute(h, '/health');
     expect(json['data']).toMatchObject({
@@ -373,7 +379,7 @@ describe('host 入口', () => {
     expect(sameBase.res.statusCode).toBe(200);
     expect(revisionOf(sameBase.json)).toBe(0);
 
-    const perCardEmpty = await callRoute(h, '/layout', 'PUT', { baseRevision: 0, cards: { [HOME_CARD_SEED[0]!.id]: {} } });
+    const perCardEmpty = await callRoute(h, '/layout', 'PUT', { baseRevision: 0, cards: { [HOME_CARD_SEED[0]!.local]: {} } });
     expect(perCardEmpty.res.statusCode).toBe(200);
     expect(revisionOf(perCardEmpty.json)).toBe(0);
 
@@ -382,7 +388,7 @@ describe('host 入口', () => {
     expect(stale.json).toMatchObject({ ok: false, code: 'stale-revision', revision: 0 });
 
     // 真改一项才涨:反序 order 是一次显式排序命令。
-    const order = [...HOME_CARD_IDS].reverse();
+    const order = [...HOME_CARD_LOCALS].reverse();
     const changed = await callRoute(h, '/layout', 'PUT', { baseRevision: 0, order });
     expect(changed.res.statusCode).toBe(200);
     expect(revisionOf(changed.json)).toBe(1);
@@ -415,23 +421,27 @@ describe('host 入口', () => {
 
     // 从没存过:读出来就是十张 seed 的默认行。
     const initial = await service.readLayout();
-    expect(initial.cards.map((row) => row.id)).toEqual(HOME_CARD_IDS);
+    expect(initial.cards.map((row) => row.local)).toEqual(HOME_CARD_LOCALS);
     expect(initial.persisted).toBe(false);
 
     // 先写一份**反序**布局,再重置:重置必须写回默认行而不是空数组。
-    await service.setLayout({ order: [...HOME_CARD_IDS].reverse() });
+    await service.setLayout({ order: [...HOME_CARD_LOCALS].reverse() });
     const reset = await service.resetLayout();
     expect(reset.cards).toEqual([
-      ...HOME_CARD_SEED.map((one) => ({ id: one.id, enabled: true, span: one.defaultSpan })),
-      { id: 'dsh-invest-home:hot', enabled: true, span: 1 },
+      ...HOME_CARD_SEED.map((one) => ({
+        local: one.local,
+        enabled: true,
+        span: one.defaultSpan,
+      })),
+      { local: 'hot', selected: 'dsh-invest-home:hot', enabled: true, span: 1 },
     ]);
     expect(reset.cards.length).toBe(HOME_CARD_IDS.length);
     expect(reset.persisted).toBe(true);
 
     // 默认行是闭包:之后注册的卡也进下一次重置。
-    service.register(registration('acme:extra'));
+    service.register({ fiber: { name: 'acme' } }, registration('extra'));
     const again = await service.resetLayout();
-    expect(again.cards.map((row) => row.id)).toContain('acme:extra');
+    expect(again.cards.map((row) => row.local)).toContain('extra');
     // 真的落盘了 —— 再读一次还是这份。
     expect((await service.readLayout()).cards).toEqual(again.cards);
   });
@@ -461,7 +471,7 @@ describe('host 入口', () => {
       const h = host({ get: false });
       apply(h.ctx as never);
       const service = h.provided.get('investHomeCards') as InvestHomeCardsService;
-      await service.setLayout({ order: HOME_CARD_IDS });
+      await service.setLayout({ order: HOME_CARD_LOCALS });
       expect(existsSync(join(dir, 'invest', 'home', 'home.sqlite'))).toBe(true);
     } finally {
       if (previous === undefined) delete process.env.DSH_HOME;
@@ -473,7 +483,7 @@ describe('host 入口', () => {
     const h = host({ homeDir: dir });
     apply(h.ctx as never);
     const service = h.provided.get('investHomeCards') as InvestHomeCardsService;
-    await service.setLayout({ order: HOME_CARD_IDS });
+    await service.setLayout({ order: HOME_CARD_LOCALS });
 
     h.cleanup();
     await expect(service.readLayout()).rejects.toThrow();
@@ -492,7 +502,7 @@ describe('host 入口', () => {
     // 只保留第一次那份注册(第二次全被拒),卸载后服务仍然关闭。
     expect(h.routes).toHaveLength(1);
     expect(h.actionNames).toHaveLength(3);
-    expect(h.datasets).toHaveLength(1);
+    expect(h.datasets).toHaveLength(2);
     const service = h.provided.get('investHomeCards') as InvestHomeCardsService;
     h.cleanup();
     await expect(service.readLayout()).rejects.toThrow();

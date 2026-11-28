@@ -1,31 +1,27 @@
 /**
- * 宿主侧的卡片注册表:把**期望目录**(seed)与插件注册合并成 joined 视图,并在每次读取
- * 时按当前 dataset 注册表现算可用性。
+ * 宿主侧的卡片注册表:seed（期望槽位）与插件注册（按完整卡 id）合并成 joined 视图。
  *
- * 三条纪律与核心的 `createRegistry` 同源,但这里不接受「用注册删掉 seed」:
- *
- * 1. seed 是默认布局与占位的种子,注册只**覆盖元数据**并让 `available` 变真;
- * 2. 同 id 重复注册抛错,不做静默覆盖;
- * 3. disposer 只在「现在挂着的还是我这一项」时才删 —— 否则 A 的清理会删掉 B 后来
- *    注册的同 id 卡片(HMR / 重装时序里必现)。
- *
- * `available` 不缓存:插件卸载后下一次 `views()` 就该回到占位,不需要谁去失效。
+ * 同 local 允许多个插件注册，形成 variant 组；布局行只存 local + 选中的 full id。
+ * 可用性每次现算，插件卸载后下一次 `views()` 回到占位。
  *
  * @module dsh-invest-home/host/catalog
  */
 
-import type { DatasetInfo, SceneInfo } from 'dsh-invest';
+import type { DatasetInfo, LocalizedText, SceneInfo } from 'dsh-invest';
 import type {
   HomeCardDatasetRef,
+  HomeCardEntry,
   HomeCardRegistration,
   HomeCardResolved,
   HomeCardSeed,
+  HomeCardVariant,
   HomeCardView,
   LayoutRow,
 } from '../shared/cards.ts';
 import type { HomeBoard } from '../shared/boards.ts';
 import { DEFAULT_HOME_BOARD } from '../shared/boards.ts';
 import { HOME_CARD_SEED } from '../shared/catalog.ts';
+import { CardIdError, fullCardId, isCardLocal } from '../shared/card-id.ts';
 
 /** 造注册表的选项。 */
 export interface CreateHomeCardRegistryOptions {
@@ -37,30 +33,16 @@ export interface CreateHomeCardRegistryOptions {
 
 /** 宿主卡片注册表。`views()` 与 `defaults()` 都是纯查询,不改变状态。 */
 export interface HomeCardRegistry {
-  /**
-   * 注册一张卡的宿主元数据。
-   * @param card - 卡片元数据。
-   * @returns 撤销函数;**幂等**,且只在「现在挂着的还是这一项」时才删。
-   */
-  register(card: HomeCardRegistration): () => void;
-  /**
-   * 把某个面的布局行拼成 joined 视图,顺序与布局行一致。
-   *
-   * 目录里没有的布局 id(插件已卸载)跳过,但仍占一个 `position` 下标;
-   * 不在布局里的卡片不出现 —— 补默认行是布局读路径的职责,不是这里的。
-   * @param board - 哪一个面。
-   * @param layout - 当前布局行。
-   * @param datasets - 核心此刻已注册的 dataset 投影。
-   * @param scenes - 核心此刻已注册的场景投影；缺省按没有场景处理。
-   * @returns 按布局顺序排列的视图。
-   */
+  /** 注册一个已解析 owner 的条目；同 full id 只能注册一次。 */
+  register(entry: HomeCardEntry): () => void;
+  /** 把某个面的布局行拼成 joined 视图,顺序与布局行一致。 */
   views(
     board: HomeBoard,
     layout: readonly LayoutRow[],
     datasets: readonly DatasetInfo[],
     scenes?: readonly SceneInfo[],
   ): readonly HomeCardView[];
-  /** 某个面的默认布局行:seed 顺序 + 新注册 id(注册顺序追加)。 */
+  /** 某个面的默认布局行:seed 顺序 + 新 local(注册顺序追加)。 */
   defaults(board: HomeBoard): readonly LayoutRow[];
   /** 订阅注册表变化;参数是变动的那一面(释放时 `undefined` = 全部)。 */
   subscribe(listener: (board?: HomeBoard) => void): () => void;
@@ -73,37 +55,26 @@ function boardOf(card: { readonly board?: HomeBoard }): HomeBoard {
   return card.board ?? DEFAULT_HOME_BOARD;
 }
 
-/** 把 seed 与注册合并成一份元数据;注册的已声明字段覆盖 seed。 */
-function merge(
-  seed: HomeCardSeed | undefined,
-  registration: HomeCardRegistration | undefined,
-): HomeCardRegistration {
-  if (seed === undefined) {
-    // views()/defaults() 只在至少有一侧时调用它。
-    return registration as HomeCardRegistration;
-  }
-  const base: HomeCardRegistration = {
-    id: seed.id,
-    board: boardOf(seed),
-    name: seed.name,
-    description: seed.description,
-    defaultOrder: seed.defaultOrder,
-    defaultSpan: seed.defaultSpan,
-    ...(seed.source === undefined ? {} : { source: seed.source }),
-    ...(seed.dataset === undefined ? {} : { dataset: seed.dataset }),
-  };
-  if (registration === undefined) return base;
+/** 本地化文本：ownerLabel 缺省用完整插件名。 */
+function ownerLabelOf(owner: string, label: LocalizedText | undefined): LocalizedText {
+  return label ?? { zh: owner, en: owner };
+}
 
-  /*
-   * dataset 按字段合并而不是整体替换:东财这类插件注册时通常只写 `{ id }`,默认参数
-   * 仍该来自 seed。两边 id 不同就说明注册换了数据源,此时 seed 的 params 不再适用。
-   */
-  const dataset = mergeDataset(seed.dataset, registration.dataset);
+/** 合并 seed 与注册；返回带 owner/id 的条目。 */
+function mergeEntry(seed: HomeCardSeed | undefined, entry: HomeCardEntry): HomeCardEntry {
+  if (seed === undefined) return entry;
+  const dataset = mergeDataset(seed.dataset, entry.dataset);
+  const source = entry.source ?? seed.source;
   return {
-    ...base,
-    ...registration,
-    ...(registration.defaultOrder === undefined ? { defaultOrder: base.defaultOrder } : {}),
-    ...(registration.defaultSpan === undefined ? { defaultSpan: base.defaultSpan } : {}),
+    ...entry,
+    board: entry.board ?? boardOf(seed),
+    ...(source === undefined ? {} : { source }),
+    ...(entry.defaultOrder === undefined && seed.defaultOrder === undefined
+      ? {}
+      : { defaultOrder: entry.defaultOrder ?? seed.defaultOrder }),
+    ...(entry.defaultSpan === undefined && seed.defaultSpan === undefined
+      ? {}
+      : { defaultSpan: entry.defaultSpan ?? seed.defaultSpan }),
     ...(dataset === undefined ? {} : { dataset }),
   };
 }
@@ -126,6 +97,85 @@ function mergeDataset(
   };
 }
 
+/** 解析 dataset / scene，得到实际订阅身份。 */
+function resolveOf(
+  entry: HomeCardEntry,
+  datasetIds: ReadonlySet<string>,
+  sceneById: ReadonlyMap<string, SceneInfo>,
+): HomeCardResolved | undefined {
+  const wanted = entry.dataset;
+  if (wanted === undefined) return undefined;
+  const sceneDef = wanted.scene === undefined ? undefined : sceneById.get(wanted.scene);
+  const sceneParams = wanted.sceneParams ?? wanted.params;
+  if (sceneDef !== undefined && sceneDef.candidates.length > 0) {
+    return {
+      id: sceneDef.id,
+      ...(sceneParams === undefined ? {} : { params: sceneParams }),
+      via: 'scene',
+    };
+  }
+  if (datasetIds.has(wanted.id)) {
+    return {
+      id: wanted.id,
+      ...(wanted.params === undefined ? {} : { params: wanted.params }),
+      via: 'dataset',
+    };
+  }
+  return undefined;
+}
+
+/** 一个条目的可渲染状态。 */
+interface Renderable {
+  readonly entry: HomeCardEntry;
+  readonly available: boolean;
+  readonly resolved?: HomeCardResolved;
+  readonly minIntervalMs?: number;
+}
+
+/** 按 variant 计算可渲染状态。 */
+function renderableOf(
+  entry: HomeCardEntry,
+  datasetIds: ReadonlySet<string>,
+  intervalById: ReadonlyMap<string, number>,
+  sceneById: ReadonlyMap<string, SceneInfo>,
+): Renderable {
+  if (entry.dataset === undefined) return { entry, available: true };
+  const resolved = resolveOf(entry, datasetIds, sceneById);
+  const available = resolved !== undefined;
+  if (resolved === undefined) return { entry, available };
+  if (resolved.via === 'scene') {
+    const scene = sceneById.get(resolved.id);
+    return {
+      entry,
+      available,
+      resolved,
+      ...(scene?.minIntervalMs === undefined ? {} : { minIntervalMs: scene.minIntervalMs }),
+    };
+  }
+  return {
+    entry,
+    available,
+    resolved,
+    ...(intervalById.get(resolved.id) === undefined ? {} : { minIntervalMs: intervalById.get(resolved.id) }),
+  };
+}
+
+/** 默认选中的 variant：seed.provider → default → priority → owner 升序。 */
+function defaultVariantOf(
+  seed: HomeCardSeed | undefined,
+  entries: readonly HomeCardEntry[],
+): HomeCardEntry | undefined {
+  if (entries.length === 0) return undefined;
+  if (seed !== undefined) {
+    const preferred = entries.find((one) => one.owner === seed.provider);
+    if (preferred !== undefined) return preferred;
+  }
+  const marked = entries.find((one) => one.default === true);
+  if (marked !== undefined) return marked;
+  return [...entries].sort((left, right) =>
+    (right.priority ?? 0) - (left.priority ?? 0) || left.owner.localeCompare(right.owner))[0];
+}
+
 /** 把异常折成一句可读文本(不 value-import 核心的 describeError)。 */
 function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -139,14 +189,19 @@ function describeError(error: unknown): string {
 export function createHomeCardRegistry(options: CreateHomeCardRegistryOptions = {}): HomeCardRegistry {
   const seed = options.seed ?? HOME_CARD_SEED;
   const warn = options.warn ?? (() => {});
-  const seedById = new Map(seed.map((one) => [one.id, one]));
-  /** 插入顺序 = 新卡片追加顺序。 */
-  const registrations = new Map<string, HomeCardRegistration>();
+  for (const one of seed) {
+    if (!isCardLocal(one.local)) {
+      throw new CardIdError('bad-card-local', `seed 里的 local 不合法:${one.local}`);
+    }
+    fullCardId(one.provider, one.local);
+  }
+  const seedByLocal = new Map(seed.map((one) => [one.local, one]));
+  /** 插入顺序 = 新 local 追加顺序。 */
+  const entries = new Map<string, HomeCardEntry>();
   const listeners = new Set<(board?: HomeBoard) => void>();
   let disposed = false;
 
   const notify = (board?: HomeBoard): void => {
-    // 先复制:listener 在通知里退订自己(极常见)不该让迭代跳过别人。
     for (const listener of [...listeners]) {
       try {
         listener(board);
@@ -156,18 +211,38 @@ export function createHomeCardRegistry(options: CreateHomeCardRegistryOptions = 
     }
   };
 
+  /** 某个面上某个 local 的全部 variant（注册顺序）。 */
+  const variantsOf = (board: HomeBoard, local: string): HomeCardEntry[] =>
+    [...entries.values()].filter((one) => boardOf(one) === board && one.local === local);
+
+  /** 注册顺序里出现过的 local（按首次出现排序）。 */
+  const localsOf = (board: HomeBoard): string[] => {
+    const seen: string[] = [];
+    for (const entry of entries.values()) {
+      if (boardOf(entry) !== board || seen.includes(entry.local)) continue;
+      seen.push(entry.local);
+    }
+    return seen;
+  };
+
   return {
-    register(card) {
+    register(entry) {
       if (disposed) throw new Error('home cards: 注册表已释放');
-      if (registrations.has(card.id)) {
-        throw new Error(`home cards: id '${card.id}' 已经注册过了`);
+      if (entries.has(entry.id)) {
+        throw new Error(`home cards: id '${entry.id}' 已经注册过了`);
       }
-      registrations.set(card.id, card);
-      notify(boardOf(card));
+      if (entry.default === true) {
+        const existing = variantsOf(boardOf(entry), entry.local).find((one) => one.default === true);
+        if (existing !== undefined) {
+          throw new Error(`home cards: local '${entry.local}' 已有 default variant '${existing.id}'`);
+        }
+      }
+      entries.set(entry.id, entry);
+      notify(boardOf(entry));
       return () => {
-        if (registrations.get(card.id) !== card) return;
-        registrations.delete(card.id);
-        notify(boardOf(card));
+        if (entries.get(entry.id) !== entry) return;
+        entries.delete(entry.id);
+        notify(boardOf(entry));
       };
     },
 
@@ -177,53 +252,63 @@ export function createHomeCardRegistry(options: CreateHomeCardRegistryOptions = 
       const sceneById = new Map(scenes.map((one) => [one.id, one]));
       const views: HomeCardView[] = [];
       layout.forEach((row, position) => {
-        const seeded = seedById.get(row.id);
-        const registration = registrations.get(row.id);
-        const source = seeded ?? registration;
-        if (source === undefined) return;
-        // 行 id 来自某个面的布局;另一个面的行不该在这里出现(防御,不是主判据)。
-        if (boardOf(source) !== board) return;
-        const merged = merge(seeded, registration);
-        const wanted = merged.dataset;
-        let resolved: HomeCardResolved | undefined;
-        if (wanted !== undefined) {
-          const sceneDef = wanted.scene === undefined ? undefined : sceneById.get(wanted.scene);
-          const sceneParams = wanted.sceneParams ?? wanted.params;
-          if (sceneDef !== undefined && sceneDef.candidates.length > 0) {
-            resolved = {
-              id: sceneDef.id,
-              ...(sceneParams === undefined ? {} : { params: sceneParams }),
-              via: 'scene',
-            };
-          } else if (datasetIds.has(wanted.id)) {
-            resolved = {
-              id: wanted.id,
-              ...(wanted.params === undefined ? {} : { params: wanted.params }),
-              via: 'dataset',
-            };
-          }
+        const seeded = seedByLocal.get(row.local);
+        const entriesForLocal = variantsOf(board, row.local);
+        if (seeded === undefined && entriesForLocal.length === 0) {
+          // 另一个面的行/已卸载且无 seed 的 local:跳过但保留位置。
+          return;
         }
-        const scene = wanted?.scene === undefined ? undefined : sceneById.get(wanted.scene);
-        const available = registration !== undefined
-          && (wanted === undefined || resolved !== undefined);
+        if (seeded === undefined && entriesForLocal.length === 0) return;
+        const renderables = entriesForLocal.map((entry) =>
+          renderableOf(entry, datasetIds, intervalById, sceneById));
+        const byId = new Map(renderables.map((one) => [one.entry.id, one]));
+        const defaultEntry = defaultVariantOf(seeded, entriesForLocal);
+        const selected = row.selected === undefined ? undefined : byId.get(row.selected);
+        const chosen = selected?.available === true
+          ? selected
+          : renderables.find((one) => one.available)
+            ?? (defaultEntry === undefined ? undefined : byId.get(defaultEntry.id))
+            ?? selected
+            ?? renderables[0];
+        const chosenEntry = chosen?.entry;
+        const base = chosenEntry === undefined
+          ? undefined
+          : mergeEntry(seeded, chosenEntry);
+        const displayId = chosenEntry?.id
+          ?? (seeded === undefined ? undefined : fullCardId(seeded.provider, seeded.local));
+        if (displayId === undefined) return;
+        const variants: HomeCardVariant[] = renderables.map((one) => ({
+          id: one.entry.id,
+          owner: one.entry.owner,
+          ownerLabel: ownerLabelOf(one.entry.owner, one.entry.ownerLabel),
+          name: one.entry.name,
+          available: one.available,
+        }));
+        const available = chosen?.available === true;
         const reason = available
           ? undefined
-          : registration === undefined
+          : entriesForLocal.length === 0
             ? 'no-provider' as const
             : 'dataset-missing' as const;
-        // 有效间隔按解析后的身份算；场景值来自 SceneInfo，避免首页重算地板。
-        const minIntervalMs = resolved === undefined
-          ? undefined
-          : resolved.via === 'scene'
-            ? scene?.minIntervalMs
-            : intervalById.get(resolved.id);
+        const scene = chosen?.resolved?.via === 'scene'
+          ? sceneById.get(chosen.resolved.id)
+          : undefined;
         views.push({
-          ...merged,
+          ...(base ?? {
+            local: row.local,
+            name: seeded?.name ?? { zh: row.local, en: row.local },
+            description: seeded?.description ?? { zh: row.local, en: row.local },
+            ...(seeded?.dataset === undefined ? {} : { dataset: seeded.dataset }),
+            ...(seeded === undefined ? {} : { defaultOrder: seeded.defaultOrder, defaultSpan: seeded.defaultSpan }),
+          }),
+          id: displayId,
+          local: row.local,
+          variants,
           available,
           ...(reason === undefined ? {} : { reason }),
           ...(seeded === undefined ? {} : { provider: seeded.provider }),
-          ...(resolved === undefined ? {} : { resolved }),
-          ...(minIntervalMs === undefined ? {} : { minIntervalMs }),
+          ...(chosen?.resolved === undefined ? {} : { resolved: chosen.resolved }),
+          ...(chosen?.minIntervalMs === undefined ? {} : { minIntervalMs: chosen.minIntervalMs }),
           enabled: row.enabled,
           position,
           span: row.span,
@@ -236,13 +321,25 @@ export function createHomeCardRegistry(options: CreateHomeCardRegistryOptions = 
       const rows: LayoutRow[] = [];
       for (const seeded of seed) {
         if (boardOf(seeded) !== board) continue;
-        const merged = merge(seeded, registrations.get(seeded.id));
-        rows.push({ id: seeded.id, enabled: true, span: merged.defaultSpan ?? seeded.defaultSpan });
+        const variants = variantsOf(board, seeded.local);
+        const chosen = defaultVariantOf(seeded, variants);
+        rows.push({
+          local: seeded.local,
+          ...(chosen === undefined ? {} : { selected: chosen.id }),
+          enabled: true,
+          span: chosen?.defaultSpan ?? seeded.defaultSpan,
+        });
       }
-      for (const registration of registrations.values()) {
-        if (boardOf(registration) !== board) continue;
-        if (seedById.has(registration.id)) continue;
-        rows.push({ id: registration.id, enabled: true, span: registration.defaultSpan ?? 1 });
+      for (const local of localsOf(board)) {
+        if (seedByLocal.has(local)) continue;
+        const variants = variantsOf(board, local);
+        const chosen = defaultVariantOf(undefined, variants);
+        rows.push({
+          local,
+          ...(chosen === undefined ? {} : { selected: chosen.id }),
+          enabled: true,
+          span: chosen?.defaultSpan ?? 1,
+        });
       }
       return rows;
     },
@@ -258,8 +355,7 @@ export function createHomeCardRegistry(options: CreateHomeCardRegistryOptions = 
     dispose() {
       if (disposed) return;
       disposed = true;
-      registrations.clear();
-      // 先通知「目录变了」再摘掉订阅者:释放期间还挂着的 listener 仍收到最后一次机会。
+      entries.clear();
       notify();
       listeners.clear();
     },
