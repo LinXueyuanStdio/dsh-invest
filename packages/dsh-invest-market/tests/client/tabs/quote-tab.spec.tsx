@@ -54,7 +54,7 @@ function mountQuote(activeId: MarketCategoryId, config: typeof HK_QUOTE_CONFIG, 
 } = {}): Mounted {
   cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
   const props: MarketTabProps = {
-    data: (options.fake ?? framesData({ 'sina:hk': HK_FRAME, 'sina:futures': FUTURES_FRAME })).api,
+    data: (options.fake ?? framesData({ 'market:hk-quotes': HK_FRAME, 'sina:futures': FUTURES_FRAME })).api,
     localeSource: createLocaleSource(),
     cache,
     nonce: 0,
@@ -68,12 +68,12 @@ function mountQuote(activeId: MarketCategoryId, config: typeof HK_QUOTE_CONFIG, 
 }
 
 describe('QuoteTab', () => {
-  it('港股只订阅 sina:hk，并按指数 / 蓝筹分组', async () => {
-    const fake = framesData({ 'sina:hk': HK_FRAME });
+  it('港股只订阅 market:hk-quotes，并按指数 / 蓝筹分组', async () => {
+    const fake = framesData({ 'market:hk-quotes': HK_FRAME });
     mounted = mountQuote('hk', HK_QUOTE_CONFIG, { fake });
     await flush();
     expect(fake.calls()).toBe(1);
-    expect(fake.callsOf('sina:hk')).toBe(1);
+    expect(fake.callsOf('market:hk-quotes')).toBe(1);
     const groups = mounted.queryAll('.dsh-invest-market-quote-region');
     expect(groups.map((one) => one.getAttribute('data-group'))).toEqual(['indices', 'blueChips', 'tech']);
     expect(mounted.text()).toContain('Hang Seng');
@@ -132,7 +132,7 @@ describe('QuoteTab', () => {
   });
 
   it('数据面失败时给可重试的失败说明', async () => {
-    const fake = framesData({ 'sina:hk': HK_FRAME }, { failAll: true });
+    const fake = framesData({ 'market:hk-quotes': HK_FRAME }, { failAll: true });
     mounted = mountQuote('hk', HK_QUOTE_CONFIG, { fake });
     await flush();
     expect(mounted.query('.dsh-invest-market-notice')).not.toBeNull();

@@ -60,8 +60,8 @@ function mountPage(component: typeof HkTab, options: {
   cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
   const props: MarketTabProps = {
     data: options.data ?? framesData({
-      'sina:hk': HK_FRAME,
-      'sina:us': HK_FRAME,
+      'market:hk-quotes': HK_FRAME,
+      'market:us-quotes': HK_FRAME,
       'eastmoney:hk-movers': MOVERS,
       'eastmoney:us-movers': MOVERS,
       ...(options.withValuation === false ? {} : { 'market:index-valuation': VALUATION }),

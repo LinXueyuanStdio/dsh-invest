@@ -39,7 +39,7 @@ function globalFrame(): Record<string, unknown> {
 
 /** 所有页面都会用到的帧（够让 A 股页有内容）。 */
 const FRAMES: Record<string, unknown> = {
-  'sina:world-indices': globalFrame(),
+  'market:world-indices': globalFrame(),
   'market:a-share-indices': {
     marketStatus: 'trading',
     quotes: [{ id: 'sse', ticker: 'sh000001', price: 3534.83, previousClose: 3578, open: 3570, high: 3580, low: 3520, change: -43, changePct: -1.2, amount: 650_000_000_000, marketTime: '2026-11-20 15:00:00' }],
@@ -208,11 +208,11 @@ describe('行情页的壳', () => {
     const fake = framesData(FRAMES);
     mounted = mountSurface({ fake });
     await settle();
-    const before = fake.callsOf('sina:world-indices');
+    const before = fake.callsOf('market:world-indices');
     expect(before).toBe(1);
     const refresh = mounted.query(`button[aria-label="${DICT_EN['page.refresh']}"]`) as HTMLElement;
     await flush(() => { refresh.click(); });
-    expect(fake.callsOf('sina:world-indices')).toBe(before + 1);
+    expect(fake.callsOf('market:world-indices')).toBe(before + 1);
   });
 
   it('页头的「更新于」跟着当前页走；没有数据的分类显示等待', async () => {

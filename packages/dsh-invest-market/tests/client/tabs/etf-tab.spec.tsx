@@ -42,7 +42,7 @@ function mountEtf(options: {
   readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
 } = {}): { view: Mounted; calls: ReturnType<typeof framesData>['calls'] } {
   cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
-  const fake = framesData({ 'eastmoney:etf-quotes': FRAME });
+  const fake = framesData({ 'market:etf-ranking': FRAME });
   const props: MarketTabProps = {
     data: fake.api,
     localeSource: createLocaleSource(),
@@ -121,7 +121,7 @@ describe('EtfTab', () => {
 
   it('空载荷给空态', async () => {
     cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
-    const fake = framesData({ 'eastmoney:etf-quotes': { rows: [] } });
+    const fake = framesData({ 'market:etf-ranking': { rows: [] } });
     mounted = mount(createElement(EtfTab, {
       data: fake.api,
       localeSource: createLocaleSource(),

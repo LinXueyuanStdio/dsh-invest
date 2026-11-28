@@ -10,6 +10,7 @@
 
 import type { ReactNode } from 'react';
 import { useDataset, type DatasetState } from '../use-dataset.ts';
+import { SCENE_ETF_RANKING } from '../../shared/board-scenes.ts';
 import { useModulePrefs } from '../module-prefs.ts';
 import { ModuleSlot } from '../components/module-slot.tsx';
 import {
@@ -56,9 +57,9 @@ export function EtfTab(props: MarketTabProps): ReactNode {
   const { data, cache, nonce, localeSource } = props;
   const { t, locale } = useLocale(localeSource);
   const prefs = useModulePrefs('etf');
-  const amount = useDataset<EtfQuotesPayload>(data, 'eastmoney:etf-quotes', ETF_AMOUNT_PARAMS, nonce, cache, { enabled: prefs.enabled('e.amount') });
-  const gainers = useDataset<EtfQuotesPayload>(data, 'eastmoney:etf-quotes', ETF_GAINERS_PARAMS, nonce, cache, { enabled: prefs.enabled('e.gainers') });
-  const losers = useDataset<EtfQuotesPayload>(data, 'eastmoney:etf-quotes', ETF_LOSERS_PARAMS, nonce, cache, { enabled: prefs.enabled('e.losers') });
+  const amount = useDataset<EtfQuotesPayload>(data, SCENE_ETF_RANKING, ETF_AMOUNT_PARAMS, nonce, cache, { enabled: prefs.enabled('e.amount'), scene: true });
+  const gainers = useDataset<EtfQuotesPayload>(data, SCENE_ETF_RANKING, ETF_GAINERS_PARAMS, nonce, cache, { enabled: prefs.enabled('e.gainers'), scene: true });
+  const losers = useDataset<EtfQuotesPayload>(data, SCENE_ETF_RANKING, ETF_LOSERS_PARAMS, nonce, cache, { enabled: prefs.enabled('e.losers'), scene: true });
   const states = [amount, gainers, losers] as const;
   useReportDataTime(states as readonly DatasetState<unknown>[], props.onDataTime);
 

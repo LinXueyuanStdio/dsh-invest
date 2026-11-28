@@ -103,7 +103,7 @@ function mountGlobal(options: {
   cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
   const props: MarketTabProps = {
     data: options.data ?? framesData({
-      'sina:world-indices': worldFrame(),
+      'market:world-indices': worldFrame(),
       'sina:futures': futuresFrame(),
       'eastmoney:headlines': newsFrame(),
       'eastmoney:flash': newsFrame(),

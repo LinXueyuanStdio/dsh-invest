@@ -42,7 +42,7 @@ function mountConvertible(options: {
   readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
 } = {}): Mounted {
   cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
-  const fake = framesData({ 'sina:convertibles': FRAME });
+  const fake = framesData({ 'market:convertible-ranking': FRAME });
   const props: MarketTabProps = {
     data: fake.api,
     localeSource: createLocaleSource(),

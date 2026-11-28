@@ -38,7 +38,7 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     summaryKey: 'category.global.summary',
     coverage: 'full',
     datasets: [
-      'sina:world-indices',
+      'market:world-indices',
       'sina:futures',
       'eastmoney:us-movers',
       'eastmoney:hk-movers',
@@ -68,14 +68,14 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     titleKey: 'category.hk',
     summaryKey: 'category.hk.summary',
     coverage: 'partial',
-    datasets: ['sina:hk'],
+    datasets: ['market:hk-quotes'],
   },
   {
     id: 'us',
     titleKey: 'category.us',
     summaryKey: 'category.us.summary',
     coverage: 'partial',
-    datasets: ['sina:us'],
+    datasets: ['market:us-quotes'],
   },
   {
     id: 'crypto',
@@ -89,7 +89,7 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     titleKey: 'category.etf',
     summaryKey: 'category.etf.summary',
     coverage: 'partial',
-    datasets: ['eastmoney:etf-quotes'],
+    datasets: ['market:etf-ranking'],
   },
   {
     id: 'futures',
@@ -110,7 +110,7 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     titleKey: 'category.convertible',
     summaryKey: 'category.convertible.summary',
     coverage: 'partial',
-    datasets: ['sina:convertibles'],
+    datasets: ['market:convertible-ranking'],
   },
   {
     id: 'all',

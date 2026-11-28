@@ -38,7 +38,7 @@ function makeHost(options: {
   /** 只给「点开一张卡」够用的一帧；其余 dataset 一律空载荷。 */
   const frames: Record<string, unknown> = {
     // 默认落在「全球」：点的是九格指数里的恒生。
-    'sina:world-indices': {
+    'market:world-indices': {
       quotes: [{
         id: 'hsi', price: 22410.8, previousClose: 22841.6,
         open: null, high: null, low: null, change: -430.8, changePct: -1.89,

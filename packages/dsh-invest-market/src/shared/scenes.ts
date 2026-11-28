@@ -15,6 +15,7 @@
  */
 
 import type { SceneDeclaration } from 'dsh-invest';
+import { BOARD_SCENES } from './board-scenes.ts';
 
 /*
  * 载荷类型的公开面。定义就在这里（应用拥有契约）；`client/market-data` 转发它们，
@@ -222,4 +223,5 @@ export const MARKET_SCENES: readonly SceneDeclaration[] = [
     title: { zh: '加密市值榜', en: 'Crypto market-cap ranking' },
     validate: validateTopCoins,
   },
+  ...BOARD_SCENES,
 ];
