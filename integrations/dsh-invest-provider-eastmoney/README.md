@@ -2,7 +2,7 @@
 
 把**东方财富的场内 ETF 目录与前复权 K 线**注册进核心 `dsh-invest` 的微内核。
 
-装上它，核心就多出三样东西：
+装上它，核心就多出四样东西：
 
 ```text
 图表:  EASTMONEY.SH.ETF:510050  (深市 EASTMONEY.SZ.ETF:159915；北交所 EASTMONEY.BJ.STOCK:830799)
@@ -10,6 +10,8 @@
 首页:  发现页七张卡（热门股票 / 热门板块 / 涨停聚焦 / 主力资金 / 财经日历 / 并购重组 /
        数据中心）与六个详情（数据中心没有详情，整卡与四个入口都切到行情页）。
        财经日历的数据来自华尔街见闻（见「dataset」一节），其余来自东财
+详情:  个股/ETF 详情页多一个「分时」tab（价格 + 均价 + 昨收，A 股 / 港股 / 美股，
+       `eastmoney:symbol-trends`）
 ```
 
 卸掉它，图表里就没有 `EASTMONEY`，ETF 搜索也少这一份目录 —— 不会留下一个
@@ -26,8 +28,6 @@
 - `profile`（ETF）：**基金资料**，不是公司 F10 —— 基金概况（全称/简称/类型/成立日/
   上市日/管理人/托管人/经理/跟踪指数/业绩比较基准）、费率（管理/托管/销售服务）、
   规模（净资产/份额/截止日）、折溢价（最新价/最新净值/净值日期/折溢价）；
-- `depth`（ETF）：东财行情快照的五档 + 最新价/昨收/开高低/成交量额/换手率/
-  涨跌停；`volume` 统一成**份**（上游手 ×100），`timezone` 固定 `Asia/Shanghai`；
 - 可选段（净值/行情）各自失败只进 `warnings`，不拖垮整块简况；F10 各段同样独立降级；
 - 标的范围：按「交易所 × 品种」的五个 venue：`eastmoney.sh.etf`（5）、`eastmoney.sh.stock`（6/11）、
   `eastmoney.sz.etf`（15/16/18）、`eastmoney.sz.stock`（0/2/3/12/13）、`eastmoney.bj.stock`（4/8/920）；
@@ -50,6 +50,22 @@
 一分钟走 `trends2`（上游没有 1 分钟的 `kline`），所以只有最近 5 个交易日；
 更早的窗口返回空页。港美股分时的时间戳是**北京时间**（实测美股首根为 `22:30`，
 即 09:30 ET），包内统一换算成 epoch 毫秒。
+
+## 行情通道（stream）
+
+两条都是按标的的 HTTP 轮询（连接/宽限/重连归 Hub），payload 就是 `StreamTicker` 与
+`DepthSnapshot`：
+
+| 通道 | 覆盖 | 间隔 | 载荷 |
+|---|---|---|---|
+| `ticker` | 个股 + ETF（五个 A 股 venue） | 5s | `push2/stock/get`：最新/买卖一/昨收/开高低/涨跌幅/量额 |
+| `orderbook` | 只场内 ETF | 3s | 五档 + 最新价/昨收/开高低/成交量额/换手率/涨跌停 |
+
+- 两路**分开 connKey**（`<venue>#ticker#<symbol>` / `<venue>#orderbook#<symbol>`）：
+  个股的盘口是 `not-covered`，共用一条连接会让盘口订阅把 ticker 一起拖垮。
+- 报价 URL 带 `fltt=2&invt=2`，否则上游按 `f59` 给整数（`f43=146900`、`f170=-40`），
+  价格与涨跌幅会放大 100 倍。
+- `volume` 统一成**股/份**（上游手 ×100），`timezone` 固定 `Asia/Shanghai`。
 
 ## 标的 id 与迁移（破坏性）
 
@@ -79,7 +95,7 @@ ETF 数据来源（均为东财公开 JSON）：
 其余基金资料照常返回，并在 `warnings` 里说明。
 
 > 已知网络差异：`push2.eastmoney.com` 在部分网络（含本仓库 CI 的开发机）会
-> 连接直接失败。此时 ETF `depth` 返回 `upstream-error`（可重试），`profile` 仍可用，
+> 连接直接失败。此时 ETF 的 `orderbook`/`ticker` 返回 `upstream-error`（可重试），`profile` 仍可用，
 > 只是少上市日期/折溢价。E2E 用固定响应注入，不依赖该端点的实时可达性。
 
 ## 安装
@@ -104,11 +120,11 @@ pnpm add dsh-invest-provider-eastmoney
 | 周期 | `1 / 5 / 15 / 30 / 60 / D / W / M`（上游 `klt` 1/5/15/30/60/101/102/103） |
 | 复权 | 前复权（`fqt=1`），与腾讯源同一口径 |
 | 目录 | `clist` 的四个 `MK` 板块（沪/深 ETF、沪/深 LOF），按 `type: etf` 上报 |
-| dataset | `eastmoney:hot-stocks` / `hot-sectors` / `limit-up` / `breadth` / `index-quotes` / `movers` / `hotspots` / `capital-flow` / `calendar` / `headlines` / `flash` / `trends` / `index-constituents` / `board-members` / `stock-sectors` / `stock-fund-flow` / `stock-research` / `stock-ownership` / `etf-holdings` / `etf-quotes` |
+| dataset | `eastmoney:hot-stocks` / `hot-sectors` / `limit-up` / `breadth` / `index-quotes` / `movers` / `hotspots` / `capital-flow` / `calendar` / `headlines` / `flash` / `trends` / `symbol-trends` / `index-constituents` / `board-members` / `stock-sectors` / `stock-fund-flow` / `stock-research` / `stock-ownership` / `etf-holdings` / `etf-quotes` |
 
 ### dataset（发现页卡片 + 行情侧栏的数据源）
 
-二十一个横截面 dataset，走 `ctx.invest.provideDatasets`（不是 venue 切面 —— 它们没有标的与周期）。
+二十三个横截面 dataset 加一份按标的读的分时，走 `ctx.invest.provideDatasets`（不是 venue 切面 —— 它们没有标的与周期）。
 **读取节奏**：首页四个榜单 5s、财经日历 60s、涨跌家数/个股排行 30s、ETF 榜 20s、板块热点/资讯 60s；
 核心按 `(dataset, params)` 单飞，经同一条 WS 推给页面。dataset 之间仍不排队：一个 provider
 内部的多张榜用 `Promise.allSettled` 并发，缺一张只记 `unavailable`。真正管风控的是
@@ -132,6 +148,7 @@ pnpm add dsh-invest-provider-eastmoney
 | `headlines` | `{ items: [{ id, title, time, summary, url? }] }` | 要闻头条（`newsapi` 的 column 101，60s） |
 | `flash` | 同上 | 7×24 快讯（column 102，60s） |
 | `trends` | `{ series: [{ id, previousClose, points: [{ time, price, averagePrice }] }], unavailable }` | 四个 A 股指数的分时与均价（`trends2` 的 `f58`，30s；缺一个指数进 `unavailable`） |
+| `symbol-trends` | `{ ticker, market, previousClose?, points: [{ time, price, averagePrice }] }` | 一只标的当天的分时（`trends2`，`ndays=1`，30s）。`ticker` 认 `600519` / `hk00700` / `AAPL`；A 股按代码段定沪深，美股依次试 `105/106/107` 并把命中的记进进程缓存；`points: []` 是「今天还没有成交」 |
 | `index-constituents` | `{ index, rows: [{ code, name, market? }] }` | 指定 6 位指数的最新成分（`slist` 的 `spt=11`，`secid` 沪深 1/深市 0；`market` 是 `f13`：1 沪 / 0 深；60s 下限、10min 缓存；成分按季度调整，不参与行情轮询） |
 | `board-members` | `{ board, rows: [{ code, name, market? }] }` | 指定 BK 板块的成员（`slist` 的 `spt=11`，`secid=90.<BK>`；与指数同一套解析；60s 下限、10min 缓存） |
 | `stock-sectors` | `{ venue, ticker, sectors: [{ code, name, price?, changePct? }] }` | 个股所属板块（`slist` 的 `spt=3`，`secid` 由 venue 推：沪 1/深京 0；只保留 BK 行；60s 下限、5min 缓存） |
@@ -144,7 +161,7 @@ pnpm add dsh-invest-provider-eastmoney
 - `count` 是当日涨停池的总只数（`data.tc`，可能大于本次返回的 `rows.length`）；`streak`
   是连板数，`time` 是首次封板时间 `HH:MM:SS`（缺 `fbt` 时退到 `lbt`），`reason` / `industry`
   都来自 `hybk`（东财把行业板块名当涨停原因）。
-- `params` 只有 `limit`（1–100 或更小的上限，按 dataset 不同，越界夹住）；`limit-up` 另有 `date`
+- `params` 只有 `limit`（1–100 或更小的上限，按 dataset 不同，越界夹住）；`symbol-trends` 只认 `ticker`（别名 `symbol` / `code`）；`limit-up` 另有 `date`
   （`YYYY-MM-DD`）；`index-constituents` 要一个 `index`（6 位指数代码，如 `000300`），`board-members` 要一个 `board`（`BK` 开头，如 `BK0475`）；`calendar` 的上游窗口固定为北京时间今天 00:00 起 7 天（全天事件用当天
   00:00 表示，必须从零点取），返回前只留**未发布**的条目并升序，所以卡片/详情不会画昨天
   已经公布完的数据。`breadth` 与 `index-quotes` 没有参数。
@@ -207,6 +224,17 @@ dataset，所以它恒为 `static`，不画五态。日历不是东财的
 数据：卡片与详情底部固定显示「数据来源：华尔街见闻 / Source: Wallstreetcn」。
 样式全部在 `.dsh-invest-eastmoney-*` 命名空间里，`verify` 会检查 client 产物没有上游主机、
 没有核心/首页的运行期 import。
+
+### 详情页「分时」tab（浏览器半）
+
+个股与 ETF 的详情页多一个「分时」tab（`eastmoney:intraday`，排在「盘口」之前），
+数据来自 `eastmoney:symbol-trends`：
+
+- 画价格线（补面积）、均价细线、昨收虚线；上方是 最新 / 涨跌 / 均价 / 昨收；
+- 只在 `stock` / `etf` / `market:etf` 模板出现，且 `ticker` 能折成 A/港/美股时才出现
+  （`when` 是纯函数，不发请求）；指数走行情页的指数卡，加密不出现；
+- 隐藏时退订；失败写「分时不可用」并给重试；12s 没首帧转失败，不留空白转圈；
+- 上游不回 `preClose` 时图照画，只是没有基线与涨跌 —— 不拿开盘价冒充昨收。
 
 ## 行情湖
 

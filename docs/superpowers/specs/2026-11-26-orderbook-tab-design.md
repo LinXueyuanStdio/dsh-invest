@@ -1,5 +1,10 @@
 # 盘口 tab 与 header 报价：tab 只订 orderbook，header 订 ticker
 
+> **2026-11-27 起局部被取代**：盘口 tab 已改成「五档 + 逐笔」双栏，见
+> [2026-11-27-orderbook-tab-trades-design.md](./2026-11-27-orderbook-tab-trades-design.md)。
+> 本文的 header `ticker` 迁移、depth 分支删除、`core:depth` id 不变仍然有效；
+> 「不做逐笔」那条非目标作废。
+
 Status: draft（等确认）
 日期：2026-11-26
 范围：核心的「标的详情」链路（`packages/dsh-invest`）+ 腾讯/东财的 ticker 通道。

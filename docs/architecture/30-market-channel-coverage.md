@@ -145,9 +145,10 @@ CLOB 公共 WS：`wss://ws-subscriptions-clob.polymarket.com/ws/market`。按 to
 
 ## 3. `orderbook`、`ticker` 与 detail
 
-`orderbook` 与 `ticker` 都只来自 provider 的 `StreamFacet`；没有对应通道的 venue 返回
-`not-covered`。详情页的盘口 tab 只订 `orderbook`（激活时），header 的报价只订
-`ticker`；`detail` 只剩 `news` / `announcements` / `profile`，depth section 已删除。
+`orderbook`、`ticker`、`trades` 都只来自 provider 的 `StreamFacet`；没有对应通道的 venue
+返回 `not-covered`。详情页的 header 报价只订 `ticker`；盘口 tab 订 `orderbook` + `trades`
+（五档 + 逐笔，激活时），`trades` 不被支持时整列隐藏；`detail` 只剩
+`news` / `announcements` / `profile`，depth section 已删除。
 
 
 ## 4. 仍未接的实时接口

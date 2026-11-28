@@ -80,7 +80,6 @@ export interface MarketApi {
   ): () => void;
   /**
    * 盘口快照。有 mux 端口时走 market 的 `orderbook`；没有时返回 undefined，
-   * 调用方退回旧的 detail depth。
    */
   book?(
     query: {
