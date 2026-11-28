@@ -5,6 +5,7 @@ import { RankingPanel } from '../../../src/client/rankings/panel.tsx';
 import type { RankingEntry, RankingPanelComponent, RankingPanelProps } from '../../../src/client/rankings/types.ts';
 import { DICT_ZH } from '../../../src/client/i18nZh.ts';
 import type { CardCache } from '../../../src/client/discover/cache.ts';
+import type { HomeRankingView } from '../../../src/shared/rankings.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
 
 let mounted: Mounted | undefined;
@@ -81,6 +82,7 @@ function render(fake: Fake, options: {
   readonly component?: RankingPanelComponent;
   readonly openInstrument?: (id: string, template?: string, name?: string) => void;
   readonly cache?: CardCache;
+  readonly view?: HomeRankingView;
 } = {}): Mounted {
   return mount(createElement(RankingPanel, {
     entry: options.entry ?? ENTRY,
@@ -90,6 +92,7 @@ function render(fake: Fake, options: {
     locale: 'zh',
     data: fake.api,
     ...(options.cache === undefined ? {} : { cache: options.cache }),
+    ...(options.view === undefined ? {} : { view: options.view }),
     openInstrument: options.openInstrument ?? (() => undefined),
   }));
 }
@@ -200,5 +203,33 @@ describe('榜单面板', () => {
     await flush(() => { fake.emit({ items: [{ id: 'live', name: '实时行', changePct: 2 }] }); });
     expect(cache.save).toHaveBeenCalledWith(expect.objectContaining({ dataset: 'demo:rows' }));
     expect(mounted.text()).toContain('实时行');
+  });
+
+  it('宿主视图把订阅与缓存键切到场景身份', async () => {
+    const fake = makeData();
+    const cache: CardCache = {
+      load: vi.fn(async () => undefined),
+      read: vi.fn(() => undefined),
+      save: vi.fn(),
+      flush: vi.fn(async () => undefined),
+      dispose: vi.fn(),
+    };
+    const view: HomeRankingView = {
+      id: 'demo:rows',
+      category: 'a-share',
+      label: ENTRY.label,
+      order: 10,
+      itemsPath: 'items',
+      dataset: { id: 'demo:rows', params: { limit: 100 } },
+      available: true,
+      resolved: { id: 'home:ranking:demo.rows', params: { limit: 5 }, via: 'scene' },
+    };
+    mounted = render(fake, { cache, view });
+    expect(fake.subscribe).toHaveBeenCalledWith('home:ranking:demo.rows', { limit: 5 }, expect.any(Function), expect.any(Function), expect.any(Function));
+    await flush(() => { fake.emit({ items: [{ id: 'a', name: 'A', changePct: 1 }] }); });
+    expect(cache.save).toHaveBeenCalledWith(expect.objectContaining({
+      dataset: 'home:ranking:demo.rows',
+      params: { limit: 5 },
+    }));
   });
 });
