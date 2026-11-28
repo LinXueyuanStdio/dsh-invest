@@ -286,8 +286,9 @@ provider 的 execution 实现（paper 是核心内置的模拟；testnet/live �
 ### M5 · 契约冻结与首批子插件
 - ⬜ **契约未冻结**：包版本 0.4.0，`features` 只增不减的纪律在，但按 §5 仍在 `0.x`。
 - ⚠️ **首批子插件与原文不同**：现存 `dsh-invest-home`、`-market`、`-watchlist`、
-  `-asset`、`-pine`、`-executor-context`（`packages/dsh-invest-*`，6 个）；
-  `dsh-invest-canvas` / `-board` / `-dashboard` **不存在**。
+  `-asset`、`-pine`、`-executor-context`、`-canvas`（`packages/dsh-invest-*`，7 个）；
+  `-board` / `-dashboard` 不存在。`-canvas` 是只发预发布通道的独立包，不随
+  `dsh-invest-workbench` 安装（见发布通道设计）。
 - ⚠️ 原文的验收（"三个插件各自独立装卸、卸载后核心零残留"）没有对应实体；
   现存的六个子插件按同一判据（原始账本里没有孤儿注册）重做。
 

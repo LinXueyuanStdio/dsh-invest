@@ -204,7 +204,22 @@ const bundling = [...found.entries()]
   .filter(([name, { manifest }]) => name !== 'dsh-invest-workbench'
     && typeof manifest.dsh?.bundle?.patch === 'string')
   .map(([name]) => name);
-const notPacked = bundling.filter((name) => !deps.includes(name));
+
+// 刻意不进开箱装的包及其理由。判据同时要求它真的只发 next:毕业之后这条会红,
+// 逼着把它收进 workbench 或从这张表里删掉。
+const NOT_BUNDLED = new Map([
+  ['dsh-invest-canvas', '只发 next、独立安装的实验包'],
+]);
+for (const [name, reason] of NOT_BUNDLED) {
+  const channels = found.get(name)?.manifest.dsh?.releaseChannels ?? ['latest', 'next'];
+  check(
+    !channels.includes('latest'),
+    `${name} 不进开箱装的理由成立(只发 next)`,
+    `${reason};但清单声明了 ${channels.join('、')}`,
+  );
+  check(!deps.includes(name), `${name} 不在开箱装的 dependencies 里`);
+}
+const notPacked = bundling.filter((name) => !deps.includes(name) && !NOT_BUNDLED.has(name));
 check(
   notPacked.length === 0,
   '工作区里每个插件包(声明了 dsh.bundle)都在开箱装里',

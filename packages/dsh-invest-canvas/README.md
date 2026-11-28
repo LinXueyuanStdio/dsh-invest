@@ -4,6 +4,16 @@
 
 投资逻辑画布:把「看什么、怎么摆、什么条件下提醒你」摆成一张自己的图,而不是又一个行情页。
 
+## 安装(预发布通道)
+
+本包是**独立的实验包**,只发 `next`,不随 `dsh-invest-workbench` 一起安装:
+
+```bash
+dsh plugin --profile web add dsh-invest-canvas@next
+```
+
+开发时按目录 link 安装:`dsh plugin --profile web add <repo>/packages/dsh-invest-canvas`。
+
 - **多张画布**:一张画布一个目录,`<workspace>/.dsh/invest/canvas/<slug>/layout.json`;
   新建 / 命名 / 切换 / 删除,重启可恢复。
 - **自由卡片**:拖拽、网格吸附、对齐辅助线(吸附可关)、最小尺寸、层叠、启停。

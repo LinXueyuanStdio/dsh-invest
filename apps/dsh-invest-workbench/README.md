@@ -7,7 +7,6 @@
 ```
 dsh-invest                 内核(路由 / 数据服务面 / 窗口管理器 / 图表 / 工作台)
 ├─ dsh-invest-home                        首页(头像/搜索/消息 + 可注入 tablist)
-├─ dsh-invest-canvas                      投资逻辑画布(多画布 / 自由卡片 / 因果连线 / 每卡订阅)
 ├─ dsh-invest-me                          「我的」收口页(插件注入条目 + 二级页)
 ├─ dsh-invest-market                      行情页(全球/指数/脉搏/分时/排行/热点/资讯)
 ├─ dsh-invest-watchlist                   自选主表(右栏 tab + 工作台窗口)

@@ -38,9 +38,6 @@ importers:
       dsh-invest-asset:
         specifier: workspace:^
         version: link:../../packages/dsh-invest-asset
-      dsh-invest-canvas:
-        specifier: workspace:^
-        version: link:../../packages/dsh-invest-canvas
       dsh-invest-executor-context:
         specifier: workspace:^
         version: link:../../packages/dsh-invest-executor-context
