@@ -20,7 +20,7 @@ async function openRanking(page: Page): Promise<{ root: Locator; ranking: Locato
 }
 
 test.describe('US-4 热榜布局', () => {
-  test('类目完整、类目条居中、榜单贴边', async ({ page }, testInfo) => {
+  test('类目完整、类目条居中、8px 内边距', async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1960, height: 1000 });
     const { ranking } = await openRanking(page);
 
@@ -54,7 +54,7 @@ test.describe('US-4 热榜布局', () => {
       };
     });
     expect(geometry).toBeDefined();
-    expect(Math.abs(geometry!.root - geometry!.panel)).toBeLessThanOrEqual(1);
+    expect(Math.abs((geometry!.root - geometry!.panel) - 8)).toBeLessThanOrEqual(1);
     expect(geometry!.table - geometry!.root).toBeLessThanOrEqual(6);
 
     await page.screenshot({ path: testInfo.outputPath('ranking-layout.png') });

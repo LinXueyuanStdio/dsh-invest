@@ -466,25 +466,3 @@ describe('懒挂与缓存', () => {
     }
   });
 });
-
-describe('bleed 面板', () => {
-  it('只有声明 bleed 的 tab 面板去掉横向留白', async () => {
-    const BleedProbe = Object.assign(
-      (props: InvestHomeTabProps) => Probe(props),
-      { bleed: true },
-    );
-    const host = makeSlots([
-      { id: 'a', label: 'A' },
-      { id: 'b', label: 'B', component: BleedProbe },
-    ]);
-    const view = render({ slots: host.slots });
-    await flush();
-    const panels = (): Element[] => view.queryAll('[role="tabpanel"]');
-    expect(panels()[0]?.classList.contains('is-bleed')).toBe(false);
-    expect(panels()[1]?.classList.contains('is-bleed')).toBe(true);
-    await click(view, '[role="tab"]:nth-of-type(2)');
-    await flush();
-    expect(panels()[0]?.classList.contains('is-bleed')).toBe(false);
-    expect(panels()[1]?.classList.contains('is-bleed')).toBe(true);
-  });
-});
