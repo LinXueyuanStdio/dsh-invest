@@ -27,6 +27,7 @@ import {
   LOCKUP_DATASET,
   LHB_DATASET,
   LIMIT_POOLS_DATASET,
+  BOARD_FLOW_DATASET,
   MONITOR_DATASET,
   ANOMALY_DATASET,
   IPO_DATASET,
@@ -150,7 +151,7 @@ function providerOf(
 }
 
 describe('dataset 声明', () => {
-  it('三十二个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
+  it('三十三个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
     const all = eastmoneyDatasetProviders();
     expect(all.map((one) => one.id)).toEqual([
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
@@ -164,6 +165,7 @@ describe('dataset 声明', () => {
       HK_MOVERS_DATASET, US_MOVERS_DATASET,
       ST_RISK_DATASET, LOCKUP_DATASET, LHB_DATASET,
       MONITOR_DATASET, ANOMALY_DATASET, IPO_DATASET, HOT_RANK_DATASET, LIMIT_POOLS_DATASET,
+      BOARD_FLOW_DATASET,
     ]);
     const interval = new Map(all.map((one) => [one.id, one.minIntervalMs]));
     const ttl = new Map(all.map((one) => [one.id, one.cacheTtlMs]));
@@ -2360,5 +2362,65 @@ describe('eastmoney:limit-pools', () => {
     expect(payload.yesterday.count).toBe(4);
     expect(payload.yesterday.promoted).toBe(1);
     expect(payload.sentiment.promotionPct).toBe(25);
+  });
+});
+
+/* ── 板块资金流 ───────────────────────────────────────────── */
+
+const BOARD_FLOW_FIXTURE = {
+  rc: 0,
+  data: {
+    total: 2,
+    diff: [
+      {
+        f3: 2.4, f12: 'BK0475', f14: '银行', f62: 6.466e9, f184: 3.2, f128: '招商银行',
+        f66: 4.355e9, f72: 2.111e9, f78: -1e9, f84: -2e9,
+      },
+      { f3: -1.2, f12: 'BK0478', f14: '酿酒行业', f62: -3.3e9, f184: -5.1, f128: '贵州茅台' },
+    ],
+  },
+} as const;
+
+describe('eastmoney:board-flow', () => {
+  it('今日：主力净额/净占比/涨跌幅/领涨股 + 四档', async () => {
+    const { port, urls } = fakePort(() => ({ body: BOARD_FLOW_FIXTURE }));
+    const payload = await read(providerOf(BOARD_FLOW_DATASET), {}, port) as {
+      boardType: string; period: string;
+      rows: Array<{ code: string; mainNet?: number; mainPct?: number; leader?: string; tiers?: Record<string, number> }>;
+    };
+    expect(payload).toMatchObject({ boardType: 'industry', period: 'today' });
+    expect(urls[0]).toContain('fs=m:90+t:2');
+    expect(urls[0]).toContain('fid=f62');
+    expect(payload.rows[0]).toMatchObject({ code: 'BK0475', mainNet: 6.466e9, mainPct: 3.2, leader: '招商银行' });
+    expect(payload.rows[0]?.tiers).toEqual({
+      superLarge: 4.355e9, large: 2.111e9, medium: -1e9, small: -2e9,
+    });
+    expect(payload.rows[1]?.tiers).toBeUndefined();
+  });
+
+  it('5 日 / 10 日换字段：不要四档，10 日没有领涨股', async () => {
+    const { port, urls } = fakePort(() => ({
+      body: { rc: 0, data: { total: 1, diff: [{ f12: 'BK0475', f14: '银行', f174: -1.1e9, f175: -2.2, f160: 0.5 }] } },
+    }));
+    const ten = await read(providerOf(BOARD_FLOW_DATASET), { period: '10d', boardType: 'concept' }, port) as {
+      rows: Array<{ leader?: string; tiers?: unknown; mainNet?: number }>;
+    };
+    expect(urls[0]).toContain('fs=m:90+t:3');
+    expect(urls[0]).toContain('fid=f174');
+    expect(urls[0]).not.toContain('f66');
+    expect(ten.rows[0]).toMatchObject({ mainNet: -1.1e9 });
+    expect(ten.rows[0]?.leader).toBeUndefined();
+    expect(ten.rows[0]?.tiers).toBeUndefined();
+  });
+
+  it('非法 boardType / period 是 bad-args；空 diff 是空表', async () => {
+    const { port } = fakePort(() => ({ body: BOARD_FLOW_FIXTURE }));
+    await expect(read(providerOf(BOARD_FLOW_DATASET), { boardType: 'sector' }, port))
+      .rejects.toMatchObject({ code: 'bad-args' });
+    await expect(read(providerOf(BOARD_FLOW_DATASET), { period: '3d' }, port))
+      .rejects.toMatchObject({ code: 'bad-args' });
+    const empty = fakePort(() => ({ body: { rc: 0, data: { total: 0, diff: [] } } })).port;
+    await expect(read(providerOf(BOARD_FLOW_DATASET), {}, empty))
+      .resolves.toMatchObject({ rows: [] });
   });
 });

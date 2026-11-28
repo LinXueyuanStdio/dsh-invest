@@ -906,3 +906,50 @@ export interface LimitPoolsPayload {
   };
   readonly sentiment: LimitSentiment;
 }
+
+/** 板块级资金流（行业 / 概念 / 地域 × 今日 / 5 日 / 10 日）。 */
+export const BOARD_FLOW_DATASET = 'eastmoney:board-flow';
+
+/** 板块口径。 */
+export type BoardFlowType = 'industry' | 'concept' | 'region';
+
+/** 资金流周期。 */
+export type BoardFlowPeriod = 'today' | '5d' | '10d';
+
+/** 三种板块口径的取值（参数校验共用）。 */
+export const BOARD_FLOW_TYPES: readonly BoardFlowType[] = ['industry', 'concept', 'region'];
+
+/** 三种周期的取值。 */
+export const BOARD_FLOW_PERIODS: readonly BoardFlowPeriod[] = ['today', '5d', '10d'];
+
+/** 四档单净额（元）；只有 `today` 有，其它周期上游不给。 */
+export interface BoardFlowTiers {
+  readonly superLarge?: number;
+  readonly large?: number;
+  readonly medium?: number;
+  readonly small?: number;
+}
+
+/** 一个板块的资金流。 */
+export interface BoardFlowRow {
+  /** 板块代码（`BK` 开头）。 */
+  readonly code: string;
+  readonly name: string;
+  /** 该周期的涨跌幅（百分数）。 */
+  readonly changePct?: number;
+  /** 主力净额（元；主力 = 超大单 + 大单）。 */
+  readonly mainNet?: number;
+  /** 主力净占比（百分数）。 */
+  readonly mainPct?: number;
+  /** 领涨股；10 日周期上游不给。 */
+  readonly leader?: string;
+  /** 四档单净额；只有 `today` 出现。 */
+  readonly tiers?: BoardFlowTiers;
+}
+
+/** `eastmoney:board-flow` 的载荷。 */
+export interface BoardFlowPayload {
+  readonly boardType: BoardFlowType;
+  readonly period: BoardFlowPeriod;
+  readonly rows: readonly BoardFlowRow[];
+}
