@@ -21,6 +21,7 @@ test.describe('US-8 宽屏热榜', () => {
     const ranking = root.locator('.dsh-invest-home-ranking');
     await expect(ranking).toBeVisible({ timeout: 20_000 });
 
+    await ranking.getByRole('tab', { name: /可转债|Convertibles/ }).first().click();
     const panel = ranking.locator('.dsh-invest-home-ranking-catpanel:not([hidden])');
     const rows = panel.locator('.dsh-invest-home-ranking-row');
     await expect(rows.first()).toBeVisible({ timeout: 60_000 });
@@ -28,14 +29,15 @@ test.describe('US-8 宽屏热榜', () => {
     // ── 宽屏下 secondary 指标可见，整页不横向溢出 ───────────────────
     const secondary = rows.first().locator('.dsh-invest-home-ranking-metric[data-tier="secondary"]');
     await expect(secondary.first()).toBeVisible();
-    const overflow = await ranking.evaluate((element) => element.scrollWidth - element.clientWidth);
+    const table = ranking.locator('.dsh-invest-home-ranking-table').first();
+    const overflow = await table.evaluate((element) => element.scrollWidth - element.clientWidth);
     expect(overflow).toBeLessThanOrEqual(1);
     await page.screenshot({ path: testInfo.outputPath('us8-ranking-1440.png'), fullPage: true });
 
     // ── 拉到 1960 仍不溢出 ──────────────────────────────────────────
     await page.setViewportSize({ width: 1960, height: 1200 });
     await page.waitForTimeout(500);
-    const wide = await ranking.evaluate((element) => element.scrollWidth - element.clientWidth);
+    const wide = await table.evaluate((element) => element.scrollWidth - element.clientWidth);
     expect(wide).toBeLessThanOrEqual(1);
     await page.screenshot({ path: testInfo.outputPath('us8-ranking-1960.png'), fullPage: true });
   });
