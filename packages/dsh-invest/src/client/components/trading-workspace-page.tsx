@@ -987,6 +987,8 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           aria-busy="true"
           aria-label={t('trading.loading')}
         >
+          {/* 骨架条在浅色主题里几乎看不见，补一行文字，别让首屏看起来是空页。 */}
+          <div className="dsh-invest-board-skeleton-label">{t('trading.loading')}</div>
           {[0, 1, 2, 3, 4, 5].map((row) => <div key={row} className="dsh-invest-board-skeleton-row" />)}
         </div>
       ) : null) : detailStrategy === undefined ? (

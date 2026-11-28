@@ -295,11 +295,12 @@ describe('交易页容器与列优先级', () => {
     const wide = containerBlock('@container dsh-invest-trade (max-width: 720px)');
     expect(wide).toContain("[data-col='last']");
     expect(wide).toContain("[data-col='sources']");
+    expect(wide).toContain("[data-col='accounts']");
+    expect(wide).toContain("[data-col='risk']");
     expect(wide).toContain('display: none');
     const narrow = containerBlock('@container dsh-invest-trade (max-width: 560px)');
-    expect(narrow).toContain("[data-col='accounts']");
-    expect(narrow).toContain("[data-col='risk']");
-    expect(narrow).toContain('display: none');
+    // 560 档只剩详情表的结果列要丢；列表的账户/风险已在 720 档让位给名字。
+    expect(narrow).not.toContain(".dsh-invest-strategy-list .dsh-invest-strategy-table [data-col='accounts']");
     // 反向夹具:策略表的姓名列与动作列不在任何降级规则里(藏掉就没法打开/运行策略)。
     // 文件表的空动作列是例外:它没有内容,窄栏先走(见下面的文件表断言)。
     for (const block of [wide, narrow]) {
@@ -324,9 +325,9 @@ describe('交易页容器与列优先级', () => {
     for (const col of ['name', 'status', 'type', 'accounts', 'risk']) {
       expect(wide + narrow, col).not.toContain(`.dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='${col}']`);
     }
-    // 列表的 560 档只作用于列表自己,不再顺手藏掉详情表的账户/风险。
-    expect(narrow).toContain(".dsh-invest-strategy-list .dsh-invest-strategy-table [data-col='accounts']");
-    expect(narrow).toContain(".dsh-invest-strategy-list .dsh-invest-strategy-table [data-col='risk']");
+    // 列表的 720 档只作用于列表自己,不再顺手藏掉详情表的账户/风险。
+    expect(wide).toContain(".dsh-invest-strategy-list .dsh-invest-strategy-table [data-col='accounts']");
+    expect(wide).toContain(".dsh-invest-strategy-list .dsh-invest-strategy-table [data-col='risk']");
     // 详情表不沿用列表的 640px 下限:否则 wrap 一开屏就横向滚动,把 PnL 推到裁切边缘。
     expect(STYLE_TEXT).toMatch(/\.dsh-invest-strategy-table\s*\{[^}]*min-width:\s*640px/);
     expect(STYLE_TEXT).toMatch(/\.dsh-invest-strategy-detail \.dsh-invest-strategy-table\s*\{[^}]*min-width:\s*0/);

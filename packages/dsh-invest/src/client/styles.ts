@@ -8698,6 +8698,16 @@ const CSS = `
   }
 
   /*
+   * 右侧栏 tab 的默认宽度就在 670 左右：再留着「账户 / 风险」两列，策略名会被
+   * 压到只剩七八个字，列表就认不出哪条是哪条。这两列在策略详情里仍读得到，
+   * 列表先保名字、Executor Session 数与动作。
+   */
+  .dsh-invest-strategy-list .dsh-invest-strategy-table [data-col='accounts'],
+  .dsh-invest-strategy-list .dsh-invest-strategy-table [data-col='risk'] {
+    display: none;
+  }
+
+  /*
    * 工具条先丢文字、留图标:窄面板里空间要留给搜索与两个「当前值」下拉。
    * aria-label 始终在按钮上,所以图标态仍有可读的名字。
    */
@@ -8756,11 +8766,6 @@ const CSS = `
 }
 
 @container dsh-invest-trade (max-width: 560px) {
-  .dsh-invest-strategy-list .dsh-invest-strategy-table [data-col='accounts'],
-  .dsh-invest-strategy-list .dsh-invest-strategy-table [data-col='risk'] {
-    display: none;
-  }
-
   /* 再窄一档才丢结果列;Executor Session/状态/类型/账户/风险这五列是导航,任何宽度都在。 */
   .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='pnl'],
   .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='orders'],
@@ -14749,7 +14754,8 @@ const CSS = `
 .dsh-invest-board-note { margin: 0; color: var(--dsw-alias-label-tertiary, inherit); font-size: 11.5px; line-height: 1.6; }
 .dsh-invest-board-error { color: var(--dsw-alias-state-error-primary, inherit); }
 .dsh-invest-board-skeleton { display: flex; flex-direction: column; gap: 6px; }
-.dsh-invest-board-skeleton-row { height: 26px; border-radius: 6px; background: var(--dsw-alias-bg-layer-1, rgba(127, 127, 127, 0.08)); }
+.dsh-invest-board-skeleton-label { color: var(--dsw-alias-label-tertiary, inherit); font-size: 12px; }
+.dsh-invest-board-skeleton-row { height: 26px; border-radius: 6px; background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.14)); }
 .dsh-invest-board-components { padding-top: 8px; border-top: 1px solid var(--dsw-alias-border-l1, currentColor); }
 .dsh-invest-board-group { /* dup-ok: provider board 的分组无内边距，旧 board 有 */ display: flex; flex-direction: column; }
 .dsh-invest-board-group-head { /* dup-ok: provider board 的组头是按钮，旧 board 是 div */ display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 0 5px; border: 0; border-top: 1px solid var(--dsw-alias-border-l1, currentColor); background: transparent; color: var(--dsw-alias-label-tertiary, inherit); text-align: left; cursor: pointer; }
@@ -15957,6 +15963,10 @@ const CSS = `
   font-size: 11px;
   line-height: 1.4;
   color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-onboarding-need-block {
+  margin: 2px 0 0;
 }
 
 .dsh-invest-onboarding-later {

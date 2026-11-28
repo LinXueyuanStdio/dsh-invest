@@ -163,3 +163,14 @@ describe('OnboardingDialog', () => {
     view.unmount();
   });
 });
+
+test('没选市场时提示贴着市场选项，选完消失', async () => {
+  const view = mount(<OnboardingDialog {...base} busy={false} />);
+  await flush(() => {});
+  const hint = document.body.querySelector('.dsh-invest-onboarding-need-block');
+  expect(hint).not.toBeNull();
+  expect(hint!.textContent).toContain('onboarding.needMarket');
+  await flush(() => { (buttonByText('onboarding.market.cn') as HTMLButtonElement).click(); });
+  expect(document.body.querySelector('.dsh-invest-onboarding-need-block')).toBeNull();
+  view.unmount();
+});
