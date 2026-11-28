@@ -551,6 +551,8 @@ export interface OptionContract {
   readonly changePct?: number;
   readonly openInterest?: number;
   readonly volume?: number;
+  readonly delta?: number;
+  readonly ivPct?: number;
 }
 
 export interface OptionChainPayload {
