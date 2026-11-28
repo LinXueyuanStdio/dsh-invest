@@ -9,13 +9,7 @@
  */
 
 /** 一个 tab 面板的 props。 */
-import type { ComponentType } from 'react';
 import type { RenderSlot } from 'dsh-invest/client/service';
-
-/** tab 组件可以带 `bleed: true`，外壳据此去掉自己的横向留白。 */
-export type InvestHomeTabComponent = ComponentType<InvestHomeTabProps> & {
-  readonly bleed?: boolean;
-};
 
 export interface InvestHomeTabProps {
   /** 当前语言 id(本地化日期/数字时用,不要读 navigator)。 */

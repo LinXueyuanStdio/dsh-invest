@@ -421,17 +421,13 @@ export const HOME_CSS = `
 
 .dsh-invest-home-panel {
   /*
-   * 必须 border-box:flex-basis 的 100% 是对内容盒算的,加了 28px 内边距后
-   * 每页会比视口宽 28px,transform 一联动整页就右移并被裁掉一条。
+   * 必须 border-box:flex-basis 的 100% 是对内容盒算的,横向内边距会让
+   * 每页比视口宽,transform 一联动整页就右移并被裁掉一条。
    */
   box-sizing: border-box;
   flex: 0 0 100%;
   min-width: 0;
-  padding: 10px 14px 18px;
-}
-
-.dsh-invest-home-panel.is-bleed {
-  padding-inline: 0;
+  padding: 10px 8px 18px;
 }
 
 .dsh-invest-home-discover-cards {
@@ -1643,14 +1639,6 @@ export const HOME_CSS = `
 
   .dsh-invest-home-card-body {
     padding: 9px 10px 10px;
-  }
-
-  .dsh-invest-home-panel {
-    padding-inline: 10px;
-  }
-
-  .dsh-invest-home-panel.is-bleed {
-    padding-inline: 0;
   }
 
   .dsh-invest-home-empty {

@@ -307,7 +307,7 @@ export function HomePage(props: HomePageProps): ReactElement {
       id: panelIdOf(index),
       role: 'tabpanel',
       'aria-labelledby': idOf(index),
-      className: `dsh-invest-home-panel${tab.component.bleed === true ? ' is-bleed' : ''}`,
+      className: 'dsh-invest-home-panel',
       'aria-hidden': tab.id === activeTab?.id ? undefined : true,
       tabIndex: tab.id === activeTab?.id ? 0 : -1,
       ref: (node: HTMLDivElement | null): void => {

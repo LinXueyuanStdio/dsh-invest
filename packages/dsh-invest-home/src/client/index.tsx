@@ -69,7 +69,7 @@ import {
 import { asRecord, localeFaceOf, navFaceOf, reportFaceOf, slotsOf, updateFaceOf } from './services.ts';
 import { entrySeated } from './slots.ts';
 import { ensureStyles } from './styles.ts';
-import type { InvestHomeTabComponent, InvestHomeTabProps } from './tab.ts';
+import type { InvestHomeTabProps } from './tab.ts';
 import type { ClientCtx, InvestHomeService, SlotsLike } from './types.ts';
 
 /** Cordis 插件名。 */
@@ -352,7 +352,7 @@ function registerDiscoverTab(
   ctx: ClientCtx,
   registry: ReturnType<typeof createInvestHomeRegistry>,
   slots: SlotsLike,
-  component: InvestHomeTabComponent,
+  component: (props: InvestHomeTabProps) => ReactElement,
   label: () => string,
   warn: (message: string) => void,
 ): () => void {
@@ -442,7 +442,7 @@ function makeRankingTabPage(deps: {
   readonly slots: SlotsLike;
   readonly data?: InvestDataApi;
   readonly openers: DiscoverOpeners;
-}): InvestHomeTabComponent {
+}): (props: InvestHomeTabProps) => ReactElement {
   const RankingTab = function RankingTab(props: InvestHomeTabProps): ReactElement {
     return createElement(RankingPage, {
       slots: deps.slots,
@@ -452,7 +452,7 @@ function makeRankingTabPage(deps: {
       openInstrument: deps.openers.openInstrument,
     });
   };
-  return Object.assign(RankingTab, { bleed: true });
+  return RankingTab;
 }
 
 /**
@@ -467,7 +467,7 @@ function makeRankingTabPage(deps: {
 function registerRankingTab(
   ctx: ClientCtx,
   slots: SlotsLike,
-  component: InvestHomeTabComponent,
+  component: (props: InvestHomeTabProps) => ReactElement,
   label: () => string,
   warn: (message: string) => void,
 ): () => void {
