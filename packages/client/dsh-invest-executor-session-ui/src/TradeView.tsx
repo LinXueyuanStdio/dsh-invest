@@ -214,7 +214,7 @@ export function TradeView({ t = LOCAL_TRANSLATE, view, selectedAccountIds = [], 
             <div key={`${slice.executorId}-${slice.accountId}`} className="dsh-invest-executor-session-account-slice" data-account-slice>
               <span className="dsh-invest-executor-session-account-slice-main">
                 <b>{executor === undefined ? executorName(slice.executorId) : executorLabel(t, executor)}</b>
-                <span>{slice.accountId} · {slice.currency ?? t('executor.currency.unknown')}</span>
+                <span>{slice.mode === 'paper' ? t('executor.mode.paper') : slice.accountId} · {slice.currency ?? t('executor.currency.unknown')}</span>
               </span>
               <span className="dsh-invest-executor-session-account-slice-cell"><small>{t('executor.trade.accountEquity')}</small>{money(t, numeric(slice.equity))}</span>
               <span className={pnl !== undefined && pnl < 0 ? 'dsh-invest-executor-session-account-slice-cell dsh-invest-executor-session-trade-down' : 'dsh-invest-executor-session-account-slice-cell dsh-invest-executor-session-trade-up'}>
