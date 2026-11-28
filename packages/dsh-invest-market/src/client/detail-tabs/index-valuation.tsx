@@ -1,106 +1,102 @@
 /**
- * 指数「估值」tab：中证官方 PE/股息率 → 理杏仁估值与 10 年分位（回退）。
+ * 指数「估值」tab：一个场景（`market:index-valuation`）承载官方与富字段两个来源。
  *
  * 权重不在这里重复画——成分股 tab 已有权重列；这个 tab 只回答「贵不贵」。
- *
- * 两个来源回答的问题不同，所以渲染也分两套：
- *  · 中证官方文件只有**当前值**（PE1/PE2、股息率1/2），只覆盖中证指数；
- *  · 理杏仁给的是 PE-TTM/PB/PS-TTM/股息率 + **10 年分位**——官方文件没有的那一半。
- * 前一个源失败（或没有这个指数）才回退，且回退只发生在同一个指数上。
+ * 候选顺序由宿主的场景账本决定（理杏仁/TuShare 富字段 → 中证官方兜底）：
+ * 富字段（PB/PS/10 年分位/市值）与官方专有字段（市盈率1/2、股息率1/2）谁有画谁，
+ * 缺席就是这一版数据没有这一格，不补 0、不按来源换渲染器。
  *
  * @module dsh-invest-market/client/detail-tabs/index-valuation
  */
 
-import { useMemo, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { DetailContext } from 'dsh-invest/client/service';
 import { DetailTabFrame } from './frame.tsx';
 import { useDetailLocale } from './locale.ts';
-import { useDetailSources } from './use-detail-sources.ts';
-import type { DetailSource } from './use-detail-dataset.ts';
+import { useDataset } from '../use-dataset.ts';
+import { SCENE_INDEX_VALUATION } from '../../shared/scenes.ts';
 import type { DetailTabDeps } from './types.ts';
 import { indexCodeOfInstrument } from '../instrument-link.ts';
 import { formatAmount } from '../format.ts';
-import type {
-  IndexValuationPayload,
-  LixingerIndexValuationPayload,
-} from '../market-data.ts';
+import type { IndexFundamentalPayload } from '../market-data.ts';
 import type { Translate } from '../i18n.ts';
-
-/** 两个来源的载荷并集；按 `state.sourceId` 收窄。 */
-type ValuationValue = IndexValuationPayload | LixingerIndexValuationPayload;
-
-/** 中证官方文件的那一套字段。 */
-function OfficialFacts(props: { value: IndexValuationPayload; t: Translate }): ReactNode {
-  const { value, t } = props;
-  return (
-    <dl className="dsh-invest-market-facts">
-      <div><dt>{t('valuation.peTotal')}</dt><dd>{value.peTotal?.toFixed(2) ?? '—'}</dd></div>
-      <div><dt>{t('valuation.peCalc')}</dt><dd>{value.peCalculation?.toFixed(2) ?? '—'}</dd></div>
-      <div><dt>{t('valuation.dividendTotal')}</dt><dd>{value.dividendYieldTotalPercent?.toFixed(2) ?? '—'}%</dd></div>
-      <div><dt>{t('valuation.dividendCalc')}</dt><dd>{value.dividendYieldCalculationPercent?.toFixed(2) ?? '—'}%</dd></div>
-      <div><dt>{t('valuation.asOf')}</dt><dd>{value.asOf}</dd></div>
-    </dl>
-  );
-}
 
 /** 百分数；缺值就是「—」，不补 0。 */
 function pct(value: number | undefined): string {
   return value === undefined ? '—' : `${value.toFixed(2)}%`;
 }
 
-/** 理杏仁的那一套字段（估值 + 10 年分位）。 */
-function LixingerFacts(props: {
-  value: LixingerIndexValuationPayload;
-  t: Translate;
-  locale: string;
-}): ReactNode {
+/** 一格估值。 */
+function Row(props: { readonly label: string; readonly value: string }): ReactNode {
+  return <div><dt>{props.label}</dt><dd>{props.value}</dd></div>;
+}
+
+/**
+ * 估值事实：富字段与官方字段都按「有没有」画。
+ * @param props - 载荷、翻译与语言。
+ * @returns 事实列表；一格都没有时给空提示。
+ */
+function Facts(props: { readonly value: IndexFundamentalPayload; readonly t: Translate; readonly locale: string }): ReactNode {
   const { value, t, locale } = props;
+  const rich = value.peTtm !== undefined || value.pb !== undefined || value.dividendYieldPercent !== undefined;
+  const official = value.peTotal !== undefined || value.peCalculation !== undefined
+    || value.dividendYieldTotalPercent !== undefined || value.dividendYieldCalculationPercent !== undefined;
+  if (!rich && !official) {
+    return <p className="dsh-invest-market-valuation-empty">{t('valuation.emptyHint')}</p>;
+  }
   return (
     <dl className="dsh-invest-market-facts">
-      <div><dt>{t('valuation.peTtm')}</dt><dd>{value.peTtm?.toFixed(2) ?? '—'}</dd></div>
-      <div><dt>{t('valuation.pePercentile')}</dt><dd>{pct(value.peTtmPercentile10y)}</dd></div>
-      <div><dt>{t('valuation.pb')}</dt><dd>{value.pb?.toFixed(2) ?? '—'}</dd></div>
-      <div><dt>{t('valuation.pbPercentile')}</dt><dd>{pct(value.pbPercentile10y)}</dd></div>
-      <div><dt>{t('valuation.dividend')}</dt><dd>{pct(value.dividendYieldPercent)}</dd></div>
-      <div><dt>{t('valuation.dividendPercentile')}</dt><dd>{pct(value.dividendYieldPercentile10y)}</dd></div>
-      {value.marketCap === undefined
-        ? null
-        : <div><dt>{t('valuation.marketCap')}</dt><dd>{formatAmount(value.marketCap, locale)}</dd></div>}
-      {value.asOf === undefined
-        ? null
-        : <div><dt>{t('valuation.asOf')}</dt><dd>{value.asOf}</dd></div>}
+      {rich ? (
+        <>
+          <Row label={t('valuation.peTtm')} value={value.peTtm === undefined ? '—' : value.peTtm.toFixed(2)} />
+          <Row label={t('valuation.pePercentile')} value={pct(value.peTtmPercentile10y)} />
+          <Row label={t('valuation.pb')} value={value.pb === undefined ? '—' : value.pb.toFixed(2)} />
+          <Row label={t('valuation.pbPercentile')} value={pct(value.pbPercentile10y)} />
+          <Row label={t('valuation.dividend')} value={pct(value.dividendYieldPercent)} />
+          <Row label={t('valuation.dividendPercentile')} value={pct(value.dividendYieldPercentile10y)} />
+          {value.marketCap === undefined ? null : (
+            <Row label={t('valuation.marketCap')} value={formatAmount(value.marketCap, locale)} />
+          )}
+        </>
+      ) : null}
+      {official ? (
+        <>
+          <Row label={t('valuation.peTotal')} value={value.peTotal === undefined ? '—' : value.peTotal.toFixed(2)} />
+          <Row label={t('valuation.peCalc')} value={value.peCalculation === undefined ? '—' : value.peCalculation.toFixed(2)} />
+          <Row label={t('valuation.dividendTotal')} value={pct(value.dividendYieldTotalPercent)} />
+          <Row label={t('valuation.dividendCalc')} value={pct(value.dividendYieldCalculationPercent)} />
+        </>
+      ) : null}
+      {value.asOf === undefined ? null : <Row label={t('valuation.asOf')} value={value.asOf} />}
     </dl>
   );
 }
 
 /** 有代码后的主体。 */
 function ValuationBody(props: {
-  deps: DetailTabDeps;
-  index: string;
-  t: Translate;
-  locale: string;
+  readonly deps: DetailTabDeps;
+  readonly index: string;
+  readonly t: Translate;
+  readonly locale: string;
 }): ReactNode {
-  const { t, index, locale } = props;
-  const sources = useMemo<readonly [DetailSource, ...DetailSource[]]>(() => [
-    { id: 'cnindex:index-valuation', params: { index } },
-    { id: 'lixinger:index-fundamental', params: { index } },
-  ], [index]);
-  const state = useDetailSources<ValuationValue>(props.deps.data, props.deps.cache, sources);
-  const fromLixinger = state.sourceId === 'lixinger:index-fundamental';
+  const { t, index, locale, deps } = props;
+  const state = useDataset<IndexFundamentalPayload>(
+    deps.data,
+    SCENE_INDEX_VALUATION,
+    { market: 'cn', index },
+    0,
+    deps.cache,
+    { scene: true },
+  );
   return (
     <DetailTabFrame
       state={state}
       t={t}
-      onRetry={state.retry}
       testId="market-index-valuation"
-      emptyHint={fromLixinger ? t('valuation.lixingerEmpty') : t('valuation.emptyHint')}
+      emptyHint={t('valuation.emptyHint')}
       errorHint={t('valuation.errorHint')}
     >
-      {state.status === 'ready' ? (
-        fromLixinger
-          ? <LixingerFacts value={state.value as LixingerIndexValuationPayload} t={t} locale={locale} />
-          : <OfficialFacts value={state.value as IndexValuationPayload} t={t} />
-      ) : null}
+      {state.status === 'ready' ? <Facts value={state.value} t={t} locale={locale} /> : null}
     </DetailTabFrame>
   );
 }

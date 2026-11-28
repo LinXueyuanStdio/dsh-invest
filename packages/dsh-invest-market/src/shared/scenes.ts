@@ -138,6 +138,8 @@ export function validateIndexFundamental(data: unknown): Verdict {
   for (const field of [
     'peTtm', 'peTtmPercentile10y', 'pb', 'pbPercentile10y', 'psTtm',
     'dividendYieldPercent', 'dividendYieldPercentile10y', 'marketCap', 'close', 'changePercent',
+    // 中证官方文件专有的两个计算口径值；其他候选源不提供。
+    'peTotal', 'peCalculation', 'dividendYieldTotalPercent', 'dividendYieldCalculationPercent',
   ] as const) {
     if (data[field] !== undefined && !isNumber(data[field])) return `${field} 不是有限数`;
   }
@@ -197,7 +199,8 @@ export const MARKET_SCENES: readonly SceneDeclaration[] = [
     version: MARKET_SCENE_VERSION,
     title: { zh: '指数估值', en: 'Index valuation' },
     validate: validateIndexFundamental,
-    order: ['lixinger:index-fundamental', 'tushare:index-valuation'],
+    // 富字段（PB/分位/市值）优先；官方文件只有当前值，不需要凭据，排最后兜底。
+    order: ['lixinger:index-fundamental', 'tushare:index-valuation', 'cnindex:index-valuation'],
   },
   {
     id: SCENE_A_SHARE_INDICES,

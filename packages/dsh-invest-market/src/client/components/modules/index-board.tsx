@@ -1,7 +1,7 @@
 /**
  * A 股指数卡：名字 + 涨跌 / 报价 / 分时面积图。
  *
- * 分时（`eastmoney:trends`）与报价（`tencent:index-quotes`）是两条 dataset：
+ * 分时（`eastmoney:trends`）与报价（`market:a-share-indices` 场景）是两条来源：
  * 缺分时只少一条曲线，报价照常显示 —— 所以这里收的是「已经降级过的 trend」和
  * 一个 `trendPending`，把「还没定论」与「确定没有」分开。
  *

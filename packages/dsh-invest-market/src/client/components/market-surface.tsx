@@ -4,8 +4,8 @@
  * 布局与 `dsh-invest-home` 同源：根节点是唯一纵向滚动容器，滚动只写
  * `--market-scroll` / `--market-fade` / `data-scrolled`（见 `scroll.ts`），页头据此做
  * 视差与淡出；分类条粘在顶部；横向翻页由 `Pager` 的手势层接管。这里不订阅业务
- * dataset —— 每个分类页自己订阅，壳只额外拿 `tencent:index-quotes` 一条来回答
- * 「A 股现在是什么时段」。
+ * dataset —— 每个分类页自己订阅，壳只额外拿 `market:a-share-indices` 场景一条来
+ * 回答「A 股现在是什么时段」。
  *
  * ## 懒挂载
  *

@@ -35,16 +35,18 @@ const PAYLOAD = {
 /** 挂 facts。 */
 function facts(instrumentId: string, template = 'index'): { view: Mounted; calls: string[] } {
   const calls: string[] = [];
+  const subscribe = (id: string, _params: unknown, onData: (frame: unknown) => void, _onError?: unknown, onStatus?: (status: string) => void) => {
+    calls.push(id);
+    onStatus?.('live');
+    onData({ data: PAYLOAD, asOf: 1 });
+    return () => {};
+  };
   const api = {
-    subscribe(id: string, _params: unknown, onData: (frame: unknown) => void, _onError?: unknown, onStatus?: (status: string) => void) {
-      calls.push(id);
-      onStatus?.('live');
-      onData({ data: PAYLOAD, asOf: 1 });
-      return () => {};
-    },
+    subscribe() { return () => {}; },
     refresh: vi.fn(),
     peek: () => undefined,
     status: () => 'live',
+    scene: { subscribe, refresh: vi.fn(), peek: () => undefined },
   } as unknown as InvestDataApi;
   cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
   const view = mount(createElement(IndexFacts, {
@@ -61,7 +63,7 @@ describe('IndexFacts', () => {
     const { view, calls } = facts('tencent.index:sh000001');
     mounted = view;
     await flush();
-    expect(calls).toEqual(['tencent:index-quotes']);
+    expect(calls).toEqual(['market:a-share-indices']);
     expect(view.text()).toContain(DICT_EN['globalQuote.open']);
     expect(view.text()).toContain('3,570.00');
     expect(view.text()).toContain('3,580.00');

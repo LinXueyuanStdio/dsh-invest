@@ -180,9 +180,15 @@ export interface GlobalStatsPayload {
   readonly activeCoins: number;
 }
 
-// ── lixinger:index-fundamental ────────────────────────────────────────────
+// ── market:index-valuation ────────────────────────────────────────────────
 
-/** 指数估值与历史分位（理杏仁；需要 Token）。 */
+/**
+ * 指数估值与历史分位：理杏仁/TuShare 的富字段 + 中证官方文件专有字段。
+ *
+ * 分位点与股息率都是**百分数**（`67.34` 表示 67.34%），由 host 半从上游的 0–1
+ * 比率换算过；界面不再乘 100。官方文件只给当前值，`peTotal`/`peCalculation`/
+ * `dividendYield*` 缺就是没有，不补 0。
+ */
 export interface IndexFundamentalPayload {
   readonly market: 'cn' | 'hk' | 'us';
   readonly index: string;
@@ -197,6 +203,14 @@ export interface IndexFundamentalPayload {
   readonly marketCap?: number;
   readonly close?: number;
   readonly changePercent?: number;
+  /** 中证官方文件：市盈率1。 */
+  readonly peTotal?: number;
+  /** 中证官方文件：市盈率2（官方计算口径）。 */
+  readonly peCalculation?: number;
+  /** 中证官方文件：股息率1（百分数）。 */
+  readonly dividendYieldTotalPercent?: number;
+  /** 中证官方文件：股息率2（官方计算口径，百分数）。 */
+  readonly dividendYieldCalculationPercent?: number;
 }
 
 // ── lixinger:fund-profile / fund-net-value ───────────────────────────────
@@ -491,36 +505,6 @@ export interface EtfHoldingsPayload {
 }
 
 
-export interface IndexValuationPayload {
-  readonly index: string;
-  readonly asOf: string;
-  readonly peTotal?: number;
-  readonly peCalculation?: number;
-  readonly dividendYieldTotalPercent?: number;
-  readonly dividendYieldCalculationPercent?: number;
-}
-
-/**
- * `lixinger:index-fundamental` 的载荷。
- *
- * 分位点与股息率都是**百分数**（`67.34` 表示 67.34%），由 host 半从上游的
- * 0–1 比率换算过；界面不再乘 100。
- */
-export interface LixingerIndexValuationPayload {
-  readonly index: string;
-  readonly asOf?: string;
-  readonly peTtm?: number;
-  readonly peTtmPercentile10y?: number;
-  readonly peTtmPercentile5y?: number;
-  readonly pb?: number;
-  readonly pbPercentile10y?: number;
-  readonly psTtm?: number;
-  readonly dividendYieldPercent?: number;
-  readonly dividendYieldPercentile10y?: number;
-  readonly marketCap?: number;
-  readonly close?: number;
-  readonly changePercent?: number;
-}
 
 /** `lixinger:company-fundamental` 的载荷（同样是百分数口径）。 */
 export interface LixingerCompanyFundamentalPayload {

@@ -168,6 +168,35 @@ function withAcceptEncoding(headers: Record<string, string>): Record<string, str
 }
 
 /**
+ * 按 `content-encoding` 解出**原始字节**。
+ *
+ * **只认头,不猜体**:头说 gzip 就 gunzip,不说就原样返回。头与实际不符(中间层
+ * 改写、半截响应)时抛一句可重试的说明 —— zlib 的 `Z_DATA_ERROR` 对调用方毫无意义。
+ * 二进制(官方 xls)必须走这条:先按 utf8 解码再编码会把字节毁掉。
+ * @param encoding - 响应头里的 `content-encoding`。
+ * @param payload - 原始字节。
+ * @returns 解压后的字节。
+ */
+export function decodeBytes(encoding: string | undefined, payload: Buffer): Buffer {
+  /*
+   * 空体不是错误:204/304 本来没有 body,中间层也可能把 gzip 头留在一条空响应上。
+   * 在这里抛「解压失败」会把一次成功的读变成错误。
+   */
+  if (payload.length === 0) return Buffer.alloc(0);
+  // 多值编码(`gzip, br`)取第一个:我们请求的只有 gzip,剩下的不是我们谈下来的。
+  const value = ((encoding ?? '').trim().toLowerCase().split(',')[0] ?? '').trim();
+  if (value === '' || value === 'identity') return payload;
+  try {
+    if (value === 'gzip' || value === 'x-gzip') return gunzipSync(payload);
+    if (value === 'deflate') return inflateSync(payload);
+  } catch {
+    throw new Error(`上游响应解压失败(${value}),已丢弃这次读取,请稍后重试。`);
+  }
+  // 没要过的编码(例如 br):如实说不知道,而不是把二进制当文本喂给 JSON.parse。
+  throw new Error(`上游响应用了不支持的压缩编码(${value})。`);
+}
+
+/**
  * 按 `content-encoding` 解出文本。
  *
  * **只认头,不猜体**:头说 gzip 就 gunzip,不说就原样当文本。头与实际不符(中间层
@@ -177,22 +206,7 @@ function withAcceptEncoding(headers: Record<string, string>): Record<string, str
  * @returns 解码后的文本。
  */
 export function decodeBody(encoding: string | undefined, payload: Buffer): string {
-  /*
-   * 空体不是错误:204/304 本来没有 body,中间层也可能把 gzip 头留在一条空响应上。
-   * 在这里抛「解压失败」会把一次成功的读变成错误。
-   */
-  if (payload.length === 0) return '';
-  // 多值编码(`gzip, br`)取第一个:我们请求的只有 gzip,剩下的不是我们谈下来的。
-  const value = ((encoding ?? '').trim().toLowerCase().split(',')[0] ?? '').trim();
-  if (value === '' || value === 'identity') return payload.toString('utf8');
-  try {
-    if (value === 'gzip' || value === 'x-gzip') return gunzipSync(payload).toString('utf8');
-    if (value === 'deflate') return inflateSync(payload).toString('utf8');
-  } catch {
-    throw new Error(`上游响应解压失败(${value}),已丢弃这次读取,请稍后重试。`);
-  }
-  // 没要过的编码(例如 br):如实说不知道,而不是把二进制当文本喂给 JSON.parse。
-  throw new Error(`上游响应用了不支持的压缩编码(${value})。`);
+  return decodeBytes(encoding, payload).toString('utf8');
 }
 
 /**
@@ -231,19 +245,22 @@ function requestOver(
       response.on('end', () => {
         agent.destroy();
         const status = response.statusCode ?? 0;
-        let text: string;
-        try {
-          text = decodeBody(response.headers['content-encoding'], Buffer.concat(chunks));
-        } catch (error) {
-          reject(error);
-          return;
-        }
+        const encoding = response.headers['content-encoding'];
+        const payload = Buffer.concat(chunks);
         resolve({
           ok: status >= 200 && status < 300,
           status,
-          text: async () => text,
+          text: async () => decodeBody(encoding, payload),
+          /*
+           * 二进制体(xls/xlsx/GBK HTML)必须给原始字节:先 utf8 解码再编码会把字节
+           * 毁掉,provider 拿到的是能解析但内容全错的文件。
+           */
+          arrayBuffer: async () => {
+            const bytes = decodeBytes(encoding, payload);
+            return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+          },
           // 解析失败由调用方(createFetchJson)折成「读不出 body」,与直连时的语义一致。
-          json: async () => JSON.parse(text),
+          json: async () => JSON.parse(decodeBody(encoding, payload)),
         });
       });
       response.on('error', (error) => {
@@ -271,6 +288,8 @@ export interface ProxyResponse {
   readonly ok: boolean;
   readonly status: number;
   text(): Promise<string>;
+  /** 解压后的原始字节；二进制文件(xls/xlsx)必须走它。 */
+  arrayBuffer(): Promise<ArrayBuffer>;
   json(): Promise<unknown>;
 }
 

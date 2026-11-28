@@ -152,6 +152,30 @@ describe('AShareTab', () => {
     expect(sections).toEqual(expect.arrayContaining(['indices', 'pulse', 'capital-flow']));
   });
 
+  it('只有官方文件候选时，估值卡画官方 PE/股息率', async () => {
+    const fake = framesData({
+      ...frames(),
+      'market:index-valuation': {
+        market: 'cn',
+        index: '000300',
+        asOf: '2026-11-19',
+        peTotal: 13.77,
+        peCalculation: 15,
+        dividendYieldTotalPercent: 3.04,
+        dividendYieldCalculationPercent: 2.73,
+      },
+    });
+    mounted = mountAShare({ fake });
+    await flush();
+    const section = mounted.query('section[data-section="valuation"]');
+    expect(section).not.toBeNull();
+    const text = section?.textContent ?? '';
+    expect(text).toContain('13.77');
+    expect(text).toContain('15.00');
+    expect(text).toContain('3.04%');
+    expect(text).toContain('2026-11-19');
+  });
+
   it('估值候选都没装（not-covered）也默认隐藏', async () => {
     const fake = framesData(frames(), {
       errors: { 'market:index-valuation': { code: 'not-covered', message: 'no provider' } },

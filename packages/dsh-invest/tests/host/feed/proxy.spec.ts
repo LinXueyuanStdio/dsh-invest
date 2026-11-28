@@ -187,6 +187,30 @@ describe('createProxyFetch:HTTP 目标', () => {
     }
   });
 
+  it('二进制响应给原始字节：gzip 解压后不被 utf8 往返毁掉', async () => {
+    /*
+     * 官方 xls 走 binary 端口；代理响应以前只实现 text()/json()，二进制会被
+     * 按 utf8 解码再编码，provider 拿到一份能解析但内容全错的文件。
+     */
+    const bytes = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0x00, 0xff, 0x01, 0x02]);
+    const target = await listen(http.createServer((_request, response) => {
+      response.writeHead(200, {
+        'content-type': 'application/vnd.ms-excel',
+        'content-encoding': 'gzip',
+      });
+      response.end(gzipSync(bytes));
+    }));
+    const proxy = await proxyServer();
+    try {
+      const fetch = createProxyFetch(parseProxyUrl(`http://127.0.0.1:${proxy.port}`)!);
+      const response = await fetch(`http://127.0.0.1:${target.port}/000300indicator.xls`);
+      expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array(bytes));
+    } finally {
+      await proxy.close();
+      await target.close();
+    }
+  });
+
   it('代理凭据出现在 Proxy-Authorization 里', async () => {
     const target = await jsonTarget();
     const proxy = await proxyServer();

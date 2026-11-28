@@ -9,6 +9,7 @@
 
 import type { InvestHostCtx, InvestLogger } from 'dsh-invest';
 import { cnindexDatasetProviders } from './host/datasets.ts';
+import { INDEX_VALUATION_DATASET } from './shared/datasets.ts';
 
 /** 插件名（宿主 loader 诊断用）。 */
 export const name = 'dsh-invest-provider-cnindex';
@@ -46,4 +47,30 @@ export function apply(ctx: InvestHostCtx): void {
       return undefined;
     }
   }, 'dsh-invest-provider-cnindex:datasets');
+  /*
+   * 场景自荐：`market:index-valuation` 的官方兜底。官方文件不需要凭据，所以没有
+   * `available`；只覆盖 A 股 6 位指数（`supports`），港/美股仍由理杏仁单独供。
+   */
+  if (typeof ctx.invest.provideSceneBinding === 'function') {
+    ctx.effect(() => {
+      try {
+        return ctx.invest.provideSceneBinding!({
+          scene: 'market:index-valuation',
+          sceneVersion: 1,
+          source: INDEX_VALUATION_DATASET,
+          plugin: name,
+          supports: ({ params }) => {
+            if (typeof params !== 'object' || params === null) return false;
+            const record = params as { readonly market?: unknown; readonly index?: unknown };
+            return record.market === 'cn'
+              && typeof record.index === 'string'
+              && /^\d{6}$/u.test(record.index);
+          },
+        });
+      } catch (error) {
+        warn(`注册指数估值场景绑定失败：${error instanceof Error ? error.message : String(error)}`);
+        return undefined;
+      }
+    }, 'dsh-invest-provider-cnindex:scene');
+  }
 }

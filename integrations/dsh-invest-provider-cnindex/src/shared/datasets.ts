@@ -37,10 +37,16 @@ export interface ConstituentsPayload {
   readonly rows: readonly ConstituentRow[];
 }
 
-/** 中证估值载荷；不含 PB（官方文件没有）。 */
+/**
+ * 中证估值载荷：行情页 `market:index-valuation` 的归一形状 + 官方专有字段。
+ *
+ * 官方文件只有当前值，没有 PB / 历史分位；`市盈率2` / `股息率2` 是官方计算口径，
+ * 其他候选源不提供，缺就是没有。
+ */
 export interface IndexValuationPayload {
+  readonly market: 'cn';
   readonly index: string;
-  readonly asOf: string;
+  readonly asOf?: string;
   readonly peTotal?: number;
   readonly peCalculation?: number;
   readonly dividendYieldTotalPercent?: number;

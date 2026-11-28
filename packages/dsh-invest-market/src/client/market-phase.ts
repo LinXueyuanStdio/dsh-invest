@@ -7,7 +7,7 @@ export function isMarketStatus(value: unknown): value is MarketStatus {
 /**
  * A 股交易时段：把「现在」折成一个可显示的状态。
  *
- * 优先用 `tencent:index-quotes` 自报的 `marketStatus`（它结合了当日行情时间，
+ * 优先用 A 股指数场景（`market:a-share-indices`）自报的 `marketStatus`（它结合了当日行情时间，
  * 因而能认出节假日）；拿不到那份数据时按上海时钟的固定时段回落 —— 回落不能识别
  * 节假日，所以它只在「指数这份数据还没到」时兜底，并且不会把手里的数据标成实时。
  *
@@ -74,7 +74,7 @@ export function fallbackPhase(now: number): MarketStatus {
 
 /**
  * 当前交易状态：有 provider 自报就用它，否则按上海时钟回落。
- * @param status - `tencent:index-quotes` 的 `marketStatus`。
+ * @param status - `market:a-share-indices` 场景的 `marketStatus`。
  * @param now - epoch ms。
  * @returns 交易状态。
  */
