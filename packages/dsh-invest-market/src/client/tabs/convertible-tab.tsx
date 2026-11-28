@@ -11,6 +11,7 @@
 
 import type { ReactNode } from 'react';
 import { useDataset, type DatasetState } from '../use-dataset.ts';
+import { SCENE_CONVERTIBLE_RANKING } from '../../shared/board-scenes.ts';
 import { useModulePrefs } from '../module-prefs.ts';
 import { ModuleSlot } from '../components/module-slot.tsx';
 import {
@@ -89,9 +90,9 @@ export function ConvertibleTab(props: MarketTabProps): ReactNode {
   const { data, cache, nonce, localeSource } = props;
   const { t, locale } = useLocale(localeSource);
   const prefs = useModulePrefs('convertible');
-  const amount = useDataset<ConvertiblesPayload>(data, 'sina:convertibles', CONVERTIBLE_AMOUNT_PARAMS, nonce, cache, { enabled: prefs.enabled('cb.amount') });
-  const gainers = useDataset<ConvertiblesPayload>(data, 'sina:convertibles', CONVERTIBLE_GAINERS_PARAMS, nonce, cache, { enabled: prefs.enabled('cb.gainers') });
-  const losers = useDataset<ConvertiblesPayload>(data, 'sina:convertibles', CONVERTIBLE_LOSERS_PARAMS, nonce, cache, { enabled: prefs.enabled('cb.losers') });
+  const amount = useDataset<ConvertiblesPayload>(data, SCENE_CONVERTIBLE_RANKING, CONVERTIBLE_AMOUNT_PARAMS, nonce, cache, { enabled: prefs.enabled('cb.amount'), scene: true });
+  const gainers = useDataset<ConvertiblesPayload>(data, SCENE_CONVERTIBLE_RANKING, CONVERTIBLE_GAINERS_PARAMS, nonce, cache, { enabled: prefs.enabled('cb.gainers'), scene: true });
+  const losers = useDataset<ConvertiblesPayload>(data, SCENE_CONVERTIBLE_RANKING, CONVERTIBLE_LOSERS_PARAMS, nonce, cache, { enabled: prefs.enabled('cb.losers'), scene: true });
   const states = [amount, gainers, losers] as const;
   useReportDataTime(states as readonly DatasetState<unknown>[], props.onDataTime);
 

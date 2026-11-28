@@ -1,6 +1,6 @@
 # 行情页单源板：第二家谁能接得住
 
-Status: draft（待拍板，未开工）
+Status: implemented（2026-11-29 落地；东财侧待真机复核）
 核实时点：2026-11-29，`main` @ `05e660d3`，`integrations/` 43 个 provider、行情页 5 个场景。
 
 ## 0 · 结论
@@ -171,3 +171,23 @@ price/previousClose/change/changePct；拿不到的进 `unavailable`。
   没有逐只比对；换源后 Top10 会变，需要产品确认可接受。
 - `market:global`（7 个资产）仍是单源：腾讯取不到 KOSPI/日经；东财能否补 KOSPI/布伦特/纽约金
   未验证。若 `eastmoney:world-indices` 落地，可顺手评估它能否也自荐 `market:global`。
+
+## 6 · 落地结果（2026-11-29）
+
+| 项 | 落点 |
+|---|---|
+| `sina:etf-quotes` | `integrations/...-sina/src/host/datasets.ts`；与 `sina:convertibles` 共用列表端点与行解析，只换 `node=etf_hq_fund` |
+| `tencent:hk-snapshot` / `us-snapshot` | `integrations/...-tencent-finance/src/host/datasets.ts`；固定 15 行、零参，`parseOverseasQuoteFields` 按港美列序读，不复用 A 股成交额口径 |
+| `eastmoney:convertible-quotes` | `integrations/...-eastmoney/src/host/datasets.ts`；与 ETF 榜共用 `rankParamsOf` / `rankQuery`，只换 `fs` |
+| `eastmoney:world-indices` | 同包；一次 `ulist` 取九个 `100.*`，缺格进 `unavailable` |
+| 五个场景 | `packages/dsh-invest-market/src/shared/board-scenes.ts`，由 `scenes.ts` 展开进 `MARKET_SCENES` |
+| 页面切换 | global-tab / quote-tab / etf-tab / convertible-tab 改订阅场景 id，并显式 `scene: true` |
+
+**实测**：`sina:etf-quotes`、`tencent:hk-snapshot`、`tencent:us-snapshot` 在 2026-11-29 用真实上游
+跑通（ETF 1743 条里取前三、港美各 15 行有价有涨跌）；`e2e/market` 的全球九格场景在隔离 DSH 里
+通过。东财两条仍**未在真机跑通**：本机到 push2 一律 502/连接失败，`eastmoney:world-indices` /
+`convertible-quotes` 只有 fixture 测试。
+
+**一条教训**：场景的 `order` 只是**先验顺序**，列在里面的 dataset 还必须由 provider 自己
+`provideSceneBinding`。只写 `order` 不写绑定，那个候选根本不存在——本轮第一版就漏了
+sina 对港美/全球/可转债的绑定，全球九格直接落到唯一候选东财并报错（e2e 抓到的）。

@@ -9,6 +9,7 @@
 
 import type { ReactNode } from 'react';
 import { useDataset } from '../use-dataset.ts';
+import { SCENE_HK_QUOTES, SCENE_US_QUOTES } from '../../shared/board-scenes.ts';
 import type { DictKey } from '../i18n.ts';
 import type { OverseasPayload } from '../market-data.ts';
 import type { MarketTabProps } from '../types.ts';
@@ -39,8 +40,10 @@ export interface QuoteTarget {
 
 /** 一个海外分类页的配置。 */
 export interface QuotePageConfig {
-  /** dataset id（`sina:hk` / `sina:us` / `sina:futures` / `sina:metals`）。 */
+  /** 直连 dataset id（`sina:hk` / `sina:us` / `sina:futures` / `sina:metals`）。 */
   readonly datasetId: string;
+  /** 场景 id；有它时走场景（可换源），没有就直连 `datasetId`。 */
+  readonly sceneId?: string;
   /** 分级组：组标题 + 资产 id。 */
   readonly groups: readonly QuoteBoardGroup[];
   /** 点一格时的标的与模板（期货/贵金属有 K 线，港美个股仍只有报价）。 */
@@ -50,6 +53,7 @@ export interface QuotePageConfig {
 /** 港股：三大指数 + 蓝筹。 */
 export const HK_QUOTE_CONFIG: QuotePageConfig = {
   datasetId: 'sina:hk',
+  sceneId: SCENE_HK_QUOTES,
   groups: [
     { id: 'indices', titleKey: 'quotes.group.indices', ids: ['hsi', 'hscei', 'hstech'] },
     { id: 'blueChips', titleKey: 'quotes.group.hkBlue', ids: ['00700', '09988', '03690', '01810', '00939', '02318', '00388'] },
@@ -75,6 +79,7 @@ const US_INDEX_WORLD_ID: Readonly<Record<string, string>> = {
 /** 美股：三大指数 + 科技龙头。 */
 export const US_QUOTE_CONFIG: QuotePageConfig = {
   datasetId: 'sina:us',
+  sceneId: SCENE_US_QUOTES,
   groups: [
     { id: 'indices', titleKey: 'quotes.group.indices', ids: ['dji', 'ixic', 'spx'] },
     { id: 'megaCaps', titleKey: 'quotes.group.usMega', ids: ['aapl', 'msft', 'nvda', 'tsla', 'amzn', 'googl', 'meta'] },
@@ -130,7 +135,7 @@ export function QuoteTab(props: MarketTabProps & {
 }): ReactNode {
   const { data, cache, nonce, localeSource, config, enabled = true } = props;
   const { t, locale } = useLocale(localeSource);
-  const state = useDataset<OverseasPayload>(data, config.datasetId, undefined, nonce, cache, { enabled });
+  const state = useDataset<OverseasPayload>(data, config.sceneId ?? config.datasetId, undefined, nonce, cache, { enabled, scene: config.sceneId !== undefined });
   useReportDataTime([state], props.onDataTime);
 
   return (

@@ -16,6 +16,7 @@ import {
   US_MOVERS_PARAMS,
 } from '../dataset-params.ts';
 import { useDataset, type DatasetState } from '../use-dataset.ts';
+import { SCENE_WORLD_INDICES } from '../../shared/board-scenes.ts';
 import { useModulePrefs } from '../module-prefs.ts';
 import { futuresInstrumentOf, worldIndexTargetOf } from '../instrument-link.ts';
 import { ModuleSlot } from '../components/module-slot.tsx';
@@ -60,7 +61,7 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
   const { t, locale } = useLocale(localeSource);
   const prefs = useModulePrefs('global');
 
-  const world = useDataset<OverseasPayload>(data, 'sina:world-indices', undefined, nonce, cache, { enabled: prefs.enabled('g.indices') });
+  const world = useDataset<OverseasPayload>(data, SCENE_WORLD_INDICES, undefined, nonce, cache, { enabled: prefs.enabled('g.indices'), scene: true });
   const futures = useDataset<OverseasPayload>(data, 'sina:futures', undefined, nonce, cache, { enabled: prefs.enabled('g.futures') });
   const headlines = useDataset<NewsPayload>(data, 'eastmoney:headlines', HEADLINES_PARAMS, nonce, cache, { enabled: prefs.enabled('g.news') });
   const flash = useDataset<NewsPayload>(data, 'eastmoney:flash', FLASH_PARAMS, nonce, cache, { enabled: prefs.enabled('g.news') });
