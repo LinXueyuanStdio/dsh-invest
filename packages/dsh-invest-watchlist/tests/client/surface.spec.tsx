@@ -1097,104 +1097,90 @@ describe('更多菜单', () => {
 });
 
 describe('Vela 面板布局', () => {
-  it('工具栏挂到宿主 header.slot,选中行只联动图表、不画底部详情', async () => {
+  it('header 只放标题:工具栏留在 body 顶部,选中行只联动图表、不画底部详情', async () => {
     makeFetch();
-    const slot = document.createElement('div');
-    document.body.append(slot);
     const { view } = render({
       showDetail: false,
       showDetailHint: false,
       showAddBar: false,
-      chromeTarget: slot,
+      velaPanel: true,
     });
     await flush(async () => { await Promise.resolve(); });
 
-    expect(slot.querySelector('[data-testid="watchlist-toolbar"]')).not.toBeNull();
-    expect(view.query('.dsh-invest-watchlist-toolbar')).toBeNull();
+    const root = part(view, 'watchlist-surface') as HTMLElement;
+    expect(root.className).toContain('is-vela-panel');
+    const head = root.querySelector('.dsh-invest-watchlist-head');
+    expect(head).not.toBeNull();
+    expect(head?.querySelector('[data-testid="watchlist-toolbar"]')).not.toBeNull();
+    // 工具栏是面板根的后代,不再 portal 到宿主 header.slot。
+    expect(root.contains(part(view, 'watchlist-toolbar') as Node)).toBe(true);
 
     await click(part(view, 'select-first'));
     expect(view.query('.dsh-invest-watchlist-detail')).toBeNull();
     expect(view.query('.dsh-invest-watchlist-detail-hint')).toBeNull();
 
     view.unmount();
-    slot.remove();
   });
 
-  it('Vela:工具栏在 chrome portal 里,hotbar 显隐必须落在那一层', async () => {
+  it('Vela:hotbar 显隐落在面板根上', async () => {
     seedTablePrefs({ hotbar: { ...DEFAULT_TABLE_PREFS.hotbar, rowmode: false } });
     injectStyles();
     makeFetch();
-    const slot = document.createElement('div');
-    document.body.append(slot);
     const { view } = render({
       showDetail: false,
       showDetailHint: false,
       showAddBar: false,
-      chromeTarget: slot,
+      velaPanel: true,
     });
     await flush(async () => { await Promise.resolve(); });
 
-    // 工具栏是**另一棵**根树:显隐类只挂主根的话,Vela 里的开关什么也不做。
-    const chromeRoot = slot.querySelector('.dsh-invest-watchlist-root.is-chrome');
-    expect(chromeRoot?.className).toContain('hotbar-no-rowmode');
-    const anchor = slot.querySelector('.is-rowmode-anchor');
+    const root = part(view, 'watchlist-surface') as HTMLElement;
+    expect(root.className).toContain('hotbar-no-rowmode');
+    const anchor = root.querySelector('.is-rowmode-anchor');
     expect(anchor).not.toBeNull();
     expect(getComputedStyle(anchor as Element).display).toBe('none');
-    // 只藏这一件,与主根那条用例同一个判据。
-    expect(getComputedStyle(slot.querySelector('.is-columns-anchor') as Element).display)
+    // 只藏这一件。
+    expect(getComputedStyle(root.querySelector('.is-columns-anchor') as Element).display)
       .not.toBe('none');
 
     view.unmount();
-    slot.remove();
   });
 
-  it('Vela:图标画法与密度的根类也落在 chrome portal 那一层', async () => {
-    // 工具栏是另一棵根树:只给主根挂就是「设置改了、Vela 里看上去没变」。
+  it('Vela:图标画法与密度的根类落在面板根上', async () => {
     seedTablePrefs({ iconStyle: 'hide' });
     makeFetch();
-    const slot = document.createElement('div');
-    document.body.append(slot);
     const { view } = render({
       showDetail: false,
       showDetailHint: false,
       showAddBar: false,
-      chromeTarget: slot,
+      velaPanel: true,
       settings: settingsStore({ density: 'compact' }),
     });
     await flush(async () => { await Promise.resolve(); });
 
-    const chromeRoot = slot.querySelector('.dsh-invest-watchlist-root.is-chrome') as HTMLElement | null;
-    const mainRoot = part(view, 'watchlist-surface');
-    expect(chromeRoot).not.toBeNull();
-    expect(chromeRoot?.className).toContain('is-hide-icons');
-    expect(chromeRoot?.className).toContain('is-compact');
-    expect(chromeRoot?.className).not.toContain('is-monochrome-icons');
-    // 两棵树同源:同一份类串,不是各拼一遍。
-    expect(mainRoot?.className).toContain('is-hide-icons');
-    expect(mainRoot?.className).toContain('is-compact');
+    const root = part(view, 'watchlist-surface') as HTMLElement;
+    expect(root.className).toContain('is-hide-icons');
+    expect(root.className).toContain('is-compact');
+    expect(root.className).not.toContain('is-monochrome-icons');
 
     view.unmount();
-    slot.remove();
   });
 
-  it('Vela:monochrome 也是同一份类串', async () => {
+  it('Vela:monochrome 也落在同一份根类上', async () => {
     seedTablePrefs({ iconStyle: 'monochrome' });
     makeFetch();
-    const slot = document.createElement('div');
-    document.body.append(slot);
     const { view } = render({
       showDetail: false,
       showDetailHint: false,
       showAddBar: false,
-      chromeTarget: slot,
+      velaPanel: true,
     });
     await flush(async () => { await Promise.resolve(); });
 
-    const chromeRoot = slot.querySelector('.dsh-invest-watchlist-root.is-chrome');
-    expect(chromeRoot?.className).toContain('is-monochrome-icons');
-    expect(chromeRoot?.className).not.toContain('is-hide-icons');
+    const root = part(view, 'watchlist-surface') as HTMLElement;
+    expect(root.className).toContain('is-monochrome-icons');
+    expect(root.className).not.toContain('is-hide-icons');
     view.unmount();
-    slot.remove();
   });
 
   it('Vela 的 detailTarget 把详情停靠到 dockStrip,选中前整条收起', async () => {
@@ -1207,7 +1193,7 @@ describe('Vela 面板布局', () => {
       showDetail: false,
       showDetailHint: false,
       showAddBar: false,
-      chromeTarget: slot,
+      velaPanel: true,
       detailTarget: strip,
     });
     await flush(async () => { await Promise.resolve(); });
@@ -1237,7 +1223,7 @@ describe('Vela 面板布局', () => {
       showDetail: false,
       showDetailHint: false,
       showAddBar: false,
-      chromeTarget: slot,
+      velaPanel: true,
       detailTarget: strip,
       settings: settingsStore({ density: 'compact', colorScheme: 'intl' }),
     });
@@ -2162,33 +2148,31 @@ describe('窄表面的列与横向滚动', () => {
     };
   }
 
-  /** 面板根 + Vela header 槽;返回两边都能查的句柄。 */
-  async function renderInVelvaPanel(width: number) {
-    const chrome = document.createElement('div');
-    document.body.append(chrome);
+  /** 面板宽度:根与 Grid 各有一个 ResizeObserver,统一喂。 */
+  async function renderInVelaPanel(width: number) {
     const resize = stubPanelWidth();
-    const made = render({ chromeTarget: chrome });
+    const made = render({ velaPanel: true });
     await flush(async () => { await Promise.resolve(); });
     await flush(() => { resize.resize(width); });
-    return { ...made, chrome };
+    return made;
   }
 
   it('Vela 侧栏窄到 400:筛选/行模式/列挪进「更多」,设置也收进去', async () => {
     makeFetch();
-    const { view, chrome } = await renderInVelvaPanel(400);
+    const { view } = await renderInVelaPanel(400);
     const root = part(view, 'watchlist-surface') as HTMLElement;
     expect(root.className).toContain('is-toolbar-compact');
     expect(root.className).not.toContain('is-toolbar-tiny');
     // 三个控件整组挂进「更多」的锚点;设置留在原位但带 is-settings-anchor(由 CSS 隐藏)。
-    expect(chrome.querySelector('.is-more-anchor > .is-filter-anchor')).not.toBeNull();
-    expect(chrome.querySelector('.is-more-anchor > .is-rowmode-anchor')).not.toBeNull();
-    expect(chrome.querySelector('.is-more-anchor > .is-columns-anchor')).not.toBeNull();
-    expect(chrome.querySelector('.is-settings-anchor')).not.toBeNull();
+    expect(root.querySelector('.is-more-anchor > .is-filter-anchor')).not.toBeNull();
+    expect(root.querySelector('.is-more-anchor > .is-rowmode-anchor')).not.toBeNull();
+    expect(root.querySelector('.is-more-anchor > .is-columns-anchor')).not.toBeNull();
+    expect(root.querySelector('.is-settings-anchor')).not.toBeNull();
     // 工具栏里不再有它们(不在「更多」之外)。
-    expect(chrome.querySelector('.dsh-invest-watchlist-toolbar > .is-filter-anchor')).toBeNull();
+    expect(root.querySelector('.dsh-invest-watchlist-toolbar > .is-filter-anchor')).toBeNull();
 
-    await click(chrome.querySelector('[data-testid="more-button"]') as HTMLElement);
-    const more = chrome.querySelector('[data-testid="more-menu"]') as HTMLElement;
+    await click(part(view, 'more-button') as HTMLElement);
+    const more = part(view, 'more-menu') as HTMLElement;
     expect(more).not.toBeNull();
     const actions = [...more.querySelectorAll('[data-action]')].map((one) => one.getAttribute('data-action'));
     expect(actions).toContain('filter');
@@ -2200,37 +2184,33 @@ describe('窄表面的列与横向滚动', () => {
 
     // 从「更多」打开列弹层:弹层挂在同一个锚点下,菜单收起。
     await click([...more.querySelectorAll('[data-action]')].find((one) => one.getAttribute('data-action') === 'columns') as HTMLElement);
-    expect(chrome.querySelector('[data-testid="columns-popover"]')).not.toBeNull();
-    expect(chrome.querySelector('[data-testid="more-menu"]')).toBeNull();
+    expect(part(view, 'columns-popover')).not.toBeUndefined();
+    expect(part(view, 'more-menu')).toBeUndefined();
     view.unmount();
-    chrome.remove();
   });
 
   it('Vela 侧栏窄到 320:添加也进菜单;宽度回到 700 后工具栏复原', async () => {
     makeFetch();
-    const chrome = document.createElement('div');
-    document.body.append(chrome);
     const resize = stubPanelWidth();
-    const { view } = render({ chromeTarget: chrome });
+    const { view } = render({ velaPanel: true });
     await flush(async () => { await Promise.resolve(); });
     await flush(() => { resize.resize(320); });
     const root = part(view, 'watchlist-surface') as HTMLElement;
     expect(root.className).toContain('is-toolbar-tiny');
-    await click(chrome.querySelector('[data-testid="more-button"]') as HTMLElement);
-    const more = chrome.querySelector('[data-testid="more-menu"]') as HTMLElement;
+    await click(part(view, 'more-button') as HTMLElement);
+    const more = part(view, 'more-menu') as HTMLElement;
     const actions = [...more.querySelectorAll('[data-action]')].map((one) => one.getAttribute('data-action'));
     expect(actions).toContain('add');
-    await click(chrome.querySelector('[data-testid="more-button"]') as HTMLElement);
+    await click(part(view, 'more-button') as HTMLElement);
 
     await flush(() => { resize.resize(700); });
     expect(root.className).not.toContain('is-toolbar-compact');
-    expect(chrome.querySelector('.is-more-anchor > .is-columns-anchor')).toBeNull();
-    expect(chrome.querySelector('.dsh-invest-watchlist-toolbar > .is-columns-anchor')).not.toBeNull();
+    expect(root.querySelector('.is-more-anchor > .is-columns-anchor')).toBeNull();
+    expect(root.querySelector('.dsh-invest-watchlist-toolbar > .is-columns-anchor')).not.toBeNull();
     view.unmount();
-    chrome.remove();
   });
 
-  it('tab / 工作台窗口(没有 Vela header 槽)不折叠:工具栏一直完整', async () => {
+  it('tab / 工作台窗口不折叠:工具栏一直完整', async () => {
     makeFetch();
     const resize = stubPanelWidth();
     const { view } = render();
@@ -2363,8 +2343,7 @@ describe('表格样式契约', () => {
     const block = WATCHLIST_CSS.slice(WATCHLIST_CSS.indexOf('@container (max-width: 399px)'));
     expect(block).toMatch(/\.dsh-invest-watchlist-search-icon \{\s*display: inline-flex/);
     expect(block).toMatch(/::placeholder \{\s*color: transparent/);
-    // 这条只管 tab/窗口的工具栏;Vela header 里的宽度另有阈值(见下一条)。
-    expect(block).toContain('.dsh-invest-watchlist-root:not(.is-chrome)');
+    expect(block).not.toContain('.is-chrome');
   });
 
   it('Vela 侧栏折叠:设置/添加按类隐藏,被收进「更多」的控件只留弹层', () => {
@@ -2372,11 +2351,8 @@ describe('表格样式契约', () => {
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-root\.is-toolbar-tiny \.is-add-anchor/);
     expect(WATCHLIST_CSS).toMatch(/\.is-popover-host > \.is-columns-anchor > \.dsh-invest-watchlist-icon-button \{\s*display: none/);
     expect(WATCHLIST_CSS).toMatch(/\.is-popover-host > \.is-rowmode-anchor > \.dsh-invest-watchlist-rowmode \{\s*left: auto !important;\s*right: 0 !important/);
-    // 工具栏是 header 槽里的一棵独立根:容器查询按**它**的宽度,不是面板宽度。
-    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-root\.is-chrome \{[^}]*container-type: inline-size/);
-    const chromeQuery = WATCHLIST_CSS.slice(WATCHLIST_CSS.indexOf('@container (max-width: 180px)'));
-    expect(chromeQuery).toMatch(/\.is-chrome \.dsh-invest-watchlist-search \{[^}]*min-width: 36px/);
-    expect(chromeQuery).toMatch(/\.is-chrome \.dsh-invest-watchlist-search-icon \{\s*display: inline-flex/);
+    // 工具栏与表格同处面板根,折叠阈值直接按面板宽度走,不再有 header 槽的第二套查询。
+    expect(WATCHLIST_CSS).not.toContain('.is-chrome');
   });
 
   it('横向滚动条可达但不吃行高(thin / 9px),真正的滚动口是 Grid 的 tbody', () => {
@@ -4435,18 +4411,15 @@ describe('主从布局:自选 + 标的详情', () => {
     view.unmount();
   });
 
-  it('Vela 面板(chromeTarget)仍走 dock strip,不在 body 里加第二块详情', async () => {
+  it('Vela 面板仍走 dock strip,不在 body 里加第二块详情', async () => {
     makeFetch();
-    const chrome = document.createElement('div');
-    document.body.append(chrome);
     const resize = stubPanelWidth();
-    const { view } = render({ chromeTarget: chrome, invest: detailInvest() });
+    const { view } = render({ velaPanel: true, invest: detailInvest() });
     await flush(async () => { await Promise.resolve(); });
     await flush(() => { resize.resize(1000); });
     expect(part(view, 'watchlist-detail-pane')).toBeUndefined();
     expect(view.query('[data-testid="fake-instrument-detail"]')).toBeNull();
     view.unmount();
-    chrome.remove();
   });
 
 describe('自选分组 tablist 与管理', () => {

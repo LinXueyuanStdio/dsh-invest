@@ -30,7 +30,7 @@
 | **US-15 自选分组 tablist 与管理页** | 直接 seed 两组两只（不依赖 catalog）→ 看顶部 tablist/第二行工具栏 → 切「核心持仓」→ 打开管理页（描述/动态标签/浏览天数）→ 分享 Menu → 分享图片 → 创建分组 Menu | 顶部分组 tablist 一行、工具栏独立第二行；分组切换只留该组行；管理页显示描述、动态标签、浏览天数和今日涨跌；分享菜单有 Markdown/图片；图片浮层渲染长图头+行；`us15-group-tabs.png`/`us15-group-manager.png`/`us15-share-menu.png`/`us15-share-image.png`/`us15-create-menu.png`/`us15-narrow-columns.png` |
 | **US-16 详情图设置与画线工具开关** | seed 自选 510300 → 打开详情 → 点顶栏 Chart settings；再点右上角 Drawing tools | 设置对话框走 body 上的 dialogHost,完整落在视口内、面板不透明,不被固定高度 stage/页面 header 裁掉,Canvas / Up color / Down color 可见；默认隐藏左侧画线工具栏和撤销/重做,右上角按钮切换后一起出现;`us16-detail-chart-settings.png`/`us16-drawing-tools-shown.png` |
 | **US-13 腾讯 A 股数据源** | 自选「+」→ 手动输入 `tencent:600519` → 加入 → 刷新确认落盘 → 点行 → 新 tab → Invest | 行上有 `TENCENT`、真实价格/涨跌幅（收盘后是 Stale，不是 `—`）；图表源为 `TENCENT`、标题 `600519`、有 K 线与成交量；`/sources` 里注册了 `tencent`；`us13-tencent-watchlist.png`/`us13-tencent-chart.png` |
-| **US-7 投资 tab 里的富自选表** | 建 BTC/ETH → 切「投资」→ 打开图表侧栏「自选」→ 加 SOL → 点 ETH | 富表在图表侧栏出现；三行/走势；点 ETH 后图表标题变 `ETHUSDT 1h` 且源为 `BINANCE`；侧栏面板截图 `us7-invest-watchlist-panel.png`、`us7-invest-rich-table.png` |
+| **US-7 投资 tab 里的富自选表** | 建 BTC/ETH → 切「投资」→ 打开图表侧栏「自选」→ 加 SOL → 点 ETH | 富表在图表侧栏出现；三行/走势；**header 只有标题与面板按钮(与订单/详情面板同为 36px)，分组栏和工具栏在 header 下方**；点 ETH 后图表标题变 `ETHUSDT 1h` 且源为 `BINANCE`；侧栏面板截图 `us7-invest-watchlist-panel.png`、`us7-invest-rich-table.png` |
 
 每个故事的 `beforeEach` 都会通过「重置自选 → 确认」回到空态，所以故事之间
 不靠执行顺序传状态；Playwright `workers: 1` 则是因为 DSH 本身是单进程单工作区。

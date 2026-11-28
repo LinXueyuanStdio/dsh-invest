@@ -20,6 +20,9 @@
 
 ### Changed
 
+- **图表页所有侧栏面板的 header 统一成 36px（触屏 44px）**：标题 + 右侧面板按钮一行，
+  订单/详情/自选与 Vela 自带的侧栏面板同高。详情面板的 tab 条仍压在 header 里，不再
+  把空 header 撑到 40px 以上。
 - **盘口阶梯与逐笔表迁到 `dsh-invest-ui-primitives`**（`OrderBook` / `TradeTape`）：表头、
   累计、档位/成交行复用、深度条宽度过渡；档位价格变化也原地更新，不重建行、不做入场
   动画，数字不闪。`prefers-reduced-motion` 下关掉宽度过渡。样式标签按 CSS 内容版本隔离，独立打包的旧消费包先注入

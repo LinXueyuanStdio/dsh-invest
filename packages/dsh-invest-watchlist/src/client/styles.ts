@@ -72,48 +72,6 @@ const CSS = `
   font-size: 13px;
 }
 
-/* Vela header.slot 里的工具栏:去掉自己的边框/底色,与宿主 header 共用一行。 */
-.dsh-invest-watchlist-root.is-chrome {
-  width: 100%;
-  height: auto;
-  min-height: 0;
-  flex: none;
-  background: transparent;
-  /*
-   * 容器查询的宽就是**工具栏拿到的宽**(面板宽减去标题与最大化/关闭按钮),
-   * 而不是面板宽。窄宽时的搜索折叠按这个宽度判断(见文件末尾)。
-   */
-  container-type: inline-size;
-}
-
-.dsh-invest-watchlist-root.is-chrome .dsh-invest-watchlist-toolbar {
-  height: 28px;
-  padding: 0;
-  gap: 3px;
-  border-bottom: 0;
-  background: transparent;
-}
-
-.dsh-invest-watchlist-root.is-chrome .dsh-invest-watchlist-search {
-  min-width: 72px;
-  height: 24px;
-}
-
-.dsh-invest-watchlist-root.is-chrome .dsh-invest-watchlist-icon-button {
-  width: 26px;
-  height: 26px;
-}
-
-.dsh-invest-watchlist-root.is-chrome .dsh-invest-watchlist-icon {
-  width: 15px;
-  height: 15px;
-}
-
-.dsh-invest-watchlist-root.is-chrome .dsh-invest-watchlist-group-button {
-  max-width: 118px;
-  height: 24px;
-}
-
 /*
  * 折叠(surface 按面板宽度判定,类挂在根上):工具栏只留分组/搜索/添加/更多。
  * 筛选/行模式/列是整组挪进「更多」的锚点,所以这里只隐去它们原来的按钮;
@@ -1580,57 +1538,22 @@ const CSS = `
 /*
  * 更窄(< 400px):工具栏已经放不下「搜索代码 / 名称」这句话。占位文字让位给
  * 放大镜,下拉收窄 —— 搜索仍然是第一个可聚焦的控件,只是不再用一行字占地方。
- *
- * 这条只管 tab / 工作台窗口的工具栏(容器就是面板根)。Vela 侧栏的工具栏另有
- * 自己的宽度(面板宽减去标题与右侧按钮),见文件末尾的 is-chrome 容器查询 ——
- * 否则 520px 的面板会按 363px 的工具栏宽误判成「比 400 还窄」。
  */
 @container (max-width: 399px) {
-  .dsh-invest-watchlist-root:not(.is-chrome) .dsh-invest-watchlist-search-icon {
+  .dsh-invest-watchlist-root .dsh-invest-watchlist-search-icon {
     display: inline-flex;
   }
 
-  .dsh-invest-watchlist-root:not(.is-chrome) .dsh-invest-watchlist-toolbar .dsh-invest-watchlist-search {
+  .dsh-invest-watchlist-root .dsh-invest-watchlist-toolbar .dsh-invest-watchlist-search {
     flex: 1 1 40px;
   }
 
-  .dsh-invest-watchlist-root:not(.is-chrome) .dsh-invest-watchlist-toolbar .dsh-invest-watchlist-search::placeholder {
+  .dsh-invest-watchlist-root .dsh-invest-watchlist-toolbar .dsh-invest-watchlist-search::placeholder {
     color: transparent;
   }
 
   .dsh-invest-watchlist-group-select {
     max-width: 72px;
-  }
-}
-
-/*
- * Vela 侧栏的工具栏宽度是「面板宽 - 面板标题 - 最大化/关闭按钮」,比面板本身窄
- * 150px 左右。320px 的面板只剩约 160px:搜索退成「放大镜 + 36px 输入框」,
- * 否则分组/搜索/更多三件都放不下,会盖住 Vela 自己的关闭按钮。
- * 180px 而不是 240px:400px 的面板工具栏还有 239px,那里放得下 placeholder。
- */
-@container (max-width: 180px) {
-  .dsh-invest-watchlist-root.is-chrome .dsh-invest-watchlist-search {
-    flex: 1 1 36px;
-    min-width: 36px;
-    padding: 2px 4px;
-    box-sizing: border-box;
-  }
-
-  .dsh-invest-watchlist-root.is-chrome .dsh-invest-watchlist-search-icon {
-    display: inline-flex;
-  }
-
-  .dsh-invest-watchlist-root.is-chrome .dsh-invest-watchlist-search::placeholder {
-    color: transparent;
-  }
-
-  .dsh-invest-watchlist-root.is-chrome .dsh-invest-watchlist-group-button {
-    max-width: 88px;
-  }
-
-  .dsh-invest-watchlist-root.is-chrome .dsh-invest-watchlist-toolbar {
-    gap: 2px;
   }
 }
 
@@ -3815,20 +3738,6 @@ const CSS = `
 .dsh-invest-watchlist-group-draft .dsh-invest-watchlist-manager-primary {
   height: 24px;
   font-size: 10px;
-}
-
-/* Vela header 里两行要紧凑;工具栏已有 is-chrome 的 28px 规则。 */
-.dsh-invest-watchlist-root.is-chrome .dsh-invest-watchlist-group-tabs {
-  height: 26px;
-  padding: 0;
-}
-
-.dsh-invest-watchlist-root.is-chrome .dsh-invest-watchlist-group-tab {
-  font-size: 10.5px;
-}
-
-.dsh-invest-watchlist-root.is-chrome .dsh-invest-watchlist-group-draft {
-  padding: 3px 0;
 }
 
 `;
