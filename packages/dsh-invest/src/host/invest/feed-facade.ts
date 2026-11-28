@@ -43,20 +43,6 @@ interface BarsEnvelope extends FeedResult {
 }
 
 /**
- * `FeedQuery` → Router 的 instrument。
- *
- * `market` 是 manifest 的市场键，而 Router 的市场轴从 ticker 前缀认它（与
- * `hub.subscribe` 同一条通用规则）。`/data/BINANCE/bars?market=linear-usdt`
- * 必须和 `/router/history?instrument=BINANCE:linear-usdt:BTCUSDT` 读到同一份数据。
- */
-function instrumentOf(query: FeedQuery): string {
-  const market = query.market?.trim();
-  return market === undefined || market === ''
-    ? `${query.venue}:${query.ticker}`
-    : `${query.venue}:${market}:${query.ticker}`;
-}
-
-/**
  * 造一个所有读方法都转 Router 的 HostFeed 门面。
  * @param router - 已接好目录、feed 与 Hub 的 Router。
  * @param feed - 原 HostFeed；只用于契约层不认识的旧周期回落（`tick` / `1q` / `1y`），
@@ -90,7 +76,9 @@ export function createRouterQueryFacade(router: InvestRouter, feed: HostFeed): H
       const timeframe = timeframeOfVela(query.timeframe);
       if (timeframe === undefined) return feed.bars(query);
       const result = await router.history({
-        instrument: instrumentOf(query),
+        venue: query.venue,
+        ticker: query.ticker,
+        ...(query.market === undefined || query.market === '' ? {} : { market: query.market }),
         timeframe,
         ...(query.from === undefined ? {} : { from: query.from }),
         ...(query.to === undefined ? {} : { to: query.to }),

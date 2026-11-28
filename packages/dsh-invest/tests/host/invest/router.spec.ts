@@ -87,6 +87,24 @@ describe('router.history', () => {
     expect(result).toEqual({ ok: true, data: { venue: 'sse', bars: [BAR] }, asOf: 42 });
   });
 
+  it('结构化入口把 venue/ticker/market 分开交给目录与 feed，不拼串', async () => {
+    const refCandidates = vi.fn(() => [{
+      id: 'binance', provider: 'binance', timeframes: ['60m'], maxLimit: 100, notCoveredStatus: [],
+      markets: ['linear-usdt'],
+    }]);
+    const bars = vi.fn(async () => ({ bars: [BAR], asOf: 1 }));
+    const router = createInvestRouter({
+      directory: { resolveHistoryRefCandidates: refCandidates, venues: () => [] } as never,
+      feed: { bars, symbols: vi.fn() } as unknown as HostFeed,
+    });
+    const result = await router.history({
+      venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt', timeframe: '60m',
+    });
+    expect(result.ok).toBe(true);
+    expect(refCandidates).toHaveBeenCalledWith({ venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt' }, '60');
+    expect(bars).toHaveBeenCalledWith(expect.objectContaining({ venue: 'binance', ticker: 'BTCUSDT', market: 'linear-usdt' }));
+  });
+
   it('partial 透传给 feed，并在结果上标出来', async () => {
     const bars = vi.fn(async () => ({ bars: [BAR], asOf: 1 }));
     const router = createInvestRouter({
