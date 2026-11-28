@@ -415,9 +415,9 @@ describe('热门股票卡', () => {
     expect(open).toHaveBeenCalledTimes(1);
   });
 
-  it('stale 数据有提示,但不挡住旧值', () => {
+  it('stale 时照画旧值,提示交给外框的状态章', () => {
     const container = mount(createElement(HotStocksCard, props({ data: ready(HOT_STOCKS, true) })));
-    expect(container.textContent).toContain('行情可能已过期');
+    expect(container.textContent).not.toContain('行情可能已过期');
     expect(container.textContent).toContain('贵州茅台');
   });
 
@@ -490,6 +490,12 @@ describe('热门板块卡', () => {
     // 非行区域仍然冒泡到整卡打开。
     click(container.querySelector('.dsh-invest-eastmoney-sector-summary') as Element);
     expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('stale 时照画旧值,提示交给外框的状态章', () => {
+    const container = mount(createElement(HotSectorsCard, props({ data: ready(HOT_SECTORS, true) })));
+    expect(container.textContent).not.toContain('行情可能已过期');
+    expect(container.textContent).toContain('银行');
   });
 });
 
@@ -604,6 +610,12 @@ describe('涨停聚焦卡', () => {
     expect(open).not.toHaveBeenCalled();
     click(container.querySelector('.dsh-invest-eastmoney-limitup-ladder') as Element);
     expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('stale 时照画旧值,提示交给外框的状态章', () => {
+    const container = mount(createElement(LimitUpCard, props({ data: ready(LIMIT_UP, true) })));
+    expect(container.textContent).not.toContain('行情可能已过期');
+    expect(container.textContent).toContain('42 只');
   });
 });
 
@@ -768,6 +780,15 @@ describe('主力资金详情', () => {
     click(byText(failed, '重试'));
     expect(retry).toHaveBeenCalledTimes(1);
   });
+
+  it('详情没有状态章,过期提示仍然画', () => {
+    const container = mount(createElement(CapitalFlowDetail, detailProps({
+      card: cardView(CAPITAL_FLOW_ID),
+      data: ready(CAPITAL_FLOW, true),
+    })));
+    expect(container.textContent).toContain('行情可能已过期');
+    expect(container.textContent).toContain('宁德时代');
+  });
 });
 
 /* ── 财经日历 ─────────────────────────────────────────────────────── */
@@ -864,13 +885,13 @@ describe('财经日历卡', () => {
     expect(container.textContent).toContain('中国');
   });
 
-  it('stale 数据有提示，但不挡住旧值', () => {
+  it('stale 时照画旧值,提示交给外框的状态章', () => {
     const container = mount(createElement(CalendarCard, props({
       id: CALENDAR_ID,
       card: cardView(CALENDAR_ID),
       data: ready(CALENDAR, true),
     })));
-    expect(container.textContent).toContain('行情可能已过期');
+    expect(container.textContent).not.toContain('行情可能已过期');
     expect(container.textContent).toContain('中国11月LPR报价');
   });
 });
@@ -1046,13 +1067,13 @@ describe('并购重组卡', () => {
     expect(detail.textContent).not.toContain('Stock code');
   });
 
-  it('stale 数据有提示，但不挡住旧值', () => {
+  it('stale 时照画旧值,提示交给外框的状态章', () => {
     const container = mount(createElement(MaCard, props({
       id: MA_ID,
       card: cardView(MA_ID),
       data: ready(MA, true),
     })));
-    expect(container.textContent).toContain('行情可能已过期');
+    expect(container.textContent).not.toContain('行情可能已过期');
     expect(container.textContent).toContain('上海大智慧股份有限公司');
   });
 });
@@ -1392,5 +1413,13 @@ describe('今天炒什么卡', () => {
     expect(mount(createElement(TodayCard, props({
       id: TODAY_ID, card: cardView(TODAY_ID), data: ready({ items: [{}] }),
     }))).textContent).toContain('暂无数据');
+  });
+
+  it('stale 时照画旧值,提示交给外框的状态章', () => {
+    const container = mount(createElement(TodayCard, props({
+      id: TODAY_ID, card: cardView(TODAY_ID), data: ready(NEWS, true),
+    })));
+    expect(container.textContent).not.toContain('行情可能已过期');
+    expect(container.textContent).toContain('要闻标题 1');
   });
 });

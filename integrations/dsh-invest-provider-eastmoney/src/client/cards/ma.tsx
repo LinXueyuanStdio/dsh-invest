@@ -160,12 +160,11 @@ export function MaCard(props: HomeCardProps): ReactElement {
       <CardBody
         locale={props.locale}
         data={props.data}
-        ready={(value, stale) => {
+        ready={(value) => {
           const rows = eventsOf(value);
           if (rows === undefined || rows.length === 0) return stateBlock(t, 'state.empty');
           return (
             <>
-              {staleBlock(t, stale)}
               <div className="dsh-invest-eastmoney-ma-list" data-table="ma">
                 <div className="dsh-invest-eastmoney-ma-head">
                   <span className="dsh-invest-eastmoney-ma-date">{t('ma.date')}</span>

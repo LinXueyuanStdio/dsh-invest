@@ -236,14 +236,13 @@ export function LimitUpCard({ useQuoteBatch, ...props }: HomeCardProps): ReactEl
       <CardBody
         locale={props.locale}
         data={props.data}
-        ready={(value, stale) => {
+        ready={(value) => {
           const payload = limitUpOf(value);
           if (payload === undefined || payload.rows.length === 0) return stateBlock(t, 'state.empty');
           const rows = payload.rows.slice(0, CARD_ROWS);
           return (
             <>
               <CountLine count={payload.count} t={t} />
-              {staleBlock(t, stale)}
               {useQuoteBatch === undefined
                 ? <LimitUpTable rows={rows} t={t} openInstrument={props.openInstrument} />
                 : (
