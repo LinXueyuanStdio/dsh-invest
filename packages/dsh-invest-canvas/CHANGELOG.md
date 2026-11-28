@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- 画布铺满整个面板：不再吃一级导航条的内边距，导航的玻璃胶囊直接浮在方格上；
+  底部的缩放 / 只读 / 提示件按导航几何抬到横栏上方，窄屏也不会被盖住。
+
 ## 0.1.0
 
 - 第一版:多画布(`<workspace>/.dsh/invest/canvas/<slug>/layout.json`)、自由卡片与

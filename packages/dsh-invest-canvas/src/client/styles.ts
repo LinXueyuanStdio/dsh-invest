@@ -37,6 +37,8 @@ export const CANVAS_CSS = `
 }
 
 .dsh-invest-canvas-root {
+  /* 没有导航条时底部控制件回到原位；页面会按导航几何写这个值。 */
+  --dsh-invest-canvas-nav-bottom: 0px;
   position: relative;
   box-sizing: border-box;
   display: flex;
@@ -812,7 +814,7 @@ export const CANVAS_CSS = `
 .dsh-invest-canvas-zoom {
   position: absolute;
   right: 12px;
-  bottom: 12px;
+  bottom: calc(12px + var(--dsh-invest-canvas-nav-bottom, 0px));
   display: flex;
   align-items: center;
   gap: 1px;
@@ -853,7 +855,7 @@ export const CANVAS_CSS = `
 .dsh-invest-canvas-readonly-chip {
   position: absolute;
   left: 12px;
-  bottom: 12px;
+  bottom: calc(12px + var(--dsh-invest-canvas-nav-bottom, 0px));
   padding: 3px 8px;
   border: 1px solid var(--canvas-line);
   border-radius: 999px;
@@ -865,7 +867,7 @@ export const CANVAS_CSS = `
 .dsh-invest-canvas-notice {
   position: absolute;
   left: 50%;
-  bottom: 18px;
+  bottom: calc(18px + var(--dsh-invest-canvas-nav-bottom, 0px));
   transform: translateX(-50%);
   max-width: min(560px, calc(100% - 32px));
   padding: 6px 10px;
