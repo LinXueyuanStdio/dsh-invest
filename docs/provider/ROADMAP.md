@@ -66,7 +66,7 @@
 | **P0** | `provider-ecb` | dataset ×3 | 欧元区利率 / HICP | ECB SDMX | 免 | 11 | **已落**（2026-11-28，25 用例；HICP 上游停用待跟进） |
 | **P0** | `provider-bis` | dataset ×4 | 政策利率 / 信贷缺口 / 房价 / REER | BIS SDMX | 免 | 11 | **已落**（2026-11-28，18 用例 + 真实读取） |
 | **P0** | `provider-worldbank` | dataset ×1 | 商品月度价（1960 起） | World Bank Pink Sheet | 免 | 13 | **已落**（2026-11-28，22 用例 + 真实读取） |
-| **P0** | `provider-sec` | detail venue + dataset | 美股公告 + XBRL | SEC EDGAR | 免 | 7 / 6 | 待开工（2026-11-28） |
+| **P0** | `provider-sec` | detail venue + dataset | 美股公告 + XBRL | SEC EDGAR | 免 | 7 / 6 | **已落**（2026-11-28，61 用例 + 真实读取） |
 | P1 | `provider-kalshi` | venue（行情 + 执行） | 预测市场第二家 | Kalshi | 账户 | 21 | 待定（缺行情端点） |
 | P1 | `provider-defillama` | dataset ×2–3 | DeFi TVL / 稳定币 | DeFiLlama | 免 | — | 待排期（2026-11-28） |
 | P1 | `provider-dexscreener` | dataset ×1 | DEX 交易对 | DexScreener | 免 | — | 待排期（2026-11-28） |
@@ -200,7 +200,9 @@
 | 上游 | `data.sec.gov/submissions/CIK{cik}.json`、`data.sec.gov/api/xbrl/companyconcept/CIK{cik}/{taxonomy}/{tag}.json`、`www.sec.gov/files/company_tickers.json` |
 | 形状 | 公告：`NewsFeed`（日期 + 表单类型 + accession + 原文链接）；XBRL：`(concept, limit) -> [{ end, value, fy, fp, form }]` |
 | 坑 | ① **不要接 `companyfacts` 全量**（AAPL 实测 3.86 MB，我们的 `fetchJson` 全量进内存，dataset 载荷上限 512 KiB）→ 只用 `companyconcept`；② SEC 要带联系方式的 UA，用 `fetchJson` 的 `headers` 覆盖；③ Fincept 的「内部人交易」只是 Form 4 索引、「机构持仓」明确未实现 → 我们只做公告列表与原文链接；④ `accepts` 要认美股 venue 白名单（`fmp` / `fmp-1d` / `yahoo.us` / `polygon` / `twelvedata` / `alpaca` / `tiingo`）；⑤ 公告是流，游标用 accession / filingDate |
-| 验收 | AAPL 详情页公告 tab 出最近 20 条 10-K/10-Q/8-K，点开是 sec.gov 原文；`sec:xbrl` 取 `NetIncomeLoss` 至少 8 个季度 |
+| 验收 | AAPL 详情页公告 tab 能翻页，点开是 sec.gov 原文；`sec:xbrl` 取 `NetIncomeLoss` 至少 8 个季度 |
+| 状态 | **已落**（2026-11-28）：61 个用例（conformance 12 / detail 25 / xbrl 23 / index 1）；AAPL 前 100 条含 10-K/10-Q/8-K，`NetIncomeLoss` 取回 40 个点（末值 132,175,000,000） |
+| 实测补丁 | ① 前 20 条以 Form 4/144 为主（AAPL 的 10-Q 在 #49），验收别写「最近 20 条含 10-Q」；② `BRK.B` 在上游是 `BRK-B`，查表做了点/连字符互查；③ Archives 链接要**去前导零**的 CIK（补零会 301）；④ UA 带 URL 会 403，必须带邮箱 |
 | 依赖 / 体量 | 零依赖；900–1200 行（参照 `cninfo` 764） |
 | 开工前置 | 定「美股 venue 白名单」写在哪（包里常量，还是读核心的 venue 注册表）—— 前者简单，后者会引入一次跨包读取 |
 
@@ -336,4 +338,5 @@
 | 2026-11-28 | 插件页新增 `futures`（期货）组，`cftc` 归它；`macro`（宏观）与第一张宏观卡一起加，两者不合并。 |
 | 2026-11-28 | `provider-federal-reserve` / `provider-ecb` / `provider-bis` 落地；`macro` 组随之出现。ECB 的 `ICP` flow 被上游停用，记为跟进项。 |
 | 2026-11-28 | `provider-cboe`（venue + `cboe:vix`）与 `provider-worldbank`（`worldbank:commodities`）落地；P0 七张卡全部转已落。 |
+| 2026-11-28 | `provider-sec`（detail `announcements` + `profile` + `sec:xbrl`）落地，P0 收口。 |
 | 2026-11-28 | 第二版：按「一包一供应方」拆包 —— `provider-macro` 拆成 `federal-reserve` / `ecb` / `bis`，`provider-crypto-alt` 拆成 `alternative-me` / `blockchain-com`，`forex-calendar` 改名 `forex-factory`；P0 变七卡。 |

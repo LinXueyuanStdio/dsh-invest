@@ -74,6 +74,7 @@
     "dsh-invest-provider-bis": "workspace:^",
     "dsh-invest-provider-cboe": "workspace:^",
     "dsh-invest-provider-worldbank": "workspace:^",
+    "dsh-invest-provider-sec": "workspace:^",
     "dsh-invest-provider-cninfo": "workspace:^",
     "dsh-invest-provider-coindesk": "workspace:^",
     "dsh-invest-provider-coingecko": "workspace:^",

@@ -229,6 +229,7 @@ Polymarket 的**永续**站是另一个产品:它由 ccxt provider 以 venue `cc
 
 | 名称  | 供应商插件包 | 功能支持 |
 | ---- | ------------ | --- |
+| [SEC EDGAR](https://www.sec.gov/edgar) | [dsh-invest-provider-sec](./integrations/dsh-invest-provider-sec) | 美股上市公司公告(详情面板 `公告` tab)与 XBRL 单指标 dataset(免 Key) |
 | 巨潮资讯 | [dsh-invest-provider-cninfo](./integrations/dsh-invest-provider-cninfo) | 沪深京上市公司公告(详情面板 `公告` tab,按标的检索) |
 | [CoinDesk](https://www.coindesk.com) | [dsh-invest-provider-coindesk](./integrations/dsh-invest-provider-coindesk) | 加密资讯 RSS(详情面板 `资讯` tab,免 Key) |
 | [The Block](https://www.theblock.co) | [dsh-invest-provider-theblock](./integrations/dsh-invest-provider-theblock) | 加密资讯 RSS(详情面板 `资讯` tab,免 Key) |

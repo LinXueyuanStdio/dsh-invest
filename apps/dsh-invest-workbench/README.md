@@ -23,6 +23,7 @@ dsh-invest                 内核(路由 / 数据服务面 / 窗口管理器 / �
 ├─ dsh-invest-provider-ecb               欧洲央行(收益率曲线 / 关键利率 / HICP,dataset)
 ├─ dsh-invest-provider-bis               国际清算银行(政策利率 / 信贷缺口 / 房价 / REER,dataset)
 ├─ dsh-invest-provider-cboe              Cboe 指数日线(VIX 等,venue)与最新截面(dataset)
+├─ dsh-invest-provider-sec               SEC EDGAR 美股公告 + XBRL 单指标(detail + dataset)
 ├─ dsh-invest-provider-worldbank         World Bank 商品月度价(dataset)
 ├─ dsh-invest-provider-cftc              CFTC 期货持仓报告(dataset)
 ├─ dsh-invest-provider-ths               同花顺人气热榜(发现页 dataset)

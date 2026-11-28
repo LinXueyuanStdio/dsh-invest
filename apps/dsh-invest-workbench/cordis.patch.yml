@@ -71,6 +71,10 @@
     - id: dsh-invest-provider-bis
       name: dsh-invest-provider-bis
 
+    # ── 美股公告:SEC EDGAR(detail `announcements` + dataset,免 Key)────────
+    - id: dsh-invest-provider-sec
+      name: dsh-invest-provider-sec
+
     # ── 期货/商品:World Bank 商品月度价(dataset,免 Key)─────────────────────
     - id: dsh-invest-provider-worldbank
       name: dsh-invest-provider-worldbank
