@@ -61,6 +61,19 @@ describe('CardFrame', () => {
     await click(items[1]);
     expect(onSelectVariant).toHaveBeenCalledWith('b:global');
   });
+  it('renders a card view from an older host that has no variants', () => {
+    const legacy: Record<string, unknown> = { ...cardOf() };
+    delete legacy['variants'];
+    mounted = mount(createElement(CardFrame, {
+      card: legacy as unknown as HomeCardView,
+      openable: false,
+      onOpen: () => undefined,
+      onSelectVariant: () => undefined,
+    }));
+    expect(mounted.query('article')).not.toBeNull();
+    expect(mounted.query('.dsh-invest-home-card-variant')).toBeNull();
+  });
+
   it('renders an article with an accessible title button and a status dot', () => {
     mounted = mount(createElement(CardFrame, {
       card: cardOf(),
