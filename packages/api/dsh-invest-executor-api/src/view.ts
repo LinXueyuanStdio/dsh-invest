@@ -844,8 +844,13 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
    */
   const sliceOf = (account: AccountView): PortfolioSlice => {
     const rows = book.positions.filter((position) => position.accountId === account.accountId);
+    /*
+     * 纸上账户一出生就是空仓，没有 book 也能断言 0；实盘/测试网没有 book 是
+     * 「还没读到账户」，不能把未知写成 0 —— 那会让用户以为没有敞口。
+     */
+    const unknown = rows.length === 0 && snapshot.book === undefined && account.mode !== 'paper';
     const total = (pick: (position: PositionView) => string | undefined): string => {
-      if (rows.length === 0) return '0.00';
+      if (rows.length === 0) return unknown ? '' : '0.00';
       const values = rows.map(pick);
       if (values.some((value) => value === undefined)) return '';
       return values.reduce<number>((sum, value) => sum + (Number(value) || 0), 0).toFixed(2);
