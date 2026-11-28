@@ -346,9 +346,9 @@ HTTP 入口解析失败给 400（`routes.ts:1279,1796,1878`）。这部分**不�
 |---|---|---|---|---|
 | CF-1 | `ExecutorFactory` 加 `marketType?: MarketKey`（+ `timeframe?`） | `host/trading/executors.ts:290-298`；生产端 `host/invest/execution.ts:26-36` 手里已有 `market` | 工厂派生时原样写 `market` | `executor-host.ts:17`（`marketSegmentOf(factory.id)`）、`executor-host.ts:26-29`（market+kind）、`execution-kind.ts:14` 的「跳过 `1d`」启发式 |
 | CF-2 | `TradingAccount` 加 `venue?: string`、`marketType?: string` | `shared/trading/types.ts:185-218`；账户卡生成处（`binance-exchange.ts` 一带）与 `parseAccount`（`shared/trading/schema.ts:133-173`） | 执行器/工厂的 `venue`、`marketType` | `order-panel.ts:105-111`（`executorVenueOf`）、`session-launcher.tsx:372,379`、`session-workspace.tsx:791-796`、`executor-ticket.tsx:59,106` |
-| CF-3 | `ExecutorInfo` 的 `venue`/`mode`/`kind` **已存在**（`client/trading-api.ts:176-226`，host 在 `routes.ts:603-605` 无条件发出） | 无需改，只需删客户端兜底 | — | `executor-match.ts:105,107`、`executor-ticket.tsx:51`、`session-launcher.tsx:148,197,353`、`strategy-manage.tsx:76`、`executor-host.ts:21` 的 `??` 右侧 |
+| CF-3 | `ExecutorInfo` 的 `venue`/`mode`/`kind` **已存在**（`client/trading-api.ts:176-226`，host 先推导（`routes.ts:518-522`）再在 `routes.ts:603-605` 发出） | 无需改，只需删客户端兜底 | — | `executor-match.ts:105,107`、`executor-ticket.tsx:51`、`session-launcher.tsx:148,197,353`、`strategy-manage.tsx:76`、`executor-host.ts:21` 的 `??` 右侧 |
 | CF-4 | `TradingExecutor.mode` 改为注册期归一（或加 `kind?: string`），`kind` 只在一处从显式字段算 | `executors.ts:36-105`；`kindOfMarket`（`execution-kind.ts:19`） | 注册时校验/补齐 | `routes.ts:586`、`index.ts:4108`、`index.ts:5066`、`runtime.ts:2049` 之外的 `kindOfExecutorId(...)` |
-| CF-5 | session header 的 `accounts[].venue/kind/pluginId` **已存在**（`header.ts:54-56`） | 生产端 `index.ts:4103-4110` 改为读 `executor-factory/registry`（`execution.accounts` 里也自带 `venue`，见 `index.ts:4093-4100`） | 注册表查到的 `venue`/`kind` | `index.ts:4105,4109` 的 `executorId.split(':')[1] ?? 'unknown'`；查不到应让创建失败，而不是写 `'unknown'` |
+| CF-5 | **字段已经在 wire 上，只是被解析器丢了**：浏览器建会话时每个账户都带 `venue/kind/pluginId/accountRef`（`session-launcher.tsx:352-380`），`parseExecutionInput` 只留 `{executorId, initialCash, leverage}`（`shared/trading/schema.ts:278-297`），host 于是只能从 id 再猜（`index.ts:4103-4110`），最后写进 header（`header.ts:54-56` 本来就收 `venue/pluginId/kind`） | 三步：给 `CreateExecutorSessionExecution` 的 paper 账户声明可选 `venue?/kind?/pluginId?`（`shared/trading/types.ts:49-60`）→ 解析时保留 → header 直接用；缺失才查注册表 | 浏览器已有的 `target.venue`/`kind` | `index.ts:4105,4109` 的 `executorId.split(':')[1] ?? 'unknown'`；查不到应让创建失败，而不是写 `'unknown'` |
 | CF-6 | `binance-rest.ts:270` 改读 `TradingAccount.market`（字段已存在，`types.ts:214-215`） | `provider-binance/src/host/binance-rest.ts:270` | 探针账户补 `market` | 该行 `account.executorId.split(':')[2]` |
 | CF-7 | `executorIdOf` 进 `shared/trading/executor-id.ts` 并从 `dsh-invest/identity` 值导出，provider 一律用它拼（现在 10 处手拼 + 构造器零调用） | `executors.ts:23`；10 个 provider 手拼处 | — | 不是删解析，是**让编码可逆**：构造器拒绝 `:` 形态的二义性（否则 CF-1 之外永远要猜） |
 
@@ -402,7 +402,7 @@ HTTP 入口解析失败给 400（`routes.ts:1279,1796,1878`）。这部分**不�
 1. **CF-8 + CF-9**（详情目标结构化）→ 删 ~17 处，且 D1 的两个 bug 顺手消失（自选点击与
    图表同步都能拿到结构化身份）。
 2. **CF-16 + CF-17 + CF-18 + CF-19**（湖的身份列）→ 删 8 处，且去掉纸面取价热路径的全表解析。
-3. **CF-1 + CF-2 + CF-3**（执行器/账户字段）→ 删 ~13 处，且 `execution-kind` 的启发式可删。
+3. **CF-1 + CF-2 + CF-3 + CF-5**（执行器/账户字段）→ 删 ~14 处，且 `execution-kind` 的启发式可删。
 4. **CF-12**（报价切面结构化）→ 删 4 个 provider 的剥前缀。
 5. **CF-10 + CF-21 + CF-22**（自选/界面契约）→ 删 5 处，修列分类错误。
 6. **CF-11 + CF-13 + CF-14**（进程内往返与候选）→ 删 4 处。
