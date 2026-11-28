@@ -1,0 +1,179 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createElement, type ReactElement } from 'react';
+import type { InvestDataApi } from 'dsh-invest/client/service';
+import { RankingPanel } from '../../../src/client/rankings/panel.tsx';
+import type { RankingEntry, RankingPanelComponent, RankingPanelProps } from '../../../src/client/rankings/types.ts';
+import { DICT_ZH } from '../../../src/client/i18nZh.ts';
+import { flush, mount, type Mounted } from '../helpers/kit.ts';
+
+let mounted: Mounted | undefined;
+
+afterEach(() => {
+  mounted?.unmount();
+  mounted = undefined;
+  vi.restoreAllMocks();
+});
+
+class FakeIntersectionObserver {
+  static instances: FakeIntersectionObserver[] = [];
+  readonly observe = vi.fn();
+  readonly disconnect = vi.fn();
+  private readonly callback: IntersectionObserverCallback;
+  constructor(callback: IntersectionObserverCallback) {
+    this.callback = callback;
+    FakeIntersectionObserver.instances.push(this);
+  }
+  trigger(): void {
+    this.callback([{ isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+  }
+}
+
+const ENTRY: RankingEntry = {
+  id: 'demo:rows',
+  label: { zh: '涨幅', en: 'Gainers' },
+  category: 'a-share',
+  dataset: { id: 'demo:rows' },
+  itemsPath: 'items',
+  row: { idPath: 'id', namePath: 'name' },
+  columns: [{ key: 'c', label: { zh: '涨跌', en: 'Change' }, path: 'changePct', kind: 'percent', tone: 'change' }],
+  instrumentOf: (row) => ({ id: `inst:${String(row['id'])}`, name: String(row['name']) }),
+};
+
+const COMPONENT: RankingPanelComponent = Object.assign(
+  (props: RankingPanelProps) => props.renderDefault(),
+  { ranking: ENTRY },
+);
+
+interface Fake {
+  readonly api: InvestDataApi;
+  readonly subscribe: ReturnType<typeof vi.fn>;
+  readonly off: ReturnType<typeof vi.fn>;
+  emit(data: unknown): void;
+  fail(error: unknown): void;
+}
+
+function makeData(): Fake {
+  let onData: ((event: { data: unknown; asOf: number }) => void) | undefined;
+  let onError: ((error: unknown) => void) | undefined;
+  const off = vi.fn();
+  const subscribe = vi.fn((_d: string, _p: unknown, next: typeof onData, error?: typeof onError) => {
+    onData = next;
+    onError = error;
+    return off;
+  });
+  return {
+    api: {
+      subscribe: subscribe as unknown as InvestDataApi['subscribe'],
+      refresh: vi.fn(),
+      peek: vi.fn(),
+      status: () => 'live' as const,
+    },
+    subscribe,
+    off,
+    emit(data) { onData?.({ data, asOf: Date.parse('2026-11-28T15:30:00+08:00') }); },
+    fail(error) { onError?.(error); },
+  };
+}
+
+function render(fake: Fake, options: {
+  readonly entry?: RankingEntry;
+  readonly component?: RankingPanelComponent;
+  readonly openInstrument?: (id: string, template?: string, name?: string) => void;
+} = {}): Mounted {
+  return mount(createElement(RankingPanel, {
+    entry: options.entry ?? ENTRY,
+    component: options.component ?? COMPONENT,
+    pageActive: true,
+    categoryActive: true,
+    locale: 'zh',
+    data: fake.api,
+    openInstrument: options.openInstrument ?? (() => undefined),
+  }));
+}
+
+describe('榜单面板', () => {
+  beforeEach(() => {
+    FakeIntersectionObserver.instances = [];
+    (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver = FakeIntersectionObserver;
+  });
+
+  it('ready 画名次/名称/涨跌，行数不足一段时表尾说全部加载', async () => {
+    const fake = makeData();
+    mounted = render(fake);
+    await flush(() => {
+      fake.emit({ items: [
+        { id: 'a', name: '九阳股份', changePct: 3.7 },
+        { id: 'b', name: '华胜天成', changePct: -1.2 },
+      ] });
+    });
+    expect(mounted.queryAll('.dsh-invest-home-ranking-row')).toHaveLength(2);
+    expect(mounted.text()).toContain('九阳股份');
+    expect(mounted.text()).toContain('+3.70%');
+    expect(mounted.text()).toContain(DICT_ZH['ranking.allLoaded'].replace('{count}', '2'));
+  });
+
+  it('行点击走 openInstrument', async () => {
+    const fake = makeData();
+    const open = vi.fn();
+    mounted = render(fake, { openInstrument: open });
+    await flush(() => { fake.emit({ items: [{ id: 'a', name: 'A', changePct: 1 }] }); });
+    (mounted.query('.dsh-invest-home-ranking-row') as HTMLElement).click();
+    expect(open).toHaveBeenCalledWith('inst:a', undefined, 'A');
+  });
+
+  it('首帧未到时画骨架，不画空列表', () => {
+    const fake = makeData();
+    mounted = render(fake);
+    expect(mounted.query('.dsh-invest-home-ranking-skeleton')).not.toBeNull();
+    expect(mounted.text()).toContain(DICT_ZH['ranking.loading']);
+  });
+
+  it('失败且有重试', async () => {
+    const fake = makeData();
+    mounted = render(fake);
+    await flush(() => { fake.fail(new Error('上游限速')); });
+    expect(mounted.text()).toContain('上游限速');
+    expect(mounted.text()).toContain(DICT_ZH['card.retry']);
+    await flush(() => { (mounted!.query('.dsh-invest-home-ranking-retry') as HTMLElement).click(); });
+    expect(fake.subscribe).toHaveBeenCalledTimes(2);
+  });
+
+  it('空数据说暂无数据', async () => {
+    const fake = makeData();
+    mounted = render(fake);
+    await flush(() => { fake.emit({ items: [] }); });
+    expect(mounted.text()).toContain(DICT_ZH['ranking.noData']);
+  });
+
+  it('载荷点名 unavailable 时说数据暂不可用', async () => {
+    const fake = makeData();
+    const entry: RankingEntry = {
+      ...ENTRY,
+      itemsPath: 'industry',
+      unavailablePath: 'unavailable',
+      section: 'industry',
+    };
+    const component: RankingPanelComponent = Object.assign(
+      (props: RankingPanelProps) => props.renderDefault(),
+      { ranking: entry },
+    );
+    mounted = render(fake, { entry, component });
+    await flush(() => { fake.emit({ industry: [], unavailable: ['industry'] }); });
+    expect(mounted.text()).toContain(DICT_ZH['ranking.unavailable']);
+  });
+
+  it('超过一段时先画一段，滚到底再补到全部', async () => {
+    const fake = makeData();
+    mounted = render(fake);
+    await flush(() => {
+      fake.emit({ items: Array.from({ length: 25 }, (_, index) => ({
+        id: `s${index}`, name: `S${index}`, changePct: index,
+      })) });
+    });
+    expect(mounted.queryAll('.dsh-invest-home-ranking-row')).toHaveLength(20);
+    expect(mounted.text()).not.toContain(DICT_ZH['ranking.allLoaded'].replace('{count}', '25'));
+    await flush(() => { FakeIntersectionObserver.instances.at(-1)?.trigger(); });
+    expect(mounted.queryAll('.dsh-invest-home-ranking-row')).toHaveLength(25);
+    expect(mounted.text()).toContain(DICT_ZH['ranking.allLoaded'].replace('{count}', '25'));
+  });
+});
