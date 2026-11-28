@@ -7,7 +7,7 @@
  * @module dsh-invest/client/update/request
  */
 
-import type { InvestUpdateSnapshot } from '../../shared/update.ts';
+import { DEFAULT_UPDATE_CHANNEL, isUpdateChannel, type InvestUpdateSnapshot } from '../../shared/update.ts';
 import { withSessionHeader } from '../session.ts';
 
 /** 默认超时:一次检查可能包含多次 registry 查询。 */
@@ -82,6 +82,8 @@ export function createUpdateRequest(options: {
     }
     return {
       check: check as unknown as InvestUpdateSnapshot['check'],
+      // 老宿主的响应没有这个字段:按正式版处理(它本来也只有正式版)。
+      channel: isUpdateChannel(body['channel']) ? body['channel'] : DEFAULT_UPDATE_CHANNEL,
       checkedAt: typeof body['checkedAt'] === 'number' ? body['checkedAt'] : Date.now(),
       cached: body['cached'] === true,
     };

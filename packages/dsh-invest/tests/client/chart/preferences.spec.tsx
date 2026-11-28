@@ -40,17 +40,27 @@ interface Rendered {
 }
 
 /** 假的更新面:测试直接摆状态,不跑真 store。 */
-function makeUpdate(initial: InvestUpdateState = { phase: 'idle', allowed: true }): {
+/** 用例只关心自己那几项;通道字段在这里补默认值。 */
+type UpdateStateInput = Omit<InvestUpdateState, 'channel' | 'channelWritable' | 'channelSwitching'>
+  & Partial<Pick<InvestUpdateState, 'channel' | 'channelWritable' | 'channelSwitching'>>;
+
+function withChannel(state: UpdateStateInput): InvestUpdateState {
+  return { channel: 'stable', channelWritable: true, channelSwitching: false, ...state };
+}
+
+function makeUpdate(initial: UpdateStateInput = { phase: 'idle', allowed: true }): {
   face: InvestUpdateFace;
-  set(state: InvestUpdateState): void;
+  set(state: UpdateStateInput): void;
   check: ReturnType<typeof vi.fn>;
   start: ReturnType<typeof vi.fn>;
+  setChannel: ReturnType<typeof vi.fn>;
 } {
-  let state = initial;
+  let state = withChannel(initial);
   const listeners = new Set<() => void>();
   const emit = (): void => { for (const listener of [...listeners]) listener(); };
   const check = vi.fn(async () => {});
   const start = vi.fn(async () => {});
+  const setChannel = vi.fn(async () => {});
   return {
     face: {
       subscribe(listener) {
@@ -63,10 +73,12 @@ function makeUpdate(initial: InvestUpdateState = { phase: 'idle', allowed: true 
       dismiss: vi.fn(),
       dispose: vi.fn(),
       setAllowed(allowed) { state = { ...state, allowed }; emit(); },
+      setChannel,
     },
-    set(next) { state = next; emit(); },
+    set(next) { state = withChannel(next); emit(); },
     check,
     start,
+    setChannel,
   };
 }
 
@@ -435,6 +447,7 @@ describe('关于页', () => {
       allowed: true,
       check: {
         check: { state: 'up-to-date', bundle: { name: 'dsh-invest-workbench', title: { zh: '大烧货投资' }, installed: '0.2.1' } },
+        channel: 'stable',
         checkedAt: 1,
         cached: true,
       },
@@ -460,6 +473,7 @@ describe('关于页', () => {
           bundle: { name: 'dsh-invest-workbench', installed: '0.2.0' },
           latest: '0.2.1',
         },
+        channel: 'stable',
         checkedAt: 1,
         cached: false,
       },
@@ -490,6 +504,7 @@ describe('关于页', () => {
           latest: '0.3.0',
           required: '>=0.3.0',
         },
+        channel: 'stable',
         checkedAt: 1,
         cached: false,
       },
@@ -507,6 +522,60 @@ describe('关于页', () => {
     await tab(DICT_ZH['prefs.tab.about']);
     expect(q('.dsh-invest-dialog-update').textContent)
       .toContain(interpolate(DICT_ZH['prefs.about.failed'], { message: 'registry offline' }));
+    view.unmount();
+  });
+
+  it('显示更新通道;切到预览版会调 setChannel', async () => {
+    const update = makeUpdate({ phase: 'up-to-date', allowed: true });
+    const { view } = render({ update: update.face });
+    await tab(DICT_ZH['prefs.tab.about']);
+    const group = q('.dsh-invest-dialog-channel');
+    expect(group.textContent).toContain(DICT_ZH['prefs.about.channel']);
+    const trigger = group.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
+    expect(trigger).not.toBeNull();
+    expect(trigger!.textContent).toContain(DICT_ZH['prefs.about.channelStable']);
+    await click(trigger!);
+    const items = qa('[role="menuitem"]');
+    const preview = items.find((item) => item.textContent === DICT_ZH['prefs.about.channelLatestTag']);
+    expect(preview).toBeDefined();
+    await click(preview!);
+    expect(update.setChannel).toHaveBeenCalledWith('latest');
+    view.unmount();
+  });
+
+  it('通道不可写时选择按钮禁用', async () => {
+    const update = makeUpdate({ phase: 'up-to-date', allowed: true, channelWritable: false });
+    const { view } = render({ update: update.face });
+    await tab(DICT_ZH['prefs.tab.about']);
+    const trigger = q('.dsh-invest-dialog-channel').querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
+    expect(trigger?.disabled).toBe(true);
+    view.unmount();
+  });
+
+  it('预览通道:更新按钮与确认文案都标出「预览版」', async () => {
+    const update = makeUpdate({
+      phase: 'available',
+      allowed: true,
+      channel: 'latest',
+      check: {
+        check: {
+          state: 'available',
+          bundle: { name: 'dsh-invest-workbench', installed: '0.2.0' },
+          latest: '0.2.1',
+        },
+        channel: 'latest',
+        checkedAt: 1,
+        cached: false,
+      },
+    });
+    const { view } = render({ update: update.face });
+    await tab(DICT_ZH['prefs.tab.about']);
+    const updateNow = [...q('.dsh-invest-dialog-update').querySelectorAll<HTMLButtonElement>('.dsh-invest-dialog-button')]
+      .find((one) => one.textContent === interpolate(DICT_ZH['prefs.about.updateNowPreview'], { version: '0.2.1' }));
+    expect(updateNow).toBeDefined();
+    await click(updateNow!);
+    expect(q('.dsh-invest-dialog-update-confirm').textContent)
+      .toContain(interpolate(DICT_ZH['prefs.about.updateConfirmPreview'], { from: '0.2.0', to: '0.2.1' }));
     view.unmount();
   });
 

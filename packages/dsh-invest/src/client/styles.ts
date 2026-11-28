@@ -5008,6 +5008,28 @@ const CSS = `
   text-decoration: underline;
 }
 
+.dsh-invest-dialog-channel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 10px;
+}
+
+.dsh-invest-dialog-channel-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dsh-invest-dialog-channel-title {
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
 .dsh-invest-dialog-update {
   display: flex;
   flex-direction: column;

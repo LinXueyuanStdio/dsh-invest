@@ -23,9 +23,9 @@ function bundle(overrides: Record<string, unknown> = {}): Record<string, unknown
   };
 }
 
-/** 一条版本记录。 */
+/** 一条版本记录;默认属于正式通道(`latest` tag)。 */
 function version(value: string, overrides: Partial<InvestUpdateVersion> = {}): InvestUpdateVersion {
-  return { version: value, prerelease: false, bundle: true, ...overrides };
+  return { version: value, prerelease: false, bundle: true, tags: ['latest'], ...overrides };
 }
 
 /** 管理器替身:记录调用次数。 */
@@ -76,7 +76,7 @@ describe('pickInvestBundle', () => {
 
 describe('pickUpdateTarget', () => {
   it('取第一个稳定、未弃用、声明 bundle、兼容的版本', () => {
-    expect(pickUpdateTarget([version('0.3.0'), version('0.2.9')])).toEqual({ kind: 'target', version: '0.3.0' });
+    expect(pickUpdateTarget([version('0.3.0'), version('0.2.9')], 'stable')).toEqual({ kind: 'target', version: '0.3.0' });
   });
 
   it('跳过预发布、弃用与没声明 bundle 的版本', () => {
@@ -85,26 +85,43 @@ describe('pickUpdateTarget', () => {
       version('0.3.0', { deprecated: 'broken' }),
       version('0.2.5', { bundle: false }),
       version('0.2.4'),
-    ])).toEqual({ kind: 'target', version: '0.2.4' });
+    ], 'stable')).toEqual({ kind: 'target', version: '0.2.4' });
   });
 
   it('更高的版本被 DSH 拒绝时,选更低的兼容版本而不是报错', () => {
     expect(pickUpdateTarget([
       version('0.3.0', { incompatible: { runtimeVersion: '0.2.0', requirements: { 'engines.dsh': '>=0.3.0' } } }),
       version('0.2.9'),
-    ])).toEqual({ kind: 'target', version: '0.2.9' });
+    ], 'stable')).toEqual({ kind: 'target', version: '0.2.9' });
   });
 
   it('只有不兼容的稳定版时回答 blocked(带要求)', () => {
     expect(pickUpdateTarget([
       version('0.3.0', { incompatible: { runtimeVersion: '0.2.0', requirements: { 'engines.dsh': '>=0.3.0' } } }),
       version('0.3.1', { prerelease: true }),
-    ])).toEqual({ kind: 'blocked', version: '0.3.0', required: '>=0.3.0', runtimeVersion: '0.2.0' });
+    ], 'stable')).toEqual({ kind: 'blocked', version: '0.3.0', required: '>=0.3.0', runtimeVersion: '0.2.0' });
   });
 
   it('没有可装的版本', () => {
-    expect(pickUpdateTarget([])).toEqual({ kind: 'none' });
-    expect(pickUpdateTarget([version('0.3.0', { prerelease: true })])).toEqual({ kind: 'none' });
+    expect(pickUpdateTarget([], 'stable')).toEqual({ kind: 'none' });
+    expect(pickUpdateTarget([version('0.3.0', { prerelease: true })], 'stable')).toEqual({ kind: 'none' });
+  });
+
+  it('通道归属只看 dist-tag:候选版本对正式通道不可见', () => {
+    const candidate = version('0.3.0', { tags: ['next'] });
+    const stable = version('0.2.1');
+    expect(pickUpdateTarget([candidate, stable], 'stable')).toEqual({ kind: 'target', version: '0.2.1' });
+    expect(pickUpdateTarget([candidate, stable], 'latest')).toEqual({ kind: 'target', version: '0.3.0' });
+  });
+
+  it('正式 tag 上的预发布版本号也不报价', () => {
+    expect(pickUpdateTarget([version('0.3.0', { prerelease: true, tags: ['latest'] })], 'stable'))
+      .toEqual({ kind: 'none' });
+  });
+
+  it('没有 tag 的版本不属于任何通道', () => {
+    expect(pickUpdateTarget([version('0.3.0', { tags: [] })], 'stable')).toEqual({ kind: 'none' });
+    expect(pickUpdateTarget([version('0.3.0', { tags: [] })], 'latest')).toEqual({ kind: 'none' });
   });
 });
 
@@ -250,6 +267,72 @@ describe('createInvestUpdateService', () => {
     const service = createInvestUpdateService({ manager: () => fake, now: () => 1 });
     await Promise.all([service.check(), service.check(), service.check({ force: true })]);
     expect(fake.calls.versions).toHaveLength(1);
+  });
+
+  it('正式通道看不到只存在于 next 的版本', async () => {
+    const service = createInvestUpdateService({
+      manager: () => manager({
+        versions: {
+          status: 'listed',
+          installed: '0.2.0',
+          versions: [
+            { version: '0.3.0', prerelease: false, bundle: true, tags: ['next'] },
+            { version: '0.2.1', prerelease: false, bundle: true, tags: ['latest'] },
+          ],
+        },
+      }),
+      channel: () => 'stable',
+    });
+    await expect(service.check()).resolves.toMatchObject({
+      channel: 'stable',
+      check: { state: 'available', latest: '0.2.1' },
+    });
+  });
+
+  it('候选通道拿到 next 上的版本,结论带上通道', async () => {
+    const service = createInvestUpdateService({
+      manager: () => manager({
+        versions: {
+          status: 'listed',
+          installed: '0.2.0',
+          versions: [{ version: '0.3.0', prerelease: false, bundle: true, tags: ['next'] }],
+        },
+      }),
+      channel: () => 'latest',
+    });
+    await expect(service.check()).resolves.toMatchObject({
+      channel: 'latest',
+      check: { state: 'available', latest: '0.3.0' },
+    });
+  });
+
+  it('缓存按通道隔离:换通道必然重回 registry', async () => {
+    let channel: 'stable' | 'latest' = 'stable';
+    let clock = 1_000;
+    const calls: string[] = [];
+    const versions = {
+      status: 'listed',
+      installed: '0.2.0',
+      versions: [
+        { version: '0.3.0', prerelease: false, bundle: true, tags: ['next'] },
+        { version: '0.2.1', prerelease: false, bundle: true, tags: ['latest'] },
+      ],
+    };
+    const service = createInvestUpdateService({
+      manager: () => ({
+        async listBundles() { calls.push('bundles'); return [bundle()]; },
+        async listVersions(name: string) { calls.push(name); return versions; },
+      }),
+      channel: () => channel,
+      now: () => clock,
+    });
+    await expect(service.check()).resolves.toMatchObject({ channel: 'stable', check: { latest: '0.2.1' } });
+    clock += 10;
+    // 同通道再查:缓存命中,不再问 registry。
+    await expect(service.check()).resolves.toMatchObject({ cached: true, channel: 'stable' });
+    channel = 'latest';
+    await expect(service.check()).resolves.toMatchObject({ cached: false, channel: 'latest', check: { latest: '0.3.0' } });
+    expect(calls.filter((call) => call === 'dsh-invest-workbench')).toHaveLength(2);
   });
 
   it('bundle 列表抛错 → 可读 error,不 reject', async () => {

@@ -16,9 +16,11 @@
  *     —— 所以两次真发布之间至少隔 2 秒;
  *   · 报失败**不等于**没落地 —— 所以每次重试前都重读 registry,同 integrity 即算成功。
  */
-import { join } from 'node:path';
 import { attempt, attemptEchoed, npmCommand } from './process.mjs';
-import { integrityOf, packedManifest, readPublishOrder } from './tarball.mjs';
+import {
+  CHANNEL_TAGS, channelPublishProblem, isPrerelease, parseChannel, tagOfChannel,
+} from './channels.mjs';
+import { integrityOf, packedMembers } from './tarball.mjs';
 
 /**
  * 三态查询问哪个 registry。
@@ -169,13 +171,21 @@ async function publishTarball(member, distTag, deps) {
 
 /**
  * 按顺序上传一个打包目录。
+ *
+ * `channel` 与 `distTag` 互斥:前者带通道判据(正式版只收非预发布版本号、候选版必须
+ * 高于正式 tag、已发布版本不能借发布挂新 tag),后者是低级逃生口。
  * @param directory - 含 `publish-order.txt` 的目录。
- * @param overrides - 注入点与选项:distTag / dryRun / provenance / members / npm / registry / tags / integrity / attempt / log / sleep / spacingMs / publish。
+ * @param overrides - 注入点与选项:channel / distTag / dryRun / provenance / members / npm / registry / tags / integrity / attempt / log / sleep / spacingMs / publish。
  * @returns `{published, skipped}`。
  */
 export async function publishRelease(directory, overrides = {}) {
-  const distTag = overrides.distTag;
-  if (distTag !== undefined) validateDistTag(distTag);
+  const channel = overrides.channel === undefined ? undefined : parseChannel(overrides.channel);
+  if (channel !== undefined && overrides.distTag !== undefined) {
+    throw new Error('--channel 与 --dist-tag 不能同时用');
+  }
+  // 通道才是发布口径;显式 dist-tag 保留给演练与手工排查。
+  const distTag = channel === undefined ? overrides.distTag : tagOfChannel(channel);
+  if (overrides.distTag !== undefined) validateDistTag(overrides.distTag);
   const dryRun = overrides.dryRun === true;
   const spacingMs = overrides.spacingMs ?? PUBLISH_SPACING_MS;
   const log = overrides.log ?? ((line) => console.log(line));
@@ -192,21 +202,33 @@ export async function publishRelease(directory, overrides = {}) {
 
   // 成员默认从打包目录读:发布只认那个目录,不问 checkout"这次要发什么"。
   // 测试可以注入一份,这样三态与重试的判据不必先造真 tarball 才能验。
-  const members = overrides.members ?? readPublishOrder(directory).map((filename) => {
-    const tarball = join(directory, filename);
-    const manifest = packedManifest(tarball);
-    // 查询与上传问同一个源:包自己声明的 publishConfig.registry。
-    return {
-      tarball,
-      name: String(manifest.name),
-      version: String(manifest.version),
-      registry: typeof manifest.publishConfig?.registry === 'string' ? manifest.publishConfig.registry : DEFAULT_REGISTRY,
-    };
-  });
+  // 查询与上传问同一个源:包自己声明的 publishConfig.registry,没声明时用默认源。
+  const members = (overrides.members ?? packedMembers(directory)).map((member) => ({
+    ...member,
+    registry: member.registry ?? DEFAULT_REGISTRY,
+  }));
 
   // tag 的归属要在任何上传之前一次性问清 —— 发到一半才发现 tag 冲突,已经发出去的
   // 那几个版本是收不回来的。
-  if (distTag !== undefined) {
+  if (channel !== undefined) {
+    if (channel === 'stable') {
+      const prerelease = members.find((member) => isPrerelease(member.version));
+      if (prerelease !== undefined) {
+        throw new Error(`正式通道不接受预发布版本号:${prerelease.name}@${prerelease.version}`);
+      }
+    }
+    for (const member of members) {
+      const state = registry(member.name, member.version, member.registry);
+      const problem = channelPublishProblem({
+        channel,
+        version: member.version,
+        tags: tags(member.name, member.registry),
+        published: state.kind === 'present',
+      });
+      if (problem !== undefined) throw new Error(problem);
+    }
+    log(`发布通道 ${channel} → ${CHANNEL_TAGS[channel]}`);
+  } else if (distTag !== undefined) {
     for (const member of members) {
       verifyDistTag(member, distTag, tags(member.name, member.registry), registry(member.name, member.version, member.registry));
     }

@@ -21,7 +21,7 @@ function prefsStore(): InvestSettingsStore {
     subscribe: () => () => {},
     getSnapshot: () => snapshot,
     attach: () => () => {},
-    set: () => {},
+    set: async () => {},
   };
 }
 

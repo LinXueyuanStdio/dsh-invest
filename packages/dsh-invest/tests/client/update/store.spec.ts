@@ -32,7 +32,7 @@ function memoryStorage(seed: {
 
 /** 一份检查结论。 */
 function snapshot(check: InvestUpdateSnapshot['check'], checkedAt = 1): InvestUpdateSnapshot {
-  return { check, checkedAt, cached: false };
+  return { check, channel: 'stable', checkedAt, cached: false };
 }
 
 const AVAILABLE = snapshot({
@@ -253,6 +253,78 @@ describe('createInvestUpdateStore', () => {
     store.subscribe(() => {});
     await vi.waitFor(() => { expect(store.getSnapshot().phase).toBe('available'); });
     expect(store.getSnapshot().allowed).toBe(false);
+    store.dispose();
+  });
+
+  it('切换通道:先落盘,再强制重查一次', async () => {
+    const calls: { force: boolean }[] = [];
+    let channel: 'stable' | 'latest' = 'stable';
+    let notify: (() => void) | undefined;
+    const request = vi.fn(async (force: boolean) => {
+      calls.push({ force });
+      return { ...AVAILABLE, channel };
+    });
+    const store = createInvestUpdateStore({
+      request,
+      install: async () => ({ kind: 'applied' }),
+      storage: memoryStorage(),
+      events: eventsTarget(),
+      channel: {
+        read: () => channel,
+        writable: () => true,
+        write: async (next) => {
+          channel = next;
+          notify?.();
+        },
+        subscribe: (listener) => {
+          notify = listener;
+          return () => { notify = undefined; };
+        },
+      },
+    });
+    store.subscribe(() => {});
+    await vi.waitFor(() => { expect(request).toHaveBeenCalledTimes(1); });
+    await store.setChannel('latest');
+    expect(store.getSnapshot().channel).toBe('latest');
+    expect(store.getSnapshot().channelSwitching).toBe(false);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(calls[1]).toEqual({ force: true });
+    store.dispose();
+  });
+
+  it('切换通道落盘失败:保留旧通道并给出说明', async () => {
+    const store = createInvestUpdateStore({
+      request: async () => AVAILABLE,
+      install: async () => ({ kind: 'applied' }),
+      storage: memoryStorage(),
+      events: eventsTarget(),
+      channel: {
+        read: () => 'stable',
+        writable: () => true,
+        write: async () => { throw new Error('read only'); },
+      },
+    });
+    store.subscribe(() => {});
+    await vi.waitFor(() => { expect(store.getSnapshot().phase).toBe('available'); });
+    await store.setChannel('latest');
+    expect(store.getSnapshot().channel).toBe('stable');
+    expect(store.getSnapshot().channelFailure).toContain('read only');
+    expect(store.getSnapshot().channelSwitching).toBe(false);
+    store.dispose();
+  });
+
+  it('宿主没给设置面:通道不可写,切换直接说明', async () => {
+    const store = createInvestUpdateStore({
+      request: async () => AVAILABLE,
+      install: async () => ({ kind: 'applied' }),
+      storage: memoryStorage(),
+      events: eventsTarget(),
+      channel: { read: () => 'stable', writable: () => false, write: async () => {} },
+    });
+    store.subscribe(() => {});
+    await store.setChannel('latest');
+    expect(store.getSnapshot().channel).toBe('stable');
+    expect(store.getSnapshot().channelFailure).toBeTruthy();
     store.dispose();
   });
 

@@ -52,6 +52,11 @@ import {
   SCENE_SELECTION_MODES,
   type SceneSelectionMode,
 } from './shared/invest/scene.ts';
+import {
+  DEFAULT_UPDATE_CHANNEL,
+  UPDATE_CHANNELS,
+  type UpdateChannel,
+} from './shared/update.ts';
 
 export type { InvestPrefs, PanelSwitch, SettingsField } from './shared/prefs.ts';
 export type { ObservabilityField } from './shared/observability.ts';
@@ -116,6 +121,13 @@ export const Config = z.object({
    */
   externalLinkOpening: volatileField(
     z.union(EXTERNAL_LINK_OPENING).default(DEFAULT_PREFS.externalLinkOpening).loose(),
+  ),
+  /*
+   * 插件更新通道。默认正式版;候选版走 npm 的 `next` tag。
+   * 界面在「设置 → 关于」里改(不需要重挂 entry),宿主每次检查现读当前值。
+   */
+  updateChannel: volatileField(
+    z.union(UPDATE_CHANNELS).default(DEFAULT_PREFS.updateChannel).loose(),
   ),
   /*
    * agent 面向的唯一工具开关:插件详情页的通用 Config 表单会把它画成开关。
@@ -187,6 +199,19 @@ function currentValue(field: unknown): unknown {
 }
 
 /**
+ * 插件更新通道。
+ *
+ * 只认两个字面量:一个过期的持久化值(比如旧版本写进去的 `beta`)降级为正式版,
+ * 而不是让检查停摆 —— 停在正式版最多是晚一点看到候选版。
+ * @param config - 入口配置(可能为空)。
+ * @returns `stable` 或 `latest`。
+ */
+export function resolveUpdateChannel(config: ConfigInput | undefined): UpdateChannel {
+  const value = currentValue(config?.updateChannel);
+  return value === 'latest' ? 'latest' : DEFAULT_UPDATE_CHANNEL;
+}
+
+/**
  * 场景选择保险丝：`declared` = 只按先验顺序取第一个（旧行为）。
  * @param config - 入口配置（可能为空）。
  * @returns `auto` 或 `declared`；不认识的值退回默认。
@@ -231,6 +256,7 @@ export function resolvePrefs(config: ConfigInput | undefined): InvestPrefs {
   return {
     colorScheme: colorScheme === 'intl' ? 'intl' : DEFAULT_PREFS.colorScheme,
     externalLinkOpening: externalLinkOpening === 'in-app' ? 'in-app' : DEFAULT_PREFS.externalLinkOpening,
+    updateChannel: resolveUpdateChannel(config),
     panelSwitch: panelSwitch === 'ask' ? 'ask' : DEFAULT_PREFS.panelSwitch,
     /*
      * 布尔值只认真正的 `false`:schema 已经用过 `.loose()`,这里再收窄一次是同一

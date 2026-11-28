@@ -20,7 +20,7 @@
 
 import { join } from 'node:path';
 import type { InvestSettings } from '../../shared/settings.ts';
-import type { InvestUpdateSnapshot } from '../../shared/update.ts';
+import { DEFAULT_UPDATE_CHANNEL, type InvestUpdateSnapshot } from '../../shared/update.ts';
 import type { ExchangeVenueFactory, Venue } from '../feed/venues.ts';
 import type { FetchImpl, FetchJson, HostFeed } from '../feed/index.ts';
 import { createFetchJsonFor, createHostFeedFor } from '../feed/index.ts';
@@ -306,6 +306,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
       if (options.updateCheck === undefined) {
         return {
           check: { state: 'unavailable', reason: 'host' },
+          channel: DEFAULT_UPDATE_CHANNEL,
           checkedAt: options.now?.() ?? Date.now(),
           cached: false,
         };

@@ -200,7 +200,12 @@ describe('更新检查', () => {
       resolveRoot: async () => current,
       updateCheck: async (options) => {
         seen.push(options);
-        return { check: { state: 'up-to-date', bundle: { name: 'b', installed: '1.0.0' } }, checkedAt: 9, cached: false };
+        return {
+          check: { state: 'up-to-date', bundle: { name: 'b', installed: '1.0.0' } },
+          channel: 'stable',
+          checkedAt: 9,
+          cached: false,
+        };
       },
       now: () => 9,
     });

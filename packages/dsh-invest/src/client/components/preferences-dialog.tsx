@@ -29,7 +29,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
-import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
+import { IconChevronDownOutlineRegular, Menu, Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { reportToHost } from '../diagnostics.ts';
 import { changedSettingFields } from '../../shared/settings-diff.ts';
 import {
@@ -43,7 +43,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { resolveUpdateTitle } from '../../shared/update.ts';
+import { DEFAULT_UPDATE_CHANNEL, resolveUpdateTitle, type UpdateChannel } from '../../shared/update.ts';
 import type { InvestUpdateFace, InvestUpdateState } from '../update/types.ts';
 import {
   PLUGIN_AUTHOR,
@@ -94,7 +94,13 @@ type TabId = SettingsTabId;
 type View = 'index' | 'panel';
 
 /** 没有更新面时的稳定空快照(不能每次渲染都新建,否则 `useSyncExternalStore` 会死循环)。 */
-const EMPTY_UPDATE_STATE: InvestUpdateState = { phase: 'idle', allowed: true };
+const EMPTY_UPDATE_STATE: InvestUpdateState = {
+  phase: 'idle',
+  allowed: true,
+  channel: DEFAULT_UPDATE_CHANNEL,
+  channelWritable: false,
+  channelSwitching: false,
+};
 
 /** 更新步骤 → 文案 key。 */
 function stepKeyOf(step: InvestUpdateState['step']): Parameters<Translate>[0] {
@@ -189,6 +195,7 @@ export function PreferencesDialog({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | undefined>(undefined);
   const [confirming, setConfirming] = useState(false);
+  const [channelOpen, setChannelOpen] = useState(false);
   /*
    * 更新状态是**共享**的:首页头像右边那个按钮看的是同一份 store。这里只负责
    * 设置页的画法(两行版本、强制检查、内联确认),不自己另存一份。
@@ -562,14 +569,19 @@ export function PreferencesDialog({
       ? check.bundle
       : undefined;
     const available = check?.state === 'available' ? check : undefined;
-    const busy = updateView.phase === 'checking' || updateView.phase === 'updating';
+    const preview = updateView.channel === 'latest';
+    const busy = updateView.phase === 'checking' || updateView.phase === 'updating' || updateView.channelSwitching;
     const canRetry = updateView.phase === 'failed' && available !== undefined && updateView.allowed;
     const status = ((): ReactElement | null => {
       switch (updateView.phase) {
         case 'checking':
           return <p className="dsh-invest-dialog-hint">{t('prefs.about.checking')}</p>;
         case 'up-to-date':
-          return <p className="dsh-invest-dialog-hint">{t('prefs.about.upToDate', { current: bundle?.installed ?? '' })}</p>;
+          return (
+            <p className="dsh-invest-dialog-hint">
+              {t(preview ? 'prefs.about.upToDatePreview' : 'prefs.about.upToDate', { current: bundle?.installed ?? '' })}
+            </p>
+          );
         case 'available': {
           if (available === undefined) return null;
           if (!updateView.allowed) return <p className="dsh-invest-dialog-hint">{t('prefs.about.updatePermission')}</p>;
@@ -577,7 +589,7 @@ export function PreferencesDialog({
             return (
               <div className="dsh-invest-dialog-actions">
                 <button type="button" className="dsh-invest-dialog-button" onClick={() => { setConfirming(true); }}>
-                  {t('prefs.about.updateNow', { version: available.latest })}
+                  {t(preview ? 'prefs.about.updateNowPreview' : 'prefs.about.updateNow', { version: available.latest })}
                 </button>
               </div>
             );
@@ -585,7 +597,7 @@ export function PreferencesDialog({
           return (
             <div className="dsh-invest-dialog-update-confirm">
               <p className="dsh-invest-dialog-hint">
-                {t('prefs.about.updateConfirm', { from: available.bundle.installed, to: available.latest })}
+                {t(preview ? 'prefs.about.updateConfirmPreview' : 'prefs.about.updateConfirm', { from: available.bundle.installed, to: available.latest })}
               </p>
               <div className="dsh-invest-dialog-actions">
                 <button type="button" className="dsh-invest-dialog-button" onClick={() => { setConfirming(false); }}>
@@ -658,6 +670,59 @@ export function PreferencesDialog({
     );
   };
 
+  /**
+   * 更新通道那一行。形态照宿主的桌面渠道设置:一行 `role="group"` + `Menu`,
+   * 菜单项把 npm dist-tag 一并写出来,于是「`npm dist-tag ls` 与界面一致」可以
+   * 逐项对照,而不是靠猜「预览版」对应哪个 tag。
+   */
+  const aboutChannel = (): ReactElement | null => {
+    if (updateFace === undefined) return null;
+    const channel = updateView.channel;
+    const busy = updateView.channelSwitching;
+    return (
+      <div className="dsh-invest-dialog-channel" role="group" aria-label={t('prefs.about.channel')}>
+        <div className="dsh-invest-dialog-channel-copy">
+          <span className="dsh-invest-dialog-channel-title">{t('prefs.about.channel')}</span>
+          {updateView.channelFailure === undefined ? null : (
+            <span className="dsh-invest-dialog-error" role="alert">{t('prefs.about.channelFailed')}</span>
+          )}
+        </div>
+        <Menu
+          open={channelOpen}
+          onClose={() => { setChannelOpen(false); }}
+          align="end"
+          portal
+          selectedId={channel}
+          items={[
+            { id: 'stable', label: t('prefs.about.channelStableTag') },
+            { id: 'latest', label: t('prefs.about.channelLatestTag') },
+          ]}
+          onSelect={(id) => {
+            setChannelOpen(false);
+            if (id !== channel) void updateFace.setChannel(id as UpdateChannel);
+          }}
+          anchor={(
+            <button
+              type="button"
+              className="dsh-invest-dialog-button"
+              disabled={!updateView.channelWritable || busy}
+              aria-busy={busy}
+              aria-haspopup="menu"
+              aria-expanded={channelOpen}
+              aria-label={t('prefs.about.channel')}
+              onClick={() => { setChannelOpen((open) => !open); }}
+            >
+              {t(busy
+                ? 'prefs.about.channelBusy'
+                : channel === 'stable' ? 'prefs.about.channelStableTag' : 'prefs.about.channelLatestTag')}
+              <IconChevronDownOutlineRegular size={12} />
+            </button>
+          )}
+        />
+      </div>
+    );
+  };
+
   /** 关于页。 */
   const aboutPanel = (): ReactElement => {
     const check = updateView.check?.check;
@@ -674,6 +739,7 @@ export function PreferencesDialog({
           <span className="dsh-invest-dialog-hero-version">v{version}</span>
         </div>
       </div>
+      {aboutChannel()}
       <dl className="dsh-invest-dialog-meta">
         <div className="dsh-invest-dialog-meta-row">
           <dt>{t('prefs.about.version')}</dt>
