@@ -1,6 +1,6 @@
 ---
 name: adapt-to-mobile-ui
-description: 'Use when a DSH plugin surface (dialog, panel, drawer, table, toolbar, form) has to work on a phone — deciding what to restructure for a 390px viewport instead of shrinking the desktop layout, keeping the desktop view unchanged, the touch rules (16px inputs, 40px targets), and proving it with measured screenshots you actually opened. Triggers: 移动端, 手机, 适配手机, 窄屏, 响应式, responsive, 390px, 触屏, mobile UI, iOS 缩放, 触控目标.'
+description: 'Use when a DSH plugin surface (dialog, panel, drawer, table, toolbar, form, or a page-stack detail page) has to work on a phone — deciding what to restructure for a 390px viewport instead of shrinking the desktop layout, keeping the desktop view unchanged, the touch rules (16px inputs, 40px targets), the page-stack back gesture and browser back, and proving it with measured screenshots you actually opened. Triggers: 移动端, 手机, 适配手机, 窄屏, 响应式, responsive, 390px, 触屏, mobile UI, iOS 缩放, 触控目标, 滑动手势, 返回手势, swipe back, 边缘滑动.'
 ---
 
 # 把插件界面适配到手机
@@ -17,7 +17,7 @@ description: 'Use when a DSH plugin surface (dialog, panel, drawer, table, toolb
 
 判据视口：主档 **390×844**；回归档 **320×568**、**844×390 横屏**、**768×1024 平板**。
 
-跨项目通用的判据（390px 最小视口、截断/换行/图标化的决策顺序、触屏 hover）在 `.agents/skills/dsh-responsive-ui`；这一份只写**落到本仓库**的部分：容器查询的边界、两级页面的实现、守卫测试与验证。
+跨项目通用的判据（390px 最小视口、截断/换行/图标化的决策顺序、触屏 hover）在 `.agents/skills/dsh-responsive-ui`；这一份只写**落到本仓库**的部分：容器查询的边界、两级页面、页面栈的返回手势与浏览器返回、守卫测试与验证。
 
 ## 0. 先量现状，再定形状
 
@@ -30,6 +30,7 @@ document.querySelector('.dsh-invest-dialog')?.getBoundingClientRect()
 
 | 面的形状 | 390px 下的做法 | 不要做 |
 |---|---|---|
+| 整页详情（页面栈：卡/标的/执行会话/引导） | 保留显式返回；左缘右滑跟手退栈；系统返回也退栈 | 只把桌面整页缩窄、不给返回手势 |
 | 左侧页签 + 右侧内容（设置类对话框） | **两级页面**：分区列表 → 内容 → 返回 | 缩窄侧栏、横向滚动页签 |
 | 多列表格 | 按 `data-col` **降列**，或每行改成卡片 | 让整张表横向滚动 |
 | 工具条 / 图标按钮 | 保留主操作，其余收进「更多」菜单 | 把动作藏在 hover 里 |
@@ -99,7 +100,45 @@ useEffect(() => {                 // 切页 / 返回时
 
 两级页面还顺带保住了 tablist 的 `aria-orientation="vertical"`。若真要做横向页签条，方向标记必须跟着改，否则读屏/方向键的期望是错的。
 
-## 3. 触屏输入
+## 3. 页面栈的返回手势与浏览器返回
+
+页面栈里的整页（卡详情、标的详情、执行会话、首跑引导）在窄屏上要能靠右滑/系统返回退出，且退出过程跟手。实现在核心里，插件页面不要再各写一套；设计与调研依据见 `docs/architecture/24-page-stack.md` §2.7。
+
+- `packages/dsh-invest/src/client/pages/back-swipe.ts` —— 左缘触摸右滑跟手；
+- `packages/dsh-invest/src/client/pages/back-history.ts` —— 每页一条 history、popstate 退栈；
+- `packages/dsh-invest/src/client/pages/page-stack-view.tsx` —— section（Motion enter/exit）里再套一层 `.dsh-invest-page-stack-sheet`，手势位移只写 sheet 的 inline `transform`。
+
+**手势规则**
+
+- 只认触摸、只在页面左缘 **28px** 内起手。从页面中间抢横滑会和图表拖动、翻页器、标的切换打架。
+- 轴锁 **10px**，之后 1:1 跟手；松手位移 ≥ `max(64px, 页宽 30%)` 或速度 ≥ `0.5px/ms` 退栈，否则 200ms 弹回；`useReducedMotion` 时落位 0ms。
+- 跟手期间 section 写 `data-dragging="true"`：左缘阴影 + `user-select:none`；页面层 `overflow:clip` + `overscroll-behavior-x:none`。
+- 非 passive 的 `touchmove` **只在候选手势期间挂**，结束立即摘掉；常驻会让页面里每次滚动都等 JS。
+
+**「UI 已经处理右滑」的判据**（任一成立就让位）：
+
+1. 目标或祖先带 `data-dsh-invest-back-swipe="off"`；
+2. 祖先的 `touch-action` 含 `pan-x` / `pan-y` / `none`（本仓库用 `pan-y` 表示「横向归 pointer」；`pan-x pan-y` 与 `manipulation` 不算）；
+3. 祖先里有还能左滚的横向滚动容器（`scrollLeft > 0`）——滚到头了才交接给返回；
+4. 目标在输入控件里。
+
+图表（Vela 运行时写 `touch-action:none`）、标的详情 body、首页/行情翻页器（`pan-y`）因此自动让位。**不要**给整页写 `touch-action: pan-y` 来省事 —— 那会连带禁掉页面内所有横向滚动与图表手势。
+
+**浏览器返回**
+
+- 每打开一页压一条 history 条目（state 带深度）；UI 自己退栈（header / Esc / 手势 / `closeAll`）时用 `history.go(-n)` 把游标带回；真正来自浏览器的 popstate 按目标深度退栈。**不要在 popstate 里 pushState**。
+- `pushState` 被拒时记 warn 并停用历史桥，页面栈本身照常工作。
+- 手机系统返回（Android 手势/实体键、桌面后退、iOS 边缘、macOS 触控板历史翻页）都汇到同一条 popstate；iOS 的左缘手势是浏览器级，网页拦不住，由它兜底。
+- 只做返回，不做 URL：刷新/深链仍不恢复页面栈。
+
+**测试**
+
+- jsdom 里没有可用的 `TouchEvent` 构造器：用 `new Event(type)` + `Object.defineProperty` 挂 `touches`/`changedTouches`；断言 `data-dragging`、`sheet.style.transform`、`pages.stack()`。jsdom 的 `getComputedStyle` 也读不到 `touchAction`，让位判据要能退回 inline style。
+- 真页手势必须走 CDP：`page.touchscreen` 只有 tap。用 `Input.dispatchTouchEvent` 发 touchStart/touchMove/touchEnd；松手前断言 `data-dragging="true"` 且 sheet 的 `getBoundingClientRect().x` 已右移，松手后再等整页层消失。
+- 系统返回用 `page.evaluate(() => history.back())`，不要只测手势。
+- 模板：`e2e/home/06-page-stack-gesture.spec.ts`。
+
+## 4. 触屏输入
 
 - **输入框字号 ≥16px**：iOS Safari 聚焦更小的输入框会把整页放大，而且**没有 JS 能还原**。用 `(pointer: coarse)` 而不是宽度 —— 手机横屏时卡片仍有 720px 宽，容器查询覆盖不到。高度同时提到 40px、圆角放宽。
 - **触控目标 ≥40px**：页签、按钮、开关、行内删除。开关 34×20 → 40×24（knob 20、`translateX(16px)`）。
@@ -107,19 +146,22 @@ useEffect(() => {                 // 切页 / 返回时
 - **不要自动聚焦输入框**（会弹键盘）；打开时聚焦按钮或标题。
 - 底部操作条加 `padding-bottom: max(10px, env(safe-area-inset-bottom))`；两个按钮等宽（`flex: 1`），主操作在右。
 
-## 4. 横向溢出
+## 5. 横向溢出
 
 - 长串（端点、URL 模板、`code`）在窄档去掉 `white-space: nowrap`，加 `overflow-wrap: anywhere`。
 - 表格先降列（`data-col`）或改卡片；`overflow-x: auto` 只会把「整页能滑」变成「悄悄少一半内容」。
 - 量法：`body.scrollWidth - body.clientWidth === 0` 且 `documentElement.scrollWidth - innerWidth === 0`。
 
-## 5. 验证（三层，别混）
+## 6. 验证（四层，别混）
 
 | 层 | 能钉什么 | 钉不了什么 |
 |---|---|---|
-| vitest + jsdom | `data-view`、标题文本、返回/关闭的 aria-label、焦点落点、加载态不被列表挡住 | **任何可见性**（jsdom 不跑样式表） |
+| vitest + jsdom | `data-view`、标题文本、返回/关闭的 aria-label、焦点落点、加载态不被列表挡住、手势后的栈深度 | **任何可见性**（jsdom 不跑样式表）、真实跟手位移 |
 | 样式守卫 | 容器查询块存在、宽度 media query 不存在、`(pointer: coarse)` 有 16px 下限 | 实际渲染 |
-| Playwright + 真页 | 尺寸、横向溢出、截图 | 组件内部状态细节（归上一层） |
+| Playwright + 真页（布局） | 尺寸、横向溢出、截图 | 组件内部状态细节（归上一层） |
+| Playwright + CDP 触摸 | 跟手位移、松手退栈、系统 `history.back()` | 组件内部状态细节 |
+
+手势类改动另跑 `e2e/home/06-page-stack-gesture.spec.ts`（CDP 真触摸 + `history.back()`）。
 
 用例模板：`tests/client/chart/preferences.spec.tsx` 的 `describe('手机上的两级页面')` —— 列表↔内容、深链接、返回后的焦点、未读到时不停在空列表。
 
@@ -152,6 +194,7 @@ const m = await page.evaluate(() => {
 pnpm --filter dsh-invest exec vitest run tests/client/chart/preferences.spec.tsx tests/client/styles.spec.ts
 pnpm --filter dsh-invest run build     # 五条构建自检 + 产物
 DSH_E2E_PATH=e2e/<dir>/<story>.spec.ts pnpm run e2e
+DSH_E2E_PATH=e2e/home/06-page-stack-gesture.spec.ts pnpm run e2e:run   # 手势/返回，已构建过
 ```
 
 ## 常见错误
@@ -169,6 +212,12 @@ DSH_E2E_PATH=e2e/<dir>/<story>.spec.ts pnpm run e2e
 | `scrollTo({ top: 0 })` | jsdom 没有它，单测红。写 `scrollTop = 0`。 |
 | 只看代码 / 只跑一条宽度 | 320、横屏、平板三档会漏。每档都截图看。 |
 | 用 UA 判断手机 | 一律 `(pointer: coarse)` / 容器宽度。 |
+| 用 `pointermove` 做边缘跟手 | `pointermove` 取消不了滚动，手指一动就 `pointercancel`；用非 passive `touchmove`，且只在候选手势期间挂。 |
+| 在 `popstate` 里 `pushState` | 把用户的返回变成「又前进一格」，后退键直接失效。 |
+| 给整页写 `touch-action: pan-y` | 页面内横向滚动/图表手势一起废掉；让位靠目标祖先的 `touch-action` 判据，不要改整页。 |
+| 从页面任意位置起手右滑 | 图表拖动、翻页器、标的切换都会被误伤；只从左缘 28px 起手。 |
+| 只测滑动手势，不测系统返回 | 手势与 history 是两条路径；`history.back()` 才是手机 back 的等价物。 |
+| 绑手势前先判 `(pointer: coarse)` 或宽度 | 触屏桌面与 WebView 会漏；`(pointer: coarse)` 只用于输入样式，手势层只认 touch 事件本身，边缘坐标决定起手。 |
 | 在 CSS 注释里写反引号 | 模板提前结束，构建自检红。 |
 
 ## 完成前自检
@@ -177,6 +226,8 @@ DSH_E2E_PATH=e2e/<dir>/<story>.spec.ts pnpm run e2e
 - [ ] 桌面端量过：卡片尺寸、控件高度、初始焦点都没变。
 - [ ] 窄档用 `@container`；唯一的 `@media` 是 `(pointer: coarse)`（如果有）。
 - [ ] 触屏输入框 ≥16px、触控目标 ≥40px。
+- [ ] 页面栈整页：左缘右滑跟手、松手退栈、非左缘不误触；`history.back()` 也退栈。
+- [ ] 图表/翻页器/横向列表上的横滑不会退整页；手势只认触摸，桌面鼠标与宽栏行为没变。
 - [ ] 隐藏控件时焦点有人接；换页回顶部。
 - [ ] 320 / 390 / 横屏 / 平板四档都截了图并亲眼打开过；横向溢出为 0。
 - [ ] 加载/失败态在手机上能看到且可重试。
