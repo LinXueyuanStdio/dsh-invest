@@ -23,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       suites:
-        description: '套件，逗号分隔（watchlist,mux,asset,market,charts,trading,downloads,detail,stream,ccxt,home,onboarding,providers,fmp,longbridge）；all = 全部；留空 = 默认集'
+        description: '套件，逗号分隔（watchlist,mux,asset,market,charts,trading,downloads,detail,stream,ccxt,home,onboarding,journey,providers,fmp,longbridge）；all = 全部；留空 = 默认集'
         required: false
         type: string
         default: ''
@@ -89,6 +89,8 @@ jobs:
               // 首页:发现页卡片网格/详情栈/布局/搜索,与首次引导。都不需要凭据。
               { id: "home", path: "e2e/home", needs: [] },
               { id: "onboarding", path: "e2e/onboarding", needs: [] },
+              // 新用户路径:装包后的入口 → 首跑 → 看盘 → 自选 → 建策略 → 纸面盘 → 复盘。
+              { id: "journey", path: "e2e/journey", needs: [] },
               // 每个 provider 一条「搜到 → 点中 → 画出 K 线」的故事,见 e2e/providers。
               { id: "providers", path: "e2e/providers", needs: [], env: { DSH_E2E_PROJECTS: "main" } },
               { id: "fmp", path: "e2e/fmp", needs: ["FMP_API_KEY"] },
