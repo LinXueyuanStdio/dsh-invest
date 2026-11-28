@@ -146,7 +146,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
   const executorPageFetcher = useCallback(async (request: ExecutorPageOptions): Promise<ExecutorPageInfo> => {
     if (typeof api.listExecutorsPage === 'function') return api.listExecutorsPage({ ...request, mode: 'paper' });
     if (typeof api.listExecutors !== 'function') return { executors: [], hasNext: false };
-    return { executors: (await api.listExecutors()).filter((item) => (item.mode ?? item.id.split(':')[0]) === 'paper'), hasNext: false };
+    return { executors: (await api.listExecutors()).filter((item) => item.modes.includes('paper')), hasNext: false };
   }, [api]);
   const executorPager = useExecutorPager(executorPageFetcher, { pageSize: 20, mode: 'paper' });
   const [paperExecutorIds, setPaperExecutorIds] = useState<readonly string[]>([]);
@@ -195,7 +195,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
    * 执行器列表用 /executors 的全量：安装/湖只决定「详情跳哪、标的是哪个」，
    * 不该把还没下过数据的执行器从列表里藏掉 —— 用户要看到全部可模拟的执行器。
    */
-  const paperExecutors = executorPager.executors.filter((item) => (item.mode ?? item.id.split(':')[0]) === 'paper');
+  const paperExecutors = executorPager.executors.filter((item) => item.modes.includes('paper'));
   const paperSelected = paperExecutors.filter((item) => paperExecutorIds.includes(item.id));
   const paperExecutor = paperSelected[0];
   const selectedInstallation = paperExecutor === undefined

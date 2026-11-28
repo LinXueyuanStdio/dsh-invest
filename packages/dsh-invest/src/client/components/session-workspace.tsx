@@ -7,6 +7,7 @@
  * @module dsh-invest/client/components/session-workspace
  */
 
+import { parseExecutorId } from '../../shared/trading/executor-id.ts';
 import { shouldPollNow } from '../panel-visibility.ts';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { Menu, MenuItemButton, Toast } from '@deepseek-ai/dsh-client-ui-primitives';
@@ -797,12 +798,21 @@ function mergePositions(lists: readonly (readonly HoldingView[])[]): readonly Ho
   return [...merged.values()];
 }
 
-/** 执行器 id → 交易所/券商展示名与市场展示名。 */
-function accountVenue(t: Translate, executorId: string): { readonly venue: string; readonly market: string; readonly label: string } {
-  const parts = executorId.split(':');
-  const prefixed = parts[0] === 'paper' || parts[0] === 'testnet' || parts[0] === 'live' || parts[0] === 'ccxt';
-  const venue = prefixed ? parts[1] ?? executorId : executorId;
-  const market = prefixed ? parts.slice(2).join(':') : '';
+/**
+ * 执行器 → 交易所/券商展示名与市场展示名。
+ * @param t - 翻译函数。
+ * @param executorId - 账户的执行器 id。
+ * @param venueHint - 账户上的 venue（`/trading/state` 派生）；优先用它。
+ * @returns 展示名与市场名。
+ */
+function accountVenue(
+  t: Translate,
+  executorId: string,
+  venueHint?: string,
+): { readonly venue: string; readonly market: string; readonly label: string } {
+  const parsed = parseExecutorId(executorId);
+  const venue = venueHint?.trim() || parsed.venue || executorId;
+  const market = parsed.marketType ?? '';
   const venueKey = `trading.provider.name.${venue}`;
   const venueTranslated = t(venueKey);
   const venueName = venueTranslated === venueKey
@@ -1704,7 +1714,7 @@ export function ExecutorSessionWorkspace({ t, api, executorSessionId, manualOrde
     : undefined;
   const currentAccountLabel = accountViewId === 'all' && sessionAccounts.length > 1
     ? t('trading.session.accountOverview')
-    : account === undefined ? t('trading.mode.paper') : accountVenue(t, executorOf(account)).label;
+    : account === undefined ? t('trading.mode.paper') : accountVenue(t, executorOf(account), account.venue).label;
   const accountOption = (id: string, label: string, icon: ReactNode, summary: AccountSummary | undefined): ReactNode => {
     const pct = dayPctOf(summary);
     const tone = summary === undefined ? 'flat' : pnlTone(summary.dayPnl);
@@ -1823,7 +1833,7 @@ export function ExecutorSessionWorkspace({ t, api, executorSessionId, manualOrde
                       {accountOption('all', t('trading.session.accountOverview'), <Wallet size={13} aria-hidden="true" />, overviewSummary)}
                     </MenuItemButton>
                     {sessionAccounts.map((item) => {
-                      const meta = accountVenue(t, executorOf(item));
+                      const meta = accountVenue(t, executorOf(item), item.venue);
                       return (
                         <MenuItemButton data-testid={`session-account-option-${item.id}`} key={item.id} onSelect={() => { setAccountViewId(item.id); setAccountMenuOpen(false); }}>
                           {accountOption(item.id, meta.label, <Landmark size={13} aria-hidden="true" />, accountFacts[item.id])}

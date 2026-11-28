@@ -73,7 +73,7 @@ export function StrategyManage({ t, api, onOpenExecutorSession, onNewStrategy }:
       setState(next);
       if (typeof client.listExecutors === 'function') {
         const executors = await client.listExecutors().catch(() => []);
-        setPaperExecutors(executors.filter((item) => (item.mode ?? item.id.split(':')[0]) === 'paper'));
+        setPaperExecutors(executors.filter((item) => item.modes.includes('paper')));
       }
       setAccountId((current) => next.accounts.items.some((account) => account.id === current) ? current : next.accounts.items[0]?.id ?? '');
       setExecutorSessionStrategy((current) => next.strategies.items.some((strategy) => strategy.id === current) ? current : next.strategies.items[0]?.id ?? '');
