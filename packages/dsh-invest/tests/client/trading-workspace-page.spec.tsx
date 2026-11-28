@@ -301,6 +301,8 @@ describe('TradingWorkspacePage', () => {
     const view = mount(<TradingWorkspacePage t={t} api={client} />);
     await flush(() => {});
     expect(view.query('[data-testid="trading-skeleton"]')).not.toBeNull();
+    // 骨架条在浅色主题里几乎看不见，必须同时有一句可见的「正在读取」。
+    expect(view.query('[data-testid="trading-skeleton"]')?.textContent).toContain('trading.loading');
     await flush(() => { release?.(full); });
     expect(view.query('[data-testid="trading-skeleton"]')).toBeNull();
     expect(view.query('[data-testid="strategy-row-main"]')).not.toBeNull();

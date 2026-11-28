@@ -191,7 +191,17 @@ export function OnboardingForm(props: OnboardingFormProps): ReactElement {
         createElement('strong', { className: 'dsh-invest-onboarding-name' }, t(`onboarding.market.${market}`)),
         createElement('small', { className: 'dsh-invest-onboarding-hint' }, t(`onboarding.market.${market}.hint`)))),
       selected ? createElement(Check, { size: 14, 'aria-hidden': 'true', className: 'dsh-invest-onboarding-check' }) : null);
-    })));
+    })),
+  /*
+   * 提示贴着选项：窄档里页脚那行会滚出视口，用户只看到一颗被禁用的
+   * 「开始引导」却不知道为什么。两处都留，页脚那行仍负责操作区。
+   */
+  page === 0 && markets.length === 0
+    ? createElement('p', {
+      className: 'dsh-invest-onboarding-need dsh-invest-onboarding-need-block',
+      role: 'status',
+    }, t('onboarding.needMarket'))
+    : null);
 
   const goalGroup = createElement('div', {
     className: 'dsh-invest-onboarding-group',
