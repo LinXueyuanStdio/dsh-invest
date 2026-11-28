@@ -282,14 +282,14 @@ export const TENCENT_CSS = `
   text-align: right;
 }
 
-/* 全球机会：卡片是一张分组行情台账（指数 / 商品），不是七个卡片套卡片。 */
+/* 全球机会：一张带表头的行情台账（指数 / 商品两组），没有涨跌条。 */
 
 .dsh-invest-tencent-global-summary {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  margin: 0 0 5px;
+  margin: 0 0 2px;
   color: var(--tencent-muted);
   font-size: 10px;
 }
@@ -312,23 +312,36 @@ export const TENCENT_CSS = `
   color: var(--tencent-muted);
 }
 
-.dsh-invest-tencent-global-group {
-  display: flex;
-  flex-direction: column;
+/* 表头与数据行共用一套轨道(subgrid)：列宽由内容算一次，两边永远对齐。 */
+.dsh-invest-tencent-global-ledger {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  column-gap: 10px;
   min-width: 0;
 }
 
-.dsh-invest-tencent-global-group + .dsh-invest-tencent-global-group {
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px solid color-mix(in srgb, var(--tencent-border) 55%, transparent);
+.dsh-invest-tencent-global-head,
+.dsh-invest-tencent-global-quote {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: center;
+  min-width: 0;
+}
+
+.dsh-invest-tencent-global-head {
+  padding: 0 0 4px;
+  border-bottom: 1px solid color-mix(in srgb, var(--tencent-border) 80%, transparent);
+  color: var(--tencent-muted);
+  font-size: 10px;
 }
 
 .dsh-invest-tencent-global-group-head {
   display: flex;
+  grid-column: 1 / -1;
   align-items: center;
   gap: 5px;
-  padding-bottom: 2px;
+  padding: 7px 0 2px;
 }
 
 .dsh-invest-tencent-global-group-title {
@@ -350,22 +363,7 @@ export const TENCENT_CSS = `
   text-align: center;
 }
 
-.dsh-invest-tencent-global-group-rows {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-/*
- * 一行 = 名称 / 中枢两侧的相对涨跌条 / 最新价 / 涨跌额 / 涨跌幅。
- * 条形是零轴两侧的发散条:左负右正,长度按本组最大绝对涨跌幅归一。
- */
 .dsh-invest-tencent-global-quote {
-  display: grid;
-  grid-template-columns: minmax(6.5em, 0.9fr) minmax(3em, 1.2fr) auto 4.4em 4.4em;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
   padding: 4px 0;
   border-bottom: 1px solid color-mix(in srgb, var(--tencent-border) 45%, transparent);
   font-variant-numeric: tabular-nums;
@@ -382,42 +380,6 @@ export const TENCENT_CSS = `
   font-size: 11.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.dsh-invest-tencent-global-quote-bar {
-  position: relative;
-  height: 3px;
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--tencent-text) 7%, transparent);
-}
-
-.dsh-invest-tencent-global-quote-bar::before {
-  content: '';
-  position: absolute;
-  top: -2px;
-  bottom: -2px;
-  left: 50%;
-  width: 1px;
-  background: color-mix(in srgb, var(--tencent-border) 90%, transparent);
-}
-
-.dsh-invest-tencent-global-quote-fill {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  border-radius: 2px;
-  background: var(--tencent-up);
-}
-
-.dsh-invest-tencent-global-quote-fill[data-tone='down'] {
-  right: 50%;
-  left: auto;
-  background: var(--tencent-down);
-}
-
-.dsh-invest-tencent-global-quote-fill[data-tone='flat'] {
-  width: 0;
 }
 
 .dsh-invest-tencent-global-quote-price {
@@ -438,7 +400,7 @@ export const TENCENT_CSS = `
 }
 
 .dsh-invest-tencent-global-quote-missing {
-  grid-column: 3 / -1;
+  grid-column: 2 / -1;
   color: var(--tencent-muted);
   font-size: 10.5px;
   text-align: right;
@@ -504,24 +466,13 @@ export const TENCENT_CSS = `
   font-size: 11px;
 }
 
-/* 窄卡先把条形收掉,保留名称/价格/涨跌;再窄就只保留名称/价格/涨跌幅。 */
-@container (max-width: 380px) {
-  .dsh-invest-tencent-global-quote {
-    grid-template-columns: minmax(0, 1fr) auto 4.4em 4.4em;
-    gap: 6px;
+/* 半宽卡先收掉「涨跌额」列（表头与数据行同一套 class，一起收）。 */
+@container (max-width: 340px) {
+  .dsh-invest-tencent-global-ledger {
+    grid-template-columns: minmax(0, 1fr) auto auto;
   }
 
-  .dsh-invest-tencent-global-quote-bar {
-    display: none;
-  }
-}
-
-@container (max-width: 300px) {
-  .dsh-invest-tencent-global-quote {
-    grid-template-columns: minmax(0, 1fr) auto 4.4em;
-  }
-
-  .dsh-invest-tencent-global-quote-change {
+  .dsh-invest-tencent-global-change-col {
     display: none;
   }
 }

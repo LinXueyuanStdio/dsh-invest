@@ -78,7 +78,7 @@ function cardView(id: string): HomeCardView {
     id,
     name: { zh: '成交趋势', en: 'Turnover trend' },
     description: { zh: '两市成交额趋势', en: 'Market turnover trend' },
-    defaultSpan: 2,
+    defaultSpan: 1,
     dataset: { id, params: { limit: 30 } },
     available: true,
     enabled: true,

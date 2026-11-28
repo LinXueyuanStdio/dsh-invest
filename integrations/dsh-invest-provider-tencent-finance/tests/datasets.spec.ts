@@ -422,7 +422,7 @@ describe('声明', () => {
       id: TURNOVER_DATASET,
       name: { zh: '成交趋势', en: 'Turnover trend' },
       description: { zh: '两市成交额趋势', en: 'Market turnover trend' },
-      defaultSpan: 2,
+      defaultSpan: 1,
       dataset: { id: TURNOVER_DATASET, params: { limit: 30 } },
       target: { kind: 'detail' },
     });
@@ -430,7 +430,7 @@ describe('声明', () => {
       id: GLOBAL_CARD_ID,
       name: { zh: '全球机会', en: 'Global opportunities' },
       description: { zh: '全球市场与跨境机会', en: 'Global markets and cross-border opportunities' },
-      defaultSpan: 2,
+      defaultSpan: 1,
       // 数据来自新浪，不是腾讯；seed 的 { limit: 20 } 不适用（sina:global 不收任何参数）。
       dataset: { id: GLOBAL_DATASET },
       target: { kind: 'detail' },

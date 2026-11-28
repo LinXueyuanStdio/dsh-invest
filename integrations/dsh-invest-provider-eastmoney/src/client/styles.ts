@@ -23,6 +23,7 @@ export const EASTMONEY_CSS = `
   --eastmoney-up: var(--dsw-alias-state-error-primary, #e5484d);
   --eastmoney-down: var(--dsw-alias-state-success-primary, #0ecb81);
   --eastmoney-accent: var(--dsw-alias-state-business-primary, #2563eb);
+  --eastmoney-warn: var(--dsw-alias-state-warn-primary, #d97706);
   --eastmoney-gap: 4px;
   min-width: 0;
   color: var(--eastmoney-text);
@@ -784,6 +785,275 @@ export const EASTMONEY_CSS = `
   font-weight: 600;
   line-height: 1;
   font-variant-numeric: tabular-nums;
+}
+
+/* 风险 / 事件台账:摘要行 + 记录行。日期块与状态章是五张卡的共同识别点。 */
+.dsh-invest-eastmoney-ledger-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  margin: 0 0 3px;
+  padding: 0 1px 5px;
+  border-bottom: 1px solid color-mix(in srgb, var(--eastmoney-border) 60%, transparent);
+}
+
+.dsh-invest-eastmoney-ledger-count {
+  flex: none;
+  color: var(--eastmoney-text);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-eastmoney-ledger-hint {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--eastmoney-muted);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-eastmoney-ledger-end {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--eastmoney-muted);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-eastmoney-ledger-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dsh-invest-eastmoney-ledger-row {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 0;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--eastmoney-border) 45%, transparent);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-invest-eastmoney-ledger-row.is-dated {
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.dsh-invest-eastmoney-ledger-row.is-ranked {
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.dsh-invest-eastmoney-ledger-rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--eastmoney-text) 5%, transparent);
+  color: var(--eastmoney-muted);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-eastmoney-ledger-rank[data-top='true'] {
+  color: var(--eastmoney-accent, #2563eb);
+  background: color-mix(in srgb, var(--eastmoney-accent, #2563eb) 11%, transparent);
+}
+
+.dsh-invest-eastmoney-ledger-row:last-child {
+  border-bottom-color: transparent;
+}
+
+@media (hover: hover) {
+  .dsh-invest-eastmoney-ledger-row:hover {
+    background: var(--eastmoney-hover);
+  }
+}
+
+.dsh-invest-eastmoney-ledger-row:focus-visible {
+  outline: 2px solid var(--eastmoney-accent, #2563eb);
+  outline-offset: -2px;
+}
+
+.dsh-invest-eastmoney-ledger-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.dsh-invest-eastmoney-ledger-name-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.dsh-invest-eastmoney-ledger-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--eastmoney-text);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-eastmoney-ledger-meta {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--eastmoney-muted);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 9.5px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-eastmoney-ledger-tail {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  justify-self: end;
+  white-space: nowrap;
+}
+
+.dsh-invest-eastmoney-ledger-metric {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0;
+  min-width: 0;
+}
+
+.dsh-invest-eastmoney-ledger-metric-line {
+  display: flex;
+  align-items: baseline;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.dsh-invest-eastmoney-ledger-window {
+  color: var(--eastmoney-muted);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 9.5px;
+}
+
+.dsh-invest-eastmoney-ledger-value {
+  color: var(--eastmoney-text);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 12.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dsh-invest-eastmoney-ledger-caption {
+  color: var(--eastmoney-muted);
+  font-size: 9.5px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.dsh-invest-eastmoney-ledger-stamp {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  padding: 0 5px;
+  border: 1px solid color-mix(in srgb, var(--eastmoney-text) 14%, transparent);
+  border-radius: 4px;
+  color: var(--eastmoney-soft);
+  background: color-mix(in srgb, var(--eastmoney-text) 3%, transparent);
+  font-size: 9.5px;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dsh-invest-eastmoney-ledger-stamp[data-tone='warn'] {
+  border-color: color-mix(in srgb, var(--eastmoney-warn) 30%, transparent);
+  color: var(--eastmoney-warn);
+  background: color-mix(in srgb, var(--eastmoney-warn) 8%, transparent);
+}
+
+.dsh-invest-eastmoney-ledger-stamp[data-tone='accent'] {
+  border-color: color-mix(in srgb, var(--eastmoney-accent, #2563eb) 28%, transparent);
+  color: var(--eastmoney-accent, #2563eb);
+  background: color-mix(in srgb, var(--eastmoney-accent, #2563eb) 8%, transparent);
+}
+
+.dsh-invest-eastmoney-ledger-stamp[data-tone='up'] {
+  border-color: color-mix(in srgb, var(--eastmoney-up) 26%, transparent);
+  color: var(--eastmoney-up);
+  background: color-mix(in srgb, var(--eastmoney-up) 7%, transparent);
+}
+
+.dsh-invest-eastmoney-ledger-stamp[data-tone='down'] {
+  border-color: color-mix(in srgb, var(--eastmoney-down) 26%, transparent);
+  color: var(--eastmoney-down);
+  background: color-mix(in srgb, var(--eastmoney-down) 7%, transparent);
+}
+
+.dsh-invest-eastmoney-ledger-tile {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 32px;
+  border: 1px solid color-mix(in srgb, var(--eastmoney-border) 90%, transparent);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--eastmoney-text) 4%, transparent);
+  line-height: 1;
+}
+
+.dsh-invest-eastmoney-ledger-tile-month {
+  color: var(--eastmoney-muted);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 8.5px;
+  letter-spacing: 0.03em;
+}
+
+.dsh-invest-eastmoney-ledger-tile-day {
+  margin-top: 2px;
+  color: var(--eastmoney-text);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-eastmoney-ledger-date {
+  color: var(--eastmoney-muted);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 10px;
+  white-space: nowrap;
 }
 
 .dsh-invest-eastmoney-ma-list {
