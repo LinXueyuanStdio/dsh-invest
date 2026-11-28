@@ -14,6 +14,7 @@ import {
   httpUrlOf,
   installExternalLinkClicks,
   installExternalLinkTargets,
+  isSameOriginUrl,
   isWorkbenchLink,
   openExternalLink,
   openInSystemBrowser,
@@ -128,6 +129,16 @@ describe('打开方式', () => {
   });
 });
 
+describe('isSameOriginUrl', () => {
+  it('同源/不同源/坏 origin 的判断', () => {
+    expect(isSameOriginUrl('http://127.0.0.1:54847/chat', 'http://127.0.0.1:54847')).toBe(true);
+    expect(isSameOriginUrl('https://example.com/a', 'http://127.0.0.1:54847')).toBe(false);
+    expect(isSameOriginUrl('https://example.com/a', undefined)).toBe(false);
+    expect(isSameOriginUrl('https://example.com/a', 'null')).toBe(false);
+    expect(isSameOriginUrl('https://example.com/a', 'not an origin')).toBe(false);
+  });
+});
+
 describe('点击拦截', () => {
   it('本工作台的 http 链接被接管：默认行为被取消，按偏好打开', () => {
     const { inApp, external } = targets();
@@ -184,6 +195,35 @@ describe('点击拦截', () => {
       }
       expect(inApp).not.toHaveBeenCalled();
       expect(external).not.toHaveBeenCalled();
+    } finally {
+      off();
+    }
+  });
+
+  it('同源链接原样放行（界面内部导航不归「外部链接」管）', () => {
+    const { inApp, external } = targets();
+    const off = installExternalLinkClicks({ selfOrigin: 'http://127.0.0.1:54847' });
+    try {
+      applyExternalLinkOpening('in-app');
+      const link = anchor('http://127.0.0.1:54847/settings');
+      const event = click(link);
+      expect(event.defaultPrevented).toBe(false);
+      expect(inApp).not.toHaveBeenCalled();
+      expect(external).not.toHaveBeenCalled();
+    } finally {
+      off();
+    }
+  });
+
+  it('相对地址按文档 base 解析后再判：解析成本应用 origin 的不拦', () => {
+    const { inApp } = targets();
+    const off = installExternalLinkClicks({ selfOrigin: window.location.origin });
+    try {
+      applyExternalLinkOpening('in-app');
+      const link = anchor('/settings');
+      const event = click(link);
+      expect(event.defaultPrevented).toBe(false);
+      expect(inApp).not.toHaveBeenCalled();
     } finally {
       off();
     }

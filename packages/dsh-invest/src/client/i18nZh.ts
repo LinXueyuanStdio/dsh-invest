@@ -60,6 +60,10 @@ export const DICT_ZH = {
   'pageStack.back': '返回',
   'browserPage.title': '外部链接',
   'browserPage.openExternal': '在浏览器打开',
+  'browserPage.reload': '刷新',
+  'browserPage.loadAnyway': '仍然加载',
+  'browserPage.embedBlocked': '{host} 不允许内嵌',
+  'browserPage.unavailable': '这个地址不能在应用内打开',
 
   'settings.title': '投资工作台',
   'approval.title': '后台会话要打开投资面板',

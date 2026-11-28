@@ -10,7 +10,8 @@
 > `src/client/pages/motion.ts`（Motion 唯一入口）、`src/client/pages/back-swipe.ts`（返回手势）、
 > `src/client/pages/back-history.ts`（浏览器返回）、`src/client/pages/instrument-page.tsx`、
 > `src/client/pages/executor-session-page.tsx`、`src/client/pages/onboarding-page.tsx`、
-> `src/shared/pages.ts`（`PageEntry` / `PageSeat` / kind 常量）；
+> `src/client/pages/browser-page.tsx`（应用内浏览器页；内嵌探测在 `src/host/browser/probe.ts`
+> 与 `src/shared/browser.ts`）、`src/shared/pages.ts`（`PageEntry` / `PageSeat` / kind 常量）；
 > home：`packages/dsh-invest-home/src/client/pages/card-page.tsx`；
 > market：`packages/dsh-invest-market/src/client/pages/market-instrument-page.tsx`；
 > 装配：`src/client/index.ts` 的 `createPages`、`attachPageHistory` 与三处 `pages.register`，

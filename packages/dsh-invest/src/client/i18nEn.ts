@@ -64,6 +64,10 @@ export const DICT_EN = {
   'pageStack.back': 'Back',
   'browserPage.title': 'External link',
   'browserPage.openExternal': 'Open in browser',
+  'browserPage.reload': 'Reload',
+  'browserPage.loadAnyway': 'Load anyway',
+  'browserPage.embedBlocked': '{host} does not allow embedding',
+  'browserPage.unavailable': 'This address cannot open in the app',
 
   'settings.title': 'Invest workbench',
   'approval.title': 'A background session wants the invest panel',

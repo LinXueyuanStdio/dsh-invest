@@ -713,13 +713,16 @@ describe('方法门与 404', () => {
       `POST ${ROUTE_PREFIX}/provider-config/:id`,
       `GET ${ROUTE_PREFIX}/datasets`,
       `GET ${ROUTE_PREFIX}/datasets/:id`,
+      `GET ${ROUTE_PREFIX}/browser-probe`,
       `GET ${ROUTE_PREFIX}/watchlist`,
       `PUT ${ROUTE_PREFIX}/watchlist`,
       `GET ${ROUTE_PREFIX}/watchlist/quotes`,
+      `GET ${ROUTE_PREFIX}/watchlist/fields`,
       `GET ${ROUTE_PREFIX}/update-check`,
       `GET ${ROUTE_PREFIX}/data/:venue/bars`,
       `GET ${ROUTE_PREFIX}/data/:venue/calendar`,
       `GET ${ROUTE_PREFIX}/catalog/search`,
+      `GET ${ROUTE_PREFIX}/catalog/alternatives`,
       `GET ${ROUTE_PREFIX}/catalog/status`,
       `POST ${ROUTE_PREFIX}/catalog/warm`,
       `GET ${ROUTE_PREFIX}/detail/:venue/:ticker/:section`,
@@ -1593,4 +1596,44 @@ test('详情图表状态:GET 404 / PUT 保存 / GET 读回', async () => {
   const got = await request(handler as unknown as Handler, { url: '/detail-chart/binance/BTCUSDT' });
   expect(got.statusCode).toBe(200);
   expect(JSON.parse(got.body)).toMatchObject({ ok: true, state: { charts: [{ timeframe: '60' }] } });
+});
+
+describe('内嵌探测路由', () => {
+  const probe = vi.fn(async () => ({ reachable: true, status: 200, xFrameOptions: 'DENY' }));
+
+  test('GET 带 url 时回探测结果；地址先按页面同一套规则过一遍', async () => {
+    const withProbe = createInvestHandler(DEFAULT_PREFS, undefined, { browserProbe: probe }) as unknown as Handler;
+    const res = await request(withProbe, { url: `/browser-probe?url=${encodeURIComponent('https://example.com/a')}` });
+    expect(res.statusCode).toBe(200);
+    expect(json(res)).toMatchObject({ ok: true, probe: { reachable: true, xFrameOptions: 'DENY' } });
+    expect(probe).toHaveBeenCalledWith('https://example.com/a');
+  });
+
+  test('loopback / 非 http(s) 在 host 侧就拒，交给页面的探测面不会被调用', async () => {
+    probe.mockClear();
+    const withProbe = createInvestHandler(DEFAULT_PREFS, undefined, { browserProbe: probe }) as unknown as Handler;
+    for (const target of ['http://127.0.0.1:3000/', 'file:///etc/passwd']) {
+      const res = await request(withProbe, { url: `/browser-probe?url=${encodeURIComponent(target)}` });
+      expect(res.statusCode, target).toBe(400);
+      expect((json(res) as unknown as { error: { code: string } }).error.code, target).toBe('bad-request');
+    }
+    expect(probe).not.toHaveBeenCalled();
+  });
+
+  test('缺 url / 只接受 GET / 没接探测面时各说各话', async () => {
+    const withProbe = createInvestHandler(DEFAULT_PREFS, undefined, { browserProbe: probe }) as unknown as Handler;
+    expect((await request(withProbe, { url: '/browser-probe' })).statusCode).toBe(400);
+    expect((await request(withProbe, { method: 'POST', url: '/browser-probe?url=https%3A%2F%2Fexample.com' })).statusCode).toBe(405);
+
+    const withoutProbe = createInvestHandler(DEFAULT_PREFS) as unknown as Handler;
+    const res = await request(withoutProbe, { url: `/browser-probe?url=${encodeURIComponent('https://example.com/a')}` });
+    expect(res.statusCode).toBe(503);
+    expect((json(res) as unknown as { error: { code: string } }).error.code).toBe('not-implemented');
+  });
+
+  test('非本机调用方连探测路由都看不到', async () => {
+    const withProbe = createInvestHandler(DEFAULT_PREFS, undefined, { browserProbe: probe }) as unknown as Handler;
+    const res = await request(withProbe, { url: '/browser-probe?url=https%3A%2F%2Fexample.com', address: '10.0.0.2' });
+    expect(res.statusCode).toBe(403);
+  });
 });

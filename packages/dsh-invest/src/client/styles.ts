@@ -355,6 +355,48 @@ const CSS = `
   background: #fff;
 }
 
+/* header 右侧的两个动作（刷新 / 在浏览器打开） */
+.dsh-invest-browser-page-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+/*
+ * 替代面板：地址被策略拒绝，或站点声明不允许内嵌。占满 iframe 的位置，
+ * 不画一帧空白。
+ */
+.dsh-invest-browser-page-notice {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 0;
+  padding: 24px;
+  color: var(--dsw-alias-label-secondary, #606060);
+  text-align: center;
+  background: var(--dsw-alias-bg-layer-1, #fff);
+}
+
+.dsh-invest-browser-page-notice-title {
+  margin: 0;
+  color: var(--dsw-alias-label-primary, #1f1f1f);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-browser-page-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
 .dsh-invest-page-stack-body {
   display: flex;
   flex: 1;

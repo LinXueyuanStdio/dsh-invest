@@ -129,6 +129,36 @@ export interface ExternalLinkClickOptions {
   readonly document?: Document;
   /** 这个 anchor 是不是本工作台渲染的。缺省按 `dsh-invest-*` 类名判。 */
   readonly owns?: (anchor: Element) => boolean;
+  /** 本应用的 origin;同源链接原样放行(界面内部导航)。缺省 `window.location.origin`。 */
+  readonly selfOrigin?: string;
+}
+
+/** `href` 解析成绝对地址;相对地址按文档 base 解析。 */
+function absoluteHrefOf(anchor: Element, base: string | undefined): string | undefined {
+  const raw = anchor.getAttribute('href');
+  if (raw === null) return undefined;
+  if (base === undefined) return raw.trim() === '' ? undefined : raw.trim();
+  try {
+    return new URL(raw, base).href;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 同一个 origin 的链接属于**界面内部导航**（设置页、应用自己的路由），不是「外部
+ * 链接」：把它改道进浏览器页/系统浏览器会把用户从应用里带丢。
+ * @param url - 已解析成绝对地址的 `href`。
+ * @param selfOrigin - 本应用的 origin。
+ * @returns 是否同源。
+ */
+export function isSameOriginUrl(url: string, selfOrigin: string | undefined): boolean {
+  if (selfOrigin === undefined || selfOrigin === '' || selfOrigin === 'null') return false;
+  try {
+    return new URL(url).origin === new URL(selfOrigin).origin;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -167,6 +197,10 @@ export function installExternalLinkClicks(options: ExternalLinkClickOptions = {}
     return () => { /* 没有事件面就没有可拦的 */ };
   }
   const owns = options.owns ?? isWorkbenchLink;
+  const selfOrigin = options.selfOrigin
+    ?? (typeof window === 'undefined' ? undefined : window.location.origin);
+  // 替身文档（verify/单测）可能没有 baseURI：没有就按原样比，不猜。
+  const base = typeof doc.baseURI === 'string' ? doc.baseURI : undefined;
   const onClick = (event: MouseEvent): void => {
     // 修饰键/中键是用户明确要求「系统浏览器」的手势,不抢。
     if (event.defaultPrevented || event.button !== 0) return;
@@ -175,8 +209,10 @@ export function installExternalLinkClicks(options: ExternalLinkClickOptions = {}
     if (typeof (target as Element | null)?.closest !== 'function') return;
     const anchor = (target as Element).closest('a[href]');
     if (anchor === null || !owns(anchor)) return;
-    const url = httpUrlOf(anchor.getAttribute('href'));
+    const url = httpUrlOf(absoluteHrefOf(anchor, base));
     if (url === undefined) return;
+    // 同源 = 界面内部导航:既不是「外部链接」,也不该被这条偏好改道。
+    if (isSameOriginUrl(url, selfOrigin)) return;
     event.preventDefault();
     openExternalLink(url, titleOf(anchor));
   };
