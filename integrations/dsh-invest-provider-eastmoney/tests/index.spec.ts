@@ -100,6 +100,7 @@ describe('apply', () => {
       'eastmoney:stock-sectors', 'eastmoney:stock-fund-flow',
       'eastmoney:stock-research', 'eastmoney:stock-ownership',
       'eastmoney:etf-holdings', 'eastmoney:etf-quotes',
+      'eastmoney:convertible-quotes', 'eastmoney:world-indices',
       'eastmoney:hk-movers', 'eastmoney:us-movers',
       'eastmoney:st-risk', 'eastmoney:lockup', 'eastmoney:lhb',
       'eastmoney:monitor', 'eastmoney:anomaly', 'eastmoney:ipo-calendar', 'eastmoney:hot-rank',

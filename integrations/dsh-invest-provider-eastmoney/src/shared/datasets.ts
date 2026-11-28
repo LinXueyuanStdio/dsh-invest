@@ -1030,6 +1030,83 @@ export interface ConvertibleBondsPayload {
   readonly rows: readonly ConvertibleBondRow[];
 }
 
+/** 可转债行情榜（成交额 / 涨幅 / 跌幅，push2 `clist`）。 */
+export const CONVERTIBLE_QUOTES_DATASET = 'eastmoney:convertible-quotes';
+
+/** `eastmoney:convertible-quotes` 的一行；与 ETF 榜单同形。 */
+export interface ConvertibleQuoteRow {
+  /** 6 位代码。 */
+  readonly code: string;
+  readonly name: string;
+  readonly price: number;
+  /** 涨跌额；昨收与涨跌额都缺时不出现。 */
+  readonly change?: number;
+  readonly changePct: number;
+  /** 成交额（元）。 */
+  readonly amount?: number;
+  readonly volume?: number;
+  /** 1 = 沪，0 = 深。 */
+  readonly market?: number;
+  readonly open?: number;
+  readonly high?: number;
+  readonly low?: number;
+}
+
+/** `eastmoney:convertible-quotes` 的载荷。 */
+export interface ConvertibleQuotesPayload {
+  readonly rows: readonly ConvertibleQuoteRow[];
+}
+
+/** 全球指数九格（id 与 `sina:world-indices` 相同，供场景换源）。 */
+export const WORLD_INDICES_DATASET = 'eastmoney:world-indices';
+
+/** 九格的稳定 id。 */
+export type WorldIndexId = 'hsi' | 'hscei' | 'nikkei' | 'ftse' | 'dax' | 'cac' | 'dji' | 'nasdaq' | 'sp500';
+
+/**
+ * `ulist` 的 `100.` 代码。
+ *
+ * `nasdaq` 必须取**综合指数**（`IXIC`），与新浪的 `int_nasdaq` 同一条；
+ * `NDX` 是纳指 100，换过去会让同一格换了个标的。
+ */
+export const WORLD_INDEX_SPECS: readonly {
+  readonly id: WorldIndexId;
+  readonly secid: string;
+  /** `ulist` 回的 `f12`。 */
+  readonly code: string;
+}[] = [
+  { id: 'hsi', secid: '100.HSI', code: 'HSI' },
+  { id: 'hscei', secid: '100.HSCEI', code: 'HSCEI' },
+  { id: 'nikkei', secid: '100.N225', code: 'N225' },
+  { id: 'ftse', secid: '100.FTSE', code: 'FTSE' },
+  { id: 'dax', secid: '100.GDAXI', code: 'GDAXI' },
+  { id: 'cac', secid: '100.FCHI', code: 'FCHI' },
+  { id: 'dji', secid: '100.DJIA', code: 'DJIA' },
+  { id: 'nasdaq', secid: '100.IXIC', code: 'IXIC' },
+  { id: 'sp500', secid: '100.SPX', code: 'SPX' },
+];
+
+/** 一格全球指数。 */
+export interface WorldIndexQuote {
+  readonly id: WorldIndexId;
+  readonly price: number;
+  readonly previousClose: number | null;
+  readonly open: number | null;
+  readonly high: number | null;
+  readonly low: number | null;
+  readonly change: number;
+  /** 百分数。 */
+  readonly changePct: number;
+  readonly marketTime?: string;
+}
+
+/** `eastmoney:world-indices` 的载荷。 */
+export interface WorldIndicesPayload {
+  readonly quotes: readonly WorldIndexQuote[];
+  /** 这次没取到的格；其余格照常返回。 */
+  readonly unavailable: readonly WorldIndexId[];
+}
+
 /** 贷款市场报价利率（LPR）全历史。 */
 export const LPR_DATASET = 'eastmoney:lpr';
 

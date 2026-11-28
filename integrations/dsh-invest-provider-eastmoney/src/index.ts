@@ -241,9 +241,30 @@ export function apply(ctx: HostCtx): void {
             source: 'eastmoney:index-quotes',
             plugin: name,
           });
+          const convertibleDispose = invest.provideSceneBinding!({
+            scene: 'market:convertible-ranking',
+            sceneVersion: 1,
+            source: 'eastmoney:convertible-quotes',
+            plugin: name,
+          });
+          const worldDispose = invest.provideSceneBinding!({
+            scene: 'market:world-indices',
+            sceneVersion: 1,
+            source: 'eastmoney:world-indices',
+            plugin: name,
+          });
+          const etfDispose = invest.provideSceneBinding!({
+            scene: 'market:etf-ranking',
+            sceneVersion: 1,
+            source: 'eastmoney:etf-quotes',
+            plugin: name,
+          });
           return () => {
             if (typeof breadthDispose === 'function') breadthDispose();
             if (typeof indexDispose === 'function') indexDispose();
+            if (typeof convertibleDispose === 'function') convertibleDispose();
+            if (typeof worldDispose === 'function') worldDispose();
+            if (typeof etfDispose === 'function') etfDispose();
           };
         });
       }

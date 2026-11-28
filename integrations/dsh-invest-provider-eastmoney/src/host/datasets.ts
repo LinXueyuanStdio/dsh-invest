@@ -48,6 +48,9 @@ import {
   BOARD_FLOW_DATASET,
   INDUSTRY_RESEARCH_DATASET,
   CONVERTIBLE_BONDS_DATASET,
+  CONVERTIBLE_QUOTES_DATASET,
+  WORLD_INDICES_DATASET,
+  WORLD_INDEX_SPECS,
   LPR_DATASET,
   BOARD_FLOW_PERIODS,
   BOARD_FLOW_TYPES,
@@ -109,6 +112,10 @@ import {
   type ConvertibleBondRow,
   type ConvertibleBondsPayload,
   type ConvertibleBondStatus,
+  type ConvertibleQuotesPayload,
+  type WorldIndexQuote,
+  type WorldIndicesPayload,
+  type WorldIndexId,
   type LprPayload,
   type LprRow,
   type BoardFlowPeriod,
@@ -214,6 +221,14 @@ const FS_INDUSTRY = 'm:90+t:2';
  * 另外两段（`MK0022` / `MK0024`）是 LOF，不是 ETF；混进来会让「ETF 榜」出现 LOF。
  */
 const FS_ETF = 'b:MK0021,b:MK0023';
+
+/**
+ * 沪深可转债（`MK0354` 沪、`MK0355` 深）。
+ *
+ * 与 ETF 的 `fs` 同一条 `clist` 接口；码值由东财行情页的可转债板块给出，首次
+ * 实现时需联网复核一次（东财 push2 在本机不可达，未能实测）。
+ */
+const FS_CONVERTIBLE = 'b:MK0354,b:MK0355';
 
 /** 各 dataset 的缺省行数（与首页 seed 里写的参数一致）。 */
 const DEFAULT_STOCKS_LIMIT = 20;
@@ -1400,6 +1415,12 @@ const ETF_MIN_INTERVAL_MS = 20_000;
 /** 载荷上限：100 行 × 十来个数值字段，256 KiB 有富余；超了说明上游换了形状。 */
 const ETF_QUOTES_MAX_BYTES = 256 * 1024;
 
+/** 全球指数的轮询节奏；九格不是逐笔，10s 与新浪的快照同档。 */
+const WORLD_INDICES_MIN_INTERVAL_MS = 10_000;
+
+/** 全球指数载荷上限；九行只有几 KB。 */
+const WORLD_INDICES_MAX_BYTES = 64 * 1024;
+
 /**
  * 把 `clist` 的 ETF 行映射成行情榜载荷。
  *
@@ -1415,23 +1436,23 @@ const ETF_QUOTES_MAX_BYTES = 256 * 1024;
  * @param body - 响应根对象。
  * @returns 稳定载荷。
  */
-function parseEtfQuotes(body: Record<string, unknown>): EtfQuotesPayload {
+function parseRankQuoteRows(body: Record<string, unknown>, what: string): EtfQuoteRow[] {
   const rc = numberOf(body['rc']);
   if (rc !== 0) {
-    throw new FeedError('upstream-error', `东财 ETF 榜单返回 rc=${String(body['rc'])}，接口可能已变。`);
+    throw new FeedError('upstream-error', `${what}返回 rc=${String(body['rc'])}，接口可能已变。`);
   }
-  const data = dataOf(body, '东财 ETF 榜单');
+  const data = dataOf(body, what);
   const raw = data?.['diff'];
   if (raw === undefined || raw === null) {
     // 上游自报还有行却给不出行集合：结构变了，不是「今天没有」。
     const claimed = countOf(data, 0);
     if (claimed > 0) {
-      throw new FeedError('upstream-error', `东财 ETF 榜单声称有 ${claimed} 行，但没有 diff，接口可能已变。`);
+      throw new FeedError('upstream-error', `${what}声称有 ${claimed} 行，但没有 diff，接口可能已变。`);
     }
-    return { rows: [] };
+    return [];
   }
   if (!Array.isArray(raw)) {
-    throw new FeedError('upstream-error', '东财 ETF 榜单的 diff 不是数组，接口可能已变。');
+    throw new FeedError('upstream-error', `${what}的 diff 不是数组，接口可能已变。`);
   }
 
   const rows: EtfQuoteRow[] = [];
@@ -1469,7 +1490,55 @@ function parseEtfQuotes(body: Record<string, unknown>): EtfQuotesPayload {
       ...(low === undefined ? {} : { low }),
     });
   }
-  return { rows };
+  return rows;
+}
+
+/** 东财 ETF 榜单。 */
+function parseEtfQuotes(body: Record<string, unknown>): EtfQuotesPayload {
+  return { rows: parseRankQuoteRows(body, '东财 ETF 榜单') };
+}
+
+/** 东财可转债榜单。 */
+function parseConvertibleQuotes(body: Record<string, unknown>): ConvertibleQuotesPayload {
+  return { rows: parseRankQuoteRows(body, '东财可转债榜单') };
+}
+
+/** 全球指数九格；缺格只记 unavailable。 */
+function parseWorldIndices(body: Record<string, unknown>): WorldIndicesPayload {
+  const rows = rankRowsOf(dataOf(body, '东财全球指数'), 'diff', '东财全球指数');
+  const byCode = new Map<string, Record<string, unknown>>();
+  for (const row of rows) {
+    const code = textOf(row['f12'])?.toUpperCase();
+    if (code !== undefined && !byCode.has(code)) byCode.set(code, row);
+  }
+  const quotes: WorldIndexQuote[] = [];
+  const unavailable: WorldIndexId[] = [];
+  for (const spec of WORLD_INDEX_SPECS) {
+    const row = byCode.get(spec.code);
+    const price = numberOf(row?.['f2']);
+    const changePct = numberOf(row?.['f3']);
+    const change = numberOf(row?.['f4']);
+    if (price === undefined || changePct === undefined || change === undefined) {
+      unavailable.push(spec.id);
+      continue;
+    }
+    const marketTime = indexMarketTime(row?.['f124']);
+    quotes.push({
+      id: spec.id,
+      price,
+      change,
+      changePct,
+      previousClose: numberOf(row?.['f18']) ?? null,
+      open: numberOf(row?.['f17']) ?? null,
+      high: numberOf(row?.['f15']) ?? null,
+      low: numberOf(row?.['f16']) ?? null,
+      ...(marketTime === '' ? {} : { marketTime }),
+    });
+  }
+  if (quotes.length === 0) {
+    throw new FeedError('upstream-error', '东财全球指数没有一格能解析，接口可能已变。');
+  }
+  return { quotes, unavailable };
 }
 
 /** 个股排行的查询串。 */
@@ -3212,6 +3281,27 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     },
   };
 
+/** 榜单的 limit / sort 校验（ETF 与可转债共用）。 */
+function rankParamsOf(params: DatasetReadContext['params']): { limit: number; sort: string } {
+  const rawLimit = params['limit'];
+  if (rawLimit !== undefined && (typeof rawLimit !== 'number' || !Number.isFinite(rawLimit))) {
+    throw new FeedError('bad-args', 'limit 必须是 1–100 的数字。');
+  }
+  const rawSort = params['sort'];
+  if (rawSort !== undefined && !ETF_SORTS.includes(rawSort as never)) {
+    throw new FeedError('bad-args', 'sort 必须是 amount / gainers / losers。');
+  }
+  return { limit: limitOf(params, DEFAULT_ETF_LIMIT), sort: (rawSort ?? 'amount') as string };
+}
+
+/** 榜单查询串：成交额用 f6 降序，涨跌用 f3，跌幅把 po 反过来。 */
+function rankQuery(limit: number, sort: string, fs: string): string {
+  const fid = sort === 'amount' ? 'f6' : 'f3';
+  const po = sort === 'losers' ? '0' : '1';
+  return `pn=1&pz=${limit}&po=${po}&np=1&fltt=2&invt=2&fid=${fid}`
+    + `&fs=${fs}&fields=f2,f3,f4,f5,f6,f12,f13,f14,f15,f16,f17,f18`;
+}
+
   const etfQuotes: DatasetProvider = {
     ...baseOf(
       ETF_QUOTES_DATASET,
@@ -3226,27 +3316,47 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
       sort: { type: 'string', description: 'amount / gainers / losers，缺省 amount' },
     },
     async read(ctx) {
-      /*
-       * `limit` 是这里唯一的数字参数：给了却不是数字，退回缺省会让人以为选的条数生效了，
-       * 所以是 bad-args；数值越界仍按 `limitOf` 夹到 1–100。
-       */
-      const rawLimit = ctx.params['limit'];
-      if (rawLimit !== undefined && (typeof rawLimit !== 'number' || !Number.isFinite(rawLimit))) {
-        throw new FeedError('bad-args', 'limit 必须是 1–100 的数字。');
-      }
-      const rawSort = ctx.params['sort'];
-      if (rawSort !== undefined && !ETF_SORTS.includes(rawSort as never)) {
-        throw new FeedError('bad-args', 'sort 必须是 amount / gainers / losers。');
-      }
-      const limit = limitOf(ctx.params, DEFAULT_ETF_LIMIT);
-      const sort = (rawSort ?? 'amount') as string;
-      // 成交额用 f6 降序；涨跌用 f3，跌幅把 po 反过来；f18 是昨收、f4 是没有昨收时的涨跌额。
-      const fid = sort === 'amount' ? 'f6' : 'f3';
-      const po = sort === 'losers' ? '0' : '1';
-      const query = `pn=1&pz=${limit}&po=${po}&np=1&fltt=2&invt=2&fid=${fid}`
-        + `&fs=${FS_ETF}&fields=f2,f3,f4,f5,f6,f12,f13,f14,f15,f16,f17,f18`;
-      const body = await getClist(ctx.port, query, '东财 ETF 榜单');
+      const { limit, sort } = rankParamsOf(ctx.params);
+      const body = await getClist(ctx.port, rankQuery(limit, sort, FS_ETF), '东财 ETF 榜单');
       return parseEtfQuotes(body);
+    },
+  };
+
+  const convertibleQuotes: DatasetProvider = {
+    ...baseOf(
+      CONVERTIBLE_QUOTES_DATASET,
+      { zh: '可转债行情', en: 'Convertible bond quotes' },
+      { zh: '活跃可转债（成交额 / 涨幅 / 跌幅三种榜单）', en: 'Active convertible bonds by turnover, gainers or losers' },
+    ),
+    minIntervalMs: ETF_MIN_INTERVAL_MS,
+    cacheTtlMs: ETF_MIN_INTERVAL_MS,
+    maxBytes: ETF_QUOTES_MAX_BYTES,
+    params: {
+      limit: { type: 'number', description: `1–${DATASET_LIMIT_MAX}，缺省 ${DEFAULT_ETF_LIMIT}` },
+      sort: { type: 'string', description: 'amount / gainers / losers，缺省 amount' },
+    },
+    async read(ctx) {
+      const { limit, sort } = rankParamsOf(ctx.params);
+      const body = await getClist(ctx.port, rankQuery(limit, sort, FS_CONVERTIBLE), '东财可转债榜单');
+      return parseConvertibleQuotes(body);
+    },
+  };
+
+  const worldIndices: DatasetProvider = {
+    ...baseOf(
+      WORLD_INDICES_DATASET,
+      { zh: '全球指数', en: 'World indices' },
+      { zh: '九个全球指数的快照（恒生 / 国企 / 日经 / 富时 / DAX / CAC / 道指 / 纳指 / 标普）', en: 'Snapshot of nine world indices' },
+    ),
+    minIntervalMs: WORLD_INDICES_MIN_INTERVAL_MS,
+    cacheTtlMs: WORLD_INDICES_MIN_INTERVAL_MS,
+    maxBytes: WORLD_INDICES_MAX_BYTES,
+    // 一行一个 `100.<CODE>`；`ulist` 一次就能取完九格。
+    async read(ctx) {
+      const query = `fltt=2&invt=2&secids=${WORLD_INDEX_SPECS.map((spec) => spec.secid).join(',')}`
+        + '&fields=f2,f3,f4,f12,f13,f15,f16,f17,f18,f124';
+      const body = await getUlist(ctx.port, query, '东财全球指数');
+      return parseWorldIndices(body);
     },
   };
 
@@ -3710,7 +3820,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     hotStocks, hotSectors, limitUp, breadth, indexQuotes, movers, hotspots,
     capitalFlow, calendar, ma, headlines, flash, trends, symbolTrends, indexConstituents,
     boardMembers, stockSectors, stockFundFlow, stockResearch, stockOwnership, etfHoldings,
-    etfQuotes, hkMovers, usMovers, stRisk, lockup, lhb,
+    etfQuotes, convertibleQuotes, worldIndices, hkMovers, usMovers, stRisk, lockup, lhb,
     monitor, anomaly, ipo, hotRank, limitPools, boardFlow, industryResearch, convertibleBonds, lpr,
   ];
 }

@@ -92,6 +92,11 @@ function fakeData(): {
       refresh() {},
       peek() { return undefined; },
       status() { return 'live'; },
+      scene: {
+        subscribe() { return () => {}; },
+        refresh() {},
+        peek() { return undefined; },
+      },
     },
   };
 }
