@@ -27,6 +27,29 @@ function numberAt(row: Readonly<Record<string, unknown>>, key: string): number |
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
+function textOf(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
+}
+
+function cnInstrument(row: Readonly<Record<string, unknown>>, key = 'ticker'): { id: string; name?: string } | undefined {
+  const code = textOf(row[key])?.toLowerCase().replace(/^(?:sh|sz|bj)/, '') ?? '';
+  if (!/^\d{6}$/.test(code)) return undefined;
+  const venue = /^[569]/.test(code) ? 'sh' : /^[48]/.test(code) ? 'bj' : 'sz';
+  return { id: `${venue}:${code}`, ...(textOf(row['name']) === undefined ? {} : { name: textOf(row['name'])! }) };
+}
+
+function hkInstrument(row: Readonly<Record<string, unknown>>): { id: string; name?: string } | undefined {
+  const code = textOf(row['code']);
+  if (code === undefined || !/^\d{5}$/.test(code)) return undefined;
+  return { id: `eastmoney.hk.stock:${code}`, ...(textOf(row['name']) === undefined ? {} : { name: textOf(row['name'])! }) };
+}
+
+function usInstrument(row: Readonly<Record<string, unknown>>): { id: string; name?: string } | undefined {
+  const code = textOf(row['code']);
+  if (code === undefined || !/^[A-Za-z][A-Za-z0-9.-]{0,9}$/.test(code)) return undefined;
+  return { id: `eastmoney.us.stock:${code.toUpperCase()}`, ...(textOf(row['name']) === undefined ? {} : { name: textOf(row['name'])! }) };
+}
+
 const THS_HOT: RankingEntry = {
   id: 'dsh-invest-home:ths-hot',
   label: { zh: '人气', en: 'Popular' },
@@ -59,6 +82,7 @@ const A_SHARE_GAINERS: RankingEntry = {
     { key: 'changePct', label: { zh: '涨跌', en: 'Change' }, path: 'changePct', kind: 'percent', tone: 'change' },
     { key: 'turnover', label: { zh: '成交额', en: 'Turnover' }, path: 'turnover', kind: 'money', tier: 'secondary' },
   ],
+  instrumentOf: cnInstrument,
 };
 
 const A_SHARE_MAIN_INFLOW: RankingEntry = {
@@ -74,6 +98,7 @@ const A_SHARE_MAIN_INFLOW: RankingEntry = {
     { key: 'mainPct', label: { zh: '净占比', en: 'Net %' }, path: 'mainPct', kind: 'percent', tone: 'change', tier: 'secondary' },
     { key: 'changePct', label: { zh: '涨跌', en: 'Change' }, path: 'changePct', kind: 'percent', tone: 'change', tier: 'secondary' },
   ],
+  instrumentOf: cnInstrument,
 };
 
 const A_SHARE_LIMIT_UP: RankingEntry = {
@@ -89,6 +114,7 @@ const A_SHARE_LIMIT_UP: RankingEntry = {
     { key: 'streak', label: { zh: '连板', en: 'Streak' }, path: 'streak', kind: 'integer', tier: 'secondary' },
     { key: 'time', label: { zh: '封板', en: 'Sealed' }, path: 'time', kind: 'text' },
   ],
+  instrumentOf: cnInstrument,
 };
 
 const A_SHARE_LHB: RankingEntry = {
@@ -103,6 +129,7 @@ const A_SHARE_LHB: RankingEntry = {
     { key: 'netBuy', label: { zh: '净买入', en: 'Net buy' }, path: 'netBuy', kind: 'money' },
     { key: 'changePct', label: { zh: '涨跌', en: 'Change' }, path: 'changePct', kind: 'percent', tone: 'change', tier: 'secondary' },
   ],
+  instrumentOf: cnInstrument,
 };
 
 const SECTOR_GAINERS: RankingEntry = {
@@ -157,6 +184,7 @@ const A_SHARE_LOSERS: RankingEntry = {
     { key: 'changePct', label: { zh: '涨跌', en: 'Change' }, path: 'changePct', kind: 'percent', tone: 'change' },
     { key: 'netInflow', label: { zh: '主力净额', en: 'Main net' }, path: 'netInflow', kind: 'money', tier: 'secondary' },
   ],
+  instrumentOf: cnInstrument,
 };
 
 const A_SHARE_NET_OUTFLOW: RankingEntry = {
@@ -171,6 +199,7 @@ const A_SHARE_NET_OUTFLOW: RankingEntry = {
     { key: 'netInflow', label: { zh: '主力净额', en: 'Main net' }, path: 'netInflow', kind: 'money' },
     { key: 'changePct', label: { zh: '涨跌', en: 'Change' }, path: 'changePct', kind: 'percent', tone: 'change', tier: 'secondary' },
   ],
+  instrumentOf: cnInstrument,
 };
 
 const SECTOR_FLOW: RankingEntry = {
@@ -200,6 +229,7 @@ const ETF_AMOUNT: RankingEntry = {
     { key: 'changePct', label: { zh: '涨跌', en: 'Change' }, path: 'changePct', kind: 'percent', tone: 'change' },
     { key: 'amount', label: { zh: '成交额', en: 'Turnover' }, path: 'amount', kind: 'money', tier: 'secondary' },
   ],
+  instrumentOf: (row) => cnInstrument(row, 'code'),
 };
 
 const ETF_GAINERS: RankingEntry = {
@@ -208,6 +238,7 @@ const ETF_GAINERS: RankingEntry = {
   label: { zh: '涨幅', en: 'Gainers' },
   order: 20,
   dataset: { id: 'eastmoney:etf-quotes', params: { limit: 100, sort: 'gainers' } },
+  instrumentOf: (row) => cnInstrument(row, 'code'),
 };
 
 const ETF_LOSERS: RankingEntry = {
@@ -216,6 +247,7 @@ const ETF_LOSERS: RankingEntry = {
   label: { zh: '跌幅', en: 'Losers' },
   order: 30,
   dataset: { id: 'eastmoney:etf-quotes', params: { limit: 100, sort: 'losers' } },
+  instrumentOf: (row) => cnInstrument(row, 'code'),
 };
 
 function overseas(id: string, category: 'hk' | 'us', label: { zh: string; en: string }, order: number, dataset: string, section: 'gainers' | 'losers'): RankingEntry {
@@ -233,6 +265,7 @@ function overseas(id: string, category: 'hk' | 'us', label: { zh: string; en: st
     ],
     unavailablePath: 'unavailable',
     section,
+    instrumentOf: category === 'hk' ? hkInstrument : usInstrument,
   };
 }
 
