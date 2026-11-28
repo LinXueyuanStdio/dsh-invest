@@ -2157,6 +2157,294 @@ export const HOME_CSS = `
   }
 }
 
+/* ── 热榜(分类榜单) ─────────────────────────────────────────────── */
+.dsh-invest-home-ranking {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0 20px;
+}
+
+.dsh-invest-home-ranking-cats {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 2px 2px 6px;
+  scrollbar-width: none;
+}
+
+.dsh-invest-home-ranking-cats::-webkit-scrollbar {
+  display: none;
+}
+
+.dsh-invest-home-ranking-cat {
+  flex: none;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 999px;
+  color: var(--home-muted);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dsh-invest-home-ranking-cat[aria-selected='true'] {
+  color: var(--home-text);
+  background: var(--home-hover);
+}
+
+.dsh-invest-home-ranking-catpanel[hidden] {
+  display: none;
+}
+
+.dsh-invest-home-ranking-category {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dsh-invest-home-ranking-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 2px;
+}
+
+.dsh-invest-home-ranking-chip {
+  padding: 3px 9px;
+  border: 1px solid var(--home-border);
+  border-radius: 999px;
+  color: var(--home-muted);
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dsh-invest-home-ranking-chip[aria-pressed='true'] {
+  border-color: color-mix(in srgb, var(--home-accent) 45%, var(--home-border));
+  color: var(--home-accent);
+  background: color-mix(in srgb, var(--home-accent) 10%, transparent);
+}
+
+.dsh-invest-home-ranking-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dsh-invest-home-ranking-table {
+  display: flex;
+  flex-direction: column;
+}
+
+.dsh-invest-home-ranking-head,
+.dsh-invest-home-ranking-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+.dsh-invest-home-ranking-head {
+  padding: 2px 4px 6px;
+  color: var(--home-muted);
+  font-size: 11px;
+}
+
+.dsh-invest-home-ranking-row {
+  margin: 0;
+  padding: 8px 4px;
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--home-border) 45%, transparent);
+  border-radius: 6px;
+  color: inherit;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-invest-home-ranking-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dsh-invest-home-ranking-list > li {
+  margin: 0;
+  padding: 0;
+}
+
+.dsh-invest-home-ranking-rank {
+  flex: none;
+  width: 24px;
+  color: var(--home-muted);
+  font-family: var(--home-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.dsh-invest-home-ranking-rank[data-tier='top'] {
+  color: var(--home-accent);
+  font-weight: 600;
+}
+
+.dsh-invest-home-ranking-identity {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  gap: 1px;
+  min-width: 0;
+}
+
+.dsh-invest-home-ranking-name-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dsh-invest-home-ranking-name {
+  overflow: hidden;
+  color: var(--home-text);
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-home-ranking-code,
+.dsh-invest-home-ranking-subtitle {
+  overflow: hidden;
+  color: var(--home-muted);
+  font-family: var(--home-mono);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-home-ranking-subtitle {
+  max-width: 100%;
+}
+
+.dsh-invest-home-ranking-metric {
+  flex: none;
+  min-width: 54px;
+  color: var(--home-text-soft);
+  font-family: var(--home-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.dsh-invest-home-ranking-metric.is-up {
+  color: var(--home-up);
+}
+
+.dsh-invest-home-ranking-metric.is-down {
+  color: var(--home-down);
+}
+
+.dsh-invest-home-ranking-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 4px 0;
+  color: var(--home-muted);
+  font-size: 11px;
+}
+
+.dsh-invest-home-ranking-status.is-warn {
+  color: var(--home-warn);
+}
+
+.dsh-invest-home-ranking-retry {
+  padding: 0;
+  border: 0;
+  color: var(--home-accent);
+  background: none;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dsh-invest-home-ranking-state,
+.dsh-invest-home-ranking-empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 24px 6px;
+  color: var(--home-muted);
+  font-size: 12px;
+}
+
+.dsh-invest-home-ranking-sentinel {
+  height: 1px;
+}
+
+.dsh-invest-home-ranking-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 4px;
+}
+
+.dsh-invest-home-ranking-skel-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dsh-invest-home-ranking-skel {
+  display: block;
+  height: 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--home-text) 7%, transparent);
+}
+
+.dsh-invest-home-ranking-skel.is-rank {
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+}
+
+.dsh-invest-home-ranking-skel.is-name {
+  flex: 1;
+  width: 46%;
+}
+
+.dsh-invest-home-ranking-skel.is-metric {
+  width: 52px;
+}
+
+@container (max-width: 720px) {
+  .dsh-invest-home-ranking-metric[data-tier='tertiary'],
+  .dsh-invest-home-ranking-head .dsh-invest-home-ranking-metric[data-tier='tertiary'] {
+    display: none;
+  }
+}
+
+@container (max-width: 520px) {
+  .dsh-invest-home-ranking-metric[data-tier='secondary'],
+  .dsh-invest-home-ranking-head .dsh-invest-home-ranking-metric[data-tier='secondary'] {
+    display: none;
+  }
+
+  .dsh-invest-home-ranking-metric {
+    min-width: 48px;
+  }
+}
+
 `;
 
 /** 样式表元素的 id(重复挂载时按它去重)。 */

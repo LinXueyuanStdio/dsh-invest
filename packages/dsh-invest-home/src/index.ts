@@ -19,10 +19,9 @@
 
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { ActionRegistry, DatasetInfo, DatasetProvider } from 'dsh-invest';
+import type { ActionRegistry, DatasetInfo, DatasetProvider, SceneInfo } from 'dsh-invest';
 import { registerHomeCardActions } from './host/actions.ts';
 import { createCardCacheDb } from './host/card-cache.ts';
-import { HOT_RANK_PAGE_KIND } from './shared/hotboard.ts';
 import { createHomeCardRegistry } from './host/catalog.ts';
 import { createLayoutDataset } from './host/layout-dataset.ts';
 import { createLayoutDb } from './host/layout-db.ts';
@@ -85,6 +84,7 @@ interface InvestSeamLike {
   readonly homeDir?: string;
   provideDataset?(provider: DatasetProvider): (() => void) | void;
   datasets?(): readonly DatasetInfo[];
+  scenes?(): readonly SceneInfo[];
 }
 
 /** 宿主 webServer 的最小面(`kind: 'prefix'` 一条就够)。 */
@@ -211,10 +211,21 @@ export function apply(ctx: HostCtx): void {
     }
   };
 
+  const scenesOf = (): readonly SceneInfo[] => {
+    try {
+      const seam = asInvestSeam(ctx.get?.('invest')) ?? liveSeam;
+      const list = seam?.scenes?.();
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  };
+
   const service = createHomeCardsService({
     db,
     registry,
     datasets: datasetsOf,
+    scenes: scenesOf,
     warn: (message) => log.warn(message),
   });
 
@@ -232,7 +243,6 @@ export function apply(ctx: HostCtx): void {
       defaultOrder: 11,
       defaultSpan: 1,
       dataset: { id: 'ths:hot-list', params: { limit: 10, period: 'day' } },
-      target: { kind: 'stack', pageKind: HOT_RANK_PAGE_KIND },
     }),
   ];
 

@@ -10,8 +10,8 @@
 
 import { createElement, type ReactElement } from 'react';
 import type { HomeCardProps } from '../../../shared/cards.ts';
-import { CardErrorState, CardLoadingState } from '../../discover/card-state.tsx';
-import { parseHot, pctOf, type HotRow } from '../rows.ts';
+import { CardErrorState, CardLoadingState } from '../card-state.tsx';
+import { parseHot, pctOf, type HotRow } from '../hot-rows.ts';
 import { DICT_EN } from '../../i18nEn.ts';
 import { DICT_ZH, type DictKey } from '../../i18nZh.ts';
 
@@ -55,15 +55,5 @@ export function HotRankCard(props: HomeCardProps): ReactElement {
   }
   return createElement('div', null,
     createElement('ol', { className: 'dsh-invest-home-hotrank' },
-      rows.map((row) => createElement(RankRow, { key: `${row.rank}-${row.ticker}`, row }))),
-    createElement('button', {
-      type: 'button',
-      className: 'dsh-invest-home-hotrank-more',
-      'data-card-interactive': 'true',
-      onClick: (event: { stopPropagation(): void }) => {
-        // 底部的「查看更多」与标题是同一个动作;别让整卡点击再触发一次。
-        event.stopPropagation();
-        props.open();
-      },
-    }, dict['hotboard.more']));
+      rows.map((row) => createElement(RankRow, { key: `${row.rank}-${row.ticker}`, row }))));
 }
