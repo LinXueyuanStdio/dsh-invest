@@ -50,7 +50,14 @@ export function mergeActionSets(
   for (const source of executors) {
     for (const descriptor of source.actions()) {
       if (descriptor.owner === 'compose') throw new ActionSetError('bad-owner', `${source.executorId}:${descriptor.name}`);
-      const target: ActionTarget = { kind: 'executor', executorId: source.executorId, accountId: source.account.accountId };
+      const target: ActionTarget = {
+        kind: 'executor',
+        executorId: source.executorId,
+        accountId: source.account.accountId,
+        pluginId: source.pluginId,
+        kindLabel: source.kind,
+        mode: source.account.mode,
+      };
       push({
         ...descriptor,
         owner: 'executor',

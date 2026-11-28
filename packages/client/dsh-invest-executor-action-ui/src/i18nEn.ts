@@ -35,6 +35,7 @@ export const DICT_EN = {
   'executor.action.kind.ashare': 'A-shares',
   'executor.action.mode.paper': 'Paper',
   'executor.action.mode.live': 'Live',
+  'executor.action.mode.testnet': 'Testnet',
   'executor.action.venueFallback': 'Executor',
   'executor.action.order.buy': 'Buy',
   'executor.action.order.sell': 'Sell',
