@@ -41,6 +41,8 @@ export const ME_CSS = `
 
 .dsh-invest-me-inner {
   width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
   padding: 20px 20px 32px;
   box-sizing: border-box;
 }
