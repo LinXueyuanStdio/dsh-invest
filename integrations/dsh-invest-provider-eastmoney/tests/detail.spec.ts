@@ -189,6 +189,10 @@ describe('eastmoney profile (F10)', () => {
     { TRADE_DATE: '2026-11-27 00:00:00', OPERATEDEPT_NAME: '中信证券北京总部', OPERATEDEPT_CODE: '10361413', BUY: 266827239.7, SELL: 3984965, NET: 262842274.7 },
     { TRADE_DATE: '2026-11-27 00:00:00', OPERATEDEPT_NAME: '机构专用', OPERATEDEPT_CODE: '0', BUY: 308320928.71, SELL: 349060687.52, NET: -40739758.81 },
   ];
+  const pledgeRows = [{
+    TRADE_DATE: '2026-11-27 00:00:00', PLEDGE_RATIO: 0.15, REPURCHASE_BALANCE: 191.96,
+    PLEDGE_MARKET_CAP: 282634.2256, PLEDGE_DEAL_NUM: 24,
+  }];
   const seatSellRows = [
     { TRADE_DATE: '2026-11-27 00:00:00', OPERATEDEPT_NAME: '华泰证券天津', OPERATEDEPT_CODE: '10147201', BUY: 1458323.2, SELL: 199561315.54, NET: -198102992.34 },
   ];
@@ -207,6 +211,7 @@ describe('eastmoney profile (F10)', () => {
       if (url.includes('getHotStockRankList')) return { status: 200, body: { data: conceptRows } };
       if (url.includes('RPT_BILLBOARD_DAILYDETAILSBUY')) return { status: 200, body: datacenter(seatBuyRows) };
       if (url.includes('RPT_BILLBOARD_DAILYDETAILSSELL')) return { status: 200, body: datacenter(seatSellRows) };
+      if (url.includes('RPT_CSDC_LIST')) return { status: 200, body: datacenter(pledgeRows) };
       return { status: 404, body: {} };
     });
   }
@@ -220,9 +225,9 @@ describe('eastmoney profile (F10)', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.data.title).toBe('贵州茅台');
-    expect(result.data.sections.length).toBe(20);
+    expect(result.data.sections.length).toBe(21);
     const ids = result.data.sections.map((one) => one.id);
-    expect(ids).toEqual(expect.arrayContaining(['overview', 'ipo', 'sectors', 'themes', 'financials', 'forecast', 'opinions', 'shareholders', 'dividends', 'business', 'review', 'notices', 'profile', 'scope', 'features', 'survey', 'insider-trades', 'buyback', 'hot-concepts', 'lhb-seats']));
+    expect(ids).toEqual(expect.arrayContaining(['overview', 'ipo', 'sectors', 'themes', 'financials', 'forecast', 'opinions', 'shareholders', 'dividends', 'business', 'review', 'notices', 'profile', 'scope', 'features', 'survey', 'insider-trades', 'buyback', 'hot-concepts', 'lhb-seats', 'pledge']));
     const financials = result.data.sections.find((one) => one.id === 'financials');
     expect(financials?.kind).toBe('table');
     expect(result.data.sections.find((one) => one.id === 'overview')?.kind).toBe('facts');
@@ -251,6 +256,9 @@ describe('eastmoney profile (F10)', () => {
       expect(seats.rows.at(-1)?.[0]).toBe('卖出');
       expect(seats.note).toBe('机构专用净额：-4073.98万');
     }
+    const pledgeSection = result.data.sections.find((one) => one.id === 'pledge');
+    expect(pledgeSection?.kind === 'table' ? pledgeSection.rows[0] : undefined)
+      .toEqual(['2026-11-27', '0.15%', '191.96万', '28.26亿', '24']);
   });
 
   test('可选段失败 → ok + warnings；公司概况失败 → error', async () => {
