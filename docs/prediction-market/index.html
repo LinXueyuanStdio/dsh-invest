@@ -1422,39 +1422,28 @@ hr { height: 1px; margin: 34px 0; border: 0; background: var(--line); }
 .pm-source { color: var(--faint); font-family: var(--mono); font-size: 9px; }
 
 
-/* 左上角：比 ticker 更详细的事件/outcome 标 */
-.live-workspace-wrap .vela-widget-topbar { position: relative; }
+/* 左上角：Vela 原生 symbol 槽里放两行事件详情 */
 .live-workspace-wrap .vela-widget-symbol {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
   width: 320px !important;
   min-width: 320px;
   max-width: 320px;
-  color: transparent;
-  pointer-events: none;
-}
-.live-workspace-wrap .vela-widget-symbol:hover { background: transparent; }
-.pm-topleft {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 3;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 1px;
-  width: 320px;
-  height: 100%;
   padding: 0 10px;
   overflow: hidden;
-  border: 0;
-  border-right: 1px solid var(--line);
-  background: var(--panel-2);
-  color: var(--ink);
-  text-align: left;
-  cursor: pointer;
+  white-space: normal;
 }
-.pm-topleft:hover { background: var(--panel); }
-.pm-topleft:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.pm-topleft .line1 {
+.pm-symbol-detail {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+}
+.pm-symbol-line1 {
   display: flex;
   align-items: center;
   gap: 5px;
@@ -1463,32 +1452,31 @@ hr { height: 1px; margin: 34px 0; border: 0; background: var(--line); }
   font-family: var(--mono);
   font-size: 9.5px;
   line-height: 1.2;
+  letter-spacing: 0;
   white-space: nowrap;
 }
-.pm-topleft .dot {
+.pm-symbol-line1 .label { overflow: hidden; text-overflow: ellipsis; }
+.pm-symbol-dot {
   width: 6px;
   height: 6px;
   flex: none;
   border-radius: 50%;
   background: var(--outcome-color, var(--muted));
 }
-.pm-topleft .line1 .label { overflow: hidden; text-overflow: ellipsis; }
-.pm-topleft .line2 {
+.pm-symbol-line2 {
   overflow: hidden;
   color: var(--muted);
   font-size: 9px;
   line-height: 1.25;
+  letter-spacing: 0;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 @media (max-width: 900px) {
-  .pm-topleft { display: none; }
   .live-workspace-wrap .vela-widget-symbol {
-    width: auto !important;
-    min-width: 0;
-    max-width: none;
-    color: inherit;
-    pointer-events: auto;
+    width: 250px !important;
+    min-width: 250px;
+    max-width: 250px;
   }
 }
 
@@ -2043,14 +2031,15 @@ hr { height: 1px; margin: 34px 0; border: 0; background: var(--line); }
 </figure>
 
 <h3>5.2 左上角事件标</h3>
-<p>Vela 顶栏的 symbol 槽原样只显示 <code>561974.1</code>：它说明了 ticker，却没有说明事件、outcome、venue 和当前概率。预测视图在它上面覆盖一个 320px 的 host 事件标，两行：</p>
+<p>Vela 顶栏的 symbol 槽原样只显示 <code>561974.1</code>：它说明了 ticker，却没有说明事件、outcome、venue 和当前概率。预测视图把 symbol 槽扩到 320px，并在原生按钮里换成两行事件标：</p>
 <pre><code>● No · POLYMARKET 561974.1 · 1h · 67.8%
 Will J.D. Vance win the 2028 Republican presidential nomination?</code></pre>
 <ul>
   <li>第一行：outcome 圆点 + outcome + venue + <code>marketId.outcomeIndex</code> + timeframe + 当前概率。</li>
   <li>第二行：事件问题，单行省略；完整文本在 <code>title</code> / <code>aria-label</code> 里。</li>
   <li>点击整个事件标 = 打开「预测市场」面板并展开市场选择器；它本身就是市场入口。</li>
-  <li>实现是 <b>host overlay，不改 Vela DOM</b>：把 symbol 槽宽度设为 320px 占位，覆盖层绝对定位；symbol 原文透明且不可点，Vela 的布局与点击区域保持原样。窄屏/移动端隐藏覆盖层，恢复 symbol 原文。</li>
+  <li>实现是 <b>host 侧 patch symbol 槽内容</b>：<code>symbol</code> 是复合槽，不能换成简单 action；Vela 原生 symbol 按钮只渲染 ticker，所以在按钮里替换成两行内容，并把宽度设到 320px。点击由 host 接管，打开面板里的市场选择器。窄屏/移动端回到原始 ticker。</li>
+  <li>这是原型做法：生产应给 Vela 一个 <code>symbolLabel</code> / 描述槽，或把事件标题作为 <code>SymbolInfo</code> 的展示字段，避免 host 直接改 Vela DOM。</li>
 </ul>
 
 <h3>5.3 预测市场面板里的读数</h3>
@@ -2469,7 +2458,7 @@ function installProbabilityAxis(chart: Vela, info: SymbolInfo): void {
 <h3>11.3 预测市场面板与状态条</h3>
 <ul>
   <li>预测市场面板用 <code>registerSidePanel</code> 注册，内容由 host 渲染；数据来自 <code>PredictionMeta</code> 与当前 cell 的 symbol info。</li>
-  <li>左上角事件标是 host overlay：覆盖 Vela 的 symbol 槽（不改 Vela DOM），展示 outcome / venue / market.outcomeIndex / timeframe / 概率 + 问题；点击打开面板里的市场选择器；窄屏隐藏并恢复 symbol。</li>
+  <li>左上角事件标是 host 侧 patch 的 Vela symbol 槽：展示 outcome / venue / market.outcomeIndex / timeframe / 概率 + 问题；点击打开面板里的市场选择器；窄屏恢复 ticker。生产应换成 Vela 的 <code>symbolLabel</code> / 描述槽。</li>
   <li>状态条优先用 Vela 的 status line parts；如果 Vela 不提供 probability part，就在画布下方加一条 host dock strip（<code>ctx.dockStrip</code> 或页面自己的行），不要覆盖 Vela 的 canvas。</li>
   <li>所有文案走 <code>t()</code>；Vela chrome 文案走 <code>msg()</code>。新增 key 进 <code>i18nZh/En</code>。</li>
 </ul>
@@ -2812,7 +2801,7 @@ interface PredictionMeta {
     <tr><td>D11</td><td>标题/读数合并进「预测市场」面板</td><td>不另起一行 header；选择器、63%、outcomes、叠加都在侧栏</td><td>画布上方再放一条 host header：占高度、与 Vela 顶栏重复</td></tr>
     <tr><td>D12</td><td>自定义 searchable 市场 picker</td><td>100 个市场需要搜索与键盘；原生 select 不能承载问题文本与概率</td><td>原生 <code>&lt;select&gt;</code>：样式不可控、移动端体验差</td></tr>
     <tr><td>D13</td><td>叠加用 native indicator 多序列</td><td>Vela Compare 的 <code>same</code> 强制 percent 归一化，不是绝对概率</td><td>Compare same：把 63% 重标成相对涨跌；new-scale/new-pane：不是同轴</td></tr>
-    <tr><td>D14</td><td>左上角事件标用 host overlay</td><td>symbol 是复合槽，不能换成带 label 的简单 action；overlay 能显示两行详情且不改 Vela DOM</td><td>改 symbol 字符串：ticker 会变成说明文字、切市场还会触发重载</td></tr>
+    <tr><td>D14</td><td>左上角事件标用 host 侧 patch symbol 槽</td><td>symbol 是复合槽，不能换成带 label 的简单 action；两行详情只能放在原生按钮里。原型直接替换按钮内容，生产应收口到 Vela 的 symbolLabel/描述槽。</td><td>改 symbol 字符串：ticker 会变成说明文字、切市场还会触发重载；纯 host overlay：DOM 上仍是两块</td></tr>
   </tbody>
 </table>
 </div>
@@ -2891,7 +2880,8 @@ interface PredictionMeta {
   var TIMEFRAME = '60';
   var LIGHT_COLORS = ['#067647', '#b42318', '#6d28d9', '#a15c07', '#1d4ed8', '#0f766e', '#be185d', '#4d7c0f'];
   var DARK_COLORS = ['#63d6a3', '#ff8a80', '#c4b5fd', '#f0b35c', '#93b4ff', '#7ee3d3', '#f9a8d4', '#bef264'];
-  var topbarDetail = null;
+  var symbolButton = null;
+  var symbolObserver = null;
   var state = {
     markets: [],
     market: null,
@@ -3360,54 +3350,64 @@ interface PredictionMeta {
     $('pm-status-delta').textContent = '24h ' + ppText(delta);
     $('pm-status-source').textContent = 'source Polymarket';
     $('pm-status-updated').textContent = points.length > 0 ? 'as of ' + timeText(points[points.length - 1].time) : 'updated —';
-    ensureTopbarDetail();
+    ensureSymbolDetail();
   }
 
-  function renderTopbarDetail() {
-    if (topbarDetail === null || state.market === null) return;
+  function renderSymbolDetail() {
+    var button = symbolButton;
+    if (button === null || state.market === null) return;
     var market = state.market;
     var points = currentPoints();
     var last = points.length > 0 ? points[points.length - 1].price : market.prices[state.index];
-    topbarDetail.style.setProperty('--outcome-color', colorOf(state.index));
-    topbarDetail.replaceChildren();
-    var line1 = document.createElement('span');
-    line1.className = 'line1';
-    var dot = document.createElement('span');
-    dot.className = 'dot';
-    var label = document.createElement('span');
-    label.className = 'label';
-    label.textContent = (market.outcomes[state.index] || '—') + ' · POLYMARKET '
-      + market.id + '.' + state.index + ' · 1h · ' + probabilityText(last, market);
-    line1.appendChild(dot);
-    line1.appendChild(label);
-    var line2 = document.createElement('span');
-    line2.className = 'line2';
-    line2.textContent = market.question;
-    topbarDetail.appendChild(line1);
-    topbarDetail.appendChild(line2);
-    topbarDetail.title = market.question;
-    topbarDetail.setAttribute('aria-label', market.question + '，' + (market.outcomes[state.index] || '') + ' ' + probabilityText(last, market) + '，点击切换市场');
+    var detail = button.querySelector('.pm-symbol-detail');
+    if (detail === null) {
+      button.replaceChildren();
+      detail = document.createElement('span');
+      detail.className = 'pm-symbol-detail';
+      var line1 = document.createElement('span');
+      line1.className = 'pm-symbol-line1';
+      var dot = document.createElement('span');
+      dot.className = 'pm-symbol-dot';
+      var label = document.createElement('span');
+      label.className = 'label';
+      line1.appendChild(dot);
+      line1.appendChild(label);
+      var line2 = document.createElement('span');
+      line2.className = 'pm-symbol-line2';
+      detail.appendChild(line1);
+      detail.appendChild(line2);
+      button.appendChild(detail);
+    }
+    detail.style.setProperty('--outcome-color', colorOf(state.index));
+    var label = detail.querySelector('.pm-symbol-line1 .label');
+    if (label !== null) {
+      label.textContent = (market.outcomes[state.index] || '—') + ' · POLYMARKET '
+        + market.id + '.' + state.index + ' · 1h · ' + probabilityText(last, market);
+    }
+    var line2 = detail.querySelector('.pm-symbol-line2');
+    if (line2 !== null) line2.textContent = market.question;
+    button.title = market.question;
+    button.setAttribute('aria-label', market.question + '，' + (market.outcomes[state.index] || '') + ' ' + probabilityText(last, market) + '，点击切换市场');
   }
 
-  function ensureTopbarDetail() {
+  function ensureSymbolDetail() {
     if (state.ws === null) return;
-    var topbar = document.querySelector('#pm-workspace .vela-widget-topbar');
-    if (topbar === null) return;
-    var detail = topbar.querySelector('.pm-topleft');
-    if (detail === null) {
-      detail = document.createElement('button');
-      detail.type = 'button';
-      detail.className = 'pm-topleft';
-      detail.addEventListener('click', openPickerFromTopbar);
-      topbar.appendChild(detail);
+    var button = document.querySelector('#pm-workspace .vela-widget-symbol');
+    if (button === null) return;
+    if (button !== symbolButton) {
+      symbolButton = button;
+      button.addEventListener('click', function (event) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        openPickerFromTopbar();
+      }, true);
+      if (symbolObserver !== null) symbolObserver.disconnect();
+      symbolObserver = new MutationObserver(function () {
+        if (button.querySelector('.pm-symbol-detail') === null) renderSymbolDetail();
+      });
+      symbolObserver.observe(button, { childList: true, subtree: true, characterData: true });
     }
-    topbarDetail = detail;
-    var symbol = topbar.querySelector('.vela-widget-symbol');
-    if (symbol !== null) {
-      symbol.setAttribute('aria-hidden', 'true');
-      symbol.tabIndex = -1;
-    }
-    renderTopbarDetail();
+    renderSymbolDetail();
   }
 
   function openPickerFromTopbar() {
@@ -3576,7 +3576,7 @@ interface PredictionMeta {
       state.chart = state.ws.chart;
       return state.chart.ready().then(function () {
         try { state.ws.context().togglePanel(PANEL_ID, true); } catch (error) { /* no-op */ }
-        ensureTopbarDetail();
+        ensureSymbolDetail();
         return true;
       });
     }
@@ -3585,7 +3585,7 @@ interface PredictionMeta {
       data: bars,
       timeframe: TIMEFRAME,
     })).then(function () {
-      ensureTopbarDetail();
+      ensureSymbolDetail();
       return true;
     });
   }
