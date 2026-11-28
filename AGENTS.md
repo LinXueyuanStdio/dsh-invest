@@ -27,8 +27,8 @@
 界面目前会发四类请求:**图表库**(`/charts` 列/建/改名/删/切,**一份图一个目录**:
 `<workspace>/.dsh/invest/charts/{slug}/chart.json`;插件未发布,所以**不读也不迁移**旧的
 单数 `chart.json`)、**设置**(`/settings` 读写数据源与代理,存
-`<workspace>/.dsh/invest/settings.json`)、**行情**(`/data/:venue/{bars,symbols,symbol}`,经宿主缓存;实时推送走
-`/dsh-invest/market` 的 WS)与
+`<workspace>/.dsh/invest/settings.json`)、**行情**(`/data/:venue/{bars,symbols,symbol,tickers,calendar}`,经宿主缓存;实时推送走
+唯一 WS `/dsh-invest/mux`,旧的 `/dsh-invest/market` 已删除)与
 **自选**(`/watchlist*`)。另有一类**插件更新**请求:host 侧
 `/dsh-invest/update-check` 问 `ctx.pluginManager` 要「提供首页的那个 bundle 有没有
 新版本」,24h 内最多真查一次(手动检查 `?force=1` 绕过);浏览器半的
