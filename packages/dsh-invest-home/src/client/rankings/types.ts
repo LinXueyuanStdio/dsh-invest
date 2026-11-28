@@ -91,8 +91,6 @@ export interface RankingPanelProps {
   readonly spec: RankingEntry;
   /** 当前类目里选中的那条榜。 */
   readonly active: boolean;
-  /** 预加载：不是选中的那条，只取首帧。 */
-  readonly warm: boolean;
   readonly locale?: string;
   readonly data: RankingFeedState;
   /** 已 normalize + 排序的全部行。 */

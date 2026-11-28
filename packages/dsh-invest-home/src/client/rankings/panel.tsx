@@ -32,8 +32,6 @@ export interface RankingPanelHostProps {
   readonly component: RankingPanelComponent;
   readonly pageActive: boolean;
   readonly categoryActive: boolean;
-  /** 相邻类目的首帧预取；当前类目传 false（它是活订阅）。 */
-  readonly preload?: boolean;
   readonly view?: HomeRankingView;
   readonly cache?: CardCache;
   readonly locale?: string;
@@ -139,18 +137,16 @@ function DefaultRows(props: {
 
 /** 一条榜的面板。 */
 export function RankingPanel(props: RankingPanelHostProps): ReactElement {
-  const { entry, component, pageActive, categoryActive, preload, view, cache, locale, data, openInstrument } = props;
+  const { entry, component, pageActive, categoryActive, view, cache, locale, data, openInstrument } = props;
   const t = (key: DictKey, params?: Record<string, string | number>): string => {
     const template = dictOf(locale)[key];
     return params === undefined ? template : interp(template, params);
   };
   const step = entry.revealSize ?? 20;
-  const warm = pageActive && preload === true && !categoryActive;
   const feed = useRankingFeed({
     ...(data === undefined ? {} : { data }),
     entry,
     active: pageActive && categoryActive,
-    warm,
     ...(view === undefined ? {} : { view }),
     ...(cache === undefined ? {} : { cache }),
     ...(locale === undefined ? {} : { locale }),
@@ -192,7 +188,11 @@ export function RankingPanel(props: RankingPanelHostProps): ReactElement {
         className: 'dsh-invest-home-ranking-status is-warn',
       }, t('ranking.stale')));
     }
-    if (feed.state.status === 'error' || feed.state.status === 'unavailable') {
+    /*
+     * 表里还有旧行时才在页脚报失败：没有行的时候正文已经画出完整说明与重试，
+     * 两处同屏会出现两个 Retry，用户不知道该点哪一个。
+     */
+    if (feed.rows.length > 0 && (feed.state.status === 'error' || feed.state.status === 'unavailable')) {
       parts.push(createElement('span', {
         key: 'failed',
         className: 'dsh-invest-home-ranking-status is-warn',
@@ -222,7 +222,11 @@ export function RankingPanel(props: RankingPanelHostProps): ReactElement {
         role: 'status',
         'aria-label': t('ranking.loading'),
       },
-      createElement('span', { className: 'dsh-invest-home-sr' }, t('ranking.loading')),
+      /*
+       * 骨架条在浅色主题里几乎与背景同色。只靠 aria-label 的话,用户看到的
+       * 是一块空白;给一行可见的文字,「在加载」与「坏了」才分得开。
+       */
+      createElement('div', { className: 'dsh-invest-home-ranking-loading' }, t('ranking.loading')),
       [0, 1, 2, 3, 4, 5].map((index) => createElement('div', {
         key: index,
         className: 'dsh-invest-home-ranking-skel-row',
@@ -269,7 +273,6 @@ export function RankingPanel(props: RankingPanelHostProps): ReactElement {
   const panelProps: RankingPanelProps = {
     spec: entry,
     active: pageActive && categoryActive,
-    warm,
     ...(locale === undefined ? {} : { locale }),
     data: feed.state,
     rows: feed.rows,
