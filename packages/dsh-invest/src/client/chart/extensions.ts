@@ -48,6 +48,7 @@ import type { DropdownMenu, MenuItemDescriptor } from '@luxalgo/vela-ui/dropdown
 import { registerLayoutPresets } from './layout-presets.ts';
 import { ensureVelaLocales, VELA_MESSAGES } from './vela-locale.ts';
 import { chartContributionRegistry } from './contributions/registry.ts';
+import { predictionPanelContribution } from './prediction-panel.ts';
 import { withSessionHeader } from '../session.ts';
 import { getSessionId, getShell } from '../shell.ts';
 import { mountOrderPanel } from './order-panel.ts';
@@ -641,6 +642,8 @@ export function installVelaExtensions(): void {
   registerIcon('dsh-loader', iconMarkup(LoaderCircle));
   registerIcon('dsh-alert', iconMarkup(TriangleAlert));
   registerIcon('dsh-layout', iconMarkup(LayoutGrid));
+
+  chartContributionRegistry.panel(predictionPanelContribution);
 
   registerLayoutPresets();
 

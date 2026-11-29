@@ -1,0 +1,83 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { predictionPanelContribution } from '../../../src/client/chart/prediction-panel.ts';
+import type { PanelApi } from '../../../src/shared/chart-contributions/types.ts';
+
+const rows = [
+  { ticker: '561974.1', description: 'Will Vance win? · No', type: 'prediction' },
+  { ticker: '561974.0', description: 'Will Vance win? · Yes', type: 'prediction' },
+];
+
+function apiOf(overrides: Partial<PanelApi> = {}): PanelApi {
+  const setSymbol = vi.fn();
+  const bars = vi.fn(async ({ ticker }: { ticker: string }) => [
+    { time: 1, open: 0, high: 0, low: 0, close: ticker === '561974.1' ? 0.62 : 0.38 },
+  ]);
+  return {
+    id: 'dsh-invest:prediction',
+    locale: 'en',
+    symbol: 'POLYMARKET:561974.1',
+    timeframe: '60',
+    priceStyle: 'line',
+    live: false,
+    market: {
+      symbols: vi.fn(async () => rows),
+      bars,
+    },
+    marks: { add() {}, set() {}, remove() {}, clear() {}, defineGroup() {} },
+    setSymbol,
+    setTimeframe() {},
+    setPriceStyle() {},
+    openSymbolSearch() {},
+    togglePanel() {},
+    toast() {},
+    onMarketChange() { return () => {}; },
+    ...overrides,
+  } as unknown as PanelApi;
+}
+
+function flush(): Promise<void> {
+  return new Promise((resolve) => { setTimeout(resolve, 0); });
+}
+
+afterEach(() => { document.body.replaceChildren(); });
+
+describe('predictionPanelContribution', () => {
+  it('列出同 question 的 outcome 和概率，选中项高亮', async () => {
+    const api = apiOf();
+    const host = document.createElement('div');
+    document.body.append(host);
+    const destroy = predictionPanelContribution.mount?.(host, api) as (() => void) | undefined;
+    await flush();
+    const text = host.textContent ?? '';
+    expect(text).toContain('Will Vance win?');
+    expect(text).toContain('No');
+    expect(text).toContain('62%');
+    expect(text).toContain('Yes');
+    expect(text).toContain('38%');
+    expect(host.querySelector('[aria-current="true"]')?.textContent).toContain('No');
+    destroy?.();
+    expect(host.querySelector('.dsh-invest-prediction-root')).toBeNull();
+  });
+
+  it('点击 sibling 用同一 provider 前缀切标的', async () => {
+    const api = apiOf();
+    const host = document.createElement('div');
+    document.body.append(host);
+    const destroy = predictionPanelContribution.mount?.(host, api) as (() => void) | undefined;
+    await flush();
+    const buttons = [...host.querySelectorAll<HTMLButtonElement>('.dsh-invest-prediction-row')];
+    buttons.find((button) => button.textContent?.includes('Yes'))?.click();
+    expect(api.setSymbol).toHaveBeenCalledWith('POLYMARKET:561974.0');
+    destroy?.();
+  });
+
+  it('非 prediction 标的显示空态', async () => {
+    const api = apiOf({ symbol: 'BINANCE:BTCUSDT' });
+    const host = document.createElement('div');
+    document.body.append(host);
+    const destroy = predictionPanelContribution.mount?.(host, api) as (() => void) | undefined;
+    await flush();
+    expect(host.textContent).toContain('No sibling outcomes');
+    destroy?.();
+  });
+});

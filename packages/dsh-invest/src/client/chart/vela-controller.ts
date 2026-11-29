@@ -58,6 +58,7 @@ import type { ChartController, ChartState, ChartStatus } from './controller.ts';
 import { createHostProvider, hostVenueIsPrediction, type HostProvider } from './host-provider.ts';
 import { defaultChartTimezone } from './timezone.ts';
 import { predictionAxisTicks, venueOfChartSymbol } from './prediction.ts';
+import { PREDICTION_PANEL_ID } from './prediction-panel.ts';
 import {
   installVelaDrawToolsAction,
   installVelaExtensions,
@@ -420,6 +421,8 @@ export function createVelaController(
   /** 重新应用贡献（语言变了:标题/文案要按新语言重算）。 */
   let refreshContributions: (() => void) | undefined;
   let cell: ChartCell | undefined;
+  /** prediction outcomes 面板是否已自动打开过。 */
+  let predictionPanelOpened = false;
   let observer: MutationObserver | undefined;
   let unsubscribeStudies: (() => void) | undefined;
   let unsubscribePriceStyle: (() => void) | undefined;
@@ -1105,6 +1108,7 @@ export function createVelaController(
         },
       });
       stopContributions = bootContributions();
+      syncPredictionPanel();
       refreshContributions = () => {
         stopContributions?.();
         stopContributions = bootContributions();
@@ -1142,6 +1146,7 @@ export function createVelaController(
           setDrawingToolsVisible(drawingToolsVisible);
           attachMarket();
           syncPredictionAxis();
+          syncPredictionPanel();
           attachViewport();
           attachStatus();
           emitStatus({ kind: 'loading' });
@@ -1171,11 +1176,27 @@ export function createVelaController(
         }
       }
 
+      function syncPredictionPanel(): void {
+        const current = cell;
+        if (current === undefined) return;
+        const isPrediction = hostVenueIsPrediction(venueOfChartSymbol(current.symbol));
+        if (isPrediction) {
+          if (!predictionPanelOpened) {
+            predictionPanelOpened = true;
+            try { workspace?.context().togglePanel(PREDICTION_PANEL_ID, true); } catch { /* 面板还没注册 */ }
+          }
+        } else {
+          predictionPanelOpened = false;
+          try { workspace?.context().togglePanel(PREDICTION_PANEL_ID, false); } catch { /* 面板还没注册 */ }
+        }
+      }
+
       function attachMarket(): void {
         if (cell === undefined) return;
         unsubscribeMarket?.();
         unsubscribeMarket = cell.chart.on('market:changed', ({ symbol, timeframe }) => {
           syncPredictionAxis();
+          syncPredictionPanel();
           symbolLabels?.refresh();
           notifyMarketChange();
           options.onMarketChange?.(symbol, timeframe);
