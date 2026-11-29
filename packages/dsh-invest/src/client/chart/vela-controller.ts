@@ -55,8 +55,9 @@ import {
   type ClientChartProvider,
 } from './provider-registry.ts';
 import type { ChartController, ChartState, ChartStatus } from './controller.ts';
-import { createHostProvider, type HostProvider } from './host-provider.ts';
+import { createHostProvider, hostVenueIsPrediction, type HostProvider } from './host-provider.ts';
 import { defaultChartTimezone } from './timezone.ts';
+import { predictionAxisTicks, venueOfChartSymbol } from './prediction.ts';
 import {
   installVelaDrawToolsAction,
   installVelaExtensions,
@@ -918,6 +919,7 @@ export function createVelaController(
       } catch { /* 旧宿主没有 context() 时不影响挂载 */ }
       // 单图/多图都以 active cell 为端口的作用对象;`c1` 只是首个槽位的名字。
       cell = workspace.active ?? workspace.cell(CELL_ID)!;
+      syncPredictionAxis();
       /*
        * 默认收起画线工具:共享栏没建(drawingToolbar:false),active cell 自己的画线栏
        * 与顶栏撤销/重做交给同一个开关,展开前把左侧 gutter 和顶栏按钮一起还回去。
@@ -1139,6 +1141,7 @@ export function createVelaController(
           // 画线栏跟着 active cell 走:旧 cell 收起,新 cell 按当前开关决定。
           setDrawingToolsVisible(drawingToolsVisible);
           attachMarket();
+          syncPredictionAxis();
           attachViewport();
           attachStatus();
           emitStatus({ kind: 'loading' });
@@ -1156,10 +1159,23 @@ export function createVelaController(
         unsubscribeWorkspace = () => { for (const off of offs) off(); };
       }
 
+      function syncPredictionAxis(): void {
+        const current = cell;
+        if (current === undefined) return;
+        const chart = current.chart;
+        const isPrediction = hostVenueIsPrediction(venueOfChartSymbol(current.symbol));
+        try {
+          chart.renderer.set('priceAxisTicks', isPrediction ? predictionAxisTicks : null);
+        } catch {
+          // 旧 renderer 没有 priceAxisTicks feature 时保持内置刻度。
+        }
+      }
+
       function attachMarket(): void {
         if (cell === undefined) return;
         unsubscribeMarket?.();
         unsubscribeMarket = cell.chart.on('market:changed', ({ symbol, timeframe }) => {
+          syncPredictionAxis();
           symbolLabels?.refresh();
           notifyMarketChange();
           options.onMarketChange?.(symbol, timeframe);
