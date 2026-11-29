@@ -132,6 +132,32 @@ describe('排序只跑一次', () => {
   });
 });
 
+describe('排序缓存指纹', () => {
+  it('同长度中间重排会重跑排序', () => {
+    const rows: Array<{ ticker: string; provider: string }> = [
+      { ticker: 'AAA', provider: 'p' },
+      { ticker: 'BBB', provider: 'p' },
+      { ticker: 'CCC', provider: 'p' },
+    ];
+    const ranking = vi.fn((list: readonly { ticker: string }[]) => list);
+    open = createSymbolSearch({
+      t: () => t,
+      source: () => rows,
+      ranking: () => ranking,
+      onSelect: () => {},
+    });
+    open.open();
+    const input = document.querySelector('.dsh-invest-symbol-search-input') as HTMLInputElement;
+    input.value = 'A';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(ranking).toHaveBeenCalledTimes(1);
+    rows[1] = { ticker: 'XXX', provider: 'p' };
+    input.value = 'X';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(ranking).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('行', () => {
   it('ticker/描述/场馆徽标；有图标用 img，没有用首字母', () => {
     const rows = [
@@ -311,10 +337,13 @@ describe('目录落定与跨打开状态', () => {
     });
     open.open();
     expect(document.querySelectorAll('.dsh-invest-symbol-search-row')).toHaveLength(1);
+    expect((document.querySelector('.dsh-invest-symbol-search-notice') as HTMLElement).textContent)
+      .toBe('symbolSearch.loading');
     rows.push({ ticker: 'BBB', provider: 'p' });
     settle();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(document.querySelectorAll('.dsh-invest-symbol-search-row')).toHaveLength(2);
+    expect((document.querySelector('.dsh-invest-symbol-search-notice') as HTMLElement).hidden).toBe(true);
   });
 
   it('ready 失败也算落定，并通过 warn 报一次', async () => {
