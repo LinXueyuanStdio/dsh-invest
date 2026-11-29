@@ -769,7 +769,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     const searchRow = el(doc, 'div', `${C}-searchrow`);
     input = el(doc, 'input', `${C}-input`);
     input.type = 'text';
-    input.placeholder = text('symbolSearch.search');
+    input.placeholder = text('symbolSearch.searchPlaceholder');
     input.setAttribute('aria-label', text('symbolSearch.search'));
     input.title = text('symbolSearch.searchHint');
     input.setAttribute('spellcheck', 'false');

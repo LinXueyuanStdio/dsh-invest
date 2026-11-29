@@ -1762,6 +1762,7 @@ export const DICT_ZH = {
   'providerPage.docs': '查看文档',
   'symbolSearch.title': '品种搜索',
   'symbolSearch.search': '搜索品种…',
+  'symbolSearch.searchPlaceholder': '搜索品种,可 binance:BTC',
   'symbolSearch.searchHint': '可直接输入品种;用来源:品种(如 binance:BTC)限定数据源。',
   'symbolSearch.noMatch': '没有匹配的品种。',
   'symbolSearch.empty': '暂无可用品种。',
