@@ -83,7 +83,11 @@ export function predictionGroupOf(
     seen.add(row.ticker);
     outcomes.push({
       ticker: row.ticker,
-      label: parsed.outcome,
+      label: eventId === undefined
+        ? parsed.outcome
+        : (row.ticker === selectedTicker && selected.outcomeIndex !== undefined && selected.outcomeIndex !== 0
+          ? `${parsed.question} · ${parsed.outcome}`
+          : parsed.question),
       selected: row.ticker === selectedTicker,
       ...(row.price === undefined ? {} : { price: row.price }),
     });

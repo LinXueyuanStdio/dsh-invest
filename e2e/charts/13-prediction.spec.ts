@@ -138,4 +138,48 @@ test.describe('US-14 预测市场概率视图', () => {
 
     expect(errors).toEqual([]);
   });
+
+
+  test('多 outcome 事件按 eventId 聚合，可切换候选', async ({ page }, testInfo) => {
+    test.setTimeout(300_000);
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    const eventId = 'fed-decision';
+    const eventTitle = 'Fed Decision in December?';
+    const markets = [
+      { id: '3215005', question: 'Fed decrease 50+ bps?', outcome: 'Yes' },
+      { id: '3215006', question: 'Fed decrease 25 bps?', outcome: 'Yes' },
+      { id: '3215007', question: 'Fed no change?', outcome: 'Yes' },
+      { id: '3215008', question: 'Fed increase 25 bps?', outcome: 'Yes' },
+      { id: '3215009', question: 'Fed increase 50+ bps?', outcome: 'Yes' },
+    ];
+    const symbols = markets.flatMap((market) => [
+      { ticker: market.id, description: `${market.question} · Yes`, type: 'prediction', eventId, eventTitle, outcomeIndex: 0, price: 0.2 },
+      { ticker: `${market.id}.1`, description: `${market.question} · No`, type: 'prediction', eventId, eventTitle, outcomeIndex: 1, price: 0.8 },
+    ]);
+    await seedPredictionAndCryptoCharts('3215005');
+    const priceOf: Record<string, number> = { '3215005': 0.05, '3215006': 0.2, '3215007': 0.35, '3215008': 0.6, '3215009': 0.8 };
+    const barsOf = (ticker: string): Array<{ time: number; open: number; high: number; low: number; close: number }> => {
+      const value = priceOf[ticker.replace(/\.1$/, '')] ?? 0.1;
+      return Array.from({ length: 200 }, (_, index) => ({ time: 1_780_000_000_000 + index * 3_600_000, open: value, high: value, low: value, close: value }));
+    };
+    await page.route('**/dsh-invest/data/polymarket/symbols*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ asOf: Date.now(), symbols }) }));
+    await page.route('**/dsh-invest/router/catalog?venue=polymarket*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, data: { rows: symbols } }) }));
+    await page.route('**/dsh-invest/data/polymarket/bars*', (route) => {
+      const ticker = new URL(route.request().url()).searchParams.get('ticker') ?? '3215005';
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ asOf: Date.now(), bars: barsOf(ticker) }) });
+    });
+    await openChartTabs(page);
+    const panel = page.getByTestId('prediction-panel');
+    await expect(panel).toBeVisible({ timeout: 30_000 });
+    await expect(panel.getByTestId('prediction-question')).toHaveText(eventTitle, { timeout: 45_000 });
+    expect(await panel.getByTestId('prediction-outcome').count()).toBe(5);
+    await page.waitForTimeout(20_000);
+    await page.mouse.move(20, 20);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: testInfo.outputPath('04-event.png'), fullPage: true });
+    const second = panel.locator('[data-ticker="3215006"]');
+    await second.click();
+    await expect(second).toHaveAttribute('aria-current', 'true', { timeout: 30_000 });
+    await page.screenshot({ path: testInfo.outputPath('05-event-switched.png'), fullPage: true });
+  });
 });
