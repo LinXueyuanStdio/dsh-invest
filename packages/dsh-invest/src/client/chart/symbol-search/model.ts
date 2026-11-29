@@ -167,10 +167,36 @@ export function venuesOf(rows: readonly SymbolRow[]): readonly string[] {
   )];
 }
 
+/** 去掉分隔符后的大写搜索词:`BTC/USDT`、`BTC-USDT`、`BTC USDT` 统一成 `BTCUSDT`。 */
+export function compactSymbolText(value: string): string {
+  return value.toUpperCase().replace(/[\s/:._-]+/g, '');
+}
+
+/** 每行预先折叠一次的搜索文本;行对象在池里稳定,40k 行不必每键重算 base。 */
+const searchTextCache = new WeakMap<SymbolRow, { ticker: string; base: string; description: string }>();
+
+/**
+ * 一行参与匹配的折叠文本。
+ * @param row - 标的行。
+ * @returns ticker / base / 描述(含事件标题)的折叠串。
+ */
+function searchTextOf(row: SymbolRow): { ticker: string; base: string; description: string } {
+  const cached = searchTextCache.get(row);
+  if (cached !== undefined) return cached;
+  const text = {
+    ticker: compactSymbolText(row.ticker),
+    base: compactSymbolText(baseOf(row)),
+    description: compactSymbolText(`${row.description ?? ''} ${row.eventTitle ?? ''}`),
+  };
+  searchTextCache.set(row, text);
+  return text;
+}
+
 /**
  * 过滤 + 排序。
  *
- * 档位:ticker 前缀 > ticker 子串 > 描述子串 > 场馆名子串;同档保持池内顺序。
+ * 档位:ticker 精确 > base 精确 > ticker 前缀 > base 前缀 > ticker 子串 > 描述子串 > 场馆名子串;
+ * 同档保持池内顺序。分隔符(`/`、`-`、空格、`_`、`.`、`:`)在匹配前折叠。
  * 作用域内不做场馆名那一档(场馆已经固定,那一档会吞掉整个池)。
  *
  * @param rows - 池。
@@ -205,25 +231,30 @@ export function filterSymbols(
     return [...pinned, ...rest].slice(0, limit);
   }
   const lower = term.toLowerCase();
-  const prefix: SymbolRow[] = [];
+  const compactNeedle = compactSymbolText(term);
+  if (compactNeedle === '') return [];
+  const exactTicker: SymbolRow[] = [];
+  const exactBase: SymbolRow[] = [];
+  const prefixTicker: SymbolRow[] = [];
+  const prefixBase: SymbolRow[] = [];
   const substring: SymbolRow[] = [];
   const described: SymbolRow[] = [];
   const venueHit: SymbolRow[] = [];
   for (const row of pool) {
-    const ticker = row.ticker.toUpperCase();
-    if (ticker.startsWith(needle)) prefix.push(row);
-    else if (ticker.includes(needle)) substring.push(row);
-    else if (
-      (row.description ?? '').toUpperCase().includes(needle)
-      || (row.eventTitle ?? '').toUpperCase().includes(needle)
-    ) described.push(row);
+    const text = searchTextOf(row);
+    if (text.ticker === compactNeedle) exactTicker.push(row);
+    else if (text.base === compactNeedle) exactBase.push(row);
+    else if (text.ticker.startsWith(compactNeedle)) prefixTicker.push(row);
+    else if (text.base.startsWith(compactNeedle)) prefixBase.push(row);
+    else if (text.ticker.includes(compactNeedle)) substring.push(row);
+    else if (text.description.includes(compactNeedle)) described.push(row);
     else if (scope === null && (
       (venueOf(row)?.toLowerCase().includes(lower) ?? false)
       || (row.provider?.toLowerCase().includes(lower) ?? false)
     )) venueHit.push(row);
-    if (prefix.length >= limit) break;
   }
-  return [...prefix, ...substring, ...described, ...venueHit].slice(0, limit);
+  return [...exactTicker, ...exactBase, ...prefixTicker, ...prefixBase, ...substring, ...described, ...venueHit]
+    .slice(0, limit);
 }
 
 /**

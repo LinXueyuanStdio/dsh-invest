@@ -23,6 +23,7 @@ import {
   availableTabs,
   avatarColor,
   baseOf,
+  compactSymbolText,
   dedupeSymbols,
   defaultMemberOf,
   filterSymbols,
@@ -146,6 +147,37 @@ function initialsOf(name: string): string {
 }
 
 /**
+ * 把命中片段标出来;归一化(分隔符折叠)命中时整体标出。
+ * @param parent - 目标元素。
+ * @param text - 原文。
+ * @param query - 输入框原文。
+ */
+function appendHighlighted(parent: HTMLElement, text: string, query: string): void {
+  const needle = query.trim();
+  if (needle === '' || text === '') {
+    parent.textContent = text;
+    return;
+  }
+  const at = text.toUpperCase().indexOf(needle.toUpperCase());
+  if (at >= 0) {
+    parent.append(text.slice(0, at));
+    const mark = parent.ownerDocument.createElement('mark');
+    mark.className = `${C}-hit`;
+    mark.textContent = text.slice(at, at + needle.length);
+    parent.append(mark, text.slice(at + needle.length));
+    return;
+  }
+  if (compactSymbolText(text).includes(compactSymbolText(needle))) {
+    const mark = parent.ownerDocument.createElement('mark');
+    mark.className = `${C}-hit`;
+    mark.textContent = text;
+    parent.append(mark);
+    return;
+  }
+  parent.textContent = text;
+}
+
+/**
  * 造一个标的搜索弹窗。
  * @param options - 见 {@link SymbolSearchOptions}。
  * @returns 句柄。
@@ -157,6 +189,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
   let list: HTMLDivElement | null = null;
   let notice: HTMLDivElement | null = null;
   let live: HTMLDivElement | null = null;
+  let count: HTMLSpanElement | null = null;
   let rows: readonly SymbolRow[] = [];
   let catalogPool: readonly SymbolRow[] = [];
   let expanded = new Set<string>();
@@ -407,9 +440,10 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
    * @param row - 行数据。
    * @param index - 在当前列表里的下标(高亮/事件靠它)。
    * @param current - 当前标的的 `symbolKey` 形态(整次渲染只算一次)。
+   * @param query - 输入框原文(命中高亮)。
    * @returns 行元素。
    */
-  const rowEl = (row: SymbolRow, index: number, current: string): HTMLElement => {
+  const rowEl = (row: SymbolRow, index: number, current: string, query: string): HTMLElement => {
     const node = el(doc, 'div', `${C}-row`);
     node.id = `${idBase}-opt-${index}`;
     node.setAttribute('role', 'option');
@@ -439,14 +473,14 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     const prediction = (row.type ?? '').toLowerCase() === 'prediction';
     const ticker = el(doc, 'span', `${C}-ticker`);
     // 预测市场的 ticker 是市场 id,主行给事件标题;没有事件标题时退回 ticker。
-    ticker.textContent = prediction ? (row.eventTitle?.trim() || row.ticker) : row.ticker;
+    appendHighlighted(ticker, prediction ? (row.eventTitle?.trim() || row.ticker) : row.ticker, query);
     main.append(ticker);
     const secondary = prediction
       ? row.description ?? row.ticker
       : row.description ?? row.type;
     if (secondary !== undefined && secondary !== '') {
       const desc = el(doc, 'span', `${C}-desc`);
-      desc.textContent = secondary;
+      appendHighlighted(desc, secondary, query);
       main.append(desc);
     }
     node.append(avatar, main);
@@ -494,6 +528,13 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     return node;
   };
 
+  /** 可见的结果数(读屏播报走 live region,这里 aria-hidden)。 */
+  const syncCount = (): void => {
+    if (count === null) return;
+    count.hidden = rows.length === 0;
+    count.textContent = rows.length === 0 ? '' : `${rows.length}${exhausted ? '' : '+'}`;
+  };
+
   /** 稳定 live region:空态与结果数在这里播报,不随列表重建。 */
   const syncLive = (): void => {
     if (live === null) return;
@@ -517,6 +558,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     if (node === null) return;
     syncNotice();
     syncLive();
+    syncCount();
     input?.setAttribute('aria-expanded', String(rows.length > 0));
     highlightedEl = null;
     highlightedAtIndex = -1;
@@ -548,6 +590,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       return;
     }
     const current = currentKey();
+    const query = (input?.value ?? '').trim();
     const maxStart = Math.max(0, rows.length - WINDOW_ROWS);
     const topRow = Math.max(0, Math.floor((node.scrollTop - LIST_PAD) / ROW_HEIGHT));
     windowStart = Math.min(maxStart, Math.max(0, topRow - OVERSCAN));
@@ -560,7 +603,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       fragment.append(spacer);
     }
     for (let index = windowStart; index < windowEnd; index += 1) {
-      fragment.append(rowEl(rows[index]!, index, current));
+      fragment.append(rowEl(rows[index]!, index, current, query));
     }
     if (windowEnd < rows.length) {
       const spacer = el(doc, 'div', `${C}-spacer`);
@@ -730,7 +773,10 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       } else return;
       event.preventDefault();
     });
-    searchRow.append(input);
+    count = el(doc, 'span', `${C}-count`);
+    count.setAttribute('aria-hidden', 'true');
+    count.hidden = true;
+    searchRow.append(input, count);
 
     const tabs = el(doc, 'div', `${C}-tabs`);
     tabs.setAttribute('role', 'tablist');
@@ -888,6 +934,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     list = null;
     notice = null;
     live = null;
+    count = null;
     rows = [];
     highlighted = 0;
     if (focusBack !== null && focusBack.isConnected) focusBack.focus();

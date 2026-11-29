@@ -37,8 +37,25 @@ describe('排序档位', () => {
     { ticker: 'XYZ', description: 'BTC / USDT' },
     { ticker: 'QQQ', provider: 'btc-venue' },
   ];
-  it('前缀 > 子串 > 描述 > 场馆名，同档保持池内顺序', () => {
-    expect(filterSymbols(rows, 'BTC').map((r) => r.ticker)).toEqual(['BTCUSDT', 'ETHBTC', 'WBTCUSDT', 'XYZ', 'QQQ']);
+  it('精确 base > 前缀 > 子串 > 描述/场馆，同档保持池内顺序', () => {
+    expect(filterSymbols(rows, 'BTC').map((r) => r.ticker)).toEqual(['BTCUSDT', 'XYZ', 'ETHBTC', 'WBTCUSDT', 'QQQ']);
+  });
+  it('exact ticker > exact base > prefix ticker', () => {
+    const pool = [
+      { ticker: 'ETHFI', provider: 'p' },
+      { ticker: 'ETHUSDT', provider: 'p' },
+      { ticker: 'ETH', provider: 'p' },
+    ];
+    expect(filterSymbols(pool, 'ETH').map((r) => r.ticker)).toEqual(['ETH', 'ETHUSDT', 'ETHFI']);
+  });
+  it('分隔符归一:BTCUSDT / BTC-USDT / BTC USDT 都能命中 BTC/USDT', () => {
+    const pool = [
+      { ticker: 'ETH/USDT', provider: 'p' },
+      { ticker: 'BTC/USDT', provider: 'p' },
+    ];
+    for (const query of ['BTCUSDT', 'BTC-USDT', 'BTC USDT', 'btc/usdt']) {
+      expect(filterSymbols(pool, query).map((r) => r.ticker)).toEqual(['BTC/USDT']);
+    }
   });
   it('空查询先钉主流币（池里没有的跳过），再补其余', () => {
     const pool = [{ ticker: 'SOLUSDT' }, { ticker: 'BTCUSDT' }, { ticker: 'AAA' }];
