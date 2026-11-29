@@ -18,6 +18,10 @@ export default defineConfig({
       { label: "参考", path: "/reference", icon: "list" },
     ],
   },
+  redirects: [
+    { from: "/", to: "/guide" },
+    { from: "/guide/quickstart", to: "/guide" },
+  ],
   deployment: {
     site: origin,
     base,
