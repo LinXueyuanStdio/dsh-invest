@@ -108,6 +108,16 @@ function indexInstrument(row: Readonly<Record<string, unknown>>) {
   };
 }
 
+function boardInstrument(row: Readonly<Record<string, unknown>>) {
+  const code = textOf(row['code']);
+  if (code === undefined || !/^BK\d{4}$/i.test(code)) return undefined;
+  return {
+    id: `eastmoney.board:${code.toUpperCase()}`,
+    template: 'market:board',
+    ...(textOf(row['name']) === undefined ? {} : { name: textOf(row['name'])! }),
+  };
+}
+
 const A_SHARE_GAINERS: RankingEntry = {
   id: 'eastmoney:a-share-gainers',
   label: { zh: '涨幅', en: 'Gainers' },
@@ -200,6 +210,7 @@ const SECTOR_GAINERS: RankingEntry = {
   itemsPath: 'rows',
   row: { idPath: 'code', namePath: 'name', codePath: 'code', subtitlePath: 'leader' },
   columns: [change(), money('inflow', '主力净流入', 'Main inflow')],
+  instrumentOf: boardInstrument,
 };
 
 const SECTOR_INDUSTRY: RankingEntry = {
@@ -213,6 +224,7 @@ const SECTOR_INDUSTRY: RankingEntry = {
   columns: [change(), price()],
   unavailablePath: 'unavailable',
   section: 'industry',
+  instrumentOf: boardInstrument,
 };
 
 const SECTOR_CONCEPT: RankingEntry = {
@@ -226,6 +238,7 @@ const SECTOR_CONCEPT: RankingEntry = {
   columns: [change(), price()],
   unavailablePath: 'unavailable',
   section: 'concept',
+  instrumentOf: boardInstrument,
 };
 
 const SECTOR_FLOW: RankingEntry = {
@@ -237,6 +250,7 @@ const SECTOR_FLOW: RankingEntry = {
   itemsPath: 'rows',
   row: { idPath: 'code', namePath: 'name', codePath: 'code', subtitlePath: 'leader' },
   columns: [money('mainNet', '主力净额', 'Main net'), change('secondary')],
+  instrumentOf: boardInstrument,
 };
 
 const ETF_AMOUNT: RankingEntry = {

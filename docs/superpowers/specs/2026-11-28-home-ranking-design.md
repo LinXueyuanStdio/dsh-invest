@@ -257,9 +257,9 @@ slots.register({ name: HOME_RANKINGS_SLOT, id: entry.id, order: entry.order }, P
 | A 股 | 主力净流入 | `eastmoney:capital-flow` `{limit:100}` | 主力净额 / 净占比 / 涨跌（secondary） | 同上 |
 | A 股 | 涨停 | `eastmoney:limit-up` `{limit:100}` | 涨跌 / 连板（secondary）/ 封板时间（tertiary）；subtitle 原因 | 同上 |
 | A 股 | 龙虎榜 | `eastmoney:lhb` `{limit:100}` | 净买入 / 涨跌（secondary）；subtitle 原因 | 同上 |
-| 板块 | 涨幅 | `eastmoney:hot-sectors` `{limit:100}` | 涨跌 / 主力净流入（secondary）；subtitle 领涨股 | 不点 |
-| 板块 | 行业热点 | `eastmoney:hotspots` `{limit:20}`，`itemsPath: 'industry'`，`section:'industry'`，`unavailablePath:'unavailable'` | 涨跌 / 点位（secondary） | 不点 |
-| 板块 | 概念热点 | `eastmoney:hotspots` `{limit:20}`，`itemsPath: 'concept'`，`section:'concept'`，`unavailablePath:'unavailable'` | 涨跌 / 点位（secondary） | 不点 |
+| 板块 | 涨幅 | `eastmoney:hot-sectors` `{limit:100}` | 涨跌 / 主力净流入（secondary）；subtitle 领涨股 | `BK` 代码 → `eastmoney.board`，模板 `market:board` |
+| 板块 | 行业热点 | `eastmoney:hotspots` `{limit:20}`，`itemsPath: 'industry'`，`section:'industry'`，`unavailablePath:'unavailable'` | 涨跌 / 点位（secondary） | 同上 |
+| 板块 | 概念热点 | `eastmoney:hotspots` `{limit:20}`，`itemsPath: 'concept'`，`section:'concept'`，`unavailablePath:'unavailable'` | 涨跌 / 点位（secondary） | 同上 |
 | ETF | 成交额 | `eastmoney:etf-quotes` `{limit:100, sort:'amount'}` | 价格 / 涨跌 / 成交额（secondary） | 代码 + `market` → `eastmoney.{sh,sz}.etf` |
 | ETF | 涨幅 | `eastmoney:etf-quotes` `{limit:100, sort:'gainers'}` | 同上 | 同上 |
 | ETF | 跌幅 | `eastmoney:etf-quotes` `{limit:100, sort:'losers'}` | 同上 | 同上 |

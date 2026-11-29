@@ -88,5 +88,16 @@ describe('东财榜单注册', () => {
       .toEqual({ id: 'tencent.index:sh000001', template: 'market:index', name: '上证指数' });
     expect(rankingOf(entries, 'eastmoney:index-quotes')?.instrumentOf?.({ ticker: '399001', name: '深证成指' }))
       .toEqual({ id: 'tencent.index:sz399001', template: 'market:index', name: '深证成指' });
+    for (const id of [
+      'eastmoney:sector-gainers',
+      'eastmoney:sector-industry',
+      'eastmoney:sector-concept',
+      'eastmoney:sector-flow',
+    ]) {
+      expect(rankingOf(entries, id)?.instrumentOf?.({ code: 'BK0475', name: '银行' }))
+        .toEqual({ id: 'eastmoney.board:BK0475', template: 'market:board', name: '银行' });
+    }
+    expect(rankingOf(entries, 'eastmoney:sector-gainers')?.instrumentOf?.({ code: '600000', name: '浦发银行' }))
+      .toBeUndefined();
   });
 });
