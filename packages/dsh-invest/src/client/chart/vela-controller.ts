@@ -64,6 +64,8 @@ import {
   clearPredictionOverlayData,
   PREDICTION_OUTCOME_COLORS,
   PREDICTION_OVERLAY_TYPE,
+  isPredictionOverlayEnabled,
+  subscribePredictionOverlayEnabled,
   setPredictionOverlayData,
   type PredictionOverlaySeries,
 } from './prediction-overlay.ts';
@@ -444,9 +446,8 @@ export function createVelaController(
   let predictionOverlaySeq = 0;
   let predictionLegendRoot: HTMLElement | undefined;
   let predictionLegendModel: PredictionLegendModel | undefined;
+  let unsubscribeOverlayEnabled: (() => void) | undefined;
   let predictionLoadEnded = false;
-  /** 叠加渲染还在调；先不默认挂载，避免给数据源增加无收益请求。 */
-  const PREDICTION_OVERLAY_ENABLED = true;
   let observer: MutationObserver | undefined;
   let unsubscribeStudies: (() => void) | undefined;
   let unsubscribePriceStyle: (() => void) | undefined;
@@ -1285,6 +1286,14 @@ export function createVelaController(
       }
 
       function syncPredictionOverlay(): void {
+        if (!isPredictionOverlayEnabled()) {
+          if (predictionOverlay !== undefined) {
+            try { predictionOverlay.remove(); } catch { /* 已随旧图销毁 */ }
+            predictionOverlay = undefined;
+            predictionOverlayChart = undefined;
+          }
+          return;
+        }
         const current = cell;
         if (current === undefined) return;
         const isPrediction = hostVenueIsPrediction(venueOfChartSymbol(current.symbol));
@@ -1351,17 +1360,22 @@ export function createVelaController(
           });
           setPredictionOverlayData(symbol, timeframe, series);
           renderPredictionLegendFor(current, venue, group, series, undefined);
-          if (!PREDICTION_OVERLAY_ENABLED) {
+          if (!isPredictionOverlayEnabled()) {
             predictionOverlayPending = false;
             return;
           }
           predictionOverlayPending = false;
           if (!predictionLoadEnded) return;
-          if (predictionOverlay !== undefined && predictionOverlayChart === chart) return;
-          // load:end 在 setMarket 的 finally 之前发出；下一帧再 add。
+          // 预取已经花掉一个限流周期；再等一帧，确保 setMarket 的 finally 已清
+          // switchingMarket。这里只 add 一次，避免多个入口互相 remove。
           setTimeout(() => {
             if (destroyed || seq !== predictionOverlaySeq || cell?.chart !== chart) return;
-            if (predictionOverlay !== undefined && predictionOverlayChart === chart) return;
+            if (!isPredictionOverlayEnabled()) return;
+            if (predictionOverlay !== undefined) {
+              try { predictionOverlay.remove(); } catch { /* 旧图 */ }
+              predictionOverlay = undefined;
+              predictionOverlayChart = undefined;
+            }
             try {
               predictionOverlay = chart.addNativeIndicator(PREDICTION_OVERLAY_TYPE);
               predictionOverlayChart = chart;
@@ -1369,7 +1383,7 @@ export function createVelaController(
               predictionOverlay = undefined;
               predictionOverlayChart = undefined;
             }
-          }, 0);
+          }, 50);
         })().catch(() => {
           if (seq === predictionOverlaySeq) predictionOverlayPending = false;
         });
@@ -1378,30 +1392,18 @@ export function createVelaController(
       function attachMarket(): void {
         if (cell === undefined) return;
         unsubscribeMarket?.();
-        predictionLoadEnded = true;
+        predictionLoadEnded = false;
         unsubscribeMarket = cell.chart.on('market:changed', ({ symbol, timeframe }) => {
           syncPredictionAxis();
           syncPredictionPanel();
-          // market:changed 在 setMarket 的 finally 之后；这里重挂一次 native，避开
-          // switchingMarket 期间被 applyModel 丢弃。
+          // market:changed 在 setMarket 的 finally 之后；置位后走唯一的 sync 入口。
+          predictionLoadEnded = true;
           if (predictionOverlay !== undefined) {
             try { predictionOverlay.remove(); } catch { /* 旧图 */ }
             predictionOverlay = undefined;
             predictionOverlayChart = undefined;
           }
           syncPredictionOverlay();
-          const chartForAdd = cell?.chart;
-          if (chartForAdd !== undefined) {
-            setTimeout(() => {
-              if (destroyed || cell?.chart !== chartForAdd) return;
-              if (!hostVenueIsPrediction(venueOfChartSymbol(cell.symbol))) return;
-              if (predictionOverlay !== undefined) return;
-              try {
-                predictionOverlay = chartForAdd.addNativeIndicator(PREDICTION_OVERLAY_TYPE);
-                predictionOverlayChart = chartForAdd;
-              } catch { /* 旧图 */ }
-            }, 0);
-          }
           symbolLabels?.refresh();
           notifyMarketChange();
           options.onMarketChange?.(symbol, timeframe);
@@ -1441,6 +1443,17 @@ export function createVelaController(
         predictionSyncTimer = setTimeout(() => syncPredictionUntilKnown(attempt + 1), 500);
       };
       syncPredictionUntilKnown(0);
+      unsubscribeOverlayEnabled = subscribePredictionOverlayEnabled(() => {
+        if (!isPredictionOverlayEnabled()) {
+          if (predictionOverlay !== undefined) {
+            try { predictionOverlay.remove(); } catch { /* 旧图 */ }
+            predictionOverlay = undefined;
+            predictionOverlayChart = undefined;
+          }
+          return;
+        }
+        syncPredictionOverlay();
+      });
       options.onActiveCellChange?.(cell.symbol, cell.timeframe);
       options.onWorkspaceChange?.(controller.workspaceInfo());
       if (options.onStudiesChange !== undefined) {
@@ -1485,6 +1498,8 @@ export function createVelaController(
       destroyed = true;
       mounted = false;
       predictionOverlaySeq += 1;
+      unsubscribeOverlayEnabled?.();
+      unsubscribeOverlayEnabled = undefined;
       if (cell !== undefined) clearPredictionOverlayData(cell.symbol, cell.timeframe);
       predictionLegendRoot?.remove();
       predictionLegendRoot = undefined;

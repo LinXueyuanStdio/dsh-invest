@@ -182,6 +182,13 @@ test.describe('US-14 预测市场概率视图', () => {
     await page.mouse.move(20, 20);
     await page.waitForTimeout(400);
     await page.screenshot({ path: testInfo.outputPath('04-event.png'), fullPage: true });
+    const overlayToggle = page.getByTestId('prediction-overlay-toggle');
+    await expect(overlayToggle).toBeChecked();
+    await overlayToggle.uncheck();
+    await expect(overlayToggle).not.toBeChecked();
+    await page.screenshot({ path: testInfo.outputPath('06-overlay-off.png'), fullPage: true });
+    await overlayToggle.check();
+
     const second = panel.locator('[data-ticker="3215006"]');
     await second.click();
     await expect(second).toHaveAttribute('aria-current', 'true', { timeout: 30_000 });

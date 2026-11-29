@@ -11,6 +11,7 @@ import type { ChartPanelContribution, PanelApi } from '../../shared/chart-contri
 import { domIdOf } from '../../shared/chart-contributions/ids.ts';
 import { lastProbabilityOf, predictionGroupOf, probabilityText, tickerOfChartSymbol, type PredictionOutcomeView } from './prediction-view.ts';
 import { venueOfChartSymbol } from './prediction.ts';
+import { isPredictionOverlayEnabled, setPredictionOverlayEnabled } from './prediction-overlay.ts';
 
 /** 控制器在当前标的上应该对面板做什么。 */
 export function predictionPanelAction(isPrediction: boolean, opened: boolean): 'open' | 'close' | 'none' {
@@ -28,6 +29,7 @@ const MAX_PANEL_OUTCOMES = 8;
 const STYLE = `
 .dsh-invest-prediction-root { display: flex; flex-direction: column; gap: 8px; font-size: 12px; line-height: 1.4; }
 .dsh-invest-prediction-question { font-weight: 600; color: inherit; }
+.dsh-invest-prediction-toggle { display: flex; align-items: center; gap: 6px; color: color-mix(in srgb, currentColor 70%, transparent); font-size: 11px; }
 .dsh-invest-prediction-list { display: flex; flex-direction: column; gap: 2px; }
 .dsh-invest-prediction-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 5px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .dsh-invest-prediction-row:hover { background: color-mix(in srgb, currentColor 7%, transparent); }
@@ -43,10 +45,11 @@ function textOf(locale: 'zh' | 'en'): {
   empty: string;
   failed: string;
   retry: string;
+  overlay: string;
 } {
   return locale === 'zh'
-    ? { loading: '正在读取 outcomes…', empty: '没有同市场的其他 outcome。', failed: '读取失败。', retry: '重试' }
-    : { loading: 'Loading outcomes…', empty: 'No sibling outcomes.', failed: 'Could not load.', retry: 'Retry' };
+    ? { loading: '正在读取 outcomes…', empty: '没有同市场的其他 outcome。', failed: '读取失败。', retry: '重试', overlay: '叠加全部 outcome' }
+    : { loading: 'Loading outcomes…', empty: 'No sibling outcomes.', failed: 'Could not load.', retry: 'Retry', overlay: 'Overlay all outcomes' };
 }
 
 const LOAD_TIMEOUT_MS = 10_000;
@@ -148,6 +151,16 @@ export const predictionPanelContribution: ChartPanelContribution = {
       title.className = 'dsh-invest-prediction-question';
       title.dataset.testid = 'prediction-question';
       title.textContent = question;
+      const toggle = document.createElement('label');
+      toggle.className = 'dsh-invest-prediction-toggle';
+      const toggleInput = document.createElement('input');
+      toggleInput.type = 'checkbox';
+      toggleInput.checked = isPredictionOverlayEnabled();
+      toggleInput.dataset.testid = 'prediction-overlay-toggle';
+      toggleInput.addEventListener('change', () => { setPredictionOverlayEnabled(toggleInput.checked); });
+      const toggleText = document.createElement('span');
+      toggleText.textContent = textOf(api.locale).overlay;
+      toggle.append(toggleInput, toggleText);
       const list = document.createElement('div');
       list.className = 'dsh-invest-prediction-list';
       for (const item of outcomes) {
@@ -172,7 +185,7 @@ export const predictionPanelContribution: ChartPanelContribution = {
         });
         list.append(row);
       }
-      body.append(title, list);
+      body.append(title, toggle, list);
     };
 
     async function refresh(): Promise<void> {
