@@ -48,13 +48,13 @@ export function globalInvestDir(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 /**
- * 插件自己的全局缓存段。
+ * 插件自己的全局缓存段:与工作区的 `<workspace>/.dsh/invest/cache/` 同形。
  *
- * 与 `invest/` 分开是历史约定(`cache/dsh-invest/` 先于全局投资 home 存在),可删可重建;
  * 根必须跟 {@link dshHome} 走,否则设了 `DSH_HOME` 之后缓存会落到用户的真实 home。
+ * provider 级缓存(`invest/cache/viben.sqlite`)也在这一段。
  * @param env - 读 `DSH_HOME` 的环境;缺省是进程环境。
  * @returns 绝对路径(不保证存在)。
  */
 export function globalCacheDir(env: NodeJS.ProcessEnv = process.env): string {
-  return join(dshHome(env), 'cache', 'dsh-invest');
+  return join(globalInvestDir(env), 'cache');
 }

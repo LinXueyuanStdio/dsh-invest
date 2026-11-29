@@ -18,14 +18,14 @@ describe('host/paths', () => {
     const env = { DSH_HOME: HOME };
     expect(dshHome(env)).toBe(HOME);
     expect(globalInvestDir(env)).toBe(join(HOME, 'invest'));
-    expect(globalCacheDir(env)).toBe(join(HOME, 'cache', 'dsh-invest'));
+    expect(globalCacheDir(env)).toBe(join(HOME, 'invest', 'cache'));
   });
 
   it('没有 DSH_HOME 才回落到 ~/.dsh', () => {
     const env = {};
     expect(dshHome(env)).toBe(join(homedir(), '.dsh'));
     expect(globalInvestDir(env)).toBe(join(homedir(), '.dsh', 'invest'));
-    expect(globalCacheDir(env)).toBe(join(homedir(), '.dsh', 'cache', 'dsh-invest'));
+    expect(globalCacheDir(env)).toBe(join(homedir(), '.dsh', 'invest', 'cache'));
   });
 
   it('工作区数据根按工作区拼,与全局 home 无关', () => {

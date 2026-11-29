@@ -133,7 +133,7 @@ Instrument（可寻址实体，稳定 id，永不复用）
 | 行情时序（bar / funding / OI） | 湖的 Parquet part | 大、只追加、按区间读 |
 | 湖的权威状态（意图 / 结算 / 完成 / 抑制 / 缺口断言） | `_state/invest.sqlite` | 小、要事务、**丢了不能重算** |
 | 行情热缓存（20 000 根/序列）与标的目录缓存 | `<workspace>/.dsh/invest/cache/` | "删了能重新拉回来" |
-| 标的目录索引 | `$DSH_HOME/cache/dsh-invest/catalog.sqlite` | 交易所的公开事实，全局一份 |
+| 标的目录索引 | `$DSH_HOME/invest/cache/catalog.sqlite` | 交易所的公开事实，全局一份 |
 | 场景选择样本（pin / 排除 / 熔断计数） | `$DSH_HOME/invest/selection.sqlite` | 可重建；pin 是可再设的偏好 |
 | 原始 HTTP 响应 | **不落盘**（HostFeed 内存 LRU） | 是缓存不是数据，且新鲜度由 `asOf` 说清 |
 
@@ -411,7 +411,7 @@ Router、湖或 mux。所以上面三条保证今天靠的是"用户给的输入
 | `<workspace>/backtest/<name>/` | 回测：`spec.json`、`data/`、`result.json` | ❌（用户结果） |
 | `$DSH_HOME/invest/selection.sqlite` | 场景选择样本、pin / 排除（`host/invest/scenes/stats.ts`） | ⚠️ 可删，pin 与学习结果会丢 |
 | `$DSH_HOME/invest/{onboarding,profile}.json` | 引导状态与投资画像（全局，不随工作区） | ❌ |
-| `$DSH_HOME/cache/dsh-invest/catalog.sqlite` | 标的目录索引（交易所的公开事实，全局一份） | ✅ |
+| `$DSH_HOME/invest/cache/catalog.sqlite` | 标的目录索引（交易所的公开事实，全局一份） | ✅ |
 | `<workspace>/.dsh/invest/client.log`、`$DSH_HOME/invest/logs/*.jsonl` | 浏览器 / host 诊断日志 | ✅ |
 
 容量是**要设计的**，不是"硬盘很大"：全市场分钟线按年增长是 GB 级。

@@ -59,7 +59,7 @@ pnpm dev:web                                       # 重启 dsh web
 - 宿主有 `/dsh-invest/catalog/*` 时走 SQLite 目录索引：一次 `/catalog/search` 拿结果；
   索引不可用（旧宿主/坏库）自动退回逐源 `/data/:venue/symbols`，旧路径滚到底同样会补
   长尾源。
-- 索引是全局缓存：`$DSH_HOME/cache/dsh-invest/catalog.sqlite`。它可丢、可重建，由
+- 索引是全局缓存：`$DSH_HOME/invest/cache/catalog.sqlite`。它可丢、可重建，由
   `POST /catalog/warm` 按需填充（并发 4，24 小时内已写过的 venue 跳过）。
 
 ## 行情
