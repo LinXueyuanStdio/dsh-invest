@@ -84,6 +84,7 @@ describe('一个市场 → outcome 行', () => {
     expect(row.description).toBe('Will Gavin Newsom win the 2028 Democratic presidential nomination? · Yes');
     expect(row.type).toBe('prediction');
     expect(row.mintick).toBe(0.001);
+    expect(row.price).toBe(0.1025);
   });
 });
 

@@ -59,6 +59,7 @@ import { createHostProvider, hostVenueIsPrediction, type HostProvider } from './
 import { defaultChartTimezone } from './timezone.ts';
 import { setPredictionAxis, venueOfChartSymbol } from './prediction.ts';
 import { PREDICTION_PANEL_ID, predictionPanelAction } from './prediction-panel.ts';
+import { PREDICTION_OVERLAY_TYPE } from './prediction-overlay.ts';
 import {
   installVelaDrawToolsAction,
   installVelaExtensions,
@@ -423,6 +424,13 @@ export function createVelaController(
   let cell: ChartCell | undefined;
   /** prediction outcomes 面板是否已自动打开过。 */
   let predictionPanelOpened = false;
+  /** 数据落地后再校准一次：目录元数据可能晚于首帧。 */
+  let syncPredictionOnLoad: () => void = () => {};
+  let predictionSyncTimer: ReturnType<typeof setTimeout> | undefined;
+  let predictionOverlay: { remove(): void } | undefined;
+  let predictionOverlayChart: unknown;
+  /** 叠加渲染还在调；先不默认挂载，避免给数据源增加无收益请求。 */
+  const PREDICTION_OVERLAY_ENABLED = false;
   let observer: MutationObserver | undefined;
   let unsubscribeStudies: (() => void) | undefined;
   let unsubscribePriceStyle: (() => void) | undefined;
@@ -727,6 +735,7 @@ export function createVelaController(
         ({ bars }) => {
           if (statusFallback !== undefined) clearTimeout(statusFallback);
           statusFallback = undefined;
+          syncPredictionOnLoad();
           emitStatus(bars > 0 ? { kind: 'ready', bars } : { kind: 'unavailable', message: '数据源不可用', cause: 'data' });
         },
       ),
@@ -1147,6 +1156,7 @@ export function createVelaController(
           attachMarket();
           syncPredictionAxis();
           syncPredictionPanel();
+          syncPredictionOverlay();
           attachViewport();
           attachStatus();
           emitStatus({ kind: 'loading' });
@@ -1186,12 +1196,46 @@ export function createVelaController(
         try { workspace?.context().togglePanel(PREDICTION_PANEL_ID, action === 'open'); } catch { /* 面板还没注册 */ }
       }
 
+      syncPredictionOnLoad = (): void => {
+        syncPredictionAxis();
+        syncPredictionPanel();
+        syncPredictionOverlay();
+      };
+
+      function syncPredictionOverlay(): void {
+        if (!PREDICTION_OVERLAY_ENABLED) return;
+        const current = cell;
+        if (current === undefined) return;
+        const isPrediction = hostVenueIsPrediction(venueOfChartSymbol(current.symbol));
+        if (!isPrediction) {
+          if (predictionOverlay !== undefined) {
+            try { predictionOverlay.remove(); } catch { /* 已随旧图销毁 */ }
+            predictionOverlay = undefined;
+            predictionOverlayChart = undefined;
+          }
+          return;
+        }
+        if (predictionOverlay !== undefined && predictionOverlayChart === current.chart) return;
+        if (predictionOverlay !== undefined) {
+          try { predictionOverlay.remove(); } catch { /* 旧图 */ }
+          predictionOverlay = undefined;
+        }
+        try {
+          predictionOverlay = current.chart.addNativeIndicator(PREDICTION_OVERLAY_TYPE);
+          predictionOverlayChart = current.chart;
+        } catch {
+          predictionOverlay = undefined;
+          predictionOverlayChart = undefined;
+        }
+      }
+
       function attachMarket(): void {
         if (cell === undefined) return;
         unsubscribeMarket?.();
         unsubscribeMarket = cell.chart.on('market:changed', ({ symbol, timeframe }) => {
           syncPredictionAxis();
           syncPredictionPanel();
+          syncPredictionOverlay();
           symbolLabels?.refresh();
           notifyMarketChange();
           options.onMarketChange?.(symbol, timeframe);
@@ -1218,6 +1262,19 @@ export function createVelaController(
       attachMarket();
       attachViewport();
       if (statusListeners.size > 0) attachStatus();
+      /*
+       * `/sources` 的 venue 元数据可能比首帧晚到；它决定“是不是 prediction”。
+       * 首次同步不中时继续试到 10 秒，中了就停（后续切换由 market:changed 接）。
+       */
+      const syncPredictionUntilKnown = (attempt: number): void => {
+        if (destroyed) return;
+        syncPredictionOnLoad();
+        const current = cell;
+        if (attempt >= 20 || current === undefined
+          || hostVenueIsPrediction(venueOfChartSymbol(current.symbol))) return;
+        predictionSyncTimer = setTimeout(() => syncPredictionUntilKnown(attempt + 1), 500);
+      };
+      syncPredictionUntilKnown(0);
       options.onActiveCellChange?.(cell.symbol, cell.timeframe);
       options.onWorkspaceChange?.(controller.workspaceInfo());
       if (options.onStudiesChange !== undefined) {
@@ -1262,6 +1319,15 @@ export function createVelaController(
       destroyed = true;
       mounted = false;
       stopDeferredWarm();
+      if (predictionSyncTimer !== undefined) {
+        clearTimeout(predictionSyncTimer);
+        predictionSyncTimer = undefined;
+      }
+      if (predictionOverlay !== undefined) {
+        try { predictionOverlay.remove(); } catch { /* 图已销毁 */ }
+        predictionOverlay = undefined;
+        predictionOverlayChart = undefined;
+      }
       deferredProviders.clear();
       // 先拆弹窗:它的 close 会弹掉 `dialog` 键位作用域,此时 workspace 还活着。
       symbolSearch?.destroy();

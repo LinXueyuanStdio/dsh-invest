@@ -347,6 +347,8 @@ function symbolOf(value: unknown, index: number): SymbolDescriptor {
   if (typeof description === 'string' && description !== '') descriptor.description = description;
   const type = row['type'];
   if (typeof type === 'string' && type !== '') descriptor.type = type;
+  const price = row['price'];
+  if (typeof price === 'number' && Number.isFinite(price)) (descriptor as { price?: number }).price = price;
   return descriptor;
 }
 

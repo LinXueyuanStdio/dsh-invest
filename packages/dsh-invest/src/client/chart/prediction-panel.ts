@@ -9,7 +9,7 @@
 
 import type { ChartPanelContribution, PanelApi } from '../../shared/chart-contributions/types.ts';
 import { domIdOf } from '../../shared/chart-contributions/ids.ts';
-import { lastProbabilityOf, predictionGroupOf, type PredictionOutcomeView } from './prediction-view.ts';
+import { lastProbabilityOf, predictionGroupOf, tickerOfChartSymbol, type PredictionOutcomeView } from './prediction-view.ts';
 import { venueOfChartSymbol } from './prediction.ts';
 
 /** 控制器在当前标的上应该对面板做什么。 */
@@ -55,6 +55,15 @@ function textOf(locale: 'zh' | 'en'): {
     : { loading: 'Loading outcomes…', empty: 'No sibling outcomes.', failed: 'Could not load.', retry: 'Retry' };
 }
 
+const LOAD_TIMEOUT_MS = 10_000;
+
+function withTimeout<T>(promise: Promise<T>): Promise<T | undefined> {
+  return Promise.race([
+    promise,
+    new Promise<undefined>((resolve) => { setTimeout(() => resolve(undefined), LOAD_TIMEOUT_MS); }),
+  ]);
+}
+
 interface OutcomeProbability {
   readonly outcome: PredictionOutcomeView;
   readonly probability?: number;
@@ -63,19 +72,21 @@ interface OutcomeProbability {
 async function loadOutcomes(api: PanelApi): Promise<{ question: string; rows: readonly OutcomeProbability[] } | undefined> {
   const venue = venueOfChartSymbol(api.symbol);
   if (venue === '') return undefined;
-  const rows = await api.market.symbols(venue);
+  const rows = await withTimeout(api.market.symbols(venue));
+  if (rows === undefined) return undefined;
   const group = predictionGroupOf(api.symbol, rows);
-  if (group === undefined) return undefined;
+  if (group === undefined) return { question: '', rows: [] };
   const visible = group.outcomes.slice(0, MAX_PANEL_OUTCOMES);
   const withProbabilities = await Promise.all(visible.map(async (outcome): Promise<OutcomeProbability> => {
+    if (outcome.price !== undefined) return { outcome, probability: outcome.price };
     try {
-      const bars = await api.market.bars({
+      const bars = await withTimeout(api.market.bars({
         venue,
         ticker: outcome.ticker,
         timeframe: api.timeframe,
         limit: 2,
-      });
-      const probability = lastProbabilityOf(bars);
+      }));
+      const probability = bars === undefined ? undefined : lastProbabilityOf(bars);
       return { outcome, ...(probability === undefined ? {} : { probability }) };
     } catch {
       return { outcome };
@@ -100,6 +111,7 @@ export const predictionPanelContribution: ChartPanelContribution = {
   mount(container, api) {
     const root = document.createElement('div');
     root.className = 'dsh-invest-prediction-root';
+    root.dataset.testid = 'prediction-panel';
     root.style.height = '100%';
     root.style.overflow = 'auto';
     root.style.padding = '8px';
@@ -116,6 +128,8 @@ export const predictionPanelContribution: ChartPanelContribution = {
 
     let seq = 0;
     let offMarket: (() => void) | undefined;
+    let last: { question: string; rows: readonly OutcomeProbability[] } | undefined;
+    let retries = 0;
 
     const renderMessage = (message: string, retry = false): void => {
       body.replaceChildren();
@@ -127,6 +141,7 @@ export const predictionPanelContribution: ChartPanelContribution = {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'dsh-invest-prediction-retry';
+        button.dataset.testid = 'prediction-retry';
         button.textContent = textOf(api.locale).retry;
         button.addEventListener('click', () => { void refresh(); });
         body.append(button);
@@ -137,6 +152,7 @@ export const predictionPanelContribution: ChartPanelContribution = {
       body.replaceChildren();
       const title = document.createElement('div');
       title.className = 'dsh-invest-prediction-question';
+      title.dataset.testid = 'prediction-question';
       title.textContent = question;
       const list = document.createElement('div');
       list.className = 'dsh-invest-prediction-list';
@@ -144,6 +160,8 @@ export const predictionPanelContribution: ChartPanelContribution = {
         const row = document.createElement('button');
         row.type = 'button';
         row.className = 'dsh-invest-prediction-row';
+        row.dataset.testid = 'prediction-outcome';
+        row.dataset.ticker = item.outcome.ticker;
         if (item.outcome.selected) row.setAttribute('aria-current', 'true');
         const name = document.createElement('span');
         name.className = 'dsh-invest-prediction-name';
@@ -165,14 +183,29 @@ export const predictionPanelContribution: ChartPanelContribution = {
 
     async function refresh(): Promise<void> {
       const current = ++seq;
-      renderMessage(textOf(api.locale).loading);
+      const ticker = tickerOfChartSymbol(api.symbol);
+      if (last !== undefined && last.rows.some((item) => item.outcome.ticker === ticker)) {
+        render(last.question, last.rows.map((item) => ({
+          ...item,
+          outcome: { ...item.outcome, selected: item.outcome.ticker === ticker },
+        })));
+      } else {
+        renderMessage(textOf(api.locale).loading);
+      }
       try {
         const loaded = await loadOutcomes(api);
         if (current !== seq) return;
+        if (loaded === undefined && retries < 2) {
+          retries += 1;
+          setTimeout(() => { void refresh(); }, 1_000);
+          return;
+        }
         if (loaded === undefined || loaded.rows.length === 0) {
           renderMessage(textOf(api.locale).empty);
           return;
         }
+        retries = 0;
+        last = loaded;
         render(loaded.question, loaded.rows);
       } catch {
         if (current !== seq) return;

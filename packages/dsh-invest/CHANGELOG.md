@@ -7,6 +7,12 @@
 
 ### Added
 
+- **预测市场视图有了真实页面验收**：`e2e/charts/13-prediction.spec.ts` 在隔离 DSH 里种
+  Prediction/Crypto 两张图，验证概率轴、outcomes 面板、点 sibling 切换与切回 crypto
+  后面板收起；同时补 `prediction-panel` / `prediction-outcome` 等 `data-testid`。
+- **标的目录透传概率价**：`symbols` wire 增加可选 `price`，预测市场面板优先用它，
+  缺失时回退历史；面板对目录读取与历史读取加了超时和一次自动重试，冷启动不再
+  永久停在 loading。
 - **场景订阅显式化**：`ctx.invest.data.scene.subscribe / refresh / peek` 成为独立入口，
   wire 上 dataset key 带 `scene: true`。dataset 订阅只收 `<plugin>:<local>`、场景 id
   允许多段；宿主按标记二选一，**不再**用 `scenes.has()` 猜未标记的 key。旧写法
