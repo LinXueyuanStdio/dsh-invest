@@ -53,6 +53,8 @@ export interface SymbolRow {
   readonly type?: string;
   /** 最小价格变动。 */
   readonly mintick?: number;
+  /** 目录里的最新价（预测市场用概率）。 */
+  readonly price?: number;
 }
 
 /**

@@ -49,6 +49,7 @@ import { registerLayoutPresets } from './layout-presets.ts';
 import { ensureVelaLocales, VELA_MESSAGES } from './vela-locale.ts';
 import { chartContributionRegistry } from './contributions/registry.ts';
 import { predictionPanelContribution } from './prediction-panel.ts';
+import { predictionOverlayContribution } from './prediction-overlay.ts';
 import { withSessionHeader } from '../session.ts';
 import { getSessionId, getShell } from '../shell.ts';
 import { mountOrderPanel } from './order-panel.ts';
@@ -644,6 +645,7 @@ export function installVelaExtensions(): void {
   registerIcon('dsh-layout', iconMarkup(LayoutGrid));
 
   chartContributionRegistry.panel({ ...predictionPanelContribution, title: copy('结果', 'Outcomes') });
+  chartContributionRegistry.nativeIndicator({ ...predictionOverlayContribution, title: copy('结果叠加', 'Outcome overlay') });
 
   registerLayoutPresets();
 

@@ -79,6 +79,7 @@ function venueSymbolOf(row: SymbolRow, market: MarketDecl): VenueSymbol {
     market: marketKey(market.family, market.contract),
     ...(row.description === undefined ? {} : { description: row.description }),
     ...(row.type === undefined ? {} : { type: row.type }),
+    ...(row.price === undefined ? {} : { price: row.price }),
     ...(mintick === undefined ? {} : { mintick }),
     ...(market.clock === undefined ? {} : { clock: market.clock }),
   };

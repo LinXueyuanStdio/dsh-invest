@@ -32,6 +32,7 @@ export interface ContributionSymbol {
   readonly ticker: string;
   readonly description?: string;
   readonly type?: string;
+  readonly price?: number;
 }
 
 /** 标的元数据里插件真正会读的那几个字段。 */

@@ -193,6 +193,7 @@ export async function handleBarsRoute(
           ...(one.market === undefined ? {} : { market: one.market }),
           ...(one.description === undefined ? {} : { description: one.description }),
           ...(one.type === undefined ? {} : { type: one.type }),
+          ...(one.price === undefined ? {} : { price: one.price }),
         })),
       }, false);
       return true;

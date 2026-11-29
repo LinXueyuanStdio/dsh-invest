@@ -263,6 +263,14 @@ describe('listSymbols', () => {
     ]);
   });
 
+  it('目录行透传概率价（预测市场面板用）', async () => {
+    const { fetchImpl } = stubFetch({ body: { symbols: [
+      { ticker: '561974', description: 'Will Vance win? · Yes', type: 'prediction', price: 0.62 },
+    ], asOf: 1 } });
+    const symbols = await createHostProvider('polymarket', fetchImpl).listSymbols();
+    expect((symbols[0] as { price?: number }).price).toBe(0.62);
+  });
+
   it('目录在本实例上只取一次:重复查询不再打请求', async () => {
     const { fetchImpl, calls } = stubFetch({ body: SYMBOLS });
     const provider = createHostProvider('binance', fetchImpl);

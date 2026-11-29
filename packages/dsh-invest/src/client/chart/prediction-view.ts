@@ -12,6 +12,7 @@ export interface PredictionSymbolRow {
   readonly ticker: string;
   readonly description?: string;
   readonly type?: string;
+  readonly price?: number;
 }
 
 /** 一个 outcome 的展示项。 */
@@ -19,6 +20,7 @@ export interface PredictionOutcomeView {
   readonly ticker: string;
   readonly label: string;
   readonly selected: boolean;
+  readonly price?: number;
 }
 
 /** 一组同 question 的 outcome。 */
@@ -72,6 +74,7 @@ export function predictionGroupOf(
       ticker: row.ticker,
       label: parsed.outcome,
       selected: row.ticker === selectedTicker,
+      ...(row.price === undefined ? {} : { price: row.price }),
     });
   }
   if (outcomes.length === 0) return undefined;

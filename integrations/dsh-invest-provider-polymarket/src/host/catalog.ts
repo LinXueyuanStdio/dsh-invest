@@ -96,6 +96,7 @@ export function symbolRowOf(row: OutcomeRow): SymbolRow {
     description: `${row.question} · ${row.outcome}`,
     type: 'prediction',
     ...(row.mintick === undefined ? {} : { mintick: row.mintick }),
+    ...(row.price === undefined ? {} : { price: row.price }),
   };
 }
 
