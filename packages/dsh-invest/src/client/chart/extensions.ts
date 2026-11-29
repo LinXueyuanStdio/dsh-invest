@@ -298,6 +298,52 @@ async function readWatchlistSymbols(): Promise<WatchlistSymbol[]> {
   return symbols;
 }
 
+/**
+ * 往当前工作区的自选里加一条。读 revision 与第一个分组,用 CAS 的 add op 写入;
+ * 失败只回 false,不在这里弹错。
+ * @param instrumentId - `venue:ticker`。
+ * @returns 是否写入成功。
+ */
+async function addWatchlistSymbol(instrumentId: string): Promise<boolean> {
+  const headers = withSessionHeader();
+  try {
+    const read = await fetch('/dsh-invest/watchlist', { headers });
+    if (!read.ok) return false;
+    const payload = await read.json() as {
+      revision?: unknown;
+      document?: { revision?: unknown; groups?: Array<{ id?: unknown }> };
+    };
+    const revision = typeof payload.revision === 'number'
+      ? payload.revision
+      : typeof payload.document?.revision === 'number' ? payload.document.revision : undefined;
+    const groupId = payload.document?.groups?.find((group) => typeof group.id === 'string' && group.id !== '')?.id;
+    if (typeof revision !== 'number' || typeof groupId !== 'string') return false;
+    const colon = instrumentId.indexOf(':');
+    const provider = colon > 0 ? instrumentId.slice(0, colon) : '';
+    const ticker = colon > 0 ? instrumentId.slice(colon + 1) : instrumentId;
+    if (ticker === '') return false;
+    const write = await fetch('/dsh-invest/watchlist', {
+      method: 'PUT',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        baseRevision: revision,
+        ops: [{
+          kind: 'add',
+          items: [{
+            instrumentId,
+            ...(provider === '' ? {} : { provider }),
+            ticker,
+            groupId,
+          }],
+        }],
+      }),
+    });
+    return write.ok;
+  } catch {
+    return false;
+  }
+}
+
 /** 图例里「看源码」要先把源码交给 Pine 面板。 */
 let pendingPineSource: string | undefined;
 
@@ -1114,7 +1160,14 @@ export function installVelaExtensions(): void {
         // 当前场馆的字母序列表,而不是所有源混在一起。
         const colon = api.symbol.indexOf(':');
         const venue = colon > 0 ? api.symbol.slice(0, colon) : '';
-        api.openSymbolSearch(venue === '' ? undefined : `${venue}:`);
+        api.openSymbolSearch(venue === '' ? undefined : `${venue}:`, {
+          watchlist: symbols.map((symbol) => symbol.symbol),
+          onAdd: async (symbol) => {
+            const ok = await addWatchlistSymbol(symbol);
+            if (ok) await load();
+            return ok;
+          },
+        });
       });
       const list = el('div', 'dsh-invest-ext-list');
       const current = el('p', 'dsh-invest-ext-caption');

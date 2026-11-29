@@ -71,7 +71,7 @@ import { startChartContributions } from './contributions/install.ts';
 import { velaSeams } from './contributions/seams.ts';
 import { actionApiOf, createMarketApi, panelApiOf, type ChartViewLike } from './contributions/api.ts';
 import type { HostProviderLike } from './contributions/market.ts';
-import type { ChartRankContribution, ContributionPointer } from '../../shared/chart-contributions/types.ts';
+import type { ChartRankContribution, ContributionPointer, SymbolSearchContext } from '../../shared/chart-contributions/types.ts';
 import { createMarksApi } from './contributions/marks.ts';
 import { readDocumentTheme, type VelaThemeName } from './theme.ts';
 import { ensureVelaLocales, velaLocaleOf } from './vela-locale.ts';
@@ -452,7 +452,9 @@ export function createVelaController(
   /** 弹窗压着的 `dialog` 键位作用域;关闭时弹出。 */
   let dialogScopeOff: (() => void) | undefined;
   /** 端口与贡献面共用的打开入口(挂载后才可用)。 */
-  let symbolSearchOpen: ((query?: string) => void) | undefined;
+  let symbolSearchOpen: ((query?: string, context?: SymbolSearchContext) => void) | undefined;
+  /** 最近一次打开搜索时带的 watchlist/onAdd;弹窗是单例,闭包里读它。 */
+  let symbolSearchContext: SymbolSearchContext | undefined;
   let statusOff: (() => void) | undefined;
   let statusFallback: ReturnType<typeof setTimeout> | undefined;
   const statusListeners = new Set<(status: ChartStatus) => void>();
@@ -977,7 +979,8 @@ export function createVelaController(
        * 标的搜索:核心自己的弹窗,数据直接读 Vela 的共享索引(不新发请求)。
        * 弹窗在第一次打开时创建;销毁由端口对象的 destroy 负责。
        */
-      const openSymbolSearch = (query?: string): void => {
+      const openSymbolSearch = (query?: string, context?: SymbolSearchContext): void => {
+        symbolSearchContext = context;
         if (destroyed || workspace === undefined) return;
         // 用户等不及预热就搜：先把可浏览源登记上，搜索的索引会自己等它们就绪。
         warmDeferredProviders();
@@ -1007,6 +1010,8 @@ export function createVelaController(
             const width = root?.clientWidth ?? 0;
             return width > 0 && width <= COMPACT_WIDTH;
           },
+          watchlist: () => symbolSearchContext?.watchlist,
+          onAdd: async (symbol: string) => symbolSearchContext?.onAdd?.(symbol) ?? false,
           onSelect: (symbol) => { void currentCell().setSymbol(symbol); },
           onOpenChange: (open) => {
             // 与 Vela 的 picker 同一条不变量:打开时关掉每个 cell 的图内对话框,
@@ -1355,6 +1360,7 @@ export function createVelaController(
       symbolSearch?.destroy();
       symbolSearch = undefined;
       symbolSearchOpen = undefined;
+      symbolSearchContext = undefined;
       dialogScopeOff = undefined;
       observer?.disconnect();
       observer = undefined;
@@ -1439,8 +1445,8 @@ export function createVelaController(
       symbolLabels?.refresh();
     },
 
-    openSymbolSearch(query?: string) {
-      symbolSearchOpen?.(query);
+    openSymbolSearch(query?: string, context?: SymbolSearchContext) {
+      symbolSearchOpen?.(query, context);
     },
 
     async setTimeframe(timeframe) {

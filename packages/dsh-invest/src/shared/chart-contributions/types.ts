@@ -107,6 +107,18 @@ export interface MarksApi {
   defineGroup(group: unknown): void;
 }
 
+/**
+ * 打开标的搜索时额外带的上下文:从自选面板打开时用它标出/加入自选。
+ *
+ * 只读快照,不把自选文档塞进图表层;`onAdd` 由调用方实现写路径。
+ */
+export interface SymbolSearchContext {
+  /** 当前自选里的标的(`venue:ticker` 原样)。 */
+  readonly watchlist?: readonly string[];
+  /** 加入自选;返回是否成功。 */
+  readonly onAdd?: (symbol: string) => Promise<boolean>;
+}
+
 /** 所有回调入参的公共面。字段是 live getter，按调用现场构造，不许缓存。 */
 export interface ChartApi {
   /** 注册者自己的命名空间 id（`<plugin>:<local>`）。 */
@@ -120,7 +132,7 @@ export interface ChartApi {
   setSymbol(symbol: string): void;
   setTimeframe(timeframe: string): void;
   setPriceStyle(style: string): void;
-  openSymbolSearch(query?: string): void;
+  openSymbolSearch(query?: string, context?: SymbolSearchContext): void;
   togglePanel(id: string, open?: boolean): void;
   toast(message: string, kind?: 'info' | 'success' | 'error'): void;
   readonly market: MarketApi;
