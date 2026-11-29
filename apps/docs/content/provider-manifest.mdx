@@ -60,7 +60,7 @@ export function apply(ctx: InvestHostCtx): void {
 - `markets` 为空只允许 detail-only 源；带市场轴的切面必须声明 `markets`。
 - `marketKey` 不得重复；`display` 必须双语非空；未知切面名会被拒绝。
 - 注册期校验在 `packages/dsh-invest/src/shared/invest/validation.ts`，错误码是 `invalid-manifest` / `capability-conflict` / `unsupported-feature`。
-- 字段表见 [VenueManifest 字段](../../reference/provider-manifest)。
+- 字段表见 [VenueManifest 字段](./provider-manifest-fields)。
 
 ## 失败与重试
 

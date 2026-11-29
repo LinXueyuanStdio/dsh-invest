@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * 从源码生成 content/reference/ 下的五张表。
+ * 从源码生成 content/ 根下的五张表。
  *
  * 数据源都是**注册面本身**：venue manifest 工厂、VenueManifest 接口、
  * InvestAction 对象字面量、生成的路由清单、Config schema。
@@ -15,7 +15,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "../../..");
-const CONTENT = path.resolve(HERE, "../content/reference");
+const CONTENT = path.resolve(HERE, "../content");
 const CORE = path.join(ROOT, "packages/dsh-invest");
 const CORE_SRC = path.join(CORE, "src");
 const INTEGRATIONS = path.join(ROOT, "integrations");
@@ -611,7 +611,7 @@ const venueBody = [
 ].join("\n");
 writePage(
   "venues.mdx",
-  "title: 数据源（venue）\ndescription: 通过 provideVenue(s) 注册的 venue、显示名与市场。",
+  "title: Venue 清单\ndescription: 通过 provideVenue(s) 注册的 venue、显示名与市场。",
   venueBody,
 );
 
@@ -625,7 +625,7 @@ const manifestBody = [
   "切面集合见 `Facets`：`catalog` / `history` / `snapshot` / `stream` / `detail` / `quote` / `lake` / `execution`。注册期校验规则见 `packages/dsh-invest/src/shared/invest/validation.ts`。",
 ].join("\n");
 writePage(
-  "provider-manifest.mdx",
+  "provider-manifest-fields.mdx",
   "title: VenueManifest 字段\ndescription: 一份 venue manifest 的全部字段、类型与必填性。",
   manifestBody,
 );
@@ -669,23 +669,6 @@ writePage(
   "config.mdx",
   "title: 配置字段\ndescription: Config schema 的字段、取值、默认值与说明。",
   configBody,
-);
-
-const indexBody = [
-  "五张表都由 `apps/docs/scripts/gen-reference.mjs` 从源码生成；`check:reference` 会在生成后检查工作区是否出现差异。",
-  "",
-  "| 页面 | 内容 |",
-  "| --- | --- |",
-  "| [数据源（venue）](./venues) | 已注册的 venue、显示名与市场 |",
-  "| [VenueManifest 字段](./provider-manifest) | manifest 的字段、类型与必填性 |",
-  "| [动作清单](./actions) | `invest_action` 的动作名与执行侧 |",
-  "| [HTTP 路由](./http-routes) | 宿主注册的 `/dsh-invest/*` 路由 |",
-  "| [配置字段](./config) | `Config` schema 的字段与默认值 |",
-].join("\n");
-writePage(
-  "index.mdx",
-  "title: 参考\ndescription: 由源码生成的契约表：venue、manifest、动作、路由与配置。",
-  indexBody,
 );
 
 console.log(`gen-reference: ${venues.length} venues / ${manifestFields.length} manifest 字段 / ${actions.length} 动作 / ${routes.length} 路由 / ${configFields.length} 配置字段`);
