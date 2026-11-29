@@ -23,6 +23,8 @@ import { acceptsPolymarketTicker } from '../host/symbol.ts';
 import { createTokenResolver } from '../host/tokens.ts';
 import {
   ASSET_CLASS,
+  HISTORY_MIN_INTERVAL_MS,
+  HISTORY_RETRY_DELAY_MS,
   MARKET_DISPLAY,
   MARKET_KEY,
   MARKET_TYPE,
@@ -118,6 +120,8 @@ export function polymarketManifests(options: PolymarketManifestOptions = {}): re
         ...(options.gammaBase === undefined ? {} : { gammaBase: options.gammaBase }),
         ...(options.clobBase === undefined ? {} : { base: options.clobBase }),
         ...(now === undefined ? {} : { now }),
+        minIntervalMs: HISTORY_MIN_INTERVAL_MS,
+        retryDelayMs: HISTORY_RETRY_DELAY_MS,
         resolver,
       }),
       lake: polymarketLake(options, resolver),

@@ -118,6 +118,7 @@ test.describe('US-14 预测市场概率视图', () => {
     await sibling.click();
     await expect(panel.locator(`[data-ticker="${siblingTicker}"]`)).toHaveAttribute('aria-current', 'true', { timeout: 30_000 });
     await expect(symbolButton).toHaveAttribute('title', new RegExp((siblingTicker ?? '').replaceAll('.', '\\.')), { timeout: 30_000 });
+    await page.waitForTimeout(25_000);
     await page.mouse.move(20, 20);
     await page.waitForTimeout(400);
     await page.screenshot({ path: testInfo.outputPath('02-switched-outcome.png'), fullPage: true });

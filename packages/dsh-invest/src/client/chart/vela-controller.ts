@@ -430,7 +430,7 @@ export function createVelaController(
   let predictionOverlay: { remove(): void } | undefined;
   let predictionOverlayChart: unknown;
   /** 叠加渲染还在调；先不默认挂载，避免给数据源增加无收益请求。 */
-  const PREDICTION_OVERLAY_ENABLED = false;
+  const PREDICTION_OVERLAY_ENABLED = true;
   let observer: MutationObserver | undefined;
   let unsubscribeStudies: (() => void) | undefined;
   let unsubscribePriceStyle: (() => void) | undefined;
