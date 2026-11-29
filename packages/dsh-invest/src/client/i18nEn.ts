@@ -1775,6 +1775,8 @@ export const DICT_EN = {
   'symbolSearch.retry': 'Retry',
   'symbolSearch.indexing': 'The catalog index is still building; the list will fill in.',
   'symbolSearch.results': '{n} results',
+  'symbolSearch.addToWatchlist': 'Add to watchlist',
+  'symbolSearch.inWatchlist': 'In watchlist',
   'symbolSearch.close': 'Close',
   'symbolSearch.showContracts': 'Show contracts',
   'symbolSearch.tab.all': 'All',

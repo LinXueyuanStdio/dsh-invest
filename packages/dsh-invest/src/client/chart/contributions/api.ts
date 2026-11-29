@@ -17,6 +17,7 @@ import type {
   MarketApi,
   MarksApi,
   PanelApi,
+  SymbolSearchContext,
 } from '../../../shared/chart-contributions/types.ts';
 
 export { createMarketApi } from './market.ts';
@@ -32,7 +33,7 @@ export interface ChartViewLike {
   setSymbol(symbol: string): void;
   setTimeframe(timeframe: string): void;
   setPriceStyle(style: string): void;
-  openSymbolSearch(query?: string): void;
+  openSymbolSearch(query?: string, context?: SymbolSearchContext): void;
   togglePanel(id: string, open?: boolean): void;
   toast(message: string, kind?: 'info' | 'success' | 'error'): void;
   /** 把元素停到面板底部的 strip（Vela 的 `WidgetContext.dockStrip`）。 */
@@ -83,7 +84,7 @@ function defineBase(target: object, id: string, view: ChartViewLike, deps: ApiDe
     setSymbol: (symbol: string) => { view.setSymbol(symbol); },
     setTimeframe: (timeframe: string) => { view.setTimeframe(timeframe); },
     setPriceStyle: (style: string) => { view.setPriceStyle(style); },
-    openSymbolSearch: (query?: string) => { view.openSymbolSearch(query); },
+    openSymbolSearch: (query?: string, context?: SymbolSearchContext) => { view.openSymbolSearch(query, context); },
     togglePanel: (panelId: string, open?: boolean) => { view.togglePanel(panelId, open); },
     toast: (message: string, kind?: 'info' | 'success' | 'error') => { view.toast(message, kind); },
     onMarketChange: (listener: () => void) => deps.marketChanges.subscribe(listener),

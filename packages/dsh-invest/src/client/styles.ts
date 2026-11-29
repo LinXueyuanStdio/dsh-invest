@@ -16913,6 +16913,36 @@ const CSS = `
   text-transform: none;
 }
 
+.dsh-invest-symbol-search-add,
+.dsh-invest-symbol-search-in-watchlist {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.dsh-invest-symbol-search-add {
+  cursor: pointer;
+}
+
+.dsh-invest-symbol-search-add:hover {
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.16));
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-symbol-search-row > .dsh-invest-symbol-search-in-watchlist {
+  color: var(--dsw-alias-state-success-primary, inherit);
+}
+
 .dsh-invest-symbol-search-count {
   flex: none;
   color: var(--dsw-alias-label-tertiary, inherit);
@@ -17183,6 +17213,11 @@ const CSS = `
   }
   .dsh-invest-symbol-search-retry {
     min-height: 40px;
+  }
+  .dsh-invest-symbol-search-add,
+  .dsh-invest-symbol-search-in-watchlist {
+    width: 40px;
+    height: 40px;
   }
 }
 

@@ -607,7 +607,7 @@ describe('自选简表的搜索入口', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
       const button = [...body.querySelectorAll('button')].find((el) => el.textContent === '搜索全部标的')!;
       button.click();
-      expect(search).toHaveBeenCalledWith('binance:');
+      expect(search).toHaveBeenCalledWith('binance:', expect.objectContaining({ watchlist: [], onAdd: expect.any(Function) }));
     } finally {
       restore();
     }

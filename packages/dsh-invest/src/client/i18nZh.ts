@@ -1771,6 +1771,8 @@ export const DICT_ZH = {
   'symbolSearch.retry': '重试',
   'symbolSearch.indexing': '目录索引还在建,列表会继续补全。',
   'symbolSearch.results': '共 {n} 个结果',
+  'symbolSearch.addToWatchlist': '加入自选',
+  'symbolSearch.inWatchlist': '已在自选',
   'symbolSearch.close': '关闭',
   'symbolSearch.showContracts': '显示合约',
   'symbolSearch.tab.all': '全部',

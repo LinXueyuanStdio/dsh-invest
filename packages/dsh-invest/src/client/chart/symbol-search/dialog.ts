@@ -89,6 +89,10 @@ export interface SymbolSearchOptions {
   readonly retry?: () => Promise<void>;
   /** 列表上方的状态提示(索引预热等);空串隐藏。 */
   readonly notice?: () => string | undefined;
+  /** 当前自选(`venue:ticker` 原样);用于标出已在自选的行。 */
+  readonly watchlist?: () => readonly string[] | undefined;
+  /** 加入自选;给定时不在自选的行显示 +。 */
+  readonly onAdd?: (symbol: string) => Promise<boolean>;
   /** 打开/关闭(只在真切换时各调一次)。 */
   readonly onOpenChange?: (open: boolean) => void;
   /** 挂载点;缺省 `document.body`。 */
@@ -211,6 +215,8 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
   /** 输入合并到下一帧,连续敲键不逐字符重画。 */
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
   let recent = new Set<string>();
+  /** 本次弹窗内成功加入自选的 key;不重读整份自选文档。 */
+  const added = new Set<string>();
   /** 打开期间被 inert 的背景节点与 body 原来的 overflow。 */
   let inerted: Array<{ el: HTMLElement; hadInert: boolean; ariaHidden: string | null }> = [];
   let previousOverflow: string | undefined;
@@ -234,6 +240,29 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
 
   /** 当前语言下的文案。 */
   const t = (key: string, params?: Record<string, string | number>): string => options.t()(key, params);
+
+  const keyOfText = (value: string): string => {
+    const colon = value.indexOf(':');
+    return colon > 0 ? `${value.slice(0, colon).toLowerCase()}:${value.slice(colon + 1).toUpperCase()}` : value.toUpperCase();
+  };
+
+  /** 加入自选:分组 root 落到默认成员,提交形态仍走 commitOf。 */
+  const addRow = async (row: SymbolRow): Promise<void> => {
+    const onAdd = options.onAdd;
+    if (onAdd === undefined) return;
+    const target = isGroupRow(row) ? defaultMemberOf(catalogPool, row) ?? row : row;
+    const key = symbolKey(target);
+    if (added.has(key)) return;
+    try {
+      if (await onAdd(commitOf(target))) {
+        added.add(key);
+        render();
+        focusInput();
+      }
+    } catch (error) {
+      options.warn?.(`加入自选失败: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
 
   const storage = (): Storage | undefined => {
     try {
@@ -478,9 +507,18 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
    * @param index - 在当前列表里的下标(高亮/事件靠它)。
    * @param current - 当前标的的 `symbolKey` 形态(整次渲染只算一次)。
    * @param query - 输入框原文(命中高亮)。
+   * @param inWatchlist - 这一行 / 它的默认成员是否已在自选。
+   * @param canAdd - 是否显示加入自选按钮。
    * @returns 行元素。
    */
-  const rowEl = (row: SymbolRow, index: number, current: string, query: string): HTMLElement => {
+  const rowEl = (
+    row: SymbolRow,
+    index: number,
+    current: string,
+    query: string,
+    inWatchlist: boolean,
+    canAdd: boolean,
+  ): HTMLElement => {
     const node = el(doc, 'div', `${C}-row`);
     node.id = `${idBase}-opt-${index}`;
     node.setAttribute('role', 'option');
@@ -543,6 +581,23 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       node.append(expander);
     } else if (row.group != null && expanded.has(groupKeyOf(row))) {
       node.dataset['member'] = '1';
+    }
+    if (inWatchlist) {
+      node.dataset['inWatchlist'] = '1';
+      const mark = el(doc, 'span', `${C}-in-watchlist`);
+      mark.textContent = '✓';
+      const label = t('symbolSearch.inWatchlist');
+      mark.setAttribute('aria-label', label);
+      mark.title = label;
+      node.append(mark);
+    } else if (canAdd) {
+      const add = el(doc, 'button', `${C}-add`);
+      add.type = 'button';
+      add.textContent = '+';
+      const label = t('symbolSearch.addToWatchlist');
+      add.setAttribute('aria-label', label);
+      add.title = label;
+      node.append(add);
     }
     const venue = venueOf(row);
     if (venue !== undefined && venue !== '') {
@@ -628,6 +683,8 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     }
     const current = currentKey();
     const query = (input?.value ?? '').trim();
+    const watchlist = new Set([...(options.watchlist?.() ?? []).map(keyOfText), ...added]);
+    const canAdd = options.onAdd !== undefined;
     const maxStart = Math.max(0, rows.length - WINDOW_ROWS);
     const topRow = Math.max(0, Math.floor((node.scrollTop - LIST_PAD) / ROW_HEIGHT));
     windowStart = Math.min(maxStart, Math.max(0, topRow - OVERSCAN));
@@ -640,7 +697,9 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       fragment.append(spacer);
     }
     for (let index = windowStart; index < windowEnd; index += 1) {
-      fragment.append(rowEl(rows[index]!, index, current, query));
+      const row = rows[index]!;
+      const target = isGroupRow(row) ? defaultMemberOf(catalogPool, row) ?? row : row;
+      fragment.append(rowEl(row, index, current, query, watchlist.has(symbolKey(target)), canAdd));
     }
     if (windowEnd < rows.length) {
       const spacer = el(doc, 'div', `${C}-spacer`);
@@ -873,6 +932,11 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       const index = Number(row.dataset['i']);
       const entry = rows[index];
       if (entry === undefined) return;
+      const add = target?.closest(`.${C}-add`);
+      if (add !== null && add !== undefined) {
+        void addRow(entry);
+        return;
+      }
       const expander = target?.closest(`.${C}-expander`);
       if (expander !== null && expander !== undefined) {
         toggleExpand(entry);

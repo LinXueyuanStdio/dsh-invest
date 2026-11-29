@@ -62,7 +62,7 @@ describe('贡献 api', () => {
     expect(view.setSymbol).toHaveBeenCalledWith('X');
     expect(view.setTimeframe).toHaveBeenCalledWith('5');
     expect(view.setPriceStyle).toHaveBeenCalledWith('area');
-    expect(view.openSymbolSearch).toHaveBeenCalledWith('btc');
+    expect(view.openSymbolSearch).toHaveBeenCalledWith('btc', undefined);
     expect(view.togglePanel).toHaveBeenCalledWith('dsh-invest-watchlist', true);
     expect(view.toast).toHaveBeenCalledWith('hi', 'error');
   });

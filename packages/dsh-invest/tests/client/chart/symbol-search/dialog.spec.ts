@@ -737,3 +737,29 @@ describe('M3：命中高亮与结果数', () => {
     expect((document.querySelector('.dsh-invest-symbol-search-count') as HTMLElement).textContent).toBe('100+');
   });
 });
+
+describe('M5：自选状态与加入动作', () => {
+  it('标出已在自选的行，给未在自选的行加 +；点 + 成功后就地变成已自选', async () => {
+    const added: string[] = [];
+    open = createSymbolSearch({
+      t: () => t,
+      source: () => [
+        { ticker: 'BTC/USDT', provider: 'binance' },
+        { ticker: 'ETH/USDT', provider: 'binance' },
+      ],
+      watchlist: () => ['binance:BTC/USDT'],
+      onAdd: async (symbol) => { added.push(symbol); return true; },
+      onSelect: () => {},
+    });
+    open.open();
+    const btc = document.querySelector('[data-ticker="BTC/USDT"]') as HTMLElement;
+    const eth = document.querySelector('[data-ticker="ETH/USDT"]') as HTMLElement;
+    expect(btc.getAttribute('data-in-watchlist')).toBe('1');
+    expect(btc.querySelector('.dsh-invest-symbol-search-add')).toBeNull();
+    expect(eth.getAttribute('data-in-watchlist')).toBeNull();
+    (eth.querySelector('.dsh-invest-symbol-search-add') as HTMLButtonElement).click();
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    expect(added).toEqual(['binance:ETH/USDT']);
+    expect((document.querySelector('[data-ticker="ETH/USDT"]') as HTMLElement).getAttribute('data-in-watchlist')).toBe('1');
+  });
+});
