@@ -441,9 +441,10 @@ describe('无障碍与宿主文档', () => {
     open.close();
     open = createSymbolSearch({ t: () => t, source: () => [], onSelect: () => {} });
     open.open();
-    const empty = document.querySelector('.dsh-invest-symbol-search-empty')!;
-    expect(empty.getAttribute('role')).toBe('status');
-    expect(empty.getAttribute('aria-live')).toBe('polite');
+    const live = document.querySelector('.dsh-invest-symbol-search-sr') as HTMLElement;
+    expect(live.getAttribute('role')).toBe('status');
+    expect(live.getAttribute('aria-live')).toBe('polite');
+    expect(live.textContent).toBe('symbolSearch.empty');
   });
 
   it('host 的 ownerDocument 用来建元素与挂 keydown（iframe 场景）', () => {
@@ -606,5 +607,66 @@ describe('M1：显式提交 / 当前项 / 页签收敛 / 失败重试', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(document.querySelectorAll('.dsh-invest-symbol-search-row')).toHaveLength(1);
     expect(document.querySelector('.dsh-invest-symbol-search-empty')).toBeNull();
+  });
+});
+
+describe('M2：背景隔离、页签 roving 与分组箭头', () => {
+  it('打开时 inert 背景并锁 body 滚动，关闭恢复', () => {
+    const app = document.createElement('div');
+    app.id = 'app-bg';
+    document.body.append(app);
+    open = createSymbolSearch({ t: () => t, source: () => [row('BTCUSDT')], onSelect: () => {} });
+    open.open();
+    expect(app.hasAttribute('inert')).toBe(true);
+    expect(app.getAttribute('aria-hidden')).toBe('true');
+    expect(document.body.style.overflow).toBe('hidden');
+    open.close();
+    expect(app.hasAttribute('inert')).toBe(false);
+    expect(app.hasAttribute('aria-hidden')).toBe(false);
+    expect(document.body.style.overflow).toBe('');
+  });
+
+  it('页签 roving tabindex，←→/Home/End 移动并切换', () => {
+    const rows = [
+      { ticker: 'BTCUSDT', provider: 'binance', type: 'crypto' },
+      { ticker: 'AAPL', provider: 'fmp', type: 'stock' },
+    ];
+    open = createSymbolSearch({ t: () => t, source: () => rows, onSelect: () => {} });
+    open.open();
+    const tabs = document.querySelector('.dsh-invest-symbol-search-tabs') as HTMLElement;
+    const buttons = [...tabs.querySelectorAll<HTMLButtonElement>('.dsh-invest-symbol-search-tab')];
+    const all = buttons.find((node) => node.dataset['tab'] === 'all')!;
+    const stocks = buttons.find((node) => node.dataset['tab'] === 'stocks')!;
+    expect(all.tabIndex).toBe(0);
+    expect(stocks.tabIndex).toBe(-1);
+    tabs.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(stocks.getAttribute('aria-selected')).toBe('true');
+    expect(stocks.tabIndex).toBe(0);
+    expect(all.tabIndex).toBe(-1);
+    expect(document.activeElement).toBe(stocks);
+  });
+
+  it('分组行 ←→ 展开/收起，非分组行仍留给光标', () => {
+    const rows = [
+      { ticker: 'ES', group: 'ES', provider: 'cme' },
+      { ticker: 'ES1!', group: 'ES', provider: 'cme' },
+    ];
+    open = createSymbolSearch({ t: () => t, source: () => rows, onSelect: () => {} });
+    open.open();
+    const input = document.querySelector('.dsh-invest-symbol-search-input') as HTMLInputElement;
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    expect(document.querySelectorAll('.dsh-invest-symbol-search-row')).toHaveLength(2);
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
+    expect(document.querySelectorAll('.dsh-invest-symbol-search-row')).toHaveLength(1);
+    input.value = '';
+    const left = input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
+    expect(left).toBe(true);
+  });
+
+  it('结果数写进稳定 live region', () => {
+    open = createSymbolSearch({ t: () => t, source: () => [row('BTCUSDT')], onSelect: () => {} });
+    open.open();
+    expect((document.querySelector('.dsh-invest-symbol-search-sr') as HTMLElement).textContent)
+      .toBe('symbolSearch.results');
   });
 });

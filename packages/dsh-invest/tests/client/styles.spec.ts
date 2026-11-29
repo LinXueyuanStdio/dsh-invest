@@ -84,6 +84,14 @@ describe('STYLE_TEXT', () => {
     expect(tail).toMatch(/\.dsh-invest-symbol-search-tab \{[^}]*min-height: 40px/);
   });
 
+  test('标的搜索:列表不把滚动传给页面,窄档留安全区,读屏文本有专用类', () => {
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-symbol-search-list \{[^}]*overscroll-behavior: contain/);
+    expect(STYLE_TEXT).toMatch(
+      /\.dsh-invest-symbol-search-layer\[data-mode="compact"\] \.dsh-invest-symbol-search-list \{[^}]*env\(safe-area-inset-bottom/,
+    );
+    expect(STYLE_TEXT).toContain('.dsh-invest-symbol-search-sr {');
+  });
+
   test('标的搜索:铺满档用百分比,不用视口单位', () => {
     const at = STYLE_TEXT.indexOf('.dsh-invest-symbol-search-layer[data-mode="compact"]');
     expect(at).toBeGreaterThan(-1);
