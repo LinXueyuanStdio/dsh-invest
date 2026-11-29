@@ -1,9 +1,10 @@
 /**
- * 新浪期货的 manifest：一个身份 + 一条 history 切面。
+ * 新浪期货的 manifest：一个身份 + 静态目录 + 一条 history 切面。
  *
  * 行情快照（`sina:futures` / `sina:metals`）与 K 线是**两套身份**：
  * 快照没有标的与周期轴，塞进 venue 会把「一张表」写成「N 条序列」。所以这里只
- * 注册 K 线那一个面，且只有 history —— 没有目录、没有盘口、没有快照。
+ * 注册 K 线与它的静态目录 —— 没有盘口、没有快照。目录就是已认过的连续合约表，
+ * 不额外请求上游；否则标的搜索里这一页永远是空的。
  *
  * 市场家族用 `stock`：连续合约（`AU0` / `GC`）没有到期日，而 `future` 家族的
  * `MarketDecl` 必须带 `ContractSpec`（expiry）。把连续合约写成 `future` 只能编
@@ -13,6 +14,7 @@
  */
 
 import type { VenueManifest } from 'dsh-invest';
+import { sinaFuturesCatalogFacet } from '../host/futures-catalog.ts';
 import { sinaFuturesHistoryFacet } from '../host/futures-history.ts';
 import { createSinaStream } from '../host/stream.ts';
 import { createSinaQuoteFacet } from '../host/datasets.ts';
@@ -39,6 +41,11 @@ export function sinaManifests(): readonly VenueManifest[] {
       display: { zh: '期货连续合约', en: 'Futures continuous contracts' },
       symbols: { matches: (ticker: string) => sinaFuturesAccepts(ticker) },
     }],
-    facets: { history: sinaFuturesHistoryFacet(), stream: createSinaStream(), quote: createSinaQuoteFacet() },
+    facets: {
+      catalog: sinaFuturesCatalogFacet(),
+      history: sinaFuturesHistoryFacet(),
+      stream: createSinaStream(),
+      quote: createSinaQuoteFacet(),
+    },
   }];
 }

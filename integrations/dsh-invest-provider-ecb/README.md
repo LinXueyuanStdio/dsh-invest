@@ -1,6 +1,6 @@
 # dsh-invest-provider-ecb
 
-把**欧洲央行（ECB）的宏观序列**注册进核心 `dsh-invest` 的数据面。
+把**欧洲央行（ECB）的宏观序列与外汇参考汇率**注册进核心 `dsh-invest` 的数据面。
 
 装上它，宿主多出三个可订阅的 dataset：
 
@@ -8,6 +8,12 @@
 ecb:yield-curve   欧元区 AAA 收益率曲线（日频，按期限取一条）
 ecb:policy-rate   ECB 关键利率（日频，只在政策变动日有观测）
 ecb:hicp          欧元区 HICP 同比（月频）
+```
+
+以及一个可画图的外汇 venue：
+
+```text
+ecb.fx            欧元直盘与主要交叉盘（日线，周/月由日线聚合，免 Key）
 ```
 
 卸掉它，依赖它们的卡片显示 `dataset-missing`，其它界面不受影响。
@@ -33,6 +39,18 @@ https://data-api.ecb.europa.eu/service/data/{flow}/{key}?format=csvdata
 
 `csvdata` 每行前面挂着一整排 SDMX 维表列（`KEY` / `FREQ` / `REF_AREA` / `TITLE_COMPL` / …），
 本包只取 `TIME_PERIOD` 与 `OBS_VALUE`。维表列增删不影响载荷。
+
+## `ecb.fx`（venue）
+
+`ecb.fx` 把 ECB 的每日欧元参考汇率接成 K 线：
+
+- 标的目录是静态白名单（`EURUSD` / `EURJPY` / `USDJPY` …），不额外请求上游；
+- 每个交易日一个参考价，日线开高低收都取这个值；
+- 交叉盘（`USDJPY`）由两条欧元序列相除，日期取交集；
+- 只有日线；周/月由日线聚合；没有成交量与盘口。
+
+选中一个货币对后，图表若停在分钟周期，Vela 会按 `/sources` 的周期表切到最近
+的可用档位（日线）。
 
 ## 参数
 

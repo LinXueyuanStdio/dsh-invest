@@ -63,7 +63,7 @@
 | **P0** | `provider-cftc` | dataset ×1 | 期货持仓（COT） | CFTC Socrata | 免 | 13 | **已落**（2026-11-28，check:all + 真实读取三份报表） |
 | **P0** | `provider-cboe` | history venue ×1 + dataset | 波动率指数日线 | CBOE CDN CSV | 免 | 1 | **已落**（2026-11-28，46 用例 + 真实读取） |
 | **P0** | `provider-federal-reserve` | dataset ×2 | 国债曲线 + SOFR/EFFR | Federal Reserve · NY Fed | 免 | 11 | **已落**（2026-11-28，29 用例 + 真实读取） |
-| **P0** | `provider-ecb` | dataset ×3 | 欧元区利率 / HICP | ECB SDMX | 免 | 11 | **已落**（2026-11-28，25 用例；HICP 上游停用待跟进） |
+| **P0** | `provider-ecb` | dataset ×3 + venue ×1 | 欧元区利率 / HICP / 欧元外汇 | ECB SDMX | 免 | 11 | **已落**（2026-11-28，25 用例；HICP 上游停用待跟进；另加 `ecb.fx` 外汇参考汇率） |
 | **P0** | `provider-bis` | dataset ×4 | 政策利率 / 信贷缺口 / 房价 / REER | BIS SDMX | 免 | 11 | **已落**（2026-11-28，18 用例 + 真实读取） |
 | **P0** | `provider-worldbank` | dataset ×1 | 商品月度价（1960 起） | World Bank Pink Sheet | 免 | 13 | **已落**（2026-11-28，22 用例 + 真实读取） |
 | **P0** | `provider-sec` | detail venue + dataset | 美股公告 + XBRL | SEC EDGAR | 免 | 7 / 6 | **已落**（2026-11-28，61 用例 + 真实读取） |
@@ -142,14 +142,14 @@
 
 ### 4.4 `provider-ecb`
 
-**一句话**：欧元区收益率曲线、关键利率与 HICP 同比。
+**一句话**：欧元区收益率曲线、关键利率与 HICP 同比，以及可画图的欧元参考汇率。
 
 | 项 | 值 |
 |---|---|
-| 面 | `dataset` ×3：`ecb:yield-curve`、`ecb:policy-rate`、`ecb:hicp` |
+| 面 | `dataset` ×3：`ecb:yield-curve`、`ecb:policy-rate`、`ecb:hicp`；venue ×1：`ecb.fx`（catalog + history，日线） |
 | 上游 | `data-api.ecb.europa.eu/service/data/{flow}/{key}?format=csvdata` |
 | 参数 | `ecb:yield-curve`：`maturity`（`2Y` / `5Y` / `10Y`）；`ecb:policy-rate`：`rate`（`MRO` / `DFR` / `MLF`）；`ecb:hicp`：`area`（缺省 `U2`）；三者都有 `from` / `to` / `limit` |
-| 形状 | `readings` 同 4.3；series key：`YC/B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y`、`FM/B.U2.EUR.4F.KR.DFR.LEV`、`ICP/M.U2.N.000000.4.ANR` |
+| 形状 | `readings` 同 4.3；series key：`YC/B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y`、`FM/B.U2.EUR.4F.KR.DFR.LEV`、`ICP/M.U2.N.000000.4.ANR`；`ecb.fx` 的 K 线来自 `EXR/D.{CUR}.EUR.SP00.A`，交叉盘由两条欧元序列相除 |
 | 坑 | ① `FM` 的 FREQ 必须是 **`B`**，写 `F` 会 404；② `csvdata` 行里有引号包住的逗号 + CRLF，不能 `split(',')`；③ 不带 `lastNObservations` 会回整段历史（约 5 MB）；④ **`ICP` 数据流已被上游停用**（最新观测 2025-12），新 HICP flow 待跟进（§10） |
 | 验收 | 10Y 有最近值；DFR 与 ECB 官网一致；HICP 有 2025-12 及以前 |
 | 依赖 / 体量 | 零依赖；约 550 行 |

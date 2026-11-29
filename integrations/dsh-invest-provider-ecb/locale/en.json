@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "ECB macro data",
-    "description": "Euro area AAA yield curve, ECB key interest rates and HICP inflation (ECB Data API)."
+    "title": "ECB macro & FX",
+    "description": "Euro area AAA yield curve, ECB key rates, HICP inflation, and daily euro reference rates (ecb.fx charts)."
   }
 }

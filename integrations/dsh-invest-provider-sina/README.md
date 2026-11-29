@@ -14,9 +14,11 @@ dataset:  sina:global   （上证 / 恒生 / 纳指 / 韩综 / 日经 / 布伦�
 venue:    sina.futures   （期货 / 贵金属的日线；id 与 sina:futures / sina:metals 的资产 id 一致）
 ```
 
-它只提供 `history` 切面：中金所与国内商品走 `InnerFuturesNewService.getDailyKLine`，
-外盘走 `GlobalFuturesService.getGlobalFuturesDailyKLine`；上游只有日线，周/月由本包
-从日线聚合。行情页的期货/黄金详情靠它画图，快照仍走 dataset。
+它提供 `catalog` 与 `history` 两个切面：目录是 `src/shared/futures.ts` 里那张
+显式认过的连续合约表（不联网）；K 线中金所与国内商品走
+`InnerFuturesNewService.getDailyKLine`，外盘走
+`GlobalFuturesService.getGlobalFuturesDailyKLine`；上游只有日线，周/月由本包从
+日线聚合。行情页的期货/黄金详情靠它画图，快照仍走 dataset。
 
 卸掉它，依赖它的卡片显示 `dataset-missing`，其它界面不受影响。
 

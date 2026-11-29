@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { DatasetProvider, InvestHostCtx } from 'dsh-invest';
+import type { DatasetProvider, InvestHostCtx, VenueManifest } from 'dsh-invest';
 import { apply, inject, name } from '../src/index.ts';
 
 describe('apply', () => {
-  it('注册三个 dataset，撤销后清空', () => {
+  it('注册三个 dataset 与 ecb.fx，撤销后清空', () => {
     const datasets: DatasetProvider[] = [];
+    const venues: VenueManifest[] = [];
     const disposers: Array<() => void> = [];
     const ctx = {
       effect(run: () => (() => void) | void) {
@@ -15,6 +16,10 @@ describe('apply', () => {
         provideDatasets(batch: readonly DatasetProvider[]) {
           datasets.push(...batch);
           return () => { datasets.splice(0, datasets.length); };
+        },
+        provideVenues(batch: readonly VenueManifest[]) {
+          venues.push(...batch);
+          return () => { venues.splice(0, venues.length); };
         },
       },
     } as unknown as InvestHostCtx;
@@ -33,7 +38,13 @@ describe('apply', () => {
       'dsh-invest-provider-ecb',
       'dsh-invest-provider-ecb',
     ]);
+    expect(venues.map((one) => one.id)).toEqual(['ecb.fx']);
+    expect(venues[0]?.assetClass).toBe('fx');
+    expect(venues[0]?.facets.catalog).toBeDefined();
+    expect(venues[0]?.facets.history).toBeDefined();
+    expect(venues[0]?.defaultInstrument).toBe('ecb.fx:EURUSD');
     for (const dispose of disposers) dispose();
     expect(datasets).toEqual([]);
+    expect(venues).toEqual([]);
   });
 });

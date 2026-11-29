@@ -23,48 +23,53 @@ export interface SinaFuturesHistorySymbol {
   readonly service: SinaFuturesService;
   /** 上游 `symbol=` 的写法（不带 `nf_` / `hf_` 前缀）。 */
   readonly symbol: string;
+  /** 标的搜索里的一行描述（上游没有可枚举的目录，名字只能在这里给）。 */
+  readonly name: string;
+  /** 标的搜索的资产类页签：商品归大宗商品，股指/国债归期货。 */
+  readonly type: 'commodity' | 'futures';
 }
 
 /**
  * 行情页的 id → K 线代码。
  *
- * id 与 `SINA_FUTURES_ASSETS` / `SINA_METALS_ASSETS` 一致；两张表的重复 id
- * （`au` / `ag` / `gc` / `si`）指向同一个代码，所以只写一份。
+ * id 来自 `SINA_FUTURES_ASSETS` / `SINA_METALS_ASSETS`（查表不区分大小写，
+ * 所以 `hsiF` / `nkF` 在这里写成小写键）；两张表的重复 id（`au` / `ag` / `gc` /
+ * `si`）指向同一个代码，所以只写一份。
  *
  * 刻意**不含** `518880` / `161226`：那是场内 ETF，K 线归腾讯/东财的股票 venue，
  * 塞进期货 venue 会让一只基金以「期货」的身份出现在标的目录里。
  */
 export const SINA_FUTURES_SYMBOLS: Readonly<Record<string, SinaFuturesHistorySymbol>> = Object.freeze({
   // 股指期货：外盘三个 + 中金所四个
-  a50: { service: 'global', symbol: 'CHA50CFD' },
-  hsiF: { service: 'global', symbol: 'HSI' },
-  ym: { service: 'global', symbol: 'YM' },
-  nkF: { service: 'global', symbol: 'NK' },
-  if: { service: 'inner', symbol: 'IF0' },
-  ic: { service: 'inner', symbol: 'IC0' },
-  ih: { service: 'inner', symbol: 'IH0' },
-  im: { service: 'inner', symbol: 'IM0' },
+  a50: { service: 'global', symbol: 'CHA50CFD', name: '富时中国 A50 期货', type: 'futures' },
+  hsif: { service: 'global', symbol: 'HSI', name: '恒生指数期货', type: 'futures' },
+  ym: { service: 'global', symbol: 'YM', name: '道琼斯期货', type: 'futures' },
+  nkf: { service: 'global', symbol: 'NK', name: '日经 225 期货', type: 'futures' },
+  if: { service: 'inner', symbol: 'IF0', name: '沪深 300 股指主连', type: 'futures' },
+  ic: { service: 'inner', symbol: 'IC0', name: '中证 500 股指主连', type: 'futures' },
+  ih: { service: 'inner', symbol: 'IH0', name: '上证 50 股指主连', type: 'futures' },
+  im: { service: 'inner', symbol: 'IM0', name: '中证 1000 股指主连', type: 'futures' },
   // 中金所国债
-  t: { service: 'inner', symbol: 'T0' },
-  tf: { service: 'inner', symbol: 'TF0' },
-  ts: { service: 'inner', symbol: 'TS0' },
-  tl: { service: 'inner', symbol: 'TL0' },
+  t: { service: 'inner', symbol: 'T0', name: '10 年期国债主连', type: 'futures' },
+  tf: { service: 'inner', symbol: 'TF0', name: '5 年期国债主连', type: 'futures' },
+  ts: { service: 'inner', symbol: 'TS0', name: '2 年期国债主连', type: 'futures' },
+  tl: { service: 'inner', symbol: 'TL0', name: '30 年期国债主连', type: 'futures' },
   // 国内商品主连
-  au: { service: 'inner', symbol: 'AU0' },
-  ag: { service: 'inner', symbol: 'AG0' },
-  cu: { service: 'inner', symbol: 'CU0' },
-  rb: { service: 'inner', symbol: 'RB0' },
-  i: { service: 'inner', symbol: 'I0' },
-  sc: { service: 'inner', symbol: 'SC0' },
-  ru: { service: 'inner', symbol: 'RU0' },
-  m: { service: 'inner', symbol: 'M0' },
+  au: { service: 'inner', symbol: 'AU0', name: '沪金主连', type: 'commodity' },
+  ag: { service: 'inner', symbol: 'AG0', name: '沪银主连', type: 'commodity' },
+  cu: { service: 'inner', symbol: 'CU0', name: '沪铜主连', type: 'commodity' },
+  rb: { service: 'inner', symbol: 'RB0', name: '螺纹钢主连', type: 'commodity' },
+  i: { service: 'inner', symbol: 'I0', name: '铁矿石主连', type: 'commodity' },
+  sc: { service: 'inner', symbol: 'SC0', name: '原油主连', type: 'commodity' },
+  ru: { service: 'inner', symbol: 'RU0', name: '橡胶主连', type: 'commodity' },
+  m: { service: 'inner', symbol: 'M0', name: '豆粕主连', type: 'commodity' },
   // 外盘商品与贵金属
-  gc: { service: 'global', symbol: 'GC' },
-  si: { service: 'global', symbol: 'SI' },
-  cl: { service: 'global', symbol: 'CL' },
-  oil: { service: 'global', symbol: 'OIL' },
-  xau: { service: 'global', symbol: 'XAU' },
-  xag: { service: 'global', symbol: 'XAG' },
+  gc: { service: 'global', symbol: 'GC', name: '纽约黄金', type: 'commodity' },
+  si: { service: 'global', symbol: 'SI', name: '纽约白银', type: 'commodity' },
+  cl: { service: 'global', symbol: 'CL', name: 'WTI 原油', type: 'commodity' },
+  oil: { service: 'global', symbol: 'OIL', name: '布伦特原油', type: 'commodity' },
+  xau: { service: 'global', symbol: 'XAU', name: '伦敦金', type: 'commodity' },
+  xag: { service: 'global', symbol: 'XAG', name: '伦敦银', type: 'commodity' },
 });
 
 /**
