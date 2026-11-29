@@ -14,7 +14,7 @@ import type {
   NativeIndicatorContribution,
   NativeIndicatorInstance,
 } from '../../shared/chart-contributions/types.ts';
-import { predictionGroupOf, tickerOfChartSymbol } from './prediction-view.ts';
+import { lastProbabilityOf, predictionGroupOf, tickerOfChartSymbol } from './prediction-view.ts';
 import { venueOfChartSymbol } from './prediction.ts';
 
 export const PREDICTION_OVERLAY_CONTRIBUTION_ID = 'dsh-invest:prediction-overlay';
@@ -22,6 +22,7 @@ export const PREDICTION_OVERLAY_TYPE = domIdOf(PREDICTION_OVERLAY_CONTRIBUTION_I
 
 const MAX_OVERLAY_OUTCOMES = 8;
 const OVERLAY_BAR_LIMIT = 600;
+const OVERLAY_FLAT_LIMIT = 2;
 const OVERLAY_TIMEOUT_MS = 60_000;
 
 const OUTCOME_COLORS = [
@@ -93,6 +94,36 @@ function instance(): NativeIndicatorInstance {
         .filter((outcome) => outcome.ticker !== selected)
         .slice(0, MAX_OVERLAY_OUTCOMES);
       const base = current.bars();
+      /*
+       * 先给目录里的最新概率画一条平线，再慢慢补历史曲线。sibling history
+       * 在公共 CLOB 上可能要排队几十秒；没有这一帧，用户会一直看不到叠加。
+       */
+      const immediate = [];
+      for (const [index, outcome] of siblings.entries()) {
+        let value = outcome.price;
+        if (value === undefined || !Number.isFinite(value)) {
+          const tail = await withTimeout(current.market.bars({
+            venue,
+            ticker: outcome.ticker,
+            timeframe: current.timeframe,
+            limit: OVERLAY_FLAT_LIMIT,
+          }));
+          value = tail === undefined ? undefined : lastProbabilityOf(tail);
+        }
+        if (value === undefined || !Number.isFinite(value)) continue;
+        immediate.push({
+          id: `${PREDICTION_OVERLAY_TYPE}:${outcome.ticker}`,
+          title: outcome.label,
+          kind: 'line',
+          paneHint: 'price',
+          paneId: '',
+          points: base.map((bar) => ({ time: bar.time, value })),
+          style: { color: OUTCOME_COLORS[index % OUTCOME_COLORS.length], width: 1.4 },
+        });
+      }
+      if (immediate.length > 0) {
+        current.emit({ title: 'Outcome overlay', series: immediate, paneHint: 'price' });
+      }
       const series = [];
       for (const [index, outcome] of siblings.entries()) {
         const bars = await withTimeout(current.market.bars({
