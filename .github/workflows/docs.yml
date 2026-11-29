@@ -39,9 +39,9 @@ jobs:
         run: |
           test -f apps/docs/dist/index.html
           test -f apps/docs/dist/llms.txt
-          test -d apps/docs/dist/guide
-          test -d apps/docs/dist/develop
-          test -d apps/docs/dist/reference
+          test -d apps/docs/dist/data-sources
+          test -d apps/docs/dist/provider-manifest
+          test -d apps/docs/dist/venues
       - name: 发布到 docs 分支
         uses: peaceiris/actions-gh-pages@v4
         with:
