@@ -671,6 +671,8 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);  -- revision / schema / la
 <p>
   每个 generation 一个 Parquet 文件，列与 <code>active_instrument</code> 对齐。选 Parquet 而不是 JSON：
   与湖同一种列式格式，复用 <code>hyparquet-writer</code>，行数大时体积小、读取可流式；也方便未来直接给下游做列裁剪。
+  文件级元数据（<code>asOf</code> / <code>source</code> / <code>hash</code> / <code>contributors</code>）写进 Parquet 的 key-value metadata，
+  这样 L1 丢失时能按“文件名 + metadata”重建 generation 表，而不是只能重新采。
 </p>
 <div class="table-wrap">
 <table>
@@ -1309,7 +1311,7 @@ qualityPrior = 覆盖度 × 字段质量（见下）</code></pre>
     <tr><td><code>host/catalog/warm.ts</code></td><td>删除</td><td>被 Coordinator 的 due 队列取代</td></tr>
     <tr><td><code>host/feed/symbols-cache.ts</code></td><td>删除</td><td>per-workspace JSON 副本被 L2 取代</td></tr>
     <tr><td><code>host/lake/instruments-refresh.ts</code></td><td>删除</td><td>24h 定时器与名录表并入 Coordinator</td></tr>
-    <tr><td>provider 的 <code>listInstruments</code></td><td>逐步删除</td><td>有 catalog 的源由核心合成 <code>InstrumentFile</code></td></tr>
+    <tr><td>provider 的 <code>listInstruments</code></td><td>先改成 <code>CatalogSource</code> 适配器</td><td>由 Coordinator 驱动，不再自起定时器；有 provider catalog 的源最终删除，无 catalog 的源保留为候选</td></tr>
     <tr><td>infoway 6h 缓存</td><td>删除</td><td>provider 不再自建目录缓存</td></tr>
     <tr><td>客户端 1.2s / 1.5s 轮询</td><td>删除</td><td>由 mux <code>catalog</code> 事件取代</td></tr>
   </tbody>
