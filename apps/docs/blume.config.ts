@@ -11,6 +11,32 @@ export default defineConfig({
   content: {
     root: "content",
   },
+  navigation: {
+    sidebar: [
+      { label: "上手", items: ["/", "/data-sources"] },
+      { label: "使用", items: ["/charts", "/watchlist", "/trading", "/faq"] },
+      {
+        label: "扩展",
+        items: [
+          "/extend",
+          "/provider-manifest",
+          "/provider-catalog-history",
+          "/provider-snapshot-detail",
+          "/provider-streams",
+          "/provider-execution",
+          "/provider-lake",
+          "/chart-provider",
+          "/page-tabs",
+          "/testing",
+          "/publishing",
+        ],
+      },
+      {
+        label: "契约",
+        items: ["/venues", "/provider-manifest-fields", "/actions", "/http-routes", "/config"],
+      },
+    ],
+  },
   deployment: {
     site: origin,
     base,
