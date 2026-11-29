@@ -429,6 +429,7 @@ export function createVelaController(
   let predictionSyncTimer: ReturnType<typeof setTimeout> | undefined;
   let predictionOverlay: { remove(): void } | undefined;
   let predictionOverlayChart: unknown;
+  let predictionOverlayPending = false;
   /** 叠加渲染还在调；先不默认挂载，避免给数据源增加无收益请求。 */
   const PREDICTION_OVERLAY_ENABLED = true;
   let observer: MutationObserver | undefined;
@@ -1220,13 +1221,24 @@ export function createVelaController(
           try { predictionOverlay.remove(); } catch { /* 旧图 */ }
           predictionOverlay = undefined;
         }
-        try {
-          predictionOverlay = current.chart.addNativeIndicator(PREDICTION_OVERLAY_TYPE);
-          predictionOverlayChart = current.chart;
-        } catch {
-          predictionOverlay = undefined;
-          predictionOverlayChart = undefined;
-        }
+        if (predictionOverlayPending) return;
+        predictionOverlayPending = true;
+        const chart = current.chart;
+        // native start 会等 chart.ready；先等 ready 再加入，避免一直不启动。
+        void chart.ready().then(() => {
+          predictionOverlayPending = false;
+          const active = cell;
+          if (destroyed || active === undefined || active.chart !== chart) return;
+          if (!hostVenueIsPrediction(venueOfChartSymbol(active.symbol))) return;
+          if (predictionOverlay !== undefined) return;
+          try {
+            predictionOverlay = chart.addNativeIndicator(PREDICTION_OVERLAY_TYPE);
+            predictionOverlayChart = chart;
+          } catch {
+            predictionOverlay = undefined;
+            predictionOverlayChart = undefined;
+          }
+        }).catch(() => { predictionOverlayPending = false; });
       }
 
       function attachMarket(): void {
