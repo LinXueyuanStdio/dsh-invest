@@ -17,6 +17,8 @@ export const PREDICTION_PANEL_CONTRIBUTION_ID = 'dsh-invest:prediction';
 /** Vela DOM 里的面板 id。 */
 export const PREDICTION_PANEL_ID = domIdOf(PREDICTION_PANEL_CONTRIBUTION_ID);
 
+const MAX_PANEL_OUTCOMES = 8;
+
 const STYLE = `
 .dsh-invest-prediction-root { display: flex; flex-direction: column; gap: 8px; font-size: 12px; line-height: 1.4; }
 .dsh-invest-prediction-question { font-weight: 600; color: inherit; }
@@ -58,7 +60,8 @@ async function loadOutcomes(api: PanelApi): Promise<{ question: string; rows: re
   const rows = await api.market.symbols(venue);
   const group = predictionGroupOf(api.symbol, rows);
   if (group === undefined) return undefined;
-  const withProbabilities = await Promise.all(group.outcomes.map(async (outcome): Promise<OutcomeProbability> => {
+  const visible = group.outcomes.slice(0, MAX_PANEL_OUTCOMES);
+  const withProbabilities = await Promise.all(visible.map(async (outcome): Promise<OutcomeProbability> => {
     try {
       const bars = await api.market.bars({
         venue,

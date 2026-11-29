@@ -68,6 +68,10 @@
   顶栏把源供不了的档位置灰；切到表外周期时不再停在空白图，而是切到最近的可用档位并说明
   原因。预测市场（`type: 'prediction'`）的 `volume: false` 让图不再自动加一条永远空的
   成交量栏；还没有存过 `priceStyle` 的新图默认用 Line（概率是阶梯，零振幅的蜡烛不画）。
+- **图表页的预测市场概率轴与 outcomes 面板**：prediction 标的的 price pane 使用 0–100%
+  概率刻度（按可见区间收窄，50% 高亮），切到非 prediction 标的恢复内置刻度；右侧新增
+  outcomes 面板，按同一 question 列出最多 8 个 outcome 与最后概率，当前项高亮，点击切换。
+  面板只在 prediction 活跃标的时自动打开，目录/取数失败显示可重试状态。
 - **标的详情的 chrome 可在运行期改（新增 `setChrome` 与 `chrome.chart`）**：`chrome.chart: false`
   时布局不再挂载详情自带的 Vela 图（图表贡献、overlay、工具条一起不渲染），供「主图已经
   可见」的分栏使用；`back` 也可以跟着页面栈开关。
