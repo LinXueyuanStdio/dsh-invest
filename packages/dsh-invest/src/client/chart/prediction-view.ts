@@ -13,6 +13,9 @@ export interface PredictionSymbolRow {
   readonly description?: string;
   readonly type?: string;
   readonly price?: number;
+  readonly eventId?: string;
+  readonly eventTitle?: string;
+  readonly outcomeIndex?: number;
 }
 
 /** 一个 outcome 的展示项。 */
@@ -65,9 +68,17 @@ export function predictionGroupOf(
 
   const seen = new Set<string>();
   const outcomes: PredictionOutcomeView[] = [];
+  const eventId = selected.eventId;
   for (const row of rows) {
     const parsed = splitDescription(row.description);
-    if (parsed === undefined || parsed.question !== head.question) continue;
+    if (parsed === undefined) continue;
+    if (eventId !== undefined) {
+      if (row.eventId !== eventId) continue;
+      // 事件里每个 market 仍带 Yes/No；只取 Yes，当前选中的 No 额外保留。
+      if (row.outcomeIndex !== undefined && row.outcomeIndex !== 0 && row.ticker !== selectedTicker) continue;
+    } else if (parsed.question !== head.question) {
+      continue;
+    }
     if (seen.has(row.ticker)) continue;
     seen.add(row.ticker);
     outcomes.push({
@@ -79,7 +90,10 @@ export function predictionGroupOf(
   }
   if (outcomes.length === 0) return undefined;
   outcomes.sort((left, right) => Number(right.selected) - Number(left.selected));
-  return { question: head.question, outcomes };
+  return {
+    question: eventId === undefined ? head.question : selected.eventTitle ?? head.question,
+    outcomes,
+  };
 }
 
 /**

@@ -55,6 +55,12 @@ export interface SymbolRow {
   readonly mintick?: number;
   /** 目录里的最新价（预测市场用概率）。 */
   readonly price?: number;
+  /** 多 outcome 事件 id（预测市场）。 */
+  readonly eventId?: string;
+  /** 事件标题（多 outcome 分组标题）。 */
+  readonly eventTitle?: string;
+  /** outcome 在事件/市场里的下标。 */
+  readonly outcomeIndex?: number;
 }
 
 /**

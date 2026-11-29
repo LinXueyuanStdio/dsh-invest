@@ -33,6 +33,9 @@ export interface ContributionSymbol {
   readonly description?: string;
   readonly type?: string;
   readonly price?: number;
+  readonly eventId?: string;
+  readonly eventTitle?: string;
+  readonly outcomeIndex?: number;
 }
 
 /** 标的元数据里插件真正会读的那几个字段。 */

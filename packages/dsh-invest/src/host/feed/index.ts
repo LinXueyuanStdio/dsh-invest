@@ -679,6 +679,12 @@ export interface VenueSymbol {
   type?: string;
   /** 目录里的最新价（预测市场用概率）；`/symbols` 会带上它。 */
   price?: number;
+  /** 多 outcome 事件 id；`/symbols` 会带上它。 */
+  eventId?: string;
+  /** 事件标题。 */
+  eventTitle?: string;
+  /** outcome 下标。 */
+  outcomeIndex?: number;
   /**
    * 最小价格变动。只给 `getSymbolInfo` 用(价格轴的小数位靠它),`/symbols` 路由
    * 会把这个字段剥掉 —— 枚举上千条时它只是噪音。

@@ -194,6 +194,9 @@ export async function handleBarsRoute(
           ...(one.description === undefined ? {} : { description: one.description }),
           ...(one.type === undefined ? {} : { type: one.type }),
           ...(one.price === undefined ? {} : { price: one.price }),
+          ...(one.eventId === undefined ? {} : { eventId: one.eventId }),
+          ...(one.eventTitle === undefined ? {} : { eventTitle: one.eventTitle }),
+          ...(one.outcomeIndex === undefined ? {} : { outcomeIndex: one.outcomeIndex }),
         })),
       }, false);
       return true;
