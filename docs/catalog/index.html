@@ -129,7 +129,7 @@
   </div>
   <div class="card">
     <h4>3 · 三级持久化</h4>
-    <p>L0 内存查询缓存、L1 SQLite 热索引、L2 Parquet 不可变快照。L2 是权威下载产物，L1 可重建，L0 可丢。</p>
+    <p>L0 内存查询缓存、L1 SQLite 热库（active + previous）、L2 SQLite 冷库（retired generation）。当前权威是热库，冷库只负责回滚/审计，L0 可丢。</p>
   </div>
   <div class="card">
     <h4>4 · 三档时间</h4>
@@ -214,7 +214,7 @@
     <span class="note">（<a href="../../packages/dsh-invest/src/host/catalog/index.ts#L321">catalog/index.ts:321</a>）</span>
   </li>
   <li>
-    <b>没有轮转与 GC。</b>旧行被直接删掉，没有 previous、没有回滚、没有快照文件、没有“已下线 venue”的清理。
+    <b>没有轮转与 GC。</b>旧行被直接删掉，没有 previous、没有回滚、没有历史代、没有“已下线 venue”的清理。
     一个上游改字段、返回半份目录，下一小时看到的就是那份半份目录。
   </li>
   <li>
@@ -263,7 +263,7 @@
 <figure class="diagram">
   <svg viewBox="0 0 1040 620" role="img" aria-labelledby="fig1-title fig1-desc">
     <title id="fig1-title">catalog plane 的四层结构</title>
-    <desc id="fig1-desc">消费面只读 CatalogView 或向 Coordinator 发 demand；Coordinator 通过 Arbiter 选择 CatalogSource 并写入 Store；Store 维护 SQLite 热索引与 Parquet 快照；版本与进度通过 mux 的 catalog kind 上行。</desc>
+    <desc id="fig1-desc">消费面只读 CatalogView 或向 Coordinator 发 demand；Coordinator 通过 Arbiter 选择 CatalogSource 并写入 Store；Store 维护 SQLite 热库与冷库归档；版本与进度通过 mux 的 catalog kind 上行。</desc>
     <defs>
       <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
         <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
@@ -304,20 +304,20 @@
     <rect x="32" y="286" width="300" height="92" rx="10" class="svg-box--accent"/>
     <text x="48" y="310" class="svg-strong">CatalogStore（深模块）</text>
     <text x="48" y="330" class="svg-small">commit · open · gc · report</text>
-    <text x="48" y="348" class="svg-small">staging → active → previous → gc</text>
+    <text x="48" y="348" class="svg-small">staging → active ⇄ previous → 冷库/gc</text>
     <text x="48" y="364" class="svg-small">校验 · 字段裁决 · 原子换指针</text>
 
     <rect x="352" y="286" width="270" height="92" rx="10" class="svg-box"/>
-    <text x="368" y="310" class="svg-strong">L1 · SQLite 热索引</text>
-    <text x="368" y="330" class="svg-small">active_instrument</text>
+    <text x="368" y="310" class="svg-strong">L1 · SQLite 热库</text>
+    <text x="368" y="330" class="svg-small">active + previous</text>
     <text x="368" y="348" class="svg-small">slot / generation / lease</text>
-    <text x="368" y="364" class="svg-small">可重建</text>
+    <text x="368" y="364" class="svg-small">search 只读 active</text>
 
     <rect x="642" y="286" width="270" height="92" rx="10" class="svg-box"/>
-    <text x="658" y="310" class="svg-strong">L2 · Parquet 快照</text>
-    <text x="658" y="330" class="svg-small">snapshots/&lt;slot&gt;/&lt;gen&gt;-&lt;sha&gt;.parquet</text>
-    <text x="658" y="348" class="svg-small">不可变 · 权威下载产物</text>
-    <text x="658" y="364" class="svg-small">流式 iterate</text>
+    <text x="658" y="310" class="svg-strong">L2 · SQLite 冷库</text>
+    <text x="658" y="330" class="svg-small">catalog-archive.sqlite</text>
+    <text x="658" y="348" class="svg-small">retired generation</text>
+    <text x="658" y="364" class="svg-small">回滚 / 审计</text>
 
     <!-- events bar -->
     <rect x="32" y="404" width="984" height="42" rx="8" class="svg-box--warn"/>
@@ -360,14 +360,14 @@
     <line x1="1000" y1="404" x2="1000" y2="88" class="svg-edge--dashed" marker-end="url(#a1)"/>
     <text x="988" y="360" text-anchor="end" class="svg-small">events 上行</text>
 
-    <text x="32" y="606" class="svg-small">Store 是唯一同时认识 SQLite 与 Parquet 的模块；View / Coordinator / Arbiter / provider 都只看见小接口。</text>
+    <text x="32" y="606" class="svg-small">Store 是唯一同时认识热库与冷库的模块；View / Coordinator / Arbiter / provider 都只看见小接口。</text>
   </svg>
   <figcaption>图 1 · 四层结构。注意三件事：provider 不写存储；消费者不触发上游；事件从右边缘上行，替代状态轮询。</figcaption>
 </figure>
 
 <h3>3.1 深模块：为什么把复杂度放进 Store</h3>
 <p>
-  按删除测试：如果删掉 <code>CatalogStore</code>，staging、Parquet、SQLite 事务、generation 轮转、租约、GC 的复杂度
+  按删除测试：如果删掉 <code>CatalogStore</code>，staging、SQLite 事务、冷热搬代、generation 轮转、租约、GC 的复杂度
   会立刻回到每一个 consumer 和每一个 provider 里——这正是现在四套机制的样子。所以 Store 必须是深模块：
 </p>
 <pre><code>interface CatalogStore {
@@ -379,7 +379,7 @@
 }</code></pre>
 <p>
   外部只需要知道“一次 commit 是一份不可变快照”“open 拿到的句柄钉住 generation”“query 只读 active”。
-  内部怎么分表、怎么写 Parquet、怎么换指针，都是实现细节。
+  内部怎么分表、怎么搬代、怎么换指针，都是实现细节。
 </p>
 
 <h3>3.2 层与层的契约</h3>
@@ -387,7 +387,7 @@
 <table>
   <thead><tr><th>层</th><th>只允许知道</th><th>禁止知道</th></tr></thead>
   <tbody>
-    <tr><td>provider / 源适配</td><td>自己的上游协议、如何把一行映射成 <code>CatalogRow</code></td><td>SQLite、Parquet、TTL、generation、其他源</td></tr>
+    <tr><td>provider / 源适配</td><td>自己的上游协议、如何把一行映射成 <code>CatalogRow</code></td><td>SQLite、TTL、generation、其他源</td></tr>
     <tr><td>Arbiter</td><td>候选源的声明（provides/priority）、样本、熔断状态</td><td>行内容、存储、HTTP</td></tr>
     <tr><td>Store</td><td>slot、generation、行、校验、文件</td><td>provider 协议、选择策略、客户端</td></tr>
     <tr><td>View</td><td>查询、游标、revision、stale</td><td>源、调度、文件格式</td></tr>
@@ -478,7 +478,7 @@ interface CatalogFeed {
   asOf: number;
   rows: number;
   bytes: number;
-  hash: string;                  // Parquet 文件的 sha256 前 16 位
+  digest: string;                // 行集内容摘要，用于去重/审计
   state: 'staging' | 'active' | 'retired' | 'aborted';
 }</code></pre>
 <p>
@@ -541,15 +541,13 @@ interface CatalogFeed {
 <h2 id="store">5. 持久化：L0 / L1 / L2</h2>
 
 <h3>5.1 路径</h3>
-<pre><code>$DSH_HOME/invest/catalog/
-├── catalog.sqlite                 # L1：热索引 + slot/generation + 样本 + 租约
-└── snapshots/
-    └── &lt;slot&gt;/
-        └── &lt;generation&gt;-&lt;sha8&gt;.parquet   # L2：不可变快照</code></pre>
+<pre><code>$DSH_HOME/invest/cache/
+├── catalog.sqlite          # L1 热库：active + previous、搜索索引、样本、租约
+└── catalog-archive.sqlite  # L2 冷库：retired generation，只有主键</code></pre>
 <p>
-  与现在的 <code>~/.dsh/cache/dsh-invest/catalog.sqlite</code> 相比，两个变化：
-  <b>吃 <code>DSH_HOME</code></b>，以及<b>从“一个 venue 一张表”改成“slot + generation”</b>。
-  目录是公开事实，全局一份；工作区只影响凭据/代理与 pin/exclude，不影响数据存放。
+  与现在的 <code>$DSH_HOME/invest/cache/catalog.sqlite</code> 相比，两个变化：
+  <b>从“一个 venue 一张表”改成“slot + generation”</b>、<b>把退回历史的部分拆到冷库</b>。
+  路径沿用已经修正的 <code>globalCacheDir()</code>；目录是公开事实，全局一份；工作区只影响凭据/代理与 pin/exclude，不影响数据存放。
 </p>
 
 <h3>5.2 三层职责</h3>
@@ -564,22 +562,26 @@ interface CatalogFeed {
       <td>只是慢一点；下一次查询重建</td>
     </tr>
     <tr>
-      <td><b>L1 · SQLite</b></td>
-      <td><code>active_instrument</code>、slot 指针、generation 元数据、样本、租约</td>
-      <td>随提交增量更新；可全量重建</td>
-      <td>可从 L2 重建；重建期间搜索回退到“上一份可用索引”或 503</td>
+      <td><b>L1 · 热库</b></td>
+      <td><code>active_instrument</code> + <code>previous_instrument</code>（active + previous 两代）、slot 指针、generation 元数据、样本、租约</td>
+      <td>随提交原子换指针；search 只读它</td>
+      <td>当前目录没了就重采；它是缓存，不是用户数据</td>
     </tr>
     <tr>
-      <td><b>L2 · Parquet</b></td>
-      <td>每个 generation 一份完整行集</td>
-      <td>active + previous + 最近 N 份；按 retention 删</td>
-      <td>这是权威下载产物；丢了只能重新采，无法从 L1 还原 <code>asOf</code>/provenance</td>
+      <td><b>L2 · 冷库</b></td>
+      <td>retired generation 的行集与元数据；只有主键，没有搜索索引</td>
+      <td>active 换代时从热库搬入；按 retention 删</td>
+      <td>只丢“回滚/审计”的历史；当前搜索不受影响</td>
     </tr>
   </tbody>
 </table>
 </div>
+<div class="ok">
+  <b>全部是 SQLite。</b>没有第二种持久化格式：热库与冷库同构、同驱动、同事务语义；
+  冷库只是“没有搜索索引的旧代”。这样 L0/L1/L2 的边界是<b>读写路径与保留策略</b>，不是文件格式。
+</div>
 
-<h3>5.3 L1 schema（核心表）</h3>
+<h3>5.3 L1 热库 schema</h3>
 <pre><code>-- 一个 slot 的当前指针
 CREATE TABLE slot (
   id                   TEXT PRIMARY KEY,   -- 'sse:etf'
@@ -592,8 +594,8 @@ CREATE TABLE slot (
   as_of                INTEGER NOT NULL,   -- 上游数据时刻
   indexed_at           INTEGER NOT NULL,   -- 写入索引的时刻
   rows                 INTEGER NOT NULL,
-  bytes                INTEGER NOT NULL,
-  hash                 TEXT NOT NULL,
+  bytes                INTEGER NOT NULL,   -- 行集估算，用于预算
+  digest               TEXT NOT NULL,      -- 行集内容摘要，用于去重/审计
   state                TEXT NOT NULL,      -- active | stale | degraded | refreshing
   next_refresh_at      INTEGER,
   hard_deadline_at     INTEGER,
@@ -629,6 +631,17 @@ CREATE INDEX active_ticker_upper ON active_instrument(ticker_upper);
 CREATE INDEX active_base_upper   ON active_instrument(base_upper);
 CREATE INDEX active_class_base   ON active_instrument(asset_class, base_upper);
 
+-- previous：上一代，可快速回滚；不参与搜索，没有二级索引
+CREATE TABLE previous_instrument (
+  slot TEXT NOT NULL, venue TEXT NOT NULL, market TEXT NOT NULL,
+  ticker TEXT NOT NULL, ticker_upper TEXT NOT NULL,
+  base TEXT NOT NULL, base_upper TEXT NOT NULL, quote TEXT NOT NULL DEFAULT '',
+  asset_class TEXT NOT NULL, type TEXT, name TEXT, description TEXT,
+  status TEXT, mintick REAL, price REAL, event_id TEXT, outcome_index INTEGER,
+  source TEXT NOT NULL, generation INTEGER NOT NULL, as_of INTEGER NOT NULL,
+  PRIMARY KEY (slot, ticker)
+) WITHOUT ROWID;
+
 -- staging：提交前先写这里，换指针时只做一次 INSERT ... SELECT
 CREATE TABLE staging_instrument (
   slot TEXT, generation INTEGER, ticker TEXT,
@@ -639,7 +652,7 @@ CREATE TABLE staging_instrument (
 CREATE TABLE generation (
   slot TEXT, generation INTEGER, state TEXT,
   source TEXT, contributors TEXT,
-  as_of INTEGER, rows INTEGER, bytes INTEGER, hash TEXT, path TEXT,
+  as_of INTEGER, rows INTEGER, bytes INTEGER, digest TEXT,
   created_at INTEGER, committed_at INTEGER, retired_at INTEGER,
   PRIMARY KEY (slot, generation)
 ) WITHOUT ROWID;
@@ -662,23 +675,53 @@ CREATE TABLE override (
 );
 
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);  -- revision / schema / last_gc_at</code></pre>
-<p class="note">
-  表名和列名只是提案；关键是三条：<b>active 表只放当前行</b>、<b>generation 表是审计与回滚的账</b>、
-  <b>staging 表让提交的事务尽量短</b>。
-</p>
 
-<h3>5.4 L2 快照</h3>
+<h3>5.4 L2 冷库与搬代</h3>
 <p>
-  每个 generation 一个 Parquet 文件，列与 <code>active_instrument</code> 对齐。选 Parquet 而不是 JSON：
-  与湖同一种列式格式，复用 <code>hyparquet-writer</code>，行数大时体积小、读取可流式；也方便未来直接给下游做列裁剪。
-  文件级元数据（<code>asOf</code> / <code>source</code> / <code>hash</code> / <code>contributors</code>）写进 Parquet 的 key-value metadata，
-  这样 L1 丢失时能按“文件名 + metadata”重建 generation 表，而不是只能重新采。
+  冷库是同构的另一个 SQLite 文件，只存 <b>比 hot previous 更老的</b> generation。
+  它不参与搜索：没有 <code>ticker_upper</code>/<code>base_upper</code> 这些二级索引，查询只按
+  <code>(generation, slot, ticker)</code> 主键回放。用途只有两个：<b>回滚</b>与<b>审计</b>。
 </p>
+<pre><code>-- catalog-archive.sqlite（与热库同构，去掉搜索索引）
+CREATE TABLE generation_cold (
+  slot TEXT, generation INTEGER, state TEXT,
+  source TEXT, contributors TEXT,
+  as_of INTEGER, rows INTEGER, bytes INTEGER, digest TEXT,
+  created_at INTEGER, committed_at INTEGER, retired_at INTEGER, moved_at INTEGER,
+  PRIMARY KEY (slot, generation)
+) WITHOUT ROWID;
+
+CREATE TABLE instrument_cold (
+  generation INTEGER NOT NULL,
+  slot TEXT NOT NULL,
+  venue TEXT NOT NULL, market TEXT NOT NULL,
+  ticker TEXT NOT NULL, ticker_upper TEXT NOT NULL,
+  base TEXT NOT NULL, base_upper TEXT NOT NULL, quote TEXT NOT NULL DEFAULT '',
+  asset_class TEXT NOT NULL, type TEXT, name TEXT, description TEXT,
+  status TEXT, mintick REAL, price REAL, event_id TEXT, outcome_index INTEGER,
+  source TEXT NOT NULL, as_of INTEGER NOT NULL,
+  PRIMARY KEY (generation, slot, ticker)
+) WITHOUT ROWID;
+
+CREATE INDEX generation_cold_retired ON generation_cold(retired_at);</code></pre>
+<p>
+  <b>搬代</b>发生在一次新提交之前：先把当前 previous 复制进冷库（<code>INSERT OR REPLACE</code>），
+  但<b>不删热库</b>；复制失败就放弃这次刷新，不丢旧代。随后热库事务把 active 挪进 previous、新代放进 active，
+  旧的 previous 行被这次覆盖。复制成功但热库事务失败时，冷库会多一份与 hot previous 相同的代；
+  启动对账把它当重复删掉，幂等。
+</p>
+<p>
+  热库保持 <b>active + previous</b> 两代，所以搜索永远不会扫到 retired 行、回滚也不需要跨库；
+  更老的代在冷库里，可以单独备份、单独删除，热库的 <code>VACUUM</code> 不会被历史行拖慢。
+</p>
+<div class="note">
+  冷库不是热库的备份：它只保存“已经被替换下来”的代。热库损坏时当前代要重采；目录是缓存，允许这样。
+</div>
 <div class="table-wrap">
 <table>
-  <thead><tr><th>列</th><th>类型</th><th>说明</th></tr></thead>
+  <thead><tr><th>行字段</th><th>类型</th><th>说明</th></tr></thead>
   <tbody>
-    <tr><td><code>venue</code> / <code>market</code></td><td>string</td><td>slot 身份；文件内也保留，便于自描述</td></tr>
+    <tr><td><code>venue</code> / <code>market</code></td><td>string</td><td>slot 身份；行内保留，便于自描述</td></tr>
     <tr><td><code>ticker</code> / <code>name</code> / <code>description</code></td><td>string</td><td>展示与搜索</td></tr>
     <tr><td><code>base</code> / <code>quote</code></td><td>string</td><td>聚合键；加密对拆自适配器，不在此猜测</td></tr>
     <tr><td><code>asset_class</code> / <code>type</code></td><td>string</td><td>资产类别与更细的展示类型</td></tr>
@@ -688,28 +731,35 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);  -- revision / schema / la
   </tbody>
 </table>
 </div>
+<div class="warn">
+  <b>为什么不用 Parquet：</b>目录行是“几十万行、以文本为主、按 ticker/前缀点查”的小数据，
+  不是湖那种“按时间区间扫描”的列式时序。用 SQLite 就够了：同一条 <code>node:sqlite</code> 驱动，
+  不需要为目录再维护一套列式读写路径与文件生命周期。以后真出现列式分析需求，再在 Store 的
+  冷库接口后面加导出，不改变热读路径。
+</div>
 
 <h3>5.5 提交协议</h3>
 <ol>
   <li><b>选源。</b>Coordinator 向 Arbiter 要顺序，拿到第一个可用候选。</li>
   <li><b>流式读。</b><code>read(ctx)</code> 带 8s（可配）单请求超时与 abort；分页源自己控制页大小。</li>
-  <li><b>写 staging。</b>校验后的行批量写入 <code>staging_instrument</code>，同时写 Parquet 临时文件；算 sha256。</li>
-  <li><b>落盘。</b>Parquet 临时文件 <code>fsync</code> 后 rename 到最终路径；此时文件已完整，但还没有 DB 行。</li>
-  <li><b>换指针。</b>短事务：校验租约仍归自己 → 插 <code>generation</code> 行 → <code>DELETE active_instrument WHERE slot=?</code> →
-    <code>INSERT ... SELECT FROM staging</code> → 更新 <code>slot</code> 指针与 <code>meta.revision</code> → commit。</li>
-  <li><b>收尾。</b>删 staging 行；把旧 generation 标 <code>retired</code>（保留 previous）；发 <code>committed</code> 事件。</li>
-  <li><b>GC。</b>按 retention 删旧文件与旧 generation 行；失败只告警，不影响新版本。</li>
+  <li><b>写 staging。</b>校验后的行批量写入 <code>staging_instrument</code>，同时算行集 <code>digest</code>。</li>
+  <li><b>归档出栈代。</b>把当前 previous 的行与 <code>generation</code> 元数据复制进冷库（不删热库）；失败则放弃本次刷新，旧 active 原样保留。</li>
+  <li><b>换指针。</b>短事务：校验租约仍归自己 → 插 <code>generation</code> 行 → <code>DELETE previous; INSERT previous SELECT active</code> →
+    <code>DELETE active; INSERT active SELECT staging</code> → 更新 <code>slot</code> 指针与 <code>meta.revision</code> → commit。</li>
+  <li><b>收尾。</b>删 staging 行与热库里已被覆盖的 previous 元数据；发 <code>committed</code> 事件。</li>
+  <li><b>GC。</b>按 retention 删冷库旧 generation 行并 <code>incremental_vacuum</code>；失败不影响新版本。</li>
 </ol>
 <div class="ok">
-  <b>原子性来自哪：</b>读者只读 <code>active_instrument</code> 与 <code>slot</code> 指针，二者在同一个事务里换；
-  Parquet 文件在事务前已经完整落盘。所以不存在“读到半份行”或“指针指向不存在的文件”的窗口。
+  <b>原子性来自哪：</b>读者只读 <code>active_instrument</code> 与 <code>slot</code> 指针，二者在同一个 SQLite 事务里换。
+  没有“第二份文件要先落盘”的窗口，也没有“指针指向不存在的文件”的状态。
 </div>
 
 <h3>5.6 崩溃恢复</h3>
 <ul>
-  <li><b>文件已 rename、事务未提交：</b>启动 GC 发现该文件没有 <code>generation</code> 行，按孤儿删除。</li>
-  <li><b>事务提交、文件损坏：</b><code>open</code> 校验 sha256；不匹配就把该 slot 标 <code>degraded</code>，用 previous，下一次 due 优先重采。</li>
-  <li><b>staging 残留：</b>启动时删除 <code>state='staging'</code> 且超过 1h 的行；文件同理。</li>
+  <li><b>提交事务中断：</b>WAL 回滚；<code>active_instrument</code> 与 <code>slot</code> 指针保持旧版本。</li>
+  <li><b>staging 残留：</b>启动时删除 <code>state='staging'</code> 且超过 1h 的行。</li>
+  <li><b>搬代中断：</b>冷库复制成功、热库事务失败 → 冷库多一份与 hot previous 相同的代，启动对账删除；
+    冷库复制失败 → 刷新放弃，热库 untouched。</li>
   <li><b>租约残留：</b><code>expires_at &lt; now</code> 的租约可被抢占；owner 心跳失败不会永久锁死。</li>
 </ul>
 
@@ -723,7 +773,7 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);  -- revision / schema / la
 <table>
   <thead><tr><th></th><th>dataset</th><th>catalog</th></tr></thead>
   <tbody>
-    <tr><td>载荷</td><td>单份 JSON，≤512 KiB</td><td>行集，几十万行，Parquet</td></tr>
+    <tr><td>载荷</td><td>单份 JSON，≤512 KiB</td><td>行集，几十万行，SQLite 热库 + 冷库</td></tr>
     <tr><td>身份</td><td><code>(id, params, workspace)</code></td><td><code>(slot, generation)</code></td></tr>
     <tr><td>读法</td><td>整份读、缓存、stale 回退</td><td>search / get / iterate（流式）</td></tr>
     <tr><td>过期</td><td>5s 级 TTL</td><td>小时/天级 soft/hard/retention</td></tr>
@@ -757,7 +807,7 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);  -- revision / schema / la
     <tr>
       <td><b>retention</b></td>
       <td>“旧版本可以删了”</td>
-      <td>GC 删除 Parquet 与 <code>generation</code> 行；至少保留 active + previous</td>
+      <td>GC 删除冷库旧 generation 行；热库至少保留 active + previous</td>
       <td><code>retention.keepGenerations</code> / <code>keepMs</code></td>
     </tr>
   </tbody>
@@ -859,12 +909,12 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);  -- revision / schema / la
 
 <h3>6.3 GC 规则</h3>
 <ul>
-  <li><b>至少保留</b> active + previous；<code>keepGenerations</code> 默认 3。</li>
+  <li><b>热库固定保留</b> active + previous；冷库保留更老的代，直到总代数达到 <code>keepGenerations</code>（默认 3）。</li>
   <li><b>时间上限</b> <code>keepMs</code> 默认 7d；超过的 retired 删除。</li>
-  <li><b>孤儿文件</b>：没有 <code>generation</code> 行引用、且 mtime 超过 1h 的 Parquet 删除。</li>
-  <li><b>staging</b>：超过 1h 的 staging 行/文件删除。</li>
+  <li><b>孤儿代</b>：热库里既不是 active 也不是 previous 的 generation 行，按搬代对账删除；冷库里超过 retention 的行按 GC 删除。</li>
+  <li><b>staging</b>：超过 1h 的 staging 行删除。</li>
   <li><b>样本</b>：每个 <code>(slot, source)</code> 保留最近 40 条，TTL 14d（与 scene 同口径）。</li>
-  <li><b>总预算</b>：<code>snapshots/</code> 超过 2 GiB 时，从最老的 retired 开始删；日志里记一条 <code>catalog.gc.budget</code>。</li>
+  <li><b>总预算</b>：冷库超过 2 GiB 时，从最老的 retired 开始删；日志里记一条 <code>catalog.gc.budget</code>。</li>
 </ul>
 <p><b>GC 不是一个独立定时任务。</b>它在每次提交后和启动时跑；Coordinator 的下一次唤醒也顺带检查，内部按 <code>last_gc_at</code> 节流（默认 1h）。没有“每天凌晨扫一遍”的隐藏行为。</p>
 
@@ -1031,7 +1081,7 @@ qualityPrior = 覆盖度 × 字段质量（见下）</code></pre>
 <h3>8.3 qualityPrior：覆盖度与字段质量</h3>
 <pre><code>qualityPrior =
     fieldScore(needs)              // 0..1：needs 的满足比例；硬过滤后通常 = 1
-  × (0.6 + 0.4 × coverageRatio)    // 最近一次快照行数 / 同 slot 候选最大行数
+  × (0.6 + 0.4 × coverageRatio)    // 最近一次 generation 行数 / 同 slot 候选最大行数
   × staticWeight(source)           // 声明式：官方源 1.0，聚合/转口 0.9，启发式 0.8</code></pre>
 <p>
   三个因子都可解释、可复现：<code>fieldScore</code> 来自声明，<code>coverageRatio</code> 来自上一份 generation，
@@ -1222,7 +1272,7 @@ qualityPrior = 覆盖度 × 字段质量（见下）</code></pre>
       "ageMs": 5400000,
       "rows": 772,
       "bytes": 184320,
-      "hash": "9f2c...",
+      "digest": "9f2c...",
       "state": "active",
       "stale": false,
       "nextRefreshAt": 1733112000000,
@@ -1239,12 +1289,12 @@ qualityPrior = 覆盖度 × 字段质量（见下）</code></pre>
 <ul>
   <li>日志事件：<code>catalog.refresh.start/commit/fail</code>、<code>catalog.slot.stale</code>、<code>catalog.gc</code>、<code>catalog.lease.lost</code>。</li>
   <li>指标：每 slot 的 <code>rows/bytes/ageMs</code>、刷新耗时 p50/p95、失败码计数、搜索 p50/p95、L0 命中率、GC 删除字节。</li>
-  <li>告警条件：<code>ageMs &gt; hardTtl</code>、连续失败 ≥2、<code>snapshots/</code> 超预算、租约冲突率 &gt; 10%。</li>
+  <li>告警条件：<code>ageMs &gt; hardTtl</code>、连续失败 ≥2、冷库超预算、租约冲突率 &gt; 10%。</li>
 </ul>
 
 <h3>10.3 验收清单</h3>
 <ul class="checklist">
-  <li><b>离线冷启动：</b>没有网络时，已有 snapshots 仍能搜索；响应带 <code>asOf</code>，不转圈。</li>
+  <li><b>离线冷启动：</b>没有网络时，已有热库代仍能搜索；响应带 <code>asOf</code>，不转圈。</li>
   <li><b>搜索不碰上游：</b>测试里 mock fetch，<code>/catalog/search</code> 只读 SQLite，fetch 调用为 0。</li>
   <li><b>提交原子性：</b>在 staging 与换指针之间 kill -9，重启后旧 active 仍可读，孤儿文件被 GC。</li>
   <li><b>坏快照不覆盖：</b>上游返回空/截断，active 不变，事件 <code>failed</code>，退避生效。</li>
@@ -1270,7 +1320,7 @@ qualityPrior = 覆盖度 × 字段质量（见下）</code></pre>
     </tr>
     <tr>
       <td><b>M1 · 影子采集</b></td>
-      <td>选 3 个 slot（sse、tencent、binance）双跑；写 L2/L1，只做诊断对比。</td>
+      <td>选 3 个 slot（sse、tencent、binance）双跑；写 L1 热库与 generation，只做诊断对比。</td>
       <td>新旧行数/名字/精度差异可解释；搜索仍走旧路径</td>
       <td>停掉 coordinator</td>
     </tr>
@@ -1282,7 +1332,7 @@ qualityPrior = 覆盖度 × 字段质量（见下）</code></pre>
     </tr>
     <tr>
       <td><b>M3 · 湖与 /symbols</b></td>
-      <td><code>driver.listInstruments</code> 改为 <code>ensureFresh + iterate</code>；<code>/data/:venue/symbols</code> 读快照；停掉 <code>instruments-refresh.ts</code> 的 24h 定时器。</td>
+      <td><code>driver.listInstruments</code> 改为 <code>ensureFresh + iterate</code>；<code>/data/:venue/symbols</code> 读 active generation；停掉 <code>instruments-refresh.ts</code> 的 24h 定时器。</td>
       <td>湖下载的标的集与旧路径一致；停牌/退市过滤正确</td>
       <td>保留旧 <code>instrument.json</code> 一版；flag 切回</td>
     </tr>
@@ -1309,7 +1359,7 @@ qualityPrior = 覆盖度 × 字段质量（见下）</code></pre>
   <tbody>
     <tr><td><code>host/catalog/index.ts</code></td><td>重写为 Store 的实现或删除</td><td>当前是 schema+搜索+替换，缺少 generation/轮转</td></tr>
     <tr><td><code>host/catalog/warm.ts</code></td><td>删除</td><td>被 Coordinator 的 due 队列取代</td></tr>
-    <tr><td><code>host/feed/symbols-cache.ts</code></td><td>删除</td><td>per-workspace JSON 副本被 L2 取代</td></tr>
+    <tr><td><code>host/feed/symbols-cache.ts</code></td><td>删除</td><td>per-workspace JSON 副本被 L1 热库取代</td></tr>
     <tr><td><code>host/lake/instruments-refresh.ts</code></td><td>删除</td><td>24h 定时器与名录表并入 Coordinator</td></tr>
     <tr><td>provider 的 <code>listInstruments</code></td><td>先改成 <code>CatalogSource</code> 适配器</td><td>由 Coordinator 驱动，不再自起定时器；有 provider catalog 的源最终删除，无 catalog 的源保留为候选</td></tr>
     <tr><td>infoway 6h 缓存</td><td>删除</td><td>provider 不再自建目录缓存</td></tr>
@@ -1335,7 +1385,7 @@ qualityPrior = 覆盖度 × 字段质量（见下）</code></pre>
   <tbody>
     <tr><td>D-CAT-01</td><td>catalog 是 cache plane，不是用户数据；可丢、可重建、不阻塞主流程</td><td>目录是交易所公开事实；丢了能重采</td></tr>
     <tr><td>D-CAT-02</td><td>一个 slot 的 active generation 只来自一个 primary source；overlay 只补空字段</td><td>避免“半份目录拼成完整目录”；可解释</td></tr>
-    <tr><td>D-CAT-03</td><td>持久化集中在 <code>$DSH_HOME/invest/catalog/</code>；provider 不得自建目录缓存</td><td>消灭 TTL 相乘与不可见缓存</td></tr>
+    <tr><td>D-CAT-03</td><td>持久化集中在 <code>$DSH_HOME/invest/cache/</code>（与现行 <code>globalCacheDir()</code> 一致）；provider 不得自建目录缓存</td><td>消灭 TTL 相乘与不可见缓存</td></tr>
     <tr><td>D-CAT-04</td><td>客户端不轮询；状态走 mux <code>catalog</code>；HTTP 只做一次性查询/诊断/显式刷新</td><td>进度是推送，不是猜</td></tr>
     <tr><td>D-CAT-05</td><td>soft / hard / retention 三档；hard 过期仍可搜索但必须 <code>stale</code>；湖下载有更严 maxAge</td><td>搜索要可用，下载要正确</td></tr>
     <tr><td>D-CAT-06</td><td>多源选择复用 scene 的 <code>select</code>/<code>score</code>，只加 <code>needs/provides</code> 与 <code>qualityPrior</code></td><td>不复制第二套仲裁；可重放</td></tr>
@@ -1343,6 +1393,7 @@ qualityPrior = 覆盖度 × 字段质量（见下）</code></pre>
     <tr><td>D-CAT-08</td><td><code>/data/:venue/symbols</code> 对 catalog-backed venue 读快照；无 catalog 的 venue 回 <code>not-covered</code></td><td>一个读模型；不假装有目录</td></tr>
     <tr><td>D-CAT-09</td><td>旧 SQLite 按缓存丢弃；新库新 schema；旧文件保留一个版本周期</td><td>避免在缓存上做破坏性迁移</td></tr>
     <tr><td>D-CAT-10</td><td>空/截断目录不算成功；<code>allowEmpty</code> 必须显式声明</td><td>坏快照不能覆盖好快照</td></tr>
+    <tr><td>D-CAT-11</td><td>冷库也用 SQLite；不引入 Parquet / NDJSON 等第二持久化格式</td><td>目录是文本为主、点查为主的小数据；少一个格式、少一套文件生命周期</td></tr>
   </tbody>
 </table>
 </div>
@@ -1361,8 +1412,8 @@ qualityPrior = 覆盖度 × 字段质量（见下）</code></pre>
   <p>提案：返回，但必须 <code>stale: true</code> 并在 UI 显示 age。只有湖下载拒绝。理由：搜索缺结果比旧结果更伤；下载写错数据比慢更伤。</p>
 </details>
 <details>
-  <summary>Q4 · Parquet 还是 NDJSON？</summary>
-  <p>提案：Parquet。与湖同一套依赖/格式，列裁剪与压缩都更好；调试时可用 <code>hyparquet</code> 读。NDJSON 只作为测试/导出格式，不作为 L2。</p>
+  <summary>Q4 · 不用 Parquet，冷库也放 SQLite 够吗？</summary>
+  <p>够。目录是文本为主、按 ticker/前缀点查的小数据，不是按时间区间扫描的列式时序；冷库只用于回滚/审计，不参与搜索。全部用 SQLite 可以少一个格式、少一套文件生命周期。将来真要做列式分析，再加导出，不改热读路径。</p>
 </details>
 <details>
   <summary>Q5 · 多进程写怎么保证？</summary>
@@ -1390,7 +1441,7 @@ qualityPrior = 覆盖度 × 字段质量（见下）</code></pre>
     <tr><td><code>CATALOG_KEEP_GENERATIONS</code></td><td>3</td><td>active + previous + 1</td></tr>
     <tr><td><code>CATALOG_KEEP_MS</code></td><td>7d</td><td>retired 的最长保留</td></tr>
     <tr><td><code>CATALOG_MAX_ROWS</code></td><td>500k / slot</td><td>超过拒绝提交</td></tr>
-    <tr><td><code>CATALOG_MAX_BYTES</code></td><td>128 MiB / generation</td><td>Parquet 大小</td></tr>
+    <tr><td><code>CATALOG_MAX_BYTES</code></td><td>128 MiB / generation</td><td>行集估算上限（预算用）</td></tr>
     <tr><td><code>CATALOG_SAMPLE_KEEP</code></td><td>40 / (slot, source)</td><td>与 scene 窗口一致</td></tr>
     <tr><td><code>CATALOG_SAMPLE_TTL_MS</code></td><td>14d</td><td>与 scene 一致</td></tr>
   </tbody>
