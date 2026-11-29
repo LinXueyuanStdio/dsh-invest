@@ -288,7 +288,7 @@
     <li><b>去重（已完成 113978bb）</b>：<code>symbol-picker</code> 不再自带 <code>dedupe</code>/<code>rowsOf</code>/<code>warmingOf</code>，改用共享 <code>dedupeSymbols</code> 与 catalog 导出。</li>
     <li><b>Vela 0.10.19 对账（已完成 113978bb）</b>：见下表；决定继续 fork，不把 <code>type()</code>/异步 ranking 回移（M4 暂缓，ranking 贡献目前同步）。</li>
     <li><b>notices / changelog（已完成 113978bb）</b>：Vela/vela-ui 版本更新到 0.10.19/0.4.5；CHANGELOG 增一条标的搜索。</li>
-    <li><b>自选上下文（已完成，本轮）</b>：<code>openSymbolSearch(query, { watchlist, onAdd })</code> 作为可选上下文；自选简表入口传入当前自选与 CAS add，弹窗标出已在自选的行并给 + 按钮。富自选视图没有搜索按钮，所以这条路径只在简表入口出现。</li>
+    <li><b>自选上下文（已完成 690acfa1）</b>：<code>openSymbolSearch(query, { watchlist, onAdd })</code> 作为可选上下文；自选简表入口传入当前自选与 CAS add，弹窗标出已在自选的行并给 + 按钮。富自选视图没有搜索按钮，所以这条路径只在简表入口出现。</li>
   </ul>
 
   <h4>Vela picker 对账（0.10.19 vs 我们）</h4>
