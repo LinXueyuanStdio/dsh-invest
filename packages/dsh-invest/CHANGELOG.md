@@ -7,6 +7,9 @@
 
 ### Added
 
+- **预测市场 overlay 收口到原型形态**：controller 预取全部 sibling history 后只挂一次
+  native indicator，等 market 切换落定再 add；图内 custom outcome legend 逐项显示
+  颜色/概率/当前项，面板可关闭叠加，关闭后只保留当前 outcome 主线。
 - **Polymarket 同 market outcome 叠加**：native indicator 一次 emit 多条 raw 概率线，
   按当前 bar 对齐并持有上一个点；默认打开，和 P0 面板共用 selected。
 - **Polymarket `/events` 多 outcome**：目录把 negRisk 事件的 market 合并进 `/symbols`，
