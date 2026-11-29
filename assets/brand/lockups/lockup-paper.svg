@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 270" width="640" height="270" role="img" aria-label="dsh-invest 锁合">
+  <title>dsh-invest · 本 + 字标</title>
+  <desc>推荐组合：图标「本」管识别，字标管复述。整行只有 invest 的 i 是绿色。</desc>
+  <g transform="translate(0,62) scale(0.2734375)">
+    <rect width="512" height="512" rx="112" fill="#FFFFFF" stroke="#E3E8F1"/>
+    <rect x="248" y="80" width="16" height="70" fill="#0B1220"/>
+    <path d="M246 186 L126 336" stroke="#0B1220" stroke-width="42"/>
+    <path d="M266 186 L386 336" stroke="#0B1220" stroke-width="42"/>
+    <rect x="224" y="150" width="64" height="272" fill="#4D6BFE"/>
+    <rect x="72" y="150" width="368" height="36" fill="#0B1220"/>
+    <rect x="96" y="392" width="320" height="30" fill="#0B8A5F"/>
+  </g>
+  <text x="176" y="152" font-family="'Helvetica Neue', Inter, Arial, sans-serif" font-weight="700"
+        font-size="92" letter-spacing="-2.76" fill="#0B1220">dsh-<tspan fill="#0B8A5F">i</tspan>nvest</text>
+  <text x="180" y="202" font-family="'PingFang SC','Noto Sans SC',sans-serif" font-weight="600"
+        font-size="25" letter-spacing="1.5" fill="#41506A">大烧货投资</text>
+</svg>

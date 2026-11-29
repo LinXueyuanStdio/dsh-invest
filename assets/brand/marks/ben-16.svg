@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="本 · 16px 简化版">
+  <title>本 · 小尺寸版</title>
+  <desc>24px 以下去掉撇捺，只留一根带开盘/收盘线的 K 线。小尺寸先保住烛形，再谈汉字。</desc>
+  <rect width="512" height="512" rx="112" fill="#0B1220"/>
+  <g>
+    <rect x="232" y="80" width="48" height="70" fill="#F5F7FC"/>
+    <rect x="212" y="150" width="88" height="272" fill="#5B78FF"/>
+    <rect x="232" y="400" width="48" height="52" fill="#F5F7FC"/>
+    <rect x="116" y="136" width="280" height="56" fill="#F5F7FC"/>
+    <rect x="156" y="402" width="200" height="50" fill="#7DD3A0"/>
+  </g>
+</svg>
