@@ -57,8 +57,8 @@ import {
 import type { ChartController, ChartState, ChartStatus } from './controller.ts';
 import { createHostProvider, hostVenueIsPrediction, type HostProvider } from './host-provider.ts';
 import { defaultChartTimezone } from './timezone.ts';
-import { predictionAxisTicks, venueOfChartSymbol } from './prediction.ts';
-import { PREDICTION_PANEL_ID } from './prediction-panel.ts';
+import { setPredictionAxis, venueOfChartSymbol } from './prediction.ts';
+import { PREDICTION_PANEL_ID, predictionPanelAction } from './prediction-panel.ts';
 import {
   installVelaDrawToolsAction,
   installVelaExtensions,
@@ -1170,7 +1170,7 @@ export function createVelaController(
         const chart = current.chart;
         const isPrediction = hostVenueIsPrediction(venueOfChartSymbol(current.symbol));
         try {
-          chart.renderer.set('priceAxisTicks', isPrediction ? predictionAxisTicks : null);
+          setPredictionAxis(chart.renderer, isPrediction);
         } catch {
           // 旧 renderer 没有 priceAxisTicks feature 时保持内置刻度。
         }
@@ -1180,15 +1180,10 @@ export function createVelaController(
         const current = cell;
         if (current === undefined) return;
         const isPrediction = hostVenueIsPrediction(venueOfChartSymbol(current.symbol));
-        if (isPrediction) {
-          if (!predictionPanelOpened) {
-            predictionPanelOpened = true;
-            try { workspace?.context().togglePanel(PREDICTION_PANEL_ID, true); } catch { /* 面板还没注册 */ }
-          }
-        } else {
-          predictionPanelOpened = false;
-          try { workspace?.context().togglePanel(PREDICTION_PANEL_ID, false); } catch { /* 面板还没注册 */ }
-        }
+        const action = predictionPanelAction(isPrediction, predictionPanelOpened);
+        if (action === 'none') return;
+        predictionPanelOpened = action === 'open';
+        try { workspace?.context().togglePanel(PREDICTION_PANEL_ID, action === 'open'); } catch { /* 面板还没注册 */ }
       }
 
       function attachMarket(): void {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { predictionAxisTicks, venueOfChartSymbol } from '../../../src/client/chart/prediction.ts';
+import { predictionAxisTicks, setPredictionAxis, venueOfChartSymbol } from '../../../src/client/chart/prediction.ts';
 
 const ctx = (min: number, max: number, kind: 'price' | 'study' = 'price') => ({
   pane: { kind }, min, max, mode: 'price' as const,
@@ -38,5 +38,17 @@ describe('venueOfChartSymbol', () => {
     expect(venueOfChartSymbol('POLYMARKET:561974.1')).toBe('polymarket');
     expect(venueOfChartSymbol('BINANCE:BTCUSDT')).toBe('binance');
     expect(venueOfChartSymbol('BTCUSDT')).toBe('');
+  });
+});
+
+describe('setPredictionAxis', () => {
+  it('prediction 装函数，非 prediction 恢复 null', () => {
+    const calls: Array<{ feature: string; value: unknown }> = [];
+    const renderer = { set: (feature: 'priceAxisTicks', value: unknown) => { calls.push({ feature, value }); } };
+    setPredictionAxis(renderer, true);
+    setPredictionAxis(renderer, false);
+    expect(calls.map((call) => call.feature)).toEqual(['priceAxisTicks', 'priceAxisTicks']);
+    expect(typeof calls[0]?.value).toBe('function');
+    expect(calls[1]?.value).toBeNull();
   });
 });

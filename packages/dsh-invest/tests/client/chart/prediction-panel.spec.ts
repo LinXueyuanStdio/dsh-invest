@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { predictionPanelContribution } from '../../../src/client/chart/prediction-panel.ts';
+import { predictionPanelAction, predictionPanelContribution } from '../../../src/client/chart/prediction-panel.ts';
 import type { PanelApi } from '../../../src/shared/chart-contributions/types.ts';
 
 const rows = [
@@ -79,5 +79,14 @@ describe('predictionPanelContribution', () => {
     await flush();
     expect(host.textContent).toContain('No sibling outcomes');
     destroy?.();
+  });
+});
+
+describe('predictionPanelAction', () => {
+  it('第一次 prediction 打开，已开过不重复；离开 prediction 关闭', () => {
+    expect(predictionPanelAction(true, false)).toBe('open');
+    expect(predictionPanelAction(true, true)).toBe('none');
+    expect(predictionPanelAction(false, true)).toBe('close');
+    expect(predictionPanelAction(false, false)).toBe('none');
   });
 });
