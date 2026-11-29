@@ -8,6 +8,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { PageHeader } from 'dsh-invest/client';
 import type { ScheduleFilter, ScheduleRun, ScheduleStatus, ScheduleTaskView, ScheduleTiming } from '../../shared/schedule.ts';
 import type { PageRenderProps } from 'dsh-invest/client/service';
 import type { ScheduleApi, TaskDetailPayload } from '../api.ts';
@@ -363,250 +364,251 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
 
   return (
     <div className="dsh-invest-schedule-root">
-      <header className="dsh-invest-schedule-header">
-        <button
-          type="button"
-          className="dsh-invest-schedule-button"
-          onClick={props.back}
-          aria-label={t('action.back')}
-        >{t('action.back')}</button>
-        <div className="dsh-invest-schedule-heading">
-          <h1 className="dsh-invest-schedule-title">{t('title')}</h1>
-        </div>
-        <button type="button" className="dsh-invest-schedule-button dsh-invest-schedule-button-primary" onClick={() => { openNew(); }}>
-          {t('new')}
-        </button>
-      </header>
-
-      {notice !== undefined && (
-        <p
-          className={`dsh-invest-schedule-notice${notice.tone === 'bad' ? ' dsh-invest-schedule-notice-bad' : ''}`}
-          role="status"
-        >{notice.text}</p>
-      )}
-      {snapshot.status === 'error' && (
-        <p className="dsh-invest-schedule-notice dsh-invest-schedule-notice-bad" role="status">
-          {t('error.load', { message: snapshot.error ?? '' })}
-          {' '}
-          <button type="button" className="dsh-invest-schedule-button" onClick={() => { void store.refresh(); }}>
-            {t('action.retry')}
-          </button>
-        </p>
-      )}
-
-      <div className="dsh-invest-schedule-toolbar">
-        <div className="dsh-invest-schedule-filters" role="group" aria-label={t('title')}>
-          {(['active', 'paused', 'ended', 'all'] as const).map((value) => (
-            <button
-              key={value}
-              type="button"
-              className="dsh-invest-schedule-filter"
-              aria-pressed={filter === value}
-              onClick={() => { setFilter(value); }}
-            >
-              {t(`filter.${value}`)}
-              {' '}
-              {counts[value]}
-            </button>
-          ))}
-        </div>
-        <input
-          className="dsh-invest-schedule-search"
-          type="search"
-          value={search}
-          aria-label={t('search')}
-          placeholder={t('search')}
-          onChange={(event) => { setSearch(event.target.value); }}
-        />
-      </div>
-
-      <div className="dsh-invest-schedule-layout">
-        <section className="dsh-invest-schedule-panel" aria-label={t('title')}>
-          {snapshot.status === 'loading' && snapshot.tasks.length === 0 && (
-            <p className="dsh-invest-schedule-empty-body" style={{ padding: '18px' }}>{t('entry.loading')}</p>
-          )}
-          {snapshot.status === 'error' && snapshot.tasks.length === 0 && (
-            <p className="dsh-invest-schedule-empty-body" style={{ padding: '18px' }}>{t('entry.error')}</p>
-          )}
-          {showEmpty ? (
-            <div className="dsh-invest-schedule-empty">
-              <p className="dsh-invest-schedule-empty-title">
-                {search.trim() !== ''
-                  ? t('empty.search')
-                  : snapshot.tasks.length === 0 && (filter === 'active' || filter === 'all')
-                    ? t('empty.title')
-                    : t('empty.filter')}
-              </p>
-              {search.trim() === '' && snapshot.tasks.length === 0 && (filter === 'active' || filter === 'all') && (
-                <>
-                  <p className="dsh-invest-schedule-empty-body">{t('empty.body')}</p>
-                  <div className="dsh-invest-schedule-recommendations">
-                    {RECOMMENDATIONS.map((recommendation) => (
-                      <article key={recommendation.id} className="dsh-invest-schedule-recommendation">
-                        <h2 className="dsh-invest-schedule-recommendation-title">{t(recommendation.titleKey)}</h2>
-                        <p className="dsh-invest-schedule-recommendation-desc">{t(recommendation.descKey)}</p>
-                        <button type="button" className="dsh-invest-schedule-button" onClick={() => { openNew(recommendation); }}>
-                          {t('recommend.use')}
-                        </button>
-                      </article>
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
-          ) : (
-            <div className="dsh-invest-schedule-rows">
-              {visible.map((task) => {
-                const disabled = disabledText(task, t);
-                return (
-                  <button
-                    key={task.id}
-                    type="button"
-                    className="dsh-invest-schedule-row"
-                    aria-current={selectedId === task.id}
-                    onClick={() => {
-                      setSelectedId(task.id);
-                      setDraft(undefined);
-                      setDeleteArmed(false);
-                      setTab('rule');
-                      setNotice(undefined);
-                    }}
-                  >
-                    <span className="dsh-invest-schedule-row-title">{task.title}</span>
-                    <span className={`dsh-invest-schedule-row-badge dsh-invest-schedule-tone-${task.status === 'active' && task.nextAttemptAt !== undefined ? 'warn' : toneOf(task.status)}`}>
-                      {task.status === 'active' && task.nextAttemptAt !== undefined ? t('status.retrying') : statusLabel(task.status, t)}
-                    </span>
-                    <span className="dsh-invest-schedule-row-meta">{nextLabel(task, locale, t)}</span>
-                    <span className="dsh-invest-schedule-row-meta">{handlerLabel(t, task.handler)}</span>
-                    <span className="dsh-invest-schedule-row-meta">
-                      {task.lastResult === undefined
-                        ? t('row.never')
-                        : `${t('row.last', { result: task.lastResult.ok ? t('result.ok') : t('result.failed') })} · ${formatRelative(task.lastResult.at, now, t)}`}
-                    </span>
-                    {task.failures > 0 && <span className="dsh-invest-schedule-row-meta">{t('row.failures', { count: task.failures })}</span>}
-                    {disabled !== undefined && <span className="dsh-invest-schedule-row-meta">{disabled}</span>}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        <section className="dsh-invest-schedule-panel" aria-label={t('detail.rule')}>
-          {draft !== undefined ? (
-            <DraftForm
-              draft={draft}
-              handlers={snapshot.handlers.map((handler) => handler.id)}
-              busy={busy === 'save'}
-              t={t}
-              onPatch={patchDraft}
-              onSave={save}
-              onCancel={() => { setDraft(undefined); setNotice(undefined); }}
-            />
-          ) : selected === undefined ? (
-            <div className="dsh-invest-schedule-empty">
-              <p className="dsh-invest-schedule-empty-title">{selectedId === null ? t('title') : t('detail.missing')}</p>
-            </div>
-          ) : (
-            <>
-              <div className="dsh-invest-schedule-detail-head">
-                <h2 className="dsh-invest-schedule-detail-title">{selected.title}</h2>
-                <span className={`dsh-invest-schedule-row-badge dsh-invest-schedule-tone-${toneOf(selected.status)}`}>
-                  {statusLabel(selected.status, t)}
-                </span>
-              </div>
-              <div className="dsh-invest-schedule-tabs" role="tablist">
-                <button
-                  type="button"
-                  role="tab"
-                  className="dsh-invest-schedule-tab"
-                  aria-selected={tab === 'rule'}
-                  onClick={() => { setTab('rule'); }}
-                >{t('detail.rule')}</button>
-                <button
-                  type="button"
-                  role="tab"
-                  className="dsh-invest-schedule-tab"
-                  aria-selected={tab === 'runs'}
-                  onClick={() => { setTab('runs'); }}
-                >{t('detail.runs')}</button>
-              </div>
-              {tab === 'rule' ? (
-                <>
-                  <div className="dsh-invest-schedule-fields">
-                    <Field label={t('detail.handler')} value={handlerLabel(t, selected.handler)} />
-                    <Field label={t('detail.workspace')} value={selected.workspace} />
-                    <Field label={t('detail.next')} value={selected.nextAt === undefined ? t('row.noNext') : formatDateTime(selected.nextAt, locale)} />
-                    <Field label={t('detail.last')} value={lastLabel(selected, locale, t)} />
-                    {selected.lastResult?.error !== undefined && (
-                      <Field label={t('detail.error')} value={selected.lastResult.error} />
-                    )}
-                    <Field label={t('detail.created')} value={formatDateTime(selected.createdAt, locale)} />
-                    <Field label={t('detail.updated')} value={formatDateTime(selected.updatedAt, locale)} />
-                    {disabledText(selected, t) !== undefined && (
-                      <Field label={t('status.disabled')} value={disabledText(selected, t) ?? ''} />
-                    )}
-                  </div>
-                  <pre className="dsh-invest-schedule-code">{timingText(selected.timing)}</pre>
-                  <div className="dsh-invest-schedule-actions">
-                    <button
-                      type="button"
-                      className="dsh-invest-schedule-button dsh-invest-schedule-button-primary"
-                      disabled={busy === `run:${selected.id}`}
-                      onClick={() => { run(selected); }}
-                    >{busy === `run:${selected.id}` ? t('action.running') : t('action.run')}</button>
-                    <button
-                      type="button"
-                      className="dsh-invest-schedule-button"
-                      disabled={busy === `pause:${selected.id}` || busy === `resume:${selected.id}`}
-                      onClick={() => { toggle(selected); }}
-                    >{selected.status === 'active' ? t('action.pause') : t('action.resume')}</button>
-                    <button type="button" className="dsh-invest-schedule-button" onClick={() => { openEdit(selected); }}>
-                      {t('action.edit')}
-                    </button>
-                    <button
-                      type="button"
-                      className="dsh-invest-schedule-button dsh-invest-schedule-button-danger"
-                      disabled={busy === `delete:${selected.id}`}
-                      onClick={() => { remove(selected); }}
-                      onBlur={() => { setDeleteArmed(false); }}
-                    >{deleteArmed ? t('action.confirmDelete') : t('action.delete')}</button>
-                  </div>
-                </>
-              ) : (
-                <RunsPanel
-                  runs={detail?.runs ?? []}
-                  error={detailError}
-                  locale={locale}
-                  t={t}
-                  onRetry={() => { setDetailRetry((value) => value + 1); }}
-                />
-              )}
-            </>
-          )}
-        </section>
-      </div>
-
-      <section className="dsh-invest-schedule-settings" aria-label={t('settings.title')}>
-        <div className="dsh-invest-schedule-settings-head">{t('settings.title')}</div>
-        <div className="dsh-invest-schedule-settings-row">
-          <div className="dsh-invest-schedule-settings-copy">
-            <span className="dsh-invest-schedule-settings-label">
-              {t('settings.hostPage')}
-              <span className="dsh-invest-schedule-badge-experimental">{t('settings.experimental')}</span>
-            </span>
-            <span className="dsh-invest-schedule-settings-note">{t('settings.hostPage.note')}</span>
-          </div>
+      <PageHeader
+        title={t('title')}
+        back={props.back}
+        t={props.t}
+        actions={(
           <button
             type="button"
-            role="switch"
-            aria-checked={hostPage}
-            aria-label={t('settings.hostPage')}
-            className="dsh-invest-schedule-switch"
-            onClick={toggleHostPage}
+            className="dsh-invest-schedule-button dsh-invest-schedule-button-primary"
+            onClick={() => { openNew(); }}
+          >
+            {t('new')}
+          </button>
+        )}
+      />
+      <div className="dsh-invest-schedule-body">
+        {notice !== undefined && (
+          <p
+            className={`dsh-invest-schedule-notice${notice.tone === 'bad' ? ' dsh-invest-schedule-notice-bad' : ''}`}
+            role="status"
+          >{notice.text}</p>
+        )}
+        {snapshot.status === 'error' && (
+          <p className="dsh-invest-schedule-notice dsh-invest-schedule-notice-bad" role="status">
+            {t('error.load', { message: snapshot.error ?? '' })}
+            {' '}
+            <button type="button" className="dsh-invest-schedule-button" onClick={() => { void store.refresh(); }}>
+              {t('action.retry')}
+            </button>
+          </p>
+        )}
+
+        <div className="dsh-invest-schedule-toolbar">
+          <div className="dsh-invest-schedule-filters" role="group" aria-label={t('title')}>
+            {(['active', 'paused', 'ended', 'all'] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                className="dsh-invest-schedule-filter"
+                aria-pressed={filter === value}
+                onClick={() => { setFilter(value); }}
+              >
+                {t(`filter.${value}`)}
+                {' '}
+                {counts[value]}
+              </button>
+            ))}
+          </div>
+          <input
+            className="dsh-invest-schedule-search"
+            type="search"
+            value={search}
+            aria-label={t('search')}
+            placeholder={t('search')}
+            onChange={(event) => { setSearch(event.target.value); }}
           />
         </div>
-      </section>
+
+        <div className="dsh-invest-schedule-layout">
+          <section className="dsh-invest-schedule-panel" aria-label={t('title')}>
+            {snapshot.status === 'loading' && snapshot.tasks.length === 0 && (
+              <p className="dsh-invest-schedule-empty-body" style={{ padding: '18px' }}>{t('entry.loading')}</p>
+            )}
+            {snapshot.status === 'error' && snapshot.tasks.length === 0 && (
+              <p className="dsh-invest-schedule-empty-body" style={{ padding: '18px' }}>{t('entry.error')}</p>
+            )}
+            {showEmpty ? (
+              <div className="dsh-invest-schedule-empty">
+                <p className="dsh-invest-schedule-empty-title">
+                  {search.trim() !== ''
+                    ? t('empty.search')
+                    : snapshot.tasks.length === 0 && (filter === 'active' || filter === 'all')
+                      ? t('empty.title')
+                      : t('empty.filter')}
+                </p>
+                {search.trim() === '' && snapshot.tasks.length === 0 && (filter === 'active' || filter === 'all') && (
+                  <>
+                    <p className="dsh-invest-schedule-empty-body">{t('empty.body')}</p>
+                    <div className="dsh-invest-schedule-recommendations">
+                      {RECOMMENDATIONS.map((recommendation) => (
+                        <article key={recommendation.id} className="dsh-invest-schedule-recommendation">
+                          <h2 className="dsh-invest-schedule-recommendation-title">{t(recommendation.titleKey)}</h2>
+                          <p className="dsh-invest-schedule-recommendation-desc">{t(recommendation.descKey)}</p>
+                          <button type="button" className="dsh-invest-schedule-button" onClick={() => { openNew(recommendation); }}>
+                            {t('recommend.use')}
+                          </button>
+                        </article>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+            ) : (
+              <div className="dsh-invest-schedule-rows">
+                {visible.map((task) => {
+                  const disabled = disabledText(task, t);
+                  return (
+                    <button
+                      key={task.id}
+                      type="button"
+                      className="dsh-invest-schedule-row"
+                      aria-current={selectedId === task.id}
+                      onClick={() => {
+                        setSelectedId(task.id);
+                        setDraft(undefined);
+                        setDeleteArmed(false);
+                        setTab('rule');
+                        setNotice(undefined);
+                      }}
+                    >
+                      <span className="dsh-invest-schedule-row-title">{task.title}</span>
+                      <span className={`dsh-invest-schedule-row-badge dsh-invest-schedule-tone-${task.status === 'active' && task.nextAttemptAt !== undefined ? 'warn' : toneOf(task.status)}`}>
+                        {task.status === 'active' && task.nextAttemptAt !== undefined ? t('status.retrying') : statusLabel(task.status, t)}
+                      </span>
+                      <span className="dsh-invest-schedule-row-meta">{nextLabel(task, locale, t)}</span>
+                      <span className="dsh-invest-schedule-row-meta">{handlerLabel(t, task.handler)}</span>
+                      <span className="dsh-invest-schedule-row-meta">
+                        {task.lastResult === undefined
+                          ? t('row.never')
+                          : `${t('row.last', { result: task.lastResult.ok ? t('result.ok') : t('result.failed') })} · ${formatRelative(task.lastResult.at, now, t)}`}
+                      </span>
+                      {task.failures > 0 && <span className="dsh-invest-schedule-row-meta">{t('row.failures', { count: task.failures })}</span>}
+                      {disabled !== undefined && <span className="dsh-invest-schedule-row-meta">{disabled}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          <section className="dsh-invest-schedule-panel" aria-label={t('detail.rule')}>
+            {draft !== undefined ? (
+              <DraftForm
+                draft={draft}
+                handlers={snapshot.handlers.map((handler) => handler.id)}
+                busy={busy === 'save'}
+                t={t}
+                onPatch={patchDraft}
+                onSave={save}
+                onCancel={() => { setDraft(undefined); setNotice(undefined); }}
+              />
+            ) : selected === undefined ? (
+              <div className="dsh-invest-schedule-empty">
+                <p className="dsh-invest-schedule-empty-title">{selectedId === null ? t('title') : t('detail.missing')}</p>
+              </div>
+            ) : (
+              <>
+                <div className="dsh-invest-schedule-detail-head">
+                  <h2 className="dsh-invest-schedule-detail-title">{selected.title}</h2>
+                  <span className={`dsh-invest-schedule-row-badge dsh-invest-schedule-tone-${toneOf(selected.status)}`}>
+                    {statusLabel(selected.status, t)}
+                  </span>
+                </div>
+                <div className="dsh-invest-schedule-tabs" role="tablist">
+                  <button
+                    type="button"
+                    role="tab"
+                    className="dsh-invest-schedule-tab"
+                    aria-selected={tab === 'rule'}
+                    onClick={() => { setTab('rule'); }}
+                  >{t('detail.rule')}</button>
+                  <button
+                    type="button"
+                    role="tab"
+                    className="dsh-invest-schedule-tab"
+                    aria-selected={tab === 'runs'}
+                    onClick={() => { setTab('runs'); }}
+                  >{t('detail.runs')}</button>
+                </div>
+                {tab === 'rule' ? (
+                  <>
+                    <div className="dsh-invest-schedule-fields">
+                      <Field label={t('detail.handler')} value={handlerLabel(t, selected.handler)} />
+                      <Field label={t('detail.workspace')} value={selected.workspace} />
+                      <Field label={t('detail.next')} value={selected.nextAt === undefined ? t('row.noNext') : formatDateTime(selected.nextAt, locale)} />
+                      <Field label={t('detail.last')} value={lastLabel(selected, locale, t)} />
+                      {selected.lastResult?.error !== undefined && (
+                        <Field label={t('detail.error')} value={selected.lastResult.error} />
+                      )}
+                      <Field label={t('detail.created')} value={formatDateTime(selected.createdAt, locale)} />
+                      <Field label={t('detail.updated')} value={formatDateTime(selected.updatedAt, locale)} />
+                      {disabledText(selected, t) !== undefined && (
+                        <Field label={t('status.disabled')} value={disabledText(selected, t) ?? ''} />
+                      )}
+                    </div>
+                    <pre className="dsh-invest-schedule-code">{timingText(selected.timing)}</pre>
+                    <div className="dsh-invest-schedule-actions">
+                      <button
+                        type="button"
+                        className="dsh-invest-schedule-button dsh-invest-schedule-button-primary"
+                        disabled={busy === `run:${selected.id}`}
+                        onClick={() => { run(selected); }}
+                      >{busy === `run:${selected.id}` ? t('action.running') : t('action.run')}</button>
+                      <button
+                        type="button"
+                        className="dsh-invest-schedule-button"
+                        disabled={busy === `pause:${selected.id}` || busy === `resume:${selected.id}`}
+                        onClick={() => { toggle(selected); }}
+                      >{selected.status === 'active' ? t('action.pause') : t('action.resume')}</button>
+                      <button type="button" className="dsh-invest-schedule-button" onClick={() => { openEdit(selected); }}>
+                        {t('action.edit')}
+                      </button>
+                      <button
+                        type="button"
+                        className="dsh-invest-schedule-button dsh-invest-schedule-button-danger"
+                        disabled={busy === `delete:${selected.id}`}
+                        onClick={() => { remove(selected); }}
+                        onBlur={() => { setDeleteArmed(false); }}
+                      >{deleteArmed ? t('action.confirmDelete') : t('action.delete')}</button>
+                    </div>
+                  </>
+                ) : (
+                  <RunsPanel
+                    runs={detail?.runs ?? []}
+                    error={detailError}
+                    locale={locale}
+                    t={t}
+                    onRetry={() => { setDetailRetry((value) => value + 1); }}
+                  />
+                )}
+              </>
+            )}
+          </section>
+        </div>
+
+        <section className="dsh-invest-schedule-settings" aria-label={t('settings.title')}>
+          <div className="dsh-invest-schedule-settings-head">{t('settings.title')}</div>
+          <div className="dsh-invest-schedule-settings-row">
+            <div className="dsh-invest-schedule-settings-copy">
+              <span className="dsh-invest-schedule-settings-label">
+                {t('settings.hostPage')}
+                <span className="dsh-invest-schedule-badge-experimental">{t('settings.experimental')}</span>
+              </span>
+              <span className="dsh-invest-schedule-settings-note">{t('settings.hostPage.note')}</span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={hostPage}
+              aria-label={t('settings.hostPage')}
+              className="dsh-invest-schedule-switch"
+              onClick={toggleHostPage}
+            />
+          </div>
+        </section>
+      </div>
     </div>
   );
 }

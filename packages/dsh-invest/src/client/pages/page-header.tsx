@@ -9,6 +9,7 @@
  */
 
 import { createElement, type ReactNode } from 'react';
+import { ArrowLeft } from 'lucide-react';
 import type { HTMLMotionProps } from 'motion/react';
 import { motion } from './motion.ts';
 import type { Translate } from '../i18n.ts';
@@ -46,7 +47,7 @@ export function PageHeader({ title, back, t, actions, layoutId }: PageHeaderProp
         'aria-label': label,
         title: label,
       },
-      createElement('span', { 'aria-hidden': true }, '←'),
+      createElement(ArrowLeft, { size: 18, strokeWidth: 1.8, 'aria-hidden': true }),
     ),
     createElement(motion.h2, {
       className: 'dsh-invest-page-title',

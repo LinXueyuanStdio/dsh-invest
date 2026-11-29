@@ -73,7 +73,6 @@ export const DICT_ZH = {
   'action.delete': '删除',
   'action.confirmDelete': '确认删除',
   'action.cancel': '取消',
-  'action.back': '返回',
   'action.retry': '重试',
   'action.edit': '编辑',
   'action.save': '保存',

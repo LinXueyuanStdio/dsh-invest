@@ -81,6 +81,21 @@ describe('自动化任务页', () => {
     for (const value of Object.values(DICT_EN)) expect(value.trim()).not.toBe('');
   });
 
+  it('页头复用核心 PageHeader:图标返回键 + 标题 + 新建动作', async () => {
+    const { api } = fakeApi([]);
+    const { store, element } = page([], api);
+    await store.refresh();
+    const mounted = mount(element);
+    const header = mounted.query('.dsh-invest-page-header');
+    expect(header).not.toBeNull();
+    expect(mounted.query('.dsh-invest-schedule-header')).toBeNull();
+    expect(header?.querySelector('.dsh-invest-page-back')?.getAttribute('aria-label')).toBe('pageStack.back');
+    expect(header?.querySelector('.dsh-invest-page-title')?.textContent).toBe('Scheduled tasks');
+    expect(header?.querySelector('.dsh-invest-page-actions button')?.textContent).toBe('New');
+    mounted.unmount();
+    store.dispose();
+  });
+
   it('列表显示状态、下次触发与宿主页实验开关', async () => {
     const { api } = fakeApi([ACTIVE, PAUSED]);
     const { store, element } = page([ACTIVE, PAUSED], api);

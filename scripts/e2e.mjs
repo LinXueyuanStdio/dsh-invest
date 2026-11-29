@@ -116,6 +116,9 @@ const LIXINGER_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-lixinger');
 // 首页与 Viben:首页默认进开箱装,但它的内容全部来自 provider;e2e 两个都装,
 // 上游用 `e2e/fixtures/mock-viben.mjs`(登录 / 动态 / 榜单都是真的 HTTP)。
 const HOME_DIR = join(ROOT, 'packages', 'dsh-invest-home');
+// 「我的」收口页与它的首个二级页插件:二级页的页头/返回键样式由这两包装出来。
+const ME_DIR = join(ROOT, 'packages', 'dsh-invest-me');
+const SCHEDULE_DIR = join(ROOT, 'packages', 'dsh-invest-schedule');
 const VIBEN_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-viben');
 
 /**
@@ -503,6 +506,9 @@ async function main() {
     run(DSH, ['plugin', '--profile', 'web', 'add', MARKET_DIR], { env });
     // 首页:默认落点;本身没有数据,内容是下游注入的 tab。
     run(DSH, ['plugin', '--profile', 'web', 'add', HOME_DIR], { env });
+    // 「我的」:一级 nav 的收口页;schedule 往它注入条目与二级页。
+    run(DSH, ['plugin', '--profile', 'web', 'add', ME_DIR], { env });
+    run(DSH, ['plugin', '--profile', 'web', 'add', SCHEDULE_DIR], { env });
     // Viben:注入登录协议与四个 tab;`baseUrl` 在下面的 profile patch 里指向替身。
     run(DSH, ['plugin', '--profile', 'web', 'add', VIBEN_DIR], { env });
     // 覆盖 workspace-controller 的默认 Documents 位置；patch 替换整行 config。

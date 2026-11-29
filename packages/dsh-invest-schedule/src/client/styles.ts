@@ -30,9 +30,7 @@ export const SCHEDULE_CSS = `
   min-width: 0;
   min-height: 0;
   height: 100%;
-  overflow: auto;
-  padding: 20px;
-  box-sizing: border-box;
+  overflow: hidden;
   color: var(--sch-text);
   background: var(--sch-bg);
   container-type: inline-size;
@@ -40,26 +38,14 @@ export const SCHEDULE_CSS = `
   line-height: 1.5;
 }
 
-.dsh-invest-schedule-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 14px;
+/* 页头由核心 PageHeader 画;这里只让内容自己滚,页头不跟着走。 */
+.dsh-invest-schedule-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 20px;
+  box-sizing: border-box;
 }
-
-.dsh-invest-schedule-heading {
-  min-width: 0;
-}
-
-.dsh-invest-schedule-title {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 500;
-  letter-spacing: -0.015em;
-  line-height: 1.2;
-}
-
 
 .dsh-invest-schedule-toolbar {
   display: flex;

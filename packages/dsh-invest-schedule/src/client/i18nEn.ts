@@ -76,7 +76,6 @@ export const DICT_EN = {
   'action.delete': 'Delete',
   'action.confirmDelete': 'Confirm delete',
   'action.cancel': 'Cancel',
-  'action.back': 'Back',
   'action.retry': 'Retry',
   'action.edit': 'Edit',
   'action.save': 'Save',
