@@ -8,6 +8,10 @@
  * 首页（或没有首页插件时的 chart）。两条合起来才同时满足「首开见首页」和
  * 「之后回到我在看的那页」。
  *
+ * 子插件页（自选/首页）的客户端入口比核心晚挂：落点那一刻导航表里往往只有
+ * core 的 chart。所以「上次那页还没注册」不能被当成「它没了」—— 先按第一项
+ * 显示，等它回来再补落，期间也不写默认页覆盖记录。
+ *
  * `chart` 同时是壳的初始值（`ui.ensure` 的旧语义）与「还没落点」的标记：
  * 一旦壳路径不是 `chart`，说明别的入口（宿主导航、页面自己）已经决定了落点，
  * 这里就不再抢。
@@ -60,10 +64,24 @@ export function adoptLandingPath(deps: {
   let userNavigated = false;
   /** 刚刚由这里写入、正在等壳回调的路径。 */
   let expected: string | undefined;
+  /** 存过、但还没注册的页面（子插件入口可能晚于落点到达）。 */
+  let pending: string | undefined;
+  let storageRead = false;
 
-  /** 把当前路径写回存储；只在落点之后、未 dispose 时生效。 */
+  /** 读一次记录；记录里的页面可能还没注册，先记在 `pending` 里等它。 */
+  const readStored = (): void => {
+    if (storageRead) return;
+    storageRead = true;
+    try {
+      pending = storage.read();
+    } catch {
+      pending = undefined;
+    }
+  };
+
+  /** 把当前路径写回存储；只在落点之后、未 dispose、记录还没有着落时生效。 */
   const persist = (): void => {
-    if (!landed || disposed) return;
+    if (!landed || disposed || pending !== undefined) return;
     storage.write(shell.getSnapshot().path);
   };
 
@@ -86,15 +104,12 @@ export function adoptLandingPath(deps: {
         landed = true;
         return;
       }
-      let stored: string | undefined;
-      try {
-        stored = storage.read();
-      } catch {
-        stored = undefined;
-      }
-      if (stored !== undefined && nav.has(stored)) {
+      readStored();
+      if (pending !== undefined && nav.has(pending)) {
+        const target = pending;
+        pending = undefined;
         landed = true;
-        adopt(stored);
+        adopt(target);
         return;
       }
       if (list[0] === undefined) return;
@@ -104,11 +119,18 @@ export function adoptLandingPath(deps: {
       return;
     }
     /*
-     * 已经落过点，但新的第一项比当前页更靠前（典型：核心先注册 chart，
-     * 首页随后以 order 0 到达）——只有「当初是按第一项落的」才允许改，
-     * 用户存过的页面与用户自己切过的页面都不抢。
+     * 已经落过点。存过的页面晚到就补落；它还没到时先让「更靠前的第一项」
+     * （典型：首页以 order 0 晚注册）顶一会儿，但它回来之后仍然优先。
      */
-    if (!chosenByDefault || userNavigated) return;
+    if (userNavigated) return;
+    if (pending !== undefined && nav.has(pending)) {
+      const target = pending;
+      pending = undefined;
+      chosenByDefault = false;
+      adopt(target);
+      return;
+    }
+    if (!chosenByDefault) return;
     const first = list[0];
     if (first === undefined || first.id === shell.getSnapshot().path) return;
     if ((first.order ?? 0) >= orderOf(shell.getSnapshot().path)) return;
@@ -121,6 +143,7 @@ export function adoptLandingPath(deps: {
       expected = undefined;
     } else if (landed) {
       userNavigated = true;
+      pending = undefined;
     }
     persist();
   });
