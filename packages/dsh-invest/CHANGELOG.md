@@ -56,6 +56,12 @@
   与 `instrument` 页面参数都接受 `name`。板块、海外指数这类没有目录/简况的标的打开后
   header 不再只显示裸代码。
 
+### Fixed
+
+- **标的目录索引不再写进真实 home**：`catalog.sqlite` 原先直接用 `homedir()` 拼，
+  设了 `DSH_HOME` 也会落到 `~/.dsh`。现在走 `host/paths.ts` 的 `globalCacheDir()`，
+  与其余全局库同一条规则：`$DSH_HOME/cache/dsh-invest/catalog.sqlite`。
+
 ### Changed
 
 - **标的搜索**：票据目录改为按 offset 翻完索引并显示预热状态，当前标的可标出，

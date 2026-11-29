@@ -34,7 +34,6 @@
  */
 
 import { randomBytes, randomUUID } from 'node:crypto';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket as WsWebSocket, WebSocketServer } from 'ws';
 import {
@@ -139,7 +138,7 @@ import { registerChartDocumentActions } from './host/charts/actions.ts';
 import { registerInvestSkills } from './host/skill.ts';
 import { registerOnboardingActions } from './host/onboarding/actions.ts';
 import { createOnboardingStore } from './host/onboarding/store.ts';
-import { dshHome, globalInvestDir, investDir } from './host/paths.ts';
+import { dshHome, globalCacheDir, globalInvestDir, investDir } from './host/paths.ts';
 import { registerTradingActions } from './host/trading/actions.ts';
 import { createFullAccessRule, createHumanApprovalRule, createRiskRuleRegistry, type RiskRuleRegistry } from './host/trading/risk.ts';
 import { createTradingRuntime, type TradingRuntime } from './host/trading/runtime.ts';
@@ -4786,7 +4785,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 但写进同一份索引 —— 目录是交易所的公开事实,不该每个工作区各存一遍。
    */
   const catalogIndex = createCatalogIndex({
-    file: join(homedir(), '.dsh', 'cache', 'dsh-invest', 'catalog.sqlite'),
+    file: join(globalCacheDir(), 'catalog.sqlite'),
     warn: (message) => log.warn(message),
   });
   const catalogWarmer = createCatalogWarmer({

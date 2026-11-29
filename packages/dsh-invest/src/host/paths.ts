@@ -1,5 +1,5 @@
 /**
- * 宿主路径规则里**跨模块共享**的那两条:投资数据根与 `DSH home`。
+ * 宿主路径规则里**跨模块共享**的那几条:投资数据根、`DSH home` 与插件自己的全局缓存。
  *
  * 端点记录(`$DSH_HOME/invest/hosts`)、行情湖(`$DSH_HOME/invest/lake`)与
  * 各模块的工作区数据必须落在同一套根下 —— 两个模块各写一遍 `DSH_HOME ?? ~/.dsh`,
@@ -45,4 +45,16 @@ export function dshHome(env: NodeJS.ProcessEnv = process.env): string {
  */
 export function globalInvestDir(env: NodeJS.ProcessEnv = process.env): string {
   return join(dshHome(env), 'invest');
+}
+
+/**
+ * 插件自己的全局缓存段。
+ *
+ * 与 `invest/` 分开是历史约定(`cache/dsh-invest/` 先于全局投资 home 存在),可删可重建;
+ * 根必须跟 {@link dshHome} 走,否则设了 `DSH_HOME` 之后缓存会落到用户的真实 home。
+ * @param env - 读 `DSH_HOME` 的环境;缺省是进程环境。
+ * @returns 绝对路径(不保证存在)。
+ */
+export function globalCacheDir(env: NodeJS.ProcessEnv = process.env): string {
+  return join(dshHome(env), 'cache', 'dsh-invest');
 }
