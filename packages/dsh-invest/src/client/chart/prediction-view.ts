@@ -1,0 +1,93 @@
+/**
+ * 预测市场的纯视图模型：同一 question 下的 outcome 分组。
+ *
+ * 目录只给 `description: "<question> · <outcome>"`；面板在不出核心的情况下
+ * 用它把同一市场的 outcome 行聚起来。没有 question 的行不属于任何组。
+ *
+ * @module dsh-invest/client/chart/prediction-view
+ */
+
+/** 目录里一条标的的最小形状。 */
+export interface PredictionSymbolRow {
+  readonly ticker: string;
+  readonly description?: string;
+  readonly type?: string;
+}
+
+/** 一个 outcome 的展示项。 */
+export interface PredictionOutcomeView {
+  readonly ticker: string;
+  readonly label: string;
+  readonly selected: boolean;
+}
+
+/** 一组同 question 的 outcome。 */
+export interface PredictionGroup {
+  readonly question: string;
+  readonly outcomes: readonly PredictionOutcomeView[];
+}
+
+/** 去掉 provider 前缀，留下源侧 ticker。 */
+export function tickerOfChartSymbol(symbol: string): string {
+  const at = symbol.indexOf(':');
+  return (at < 0 ? symbol : symbol.slice(at + 1)).trim();
+}
+
+/** 把 `question · outcome` 拆开；只认最后一个分隔符。 */
+function splitDescription(description: string | undefined): { question: string; outcome: string } | undefined {
+  if (description === undefined) return undefined;
+  const at = description.lastIndexOf(' · ');
+  if (at <= 0) return undefined;
+  const question = description.slice(0, at).trim();
+  const outcome = description.slice(at + 3).trim();
+  if (question === '' || outcome === '') return undefined;
+  return { question, outcome };
+}
+
+/**
+ * 按选中标的的 question 聚合 outcome。
+ * @param selectedSymbol - 当前图表标的（可带 provider 前缀）。
+ * @param rows - `market.symbols()` 的目录行。
+ * @returns 分组；找不到选中行或没有可展示 outcome 时 undefined。
+ */
+export function predictionGroupOf(
+  selectedSymbol: string,
+  rows: readonly PredictionSymbolRow[],
+): PredictionGroup | undefined {
+  const selectedTicker = tickerOfChartSymbol(selectedSymbol);
+  if (selectedTicker === '') return undefined;
+  const selected = rows.find((row) => row.ticker === selectedTicker);
+  if (selected === undefined) return undefined;
+  const head = splitDescription(selected.description);
+  if (head === undefined) return undefined;
+
+  const seen = new Set<string>();
+  const outcomes: PredictionOutcomeView[] = [];
+  for (const row of rows) {
+    const parsed = splitDescription(row.description);
+    if (parsed === undefined || parsed.question !== head.question) continue;
+    if (seen.has(row.ticker)) continue;
+    seen.add(row.ticker);
+    outcomes.push({
+      ticker: row.ticker,
+      label: parsed.outcome,
+      selected: row.ticker === selectedTicker,
+    });
+  }
+  if (outcomes.length === 0) return undefined;
+  outcomes.sort((left, right) => Number(right.selected) - Number(left.selected));
+  return { question: head.question, outcomes };
+}
+
+/**
+ * 取最后一根 finite close。
+ * @param bars - 按时间升序的 bars。
+ * @returns 概率；没有有效 close 时 undefined。
+ */
+export function lastProbabilityOf(bars: readonly { close: number }[]): number | undefined {
+  for (let index = bars.length - 1; index >= 0; index -= 1) {
+    const close = bars[index]?.close;
+    if (typeof close === 'number' && Number.isFinite(close)) return close;
+  }
+  return undefined;
+}
