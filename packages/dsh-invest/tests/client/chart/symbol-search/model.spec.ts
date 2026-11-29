@@ -57,6 +57,21 @@ describe('排序档位', () => {
   });
 });
 
+describe('预测市场', () => {
+  const rows = [
+    { ticker: '3215005', type: 'prediction', provider: 'polymarket', eventTitle: 'Fed Decision in December?', description: 'Fed decrease 50+ bps? · Yes', price: 0.68 },
+    { ticker: '3215005.1', type: 'prediction', provider: 'polymarket', eventTitle: 'Fed Decision in December?', description: 'Fed decrease 50+ bps? · No', price: 0.32 },
+  ];
+  it('事件标题也参与搜索（描述里没有事件标题）', () => {
+    expect(filterSymbols(rows, 'fed decision').map((row) => row.ticker)).toEqual(['3215005', '3215005.1']);
+  });
+  it('头像基础资产优先事件标题，其次问题，最后 ticker', () => {
+    expect(baseOf(rows[0]!)).toBe('Fed Decision in December?');
+    expect(baseOf({ ticker: '1', type: 'prediction', description: 'Who wins? · Yes' })).toBe('Who wins?');
+    expect(baseOf({ ticker: '1', type: 'prediction' })).toBe('1');
+  });
+});
+
 describe('行身份与去重', () => {
   it('provider 优先、prefix 兜底；key 是场馆+大写 ticker', () => {
     expect(venueOf({ prefix: 'NASDAQ', provider: 'fmp' })).toBe('NASDAQ');
@@ -67,10 +82,16 @@ describe('行身份与去重', () => {
     expect(dedupeSymbols([injected, ...crypto])).toHaveLength(4);
     expect(dedupeSymbols([injected, ...crypto])[0]).toBe(injected);
   });
-  it('crypto 页签收 futures，stocks 只认 stock，all 不筛', () => {
-    const rows = [{ ticker: 'A', type: 'stock' }, { ticker: 'B', type: 'etf' }, { ticker: 'C', type: 'futures' }];
+  it('crypto 页签收 futures，stocks 只认 stock，predictions 只认 prediction，all 不筛', () => {
+    const rows = [
+      { ticker: 'A', type: 'stock' },
+      { ticker: 'B', type: 'etf' },
+      { ticker: 'C', type: 'futures' },
+      { ticker: 'D', type: 'prediction' },
+    ];
     expect(rowsOfTab(rows, 'crypto').map((r) => r.ticker)).toEqual(['C']);
     expect(rowsOfTab(rows, 'stocks').map((r) => r.ticker)).toEqual(['A']);
+    expect(rowsOfTab(rows, 'predictions').map((r) => r.ticker)).toEqual(['D']);
     expect(rowsOfTab(rows, 'all')).toBe(rows);
   });
 });

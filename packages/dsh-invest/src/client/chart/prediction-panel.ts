@@ -9,7 +9,7 @@
 
 import type { ChartPanelContribution, PanelApi } from '../../shared/chart-contributions/types.ts';
 import { domIdOf } from '../../shared/chart-contributions/ids.ts';
-import { lastProbabilityOf, predictionGroupOf, tickerOfChartSymbol, type PredictionOutcomeView } from './prediction-view.ts';
+import { lastProbabilityOf, predictionGroupOf, probabilityText, tickerOfChartSymbol, type PredictionOutcomeView } from './prediction-view.ts';
 import { venueOfChartSymbol } from './prediction.ts';
 
 /** 控制器在当前标的上应该对面板做什么。 */
@@ -37,12 +37,6 @@ const STYLE = `
 .dsh-invest-prediction-muted { color: color-mix(in srgb, currentColor 55%, transparent); }
 .dsh-invest-prediction-retry { align-self: flex-start; padding: 3px 8px; border: 1px solid currentColor; border-radius: 4px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 `;
-
-function probabilityText(value: number | undefined): string {
-  if (value === undefined || !Number.isFinite(value)) return '—';
-  const percent = value * 100;
-  return `${percent < 1 ? percent.toFixed(1) : Math.round(percent)}%`;
-}
 
 function textOf(locale: 'zh' | 'en'): {
   loading: string;

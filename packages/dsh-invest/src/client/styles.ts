@@ -16995,6 +16995,26 @@ const CSS = `
   white-space: nowrap;
 }
 
+/* 预测市场:主行是事件标题(普通句式,不能按 ticker 强制大写),概率靠右。 */
+.dsh-invest-symbol-search-row[data-prediction="1"] .dsh-invest-symbol-search-ticker {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-transform: none;
+}
+
+.dsh-invest-symbol-search-prob {
+  flex: none;
+  min-width: 42px;
+  margin-left: auto;
+  color: var(--dsw-alias-label-primary, inherit);
+  font-family: var(--dsh-invest-mono, monospace);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-align: right;
+}
+
 .dsh-invest-symbol-search-badge {
   flex: none;
   padding: 2px 8px;

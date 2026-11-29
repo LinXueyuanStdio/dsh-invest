@@ -45,6 +45,7 @@ function rowTypeOf(kind: string | undefined): string {
   if (kind === 'perp') return 'futures';
   if (kind === 'spot') return 'crypto';
   if (kind === 'hk' || kind === 'ashare') return 'stock';
+  if (kind === 'prediction') return 'prediction';
   return '';
 }
 

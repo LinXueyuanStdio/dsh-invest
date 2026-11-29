@@ -25,10 +25,17 @@ export interface SymbolRow {
   readonly group?: string;
   /** 组内被 root 选中时加载的那个成员。 */
   readonly default?: boolean;
+  /** 预测市场事件(Polymarket 目录行带这些字段;其它源没有)。 */
+  readonly eventId?: string;
+  readonly eventTitle?: string;
+  readonly outcomeIndex?: number;
+  /** 当前价/概率(0–1);预测市场用它显示概率。 */
+  readonly price?: number;
 }
 
 /** 资产类页签。 */
-export type SymbolTab = 'all' | 'stocks' | 'etfs' | 'crypto' | 'futures' | 'forex' | 'commodities';
+export type SymbolTab =
+  | 'all' | 'stocks' | 'etfs' | 'crypto' | 'futures' | 'forex' | 'commodities' | 'predictions';
 
 /** 页签定义;`labelKey` 是字典 key,弹窗按当前语言翻译。 */
 export const SYMBOL_TABS = [
@@ -39,6 +46,7 @@ export const SYMBOL_TABS = [
   { id: 'futures', labelKey: 'symbolSearch.tab.futures' },
   { id: 'forex', labelKey: 'symbolSearch.tab.forex' },
   { id: 'commodities', labelKey: 'symbolSearch.tab.commodities' },
+  { id: 'predictions', labelKey: 'symbolSearch.tab.predictions' },
 ] as const satisfies readonly { readonly id: SymbolTab; readonly labelKey: string }[];
 
 /** 每个页签收的 descriptor `type`。`crypto` 的期货特例在 {@link rowsOfTab} 里。 */
@@ -49,6 +57,7 @@ export const TAB_TYPES: Readonly<Record<Exclude<SymbolTab, 'all'>, readonly stri
   futures: ['futures', 'root'],
   forex: ['forex'],
   commodities: ['commodity'],
+  predictions: ['prediction'],
 };
 
 /**
@@ -170,7 +179,10 @@ export function filterSymbols(
     const ticker = row.ticker.toUpperCase();
     if (ticker.startsWith(needle)) prefix.push(row);
     else if (ticker.includes(needle)) substring.push(row);
-    else if ((row.description ?? '').toUpperCase().includes(needle)) described.push(row);
+    else if (
+      (row.description ?? '').toUpperCase().includes(needle)
+      || (row.eventTitle ?? '').toUpperCase().includes(needle)
+    ) described.push(row);
     else if (scope === null && (
       (venueOf(row)?.toLowerCase().includes(lower) ?? false)
       || (row.provider?.toLowerCase().includes(lower) ?? false)
@@ -215,7 +227,20 @@ export function avatarColor(ticker: string): string {
  * @param row - 一行标的。
  * @returns 基础资产代码。
  */
-export function baseOf(row: Pick<SymbolRow, 'ticker' | 'description'>): string {
+export function baseOf(
+  row: Pick<SymbolRow, 'ticker' | 'description' | 'type' | 'eventTitle'>,
+): string {
+  /*
+   * 预测市场的 ticker 是市场 id;头像优先事件标题,其次问题 —— 按 `/` 拆描述会把
+   * 「问题 · outcome」整句当成基础资产,同一事件的所有 outcome 又长得一样。
+   */
+  if ((row.type ?? '').toLowerCase() === 'prediction') {
+    const title = row.eventTitle?.trim();
+    if (title !== undefined && title !== '') return title;
+    const question = row.description?.split(' · ')[0]?.trim();
+    if (question !== undefined && question !== '') return question;
+    return row.ticker;
+  }
   const fromDescription = row.description?.split('/')[0]?.trim();
   if (fromDescription !== undefined && fromDescription !== '') {
     return fromDescription.replace(/\s+Perpetual$/i, '');

@@ -73,7 +73,7 @@ describe('弹窗骨架', () => {
 });
 
 describe('页签', () => {
-  it('七个资产类页签，crypto 收 futures，切换立即重算', () => {
+  it('八个资产类页签，crypto 收 futures，切换立即重算', () => {
     const rows = [
       { ticker: 'BTCUSDT', provider: 'binance', type: 'crypto' },
       { ticker: 'AAPL', provider: 'fmp', type: 'stock' },
@@ -85,7 +85,7 @@ describe('页签', () => {
     expect(tabs.map((el) => el.textContent)).toEqual([
       'symbolSearch.tab.all', 'symbolSearch.tab.stocks', 'symbolSearch.tab.etfs',
       'symbolSearch.tab.crypto', 'symbolSearch.tab.futures', 'symbolSearch.tab.forex',
-      'symbolSearch.tab.commodities',
+      'symbolSearch.tab.commodities', 'symbolSearch.tab.predictions',
     ]);
     (tabs[3] as HTMLButtonElement).click();
     expect([...document.querySelectorAll('.dsh-invest-symbol-search-ticker')].map((el) => el.textContent))
@@ -162,6 +162,59 @@ describe('行', () => {
     });
     open.open();
     expect(document.querySelector('.dsh-invest-symbol-search-row')!.getAttribute('data-current')).toBe('1');
+  });
+});
+
+describe('预测市场', () => {
+  const prediction = {
+    ticker: '3215005',
+    provider: 'polymarket',
+    type: 'prediction',
+    eventId: 'fed-decision',
+    eventTitle: 'Fed Decision in December?',
+    description: 'Fed decrease 50+ bps? · Yes',
+    outcomeIndex: 0,
+    price: 0.68,
+  };
+
+  it('预测页签只收 prediction；主行用事件标题并显示概率', () => {
+    open = createSymbolSearch({
+      t: () => t,
+      source: () => [prediction, { ticker: 'BTCUSDT', provider: 'binance', type: 'crypto' }],
+      onSelect: () => {},
+    });
+    open.open();
+    const tabs = [...document.querySelectorAll('.dsh-invest-symbol-search-tab')];
+    (tabs[7] as HTMLButtonElement).click();
+    const rows = [...document.querySelectorAll('.dsh-invest-symbol-search-row')];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.querySelector('.dsh-invest-symbol-search-ticker')!.textContent).toBe('Fed Decision in December?');
+    expect(rows[0]!.querySelector('.dsh-invest-symbol-search-desc')!.textContent).toBe('Fed decrease 50+ bps? · Yes');
+    expect(rows[0]!.querySelector('.dsh-invest-symbol-search-prob')!.textContent).toBe('68%');
+    expect(rows[0]!.getAttribute('data-prediction')).toBe('1');
+  });
+
+  it('按事件标题搜到所有 outcome（描述里没有事件标题）', () => {
+    open = createSymbolSearch({
+      t: () => t,
+      source: () => [
+        prediction,
+        { ...prediction, ticker: '3215005.1', description: 'Fed decrease 50+ bps? · No', outcomeIndex: 1, price: 0.32 },
+      ],
+      onSelect: () => {},
+    });
+    open.open('fed decision');
+    expect([...document.querySelectorAll('.dsh-invest-symbol-search-row')]).toHaveLength(2);
+  });
+
+  it('中文名取前两个汉字，不再是问号', () => {
+    open = createSymbolSearch({
+      t: () => t,
+      source: () => [{ ticker: '600519', provider: 'tencent', type: 'stock', description: '贵州茅台' }],
+      onSelect: () => {},
+    });
+    open.open();
+    expect(document.querySelector('.dsh-invest-symbol-search-avatar')!.textContent).toBe('贵州');
   });
 });
 
