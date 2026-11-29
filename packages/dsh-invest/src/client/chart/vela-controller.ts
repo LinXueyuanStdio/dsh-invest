@@ -76,6 +76,7 @@ import { createMarksApi } from './contributions/marks.ts';
 import { readDocumentTheme, type VelaThemeName } from './theme.ts';
 import { ensureVelaLocales, velaLocaleOf } from './vela-locale.ts';
 import { createSymbolLabels, type SymbolLabels } from './symbol-labels.ts';
+import { bareTickerOf } from './venue-market.ts';
 import { createSymbolSearch, type SymbolSearchHandle } from './symbol-search/dialog.ts';
 import { catalogIcons, catalogRows } from './symbol-search/source.ts';
 import type { SymbolRow } from './symbol-search/model.ts';
@@ -991,7 +992,16 @@ export function createVelaController(
             return (rows) => composeRanking(list, warnContribution)(rows) as readonly SymbolRow[];
           },
           iconFor: iconOf,
-          current: () => cell?.symbol ?? '',
+          /*
+           * 文档里的标的是 `VENUE:MARKET:TICKER`(默认 `BINANCE:spot:BTC/USDT`),
+           * 行的身份是 `provider:ticker`;先让 Vela 解析再拼，避免多一段 market
+           * 时当前行永远标不出来。
+           */
+          current: () => {
+            const symbol = cell?.symbol ?? '';
+            const resolved = catalog().resolve(symbol);
+            return resolved === null ? bareTickerOf(symbol) : `${resolved.provider}:${bareTickerOf(symbol)}`;
+          },
           // 侧栏宽度不跟视口走:量图表容器。宽度为 0(还没布局)时按宽档处理。
           compact: () => {
             const width = root?.clientWidth ?? 0;

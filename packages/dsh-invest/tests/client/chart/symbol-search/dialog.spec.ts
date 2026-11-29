@@ -499,3 +499,77 @@ describe('行描述兜底、坏图标缓存与窄档判据', () => {
     expect(document.querySelector('.dsh-invest-symbol-search-layer')!.getAttribute('data-mode')).toBe('wide');
   });
 });
+
+describe('M1：显式提交 / 当前项 / 页签收敛 / 失败重试', () => {
+  it('commit 覆盖提交形态：行身份仍带场馆，提交可以只给 ticker', () => {
+    const picked: string[] = [];
+    open = createSymbolSearch({
+      t: () => t,
+      source: () => [{ ticker: 'BTC/USDT', provider: 'binance' }],
+      commit: (row) => row.ticker,
+      onSelect: (symbol) => { picked.push(symbol); },
+    });
+    open.open();
+    (document.querySelector('.dsh-invest-symbol-search-row') as HTMLElement).click();
+    expect(picked).toEqual(['BTC/USDT']);
+  });
+
+  it('没有场馆的行按 ticker 认当前项（执行票据）', () => {
+    open = createSymbolSearch({
+      t: () => t,
+      source: () => [{ ticker: 'BTC/USDT' }],
+      current: () => 'BTC/USDT',
+      onSelect: () => {},
+    });
+    open.open();
+    expect(document.querySelector('.dsh-invest-symbol-search-row')!.getAttribute('data-current')).toBe('1');
+  });
+
+  it('池里没有的资产类页签隐藏；当前页签失效时回落全部', () => {
+    const rows: Array<{ ticker: string; provider: string; type: string }> = [
+      { ticker: 'BTCUSDT', provider: 'binance', type: 'crypto' },
+    ];
+    open = createSymbolSearch({ t: () => t, source: () => rows, onSelect: () => {} });
+    open.open();
+    const visible = (): string[] => [...document.querySelectorAll<HTMLElement>('.dsh-invest-symbol-search-tab')]
+      .filter((node) => !node.hidden)
+      .map((node) => node.textContent ?? '');
+    expect(visible()).toEqual(['symbolSearch.tab.all', 'symbolSearch.tab.crypto']);
+    ([...document.querySelectorAll<HTMLElement>('.dsh-invest-symbol-search-tab')][3] as HTMLButtonElement).click();
+    expect(visible()).toEqual(['symbolSearch.tab.all', 'symbolSearch.tab.crypto']);
+
+    rows[0] = { ticker: 'AAPL', provider: 'fmp', type: 'stock' };
+    const input = document.querySelector('.dsh-invest-symbol-search-input') as HTMLInputElement;
+    input.value = '';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(visible()).toEqual(['symbolSearch.tab.all', 'symbolSearch.tab.stocks']);
+    const all = [...document.querySelectorAll<HTMLElement>('.dsh-invest-symbol-search-tab')]
+      .find((node) => node.dataset['tab'] === 'all')!;
+    expect(all.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('读取失败显示错误与重试；重试成功后出结果', async () => {
+    let failed = true;
+    const rows: Array<{ ticker: string; provider: string }> = [];
+    open = createSymbolSearch({
+      t: () => t,
+      source: () => rows,
+      ready: () => Promise.resolve(),
+      error: () => failed,
+      retry: async () => {
+        failed = false;
+        rows.push({ ticker: 'BTCUSDT', provider: 'binance' });
+      },
+      onSelect: () => {},
+    });
+    open.open();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(document.querySelector('.dsh-invest-symbol-search-empty')!.textContent).toBe('symbolSearch.error');
+    const retry = document.querySelector('.dsh-invest-symbol-search-retry') as HTMLButtonElement;
+    expect(retry.textContent).toBe('symbolSearch.retry');
+    retry.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(document.querySelectorAll('.dsh-invest-symbol-search-row')).toHaveLength(1);
+    expect(document.querySelector('.dsh-invest-symbol-search-empty')).toBeNull();
+  });
+});
