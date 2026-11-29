@@ -12,6 +12,12 @@ import { domIdOf } from '../../shared/chart-contributions/ids.ts';
 import { lastProbabilityOf, predictionGroupOf, type PredictionOutcomeView } from './prediction-view.ts';
 import { venueOfChartSymbol } from './prediction.ts';
 
+/** 控制器在当前标的上应该对面板做什么。 */
+export function predictionPanelAction(isPrediction: boolean, opened: boolean): 'open' | 'close' | 'none' {
+  if (isPrediction) return opened ? 'none' : 'open';
+  return opened ? 'close' : 'none';
+}
+
 /** 面板的注册 id；控制器用它开关面板。 */
 export const PREDICTION_PANEL_CONTRIBUTION_ID = 'dsh-invest:prediction';
 /** Vela DOM 里的面板 id。 */

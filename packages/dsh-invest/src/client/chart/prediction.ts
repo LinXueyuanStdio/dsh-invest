@@ -31,6 +31,23 @@ export function venueOfChartSymbol(symbol: string): string {
   return at < 0 ? '' : symbol.slice(0, at).trim().toLowerCase();
 }
 
+/** 安装概率轴需要的 renderer 面。 */
+export interface PredictionAxisRenderer {
+  set(
+    feature: 'priceAxisTicks',
+    value: ((ctx: PredictionAxisContext) => readonly PredictionAxisTick[] | null) | null,
+  ): void;
+}
+
+/**
+ * 安装/撤销概率轴。
+ * @param renderer - Vela renderer。
+ * @param enabled - 当前标的是否 prediction。
+ */
+export function setPredictionAxis(renderer: PredictionAxisRenderer, enabled: boolean): void {
+  renderer.set('priceAxisTicks', enabled ? predictionAxisTicks : null);
+}
+
 /**
  * 预测市场的 0–100% 概率刻度。
  *
