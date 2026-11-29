@@ -81,10 +81,10 @@
 <main>
 
 <h1>标的搜索深度优化</h1>
-<p class="meta">dsh-invest · 2026-11-29 · 计划 v1 · 对象：<code>createSymbolSearch</code></p>
+<p class="meta">dsh-invest · 2026-11-29 · 计划 v2（优先级已定） · 对象：<code>createSymbolSearch</code></p>
 
 <div class="banner">
-  <b>一句话：</b>先把「搜不到 / 当前标的标不出 / 部分目录当完整」这三类真问题修掉，再把长列表从全量重画改成可虚拟化、可复用、可懒加载的列表，最后才动图表顶栏入口和四套搜索的统一。入口收益最大，但依赖 Vela 的可替换缝，单独作为一条轨道。
+  <b>一句话：</b>先把「搜不到 / 当前标的标不出 / 部分目录当完整」这三类真问题修掉，再把长列表从全量重画改成可虚拟化、可复用、可懒加载的列表，最后抽共享的 catalog 客户端。图表顶栏入口（M4）<b>暂缓</b>；统一范围限定在 <code>createSymbolSearch</code> 与现有三个入口，不并入自选添加/下载选择器。
 </div>
 
 <nav class="toc">
@@ -112,11 +112,11 @@
     <p>长列表：虚拟化/行复用、输入 debounce、懒图标、缓存场馆与分组索引。用 40k 行做验收，而不是靠体感。</p>
   </div>
   <div class="card">
-    <h4>最后动什么</h4>
-    <p>图表顶栏/移动/打字/告警四个入口，以及四套搜索的统一。入口依赖 Vela，统一依赖前两步的契约稳定。</p>
+    <h4>暂缓什么</h4>
+    <p>图表顶栏/移动/打字/告警四个入口（M4）暂缓；统一只做 <code>createSymbolSearch</code> 与票据的数据层，不并入自选添加/下载选择器。</p>
   </div>
 </div>
-<p class="note">本计划覆盖上一轮审计的全部条目；<b>“都要做”已确认</b>，这里只排先后。推荐顺序是 M0 → M1 → M2 → M3 → M4 → M5，M4 的上游探路在 M0 就启动。</p>
+<p class="note">本计划覆盖上一轮审计的全部条目；<b>“都要做”已确认</b>，但 2026-11-29 的三问把范围收敛为：<b>M1 → M2 → M3 → M5</b>，M4（图表主入口）<b>暂缓</b>，统一不并入自选添加/下载选择器。M0 只做基线与护栏。</p>
 
 <h2 id="scope">1. 对象与边界</h2>
 <p><b>本轮对象</b>是 <code>createSymbolSearch</code> 及其三个真实入口：</p>
@@ -125,7 +125,7 @@
   <li>执行票据的 <code>openSymbolPicker</code>（<a href="../../packages/dsh-invest/src/client/symbol-picker.ts#L114">symbol-picker.ts:114</a>）。</li>
   <li>图表贡献 API 的 <code>openSymbolSearch</code>（<a href="../../packages/dsh-invest/src/client/chart/vela-controller.ts#L1015">vela-controller.ts:1015</a>）。</li>
 </ul>
-<p><b>明确不在本轮对象里</b>（除非后续确认）：自选页的「添加标的」多选弹窗 <code>add-symbol-dialog.tsx</code>、下载页的 <code>SymbolPickerDialog</code>、Vela 内置 <code>SymbolPicker</code> 本体的重写。它们是另外的数据路径和交互模型；本轮只在 M5 讨论“抽共享层”是否值得。</p>
+<p><b>明确不在本轮对象里</b>（2026-11-29 已确认）：自选页的「添加标的」多选弹窗 <code>add-symbol-dialog.tsx</code>、下载页的 <code>SymbolPickerDialog</code>、Vela 内置 <code>SymbolPicker</code> 本体的重写。它们是另外的数据路径和交互模型；M5 只抽 <code>createSymbolSearch</code> 与票据的共享层，不把这些并入。</p>
 <p><b>不改变</b>：图表持久化的 <code>provider:TICKER</code> 形态、执行票据提交裸 ticker 的契约、宿主目录索引的 schema、导航结构。</p>
 
 <h2 id="now">2. 现状：四套搜索，三种数据路径</h2>
@@ -185,17 +185,17 @@
     <tr><td><span class="pill p0">P0</span></td><td>数据正确性与失败态</td><td>高：搜不到、标不出、失败无提示</td><td>低：局部行为，可单测</td><td>无</td><td>M1</td></tr>
     <tr><td><span class="pill p1">P1</span></td><td>长列表性能</td><td>高：每键重画、滚动越长越卡</td><td>中：虚拟化 + ARIA 交互</td><td>M1 的契约拆分</td><td>M2</td></tr>
     <tr><td><span class="pill p2">P2</span></td><td>搜索质量与结果表达</td><td>中高：找不到、不知道为什么命中</td><td>中：排序/归一化/最近记录</td><td>M2 的列表渲染</td><td>M3</td></tr>
-    <tr><td><span class="pill p3">P3</span></td><td>图表主入口覆盖</td><td>最高：决定大多数用户是否用得到</td><td>高：Vela 内部 / DOM 耦合</td><td>上游或 attachment 方案</td><td>M4</td></tr>
-    <tr><td><span class="pill p3">P3</span></td><td>四套搜索统一 / 维护</td><td>低（间接：一致性、可维护性）</td><td>高：跨包重构</td><td>M1–M4 的契约</td><td>M5</td></tr>
+    <tr><td><span class="pill p3">P3</span></td><td>图表主入口覆盖</td><td>最高：决定大多数用户是否用得到</td><td>高：Vela 内部 / DOM 耦合</td><td>上游或 attachment 方案</td><td><b>M4（暂缓）</b></td></tr>
+    <tr><td><span class="pill p3">P3</span></td><td>共享 catalog 层 / 维护</td><td>低（间接：一致性、可维护性）</td><td>中：收敛 createSymbolSearch + 票据</td><td>M1–M3 的契约</td><td>M5</td></tr>
   </tbody>
 </table>
 </div>
 
-<h3>3.3 推荐顺序（待拍板）</h3>
+<h3>3.3 已定顺序（2026-11-29）</h3>
 <div class="banner">
-  <b>M0 基线</b> → <b>M1 正确性</b> → <b>M2 性能</b> → <b>M3 搜索质量</b> → <b>M4 入口</b> → <b>M5 统一</b>。M4 的上游 issue/PR 在 M0 就发，不占实现顺序。
+  <b>M0 基线</b> → <b>M1 正确性</b> → <b>M2 性能</b> → <b>M3 搜索质量</b> → <b>M5 统一</b>。<b>M4 入口暂缓</b>；本轮不替换图表顶栏/移动/打字/告警，也不并入自选添加/下载选择器。
 </div>
-<p class="note">理由：入口替换如果把一个仍有「搜不到/标不出」问题的弹窗端到主流程，会把局部缺陷放大成主路径回归；性能与搜索质量的改动又会重写列表渲染，先做入口会返工。M5 放最后，是因为现在还没有足够证据决定共享层的边界。</p>
+<p class="note">理由：M1 是用户能直接感知的正确性修复，风险最低，也为后续拆「身份/提交」打契约；M2/M3 会重写列表渲染，先做入口会返工；M5 放最后，是因为共享层的边界要等 M1–M3 的真实契约稳定。M4 暂缓不等于放弃：上游缝、移动底栏、图上打字都留在 backlog（E1），等前三个里程碑稳定后再单独立项。</p>
 
 <h2 id="milestones">4. 里程碑</h2>
 
@@ -206,7 +206,7 @@
     <li>建立性能夹具：10k / 40k 合成行 + 一份真实目录快照（或脱敏 fixture）；记录过滤、首屏渲染、滚动追加、输入到上屏的基线。</li>
     <li>把当前审计里的关键行为写成失败用例：票据当前标记、2000 行外命中、部分索引、失败重试、中文首字母、空页签。</li>
     <li>截取三张基线图：图表自选面板打开、执行票据打开、窄屏/触屏打开。</li>
-    <li>发 Vela 上游 issue/PR：询问 <code>symbol</code> composite 是否有计划暴露「可替换 picker / 只替换结果源」的缝；记录版本与回复。</li>
+    <li>记录入口暂缓的决定与恢复条件（M1–M3 完成、上游缝可用、或产品重新排期），写进本文件而不是口头约定。</li>
   </ul>
   <p><b>验收</b>：<code>pnpm --filter dsh-invest exec vitest run tests/client/chart/symbol-search tests/client/symbol-picker.spec.ts</code> 仍全绿；新增基线用例按预期失败；基线数字写回本文档。</p>
 </section>
@@ -258,8 +258,9 @@
 </section>
 
 <section class="milestone">
-  <h3>M4 · 图表主入口覆盖</h3>
-  <p class="meta"><span class="pill p3">P3</span> 粗估 L（2–5 天 + 上游等待） · 依赖 M2/M3 · 方案待拍板</p>
+  <h3>M4 · 图表主入口覆盖（暂缓）</h3>
+  <p class="meta"><span class="pill p3">P3</span> 粗估 L（2–5 天 + 上游等待） · 依赖 M2/M3 · <b>2026-11-29 决定暂缓，不在本轮执行</b></p>
+  <div class="warn"><b>状态：暂缓。</b>保留这条轨道是为了不把选项丢掉；恢复条件：M1–M3 完成且稳定、Vela 出现可替换缝、或产品重新排期。本轮不因为入口而改动 Vela 或顶栏 DOM。</div>
   <div class="table-wrap">
   <table>
     <thead><tr><th>方案</th><th>做法</th><th>优点</th><th>代价</th></tr></thead>
@@ -275,10 +276,10 @@
 </section>
 
 <section class="milestone">
-  <h3>M5 · 统一与维护</h3>
-  <p class="meta"><span class="pill p3">P3</span> 粗估 L（3–5 天） · 依赖 M1–M4 · 范围待拍板</p>
+  <h3>M5 · 共享 catalog 层与维护</h3>
+  <p class="meta"><span class="pill p3">P3</span> 粗估 L（3–5 天） · 依赖 M1–M3 · 范围已定：只服务 <code>createSymbolSearch</code> 与票据</p>
   <ul class="checklist">
-    <li>抽共享的 catalog search 客户端/结果列表：先服务 <code>createSymbolSearch</code> 与票据，再评估是否接自选添加/下载选择器。</li>
+    <li>抽共享的 catalog search 客户端/结果列表：只服务 <code>createSymbolSearch</code> 与票据；自选添加/下载选择器不并入。</li>
     <li>去掉 <code>symbol-picker.ts</code> 里重复的 wire 解析与 <code>dedupe</code>，复用 <code>CatalogRowInfo</code> 形状。</li>
     <li>Vela 0.10.19 对账：<code>type()</code> 打字预填、异步 ranking、<code>shown</code> 守卫、<code>Dialog</code> 焦点/主题壳；决定跟上游还是继续 fork。</li>
     <li>更新 <code>THIRD-PARTY-NOTICES.md</code>、CHANGELOG、以及本目录的验收记录。</li>
@@ -287,7 +288,7 @@
 </section>
 
 <h2 id="backlog">5. 全量 backlog</h2>
-<p class="note">S ≤ 0.5 天；M 0.5–1.5 天；L 1.5–3 天；XL &gt; 3 天。估算只用于排序，不作为承诺。</p>
+<p class="note">S ≤ 0.5 天；M 0.5–1.5 天；L 1.5–3 天；XL &gt; 3 天。估算只用于排序，不作为承诺。E1 暂缓；X1 只覆盖 <code>createSymbolSearch</code> 与票据。</p>
 <div class="table-wrap">
 <table>
   <thead><tr><th>ID</th><th>问题</th><th>证据</th><th>优先级</th><th>里程碑</th><th>规模</th></tr></thead>
@@ -376,12 +377,12 @@
   <li><b>文档位置</b>：本文件 <code>docs/symbol-search/index.html</code>。</li>
   <li><b>先排优先级再问</b>：本页的顺序是推荐值，等问题回答后回填。</li>
 </ul>
-<h3>推荐但待拍板</h3>
+<h3>已定（2026-11-29 问询）</h3>
 <ul>
-  <li><b>顺序</b>：M0 → M1 → M2 → M3 → M4 → M5；M4 上游探路在 M0 启动。</li>
-  <li><b>入口</b>：双轨（先提 Vela 上游，同时准备 attachment 兜底）或只等上游；不在 M2 之前替换主入口。</li>
-  <li><b>统一范围</b>：M5 先统一 <code>createSymbolSearch</code> 与票据的数据层；自选添加/下载选择器是否并入另议。</li>
-  <li><b>性能口径</b>：40k 行；桌面输入到上屏 ≤ 2 帧；移动无 &gt;50ms 长任务；DOM 行 ≤ 150。</li>
+  <li><b>第一仗</b>：M1 正确性与数据完整性。先修票据搜不到/标不出/失败无重试，再进性能。</li>
+  <li><b>入口</b>：暂不动图表顶栏/移动/打字/告警，继续用 Vela 内置 picker；M4 保留但不在本轮。</li>
+  <li><b>统一范围</b>：只做 <code>createSymbolSearch</code> 及现有三个入口；自选添加/下载选择器不并入。</li>
+  <li><b>性能口径</b>（仍按默认）：40k 行；桌面输入到上屏 ≤ 2 帧；移动无 &gt;50ms 长任务；DOM 行 ≤ 150。</li>
 </ul>
 <h3>难以回退</h3>
 <ul>
@@ -415,17 +416,16 @@
   </div>
 </div>
 
-<h2 id="open">10. 开放问题</h2>
-<p>下面三个问题会改变顺序或范围，已经在对话里用 ask user question 提出；回答后回填本节和 3.3。</p>
+<h2 id="open">10. 已答问题（2026-11-29）</h2>
 <ol>
-  <li><b>第一仗</b>：M1 正确性 / M2 性能 / M4 入口 / M3 搜索质量，先做哪个？</li>
-  <li><b>入口方式</b>：等 Vela 上游缝、做本仓 attachment、双轨，还是暂不动入口？</li>
-  <li><b>统一范围</b>：只做 <code>createSymbolSearch</code> 及三个入口，还是把自选添加/下载选择器也并进来？</li>
+  <li><b>第一仗</b>：M1 正确性与数据完整性。</li>
+  <li><b>入口方式</b>：暂不动入口；M4 暂缓，图表继续用 Vela 内置 picker。</li>
+  <li><b>统一范围</b>：只做 <code>createSymbolSearch</code> 及现有三个入口；自选添加/下载选择器不并入。</li>
 </ol>
 <p class="note">性能口径与验收默认按第 8 节执行；如果不同意，在回答里直接说，我改文档。</p>
 
 <footer>
-  dsh-invest · docs/symbol-search/index.html · 2026-11-29 · 计划 v1（优先级待确认）
+  dsh-invest · docs/symbol-search/index.html · 2026-11-29 · 计划 v2（M1 先行；M4 暂缓）
 </footer>
 
 </main>
