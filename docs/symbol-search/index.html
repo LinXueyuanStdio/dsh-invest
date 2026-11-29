@@ -116,7 +116,7 @@
     <p>图表顶栏/移动/打字/告警四个入口（M4）暂缓；统一只做 <code>createSymbolSearch</code> 与票据的数据层，不并入自选添加/下载选择器。</p>
   </div>
 </div>
-<p class="note">本计划覆盖上一轮审计的全部条目；<b>“都要做”已确认</b>，但 2026-11-29 的三问把范围收敛为：<b>M1 → M2 → M3 → M5</b>，M4（图表主入口）<b>暂缓</b>，统一不并入自选添加/下载选择器。M0 只做基线与护栏。</p>
+<p class="note">本计划覆盖上一轮审计的全部条目；<b>“都要做”已确认</b>（C4 已由 3a756a0a 完成），但 2026-11-29 的三问把范围收敛为：<b>M1 → M2 → M3 → M5</b>，M4（图表主入口）<b>暂缓</b>，统一不并入自选添加/下载选择器。M0 只做基线与护栏。</p>
 
 <h2 id="scope">1. 对象与边界</h2>
 <p><b>本轮对象</b>是 <code>createSymbolSearch</code> 及其三个真实入口：</p>
@@ -221,8 +221,8 @@
       <tr><td>M1.1</td><td>拆开「行身份」与「提交形态」：<code>SymbolRow</code> 增加/复用 <code>venue</code>，<code>commitOf</code> 走独立回调或 <code>bare</code> 选项。</td><td>票据行没有 provider/prefix，<code>symbolKey</code> 得到 <code>:BTC/USDT</code>，当前标记永远不命中。</td><td>票据打开时当前行有 <code>data-current</code>；提交仍是裸 ticker；图表提交仍是 <code>provider:TICKER</code>。</td></tr>
       <tr><td>M1.2</td><td>票据目录改成服务端查询：<code>q</code> + <code>offset</code> + <code>total</code>，过期响应丢弃；保留 <code>/symbols</code> 兜底。</td><td><code>limit=2000</code> 是硬上限，A 股/FMP 等源后面的标的永远搜不到；部分索引还会被当成完整目录。</td><td>构造 5000 行目录，搜第 4000 行的标的能命中；索引 warm 中显示“还在加载”而不是静默截断。</td></tr>
       <tr><td>M1.3</td><td>失败态：<code>catalogOf</code> 不再把异常折成空数组；弹窗显示可重试错误，重试重新发请求。</td><td>现在网络失败与“没有这个标的”长得一样，违反数据态约定。</td><td>模拟 500/网络错误：显示错误 + 重试；重试成功后列表出现。</td></tr>
-      <tr><td>M1.4</td><td>中文首字母：保留 CJK 首字（至少第一个字素），不再只留 A–Z/0–9。</td><td>A 股 description 是中文、股票无 icon 模板 → 头像是 <code>?</code>。</td><td>贵州茅台显示“贵”，AAPL 仍显示“AA”。</td></tr>
-      <tr><td>M1.5</td><td>页签按当前池的可用类型收敛；带作用域打开时，空页签回落到「全部」。</td><td>七个固定页签会给出误导性空态；上次停在 ETF、这次 <code>binance:</code> 打开就是空屏。</td><td>只有 crypto 的池不显示股票/ETF/Forex 页签；带 scope 打开不会落在空页签。</td></tr>
+      <tr><td>M1.4</td><td><b>已完成（3a756a0a）</b>：中文首字母改用 Unicode 字母/数字，A 股与预测市场不再退成 <code>?</code>。</td><td>原实现只留 A–Z/0–9。</td><td>回归用例覆盖“贵州茅台显示贵”；M1 不重复做。</td></tr>
+      <tr><td>M1.5</td><td>页签按当前池的可用类型收敛；带作用域打开时，空页签回落到「全部」。</td><td>八个固定页签会给出误导性空态；上次停在 ETF、这次 <code>binance:</code> 打开就是空屏。</td><td>只有 crypto 的池不显示股票/ETF/Forex 页签；带 scope 打开不会落在空页签。</td></tr>
       <tr><td>M1.6</td><td>排序缓存指纹改成池版本/对象身份，而不是长度 + 首尾 ticker。</td><td>同长度中间重排或中间追加会命中旧缓存。</td><td>替换池中间两项后重新排序；用例钉住。</td></tr>
       <tr><td>M1.7</td><td>图表路径的 partial catalog 提示：<code>ready()</code> 未落定或还有 provider 在建时，列表顶部给“仍在加载”而不是静默。</td><td>第一个源落定后就有行，其余源还在建，用户不知道列表还没完整。</td><td>两个 provider 先后落定：先显示一行 + 加载提示，后到的行自动出现。</td></tr>
     </tbody>
@@ -296,8 +296,8 @@
     <tr><td>C1</td><td>票据当前标的永远标不出来</td><td><a href="../../packages/dsh-invest/src/client/symbol-picker.ts#L75">symbol-picker.ts:75</a>、<a href="../../packages/dsh-invest/src/client/chart/symbol-search/dialog.ts#L288">dialog.ts:288</a></td><td><span class="pill p0">P0</span></td><td>M1</td><td>S</td></tr>
     <tr><td>C2</td><td>票据只取前 2000 行，部分索引当完整</td><td><a href="../../packages/dsh-invest/src/client/symbol-picker.ts#L60">symbol-picker.ts:60</a>、<a href="../../packages/dsh-invest/src/client/symbol-picker.ts#L77">:77</a></td><td><span class="pill p0">P0</span></td><td>M1</td><td>M</td></tr>
     <tr><td>C3</td><td>读取失败折成空目录，无重试</td><td><a href="../../packages/dsh-invest/src/client/symbol-picker.ts#L91">symbol-picker.ts:91</a></td><td><span class="pill p0">P0</span></td><td>M1</td><td>S</td></tr>
-    <tr><td>C4</td><td>中文标的头像是 <code>?</code></td><td><a href="../../packages/dsh-invest/src/client/chart/symbol-search/dialog.ts#L117">dialog.ts:117</a></td><td><span class="pill p0">P0</span></td><td>M1</td><td>S</td></tr>
-    <tr><td>C5</td><td>固定七页签 + 作用域打开落在空页签</td><td><a href="../../packages/dsh-invest/src/client/chart/symbol-search/model.ts#L34">model.ts:34</a>、<a href="../../packages/dsh-invest/src/client/chart/symbol-search/dialog.ts#L601">dialog.ts:601</a></td><td><span class="pill p0">P0</span></td><td>M1</td><td>S</td></tr>
+    <tr><td>C4</td><td><b>已完成 3a756a0a</b>：中文标的头像曾是 <code>?</code></td><td><a href="../../packages/dsh-invest/src/client/chart/symbol-search/dialog.ts#L120">dialog.ts:120</a></td><td><span class="pill p0">P0</span></td><td>—</td><td>—</td></tr>
+    <tr><td>C5</td><td>固定八页签 + 作用域打开落在空页签</td><td><a href="../../packages/dsh-invest/src/client/chart/symbol-search/model.ts#L41">model.ts:41</a>、<a href="../../packages/dsh-invest/src/client/chart/symbol-search/dialog.ts#L621">dialog.ts:621</a></td><td><span class="pill p0">P0</span></td><td>M1</td><td>S</td></tr>
     <tr><td>C6</td><td>排序缓存指纹太弱</td><td><a href="../../packages/dsh-invest/src/client/chart/symbol-search/dialog.ts#L161">dialog.ts:161</a></td><td><span class="pill p1">P1</span></td><td>M1</td><td>S</td></tr>
     <tr><td>C7</td><td>图表 partial catalog 没有加载提示</td><td><a href="../../packages/dsh-invest/src/client/chart/symbol-search/dialog.ts#L427">dialog.ts:427</a></td><td><span class="pill p1">P1</span></td><td>M1</td><td>S</td></tr>
     <tr><td>P1</td><td>每键全量重画 100 行 + 100 张图</td><td><a href="../../packages/dsh-invest/src/client/chart/symbol-search/dialog.ts#L381">dialog.ts:381</a>、<a href="../../packages/dsh-invest/src/client/chart/symbol-search/dialog.ts#L493">:493</a></td><td><span class="pill p1">P1</span></td><td>M2</td><td>L</td></tr>
@@ -339,8 +339,8 @@
   <p>档位是 ticker 前缀 &gt; 子串 &gt; 描述 &gt; 场馆名，同档保持池序；所以 <code>ETH</code> 可能排在 <code>ETHFI</code> 后面。宿主索引已经有 exact/base/prefix 三档，可以对齐。自选添加弹窗已经有 <code>N+</code> 计数，下载选择器已经有服务端分页/错误重试，都可以借。</p>
 </details>
 <details>
-  <summary>中文标的头像是 <code>?</code></summary>
-  <p><code>initialsOf</code> 只留 <code>[A-Za-z0-9]</code>；A 股目录的 description 是中文，股票又没有 icon 模板，于是头像全是问号。</p>
+  <summary>中文标的头像曾是 <code>?</code>（已修复 3a756a0a）</summary>
+  <p>原 <code>initialsOf</code> 只留 <code>[A-Za-z0-9]</code>；A 股目录的 description 是中文，股票又没有 icon 模板，于是头像全是问号。3a756a0a 已改成 Unicode 字母/数字；本计划只保留回归用例，不重复实现。</p>
 </details>
 <details>
   <summary>移植基线已经落后 11 个 minor</summary>
@@ -355,7 +355,7 @@
       <li>单元测试：行为断言，不测日志文本。</li>
       <li>真实页面证据：图表自选面板 / 执行票据 / 窄屏触屏三张图。</li>
       <li>无障碍：键盘走一遍、焦点陷阱、<code>aria-live</code>、200% 缩放。</li>
-      <li>回归：现有 50 个 symbol-search / picker 用例保持绿。</li>
+      <li>回归：现有 55 个 symbol-search / picker 用例保持绿。</li>
     </ul>
   </div>
   <div class="box">
