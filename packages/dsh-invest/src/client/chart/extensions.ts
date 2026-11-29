@@ -643,7 +643,7 @@ export function installVelaExtensions(): void {
   registerIcon('dsh-alert', iconMarkup(TriangleAlert));
   registerIcon('dsh-layout', iconMarkup(LayoutGrid));
 
-  chartContributionRegistry.panel(predictionPanelContribution);
+  chartContributionRegistry.panel({ ...predictionPanelContribution, title: copy('结果', 'Outcomes') });
 
   registerLayoutPresets();
 
