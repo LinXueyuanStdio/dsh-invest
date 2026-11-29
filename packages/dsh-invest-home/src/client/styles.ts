@@ -1743,11 +1743,32 @@ export const HOME_CSS = `
   /* 行顶对齐:带归因的行比别的行多一行,居中对齐会把涨跌幅压到第二行的高度上。 */
   align-items: start;
   column-gap: 10px;
+  width: 100%;
+  margin: 0;
   padding: 7px 0;
+  appearance: none;
+  border: 0;
   border-top: 1px solid color-mix(in srgb, var(--home-border) 45%, transparent);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
 }
 
-.dsh-invest-home-hotrank-row:first-child {
+.dsh-invest-home-hotrank-row.is-link {
+  cursor: pointer;
+}
+
+.dsh-invest-home-hotrank-row.is-link:hover {
+  background: var(--home-hover);
+}
+
+.dsh-invest-home-hotrank-row.is-link:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--home-accent) 65%, transparent);
+  outline-offset: -2px;
+}
+
+.dsh-invest-home-hotrank > li:first-child .dsh-invest-home-hotrank-row {
   border-top: 0;
 }
 
@@ -2440,6 +2461,14 @@ export const HOME_CSS = `
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+.dsh-invest-home-ranking-row[data-static='true'] {
+  cursor: default;
+}
+
+.dsh-invest-home-ranking-row:not([data-static='true']):hover {
+  background: var(--home-hover);
 }
 
 .dsh-invest-home-ranking-list {

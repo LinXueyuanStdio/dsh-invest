@@ -73,7 +73,7 @@ describe('东财榜单注册', () => {
     });
   });
 
-  it('行点击映射：A 股 / ETF / 港股 / 美股', () => {
+  it('行点击映射：A 股 / ETF / 港股 / 美股 / 指数', () => {
     const { entries, ctx } = register();
     apply(ctx as never);
     expect(rankingOf(entries, 'eastmoney:a-share-gainers')?.instrumentOf?.({ ticker: '600000', name: '浦发银行' }))
@@ -84,5 +84,9 @@ describe('东财榜单注册', () => {
       .toEqual({ id: 'eastmoney.hk.stock:00700', name: '腾讯控股' });
     expect(rankingOf(entries, 'eastmoney:us-gainers')?.instrumentOf?.({ code: 'aapl', name: 'Apple' }))
       .toEqual({ id: 'eastmoney.us.stock:AAPL', name: 'Apple' });
+    expect(rankingOf(entries, 'eastmoney:index-quotes')?.instrumentOf?.({ ticker: '000001', name: '上证指数' }))
+      .toEqual({ id: 'tencent.index:sh000001', template: 'market:index', name: '上证指数' });
+    expect(rankingOf(entries, 'eastmoney:index-quotes')?.instrumentOf?.({ ticker: '399001', name: '深证成指' }))
+      .toEqual({ id: 'tencent.index:sz399001', template: 'market:index', name: '深证成指' });
   });
 });

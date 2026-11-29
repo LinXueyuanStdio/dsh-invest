@@ -33,14 +33,17 @@ function view(id: string): HomeCardView {
 }
 
 /** 一张卡片的 props(只给卡片 body 真正用到的字段)。 */
-function propsOf(data: HomeCardData, options: { locale?: string } = {}): HomeCardProps {
+function propsOf(
+  data: HomeCardData,
+  options: { locale?: string; openInstrument?: HomeCardProps['openInstrument'] } = {},
+): HomeCardProps {
   return {
     id: 'dsh-invest-home:hot',
     card: view('dsh-invest-home:hot'),
     data,
     active: true,
     open: () => undefined,
-    openInstrument: () => false,
+    openInstrument: options.openInstrument ?? (() => false),
     openPage: () => false,
     ...(options.locale === undefined ? {} : { locale: options.locale }),
   } as unknown as HomeCardProps;
@@ -72,8 +75,16 @@ describe('人气榜卡片', () => {
     expect(mounted.query('.dsh-invest-home-hotrank-pct.is-down')?.textContent).toBe('-7.21%');
   });
 
-  it('失败态给原因与重试,不再把状态词画一遍在 body 里', () => {
-    const retry = vi.fn();
+  it('行点击打开对应 A 股详情', () => {
+    const openInstrument = vi.fn(() => true);
+    mounted = mount(createElement(HotRankCard, propsOf(hotData(), { openInstrument })));
+    const rows = mounted.queryAll('button.dsh-invest-home-hotrank-row');
+    expect(rows).toHaveLength(2);
+    (rows[1] as HTMLElement).click();
+    expect(openInstrument).toHaveBeenCalledWith('tencent:sh600410', undefined, '华胜天成');
+  });
+
+  it('失败态给原因与重试,不再把状态词画一遍在 body 里', () => {    const retry = vi.fn();
     mounted = mount(createElement(HotRankCard, propsOf({
       status: 'error',
       code: 'upstream-error',

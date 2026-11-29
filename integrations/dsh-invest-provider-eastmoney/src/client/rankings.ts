@@ -96,6 +96,18 @@ function usInstrument(row: Readonly<Record<string, unknown>>) {
     : { id: `eastmoney.us.stock:${code.toUpperCase()}`, ...(textOf(row['name']) === undefined ? {} : { name: textOf(row['name'])! }) };
 }
 
+function indexInstrument(row: Readonly<Record<string, unknown>>) {
+  const ticker = textOf(row['ticker']);
+  if (ticker === undefined || !/^\d{6}$/.test(ticker)) return undefined;
+  // 指数详情用腾讯的 K 线 venue：与行情页的四个指数同一来源，东财只供快照。
+  const exchange = ticker.startsWith('399') ? 'sz' : 'sh';
+  return {
+    id: `tencent.index:${exchange}${ticker}`,
+    template: 'market:index',
+    ...(textOf(row['name']) === undefined ? {} : { name: textOf(row['name'])! }),
+  };
+}
+
 const A_SHARE_GAINERS: RankingEntry = {
   id: 'eastmoney:a-share-gainers',
   label: { zh: '涨幅', en: 'Gainers' },
@@ -283,6 +295,7 @@ const INDEX_QUOTES: RankingEntry = {
     const id = typeof row['id'] === 'string' ? row['id'] : '';
     return { ...row, name: INDEX_NAMES[id] ?? id };
   },
+  instrumentOf: indexInstrument,
 };
 
 function overseasEntry(input: {

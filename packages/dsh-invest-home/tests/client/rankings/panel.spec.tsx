@@ -137,6 +137,15 @@ describe('榜单面板', () => {
     expect(open).toHaveBeenCalledWith('inst:a', undefined, 'A');
   });
 
+  it('没有标的映射的行不是按钮,也不画成可点', async () => {
+    const fake = makeData();
+    const plain: RankingEntry = { ...ENTRY, instrumentOf: undefined };
+    mounted = render(fake, { entry: plain });
+    await flush(() => { fake.emit({ items: [{ id: 'a', name: 'A', changePct: 1 }] }); });
+    expect(mounted.queryAll('button.dsh-invest-home-ranking-row')).toHaveLength(0);
+    expect(mounted.query('li.dsh-invest-home-ranking-row[data-static="true"]')).not.toBeNull();
+  });
+
   it('首帧未到时画骨架，不画空列表', () => {
     const fake = makeData();
     mounted = render(fake);

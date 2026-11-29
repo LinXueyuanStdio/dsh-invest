@@ -7,6 +7,7 @@
  * @module dsh-invest-home/client/rankings/builtin
  */
 
+import { aShareInstrumentOf, cryptoInstrumentOf } from '../instrument-link.ts';
 import type { RankingEntry, RankingPanelComponent, RankingPanelProps } from './types.ts';
 
 /** 一条内置榜。 */
@@ -27,6 +28,11 @@ function numberAt(row: Readonly<Record<string, unknown>>, key: string): number |
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
+function textAt(row: Readonly<Record<string, unknown>>, key: string): string | undefined {
+  const value = row[key];
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
+}
+
 const THS_HOT: RankingEntry = {
   id: 'dsh-invest-home:ths-hot',
   label: { zh: '人气', en: 'Popular' },
@@ -44,6 +50,13 @@ const THS_HOT: RankingEntry = {
     { key: 'rankChange', label: { zh: '名次变化', en: 'Rank change' }, path: 'rankChange', kind: 'delta', tier: 'secondary' },
     { key: 'changePct', label: { zh: '涨跌', en: 'Change' }, path: 'changePct', kind: 'percent', tone: 'change' },
   ],
+  instrumentOf: (row) => {
+    const ticker = textAt(row, 'ticker');
+    const id = ticker === undefined ? undefined : aShareInstrumentOf(ticker, textAt(row, 'market'));
+    if (id === undefined) return undefined;
+    const name = textAt(row, 'name');
+    return { id, ...(name === undefined ? {} : { name }) };
+  },
 };
 
 const FUTURES: readonly { id: string; label: { zh: string; en: string }; order: number; dataset: string }[] = [
@@ -102,6 +115,13 @@ const CRYPTO_MARKET_CAP: RankingEntry = {
     { key: 'changePct24h', label: { zh: '24h', en: '24h' }, path: 'changePct24h', kind: 'percent', tone: 'change' },
     { key: 'marketCap', label: { zh: '市值', en: 'Market cap' }, path: 'marketCap', kind: 'money', tier: 'secondary' },
   ],
+  instrumentOf: (row) => {
+    const symbol = textAt(row, 'symbol');
+    const id = symbol === undefined ? undefined : cryptoInstrumentOf(symbol);
+    if (id === undefined) return undefined;
+    const name = textAt(row, 'name');
+    return { id, ...(name === undefined ? {} : { name }) };
+  },
 };
 
 const CRYPTO_GAINERS: RankingEntry = {

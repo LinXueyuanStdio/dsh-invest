@@ -79,6 +79,27 @@ test.describe('US-4 热榜', () => {
     await expect(ranking.locator('.dsh-invest-home-ranking-catpanel:not([hidden])')).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('ranking-a-share.png') });
 
+    // ── 人气榜：标的行可点，打开对应 A 股详情 ────────────────────────
+    const popular = panel.locator('.dsh-invest-home-ranking-chip').filter({ hasText: /人气|Popular/ }).first();
+    await expect(popular).toBeVisible({ timeout: 20_000 });
+    await popular.click();
+    const stockRow = panel.locator('button.dsh-invest-home-ranking-row').first();
+    await expect(stockRow).toBeVisible({ timeout: 60_000 });
+    const stockName = (await stockRow.locator('.dsh-invest-home-ranking-name').first().textContent())?.trim() ?? '';
+    expect(stockName).not.toBe('');
+    await stockRow.click();
+    const instrument = page.locator('[data-testid="instrument-detail-dialog"]').first();
+    await expect(instrument).toBeVisible({ timeout: 20_000 });
+    await expect(instrument.locator('[data-testid="instrument-detail-identity"]').first())
+      .toContainText(stockName, { timeout: 20_000 });
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: testInfo.outputPath('ranking-row-detail.png') });
+    await page.keyboard.press('Escape');
+    if (await instrument.isVisible().catch(() => false)) {
+      await instrument.getByTestId('instrument-detail-back').click({ timeout: 5_000 }).catch(() => undefined);
+    }
+    await expect(instrument).toBeHidden({ timeout: 15_000 });
+
     // ── 深色与窄屏：回到可转债，保证截到的是有数据的行 ────────────────
     await ranking.getByRole('tab', { name: /可转债|Convertibles/ }).first().click();
     await expect(ranking.locator('.dsh-invest-home-ranking-catpanel:not([hidden]) .dsh-invest-home-ranking-row').first())
