@@ -252,8 +252,8 @@ const CSS = `
   flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
-  background: var(--dsh-color-bg-elevated, #fff);
-  color: var(--dsh-color-text, inherit);
+  background: var(--dsw-alias-bg-base, #fff);
+  color: var(--dsw-alias-label-primary, inherit);
 }
 
 .dsh-invest-page-stack[data-dragging='true'] .dsh-invest-page-stack-sheet {
@@ -268,11 +268,13 @@ const CSS = `
   top: 0;
   z-index: 1;
   display: flex;
+  flex: none;
   align-items: center;
   gap: 8px;
   padding: 10px 12px;
-  background: var(--dsh-color-bg-elevated, #fff);
-  border-bottom: 1px solid var(--dsh-color-border, rgba(127, 127, 127, 0.2));
+  background: var(--dsw-alias-bg-base, #fff);
+  color: var(--dsw-alias-label-primary, inherit);
+  border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.2));
 }
 
 .dsh-invest-page-back {
@@ -309,6 +311,17 @@ const CSS = `
 .dsh-invest-page-actions {
   display: flex;
   gap: 6px;
+}
+
+@media (pointer: coarse) {
+  .dsh-invest-page-back {
+    width: 40px;
+    height: 40px;
+  }
+
+  .dsh-invest-page-title {
+    font-size: 16px;
+  }
 }
 
 .dsh-invest-instrument-page {
@@ -12355,16 +12368,16 @@ const CSS = `
   display: flex;
   align-items: center;
   justify-content: center;
-  background: color-mix(in srgb, var(--dsh-color-bg) 55%, transparent);
+  background: var(--dsw-alias-bg-mask-1, rgba(0, 0, 0, 0.24));
 }
 
 .dsh-invest-risk-rule-missing-card {
   width: min(420px, calc(100vw - 32px));
   padding: 18px;
-  border-radius: var(--dsh-radius-lg, 12px);
-  border: 1px solid var(--dsh-color-border);
-  background: var(--dsh-color-bg-elevated, var(--dsh-color-bg));
-  box-shadow: 0 12px 32px color-mix(in srgb, var(--dsh-color-text) 18%, transparent);
+  border-radius: var(--dsw-radius-lg, 12px);
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.2));
+  background: var(--dsw-alias-bg-overlay, var(--dsw-alias-bg-base, #fff));
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--dsw-alias-label-primary, #1f1f1f) 18%, transparent);
 }
 
 .dsh-invest-risk-rule-missing-actions {

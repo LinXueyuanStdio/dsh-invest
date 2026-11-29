@@ -27,6 +27,8 @@ describe('PageHeader', () => {
     expect(container.textContent).toContain('涨停聚焦');
     const button = container.querySelector<HTMLButtonElement>('.dsh-invest-page-back');
     expect(button?.getAttribute('aria-label')).toBe('返回');
+    // 返回键是图标按钮,不是「←」字形或文字。
+    expect(button?.querySelector('svg')).not.toBeNull();
     act(() => { button?.click(); });
     expect(back).toHaveBeenCalledTimes(1);
   });

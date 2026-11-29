@@ -36,7 +36,6 @@ describe('样式表', () => {
     const coarse = ME_CSS.slice(ME_CSS.indexOf('@media (pointer: coarse)'));
     expect(coarse).toContain('font-size: 16px');
     expect(coarse).toContain('min-height: 40px');
-    expect(coarse).toContain('width: 40px');
   });
 
   it('列表有最大宽度并居中;二级页内容占满宽度', () => {

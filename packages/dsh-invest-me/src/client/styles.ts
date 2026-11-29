@@ -233,10 +233,6 @@ export const ME_CSS = `
   line-height: 1.5;
 }
 
-.dsh-invest-me-page-content .dsh-invest-page-title {
-  font-size: 15px;
-}
-
 .dsh-invest-me-body {
   width: 100%;
   padding: 10px 20px 32px;
@@ -560,15 +556,6 @@ export const ME_CSS = `
   .dsh-invest-me-row-icon {
     width: 26px;
     height: 26px;
-  }
-
-  .dsh-invest-me-page-content .dsh-invest-page-back {
-    width: 40px;
-    height: 40px;
-  }
-
-  .dsh-invest-me-page-content .dsh-invest-page-title {
-    font-size: 16px;
   }
 
   .dsh-invest-me-button {

@@ -1,0 +1,18 @@
+# me —— 「我的」收口页与二级页
+
+回答的问题：**从「我的」点开一个条目，二级页的页头是不是同一套？** 四个内置
+二级页（关于、数据、诊断、自动化任务）都走核心 `PageHeader`：图标返回键、
+同一个标题类、同一套 sticky 与底色；深色主题下页头不再白底浅字。
+
+| 文件 | 用户轨迹 | 钉住什么 | 截图（`testInfo.outputPath`） |
+|---|---|---|---|
+| `01-page-header.spec.ts` | 打开投资 → 一级导航「我的」→ 依次点四个条目 | 每页都有 `.dsh-invest-page-header`、`.dsh-invest-page-back` 里的 SVG 图标、标题与列表行同名；schedule 没有自己的 `.dsh-invest-schedule-header`；header 计算位置是 sticky | `me-list.png`、`me-about.png`、`me-data.png`、`me-diagnostics.png`、`me-schedule.png` |
+| 同上 | 深色主题下再走一遍 | 页头底色 = 页面栈底色，且不是白色；标题色不等于底色 | `me-dark-about.png`、`me-dark-schedule.png` |
+| 同上 | 390px 窄屏打开自动化任务 | 页头不横向溢出；返回键与「新建」都在视口内 | `me-phone-schedule.png` |
+
+## 跑
+
+```bash
+DSH_E2E_PATH=e2e/me pnpm run e2e        # 第一次/改过 src
+DSH_E2E_PATH=e2e/me pnpm run e2e:run    # 已构建过
+```

@@ -1232,17 +1232,11 @@ export const HOME_CSS = `
 }
 
 /*
- * 核心页面栈用 dsh-color-bg-elevated 画底,但这版宿主没有声明 dsh-color-* 系列 ——
- * 深色主题下页面栈仍是白底,而文字令牌已经翻成浅色,详情页就变成白底浅字。
- * 详情包装层用宿主确实声明过的 dsw-alias 令牌兜住,页面 header 也一起换底。
+ * 详情栈的底色与页面栈同源(核心已用宿主的 dsw-alias 令牌);这里只兜住
+ * 详情内容自己的背景,免得 provider 的卡片透出底页。
  */
 .dsh-invest-home-detail {
   background: var(--dsw-alias-bg-base, #fff);
-}
-
-.dsh-invest-home-detail .dsh-invest-page-header {
-  background: var(--dsw-alias-bg-base, #fff);
-  border-bottom-color: var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.2));
 }
 
 .dsh-invest-home-detail-body {
@@ -1885,7 +1879,7 @@ export const HOME_CSS = `
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: var(--dsh-color-bg-elevated, transparent);
+  background: var(--dsw-alias-bg-base, transparent);
   color: var(--dsw-alias-label-primary, #e6e8eb);
   font-size: 13px;
 }
