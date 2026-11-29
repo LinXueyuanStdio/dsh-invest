@@ -103,6 +103,61 @@ describe('默认落点', () => {
     expect(writes).toEqual(['chart']);
   });
 
+  it('存过的页面比第一个页面晚注册时，补落到存过的那页', () => {
+    const shell = fakeShell('chart');
+    const nav = fakeNav([{ id: 'chart', order: 10 }]);
+    const writes: string[] = [];
+    adoptLandingPath({
+      shell,
+      nav,
+      storage: { read: () => 'watchlist', write: (path) => writes.push(path) },
+    });
+    // 自选插件还没注册：先显示 chart，但不能把它写回去。
+    expect(shell.path).toBe('chart');
+    expect(writes).toEqual([]);
+    nav.register({ id: 'watchlist', order: 20 });
+    expect(shell.path).toBe('watchlist');
+    expect(writes).toEqual(['watchlist']);
+  });
+
+  it('补落存过的页面时，不被更靠前的新页面抢走', () => {
+    const shell = fakeShell('chart');
+    const nav = fakeNav([{ id: 'chart', order: 10 }]);
+    adoptLandingPath({ shell, nav, storage: { read: () => 'watchlist', write: () => {} } });
+    nav.register({ id: 'home', order: 0 });
+    expect(shell.path).toBe('home');
+    nav.register({ id: 'watchlist', order: 20 });
+    expect(shell.path).toBe('watchlist');
+  });
+
+  it('用户先自己切页后，晚注册的存过页面不再抢', () => {
+    const shell = fakeShell('chart');
+    const nav = fakeNav([{ id: 'chart', order: 10 }]);
+    const writes: string[] = [];
+    adoptLandingPath({
+      shell,
+      nav,
+      storage: { read: () => 'watchlist', write: (path) => writes.push(path) },
+    });
+    shell.setPath('strategy');
+    expect(writes).toEqual(['strategy']);
+    nav.register({ id: 'watchlist', order: 20 });
+    expect(shell.path).toBe('strategy');
+    expect(writes).toEqual(['strategy']);
+  });
+
+  it('存过的页面一直没注册时落第一项，且不覆盖记录', () => {
+    const shell = fakeShell('chart');
+    const writes: string[] = [];
+    adoptLandingPath({
+      shell,
+      nav: fakeNav(['home', 'chart']),
+      storage: { read: () => 'gone', write: (path) => writes.push(path) },
+    });
+    expect(shell.path).toBe('home');
+    expect(writes).toEqual([]);
+  });
+
   it('storage 读抛错等同没有记录', () => {
     const shell = fakeShell('chart');
     adoptLandingPath({
