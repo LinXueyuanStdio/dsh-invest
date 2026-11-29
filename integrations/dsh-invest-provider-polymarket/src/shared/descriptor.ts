@@ -142,6 +142,9 @@ export const HISTORY_MAX_WINDOWS = 24;
 
 /** 切片请求的并发上限(上游是公共端点,别一次打满)。 */
 export const HISTORY_WINDOW_CONCURRENCY = 6;
+/** CLOB prices-history 官方 30/min；按 2.2s 一条摊平，给其它请求留余量。 */
+export const HISTORY_MIN_INTERVAL_MS = 2200;
+export const HISTORY_RETRY_DELAY_MS = 5_000;
 
 /** 详情面板「来源」处显示的名字。 */
 export const DETAIL_LABEL = { zh: 'Polymarket', en: 'Polymarket' } as const;

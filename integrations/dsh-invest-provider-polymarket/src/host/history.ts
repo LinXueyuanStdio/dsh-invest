@@ -54,6 +54,10 @@ export interface HistoryOptions {
   readonly maxWindows?: number;
   /** 切片请求的并发上限。 */
   readonly concurrency?: number;
+  /** 两次 CLOB prices-history 请求之间的最小间隔；0 只用于测试。 */
+  readonly minIntervalMs?: number;
+  /** 429/5xx 重试的基础退避；0 表示测试里不重试。 */
+  readonly retryDelayMs?: number;
 }
 
 /**
@@ -125,16 +129,45 @@ async function readWindow(
   window: Window,
   fidelity: number,
   base: string,
+  limit: <T>(run: () => Promise<T>) => Promise<T>,
+  retryDelayMs: number,
 ): Promise<PricePoint[]> {
-  const response = await port.fetchJson(
-    pricesHistoryUrl(tokenId, window.startSeconds, window.endSeconds, fidelity, base),
-  );
-  if (response.status !== 200) {
-    const message = messageOfBody(response.body);
-    const error = errorOfStatus(response.status, 'clob prices-history');
-    throw message === undefined ? error : new PolymarketError(error.code, `${error.message}:${message}`);
+  const url = pricesHistoryUrl(tokenId, window.startSeconds, window.endSeconds, fidelity, base);
+  for (let attempt = 0; ; attempt += 1) {
+    const response = await limit(() => port.fetchJson(url));
+    if (response.status === 429 || response.status >= 500) {
+      if (attempt >= 2 || retryDelayMs <= 0) {
+        const error = errorOfStatus(response.status, 'clob prices-history');
+        throw error;
+      }
+      await new Promise((resolve) => { setTimeout(resolve, retryDelayMs * (attempt + 1)); });
+      continue;
+    }
+    if (response.status !== 200) {
+      const message = messageOfBody(response.body);
+      const error = errorOfStatus(response.status, 'clob prices-history');
+      throw message === undefined ? error : new PolymarketError(error.code, `${error.message}:${message}`);
+    }
+    return parsePriceHistory(response.body);
   }
-  return parsePriceHistory(response.body);
+}
+
+/** 串行节流：所有 prices-history 请求共享一条节奏，避免图表/面板/叠加一起突发。 */
+function createLimiter(minIntervalMs: number): <T>(run: () => Promise<T>) => Promise<T> {
+  let chain: Promise<unknown> = Promise.resolve();
+  let last = 0;
+  return <T>(run: () => Promise<T>): Promise<T> => {
+    const result = chain.then(async () => {
+      if (minIntervalMs > 0) {
+        const wait = last + minIntervalMs - Date.now();
+        if (wait > 0) await new Promise((resolve) => { setTimeout(resolve, wait); });
+      }
+      last = Date.now();
+      return run();
+    });
+    chain = result.then(() => undefined, () => undefined);
+    return result;
+  };
 }
 
 /**
@@ -149,6 +182,9 @@ export function createPolymarketHistory(options: HistoryOptions = {}): HistoryFa
   const now = options.now ?? (() => Date.now());
   const maxWindows = options.maxWindows ?? HISTORY_MAX_WINDOWS;
   const concurrency = options.concurrency ?? HISTORY_WINDOW_CONCURRENCY;
+  const minIntervalMs = options.minIntervalMs ?? 0;
+  const retryDelayMs = options.retryDelayMs ?? 0;
+  const throttle = createLimiter(minIntervalMs);
 
   return {
     caps: {
@@ -185,7 +221,7 @@ export function createPolymarketHistory(options: HistoryOptions = {}): HistoryFa
 
       const windows = planWindows(from, to, maxWindows);
       const chunks = await mapLimited(windows, concurrency, (window) =>
-        readWindow(port, resolved.tokenId, window, fidelity, base));
+        readWindow(port, resolved.tokenId, window, fidelity, base, throttle, retryDelayMs));
 
       // 切片边界可能共享同一秒:按时间去重,后到的覆盖先到的。
       const points = new Map<number, PricePoint>();
