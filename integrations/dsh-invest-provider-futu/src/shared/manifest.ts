@@ -2,7 +2,8 @@
 
 import type { VenueManifest } from 'dsh-invest';
 import { futuHistoryFacet } from '../host/venue.ts';
-import { futuAccepts } from '../host/symbol.ts';
+import { futuCatalogFacet } from '../host/static-catalog.ts';
+import { futuAccepts, type FutuMarket } from '../host/symbol.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
 
 const CN_HOLIDAYS = [
@@ -29,7 +30,7 @@ const US_HOLIDAYS = [
 interface FutuVenueDecl {
   readonly id: string;
   readonly label: { readonly zh: string; readonly en: string };
-  readonly suffix: string;
+  readonly suffix: FutuMarket;
   readonly clock: {
     readonly timezone: string;
     readonly sessions: readonly { readonly open: string; readonly close: string }[];
@@ -70,6 +71,7 @@ export function futuManifests(): VenueManifest[] {
       clock: { timezone: venue.clock.timezone, sessions: [...venue.clock.sessions], ...(venue.clock.holidays === undefined ? {} : { holidays: [...venue.clock.holidays] }) },
     }],
     facets: {
+      catalog: futuCatalogFacet(venue.suffix),
       history: futuHistoryFacet({
         planes: {
           stock: venue.suffix === 'HK' ? 'stock:hk'

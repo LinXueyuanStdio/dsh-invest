@@ -1,9 +1,9 @@
 /**
- * Yahoo 的三个 history-only venue（美股 / 港股 / A 股）。
+ * Yahoo 的三个 venue（美股 / 港股 / A 股）。
  *
- * 只做 `history`：Yahoo 没有稳定的目录接口可用于本仓库的选择器，而分钟线是这里唯一的
- * 目的。三个 id 而不是一个 venue 的三个 market —— 同一个 family 在一个 manifest 里
- * 出现两次会被 `marketKey` 去重拒掉。
+ * `history` 之外只提供一份静态蓝筹目录：Yahoo 没有可用的目录端点，目录里的行由
+ * `host/static-catalog.ts` 的种子投影而来。三个 id 而不是一个 venue 的三个 market ——
+ * 同一个 family 在一个 manifest 里出现两次会被 `marketKey` 去重拒掉。
  *
  * @module dsh-invest-provider-yahoo/shared/manifest
  */
@@ -14,6 +14,7 @@ import {
   SOURCE_DESCRIPTION,
   type YahooMarket,
 } from './descriptor.ts';
+import { yahooCatalogFacet } from '../host/static-catalog.ts';
 import { yahooHistoryFacet } from '../host/venue.ts';
 import { yahooAccepts } from '../host/symbol.ts';
 
@@ -75,7 +76,10 @@ export function yahooManifests(): VenueManifest[] {
           ...(venue.holidays === undefined ? {} : { holidays: [...venue.holidays] }),
         },
       }],
-      facets: { history: yahooHistoryFacet(market) },
+      facets: {
+        catalog: yahooCatalogFacet(market),
+        history: yahooHistoryFacet(market),
+      },
     };
   });
 }

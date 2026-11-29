@@ -5,7 +5,7 @@ import type { StreamFacet } from 'dsh-invest';
 import { longbridgeManifests } from '../src/shared/manifest.ts';
 
 describe('longbridgeManifests', () => {
-  it('单市场 stock + history；没有 catalog/stream', () => {
+  it('单市场 stock + catalog/history；没有 stream', () => {
     const [manifest] = longbridgeManifests();
     expect(manifest!.id).toBe('longbridge');
     expect(manifest!.assetClass).toBe('equity');
@@ -13,7 +13,7 @@ describe('longbridgeManifests', () => {
     expect(manifest!.markets).toHaveLength(1);
     expect(manifest!.markets[0]!.family).toBe('stock');
     expect(manifest!.facets.history).toBeDefined();
-    expect(manifest!.facets.catalog).toBeUndefined();
+    expect(manifest!.facets.catalog).toBeDefined();
     expect(manifest!.facets.stream).toBeUndefined();
     expect(manifest!.defaultInstrument).toBe('LONGBRIDGE:700.HK');
     // 行情与详情都要宿主按工作区注入凭据；不声明会让设置页的连接永远到不了签名。

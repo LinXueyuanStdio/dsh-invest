@@ -1,8 +1,9 @@
 /**
  * 指数/板块/全球指数的 history-only venue。
  *
- * 它们没有 catalog/snapshot/detail：市场页只把它们当 K 线源；详情页的 header
- * 用 quoteHint，tab 用 dataset。这样不会把「一张指数快照」伪装成一条可交易标的。
+ * 它们没有拉取式 catalog/snapshot/detail：`catalog` 只是一份写死的蓝筹种子，
+ * 市场页只把它们当 K 线源；详情页的 header 用 quoteHint，tab 用 dataset。这样
+ * 不会把「一张指数快照」伪装成一条可交易标的。
  *
  * `eastmoney.index` 只认沪深 6 位代码（`1.000300`）；海外指数在 `100.` 下、代码
  * 是字母串（`N225` / `FTSE` / `GDAXI` / `FCHI`），所以是第三个 venue，而不是把
@@ -14,6 +15,7 @@
 import type { VenueManifest } from 'dsh-invest';
 import { eastmoneyIndexHistoryFacet } from '../host/index-history.ts';
 import { eastmoneyMarkets } from '../host/facets.ts';
+import { eastmoneyStaticCatalogFacet } from '../host/static-catalog.ts';
 
 /** 两个只读 venue。 */
 export function eastmoneyIndexManifests(): readonly VenueManifest[] {
@@ -32,7 +34,10 @@ export function eastmoneyIndexManifests(): readonly VenueManifest[] {
       defaultMarket: 'stock',
       order: 80,
       markets: markets((ticker) => /^\d{6}$/.test(ticker)),
-      facets: { history: eastmoneyIndexHistoryFacet('index') },
+      facets: {
+        history: eastmoneyIndexHistoryFacet('index'),
+        catalog: eastmoneyStaticCatalogFacet('eastmoney.index'),
+      },
     },
     {
       id: 'eastmoney.board',
@@ -44,7 +49,10 @@ export function eastmoneyIndexManifests(): readonly VenueManifest[] {
       defaultMarket: 'stock',
       order: 81,
       markets: markets((ticker) => /^BK\d{4}$/.test(ticker)),
-      facets: { history: eastmoneyIndexHistoryFacet('board') },
+      facets: {
+        history: eastmoneyIndexHistoryFacet('board'),
+        catalog: eastmoneyStaticCatalogFacet('eastmoney.board'),
+      },
     },
     {
       id: 'eastmoney.world',
@@ -59,7 +67,10 @@ export function eastmoneyIndexManifests(): readonly VenueManifest[] {
       order: 82,
       // 大写字母代码（`N225` / `GDAXI`）；排除 `BKxxxx` 板块，别让板块从这条轴进来。
       markets: markets((ticker) => /^[A-Z][A-Z0-9.]{1,9}$/i.test(ticker) && !/^BK\d{4}$/i.test(ticker)),
-      facets: { history: eastmoneyIndexHistoryFacet('world') },
+      facets: {
+        history: eastmoneyIndexHistoryFacet('world'),
+        catalog: eastmoneyStaticCatalogFacet('eastmoney.world'),
+      },
     },
   ];
 }

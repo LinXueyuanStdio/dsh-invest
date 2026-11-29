@@ -1,5 +1,5 @@
 /**
- * Longbridge 的 manifest：单市场（港/美/新股票）+ history。
+ * Longbridge 的 manifest：单市场（港/美/新股票）+ 静态目录 + history。
  *
  * 长桥没有全量标的目录；行情面是「按交易对取 K 线 + SDK 推送切面（ticker/orderbook/trades）」。
  * 市场身份沿用旧 venue 的粗粒度 `stock`（HK/US/SG 由 symbol 的时钟区分，不是三套
@@ -12,6 +12,7 @@
 import type { Bar, DetailFacet, ExecutionFacet, HistoryFacet, MarketDecl, Resolution, StreamChannel, StreamFacet, VenueManifest } from 'dsh-invest';
 import { createLongbridgeVenue, MARKET_CLOCKS, type LongbridgeVenueOptions } from '../host/venue.ts';
 import { normalizeLongbridgeSymbol } from '../host/symbol.ts';
+import { longbridgeCatalogFacet } from '../host/static-catalog.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
 
 /** 契约层周期 → Vela。 */
@@ -171,6 +172,7 @@ export function longbridgeManifests(
     defaultInstrument: 'LONGBRIDGE:700.HK',
     markets: [market],
     facets: {
+      catalog: longbridgeCatalogFacet(),
       history,
       ...(execution === undefined ? {} : { execution }),
       ...(detail === undefined ? {} : { detail }),
