@@ -33,6 +33,8 @@ jobs:
         run: pnpm --filter dsh-invest-docs check:reference
       - name: 构建
         run: pnpm --filter dsh-invest-docs build
+        env:
+          DOCS_SITE: https://linxueyuan.online
       - name: 校验产物
         run: |
           test -f apps/docs/dist/index.html
