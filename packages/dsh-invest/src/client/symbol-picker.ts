@@ -9,7 +9,8 @@
  * @module dsh-invest/client/symbol-picker
  */
 
-import type { SymbolRow } from './chart/symbol-search/model.ts';
+import { dedupeSymbols, type SymbolRow } from './chart/symbol-search/model.ts';
+import { readCatalog, warmingOf, type CatalogWarming } from './chart/symbol-search/catalog.ts';
 import { createSymbolSearch } from './chart/symbol-search/dialog.ts';
 import { reportToHost } from './diagnostics.ts';
 import type { Translate } from './i18n.ts';
@@ -29,17 +30,6 @@ export interface SymbolPickerOptions {
   readonly fetch?: typeof fetch;
 }
 
-/** catalog 行：只取展示需要的字段。 */
-function rowsOf(value: unknown): readonly Record<string, unknown>[] {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return [];
-  const rows = (value as { rows?: unknown }).rows;
-  if (Array.isArray(rows)) return rows.filter((row): row is Record<string, unknown> => row !== null && typeof row === 'object' && !Array.isArray(row));
-  const symbols = (value as { symbols?: unknown }).symbols;
-  return Array.isArray(symbols)
-    ? symbols.filter((row): row is Record<string, unknown> => row !== null && typeof row === 'object' && !Array.isArray(row))
-    : [];
-}
-
 /** 行类型：票据品种 → 弹窗页签类型。 */
 function rowTypeOf(kind: string | undefined): string {
   if (kind === 'perp') return 'futures';
@@ -47,41 +37,6 @@ function rowTypeOf(kind: string | undefined): string {
   if (kind === 'hk' || kind === 'ashare') return 'stock';
   if (kind === 'prediction') return 'prediction';
   return '';
-}
-
-/** 一次目录查询最多取多少行；宿主上限是 2000。 */
-const PAGE_LIMIT = 2000;
-
-/** 最多翻多少页；40k 行足够覆盖单 venue 的目录，也挡住坏 total 的无限翻页。 */
-const MAX_PAGES = 20;
-
-/** 索引预热进度（宿主 `/catalog/*` 的 warming 切面）。 */
-interface CatalogWarming {
-  readonly running: boolean;
-  readonly done: number;
-  readonly total: number;
-}
-
-/** 一次目录读取的结果：行 + 可选的预热状态。 */
-interface CatalogSnapshot {
-  readonly rows: readonly SymbolRow[];
-  readonly warming?: CatalogWarming;
-}
-
-/**
- * 把 wire 上的 warming 收窄成弹窗需要的形状。
- * @param value - `/catalog/search` 或 `/catalog/status` 的 warming 字段。
- * @returns 可用的进度；形状不对时 undefined。
- */
-function warmingOf(value: unknown): CatalogWarming | undefined {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
-  const row = value as Record<string, unknown>;
-  if (typeof row['running'] !== 'boolean') return undefined;
-  return {
-    running: row['running'],
-    done: typeof row['done'] === 'number' ? row['done'] : 0,
-    total: typeof row['total'] === 'number' ? row['total'] : 0,
-  };
 }
 
 /**
@@ -109,82 +64,23 @@ function rowOf(options: SymbolPickerOptions, row: Record<string, unknown>): Symb
 }
 
 /**
- * 读一个市场的目录。先走聚合搜索（带描述），按 offset 翻完；空/失败再看该
- * venue 的 symbols。两条路都失败时抛错：弹窗要能区分「目录为空」与「读取失败」。
- * @param options - 市场、翻译与 fetch。
+ * 读一个市场的目录并映射成弹窗行。
+ * @param options - 市场与 fetch。
  * @returns 去重后的行与预热状态。
  */
-async function catalogOf(options: SymbolPickerOptions): Promise<CatalogSnapshot> {
-  const doFetch = options.fetch ?? ((input: string, init?: RequestInit) => fetch(input, init));
-  const headers = withSessionHeader();
-  let failure: unknown;
-  let warming: CatalogWarming | undefined;
-  const collected: SymbolRow[] = [];
-  let offset = 0;
-  let total = 0;
-  let lastPage = '';
-
-  for (let page = 0; page < MAX_PAGES; page += 1) {
-    const params = new URLSearchParams({
-      venues: options.venue,
-      limit: String(PAGE_LIMIT),
-      offset: String(offset),
-    });
-    try {
-      const response = await doFetch(`/dsh-invest/catalog/search?${params.toString()}`, { headers });
-      if (!response.ok) {
-        failure = new Error(`目录搜索 HTTP ${response.status}`);
-        break;
-      }
-      const body = await response.json() as Record<string, unknown>;
-      const rows = rowsOf(body);
-      warming = warmingOf(body['warming']) ?? warming;
-      const mapped = rows.flatMap((row) => {
-        const entry = rowOf(options, row);
-        return entry === undefined ? [] : [entry];
-      });
-      const pageKey = `${rows[0]?.ticker ?? ''}:${rows[rows.length - 1]?.ticker ?? ''}:${rows.length}`;
-      if (offset > 0 && pageKey === lastPage) break;
-      lastPage = pageKey;
-      collected.push(...mapped);
-      total = typeof body['total'] === 'number' ? body['total'] : offset + rows.length;
-      offset += rows.length;
-      if (rows.length === 0 || offset >= total) break;
-    } catch (error) {
-      failure = error;
-      break;
-    }
-  }
-
-  if (collected.length > 0) {
-    return { rows: dedupe(collected), ...(warming === undefined ? {} : { warming }) };
-  }
-
-  try {
-    const response = await doFetch(`/dsh-invest/data/${encodeURIComponent(options.venue)}/symbols`, { headers });
-    if (!response.ok) throw new Error(`目录读取 HTTP ${response.status}`);
-    const mapped = rowsOf(await response.json()).flatMap((row) => {
-      const entry = rowOf(options, row);
-      return entry === undefined ? [] : [entry];
-    });
-    if (mapped.length === 0 && failure !== undefined) throw failure;
-    return { rows: dedupe(mapped), ...(warming === undefined ? {} : { warming }) };
-  } catch (error) {
-    throw failure ?? error;
-  }
-}
-
-/** 按 ticker 去重；保留第一次出现的描述。 */
-function dedupe(rows: readonly SymbolRow[]): readonly SymbolRow[] {
-  const seen = new Set<string>();
-  const out: SymbolRow[] = [];
-  for (const row of rows) {
-    const key = row.ticker.toUpperCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(row);
-  }
-  return out;
+async function catalogOf(options: SymbolPickerOptions): Promise<{ rows: readonly SymbolRow[]; warming?: CatalogWarming }> {
+  const snapshot = await readCatalog({
+    venue: options.venue,
+    ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+  });
+  const rows = snapshot.rows.flatMap((row) => {
+    const entry = rowOf(options, row);
+    return entry === undefined ? [] : [entry];
+  });
+  return {
+    rows: dedupeSymbols(rows),
+    ...(snapshot.warming === undefined ? {} : { warming: snapshot.warming }),
+  };
 }
 
 /**
