@@ -1771,6 +1771,7 @@ export const DICT_EN = {
   'symbolSearch.loading': 'Loading symbol catalog…',
   'symbolSearch.error': 'Could not load the symbol catalog.',
   'symbolSearch.retry': 'Retry',
+  'symbolSearch.indexing': 'The catalog index is still building; the list will fill in.',
   'symbolSearch.close': 'Close',
   'symbolSearch.showContracts': 'Show contracts',
   'symbolSearch.tab.all': 'All',

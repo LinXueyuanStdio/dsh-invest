@@ -70,6 +70,8 @@ export interface SymbolSearchOptions {
   readonly error?: () => boolean;
   /** 重试读取;缺省退回 `ready`。 */
   readonly retry?: () => Promise<void>;
+  /** 列表上方的状态提示(索引预热等);空串隐藏。 */
+  readonly notice?: () => string | undefined;
   /** 打开/关闭(只在真切换时各调一次)。 */
   readonly onOpenChange?: (open: boolean) => void;
   /** 挂载点;缺省 `document.body`。 */
@@ -82,6 +84,8 @@ export interface SymbolSearchOptions {
 export interface SymbolSearchHandle {
   open(query?: string): void;
   close(): void;
+  /** 源数据变了但弹窗仍开着时重画(索引补齐、重试完成)。 */
+  refresh(): void;
   readonly isOpen: boolean;
   destroy(): void;
 }
@@ -139,6 +143,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
   let card: HTMLDivElement | null = null;
   let input: HTMLInputElement | null = null;
   let list: HTMLDivElement | null = null;
+  let notice: HTMLDivElement | null = null;
   let rows: readonly SymbolRow[] = [];
   let catalogPool: readonly SymbolRow[] = [];
   let expanded = new Set<string>();
@@ -420,10 +425,19 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     return node;
   };
 
+  /** 同步列表上方的状态提示。 */
+  const syncNotice = (): void => {
+    if (notice === null) return;
+    const text = options.notice?.() ?? '';
+    notice.hidden = text === '';
+    notice.textContent = text;
+  };
+
   /** 重画整张列表(空态也在这里)。 */
   const render = (): void => {
     const node = list;
     if (node === null) return;
+    syncNotice();
     node.replaceChildren();
     if (rows.length === 0) {
       const empty = el(doc, 'div', `${C}-empty`);
@@ -600,6 +614,11 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       tabs.append(button);
     }
 
+    notice = el(doc, 'div', `${C}-notice`);
+    notice.setAttribute('role', 'status');
+    notice.setAttribute('aria-live', 'polite');
+    notice.hidden = true;
+
     list = el(doc, 'div', `${C}-list`);
     list.id = `${idBase}-list`;
     list.setAttribute('role', 'listbox');
@@ -616,7 +635,8 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       grow();
     });
 
-    card.append(head, searchRow, tabs, list);
+    card.append(head, searchRow, tabs, notice, list);
+    syncNotice();
     layer.append(card);
     card.addEventListener('keydown', (event) => {
       if (event.key !== 'Tab' || card === null) return;
@@ -656,6 +676,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     card = null;
     input = null;
     list = null;
+    notice = null;
     rows = [];
     highlighted = 0;
     if (focusBack !== null && focusBack.isConnected) focusBack.focus();
@@ -703,6 +724,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
   return {
     open,
     close: closeDialog,
+    refresh,
     get isOpen(): boolean {
       return layer !== null;
     },

@@ -16946,6 +16946,18 @@ const CSS = `
   color: var(--dsw-alias-label-on-color, #fff);
 }
 
+.dsh-invest-symbol-search-notice {
+  flex: none;
+  margin: 8px 16px 0;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.dsh-invest-symbol-search-notice[hidden] {
+  display: none;
+}
+
 .dsh-invest-symbol-search-list {
   flex: 1 1 auto;
   min-height: 0;
