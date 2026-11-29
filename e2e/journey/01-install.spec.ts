@@ -2,13 +2,13 @@
  * 用户故事 J1：装好之后第一次打开，能不能找到投资面板。
  *
  * 「装包」本身是宿主插件管理器/命令行的事（e2e 由 `scripts/e2e.mjs` 完成），这里
- * 钉的是装完后的可观察结果：入口在左栏、六个页面都在、host 路由真的在应答。
+ * 钉的是装完后的可观察结果：入口在左栏、七个页面都在、host 路由真的在应答。
  */
 import { expect, test } from '@playwright/test';
 import { NAV_IDS, openInvest } from './helpers.ts';
 
 test.describe('US-41 装包后的第一眼', () => {
-  test('左栏有入口，六个页面都在，health 正常', async ({ page }, testInfo) => {
+  test('左栏有入口，七个页面都在，health 正常', async ({ page }, testInfo) => {
     await openInvest(page);
 
     // 左栏全局面板的入口是默认路径；右侧栏 tab 是另一个席位。
