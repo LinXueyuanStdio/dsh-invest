@@ -390,7 +390,7 @@
   </div>
 </div>
 <p class="note">全量 <code>check:all</code> 只在 push 前跑；实现期只跑自己的那部分测试（仓库约定）。性能基线不是“感觉快了”，要有 M0 的 before/after 数字。</p>
-<div class="warn"><b>M1 e2e 状态（2026-11-30）：</b>跑 <code>DSH_E2E_PATH=e2e/trading/31-executor-session-dock.spec.ts DSH_E2E_GREP=US-EXEC-DOCK pnpm e2e:run</code> 时，故事在 <code>data-session-status="running"</code> 就失败（页面停在通用 shell，没恢复到执行会话），没走到 symbol picker。这个失败发生在我们的组件之前，M1 的代码验收以 66 个单测为准；e2e 证据等 31 故事的 session bootstrap 修好后重跑。</div>
+<div class="warn"><b>e2e / 真实浏览器状态（2026-11-30）：</b>DSH 的 <code>31-executor-session-dock</code> 故事在 <code>data-session-status="running"</code> 就失败（页面停在通用 shell，没恢复到执行会话），没走到 symbol picker；失败发生在我们的组件之前，三次重试都一样。作为补充证据，本轮用 esbuild 把真实 <code>createSymbolSearch</code> + <code>styles.ts</code> 打进一个 1280×800 的浏览器 harness：卡片 562×762、行高 44、DOM 100 行、计数 <code>100+</code>；输入 <code>BTC00</code> 出 4 行、4 个 <code>mark</code>；自选行有 ✓、其它行有 +。这是组件级真实浏览器证据，不替代 DSH 页面 e2e。</div>
 
 <h2 id="decisions">8. 决策记录</h2>
 <h3>已定（来自你的指令）</h3>
