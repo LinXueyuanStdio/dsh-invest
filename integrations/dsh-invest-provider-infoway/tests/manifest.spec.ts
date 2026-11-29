@@ -103,6 +103,9 @@ describe('infoway manifest', () => {
     expect(usdc('BTCUSDT.P')).toBe(false);
     expect(crypto.marketType).toBe('spot');
     expect(crypto.assetClass).toBe('crypto');
+    // 只有加密源需要这个标记；非加密源本来就会进标的搜索。
+    expect(crypto.dynamicScreen).toBe(true);
+    expect(manifestOf('infoway.fx').dynamicScreen).toBeUndefined();
   });
 
   it('周期表:股票十档,外汇没有周/月(上游会给出两根重叠的周/月线)', () => {

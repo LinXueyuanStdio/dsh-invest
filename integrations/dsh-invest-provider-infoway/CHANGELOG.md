@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `infoway.crypto` 补上 `dynamicScreen: true`：它有完整的目录，但没这个标记时
+  图表页会把它当成「不该预取的长尾加密源」，标的搜索里永远看不到它。
+
 ## 0.3.0
 
 - 新增**插件设置页**(浏览器半):「设置 → 插件 → Infoway」的详情页直接可改
