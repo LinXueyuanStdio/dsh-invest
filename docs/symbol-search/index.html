@@ -81,7 +81,7 @@
 <main>
 
 <h1>标的搜索深度优化</h1>
-<p class="meta">dsh-invest · 2026-11-29 · 计划 v3（M1 进行中） · 对象：<code>createSymbolSearch</code></p>
+<p class="meta">dsh-invest · 2026-11-30 · 计划 v5（M1 代码完成，e2e 待重跑） · 对象：<code>createSymbolSearch</code></p>
 
 <div class="banner">
   <b>一句话：</b>先把「搜不到 / 当前标的标不出 / 部分目录当完整」这三类真问题修掉，再把长列表从全量重画改成可虚拟化、可复用、可懒加载的列表，最后抽共享的 catalog 客户端。图表顶栏入口（M4）<b>暂缓</b>；统一范围限定在 <code>createSymbolSearch</code> 与现有三个入口，不并入自选添加/下载选择器。
@@ -213,19 +213,19 @@
 
 <section class="milestone">
   <h3>M1 · 正确性与数据完整性（进行中）</h3>
-  <p class="meta"><span class="pill p0">P0</span> 粗估 M（1–2 天） · 依赖 M0 · 可独立发布 · <b>已完成 4/7（de7aadd3、3a756a0a）</b></p>
-  <div class="banner"><b>进度：</b>M1.1 当前标记/提交拆分、M1.3 失败重试、M1.4 中文首字母、M1.5 页签收敛已完成。下一片是 <b>M1.2 服务端搜索/分页</b>（C2），然后 M1.6 排序缓存、M1.7 部分目录提示。</div>
+  <p class="meta"><span class="pill p0">P0</span> 粗估 M（1–2 天） · 依赖 M0 · 可独立发布 · <b>代码完成 7/7（de7aadd3、7aad74ba、3a756a0a + 本轮）</b></p>
+  <div class="banner"><b>进度：</b>M1.1–M1.7 的代码与单测已完成（M1.6 排序指纹、M1.7 图表/票据的加载提示在本轮收尾）。真实页面 e2e 待重跑：现有 <code>31-executor-session-dock</code> 故事在 session bootstrap 就失败了，没走到 picker，不作为代码完成阻塞。下一步进入 <b>M2 长列表性能</b>。</div>
   <div class="table-wrap">
   <table>
     <thead><tr><th>#</th><th>改动</th><th>为什么</th><th>验收</th></tr></thead>
     <tbody>
       <tr><td>M1.1</td><td><b>已完成 de7aadd3</b>：<code>SymbolSearchOptions</code> 增加 <code>commit</code>；票据行带 <code>provider</code>、current 补场馆；图表 current 用 <code>bareTickerOf</code> 剥 market 段；没有场馆的行按 ticker 兜底。</td><td>票据行没有 provider/prefix，<code>symbolKey</code> 得到 <code>:BTC/USDT</code>，当前标记永远不命中；图表默认标的 <code>BINANCE:spot:BTC/USDT</code> 也多一段。</td><td>票据打开时当前行有 <code>data-current</code>；提交仍是裸 ticker；图表提交仍是 <code>provider:TICKER</code>。</td></tr>
-      <tr><td>M1.2</td><td>票据目录改成服务端查询：<code>q</code> + <code>offset</code> + <code>total</code>，过期响应丢弃；保留 <code>/symbols</code> 兜底。</td><td><code>limit=2000</code> 是硬上限，A 股/FMP 等源后面的标的永远搜不到；部分索引还会被当成完整目录。</td><td>构造 5000 行目录，搜第 4000 行的标的能命中；索引 warm 中显示“还在加载”而不是静默截断。</td></tr>
+      <tr><td>M1.2</td><td><b>已完成 7aad74ba</b>：按 <code>offset</code> 翻完服务端索引（单 venue，<code>PAGE_LIMIT=2000</code>、最多 20 页），不再截断在 2000；保留 <code>/symbols</code> 兜底；<code>warming.running</code> 时显示提示并轮询 <code>/catalog/status</code> 补全。</td><td><code>limit=2000</code> 是硬上限，A 股/FMP 等源后面的标的永远搜不到；部分索引还会被当成完整目录。<b>取舍</b>：单 venue 全量只有几页，逐键 <code>q</code> 反而多一次网络延迟；<code>q</code> 留给 M3/共享层。</td><td>5000 行目录里搜第 4000 行的标的能命中；索引 warm 中显示提示，完成后自动重画。</td></tr>
       <tr><td>M1.3</td><td><b>已完成 de7aadd3</b>：<code>catalogOf</code> 两条路都失败时抛错；弹窗新增 <code>error</code>/<code>retry</code>，显示错误 + 重试。</td><td>现在网络失败与“没有这个标的”长得一样，违反数据态约定。</td><td>模拟 500/网络错误：显示错误 + 重试；重试成功后列表出现。</td></tr>
       <tr><td>M1.4</td><td><b>已完成（3a756a0a）</b>：中文首字母改用 Unicode 字母/数字，A 股与预测市场不再退成 <code>?</code>。</td><td>原实现只留 A–Z/0–9。</td><td>回归用例覆盖“贵州茅台显示贵”；M1 不重复做。</td></tr>
       <tr><td>M1.5</td><td><b>已完成 de7aadd3</b>：<code>availableTabs</code> 按池里出现的 type 求并集，隐藏空页签；当前页签失效时回落「全部」。</td><td>八个固定页签会给出误导性空态；上次停在 ETF、这次 <code>binance:</code> 打开就是空屏。</td><td>只有 crypto 的池不显示股票/ETF/Forex 页签；带 scope 打开不会落在空页签。</td></tr>
-      <tr><td>M1.6</td><td>排序缓存指纹改成池版本/对象身份，而不是长度 + 首尾 ticker。</td><td>同长度中间重排或中间追加会命中旧缓存。</td><td>替换池中间两项后重新排序；用例钉住。</td></tr>
-      <tr><td>M1.7</td><td>图表路径的 partial catalog 提示：<code>ready()</code> 未落定或还有 provider 在建时，列表顶部给“仍在加载”而不是静默。</td><td>第一个源落定后就有行，其余源还在建，用户不知道列表还没完整。</td><td>两个 provider 先后落定：先显示一行 + 加载提示，后到的行自动出现。</td></tr>
+      <tr><td>M1.6</td><td><b>已完成（本轮）</b>：排序缓存指纹采样首/尾/四分位/中位，不再只看长度 + 首尾 ticker。</td><td>同长度中间重排或中间追加会命中旧缓存。</td><td>替换池中间项后重新排序；用例钉住。</td></tr>
+      <tr><td>M1.7</td><td><b>已完成（本轮）</b>：票据的 <code>warming</code> 提示 + 轮询补全（7aad74ba）；图表在 <code>ready()</code> 未落定且有半份行时显示「正在读取」。之后才注册的 provider 仍要等下次打开，留给 M2 的订阅。</td><td>第一个源落定后就有行，其余源还在建，用户不知道列表还没完整。</td><td>两个 provider 先后落定：先显示一行 + 加载提示，后到的行自动出现；票据 warm 中显示提示、完成后重画。</td></tr>
     </tbody>
   </table>
   </div>
@@ -295,12 +295,12 @@
   <thead><tr><th>ID</th><th>问题</th><th>证据</th><th>优先级</th><th>里程碑</th><th>规模</th></tr></thead>
   <tbody>
     <tr><td>C1</td><td><b>已完成 de7aadd3</b>：票据当前标的标不出来</td><td><a href="../../packages/dsh-invest/src/client/symbol-picker.ts#L127">symbol-picker.ts:127</a>、<a href="../../packages/dsh-invest/src/client/chart/symbol-search/dialog.ts#L403">dialog.ts:403</a></td><td><span class="pill p0">P0</span></td><td>M1 ✓</td><td>S</td></tr>
-    <tr><td>C2</td><td>票据只取前 2000 行，部分索引当完整</td><td><a href="../../packages/dsh-invest/src/client/symbol-picker.ts#L60">symbol-picker.ts:60</a>、<a href="../../packages/dsh-invest/src/client/symbol-picker.ts#L77">:77</a></td><td><span class="pill p0">P0</span></td><td>M1</td><td>M</td></tr>
+    <tr><td>C2</td><td><b>已完成 7aad74ba</b>：票据只取前 2000 行，部分索引当完整</td><td><a href="../../packages/dsh-invest/src/client/symbol-picker.ts#L53">symbol-picker.ts:53</a></td><td><span class="pill p0">P0</span></td><td>M1 ✓</td><td>M</td></tr>
     <tr><td>C3</td><td><b>已完成 de7aadd3</b>：读取失败折成空目录，无重试</td><td><a href="../../packages/dsh-invest/src/client/symbol-picker.ts#L93">symbol-picker.ts:93</a></td><td><span class="pill p0">P0</span></td><td>M1 ✓</td><td>S</td></tr>
     <tr><td>C4</td><td><b>已完成 3a756a0a</b>：中文标的头像曾是 <code>?</code></td><td><a href="../../packages/dsh-invest/src/client/chart/symbol-search/dialog.ts#L120">dialog.ts:120</a></td><td><span class="pill p0">P0</span></td><td>—</td><td>—</td></tr>
     <tr><td>C5</td><td><b>已完成 de7aadd3</b>：固定八页签 + 作用域打开落在空页签</td><td><a href="../../packages/dsh-invest/src/client/chart/symbol-search/model.ts#L102">model.ts:102</a>、<a href="../../packages/dsh-invest/src/client/chart/symbol-search/dialog.ts#L524">dialog.ts:524</a></td><td><span class="pill p0">P0</span></td><td>M1 ✓</td><td>S</td></tr>
-    <tr><td>C6</td><td>排序缓存指纹太弱</td><td><a href="../../packages/dsh-invest/src/client/chart/symbol-search/dialog.ts#L161">dialog.ts:161</a></td><td><span class="pill p1">P1</span></td><td>M1</td><td>S</td></tr>
-    <tr><td>C7</td><td>图表 partial catalog 没有加载提示</td><td><a href="../../packages/dsh-invest/src/client/chart/symbol-search/dialog.ts#L427">dialog.ts:427</a></td><td><span class="pill p1">P1</span></td><td>M1</td><td>S</td></tr>
+    <tr><td>C6</td><td><b>已完成（本轮）</b>：排序缓存指纹太弱</td><td><a href="../../packages/dsh-invest/src/client/chart/symbol-search/dialog.ts#L165">dialog.ts:165</a></td><td><span class="pill p1">P1</span></td><td>M1 ✓</td><td>S</td></tr>
+    <tr><td>C7</td><td><b>已完成（本轮）</b>：图表 partial catalog 没有加载提示</td><td><a href="../../packages/dsh-invest/src/client/chart/symbol-search/dialog.ts#L490">dialog.ts:490</a></td><td><span class="pill p1">P1</span></td><td>M1 ✓</td><td>S</td></tr>
     <tr><td>P1</td><td>每键全量重画 100 行 + 100 张图</td><td><a href="../../packages/dsh-invest/src/client/chart/symbol-search/dialog.ts#L381">dialog.ts:381</a>、<a href="../../packages/dsh-invest/src/client/chart/symbol-search/dialog.ts#L493">:493</a></td><td><span class="pill p1">P1</span></td><td>M2</td><td>L</td></tr>
     <tr><td>P2</td><td>列表无限增长，无虚拟化</td><td><a href="../../packages/dsh-invest/src/client/chart/symbol-search/dialog.ts#L39">dialog.ts:39</a>、<a href="../../packages/dsh-invest/src/client/chart/symbol-search/dialog.ts#L542">:542</a></td><td><span class="pill p1">P1</span></td><td>M2</td><td>L</td></tr>
     <tr><td>P3</td><td>每次重建场馆表 / 全池扫描</td><td><a href="../../packages/dsh-invest/src/client/chart/symbol-search/model.ts#L144">model.ts:144</a></td><td><span class="pill p1">P1</span></td><td>M2</td><td>M</td></tr>
@@ -332,8 +332,8 @@
   <p><code>input</code> → <code>refresh()</code> → <code>replaceChildren()</code> + 重建 100 行；没有 debounce/rAF、没有行复用、每行一个 listener、每行一个 <code>img</code>。滚动无限追加 <code>visible += PAGE</code>，没有虚拟化。40k 合成行上只计过滤是 4–13ms/键（场馆名命中在 12k 行时约 17ms），真正的大头是 DOM 与图片。</p>
 </details>
 <details>
-  <summary>执行票据：当前标记已修，目录覆盖还没</summary>
-  <p><code>symbol-picker.ts</code> 的行原来只有 <code>{ticker, description, type}</code>，没有 provider/prefix；<code>symbolKey</code> 得到 <code>:BTC/USDT</code>，而 <code>currentKey</code> 是 <code>BTC/USDT</code> 或 <code>binance:BTC/USDT</code>，永远不相等。de7aadd3 已给行补 provider、current 补场馆，并加 <code>commit</code> 覆盖；图表默认的 <code>BINANCE:spot:BTC/USDT</code> 也改用 <code>bareTickerOf</code> 归一。目录仍只取 <code>limit=2000</code>，且索引 warm 中只要 <code>mapped.length &gt; 0</code> 就当成完整目录 —— 这是下一片 M1.2。</p>
+  <summary>执行票据：当前标记与目录覆盖都已修</summary>
+  <p><code>symbol-picker.ts</code> 的行原来只有 <code>{ticker, description, type}</code>，没有 provider/prefix；<code>symbolKey</code> 得到 <code>:BTC/USDT</code>，而 <code>currentKey</code> 是 <code>BTC/USDT</code> 或 <code>binance:BTC/USDT</code>，永远不相等。de7aadd3 已给行补 provider、current 补场馆，并加 <code>commit</code> 覆盖；图表默认的 <code>BINANCE:spot:BTC/USDT</code> 也改用 <code>bareTickerOf</code> 归一。7aad74ba 已按 offset 翻完单 venue 目录、加 warm 提示与轮询；5000 行里第 4000 行可命中。</p>
 </details>
 <details>
   <summary>搜索质量：没有 exact 档、没有结果数、没有命中原因</summary>
@@ -356,7 +356,7 @@
       <li>单元测试：行为断言，不测日志文本。</li>
       <li>真实页面证据：图表自选面板 / 执行票据 / 窄屏触屏三张图。</li>
       <li>无障碍：键盘走一遍、焦点陷阱、<code>aria-live</code>、200% 缩放。</li>
-      <li>回归：现有 61 个 symbol-search / picker 用例保持绿（de7aadd3 后）。</li>
+      <li>回归：现有 66 个 symbol-search / picker 用例保持绿（本轮后）。</li>
     </ul>
   </div>
   <div class="box">
@@ -370,6 +370,7 @@
   </div>
 </div>
 <p class="note">全量 <code>check:all</code> 只在 push 前跑；实现期只跑自己的那部分测试（仓库约定）。性能基线不是“感觉快了”，要有 M0 的 before/after 数字。</p>
+<div class="warn"><b>M1 e2e 状态（2026-11-30）：</b>跑 <code>DSH_E2E_PATH=e2e/trading/31-executor-session-dock.spec.ts DSH_E2E_GREP=US-EXEC-DOCK pnpm e2e:run</code> 时，故事在 <code>data-session-status="running"</code> 就失败（页面停在通用 shell，没恢复到执行会话），没走到 symbol picker。这个失败发生在我们的组件之前，M1 的代码验收以 66 个单测为准；e2e 证据等 31 故事的 session bootstrap 修好后重跑。</div>
 
 <h2 id="decisions">8. 决策记录</h2>
 <h3>已定（来自你的指令）</h3>
@@ -383,7 +384,7 @@
   <li><b>第一仗</b>：M1 正确性与数据完整性。先修票据搜不到/标不出/失败无重试，再进性能。</li>
   <li><b>入口</b>：暂不动图表顶栏/移动/打字/告警，继续用 Vela 内置 picker；M4 保留但不在本轮。</li>
   <li><b>统一范围</b>：只做 <code>createSymbolSearch</code> 及现有三个入口；自选添加/下载选择器不并入。</li>
-  <li><b>M1 首片</b>：de7aadd3 已完成 M1.1 / M1.3 / M1.5；M1.4 由 3a756a0a 完成。下一片 M1.2 服务端搜索/分页。</li>
+  <li><b>M1 进度</b>：de7aadd3 完成 M1.1 / M1.3 / M1.5；7aad74ba 完成 M1.2 与 M1.7 票据部分；3a756a0a 完成 M1.4；本轮完成 M1.6 与 M1.7 图表侧。7/7 代码完成，e2e 待重跑。</li>
   <li><b>性能口径</b>（仍按默认）：40k 行；桌面输入到上屏 ≤ 2 帧；移动无 &gt;50ms 长任务；DOM 行 ≤ 150。</li>
 </ul>
 <h3>难以回退</h3>
@@ -427,7 +428,7 @@
 <p class="note">性能口径与验收默认按第 8 节执行；如果不同意，在回答里直接说，我改文档。</p>
 
 <footer>
-  dsh-invest · docs/symbol-search/index.html · 2026-11-29 · 计划 v3（M1 进行中：4/7；M4 暂缓）
+  dsh-invest · docs/symbol-search/index.html · 2026-11-30 · 计划 v5（M1 代码完成 7/7，e2e 待重跑；M4 暂缓）
 </footer>
 
 </main>
