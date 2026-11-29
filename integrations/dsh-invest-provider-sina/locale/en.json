@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Sina global quotes",
-    "description": "Live snapshots of SSE, Hang Seng, Nasdaq, KOSPI, Nikkei, Brent and NY gold."
+    "title": "Sina global quotes & futures",
+    "description": "Live snapshots of SSE, Hang Seng, Nasdaq, KOSPI, Nikkei, Brent and NY gold, plus daily candles for 26 futures continuous contracts."
   }
 }

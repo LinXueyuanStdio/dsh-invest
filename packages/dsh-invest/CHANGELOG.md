@@ -133,6 +133,9 @@
 
 ### Fixed
 
+- **股票与加密页签漏掉腾讯 / Infoway 的目录行**：页签只认 Vela 的 `stock` /
+  `crypto`，而腾讯目录发 `equity` / `gp`、Infoway 永续发 `perp`。现在股票页签同时认
+  这三个词里的前两个，加密页签同时认 `perp`。
 - **图表标的搜索的外汇与大宗商品页签没有可选标的**：外汇页签只认 `forex`，而 Infoway
   的目录行是 `fx`；大宗商品页签没有 provider 发 `commodity`，期货源又没有目录。现在
   `forex` 同时认 `fx`，`ecb.fx` 提供 ECB 每日欧元参考汇率（直盘与交叉盘，免 Key），

@@ -123,6 +123,18 @@ describe('行身份与去重', () => {
     expect(rowsOfTab(rows, 'futures').map((r) => r.ticker)).toEqual(['ES']);
     expect([...availableTabs(rows)].sort()).toEqual(['all', 'commodities', 'crypto', 'forex', 'futures']);
   });
+  it('股票页签认腾讯的 equity/gp，加密页签认 Infoway 的 perp', () => {
+    const rows = [
+      { ticker: '600519', type: 'equity' },
+      { ticker: '900901', type: 'gp' },
+      { ticker: 'BTC/USDT', type: 'crypto' },
+      { ticker: 'ETH/USDC:USDC', type: 'perp' },
+      { ticker: 'IWM', type: 'etf' },
+    ];
+    expect(rowsOfTab(rows, 'stocks').map((r) => r.ticker)).toEqual(['600519', '900901']);
+    expect(rowsOfTab(rows, 'crypto').map((r) => r.ticker)).toEqual(['BTC/USDT', 'ETH/USDC:USDC']);
+    expect([...availableTabs(rows)].sort()).toEqual(['all', 'crypto', 'etfs', 'stocks']);
+  });
 });
 
 describe('首字母兜底', () => {
