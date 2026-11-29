@@ -670,3 +670,50 @@ describe('M2：背景隔离、页签 roving 与分组箭头', () => {
       .toBe('symbolSearch.results');
   });
 });
+
+describe('M3：命中高亮与结果数', () => {
+  it('命中片段用 mark 标出，计数与 live region 一致', async () => {
+    open = createSymbolSearch({
+      t: () => t,
+      source: () => [
+        { ticker: 'BTC/USDT', provider: 'binance', description: 'BTC / USDT' },
+        { ticker: 'ETH/USDT', provider: 'binance', description: 'ETH / USDT' },
+      ],
+      onSelect: () => {},
+    });
+    open.open();
+    const input = document.querySelector('.dsh-invest-symbol-search-input') as HTMLInputElement;
+    input.value = 'BTC';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await flushInput();
+    const marks = [...document.querySelectorAll('.dsh-invest-symbol-search-hit')].map((node) => node.textContent);
+    expect(marks).toContain('BTC');
+    const count = document.querySelector('.dsh-invest-symbol-search-count') as HTMLElement;
+    expect(count.textContent).toBe('1');
+    expect(count.hidden).toBe(false);
+    expect((document.querySelector('.dsh-invest-symbol-search-sr') as HTMLElement).textContent)
+      .toBe('symbolSearch.results');
+  });
+
+  it('归一化命中(分隔符折叠)整体标出', async () => {
+    open = createSymbolSearch({
+      t: () => t,
+      source: () => [{ ticker: 'BTC/USDT', provider: 'binance' }],
+      onSelect: () => {},
+    });
+    open.open();
+    const input = document.querySelector('.dsh-invest-symbol-search-input') as HTMLInputElement;
+    input.value = 'BTCUSDT';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await flushInput();
+    const mark = document.querySelector('.dsh-invest-symbol-search-hit') as HTMLElement;
+    expect(mark.textContent).toBe('BTC/USDT');
+  });
+
+  it('满页时计数带 +', () => {
+    const rows = Array.from({ length: 250 }, (_, index) => ({ ticker: `T${index}`, provider: 'p' }));
+    open = createSymbolSearch({ t: () => t, source: () => rows, onSelect: () => {} });
+    open.open();
+    expect((document.querySelector('.dsh-invest-symbol-search-count') as HTMLElement).textContent).toBe('100+');
+  });
+});

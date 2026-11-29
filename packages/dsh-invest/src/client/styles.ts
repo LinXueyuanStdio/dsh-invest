@@ -16913,6 +16913,23 @@ const CSS = `
   text-transform: none;
 }
 
+.dsh-invest-symbol-search-count {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-symbol-search-count[hidden] {
+  display: none;
+}
+
+.dsh-invest-symbol-search-hit {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 24%, transparent);
+  color: inherit;
+}
+
 .dsh-invest-symbol-search-tabs {
   display: flex;
   flex: none;
