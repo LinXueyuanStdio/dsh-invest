@@ -85,6 +85,7 @@ function manifestOf(
     assetClass: spec.assetClass,
     marketType: spec.marketType,
     order: spec.order,
+    ...(spec.dynamicScreen === true ? { dynamicScreen: true } : {}),
     defaultInstrument: spec.defaultInstrument,
     plugin: PLUGIN_NAME,
     markets: spec.markets.map(marketDeclOf),

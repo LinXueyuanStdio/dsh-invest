@@ -64,6 +64,8 @@ export interface VenueSpec {
   readonly assetClass: AssetClass;
   readonly marketType: NonNullable<VenueManifest['marketType']>;
   readonly order: number;
+  /** 加密源是否允许进全局标的搜索；非加密源不看这个标记。 */
+  readonly dynamicScreen?: boolean;
   readonly business: InfowayBusiness;
   /** 日/周/月的本地日界换算用它;crypto / fx 是 UTC。 */
   readonly timezone: string;
@@ -299,6 +301,9 @@ export const VENUES: readonly VenueSpec[] = Object.freeze([
     assetClass: 'crypto',
     marketType: 'spot',
     order: 57,
+    // 一个 curated 加密源，和 Binance / CCXT curated 一样进标的搜索；
+    // 不标的话 `browsableVenueIdsOf` 会把整个源当成需要避免的长尾。
+    dynamicScreen: true,
     business: BUSINESS.crypto,
     timezone: 'UTC',
     defaultInstrument: 'infoway.crypto:BTCUSDT',
