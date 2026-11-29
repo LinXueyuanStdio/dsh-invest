@@ -73,6 +73,14 @@ const NAV_HOT_ZONE_PX = 28;
 const NAV_HIDE_DELAY_MS = 320;
 
 /**
+ * 宽档导航「先亮一下」的时长。
+ *
+ * 自动收起之后，导航在收起态只剩一条 3px 提示；第一次打开、或从底部换到左侧时
+ * 先完整显示几秒，别让人不知道那里还有一条导航。
+ */
+const NAV_PEEK_MS = 3000;
+
+/**
  * 只有能悬停的精细指针才自动收起竖栏。
  *
  * 触摸屏没有「移到左缘」这个动作：收起后入口就只剩一条 3px 的提示线，等于把导航
@@ -785,6 +793,9 @@ export function InvestApp({
   const [revealed, setRevealed] = useState(false);
   const [popoverOpen, setPopoverOpen] = useState(false);
   const hideTimer = useRef<number | undefined>(undefined);
+  /** 计时器触发时不一定拿得到最新 state，editor 开合用 ref 读。 */
+  const editorOpenRef = useRef(editorOpen);
+  editorOpenRef.current = editorOpen;
   /** 指针当前是否在导航条或左缘热区里（只由 pointer 事件更新，不触发渲染）。 */
   const pointerInside = useRef(false);
   /** 键盘焦点是否在导航（含悬停浮层）里；有焦点时不能被指针挪走。 */
@@ -818,15 +829,33 @@ export function InvestApp({
     }, NAV_HIDE_DELAY_MS);
   }, [autoHide, cancelHide, editorOpen]);
 
+  /*
+   * 进入宽档（首次挂载或从底部换到左侧）先亮几秒再收：收起态的提示线太安静，
+   * 直接隐藏会让人不知道导航在哪。亮着的时候指针/焦点进来会正常取消这次计时。
+   */
+  const schedulePeek = useCallback((): void => {
+    cancelHide();
+    setRevealed(true);
+    hideTimer.current = window.setTimeout(() => {
+      hideTimer.current = undefined;
+      if (pointerInside.current || focusInside.current || editorOpenRef.current) return;
+      setRevealed(false);
+    }, NAV_PEEK_MS);
+  }, [cancelHide]);
+
   useEffect(() => () => { cancelHide(); }, [cancelHide]);
 
   useLayoutEffect(() => {
-    cancelHide();
     pointerInside.current = false;
     focusInside.current = false;
-    // 换档发生在绘制前：不能让「刚切到宽档」的那一帧露出还没收起的导航条。
-    setRevealed(!autoHide);
-  }, [autoHide, cancelHide]);
+    if (!autoHide) {
+      cancelHide();
+      setRevealed(true);
+      return;
+    }
+    // 换档发生在绘制前：这一帧就应该是「亮着」的，而不是先画一帧常驻/隐藏。
+    schedulePeek();
+  }, [autoHide, cancelHide, schedulePeek]);
 
   useEffect(() => {
     if (editorOpen) reveal();

@@ -540,6 +540,7 @@ describe('InvestApp：导航条是浮层，几何写给页面', () => {
   test('宽档自动收起：初始收起、左缘滑出、离开后自动收回，左边距为 0', async () => {
     withRects(rect(0, 0, 900, 800), rect(8, 0, 60, 800));
     withFinePointer(true);
+    vi.useFakeTimers();
     const view = mount(createElement(InvestApp, {
       nav: onePage(),
       active: 'chart',
@@ -550,9 +551,14 @@ describe('InvestApp：导航条是浮层，几何写给页面', () => {
     const app = view.query('.dsh-invest-app') as HTMLElement;
 
     expect(app.getAttribute('data-nav-autohide')).toBe('true');
-    expect(app.getAttribute('data-nav-revealed')).toBe('false');
+    // 刚打开先亮着：收起态的提示线太安静，得让人看见导航在哪。
+    expect(app.getAttribute('data-nav-revealed')).toBe('true');
     // 自动收起时导航条是纯浮层：页面不再为它留左边距。
     expect(app.style.getPropertyValue('--dsh-invest-nav-inset-left')).toBe('0px');
+
+    // 亮几秒后自己收。
+    await flush(() => { vi.advanceTimersByTime(3_050); });
+    expect(app.getAttribute('data-nav-revealed')).toBe('false');
 
     // 热区是 28px；40px 已经不触发，24px 仍在里面。
     await flush(() => {
@@ -564,7 +570,6 @@ describe('InvestApp：导航条是浮层，几何写给页面', () => {
     });
     expect(app.getAttribute('data-nav-revealed')).toBe('true');
 
-    vi.useFakeTimers();
     await flush(() => {
       app.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 500, clientY: 400 }));
     });
@@ -578,6 +583,7 @@ describe('InvestApp：导航条是浮层，几何写给页面', () => {
   test('键盘焦点进导航会把它拉出来；焦点离开后自动收起', async () => {
     withRects(rect(0, 0, 900, 800), rect(8, 0, 60, 800));
     withFinePointer(true);
+    vi.useFakeTimers();
     const view = mount(createElement(InvestApp, {
       nav: onePage(),
       active: 'chart',
@@ -588,12 +594,51 @@ describe('InvestApp：导航条是浮层，几何写给页面', () => {
     const app = view.query('.dsh-invest-app') as HTMLElement;
     const button = view.query('.dsh-invest-nav-item') as HTMLElement;
 
-    vi.useFakeTimers();
     await flush(() => { button.focus(); });
     expect(app.getAttribute('data-nav-revealed')).toBe('true');
 
     await flush(() => { button.blur(); });
     await flush(() => { vi.advanceTimersByTime(400); });
+    expect(app.getAttribute('data-nav-revealed')).toBe('false');
+    view.unmount();
+  });
+
+  test('从底部换到左边时也先亮几秒再收', async () => {
+    let appRect = rect(0, 0, 500, 800);
+    const callbacks: Array<() => void> = [];
+    class FakeResizeObserver {
+      constructor(callback: () => void) { callbacks.push(callback); }
+      observe(): void { /* 由用例手动触发 */ }
+      disconnect(): void { /* 不跑 */ }
+    }
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver as never);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains('dsh-invest-nav')) {
+        const host = document.querySelector('.dsh-invest-app');
+        return host?.getAttribute('data-layout') === 'rail' ? rect(8, 0, 60, 800) : rect(8, 730, 484, 70);
+      }
+      if (this.classList.contains('dsh-invest-app')) return appRect;
+      return rect(0, 0, 0, 0);
+    });
+    withFinePointer(true);
+    vi.useFakeTimers();
+    const view = mount(createElement(InvestApp, {
+      nav: onePage(),
+      active: 'chart',
+      t,
+      onSelect: () => { /* 不见 */ },
+      children: null,
+    }));
+    const app = view.query('.dsh-invest-app') as HTMLElement;
+    expect(app.getAttribute('data-layout')).toBe('bottom');
+    expect(app.getAttribute('data-nav-revealed')).toBe('true');
+
+    appRect = rect(0, 0, 900, 800);
+    await flush(() => { for (const callback of callbacks) callback(); });
+    expect(app.getAttribute('data-layout')).toBe('rail');
+    // 换到左侧同样先亮几秒，不是立刻收起。
+    expect(app.getAttribute('data-nav-revealed')).toBe('true');
+    await flush(() => { vi.advanceTimersByTime(3_050); });
     expect(app.getAttribute('data-nav-revealed')).toBe('false');
     view.unmount();
   });
