@@ -153,6 +153,8 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
   let exhausted = false;
   let highlighted = 0;
   let pending = false;
+  /** `ready()` 还没落定;有半份目录时用它给提示,不把列表冻住。 */
+  let catalogPending = false;
   let readyFailure = false;
   let readyToken = 0;
   /** 当前池里哪些页签有内容;`all` 恒在。 */
@@ -169,6 +171,9 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
 
   /**
    * 目录 + 排序(每次刷新读一次源;排序按池指纹缓存,敲键只重过滤)。
+   *
+   * 指纹采样首/尾/四分位/中位:上游的 `长度 + 首尾` 在同长度中间重排时看不见,
+   * 这里用 O(1) 的几个点把大部分中间变化抓出来。
    * @param hook - 本次刷新取到的排序函数。
    * @returns 排好序的池。
    */
@@ -177,7 +182,10 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
   ): readonly SymbolRow[] => {
     const raw = options.source();
     if (hook === undefined) return raw;
-    const key = `${raw.length}:${raw[0]?.ticker ?? ''}:${raw[raw.length - 1]?.ticker ?? ''}`;
+    const at = raw.length === 0
+      ? []
+      : [0, raw.length >> 2, raw.length >> 1, (raw.length * 3) >> 2, raw.length - 1];
+    const key = `${raw.length}:${at.map((index) => symbolKey(raw[index]!)).join('|')}`;
     if (ranked === undefined || ranked.key !== key) ranked = { key, rows: dedupeSymbols(hook(raw)) };
     return ranked.rows;
   };
@@ -428,7 +436,8 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
   /** 同步列表上方的状态提示。 */
   const syncNotice = (): void => {
     if (notice === null) return;
-    const text = options.notice?.() ?? '';
+    const text = options.notice?.()
+      ?? (catalogPending && rows.length > 0 ? t('symbolSearch.loading') : '');
     notice.hidden = text === '';
     notice.textContent = text;
   };
@@ -505,12 +514,14 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
   const startReady = (): void => {
     const ready = options.ready;
     readyFailure = false;
+    catalogPending = ready !== undefined;
     pending = ready !== undefined && options.source().length === 0;
     if (ready === undefined) return;
     const token = (readyToken += 1);
     const settle = (): void => {
       if (token !== readyToken || layer === null) return;
       pending = false;
+      catalogPending = false;
       refresh();
     };
     void ready().then(settle, (error: unknown) => {
