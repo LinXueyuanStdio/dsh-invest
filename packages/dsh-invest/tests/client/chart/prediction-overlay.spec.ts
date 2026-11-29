@@ -1,50 +1,47 @@
-import { describe, expect, it, vi } from 'vitest';
-import { predictionOverlayContribution } from '../../../src/client/chart/prediction-overlay.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  clearPredictionOverlayData,
+  predictionOverlayContribution,
+  setPredictionOverlayData,
+} from '../../../src/client/chart/prediction-overlay.ts';
 
-const rows = [
-  { ticker: '561974.1', description: 'Will Vance win? · No', type: 'prediction' },
-  { ticker: '561974', description: 'Will Vance win? · Yes', type: 'prediction' },
-  { ticker: 'other', description: 'Other? · Yes', type: 'prediction' },
-];
-
-function apiOf(): Record<string, unknown> & { emit: ReturnType<typeof vi.fn> } {
-  const emit = vi.fn();
-  return {
-    id: 'dsh-invest:prediction-overlay',
-    symbol: 'POLYMARKET:561974.1',
-    timeframe: '60',
-    live: false,
-    emit,
-    bars: () => [{ time: 1, open: 0.3, high: 0.4, low: 0.2, close: 0.3 }],
-    market: {
-      symbols: vi.fn(async () => rows),
-      bars: vi.fn(async ({ ticker }: { ticker: string }) => [
-        { time: 1, open: 0.3, high: 0.4, low: 0.2, close: ticker === '561974' ? 0.4 : 0.1 },
-      ]),
-    },
-    setStatus: vi.fn(),
-  };
-}
+afterEach(() => { clearPredictionOverlayData('POLYMARKET:561974.1', '60'); });
 
 describe('predictionOverlayContribution', () => {
-  it('画同 question 的 sibling，不重复画 selected', async () => {
-    const api = apiOf();
+  it('按 store 里预取的 bars 画多条曲线', () => {
+    setPredictionOverlayData('POLYMARKET:561974.1', '60', [
+      { ticker: '561974', label: 'Yes', bars: [
+        { time: 1, open: 0.38, high: 0.38, low: 0.38, close: 0.38 },
+        { time: 2, open: 0.4, high: 0.4, low: 0.4, close: 0.4 },
+      ], color: '#8b5cf6' },
+    ]);
+    const emit = vi.fn();
+    const api = {
+      symbol: 'POLYMARKET:561974.1',
+      timeframe: '60',
+      bars: () => [
+        { time: 1, open: 0.62, high: 0.62, low: 0.62, close: 0.62 },
+        { time: 2, open: 0.6, high: 0.6, low: 0.6, close: 0.6 },
+      ],
+      emit,
+      setStatus: vi.fn(),
+    };
     const instance = predictionOverlayContribution.create();
     instance.start(api as never, {});
-    await vi.waitFor(() => expect(api.emit).toHaveBeenCalled());
-    const output = api.emit.mock.calls[0]?.[0] as { series: Array<{ id: string; points: unknown[] }> };
-    expect(output.series.map((series) => series.id)).toEqual(['dsh-invest--prediction-overlay:561974']);
-    expect(output.series[0]?.points).toHaveLength(1);
+    expect(emit).toHaveBeenCalledOnce();
+    const output = emit.mock.calls[0]?.[0] as { series: Array<{ id: string; style: { color: string }; points: unknown[] }> };
+    expect(output.series).toHaveLength(1);
+    expect(output.series[0]?.id).toContain('561974');
+    expect(output.series[0]?.style.color).toBe('#8b5cf6');
+    expect(output.series[0]?.points).toHaveLength(2);
     instance.stop();
   });
 
-  it('没有 sibling 时清空叠加', async () => {
-    const api = apiOf();
-    api.symbol = 'BINANCE:BTCUSDT';
+  it('store 为空时 emit 空 series', () => {
+    const emit = vi.fn();
     const instance = predictionOverlayContribution.create();
-    instance.start(api as never, {});
-    await vi.waitFor(() => expect(api.emit).toHaveBeenCalled());
-    expect(api.emit.mock.calls[0]?.[0]).toEqual({ series: [], paneHint: 'price' });
+    instance.start({ symbol: 'POLYMARKET:561974.1', timeframe: '60', bars: () => [], emit } as never, {});
+    expect(emit.mock.calls[0]?.[0]).toEqual({ title: 'Outcome overlay', series: [], paneHint: 'price' });
     instance.stop();
   });
 });

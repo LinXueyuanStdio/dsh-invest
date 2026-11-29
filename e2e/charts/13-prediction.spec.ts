@@ -29,7 +29,7 @@ async function seedPredictionAndCryptoCharts(ticker: string): Promise<void> {
       provider,
       timeframe: '60',
       priceStyle: 'line',
-      bars: 1000,
+      bars: 300,
       watermark: true,
       replayWatermark: true,
       indicatorTitles: true,
@@ -160,13 +160,18 @@ test.describe('US-14 预测市场概率视图', () => {
     const priceOf: Record<string, number> = { '3215005': 0.05, '3215006': 0.2, '3215007': 0.35, '3215008': 0.6, '3215009': 0.8 };
     const barsOf = (ticker: string): Array<{ time: number; open: number; high: number; low: number; close: number }> => {
       const value = priceOf[ticker.replace(/\.1$/, '')] ?? 0.1;
-      return Array.from({ length: 200 }, (_, index) => ({ time: 1_780_000_000_000 + index * 3_600_000, open: value, high: value, low: value, close: value }));
+      return Array.from({ length: 400 }, (_, index) => ({ time: 1_780_000_000_000 + index * 3_600_000, open: value, high: value, low: value, close: value }));
     };
     await page.route('**/dsh-invest/data/polymarket/symbols*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ asOf: Date.now(), symbols }) }));
     await page.route('**/dsh-invest/router/catalog?venue=polymarket*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, data: { rows: symbols } }) }));
     await page.route('**/dsh-invest/data/polymarket/bars*', (route) => {
       const ticker = new URL(route.request().url()).searchParams.get('ticker') ?? '3215005';
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ asOf: Date.now(), bars: barsOf(ticker) }) });
+    });
+    await page.route('**/dsh-invest/router/history*', (route) => {
+      const instrument = decodeURIComponent(new URL(route.request().url()).searchParams.get('instrument') ?? '');
+      const ticker = instrument.split(':').pop() ?? '3215005';
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, asOf: Date.now(), data: { bars: barsOf(ticker), venue: 'polymarket' } }) });
     });
     await openChartTabs(page);
     const panel = page.getByTestId('prediction-panel');
