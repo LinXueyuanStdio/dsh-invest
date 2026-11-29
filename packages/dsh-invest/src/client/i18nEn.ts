@@ -1766,6 +1766,7 @@ export const DICT_EN = {
   'providerPage.docs': 'Read the docs',
   'symbolSearch.title': 'Symbol Search',
   'symbolSearch.search': 'Search symbol…',
+  'symbolSearch.searchHint': 'Type a symbol; scope it with venue:symbol (e.g. binance:BTC).',
   'symbolSearch.noMatch': 'No symbols match.',
   'symbolSearch.empty': 'No symbols available yet.',
   'symbolSearch.loading': 'Loading symbol catalog…',

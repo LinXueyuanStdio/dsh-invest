@@ -204,6 +204,7 @@ function searchTextOf(row: SymbolRow): { ticker: string; base: string; descripti
  * @param limit - 最多返回多少行。
  * @param top - 空查询时钉头的 ticker 表;`false` 表示完全信任池序。
  * @param knownVenues - 已缓存的场馆表;缺省从 rows 现算。
+ * @param recent - 最近选过的 `symbolKey` 集合;同档内提到前面。
  * @returns 一页结果(稳定超集:limit 变大只会追加)。
  */
 export function filterSymbols(
@@ -212,6 +213,7 @@ export function filterSymbols(
   limit = 100,
   top: readonly string[] | false = TOP_TICKERS,
   knownVenues?: readonly string[],
+  recent?: ReadonlySet<string>,
 ): readonly SymbolRow[] {
   // 作用域 token 必须指向池里真的有的场馆,否则它只是一个普通词。
   const venues = knownVenues ?? venuesOf(rows);
@@ -220,15 +222,22 @@ export function filterSymbols(
     ? rows
     : rows.filter((row) => venueOf(row)?.toLowerCase() === scope || row.provider?.toLowerCase() === scope);
   const needle = term.toUpperCase();
+  const recentFirst = (list: readonly SymbolRow[]): readonly SymbolRow[] => {
+    if (recent === undefined || recent.size === 0) return list;
+    const hot: SymbolRow[] = [];
+    const rest: SymbolRow[] = [];
+    for (const row of list) (recent.has(symbolKey(row)) ? hot : rest).push(row);
+    return hot.length === 0 ? list : [...hot, ...rest];
+  };
   if (needle === '') {
     if (scope !== null) return [...pool].sort((left, right) => left.ticker.localeCompare(right.ticker)).slice(0, limit);
-    if (top === false) return pool.slice(0, limit);
+    if (top === false) return recentFirst(pool).slice(0, limit);
     const byTicker = new Map(pool.map((row) => [row.ticker.toUpperCase(), row]));
     const pinned = top
       .map((ticker) => byTicker.get(ticker))
       .filter((row): row is SymbolRow => row !== undefined);
     const rest = pool.filter((row) => !top.includes(row.ticker.toUpperCase()));
-    return [...pinned, ...rest].slice(0, limit);
+    return [...pinned, ...recentFirst(rest)].slice(0, limit);
   }
   const lower = term.toLowerCase();
   const compactNeedle = compactSymbolText(term);
@@ -253,8 +262,15 @@ export function filterSymbols(
       || (row.provider?.toLowerCase().includes(lower) ?? false)
     )) venueHit.push(row);
   }
-  return [...exactTicker, ...exactBase, ...prefixTicker, ...prefixBase, ...substring, ...described, ...venueHit]
-    .slice(0, limit);
+  return [
+    ...recentFirst(exactTicker),
+    ...recentFirst(exactBase),
+    ...recentFirst(prefixTicker),
+    ...recentFirst(prefixBase),
+    ...recentFirst(substring),
+    ...recentFirst(described),
+    ...recentFirst(venueHit),
+  ].slice(0, limit);
 }
 
 /**

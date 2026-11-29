@@ -6,7 +6,13 @@ const flushInput = (): Promise<void> => new Promise((resolve) => { setTimeout(re
 const row = (ticker: string, provider = 'binance') => ({ ticker, provider });
 
 let open: ReturnType<typeof createSymbolSearch> | undefined;
-afterEach(() => { vi.restoreAllMocks(); open?.destroy(); open = undefined; document.body.replaceChildren(); });
+afterEach(() => {
+  vi.restoreAllMocks();
+  open?.destroy();
+  open = undefined;
+  document.body.replaceChildren();
+  try { localStorage.removeItem('dsh-invest:symbol-search:recent:v1'); } catch { /* jsdom 无 storage */ }
+});
 
 describe('弹窗骨架', () => {
   it('打开时挂到 body、聚焦输入框、预填大写查询、可被 Escape 关闭', () => {
@@ -668,6 +674,20 @@ describe('M2：背景隔离、页签 roving 与分组箭头', () => {
     open.open();
     expect((document.querySelector('.dsh-invest-symbol-search-sr') as HTMLElement).textContent)
       .toBe('symbolSearch.results');
+  });
+});
+
+describe('M3：最近选择', () => {
+  it('选过的标的在下次打开时排在同档前面', () => {
+    const rows = [
+      { ticker: 'AAA', provider: 'p' },
+      { ticker: 'BBB', provider: 'p' },
+    ];
+    open = createSymbolSearch({ t: () => t, source: () => rows, onSelect: () => {} });
+    open.open();
+    (document.querySelectorAll('.dsh-invest-symbol-search-row')[1] as HTMLElement).click();
+    open.open();
+    expect(document.querySelectorAll('.dsh-invest-symbol-search-row')[0]!.getAttribute('data-ticker')).toBe('BBB');
   });
 });
 
