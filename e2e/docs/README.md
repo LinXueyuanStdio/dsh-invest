@@ -16,7 +16,7 @@
 | `05-trading` | `trading.mdx` | 策略页 |
 | `06-faq` | `faq.mdx` | 插件页 |
 | `07-extend` | `extend.mdx` | 插件页组件 |
-| `08-provider-manifest` | `provider-manifest.mdx` | 插件页配置 |
+| `08-provider-manifest` | `provider-manifest.mdx` | 提供商配置字段 |
 | `09-provider-catalog-history` | `provider-catalog-history.mdx` | 标的搜索 |
 | `10-provider-snapshot-detail` | `provider-snapshot-detail.mdx` | 标的详情 |
 | `11-provider-streams` | `provider-streams.mdx` | 自选实时状态 |

@@ -53,6 +53,9 @@ async function openPlugin(page: Page): Promise<void> {
   await expect(card).toBeVisible({ timeout: 20_000 });
   await card.click({ timeout: 10_000 });
   await expect(page.getByTestId('settings-board')).toBeVisible({ timeout: 20_000 });
+  // 插件元数据是异步读的，骨架屏会拍成一张只有灰条的图。
+  await page.getByText(/Get started|开始使用/).first().waitFor({ state: 'visible', timeout: 20_000 }).catch(() => {});
+  await page.waitForTimeout(800);
 }
 
 /** 打开设置对话框并切到某个分区。 */
