@@ -21,8 +21,9 @@ import {
   MARKET_KEY,
 } from '../shared/descriptor.ts';
 import { errorOfStatus, messageOfBody, PolymarketError } from './errors.ts';
-import { parseGammaMarketList, type OutcomeRow } from './parse.ts';
+import { parseGammaMarket, parseGammaMarketList, rowsOfMarket, type OutcomeRow } from './parse.ts';
 import type { TokenResolver } from './tokens.ts';
+import { fetchPredictionEvents, type PredictionEvent } from './events.ts';
 import { marketListUrl } from './urls.ts';
 
 /** 读目录的可注入面。 */
@@ -90,13 +91,15 @@ export async function fetchMarketRows(
  * @param row - outcome 行。
  * @returns `SymbolRow`。
  */
-export function symbolRowOf(row: OutcomeRow): SymbolRow {
+export function symbolRowOf(row: OutcomeRow, event?: PredictionEvent): SymbolRow {
   return {
     ticker: row.ticker,
     description: `${row.question} · ${row.outcome}`,
     type: 'prediction',
+    outcomeIndex: row.outcomeIndex,
     ...(row.mintick === undefined ? {} : { mintick: row.mintick }),
     ...(row.price === undefined ? {} : { price: row.price }),
+    ...(event === undefined ? {} : { eventId: event.id, eventTitle: event.title }),
   };
 }
 
@@ -109,8 +112,37 @@ export function createPolymarketCatalog(options: CatalogOptions = {}): CatalogFa
   return {
     caps: { markets: [MARKET_KEY] },
     async list(_market, port) {
-      const rows = await fetchMarketRows(port, options);
-      return rows.map(symbolRowOf);
+      const [rows, events] = await Promise.all([
+        fetchMarketRows(port, options),
+        fetchPredictionEvents(port, {
+          ...(options.base === undefined ? {} : { base: options.base }),
+          pages: 1,
+          ...(options.warn === undefined ? {} : { warn: options.warn }),
+        }),
+      ]);
+      const merged = [...rows];
+      const indexOfTicker = new Map(merged.map((row, index) => [row.ticker, index]));
+      for (const event of new Set(events.values())) {
+        for (const record of event.markets) {
+          try {
+            const market = parseGammaMarket(record);
+            if (market === undefined) continue;
+            for (const row of rowsOfMarket(market, CATALOG_MAX_OUTCOMES)) {
+              const existing = indexOfTicker.get(row.ticker);
+              if (existing === undefined) {
+                indexOfTicker.set(row.ticker, merged.length);
+                merged.push(row);
+              } else {
+                // 目录页已有同一个 ticker 时以事件行为准，补上 eventId/outcomeIndex。
+                merged[existing] = row;
+              }
+            }
+          } catch {
+            // 事件里偶发坏 market 不该让整份目录 500。
+          }
+        }
+      }
+      return merged.map((row) => symbolRowOf(row, events.get(String(row.marketId))));
     },
   };
 }

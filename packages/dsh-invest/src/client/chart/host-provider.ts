@@ -349,6 +349,12 @@ function symbolOf(value: unknown, index: number): SymbolDescriptor {
   if (typeof type === 'string' && type !== '') descriptor.type = type;
   const price = row['price'];
   if (typeof price === 'number' && Number.isFinite(price)) (descriptor as { price?: number }).price = price;
+  const eventId = row['eventId'];
+  if (typeof eventId === 'string' && eventId !== '') (descriptor as { eventId?: string }).eventId = eventId;
+  const eventTitle = row['eventTitle'];
+  if (typeof eventTitle === 'string' && eventTitle !== '') (descriptor as { eventTitle?: string }).eventTitle = eventTitle;
+  const outcomeIndex = row['outcomeIndex'];
+  if (typeof outcomeIndex === 'number' && Number.isInteger(outcomeIndex)) (descriptor as { outcomeIndex?: number }).outcomeIndex = outcomeIndex;
   return descriptor;
 }
 

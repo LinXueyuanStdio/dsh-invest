@@ -51,3 +51,30 @@ describe('lastProbabilityOf', () => {
     expect(lastProbabilityOf([{ close: Number.NaN }])).toBeUndefined();
   });
 });
+
+describe('predictionGroupOf：/events 多 outcome', () => {
+  it('按 eventId 聚合候选市场，每个市场只取 Yes', () => {
+    const rows = [
+      { ticker: 'a', description: 'Candidate A? · Yes', type: 'prediction', eventId: 'e1', eventTitle: 'Who wins?', outcomeIndex: 0 },
+      { ticker: 'a.1', description: 'Candidate A? · No', type: 'prediction', eventId: 'e1', eventTitle: 'Who wins?', outcomeIndex: 1 },
+      { ticker: 'b', description: 'Candidate B? · Yes', type: 'prediction', eventId: 'e1', eventTitle: 'Who wins?', outcomeIndex: 0 },
+      { ticker: 'b.1', description: 'Candidate B? · No', type: 'prediction', eventId: 'e1', eventTitle: 'Who wins?', outcomeIndex: 1 },
+      { ticker: 'c', description: 'Candidate C? · Yes', type: 'prediction', eventId: 'e1', eventTitle: 'Who wins?', outcomeIndex: 0 },
+    ];
+    const group = predictionGroupOf('POLYMARKET:a', rows);
+    expect(group?.question).toBe('Who wins?');
+    expect(group?.outcomes.map((one) => one.ticker)).toEqual(['a', 'b', 'c']);
+    expect(group?.outcomes[0]?.selected).toBe(true);
+  });
+
+  it('选中的 No 仍保留，不被 Yes 过滤掉', () => {
+    const rows = [
+      { ticker: 'a', description: 'Candidate A? · Yes', type: 'prediction', eventId: 'e1', eventTitle: 'Who wins?', outcomeIndex: 0 },
+      { ticker: 'a.1', description: 'Candidate A? · No', type: 'prediction', eventId: 'e1', eventTitle: 'Who wins?', outcomeIndex: 1 },
+      { ticker: 'b', description: 'Candidate B? · Yes', type: 'prediction', eventId: 'e1', eventTitle: 'Who wins?', outcomeIndex: 0 },
+    ];
+    const group = predictionGroupOf('POLYMARKET:a.1', rows);
+    expect(group?.outcomes.map((one) => one.ticker)).toEqual(['a.1', 'a', 'b']);
+    expect(group?.outcomes[0]?.selected).toBe(true);
+  });
+});

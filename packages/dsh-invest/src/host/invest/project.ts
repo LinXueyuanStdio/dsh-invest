@@ -80,6 +80,9 @@ function venueSymbolOf(row: SymbolRow, market: MarketDecl): VenueSymbol {
     ...(row.description === undefined ? {} : { description: row.description }),
     ...(row.type === undefined ? {} : { type: row.type }),
     ...(row.price === undefined ? {} : { price: row.price }),
+    ...(row.eventId === undefined ? {} : { eventId: row.eventId }),
+    ...(row.eventTitle === undefined ? {} : { eventTitle: row.eventTitle }),
+    ...(row.outcomeIndex === undefined ? {} : { outcomeIndex: row.outcomeIndex }),
     ...(mintick === undefined ? {} : { mintick }),
     ...(market.clock === undefined ? {} : { clock: market.clock }),
   };

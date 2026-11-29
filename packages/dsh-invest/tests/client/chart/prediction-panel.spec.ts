@@ -90,3 +90,28 @@ describe('predictionPanelAction', () => {
     expect(predictionPanelAction(false, false)).toBe('none');
   });
 });
+
+describe('predictionPanelContribution：/events', () => {
+  it('事件行按 eventId 列出候选，不只显示当前二元市场', async () => {
+    const rows = [
+      { ticker: 'a', description: 'A? · Yes', type: 'prediction', eventId: 'e1', eventTitle: 'Who wins?', outcomeIndex: 0 },
+      { ticker: 'a.1', description: 'A? · No', type: 'prediction', eventId: 'e1', eventTitle: 'Who wins?', outcomeIndex: 1 },
+      { ticker: 'b', description: 'B? · Yes', type: 'prediction', eventId: 'e1', eventTitle: 'Who wins?', outcomeIndex: 0 },
+      { ticker: 'c', description: 'C? · Yes', type: 'prediction', eventId: 'e1', eventTitle: 'Who wins?', outcomeIndex: 0 },
+    ];
+    const api = apiOf({
+      symbol: 'POLYMARKET:a',
+      market: {
+        symbols: vi.fn(async () => rows),
+        bars: vi.fn(async () => [{ time: 1, open: 0, high: 0, low: 0, close: 0.4 }]),
+      } as never,
+    });
+    const host = document.createElement('div');
+    document.body.append(host);
+    const destroy = predictionPanelContribution.mount?.(host, api) as (() => void) | undefined;
+    await flush();
+    expect(host.textContent).toContain('Who wins?');
+    expect(host.querySelectorAll('.dsh-invest-prediction-row')).toHaveLength(3);
+    destroy?.();
+  });
+});

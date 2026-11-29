@@ -263,6 +263,14 @@ describe('listSymbols', () => {
     ]);
   });
 
+  it('目录行透传 eventId/outcomeIndex（多 outcome 事件）', async () => {
+    const { fetchImpl } = stubFetch({ body: { symbols: [
+      { ticker: '561251', description: 'LeBron? · Yes', type: 'prediction', eventId: '31552', eventTitle: 'Presidential 2028', outcomeIndex: 0 },
+    ], asOf: 1 } });
+    const symbols = await createHostProvider('polymarket', fetchImpl).listSymbols();
+    expect(symbols[0]).toMatchObject({ eventId: '31552', eventTitle: 'Presidential 2028', outcomeIndex: 0 });
+  });
+
   it('目录行透传概率价（预测市场面板用）', async () => {
     const { fetchImpl } = stubFetch({ body: { symbols: [
       { ticker: '561974', description: 'Will Vance win? · Yes', type: 'prediction', price: 0.62 },

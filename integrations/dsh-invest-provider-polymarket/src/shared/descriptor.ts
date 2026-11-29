@@ -139,6 +139,8 @@ export const PRICES_HISTORY_MAX_WINDOW_SECONDS = 15 * 86_400;
  * 返回一页「紧邻 to 的」更短的页,图表的回溯分页会接着要更早的那一页。
  */
 export const HISTORY_MAX_WINDOWS = 24;
+/** Gamma /events 在 limit>50 时强制 gzip；固定 50 走普通 REST。 */
+export const EVENT_PAGE_SIZE = 50;
 
 /** 切片请求的并发上限(上游是公共端点,别一次打满)。 */
 export const HISTORY_WINDOW_CONCURRENCY = 6;
