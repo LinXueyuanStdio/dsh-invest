@@ -7,6 +7,13 @@
 
 ### Added
 
+- **Polymarket 同 market outcome 叠加**：native indicator 一次 emit 多条 raw 概率线，
+  按当前 bar 对齐并持有上一个点；默认打开，和 P0 面板共用 selected。
+- **Polymarket `/events` 多 outcome**：目录把 negRisk 事件的 market 合并进 `/symbols`，
+  行上带 `eventId` / `eventTitle` / `outcomeIndex`；面板优先按事件聚合，每个候选只取 Yes，
+  当前选中的 No 仍保留。
+- **CLOB prices-history 限流**：按官方 30/min 在 provider 内串行摊平（2.2s/条），
+  429/5xx 做 5s/10s 退避；图表、面板、叠加共享同一条节奏，避免把图打成 Data source unavailable。
 - **预测市场视图有了真实页面验收**：`e2e/charts/13-prediction.spec.ts` 在隔离 DSH 里种
   Prediction/Crypto 两张图，验证概率轴、outcomes 面板、点 sibling 切换与切回 crypto
   后面板收起；同时补 `prediction-panel` / `prediction-outcome` 等 `data-testid`。
