@@ -56,6 +56,11 @@ function collapse(text) {
     .trim();
 }
 
+
+function imageBlock(number, caption) {
+  return `<Frame caption="${caption}">\n  ![${caption}](./_screenshots/${number}.png)\n</Frame>\n`;
+}
+
 function cell(text) {
   return collapse(String(text)).replaceAll("|", "\\|").replaceAll("<", "&lt;");
 }
@@ -601,6 +606,7 @@ const routes = parseRoutes();
 const configFields = parseConfigFields();
 
 const venueBody = [
+  imageBlock("18-venues", "提供商配置：已配置与全部 provider。"),
   "所有通过 `ctx.invest.provideVenue(s)` 注册的 venue，按 id 排序。`市场` 为空表示这是一个 detail-only 源（RSS / 资料），没有行情轴。",
   "",
   "| id | 名称 | 市场 | 提供包 |",
@@ -616,6 +622,7 @@ writePage(
 );
 
 const manifestBody = [
+  imageBlock("19-provider-manifest-fields", "插件页：provider 配置字段。"),
   "`VenueManifest` 是 provider 注册的唯一形状：一个身份加可选切面。字段定义来自 `packages/dsh-invest/src/shared/invest/manifest.ts`。",
   "",
   "| 字段 | 类型 | 必填 | 说明 |",
@@ -631,6 +638,7 @@ writePage(
 );
 
 const actionBody = [
+  imageBlock("20-actions", "策略页：执行会话与动作入口。"),
   "`invest_action` 能调用的动作，按动作名排序。`执行侧` 为 `host` 的动作在宿主执行；`client` 的动作需要画着本会话的页面。`类别` 缺省时宿主动作按 `headless`、客户端动作按 `render` 归类。",
   "",
   "| 动作 | 执行侧 | 类别 | 幂等 | 说明 |",
@@ -646,6 +654,7 @@ writePage(
 );
 
 const routeBody = [
+  imageBlock("21-http-routes", "设置 → 关于：版本、构建与链接。"),
   "宿主注册的 `/dsh-invest/*` 路由，来自构建期生成的 `packages/dsh-invest/src/generated/http-route-index.ts`。路径按字典序排列；同一路径下按方法排列。",
   "",
   "| 方法 | 路径 |",
@@ -659,6 +668,7 @@ writePage(
 );
 
 const configBody = [
+  imageBlock("22-config", "设置 → 通用：外观、回放与更新通道。"),
   "`packages/dsh-invest/src/config.ts` 的 `Config` schema 字段。用户偏好字段的运行时真源是 `packages/dsh-invest/src/shared/prefs.ts` 的 `PREF_FIELDS`。",
   "",
   "| 字段 | 类型 | 必填 | 说明 |",
