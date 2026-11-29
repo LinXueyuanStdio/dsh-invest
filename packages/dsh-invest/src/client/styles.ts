@@ -16967,12 +16967,19 @@ const CSS = `
 
 .dsh-invest-symbol-search-row {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 10px;
-  min-height: 40px;
-  padding: 6px 10px;
+  box-sizing: border-box;
+  height: 44px;
+  min-height: 44px;
+  padding: 4px 10px;
   border-radius: 8px;
   cursor: pointer;
+}
+
+.dsh-invest-symbol-search-spacer {
+  pointer-events: none;
 }
 
 .dsh-invest-symbol-search-row:hover,

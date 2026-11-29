@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createSymbolSearch } from '../../../../src/client/chart/symbol-search/dialog.ts';
 
 const t = (key: string): string => key;
+const flushInput = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 30); });
 const row = (ticker: string, provider = 'binance') => ({ ticker, provider });
 
 let open: ReturnType<typeof createSymbolSearch> | undefined;
@@ -94,7 +95,7 @@ describe('页签', () => {
 });
 
 describe('分页', () => {
-  it('首屏 100 行，滚动近底追加 100，不重排已上屏的行', () => {
+  it('首屏 100 行，滚动追加数据但 DOM 窗口最多 150 行', () => {
     const rows = Array.from({ length: 250 }, (_, i) => ({ ticker: `T${String(i).padStart(3, '0')}`, provider: 'p' }));
     open = createSymbolSearch({ t: () => t, source: () => rows, onSelect: () => {} });
     open.open();
@@ -104,13 +105,13 @@ describe('分页', () => {
     Object.defineProperty(list, 'clientHeight', { configurable: true, value: 200 });
     list.scrollTop = 900;
     list.dispatchEvent(new Event('scroll'));
-    expect(document.querySelectorAll('.dsh-invest-symbol-search-row')).toHaveLength(200);
+    expect(document.querySelectorAll('.dsh-invest-symbol-search-row')).toHaveLength(150);
     expect(document.querySelectorAll('.dsh-invest-symbol-search-row')[0]!.getAttribute('data-ticker')).toBe('T000');
   });
 });
 
 describe('排序只跑一次', () => {
-  it('每次打开只跑一次排序，敲键只重过滤', () => {
+  it('每次打开只跑一次排序，敲键只重过滤', async () => {
     const ranking = vi.fn((rows: readonly { ticker: string }[]) => rows);
     open = createSymbolSearch({
       t: () => t,
@@ -124,16 +125,18 @@ describe('排序只跑一次', () => {
       input.value = value;
       input.dispatchEvent(new Event('input', { bubbles: true }));
     }
+    await flushInput();
     expect(ranking).toHaveBeenCalledTimes(1);
     input.value = '';
     input.dispatchEvent(new Event('input', { bubbles: true }));
+    await flushInput();
     // 有 ranking 时空查询由池序决定（`top=false`），不再钉主流币。
     expect(document.querySelector('.dsh-invest-symbol-search-row')!.getAttribute('data-ticker')).toBe('AAA');
   });
 });
 
 describe('排序缓存指纹', () => {
-  it('同长度中间重排会重跑排序', () => {
+  it('同长度中间重排会重跑排序', async () => {
     const rows: Array<{ ticker: string; provider: string }> = [
       { ticker: 'AAA', provider: 'p' },
       { ticker: 'BBB', provider: 'p' },
@@ -150,10 +153,12 @@ describe('排序缓存指纹', () => {
     const input = document.querySelector('.dsh-invest-symbol-search-input') as HTMLInputElement;
     input.value = 'A';
     input.dispatchEvent(new Event('input', { bubbles: true }));
+    await flushInput();
     expect(ranking).toHaveBeenCalledTimes(1);
     rows[1] = { ticker: 'XXX', provider: 'p' };
     input.value = 'X';
     input.dispatchEvent(new Event('input', { bubbles: true }));
+    await flushInput();
     expect(ranking).toHaveBeenCalledTimes(2);
   });
 });
@@ -479,7 +484,7 @@ describe('补充覆盖', () => {
     Object.defineProperty(list, 'clientHeight', { configurable: true, value: 200 });
     list.scrollTop = 900;
     list.dispatchEvent(new Event('scroll'));
-    expect(document.querySelectorAll('.dsh-invest-symbol-search-row')).toHaveLength(200);
+    expect(document.querySelectorAll('.dsh-invest-symbol-search-row')).toHaveLength(150);
   });
 });
 
@@ -554,7 +559,7 @@ describe('M1：显式提交 / 当前项 / 页签收敛 / 失败重试', () => {
     expect(document.querySelector('.dsh-invest-symbol-search-row')!.getAttribute('data-current')).toBe('1');
   });
 
-  it('池里没有的资产类页签隐藏；当前页签失效时回落全部', () => {
+  it('池里没有的资产类页签隐藏；当前页签失效时回落全部', async () => {
     const rows: Array<{ ticker: string; provider: string; type: string }> = [
       { ticker: 'BTCUSDT', provider: 'binance', type: 'crypto' },
     ];
@@ -571,6 +576,7 @@ describe('M1：显式提交 / 当前项 / 页签收敛 / 失败重试', () => {
     const input = document.querySelector('.dsh-invest-symbol-search-input') as HTMLInputElement;
     input.value = '';
     input.dispatchEvent(new Event('input', { bubbles: true }));
+    await flushInput();
     expect(visible()).toEqual(['symbolSearch.tab.all', 'symbolSearch.tab.stocks']);
     const all = [...document.querySelectorAll<HTMLElement>('.dsh-invest-symbol-search-tab')]
       .find((node) => node.dataset['tab'] === 'all')!;
