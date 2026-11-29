@@ -292,11 +292,12 @@ test.describe('图表的桌面回归', () => {
     await page.waitForTimeout(600);
 
     /*
-     * 宽档竖栏自动收起：先确认它确实滑到了屏幕外，再从左边缘把它拉出来量。
-     * 这一步同时证明「收起时页面左边距为 0」不是把导航藏起来就完事。
+     * 宽档竖栏自动收起：从底部换到左侧时先亮 3 秒（让人看见导航在哪），之后才
+     * 滑到屏幕外。先等这段 peek 结束，再从左边缘把它拉出来量。
      */
     const appLocator = page.locator('.dsh-invest-app');
-    await expect(appLocator).toHaveAttribute('data-nav-revealed', 'false', { timeout: 10_000 });
+    await expect(appLocator).toHaveAttribute('data-nav-revealed', 'true', { timeout: 10_000 });
+    await expect(appLocator).toHaveAttribute('data-nav-revealed', 'false', { timeout: 6_000 });
     await page.waitForTimeout(300);
     const appBox = await appLocator.boundingBox();
     const hiddenNav = await page.locator('.dsh-invest-nav').boundingBox();
