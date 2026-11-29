@@ -1778,6 +1778,8 @@ export const DICT_EN = {
   'symbolSearch.tab.futures': 'Futures',
   'symbolSearch.tab.forex': 'Forex',
   'symbolSearch.tab.commodities': 'Commodities',
+  'symbolSearch.tab.predictions': 'Predictions',
+  'symbolSearch.probability': 'Probability {p}',
 
   'executor.page.joinFailed': 'Could not join: the executor session is unavailable or stopped.',
   'executor.page.loading': 'Loading executor session…',

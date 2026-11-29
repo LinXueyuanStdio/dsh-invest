@@ -101,6 +101,17 @@ export function predictionGroupOf(
 }
 
 /**
+ * 概率的展示文本：0–1 折成百分比。
+ * @param value - 概率；缺席或非有限值给 `—`。
+ * @returns 展示串。
+ */
+export function probabilityText(value: number | undefined): string {
+  if (value === undefined || !Number.isFinite(value)) return '—';
+  const percent = value * 100;
+  return `${percent < 1 ? percent.toFixed(1) : Math.round(percent)}%`;
+}
+
+/**
  * 取最后一根 finite close。
  * @param bars - 按时间升序的 bars。
  * @returns 概率；没有有效 close 时 undefined。

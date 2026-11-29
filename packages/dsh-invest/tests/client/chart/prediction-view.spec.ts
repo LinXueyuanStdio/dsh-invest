@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   lastProbabilityOf,
   predictionGroupOf,
+  probabilityText,
   tickerOfChartSymbol,
 } from '../../../src/client/chart/prediction-view.ts';
 
@@ -76,5 +77,15 @@ describe('predictionGroupOf：/events 多 outcome', () => {
     const group = predictionGroupOf('POLYMARKET:a.1', rows);
     expect(group?.outcomes.map((one) => one.ticker)).toEqual(['a.1', 'a', 'b']);
     expect(group?.outcomes[0]?.selected).toBe(true);
+  });
+});
+
+describe('probabilityText', () => {
+  it('0–1 折成百分比；小概率保留一位小数', () => {
+    expect(probabilityText(0.68)).toBe('68%');
+    expect(probabilityText(0.005)).toBe('0.5%');
+    expect(probabilityText(0)).toBe('0.0%');
+    expect(probabilityText(undefined)).toBe('—');
+    expect(probabilityText(Number.NaN)).toBe('—');
   });
 });

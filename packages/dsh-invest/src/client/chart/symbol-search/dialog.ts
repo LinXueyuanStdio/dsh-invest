@@ -16,6 +16,7 @@
  */
 
 import type { Translate } from '../../i18n.ts';
+import { probabilityText } from '../prediction-view.ts';
 import {
   SYMBOL_TABS,
   TOP_TICKERS,
@@ -111,11 +112,14 @@ function el<K extends keyof HTMLElementTagNameMap>(
 
 /**
  * 首字母(最多两个,大写);没有字母数字时给 `?`。
+ *
+ * 按 Unicode 字母/数字取:A 股与预测市场的中文名否则一律退成 `?`。
  * @param name - 基础资产或 ticker。
  * @returns 徽标文字。
  */
 function initialsOf(name: string): string {
-  return (name === '' ? '?' : name).replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || '?';
+  const cleaned = (name === '' ? '?' : name).replace(/[^\p{L}\p{N}]/gu, '');
+  return Array.from(cleaned).slice(0, 2).join('').toUpperCase() || '?';
 }
 
 /**
@@ -146,7 +150,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
   const idBase = `${C}-${(instanceSequence += 1)}`;
 
   /** 当前语言下的文案。 */
-  const t = (key: string): string => options.t()(key);
+  const t = (key: string, params?: Record<string, string | number>): string => options.t()(key, params);
 
   /**
    * 目录 + 排序(每次刷新读一次源;排序按池指纹缓存,敲键只重过滤)。
@@ -334,16 +338,32 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       paintInitials(avatar, row);
     }
     const main = el(doc, 'span', `${C}-main`);
+    const prediction = (row.type ?? '').toLowerCase() === 'prediction';
     const ticker = el(doc, 'span', `${C}-ticker`);
-    ticker.textContent = row.ticker;
+    // 预测市场的 ticker 是市场 id,主行给事件标题;没有事件标题时退回 ticker。
+    ticker.textContent = prediction ? (row.eventTitle?.trim() || row.ticker) : row.ticker;
     main.append(ticker);
-    const secondary = row.description ?? row.type;
+    const secondary = prediction
+      ? row.description ?? row.ticker
+      : row.description ?? row.type;
     if (secondary !== undefined && secondary !== '') {
       const desc = el(doc, 'span', `${C}-desc`);
       desc.textContent = secondary;
       main.append(desc);
     }
     node.append(avatar, main);
+    if (prediction) {
+      node.dataset['prediction'] = '1';
+      if (row.price !== undefined && Number.isFinite(row.price)) {
+        const probability = probabilityText(row.price);
+        const prob = el(doc, 'span', `${C}-prob`);
+        prob.textContent = probability;
+        const label = t('symbolSearch.probability', { p: probability });
+        prob.setAttribute('aria-label', label);
+        prob.title = label;
+        node.append(prob);
+      }
+    }
     if (isGroupRow(row)) {
       node.dataset['group'] = '1';
       const expander = el(doc, 'button', `${C}-expander`);

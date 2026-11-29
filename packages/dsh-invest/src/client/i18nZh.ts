@@ -1774,6 +1774,8 @@ export const DICT_ZH = {
   'symbolSearch.tab.futures': '期货',
   'symbolSearch.tab.forex': '外汇',
   'symbolSearch.tab.commodities': '大宗商品',
+  'symbolSearch.tab.predictions': '预测',
+  'symbolSearch.probability': '概率 {p}',
 
   /*
    * 执行会话整页（`executor-session-page.tsx` 的读取/失败/重试外壳）。
