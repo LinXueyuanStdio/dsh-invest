@@ -1,8 +1,8 @@
 /**
  * `cboe` venue 的 manifest。
  *
- * 它是 **history-only** 的：Cboe 没有可枚举的目录接口（CSV 按指数名分文件），
- * 也没有推送与快照，所以只有 `history` 一个切面。市场轴用 `stock` 家族 ——
+ * Cboe 没有可枚举的目录接口（CSV 按指数名分文件），也没有推送与快照，所以
+ * `catalog` 只是一份白名单种子，真正取数只有 `history`。市场轴用 `stock` 家族 ——
  * 指数日线的时钟与美股常规时段相同，而且 `assetClass: 'index'` 已经把它和个股分开。
  *
  * @module dsh-invest-provider-cboe/shared/manifest
@@ -10,6 +10,7 @@
 
 import type { VenueManifest } from 'dsh-invest';
 import { PLUGIN_NAME, VENUE_ID, indexOf } from './descriptor.ts';
+import { cboeCatalogFacet } from '../host/static-catalog.ts';
 import { cboeHistoryFacet } from '../host/venue.ts';
 
 /**
@@ -38,6 +39,7 @@ export function cboeManifests(): VenueManifest[] {
       },
     }],
     facets: {
+      catalog: cboeCatalogFacet(),
       history: cboeHistoryFacet(),
     },
   }];

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- 新增静态 `catalog` 切面：直接从 `SYMBOLS` / `INDEX_LABEL` 生成六个指数，让
+  `cboe:VIX` 等代码进入标的搜索与图表选择器。上游没有目录端点，这是白名单种子
+  而不是全市场。
+
 ## 0.1.0
 
 - 首个版本：注册 history-only venue `cboe`（指数日线）与 dataset `cboe:vix`（最新截面）。

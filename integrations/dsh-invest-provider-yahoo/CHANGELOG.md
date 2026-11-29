@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- 三个 venue 各补一份静态蓝筹 catalog（美股 63 / 港股 49 / A 股 74 行），标的可在选择器里搜到；不是全市场，种子之外的标的仍需手写 `VENUE:TICKER`。
+
 ## 0.1.0
 
 - 新增美股 / 港股 / A 股三个 history venue（`yahoo.us` / `yahoo.hk` / `yahoo.cn`）。

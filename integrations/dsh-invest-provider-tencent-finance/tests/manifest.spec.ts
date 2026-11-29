@@ -54,7 +54,8 @@ describe('分钟周期按市场声明', () => {
   it('指数按 A 股 / 港美拆成两个只读 venue', () => {
     const cn = byId('tencent.index')!;
     const world = byId('tencent.index.world')!;
-    expect(cn.facets.catalog).toBeUndefined();
+    expect(cn.facets.catalog).toBeDefined();
+    expect(world.facets.catalog).toBeDefined();
     expect(cn.facets.execution).toBeUndefined();
     expect(world.facets.execution).toBeUndefined();
     const cnMatches = (cn.markets[0]!.symbols as { matches: (symbol: string) => boolean }).matches;

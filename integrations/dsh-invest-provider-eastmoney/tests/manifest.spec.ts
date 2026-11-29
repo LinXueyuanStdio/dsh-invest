@@ -22,7 +22,9 @@ describe('manifests', () => {
     ]);
     for (const manifest of extra) {
       expect(manifest.facets.history).toBeDefined();
-      expect(manifest.facets.catalog).toBeUndefined();
+      // 这五个仍是 history-only，但都带一份写死的蓝筹目录（不是全市场）。
+      expect(manifest.facets.catalog).toBeDefined();
+      expect(manifest.facets.catalog?.caps.names).toBe(true);
     }
     for (const manifest of extra.filter((m) => m.id.startsWith('eastmoney.') && !/hk|us/.test(m.id))) {
       expect(manifest.assetClass).toBe('index');

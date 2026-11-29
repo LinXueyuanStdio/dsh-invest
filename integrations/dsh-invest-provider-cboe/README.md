@@ -5,7 +5,7 @@
 装上它，宿主多出一个行情源和一个 dataset：
 
 ```text
-venue:    cboe        （history-only，日线；图表里写 cboe:VIX / cboe:SKEW …）
+venue:    cboe        （日线；静态目录只有六个指数，图表里写 cboe:VIX / cboe:SKEW …）
 dataset:  cboe:vix    （VIX / VVIX / SKEW 的最新收盘与 1 / 5 / 20 个交易日变化）
 ```
 
@@ -39,6 +39,11 @@ VIX  VIX9D  VIX1D  VIX3M  VVIX  SKEW
 ```
 
 六个文件 2026-11-28 实测都是 200，大小 57 KB（VIX1D）到 475 KB（VIX）。
+
+### 静态目录
+
+Cboe 没有目录端点，所以 `catalog` 切面是**白名单种子**：正好上面六个指数，中文名取自
+`INDEX_LABEL`。它只让这六个代码出现在搜索 / 图表选择器里，不冒充全市场，也不发请求。
 
 ### 不接什么
 

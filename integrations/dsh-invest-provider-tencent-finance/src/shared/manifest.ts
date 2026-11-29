@@ -26,6 +26,7 @@ import { createTencentStockDriver, LAKE_CALENDAR } from '../host/lake.ts';
 import { createTencentQuoteFacet } from '../host/datasets.ts';
 import { A_SHARE_HOLIDAYS } from '../host/holidays.ts';
 import { tencentHkCatalogFacet } from '../host/hk-catalog.ts';
+import { tencentIndexCatalogFacet, tencentWorldIndexCatalogFacet } from '../host/static-catalog.ts';
 import { createTencentPaperExecutor, type TencentMarketRules } from '../host/tencent-paper.ts';
 import { createTencentOrderBookStream } from '../host/orderbook-stream.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
@@ -266,7 +267,8 @@ function dailyVenue(): VenueManifest {
 /**
  * A 股指数 K 线 venue。
  *
- * 指数不是可交易标的，所以只有 `history`，没有目录/执行/详情；详情页的
+ * 指数不是可交易标的，所以只有 `history` 与静态 `catalog`（常见指数的蓝筹种子，
+ * 不是全市场），没有执行/详情；详情页的
  * header 用 quoteHint，tab 用 dataset。核心按 `assetClass: 'index'` 选模板，
  * 不会被个股模板误匹配。
  */
@@ -288,6 +290,7 @@ function indexVenue(): VenueManifest {
       symbols: { matches: tencentCnIndexAccepts },
     }],
     facets: {
+      catalog: tencentIndexCatalogFacet(),
       history: tencentHistoryFacet(undefined, undefined, tencentCnIndexSymbolOf, {
         label: '指数',
         unadjusted: true,
@@ -322,6 +325,7 @@ function worldIndexVenue(): VenueManifest {
       symbols: { matches: tencentWorldIndexAccepts },
     }],
     facets: {
+      catalog: tencentWorldIndexCatalogFacet(),
       history: tencentHistoryFacet(undefined, undefined, tencentWorldIndexSymbolOf, {
         minute: false,
         label: '全球指数',
