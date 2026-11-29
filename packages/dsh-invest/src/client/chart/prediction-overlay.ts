@@ -39,6 +39,23 @@ export interface PredictionOverlaySeries {
 
 const OVERLAY_DATA = new Map<string, readonly PredictionOverlaySeries[]>();
 const DATA_LISTENERS = new Set<() => void>();
+const ENABLED_LISTENERS = new Set<() => void>();
+let overlayEnabled = true;
+
+export function isPredictionOverlayEnabled(): boolean {
+  return overlayEnabled;
+}
+
+export function setPredictionOverlayEnabled(enabled: boolean): void {
+  if (overlayEnabled === enabled) return;
+  overlayEnabled = enabled;
+  for (const listener of ENABLED_LISTENERS) listener();
+}
+
+export function subscribePredictionOverlayEnabled(listener: () => void): () => void {
+  ENABLED_LISTENERS.add(listener);
+  return () => { ENABLED_LISTENERS.delete(listener); };
+}
 
 export function subscribePredictionOverlayData(listener: () => void): () => void {
   DATA_LISTENERS.add(listener);
