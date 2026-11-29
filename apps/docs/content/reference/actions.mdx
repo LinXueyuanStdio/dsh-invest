@@ -1,0 +1,129 @@
+---
+title: 动作清单
+description: invest_action 的动作名、执行侧、类别与幂等性。
+---
+
+{/* 由 scripts/gen-reference.mjs 生成，不要手改 */}
+
+`invest_action` 能调用的动作，按动作名排序。`执行侧` 为 `host` 的动作在宿主执行；`client` 的动作需要画着本会话的页面。`类别` 缺省时宿主动作按 `headless`、客户端动作按 `render` 归类。
+
+| 动作 | 执行侧 | 类别 | 幂等 | 说明 |
+| --- | --- | --- | --- | --- |
+| `account.create` | host | display | mutable | 创建交易账户 |
+| `account.list` | host | headless | pure | 列出交易账户 |
+| `account.positions` | host | display | pure | 一个账户的持仓 |
+| `account.remove` | host | display | mutable | 移除一个交易账户（连它的密钥） |
+| `account.status` | host | display | pure | 读一个交易账户 |
+| `account.summary` | host | display | pure | 一个账户的余额与权益摘要 |
+| `account.test` | host | display | pure | 测一个账户的连接 |
+| `account.update` | host | display | mutable | 改一个交易账户 |
+| `allocation.list` | host | display | pure | 读归因表 |
+| `allocation.replace` | host | display | mutable | 整表替换归因 |
+| `approval.cancel` | host | display | mutable | 撤掉一张待审批订单（不是批准） |
+| `approval.list` | host | display | pure | 列出待审批订单 |
+| `audit.list` | host | headless | pure | 读审计流水 |
+| `backtest.engines` | host | headless | pure | 列出已注册的回测引擎（含它们覆盖的数据源） |
+| `backtest.estimate` | host | headless | pure | 估算一组数据源的回测成本（费用/滑点） |
+| `backtest.run` | host | headless | mutable | 在工作区文件上跑一次回测,写出 result.json 并把报告追加进指定图的 chart.json（缺省是当前图） |
+| `chart.apply_script` | host | display | mutable | 把脚本指标加到图上并保存(后台可执行;用户打开图表页即可看到) |
+| `chart.get_state` | host | headless | pure | 读取图表状态(文档、revision、数据来源) |
+| `chart.list` | host | headless | pure | 列出这个工作区的所有图(含当前图与开着的标签) |
+| `chart.run_script` | host | headless | pure | 在当前图上运行脚本并返回投影(用宿主行情与指标引擎) |
+| `chart.screenshot` | client | render | pure | 截取当前图表(PNG,供 agent 查看) |
+| `chart.set_symbol` | host | display | mutable | 切换标的并保存(后台可执行;用户打开图表页即可看到) |
+| `chart.set_timeframe` | host | display | mutable | 切换周期并保存(后台可执行;用户打开图表页即可看到) |
+| `detail.chart.get_state` | client | render | pure | 读详情页当前图表的 VelaWorkspace 状态(指标/画线/图表设置/可视窗口) |
+| `detail.chart.screenshot` | client | render | pure | 截取详情页当前 K 线(PNG,供 agent 查看) |
+| `detail.chart.set_symbol` | client | render | mutable | 切换详情页的标的;详情页/自选跟随选中 |
+| `detail.chart.set_timeframe` | client | render | mutable | 切换详情页当前 K 线的周期;状态会写回详情图表数据库 |
+| `detail.close` | client | render | mutable | 关闭标的详情浮层（实例常驻，不销毁） |
+| `detail.open` | client | render | mutable | 打开标的详情（全局浮层）；无参时恢复最后一只标的 |
+| `detail.providers` | host | headless | pure | 列出详情数据源;给 venue+ticker 时按 accepts 过滤并按优先级排序(回答「为什么没有资讯/简况/盘口」) |
+| `detail.read` | host | headless | pure | 读一个标的的详情(资讯 / 公告 / 简况 / 盘口);简况先给段落目录,传 sectionIds 读正文 |
+| `detail.set_tab` | client | render | mutable | 切换当前/聚焦详情实例的活动 tab |
+| `detail.state` | client | render | pure | 读当前/聚焦详情实例的快照与图表状态 |
+| `download.compact` | host | display | mutable | 压实 tail/合并 part（一轮） |
+| `download.create` | host | display | mutable | 创建静态/最新/订阅下载（requestId 幂等） |
+| `download.delete` | host | display | mutable | 删下载 Intent（保留已下载文件） |
+| `download.extend` | host | display | mutable | 延长静态下载，或改 latest/follow 的 kinds/tfs |
+| `download.list` | host | headless | pure | 列出下载 Intent（按创建时间倒序，游标分页） |
+| `download.markets` | host | headless | pure | 列出可下载的市场、能力、标的数与健康 |
+| `download.pause` | host | display | mutable | pause 一条下载 Intent |
+| `download.reindex` | host | display | mutable | 补覆盖索引（有界批次） |
+| `download.resume` | host | display | mutable | resume 一条下载 Intent |
+| `download.retry` | host | display | mutable | retry 一条下载 Intent |
+| `download.series` | host | display | pure | 单条下载的序列行（覆盖段分页） |
+| `download.status` | host | headless | pure | 单条下载的状态、覆盖与最近一次失败 |
+| `download.storage` | host | display | pure | 行情湖存储占用、按市场与压实候选 |
+| `download.symbols` | host | display | pure | 搜索/翻页一个市场的标的 |
+| `download.wait` | host | headless | pure | 短轮询直到 Intent 达到目标状态（超时返回 reached:false） |
+| `executor.actions` | host | display | pure | 列出执行会话里的 action |
+| `executor.create` | host | display | mutable | 创建一个新的执行会话 |
+| `executor.inbox` | host | display | pure | 列出执行会话的待处理 action |
+| `executor.link` | host | display | mutable | 把执行会话链接到 agent session |
+| `executor.list` | host | headless | pure | 列出已注册执行器（含模式与凭据字段） |
+| `executor.reconcile` | host | display | pure | 与 venue 对账一个执行会话 |
+| `executor.sessions` | host | headless | pure | 列出新的执行会话 |
+| `executor.snapshot` | host | headless | pure | 读执行会话的完整视图 |
+| `executor.stop` | host | display | mutable | 停止一个执行会话 |
+| `executor.submit` | host | display | mutable | 提交一个执行会话 action |
+| `executor.unlink` | host | display | mutable | 解除执行会话的 agent link |
+| `network.egress_ip` | host | display | pure | 探测宿主出口 IP（填交易所白名单用） |
+| `portfolio.list` | host | display | pure | 列出组合切片（账户 + 策略） |
+| `portfolio.status` | host | display | pure | 读一个组合切片 |
+| `profile.get` | host | headless | pure | 读取用户初步投资画像（首次引导问卷的产物） |
+| `profile.set` | host | headless | mutable | 写入用户初步投资画像（整份替换；未回答的字段缺席，不填默认值） |
+| `protective.add` | host | display | mutable | 给持仓挂一张保护单（止损） |
+| `protective.cancel` | host | display | mutable | 取消一张保护单 |
+| `protective.list` | host | display | pure | 列出保护单 |
+| `provider.configure` | host | headless | mutable | 写一个 provider 的配置（含 API Key） |
+| `provider.list` | host | headless | pure | 列出 provider 配置与可用状态 |
+| `reconcile.list` | host | display | pure | 列出对账解决策略 |
+| `research.download_pdf` | host | headless | pure | 下载东财研报 PDF 到工作区 |
+| `risk.list` | host | display | pure | 列出已注册风控规则 |
+| `session.create` | host | display | mutable | 创建一个执行会话 |
+| `session.files` | host | headless | pure | 列执行会话目录里的文件 |
+| `session.journal` | host | headless | pure | 读一类 journal |
+| `session.kill_switch` | host | display | mutable | 拉下 / 复位一个执行会话的总闸 |
+| `session.list` | host | headless | pure | 列出执行会话 |
+| `session.logs` | host | display | pure | 读执行会话的 session.log |
+| `session.reconcile` | host | display | pure | 与执行器对账一个执行会话 |
+| `session.report` | host | display | pure | 读执行会话的 result.json |
+| `session.start` | host | display | mutable | 启动一个执行会话 |
+| `session.status` | host | headless | pure | 读一个执行会话 |
+| `session.stop` | host | display | mutable | 停止一个执行会话 |
+| `session.summaries` | host | display | pure | 一次读多个执行会话的指标 |
+| `session.unknown.resolve` | host | display | mutable | 把一张状态未知的单标记为未成交 |
+| `settings.get` | host | headless | pure | 读当前工作区的设置（数据源/代理） |
+| `settings.set` | host | headless | mutable | 写设置（整份规整后落盘） |
+| `signal.emit` | host | display | mutable | 发一条信号给准入门 |
+| `source.configure` | host | headless | mutable | 启用/停用一个数据源 |
+| `source.list` | host | headless | pure | 列出可选的数据源（内置 + 插件） |
+| `strategy.attach` | host | display | mutable | 把策略挂到一个会话（默认调用方会话） |
+| `strategy.create` | host | display | mutable | 创建策略 |
+| `strategy.detach` | host | display | mutable | 把策略从会话上摘下来 |
+| `strategy.document.get` | host | display | pure | 读 strategy.md |
+| `strategy.document.set` | host | display | mutable | 写 strategy.md（交易的决策依据） |
+| `strategy.files` | host | display | pure | 列策略目录里的文件 |
+| `strategy.list` | host | headless | pure | 列出策略 |
+| `strategy.nav` | host | display | pure | 策略切片的净值序列 |
+| `strategy.remove` | host | display | mutable | 删一个还没有执行会话的策略 |
+| `strategy.signal.get` | host | display | pure | 读策略的 Pine 信号脚本 |
+| `strategy.signal.remove` | host | display | mutable | 删策略的 Pine 信号脚本 |
+| `strategy.signal.set` | host | display | mutable | 写策略的 Pine 信号脚本（>0 多、&lt;0 空、0 平） |
+| `strategy.status` | host | display | pure | 读一个策略 |
+| `strategy.update` | host | display | mutable | 改一个策略的元数据 |
+| `trade.cancel` | host | display | mutable | 撤单 |
+| `trade.history` | host | display | pure | 列出成交 |
+| `trade.open_orders` | host | display | pure | 列出挂单 |
+| `trade.place` | host | display | mutable | 下一张订单 |
+| `trade.status` | host | headless | pure | 按 clientOrderId 查订单 |
+| `trade.sync` | host | display | mutable | 与交易所同步挂单成交 |
+| `trigger.add` | host | display | mutable | 给执行会话加一条价格触发器 |
+| `trigger.list` | host | headless | pure | 列出触发器 |
+| `trigger.observe` | host | display | mutable | 喂一次价格观察 |
+| `trigger.remove` | host | display | mutable | 删除触发器 |
+| `trigger.states` | host | display | pure | 读触发器的已触发状态 |
+| `update.check` | host | headless | pure | 检查投资插件（提供首页的 bundle）是否有新版本 |
+
+失败码是封闭集合，见 `packages/dsh-invest/src/shared/actions.ts` 的 `ActionErrorCode`。

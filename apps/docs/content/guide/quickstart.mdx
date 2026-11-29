@@ -1,0 +1,51 @@
+---
+title: 快速开始
+description: 安装 dsh-invest-workbench，重启 DSH，打开投资 tab 并看到第一张图。
+---
+
+## 安装
+
+在能访问 DSH profile 的终端里执行：
+
+```bash
+dsh plugin --profile web add dsh-invest-workbench
+```
+
+`dsh-invest-workbench` 是组合包，会把内核、首页、行情、自选、资产、Pine 指标引擎和内置数据源一起装上。只想装一部分时，改成安装核心包 `dsh-invest` 加需要的 `dsh-invest-provider-*`。
+
+桌面端不能用命令行改 `desktop` profile。打开应用内的 **插件** 页 → **添加插件**，填 `dsh-invest-workbench` 或包目录的绝对路径，安装后点 **立即启用**。
+
+## 重启并打开
+
+host 半是 Node 模块，装完必须重启 DSH，再刷新页面。
+
+右侧栏出现 `投资` tab。默认还会在左侧栏注册一个常驻入口；不想要时在设置里关掉 `pinToSidebar`。左侧栏被用户取消固定后，核心不会强行加回来。
+
+首次打开会落在首页；点导航里的 `图表` 进入图表页。
+
+## 看到第一张图
+
+新工作区没有图表文档时，图表页按 `BINANCE:BTCUSDT` 打开。没有安装 Binance provider 时，它会换成当前已启用的一个源。用图表顶部的标的搜索换成自己的标的，写法是 `VENUE:TICKER`：
+
+```text
+BINANCE:BTCUSDT
+TENCENT:600519
+TENCENT:510300
+```
+
+图能画出来就说明这条链是通的：浏览器 → 宿主 `/dsh-invest/data/:venue/bars` → provider → 上游。状态行会显示 `就绪`；读不到时显示 `数据源不可用` 或 `无法解析标的`，原因和重试入口都在那一行。
+
+## 确认装上了什么
+
+```bash
+dsh --profile web --dump-config | grep -E '^\s*- id: dsh-invest'
+```
+
+输出里应看到 `dsh-invest` 与各 provider 的行。只有 `dsh-invest` 一行说明组合包没装全，或者组件被单独关掉了；回到插件页 workbench 的「包含的组件」逐个打开。
+
+## 下一步
+
+- 行情源与凭据：[配置数据源](./data-sources)
+- 指标、画线与回放：[图表](./charts)
+- 自选与动态分组：[自选](./watchlist)
+- 建策略与 paper 下单：[交易](./trading)
