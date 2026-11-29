@@ -271,6 +271,8 @@ slots.register({ name: HOME_RANKINGS_SLOT, id: entry.id, order: entry.order }, P
 - 东财的 `hot-rank`（人气榜）不再进 A 股：A 股的人气由同花顺那条（首页注册）承担，
   与发现页的热榜卡同源；避免两条“人气”口径打架。
 - 所有 `instrumentOf` 用 provider 自己的 `venueOfCode` / 现有映射，不在首页复制。
+- 指数榜的四行按 `ticker` 映射到 `tencent.index:{sh,sz}<code>`（模板 `market:index`），
+  与行情页四个指数的 K 线同源；东财只供快照。
 - `hotspots` 的 provider 上限是 20、`hk-movers` / `us-movers` 是 50（`Math.min`
   截断，不是我们写错）；页面显示实际行数，不承诺 100。
 
@@ -278,11 +280,14 @@ slots.register({ name: HOME_RANKINGS_SLOT, id: entry.id, order: entry.order }, P
 
 | 榜 | dataset / params | 列 | 行点击 |
 |---|---|---|---|
-| 人气 | `ths:hot-list` `{limit:100, period:'day'}` | 名次变化（delta）/ 涨跌；subtitle 归因 | 不点（THS 行没有稳定的 instrument 映射；首页不猜） |
+| 人气 | `ths:hot-list` `{limit:100, period:'day'}` | 名次变化（delta）/ 涨跌；subtitle 归因 | 6 位代码 + 上游 `market` → `tencent:{sh,sz}<code>`（缺 `market` 时按代码段推） |
 
 - 这条榜让发现页的热榜卡（同花顺前 10）与榜单页的「A 股 · 人气」（同花顺前 100）
-  同源。
+  同源；两处的行点击走同一个映射（`client/instrument-link.ts`）。
 - 首页已有 `parseHot` 的字段知识；只需把它包成描述符，不新增协议代码。
+- 2026-11-29 补：原先「不点」是因为 THS 行没有稳定映射的保守判断；上游行自带
+  `market`，按它拼腾讯 A 股 id。详情 tab 的东财 dataset 由核心从同一个 id 归一，
+  不受 venue 选择影响。
 
 ### 6.3 可转债（`provider-sina` 浏览器半）
 

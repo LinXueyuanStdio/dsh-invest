@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **指数榜的行可点**：`eastmoney:index-quotes` 的四行按 `ticker` 映射到
+  `tencent.index:{sh,sz}<code>`（模板 `market:index`），点击打开指数详情；K 线与
+  行情页四个指数同源。
+
 - **首页卡片失败态重做**：body 只答「为什么没有数据」（两行以内）并给「重试」，
   状态词交给外框状态章；配色从涨跌红换成警告琥珀，不再套第二层卡片框。详情页共用同一块。
 

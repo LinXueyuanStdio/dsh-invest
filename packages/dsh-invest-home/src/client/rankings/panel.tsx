@@ -93,7 +93,7 @@ function Row(props: {
   ];
   const className = 'dsh-invest-home-ranking-row';
   if (row.instrument === undefined) {
-    return createElement('li', { className }, body);
+    return createElement('li', { className, 'data-static': 'true' }, body);
   }
   return createElement('li', null,
     createElement('button', {

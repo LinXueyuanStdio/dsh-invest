@@ -27,6 +27,8 @@ export interface HotRow {
   readonly concepts?: readonly string[];
   /** 连板/人气标签(如「2天1板」「持续上榜」)。 */
   readonly tag?: string;
+  /** 交易所;有它时标的详情不必按代码段猜。 */
+  readonly market?: 'sh' | 'sz';
 }
 
 /** 一个涨跌幅的文本与方向。 */
@@ -79,6 +81,7 @@ export function parseHot(value: unknown): HotRow[] {
       ...(typeof record['reason'] === 'string' && record['reason'] !== '' ? { reason: record['reason'] } : {}),
       ...(concepts.length === 0 ? {} : { concepts }),
       ...(typeof record['tag'] === 'string' && record['tag'] !== '' ? { tag: record['tag'] } : {}),
+      ...(record['market'] === 'sh' || record['market'] === 'sz' ? { market: record['market'] } : {}),
     });
   }
   return rows.sort((a, b) => a.rank - b.rank);
