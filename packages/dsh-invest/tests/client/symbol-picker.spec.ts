@@ -3,6 +3,7 @@ import { openSymbolPicker } from '../../src/client/symbol-picker.ts';
 
 afterEach(() => {
   document.body.replaceChildren();
+  try { localStorage.removeItem('dsh-invest:symbol-search:recent:v1'); } catch { /* jsdom 无 storage */ }
 });
 
 function fetchOf(rows: readonly Record<string, unknown>[]): typeof fetch {

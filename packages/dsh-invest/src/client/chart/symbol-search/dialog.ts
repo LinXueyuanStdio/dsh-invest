@@ -53,6 +53,10 @@ const OVERSCAN = 20;
 /** 列表 padding(styles.ts 的 `.dsh-invest-symbol-search-list` 是 8px)。 */
 const LIST_PAD = 8;
 
+/** 最近选择的 `symbolKey` 列表;按页面(同源)存,最多 8 条。 */
+const RECENT_KEY = 'dsh-invest:symbol-search:recent:v1';
+const RECENT_MAX = 8;
+
 /** 弹窗入参。 */
 export interface SymbolSearchOptions {
   /** 当前语言下的翻译函数(每次打开/重绘时求值)。 */
@@ -206,6 +210,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
   let highlightedAtIndex = -1;
   /** 输入合并到下一帧,连续敲键不逐字符重画。 */
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  let recent = new Set<string>();
   /** 打开期间被 inert 的背景节点与 body 原来的 overflow。 */
   let inerted: Array<{ el: HTMLElement; hadInert: boolean; ariaHidden: string | null }> = [];
   let previousOverflow: string | undefined;
@@ -229,6 +234,36 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
 
   /** 当前语言下的文案。 */
   const t = (key: string, params?: Record<string, string | number>): string => options.t()(key, params);
+
+  const storage = (): Storage | undefined => {
+    try {
+      return doc.defaultView?.localStorage;
+    } catch {
+      return undefined;
+    }
+  };
+
+  const readRecent = (): Set<string> => {
+    try {
+      const raw = storage()?.getItem(RECENT_KEY);
+      if (raw === null || raw === undefined) return new Set();
+      const parsed = JSON.parse(raw) as unknown;
+      return new Set(Array.isArray(parsed) ? parsed.filter((value): value is string => typeof value === 'string') : []);
+    } catch {
+      return new Set();
+    }
+  };
+
+  const rememberRecent = (key: string): Set<string> => {
+    const next = [key, ...[...recent].filter((value) => value !== key)].slice(0, RECENT_MAX);
+    recent = new Set(next);
+    try {
+      storage()?.setItem(RECENT_KEY, JSON.stringify(next));
+    } catch {
+      /* 隐私模式/配额:最近选择只是增强,失败不影响搜索 */
+    }
+    return recent;
+  };
 
   /**
    * 池指纹:长度 + 首/尾/四分位/中位。源数组可能在原地增删(Vela 索引),所以缓存
@@ -321,6 +356,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       limit,
       hook === undefined ? TOP_TICKERS : false,
       venues,
+      recent,
     );
     exhausted = filtered.length < limit;
     return expandRows(foldGroups(filtered), pool);
@@ -374,6 +410,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
    */
   const chooseRow = (row: SymbolRow): void => {
     const target = isGroupRow(row) ? defaultMemberOf(catalogPool, row) ?? row : row;
+    rememberRecent(symbolKey(target));
     options.onSelect(commitOf(target));
     closeDialog();
   };
@@ -734,6 +771,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     input.type = 'text';
     input.placeholder = text('symbolSearch.search');
     input.setAttribute('aria-label', text('symbolSearch.search'));
+    input.title = text('symbolSearch.searchHint');
     input.setAttribute('spellcheck', 'false');
     input.setAttribute('autocomplete', 'off');
     input.addEventListener('input', () => {
@@ -953,6 +991,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       refresh();
       return;
     }
+    recent = readRecent();
     const active = doc.activeElement;
     opener = active !== null && typeof (active as HTMLElement).focus === 'function' ? active as HTMLElement : null;
     build();
