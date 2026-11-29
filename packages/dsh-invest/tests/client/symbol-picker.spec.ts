@@ -108,6 +108,7 @@ it('页式目录不再截断在前 2000 行：第 4000 行也能搜到', async (
   const input = document.querySelector('.dsh-invest-symbol-search-input') as HTMLInputElement;
   input.value = 'T4000';
   input.dispatchEvent(new Event('input', { bubbles: true }));
+  await new Promise((resolve) => { setTimeout(resolve, 30); });
   expect(document.querySelectorAll('.dsh-invest-symbol-search-row')).toHaveLength(1);
   expect(document.querySelector('.dsh-invest-symbol-search-row')!.getAttribute('data-ticker')).toBe('T4000');
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));

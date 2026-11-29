@@ -28,7 +28,6 @@ import {
   filterSymbols,
   foldGroups,
   groupKeyOf,
-  groupMembers,
   isGroupRow,
   rowsOfTab,
   symbolKey,
@@ -37,8 +36,20 @@ import {
   type SymbolTab,
 } from './model.ts';
 
-/** 一页多少行:滚动近底再追加一页,13k 标的也不用一次渲染。 */
+/** 一页多少行:滚动近底再取一页。 */
 const PAGE = 100;
+
+/** 行高必须与 styles.ts 的 `.dsh-invest-symbol-search-row` 一致。 */
+const ROW_HEIGHT = 44;
+
+/** 一次最多挂多少个行节点;13k 标的也只留一个窗口。 */
+const WINDOW_ROWS = 150;
+
+/** 窗口上下各多留几行,避免一像素滚动就重排。 */
+const OVERSCAN = 20;
+
+/** 列表 padding(styles.ts 的 `.dsh-invest-symbol-search-list` 是 8px)。 */
+const LIST_PAD = 8;
 
 /** 弹窗入参。 */
 export interface SymbolSearchOptions {
@@ -152,6 +163,14 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
   let visible = PAGE;
   let exhausted = false;
   let highlighted = 0;
+  /** 当前 DOM 窗口覆盖的 rows 下标区间(右开)。 */
+  let windowStart = 0;
+  let windowEnd = 0;
+  /** 上一次高亮的节点与下标;避免每次 ↑↓ 遍历全部子节点。 */
+  let highlightedEl: HTMLElement | null = null;
+  let highlightedAtIndex = -1;
+  /** 输入合并到下一帧,连续敲键不逐字符重画。 */
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined;
   let pending = false;
   /** `ready()` 还没落定;有半份目录时用它给提示,不把列表冻住。 */
   let catalogPending = false;
@@ -205,11 +224,19 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
   ): readonly SymbolRow[] => {
     if (expanded.size === 0) return folded;
     const present = new Set(folded.map((row) => symbolKey(row)));
+    const groups = new Map<string, SymbolRow[]>();
+    for (const row of pool) {
+      if (row.group == null || isGroupRow(row)) continue;
+      const key = groupKeyOf(row);
+      const list = groups.get(key);
+      if (list === undefined) groups.set(key, [row]);
+      else list.push(row);
+    }
     const out: SymbolRow[] = [];
     for (const row of folded) {
       out.push(row);
       if (!isGroupRow(row) || !expanded.has(groupKeyOf(row))) continue;
-      for (const member of groupMembers(pool, row)) {
+      for (const member of groups.get(groupKeyOf(row)) ?? []) {
         const key = symbolKey(member);
         if (present.has(key)) continue;
         present.add(key);
@@ -247,22 +274,27 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     return t((input?.value ?? '') === '' ? 'symbolSearch.empty' : 'symbolSearch.noMatch');
   };
 
-  /** 把高亮落到第 `highlighted` 行并滚进视野。 */
+  /** 把高亮落到第 `highlighted` 行并滚进视野;只改前后两个节点。 */
   const renderHighlight = (): void => {
     if (list === null) return;
-    [...list.children].forEach((node, index) => {
-      const element = node as HTMLElement;
-      if (element.getAttribute('role') !== 'option') return;
-      if (index === highlighted) {
-        element.dataset['highlighted'] = '1';
-        element.setAttribute('aria-selected', 'true');
-        input?.setAttribute('aria-activedescendant', element.id);
-        element.scrollIntoView({ block: 'nearest' });
-      } else {
-        delete element.dataset['highlighted'];
-        element.setAttribute('aria-selected', 'false');
-      }
-    });
+    if (highlightedAtIndex === highlighted && highlightedEl?.isConnected === true) return;
+    if (highlightedEl !== null && highlightedEl.isConnected) {
+      delete highlightedEl.dataset['highlighted'];
+      highlightedEl.setAttribute('aria-selected', 'false');
+    }
+    const next = list.querySelector<HTMLElement>(`[data-i="${highlighted}"]`);
+    if (next === null) {
+      highlightedEl = null;
+      highlightedAtIndex = -1;
+      input?.removeAttribute('aria-activedescendant');
+      return;
+    }
+    next.dataset['highlighted'] = '1';
+    next.setAttribute('aria-selected', 'true');
+    input?.setAttribute('aria-activedescendant', next.id);
+    next.scrollIntoView({ block: 'nearest' });
+    highlightedEl = next;
+    highlightedAtIndex = highlighted;
   };
 
   /**
@@ -293,7 +325,16 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
    */
   const moveHighlight = (delta: number): void => {
     if (rows.length === 0) return;
-    highlighted = Math.min(rows.length - 1, Math.max(0, highlighted + delta));
+    const next = Math.min(rows.length - 1, Math.max(0, highlighted + delta));
+    if (next === highlighted) return;
+    highlighted = next;
+    if (list !== null && (next < windowStart || next >= windowEnd)) {
+      const maxStart = Math.max(0, rows.length - WINDOW_ROWS);
+      const start = Math.min(maxStart, Math.max(0, next - Math.floor(WINDOW_ROWS / 2)));
+      list.scrollTop = start * ROW_HEIGHT + LIST_PAD;
+      render();
+      return;
+    }
     renderHighlight();
   };
 
@@ -339,9 +380,10 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
    * 一行的 DOM。
    * @param row - 行数据。
    * @param index - 在当前列表里的下标(高亮/事件靠它)。
+   * @param current - 当前标的的 `symbolKey` 形态(整次渲染只算一次)。
    * @returns 行元素。
    */
-  const rowEl = (row: SymbolRow, index: number): HTMLElement => {
+  const rowEl = (row: SymbolRow, index: number, current: string): HTMLElement => {
     const node = el(doc, 'div', `${C}-row`);
     node.id = `${idBase}-opt-${index}`;
     node.setAttribute('role', 'option');
@@ -353,6 +395,8 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     if (icon !== undefined && icon !== '' && !failedIcons.has(icon)) {
       const img = doc.createElement('img');
       img.alt = '';
+      img.loading = 'lazy';
+      img.decoding = 'async';
       // 与 Vela 一样带 CORS:不带的话这张图会把整张画布标脏,PNG 导出就带不上它。
       img.crossOrigin = 'anonymous';
       img.src = icon;
@@ -399,11 +443,6 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       expander.setAttribute('aria-label', t('symbolSearch.showContracts'));
       expander.setAttribute('aria-expanded', String(expanded.has(groupKeyOf(row))));
       expander.textContent = expanded.has(groupKeyOf(row)) ? '▾' : '▸';
-      expander.addEventListener('click', (event) => {
-        // 展开不等于选中:chevron 的点击不能再冒泡到行上。
-        event.stopPropagation();
-        toggleExpand(row);
-      });
       node.append(expander);
     } else if (row.group != null && expanded.has(groupKeyOf(row))) {
       node.dataset['member'] = '1';
@@ -416,7 +455,6 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       badge.textContent = venue;
       node.append(badge);
     }
-    const current = currentKey();
     const currentTicker = current.includes(':') ? current.slice(current.lastIndexOf(':') + 1) : current;
     const exactCurrent = symbolKey(row) === current;
     // 没有场馆的行(执行票据)只能按 ticker 认当前项;有场馆的行必须精确匹配,
@@ -427,9 +465,6 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       node.dataset['current'] = '1';
       node.setAttribute('aria-current', 'true');
     }
-    node.addEventListener('click', () => {
-      chooseRow(row);
-    });
     return node;
   };
 
@@ -442,11 +477,13 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     notice.textContent = text;
   };
 
-  /** 重画整张列表(空态也在这里)。 */
+  /** 重画当前窗口(空态也在这里)。 */
   const render = (): void => {
     const node = list;
     if (node === null) return;
     syncNotice();
+    highlightedEl = null;
+    highlightedAtIndex = -1;
     node.replaceChildren();
     if (rows.length === 0) {
       const empty = el(doc, 'div', `${C}-empty`);
@@ -476,17 +513,56 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       }
       return;
     }
-    rows.forEach((row, index) => node.append(rowEl(row, index)));
+    const current = currentKey();
+    const maxStart = Math.max(0, rows.length - WINDOW_ROWS);
+    const topRow = Math.max(0, Math.floor((node.scrollTop - LIST_PAD) / ROW_HEIGHT));
+    windowStart = Math.min(maxStart, Math.max(0, topRow - OVERSCAN));
+    windowEnd = Math.min(rows.length, windowStart + WINDOW_ROWS);
+    const fragment = doc.createDocumentFragment();
+    if (windowStart > 0) {
+      const spacer = el(doc, 'div', `${C}-spacer`);
+      spacer.setAttribute('aria-hidden', 'true');
+      spacer.style.height = `${windowStart * ROW_HEIGHT}px`;
+      fragment.append(spacer);
+    }
+    for (let index = windowStart; index < windowEnd; index += 1) {
+      fragment.append(rowEl(rows[index]!, index, current));
+    }
+    if (windowEnd < rows.length) {
+      const spacer = el(doc, 'div', `${C}-spacer`);
+      spacer.setAttribute('aria-hidden', 'true');
+      spacer.style.height = `${(rows.length - windowEnd) * ROW_HEIGHT}px`;
+      fragment.append(spacer);
+    }
+    node.append(fragment);
     renderHighlight();
+  };
+
+  /** 取消尚未执行的输入重画。 */
+  const cancelScheduled = (): void => {
+    if (refreshTimer === undefined) return;
+    clearTimeout(refreshTimer);
+    refreshTimer = undefined;
+  };
+
+  /** 输入合并到下一帧。 */
+  const scheduleRefresh = (): void => {
+    cancelScheduled();
+    refreshTimer = setTimeout(() => {
+      refreshTimer = undefined;
+      if (layer !== null) refresh();
+    }, 16);
   };
 
   /** 重算一页并整表重画(输入/切页签都走它)。 */
   const refresh = (): void => {
+    cancelScheduled();
     if (list === null) return;
     visible = PAGE;
     highlighted = 0;
     rows = computeRows(visible);
     syncTabs();
+    list.scrollTop = 0;
     render();
   };
 
@@ -496,12 +572,10 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
    * `computeRows` 的顺序在 limit 变大时是稳定超集,这是能只 append 的前提。
    */
   const grow = (): void => {
-    const node = list;
-    if (node === null) return;
-    const already = rows.length;
+    if (list === null) return;
     rows = computeRows(visible);
     syncTabs();
-    rows.slice(already).forEach((row, offset) => node.append(rowEl(row, already + offset)));
+    render();
   };
 
   /**
@@ -592,7 +666,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
         input.value = upper;
         if (start !== null && end !== null) input.setSelectionRange(start, end);
       }
-      refresh();
+      scheduleRefresh();
     });
     input.addEventListener('keydown', (event) => {
       // 输入法合成期间方向键/回车属于候选词窗口,不是列表导航。
@@ -637,9 +711,26 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     input.setAttribute('aria-autocomplete', 'list');
     input.setAttribute('aria-expanded', 'true');
     input.setAttribute('aria-controls', list.id);
+    list.addEventListener('click', (event) => {
+      const target = event.target as HTMLElement | null;
+      const row = target?.closest<HTMLElement>(`.${C}-row`);
+      if (row === null || row === undefined) return;
+      const index = Number(row.dataset['i']);
+      const entry = rows[index];
+      if (entry === undefined) return;
+      const expander = target?.closest(`.${C}-expander`);
+      if (expander !== null && expander !== undefined) {
+        toggleExpand(entry);
+        return;
+      }
+      chooseRow(entry);
+    });
     list.addEventListener('scroll', () => {
       const node = list;
-      if (node === null || exhausted) return;
+      if (node === null) return;
+      const topRow = Math.max(0, Math.floor((node.scrollTop - LIST_PAD) / ROW_HEIGHT));
+      if (topRow <= windowStart - OVERSCAN || topRow >= windowEnd - OVERSCAN) render();
+      if (exhausted) return;
       // 触底前 200px 就加载:13k 标的的场馆靠它一页页长到完整目录。
       if (node.scrollTop + node.clientHeight < node.scrollHeight - 200) return;
       visible += PAGE;
