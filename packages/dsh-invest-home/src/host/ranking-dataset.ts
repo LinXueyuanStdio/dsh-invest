@@ -14,7 +14,14 @@ import type {
   DatasetSubscribeContext,
   SceneDeclaration,
 } from 'dsh-invest';
-import { HOME_RANKING_SEED, RANKING_DATASET_ID, RANKING_SCENE_VERSION, type HomeRankingView } from '../shared/rankings.ts';
+import {
+  HOME_RANKING_SEED,
+  RANKING_CATEGORIES,
+  RANKING_DATASET_ID,
+  RANKING_SCENE_VERSION,
+  rankingSceneTitle,
+  type HomeRankingView,
+} from '../shared/rankings.ts';
 import type { InvestHomeRankingsService } from './ranking-catalog.ts';
 
 /** 控制 dataset 的载荷。 */
@@ -97,6 +104,7 @@ export function createRankingDataset(service: InvestHomeRankingsService): Datase
  * @returns 场景声明。
  */
 export function rankingScenes(seed = HOME_RANKING_SEED): readonly SceneDeclaration[] {
+  const categoryLabels = new Map(RANKING_CATEGORIES.map((one) => [one.id, one.label]));
   const scenes: SceneDeclaration[] = [];
   for (const entry of seed) {
     const scene = entry.dataset.scene;
@@ -104,7 +112,7 @@ export function rankingScenes(seed = HOME_RANKING_SEED): readonly SceneDeclarati
     scenes.push({
       id: scene,
       version: RANKING_SCENE_VERSION,
-      title: entry.label,
+      title: rankingSceneTitle(categoryLabels.get(entry.category), entry.label),
       validate: (data) => {
         const rows = rowsAt(data, entry.itemsPath);
         return Array.isArray(rows) ? true : `榜单载荷缺少 ${entry.itemsPath} 数组`;

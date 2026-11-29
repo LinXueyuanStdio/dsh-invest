@@ -77,7 +77,7 @@ export interface SceneDeclaration {
   readonly id: string;
   /** 载荷版本；形状变了就 +1，旧绑定自动退出候选。 */
   readonly version: number;
-  /** 诊断用展示名。 */
+  /** 诊断用展示名；按界面路径写，例如 `行情 > 全球 > 全球资产快照`。 */
   readonly title: LocalizedText;
   /** 载荷校验；`true` 通过，字符串是失败原因。 */
   readonly validate: (data: unknown) => true | string;
