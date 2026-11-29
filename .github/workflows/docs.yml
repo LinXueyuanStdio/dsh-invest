@@ -1,0 +1,50 @@
+name: Docs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/docs/**"
+      - "packages/dsh-invest/src/**"
+      - "integrations/*/src/**"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: 生成 reference 并检查是否过期
+        run: pnpm --filter dsh-invest-docs check:reference
+      - name: 构建
+        run: pnpm --filter dsh-invest-docs build
+      - name: 校验产物
+        run: |
+          test -f apps/docs/dist/index.html
+          test -f apps/docs/dist/llms.txt
+          test -d apps/docs/dist/guide
+          test -d apps/docs/dist/develop
+          test -d apps/docs/dist/reference
+      - name: 发布到 docs 分支
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_branch: docs
+          publish_dir: ./apps/docs/dist
+          force_orphan: true
+          enable_jekyll: false
