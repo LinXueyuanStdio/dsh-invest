@@ -21,7 +21,7 @@ pnpm --filter dsh-invest-docs check:reference
 apps/docs/
   blume.config.ts        标题、三个 tab、redirects、deployment
   content/
-    guide/               面向散户 / 交易员的任务文档；index.mdx 就是快速开始
+    guide/               面向散户 / 交易员的任务文档；quickstart.mdx 是首篇
     develop/             面向 provider 开发者的扩展点
     reference/           由脚本生成的契约表（不要手改）
     */meta.ts            分组标题与页面顺序
@@ -29,7 +29,7 @@ apps/docs/
   dist/                  构建产物（gitignore）
 ```
 
-站点首页 `/` 重定向到 `/guide`，`/guide` 本身就是 guide 的第一篇（`content/guide/index.mdx`）；没有单独的首页或 guide 导航页。旧的 `/guide/quickstart` 也重定向到 `/guide`。
+站点首页 `/` 与 `/guide` 都重定向到 guide 的第一篇 `/guide/quickstart`；没有单独的首页或 guide 导航页。
 
 `content/reference/` 的六个 `.mdx` 全部由 `gen-reference.mjs` 生成，页首带生成标记。改这些页面要改脚本或源码，然后重新生成。
 

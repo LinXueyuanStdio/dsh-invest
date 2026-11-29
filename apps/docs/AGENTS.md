@@ -21,7 +21,7 @@
 - 中文正文；代码、命令、配置、字段名用英文。
 - 不写营销话术，不写「本文档将介绍……」这类前言，不写实现说明式注释。
 - frontmatter 必须有 `title` / `description`；正文不要再用 H1 重复标题。
-- 站内链接用相对路径（`../guide`、`./data-sources`），不要写绝对 URL。
+- 站内链接用相对路径（`../guide/quickstart`、`./data-sources`），不要写绝对 URL。
 - 目录即路由；顺序用 `meta.ts` 的 `pages`，不要用数字前缀改 URL。
 - 不配 i18n，不做英文路由。
 
