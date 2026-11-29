@@ -57,9 +57,11 @@ export const SYMBOL_TABS = [
  * 不能只认一个，否则配了 Infoway 的人在外汇页签下仍然看到空列表。
  */
 export const TAB_TYPES: Readonly<Record<Exclude<SymbolTab, 'all'>, readonly string[]>> = {
-  stocks: ['stock'],
+  // `equity` / `gp` 是腾讯目录的资产类别写法；它们就是股票，不能因为词不同漏掉。
+  stocks: ['stock', 'equity', 'gp'],
   etfs: ['etf'],
-  crypto: ['crypto'],
+  // `perp` 是 Infoway 的永续合约写法；与 `crypto` 同属加密页签。
+  crypto: ['crypto', 'perp'],
   futures: ['futures', 'root'],
   forex: ['forex', 'fx'],
   commodities: ['commodity'],

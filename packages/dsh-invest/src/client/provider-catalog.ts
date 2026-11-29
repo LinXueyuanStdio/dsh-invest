@@ -502,12 +502,12 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
   },
   {
     package: 'dsh-invest-provider-sina',
-    title: { zh: '新浪全球行情', en: 'Sina global snapshots' },
+    title: { zh: '新浪全球行情与期货', en: 'Sina global quotes & futures' },
     group: 'discovery',
     order: 10,
-    chips: ['snapshot'],
-    summary: { zh: '全球指数、期货、贵金属与可转债的快照；免 Key。', en: 'Snapshots of global indices, futures, metals and convertibles; no key needed.' },
-    coverage: { zh: '上证、恒生、纳指、韩综、日经、布伦特、纽约金的实时快照；另含港股、期货、贵金属、可转债与指数成分', en: 'Live snapshots of SSE, Hang Seng, Nasdaq, KOSPI, Nikkei, Brent and NY gold; plus HK, futures, metals, convertibles and index constituents' },
+    chips: ['quote', 'catalog', 'snapshot'],
+    summary: { zh: '全球指数、期货、贵金属与可转债快照，以及期货连续合约日线；免 Key。', en: 'Snapshots of global indices, futures, metals and convertibles, plus daily futures continuous contracts; no key needed.' },
+    coverage: { zh: '上证、恒生、纳指、韩综、日经、布伦特、纽约金的实时快照；另含港股、期货、贵金属、可转债与指数成分；sina.futures 提供 26 个连续合约的目录与日/周/月 K 线', en: 'Live snapshots of SSE, Hang Seng, Nasdaq, KOSPI, Nikkei, Brent and NY gold; plus HK, futures, metals, convertibles and index constituents; sina.futures adds catalog and daily/weekly/monthly candles for 26 continuous contracts' },
     docs: `${REPO}/integrations/dsh-invest-provider-sina`,
   },
   {
