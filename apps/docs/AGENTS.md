@@ -4,7 +4,7 @@
 
 ## 内容是一层
 
-所有页面直接在 `content/` 下，**不建子目录、不建 tab、不建二级路由**。侧栏顺序由 `content/meta.ts` 的 `pages` 决定；`index.mdx` 是首页，也是快速开始。
+所有页面直接在 `content/` 下，**不建子目录、不建 tab、不建二级路由**。左侧栏是手写的四组（上手 / 使用 / 扩展 / 契约），顺序在 `blume.config.ts` 的 `navigation.sidebar`；`index.mdx` 是首页，也是快速开始。
 
 内容只按读者分两类，不按目录分：
 

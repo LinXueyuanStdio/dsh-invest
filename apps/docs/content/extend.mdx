@@ -5,16 +5,16 @@ description: provider、图表、页面、测试与发布的扩展点总览。
 
 ## 目标
 
-按要改的东西选一个扩展点。核心只认识契约和空表；交易所协议、字段名、签名、频道拼法都留在 provider 里。
+先有 manifest，才有切面。按这条线往下做：`catalog` / `history` 是行情，`snapshot` / `detail` 是资料，`stream` 是实时，`execution` 是交易；`lake` 是本地回填，图表与页面是展示面，最后测试与发布。
 
 | 你要做的 | 入口 | 页面 |
 | --- | --- | --- |
-| 接一个行情 / 交易源 | `ctx.invest.provideVenue(s)` | [provider/manifest](./provider-manifest) |
+| 接一个行情 / 交易源 | `ctx.invest.provideVenue(s)` | [接入 provider](./provider-manifest) |
 | 目录与 K 线 | `catalog` / `history` 切面 | [provider/catalog-history](./provider-catalog-history) |
-| 落盘与回填 | `lake` 切面 | [provider/lake](./provider-lake) |
 | 快照与标的详情 | `snapshot` / `detail` 切面 | [provider/snapshot-detail](./provider-snapshot-detail) |
 | 实时推送 | `stream` 切面 | [provider/streams](./provider-streams) |
 | 下单与账户 | `execution` 切面 | [provider/execution](./provider-execution) |
+| 落盘与回填 | `lake` 切面 | [provider/lake](./provider-lake) |
 | 图表 provider / 周期表 | `ctx.invest.charts` | [图表接缝](./chart-provider) |
 | 页面 / tab 注入 | `ctx.invest.nav`、席位 | [页面与 tab](./page-tabs) |
 | 一致性测试 | `dsh-invest/testing` | [testing](./testing) |

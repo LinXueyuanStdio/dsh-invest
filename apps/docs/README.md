@@ -38,12 +38,11 @@ apps/docs/
     actions.mdx          生成：动作清单
     http-routes.mdx      生成：HTTP 路由
     config.mdx           生成：配置字段
-    meta.ts              一层页面的顺序
   scripts/gen-reference.mjs
   dist/                  构建产物（gitignore）
 ```
 
-站点是**一层**：没有 `guide` / `develop` / `reference` 文件夹，没有 tab，没有二级路由，也没有 redirects。首页 `/` 直接渲染 `content/index.mdx`（快速开始）。
+站点是**一层**：没有 `guide` / `develop` / `reference` 文件夹，没有 tab，没有二级路由，也没有 redirects。首页 `/` 直接渲染 `content/index.mdx`（快速开始）。左侧栏是手写的四组：上手 / 使用 / 扩展 / 契约，配置在 `blume.config.ts` 的 `navigation.sidebar`。
 
 下方五个 `.mdx` 在 `content/` 根目录，由 `gen-reference.mjs` 生成，页首带生成标记，**不要手改**：
 
@@ -99,7 +98,7 @@ pnpm --filter dsh-invest-docs check:reference
 ## 加一页
 
 1. 直接在 `content/` 下新建 `.mdx`，frontmatter 写 `title` / `description`，正文不要再写 H1。
-2. 把 slug 加进 `content/meta.ts` 的 `pages`（顺序即侧栏顺序）。
+2. 把路由加进 `blume.config.ts` 的 `navigation.sidebar` 对应组（顺序即侧栏顺序）。
 3. 跑 `pnpm --filter dsh-invest-docs validate` 和 `build`。
 
 新增生成表要改 `gen-reference.mjs`，不要手写生成文件。
