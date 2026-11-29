@@ -101,9 +101,10 @@ describe('期货周/月聚合', () => {
 
 describe('symbol table', () => {
   it('外盘与内盘指向不同服务，ETF 不在表里', () => {
-    expect(sinaFuturesHistoryOf('a50')).toEqual({ service: 'global', symbol: 'CHA50CFD' });
-    expect(sinaFuturesHistoryOf('T')).toEqual({ service: 'inner', symbol: 'T0' });
-    expect(sinaFuturesHistoryOf('xau')).toEqual({ service: 'global', symbol: 'XAU' });
+    expect(sinaFuturesHistoryOf('a50')).toMatchObject({ service: 'global', symbol: 'CHA50CFD', type: 'futures' });
+    expect(sinaFuturesHistoryOf('T')).toMatchObject({ service: 'inner', symbol: 'T0', type: 'futures' });
+    expect(sinaFuturesHistoryOf('xau')).toMatchObject({ service: 'global', symbol: 'XAU', type: 'commodity' });
+    expect(sinaFuturesHistoryOf('hsif')).toMatchObject({ service: 'global', symbol: 'HSI' });
     expect(sinaFuturesHistoryOf('518880')).toBeUndefined();
   });
 });

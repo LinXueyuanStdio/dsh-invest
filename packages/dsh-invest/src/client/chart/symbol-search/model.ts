@@ -49,13 +49,19 @@ export const SYMBOL_TABS = [
   { id: 'predictions', labelKey: 'symbolSearch.tab.predictions' },
 ] as const satisfies readonly { readonly id: SymbolTab; readonly labelKey: string }[];
 
-/** 每个页签收的 descriptor `type`。`crypto` 的期货特例在 {@link rowsOfTab} 里。 */
+/**
+ * 每个页签收的 descriptor `type`。`crypto` 的期货特例在 {@link rowsOfTab} 里。
+ *
+ * 外汇同时认 `forex` 与 `fx`：Vela 的页签词表是 `forex`，而 Infoway 的目录切面
+ * 一直用 `fx`（资产类别的那一套写法）。两个词指的是同一类标的，按页签过滤时
+ * 不能只认一个，否则配了 Infoway 的人在外汇页签下仍然看到空列表。
+ */
 export const TAB_TYPES: Readonly<Record<Exclude<SymbolTab, 'all'>, readonly string[]>> = {
   stocks: ['stock'],
   etfs: ['etf'],
   crypto: ['crypto'],
   futures: ['futures', 'root'],
-  forex: ['forex'],
+  forex: ['forex', 'fx'],
   commodities: ['commodity'],
   predictions: ['prediction'],
 };

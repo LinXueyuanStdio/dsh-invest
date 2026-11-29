@@ -365,9 +365,9 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     title: { zh: '欧洲央行数据', en: 'ECB' },
     group: 'macro',
     order: 20,
-    chips: ['snapshot'],
-    summary: { zh: '欧元区收益率曲线、关键利率与 HICP 同比；免 Key。', en: 'Euro-area yield curve, key rates and HICP headline inflation; no key needed.' },
-    coverage: { zh: 'AAA 收益率曲线（2Y/5Y/10Y）、关键利率（MRO/DFR/MLF）与 HICP 同比', en: 'AAA yield curve (2Y/5Y/10Y), key rates (MRO/DFR/MLF) and HICP annual rate' },
+    chips: ['quote', 'catalog', 'snapshot'],
+    summary: { zh: '欧元区收益率曲线、关键利率、HICP 同比与欧元参考汇率；免 Key。', en: 'Euro-area yield curve, key rates, HICP inflation and euro reference rates; no key needed.' },
+    coverage: { zh: 'AAA 收益率曲线（2Y/5Y/10Y）、关键利率（MRO/DFR/MLF）、HICP 同比，以及 ecb.fx 的欧元直盘/交叉盘日线', en: 'AAA yield curve (2Y/5Y/10Y), key rates (MRO/DFR/MLF), HICP annual rate, and ecb.fx daily euro pairs/crosses' },
     docs: `${REPO}/integrations/dsh-invest-provider-ecb`,
   },
   {

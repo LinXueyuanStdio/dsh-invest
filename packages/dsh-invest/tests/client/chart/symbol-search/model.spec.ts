@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  TOP_TICKERS, avatarColor, baseOf, dedupeSymbols, filterSymbols, parseQuery, rowsOfTab, symbolKey, venueOf,
+  TOP_TICKERS, availableTabs, avatarColor, baseOf, dedupeSymbols, filterSymbols, parseQuery, rowsOfTab, symbolKey, venueOf,
   defaultMemberOf, foldGroups, groupKeyOf, groupMembers, isGroupRow,
 } from '../../../../src/client/chart/symbol-search/model.ts';
 
@@ -93,6 +93,18 @@ describe('行身份与去重', () => {
     expect(rowsOfTab(rows, 'stocks').map((r) => r.ticker)).toEqual(['A']);
     expect(rowsOfTab(rows, 'predictions').map((r) => r.ticker)).toEqual(['D']);
     expect(rowsOfTab(rows, 'all')).toBe(rows);
+  });
+  it('外汇页签同时认 forex 与 fx，大宗商品只认 commodity', () => {
+    const rows = [
+      { ticker: 'EURUSD', type: 'forex' },
+      { ticker: 'USDJPY', type: 'fx' },
+      { ticker: 'GC', type: 'commodity' },
+      { ticker: 'ES', type: 'futures' },
+    ];
+    expect(rowsOfTab(rows, 'forex').map((r) => r.ticker)).toEqual(['EURUSD', 'USDJPY']);
+    expect(rowsOfTab(rows, 'commodities').map((r) => r.ticker)).toEqual(['GC']);
+    expect(rowsOfTab(rows, 'futures').map((r) => r.ticker)).toEqual(['ES']);
+    expect([...availableTabs(rows)].sort()).toEqual(['all', 'commodities', 'crypto', 'forex', 'futures']);
   });
 });
 

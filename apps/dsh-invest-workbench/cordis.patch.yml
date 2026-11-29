@@ -72,7 +72,8 @@
     - id: dsh-invest-provider-polymarket
       name: dsh-invest-provider-polymarket
 
-    # ── 宏观利率:美联储 / 欧洲央行 / 国际清算银行(dataset,免 Key)──────────
+    # ── 宏观利率:美联储 / 欧洲央行 / 国际清算银行(dataset,免 Key);ecb 另带
+    #    ecb.fx 外汇参考汇率 venue ───────────────────────────────────────
     - id: dsh-invest-provider-federal-reserve
       name: dsh-invest-provider-federal-reserve
     - id: dsh-invest-provider-ecb
