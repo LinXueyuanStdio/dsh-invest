@@ -151,16 +151,21 @@ git commit -m "feat(chart): install probability axis for prediction symbols"
     readonly label: string;
     readonly selected: boolean;
   }
-  export function predictionOutcomesOf(
+  export interface PredictionGroup {
+    readonly question: string;
+    readonly outcomes: readonly PredictionOutcomeView[];
+  }
+  export function predictionGroupOf(
     selectedSymbol: string,
     rows: readonly { ticker: string; description?: string; type?: string }[],
-  ): readonly PredictionOutcomeView[];
+  ): PredictionGroup | undefined;
   export function lastProbabilityOf(bars: readonly { close: number }[]): number | undefined;
+  export function tickerOfChartSymbol(symbol: string): string;
   ```
 
 - [ ] **Step 1: 写失败测试**（同 question 分组、selected 优先、非 prediction 空、last close）
 - [ ] **Step 2: 跑测试确认失败**
-- [ ] **Step 3: 实现**：`description` 以 ` · ` 拆成 `question` / `outcome`；只保留 `type === 'prediction'`，且 question 与 selected 的 question 完全相等；去重 ticker；selected 置顶；`lastProbabilityOf` 取最后一根 finite close。
+- [ ] **Step 3: 实现**：`description` 以最后一个 ` · ` 拆成 `question` / `outcome`；question 与 selected 的 question 完全相等才入组；去重 ticker；selected 置顶；`lastProbabilityOf` 取最后一根 finite close。
 - [ ] **Step 4: 跑测试与 typecheck**
 - [ ] **Step 5: 提交**
 
