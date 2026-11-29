@@ -32,6 +32,7 @@ import {
   rowsOfTab,
   symbolKey,
   venueOf,
+  venuesOf,
   type SymbolRow,
   type SymbolTab,
 } from './model.ts';
@@ -155,6 +156,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
   let input: HTMLInputElement | null = null;
   let list: HTMLDivElement | null = null;
   let notice: HTMLDivElement | null = null;
+  let live: HTMLDivElement | null = null;
   let rows: readonly SymbolRow[] = [];
   let catalogPool: readonly SymbolRow[] = [];
   let expanded = new Set<string>();
@@ -171,6 +173,9 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
   let highlightedAtIndex = -1;
   /** 输入合并到下一帧,连续敲键不逐字符重画。 */
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  /** 打开期间被 inert 的背景节点与 body 原来的 overflow。 */
+  let inerted: Array<{ el: HTMLElement; hadInert: boolean; ariaHidden: string | null }> = [];
+  let previousOverflow: string | undefined;
   let pending = false;
   /** `ready()` 还没落定;有半份目录时用它给提示,不把列表冻住。 */
   let catalogPending = false;
@@ -178,6 +183,10 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
   let readyToken = 0;
   /** 当前池里哪些页签有内容;`all` 恒在。 */
   let tabsAvailable: ReadonlySet<SymbolTab> = new Set(['all']);
+  /** 池不变时复用场馆表、页签过滤结果与可用页签。 */
+  let venueCache: { key: string; venues: readonly string[] } | undefined;
+  let tabCache: { key: string; rows: readonly SymbolRow[] } | undefined;
+  let tabsCache: { key: string; tabs: ReadonlySet<SymbolTab> } | undefined;
   let opener: HTMLElement | null = null;
   let onDocumentKeydown: ((event: KeyboardEvent) => void) | null = null;
   let destroyed = false;
@@ -187,6 +196,18 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
 
   /** 当前语言下的文案。 */
   const t = (key: string, params?: Record<string, string | number>): string => options.t()(key, params);
+
+  /**
+   * 池指纹:长度 + 首/尾/四分位/中位。源数组可能在原地增删(Vela 索引),所以缓存
+   * 不能只靠数组身份。
+   * @param rows - 池。
+   * @returns 指纹。
+   */
+  const poolKeyOf = (rows: readonly SymbolRow[]): string => {
+    if (rows.length === 0) return '0';
+    const at = [0, rows.length >> 2, rows.length >> 1, (rows.length * 3) >> 2, rows.length - 1];
+    return `${rows.length}:${at.map((index) => symbolKey(rows[index]!)).join('|')}`;
+  };
 
   /**
    * 目录 + 排序(每次刷新读一次源;排序按池指纹缓存,敲键只重过滤)。
@@ -201,10 +222,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
   ): readonly SymbolRow[] => {
     const raw = options.source();
     if (hook === undefined) return raw;
-    const at = raw.length === 0
-      ? []
-      : [0, raw.length >> 2, raw.length >> 1, (raw.length * 3) >> 2, raw.length - 1];
-    const key = `${raw.length}:${at.map((index) => symbolKey(raw[index]!)).join('|')}`;
+    const key = poolKeyOf(raw);
     if (ranked === undefined || ranked.key !== key) ranked = { key, rows: dedupeSymbols(hook(raw)) };
     return ranked.rows;
   };
@@ -255,13 +273,21 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     const hook = options.ranking?.();
     const pool = rankedPool(hook);
     catalogPool = pool;
-    tabsAvailable = availableTabs(pool);
+    const poolKey = poolKeyOf(pool);
+    tabsAvailable = tabsCache?.key === poolKey ? tabsCache.tabs : availableTabs(pool);
+    tabsCache = { key: poolKey, tabs: tabsAvailable };
     if (!tabsAvailable.has(activeTab)) activeTab = 'all';
+    const tabKey = `${poolKey}:${activeTab}`;
+    const tabbed = tabCache?.key === tabKey ? tabCache.rows : rowsOfTab(pool, activeTab);
+    tabCache = { key: tabKey, rows: tabbed };
+    const venues = venueCache?.key === poolKey ? venueCache.venues : venuesOf(pool);
+    venueCache = { key: poolKey, venues };
     const filtered = filterSymbols(
-      rowsOfTab(pool, activeTab),
+      tabbed,
       input?.value ?? '',
       limit,
       hook === undefined ? TOP_TICKERS : false,
+      venues,
     );
     exhausted = filtered.length < limit;
     return expandRows(foldGroups(filtered), pool);
@@ -468,6 +494,14 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     return node;
   };
 
+  /** 稳定 live region:空态与结果数在这里播报,不随列表重建。 */
+  const syncLive = (): void => {
+    if (live === null) return;
+    live.textContent = rows.length === 0
+      ? emptyText()
+      : t('symbolSearch.results', { n: exhausted ? String(rows.length) : `${rows.length}+` });
+  };
+
   /** 同步列表上方的状态提示。 */
   const syncNotice = (): void => {
     if (notice === null) return;
@@ -482,13 +516,13 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     const node = list;
     if (node === null) return;
     syncNotice();
+    syncLive();
+    input?.setAttribute('aria-expanded', String(rows.length > 0));
     highlightedEl = null;
     highlightedAtIndex = -1;
     node.replaceChildren();
     if (rows.length === 0) {
       const empty = el(doc, 'div', `${C}-empty`);
-      empty.setAttribute('role', 'status');
-      empty.setAttribute('aria-live', 'polite');
       empty.textContent = emptyText();
       node.append(empty);
       const retry = options.retry ?? options.ready;
@@ -626,6 +660,8 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       const tab = node.dataset['tab'] as SymbolTab;
       node.hidden = !tabsAvailable.has(tab);
       node.setAttribute('aria-selected', String(tab === activeTab));
+      node.tabIndex = tab === activeTab ? 0 : -1;
+      if (list !== null) node.setAttribute('aria-controls', list.id);
     }
   };
 
@@ -670,15 +706,28 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     });
     input.addEventListener('keydown', (event) => {
       // 输入法合成期间方向键/回车属于候选词窗口,不是列表导航。
-      if (event.isComposing || event.keyCode === 229) return;
+      if (input === null || event.isComposing || event.keyCode === 229) return;
       if (event.key === 'ArrowDown') moveHighlight(1);
       else if (event.key === 'ArrowUp') moveHighlight(-1);
-      else if (event.key === 'Enter') {
+      else if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+        const pick = rows[highlighted];
+        if (pick === undefined || !isGroupRow(pick)) return;
+        const key = groupKeyOf(pick);
+        const atEnd = (input.selectionStart ?? 0) === input.value.length;
+        const atStart = (input.selectionStart ?? 0) === 0;
+        if (event.key === 'ArrowRight' && atEnd && !expanded.has(key)) {
+          event.preventDefault();
+          toggleExpand(pick);
+        } else if (event.key === 'ArrowLeft' && atStart && expanded.has(key)) {
+          event.preventDefault();
+          toggleExpand(pick);
+        }
+        return;
+      } else if (event.key === 'Enter') {
         const pick = rows[highlighted];
         if (pick !== undefined) chooseRow(pick);
         return;
       } else return;
-      // ←→ 留给输入框的光标移动;分组靠 chevron 展开。
       event.preventDefault();
     });
     searchRow.append(input);
@@ -690,6 +739,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       button.type = 'button';
       button.setAttribute('role', 'tab');
       button.dataset['tab'] = tab.id;
+      button.id = `${idBase}-tab-${tab.id}`;
       button.textContent = text(tab.labelKey);
       button.addEventListener('click', () => {
         activeTab = tab.id;
@@ -698,6 +748,27 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       });
       tabs.append(button);
     }
+
+    live = el(doc, 'div', `${C}-sr`);
+    live.setAttribute('role', 'status');
+    live.setAttribute('aria-live', 'polite');
+    live.setAttribute('aria-atomic', 'true');
+
+    tabs.addEventListener('keydown', (event) => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== 'Home' && event.key !== 'End') return;
+      const buttons = [...tabs.querySelectorAll<HTMLButtonElement>(`.${C}-tab`)].filter((node) => !node.hidden);
+      if (buttons.length === 0) return;
+      const at = buttons.findIndex((node) => node.getAttribute('aria-selected') === 'true');
+      const next = event.key === 'Home'
+        ? 0
+        : event.key === 'End'
+          ? buttons.length - 1
+          : (at + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length;
+      event.preventDefault();
+      const button = buttons[next]!;
+      button.focus();
+      button.click();
+    });
 
     notice = el(doc, 'div', `${C}-notice`);
     notice.setAttribute('role', 'status');
@@ -737,7 +808,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       grow();
     });
 
-    card.append(head, searchRow, tabs, notice, list);
+    card.append(head, searchRow, tabs, notice, live, list);
     syncNotice();
     layer.append(card);
     card.addEventListener('keydown', (event) => {
@@ -762,6 +833,42 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     syncTabs();
   };
 
+  /** 打开时把背景移出可交互/可读树,并锁住 body 滚动。 */
+  const lockBackground = (): void => {
+    const body = doc.body;
+    if (body === null || layer === null) return;
+    const top = layer.parentElement;
+    for (const child of [...body.children]) {
+      if (child === layer || (top !== null && (child === top || child.contains(top)))) continue;
+      if (child.nodeType !== 1) continue;
+      const element = child as HTMLElement;
+      inerted.push({
+        el: element,
+        hadInert: element.hasAttribute('inert'),
+        ariaHidden: element.getAttribute('aria-hidden'),
+      });
+      element.setAttribute('inert', '');
+      element.setAttribute('aria-hidden', 'true');
+    }
+    if (body.style.overflow !== 'hidden') {
+      previousOverflow = body.style.overflow;
+      body.style.overflow = 'hidden';
+    }
+  };
+
+  const unlockBackground = (): void => {
+    for (const entry of inerted) {
+      if (!entry.hadInert) entry.el.removeAttribute('inert');
+      if (entry.ariaHidden === null) entry.el.removeAttribute('aria-hidden');
+      else entry.el.setAttribute('aria-hidden', entry.ariaHidden);
+    }
+    inerted = [];
+    if (previousOverflow !== undefined) {
+      doc.body.style.overflow = previousOverflow;
+      previousOverflow = undefined;
+    }
+  };
+
   /** 关掉弹窗:摘监听、移除节点、还焦点、通知一次。 */
   function closeDialog(): void {
     if (layer === null) return;
@@ -771,6 +878,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     }
     readyToken += 1;
     pending = false;
+    unlockBackground();
     const focusBack = opener;
     opener = null;
     layer.remove();
@@ -779,6 +887,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     input = null;
     list = null;
     notice = null;
+    live = null;
     rows = [];
     highlighted = 0;
     if (focusBack !== null && focusBack.isConnected) focusBack.focus();
@@ -801,6 +910,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     opener = active !== null && typeof (active as HTMLElement).focus === 'function' ? active as HTMLElement : null;
     build();
     (options.host ?? doc.body).append(layer!);
+    lockBackground();
     setInput(query ?? '');
     onDocumentKeydown = (event) => {
       // 合成中的 Escape 是在关候选词,不是在关弹窗。

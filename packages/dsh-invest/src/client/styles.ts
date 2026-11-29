@@ -16963,6 +16963,16 @@ const CSS = `
   min-height: 0;
   padding: 8px;
   overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.dsh-invest-symbol-search-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .dsh-invest-symbol-search-row {
@@ -17130,6 +17140,10 @@ const CSS = `
   height: 100%;
   max-height: none;
   border-radius: 0;
+}
+
+.dsh-invest-symbol-search-layer[data-mode="compact"] .dsh-invest-symbol-search-list {
+  padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
 }
 
 /* 触屏:输入框 16px(iOS 聚焦不放大整页),可点目标 40px。

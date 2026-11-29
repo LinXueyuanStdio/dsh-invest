@@ -1768,6 +1768,7 @@ export const DICT_ZH = {
   'symbolSearch.error': '读取标的目录失败。',
   'symbolSearch.retry': '重试',
   'symbolSearch.indexing': '目录索引还在建,列表会继续补全。',
+  'symbolSearch.results': '共 {n} 个结果',
   'symbolSearch.close': '关闭',
   'symbolSearch.showContracts': '显示合约',
   'symbolSearch.tab.all': '全部',

@@ -155,6 +155,19 @@ export function parseQuery(
 }
 
 /**
+ * 池里出现过的场馆(小写,去重)。
+ * @param rows - 池。
+ * @returns 场馆名;作用域解析用。
+ */
+export function venuesOf(rows: readonly SymbolRow[]): readonly string[] {
+  return [...new Set(
+    rows
+      .flatMap((row) => [venueOf(row)?.toLowerCase(), row.provider?.toLowerCase()])
+      .filter((venue): venue is string => venue !== undefined && venue !== ''),
+  )];
+}
+
+/**
  * 过滤 + 排序。
  *
  * 档位:ticker 前缀 > ticker 子串 > 描述子串 > 场馆名子串;同档保持池内顺序。
@@ -164,6 +177,7 @@ export function parseQuery(
  * @param query - 输入框原文。
  * @param limit - 最多返回多少行。
  * @param top - 空查询时钉头的 ticker 表;`false` 表示完全信任池序。
+ * @param knownVenues - 已缓存的场馆表;缺省从 rows 现算。
  * @returns 一页结果(稳定超集:limit 变大只会追加)。
  */
 export function filterSymbols(
@@ -171,13 +185,10 @@ export function filterSymbols(
   query: string,
   limit = 100,
   top: readonly string[] | false = TOP_TICKERS,
+  knownVenues?: readonly string[],
 ): readonly SymbolRow[] {
   // 作用域 token 必须指向池里真的有的场馆,否则它只是一个普通词。
-  const venues = [...new Set(
-    rows
-      .flatMap((row) => [venueOf(row)?.toLowerCase(), row.provider?.toLowerCase()])
-      .filter((venue): venue is string => venue !== undefined && venue !== ''),
-  )];
+  const venues = knownVenues ?? venuesOf(rows);
   const { scope, term } = parseQuery(query, venues);
   const pool = scope === null
     ? rows
