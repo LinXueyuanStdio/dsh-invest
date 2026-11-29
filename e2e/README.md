@@ -27,6 +27,7 @@ Playwright 在**真页面**上点出来的轨迹；组件行为与产物接线�
 | `providers` | [`providers/`](./providers/) | 每个 provider 一条「搜到 → 点中 → 画出 K 线」（含两个子套件） | 公网；部分套件要凭据 |
 | `fmp` | [`fmp/`](./fmp/) | FMP 美股 EOD 与自选 | `FMP_API_KEY` |
 | `longbridge` | [`providers/longbridge/`](./providers/longbridge/) | 长桥行情与账户 | 长桥 token |
+| `docs` | [`docs/`](./docs/) | 文档配图：每篇 md 一条，截图写进 `apps/docs/content/_screenshots/` | 公网 + Chrome |
 
 CI 的套件清单只有一份，在 [`.github/workflows/e2e.yml`](../.github/workflows/e2e.yml)
 的 `SUITES` 里；上表是索引，**两边不一致时以 CI 为准**。`plan` job 会拿磁盘上的

@@ -5,6 +5,10 @@ description: invest_action 的动作名、执行侧、类别与幂等性。
 
 {/* 由 scripts/gen-reference.mjs 生成，不要手改 */}
 
+<Frame caption="策略页：执行会话与动作入口。">
+  ![策略页：执行会话与动作入口。](./_screenshots/20-actions.png)
+</Frame>
+
 `invest_action` 能调用的动作，按动作名排序。`执行侧` 为 `host` 的动作在宿主执行；`client` 的动作需要画着本会话的页面。`类别` 缺省时宿主动作按 `headless`、客户端动作按 `render` 归类。
 
 | 动作 | 执行侧 | 类别 | 幂等 | 说明 |

@@ -3,6 +3,10 @@ title: 快照与详情
 description: 实现 snapshot 与 detail 切面：24 小时快照、资讯/公告/简况。
 ---
 
+<Frame caption="标的详情：资讯、简况与盘口。">
+  ![标的详情：资讯、简况与盘口。](./_screenshots/10-provider-snapshot-detail.png)
+</Frame>
+
 ## 目标
 
 `/data/:venue/tickers` 返回 24 小时快照；`/detail/:venue/:ticker/:section` 返回 `news` / `announcements` / `profile`。详情面板与 agent 读同一条流水线。

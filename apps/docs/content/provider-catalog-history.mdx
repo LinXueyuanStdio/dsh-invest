@@ -3,6 +3,10 @@ title: 目录与 K 线
 description: 实现 catalog 与 history 切面：列标的、取 K 线、把错误折成契约码。
 ---
 
+<Frame caption="图表标的搜索：按源筛选目录。">
+  ![图表标的搜索：按源筛选目录。](./_screenshots/09-provider-catalog-history.png)
+</Frame>
+
 ## 目标
 
 `GET /dsh-invest/data/:venue/symbols` 能列出标的，`GET /dsh-invest/data/:venue/bars` 能返回 K 线，图表与自选不需要知道上游长什么样。

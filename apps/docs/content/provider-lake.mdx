@@ -3,6 +3,10 @@ title: 湖与落盘缓存
 description: 实现 lake 切面：回填、热读映射与限速，不自己写文件。
 ---
 
+<Frame caption="Paper trading：执行器的数据台账与补齐入口。">
+  ![Paper trading：执行器的数据台账与补齐入口。](./_screenshots/13-provider-lake.png)
+</Frame>
+
 ## 目标
 
 让一个 venue 的行情能被湖回填到本地，并让热读路径能从同一份身份读回来。湖的调度、并发、限速、压实与文件格式都由宿主负责，provider 只交驱动。

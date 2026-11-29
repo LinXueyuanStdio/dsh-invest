@@ -23,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       suites:
-        description: '套件，逗号分隔（watchlist,mux,asset,market,charts,trading,downloads,detail,stream,ccxt,home,onboarding,journey,providers,fmp,longbridge）；all = 全部；留空 = 默认集'
+        description: '套件，逗号分隔（watchlist,mux,asset,market,charts,trading,downloads,detail,stream,ccxt,home,onboarding,journey,providers,fmp,longbridge,docs）；all = 全部；留空 = 默认集'
         required: false
         type: string
         default: ''
@@ -95,6 +95,8 @@ jobs:
               { id: "providers", path: "e2e/providers", needs: [], env: { DSH_E2E_PROJECTS: "main" } },
               { id: "fmp", path: "e2e/fmp", needs: ["FMP_API_KEY"] },
               { id: "longbridge", path: "e2e/providers/longbridge", needs: ["LONGBRIDGE_OAUTH_TOKEN", "LONGBRIDGE_ACCESS_TOKEN"], env: { DSH_E2E_PROJECTS: "longbridge" } },
+              // 文档配图：每个 md 一条，截图写回 apps/docs/content/_screenshots。
+              { id: "docs", path: "e2e/docs", needs: [] },
             ];
             // push / PR 的默认集：只跑一个套件，保持改动前的耗时。
             const DEFAULT_IDS = ["watchlist"];

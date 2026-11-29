@@ -54,6 +54,25 @@ http-routes.mdx
 config.mdx
 ```
 
+## 截图
+
+`e2e/docs/` 每篇 md 一个 spec，文件编号与 `content/_screenshots/` 下的图一致。图同时写进本次 e2e 产物和内容目录，正文用相对路径引用：
+
+```mdx
+<Frame caption="...">
+  ![...](./_screenshots/03-charts.png)
+</Frame>
+```
+
+重新生成：
+
+```bash
+pnpm run e2e                                      # 先构建，再跑
+DSH_E2E_PATH=e2e/docs pnpm run e2e:run            # 已构建过，只重跑截图
+```
+
+需要 `dsh` 在 PATH、本机 Chrome、公网行情。截图是文档资产，会提交进仓库；普通 e2e 证据仍只落在 `artifacts/`。
+
 ## 部署参数
 
 | 变量 | 默认 | 作用 |

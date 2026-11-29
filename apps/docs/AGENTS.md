@@ -13,6 +13,16 @@
 
 `internal`（superpowers、mvp 设计稿）不在本站范围。
 
+## 截图
+
+`e2e/docs/` 每篇 md 一个截图 spec，编号与 `content/_screenshots/NN-slug.png` 对应；正文用 `./_screenshots/NN-slug.png` 引用。改页面文案时不要重命名编号；重拍跑：
+
+```bash
+DSH_E2E_PATH=e2e/docs pnpm run e2e:run
+```
+
+截图是文档资产，会提交；不要手改图片内容。生成页里的 `<Frame>` 由 `gen-reference.mjs` 注入，手改会被覆盖。
+
 ## 生成文件不要手改
 
 `content/` 根目录的这五个文件由 `scripts/gen-reference.mjs` 生成：
