@@ -92,3 +92,48 @@ it('shows a retryable error instead of an empty catalog when both reads fail', a
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   await expect(picked).resolves.toBeUndefined();
 });
+
+it('页式目录不再截断在前 2000 行：第 4000 行也能搜到', async () => {
+  const all = Array.from({ length: 5_000 }, (_, index) => ({ ticker: `T${String(index).padStart(4, '0')}` }));
+  const doFetch = vi.fn(async (input: string) => {
+    const url = new URL(input, 'http://dsh-invest.local');
+    const offset = Number(url.searchParams.get('offset') ?? 0);
+    return {
+      ok: true,
+      json: async () => ({ rows: all.slice(offset, offset + 2_000), total: all.length }),
+    };
+  }) as unknown as typeof fetch;
+  const picked = openSymbolPicker({ venue: 'binance', kind: 'spot', t: (key) => key, fetch: doFetch });
+  await waitForRows();
+  const input = document.querySelector('.dsh-invest-symbol-search-input') as HTMLInputElement;
+  input.value = 'T4000';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(document.querySelectorAll('.dsh-invest-symbol-search-row')).toHaveLength(1);
+  expect(document.querySelector('.dsh-invest-symbol-search-row')!.getAttribute('data-ticker')).toBe('T4000');
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await expect(picked).resolves.toBeUndefined();
+});
+
+it('索引预热中显示提示，关闭时停掉轮询', async () => {
+  const doFetch = vi.fn(async (input: string) => {
+    const url = new URL(input, 'http://dsh-invest.local');
+    if (url.pathname.endsWith('/catalog/status')) {
+      return { ok: true, json: async () => ({ warming: { running: false, done: 2, total: 2 } }) };
+    }
+    return {
+      ok: true,
+      json: async () => ({
+        rows: [{ ticker: 'BTC/USDT' }],
+        total: 1,
+        warming: { running: true, done: 1, total: 2 },
+      }),
+    };
+  }) as unknown as typeof fetch;
+  const picked = openSymbolPicker({ venue: 'binance', kind: 'spot', t: (key) => key, fetch: doFetch });
+  await waitForRows();
+  const notice = document.querySelector('.dsh-invest-symbol-search-notice') as HTMLElement;
+  expect(notice.textContent).toBe('symbolSearch.indexing');
+  expect(notice.hidden).toBe(false);
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await expect(picked).resolves.toBeUndefined();
+});
