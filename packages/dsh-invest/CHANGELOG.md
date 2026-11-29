@@ -64,7 +64,7 @@
 - **标的目录索引不再写进真实 home**：`catalog.sqlite` 原先直接用 `homedir()` 拼，
   设了 `DSH_HOME` 也会落到 `~/.dsh`。现在走 `host/paths.ts` 的 `globalCacheDir()`，
   与其余全局库同一条规则：`$DSH_HOME/invest/cache/catalog.sqlite`（与工作区的
-  `.dsh/invest/cache/` 同形）。旧路径 `~/.dsh/cache/dsh-invest/` 不再读写，可直接删。
+  `.dsh/invest/cache/` 同形）。
 
 ### Changed
 

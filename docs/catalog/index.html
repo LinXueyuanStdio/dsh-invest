@@ -172,7 +172,7 @@
     </tr>
     <tr>
       <td><b>搜索索引</b></td>
-      <td><code>~/.dsh/cache/dsh-invest/catalog.sqlite</code>（<code>homedir()</code>，不吃 <code>DSH_HOME</code>）</td>
+      <td><code>$DSH_HOME/invest/cache/catalog.sqlite</code></td>
       <td>每个 venue 24h；只由 warm 调用检查</td>
       <td>自选添加弹窗打开 / 输入两个字符</td>
       <td>没有定时器，也没有事件；索引的 <code>fetched_at</code> 是“写入索引的时刻”，不是“上游数据的时刻”。</td>
