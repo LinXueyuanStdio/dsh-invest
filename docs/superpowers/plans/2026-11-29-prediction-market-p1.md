@@ -40,6 +40,10 @@
   - `syncPredictionOverlay()`：prediction 时 `chart.addNativeIndicator(PREDICTION_OVERLAY_TYPE)`；非 prediction 时 handle.remove()。
   - 在 market:changed / load:end / destroy 中同步；避免重复实例。
 - 默认打开；面板内暂不做 toggle（P2 再补）。
+- **2026-11-29 实测暂停**：一次 overlay 直接拉 7 条 sibling history，Polymarket CLOB
+  出现 429/502，真实图变成 Data source unavailable。先不默认挂载（controller 里
+  `PREDICTION_OVERLAY_ENABLED = false`），下一版按官方 30/min 限流、串行退避与缓存
+  再开；或者先用目录 `price` 画平线，不拉历史。
 
 ### Task 3：Gamma `/events` 多 outcome 事件
 
