@@ -16,6 +16,7 @@
 
 import type { SceneDeclaration } from 'dsh-invest';
 import { BOARD_SCENES } from './board-scenes.ts';
+import { scenePath } from './scene-title.ts';
 
 /*
  * 载荷类型的公开面。定义就在这里（应用拥有契约）；`client/market-data` 转发它们，
@@ -191,14 +192,14 @@ export const MARKET_SCENES: readonly SceneDeclaration[] = [
   {
     id: SCENE_GLOBAL,
     version: MARKET_SCENE_VERSION,
-    title: { zh: '全球资产快照', en: 'Global asset snapshot' },
+    title: scenePath('global', { zh: '全球资产快照', en: 'Global asset snapshot' }),
     validate: validateGlobal,
     order: ['sina:global'],
   },
   {
     id: SCENE_INDEX_VALUATION,
     version: MARKET_SCENE_VERSION,
-    title: { zh: '指数估值', en: 'Index valuation' },
+    title: scenePath('index', { zh: '指数估值', en: 'Index valuation' }),
     validate: validateIndexFundamental,
     // 富字段（PB/分位/市值）优先；官方文件只有当前值，不需要凭据，排最后兜底。
     order: ['lixinger:index-fundamental', 'tushare:index-valuation', 'cnindex:index-valuation'],
@@ -206,7 +207,7 @@ export const MARKET_SCENES: readonly SceneDeclaration[] = [
   {
     id: SCENE_A_SHARE_INDICES,
     version: MARKET_SCENE_VERSION,
-    title: { zh: 'A 股指数快照', en: 'A-share index snapshot' },
+    title: scenePath('a-share', { zh: 'A 股指数快照', en: 'A-share index snapshot' }),
     validate: validateIndexQuotes,
     // 腾讯是原有主源；东财是本轮补的第二源，失败时自动接。
     order: ['tencent:index-quotes', 'eastmoney:index-quotes'],
@@ -214,13 +215,13 @@ export const MARKET_SCENES: readonly SceneDeclaration[] = [
   {
     id: SCENE_BREADTH,
     version: MARKET_SCENE_VERSION,
-    title: { zh: '涨跌家数', en: 'Market breadth' },
+    title: scenePath('a-share', { zh: '涨跌家数', en: 'Market breadth' }),
     validate: validateBreadth,
   },
   {
     id: SCENE_CRYPTO_TOP,
     version: MARKET_SCENE_VERSION,
-    title: { zh: '加密市值榜', en: 'Crypto market-cap ranking' },
+    title: scenePath('crypto', { zh: '加密市值榜', en: 'Crypto market-cap ranking' }),
     validate: validateTopCoins,
   },
   ...BOARD_SCENES,

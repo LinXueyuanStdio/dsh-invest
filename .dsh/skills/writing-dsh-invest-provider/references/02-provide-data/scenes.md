@@ -60,8 +60,9 @@ ctx.effect(() => ctx.invest.provideSceneBinding({
 
 ## 2 · 本仓库现有的场景
 
-全部由**应用插件** `dsh-invest-market` 声明（`packages/dsh-invest-market/src/shared/scenes.ts:93-99,187-222`，
-注册在 `packages/dsh-invest-market/src/index.ts:157-179`），provider 只自荐：
+行情页这批由**应用插件** `dsh-invest-market` 声明（`src/shared/scenes.ts` 与
+`src/shared/board-scenes.ts`，注册在 `src/index.ts`）；首页榜单的 `home:ranking:*` 由
+`dsh-invest-home` 按榜单目录批量声明（`src/host/ranking-dataset.ts`）。provider 只自荐：
 
 | scene id | 载荷（`validate` 要求） | 自荐方（`source`） | 先验顺序 / 条件 |
 |---|---|---|---|
@@ -71,9 +72,11 @@ ctx.effect(() => ctx.invest.provideSceneBinding({
 | `market:breadth` | `{ rising, falling, flat }` | `eastmoney:breadth` | 无 `order`，单候选 |
 | `market:crypto-top` | `{ rows: [{ id, symbol, rank, price, changePct24h }] }` | `coingecko:top-coins` | 无 `order` |
 
-版本一律 `1`（`packages/dsh-invest-market/src/shared/scenes.ts:93`）。`validate` 返回字符串
-（或抛错）= `malformed`，算一次失败；「这组参数不归我」要用中性码，不要用
-`upstream-error` 烧熔断（见 §4）。
+版本一律 `1`。`validate` 返回字符串（或抛错）= `malformed`，算一次失败；「这组参数不归我」
+要用中性码，不要用 `upstream-error` 烧熔断（见 §4）。
+
+`title` 写成界面路径：`行情 > 全球 > 全球指数九格`、`主页 > 榜单 > A股 > 涨幅`。场景选择
+列表只显示这一行，只写槽位名看不出它属于哪一页、哪一类。
 
 ## 3 · 怎么自荐（完整形状）
 

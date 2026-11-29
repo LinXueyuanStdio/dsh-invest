@@ -14,6 +14,22 @@ describe('榜单控制 dataset 与场景声明', () => {
     expect(first.validate({})).toContain('rows');
   });
 
+  it('场景标题写成界面路径，类目与榜名都在', () => {
+    const titles = new Map(rankingScenes().map((scene) => [scene.id, scene.title]));
+    expect(titles.get('home:ranking:eastmoney.a-share-gainers')).toEqual({
+      zh: '主页 > 榜单 > A股 > 涨幅',
+      en: 'Home > Rankings > A-shares > Gainers',
+    });
+    expect(titles.get('home:ranking:sina.world-indices')).toEqual({
+      zh: '主页 > 榜单 > 全球 > 全球指数',
+      en: 'Home > Rankings > Global > World indices',
+    });
+    for (const title of titles.values()) {
+      expect(title.zh.startsWith('主页 > 榜单 > ')).toBe(true);
+      expect(title.en.startsWith('Home > Rankings > ')).toBe(true);
+    }
+  });
+
   it('控制 dataset 读出当前视图', async () => {
     const service: InvestHomeRankingsService = {
       register: () => () => {},

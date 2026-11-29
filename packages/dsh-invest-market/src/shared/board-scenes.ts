@@ -10,6 +10,7 @@
  */
 
 import type { SceneDeclaration } from 'dsh-invest';
+import { scenePath } from './scene-title.ts';
 
 /** 全球指数九格。 */
 export const SCENE_WORLD_INDICES = 'market:world-indices';
@@ -139,35 +140,35 @@ export const BOARD_SCENES: readonly SceneDeclaration[] = [
   {
     id: SCENE_WORLD_INDICES,
     version: BOARD_SCENE_VERSION,
-    title: { zh: '全球指数九格', en: 'World indices' },
+    title: scenePath('global', { zh: '全球指数九格', en: 'World indices' }),
     validate: validateOverseasPayload,
     order: ['sina:world-indices', 'eastmoney:world-indices'],
   },
   {
     id: SCENE_HK_QUOTES,
     version: BOARD_SCENE_VERSION,
-    title: { zh: '港股快照', en: 'Hong Kong snapshot' },
+    title: scenePath('hk', { zh: '港股快照', en: 'Hong Kong snapshot' }),
     validate: validateOverseasPayload,
     order: ['sina:hk', 'tencent:hk-snapshot'],
   },
   {
     id: SCENE_US_QUOTES,
     version: BOARD_SCENE_VERSION,
-    title: { zh: '美股快照', en: 'US snapshot' },
+    title: scenePath('us', { zh: '美股快照', en: 'US snapshot' }),
     validate: validateOverseasPayload,
     order: ['sina:us', 'tencent:us-snapshot'],
   },
   {
     id: SCENE_ETF_RANKING,
     version: BOARD_SCENE_VERSION,
-    title: { zh: 'ETF 榜单', en: 'ETF ranking' },
+    title: scenePath('etf', { zh: 'ETF 榜单', en: 'ETF ranking' }),
     validate: validateRankingPayload,
     order: ['eastmoney:etf-quotes', 'sina:etf-quotes'],
   },
   {
     id: SCENE_CONVERTIBLE_RANKING,
     version: BOARD_SCENE_VERSION,
-    title: { zh: '可转债榜单', en: 'Convertible bond ranking' },
+    title: scenePath('convertible', { zh: '可转债榜单', en: 'Convertible bond ranking' }),
     validate: validateRankingPayload,
     order: ['sina:convertibles', 'eastmoney:convertible-quotes'],
   },

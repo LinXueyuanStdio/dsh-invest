@@ -94,6 +94,31 @@ export function rankingSceneId(id: string): string {
   return `home:ranking:${id.replace(/:/g, '.')}`;
 }
 
+/** 场景展示名的固定前缀，组成 `主页 > 榜单 > <类目> > <榜名>`。 */
+const SCENE_PATH_PAGE: LocalizedText = { zh: '主页', en: 'Home' };
+const SCENE_PATH_SECTION: LocalizedText = { zh: '榜单', en: 'Rankings' };
+
+/**
+ * 一条榜的场景展示名，写成界面路径。
+ *
+ * 场景选择列表里只有标题是给人看的：光写「涨幅」分不出是哪一页、哪个类目下的榜。
+ * @param category - 类目文案；缺席时不占路径段。
+ * @param label - 榜名。
+ * @returns 路径式的双语文案。
+ */
+export function rankingSceneTitle(category: LocalizedText | undefined, label: LocalizedText): LocalizedText {
+  const segments = [
+    SCENE_PATH_PAGE,
+    SCENE_PATH_SECTION,
+    ...(category === undefined ? [] : [category]),
+    label,
+  ];
+  return {
+    zh: segments.map((one) => one.zh).join(' > '),
+    en: segments.map((one) => one.en).join(' > '),
+  };
+}
+
 const seed = (
   id: string,
   category: string,
