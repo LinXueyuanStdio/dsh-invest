@@ -20,6 +20,7 @@ import { probabilityText } from '../prediction-view.ts';
 import {
   SYMBOL_TABS,
   TOP_TICKERS,
+  availableTabs,
   avatarColor,
   baseOf,
   dedupeSymbols,
@@ -63,6 +64,12 @@ export interface SymbolSearchOptions {
   readonly compact?: () => boolean;
   /** 选中一行(提交形态由调用方决定)。 */
   readonly onSelect: (symbol: string) => void;
+  /** 覆盖提交形态;缺省是 `provider/prefix:ticker`。 */
+  readonly commit?: (row: SymbolRow) => string;
+  /** 目录读取失败;空列表时显示错误而不是「暂无可用品种」。 */
+  readonly error?: () => boolean;
+  /** 重试读取;缺省退回 `ready`。 */
+  readonly retry?: () => Promise<void>;
   /** 打开/关闭(只在真切换时各调一次)。 */
   readonly onOpenChange?: (open: boolean) => void;
   /** 挂载点;缺省 `document.body`。 */
@@ -141,7 +148,10 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
   let exhausted = false;
   let highlighted = 0;
   let pending = false;
+  let readyFailure = false;
   let readyToken = 0;
+  /** 当前池里哪些页签有内容;`all` 恒在。 */
+  let tabsAvailable: ReadonlySet<SymbolTab> = new Set(['all']);
   let opener: HTMLElement | null = null;
   let onDocumentKeydown: ((event: KeyboardEvent) => void) | null = null;
   let destroyed = false;
@@ -205,6 +215,8 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     const hook = options.ranking?.();
     const pool = rankedPool(hook);
     catalogPool = pool;
+    tabsAvailable = availableTabs(pool);
+    if (!tabsAvailable.has(activeTab)) activeTab = 'all';
     const filtered = filterSymbols(
       rowsOfTab(pool, activeTab),
       input?.value ?? '',
@@ -218,6 +230,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
   /** 空态文案:目录还没落定 -> 读取中;有查询 -> 没有匹配;否则暂无可用。 */
   const emptyText = (): string => {
     if (pending) return t('symbolSearch.loading');
+    if (readyFailure || options.error?.() === true) return t('symbolSearch.error');
     return t((input?.value ?? '') === '' ? 'symbolSearch.empty' : 'symbolSearch.noMatch');
   };
 
@@ -246,6 +259,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
    * @returns 提交串。
    */
   const commitOf = (row: SymbolRow): string => {
+    if (options.commit !== undefined) return options.commit(row);
     const venue = row.provider ?? row.prefix;
     return venue === undefined ? row.ticker : `${venue}:${row.ticker}`;
   };
@@ -284,6 +298,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     rows = computeRows(visible);
     const at = previous === undefined ? -1 : rows.indexOf(previous);
     highlighted = at >= 0 ? at : Math.min(highlighted, Math.max(0, rows.length - 1));
+    syncTabs();
     render();
     node.scrollTop = scrollTop;
   };
@@ -388,7 +403,14 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       badge.textContent = venue;
       node.append(badge);
     }
-    if (symbolKey(row) === currentKey()) {
+    const current = currentKey();
+    const currentTicker = current.includes(':') ? current.slice(current.lastIndexOf(':') + 1) : current;
+    const exactCurrent = symbolKey(row) === current;
+    // 没有场馆的行(执行票据)只能按 ticker 认当前项;有场馆的行必须精确匹配,
+    // 否则同一个 ticker 在多个源里会同时被标成当前。
+    const bareCurrent = row.provider === undefined && row.prefix === undefined
+      && row.ticker.toUpperCase() === currentTicker;
+    if (exactCurrent || bareCurrent) {
       node.dataset['current'] = '1';
       node.setAttribute('aria-current', 'true');
     }
@@ -409,6 +431,26 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       empty.setAttribute('aria-live', 'polite');
       empty.textContent = emptyText();
       node.append(empty);
+      const retry = options.retry ?? options.ready;
+      if (retry !== undefined && !pending && (readyFailure || options.error?.() === true)) {
+        const button = el(doc, 'button', `${C}-retry`);
+        button.type = 'button';
+        button.textContent = t('symbolSearch.retry');
+        button.addEventListener('click', () => {
+          pending = true;
+          readyFailure = false;
+          render();
+          void retry().then(() => {
+            pending = false;
+            refresh();
+          }, () => {
+            pending = false;
+            readyFailure = true;
+            refresh();
+          });
+        });
+        node.append(button);
+      }
       return;
     }
     rows.forEach((row, index) => node.append(rowEl(row, index)));
@@ -421,6 +463,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     visible = PAGE;
     highlighted = 0;
     rows = computeRows(visible);
+    syncTabs();
     render();
   };
 
@@ -434,6 +477,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     if (node === null) return;
     const already = rows.length;
     rows = computeRows(visible);
+    syncTabs();
     rows.slice(already).forEach((row, offset) => node.append(rowEl(row, already + offset)));
   };
 
@@ -446,6 +490,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
    */
   const startReady = (): void => {
     const ready = options.ready;
+    readyFailure = false;
     pending = ready !== undefined && options.source().length === 0;
     if (ready === undefined) return;
     const token = (readyToken += 1);
@@ -456,6 +501,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     };
     void ready().then(settle, (error: unknown) => {
       options.warn?.(`标的目录读取失败: ${error instanceof Error ? error.message : String(error)}`);
+      readyFailure = true;
       settle();
     });
   };
@@ -478,7 +524,9 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
   const syncTabs = (): void => {
     if (card === null) return;
     for (const node of card.querySelectorAll<HTMLElement>(`.${C}-tab`)) {
-      node.setAttribute('aria-selected', String(node.dataset['tab'] === activeTab));
+      const tab = node.dataset['tab'] as SymbolTab;
+      node.hidden = !tabsAvailable.has(tab);
+      node.setAttribute('aria-selected', String(tab === activeTab));
     }
   };
 

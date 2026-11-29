@@ -1769,6 +1769,8 @@ export const DICT_EN = {
   'symbolSearch.noMatch': 'No symbols match.',
   'symbolSearch.empty': 'No symbols available yet.',
   'symbolSearch.loading': 'Loading symbol catalog…',
+  'symbolSearch.error': 'Could not load the symbol catalog.',
+  'symbolSearch.retry': 'Retry',
   'symbolSearch.close': 'Close',
   'symbolSearch.showContracts': 'Show contracts',
   'symbolSearch.tab.all': 'All',

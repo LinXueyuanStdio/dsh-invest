@@ -97,6 +97,23 @@ export function rowsOfTab(rows: readonly SymbolRow[], tab: SymbolTab): readonly 
 }
 
 /**
+ * 当前池里真正有内容的页签集合；`all` 恒在。
+ *
+ * 只按 `type` 求并集,不逐页签过滤整池 —— 8 个页签 × 40k 行会变成一次额外全扫。
+ * @param rows - 当前池。
+ * @returns 可显示的页签 id。
+ */
+export function availableTabs(rows: readonly SymbolRow[]): ReadonlySet<SymbolTab> {
+  const types = new Set<string>();
+  for (const row of rows) types.add((row.type ?? '').toLowerCase());
+  const out = new Set<SymbolTab>(['all']);
+  for (const tab of Object.keys(TAB_TYPES) as Array<Exclude<SymbolTab, 'all'>>) {
+    if (TAB_TYPES[tab].some((type) => types.has(type)) || (tab === 'crypto' && types.has('futures'))) out.add(tab);
+  }
+  return out;
+}
+
+/**
  * 唯一命中才算数(歧义前缀不做作用域)。
  * @param matches - 候选。
  * @returns 唯一项或 null。

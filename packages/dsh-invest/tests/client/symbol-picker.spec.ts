@@ -56,3 +56,39 @@ it('resolves undefined when the dialog is cancelled with Escape', async () => {
   await expect(picked).resolves.toBeUndefined();
   expect(document.querySelector('.dsh-invest-symbol-search-layer')).toBeNull();
 });
+
+it('marks the current instrument and still commits the bare ticker', async () => {
+  const picked = openSymbolPicker({
+    venue: 'binance',
+    current: 'BTC/USDT',
+    kind: 'perp',
+    t: (key) => key,
+    fetch: fetchOf([{ ticker: 'BTC/USDT' }, { ticker: 'ETH/USDT' }]),
+  });
+  await waitForRows();
+  const current = document.querySelector('[data-current="1"]') as HTMLElement;
+  expect(current.getAttribute('data-ticker')).toBe('BTC/USDT');
+  expect(current.querySelector('.dsh-invest-symbol-search-badge')!.textContent).toBe('binance');
+  (document.querySelectorAll('.dsh-invest-symbol-search-row')[1] as HTMLElement).click();
+  await expect(picked).resolves.toBe('ETH/USDT');
+});
+
+it('shows a retryable error instead of an empty catalog when both reads fail', async () => {
+  let calls = 0;
+  const doFetch = vi.fn(async () => {
+    calls += 1;
+    if (calls <= 2) throw new Error('offline');
+    return { ok: true, json: async () => ({ rows: [{ ticker: 'BTC/USDT' }] }) };
+  }) as unknown as typeof fetch;
+  const picked = openSymbolPicker({ venue: 'binance', kind: 'spot', t: (key) => key, fetch: doFetch });
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    if (document.querySelector('.dsh-invest-symbol-search-retry') !== null) break;
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+  }
+  expect(document.querySelector('.dsh-invest-symbol-search-empty')!.textContent).toBe('symbolSearch.error');
+  (document.querySelector('.dsh-invest-symbol-search-retry') as HTMLButtonElement).click();
+  await waitForRows();
+  expect(document.querySelectorAll('.dsh-invest-symbol-search-row')).toHaveLength(1);
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await expect(picked).resolves.toBeUndefined();
+});

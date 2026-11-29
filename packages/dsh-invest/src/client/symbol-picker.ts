@@ -51,7 +51,7 @@ function rowTypeOf(kind: string | undefined): string {
 
 /**
  * 读一个市场的目录。先走聚合搜索（带描述），空/失败再看该 venue 的 symbols。
- * 失败折成空数组：弹窗自己会显示空态，不把异常丢给票据。
+ * 两条路都失败时抛错：弹窗要能区分「目录为空」与「读取失败」，并给重试。
  * @param options - 市场、翻译与 fetch。
  * @returns 去重后的行。
  */
@@ -59,6 +59,7 @@ async function catalogOf(options: SymbolPickerOptions): Promise<readonly SymbolR
   const doFetch = options.fetch ?? ((input: string, init?: RequestInit) => fetch(input, init));
   const headers = withSessionHeader();
   const url = new URLSearchParams({ venues: options.venue, limit: '2000' });
+  let failure: unknown;
   try {
     const response = await doFetch(`/dsh-invest/catalog/search?${url.toString()}`, { headers });
     if (response.ok) {
@@ -73,24 +74,36 @@ async function catalogOf(options: SymbolPickerOptions): Promise<readonly SymbolR
         const type = kindType !== ''
           ? kindType
           : typeof row['market'] === 'string' ? row['market'] : '';
-        return [{ ticker, ...(description === undefined ? {} : { description }), ...(type === '' ? {} : { type }) }];
+        return [{
+          ticker,
+          provider: options.venue,
+          ...(description === undefined ? {} : { description }),
+          ...(type === '' ? {} : { type }),
+        }];
       });
       if (mapped.length > 0) return dedupe(mapped);
+    } else {
+      failure = new Error(`目录搜索 HTTP ${response.status}`);
     }
-  } catch {
-    /* 落到 symbols 兜底 */
+  } catch (error) {
+    failure = error;
   }
   try {
     const response = await doFetch(`/dsh-invest/data/${encodeURIComponent(options.venue)}/symbols`, { headers });
-    if (!response.ok) return [];
+    if (!response.ok) throw new Error(`目录读取 HTTP ${response.status}`);
     return dedupe(rowsOf(await response.json()).flatMap((row) => {
       const ticker = typeof row['ticker'] === 'string' ? row['ticker'] : '';
       if (ticker === '') return [];
       const description = typeof row['description'] === 'string' ? row['description'] : undefined;
-      return [{ ticker, ...(description === undefined ? {} : { description }), ...(rowTypeOf(options.kind) === '' ? {} : { type: rowTypeOf(options.kind) }) }];
+      return [{
+        ticker,
+        provider: options.venue,
+        ...(description === undefined ? {} : { description }),
+        ...(rowTypeOf(options.kind) === '' ? {} : { type: rowTypeOf(options.kind) }),
+      }];
     }));
-  } catch {
-    return [];
+  } catch (error) {
+    throw failure ?? error;
   }
 }
 
@@ -114,6 +127,7 @@ function dedupe(rows: readonly SymbolRow[]): readonly SymbolRow[] {
  */
 export function openSymbolPicker(options: SymbolPickerOptions): Promise<string | undefined> {
   let rows: readonly SymbolRow[] = [];
+  let failed = false;
   let settled = false;
   let resolvePick: ((value: string | undefined) => void) | undefined;
   const picked = new Promise<string | undefined>((resolve) => { resolvePick = resolve; });
@@ -122,19 +136,33 @@ export function openSymbolPicker(options: SymbolPickerOptions): Promise<string |
     settled = true;
     resolvePick?.(value);
   };
-  const ready = (async () => {
+  const load = async (): Promise<void> => {
+    failed = false;
     try {
       rows = await catalogOf(options);
     } catch (error) {
-      reportToHost('ui.symbol_picker', { message: error instanceof Error ? error.message : String(error) });
+      failed = true;
       rows = [];
+      reportToHost('ui.symbol_picker', { message: error instanceof Error ? error.message : String(error) });
     }
-  })();
+  };
+  const ready = load();
+  /*
+   * 票据的 current 是裸 ticker，行现在带 provider；把 current 补成
+   * `venue:ticker` 才能命中当前行。commit 仍然交回裸 ticker，票据契约不变。
+   */
+  const current = options.current ?? '';
+  const currentWithVenue = current === '' || current.startsWith(`${options.venue}:`)
+    ? current
+    : `${options.venue}:${current}`;
   const search = createSymbolSearch({
     t: () => options.t,
     source: () => rows,
     ready: () => ready,
-    current: () => options.current ?? '',
+    error: () => failed,
+    retry: load,
+    current: () => currentWithVenue,
+    commit: (row) => row.ticker,
     compact: () => typeof window !== 'undefined' && window.innerWidth <= 560,
     onSelect: (symbol) => { finish(symbol); },
     onOpenChange: (open) => { if (!open) finish(undefined); },

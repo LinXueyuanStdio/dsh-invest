@@ -17087,6 +17087,24 @@ const CSS = `
   text-align: center;
 }
 
+.dsh-invest-symbol-search-retry {
+  display: block;
+  min-height: 30px;
+  margin: 0 auto 12px;
+  padding: 0 12px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dsh-invest-symbol-search-retry:hover {
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.16));
+}
+
 /* 窄档:由宿主量测的面板宽度决定(遮罩挂在 body 上,容器查询量不到侧栏宽度)。 */
 .dsh-invest-symbol-search-layer[data-mode="compact"] .dsh-invest-symbol-search-card {
   width: 100%;
@@ -17112,6 +17130,9 @@ const CSS = `
   .dsh-invest-symbol-search-expander {
     width: 40px;
     height: 40px;
+  }
+  .dsh-invest-symbol-search-retry {
+    min-height: 40px;
   }
 }
 
