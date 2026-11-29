@@ -10,7 +10,7 @@ MIT 包(25 个 `@zag-js/*` + 4 个由它们带入的传递依赖)。它们都被
 | 角色 | 有没有第三方代码进包 | 说明 |
 |---|---|---|
 | `lib/index.js`(host 半) | **没有** | 自包含 ESM,零 import(`@deepseek-ai/*` 只用到类型,构建期被擦除) |
-| `lib/client.js`(浏览器半) | **有**:`@luxalgo/vela` 0.10.8 + `@luxalgo/vela-ui` 0.4.2(Apache-2.0)+ `@internationalized/number`、`@swc/helpers`(Apache-2.0)+ 29 个 MIT 包(`@zag-js/*` 1.46/1.48、`@floating-ui/*`、`proxy-compare` 3.0.1) | 图表库、组件套件与它们的交互原语/传递依赖;打包进产物(不是 external),许可与 NOTICE 见下 |
+| `lib/client.js`(浏览器半) | **有**:`@luxalgo/vela` 0.10.19 + `@luxalgo/vela-ui` 0.4.5(Apache-2.0)+ `@internationalized/number`、`@swc/helpers`(Apache-2.0)+ 29 个 MIT 包(`@zag-js/*` 1.46/1.48、`@floating-ui/*`、`proxy-compare` 3.0.1) | 图表库、组件套件与它们的交互原语/传递依赖;打包进产物(不是 external),许可与 NOTICE 见下 |
 | 构建期 | 不适用 | `esbuild` 是 `devDependencies`,只在构建时跑,产物里没有它 |
 
 Vela **不能**标成 external:宿主的平台模块表里没有它,而它是图表页的运行时依赖
@@ -163,7 +163,7 @@ SOFTWARE.
 
 # Vela(随 `lib/client.js` 分发)
 
-- 包名 / 版本:`@luxalgo/vela` 0.10.8 与 `@luxalgo/vela-ui` 0.4.2
+- 包名 / 版本:`@luxalgo/vela` 0.10.19 与 `@luxalgo/vela-ui` 0.4.5
 - 许可:Apache License 2.0(两个包相同,NOTICE 也相同)
 - 项目页:<https://velacharts.dev>
 - 仓库:<https://github.com/luxalgo/vela>
