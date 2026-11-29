@@ -13,14 +13,14 @@ export default defineConfig({
   },
   navigation: {
     tabs: [
-      { label: "使用", path: "/guide", icon: "book" },
+      { label: "使用", path: "/guide", href: "/guide/quickstart", icon: "book" },
       { label: "开发", path: "/develop", icon: "plug" },
       { label: "参考", path: "/reference", icon: "list" },
     ],
   },
   redirects: [
-    { from: "/", to: "/guide" },
-    { from: "/guide/quickstart", to: "/guide" },
+    { from: "/", to: "/guide/quickstart" },
+    { from: "/guide", to: "/guide/quickstart" },
   ],
   deployment: {
     site: origin,
