@@ -127,9 +127,16 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
 
   const refreshOne = async (slot: string, workspace?: string, force = false): Promise<CatalogSnapshot | undefined> => {
     const decl = options.registry.slot(slot);
-    if (decl === undefined) return undefined;
+    if (decl === undefined) {
+      settle(slot, undefined);
+      return undefined;
+    }
     const lease = options.store.claim(slot, owner, LEASE_MS, now());
-    if (!lease) return undefined;
+    if (!lease) {
+      // 另一个进程在跑：等待者不能永远挂着。
+      settle(slot, undefined);
+      return undefined;
+    }
     active += 1;
     publish({ type: 'slot', slot, state: 'refreshing', progress: 0 });
     try {
@@ -205,12 +212,17 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
 
   const run = async (): Promise<void> => {
     if (stopped) return;
-    const due = options.store.due(now()).map((state) => state.id);
-    const demanded = [...demand.keys()].filter((slot) => !due.includes(slot));
-    const batch = [...demanded, ...due].slice(0, budget);
+    const due = new Set(options.store.due(now()).map((state) => state.id));
+    const jobs = [
+      ...[...demand.entries()]
+        .filter(([slot]) => !due.has(slot))
+        .map(([slot, hint]) => ({ slot, workspace: hint.workspace, force: true })),
+      ...[...due].map((slot) => ({ slot, workspace: undefined, force: false })),
+    ].slice(0, budget);
     demand.clear();
-    for (let at = 0; at < batch.length; at += concurrency) {
-      await Promise.all(batch.slice(at, at + concurrency).map((slot) => refreshOne(slot, undefined, true)));
+    for (let at = 0; at < jobs.length; at += concurrency) {
+      await Promise.all(jobs.slice(at, at + concurrency).map((job) =>
+        refreshOne(job.slot, job.workspace, job.force)));
     }
     schedule();
   };
@@ -275,7 +287,11 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
         if (opts.signal !== undefined) {
           opts.signal.addEventListener('abort', () => settle(slot, undefined), { once: true });
         }
-        const snapshot = await waiter;
+        const timeout = new Promise<undefined>((resolve) => {
+          const timer = setTimeout(() => resolve(undefined), 120_000);
+          timer.unref?.();
+        });
+        const snapshot = await Promise.race([waiter, timeout]);
         if (snapshot === undefined) throw new Error(`catalog-stale: ${slot}`);
         return snapshot;
       })().finally(() => { inflight.delete(slot); });
