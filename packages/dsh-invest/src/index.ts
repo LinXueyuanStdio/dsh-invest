@@ -145,6 +145,7 @@ import type { RuntimeSnapshot } from './shared/runtime.ts';
 import { registerTradingActions } from './host/trading/actions.ts';
 import { createFullAccessRule, createHumanApprovalRule, createRiskRuleRegistry, type RiskRuleRegistry } from './host/trading/risk.ts';
 import { createTradingRuntime, type TradingRuntime } from './host/trading/runtime.ts';
+import { createTradingStores, type TradingStores } from './host/trading/trading-stores.ts';
 import { createCredentialSeam, createSeamCredentialStore, type CredentialStoreOptions, type ProviderCredentials } from './host/trading/credentials.ts';
 import { createProcessWorkspaceCredentials, processWorkspaceRoot } from './host/trading/workspace-credentials.ts';
 import { createProviderConfigRegistry, type ProviderConfigRegistry } from './host/invest/provider-config.ts';
@@ -3285,6 +3286,21 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * Executor Session 与 agent session 同进程；没有 ctx.jobs/子进程/IPC。
    */
   const tradingRuntimes = new Map<string, TradingRuntime>();
+  /*
+   * 账户/策略/归因是 v1 runtime 与 v2 装配共享的文件事实。
+   * 每个 `.dsh/invest` 只能有一个 `CollectionStore` 实例，否则两边各自缓存
+   * revision，后写的会覆盖先写的。
+   */
+  const tradingStoresByPath = new Map<string, TradingStores>();
+  const tradingStoresFor = (root: string): TradingStores => {
+    const path = investDir(root);
+    let stores = tradingStoresByPath.get(path);
+    if (stores === undefined) {
+      stores = createTradingStores({ root: path });
+      tradingStoresByPath.set(path, stores);
+    }
+    return stores;
+  };
   /** 工作区根 → 执行器工厂 id → 实例化失败原因。/health 与 executor-missing 都读它。 */
   const executorFailures = new Map<string, Map<string, string>>();
   const tradingExecutors: ExecutorRegistry = createExecutorRegistry();
@@ -3631,6 +3647,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         root: path,
         wakeup: () => wakeupSink,
         executors: executorsForRoot(root),
+        stores: tradingStoresFor(root),
         riskRules,
         egress: () => egressForRoot(root),
         executorFailure: (executorId) => {
@@ -3891,7 +3908,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       if (mode === 'paper') {
         return { trading, tradingAccount: paperTradingAccountOf(entry) };
       }
-      const { items } = await tradingRuntimeFor(root).accounts.read();
+      const { items } = await tradingStoresFor(root).accounts.read();
       const tradingAccount = items.find((one) => one.id === entry.accountId);
       if (tradingAccount === undefined) throw new Error(`account-missing: ${entry.accountId}`);
       return { trading, tradingAccount };
@@ -4167,7 +4184,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       }
     } else if (input.execution.kind === 'live' || input.execution.kind === 'testnet') {
       const liveExecution = input.execution;
-      const account = (await tradingRuntimeFor(root).accounts.read()).items.find((item) => item.id === liveExecution.accountId);
+      const account = (await tradingStoresFor(root).accounts.read()).items.find((item) => item.id === liveExecution.accountId);
       if (account === undefined) throw new Error('account-not-found');
       const info = infoOf(account.executorId);
       executors.push({
@@ -4180,7 +4197,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     } else {
       throw new Error('backtest is not a JSONL executor session');
     }
-    const strategy = (await tradingRuntimeFor(root).strategies.read()).items
+    const strategy = (await tradingStoresFor(root).strategies.read()).items
       .find((item) => item.id === input.strategyId);
     const riskMode = input.riskRuleId ?? strategy?.riskRuleId
       ?? (input.execution.kind === 'paper' ? 'full-access' : 'human-approval');
@@ -4805,8 +4822,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   canUseCredential = async (workspace, credentialRef) => {
     if (workspace === undefined || credentialRef.trim() === '') return false;
     const id = credentialRef.startsWith('testnet:') ? credentialRef.slice('testnet:'.length) : credentialRef;
-    const runtime = tradingRuntimeFor(workspace);
-    const accounts = await runtime.accounts.read().catch(() => undefined);
+    const accounts = await tradingStoresFor(workspace).accounts.read().catch(() => undefined);
     if (accounts === undefined) return false;
     return accounts.items.some((account) => (account.connectionId ?? account.id) === id);
   };
@@ -5834,6 +5850,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       try { runtime.dispose(); } catch { /* 已释放 */ }
     }
     tradingRuntimes.clear();
+    tradingStoresByPath.clear();
     for (const cache of barsCaches.values()) {
       try { cache.close?.(); } catch { /* 已关闭 */ }
     }
