@@ -644,3 +644,62 @@ describe('handleBarsRoute:bars 的 session', () => {
     expect(bad.res.statusCode).toBe(400);
   });
 });
+
+describe('handleBarsRoute:批量 sparkline', () => {
+  const PATH = '/data/binance/sparks?tickers=BTCUSDT,ETHUSDT&timeframe=60&limit=24';
+
+  it('200 {series}：每个标的一段收盘价，写死复用期', async () => {
+    const { feed, queries } = fakeFeed({
+      bars: [{ time: 1, open: 1, high: 2, low: 1, close: 1.5 }],
+      asOf: 1_700_000_000_000,
+    });
+    const { handled, res } = await bars({ url: PATH }, feed);
+    expect(handled).toBe(true);
+    expect(res.statusCode).toBe(200);
+    expect(json(res)).toEqual({
+      venue: 'binance',
+      timeframe: '60',
+      series: [
+        { ticker: 'BTCUSDT', asOf: 1_700_000_000_000, stale: false, close: [1.5] },
+        { ticker: 'ETHUSDT', asOf: 1_700_000_000_000, stale: false, close: [1.5] },
+      ],
+    });
+    expect(queries).toEqual([
+      { venue: 'binance', ticker: 'BTCUSDT', timeframe: '60', limit: 24, ttlMs: 300_000 },
+      { venue: 'binance', ticker: 'ETHUSDT', timeframe: '60', limit: 24, ttlMs: 300_000 },
+    ]);
+  });
+
+  it('单只失败只折成那一行的 code，不整批 500', async () => {
+    const feed = {
+      async bars(query: FeedQuery): Promise<FeedResult> {
+        if (query.ticker === 'ETHUSDT') throw new FeedError('not-covered', '没有这只');
+        return { bars: [{ time: 1, open: 1, high: 1, low: 1, close: 2 }], asOf: 1 };
+      },
+      async symbols() { throw new FeedError('not-covered', 'x'); },
+    };
+    const { res } = await bars({ url: PATH }, feed);
+    expect(res.statusCode).toBe(200);
+    expect(json(res)).toMatchObject({
+      series: [
+        { ticker: 'BTCUSDT', close: [2] },
+        { ticker: 'ETHUSDT', code: 'not-covered' },
+      ],
+    });
+  });
+
+  it('tickers 去重、上限 50、缺参 400', async () => {
+    const { feed, queries } = fakeFeed({ bars: [], asOf: 1 });
+    await bars({ url: '/data/binance/sparks?tickers=BTCUSDT,BTCUSDT' }, feed);
+    expect(queries).toHaveLength(1);
+    const tooMany = Array.from({ length: 51 }, (_, index) => `T${String(index)}`).join(',');
+    expect((await bars({ url: `/data/binance/sparks?tickers=${tooMany}` }, feed)).res.statusCode).toBe(400);
+    expect((await bars({ url: '/data/binance/sparks' }, feed)).res.statusCode).toBe(400);
+  });
+
+  it('market 进 FeedQuery', async () => {
+    const { feed, queries } = fakeFeed({ bars: [], asOf: 1 });
+    await bars({ url: '/data/binance/sparks?tickers=BTCUSDT&market=linear-usdt' }, feed);
+    expect(queries[0]?.market).toBe('linear-usdt');
+  });
+});

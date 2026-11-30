@@ -80,6 +80,17 @@ describe('catalog search', () => {
     expect(rows.map((one) => one.ticker)).toEqual(['A']);
   });
 
+  it('事件标题进搜索匹配列', () => {
+    const store = makeStore();
+    put(store, slot('polymarket:prediction', 'polymarket', 'prediction'), [
+      row('1', { eventId: 'e1', eventTitle: 'Next Prime Minister of Sweden', outcomeIndex: 0 }),
+      row('2', { eventTitle: 'Will it rain?' }),
+    ]);
+    const hit = store.search({ q: 'prime minister' });
+    expect(hit.rows.map((one) => one.ticker)).toEqual(['1']);
+    expect(hit.total).toBe(1);
+  });
+
   it('stale slot 出现在 staleSlots', () => {
     const store = makeStore();
     put(store, slot(), [row('A')]);

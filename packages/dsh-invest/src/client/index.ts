@@ -1191,6 +1191,7 @@ export { observePanelVisibility, type PanelVisibility } from './panel-visibility
  */
 export { SymbolSearchPanel } from './components/symbol-search-panel.tsx';
 export { createSymbolCatalogApi, loadSymbolQuotes } from './symbol-catalog.ts';
+export { sparkDataUri, type SparkOptions, type SparkPalette } from './spark.ts';
 export type { SymbolCatalogApiOptions } from './symbol-catalog.ts';
 
 export type {

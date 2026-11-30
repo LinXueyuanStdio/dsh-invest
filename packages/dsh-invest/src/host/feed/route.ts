@@ -58,6 +58,17 @@ function sendJson(res: BarsResponse, status: number, body: unknown, pretty = tru
   res.end(pretty ? JSON.stringify(body, null, 2) : JSON.stringify(body));
 }
 
+/** 批量 sparkline 一次最多几个标的:列表首屏按 40 行渲染,留一点余量。 */
+const SPARK_MAX_TICKERS = 50;
+/** 一条 sparkline 最多几根。 */
+const SPARK_MAX_BARS = 200;
+/** 缺省根数:24 根 1h 就是「近 24 小时」。 */
+const SPARK_DEFAULT_BARS = 24;
+/** 扇出并发:上游是公共端点,几十个请求不该同时打出去。 */
+const SPARK_CONCURRENCY = 6;
+/** 形成中那根的复用期:1h 序列一分钟内不会变出新的一根。 */
+const SPARK_TTL_MS = 5 * 60_000;
+
 /** 失败码 → HTTP 状态。 */
 function statusOf(code: FeedErrorCode): number {
   switch (code) {
@@ -72,6 +83,26 @@ function statusOf(code: FeedErrorCode): number {
     default:
       return 502;
   }
+}
+
+/** 有界并发地跑一组异步任务,结果顺序与输入一致。 */
+async function mapLimit<T, R>(
+  items: readonly T[],
+  limit: number,
+  run: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    for (;;) {
+      const index = next;
+      next += 1;
+      if (index >= items.length) return;
+      out[index] = await run(items[index]!);
+    }
+  });
+  await Promise.all(workers);
+  return out;
 }
 
 /** 可选数值参数:`null` = 没给;空串/非数 → bad-args。 */
@@ -139,18 +170,19 @@ export async function handleBarsRoute(
   // 方法门在 `src/index.ts` 里;在这里直接放行会绕过它,所以不认识的动词一律不接管。
   if (method !== 'GET' && method !== 'HEAD') return false;
   const barsMatch = /^\/data\/([^/]+)\/bars$/.exec(path);
+  const sparksMatch = /^\/data\/([^/]+)\/sparks$/.exec(path);
   const symbolsMatch = /^\/data\/([^/]+)\/symbols$/.exec(path);
   const tickersMatch = /^\/data\/([^/]+)\/tickers$/.exec(path);
   const symbolMatch = /^\/data\/([^/]+)\/symbol$/.exec(path);
   const calendarMatch = /^\/data\/([^/]+)\/calendar$/.exec(path);
-  if (barsMatch === null && symbolsMatch === null && symbolMatch === null
+  if (barsMatch === null && sparksMatch === null && symbolsMatch === null && symbolMatch === null
     && tickersMatch === null && calendarMatch === null) return false;
 
   try {
     let venue: string;
     try {
       venue = decodeURIComponent(
-        (barsMatch ?? symbolsMatch ?? symbolMatch ?? tickersMatch ?? calendarMatch)![1] ?? '',
+        (barsMatch ?? sparksMatch ?? symbolsMatch ?? symbolMatch ?? tickersMatch ?? calendarMatch)![1] ?? '',
       );
     } catch {
       throw new FeedError('bad-args', 'venue 不是合法的 URL 编码。');
@@ -216,6 +248,52 @@ export async function handleBarsRoute(
         throw new FeedError('not-covered', `${venue} 不提供标的元数据。`);
       }
       sendJson(res, 200, await feed.symbolInfo(venue, ticker));
+      return true;
+    }
+    if (sparksMatch !== null) {
+      /*
+       * 列表用的批量 sparkline:一次拿几个标的的最近 N 根收盘价。
+       *
+       * 走同一条 `feed.bars`(LRU / 单飞 / 代理 / 限速 / 磁盘回退都在它后面),只是
+       * 把「一个标的」换成有界并发的一组。单只失败只让那一行没有走势,不整批报错。
+       */
+      const tickers = [...new Set(
+        (url.searchParams.get('tickers') ?? '').split(',').map((one) => one.trim()).filter((one) => one !== ''),
+      )];
+      if (tickers.length === 0 || tickers.length > SPARK_MAX_TICKERS) {
+        throw new FeedError('bad-args', `tickers 必须是 1..${String(SPARK_MAX_TICKERS)} 个`);
+      }
+      const timeframe = (url.searchParams.get('timeframe') ?? '60').trim();
+      if (timeframe === '') throw new FeedError('bad-args', 'timeframe 不能为空。');
+      const requested = optionalNumber(url.searchParams, 'limit') ?? SPARK_DEFAULT_BARS;
+      const limit = Math.min(SPARK_MAX_BARS, Math.max(1, Math.trunc(requested)));
+      const market = (url.searchParams.get('market') ?? '').trim();
+      const series = await mapLimit(tickers, SPARK_CONCURRENCY, async (ticker) => {
+        const common = { ticker, ...(market === '' ? {} : { market }) };
+        try {
+          const result = await feed.bars({
+            venue,
+            ticker,
+            timeframe,
+            limit,
+            ttlMs: SPARK_TTL_MS,
+            ...(market === '' ? {} : { market }),
+          });
+          return {
+            ...common,
+            asOf: result.asOf,
+            stale: result.stale === true,
+            close: result.bars.map((bar) => bar.close),
+          };
+        } catch (error) {
+          // 这一行没有走势,不影响同一批里其它标的。
+          return {
+            ...common,
+            code: error instanceof FeedError ? error.code : 'upstream-error',
+          };
+        }
+      });
+      sendJson(res, 200, { venue, timeframe, series }, false);
       return true;
     }
     const params = url.searchParams;
