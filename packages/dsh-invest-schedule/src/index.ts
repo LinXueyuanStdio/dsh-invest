@@ -353,6 +353,7 @@ export function apply(ctx: HostCtx): void {
     if (service !== undefined && coreScheduler !== undefined) service.attachScheduler(coreScheduler);
     return () => {
       coreScheduler = undefined;
+      service?.attachScheduler(undefined);
     };
   });
 

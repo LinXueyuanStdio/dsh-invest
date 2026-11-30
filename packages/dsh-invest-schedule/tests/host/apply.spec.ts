@@ -3,6 +3,7 @@ import type { ActionRegistry, InvestAction } from 'dsh-invest';
 import { apply, type HostCtx } from '../../src/index.ts';
 import { FakeClock, flush } from './fake-clock.ts';
 import { FakeDomain } from './fake-domain.ts';
+import { createFakeScheduler } from './fake-scheduler.ts';
 
 interface Host {
   readonly ctx: HostCtx;
@@ -152,6 +153,29 @@ describe('host apply', () => {
     await seam.remove(created.value.id);
     unsubscribe();
 
+    for (const dispose of host.effects.splice(0).reverse()) dispose();
+    await flush();
+  });
+
+  it('core investSchedule 到达后把已有任务 define', async () => {
+    const host = makeHost();
+    apply(host.ctx);
+    runInjection(host, 'storageDomain', { open: async () => host.domain });
+    await flush();
+    const seam = host.provided.get('investScheduleTasks') as {
+      create(input: unknown): Promise<{ ok: boolean; value?: { id: string } }>;
+    };
+    const created = await seam.create({
+      title: '桥接',
+      handler: 'executor.tick',
+      workspace: '/tmp/ws',
+      payload: {},
+      timing: { kind: 'cron', expression: '* * * * *', timeZone: 'UTC' },
+    });
+    if (!created.ok || created.value === undefined) throw new Error('create failed');
+    const fake = createFakeScheduler(() => host.clock.now);
+    runInjection(host, 'investSchedule', fake.service);
+    expect(fake.defined.has(`task:${created.value.id}`)).toBe(true);
     for (const dispose of host.effects.splice(0).reverse()) dispose();
     await flush();
   });

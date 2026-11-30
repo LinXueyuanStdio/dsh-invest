@@ -123,6 +123,20 @@ describe('schedule runtime', () => {
     expect(due).toBe(h.now + 60_000);
   });
 
+  it('撤销未在跑的定义后，下一条 run 仍写 onSettled', async () => {
+    const { h, registry, runtime } = setup();
+    const settled: unknown[] = [];
+    const dispose = registry.define(driven({ dueAt: () => h.now + 60_000, onSettled: (input) => { settled.push(input.outcome); } }));
+    runtime.start();
+    dispose();
+    registry.define(driven({ dueAt: () => h.now, onSettled: (input) => { settled.push(input.outcome); } }));
+    runtime.noteDefined('task:1');
+    h.advance(0);
+    await flush();
+    expect(settled).toEqual([{ ok: true }]);
+    await runtime.dispose();
+  });
+
   it('abort(id) 在跑的 run 且不写 onSettled', async () => {
     const { h, registry, runtime } = setup();
     const signals: AbortSignal[] = [];

@@ -181,6 +181,7 @@ export interface ScheduleOutcome {
 export interface ScheduleSettledInput {
   readonly at: number;
   readonly scheduledAt: number;
+  readonly cause: ScheduleRunInput['cause'];
   readonly outcome: ScheduleOutcome;
 }
 ```

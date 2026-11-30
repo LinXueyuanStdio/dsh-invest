@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { createInvestSchedule } from '../../../dsh-invest/src/host/schedule/service.ts';
 import type { Domain } from '@deepseek-ai/dsh-storage-domain';
 import { scheduleDomain, type ScheduleDomain } from '../../src/host/domain.ts';
 import { ScheduleService, type ScheduleHandlerInput } from '../../src/host/service.ts';
@@ -315,6 +316,40 @@ describe('ScheduleService：兼容 handler 与 sweep', () => {
     expect(service.handlersList().map((one) => one.id)).toEqual(expect.arrayContaining([
       'executor.tick', 'market.alert', 'review.judge', 'event.remind',
     ]));
+    const handler = service.handlersList().length > 0;
+    expect(handler).toBe(true);
+    await service.dispose();
+  });
+
+  it('兼容 handler 通过注册表执行并 emit', async () => {
+    const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
+    const domain = new FakeDomain();
+    const fake = createFakeScheduler(() => clock.now);
+    const emit = vi.fn();
+    const service = new ScheduleService({
+      domain: domainOf(domain),
+      now: () => clock.now,
+      timers: clock.timersPort,
+      scheduler: fake.service,
+      emit,
+      randomId: (() => {
+        let next = 0;
+        return () => `id-${String(++next)}`;
+      })(),
+    });
+    service.start();
+    const created = await service.create(input({ handler: 'executor.tick' }));
+    if (!created.ok) throw new Error('create failed');
+    const spec = fake.defined.get(`task:${created.value.id}`);
+    if (spec === undefined) throw new Error('not defined');
+    const scheduledAt = Date.parse(created.value.scheduledAt);
+    clock.advance(60_000);
+    const outcome = await spec.run({ at: clock.now, scheduledAt, cause: 'due', signal: new AbortController().signal });
+    await spec.onSettled?.({ at: clock.now, scheduledAt, cause: 'due', outcome });
+    expect(emit).toHaveBeenCalledWith('invest-schedule/tick', expect.objectContaining({
+      task: expect.objectContaining({ id: created.value.id }),
+      trigger: 'schedule',
+    }));
     await service.dispose();
   });
 
@@ -380,6 +415,7 @@ describe('ScheduleService：失败阶梯与补跑', () => {
     const view = service.view(id);
     expect(view?.failures).toBe(5);
     expect(view?.status).toBe('disabled');
+    expect(service.runsOf(id)?.runs[0]?.error).toBe('timeout');
     await service.dispose();
   });
 
@@ -426,6 +462,7 @@ describe('ScheduleService：失败阶梯与补跑', () => {
     await spec.onSettled?.({ at: clock.now, scheduledAt, cause: 'due', outcome });
     expect(service.view(id)?.status).toBe('disabled');
     expect(service.runsOf(id)?.runs).toEqual([]);
+    expect(await service.runNow(id)).toMatchObject({ ok: false, code: 'workspace-missing' });
     await service.dispose();
   });
 
@@ -465,5 +502,67 @@ describe('ScheduleService：失败阶梯与补跑', () => {
     expect(service.view(id)?.failures).toBe(0);
     expect(service.view(id)?.status).toBe('active');
     await service.dispose();
+  });
+});
+
+describe('ScheduleService：真实 core 契约', () => {
+  function real(clock: FakeClock) {
+    const domain = new FakeDomain();
+    const coreTimers = {
+      setTimer: (run: () => void, delayMs: number) => clock.timersPort.set(run, delayMs),
+      clearTimer: (handle: unknown) => { clock.timersPort.clear(handle); },
+    };
+    const core = createInvestSchedule({ now: () => clock.now, timers: coreTimers });
+    const service = new ScheduleService({
+      domain: domainOf(domain),
+      now: () => clock.now,
+      timers: clock.timersPort,
+      scheduler: core,
+      randomId: (() => {
+        let next = 0;
+        return () => `id-${String(++next)}`;
+      })(),
+    });
+    return { service, core };
+  }
+
+  it('update 之后 runNow 仍写 run，duration 非 0', async () => {
+    const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
+    const { service, core } = real(clock);
+    service.start();
+    const created = await service.create(input());
+    if (!created.ok) throw new Error('create failed');
+    const id = created.value.id;
+    service.registerHandler('executor.tick', async () => { clock.advance(40); });
+    await service.update(id, { title: '改过' });
+    const result = await service.runNow(id);
+    expect(result.ok).toBe(true);
+    const run = service.runsOf(id)?.runs[0];
+    expect(run).toMatchObject({ ok: true });
+    expect(run?.durationMs).toBeGreaterThan(0);
+    expect(service.view(id)?.scheduledAt).toBe(created.value.scheduledAt);
+    await service.dispose();
+    await core.dispose();
+  });
+
+  it('连续失败停用后可以 resume', async () => {
+    const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
+    const { service, core } = real(clock);
+    service.start();
+    const created = await service.create(input());
+    if (!created.ok) throw new Error('create failed');
+    const id = created.value.id;
+    service.registerHandler('executor.tick', async () => { throw new Error('boom'); });
+    for (let index = 0; index < 5; index += 1) {
+      const result = await service.runNow(id);
+      expect(result.ok).toBe(true);
+    }
+    expect(service.view(id)?.status).toBe('disabled');
+    const resumed = await service.resume(id);
+    expect(resumed.ok).toBe(true);
+    expect(service.view(id)?.status).toBe('active');
+    expect(service.view(id)?.failures).toBe(0);
+    await service.dispose();
+    await core.dispose();
   });
 });

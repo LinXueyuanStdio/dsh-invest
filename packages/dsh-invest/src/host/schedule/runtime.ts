@@ -188,6 +188,7 @@ export function createScheduleRuntime(options: ScheduleRuntimeOptions): Schedule
     scan,
     noteDefined(id) {
       if (closed) return;
+      cancelled.delete(id);
       const spec = registry.driven().find((one) => one.id === id);
       if (spec === undefined) return;
       const due = dueOf(spec);
@@ -210,10 +211,12 @@ export function createScheduleRuntime(options: ScheduleRuntimeOptions): Schedule
     },
     abort(id) {
       if (closed) return;
-      cancelled.add(id);
       catchup.delete(id);
       minArmAt.delete(id);
-      for (const controller of controllersById.get(id) ?? []) controller.abort();
+      const controllersForId = controllersById.get(id);
+      if (controllersForId === undefined || controllersForId.size === 0) return;
+      cancelled.add(id);
+      for (const controller of controllersForId) controller.abort();
     },
     async dispose() {
       if (closed) return;
