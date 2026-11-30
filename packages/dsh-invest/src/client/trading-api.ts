@@ -115,6 +115,31 @@ export interface RiskRuleInfo {
   readonly requiresHuman?: boolean;
 }
 
+/** 目录搜索的一行:只取启动器需要的字段。 */
+export interface SymbolSearchRow {
+  readonly ticker: string;
+  readonly venue: string;
+  readonly name?: string;
+  readonly market?: string;
+  readonly assetClass?: string;
+  readonly type?: string;
+}
+
+/** 目录搜索的入参;`venues` 就是所选执行器的行情场馆。 */
+export interface SymbolSearchQuery {
+  readonly venues: readonly string[];
+  readonly q?: string;
+  readonly cursor?: string;
+  readonly limit?: number;
+}
+
+/** 一页目录搜索结果。 */
+export interface SymbolSearchPage {
+  readonly rows: readonly SymbolSearchRow[];
+  readonly total: number;
+  readonly nextCursor?: string;
+}
+
 /** 对账解决策略（与 risk rule 同形状；少了 requiresHuman）。 */
 export interface ReconcilePolicyInfo {
   readonly id: string;
@@ -151,24 +176,6 @@ export interface CreateExecutorSessionInput {
   readonly riskRuleConfig?: RiskRuleConfig;
   readonly sourceId?: string;
   readonly sessionId?: string;
-}
-
-/** 把一次回测落成 Executor Session 的入参(`POST /trading/backtest/sessions`)。 */
-export interface BacktestAsExecutorSessionInput {
-  readonly strategyId: string;
-  readonly name: string;
-  readonly slug?: string;
-  /** 回测标的；引擎结果不带它，组合归因靠这个字段。 */
-  readonly instrumentId?: string;
-  readonly sources: readonly string[];
-  readonly bars: readonly BacktestBar[];
-  readonly initialCash: number;
-}
-
-/** 回测 Executor Session 的创建结果:Executor Session 与这一次计算的引擎结果一起返回。 */
-export interface BacktestAsExecutorSession {
-  readonly executorSession: ExecutorSession;
-  readonly result: BacktestExecutorSessionResult;
 }
 
 /** 执行器与它支持的模式。 */
@@ -302,12 +309,7 @@ export interface TradingApi {
    * 风控白名单对齐，不是下单的前置条件。
    */
   listBacktestEngines?(): Promise<readonly BacktestEngineInfo[]>;
-  /** 旧 host 没有这条估算路由;消费方要判 undefined(界面画 `—`,不要填 0)。 */
-  estimateBacktest?(input: { sources: string[] }): Promise<BacktestCostEstimate>;
-  runBacktest?(input: BacktestExecutorSessionInput): Promise<BacktestExecutorSessionResult>;
-  /** 回测并落成 Executor Session;旧 host 没有这条路由时消费方退回 `runBacktest` 的临时结果。 */
-  runBacktestAsExecutorSession?(input: BacktestAsExecutorSessionInput): Promise<BacktestAsExecutorSession>;
-  /** 新 JSONL 回测记录：只写终态日志，不经过旧 runtime。 */
+  /** 把一次回测落成 v2 执行会话；旧 host 没有这条路由时消费方回退到只读结果。 */
   createExecutorBacktest?(input: {
     readonly name: string;
     readonly strategyId?: string;
@@ -323,6 +325,10 @@ export interface TradingApi {
       readonly price: number; readonly qty: number; readonly fee: number;
     }[];
   }): Promise<{ readonly executorSessionId: string }>;
+  /** 旧 host 没有这条估算路由;消费方要判 undefined(界面画 `—`,不要填 0)。 */
+  estimateBacktest?(input: { sources: string[] }): Promise<BacktestCostEstimate>;
+  runBacktest?(input: BacktestExecutorSessionInput): Promise<BacktestExecutorSessionResult>;
+  /** 回测并落成 Executor Session;旧 host 没有这条路由时消费方退回 `runBacktest` 的临时结果。 */
   readBars?(input: { venue: string; ticker: string; timeframe: string; limit: number; from?: number; to?: number }): Promise<BacktestExecutorSessionInput['bars']>;
   readStrategyDocument?(strategyId: string): Promise<{ path: string; markdown: string }>;
   writeStrategyDocument?(strategyId: string, markdown: string): Promise<{ path: string; markdown: string }>;
@@ -353,6 +359,12 @@ export interface TradingApi {
   refreshExchange?(connectionId: string): Promise<{ readonly connection: ExchangeConnectionSettings; readonly settings: InvestSettings; readonly exchanges: readonly ExchangeDescriptor[] }>;
   removeExchange?(connectionId: string): Promise<{ readonly removed: boolean; readonly settings: InvestSettings; readonly exchanges: readonly ExchangeDescriptor[] }>;
   listRiskRules(): Promise<readonly RiskRuleInfo[]>;
+  /**
+   * 宿主目录的按需搜索（执行会话启动器在选标的时用）。
+   *
+   * 旧 host 没有这条路由时缺席:启动器据此说明「无法搜索标的」,不自己造一份目录。
+   */
+  searchSymbols?(query: SymbolSearchQuery): Promise<SymbolSearchPage>;
   listReconcilePolicies(): Promise<readonly ReconcilePolicyInfo[]>;
   createStrategy(input: CreateStrategyInput): Promise<unknown>;
   /** 删除一个还没有 Executor Session 的 Strategy;创建向导的回滚入口。旧 host 没有这条路由。 */
@@ -661,17 +673,17 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
     },
 
     async createExecutorBacktest(input) {
-      const body = await post('/executor-sessions/backtest', input);
-      return body as unknown as { executorSessionId: string };
-    },
-
-    async runBacktestAsExecutorSession(input) {
-      const body = await post('/backtest/sessions', input);
-      // 先证 Executor Session:没有 executorSession.id 就没有可打开的页面,结果再全也没用。
-      const executorSession = sessionOf(body);
-      const result = recordOf(body['result']);
-      if (result === null) throw new Error('回测响应形状不符。');
-      return { executorSession, result: result as unknown as BacktestExecutorSessionResult };
+      const response = await doFetch('/dsh-invest/executor-sessions/backtest', {
+        method: 'POST',
+        headers: { ...withSessionHeader(), 'content-type': 'application/json' },
+        body: JSON.stringify(input),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      const body = await jsonOf(response);
+      if (!response.ok) throw new Error(messageOf(body) ?? `回测会话创建失败(HTTP ${response.status})`);
+      const executorSessionId = body?.['executorSessionId'];
+      if (typeof executorSessionId !== 'string' || executorSessionId === '') throw new Error('回测会话响应缺 executorSessionId。');
+      return { executorSessionId };
     },
 
     async readBars(input) {
@@ -792,8 +804,45 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
           ...(typeof value['label'] === 'string' ? { label: value['label'] } : {}),
           ...(typeof value['description'] === 'string' ? { description: value['description'] } : {}),
           ...(value['builtin'] === true ? { builtin: true } : {}),
+          ...(typeof value['requiresHuman'] === 'boolean' ? { requiresHuman: value['requiresHuman'] } : {}),
         }];
       });
+    },
+
+    async searchSymbols(query) {
+      // 目录在 /dsh-invest/catalog 而不是 /trading 前缀下,所以不用 request()。
+      const params = new URLSearchParams({
+        venues: query.venues.join(','),
+        limit: String(Math.min(200, Math.max(1, query.limit ?? 50))),
+      });
+      if (query.q !== undefined && query.q.trim() !== '') params.set('q', query.q.trim());
+      if (query.cursor !== undefined) params.set('cursor', query.cursor);
+      const response = await doFetch(`/dsh-invest/catalog/search?${params.toString()}`, {
+        headers: withSessionHeader(),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      const body = await jsonOf(response);
+      if (!response.ok) throw new Error(messageOf(body) ?? `目录搜索失败(HTTP ${response.status})`);
+      if (body === null) throw new Error('目录搜索响应不是 JSON 对象。');
+      const raw = Array.isArray(body['rows'])
+        ? body['rows']
+        : (Array.isArray(body['symbols']) ? body['symbols'] : []);
+      const rows = raw.flatMap((entry): SymbolSearchRow[] => {
+        const row = recordOf(entry);
+        if (row === null || typeof row['ticker'] !== 'string' || row['ticker'] === '') return [];
+        const venue = typeof row['venue'] === 'string' ? row['venue'] : query.venues[0] ?? '';
+        return [{
+          ticker: row['ticker'],
+          venue,
+          ...(typeof row['name'] === 'string' && row['name'] !== '' ? { name: row['name'] } : {}),
+          ...(typeof row['market'] === 'string' && row['market'] !== '' ? { market: row['market'] } : {}),
+          ...(typeof row['assetClass'] === 'string' && row['assetClass'] !== '' ? { assetClass: row['assetClass'] } : {}),
+          ...(typeof row['type'] === 'string' && row['type'] !== '' ? { type: row['type'] } : {}),
+        }];
+      });
+      const total = typeof body['total'] === 'number' ? body['total'] : rows.length;
+      const nextCursor = typeof body['nextCursor'] === 'string' && body['nextCursor'] !== '' ? body['nextCursor'] : undefined;
+      return { rows, total, ...(nextCursor === undefined ? {} : { nextCursor }) };
     },
 
     async listReconcilePolicies() {
