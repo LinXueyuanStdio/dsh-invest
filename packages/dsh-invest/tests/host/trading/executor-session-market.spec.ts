@@ -109,6 +109,28 @@ it('subscribes every declared instrument once and lists them through seriesOf', 
   market.dispose();
 });
 
+it('hands closed or newer bars to the shared recorder', () => {
+  const { subscriptions, live } = fakeLive();
+  const { host } = fakeHost();
+  const calls: Array<{ venue: string; ticker: string; timeframe: string; bars: readonly unknown[] }> = [];
+  const market = createExecutorSessionMarket({
+    live: () => live,
+    host,
+    persistBars: (query, bars) => { calls.push({ ...query, bars }); },
+  });
+  market.attach(handleOf('exs_1', [ACCOUNT]));
+  const sub = subscriptions[0]!;
+  sub.emit(bar(1, 100));
+  expect(calls).toHaveLength(1);
+  // 同一根还在长：没有更晚的时间，也没有 closed，不重复落盘。
+  sub.emit(bar(1, 101));
+  expect(calls).toHaveLength(1);
+  sub.emit({ ...bar(2, 102), closed: true });
+  expect(calls).toHaveLength(2);
+  expect(calls[1]).toMatchObject({ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1' });
+  market.dispose();
+});
+
 it('skips empty instruments and unknown sessions stay unsubscribed', () => {
   const { subscriptions, live } = fakeLive();
   const { host } = fakeHost();

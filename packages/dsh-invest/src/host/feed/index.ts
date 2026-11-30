@@ -816,7 +816,7 @@ export interface HostFeedOptions {
   readonly negativeTtlMs?: number;
   /**
    * 落盘缓存(按源/标的/周期分文件)。读路径**只读**它（上游失败时回退）；
-   * 写者是 live recorder（`market-watch.persistBars`），不是这里。
+   * 写者是实时 live recorder（`live-bar-recorder.ts`），不是这里。
    * 不给则完全不碰磁盘。缓存永远不是权威，所以它的失败只走 `warn`。
    */
   readonly diskCache?: BarsDiskCache;

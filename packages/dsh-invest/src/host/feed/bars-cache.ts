@@ -5,8 +5,9 @@
  * 失败只 warn；每条序列只留最近 `MAX_BARS` 根；`read()` 带 `updatedAt` 供标 `stale`。
  * 坏库改名 `.corrupt-*` 后重建 —— 缓存可随时从上游重拉。
  *
- * 写者只有一个：盯盘的 live recorder（`market-watch.persistBars`）。读路径（HostFeed
- * 的 bars）只在上游失败时读它，不回填；否则读取就会变成第二个写者（I-09）。
+ * 写者只有一个：实时 live 的 recorder（盯盘与执行会话共用，见
+ * `host/trading/live-bar-recorder.ts`）。读路径（HostFeed 的 bars）只在上游失败时读它，
+ * 不回填；否则读取就会变成第二个写者（I-09）。
  *
  * @module dsh-invest/host/feed/bars-cache
  */
