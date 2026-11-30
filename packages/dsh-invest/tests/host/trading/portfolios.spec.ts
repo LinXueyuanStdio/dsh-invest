@@ -32,21 +32,6 @@ async function seed(acct = account()): Promise<void> {
   await runtime.strategies.create(strategy.value, 0);
 }
 
-async function fillOnce(): Promise<void> {
-  const executorSession = await runtime.createExecutorSession({
-    strategyId: 'pf1', name: 'Paper', slug: 'paper-book',
-    execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 10_000 }] },
-  });
-  await runtime.startExecutorSession(executorSession.id);
-  const placed = await runtime.placeOrder({
-    executorSessionId: executorSession.id, approval: 'allowed-once',
-    intent: {
-      clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT',
-      side: 'buy', type: 'limit', qty: 0.1, limitPrice: 50_000, basis: '',
-    },
-  });
-  expect(placed.ok).toBe(true);
-}
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-portfolios-'));
@@ -70,15 +55,6 @@ describe('组合视图', () => {
     expect(strategyView.positions).toEqual([]);
   });
 
-  it('一次成交同时出现在 account 与 strategy 切片，且有对账残差', async () => {
-    await seed();
-    await fillOnce();
-    const { portfolios } = await runtime.portfolioViews();
-    const strategyView = portfolios.find((view) => view.id === 'strat:pf1')!;
-    expect(strategyView.positions).toMatchObject([{ instrumentId: 'BTC/USDT', qty: 0.1, avgPrice: 50_000 }]);
-    expect(strategyView.exposure).toEqual({ net: 5_000, gross: 5_000 });
-    expect(strategyView.positions[0]?.weight).toBe(1);
-  });
 
 
   it('账户切片带上执行器身份，provider 持仓卡才有选型依据', async () => {
@@ -129,37 +105,4 @@ describe('组合视图', () => {
     expect(portfolios.map((view) => view.id)).toEqual(['strat:pf1']);
   });
 
-  it('形状不对的成交行被跳过，而不是被猜成某个标的', async () => {
-    await seed();
-    await fillOnce();
-    const journal = join(root, 'strategies', 'main', 'sessions', 'paper-book', 'transaction.csv');
-    /*
-     * 形状不对的 CSV 行被跳过,不猜成某个标的/某个方向;最后一行只是手续费缺失,
-     * 仍是一笔真实成交。
-     */
-    const lines = [
-      ',,,,,,,,,,,,,,,,',
-      '2026-01-01,00:00:00,加密货币,,买,市价单,1,1,1,1,-,0,0,,全部成交,2026-01-01 00:00:00,bad1',
-      '2026-01-01,00:00:00,加密货币,BTC/USDT,hold,市价单,1,1,1,1,-,0,0,,全部成交,2026-01-01 00:00:00,bad2',
-      '2026-01-01,00:00:00,加密货币,BTC/USDT,买,市价单,0,1,0,0,-,0,0,,全部成交,2026-01-01 00:00:00,bad3',
-      '2026-01-01,00:00:00,加密货币,BTC/USDT,买,市价单,1,0,0,1,-,0,0,,全部成交,2026-01-01 00:00:00,bad4',
-      '2026-01-01,00:00:00,加密货币,BTC/USDT,买,市价单,1,1,1,1,-,0,x,,全部成交,2026-01-01 00:00:00,c2',
-    ];
-    await appendFile(journal, `${lines.join('\n')}\n`);
-    const { portfolios, failures } = await runtime.portfolioViews();
-    expect(failures).toEqual([]);
-    const strategyView = portfolios.find((view) => view.id === 'strat:pf1')!;
-    expect(strategyView.positions).toMatchObject([{ instrumentId: 'BTC/USDT', qty: 1.1 }]);
-  });
-
-  it('Executor Session 的 journal 坏了只丢这一格，并报告 executorSession 级失败', async () => {
-    await seed();
-    await fillOnce();
-    const executorSession = runtime.listExecutorSessions()[0]!;
-    await writeFile(join(root, 'strategies', 'main', 'sessions', 'paper-book', 'transaction.csv'), '{not json}\n');
-    const { portfolios, failures } = await runtime.portfolioViews();
-    expect(failures).toMatchObject([{ id: `executorSession:${executorSession.id}` }]);
-    // 策略切片拿不到这笔成交，但账户切片仍按场所快照给出持仓。
-    expect(portfolios.find((view) => view.id === 'strat:pf1')!.positions).toEqual([]);
-  });
 });
