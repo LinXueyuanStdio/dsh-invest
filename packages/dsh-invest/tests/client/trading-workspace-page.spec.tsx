@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { TradingWorkspacePage, refreshesTradingPage } from '../../src/client/components/trading-workspace-page.tsx';
 import type { TradingApi } from '../../src/client/trading-api.ts';
-import type { ExecutorSessionSummary, ExecutorSession } from '../../src/shared/trading/index.ts';
+import type { ExecutorSession } from '../../src/shared/trading/index.ts';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings.ts';
 import type { SettingsApi } from '../../src/client/settings-api.ts';
 import { flush, mount } from './helpers/kit.ts';
@@ -16,9 +16,6 @@ const executorSession = (overrides: Partial<ExecutorSession> = {}): ExecutorSess
   execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] },
   sessionId: '', status: 'running', riskRuleId: 'full-access',  createdAt: 2, ...overrides,
 } as ExecutorSession);
-const summary = (overrides: Partial<ExecutorSessionSummary> = {}): ExecutorSessionSummary => ({
-  executorSessionId: 'r1', pnl: 12, pnlPct: 1.2, orders: 2, trades: 1, fees: 0.1, durationMs: 723_000, ...overrides,
-});
 
 function api(executorSessions: readonly ExecutorSession[] = [executorSession(), executorSession({ id: 'r2', slug: 'r2', name: 'Executor Session 2', createdAt: 3 })]): TradingApi {
   const state = {
@@ -68,15 +65,11 @@ async function passDisclaimer(): Promise<void> {
   await flush(() => { (document.body.querySelector('[data-testid="disclaimer-confirm"]') as HTMLButtonElement).click(); });
 }
 
-/** 带 `readExecutorSessionSummaries` 的客户端:列表与详情共用同一次读取。 */
-function apiWithSummaries(options: { summaries?: Record<string, ExecutorSessionSummary>; fail?: unknown; executorSessions?: readonly ExecutorSession[] } = {}) {
-  const readExecutorSessionSummaries = vi.fn(async (ids: readonly string[]) => {
-    // 原样抛出:用例还要覆盖「拒绝的不是 Error」这条路径。
-    if (options.fail !== undefined) throw options.fail;
-    if (options.summaries !== undefined) return options.summaries;
-    return Object.fromEntries(ids.map((id) => [id, summary({ executorSessionId: id })]));
-  });
-  return { ...api(options.executorSessions), readExecutorSessionSummaries } as TradingApi & { readExecutorSessionSummaries: typeof readExecutorSessionSummaries };
+/** 页面栈替身：执行会话整页只需要一个可识别的 entry。 */
+function pagesWithSession(): InvestPagesApi {
+  const pages = createPages();
+  pages.register({ kind: EXECUTOR_SESSION_PAGE, component: () => null });
+  return pages;
 }
 
 describe('TradingWorkspacePage', () => {
@@ -189,57 +182,21 @@ describe('TradingWorkspacePage', () => {
 
   test('restores the strategy/executorSession path when the tab remounts', async () => {
     setSessionId('session-a');
-    const first = mount(<TradingWorkspacePage t={t} api={api()} />);
+    const firstPages = pagesWithSession();
+    const first = mount(<TradingWorkspacePage t={t} api={api()} pages={firstPages} />);
     await flush(() => {});
     await flush(() => { (first.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
     await flush(() => { (first.query('[data-testid="detail-session-r1"]') as HTMLButtonElement).click(); });
-    expect(first.query('.dsh-invest-session-page')).not.toBeNull();
+    expect(firstPages.stack().some((entry) => entry.kind === EXECUTOR_SESSION_PAGE)).toBe(true);
     first.unmount();
 
-    // 侧栏 tab 被关掉再打开:同一个会话应回到 Executor Session 详情,而不是列表。
-    const second = mount(<TradingWorkspacePage t={t} api={api()} />);
+    // 侧栏 tab 被关掉再打开:同一个会话应回到 Executor Session 整页,而不是列表。
+    const secondPages = pagesWithSession();
+    const second = mount(<TradingWorkspacePage t={t} api={api()} pages={secondPages} />);
     await flush(() => {});
-    expect(second.query('.dsh-invest-session-page')).not.toBeNull();
+    await flush(() => {});
+    expect(secondPages.stack().some((entry) => entry.kind === EXECUTOR_SESSION_PAGE)).toBe(true);
     second.unmount();
-    setSessionId(undefined);
-  });
-
-  test('重启后第一帧投影还没装进这个 Executor Session 时,等它补齐路径仍在', async () => {
-    /*
-     * 重启后的第一帧策略投影可能还是「有策略、没有 Executor Session」。旧行为是：`resolveView`
-     * 判「这个 Executor Session 不存在」→ 降级成列表 → persist 把列表写回存储 → 用户记住的
-     * 路径被永久抹掉，表现就是「记忆没恢复」。
-     *
-     * 这里断言的是**它没有被抹掉**：第一帧渲染不出详情页是必然的（Executor Session 不在
-     * state 里），但投影补齐之后必须自己回到 Executor Session 详情，而不是停在列表。
-     */
-    setSessionId('session-a');
-    const first = mount(<TradingWorkspacePage t={t} api={api()} />);
-    await flush(() => {});
-    await flush(() => { (first.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
-    await flush(() => { (first.query('[data-testid="detail-session-r1"]') as HTMLButtonElement).click(); });
-    expect(first.query('.dsh-invest-session-page')).not.toBeNull();
-    first.unmount();
-
-    const partial = api();
-    const full = await partial.readState();
-    let calls = 0;
-    vi.spyOn(partial, 'readState').mockImplementation(async () => {
-      calls += 1;
-      return (calls === 1 ? { ...full, executorSessions: [] } : full) as never;
-    });
-
-    vi.useFakeTimers();
-    try {
-      const second = mount(<TradingWorkspacePage t={t} api={partial} />);
-      await flush(() => {});
-      // 第一帧：Executor Session 不在投影里，画不出详情页；但**路径不能被写死成列表**。
-      await flush(() => { vi.advanceTimersByTime(10_000); });
-      expect(second.query('.dsh-invest-session-page')).not.toBeNull();
-      second.unmount();
-    } finally {
-      vi.useRealTimers();
-    }
     setSessionId(undefined);
   });
 
@@ -343,14 +300,15 @@ describe('TradingWorkspacePage', () => {
     second.unmount();
   });
 
-  test('starts on the strategy list and opens detail, then executorSession workspace', async () => {
-    const view = mount(<TradingWorkspacePage t={t} api={api()} />);
+  test('starts on the strategy list and opens detail, then the executorSession page', async () => {
+    const pages = pagesWithSession();
+    const view = mount(<TradingWorkspacePage t={t} api={api()} pages={pages} />);
     await flush(() => {});
     expect(view.query('[data-testid="strategy-row-main"]')).not.toBeNull();
     await flush(() => { (view.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
     expect(view.query('.dsh-invest-strategy-detail')).not.toBeNull();
     await flush(() => { (view.query('[data-testid="detail-session-r1"]') as HTMLButtonElement).click(); });
-    expect(view.query('.dsh-invest-session-page')).not.toBeNull();
+    expect(pages.stack().some((entry) => entry.kind === EXECUTOR_SESSION_PAGE)).toBe(true);
     // 待审批与审计的入口在面包屑末尾(工作区级),不在右侧动作区。
     expect(view.query('[data-testid="trading-inbox"]')).not.toBeNull();
     // 手工下单只剩执行会话 dock 一个入口;Header 不再放第二个按钮/抽屉。
@@ -383,33 +341,6 @@ describe('TradingWorkspacePage', () => {
     view.unmount();
   });
 
-  test('reads every visible executorSession summary once and shares it with the detail page', async () => {
-    const client = apiWithSummaries();
-    const view = mount(<TradingWorkspacePage t={t} api={client} />);
-    await flush(() => {});
-    await flush(() => {});
-    // 一次请求覆盖所有可见 Executor Session:表格每行各发一条就是 N+1。
-    expect(client.readExecutorSessionSummaries).toHaveBeenCalledTimes(1);
-    expect(client.readExecutorSessionSummaries.mock.calls[0]?.[0]).toEqual(['r1', 'r2']);
-    await flush(() => { (view.query('[data-testid="strategy-row-main"] button') as HTMLButtonElement).click(); });
-    expect(view.query('[data-testid="session-row-r1"]')?.textContent).toContain('+$12.00');
-    await flush(() => { (view.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
-    expect(view.query('[data-testid="detail-session-row-r1"]')?.textContent).toContain('+$12.00');
-    // 详情页复用列表那次读取,不再发第二条请求。
-    expect(client.readExecutorSessionSummaries).toHaveBeenCalledTimes(1);
-    view.unmount();
-  });
-
-  test('asks for no summaries when there is no executor session to summarize', async () => {
-    const client = apiWithSummaries({ executorSessions: [] });
-    const view = mount(<TradingWorkspacePage t={t} api={client} />);
-    await flush(() => {});
-    await flush(() => {});
-    expect(client.readExecutorSessionSummaries).not.toHaveBeenCalled();
-    expect(view.query('[data-testid="strategy-row-main"]')).not.toBeNull();
-    view.unmount();
-  });
-
   test('hands the page locale down to the last-activity column', async () => {
     const view = mount(<TradingWorkspacePage t={t} api={api()} locale="ja-JP" />);
     await flush(() => {});
@@ -420,38 +351,14 @@ describe('TradingWorkspacePage', () => {
     view.unmount();
   });
 
-  test('a failed summary read is explained and leaves the metrics blank', async () => {
-    const client = apiWithSummaries({ fail: new Error('summaries offline') });
-    const view = mount(<TradingWorkspacePage t={t} api={client} />);
-    await flush(() => {});
-    await flush(() => {});
-    expect(view.text()).toContain('summaries offline');
-    await flush(() => { (view.query('[data-testid="strategy-row-main"] button') as HTMLButtonElement).click(); });
-    const row = view.query('[data-testid="session-row-r1"]')!;
-    // 读不到就是读不到:不画 0,也不画上一次的旧数字。
-    expect(row.querySelector('[data-col="last"]')?.textContent).toBe('—');
-    expect(row.textContent).not.toContain('+$');
-    view.unmount();
-
-    // 拒绝的不是 Error 时也要有一句可读的话,而不是空字符串。
-    const thrown = apiWithSummaries({ fail: 'plain offline' });
-    const other = mount(<TradingWorkspacePage t={t} api={thrown} />);
-    await flush(() => {});
-    await flush(() => {});
-    expect(other.text()).toContain('plain offline');
-    other.unmount();
-  });
-
-  test('refresh re-reads the state and the summaries', async () => {
-    const client = apiWithSummaries();
+  test('refresh re-reads the state', async () => {
+    const client = api();
     const readState = vi.spyOn(client, 'readState');
     const view = mount(<TradingWorkspacePage t={t} api={client} />);
-    await flush(() => {});
     await flush(() => {});
     await flush(() => { (view.query('[data-testid="trading-refresh"]') as HTMLButtonElement).click(); });
     await flush(() => {});
     expect(readState).toHaveBeenCalledTimes(2);
-    expect(client.readExecutorSessionSummaries).toHaveBeenCalledTimes(2);
     view.unmount();
   });
 
@@ -476,7 +383,8 @@ describe('TradingWorkspacePage', () => {
       }
       return jsonResponse(rows);
     }));
-    const view = mount(<TradingWorkspacePage t={t} api={api()} />);
+    const pages = pagesWithSession();
+    const view = mount(<TradingWorkspacePage t={t} api={api()} pages={pages} />);
     await flush(() => {});
     await flush(() => { (view.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
     await flush(() => { (view.query('[data-testid="trading-session-strategy"]') as HTMLButtonElement).click(); });
@@ -490,7 +398,7 @@ describe('TradingWorkspacePage', () => {
       accounts: [expect.objectContaining({ mode: 'testnet', accountId: 'a1', executorId: 'testnet:binance:spot' })],
     });
     // 创建并启动成功后页面打开那条 Executor Session,弹窗随之关掉。
-    expect(view.query('.dsh-invest-session-page')).not.toBeNull();
+    expect(pages.stack().some((entry) => (entry.params as { executorSessionId?: string }).executorSessionId === 'r9')).toBe(true);
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
     view.unmount();
   });
@@ -596,22 +504,6 @@ describe('TradingWorkspacePage', () => {
     expect(view.query('[data-testid="strategy-create"]')).toBeNull();
     await flush(() => { (document.body.querySelector('[data-testid="wizard-close"]') as HTMLButtonElement).click(); });
     expect(document.body.querySelector('[data-testid="strategy-wizard"]')).toBeNull();
-    view.unmount();
-  });
-
-  test('detail executorSession action opens the legacy creator and executorSession back returns to detail', async () => {
-    const view = mount(<TradingWorkspacePage t={t} api={api()} />);
-    await flush(() => {});
-    await flush(() => { (view.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
-    await flush(() => { (view.query('[data-testid="trading-session-strategy"]') as HTMLButtonElement).click(); });
-    // 弹层 portal 到 body:容器里查不到,而这正是它必须做的事(容器成了包含块)。
-    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
-    await flush(() => { (document.body.querySelector('.dsh-invest-backtest-card header button') as HTMLButtonElement).click(); });
-    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
-    await flush(() => { (view.query('[data-testid="detail-session-r1"]') as HTMLButtonElement).click(); });
-    await flush(() => { (view.query('[data-testid="trading-strategy-segment"]') as HTMLButtonElement).click(); });
-    await flush(() => { ([...view.queryAll('[role="menuitem"]')].find((item) => item.textContent?.includes('Main')) as HTMLButtonElement).click(); });
-    expect(view.query('.dsh-invest-strategy-detail')).not.toBeNull();
     view.unmount();
   });
 

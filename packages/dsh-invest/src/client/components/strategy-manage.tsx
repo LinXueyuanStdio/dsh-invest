@@ -1,16 +1,19 @@
 /**
  * 策略/Strategy 与 Executor Session 的管理面。
  *
- * 只做「建策略、挂账户、建 Executor Session」;运行中的下单/审批已经属于 ExecutorSessionWorkspace。
- * testid 与旧页面保持兼容,E2E 可以逐步迁移而不是重写全部轨迹。
+ * 只做「建策略、挂账户、建 Executor Session」;运行中的下单/审批属于执行会话页。
  *
  * @module dsh-invest/client/components/strategy-manage
  */
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactElement } from 'react';
-import { DEFAULT_RISK_LIMITS, slugOf, executionForAccount, type CreateExecutorSessionExecution, type ExecutorSession } from '../../shared/trading/index.ts';
+import { DEFAULT_CLOCK_EVERY_MS } from 'dsh-invest-executor-session-format';
+import type { ExecutorSessionCreateInput, ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
+import { DEFAULT_RISK_LIMITS, riskLimitsOf } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import { getSessionId, getShell } from '../shell.ts';
+import { createExecutorSession, listExecutorSessions } from '../executor-session-api.ts';
+import { executorInfoOf, newExecutorSessionId, paperSessionAccounts, sessionAccountOf } from '../executor-session-create.ts';
 import type { ExecutorInfo, TradingApi, TradingState } from '../trading-api.ts';
 
 /** 入参。 */
@@ -20,6 +23,10 @@ export interface StrategyManageProps {
   readonly onOpenExecutorSession: (executorSessionId: string, strategyId: string) => void;
   /** 打开创建向导;缺省时只保留旧的内联表单。 */
   readonly onNewStrategy?: () => void;
+  /** 测试注入；缺省走 `/executor-sessions`。 */
+  readonly createSession?: (input: ExecutorSessionCreateInput) => Promise<{ readonly executorSessionId: string }>;
+  /** 测试注入；缺省读 `/executor-sessions`。 */
+  readonly listSessions?: () => Promise<readonly ExecutorSessionSummaryView[]>;
 }
 
 /**
@@ -27,9 +34,14 @@ export interface StrategyManageProps {
  * @param props - 见 {@link StrategyManageProps}。
  * @returns 页面。
  */
-export function StrategyManage({ t, api, onOpenExecutorSession, onNewStrategy }: StrategyManageProps): ReactElement {
+export function StrategyManage({
+  t, api, onOpenExecutorSession, onNewStrategy, createSession: createSessionProp, listSessions: listSessionsProp,
+}: StrategyManageProps): ReactElement {
   const client = api ?? getShell()?.trading;
+  const createSession = createSessionProp ?? createExecutorSession;
+  const listSessions = listSessionsProp ?? listExecutorSessions;
   const [state, setState] = useState<TradingState | undefined>(undefined);
+  const [sessions, setSessions] = useState<readonly ExecutorSessionSummaryView[]>([]);
   const [error, setError] = useState<string | undefined>(undefined);
   const [notice, setNotice] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -39,14 +51,6 @@ export function StrategyManage({ t, api, onOpenExecutorSession, onNewStrategy }:
   const [strategyAllowlist, setStrategyAllowlist] = useState('');
   const [accountId, setAccountId] = useState('');
   const [runStrategy, setExecutorSessionStrategy] = useState('');
-  /*
-   * Executor Session 名与 slug 都从空白起算。预填 `BTC breakout` / `btc-breakout` 会让每一次
-   * 新建都得到一个与用户无关的名字,并可能撞上已有的 slug —— 那是拿常量冒充输入。
-   * slug 跟随名字自动生成,用户一旦手改就不再覆盖。
-   */
-  const [executorSessionName, setExecutorSessionName] = useState('');
-  const [executorSessionSlug, setExecutorSessionSlug] = useState('');
-  const [slugEdited, setSlugEdited] = useState(false);
   const [sessionRisk, setExecutorSessionRisk] = useState('full-access');
   /*
    * paper 没有全局账户：这里的「paper」是给这条 Executor Session 选的执行后端 + 起始资金，
@@ -57,20 +61,15 @@ export function StrategyManage({ t, api, onOpenExecutorSession, onNewStrategy }:
   const [paperCash, setPaperCash] = useState('10000');
   const [paperLeverage, setPaperLeverage] = useState('');
 
-  const suggestedSlug = (() => {
-    try {
-      return slugOf(executorSessionName);
-    } catch {
-      return '';
-    }
-  })();
-  const effectiveSlug = slugEdited ? executorSessionSlug : suggestedSlug;
-
   const load = useCallback(async (): Promise<void> => {
     if (client === undefined) { setError(t('trading.unavailable')); return; }
     try {
-      const next = await client.readState();
+      const [next, running] = await Promise.all([
+        client.readState(),
+        listSessions().catch(() => [] as const),
+      ]);
       setState(next);
+      setSessions(running);
       if (typeof client.listExecutors === 'function') {
         const executors = await client.listExecutors().catch(() => []);
         setPaperExecutors(executors.filter((item) => item.modes.includes('paper')));
@@ -81,18 +80,18 @@ export function StrategyManage({ t, api, onOpenExecutorSession, onNewStrategy }:
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     }
-  }, [client, t]);
+  }, [client, t, listSessions]);
 
   useEffect(() => { void load(); }, [load]);
 
-  async function perform(task: () => Promise<unknown>, ok: string): Promise<void> {
+  async function perform(task: () => Promise<unknown>, ok: string, reload = true): Promise<void> {
     if (client === undefined) return;
     setBusy(true);
     setNotice(undefined);
     try {
       await task();
       setNotice(t(ok));
-      await load();
+      if (reload) await load();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     } finally {
@@ -120,27 +119,30 @@ export function StrategyManage({ t, api, onOpenExecutorSession, onNewStrategy }:
     const selected = paperExecutors.filter((item) => paperExecutorIds.includes(item.id));
     const target = state?.accounts.items.find((account) => account.id === accountId);
     if (selected.length === 0 && target === undefined) { setError(t('trading.account.select')); return; }
-    const execution: CreateExecutorSessionExecution = selected.length === 0
-      ? executionForAccount(target!)
-      : {
-        kind: 'paper',
-        accounts: selected.map((item) => ({
-          executorId: item.id,
-          initialCash: Number(paperCash),
-          ...((item.supportsLeverage ?? item.market === 'perp') && paperLeverage.trim() !== '' ? { leverage: Number(paperLeverage) } : {}),
-        })),
-      };
-    void perform(() => client!.createExecutorSession({
-      strategyId: runStrategy,
-      name: executorSessionName,
-      execution,
-      riskRuleId: sessionRisk,
-      ...(effectiveSlug === '' ? {} : { slug: effectiveSlug }),
-      ...(getSessionId() === undefined ? {} : { sessionId: getSessionId() }),
-    }), 'trading.session.created');
+    const strategy = state?.strategies.items.find((item) => item.id === runStrategy);
+    if (strategy === undefined) { setError(t('trading.error.strategyNotFound')); return; }
+    void perform(async () => {
+      const executorSessionId = newExecutorSessionId();
+      const accounts = selected.length === 0
+        ? [sessionAccountOf(target!, await executorInfoOf(client!, target!.executorId))]
+        : paperSessionAccounts(executorSessionId, selected, Number(paperCash), paperLeverage);
+      const riskMode = sessionRisk.trim() === '' ? (strategy.riskRuleId ?? 'full-access') : sessionRisk;
+      const agentSessionId = getSessionId();
+      const created = await createSession({
+        sessionId: executorSessionId,
+        by: 'human',
+        accounts,
+        strategyId: runStrategy,
+        scheduler: { kind: 'every', everyMs: DEFAULT_CLOCK_EVERY_MS },
+        riskMode,
+        policies: { risk: { version: 1, value: { mode: riskMode, limits: riskLimitsOf(strategy.riskRuleConfig) } } },
+        ...(agentSessionId === undefined || agentSessionId === '' ? {} : { agentSessionId }),
+      });
+      onOpenExecutorSession(created.executorSessionId, runStrategy);
+      return created;
+    }, 'trading.session.created', false);
   }
 
-  const executorSessions = state?.executorSessions ?? [];
   return (
     <div className="dsh-invest-root dsh-invest-trade-root">
       {error === undefined ? null : <p className="dsh-invest-trade-error" role="alert">{error}</p>}
@@ -201,27 +203,37 @@ export function StrategyManage({ t, api, onOpenExecutorSession, onNewStrategy }:
               ) : null}
             </>
           ) : null}
-          <input data-testid="session-name" aria-label={t('trading.session.name')} value={executorSessionName} onChange={(event) => { setExecutorSessionName(event.target.value); }} />
-          <input data-testid="session-slug" aria-label={t('trading.session.slug')} value={effectiveSlug} onChange={(event) => { setSlugEdited(true); setExecutorSessionSlug(event.target.value); }} />
           <select data-testid="session-risk" aria-label={t('trading.session.riskRuleId')} value={sessionRisk} onChange={(event) => { setExecutorSessionRisk(event.target.value); }}>
             <option value="full-access">{t('trading.risk.fullAccess')}</option>
             <option value="human-approval">{t('trading.risk.human')}</option>
           </select>
-          <button type="submit" data-testid="session-create" disabled={busy || runStrategy === '' || executorSessionName.trim() === '' || (paperExecutorIds.length === 0 && accountId === '') || (paperExecutorIds.length > 0 && !(Number(paperCash) > 0))}>{t('trading.session.create')}</button>
+          <button type="submit" data-testid="session-create" disabled={busy || runStrategy === '' || (paperExecutorIds.length === 0 && accountId === '') || (paperExecutorIds.length > 0 && !(Number(paperCash) > 0))}>{t('trading.session.create')}</button>
         </form>
         <ul className="dsh-invest-trade-list">
-          {executorSessions.map((executorSession) => (
-            <li key={executorSession.id} className="dsh-invest-trade-session dsh-invest-manage-row">
-              <span><strong>{executorSession.name}</strong> <span className="dsh-invest-trade-muted">{executorSession.slug} · {t(`trading.session.status.${executorSession.status}`)}</span></span>
-              <button type="button" data-testid={`manage-session-open-${executorSession.id}`} disabled={busy} onClick={() => { onOpenExecutorSession(executorSession.id, executorSession.strategyId); }}>{t('trading.session.open')}</button>
-            </li>
-          ))}
-          {executorSessions.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.sessions.empty')}</li> : null}
+          {sessions.map((executorSession) => {
+            const strategyId = executorSession.strategyId;
+            return (
+              <li key={executorSession.executorSessionId} className="dsh-invest-trade-session dsh-invest-manage-row">
+                <span>
+                  <strong>{executorSession.title ?? executorSession.executorSessionId}</strong>
+                  <span className="dsh-invest-trade-muted">
+                    {executorSession.status === undefined ? '' : ` · ${t(`trading.session.status.${executorSession.status}`)}`}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  data-testid={`manage-session-open-${executorSession.executorSessionId}`}
+                  disabled={busy || strategyId === undefined}
+                  onClick={() => { if (strategyId !== undefined) onOpenExecutorSession(executorSession.executorSessionId, strategyId); }}
+                >
+                  {t('trading.session.open')}
+                </button>
+              </li>
+            );
+          })}
+          {sessions.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.sessions.empty')}</li> : null}
         </ul>
       </section>
     </div>
   );
 }
-
-/** 仅给测试/调用方使用的 Executor Session 类型再导出,避免它们从 shared 深路径猜。 */
-export type { ExecutorSession };

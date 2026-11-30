@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'vitest';
 import {
-  findExecutorSession,
   findStrategy,
   lastActivityOf,
   latestExecutorSessionOf,
@@ -93,8 +92,6 @@ describe('trading workspace model', () => {
   test('findStrategy resolves against the JSONL sessions; legacy session lookup is gone', () => {
     expect(findStrategy(state, 'missing', sessions)).toBeUndefined();
     expect(findStrategy(state, 'main', sessions)?.executorSessions.map((item) => item.id)).toEqual(['r1']);
-    // 旧 state 的会话不再参与投影。
-    expect(findExecutorSession(state, 'r1')).toBeUndefined();
   });
 
   test('resolveView falls back to list unless the session is in the JSONL set', () => {
