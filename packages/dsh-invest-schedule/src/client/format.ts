@@ -31,6 +31,23 @@ export function formatDateTime(iso: string | undefined, locale: string | undefin
   }
 }
 
+/** 距下次触发的倒计时:一天以内给 HH:MM:SS,更远给「N 天 HH:MM」。 */
+export function countdownText(iso: string | undefined, now: number, t: Translate): string {
+  if (iso === undefined) return '';
+  const at = Date.parse(iso);
+  if (!Number.isFinite(at)) return '';
+  const delta = at - now;
+  if (delta <= 0) return t('countdown.due');
+  const total = Math.floor(delta / 1000);
+  const days = Math.floor(total / 86_400);
+  const hours = Math.floor((total % 86_400) / 3_600);
+  const minutes = Math.floor((total % 3_600) / 60);
+  const seconds = total % 60;
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  if (days > 0) return t('countdown.days', { days, time: `${pad(hours)}:${pad(minutes)}` });
+  return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
+}
+
 /** 执行耗时:一秒以内按毫秒,一分钟以内按秒,更长按整秒。 */
 export function formatDuration(ms: number): string {
   if (!Number.isFinite(ms) || ms < 0) return '—';

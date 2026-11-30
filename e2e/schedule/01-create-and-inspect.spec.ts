@@ -50,6 +50,7 @@ test.describe('US-92 自动化任务:建一条、看详情、跑一次', () => {
     const task = await openTask(page, recommended);
     await expect(task.getByTestId('schedule-next')).toContainText(/Next run|下次触发/);
     await expect(task.getByTestId('schedule-rule')).toContainText('20 9 * * 1-5');
+    await expect(task.getByTestId('schedule-countdown')).toContainText(/还有|in/);
     await expect(task.getByTestId('schedule-history')).toContainText(/No runs yet|还没有运行记录/);
 
     await task.getByRole('button', { name: /^Run now$|^立即执行$/ }).click();

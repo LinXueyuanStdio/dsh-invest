@@ -565,6 +565,35 @@ export const SCHEDULE_CSS = `
   font-size: 20px;
 }
 
+.dsh-invest-schedule-countdown {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 2px 0 0;
+}
+
+.dsh-invest-schedule-countdown-label {
+  color: var(--sch-muted);
+  font-size: 11.5px;
+}
+
+.dsh-invest-schedule-countdown-time {
+  color: var(--sch-ink);
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 最后一小时把倒计时提到强调色;到点换成警戒色。 */
+.dsh-invest-schedule-countdown[data-soon="true"] .dsh-invest-schedule-countdown-time {
+  color: var(--sch-accent);
+}
+
+.dsh-invest-schedule-countdown[data-due="true"] .dsh-invest-schedule-countdown-time {
+  color: var(--sch-warn);
+}
+
 .dsh-invest-schedule-alert {
   margin: 14px 0 0;
   padding: 6px 0 6px 10px;

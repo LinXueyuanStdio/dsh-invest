@@ -24,6 +24,7 @@ import {
 } from '../i18n.ts';
 import {
   clockOf,
+  countdownText,
   dayOf,
   declaredLastLabel,
   declaredStatusLabel,
@@ -264,6 +265,7 @@ function TaskDetail(props: {
               <span className="dsh-invest-schedule-hero-day">{dayOf(task.nextAt, now, locale, t)}</span>
             </p>
           )}
+          <Countdown at={task.nextAt} t={t} />
         </div>
         <span className="dsh-invest-schedule-badge" data-tone={retrying ? 'warn' : toneOf(task.status)}>
           {retrying ? t('status.retrying') : statusLabel(task.status, t)}
@@ -321,6 +323,34 @@ function TaskDetail(props: {
         </div>
       </section>
     </div>
+  );
+}
+
+/**
+ * 下次触发的倒计时:一秒一跳;已经到点就停在一句「已到点」。
+ * 单独的组件让这一秒的重渲染不带动整页。
+ */
+function Countdown({ at, t }: { readonly at: string | undefined; readonly t: Translate }): ReactElement | null {
+  const atMs = at === undefined ? undefined : Date.parse(at);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (atMs === undefined || !Number.isFinite(atMs) || atMs <= Date.now()) return undefined;
+    const timer = setInterval(() => { setNow(Date.now()); }, 1000);
+    return () => { clearInterval(timer); };
+  }, [atMs]);
+  if (at === undefined || atMs === undefined || !Number.isFinite(atMs)) return null;
+  const due = atMs <= now;
+  const soon = !due && atMs - now < 3_600_000;
+  return (
+    <p
+      className="dsh-invest-schedule-countdown"
+      data-testid="schedule-countdown"
+      data-due={due ? 'true' : undefined}
+      data-soon={soon ? 'true' : undefined}
+    >
+      {!due && <span className="dsh-invest-schedule-countdown-label">{t('countdown.label')}</span>}
+      <span className="dsh-invest-schedule-countdown-time">{countdownText(at, now, t)}</span>
+    </p>
   );
 }
 
@@ -460,6 +490,7 @@ function DeclaredDetail(props: {
               <span className="dsh-invest-schedule-hero-day">{dayOf(summary.nextAt, now, locale, t)}</span>
             </p>
           )}
+          <Countdown at={summary.nextAt} t={t} />
         </div>
         <span className="dsh-invest-schedule-badge" data-tone={declaredToneOf(summary.status)}>
           {declaredStatusLabel(summary.status, t)}

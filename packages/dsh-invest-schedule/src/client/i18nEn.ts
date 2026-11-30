@@ -145,6 +145,9 @@ export const DICT_EN = {
   'day.today': 'Today',
   'day.tomorrow': 'Tomorrow',
 
+  'countdown.label': 'in',
+  'countdown.due': 'due now',
+  'countdown.days': '{days}d {time}',
   'relative.justNow': 'just now',
   'relative.minutes': '{n} min ago',
   'relative.hours': '{n} h ago',

@@ -4,6 +4,7 @@ import type { ScheduleApi } from '../../src/client/api.ts';
 import { ScheduleTaskPage, type ScheduleTaskPageParams } from '../../src/client/components/task-page.tsx';
 import { createLocaleSource } from '../../src/client/i18n.ts';
 import { ScheduleStore } from '../../src/client/store.ts';
+import type { ScheduleTaskView } from '../../src/shared/schedule.ts';
 import { ACTIVE, DAILY, DECLARED, RUNS, fakeApi } from './fixtures.ts';
 import { flush, mount, settle } from './kit.ts';
 
@@ -38,12 +39,34 @@ describe('任务详情页', () => {
 
     expect(mounted.query('[data-testid="schedule-next"]')?.textContent).toContain('09:20');
     expect(mounted.query('[data-testid="schedule-next"]')?.textContent).toContain('Next run');
+    // 固定夹具的下次触发已经过去:倒计时停在「已到点」。
+    expect(mounted.query('[data-testid="schedule-countdown"]')?.textContent).toContain('due now');
     expect(mounted.query('[data-testid="schedule-rule"] code')?.textContent).toBe('20 9 * * 1-5');
     expect(mounted.query('[data-testid="schedule-history"]')?.textContent).toContain('2 total · 1 ok · 1 failed');
     expect(mounted.queryAll('.dsh-invest-schedule-run')).toHaveLength(2);
     expect(mounted.queryAll('.dsh-invest-schedule-tick')).toHaveLength(2);
     expect(mounted.text()).toContain('upstream timeout');
     expect(mounted.text()).toContain('800ms');
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('下次触发还在未来时显示每秒跳动的倒计时', async () => {
+    const future: ScheduleTaskView = {
+      ...ACTIVE,
+      id: 'task-future',
+      title: 'Soon',
+      nextAt: new Date(Date.now() + 95_000).toISOString(),
+      scheduledAt: new Date(Date.now() + 95_000).toISOString(),
+    };
+    const { api } = fakeApi([future]);
+    const { store, element } = taskPage(api, { taskId: future.id });
+    await store.refresh();
+    const mounted = mount(element);
+    await settle();
+    const countdown = mounted.query('[data-testid="schedule-countdown"]');
+    expect(countdown?.textContent).toContain('in');
+    expect(countdown?.textContent).toMatch(/01:3\d/);
     mounted.unmount();
     store.dispose();
   });
