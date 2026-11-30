@@ -59,33 +59,43 @@ export function createFutuClient(options: {
   readonly clientId?: string;
 }): FutuClient {
   let socket: SocketLike | undefined;
-  let ready: Promise<void> | undefined;
+  let connecting: Promise<SocketLike> | undefined;
 
   const init = async (): Promise<SocketLike> => {
     const opened = await options.openWebSocket(options.url ?? DEFAULT_WS_URL);
-    const c2s = new Writer().int(1, 101).string(2, options.clientId ?? 'dsh-invest').finish();
-    const body = new Writer().bytes(1, c2s).finish();
-    opened.send(requestFrame(CMD_INIT, body));
-    const frame = responseOf(await opened.receive());
-    if (frame.cmd !== CMD_INIT) throw new FutuError(`初始化响应 cmd=${frame.cmd}，期望 ${CMD_INIT}`, false);
-    const fields = fieldsOf(frame.body);
-    const retType = numberField(fields, 1) ?? -400;
-    if (retType !== 0) {
-      const message = textOf(bytesField(fields, 2)) ?? '未知错误';
-      throw new FutuError(`OpenD 初始化失败：${message}`, isEntitlement(message));
+    try {
+      const c2s = new Writer().int(1, 101).string(2, options.clientId ?? 'dsh-invest').finish();
+      const body = new Writer().bytes(1, c2s).finish();
+      opened.send(requestFrame(CMD_INIT, body));
+      const frame = responseOf(await opened.receive());
+      if (frame.cmd !== CMD_INIT) throw new FutuError(`初始化响应 cmd=${frame.cmd}，期望 ${CMD_INIT}`, false);
+      const fields = fieldsOf(frame.body);
+      const retType = numberField(fields, 1) ?? -400;
+      if (retType !== 0) {
+        const message = textOf(bytesField(fields, 2)) ?? '未知错误';
+        throw new FutuError(`OpenD 初始化失败：${message}`, isEntitlement(message));
+      }
+      return opened;
+    } catch (error) {
+      // 握手没成交时这条连接无人持有；不关就泄漏到下一次尝试。
+      try { opened.close(); } catch { /* 原始错误优先 */ }
+      throw error;
     }
-    return opened;
   };
 
   const connect = async (): Promise<SocketLike> => {
-    if (ready === undefined) {
-      const opening = init();
-      ready = opening.then(() => undefined);
-      socket = await opening;
-    } else {
-      await ready;
+    connecting ??= init();
+    const pending = connecting;
+    try {
+      socket = await pending;
+    } catch (error) {
+      /*
+       * 失败不进缓存：下一次调用重新连。这条拒绝只能由调用方消费——宿主对未处理
+       * 的拒绝是 fail-loud（直接结束进程），而「OpenD 没开」只是一次上游错误。
+       */
+      if (connecting === pending) connecting = undefined;
+      throw error;
     }
-    if (socket === undefined) throw new FutuError('OpenD 连接未建立', false);
     return socket;
   };
 
@@ -162,7 +172,7 @@ export function createFutuClient(options: {
     close() {
       socket?.close();
       socket = undefined;
-      ready = undefined;
+      connecting = undefined;
     },
   };
 }
