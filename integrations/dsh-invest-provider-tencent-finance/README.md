@@ -211,8 +211,12 @@ GET https://proxy.finance.qq.com/cgi/cgi-bin/rank/hs/getBoardRankList
 
 指数没有上游目录端点，`tencent.index` 与 `tencent.index.world` 各自带一份**静态
 蓝筹种子**（常见 A 股指数 11 个、港 / 美指数 6 个，中文名 + 腾讯写法）。它只让这些
-代码进入搜索与图表选择器，不是全市场；需要扩充时往
-`src/host/static-catalog.ts` 的种子表加一行即可，不访问网络。
+代码进入搜索与图表选择器，不访问网络。
+
+### 港股目录
+
+`tencent.hk` 的目录是一份 HKEX 全量名单（2824 行，中文名取自腾讯行情），生成在
+`src/host/hk-seed.generated.ts`，静态不访问网络；名单更新时重新生成该文件。
 
 ## 行情湖
 
