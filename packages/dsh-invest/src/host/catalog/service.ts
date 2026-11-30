@@ -127,18 +127,12 @@ export function createCatalogService(options: CatalogServiceOptions): CatalogSer
       const rows: CatalogRow[] = [];
       let asOf = 0;
       for (const slot of slots) {
-        let snapshot = store.snapshot(slot.id);
-        if (snapshot === undefined) {
-          /*
-           * 页面读取不直接打上游：没有快照时让 coordinator 按自己的预算/并发
-           * 预热，读完再回答。这样一次页面加载不会变成几十个并行上游请求。
-           */
-          try {
-            snapshot = await coordinator.ensureFresh(slot.id, { maxAgeMs: CATALOG_REFRESH_COOLDOWN_MS });
-          } catch {
-            continue;
-          }
-        }
+        /*
+         * 只读库:没有快照就回答「没有」。刷新归协调器的后台定时任务,页面加载
+         * 不该顺带起一次上游读 —— 全量目录一次要走几十页,挂在这里会把请求拖住。
+         */
+        const snapshot = store.snapshot(slot.id);
+        if (snapshot === undefined) continue;
         asOf = Math.max(asOf, snapshot.asOf);
         for await (const page of snapshot.iterate()) rows.push(...page);
       }

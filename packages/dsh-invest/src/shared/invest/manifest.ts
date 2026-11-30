@@ -174,6 +174,13 @@ export interface CatalogCaps {
    * 在湖没有名字时改走目录切面,否则 A 股/ETF 的选标的列表里只剩代码。
    */
   readonly names?: boolean;
+  /**
+   * 整次目录读取的超时(毫秒)。
+   *
+   * 缺省由协调器决定。分页很深的全量目录需要显式声明 —— 它比一条
+   * `/markets?limit=100` 慢一个量级,用缺省值会在走完之前被掐断。
+   */
+  readonly timeoutMs?: number;
 }
 
 /** 历史 K 线的能力。 */

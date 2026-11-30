@@ -125,8 +125,12 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
       fetchJson: await options.fetchJsonFor(workspace === undefined ? {} : { workspace }),
       openWebSocket: createWebSocketOpener(),
     };
+    /*
+     * 超时按 slot 声明取值:全量目录一次要走几十上百页,用缺省的 2 分钟会在
+     * 走完之前被 abort。其它源仍用协调器的缺省。
+     */
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = setTimeout(() => controller.abort(), Math.max(1_000, decl.timeoutMs ?? timeoutMs));
     try {
       const feed = await source.read({ slot: decl, port, signal: controller.signal, now: now(), ...(workspace === undefined ? {} : { workspace }) });
       const rows = [];
@@ -149,6 +153,18 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
       settle(slot, undefined);
       return undefined;
     }
+    /*
+     * 长读取期间续租:租约只有 5 分钟,而一次全量目录可能跑十几分钟。commit 会
+     * 校验「还是我的租约」,不续租就在最后一步 lease-lost,前面几分钟全白跑。
+     */
+    const renewal = setInterval(() => {
+      try {
+        options.store.claim(slot, owner, LEASE_MS, now());
+      } catch {
+        // 下一拍再试;真正丢了租约由 commit 报出来。
+      }
+    }, Math.max(10_000, Math.floor(LEASE_MS / 3)));
+    renewal.unref?.();
     active += 1;
     publish({ type: 'slot', slot, state: 'refreshing', progress: 0 });
     try {
@@ -257,6 +273,7 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
       settle(slot, undefined);
       return undefined;
     } finally {
+      clearInterval(renewal);
       active -= 1;
       options.store.release(slot, owner);
       options.store.gc(now());

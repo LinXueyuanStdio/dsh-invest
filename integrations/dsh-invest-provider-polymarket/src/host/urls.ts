@@ -11,14 +11,13 @@
 import {
   CATALOG_PAGE_SIZE,
   CLOB_BASE,
-  EVENT_PAGE_SIZE,
+  EVENT_KEYSET_PAGE_SIZE,
   GAMMA_BASE,
   PRICES_HISTORY_MAX_WINDOW_SECONDS,
 } from '../shared/descriptor.ts';
 
 /** 目录请求要的排序:24h 成交额从大到小。 */
 const ORDER = 'volumeNum';
-const EVENT_ORDER = 'volume24hr';
 
 /**
  * 一页活跃市场。
@@ -49,17 +48,14 @@ export function marketListUrl(page: number, base: string = GAMMA_BASE): string {
  * @param base - Gamma origin。
  * @returns 请求 URL。
  */
-export function eventListUrl(page: number, base: string = GAMMA_BASE): string {
-  const offset = Math.max(0, Math.floor(page)) * EVENT_PAGE_SIZE;
+export function eventKeysetUrl(cursor: string | undefined, base: string = GAMMA_BASE): string {
   const params = new URLSearchParams({
-    limit: String(EVENT_PAGE_SIZE),
-    offset: String(offset),
+    limit: String(EVENT_KEYSET_PAGE_SIZE),
     active: 'true',
     closed: 'false',
-    order: EVENT_ORDER,
-    ascending: 'false',
   });
-  return `${base}/events?${params.toString()}`;
+  if (cursor !== undefined) params.set('cursor', cursor);
+  return `${base}/events/keyset?${params.toString()}`;
 }
 
 /**

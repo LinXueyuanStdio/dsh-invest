@@ -60,7 +60,9 @@ describe('目录与历史的 token 缓存', () => {
   it('目录读到的 token 被历史直接复用(不再回查 Gamma)', async () => {
     const points = pricePoints(1794000000, 1794003600, 60);
     const port = portOf((url) => {
-      if (url.includes('/markets?')) return { status: 200, body: [gammaMarket()] };
+      if (url.includes('/events/keyset')) {
+        return { status: 200, body: { events: [{ id: 'e1', title: 'E', markets: [gammaMarket()] }] } };
+      }
       if (url.includes('/prices-history')) {
         const start = Number(queryOf(url, 'startTs') ?? 0);
         const end = Number(queryOf(url, 'endTs') ?? 0);

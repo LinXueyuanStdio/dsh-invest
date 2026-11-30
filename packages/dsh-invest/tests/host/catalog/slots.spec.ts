@@ -88,3 +88,14 @@ describe('deriveCatalogSlots', () => {
     expect(slot?.cadence).toEqual({ kind: 'interval', softTtlMs: 24 * 3_600_000 });
   });
 });
+
+describe('deriveCatalogSlots:读取超时', () => {
+  it('manifest 声明的 timeoutMs 进 slot；没声明就不带这个字段', () => {
+    const [declared] = deriveCatalogSlots(manifest({
+      facets: { catalog: { caps: { timeoutMs: 900_000 }, list: async () => [] } },
+    }), ['etf']);
+    expect(declared?.timeoutMs).toBe(900_000);
+    const [plain] = deriveCatalogSlots(manifest(), ['etf']);
+    expect(plain).not.toHaveProperty('timeoutMs');
+  });
+});

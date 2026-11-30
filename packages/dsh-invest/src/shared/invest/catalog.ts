@@ -113,6 +113,8 @@ export interface CatalogSlotDecl {
     readonly allowEmpty?: boolean;
     readonly minRows?: number;
   };
+  /** 整次读取的超时(毫秒)。缺省用协调器的值;分页很深的目录要自己声明更大的数。 */
+  readonly timeoutMs?: number;
 }
 
 /** 一个 generation 的参与源。 */
