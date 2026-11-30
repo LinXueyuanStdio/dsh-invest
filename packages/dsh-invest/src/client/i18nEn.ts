@@ -603,6 +603,7 @@ export const DICT_EN = {
   'trading.strategy.closeEditor': 'Close editor',
   'trading.strategy.cancel': 'Cancel',
   'trading.strategy.save': 'Save',
+  'trading.strategy.editorLabel': 'Strategy content',
   'trading.strategy.loading': 'Loading…',
   'trading.strategy.loadFailed': 'Could not load',
   'trading.strategy.saveFailed': 'Could not save',

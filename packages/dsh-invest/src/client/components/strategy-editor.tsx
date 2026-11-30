@@ -191,7 +191,7 @@ export function StrategyEditor({ t, api, strategyId, onClose, onSaved }: Strateg
                 ref={areaRef}
                 className="dsh-invest-editor-textarea"
                 data-testid="strategy-editor-textarea"
-                aria-label={t('trading.strategy.editTitle')}
+                aria-label={t('trading.strategy.editorLabel')}
                 value={markdown}
                 wrap="off"
                 spellCheck={false}

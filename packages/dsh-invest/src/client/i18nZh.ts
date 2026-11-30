@@ -599,6 +599,7 @@ export const DICT_ZH = {
   'trading.strategy.closeEditor': '关闭编辑器',
   'trading.strategy.cancel': '取消',
   'trading.strategy.save': '保存',
+  'trading.strategy.editorLabel': '策略正文',
   'trading.strategy.loading': '正在读取…',
   'trading.strategy.loadFailed': '读取失败',
   'trading.strategy.saveFailed': '保存失败',
