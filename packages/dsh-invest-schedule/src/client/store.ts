@@ -22,6 +22,8 @@ export interface ScheduleSnapshot {
   readonly handlers: readonly ScheduleHandlerInfo[];
   /** 应用内置的周期任务。 */
   readonly declared: readonly DeclaredScheduleSummary[];
+  /** 任务存储是否就绪；false 时任务区只显示说明。 */
+  readonly storage: boolean;
   /** 读失败时的说明;成功时为 undefined。 */
   readonly error?: string;
   /** 每次成功重读自增;详情用它判断要不要重取 runs。 */
@@ -33,6 +35,7 @@ const INITIAL: ScheduleSnapshot = {
   tasks: [],
   handlers: [],
   declared: [],
+  storage: true,
   revision: 0,
 };
 
@@ -89,6 +92,7 @@ export class ScheduleStore {
             tasks: result.value.tasks,
             handlers: result.value.handlers,
             declared: result.value.declared,
+            storage: result.value.storage !== false,
             revision: this.snapshot.revision + 1,
           });
         } else {

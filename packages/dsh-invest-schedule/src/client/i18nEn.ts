@@ -126,6 +126,7 @@ export const DICT_EN = {
   'notice.ran': 'Run finished',
   'notice.conflict': 'The task changed elsewhere. Your draft is kept; review and retry.',
   'notice.error': 'Action failed: {message}',
+  'storage.unavailable': 'Task storage is not ready; you cannot create or edit tasks yet.',
   'error.load': 'Could not load: {message}',
 
   'settings.hostPage': 'Show on the Host scheduled tasks page',

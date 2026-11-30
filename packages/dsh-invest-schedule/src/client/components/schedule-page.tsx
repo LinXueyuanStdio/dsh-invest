@@ -242,10 +242,11 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
 
   const searchActive = search.trim() !== '';
   const noOwnTasks = snapshot.tasks.length === 0;
+  const storageReady = snapshot.storage !== false;
   // 「还没有任务」只在用户自己一条都没建时出现;内置任务照样在下面成组。
-  const showFirstRun = snapshot.status === 'ready' && noOwnTasks && !searchActive
+  const showFirstRun = snapshot.status === 'ready' && storageReady && noOwnTasks && !searchActive
     && (filter === 'active' || filter === 'all');
-  const showMiss = snapshot.status === 'ready' && visible.length === 0 && !showFirstRun
+  const showMiss = snapshot.status === 'ready' && storageReady && visible.length === 0 && !showFirstRun
     && !(searchActive && visibleDeclared.length > 0);
 
   return (
@@ -273,6 +274,11 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
             <button type="button" className="dsh-invest-schedule-link" onClick={() => { void store.refresh(); }}>
               {t('action.retry')}
             </button>
+          </p>
+        )}
+        {snapshot.status === 'ready' && !storageReady && (
+          <p className="dsh-invest-schedule-notice" data-tone="warn" role="status">
+            {t('storage.unavailable')}
           </p>
         )}
 

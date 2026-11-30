@@ -863,7 +863,7 @@ function replyCreated(
  * 这里**不**猜标的。`to` 的语义由 action 决定：range 必须有、latest/follow 必须没有。
  */
 /**
- * 立刻踢一拍调度器：新 Intent 不该等下一个 60 秒的 tick 才第一次取数。
+ * 立刻踢一拍调度器：新 Intent 不该等下一个兜底 tick 才第一次取数。
  * tick 自带 in-flight 守卫；fire-and-forget，不拖慢 202 回执。
  */
 function kickScheduler(deps: LakeRouteDeps): void {

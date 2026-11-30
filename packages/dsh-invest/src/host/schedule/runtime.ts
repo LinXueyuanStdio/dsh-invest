@@ -1,5 +1,4 @@
-import type { ScheduleRegistry } from './types.ts';
-import type { DrivenSchedule, ScheduleOutcome } from './types.ts';
+import type { DrivenSchedule, ScheduleOutcome, ScheduleRegistry } from './types.ts';
 import type { ScheduleTimers, TimeSource } from './time-source.ts';
 
 export interface ScheduleRuntimeOptions {
@@ -20,6 +19,7 @@ export interface ScheduleRuntime {
   runNow(id: string): Promise<ScheduleOutcome>;
   whenIdle(): Promise<void>;
   touch(): void;
+  abort(id: string): void;
   dispose(): Promise<void>;
 }
 
@@ -49,6 +49,8 @@ export function createScheduleRuntime(options: ScheduleRuntimeOptions): Schedule
 
   const running = new Map<string, Promise<void>>();
   const controllers = new Set<AbortController>();
+  const controllersById = new Map<string, Set<AbortController>>();
+  const cancelled = new Set<string>();
   const catchup = new Set<string>();
   const minArmAt = new Map<string, number>();
   let started = false;
@@ -88,6 +90,9 @@ export function createScheduleRuntime(options: ScheduleRuntimeOptions): Schedule
     })();
     const controller = new AbortController();
     controllers.add(controller);
+    const byId = controllersById.get(spec.id) ?? new Set<AbortController>();
+    byId.add(controller);
+    controllersById.set(spec.id, byId);
     let timedOut = false;
     let watchdog: unknown;
     const timeoutMs = Math.max(0, spec.timeoutMs ?? defaultTimeoutMs);
@@ -113,7 +118,11 @@ export function createScheduleRuntime(options: ScheduleRuntimeOptions): Schedule
     const outcome = await Promise.race([work, aborted]);
     if (watchdog !== undefined) timers.clearTimer(watchdog);
     controllers.delete(controller);
-    if (!closed || outcome.code !== 'aborted') {
+    byId.delete(controller);
+    if (byId.size === 0) controllersById.delete(spec.id);
+    const wasCancelled = cancelled.has(spec.id);
+    cancelled.delete(spec.id);
+    if (!closed && !wasCancelled && outcome.code !== 'aborted') {
       if (spec.onSettled !== undefined) {
         try {
           await spec.onSettled({ at, scheduledAt, outcome });
@@ -198,6 +207,13 @@ export function createScheduleRuntime(options: ScheduleRuntimeOptions): Schedule
     },
     touch() {
       if (!closed) time.arm(nextDueAt());
+    },
+    abort(id) {
+      if (closed) return;
+      cancelled.add(id);
+      catchup.delete(id);
+      minArmAt.delete(id);
+      for (const controller of controllersById.get(id) ?? []) controller.abort();
     },
     async dispose() {
       if (closed) return;

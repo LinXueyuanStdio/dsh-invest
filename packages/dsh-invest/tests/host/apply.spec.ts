@@ -436,12 +436,14 @@ describe('invest 注册面', () => {
     const fake = fakeCtx(false);
     apply(fake as never);
     expect(fake.provided).toContain('investSchedule');
-    const scheduler = fake.services.get('investSchedule') as { list(): Array<{ id: string }>; detail(id: string): unknown };
-    expect(scheduler.list().map((view) => view.id).sort()).toEqual([
+    const scheduler = fake.services.get('investSchedule') as { list(): Array<{ id: string; origin: string }>; detail(id: string): unknown };
+    const views = scheduler.list();
+    expect(views.map((view) => view.id).sort()).toEqual([
       'core:catalog:refresh',
       'core:executor-schedules',
       'core:lake:sync',
     ]);
+    expect(views.every((view) => view.origin === 'built-in')).toBe(true);
     expect(scheduler.detail('missing')).toBeUndefined();
     fake.disposeAll();
   });

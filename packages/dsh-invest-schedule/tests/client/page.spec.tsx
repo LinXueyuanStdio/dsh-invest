@@ -31,6 +31,24 @@ function page(api: ScheduleApi) {
 }
 
 describe('自动化任务列表页', () => {
+  it('任务存储未就绪时说明原因，不显示首次使用空态', async () => {
+    const { api } = fakeApi([]);
+    const storageDown: ScheduleApi = {
+      ...api,
+      list: async () => ({ ok: true as const, value: { tasks: [], handlers: [], declared: [DECLARED], storage: false } }),
+    };
+    const { store, element } = page(storageDown);
+    await store.refresh();
+    const mounted = mount(element);
+    await settle();
+    const text = mounted.text();
+    expect(text).toContain('Task storage is not ready');
+    expect(mounted.query('[data-testid="schedule-empty"]')).toBeNull();
+    mounted.unmount();
+    store.dispose();
+  });
+
+
   it('中英字典键位一致且都非空', () => {
     expect(Object.keys(DICT_EN).sort()).toEqual(Object.keys(DICT_ZH).sort());
     for (const value of Object.values(DICT_EN)) expect(value.trim()).not.toBe('');
