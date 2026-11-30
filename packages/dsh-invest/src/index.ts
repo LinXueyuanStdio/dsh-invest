@@ -651,10 +651,6 @@ function firstHeader(value: string | string[] | undefined): string | undefined {
  * @param rawUrl - 请求原始 url(可能带 query)。
  * @returns false = 只读,不产生任何运行时副作用。
  */
-function observesPrice(rawUrl: string): boolean {
-  return new URL(rawUrl, 'http://localhost').searchParams.get('observe') !== '0';
-}
-
 /**
  * 从请求头取出工作区线索。
  *
@@ -2119,23 +2115,7 @@ export function createInvestHandler(
         const stats = extras?.routerStats?.();
         if (stats !== undefined) stats.errors[code] = (stats.errors[code] ?? 0) + 1;
       };
-      // 历史区间读取不观察(见 observesPrice);回测再额外用 observe=0 显式关掉。
-      const observe = observesPrice(raw);
-      if (await handleBarsRoute(req, res, dataFeed, async (query, result) => {
-        if (!observe) return;
-        // 回退的旧数据不能当实时价:它会让触发器在几小时前的价格上"穿越",并给
-        // 持仓打一个错误的 mark。要喂价就等上游恢复。
-        if (result.stale === true) return;
-        if (query.from !== undefined || query.to !== undefined) return;
-        const last = result.bars.at(-1);
-        if (last === undefined || extras?.trading === undefined) return;
-        const runtime = await extras.trading(sessionHintOf(req));
-        await runtime.observePrice({
-          instrumentId: `${query.venue}:${query.ticker}`,
-          price: last.close,
-          at: Date.now(),
-        });
-      }, noteRouteError)) return;
+      if (await handleBarsRoute(req, res, dataFeed, undefined, noteRouteError)) return;
     }
     if (route === '/detail-chart' || route.startsWith('/detail-chart/')) {
       if (extras?.detailChart === undefined) {

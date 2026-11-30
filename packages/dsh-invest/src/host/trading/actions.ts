@@ -321,15 +321,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       const snapshot = await rt.strategies.read();
       const strategy = snapshot.items.find((item) => item.id === (args as { strategyId: string }).strategyId);
       if (strategy === undefined) return null;
-      /*
-       * 账户不是策略的属性：从它的 Executor Session 里反查（回测没有账户）。
-       * 这是视图，不是第二份权威状态。
-       */
-      const accountIds = new Set(rt.listExecutorSessions()
-        .filter((executorSession) => executorSession.strategyId === strategy.id)
-        .flatMap((executorSession) => accountIdsOfExecutorSession(executorSession)));
-      const accounts = await rt.accounts.read();
-      return { ...strategy, accounts: accounts.items.filter((account) => accountIds.has(account.id) && account.mode !== 'paper') };
+      return strategy;
     },
   });
   add({
