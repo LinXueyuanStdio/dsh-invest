@@ -64,6 +64,7 @@ interface InvestLike {
 /** `ctx.investActions` 的最小面。 */
 interface InvestActionsLike {
   register(action: InvestAction): () => void;
+  describe?(id: string, text: string): () => void;
 }
 
 /** `ctx.investHomeCards` 的最小面。 */
@@ -280,7 +281,16 @@ export function apply(ctx: HostCtx): void {
         log.warn?.('investActions 未就绪：research.download_pdf 未注册。');
         return;
       }
-      registerEffect(ctx, log, 'eastmoney:actions', () => registry.register(researchPdfAction(seams)));
+      registerEffect(ctx, log, 'eastmoney:actions', () => {
+        const disposeAction = registry.register(researchPdfAction(seams));
+        const disposeHint = typeof registry.describe === 'function'
+          ? registry.describe('research', '研究资料:research.download_pdf;把研报 PDF 下载到工作区。')
+          : undefined;
+        return () => {
+          disposeHint?.();
+          disposeAction();
+        };
+      });
     });
   } catch (error) {
     log.warn?.(`investActions 接线失败（研报下载动作不注册）：${describeError(error)}`);

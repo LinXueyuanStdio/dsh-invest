@@ -530,7 +530,10 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
     },
   ];
 
-  const disposers = actions.map((action) => deps.registry.register(action));
+  const disposers = [
+    deps.registry.describe('chart', '图表:chart.*;读/写 chart.json 与 Pine 脚本,chart.screenshot 需要画着本会话的页面。'),
+    ...actions.map((action) => deps.registry.register(action)),
+  ];
   return () => {
     for (const dispose of disposers) dispose();
   };

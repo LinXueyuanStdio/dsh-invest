@@ -680,6 +680,13 @@ export function watchlistServiceOf(value: unknown): WatchlistHostService | undef
   return value as WatchlistHostService;
 }
 
+
+/** 旧核心没有 describe 时跳过工具描述说明。 */
+function describeGroup(registry: ActionRegistry, id: string, text: string): (() => void) | undefined {
+  const face = registry as { describe?: (id: string, text: string) => () => void };
+  return typeof face.describe === 'function' ? face.describe(id, text) : undefined;
+}
+
 /** 收窄成宿主动作注册表(只认本模块真正会用的那一个方法)。 */
 export function actionRegistryOf(value: unknown): ActionRegistry | undefined {
   const record = recordOf(value);
@@ -705,6 +712,8 @@ export function registerWatchlistActions(
 ): () => void {
   const disposers: Array<() => void> = [];
   try {
+    const hint = describeGroup(registry, 'watchlist', '自选:watchlist.*;分组用 watchlist.group.*,列表顺序与分组一起改。');
+    if (hint !== undefined) disposers.push(hint);
     for (const action of createWatchlistActions(service, options)) {
       disposers.push(registry.register(action));
     }
