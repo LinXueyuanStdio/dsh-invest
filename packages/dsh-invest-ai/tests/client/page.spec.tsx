@@ -1,0 +1,187 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createElement } from 'react';
+import { createTokenPlanPage } from '../../src/client/components/page.tsx';
+import { TokenPlanStore } from '../../src/client/store.ts';
+import { createLocaleSource } from '../../src/client/i18n.ts';
+import type { TokenPlanApi } from '../../src/client/api.ts';
+import type { AiStatus } from '../../src/shared/wire.ts';
+import { flush, mount } from './kit.ts';
+
+const now = Math.floor(Date.now() / 1000);
+
+/** 登录状态。 */
+function loggedIn(overrides: Partial<AiStatus> = {}): AiStatus {
+  return {
+    loggedIn: true,
+    user: { id: 1, username: 'lin', displayName: 'Lin', email: 'lin@example.com' },
+    credentials: 'host',
+    balance: {
+      remainingQuota: 6_200_000,
+      usedQuota: 1_600_000,
+      requestCount: 24,
+      perUnit: 500_000,
+      currency: 'USD',
+      symbol: '$',
+      display: 'currency',
+    },
+    subscription: {
+      planId: 2,
+      title: 'Pro',
+      status: 'active',
+      amountTotal: 2_600_000,
+      amountUsed: 1_600_000,
+      remaining: 1_000_000,
+      startTime: now - 1000,
+      endTime: now + 86_400,
+    },
+    models: { count: 2, updatedAt: 1 },
+    key: { configured: true, last4: 'cdef' },
+    oauth: [],
+    endpoints: {
+      baseUrl: 'https://ai.dsh-invest.com',
+      siteUrl: 'https://ai.dsh-invest.com',
+      rechargeUrl: 'https://ai.dsh-invest.com/wallet',
+    },
+    ...overrides,
+  };
+}
+
+/** 匿名状态。 */
+function anonymous(): AiStatus {
+  return {
+    loggedIn: false,
+    credentials: 'host',
+    models: { count: 0 },
+    key: { configured: false },
+    oauth: [],
+    endpoints: {
+      baseUrl: 'https://ai.dsh-invest.com',
+      siteUrl: 'https://ai.dsh-invest.com',
+      rechargeUrl: 'https://ai.dsh-invest.com/wallet',
+    },
+  };
+}
+
+/** 假 API。 */
+function fakeApi(status: AiStatus, options: {
+  models?: readonly string[];
+  statusError?: string;
+} = {}): TokenPlanApi & { recharge: ReturnType<typeof vi.fn> } {
+  return {
+    status: async () => options.statusError === undefined
+      ? { ok: true, value: status }
+      : { ok: false, code: options.statusError, message: options.statusError },
+    refresh: async () => options.statusError === undefined
+      ? { ok: true, value: status }
+      : { ok: false, code: options.statusError, message: options.statusError },
+    models: async () => ({ ok: true, value: { models: options.models ?? [], count: options.models?.length ?? 0 } }),
+    plans: async () => ({
+      ok: true,
+      value: {
+        plans: [{ id: 2, title: 'Pro', price: 8, currency: 'USD', totalAmount: 2_600_000, allowBalancePay: true, durationUnit: 'month', durationValue: 1 }],
+      },
+    }),
+    recharge: vi.fn(async (planId: number) => ({ ok: true as const, value: { planId, status } })),
+    openRecharge: async () => ({ ok: true, value: { url: 'https://ai.dsh-invest.com/wallet', opened: true } }),
+    login: async () => ({ ok: true, value: { status } }),
+    register: async () => ({ ok: true, value: { status } }),
+    login2fa: async () => ({ ok: true, value: { status } }),
+    logout: async () => ({ ok: true, value: anonymous() }),
+    oauthStart: async () => ({ ok: true, value: { state: 's', url: 'https://example.com', opened: true } }),
+    oauthPoll: async () => ({ ok: true, value: { status: 'pending' } }),
+    oauthCancel: async () => ({ ok: true, value: undefined }),
+  } as unknown as TokenPlanApi & { recharge: ReturnType<typeof vi.fn> };
+}
+
+/** 造 store 并读一次。 */
+async function storeOf(status: AiStatus, options: { models?: readonly string[]; statusError?: string } = {}): Promise<TokenPlanStore> {
+  const store = new TokenPlanStore(fakeApi(status, options));
+  await store.refresh();
+  return store;
+}
+
+/** 渲染页面。 */
+function renderPage(store: TokenPlanStore) {
+  const Page = createTokenPlanPage(store, createLocaleSource());
+  return mount(createElement(Page, { params: {}, back: () => undefined, t: (key: string) => key }));
+}
+
+describe('Token Plan 页面', () => {
+  it('未登录:登录入口与网页注册,不显示空模型列表', async () => {
+    const store = await storeOf(anonymous());
+    const view = renderPage(store);
+    await flush();
+    expect(view.text()).toContain('Sign in and your models appear');
+    expect(view.text()).toContain('Password');
+    expect(view.text()).toContain('Username');
+    expect(view.text()).toContain('Register on the website');
+    expect(view.text()).not.toContain('Available models');
+    view.unmount();
+    store.dispose();
+  });
+
+  it('已登录:余额、本期用量、套餐与模型清单', async () => {
+    const store = await storeOf(loggedIn(), { models: ['a-model', 'z-model'] });
+    const view = renderPage(store);
+    await flush();
+    expect(view.text()).toContain('$12.40');
+    expect(view.text()).toContain('$3.20');
+    expect(view.text()).toContain('Pro');
+    expect(view.text()).toContain('Renew with balance');
+    expect(view.text()).toContain('a-model');
+    expect(view.text()).toContain('z-model');
+    expect(view.text()).toContain('sk-••••••••••••cdef');
+    expect(view.text()).toContain('Token Plan');
+    view.unmount();
+    store.dispose();
+  });
+
+  it('额度不足与最近一次失败同屏可见', async () => {
+    const store = await storeOf(loggedIn({
+      balance: {
+        remainingQuota: 0,
+        usedQuota: 1_600_000,
+        requestCount: 24,
+        perUnit: 500_000,
+        currency: 'USD',
+        symbol: '$',
+        display: 'currency',
+      },
+      lastFailure: { code: 'ACCOUNT_QUOTA', at: Date.now() - 120_000 },
+    }), { models: ['a-model'] });
+    const view = renderPage(store);
+    await flush();
+    expect(view.text()).toContain('$0.00');
+    expect(view.text()).toContain('Quota exhausted.');
+    expect(view.text()).toContain('Last failure');
+    view.unmount();
+    store.dispose();
+  });
+
+  it('读取失败:可读文案与重试入口', async () => {
+    const store = await storeOf(anonymous(), { statusError: 'network' });
+    const view = renderPage(store);
+    await flush();
+    expect(view.text()).toContain('The network is unavailable');
+    expect(view.text()).toContain('Retry');
+    view.unmount();
+    store.dispose();
+  });
+
+  it('用余额续期要确认,确认后调用充值接口', async () => {
+    const api = fakeApi(loggedIn());
+    const store = new TokenPlanStore(api);
+    await store.refresh();
+    const view = renderPage(store);
+    await flush();
+    const renew = view.queryAll('button').find((button) => button.textContent?.includes('Renew with balance'));
+    expect(renew).toBeDefined();
+    await flush(() => { (renew as HTMLButtonElement).click(); });
+    expect(view.text()).toContain('Buy now');
+    const confirm = view.queryAll('button').find((button) => button.textContent?.includes('Buy now'));
+    await flush(() => { (confirm as HTMLButtonElement).click(); });
+    expect(api.recharge).toHaveBeenCalledWith(2);
+    view.unmount();
+    store.dispose();
+  });
+});

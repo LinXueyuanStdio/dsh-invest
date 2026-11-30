@@ -1,0 +1,394 @@
+/**
+ * Token Plan 的账户面:登录态、余额、模型清单与最近一次失败。
+ *
+ * 一份可观察快照同时喂三处:「我的」行状态、详情页、SSE。所有写操作完成后只
+ * `publish` 一次;读失败保留上一份可用数字,并把稳定码放进 `error`。
+ *
+ * @module dsh-invest-ai/host/account
+ */
+
+import {
+  DEFAULT_BASE_URL,
+  MODELS_TTL_MS,
+  STATUS_TTL_MS,
+} from '../shared/descriptor.ts';
+import type {
+  AiBalance,
+  AiFailure,
+  AiPlan,
+  AiStatus,
+  AiUser,
+} from '../shared/wire.ts';
+import type { AiConfig } from '../config.ts';
+import { openExternal } from './open-external.ts';
+import { createSessionStore, type CredentialsLike, type SessionState } from './session.ts';
+import {
+  createUpstream,
+  rechargeUrlOf,
+  type FetchLike,
+  type LoginOutcome,
+  type SelfUser,
+  type SiteInfo,
+} from './upstream.ts';
+
+/** 登录结果。 */
+export type AccountLoginResult =
+  | { readonly ok: true; readonly status: AiStatus }
+  | { readonly ok: true; readonly twoFactor: { readonly flowToken: string; readonly methods: readonly string[] } }
+  | { readonly ok: false; readonly code: string; readonly message?: string };
+
+/** 账户面。 */
+export interface AiAccount {
+  attachCredentials(face: CredentialsLike | undefined): void;
+  /** 从凭据域恢复并拉一次状态;失败保持匿名。 */
+  restore(): Promise<void>;
+  status(request?: { readonly refresh?: boolean }): Promise<AiStatus>;
+  snapshot(): AiStatus;
+  subscribe(listener: () => void): () => void;
+  /** 模型清单变化(不是每次余额变化)。 */
+  onModels(listener: (models: readonly string[]) => void): () => void;
+  models(): readonly string[];
+  refreshModels(): Promise<{ readonly models: readonly string[]; readonly count: number; readonly code?: string }>;
+  apiKey(): Promise<string | undefined>;
+  invalidateKey(): Promise<void>;
+  login(username: string, password: string): Promise<AccountLoginResult>;
+  register(input: { username: string; password: string; email?: string; code?: string }): Promise<AccountLoginResult>;
+  login2fa(flowToken: string, code: string): Promise<AccountLoginResult>;
+  logout(): Promise<AiStatus>;
+  refresh(): Promise<AiStatus>;
+  plans(): Promise<readonly AiPlan[]>;
+  rechargeBalance(planId: number): Promise<{ readonly ok: boolean; readonly code?: string }>;
+  openRecharge(): Promise<{ readonly url: string; readonly opened: boolean }>;
+  recordFailure(code: string): void;
+  site(): Promise<SiteInfo | undefined>;
+  oauthState(provider: string): Promise<string | undefined>;
+  oauthExchange(provider: string, code: string, state: string): Promise<AccountLoginResult>;
+  session(): SessionState;
+  dispose(): void;
+}
+
+/** 空状态。 */
+function anonymous(baseUrl: string, credentials: 'host' | 'memory'): AiStatus {
+  const siteUrl = baseUrl === '' ? DEFAULT_BASE_URL : baseUrl;
+  return {
+    loggedIn: false,
+    credentials,
+    models: { count: 0 },
+    key: { configured: false },
+    oauth: [],
+    endpoints: {
+      baseUrl: siteUrl,
+      siteUrl,
+      rechargeUrl: rechargeUrlOf(siteUrl),
+    },
+  };
+}
+
+/** 用户投影。 */
+function userOf(user: SelfUser): AiUser {
+  return {
+    id: user.id,
+    username: user.username,
+    ...(user.displayName === undefined ? {} : { displayName: user.displayName }),
+    ...(user.email === undefined ? {} : { email: user.email }),
+    ...(user.group === undefined ? {} : { group: user.group }),
+  };
+}
+
+/** 余额投影。 */
+function balanceOf(user: SelfUser, site: SiteInfo | undefined): AiBalance {
+  const perUnit = site?.quotaPerUnit !== undefined && site.quotaPerUnit > 0 ? site.quotaPerUnit : 500_000;
+  return {
+    remainingQuota: user.quota,
+    usedQuota: user.usedQuota,
+    requestCount: user.requestCount,
+    perUnit,
+    currency: site?.currency ?? 'USD',
+    symbol: site?.symbol ?? '$',
+    display: site?.displayType ?? 'currency',
+    rate: site?.rate ?? 1,
+  };
+}
+
+/** 确认两组模型清单是否相同。 */
+function sameModels(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((one, index) => one === b[index]);
+}
+
+/** 造一个账户面。 */
+export function createAiAccount(options: {
+  readonly config: () => AiConfig;
+  readonly fetcher?: FetchLike;
+  readonly warn?: (message: string) => void;
+  readonly openBrowser?: (url: string) => Promise<boolean>;
+}): AiAccount {
+  const warn = options.warn ?? (() => undefined);
+  const session = createSessionStore();
+  const upstream = createUpstream({
+    baseUrl: () => options.config().baseUrl,
+    session,
+    ...(options.fetcher === undefined ? {} : { fetcher: options.fetcher }),
+    warn,
+  });
+  let site: SiteInfo | undefined;
+  let models: readonly string[] = [];
+  let modelsAt: number | undefined;
+  let plansCache: { at: number; value: readonly AiPlan[] } | undefined;
+  let lastFailure: AiFailure | undefined;
+  let statusAt = 0;
+  let status: AiStatus = anonymous(options.config().baseUrl, 'memory');
+  let disposed = false;
+  const listeners = new Set<() => void>();
+  const modelListeners = new Set<(models: readonly string[]) => void>();
+  let notifiedModels: readonly string[] = [];
+
+  const endpoints = (): AiStatus['endpoints'] => {
+    const baseUrl = options.config().baseUrl;
+    return { baseUrl, siteUrl: baseUrl, rechargeUrl: rechargeUrlOf(baseUrl) };
+  };
+
+  const errorOf = (code: string, message?: string): AiStatus['error'] => ({
+    code,
+    ...(message === undefined ? {} : { message }),
+  });
+
+  const publish = (next: AiStatus, modelsChanged = false): void => {
+    if (disposed) return;
+    status = next;
+    statusAt = Date.now();
+    for (const listener of [...listeners]) {
+      try {
+        listener();
+      } catch {
+        /* 订阅者抛错不影响账户面 */
+      }
+    }
+    const changed = modelsChanged || !sameModels(models, notifiedModels);
+    if (changed) {
+      notifiedModels = models;
+      for (const listener of [...modelListeners]) {
+        try {
+          listener(models);
+        } catch {
+          /* 同上 */
+        }
+      }
+    }
+  };
+
+  /** 确保站点公开状态;失败返回 undefined,不阻断登录尝试。 */
+  const ensureSite = async (): Promise<SiteInfo | undefined> => {
+    if (site !== undefined) return site;
+    const result = await upstream.site();
+    if (!result.ok) return undefined;
+    site = result.value;
+    return site;
+  };
+
+  /** 拉模型清单;失败保留旧清单。 */
+  const loadModels = async (): Promise<{ readonly code?: string; readonly changed: boolean }> => {
+    const result = await upstream.models();
+    if (!result.ok) return { code: result.code, changed: false };
+    const next = result.value;
+    const changed = !sameModels(next, models);
+    models = next;
+    modelsAt = Date.now();
+    return { changed };
+  };
+
+  /** 拉一次状态。 */
+  const loadStatus = async (refresh: boolean): Promise<AiStatus> => {
+    const info = await ensureSite();
+    if (session.get().refreshToken === undefined && session.get().accessToken === undefined) {
+      return { ...anonymous(options.config().baseUrl, session.mode()), oauth: info?.oauthProviders ?? [] };
+    }
+    if (!refresh && status.loggedIn && Date.now() - statusAt < STATUS_TTL_MS) return status;
+    const [self, subscription] = await Promise.all([upstream.self(), upstream.subscriptions()]);
+    if (!self.ok) {
+      if (self.code === 'auth') {
+        await session.clear();
+        return {
+          ...anonymous(options.config().baseUrl, session.mode()),
+          oauth: info?.oauthProviders ?? [],
+          endpoints: endpoints(),
+          error: errorOf(self.code),
+        };
+      }
+      return { ...status, endpoints: endpoints(), error: errorOf(self.code) };
+    }
+    const user = self.value;
+    const staleModels = modelsAt === undefined || (refresh && Date.now() - modelsAt > MODELS_TTL_MS);
+    const modelResult = staleModels ? await loadModels() : { changed: false };
+    let key = session.get().apiKey;
+    let keyError: string | undefined;
+    if (key === undefined && refresh) {
+      const ensured = await upstream.ensureApiKey();
+      key = session.get().apiKey;
+      if (!ensured.ok) keyError = ensured.code;
+    }
+    const errorCode = modelResult.code ?? keyError;
+    return {
+      loggedIn: true,
+      user: userOf(user),
+      credentials: session.mode(),
+      balance: balanceOf(user, info),
+      ...(subscription.ok && subscription.value !== undefined ? { subscription: subscription.value } : {}),
+      models: {
+        count: models.length,
+        ...(modelsAt === undefined ? {} : { updatedAt: modelsAt }),
+      },
+      ...(lastFailure === undefined ? {} : { lastFailure }),
+      key: {
+        configured: key !== undefined,
+        ...(key === undefined || key.length < 4 ? {} : { last4: key.slice(-4) }),
+      },
+      oauth: info?.oauthProviders ?? [],
+      endpoints: endpoints(),
+      ...(errorCode === undefined ? {} : { error: errorOf(errorCode) }),
+    };
+  };
+
+  /** 登录成功后的收尾:拉状态(内部会确保模型 key)。 */
+  const finishLogin = async (): Promise<AccountLoginResult> => {
+    const next = await loadStatus(true);
+    publish(next, true);
+    return { ok: true, status: next };
+  };
+
+  /** 登录结果 → 账户结果。 */
+  const loginOutcome = async (
+    outcome: LoginOutcome,
+  ): Promise<AccountLoginResult> => {
+    if (!outcome.ok) {
+      return { ok: false, code: outcome.code, ...(outcome.message === undefined ? {} : { message: outcome.message }) };
+    }
+    if (outcome.kind === 'two-factor') {
+      return { ok: true, twoFactor: { flowToken: outcome.flowToken, methods: outcome.methods } };
+    }
+    return finishLogin();
+  };
+
+  const refresh = async (): Promise<AiStatus> => {
+    try {
+      const next = await loadStatus(true);
+      publish(next, true);
+      return next;
+    } catch (error) {
+      const next: AiStatus = {
+        ...status,
+        endpoints: endpoints(),
+        error: errorOf('network', error instanceof Error ? error.message : String(error)),
+      };
+      publish(next, false);
+      return next;
+    }
+  };
+
+  return {
+    attachCredentials(face) {
+      session.attach(face);
+    },
+    async restore() {
+      await session.load();
+      const loaded = session.get();
+      if (loaded.refreshToken === undefined && loaded.accessToken === undefined) {
+        publish(anonymous(options.config().baseUrl, session.mode()), false);
+        return;
+      }
+      await refresh();
+    },
+    async status(request: { readonly refresh?: boolean } = {}) {
+      try {
+        const next = await loadStatus(request.refresh === true);
+        publish(next, false);
+        return next;
+      } catch (error) {
+        const next: AiStatus = {
+          ...status,
+          endpoints: endpoints(),
+          error: errorOf('network', error instanceof Error ? error.message : String(error)),
+        };
+        publish(next, false);
+        return next;
+      }
+    },
+    snapshot: () => status,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    onModels(listener) {
+      modelListeners.add(listener);
+      return () => { modelListeners.delete(listener); };
+    },
+    models: () => models,
+    async refreshModels() {
+      const result = await loadModels();
+      publish({
+        ...status,
+        models: {
+          count: models.length,
+          ...(modelsAt === undefined ? {} : { updatedAt: modelsAt }),
+        },
+        ...(result.code === undefined ? {} : { error: errorOf(result.code) }),
+      }, result.changed);
+      return { models, count: models.length, ...(result.code === undefined ? {} : { code: result.code }) };
+    },
+    async apiKey() {
+      const current = session.get().apiKey;
+      if (current !== undefined) return current;
+      const result = await upstream.ensureApiKey();
+      return result.ok ? result.value : undefined;
+    },
+    async invalidateKey() {
+      await upstream.invalidateKey();
+    },
+    login: (username, password) => upstream.login({ username, password }).then(loginOutcome),
+    register: (input) => upstream.register(input).then(loginOutcome),
+    login2fa: (flowToken, code) => upstream.login2fa(flowToken, code).then(loginOutcome),
+    async logout() {
+      await upstream.logout();
+      models = [];
+      modelsAt = undefined;
+      lastFailure = undefined;
+      plansCache = undefined;
+      const next = anonymous(options.config().baseUrl, session.mode());
+      publish(next, true);
+      return next;
+    },
+    refresh,
+    async plans() {
+      if (plansCache !== undefined && Date.now() - plansCache.at < MODELS_TTL_MS) return plansCache.value;
+      const result = await upstream.plans();
+      if (!result.ok) return plansCache?.value ?? [];
+      plansCache = { at: Date.now(), value: result.value };
+      return result.value;
+    },
+    async rechargeBalance(planId) {
+      const result = await upstream.rechargeBalance(planId);
+      if (!result.ok) return { ok: false, code: result.code };
+      await refresh();
+      return { ok: true };
+    },
+    async openRecharge() {
+      const url = rechargeUrlOf(options.config().baseUrl);
+      const opened = await (options.openBrowser ?? openExternal)(url);
+      return { url, opened };
+    },
+    recordFailure(code) {
+      lastFailure = { code, at: Date.now() };
+      publish({ ...status, lastFailure }, false);
+    },
+    async site() {
+      return ensureSite();
+    },
+    oauthState: (provider) => upstream.oauthState(provider).then((result) => (result.ok ? result.value : undefined)),
+    oauthExchange: (provider, code, state) => upstream.oauthExchange(provider, code, state).then(loginOutcome),
+    session: () => session.get(),
+    dispose() {
+      disposed = true;
+      listeners.clear();
+      modelListeners.clear();
+    },
+  };
+}
