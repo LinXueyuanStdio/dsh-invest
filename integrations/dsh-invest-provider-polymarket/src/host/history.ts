@@ -192,7 +192,7 @@ export function createPolymarketHistory(options: HistoryOptions = {}): HistoryFa
       timeframes: [...HISTORY_TIMEFRAMES],
       pageSize: HISTORY_PAGE_SIZE,
       adjust: ['none'],
-      // 预测市场共用一个平面：两家 ticker 语法互不认，同一请求不会同时命中。
+      // 与 Kalshi 同组：预测市场按资产族分组，候选仍由 ticker 语法与 venue 前缀收窄。
       planes: { [MARKET_KEY]: 'prediction' },
       // manifest 的 `fetch` 路径不看 notCoveredStatus;404 在 classifyError 里映射。
     },

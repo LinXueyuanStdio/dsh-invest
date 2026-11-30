@@ -175,8 +175,8 @@ export function createKalshiHistory(options: HistoryOptions = {}): HistoryFacet 
       pageSize: HISTORY_PAGE_SIZE,
       // 预测市场没有复权：价格就是概率本身。
       adjust: ['none'],
-      // 预测市场共用一个平面：两家 ticker 语法互不认，同一请求不会同时命中，
-      // 拆成两家只会多出一个没有比较意义的场景。
+      // 预测市场按资产族成组（和 spot 一样）：图表/自选的请求带 venue 前缀，
+      // 只落到那一家；按交易所拆只会多出一个没有比较意义的场景。
       planes: { prediction: 'prediction' },
     },
     async fetch(q: HistoryQuery, port) {
