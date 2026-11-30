@@ -12,6 +12,7 @@
 import {
   registerIcon,
   registerLegendAction,
+  registerNativeIndicator,
   registerSidePanel,
   registerWidgetAction,
   registerWidgetAttachment,
@@ -23,6 +24,7 @@ import {
   CalendarCheck,
   CalendarClock,
   CalendarRange,
+  CandlestickChart,
   ChevronLeft,
   CodeXml,
   History,
@@ -56,6 +58,12 @@ import { mountOrderPanel } from './order-panel.ts';
 import { mountStockDetailPanel, type StockDetailChart } from './stock-detail-panel.ts';
 import type { DetailSection } from '../../shared/detail.ts';
 import { currentWatchlistPanelView } from '../invest/panel-host.ts';
+import {
+  candleOverlayDescriptor,
+  mountCandleOverlayPanel,
+  type CandleOverlayChart,
+  type CandleOverlayPickRequest,
+} from './candle-overlay.ts';
 import { basicSetup } from 'codemirror';
 import { StreamLanguage } from '@codemirror/language';
 import { EditorView } from '@codemirror/view';
@@ -67,6 +75,7 @@ export const VELA_PANELS = {
   orders: 'dsh-invest-orders',
   pine: 'dsh-invest-pine',
   detail: 'dsh-invest-stock-detail',
+  overlay: 'dsh-invest-overlay',
 } as const;
 
 /** 面板 id 的类型。 */
@@ -107,6 +116,16 @@ export interface VelaExtensionsBridge {
   saveReplayInterval(intervalMs: number): void;
   /** 当前语言,用于扩展文案。 */
   locale(): 'zh' | 'en';
+  /**
+   * 打开核心的标的搜索，并把候选交给调用方过滤（叠加面板用）。
+   * 缺席时面板只报「标的选择不可用」，不退回 Vela 自己那份全量索引。
+   */
+  openSymbolSearch?(request: CandleOverlayPickRequest): boolean;
+  /**
+   * 登记一个 venue 的图表 provider。图只注册「文档里出现过的标的 + 当前标的」的源，
+   * 叠加另一只别的源的票时必须显式补一次，否则 Vela 解析不到它。
+   */
+  ensureProvider?(venue: string): void;
 }
 
 /** 当前页面的桥;没有页面时扩展仍可注册,只是不持久化。 */
@@ -689,9 +708,16 @@ export function installVelaExtensions(): void {
   registerIcon('dsh-loader', iconMarkup(LoaderCircle));
   registerIcon('dsh-alert', iconMarkup(TriangleAlert));
   registerIcon('dsh-layout', iconMarkup(LayoutGrid));
+  registerIcon('dsh-overlay', iconMarkup(CandlestickChart));
 
   chartContributionRegistry.panel({ ...predictionPanelContribution, title: copy('结果', 'Outcomes') });
   chartContributionRegistry.nativeIndicator({ ...predictionOverlayContribution, title: copy('结果叠加', 'Outcome overlay') });
+  /*
+   * 叠加 K 线的原生指标由核心直接注册：它要的是 Vela 的 `fetchSeries` /
+   * `subscribeSeries`（历史回填与实时尾巴），而贡献面的 `EngineApi` 只有
+   * 宿主 HTTP 面。面板也一样直接占席位 —— 句柄的 `onChart` 要跟着活动 cell 走。
+   */
+  registerNativeIndicator(candleOverlayDescriptor);
 
   registerLayoutPresets();
 
@@ -1246,6 +1272,53 @@ export function installVelaExtensions(): void {
       watchlistOnShown?.();
     },
   });
+
+  const overlay: SidePanelDescriptor = {
+    id: VELA_PANELS.overlay,
+    title: VELA_MESSAGES.overlay,
+    icon: 'dsh-overlay',
+    order: 10,
+    width: 300,
+    minWidth: 240,
+    maxWidth: 420,
+    resizable: true,
+    mount(ctx, body) {
+      const panel = mountCandleOverlayPanel({
+        context: {
+          get symbol() { return ctx.symbol; },
+          get chart() {
+            try {
+              return ctx.chart as unknown as CandleOverlayChart;
+            } catch {
+              // 活动 cell 还没就位；`onChart` 会补上。
+              return undefined;
+            }
+          },
+          ...(typeof ctx.addNativeIndicator !== 'function'
+            ? {}
+            : {
+              addNativeIndicator: (type: string, options?: { inputs?: Record<string, unknown> }) => {
+                ctx.addNativeIndicator(type, options as Parameters<typeof ctx.addNativeIndicator>[1]);
+              },
+            }),
+        },
+        body,
+        locale: () => bridgeOf()?.locale() ?? 'zh',
+        openPicker: (request) => {
+          const page = bridgeOf();
+          if (page?.openSymbolSearch === undefined) return false;
+          return page.openSymbolSearch(request);
+        },
+        ensureProvider: (venue) => { bridgeOf()?.ensureProvider?.(venue); },
+      });
+      return {
+        onChart: (chart) => { panel.onChart(chart); },
+        onOpen: () => { panel.onOpen(); },
+        destroy: () => { panel.destroy(); },
+      };
+    },
+  };
+  registerSidePanel(overlay);
 
   const orders: SidePanelDescriptor = {
     id: VELA_PANELS.orders,

@@ -50,6 +50,7 @@ export const VELA_MESSAGES = {
   orders: msg('dsh-invest.vela.orders', DICT_EN['vela.panel.orders']),
   pine: msg('dsh-invest.vela.pine', DICT_EN['vela.panel.pine']),
   detail: msg('dsh-invest.vela.detail', DICT_EN['vela.panel.detail']),
+  overlay: msg('dsh-invest.vela.overlay', DICT_EN['vela.panel.overlay']),
   settings: msg('dsh-invest.vela.settings', 'Chart settings'),
   drawTools: msg('dsh-invest.vela.drawTools', 'Drawing tools'),
 } as const;
@@ -64,6 +65,7 @@ const ZH: Readonly<Record<string, string>> = {
   'dsh-invest.vela.orders': DICT_ZH['vela.panel.orders'],
   'dsh-invest.vela.pine': DICT_ZH['vela.panel.pine'],
   'dsh-invest.vela.detail': DICT_ZH['vela.panel.detail'],
+  'dsh-invest.vela.overlay': DICT_ZH['vela.panel.overlay'],
   'dsh-invest.vela.settings': '图表设置',
   'dsh-invest.vela.drawTools': '画线工具',
 };

@@ -10,6 +10,7 @@ const captured = vi.hoisted(() => ({
   panels: [] as any[],
   legends: [] as any[],
   attachments: [] as any[],
+  natives: [] as any[],
 }));
 
 vi.mock('@luxalgo/vela/plugin', () => ({
@@ -18,6 +19,7 @@ vi.mock('@luxalgo/vela/plugin', () => ({
   registerSidePanel: (panel: unknown) => { captured.panels.push(panel); return () => {}; },
   registerLegendAction: (action: unknown) => { captured.legends.push(action); return () => {}; },
   registerWidgetAttachment: (att: unknown) => { captured.attachments.push(att); return () => {}; },
+  registerNativeIndicator: (desc: unknown) => { captured.natives.push(desc); return () => {}; },
   registerLocale: () => () => {},
   msg: (id: string, defaultMessage: string) => ({ id, defaultMessage }),
 }));
@@ -130,11 +132,13 @@ describe('installVelaExtensions', () => {
     installVelaExtensions();
     installVelaExtensions();
     applyCorePanels();
-    expect(captured.icons.length).toBe(10);
+    expect(captured.icons.length).toBe(11);
     expect(captured.actions.map((a) => a.id)).toEqual(['dsh-invest.layout', 'dsh-invest.replay', 'dsh-invest.replay-from-here']);
     expect(captured.panels.map((p) => p.id)).toContain(VELA_PANELS.pine);
     expect(captured.panels.map((p) => p.id)).toContain(VELA_PANELS.detail);
+    expect(captured.panels.map((p) => p.id)).toContain(VELA_PANELS.overlay);
     expect(captured.panels.map((p) => p.id)).toContain(PREDICTION_PANEL_ID);
+    expect(captured.natives.map((n) => (n as { type?: string }).type)).toContain('dsh-invest-candle-overlay');
     expect(captured.legends[0]?.id).toBe('dsh-invest.indicator-source');
     expect(captured.attachments[0]?.id).toBe('dsh-invest.replay-bar');
     const layoutAction = captured.actions.find((a) => a.id === 'dsh-invest.layout');
