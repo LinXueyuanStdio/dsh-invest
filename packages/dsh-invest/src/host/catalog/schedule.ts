@@ -1,9 +1,8 @@
 /**
  * 把 catalog 的自动刷新投影成一条「应用内置」定时任务声明。
  *
- * 声明交给 `dsh-invest-schedule` 的 `ctx.investSchedule.declare`，由它只读展示；
- * 刷新仍由 {@link CatalogCoordinator} 自己的 timer 驱动。core 不认识 schedule 包，
- * 这里也不 import 它 —— 形状在这里结构重述一次，装配处按可选服务注入。
+ * 注册到 core 的 `ctx.investSchedule.declare`，由它只读展示；刷新仍由
+ * {@link CatalogCoordinator} 自己的 timer 驱动。
  *
  * @module dsh-invest/host/catalog/schedule
  */

@@ -92,7 +92,7 @@ export function createScheduleRegistry(options: RegistryOptions = {}): ScheduleR
     return {
       id,
       owner: spec.owner,
-      origin: spec.origin ?? (isDriven ? 'plugin' : 'plugin'),
+      origin: spec.origin ?? 'plugin',
       title: spec.title,
       cadence: spec.cadence,
       scope: spec.scope ?? { kind: 'global' },

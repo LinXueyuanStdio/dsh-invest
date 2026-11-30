@@ -40,6 +40,8 @@ export interface TaskListPayload {
   readonly handlers: readonly ScheduleHandlerInfo[];
   /** 应用内置的周期任务；没有声明时为空表。 */
   readonly declared: readonly DeclaredScheduleSummary[];
+  /** 任务存储是否就绪；false 时只能看内置投影。 */
+  readonly storage?: boolean;
 }
 
 /** 详情结果。 */

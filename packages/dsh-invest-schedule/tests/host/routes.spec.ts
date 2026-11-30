@@ -257,8 +257,11 @@ describe('HTTP 路由', () => {
       status: 'active' as const,
       nextAt: '2026-11-30T12:00:00.000Z',
     };
-    const declaredDetail = (id: string) => id === view.id ? { view, children: [child] } : undefined;
-    const deps = { service: () => service, declared: () => [view], declaredDetail, subscribeChanged: () => () => {} };
+    const taskView = { ...view, id: 'task:1', origin: 'task' as const };
+    const declaredDetail = (id: string) => id === view.id
+      ? { view, children: [child] }
+      : id === taskView.id ? { view: taskView, children: [] } : undefined;
+    const deps = { service: () => service, declared: () => [view, taskView], declaredDetail, subscribeChanged: () => () => {} };
 
     const list = response();
     await handleScheduleRoute(request('GET', `${base}/tasks?status=all`), list, deps);
@@ -277,6 +280,10 @@ describe('HTTP 路由', () => {
     const missing = response();
     await handleScheduleRoute(request('GET', `${base}/declared/nope`), missing, deps);
     expect(missing.status).toBe(404);
+
+    const task = response();
+    await handleScheduleRoute(request('GET', `${base}/declared/task:1`), task, deps);
+    expect(task.status).toBe(404);
 
     const unavailable = response();
     await handleScheduleRoute(request('GET', `${base}/tasks`), unavailable, { ...deps, service: () => undefined });

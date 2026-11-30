@@ -123,6 +123,7 @@ export const DICT_ZH = {
   'notice.ran': '已执行',
   'notice.conflict': '任务已被其他修改更新，草稿保留，请复核后重试',
   'notice.error': '操作失败：{message}',
+  'storage.unavailable': '任务存储还没就绪，暂时不能新建或修改任务。',
   'error.load': '读取失败：{message}',
 
   'settings.hostPage': '在宿主的自动化任务页显示',

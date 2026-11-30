@@ -49,7 +49,10 @@ export function createInvestSchedule(options: InvestScheduleOptions = {}): Inves
     define(spec) {
       const dispose = registry.define(spec);
       live.noteDefined(spec.id);
-      return dispose;
+      return () => {
+        dispose();
+        live.abort(spec.id);
+      };
     },
     list: () => registry.list(),
     view: (id) => registry.view(id),
@@ -83,7 +86,11 @@ export function createInvestSchedule(options: InvestScheduleOptions = {}): Inves
     },
     async runNow(id) {
       const projection = registry.projection(id);
-      if (projection !== undefined) return projection.runNow === undefined ? notFound(id) : projection.runNow();
+      if (projection !== undefined) {
+        return projection.runNow === undefined
+          ? { ok: false, code: 'not-runnable', error: `schedule ${id} is not runnable` }
+          : projection.runNow();
+      }
       return live.runNow(id);
     },
     touch: () => live.touch(),

@@ -51,14 +51,31 @@ describe('time source', () => {
     expect(h.pendingAt()).toBeUndefined();
   });
 
-  it('hostTimersOf 优先用宿主 timeout', () => {
+  it('hostTimersOf 优先用宿主 timer 服务', () => {
     const dispose = vi.fn();
     const timeout = vi.fn(() => dispose);
-    const timers = hostTimersOf({ timeout });
+    const timers = hostTimersOf({ get: (name) => name === 'timer' ? { timeout } : undefined });
     const handle = timers.setTimer(() => {}, 10);
     expect(timeout).toHaveBeenCalledWith(expect.any(Function), 10);
     timers.clearTimer(handle);
     expect(dispose).toHaveBeenCalled();
     expect(hostTimersOf({})).toBeDefined();
+  });
+
+  it('mixin accessor 抛错时退回裸 timer，不抛', () => {
+    const ctx = {
+      get: () => undefined,
+      get timeout(): (run: () => void, delayMs: number) => () => void {
+        throw new Error('cannot get property "timer" without inject');
+      },
+    };
+    expect(() => hostTimersOf(ctx)).not.toThrow();
+  });
+
+  it('最长睡眠是 30 秒', () => {
+    const h = manualClock();
+    const source = createTimeSource({ now: () => h.now, timers: h.timers, onTime: async () => {}, reportFailure: vi.fn() });
+    source.arm(h.now + 3_600_000);
+    expect(h.pendingAt()).toBe(h.now + 30_000);
   });
 });

@@ -96,6 +96,23 @@ describe('schedule runtime', () => {
     expect(settled).toEqual([{ ok: false, code: 'timeout' }]);
   });
 
+  it('同一任务未结束时不会并发', async () => {
+    const { h, registry, runtime } = setup();
+    let release: (() => void) | undefined;
+    const run = vi.fn(() => new Promise<{ ok: boolean }>((resolve) => { release = () => resolve({ ok: true }); }));
+    registry.define(driven({ dueAt: () => h.now, run }));
+    runtime.start();
+    h.advance(0);
+    await flush();
+    expect(run).toHaveBeenCalledTimes(1);
+    runtime.request();
+    await flush();
+    expect(run).toHaveBeenCalledTimes(1);
+    release?.();
+    await flush();
+    await runtime.dispose();
+  });
+
   it('runNow 用 manual 原因且不推进 dueAt', async () => {
     const { h, registry, runtime } = setup();
     const causes: string[] = [];
@@ -104,6 +121,25 @@ describe('schedule runtime', () => {
     await runtime.runNow('task:1');
     expect(causes).toEqual(['manual']);
     expect(due).toBe(h.now + 60_000);
+  });
+
+  it('abort(id) 在跑的 run 且不写 onSettled', async () => {
+    const { h, registry, runtime } = setup();
+    const signals: AbortSignal[] = [];
+    const settled: unknown[] = [];
+    registry.define(driven({
+      dueAt: () => h.now,
+      run: (input) => { signals.push(input.signal); return new Promise(() => {}); },
+      onSettled: (input) => { settled.push(input.outcome); },
+    }));
+    runtime.start();
+    h.advance(0);
+    await flush();
+    runtime.abort('task:1');
+    await flush();
+    expect(signals[0]?.aborted).toBe(true);
+    expect(settled).toEqual([]);
+    await runtime.dispose();
   });
 
   it('dispose abort 在跑的 run 并结束', async () => {

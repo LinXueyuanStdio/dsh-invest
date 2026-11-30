@@ -35,11 +35,33 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function hostTimersOf(ctx: { timeout?: (run: () => void, delayMs: number) => () => void }): ScheduleTimers {
-  if (typeof ctx.timeout === 'function') {
-    const timeout = ctx.timeout.bind(ctx);
+interface TimerServiceLike {
+  timeout?(run: () => void, delayMs: number): () => void;
+}
+
+export function hostTimersOf(ctx: {
+  get?(name: string): unknown;
+  timeout?: (run: () => void, delayMs: number) => () => void;
+}): ScheduleTimers {
+  const service = ctx.get?.('timer') as TimerServiceLike | undefined;
+  const timeout = service !== undefined && typeof service.timeout === 'function'
+    ? service.timeout.bind(service)
+    : undefined;
+  if (timeout !== undefined) {
     return {
       setTimer: (run, delayMs) => timeout(run, delayMs),
+      clearTimer: (handle) => { if (typeof handle === 'function') (handle as () => void)(); },
+    };
+  }
+  let direct: ((run: () => void, delayMs: number) => () => void) | undefined;
+  try {
+    if (typeof ctx.timeout === 'function') direct = ctx.timeout.bind(ctx);
+  } catch {
+    direct = undefined;
+  }
+  if (direct !== undefined) {
+    return {
+      setTimer: (run, delayMs) => direct(run, delayMs),
       clearTimer: (handle) => { if (typeof handle === 'function') (handle as () => void)(); },
     };
   }
@@ -50,7 +72,7 @@ export function createTimeSource(options: TimeSourceOptions): TimeSource {
   const now = options.now ?? (() => Date.now());
   const timers = options.timers ?? defaultTimers;
   const minScanGapMs = Math.max(0, options.minScanGapMs ?? 1_000);
-  const maxDelayMs = Math.max(1, options.maxDelayMs ?? MAX_TIMER_DELAY_MS);
+  const maxDelayMs = Math.max(1, options.maxDelayMs ?? 30_000);
 
   let closed = false;
   let timer: unknown;
