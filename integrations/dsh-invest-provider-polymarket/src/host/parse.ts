@@ -42,6 +42,11 @@ interface GammaMarketRecord {
   readonly lastTradePrice?: unknown;
   readonly bestBid?: unknown;
   readonly bestAsk?: unknown;
+  /**
+   * 所属事件。列表接口(`/markets`)会给,单条查询(`/markets/{id}`)不给,
+   * `/events` 里嵌套的 market 也不给 —— 后者由调用方自己把事件传进来。
+   */
+  readonly events?: unknown;
 }
 
 /** 一个 outcome 的可交易身份 + 展示字段。 */
@@ -69,6 +74,9 @@ export interface OutcomeRow {
   readonly endDate?: string;
   /** 最小价格变动。 */
   readonly mintick?: number;
+  /** 所属事件 id / 标题;市场记录自带时用它的,不依赖单独的 `/events` 请求。 */
+  readonly eventId?: string;
+  readonly eventTitle?: string;
   /** 市场是否已关闭(目录会过滤掉,但详情仍可能需要)。 */
   readonly closed: boolean;
 }
@@ -193,6 +201,27 @@ export function metadataOf(market: GammaMarketRecord | undefined): MarketMetadat
 }
 
 /**
+ * 市场记录自带的所属事件。
+ *
+ * `/markets` 的每一条都带 `events: [{id,title,...}]`(实测 100/100),而
+ * `/markets/{id}` 与 `/events` 里嵌套的 market 都不带。读它可以让目录行的事件
+ * 分组覆盖到**每一个**市场,不必先筛出 negRisk 多 outcome 事件再回填。
+ * @param market - 上游记录。
+ * @returns 事件 id 与标题;没有或形状不符时 undefined。
+ */
+function eventOf(market: GammaMarketRecord): { id: string; title: string } | undefined {
+  const events = Array.isArray(market.events) ? market.events : [];
+  const first = events[0];
+  if (typeof first !== 'object' || first === null) return undefined;
+  const record = first as Record<string, unknown>;
+  const rawId = record['id'];
+  const id = typeof rawId === 'number' ? String(rawId) : textOf(rawId);
+  const title = textOf(record['title'])?.trim();
+  if (id === undefined || title === undefined || title === '') return undefined;
+  return { id, title };
+}
+
+/**
  * 一条市场记录 → 它的全部 outcome 行。
  *
  * 跳过:不可交易、缺 token、outcome 与 token 数量对不上。**不**跳过
@@ -211,6 +240,7 @@ export function rowsOfMarket(market: GammaMarketRecord, maxOutcomes: number): Ou
   const volume = finiteNumberOf(market.volumeNum) ?? finiteNumberOf(market.volume);
   const liquidity = finiteNumberOf(market.liquidityNum) ?? finiteNumberOf(market.liquidity);
   const quoteVolume = finiteNumberOf(market.volume24hr);
+  const event = eventOf(market);
   const rows: OutcomeRow[] = [];
   for (let index = 0; index < metadata.outcomes.length; index += 1) {
     if (rows.length >= maxOutcomes) break;
@@ -234,6 +264,7 @@ export function rowsOfMarket(market: GammaMarketRecord, maxOutcomes: number): Ou
       ...(liquidity === undefined ? {} : { liquidity }),
       ...(metadata.endDate === undefined ? {} : { endDate: metadata.endDate }),
       ...(mintick === undefined ? {} : { mintick }),
+      ...(event === undefined ? {} : { eventId: event.id, eventTitle: event.title }),
     };
     rows.push(row);
   }

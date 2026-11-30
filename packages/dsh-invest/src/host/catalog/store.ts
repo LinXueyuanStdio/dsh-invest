@@ -782,10 +782,11 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       const match = q === ''
         ? ''
         : `(ticker_upper LIKE ? ESCAPE '${SEARCH_ESCAPE}' OR base_upper LIKE ? ESCAPE '${SEARCH_ESCAPE}'
-           OR name LIKE ? ESCAPE '${SEARCH_ESCAPE}' OR description LIKE ? ESCAPE '${SEARCH_ESCAPE}')`;
+           OR name LIKE ? ESCAPE '${SEARCH_ESCAPE}' OR description LIKE ? ESCAPE '${SEARCH_ESCAPE}'
+           OR event_title LIKE ? ESCAPE '${SEARCH_ESCAPE}')`;
       const whereParts = [match, ...filters].filter((one) => one !== '');
       const where = whereParts.length === 0 ? '' : `WHERE ${whereParts.join(' AND ')}`;
-      const matchArgs = q === '' ? [] : [contains, contains, description, description];
+      const matchArgs = q === '' ? [] : [contains, contains, description, description, description];
       const rank = q === ''
         ? '0'
         : `CASE

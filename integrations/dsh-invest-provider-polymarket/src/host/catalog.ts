@@ -89,9 +89,12 @@ export async function fetchMarketRows(
  * `description` 是「问题 · outcome」:图表的图例与自选读它,所以它必须自己就
  * 能认出是哪个市场,不能只写 outcome(满屏的 `Yes` 没有信息量)。
  * @param row - outcome 行。
+ * @param event - 从 `/events` 拿到的所属事件(嵌套 market 不带 `events` 时用)。
  * @returns `SymbolRow`。
  */
 export function symbolRowOf(row: OutcomeRow, event?: PredictionEvent): SymbolRow {
+  const eventId = event?.id ?? row.eventId;
+  const eventTitle = event?.title ?? row.eventTitle;
   return {
     ticker: row.ticker,
     description: `${row.question} · ${row.outcome}`,
@@ -99,7 +102,8 @@ export function symbolRowOf(row: OutcomeRow, event?: PredictionEvent): SymbolRow
     outcomeIndex: row.outcomeIndex,
     ...(row.mintick === undefined ? {} : { mintick: row.mintick }),
     ...(row.price === undefined ? {} : { price: row.price }),
-    ...(event === undefined ? {} : { eventId: event.id, eventTitle: event.title }),
+    ...(eventId === undefined ? {} : { eventId }),
+    ...(eventTitle === undefined ? {} : { eventTitle }),
   };
 }
 

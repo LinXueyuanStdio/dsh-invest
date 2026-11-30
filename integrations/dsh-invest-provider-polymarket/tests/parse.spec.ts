@@ -86,6 +86,24 @@ describe('一个市场 → outcome 行', () => {
     expect(row.mintick).toBe(0.001);
     expect(row.price).toBe(0.1025);
   });
+
+  it('市场记录自带的 events 直接变成目录行的事件', () => {
+    const rows = rowsOfMarket(gammaMarket({
+      events: [{ id: 166435, title: 'Next Prime Minister of Sweden' }],
+    }), 10);
+    expect(rows[0]).toMatchObject({ eventId: '166435', eventTitle: 'Next Prime Minister of Sweden' });
+    expect(symbolRowOf(rows[0]!)).toMatchObject({
+      eventId: '166435', eventTitle: 'Next Prime Minister of Sweden',
+    });
+  });
+
+  it('嵌套 market 不带 events 时用调用方传入的事件', () => {
+    const row = rowsOfMarket(gammaMarket(), 10)[0]!;
+    expect(row.eventId).toBeUndefined();
+    expect(symbolRowOf(row, { id: 'e1', title: 'E', marketIds: [], markets: [] })).toMatchObject({
+      eventId: 'e1', eventTitle: 'E',
+    });
+  });
 });
 
 describe('市场列表与元数据', () => {

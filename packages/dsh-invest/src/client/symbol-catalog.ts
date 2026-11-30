@@ -262,11 +262,18 @@ export function createSymbolCatalogApi(options: SymbolCatalogApiOptions = {}): S
   };
 }
 
+/** 一次 sparkline 请求最多几个标的(与 `/data/:venue/sparks` 的上限一致)。 */
+const SPARK_BATCH = 50;
+
+/** 近 24 小时的 1h 收盘价。 */
+const SPARK_BARS = 24;
+
 /**
  * 读一批 `venue:ticker` 的 24h 快照,给 symbol search 的左/右列表填价格。
  *
- * 与自选的 quotes 不是同一条路由:这里按 venue 打 `/data/:venue/tickers`,
- * 没有 spark/前收历史,只够画「价 + 涨跌幅」。失败/不覆盖的 venue 直接跳过。
+ * 与自选的 quotes 不是同一条路由:这里按 venue 打 `/data/:venue/tickers`,再按
+ * venue 补一条 `/data/:venue/sparks`(近 24 小时 × 1h 收盘价)给行内迷你走势。
+ * 两段都失败/不覆盖时直接跳过 —— 结果里少一个价格,不挡列表。
  * @param ids - `venue:ticker` 列表。
  * @returns 按 instrumentId 索引的行情。
  */
@@ -319,6 +326,46 @@ export async function loadSymbolQuotes(ids: readonly string[]): Promise<Map<stri
         stale: false,
       });
     }
+  }));
+  await Promise.all([...byVenue].map(async ([venue, tickers]) => {
+    const groups: string[][] = [];
+    for (let index = 0; index < tickers.length; index += SPARK_BATCH) {
+      groups.push(tickers.slice(index, index + SPARK_BATCH));
+    }
+    await Promise.all(groups.map(async (group) => {
+      const query = new URLSearchParams({
+        tickers: group.join(','),
+        timeframe: '60',
+        limit: String(SPARK_BARS),
+      });
+      let response: Response;
+      try {
+        response = await fetch(
+          `/dsh-invest/data/${encodeURIComponent(venue)}/sparks?${query.toString()}`,
+          { headers: withSessionHeader({ accept: 'application/json' }) },
+        );
+      } catch {
+        return;
+      }
+      if (!response.ok) return;
+      let payload: unknown;
+      try { payload = await response.json(); } catch { return; }
+      const series = (payload as { series?: unknown })?.series;
+      if (!Array.isArray(series)) return;
+      for (const raw of series) {
+        if (typeof raw !== 'object' || raw === null) continue;
+        const row = raw as Record<string, unknown>;
+        const ticker = typeof row['ticker'] === 'string' ? row['ticker'] : '';
+        const close = Array.isArray(row['close'])
+          ? row['close'].filter((one): one is number => typeof one === 'number' && Number.isFinite(one))
+          : [];
+        if (ticker === '' || close.length < 2) continue;
+        const key = `${venue}:${ticker}`;
+        const quote = out.get(key);
+        if (quote === undefined) continue;
+        out.set(key, { ...quote, spark: close });
+      }
+    }));
   }));
   return out;
 }
