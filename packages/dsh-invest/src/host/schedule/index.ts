@@ -8,6 +8,7 @@ export type {
   ScheduleChild,
   ScheduleDetail,
   ScheduleOrigin,
+  ScheduleOutcome,
   ScheduleProjection,
   ScheduleRegistry,
   ScheduleRunInput,
