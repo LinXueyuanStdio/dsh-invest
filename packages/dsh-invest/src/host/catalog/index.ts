@@ -15,6 +15,10 @@
  * @module dsh-invest/host/catalog/index
  */
 
+export * from './slots.ts';
+export * from './sources.ts';
+export * from './arbiter.ts';
+
 import { mkdirSync, renameSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
