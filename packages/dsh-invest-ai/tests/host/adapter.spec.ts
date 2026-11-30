@@ -72,7 +72,7 @@ describe('LLM adapter', () => {
     const resolved = await ai.resolveModel('dsh-invest-ai', 'b-model');
     expect(resolved.context?.contextWindow).toBe(128_000);
     expect(resolved.defaultMaxTokens).toBe(8_192);
-    expect(ai.providerInfo('dsh-invest-ai')).toEqual({ id: 'dsh-invest-ai', name: 'Token Plan' });
+    expect(ai.providerInfo('dsh-invest-ai')).toEqual({ id: 'dsh-invest-ai', name: 'dsh-invest Token Plan' });
   });
 
   it('实现宿主注册与派发需要的默认接缝', async () => {
