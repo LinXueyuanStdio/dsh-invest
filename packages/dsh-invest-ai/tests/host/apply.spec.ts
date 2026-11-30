@@ -21,6 +21,7 @@ function makeHost() {
   const routes: Array<{ kind: string; path: string; handler: unknown }> = [];
   const registrations: unknown[] = [];
   const actions: Array<{ name: string }> = [];
+  const hints: string[] = [];
   const adapters: Array<{ providers: string[]; adapter: unknown; dispose: () => void }> = [];
   const ctx: HostCtx = {
     effect(fn) {
@@ -70,6 +71,10 @@ function makeHost() {
       actions.push(action as { name: string });
       return () => undefined;
     },
+    describe(_id: string, text: string) {
+      hints.push(text);
+      return () => undefined;
+    },
   };
   const webServer = {
     register(route: { kind: string; path: string; handler: unknown }) {
@@ -77,7 +82,7 @@ function makeHost() {
       return () => undefined;
     },
   };
-  return { ctx, injections, effects, routes, registrations, actions, adapters, credentials, llm, investActions, webServer };
+  return { ctx, injections, effects, routes, registrations, actions, hints, adapters, credentials, llm, investActions, webServer };
 }
 
 describe('host apply', () => {
@@ -131,6 +136,7 @@ describe('host apply', () => {
     const names = host.actions.map((action) => action.name);
     expect(names).toContain('me.token_plan.login');
     expect(names).toContain('me.token_plan.recharge_balance');
+    expect(host.hints.join('\n')).toContain('me.token_plan.*');
     expect(host.adapters).toHaveLength(1);
     expect(host.adapters[0]?.providers).toEqual(['dsh-invest-ai']);
 
