@@ -44,7 +44,7 @@ import type { InstallationView } from '../downloads-api.ts';
 import { DEFAULT_LOCALE, resolveText, type LocaleId } from '../../shared/locale.ts';
 import { sourceLabel } from '../trading-format.ts';
 import { accountVenueOf } from '../trading-account.ts';
-import { SymbolPickerDialog } from './symbol-picker-dialog.tsx';
+import { SymbolSearchPicker } from './symbol-search-picker.tsx';
 
 /** 启动器的两种模式。 */
 export type ExecutorSessionLauncherMode = 'live' | 'backtest';
@@ -849,13 +849,21 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
 
         {/* 实盘 + 自动模式:启动即下单。确认必须是勾选(不是默认值),否则禁用启动。 */}
         {pickerOpen === undefined ? null : (
-          <SymbolPickerDialog
+          <SymbolSearchPicker
             t={t}
             venues={pickerOpen === 'live' ? targetVenues : backtestVenues}
             {...(sourceLabels === undefined ? {} : { venueLabels: sourceLabels })}
             selected={pickerOpen === 'live' ? symbols : (backtestSymbol === undefined ? [] : [backtestSymbol])}
             multiple={pickerOpen === 'live'}
-            search={searchSymbols}
+            confirmLabel={t('trading.session.symbolSearch.confirm')}
+            search={async ({ q, venues, limit, offset }) => {
+              const page = await searchSymbols({
+                venues,
+                ...(q === '' ? {} : { q }),
+                limit: Math.min(2_000, offset + limit),
+              });
+              return { rows: page.rows.slice(offset), total: page.total };
+            }}
             onCancel={() => { setPickerOpen(undefined); }}
             onConfirm={(next) => {
               if (pickerOpen === 'live') setSymbols(next);
