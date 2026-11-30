@@ -272,3 +272,65 @@ describe('catalog failure backoff', () => {
     expect(scheduled[1]!.delay).toBeGreaterThan(scheduled[0]!.delay);
   });
 });
+
+describe('catalog coordinator: 并发通道', () => {
+  it('一个慢 slot 只占一条通道,不堵住后面的 slot', async () => {
+    const ids = ['slow', 'a', 'b', 'c', 'd'] as const;
+    const declOf = (id: string): CatalogSlotDecl => ({
+      ...slot, id, venue: id, market: 'etf',
+    });
+    const committed: string[] = [];
+    let releaseSlow: (() => void) | undefined;
+    const slowGate = new Promise<void>((resolve) => { releaseSlow = resolve; });
+
+    const store = {
+      due: () => ids.map((id) => ({ id })),
+      slot: () => undefined,
+      snapshot: () => undefined,
+      claim: () => true,
+      release: () => {},
+      nextDueAt: () => undefined,
+      gc: () => ({ generations: 0, rows: 0, bytes: 0 }),
+      schedule: () => {},
+      record: () => {},
+      commit: (input: Parameters<CatalogStore['commit']>[0]) => {
+        committed.push(input.slot.id);
+        return { generation: 1, rows: input.rows.length, digest: '', bytes: 0 };
+      },
+      report: () => ({ revision: 1, slots: [], sources: [] }),
+    } as unknown as CatalogStore;
+    const registry = {
+      slot: (id: string) => declOf(id),
+      slots: () => ids.map(declOf),
+      sources: (id: string) => [{
+        id: `src:${id}`,
+        async read() {
+          if (id === 'slow') await slowGate;
+          return {
+            asOf: 1,
+            rows: (async function* () {
+              yield [{ ticker: `X-${id}`, market: 'etf', assetClass: 'etf' as const }];
+            })(),
+          };
+        },
+      }],
+    } as unknown as CatalogSourceRegistry;
+
+    const service = createCatalogCoordinator({
+      store, registry,
+      arbiter: { order: async (_decl: unknown, sources: readonly unknown[]) => sources } as unknown as CatalogArbiter,
+      events: createCatalogEventHub(),
+      fetchJsonFor: async () => (async () => ({ status: 200, body: {} })) as never,
+      now: () => 1_000,
+      warn: () => {},
+    });
+    service.start();
+    await new Promise((resolve) => { setTimeout(resolve, 100); });
+    // 慢 slot 还卡着,其余四个应该已经写完。
+    expect(committed.sort()).toEqual(['a', 'b', 'c', 'd']);
+    releaseSlow?.();
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+    expect(committed).toContain('slow');
+    await service.stop();
+  });
+});
