@@ -1,0 +1,379 @@
+/**
+ * 标的目录（catalog）的双半共享契约。
+ *
+ * 目录是**缓存平面**：一个 `slot = venue × market` 同一时刻只有一份 active
+ * generation；provider 只负责把上游读成 `CatalogRow`，持久化/轮转/选择都在宿主。
+ *
+ * @module dsh-invest/shared/invest/catalog
+ */
+
+import type { LocalizedText } from '../locale.ts';
+import type { AssetClass } from '../market/ids.ts';
+import type { EgressPort } from './manifest.ts';
+
+/** 目录行可以提供的字段。`needs` / `provides` 用它做硬过滤。 */
+export const CATALOG_FIELDS = [
+  'ticker',
+  'name',
+  'description',
+  'base',
+  'quote',
+  'assetClass',
+  'type',
+  'status',
+  'mintick',
+  'price',
+  'event',
+] as const;
+
+export type CatalogField = (typeof CATALOG_FIELDS)[number];
+
+/** 标的交易状态。上游词表由适配器归一到这里。 */
+export const CATALOG_STATUSES = ['trading', 'halted', 'delisted', 'unknown'] as const;
+
+export type CatalogInstrumentStatus = (typeof CATALOG_STATUSES)[number];
+
+/** 一个 slot 当前处于哪一个可见状态。 */
+export type CatalogState = 'active' | 'stale' | 'degraded' | 'refreshing' | 'failed';
+
+/** 目录读取失败码；与数据集面同一套可重试语义。 */
+export type CatalogErrorCode =
+  | 'rate-limited'
+  | 'not-covered'
+  | 'unconfigured'
+  | 'upstream-error'
+  | 'malformed';
+
+/** 标准化后的目录行。 */
+export interface CatalogRow {
+  readonly ticker: string;
+  readonly market: string;
+  readonly name?: string;
+  readonly description?: string;
+  readonly base?: string;
+  readonly quote?: string;
+  readonly assetClass: AssetClass;
+  readonly type?: string;
+  readonly status?: CatalogInstrumentStatus;
+  readonly mintick?: number;
+  /** 预测市场的概率。 */
+  readonly price?: number;
+  readonly eventId?: string;
+  readonly eventTitle?: string;
+  readonly outcomeIndex?: number;
+}
+
+/** 刷新节奏。`daily` 的 `close` 是交易所当地 `HH:MM`。 */
+export type CatalogCadence =
+  | { readonly kind: 'static' }
+  | { readonly kind: 'demand' }
+  | { readonly kind: 'interval'; readonly softTtlMs: number }
+  | {
+      readonly kind: 'daily';
+      readonly close: string;
+      readonly delayMs: number;
+      readonly timezone: string;
+    };
+
+/** 过期与保留。 */
+export interface CatalogRetention {
+  /** 到期触发刷新，但仍算新鲜。 */
+  readonly softTtlMs: number;
+  /** 超过它响应必须带 `stale`。 */
+  readonly hardTtlMs: number;
+  /** 冷库保留的总代数。 */
+  readonly keepGenerations: number;
+}
+
+/** 多源字段裁决。overlay 只能补空字段。 */
+export type CatalogMergePolicy =
+  | { readonly mode: 'single' }
+  | {
+      readonly mode: 'overlay';
+      readonly fieldOrder: Partial<Record<CatalogField, readonly string[]>>;
+      readonly allowAdd?: boolean;
+    };
+
+/** 一个 slot 的声明。 */
+export interface CatalogSlotDecl {
+  readonly id: string;
+  readonly venue: string;
+  readonly market: string;
+  readonly title: LocalizedText;
+  readonly version: number;
+  readonly needs: readonly CatalogField[];
+  readonly cadence: CatalogCadence;
+  readonly retention: CatalogRetention;
+  readonly merge: CatalogMergePolicy;
+  readonly limits: {
+    readonly maxRows: number;
+    readonly maxBytes: number;
+    readonly allowEmpty?: boolean;
+    readonly minRows?: number;
+  };
+}
+
+/** 一个 generation 的参与源。 */
+export interface CatalogContributor {
+  readonly source: string;
+  readonly rows: number;
+  readonly asOf: number;
+}
+
+/** 一条目录错误（诊断/事件用）。 */
+export interface CatalogError {
+  readonly code: string;
+  readonly message: string;
+  readonly at: number;
+}
+
+/** 一个 slot 的对外状态。 */
+export interface CatalogSlotState {
+  readonly id: string;
+  readonly venue: string;
+  readonly market: string;
+  readonly generation: number;
+  readonly previousGeneration?: number;
+  readonly source: string;
+  readonly contributors: readonly CatalogContributor[];
+  /** 上游数据的时刻，不是写入索引的时刻。 */
+  readonly asOf: number;
+  readonly indexedAt: number;
+  readonly rows: number;
+  readonly bytes: number;
+  readonly digest: string;
+  readonly state: CatalogState;
+  readonly stale: boolean;
+  readonly missing: readonly CatalogField[];
+  readonly nextRefreshAt?: number;
+  readonly hardDeadlineAt?: number;
+  readonly lastError?: CatalogError;
+}
+
+/** 目录行的一次读取上下文。 */
+export interface CatalogReadContext {
+  readonly slot: CatalogSlotDecl;
+  readonly port: EgressPort;
+  readonly signal: AbortSignal;
+  readonly now: number;
+  readonly workspace?: string;
+}
+
+/** 一次上游读取：分页流 + 上游 asOf。 */
+export interface CatalogFeed {
+  readonly asOf: number;
+  readonly sourceVersion?: string;
+  readonly rows: AsyncIterable<readonly CatalogRow[]>;
+}
+
+/** 一个候选源。 */
+export interface CatalogSource {
+  readonly id: string;
+  readonly slot: string;
+  readonly provides: readonly CatalogField[];
+  readonly cost: 'local' | 'network';
+  /** 先验顺序；只在 utility 相同时用。 */
+  readonly priority: number;
+  available?(): boolean | Promise<boolean>;
+  supports?(slot: CatalogSlotDecl): boolean;
+  read(ctx: CatalogReadContext): Promise<CatalogFeed>;
+  classifyError?(error: unknown): CatalogErrorCode | undefined;
+}
+
+/** 搜索入参。 */
+export interface CatalogSearchQuery {
+  readonly q: string;
+  readonly limit?: number;
+  /** keyset 游标；与 `offset` 二选一。 */
+  readonly cursor?: string;
+  /** 旧客户端兼容。 */
+  readonly offset?: number;
+  readonly venues?: readonly string[];
+  readonly classes?: readonly AssetClass[];
+}
+
+/** 搜索结果里的一行。 */
+export interface CatalogHitRow extends CatalogRow {
+  readonly venue: string;
+}
+
+/** 一页搜索结果。 */
+export interface CatalogPage {
+  readonly q: string;
+  readonly rows: readonly CatalogHitRow[];
+  readonly total: number;
+  readonly limit: number;
+  readonly revision: number;
+  readonly nextCursor?: string;
+  readonly staleSlots: readonly string[];
+  readonly asOf?: number;
+}
+
+/** 单标的查询。 */
+export interface CatalogLookup {
+  readonly venue: string;
+  readonly market?: string;
+  readonly ticker: string;
+}
+
+export interface CatalogHit {
+  readonly row: CatalogHitRow;
+  readonly asOf: number;
+  readonly stale: boolean;
+  readonly generation: number;
+}
+
+/** 批量读取过滤器。 */
+export interface CatalogFilter {
+  readonly status?: CatalogInstrumentStatus;
+  readonly assetClass?: AssetClass;
+}
+
+/** 一个钉住 generation 的只读句柄。 */
+export interface CatalogSnapshot {
+  readonly slot: string;
+  readonly generation: number;
+  readonly asOf: number;
+  readonly stale: boolean;
+  readonly rows: number;
+  readonly digest: string;
+  iterate(filter?: CatalogFilter): AsyncIterable<readonly CatalogRow[]>;
+}
+
+/** 一个候选源的诊断读数。 */
+export interface CatalogSourceReport {
+  readonly id: string;
+  readonly slot: string;
+  readonly utility: number;
+  readonly n: number;
+  readonly breakerUntil?: number;
+  readonly lastError?: CatalogError;
+  readonly missing: readonly CatalogField[];
+}
+
+/** 全部 slot / 源的诊断。 */
+export interface CatalogReport {
+  readonly revision: number;
+  readonly slots: readonly CatalogSlotState[];
+  readonly sources: readonly CatalogSourceReport[];
+}
+
+/** 一次显式刷新的受理结果。 */
+export interface CatalogRefreshAccepted {
+  readonly accepted: readonly string[];
+  readonly skipped: readonly { readonly slot: string; readonly reason: string }[];
+}
+
+/** 一次 GC 的结果。 */
+export interface CatalogGcReport {
+  readonly generations: number;
+  readonly rows: number;
+  readonly bytes: number;
+}
+
+/** 默认上限；个别 slot 可覆盖。 */
+export const CATALOG_DEFAULT_LIMITS = {
+  maxRows: 500_000,
+  maxBytes: 128 * 1024 * 1024,
+  minRows: 1,
+} as const;
+
+/** 默认保留策略。 */
+export const CATALOG_DEFAULT_RETENTION: CatalogRetention = {
+  softTtlMs: 24 * 60 * 60 * 1_000,
+  hardTtlMs: 7 * 24 * 60 * 60 * 1_000,
+  keepGenerations: 3,
+};
+
+/** 连续失败几次进入硬熔断。 */
+export const CATALOG_BREAKER_FAILS = 2;
+/** 首次冷却。 */
+export const CATALOG_BREAKER_BASE_MS = 5 * 60_000;
+/** 冷却上限。 */
+export const CATALOG_BREAKER_MAX_MS = 60 * 60_000;
+
+/**
+ * 一个 slot 的稳定 id。
+ * @param venue - venue id。
+ * @param market - 规范 marketKey。
+ * @returns `<venue>:<market>`。
+ */
+export function catalogSlotId(venue: string, market: string): string {
+  return `${venue.trim()}:${market.trim()}`;
+}
+
+/**
+ * 字段白名单。
+ * @param value - 待判定值。
+ * @returns 是 `CatalogField` 时为 true。
+ */
+export function isCatalogField(value: unknown): value is CatalogField {
+  return typeof value === 'string' && (CATALOG_FIELDS as readonly string[]).includes(value);
+}
+
+/**
+ * 状态白名单。
+ * @param value - 待判定值。
+ * @returns 是 `CatalogInstrumentStatus` 时为 true。
+ */
+export function isCatalogStatus(value: unknown): value is CatalogInstrumentStatus {
+  return typeof value === 'string' && (CATALOG_STATUSES as readonly string[]).includes(value);
+}
+
+/** 把 ticker + 描述折成 base/quote/name。 */
+export interface CatalogSymbolParts {
+  readonly base: string;
+  readonly quote: string;
+  readonly name?: string;
+}
+
+/**
+ * 拆分一行目录。行为与原 `host/catalog/index.ts` 的同名函数一致。
+ * @param ticker - 源给的代码。
+ * @param description - 描述（可缺席）。
+ * @param type - 资产/市场类型。
+ * @returns base/quote/name。
+ */
+export function splitCatalogSymbol(
+  ticker: string,
+  description?: string,
+  type?: string,
+): CatalogSymbolParts {
+  const code = ticker.trim();
+  const text = description?.trim() ?? '';
+  const slash = text.indexOf('/');
+  if (slash >= 0) {
+    const base = text.slice(0, slash).trim();
+    const quote = text.slice(slash + 1).trim();
+    return {
+      base: base === '' ? code : base,
+      quote,
+    };
+  }
+  const crypto = type === 'crypto' || type === 'futures';
+  if (crypto) {
+    const prefix = code.lastIndexOf(':');
+    const head = prefix >= 0 ? code.slice(0, prefix + 1) : '';
+    const symbol = prefix >= 0 ? code.slice(prefix + 1) : code;
+    const match = /^(.*?)(USDT|USDC|BUSD|FDUSD|TUSD|USD|EUR|GBP|JPY|BTC|ETH|BNB|TRY|BRL|ARS|KRW|AUD|CAD|CHF)$/i.exec(symbol);
+    if (match !== null && (match[1] ?? '') !== '') {
+      return {
+        base: match[1]!.replace(/[-/_]$/, ''),
+        quote: match[2]!,
+        ...(text === '' || text === code ? {} : { name: text }),
+      };
+    }
+    if (head !== '') {
+      return {
+        base: symbol,
+        quote: '',
+        ...(text === '' || text === code ? {} : { name: text }),
+      };
+    }
+  }
+  return {
+    base: code,
+    quote: '',
+    ...(text === '' || text === code ? {} : { name: text }),
+  };
+}
