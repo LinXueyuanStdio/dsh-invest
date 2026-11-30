@@ -10,6 +10,7 @@ import { createWatchlistSettings } from '../../src/client/settings.ts';
 import { DEFAULT_GRID_PRESENTATION } from '../../src/client/grid.ts';
 import { WATCHLIST_CSS } from '../../src/client/styles.ts';
 import { ROW_VIEW_STORAGE_KEY } from '../../src/client/rowmode.ts';
+import { GROUP_ALL, GROUP_POSITIONS } from '../../src/client/query.ts';
 import {
   DEFAULT_TABLE_PREFS,
   TABLE_PREFS_STORAGE_KEY,
@@ -4630,4 +4631,95 @@ it('空表不显示「等待行情」:没有标的可等', async () => {
   expect(metaText(view)).not.toContain(DICT_EN['chrome.waiting']);
   expect(view.query('.dsh-invest-watchlist-meta-dot')).toBeNull();
   view.unmount();
+});
+
+describe('持仓页签', () => {
+  /** 资产包服务面的最小替身。 */
+  function positionsStore(portfolios: readonly Record<string, unknown>[]) {
+    const source = {
+      read: vi.fn(async () => ({ ok: true, portfolios, failures: [] })),
+    };
+    return {
+      source,
+      store: {
+        subscribe: () => () => undefined,
+        getSnapshot: () => source,
+      },
+    };
+  }
+
+  /** 两个组合各持有一份 BTC:允许跨组合重复。 */
+  const portfolios = [
+    {
+      id: 'acct:paper',
+      label: 'Paper · Main',
+      scope: { kind: 'account', accountId: 'paper' },
+      asOf: 1,
+      positions: [
+        { instrumentId: 'binance:spot:BTCUSDT', qty: 1, avgPrice: 60_000, markPrice: 65_000, notional: 65_000, unrealizedPnl: 5_000, weight: 1 },
+        { instrumentId: 'eth:spot:ETHUSDT', qty: 2, avgPrice: 3_000, markPrice: 2_800, notional: 5_600, unrealizedPnl: -400, weight: 0.2 },
+      ],
+    },
+    {
+      id: 'strat:btc',
+      label: 'BTC 动量',
+      scope: { kind: 'strategy', strategyId: 'btc' },
+      asOf: 1,
+      positions: [
+        { instrumentId: 'binance:spot:BTCUSDT', qty: 0.5, avgPrice: 61_000, markPrice: 65_000, notional: 32_500, unrealizedPnl: 2_000, weight: 1 },
+      ],
+    },
+  ];
+
+  it('第二个固定页签是持仓;点了之后按组合分段、同一标的跨组合各占一行', async () => {
+    makeFetch();
+    const { store } = positionsStore(portfolios);
+    const { view } = render({ positionsService: store });
+    await flush(async () => { await Promise.resolve(); });
+    const tabs = view.queryAll('[data-testid="group-tabs"] [role="tab"]');
+    expect(tabs.map((one) => one.getAttribute('data-group-id'))).toEqual([GROUP_ALL, GROUP_POSITIONS, 'g1', 'g2']);
+    expect(part(view, 'group-tab-positions')?.textContent).toContain(DICT_EN['group.positions']);
+
+    await chooseGroup(view, GROUP_POSITIONS);
+    await flush(async () => { await Promise.resolve(); });
+
+    expect(part(view, 'group-tab-positions')?.getAttribute('aria-selected')).toBe('true');
+    expect(sectionLabels(view)).toEqual(['Paper · Main', 'BTC 动量']);
+    expect(part(view, 'rows')?.textContent).toBe('3');
+    const ids = view.queryAll('[data-id]').map((row) => row.getAttribute('data-id'));
+    expect(ids).toEqual([
+      'positions:acct:paper:0',
+      'positions:acct:paper:1',
+      'positions:strat:btc:0',
+    ]);
+    view.unmount();
+  });
+
+  it('持仓页的搜索只筛持仓', async () => {
+    makeFetch();
+    const { store } = positionsStore(portfolios);
+    const { view } = render({ positionsService: store });
+    await flush(async () => { await Promise.resolve(); });
+    await chooseGroup(view, GROUP_POSITIONS);
+    await flush(async () => { await Promise.resolve(); });
+    const search = view.query('input[type="search"]');
+    if (!search) throw new Error('search input missing');
+    await typeInto(search, 'ETH');
+    await flush(async () => { await Promise.resolve(); });
+    expect(part(view, 'rows')?.textContent).toBe('1');
+    expect(view.queryAll('[data-id]').map((row) => row.getAttribute('data-id')))
+      .toEqual(['positions:acct:paper:1']);
+    expect(sectionLabels(view)).toEqual(['Paper · Main']);
+    view.unmount();
+  });
+
+  it('没有资产插件时不画持仓页签', async () => {
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    expect(part(view, 'group-tab-positions')).toBeUndefined();
+    expect(view.queryAll('[data-testid="group-tabs"] [role="tab"]').map((one) => one.getAttribute('data-group-id')))
+      .not.toContain(GROUP_POSITIONS);
+    view.unmount();
+  });
 });

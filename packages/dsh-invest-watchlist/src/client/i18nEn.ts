@@ -186,6 +186,11 @@ export const DICT_EN = {
   'dynamic.updated': 'Dynamic group updated',
   'group.all': 'All',
   'group.count': '{n} symbols',
+  'group.positions': 'Positions',
+  'positions.loading': 'Loading positions…',
+  'positions.empty': 'No open positions.',
+  'positions.error': 'Could not read positions',
+  'positions.errorHint': 'Could not read positions. Check the trading account, then retry.',
 
   'chrome.waiting': 'Waiting for quotes',
   'chrome.avg': 'Avg {pct}',

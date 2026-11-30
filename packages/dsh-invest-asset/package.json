@@ -9,6 +9,11 @@
   "exports": {
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
+    "./client/service": {
+      "types": "./lib/client/service.d.ts",
+      "import": "./lib/client.js",
+      "default": "./lib/client.js"
+    },
     "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json"
   },
@@ -26,6 +31,7 @@
   "files": [
     "lib/index.js",
     "lib/client.js",
+    "lib/**/*.d.ts",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
@@ -63,7 +69,7 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "build": "node scripts/build.mjs",
+    "build": "node scripts/build.mjs && node scripts/build-types.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.tests.json",
     "test": "vitest run",
     "test:watch": "vitest",

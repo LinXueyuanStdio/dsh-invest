@@ -11,6 +11,7 @@
 import { createElement, type ReactElement } from 'react';
 import type { WindowComponentProps } from 'dsh-invest/client/service';
 import { WatchlistSurface } from './components/watchlist-surface.tsx';
+import type { PositionsSourceStore } from './positions.ts';
 import type { LocaleSource } from './viewkit.ts';
 import type { WatchlistSettingsStore } from './settings.ts';
 
@@ -18,6 +19,8 @@ import type { WatchlistSettingsStore } from './settings.ts';
 export interface WatchlistWindowDeps {
   readonly localeSource: LocaleSource;
   readonly settings: WatchlistSettingsStore;
+  /** 资产包暴露的持仓服务；缺席时窗口不画「持仓」页签。 */
+  readonly positionsService?: PositionsSourceStore;
   readonly onNotify?: (message: string) => void;
 }
 
@@ -37,6 +40,7 @@ export function makeWatchlistWindow(
       invest: props.invest,
       localeSource: deps.localeSource,
       settings: deps.settings,
+      ...(deps.positionsService === undefined ? {} : { positionsService: deps.positionsService }),
       ...(props.scope.sessionId === null ? {} : { sessionId: props.scope.sessionId }),
       ...(deps.onNotify === undefined ? {} : { onNotify: deps.onNotify }),
     });

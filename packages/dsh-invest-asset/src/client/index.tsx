@@ -32,6 +32,7 @@ import {
 } from './constants.ts';
 import { makeSettingsCard } from './components/settings-card.tsx';
 import { AssetSurface } from './components/asset-surface.tsx';
+import { createInvestAssetService } from './invest-asset.ts';
 import { makeAssetWindow } from './window.tsx';
 import {
   boundTranslate,
@@ -174,6 +175,20 @@ export function apply(ctx: ClientCtx): void {
   }
   mountedHosts.add(slots);
   ctx.effect(() => () => { mountedHosts.delete(slots); }, 'dsh-invest-asset: mount guard');
+
+  /*
+   * 对外服务面：自选页的「持仓」页签读它。provide 失败只意味着下游看不到持仓，
+   * 资产页本身仍然完整，所以只报一句、不抛。
+   */
+  if (typeof ctx.provide !== 'function') {
+    log.warn('ctx.provide 不可用,investAsset 未提供(自选页的持仓页签拿不到数据)。');
+  } else {
+    try {
+      ctx.provide('investAsset', createInvestAssetService());
+    } catch (error) {
+      log.warn(`investAsset 注册被拒(自选页的持仓页签拿不到数据):${String(error)}`);
+    }
+  }
 
   const localeSource: LocaleSource = createLocaleSource();
   const settings: AssetSettingsStore = createAssetSettings();

@@ -186,6 +186,11 @@ export const DICT_ZH = {
   'dynamic.updated': '动态分组已更新',
   'group.all': '全部',
   'group.count': '{n} 只',
+  'group.positions': '持仓',
+  'positions.loading': '正在读取持仓…',
+  'positions.empty': '当前没有持仓。',
+  'positions.error': '持仓读取失败',
+  'positions.errorHint': '持仓读取失败,检查交易账户后重试。',
 
   'chrome.waiting': '等待行情',
   'chrome.avg': '均 {pct}',

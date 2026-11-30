@@ -21,6 +21,7 @@ function makeHost(options: { omit?: readonly string[] } = {}) {
   const commands: Array<Record<string, unknown>> = [];
   const shortcuts: Array<Record<string, unknown>> = [];
   const notices: Array<Record<string, unknown>> = [];
+  const provided: Array<{ name: string; value: unknown }> = [];
   const openRightbar = vi.fn();
   const show = vi.fn(() => true);
 
@@ -113,6 +114,9 @@ function makeHost(options: { omit?: readonly string[] } = {}) {
 
   const ctx = {
     slots,
+    provide(name: string, value: unknown) {
+      provided.push({ name, value });
+    },
     effect(fn: () => (() => void) | void) {
       const off = fn();
       if (typeof off === 'function') cleanups.push(off);
@@ -133,6 +137,7 @@ function makeHost(options: { omit?: readonly string[] } = {}) {
     commands,
     shortcuts,
     notices,
+    provided,
     openRightbar,
     navShow: show,
     disposeAll() {
@@ -158,6 +163,14 @@ describe('apply', () => {
     apply(host.ctx as never);
     expect(host.locales.map((one) => one.namespace)).toContain('dsh-invest-asset');
     expect(host.registrations.map((one) => one.name)).toContain(SETTINGS_SLOT);
+  });
+
+  it('把 investAsset 提供给自选页读持仓', () => {
+    const host = makeHost();
+    apply(host.ctx as never);
+    const entry = host.provided.find((one) => one.name === 'investAsset');
+    expect(entry).toBeDefined();
+    expect(typeof (entry?.value as { read?: unknown }).read).toBe('function');
   });
 
   it('注册 /assets 命令与快捷键', () => {

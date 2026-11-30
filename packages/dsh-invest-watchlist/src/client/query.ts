@@ -24,6 +24,9 @@ import type {
 /** 「全部」分组的哨兵 id。 */
 export const GROUP_ALL = '__all__';
 
+/** 「持仓」页签的哨兵 id（固定项，不是文档里的分组）。 */
+export const GROUP_POSITIONS = '__positions__';
+
 /**
  * 分组的显示顺序:先 `order`,同 order 按名称。
  *

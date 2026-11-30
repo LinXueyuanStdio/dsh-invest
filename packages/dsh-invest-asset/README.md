@@ -88,6 +88,26 @@ host 半的 `Config` 与客户端 `src/shared/prefs.ts` 是同一组字段；「
 
 命令会先展开右侧栏再切页；老核心没有 `nav` 能力时退回打开窗口。
 
+## 对外服务面
+
+浏览器半在 `apply` 里 `ctx.provide('investAsset', ...)`，给其它插件一个只读的持仓快照：
+
+```ts
+import type { InvestAssetService } from 'dsh-invest-asset/client/service';
+
+ctx.inject(['investAsset'], (injected) => {
+  const asset = injected.get('investAsset') as InvestAssetService | undefined;
+  if (asset === undefined) return;
+  void asset.read({ sessionId, workspace }).then((result) => { /* ... */ });
+});
+```
+
+- `read()` 返回 `{ portfolios: [{ id, label, scope, asOf, positions[] }], failures[] }`；
+  失败分支是 `{ ok: false, code, message, retryable }`，不抛错。
+- 契约是**纯类型**入口（`./client/service`），没有值导出；下游只 `import type`。
+- 服务不持有轮询状态：刷新节奏归读它的那一侧（资产页自己、自选页的持仓页签自己）。
+- 没有 `ctx.provide` 的旧宿主只少这个服务，资产页仍完整。
+
 ## 边界
 
 - 对核心只有**类型**依赖（`dsh-invest/client/service`），运行期产物里没有核心代码。
