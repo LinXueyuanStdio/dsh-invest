@@ -1,13 +1,13 @@
 # Catalog 实施状态
 
-**最后更新：** 2026-11-30（catalog 全部 P0 完成；全仓 check 受并行改动影响）
+**最后更新：** 2026-11-30（catalog 全部 P0 完成；全仓 check:all 绿）
 
 ## 当前
 
-- 当前 Task：无（catalog 已验收）
-- 下一步：catalog 无剩余；`check:all` 的 17 个失败来自并行改动（provider 从 26 增到 44、dataset/scene 注册数、watchlist 能力表、chart/provider-board），需由对应改动修
-- 已知偏差：图表/票据/自选已去轮询；home 搜索仍只读一次；`check:all` 的 17 个失败均不在 catalog 文件上
-- 最近验收：catalog 专题 53 passed；`CATALOG_PERF=1` 100k 性能门通过；离线冷启动 / SIGKILL 崩溃恢复通过；`build`/`typecheck`/`check`/`verify`/`verify:plugin` 通过；`check:all` 只在 test 阶段有 17 个非 catalog 失败
+- 当前 Task：无（catalog 已验收；`check:all` 6181 tests 全绿）
+- 下一步：catalog 无剩余；可补真实页面 e2e（自选搜索 / 图表选标的 / 湖下载）
+- 已知偏差：图表/票据/自选已去轮询；home 搜索仍只读一次；`daily` cadence 目前按 +24h 近似（未按收盘时点精确计算）；`/catalog/refresh` 的 JSON body 未由 handler 解析，生产请用 `?slots=`/`?venues=`
+- 最近验收：`pnpm --filter dsh-invest run check:all` 通过（499 files / 6181 tests）；`CATALOG_PERF=1` 100k 性能门通过；离线冷启动 / SIGKILL 崩溃恢复通过
 
 ## 已完成
 
@@ -22,6 +22,7 @@
 - [x] 离线冷启动
 - [x] SIGKILL 崩溃恢复（staging 后 kill，旧 active 完整）
 - [x] catalog 全部 P0（见上）
+- [x] 全仓 `check:all` 绿
 
 ## 执行日志
 
