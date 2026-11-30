@@ -355,3 +355,27 @@ describe('处理器注册面', () => {
     void service.dispose();
   });
 });
+
+describe('原始规则的保留', () => {
+  it('新建 daily / 编辑 weekly 后视图都带 rule', async () => {
+    const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
+    const { service } = makeService({ clock });
+    const created = await service.create({
+      title: '每天检查',
+      handler: 'executor.tick',
+      workspace: '/tmp/ws',
+      timing: { kind: 'daily', time: '09:20', timeZone: 'Asia/Shanghai' },
+    });
+    if (!created.ok) throw new Error('create failed');
+    expect(created.value.timing).toEqual({ kind: 'cron', expression: '20 9 * * *', timeZone: 'Asia/Shanghai' });
+    expect(created.value.rule).toEqual({ kind: 'daily', time: '09:20', timeZone: 'Asia/Shanghai' });
+
+    const updated = await service.update(created.value.id, {
+      timing: { kind: 'weekly', time: '10:30', weekdays: [1, 3], timeZone: 'Asia/Shanghai' },
+    }, created.value.updatedAt);
+    if (!updated.ok) throw new Error('update failed');
+    expect(updated.value.rule).toEqual({ kind: 'weekly', time: '10:30', weekdays: [1, 3], timeZone: 'Asia/Shanghai' });
+    expect(updated.value.timing).toEqual({ kind: 'cron', expression: '30 10 * * 1,3', timeZone: 'Asia/Shanghai' });
+    void service.dispose();
+  });
+});

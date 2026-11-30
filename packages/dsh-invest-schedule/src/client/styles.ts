@@ -995,6 +995,23 @@ export const SCHEDULE_CSS = `
   color: var(--sch-ink);
 }
 
+.dsh-invest-schedule-form-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dsh-invest-schedule-form-inline > .dsh-invest-schedule-input {
+  width: 96px;
+  flex: none;
+}
+
+.dsh-invest-schedule-unit {
+  color: var(--sch-muted);
+  font-size: 11.5px;
+}
+
 .dsh-invest-schedule-form-error {
   margin: 0;
   color: var(--sch-danger);

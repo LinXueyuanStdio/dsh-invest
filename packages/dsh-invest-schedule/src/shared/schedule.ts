@@ -110,6 +110,8 @@ export const taskSchema = z.object({
   payload: z.record(z.string(), z.unknown()),
   workspace: z.string().min(1),
   timing: timingSchema,
+  /** 用户输入的原始规则；老记录没有它，仍按 `timing` 编辑。 */
+  rule: ruleInputSchema.optional(),
   scheduledAt: instant,
   status: taskStatusSchema,
   disabledReason: disabledReasonSchema.optional(),
@@ -167,6 +169,8 @@ export interface ScheduleTaskView {
   readonly payload: Readonly<Record<string, unknown>>;
   readonly workspace: string;
   readonly timing: ScheduleTiming;
+  /** 用户输入的原始规则（新建/编辑时保留）；老记录没有它。 */
+  readonly rule?: ScheduleRuleInput;
   /** 已提交的发生时点。 */
   readonly scheduledAt: string;
   readonly status: ScheduleStatus;
