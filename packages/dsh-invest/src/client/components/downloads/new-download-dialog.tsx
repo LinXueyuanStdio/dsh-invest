@@ -49,7 +49,7 @@ import {
 import type { Translate } from '../../i18n.ts';
 import type { ExecutorInfo } from '../../trading-api.ts';
 import { addDays, endOfDay, formatDay, parseDay, startOfDay } from './date.ts';
-import { SymbolPickerDialog } from './symbol-picker-dialog.tsx';
+import { SymbolSearchPicker } from '../symbol-search-picker.tsx';
 
 /** 起点预设(天);顺序就是按钮顺序。 */
 const PRESET_DAYS = [7, 30, 90] as const;
@@ -545,14 +545,27 @@ export function NewDownloadDialog({
       </Modal>
 
       {picking === 'symbols' && market !== undefined ? (
-        <SymbolPickerDialog
+        <SymbolSearchPicker
           t={t}
-          api={api}
-          venue={market.venue}
-          marketType={market.marketType}
+          venues={[market.venue]}
           selected={symbols}
+          multiple
+          confirmLabel={t('downloads.symbol.apply')}
+          search={async ({ q, limit, offset }) => {
+            const page = await api.listSymbols({
+              venue: market.venue,
+              marketType: market.marketType,
+              order: 'symbol',
+              limit: Math.min(200, offset + limit),
+              ...(q === '' ? {} : { q }),
+            });
+            return {
+              rows: page.symbols.slice(offset).map((ticker) => ({ venue: market.venue, ticker })),
+              total: page.total,
+            };
+          }}
           onCancel={() => { setPicking(undefined); }}
-          onApply={(next) => { setSymbols(next); setPicking(undefined); setError(undefined); }}
+          onConfirm={(next) => { setSymbols(next); setPicking(undefined); setError(undefined); }}
         />
       ) : null}
     </>

@@ -269,6 +269,12 @@ export interface SymbolSearchPanelProps {
   readonly groupId?: string;
   /** 单选模式:选中一个标的。 */
   readonly onPick?: (instrumentId: string, entry: SymbolSearchEntry) => void;
+  /** 打开时已经选中的标的(多选模式);可传 `venue:ticker` 或裸 ticker。 */
+  readonly initialSelected?: readonly string[];
+  /** 通用多选确认;给定时不写自选,只把选中的 instrumentId 交回调用方。 */
+  readonly onConfirm?: (instrumentIds: readonly string[], entries: readonly SymbolSearchEntry[]) => void;
+  /** 通用确认按钮文案;缺省用「加入」的计数文案。 */
+  readonly confirmLabel?: string;
   /**
    * 只保留匹配的候选。叠加面板用它把列表限制在可叠加的价格 K 线上；
    * 不传时不过滤。过滤发生在候选进入列表之前，所以分页/去重看到的都是过滤后的集合。
@@ -605,7 +611,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const [star, setStar] = useState(false);
   const [venueFilter, setVenueFilter] = useState('all');
   const [focused, setFocused] = useState('');
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [selected, setSelected] = useState<Set<string>>(() => new Set(props.initialSelected ?? []));
   const [saveMenuFor, setSaveMenuFor] = useState<string | undefined>(undefined);
   const [savedIds, setSavedIds] = useState<ReadonlySet<string>>(new Set());
   const [quotes, setQuotes] = useState<Map<string, WatchlistQuote>>(new Map());
@@ -1348,8 +1354,20 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     setRetryToken((value) => value + 1);
   };
   const submit = async (): Promise<void> => {
-    if (count === 0 || props.groupId === undefined || onAdd === undefined) return;
+    if (count === 0) return;
     const byId = new Map(catalog.map((entry) => [entry.instrumentId, entry]));
+    if (props.onConfirm !== undefined) {
+      props.onConfirm(
+        [...selected],
+        [...selected].flatMap((instrumentId) => {
+          const entry = byId.get(instrumentId);
+          return entry === undefined ? [] : [entry];
+        }),
+      );
+      props.onClose();
+      return;
+    }
+    if (props.groupId === undefined || onAdd === undefined) return;
     const ok = await onAdd([...selected].map((instrumentId) => {
       const entry = byId.get(instrumentId);
       return {
@@ -1605,7 +1623,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
                   {pick ? null : (
                     <input
                       type="checkbox"
-                      checked={checked || existingIds.has(primary.instrumentId)}
+                      checked={checked || existingIds.has(primary.instrumentId) || selected.has(primary.ticker)}
                       disabled={existingIds.has(primary.instrumentId)}
                       aria-label={primary.ticker}
                       onClick={(event) => event.stopPropagation()}
@@ -1758,8 +1776,8 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
             <button type="button" className="dsh-invest-watchlist-add-cancel" onClick={props.onClose}>
               {t('add.cancel')}
             </button>
-            <button type="submit" className="dsh-invest-watchlist-add-submit" data-testid="batch-submit" disabled={count === 0 || props.groupId === undefined} onClick={() => { void submit(); }}>
-              {t('add.add', { n: count })}
+            <button type="submit" className="dsh-invest-watchlist-add-submit" data-testid="batch-submit" disabled={count === 0 || (props.onConfirm === undefined && props.groupId === undefined)} onClick={() => { void submit(); }}>
+              {props.confirmLabel ?? t('add.add', { n: count })}
             </button>
           </footer>
         )}

@@ -708,11 +708,13 @@ describe('ExecutorSessionLauncher / 标的与风控', () => {
     // 搜索有 220ms 去抖;等它发出去再读行。
     await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 300); }); });
     expect(searchSymbols).toHaveBeenCalledWith(expect.objectContaining({ venues: ['binance'] }));
-    expect(view.queryAll('[data-ticker]').map((entry) => entry.getAttribute('data-ticker'))).toEqual(['BTC/USDT', 'ETH/USDT']);
+    const rows = view.queryAll('.dsh-invest-watchlist-add-row');
+    expect(rows).toHaveLength(2);
 
     // 多选:已选中的 BTC 保持,再点 ETH。
-    await flush(() => { (view.query('[data-ticker="ETH/USDT"] input') as HTMLInputElement).click(); });
-    await flush(() => { (view.query('.dsh-invest-symbol-apply') as HTMLButtonElement).click(); });
+    const eth = rows.find((row) => row.querySelector('input[aria-label="ETH/USDT"]') !== null);
+    await flush(() => { (eth?.querySelector('input') as HTMLInputElement).click(); });
+    await flush(() => { (view.query('.dsh-invest-watchlist-add-submit') as HTMLButtonElement).click(); });
     expect(view.query('[data-testid="session-symbol-chips"]')?.textContent).toContain('ETH/USDT');
 
     await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });

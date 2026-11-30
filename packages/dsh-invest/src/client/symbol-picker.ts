@@ -1,26 +1,25 @@
 /**
- * 在任意页面里打开核心自己的标的搜索弹窗，并等用户选一行。
+ * 在任意页面里打开核心的 `SymbolSearchPanel`，等用户选一行。
  *
- * 与图表的 `openSymbolSearch` 复用同一个 `createSymbolSearch` 弹窗，区别只在
- * 数据源和结果去向：这里按调用方给的 venue 读 `/catalog/search`，选中后把 ticker
- * 交回 Promise，不改当前图表标的。弹窗仍然挂到 `document.body`（页面/侧栏都可能
- * 带 `container-type`，会变成 fixed 后代的包含块）。
+ * 执行会话的票据只需要一个 venue 的 ticker；这里把目录读成面板的搜索行，
+ * 选中后交回裸 ticker，不改当前图表标的。弹窗挂到 `document.body`，
+ * 避免页面/侧栏的 `container-type` 成为 fixed 后代的包含块。
  *
  * @module dsh-invest/client/symbol-picker
  */
 
-import { dedupeSymbols, type SymbolRow } from './chart/symbol-search/model.ts';
-import { readCatalog, type CatalogWarming } from './chart/symbol-search/catalog.ts';
-import { createSymbolSearch } from './chart/symbol-search/dialog.ts';
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { SymbolSearchPicker, type SymbolSearchPickerRow } from './components/symbol-search-picker.tsx';
+import { readCatalog } from './chart/symbol-search/catalog.ts';
 import { reportToHost } from './diagnostics.ts';
 import type { Translate } from './i18n.ts';
-import { subscribeCatalogEvents } from './catalog-events.ts';
 
 /** 一次选择需要的上下文。 */
 export interface SymbolPickerOptions {
   /** 只读这个市场（executor 的 pluginId / venue id）。 */
   readonly venue: string;
-  /** 当前标的；弹窗会标出这一行。 */
+  /** 当前标的。 */
   readonly current?: string;
   /** 票据品种：用来把行分到 加密/期货/股票 页签。 */
   readonly kind?: string;
@@ -30,7 +29,7 @@ export interface SymbolPickerOptions {
   readonly fetch?: typeof fetch;
 }
 
-/** 行类型：票据品种 → 弹窗页签类型。 */
+/** 行类型：票据品种 → 面板页签类型。 */
 function rowTypeOf(kind: string | undefined): string {
   if (kind === 'perp' || kind === 'swap') return 'crypto';
   if (kind === 'spot') return 'crypto';
@@ -43,48 +42,37 @@ function rowTypeOf(kind: string | undefined): string {
   return '';
 }
 
-/**
- * 目录行 → 弹窗行。票据只有一个 venue，所以 provider 固定是它。
- * @param options - 市场与品种。
- * @param row - 宿主返回的一行。
- * @returns 弹窗行；缺 ticker 时 undefined。
- */
-function rowOf(options: SymbolPickerOptions, row: Record<string, unknown>): SymbolRow | undefined {
-  const ticker = typeof row['ticker'] === 'string' ? row['ticker'] : '';
-  if (ticker === '') return undefined;
-  const description = typeof row['description'] === 'string'
-    ? row['description']
-    : typeof row['name'] === 'string' ? row['name'] : undefined;
-  const kindType = rowTypeOf(options.kind);
-  const type = kindType !== ''
-    ? kindType
-    : typeof row['market'] === 'string' ? row['market'] : '';
-  return {
-    ticker,
-    provider: options.venue,
-    ...(description === undefined ? {} : { description }),
-    ...(type === '' ? {} : { type }),
-  };
+interface CachedRows {
+  readonly at: number;
+  readonly rows: readonly SymbolSearchPickerRow[];
 }
 
-/**
- * 读一个市场的目录并映射成弹窗行。
- * @param options - 市场与 fetch。
- * @returns 去重后的行与预热状态。
- */
-async function catalogOf(options: SymbolPickerOptions): Promise<{ rows: readonly SymbolRow[]; warming?: CatalogWarming }> {
+const CACHE_TTL_MS = 60_000;
+const cache = new Map<string, CachedRows>();
+
+async function rowsFor(options: SymbolPickerOptions): Promise<readonly SymbolSearchPickerRow[]> {
+  const cached = cache.get(options.venue);
+  if (cached !== undefined && Date.now() - cached.at < CACHE_TTL_MS) return cached.rows;
   const snapshot = await readCatalog({
     venue: options.venue,
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
   });
-  const rows = snapshot.rows.flatMap((row) => {
-    const entry = rowOf(options, row);
-    return entry === undefined ? [] : [entry];
+  const kindType = rowTypeOf(options.kind);
+  const rows = snapshot.rows.flatMap((row): SymbolSearchPickerRow[] => {
+    const ticker = typeof row['ticker'] === 'string' ? row['ticker'] : '';
+    if (ticker === '') return [];
+    const name = typeof row['name'] === 'string'
+      ? row['name']
+      : typeof row['description'] === 'string' ? row['description'] : undefined;
+    return [{
+      venue: options.venue,
+      ticker,
+      ...(name === undefined ? {} : { name }),
+      ...(kindType === '' ? {} : { type: kindType }),
+    }];
   });
-  return {
-    rows: dedupeSymbols(rows),
-    ...(snapshot.warming === undefined ? {} : { warming: snapshot.warming }),
-  };
+  cache.set(options.venue, { at: Date.now(), rows });
+  return rows;
 }
 
 /**
@@ -93,71 +81,38 @@ async function catalogOf(options: SymbolPickerOptions): Promise<{ rows: readonly
  * @returns 选中的 ticker；取消/关闭为 undefined。
  */
 export function openSymbolPicker(options: SymbolPickerOptions): Promise<string | undefined> {
-  let rows: readonly SymbolRow[] = [];
-  let failed = false;
-  let warming: CatalogWarming | undefined;
-  let stopEvents: (() => void) | undefined;
-  let search: ReturnType<typeof createSymbolSearch> | undefined;
-  let closed = false;
   let settled = false;
   let resolvePick: ((value: string | undefined) => void) | undefined;
   const picked = new Promise<string | undefined>((resolve) => { resolvePick = resolve; });
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
   const finish = (value: string | undefined): void => {
     if (settled) return;
     settled = true;
-    stopEvents?.();
     resolvePick?.(value);
+    root.unmount();
+    setTimeout(() => { host.remove(); }, 0);
   };
-  async function load(): Promise<void> {
-    failed = false;
-    try {
-      const snapshot = await catalogOf(options);
-      rows = snapshot.rows;
-      warming = snapshot.warming;
-    } catch (error) {
-      failed = true;
-      rows = [];
-      warming = undefined;
-      reportToHost('ui.symbol_picker', { message: error instanceof Error ? error.message : String(error) });
-    }
-    if (closed) return;
-    search?.refresh();
-  }
-  const ready = load();
-  /*
-   * 票据的 current 是裸 ticker，行现在带 provider；把 current 补成
-   * `venue:ticker` 才能命中当前行。commit 仍然交回裸 ticker，票据契约不变。
-   */
-  const current = options.current ?? '';
-  const currentWithVenue = current === '' || current.startsWith(`${options.venue}:`)
-    ? current
-    : `${options.venue}:${current}`;
-  search = createSymbolSearch({
-    t: () => options.t,
-    source: () => rows,
-    ready: () => ready,
-    error: () => failed,
-    retry: load,
-    notice: () => (warming?.running === true ? options.t('symbolSearch.indexing') : undefined),
-    current: () => currentWithVenue,
-    commit: (row) => row.ticker,
-    compact: () => typeof window !== 'undefined' && window.innerWidth <= 560,
-    onSelect: (symbol) => { finish(symbol); },
-    onOpenChange: (open) => {
-      if (open) {
-        closed = false;
-        return;
-      }
-      closed = true;
-      finish(undefined);
+  root.render(createElement(SymbolSearchPicker, {
+    t: options.t,
+    venues: [options.venue],
+    selected: options.current === undefined ? [] : [options.current],
+    multiple: false,
+    search: async ({ q, limit, offset }) => {
+      const all = await rowsFor(options);
+      const needle = q.trim().toUpperCase();
+      const matches = needle === ''
+        ? all
+        : all.filter((row) => row.ticker.toUpperCase().includes(needle)
+          || (row.name ?? '').toUpperCase().includes(needle));
+      return {
+        rows: matches.slice(offset, offset + limit),
+        total: matches.length,
+      };
     },
-    warn: (message) => { reportToHost('ui.symbol_picker', { message }); },
-  });
-  stopEvents = subscribeCatalogEvents((event) => {
-    if (event.type === 'revision' || (event.type === 'slot' && event.slot === options.venue)) {
-      void load();
-    }
-  }, options.venue);
-  search.open();
+    onCancel: () => { finish(undefined); },
+    onConfirm: (tickers) => { finish(tickers[0]); },
+  }));
   return picked;
 }
