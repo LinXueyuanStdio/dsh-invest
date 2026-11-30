@@ -153,10 +153,7 @@ import { handleProviderConfigRoute } from './host/invest/provider-config-routes.
 import { handleProviderStatusRoute } from './host/invest/provider-status-routes.ts';
 import { createVenueHealth } from './host/invest/venue-health.ts';
 import type { ProviderUsageCounts } from './shared/provider-status.ts';
-import { createMarketWatch, type MarketWatch } from './host/trading/market-watch.ts';
 import { executorSchedulesDeclaration } from './host/trading/executor-schedule.ts';
-import { marketWatchSchedulesDeclaration } from './host/trading/watch-schedule.ts';
-import { samplerSchedulesDeclaration } from './host/trading/sampler-schedule.ts';
 import { lakeScheduleDeclaration } from './host/lake/schedule.ts';
 import { createWebSocketAgent, parseProxyUrl } from './host/feed/proxy.ts';
 import { createLiveBars, type LiveBars, type LiveBarEvent, type LiveSocket, type LiveTransport } from './host/feed/live.ts';
@@ -182,7 +179,6 @@ import { muxHealthOf, type MuxHealth } from './host/mux/health.ts';
 import { MUX_MAX_FRAME_BYTES } from './shared/mux/limits.ts';
 import { leaseMux, type MuxBundle } from './host/mux/shared.ts';
 import type { DetailConnect, DetailProviderInfo } from './shared/detail.ts';
-import { selectSignalPlot } from './host/trading/signal-script.ts';
 import { paperLakeSymbolOf } from './host/trading/paper-symbol.ts';
 import { handleTradingRoute } from './host/trading/routes.ts';
 import { createAgentWakeup } from './host/trading/wakeup.ts';
@@ -3519,12 +3515,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 持有，轮询真正 tick 时它一定已经就绪。
    */
   let settingsRuntime: SettingsRuntime | undefined;
-  /** workspace 根 → 停止函数。插件卸载时统一停表。 */
-  const marketWatchStops = new Map<string, () => void>();
-  /** workspace 根 → 盯盘循环；内置任务声明读它的状态。 */
-  const marketWatches = new Map<string, MarketWatch>();
-  /** 没有 Pine 引擎只该说一次:每次 tick 都警告一遍会把日志刷满。 */
-  let warnedNoPine = false;
   /** 代理地址不可用时也只说一次:WebSocket 会退回直连。 */
   let warnedBadWsProxy = false;
   /**
@@ -3697,78 +3687,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
        * venue 都遵守这条约定)。都没有就是 undefined,由盯盘循环跳过并告警 ——
        * 不再回退到某个全局默认源。
        */
-      const venueForExecutorSession = async (executorSession: ExecutorSession): Promise<string | undefined> => {
-        const accountId = executorSession.execution.kind === 'backtest'
-          ? undefined
-          : executorSession.execution.kind === 'paper' ? executorSession.execution.accounts[0]?.accountId : executorSession.execution.accountId;
-        if (accountId !== undefined) {
-          const executor = await runtime?.accountExecutor(accountId).catch(() => undefined);
-          const declared = executor === undefined
-            ? undefined
-            : tradingExecutors.factories().find((factory) => factory.id === executor)?.venue;
-          if (declared !== undefined) return declared;
-        }
-        const providerId = executorSession.provenance?.providerId;
-        if (providerId === undefined || providerId.trim() === '') return undefined;
-        const id = providerId.trim().toLowerCase();
-        // 内置源的 id 就是 venue;插件源的 id 与 venue id 可以不同,要经注册表取。
-        if (BUILTIN_PROVIDERS.some((provider) => provider.id === id)) return id;
-        const pluginVenue = sourceRegistry.list().find((source) => source.id === id)?.venue?.id;
-        if (pluginVenue !== undefined) return pluginVenue;
-        const settings = settingsRuntime;
-        if (settings !== undefined) {
-          const current = await settings.read({ cwd: root }).catch(() => undefined);
-          // 交易所 Key 派生的源:id 同时就是 venue。
-          if (current?.exchangeSources.some((source) => source.id === id) === true) return id;
-        }
-        return undefined;
-      };
-      /*
-       * 盯盘：WebSocket 优先（建不起来时由 feed/live 自己回退到 HTTP 轮询），把价格
-       * 喂给运行时；每根新收盘的 K 线再跑一次策略的 Pine 信号脚本，状态切换时叫醒
-       * agent。引擎来自子插件注册的 `investIndicatorEngines` —— 没装 Pine 插件时只剩喂价。
-       */
-      const watch = createMarketWatch({
-        executorSessions: () => created.listExecutorSessions(),
-        positionsOf: (accountId) => created.accountPositions(accountId),
-        venue: (executorSession) => venueForExecutorSession(executorSession),
-        bars: async ({ venue, ticker, timeframe, limit }) => {
-          const settings = settingsRuntime;
-          if (settings === undefined) return [];
-          const feed = await routerFeedFor({ cwd: root });
-          const result = await feed.bars({ venue, ticker, timeframe, limit });
-          return result.bars;
-        },
-        // 盯盘与浏览器推送共用一条上游:同一个 (venue, ticker, tf) 只订一次。
-        live: liveSourceFor(root),
-        observe: (input) => created.observePrice(input),
-        connect: async (url, query) => {
-          const settings = settingsRuntime;
-          if (settings === undefined) return new WsWebSocket(url) as unknown as LiveSocket;
-          const current = await settings.read({ cwd: root });
-          const provider = hostProviderOf(current, query.venue);
-          return openLiveSocket(url, provider === undefined ? current.proxy : providerProxyOf(current, provider));
-        },
-        signalScript: (strategyId) => created.readSignalScript(strategyId),
-        runScript: async (script, bars, plot) => {
-          const engine = hostIndicatorEngines.get('pine');
-          if (engine === undefined) {
-            if (!warnedNoPine) {
-              warnedNoPine = true;
-              log.warn('没有注册 pine 引擎，策略信号脚本不会执行（安装 dsh-invest-pine 后重试）。');
-            }
-            return undefined;
-          }
-          const output = await engine.run(script, bars);
-          return selectSignalPlot(output, plot)?.values;
-        },
-        emit: (signal) => created.emitSignal(signal),
-        // 盯盘与 v2 会话共用 recorder，缓存不会停在「上次打开图表那一刻」。
-        persistBars: (query, bars) => { liveBarRecorderFor(root).record(query, bars); },
-        warn: (message) => log.warn(`${message}`),
-      });
-      marketWatchStops.set(path, watch.start());
-      marketWatches.set(path, watch);
     }
     return runtime;
   };
@@ -3797,9 +3715,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       ...(hints.cwd === undefined ? {} : { cwd: hints.cwd }),
       ...(hints.workspace === undefined ? {} : { workspace: hints.workspace }),
     });
-    const runtime = tradingRuntimeFor(root);
-    await runtime.recover();
-    return runtime;
+    return tradingRuntimeFor(root);
   };
   /** 一个执行会话根的 v2 栈；生命周期跟着 apply 的清理链走。 */
   type ExecutorStack = {
@@ -4547,9 +4463,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       ...(context?.cwd === undefined ? {} : { cwd: context.cwd }),
       ...(context?.sessionId === undefined ? {} : { sessionId: context.sessionId }),
     });
-    const runtime = tradingRuntimeFor(root);
-    await runtime.recover();
-    return runtime;
+    return tradingRuntimeFor(root);
   }, {
     approve: (request, context) => approvalBroker?.(request, context) ?? Promise.resolve('unavailable'),
     /*
@@ -5175,8 +5089,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         seam.declare(catalogScheduleDeclaration(service)),
         seam.declare(lakeScheduleDeclaration(() => lakeRuntime)),
         seam.declare(executorSchedulesDeclaration(() => executorStacks)),
-        seam.declare(marketWatchSchedulesDeclaration(() => marketWatches)),
-        seam.declare(samplerSchedulesDeclaration(() => tradingRuntimes)),
       ];
       return () => {
         for (const dispose of disposersForSchedule) {
@@ -5850,11 +5762,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     detachObservability();
     void observability.dispose();
   });
-  // 盯盘是 apply 里唯一自己跑起来的计时器:跟着同一份清理链停表,别让它卸下后还打上游。
   disposers.push(() => {
-    for (const stop of marketWatchStops.values()) stop();
-    marketWatchStops.clear();
-    marketWatches.clear();
     // 执行会话的 JSONL 句柄持有 session.lock：插件重挂时旧实例不关，新实例会
     // 看到「session is locked by <本机>:<本进程>」并让 /executor-sessions/:id 回 500。
     // 每条会话的栈自己停表、断订阅、关句柄；一条失败不拖住其余会话。
