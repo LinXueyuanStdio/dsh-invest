@@ -4,6 +4,7 @@ import type { ScheduleDomain } from '../../src/host/domain.ts';
 import { handleScheduleRoute, type ScheduleRouteRequest, type ScheduleRouteResponse } from '../../src/host/routes.ts';
 import { ScheduleService } from '../../src/host/service.ts';
 import { FakeClock, flush } from './fake-clock.ts';
+import { createFakeScheduler } from './fake-scheduler.ts';
 import { FakeDomain } from './fake-domain.ts';
 
 interface FakeResponse extends ScheduleRouteResponse {
@@ -51,15 +52,18 @@ function request(method: string, url: string, body?: unknown): ScheduleRouteRequ
 
 function makeService(clock: FakeClock): { service: ScheduleService; domain: FakeDomain } {
   const domain = new FakeDomain();
+  const fake = createFakeScheduler(() => clock.now);
   const service = new ScheduleService({
     domain: domain as unknown as Domain<ScheduleDomain>,
     now: () => clock.now,
     timers: clock.timersPort,
+    scheduler: fake.service,
     randomId: (() => {
       let next = 0;
       return () => `id-${String(++next)}`;
     })(),
   });
+  service.start();
   return { service, domain };
 }
 
