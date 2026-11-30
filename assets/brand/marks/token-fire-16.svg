@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="大烧货：一枚 token 在烧">
-  <title>大烧货 · 小尺寸</title>
-  <rect width="512" height="512" rx="112" fill="#0B1220"/>
-  <rect x="160" y="270" width="192" height="180" rx="18" fill="#5B78FF"/>
-  <path d="M160 330 V302 Q160 270 192 270 H320 Q352 270 352 302 V330 Z" fill="#F0442A"/>
-  <path fill="#F0442A" d="M262 40 C 274 110 314 150 318 210 C 322 262 296 292 256 292 C 216 292 190 262 194 210 C 196 178 208 156 224 138 C 220 174 228 196 244 206 C 242 158 250 96 262 40 Z"/>
-</svg>

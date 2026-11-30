@@ -7,7 +7,7 @@
 <style>
   :root{
     --paper:#F3F5F9; --card:#FFFFFF; --ink:#0B1220; --ink-2:#41506A; --rule:#D3DAE7;
-    --blue:#4D6BFE; --burn:#F0442A; --amber:#FFB020;
+    --red:#E8321C; --gold:#EFA51B; --gold-lite:#F7C948;
     --mono:"SF Mono",ui-monospace,"JetBrains Mono",Menlo,monospace;
     --sans:"Helvetica Neue",Inter,-apple-system,"PingFang SC","Noto Sans SC",sans-serif;
   }
@@ -25,8 +25,8 @@
   .cover-top .mono{white-space:nowrap}
   .cover-main{display:flex;flex-direction:column;gap:28px;padding:24px 0}
   .cover-lock{width:min(100%,720px)}
-  .cover-line{font-size:clamp(26px,3.2vw,40px);letter-spacing:-.02em;margin:0;font-weight:600}
-  .cover-sub{font-size:18px;color:var(--ink-2);margin:6px 0 0;max-width:32em}
+  .cover-line{font-size:clamp(28px,3.4vw,44px);letter-spacing:-.02em;margin:0;font-weight:600}
+  .cover-sub{font-size:18px;color:var(--ink-2);margin:8px 0 0;max-width:34em}
   .cover-foot{display:flex;justify-content:space-between;gap:24px;align-items:flex-end}
   .cover-foot .mono{line-height:1.9}
 
@@ -45,26 +45,25 @@
   .stage.dark{background:#0B1220;border-color:#0B1220}
   .stage .wm{width:100%}
   .row{display:flex;align-items:center;gap:40px;flex-wrap:wrap}
-  .tile{width:220px;height:220px;border-radius:50px;overflow:hidden;box-shadow:0 22px 50px -24px rgba(11,18,32,.45)}
+  .tile{width:300px;height:300px;border-radius:68px;overflow:hidden;box-shadow:0 22px 50px -24px rgba(11,18,32,.45)}
   .tile img{width:100%;height:100%}
   .ladder{display:flex;align-items:flex-end;gap:20px}
   .ladder figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:8px}
   .ladder img{border-radius:22%}
   .ladder figcaption{font-family:var(--mono);font-size:10px;color:var(--ink-2)}
-  .caption{margin:26px 0 0;font-size:14px;color:var(--ink-2);max-width:38em}
+  .caption{margin:26px 0 0;font-size:14px;color:var(--ink-2);max-width:40em}
 
   .grid2{display:grid;grid-template-columns:1fr 1fr;gap:28px}
   .grid2 .stage{padding:34px}
   .grid2 img{width:100%}
 
-  .anatomy{display:grid;grid-template-columns:300px 1fr;gap:56px;align-items:center}
-  .anatomy .tile{width:300px;height:300px;border-radius:68px}
+  .anatomy{display:grid;grid-template-columns:320px 1fr;gap:56px;align-items:center}
   .anatomy dl{margin:0;display:grid;grid-template-columns:96px 1fr;gap:16px 22px}
   .anatomy dt{font-family:var(--mono);font-size:11px;color:var(--ink-2);padding-top:4px}
   .anatomy dd{margin:0;font-size:15px;color:var(--ink-2)}
   .anatomy dd b{color:var(--ink);font-weight:600}
 
-  .swatches{display:grid;grid-template-columns:repeat(5,1fr);gap:1px;background:var(--rule);border:1px solid var(--rule)}
+  .swatches{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--rule);border:1px solid var(--rule)}
   .sw{background:var(--card);padding:22px 20px 26px}
   .sw .chip{height:56px;border-radius:4px;margin-bottom:14px}
   .sw b{display:block;font-size:14px;margin-bottom:2px}
@@ -82,12 +81,13 @@
     .wrap{padding-left:24px;padding-right:24px}
     section.wrap{padding-top:64px;padding-bottom:64px}
     .cover{padding:32px 24px 28px}
-    .cover-line{font-size:24px}
+    .cover-line{font-size:26px}
     .cover-foot{flex-direction:column;align-items:flex-start;gap:10px}
     .ideas,.grid2,.rules,.anatomy{grid-template-columns:1fr}
     .idea{border-right:0;border-bottom:1px solid var(--rule);padding-right:0}
     .stage{padding:26px}
     .swatches{grid-template-columns:1fr 1fr}
+    .tile{width:240px;height:240px}
   }
 </style>
 </head>
@@ -95,18 +95,18 @@
 
 <header class="cover" id="cover">
   <div class="cover-top">
-    <div class="mono">dsh-invest · brand mark 002</div>
-    <div class="mono">2026-11-30 · 大烧货<br>已定方向</div>
+    <div class="mono">dsh-invest · brand mark 003</div>
+    <div class="mono">2026-11-30 · 大烧货<br>越烧越旺</div>
   </div>
   <div class="cover-main">
     <img class="cover-lock" src="lockups/lockup-paper.svg" alt="大烧货 dsh-invest">
     <div>
-      <p class="cover-line">名字是模型起的，火是我们点的。</p>
-      <p class="cover-sub">「烧」的火字旁是火红色；蓝的那块不动，红的那截在烧，飘走的两块是烧掉的 token。</p>
+      <p class="cover-line">烧得越旺，涨得越高。</p>
+      <p class="cover-sub">一把火，火里烧出铜钱。铜钱成串，一路往上冒——烧到哪儿，钱就到哪儿。</p>
     </div>
   </div>
   <div class="cover-foot">
-    <div class="mono">标记 / 一枚 token 在烧<br>字标 / 大烧货（思源宋体 Heavy，火字旁转红）<br>锁合 / 图标 + 字标 + dsh-invest</div>
+    <div class="mono">标记 / 火烧旺了，铜钱往上冒<br>字标 / 大烧货（思源宋体 Heavy，火字旁转红）<br>标语 / 越烧越旺</div>
     <div class="mono">assets/brand</div>
   </div>
 </header>
@@ -115,19 +115,19 @@
   <div class="sec-head"><h2>三个决定</h2><div class="mono">the idea</div></div>
   <div class="ideas">
     <div class="idea">
-      <h3>名字照用，不洗白</h3>
-      <p>模型把 dsh 读成「大烧货」，这个误读已经在中文 AI 圈传开。品牌不去纠正它，直接把三个字做成字标。</p>
+      <h3>名字照用</h3>
+      <p>模型把 dsh 读成「大烧货」，这个误读在中文 AI 圈传开了。三个字直接做成字标，火字旁单独上色。</p>
       <span class="mono">dsh → 大烧货</span>
     </div>
     <div class="idea">
-      <h3>火字旁是真的火</h3>
-      <p>「烧」本来就是火字旁。把左边的火写成烧红，右边的尧保持墨色；一个字，两个温度。</p>
-      <span class="mono">火 = #F0442A</span>
+      <h3>火烧旺了，铜钱往上冒</h3>
+      <p>火里先烧出铜钱，铜钱成串冲出来，越往上越小、越往上越高。烧的结果全在火里，一眼能看见。</p>
+      <span class="mono">铜钱 = 结果</span>
     </div>
     <div class="idea">
-      <h3>飘走的是 token</h3>
-      <p>火苗上方的两块方块，和标记里的方块是同一个形状。烧掉的不是钱，是一块一块的 token；剩下的蓝色，是你的本金。</p>
-      <span class="mono">block = token</span>
+      <h3>一串铜钱，就是一条上涨的路</h3>
+      <p>铜钱从火焰底部出发，斜着往右上走。整枚标记的重心跟着往上抬，火越旺，路越高。</p>
+      <span class="mono">↗ 上涨</span>
     </div>
   </div>
 </section>
@@ -137,27 +137,27 @@
 <section class="wrap" id="mark">
   <div class="sec-head"><h2>标记</h2><div class="mono">the mark</div></div>
   <div class="anatomy">
-    <img class="tile" src="marks/token-fire-dark.svg" alt="大烧货标记：一枚 token 在烧">
+    <img class="tile" src="marks/shaohuo-dark.svg" alt="大烧货标记：火烧旺了，铜钱往上冒">
     <dl>
-      <dt>蓝块</dt><dd><b>本金。</b>不动的那一段。标记里最稳的一块颜色，也是唯一没有火的部分。</dd>
-      <dt>红顶</dt><dd><b>正在烧的那一段。</b>它是压在蓝块上的 token——烧完就没了，蓝块还在。</dd>
-      <dt>火苗</dt><dd>从红顶升起来，向左收一个缺口——像火，不像叶子。</dd>
-      <dt>两块方块</dt><dd><b>烧掉的 token。</b>和主体同一个圆角，只是缩小、飘走。</dd>
-      <dt>三种尺寸</dt><dd>16px 换简化版（去掉方块、加粗火苗）；32px 起用完整版。</dd>
+      <dt>火焰</dt><dd><b>一把火。</b>从左下往右上斜着烧，火舌收口，火气足，火在动。</dd>
+      <dt>铜钱</dt><dd><b>烧出来的东西。</b>古钱的方孔对应 token 的方块；先烧成金色，再一枚一枚冒出来。</dd>
+      <dt>一串</dt><dd>五枚，越往上越小，斜着排成一条向上的路。</dd>
+      <dt>颜色</dt><dd>火红 + 足金。红红火火，金就是结果。</dd>
+      <dt>尺寸</dt><dd>16px 换简化版（三枚铜钱、去掉方孔）；32px 起用完整版。</dd>
     </dl>
   </div>
 
   <div class="row" style="margin-top:56px">
-    <img class="tile" src="marks/token-fire-dark.svg" alt="深色">
     <div class="ladder">
-      <figure><img src="marks/token-fire-dark.svg" width="64" height="64" alt=""><figcaption>64</figcaption></figure>
-      <figure><img src="marks/token-fire-dark.svg" width="48" height="48" alt=""><figcaption>48</figcaption></figure>
-      <figure><img src="marks/token-fire-dark.svg" width="32" height="32" alt=""><figcaption>32</figcaption></figure>
-      <figure><img src="marks/token-fire-16.svg" width="16" height="16" alt=""><figcaption>16</figcaption></figure>
-      <figure><img src="marks/token-fire-paper.svg" width="64" height="64" alt=""><figcaption>纸面</figcaption></figure>
+      <figure><img src="marks/shaohuo-dark.svg" width="96" height="96" alt=""><figcaption>96</figcaption></figure>
+      <figure><img src="marks/shaohuo-dark.svg" width="64" height="64" alt=""><figcaption>64</figcaption></figure>
+      <figure><img src="marks/shaohuo-dark.svg" width="48" height="48" alt=""><figcaption>48</figcaption></figure>
+      <figure><img src="marks/shaohuo-dark.svg" width="32" height="32" alt=""><figcaption>32</figcaption></figure>
+      <figure><img src="marks/shaohuo-16.svg" width="16" height="16" alt=""><figcaption>16</figcaption></figure>
+      <figure><img src="marks/shaohuo-paper.svg" width="64" height="64" alt=""><figcaption>纸面</figcaption></figure>
     </div>
   </div>
-  <p class="caption">深色是默认：插件图标、favicon、侧栏。纸面版用于白底文档；它自带一张白卡，所以贴在任何底上都不会散。</p>
+  <p class="caption">深色是默认：插件图标、favicon、侧栏。纸面版自带白卡与发丝边，贴在白底文档上不会散。</p>
 </section>
 
 <hr>
@@ -166,13 +166,13 @@
   <div class="sec-head"><h2>字标</h2><div class="mono">the wordmark</div></div>
   <div class="stage">
     <img class="wm" src="lockups/wordmark-paper.svg" alt="大烧货字标">
-    <p class="caption">思源宋体 Heavy，字距收紧。只有「烧」的火字旁换成烧红，其余保持墨色；火苗右上方漂着两块 token。</p>
+    <p class="caption">思源宋体 Heavy，字距收紧。只有「烧」的火字旁换成火红，其余保持墨色；火苗右上方冒两枚铜钱。</p>
   </div>
   <div class="grid2" style="margin-top:28px">
     <div class="stage"><img src="lockups/lockup-paper.svg" alt="纸面锁合"></div>
     <div class="stage dark"><img src="lockups/lockup-dark.svg" alt="深色锁合"></div>
   </div>
-  <p class="caption">锁合：图标管识别，字标管复述，dsh-invest 是包名与仓库名，永远排在字标下面一行。标语只在有空间时出现。</p>
+  <p class="caption">锁合：图标管识别，字标管复述，dsh-invest 是包名与仓库名，永远排在字标下面一行；「越烧越旺」压在最底下。</p>
 </section>
 
 <hr>
@@ -181,12 +181,11 @@
   <div class="sec-head"><h2>颜色</h2><div class="mono">palette</div></div>
   <div class="swatches">
     <div class="sw"><div class="chip" style="background:#0B1220"></div><b>墨</b><span>#0B1220</span></div>
-    <div class="sw"><div class="chip" style="background:#4D6BFE"></div><b>DeepSeek 蓝</b><span>#4D6BFE</span></div>
-    <div class="sw"><div class="chip" style="background:#F0442A"></div><b>烧红</b><span>#F0442A</span></div>
-    <div class="sw"><div class="chip" style="background:#FFB020"></div><b>火星</b><span>#FFB020</span></div>
+    <div class="sw"><div class="chip" style="background:#E8321C"></div><b>火红</b><span>#E8321C</span></div>
+    <div class="sw"><div class="chip" style="background:#F5C542"></div><b>足金</b><span>#F5C542</span></div>
     <div class="sw"><div class="chip" style="background:#F3F5F9;border:1px solid #D3DAE7"></div><b>纸</b><span>#F3F5F9</span></div>
   </div>
-  <p class="caption">只有火：红是烧，琥珀是火星。红在 A 股是涨，在这里是烧——两者都指向「旺」，这正是「大烧货」的语气。</p>
+  <p class="caption">火红配足金，年画的路子：红是火，金是结果。整套标记只用这两支暖色，其余交给墨与纸。</p>
 </section>
 
 <hr>
@@ -195,20 +194,20 @@
   <div class="sec-head"><h2>用法</h2><div class="mono">rules</div></div>
   <div class="rules">
     <ul>
-      <li><b>图标只出现一次。</b>一个界面里不要重复放火苗；它不是装饰。</li>
-      <li><b>字标最小宽度 240px。</b>再小就只剩三个黑块，火字旁会糊。</li>
-      <li><b>不要给火苗加渐变。</b>烧红是平的，火才有重量。</li>
+      <li><b>图标只出现一次。</b>一个界面里不要重复放火苗；火苗只当招牌用，不当装饰。</li>
+      <li><b>字标最小宽度 240px。</b>再小火字旁会糊，铜钱会变成点。</li>
+      <li><b>火红平涂。</b>不加渐变、不加发光，火才有重量。</li>
     </ul>
     <ul>
-      <li><b>不要旋转、不要镜像。</b>火苗向左收口，翻过来就成了一片叶子。</li>
-      <li><b>不要换蓝块的颜色。</b>蓝块是本金，它一变，话就变了。</li>
-      <li><b>深色底用深色锁合。</b>不要用反相，红色会变脏。</li>
+      <li><b>铜钱保持金色。</b>换成别的颜色，火就烧空了。</li>
+      <li><b>不要旋转、不要镜像。</b>铜钱一路向右上走，翻过来就成了跌。</li>
+      <li><b>深色底用深色锁合。</b>反相会让红色发脏。</li>
     </ul>
   </div>
 </section>
 
 <footer class="wrap">
-  <div class="mono">brand proposal 002 · 大烧货<br>2026-11-30 · LinXueyuanStdio</div>
+  <div class="mono">brand proposal 003 · 大烧货<br>2026-11-30 · LinXueyuanStdio</div>
   <div class="mono">图标 / 字标 / 锁合已出<br>下一步：替换 icon.svg 与 README 头图</div>
 </footer>
 
