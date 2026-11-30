@@ -502,7 +502,17 @@ export type {
   SceneSample,
 } from './shared/invest/scene.ts';
 export type { LocalizedText } from './shared/locale.ts';
-export type { InvestScheduleService, ScheduleDetail, ScheduleView } from './host/schedule/index.ts';
+export type {
+  DrivenSchedule,
+  InvestScheduleService,
+  ScheduleChild,
+  ScheduleDetail,
+  ScheduleOutcome,
+  ScheduleRunView,
+  ScheduleSettledInput,
+  ScheduleStatus,
+  ScheduleView,
+} from './host/schedule/index.ts';
 
 
 /** 宿主 webServer 的最小结构切面(只用到 register / registerUpgrade / getOrigin)。 */
