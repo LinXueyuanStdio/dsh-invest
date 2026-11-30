@@ -155,7 +155,6 @@ const DEEPEN_TIMEOUT_MS = 20_000;
  * （一次目录请求）；几十个源同时打上游会占满宿主的出站并发，把当前图的 history
  * 挤到好几秒后（实测 9.6s → 0.8s）。先让首屏 bar 落地，再让目录预取进场。
  */
-const DEFERRED_PROVIDER_WARM_MS = 1_500;
 
 /** 画线没有颜色时的落笔色。与宿主主色接近,但不依赖主题令牌(画在 canvas 里)。 */
 const DEFAULT_DRAWING_COLOR = '#2962ff';
@@ -357,8 +356,7 @@ export interface VelaControllerOptions {
   /**
    * 只服务标的搜索、不参与当前图取数的源。
    *
-   * 不在挂载时登记：先让当前图的 bar 落地，再让它们的目录索引进场（见
-   * {@link DEFERRED_PROVIDER_WARM_MS}）。用户提前打开搜索会立刻登记。
+   * 不在页面加载时登记；用户打开标的搜索时才登记，避免几十个源同时拉目录。
    */
   readonly deferredProviders?: readonly string[];
   /** 脚本引擎工厂表,key 是语言 id。 */
@@ -542,25 +540,13 @@ export function createVelaController(
       currentCell().chart.data.registerProvider(key, providerFactoryOf(key)());
     }
   };
-  /** 只服务标的搜索、不参与当前图取数的源;等首屏 bar 落地后再登记。 */
+  /** 只服务标的搜索、不参与当前图取数的源；打开搜索时才登记。 */
   const deferredProviders = new Set<string>();
-  let deferredWarmTimer: ReturnType<typeof setTimeout> | undefined;
-  const stopDeferredWarm = (): void => {
-    if (deferredWarmTimer === undefined) return;
-    clearTimeout(deferredWarmTimer);
-    deferredWarmTimer = undefined;
-  };
   const warmDeferredProviders = (): void => {
-    stopDeferredWarm();
     if (destroyed || deferredProviders.size === 0) return;
     const providers = [...deferredProviders];
     deferredProviders.clear();
     registerAll(providers);
-  };
-  const scheduleDeferredWarm = (): void => {
-    stopDeferredWarm();
-    if (destroyed || !mounted || deferredProviders.size === 0) return;
-    deferredWarmTimer = setTimeout(warmDeferredProviders, DEFERRED_PROVIDER_WARM_MS);
   };
   for (const providerId of options.deferredProviders ?? []) {
     const key = providerId.trim();
@@ -974,8 +960,6 @@ export function createVelaController(
       });
       symbolLabels.refresh();
       mounted = true;
-      // 只服务搜索的源：先让这次 load 的 bar 走完，再让目录预取进场。
-      scheduleDeferredWarm();
       /*
        * 插件贡献：注册表里的东西在这里接上 Vela，之后表变了就增量同步并重投影。
        * 失败只该让某一条缺席 —— adapter 内部已逐条隔离。
@@ -1504,7 +1488,6 @@ export function createVelaController(
       predictionLegendRoot?.remove();
       predictionLegendRoot = undefined;
       predictionLegendModel = undefined;
-      stopDeferredWarm();
       if (predictionSyncTimer !== undefined) {
         clearTimeout(predictionSyncTimer);
         predictionSyncTimer = undefined;
@@ -1623,7 +1606,6 @@ export function createVelaController(
         const key = providerId.trim();
         if (key !== '' && !registeredProviders.has(key)) deferredProviders.add(key);
       }
-      scheduleDeferredWarm();
     },
 
     refreshContributions() {
