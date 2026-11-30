@@ -7,14 +7,14 @@
  */
 
 import type { ClockSchedule } from 'dsh-invest-executor-clock';
-import {
-  instantOf,
-  type ScheduleDeclarationChild,
-  type ScheduleDeclarationLike,
-  type ScheduleDeclarationRun,
-  type ScheduleDeclarationStatus,
-  type ScheduleDeclarationText,
-} from '../schedule-declaration.ts';
+import type { LocalizedText } from '../../shared/locale.ts';
+import { instantOf } from '../schedule/instant.ts';
+import type {
+  ScheduleChild,
+  ScheduleProjection,
+  ScheduleRunView,
+  ScheduleStatus,
+} from '../schedule/types.ts';
 import type { ExecutorSessionSchedulerStatus } from './executor-session-runtime.ts';
 
 /** 装配侧只用到 host 的这一个读数。 */
@@ -27,14 +27,14 @@ export interface ExecutorScheduleStack {
   readonly host: ExecutorScheduleHost;
 }
 
-const TITLE: ScheduleDeclarationText = { zh: '执行会话调度', en: 'Executor session schedules' };
-const CADENCE: ScheduleDeclarationText = {
+const TITLE: LocalizedText = { zh: '执行会话调度', en: 'Executor session schedules' };
+const CADENCE: LocalizedText = {
   zh: '每个执行会话按自身策略',
   en: 'Per executor session policy',
 };
 
 /** 调度规则的展示文本。 */
-function scheduleText(schedule: ClockSchedule | undefined): ScheduleDeclarationText {
+function scheduleText(schedule: ClockSchedule | undefined): LocalizedText {
   if (schedule === undefined) return { zh: '没有调度', en: 'No schedule' };
   if (schedule.kind === 'every') {
     const minutes = schedule.everyMs / 60_000;
@@ -48,18 +48,18 @@ function scheduleText(schedule: ClockSchedule | undefined): ScheduleDeclarationT
 }
 
 /** 状态映射：clock 的 stopped 对应 ended，其余在跑。 */
-function statusOf(status: ExecutorSessionSchedulerStatus['status']): ScheduleDeclarationStatus {
+function statusOf(status: ExecutorSessionSchedulerStatus['status']): ScheduleStatus {
   return status === 'stopped' ? 'ended' : 'active';
 }
 
 /** 一条会话的运行摘要；只保留最近一次 tick。 */
-function runOf(status: ExecutorSessionSchedulerStatus): ScheduleDeclarationRun | undefined {
+function runOf(status: ExecutorSessionSchedulerStatus): ScheduleRunView | undefined {
   const at = instantOf(status.lastAt);
   return at === undefined ? undefined : { at, ok: true };
 }
 
 /** 一条会话的子项。 */
-function childOf(root: string, status: ExecutorSessionSchedulerStatus): ScheduleDeclarationChild {
+function childOf(root: string, status: ExecutorSessionSchedulerStatus): ScheduleChild {
   const nextAt = instantOf(status.nextAt);
   const lastRun = runOf(status);
   return {
@@ -80,9 +80,9 @@ function childOf(root: string, status: ExecutorSessionSchedulerStatus): Schedule
  */
 export function executorSchedulesDeclaration(
   stacks: () => Iterable<readonly [string, ExecutorScheduleStack]>,
-): ScheduleDeclarationLike {
-  const children = (): readonly ScheduleDeclarationChild[] => {
-    const out: ScheduleDeclarationChild[] = [];
+): ScheduleProjection {
+  const children = (): readonly ScheduleChild[] => {
+    const out: ScheduleChild[] = [];
     for (const [root, stack] of stacks()) {
       for (const status of stack.host.schedulerStatuses()) out.push(childOf(root, status));
     }
@@ -91,6 +91,7 @@ export function executorSchedulesDeclaration(
   return {
     id: 'core:executor-schedules',
     owner: 'dsh-invest',
+    origin: 'built-in',
     title: TITLE,
     cadence: CADENCE,
     status: () => 'active',
@@ -104,7 +105,7 @@ export function executorSchedulesDeclaration(
       return instantOf(next);
     },
     lastRun: () => {
-      let latest: ScheduleDeclarationRun | undefined;
+      let latest: ScheduleRunView | undefined;
       for (const child of children()) {
         const run = child.lastRun;
         if (run === undefined) continue;

@@ -9,24 +9,24 @@
  */
 
 import type { CatalogCadence, CatalogSlotDecl, CatalogSlotState } from '../../shared/invest/catalog.ts';
-import {
-  instantOf,
-  type ScheduleDeclarationChild,
-  type ScheduleDeclarationLike,
-  type ScheduleDeclarationRun,
-  type ScheduleDeclarationStatus,
-  type ScheduleDeclarationText,
-} from '../schedule-declaration.ts';
+import type { LocalizedText } from '../../shared/locale.ts';
+import { instantOf } from '../schedule/instant.ts';
+import type {
+  ScheduleChild,
+  ScheduleProjection,
+  ScheduleRunView,
+  ScheduleStatus,
+} from '../schedule/types.ts';
 import type { CatalogService } from './service.ts';
 
-const TITLE: ScheduleDeclarationText = { zh: '目录自动更新', en: 'Catalog refresh' };
-const CADENCE: ScheduleDeclarationText = {
+const TITLE: LocalizedText = { zh: '目录自动更新', en: 'Catalog refresh' };
+const CADENCE: LocalizedText = {
   zh: '按市场节奏：收盘后 / 1 天',
   en: 'Per market: after close / 1d',
 };
 
 /** 节奏的展示文本。 */
-function cadenceText(cadence: CatalogCadence): ScheduleDeclarationText {
+function cadenceText(cadence: CatalogCadence): LocalizedText {
   if (cadence.kind === 'static') return { zh: '静态，不自动刷新', en: 'Static, no auto refresh' };
   if (cadence.kind === 'demand') return { zh: '按需刷新', en: 'On demand' };
   if (cadence.kind === 'daily') {
@@ -42,7 +42,7 @@ function cadenceText(cadence: CatalogCadence): ScheduleDeclarationText {
 }
 
 /** 一个 slot 的运行摘要。 */
-function runOf(slot: CatalogSlotState | undefined): ScheduleDeclarationRun | undefined {
+function runOf(slot: CatalogSlotState | undefined): ScheduleRunView | undefined {
   if (slot === undefined) return undefined;
   const at = instantOf(slot.indexedAt);
   if (at === undefined) return undefined;
@@ -55,10 +55,10 @@ function runOf(slot: CatalogSlotState | undefined): ScheduleDeclarationRun | und
 }
 
 /** 一个 slot 的声明子项。 */
-function childOf(declaration: CatalogSlotDecl, slot: CatalogSlotState | undefined): ScheduleDeclarationChild {
+function childOf(declaration: CatalogSlotDecl, slot: CatalogSlotState | undefined): ScheduleChild {
   const nextAt = instantOf(slot?.nextRefreshAt);
   const lastRun = runOf(slot);
-  const detail: ScheduleDeclarationText = slot === undefined
+  const detail: LocalizedText = slot === undefined
     ? { zh: '等待首次刷新', en: 'Waiting for first refresh' }
     : slot.generation <= 0
       ? slot.state === 'failed'
@@ -91,7 +91,7 @@ function childOf(declaration: CatalogSlotDecl, slot: CatalogSlotState | undefine
  * @param catalog - 目录服务面。
  * @returns 声明；读取时现查 slot 声明与状态。
  */
-export function catalogScheduleDeclaration(catalog: CatalogService): ScheduleDeclarationLike {
+export function catalogScheduleDeclaration(catalog: CatalogService): ScheduleProjection {
   // 一次列表会问 status / nextAt / lastRun / children；1 秒内复用同一份快照。
   let cachedAt = 0;
   let cachedDecls: readonly CatalogSlotDecl[] = [];
@@ -111,6 +111,7 @@ export function catalogScheduleDeclaration(catalog: CatalogService): ScheduleDec
   return {
     id: 'core:catalog:refresh',
     owner: 'dsh-invest',
+    origin: 'built-in',
     title: TITLE,
     cadence: CADENCE,
     status: () => {
@@ -127,7 +128,7 @@ export function catalogScheduleDeclaration(catalog: CatalogService): ScheduleDec
       return instantOf(next);
     },
     lastRun: () => {
-      let latest: ScheduleDeclarationRun | undefined;
+      let latest: ScheduleRunView | undefined;
       for (const slot of catalog.slots()) {
         const run = runOf(slot);
         if (run === undefined) continue;
