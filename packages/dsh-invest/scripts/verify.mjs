@@ -277,7 +277,7 @@ check(
   '404 响应里的路由清单与构建期生成的 ROUTE_INDEX 同长',
   `${json(missing)?.error?.routes?.length} vs ${host.ROUTE_INDEX.length}`,
 );
-for (const key of ['GET /dsh-invest/executor-sessions', 'POST /dsh-invest/trading/orders', 'GET /dsh-invest/scenes', 'GET /dsh-invest/datasets', 'GET /dsh-invest/router/query']) {
+for (const key of ['GET /dsh-invest/executor-sessions', 'POST /dsh-invest/trading/accounts', 'GET /dsh-invest/scenes', 'GET /dsh-invest/datasets', 'GET /dsh-invest/router/query']) {
   check(json(missing)?.error?.routes?.includes(key), `路由清单包含 ${key}`, JSON.stringify(json(missing)?.error?.routes));
 }
 check(

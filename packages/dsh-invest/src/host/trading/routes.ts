@@ -236,58 +236,6 @@ export async function handleTradingRoute(
       return true;
     }
 
-    if (path === '/backtest/sessions') {
-      if (method !== 'POST') {
-        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
-        return true;
-      }
-      if (options.backtestEngines === undefined) {
-        send(res, 503, { code: 'not-implemented', message: '这个部署没有接回测引擎。' });
-        return true;
-      }
-      const body = await readJson(req);
-      if (!body.ok) {
-        send(res, 400, { code: 'bad-args', message: body.message });
-        return true;
-      }
-      const raw = typeof body.value === 'object' && body.value !== null && !Array.isArray(body.value)
-        ? body.value as Record<string, unknown>
-        : {};
-      const textOf = (value: unknown): string => typeof value === 'string' ? value.trim() : '';
-      const strategyId = textOf(raw['strategyId']);
-      const name = textOf(raw['name']);
-      const instrumentId = textOf(raw['instrumentId']);
-      const sources = Array.isArray(raw['sources'])
-        ? raw['sources'].filter((source): source is string => typeof source === 'string' && source.trim() !== '')
-        : [];
-      const bars = Array.isArray(raw['bars']) ? raw['bars'] : [];
-      const initialCash = typeof raw['initialCash'] === 'number' && Number.isFinite(raw['initialCash']) ? raw['initialCash'] : 0;
-      if (strategyId === '' || name === '' || sources.length === 0 || bars.length < 2 || initialCash <= 0) {
-        send(res, 400, { code: 'bad-args', message: 'strategyId、name、sources、bars(至少两根)和 initialCash 都必填。' });
-        return true;
-      }
-      const engine = options.backtestEngines.find(sources);
-      if (engine === undefined) {
-        send(res, 404, { code: 'engine-not-found', message: '没有引擎覆盖这组数据源。' });
-        return true;
-      }
-      // 引擎先跑完再建 Executor Session:计算失败时不会留下一条没有绩效的空 Executor Session。
-      const result = await engine.run({ sources, bars: bars as never, initialCash });
-      const slug = textOf(raw['slug']);
-      const created = await runtime.createBacktestExecutorSession({
-        strategyId,
-        name,
-        ...(slug === '' ? {} : { slug }),
-        ...(instrumentId === '' ? {} : { instrumentId }),
-        initialCash,
-        sourceId: sources[0]!.toLowerCase(),
-        bars: bars as never,
-        result,
-      });
-      send(res, 200, created);
-      return true;
-    }
-
     if (path === '/backtest/estimate') {
       if (method !== 'POST') {
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });

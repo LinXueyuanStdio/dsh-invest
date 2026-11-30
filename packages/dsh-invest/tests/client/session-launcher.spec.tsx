@@ -99,6 +99,7 @@ function api(overrides: Record<string, unknown> = {}): TradingApi {
     async estimateBacktest() { return { feeBps: 10, slippageBps: 5, fundingBps: 0, asOf: 1 }; },
     async readBars() { return BARS; },
     async runBacktest() { return RESULT; },
+    async createExecutorBacktest() { return { executorSessionId: 'es_b1' }; },
     async createExecutorSession() { return { id: 'session-new' }; },
     async startExecutorSession() { return { id: 'session-new' }; },
     ...overrides,
@@ -432,41 +433,35 @@ describe('ExecutorSessionLauncher', () => {
   });
 
   test('persists a backtest as an executor session with the selected date window and opens it', async () => {
-    const runBacktestAsExecutorSession = vi.fn(async () => ({ executorSession: { id: 'session-b1' }, result: RESULT }));
+    const createExecutorBacktest = vi.fn(async () => ({ executorSessionId: 'es_b1' }));
     const runBacktest = vi.fn(async () => RESULT);
     const onStarted = vi.fn();
     const onClose = vi.fn();
     const readBars = vi.fn(async () => BARS);
-    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ runBacktestAsExecutorSession, runBacktest, readBars })} strategy={strategyOf()} onClose={onClose} onStarted={onStarted} />);
+    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ createExecutorBacktest, runBacktest, readBars })} strategy={strategyOf()} onClose={onClose} onStarted={onStarted} />);
     await flush(() => {});
     await toBacktest(view);
     await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
-    // 时间范围真的随行情请求发出去,不是只画在表单里。
     expect(readBars).toHaveBeenCalledWith(expect.objectContaining({
       venue: 'binance', ticker: 'BTCUSDT', timeframe: '1h', limit: 1000,
       from: expect.any(Number), to: expect.any(Number),
     }));
-    const barsCall = readBars.mock.calls[0] as unknown as [unknown, { from: number; to: number }] | undefined;
-    expect(barsCall).toBeDefined();
-    expect(runBacktestAsExecutorSession).toHaveBeenCalledWith({
-      // 回测没有账户:标的来自策略账户的白名单,引擎结果写进 result.json。
-      strategyId: 'p1', name: 'Main · Backtest 1', instrumentId: 'BTC/USDT',
-      sources: ['BINANCE'], bars: BARS, initialCash: 10000,
-    });
-    expect(runBacktest).not.toHaveBeenCalled();
-    expect(onStarted).toHaveBeenCalledWith('session-b1');
+    expect(runBacktest).toHaveBeenCalledWith(expect.objectContaining({ sources: ['BINANCE'], initialCash: 10000 }));
+    expect(createExecutorBacktest).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'Main · Backtest 1', strategyId: 'p1', engineId: 'builtin:simple',
+      initialCash: 10000, finalEquity: 11000, pnl: 1000, pnlPct: 10,
+    }));
+    expect(onStarted).toHaveBeenCalledWith('es_b1');
     expect(onClose).toHaveBeenCalled();
-    expect(view.text()).not.toContain('trading.backtest.finalEquity');
     view.unmount();
   });
 
   test('persists a backtest as a JSONL session when the host exposes createExecutorBacktest', async () => {
     const runBacktest = vi.fn(async () => RESULT);
     const createExecutorBacktest = vi.fn(async () => ({ executorSessionId: 'es_b1' }));
-    const runBacktestAsExecutorSession = vi.fn();
     const onStarted = vi.fn();
     const onClose = vi.fn();
-    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ runBacktest, createExecutorBacktest, runBacktestAsExecutorSession })} strategy={strategyOf()} onClose={onClose} onStarted={onStarted} />);
+    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ runBacktest, createExecutorBacktest })} strategy={strategyOf()} onClose={onClose} onStarted={onStarted} />);
     await flush(() => {});
     await toBacktest(view);
     await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
@@ -475,30 +470,15 @@ describe('ExecutorSessionLauncher', () => {
       name: 'Main · Backtest 1', strategyId: 'p1', engineId: 'builtin:simple',
       initialCash: 10000, finalEquity: 11000, pnl: 1000, pnlPct: 10,
     }));
-    expect(runBacktestAsExecutorSession).not.toHaveBeenCalled();
     expect(onStarted).toHaveBeenCalledWith('es_b1');
     expect(onClose).toHaveBeenCalled();
     view.unmount();
   });
 
-  test('keeps a transient result only when the host has no persist route', async () => {
-    const runBacktest = vi.fn(async () => RESULT);
-    const onStarted = vi.fn();
-    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ runBacktest })} strategy={strategyOf()} onClose={vi.fn()} onStarted={onStarted} />);
-    await flush(() => {});
-    await toBacktest(view);
-    await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
-    expect(runBacktest).toHaveBeenCalled();
-    expect(view.text()).toContain('trading.backtest.finalEquity');
-    // 旧 host 没有持久化路由:没有 Executor Session 可打开,只能留在弹窗里。
-    expect(onStarted).not.toHaveBeenCalled();
-    view.unmount();
-  });
-
   test('keeps the dialog open and surfaces a persist failure', async () => {
-    const runBacktestAsExecutorSession = vi.fn(async () => { throw new Error('slug-taken'); });
+    const createExecutorBacktest = vi.fn(async () => { throw new Error('slug-taken'); });
     const onStarted = vi.fn();
-    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ runBacktestAsExecutorSession })} strategy={strategyOf()} onClose={vi.fn()} onStarted={onStarted} />);
+    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ createExecutorBacktest })} strategy={strategyOf()} onClose={vi.fn()} onStarted={onStarted} />);
     await flush(() => {});
     await toBacktest(view);
     await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
@@ -526,7 +506,7 @@ describe('ExecutorSessionLauncher', () => {
     await flush(() => {});
     const noBarApi = noRun;
     await toBacktest(noBarApi);
-    // 既没有 runBacktest 也没有 runBacktestAsExecutorSession:无法开始。
+    // 没有 runBacktest:无法开始。
     expect((noRun.query('.dsh-invest-session-start') as HTMLButtonElement).disabled).toBe(true);
     noRun.unmount();
 
@@ -543,12 +523,6 @@ describe('ExecutorSessionLauncher', () => {
     expect((noInstrument.query('.dsh-invest-session-start') as HTMLButtonElement).disabled).toBe(true);
     noInstrument.unmount();
 
-    const negative = mountDialog(<ExecutorSessionLauncher t={t} api={api({ async runBacktest() { return { ...RESULT, finalEquity: 0.5, pnl: -0.5, pnlPct: -50, cost: {} }; } })} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
-    await flush(() => {});
-    await toBacktest(negative);
-    await flush(() => { (negative.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
-    expect(negative.query('[data-tone="down"]')).not.toBeNull();
-    negative.unmount();
   });
 
   test('explains missing sources and instrument in the validation list', async () => {

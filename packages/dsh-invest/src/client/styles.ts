@@ -5750,135 +5750,6 @@ const CSS = `
   color: var(--dsw-alias-label-primary, inherit);
 }
 
-/*
- * Executor Session 身份条:名称/状态/标签一行,路径与 Started/账户/引擎一行。
- * 状态色只染左侧的 mark:data-status 是这一块的唯一状态入口,
- * 胶囊自己已经有 tone(见 .dsh-invest-status)。
- */
-.dsh-invest-session-context {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  padding: 12px 13px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 9px;
-  background: var(--dsw-alias-bg-layer-1, transparent);
-}
-
-.dsh-invest-session-ident-body {
-  display: grid;
-  flex: 1 1 0;
-  gap: 4px;
-  min-width: 0;
-}
-
-.dsh-invest-session-name {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.dsh-invest-session-name strong {
-  overflow: hidden;
-  font-size: 14px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.dsh-invest-session-tag {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 6px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 5px;
-  color: var(--dsw-alias-label-secondary, inherit);
-  font-size: 9.5px;
-  white-space: nowrap;
-}
-
-.dsh-invest-session-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  color: var(--dsw-alias-label-tertiary, inherit);
-  font-size: 10px;
-}
-
-.dsh-invest-session-facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 6px;
-  min-width: 0;
-}
-
-/*
- * 一张「事实」= 图标 + 一个已经翻译好的短词。账户/引擎/风控/Agent 都是这个形状,
- * 所以它们用同一套边距,读起来是一排而不是四段不同风格的文本。
- */
-.dsh-invest-session-fact {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  max-width: 100%;
-  box-sizing: border-box;
-  padding: 2px 6px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 5px;
-  color: var(--dsw-alias-label-secondary, inherit);
-  font-size: 9.5px;
-  line-height: 1.4;
-  white-space: nowrap;
-}
-
-.dsh-invest-session-fact > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.dsh-invest-session-fact-agent {
-  background: transparent;
-  font: inherit;
-  font-size: 9.5px;
-  cursor: pointer;
-}
-
-.dsh-invest-session-fact-agent:hover {
-  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12));
-}
-
-.dsh-invest-session-fact-agent[data-state='current'] {
-  border-color: var(--dsw-alias-state-success-secondary, currentColor);
-  color: var(--dsw-alias-state-success-primary, #067647);
-}
-
-.dsh-invest-session-fact-agent[data-state='other'] {
-  border-color: var(--dsw-alias-brand-text, var(--dsw-alias-border-l2, currentColor));
-  color: var(--dsw-alias-brand-text, var(--dsw-alias-label-secondary, inherit));
-}
-
-.dsh-invest-session-fact-agent[data-state='none'] {
-  border-style: dashed;
-  color: var(--dsw-alias-label-tertiary, inherit);
-}
-
-.dsh-invest-session-path {
-  color: var(--dsw-alias-label-secondary, inherit);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 9.5px;
-  overflow-wrap: anywhere;
-}
-
-.dsh-invest-session-path-actions {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 2px;
-}
-
 /* 卡片里的小图标按钮:方形、无底色,和文本路径同一行。 */
 .dsh-invest-session-card .dsh-invest-session-icon-button {
   display: inline-flex;
@@ -7029,20 +6900,6 @@ const CSS = `
   }
 
   /* 窄侧栏放不下「大图标 + 三行事实 + 两个按钮」:按钮整行落到下面,仍贴右。 */
-  .dsh-invest-session-context {
-    flex-wrap: wrap;
-  }
-
-  .dsh-invest-session-controls {
-    width: 100%;
-    margin-left: 0;
-  }
-
-  .dsh-invest-session-files-jump {
-    width: 100%;
-    margin-left: 0;
-  }
-
   .dsh-invest-session-controls button {
     flex: 1 1 auto;
   }
@@ -7059,12 +6916,6 @@ const CSS = `
 
   .dsh-invest-session-kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  /* 长 Executor Session 名换行,不靠省略号把「这条 Executor Session 叫什么」变成猜谜。 */
-  .dsh-invest-session-name strong {
-    white-space: normal;
-    overflow-wrap: anywhere;
   }
 
   .dsh-invest-session-feed-head,
