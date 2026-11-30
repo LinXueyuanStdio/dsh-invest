@@ -13,6 +13,7 @@
  * @module dsh-invest-provider-kalshi/host/ticker
  */
 
+import type { SymbolMatchContext } from 'dsh-invest';
 import { TICKER_MAX_LENGTH, TICKER_PATTERN } from '../shared/descriptor.ts';
 
 /**
@@ -34,7 +35,8 @@ export function parseTicker(raw: string): string | undefined {
  * @param symbol - 待判定的 ticker。
  * @returns 认得出时为 true。
  */
-export function acceptsKalshiTicker(symbol: string): boolean {
+export function acceptsKalshiTicker(symbol: string, context?: SymbolMatchContext): boolean {
+  if (context?.type !== undefined && context.type.trim().toLowerCase() !== 'prediction') return false;
   return parseTicker(symbol) !== undefined;
 }
 

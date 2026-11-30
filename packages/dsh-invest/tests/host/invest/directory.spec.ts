@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createInvestDirectory } from '../../../src/host/invest/directory.ts';
 import { createTestSources } from '../../helpers/source-registry.ts';
 import type { TestSource } from '../../helpers/source-registry.ts';
+import type { SymbolMatchContext } from '../../../src/shared/invest/manifest.ts';
 
 const text = (zh: string, en = zh) => ({ zh, en });
 
@@ -173,5 +174,23 @@ describe('裸标的的自动选源跳过 synthetic', () => {
     const directory = createInvestDirectory(registry);
     expect(directory.resolveHistoryCandidates!('BTCUSDT', 'D').map((one) => one.id))
       .toEqual(['binance-testnet']);
+  });
+});
+
+describe('结构化标的上下文', () => {
+  it('请求带的 market / type 原样传给 accepts', () => {
+    const seen: Array<{ market?: string; type?: string }> = [];
+    const registry = createTestSources();
+    registry.register(source('kalshi', venue('kalshi', ['D'], (ticker, context?: SymbolMatchContext) => {
+      seen.push(context ?? {});
+      return ticker === '559652';
+    })));
+    const directory = createInvestDirectory(registry);
+    const venues = directory.resolveHistoryCandidates!('kalshi:559652', 'D', {
+      market: 'prediction',
+      type: 'prediction',
+    });
+    expect(venues.map((one) => one.id)).toEqual(['kalshi']);
+    expect(seen.at(-1)).toEqual({ market: 'prediction', type: 'prediction' });
   });
 });

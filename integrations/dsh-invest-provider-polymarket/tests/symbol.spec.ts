@@ -29,6 +29,8 @@ describe('polymarket ticker 语法', () => {
 
   it('accepts 是纯谓词:认得出的为 true,其余为 false', () => {
     expect(acceptsPolymarketTicker('559652')).toBe(true);
+    expect(acceptsPolymarketTicker('559652', { type: 'prediction' })).toBe(true);
+    expect(acceptsPolymarketTicker('559652', { type: 'equity' })).toBe(false);
     expect(acceptsPolymarketTicker('BTCUSDT')).toBe(false);
   });
 });

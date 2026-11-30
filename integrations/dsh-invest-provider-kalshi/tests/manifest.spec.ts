@@ -99,6 +99,8 @@ describe('ticker 语法', () => {
     expect(parseTicker('./KXBTC')).toBeUndefined();
     expect(parseTicker('-KXBTC')).toBeUndefined();
     expect(acceptsKalshiTicker('KXBTCD-26NOV2817-T58999.99')).toBe(true);
+    expect(acceptsKalshiTicker('KXBTCD-26NOV2817-T58999.99', { type: 'prediction' })).toBe(true);
+    expect(acceptsKalshiTicker('KXBTCD-26NOV2817-T58999.99', { type: 'equity' })).toBe(false);
     expect(acceptsKalshiTicker('not a ticker')).toBe(false);
   });
 

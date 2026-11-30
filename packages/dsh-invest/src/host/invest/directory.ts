@@ -17,6 +17,7 @@ import type { PluginSourceInfo } from '../../shared/sources.ts';
 import type { Venue } from '../feed/venues.ts';
 import type { InvestSourcesRegistry } from '../sources/contracts.ts';
 import { parseInstrument, type MarketKey } from '../../shared/invest/identity.ts';
+import type { SymbolMatchContext } from '../../shared/invest/manifest.ts';
 import { supports, type VenueCaps } from '../../shared/invest/projection.ts';
 import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 
@@ -54,12 +55,12 @@ export interface InvestDirectory {
    * @param instrument - `VENUE:TICKER` 或裸 ticker。
    * @param vela - Vela 周期（`'D'` / `'W'` / `'M'` / `'60'` …），已由调用方翻译。
    */
-  resolveHistory(instrument: string, vela: string): HistoryResolution;
+  resolveHistory(instrument: string, vela: string, context?: SymbolMatchContext): HistoryResolution;
   /**
    * 所有覆盖 `instrument + 周期` 的 venue，按注册顺序；场景选择在 Router 里做。
    * 可选：旧测试替身没有它时 Router 退回 `resolveHistory`。
    */
-  resolveHistoryCandidates?(instrument: string, vela: string): readonly Venue[];
+  resolveHistoryCandidates?(instrument: string, vela: string, context?: SymbolMatchContext): readonly Venue[];
   /**
    * 结构化选源：venue 已定，ticker 与市场键分开给。
    *
@@ -67,7 +68,7 @@ export interface InvestDirectory {
    * @param ref - 身份（venue + ticker + 可选市场键）。
    * @param vela - Vela 周期。
    */
-  resolveHistoryRefCandidates?(ref: { readonly venue: string; readonly ticker: string; readonly market?: string }, vela: string): readonly Venue[];
+  resolveHistoryRefCandidates?(ref: { readonly venue: string; readonly ticker: string; readonly market?: string; readonly type?: string }, vela: string): readonly Venue[];
   /**
    * 能枚举标的的 venue；`venueId` 给了就只留那一个（不存在时返回空）。
    * @param venueId - 可选的 venue id。
@@ -148,17 +149,22 @@ export function createInvestDirectory(
     ticker: string,
     marketHint: string | undefined,
     vela: string,
+    context?: SymbolMatchContext,
   ): readonly Venue[] => {
+    const hint = marketHint ?? context?.market;
     const accepting = candidates.filter((venue) => {
-      const split = marketHint === undefined ? splitDeclaredMarket(venue, ticker) : { ticker, market: marketHint };
-      return venue.accepts?.(split.ticker) ?? true;
+      const split = hint === undefined ? splitDeclaredMarket(venue, ticker) : { ticker, market: hint };
+      return venue.accepts?.(split.ticker, {
+        ...context,
+        ...(split.market === undefined ? {} : { market: split.market }),
+      }) ?? true;
     });
     if (accepting.length === 0) return [];
     const resolution = timeframeOfVela(vela);
     return accepting.filter((venue) => {
       const caps = venue.caps as VenueCaps | undefined;
       if (caps?.history === undefined) return venue.timeframes.includes(vela);
-      const market = marketHint ?? marketOfRead(venue, ticker);
+      const market = hint ?? marketOfRead(venue, ticker);
       if (market === undefined || resolution === undefined) return false;
       return supports(caps, { kind: 'history', market, timeframe: resolution });
     });
@@ -178,7 +184,7 @@ export function createInvestDirectory(
       return venue === undefined ? undefined : { venue, ticker: parsed.symbol };
     },
 
-    resolveHistory(instrument, vela) {
+    resolveHistory(instrument, vela, context) {
       const parsed = parseInstrument(instrument);
       const ticker = parsed?.symbol ?? instrument.trim();
       const candidates = parsed === undefined
@@ -192,7 +198,10 @@ export function createInvestDirectory(
        */
       const accepting = candidates.filter((venue) => {
         const split = splitDeclaredMarket(venue, ticker);
-        return venue.accepts?.(split.ticker) ?? true;
+        return venue.accepts?.(split.ticker, {
+          ...context,
+          ...(split.market === undefined ? {} : { market: split.market }),
+        }) ?? true;
       });
       if (accepting.length === 0) return { kind: 'no-venue' };
       const resolution = timeframeOfVela(vela);
@@ -207,13 +216,13 @@ export function createInvestDirectory(
       return { kind: 'no-timeframe', venue: accepting[0]! };
     },
 
-    resolveHistoryCandidates(instrument, vela) {
+    resolveHistoryCandidates(instrument, vela, context) {
       const parsed = parseInstrument(instrument);
       const ticker = parsed?.symbol ?? instrument.trim();
       const candidates = parsed === undefined
         ? allVenues()
         : allVenues().filter((venue) => venue.id === parsed.venue);
-      const covered = coveredHistoryVenues(candidates, ticker, undefined, vela);
+      const covered = coveredHistoryVenues(candidates, ticker, undefined, vela, context);
       /*
        * 裸标的的自动选源不能把测试网算成一个候选：它与真实交易所同名同市场，
        * 冷探测会真的选中它，画出来的是测试网价格。显式 `VENUE:TICKER` 仍读得到。
@@ -225,7 +234,12 @@ export function createInvestDirectory(
 
     resolveHistoryRefCandidates(ref, vela) {
       const venue = allVenues().find((one) => one.id === ref.venue);
-      return venue === undefined ? [] : coveredHistoryVenues([venue], ref.ticker, ref.market, vela);
+      return venue === undefined
+        ? []
+        : coveredHistoryVenues([venue], ref.ticker, ref.market, vela, {
+          ...(ref.type === undefined ? {} : { type: ref.type }),
+          ...(ref.market === undefined ? {} : { market: ref.market }),
+        });
     },
 
     resolveQuote(instrument) {

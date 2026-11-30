@@ -86,6 +86,8 @@ export interface FeedQuery {
    * 缺省时由 `Venue.bars` 按 ticker 唯一匹配（多匹配则 bad-args）。
    */
   market?: string;
+  /** 目录行的资产类别 / 市场类型；只参与市场判定，不进缓存键。 */
+  type?: string;
   timeframe: string;
   from?: number;
   to?: number;

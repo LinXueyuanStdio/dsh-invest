@@ -79,6 +79,7 @@ export function createRouterQueryFacade(router: InvestRouter, feed: HostFeed): H
         venue: query.venue,
         ticker: query.ticker,
         ...(query.market === undefined || query.market === '' ? {} : { market: query.market }),
+        ...(query.type === undefined || query.type === '' ? {} : { type: query.type }),
         timeframe,
         ...(query.from === undefined ? {} : { from: query.from }),
         ...(query.to === undefined ? {} : { to: query.to }),
