@@ -2,7 +2,7 @@
  * 首页的展示面。
  *
  * 三块:
- *  1. **头部** —— 登录头像、搜索、消息同一行;搜索是横跨中间剩余宽度的输入框按钮;
+ *  1. **一行头部** —— 登录头像、搜索、消息;
  *  2. **可注入的 tablist** —— 条目来自 `dsh-invest-home.tabs` 席位,首页不认任何
  *     具体 tab;左右滑动翻页,上下滚动时粘滞在顶部;
  *  3. **tab 详情** —— 每个 tab 的外壳都在 track 上,内容只挂「已访问 ∪ 相邻」的
@@ -40,12 +40,9 @@ import {
   type InvestHomeRegistry,
 } from '../account.ts';
 import type { InvestPagesApi, RenderSlot } from 'dsh-invest/client/service';
-import { createGlobalSymbolSearch, prefetchGlobalSymbolCatalog, type SymbolSearchHandle } from 'dsh-invest/client';
 import { HOME_SEARCH_PAGE_KIND, HOME_TABS_SLOT } from '../constants.ts';
-import type { InvestHomeSearchHub } from '../discover/search.ts';
 import { preferSearchPage } from '../discover/search.ts';
-import { useSearchProvider } from '../discover/search-panel.tsx';
-import { SearchOverlay } from '../discover/search-overlay.tsx';
+import { HomeSymbolSearch } from '../discover/symbol-search.tsx';
 import { translateWith, type LocaleSource, type Translate } from '../i18n.ts';
 import { applyScroll, scrollTopOf } from '../scroll.ts';
 import { readTabs, useSlotEntries } from '../slots.ts';
@@ -67,18 +64,11 @@ export interface HomePageProps {
   readonly locale?: string;
   readonly sessionId?: string;
   readonly workspace?: string;
-  /** 老核心回退搜索的来源注册表;当前核心的 symbol search 不用它。 */
-  readonly searchHub?: InvestHomeSearchHub;
-  /**
-   * 宿主页面栈;窄屏的搜索页要压进它。缺席时窄屏也退回浮层。
-   */
+  /** 宿主页面栈;窄屏的搜索页要压进它。 */
   readonly pages?: InvestPagesApi;
-  /**
-   * 核心命名空间的翻译函数(页面的 `t`)。symbol search 的标题/占位/状态词都在
-   * 核心字典里;缺席(老核心)时退回首页自己的搜索浮层。
-   */
+  /** 核心命名空间的翻译(symbol search 的文案都在核心字典)。 */
   readonly symbolT?: Translate;
-  /** 选中标的后打开详情;缺席时搜索仍可打开,只是选中不跳转。 */
+  /** 选中标的后打开详情。 */
   readonly openInstrument?: (instrumentId: string, template?: string, name?: string) => boolean;
   /** 请求重新打开引导（核心的 `ctx.invest.onboarding`）；缺席时不画入口。 */
   readonly onRestartGuide?: () => void;
@@ -147,13 +137,18 @@ export function HomePage(props: HomePageProps): ReactElement {
   const protocol = useSyncExternalStore(registry.subscribe, registry.account, registry.account);
   const defaultTabId = useSyncExternalStore(registry.subscribe, registry.defaultTab, registry.defaultTab);
   const snapshot = useAccountSnapshot(protocol);
-  // 来源可能迟到(viben 在首页之后挂载),所以订阅注册表而不是只取一次。
-  const provider = useSearchProvider(props.searchHub);
-
   const [activeId, setActiveId] = useState<string | null>(null);
   const [disclosure, setDisclosure] = useState<Disclosure>(null);
   const update = props.update;
   const [searchOpen, setSearchOpen] = useState(false);
+  const searchTriggerRef = useRef<HTMLButtonElement | null>(null);
+  /** 关掉弹窗后把焦点还给触发按钮(不是 body)。 */
+  const closeSearch = useCallback((): void => {
+    setSearchOpen(false);
+    const focus = (): void => { searchTriggerRef.current?.focus(); };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(focus);
+    else focus();
+  }, []);
 
   /*
    * 初始落点:提供方提名的 id(例如「发现」)> 注册顺序第一项。用户点过之后
@@ -208,57 +203,10 @@ export function HomePage(props: HomePageProps): ReactElement {
     setDisclosure((current) => (current === next ? null : next));
   }, []);
 
-  /** 宽屏的 symbol search 句柄:只建一次,换语言时用 ref 取当前翻译。 */
-  const symbolSearch = useRef<SymbolSearchHandle | undefined>(undefined);
-  const symbolLive = useRef({
-    symbolT: props.symbolT,
-    openInstrument: props.openInstrument,
-  });
-  symbolLive.current = {
-    symbolT: props.symbolT,
-    openInstrument: props.openInstrument,
-  };
-  useEffect(() => () => {
-    symbolSearch.current?.destroy();
-    symbolSearch.current = undefined;
-  }, []);
-
-  /*
-   * 首页落定后预取全市场目录:用户点开搜索时已经有行,不用盯着「正在读取」等
-   * 几十页翻完。延迟半秒避开首屏的卡片请求;核心没有这条公开面时静默跳过。
-   */
-  useEffect(() => {
-    if (typeof prefetchGlobalSymbolCatalog !== 'function') return undefined;
-    const timer = setTimeout(() => { prefetchGlobalSymbolCatalog(); }, 500);
-    return () => { clearTimeout(timer); };
-  }, []);
-
   /**
-   * 宽屏打开核心的 symbol search 弹窗。
+   * 打开搜索:窄屏压页面栈,宽屏开 symbol search 弹窗。
    *
-   * 返回 false 表示这个核心没有公开面(老核心):调用方退回首页自己的搜索浮层。
-   * 搜索的文案走核心字典,不能拿首页的 `t`(会漏出 `symbolSearch.*` key)。
-   */
-  const openSymbolSearch = useCallback((): boolean => {
-    const t = symbolLive.current.symbolT;
-    if (t === undefined || typeof createGlobalSymbolSearch !== 'function') return false;
-    try {
-      symbolSearch.current ??= createGlobalSymbolSearch({
-        t: () => symbolLive.current.symbolT ?? t,
-        onSelect: (symbol) => { void symbolLive.current.openInstrument?.(symbol); },
-      });
-      symbolSearch.current.open();
-      return true;
-    } catch {
-      return false;
-    }
-  }, []);
-
-  /**
-   * 打开搜索:窄屏压页面栈(页面里是同一个 symbol search 面板),宽屏开 symbol
-   * search 弹窗;只有老核心缺这条公开面时才退回首页自己的搜索浮层。
-   *
-   * 判定在点击时做一次,resize 不会把已经打开的面换掉;页面没注册时也退回弹窗。
+   * 判定在点击时做一次,resize 不会把已经打开的面换掉;页面没注册时退回弹窗。
    */
   const openSearch = useCallback((): void => {
     const pages = props.pages;
@@ -267,12 +215,11 @@ export function HomePage(props: HomePageProps): ReactElement {
         pages.open({ kind: HOME_SEARCH_PAGE_KIND, params: {} });
         return;
       } catch {
-        /* 页面未注册:继续走弹窗 */
+        /* 页面未注册:退回弹窗 */
       }
     }
-    if (openSymbolSearch()) return;
     setSearchOpen(true);
-  }, [openSymbolSearch, props.pages]);
+  }, [props.pages]);
 
   // 首帧同步一次滚动变量:浏览器恢复滚动位置时不会先发一次 scroll。
   useEffect(() => {
@@ -307,10 +254,11 @@ export function HomePage(props: HomePageProps): ReactElement {
         ...(props.locale === undefined ? {} : { locale: props.locale }),
       }),
       /*
-       * 搜索做成头像与消息之间的输入框样式按钮:它不接收输入,点击才决定打开
-       * 哪一面(窄屏整页 / 宽屏浮层)。真正的输入框在 SearchPanel 里。
+       * 搜索夹在头像与消息之间,吃掉中间剩余宽度。点击后按视口宽度分流:
+       * 宽屏开 symbol search 弹窗,窄屏压页面栈的一整页。
        */
       createElement('button', {
+        ref: searchTriggerRef,
         type: 'button',
         className: 'dsh-invest-home-search-trigger',
         'data-testid': 'home-search-trigger',
@@ -335,15 +283,18 @@ export function HomePage(props: HomePageProps): ReactElement {
   update === undefined ? null : createElement(UpdateBanner, { update, t }),
 
   /*
-   * 回退路径的宽屏浮层:当前核心优先开 `createGlobalSymbolSearch`;只有老核心缺这条
-   * 公开面时这里才会被打开。窄屏的回退页由 `pages/search-page.tsx` 提供。
+   * 宽屏的 symbol search 弹窗:与自选页「添加标的」同一份面板,单选模式。
+   * 面板自己画遮罩/卡片,选中一个标的即打开详情并关窗。
    */
-  createElement(SearchOverlay, {
-    open: searchOpen,
-    onClose: () => { setSearchOpen(false); },
-    t,
-    ...(provider === undefined ? {} : { provider }),
-  }),
+  searchOpen
+    ? createElement(HomeSymbolSearch, {
+      mode: 'dialog',
+      t: props.symbolT ?? t,
+      ...(props.locale === undefined ? {} : { locale: props.locale }),
+      openInstrument: props.openInstrument ?? (() => false),
+      onClose: closeSearch,
+    })
+    : null,
 
   disclosure === 'account'
     ? createElement(AccountDialog, {

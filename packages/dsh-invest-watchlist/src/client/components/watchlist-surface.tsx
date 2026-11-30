@@ -144,7 +144,7 @@ import {
   type QuoteStatus,
 } from '../query.ts';
 import { useWatchlistKit, type LocaleSource } from '../viewkit.ts';
-import type { Translate } from '../i18n.ts';
+import { boundTranslate, type Translate } from '../i18n.ts';
 import {
   formatCompact,
   formatSigned,
@@ -622,6 +622,8 @@ function WidthInput(props: {
  */
 export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const { t, locale } = useWatchlistKit(props.localeSource);
+  // 通用 symbol search 的文案在核心字典里(自选添加与首页搜索共用)。
+  const symbolT = boundTranslate(props.localeSource.getSnapshot(), 'dsh-invest');
   const prefs = useWatchlistSettings(props.settings);
   const [q, setQ] = useState('');
   const [groupId, setGroupId] = useState<string>(GROUP_ALL);
@@ -2604,6 +2606,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const addDialog = addOpen
     ? createPortal(createElement(AddSymbolDialog, {
       t,
+      symbolT,
       api,
       scope: props.scope.kind === 'global' ? 'global' : 'workspace',
       ...(addGroupId === undefined ? {} : { groupId: addGroupId }),

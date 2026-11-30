@@ -24,8 +24,7 @@ export const HOME_CSS = `
 .dsh-invest-home-customize-dialog,
 .dsh-invest-home-ranking-settings-dialog,
 .dsh-invest-home-update-dialog,
-.dsh-invest-home-search-overlay,
-.dsh-invest-home-search-page {
+.dsh-invest-home-search-overlay {
   --home-up: var(--dsh-invest-up, var(--dsw-alias-state-error-primary, #f6465d));
   --home-down: var(--dsh-invest-down, var(--dsw-alias-state-success-primary, #0ecb81));
   --home-muted: var(--dsw-alias-label-tertiary, #8a8f98);
@@ -91,8 +90,8 @@ export const HOME_CSS = `
 }
 
 /*
- * 搜索在头像与消息之间横跨顶部:外观是输入框,语义是按钮 —— 它不接收输入,
- * 点击才决定打开整页(窄屏)还是浮层(宽屏)。真正的搜索框在弹窗/页面里。
+ * 顶部搜索:夹在头像与消息之间,外观是输入框、语义是按钮。
+ * 宽屏开 symbol search 弹窗,窄屏压页面栈的一整页。
  */
 .dsh-invest-home-search-trigger {
   display: flex;
@@ -1274,40 +1273,7 @@ export const HOME_CSS = `
 }
 
 /*
- * 搜索页(页面栈):窄屏从头部搜索框进来,正文与浮层共用 SearchPanel。header 用
- * 核心的 PageHeader;这里只补页面底色与内容留白,免得 provider 的面透出来。
- */
-.dsh-invest-home-search-page {
-  box-sizing: border-box;
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  background: var(--dsw-alias-bg-base, #fff);
-}
-
-.dsh-invest-home-search-page-body {
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-  padding: 12px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.dsh-invest-home-search-page-inner {
-  width: 100%;
-  max-width: 720px;
-  margin: 0 auto;
-}
-
-.dsh-invest-home-search-page .dsh-invest-home-search-results {
-  max-height: min(60vh, 560px);
-}
-
-/*
- * symbol search 页面(页面栈):核心的搜索面板铺满正文,标题/返回由 PageHeader 画。
+ * symbol search 页面(页面栈):核心通用面板铺满正文,标题/返回由 PageHeader 画。
  */
 .dsh-invest-home-symbol-search-page {
   box-sizing: border-box;
@@ -1317,6 +1283,7 @@ export const HOME_CSS = `
   min-width: 0;
   min-height: 0;
   background: var(--dsw-alias-bg-base, #fff);
+  container-type: inline-size;
 }
 
 .dsh-invest-home-symbol-search-page-body {
@@ -1326,12 +1293,6 @@ export const HOME_CSS = `
   min-height: 0;
 }
 
-.dsh-invest-home-symbol-search-page-host {
-  display: flex;
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-}
 
 .dsh-invest-home-account-body {
   display: flex;

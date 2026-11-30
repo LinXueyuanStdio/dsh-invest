@@ -283,18 +283,19 @@ describe('搜索与消息', () => {
     expect(view.query('.dsh-invest-home-stick')?.getBoundingClientRect().top ?? 0).toBe(before);
   });
 
-  it('搜索按钮打开模态浮层,导航行留在原地(不再原地替换)', async () => {
+  it('搜索按钮打开通用 symbol search 弹窗,导航行留在原地', async () => {
     const view = render();
     await flush();
     await click(view, '[aria-label="Search"]');
-    expect(dialog()).not.toBeNull();
+    expect(document.querySelector('[data-testid="batch-dialog"]')).not.toBeNull();
     // 导航行没有被搜索框替换:消息按钮还在。
     expect(view.query('[aria-label="Messages"]')).not.toBeNull();
     expect(view.query('.dsh-invest-home-search-row')).toBeNull();
-    // 没有搜索来源时说清楚不可用,而不是转圈。
-    expect(dialogText()).toContain(DICT_EN['search.unavailable']);
-    await clickInDialog('button[aria-label="' + DICT_EN['search.close'] + '"]');
-    expect(dialog()).toBeNull();
+    // Esc 关闭弹窗。
+    await flush(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(document.querySelector('[data-testid="batch-dialog"]')).toBeNull();
   });
 });
 

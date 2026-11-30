@@ -6,7 +6,7 @@
   },
   "description": {
     "zh": "投资首页:登录头像、搜索输入框与消息一行,下面是可被下游插件注入的 tablist。",
-    "en": "Invest home: an account/search/messages row above an injectable tab strip."
+    "en": "Invest home: an account/search/messages row with a shared symbol search panel above an injectable tab strip."
   },
   "version": "0.1.0",
   "contributes": {}

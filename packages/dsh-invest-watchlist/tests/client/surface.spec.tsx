@@ -2374,7 +2374,7 @@ describe('批量加入', () => {
     await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
     const empty = document.querySelector('[data-testid="add-no-sources"]');
     expect(empty).not.toBeNull();
-    expect(empty?.textContent).toContain(DICT_EN['dynamic.noSources']);
+    expect(empty?.textContent).toContain(DICT_EN['symbolSearch.noSources']);
     // 不再画任何写死的候选行。
     expect(document.querySelectorAll('.dsh-invest-watchlist-add-row')).toHaveLength(0);
     view.unmount();

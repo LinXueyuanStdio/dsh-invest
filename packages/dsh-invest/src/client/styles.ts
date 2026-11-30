@@ -17413,39 +17413,6 @@ const CSS = `
   padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
 }
 
-/*
- * 页面栈里的面板:没有遮罩与弹窗外壳,铺满宿主;标题/返回由页面的 PageHeader 画。
- */
-.dsh-invest-symbol-search-layer.is-panel {
-  position: static;
-  inset: auto;
-  z-index: auto;
-  display: flex;
-  align-items: stretch;
-  justify-content: flex-start;
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  background: transparent;
-  backdrop-filter: none;
-}
-
-.dsh-invest-symbol-search-layer.is-panel .dsh-invest-symbol-search-card {
-  flex: 1 1 auto;
-  width: 100%;
-  height: auto;
-  max-height: none;
-  min-height: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-.dsh-invest-symbol-search-layer.is-panel .dsh-invest-symbol-search-list {
-  padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
-}
-
 /* 触屏:输入框 16px(iOS 聚焦不放大整页),可点目标 40px。
    必须排在基础规则**之后** —— 媒体查询不加优先级,同选择器靠顺序决胜。 */
 @media (pointer: coarse) {
@@ -17469,6 +17436,10 @@ const CSS = `
   }
   .dsh-invest-symbol-search-add,
   .dsh-invest-symbol-search-in-watchlist {
+    width: 40px;
+    height: 40px;
+  }
+  .dsh-invest-watchlist-add-close {
     width: 40px;
     height: 40px;
   }
@@ -17800,6 +17771,672 @@ const CSS = `
   cursor: pointer;
 }
 .dsh-invest-order-chart-status button:hover { color: var(--dsw-alias-label-primary, #e9eef7); }
+/* ── 通用 symbol search 面板(从自选包搬入核心) ───────────────── */
+.dsh-invest-watchlist-adddialog { /* dup-ok: 令牌块与下面的布局块分开 */
+  --wl-up: #f6465d;
+  --wl-down: #0ecb81;
+  --wl-flat: var(--dsw-alias-label-tertiary, #8a8f98);
+  --wl-border: var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
+  --wl-bg: var(--dsw-alias-bg-base, transparent);
+  /*
+   * 两种底色,用途不同:
+   *  · --wl-bg-soft 是宿主的一个**层**(浅色主题里几乎不透光)—— 浮层/输入框用它,
+   *    浮层必须挡住下面的数字;
+   *  · --wl-bg-hover 是**半透明染色** —— 行 hover、选中项用它,浅色与深色
+   *    主题里都看得见那一点点灰。
+   */
+  --wl-bg-soft: var(--dsw-alias-bg-layer-1, rgba(128, 128, 128, 0.06));
+  --wl-bg-hover: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.10));
+  --wl-text: var(--dsw-alias-label-primary, #e6e8eb);
+  --wl-text-soft: var(--dsw-alias-label-secondary, #a8adb5);
+  --wl-text-mute: var(--dsw-alias-label-tertiary, #8a8f98);
+  /*
+   * 吸附列必须和面板同色且不透光,否则横向滚动时数字会从它底下透出来。
+   * 取的就是面板底色 --wl-bg(宿主声明过),不引一个宿主没声明的令牌 —— 那样
+   * 只会落到写死的深色 fallback,在浅色主题里画出一条黑边。
+   */
+  --wl-surface: var(--wl-bg);
+  --wl-surface-soft: color-mix(in srgb, var(--wl-text) 7%, var(--wl-surface));
+  --wl-accent: #4d8dff;
+  --wl-accent-strong: #3b6fe0;
+  --wl-live: var(--dsw-alias-state-success-primary, #0ecb81);
+  --wl-warn: var(--dsw-alias-state-warn-primary, #d99a2b);
+}
+
+.dsh-invest-watchlist-asset-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 999px;
+  background: #2b2f3a;
+  color: #fff;
+  font-family: var(--dsw-alias-font-family-base, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.dsh-invest-watchlist-asset-icon.is-logo {
+  display: inline-block;
+  padding: 0;
+  background-color: var(--wl-bg-soft);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
+}
+
+.dsh-invest-watchlist-asset-icon.asset-btc { background: #f7931a; }
+.dsh-invest-watchlist-asset-icon.asset-eth { background: #627eea; }
+.dsh-invest-watchlist-asset-icon.asset-sol { background: linear-gradient(135deg, #9945ff, #14f195); color: #0b0b0f; }
+.dsh-invest-watchlist-asset-icon.asset-bnb { background: #f3ba2f; color: #1a1a1a; }
+.dsh-invest-watchlist-asset-icon.asset-xrp { background: #23292f; }
+
+/* 添加标的:参考 screenshots/add.png */
+.dsh-invest-watchlist-add-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1300;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.62);
+}
+
+.dsh-invest-watchlist-adddialog {
+  display: flex;
+  flex-direction: column;
+  width: min(1180px, calc(100vw - 48px));
+  height: min(760px, calc(100vh - 48px));
+  overflow: hidden;
+  color: var(--wl-text);
+  background: var(--wl-bg-soft);
+  border: 1px solid var(--wl-border);
+  border-radius: 14px;
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.6);
+}
+
+/* 页面栈里的面板:去掉弹窗几何,铺满宿主;标题/返回由 PageHeader 画。 */
+.dsh-invest-watchlist-adddialog.is-panel {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* 窄容器(页面栈整页):左右两栏改成上下两段;tab 自动换行。 */
+@container (max-width: 560px) {
+  .dsh-invest-watchlist-adddialog.is-panel .dsh-invest-watchlist-add-search {
+    gap: 8px;
+    padding: 0 12px;
+  }
+
+  .dsh-invest-watchlist-adddialog.is-panel .dsh-invest-watchlist-add-chip,
+  .dsh-invest-watchlist-adddialog.is-panel .dsh-invest-watchlist-add-results {
+    display: none;
+  }
+
+  .dsh-invest-watchlist-adddialog.is-panel .dsh-invest-watchlist-add-tabs {
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 8px 12px;
+  }
+
+  .dsh-invest-watchlist-adddialog.is-panel .dsh-invest-watchlist-add-body {
+    flex-direction: column;
+  }
+
+  .dsh-invest-watchlist-adddialog.is-panel .dsh-invest-watchlist-add-list {
+    flex: 1 1 55%;
+    padding: 12px;
+    border-right: 0;
+    border-bottom: 1px solid var(--wl-border);
+  }
+
+  .dsh-invest-watchlist-adddialog.is-panel .dsh-invest-watchlist-add-detail {
+    flex: 1 1 45%;
+    padding: 12px;
+  }
+
+  .dsh-invest-watchlist-adddialog.is-panel .dsh-invest-watchlist-add-row,
+  .dsh-invest-watchlist-adddialog.is-panel .dsh-invest-watchlist-add-venue {
+    min-height: 48px;
+  }
+}
+
+.dsh-invest-watchlist-add-search {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  height: 68px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--wl-border);
+}
+
+.dsh-invest-watchlist-add-search-icon {
+  color: var(--wl-text-mute);
+  font-size: 24px;
+  line-height: 1;
+}
+
+.dsh-invest-watchlist-add-chip {
+  padding: 5px 10px;
+  color: var(--wl-text);
+  background: var(--wl-bg-hover);
+  border-radius: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dsh-invest-watchlist-add-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 36px;
+  color: var(--wl-text);
+  background: transparent;
+  border: 0;
+  outline: none;
+  font: inherit;
+  font-size: 22px;
+  font-weight: 500;
+}
+
+.dsh-invest-watchlist-add-search input::placeholder {
+  color: var(--wl-text-mute);
+}
+
+.dsh-invest-watchlist-add-results {
+  flex: none;
+  color: var(--wl-text-mute);
+  font-size: 13px;
+}
+
+.dsh-invest-watchlist-add-indexing {
+  display: inline-block;
+  margin-left: 6px;
+  color: var(--wl-text-mute);
+  font-size: 11px;
+}
+
+.dsh-invest-watchlist-add-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--wl-text-soft);
+  font: inherit;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.dsh-invest-watchlist-add-close:hover {
+  color: var(--wl-text);
+  background: var(--wl-bg-hover);
+}
+
+.dsh-invest-watchlist-add-manual {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding: 0 16px 10px;
+  border-bottom: 1px solid var(--wl-border);
+}
+
+.dsh-invest-watchlist-add-manual input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  color: var(--wl-text);
+  background: var(--wl-bg-hover);
+  border: 1px solid var(--wl-border);
+  border-radius: 7px;
+  outline: none;
+  font: inherit;
+  font-size: 13px;
+}
+
+.dsh-invest-watchlist-add-manual input::placeholder {
+  color: var(--wl-text-mute);
+}
+
+.dsh-invest-watchlist-add-manual-action {
+  flex: none;
+  height: 32px;
+  padding: 0 12px;
+  color: var(--wl-text);
+  background: var(--wl-bg-hover);
+  border: 1px solid var(--wl-border);
+  border-radius: 7px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.dsh-invest-watchlist-add-manual-action:hover {
+  background: var(--wl-bg);
+}
+
+.dsh-invest-watchlist-add-manual-error {
+  flex: none;
+  margin: 0;
+  padding: 0 16px 10px;
+  color: var(--dsw-alias-state-error-primary, #f6465d);
+  font-size: 12px;
+}
+
+.dsh-invest-watchlist-add-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 48px;
+  padding: 0 16px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--wl-border);
+}
+
+.dsh-invest-watchlist-add-star,
+.dsh-invest-watchlist-add-tab {
+  flex: none;
+  padding: 6px 13px;
+  color: var(--wl-text-soft);
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.dsh-invest-watchlist-add-star.is-active,
+.dsh-invest-watchlist-add-tab.is-active {
+  color: var(--wl-text);
+  background: var(--wl-bg-hover);
+  font-weight: 600;
+}
+
+.dsh-invest-watchlist-add-market {
+  height: 30px;
+  margin-left: auto;
+  padding: 0 10px;
+  color: var(--wl-text-soft);
+  background: var(--wl-bg-soft);
+  border: 1px solid var(--wl-border);
+  border-radius: 7px;
+  font: inherit;
+  font-size: 12px;
+}
+
+.dsh-invest-watchlist-add-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.dsh-invest-watchlist-add-list {
+  flex: 1 1 56%;
+  min-width: 0;
+  padding: 14px 18px 18px;
+  overflow: auto;
+  border-right: 1px solid var(--wl-border);
+}
+
+.dsh-invest-watchlist-add-section {
+  padding: 8px 2px;
+  color: var(--wl-text-mute);
+  font-size: 11px;
+}
+
+.dsh-invest-watchlist-add-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 58px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: default;
+}
+
+.dsh-invest-watchlist-add-row:hover,
+.dsh-invest-watchlist-add-row.is-focused {
+  background: var(--wl-bg-hover);
+}
+
+/*
+ * 多选按钮统一成 15px 的自绘方框。原生 checkbox 在 macOS/Windows 上尺寸和
+ * 基线差异很大,放在列设置这种三列网格里会把标签和宽度输入挤歪。
+ */
+.dsh-invest-watchlist-check input[type='checkbox'],
+.dsh-invest-watchlist-settings-column input[type='checkbox'],
+.dsh-invest-watchlist-add-row input[type='checkbox'],
+.dsh-invest-watchlist-add-venue input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-grid;
+  place-content: center;
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  padding: 0;
+  background: var(--wl-bg);
+  border: 1.5px solid var(--wl-text-mute);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.dsh-invest-watchlist-check input[type='checkbox']:checked,
+.dsh-invest-watchlist-settings-column input[type='checkbox']:checked,
+.dsh-invest-watchlist-add-row input[type='checkbox']:checked,
+.dsh-invest-watchlist-add-venue input[type='checkbox']:checked {
+  background: var(--wl-accent);
+  border-color: var(--wl-accent);
+}
+
+.dsh-invest-watchlist-check input[type='checkbox']:checked::after,
+.dsh-invest-watchlist-settings-column input[type='checkbox']:checked::after,
+.dsh-invest-watchlist-add-row input[type='checkbox']:checked::after,
+.dsh-invest-watchlist-add-venue input[type='checkbox']:checked::after {
+  content: '';
+  width: 7px;
+  height: 4px;
+  border-left: 2px solid #fff;
+  border-bottom: 2px solid #fff;
+  transform: rotate(-45deg) translateY(-1px);
+}
+
+.dsh-invest-watchlist-check input[type='checkbox']:focus-visible,
+.dsh-invest-watchlist-settings-column input[type='checkbox']:focus-visible,
+.dsh-invest-watchlist-add-row input[type='checkbox']:focus-visible,
+.dsh-invest-watchlist-add-venue input[type='checkbox']:focus-visible {
+  outline: 2px solid var(--wl-accent);
+  outline-offset: 1px;
+}
+
+.dsh-invest-watchlist-add-icon {
+  flex: none;
+}
+
+.dsh-invest-watchlist-add-name {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dsh-invest-watchlist-add-name strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.dsh-invest-watchlist-add-name small {
+  margin-top: 2px;
+  color: var(--wl-text-mute);
+  font-size: 11px;
+}
+
+.dsh-invest-watchlist-add-spark {
+  flex: none;
+  width: 96px;
+  height: 26px;
+  background-repeat: no-repeat;
+  background-size: contain;
+  background-position: center;
+}
+
+.dsh-invest-watchlist-add-price {
+  display: flex;
+  flex: none;
+  width: 104px;
+  flex-direction: column;
+  align-items: flex-end;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-watchlist-add-price strong {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.dsh-invest-watchlist-add-price small {
+  margin-top: 2px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+}
+
+.dsh-invest-watchlist-add-price .is-up { color: var(--wl-up); }
+.dsh-invest-watchlist-add-price .is-down { color: var(--wl-down); }
+.dsh-invest-watchlist-add-price .is-flat { color: var(--wl-text-mute); }
+
+.dsh-invest-watchlist-add-chevron {
+  flex: none;
+  color: var(--wl-text-mute);
+  font-size: 20px;
+}
+
+.dsh-invest-watchlist-add-end {
+  margin: 10px 8px;
+  color: var(--wl-text-mute);
+  font-size: 12px;
+  text-align: center;
+}
+
+.dsh-invest-watchlist-add-more {
+  margin: 10px 8px;
+  padding: 5px 0;
+  color: var(--wl-text-soft);
+  background: transparent;
+  border: 0;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dsh-invest-watchlist-add-empty {
+  padding: 24px 8px;
+  color: var(--wl-text-mute);
+  font-size: 13px;
+}
+
+.dsh-invest-watchlist-add-detail {
+  flex: 1 1 44%;
+  min-width: 0;
+  padding: 20px 22px;
+  overflow: auto;
+  background: color-mix(in srgb, var(--wl-text) 3%, var(--wl-bg-soft));
+}
+
+.dsh-invest-watchlist-add-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.dsh-invest-watchlist-add-detail-head > span:last-child {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.dsh-invest-watchlist-add-detail-head strong {
+  font-size: 22px;
+  font-weight: 650;
+}
+
+.dsh-invest-watchlist-add-detail-head small {
+  color: var(--wl-text-mute);
+  font-size: 12px;
+}
+
+.dsh-invest-watchlist-add-detail-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 2px 10px;
+  color: var(--wl-text-mute);
+  font-size: 11px;
+}
+
+.dsh-invest-watchlist-add-venues {
+  display: flex;
+  flex-direction: column;
+}
+
+.dsh-invest-watchlist-add-venue {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 58px;
+  padding: 6px 4px;
+  border-top: 1px solid var(--wl-border);
+  cursor: pointer;
+}
+
+.dsh-invest-watchlist-add-venue.is-pick:hover {
+  background: var(--wl-bg-hover);
+}
+
+.dsh-invest-watchlist-add-venue.is-pick:focus-visible {
+  outline: 2px solid var(--wl-accent);
+  outline-offset: -2px;
+}
+
+.dsh-invest-watchlist-add-venue-mark {
+  flex: none;
+  color: var(--wl-text-mute);
+  font-size: 18px;
+}
+
+.dsh-invest-watchlist-add-venue-name {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dsh-invest-watchlist-add-venue-name strong {
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.dsh-invest-watchlist-add-venue-name small {
+  margin-top: 2px;
+  color: var(--wl-text-mute);
+  font-size: 10px;
+}
+
+.dsh-invest-watchlist-add-venue-name em {
+  padding: 1px 4px;
+  color: var(--wl-text-soft);
+  background: var(--wl-bg-hover);
+  border-radius: 3px;
+  font-style: normal;
+}
+
+.dsh-invest-watchlist-add-footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  min-height: 58px;
+  padding: 0 18px;
+  border-top: 1px solid var(--wl-border);
+}
+
+.dsh-invest-watchlist-add-hints {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--wl-text-mute);
+  font-size: 11px;
+}
+
+.dsh-invest-watchlist-add-hints kbd {
+  padding: 2px 5px;
+  color: var(--wl-text-soft);
+  background: var(--wl-bg-hover);
+  border: 1px solid var(--wl-border);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 10px;
+}
+
+.dsh-invest-watchlist-add-summary {
+  margin-left: auto;
+  color: var(--wl-text-mute);
+  font-size: 12px;
+}
+
+.dsh-invest-watchlist-add-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--wl-text-mute);
+  font-size: 11px;
+}
+
+.dsh-invest-watchlist-add-group select {
+  height: 28px;
+  color: var(--wl-text);
+  background: var(--wl-bg-soft);
+  border: 1px solid var(--wl-border);
+  border-radius: 5px;
+  font: inherit;
+  font-size: 11px;
+}
+
+.dsh-invest-watchlist-add-reset,
+.dsh-invest-watchlist-add-cancel,
+.dsh-invest-watchlist-add-submit {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dsh-invest-watchlist-add-reset,
+.dsh-invest-watchlist-add-cancel {
+  color: var(--wl-text-soft);
+  background: transparent;
+  border: 1px solid var(--wl-border);
+}
+
+.dsh-invest-watchlist-add-submit { /* dup-ok: 颜色覆盖上面的公共几何 */
+  color: #fff;
+  background: var(--wl-accent);
+  border: 1px solid var(--wl-accent);
+}
+
+.dsh-invest-watchlist-add-submit:disabled {
+  color: var(--wl-text-mute);
+  background: var(--wl-bg-hover);
+  border-color: var(--wl-border);
+  cursor: not-allowed;
+}
+
+
+
+
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */

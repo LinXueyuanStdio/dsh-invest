@@ -17,7 +17,7 @@ test.describe('US-1 首页', () => {
   test('头像 / 搜索 / 消息、四个 tab、滑动、粘滞视差、登录', async ({ page }, testInfo) => {
     const root = await openHome(page);
 
-    // ── 头部:头像 / 消息一行,搜索输入框横跨第二行 ──────────────────
+    // ── 第一行:登录头像 / 搜索 / 消息 ────────────────────────────────
     const avatar = root.locator('.dsh-invest-home-avatar');
     /** 账号弹窗:宿主 Modal portal 到 body,不在页面根里。 */
     const auth = page.getByRole('dialog').last();
@@ -163,18 +163,18 @@ test.describe('US-1 首页', () => {
 
     await page.screenshot({ path: testInfo.outputPath('home-scrolled.png') });
 
-    // ── 搜索:页头输入框打开核心的 symbol search 弹窗,Esc 关闭 ──────
+    // ── 搜索:页头输入框打开通用 symbol search 弹窗,Esc 关闭 ───────
     await root.evaluate((element) => {
       element.scrollTop = 0;
       element.dispatchEvent(new Event('scroll', { bubbles: true }));
     });
     await root.getByRole('button', { name: /^搜索$|^Search$/ }).click();
-    const searchDialog = page.locator('.dsh-invest-symbol-search-card');
+    const searchDialog = page.locator('.dsh-invest-watchlist-adddialog');
     await expect(searchDialog).toBeVisible({ timeout: 15_000 });
-    const searchInput = searchDialog.locator('.dsh-invest-symbol-search-input');
+    const searchInput = searchDialog.locator('[data-testid="batch-input"]');
     await searchInput.fill('600519');
     await expect.poll(async () => (
-      await searchDialog.locator('.dsh-invest-symbol-search-row, .dsh-invest-symbol-search-empty').count()
+      await searchDialog.locator('.dsh-invest-watchlist-add-row, .dsh-invest-watchlist-add-empty').count()
     ) > 0, { timeout: 90_000 }).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('home-search.png') });
     await page.keyboard.press('Escape');

@@ -1,7 +1,8 @@
 /**
  * 窄屏的搜索面:头像与消息之间的搜索输入框打开页面栈的一整页 symbol search。
  *
- * 宽屏的弹窗路径由 `01-home` / `02-discover` 覆盖(默认 1440 视口)。
+ * 页面里嵌的是核心通用面板的 `panel` 模式(自选「添加标的」同一份);宽屏弹窗由
+ * `01-home` / `02-discover` 覆盖。
  */
 
 import { expect, test } from '@playwright/test';
@@ -52,24 +53,25 @@ test('US-1 窄屏搜索:输入框在头像与消息之间,点开页面栈的一�
 
   const stack = page.locator('[data-dsh-invest-page-stack]');
   await expect(stack).toBeVisible({ timeout: 15_000 });
-  await expect(stack).toHaveAttribute('aria-label', /品种搜索|Symbol Search/);
+  await expect(stack).toHaveAttribute('aria-label', /搜索标的|Search symbol/);
   await expect(stack.getByTestId('home-search-page')).toBeVisible();
-  await expect(stack.locator('.dsh-invest-symbol-search-layer.is-panel')).toBeVisible();
-  // 窄屏走页面栈,不是带遮罩的符号搜索弹窗。
-  await expect(page.locator('.dsh-invest-symbol-search-card[role="dialog"]')).toHaveCount(0);
+  await expect(stack.locator('.dsh-invest-watchlist-adddialog.is-panel')).toBeVisible();
+  // 窄屏走页面栈,不是带遮罩的弹窗。
+  await expect(page.locator('.dsh-invest-watchlist-add-backdrop')).toHaveCount(0);
+  await expect(page.locator('.dsh-invest-watchlist-adddialog[role="dialog"]')).toHaveCount(0);
 
-  const input = stack.locator('.dsh-invest-symbol-search-input');
+  const input = stack.locator('[data-testid="batch-input"]');
   await expect(input).toBeVisible();
   // 触屏不自动聚焦输入框(避免弹键盘)。
   await expect(input).not.toBeFocused();
 
   await input.fill('600519');
-  const results = stack.locator('.dsh-invest-symbol-search-row');
-  const state = stack.locator('.dsh-invest-symbol-search-empty');
-  // 等目录翻页落定成行或一句可读的空/错态,再截图。
+  const rows = stack.locator('.dsh-invest-watchlist-add-row');
+  const empty = stack.locator('.dsh-invest-watchlist-add-empty');
+  // 等目录落定成行或一句非 loading 的空/错态,再截图。
   await expect.poll(async () => {
-    if (await results.count() > 0) return 'rows';
-    const text = (await state.textContent().catch(() => '')) ?? '';
+    if (await rows.count() > 0) return 'rows';
+    const text = (await empty.first().textContent().catch(() => '')) ?? '';
     return text !== '' && !/正在读取标的目录|Loading symbol catalog/.test(text) ? 'state' : 'pending';
   }, { timeout: 90_000 }).not.toBe('pending');
   await page.screenshot({ path: testInfo.outputPath('mobile-search-page.png') });

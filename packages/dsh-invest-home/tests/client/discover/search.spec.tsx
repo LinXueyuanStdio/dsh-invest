@@ -8,9 +8,10 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
+import type { InvestPagesApi } from 'dsh-invest/client/service';
 import { HomePage } from '../../../src/client/components/home-page.tsx';
 import { createInvestHomeRegistry } from '../../../src/client/account.ts';
-import { HOME_TABS_SLOT } from '../../../src/client/constants.ts';
+import { HOME_SEARCH_PAGE_KIND, HOME_TABS_SLOT } from '../../../src/client/constants.ts';
 import {
   createCatalogSearchProvider,
   createSearchHub,
@@ -425,60 +426,68 @@ describe('首页头部', () => {
     };
   }
 
-  it('头部搜索按钮打开浮层,tab 仍拿到空串(不再原地过滤)', async () => {
-    vi.useFakeTimers();
-    const hub = createSearchHub();
-    const search = vi.fn(async () => [result('1', '贵州茅台')]);
-    hub.register(providerOf(search));
+  /** 一个只记录 open 的页面栈替身。 */
+  function fakePages(): { pages: InvestPagesApi; opened: Array<{ kind: string; params: unknown }> } {
+    const opened: Array<{ kind: string; params: unknown }> = [];
+    const pages = {
+      register: () => () => undefined,
+      open(args: { kind: string; params: unknown }) { opened.push(args); return `page:${opened.length}`; },
+      back: () => false,
+      closeAll: () => undefined,
+      top: () => undefined,
+      stack: () => [],
+      subscribe: () => () => undefined,
+      registration: () => undefined,
+      retainSeat: () => () => undefined,
+      setSeat: () => undefined,
+      seat: () => 'tab' as const,
+      hasSeat: () => true,
+    } as unknown as InvestPagesApi;
+    return { pages, opened };
+  }
+
+  it('宽屏:开 symbol search 弹窗,tab 仍拿到空串', async () => {
+    const { pages, opened } = fakePages();
     mounted = mount(createElement(HomePage, {
       slots: headerSlots(),
       registry: createInvestHomeRegistry(),
       localeSource: createLocaleSource(),
       locale: 'en',
-      searchHub: hub,
+      symbolT: (key: string) => key,
+      pages,
     }));
     await flush();
     expect(mounted.text()).toContain('search=;');
-
     const button = mounted.query('[aria-label="Search"]');
-    expect(button).not.toBeNull();
     await flush(() => { (button as HTMLElement).click(); });
-    expect(dialog()).not.toBeNull();
-    // 导航行没有被搜索框替换:消息按钮还在。
+    expect(document.querySelector('[data-testid="batch-dialog"]')).not.toBeNull();
+    expect(opened).toEqual([]);
     expect(mounted.query('[aria-label="Messages"]')).not.toBeNull();
     expect(mounted.query('.dsh-invest-home-search-row')).toBeNull();
-
-    await setQuery('茅台');
-    await advance(SEARCH_DEBOUNCE_MS);
-    expect(dialog()?.textContent).toContain('贵州茅台');
-    // tab 的 search 仍是空串。
     expect(mounted.text()).toContain('search=;');
   });
 
-  it('首页之后注册的替换 provider 立即生效(默认被覆盖)', async () => {
-    vi.useFakeTimers();
-    const hub = createSearchHub();
-    registerCatalogSearch(hub, {
-      fetch: vi.fn(async () => jsonResponse({ ok: true, rows: [catalogRow()] })) as unknown as typeof globalThis.fetch,
-      openInstrument: () => true,
-    });
-    mounted = mount(createElement(HomePage, {
-      slots: headerSlots(),
-      registry: createInvestHomeRegistry(),
-      localeSource: createLocaleSource(),
-      locale: 'en',
-      searchHub: hub,
-    }));
-    await flush();
-
-    const override = vi.fn(async () => [result('v', '替换结果')]);
-    await flush(() => { hub.register({ ...providerOf(override, 'viben'), order: 0 }); });
-
-    const button = mounted.query('[aria-label="Search"]');
-    await flush(() => { (button as HTMLElement).click(); });
-    await setQuery('x');
-    await advance(SEARCH_DEBOUNCE_MS);
-    expect(override).toHaveBeenCalledTimes(1);
-    expect(dialog()?.textContent).toContain('替换结果');
+  it('窄屏:压 home-search 页面,不开弹窗', async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(window, 'innerWidth');
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+    try {
+      const { pages, opened } = fakePages();
+      mounted = mount(createElement(HomePage, {
+        slots: headerSlots(),
+        registry: createInvestHomeRegistry(),
+        localeSource: createLocaleSource(),
+        locale: 'en',
+        symbolT: (key: string) => key,
+        pages,
+      }));
+      await flush();
+      const button = mounted.query('[aria-label="Search"]');
+      await flush(() => { (button as HTMLElement).click(); });
+      expect(opened).toEqual([{ kind: HOME_SEARCH_PAGE_KIND, params: {} }]);
+      expect(document.querySelector('[data-testid="batch-dialog"]')).toBeNull();
+    } finally {
+      if (descriptor === undefined) delete (window as { innerWidth?: number }).innerWidth;
+      else Object.defineProperty(window, 'innerWidth', descriptor);
+    }
   });
 });
