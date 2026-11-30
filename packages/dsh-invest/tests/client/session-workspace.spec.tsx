@@ -871,7 +871,7 @@ describe('ExecutorSessionWorkspace', () => {
 
   test('labels the live engine from the account executor', async () => {
     const stateWith = (executorId: string | undefined) => ({
-      accounts: { revision: 1, items: executorId === undefined ? [] : [{ id: 'a1', label: 'Paper', ...(executorId === undefined ? {} : { executorId }), mode: 'paper', limits: {}, defaultRiskRuleId: 'full-access' }] },
+      accounts: { revision: 1, items: executorId === undefined ? [] : [{ id: 'a1', label: 'Live', ...(executorId === undefined ? {} : { executorId, venue: executorId }), mode: 'live', limits: {}, defaultRiskRuleId: 'full-access' }] },
       strategies: { revision: 1, items: [{ id: 'p1', name: 'Main', slug: 'main', createdAt: 1, updatedAt: 1 }] },
       executorSessions: [executorSession],
     } as never);

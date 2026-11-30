@@ -8,6 +8,7 @@
 import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProviderBoard } from '../../../src/client/components/provider-board.tsx';
+import { PROVIDER_CATALOG, WORKBENCH_COMPONENTS } from '../../../src/client/provider-catalog.ts';
 import { DICT_ZH, interpolate } from '../../../src/client/i18n.ts';
 import type { ProviderConfigApi, ProviderConfigList } from '../../../src/client/provider-config-api.ts';
 import type { ProviderConfigField, ProviderConfigView } from '../../../src/shared/provider-config.ts';
@@ -17,6 +18,8 @@ import { flush, mount, type Mounted } from '../helpers/kit.ts';
 
 const t = (key: string, params?: Record<string, string | number>): string =>
   interpolate(DICT_ZH[key as keyof typeof DICT_ZH] ?? key, params);
+
+const A_SHARE_COUNT = PROVIDER_CATALOG.filter((entry) => entry.group === 'a-share').length;
 
 const FIELDS: readonly ProviderConfigField[] = [
   { key: 'token', label: { zh: 'Token', en: 'Token' }, kind: 'secret', env: 'DEMO_TOKEN', required: true },
@@ -127,21 +130,21 @@ describe('数据源管理板', () => {
     mounted = mount(createElement(ProviderBoard, { t, providerStatus: fakeStatus(HEALTHY) }));
     await settle();
     const summary = mounted.query('[data-testid="provider-board-summary"]');
-    expect(summary?.textContent).toContain(interpolate(DICT_ZH['board.total'], { count: 26 }));
+    expect(summary?.textContent).toContain(interpolate(DICT_ZH['board.total'], { count: PROVIDER_CATALOG.length }));
     // 4 个注册了的 + Viben（首页应用也算运行中，doc 24 §5.3）。
     expect(summary?.textContent).toContain(interpolate(DICT_ZH['board.running'], { count: 5 }));
     expect(summary?.textContent).toContain(interpolate(DICT_ZH['board.needsConfig'], { count: 1 }));
     expect(summary?.textContent).toContain(interpolate(DICT_ZH['board.failed'], { count: 1 }));
   });
 
-  it('七个分组：数据源按市场分组，工作台组件只给一行', async () => {
+  it('数据源按市场分组，工作台组件只给一行', async () => {
     mounted = mount(createElement(ProviderBoard, { t, providerStatus: fakeStatus(HEALTHY) }));
     await settle();
     expect(mounted.query('[data-group="a-share"]')).not.toBeNull();
-    expect(mounted.queryAll('[data-group="a-share"] [data-package]')).toHaveLength(8);
-    expect(mounted.queryAll('[data-package]')).toHaveLength(26);
+    expect(mounted.queryAll('[data-group="a-share"] [data-package]')).toHaveLength(A_SHARE_COUNT);
+    expect(mounted.queryAll('[data-package]')).toHaveLength(PROVIDER_CATALOG.length);
     // 组件组不列逐个组件，只给一句「N 个工作台组件」。
-    expect(mounted.text()).toContain(interpolate(DICT_ZH['board.components'], { count: 6 }));
+    expect(mounted.text()).toContain(interpolate(DICT_ZH['board.components'], { count: WORKBENCH_COMPONENTS.length }));
     expect(mounted.query('[data-package="dsh-invest-pine"]')).toBeNull();
   });
 
@@ -180,7 +183,7 @@ describe('数据源管理板', () => {
     const clear = mounted.queryAll('button').find((one) => one.textContent === DICT_ZH['board.clearSearch']);
     expect(clear).toBeDefined();
     await flush(() => { (clear as HTMLButtonElement).click(); });
-    expect(mounted.queryAll('[data-package]')).toHaveLength(26);
+    expect(mounted.queryAll('[data-package]')).toHaveLength(PROVIDER_CATALOG.length);
   });
 
   it('筛选「需要处理」只留需配置/失败；「已关闭」不含首页应用', async () => {
@@ -263,7 +266,7 @@ describe('数据源管理板', () => {
     const error = mounted.query('[data-testid="provider-board-error"]');
     expect(error?.textContent).toContain('proxy down');
     // 分组与行还在，状态位是「—」。
-    expect(mounted.queryAll('[data-package]')).toHaveLength(26);
+    expect(mounted.queryAll('[data-package]')).toHaveLength(PROVIDER_CATALOG.length);
     expect(rowOf(mounted, 'dsh-invest-provider-tencent-finance')?.getAttribute('data-status')).toBe('unknown');
     const retry = error?.querySelector('button') as HTMLButtonElement;
     await flush(() => { retry.click(); });

@@ -23,12 +23,11 @@ describe('版本与能力', () => {
     expect(WATCHLIST_SCHEMA_VERSION).toBe(2);
   });
 
-  test('客户端五个扩展能力都在,顺序是契约', () => {
+  test('客户端四个扩展能力都在,顺序是契约', () => {
     expect(WATCHLIST_FEATURES).toEqual([
       'watchlist:columns',
       'watchlist:rowActions',
       'watchlist:detailTabs',
-      'watchlist:quoteSources',
       'watchlist:events',
     ]);
   });

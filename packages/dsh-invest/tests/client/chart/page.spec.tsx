@@ -1249,7 +1249,7 @@ describe('设置对话框:打开、读取失败与保存', () => {
 
     await press(q('.dsh-invest-dialog-state .dsh-invest-dialog-button'));
     await settle();
-    expect(document.querySelectorAll('.dsh-invest-dialog-tab')).toHaveLength(7);
+    expect(document.querySelectorAll('.dsh-invest-dialog-tab')).toHaveLength(6);
     view.unmount();
   });
 

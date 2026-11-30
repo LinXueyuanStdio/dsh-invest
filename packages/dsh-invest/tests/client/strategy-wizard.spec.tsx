@@ -522,10 +522,10 @@ describe('StrategyWizard', () => {
     await type('[data-testid="wizard-name"]', 'Settings Shortcut');
     await click('[data-testid="wizard-next"]');
 
-    // 第 3 步只剩数据源入口(账户不是策略的成员);它指向设置的「数据」页签。
+    // 第 3 步只剩数据源入口(账户不是策略的成员);它指向设置的「数据源」页签。
     expect(bodyQuery('[data-testid="wizard-add-account"]')).toBeNull();
     await flush(() => { (bodyQuery('[data-testid="wizard-add-source"]') as HTMLButtonElement).click(); });
-    expect(openSettings).toHaveBeenLastCalledWith('data');
+    expect(openSettings).toHaveBeenLastCalledWith('providers');
     view.unmount();
   });
 
