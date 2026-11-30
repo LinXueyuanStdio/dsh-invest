@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest';
+import { deriveCatalogSlots } from '../../../src/host/catalog/slots.ts';
+import type { VenueManifest } from '../../../src/shared/invest/manifest.ts';
+
+function manifest(patch: Partial<VenueManifest> = {}): VenueManifest {
+  return {
+    id: 'sse',
+    display: { zh: '上交所', en: 'SSE' },
+    assetClass: 'etf',
+    markets: [{
+      family: 'etf',
+      display: { zh: 'ETF', en: 'ETF' },
+      symbols: ['510050'],
+      clock: {
+        timezone: 'Asia/Shanghai',
+        sessions: [
+          { open: '09:30', close: '11:30' },
+          { open: '13:00', close: '15:00' },
+        ],
+      },
+    }],
+    facets: {
+      catalog: {
+        caps: { names: true },
+        list: async () => [],
+      },
+    },
+    ...patch,
+  } as VenueManifest;
+}
+
+describe('deriveCatalogSlots', () => {
+  it('A 股 ETF 用最后一个交易时段的收盘 + 15m', () => {
+    const [slot] = deriveCatalogSlots(manifest(), ['etf']);
+    expect(slot?.cadence).toEqual({
+      kind: 'daily', close: '15:00', delayMs: 900_000, timezone: 'Asia/Shanghai',
+    });
+    expect(slot?.needs).toEqual(['ticker', 'assetClass', 'name']);
+  });
+
+  it('加密用 6h，并因湖默认 overlay', () => {
+    const [slot] = deriveCatalogSlots(manifest({
+      id: 'binance',
+      assetClass: 'crypto',
+      markets: [{
+        family: 'spot',
+        display: { zh: '现货', en: 'Spot' },
+        symbols: ['BTCUSDT'],
+      }],
+      facets: { catalog: { caps: {}, list: async () => [] } },
+    }), ['spot'], { hasLake: true });
+    expect(slot?.cadence).toEqual({ kind: 'interval', softTtlMs: 6 * 3_600_000 });
+    expect(slot?.merge).toMatchObject({
+      mode: 'overlay',
+      allowAdd: false,
+      fieldOrder: { status: ['lake:binance:spot'] },
+    });
+  });
+
+  it('静态种子用 static', () => {
+    const [slot] = deriveCatalogSlots(manifest({ id: 'yahoo', assetClass: 'equity' }), ['etf'], { staticSources: true });
+    expect(slot?.cadence).toEqual({ kind: 'static' });
+  });
+
+  it('预测市场允许空目录', () => {
+    const [slot] = deriveCatalogSlots(manifest({
+      id: 'kalshi',
+      assetClass: 'prediction',
+      markets: [{ family: 'prediction', display: { zh: '预测', en: 'Prediction' }, symbols: ['x'] }],
+      facets: { catalog: { caps: {}, list: async () => [] } },
+    }), ['prediction']);
+    expect(slot?.limits).toMatchObject({ allowEmpty: true, minRows: 0 });
+    expect(slot?.cadence).toEqual({ kind: 'interval', softTtlMs: 3_600_000 });
+  });
+});
