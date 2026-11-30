@@ -8,7 +8,7 @@
  * 事件形状按当前日志的 first-class payload 造，避免依赖交易所此刻的状态。
  */
 import { expect, test, type Page } from '@playwright/test';
-import { openTrading, unique } from './helpers.ts';
+import { openTrading, seedJsonlSession, unique } from './helpers.ts';
 
 const EXECUTOR_ID = 'paper:binance:spot';
 const ACCOUNT_ID = 'paper-e2e-trajectory';
@@ -106,38 +106,11 @@ test.describe('US-EXEC-TRAJECTORY 轨迹 tab 的诊断内容', () => {
   test('按轮次分组、搜索筛选并展开一条动作的字段', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     await openTrading(page);
-    const seeded = await page.evaluate(async (name) => {
-      const keys = Object.keys(localStorage);
-      const prefix = 'dsh-invest:session-workspace:';
-      const key = keys.find((entry) => entry.startsWith(prefix));
-      const agentSessionId = key === undefined ? '' : key.slice(prefix.length);
-      const headers = { 'content-type': 'application/json', ...(agentSessionId === '' ? {} : { 'x-dsh-invest-session': agentSessionId }) };
-      const state = await (await fetch('/dsh-invest/trading/state', { headers })).json() as { strategies: { revision: number } };
-      const suffix = Math.random().toString(36).slice(2, 8);
-      const strategyId = `e2e-trajectory-${suffix}`;
-      const created = await fetch('/dsh-invest/trading/strategies', {
-        method: 'POST', headers,
-        body: JSON.stringify({ id: strategyId, slug: strategyId, name, createdAt: Date.now(), updatedAt: Date.now(), riskRuleId: 'full-access', baseRevision: state.strategies.revision }),
-      });
-      if (!created.ok) throw new Error(`strategy ${created.status}: ${await created.text()}`);
-      const sessionResponse = await fetch('/dsh-invest/trading/sessions', {
-        method: 'POST', headers,
-        body: JSON.stringify({
-          strategyId, name, slug: `e2e-trajectory-${suffix}`,
-          execution: { kind: 'paper', accounts: [{ executorId: 'paper:binance:spot', initialCash: 10000 }] },
-          riskRuleId: 'full-access',
-        }),
-      });
-      if (!sessionResponse.ok) throw new Error(`session ${sessionResponse.status}: ${await sessionResponse.text()}`);
-      const executorSessionId = (await sessionResponse.json() as { executorSession: { id: string } }).executorSession.id;
-      const started = await fetch(`/dsh-invest/trading/sessions/${encodeURIComponent(executorSessionId)}/start`, {
-        method: 'POST', headers, body: '{}',
-      });
-      if (!started.ok) throw new Error(`start ${started.status}: ${await started.text()}`);
-      localStorage.setItem(`dsh-invest:workspace-view:${agentSessionId}`, JSON.stringify({ kind: 'session', strategyId, executorSessionId }));
-      return { strategyId, executorSessionId };
-    }, unique('e2e-trajectory'));
+    const seeded = await seedJsonlSession(page, unique('e2e-trajectory'), 'e2e-trajectory');
     expect(seeded.executorSessionId).not.toBe('');
+    await page.evaluate(({ agentSessionId, strategyId, executorSessionId }) => {
+      localStorage.setItem(`dsh-invest:workspace-view:${agentSessionId}`, JSON.stringify({ kind: 'session', strategyId, executorSessionId }));
+    }, seeded);
 
     await mockTrajectory(page);
     await page.reload();

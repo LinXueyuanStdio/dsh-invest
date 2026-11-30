@@ -143,7 +143,6 @@ export async function seedPaperSession(
       'content-type': 'application/json',
       ...(agentSessionId === '' ? {} : { 'x-dsh-invest-session': agentSessionId }),
     };
-    const actionHeaders = { ...headers, 'x-dsh-invest-token': token };
     const state = await (await fetch('/dsh-invest/trading/state', { headers })).json() as {
       strategies: { revision: number };
     };
@@ -165,27 +164,22 @@ export async function seedPaperSession(
     });
     if (!created.ok) throw new Error(`strategy ${created.status}: ${await created.text()}`);
 
-    const session = await fetch('/dsh-invest/actions/session.create', {
+    const session = await fetch('/dsh-invest/executor-sessions', {
       method: 'POST',
-      headers: actionHeaders,
+      headers: { ...headers, 'x-dsh-invest-token': token },
       body: JSON.stringify({
-        args: {
-          strategyId,
-          name,
-          riskRuleId: 'full-access',
-          accounts: [{ executorId: 'paper:binance:spot', initialCash: 10000 }],
-        },
-        sessionId: agentSessionId,
+        strategyId,
+        ...(agentSessionId === '' ? {} : { agentSessionId }),
+        scheduler: { kind: 'every', everyMs: 300_000 },
+        riskMode: 'full-access',
+        accounts: [{ executorId: 'paper:binance:spot', pluginId: 'binance', kind: 'spot', mode: 'paper', venue: 'binance', initialCash: 10000 }],
       }),
     });
     if (!session.ok) throw new Error(`session ${session.status}: ${await session.text()}`);
-    const body = await session.json() as { ok?: boolean; result?: { id?: string; executorSessionId?: string }; message?: string };
-    if (body.ok !== true) throw new Error(`session action: ${body.message ?? 'failed'}`);
-    const executorSessionId = body.result?.id ?? body.result?.executorSessionId ?? '';
-    if (executorSessionId === '') throw new Error('session action returned no id');
+    const body = await session.json() as { executorSessionId?: string };
+    const executorSessionId = body.executorSessionId ?? '';
+    if (executorSessionId === '') throw new Error('executor-sessions returned no id');
 
-    // `session.create` 走新 JSONL 服务时创建即 running；旧 runtime 的 /start 路由
-    // 只认旧 id，对这条会 404，所以这里不再二次启动。
     return { strategyId, executorSessionId };
   }, { name, token: token! });
 }

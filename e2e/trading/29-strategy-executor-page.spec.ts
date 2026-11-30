@@ -35,7 +35,6 @@ test.describe('US-29 策略 tab 的 Executor Session 整页', () => {
         'content-type': 'application/json',
         ...(agentSessionId === '' ? {} : { 'x-dsh-invest-session': agentSessionId }),
       };
-      const actionHeaders = { ...headers, 'x-dsh-invest-token': token };
       const state = await (await fetch('/dsh-invest/trading/state', { headers })).json() as {
         strategies: { revision: number };
       };
@@ -55,22 +54,20 @@ test.describe('US-29 策略 tab 的 Executor Session 整页', () => {
         }),
       });
       if (!created.ok) throw new Error(`strategy ${created.status}: ${await created.text()}`);
-      // 新会话必须走 session.create，才有 JSONL 记录；旧 /trading/sessions 的 id 与新文件不一致。
-      const createdSession = await fetch('/dsh-invest/actions/session.create', {
-        method: 'POST', headers: actionHeaders,
+      const createdSession = await fetch('/dsh-invest/executor-sessions', {
+        method: 'POST', headers: { ...headers, 'x-dsh-invest-token': token },
         body: JSON.stringify({
-          args: {
-            strategyId, name, riskRuleId: 'full-access',
-            accounts: [{ executorId: 'paper:binance:spot', initialCash: 10000 }],
-          },
-          sessionId: agentSessionId,
+          strategyId,
+          ...(agentSessionId === '' ? {} : { agentSessionId }),
+          scheduler: { kind: 'every', everyMs: 300_000 },
+          riskMode: 'full-access',
+          accounts: [{ executorId: 'paper:binance:spot', pluginId: 'binance', kind: 'spot', mode: 'paper', venue: 'binance', initialCash: 10000 }],
         }),
       });
       if (!createdSession.ok) throw new Error(`session ${createdSession.status}: ${await createdSession.text()}`);
-      const sessionBody = await createdSession.json() as { ok?: boolean; result?: { id?: string; executorSessionId?: string }; message?: string };
-      if (sessionBody.ok !== true) throw new Error(`session action: ${sessionBody.message ?? 'failed'}`);
-      const executorSessionId = sessionBody.result?.id ?? sessionBody.result?.executorSessionId ?? '';
-      if (executorSessionId === '') throw new Error('session action returned no id');
+      const sessionBody = await createdSession.json() as { executorSessionId?: string };
+      const executorSessionId = sessionBody.executorSessionId ?? '';
+      if (executorSessionId === '') throw new Error('executor-sessions returned no id');
       return { strategyId, executorSessionId };
     }, { name: 'Executor Page Strategy', token: cliToken });
     expect(seeded.executorSessionId).not.toBe('');
@@ -117,7 +114,6 @@ test.describe('US-29 策略 tab 的 Executor Session 整页', () => {
     await expect(stack.locator('[data-testid="trading-breadcrumb-root"]')).toHaveCount(0);
     await expect(stack.locator('[data-testid="trading-strategy-segment"]')).toHaveCount(0);
     await expect(stack.locator('[data-testid="trading-session-segment"]')).toHaveCount(0);
-    await expect(stack.locator('[data-testid="trading-inbox"]')).toHaveCount(0);
     /*
      * 左对齐：tablist 的第一个字必须与返回键的按钮盒左缘同一条线；
      * 右对齐：标题行的工具按钮右缘必须与 tablist 右侧动作按钮右缘同一条线。

@@ -5,36 +5,13 @@
  * 验证 venue 卡、成交卡、分页「加载更早」和三种密度在真实页面上的行为。
  */
 import { expect, test } from '@playwright/test';
-import { openTrading } from './helpers.ts';
+import { openTrading, seedJsonlSession } from './helpers.ts';
 
 test.describe('US-35 真实 rich 对话流', () => {
   test('订单/成交卡、加载更早与三种密度', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
     await openTrading(page);
-    const seeded = await page.evaluate(async (name) => {
-      const keys = Object.keys(localStorage);
-      const prefix = 'dsh-invest:session-workspace:';
-      const key = keys.find((entry) => entry.startsWith(prefix));
-      const agentSessionId = key === undefined ? '' : key.slice(prefix.length);
-      const headers = { 'content-type': 'application/json', ...(agentSessionId === '' ? {} : { 'x-dsh-invest-session': agentSessionId }) };
-      const state = await (await fetch('/dsh-invest/trading/state', { headers })).json() as { strategies: { revision: number } };
-      const suffix = Math.random().toString(36).slice(2, 8);
-      const strategyId = `e2e-rich-${suffix}`;
-      const created = await fetch('/dsh-invest/trading/strategies', {
-        method: 'POST', headers,
-        body: JSON.stringify({ id: strategyId, slug: strategyId, name, createdAt: Date.now(), updatedAt: Date.now(), riskRuleId: 'full-access', baseRevision: state.strategies.revision }),
-      });
-      if (!created.ok) throw new Error(`strategy ${created.status}: ${await created.text()}`);
-      const sessionResponse = await fetch('/dsh-invest/trading/sessions', {
-        method: 'POST', headers,
-        body: JSON.stringify({ strategyId, name, slug: `e2e-rich-session-${suffix}`, execution: { kind: 'paper', accounts: [{ executorId: 'paper:binance:spot', initialCash: 10000 }] }, riskRuleId: 'full-access' }),
-      });
-      if (!sessionResponse.ok) throw new Error(`session ${sessionResponse.status}: ${await sessionResponse.text()}`);
-      const executorSessionId = (await sessionResponse.json() as { executorSession: { id: string } }).executorSession.id;
-      const started = await fetch(`/dsh-invest/trading/sessions/${encodeURIComponent(executorSessionId)}/start`, { method: 'POST', headers, body: '{}' });
-      if (!started.ok) throw new Error(`start ${started.status}: ${await started.text()}`);
-      return { strategyId, executorSessionId };
-    }, 'Rich Chat Strategy');
+    const seeded = await seedJsonlSession(page, 'Rich Chat Strategy', 'e2e-rich');
 
     await page.reload({ waitUntil: 'domcontentloaded' });
     await openTrading(page);

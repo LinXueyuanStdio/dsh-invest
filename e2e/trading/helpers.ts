@@ -488,8 +488,7 @@ export interface SeedJsonlSessionOptions {
 }
 
 /**
- * 用当前 `session.create` 动作建一条会写 JSONL 的执行会话。
- * 旧 `/trading/sessions` 返回的 id 与 JSONL 文件不是同一个，页面会 404。
+ * 用 v2 `/executor-sessions` 建一条会写 JSONL 的执行会话。
  */
 export async function seedJsonlSession(
   page: Page,
@@ -517,19 +516,29 @@ export async function seedJsonlSession(
     });
     if (!created.ok) throw new Error(`strategy ${created.status}: ${await created.text()}`);
     if (synthetic) return { strategyId, executorSessionId: '', agentSessionId };
-    const session = await fetch('/dsh-invest/actions/session.create', {
+    const session = await fetch('/dsh-invest/executor-sessions', {
       method: 'POST', headers,
       body: JSON.stringify({
-        args: { strategyId, name, riskRuleId: 'full-access', accounts: [{ executorId: 'paper:binance:spot', initialCash: 10000 }] },
-        sessionId: agentSessionId,
+        strategyId,
+        ...(agentSessionId === '' ? {} : { agentSessionId }),
+        scheduler: { kind: 'every', everyMs: 300_000 },
+        riskMode: 'full-access',
+        accounts: [{
+          executorId: 'paper:binance:spot',
+          pluginId: 'binance',
+          kind: 'spot',
+          mode: 'paper',
+          venue: 'binance',
+          initialCash: 10000,
+        }],
       }),
     });
     if (!session.ok) throw new Error(`session ${session.status}: ${await session.text()}`);
-    const body = await session.json() as { ok?: boolean; result?: { id?: string; executorSessionId?: string }; message?: string };
-    if (body.ok !== true) throw new Error(`session action: ${body.message ?? 'failed'}`);
-    const executorSessionId = body.result?.id ?? body.result?.executorSessionId ?? '';
-    if (executorSessionId === '') throw new Error('session action 没有返回 id');
-    return { strategyId, executorSessionId, agentSessionId };
+    const body = await session.json() as { executorSessionId?: string };
+    if (typeof body.executorSessionId !== 'string' || body.executorSessionId === '') {
+      throw new Error('executor-sessions 没有返回 id');
+    }
+    return { strategyId, executorSessionId: body.executorSessionId, agentSessionId };
   }, { name, slugPrefix, token, synthetic: options.synthetic === true });
   if (options.synthetic !== true) return seeded;
 

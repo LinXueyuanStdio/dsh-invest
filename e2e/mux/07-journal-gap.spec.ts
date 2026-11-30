@@ -157,30 +157,10 @@ test.describe('US-MUX-7 执行会话断流续读', () => {
       const key = Object.keys(localStorage).find((entry) => entry.startsWith('dsh-invest:session-workspace:'));
       const sessionId = key === undefined ? '' : key.slice('dsh-invest:session-workspace:'.length);
       const headers = { 'content-type': 'application/json', ...(sessionId === '' ? {} : { 'x-dsh-invest-session': sessionId }) };
-      const base = `http://127.0.0.1:${location.port}`;
-      const startStatus = (await fetch(`/dsh-invest/trading/sessions/${encodeURIComponent(executorSessionId)}/start`, {
-        method: 'POST', headers, body: JSON.stringify({}),
-      })).status;
-      const readView = async (): Promise<{ seq: number; status: string }> => {
-        try {
-          const response = await fetch(`/dsh-invest/executor-sessions/${encodeURIComponent(executorSessionId)}`, { headers });
-          if (!response.ok) return { seq: -1, status: `http-${String(response.status)}` };
-          const body = await response.json() as { asOfSeq?: number; status?: string };
-          return { seq: body.asOfSeq ?? -1, status: body.status ?? '?' };
-        } catch {
-          return { seq: -1, status: 'fetch-failed' };
-        }
-      };
-      let view = await readView();
-      for (const action of ['pause', 'resume'] as const) {
-        if (view.seq > 0) break;
-        const url = action === 'pause'
-          ? `/dsh-invest/trading/sessions/${encodeURIComponent(executorSessionId)}/pause`
-          : `/dsh-invest/trading/sessions/${encodeURIComponent(executorSessionId)}/resume`;
-        await fetch(url, { method: 'POST', headers, body: JSON.stringify({}) }).catch(() => undefined);
-        view = await readView();
-      }
-      return { base, startStatus, ...view };
+      const response = await fetch(`/dsh-invest/executor-sessions/${encodeURIComponent(executorSessionId)}`, { headers });
+      if (!response.ok) return { seq: -1, status: `http-${String(response.status)}` };
+      const body = await response.json() as { asOfSeq?: number; status?: string };
+      return { seq: body.asOfSeq ?? -1, status: body.status ?? '?' };
     }, { executorSessionId: seeded.executorSessionId });
     // eslint-disable-next-line no-console
     console.log('[e8-diag]', JSON.stringify(log));
