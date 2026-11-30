@@ -85,7 +85,7 @@ describe('schedule runtime', () => {
         signals.push(input.signal);
         return new Promise(() => { /* 永不 settle */ });
       },
-      onSettled: (input) => { settled.push(input.outcome); },
+      onSettled: (input) => { settled.push(input); },
     }));
     runtime.start();
     h.advance(0);
@@ -93,7 +93,7 @@ describe('schedule runtime', () => {
     h.advance(1_000);
     await flush();
     expect(signals[0]?.aborted).toBe(true);
-    expect(settled).toEqual([{ ok: false, code: 'timeout' }]);
+    expect(settled).toEqual([expect.objectContaining({ cause: 'catchup', outcome: { ok: false, code: 'timeout' } })]);
   });
 
   it('同一任务未结束时不会并发', async () => {
@@ -130,7 +130,7 @@ describe('schedule runtime', () => {
     registry.define(driven({
       dueAt: () => h.now,
       run: (input) => { signals.push(input.signal); return new Promise(() => {}); },
-      onSettled: (input) => { settled.push(input.outcome); },
+      onSettled: (input) => { settled.push(input); },
     }));
     runtime.start();
     h.advance(0);
