@@ -182,8 +182,6 @@ import type { DetailConnect, DetailProviderInfo } from './shared/detail.ts';
 import { paperLakeSymbolOf } from './host/trading/paper-symbol.ts';
 import { handleTradingRoute } from './host/trading/routes.ts';
 import { createAgentWakeup } from './host/trading/wakeup.ts';
-import { createHostApproval } from './host/trading/approval.ts';
-import type { ApprovalBroker } from './host/trading/actions.ts';
 import { createExecutorRegistry, createLazyExecutorRegistry, type ExecutorFactory, type ExecutorRegistry, type ExecutorScope, type PaperBar, type PaperFundingRecord, type PaperInstrument } from './host/trading/executors.ts';
 import { createExchangeService, type ExchangeService } from './host/trading/exchanges.ts';
 import { createExchangeRegistry, type ExchangeAdapter, type InvestExchanges } from './host/trading/exchange-registry.ts';
@@ -3298,8 +3296,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   let agentsService: unknown;
   /** mux broker 在 WS 服务就位后才建；executor 订阅按调用时点解析。 */
   let muxBrokerRef: Pick<MuxBroker, 'subscribe'> | undefined;
-  let approvalBroker: ApprovalBroker | undefined;
-  let userQuestions: unknown;
   try {
     ctx.inject(['agents'], (injected) => {
       agentsService = injected.get('agents');
@@ -3308,26 +3304,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     });
   } catch (error) {
     log.warn(`agents 接线失败(信号只落盘不唤醒):${describeError(error)}`);
-  }
-  /*
-   * userQuestions 是可选能力:没有装 UI 问题面板的部署仍然可以用 approval 服务。
-   * 单独 inject,避免它缺席时把 approval/agents 的接线一起挡住。
-   */
-  try {
-    ctx.inject(['userQuestions'], (injected) => {
-      userQuestions = injected.get('userQuestions');
-      return () => { userQuestions = undefined; };
-    });
-  } catch (error) {
-    log.warn(`userQuestions 接线失败(审批回退到 approval):${describeError(error)}`);
-  }
-  try {
-    ctx.inject(['approval', 'agents'], (injected) => {
-      approvalBroker = createHostApproval(injected.get('approval'), injected.get('agents'), () => userQuestions);
-      return () => { approvalBroker = undefined; };
-    });
-  } catch (error) {
-    log.warn(`approval 接线失败(人工审批回退为 unavailable):${describeError(error)}`);
   }
   /*
    * 交易 playbook 是一个运行时 skill:目录在会话开始时就发给模型,所以「用户说
@@ -4055,106 +4031,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
 
   const executorHostFor = (root: string): ExecutorSessionHost => executorStackFor(root).host;
   /**
-   * agent 的 `session.create` 对 paper/live 走这里：构建 header 后写 JSONL，
-   * 不再经过旧 TradingRuntime.createExecutorSession。
-   */
-  const createNewExecutorSession = async (root: string, input: {
-    readonly strategyId: string;
-    readonly name: string;
-    readonly execution: import('./shared/trading/index.ts').CreateExecutorSessionExecution;
-    readonly sessionId?: string;
-    readonly riskRuleId?: string;
-  }): Promise<unknown> => {
-    const executorSessionId = `es_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
-    const executors: Array<{
-      executorId: string; pluginId: string; kind: string; mode: 'paper' | 'live' | 'testnet';
-      accountId: string; venue: string; accountRef: string; initialCash?: number; leverage?: number;
-    }> = [];
-    const legacy = executorsForRoot(root);
-    /*
-     * 身份只来自注册表（或 id 的兜底解析）；两者都拿不到时让创建失败。
-     * 写 `'unknown'` 会冻进 header —— 那是事后无法纠正的记录。
-     */
-    const infoOf = (executorId: string, fallback?: { readonly venue?: string; readonly kind?: string; readonly pluginId?: string }) => {
-      const identity = executorIdentityOf(legacy, executorId);
-      // 注册表是权威；只有它认不出（旧执行器/已卸载插件）才用浏览器随请求带来的字段。
-      const venue = identity?.venue ?? fallback?.venue?.trim() ?? '';
-      if (venue === '') throw new Error(`executor-not-registered: ${executorId}`);
-      const kind = identity?.kind ?? (fallback?.kind?.trim() ? fallback.kind.trim() : undefined) ?? venue;
-      return { pluginId: identity?.venue ?? fallback?.pluginId ?? venue, venue, kind };
-    };
-    if (input.execution.kind === 'paper') {
-      for (const account of input.execution.accounts) {
-        const info = infoOf(account.executorId, account);
-        executors.push({
-          executorId: account.executorId,
-          ...info,
-          venue: info.venue,
-          mode: 'paper',
-          accountId: `paper:${executorSessionId}:${account.executorId.replaceAll(':', '-')}`,
-          accountRef: `paper:${executorSessionId}:${account.executorId}`,
-          initialCash: account.initialCash,
-          ...(account.leverage === undefined ? {} : { leverage: account.leverage }),
-        });
-      }
-    } else if (input.execution.kind === 'live' || input.execution.kind === 'testnet') {
-      const liveExecution = input.execution;
-      const account = (await tradingStoresFor(root).accounts.read()).items.find((item) => item.id === liveExecution.accountId);
-      if (account === undefined) throw new Error('account-not-found');
-      const info = infoOf(account.executorId);
-      executors.push({
-        executorId: account.executorId,
-        ...info,
-        mode: liveExecution.kind,
-        accountId: account.id,
-        accountRef: account.id,
-      });
-    } else {
-      throw new Error('backtest is not a JSONL executor session');
-    }
-    const strategy = (await tradingStoresFor(root).strategies.read()).items
-      .find((item) => item.id === input.strategyId);
-    const riskMode = input.riskRuleId ?? strategy?.riskRuleId
-      ?? (input.execution.kind === 'paper' ? 'full-access' : 'human-approval');
-    const limits = strategy?.riskRuleConfig?.limits;
-    const instruments = limits?.symbolAllowlist ?? [];
-    const header = buildExecutorSessionHeader({
-      sessionId: executorSessionId,
-      by: 'agent',
-      agents: input.sessionId === undefined || input.sessionId === '' ? [] : [input.sessionId],
-      accounts: executors.map((entry) => ({
-        executorId: entry.executorId,
-        pluginId: entry.pluginId,
-        kind: entry.kind,
-        mode: entry.mode,
-        venue: entry.venue,
-        accountId: entry.accountId,
-        accountRef: entry.accountRef,
-        instruments: [...instruments],
-        ...(entry.initialCash === undefined ? {} : { initialCash: entry.initialCash }),
-        ...(entry.leverage === undefined ? {} : { leverage: entry.leverage }),
-      })),
-      strategy: { strategyId: input.strategyId, revision: 1, digest: 'runtime' },
-      policies: {
-        risk: {
-          version: 1,
-          value: {
-            mode: riskMode,
-            ...(strategy?.riskRuleId === undefined ? {} : { ruleId: strategy.riskRuleId }),
-            ...(limits === undefined ? {} : { limits }),
-          },
-        },
-        scheduler: { version: 1, value: { kind: 'every', everyMs: DEFAULT_CLOCK_EVERY_MS } },
-      },
-    });
-    const handle = await executorHostFor(root).create(header, 'agent');
-    return {
-      id: handle.id, slug: handle.id, name: input.name, strategyId: input.strategyId,
-      execution: input.execution, status: 'running', createdAt: header.createdAt,
-      riskRuleId: riskMode,
-    };
-  };
-  /**
    * 一条会话的 v2 读取面。
    *
    * 这里仍然 `host.open`：v1 的 api 也是靠 open 把 running 的会话重新接上（打开页面即恢复），
@@ -4445,66 +4321,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     });
     return tradingRuntimeFor(root);
   }, {
-    approve: (request, context) => approvalBroker?.(request, context) ?? Promise.resolve('unavailable'),
-    /*
-     * 只回答一件事：那个会话还在不在。用来区分「策略被一个已经消失的会话占着」
-     * （可以问人要不要接管）与「别的会话正开着它」（不要抢）。拿不到服务时返回
-     * undefined，让动作层如实说「无法判断」，而不是替它猜一个。
-     */
-    createNewExecutorSession: async (input) => {
-      const root = await resolveWorkspace.resolve({
-        ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
-        ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
-      });
-      return createNewExecutorSession(root, input);
-    },
-    isNewExecutorSession: async (id, context) => {
-      const root = await resolveWorkspace.resolve({
-        ...(context?.cwd === undefined ? {} : { cwd: context.cwd }),
-        ...(context?.sessionId === undefined ? {} : { sessionId: context.sessionId }),
-      });
-      const rows = await executorHostFor(root).list();
-      return rows.some((row) => row.sessionId === id);
-    },
-    stopNewExecutorSession: async (id, context) => {
-      const root = await resolveWorkspace.resolve({
-        ...(context?.cwd === undefined ? {} : { cwd: context.cwd }),
-        ...(context?.sessionId === undefined ? {} : { sessionId: context.sessionId }),
-      });
-      const changed = await executorHostFor(root).stop(id);
-      if (changed) executorApis.delete(`${root}\u0000${id}`);
-      return changed;
-    },
-    statusNewExecutorSession: async (id, context) => {
-      const root = await resolveWorkspace.resolve({
-        ...(context?.cwd === undefined ? {} : { cwd: context.cwd }),
-        ...(context?.sessionId === undefined ? {} : { sessionId: context.sessionId }),
-      });
-      return (await executorApiFor(root, id)).snapshot(id);
-    },
-    listNewExecutorSessions: async (context) => {
-      const root = await resolveWorkspace.resolve({
-        ...(context?.cwd === undefined ? {} : { cwd: context.cwd }),
-        ...(context?.sessionId === undefined ? {} : { sessionId: context.sessionId }),
-      });
-      const host = executorHostFor(root);
-      const rows = await host.list();
-      const detailed = await Promise.all(rows.map(async (row) => ({
-        row,
-        detail: await host.inspect(row.sessionId).catch(() => undefined),
-      })));
-      return detailed.map(({ row, detail }) => ({
-        id: row.sessionId,
-        executorSessionId: row.sessionId,
-        name: detail?.title ?? row.sessionId,
-        title: detail?.title,
-        status: detail?.state,
-        ...(detail?.strategyId === undefined ? {} : { strategyId: detail.strategyId }),
-        createdAt: row.createdAt,
-        lastSeq: row.lastSeq,
-        jsonl: true,
-      }));
-    },
     sessionAlive: (sessionId) => {
       const service = sessionsService;
       if (service === undefined) return undefined;
