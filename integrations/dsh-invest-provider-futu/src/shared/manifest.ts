@@ -2,7 +2,7 @@
 
 import type { VenueManifest } from 'dsh-invest';
 import { futuHistoryFacet } from '../host/venue.ts';
-import { futuCatalogFacet } from '../host/static-catalog.ts';
+import { futuCatalogFacet } from '../host/catalog.ts';
 import { futuAccepts, type FutuMarket } from '../host/symbol.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
 

@@ -14,6 +14,7 @@ import type {
 } from '../../shared/invest/catalog.ts';
 import { CATALOG_BREAKER_BASE_MS, CATALOG_BREAKER_MAX_MS } from '../../shared/invest/catalog.ts';
 import type { FetchJson } from '../feed/index.ts';
+import { createWebSocketOpener } from '../feed/ws.ts';
 import type { CatalogArbiter } from './arbiter.ts';
 import { nextDailyAt } from './daily.ts';
 import type { CatalogEventHub } from './events.ts';
@@ -113,7 +114,10 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
   const readOne = async (source: CatalogSource, slot: string, workspace?: string): Promise<CatalogContribution> => {
     const decl = options.registry.slot(slot);
     if (decl === undefined) throw new Error(`没有 slot ${slot}`);
-    const port = { fetchJson: await options.fetchJsonFor(workspace === undefined ? {} : { workspace }) };
+    const port = {
+      fetchJson: await options.fetchJsonFor(workspace === undefined ? {} : { workspace }),
+      openWebSocket: createWebSocketOpener(),
+    };
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
