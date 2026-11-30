@@ -21,6 +21,7 @@ import {
   type ReactElement,
   type UIEvent,
 } from 'react';
+import { ArrowLeft, Search } from 'lucide-react';
 import type { WatchlistQuote } from '../../shared/watchlist.ts';
 import type { Translate } from '../i18n.ts';
 
@@ -257,13 +258,52 @@ export interface SymbolSearchPanelProps {
   readonly onClose: () => void;
 }
 
+/** 资产类别标记:列表里没有真实 logo 时,显示「A / HK / ETF」而不是代码首字。 */
+interface CategoryMark {
+  readonly key: string;
+  readonly label: string;
+}
+
+/** 从目录行推类别;A 股按代码/市场识别,其余按资产类别与市场。 */
+function categoryMarkOf(entry: SymbolSearchEntry): CategoryMark {
+  const asset = (entry.sourceAssetClass ?? '').toLowerCase();
+  const market = (entry.market ?? '').toLowerCase();
+  const ticker = entry.ticker.toUpperCase();
+  const venue = entry.venue.toLowerCase();
+  const aShare = /^(cn|a|ashare|a-share|sh|sz|sse|szse|bj)([-_].*)?$/.test(market)
+    || /\.(SS|SH|SZ|BJ)$/.test(ticker)
+    || (/^\d{6}$/.test(ticker) && /^(tencent|eastmoney|sse|szse|cninfo|lixinger)$/.test(venue));
+  if (aShare && !asset.includes('etf') && !asset.includes('index')) return { key: 'a-share', label: 'A' };
+  if (asset.includes('etf') || asset.includes('fund')) return { key: 'etf', label: 'ETF' };
+  if (asset.includes('crypto') || market.includes('crypto')) return { key: 'crypto', label: 'C' };
+  if (asset.includes('future') || asset.includes('option')) return { key: 'future', label: 'F' };
+  if (asset.includes('fx') || asset.includes('forex') || asset.includes('currency')) return { key: 'fx', label: 'FX' };
+  if (asset.includes('prediction')) return { key: 'prediction', label: 'P' };
+  if (asset.includes('index')) return { key: 'index', label: 'I' };
+  if (asset.includes('bond') || asset.includes('convertible')) return { key: 'bond', label: 'B' };
+  if (asset.includes('commodity')) return { key: 'commodity', label: 'C' };
+  const marketMark = market.toUpperCase();
+  if (marketMark.startsWith('HK') || ticker.endsWith('.HK')) return { key: 'hk', label: 'HK' };
+  if (marketMark.startsWith('US') || marketMark === 'NASDAQ' || marketMark === 'NYSE') return { key: 'us', label: 'US' };
+  if (marketMark.startsWith('JP') || marketMark === 'TSE') return { key: 'jp', label: 'JP' };
+  if (marketMark.startsWith('KR') || marketMark === 'KRX') return { key: 'kr', label: 'KR' };
+  if (marketMark.startsWith('TW') || marketMark === 'TWSE') return { key: 'tw', label: 'TW' };
+  if (marketMark.startsWith('IN') || marketMark === 'NSE') return { key: 'in', label: 'IN' };
+  if (asset.includes('equity') || asset.includes('stock')) {
+    return marketMark === '' ? { key: 'equity', label: 'STK' } : { key: `equity-${marketMark}`, label: marketMark.slice(0, 2) };
+  }
+  return { key: 'other', label: '?' };
+}
+
 /** 资产图标(真实 logo 资源未随包分发时的稳定替代)。 */
-function AssetMark({ base, size = 28, iconFor }: {
-  base: string;
+function AssetMark({ entry, base, size = 28, iconFor }: {
+  entry?: SymbolSearchEntry;
+  base?: string;
   size?: number;
   iconFor?: (base: string) => string | undefined;
 }): ReactElement {
-  const logo = iconFor?.(base);
+  const key = entry?.base ?? base ?? '';
+  const logo = iconFor?.(key);
   if (logo !== undefined) {
     return (
       <span
@@ -274,14 +314,15 @@ function AssetMark({ base, size = 28, iconFor }: {
       />
     );
   }
-  const glyph = base.slice(0, 1).toUpperCase();
+  const mark = entry === undefined ? { key: 'other', label: key.slice(0, 1).toUpperCase() || '?' } : categoryMarkOf(entry);
+  const glyphSize = size * (mark.label.length >= 3 ? 0.3 : mark.label.length === 2 ? 0.38 : 0.48);
   return (
     <span
-      className={`dsh-invest-watchlist-asset-icon is-add-icon asset-${base.toLowerCase()}`}
-      style={{ width: size, height: size, fontSize: size * 0.48 }}
+      className={`dsh-invest-watchlist-asset-icon is-mark mark-${mark.key}`}
+      style={{ width: size, height: size, fontSize: glyphSize }}
       aria-hidden="true"
     >
-      {glyph}
+      {mark.label}
     </span>
   );
 }
@@ -410,7 +451,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState('all');
   const [star, setStar] = useState(false);
-  const [market, setMarket] = useState<'all' | 'spot' | 'perp'>('all');
+  const [venueFilter, setVenueFilter] = useState('all');
   const [focused, setFocused] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [quotes, setQuotes] = useState<Map<string, WatchlistQuote>>(new Map());
@@ -507,9 +548,28 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       .map((source) => source.id);
     return [...new Set(ids)].sort();
   }, [sources, tab]);
-  /** 回调里读当前 tab 的源子集(不把 tab 塞进每个回调的依赖)。 */
-  const tabVenuesRef = useRef<readonly string[] | undefined>(tabVenues);
-  tabVenuesRef.current = tabVenues;
+
+  /** 可选的 venue(只列可枚举的源);tab 不是 All 时只列该资产类别的源。 */
+  const venueOptions = useMemo(() => (sources ?? [])
+    .filter((source) => source.venue?.capabilities?.enumerate === true)
+    .filter((source) => tab === 'all' || (tabVenues ?? []).includes(source.id))
+    .sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER)
+      || a.id.localeCompare(b.id)), [sources, tab, tabVenues]);
+
+  // tab 换了、当前 venue 不在新列表里:回到 All,避免「选了但查不到」。
+  useEffect(() => {
+    if (venueFilter === 'all') return;
+    if (venueOptions.some((source) => source.id === venueFilter)) return;
+    setVenueFilter('all');
+  }, [venueFilter, venueOptions]);
+
+  /** 下推到宿主的源子集:venue 单选优先,否则按资产类别 tab。 */
+  const queryVenues = useMemo((): readonly string[] | undefined => (
+    venueFilter === 'all' ? tabVenues : [venueFilter]
+  ), [tabVenues, venueFilter]);
+  /** 回调里读当前源子集(不把 tab/venue 塞进每个回调的依赖)。 */
+  const queryVenuesRef = useRef<readonly string[] | undefined>(queryVenues);
+  queryVenuesRef.current = queryVenues;
 
   /** 数据集键里的 tab 段:`*` = 全部,空串 = 这个 tab 一个源都没有。 */
   const venueKeyOf = (venues: readonly string[] | undefined): string =>
@@ -517,7 +577,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
 
   /** 一次目录查询的数据集键:查询词 + 语言 + tab 的源子集。 */
   const datasetKeyOf = useCallback((q: string): string =>
-    `${q}\u0000${props.locale ?? ''}\u0000${venueKeyOf(tabVenuesRef.current)}`, [props.locale]);
+    `${q}\u0000${props.locale ?? ''}\u0000${venueKeyOf(queryVenuesRef.current)}`, [props.locale]);
 
   /** 服务端索引行 → 候选;源已从 `/sources` 消失时跳过。 */
   const rowsToEntries = useCallback((rows: readonly SymbolCatalogRow[]): SymbolSearchEntry[] => {
@@ -667,7 +727,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   /** 取下一页目录行。偏移由 `pageRef` 记住,重复调用不会取到同一页。 */
   const loadNextPage = useCallback(async (): Promise<void> => {
     const q = queryRef.current.trim();
-    const venues = tabVenuesRef.current;
+    const venues = queryVenuesRef.current;
     const key = datasetKeyOf(q);
     const page = pageRef.current;
     if (modeRef.current !== 'index' || page.busy || page.exhausted || !page.started || page.key !== key) return;
@@ -711,7 +771,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
    */
   const refreshFirstPage = useCallback(async (): Promise<void> => {
     const q = queryRef.current.trim();
-    const venues = tabVenuesRef.current;
+    const venues = queryVenuesRef.current;
     const key = datasetKeyOf(q);
     const page = pageRef.current;
     if (modeRef.current !== 'index' || page.busy || page.key !== key) return;
@@ -732,7 +792,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
    */
   const refreshLoadedPages = useCallback(async (): Promise<void> => {
     const q = queryRef.current.trim();
-    const venues = tabVenuesRef.current;
+    const venues = queryVenuesRef.current;
     const key = datasetKeyOf(q);
     const page = pageRef.current;
     if (modeRef.current !== 'index' || page.key !== key) return;
@@ -791,7 +851,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const runIndexSearch = useCallback(async (q: string): Promise<void> => {
     const gen = generation.current;
     const seq = ++searchSeq.current;
-    const venues = tabVenuesRef.current;
+    const venues = queryVenuesRef.current;
     const key = datasetKeyOf(q);
     const cached = searchCacheFor(props.api).get(key);
     const at = Date.now();
@@ -855,11 +915,12 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     const gen = ++generation.current;
     const catalogSources = sources
       .filter((source) => source.venue?.capabilities?.enumerate === true)
+      .filter((source) => venueFilter === 'all' || source.id === venueFilter)
       .sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER)
         || a.id.localeCompare(b.id));
     primaryRef.current = catalogSources.slice(0, PRIMARY_SOURCE_LIMIT);
     longTailRef.current = catalogSources.slice(PRIMARY_SOURCE_LIMIT);
-    allIdsRef.current = catalogSources.map((source) => source.id);
+    allIdsRef.current = venueFilter === 'all' ? catalogSources.map((source) => source.id) : [venueFilter];
     loadedSources.current.clear();
     warmedAll.current = false;
     longTailAsked.current = false;
@@ -902,7 +963,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       void loadLegacySources(primaryRef.current, { generation: gen });
     })();
     return () => { cancelled = true; };
-  }, [applyWarming, loadLegacySources, props.api, props.locale, sources, retryToken, warmLongTail]);
+  }, [applyWarming, loadLegacySources, props.api, props.locale, retryToken, sources, venueFilter, warmLongTail]);
 
   /* 索引模式:查询词或资产类别 tab 变化后从第 0 行重来,再去抖 200ms 发一次搜索。 */
   useEffect(() => {
@@ -983,7 +1044,6 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     const list = symbols.filter((symbol) => {
       if (star && !symbol.entries.some((entry) => watchlistIds.has(entry.instrumentId))) return false;
       if (!symbol.entries.some((entry) => matchesAssetTab(tab, entry.sourceAssetClass))) return false;
-      if (market !== 'all' && !symbol.entries.some((entry) => marketOfEntry(entry) === market)) return false;
       if (needle === '') return true;
       return symbol.entries.some((entry) =>
         entry.ticker.toUpperCase().includes(needle)
@@ -992,7 +1052,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
         || entry.venueLabel.toUpperCase().includes(needle));
     });
     return list;
-  }, [symbols, query, tab, star, market, watchlistIds]);
+  }, [symbols, query, tab, star, watchlistIds]);
 
   const focusedSymbol = filtered.find((one) => one.base === focused) ?? filtered[0];
   const venueRows = focusedSymbol?.entries ?? [];
@@ -1000,7 +1060,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   /* 筛选条件变了就回到列表头部:渲染窗口按新结果的头部算。 */
   useEffect(() => {
     setShown(INITIAL_ROWS);
-  }, [query, tab, star, market]);
+  }, [query, tab, star, venueFilter]);
 
   /**
    * 自动加载:已加载的标的全渲染完了(列表还撑不满一屏)就接着取下一页。
@@ -1240,7 +1300,17 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
         data-testid="batch-dialog"
       >
         <header className="dsh-invest-watchlist-add-search">
-          <span className="dsh-invest-watchlist-add-search-icon" aria-hidden="true">⌕</span>
+          {panel ? (
+            <button
+              type="button"
+              className="dsh-invest-watchlist-add-back"
+              aria-label={t('pageStack.back')}
+              onClick={props.onClose}
+            >
+              <ArrowLeft size={18} strokeWidth={1.8} aria-hidden="true" />
+            </button>
+          ) : null}
+          <span className="dsh-invest-watchlist-add-search-icon" aria-hidden="true"><Search size={18} strokeWidth={1.8} /></span>
           {focusedSymbol === undefined ? null : (
             <span className="dsh-invest-watchlist-add-chip">{focusedSymbol.base}</span>
           )}
@@ -1301,32 +1371,35 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
         )}
 
         <div className="dsh-invest-watchlist-add-tabs">
-          {pick ? null : (
-            <button
-              type="button"
-              className={`dsh-invest-watchlist-add-star${star ? ' is-active' : ''}`}
-              aria-label={t('add.favourites')}
-              title={t('add.favourites')}
-              onClick={() => setStar((value) => !value)}
-            >☆</button>
-          )}
-          {tabItems.map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              className={`dsh-invest-watchlist-add-tab${tab === id ? ' is-active' : ''}`}
-              onClick={() => setTab(id)}
-            >{label}</button>
-          ))}
+          <div className="dsh-invest-watchlist-add-tab-scroll">
+            {pick ? null : (
+              <button
+                type="button"
+                className={`dsh-invest-watchlist-add-star${star ? ' is-active' : ''}`}
+                aria-label={t('add.favourites')}
+                title={t('add.favourites')}
+                onClick={() => setStar((value) => !value)}
+              >☆</button>
+            )}
+            {tabItems.map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={`dsh-invest-watchlist-add-tab${tab === id ? ' is-active' : ''}`}
+                onClick={() => setTab(id)}
+              >{label}</button>
+            ))}
+          </div>
           <select
             className="dsh-invest-watchlist-add-market"
-            value={market}
-            aria-label={t('add.marketType')}
-            onChange={(event) => setMarket(event.target.value as typeof market)}
+            value={venueFilter}
+            aria-label={t('add.venueFilter')}
+            onChange={(event) => setVenueFilter(event.target.value)}
           >
-            <option value="all">{t('add.marketAll')}</option>
-            <option value="spot">{t('add.marketSpot')}</option>
-            <option value="perp">{t('add.marketPerp')}</option>
+            <option value="all">{t('add.venueAll')}</option>
+            {venueOptions.map((source) => (
+              <option key={source.id} value={source.id}>{sourceLabelOf(source, props.locale)}</option>
+            ))}
           </select>
         </div>
 
@@ -1403,7 +1476,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
                       onChange={() => toggleSymbol(symbol)}
                     />
                   )}
-                  <AssetMark base={symbol.base} iconFor={props.iconFor} />
+                  <AssetMark entry={primary} iconFor={props.iconFor} />
                   <span className="dsh-invest-watchlist-add-name">
                     <strong>{symbol.base}</strong>
                     <small>{symbol.name ?? primary.venueLabel} · {t('add.venues', { n: symbol.entries.length })}</small>
@@ -1448,7 +1521,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
             ) : (
               <>
                 <header className="dsh-invest-watchlist-add-detail-head">
-                  <AssetMark base={focusedSymbol.base} size={44} iconFor={props.iconFor} />
+                  <AssetMark entry={primaryOf(focusedSymbol)} base={focusedSymbol.base} size={44} iconFor={props.iconFor} />
                   <span>
                     <strong>{focusedSymbol.base}</strong>
                     <small>{focusedSymbol.name ?? primaryOf(focusedSymbol)?.venueLabel ?? ''}</small>
@@ -1539,19 +1612,4 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       {dialog}
     </div>
   );
-}
-
-/**
- * 目录行的市场类型。
- *
- * 优先用宿主 `/symbols` 给的行级 `market` 键:同一 venue 的现货与永续共用 ticker 时,
- * venue 级的 `marketType` 会把永续行算成现货。旧宿主没有这一轴时才退回投影字段。
- */
-function marketOfEntry(entry: SymbolSearchEntry): 'spot' | 'perp' {
-  const key = entry.market;
-  if (key !== undefined) {
-    if (key === 'spot' || key === 'margin') return 'spot';
-    if (key === 'perp' || /^(?:linear|inverse|future|option)-/.test(key)) return 'perp';
-  }
-  return entry.sourceMarketType === 'perp' ? 'perp' : 'spot';
 }

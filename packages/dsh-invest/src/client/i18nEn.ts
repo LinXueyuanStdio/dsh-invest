@@ -1862,6 +1862,8 @@ export const DICT_EN = {
   'add.tabCommodities': 'Commodities',
   'add.tabEconomy': 'Economy',
   'add.tabPredictions': 'Predictions',
+  'add.venueFilter': 'Venue',
+  'add.venueAll': 'All venues',
   'add.marketType': 'Market type',
   'add.marketAll': 'All',
   'add.marketSpot': 'Spot',

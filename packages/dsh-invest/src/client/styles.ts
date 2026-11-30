@@ -17439,8 +17439,18 @@ const CSS = `
     width: 40px;
     height: 40px;
   }
-  .dsh-invest-watchlist-add-close {
+  .dsh-invest-watchlist-add-close,
+  .dsh-invest-watchlist-add-back {
     width: 40px;
+    height: 40px;
+  }
+
+  .dsh-invest-watchlist-add-star,
+  .dsh-invest-watchlist-add-tab {
+    min-height: 40px;
+  }
+
+  .dsh-invest-watchlist-add-market {
     height: 40px;
   }
 }
@@ -17834,6 +17844,30 @@ const CSS = `
 .dsh-invest-watchlist-asset-icon.asset-bnb { background: #f3ba2f; color: #1a1a1a; }
 .dsh-invest-watchlist-asset-icon.asset-xrp { background: #23292f; }
 
+.dsh-invest-watchlist-asset-icon.is-mark {
+  background: #2b2f3a;
+  color: #fff;
+  letter-spacing: -0.02em;
+}
+
+.dsh-invest-watchlist-asset-icon.mark-a-share { background: #b23a48; }
+.dsh-invest-watchlist-asset-icon.mark-hk { background: #7f3fbf; }
+.dsh-invest-watchlist-asset-icon.mark-us { background: #2c5f9e; }
+.dsh-invest-watchlist-asset-icon.mark-jp { background: #9b3b3b; }
+.dsh-invest-watchlist-asset-icon.mark-kr { background: #2f6f6a; }
+.dsh-invest-watchlist-asset-icon.mark-tw { background: #466b8a; }
+.dsh-invest-watchlist-asset-icon.mark-in { background: #a5642a; }
+.dsh-invest-watchlist-asset-icon.mark-etf { background: #0f8f7a; }
+.dsh-invest-watchlist-asset-icon.mark-crypto { background: #d9822b; }
+.dsh-invest-watchlist-asset-icon.mark-future { background: #8a5a2b; }
+.dsh-invest-watchlist-asset-icon.mark-fx { background: #2f8f4e; }
+.dsh-invest-watchlist-asset-icon.mark-index { background: #5b6b7a; }
+.dsh-invest-watchlist-asset-icon.mark-bond { background: #6b5b95; }
+.dsh-invest-watchlist-asset-icon.mark-prediction { background: #6a4c93; }
+.dsh-invest-watchlist-asset-icon.mark-commodity { background: #8a6a3b; }
+.dsh-invest-watchlist-asset-icon.mark-equity { background: #3b4a5a; }
+.dsh-invest-watchlist-asset-icon.mark-other { background: #4a4f57; }
+
 /* 添加标的:参考 screenshots/add.png */
 .dsh-invest-watchlist-add-backdrop {
   position: fixed;
@@ -17859,7 +17893,7 @@ const CSS = `
   box-shadow: 0 30px 90px rgba(0, 0, 0, 0.6);
 }
 
-/* 页面栈里的面板:去掉弹窗几何,铺满宿主;标题/返回由 PageHeader 画。 */
+/* 页面栈里的面板:去掉弹窗几何,铺满宿主;返回与搜索框画在同一行。 */
 .dsh-invest-watchlist-adddialog.is-panel {
   width: 100%;
   height: 100%;
@@ -17869,7 +17903,7 @@ const CSS = `
   box-shadow: none;
 }
 
-/* 窄容器(页面栈整页):左右两栏改成上下两段;tab 自动换行。 */
+/* 窄容器(页面栈整页):左右两栏改成上下两段;tab 单行横滑。 */
 @container (max-width: 560px) {
   .dsh-invest-watchlist-adddialog.is-panel .dsh-invest-watchlist-add-search {
     gap: 8px;
@@ -17882,8 +17916,7 @@ const CSS = `
   }
 
   .dsh-invest-watchlist-adddialog.is-panel .dsh-invest-watchlist-add-tabs {
-    flex-wrap: wrap;
-    gap: 4px;
+    gap: 8px;
     padding: 8px 12px;
   }
 
@@ -17909,6 +17942,26 @@ const CSS = `
   }
 }
 
+.dsh-invest-watchlist-add-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--wl-text-soft);
+  cursor: pointer;
+}
+
+.dsh-invest-watchlist-add-back:hover {
+  color: var(--wl-text);
+  background: var(--wl-bg-hover);
+}
+
 .dsh-invest-watchlist-add-search {
   display: flex;
   align-items: center;
@@ -17920,8 +17973,9 @@ const CSS = `
 }
 
 .dsh-invest-watchlist-add-search-icon {
+  display: inline-flex;
+  flex: none;
   color: var(--wl-text-mute);
-  font-size: 24px;
   line-height: 1;
 }
 
@@ -18047,8 +18101,23 @@ const CSS = `
   flex: none;
   height: 48px;
   padding: 0 16px;
-  overflow-x: auto;
   border-bottom: 1px solid var(--wl-border);
+}
+
+.dsh-invest-watchlist-add-tab-scroll {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.dsh-invest-watchlist-add-tab-scroll::-webkit-scrollbar {
+  display: none;
 }
 
 .dsh-invest-watchlist-add-star,
@@ -18061,6 +18130,7 @@ const CSS = `
   border-radius: 7px;
   font: inherit;
   font-size: 13px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -18073,7 +18143,8 @@ const CSS = `
 
 .dsh-invest-watchlist-add-market {
   height: 30px;
-  margin-left: auto;
+  flex: none;
+  max-width: min(160px, 42%);
   padding: 0 10px;
   color: var(--wl-text-soft);
   background: var(--wl-bg-soft);
@@ -18081,6 +18152,18 @@ const CSS = `
   border-radius: 7px;
   font: inherit;
   font-size: 12px;
+}
+
+.dsh-invest-watchlist-adddialog.is-panel .dsh-invest-watchlist-add-search {
+  height: 56px;
+  gap: 8px;
+  padding: 0 12px;
+}
+
+.dsh-invest-watchlist-adddialog.is-panel .dsh-invest-watchlist-add-search input {
+  height: 40px;
+  font-size: 16px;
+  font-weight: 400;
 }
 
 .dsh-invest-watchlist-add-body {

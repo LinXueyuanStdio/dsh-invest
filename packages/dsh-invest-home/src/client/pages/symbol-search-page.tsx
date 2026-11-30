@@ -1,7 +1,7 @@
 /**
  * `home-search` 页面(页面栈):窄屏下点首页头部的搜索输入框进这一页。
  *
- * 页面只画 header(返回 + 标题)与正文宿主;搜索本体是核心的通用
+ * 页面只画正文宿主;搜索框与返回键由面板的 panel 模式画在页头位置,不再有标题。
  * `SymbolSearchPanel` 的 `panel` 模式 —— 与宽屏弹窗、自选「添加标的」同一份。
  *
  * Esc / 返回手势 / 浏览器后退归核心的 `PageStackView`;面板模式不挂 document
@@ -12,7 +12,6 @@
 
 import { createElement, type ReactNode } from 'react';
 import type { PageRenderProps } from 'dsh-invest/client/service';
-import { PageHeader } from 'dsh-invest/client';
 import { HomeSymbolSearch } from '../discover/symbol-search.tsx';
 
 /** 页面组件需要的环境(入口在 apply 时闭包进来)。 */
@@ -34,7 +33,6 @@ export function createSymbolSearchPage(
       className: 'dsh-invest-home-symbol-search-page',
       'data-testid': 'home-search-page',
     },
-      createElement(PageHeader, { title: t('pick.title'), back, t }),
       createElement('div', { className: 'dsh-invest-home-symbol-search-page-body' },
         createElement(HomeSymbolSearch, {
           mode: 'panel',

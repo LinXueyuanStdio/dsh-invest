@@ -10,7 +10,7 @@ import { openDiscover } from './helpers.ts';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-test('US-1 窄屏搜索:输入框在头像与消息之间,点开页面栈的一整页', async ({ page }, testInfo) => {
+test('US-1 窄屏搜索:输入框在页头,tab 单行横滑,venue 单选', async ({ page }, testInfo) => {
   const root = await openDiscover(page);
 
   const trigger = root.getByTestId('home-search-trigger');
@@ -65,9 +65,31 @@ test('US-1 窄屏搜索:输入框在头像与消息之间,点开页面栈的一�
   // 触屏不自动聚焦输入框(避免弹键盘)。
   await expect(input).not.toBeFocused();
 
+  // 页头就是搜索行:没有独立标题,左侧是返回键。
+  await expect(stack.getByText('Search symbol', { exact: true })).toHaveCount(0);
+  await expect(stack.locator('.dsh-invest-page-header')).toHaveCount(0);
+  await expect(stack.getByRole('button', { name: /^Back$|^返回$/ })).toBeVisible();
+
+  // tab 单行横滑;右侧 venue 单选保留在可视区。
+  const tabScroll = stack.locator('.dsh-invest-watchlist-add-tab-scroll');
+  await expect(tabScroll).toBeVisible();
+  expect(await tabScroll.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+  await tabScroll.evaluate((element) => { element.scrollLeft = 180; });
+  expect(await tabScroll.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  await tabScroll.evaluate((element) => { element.scrollLeft = 0; });
+  await stack.locator('.dsh-invest-watchlist-add-tab', { hasText: /^All$/ }).first().click();
+
+  const venue = stack.locator('select.dsh-invest-watchlist-add-market');
+  await expect(venue).toBeVisible();
+  const venueOptions = await venue.locator('option').allTextContents();
+  expect(venueOptions.length).toBeGreaterThan(1);
+  expect(venueOptions.some((label) => /All venues|全部市场/.test(label))).toBe(true);
+
   await input.fill('600519');
   const rows = stack.locator('.dsh-invest-watchlist-add-row');
   const empty = stack.locator('.dsh-invest-watchlist-add-empty');
+  // 全市场目录可能还在建;先给行一点时间,别把早到的空态当成最终结果。
+  await rows.first().waitFor({ state: 'visible', timeout: 30_000 }).catch(() => undefined);
   // 等目录落定成行或一句非 loading 的空/错态,再截图。
   await expect.poll(async () => {
     if (await rows.count() > 0) return 'rows';
