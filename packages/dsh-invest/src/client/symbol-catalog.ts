@@ -160,25 +160,30 @@ export function createSymbolCatalogApi(options: SymbolCatalogApiOptions = {}): S
       });
     },
     async symbols(venue: string): Promise<ReadonlyArray<{ ticker: string; market?: string; description?: string; type?: string }>> {
-      const response = await send(
-        `/dsh-invest/data/${encodeURIComponent(venue)}/symbols`,
-        { headers: withSessionHeader({ accept: 'application/json' }) },
-      );
-      if (!response.ok) throw new Error(messageOf(response.payload, `读取标的目录失败(HTTP ${response.status})`));
-      const rows = (response.payload as { symbols?: unknown })?.symbols;
-      if (!Array.isArray(rows)) throw new Error('标的目录形状不对');
-      return rows.flatMap((row) => {
-        if (typeof row !== 'object' || row === null) return [];
-        const item = row as Record<string, unknown>;
-        const ticker = typeof item['ticker'] === 'string' ? item['ticker'].trim() : '';
-        if (ticker === '') return [];
-        return [{
-          ticker,
-          ...(typeof item['market'] === 'string' && item['market'].trim() !== '' ? { market: item['market'].trim() } : {}),
-          ...(typeof item['description'] === 'string' ? { description: item['description'] } : {}),
-          ...(typeof item['type'] === 'string' ? { type: item['type'] } : {}),
-        }];
-      });
+      const out: Array<{ ticker: string; market?: string; description?: string; type?: string }> = [];
+      let offset = 0;
+      while (offset < SYMBOLS_CLIENT_MAX) {
+        const response = await send(
+          `/dsh-invest/data/${encodeURIComponent(venue)}/symbols?limit=${SYMBOLS_PAGE_LIMIT}&offset=${offset}`,
+          { headers: withSessionHeader({ accept: 'application/json' }) },
+        );
+        if (!response.ok) throw new Error(messageOf(response.payload, `读取标的目录失败(HTTP ${response.status})`));
+        const page = symbolsPageOf(response.payload);
+        if (page.rows.length === 0) break;
+        for (const row of page.rows) {
+          const ticker = typeof row['ticker'] === 'string' ? row['ticker'].trim() : '';
+          if (ticker === '') continue;
+          out.push({
+            ticker,
+            ...(typeof row['market'] === 'string' && row['market'].trim() !== '' ? { market: row['market'].trim() } : {}),
+            ...(typeof row['description'] === 'string' ? { description: row['description'] } : {}),
+            ...(typeof row['type'] === 'string' ? { type: row['type'] } : {}),
+          });
+        }
+        if (page.nextOffset === null || page.nextOffset <= offset) break;
+        offset = page.nextOffset;
+      }
+      return out;
     },
     async catalogSearch(q, limit, offset, venues): Promise<SymbolSearchResult> {
       const params = new URLSearchParams({ q });
@@ -259,6 +264,42 @@ export function createSymbolCatalogApi(options: SymbolCatalogApiOptions = {}): S
       if (warming === undefined) return { ok: false, code: 'invalid-response', message: '核心返回的预热状态形状不对' };
       return { ok: true, warming };
     },
+  };
+}
+
+/** `/data/:venue/symbols` 一页取多少行(与宿主的上限一致)。 */
+export const SYMBOLS_PAGE_LIMIT = 2_000;
+
+/**
+ * 客户端最多翻这么多行。
+ *
+ * 全量目录(预测市场十几万行)不是一个列表控件能装下的量;要搜全量走
+ * `/catalog/search`。这个上限只保护客户端内存,不是目录的上限。
+ */
+export const SYMBOLS_CLIENT_MAX = 10_000;
+
+/** 一页标的与下一页的游标。 */
+export interface SymbolsPage {
+  readonly rows: ReadonlyArray<Record<string, unknown>>;
+  /** null = 到底了。 */
+  readonly nextOffset: number | null;
+}
+
+/**
+ * 解析 `/data/:venue/symbols` 的一页。
+ * @param payload - 响应正文。
+ * @returns 行与下一页偏移;旧宿主没有 `nextOffset` 时视为到底。
+ */
+export function symbolsPageOf(payload: unknown): SymbolsPage {
+  const record = typeof payload === 'object' && payload !== null ? payload as Record<string, unknown> : undefined;
+  const rows = Array.isArray(record?.['symbols'])
+    ? (record!['symbols'] as readonly unknown[]).filter((one): one is Record<string, unknown> =>
+      typeof one === 'object' && one !== null)
+    : [];
+  const next = record?.['nextOffset'];
+  return {
+    rows,
+    nextOffset: typeof next === 'number' && Number.isFinite(next) && next >= 0 ? next : null,
   };
 }
 

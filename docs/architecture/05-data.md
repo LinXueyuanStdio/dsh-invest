@@ -304,12 +304,14 @@ interface VenueManifest {
   `limit` 夹到路由的 5000 根上限 —— Vela 的补历史按 `CHUNK_BARS + 1` 根一块要
   （`CHUNK_BARS = 10_000`，即 10001 根；`:86`、`:1045`），原样发出去会被路由按
   `bad-args` 拒掉。
-- **标的枚举也走宿主**：`GET /data/:venue/symbols` 由 HostFeed 去交易所取目录
-  （Binance `exchangeInfo`、Coinbase `/products`、Hyperliquid `meta`）并缓存一小时，
-  浏览器只收一份精简列表（`{ ticker, description?, type? }`）。客户端适配器实现
-  `listSymbols()` 之后，Vela 的 symbol search 才会**同时**列出多个源的标的；选中
-  一行写的是 `BINANCE:BTCUSDT`（provider 名即前缀）。通用/自定义源没有可移植的
-  目录约定，不实现枚举。
+- **标的枚举也走宿主**：`GET /data/:venue/symbols?limit=&offset=` 由 HostFeed 去交易所
+  取目录（Binance `exchangeInfo`、Coinbase `/products`、Hyperliquid `meta`）并缓存
+  一小时，一页最多 2000 行、回 `{ symbols, total, offset, limit, nextOffset }`。
+  预测市场的全量目录有十几万行，整份塞进一个响应会把页面拖死；要搜全量走
+  `/catalog/search`。浏览器只收精简行（`{ ticker, description?, type? }`），适配器
+  实现 `listSymbols()` 时按页读（上限 10000 行）。客户端适配器实现之后，Vela 的
+  symbol search 才会**同时**列出多个源的标的；选中一行写的是 `BINANCE:BTCUSDT`
+  （provider 名即前缀）。通用/自定义源没有可移植的目录约定，不实现枚举。
 - **标的元数据**：`GET /data/:venue/symbol?ticker=` 从**同一份**目录缓存里查
   （最小价格变动在解析目录时就抓好：Binance `PRICE_FILTER.tickSize`、Coinbase
   `quote_increment`、Hyperliquid `szDecimals`），不额外打上游。客户端据此实现

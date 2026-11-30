@@ -58,13 +58,10 @@ function sendJson(res: BarsResponse, status: number, body: unknown, pretty = tru
   res.end(pretty ? JSON.stringify(body, null, 2) : JSON.stringify(body));
 }
 
-/**
- * 一次 `/symbols` 最多回多少行。
- *
- * 这是传输层的上界,不是目录的上界:预测市场的全量目录有十几万行,整份塞进一个
- * JSON 响应会把页面拖死。要搜全量走 `/catalog/search`。
- */
-const SYMBOLS_MAX = 20_000;
+/** `/symbols` 一页缺省多少行。 */
+const SYMBOLS_PAGE_DEFAULT = 500;
+/** `/symbols` 一页最多多少行:整份目录有十几万行,一页塞满会把页面拖死。 */
+const SYMBOLS_PAGE_MAX = 2_000;
 
 /** 批量 sparkline 一次最多几个标的:列表首屏按 40 行渲染,留一点余量。 */
 const SPARK_MAX_TICKERS = 50;
@@ -223,10 +220,23 @@ export async function handleBarsRoute(
     }
     if (symbolsMatch !== null) {
       const result = await feed.symbols(venue);
-      // 紧凑输出 + 剥掉只给元数据用的 `mintick`:一份现货目录上千条,缩进会翻倍。
+      const offset = Math.max(0, Math.trunc(optionalNumber(url.searchParams, 'offset') ?? 0));
+      const requested = optionalNumber(url.searchParams, 'limit') ?? SYMBOLS_PAGE_DEFAULT;
+      const limit = Math.min(SYMBOLS_PAGE_MAX, Math.max(1, Math.trunc(requested)));
+      const page = result.symbols.slice(offset, offset + limit);
+      const next = offset + page.length;
+      /*
+       * 分页:预测市场的全量目录十几万行,整份 JSON 会把页面拖死。`nextOffset`
+       * 为 null 表示到底;`total` 让调用方知道还有多少,不必自己数。
+       */
       sendJson(res, 200, {
         asOf: result.asOf,
-        symbols: result.symbols.slice(0, SYMBOLS_MAX).map((one) => ({
+        total: result.symbols.length,
+        offset,
+        limit,
+        nextOffset: next < result.symbols.length ? next : null,
+        // 紧凑输出 + 剥掉只给元数据用的 `mintick`:一份现货目录上千条,缩进会翻倍。
+        symbols: page.map((one) => ({
           ticker: one.ticker,
           // 市场轴必须过 wire:同一个 venue 下 spot 与永续可能共用 ticker(自选要把
           // 它随条目存下来),客户端不能靠猜。
