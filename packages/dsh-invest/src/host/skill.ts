@@ -69,7 +69,7 @@ invest_action { "name": "list_actions", "args": { "auto_open_path": "strategy" }
 \`\`\`
 invest_action { "name": "account.list" }
 invest_action { "name": "strategy.list" }
-invest_action { "name": "session.list" }
+invest_action { "name": "executor.sessions" }
 invest_action { "name": "settings.get" }
 invest_action { "name": "source.list" }
 \`\`\`
@@ -77,7 +77,7 @@ invest_action { "name": "source.list" }
 判据：
 
 - **有没有 paper 账户 / 策略**：没有就建（第 4、5 步）。
-- **有没有未结束的执行会话**：\`session.list\` 里 \`created\` / \`running\` / \`paused\` /
+- **有没有未结束的执行会话**：\`executor.sessions\` 里 \`created\` / \`running\` / \`paused\` /
   \`interrupted\` 都算「还在」，第 2 步要用它问用户。
 - **数据源配没配**：只在真的取不到行情时才处理（第 6 步）。
 - 读完把结论用一句话告诉用户（「现在没有账户，也没有策略；启用的数据源是 X」），
@@ -106,16 +106,15 @@ ask_user_question { "questions": [{
 
 选了已有策略之后，**先把执行会话的事实报出来，再问怎么处置**：
 
-- 这条策略下有 \`created\` / \`running\` / \`paused\` / \`interrupted\` 的执行会话 →
-  说清 id、状态、成交笔数、什么时候建的，然后问「新开一个执行会话，还是恢复它？」：
-  - **恢复** = \`session.resume\`（谁 resume 谁成为操作者，见第 7 步）；已经 \`running\`
-    的不必再 resume。
-  - **新开** = 第 7 步的 \`session.create\`；同一个账户上还有未结束的执行会话会回
-    \`session-active\`，先把旧的那个 \`session.stop\` 再建。
+- 这条策略下有 \`created\` / \`running\` 的执行会话 →
+  说清 id、状态、成交笔数、什么时候建的，然后问「新开一个执行会话，还是先停掉旧的？」：
+  - v2 没有 pause / resume：已经 \`running\` 的会话用 \`executor.snapshot\` 继续。
+  - **新开** = 第 7 步的 \`executor.create\`；同一个账户上还有未结束的执行会话时，
+    先 \`executor.sessions\` 找到旧的并 \`executor.stop\`，再建新的。
 - 只有 \`stopped\` 的 → 直接新开，不用问：那是历史记录，不是正在跑的东西。
 - 有两条以上未结束的 → 列出 id + 状态让用户挑一条，不要自己选。
 - 策略挂不到你的会话（\`strategy-in-use\`）→ 按第 7 步那样**先问人要授权**，
-  不要新建一条同名策略绕开。
+  不要新建一条同名策略绕开；同意接管时先 \`strategy.detach\` → \`strategy.attach\`，再新建执行会话。
 
 ## 3. 缺什么问什么（\`ask_user_question\`，一次一条）
 
@@ -208,8 +207,7 @@ invest_action { "name": "strategy.create",
   - \`human-approval\`：每张单都要人在对话里点一次。**这是下单链路上唯一需要人介入的
     地方**，你没法自己批（没有 \`approval.decide\` 这个动作），也不该反复重试。
   - 插件规则（例如应用层的自动审查）各有自己的判定；\`risk.list\` 会给出 label/description。
-  - 规则缺失时 \`session.start\` 返回 \`risk-rule-missing\`；只有人明确同意后才能带
-    \`riskRuleId: "human-approval"\` 降级启动，不要自己决定。
+  - 规则缺失时 \`executor.create\` 会拒绝；只有人明确同意后才能带 \`riskMode: "human-approval"\` 启动，不要自己决定。
 
 ## 5b. 可选：写一段 Pine，让策略自己产生信号
 
@@ -263,106 +261,63 @@ invest_action { "name": "settings.set", "args": { "settings": { "proxy": { "enab
 ⚠️ **paper 下单不依赖数据源**：没有数据源时账户、策略、执行会话、下单、成交全都能跑，
 缺的只是看盘与数据推送。不要把「没配数据源」说成「不能交易」。
 
-## 7. 跑一个执行会话（默认 paper；也可以是恢复）
+## 7. 跑一个执行会话（默认 paper）
+
+v2 的执行会话创建后自动 attach 并开始 loop；没有单独的 start / resume。
 
 \`\`\`
-invest_action { "name": "session.create",
-  "args": { "strategyId": "strat_btc-breakout", "accountId": "acct_main", "name": "BTC 突破 · 今天" } }
-invest_action { "name": "session.start", "args": { "executorSessionId": "es_7f2a" } }
-\`\`\`
-
-- 给 \`accountId\` = 在账户上跑（模式取账户的）；不给 = 回测（要 \`initialCash\`）。
-- 你建的会话已经**连到当前会话**（出生名单就是操作者），不用再 link。要接管界面/别的会话建的
-  一条，用 \`invest_action { "name": "executor.link", "args": { "executorSessionId": "es_7f2a" } }\`
-  —— 省略 \`agentSessionId\` 就是当前会话；连上之后执行会话页标题末尾会显示「已连接」。
-- 一个账户同一时刻只能有一个未结束的执行会话；\`session-active\` 时先问用户旧的那个怎么处理。
-- 启动后：\`session.status\` / \`session.logs\` / \`session.journal\` / \`session.files\` 都能读。
-- **恢复而不是重开**：用户选的那个执行会话已经是 \`paused\` / \`interrupted\`（或建好没启动的
-  \`created\`）时用 \`session.resume\`，不要 \`session.create\` 一个同名的。宿主重启后原本 running 的
-  执行会话会变成 \`interrupted\` 且操作者被清空，\`session.resume\` 把它交回给你（谁 resume 谁是
-  操作者）—— 这是唯一一条不丢历史成交的入口。
-
-**\`失败(strategy-in-use)\`：这条策略被另一个会话占着。** 消息里已经写清了那个会话
-**还在不在**、该问什么，照着做，不要换个策略名绕开（那个执行会话的成交与日志都挂在原策略下）：
-
-- 那个会话**已经结束**（宿主重启、进程退出）→ 用 \`ask_user_question\` 问用户：
-  「要不要把这条策略（和它的执行会话）绑到当前会话？」同意后依次
-  \`strategy.detach\` → \`strategy.attach\` → 对\`created\`/\`paused\`/\`interrupted\` 的那条
-  \`session.resume\`。
-- 那个会话**还开着** → 不要抢；问用户是回那个会话继续，还是新建一条策略。
-- 措辞里没写「还开着」也没写「已经结束」= 拿不到会话服务、无法判断 —— 一样问人，
-  不要自己决定。
-
-\`not-operator\`（这个执行会话属于别的会话）同理：先 \`session.list\` 看清是谁的，
-\`interrupted\` 的可以用 \`session.resume\` 领养，其余的问用户，不要抢。
-
-## 8. 数据与叫醒
-
-要实时推送就显式订阅（新执行会话的 \`executor.*\` 面，不是 \`session.*\`）：
-
-\`\`\`
-invest_action { "name": "executor.actions", "args": { "executorSessionId": "es_7f2a" } }
-invest_action { "name": "executor.submit", "args": {
-  "executorSessionId": "es_7f2a", "name": "subscribe", "target": { "kind": "compose" },
-  "args": { "kind": "<kind>", "key": { ... } } } }
-\`\`\`
-
-- \`kind\` 与 \`key\` 的字段从 \`executor.actions\` 里 \`subscribe\` 的 schema 与 kind 目录取；key 必须按该 kind 的键拼。
-- 订阅属于当前 agent session（工具自动带上 \`agentSessionId\`）；执行会话没 link 就先 \`executor.link\`。
-- 退订：\`unsubscribe\` + \`{ subscriptionId }\`；id 在 \`executor.snapshot\` 的 \`subscriptions\` 里。
-- 每一帧会作为一条 user 消息注入当前会话（\`inject/prepared → sent → delivered\`），正文以 \`[dsh-invest <kind> <key>]\` 开头。
-- 不订阅就不推送；stop/退订之后不再有注入。
-- **订单/成交提示**订阅 \`dsh-invest:session-execution-events\`：
-  \`{"kind":"dataset","key":{"dataset":"dsh-invest:session-execution-events","params":{"sessionId":"es_7f2a"}}}\`。
-  提示只带身份/状态、不含量价费；收到后先 \`executor.snapshot\` 读权威状态再决策。
-  不要订阅 \`orders\`/\`positions\`（那是交易所私有流，paper 订阅会被拒）。
-
-没有实时推送时，价格来自：
-
-- 你自己喂：\`trigger.observe { instrumentId, price }\`（会触发已挂的 \`trigger.add\`）。
-- 或 \`session.journal\` 里已有的成交。
-
-被叫醒时消息形如
-\`[dsh-invest signal] price.cross BTC/USDT ... executorSession=es_7f2a: ...\`。
-处理顺序固定：**先看事实**（\`session.status\` / \`session.journal\`）→ 再决定 → 才 \`trade.place\`。
-
-## 9. 下单
-
-\`\`\`
-invest_action { "name": "trade.place", "args": {
-  "executorSessionId": "es_7f2a", "instrumentId": "BTC/USDT", "side": "buy",
-  "type": "limit", "qty": 0.01, "limitPrice": 60000,
-  "basis": "4h 收盘站上 82,500、突破前高后追多;止损 80,900",
-  "exitPlan": "跌破 4h EMA20 或触及 86,000 离场"
+invest_action { "name": "executor.create", "args": {
+  "strategyId": "strat_btc-breakout",
+  "riskMode": "full-access",
+  "accounts": [{
+    "executorId": "paper:binance:spot",
+    "pluginId": "binance",
+    "kind": "spot",
+    "mode": "paper",
+    "venue": "binance",
+    "initialCash": 10000
+  }]
 } }
 \`\`\`
 
-- limit 必须给 \`limitPrice\`；market 必须给 \`referencePrice\`。
-- \`basis\` 是**人读的开仓/平仓理由**,不是机器 token(不要写 \`price.cross\`);\`exitPlan\` 是**何时退出**(止损位 / 目标位 / 失效条件)。两段都会进执行会话页的决策流,并原样回放给之后接手的人;写不清就不要下单。
-- 大单/参数没把握时先 \`dryRun: true\`：它只跑前置与风控链，不落盘、不消耗 clientOrderId。
-- \`human-approval\` 的执行会话：\`trade.place\` 会**停在等人** —— 会话里出现一张「批准 / 拒绝」
-  问题卡（和 \`ask_user_question\` 同一套面板，但**由订单门发起，不是你问的**）。
-  人在卡上点「批准」才会成交。结果回来之前不要重发；\`approval-unavailable\` 表示这个
-  会话没有人机通道，告诉用户打开会话再下，不要换个参数绕过。**不要自己用
-  \`ask_user_question\` 去「征求同意」再下单**：那张卡不会替你批单。
-- 幂等靠 \`clientOrderId\`：同一张单只会有一次生命，重试请复用同一个 id。
-- **\`ok\` 不等于成交**：返回里带 \`resting: true\` / \`filledQty: 0\` 表示单子只是被受理、
-  还挂在盘口。这时不要说「已成交」，也不要按「有仓位」去做后续判断 —— 先
-  \`account.positions\` / \`trade.open_orders\` 确认。
-- 工具结果有两种写法，别混：
-  - \`失败(码)\`：这次调用没跑成（参数错、没有会话、超时）。
-  - \`未完成(码)\`：调用跑成了，但订单没过门。常见码：
-    \`symbol-not-allowed\`（白名单）、\`max-order-notional\` / \`max-daily-*\`（上限）——
-    这两类要改 \`strategy.riskRuleConfig\`（\`strategy.update\`），然后**新建** 执行会话
-    （旧执行会话用的是旧快照）；
-    \`not-operator\`（换了会话）、\`strategy-unattached\`（策略没挂）、
-    \`stale-market-data\`（数据不新鲜，只允许减仓）、\`kill-switch\`（总闸）。
-  被拒时读码、按码修，**不要原样重试**。
+- \`executorId\` 用 \`executor.list\` 查；\`mode: paper\` 时不需要全局账户，\`initialCash\` 随会话走。
+- \`testnet\` / \`live\` 用真实账户的 \`executorId\`、\`venue\` 与 \`accountId\`。
+- 建完已经连到当前会话；要接管别人建的会话用 \`executor.link { executorSessionId }\`。
+- 读事实：\`executor.sessions\` 列会话，\`executor.snapshot { executorSessionId }\` 读完整视图。
+- 停止：\`executor.stop { executorSessionId }\`。已停止的会话不能复活，重新建一条。
+- 同一个账户同时只应有一条未结束会话；先 \`executor.sessions\` 找到旧的并 \`executor.stop\`，再建新的。
+- \`strategy-in-use\` 仍然按「问人 → detach → attach」处理，不要新建同名策略绕开。
+
+## 8. 数据与叫醒
+
+先读 \`executor.actions { executorSessionId }\` 看这条会话暴露了哪些 action、参数 schema 与 target。
+
+- 订阅行情/动作：\`executor.submit\` 提交 \`subscribe\`，退订提交 \`unsubscribe\`。
+- 只信 \`executor.snapshot\` 里的权威状态；不要从界面文案推断订单或持仓。
+- 触发器和定时由执行会话自己管理；没有 \`trigger.observe\` 这类由 agent 手喂的动作。
+
+## 9. 下单
+
+先 \`executor.snapshot\` 拿到账户、executor 与 action 目录，再用 \`executor.submit\`：
+
+\`\`\`
+invest_action { "name": "executor.submit", "args": {
+  "executorSessionId": "es_7f2a",
+  "name": "order.place",
+  "target": { "kind": "executor", "executorId": "paper:binance:spot", "accountId": "paper:...", "mode": "paper", "venue": "binance" },
+  "args": { "instrument": "BTCUSDT", "side": "buy", "type": "limit", "qty": "0.001", "price": "10000" }
+} }
+\`\`\`
+
+- \`args\` 的字段以 \`executor.actions\` 里 \`order.place\` 的 schema 为准；不同 provider 的 instrument 写法不同。
+- \`human-approval\` 的订单会停在 \`executor.inbox\` 里等人；你没有批准动作，也不能把 approval 塞进 args。
+- 查挂单/成交/历史：\`executor.snapshot\`。\`ok\` 只代表受理；没有成交记录就是**未完成**。
+- 撤单：\`executor.submit\` 的 \`order.cancel\`，\`clientOrderId\` 从 snapshot 里取。
+- 止损/保护：v2 没有独立的保护单动作；用 provider 支持的止损/条件单，或在成交后立即减仓。
 
 ## 10. 停手与收尾
 
-\`session.kill_switch { executorSessionId, latched: true }\` 拉总闸（新开仓会被拒），
-\`session.pause\` 暂停，\`session.stop\` 终止。**你比人更早看到失控，所以该拉就拉。**
+\`executor.stop { executorSessionId }\` 终止会话；**你比人更早看到失控，所以该停就停。**
 
 收尾要报告事实，而不是「好了」：账户（id/mode）、策略（slug/正文位置）、执行会话（状态/成交数）、
 这笔单的结果（成交价/数量/被拒码），以及还能在哪看（执行会话页、日志、\`strategies/<slug>/sessions/\`）。
@@ -377,7 +332,7 @@ invest_action { "name": "trade.place", "args": {
 | \`binance-error--4061\` position side 不匹配 | 账户是**双向持仓**，订单必须带 \`positionSide\`，而 \`reduceOnly\` 在双向模式下会被交易所拒 | \`account.update { positionMode: "hedge" }\`；平仓用「反向 + 同一条腿」，不要发 reduceOnly |
 | \`binance-error--4028\` Leverage is not valid | 账户杠杆高于**该标的**的档位上限（BTC 125、DOGE 75） | 执行器会按 \`leverageBracket\` 自动收敛；逐标的期望值写 \`strategy.symbolLeverage\`，账户上的只是建议值 |
 | \`market-not-allowed-live\` | live 账户**只接受限价单** | 改 \`type: "limit"\` + \`limitPrice\` |
-| \`ok\` 但迟迟没有成交记录 | \`resting: true\`：单子挂着没成交 | 查 \`trade.open_orders\`；别把「受理」当「成交」 |
+| \`ok\` 但迟迟没有成交记录 | \`resting: true\`：单子挂着没成交 | 查 \`executor.snapshot\`；别把「受理」当「成交」 |
 | 改了 \`riskRuleConfig\` 但下单仍按旧上限判 | **执行会话的风控快照在创建时冻结** | \`strategy.update\` 后**新建执行会话**（旧执行会话需要先 stop） |
 | 通知里说成交，但 positions 是空的 | 旧版本把「受理为挂单」也发成 \`order.fill\` | 以 \`account.positions\` / journal 为准；该问题已修 |
 | 自建信号一直不触发 | 把**未收盘的当前 K 线**当信号：量比永远偏低、突破永不成立 | 指标一律算在已收盘序列上，最新价只用于限价与仓位 |
@@ -389,7 +344,7 @@ invest_action { "name": "trade.place", "args": {
 2. **放开上限 ≠ 应该开满。** 1250 名义在 10 USDT 权益下强平距离约 0.4%、
    往返手续费约 12.5% 权益 —— 那不是在交易，是在付费归零。
 3. **止损是纪律，不是字段。** 风控规则里没有「必须挂止损」这一条，成交后
-   \`protective.add\` 要靠你自己做；做不了就立刻减仓平掉。
+   \`止损单\` 要靠你自己做；做不了就立刻减仓平掉。
 
 图表文档的两个实现事实（建图时会踩）：指标存在
 \`workspace.charts[].indicators.natives\`（只有类型字符串、无参数），顶层
@@ -399,11 +354,9 @@ invest_action { "name": "trade.place", "args": {
 ## 不要做
 
 - 不要自己批准订单（没有这个动作）；不要把 \`approval\` 这类字段塞进参数，它不存在。
-  想做的是**撤回**就用 \`approval.cancel\` —— 撤只会让单不发生，不会替人给出同意。
-  live + \`full-access\` 的 \`session.start\` / \`session.resume\` 同样要人在回合里确认一次
-  （也是一张「批准 / 拒绝」问题卡）。
+  待审批项只读 \`executor.inbox\`，由人处理。
 - 不要在**用户同意之前**跨会话写别人的执行会话（\`not-operator\`）或接管别人挂着的策略
-  （\`strategy-in-use\`）；同意之后按第 7 步的 detach → attach → resume 做。
+  （\`strategy-in-use\`）；同意之后按第 7 步的 detach → attach 做。
 - 不要把 API Key / Secret 回显在回复里；它们已经在会话记录里了，别再扩散。
 - 用户没要求时不要开 live；默认 paper。
 - 不要用 \`settings.set\` 手拼整份设置去开关一个源：用 \`source.configure\`（它只能改已有的源；
@@ -581,7 +534,7 @@ invest_action { "name": "list_actions", "args": { "auto_open_path": "chart" } }
 
 ## 12. 不要做
 
-- 不要下 \`trade.place\` 这类订单动作；不要开 live。
+- 不要下 \`executor.submit\` 这类订单动作；不要开 live。
 - 不要一次抛多个问题；不要重问弹窗里的市场与目标。
 - 不要把画像当投资建议，不要承诺收益。
 - 不要超过大约 6 轮；用户想继续探索时，把话题交给下一步而不是继续讲课。
