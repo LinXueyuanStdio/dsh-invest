@@ -981,6 +981,19 @@ export function createVelaController(
         symbolSearch.open(query, context, pick);
       };
       symbolSearchOpen = openSymbolSearch;
+      /*
+       * Vela 顶栏的 symbol 按钮只认它自己的 `symbolPicker` 实例：它直接调
+       * `picker.open()`，不会经过 `api.openSymbolSearch`。把 `open` 接到核心弹窗，
+       * 顶栏和时间轴/状态栏里的同一个入口才会共用 SymbolSearchPanel。
+       */
+      const velaPicker = (workspace as unknown as {
+        symbolPicker?: { open(query?: string): void };
+      }).symbolPicker;
+      if (velaPicker !== undefined) {
+        velaPicker.open = (query?: string): void => {
+          openSymbolSearch(query);
+        };
+      }
       const buildApi = (id: string, ctx: unknown, header?: Parameters<NonNullable<Parameters<typeof startChartContributions>[0]['apiFor']>>[2]): ReturnType<NonNullable<Parameters<typeof startChartContributions>[0]['apiFor']>> => {
         const candidate = ctx as { symbol?: unknown } | undefined;
         /*
