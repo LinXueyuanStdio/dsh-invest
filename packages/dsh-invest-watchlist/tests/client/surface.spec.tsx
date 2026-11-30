@@ -2393,6 +2393,7 @@ describe('批量加入', () => {
     await flush(async () => { await Promise.resolve(); });
     await click(part(view, 'batch-add-button'));
     await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
     const urls = fake.calls.map((call) => call.url);
     expect(urls.some((url) => url.includes('/data/coindesk/symbols'))).toBe(false);
     expect(urls.some((url) => url.includes('/data/coinm/symbols'))).toBe(false);
@@ -2650,6 +2651,49 @@ describe('批量加入', () => {
       DICT_EN['add.market.cn'],
       DICT_EN['add.market.crypto'],
     ]);
+    view.unmount();
+  });
+
+  it('预测多市场事件:outcome 用市场问题里的候选名,不重复 Yes', async () => {
+    const rows = [
+      {
+        venue: 'polymarket', market: 'prediction', ticker: 'market-alice', base: 'market-alice',
+        description: 'Will Alice win the 2026 World Chess Championship? · Yes',
+        eventId: 'chess', eventTitle: '2026 World Chess Championship: Winner', outcomeIndex: 0, price: 0.13,
+      },
+      {
+        venue: 'polymarket', market: 'prediction', ticker: 'market-bob', base: 'market-bob',
+        description: 'Will Bob win the 2026 World Chess Championship? · Yes',
+        eventId: 'chess', eventTitle: '2026 World Chess Championship: Winner', outcomeIndex: 0, price: 0.88,
+      },
+    ];
+    const fake = makeFetch(baseDocument(), {
+      sources: [
+        { id: 'polymarket', label: { zh: 'Polymarket', en: 'Polymarket' }, assetClass: 'prediction', marketType: 'future', order: 0, venue: ENUMERABLE },
+      ],
+      catalog: {
+        search: (q, offset) => ({
+          ok: true, q, limit: 500, total: rows.length,
+          rows: rows.slice(offset, offset + 500),
+          warming: { running: false, total: 0, done: 0, failed: 0, pending: 0, active: 0 },
+        }),
+      },
+    });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'batch-add-button'));
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 500); }); });
+
+    const events = [...document.querySelectorAll('.dsh-invest-watchlist-add-row')];
+    expect(events).toHaveLength(1);
+    await click(events[0]);
+    const outcomes = [...document.querySelectorAll('.dsh-invest-watchlist-add-venue')];
+    expect(outcomes).toHaveLength(2);
+    expect(outcomes[0]?.textContent).toContain('Alice');
+    expect(outcomes[0]?.textContent).toContain('13%');
+    expect(outcomes[1]?.textContent).toContain('Bob');
+    expect(outcomes[1]?.textContent).toContain('88%');
+    expect(outcomes[0]?.textContent).not.toContain('Yes');
     view.unmount();
   });
 
