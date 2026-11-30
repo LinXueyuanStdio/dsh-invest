@@ -62,6 +62,11 @@ describe('time source', () => {
     expect(hostTimersOf({})).toBeDefined();
   });
 
+  it('ctx.get 本身抛 inject 错时退回裸 timer，不抛', () => {
+    const ctx = { get: () => { throw new Error('cannot get property "timer" without inject'); } };
+    expect(() => hostTimersOf(ctx)).not.toThrow();
+  });
+
   it('mixin accessor 抛错时退回裸 timer，不抛', () => {
     const ctx = {
       get: () => undefined,
