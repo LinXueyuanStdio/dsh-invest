@@ -8,6 +8,7 @@
  * @module dsh-invest-watchlist
  */
 
+import type { InvestScheduleService } from 'dsh-invest';
 import { resolvePrefs, type ConfigInput, type WatchlistPrefs } from './config.ts';
 import type { DynamicSourceLabel } from './shared/dynamic.ts';
 import {
@@ -15,6 +16,7 @@ import {
   registerWatchlistActions,
   watchlistServiceOf,
 } from './host/actions.ts';
+import { declareDynamicGroups } from './host/dynamic-schedule.ts';
 import {
   DYNAMIC_PREFIX,
   handleDynamicRoute,
@@ -52,6 +54,7 @@ interface InvestSourcesFace {
 /** host 半的 ctx 最小切面。 */
 export interface HostCtx {
   effect(fn: () => (() => void) | void, label?: string): void;
+  get?(name: string): unknown;
   /** cordis 内建日志服务;缺席时退回 console。 */
   logger?: unknown;
   inject?(deps: readonly string[], fn: (injected: { get(name: string): unknown }) => (() => void) | void): { dispose?: () => void } | void;
@@ -186,6 +189,24 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       log.warn(`watchlist.* 动作注册失败(可能已被注册):${message}`);
+      return;
+    }
+  });
+
+  ctx.inject(['investWatchlists', 'investSchedule', 'workspaceRegistry'], (injected) => {
+    const service = watchlistServiceOf(injected.get('investWatchlists'));
+    const scheduler = injected.get('investSchedule') as InvestScheduleService | undefined;
+    if (service === undefined || scheduler === undefined) {
+      log.info('investWatchlists/investSchedule 未就绪,动态分组未投影到自动化任务。');
+      return;
+    }
+    try {
+      const workspaces = injected.get('workspaceRegistry') as {
+        list?(): readonly { readonly path?: unknown }[];
+      } | undefined;
+      return declareDynamicGroups({ service, scheduler, workspaces, warn: (message) => { log.warn(message); } });
+    } catch (error) {
+      log.warn(`动态分组投影失败:${error instanceof Error ? error.message : String(error)}`);
       return;
     }
   });
