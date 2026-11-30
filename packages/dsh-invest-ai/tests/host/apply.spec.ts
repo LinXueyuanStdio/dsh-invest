@@ -55,6 +55,10 @@ function makeHost() {
   };
   const llm = {
     registerAdapter(providers: string[], adapter: unknown) {
+      const face = adapter as { providerInfo(provider: string): { id: string; name: string }; providerRetryPolicy(provider: string): unknown };
+      const info = face.providerInfo(providers[0] as string);
+      if (info.id !== providers[0]) throw new Error('providerInfo id mismatch');
+      face.providerRetryPolicy(providers[0] as string);
       let disposed = false;
       const handle = () => { disposed = true; };
       adapters.push({ providers, adapter, dispose: handle });
