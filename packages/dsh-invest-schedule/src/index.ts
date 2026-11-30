@@ -26,6 +26,7 @@ import {
   type ScheduleRouteResponse,
 } from './host/routes.ts';
 import { ScheduleService, type ScheduleHandler, type ScheduleResult } from './host/service.ts';
+import { createDeclarationRegistry, type ScheduleDeclaration } from './host/declared.ts';
 import type {
   CreateScheduleInput,
   ScheduleFilter,
@@ -63,6 +64,15 @@ export interface InvestScheduleSeam {
   readonly ready: boolean;
   /** 注册处理器;同名后注册的覆盖先注册的。 */
   registerHandler(id: string, handler: ScheduleHandler): () => void;
+  /**
+   * 声明一条由**调用方自己调度**的周期任务。
+   *
+   * 声明只影响展示：不创建 timer、不写本包 domain、不参与失败退避。调度与
+   * 失败处理仍归声明方。没有安装本插件的部署不会走到这里。
+   * @param declaration - 声明的标题、节奏与状态读取函数。
+   * @returns 撤销函数；幂等。
+   */
+  declare(declaration: ScheduleDeclaration): () => void;
   /** 当前可选处理器。 */
   handlers(): readonly { readonly id: string; readonly label: string }[];
   list(query?: { readonly status?: ScheduleFilter; readonly search?: string }): readonly ScheduleTaskView[];
@@ -151,8 +161,25 @@ export function apply(ctx: HostCtx): void {
   let disposeActions: (() => void) | undefined;
   const pendingHandlers = new Map<string, ScheduleHandler>();
   const changeListeners = new Set<() => void>();
+  const declarations = createDeclarationRegistry();
 
   const warn = (message: string): void => log.warn(message);
+
+  // 声明的增删也要让页面重读;与任务的 domain 变更共用一条 SSE。
+  declarations.subscribe(() => {
+    for (const listener of [...changeListeners]) {
+      try {
+        listener();
+      } catch (error) {
+        warn(`声明变更订阅者抛错,已隔离: ${describeError(error)}`);
+      }
+    }
+  });
+  try {
+    ctx.effect?.(() => () => { declarations.dispose(); }, 'dsh-invest-schedule: declarations');
+  } catch {
+    /* 没有 effect 的替身宿主:声明只活到进程结束 */
+  }
 
   /** 工作区探测:没有 registry 的部署 fail open。 */
   const workspaceAvailable = (workspace: string): boolean | undefined => {
@@ -241,6 +268,7 @@ export function apply(ctx: HostCtx): void {
         pendingHandlers.set(id, handler);
         return () => { pendingHandlers.delete(id); };
       },
+      declare: (declaration: ScheduleDeclaration) => declarations.declare(declaration),
       handlers: () => service?.handlersList() ?? BUILTIN_HANDLERS,
       list: (query) => service?.list(query) ?? [],
       view: (id) => service?.view(id),
@@ -316,6 +344,7 @@ export function apply(ctx: HostCtx): void {
         handler: async (req, res) => {
           const handled = await handleScheduleRoute(req, res, {
             service: () => service,
+            declared: () => declarations.list(),
             subscribeChanged: (listener) => {
               changeListeners.add(listener);
               return () => { changeListeners.delete(listener); };
@@ -351,6 +380,15 @@ export function apply(ctx: HostCtx): void {
 }
 
 export type { ScheduleHandler, ScheduleHandlerInput } from './host/service.ts';
+export type { DeclarationRegistry, ScheduleDeclaration } from './host/declared.ts';
+export type {
+  BilingualText,
+  DeclaredScheduleChild,
+  DeclaredScheduleDetail,
+  DeclaredScheduleRun,
+  DeclaredScheduleStatus,
+  DeclaredScheduleSummary,
+} from './shared/declared.ts';
 export type {
   CreateScheduleInput,
   ScheduleFilter,

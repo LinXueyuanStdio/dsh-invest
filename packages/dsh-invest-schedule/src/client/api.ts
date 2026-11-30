@@ -16,6 +16,7 @@ import type {
   ScheduleTaskView,
   UpdateSchedulePatch,
 } from '../shared/schedule.ts';
+import type { DeclaredScheduleDetail, DeclaredScheduleSummary } from '../shared/declared.ts';
 
 /** 失败。`code` 是服务端码,或客户端补的 `network` / `bad-response`。 */
 export interface ApiFailure {
@@ -37,6 +38,8 @@ export type ApiResult<T> = ApiSuccess<T> | ApiFailure;
 export interface TaskListPayload {
   readonly tasks: readonly ScheduleTaskView[];
   readonly handlers: readonly ScheduleHandlerInfo[];
+  /** 应用内置的周期任务；没有声明时为空表。 */
+  readonly declared: readonly DeclaredScheduleSummary[];
 }
 
 /** 详情结果。 */
@@ -49,6 +52,8 @@ export interface TaskDetailPayload {
 export interface ScheduleApi {
   list(filter?: ScheduleFilter, search?: string): Promise<ApiResult<TaskListPayload>>;
   detail(id: string): Promise<ApiResult<TaskDetailPayload>>;
+  /** 聚合声明的子项（目录的每个 slot 等）。 */
+  declaredDetail(id: string): Promise<ApiResult<DeclaredScheduleDetail>>;
   create(input: CreateScheduleInput): Promise<ApiResult<ScheduleTaskView>>;
   update(id: string, patch: UpdateSchedulePatch, expectedUpdatedAt?: string): Promise<ApiResult<ScheduleTaskView>>;
   run(id: string): Promise<ApiResult<ScheduleRun>>;
@@ -122,6 +127,9 @@ export function createScheduleApi(): ScheduleApi {
     },
     detail(id) {
       return request<TaskDetailPayload>(idPath(id));
+    },
+    declaredDetail(id) {
+      return request<DeclaredScheduleDetail>(`/declared/${encodeURIComponent(id)}`);
     },
     create(input) {
       return request<ScheduleTaskView>('/tasks', { method: 'POST', body: input });

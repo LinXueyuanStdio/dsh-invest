@@ -121,6 +121,64 @@ export const SCHEDULE_CSS = `
   flex-direction: column;
 }
 
+.dsh-invest-schedule-declared {
+  border-top: 1px solid var(--sch-border);
+}
+
+.dsh-invest-schedule-declared-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 13px 3px;
+  color: var(--sch-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.dsh-invest-schedule-declared-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+
+.dsh-invest-schedule-declared-note {
+  margin: 0 0 10px;
+  color: var(--sch-muted);
+  font-size: 11.5px;
+}
+
+.dsh-invest-schedule-declared-children {
+  margin-top: 14px;
+  border-top: 1px solid color-mix(in srgb, var(--sch-border) 55%, transparent);
+}
+
+.dsh-invest-schedule-declared-children-head {
+  padding: 9px 0 3px;
+  color: var(--sch-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.dsh-invest-schedule-declared-child {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--sch-border) 35%, transparent);
+}
+
+.dsh-invest-schedule-declared-child:last-child {
+  border-bottom: 0;
+}
+
+.dsh-invest-schedule-declared-child-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--sch-text);
+  font-size: 12.5px;
+}
+
 .dsh-invest-schedule-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

@@ -5,6 +5,7 @@
  */
 
 import type { ScheduleStatus, ScheduleTaskView, ScheduleTiming } from '../shared/schedule.ts';
+import type { BilingualText, DeclaredScheduleRun, DeclaredScheduleStatus } from '../shared/declared.ts';
 import type { Translate } from './i18n.ts';
 
 /** 语言 id → Intl 标签。 */
@@ -67,6 +68,31 @@ export function timingText(timing: ScheduleTiming): string {
   return timing.kind === 'cron'
     ? `${timing.expression} · ${timing.timeZone}`
     : timing.rrule;
+}
+
+/** 内置任务的状态文案。 */
+export function declaredStatusLabel(status: DeclaredScheduleStatus, t: Translate): string {
+  return t(`status.${status}`);
+}
+
+/** 内置任务的下次触发文案。 */
+export function declaredNextLabel(nextAt: string | undefined, locale: string | undefined, t: Translate): string {
+  return nextAt === undefined ? t('declared.noNext') : t('row.next', { at: formatDateTime(nextAt, locale) });
+}
+
+/** 内置任务的上次结果文案。 */
+export function declaredLastLabel(run: DeclaredScheduleRun | undefined, locale: string | undefined, t: Translate): string {
+  if (run === undefined) return t('declared.never');
+  const at = formatDateTime(run.at, locale);
+  return run.ok
+    ? `${t('result.ok')} · ${at}`
+    : `${t('result.failed')} · ${at}`;
+}
+
+/** 双语文本按当前语言取一条。 */
+export function localized(text: BilingualText | undefined, locale: string | undefined): string {
+  if (text === undefined) return '—';
+  return locale?.toLowerCase().startsWith('zh') === true ? text.zh : text.en;
 }
 
 /** 停用原因。 */

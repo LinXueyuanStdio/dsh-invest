@@ -106,6 +106,34 @@ describe('host apply', () => {
     await flush();
   });
 
+  it('investSchedule.declare 不依赖存储是否就绪', async () => {
+    const host = makeHost();
+    apply(host.ctx);
+    const seam = host.provided.get('investSchedule') as {
+      declare(declaration: unknown): () => void;
+    };
+    const dispose = seam.declare({
+      id: 'core:catalog:refresh',
+      owner: 'dsh-invest',
+      title: { zh: '目录自动更新', en: 'Catalog refresh' },
+      cadence: { zh: '每小时', en: 'Every hour' },
+      status: () => 'active',
+      nextAt: () => undefined,
+    });
+    expect(typeof dispose).toBe('function');
+    expect(() => seam.declare({
+      id: 'core:catalog:refresh',
+      owner: 'dsh-invest',
+      title: { zh: '目录自动更新', en: 'Catalog refresh' },
+      cadence: { zh: '每小时', en: 'Every hour' },
+      status: () => 'active',
+      nextAt: () => undefined,
+    })).toThrow(/已经注册/);
+    dispose();
+    for (const effect of host.effects.splice(0).reverse()) effect();
+    await flush();
+  });
+
   it('storageDomain 缺席时只降级，不抛', async () => {
     const host = makeHost();
     apply(host.ctx);

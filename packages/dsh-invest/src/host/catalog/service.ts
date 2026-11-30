@@ -13,6 +13,7 @@ import type {
   CatalogRow,
   CatalogSearchQuery,
   CatalogSlotDecl,
+  CatalogSlotState,
   CatalogSnapshot,
 } from '../../shared/invest/catalog.ts';
 import type { FetchJson } from '../feed/index.ts';
@@ -45,6 +46,8 @@ export interface CatalogService {
   catalogRowsForVenue(venue: string): Promise<{ readonly rows: readonly CatalogRow[]; readonly asOf: number } | undefined>;
   ensureFresh(slot: string, options: { maxAgeMs: number; workspace?: string; signal?: AbortSignal }): Promise<CatalogSnapshot>;
   refresh(slots: readonly string[], options?: { force?: boolean; workspace?: string }): CatalogRefreshAccepted;
+  /** 全部 slot 的持久状态；给内置任务声明读，不扫 source 账本。 */
+  slots(): readonly CatalogSlotState[];
   report(): CatalogReport;
   subscribe(listener: (event: CatalogEvent) => void): () => void;
   registerVenue(registration: CatalogVenueRegistration): () => void;
@@ -119,6 +122,7 @@ export function createCatalogService(options: CatalogServiceOptions): CatalogSer
     },
     ensureFresh: (slot, opts) => coordinator.ensureFresh(slot, opts),
     refresh: (slots, opts) => coordinator.refresh(slots, opts),
+    slots: () => store.slots(),
     report: () => store.report(),
     subscribe: (listener) => events.subscribe(listener),
     registerVenue: (registration) => registry.register(registration),

@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { PageHeader } from 'dsh-invest/client';
 import type { ScheduleFilter, ScheduleRun, ScheduleStatus, ScheduleTaskView, ScheduleTiming } from '../../shared/schedule.ts';
+import type { DeclaredScheduleDetail, DeclaredScheduleSummary, DeclaredScheduleStatus } from '../../shared/declared.ts';
 import type { PageRenderProps } from 'dsh-invest/client/service';
 import type { ScheduleApi, TaskDetailPayload } from '../api.ts';
 import {
@@ -20,10 +21,14 @@ import {
   type Translate,
 } from '../i18n.ts';
 import {
+  declaredLastLabel,
+  declaredNextLabel,
+  declaredStatusLabel,
   disabledText,
   formatDateTime,
   formatRelative,
   lastLabel,
+  localized,
   nextLabel,
   statusLabel,
   timingText,
@@ -61,6 +66,14 @@ export type SchedulePageProps = PageRenderProps<unknown> & SchedulePageInjected;
 function toneOf(status: ScheduleStatus): 'ok' | 'warn' | 'bad' | 'muted' {
   if (status === 'active') return 'ok';
   if (status === 'disabled') return 'bad';
+  if (status === 'paused') return 'warn';
+  return 'muted';
+}
+
+/** 内置任务状态徽章的 tone。 */
+function declaredToneOf(status: DeclaredScheduleStatus): 'ok' | 'warn' | 'bad' | 'muted' {
+  if (status === 'active') return 'ok';
+  if (status === 'error' || status === 'disabled') return 'bad';
   if (status === 'paused') return 'warn';
   return 'muted';
 }
@@ -149,6 +162,10 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
   const [filter, setFilter] = useState<ScheduleFilter>('active');
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedDeclaredId, setSelectedDeclaredId] = useState<string | null>(null);
+  const [declaredDetail, setDeclaredDetail] = useState<DeclaredScheduleDetail | undefined>(undefined);
+  const [declaredError, setDeclaredError] = useState<string | undefined>(undefined);
+  const [declaredRetry, setDeclaredRetry] = useState(0);
   const [tab, setTab] = useState<'rule' | 'runs'>('rule');
   const [detail, setDetail] = useState<TaskDetailPayload | undefined>(undefined);
   const [detailError, setDetailError] = useState<string | undefined>(undefined);
@@ -165,11 +182,15 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
     void store.refresh();
   }, [store]);
 
-  // 相对时间每分钟走一次;不需要秒级。
+  // 相对时间每分钟走一次;同时重读内置任务（它们的 nextAt/lastRun 由 owner 计算，
+  // 不经过本包的 domain/changed）。
   useEffect(() => {
-    const timer = setInterval(() => { setNow(Date.now()); }, 60_000);
+    const timer = setInterval(() => {
+      setNow(Date.now());
+      void store.refresh();
+    }, 60_000);
     return () => { clearInterval(timer); };
-  }, []);
+  }, [store]);
 
   // 目录变化后重取选中任务的 runs;任务被删时清空选中。
   useEffect(() => {
@@ -192,10 +213,42 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
     return () => { live = false; };
   }, [api, selectedId, snapshot.revision, detailRetry]);
 
+  // 内置任务详情只在选中时取；列表行不带 children。
+  useEffect(() => {
+    if (selectedDeclaredId === null) {
+      setDeclaredDetail(undefined);
+      setDeclaredError(undefined);
+      return undefined;
+    }
+    let live = true;
+    void api.declaredDetail(selectedDeclaredId).then((result) => {
+      if (!live) return;
+      if (result.ok) {
+        setDeclaredDetail(result.value);
+        setDeclaredError(undefined);
+      } else {
+        setDeclaredDetail(undefined);
+        setDeclaredError(result.message);
+      }
+    });
+    return () => { live = false; };
+  }, [api, selectedDeclaredId, snapshot.revision, declaredRetry]);
+
   const selected = useMemo(
     () => snapshot.tasks.find((task) => task.id === selectedId),
     [snapshot.tasks, selectedId],
   );
+  const selectedDeclared = useMemo(
+    () => snapshot.declared.find((one) => one.id === selectedDeclaredId),
+    [snapshot.declared, selectedDeclaredId],
+  );
+  const visibleDeclared = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    if (needle === '') return snapshot.declared;
+    return snapshot.declared.filter((one) => [
+      one.title.zh, one.title.en, one.cadence.zh, one.cadence.en, one.owner,
+    ].join(' ').toLowerCase().includes(needle));
+  }, [snapshot.declared, search]);
   const visible = useMemo(() => {
     const needle = search.trim().toLowerCase();
     return snapshot.tasks.filter((task) => {
@@ -329,6 +382,9 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
   }, [api, draft, onSaved, reportFailure, store, t]);
 
   const openNew = useCallback((seed?: Recommendation): void => {
+    setSelectedDeclaredId(null);
+    setDeclaredDetail(undefined);
+    setDeclaredError(undefined);
     setDraft({
       mode: 'new',
       title: seed === undefined ? '' : t(seed.titleKey),
@@ -345,6 +401,9 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
   }, [snapshot.handlers, t, workspace]);
 
   const openEdit = useCallback((task: ScheduleTaskView): void => {
+    setSelectedDeclaredId(null);
+    setDeclaredDetail(undefined);
+    setDeclaredError(undefined);
     setDraft(draftOf(task));
     setTab('rule');
     setDeleteArmed(false);
@@ -467,6 +526,9 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
                       aria-current={selectedId === task.id}
                       onClick={() => {
                         setSelectedId(task.id);
+                        setSelectedDeclaredId(null);
+                        setDeclaredDetail(undefined);
+                        setDeclaredError(undefined);
                         setDraft(undefined);
                         setDeleteArmed(false);
                         setTab('rule');
@@ -491,6 +553,40 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
                 })}
               </div>
             )}
+            {visibleDeclared.length > 0 && (
+              <div className="dsh-invest-schedule-declared">
+                <div className="dsh-invest-schedule-declared-head">
+                  <span>{t('declared.title')}</span>
+                  <span className="dsh-invest-schedule-declared-count">{visibleDeclared.length}</span>
+                </div>
+                {visibleDeclared.map((one) => (
+                  <button
+                    key={one.id}
+                    type="button"
+                    className="dsh-invest-schedule-row dsh-invest-schedule-declared-row"
+                    aria-current={selectedDeclaredId === one.id}
+                    onClick={() => {
+                      setSelectedDeclaredId(one.id);
+                      setSelectedId(null);
+                      setDraft(undefined);
+                      setDeleteArmed(false);
+                      setNotice(undefined);
+                    }}
+                  >
+                    <span className="dsh-invest-schedule-row-title">{localized(one.title, locale)}</span>
+                    <span className={`dsh-invest-schedule-row-badge dsh-invest-schedule-tone-${declaredToneOf(one.status)}`}>
+                      {declaredStatusLabel(one.status, t)}
+                    </span>
+                    <span className="dsh-invest-schedule-row-meta">{localized(one.cadence, locale)}</span>
+                    <span className="dsh-invest-schedule-row-meta">{declaredNextLabel(one.nextAt, locale, t)}</span>
+                    <span className="dsh-invest-schedule-row-meta">{declaredLastLabel(one.lastRun, locale, t)}</span>
+                    {one.childrenCount !== undefined && (
+                      <span className="dsh-invest-schedule-row-meta">{t('declared.children', { count: one.childrenCount })}</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
           </section>
 
           <section className="dsh-invest-schedule-panel" aria-label={t('detail.rule')}>
@@ -504,6 +600,21 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
                 onSave={save}
                 onCancel={() => { setDraft(undefined); setNotice(undefined); }}
               />
+            ) : selectedDeclaredId !== null ? (
+              selectedDeclared === undefined ? (
+                <div className="dsh-invest-schedule-empty">
+                  <p className="dsh-invest-schedule-empty-title">{t('declared.missing')}</p>
+                </div>
+              ) : (
+                <DeclaredDetailPanel
+                  summary={selectedDeclared}
+                  detail={declaredDetail}
+                  error={declaredError}
+                  locale={locale}
+                  t={t}
+                  onRetry={() => { setDeclaredRetry((value) => value + 1); }}
+                />
+              )
             ) : selected === undefined ? (
               <div className="dsh-invest-schedule-empty">
                 <p className="dsh-invest-schedule-empty-title">{selectedId === null ? t('title') : t('detail.missing')}</p>
@@ -725,6 +836,78 @@ function DraftForm(props: {
         </button>
       </div>
     </div>
+  );
+}
+
+
+/** 内置任务详情：只读；子项由声明方展开。 */
+function DeclaredDetailPanel(props: {
+  readonly summary: DeclaredScheduleSummary;
+  readonly detail?: DeclaredScheduleDetail;
+  readonly error?: string;
+  readonly locale: string | undefined;
+  readonly t: Translate;
+  onRetry(): void;
+}): ReactElement {
+  const { summary, detail, error, locale, t, onRetry } = props;
+  return (
+    <>
+      <div className="dsh-invest-schedule-detail-head">
+        <h2 className="dsh-invest-schedule-detail-title">{localized(summary.title, locale)}</h2>
+        <span className={`dsh-invest-schedule-row-badge dsh-invest-schedule-tone-${declaredToneOf(summary.status)}`}>
+          {declaredStatusLabel(summary.status, t)}
+        </span>
+      </div>
+      <p className="dsh-invest-schedule-declared-note">
+        {t('declared.owner', { owner: summary.owner })}
+        {' · '}
+        {t('declared.readonly')}
+      </p>
+      <div className="dsh-invest-schedule-fields">
+        <Field label={t('declared.cadence')} value={localized(summary.cadence, locale)} />
+        <Field label={t('declared.next')} value={declaredNextLabel(summary.nextAt, locale, t)} />
+        <Field label={t('declared.last')} value={declaredLastLabel(summary.lastRun, locale, t)} />
+        {summary.childrenCount !== undefined && (
+          <Field label={t('declared.title')} value={t('declared.children', { count: summary.childrenCount })} />
+        )}
+      </div>
+      {error !== undefined && (
+        <p className="dsh-invest-schedule-empty-body" style={{ padding: '18px' }}>
+          {t('declared.error', { message: error })}
+          {' '}
+          <button type="button" className="dsh-invest-schedule-button" onClick={onRetry}>{t('action.retry')}</button>
+        </p>
+      )}
+      {detail === undefined && error === undefined && (
+        <p className="dsh-invest-schedule-empty-body" style={{ padding: '18px' }}>{t('entry.loading')}</p>
+      )}
+      {detail !== undefined && detail.children.length === 0 && (
+        <p className="dsh-invest-schedule-empty-body" style={{ padding: '18px' }}>{t('declared.empty')}</p>
+      )}
+      {detail !== undefined && detail.children.length > 0 && (
+        <div className="dsh-invest-schedule-declared-children">
+          <div className="dsh-invest-schedule-declared-children-head">
+            {t('declared.children', { count: detail.children.length })}
+          </div>
+          {detail.children.map((child) => (
+            <div key={child.id} className="dsh-invest-schedule-declared-child">
+              <span className="dsh-invest-schedule-declared-child-title">{localized(child.title, locale)}</span>
+              <span className={`dsh-invest-schedule-row-badge dsh-invest-schedule-tone-${declaredToneOf(child.status)}`}>
+                {declaredStatusLabel(child.status, t)}
+              </span>
+              <span className="dsh-invest-schedule-row-meta">{declaredNextLabel(child.nextAt, locale, t)}</span>
+              <span className="dsh-invest-schedule-row-meta">{declaredLastLabel(child.lastRun, locale, t)}</span>
+              {child.detail !== undefined && (
+                <span className="dsh-invest-schedule-row-meta">{localized(child.detail, locale)}</span>
+              )}
+              {child.cadence !== undefined && (
+                <span className="dsh-invest-schedule-row-meta">{localized(child.cadence, locale)}</span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </>
   );
 }
 

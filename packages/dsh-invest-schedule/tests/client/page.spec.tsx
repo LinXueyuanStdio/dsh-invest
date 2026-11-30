@@ -5,6 +5,7 @@ import { SchedulePage } from '../../src/client/components/schedule-page.tsx';
 import { createLocaleSource, DICT_EN, DICT_ZH } from '../../src/client/i18n.ts';
 import { ScheduleStore } from '../../src/client/store.ts';
 import type { ScheduleHandlerInfo, ScheduleTaskView } from '../../src/shared/schedule.ts';
+import type { DeclaredScheduleDetail, DeclaredScheduleSummary } from '../../src/shared/declared.ts';
 import { flush, mount, settle } from './kit.ts';
 
 const HANDLERS: readonly ScheduleHandlerInfo[] = [
@@ -38,11 +39,33 @@ const PAUSED: ScheduleTaskView = {
   nextAt: undefined,
 };
 
-function fakeApi(tasks: readonly ScheduleTaskView[]): { api: ScheduleApi; calls: string[] } {
+const DECLARED: DeclaredScheduleSummary = {
+  id: 'core:catalog:refresh',
+  owner: 'dsh-invest',
+  title: { zh: '目录自动更新', en: 'Catalog refresh' },
+  cadence: { zh: '按市场节奏', en: 'Per market cadence' },
+  status: 'active',
+  nextAt: '2026-11-30T12:00:00.000Z',
+  lastRun: { at: '2026-11-30T11:00:00.000Z', ok: true },
+  childrenCount: 2,
+};
+
+const DECLARED_DETAIL: DeclaredScheduleDetail = {
+  declaration: DECLARED,
+  children: [
+    { id: 'slot-1', title: { zh: 'SSE · equity', en: 'SSE · equity' }, status: 'active', nextAt: '2026-11-30T12:00:00.000Z' },
+    { id: 'slot-2', title: { zh: 'SSE · etf', en: 'SSE · etf' }, status: 'error', lastRun: { at: '2026-11-30T11:00:00.000Z', ok: false, error: 'upstream 429' } },
+  ],
+};
+
+function fakeApi(
+  tasks: readonly ScheduleTaskView[],
+  declared: readonly DeclaredScheduleSummary[] = [],
+): { api: ScheduleApi; calls: string[] } {
   const calls: string[] = [];
   const api: ScheduleApi = {
     async list() {
-      return { ok: true, value: { tasks, handlers: HANDLERS } };
+      return { ok: true, value: { tasks, handlers: HANDLERS, declared } };
     },
     async detail(id) {
       calls.push(`detail:${id}`);
@@ -50,6 +73,10 @@ function fakeApi(tasks: readonly ScheduleTaskView[]): { api: ScheduleApi; calls:
       return task === undefined
         ? { ok: false as const, code: 'not-found', message: 'missing' }
         : { ok: true as const, value: { task, runs: [] } };
+    },
+    async declaredDetail(id) {
+      calls.push(`declared:${id}`);
+      return { ok: true, value: DECLARED_DETAIL };
     },
     async create() { calls.push('create'); return { ok: false, code: 'not-implemented', message: 'test' }; },
     async update() { calls.push('update'); return { ok: false, code: 'not-implemented', message: 'test' }; },
@@ -122,6 +149,28 @@ describe('自动化任务页', () => {
     await flush(() => { all?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     await settle();
     expect(mounted.text()).toContain('Close review');
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('内置任务单独成节，选中后展开子项', async () => {
+    const { api, calls } = fakeApi([], [DECLARED]);
+    const { store, element } = page([], api);
+    await store.refresh();
+    const mounted = mount(element);
+    expect(mounted.text()).toContain('Built in');
+    expect(mounted.text()).toContain('Catalog refresh');
+    expect(mounted.text()).toContain('2 items');
+
+    const row = mounted.query('.dsh-invest-schedule-declared-row') as HTMLElement | null;
+    await flush(() => { row?.click(); });
+    await settle();
+    expect(calls).toContain('declared:core:catalog:refresh');
+    const text = mounted.text();
+    expect(text).toContain('Managed by dsh-invest');
+    expect(text).toContain('SSE · equity');
+    expect(text).toContain('SSE · etf');
+    expect(text).toContain('Scheduling is managed by its plugin');
     mounted.unmount();
     store.dispose();
   });

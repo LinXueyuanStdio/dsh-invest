@@ -18,6 +18,7 @@
  */
 
 import type { ScheduleService, ScheduleErrorCode } from './service.ts';
+import { detailOf, summaryOf, type ScheduleDeclaration } from './declared.ts';
 import { SCHEDULE_ROUTE_PREFIX } from '../shared/schedule.ts';
 import type { CreateScheduleInput, ScheduleFilter, ScheduleTiming, UpdateSchedulePatch } from '../shared/schedule.ts';
 
@@ -50,6 +51,8 @@ export interface ScheduleRouteResponse {
 export interface ScheduleRouteDeps {
   /** 服务可能晚于路由就绪;每次请求现取,未就绪时回 503。 */
   readonly service: () => ScheduleService | undefined;
+  /** 应用内置的周期任务声明;缺席时按空表。 */
+  readonly declared?: () => readonly ScheduleDeclaration[];
   /** 订阅宿主的 `domain/changed`(已按 domain 名过滤)。 */
   readonly subscribeChanged: (listener: () => void) => () => void;
   readonly warn?: (message: string) => void;
@@ -328,8 +331,21 @@ export async function handleScheduleRoute(
       value: {
         tasks: service.list({ status: filterOf(query.get('status')), search: query.get('search') ?? '' }),
         handlers: service.handlersList(),
+        declared: (deps.declared?.() ?? []).map(summaryOf),
       },
     });
+    return true;
+  }
+
+  // GET /declared/:id —— 聚合声明的子项（目录的每个 slot 等）。
+  if (method === 'GET' && parts.length === 2 && parts[0] === 'declared') {
+    const id = decodeURIComponent(parts[1] ?? '');
+    const declaration = (deps.declared?.() ?? []).find((one) => one.id === id);
+    if (declaration === undefined) {
+      fail(req, res, 404, 'not-found', `没有内置任务 ${id}。`);
+      return true;
+    }
+    write(req, res, 200, { ok: true, value: detailOf(declaration) });
     return true;
   }
 
