@@ -65,6 +65,7 @@ export interface CatalogService {
  * @returns 服务面。
  */
 export function createCatalogService(options: CatalogServiceOptions): CatalogService {
+  const now = options.now ?? (() => Date.now());
   const store: CatalogStore = createCatalogStore({
     file: options.file,
     archiveFile: options.archiveFile,
@@ -126,8 +127,18 @@ export function createCatalogService(options: CatalogServiceOptions): CatalogSer
       const rows: CatalogRow[] = [];
       let asOf = 0;
       for (const slot of slots) {
-        const snapshot = store.snapshot(slot.id);
-        if (snapshot === undefined) continue;
+        let snapshot = store.snapshot(slot.id);
+        if (snapshot === undefined) {
+          /*
+           * 页面读取不直接打上游：没有快照时让 coordinator 按自己的预算/并发
+           * 预热，读完再回答。这样一次页面加载不会变成几十个并行上游请求。
+           */
+          try {
+            snapshot = await coordinator.ensureFresh(slot.id, { maxAgeMs: CATALOG_REFRESH_COOLDOWN_MS });
+          } catch {
+            continue;
+          }
+        }
         asOf = Math.max(asOf, snapshot.asOf);
         for await (const page of snapshot.iterate()) rows.push(...page);
       }
@@ -155,8 +166,15 @@ export function createCatalogService(options: CatalogServiceOptions): CatalogSer
        * 只把从未拉过或超过一天的排进刷新队列。
        */
       const stale = slots.filter((slot) => {
-        const snapshot = store.snapshot(slot);
-        return snapshot === undefined || Date.now() - snapshot.asOf >= CATALOG_REFRESH_COOLDOWN_MS;
+        const state = store.slot(slot);
+        if (state === undefined) return true;
+        /*
+         * 用数据库里的最近一次**写入**时间，不用上游数据的 asOf：静态目录可以带着
+         * 昨天的 asOf 在今天重新索引，反过来也可能刚刷新却拿到更早的数据时间。
+         */
+        if (now() - state.indexedAt < CATALOG_REFRESH_COOLDOWN_MS) return false;
+        // 已经在退避/排期里的 slot 不再因为 provider 重新挂载而插队。
+        return state.nextRefreshAt === undefined || state.nextRefreshAt <= now();
       });
       if (stale.length > 0) coordinator.refresh(stale);
       return dispose;
