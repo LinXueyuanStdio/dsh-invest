@@ -358,7 +358,13 @@ export const HOME_CSS = `
 
 .dsh-invest-home-tab {
   position: relative;
-  flex: none;
+  /*
+   * 窄屏也把整行铺满:每个 tab 分掉剩余宽度。52px 是两颗 13px 汉字的
+   * 标签加 12px 内边距的下限;装不下就让 stick 横滑,不把标签压出省略号。
+   */
+  flex: 1 0 auto;
+  box-sizing: border-box;
+  min-width: 52px;
   min-height: 38px;
   padding: 0 12px;
   border: 0;
@@ -366,7 +372,6 @@ export const HOME_CSS = `
   color: var(--home-text-soft);
   font-size: 13px;
   font-weight: 500;
-  max-width: 10em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -386,11 +391,10 @@ export const HOME_CSS = `
   transition: width 160ms ease;
 }
 
-/* 宽容器把四个 tab 均分:主导航不该只占左半行。 */
+/* 宽容器里 tab 等宽;窄容器按内容宽度分剩余空间。 */
 @container (min-width: 560px) {
   .dsh-invest-home-tab {
     flex: 1 1 0;
-    max-width: none;
     text-align: center;
   }
 }
