@@ -21,7 +21,7 @@ import {
   type ReactElement,
   type UIEvent,
 } from 'react';
-import { ArrowLeft, Search } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Search, Star } from 'lucide-react';
 import type { WatchlistQuote } from '../../shared/watchlist.ts';
 import type { Translate } from '../i18n.ts';
 
@@ -177,6 +177,12 @@ export interface SymbolCatalogPort {
   catalogWarm(venues: readonly string[], force?: boolean): Promise<SymbolWarmResult>;
 }
 
+/** 一个可写入的自选分组。 */
+export interface SymbolSearchGroup {
+  readonly id: string;
+  readonly label: string;
+}
+
 /** 手动输入一行的解析结论。 */
 export type SymbolManualParse =
   | { readonly ok: true; readonly instrumentId: string }
@@ -276,10 +282,19 @@ export interface SymbolSearchPanelProps {
   readonly watchlistIds?: ReadonlySet<string>;
   /** 多选模式:确认添加。 */
   readonly onAdd?: (items: ReadonlyArray<SymbolSearchAddItem>) => Promise<boolean>;
+  /** 行内星标可写回的自选分组；缺席时不画分割按钮。 */
+  readonly groups?: readonly SymbolSearchGroup[];
+  /** 行内星标/分组下拉的写入入口；`instrumentIds` 可含多选集合。 */
+  readonly onAddToGroup?: (instrumentIds: readonly string[], groupId: string) => Promise<boolean>;
   /** 多选模式的添加目标分组;缺席时添加按钮禁用。 */
   readonly groupId?: string;
   /** 单选模式:选中一个标的。 */
   readonly onPick?: (instrumentId: string, entry: SymbolSearchEntry) => void;
+  /**
+   * 只保留匹配的候选。叠加面板用它把列表限制在可叠加的价格 K 线上；
+   * 不传时不过滤。过滤发生在候选进入列表之前，所以分页/去重看到的都是过滤后的集合。
+   */
+  readonly acceptEntry?: (entry: SymbolSearchEntry) => boolean;
   /** 行图标(HTML logo);缺席时用首字母。 */
   readonly iconFor?: (base: string) => string | undefined;
   /** 迷你走势的 data URI;缺席时不画。 */
@@ -612,6 +627,8 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const [venueFilter, setVenueFilter] = useState('all');
   const [focused, setFocused] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [saveMenuFor, setSaveMenuFor] = useState<string | undefined>(undefined);
+  const [savedIds, setSavedIds] = useState<ReadonlySet<string>>(new Set());
   const [quotes, setQuotes] = useState<Map<string, WatchlistQuote>>(new Map());
   const [manual, setManual] = useState('');
   const [manualError, setManualError] = useState<string | undefined>(undefined);
@@ -765,25 +782,28 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       const source = sourceById.get(row.venue);
       if (source === undefined) continue;
       const entry = entryFromIndexRow(row, source, props.locale);
+      if (props.acceptEntry !== undefined && !props.acceptEntry(entry)) continue;
       byId.set(entry.instrumentId, entry);
     }
     return [...byId.values()];
-  }, [props.locale, sourceById]);
+  }, [props.acceptEntry, props.locale, sourceById]);
 
   /** 逐源结果追加进当前列表(不覆盖已经显示的源)。 */
   const appendEntries = useCallback((entries: readonly SymbolSearchEntry[]): void => {
     if (entries.length === 0) return;
+    const accepted = props.acceptEntry === undefined ? entries : entries.filter(props.acceptEntry);
+    if (accepted.length === 0) return;
     setCatalog((current) => {
       const seen = new Set(current.map((entry) => entry.instrumentId));
       const next = [...current];
-      for (const entry of entries) {
+      for (const entry of accepted) {
         if (seen.has(entry.instrumentId)) continue;
         seen.add(entry.instrumentId);
         next.push(entry);
       }
       return next;
     });
-  }, []);
+  }, [props.acceptEntry]);
 
   /**
    * 旧路径:逐源读 `/data/:venue/symbols`。
@@ -1300,6 +1320,66 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     return symbol.entries[0];
   }, [query]);
 
+  const addToGroup = useCallback(async (symbol: CatalogSymbol, groupId: string): Promise<void> => {
+    const onAddToGroup = props.onAddToGroup;
+    const primary = primaryOf(symbol);
+    if (onAddToGroup === undefined || primary === undefined) return;
+    const ids = selected.size > 0 ? [...selected] : [primary.instrumentId];
+    const ok = await onAddToGroup(ids, groupId);
+    if (ok) setSavedIds((current) => new Set([...current, ...ids]));
+    setSaveMenuFor(undefined);
+  }, [primaryOf, props.onAddToGroup, selected]);
+
+  const rowSaveControl = (symbol: CatalogSymbol, primary: SymbolSearchEntry): ReactElement | null => {
+    const groups = props.groups;
+    if (groups === undefined || groups.length === 0 || props.onAddToGroup === undefined) return null;
+    const ids = selected.size > 0 ? [...selected] : [primary.instrumentId];
+    const saved = ids.every((id) => watchlistIds.has(id) || savedIds.has(id));
+    const menuOpen = saveMenuFor === symbol.base;
+    const defaultGroup = groups[0]!;
+    return (
+      <span className="dsh-invest-watchlist-add-save" onClick={(event) => { event.stopPropagation(); }}>
+        <button
+          type="button"
+          className={`dsh-invest-watchlist-add-save-star${saved ? ' is-saved' : ''}`}
+          aria-label={t('add.save')}
+          title={t('add.save')}
+          disabled={saved}
+          data-testid="add-row-save"
+          onClick={() => { void addToGroup(symbol, defaultGroup.id); }}
+        >
+          <Star size={14} strokeWidth={1.8} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="dsh-invest-watchlist-add-save-more"
+          aria-label={t('add.chooseGroup')}
+          title={t('add.chooseGroup')}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          data-testid="add-row-save-menu"
+          onClick={() => { setSaveMenuFor(menuOpen ? undefined : symbol.base); }}
+        >
+          <ChevronDown size={12} strokeWidth={2} aria-hidden="true" />
+        </button>
+        {menuOpen ? (
+          <span className="dsh-invest-watchlist-add-save-groups" role="menu">
+            {groups.map((group) => (
+              <button
+                key={group.id}
+                type="button"
+                role="menuitem"
+                className="dsh-invest-watchlist-add-save-group"
+                data-testid={`add-row-save-group-${group.id}`}
+                onClick={() => { void addToGroup(symbol, group.id); }}
+              >{group.label}</button>
+            ))}
+          </span>
+        ) : null}
+      </span>
+    );
+  };
+
   const quoteOf = useCallback(
     (instrumentId: string): WatchlistQuote | undefined =>
       quotes.get(instrumentId) ?? props.quotes?.get(instrumentId),
@@ -1697,6 +1777,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
                         : topProbability === undefined ? '—' : t('add.chance')}
                     </small>
                   </span>
+                  {rowSaveControl(symbol, primary)}
                   <span className="dsh-invest-watchlist-add-chevron" aria-hidden="true">›</span>
                 </div>
               );

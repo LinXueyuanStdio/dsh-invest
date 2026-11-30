@@ -1528,6 +1528,7 @@ export const DICT_EN = {
   'vela.panel.orders': 'Trade',
   'vela.panel.pine': 'Pine Editor',
   'vela.panel.detail': 'Details',
+  'vela.panel.overlay': 'Overlay',
   'vela.toast.region': 'Notifications',
   'vela.toast.close': 'Close notification',
 
@@ -1840,6 +1841,8 @@ export const DICT_EN = {
 
   /* 通用 symbol search 面板(从自选包搬入核心) */
   'pick.title': 'Search symbol',
+  'add.save': 'Add to watchlist',
+  'add.chooseGroup': 'Choose group',
   'add.title': 'Add symbol',
   'add.searchPlaceholder': 'Search by pair or name',
   'add.manualPlaceholder': 'Enter venue:ticker, e.g. tencent:600519',

@@ -2637,6 +2637,44 @@ const CSS = `
   text-align: center;
 }
 
+.dsh-invest-ext-swatch {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+}
+
+.dsh-invest-ext-overlay-row {
+  cursor: default;
+}
+
+.dsh-invest-ext-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.dsh-invest-ext-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dsh-invest-ext-icon-button:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
 .dsh-invest-ext-status {
   min-height: 14px;
   font-size: 10.5px;
@@ -18320,6 +18358,86 @@ const CSS = `
 .dsh-invest-watchlist-add-price .is-up { color: var(--wl-up); }
 .dsh-invest-watchlist-add-price .is-down { color: var(--wl-down); }
 .dsh-invest-watchlist-add-price .is-flat { color: var(--wl-text-mute); }
+
+
+.dsh-invest-watchlist-add-save {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: stretch;
+  height: 24px;
+  border: 1px solid var(--wl-line);
+  border-radius: 6px;
+  overflow: visible;
+}
+
+.dsh-invest-watchlist-add-save-star,
+.dsh-invest-watchlist-add-save-more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--wl-text-mute);
+  cursor: pointer;
+}
+
+.dsh-invest-watchlist-add-save-star {
+  width: 24px;
+}
+
+.dsh-invest-watchlist-add-save-more { /* dup-ok: 共享盒模型之后只补宽度与分隔线 */
+  width: 18px;
+  border-left: 1px solid var(--wl-line);
+}
+
+.dsh-invest-watchlist-add-save-star:hover,
+.dsh-invest-watchlist-add-save-more:hover {
+  background: var(--wl-bg-hover);
+  color: var(--wl-text);
+}
+
+.dsh-invest-watchlist-add-save-star.is-saved,
+.dsh-invest-watchlist-add-save-star:disabled {
+  color: var(--wl-up);
+  cursor: default;
+}
+
+.dsh-invest-watchlist-add-save-groups {
+  position: absolute;
+  z-index: 8;
+  top: calc(100% + 4px);
+  right: 0;
+  display: grid;
+  min-width: 120px;
+  max-height: 220px;
+  padding: 4px;
+  overflow: auto;
+  border: 1px solid var(--wl-line);
+  border-radius: 7px;
+  background: var(--wl-bg);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+}
+
+.dsh-invest-watchlist-add-save-group {
+  min-height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--wl-text);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dsh-invest-watchlist-add-save-group:hover {
+  background: var(--wl-bg-hover);
+}
 
 .dsh-invest-watchlist-add-chevron {
   flex: none;

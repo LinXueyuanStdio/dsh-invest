@@ -117,6 +117,10 @@ export interface SymbolSearchContext {
   readonly watchlist?: readonly string[];
   /** 加入自选;返回是否成功。 */
   readonly onAdd?: (symbol: string) => Promise<boolean>;
+  /** 可写入的自选分组。 */
+  readonly groups?: readonly { readonly id: string; readonly label: string }[];
+  /** 把一批标的写入指定分组;行内星标与分组下拉使用。 */
+  readonly onAddToGroup?: (symbols: readonly string[], groupId: string) => Promise<boolean>;
 }
 
 /** 所有回调入参的公共面。字段是 live getter，按调用现场构造，不许缓存。 */

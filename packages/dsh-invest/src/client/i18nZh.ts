@@ -1524,6 +1524,7 @@ export const DICT_ZH = {
   'vela.panel.orders': '交易',
   'vela.panel.pine': 'Pine 编辑器',
   'vela.panel.detail': '标的详情',
+  'vela.panel.overlay': '叠加',
   'vela.toast.region': '通知',
   'vela.toast.close': '关闭通知',
 
@@ -1840,6 +1841,8 @@ export const DICT_ZH = {
 
   /* 通用 symbol search 面板(从自选包搬入核心) */
   'pick.title': '搜索标的',
+  'add.save': '加入自选',
+  'add.chooseGroup': '选择分组',
   'add.title': '添加标的',
   'add.searchPlaceholder': '按交易对或名称搜索',
   'add.manualPlaceholder': '输入 venue:ticker，例如 tencent:600519',
