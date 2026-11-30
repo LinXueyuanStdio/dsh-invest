@@ -4,10 +4,10 @@
 
 ## 当前
 
-- 当前 Task：05 Task 6（最终文档 + check:all）
-- 下一步：性能/崩溃/离线三条验收 → 更新设计文档「实现状态」→ `check:all`
-- 已知偏差：图表/票据/自选已去轮询；home 搜索仍只读一次；apply/handler 有 3 个与本改动无关的既有断言失败（dataset/scene 计数、自选 quote 文案）
-- 最近验收：catalog 专题 53 passed；`CATALOG_PERF=1` 100k 性能门通过；离线冷启动 / SIGKILL 崩溃恢复通过；`typecheck`/`build` 通过
+- 当前 Task：收尾 — `check:all` 仍有 17 个非 catalog 失败
+- 下一步：确认并修复 `check:all` 的 17 个失败（apply/dataset/scene 计数、chart/provider-board、watchlist 能力表等），再跑全量
+- 已知偏差：图表/票据/自选已去轮询；home 搜索仍只读一次；`check:all` 的 17 个失败分布在 apply/handler、chart、provider-board、skill、watchlist 能力表，均不在 catalog 文件上
+- 最近验收：catalog 专题 53 passed；`CATALOG_PERF=1` 100k 性能门通过；离线冷启动 / SIGKILL 崩溃恢复通过；`build`/`typecheck`/`check`/`verify`/`verify:plugin` 通过；`check:all` 只在 test 阶段有 17 个非 catalog 失败
 
 ## 已完成
 
