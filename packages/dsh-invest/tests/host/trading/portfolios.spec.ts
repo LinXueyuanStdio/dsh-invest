@@ -96,6 +96,35 @@ describe('组合视图', () => {
     expect(strategyView.positions).toMatchObject([{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100 }]);
   });
 
+  it('账户切片带上执行器身份，provider 持仓卡才有选型依据', async () => {
+    const executors = createExecutorRegistry();
+    executors.register({
+      id: 'live:binance:linear-usdt',
+      venue: 'binance',
+      marketType: 'linear-usdt',
+      settleCurrency: 'USDT',
+      modes: ['live'],
+      async place() { return {}; },
+      async snapshot() { return { cash: 100, positions: [], equity: 100 }; },
+    });
+    runtime = createTestRuntime({ root, now: () => 1000, executors });
+    const acct = parseAccount({
+      id: 'l1', label: 'Binance live', executorId: 'live:binance:linear-usdt', mode: 'live',
+    });
+    if (!acct.ok) throw new Error(acct.message);
+    await runtime.accounts.create(acct.value, 0);
+    const { portfolios } = await runtime.portfolioViews();
+    expect(portfolios.find((view) => view.id === 'acct:l1')?.executor).toMatchObject({
+      executorId: 'live:binance:linear-usdt',
+      pluginId: 'binance',
+      kind: 'perp',
+      venue: 'binance',
+      mode: 'live',
+      marketType: 'linear-usdt',
+      currency: 'USDT',
+    });
+  });
+
   it('交易所快照读不到时把失败说出来，不静默跳过', async () => {
     const executors = createExecutorRegistry();
     executors.register({

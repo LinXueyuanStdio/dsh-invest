@@ -152,7 +152,7 @@ function LongbridgeTicket(props: TicketUiProps): ReactElement {
   );
 }
 
-function LongbridgePositionCard({ position, account, onAction }: PositionCardUiProps): ReactElement {
+function LongbridgePositionCard({ position, account, onAction, readOnly }: PositionCardUiProps): ReactElement {
   const pnl = Number(position.unrealizedPnl);
   const notional = Number(position.notional);
   const equity = account.equity === null ? Number.NaN : Number(account.equity);
@@ -171,10 +171,10 @@ function LongbridgePositionCard({ position, account, onAction }: PositionCardUiP
         <span><span style={sub}>盈亏</span><br /><b style={{ ...strong, color: pnl < 0 ? '#d92d4a' : '#079b62' }}>{Number.isFinite(pnl) ? `${pnl > 0 ? '+' : ''}${pnl.toFixed(2)}` : '—'}</b></span>
         <span><span style={sub}>占仓</span><br /><b style={strong}>{ratio === undefined ? '—' : `${ratio.toFixed(1)}%`}</b></span>
       </div>
-      <div style={{ ...row, justifyContent: 'flex-end' }}>
+      {readOnly === true ? null : <div style={{ ...row, justifyContent: 'flex-end' }}>
         <button type="button" style={button} data-pos-action="close" onClick={() => { onAction?.({ kind: 'close', position }); }}>平仓</button>
         <button type="button" style={button} data-pos-action="protect" onClick={() => { onAction?.({ kind: 'protect', position }); }}>保护单</button>
-      </div>
+      </div>}
     </div>
   );
 }

@@ -1620,6 +1620,12 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../dsh-invest
+      dsh-invest-executor-api:
+        specifier: workspace:*
+        version: link:../api/dsh-invest-executor-api
+      dsh-invest-executor-ui:
+        specifier: workspace:*
+        version: link:../client/dsh-invest-executor-ui
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2

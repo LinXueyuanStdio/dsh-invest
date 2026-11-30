@@ -54,6 +54,20 @@ export interface AssetReconciliationRow {
   readonly diffQty: number;
 }
 
+/** 执行模式。 */
+export type AssetExecutorMode = 'paper' | 'testnet' | 'live';
+
+/** 账户切片的执行器身份：provider 的持仓卡按 pluginId + kind 选型。 */
+export interface AssetExecutorIdentity {
+  readonly executorId: string;
+  readonly pluginId: string;
+  readonly kind: string;
+  readonly venue: string;
+  readonly mode: AssetExecutorMode;
+  readonly marketType?: string;
+  readonly currency?: string;
+}
+
 /** 一个组合切片(账户或策略)。 */
 export interface AssetPortfolio {
   readonly id: string;
@@ -63,6 +77,8 @@ export interface AssetPortfolio {
   readonly cash?: number;
   readonly equity?: number;
   readonly positions: readonly AssetPosition[];
+  /** 只有账户切片有。 */
+  readonly executor?: AssetExecutorIdentity;
   readonly exposure: { readonly net: number; readonly gross: number };
   readonly reconciliation?: readonly AssetReconciliationRow[];
   readonly realizedPnl: number;
@@ -178,6 +194,36 @@ function exposureOf(
   return { net: derivedNet, gross: derivedGross };
 }
 
+const EXECUTOR_MODES: readonly AssetExecutorMode[] = ['paper', 'testnet', 'live'];
+
+/**
+ * 收窄执行器身份;缺任一段就不认,不让卡片拿到半个身份。
+ * @param value - 未知 JSON 值。
+ * @returns 身份或 undefined。
+ */
+function executorIdentityOf(value: unknown): AssetExecutorIdentity | undefined {
+  const record = asRecord(value);
+  if (record === null) return undefined;
+  const executorId = text(record['executorId']);
+  const pluginId = text(record['pluginId']);
+  const kind = text(record['kind']);
+  const venue = text(record['venue']);
+  const mode = text(record['mode']);
+  if (executorId === undefined || pluginId === undefined || kind === undefined || venue === undefined) return undefined;
+  if (mode === undefined || !(EXECUTOR_MODES as readonly string[]).includes(mode)) return undefined;
+  const marketType = text(record['marketType']);
+  const currency = text(record['currency']);
+  return {
+    executorId,
+    pluginId,
+    kind,
+    venue,
+    mode: mode as AssetExecutorMode,
+    ...(marketType === undefined ? {} : { marketType }),
+    ...(currency === undefined ? {} : { currency }),
+  };
+}
+
 /**
  * 收窄一个组合切片。
  * @param value - 未知 JSON 值。
@@ -210,6 +256,7 @@ export function parsePortfolio(value: unknown): AssetPortfolio | undefined {
   });
   const cash = finite(record['cash']);
   const equity = finite(record['equity']);
+  const executor = parsedScope.kind === 'account' ? executorIdentityOf(record['executor']) : undefined;
   const unrealizedPnl = finite(record['unrealizedPnl'])
     ?? positions.reduce((sum, position) => sum + position.unrealizedPnl, 0);
   return {
@@ -220,6 +267,7 @@ export function parsePortfolio(value: unknown): AssetPortfolio | undefined {
     ...(cash === undefined ? {} : { cash }),
     ...(equity === undefined ? {} : { equity }),
     positions,
+    ...(executor === undefined ? {} : { executor }),
     exposure: exposureOf(record['exposure'], positions),
     ...(reconciliation.length === 0 ? {} : { reconciliation }),
     realizedPnl: finite(record['realizedPnl']) ?? 0,

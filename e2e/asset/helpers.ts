@@ -26,5 +26,17 @@ export async function openAssets(page: Page): Promise<Locator> {
   await nav.click();
   const root = assetsSurface(page);
   await expect(root).toBeVisible({ timeout: 20_000 });
+  /*
+   * 冷启动时宿主还在给几十个 provider 建目录,资产首读可能撞上客户端的 10s 超时。
+   * 界面给的是可点的「重试」,这里跟着点一次 —— 与用户遇到同样情况时的动作一致;
+   * 不重试第二次,真失败仍要让故事红。
+   */
+  const retry = root.getByRole('button', { name: /Retry|重试/ });
+  const loading = root.locator('.dsh-invest-asset-status');
+  await expect.poll(async () => {
+    if (await retry.isVisible().catch(() => false)) return true;
+    return (await loading.count()) === 0;
+  }, { timeout: 30_000 }).toBe(true);
+  if (await retry.isVisible().catch(() => false)) await retry.click();
   return root;
 }

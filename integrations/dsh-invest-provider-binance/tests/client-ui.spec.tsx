@@ -54,3 +54,23 @@ it('forwards the live order-book subscription into the inner ticket', () => {
     cleanup?.();
   }
 });
+
+it('read-only position cards omit the close/protect actions', () => {
+  let cleanup: (() => void) | undefined;
+  apply({ effect: (fn) => { cleanup = fn(); } });
+  try {
+    const PositionCard = resolveExecutorUi('binance', 'perp').PositionCard!;
+    const props = {
+      executor: { executorId: 'e1', pluginId: 'binance', kind: 'perp', mode: 'paper' as const, accountId: 'a1', venue: 'binance', health: 'ok' as const },
+      account: { accountId: 'a1', executorId: 'e1', label: 'Binance', mode: 'paper' as const, venue: 'binance', equity: '1000', currency: 'USDT' },
+      position: { executorId: 'e1', accountId: 'a1', instrument: 'BTCUSDT', mode: 'paper' as const, qty: '1', avg: '100', mark: '110', unrealizedPnl: '10', notional: '110' },
+    };
+    const readOnlyHtml = renderToStaticMarkup(<PositionCard {...props} readOnly />);
+    expect(readOnlyHtml).not.toContain('data-pos-action');
+    const actionHtml = renderToStaticMarkup(<PositionCard {...props} onAction={() => {}} />);
+    expect(actionHtml).toContain('data-pos-action="close"');
+    expect(actionHtml).toContain('data-pos-action="protect"');
+  } finally {
+    cleanup?.();
+  }
+});
