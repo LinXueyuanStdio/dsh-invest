@@ -10,7 +10,7 @@ import { openDiscover } from './helpers.ts';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-test('US-1 窄屏搜索:输入框在页头,tab 单行横滑,venue 单选', async ({ page }, testInfo) => {
+test('US-1 窄屏搜索:输入框在页头,市场 tab 单行横滑,venue 单选', async ({ page }, testInfo) => {
   const root = await openDiscover(page);
 
   const trigger = root.getByTestId('home-search-trigger');
@@ -70,7 +70,7 @@ test('US-1 窄屏搜索:输入框在页头,tab 单行横滑,venue 单选', async
   await expect(stack.locator('.dsh-invest-page-header')).toHaveCount(0);
   await expect(stack.getByRole('button', { name: /^Back$|^返回$/ })).toBeVisible();
 
-  // tab 单行横滑;右侧 venue 单选保留在可视区。
+  // 市场 tab 单行横滑;右侧 venue 单选保留在可视区。
   const tabScroll = stack.locator('.dsh-invest-watchlist-add-tab-scroll');
   await expect(tabScroll).toBeVisible();
   expect(await tabScroll.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);

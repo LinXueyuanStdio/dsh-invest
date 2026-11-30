@@ -1,7 +1,7 @@
 /**
  * 「添加标的」多选弹窗。
  *
- * 版式参考 `docs/watchlist/screenshots/add.png`:顶部搜索、资产类别 tab、左侧
+ * 版式参考 `docs/watchlist/screenshots/add.png`:顶部搜索、市场 tab、左侧
  * 结果列表、右侧市场多选、底部键盘提示与添加按钮。
  *
  * 标的目录与市场名**全部来自宿主投影**:`/sources` 给出有哪些源，`/data/:venue/symbols`
@@ -347,20 +347,50 @@ function sourceLabelOf(source: SymbolSourceInfo, locale: string | undefined): st
   return (locale === 'zh' ? source.label.zh : source.label.en) || source.id;
 }
 
-/** 资产类别 tab 只按数据源投影的 `assetClass` 过滤;没有声明的类别不猜。 */
-function matchesAssetTab(tab: string, assetClass: string | undefined): boolean {
-  if (tab === 'all') return true;
-  if (tab === 'crypto') return assetClass === 'crypto';
-  if (tab === 'stocks') {
-    return assetClass === 'equity' || assetClass === 'etf' || assetClass === 'fund'
-      || assetClass === 'index' || assetClass === 'bond' || assetClass === 'convertible';
-  }
-  if (tab === 'fx') return assetClass === 'fx';
-  if (tab === 'cme') return assetClass === 'future' || assetClass === 'option';
-  if (tab === 'commodities') return assetClass === 'future';
-  if (tab === 'predictions') return assetClass === 'prediction';
-  // economy:注册表还没有对应的 assetClass,不编。
-  return false;
+/** 扁平市场 tab 的顺序;只渲染当前源里真的存在的市场。 */
+const MARKET_ORDER = [
+  'cn', 'hk', 'us', 'hkUs', 'jp', 'in', 'kr', 'tw', 'sg',
+  'etf', 'index', 'futures', 'fx', 'crypto', 'prediction',
+  'bond', 'fund', 'macro', 'equity', 'other',
+] as const;
+
+type MarketKey = typeof MARKET_ORDER[number] | 'all';
+
+/**
+ * 一个源归到哪个市场 tab。
+ *
+ * 先看 `assetClass`(ETF / 加密 / 期货…),股票再按源 id、展示名与 alias 认
+ * A 股 / 港股 / 美股 / 日股…。认不出的股票落到「股票」,不硬塞进某个市场。
+ */
+function marketKeyOfSource(source: SymbolSourceInfo): Exclude<MarketKey, 'all'> {
+  const asset = (source.assetClass ?? '').toLowerCase();
+  const marketType = (source.marketType ?? '').toLowerCase();
+  if (asset === 'etf') return 'etf';
+  if (asset === 'crypto') return 'crypto';
+  if (asset === 'future' || asset === 'option') return 'futures';
+  if (asset === 'fx' || marketType === 'fx') return 'fx';
+  if (asset === 'prediction') return 'prediction';
+  if (asset === 'macro') return 'macro';
+  if (asset === 'bond' || asset === 'convertible') return 'bond';
+  if (asset === 'fund') return 'fund';
+  if (asset === 'index') return 'index';
+  const text = [
+    source.id,
+    source.label.zh,
+    source.label.en,
+    ...(source.aliases ?? []),
+  ].join(' ').toLowerCase();
+  if (/(港美股|hk\s*\/\s*us)/u.test(text)) return 'hkUs';
+  if (/(港股|hong\s*kong|\bhk\b)/u.test(text)) return 'hk';
+  if (/(美股|us\s+equities|united\s+states|\bus\b|nasdaq|nyse)/u.test(text)) return 'us';
+  if (/(a\s*股|a-shares|china\s+a|沪市|深市|北交所|\bcn\b|\bsse\b|\bszse\b|\bbse\b|tencent|eastmoney|cninfo|tushare)/u.test(text)) return 'cn';
+  if (/(日股|japan|\bjp\b|tse)/u.test(text)) return 'jp';
+  if (/(印股|india|\bin\b|nse)/u.test(text)) return 'in';
+  if (/(韩股|korea|\bkr\b|krx)/u.test(text)) return 'kr';
+  if (/(台股|taiwan|\btw\b|twse)/u.test(text)) return 'tw';
+  if (/(新加坡|singapore|\bsg\b)/u.test(text)) return 'sg';
+  if (/(指数|indices|index)/u.test(text)) return 'index';
+  return 'equity';
 }
 
 /**
@@ -535,26 +565,47 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const sourceById = useMemo(() => new Map((sources ?? []).map((source) => [source.id, source])), [sources]);
 
   /**
-   * 当前资产类别 tab 对应的可枚举源;`undefined` = 全部(不发送过滤)。
+   * 扁平市场 tab:由当前源列表直接生成(A 股 / 港股 / 美股 / ETF / 加密…)。
    *
-   * tab 的筛选必须下推到宿主索引:只筛「已加载的几百行」时,切到股票/外汇这类
-   * 目标源排在字母序后面的 tab,就会永远看不到内容(第一页全是加密货币)。
+   * 一个市场可以对应多个源;tab 的源子集必须下推给宿主索引,不能在已加载的
+   * 几百行里筛,否则目标源排在字母序后面时永远看不到内容。
    */
-  const tabVenues = useMemo((): readonly string[] | undefined => {
-    if (tab === 'all') return undefined;
-    const ids = (sources ?? [])
-      .filter((source) => source.venue?.capabilities?.enumerate === true)
-      .filter((source) => matchesAssetTab(tab, source.assetClass))
-      .map((source) => source.id);
-    return [...new Set(ids)].sort();
-  }, [sources, tab]);
+  const marketTabs = useMemo((): ReadonlyArray<{
+    readonly id: string;
+    readonly venues: readonly string[];
+  }> => {
+    const byMarket = new Map<string, string[]>();
+    for (const source of sources ?? []) {
+      if (source.venue?.capabilities?.enumerate !== true) continue;
+      const key = marketKeyOfSource(source);
+      const list = byMarket.get(key) ?? [];
+      list.push(source.id);
+      byMarket.set(key, list);
+    }
+    const tabs = MARKET_ORDER
+      .filter((key) => byMarket.has(key))
+      .map((key) => ({
+        id: key,
+        venues: [...new Set(byMarket.get(key)!)].sort(),
+      }));
+    return [{ id: 'all', venues: [] }, ...tabs];
+  }, [sources]);
 
-  /** 可选的 venue(只列可枚举的源);tab 不是 All 时只列该资产类别的源。 */
+  const selectedMarket = marketTabs.find((one) => one.id === tab) ?? marketTabs[0]!;
+  const tabVenues = selectedMarket.id === 'all' ? undefined : selectedMarket.venues;
+
+  // 源重载后当前市场 tab 消失了:回到 All。
+  useEffect(() => {
+    if (marketTabs.some((one) => one.id === tab)) return;
+    setTab('all');
+  }, [marketTabs, tab]);
+
+  /** 可选的 venue(只列可枚举的源);当前市场 tab 下只列该市场的源。 */
   const venueOptions = useMemo(() => (sources ?? [])
     .filter((source) => source.venue?.capabilities?.enumerate === true)
-    .filter((source) => tab === 'all' || (tabVenues ?? []).includes(source.id))
+    .filter((source) => tabVenues === undefined || tabVenues.includes(source.id))
     .sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER)
-      || a.id.localeCompare(b.id)), [sources, tab, tabVenues]);
+      || a.id.localeCompare(b.id)), [sources, tabVenues]);
 
   // tab 换了、当前 venue 不在新列表里:回到 All,避免「选了但查不到」。
   useEffect(() => {
@@ -563,7 +614,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     setVenueFilter('all');
   }, [venueFilter, venueOptions]);
 
-  /** 下推到宿主的源子集:venue 单选优先,否则按资产类别 tab。 */
+  /** 下推到宿主的源子集:venue 单选优先,否则按市场 tab。 */
   const queryVenues = useMemo((): readonly string[] | undefined => (
     venueFilter === 'all' ? tabVenues : [venueFilter]
   ), [tabVenues, venueFilter]);
@@ -965,7 +1016,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     return () => { cancelled = true; };
   }, [applyWarming, loadLegacySources, props.api, props.locale, retryToken, sources, venueFilter, warmLongTail]);
 
-  /* 索引模式:查询词或资产类别 tab 变化后从第 0 行重来,再去抖 200ms 发一次搜索。 */
+  /* 索引模式:查询词或市场 tab 变化后从第 0 行重来,再去抖 200ms 发一次搜索。 */
   useEffect(() => {
     if (mode !== 'index') return undefined;
     const q = query.trim();
@@ -978,7 +1029,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     }
     const timer = setTimeout(() => { void runIndexSearch(q); }, 200);
     return () => { clearTimeout(timer); };
-  }, [datasetKeyOf, mode, query, runIndexSearch, tab]);
+  }, [datasetKeyOf, mode, query, queryVenues, runIndexSearch, tab]);
 
   /* 索引模式:输入两个字符就把全部源排进预热队列;首屏不等它们。 */
   useEffect(() => {
@@ -1041,9 +1092,10 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
 
   const filtered = useMemo(() => {
     const needle = query.trim().toUpperCase();
+    const tabVenueSet = new Set(tabVenues ?? []);
     const list = symbols.filter((symbol) => {
       if (star && !symbol.entries.some((entry) => watchlistIds.has(entry.instrumentId))) return false;
-      if (!symbol.entries.some((entry) => matchesAssetTab(tab, entry.sourceAssetClass))) return false;
+      if (tab !== 'all' && !symbol.entries.some((entry) => tabVenueSet.has(entry.venue))) return false;
       if (needle === '') return true;
       return symbol.entries.some((entry) =>
         entry.ticker.toUpperCase().includes(needle)
@@ -1052,7 +1104,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
         || entry.venueLabel.toUpperCase().includes(needle));
     });
     return list;
-  }, [symbols, query, tab, star, watchlistIds]);
+  }, [symbols, query, tab, tabVenues, star, watchlistIds]);
 
   const focusedSymbol = filtered.find((one) => one.base === focused) ?? filtered[0];
   const venueRows = focusedSymbol?.entries ?? [];
@@ -1267,16 +1319,6 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     setManualError(undefined);
   };
 
-  const tabItems: Array<[string, string]> = [
-    ['all', t('add.tabAll')],
-    ['stocks', t('add.tabStocks')],
-    ['cme', t('add.tabCme')],
-    ['crypto', t('add.tabCrypto')],
-    ['fx', t('add.tabFx')],
-    ['commodities', t('add.tabCommodities')],
-    ['economy', t('add.tabEconomy')],
-    ['predictions', t('add.tabPredictions')],
-  ];
   const sourcesReady = sources !== undefined;
   const noSources = sourcesReady && sources!.length === 0;
   const indexing = warming?.running === true;
@@ -1381,13 +1423,13 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
                 onClick={() => setStar((value) => !value)}
               >☆</button>
             )}
-            {tabItems.map(([id, label]) => (
+            {marketTabs.map(({ id }) => (
               <button
                 key={id}
                 type="button"
                 className={`dsh-invest-watchlist-add-tab${tab === id ? ' is-active' : ''}`}
                 onClick={() => setTab(id)}
-              >{label}</button>
+              >{id === 'all' ? t('add.tabAll') : t(`add.market.${id}`)}</button>
             ))}
           </div>
           <select
