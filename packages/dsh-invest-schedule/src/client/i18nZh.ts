@@ -36,7 +36,7 @@ export const DICT_ZH = {
   'row.noNext': '不再触发',
   'row.last': '上次 {result}',
   'row.never': '还没运行过',
-  'row.session': '已绑定会话',
+  'row.session': '会话 {id}',
   'row.failures': '连续失败 {count} 次',
 
   'declared.title': '应用内置',

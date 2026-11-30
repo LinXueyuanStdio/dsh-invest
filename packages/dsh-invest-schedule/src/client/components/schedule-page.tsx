@@ -452,7 +452,7 @@ function TaskRow(props: {
         <span className="dsh-invest-schedule-row-meta">
           <span>{handlerLabel(t, task.handler)}</span>
           {task.sessionId !== undefined && (
-            <span className="dsh-invest-schedule-note">{t('row.session')}</span>
+            <span className="dsh-invest-schedule-note">{t('row.session', { id: task.sessionId })}</span>
           )}
           {task.failures > 0 && (
             <span className="dsh-invest-schedule-note" data-tone="warn">{t('row.failures', { count: task.failures })}</span>
