@@ -49,13 +49,6 @@ const ROWS_PER_STEP = 60;
 const PRELOAD_ROWS = 80;
 /** 离列表底部多少像素就当作「到底了」。 */
 const PRELOAD_PX = 240;
-/** 旧路径没有索引,补源时一次并发几个上游。 */
-const LEGACY_BATCH = 8;
-
-interface CachedSource {
-  readonly at: number;
-  readonly entries: readonly SymbolSearchEntry[];
-}
 
 interface CachedSearch {
   readonly at: number;
@@ -63,15 +56,7 @@ interface CachedSearch {
   readonly total: number;
 }
 
-const SOURCE_CACHE = new WeakMap<SymbolCatalogPort, Map<string, CachedSource>>();
 const SEARCH_CACHE = new WeakMap<SymbolCatalogPort, Map<string, CachedSearch>>();
-
-/** 取某个 API 实例自己的会话缓存(测试/多实例之间不串)。 */
-function sourceCacheFor(api: SymbolCatalogPort): Map<string, CachedSource> {
-  let cache = SOURCE_CACHE.get(api);
-  if (cache === undefined) { cache = new Map(); SOURCE_CACHE.set(api, cache); }
-  return cache;
-}
 
 function searchCacheFor(api: SymbolCatalogPort): Map<string, CachedSearch> {
   let cache = SEARCH_CACHE.get(api);
@@ -161,12 +146,6 @@ export type SymbolWarmResult =
 /** 搜索面板需要的最小目录面。 */
 export interface SymbolCatalogPort {
   sources(): Promise<readonly SymbolSourceInfo[]>;
-  symbols(venue: string): Promise<ReadonlyArray<{
-    ticker: string;
-    market?: string;
-    description?: string;
-    type?: string;
-  }>>;
   catalogSearch(
     q: string,
     limit?: number,
@@ -634,30 +613,25 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const [manualError, setManualError] = useState<string | undefined>(undefined);
   const requested = useRef<Set<string>>(new Set());
   const inputRef = useRef<HTMLInputElement>(null);
-  /** 目录来源:先探测宿主索引,不可用才退回逐源 `/symbols`。 */
-  const [mode, setMode] = useState<'checking' | 'index' | 'legacy'>('checking');
+  /** 目录来源:只能读宿主索引;`unavailable` 表示索引打不开。 */
+  const [mode, setMode] = useState<'checking' | 'index' | 'unavailable'>('checking');
   const [warming, setWarming] = useState<SymbolWarmInfo | undefined>(undefined);
-  /** 长尾源在后台补充(不挡首屏)。 */
-  const [background, setBackground] = useState(false);
   /** 当前渲染到第几个标的(渲染窗口),滚动到底再追加。 */
   const [shown, setShown] = useState(INITIAL_ROWS);
   /** 宿主/旧路径的目录已经取完,再滚也没有更多。 */
   const [exhausted, setExhausted] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadMoreFailed, setLoadMoreFailed] = useState(false);
-  const modeRef = useRef<'checking' | 'index' | 'legacy'>('checking');
+  const modeRef = useRef<'checking' | 'index' | 'unavailable'>('checking');
   const primaryRef = useRef<readonly SymbolSourceInfo[]>([]);
   const longTailRef = useRef<readonly SymbolSourceInfo[]>([]);
   const allIdsRef = useRef<readonly string[]>([]);
-  const loadedSources = useRef<Set<string>>(new Set());
-  const warmedAll = useRef(false);
   const searchSeq = useRef(0);
   const queryRef = useRef('');
   const fingerprintRef = useRef('');
   const warmingRef = useRef<SymbolWarmInfo | undefined>(undefined);
   /** 长尾源是否已经排进过预热队列(每次打开/重试只排一次)。 */
   const longTailAsked = useRef(false);
-  const backgroundBusy = useRef(false);
   /** 预热结束的刷新撞上正在取页时,记下来等这一页回来再跑。 */
   const refreshWanted = useRef(false);
   const refreshRef = useRef<() => void>(() => { /* 首次渲染前挂上 */ });
@@ -805,100 +779,6 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     });
   }, [props.acceptEntry]);
 
-  /**
-   * 旧路径:逐源读 `/data/:venue/symbols`。
-   *
-   * 源逐个返回就逐个显示(渐进加载),不再等全部源;每个源在会话内缓存 10 分钟。
-   * 首屏只传主源,长尾由搜索触发。
-   */
-  const loadLegacySources = useCallback(async (
-    list: readonly SymbolSourceInfo[],
-    options: { readonly replace?: boolean; readonly background?: boolean; readonly generation?: number } = {},
-  ): Promise<void> => {
-    const background = options.background === true;
-    const gen = options.generation ?? generation.current;
-    const stale = (): boolean => !alive.current || gen !== generation.current;
-    if (stale()) return;
-    if (options.replace === true) setCatalog([]);
-    if (!background) setCatalogLoading(true);
-    if (list.length === 0) {
-      if (!background) { setCatalogLoading(false); setCatalogFailed(false); }
-      setBackground(false);
-      return;
-    }
-    let failed = 0;
-    let produced = 0;
-    await Promise.all(list.map(async (source) => {
-      if (stale() || loadedSources.current.has(source.id)) return;
-      const cacheKey = `${source.id}\u0000${props.locale ?? ''}`;
-      const cached = sourceCacheFor(props.api).get(cacheKey);
-      const at = Date.now();
-      if (cached !== undefined && at - cached.at < SOURCE_CACHE_TTL_MS) {
-        loadedSources.current.add(source.id);
-        produced += cached.entries.length;
-        if (!stale()) appendEntries(cached.entries);
-        return;
-      }
-      try {
-        const rows = await props.api.symbols(source.id);
-        if (stale()) return;
-        const entries = rows.map((row) => entryOf(source, props.locale, row));
-        sourceCacheFor(props.api).set(cacheKey, { at, entries });
-        loadedSources.current.add(source.id);
-        produced += entries.length;
-        if (!stale()) appendEntries(entries);
-      } catch {
-        failed += 1;
-      }
-    }));
-    if (stale()) return;
-    if (!background) {
-      setCatalogFailed(produced === 0 && failed === list.length);
-      setCatalogLoading(false);
-      // 没有长尾源时,首屏这一轮就是全部;否则等滚动/预加载再去补。
-      setExhausted(loadedSources.current.size >= primaryRef.current.length + longTailRef.current.length);
-    }
-    setBackground(false);
-  }, [appendEntries, props.api, props.locale]);
-
-  /**
-   * 旧路径的后台补充:把还没加载的源补进来。
-   *
-   * 一次只跑一轮;失败的源留到「加载更多」再重试 —— 自动重试会让一个稳定
-   * 失败的源在后台无限重连。
-   */
-  const loadMoreLegacy = useCallback((): void => {
-    if (modeRef.current !== 'legacy' || backgroundBusy.current) return;
-    const all = [...primaryRef.current, ...longTailRef.current];
-    if (loadedSources.current.size >= all.length) { setExhausted(true); return; }
-    backgroundBusy.current = true;
-    setBackground(true);
-    setLoadMoreFailed(false);
-    void (async () => {
-      /*
-       * 一次只并发 8 个源:旧宿主没有索引,这条路径要对着几十个上游逐个读目录,
-       * 一把全发出去容易被限流。源返回就追加,列表是渐进长出来的。
-       */
-      try {
-        for (let index = 0; index < all.length; index += LEGACY_BATCH) {
-          if (!alive.current) return;
-          // 每批都会把 background 收掉;批次之间保持「还在补」的提示。
-          setBackground(true);
-          await loadLegacySources(
-            all.slice(index, index + LEGACY_BATCH),
-            { background: true, generation: generation.current },
-          );
-        }
-      } finally {
-        backgroundBusy.current = false;
-        if (!alive.current) return;
-        const complete = loadedSources.current.size >= all.length;
-        setExhausted(complete);
-        if (!complete) setLoadMoreFailed(true);
-      }
-    })();
-  }, [loadLegacySources]);
-
   /** 预热进度存两份:轮询要比较上一刻的 running,不能等下一次渲染。 */
   const applyWarming = useCallback((info: SymbolWarmInfo | undefined): void => {
     warmingRef.current = info;
@@ -1037,9 +917,8 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
 
   /** 「加载更多」按钮与滚动到底共用的入口。 */
   const requestMore = useCallback((): void => {
-    if (modeRef.current === 'index') { void loadNextPage(); return; }
-    loadMoreLegacy();
-  }, [loadMoreLegacy, loadNextPage]);
+    void loadNextPage();
+  }, [loadNextPage]);
 
   /**
    * 新路径:一次服务端索引查询(第 0 页)。
@@ -1062,17 +941,8 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     const result = await props.api.catalogSearch(q, PAGE_LIMIT, 0, venues);
     if (!alive.current || gen !== generation.current || seq !== searchSeq.current) return;
     if (!result.ok) {
-      if (modeRef.current === 'index') {
-        // 旧宿主没有 /catalog/*,或索引暂时不可用:退回逐源加载,不让弹窗卡死。
-        modeRef.current = 'legacy';
-        setMode('legacy');
-        warmedAll.current = false;
-        applyWarming(undefined);
-        void loadLegacySources(primaryRef.current, { generation: gen });
-      } else {
-        setCatalogFailed(true);
-        setCatalogLoading(false);
-      }
+      setCatalogFailed(true);
+      setCatalogLoading(false);
       return;
     }
     const entries = rowsToEntries(result.rows);
@@ -1100,7 +970,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     // 索引还在补且一条都没有:继续显示 loading,别先闪一下「无结果」。
     setCatalogLoading(entries.length === 0 && stillWarming);
     if (!stillWarming) warmLongTail();
-  }, [applyWarming, datasetKeyOf, loadLegacySources, props.api, rowsToEntries, warmLongTail]);
+  }, [applyWarming, datasetKeyOf, props.api, rowsToEntries, warmLongTail]);
 
   /*
    * 打开弹窗时探测宿主目录索引,并按需预热主源。
@@ -1120,10 +990,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     primaryRef.current = catalogSources.slice(0, PRIMARY_SOURCE_LIMIT);
     longTailRef.current = catalogSources.slice(PRIMARY_SOURCE_LIMIT);
     allIdsRef.current = venueFilter === 'all' ? catalogSources.map((source) => source.id) : [venueFilter];
-    loadedSources.current.clear();
-    warmedAll.current = false;
     longTailAsked.current = false;
-    backgroundBusy.current = false;
     fingerprintRef.current = '';
     pageRef.current = { key: '', offset: 0, started: false, exhausted: false, busy: false };
     lastPageIds.current = [];
@@ -1132,15 +999,14 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     setCatalog([]);
     setCatalogFailed(false);
     setCatalogLoading(catalogSources.length > 0);
-    setBackground(false);
     applyWarming(undefined);
     setShown(INITIAL_ROWS);
     setExhausted(false);
     setLoadingMore(false);
     setLoadMoreFailed(false);
     if (catalogSources.length === 0) {
-      modeRef.current = 'legacy';
-      setMode('legacy');
+      modeRef.current = 'unavailable';
+      setMode('unavailable');
       setCatalogLoading(false);
       return () => { cancelled = true; };
     }
@@ -1157,12 +1023,14 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
         if (!warm.ok || warm.warming.running !== true) warmLongTail();
         return;
       }
-      modeRef.current = 'legacy';
-      setMode('legacy');
-      void loadLegacySources(primaryRef.current, { generation: gen });
+      // 索引打不开(库坏了/权限):给可重试的失败态,不再逐源枚举。
+      modeRef.current = 'unavailable';
+      setMode('unavailable');
+      setCatalogFailed(true);
+      setCatalogLoading(false);
     })();
     return () => { cancelled = true; };
-  }, [applyWarming, loadLegacySources, props.api, props.locale, retryToken, sources, venueFilter, warmLongTail]);
+  }, [applyWarming, props.api, props.locale, retryToken, sources, venueFilter, warmLongTail]);
 
   /* 索引模式:查询词或市场 tab 变化后从第 0 行重来,再去抖 200ms 发一次搜索。 */
   useEffect(() => {
@@ -1207,13 +1075,6 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     window.addEventListener('dsh-invest:catalog', onEvent);
     return () => { window.removeEventListener('dsh-invest:catalog', onEvent); };
   }, [applyWarming, mode, props.api, refreshLoadedPages, warmLongTail]);
-
-  /* 旧路径:输入两个字符就补长尾源;首屏不等它们。 */
-  useEffect(() => {
-    if (mode !== 'legacy' || query.trim().length < 2 || warmedAll.current) return;
-    warmedAll.current = true;
-    loadMoreLegacy();
-  }, [loadMoreLegacy, mode, query]);
 
   const symbols = useMemo(() => {
     const byBase = new Map<string, SymbolSearchEntry[]>();
@@ -1479,12 +1340,8 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   /** 空态的重试:既重读源列表,也重读目录。 */
   const retry = (): void => {
     void reloadSources();
-    sourceCacheFor(props.api).clear();
     searchCacheFor(props.api).clear();
-    loadedSources.current.clear();
-    warmedAll.current = false;
     longTailAsked.current = false;
-    backgroundBusy.current = false;
     fingerprintRef.current = '';
     pageRef.current = { key: '', offset: 0, started: false, exhausted: false, busy: false };
     applyWarming(undefined);
@@ -1550,12 +1407,12 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
 
   const sourcesReady = sources !== undefined;
   const noSources = sourcesReady && sources!.length === 0;
-  const indexing = warming?.running === true;
+  // 还没跑完的 slot 也算「在准备」:首轮刷新是后台排期,`running` 只说明此刻有没有
+  // 任务在跑,不能拿它当「索引已经齐了」。
+  const indexing = warming !== undefined && (warming.running === true || warming.done < warming.total);
   const indexingText = indexing
     ? t('add.indexing', { done: warming.done, total: warming.total })
-    : background
-      ? t('add.indexingLongTail')
-      : '';
+    : '';
   /** 预热失败的源(宿主新字段;旧宿主没有就是空)。 */
   const warmFailures = warming?.failures ?? [];
   const failedVenues = warmFailures.map((one) => one.venue);
