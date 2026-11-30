@@ -31,6 +31,17 @@ function page(api: ScheduleApi) {
 }
 
 describe('自动化任务列表页', () => {
+  it('全局任务也在列表里', async () => {
+    const { api } = fakeApi([{ ...ACTIVE, id: 'task-global', workspace: undefined }]);
+    const { store, element } = page(api);
+    await store.refresh();
+    const mounted = mount(element);
+    await settle();
+    expect(mounted.query('[data-testid="schedule-row-task-global"]')).not.toBeNull();
+    mounted.unmount();
+    store.dispose();
+  });
+
   it('绑定会话的任务在行内显示标记', async () => {
     const { api } = fakeApi([{ ...ACTIVE, sessionId: 'sess-1' }]);
     const { store, element } = page(api);
