@@ -134,7 +134,8 @@ export function StrategyEditor({ t, api, strategyId, onClose, onSaved }: Strateg
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
     // 编辑器自己处理 Mod-s；只有焦点在页脚/页头时才由这一层兜底，避免保存两次。
-    if ((event.target as HTMLElement).closest('.cm-editor') !== null) return;
+    const target = event.target;
+    if (target instanceof HTMLElement && target.closest('.cm-editor') !== null) return;
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
       event.preventDefault();
       void save();
