@@ -53,6 +53,7 @@ import type { Timeframe } from '../../shared/invest/timeframe.ts';
 import { timeframeMs } from '../../shared/timeframe.ts';
 import { shouldPollNow } from '../panel-visibility.ts';
 import { withSessionHeader } from '../session.ts';
+import { SYMBOLS_CLIENT_MAX, SYMBOLS_PAGE_LIMIT } from '../symbol-catalog.ts';
 import { sharedMarketStream, type MarketStream } from './market-stream.ts';
 import { clientChartProviderOf } from './provider-registry.ts';
 import { marketIdentityOfTicker, venueMarketOf } from './venue-market.ts';
@@ -707,40 +708,50 @@ export function createHostProvider(
     if (metaOf(venueId)?.capabilities?.enumerate === false) return [];
     if (symbolsInFlight !== undefined) return symbolsInFlight;
     const routerPath = options.router === true;
-    const url = routerPath
-      ? `${ROUTE_PREFIX}/router/catalog?venue=${encodeURIComponent(venueId)}`
-      : `${ROUTE_PREFIX}/data/${encodeURIComponent(venueId)}/symbols`;
     const flight = (async (): Promise<SymbolDescriptor[]> => {
-      const response = await doFetch(url, { method: 'GET', headers: withSessionHeader() });
-      const body = await bodyOf(response);
-      if (!response.ok) {
-        throw new Error(errorText(body, response.status));
-      }
-      if (body === null) {
-        throw new Error('宿主标的列表不是 JSON 对象。');
-      }
-      if (routerPath && body['ok'] !== true) {
-        throw new Error(errorText(body, response.status));
-      }
-      const payload = routerPath ? body['data'] : body;
-      if (payload === null || typeof payload !== 'object') {
-        throw new Error('宿主标的列表不是 JSON 对象。');
-      }
-      const rows = (payload as Record<string, unknown>)[routerPath ? 'rows' : 'symbols'];
-      if (!Array.isArray(rows)) {
-        throw new Error('宿主标的列表形状不符:缺标的数组。');
-      }
-      const mapped = rows.map((row, index) => {
-        const descriptor = symbolOf(row, index);
-        const raw = asRecord(row);
-        const ticker = raw?.['ticker'];
-        if (raw !== null && typeof ticker === 'string') {
-          const market = typeof raw['market'] === 'string' && raw['market'] !== '' ? raw['market'] : undefined;
-          const type = typeof raw['type'] === 'string' && raw['type'] !== '' ? raw['type'] : undefined;
-          if (market !== undefined || type !== undefined) symbolMeta.set(ticker, { market, type });
+      const mapped: SymbolDescriptor[] = [];
+      let offset = 0;
+      for (;;) {
+        // `/data/:venue/symbols` 分页:全量目录十几万行,一次拉完浏览器放不下。
+        const url = routerPath
+          ? `${ROUTE_PREFIX}/router/catalog?venue=${encodeURIComponent(venueId)}`
+          : `${ROUTE_PREFIX}/data/${encodeURIComponent(venueId)}/symbols?limit=${SYMBOLS_PAGE_LIMIT}&offset=${offset}`;
+        const response = await doFetch(url, { method: 'GET', headers: withSessionHeader() });
+        const body = await bodyOf(response);
+        if (!response.ok) {
+          throw new Error(errorText(body, response.status));
         }
-        return descriptor;
-      });
+        if (body === null) {
+          throw new Error('宿主标的列表不是 JSON 对象。');
+        }
+        if (routerPath && body['ok'] !== true) {
+          throw new Error(errorText(body, response.status));
+        }
+        const payload = routerPath ? body['data'] : body;
+        if (payload === null || typeof payload !== 'object') {
+          throw new Error('宿主标的列表不是 JSON 对象。');
+        }
+        const rows = (payload as Record<string, unknown>)[routerPath ? 'rows' : 'symbols'];
+        if (!Array.isArray(rows)) {
+          throw new Error('宿主标的列表形状不符:缺标的数组。');
+        }
+        for (const row of rows) {
+          const descriptor = symbolOf(row, mapped.length);
+          const raw = asRecord(row);
+          const ticker = raw?.['ticker'];
+          if (raw !== null && typeof ticker === 'string') {
+            const market = typeof raw['market'] === 'string' && raw['market'] !== '' ? raw['market'] : undefined;
+            const type = typeof raw['type'] === 'string' && raw['type'] !== '' ? raw['type'] : undefined;
+            if (market !== undefined || type !== undefined) symbolMeta.set(ticker, { market, type });
+          }
+          mapped.push(descriptor);
+        }
+        if (routerPath) break;
+        const next = (payload as Record<string, unknown>)['nextOffset'];
+        const nextOffset = typeof next === 'number' && Number.isFinite(next) ? next : null;
+        if (nextOffset === null || nextOffset <= offset || nextOffset >= SYMBOLS_CLIENT_MAX) break;
+        offset = nextOffset;
+      }
       symbols = mapped;
       return mapped;
     })();
