@@ -1154,6 +1154,19 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           locale() {
             return resolvedLocaleOf(localeRef.current);
           },
+          openSymbolSearch(request) {
+            const controller = controllerRef.current;
+            if (controller?.openSymbolSearch === undefined) return false;
+            controller.openSymbolSearch(undefined, undefined, {
+              acceptEntry: request.accept,
+              onPick: request.onPick,
+            });
+            return true;
+          },
+          ensureProvider(venue) {
+            const key = venue.trim();
+            if (key !== '') controllerRef.current?.ensureProviders([key]);
+          },
         });
 
         controller = created;

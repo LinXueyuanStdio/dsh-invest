@@ -19,6 +19,7 @@ import type { LocaleId } from '../../shared/locale.ts';
 import type { Drawing, Study } from '../../shared/document.ts';
 import type { IndicatorBar, IndicatorOutput } from '../../shared/indicator/engine.ts';
 import type { SymbolSearchContext } from '../../shared/chart-contributions/types.ts';
+import type { ChartSymbolSearchPick } from './symbol-search/panel.ts';
 
 /** 画布当前的状态快照。 */
 export interface ChartState {
@@ -105,8 +106,9 @@ export interface ChartController {
   /**
    * 打开核心自己的标的搜索弹窗（与贡献面的 `api.openSymbolSearch` 同一入口）。
    * 可选：测试替身与旧实现没有它。
+   * @param pick - 覆盖候选过滤与选中回调（叠加面板用）。
    */
-  openSymbolSearch?(query?: string, context?: SymbolSearchContext): void;
+  openSymbolSearch?(query?: string, context?: SymbolSearchContext, pick?: ChartSymbolSearchPick): void;
   /**
    * 把设置里的数据源登记进图表的 provider 表。
    *

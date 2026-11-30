@@ -87,7 +87,7 @@ import { readDocumentTheme, type VelaThemeName } from './theme.ts';
 import { ensureVelaLocales, velaLocaleOf } from './vela-locale.ts';
 import { createSymbolLabels, type SymbolLabels } from './symbol-labels.ts';
 import { bareTickerOf } from './venue-market.ts';
-import { createChartSymbolSearchPanel, type ChartSymbolSearchPanelHandle } from './symbol-search/panel.ts';
+import { createChartSymbolSearchPanel, type ChartSymbolSearchPanelHandle, type ChartSymbolSearchPick } from './symbol-search/panel.ts';
 import { chartContributionRegistry } from './contributions/registry.ts';
 import { fallbackTranslate, type Translate } from '../i18n.ts';
 import {
@@ -456,7 +456,7 @@ export function createVelaController(
   /** 弹窗压着的 `dialog` 键位作用域;关闭时弹出。 */
   let dialogScopeOff: (() => void) | undefined;
   /** 端口与贡献面共用的打开入口(挂载后才可用)。 */
-  let symbolSearchOpen: ((query?: string, context?: SymbolSearchContext) => void) | undefined;
+  let symbolSearchOpen: ((query?: string, context?: SymbolSearchContext, pick?: ChartSymbolSearchPick) => void) | undefined;
   /** 最近一次打开搜索时带的 watchlist/onAdd;弹窗是单例,闭包里读它。 */
   let statusOff: (() => void) | undefined;
   let statusFallback: ReturnType<typeof setTimeout> | undefined;
@@ -959,7 +959,7 @@ export function createVelaController(
        * 标的搜索:核心自己的弹窗,数据直接读 Vela 的共享索引(不新发请求)。
        * 弹窗在第一次打开时创建;销毁由端口对象的 destroy 负责。
        */
-      const openSymbolSearch = (query?: string, context?: SymbolSearchContext): void => {
+      const openSymbolSearch = (query?: string, context?: SymbolSearchContext, pick?: ChartSymbolSearchPick): void => {
         if (destroyed || workspace === undefined) return;
         symbolSearch ??= createChartSymbolSearchPanel({
           t: () => options.translate?.() ?? fallbackTranslate,
@@ -977,7 +977,7 @@ export function createVelaController(
             }
           },
         });
-        symbolSearch.open(query, context);
+        symbolSearch.open(query, context, pick);
       };
       symbolSearchOpen = openSymbolSearch;
       const buildApi = (id: string, ctx: unknown, header?: Parameters<NonNullable<Parameters<typeof startChartContributions>[0]['apiFor']>>[2]): ReturnType<NonNullable<Parameters<typeof startChartContributions>[0]['apiFor']>> => {
@@ -1534,8 +1534,8 @@ export function createVelaController(
       symbolLabels?.refresh();
     },
 
-    openSymbolSearch(query?: string, context?: SymbolSearchContext) {
-      symbolSearchOpen?.(query, context);
+    openSymbolSearch(query?: string, context?: SymbolSearchContext, pick?: ChartSymbolSearchPick) {
+      symbolSearchOpen?.(query, context, pick);
     },
 
     async setTimeframe(timeframe) {
