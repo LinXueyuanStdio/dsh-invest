@@ -26,7 +26,6 @@ import type { FetchImpl, FetchJson, FeedSymbolsResult, HostFeed } from '../feed/
 import { createFetchJsonFor, createHostFeedFor } from '../feed/index.ts';
 import { createBarsDiskCache, type BarsDiskCache } from '../feed/bars-cache.ts';
 import { trafficMeterFor } from '../feed/meter.ts';
-import { createSymbolsDiskCache } from '../feed/symbols-cache.ts';
 import { createSharedFeed, type LakeReaderLike } from '../feed/shared-feed.ts';
 import type { LiveRegistry } from '../feed/live-registry.ts';
 import { createOutboundGuard, createSemaphore, type OutboundGuard, type Semaphore } from '../feed/guard.ts';
@@ -209,8 +208,6 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
        */
       diskCache: options.diskCacheFor?.(root)
         ?? createBarsDiskCache({ root: join(investDir(root), 'cache'), warn }),
-      // 标的目录也落盘:重启/刷新之后不必再重下那份几 MB 的 exchangeInfo。
-      symbolsDisk: createSymbolsDiskCache({ root, warn }),
       ...(options.catalogSymbols === undefined ? {} : { catalogSymbols: options.catalogSymbols }),
       /*
        * 目录先问湖:与 K 线同一个来源,才不会「图能画、选择器搜不到」。

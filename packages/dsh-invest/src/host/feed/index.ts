@@ -43,7 +43,6 @@ import { createLru } from './lru.ts';
 import type { TrafficMeter } from './meter.ts';
 import type { OutboundGuard, Semaphore } from './guard.ts';
 import { HostGateError, type HostGate } from './host-gate.ts';
-import type { SymbolsDiskCache, SymbolsDiskEntry } from './symbols-cache.ts';
 import { createProxyFetch, parseProxyUrl, type ProxyEndpoint } from './proxy.ts';
 import { openWindows } from './session.ts';
 import {
@@ -609,11 +608,6 @@ export interface HostFeedBuildOptions extends FeedTransportOptions {
   readonly warn?: (message: string) => void;
   /** 落盘缓存;不给则不碰磁盘(测试默认不碰)。 */
   readonly diskCache?: BarsDiskCache;
-  /**
-   * 标的目录的落盘副本。给了就「成功时写、内存过期后先读它、上游失败时拿它兜底」;
-   * 不给则完全不碰磁盘(测试默认如此)。
-   */
-  readonly symbolsDisk?: SymbolsDiskCache;
   /** 目录快照优先；返回 undefined 才走旧的 /symbols 缓存。 */
   readonly catalogSymbols?: (venue: string) => Promise<FeedSymbolsResult | undefined>;
   /** 湖里的标的目录(见 `HostFeedOptions.lakeIndex`)。 */
@@ -656,7 +650,6 @@ export function createHostFeedFor(
     fetchJsonForVenue: transportFor,
     venues,
     ...(options.diskCache === undefined ? {} : { diskCache: options.diskCache }),
-    ...(options.symbolsDisk === undefined ? {} : { symbolsDisk: options.symbolsDisk }),
     ...(options.lakeIndex === undefined ? {} : { lakeIndex: options.lakeIndex }),
   });
 }
@@ -825,8 +818,6 @@ export interface HostFeedOptions {
    * 不给则完全不碰磁盘。缓存永远不是权威，所以它的失败只走 `warn`。
    */
   readonly diskCache?: BarsDiskCache;
-  /** 标的目录的落盘副本;不给则完全不碰磁盘。 */
-  readonly symbolsDisk?: SymbolsDiskCache;
   /** 目录快照优先；返回 undefined 才走旧的 /symbols 缓存。 */
   readonly catalogSymbols?: (venue: string) => Promise<FeedSymbolsResult | undefined>;
   /**
@@ -1331,17 +1322,6 @@ const TICKERS_TTL_MS = 60_000;
  */
 const DEFAULT_NEGATIVE_TTL_MS = 5_000;
 
-/** 磁盘上的标的目录在多久之内算新鲜(与 `exchangeInfo` 的日级变化对齐)。 */
-const SYMBOLS_DISK_TTL_MS = 24 * 60 * 60 * 1000;
-
-/**
- * 过期目录的后台刷新重试间隔。
- *
- * 与磁盘新鲜期同一个 24h:**一个目录一天最多发起一次上游刷新**。失败也一样 ——
- * 上游 429/断网时不能让每一次打开界面都再打一轮;旧目录仍然可用,下一个 24h
- * 窗口再试。成功刷新会写回磁盘,把窗口重置。
- */
-const SYMBOLS_REFRESH_RETRY_MS = 24 * 60 * 60 * 1000;
 
 export function createHostFeed(options: HostFeedOptions): HostFeed {
   const fallbackFetchJson = options.fetchJson;
@@ -1359,18 +1339,6 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
   const flights = createFlightLedger();
   /** 标的列表按 venue 各一份(不进 LRU:venue 就那么多,而列表体积不该挤掉 K 线)。 */
   const symbolCache = new Map<string, SymbolCacheEntry>();
-  /** 每个目录上次**发起**后台刷新的时刻;过期目录只在冷却后重新试。 */
-  const symbolRefreshAt = new Map<string, number>();
-
-  /** 读磁盘副本;没接落盘时恒为 undefined。 */
-  const readSymbolsDisk = async (venueId: string): Promise<SymbolsDiskEntry | undefined> => {
-    if (options.symbolsDisk === undefined) return undefined;
-    try {
-      return await options.symbolsDisk.read(venueId);
-    } catch {
-      return undefined;
-    }
-  };
 
   /**
    * 列某个 venue 的标的(带缓存与单飞)。
@@ -1395,11 +1363,7 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
     }
     const request = sdkSymbols === undefined ? venue.symbolsRequest!() : undefined;
     const key = request === undefined ? `sdk:${venue.id}` : symbolKeyOf(request);
-    /*
-     * 过期目录的刷新一律在后台做：先回答盘上那份（asOf 会说明它有多旧），
-     * 再让上游补一次。这样打开界面永远不等目录，而「每天最多拉一次」由
-     * SYMBOLS_DISK_TTL_MS + 刷新冷却共同保证。
-     */
+    /* 没有目录快照时：同步取一次，内存缓存 1 小时。 */
     const fetchAndStore = (): Promise<FeedSymbolsResult> => flights.run(`symbols\u0000${key}`, () => (request === undefined
       ? fetchSymbolsSdk(venue, sdkSymbols!, fetchJsonFor(venue.id), now)
       : fetchSymbols(venue, request, fetchJsonFor(venue.id), now))
@@ -1409,22 +1373,10 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
           asOf: result.asOf,
           expiresAt: result.asOf + symbolsTtlMs,
         });
-        if (options.symbolsDisk !== undefined) {
-          // 写失败只 warn(在 symbols-cache 内部吞掉);等它写完,「成功一次就落盘」才成立。
-          await options.symbolsDisk.write(venueId, result.symbols, result.asOf);
-        }
         return result;
       })).promise;
-    const refreshSymbolsInBackground = (): void => {
-      const last = symbolRefreshAt.get(key);
-      if (last !== undefined && now() - last < SYMBOLS_REFRESH_RETRY_MS) return;
-      symbolRefreshAt.set(key, now());
-      void fetchAndStore().catch(() => undefined);
-    };
-
     const cached = symbolCache.get(key);
     if (cached !== undefined && now() < cached.expiresAt) {
-      if (now() - cached.asOf >= SYMBOLS_DISK_TTL_MS) refreshSymbolsInBackground();
       return { symbols: cloneSymbols(cached.symbols), asOf: cached.asOf };
     }
     /*
@@ -1465,22 +1417,6 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
         // 湖还没起来/索引坏了:落回磁盘与上游,不让目录读失败。
       }
     }
-    /*
-     * 内存过期之后看磁盘:目录是「一天变几次」的东西,而重下一份是几 MB ——
-     * 重启/刷新/换会话都不该把它变成一次上游读。24 小时内当它新鲜;超过 24h
-     * 也先把这份旧目录交出去,只在后台补一次,不让打开界面等目录。
-     */
-    const disk = await readSymbolsDisk(venueId);
-    if (disk !== undefined) {
-      symbolCache.set(key, {
-        symbols: cloneSymbols(disk.symbols),
-        asOf: disk.fetchedAt,
-        expiresAt: now() + symbolsTtlMs,
-      });
-      if (now() - disk.fetchedAt >= SYMBOLS_DISK_TTL_MS) refreshSymbolsInBackground();
-      return { symbols: cloneSymbols(disk.symbols), asOf: disk.fetchedAt };
-    }
-    // 从来没有落盘副本(首次运行/新 venue):只能同步取一次,成功后会写盘。
     return fetchAndStore();
   };
 
