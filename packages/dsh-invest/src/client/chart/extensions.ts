@@ -317,13 +317,28 @@ async function readWatchlistSymbols(): Promise<WatchlistSymbol[]> {
   return symbols;
 }
 
+/** 读取自选分组，行内星标的分组下拉用。 */
+async function readWatchlistGroups(): Promise<readonly { id: string; label: string }[]> {
+  const response = await fetch('/dsh-invest/watchlist', { headers: withSessionHeader() });
+  if (!response.ok) return [];
+  const payload = await response.json() as {
+    document?: { groups?: Array<{ id?: unknown; name?: unknown }> };
+  };
+  const groups = payload.document?.groups;
+  if (!Array.isArray(groups)) return [];
+  return groups.flatMap((group) => {
+    if (typeof group.id !== 'string' || group.id === '') return [];
+    return [{ id: group.id, label: typeof group.name === 'string' && group.name !== '' ? group.name : group.id }];
+  });
+}
+
 /**
  * 往当前工作区的自选里加一条。读 revision 与第一个分组,用 CAS 的 add op 写入;
  * 失败只回 false,不在这里弹错。
  * @param instrumentId - `venue:ticker`。
  * @returns 是否写入成功。
  */
-async function addWatchlistSymbol(instrumentId: string): Promise<boolean> {
+async function addWatchlistSymbols(instrumentIds: readonly string[], groupId?: string): Promise<boolean> {
   const headers = withSessionHeader();
   try {
     const read = await fetch('/dsh-invest/watchlist', { headers });
@@ -335,27 +350,26 @@ async function addWatchlistSymbol(instrumentId: string): Promise<boolean> {
     const revision = typeof payload.revision === 'number'
       ? payload.revision
       : typeof payload.document?.revision === 'number' ? payload.document.revision : undefined;
-    const groupId = payload.document?.groups?.find((group) => typeof group.id === 'string' && group.id !== '')?.id;
-    if (typeof revision !== 'number' || typeof groupId !== 'string') return false;
-    const colon = instrumentId.indexOf(':');
-    const provider = colon > 0 ? instrumentId.slice(0, colon) : '';
-    const ticker = colon > 0 ? instrumentId.slice(colon + 1) : instrumentId;
-    if (ticker === '') return false;
+    const fallbackGroupId = payload.document?.groups?.find((group) => typeof group.id === 'string' && group.id !== '')?.id;
+    const targetGroupId = groupId ?? fallbackGroupId;
+    if (typeof revision !== 'number' || typeof targetGroupId !== 'string') return false;
+    const items = instrumentIds.flatMap((instrumentId) => {
+      const colon = instrumentId.indexOf(':');
+      const provider = colon > 0 ? instrumentId.slice(0, colon) : '';
+      const ticker = colon > 0 ? instrumentId.slice(colon + 1) : instrumentId;
+      if (ticker === '') return [];
+      return [{
+        instrumentId,
+        ...(provider === '' ? {} : { provider }),
+        ticker,
+        groupId: targetGroupId,
+      }];
+    });
+    if (items.length === 0) return false;
     const write = await fetch('/dsh-invest/watchlist', {
       method: 'PUT',
       headers: { ...headers, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        baseRevision: revision,
-        ops: [{
-          kind: 'add',
-          items: [{
-            instrumentId,
-            ...(provider === '' ? {} : { provider }),
-            ticker,
-            groupId,
-          }],
-        }],
-      }),
+      body: JSON.stringify({ baseRevision: revision, ops: [{ kind: 'add', items }] }),
     });
     return write.ok;
   } catch {
@@ -1188,13 +1202,20 @@ export function installVelaExtensions(): void {
         const venue = colon > 0 ? api.symbol.slice(0, colon) : '';
         api.openSymbolSearch(venue === '' ? undefined : `${venue}:`, {
           watchlist: symbols.map((symbol) => symbol.symbol),
+          groups,
           onAdd: async (symbol) => {
-            const ok = await addWatchlistSymbol(symbol);
+            const ok = await addWatchlistSymbols([symbol]);
+            if (ok) await load();
+            return ok;
+          },
+          onAddToGroup: async (symbolsToAdd, groupId) => {
+            const ok = await addWatchlistSymbols(symbolsToAdd, groupId);
             if (ok) await load();
             return ok;
           },
         });
       });
+      let groups: readonly { id: string; label: string }[] = [];
       const list = el('div', 'dsh-invest-ext-list');
       const current = el('p', 'dsh-invest-ext-caption');
       const status = statusLine();
@@ -1239,7 +1260,7 @@ export function installVelaExtensions(): void {
         status.textContent = copy('正在读取自选…', 'Loading watchlist…');
         draw();
         try {
-          symbols = await readWatchlistSymbols();
+          [symbols, groups] = await Promise.all([readWatchlistSymbols(), readWatchlistGroups()]);
           status.dataset['kind'] = symbols.length === 0 ? 'error' : 'ok';
           status.textContent = symbols.length === 0
             ? copy('自选为空；先在「自选」tab 添加标的。', 'Your watchlist is empty; add symbols in the Watchlist tab.')
