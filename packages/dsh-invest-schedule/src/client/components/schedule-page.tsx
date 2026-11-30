@@ -493,11 +493,13 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
                 <p className="dsh-invest-schedule-empty-title">
                   {search.trim() !== ''
                     ? t('empty.search')
-                    : snapshot.tasks.length === 0 && (filter === 'active' || filter === 'all')
+                    : snapshot.tasks.length === 0 && snapshot.declared.length === 0
+                        && (filter === 'active' || filter === 'all')
                       ? t('empty.title')
                       : t('empty.filter')}
                 </p>
-                {search.trim() === '' && snapshot.tasks.length === 0 && (filter === 'active' || filter === 'all') && (
+                {search.trim() === '' && snapshot.tasks.length === 0 && snapshot.declared.length === 0
+                  && (filter === 'active' || filter === 'all') && (
                   <>
                     <p className="dsh-invest-schedule-empty-body">{t('empty.body')}</p>
                     <div className="dsh-invest-schedule-recommendations">
