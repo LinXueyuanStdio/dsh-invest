@@ -51,7 +51,7 @@ import { chartContributionRegistry } from './contributions/registry.ts';
 import { predictionPanelContribution } from './prediction-panel.ts';
 import { predictionOverlayContribution } from './prediction-overlay.ts';
 import { withSessionHeader } from '../session.ts';
-import { getSessionId, getShell } from '../shell.ts';
+import { getShell } from '../shell.ts';
 import { mountOrderPanel } from './order-panel.ts';
 import { mountStockDetailPanel, type StockDetailChart } from './stock-detail-panel.ts';
 import type { DetailSection } from '../../shared/detail.ts';
@@ -1262,8 +1262,6 @@ export function installVelaExtensions(): void {
         body,
         locale: bridgeOf()?.locale() ?? 'zh',
         ...(getShell()?.trading === undefined ? {} : { api: getShell()!.trading }),
-        ...(getSessionId() === undefined ? {} : { sessionId: getSessionId() }),
-        openSettings: () => { window.dispatchEvent(new CustomEvent(OPEN_TRADING_SETTINGS_EVENT)); },
       });
       return {
         onChart: () => { panel.onChart(); },
