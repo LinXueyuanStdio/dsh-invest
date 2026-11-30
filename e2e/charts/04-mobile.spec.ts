@@ -105,7 +105,7 @@ async function factsOf(page: Page): Promise<MobileFacts> {
  * 随 e2e profile 装了哪些页面插件而变：核心注册图表/策略，home / market /
  * watchlist / asset 各注册自己那页；顺序由各插件的 order 决定。
  */
-const NAV_IDS = ['home', 'chart', 'market', 'watchlist', 'assets', 'strategy'] as const;
+const NAV_IDS = ['home', 'chart', 'market', 'watchlist', 'assets', 'strategy', 'me'] as const;
 
 test.describe('图表的手机 chrome', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
