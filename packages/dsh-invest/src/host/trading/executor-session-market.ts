@@ -16,6 +16,7 @@ import type { PendingExecutorEvent } from 'dsh-invest-executor';
 import type { InboundBar, MarketSeries } from 'dsh-invest-executor-loop';
 import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
 import type { ComposedAccount } from 'dsh-invest-executor-session-format';
+import type { FeedBar } from '../feed/index.ts';
 import type { LiveBars, LiveSubscription } from '../feed/live.ts';
 import { tickerOf } from '../feed/live.ts';
 
@@ -28,6 +29,8 @@ export interface ExecutorSessionMarketOptions {
   journal?(executorSessionId: string, event: PendingExecutorEvent): Promise<void> | undefined;
   /** 订阅的周期；缺省 1 分钟（与 v1 及 clock 默认的 60s 对齐）。 */
   readonly timeframe?: string;
+  /** 把收盘 K 线写进行情缓存；与 v1 盯盘共用同一条节流写路径。 */
+  readonly persistBars?: (query: { readonly venue: string; readonly ticker: string; readonly timeframe: string }, bars: readonly FeedBar[]) => void;
   readonly warn?: (message: string) => void;
 }
 
@@ -60,6 +63,9 @@ interface Subscription {
   readonly timeframe: string;
   readonly live: LiveSubscription;
   readonly listeners: Map<string, Listener>;
+  /** 已经交给 recorder 的最新 bar 时间。 */
+  latestRecorded: number;
+  /** recorder 的节流由共享实例做，这里不再维护时间戳。 */
 }
 
 interface Attached {
@@ -198,6 +204,17 @@ export function createExecutorSessionMarket(
     }
   }
 
+  function record(subscription: Subscription, event: FeedBar & { readonly time: number }, closed: boolean): void {
+    if (options.persistBars === undefined) return;
+    const newer = event.time > subscription.latestRecorded;
+    if (!closed && !newer) return;
+    subscription.latestRecorded = Math.max(subscription.latestRecorded, event.time);
+    options.persistBars(
+      { venue: subscription.venue, ticker: subscription.ticker, timeframe: subscription.timeframe },
+      [{ time: event.time, open: event.open, high: event.high, low: event.low, close: event.close, ...(event.volume === undefined ? {} : { volume: event.volume }) }],
+    );
+  }
+
   function subscribe(key: string, series: MarketSeries, executorSessionId: string): boolean {
     let subscription = subscriptions.get(key);
     if (subscription === undefined) {
@@ -210,6 +227,7 @@ export function createExecutorSessionMarket(
           (event) => {
             const current = subscriptions.get(key);
             if (current === undefined) return;
+            record(current, event.bar, event.closed);
             feed(current, {
               time: event.bar.time,
               open: event.bar.open,
@@ -237,6 +255,7 @@ export function createExecutorSessionMarket(
         timeframe: series.timeframe,
         live,
         listeners: new Map(),
+        latestRecorded: 0,
       };
       subscriptions.set(key, subscription);
     }

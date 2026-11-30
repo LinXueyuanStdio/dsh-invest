@@ -208,6 +208,7 @@ import { createExecutorSessionHost, type ExecutorSessionHost } from './host/trad
 import { pruneDeadLinks } from './host/trading/executor-link-view.ts';
 import { buildExecutorSessionHeader, scheduleOfHeader } from './host/trading/executor-session-header.ts';
 import { createExecutorSessionMarket, type ExecutorSessionMarket } from './host/trading/executor-session-market.ts';
+import { createLiveBarRecorder, type LiveBarRecorder } from './host/trading/live-bar-recorder.ts';
 import { createExecutorSessionEquityStore, type ExecutorSessionEquityStore } from './host/trading/executor-session-equity.ts';
 import { reconcileSession } from './host/trading/executor-session-reconcile.ts';
 import { paperTradingAccountOf } from './host/trading/executor-session-paper-account.ts';
@@ -3636,6 +3637,21 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     return cache;
   };
 
+  /** 盯盘与执行会话共用同一个 recorder：同一序列的写节流和 SQLite 串行都只有一份。 */
+  const liveBarRecorders = new Map<string, LiveBarRecorder>();
+  const liveBarRecorderFor = (root: string): LiveBarRecorder => {
+    const path = investDir(root);
+    let recorder = liveBarRecorders.get(path);
+    if (recorder === undefined) {
+      recorder = createLiveBarRecorder({
+        cache: () => barsCacheFor(root),
+        warn: (message) => log.warn(`${message}`),
+      });
+      liveBarRecorders.set(path, recorder);
+    }
+    return recorder;
+  };
+
   const tradingRuntimeFor = (root: string): TradingRuntime => {
     const path = investDir(root);
     let runtime = tradingRuntimes.get(path);
@@ -3747,13 +3763,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           return selectSignalPlot(output, plot)?.values;
         },
         emit: (signal) => created.emitSignal(signal),
-        // 盯盘是唯一持续在收数据的生产者:不落盘的话缓存会停在"上次打开图表那一刻"。
-        persistBars: (query, bars) => {
-          void barsCacheFor(root).write(
-            { source: query.venue, symbol: query.ticker, timeframe: query.timeframe },
-            bars,
-          );
-        },
+        // 盯盘与 v2 会话共用 recorder，缓存不会停在「上次打开图表那一刻」。
+        persistBars: (query, bars) => { liveBarRecorderFor(root).record(query, bars); },
         warn: (message) => log.warn(`${message}`),
       });
       marketWatchStops.set(path, watch.start());
@@ -4108,6 +4119,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       live: () => liveSourceFor(root),
       host: { onBar: (executorSessionId, bar) => host.onBar(executorSessionId, bar) },
       journal: (executorSessionId, event) => hostForSubscriptions?.composeOf(executorSessionId)?.append(event),
+      persistBars: (query, bars) => { liveBarRecorderFor(root).record(query, bars); },
       warn: (message) => log.warn(`${message}`),
     });
     const reconcileTimer = setInterval(() => {
