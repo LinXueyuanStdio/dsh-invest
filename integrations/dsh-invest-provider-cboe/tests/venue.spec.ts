@@ -28,9 +28,14 @@ async function read(
 }
 
 describe('cboe history caps', () => {
-  it('只有日线、单页 5000、不复权', async () => {
+  it('只有日线、单页 5000、不复权、美股指数平面', async () => {
     const { facet } = await read();
-    expect(facet.caps).toEqual({ timeframes: ['1d'], pageSize: 5000, adjust: ['none'] });
+    expect(facet.caps).toEqual({
+      timeframes: ['1d'],
+      pageSize: 5000,
+      adjust: ['none'],
+      planes: { stock: 'index:us' },
+    });
   });
 });
 

@@ -36,11 +36,12 @@ describe('cboe manifest', () => {
     expect(matches.matches('^VIX')).toBe(false);
   });
 
-  it('history caps：只日线、单页 5000、不复权', () => {
+  it('history caps：只日线、单页 5000、不复权、美股指数平面', () => {
     expect(manifest.facets.history?.caps).toEqual({
       timeframes: ['1d'],
       pageSize: 5000,
       adjust: ['none'],
+      planes: { stock: 'index:us' },
     });
     expect(typeof manifest.facets.history?.fetch).toBe('function');
     expect(typeof manifest.facets.history?.classifyError).toBe('function');
