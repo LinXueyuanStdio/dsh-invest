@@ -184,167 +184,6 @@ describe('ScheduleService：创建与编辑', () => {
   });
 });
 
-describe('ScheduleService：补跑、单实例与退避', () => {
-  it('重启只补跑最近一次，然后推进到下一个未来时点', async () => {
-    const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
-    const seen: string[] = [];
-    const { service } = makeService({
-      clock,
-      handler: (event) => { seen.push(event.occurrenceAt); },
-    });
-    const created = await service.create(input());
-    if (!created.ok) throw new Error('create failed');
-
-    clock.now = Date.parse('2026-11-29T00:10:00Z');
-    service.start();
-    await service.whenIdle();
-    await flush();
-
-    expect(seen).toEqual(['2026-11-29T00:10:00.000Z']);
-    expect(service.view(created.value.id)?.scheduledAt).toBe('2026-11-29T00:11:00.000Z');
-    expect(service.runsOf(created.value.id)?.runs).toHaveLength(1);
-    expect(service.runsOf(created.value.id)?.runs[0]?.trigger).toBe('catchup');
-    await service.dispose();
-  });
-
-  it('同一任务同时只跑一个实例；手动执行返回 busy', async () => {
-    const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
-    let release: (() => void) | undefined;
-    const gate = new Promise<void>((resolve) => { release = resolve; });
-    const { service } = makeService({ clock, handler: async () => { await gate; } });
-    const created = await service.create(input());
-    if (!created.ok) throw new Error('create failed');
-
-    clock.now = Date.parse('2026-11-29T00:01:00Z');
-    service.start();
-    await flush();
-
-    const busy = await service.runNow(created.value.id);
-    expect(busy).toMatchObject({ ok: false, code: 'busy' });
-
-    release?.();
-    await service.whenIdle();
-    await flush();
-    await service.dispose();
-  });
-
-  it('超时落成失败的 run，并开始退避', async () => {
-    const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
-    const { service } = makeService({
-      clock,
-      timeoutMs: 10,
-      handler: () => new Promise<void>(() => { /* 永不 settle */ }),
-    });
-    const created = await service.create(input());
-    if (!created.ok) throw new Error('create failed');
-
-    clock.now = Date.parse('2026-11-29T00:01:00Z');
-    service.start();
-    await flush();
-    clock.advance(10);
-    await service.whenIdle();
-    await flush();
-
-    const runs = service.runsOf(created.value.id)?.runs ?? [];
-    expect(runs).toHaveLength(1);
-    expect(runs[0]).toMatchObject({ ok: false, error: 'timeout' });
-    expect(service.view(created.value.id)?.failures).toBe(1);
-    expect(service.view(created.value.id)?.nextAttemptAt).toBeDefined();
-    await service.dispose();
-  });
-
-  it('连续失败到阈值后停用并保留任务', async () => {
-    const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
-    const { service } = makeService({
-      clock,
-      maxFailures: 2,
-      backoffBaseMs: 1_000,
-      handler: () => { throw new Error('boom'); },
-    });
-    const created = await service.create(input());
-    if (!created.ok) throw new Error('create failed');
-
-    clock.now = Date.parse('2026-11-29T00:01:00Z');
-    service.start();
-    await service.whenIdle();
-    await flush();
-    expect(service.view(created.value.id)?.failures).toBe(1);
-    expect(service.view(created.value.id)?.nextAttemptAt).toBe('2026-11-29T00:01:01.000Z');
-
-    clock.advance(1_000);
-    await service.whenIdle();
-    await flush();
-
-    const view = service.view(created.value.id);
-    expect(view).toMatchObject({ status: 'disabled', disabledReason: 'failures', failures: 2 });
-    expect(service.list({ status: 'all' })).toHaveLength(1);
-    await service.dispose();
-  });
-
-  it('已结束任务改到有未来时点的规则会重新开启', async () => {
-    const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
-    const { service } = makeService({ clock, handler: () => undefined });
-    const created = await service.create(input({
-      timing: { kind: 'rrule', rrule: 'DTSTART:20261129T000100Z\nRRULE:FREQ=DAILY;COUNT=1' },
-    }));
-    if (!created.ok) throw new Error('create failed');
-
-    clock.now = Date.parse('2026-11-29T00:01:00Z');
-    service.start();
-    await service.whenIdle();
-    await flush();
-    expect(service.view(created.value.id)?.status).toBe('ended');
-
-    clock.now = Date.parse('2026-11-29T08:00:00Z');
-    const updated = await service.update(created.value.id, { timing: CRON }, service.view(created.value.id)?.updatedAt);
-    expect(updated.ok).toBe(true);
-    if (!updated.ok) return;
-    expect(updated.value).toMatchObject({ status: 'active', scheduledAt: '2026-11-29T08:01:00.000Z' });
-    await service.dispose();
-  });
-
-  it('工作区消失时标 disabled，不删除任务', async () => {
-    const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
-    const { service } = makeService({ clock, isWorkspaceAvailable: () => false });
-    const created = await service.create(input());
-    if (!created.ok) throw new Error('create failed');
-
-    service.start();
-    await service.whenIdle();
-    await flush();
-
-    const view = service.view(created.value.id);
-    expect(view).toMatchObject({ status: 'disabled', disabledReason: 'workspace-missing' });
-    expect(service.list({ status: 'all' })).toHaveLength(1);
-    await service.dispose();
-  });
-
-  it('恢复清空失败并从当前时刻重算', async () => {
-    const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
-    const { service } = makeService({
-      clock,
-      maxFailures: 1,
-      handler: () => { throw new Error('boom'); },
-    });
-    const created = await service.create(input());
-    if (!created.ok) throw new Error('create failed');
-
-    clock.now = Date.parse('2026-11-29T00:01:00Z');
-    service.start();
-    await service.whenIdle();
-    await flush();
-    expect(service.view(created.value.id)?.status).toBe('disabled');
-
-    clock.now = Date.parse('2026-11-29T08:00:00Z');
-    const resumed = await service.resume(created.value.id);
-    expect(resumed.ok).toBe(true);
-    if (!resumed.ok) return;
-    expect(resumed.value).toMatchObject({ status: 'active', failures: 0 });
-    expect(resumed.value.scheduledAt).toBe('2026-11-29T08:01:00.000Z');
-    await service.dispose();
-  });
-});
-
 describe('处理器注册面', () => {
   it('注册时可带展示名，撤销后一起消失', () => {
     const clock = new FakeClock(0);
@@ -459,6 +298,172 @@ describe('ScheduleService：define 桥', () => {
     expect(service.view(id)?.status).toBe('active');
     await service.remove(id);
     expect(fake.defined.has(`task:${id}`)).toBe(false);
+    await service.dispose();
+  });
+});
+
+describe('ScheduleService：兼容 handler 与 sweep', () => {
+  it('有 emit 时自注册四个兼容 handler', async () => {
+    const clock = new FakeClock(0);
+    const domain = new FakeDomain();
+    const service = new ScheduleService({
+      domain: domainOf(domain),
+      now: () => clock.now,
+      timers: clock.timersPort,
+      emit: vi.fn(),
+    });
+    expect(service.handlersList().map((one) => one.id)).toEqual(expect.arrayContaining([
+      'executor.tick', 'market.alert', 'review.judge', 'event.remind',
+    ]));
+    await service.dispose();
+  });
+
+  it('5 分钟 sweep 停用 workspace 消失的任务', async () => {
+    const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
+    const domain = new FakeDomain();
+    const fake = createFakeScheduler(() => clock.now);
+    const service = new ScheduleService({
+      domain: domainOf(domain),
+      now: () => clock.now,
+      timers: clock.timersPort,
+      scheduler: fake.service,
+      isWorkspaceAvailable: () => false,
+      randomId: (() => {
+        let next = 0;
+        return () => `id-${String(++next)}`;
+      })(),
+    });
+    service.start();
+    const created = await service.create(input());
+    if (!created.ok) throw new Error('create failed');
+    clock.advance(5 * 60_000);
+    await flush();
+    expect(service.view(created.value.id)?.status).toBe('disabled');
+    expect(service.view(created.value.id)?.disabledReason).toBe('workspace-missing');
+    await service.dispose();
+  });
+});
+
+describe('ScheduleService：失败阶梯与补跑', () => {
+  function bridged(clock: FakeClock, handler?: (input: ScheduleHandlerInput) => void | Promise<void>) {
+    const domain = new FakeDomain();
+    const fake = createFakeScheduler(() => clock.now);
+    const service = new ScheduleService({
+      domain: domainOf(domain),
+      now: () => clock.now,
+      timers: clock.timersPort,
+      scheduler: fake.service,
+      randomId: (() => {
+        let next = 0;
+        return () => `id-${String(++next)}`;
+      })(),
+    });
+    if (handler !== undefined) service.registerHandler('executor.tick', handler);
+    return { service, fake };
+  }
+
+  it('timeout 走 failures/backoff，第 5 次停用', async () => {
+    const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
+    const { service, fake } = bridged(clock, async () => {});
+    service.start();
+    const created = await service.create(input());
+    if (!created.ok) throw new Error('create failed');
+    const id = created.value.id;
+    const spec = fake.defined.get(`task:${id}`);
+    if (spec === undefined) throw new Error('not defined');
+    const scheduledAt = Date.parse(created.value.scheduledAt);
+    clock.advance(60_000);
+    for (let index = 0; index < 5; index += 1) {
+      const at = clock.now;
+      await spec.onSettled?.({ at, scheduledAt, cause: 'due', outcome: { ok: false, code: 'timeout', error: 'timeout' } });
+    }
+    const view = service.view(id);
+    expect(view?.failures).toBe(5);
+    expect(view?.status).toBe('disabled');
+    await service.dispose();
+  });
+
+  it('handler-missing 终态停用，不走退避', async () => {
+    const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
+    const { service, fake } = bridged(clock);
+    service.start();
+    const created = await service.create(input({ handler: 'missing.handler' }));
+    if (!created.ok) throw new Error('create failed');
+    const id = created.value.id;
+    const spec = fake.defined.get(`task:${id}`);
+    if (spec === undefined) throw new Error('not defined');
+    const scheduledAt = Date.parse(created.value.scheduledAt);
+    const outcome = await spec.run({ at: clock.now, scheduledAt, cause: 'due', signal: new AbortController().signal });
+    await spec.onSettled?.({ at: clock.now, scheduledAt, cause: 'due', outcome });
+    expect(service.view(id)?.status).toBe('disabled');
+    expect(service.view(id)?.disabledReason).toBe('handler-missing');
+    await service.dispose();
+  });
+
+  it('workspace 消失时停用且不写 run', async () => {
+    const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
+    const domain = new FakeDomain();
+    const fake = createFakeScheduler(() => clock.now);
+    const service = new ScheduleService({
+      domain: domainOf(domain),
+      now: () => clock.now,
+      timers: clock.timersPort,
+      scheduler: fake.service,
+      isWorkspaceAvailable: () => false,
+      randomId: (() => {
+        let next = 0;
+        return () => `id-${String(++next)}`;
+      })(),
+    });
+    service.start();
+    const created = await service.create(input());
+    if (!created.ok) throw new Error('create failed');
+    const id = created.value.id;
+    const spec = fake.defined.get(`task:${id}`);
+    if (spec === undefined) throw new Error('not defined');
+    const scheduledAt = Date.parse(created.value.scheduledAt);
+    const outcome = await spec.run({ at: clock.now, scheduledAt, cause: 'due', signal: new AbortController().signal });
+    await spec.onSettled?.({ at: clock.now, scheduledAt, cause: 'due', outcome });
+    expect(service.view(id)?.status).toBe('disabled');
+    expect(service.runsOf(id)?.runs).toEqual([]);
+    await service.dispose();
+  });
+
+  it('catchup 推进时点，run 记 catchup', async () => {
+    const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
+    const { service, fake } = bridged(clock, async () => {});
+    service.start();
+    const created = await service.create(input());
+    if (!created.ok) throw new Error('create failed');
+    const id = created.value.id;
+    const spec = fake.defined.get(`task:${id}`);
+    if (spec === undefined) throw new Error('not defined');
+    const scheduledAt = Date.parse(created.value.scheduledAt);
+    clock.advance(120_000);
+    const outcome = await spec.run({ at: clock.now, scheduledAt, cause: 'catchup', signal: new AbortController().signal });
+    await spec.onSettled?.({ at: clock.now, scheduledAt, cause: 'catchup', outcome });
+    expect(service.runsOf(id)?.runs[0]).toMatchObject({ trigger: 'catchup', ok: true });
+    expect(service.view(id)?.scheduledAt).toBe('2026-11-29T00:03:00.000Z');
+    await service.dispose();
+  });
+
+  it('resume 清空失败并恢复 active', async () => {
+    const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
+    const { service, fake } = bridged(clock, async () => {});
+    service.start();
+    const created = await service.create(input());
+    if (!created.ok) throw new Error('create failed');
+    const id = created.value.id;
+    const spec = fake.defined.get(`task:${id}`);
+    if (spec === undefined) throw new Error('not defined');
+    const scheduledAt = Date.parse(created.value.scheduledAt);
+    clock.advance(60_000);
+    await spec.onSettled?.({ at: clock.now, scheduledAt, cause: 'due', outcome: { ok: false, code: 'timeout', error: 'timeout' } });
+    expect(service.view(id)?.failures).toBe(1);
+    const resumed = await service.resume(id);
+    expect(resumed.ok).toBe(true);
+    expect(service.view(id)?.failures).toBe(0);
+    expect(service.view(id)?.status).toBe('active');
     await service.dispose();
   });
 });

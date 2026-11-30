@@ -248,6 +248,7 @@ export function apply(ctx: HostCtx): void {
       for (const [id, pending] of pendingHandlers) created.registerHandler(id, pending.handler, pending.title);
       pendingHandlers.clear();
       service = created;
+      if (coreScheduler !== undefined) created.attachScheduler(coreScheduler);
       created.start();
       if (typeof ctx.effect === 'function') {
         ctx.effect(() => () => {
@@ -349,6 +350,7 @@ export function apply(ctx: HostCtx): void {
 
   ctx.inject(['investSchedule'], (injected) => {
     coreScheduler = injected.get('investSchedule') as InvestScheduleService | undefined;
+    if (service !== undefined && coreScheduler !== undefined) service.attachScheduler(coreScheduler);
     return () => {
       coreScheduler = undefined;
     };
