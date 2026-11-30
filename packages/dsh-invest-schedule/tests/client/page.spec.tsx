@@ -37,7 +37,7 @@ describe('自动化任务列表页', () => {
     await store.refresh();
     const mounted = mount(element);
     await settle();
-    expect(mounted.text()).toContain('Session-bound');
+    expect(mounted.text()).toContain('Session sess-1');
     mounted.unmount();
     store.dispose();
   });

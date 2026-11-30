@@ -35,7 +35,7 @@ export interface ScheduleHandlerInfo {
   readonly label: string;
 }
 
-/** 内置处理器。它们的执行体只发出 Cordis 事件,由功能包自己消费。 */
+/** 兼容处理器。执行体只发 Cordis 事件;功能包注册同名实现后覆盖。@deprecated */
 export const BUILTIN_HANDLERS: readonly ScheduleHandlerInfo[] = Object.freeze([
   { id: 'executor.tick', label: 'Executor tick' },
   { id: 'market.alert', label: 'Market alert' },

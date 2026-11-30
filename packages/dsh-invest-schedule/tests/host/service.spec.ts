@@ -601,6 +601,21 @@ describe('ScheduleService：真实 core 契约', () => {
     await core.dispose();
   });
 
+  it('全局任务在真实 core 上能跑', async () => {
+    const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
+    const { service, core } = real(clock);
+    service.start();
+    service.registerHandler('executor.tick', async () => { clock.advance(5); });
+    const created = await service.create(input({ workspace: undefined }));
+    if (!created.ok) throw new Error('create failed');
+    const result = await service.runNow(created.value.id);
+    expect(result.ok).toBe(true);
+    expect(service.view(created.value.id)?.workspace).toBeUndefined();
+    expect(service.runsOf(created.value.id)?.runs[0]?.ok).toBe(true);
+    await service.dispose();
+    await core.dispose();
+  });
+
   it('连续失败停用后可以 resume', async () => {
     const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
     const { service, core } = real(clock);

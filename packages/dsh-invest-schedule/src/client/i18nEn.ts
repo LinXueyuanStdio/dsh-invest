@@ -39,7 +39,7 @@ export const DICT_EN = {
   'row.noNext': 'No next run',
   'row.last': 'Last {result}',
   'row.never': 'Never run',
-  'row.session': 'Session-bound',
+  'row.session': 'Session {id}',
   'row.failures': '{count} failures in a row',
 
   'declared.title': 'Built in',
