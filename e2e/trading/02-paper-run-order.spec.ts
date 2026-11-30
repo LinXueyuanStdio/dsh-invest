@@ -9,7 +9,7 @@
 import { expect, test } from '@playwright/test';
 import {
   attachStrategy, createStrategy, createExecutorSession, enterTrading, openExecutorSessionLogTab, openTrading,
-  placePaperOrder, selectRun, startExecutorSession, unique,
+  placePaperOrder, startExecutorSession, unique,
 } from './helpers.ts';
 
 test.describe('US-2 paper Executor Session 下单闭环', () => {
@@ -18,9 +18,8 @@ test.describe('US-2 paper Executor Session 下单闭环', () => {
     await openTrading(page);
     const strategy = await createStrategy(page, unique('e2e-pf'), 'E2E Strategy');
     await attachStrategy(page, strategy);
-    await createExecutorSession(page, 'E2E Paper Executor Session', 'full-access', { executorId: 'paper:binance:spot', cash: '10000' });
+    await createExecutorSession(page, 'E2E Paper Executor Session', 'full-access', { executorId: 'paper:binance:spot', cash: '10000' }, strategy);
     await startExecutorSession(page);
-    await selectRun(page, 'E2E Paper Executor Session');
     await placePaperOrder(page);
 
     const root = page.locator('.dsh-invest-trade-root');

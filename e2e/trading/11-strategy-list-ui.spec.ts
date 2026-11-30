@@ -19,8 +19,8 @@ test.describe('US-7 策略列表版式', () => {
 
     const strategy = await createStrategy(page, unique('e2e-list-ui'), 'List Layout Strategy');
     await attachStrategy(page, strategy);
-    await createExecutorSession(page, 'Layout Executor Session', 'full-access', { executorId: 'paper:binance:spot', cash: '10000' });
-    await page.locator('.dsh-invest-workspace-legacy-bar button').click();
+    await createExecutorSession(page, 'Layout Executor Session', 'full-access', { executorId: 'paper:binance:spot', cash: '10000' }, strategy);
+    await page.locator('[data-session-back]').click();
 
     const list = page.locator('.dsh-invest-strategy-list');
     await expect(list).toBeVisible({ timeout: 15_000 });

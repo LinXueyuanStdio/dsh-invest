@@ -45,7 +45,7 @@ test.describe('US-13 Executor Session 详情版式与响应式', () => {
 
     const strategy = await createStrategy(page, unique('e2e-session-detail'), 'Executor Session Detail Strategy');
     await attachStrategy(page, strategy);
-    await createExecutorSession(page, 'Executor Session Detail', 'full-access', { executorId: 'paper:binance:spot', cash: '10000' });
+    await createExecutorSession(page, 'Executor Session Detail', 'full-access', { executorId: 'paper:binance:spot', cash: '10000' }, strategy);
     await startExecutorSession(page);
     await placePaperOrder(page);
 

@@ -34,7 +34,6 @@ interface Layout {
   readonly toolsRight: number;
   readonly headRight: number;
   readonly segmentRight: number;
-  readonly inboxLeft: number;
   readonly filesBottom: number;
   readonly aboutTop: number;
   readonly actionLeft: number;
@@ -51,7 +50,6 @@ async function layoutOf(page: Page): Promise<Layout> {
     const pageRoot = document.querySelector('.dsh-invest-workspace-page') as HTMLElement;
     const rootRect = root.getBoundingClientRect();
     const segment = rect('.dsh-invest-workspace-segment-button');
-    const inbox = rect('.dsh-invest-workspace-inbox');
     const files = rect('.dsh-invest-strategy-files');
     const about = rect('.dsh-invest-strategy-about');
     const tools = rect('.dsh-invest-strategy-sessions-card .dsh-invest-strategy-list-tools');
@@ -68,7 +66,6 @@ async function layoutOf(page: Page): Promise<Layout> {
       toolsRight: tools?.right ?? 0,
       headRight: head?.right ?? 0,
       segmentRight: segment?.right ?? 0,
-      inboxLeft: inbox?.left ?? 0,
       filesBottom: (files?.top ?? 0) + (files?.height ?? 0),
       aboutTop: about?.top ?? 0,
       actionLeft: (action?.left ?? 0) - rootRect.left,
@@ -86,8 +83,8 @@ async function expectFits(page: Page, width: number): Promise<Layout> {
   // 页面自身不许横向溢出;表格/文件表自己的横向滚动由它们各自的 wrap 承担。
   expect(layout.rootScrollWidth).toBeLessThanOrEqual(layout.rootWidth + 1);
   expect(layout.pageScrollWidth).toBeLessThanOrEqual(layout.rootWidth + 1);
-  // 面包屑段按钮不许压到 inbox 上(长策略名曾经把它顶出去)。
-  expect(layout.segmentRight).toBeLessThanOrEqual(layout.inboxLeft + 1);
+  // 面包屑段按钮必须落在面板内(长策略名曾经把它顶出去)。
+  expect(layout.segmentRight).toBeLessThanOrEqual(layout.rootWidth + 1);
   // 工具条贴右:右边缘与标题行只差卡片内边距。
   expect(layout.headRight - layout.toolsRight).toBeLessThanOrEqual(24);
   // 主行动(运行新实例)不能被挤出面板:窄屏可以换行,但不能裁掉。
@@ -103,8 +100,8 @@ test.describe('US-12 策略详情', () => {
     const name = unique('Detail Strategy');
     const strategy = await createStrategy(page, unique('e2e-detail'), name);
     await attachStrategy(page, strategy);
-    await createExecutorSession(page, 'Detail Executor Session', 'human-approval', { executorId: 'paper:binance:spot', cash: '10000' });
-    await page.locator('.dsh-invest-workspace-legacy-bar button').click();
+    await createExecutorSession(page, 'Detail Executor Session', 'human-approval', { executorId: 'paper:binance:spot', cash: '10000' }, strategy);
+    await page.locator('[data-session-back]').click();
 
     const list = page.locator('.dsh-invest-strategy-list');
     await expect(list).toBeVisible({ timeout: 15_000 });
@@ -127,7 +124,7 @@ test.describe('US-12 策略详情', () => {
     // 第一行必须是 Runs 表,不是策略卡片。
     const firstSection = detail.locator(':scope > section').first();
     await expect(firstSection).toContainText(/Runs/);
-    await expect(firstSection).toContainText('Detail Executor Session');
+    await expect(firstSection.locator('[data-testid^="detail-session-row-"]').first()).toBeVisible();
 
     // 文件表头:Name / Size / Updated(中文界面走字典)。
     const fileTable = detail.locator('.dsh-invest-strategy-file-table');
@@ -229,6 +226,5 @@ test.describe('US-12 策略详情', () => {
     await resizePanel(page, 647);
     await detail.locator('[data-testid^="detail-session-row-"]').first().click();
     await expect(page.locator('.dsh-invest-session-page')).toBeVisible({ timeout: 15_000 });
-    await expect(page.locator('.dsh-invest-workspace-breadcrumb')).toContainText('Detail Executor Session');
   });
 });

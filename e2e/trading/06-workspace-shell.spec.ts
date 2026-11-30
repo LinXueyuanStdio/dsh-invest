@@ -18,9 +18,9 @@ test.describe('US-6 策略工作区壳', () => {
 
     const strategy = await createStrategy(page, unique('e2e-workspace'), 'Workspace Strategy');
     await attachStrategy(page, strategy);
-    await createExecutorSession(page, 'Workspace Executor Session', 'full-access', { executorId: 'paper:binance:spot', cash: '10000' });
+    await createExecutorSession(page, 'Workspace Executor Session', 'full-access', { executorId: 'paper:binance:spot', cash: '10000' }, strategy);
 
-    await page.locator('.dsh-invest-workspace-legacy-bar button').click();
+    await page.locator('[data-session-back]').click();
     const list = page.locator('.dsh-invest-strategy-list');
     await expect(list).toBeVisible({ timeout: 15_000 });
     await expect(list).toContainText('Workspace Strategy');
@@ -146,7 +146,7 @@ test.describe('US-6 策略工作区壳', () => {
     await list.locator(`[data-testid="strategy-open-${strategy}"]`).click();
     const detail = page.locator('.dsh-invest-strategy-detail');
     await expect(detail).toBeVisible();
-    await expect(detail).toContainText('Workspace Executor Session');
+    await expect(detail.locator('[data-testid^="detail-session-row-"]').first()).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('us6-strategy-detail.png'), fullPage: true });
 
     /*
