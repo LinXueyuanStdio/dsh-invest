@@ -27,7 +27,6 @@ import { formatBytes, formatDateTime, formatDuration, formatPercent, readRuntime
 import type { ValueStore } from '../store.ts';
 import {
   ME_AUTHOR,
-  ME_BUILD,
   ME_CHANGELOG,
   ME_GITHUB,
   ME_HOME,
@@ -36,7 +35,6 @@ import {
   ME_LICENSE_URL,
   ME_RELEASES,
   ME_SETTINGS_FILE,
-  ME_VERSION,
 } from '../about.ts';
 
 /** 从检查结论里取已装版本。 */
@@ -67,17 +65,6 @@ function bundleOf(check: InvestUpdateCheck | undefined): InvestUpdateBundle | un
     default:
       return undefined;
   }
-}
-
-/** bundle 标题按当前语言挑,兜底包名。 */
-function titleOf(
-  title: string | Readonly<Record<string, string>> | undefined,
-  name: string,
-  locale: string | undefined,
-): string {
-  if (typeof title === 'string') return title.trim() === '' ? name : title;
-  if (title === undefined) return name;
-  return title[locale ?? ''] ?? title['zh'] ?? title['en'] ?? name;
 }
 
 /** 更新步骤 → 文案。 */
@@ -208,20 +195,21 @@ function UpdateSection(props: {
   );
 }
 
-/**
- * 运行详情:进程、卷容量与插件占用。加载/失败都是可读状态,失败带重试。
- */
-function RuntimeSection(props: {
-  readonly read: (signal?: AbortSignal) => Promise<RuntimeSnapshot>;
-  readonly t: Translate;
-  readonly locale?: string;
-}): ReactElement {
-  const { read, t, locale } = props;
-  const [state, setState] = useState<
-    | { readonly kind: 'loading' }
-    | { readonly kind: 'ready'; readonly value: RuntimeSnapshot }
-    | { readonly kind: 'error' }
-  >({ kind: 'loading' });
+/** 运行详情的一次读取状态。 */
+type RuntimeState =
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'ready'; readonly value: RuntimeSnapshot }
+  | { readonly kind: 'error'; readonly reason?: string };
+
+/** 运行详情的读取句柄:页头 hero 与运行区共用同一次采样。 */
+interface RuntimeView {
+  readonly state: RuntimeState;
+  retry(): void;
+}
+
+/** 读一次运行详情;加载/超时/失败都落成可读状态。 */
+function useRuntimeInfo(read: (signal?: AbortSignal) => Promise<RuntimeSnapshot>): RuntimeView {
+  const [state, setState] = useState<RuntimeState>({ kind: 'loading' });
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
@@ -233,9 +221,14 @@ function RuntimeSection(props: {
       try {
         const value = await read(controller.signal);
         if (!stopped) setState({ kind: 'ready', value });
-      } catch {
+      } catch (error) {
         // 超时也会 abort:只有卸载才吞掉,超时要落成可重试的失败。
-        if (!stopped) setState({ kind: 'error' });
+        if (!stopped) {
+          setState({
+            kind: 'error',
+            ...(error instanceof Error && error.message !== '' ? { reason: error.message } : {}),
+          });
+        }
       } finally {
         clearTimeout(timer);
       }
@@ -247,6 +240,20 @@ function RuntimeSection(props: {
     };
   }, [read, reload]);
 
+  return {
+    state,
+    retry: () => { setReload((value) => value + 1); },
+  };
+}
+
+/** 运行详情:进程、卷容量与插件占用。 */
+function RuntimeSection(props: {
+  readonly runtime: RuntimeView;
+  readonly t: Translate;
+  readonly locale?: string;
+}): ReactElement {
+  const { runtime, t, locale } = props;
+  const state = runtime.state;
   const body = (): ReactElement => {
     if (state.kind === 'loading') {
       return createElement('p', { className: 'dsh-invest-me-loading', role: 'status' }, t('page.about.runtimeLoading'));
@@ -256,11 +263,15 @@ function RuntimeSection(props: {
         'div',
         { className: 'dsh-invest-me-status-row', 'data-state': 'error' },
         createElement('span', { className: 'dsh-invest-me-status-dot', 'aria-hidden': 'true' }),
-        createElement('span', { role: 'status' }, t('page.about.runtimeFailed')),
+        createElement(
+          'span',
+          { role: 'status' },
+          t(state.reason === 'runtime-http-404' ? 'page.about.runtimeRestart' : 'page.about.runtimeFailed'),
+        ),
         createElement('button', {
           type: 'button',
           className: 'dsh-invest-me-button',
-          onClick: () => { setReload((value) => value + 1); },
+          onClick: () => { runtime.retry(); },
         }, t('page.about.retry')),
       );
     }
@@ -333,14 +344,17 @@ function RuntimeSection(props: {
 /** 关于内容:静态信息 + 链接 + 更新区 + 运行详情。 */
 function AboutBody(props: {
   readonly update: InvestUpdateFace | undefined;
-  readonly readRuntime: (signal?: AbortSignal) => Promise<RuntimeSnapshot>;
+  readonly runtime: RuntimeView;
   readonly t: Translate;
   readonly locale?: string;
 }): ReactElement {
-  const { update, readRuntime, t, locale } = props;
+  const { update, runtime, t, locale } = props;
   const check = update?.getSnapshot().check?.check;
   const bundle = bundleOf(check);
   const installed = installedOf(check);
+  const runtimeVersion = runtime.state.kind === 'ready' ? runtime.state.value.plugin.version : undefined;
+  const heroName = bundle?.name ?? 'dsh-invest';
+  const heroVersion = bundle === undefined ? runtimeVersion : (installed ?? bundle.installed);
   const links: Array<{ href: string; key: string }> = [
     { href: ME_RELEASES, key: 'page.about.release' },
     { href: ME_HOME, key: 'page.about.website' },
@@ -354,22 +368,14 @@ function AboutBody(props: {
     createElement(
       'div',
       { className: 'dsh-invest-me-about-hero' },
-      createElement('span', { className: 'dsh-invest-me-about-mark', 'aria-hidden': 'true' }, 'ME'),
+      createElement('span', { className: 'dsh-invest-me-about-mark', 'aria-hidden': 'true' }, 'INV'),
       createElement(
         'span',
         { className: 'dsh-invest-me-about-name' },
-        createElement('b', null, 'dsh-invest-me'),
-        createElement('span', null, `v${ME_VERSION}`),
+        createElement('b', null, heroName),
+        createElement('span', null, heroVersion === undefined ? '—' : `v${heroVersion}`),
       ),
     ),
-    createElement(MeField, { label: t('page.about.version') }, `v${ME_VERSION}`),
-    bundle === undefined
-      ? null
-      : createElement(MeField, { label: t('page.about.bundle') }, titleOf(bundle.title, bundle.name, locale)),
-    installed === undefined
-      ? null
-      : createElement(MeField, { label: t('page.about.bundleVersion') }, `v${installed}`),
-    createElement(MeField, { label: t('page.about.build') }, ME_BUILD),
     createElement(MeField, { label: t('page.about.license') },
       createElement('a', { className: 'dsh-invest-me-link', href: ME_LICENSE_URL, target: '_blank', rel: 'noreferrer' }, ME_LICENSE)),
     createElement(MeField, { label: t('page.about.settingsFile') },
@@ -391,7 +397,7 @@ function AboutBody(props: {
       ? createElement('p', { className: 'dsh-invest-me-note' }, t('page.about.unavailable'))
       : createElement(UpdateSection, { update, t }),
     createElement(RuntimeSection, {
-      read: readRuntime,
+      runtime,
       t,
       ...(locale === undefined ? {} : { locale }),
     }),
@@ -417,6 +423,7 @@ export function createAboutPage(
   const readRuntime = deps.readRuntime ?? readRuntimeInfo;
   return function AboutPage({ back, t: coreT, locale }: PageRenderProps<Record<string, never>>): ReactElement {
     const update = useValue(updateStore);
+    const runtime = useRuntimeInfo(readRuntime);
     return createElement(
       MePageContent,
       null,
@@ -426,7 +433,7 @@ export function createAboutPage(
         { className: 'dsh-invest-me-body' },
         createElement(AboutBody, {
           update,
-          readRuntime,
+          runtime,
           t,
           ...(locale === undefined ? {} : { locale }),
         }),

@@ -16,7 +16,7 @@ import {
   withSessionHeader,
   workspaceOfSession,
 } from '../../src/client/session.ts';
-import { LOCALE_HEADER, SESSION_HEADER, WORKSPACE_HEADER } from '../../src/shared/session.ts';
+import { LOCALE_HEADER, SESSION_HEADER, WORKSPACE_HEADER, decodeWorkspaceHeader, encodeWorkspaceHeader } from '../../src/shared/session.ts';
 
 afterEach(() => {
   setSessionId(undefined);
@@ -99,6 +99,21 @@ describe('withSessionHeader', () => {
     setRequestWorkspace('');
     setSessionId(undefined);
     expect(withSessionHeader()).toEqual({});
+  });
+
+  test('工作区含中文时编成可放进请求头的值,且能还原', () => {
+    const workspace = '/Users/张三/项目';
+    setRequestWorkspace(workspace);
+    const headers = withSessionHeader();
+    expect(headers[WORKSPACE_HEADER]).toBe(`enc:${encodeURIComponent(workspace)}`);
+    expect(() => new Headers(headers)).not.toThrow();
+    expect(decodeWorkspaceHeader(headers[WORKSPACE_HEADER])).toBe(workspace);
+  });
+
+  test('旧客户端的原样工作区头仍能读;坏掉的编码退回原值', () => {
+    expect(decodeWorkspaceHeader('/ws/张三')).toBe('/ws/张三');
+    expect(decodeWorkspaceHeader('enc:%E5')).toBe('enc:%E5');
+    expect(decodeWorkspaceHeader('')).toBeUndefined();
   });
 
   test('空白/非字符串语言不写头', () => {

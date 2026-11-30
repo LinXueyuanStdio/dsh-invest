@@ -244,6 +244,11 @@ function revisionOf(payload: unknown): number | undefined {
   return undefined;
 }
 
+/** 与核心 `shared/session.ts` 的 `enc:` 前缀一致:请求头只接受 ISO-8859-1。 */
+function workspaceHeader(value: string): string {
+  return /^[\x20-\x7E]*$/.test(value) ? value : `enc:${encodeURIComponent(value)}`;
+}
+
 /**
  * 造一个客户端 API。
  * @param options - fetch、会话与路由前缀。
@@ -257,7 +262,7 @@ export function createWatchlistApi(options: WatchlistApiOptions): WatchlistApi {
     return {
       ...extra,
       ...(sessionId === undefined || sessionId === '' ? {} : { 'x-dsh-invest-session': sessionId }),
-      ...(workspace === undefined || workspace === '' ? {} : { 'x-dsh-invest-workspace': workspace }),
+      ...(workspace === undefined || workspace === '' ? {} : { 'x-dsh-invest-workspace': workspaceHeader(workspace) }),
     };
   };
   const query = (scope: WatchlistScopeKind, extra = ''): string =>

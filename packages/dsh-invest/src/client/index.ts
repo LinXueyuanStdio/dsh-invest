@@ -76,6 +76,7 @@ import { applyViewRequest } from './view-request.ts';
 export { AnimatePresence, LayoutGroup, MotionConfig, motion, useReducedMotion } from './pages/motion.ts';
 export { PageHeader } from './pages/page-header.tsx';
 export type { PageHeaderProps } from './pages/page-header.tsx';
+export { withSessionHeader } from './session.ts';
 import { setCurrentInvestService } from './invest/current.ts';
 import { setWatchlistPanelProvider } from './invest/panel-host.ts';
 import { setPageInvest } from './invest/page-link.ts';

@@ -64,6 +64,15 @@ describe('读文档', () => {
     expect(empty.calls[0]?.init?.headers).not.toHaveProperty('x-dsh-invest-workspace');
   });
 
+  it('工作区含中文时按 enc: 编码', async () => {
+    const fetch = fakeFetch(() => response(200, { document: { revision: 0 }, source: 'default' }));
+    const workspace = '/Users/张三/项目';
+    await createWatchlistApi({ fetcher: fetch.fetcher, workspace: () => workspace }).read('workspace');
+    expect(fetch.calls[0]?.init?.headers).toMatchObject({
+      'x-dsh-invest-workspace': `enc:${encodeURIComponent(workspace)}`,
+    });
+  });
+
   it('revision 缺失时从 document 取;未知 source 归为 file', async () => {
     const fetch = fakeFetch(() => response(200, { document: { revision: 9 }, source: 'weird' }));
     const api = createWatchlistApi({ fetcher: fetch.fetcher });

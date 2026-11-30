@@ -7,6 +7,7 @@
  * @module dsh-invest-me/client/runtime
  */
 
+import { withSessionHeader } from 'dsh-invest/client';
 import type { RuntimeSnapshot } from 'dsh-invest/client/service';
 import type { Translate } from './i18n.ts';
 
@@ -14,7 +15,7 @@ import type { Translate } from './i18n.ts';
 export async function readRuntimeInfo(signal?: AbortSignal): Promise<RuntimeSnapshot> {
   const response = await fetch('/dsh-invest/runtime', {
     method: 'GET',
-    headers: { accept: 'application/json' },
+    headers: withSessionHeader({ accept: 'application/json' }),
     ...(signal === undefined ? {} : { signal }),
   });
   if (!response.ok) throw new Error(`runtime-http-${String(response.status)}`);

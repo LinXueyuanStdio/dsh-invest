@@ -14,6 +14,7 @@ import {
   type WatchlistResponseLike,
 } from '../../../src/host/watchlist/routes.ts';
 import { createEmptyWatchlist } from '../../../src/host/watchlist/shape.ts';
+import { encodeWorkspaceHeader } from '../../../src/shared/session.ts';
 import type {
   WatchlistCommit,
   WatchlistHostService,
@@ -196,6 +197,18 @@ describe('GET /watchlist', () => {
       { service: service(), resolveScope: async (hints) => { seen = hints; return { kind: 'global' }; } },
     );
     expect(seen).toEqual({ wantsGlobal: false, sessionId: 's-1', workspace: '/ws/a' });
+  });
+
+  it('编码过的工作区头(中文路径)还原后再交给作用域解析', async () => {
+    let seen: { wantsGlobal: boolean; sessionId?: string; workspace?: string } | undefined;
+    const res = response();
+    await handleWatchlistRoute(
+      request({ headers: { 'x-dsh-invest-workspace': encodeWorkspaceHeader('/ws/张三') } }),
+      res,
+      '/watchlist',
+      { service: service(), resolveScope: async (hints) => { seen = hints; return { kind: 'global' }; } },
+    );
+    expect(seen).toEqual({ wantsGlobal: false, workspace: '/ws/张三' });
   });
 
   it('作用域解析失败 → 503', async () => {

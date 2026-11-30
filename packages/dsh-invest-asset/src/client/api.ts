@@ -279,6 +279,11 @@ function codeOf(payload: unknown, fallback: string): string {
   return text(record?.['code']) ?? fallback;
 }
 
+/** 与核心 `shared/session.ts` 的 `enc:` 前缀一致:请求头只接受 ISO-8859-1。 */
+function workspaceHeader(value: string): string {
+  return /^[\x20-\x7E]*$/.test(value) ? value : `enc:${encodeURIComponent(value)}`;
+}
+
 /** 5xx / 限流 / 网络错误才值得让用户点重试。 */
 function retryableStatus(status: number): boolean {
   return status === 0 || status === 408 || status === 429 || status >= 500;
@@ -301,7 +306,7 @@ export function createAssetApi(options: AssetApiOptions = {}): AssetApi {
     return {
       accept: 'application/json',
       ...(sessionId === undefined || sessionId === '' ? {} : { 'x-dsh-invest-session': sessionId }),
-      ...(workspace === undefined || workspace === '' ? {} : { 'x-dsh-invest-workspace': workspace }),
+      ...(workspace === undefined || workspace === '' ? {} : { 'x-dsh-invest-workspace': workspaceHeader(workspace) }),
     };
   };
 

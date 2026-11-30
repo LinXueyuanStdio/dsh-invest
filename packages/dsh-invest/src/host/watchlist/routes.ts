@@ -23,7 +23,7 @@
  * @module dsh-invest/host/watchlist/routes
  */
 
-import { SESSION_HEADER, WORKSPACE_HEADER } from '../../shared/session.ts';
+import { SESSION_HEADER, WORKSPACE_HEADER, decodeWorkspaceHeader } from '../../shared/session.ts';
 import { isQuoteFieldId } from '../../shared/invest/quote.ts';
 import type { WatchlistFieldDecl } from '../../shared/watchlist-fields.ts';
 import {
@@ -101,9 +101,7 @@ function hintsOf(req: WatchlistRequestLike, url: URL): WatchlistScopeHints {
   const raw = firstHeader(req.headers?.[SESSION_HEADER]);
   const sessionId = typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : undefined;
   const rawWorkspace = firstHeader(req.headers?.[WORKSPACE_HEADER]);
-  const workspace = typeof rawWorkspace === 'string' && rawWorkspace.trim() !== ''
-    ? rawWorkspace.trim()
-    : undefined;
+  const workspace = decodeWorkspaceHeader(rawWorkspace);
   return {
     ...(sessionId === undefined ? {} : { sessionId }),
     ...(workspace === undefined ? {} : { workspace }),

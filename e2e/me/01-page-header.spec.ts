@@ -38,6 +38,7 @@ test.describe('US-91 「我的」二级页共用一套页头', () => {
   test('四条二级页都是图标返回键 + 同一个标题类', async ({ page }, testInfo) => {
     test.setTimeout(120_000);
     await openMe(page);
+    await page.getByText(/Could not save chart appearance|外观设置未能保存/).waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => undefined);
     await page.screenshot({ path: testInfo.outputPath('me-list.png'), fullPage: true });
 
     for (const id of DETAIL_ENTRIES) {
@@ -63,6 +64,7 @@ test.describe('US-91 「我的」二级页共用一套页头', () => {
         await stack.locator('[data-testid="about-runtime"]').scrollIntoViewIfNeeded();
         await page.waitForTimeout(200);
         await stack.screenshot({ path: testInfo.outputPath('me-about-runtime.png') });
+        await stack.locator('.dsh-invest-page-stack-body').evaluate((node) => { node.scrollTop = 0; });
       }
       const facts = await headerFacts(page);
       expect(facts.position).toBe('sticky');
@@ -86,6 +88,7 @@ test.describe('US-91 「我的」二级页共用一套页头', () => {
     test.setTimeout(120_000);
     await page.emulateMedia({ colorScheme: 'dark' });
     await openMe(page);
+    await page.getByText(/Could not save chart appearance|外观设置未能保存/).waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => undefined);
 
     for (const id of DETAIL_ENTRIES) {
       await openMeEntry(page, id);
