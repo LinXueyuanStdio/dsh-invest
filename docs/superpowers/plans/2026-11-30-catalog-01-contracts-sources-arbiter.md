@@ -223,7 +223,7 @@ git commit -m "feat(catalog): register manifest and lake catalog sources"
 **Files:**
 - Modify: `packages/dsh-invest/src/host/invest/scenes/select.ts:36-49,192-208`
 - Modify: `packages/dsh-invest/src/host/invest/scenes/score.ts`（只加导出注释，不改 `scoreOf`）
-- Test: `packages/dsh-invest/tests/host/invest/scenes/select.spec.ts`（追加用例）
+- Test: `packages/dsh-invest/tests/host/scenes/select.spec.ts`（追加用例）
 
 **Interfaces:**
 - `CandidateInput` 新增 `readonly prior?: number`（缺省 1）。
@@ -248,7 +248,7 @@ it('prior 缺省为 1', () => {
 
 - [ ] **Step 2: 跑测试确认失败**
 
-Run: `pnpm --filter dsh-invest exec vitest run tests/host/invest/scenes/select.spec.ts`
+Run: `pnpm --filter dsh-invest exec vitest run tests/host/scenes/select.spec.ts`
 Expected: 新用例 FAIL（`prior` 不生效）。
 
 - [ ] **Step 3: 实现**
@@ -262,7 +262,7 @@ Run: 同上。Expected: PASS，原有 scene 用例不回归。
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/dsh-invest/src/host/invest/scenes/select.ts packages/dsh-invest/tests/host/invest/scenes/select.spec.ts
+git add packages/dsh-invest/src/host/invest/scenes/select.ts packages/dsh-invest/tests/host/scenes/select.spec.ts
 git commit -m "feat(scenes): support per-candidate utility prior"
 ```
 
@@ -341,5 +341,5 @@ git commit -m "feat(catalog): arbitrate catalog sources with scene utility"
 ## 完成标准
 
 - `pnpm --filter dsh-invest run typecheck` 通过（本计划改动的文件）。
-- `pnpm --filter dsh-invest exec vitest run tests/shared/invest/catalog.spec.ts tests/host/catalog/slots.spec.ts tests/host/catalog/sources.spec.ts tests/host/catalog/arbiter.spec.ts tests/host/invest/scenes/select.spec.ts` 全绿。
+- `pnpm --filter dsh-invest exec vitest run tests/shared/invest/catalog.spec.ts tests/host/catalog/slots.spec.ts tests/host/catalog/sources.spec.ts tests/host/catalog/arbiter.spec.ts tests/host/scenes/select.spec.ts` 全绿。
 - 01 的接口与 00-index 一致；02–05 可以直接按名字引用。

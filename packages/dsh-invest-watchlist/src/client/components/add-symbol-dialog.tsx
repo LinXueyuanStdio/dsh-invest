@@ -766,32 +766,23 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
     });
   }, [applyWarming, mode, props.api, query]);
 
-  /* 索引模式:预热期间轮询进度;新行出现时刷新第 0 页,预热结束再重取已加载的页。 */
+  /* 索引模式:监听核心的 catalog DOM 事件;换代/提交后刷新页,不再轮询。 */
   useEffect(() => {
-    if (mode !== 'index' || warming?.running !== true) return undefined;
-    const timer = setInterval(() => {
+    if (mode !== 'index') return undefined;
+    const onEvent = (raw: Event): void => {
+      const event = (raw as CustomEvent).detail as { type?: string } | undefined;
+      if (event?.type !== 'revision') return;
       void (async () => {
-        const gen = generation.current;
         const status = await props.api.catalogStatus();
-        if (!alive.current || gen !== generation.current) return;
-        if (!status.ok) return;
-        const before = warmingRef.current;
-        const after = status.warming;
-        const fingerprint = `${status.index.rows}|${status.index.venues.length}|${after?.done ?? 0}|${after?.failed ?? 0}`;
-        const finished = before?.running === true && after?.running !== true;
-        applyWarming(after);
-        if (finished) {
-          // 这一轮索引建完:把已经加载的那几页整段重取,新行一次补进来。
-          void refreshLoadedPages();
-        } else if (fingerprint !== fingerprintRef.current) {
-          fingerprintRef.current = fingerprint;
-          void refreshFirstPage();
-        }
-        if (after?.running !== true) warmLongTail();
+        if (!alive.current) return;
+        if (status.ok) applyWarming(status.warming);
+        void refreshLoadedPages();
+        warmLongTail();
       })();
-    }, 1_200);
-    return () => { clearInterval(timer); };
-  }, [applyWarming, mode, props.api, refreshFirstPage, refreshLoadedPages, warmLongTail, warming?.running]);
+    };
+    window.addEventListener('dsh-invest:catalog', onEvent);
+    return () => { window.removeEventListener('dsh-invest:catalog', onEvent); };
+  }, [applyWarming, mode, props.api, refreshLoadedPages, warmLongTail]);
 
   /* 旧路径:输入两个字符就补长尾源;首屏不等它们。 */
   useEffect(() => {

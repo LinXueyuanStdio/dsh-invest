@@ -97,6 +97,8 @@ import { installWsCarrier } from './ws-carrier.ts';
 import { createMuxTransport } from './mux/transport.ts';
 import { carrierSocketImpl } from './ws-carrier.ts';
 import { createMuxClient } from './mux/client.ts';
+import { createMuxCatalogPort } from './mux/catalog.ts';
+import { installCatalogEventPort } from './catalog-events.ts';
 import { createMuxNeedTransport, installNeedTransport } from './mux/needs.ts';
 import { createMuxChannelLane, installMuxChannelLane } from './mux/lane.ts';
 import {
@@ -580,6 +582,9 @@ export function apply(ctx: ClientCtx): void {
         ? undefined
         : installMuxChannelLane(createMuxChannelLane(transport));
       const mux = transport === undefined ? undefined : createMuxClient({ transport });
+      const removeCatalogPort = mux === undefined
+        ? undefined
+        : installCatalogEventPort(createMuxCatalogPort(mux));
       const removeNeedTransport = mux === undefined
         ? undefined
         : installNeedTransport(() => createMuxNeedTransport(mux));
@@ -615,6 +620,7 @@ export function apply(ctx: ClientCtx): void {
       if (mux !== undefined) visibilityDoc?.addEventListener?.('visibilitychange', onVisibility);
       return () => {
         visibilityDoc?.removeEventListener?.('visibilitychange', onVisibility);
+        removeCatalogPort?.();
         removeNeedTransport?.();
         removeQuotesPort?.();
         removeExecutorPort?.();
@@ -1177,3 +1183,6 @@ function InvestTabTitle(localeSource: LocaleSource, titleKey: string, icon: Reac
  * 因为「隐藏就停」这条纪律必须只有一处实现。
  */
 export { observePanelVisibility, type PanelVisibility } from './panel-visibility.ts';
+
+export { subscribeCatalogEvents } from './catalog-events.ts';
+export type { CatalogEvent } from '../shared/invest/catalog.ts';
