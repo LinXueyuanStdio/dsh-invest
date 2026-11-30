@@ -16,3 +16,5 @@ export * from './validation.ts';
 export * from './errors.ts';
 
 export type { SocketLike } from './manifest.ts';
+
+export * from './catalog.ts';
