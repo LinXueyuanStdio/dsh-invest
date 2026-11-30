@@ -2736,7 +2736,10 @@ describe('批量加入', () => {
     }];
     indexRows = 2;
     warming = { running: false, total: 2, done: 2, failed: 0, pending: 0, active: 0 };
-    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 1_500); }); });
+    await flush(async () => {
+      window.dispatchEvent(new CustomEvent('dsh-invest:catalog', { detail: { type: 'revision', revision: 2 } }));
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
+    });
     expect(document.body.textContent).toContain('BBB');
     // 旧行还在、勾选还在:刷新只 diff 新增行,不重建列表。
     expect(document.body.textContent).toContain('AAA');

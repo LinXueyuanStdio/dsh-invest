@@ -10,11 +10,11 @@
  */
 
 import { dedupeSymbols, type SymbolRow } from './chart/symbol-search/model.ts';
-import { readCatalog, warmingOf, type CatalogWarming } from './chart/symbol-search/catalog.ts';
+import { readCatalog, type CatalogWarming } from './chart/symbol-search/catalog.ts';
 import { createSymbolSearch } from './chart/symbol-search/dialog.ts';
 import { reportToHost } from './diagnostics.ts';
 import type { Translate } from './i18n.ts';
-import { withSessionHeader } from './session.ts';
+import { subscribeCatalogEvents } from './catalog-events.ts';
 
 /** 一次选择需要的上下文。 */
 export interface SymbolPickerOptions {
@@ -96,7 +96,7 @@ export function openSymbolPicker(options: SymbolPickerOptions): Promise<string |
   let rows: readonly SymbolRow[] = [];
   let failed = false;
   let warming: CatalogWarming | undefined;
-  let poll: ReturnType<typeof setInterval> | undefined;
+  let stopEvents: (() => void) | undefined;
   let search: ReturnType<typeof createSymbolSearch> | undefined;
   let closed = false;
   let settled = false;
@@ -105,31 +105,9 @@ export function openSymbolPicker(options: SymbolPickerOptions): Promise<string |
   const finish = (value: string | undefined): void => {
     if (settled) return;
     settled = true;
+    stopEvents?.();
     resolvePick?.(value);
   };
-  function stopPoll(): void {
-    if (poll === undefined) return;
-    clearInterval(poll);
-    poll = undefined;
-  }
-  function startPoll(): void {
-    if (poll !== undefined || warming?.running !== true) return;
-    const doFetch = options.fetch ?? ((input: string, init?: RequestInit) => fetch(input, init));
-    poll = setInterval(() => {
-      void (async () => {
-        try {
-          const response = await doFetch('/dsh-invest/catalog/status', { headers: withSessionHeader() });
-          if (!response.ok) return;
-          const body = await response.json() as Record<string, unknown>;
-          if (warmingOf(body['warming'])?.running === true) return;
-          stopPoll();
-          await load();
-        } catch {
-          /* 下一拍再试 */
-        }
-      })();
-    }, 1_500);
-  }
   async function load(): Promise<void> {
     failed = false;
     try {
@@ -143,8 +121,6 @@ export function openSymbolPicker(options: SymbolPickerOptions): Promise<string |
       reportToHost('ui.symbol_picker', { message: error instanceof Error ? error.message : String(error) });
     }
     if (closed) return;
-    if (warming?.running === true) startPoll();
-    else stopPoll();
     search?.refresh();
   }
   const ready = load();
@@ -173,11 +149,15 @@ export function openSymbolPicker(options: SymbolPickerOptions): Promise<string |
         return;
       }
       closed = true;
-      stopPoll();
       finish(undefined);
     },
     warn: (message) => { reportToHost('ui.symbol_picker', { message }); },
   });
+  stopEvents = subscribeCatalogEvents((event) => {
+    if (event.type === 'revision' || (event.type === 'slot' && event.slot === options.venue)) {
+      void load();
+    }
+  }, options.venue);
   search.open();
   return picked;
 }

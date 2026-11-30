@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { openSymbolPicker } from '../../src/client/symbol-picker.ts';
+import { installCatalogEventPort } from '../../src/client/catalog-events.ts';
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -156,11 +157,19 @@ it('预热完成后自动补全并隐藏提示', async () => {
       }),
     };
   }) as unknown as typeof fetch;
+  const listeners = new Set<(event: unknown) => void>();
+  const removePort = installCatalogEventPort({
+    subscribe(_slot, listener) {
+      listeners.add(listener as (event: unknown) => void);
+      return () => listeners.delete(listener as (event: unknown) => void);
+    },
+  });
   const picked = openSymbolPicker({ venue: 'binance', kind: 'spot', t: (key) => key, fetch: doFetch });
   await waitForRows();
   expect(document.querySelectorAll('.dsh-invest-symbol-search-row')).toHaveLength(1);
   expect((document.querySelector('.dsh-invest-symbol-search-notice') as HTMLElement).hidden).toBe(false);
   warmed = true;
+  for (const listener of listeners) listener({ type: 'revision', revision: 2 });
   for (let attempt = 0; attempt < 60; attempt += 1) {
     if (document.querySelectorAll('.dsh-invest-symbol-search-row').length === 2) break;
     await new Promise((resolve) => { setTimeout(resolve, 50); });
@@ -169,4 +178,5 @@ it('预热完成后自动补全并隐藏提示', async () => {
   expect((document.querySelector('.dsh-invest-symbol-search-notice') as HTMLElement).hidden).toBe(true);
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   await expect(picked).resolves.toBeUndefined();
+  removePort();
 });
