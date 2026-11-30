@@ -1,18 +1,23 @@
 # Catalog 实施状态
 
-**最后更新：** 2026-11-30（计划落盘，未开始）
+**最后更新：** 2026-11-30（核心实现已落地，验收收尾）
 
 ## 当前
 
-- 当前 Task：无（计划刚写完）
-- 下一步：执行 [`01-contracts-sources-arbiter.md`](./2026-11-30-catalog-01-contracts-sources-arbiter.md) Task 1
-- 已知偏差：无
-- 最近验收：未开始
+- 当前 Task：05 Task 3（100k 性能门）、Task 4（崩溃/多进程真实验收）、Task 6（文档/CHANGELOG）
+- 下一步：补 `catalogSymbols`/lake 的单测，跑性能与离线门，再跑 `check:all`
+- 已知偏差：图表/票据/自选已去轮询；home 搜索仍只读一次；apply/handler 有 3 个与本改动无关的既有断言失败（dataset/scene 计数、自选 quote 文案）
+- 最近验收：`vitest run tests/host/catalog tests/host/feed tests/host/lake` 842 passed；`typecheck` 通过；`build` 通过
 
 ## 已完成
 
 - [x] 设计文档 `docs/catalog/index.html`（SQLite 热库/冷库，无 Parquet）
 - [x] 00–05 计划文件
+- [x] 01 契约/slot/source/arbiter
+- [x] 02 SQLite 热库/冷库/generation/GC
+- [x] 03 Coordinator/Service/HTTP/mux/装配
+- [x] 04 feed/lake 读快照、客户端去轮询、旧模块删除
+- [x] 05 静态种子 caps
 
 ## 执行日志
 
