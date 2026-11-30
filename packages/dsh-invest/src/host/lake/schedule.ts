@@ -1,7 +1,7 @@
 /**
  * 把行情湖的同步循环投影成一条「应用内置」定时任务声明。
  *
- * 调度仍由 {@link LakeRuntime} 的 60s timer 驱动；这里只读下一拍与上一拍结果。
+ * 调度仍由 {@link LakeRuntime} 的 5 分钟兜底 timer 与即时 kick 驱动；这里只读下一拍与上一拍结果。
  *
  * @module dsh-invest/host/lake/schedule
  */
@@ -18,8 +18,8 @@ import type { LakeRuntime } from './index.ts';
 
 const TITLE: LocalizedText = { zh: '行情湖同步', en: 'Market lake sync' };
 const CADENCE: LocalizedText = {
-  zh: '每分钟检查一次下载缺口',
-  en: 'Checks download gaps every minute',
+  zh: '新 Intent / 重试立即触发，5 分钟兜底',
+  en: 'Kicked by new intents and retries; 5-minute fallback',
 };
 
 /** 造一条行情湖同步的声明。 */
