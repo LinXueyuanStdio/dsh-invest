@@ -170,6 +170,9 @@ test.describe('图表的手机 chrome', () => {
     for (const item of phone.mobileItems.filter((one) => !one.hidden)) {
       expect(item.h, item.label ?? 'item').toBeGreaterThanOrEqual(44);
     }
+    // 底栏的 symbol 格要贴显示名/裸 ticker：Vela 写的是 parseSymbol().ticker，
+    // 三段式标的（BINANCE:spot:BTC/USDT）漏改就会露出 `spot:` 市场段。
+    await expect(bar.locator('.vela-mb-symbol')).not.toContainText(':');
 
     await page.screenshot({ path: testInfo.outputPath('chart-mobile-390.png') });
 
