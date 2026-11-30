@@ -175,12 +175,9 @@ export function createKalshiHistory(options: HistoryOptions = {}): HistoryFacet 
       pageSize: HISTORY_PAGE_SIZE,
       // 预测市场没有复权：价格就是概率本身。
       adjust: ['none'],
-      /*
-       * Kalshi 与 Polymarket 虽然同属 `prediction` 市场键，但**标的完全不重叠**
-       * （ticker 语法互不认），任何一方都答不了另一方的请求。放进同一个选源分组
-       * 会让「谁更可靠」变成跨标的的比较，所以单独一组。
-       */
-      planes: { prediction: 'prediction:kalshi' },
+      // 预测市场共用一个平面：两家 ticker 语法互不认，同一请求不会同时命中，
+      // 拆成两家只会多出一个没有比较意义的场景。
+      planes: { prediction: 'prediction' },
     },
     async fetch(q: HistoryQuery, port) {
       const ticker = parseTicker(q.series.symbol);
