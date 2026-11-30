@@ -3648,7 +3648,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
               executorSessionId: row.sessionId,
               ...(detail?.strategyId === undefined ? {} : { strategyId: detail.strategyId }),
               createdAt: row.createdAt,
-              accounts: view.accounts,
+              accounts: view.accounts.map((account) => ({
+                ...account,
+                ...(detail?.header.accounts.find((entry) => entry.accountId === account.accountId)?.initialCash === undefined
+                  ? {}
+                  : { initialCash: detail.header.accounts.find((entry) => entry.accountId === account.accountId)!.initialCash }),
+              })),
               positions: view.positions,
               fills: view.fills,
             });

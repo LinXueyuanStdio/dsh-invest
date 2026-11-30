@@ -65,7 +65,7 @@ describe('组合视图', () => {
         executorSessionId: 'es-1',
         strategyId: 'pf1',
         createdAt: 900,
-        accounts: [{ accountId: 'paper:es-1:1', executorId: 'paper:binance:spot', mode: 'paper', venue: 'binance' }],
+        accounts: [{ accountId: 'paper:es-1:1', executorId: 'paper:binance:spot', mode: 'paper', venue: 'binance', equity: '110', initialCash: 100 }],
         positions: [{ accountId: 'paper:es-1:1', instrument: 'BTC/USDT', qty: '1', avg: '100', mark: '110', notional: '110' }],
         fills: [{ accountId: 'paper:es-1:1', instrument: 'BTC/USDT', side: 'buy' as const, qty: '1', price: '100', fee: '1', time: 950 }],
       }],
@@ -77,6 +77,7 @@ describe('组合视图', () => {
     expect(strategy.realizedPnl).toBe(-1);
     const positions = await runtime.accountPositions('paper:es-1:1');
     expect(positions).toMatchObject([{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 110, notional: 110 }]);
+    await expect(runtime.accountSummary('paper:es-1:1', 'es-1')).resolves.toMatchObject({ equity: 110, positionsValue: 110, cash: 0, pnl: 10, startingEquity: 100 });
     const nav = await runtime.strategyNav('pf1');
     expect(nav.points.length).toBeGreaterThan(0);
   });

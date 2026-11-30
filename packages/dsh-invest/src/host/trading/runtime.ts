@@ -193,6 +193,8 @@ export interface ExecutorProjection {
     readonly executorId: string;
     readonly mode: string;
     readonly venue: string;
+    readonly equity?: string | null;
+    readonly initialCash?: number;
   }[];
   readonly positions: readonly {
     readonly accountId: string;
@@ -1972,6 +1974,31 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     },
 
     async accountSummary(accountId, executorSessionId) {
+      const projections = await options.executorSessions?.() ?? [];
+      const latest = projections
+        .filter((projection) => projection.accounts.some((entry) => entry.accountId === accountId))
+        .filter((projection) => executorSessionId === undefined || projection.executorSessionId === executorSessionId)
+        .sort((left, right) => right.createdAt - left.createdAt)[0];
+      if (latest !== undefined) {
+        const entry = latest.accounts.find((item) => item.accountId === accountId)!;
+        const positions = latest.positions.filter((position) => position.accountId === accountId);
+        const positionsValue = positions.reduce((sum, position) => {
+          const qty = Number(position.qty);
+          const mark = position.mark === undefined ? Number(position.avg) : Number(position.mark);
+          const notional = position.notional === undefined ? qty * mark : Number(position.notional);
+          return sum + (Number.isFinite(notional) ? notional : 0);
+        }, 0);
+        const equity = entry.equity === undefined || entry.equity === null ? positionsValue : Number(entry.equity);
+        const startingEquity = entry.initialCash;
+        return {
+          cash: equity - positionsValue,
+          positionsValue,
+          equity: Number.isFinite(equity) ? equity : positionsValue,
+          pnl: startingEquity === undefined ? 0 : (Number.isFinite(equity) ? equity : positionsValue) - startingEquity,
+          dayPnl: 0,
+          ...(startingEquity === undefined ? {} : { startingEquity }),
+        };
+      }
       const account = await accountById(accountId);
       if (account === undefined) throw new Error('account-not-found');
       // 指定了 Executor Session 就看那条 Executor Session 的账本；paper 的现金/持仓按 Executor Session 存。
