@@ -106,6 +106,11 @@ export interface SymbolCatalogRow {
   readonly base?: string;
   readonly quote?: string;
   readonly name?: string;
+  /** 预测市场的事件与结果轴。 */
+  readonly eventId?: string;
+  readonly eventTitle?: string;
+  readonly outcomeIndex?: number;
+  readonly price?: number;
 }
 
 /** 目录预热进度。 */
@@ -197,6 +202,11 @@ export interface SymbolSearchEntry {
   readonly base: string;
   readonly quote: string;
   readonly name?: string;
+  /** 预测市场:事件 id / 标题 / outcome 下标 / 概率(0..1)。 */
+  readonly eventId?: string;
+  readonly eventTitle?: string;
+  readonly outcomeIndex?: number;
+  readonly price?: number;
   /** 源的声明顺序;只用于让代表条目稳定,不显示。 */
   readonly sourceOrder?: number;
 }
@@ -205,7 +215,28 @@ export interface SymbolSearchEntry {
 interface CatalogSymbol {
   readonly base: string;
   readonly name?: string;
+  readonly eventId?: string;
+  readonly eventTitle?: string;
   readonly entries: readonly SymbolSearchEntry[];
+}
+
+/** 列表主文案:预测市场用事件标题,股票用名称,都没有才退回代码。 */
+function displayNameOf(symbol: CatalogSymbol): string {
+  return symbol.eventTitle ?? symbol.name ?? symbol.base;
+}
+
+/** 预测市场一个 outcome 的名字:`问题 · outcome` 只留后半段。 */
+function outcomeLabelOf(entry: SymbolSearchEntry): string {
+  const name = entry.name?.trim() ?? '';
+  const parts = name.split(' · ');
+  const label = parts.length > 1 ? parts[parts.length - 1]!.trim() : name;
+  return label !== '' ? label : entry.ticker;
+}
+
+/** 预测市场的概率(目录给 0..1;兼容上游给百分数)。 */
+function probabilityOf(entry: SymbolSearchEntry): number | undefined {
+  if (entry.price === undefined || !Number.isFinite(entry.price)) return undefined;
+  return entry.price > 1 ? entry.price / 100 : entry.price;
 }
 
 /** 添加一条标的(多选模式的提交项)。 */
@@ -409,6 +440,10 @@ function entryOf(
     readonly base?: string;
     readonly quote?: string;
     readonly name?: string;
+    readonly eventId?: string;
+    readonly eventTitle?: string;
+    readonly outcomeIndex?: number;
+    readonly price?: number;
   },
 ): SymbolSearchEntry {
   const description = row.description?.trim() ?? '';
@@ -433,6 +468,10 @@ function entryOf(
     ...(name !== undefined && name !== ''
       ? { name }
       : paired || description === '' ? {} : { name: description }),
+    ...(row.eventId === undefined ? {} : { eventId: row.eventId }),
+    ...(row.eventTitle === undefined ? {} : { eventTitle: row.eventTitle }),
+    ...(row.outcomeIndex === undefined ? {} : { outcomeIndex: row.outcomeIndex }),
+    ...(row.price === undefined ? {} : { price: row.price }),
     ...(source.order === undefined ? {} : { sourceOrder: source.order }),
   };
 }
@@ -1074,20 +1113,26 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     const ordered = [...catalog].sort((a, b) => (a.sourceOrder ?? Number.MAX_SAFE_INTEGER)
       - (b.sourceOrder ?? Number.MAX_SAFE_INTEGER) || a.ticker.localeCompare(b.ticker));
     for (const entry of ordered) {
-      const key = entry.base.toUpperCase();
+      const key = entry.eventId === undefined
+        ? entry.base.toUpperCase()
+        : `event:${entry.venue}:${entry.eventId}`;
       const list = byBase.get(key);
       if (list === undefined) byBase.set(key, [entry]);
       else list.push(entry);
     }
     return [...byBase.values()]
-      .map((entries): CatalogSymbol => ({
-        base: entries[0]!.base,
-        ...(entries.find((entry) => entry.name !== undefined)?.name === undefined
-          ? {}
-          : { name: entries.find((entry) => entry.name !== undefined)!.name }),
-        entries,
-      }))
-      .sort((a, b) => a.base.localeCompare(b.base));
+      .map((entries): CatalogSymbol => {
+        const event = entries.find((entry) => entry.eventId !== undefined);
+        const name = event?.eventTitle ?? entries.find((entry) => entry.name !== undefined)?.name;
+        return {
+          base: event?.eventId === undefined ? entries[0]!.base : `event:${event.venue}:${event.eventId}`,
+          ...(name === undefined ? {} : { name }),
+          ...(event?.eventId === undefined ? {} : { eventId: event.eventId }),
+          ...(event?.eventTitle === undefined ? {} : { eventTitle: event.eventTitle }),
+          entries,
+        };
+      })
+      .sort((a, b) => (a.name ?? a.base).localeCompare(b.name ?? b.base));
   }, [catalog]);
 
   const filtered = useMemo(() => {
@@ -1097,6 +1142,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       if (star && !symbol.entries.some((entry) => watchlistIds.has(entry.instrumentId))) return false;
       if (tab !== 'all' && !symbol.entries.some((entry) => tabVenueSet.has(entry.venue))) return false;
       if (needle === '') return true;
+      if ((symbol.name ?? '').toUpperCase().includes(needle)) return true;
       return symbol.entries.some((entry) =>
         entry.ticker.toUpperCase().includes(needle)
         || entry.base.toUpperCase().includes(needle)
@@ -1107,7 +1153,9 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   }, [symbols, query, tab, tabVenues, star, watchlistIds]);
 
   const focusedSymbol = filtered.find((one) => one.base === focused) ?? filtered[0];
-  const venueRows = focusedSymbol?.entries ?? [];
+  const venueRows = focusedSymbol === undefined
+    ? []
+    : [...focusedSymbol.entries].sort((a, b) => (a.outcomeIndex ?? 0) - (b.outcomeIndex ?? 0));
 
   /* 筛选条件变了就回到列表头部:渲染窗口按新结果的头部算。 */
   useEffect(() => {
@@ -1211,6 +1259,20 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
       const primary = primaryOf(symbol);
       if (primary !== undefined) toggle(primary.instrumentId);
     }
+  };
+
+  /** 预测事件行:勾选/取消该 event 的全部 outcome。 */
+  const toggleEvent = (symbol: CatalogSymbol): void => {
+    const ids = symbol.entries.map((entry) => entry.instrumentId);
+    const allSelected = ids.every((id) => selected.has(id) || existingIds.has(id));
+    setSelected((current) => {
+      const next = new Set(current);
+      for (const id of ids) {
+        if (allSelected) next.delete(id);
+        else if (!existingIds.has(id)) next.add(id);
+      }
+      return next;
+    });
   };
 
   /** 单选模式:把一行交给调用方(首页打开详情,不在这里退栈/关窗)。 */
@@ -1501,7 +1563,15 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
               const primary = primaryOf(symbol);
               if (primary === undefined) return null;
               const quote = quoteOf(primary.instrumentId);
-              const checked = symbol.entries.some((entry) => selected.has(entry.instrumentId));
+              const checked = symbol.eventId === undefined
+                ? symbol.entries.some((entry) => selected.has(entry.instrumentId))
+                : symbol.entries.every((entry) => selected.has(entry.instrumentId) || existingIds.has(entry.instrumentId));
+              const topProbability = symbol.eventId === undefined
+                ? undefined
+                : symbol.entries.reduce<number | undefined>((best, entry) => {
+                  const value = probabilityOf(entry);
+                  return value !== undefined && (best === undefined || value > best) ? value : best;
+                }, undefined);
               return (
                 <div
                   key={symbol.base}
@@ -1515,19 +1585,29 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
                       disabled={existingIds.has(primary.instrumentId)}
                       aria-label={primary.ticker}
                       onClick={(event) => event.stopPropagation()}
-                      onChange={() => toggleSymbol(symbol)}
+                      onChange={() => symbol.eventId === undefined ? toggleSymbol(symbol) : toggleEvent(symbol)}
                     />
                   )}
                   <AssetMark entry={primary} iconFor={props.iconFor} />
                   <span className="dsh-invest-watchlist-add-name">
-                    <strong>{symbol.base}</strong>
-                    <small>{symbol.name ?? primary.venueLabel} · {t('add.venues', { n: symbol.entries.length })}</small>
+                    <strong>{displayNameOf(symbol)}</strong>
+                    <small>
+                      {symbol.eventId === undefined
+                        ? `${displayNameOf(symbol) === symbol.base ? '' : `${symbol.base} · `}${primary.venueLabel} · ${t('add.venues', { n: symbol.entries.length })}`
+                        : t('add.outcomes', { n: symbol.entries.length })}
+                    </small>
                   </span>
                   <Spark quote={quote} sparkFor={props.sparkFor} />
                   <span className="dsh-invest-watchlist-add-price">
-                    <strong>{quote === undefined ? '—' : priceText(quote.price)}</strong>
+                    <strong>
+                      {quote !== undefined
+                        ? priceText(quote.price)
+                        : topProbability === undefined ? '—' : `${Math.round(topProbability * 100)}%`}
+                    </strong>
                     <small className={quote === undefined ? 'is-flat' : quote.pct >= 0 ? 'is-up' : 'is-down'}>
-                      {quote === undefined ? '—' : `${quote.pct >= 0 ? '↑' : '↓'} ${Math.abs(quote.pct).toFixed(2)}%`}
+                      {quote !== undefined
+                        ? `${quote.pct >= 0 ? '↑' : '↓'} ${Math.abs(quote.pct).toFixed(2)}%`
+                        : topProbability === undefined ? '—' : t('add.chance')}
                     </small>
                   </span>
                   <span className="dsh-invest-watchlist-add-chevron" aria-hidden="true">›</span>
@@ -1565,18 +1645,27 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
                 <header className="dsh-invest-watchlist-add-detail-head">
                   <AssetMark entry={primaryOf(focusedSymbol)} base={focusedSymbol.base} size={44} iconFor={props.iconFor} />
                   <span>
-                    <strong>{focusedSymbol.base}</strong>
-                    <small>{focusedSymbol.name ?? primaryOf(focusedSymbol)?.venueLabel ?? ''}</small>
+                    <strong>{displayNameOf(focusedSymbol)}</strong>
+                    <small>
+                      {focusedSymbol.eventId === undefined
+                        ? `${focusedSymbol.base} · ${primaryOf(focusedSymbol)?.venueLabel ?? ''}`
+                        : primaryOf(focusedSymbol)?.venueLabel ?? ''}
+                    </small>
                   </span>
                 </header>
                 <div className="dsh-invest-watchlist-add-detail-meta">
-                  <span>{t('add.venues', { n: venueRows.length })}</span>
-                  <span>{t(pick ? 'pick.venuesHint' : 'add.venuesHint')}</span>
+                  <span>{t(focusedSymbol.eventId === undefined ? 'add.venues' : 'add.outcomes', { n: venueRows.length })}</span>
+                  <span>{t(focusedSymbol.eventId === undefined
+                    ? pick ? 'pick.venuesHint' : 'add.venuesHint'
+                    : pick ? 'pick.outcomesHint' : 'add.outcomesHint')}</span>
                 </div>
                 <div className="dsh-invest-watchlist-add-venues">
                   {venueRows.map((row) => {
                     const quote = quoteOf(row.instrumentId);
                     const checked = selected.has(row.instrumentId);
+                    const probability = row.eventId === undefined
+                      ? undefined
+                      : probabilityOf(row) ?? (quote !== undefined && quote.price <= 1 ? quote.price : undefined);
                     return (
                       <label
                         key={row.instrumentId}
@@ -1605,14 +1694,20 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
                         )}
                         <span className="dsh-invest-watchlist-add-venue-mark" aria-hidden="true">◆</span>
                         <span className="dsh-invest-watchlist-add-venue-name">
-                          <strong>{row.ticker}</strong>
+                          <strong>{row.eventId === undefined ? row.ticker : outcomeLabelOf(row)}</strong>
                           <small>{row.venueLabel}{row.quote === '' ? null : <em>{row.quote}</em>}</small>
                         </span>
                         <Spark quote={quote} sparkFor={props.sparkFor} />
                         <span className="dsh-invest-watchlist-add-price">
-                          <strong>{quote === undefined ? '—' : priceText(quote.price)}</strong>
-                          <small className={quote === undefined ? 'is-flat' : quote.pct >= 0 ? 'is-up' : 'is-down'}>
-                            {quote === undefined ? '—' : `${quote.pct >= 0 ? '↑' : '↓'} ${Math.abs(quote.pct).toFixed(2)}%`}
+                          <strong>
+                            {probability !== undefined
+                              ? `${Math.round(probability * 100)}%`
+                              : quote !== undefined ? priceText(quote.price) : '—'}
+                          </strong>
+                          <small className={probability !== undefined || quote === undefined ? 'is-flat' : quote.pct >= 0 ? 'is-up' : 'is-down'}>
+                            {probability !== undefined
+                              ? t('add.chance')
+                              : quote !== undefined ? `${quote.pct >= 0 ? '↑' : '↓'} ${Math.abs(quote.pct).toFixed(2)}%` : '—'}
                           </small>
                         </span>
                       </label>

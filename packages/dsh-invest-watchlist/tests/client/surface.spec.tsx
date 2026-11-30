@@ -2637,6 +2637,9 @@ describe('批量加入', () => {
     const mark = rows[0]?.querySelector('.dsh-invest-watchlist-asset-icon');
     expect(mark?.textContent).toBe('A');
     expect(mark?.classList.contains('mark-a-share')).toBe(true);
+    // 股票行优先显示名称,代码退到副行。
+    expect(rows[0]?.querySelector('.dsh-invest-watchlist-add-name strong')?.textContent).toBe('贵州茅台');
+    expect(rows[0]?.querySelector('.dsh-invest-watchlist-add-name small')?.textContent).toContain('600519');
 
     // tab 由源打平生成:All / A 股 / 加密;没有源的类别不画空 tab。
     const tabLabels = [...document.querySelectorAll('.dsh-invest-watchlist-add-tab')]
@@ -2646,6 +2649,49 @@ describe('批量加入', () => {
       DICT_EN['add.market.cn'],
       DICT_EN['add.market.crypto'],
     ]);
+    view.unmount();
+  });
+
+  it('预测市场按 event 聚合:一行一个事件,右侧列出 multi outcome', async () => {
+    const predictionRows = [
+      {
+        venue: 'polymarket', market: 'prediction', ticker: 'will-x-win', base: 'will-x-win',
+        description: 'Will X win? · Yes', eventId: 'e1', eventTitle: 'Will X win?', outcomeIndex: 0, price: 0.62,
+      },
+      {
+        venue: 'polymarket', market: 'prediction', ticker: 'will-x-win.1', base: 'will-x-win.1',
+        description: 'Will X win? · No', eventId: 'e1', eventTitle: 'Will X win?', outcomeIndex: 1, price: 0.38,
+      },
+    ];
+    const fake = makeFetch(baseDocument(), {
+      sources: [
+        { id: 'polymarket', label: { zh: 'Polymarket', en: 'Polymarket' }, assetClass: 'prediction', marketType: 'future', order: 0, venue: ENUMERABLE },
+      ],
+      catalog: {
+        search: (q, offset) => ({
+          ok: true, q, limit: 500, total: predictionRows.length,
+          rows: predictionRows.slice(offset, offset + 500),
+          warming: { running: false, total: 0, done: 0, failed: 0, pending: 0, active: 0 },
+        }),
+      },
+    });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'batch-add-button'));
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 500); }); });
+
+    const events = [...document.querySelectorAll('.dsh-invest-watchlist-add-row')];
+    expect(events).toHaveLength(1);
+    expect(events[0]?.querySelector('.dsh-invest-watchlist-add-name strong')?.textContent)
+      .toBe('Will X win?');
+    expect(events[0]?.textContent).toContain('2 outcomes');
+
+    const outcomes = [...document.querySelectorAll('.dsh-invest-watchlist-add-venue')];
+    expect(outcomes).toHaveLength(2);
+    expect(outcomes[0]?.textContent).toContain('Yes');
+    expect(outcomes[0]?.textContent).toContain('62%');
+    expect(outcomes[1]?.textContent).toContain('No');
+    expect(outcomes[1]?.textContent).toContain('38%');
     view.unmount();
   });
 

@@ -73,7 +73,10 @@ test('US-1 窄屏搜索:输入框在页头,市场 tab 单行横滑,venue 单选'
   // 市场 tab 单行横滑;右侧 venue 单选保留在可视区。
   const tabScroll = stack.locator('.dsh-invest-watchlist-add-tab-scroll');
   await expect(tabScroll).toBeVisible();
-  expect(await tabScroll.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+  await expect.poll(
+    () => tabScroll.evaluate((element) => element.scrollWidth > element.clientWidth),
+    { timeout: 15_000 },
+  ).toBe(true);
   await tabScroll.evaluate((element) => { element.scrollLeft = 180; });
   expect(await tabScroll.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
   await tabScroll.evaluate((element) => { element.scrollLeft = 0; });
@@ -81,8 +84,8 @@ test('US-1 窄屏搜索:输入框在页头,市场 tab 单行横滑,venue 单选'
 
   const venue = stack.locator('select.dsh-invest-watchlist-add-market');
   await expect(venue).toBeVisible();
+  await expect.poll(() => venue.locator('option').count(), { timeout: 15_000 }).toBeGreaterThan(1);
   const venueOptions = await venue.locator('option').allTextContents();
-  expect(venueOptions.length).toBeGreaterThan(1);
   expect(venueOptions.some((label) => /All venues|全部市场/.test(label))).toBe(true);
 
   await input.fill('600519');
@@ -96,6 +99,12 @@ test('US-1 窄屏搜索:输入框在页头,市场 tab 单行横滑,venue 单选'
     const text = (await empty.first().textContent().catch(() => '')) ?? '';
     return text !== '' && !/正在读取标的目录|Loading symbol catalog/.test(text) ? 'state' : 'pending';
   }, { timeout: 90_000 }).not.toBe('pending');
+  // 股票行主文案是名称,代码在副行;tablist 已收紧。
+  await expect(rows.first().locator('.dsh-invest-watchlist-add-name strong')).toHaveText('贵州茅台');
+  await expect(rows.first().locator('.dsh-invest-watchlist-add-name small')).toContainText('600519.SS');
+  const tabsHeight = await stack.locator('.dsh-invest-watchlist-add-tabs').evaluate((element) =>
+    element.getBoundingClientRect().height);
+  expect(tabsHeight).toBeLessThanOrEqual(41);
   await page.screenshot({ path: testInfo.outputPath('mobile-search-page.png') });
 
   await page.keyboard.press('Escape');

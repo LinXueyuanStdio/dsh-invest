@@ -17445,6 +17445,10 @@ const CSS = `
     height: 40px;
   }
 
+  .dsh-invest-watchlist-add-tabs {
+    height: 40px;
+  }
+
   .dsh-invest-watchlist-add-star,
   .dsh-invest-watchlist-add-tab {
     min-height: 40px;
@@ -17917,7 +17921,7 @@ const CSS = `
 
   .dsh-invest-watchlist-adddialog.is-panel .dsh-invest-watchlist-add-tabs {
     gap: 8px;
-    padding: 8px 12px;
+    padding: 0 12px;
   }
 
   .dsh-invest-watchlist-adddialog.is-panel .dsh-invest-watchlist-add-body {
@@ -18095,12 +18099,13 @@ const CSS = `
 }
 
 .dsh-invest-watchlist-add-tabs {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 4px;
   flex: none;
-  height: 48px;
-  padding: 0 16px;
+  height: 38px;
+  padding: 0 14px;
   border-bottom: 1px solid var(--wl-border);
 }
 
@@ -18122,14 +18127,15 @@ const CSS = `
 
 .dsh-invest-watchlist-add-star,
 .dsh-invest-watchlist-add-tab {
+  box-sizing: border-box;
   flex: none;
-  padding: 6px 13px;
+  padding: 4px 11px;
   color: var(--wl-text-soft);
   background: transparent;
   border: 0;
   border-radius: 7px;
   font: inherit;
-  font-size: 13px;
+  font-size: 12.5px;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -18265,14 +18271,20 @@ const CSS = `
 }
 
 .dsh-invest-watchlist-add-name strong {
+  overflow: hidden;
   font-size: 14px;
   font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dsh-invest-watchlist-add-name small {
+  overflow: hidden;
   margin-top: 2px;
   color: var(--wl-text-mute);
   font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dsh-invest-watchlist-add-spark {
