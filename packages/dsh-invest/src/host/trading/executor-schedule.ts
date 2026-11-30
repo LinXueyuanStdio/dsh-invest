@@ -63,7 +63,7 @@ function childOf(root: string, status: ExecutorSessionSchedulerStatus): Schedule
   const nextAt = instantOf(status.nextAt);
   const lastRun = runOf(status);
   return {
-    id: `${root}\u0000${status.executorSessionId}`,
+    id: status.executorSessionId,
     title: { zh: status.label, en: status.label },
     cadence: scheduleText(status.schedule),
     status: statusOf(status.status),
