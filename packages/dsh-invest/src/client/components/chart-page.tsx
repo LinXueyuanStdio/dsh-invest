@@ -245,11 +245,6 @@ function workspaceSymbols(document: ChartDocument): string[] {
  *
  * 用到 = 文档里出现过的标的 + 当前活动标的;空图时取可用源的第一个,一个可用源
  * 都没有就保持空表。切到别的源时 `setSymbol` 会把它补登记(`ensureProviders`)。
- *
- * **可浏览的源不在这里**。选择器的股票/ETF 页签确实需要它们注册,但「注册」会让
- * Vela 立刻拉一份目录:几十个源同时打上游会占满宿主的出站并发,把当前图的
- * history 挤到几秒后。它们走 `deferProviders`,首屏 bar 落地后再登记;用户提前
- * 打开搜索时也会先登记(`openSymbolSearch`)。
  * @param settings - 当前设置。
  * @param pluginVenueIds - 插件注册的 venue id。
  * @param symbols - 这张图已知的标的。
@@ -641,11 +636,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           );
         }
       }
-      /*
-       * 控制器可能已经建好了(文档先到)。可浏览的源只记下、等首屏 bar 落地再登记:
-       * 它们的目录请求会占满出站并发，而当前图的 history 才是这次要等的。
-       */
-
       if (settingsResult.status === 'rejected') {
         // 失败开放:保留已经读到的(或出厂)设置,图表照常画。
         setSettingsError(describeError(settingsResult.reason));
