@@ -103,7 +103,10 @@ import { WATCHLIST_WINDOW_ID } from '../constants.ts';
  * 行情推送不会再把 10,000 行重新 filter + sort 一遍。
  */
 const NO_QUOTES: ReadonlyMap<string, WatchlistQuote> = new Map();
+
 import { createWatchlistApi, type FetchLike, type WatchlistSourceInfo } from '../api.ts';
+
+
 import { observePanelVisibility } from '../visibility.ts';
 import { quotesFieldsOf, quotesRowsOf, quotesStreamOf } from '../quotes-window.ts';
 import { createWatchlistStore, type WatchlistQuotesStream } from '../store.ts';
@@ -134,6 +137,7 @@ import {
 } from '../columns.ts';
 import {
   GROUP_ALL,
+  GROUP_POSITIONS,
   averagePctOf,
   byOrderThenName,
   displayNameOf,
@@ -143,6 +147,14 @@ import {
   sortItems,
   type QuoteStatus,
 } from '../query.ts';
+import {
+  filterPositionItems,
+  groupPositionItems,
+  positionCountOf,
+  positionItemsOf,
+  usePositions,
+  type PositionsSourceStore,
+} from '../positions.ts';
 import { useWatchlistKit, type LocaleSource } from '../viewkit.ts';
 import { boundTranslate, type Translate } from '../i18n.ts';
 import {
@@ -208,6 +220,12 @@ import {
 import { parseTradingViewList } from '../tradingview.ts';
 import type { ClientCtx } from '../types.ts';
 
+/** 没有资产插件时的空持仓源:页签不画、也不发请求。 */
+const NO_POSITIONS: PositionsSourceStore = {
+  subscribe: () => () => undefined,
+  getSnapshot: () => undefined,
+};
+
 /** props。 */
 export interface WatchlistSurfaceProps {
   readonly ctx: ClientCtx;
@@ -240,6 +258,11 @@ export interface WatchlistSurfaceProps {
   readonly panelMaximized?: () => boolean;
   /** 最大化状态变化;返回取消订阅。 */
   readonly onPanelMaximizedChange?: (listener: () => void) => () => void;
+  /**
+   * 资产包暴露的持仓服务（`ctx.investAsset`）。缺席时不画「持仓」页签 ——
+   * 没有资产页的部署里那一页永远是空的。
+   */
+  readonly positionsService?: PositionsSourceStore;
 }
 
 /** 面板栈里的一页。 */
@@ -933,14 +956,32 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const document = state.document;
   const groups = document?.groups ?? [];
   /*
+   * 持仓服务可能晚到（插件注册顺序不归我们管）:订阅它，到了才画「持仓」页签。
+   */
+  const positionsStore = props.positionsService ?? NO_POSITIONS;
+  const positionsSource = useSyncExternalStore(
+    positionsStore.subscribe,
+    positionsStore.getSnapshot,
+    positionsStore.getSnapshot,
+  );
+  /*
    * 只有一个分组时它就是「全部」:下拉不该把选中态指着一个不存在的哨兵,
    * 用户看到的组名与计数才是真正的过滤条件。
    */
-  const activeGroup = groupId === GROUP_ALL && groups.length === 1
-    ? groups[0]!.id
-    : groupId === GROUP_ALL || groups.some((group) => group.id === groupId)
-      ? groupId
-      : GROUP_ALL;
+  const activeGroup = groupId === GROUP_POSITIONS && positionsSource !== undefined
+    ? GROUP_POSITIONS
+    : groupId === GROUP_ALL && groups.length === 1
+      ? groups[0]!.id
+      : groupId === GROUP_ALL || groups.some((group) => group.id === groupId)
+        ? groupId
+        : GROUP_ALL;
+  const positionsMode = activeGroup === GROUP_POSITIONS;
+  const positionRead = usePositions(positionsSource, positionsMode, {
+    ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
+    ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
+    visible: props.visible && panelVisible,
+    refreshSec: prefs.refreshSec,
+  });
   /*
    * 显示顺序:order 相同按名字 —— 与分组下拉、分组树同一判据。设置面板里的分组
    * 列表与拖动排序都读它,所以「看到的顺序」就是「写回的下标顺序」。
@@ -961,7 +1002,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * `Object.keys(views).length` 算浏览天数。
    */
   const recordGroupView = useCallback((id: string): void => {
-    if (id === GROUP_ALL || document === undefined) return;
+    if (id === GROUP_ALL || id === GROUP_POSITIONS || document === undefined) return;
     const group = document.groups.find((one) => one.id === id);
     if (group === undefined) return;
     const day = dayKeyOf(Date.now());
@@ -978,9 +1019,13 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   }, [groupId, props.invest, recordGroupView]);
   // 分组被删/导入覆盖后,选中的 id 不能永远指着一个不存在的组。
   useEffect(() => {
-    if (groupId === GROUP_ALL || document === undefined) return;
+    if (groupId === GROUP_ALL || groupId === GROUP_POSITIONS || document === undefined) return;
     if (!document.groups.some((group) => group.id === groupId)) setGroupId(GROUP_ALL);
   }, [document, groupId]);
+  // 资产插件被卸掉（或服务撤回）时,「持仓」页签没有数据源了:退回「全部」。
+  useEffect(() => {
+    if (groupId === GROUP_POSITIONS && positionsSource === undefined) setGroupId(GROUP_ALL);
+  }, [groupId, positionsSource]);
 
   /**
    * 「首先打开」只应用一次。
@@ -997,11 +1042,17 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const openGroupApplied = useRef(false);
   useEffect(() => {
     if (openGroupApplied.current || document === undefined) return;
-    openGroupApplied.current = true;
     // 现读 store 而不是闭包里的那一位:设置面板可能在这份文档到达之前就改过它。
     const wanted = getTablePrefsSnapshot().openGroupId;
+    // 持仓服务还没到:别把「打开时落在持仓」这条偏好消耗掉。
+    if (wanted === GROUP_POSITIONS && positionsSource === undefined) return;
+    openGroupApplied.current = true;
+    if (wanted === GROUP_POSITIONS) {
+      chooseGroup(GROUP_POSITIONS);
+      return;
+    }
     if (wanted !== '' && document.groups.some((group) => group.id === wanted)) chooseGroup(wanted);
-  }, [document, chooseGroup]);
+  }, [document, chooseGroup, positionsSource]);
   /**
    * 分组排序:以**当前文档**为权威重排,`order` = 下标,只把 `groups` 走
    * `store.patch` 写回。items 与其它字段不随这次写发出 —— 另一个窗口同时改的
@@ -1035,22 +1086,33 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * grid-table.tsx)。否则「挤压」的终点是把列静默吞掉,用户既看不到也没法滑到。
    */
   const visibleColumns = useMemo(() => columns.filter((column) => column.visible), [columns]);
+  /** 资产包给的组合持仓;「持仓」页签之外也有值(切回来不用重读)。 */
+  const positionPortfolios = positionRead.state.portfolios;
+  /** 持仓行(id 带组合与下标,同一标的跨组合不会撞 id)。 */
+  const allPositionItems = useMemo(
+    () => positionItemsOf(positionPortfolios),
+    [positionPortfolios],
+  );
+  /*
+   * 行情订阅的 market/ticker 提示:自选文档里的 membership 与持仓行都要算 ——
+   * 持仓里的标的可能根本不在自选文档里。
+   */
   const marketById = useMemo(() => {
     const map = new Map<string, string>();
-    for (const item of document?.items ?? []) {
+    for (const item of [...(document?.items ?? []), ...allPositionItems]) {
       const id = String(item.instrumentId);
       if (!map.has(id) && item.market !== undefined) map.set(id, item.market);
     }
     return map;
-  }, [document?.items]);
+  }, [document?.items, allPositionItems]);
   const tickerById = useMemo(() => {
     const map = new Map<string, string>();
-    for (const item of document?.items ?? []) {
+    for (const item of [...(document?.items ?? []), ...allPositionItems]) {
       const id = String(item.instrumentId);
       if (!map.has(id) && item.ticker !== undefined) map.set(id, item.ticker);
     }
     return map;
-  }, [document?.items]);
+  }, [document?.items, allPositionItems]);
   const quotesFields = useMemo(() => quotesFieldsOf(visibleColumns).join(','), [visibleColumns]);
   useEffect(() => {
     store.setQuotesFields(quotesFields === '' ? [] : quotesFields.split(','));
@@ -1068,10 +1130,15 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   /** 当前视图顺序的 membership(搜索/分组/筛选/排序之后)。 */
   const items = useMemo(() => {
     if (document === undefined) return [];
+    if (positionsMode) {
+      const filtered = filterPositionItems(allPositionItems, q, quotesForView, document.labels)
+        .filter((item) => matchesFilter(item, filter, venueMeta));
+      return sortItems(filtered, quotesForView, document.labels, sortKind, sort.dir);
+    }
     const filtered = filterItems(document, { q, groupId: activeGroup }, quotesForView)
       .filter((item) => matchesFilter(item, filter, venueMeta));
     return sortItems(filtered, quotesForView, document.labels, sortKind, sort.dir);
-  }, [document, q, activeGroup, quotesForView, sortKind, sort.dir, filter, venueMeta]);
+  }, [document, q, activeGroup, quotesForView, sortKind, sort.dir, filter, venueMeta, positionsMode, allPositionItems]);
 
   /** 当前选中的动态分组定义（普通分组为 undefined）。 */
   const activeDynamic = useMemo(() => {
@@ -1158,8 +1225,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 改文档。聚合的代表行是第一行(视图顺序),见 grouping.ts 的规则。
    */
   const viewRows = useMemo(
-    () => (rowView.mode === 'aggregated' ? aggregateRows(items, venueMeta) : rowsOf(items)),
-    [items, rowView.mode, venueMeta],
+    () => (positionsMode || rowView.mode !== 'aggregated' ? rowsOf(items) : aggregateRows(items, venueMeta)),
+    [items, rowView.mode, venueMeta, positionsMode],
   );
   /** 表格真正画的数据行(聚合后);计数/均值/键盘移动都以它为准。 */
   const viewItems = useMemo(() => viewRows.map((row) => row.item), [viewRows]);
@@ -1169,20 +1236,22 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 看到的是另一屏。
    */
   const sections = useMemo(
-    () => groupRows(viewRows, rowView.group, { groups, t, venues: venueMeta }),
-    [viewRows, rowView.group, groups, t, venueMeta],
+    () => (positionsMode
+      ? groupPositionItems(items, positionPortfolios)
+      : groupRows(viewRows, rowView.group, { groups, t, venues: venueMeta })),
+    [viewRows, rowView.group, groups, t, venueMeta, positionsMode, items, positionPortfolios],
   );
   /*
    * 交给 Grid 的行:分组时在每组前插一条标题行,其余情况就是数据行。标题行是
    * Grid 数据里的一行(带 `section` 标记),样式表把它画成全宽标签。
    */
   const gridRows = useMemo<GridRow[]>(() => {
-    if (rowView.group === 'none') return viewRows.map((row) => row.item);
+    if (!positionsMode && rowView.group === 'none') return viewRows.map((row) => row.item);
     return sections.flatMap((section) => [
       { section: section.label, count: section.rows.length },
       ...section.rows.map((row) => row.item),
     ]);
-  }, [viewRows, sections, rowView.group]);
+  }, [viewRows, sections, rowView.group, positionsMode]);
   /** 聚合行代表的交易场所数:只有一个场所时不写(那与平表没有区别)。 */
   const venueCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -1224,7 +1293,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
 
   const selectedItem = state.selected === null
     ? undefined
-    : document?.items.find((item) => item.id === state.selected);
+    : viewItems.find((item) => item.id === state.selected)
+      ?? (positionsMode ? undefined : document?.items.find((item) => item.id === state.selected));
   const selectedQuote = selectedItem === undefined
     ? undefined
     : state.quotes.get(String(selectedItem.instrumentId));
@@ -1288,18 +1358,20 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   // 文档刷新后选中项可能已经不在了:清掉,避免详情面板指着一个不存在的 membership。
   useEffect(() => {
     if (state.selected !== null && document !== undefined
-      && !document.items.some((item) => item.id === state.selected)) {
+      && !document.items.some((item) => item.id === state.selected)
+      && !allPositionItems.some((item) => item.id === state.selected)) {
       store.select(null);
     }
-  }, [document, state.selected, store]);
+  }, [document, state.selected, store, allPositionItems]);
 
   // 栈顶那页的 membership 被删掉时退回列表,不留一页指向不存在条目的详情。
   const pageItemId = stack.top.kind === 'instrument' ? stack.top.itemId : undefined;
   useEffect(() => {
     if (pageItemId === undefined || document === undefined) return;
     if (document.items.some((item) => item.id === pageItemId)) return;
+    if (allPositionItems.some((item) => item.id === pageItemId)) return;
     stack.pop();
-  }, [document, pageItemId, stack.pop]);
+  }, [document, pageItemId, stack.pop, allPositionItems]);
 
   /*
    * 通知有两层:外面有 `notifications` 服务就交给它;没有(这个部署里不存在该
@@ -1336,11 +1408,13 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 加到 B」,而用户只看到「已添加」。
    * @returns 目标分组 id;文档里还没有分组时 undefined。
    */
-  const addTargetGroup = (): string | undefined => (activeGroup === GROUP_ALL
-    ? (prefs.defaultGroup !== '' && groups.some((group) => group.id === prefs.defaultGroup)
+  const addTargetGroup = (): string | undefined => {
+    const target = activeGroup === GROUP_ALL || activeGroup === GROUP_POSITIONS ? undefined : activeGroup;
+    if (target !== undefined) return target;
+    return prefs.defaultGroup !== '' && groups.some((group) => group.id === prefs.defaultGroup)
       ? prefs.defaultGroup
-      : groups[0]?.id)
-    : activeGroup);
+      : groups[0]?.id;
+  };
 
   const exportDocument = (): void => {
     if (document === undefined) return;
@@ -1481,7 +1555,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
 
   const selectItem = (itemId: string): void => {
     store.select(itemId);
-    const item = document?.items.find((one) => one.id === itemId);
+    const item = viewItems.find((one) => one.id === itemId)
+      ?? document?.items.find((one) => one.id === itemId);
     if (item !== undefined) {
       try {
         props.invest?.setActiveInstrument(item.instrumentId, props.scope);
@@ -1542,6 +1617,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
 
   /** Shift+F10 / ContextMenu:锚在选中行下沿,而不是写死的 (24, 96)。 */
   const openMenuAt = (itemId: string): void => {
+    // 持仓行不是 membership:没有「移出自选/置顶」这类写动作可做。
+    if (!document?.items.some((item) => item.id === itemId)) return;
     const rect = gridRowOf(itemId)?.getBoundingClientRect();
     const fallback = rootRef.current?.getBoundingClientRect();
     const anchored = rect !== undefined && (rect.width > 0 || rect.height > 0);
@@ -1557,6 +1634,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * @param itemId - 条目 scope id(右键行或 Delete 的选中行)。
    */
   const requestRemove = (itemId: string): void => {
+    // 持仓行没有可删除的 membership。
+    if (!document?.items.some((item) => item.id === itemId)) return;
     const active = globalThis.document.activeElement;
     removeFocusRef.current = active instanceof HTMLElement ? active : null;
     // 右键选中 + 删除必须是同一行:菜单指向哪条,选中态就跟着哪条。
@@ -1874,15 +1953,18 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     }
     return [...seen].join(' / ');
   }, [state.quotes]);
-  const updatedAt = state.lastUpdated === 0
+  const lastUpdated = positionsMode && positionRead.state.updatedAt > 0
+    ? positionRead.state.updatedAt
+    : state.lastUpdated;
+  const updatedAt = lastUpdated === 0
     ? t('surface.neverUpdated')
-    : new Date(state.lastUpdated).toLocaleTimeString(locale === 'zh' ? 'zh-CN' : 'en-US', {
+    : new Date(lastUpdated).toLocaleTimeString(locale === 'zh' ? 'zh-CN' : 'en-US', {
       hour: '2-digit',
       minute: '2-digit',
       second: '2-digit',
       hour12: false,
     });
-  const updatedTitle = state.lastUpdated === 0 ? updatedAt : t('surface.lastUpdated', { time: updatedAt });
+  const updatedTitle = lastUpdated === 0 ? updatedAt : t('surface.lastUpdated', { time: updatedAt });
 
   if (state.status === 'loading' && document === undefined) {
     return createElement('div', { className: 'dsh-invest-watchlist-root', 'data-testid': 'watchlist-surface' },
@@ -1904,9 +1986,15 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const showEmpty = viewItems.length === 0;
   const emptyText = q.trim() !== ''
     ? t('surface.emptySearch', { q: q.trim() })
-    : activeGroup !== GROUP_ALL && groups.length > 1
-      ? t('surface.emptyGroup', { group: groups.find((group) => group.id === activeGroup)?.name ?? activeGroup })
-      : t('surface.empty');
+    : positionsMode
+      ? positionRead.state.status === 'error'
+        ? t('positions.errorHint')
+        : positionRead.state.status === 'ready'
+          ? t('positions.empty')
+          : t('positions.loading')
+      : activeGroup !== GROUP_ALL && groups.length > 1
+        ? t('surface.emptyGroup', { group: groups.find((group) => group.id === activeGroup)?.name ?? activeGroup })
+        : t('surface.empty');
 
   const toggleColumns = (): void => {
     setColumnsOpen((open) => !open);
@@ -2446,9 +2534,12 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 顺序表永远包含全部键,显隐另由 `hotbar-no-*` 决定;分组入口在上一行的
    * tablist 里,工具栏不再重复画一次。
    */
-  const toolbarItems: ReactNode[] = hotbarOrder.flatMap((key) => (key === 'more'
-    ? [batchAddButton, settingsButton, toolbarParts[key]]
-    : key === 'group' ? [] : [toolbarParts[key]]));
+  const toolbarItems: ReactNode[] = hotbarOrder.flatMap((key) => {
+    // 持仓页签按组合分段:行模式/聚合在这里没有意义,别给一个点了不动的控件。
+    if (key === 'rowmode' && positionsMode) return [];
+    if (key === 'more') return [batchAddButton, settingsButton, toolbarParts[key]];
+    return key === 'group' ? [] : [toolbarParts[key]];
+  });
   if (!hotbarOrder.includes('more')) toolbarItems.push(batchAddButton, settingsButton);
   const toolbar = createElement('div', {
     className: 'dsh-invest-watchlist-toolbar',
@@ -2463,6 +2554,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     const ids = viewGroupIds(groups, id);
     return document?.items.filter((item) => ids.has(item.groupId)).length ?? 0;
   };
+  /** 持仓页签的计数:还没读到时不写一个假的 0。 */
+  const positionCount = positionCountOf(positionPortfolios);
+  const positionCountText = positionRead.state.status === 'ready' ? String(positionCount) : '…';
   const groupTabs = createElement('div', {
     className: 'dsh-invest-watchlist-group-tabs',
     'data-testid': 'group-tabs',
@@ -2486,6 +2580,18 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     createElement('span', { className: 'dsh-invest-watchlist-group-tab-label' }, t('group.all')),
     createElement('span', { className: 'dsh-invest-watchlist-group-tab-count' }, String(document?.items.length ?? 0)))
     : null,
+  positionsSource === undefined ? null : createElement('button', {
+    type: 'button',
+    role: 'tab',
+    'aria-selected': positionsMode,
+    className: `dsh-invest-watchlist-group-tab is-positions${positionsMode ? ' is-active' : ''}`,
+    'data-testid': 'group-tab-positions',
+    'data-group-id': GROUP_POSITIONS,
+    title: t('group.positions'),
+    onClick: () => chooseGroup(GROUP_POSITIONS),
+  },
+  createElement('span', { className: 'dsh-invest-watchlist-group-tab-label' }, t('group.positions')),
+  createElement('span', { className: 'dsh-invest-watchlist-group-tab-count' }, positionCountText)),
   ...groupOptions(orderedGroups).map((option) => createElement('button', {
     key: option.id,
     type: 'button',
@@ -2779,6 +2885,17 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       onClick: () => { void store.refresh(); },
     }, t('surface.retry'))
     : null),
+  !positionsMode || positionRead.state.error === undefined ? null : createElement('div', {
+    className: 'dsh-invest-watchlist-banner is-warning',
+    'data-testid': 'positions-error',
+  }, `${t('positions.error')}: ${positionRead.state.error.message}`,
+  positionRead.state.error.retryable
+    ? createElement('button', {
+      type: 'button',
+      className: 'dsh-invest-watchlist-button',
+      onClick: () => { positionRead.refresh(); },
+    }, t('surface.retry'))
+    : null),
   activeDynamic === undefined ? null : createElement('div', {
     className: 'dsh-invest-watchlist-dynamic-bar',
     'data-testid': 'dynamic-bar',
@@ -2866,12 +2983,21 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
               selectItem(item.id);
               openDetailPage(item.id);
             },
-            onVisibleRange: (ids: readonly string[]) => store.setQuotesVisible(quotesRowsOf(ids, marketById, tickerById)),
+            onVisibleRange: (ids: readonly string[]) => {
+              /*
+               * 现货账户快照给的是 `BTC/USDT`（没有 venue 段），宿主的报价面按
+               * `venue:ticker` 分组，这类 id 只会让整批请求失败 —— 过滤掉，行上画 `—`。
+               */
+              const requested = positionsMode ? ids.filter((id) => id.includes(':')) : ids;
+              store.setQuotesVisible(quotesRowsOf(requested, marketById, tickerById));
+            },
             /*
              * 右键先选中再开菜单。不选的话「置顶/从自选移除」作用于**上一个**
              * 选中行 —— 菜单明明开在 SOL 上,删掉的却是 ETH。
              */
             onContextMenu: (item: { id: string }, x: number, y: number) => {
+              // 持仓行没有可执行的 membership 动作；别开一个空菜单。
+              if (!document?.items.some((one) => one.id === item.id)) return;
               if (state.selected !== item.id) selectItem(item.id);
               setMenu({ x, y, itemId: item.id });
             },

@@ -37,6 +37,7 @@ import { WatchlistSurface } from './components/watchlist-surface.tsx';
 import { makeWatchlistWindow } from './window.tsx';
 import { chartSymbolOf } from './symbol.ts';
 import { builtInColumns } from './columns.ts';
+import { positionsSourceOf, type PositionsSource } from './positions.ts';
 import { boundTranslate, translateWith, createLocaleSource, type LocaleSource } from './i18n.ts';
 import { DICT_EN, DICT_ZH } from './i18n.ts';
 import {
@@ -199,6 +200,7 @@ export function apply(ctx: ClientCtx): void {
   const localeSource = createLocaleSource();
   const settings: WatchlistSettingsStore = createWatchlistSettings();
   const investHolder = createValueStore<InvestWorkbenchServiceLike>();
+  const positionsHolder = createValueStore<PositionsSource>();
   const notificationsHolder = createValueStore<NotificationsLike>();
   const layoutHolder = createValueStore<{ openRightbar(track: boolean, fullscreen: boolean): void }>();
 
@@ -280,6 +282,7 @@ export function apply(ctx: ClientCtx): void {
       // 请求带上它,Host 才能在会话服务给不出 cwd 时仍选中本工作区。
       ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
       ...(invest === undefined ? {} : { invest }),
+      positionsService: positionsHolder,
       onNotify: (message) => {
         try {
           notifications?.notify({ title: t('tab.title'), body: message, level: 'success' });
@@ -368,6 +371,15 @@ export function apply(ctx: ClientCtx): void {
     };
   });
 
+  // 持仓:资产包暴露的只读面;缺席时自选页不画「持仓」页签。
+  ctx.inject(['investAsset'], (injected) => {
+    const source = positionsSourceOf(injected.get('investAsset'));
+    positionsHolder.set(source);
+    return () => {
+      if (positionsHolder.getSnapshot() === source) positionsHolder.set(undefined);
+    };
+  });
+
   // 命令与快捷键:缺了页面与主表照常工作。
   /*
    * `/watchlist`:真正的输入框命令注册表是 `commandUi`(不是 host 的 `commands`,
@@ -451,6 +463,7 @@ export function apply(ctx: ClientCtx): void {
           component: makeWatchlistWindow({
             localeSource,
             settings,
+            positionsService: positionsHolder,
             onNotify: (message) => notify(message),
           }),
         }));
@@ -500,6 +513,7 @@ export function apply(ctx: ClientCtx): void {
                   localeSource,
                   settings,
                   invest,
+                  positionsService: positionsHolder,
                   ...(api.sessionId === undefined ? {} : { sessionId: api.sessionId }),
                   // 请求带上它,Host 才能在会话服务给不出 cwd 时仍选中本工作区。
                   ...(api.workspace === undefined ? {} : { workspace: api.workspace }),

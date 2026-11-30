@@ -1,0 +1,129 @@
+/**
+ * 「持仓」页签的数据层:跨组合保留重复、组合内顺序、搜索与身份拆分。
+ */
+
+import { describe, expect, it, vi } from 'vitest';
+import type { WatchlistItem } from 'dsh-invest/client/service';
+import {
+  filterPositionItems,
+  groupPositionItems,
+  positionCountOf,
+  positionItemsOf,
+  positionsSourceOf,
+} from '../../src/client/positions.ts';
+
+/** 两个组合:同一只 BTC 各有一份,组合内还有各自的头寸。 */
+const PORTFOLIOS = [
+  {
+    id: 'acct:paper-main',
+    label: 'Paper · Main',
+    scope: { kind: 'account', accountId: 'paper-main' } as const,
+    asOf: 1,
+    positions: [
+      { instrumentId: 'BTC/USDT', qty: 0.1, avgPrice: 60_000, markPrice: 65_000, notional: 6_500, unrealizedPnl: 500, weight: 0.6 },
+      { instrumentId: 'ETH/USDT', qty: -1, avgPrice: 3_000, markPrice: 2_800, notional: -2_800, unrealizedPnl: 200, weight: -0.3 },
+    ],
+  },
+  {
+    id: 'strat:btc-momentum',
+    label: 'BTC 动量',
+    scope: { kind: 'strategy', strategyId: 'btc-momentum' } as const,
+    asOf: 1,
+    positions: [
+      { instrumentId: 'binance:spot:BTCUSDT', qty: 1, avgPrice: 60_000, markPrice: 65_000, notional: 65_000, unrealizedPnl: 5_000, weight: 1 },
+    ],
+  },
+] as const;
+
+describe('positionItemsOf', () => {
+  it('同一标的跨组合各占一行,id 不撞', () => {
+    const items = positionItemsOf(PORTFOLIOS);
+    expect(items).toHaveLength(3);
+    const btc = items.filter((item) => item.instrumentId === 'BTC/USDT');
+    expect(btc).toHaveLength(1);
+    expect(items.filter((item) => item.instrumentId === 'binance:spot:BTCUSDT')).toHaveLength(1);
+    expect(new Set(items.map((item) => item.id)).size).toBe(3);
+    expect(items.map((item) => item.groupId)).toEqual(['acct:paper-main', 'acct:paper-main', 'strat:btc-momentum']);
+    expect(items.map((item) => item.order)).toEqual([0, 1, 0]);
+  });
+
+  it('拆出 provider / 市场键 / ticker（持仓只给 instrumentId）', () => {
+    const items = positionItemsOf(PORTFOLIOS);
+    expect(items[2]).toMatchObject({
+      provider: 'binance',
+      market: 'spot',
+      ticker: 'BTCUSDT',
+    });
+  });
+
+  it('没有 venue 段的持仓 id 不编造 provider（现货账户给的是 BTC/USDT）', () => {
+    const items = positionItemsOf(PORTFOLIOS);
+    expect(items[0]?.provider).toBeUndefined();
+    expect(items[0]?.ticker).toBeUndefined();
+  });
+
+  it('不丢份额为零的持仓:组合里有没有它是账本的事,不是视图的事', () => {
+    const items = positionItemsOf([{
+      ...PORTFOLIOS[0],
+      positions: [{ ...PORTFOLIOS[0].positions[0], qty: 0 }],
+    }]);
+    expect(items).toHaveLength(1);
+  });
+});
+
+describe('groupPositionItems', () => {
+  it('按组合分段,组合内保持传入顺序,同一标的允许出现在不同段', () => {
+    const items = positionItemsOf(PORTFOLIOS);
+    const sections = groupPositionItems(items, PORTFOLIOS);
+    expect(sections.map((section) => section.label)).toEqual(['Paper · Main', 'BTC 动量']);
+    expect(sections[0]?.rows.map((row) => row.item.instrumentId)).toEqual(['BTC/USDT', 'ETH/USDT']);
+    expect(sections[1]?.rows.map((row) => row.item.instrumentId)).toEqual(['binance:spot:BTCUSDT']);
+  });
+
+  it('没有持仓的组合不画标题行', () => {
+    const sections = groupPositionItems(positionItemsOf([{
+      ...PORTFOLIOS[0],
+      positions: [],
+    }]), [{
+      ...PORTFOLIOS[0],
+      positions: [],
+    }]);
+    expect(sections).toEqual([]);
+  });
+
+  it('组合列表还没跟上持仓时仍把行画出来,不用空段吞掉它', () => {
+    const items = positionItemsOf(PORTFOLIOS);
+    const sections = groupPositionItems(items, [PORTFOLIOS[0]]);
+    expect(sections.map((section) => section.label)).toEqual(['Paper · Main', 'strat:btc-momentum']);
+  });
+});
+
+describe('filterPositionItems', () => {
+  const items = positionItemsOf(PORTFOLIOS);
+
+  it('命中 instrumentId 与 ticker', () => {
+    expect(filterPositionItems(items, 'eth', new Map(), undefined).map((item) => item.instrumentId))
+      .toEqual(['ETH/USDT']);
+    expect(filterPositionItems(items, 'btcusdt', new Map(), undefined).map((item) => item.instrumentId))
+      .toEqual(['binance:spot:BTCUSDT']);
+  });
+
+  it('空搜索词原样返回', () => {
+    expect(filterPositionItems(items, '  ', new Map(), undefined)).toBe(items);
+  });
+});
+
+describe('positionCountOf', () => {
+  it('按行计数（跨组合重复也算）', () => {
+    expect(positionCountOf(PORTFOLIOS)).toBe(3);
+  });
+});
+
+describe('positionsSourceOf', () => {
+  it('只认 read 函数', () => {
+    expect(positionsSourceOf({ read: vi.fn() })).toBeDefined();
+    expect(positionsSourceOf({ read: 'x' })).toBeUndefined();
+    expect(positionsSourceOf(null)).toBeUndefined();
+    expect(positionsSourceOf({})).toBeUndefined();
+  });
+});
