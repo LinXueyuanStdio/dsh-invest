@@ -64,7 +64,12 @@ function childOf(declaration: CatalogSlotDecl, slot: CatalogSlotState | undefine
       ? slot.state === 'failed'
         ? { zh: '首次刷新失败', en: 'First refresh failed' }
         : { zh: '等待首次刷新', en: 'Waiting for first refresh' }
-      : { zh: `${String(slot.rows)} 行`, en: `${String(slot.rows)} rows` };
+      : slot.failures !== undefined && slot.failures > 0
+        ? {
+          zh: `${String(slot.rows)} 行 · 失败 ${String(slot.failures)} 次`,
+          en: `${String(slot.rows)} rows · ${String(slot.failures)} failure(s)`,
+        }
+        : { zh: `${String(slot.rows)} 行`, en: `${String(slot.rows)} rows` };
   return {
     id: declaration.id,
     title: declaration.title,

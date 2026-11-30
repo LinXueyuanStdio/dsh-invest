@@ -215,3 +215,60 @@ describe('catalog egress', () => {
     expect(typeof opener).toBe('function');
   });
 });
+
+describe('catalog failure backoff', () => {
+  it('记录最后一次错误，连续失败把下一次推远', async () => {
+    const NOW = 1_000_000;
+    const decl = slot;
+    const pending = new Map<string, { id: string; failures?: number; nextRefreshAt?: number }>();
+    const scheduled: { failures?: number; delay: number; message?: string }[] = [];
+    const store = {
+      snapshot: () => undefined,
+      claim: () => true,
+      release: () => {},
+      due: () => [],
+      nextDueAt: () => undefined,
+      gc: () => ({ generations: 0, rows: 0, bytes: 0 }),
+      slot: (id: string) => pending.get(id),
+      schedule: (id: string, next: { nextRefreshAt?: number | null; failures?: number; error?: { message: string } }) => {
+        pending.set(id, { id, ...(next.failures === undefined ? {} : { failures: next.failures }), ...(typeof next.nextRefreshAt === 'number' ? { nextRefreshAt: next.nextRefreshAt } : {}) });
+        scheduled.push({
+          ...(next.failures === undefined ? {} : { failures: next.failures }),
+          delay: typeof next.nextRefreshAt === 'number' ? next.nextRefreshAt - NOW : 0,
+          ...(next.error === undefined ? {} : { message: next.error.message }),
+        });
+      },
+      record: () => {},
+      commit: () => { throw new Error('should not commit'); },
+      report: () => ({ revision: 0, slots: [], sources: [] }),
+    } as unknown as CatalogStore;
+    const source = {
+      id: 'provider:sse:etf',
+      read: async () => { throw new Error('upstream down'); },
+    };
+    const registry = {
+      slot: () => decl, slots: () => [decl], sources: () => [source],
+    } as unknown as CatalogSourceRegistry;
+    const service = createCatalogCoordinator({
+      store, registry,
+      arbiter: { order: async () => [source] } as unknown as CatalogArbiter,
+      events: createCatalogEventHub(),
+      fetchJsonFor: async () => (async () => ({ status: 200, body: {} })) as never,
+      now: () => NOW,
+      warn: () => {},
+    });
+    service.start();
+    service.refresh([decl.id]);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    service.refresh([decl.id]);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    await service.stop();
+    expect(scheduled).toHaveLength(2);
+    expect(scheduled[0]?.failures).toBe(1);
+    expect(scheduled[0]?.message).toContain('upstream down');
+    expect(scheduled[0]!.delay).toBeGreaterThanOrEqual(48_000);
+    expect(scheduled[0]!.delay).toBeLessThanOrEqual(72_000);
+    expect(scheduled[1]?.failures).toBe(2);
+    expect(scheduled[1]!.delay).toBeGreaterThan(scheduled[0]!.delay);
+  });
+});

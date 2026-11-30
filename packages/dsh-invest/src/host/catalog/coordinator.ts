@@ -12,10 +12,10 @@ import type {
   CatalogRow,
   CatalogSnapshot,
 } from '../../shared/invest/catalog.ts';
-import { CATALOG_BREAKER_BASE_MS, CATALOG_BREAKER_MAX_MS } from '../../shared/invest/catalog.ts';
 import type { FetchJson } from '../feed/index.ts';
 import { createWebSocketOpener } from '../feed/ws.ts';
 import type { CatalogArbiter } from './arbiter.ts';
+import { retryDelayMs } from './backoff.ts';
 import { nextDailyAt } from './daily.ts';
 import type { CatalogEventHub } from './events.ts';
 import { prepareCatalog, type CatalogContribution } from './merge.ts';
@@ -57,12 +57,6 @@ export interface CatalogCoordinator {
 const LEASE_MS = 5 * 60_000;
 const DEFAULT_TIMEOUT = 120_000;
 
-/** 退避。 */
-function backoffMs(failures: number): number {
-  const base = CATALOG_BREAKER_BASE_MS * 2 ** Math.max(0, failures - 1);
-  return Math.min(CATALOG_BREAKER_MAX_MS, base);
-}
-
 /**
  * 造一个协调器。
  * @param options - Store/registry/arbiter/events/出站面。
@@ -87,6 +81,19 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
   let lastError: string | undefined;
 
   const publish = (event: Parameters<CatalogEventHub['publish']>[0]): void => options.events.publish(event);
+
+  /** 落一次失败：连续次数、最后一次错误、按错误类别的退避。 */
+  const recordFailure = (slot: string, code: string, message: string): number => {
+    const failures = (options.store.slot(slot)?.failures ?? 0) + 1;
+    const retryAt = now() + retryDelayMs({ failures, code });
+    options.store.schedule(slot, {
+      state: 'failed',
+      nextRefreshAt: retryAt,
+      error: { code, message, at: now() },
+      failures,
+    });
+    return retryAt;
+  };
 
   const waitFor = (slot: string): Promise<CatalogSnapshot | undefined> => new Promise((resolve) => {
     const set = waiters.get(slot) ?? new Set();
@@ -185,6 +192,7 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
       };
       let hasPrimary = false;
       let failures = 0;
+      let lastFailure: { code: string; message: string } | undefined;
       for (const source of sources.slice(0, 3)) {
         if (attempted.has(source.id)) continue;
         if (hasPrimary && !overlayIds.has(source.id)) continue;
@@ -199,6 +207,7 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
         } catch (error) {
           failures += 1;
           const code = source.classifyError?.(error) ?? 'upstream-error';
+          lastFailure = { code, message: error instanceof Error ? error.message : String(error) };
           options.store.record(slot, source.id, {
             at: now(), ms: 0, outcome: 'error', code,
           });
@@ -206,14 +215,14 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
         }
       }
       if (contributions.length === 0) {
-        lastError = `${slot}: 所有源失败`;
-        const retryAt = now() + backoffMs(Math.max(1, failures));
-        options.store.schedule(slot, {
-          state: 'failed',
-          nextRefreshAt: retryAt,
-          error: { code: 'upstream-error', message: lastError, at: now() },
+        const message = `${slot}: ${lastFailure?.message ?? `所有源失败（${String(failures)} 个）`}`;
+        lastError = message;
+        const retryAt = recordFailure(slot, lastFailure?.code ?? 'upstream-error', message);
+        publish({
+          type: 'slot', slot, state: 'failed', retryAt,
+          error: { code: lastFailure?.code ?? 'upstream-error', message, at: now() },
+          ...(current?.stale === true ? { stale: true } : {}),
         });
-        publish({ type: 'slot', slot, state: 'failed', retryAt, stale: current?.stale === true });
         settle(slot, undefined);
         return undefined;
       }
@@ -231,6 +240,7 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
       options.store.schedule(slot, {
         state: prepared.missing.length > 0 ? 'degraded' : 'active',
         nextRefreshAt: nextAt(slot, now()) ?? null,
+        failures: 0,
       });
       const snapshot = options.store.snapshot(slot);
       publish({
@@ -242,7 +252,8 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
       return snapshot;
     } catch (error) {
       lastError = error instanceof Error ? error.message : String(error);
-      publish({ type: 'slot', slot, state: 'failed', retryAt: now() + CATALOG_BREAKER_BASE_MS, error: { code: 'upstream-error', message: lastError, at: now() } });
+      const retryAt = recordFailure(slot, 'upstream-error', lastError);
+      publish({ type: 'slot', slot, state: 'failed', retryAt, error: { code: 'upstream-error', message: lastError, at: now() } });
       settle(slot, undefined);
       return undefined;
     } finally {

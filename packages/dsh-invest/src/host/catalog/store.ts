@@ -43,7 +43,7 @@ import type { SceneSample } from '../../shared/invest/scene.ts';
 import { scoreOf } from '../invest/scenes/score.ts';
 
 /** 热库 schema 版本。 */
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 const SEARCH_LIMIT_MAX = 2_000;
 const SEARCH_LIMIT_DEFAULT = 500;
 const SEARCH_ESCAPE = '\\';
@@ -104,7 +104,7 @@ export interface CatalogStore {
   release(slot: string, owner: string): void;
   commit(input: CatalogCommitInput): CatalogCommitResult;
   /** 写下一代刷新点；行还不存在（首次刷新失败）时补一条没有 generation 的占位行。 */
-  schedule(slot: string, next: { nextRefreshAt?: number | null; state?: CatalogSlotState['state']; error?: CatalogError }): void;
+  schedule(slot: string, next: { nextRefreshAt?: number | null; state?: CatalogSlotState['state']; error?: CatalogError; failures?: number }): void;
   search(query: CatalogSearchQuery): CatalogPage;
   get(key: CatalogLookup): CatalogHit | undefined;
   snapshot(slot: string): CatalogSnapshot | undefined;
@@ -140,6 +140,7 @@ CREATE TABLE IF NOT EXISTS slot (
   next_refresh_at INTEGER,
   hard_deadline_at INTEGER,
   last_error TEXT,
+  failures INTEGER NOT NULL DEFAULT 0,
   policy_hash TEXT
 ) WITHOUT ROWID;
 
@@ -369,6 +370,10 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       }
       database.exec(HOT_DDL);
       database.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+    } else if (version === 1) {
+      // v1 没有连续失败计数；原地加列，旧目录不用丢。
+      database.exec('ALTER TABLE slot ADD COLUMN failures INTEGER NOT NULL DEFAULT 0');
+      database.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     } else if (version !== SCHEMA_VERSION) {
       database.close();
       moveAside('stale');
@@ -447,6 +452,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       ...(raw['last_error'] === null || raw['last_error'] === undefined
         ? {}
         : { lastError: parseJson<CatalogError | undefined>(String(raw['last_error']), undefined) }),
+      ...(Number(raw['failures'] ?? 0) > 0 ? { failures: Number(raw['failures']) } : {}),
     };
   };
 
@@ -685,8 +691,8 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
           `INSERT INTO slot
             (id, venue, market, generation, previous_generation, source, contributors, missing,
              as_of, indexed_at, rows, bytes, digest, state, next_refresh_at, hard_deadline_at,
-             last_error, policy_hash)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, NULL, NULL)
+             last_error, failures, policy_hash)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, NULL, 0, NULL)
            ON CONFLICT(id) DO UPDATE SET
              venue=excluded.venue, market=excluded.market, generation=excluded.generation,
              previous_generation=excluded.previous_generation, source=excluded.source,
@@ -694,7 +700,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
              as_of=excluded.as_of, indexed_at=excluded.indexed_at, rows=excluded.rows,
              bytes=excluded.bytes, digest=excluded.digest, state=excluded.state,
              next_refresh_at=excluded.next_refresh_at, hard_deadline_at=excluded.hard_deadline_at,
-             last_error=excluded.last_error`,
+             last_error=excluded.last_error, failures=0`,
         ).run(
           input.slot.id, input.slot.venue, input.slot.market, generation, previous ?? null,
           input.source, jsonOf(input.contributors), jsonOf(input.missing ?? []),
@@ -727,6 +733,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       if (next.nextRefreshAt !== undefined) { fields.push('next_refresh_at = ?'); args.push(next.nextRefreshAt); }
       if (next.state !== undefined) { fields.push('state = ?'); args.push(next.state); }
       if (next.error !== undefined) { fields.push('last_error = ?'); args.push(jsonOf(next.error)); }
+      if (next.failures !== undefined) { fields.push('failures = ?'); args.push(next.failures); }
       if (fields.length === 0) return;
       args.push(slot);
       const updated = database.prepare(`UPDATE slot SET ${fields.join(', ')} WHERE id = ?`).run(...args);
@@ -742,13 +749,14 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       database.prepare(
         `INSERT OR IGNORE INTO slot
           (id, venue, market, generation, source, contributors, missing,
-           as_of, indexed_at, rows, bytes, digest, state, next_refresh_at, last_error)
-         VALUES (?, ?, ?, 0, '', '[]', '[]', 0, ?, 0, 0, '', ?, ?, ?)`,
+           as_of, indexed_at, rows, bytes, digest, state, next_refresh_at, last_error, failures)
+         VALUES (?, ?, ?, 0, '', '[]', '[]', 0, ?, 0, 0, '', ?, ?, ?, ?)`,
       ).run(
         slot, venue, market, now(),
         next.state ?? 'failed',
         next.nextRefreshAt ?? null,
         next.error === undefined ? null : jsonOf(next.error),
+        next.failures ?? 0,
       );
     },
     search(query) {
