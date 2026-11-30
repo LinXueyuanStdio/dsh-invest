@@ -66,6 +66,10 @@ describe('ecb.fx 目录', () => {
 });
 
 describe('ecb.fx 日线', () => {
+  it('history 平面按源拆开，不和盘中外汇混组', () => {
+    expect(ecbFxHistoryFacet().caps.planes).toEqual({ fx: 'fx:ecb' });
+  });
+
   it('欧元直盘：一条上游序列，开高低收都取参考价', async () => {
     const fake = fakePort({ USD: USD_CSV });
     const page = await ecbFxHistoryFacet().fetch(query('EURUSD'), fake.port);

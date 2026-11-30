@@ -362,6 +362,7 @@ export const VENUES: readonly VenueSpec[] = Object.freeze([
       // 外汇与贵金属同属上游的 `common` 业务段、同一套报价语义,只是两张产品列表。
       listTypes: ['FOREX', 'METAL'],
     }],
+    planes: { fx: 'fx:infoway' },
   },
 ]);
 

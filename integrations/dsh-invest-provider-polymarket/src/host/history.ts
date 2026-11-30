@@ -192,6 +192,8 @@ export function createPolymarketHistory(options: HistoryOptions = {}): HistoryFa
       timeframes: [...HISTORY_TIMEFRAMES],
       pageSize: HISTORY_PAGE_SIZE,
       adjust: ['none'],
+      // 事件合约的条款只在自家交易所成立；不声明会落回 `prediction`，和别的交易所混组。
+      planes: { [MARKET_KEY]: 'prediction:polymarket' },
       // manifest 的 `fetch` 路径不看 notCoveredStatus;404 在 classifyError 里映射。
     },
     async fetch(q: HistoryQuery, port) {
