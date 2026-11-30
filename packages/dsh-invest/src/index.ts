@@ -3630,6 +3630,31 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         warn: (message) => log.warn(`${message}`),
         // NAV 的 mark 来自行情缓存:和 K 线是同一份事实,不再另写一份观测流水。
         marks: (instrumentId) => barsCacheFor(root).marks(tickerOf(instrumentId)),
+        /*
+         * 组合/NAV/账户持仓从 v2 投影读。每次现读，不缓存整份 view：执行会话
+         * 随时在追加事件，缓存会让页头与交易页看到不同的成交。
+         */
+        executorSessions: async () => {
+          const host = executorHostFor(root);
+          const rows = await host.list();
+          const projections = [];
+          for (const row of rows) {
+            const [detail, view] = await Promise.all([
+              host.inspect(row.sessionId).catch(() => undefined),
+              executorApiFor(root, row.sessionId).then((api) => api.snapshot(row.sessionId)).catch(() => undefined),
+            ]);
+            if (view === undefined) continue;
+            projections.push({
+              executorSessionId: row.sessionId,
+              ...(detail?.strategyId === undefined ? {} : { strategyId: detail.strategyId }),
+              createdAt: row.createdAt,
+              accounts: view.accounts,
+              positions: view.positions,
+              fills: view.fills,
+            });
+          }
+          return projections;
+        },
       });
       tradingRuntimes.set(path, runtime);
       // 收窄到 const：下面的闭包在 `if` 之外执行，拿不到 let 的收窄。

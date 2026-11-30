@@ -199,6 +199,36 @@ interface PaperConditional {
   activated?: boolean;
 }
 
+/** v2 执行会话投影里组合/NAV 要用的那几块。 */
+export interface ExecutorProjection {
+  readonly executorSessionId: string;
+  readonly strategyId?: string;
+  readonly createdAt: number;
+  readonly accounts: readonly {
+    readonly accountId: string;
+    readonly executorId: string;
+    readonly mode: string;
+    readonly venue: string;
+  }[];
+  readonly positions: readonly {
+    readonly accountId: string;
+    readonly instrument: string;
+    readonly qty: string;
+    readonly avg: string;
+    readonly mark?: string;
+    readonly notional?: string;
+  }[];
+  readonly fills: readonly {
+    readonly accountId: string;
+    readonly instrument?: string;
+    readonly side?: 'buy' | 'sell';
+    readonly qty: string;
+    readonly price: string;
+    readonly fee?: string;
+    readonly time?: number;
+  }[];
+}
+
 export interface TradingRuntimeOptions {
   readonly root: string;
   readonly now?: () => number;
@@ -210,6 +240,8 @@ export interface TradingRuntimeOptions {
   readonly stores?: TradingStores;
   /** host 侧账户采样间隔（毫秒）；缺省 60_000。0 或负数表示不采样（测试用）。 */
   readonly sampleIntervalMs?: number;
+  /** v2 执行会话投影；组合、NAV 与账户持仓从它派生。 */
+  readonly executorSessions?: () => Promise<readonly ExecutorProjection[]>;
   /** 共享风控规则注册表；缺省时每个 runtime 自己建一个并注入内置规则。 */
   readonly riskRules?: RiskRuleRegistry;
   /** 出口 IP 探测用的出站面；缺省全局 `fetch`(测试可注入,生产由宿主按代理设置给)。 */
@@ -308,6 +340,16 @@ function portfolioFillOf(raw: unknown): PortfolioFill | undefined {
   if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0) return undefined;
   const fee = typeof fill['feeNotional'] === 'number' && Number.isFinite(fill['feeNotional']) ? fill['feeNotional'] : 0;
   return { instrumentId, side, qty, price, fee };
+}
+
+/** v2 FillView → 组合成交；数字解析失败就丢掉这一条。 */
+function projectionFillOf(fill: ExecutorProjection['fills'][number]): PortfolioFill | undefined {
+  if (fill.instrument === undefined || fill.side === undefined) return undefined;
+  const qty = Number(fill.qty);
+  const price = Number(fill.price);
+  if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(price) || price <= 0) return undefined;
+  const fee = fill.fee === undefined ? 0 : Number(fill.fee);
+  return { instrumentId: fill.instrument, side: fill.side, qty, price, fee: Number.isFinite(fee) ? fee : 0 };
 }
 
 /**
@@ -1873,37 +1915,22 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const [accountsSnapshot, strategiesSnapshot] = await Promise.all([accounts.read(), strategies.read()]);
       const failures: Array<{ id: string; message: string }> = [];
       const priceMap = new Map(marks);
-      const fillsOf = (records: readonly Record<string, unknown>[], keep: (book: unknown) => boolean): PortfolioFill[] => {
-        const result: PortfolioFill[] = [];
-        for (const record of records) {
-          if (record['type'] !== 'fill') continue;
-          const fill = portfolioFillOf(record['fill']);
-          if (fill === undefined) continue;
-          const book = (record['fill'] as Record<string, unknown>)['accountId'];
-          if (!keep(book)) continue;
-          result.push(fill);
-        }
-        return result;
-      };
+      const projections = await options.executorSessions?.() ?? [];
       const byAccount = new Map<string, PortfolioFill[]>();
       const byStrategy = new Map<string, PortfolioFill[]>();
-      for (const executorSession of executorSessions.values()) {
-        let records: readonly Record<string, unknown>[];
-        try {
-          records = (await journalOf(executorSession).read('transactions')).records;
-        } catch (error) {
-          failures.push({ id: `executorSession:${executorSession.id}`, message: error instanceof Error ? error.message : String(error) });
-          continue;
+      for (const projection of projections) {
+        for (const raw of projection.fills) {
+          const fill = projectionFillOf(raw);
+          if (fill === undefined) continue;
+          const accountFills = byAccount.get(raw.accountId) ?? [];
+          accountFills.push(fill);
+          byAccount.set(raw.accountId, accountFills);
+          if (projection.strategyId !== undefined) {
+            const strategyFills = byStrategy.get(projection.strategyId) ?? [];
+            strategyFills.push(fill);
+            byStrategy.set(projection.strategyId, strategyFills);
+          }
         }
-        const accountId = accountIdOf(executorSession);
-        if (accountId !== undefined) {
-          const list = byAccount.get(accountId) ?? [];
-          list.push(...fillsOf(records, (book) => book === accountId));
-          byAccount.set(accountId, list);
-        }
-        const list = byStrategy.get(executorSession.strategyId) ?? [];
-        list.push(...fillsOf(records, () => true));
-        byStrategy.set(executorSession.strategyId, list);
       }
       const accountViews: PortfolioView[] = [];
       for (const account of accountsSnapshot.items) {
@@ -1969,25 +1996,17 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       return await allocations.replaceAll(checked.allocations, baseRevision);
     },
 
-    async strategyNav(strategyId, options = {}) {
+    async strategyNav(strategyId, navOptions = {}) {
       const strategiesSnapshot = await strategies.read();
       if (!strategiesSnapshot.items.some((item) => item.id === strategyId)) throw new Error('strategy-not-found');
       const fills: NavFill[] = [];
-      for (const executorSession of executorSessions.values()) {
-        if (executorSession.strategyId !== strategyId) continue;
-        let records: readonly Record<string, unknown>[];
-        try {
-          records = (await journalOf(executorSession).read('transactions')).records;
-        } catch {
-          // 单条 Executor Session 的账本坏了只丢它:整条序列不该因为一条坏 journal 变成空的。
-          continue;
-        }
-        for (const record of records) {
-          if (record['type'] !== 'fill') continue;
-          const fill = portfolioFillOf(record['fill']);
-          const at = typeof record['at'] === 'number' && Number.isFinite(record['at']) ? record['at'] : undefined;
-          if (fill === undefined || at === undefined) continue;
-          fills.push({ ...fill, at });
+      const projections = await options.executorSessions?.() ?? [];
+      for (const projection of projections) {
+        if (projection.strategyId !== strategyId) continue;
+        for (const raw of projection.fills) {
+          const fill = projectionFillOf(raw);
+          if (fill === undefined || raw.time === undefined || !Number.isFinite(raw.time)) continue;
+          fills.push({ ...fill, at: raw.time });
         }
       }
       /*
@@ -2015,7 +2034,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           }
         }
       }
-      return { strategyId, points: navSeries(fills, marks, options) };
+      return { strategyId, points: navSeries(fills, marks, navOptions) };
     },
 
 
@@ -2077,7 +2096,27 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     },
 
     async accountPositions(accountId) {
-      const snapshot = await accounts.read();
+      const projections = await options.executorSessions?.() ?? [];
+      const latest = projections
+        .filter((projection) => projection.accounts.some((entry) => entry.accountId === accountId))
+        .sort((left, right) => right.createdAt - left.createdAt)[0];
+      if (latest !== undefined) {
+        return latest.positions
+          .filter((position) => position.accountId === accountId)
+          .map((position) => {
+            const qty = Number(position.qty);
+            const avgPrice = Number(position.avg);
+            const markPrice = position.mark === undefined ? avgPrice : Number(position.mark);
+            const notional = position.notional === undefined ? qty * markPrice : Number(position.notional);
+            return {
+              instrumentId: position.instrument,
+              qty,
+              avgPrice,
+              markPrice: Number.isFinite(markPrice) ? markPrice : avgPrice,
+              notional: Number.isFinite(notional) ? notional : 0,
+            };
+          });
+      }
       const account = await accountById(accountId);
       if (account === undefined) throw new Error('account-not-found');
       return await positionsOfAccount(account);

@@ -57,6 +57,30 @@ describe('组合视图', () => {
 
 
 
+  it('v2 投影的成交与持仓进入组合、NAV 和账户持仓', async () => {
+    runtime = createTestRuntime({
+      root,
+      now: () => 1000,
+      executorSessions: async () => [{
+        executorSessionId: 'es-1',
+        strategyId: 'pf1',
+        createdAt: 900,
+        accounts: [{ accountId: 'paper:es-1:1', executorId: 'paper:binance:spot', mode: 'paper', venue: 'binance' }],
+        positions: [{ accountId: 'paper:es-1:1', instrument: 'BTC/USDT', qty: '1', avg: '100', mark: '110', notional: '110' }],
+        fills: [{ accountId: 'paper:es-1:1', instrument: 'BTC/USDT', side: 'buy' as const, qty: '1', price: '100', fee: '1', time: 950 }],
+      }],
+    });
+    await seed();
+    const { portfolios } = await runtime.portfolioViews();
+    const strategy = portfolios.find((view) => view.id === 'strat:pf1')!;
+    expect(strategy.positions).toMatchObject([{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100 }]);
+    expect(strategy.realizedPnl).toBe(-1);
+    const positions = await runtime.accountPositions('paper:es-1:1');
+    expect(positions).toMatchObject([{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 110, notional: 110 }]);
+    const nav = await runtime.strategyNav('pf1');
+    expect(nav.points.length).toBeGreaterThan(0);
+  });
+
   it('账户切片带上执行器身份，provider 持仓卡才有选型依据', async () => {
     const executors = createExecutorRegistry();
     executors.register({
