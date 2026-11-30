@@ -53,6 +53,7 @@ export function taskView(task: ScheduleTask): ScheduleTaskView {
     payload: task.payload,
     workspace: task.workspace,
     timing: task.timing,
+    ...(task.rule === undefined ? {} : { rule: task.rule }),
     scheduledAt: task.scheduledAt,
     status: task.status,
     ...(task.disabledReason === undefined ? {} : { disabledReason: task.disabledReason }),

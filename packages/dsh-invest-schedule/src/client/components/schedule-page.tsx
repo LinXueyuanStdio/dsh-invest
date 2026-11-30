@@ -14,7 +14,13 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { PageHeader } from 'dsh-invest/client';
 import { ChevronLeft, Plus } from 'lucide-react';
-import type { ScheduleFilter, ScheduleRun, ScheduleStatus, ScheduleTaskView, ScheduleTiming } from '../../shared/schedule.ts';
+import type {
+  ScheduleFilter,
+  ScheduleRuleInput,
+  ScheduleRun,
+  ScheduleStatus,
+  ScheduleTaskView,
+} from '../../shared/schedule.ts';
 import type { DeclaredScheduleDetail, DeclaredScheduleSummary, DeclaredScheduleStatus } from '../../shared/declared.ts';
 import type { PageRenderProps } from 'dsh-invest/client/service';
 import type { ScheduleApi, TaskDetailPayload } from '../api.ts';
@@ -49,12 +55,43 @@ interface Draft {
   readonly id?: string;
   title: string;
   handler: string;
-  kind: 'cron' | 'rrule';
+  kind: ScheduleRuleInput['kind'];
   expression: string;
   timeZone: string;
   rrule: string;
+  /** datetime-local 值；提交时转成 UTC。 */
+  once: string;
+  /** 间隔分钟数，字符串便于输入框。 */
+  everyMinutes: string;
+  /** every 的相位锚点；编辑时沿用原值。 */
+  anchor: string;
+  /** HH:mm。 */
+  time: string;
+  weekdays: readonly number[];
   workspace: string;
   expectedUpdatedAt?: string;
+}
+
+/** 浏览器本地时间 → datetime-local 的 `YYYY-MM-DDTHH:mm`。 */
+function localInputOf(iso: string | undefined): string {
+  if (iso === undefined) return '';
+  const at = Date.parse(iso);
+  if (!Number.isFinite(at)) return '';
+  const date = new Date(at);
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+    + `T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/** datetime-local 值 → 规范 UTC；空值或坏值返回 undefined。 */
+function instantOfLocalInput(value: string): string | undefined {
+  const at = Date.parse(value);
+  return Number.isFinite(at) ? new Date(at).toISOString() : undefined;
+}
+
+/** 毫秒间隔 → 分钟输入值。 */
+function minutesOf(ms: number): string {
+  return String(Math.max(1, Math.round(ms / 60_000)));
 }
 
 /** 页面注入。 */
@@ -117,31 +154,64 @@ function writeHostPage(value: boolean): void {
   }
 }
 
-/** 任务 → 草稿。 */
+/** 任务 → 草稿。优先用原始输入，老记录回退到规范化后的 cron/rrule。 */
 function draftOf(task: ScheduleTaskView): Draft {
-  return {
+  const rule = task.rule;
+  const kind = rule?.kind ?? task.timing.kind;
+  const base: Draft = {
     mode: 'edit',
     id: task.id,
     title: task.title,
     handler: task.handler,
-    kind: task.timing.kind,
-    expression: task.timing.kind === 'cron' ? task.timing.expression : '',
-    timeZone: task.timing.kind === 'cron' ? task.timing.timeZone : systemZone(),
-    rrule: task.timing.kind === 'rrule' ? task.timing.rrule : '',
+    kind,
+    expression: '',
+    timeZone: systemZone(),
+    rrule: '',
+    once: '',
+    everyMinutes: '15',
+    anchor: new Date().toISOString(),
+    time: '09:00',
+    weekdays: [1, 2, 3, 4, 5],
     workspace: task.workspace,
     expectedUpdatedAt: task.updatedAt,
   };
+  if (rule?.kind === 'cron') return { ...base, expression: rule.expression, timeZone: rule.timeZone };
+  if (rule?.kind === 'rrule') return { ...base, rrule: rule.rrule };
+  if (rule?.kind === 'once') return { ...base, once: localInputOf(rule.at) };
+  if (rule?.kind === 'every') return { ...base, everyMinutes: minutesOf(rule.everyMs), anchor: rule.anchor };
+  if (rule?.kind === 'daily') return { ...base, time: rule.time, timeZone: rule.timeZone };
+  if (rule?.kind === 'weekly') return { ...base, time: rule.time, weekdays: rule.weekdays, timeZone: rule.timeZone };
+  return task.timing.kind === 'cron'
+    ? { ...base, kind: 'cron', expression: task.timing.expression, timeZone: task.timing.timeZone }
+    : { ...base, kind: 'rrule', rrule: task.timing.rrule };
 }
 
-/** 草稿 → timing;缺字段时 undefined。 */
-function timingOf(draft: Draft): ScheduleTiming | undefined {
+/** 草稿 → 规则输入;缺字段时 undefined。 */
+function timingOf(draft: Draft): ScheduleRuleInput | undefined {
   if (draft.kind === 'cron') {
     const expression = draft.expression.trim();
     const timeZone = draft.timeZone.trim();
     return expression === '' || timeZone === '' ? undefined : { kind: 'cron', expression, timeZone };
   }
-  const rrule = draft.rrule.trim();
-  return rrule === '' ? undefined : { kind: 'rrule', rrule };
+  if (draft.kind === 'rrule') {
+    const rrule = draft.rrule.trim();
+    return rrule === '' ? undefined : { kind: 'rrule', rrule };
+  }
+  if (draft.kind === 'once') {
+    const at = instantOfLocalInput(draft.once);
+    return at === undefined ? undefined : { kind: 'once', at };
+  }
+  if (draft.kind === 'every') {
+    const minutes = Number(draft.everyMinutes);
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1_440) return undefined;
+    return { kind: 'every', everyMs: minutes * 60_000, anchor: draft.anchor };
+  }
+  const timeZone = draft.timeZone.trim();
+  const time = draft.time.trim();
+  if (time === '' || timeZone === '') return undefined;
+  if (draft.kind === 'daily') return { kind: 'daily', time, timeZone };
+  if (draft.weekdays.length === 0) return undefined;
+  return { kind: 'weekly', time, weekdays: [...draft.weekdays], timeZone };
 }
 
 /** 推荐任务定义。 */
@@ -476,6 +546,11 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
       expression: seed?.expression ?? '',
       timeZone: systemZone(),
       rrule: '',
+      once: '',
+      everyMinutes: '15',
+      anchor: new Date().toISOString(),
+      time: '09:00',
+      weekdays: [1, 2, 3, 4, 5],
       workspace: workspace ?? '',
     });
     setSelectedId(null);
@@ -927,13 +1002,17 @@ function TaskDetail(props: {
         )}
       </section>
 
-      {task.timing.kind === 'cron' ? (
+      {task.rule !== undefined && task.rule.kind !== 'cron' && task.rule.kind !== 'rrule' ? (
+        <p className="dsh-invest-schedule-rule" data-testid="schedule-rule">
+          {timingText(task.timing, task.rule, locale, t)}
+        </p>
+      ) : task.timing.kind === 'cron' ? (
         <p className="dsh-invest-schedule-rule" data-testid="schedule-rule">
           <code>{task.timing.expression}</code>
           <span>{task.timing.timeZone}</span>
         </p>
       ) : (
-        <pre className="dsh-invest-schedule-rule" data-testid="schedule-rule">{timingText(task.timing)}</pre>
+        <pre className="dsh-invest-schedule-rule" data-testid="schedule-rule">{timingText(task.timing, task.rule, locale, t)}</pre>
       )}
 
       <div className="dsh-invest-schedule-fields">
@@ -1063,12 +1142,12 @@ function DraftForm(props: {
       </label>
       <div className="dsh-invest-schedule-form-row">
         <span className="dsh-invest-schedule-form-label">{t('form.timing')}</span>
-        <div className="dsh-invest-schedule-seg" role="group" aria-label={t('form.timing')}>
-          {(['cron', 'rrule'] as const).map((kind) => (
+        <div className="dsh-invest-schedule-chips" role="group" aria-label={t('form.timing')}>
+          {(['daily', 'weekly', 'every', 'once', 'cron', 'rrule'] as const).map((kind) => (
             <button
               key={kind}
               type="button"
-              className="dsh-invest-schedule-seg-item"
+              className="dsh-invest-schedule-chip"
               data-kind={kind}
               aria-pressed={draft.kind === kind}
               onClick={() => { onPatch({ kind }); }}
@@ -1076,10 +1155,12 @@ function DraftForm(props: {
           ))}
         </div>
       </div>
-      {draft.kind === 'cron' ? (
-        <>
-          <label className="dsh-invest-schedule-form-row">
-            <span className="dsh-invest-schedule-form-label">{t('form.cron')}</span>
+      {(draft.kind === 'cron' || draft.kind === 'daily' || draft.kind === 'weekly') && (
+        <label className="dsh-invest-schedule-form-row">
+          <span className="dsh-invest-schedule-form-label">
+            {draft.kind === 'cron' ? t('form.cron') : t('form.time')}
+          </span>
+          {draft.kind === 'cron' ? (
             <input
               className="dsh-invest-schedule-input dsh-invest-schedule-mono"
               data-field="expression"
@@ -1087,26 +1168,63 @@ function DraftForm(props: {
               placeholder="20 9 * * 1-5"
               onChange={(event) => { onPatch({ expression: event.target.value }); }}
             />
-          </label>
-          <label className="dsh-invest-schedule-form-row">
-            <span className="dsh-invest-schedule-form-label-row">
-              <span className="dsh-invest-schedule-form-label">{t('form.zone')}</span>
-              <button
-                type="button"
-                className="dsh-invest-schedule-link"
-                onClick={() => { onPatch({ timeZone: systemZone() }); }}
-              >{t('form.zone.system')}</button>
-            </span>
+          ) : (
             <input
               className="dsh-invest-schedule-input dsh-invest-schedule-mono"
-              data-field="zone"
-              value={draft.timeZone}
-              placeholder="Asia/Shanghai"
-              onChange={(event) => { onPatch({ timeZone: event.target.value }); }}
+              type="time"
+              data-field="time"
+              value={draft.time}
+              onChange={(event) => { onPatch({ time: event.target.value }); }}
             />
-          </label>
-        </>
-      ) : (
+          )}
+        </label>
+      )}
+      {draft.kind === 'weekly' && (
+        <div className="dsh-invest-schedule-form-row">
+          <span className="dsh-invest-schedule-form-label">{t('form.weekdays')}</span>
+          <div className="dsh-invest-schedule-chips" role="group" aria-label={t('form.weekdays')}>
+            {[0, 1, 2, 3, 4, 5, 6].map((day) => {
+              const pressed = draft.weekdays.includes(day);
+              return (
+                <button
+                  key={day}
+                  type="button"
+                  className="dsh-invest-schedule-chip"
+                  data-weekday={day}
+                  aria-pressed={pressed}
+                  onClick={() => {
+                    onPatch({
+                      weekdays: pressed
+                        ? draft.weekdays.filter((one) => one !== day)
+                        : [...draft.weekdays, day].sort((left, right) => left - right),
+                    });
+                  }}
+                >{t(`weekday.${day}`)}</button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+      {(draft.kind === 'cron' || draft.kind === 'daily' || draft.kind === 'weekly') && (
+        <label className="dsh-invest-schedule-form-row">
+          <span className="dsh-invest-schedule-form-label-row">
+            <span className="dsh-invest-schedule-form-label">{t('form.zone')}</span>
+            <button
+              type="button"
+              className="dsh-invest-schedule-link"
+              onClick={() => { onPatch({ timeZone: systemZone() }); }}
+            >{t('form.zone.system')}</button>
+          </span>
+          <input
+            className="dsh-invest-schedule-input dsh-invest-schedule-mono"
+            data-field="zone"
+            value={draft.timeZone}
+            placeholder="Asia/Shanghai"
+            onChange={(event) => { onPatch({ timeZone: event.target.value }); }}
+          />
+        </label>
+      )}
+      {draft.kind === 'rrule' && (
         <label className="dsh-invest-schedule-form-row">
           <span className="dsh-invest-schedule-form-label">{t('form.rrule')}</span>
           <textarea
@@ -1115,6 +1233,36 @@ function DraftForm(props: {
             value={draft.rrule}
             placeholder={'DTSTART:20260101T090000Z\nRRULE:FREQ=DAILY'}
             onChange={(event) => { onPatch({ rrule: event.target.value }); }}
+          />
+        </label>
+      )}
+      {draft.kind === 'every' && (
+        <label className="dsh-invest-schedule-form-row">
+          <span className="dsh-invest-schedule-form-label">{t('form.every')}</span>
+          <span className="dsh-invest-schedule-form-inline">
+            <input
+              className="dsh-invest-schedule-input dsh-invest-schedule-mono"
+              type="number"
+              min={1}
+              max={1440}
+              step={1}
+              data-field="every"
+              value={draft.everyMinutes}
+              onChange={(event) => { onPatch({ everyMinutes: event.target.value }); }}
+            />
+            <span className="dsh-invest-schedule-unit">{t('form.minutes')}</span>
+          </span>
+        </label>
+      )}
+      {draft.kind === 'once' && (
+        <label className="dsh-invest-schedule-form-row">
+          <span className="dsh-invest-schedule-form-label">{t('form.once')}</span>
+          <input
+            className="dsh-invest-schedule-input dsh-invest-schedule-mono"
+            type="datetime-local"
+            data-field="once"
+            value={draft.once}
+            onChange={(event) => { onPatch({ once: event.target.value }); }}
           />
         </label>
       )}

@@ -5,7 +5,8 @@
 - Host storage domain `dsh_invest_schedule` with `tasks` and `runs` tables.
 - Cron and RRULE timings, committed `scheduledAt`, restart catch-up of the latest occurrence only.
 - Six timing input forms (`cron` / `rrule` / `once` / `every` / `daily` / `weekly`), normalized to
-  the stored cron/RRULE forms before writing.
+  the stored cron/RRULE forms before writing. The page form exposes all six; tasks keep the
+  original input in an optional `rule` field so editing returns to the same form.
 - Single execution per task, timeout, exponential backoff and `disabled` after the threshold.
 - `/dsh-invest-schedule/*` routes, SSE change feed and `schedule.*` actions
   (`list` / `create` / `pause` / `resume` / `run` / `lastResult`).

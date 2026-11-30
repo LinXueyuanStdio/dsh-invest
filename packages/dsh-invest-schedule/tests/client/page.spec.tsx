@@ -4,7 +4,7 @@ import type { ScheduleApi } from '../../src/client/api.ts';
 import { SchedulePage } from '../../src/client/components/schedule-page.tsx';
 import { createLocaleSource, DICT_EN, DICT_ZH } from '../../src/client/i18n.ts';
 import { ScheduleStore } from '../../src/client/store.ts';
-import type { ScheduleHandlerInfo, ScheduleTaskView } from '../../src/shared/schedule.ts';
+import type { CreateScheduleInput, ScheduleHandlerInfo, ScheduleTaskView } from '../../src/shared/schedule.ts';
 import type { DeclaredScheduleDetail, DeclaredScheduleSummary } from '../../src/shared/declared.ts';
 import { flush, mount, settle } from './kit.ts';
 
@@ -61,8 +61,9 @@ const DECLARED_DETAIL: DeclaredScheduleDetail = {
 function fakeApi(
   tasks: readonly ScheduleTaskView[],
   declared: readonly DeclaredScheduleSummary[] = [],
-): { api: ScheduleApi; calls: string[] } {
+): { api: ScheduleApi; calls: string[]; created: CreateScheduleInput[] } {
   const calls: string[] = [];
+  const created: CreateScheduleInput[] = [];
   const api: ScheduleApi = {
     async list() {
       return { ok: true, value: { tasks, handlers: HANDLERS, declared } };
@@ -78,7 +79,22 @@ function fakeApi(
       calls.push(`declared:${id}`);
       return { ok: true, value: DECLARED_DETAIL };
     },
-    async create() { calls.push('create'); return { ok: false, code: 'not-implemented', message: 'test' }; },
+    async create(input) {
+      calls.push('create');
+      created.push(input);
+      return {
+        ok: true as const,
+        value: {
+          ...ACTIVE,
+          id: 'task-new',
+          title: input.title,
+          handler: input.handler,
+          workspace: input.workspace,
+          timing: { kind: 'cron' as const, expression: '20 9 * * *', timeZone: 'Asia/Shanghai' },
+          rule: input.timing,
+        },
+      };
+    },
     async update() { calls.push('update'); return { ok: false, code: 'not-implemented', message: 'test' }; },
     async run(id) { calls.push(`run:${id}`); return { ok: true, value: { id: 'r', taskId: id, trigger: 'manual', occurrenceAt: ACTIVE.scheduledAt, startedAt: ACTIVE.updatedAt, finishedAt: ACTIVE.updatedAt, ok: true, durationMs: 1 } }; },
     async pause(id) { calls.push(`pause:${id}`); return { ok: true, value: { ...ACTIVE, id, status: 'paused' } }; },
@@ -86,7 +102,14 @@ function fakeApi(
     async remove(id) { calls.push(`remove:${id}`); return { ok: true, value: { deleted: true } }; },
     async status() { return { ok: true, value: { ready: true } }; },
   };
-  return { api, calls };
+  return { api, calls, created };
+}
+
+function setInput(element: Element | null, value: string): void {
+  if (!(element instanceof HTMLInputElement)) return;
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+  setter?.call(element, value);
+  element.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
 function page(tasks: readonly ScheduleTaskView[], api: ScheduleApi) {
@@ -242,6 +265,69 @@ describe('自动化任务页', () => {
     store.dispose();
   });
 
+  it('新建表单:daily 收钟点，weekly 收星期', async () => {
+    const { api, created } = fakeApi([]);
+    const { store, element } = page([], api);
+    await store.refresh();
+    const mounted = mount(element);
+    const create = mounted.query('.dsh-invest-page-actions button') as HTMLElement | null;
+    await flush(() => { create?.click(); });
+    await settle();
+
+    await flush(() => { setInput(mounted.query('[data-field="title"]'), 'Daily check'); });
+    await flush(() => { setInput(mounted.query('[data-field="workspace"]'), '/tmp/ws'); });
+    const daily = mounted.query('[data-kind="daily"]');
+    await flush(() => { daily?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    await flush(() => { setInput(mounted.query('[data-field="time"]'), '09:20'); });
+    const save = mounted.queryAll('.dsh-invest-schedule-form button').find((one) => one.textContent === 'Save');
+    await flush(() => { save?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(created[0]?.timing).toMatchObject({ kind: 'daily', time: '09:20' });
+
+    const again = mounted.query('.dsh-invest-page-actions button') as HTMLElement | null;
+    await flush(() => { again?.click(); });
+    await settle();
+    const weekly = mounted.query('[data-kind="weekly"]');
+    await flush(() => { weekly?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(mounted.queryAll('[data-weekday]')).toHaveLength(7);
+    await flush(() => { setInput(mounted.query('[data-field="title"]'), 'Weekly check'); });
+    await flush(() => { setInput(mounted.query('[data-field="workspace"]'), '/tmp/ws'); });
+    await flush(() => { setInput(mounted.query('[data-field="time"]'), '10:30'); });
+    for (const day of [0, 5]) {
+      await flush(() => {
+        mounted.query(`[data-weekday="${day}"]`)?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+    }
+    const saveWeekly = mounted.queryAll('.dsh-invest-schedule-form button').find((one) => one.textContent === 'Save');
+    await flush(() => { saveWeekly?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(created[1]?.timing).toMatchObject({ kind: 'weekly', time: '10:30', weekdays: [0, 1, 2, 3, 4] });
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('详情用原始规则显示可读文案', async () => {
+    const daily: ScheduleTaskView = {
+      ...ACTIVE,
+      id: 'task-daily',
+      title: 'Daily check',
+      timing: { kind: 'cron', expression: '20 9 * * *', timeZone: 'Asia/Shanghai' },
+      rule: { kind: 'daily', time: '09:20', timeZone: 'Asia/Shanghai' },
+    };
+    const { api } = fakeApi([daily]);
+    const { store, element } = page([daily], api);
+    await store.refresh();
+    const mounted = mount(element);
+    const row = mounted.query('[data-testid="schedule-row-task-daily"]') as HTMLElement | null;
+    await flush(() => { row?.click(); });
+    await settle();
+    expect(mounted.query('[data-testid="schedule-rule"]')?.textContent).toBe('Daily 09:20 · Asia/Shanghai');
+    mounted.unmount();
+    store.dispose();
+  });
+
   it('新建表单:切到 RRULE 换成文本域,校验失败留在表单里', async () => {
     const { api } = fakeApi([]);
     const { store, element } = page([], api);
@@ -255,7 +341,7 @@ describe('自动化任务页', () => {
     await settle();
     expect(mounted.query('.dsh-invest-schedule-form-error')?.textContent).toBe('Title, handler, workspace and timing are required.');
 
-    const rrule = mounted.queryAll('.dsh-invest-schedule-seg-item').find((one) => one.textContent === 'RRULE');
+    const rrule = mounted.queryAll('.dsh-invest-schedule-chip').find((one) => one.textContent === 'RRULE');
     await flush(() => { rrule?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     await settle();
     expect(mounted.query('.dsh-invest-schedule-textarea')).not.toBeNull();

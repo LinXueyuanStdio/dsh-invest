@@ -4,7 +4,7 @@
  * @module dsh-invest-schedule/client/format
  */
 
-import type { ScheduleStatus, ScheduleTaskView, ScheduleTiming } from '../shared/schedule.ts';
+import type { ScheduleRuleInput, ScheduleStatus, ScheduleTaskView, ScheduleTiming } from '../shared/schedule.ts';
 import type { BilingualText, DeclaredScheduleRun, DeclaredScheduleStatus } from '../shared/declared.ts';
 import type { Translate } from './i18n.ts';
 
@@ -100,8 +100,20 @@ export function lastLabel(task: ScheduleTaskView, locale: string | undefined, t:
     : `${t('result.failed')} · ${at}`;
 }
 
-/** 时间规则的原文。 */
-export function timingText(timing: ScheduleTiming): string {
+/** 时间规则的展示文本：结构化输入用可读文案，cron/rrule 用权威表达式。 */
+export function timingText(
+  timing: ScheduleTiming,
+  rule: ScheduleRuleInput | undefined,
+  locale: string | undefined,
+  t: Translate,
+): string {
+  if (rule !== undefined && rule.kind !== 'cron' && rule.kind !== 'rrule') {
+    if (rule.kind === 'once') return t('timing.once', { at: formatDateTime(rule.at, locale) });
+    if (rule.kind === 'every') return t('timing.every', { n: rule.everyMs / 60_000 });
+    if (rule.kind === 'daily') return t('timing.daily', { time: rule.time, zone: rule.timeZone });
+    const days = rule.weekdays.map((day) => t(`weekday.${day}`)).join(' ');
+    return t('timing.weekly', { days, time: rule.time, zone: rule.timeZone });
+  }
   return timing.kind === 'cron'
     ? `${timing.expression} · ${timing.timeZone}`
     : timing.rrule;

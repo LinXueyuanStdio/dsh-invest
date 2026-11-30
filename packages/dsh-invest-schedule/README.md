@@ -29,9 +29,10 @@ DSH 插件：invest 的**自动化任务**。到点运行一个具名处理器�
 
 | 表 | 内容 |
 |---|---|
-| `tasks` | 任务记录（timing、scheduledAt、status、failures、lastResult、workspace） |
+| `tasks` | 任务记录（timing、rule、scheduledAt、status、failures、lastResult、workspace） |
 | `runs` | 每次执行的记录（trigger、occurrenceAt、耗时、错误） |
 
+`rule` 是用户输入的原始形态（可选）；老记录没有它，按规范化后的 `timing` 编辑。
 `ctx.storageDomain.open(spec)` 挂在 `ctx.effect` 里，卸载时 `close()`。读是同步内存读，
 写按 domain 的唯一写链排队；界面只在 `domain/changed`（经 SSE）后重读。
 

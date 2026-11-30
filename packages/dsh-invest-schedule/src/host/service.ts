@@ -328,6 +328,7 @@ export class ScheduleService {
       payload: { ...(input.payload ?? {}) },
       workspace,
       timing,
+      rule: input.timing,
       scheduledAt,
       status: 'active',
       failures: 0,
@@ -400,6 +401,7 @@ export class ScheduleService {
           handler,
           payload: { ...(patch.payload ?? stored.payload) },
           timing,
+          ...(patch.timing === undefined ? {} : { rule: patch.timing }),
           scheduledAt,
           // 已结束任务换一条有未来时点的规则 = 重新武装;暂停/停用仍需显式恢复。
           status: activate ? 'active' : stored.status,

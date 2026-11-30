@@ -370,6 +370,6 @@ ctx.inject(['investSchedule'], (injected) => {
 `normalizeTiming` 在写入前校验并规范化，`firstFutureOccurrence` / `nextAfter` 仍只处理
 cron/rrule。动作新增 `schedule.create`，agent 可以直接建六种规则。
 
-**仍差 UI**：`schedule-page.tsx` 的表单目前只暴露 cron/rrule。该文件正被另一条工作流重写，
-本次没有改它；表单接六种输入需要在那次重写落定后补，`Draft` 也要从 `cron|rrule` 扩成
-六种输入。
+**UI**：`schedule-page.tsx` 的表单已接六种输入（每天 / 每周 / 间隔 / 一次性 / Cron / RRULE），
+`Draft.kind` 扩成六种。任务记录新增可选 `rule` 保存用户原始输入，编辑时回到原形态；
+老记录没有 `rule`，按规范化后的 cron/rrule 编辑。详情优先显示 `rule` 的可读文案。
