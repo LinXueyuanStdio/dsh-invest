@@ -11,7 +11,8 @@
 import { createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { SymbolSearchPanel } from '../../components/symbol-search-panel.tsx';
-import { createSymbolCatalogApi } from '../../symbol-catalog.ts';
+import { createSymbolCatalogApi, loadSymbolQuotes } from '../../symbol-catalog.ts';
+import { sparkDataUri } from '../../spark.ts';
 import type { Translate } from '../../i18n.ts';
 import type { SymbolSearchContext } from '../../../shared/chart-contributions/types.ts';
 
@@ -59,6 +60,8 @@ export function createChartSymbolSearchPanel(
       ...(query === undefined || query === '' ? {} : { initialQuery: query }),
       ...(options.locale === undefined ? {} : { locale: options.locale }),
       ...(watchlist === undefined ? {} : { watchlistIds: new Set(watchlist) }),
+      loadQuotes: loadSymbolQuotes,
+      sparkFor: (quote) => sparkDataUri(quote?.spark, (quote?.pct ?? 0) >= 0, { width: 96 }),
       onPick: (instrument: string) => {
         options.onPick(instrument);
         close();
