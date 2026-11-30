@@ -135,7 +135,9 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
     try {
       const current = options.store.slot(slot);
       if (!force && current !== undefined && now() - current.asOf < decl.retention.softTtlMs) {
-        return options.store.snapshot(slot);
+        const snapshot = options.store.snapshot(slot);
+        settle(slot, snapshot);
+        return snapshot;
       }
       const sources = await options.arbiter.order(decl, options.registry.sources(slot), decl.needs, now());
       const contributions: CatalogContribution[] = [];
