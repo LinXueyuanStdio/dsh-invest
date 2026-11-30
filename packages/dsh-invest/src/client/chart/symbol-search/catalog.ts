@@ -81,6 +81,7 @@ export async function readCatalog(options: CatalogReadOptions): Promise<CatalogS
   let warming: CatalogWarming | undefined;
   const collected: Record<string, unknown>[] = [];
   let offset = 0;
+  let cursor: string | undefined;
   let total = 0;
   let lastPage = '';
 
@@ -88,8 +89,9 @@ export async function readCatalog(options: CatalogReadOptions): Promise<CatalogS
     const params = new URLSearchParams({
       venues: options.venue,
       limit: String(PAGE_LIMIT),
-      offset: String(offset),
     });
+    if (cursor === undefined) params.set('offset', String(offset));
+    else params.set('cursor', cursor);
     try {
       const response = await doFetch(`/dsh-invest/catalog/search?${params.toString()}`, { headers });
       if (!response.ok) {
@@ -100,12 +102,20 @@ export async function readCatalog(options: CatalogReadOptions): Promise<CatalogS
       const rows = rowsOf(body);
       warming = warmingOf(body['warming']) ?? warming;
       const pageKey = `${String(rows[0]?.['ticker'] ?? '')}:${String(rows[rows.length - 1]?.['ticker'] ?? '')}:${rows.length}`;
-      if (offset > 0 && pageKey === lastPage) break;
+      if (cursor === undefined && offset > 0 && pageKey === lastPage) break;
       lastPage = pageKey;
       collected.push(...rows);
       total = typeof body['total'] === 'number' ? body['total'] : offset + rows.length;
-      offset += rows.length;
-      if (rows.length === 0 || offset >= total) break;
+      const nextCursor = typeof body['nextCursor'] === 'string' && body['nextCursor'] !== ''
+        ? body['nextCursor']
+        : undefined;
+      if (nextCursor === undefined) {
+        offset += rows.length;
+        if (rows.length === 0 || offset >= total) break;
+      } else {
+        cursor = nextCursor;
+        if (rows.length === 0) break;
+      }
     } catch (error) {
       failure = error;
       break;
