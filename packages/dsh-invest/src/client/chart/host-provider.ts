@@ -10,9 +10,6 @@
  *  - `subscribe`:走宿主的 WS 推送通道(`client/chart/market-stream.ts`)。**连不上时
  *    自己回退轮询** `getBars({limit:2})` —— 宿主没有 `registerUpgrade`、WS 被中间层
  *    拦掉时,图仍然会动,只是慢 3 秒;连上后自动停轮询。
- *  - `listSymbols`:宿主的 `/data/:venue/symbols`。目录由宿主去交易所取(几 MB 的
- *    `exchangeInfo` 之类)并缓存,浏览器只收精简列表;不可枚举的源只是不出行,
- *    不影响手写 `VENUE:TICKER`。
  *  - `getSymbolInfo`:宿主的 `/data/:venue/symbol`,字段来自**同一份**目录缓存
  *    (最小价格变动在解析目录时就抓好了),不额外打上游。
  *  - `getBarsProgressive`:按页从新到旧拉,每页 `onBatch` 一次 —— 冷标的先画出最新
@@ -53,7 +50,6 @@ import type { Timeframe } from '../../shared/invest/timeframe.ts';
 import { timeframeMs } from '../../shared/timeframe.ts';
 import { shouldPollNow } from '../panel-visibility.ts';
 import { withSessionHeader } from '../session.ts';
-import { SYMBOLS_CLIENT_MAX, SYMBOLS_PAGE_LIMIT } from '../symbol-catalog.ts';
 import { sharedMarketStream, type MarketStream } from './market-stream.ts';
 import { clientChartProviderOf } from './provider-registry.ts';
 import { marketIdentityOfTicker, venueMarketOf } from './venue-market.ts';
@@ -82,17 +78,21 @@ export interface HostProvider extends DataProvider {
   /** 最近一次**成功**响应的 `asOf`;还没成功过时 `undefined`。 */
   lastAsOf(): number | undefined;
   /**
-   * 标的列表恒在(基类里是可选的)。
+   * 读一份目录(分页扫完,上限见 `SYMBOLS_MAX_ROWS`)。
    *
-   * 写成必需不是在撒谎:适配器**总是实现**它,某个 venue 到底有没有目录由宿主回答
-   * (不可枚举的源会 reject,于是 Vela 只把那个源的索引留空,手写 `VENUE:TICKER`
-   * 仍然可用)。
+   * **故意不叫 `listSymbols`**:Vela 在 `registerProvider` 时看到这个名字就会在
+   * 挂载阶段把整份目录拉下来建索引。目录只在贡献面真的要看时(预测市场的 outcome
+   * 列表)才需要,所以这里按需求读取、按需缓存。
    */
-  listSymbols(): Promise<SymbolDescriptor[]>;
+  readSymbols(): Promise<SymbolDescriptor[]>;
 }
 
 /** 路由前缀(与 host 半同一个;该文件不 import host 代码)。 */
 const ROUTE_PREFIX = '/dsh-invest';
+/** 一页取多少行(与宿主 `/data/:venue/symbols` 的上限一致)。 */
+const SYMBOLS_PAGE_LIMIT = 2_000;
+/** 一份目录最多读多少行:全量目录十几万行,贡献面用不到那么多。 */
+const SYMBOLS_MAX_ROWS = 10_000;
 /** 没给 `limit` 时的默认根数;与服务端的默认值一致。 */
 const DEFAULT_LIMIT = 300;
 /**
@@ -585,16 +585,9 @@ export function createHostProvider(
   const doFetch: FetchLike = fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
   const stream = options.stream;
   let last: number | undefined;
-  /*
-   * 标的列表在**这个适配器实例**上记一辈子(与 Vela 自己的 provider 一致:它们也
-   * 只取一次)。provider 是模块级单例,所以切 tab 重建 workspace 时不会再为同一份
-   * 目录打一轮请求;失败不记,下次还会重试。
-   *
-   * 代价:同一次页面会话里交易所新上架的标的要刷新后才出现 —— 宿主侧还有一小时的
-   * 缓存,两次刷新之间本来也不会变。
-   */
-  let symbols: SymbolDescriptor[] | undefined;
-  let symbolsInFlight: Promise<SymbolDescriptor[]> | undefined;
+  /** 目录在这个适配器实例上只读一次(失败不记,下次重试)。 */
+  let catalog: SymbolDescriptor[] | undefined;
+  let catalogInFlight: Promise<SymbolDescriptor[]> | undefined;
   /** 逐标的能力缓存：`capabilitiesFor` 是同步的，只能读 `getSymbolInfo` 时存下的值。 */
   const symbolCapabilities = new Map<string, ProviderVenueCapabilities>();
   /** 目录行给出的市场键与类型；取数时随请求带回，让候选匹配不必只看 ticker。 */
@@ -702,39 +695,28 @@ export function createHostProvider(
     return mapped;
   };
 
-  const listSymbols = async (): Promise<SymbolDescriptor[]> => {
-    if (symbols !== undefined) return symbols;
-    // 没有目录的源（例如 COIN-M）返回空列表：symbol search 索引不能因为它整页失败。
-    if (metaOf(venueId)?.capabilities?.enumerate === false) return [];
-    if (symbolsInFlight !== undefined) return symbolsInFlight;
+  const readSymbols = async (): Promise<SymbolDescriptor[]> => {
+    if (catalog !== undefined) return catalog;
+    if (catalogInFlight !== undefined) return catalogInFlight;
     const routerPath = options.router === true;
     const flight = (async (): Promise<SymbolDescriptor[]> => {
       const mapped: SymbolDescriptor[] = [];
       let offset = 0;
       for (;;) {
-        // 目录分页:全量目录十几万行,一次拉完浏览器放不下。两条路由同一套参数。
         const url = routerPath
           ? `${ROUTE_PREFIX}/router/catalog?venue=${encodeURIComponent(venueId)}&limit=${SYMBOLS_PAGE_LIMIT}&offset=${offset}`
           : `${ROUTE_PREFIX}/data/${encodeURIComponent(venueId)}/symbols?limit=${SYMBOLS_PAGE_LIMIT}&offset=${offset}`;
         const response = await doFetch(url, { method: 'GET', headers: withSessionHeader() });
         const body = await bodyOf(response);
-        if (!response.ok) {
-          throw new Error(errorText(body, response.status));
-        }
-        if (body === null) {
-          throw new Error('宿主标的列表不是 JSON 对象。');
-        }
-        if (routerPath && body['ok'] !== true) {
-          throw new Error(errorText(body, response.status));
-        }
+        if (!response.ok) throw new Error(errorText(body, response.status));
+        if (body === null) throw new Error('宿主标的列表不是 JSON 对象。');
+        if (routerPath && body['ok'] !== true) throw new Error(errorText(body, response.status));
         const payload = routerPath ? body['data'] : body;
         if (payload === null || typeof payload !== 'object') {
           throw new Error('宿主标的列表不是 JSON 对象。');
         }
         const rows = (payload as Record<string, unknown>)[routerPath ? 'rows' : 'symbols'];
-        if (!Array.isArray(rows)) {
-          throw new Error('宿主标的列表形状不符:缺标的数组。');
-        }
+        if (!Array.isArray(rows)) throw new Error('宿主标的列表形状不符:缺标的数组。');
         for (const row of rows) {
           const descriptor = symbolOf(row, mapped.length);
           const raw = asRecord(row);
@@ -746,20 +728,19 @@ export function createHostProvider(
           }
           mapped.push(descriptor);
         }
-        const next = (payload as Record<string, unknown>)['nextOffset'];
-        const nextOffset = typeof next === 'number' && Number.isFinite(next) ? next : null;
-        if (nextOffset === null || nextOffset <= offset || nextOffset >= SYMBOLS_CLIENT_MAX) break;
+        const nextOffset = (payload as Record<string, unknown>)['nextOffset'];
+        if (typeof nextOffset !== 'number' || !Number.isFinite(nextOffset)
+          || nextOffset <= offset || nextOffset >= SYMBOLS_MAX_ROWS) break;
         offset = nextOffset;
       }
-      symbols = mapped;
+      catalog = mapped;
       return mapped;
     })();
-    symbolsInFlight = flight;
+    catalogInFlight = flight;
     try {
       return await flight;
     } finally {
-      // 只清在飞的那一枪:成功时 `symbols` 已经填上,失败时下一次还能重试。
-      if (symbolsInFlight === flight) symbolsInFlight = undefined;
+      if (catalogInFlight === flight) catalogInFlight = undefined;
     }
   };
 
@@ -833,7 +814,8 @@ export function createHostProvider(
       return painted();
     },
 
-    listSymbols,
+
+    readSymbols,
 
     async getSymbolInfo(ticker: string): Promise<SymbolInfo | undefined> {
       const meta = metaOf(venueId);

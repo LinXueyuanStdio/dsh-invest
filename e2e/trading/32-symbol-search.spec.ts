@@ -85,9 +85,6 @@ async function mockDock(page: Page): Promise<void> {
   await page.route('**/dsh-invest/catalog/search**', (route) => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, rows }),
   }));
-  await page.route('**/dsh-invest/data/binance/symbols**', (route) => route.fulfill({
-    status: 200, contentType: 'application/json', body: JSON.stringify({ symbols: rows }),
-  }));
 }
 
 test.describe('US-SYMBOL-SEARCH 执行票据', () => {
