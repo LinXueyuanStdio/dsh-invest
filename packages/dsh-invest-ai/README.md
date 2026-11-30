@@ -57,6 +57,8 @@
 | `me.token_plan.open_recharge` | 打开充值网页 |
 | `me.token_plan.recharge_balance` | 用余额购买套餐 |
 
+注册这些动作时还会给 `invest_action` 的工具描述注入一条 `me.token_plan.*` 说明,agent 不用先翻清单就能认出这组能力。
+
 ## 凭据
 
 - API key：凭据引用 `DSH_INVEST_AI_TOKEN`。

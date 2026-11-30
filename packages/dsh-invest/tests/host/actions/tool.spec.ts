@@ -16,6 +16,7 @@ import { createBroker, type ClientFace } from '../../../src/host/actions/broker.
 import { createActionRegistry } from '../../../src/host/actions/registry.ts';
 import {
   TOOL_DESCRIPTION,
+  toolDescriptionWithHints,
   TOOL_NAME,
   actionContextOf,
   actionDetailOf,
@@ -239,6 +240,14 @@ describe('工具描述', () => {
     expect(TOOL_DESCRIPTION).toContain('view_action');
     expect(TOOL_DESCRIPTION).toContain('元操作');
     expect(TOOL_DESCRIPTION).toContain('正常动作调用');
+  });
+
+  test('把注册表注入的分组说明拼到末尾,空值被忽略', () => {
+    expect(toolDescriptionWithHints([])).toBe(TOOL_DESCRIPTION);
+    const text = toolDescriptionWithHints([' me.token_plan.*:账户与模型 ', '   ']);
+    expect(text).toContain(TOOL_DESCRIPTION);
+    expect(text).toContain('本部署注入的动作说明');
+    expect(text).toContain('me.token_plan.*:账户与模型');
   });
 });
 
@@ -605,6 +614,18 @@ describe('registerInvestActionTool', () => {
     expect(events[0]?.[0]).toBe('action.run');
     expect(events[0]?.[1]).toMatchObject({ action: 'backtest.run', ok: true });
     expect(typeof events[0]?.[1]?.['ms']).toBe('number');
+  });
+
+  test('注册时使用调用方给的工具描述', () => {
+    const definitions: InvestActionToolDefinition[] = [];
+    const tools: ToolsLike = {
+      register(definition) {
+        definitions.push(definition);
+        return () => { definitions.length = 0; };
+      },
+    };
+    registerInvestActionTool(tools, makeBroker(), { description: '自定义描述' });
+    expect(definitions[0]?.description).toBe('自定义描述');
   });
 
   test('注册的定义可执行、可渲染,并返回 disposer', async () => {

@@ -61,7 +61,7 @@ import { createBroker, thrownCode } from './host/actions/broker.ts';
 import { validateArgs } from './host/actions/args.ts';
 import { provideInvestActions } from './host/actions/invest-actions.ts';
 import { createActionRegistry, type ActionRegistry } from './host/actions/registry.ts';
-import { registerInvestActionTool, type ToolsLike } from './host/actions/tool.ts';
+import { registerInvestActionTool, toolDescriptionWithHints, type ToolsLike } from './host/actions/tool.ts';
 import {
   ACTION_TRACE_MAX_LIMIT,
   createActionCatalogSource,
@@ -5479,6 +5479,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
        */
       actionSource.bindClientManifest((sessionId) => broker.manifest({ sessionId }));
       let disposeTool: (() => void) | undefined;
+      let lastDescription = '';
       let announced = false;
       /**
        * 注册(或重注册)工具。
@@ -5487,6 +5488,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       const registerTool = (): boolean => {
         const tools = readTools();
         if (tools === undefined) return false;
+        const description = toolDescriptionWithHints(hostActions.descriptions());
         // 同名工具不能并存:旧的那份必须在新的注册前让位。中间没有 await,
         // 所以调用方看不到「工具消失」的窗口。
         const previous = disposeTool;
@@ -5496,6 +5498,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           withActionTrace(tools, (entry) => actionSource.trace(entry)),
           broker,
           {
+            description,
             log,
             telemetry: (name, fields) => { observability.event(name, fields); },
           },
@@ -5515,6 +5518,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           }
         }
         if (typeof dispose === 'function') disposeTool = dispose;
+        lastDescription = description;
         if (!announced) {
           announced = true;
           log.info('已注册 invest_action 工具(动作从 list_actions 发现)');
@@ -5536,6 +5540,26 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         if (disposeTool === undefined) registerTool();
       };
       applyEnabled();
+      /*
+       * 动作注册表里的分组说明变化时重注册工具:工具描述在注册时固化,
+       * 宿主的 tools 服务没有原地改描述的接口。注册发生在插件装载期,
+       * 通常不在一次工具调用中间;重注册失败就等下一次变更或 agent 创建。
+       */
+      let offDescriptions: (() => void) | void = undefined;
+      try {
+        offDescriptions = hostActions.subscribe(() => {
+          if (disposeTool === undefined) return;
+          const next = toolDescriptionWithHints(hostActions.descriptions());
+          if (next === lastDescription) return;
+          try {
+            registerTool();
+          } catch (error) {
+            log.warn(`invest_action 描述更新失败(保留旧工具):${String(error)}`);
+          }
+        });
+      } catch (error) {
+        log.warn(`invest_action 描述监听失败(本次运行仍用启动时的描述):${String(error)}`);
+      }
       /*
        * 本插件可能比 dsh-context 先加载(profile 的 bundle 顺序由安装顺序决定,
        * 不是我们能控制的)。上面的启动注册那时还没经过它的归因钩子,于是会被
@@ -5583,6 +5607,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         log.warn(`invest_action 开关监听失败(本次运行仍按启动值):${String(error)}`);
       }
       disposers.push(() => {
+        if (typeof offDescriptions === 'function') offDescriptions();
         if (typeof offAgent === 'function') offAgent();
         if (typeof offVolatile === 'function') offVolatile();
         unregisterTool();

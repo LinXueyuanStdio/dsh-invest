@@ -25,7 +25,16 @@ export interface ActionRegistry {
   get(name: string): InvestAction | undefined;
   /** 全部动作的元数据,注册顺序。 */
   list(): readonly InvestActionInfo[];
-  /** 订阅注册/注销。 */
+  /**
+   * 给 invest_action 的工具描述注入一条分组说明。
+   *
+   * id 是撤销单位;同一个 id 只能注册一次。说明只进入工具描述,不进入
+   * list_actions / view_action 的清单。
+   */
+  describe(id: string, text: string): () => void;
+  /** 当前工具描述里的分组说明(注册顺序,去重)。 */
+  descriptions(): readonly string[];
+  /** 订阅注册/注销,以及工具描述说明的变化。 */
   subscribe(listener: () => void): () => void;
 }
 
@@ -35,6 +44,12 @@ interface Entry {
   readonly action: InvestAction;
 }
 
+/** 工具描述说明的注册项。 */
+interface DescriptionEntry {
+  readonly id: string;
+  readonly text: string;
+}
+
 /**
  * 造一个动作注册表。
  * @param warn - 诊断出口(订阅者抛错时用)。
@@ -42,6 +57,7 @@ interface Entry {
  */
 export function createActionRegistry(warn: (message: string) => void = () => {}): ActionRegistry {
   const registry: Registry<Entry> = createRegistry<Entry>('动作', warn);
+  const descriptions = createRegistry<DescriptionEntry>('动作说明', warn);
   return {
     register(action) {
       return registry.register({ id: action.name, action });
@@ -52,6 +68,28 @@ export function createActionRegistry(warn: (message: string) => void = () => {})
     list() {
       return registry.list().map((entry) => actionInfo(entry.action));
     },
-    subscribe: registry.subscribe,
+    describe(id, text) {
+      const trimmed = text.trim();
+      if (trimmed === '') return () => {};
+      return descriptions.register({ id, text: trimmed });
+    },
+    descriptions() {
+      const seen = new Set<string>();
+      const out: string[] = [];
+      for (const entry of descriptions.list()) {
+        if (seen.has(entry.text)) continue;
+        seen.add(entry.text);
+        out.push(entry.text);
+      }
+      return out;
+    },
+    subscribe(listener) {
+      const offActions = registry.subscribe(listener);
+      const offDescriptions = descriptions.subscribe(listener);
+      return () => {
+        offActions();
+        offDescriptions();
+      };
+    },
   };
 }

@@ -338,6 +338,42 @@ describe('CLI extras', () => {
   });
 });
 
+describe('工具描述的动态注入', () => {
+  it('动作注册表 describe 变化后重注册 invest_action 并带上新描述', () => {
+    // 不要端点记录:这个用例只关心工具描述,异步落盘会和 afterEach 的 rm 抢目录。
+    const fake = fakeCtx(false);
+    const definitions: Array<{ description: string }> = [];
+    const tools = {
+      register(definition: { description: string }) {
+        definitions.push(definition);
+        return () => {
+          const at = definitions.indexOf(definition);
+          if (at >= 0) definitions.splice(at, 1);
+        };
+      },
+    };
+    type CtxWithGet = typeof fake & { get(name: string): unknown };
+    const withGet = fake as CtxWithGet;
+    withGet.get = (name: string): unknown => (name === 'tools' ? tools : undefined);
+    const originalInject = fake.inject;
+    fake.inject = (deps, fn) => {
+      if (deps.includes('tools')) fn({ get: (name) => (name === 'tools' ? tools : undefined) });
+      return originalInject(deps, fn);
+    };
+    try {
+      apply(fake as ApplyCtx, {});
+      const actions = fake.services.get('investActions') as { describe(id: string, text: string): () => void };
+      const before = definitions.at(-1)?.description ?? '';
+      expect(before).not.toContain('me.token_plan.*');
+      actions.describe('me.token_plan', 'me.token_plan.*:Token Plan 账户');
+      const after = definitions.at(-1)?.description ?? '';
+      expect(after).toContain('me.token_plan.*:Token Plan 账户');
+    } finally {
+      fake.disposeAll();
+    }
+  });
+});
+
 describe('actionFaceOf', () => {
   /** 造一条最小的宿主动作。 */
   function action(name: string, side: 'host' | 'client', run: () => Promise<unknown>) {

@@ -52,6 +52,30 @@ describe('动作注册表', () => {
     expect('run' in (info as object)).toBe(false);
   });
 
+  test('describe 注入工具描述说明,按注册顺序去重,disposer 撤销', () => {
+    const registry = createActionRegistry();
+    const offA = registry.describe('a', '  A  ');
+    registry.describe('b', 'B');
+    registry.describe('c', 'A');
+    expect(registry.descriptions()).toEqual(['A', 'B']);
+    offA();
+    // 还有一条同文的 c 注册在;去重只发生在投影,不会替注册方删除
+    expect(registry.descriptions()).toEqual(['B', 'A']);
+    expect(() => registry.describe('b', '另一个')).toThrow(/已经注册过/);
+  });
+
+  test('空说明被忽略,subscribe 跟着说明变化', () => {
+    const registry = createActionRegistry();
+    let calls = 0;
+    const off = registry.subscribe(() => { calls += 1; });
+    registry.describe('empty', '   ');
+    expect(registry.descriptions()).toEqual([]);
+    registry.describe('one', '说明');
+    expect(registry.descriptions()).toEqual(['说明']);
+    expect(calls).toBeGreaterThan(0);
+    off();
+  });
+
   test('旧 disposer 不会删掉后来注册的同名项', () => {
     const registry = createActionRegistry();
     const off = registry.register(action('a'));

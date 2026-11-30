@@ -119,7 +119,19 @@ export const TOOL_DESCRIPTION =
   + '· view_action —— 读一个动作的完整定义与调用示例;args.name 是动作名(例如 chart.run_script)。清单被压缩时用它读单条参数 schema。\n'
   + '2) 其余任何 name 都是正常动作调用:args 按该动作的 args schema 填,先 list_actions / view_action 查清楚,不要猜参数名。\n'
   + '除截图这类必须在页面里渲染的动作外,动作都在后台执行,不需要把面板开到前台;结果的展示页只是建议,用户打开界面就能看到。\n'
-  + '失败返回「失败(码):说明」:bad-args / action-unknown 按提示修正后重试;client-unavailable / blocked-session 不要连环重试。';
+  + '失败返回「失败(码):说明」:bad-args / action-unknown 按提示修正后重试;client-unavailable / blocked-session 不要连环重试。\n'
+  + '本部署可能在描述末尾追加动作说明;具体参数始终以 list_actions / view_action 为准。';
+
+/**
+ * 把注册表注入的分组说明拼到工具描述末尾。
+ * @param hints - 注册表里的说明(已按注册顺序去重)。
+ * @returns 完整描述。
+ */
+export function toolDescriptionWithHints(hints: readonly string[]): string {
+  const lines = hints.map((hint) => hint.trim()).filter((hint) => hint !== '');
+  if (lines.length === 0) return TOOL_DESCRIPTION;
+  return `${TOOL_DESCRIPTION}\n\n本部署注入的动作说明:\n${lines.map((hint) => `· ${hint}`).join('\n')}`;
+}
 
 /** 每个失败码的一句人话。类型保证封闭集合里一个都不缺。 */
 const FAILURE_LINES: Readonly<Record<ActionErrorCode, string>> = {
@@ -522,6 +534,8 @@ async function materializeScreenshot(
 
 /** 注册工具的选项。 */
 export interface RegisterToolOptions {
+  /** 工具描述;缺省用 {@link TOOL_DESCRIPTION}。 */
+  readonly description?: string;
   /**
    * 固定截图目录(测试/无会话部署)。
    *
@@ -565,7 +579,7 @@ export function registerInvestActionTool(
 ): () => void {
   return tools.register({
     name: TOOL_NAME,
-    description: TOOL_DESCRIPTION,
+    description: options.description ?? TOOL_DESCRIPTION,
     parameters: {
       type: 'object',
       required: ['name'],
