@@ -98,7 +98,7 @@ export const lastResultSchema = z.object({
 export const taskStatusSchema = z.enum(['active', 'paused', 'ended', 'disabled']);
 
 /** 停用原因。 */
-export const disabledReasonSchema = z.enum(['failures', 'workspace-missing']);
+export const disabledReasonSchema = z.enum(['failures', 'workspace-missing', 'handler-missing', 'invalid-timing']);
 
 /**
  * tasks 表的一条记录。所有字段都显式写出;新增字段必须 optional 并在读取时归一化。
@@ -174,7 +174,7 @@ export interface ScheduleTaskView {
   /** 已提交的发生时点。 */
   readonly scheduledAt: string;
   readonly status: ScheduleStatus;
-  readonly disabledReason?: 'failures' | 'workspace-missing';
+  readonly disabledReason?: 'failures' | 'workspace-missing' | 'handler-missing' | 'invalid-timing';
   readonly failures: number;
   /** 退避中的下次尝试。没有退避时 undefined。 */
   readonly nextAttemptAt?: string;

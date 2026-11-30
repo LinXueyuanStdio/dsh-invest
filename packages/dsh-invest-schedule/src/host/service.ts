@@ -22,6 +22,13 @@
 import { randomUUID } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import type { Domain, KvTable } from '@deepseek-ai/dsh-storage-domain';
+import type {
+  DrivenSchedule,
+  InvestScheduleService,
+  ScheduleOutcome,
+  ScheduleRunView,
+  ScheduleSettledInput,
+} from 'dsh-invest';
 import type { ScheduleDomain } from './domain.ts';
 import { firstFutureOccurrence, nextAfter, normalizeTiming, resolveOccurrence, TimingError } from './recurrence.ts';
 import {
@@ -116,6 +123,8 @@ export interface ScheduleServiceOptions {
   readonly backoffMaxMs?: number;
   readonly runRetention?: number;
   readonly randomId?: () => string;
+  /** core 的调度服务；缺席时退回旧的插件 timer。 */
+  readonly scheduler?: InvestScheduleService;
 }
 
 /** CAS 失败。变换在 domain 写链上抛它,内存与介质都不会变。 */
@@ -211,6 +220,9 @@ export class ScheduleService {
   private readonly randomId: () => string;
   private readonly handlers = new Map<string, ScheduleHandler>();
   private readonly handlerTitles = new Map<string, string>();
+  private scheduler: InvestScheduleService | undefined;
+  private readonly definitions = new Map<string, () => void>();
+  private readonly startedAt = new Map<string, number>();
   private readonly running = new Set<string>();
   private readonly active = new Set<Promise<unknown>>();
   private readonly controllers = new Set<AbortController>();
@@ -235,6 +247,7 @@ export class ScheduleService {
     this.backoffMaxMs = options.backoffMaxMs ?? DEFAULT_BACKOFF_MAX_MS;
     this.runRetention = options.runRetention ?? DEFAULT_RUN_RETENTION;
     this.randomId = options.randomId ?? (() => randomUUID());
+    this.scheduler = options.scheduler;
   }
 
   /** 注册一个处理器。同名后注册的覆盖先注册的;返回撤销器。 */
@@ -294,6 +307,210 @@ export class ScheduleService {
     return { task: taskView(task), runs: all };
   }
 
+  /** 接上 core 调度器；已启动时把现有任务全部登记为 define。 */
+  attachScheduler(scheduler: InvestScheduleService): void {
+    this.scheduler = scheduler;
+    if (this.started && !this.stopping) {
+      for (const id of this.tasks.keys()) this.syncTask(id);
+    }
+  }
+
+  /** 外部状态变了，重排 core 的 timer。 */
+  touch(): void {
+    this.scheduler?.touch();
+  }
+
+  private definitionOf(task: ScheduleTask): DrivenSchedule {
+    const id = task.id;
+    return {
+      id: `task:${id}`,
+      owner: 'dsh-invest-schedule',
+      origin: 'task',
+      title: { zh: task.title, en: task.title },
+      cadence: { zh: '按任务规则', en: 'Per task rule' },
+      scope: { kind: 'workspace', root: task.workspace },
+      timeoutMs: this.timeoutMs,
+      dueAt: (now) => {
+        const current = this.tasks.get(id);
+        if (current === undefined || current.status !== 'active') return undefined;
+        const at = Date.parse(current.nextAttemptAt ?? current.scheduledAt);
+        return Number.isFinite(at) ? at : undefined;
+      },
+      run: (input) => this.invokeTask(id, input),
+      onSettled: (input) => this.settleTask(id, input),
+      status: () => this.tasks.get(id)?.status ?? 'ended',
+      lastRun: () => runViewOf(this.tasks.get(id)?.lastResult),
+      pause: async () => { await this.writeStatus(id, 'paused'); },
+      resume: async () => { await this.resumeTask(id); },
+    };
+  }
+
+  private syncTask(id: string): void {
+    const scheduler = this.scheduler;
+    if (scheduler === undefined) {
+      this.requestDrive();
+      return;
+    }
+    const existing = this.definitions.get(id);
+    if (existing !== undefined) {
+      this.definitions.delete(id);
+      try { existing(); } catch { /* 已清理 */ }
+    }
+    const task = this.tasks.get(id);
+    if (this.started && !this.stopping && task !== undefined && (task.status === 'active' || task.status === 'paused')) {
+      this.definitions.set(id, scheduler.define(this.definitionOf(task)));
+    }
+    scheduler.touch();
+  }
+
+  private undefineTask(id: string): void {
+    const existing = this.definitions.get(id);
+    if (existing === undefined) return;
+    this.definitions.delete(id);
+    try { existing(); } catch { /* 已清理 */ }
+    this.scheduler?.touch();
+  }
+
+  private async writeStatus(id: string, status: 'paused' | 'active'): Promise<void> {
+    const at = this.now();
+    try {
+      await this.tasks.update(id, (stored) => ({
+        ...stored,
+        status,
+        nextAttemptAt: undefined,
+        ...(status === 'active' ? { disabledReason: undefined, failures: 0 } : {}),
+        updatedAt: nextUpdatedAt(stored.updatedAt, at),
+      }));
+      this.syncTask(id);
+    } catch (error) {
+      this.options.warn?.(`task ${id} status was not saved: ${String(error)}`);
+    }
+  }
+
+  private async resumeTask(id: string): Promise<void> {
+    const current = this.tasks.get(id);
+    if (current === undefined) return;
+    let scheduledAt: string;
+    try {
+      scheduledAt = firstFutureOccurrence(current.timing, this.now());
+    } catch {
+      await this.disable(id, 'invalid-timing');
+      return;
+    }
+    const at = this.now();
+    try {
+      await this.tasks.update(id, (stored) => ({
+        ...stored,
+        scheduledAt,
+        status: 'active',
+        disabledReason: undefined,
+        failures: 0,
+        nextAttemptAt: undefined,
+        updatedAt: nextUpdatedAt(stored.updatedAt, at),
+      }));
+      this.syncTask(id);
+    } catch (error) {
+      this.options.warn?.(`task ${id} resume was not saved: ${String(error)}`);
+    }
+  }
+
+  private async invokeTask(
+    id: string,
+    input: { readonly at: number; readonly scheduledAt: number; readonly cause: 'due' | 'catchup' | 'manual' | 'wake'; readonly signal: AbortSignal },
+  ): Promise<ScheduleOutcome> {
+    const task = this.tasks.get(id);
+    if (task === undefined) return { ok: false, code: 'not-found', error: `task ${id} was not found` };
+    const handler = this.handlers.get(task.handler);
+    if (handler === undefined) {
+      return { ok: false, code: 'handler-missing', error: `no handler registered for "${task.handler}"` };
+    }
+    const trigger: ScheduleRunTrigger = input.cause === 'manual'
+      ? 'manual'
+      : input.cause === 'catchup' ? 'catchup' : 'schedule';
+    this.startedAt.set(id, this.now());
+    try {
+      await handler({ task, occurrenceAt: new Date(input.scheduledAt).toISOString(), trigger, signal: input.signal });
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, code: 'handler-failed', error: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  private async settleTask(id: string, input: ScheduleSettledInput): Promise<void> {
+    const task = this.tasks.get(id);
+    if (task === undefined) return;
+    const startedAt = this.startedAt.get(id) ?? input.at;
+    this.startedAt.delete(id);
+    const trigger: ScheduleRunTrigger = input.cause === 'manual'
+      ? 'manual'
+      : input.cause === 'catchup' ? 'catchup' : 'schedule';
+    const advance = input.cause !== 'manual' && input.outcome.code !== 'handler-missing';
+    let occurrenceAt = new Date(input.scheduledAt).toISOString();
+    let nextScheduledAt: string | undefined;
+    if (advance) {
+      try {
+        if (task.nextAttemptAt !== undefined) {
+          occurrenceAt = task.scheduledAt;
+          nextScheduledAt = nextAfter(task.timing, input.at);
+        } else {
+          const occurrence = resolveOccurrence(task.timing, task.scheduledAt, input.at);
+          occurrenceAt = occurrence.occurrenceAt;
+          nextScheduledAt = occurrence.nextScheduledAt;
+        }
+      } catch {
+        await this.disable(id, 'invalid-timing');
+        return;
+      }
+    }
+
+    const finishedAt = input.at;
+    const durationMs = Math.max(0, finishedAt - startedAt);
+    const run: ScheduleRun = {
+      id: `run-${this.randomId()}`,
+      taskId: id,
+      trigger,
+      occurrenceAt,
+      startedAt: new Date(startedAt).toISOString(),
+      finishedAt: new Date(finishedAt).toISOString(),
+      ok: input.outcome.ok,
+      durationMs,
+      ...(input.outcome.error === undefined ? {} : { error: input.outcome.error }),
+    };
+    try {
+      await this.runs.put(run.id, run);
+    } catch (error) {
+      this.options.warn?.(`run record for ${id} was not saved: ${String(error)}`);
+    }
+    if (input.outcome.code === 'handler-missing') {
+      await this.disable(id, 'handler-missing');
+      await this.pruneRuns(id);
+      return;
+    }
+    const code: ScheduleErrorCode | undefined = input.outcome.code === 'timeout'
+      ? 'timeout'
+      : input.outcome.code === 'handler-failed' ? 'handler-failed' : undefined;
+    await this.commitOutcome(id, { ok: input.outcome.ok, durationMs, ...(code === undefined ? {} : { code }), ...(input.outcome.error === undefined ? {} : { error: input.outcome.error }) }, occurrenceAt, nextScheduledAt, advance);
+    await this.pruneRuns(id);
+  }
+
+  private async disable(id: string, reason: 'handler-missing' | 'invalid-timing'): Promise<void> {
+    const at = this.now();
+    try {
+      await this.tasks.update(id, (stored) => stored.status === 'disabled'
+        ? stored
+        : {
+            ...stored,
+            status: 'disabled',
+            disabledReason: reason,
+            nextAttemptAt: undefined,
+            updatedAt: nextUpdatedAt(stored.updatedAt, at),
+          });
+      this.syncTask(id);
+    } catch (error) {
+      this.options.warn?.(`task ${id} could not be disabled: ${String(error)}`);
+    }
+  }
+
   /** 新建任务。 */
   async create(input: CreateScheduleInput): Promise<ScheduleResult<ScheduleTaskView>> {
     const title = input.title.trim();
@@ -340,7 +557,7 @@ export class ScheduleService {
     } catch (error) {
       return { ok: false, ...mapError(error) };
     }
-    this.requestDrive();
+    this.syncTask(task.id);
     return { ok: true, value: taskView(task) };
   }
 
@@ -420,12 +637,28 @@ export class ScheduleService {
       }
       return { ok: false, ...mapError(error) };
     }
-    this.requestDrive();
+    this.syncTask(id);
     return { ok: true, value: taskView(updated) };
   }
 
   /** 暂停。已暂停/已结束/已停用重复调用不报错;`expectedUpdatedAt` 参与 CAS。 */
   async pause(id: string, expectedUpdatedAt?: string): Promise<ScheduleResult<ScheduleTaskView>> {
+    if (this.scheduler !== undefined) {
+      const current = this.tasks.get(id);
+      if (current === undefined) return { ok: false, code: 'not-found', message: `task ${id} was not found` };
+      if (expectedUpdatedAt !== undefined && current.updatedAt !== expectedUpdatedAt) {
+        return { ok: false, code: 'schedule_conflict', message: 'schedule_conflict' };
+      }
+      try {
+        await this.scheduler.pause(`task:${id}`);
+      } catch (error) {
+        return { ok: false, code: 'not-found', message: error instanceof Error ? error.message : String(error) };
+      }
+      const task = this.tasks.get(id);
+      return task === undefined
+        ? { ok: false, code: 'not-found', message: `task ${id} was not found` }
+        : { ok: true, value: taskView(task) };
+    }
     return this.transition(id, (stored, at) => {
       if (stored.status === 'paused') return stored;
       return {
@@ -441,6 +674,20 @@ export class ScheduleService {
   async resume(id: string, expectedUpdatedAt?: string): Promise<ScheduleResult<ScheduleTaskView>> {
     const current = this.tasks.get(id);
     if (current === undefined) return { ok: false, code: 'not-found', message: `task ${id} was not found` };
+    if (this.scheduler !== undefined) {
+      if (expectedUpdatedAt !== undefined && current.updatedAt !== expectedUpdatedAt) {
+        return { ok: false, code: 'schedule_conflict', message: 'schedule_conflict' };
+      }
+      try {
+        await this.scheduler.resume(`task:${id}`);
+      } catch (error) {
+        return { ok: false, code: 'not-found', message: error instanceof Error ? error.message : String(error) };
+      }
+      const task = this.tasks.get(id);
+      return task === undefined
+        ? { ok: false, code: 'not-found', message: `task ${id} was not found` }
+        : { ok: true, value: taskView(task) };
+    }
     const at = this.now();
     let scheduledAt: string;
     try {
@@ -469,6 +716,7 @@ export class ScheduleService {
   /** 删除任务及其运行记录。运行记录删除失败不回滚任务删除。 */
   async remove(id: string): Promise<ScheduleResult<{ readonly deleted: boolean }>> {
     try {
+      this.undefineTask(id);
       const deleted = await this.tasks.delete(id);
       const orphans = [...this.runs.entries()]
         .filter(([, run]) => run.taskId === id)
@@ -494,6 +742,16 @@ export class ScheduleService {
   async runNow(id: string): Promise<ScheduleResult<ScheduleRun>> {
     const task = this.tasks.get(id);
     if (task === undefined) return { ok: false, code: 'not-found', message: `task ${id} was not found` };
+    if (this.scheduler !== undefined) {
+      const outcome = await this.scheduler.runNow(`task:${id}`);
+      const latest = this.runsOf(id, 1)?.runs[0];
+      if (outcome.ok || outcome.code === 'timeout' || outcome.code === 'handler-failed' || outcome.code === 'handler-missing') {
+        if (latest !== undefined) return { ok: true, value: latest };
+      }
+      if (outcome.code === 'busy') return { ok: false, code: 'busy', message: 'task is already running' };
+      if (outcome.code === 'not-runnable') return { ok: false, code: 'not-found', message: `task ${id} is not runnable` };
+      return { ok: false, code: 'handler-failed', message: outcome.error ?? 'task run failed' };
+    }
     if (this.running.has(id)) return { ok: false, code: 'busy', message: 'task is already running' };
     const work = this.execute(id, 'manual', false);
     this.active.add(work);
@@ -508,10 +766,14 @@ export class ScheduleService {
     return { ok: false, code: run.code, message: run.message };
   }
 
-  /** 启动运行时:标记已到期任务为补跑、核对工作区、安排第一个 timer。 */
+  /** 启动:有 core 调度器时只登记 define，否则退回旧 timer。 */
   start(): void {
     if (this.started || this.stopping) return;
     this.started = true;
+    if (this.scheduler !== undefined) {
+      for (const id of this.tasks.keys()) this.syncTask(id);
+      return;
+    }
     const now = this.now();
     for (const [id, task] of this.tasks.entries()) {
       if (task.status === 'active' && Date.parse(task.scheduledAt) <= now) this.catchup.add(id);
@@ -522,6 +784,7 @@ export class ScheduleService {
   /** 停止:清表、等已接受的执行;之后不再接受新的 tick。 */
   async dispose(): Promise<void> {
     this.stopping = true;
+    for (const id of [...this.definitions.keys()]) this.undefineTask(id);
     this.clearTimer();
     for (const controller of this.controllers) controller.abort();
     await Promise.allSettled([...this.active]);
@@ -535,6 +798,10 @@ export class ScheduleService {
   /** 重算 timer。任何写入之后调用;重复调用只保留一个 timer。 */
   requestDrive(): void {
     if (this.stopping || !this.started) return;
+    if (this.scheduler !== undefined) {
+      this.scheduler.touch();
+      return;
+    }
     this.clearTimer();
     if (this.driving !== undefined) {
       this.again = true;
@@ -852,6 +1119,16 @@ export class ScheduleService {
     this.timers.clear(this.timer);
     this.timer = undefined;
   }
+}
+
+function runViewOf(last: { readonly at: string; readonly ok: boolean; readonly durationMs: number; readonly error?: string } | undefined): ScheduleRunView | undefined {
+  if (last === undefined) return undefined;
+  return {
+    at: last.at,
+    ok: last.ok,
+    durationMs: last.durationMs,
+    ...(last.error === undefined ? {} : { error: last.error }),
+  };
 }
 
 /** 恢复时工作区已消失。 */
