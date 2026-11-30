@@ -19,15 +19,10 @@ import {
   parseStrategy,
   slugOf,
   type Allocation,
-  type OrderIntent,
   type RiskApprovalRequest,
   type ApprovalOutcome,
-  type ExecutorSessionExecution,
-  type CreateExecutorSessionExecution,
-  type SignalKind,
-  type SignalSeverity,
   type Strategy,
-  accountIdOfExecutorSession, accountIdsOfExecutorSession, type ExecutorSession, executionForAccount} from '../../shared/trading/index.ts';
+} from '../../shared/trading/index.ts';
 import { probeEgressIp } from './egress.ts';
 import { StrategyInUseError, type TradingRuntime } from './runtime.ts';
 import { RECONCILE_POLICIES } from './reconcile-policy.ts';
@@ -74,35 +69,6 @@ function safeSlug(name: string): string | undefined {
 /** 运行时解析器。 */
 export type RuntimeFor = (context?: ActionRunContext) => TradingRuntime | Promise<TradingRuntime>;
 
-/** 审批入口参数。 */
-/** 宿主审批桥：入参是这次要人确认的意图，出参是订单门认的结论。 */
-export type ApprovalRequest = RiskApprovalRequest;
-
-/**
- * 造一条「启动 Executor Session」的审批请求。
- *
- * 审批卡片要回答「哪条 Executor Session、哪种模式、哪个账户、什么风控」，所以这里把账户名
- * 一并读出来；读不到账户只少一行，不阻止审批（Executor Session 本身仍然存在）。
- * @param rt - 当前工作区运行时。
- * @param executorSession - 要启动的 Executor Session。
- * @returns 带人读字段的审批请求。
- */
-async function startApprovalRequest(rt: TradingRuntime, executorSession: ExecutorSession): Promise<RiskApprovalRequest> {
-  const execution = executorSession.execution;
-  const accountId = execution.kind === 'backtest' ? undefined : accountIdOfExecutorSession(executorSession);
-  const account = accountId === undefined
-    ? undefined
-    : (await rt.accounts.read()).items.find((item) => item.id === accountId);
-  return {
-    kind: 'session-start',
-    executorSessionId: executorSession.id,
-    executorSessionName: executorSession.name,
-    riskRuleId: executorSession.riskRuleId,
-    execution: execution.kind,
-    ...(account === undefined ? {} : { accountLabel: account.label }),
-  };
-}
-
 export type ApprovalBroker = (
   request: RiskApprovalRequest,
   context?: ActionRunContext,
@@ -110,7 +76,6 @@ export type ApprovalBroker = (
 
 /** 注册选项。 */
 export interface TradingActionOptions {
-  readonly approve?: ApprovalBroker;
   /** 出口 IP 探测用的出站实现（测试注入；缺省全局 fetch）。 */
   readonly fetchImpl?: typeof fetch;
   /**
@@ -120,20 +85,6 @@ export interface TradingActionOptions {
    * 还开着 → 不要抢。省略（或返回 undefined）时如实说「无法判断」，**不猜**。
    */
   readonly sessionAlive?: (sessionId: string) => boolean | undefined;
-  /** 新 JSONL 会话的创建入口；paper/live 走它，回测仍走旧 runtime。 */
-  readonly createNewExecutorSession?: (input: {
-    readonly strategyId: string;
-    readonly name: string;
-    readonly execution: CreateExecutorSessionExecution;
-    readonly sessionId?: string;
-    readonly cwd?: string;
-    readonly riskRuleId?: string;
-  }) => Promise<unknown>;
-  /** 这个 id 是否已经是新 JSONL 会话（session.start 对它是幂等成功）。 */
-  readonly isNewExecutorSession?: (executorSessionId: string, context?: ActionRunContext) => Promise<boolean>;
-  stopNewExecutorSession?: (executorSessionId: string, context?: ActionRunContext) => Promise<boolean>;
-  statusNewExecutorSession?: (executorSessionId: string, context?: ActionRunContext) => Promise<unknown>;
-  listNewExecutorSessions?: (context?: ActionRunContext) => Promise<readonly unknown[]>;
 }
 
 /** 注册结果：撤销全部动作。 */
@@ -145,33 +96,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     disposers.push(registry.register(action));
   };
   const runtime = (context?: ActionRunContext): Promise<TradingRuntime> => Promise.resolve(runtimeFor(context));
-  /**
-   * 这条 Executor Session 归谁：不属于调用方会话时给出 `not-operator`，并说清下一步。
-   *
-   * 两种「不属于」必须分开：操作者的会话**已经消失**（宿主重启、窗口关掉、会话被删）
-   * 时放行，让下一个会话领养 —— 否则这条 Executor Session 永远停在「只有那个已消失的会话能操作」，
-   * 连停都停不了；会话**还开着**时才拒绝，并在消息里给出该问什么。
-   * 拿不到会话服务时按「还开着」处理（fail closed）：宁可让 agent 去问人，也不
-   * 悄悄把一个活会话正在用的 Executor Session 交出去。
-   * @param rt - 运行时。
-   * @param executorSessionId - Executor Session id。
-   * @param context - 本次调用。
-   * @returns 业务拒绝；可以操作时 undefined。
-   */
-  const operatorFailure = (rt: TradingRuntime, executorSessionId: string, context?: ActionRunContext): { ok: false; code: string; message: string } | undefined => {
-    const executorSession = rt.status(executorSessionId);
-    if (executorSession.sessionId === '' || context?.sessionId === executorSession.sessionId) return undefined;
-    if (options.sessionAlive?.(executorSession.sessionId) === false) return undefined;
-    return {
-      ok: false,
-      code: 'not-operator',
-      message: `executorSession ${executorSessionId} 属于会话 ${executorSession.sessionId}，那个会话现在还开着。`
-        + '不要抢：在那个会话里继续；如果你想在这里接管，先用 ask_user_question 问用户，'
-        + '并说明「接管要先在那个会话里 session.stop 掉这个执行会话，再在这里新开一条」。',
-    };
-  };
-
-  /**
+    /**
    * 把「策略被别人占着」翻译成 agent 能照着做的一条说明。
    *
    * 三种情况必须分开说，含糊成一句 `strategy-in-use` 的后果是 agent 去新建一条
@@ -202,8 +127,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       : '用 ask_user_question 问用户：「要不要把这条策略（和它的执行会话）绑到当前会话？」';
     const takeover = alive === true
       ? '只有用户明确要求接管时，才 strategy.detach → strategy.attach。'
-      : '同意后依次：strategy.detach → strategy.attach；再用 session.list 找出这条策略的执行会话，'
-        + '对 created 的那条调 session.start。';
+      : '同意后依次：strategy.detach → strategy.attach；再用 executor.sessions 找出这条策略的执行会话，必要时 executor.stop 旧会话后新建。';
     const guided = new Error(
       `strategy-in-use:策略 ${strategyId} 已挂在另一个会话上（${state}）。`
       + `${context?.sessionId === undefined ? '' : `当前会话是 ${context.sessionId}。`}`
@@ -216,8 +140,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   /**
    * 挂载策略，并在「被占用」时给出上面那段指引。
    *
-   * 三个调用点（`strategy.create` 的自动挂载、`session.create` 的自动挂载、
-   * `strategy.attach`）都走这里：一个地方漏了，agent 就会在其中一条路径上重新
+   * 两个调用点（`strategy.create` 的自动挂载、`strategy.attach`）都走这里：一个地方漏了，agent 就会在其中一条路径上重新
    * 看到不带指引的 `strategy-in-use`。
    * @param rt - 运行时。
    * @param strategyId - 策略 id。
