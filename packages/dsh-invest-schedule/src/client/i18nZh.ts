@@ -142,6 +142,9 @@ export const DICT_ZH = {
   'day.today': '今天',
   'day.tomorrow': '明天',
 
+  'countdown.label': '还有',
+  'countdown.due': '已到点',
+  'countdown.days': '{days} 天 {time}',
   'relative.justNow': '刚刚',
   'relative.minutes': '{n} 分钟前',
   'relative.hours': '{n} 小时前',
