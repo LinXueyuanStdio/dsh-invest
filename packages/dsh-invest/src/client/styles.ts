@@ -17413,6 +17413,39 @@ const CSS = `
   padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
 }
 
+/*
+ * 页面栈里的面板:没有遮罩与弹窗外壳,铺满宿主;标题/返回由页面的 PageHeader 画。
+ */
+.dsh-invest-symbol-search-layer.is-panel {
+  position: static;
+  inset: auto;
+  z-index: auto;
+  display: flex;
+  align-items: stretch;
+  justify-content: flex-start;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: transparent;
+  backdrop-filter: none;
+}
+
+.dsh-invest-symbol-search-layer.is-panel .dsh-invest-symbol-search-card {
+  flex: 1 1 auto;
+  width: 100%;
+  height: auto;
+  max-height: none;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.dsh-invest-symbol-search-layer.is-panel .dsh-invest-symbol-search-list {
+  padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+}
+
 /* 触屏:输入框 16px(iOS 聚焦不放大整页),可点目标 40px。
    必须排在基础规则**之后** —— 媒体查询不加优先级,同选择器靠顺序决胜。 */
 @media (pointer: coarse) {

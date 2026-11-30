@@ -1187,3 +1187,14 @@ export { observePanelVisibility, type PanelVisibility } from './panel-visibility
 
 export { subscribeCatalogEvents } from './catalog-events.ts';
 export type { CatalogEvent } from '../shared/invest/catalog.ts';
+
+/*
+ * 全市场标的搜索:首页等没有图表的页面用它打开同一份 symbol search。弹窗与
+ * 页面栈面板(`mode: 'panel'`)只换容器,行模型/页签/键盘/虚拟滚动都是同一份。
+ */
+export { createGlobalSymbolSearch, prefetchGlobalSymbolCatalog } from './global-symbol-search.ts';
+export type {
+  GlobalSymbolCatalogSnapshot,
+  GlobalSymbolSearchOptions,
+} from './global-symbol-search.ts';
+export type { SymbolSearchHandle } from './chart/symbol-search/dialog.ts';

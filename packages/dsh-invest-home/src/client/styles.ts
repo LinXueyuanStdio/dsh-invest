@@ -24,7 +24,8 @@ export const HOME_CSS = `
 .dsh-invest-home-customize-dialog,
 .dsh-invest-home-ranking-settings-dialog,
 .dsh-invest-home-update-dialog,
-.dsh-invest-home-search-overlay {
+.dsh-invest-home-search-overlay,
+.dsh-invest-home-search-page {
   --home-up: var(--dsh-invest-up, var(--dsw-alias-state-error-primary, #f6465d));
   --home-down: var(--dsh-invest-down, var(--dsw-alias-state-success-primary, #0ecb81));
   --home-muted: var(--dsw-alias-label-tertiary, #8a8f98);
@@ -89,9 +90,39 @@ export const HOME_CSS = `
   will-change: transform, opacity;
 }
 
-.dsh-invest-home-hero-spacer {
+/*
+ * 搜索在头像与消息之间横跨顶部:外观是输入框,语义是按钮 —— 它不接收输入,
+ * 点击才决定打开整页(窄屏)还是浮层(宽屏)。真正的搜索框在弹窗/页面里。
+ */
+.dsh-invest-home-search-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
   flex: 1 1 auto;
   min-width: 0;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--home-border-strong);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--home-text) 5%, transparent);
+  color: var(--home-muted);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-invest-home-search-trigger-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-home-search-trigger:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--home-accent) 65%, transparent);
+  outline-offset: 1px;
 }
 
 .dsh-invest-home-avatar {
@@ -136,6 +167,11 @@ export const HOME_CSS = `
   .dsh-invest-home-icon:hover {
     color: var(--home-text);
     background: var(--home-hover);
+  }
+
+  .dsh-invest-home-search-trigger:hover {
+    border-color: color-mix(in srgb, var(--home-accent) 45%, var(--home-border-strong));
+    color: var(--home-text-soft);
   }
 }
 
@@ -1237,6 +1273,66 @@ export const HOME_CSS = `
   font-size: 13px;
 }
 
+/*
+ * 搜索页(页面栈):窄屏从头部搜索框进来,正文与浮层共用 SearchPanel。header 用
+ * 核心的 PageHeader;这里只补页面底色与内容留白,免得 provider 的面透出来。
+ */
+.dsh-invest-home-search-page {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--dsw-alias-bg-base, #fff);
+}
+
+.dsh-invest-home-search-page-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.dsh-invest-home-search-page-inner {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.dsh-invest-home-search-page .dsh-invest-home-search-results {
+  max-height: min(60vh, 560px);
+}
+
+/*
+ * symbol search 页面(页面栈):核心的搜索面板铺满正文,标题/返回由 PageHeader 画。
+ */
+.dsh-invest-home-symbol-search-page {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--dsw-alias-bg-base, #fff);
+}
+
+.dsh-invest-home-symbol-search-page-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.dsh-invest-home-symbol-search-page-host {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
 .dsh-invest-home-account-body {
   display: flex;
   flex-direction: column;
@@ -1555,6 +1651,11 @@ export const HOME_CSS = `
   .dsh-invest-home-avatar {
     width: 40px;
     height: 40px;
+  }
+
+  .dsh-invest-home-search-trigger {
+    min-height: 40px;
+    padding-inline: 12px;
   }
 
   .dsh-invest-home-update {

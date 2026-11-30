@@ -31,7 +31,10 @@
 
 import { createElement, type ReactElement } from 'react';
 import type { InvestPagesApi } from 'dsh-invest/client/service';
+import { createGlobalSymbolSearch } from 'dsh-invest/client';
 import { createHomeCardPage } from './pages/card-page.tsx';
+import { createSearchPage } from './pages/search-page.tsx';
+import { createSymbolSearchPage } from './pages/symbol-search-page.tsx';
 import { House } from 'lucide-react';
 import type { InstrumentDetailFace, InvestDataApi, InvestNavPageProps } from 'dsh-invest/client/service';
 import { createInvestHomeRegistry } from './account.ts';
@@ -41,6 +44,7 @@ import {
   HOME_DISCOVER_SLOT,
   HOME_NAV_ID,
   HOME_RANKINGS_SLOT,
+  HOME_SEARCH_PAGE_KIND,
   HOME_SLOT_OWNER_ID,
   HOME_TABS_SLOT,
   NAMESPACE,
@@ -136,6 +140,10 @@ function makeHomeNavPage(deps: {
   readonly update?: import('./types.ts').InvestUpdateFace;
   readonly onRestartGuide?: () => void;
   readonly report?: (event: string, fields: Record<string, string | number | boolean>) => void;
+  /** 宿主页面栈;窄屏的搜索页要用它。 */
+  readonly pages?: InvestPagesApi;
+  /** 打开标的详情(symbol search 选中后跳转)。 */
+  readonly openInstrument?: (instrumentId: string, template?: string, name?: string) => boolean;
 }): (props: InvestNavPageProps) => ReactElement {
   return function HomeNavPage(props: InvestNavPageProps): ReactElement {
     return createElement(HomePage, {
@@ -143,7 +151,11 @@ function makeHomeNavPage(deps: {
       registry: deps.registry,
       localeSource: deps.localeSource,
       searchHub: deps.searchHub,
+      // 核心命名空间的翻译:搜素弹窗的标题/占位/状态词都在核心字典里。
+      symbolT: props.t,
+      ...(deps.openInstrument === undefined ? {} : { openInstrument: deps.openInstrument }),
       ...(deps.update === undefined ? {} : { update: deps.update }),
+      ...(deps.pages === undefined ? {} : { pages: deps.pages }),
       ...(props.locale === undefined ? {} : { locale: props.locale }),
       ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
       ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
@@ -627,6 +639,10 @@ export function apply(ctx: ClientCtx): void {
       return;
     }
 
+    const openers = makeDiscoverOpeners(invest);
+    const pages = asRecord(asRecord(invest)?.['pages']) !== null
+      ? (asRecord(invest)?.['pages'] as unknown as InvestPagesApi)
+      : undefined;
     const updateFace = updateFaceOf(invest);
     let disposeNav: (() => void) | undefined;
     try {
@@ -641,7 +657,9 @@ export function apply(ctx: ClientCtx): void {
           registry,
           localeSource,
           searchHub,
+          openInstrument: openers.openInstrument,
           ...(updateFace === undefined ? {} : { update: updateFace }),
+          ...(pages === undefined ? {} : { pages }),
           report: reportFaceOf(invest),
           onRestartGuide: () => {
             const raw = invest as { onboarding?: { request?: () => void } } | undefined;
@@ -654,10 +672,6 @@ export function apply(ctx: ClientCtx): void {
       console.warn(`[dsh-invest-home] 首页注册被拒:${String(error)}`);
     }
 
-    const openers = makeDiscoverOpeners(invest);
-    const pages = asRecord(asRecord(invest)?.['pages']) !== null
-      ? (asRecord(invest)?.['pages'] as unknown as InvestPagesApi)
-      : undefined;
     const component = data === undefined
       ? UnavailableDiscoverTab
       : makeDiscoverTabPage({
@@ -676,6 +690,30 @@ export function apply(ctx: ClientCtx): void {
         });
       } catch (error) {
         warn(`home-card 页面注册被拒(详情退回 target 回退):${messageOf(error)}`);
+      }
+    }
+    /*
+     * 搜索页:优先核心的 symbol search 面板(与宽屏弹窗、图表/自选的 symbol search
+     * 同一份逻辑);老核心没有这条公开面时退回首页自己的搜索页。
+     *
+     * 标题用核心字典的 `symbolSearch.title`,所以这里交给 page env 的 `t`(它绑在
+     * 核心命名空间上);回退页才用首页自己的 `search.title`。
+     */
+    const hasSymbolSearch = typeof createGlobalSymbolSearch === 'function';
+    let disposeSearchPage = (): void => { /* 没有页面栈时无事可撤 */ };
+    if (pages !== undefined) {
+      try {
+        disposeSearchPage = pages.register({
+          kind: HOME_SEARCH_PAGE_KIND,
+          title: hasSymbolSearch
+            ? (_params, env) => env.t('symbolSearch.title')
+            : () => translateWith(localeSource, 'search.title'),
+          component: hasSymbolSearch
+            ? createSymbolSearchPage({ openInstrument: openers.openInstrument })
+            : createSearchPage({ hub: searchHub, localeSource }),
+        });
+      } catch (error) {
+        warn(`home-search 页面注册被拒(窄屏退回弹窗):${messageOf(error)}`);
       }
     }
     const disposeDiscoverTab = registerDiscoverTab(
@@ -698,8 +736,9 @@ export function apply(ctx: ClientCtx): void {
     registerHomeCards(ctx, slots, warn);
 
     /*
-     * 默认搜索来源 = 核心目录索引。`registerCatalogSearch` 给它一个兜底 order,
-     * 社区源(例如 viben)注册更小的 order 就能整条覆盖。
+     * **回退搜索**的默认来源 = 核心目录索引。当前核心优先用 symbol search,只有
+     * 老核心缺 `createGlobalSymbolSearch` 时才会打开这份浮层/回退页。`registerCatalogSearch`
+     * 给它一个兜底 order,社区源(例如 viben)注册更小的 order 就能整条覆盖。
      *
      * 标的详情面在 invest 到位时读一次:没有它时结果仍然展示但全部 disabled ——
      * 点开一个打不开的标的比不显示它更糟。
@@ -716,6 +755,7 @@ export function apply(ctx: ClientCtx): void {
 
     return () => {
       disposeSearch();
+      disposeSearchPage();
       disposeHomeCardPage();
       disposeRankingTab();
       disposeDiscoverTab();

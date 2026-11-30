@@ -308,6 +308,17 @@
   <p class="note">自选上下文只覆盖<b>自选简表</b>的「搜索全部标的」入口；富自选视图没有这个按钮，因此不会触发。若要让富视图也能加入自选，需要在该视图的头部另加一个入口，属于后续产品决定。</p>
 </section>
 
+<section class="milestone">
+  <h3>M6 · 首页接入（2026-11-30）</h3>
+  <p class="meta"><span class="pill p2">P2</span> · 首页头部搜索 · 复用 <code>createSymbolSearch</code></p>
+  <div class="banner"><b>结论：</b>首页没有图表，不能直接读 Vela 的共享索引；新增 <code>createGlobalSymbolSearch</code> 把全市场 <code>/catalog/search</code> 的 keyset 翻页拉成 <code>SymbolRow[]</code>，再交给同一个 <code>createSymbolSearch</code>。目录按 fetch 身份缓存 5 分钟，首页挂载后预取；过期先画旧行再后台刷新。</div>
+  <ul class="checklist">
+    <li><b>两种容器（已完成）</b>：<code>mode: 'dialog'</code> 是原来的模态弹窗；<code>mode: 'panel'</code> 去掉遮罩/关闭头/焦点陷阱，供页面栈的一整页嵌入，Esc 与返回手势归 <code>PageStackView</code>。</li>
+    <li><b>首页分流（已完成）</b>：头部搜索框按视口宽度分面，宽屏（≥640）开 symbol search 弹窗，窄屏（&lt;640）压 <code>home-search</code> 页面；选中提交 <code>venue:ticker</code> 并打开标的详情。</li>
+    <li><b>回退（已完成）</b>：老核心没有 <code>createGlobalSymbolSearch</code> 时，首页退回自己的搜索浮层/页面，搜索按钮不会变成死键；自选页「添加标的」多选弹窗仍不在本范围内。</li>
+  </ul>
+</section>
+
 <h2 id="backlog">5. 全量 backlog</h2>
 <p class="note">S ≤ 0.5 天；M 0.5–1.5 天；L 1.5–3 天；XL &gt; 3 天。估算只用于排序，不作为承诺。E1 暂缓；X1 只覆盖 <code>createSymbolSearch</code> 与票据。</p>
 <div class="table-wrap">

@@ -549,13 +549,13 @@ test.describe('US-2 首页发现卡片', () => {
     await expect(nav).toHaveAttribute('aria-current', 'page');
   });
 
-  test('搜索浮层:打开、输入、落到可断言的状态、Esc 关闭', async ({ page }, testInfo) => {
+  test('搜索弹窗(宽屏 symbol search):打开、输入、落到可断言的状态、Esc 关闭', async ({ page }, testInfo) => {
     const root = await openDiscover(page);
 
     /*
-     * 冷启动时目录索引是空的,搜索只会落到「没有找到」。先按需预热一个源
-     * (`tencent` 的目录走公开端点),命中时才能把「点结果 → 打开标的详情」
-     * 这条轨迹也证明掉。预热失败/太慢就退回空态分支 —— 那是环境前提,不是断言。
+     * 冷启动时目录索引是空的。先按需预热一个源(`tencent` 的目录走公开端点),
+     * 命中时才能把「点结果 → 打开标的详情」这条轨迹也证明掉。预热失败/太慢就
+     * 退回空态分支 —— 那是环境前提,不是断言。
      */
     const catalogHit = await page.evaluate(async () => {
       try {
@@ -575,67 +575,54 @@ test.describe('US-2 首页发现卡片', () => {
     });
 
     await root.getByRole('button', { name: /^搜索$|^Search$/ }).click();
-    const dialog = page.getByRole('dialog', { name: /搜索标的|Search instruments/ });
+    const dialog = page.locator('.dsh-invest-symbol-search-card');
     await expect(dialog).toBeVisible({ timeout: 15_000 });
-    const input = dialog.getByRole('combobox');
+    const input = dialog.locator('.dsh-invest-symbol-search-input');
     await input.click();
     await expect(input).toBeFocused();
-    // idle 不画结果区;背景是搜索协议自己的五种状态之一。
-    await expect(dialog.locator('.dsh-invest-home-search-results, .dsh-invest-home-search-state')).toHaveCount(0);
 
     await input.fill('600519');
-    const results = dialog.locator('.dsh-invest-home-search-results');
-    const state = dialog.locator('.dsh-invest-home-search-state');
-    // 先等 loading 过去:它一定先出现,截图/断言要落在落定后的那个状态。
+    const results = dialog.locator('.dsh-invest-symbol-search-row');
+    const state = dialog.locator('.dsh-invest-symbol-search-empty');
+    // 全市场目录可能还在翻页;先等它落定成行或一句可读的空/错态。
     await expect.poll(async () => {
-      if (await dialog.locator('.dsh-invest-home-search-state', { hasText: /正在搜索|Searching/ }).count() > 0) {
-        return 'loading';
-      }
-      return (await results.count()) + (await state.count()) > 0 ? 'settled' : 'pending';
-    }, { timeout: 45_000 }).toBe('settled');
+      if (await results.count() > 0) return 'rows';
+      const text = (await state.textContent().catch(() => '')) ?? '';
+      return text !== '' && !/正在读取标的目录|Loading symbol catalog/.test(text) ? 'state' : 'pending';
+    }, { timeout: 90_000 }).not.toBe('pending');
     await shot(page, testInfo, 'us2-search');
 
-    /*
-     * 目录索引可能还没建好(warming)、也可能是空/命中。三种都是用户能看到的真实
-     * 状态;命中时顺便证明「点结果打开标的详情」这条轨迹真的接通。
-     */
     if (catalogHit) {
-      // 目录能查到这条时,浮层必须出结果 —— 否则是搜索链路断了,不是「没命中」。
-      await expect(results).toBeVisible({ timeout: 15_000 });
+      // 目录能查到这条时,弹窗必须出结果 —— 否则是搜索链路断了,不是「没命中」。
+      await expect(results.first()).toBeVisible({ timeout: 15_000 });
     }
     if (await results.count() > 0) {
-      const first = results.getByRole('option').first();
-      if (await first.getAttribute('aria-disabled') !== 'true') {
-        await first.click();
-        await expect(dialog).toBeHidden({ timeout: 15_000 });
-        /*
-         * 点结果打开的是核心的标的详情**模态层**(`instrument-detail-dialog`,
-         * aria-modal)。它和搜索浮层不是同一个对话框,所以关闭也要走它自己的语义:
-         * Esc(= back)优先,焦点不在层内时退回标题栏的返回键。
-         */
-        // 详情页里的 K 线也有一个同 testid 的内层容器;模态的那份带 role="dialog"。
-        const instrument = page.locator('[data-testid="instrument-detail-dialog"]').first();
-        await expect(instrument).toBeVisible({ timeout: 15_000 });
-        await expect(instrument.locator('[data-testid="instrument-detail-identity"]'))
-          .toBeVisible({ timeout: 20_000 });
-        await page.waitForTimeout(500);
-        await shot(page, testInfo, 'us2-instrument');
-        await page.keyboard.press('Escape');
-        if (await instrument.isVisible().catch(() => false)) {
-          await instrument.getByTestId('instrument-detail-back').click({ timeout: 5_000 }).catch(() => undefined);
-        }
-        await expect(instrument).toBeHidden({ timeout: 15_000 });
-      } else {
-        await page.keyboard.press('Escape');
-        await expect(dialog).toBeHidden({ timeout: 15_000 });
+      await results.first().click();
+      await expect(dialog).toBeHidden({ timeout: 15_000 });
+      /*
+       * 点结果打开的是核心的标的详情**模态层**(`instrument-detail-dialog`,
+       * aria-modal)。它和 symbol search 不是同一个对话框,所以关闭也要走它自己的
+       * 语义:Esc(= back)优先,焦点不在层内时退回标题栏的返回键。
+       */
+      // 详情页里的 K 线也有一个同 testid 的内层容器;模态的那份带 role="dialog"。
+      const instrument = page.locator('[data-testid="instrument-detail-dialog"]').first();
+      await expect(instrument).toBeVisible({ timeout: 15_000 });
+      await expect(instrument.locator('[data-testid="instrument-detail-identity"]'))
+        .toBeVisible({ timeout: 20_000 });
+      await page.waitForTimeout(500);
+      await shot(page, testInfo, 'us2-instrument');
+      await page.keyboard.press('Escape');
+      if (await instrument.isVisible().catch(() => false)) {
+        await instrument.getByTestId('instrument-detail-back').click({ timeout: 5_000 }).catch(() => undefined);
       }
+      await expect(instrument).toBeHidden({ timeout: 15_000 });
     } else {
-      await expect(state).toContainText(/没有找到|No results found|标的库正在准备|warming|搜索暂不可用|Search is unavailable|搜索失败|Search failed/);
+      await expect(state).toContainText(/没有匹配|No symbols match|读取标的目录失败|Could not load the symbol catalog|暂无可用品种|No symbols available/);
       await page.keyboard.press('Escape');
       await expect(dialog).toBeHidden({ timeout: 15_000 });
     }
 
-    // Esc 之外的出口:关闭键也把浮层关掉(宿主 Modal 的语义)。
+    // Esc 之外的出口:再打开一次,Esc 关闭并把焦点还给头部触发按钮。
     await root.getByRole('button', { name: /^搜索$|^Search$/ }).click();
     await expect(dialog).toBeVisible({ timeout: 15_000 });
     await page.keyboard.press('Escape');

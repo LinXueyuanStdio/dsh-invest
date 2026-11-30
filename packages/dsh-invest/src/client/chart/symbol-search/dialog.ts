@@ -12,6 +12,12 @@
  * 每次 `open()` 重建、`close()` 即移除:页签/展开/查询状态天然回到初始,文案也在
  * 打开时重读(与 Vela 的 `relabel()` 同一时机)。
  *
+ * ## 两种容器
+ *
+ * 默认是模态弹窗;`mode: 'panel'` 去掉遮罩、关闭头与焦点陷阱,只把搜索本体铺进
+ * 调用方给的 `host`,供页面栈的一整页复用(首页的 `home-search` 就是这一态)。
+ * 面板模式的 Esc/返回归所在页面,不在这里抢。
+ *
  * @module dsh-invest/client/chart/symbol-search/dialog
  */
 
@@ -95,6 +101,14 @@ export interface SymbolSearchOptions {
   readonly onAdd?: (symbol: string) => Promise<boolean>;
   /** 打开/关闭(只在真切换时各调一次)。 */
   readonly onOpenChange?: (open: boolean) => void;
+  /**
+   * 呈现方式。
+   *
+   * `dialog`(默认)是带遮罩、关闭键与焦点陷阱的模态弹窗;`panel` 去掉了弹窗外壳,
+   * 只把搜索本体铺在 `host` 里,供页面栈的一整页复用同一份逻辑。面板模式不锁
+   * 背景、不抢 Esc(页面栈自己处理返回),也不在触屏上自动聚焦输入框。
+   */
+  readonly mode?: 'dialog' | 'panel';
   /** 挂载点;缺省 `document.body`。 */
   readonly host?: HTMLElement;
   /** 诊断出口。 */
@@ -237,6 +251,15 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
   /** 元素、监听与焦点都用宿主文档 —— `host` 在 iframe 里时不能碰上层 document。 */
   const doc = (options.host ?? document.body).ownerDocument;
   const idBase = `${C}-${(instanceSequence += 1)}`;
+  /** 页面栈里的嵌入面板:没有遮罩/关闭头,也不抢页面栈的 Esc。 */
+  const panel = options.mode === 'panel';
+  const coarsePointer = (): boolean => {
+    try {
+      return doc.defaultView?.matchMedia('(pointer: coarse)').matches === true;
+    } catch {
+      return false;
+    }
+  };
 
   /** 当前语言下的文案。 */
   const t = (key: string, params?: Record<string, string | number>): string => options.t()(key, params);
@@ -807,23 +830,33 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
   /** 建 DOM(每次打开一次)。 */
   const build = (): void => {
     const text = options.t();
-    layer = el(doc, 'div', `${C}-layer`);
-    // 窄档由宿主的量测结果决定;拿不到量测(测试替身/隐藏面板)时保持宽档。
-    layer.dataset['mode'] = options.compact?.() === true ? 'compact' : 'wide';
-    card = el(doc, 'div', `${C}-card`);
-    card.setAttribute('role', 'dialog');
-    card.setAttribute('aria-modal', 'true');
-    card.setAttribute('aria-label', text('symbolSearch.title'));
+    layer = el(doc, 'div', panel ? `${C}-layer is-panel` : `${C}-layer`);
+    if (panel) {
+      layer.setAttribute('role', 'search');
+    } else {
+      // 窄档由宿主的量测结果决定;拿不到量测(测试替身/隐藏面板)时保持宽档。
+      layer.dataset['mode'] = options.compact?.() === true ? 'compact' : 'wide';
+    }
+    card = el(doc, 'div', panel ? `${C}-card is-panel` : `${C}-card`);
+    if (!panel) {
+      card.setAttribute('role', 'dialog');
+      card.setAttribute('aria-modal', 'true');
+      card.setAttribute('aria-label', text('symbolSearch.title'));
+    }
 
-    const head = el(doc, 'div', `${C}-head`);
-    const title = el(doc, 'h2', `${C}-title`);
-    title.textContent = text('symbolSearch.title');
-    const close = el(doc, 'button', `${C}-close`);
-    close.type = 'button';
-    close.setAttribute('aria-label', text('symbolSearch.close'));
-    close.textContent = '×';
-    close.addEventListener('click', () => { closeDialog(); });
-    head.append(title, close);
+    // 面板模式由页面的 header 提供标题与返回,不再画第二套头。
+    let head: HTMLDivElement | null = null;
+    if (!panel) {
+      head = el(doc, 'div', `${C}-head`);
+      const title = el(doc, 'h2', `${C}-title`);
+      title.textContent = text('symbolSearch.title');
+      const close = el(doc, 'button', `${C}-close`);
+      close.type = 'button';
+      close.setAttribute('aria-label', text('symbolSearch.close'));
+      close.textContent = '×';
+      close.addEventListener('click', () => { closeDialog(); });
+      head.append(title, close);
+    }
 
     const searchRow = el(doc, 'div', `${C}-searchrow`);
     input = el(doc, 'input', `${C}-input`);
@@ -956,28 +989,31 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       grow();
     });
 
-    card.append(head, searchRow, tabs, notice, live, list);
+    if (head !== null) card.append(head);
+    card.append(searchRow, tabs, notice, live, list);
     syncNotice();
     layer.append(card);
-    card.addEventListener('keydown', (event) => {
-      if (event.key !== 'Tab' || card === null) return;
-      const focusable = [...card.querySelectorAll<HTMLElement>('button, input')]
-        .filter((node) => !node.hasAttribute('disabled'));
-      if (focusable.length === 0) return;
-      const first = focusable[0]!;
-      const last = focusable[focusable.length - 1]!;
-      if (!event.shiftKey && doc.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      } else if (event.shiftKey && doc.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      }
-    });
-    layer.addEventListener('mousedown', (event) => {
-      // 只有点在遮罩本身才算外面;点在卡片里(冒泡到这里)不关。
-      if (event.target === layer) closeDialog();
-    });
+    if (!panel) {
+      card.addEventListener('keydown', (event) => {
+        if (event.key !== 'Tab' || card === null) return;
+        const focusable = [...card.querySelectorAll<HTMLElement>('button, input')]
+          .filter((node) => !node.hasAttribute('disabled'));
+        if (focusable.length === 0) return;
+        const first = focusable[0]!;
+        const last = focusable[focusable.length - 1]!;
+        if (!event.shiftKey && doc.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        } else if (event.shiftKey && doc.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        }
+      });
+      layer.addEventListener('mousedown', (event) => {
+        // 只有点在遮罩本身才算外面;点在卡片里(冒泡到这里)不关。
+        if (event.target === layer) closeDialog();
+      });
+    }
     syncTabs();
   };
 
@@ -1051,27 +1087,34 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     if (destroyed) return;
     if (layer !== null) {
       if (query !== undefined) setInput(query);
-      focusInput();
+      if (!coarsePointer()) focusInput();
       refresh();
       return;
     }
     recent = readRecent();
-    const active = doc.activeElement;
+    // 面板模式不抢焦点归还:页面栈自己记着打开它的控件。
+    const active = panel ? null : doc.activeElement;
     opener = active !== null && typeof (active as HTMLElement).focus === 'function' ? active as HTMLElement : null;
     build();
     (options.host ?? doc.body).append(layer!);
-    lockBackground();
+    if (!panel) lockBackground();
     setInput(query ?? '');
-    onDocumentKeydown = (event) => {
-      // 合成中的 Escape 是在关候选词,不是在关弹窗。
-      if (event.isComposing || event.keyCode === 229) return;
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      closeDialog();
-    };
-    doc.addEventListener('keydown', onDocumentKeydown, true);
+    if (panel) {
+      // Esc / 返回手势归所在页面;面板只画搜索本体。
+      onDocumentKeydown = null;
+    } else {
+      onDocumentKeydown = (event) => {
+        // 合成中的 Escape 是在关候选词,不是在关弹窗。
+        if (event.isComposing || event.keyCode === 229) return;
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        closeDialog();
+      };
+      doc.addEventListener('keydown', onDocumentKeydown, true);
+    }
     startReady();
-    focusInput();
+    // 触屏不自动聚焦输入框(避免键盘突然弹出);页面/浮层都靠用户点输入框。
+    if (!panel || !coarsePointer()) focusInput();
     refresh();
     options.onOpenChange?.(true);
   }
