@@ -40,6 +40,17 @@ describe('样式表', () => {
     expect(HOME_CSS).not.toContain('.dsh-invest-home-hero::before');
   });
 
+  it('窄容器里 tab 也铺满整行;内容装不下时让 stick 横滑', () => {
+    const block = HOME_CSS.match(/\.dsh-invest-home-tab\s*\{([\s\S]*?)\}/)?.[1] ?? '';
+    expect(block).toContain('flex: 1 0 auto');
+    expect(block).toContain('min-width: 52px');
+    expect(block).toContain('box-sizing: border-box');
+    // 有 max-width 时,tab 少的一侧会留白,last tab 够不到右边。
+    expect(block).not.toContain('max-width');
+    // 内容装不下时整行横滑;shrink 为 0,长标签保持自然宽度、不被压出省略号。
+    expect(HOME_CSS).toMatch(/\.dsh-invest-home-stick\s*\{[^}]*overflow-x:\s*auto/);
+  });
+
   it('横向手势不抢纵向滚动:翻页器只留 pan-y', () => {
     expect(HOME_CSS).toMatch(/\.dsh-invest-home-pager\s*\{[^}]*touch-action:\s*pan-y/);
     // 根节点只有一个纵向滚动容器;翻页器不许再出现 overflow-x: auto。
