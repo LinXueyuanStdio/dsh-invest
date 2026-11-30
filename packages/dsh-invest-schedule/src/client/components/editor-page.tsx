@@ -127,7 +127,7 @@ function draftOf(task: ScheduleTaskView): Draft {
     anchor: new Date().toISOString(),
     time: '09:00',
     weekdays: [1, 2, 3, 4, 5],
-    workspace: task.workspace,
+    workspace: task.workspace ?? '',
     expectedUpdatedAt: task.updatedAt,
   };
   if (rule?.kind === 'cron') return { ...base, expression: rule.expression, timeZone: rule.timeZone };
@@ -185,7 +185,7 @@ export function ScheduleEditorPage(props: ScheduleEditorPageProps): ReactElement
     : snapshot.tasks.find((one) => one.id === params.taskId);
 
   const [draft, setDraft] = useState<Draft | undefined>(
-    params.taskId === undefined ? blankDraft(workspace ?? '', params.seed) : undefined,
+    params.taskId === undefined ? blankDraft('', params.seed) : undefined,
   );
   const [error, setError] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -207,14 +207,14 @@ export function ScheduleEditorPage(props: ScheduleEditorPageProps): ReactElement
     const title = draft.title.trim();
     const handler = draft.handler.trim();
     const workspacePath = draft.workspace.trim();
-    if (title === '' || handler === '' || workspacePath === '' || timing === undefined) {
+    if (title === '' || handler === '' || timing === undefined) {
       setError(t('form.invalid'));
       return;
     }
     setError(undefined);
     setBusy(true);
     if (draft.mode === 'new') {
-      void api.create({ title, handler, workspace: workspacePath, payload: {}, timing }).then((result) => {
+      void api.create({ title, handler, ...(workspacePath === '' ? {} : { workspace: workspacePath }), payload: {}, timing }).then((result) => {
         setBusy(false);
         if (!result.ok) {
           setError(t('notice.error', { message: result.message }));
@@ -230,7 +230,7 @@ export function ScheduleEditorPage(props: ScheduleEditorPageProps): ReactElement
       setError(t('form.invalid'));
       return;
     }
-    void api.update(draft.id, { title, handler, timing }, draft.expectedUpdatedAt).then((result) => {
+    void api.update(draft.id, { title, handler, timing, workspace: workspacePath === '' ? null : workspacePath }, draft.expectedUpdatedAt).then((result) => {
       setBusy(false);
       if (!result.ok) {
         setError(result.code === 'schedule_conflict'
@@ -261,6 +261,7 @@ export function ScheduleEditorPage(props: ScheduleEditorPageProps): ReactElement
         ) : (
           <DraftForm
             draft={draft}
+            currentWorkspace={workspace}
             handlers={snapshot.handlers.map((handler) => handler.id)}
             busy={busy}
             error={error}
@@ -278,6 +279,7 @@ export function ScheduleEditorPage(props: ScheduleEditorPageProps): ReactElement
 /** 新建/编辑表单。 */
 function DraftForm(props: {
   readonly draft: Draft;
+  readonly currentWorkspace?: string;
   readonly handlers: readonly string[];
   readonly busy: boolean;
   readonly error?: string;
@@ -286,7 +288,7 @@ function DraftForm(props: {
   onSave(): void;
   onCancel(): void;
 }): ReactElement {
-  const { draft, handlers, busy, error, t, onPatch, onSave, onCancel } = props;
+  const { draft, currentWorkspace, handlers, busy, error, t, onPatch, onSave, onCancel } = props;
   const choices = [...new Set([draft.handler, ...handlers])].filter((id) => id !== '');
   return (
     <div className="dsh-invest-schedule-form" data-testid="schedule-form">
@@ -316,13 +318,21 @@ function DraftForm(props: {
         </div>
       </div>
       <label className="dsh-invest-schedule-form-row">
-        <span className="dsh-invest-schedule-form-label">{t('form.workspace')}</span>
+        <span className="dsh-invest-schedule-form-label-row">
+          <span className="dsh-invest-schedule-form-label">{t('form.workspace')}</span>
+          {currentWorkspace !== undefined && currentWorkspace !== '' && (
+            <button
+              type="button"
+              className="dsh-invest-schedule-link"
+              onClick={() => { onPatch({ workspace: currentWorkspace }); }}
+            >{t('form.workspace.current')}</button>
+          )}
+        </span>
         <input
           className="dsh-invest-schedule-input"
           data-field="workspace"
           value={draft.workspace}
           placeholder={t('form.workspace.placeholder')}
-          disabled={draft.mode === 'edit'}
           onChange={(event) => { onPatch({ workspace: event.target.value }); }}
         />
       </label>

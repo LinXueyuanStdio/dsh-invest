@@ -3,25 +3,112 @@
 DSH 插件：invest 的**自动化任务**。到点运行一个具名处理器（executor tick、行情预警、
 复盘判定、事件提醒），不新建对话。
 
-## 边界
+## 分层
 
-- **本包投递处理器**。任务记录存 `handler` 与 `payload`；处理器由功能包通过
-  `ctx.investSchedule.registerHandler(id, fn)` 注册。
-- **宿主 `ctx.schedule` 投递对话**。要“到点发一句话给用户”时创建宿主任务；本包不维护
-  Session 收件箱，也不把任务伪装成宿主任务。
-- 存储是全局的：任务不属于某个工作区，但记录里存 `workspace` 供处理器取上下文。
-  工作区消失时任务标为 `disabled`，不删除。
+- **core 的 `ctx.investSchedule`**：调度服务。`declare` 是只读投影（owner 自己驱动 timer），
+  `define` 由服务驱动（timer、单实例、超时、补跑）。三条内置（catalog / lake / executor）
+  走 `declare`。
+- **本包**：tasks / runs 两张表、任务 CRUD、处理器注册、HTTP、`me.schedule.*` 动作、
+  页面。每条任务用 `ctx.investSchedule.define` 注册进 core，时间完全交给 core。
+- **本包提供的 `ctx.investScheduleTasks`**：功能包注册任务处理器、读任务与运行记录。
+  它不提供 `declare` / `define`，也不做对话投递；投递归宿主 `ctx.schedule`。
 
-## 语义
+插件保留一个 5 分钟的 **storage sweep**，只做工作区清理，不参与任务调度。
 
-- 时间规则输入共六种：`cron`、`rrule`、`once`、`every`、`daily`、`weekly`。
-  存储与引擎仍只认 `cron` / `rrule`：`daily` / `weekly` 折成等价 cron，`once` 折成
-  `FREQ=DAILY;COUNT=1`，`every` 折成 `FREQ=MINUTELY;INTERVAL=…`。两者都保留权威
-  表达式与已提交的 `scheduledAt`；等价编辑不移动发生时点。
-- 重启或错过窗口只补跑最近一次；处理器必须幂等。
-- 同一任务同时只跑一个实例；单次执行 60 秒上限。
-- 失败按 30s × 2^(n-1) 退避，上限 6 小时；连续 5 次后 `disabled` 并在界面显示。
+## 任务
+
+- 任务默认全局；`workspace` 可选。给了才校验绝对路径，工作区消失时标 `disabled` 并保留记录。
+- agent 建的任务记录 `ActionRunContext.sessionId`，并传入处理器；页面 / CLI 建的任务可以
+  没有，界面显示「未绑定会话」。
+- 时间由 core 驱动：单实例、60 秒看门狗、错过窗口只补最近一次。处理器必须幂等，并在
+  `signal` abort 时尽快退出。
+- 失败按 30s × 2^(n-1) 退避，上限 6 小时；连续 5 次后 `disabled`。
 - 编辑用 `expectedUpdatedAt` 做 CAS，不一致返回 `schedule_conflict`。
+- 时间规则输入六种：`cron`、`rrule`、`once`、`every`、`daily`、`weekly`。写入前折成
+  等价的 cron / rrule，`rule` 保留用户原始输入。
+
+## 给 provider：declare 还是 define
+
+已经有自己的循环（行情推送、交易所心跳、租约、合并补跑）：用 `declare`，timer 留在自己
+手里，只把状态投影出来。
+
+```ts
+import type { InvestScheduleService } from 'dsh-invest'
+
+interface Ctx { readonly investSchedule: InvestScheduleService }
+
+export const inject = ['investSchedule']
+
+export function apply(ctx: Ctx): void {
+  ctx.investSchedule.declare({
+    id: 'acme:nightly-sync',
+    owner: 'dsh-invest-provider-acme',
+    title: { zh: '夜间同步', en: 'Nightly sync' },
+    cadence: { zh: '每天 02:00', en: 'Daily at 02:00' },
+    status: () => 'active',
+    nextAt: () => nextRunAt,
+    lastRun: () => lastResult,
+  })
+}
+```
+
+只有「每隔 N 分钟跑一次」、没有自己的循环：用 `define`，时间、单实例、超时、补跑交给服务。
+
+```ts
+import type { InvestScheduleService } from 'dsh-invest'
+
+interface Ctx { readonly investSchedule: InvestScheduleService }
+
+export const inject = ['investSchedule']
+
+export function apply(ctx: Ctx): void {
+  ctx.investSchedule.define({
+    id: 'acme:daily-check',
+    owner: 'dsh-invest-provider-acme',
+    title: { zh: '每日检查', en: 'Daily check' },
+    cadence: { zh: '每天 09:00', en: 'Daily at 09:00' },
+    dueAt: (now) => nextRunAt(now),
+    async run({ scheduledAt, cause, signal }) {
+      await runCheck(scheduledAt, signal)
+      return { ok: true }
+    },
+    async onSettled({ outcome }) {
+      await persistResult(outcome)
+    },
+  })
+}
+```
+
+`define` 的撤销会停掉 timer 并 abort 在跑的 run。`declare` / `define` 都不写本包 domain，
+也不注册成 agent 动作。服务由 core 常驻；功能包仍建议用
+`ctx.inject(['investSchedule'], ...)` 以免装在旧宿主上时 pending。
+
+## 注册处理器
+
+功能包通过 `ctx.investScheduleTasks` 注册处理器；任务记录里只存 id。
+
+```ts
+import type { InvestScheduleTasksSeam } from 'dsh-invest-schedule'
+
+interface Ctx { readonly investScheduleTasks: InvestScheduleTasksSeam }
+
+export const inject = ['investScheduleTasks']
+
+export function apply(ctx: Ctx): void {
+  ctx.investScheduleTasks.registerHandler('executor.tick', async ({
+    task, occurrenceAt, sessionId, signal,
+  }) => {
+    // task.workspace 可能为空：全局任务没有工作区。
+    // sessionId 只在 agent 建的任务上存在；插件不回投递。
+    await runTickFor(task.workspace, sessionId, occurrenceAt, signal)
+  }, { title: 'Executor tick' })
+}
+```
+
+创建任务前服务会校验 handler 已注册。四个兼容 id（`executor.tick`、`market.alert`、
+`review.judge`、`event.remind`）由本包自注册，执行体发出
+`invest-schedule/tick` / `alert` / `review` / `remind`；它们没有监听者，文档标注废弃，
+功能包注册真实处理器后覆盖同名。
 
 ## 存储
 
@@ -29,10 +116,9 @@ DSH 插件：invest 的**自动化任务**。到点运行一个具名处理器�
 
 | 表 | 内容 |
 |---|---|
-| `tasks` | 任务记录（timing、rule、scheduledAt、status、failures、lastResult、workspace） |
+| `tasks` | 任务记录（timing、rule、scheduledAt、status、failures、lastResult、workspace?、sessionId?） |
 | `runs` | 每次执行的记录（trigger、occurrenceAt、耗时、错误） |
 
-`rule` 是用户输入的原始形态（可选）；老记录没有它，按规范化后的 `timing` 编辑。
 `ctx.storageDomain.open(spec)` 挂在 `ctx.effect` 里，卸载时 `close()`。读是同步内存读，
 写按 domain 的唯一写链排队；界面只在 `domain/changed`（经 SSE）后重读。
 
@@ -42,86 +128,25 @@ DSH 插件：invest 的**自动化任务**。到点运行一个具名处理器�
 （自定义任务一组，只读的「应用内置」一组）；全页只有一个「下一个」用品牌蓝标出。
 空态是三条与真实行同构的推荐任务。
 
-点一行压栈进**任务详情页**：先给下次触发的钟点、相对日与每秒跳动的倒计时（最后一小时转
-强调色，到点转「已到点」），再是规则原文与执行/暂停/删除，然后是
-**执行历史**（最近若干次的状态带 + 按时间倒序的逐次记录：触发方式、耗时、结果、错误），
-最后是处理器/工作区/时间信息。内置任务的详情同页只读，展开声明方给的子项。
+点一行压栈进**任务详情页**：下次触发、相对日与每秒倒计时、规则原文、执行/暂停/删除、
+**执行历史**，最后是处理器、工作区（全局任务显示「全局」）、绑定会话（没有时显示
+「未绑定会话」）与时间信息。内置任务的详情同页只读，展开声明方给的子项。
 
 新建与编辑各走**编辑器页**：时间规则先选「每天 / 每周 / 间隔 / 一次性」，cron 与 RRULE
-仍可填原文；保存后回栈。三个页面都是页面栈里的整页，窄屏与全屏同一套版式。
-
-设置里的「在宿主的自动化任务页显示」是**实验**：开关只保存本机显示偏好。
+仍可填原文；工作区可留空（全局），也可用「使用当前工作区」回填，编辑时可清空改回全局。
+保存后回栈。三个页面都是页面栈里的整页，窄屏与全屏同一套版式。
 
 ## 动作
 
-`schedule.list`、`schedule.create`、`schedule.pause`、`schedule.resume`、`schedule.run`、
-`schedule.lastResult` 注册进核心的 `investActions`。
+`me.schedule.list`、`me.schedule.create`、`me.schedule.update`、`me.schedule.pause`、
+`me.schedule.resume`、`me.schedule.run`、`me.schedule.lastResult` 注册进核心的
+`investActions`。`create` 的 `workspace` 可选，`sessionId` 取自动作上下文；
+`update` 的 `workspace: null` 清成全局。动作只操作持久任务，不暴露 `declare` / `define`。
 
 ## 路由
 
 `/dsh-invest-schedule/*`（loopback）：`GET/POST /tasks`、`GET/PATCH/DELETE /tasks/:id`、
 `POST /tasks/:id/{run,pause,resume}`、`GET /events`（SSE）、`GET /status`。
-
-## 服务面
-
-`ctx.investSchedule` 与任务/声明共享同一份状态：
-
-| 方法 | 用途 |
-|---|---|
-| `registerHandler(id, handler, { title })` | 注册处理器；`title` 是界面展示名 |
-| `create` / `update` / `pause` / `resume` / `remove` / `runNow` | 任务读写 |
-| `list` / `view` / `runs` | 只读投影 |
-| `handlers` / `declarations` | 可选处理器与内置声明 |
-| `subscribe(listener)` | 任务或声明变化；同一拍合并成一次通知 |
-
-宿主侧消费者声明 `export const inject = ['investSchedule']`，即可在
-`apply(ctx: InvestScheduleHostCtx)` 里直接 `ctx.investSchedule`。
-
-## 声明内置任务
-
-已经拥有自己 timer 的模块（catalog 刷新、行情湖、执行会话时钟）不必把任务搬进本包，
-只要把状态声明出来，页面会在「应用内置」分节里只读展示：
-
-```ts
-import type { InvestScheduleHostCtx } from 'dsh-invest-schedule'
-
-export const inject = ['investSchedule']
-
-export function apply(ctx: InvestScheduleHostCtx): void {
-  ctx.investSchedule.declare({
-    id: 'acme:nightly-sync',
-    owner: 'dsh-invest-provider-acme',
-    title: { zh: '夜间同步', en: 'Nightly sync' },
-    cadence: { zh: '每天 02:00', en: 'Daily at 02:00' },
-    status: () => 'active',
-    nextAt: () => nextRunAt,
-  })
-}
-```
-
-服务是**可选**的插件（用户可能没装），那时不要把它写进 `inject`，改用
-`ctx.inject(['investSchedule'], (injected) => { ... })`，缺席时什么也不做。
-
-声明不创建 timer、不写本包 domain、不参与失败退避；调度与失败处理仍归声明方。
-没装本插件时 `ctx.inject` 不触发，声明方的定时器照常运行。
-
-## 注册处理器
-
-```ts
-ctx.investSchedule.registerHandler('executor.tick', async ({ task, occurrenceAt, signal }) => {
-  // 处理器必须幂等：崩溃恢复时同一个 occurrenceAt 可能再来一次。
-  // signal 在 60s 超时或服务卸载时 abort。
-  await runTickFor(task.workspace, occurrenceAt, signal)
-})
-```
-
-`task.workspace` 就是记录里保存的工作区路径；处理器按它取上下文。
-
-## 处理器的四个内置名
-
-`executor.tick`、`market.alert`、`review.judge`、`event.remind`。没有注册实现时，它们分别
-发出 `invest-schedule/tick`、`invest-schedule/alert`、`invest-schedule/review`、
-`invest-schedule/remind`。功能包可以注册同名处理器覆盖事件桥。
 
 ## 已知限制
 

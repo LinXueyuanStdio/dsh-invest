@@ -1,5 +1,5 @@
 /**
- * 宿主动作 `schedule.*` —— 列任务、暂停/恢复、立即触发、看上次结果。
+ * 宿主动作 `me.schedule.*` —— 列任务、暂停/恢复、立即触发、看上次结果。
  *
  * 执行体在 invest 的 schedule 服务上,不碰对话、不碰 Session。动作失败用封闭集合里的码
  * 抛给核心,由代理翻成 `ActionResult`;本包不 import 核心的运行期。
@@ -7,10 +7,10 @@
  * @module dsh-invest-schedule/host/actions
  */
 
-import type { ActionRegistry, InvestAction } from 'dsh-invest';
+import type { ActionRegistry, ActionRunContext, InvestAction } from 'dsh-invest';
 import type { ScheduleService, ScheduleErrorCode } from './service.ts';
 import { ruleInputOf } from './rule-input.ts';
-import type { ScheduleFilter } from '../shared/schedule.ts';
+import type { ScheduleFilter, UpdateSchedulePatch } from '../shared/schedule.ts';
 
 /** 能原样交给核心的动作码。 */
 type ActionCode =
@@ -103,7 +103,7 @@ function expectedOf(args: unknown): string | undefined {
 }
 
 /**
- * 注册 `schedule.*`。
+ * 注册 `me.schedule.*`。
  * @param registry - 核心的 `investActions` 注册表。
  * @param service - 自动化任务服务。
  * @returns 撤销器。
@@ -115,7 +115,7 @@ export function registerScheduleActions(registry: ActionRegistry, service: Sched
   };
 
   add({
-    ...actionMeta('schedule.list', 'List scheduled invest handlers', 'pure'),
+    ...actionMeta('me.schedule.list', 'List scheduled invest handlers', 'pure'),
     args: {
       type: 'object',
       properties: {
@@ -138,7 +138,7 @@ export function registerScheduleActions(registry: ActionRegistry, service: Sched
   });
 
   add({
-    ...actionMeta('schedule.create', 'Create a scheduled invest handler', 'mutable'),
+    ...actionMeta('me.schedule.create', 'Create a scheduled invest handler', 'mutable'),
     args: {
       type: 'object',
       properties: {
@@ -151,29 +151,71 @@ export function registerScheduleActions(registry: ActionRegistry, service: Sched
           description: 'cron | rrule | once | every | daily | weekly',
         },
       },
-      required: ['title', 'handler', 'workspace', 'timing'],
+      required: ['title', 'handler', 'timing'],
     },
-    async run(args: unknown): Promise<unknown> {
+    async run(args: unknown, context?: ActionRunContext): Promise<unknown> {
       if (typeof args !== 'object' || args === null || Array.isArray(args)) {
         throw new ScheduleActionError('bad-args', 'args must be an object');
       }
       const source = args as Record<string, unknown>;
       const title = typeof source['title'] === 'string' ? source['title'] : '';
       const handler = typeof source['handler'] === 'string' ? source['handler'] : '';
-      const workspace = typeof source['workspace'] === 'string' ? source['workspace'] : '';
+      const workspace = typeof source['workspace'] === 'string' && source['workspace'].trim() !== ''
+        ? source['workspace']
+        : undefined;
       const timing = ruleInputOf(source['timing']);
-      if (title.trim() === '' || handler.trim() === '' || workspace.trim() === '' || timing === undefined) {
-        throw new ScheduleActionError('bad-args', 'title / handler / workspace / timing 都必填');
+      if (title.trim() === '' || handler.trim() === '' || timing === undefined) {
+        throw new ScheduleActionError('bad-args', 'title / handler / timing 都必填');
       }
       const payload = typeof source['payload'] === 'object' && source['payload'] !== null && !Array.isArray(source['payload'])
         ? source['payload'] as Record<string, unknown>
         : {};
-      return settled(await service.create({ title, handler, workspace, timing, payload }));
+      return settled(await service.create({
+        title,
+        handler,
+        ...(workspace === undefined ? {} : { workspace }),
+        ...(context?.sessionId === undefined ? {} : { sessionId: context.sessionId }),
+        timing,
+        payload,
+      }));
     },
   });
 
   add({
-    ...actionMeta('schedule.pause', 'Pause a scheduled invest handler', 'mutable'),
+    ...actionMeta('me.schedule.update', 'Update a scheduled invest handler', 'mutable'),
+    args: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Task id' },
+        expectedUpdatedAt: { type: 'string', description: 'Last observed updatedAt for optimistic concurrency' },
+        title: { type: 'string' },
+        handler: { type: 'string' },
+        payload: { type: 'object' },
+        timing: { type: 'object' },
+        workspace: { type: ['string', 'null'], description: 'Absolute path; null clears to global' },
+      },
+      required: ['id'],
+    },
+    async run(args: unknown): Promise<unknown> {
+      if (typeof args !== 'object' || args === null || Array.isArray(args)) {
+        throw new ScheduleActionError('bad-args', 'args must be an object');
+      }
+      const source = args as Record<string, unknown>;
+      const patch: UpdateSchedulePatch = {
+        ...(typeof source['title'] === 'string' ? { title: source['title'] } : {}),
+        ...(typeof source['handler'] === 'string' ? { handler: source['handler'] } : {}),
+        ...(typeof source['payload'] === 'object' && source['payload'] !== null && !Array.isArray(source['payload'])
+          ? { payload: source['payload'] as Record<string, unknown> }
+          : {}),
+        ...(ruleInputOf(source['timing']) === undefined ? {} : { timing: ruleInputOf(source['timing']) }),
+        ...(source['workspace'] === null ? { workspace: null } : typeof source['workspace'] === 'string' ? { workspace: source['workspace'] } : {}),
+      };
+      return settled(await service.update(idOf(args), patch, expectedOf(args)));
+    },
+  });
+
+  add({
+    ...actionMeta('me.schedule.pause', 'Pause a scheduled invest handler', 'mutable'),
     args: EDIT_ARGS,
     async run(args: unknown): Promise<unknown> {
       return settled(await service.pause(idOf(args), expectedOf(args)));
@@ -181,7 +223,7 @@ export function registerScheduleActions(registry: ActionRegistry, service: Sched
   });
 
   add({
-    ...actionMeta('schedule.resume', 'Resume a scheduled invest handler', 'mutable'),
+    ...actionMeta('me.schedule.resume', 'Resume a scheduled invest handler', 'mutable'),
     args: EDIT_ARGS,
     async run(args: unknown): Promise<unknown> {
       return settled(await service.resume(idOf(args), expectedOf(args)));
@@ -189,7 +231,7 @@ export function registerScheduleActions(registry: ActionRegistry, service: Sched
   });
 
   add({
-    ...actionMeta('schedule.run', 'Run a scheduled invest handler now', 'mutable'),
+    ...actionMeta('me.schedule.run', 'Run a scheduled invest handler now', 'mutable'),
     timeoutMs: 70_000,
     args: ID_ARGS,
     async run(args: unknown): Promise<unknown> {
@@ -198,7 +240,7 @@ export function registerScheduleActions(registry: ActionRegistry, service: Sched
   });
 
   add({
-    ...actionMeta('schedule.lastResult', 'Read the latest run of a scheduled invest handler', 'pure'),
+    ...actionMeta('me.schedule.lastResult', 'Read the latest run of a scheduled invest handler', 'pure'),
     args: ID_ARGS,
     async run(args: unknown): Promise<unknown> {
       const id = idOf(args);

@@ -286,6 +286,58 @@ describe('ScheduleService：define 桥', () => {
     await service.dispose();
   });
 
+  it('全局任务可建、可切回全局，scope 跟着变', async () => {
+    const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
+    const { service, fake } = bridged(clock);
+    service.start();
+    const created = await service.create(input({ workspace: undefined }));
+    if (!created.ok) throw new Error('create failed');
+    const id = created.value.id;
+    expect(created.value.workspace).toBeUndefined();
+    expect(fake.defined.get(`task:${id}`)?.scope).toEqual({ kind: 'global' });
+
+    const moved = await service.update(id, { workspace: '/tmp/ws' });
+    expect(moved.ok).toBe(true);
+    expect(service.view(id)?.workspace).toBe('/tmp/ws');
+    expect(fake.defined.get(`task:${id}`)?.scope).toEqual({ kind: 'workspace', root: '/tmp/ws' });
+
+    const cleared = await service.update(id, { workspace: null });
+    expect(cleared.ok).toBe(true);
+    expect(service.view(id)?.workspace).toBeUndefined();
+    expect(fake.defined.get(`task:${id}`)?.scope).toEqual({ kind: 'global' });
+    await service.dispose();
+  });
+
+  it('未注册的 handler 在创建/编辑时被拒', async () => {
+    const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
+    const { service } = bridged(clock);
+    service.start();
+    const created = await service.create(input({ handler: 'nope' }));
+    expect(created).toMatchObject({ ok: false, code: 'invalid-input' });
+    const valid = await service.create(input());
+    if (!valid.ok) throw new Error('create failed');
+    const updated = await service.update(valid.value.id, { handler: 'nope' });
+    expect(updated).toMatchObject({ ok: false, code: 'invalid-input' });
+    await service.dispose();
+  });
+
+  it('sessionId 落盘并传进 handler', async () => {
+    const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
+    const { service, fake, handler } = bridged(clock);
+    service.start();
+    const created = await service.create(input({ sessionId: 'sess-1' }));
+    if (!created.ok) throw new Error('create failed');
+    expect(created.value.sessionId).toBe('sess-1');
+    const spec = fake.defined.get(`task:${created.value.id}`);
+    if (spec === undefined) throw new Error('not defined');
+    const scheduledAt = Date.parse(created.value.scheduledAt);
+    clock.advance(60_000);
+    const outcome = await spec.run({ at: clock.now, scheduledAt, cause: 'due', signal: new AbortController().signal });
+    expect(handler.mock.calls[0]?.[0]).toMatchObject({ sessionId: 'sess-1' });
+    await spec.onSettled?.({ at: clock.now, scheduledAt, cause: 'due', outcome });
+    await service.dispose();
+  });
+
   it('pause/resume 写记录，移除会撤销 define', async () => {
     const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
     const { service, fake } = bridged(clock);
@@ -370,11 +422,13 @@ describe('ScheduleService：兼容 handler 与 sweep', () => {
     });
     service.start();
     const created = await service.create(input());
-    if (!created.ok) throw new Error('create failed');
+    const global = await service.create(input({ workspace: undefined }));
+    if (!created.ok || !global.ok) throw new Error('create failed');
     clock.advance(5 * 60_000);
     await flush();
     expect(service.view(created.value.id)?.status).toBe('disabled');
     expect(service.view(created.value.id)?.disabledReason).toBe('workspace-missing');
+    expect(service.view(global.value.id)?.status).toBe('active');
     await service.dispose();
   });
 });
@@ -423,7 +477,9 @@ describe('ScheduleService：失败阶梯与补跑', () => {
     const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
     const { service, fake } = bridged(clock);
     service.start();
-    const created = await service.create(input({ handler: 'missing.handler' }));
+    const off = service.registerHandler('temp.handler', async () => {});
+    const created = await service.create(input({ handler: 'temp.handler' }));
+    off();
     if (!created.ok) throw new Error('create failed');
     const id = created.value.id;
     const spec = fake.defined.get(`task:${id}`);

@@ -108,7 +108,8 @@ export const taskSchema = z.object({
   title: z.string().min(1).max(120),
   handler: z.string().min(1),
   payload: z.record(z.string(), z.unknown()),
-  workspace: z.string().min(1),
+  workspace: z.string().min(1).optional(),
+  sessionId: z.string().min(1).optional(),
   timing: timingSchema,
   /** 用户输入的原始规则；老记录没有它，仍按 `timing` 编辑。 */
   rule: ruleInputSchema.optional(),
@@ -167,7 +168,8 @@ export interface ScheduleTaskView {
   readonly title: string;
   readonly handler: string;
   readonly payload: Readonly<Record<string, unknown>>;
-  readonly workspace: string;
+  readonly workspace?: string;
+  readonly sessionId?: string;
   readonly timing: ScheduleTiming;
   /** 用户输入的原始规则（新建/编辑时保留）；老记录没有它。 */
   readonly rule?: ScheduleRuleInput;
@@ -190,7 +192,8 @@ export interface CreateScheduleInput {
   readonly title: string;
   readonly handler: string;
   readonly payload?: Readonly<Record<string, unknown>>;
-  readonly workspace: string;
+  readonly workspace?: string;
+  readonly sessionId?: string;
   /** once/every/daily/weekly 会在写入前规范化成 cron/rrule。 */
   readonly timing: ScheduleRuleInput;
 }
@@ -201,6 +204,8 @@ export interface UpdateSchedulePatch {
   readonly handler?: string;
   readonly payload?: Readonly<Record<string, unknown>>;
   readonly timing?: ScheduleRuleInput;
+  /** undefined = 不改；null = 清成全局；字符串 = 新工作区。 */
+  readonly workspace?: string | null;
 }
 
 /** 重新导出常量,host 侧只需要一个 import 路径。 */

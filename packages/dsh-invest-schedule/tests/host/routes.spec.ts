@@ -120,6 +120,36 @@ describe('HTTP 路由', () => {
     await service.dispose();
   });
 
+  it('POST 可不带 workspace；PATCH 可设/清 workspace', async () => {
+    const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
+    const { service } = makeService(clock);
+    const deps = { service: () => service, subscribeChanged: () => () => {} };
+    const timing = { kind: 'cron', expression: '* * * * *', timeZone: 'UTC' } as const;
+
+    const created = response();
+    await handleScheduleRoute(request('POST', `${base}/tasks`, {
+      title: '全局', handler: 'executor.tick', payload: {}, timing,
+    }), created, deps);
+    expect(created.status).toBe(201);
+    const body = JSON.parse(created.body) as { value: { id: string; workspace?: string } };
+    expect(body.value.workspace).toBeUndefined();
+
+    const set = response();
+    await handleScheduleRoute(request('PATCH', `${base}/tasks/${body.value.id}`, {
+      patch: { workspace: '/tmp/ws' },
+    }), set, deps);
+    expect(set.status).toBe(200);
+    expect((JSON.parse(set.body) as { value: { workspace?: string } }).value.workspace).toBe('/tmp/ws');
+
+    const clear = response();
+    await handleScheduleRoute(request('PATCH', `${base}/tasks/${body.value.id}`, {
+      patch: { workspace: null },
+    }), clear, deps);
+    expect(clear.status).toBe(200);
+    expect((JSON.parse(clear.body) as { value: { workspace?: string } }).value.workspace).toBeUndefined();
+    await service.dispose();
+  });
+
   it('POST 接受 daily/weekly/every/once，写入前规范化', async () => {
     const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
     const { service } = makeService(clock);
