@@ -1,0 +1,13 @@
+{
+  "id": "dsh-invest-ai",
+  "name": {
+    "zh": "Token Plan",
+    "en": "Token Plan"
+  },
+  "description": {
+    "zh": "ai.dsh-invest.com 的登录、模型清单、余额与充值入口;登录后模型直接进入对话框的模型选择器。",
+    "en": "Sign-in, model catalog, balance and top-up for ai.dsh-invest.com; signed-in models appear in the composer's model picker."
+  },
+  "version": "0.1.0",
+  "contributes": {}
+}
