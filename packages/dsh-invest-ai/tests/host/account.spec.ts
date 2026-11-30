@@ -112,6 +112,8 @@ describe('账户面', () => {
     const snapshot = account.snapshot();
     expect(snapshot.lastFailure?.code).toBe('ACCOUNT_QUOTA');
     expect(snapshot.balance?.remainingQuota).toBe(6_200_000);
+    account.clearFailure();
+    expect(account.snapshot().lastFailure).toBeUndefined();
     account.dispose();
   });
 

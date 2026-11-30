@@ -154,6 +154,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput, options: ApplyOptions 
     defaultMaxTokens: configOf().defaultMaxTokens,
     ...(options.fetcher === undefined ? {} : { fetcher: options.fetcher }),
     onFailure: (code) => { theAccount.recordFailure(code); },
+    onSuccess: () => { theAccount.clearFailure(); },
     onAuthFailure: () => { void theAccount.invalidateKey(); },
     warn: (message) => { log.warn(message); },
   });

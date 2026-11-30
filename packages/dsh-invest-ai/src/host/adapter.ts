@@ -92,6 +92,7 @@ export interface AdapterOptions {
   readonly defaultMaxTokens: number;
   readonly fetcher?: AdapterFetch;
   readonly onFailure?: (code: string) => void;
+  readonly onSuccess?: () => void;
   readonly onAuthFailure?: () => void;
   readonly warn?: (message: string) => void;
 }
@@ -425,6 +426,11 @@ export function createAiAdapter(options: AdapterOptions): AiAdapter {
         record('EMPTY_RESPONSE');
         yield failure('EMPTY_RESPONSE', '模型返回了空响应');
         return;
+      }
+      try {
+        options.onSuccess?.();
+      } catch {
+        /* 观测失败不影响流 */
       }
       yield {
         type: 'finish',

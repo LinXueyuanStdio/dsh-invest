@@ -111,7 +111,3 @@ export function failureText(t: Translate, code: string | undefined): string {
   return text === key ? t('error.unknown') : text;
 }
 
-/** 判断一个失败码是否属于「额度」类。 */
-export function isQuotaCode(code: string | undefined): boolean {
-  return code === 'quota' || code === 'ACCOUNT_QUOTA' || code === 'QUOTA';
-}
