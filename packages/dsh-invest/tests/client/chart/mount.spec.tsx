@@ -1270,7 +1270,7 @@ describe('状态行', () => {
     const listener = vi.fn();
     controller.onStatus(listener);
     workspace().cellObject.chart.emit('load:end', { symbol: 'X', timeframe: '60', bars: 0 });
-    expect(listener).toHaveBeenCalledWith({ kind: 'unavailable', message: expect.any(String) });
+    expect(listener).toHaveBeenCalledWith({ kind: 'unavailable', message: expect.any(String), cause: 'data' });
     controller.destroy();
   });
 
