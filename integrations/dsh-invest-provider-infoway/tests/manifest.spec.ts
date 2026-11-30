@@ -108,6 +108,12 @@ describe('infoway manifest', () => {
     expect(manifestOf('infoway.fx').dynamicScreen).toBeUndefined();
   });
 
+  it('history 平面按市场与源拆开', () => {
+    expect(manifestOf('infoway.fx').facets.history!.caps.planes).toEqual({ fx: 'fx:infoway' });
+    expect(manifestOf('infoway.us').facets.history!.caps.planes).toEqual({ stock: 'stock:us' });
+    expect(manifestOf('infoway.cn').facets.history!.caps.planes).toEqual({ stock: 'stock:cn' });
+  });
+
   it('周期表:股票十档,外汇没有周/月(上游会给出两根重叠的周/月线)', () => {
     expect(manifestOf('infoway.us').facets.history!.caps.timeframes).toEqual([
       '1m', '5m', '15m', '30m', '60m', '2h', '4h', '1d', '1w', '1M',

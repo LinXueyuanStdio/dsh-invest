@@ -36,6 +36,7 @@ describe('polymarket manifest', () => {
     expect(caps.adjust).toEqual(['none']);
     expect(caps.pageSize).toBe(2000);
     expect(caps.markets).toEqual(['prediction']);
+    expect(caps.planes).toEqual({ prediction: 'prediction:polymarket' });
   });
 
   it('通过核心的一致性套件(V1–V7)', () => {

@@ -211,6 +211,8 @@ export function ecbFxHistoryFacet(): HistoryFacet {
       pageSize: ECB_FX_PAGE_SIZE,
       adjust: ['none'],
       notCoveredStatus: [404, 410],
+      // 参考汇率不是盘中报价；不声明会和别的外汇源落进同一个 `fx` 组。
+      planes: { fx: 'fx:ecb' },
     },
     async fetch(q: HistoryQuery, port: EgressPort) {
       const pair = ecbFxPairOf(q.series.symbol);
