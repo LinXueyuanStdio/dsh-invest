@@ -47,7 +47,7 @@ import type { MarketMeta, VenueDriver } from './venues/types.ts';
 /** 没有注入诊断出口时的后备(console)。 */
 const fallbackLog = createLogger(undefined, 'dsh-invest/lake');
 
-const TICK_MS = 60_000;
+const TICK_MS = 300_000;
 const SWEEP_MS = 300_000;
 const BUDGET_MS = 3_600_000;
 /** `rank` 排序时同时在飞的 `volumeOf` 上限（全市场目录有五千多条）。 */
@@ -469,7 +469,7 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
       retry: (id, at) => appendRetry(root, id, at),
     },
     // 与 timer 同一道门：没有写锁就绝不跑调度器（`tick()` 会写 tail/attempt）。
-    scheduler: { tick: async () => { if (lock === undefined) return; await schedulerOf()?.tick(); } },
+    scheduler: { tick: async () => { if (lock === undefined) return; await runTick(); } },
     health: async (venue, marketType) => (await currentHealth()).get(`${venue}:${marketType}`)
       ?? {
         state: 'idle',
@@ -566,6 +566,8 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
           timer.unref();
           timers.push(timer);
         }
+        // 启动先跑一拍，别让新宿主空等一个兜底周期。
+        await runTick();
       })().catch((error: unknown) => {
         warn(`[lake] 启动失败: ${error instanceof Error ? error.message : String(error)}`);
       }).finally(() => { starting = undefined; });

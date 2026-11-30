@@ -35,6 +35,23 @@ describe('lake runtime', () => {
     await lock?.release();
   });
 
+  it('启动立即跑一拍，kick 更新 lastRun，下一拍隔 5 分钟', async () => {
+    root = await mkdtemp(join(tmpdir(), 'lake-wire-'));
+    const T = Date.UTC(2026, 10, 30, 12, 0, 0);
+    let now = T;
+    const runtime = createLakeRuntime({ root, http, warn: () => {}, now: () => now });
+    await runtime.start();
+    const status = runtime.schedule();
+    expect(status.started).toBe(true);
+    expect(status.lastRun?.at).toBe(T);
+    expect(status.nextAt).toBe(T + 300_000);
+
+    now = T + 60_000;
+    await runtime.deps()?.scheduler.tick();
+    expect(runtime.schedule().lastRun?.at).toBe(T + 60_000);
+    await runtime.stop();
+  });
+
   it('抢不到锁时只读且不抛', async () => {
     root = await mkdtemp(join(tmpdir(), 'lake-wire-'));
     const held = await acquireWriterLock(root);
