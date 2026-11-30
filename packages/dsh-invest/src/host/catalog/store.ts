@@ -69,6 +69,8 @@ export interface CatalogStoreOptions {
   readonly archiveFile: string;
   readonly now?: () => number;
   readonly warn?: (message: string) => void;
+  /** 测试注入：staging 写完后、换指针前触发（用来模拟进程崩溃）。 */
+  readonly onStaging?: () => void;
 }
 
 /** 提交输入。 */
@@ -632,6 +634,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
           );
           seq += 1;
         }
+        options.onStaging?.();
         database.prepare(
           "DELETE FROM generation WHERE slot = ? AND state = 'previous'",
         ).run(input.slot.id);
