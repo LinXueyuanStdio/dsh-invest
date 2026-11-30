@@ -4,10 +4,10 @@
 
 ## 当前
 
-- 当前 Task：05 Task 3（100k 性能门）、Task 4（崩溃/多进程真实验收）、Task 6（文档/CHANGELOG）
-- 下一步：补 `catalogSymbols`/lake 的单测，跑性能与离线门，再跑 `check:all`
+- 当前 Task：05 Task 3（100k 性能门）、Task 4（崩溃/多进程真实验收）、Task 5（离线验收）、Task 6（文档收尾）
+- 下一步：性能/崩溃/离线三条验收 → 更新设计文档「实现状态」→ `check:all`
 - 已知偏差：图表/票据/自选已去轮询；home 搜索仍只读一次；apply/handler 有 3 个与本改动无关的既有断言失败（dataset/scene 计数、自选 quote 文案）
-- 最近验收：`vitest run tests/host/catalog tests/host/feed tests/host/lake` 842 passed；`typecheck` 通过；`build` 通过
+- 最近验收：`vitest run tests/host/catalog tests/host/feed tests/host/lake` 842 passed；catalog 专题 47 passed；`typecheck`/`build` 通过
 
 ## 已完成
 
