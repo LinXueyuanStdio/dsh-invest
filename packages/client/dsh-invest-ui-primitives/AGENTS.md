@@ -2,7 +2,7 @@
 
 ## 边界
 
-- 只依赖 React、Ark UI（`@ark-ui/react`）、`@internationalized/date`、`clsx`、`lucide-react`。不依赖 `dsh-invest` 核心、不依赖宿主 `ui-primitives`、不 import 任何 provider / API / 存储。
+- 只依赖 React、Ark UI（`@ark-ui/react`）、CodeMirror 6（`codemirror` / `@codemirror/*` / `@lezer/highlight`）、`@internationalized/date`、`clsx`、`lucide-react`。不依赖 `dsh-invest` 核心、不依赖宿主 `ui-primitives`、不 import 任何 provider / API / 存储。
 - 组件是**纯受控展示件**：值、选中项、页码、locale、所有可读标签都由调用方传入；本包不读全局语言、不发请求、不写日志、不持有跨实例状态。
 - 样式只进 `src/styles.ts` 的 `UI_PRIMITIVES_CSS`。顶层选择器必须以 `.dsh-invest-ui-` 开头；主题令牌必须带 fallback；CSS 模板字符串里**不能出现游离反引号**（注释也不行）。
 
@@ -16,6 +16,8 @@
 - 翻页器的鼠标拖动不参与翻页（文字选择优先）；触摸、触控板横滑、页签与方向键负责翻页。
 - `Tabs` 的面板由 `items[].content` 提供；只画 tablist 的调用方应把面板作为 content 交出，不要另起一份 roving tabindex。
 - 样式注入幂等：每个 Document **每个 CSS 版本**一个 `<style>`（`UI_PRIMITIVES_STYLE_ID` 带内容版本号）；各消费包独立打包，旧副本先注入不能挡住新组件。`ensureUiPrimitivesStyles` 的 disposer 只移除自己建的那个标签。
+- `CodeEditor` 是受控件：外部值同步不能回调 `onChange`，`Mod-s` 只回调 `onSave`；CodeMirror 的 DOM 类名只能在 `.dsh-invest-ui-code-editor` 下覆盖，不能写全局 `.cm-*`。查找面板的词表由 `phrases` 传入，组件不内置中文/英文。
+- 包里没有模块级副作用（样式在组件首次渲染时注入），所以 `package.json` 声明 `sideEffects: false`；新增组件不要在 import 期执行代码，否则消费包会把整包拖进产物。
 
 ## 迁移状态
 

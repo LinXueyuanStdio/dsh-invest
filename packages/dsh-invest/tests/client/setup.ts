@@ -11,6 +11,20 @@
  */
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+// CodeMirror 的测量层会读 Range 的矩形;jsdom 只给了空实现,补成「零矩形」。
+if (typeof Range !== 'undefined') {
+  if (typeof Range.prototype.getClientRects !== 'function') {
+    Range.prototype.getClientRects = function getClientRects(): DOMRectList {
+      return { length: 0, item: () => null } as unknown as DOMRectList;
+    };
+  }
+  if (typeof Range.prototype.getBoundingClientRect !== 'function') {
+    Range.prototype.getBoundingClientRect = function getBoundingClientRect(): DOMRect {
+      return new DOMRect();
+    };
+  }
+}
+
 // jsdom 没有实现 scrollIntoView;界面里一旦用到它就会抛 "not a function"。
 if (typeof Element !== 'undefined' && typeof Element.prototype.scrollIntoView !== 'function') {
   Element.prototype.scrollIntoView = function scrollIntoView(): void {

@@ -12,6 +12,7 @@ dsh-invest 插件族共用的**高阶 UI 组件**。只放跨插件、标准化�
 | `TimeField` | 原生 `<input type="time">` | 时刻输入；移动端直接给系统滚轮 |
 | `OrderBook` | 自研盘口阶梯 | 表头 + 档位 + 买一/卖一/价差 + 累计深度条；股票/加密由调用方给格式与列 |
 | `TradeTape` | 自研逐笔表 | 表头 + 最新在上的逐笔行；行复用 |
+| `CodeEditor` | CodeMirror 6 | 受控 Markdown 编辑器：行号、查找、撤销、`Mod-s`；查找面板文案由调用方传入 |
 
 ## 为什么是 Ark UI
 
@@ -36,6 +37,8 @@ import { DatePicker, TabList, Tabs, TimeField, ViewPager } from 'dsh-invest-ui-p
 ```
 
 日期/时间选择器的可读标签全部由调用方传入（`label`、`previousMonthLabel`、`nextMonthLabel`、`clearLabel`），本包不内置文案。
+
+`CodeEditor` 同样是纯受控件：`value` / `onChange` / `label` / `phrases` 都由调用方给；`onSave` 只接 `Mod-s`，真正落盘仍由调用方决定。Markdown 高亮用轻量词法（标题、强调、链接、列表、围栏），不引完整的 Markdown 解析器。
 
 ## 响应式与移动端
 
