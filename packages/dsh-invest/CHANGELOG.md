@@ -7,6 +7,7 @@
 
 ### Added
 
+- **通用 symbol search 面板**：从自选包搬入 `SymbolSearchPanel`（搜索 / 资产类别 / 市场 / 交易所列表，多选与单选，弹窗与页面内嵌）；自选「添加标的」与首页头部搜索共用。目录端口 `SymbolCatalogPort` 与全市场 HTTP 实现 `createSymbolCatalogApi` 一并放在核心。
 - **标的目录收敛为统一 catalog plane**：`slot = venue × market`，SQLite 热库保存
   active + previous，冷库保存 retired generation；提交/搬代/GC 有租约与原子换指针。
   搜索、湖名录与 `/data/:venue/symbols` 读同一份 active generation；客户端用 mux

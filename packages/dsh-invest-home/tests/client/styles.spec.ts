@@ -77,28 +77,6 @@ describe('样式表', () => {
     expect(coarse).toContain('width: 40px');
   });
 
-  it('顶部搜索夹在头像与消息之间横跨一行,窄容器也不塌成图标', () => {
-    // 头像 / 更新 / 搜索 / 消息是同一个横向 flex,搜索吃掉中间剩余宽度。
-    expect(HOME_CSS).toMatch(/\.dsh-invest-home-hero-inner\s*\{[^}]*display:\s*flex/);
-    expect(HOME_CSS).not.toMatch(/\.dsh-invest-home-hero-inner\s*\{[^}]*flex-direction:\s*column/);
-    expect(HOME_CSS).toMatch(/\.dsh-invest-home-search-trigger\s*\{[^}]*flex:\s*1 1 auto/);
-    expect(HOME_CSS).toMatch(/\.dsh-invest-home-search-trigger\s*\{[^}]*min-height:\s*34px/);
-    const coarse = HOME_CSS.slice(HOME_CSS.indexOf('@media (pointer: coarse)'));
-    expect(coarse).toMatch(/\.dsh-invest-home-search-trigger\s*\{[^}]*min-height:\s*40px/);
-  });
-
-  it('搜索页在页面栈里自带底色与可滚动正文', () => {
-    expect(HOME_CSS).toMatch(/\.dsh-invest-home-search-page\s*\{[^}]*background:\s*var\(--dsw-alias-bg-base/);
-    expect(HOME_CSS).toMatch(/\.dsh-invest-home-search-page-body\s*\{[^}]*overflow-y:\s*auto/);
-    expect(HOME_CSS).toMatch(/\.dsh-invest-home-search-page-inner\s*\{[^}]*max-width:\s*720px/);
-  });
-
-  it('symbol search 页面让核心面板铺满正文', () => {
-    expect(HOME_CSS).toMatch(/\.dsh-invest-home-symbol-search-page\s*\{[^}]*display:\s*flex/);
-    expect(HOME_CSS).toMatch(/\.dsh-invest-home-symbol-search-page-body\s*\{[^}]*display:\s*flex/);
-    expect(HOME_CSS).toMatch(/\.dsh-invest-home-symbol-search-page-host\s*\{[^}]*flex:\s*1 1 auto/);
-  });
-
   it('主题令牌都带 fallback', () => {
     const bare = [...HOME_CSS.matchAll(/var\((--dsw-[a-z0-9-]+)\)/g)].map((match) => match[1]);
     expect(bare).toEqual([]);

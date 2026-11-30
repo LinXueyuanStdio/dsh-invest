@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
 /**
@@ -22,6 +23,12 @@ export default defineConfig({
           include: ['tests/client/**/*.spec.{ts,tsx}'],
           environment: 'jsdom',
           setupFiles: ['tests/client/setup.ts'],
+        },
+        resolve: {
+          alias: [{
+            find: /^dsh-invest\/client$/,
+            replacement: fileURLToPath(new URL('./tests/client/helpers/core-client.ts', import.meta.url)),
+          }],
         },
       },
     ],

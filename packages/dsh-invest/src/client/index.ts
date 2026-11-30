@@ -1185,16 +1185,29 @@ function InvestTabTitle(localeSource: LocaleSource, titleKey: string, icon: Reac
  */
 export { observePanelVisibility, type PanelVisibility } from './panel-visibility.ts';
 
+/*
+ * 通用 symbol search 面板:图表/票据的 symbol search 之外的另一种目录搜索 UI。
+ * 自选页的「添加标的」与首页头部搜索共用;自选用多选,首页用单选 + panel 容器。
+ */
+export { SymbolSearchPanel } from './components/symbol-search-panel.tsx';
+export { createSymbolCatalogApi, loadSymbolQuotes } from './symbol-catalog.ts';
+export type { SymbolCatalogApiOptions } from './symbol-catalog.ts';
+
+export type {
+  SymbolCatalogIndex,
+  SymbolCatalogPort,
+  SymbolCatalogRow,
+  SymbolManualParse,
+  SymbolManualParser,
+  SymbolSearchAddItem,
+  SymbolSearchEntry,
+  SymbolSearchPanelProps,
+  SymbolSearchResult,
+  SymbolSourceInfo,
+  SymbolStatusResult,
+  SymbolWarmInfo,
+  SymbolWarmResult,
+} from './components/symbol-search-panel.tsx';
+
 export { subscribeCatalogEvents } from './catalog-events.ts';
 export type { CatalogEvent } from '../shared/invest/catalog.ts';
-
-/*
- * 全市场标的搜索:首页等没有图表的页面用它打开同一份 symbol search。弹窗与
- * 页面栈面板(`mode: 'panel'`)只换容器,行模型/页签/键盘/虚拟滚动都是同一份。
- */
-export { createGlobalSymbolSearch, prefetchGlobalSymbolCatalog } from './global-symbol-search.ts';
-export type {
-  GlobalSymbolCatalogSnapshot,
-  GlobalSymbolSearchOptions,
-} from './global-symbol-search.ts';
-export type { SymbolSearchHandle } from './chart/symbol-search/dialog.ts';

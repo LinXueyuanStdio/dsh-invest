@@ -549,13 +549,13 @@ test.describe('US-2 首页发现卡片', () => {
     await expect(nav).toHaveAttribute('aria-current', 'page');
   });
 
-  test('搜索弹窗(宽屏 symbol search):打开、输入、落到可断言的状态、Esc 关闭', async ({ page }, testInfo) => {
+  test('symbol search 弹窗:打开、输入、落到可断言的状态、Esc 关闭', async ({ page }, testInfo) => {
     const root = await openDiscover(page);
 
     /*
-     * 冷启动时目录索引是空的。先按需预热一个源(`tencent` 的目录走公开端点),
-     * 命中时才能把「点结果 → 打开标的详情」这条轨迹也证明掉。预热失败/太慢就
-     * 退回空态分支 —— 那是环境前提,不是断言。
+     * 冷启动时目录索引是空的,搜索只会落到「没有找到」。先按需预热一个源
+     * (`tencent` 的目录走公开端点),命中时才能把「点结果 → 打开标的详情」
+     * 这条轨迹也证明掉。预热失败/太慢就退回空态分支 —— 那是环境前提,不是断言。
      */
     const catalogHit = await page.evaluate(async () => {
       try {
@@ -575,34 +575,31 @@ test.describe('US-2 首页发现卡片', () => {
     });
 
     await root.getByRole('button', { name: /^搜索$|^Search$/ }).click();
-    const dialog = page.locator('.dsh-invest-symbol-search-card');
+    const dialog = page.locator('.dsh-invest-watchlist-adddialog');
     await expect(dialog).toBeVisible({ timeout: 15_000 });
-    const input = dialog.locator('.dsh-invest-symbol-search-input');
+    const input = dialog.locator('[data-testid="batch-input"]');
     await input.click();
     await expect(input).toBeFocused();
 
     await input.fill('600519');
-    const results = dialog.locator('.dsh-invest-symbol-search-row');
-    const state = dialog.locator('.dsh-invest-symbol-search-empty');
-    // 全市场目录可能还在翻页;先等它落定成行或一句可读的空/错态。
-    await expect.poll(async () => {
-      if (await results.count() > 0) return 'rows';
-      const text = (await state.textContent().catch(() => '')) ?? '';
-      return text !== '' && !/正在读取标的目录|Loading symbol catalog/.test(text) ? 'state' : 'pending';
-    }, { timeout: 90_000 }).not.toBe('pending');
+    const rows = dialog.locator('.dsh-invest-watchlist-add-row');
+    const venues = dialog.locator('[data-instrument-id]');
+    // 全市场目录可能还在翻页/预热;命中时等行,未命中时至少要有可读状态。
+    if (catalogHit) {
+      await expect(rows.first()).toBeVisible({ timeout: 90_000 });
+    } else {
+      await expect.poll(async () => (
+        await rows.count() + await dialog.locator('.dsh-invest-watchlist-add-empty').count()
+      ), { timeout: 90_000 }).toBeGreaterThan(0);
+    }
     await shot(page, testInfo, 'us2-search');
 
-    if (catalogHit) {
-      // 目录能查到这条时,弹窗必须出结果 —— 否则是搜索链路断了,不是「没命中」。
-      await expect(results.first()).toBeVisible({ timeout: 15_000 });
-    }
-    if (await results.count() > 0) {
-      await results.first().click();
+    if (await venues.count() > 0) {
+      await venues.first().click();
       await expect(dialog).toBeHidden({ timeout: 15_000 });
       /*
-       * 点结果打开的是核心的标的详情**模态层**(`instrument-detail-dialog`,
-       * aria-modal)。它和 symbol search 不是同一个对话框,所以关闭也要走它自己的
-       * 语义:Esc(= back)优先,焦点不在层内时退回标题栏的返回键。
+       * 点交易所这一行打开核心的标的详情**模态层**(`instrument-detail-dialog`,
+       * aria-modal)。它和 symbol search 不是同一个对话框,关闭走它自己的语义。
        */
       // 详情页里的 K 线也有一个同 testid 的内层容器;模态的那份带 role="dialog"。
       const instrument = page.locator('[data-testid="instrument-detail-dialog"]').first();
@@ -617,12 +614,12 @@ test.describe('US-2 首页发现卡片', () => {
       }
       await expect(instrument).toBeHidden({ timeout: 15_000 });
     } else {
-      await expect(state).toContainText(/没有匹配|No symbols match|读取标的目录失败|Could not load the symbol catalog|暂无可用品种|No symbols available/);
+      await expect(dialog.locator('.dsh-invest-watchlist-add-empty').first()).toBeVisible({ timeout: 15_000 });
       await page.keyboard.press('Escape');
       await expect(dialog).toBeHidden({ timeout: 15_000 });
     }
 
-    // Esc 之外的出口:再打开一次,Esc 关闭并把焦点还给头部触发按钮。
+    // 再打开一次:Esc 关闭并把焦点还给头部触发按钮。
     await root.getByRole('button', { name: /^搜索$|^Search$/ }).click();
     await expect(dialog).toBeVisible({ timeout: 15_000 });
     await page.keyboard.press('Escape');

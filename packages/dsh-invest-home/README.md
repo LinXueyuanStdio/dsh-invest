@@ -2,9 +2,9 @@
 
 **首页**：DSH 投资 tab 里的第一个一级页面（`home`，`order: 0`）。
 
-第一行是**登录头像 / 横跨中间的搜索输入框 / 消息**；第二行是一条可被下游插件注入的
-**tablist**；下面是当前 tab 的详情。左右滑动切换 tab，上下滚动时 tablist 粘滞在顶部，
-头部按滚动距离做视差与淡出。
+第一行是**登录头像 / 横跨中间的搜索输入框 / 消息**；第二行是一条可被下游插件注入的 **tablist**；
+下面是当前 tab 的详情。左右滑动切换 tab，上下滚动时 tablist 粘滞在顶部，头部按
+滚动距离做视差与淡出。
 
 首页自己**不认任何具体内容**：关注 / 推荐由 provider 注册进来
 （例如 [`dsh-invest-provider-viben`](../../integrations/dsh-invest-provider-viben)）；
@@ -27,7 +27,7 @@ pnpm dev:web                                  # 重启 dsh web
 
 | 区域 | 是什么 | 谁提供 |
 |---|---|---|
-| 头部 | 登录头像 / 横跨中间的搜索输入框 / 消息（同一行） | 首页自己 |
+| 头部 | 登录头像 / 搜索输入框 / 消息（同一行） | 首页自己 |
 | tablist | `dsh-invest-home.tabs` 席位里的条目 | provider 注册，首页画 |
 | 发现 tab（order 30） | masonry 卡片网格 + 卡片详情栈 + 自定义布局 | **首页内建**（priority `-1`），卡片由数据源插件注册 |
 | 热榜 tab（order 40） | 二级类目 tablist + 类目内榜单 chips + 通用列表 | **首页内建**（priority `-1`），榜单由数据源插件注册 |
@@ -142,15 +142,16 @@ ctx.effect(() => ctx.slots.inject('dsh-invest-home.cards', () => ctx.slots.regis
 头部的搜索是一个**夹在头像与消息之间、横跨中间的输入框样式按钮**（它自己不接收输入）。
 点击时按**视口宽度**分面，判定只做一次、resize 不会换掉已经打开的面：
 
-- **宽屏（≥ 640px）**：开核心的 **symbol search 弹窗**（`createGlobalSymbolSearch`），
-  与图表顶栏/自选侧栏的「搜索全部标的」是同一份行模型、页签、键盘与虚拟滚动；
-- **窄屏（< 640px）**：压核心页面栈的 `home-search` 整页，正文嵌同一个 symbol search
-  的 `panel` 模式（无遮罩/关闭头，标题与返回由 `PageHeader` 画），Esc / 返回手势 /
-  浏览器后退都退栈；
-- 选中一行提交 `venue:ticker` 并打开标的详情。目录来自核心的全市场
-  `/catalog/search`（keyset 翻页，按 fetch 身份缓存 5 分钟；过期先画旧行再后台刷新）。
-- 老核心没有 `createGlobalSymbolSearch` 时，回退到首页自己的搜索浮层（见
-  `ctx.investHome.registerSearch`），保证搜索按钮不会变成死键。
+- **宽屏（≥ 640px）**：打开核心的通用 **symbol search 弹窗**；与自选页「添加标的」
+  是同一份 `SymbolSearchPanel`（搜索、资产类别 tab、市场筛选、交易所列表与价格）。
+- **窄屏（< 640px）**：压核心页面栈的 `home-search` 整页，正文嵌同一个面板的
+  `panel` 模式（无遮罩/关闭头，标题与返回由 `PageHeader` 画）；Esc / 返回手势 /
+  浏览器后退都退栈。
+- 首页用**单选模式**：点交易所行 → 打开标的详情并关闭弹窗/退栈；没有多选复选框、
+  手动添加、自选星标与底栏添加按钮。
+- 目录来自核心的 `/sources`、`/catalog/search`、`/data/:venue/symbols` 与
+  `/catalog/warm`，会话/工作区头由核心的 `withSessionHeader()` 在请求时读。
+- 老的 `ctx.investHome.registerSearch` 协议保留为下游兼容，但头部不再走那条浮层。
 
 ### 替换与逃生口
 
@@ -291,9 +292,6 @@ interface InvestHomeService extends InvestHomeAccountRegistry {
 }
 ```
 
-**搜索协议**：`registerSearch` 是**老核心回退路径**的来源注册（见上文「搜索」）；
-当前核心的 symbol search 不经过它，但接口保留，避免下游静默失效。
-
 **登录协议**：下游注册「登录态 + 认证面板（登录与注册）+ 退出」。头像点开的是
 **宿主的 `Modal`**（portal 到 `body`、遮罩、只关最上层的 Esc、焦点归还都由宿主
 负责），插件只提供面板内容：
@@ -335,8 +333,7 @@ ctx.inject(['investHome'], (injected) => {
   写入口、整份只读），并在网格上方说明「正在同步布局，先显示默认布局」/「布局同步
   不可用，显示默认布局」。默认布局不是假数据：它说的是「布局还没到」，不是「你的布局
   长这样」；真正的占位只留给「连默认面都没有注册」这一种情况。
-- **搜索**：见上文；窄屏是页面栈的一整页（返回 / Esc / 左缘右滑退栈），宽屏是浮层
-  （`Cancel` / `Esc` / 关闭键退出）；切 tab 不保留搜索面。
+- **搜索**：见上文；`Cancel`/`Esc`/关闭键都退出，切 tab 不保留浮层。
 - **消息**：宿主 `Modal` 的空态，不再把 tab 条推下去。
 - **未登录的关注流**：卡片里直接给「登录」按钮（`onSignIn`），点了打开账号弹窗。
 - **窄屏**：容器查询只改间距；触屏下输入框 16px、触控目标 ≥40px，hover 只在

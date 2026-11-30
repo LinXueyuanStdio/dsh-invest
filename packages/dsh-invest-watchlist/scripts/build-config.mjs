@@ -2,7 +2,7 @@
  * dsh-invest-watchlist 的两份 esbuild 配置(与执行分离,测试可读)。
  *
  * externals 与 factory 外壳来自核心构建配置,不复制:宿主平台的种子模块表只有一份。
- * 本包**不** value-import 核心(`dsh-invest` 仍标 external 只是保险);Grid Lite
+ * 本包只 value-import 核心的通用 symbol search 面板(`dsh-invest/client`);其它核心入口仍只允许 import type。Grid Lite
  * 与它的 CSS 必须打进来 —— 运行时零 CDN,宿主模块表也解析不到它们。
  *
  * @module dsh-invest-watchlist/scripts/build-config
@@ -52,7 +52,7 @@ export const CLIENT_BUILD = {
   platform: 'browser',
   target: ['es2022'],
   jsx: 'automatic',
-  external: [...CLIENT_EXTERNAL, 'dsh-invest'],
+  external: [...CLIENT_EXTERNAL, 'dsh-invest', 'dsh-invest/client'],
   mainFields: ['browser', 'module', 'main'],
   // CSS 走 define(而不是 import):不需要 loader,测试环境也不会因为缺 .css 解析失败。
   define: { __GRID_CSS__: JSON.stringify(GRID_CSS) },

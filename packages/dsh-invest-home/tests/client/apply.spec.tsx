@@ -11,7 +11,6 @@ import {
   HOME_DISCOVER_SLOT,
   HOME_NAV_ID,
   HOME_RANKINGS_SLOT,
-  HOME_SEARCH_PAGE_KIND,
   HOME_SLOT_OWNER_ID,
   HOME_TABS_SLOT,
   OVERLAY_SLOT,
@@ -26,7 +25,7 @@ interface Registration {
 }
 
 /** 一个够真的宿主替身。 */
-function makeHost(options: { omit?: readonly string[]; data?: unknown; pages?: unknown } = {}) {
+function makeHost(options: { omit?: readonly string[]; data?: unknown } = {}) {
   const omit = new Set(options.omit ?? []);
   const services: Record<string, unknown> = {};
   const registrations: Registration[] = [];
@@ -90,7 +89,6 @@ function makeHost(options: { omit?: readonly string[]; data?: unknown; pages?: u
     features: ['nav'],
     nav,
     ...(options.data === undefined ? {} : { data: options.data }),
-    ...(options.pages === undefined ? {} : { pages: options.pages }),
   };
 
   const locale: LocaleFace = {
@@ -214,39 +212,6 @@ describe('席位与导航页', () => {
     ]);
     expect(entries.every((entry) =>
       (entry.component as { ranking?: unknown }).ranking !== undefined)).toBe(true);
-  });
-
-  it('注册 home-search 页面并在卸载时撤销;标题跟随语言面', () => {
-    const registered = new Map<string, Record<string, unknown>>();
-    const pages = {
-      register(spec: Record<string, unknown>) {
-        registered.set(String(spec['kind']), spec);
-        return () => { registered.delete(String(spec['kind'])); };
-      },
-      open: vi.fn(() => 'page:1'),
-      back: vi.fn(() => false),
-      closeAll: vi.fn(),
-      top: vi.fn(),
-      stack: vi.fn(() => []),
-      subscribe: vi.fn(() => () => undefined),
-      registration: vi.fn(),
-      retainSeat: vi.fn(() => () => undefined),
-      setSeat: vi.fn(),
-      seat: vi.fn(() => 'tab'),
-      hasSeat: vi.fn(() => true),
-    };
-    const host = makeHost({ pages });
-    apply(host.ctx as never);
-
-    const spec = registered.get(HOME_SEARCH_PAGE_KIND);
-    expect(spec).toBeDefined();
-    expect(typeof spec?.['component']).toBe('function');
-    const title = spec?.['title'] as (params: unknown, env: { t(key: string): string }) => string;
-    // 当前核心有 symbol search:标题走核心字典,所以用 page env 的 `t`。
-    expect(title({}, { t: (key) => key })).toBe('symbolSearch.title');
-
-    for (const dispose of [...host.cleanups].reverse()) dispose();
-    expect(registered.has(HOME_SEARCH_PAGE_KIND)).toBe(false);
   });
 
   it('ctx.investHome 暴露发现面/布局/搜索能力,账号协议不变', () => {

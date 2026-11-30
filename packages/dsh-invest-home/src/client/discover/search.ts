@@ -82,10 +82,9 @@ export class SearchUnavailable extends Error {
 }
 
 /**
- * 视口窄于此值时把搜索做成页面栈的一整页;宽于它则用模态浮层。
+ * 视口窄于此值时把搜索做成页面栈的一整页;宽于它则用弹窗。
  *
- * 判据是**视口宽度**(用户口径):窄屏整页有返回手势与更多结果空间,宽屏浮层
- * 不打断当前页面。点击时读一次,不在 resize 时改已打开的面。
+ * 判据是视口宽度:窄屏整页有返回手势与更多结果空间,宽屏弹窗不打断当前页面。
  */
 export const SEARCH_PAGE_MAX_WIDTH = 640;
 
@@ -99,7 +98,7 @@ function viewportWidth(): number {
 }
 
 /**
- * 这次点击该开整页还是浮层。
+ * 这次点击该开整页还是弹窗。
  * @param width - 视口宽度;缺省读 `window.innerWidth`。
  * @returns 窄屏为 true。
  */
