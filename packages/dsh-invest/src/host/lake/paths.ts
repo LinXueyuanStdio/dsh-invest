@@ -8,10 +8,10 @@
  * @module dsh-invest/host/lake/paths
  */
 
-import { existsSync, type Dirent } from 'node:fs';
+import type { Dirent } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { dshHome, INVEST_SEGMENTS } from '../paths.ts';
+import { dshHome } from '../paths.ts';
 import { DATA_KINDS, TIMEFRAMES, type DataKind, type SeriesKey, type Timeframe } from './types.ts';
 
 /** 一个 part 文件。 */
@@ -47,20 +47,12 @@ const CONTROL = /\p{Cc}/u;
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
 const PART_PATTERN = /^part-(\d{8}T\d{9})_(\d{8}T\d{9})\.parquet$/;
 
-/** 工作区内的湖根（存在则优先）；与其余投资数据共用 {@link INVEST_SEGMENTS}。 */
-export const WORKSPACE_LAKE_SEGMENTS = [...INVEST_SEGMENTS, 'lake'] as const;
-
 /**
- * 湖根：工作区里的 `.dsh/invest/lake` **存在**时优先用它，否则用
- * `DSH_HOME`（缺省 `~/.dsh`）下的 `invest/lake`。
+ * 湖根：`DSH_HOME`（缺省 `~/.dsh`）下的 `invest/lake`，全局一份。
  *
- * 「存在」= 目录已经在；不自动创建，避免一次只读打开就在用户仓库里造目录。
+ * 湖里是用户下载下来的历史，不随工作区走：同一个标的在哪个仓库里看都是同一份。
  */
-export function lakeRoot(workspace?: string): string {
-  if (workspace !== undefined && workspace !== '') {
-    const local = join(workspace, ...WORKSPACE_LAKE_SEGMENTS);
-    if (existsSync(local)) return local;
-  }
+export function lakeRoot(): string {
   return join(dshHome(), 'invest', 'lake');
 }
 

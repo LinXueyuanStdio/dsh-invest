@@ -67,21 +67,6 @@ describe('lake paths', () => {
     expect(parts[0]?.path.endsWith('.parquet')).toBe(true);
   });
 
-  it('工作区里有 .dsh/invest/lake 时优先', async () => {
-    root = await mkdtemp(join(tmpdir(), 'lake-ws-'));
-    const local = join(root, '.dsh', 'invest', 'lake');
-    await mkdir(local, { recursive: true });
-    expect(lakeRoot(root)).toBe(local);
-    await rm(local, { recursive: true, force: true });
-    const saved = process.env.DSH_HOME;
-    process.env.DSH_HOME = '/tmp/dsh-home';
-    try {
-      expect(lakeRoot(root)).toBe('/tmp/dsh-home/invest/lake');
-    } finally {
-      if (saved === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = saved;
-    }
-  });
-
   it('lakeRoot 跟随 DSH_HOME', () => {
     const saved = process.env.DSH_HOME;
     process.env.DSH_HOME = '/tmp/dsh-home';

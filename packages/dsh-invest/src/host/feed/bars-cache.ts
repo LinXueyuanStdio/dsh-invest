@@ -1,5 +1,5 @@
 /**
- * 行情落盘缓存：`<workspace>/.dsh/invest/cache/bars.sqlite`。
+ * 行情落盘缓存：`$DSH_HOME/invest/cache/bars.sqlite`（全局一份）。
  *
  * 这一层是「每分钟追加几根、偶尔整段读、按标的全扫」，所以用行存 + UPSERT。
  * 失败只 warn；每条序列只留最近 `MAX_BARS` 根；`read()` 带 `updatedAt` 供标 `stale`。
@@ -73,7 +73,7 @@ export interface BarsDiskCache {
 
 /** 构造参数。 */
 export interface BarsDiskCacheOptions {
-  /** 缓存根目录：`<workspace>/.dsh/invest/cache`。 */
+  /** 缓存根目录：`$DSH_HOME/invest/cache`。 */
   readonly root: string;
   readonly warn?: (message: string) => void;
   /** 每条序列保留的最大根数，缺省 {@link MAX_BARS}。 */

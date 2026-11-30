@@ -3591,21 +3591,23 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   });
 
   /**
-   * 按根缓存的行情落盘实例。
+   * 行情落盘实例，全局一份。
    *
    * 三个消费者(行情取数、NAV 的 mark、盯盘落盘)必须共用**同一个**实例:缓存
    * 内部的写入是串行的,两份实例会各排一条队,于是同时对同一份存储做替换 ——
    * 后写的把先写的覆盖掉,丢一整段历史。
+   *
+   * 路径不随工作区变:`$DSH_HOME/invest/cache/bars.sqlite`。行情是交易所的公开
+   * 事实,同一个标的在哪个仓库里看都是同一份;按工作区各存一份只会让缓存冷启动。
+   * 参数保留是为了调用点不改成两套形状,不再参与路径。
    */
-  const barsCaches = new Map<string, BarsDiskCache>();
-  const barsCacheFor = (root: string): BarsDiskCache => {
-    const cacheRoot = join(investDir(root), 'cache');
-    let cache = barsCaches.get(cacheRoot);
-    if (cache === undefined) {
-      cache = createBarsDiskCache({ root: cacheRoot, warn: (message) => log.warn(`${message}`) });
-      barsCaches.set(cacheRoot, cache);
-    }
-    return cache;
+  let barsCache: BarsDiskCache | undefined;
+  const barsCacheFor = (_root: string): BarsDiskCache => {
+    barsCache ??= createBarsDiskCache({
+      root: globalCacheDir(),
+      warn: (message) => log.warn(`${message}`),
+    });
+    return barsCache;
   };
 
   /** 盯盘与执行会话共用同一个 recorder：同一序列的写节流和 SQLite 串行都只有一份。 */
@@ -4955,7 +4957,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       };
       const lakeProcessRoot = (): string => process.env.DSH_INVEST_WORKSPACE ?? process.cwd();
       lakeRuntime = createLakeRuntime({
-        workspace: lakeProcessRoot,
         /* 按执行器自带的 marketType 认市场，不要从 id 段推。 */
         catalog: () => catalogService,
         paperExecutorOf: (venue, marketType) => executorsForRoot(lakeProcessRoot()).list()
@@ -5617,10 +5618,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     }
     tradingRuntimes.clear();
     tradingStoresByPath.clear();
-    for (const cache of barsCaches.values()) {
-      try { cache.close?.(); } catch { /* 已关闭 */ }
-    }
-    barsCaches.clear();
+    try { barsCache?.close?.(); } catch { /* 已关闭 */ }
+    barsCache = undefined;
     exchangeServices.clear();
   });
   ctx.effect(() => () => {
