@@ -73,10 +73,36 @@ type StreamChunk =
   | { readonly type: 'finish'; readonly reason: unknown };
 
 /** adapter 面。 */
+export interface AdapterImageLike {
+  readonly width: number;
+  readonly height: number;
+  readonly bytes: number;
+}
+
+/** 宿主图片请求目标。 */
+export interface AdapterImageTarget {
+  readonly width: number;
+  readonly height: number;
+  readonly maxImageBytes: number;
+  readonly imageTargetBytes: number;
+}
+
+/** 一次精确调用的准备结果。 */
+export interface AdapterPreparedCall {
+  readonly model: AdapterResolvedModel;
+  stream(options: AdapterGenerateOptions): AsyncIterable<StreamChunk>;
+}
+
+/** adapter 面。 */
 export interface AiAdapter {
   providerInfo(provider: string): { readonly id: string; readonly name: string };
+  /** 宿主的重试策略;返回 undefined 用默认值。 */
+  providerRetryPolicy(provider: string): unknown;
   listModels(provider: string): Promise<readonly AdapterModelInfo[]>;
   resolveModel(provider: string, model: string, signal?: AbortSignal): Promise<AdapterResolvedModel>;
+  prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<AdapterPreparedCall>;
+  imageRequestPricing(provider: string, model: string): unknown;
+  imageRequestTarget(provider: string, model: string, image: AdapterImageLike): AdapterImageTarget;
   stream(options: AdapterGenerateOptions): AsyncIterable<StreamChunk>;
 }
 
@@ -208,6 +234,26 @@ export function createAiAdapter(options: AdapterOptions): AiAdapter {
   return {
     providerInfo(provider) {
       return { id: provider, name: PROVIDER_NAME };
+    },
+    providerRetryPolicy() {
+      return undefined;
+    },
+    async prepareCall(provider, model, signal) {
+      return {
+        model: await this.resolveModel(provider, model, signal),
+        stream: (options) => this.stream(options),
+      };
+    },
+    imageRequestPricing() {
+      return undefined;
+    },
+    imageRequestTarget(_provider, _model, image) {
+      return {
+        width: image.width,
+        height: image.height,
+        maxImageBytes: image.bytes,
+        imageTargetBytes: image.bytes,
+      };
     },
     async listModels(provider) {
       return options.models().map((id) => ({
