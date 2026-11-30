@@ -67,13 +67,14 @@ interface CatalogProbe {
 async function probeCatalog(page: Page, venue: string): Promise<CatalogProbe | undefined> {
   try {
     return await page.evaluate(async (id: string) => {
-      const response = await fetch(`/dsh-invest/data/${encodeURIComponent(id)}/symbols`);
-      const body = await response.json().catch(() => ({})) as { symbols?: unknown };
+      // 只要一行:这条探测回答的是「目录取不取得到」,不是「有多全」。
+      const response = await fetch(`/dsh-invest/data/${encodeURIComponent(id)}/symbols?limit=1`);
+      const body = await response.json().catch(() => ({})) as { symbols?: unknown; total?: unknown };
       const rows = Array.isArray(body.symbols) ? body.symbols : [];
       const first = rows.find((one: unknown) => typeof (one as { ticker?: unknown })?.ticker === 'string');
       return {
         status: response.status,
-        count: rows.length,
+        count: typeof body.total === 'number' ? body.total : rows.length,
         ...(first === undefined ? {} : { first: (first as { ticker: string }).ticker }),
       };
     }, venue);

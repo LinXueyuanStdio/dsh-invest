@@ -330,17 +330,19 @@ describe('handleBarsRoute:成功响应', () => {
         };
       },
     };
+    const tickersOf = (page: Record<string, unknown>): unknown =>
+      (page['symbols'] as Array<{ ticker: string }>).map((row) => row.ticker);
     const first = json((await bars({ url: `${SYMBOLS_PATH}?limit=3`, }, feed)).res);
-    expect(first.total).toBe(7);
-    expect(first.offset).toBe(0);
-    expect(first.symbols.map((row: { ticker: string }) => row.ticker)).toEqual(['T0', 'T1', 'T2']);
-    expect(first.nextOffset).toBe(3);
+    expect(first['total']).toBe(7);
+    expect(first['offset']).toBe(0);
+    expect(tickersOf(first)).toEqual(['T0', 'T1', 'T2']);
+    expect(first['nextOffset']).toBe(3);
     const second = json((await bars({ url: `${SYMBOLS_PATH}?limit=3&offset=3` }, feed)).res);
-    expect(second.symbols.map((row: { ticker: string }) => row.ticker)).toEqual(['T3', 'T4', 'T5']);
-    expect(second.nextOffset).toBe(6);
+    expect(tickersOf(second)).toEqual(['T3', 'T4', 'T5']);
+    expect(second['nextOffset']).toBe(6);
     const tail = json((await bars({ url: `${SYMBOLS_PATH}?limit=3&offset=6` }, feed)).res);
-    expect(tail.symbols.map((row: { ticker: string }) => row.ticker)).toEqual(['T6']);
-    expect(tail.nextOffset).toBeNull();
+    expect(tickersOf(tail)).toEqual(['T6']);
+    expect(tail['nextOffset']).toBeNull();
   });
 
   it('GET /symbols 的 limit 与 offset 非法值走缺省/夹紧', async () => {
@@ -348,9 +350,9 @@ describe('handleBarsRoute:成功响应', () => {
       async bars() { throw new Error('不该读 K 线'); },
       async symbols() { return { symbols: [{ ticker: 'A' }], asOf: 1 }; },
     };
-    expect(json((await bars({ url: `${SYMBOLS_PATH}?limit=99999` }, feed)).res).limit).toBe(2_000);
+    expect(json((await bars({ url: `${SYMBOLS_PATH}?limit=99999` }, feed)).res)['limit']).toBe(2_000);
     expect((await bars({ url: `${SYMBOLS_PATH}?limit=abc` }, feed)).res.statusCode).toBe(400);
-    expect(json((await bars({ url: `${SYMBOLS_PATH}?offset=-5` }, feed)).res).offset).toBe(0);
+    expect(json((await bars({ url: `${SYMBOLS_PATH}?offset=-5` }, feed)).res)['offset']).toBe(0);
   });
 
   it('GET /symbol?ticker=:200 带最小价格变动', async () => {
