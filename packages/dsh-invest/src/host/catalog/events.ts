@@ -4,23 +4,9 @@
  * @module dsh-invest/host/catalog/events
  */
 
-import type { CatalogError, CatalogState } from '../../shared/invest/catalog.ts';
+import type { CatalogEvent } from '../../shared/invest/catalog.ts';
 
-/** 一条目录事件。 */
-export type CatalogEvent =
-  | {
-      readonly type: 'slot';
-      readonly slot: string;
-      readonly state: CatalogState;
-      readonly generation?: number;
-      readonly asOf?: number;
-      readonly rows?: number;
-      readonly progress?: number;
-      readonly retryAt?: number | null;
-      readonly stale?: boolean;
-      readonly error?: CatalogError;
-    }
-  | { readonly type: 'revision'; readonly revision: number };
+export type { CatalogEvent };
 
 /** 事件面。 */
 export interface CatalogEventHub {

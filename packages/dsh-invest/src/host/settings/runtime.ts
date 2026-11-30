@@ -22,7 +22,7 @@ import { join } from 'node:path';
 import type { InvestSettings } from '../../shared/settings.ts';
 import { DEFAULT_UPDATE_CHANNEL, type InvestUpdateSnapshot } from '../../shared/update.ts';
 import type { ExchangeVenueFactory, Venue } from '../feed/venues.ts';
-import type { FetchImpl, FetchJson, HostFeed } from '../feed/index.ts';
+import type { FetchImpl, FetchJson, FeedSymbolsResult, HostFeed } from '../feed/index.ts';
 import { createFetchJsonFor, createHostFeedFor } from '../feed/index.ts';
 import { createBarsDiskCache, type BarsDiskCache } from '../feed/bars-cache.ts';
 import { trafficMeterFor } from '../feed/meter.ts';
@@ -70,6 +70,8 @@ export interface InvestRuntimeOptions {
    * 生产路径不传 —— 配额属于本机出口,不属于某个运行时。
    */
   readonly hostGate?: HostGate;
+  /** 目录快照优先；返回 undefined 才走旧的 /symbols 缓存。 */
+  readonly catalogSymbols?: (venue: string) => Promise<FeedSymbolsResult | undefined>;
 }
 
 /** 运行时面。 */
@@ -209,6 +211,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
         ?? createBarsDiskCache({ root: join(investDir(root), 'cache'), warn }),
       // 标的目录也落盘:重启/刷新之后不必再重下那份几 MB 的 exchangeInfo。
       symbolsDisk: createSymbolsDiskCache({ root, warn }),
+      ...(options.catalogSymbols === undefined ? {} : { catalogSymbols: options.catalogSymbols }),
       /*
        * 目录先问湖:与 K 线同一个来源,才不会「图能画、选择器搜不到」。
        * 湖没起来 / 索引没有 —— 一律 undefined,由磁盘与上游兜底。

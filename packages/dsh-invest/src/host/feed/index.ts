@@ -614,6 +614,8 @@ export interface HostFeedBuildOptions extends FeedTransportOptions {
    * 不给则完全不碰磁盘(测试默认如此)。
    */
   readonly symbolsDisk?: SymbolsDiskCache;
+  /** 目录快照优先；返回 undefined 才走旧的 /symbols 缓存。 */
+  readonly catalogSymbols?: (venue: string) => Promise<FeedSymbolsResult | undefined>;
   /** 湖里的标的目录(见 `HostFeedOptions.lakeIndex`)。 */
   readonly lakeIndex?: (query: { readonly venue: string; readonly marketType: string })
     => Promise<readonly LakeInstrumentRow[] | undefined>;
@@ -825,6 +827,8 @@ export interface HostFeedOptions {
   readonly diskCache?: BarsDiskCache;
   /** 标的目录的落盘副本;不给则完全不碰磁盘。 */
   readonly symbolsDisk?: SymbolsDiskCache;
+  /** 目录快照优先；返回 undefined 才走旧的 /symbols 缓存。 */
+  readonly catalogSymbols?: (venue: string) => Promise<FeedSymbolsResult | undefined>;
   /**
    * 湖里的标的目录(`_cache/lake.sqlite` 的 `instrument` 表)。
    *
@@ -1377,6 +1381,10 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
    * @returns 标的列表与缓存时刻。
    */
   const symbolsOf = async (venueId: string): Promise<FeedSymbolsResult> => {
+    if (options.catalogSymbols !== undefined) {
+      const fromCatalog = await options.catalogSymbols(venueId);
+      if (fromCatalog !== undefined) return fromCatalog;
+    }
     const venue = venues.find((candidate) => candidate.id === venueId);
     if (venue === undefined) {
       throw new FeedError('not-covered', `没有这个 venue:${String(venueId)}。`);

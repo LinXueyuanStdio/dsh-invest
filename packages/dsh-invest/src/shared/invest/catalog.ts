@@ -271,6 +271,23 @@ export interface CatalogGcReport {
   readonly bytes: number;
 }
 
+
+/** 目录状态/版本事件（mux `catalog` kind 的载荷）。 */
+export type CatalogEvent =
+  | {
+      readonly type: 'slot';
+      readonly slot: string;
+      readonly state: CatalogState;
+      readonly generation?: number;
+      readonly asOf?: number;
+      readonly rows?: number;
+      readonly progress?: number;
+      readonly retryAt?: number | null;
+      readonly stale?: boolean;
+      readonly error?: CatalogError;
+    }
+  | { readonly type: 'revision'; readonly revision: number };
+
 /** 默认上限；个别 slot 可覆盖。 */
 export const CATALOG_DEFAULT_LIMITS = {
   maxRows: 500_000,
