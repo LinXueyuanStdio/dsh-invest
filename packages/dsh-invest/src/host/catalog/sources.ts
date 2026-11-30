@@ -68,7 +68,6 @@ function assetClassOf(manifest: VenueManifest): CatalogRow['assetClass'] {
   if (manifest.assetClass !== undefined) return manifest.assetClass;
   switch (manifest.marketType) {
     case 'stock': return 'equity';
-    case 'etf': return 'etf';
     case 'fx': return 'fx';
     case 'option': return 'option';
     case 'future': return 'future';

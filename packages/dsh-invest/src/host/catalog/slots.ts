@@ -108,7 +108,9 @@ export function deriveCatalogSlots(
       ? { ...retentionOf(DAY), keepGenerations: 3 }
       : cadence.kind === 'daily'
         ? retentionOf(DAY)
-        : retentionOf(cadence.softTtlMs);
+        : cadence.kind === 'interval'
+          ? retentionOf(cadence.softTtlMs)
+          : retentionOf(DAY);
     out.push({
       id: catalogSlotId(venue, market),
       venue,
