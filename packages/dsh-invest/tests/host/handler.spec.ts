@@ -25,6 +25,7 @@ import { codedError, failure } from '../../src/shared/actions.ts';
 import { createTestRuntime } from './trading/test-runtime.ts';
 import { DEFAULT_RISK_LIMITS, parseAccount, parseStrategy } from '../../src/shared/trading/index.ts';
 import { DEFAULT_PREFS } from '../../src/shared/prefs.ts';
+import type { RuntimeSnapshot } from '../../src/shared/runtime.ts';
 import { INVEST_IDENTITY, LIFECYCLE_STAGES } from '../../src/shared/stages.ts';
 
 /**
@@ -264,6 +265,52 @@ describe('GET /health', () => {
     expect(body.lake).toMatchObject({ root: '/tmp/lake', readOnly: true, writerPid: 42 });
     // 命中率那几项还得在:两个字段是**合并**进同一对象,不是替换。
     expect(body.lake).toMatchObject({ hitRate: expect.any(Number), gapFetches: expect.any(Number) });
+  });
+});
+
+
+describe('GET /runtime', () => {
+  const snapshot: RuntimeSnapshot = {
+    ok: true,
+    sampledAt: '2026-11-30T00:00:00.000Z',
+    process: {
+      pid: 7,
+      cpu: { userMs: 10, systemMs: 5, totalMs: 15, percent: 0.5, cores: 8, load: [1, 0.5, 0.25] },
+      memory: { rss: 100, heapUsed: 60, heapTotal: 80, external: 5, arrayBuffers: 0 },
+      uptimeMs: 3_600_000,
+      startedAt: '2026-11-29T23:00:00.000Z',
+      node: 'v22.0.0',
+      platform: 'darwin',
+      arch: 'arm64',
+    },
+    disk: { path: '/ws', totalBytes: 4096, freeBytes: 1024 },
+    plugin: {
+      version: '0.4.0',
+      build: '2026-11-30',
+      code: { hostBytes: 10, clientBytes: 20, totalBytes: 30 },
+      data: { workspaceBytes: 1, globalBytes: 2, totalBytes: 3 },
+      counts: { routes: 4, actions: 2, venues: 1 },
+    },
+  };
+
+  test('没有 runtime 能力时回 503,不假装有读数', async () => {
+    const res = await callAsync(createInvestHandler(DEFAULT_PREFS) as Handler, { url: '/runtime' });
+    expect(res.statusCode).toBe(503);
+    expect(json(res)['code']).toBe('not-implemented');
+  });
+
+  test('接上时回采样,失败折成 runtime-failed', async () => {
+    const ok = createInvestHandler(DEFAULT_PREFS, undefined, { runtime: () => snapshot });
+    const res = await callAsync(ok as Handler, { url: '/runtime' });
+    expect(res.statusCode).toBe(200);
+    expect(json(res)).toMatchObject({ ok: true, plugin: { version: '0.4.0' } });
+
+    const broken = createInvestHandler(DEFAULT_PREFS, undefined, {
+      runtime: () => { throw new Error('采样失败'); },
+    });
+    const failed = await callAsync(broken as Handler, { url: '/runtime' });
+    expect(failed.statusCode).toBe(500);
+    expect(json(failed)['code']).toBe('runtime-failed');
   });
 });
 

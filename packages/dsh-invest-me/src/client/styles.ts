@@ -263,11 +263,20 @@ export const ME_CSS = `
 
 .dsh-invest-me-value {
   grid-area: value;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   min-width: 0;
   color: var(--me-text);
   font-size: 13.5px;
   line-height: 1.5;
   overflow-wrap: anywhere;
+}
+
+.dsh-invest-me-value-note {
+  color: var(--me-muted);
+  font-size: 11.5px;
+  line-height: 1.4;
 }
 
 .dsh-invest-me-field-action {
@@ -551,6 +560,10 @@ export const ME_CSS = `
   .dsh-invest-me-value,
   .dsh-invest-me-status-row {
     font-size: 16px;
+  }
+
+  .dsh-invest-me-value-note {
+    font-size: 13px;
   }
 
   .dsh-invest-me-row-icon {

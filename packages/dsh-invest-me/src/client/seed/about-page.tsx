@@ -3,12 +3,13 @@
  *
  * 内容与核心「设置 → 关于」同源:版本/构建、工作台 bundle、许可证、设置文件、作者
  * 与仓库链接;更新区用同一份 `ctx.invest.update` store,自动检查 + 手动强制检查 +
- * 通道切换 + 更新按钮。安装仍由插件管理器执行,失败保留旧版本。
+ * 通道切换 + 更新按钮。安装仍由插件管理器执行,失败保留旧版本。运行详情读
+ * `/dsh-invest/runtime`,与宿主进程共用一次采样。
  *
  * @module dsh-invest-me/client/seed/about-page
  */
 
-import { createElement, Fragment, useCallback, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { createElement, Fragment, useCallback, useEffect, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { PageHeader } from 'dsh-invest/client';
 import type {
   InvestUpdateBundle,
@@ -16,11 +17,13 @@ import type {
   InvestUpdateFace,
   InvestUpdateState,
   PageRenderProps,
+  RuntimeSnapshot,
   UpdateChannel,
 } from 'dsh-invest/client/service';
 import { MeField, MePageContent } from '../components/page-frame.tsx';
 import type { Translate } from '../i18n.ts';
 import { useValue } from '../hooks.ts';
+import { formatBytes, formatDateTime, formatDuration, formatPercent, readRuntimeInfo } from '../runtime.ts';
 import type { ValueStore } from '../store.ts';
 import {
   ME_AUTHOR,
@@ -205,13 +208,136 @@ function UpdateSection(props: {
   );
 }
 
-/** 关于内容:静态信息 + 链接 + 更新区。 */
-function AboutBody(props: {
-  readonly update: InvestUpdateFace | undefined;
+/**
+ * 运行详情:进程、卷容量与插件占用。加载/失败都是可读状态,失败带重试。
+ */
+function RuntimeSection(props: {
+  readonly read: (signal?: AbortSignal) => Promise<RuntimeSnapshot>;
   readonly t: Translate;
   readonly locale?: string;
 }): ReactElement {
-  const { update, t, locale } = props;
+  const { read, t, locale } = props;
+  const [state, setState] = useState<
+    | { readonly kind: 'loading' }
+    | { readonly kind: 'ready'; readonly value: RuntimeSnapshot }
+    | { readonly kind: 'error' }
+  >({ kind: 'loading' });
+  const [reload, setReload] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let stopped = false;
+    const timer = setTimeout(() => { controller.abort(); }, 8_000);
+    setState({ kind: 'loading' });
+    void (async () => {
+      try {
+        const value = await read(controller.signal);
+        if (!stopped) setState({ kind: 'ready', value });
+      } catch {
+        // 超时也会 abort:只有卸载才吞掉,超时要落成可重试的失败。
+        if (!stopped) setState({ kind: 'error' });
+      } finally {
+        clearTimeout(timer);
+      }
+    })();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [read, reload]);
+
+  const body = (): ReactElement => {
+    if (state.kind === 'loading') {
+      return createElement('p', { className: 'dsh-invest-me-loading', role: 'status' }, t('page.about.runtimeLoading'));
+    }
+    if (state.kind === 'error') {
+      return createElement(
+        'div',
+        { className: 'dsh-invest-me-status-row', 'data-state': 'error' },
+        createElement('span', { className: 'dsh-invest-me-status-dot', 'aria-hidden': 'true' }),
+        createElement('span', { role: 'status' }, t('page.about.runtimeFailed')),
+        createElement('button', {
+          type: 'button',
+          className: 'dsh-invest-me-button',
+          onClick: () => { setReload((value) => value + 1); },
+        }, t('page.about.retry')),
+      );
+    }
+    const snapshot = state.value;
+    const processInfo = snapshot.process;
+    const load = processInfo.cpu.load.map((value) => value.toFixed(2)).join(' / ');
+    const cores = t('page.about.cores', { count: processInfo.cpu.cores });
+    const cpuNote = processInfo.cpu.load.some((value) => value > 0)
+      ? `${cores} · ${t('page.about.load', { value: load })}`
+      : cores;
+    const disk = snapshot.disk;
+    return createElement(
+      Fragment,
+      null,
+      createElement(MeField, {
+        field: 'cpu',
+        label: t('page.about.cpu'),
+        note: cpuNote,
+      }, formatPercent(processInfo.cpu.percent)),
+      createElement(MeField, {
+        field: 'memory',
+        label: t('page.about.memory'),
+        note: t('page.about.heap', {
+          used: formatBytes(processInfo.memory.heapUsed),
+          total: formatBytes(processInfo.memory.heapTotal),
+        }),
+      }, formatBytes(processInfo.memory.rss)),
+      createElement(MeField, {
+        field: 'storage',
+        label: t('page.about.storage'),
+      }, disk === null ? '—' : t('page.about.disk', {
+        free: formatBytes(disk.freeBytes),
+        total: formatBytes(disk.totalBytes),
+      })),
+      createElement(MeField, {
+        field: 'version',
+        label: t('page.about.runtimeVersion'),
+        note: `${t('page.about.build')} ${formatDateTime(snapshot.plugin.build, locale)}`,
+      }, `v${snapshot.plugin.version}`),
+      createElement(MeField, {
+        field: 'environment',
+        label: t('page.about.environment'),
+        note: t('page.about.pid', { pid: processInfo.pid }),
+      }, `Node ${processInfo.node} · ${processInfo.platform} ${processInfo.arch}`),
+      createElement(MeField, {
+        field: 'started',
+        label: t('page.about.startedAt'),
+        note: formatDuration(processInfo.uptimeMs, t),
+      }, formatDateTime(processInfo.startedAt, locale)),
+      createElement(MeField, {
+        field: 'plugin',
+        label: t('page.about.pluginUsage'),
+        note: t('page.about.counts', {
+          routes: snapshot.plugin.counts.routes,
+          actions: snapshot.plugin.counts.actions,
+          venues: snapshot.plugin.counts.venues,
+        }),
+      }, `${t('page.about.code', { size: formatBytes(snapshot.plugin.code.totalBytes) })} · ${t('page.about.data', { size: formatBytes(snapshot.plugin.data.totalBytes) })}`),
+    );
+  };
+
+  return createElement(
+    'div',
+    { className: 'dsh-invest-me-about-section', 'data-testid': 'about-runtime' },
+    createElement('span', { className: 'dsh-invest-me-about-section-title' }, t('page.about.runtime')),
+    body(),
+  );
+}
+
+/** 关于内容:静态信息 + 链接 + 更新区 + 运行详情。 */
+function AboutBody(props: {
+  readonly update: InvestUpdateFace | undefined;
+  readonly readRuntime: (signal?: AbortSignal) => Promise<RuntimeSnapshot>;
+  readonly t: Translate;
+  readonly locale?: string;
+}): ReactElement {
+  const { update, readRuntime, t, locale } = props;
   const check = update?.getSnapshot().check?.check;
   const bundle = bundleOf(check);
   const installed = installedOf(check);
@@ -264,7 +390,17 @@ function AboutBody(props: {
     update === undefined
       ? createElement('p', { className: 'dsh-invest-me-note' }, t('page.about.unavailable'))
       : createElement(UpdateSection, { update, t }),
+    createElement(RuntimeSection, {
+      read: readRuntime,
+      t,
+      ...(locale === undefined ? {} : { locale }),
+    }),
   );
+}
+
+/** 关于页可替换的运行详情读取口(测试用)。 */
+export interface AboutPageDeps {
+  readonly readRuntime?: (signal?: AbortSignal) => Promise<RuntimeSnapshot>;
 }
 
 /**
@@ -276,7 +412,9 @@ function AboutBody(props: {
 export function createAboutPage(
   updateStore: ValueStore<InvestUpdateFace | undefined>,
   t: Translate,
+  deps: AboutPageDeps = {},
 ): (props: PageRenderProps<Record<string, never>>) => ReactElement {
+  const readRuntime = deps.readRuntime ?? readRuntimeInfo;
   return function AboutPage({ back, t: coreT, locale }: PageRenderProps<Record<string, never>>): ReactElement {
     const update = useValue(updateStore);
     return createElement(
@@ -288,6 +426,7 @@ export function createAboutPage(
         { className: 'dsh-invest-me-body' },
         createElement(AboutBody, {
           update,
+          readRuntime,
           t,
           ...(locale === undefined ? {} : { locale }),
         }),

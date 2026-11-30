@@ -6,8 +6,8 @@
 
 | 文件 | 用户轨迹 | 钉住什么 | 截图（`testInfo.outputPath`） |
 |---|---|---|---|
-| `01-page-header.spec.ts` | 打开投资 → 一级导航「我的」→ 依次点四个条目 | 每页都有 `.dsh-invest-page-header`、`.dsh-invest-page-back` 里的 SVG 图标、标题与列表行同名；schedule 没有自己的 `.dsh-invest-schedule-header`；header 计算位置是 sticky | `me-list.png`、`me-about.png`、`me-data.png`、`me-diagnostics.png`、`me-schedule.png` |
-| 同上 | 深色主题下再走一遍 | 页头底色 = 页面栈底色，且不是白色；标题色不等于底色 | `me-dark-about.png`、`me-dark-schedule.png` |
+| `01-page-header.spec.ts` | 打开投资 → 一级导航「我的」→ 依次点四个条目 | 每页都有 `.dsh-invest-page-header`、`.dsh-invest-page-back` 里的 SVG 图标、标题与列表行同名；schedule 没有自己的 `.dsh-invest-schedule-header`；header 计算位置是 sticky；关于页的 `about-runtime` 七行运行详情都到齐 | `me-list.png`、`me-about.png`、`me-about-runtime.png`、`me-data.png`、`me-diagnostics.png`、`me-schedule.png` |
+| 同上 | 深色主题下再走一遍 | 页头底色 = 页面栈底色，且不是白色；标题色不等于底色；运行详情在深色下可读 | `me-dark-about.png`、`me-dark-schedule.png`、`me-dark-about-runtime.png` |
 | 同上 | 390px 窄屏打开自动化任务 | 页头不横向溢出；返回键与「新建」都在视口内 | `me-phone-schedule.png` |
 
 ## 跑
