@@ -217,7 +217,9 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
     timer = undefined;
     if (stopped) return;
     const dueAt = options.store.nextDueAt();
-    const delay = dueAt === undefined ? 60_000 : Math.max(0, dueAt - now());
+    const delay = demand.size > 0
+      ? 0
+      : dueAt === undefined ? 60_000 : Math.max(0, dueAt - now());
     timer = setTimeout(() => { void run(); }, delay);
     timer.unref?.();
   };
@@ -226,6 +228,10 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
     start() {
       if (started || stopped) return;
       started = true;
+      // 首跑：没有 active generation 的 slot 先排一轮，不能等用户打开自选弹窗。
+      for (const slot of options.registry.slots()) {
+        if (options.store.slot(slot.id) === undefined) demand.set(slot.id, {});
+      }
       schedule();
     },
     async stop() {
