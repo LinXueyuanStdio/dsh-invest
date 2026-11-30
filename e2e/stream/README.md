@@ -23,8 +23,8 @@ TLS ClientHello 粘在同一个包里**，所以必须按 `\r\n\r\n` 切开、�
 ## 为什么 Executor Session 走 HTTP 而不是表单
 
 盯盘订阅的前提是 `session.provenance.providerId`（“这条 Executor Session 盯哪个数据源”），而
-**建 Executor Session 的表单里没有这个字段** —— 只有 agent 走 `POST /dsh-invest/trading/sessions`
-时会带 `sourceId`。用工单建出来的 Executor Session 在宿主日志里是「没有绑定数据源,行情订阅跳过」。
+**建 Executor Session 的表单里没有这个字段** —— 只有 agent 走 `POST /dsh-invest/executor-sessions`
+时才会带策略与数据源声明。用工单建出来的 Executor Session 在宿主日志里是「没有绑定数据源,行情订阅跳过」。
 所以账户与策略仍然走界面，Executor Session 走同一个 HTTP 路由。
 
 ## 本地运行

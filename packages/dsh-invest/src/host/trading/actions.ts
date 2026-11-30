@@ -1,5 +1,6 @@
 /**
- * 交易动作：`account.*` / `strategy.*` / `session.*` / `trade.*` / `risk.*`。
+ * 交易动作：`account.*` / `strategy.*` / `portfolio.*` / `allocation.*` / `risk.*` / `audit.*`。
+ * 执行会话与下单走 `executor.*`（见 `executor-actions.ts`）。
  *
  * 全部动作进同一个 `invest_action` 工具，**没有人类专属动作**：界面能做的，agent
  * 都能做。唯一保留的边界是「谁的所有物」——会话只对自己创建的 Executor Session 有写权限

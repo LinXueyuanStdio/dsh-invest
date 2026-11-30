@@ -101,11 +101,11 @@ test.describe('US 合并推送', () => {
     const base = process.env['DSH_E2E_URL'] ?? '';
     const api = (path: string): string => new URL(path, base).toString();
     const headers = { 'x-dsh-invest-workspace': workspace };
-    const stateResponse = await page.request.get(api('/dsh-invest/trading/state'), { headers });
-    const state = await stateResponse.json() as { executorSessions?: Array<{ id?: string; status?: string }> };
-    for (const executorSession of state.executorSessions ?? []) {
-      if (executorSession.id === undefined || executorSession.status !== 'running') continue;
-      await page.request.post(api(`/dsh-invest/trading/sessions/${encodeURIComponent(executorSession.id)}/stop`), { headers });
+    const sessionsResponse = await page.request.get(api('/dsh-invest/executor-sessions'), { headers });
+    const sessions = await sessionsResponse.json() as Array<{ executorSessionId?: string; status?: string }>;
+    for (const session of sessions) {
+      if (session.executorSessionId === undefined || session.status !== 'running') continue;
+      await page.request.post(api(`/dsh-invest/executor-sessions/${encodeURIComponent(session.executorSessionId)}/stop`), { headers });
     }
     await page.waitForTimeout(31_000);
 
