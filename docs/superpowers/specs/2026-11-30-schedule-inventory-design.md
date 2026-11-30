@@ -20,9 +20,10 @@
    - **L1 引擎**（现有）—— 到点跑一个处理器，任务由用户或插件创建，持久化在本包 domain。
    - **L2 声明注册表**（新增）—— 模块声明"我有一个周期任务，它现在什么状态、下次何时、
      上次结果"，由本包只读展示；调度仍归模块自己。
-6. **注册表放 core 的 `ctx.invest`，不放 `investSchedule`。** 理由：core 是必需包，所有
-   provider 已经依赖它；`dsh-invest-schedule` 是可开关的独立插件（workbench 里一行一个
-   开关），core 自己的目录/湖不能因为没装它而停摆。`investSchedule` 继续只负责"执行"。
+6. **注册表放 `dsh-invest-schedule` 自己，不放 core。** 它是本包的能力面
+   （`ctx.investSchedule.declare`），与 DSH 的插件服务同一条路：能力由插件
+   `provide`，消费者 `ctx.inject`。core 只在 catalog 装配处**可选地**注入这个服务；
+   没装 schedule 时注入不触发，目录刷新照常。
 
 ## 1 · 引擎现状
 
@@ -114,24 +115,33 @@
 
 ## 5 · L2：声明注册表
 
-### 5.1 放哪
+### 5.1 放哪：本包的服务面
 
-**core 的 `ctx.invest`，不是 `investSchedule`。**
+**`dsh-invest-schedule` 自己提供 `ctx.investSchedule.declare(...)`。** 这是 DSH 的常规
+插件模式，不是特例：
 
-- provider 与应用插件已经依赖 core；新增一个声明面不需要它们再装 schedule。
-- core 自己的 catalog/湖在 apply 期就能登记，不用做"可选插件反向注入"。
-- 与现有 `provideVenue` / `provideDataset` / `provideScene` 同形：core 只认识契约与表，
-  由消费者（schedule 页面、`/provider-status` 这类投影）读。
+- 宿主的 `ScheduleService extends TypertRemoteService`，构造函数 `super(ctx, 'schedule')`
+  把它注册成插件服务（`references/deepseek-harness/packages/schedule/schedule/src/index.ts:230`、`:260`）；
+  消费者用 `ctx.inject` 拿。
+- `ui-schedule` 就是消费者：`static inject` 里带 `remote.schedule`，再注册 UI 席位
+  （`references/deepseek-harness/packages/client/ui-schedule/src/client/index.ts:80`、`:120`）。
+- 服务缺席时消费者降级，是 DSH 的通行做法；能力包自己不知道谁在消费它。
 
-`dsh-invest-schedule` 的 host 半通过 `ctx.inject(['invest'])` 读这张表，与它自己的
-`tasks` 合并后提供给页面。schedule 未安装时，声明仍留在 core 里，只是没有页面读它。
+放进 core 会反过来：core 要为「定时任务展示」定义一个自己并不调度的契约，而且每个
+想被看到的应用插件都得把声明投进 core。注册表放本包，声明类型也从本包导出；需要的
+插件加**可选** peer / dev 依赖（本仓库已有先例：`dsh-invest-provider-eastmoney` 对
+`dsh-invest-home` 的 `peerDependenciesMeta.optional`，`integrations/dsh-invest-provider-eastmoney/package.json:77`、`:82`），
+在 `ctx.inject(['investSchedule'], ...)` 里声明。
+
+core 不 import 本包：catalog 的声明用一个本地结构重述（`host/catalog/schedule.ts`），
+装配处只把 `investSchedule` 当作可选服务名。
 
 ### 5.2 形状
 
 ```ts
 // 宿主半；LocalizedText 沿用 shared/locale 的 { zh, en }
 export interface ScheduleDeclaration {
-  /** 稳定 id；建议 `<owner>:<kind>[:<scope>]`，如同一 `id` 重复注册按后注册覆盖。 */
+  /** 稳定 id；建议 `<owner>:<kind>[:<scope>]`。同 id 重复注册抛错。 */
   readonly id: string;
   /** 归属包名，用于分组与"由谁管理"的说明。 */
   readonly owner: string;
@@ -161,14 +171,14 @@ export interface ScheduleDeclaration {
 - **不持久化。** 声明描述活着的 timer，随注册撤销消失；不写 domain、不进 runs 表。
 - **不自动停用。** 声明报什么状态就显示什么；失败由 owner 自己退避，引擎不介入。
 - **不接收 HTTP 写入。** 声明只来自宿主进程内的注册表，不接受浏览器 POST。
-- **id 全局唯一。** 重复注册后注册覆盖先注册（与 registry 的既有语义一致）；撤销器按
+- **id 全局唯一。** 同 id 重复注册抛错（与仓库 registry 的既有语义一致）；撤销器按
   身份检查，不误删后来者。
 
 ### 5.3 通知
 
-页面的重读信号仍走 SSE。声明可以 `subscribe(listener)`；registry 把多个声明折成一个
-"有变化"的通知，由 schedule 的 host 转成 `event: changed`。没有 `subscribe` 的声明，
-页面只在打开/手动刷新时读一次快照——下次时点仍会随时间自然显示。
+页面的重读信号仍走 SSE。注册表在 `declare` / 撤销 / `dispose` 时通知，host 半把它转成
+`event: changed`；页面另外每分钟重读一次，因为 `nextAt` / `lastRun` 由声明方现算，
+不经过本包 domain 的 `domain/changed`。
 
 ### 5.4 聚合与分组
 
@@ -222,7 +232,7 @@ export function apply(ctx: HostCtx): void {
 | 需求 | 用哪层 | 入口 |
 |---|---|---|
 | "到点执行我的代码" | L1 引擎 | `ctx.inject(['investSchedule'])` + `registerHandler` + 建任务 |
-| "我已经有自己的循环，只想让它出现在列表" | L2 声明 | `ctx.invest.provideSchedule(descriptor)`（core 契约，不需要装 schedule） |
+| "我已经有自己的循环，只想让它出现在列表" | L2 声明 | `ctx.inject(['investSchedule'])` + `seam.declare(descriptor)` |
 | "到点发一句话给用户" | 宿主 `ctx.schedule` | 不是本包；创建宿主任务 |
 
 **不要做的三件事：**
@@ -234,7 +244,11 @@ export function apply(ctx: HostCtx): void {
 **声明示例（catalog）：**
 
 ```ts
-ctx.invest.provideSchedule({
+// core 不 import 本包；这是结构重述后的调用
+ctx.inject(['investSchedule'], (injected) => {
+  const seam = injected.get('investSchedule')
+  if (seam === undefined) return
+  return seam.declare({
   id: 'core:catalog:refresh',
   owner: 'dsh-invest',
   title: { zh: '目录自动更新', en: 'Catalog refresh' },
@@ -243,8 +257,8 @@ ctx.invest.provideSchedule({
   nextAt: () => earliestNextRefresh(catalog.report()),
   lastRun: () => lastRefreshOf(catalog.report()),
   children: () => catalog.report().slots.map(slotChild),
-  subscribe: (listener) => catalog.subscribe(() => listener()),
-});
+  })
+})
 ```
 
 ## 8 · core 内置任务接哪几个
@@ -281,7 +295,7 @@ ctx.invest.provideSchedule({
 
 | 阶段 | 内容 | 验收 |
 |---|---|---|
-| P0 | core `ctx.invest.provideSchedule` + registry（内存、撤销器、重复 id 覆盖）；schedule host 读 registry 合并；GET `/tasks` 返回 `declared`；列表"应用内置"分节；catalog 聚合声明 | schedule 包单测：合并、撤销、只读、无声明时不画；catalog 声明在真实页面上显示下次时点 |
+| P0 | `investSchedule.declare` + 内存注册表（撤销、同 id 抛错、通知）；GET `/tasks` 返回 `declared`、GET `/declared/:id` 展开子项；列表"应用内置"分节；catalog 聚合声明（core 可选注入） | schedule 包单测：注册/撤销、坏声明、方法抛错降级、列表与详情；catalog 声明在真实页面上显示下次时点 |
 | P1 | executor session 声明（需先暴露 clock.nextAt）；湖声明 | 运行中的执行会话与真实下次时点一致；湖只读显示 |
 | P2 | 引擎补归属：`origin`/`owner`、处理器标题、`upsert`、`schedule.create`、卸载清理 | 卸载插件后其任务不再反复失败；用户能在动作里建任务 |
 | P3 | 声明动作（pause/resume/runNow）按 owner 意愿开放 | 只有实现了方法的声明才出现按钮 |
@@ -295,9 +309,8 @@ ctx.invest.provideSchedule({
   在详情里展开。若用户更想按市场筛，再升为 venue 粒度。
 - **Q2 声明能否暂停**：P0 只读。暂停 catalog 刷新是有产品意义的，但需要 catalog 支持
   "停止自动刷新、保留手动刷新"，属于 catalog 自己的决定。
-- **Q3 registry 归属**：本文推荐 core。若产品坚持"schedule 是唯一入口"，可以在
-  `investSchedule` 上加一个转发到 core registry 的 `declare()`，但不要因此让 core 依赖
-  schedule。
+- **Q3 registry 归属**：已定为 `dsh-invest-schedule` 自己的服务面（见 §5.1）。core 通过
+  可选服务注入声明；不要为了"页面能看到"让 core 依赖本包。
 - **Q4 引擎是否补 `every` 与全局 scope**：如果 P2 之后仍有大量"每 N 分钟跑一次"的插件
   需求，再给引擎加 `every`；现在先用 cron 近似（`*/15 * * * *`）。
 - **Q5 历史保留**：声明不写 runs 表，历史由 owner 提供；跨重启的历史要不要统一存储，

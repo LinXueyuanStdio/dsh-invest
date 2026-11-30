@@ -52,6 +52,32 @@ DSH 插件：invest 的**自动化任务**。到点运行一个具名处理器�
 `/dsh-invest-schedule/*`（loopback）：`GET/POST /tasks`、`GET/PATCH/DELETE /tasks/:id`、
 `POST /tasks/:id/{run,pause,resume}`、`GET /events`（SSE）、`GET /status`。
 
+## 声明内置任务
+
+已经拥有自己 timer 的模块（catalog 刷新、行情湖、执行会话时钟）不必把任务搬进本包，
+只要把状态声明出来，页面会在「应用内置」分节里只读展示：
+
+```ts
+ctx.inject(['investSchedule'], (injected) => {
+  const seam = injected.get('investSchedule') as {
+    declare(declaration: unknown): () => void
+  } | undefined
+  if (seam === undefined) return
+  return seam.declare({
+    id: 'core:catalog:refresh',
+    owner: 'dsh-invest',
+    title: { zh: '目录自动更新', en: 'Catalog refresh' },
+    cadence: { zh: '按市场节奏', en: 'Per market cadence' },
+    status: () => 'active',
+    nextAt: () => nextRefreshAt,
+    children: () => slots.map(one => ({ ... })),
+  })
+})
+```
+
+声明不创建 timer、不写本包 domain、不参与失败退避；调度与失败处理仍归声明方。
+没装本插件时 `ctx.inject` 不触发，声明方的定时器照常运行。
+
 ## 注册处理器
 
 ```ts

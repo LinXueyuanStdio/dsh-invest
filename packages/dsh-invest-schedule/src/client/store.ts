@@ -12,6 +12,7 @@
 
 import { SCHEDULE_ROUTE_PREFIX } from '../shared/constants.ts';
 import type { ScheduleHandlerInfo, ScheduleTaskView } from '../shared/schedule.ts';
+import type { DeclaredScheduleSummary } from '../shared/declared.ts';
 import { createScheduleApi, type ScheduleApi } from './api.ts';
 
 /** 目录快照。 */
@@ -19,6 +20,8 @@ export interface ScheduleSnapshot {
   readonly status: 'loading' | 'ready' | 'error';
   readonly tasks: readonly ScheduleTaskView[];
   readonly handlers: readonly ScheduleHandlerInfo[];
+  /** 应用内置的周期任务。 */
+  readonly declared: readonly DeclaredScheduleSummary[];
   /** 读失败时的说明;成功时为 undefined。 */
   readonly error?: string;
   /** 每次成功重读自增;详情用它判断要不要重取 runs。 */
@@ -29,6 +32,7 @@ const INITIAL: ScheduleSnapshot = {
   status: 'loading',
   tasks: [],
   handlers: [],
+  declared: [],
   revision: 0,
 };
 
@@ -84,6 +88,7 @@ export class ScheduleStore {
             status: 'ready',
             tasks: result.value.tasks,
             handlers: result.value.handlers,
+            declared: result.value.declared,
             revision: this.snapshot.revision + 1,
           });
         } else {

@@ -83,6 +83,7 @@ import type { FeedErrorCode, HostFeed } from './host/feed/index.ts';
 import { HTTP_ROUTE_INDEX } from './generated/http-route-index.ts';
 import { handleBarsRoute } from './host/feed/route.ts';
 import { createCatalogService, type CatalogService } from './host/catalog/service.ts';
+import { catalogScheduleDeclaration } from './host/catalog/schedule.ts';
 import { venueSymbolsOf } from './host/catalog/sources.ts';
 import { handleCatalogRoute, type CatalogRouteDeps } from './host/catalog/routes.ts';
 import { trafficTotal } from './host/feed/meter.ts';
@@ -4838,6 +4839,16 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   catalogService = service;
   service.start();
   disposers.push(() => { service.close(); });
+  /*
+   * 目录刷新由自己的 coordinator 驱动；把它的状态声明给可选的
+   * dsh-invest-schedule，页面才有「应用内置」一行。没装该插件时注入不触发，
+   * 刷新不受影响。
+   */
+  ctx.inject?.(['investSchedule'], (injected) => {
+    const seam = injected.get('investSchedule') as { declare?: (declaration: unknown) => () => void } | undefined;
+    if (seam === undefined || typeof seam.declare !== 'function') return;
+    return seam.declare(catalogScheduleDeclaration(service));
+  });
   const catalogFor = (_hints: WorkspaceHints): CatalogRouteDeps => ({ service });
   openHubSocket = async (url, opts) => {
     let proxy: ProxySettings = { enabled: false, url: '' };

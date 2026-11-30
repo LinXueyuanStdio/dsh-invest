@@ -202,6 +202,45 @@ describe('HTTP 路由', () => {
     await service.dispose();
   });
 
+  it('列表带上内置声明，/declared/:id 展开子项', async () => {
+    const clock = new FakeClock(0);
+    const { service } = makeService(clock);
+    const declared = {
+      id: 'core:catalog:refresh',
+      owner: 'dsh-invest',
+      title: { zh: '目录自动更新', en: 'Catalog refresh' },
+      cadence: { zh: '每小时', en: 'Every hour' },
+      status: () => 'active' as const,
+      nextAt: () => '2026-11-30T12:00:00.000Z',
+      children: () => [{
+        id: 'slot-1',
+        title: { zh: 'SSE · equity', en: 'SSE · equity' },
+        status: 'active' as const,
+        nextAt: '2026-11-30T12:00:00.000Z',
+      }],
+    };
+    const deps = { service: () => service, declared: () => [declared], subscribeChanged: () => () => {} };
+
+    const list = response();
+    await handleScheduleRoute(request('GET', `${base}/tasks?status=all`), list, deps);
+    expect(list.status).toBe(200);
+    const body = JSON.parse(list.body) as { value: { declared: Array<Record<string, unknown>> } };
+    expect(body.value.declared).toHaveLength(1);
+    expect(body.value.declared[0]).toMatchObject({ id: 'core:catalog:refresh', childrenCount: 1 });
+    expect(body.value.declared[0]?.['children']).toBeUndefined();
+
+    const detail = response();
+    await handleScheduleRoute(request('GET', `${base}/declared/core:catalog:refresh`), detail, deps);
+    expect(detail.status).toBe(200);
+    const detailBody = JSON.parse(detail.body) as { value: { children: unknown[] } };
+    expect(detailBody.value.children).toHaveLength(1);
+
+    const missing = response();
+    await handleScheduleRoute(request('GET', `${base}/declared/nope`), missing, deps);
+    expect(missing.status).toBe(404);
+    await service.dispose();
+  });
+
   it('非 loopback 拒绝', async () => {
     const clock = new FakeClock(0);
     const { service } = makeService(clock);
