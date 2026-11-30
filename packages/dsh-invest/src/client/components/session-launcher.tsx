@@ -22,7 +22,8 @@ import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { RefreshCw, X } from 'lucide-react';
 import type { BacktestCostEstimate, BacktestEngineInfo, BacktestExecutorSessionResult } from '../../shared/backtest/engines.ts';
 import type { Translate } from '../i18n.ts';
-import type { ExecutorInfo, ExecutorPageInfo, ExecutorPageOptions, TradingApi } from '../trading-api.ts';
+import type { ExecutorPageInfo, ExecutorPageOptions, TradingApi } from '../trading-api.ts';
+import { executorInfoOf, newExecutorSessionId, paperSessionAccounts, sessionAccountOf } from '../executor-session-create.ts';
 import { useExecutorPager } from '../executor-pager.ts';
 import { DEFAULT_CLOCK_EVERY_MS } from 'dsh-invest-executor-session-format';
 import { createExecutorSession } from '../executor-session-api.ts';
@@ -33,7 +34,6 @@ import type { InstallationView } from '../downloads-api.ts';
 import { DEFAULT_LOCALE, resolveText, type LocaleId } from '../../shared/locale.ts';
 import { sourceLabel } from '../trading-format.ts';
 import { RiskRuleMissingDialog, isRiskRuleMissing } from './risk-rule-missing.tsx';
-import { accountVenueOf } from '../trading-account.ts';
 
 /** 启动器的两种模式。 */
 export type ExecutorSessionLauncherMode = 'live' | 'backtest';
@@ -80,13 +80,6 @@ const DEFAULT_RANGE_MS = 30 * 24 * 60 * 60 * 1000;
 /** 一个时刻 → `yyyy-mm-dd`(UTC;K 线时间戳是绝对时刻)。 */
 function dayOf(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
-}
-
-/** 执行会话 id；没有 crypto.randomUUID 的旧运行时用随机串兜底。 */
-function newExecutorSessionId(): string {
-  const uuid = globalThis.crypto?.randomUUID?.();
-  const tail = uuid === undefined ? Math.random().toString(36).slice(2, 14) : uuid.replaceAll('-', '').slice(0, 12);
-  return `es_${tail}`;
 }
 
 /** 日期输入 → epoch ms;非法或空返回 undefined。 */
@@ -324,24 +317,6 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
    * 新执行会话的唯一创建路径：直接写 session.v1.jsonl，不再经过旧 TradingRuntime。
    * 没有 Executor Session 可启动的第二跳 —— create 返回时 loop 已经 attach。
    */
-  /**
-   * 账户对应的执行器信息（venue/kind）。paper 清单只装 paper；live/testnet 账户的
-   * executorId 不一定在已加载页里，所以按 id 精确查一页，旧 host 才退回全量。
-   */
-  const resolveExecutorInfo = useCallback(async (executorId: string): Promise<ExecutorInfo | undefined> => {
-    if (typeof api.listExecutorsPage === 'function') {
-      try {
-        const page = await api.listExecutorsPage({ q: executorId, limit: 5 });
-        const hit = page.executors.find((item) => item.id === executorId);
-        if (hit !== undefined) return hit;
-      } catch {
-        // 查不到就退回全量，与旧 host 同一条路。
-      }
-    }
-    if (typeof api.listExecutors !== 'function') return undefined;
-    return (await api.listExecutors().catch(() => [])).find((item) => item.id === executorId);
-  }, [api]);
-
   async function startExecutorSession(): Promise<void> {
     if (!hasTarget) return;
     setBusy(true);
@@ -349,39 +324,8 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
     try {
       const executorSessionId = newExecutorSessionId();
       const executors = paperTarget
-        ? paperSelected.map((target) => {
-          const pluginId = target.venue ?? '';
-          const venue = target.venue ?? '';
-          const kind = target.kind ?? target.marketType ?? (target.market === 'perp' ? 'perp' : 'spot');
-          const leverage = (target.supportsLeverage ?? target.market === 'perp') && paperLeverage.trim() !== ''
-            ? Number(paperLeverage)
-            : undefined;
-          return {
-            executorId: target.id,
-            pluginId,
-            kind,
-            mode: 'paper' as const,
-            accountId: `paper:${executorSessionId}:${target.id.replaceAll(':', '-')}`,
-            venue,
-            accountRef: `paper:${executorSessionId}:${target.id}`,
-            initialCash: Number(paperCash),
-            ...(leverage === undefined ? {} : { leverage }),
-          };
-        })
-        : await (async () => {
-          const info = await resolveExecutorInfo(account!.executorId);
-          const venue = info?.venue ?? accountVenueOf(account!);
-          const pluginId = venue;
-          return [{
-            executorId: account!.executorId,
-            pluginId,
-            kind: info?.kind ?? info?.marketType ?? '',
-            mode: account!.mode === 'testnet' ? 'testnet' as const : 'live' as const,
-            accountId: account!.id,
-            venue,
-            accountRef: account!.id,
-          }];
-        })();
+        ? paperSessionAccounts(executorSessionId, paperSelected, Number(paperCash), paperLeverage)
+        : [sessionAccountOf(account!, await executorInfoOf(api, account!.executorId))];
       const riskMode = strategy.strategy.riskRuleId ?? account?.defaultRiskRuleId ?? (paperTarget ? 'full-access' : 'human-approval');
       const created = await createExecutorSession({
         sessionId: executorSessionId,
