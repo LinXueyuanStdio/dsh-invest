@@ -9,6 +9,7 @@
 
 import type { ChartPanelContribution, PanelApi } from '../../shared/chart-contributions/types.ts';
 import { domIdOf } from '../../shared/chart-contributions/ids.ts';
+import { loadPredictionRows } from './prediction-data.ts';
 import { lastProbabilityOf, predictionGroupOf, probabilityText, tickerOfChartSymbol, type PredictionOutcomeView } from './prediction-view.ts';
 import { venueOfChartSymbol } from './prediction.ts';
 import { isPredictionOverlayEnabled, setPredictionOverlayEnabled } from './prediction-overlay.ts';
@@ -69,7 +70,7 @@ interface OutcomeProbability {
 async function loadOutcomes(api: PanelApi): Promise<{ question: string; rows: readonly OutcomeProbability[] } | undefined> {
   const venue = venueOfChartSymbol(api.symbol);
   if (venue === '') return undefined;
-  const rows = await withTimeout(api.market.symbols(venue));
+  const rows = await withTimeout(loadPredictionRows(venue, tickerOfChartSymbol(api.symbol)));
   if (rows === undefined) return undefined;
   const group = predictionGroupOf(api.symbol, rows);
   if (group === undefined) return { question: '', rows: [] };

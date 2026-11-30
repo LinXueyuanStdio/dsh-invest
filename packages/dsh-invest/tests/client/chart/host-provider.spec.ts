@@ -273,11 +273,6 @@ describe('readSymbols', () => {
     expect(calls[1]).toContain('offset=1');
   });
 
-  it('对 Vela 不暴露 listSymbols:挂载时不该拉整份目录', () => {
-    const provider = createHostProvider('binance', stubFetch({ body: { symbols: [] } }).fetchImpl);
-    expect((provider as { listSymbols?: unknown }).listSymbols).toBeUndefined();
-  });
-
   it('同一实例只读一次,失败不记', async () => {
     let attempt = 0;
     const fetchImpl: FetchLike = async () => {

@@ -45,6 +45,7 @@ export const HTTP_ROUTE_INDEX = [
   "GET /dsh-invest/data/:venue/calendar",
   "GET /dsh-invest/catalog/search",
   "GET /dsh-invest/catalog/instrument",
+  "GET /dsh-invest/catalog/event",
   "GET /dsh-invest/catalog/slots",
   "POST /dsh-invest/catalog/refresh",
   "GET /dsh-invest/catalog/symbol",

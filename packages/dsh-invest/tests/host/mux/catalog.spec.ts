@@ -6,7 +6,7 @@ function service(): CatalogService {
   return {
     available: () => true, start: () => {}, close: () => {},
     search: () => ({ q: '', rows: [], total: 0, limit: 1, revision: 1, staleSlots: [] }),
-    get: () => undefined, snapshot: () => undefined, snapshotFor: () => undefined,
+    get: () => undefined, eventRows: () => undefined, snapshot: () => undefined, snapshotFor: () => undefined,
     catalogRowsForVenue: async () => undefined,
     ensureFresh: async () => { throw new Error('unused'); },
     refresh: () => ({ accepted: [], skipped: [] }),

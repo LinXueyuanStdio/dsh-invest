@@ -233,3 +233,28 @@ describe('catalog failure history', () => {
     store.close();
   });
 });
+
+describe('事件 / 同 question 的目录行', () => {
+  it('按 venue + event_id 取行,按 seq 排序', () => {
+    const { store } = makeStore();
+    seed(store, [
+      row('1', { eventId: 'e1', eventTitle: 'Who wins?', outcomeIndex: 0 }),
+      row('2', { eventId: 'e2', eventTitle: 'Other', outcomeIndex: 0 }),
+      row('1.1', { eventId: 'e1', eventTitle: 'Who wins?', outcomeIndex: 1 }),
+    ], clock);
+    expect(store.rowsByEvent('sse', 'e1').map((one) => one.ticker)).toEqual(['1', '1.1']);
+    expect(store.rowsByEvent('other', 'e1')).toEqual([]);
+  });
+
+  it('事件字段缺席时按 question 前缀匹配', () => {
+    const { store } = makeStore();
+    seed(store, [
+      row('a', { description: 'Will Vance win? · Yes' }),
+      row('a.1', { description: 'Will Vance win? · No' }),
+      row('b', { description: 'Rain tomorrow? · Yes' }),
+    ], clock);
+    expect(store.rowsByQuestion('sse', 'Will Vance win?').map((one) => one.ticker)).toEqual(['a', 'a.1']);
+    // 通配符按字面处理,不能把 `?` 当成 LIKE 的单字符。
+    expect(store.rowsByQuestion('sse', 'Will Vance win')).toEqual([]);
+  });
+});

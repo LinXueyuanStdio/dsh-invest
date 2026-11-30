@@ -54,6 +54,7 @@ export const HTTP_ROUTES = [
   { methods: ['GET'], path: '/data/:venue/calendar', group: 'data' },
   { methods: ['GET'], path: '/catalog/search', group: 'data' },
   { methods: ['GET'], path: '/catalog/instrument', group: 'data' },
+  { methods: ['GET'], path: '/catalog/event', group: 'data' },
   { methods: ['GET'], path: '/catalog/slots', group: 'data' },
   { methods: ['POST'], path: '/catalog/refresh', group: 'data' },
   { methods: ['GET'], path: '/catalog/symbol', group: 'data' },
