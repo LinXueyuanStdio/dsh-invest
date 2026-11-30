@@ -11,6 +11,7 @@
 - **symbol search 的过滤与图标**：市场 tab 由数据源打平生成（A 股 / 港股 / 美股 / ETF…）、单行横滑；右侧改为 venue 单选（含全部），按源下推目录查询；缺省图标按资产类别画（A 股 `A`、港股 `HK`、美股 `US`、ETF、加密…），不再用代码首字。
 - **symbol search 的预测事件与行文案**：预测市场按 `eventId` 聚合成事件行，右侧列 multi outcome（结果名 + 概率）；股票行主文案改为名称。tablist 高度 48 → 38px（触屏 40px）。
 - **跨源代码规范化聚合**：同一股票的不同代码形态（`hk09988` / `09988` / `09988.HK` / `9988.HK`，`000002` / `000002.SZ`）先去前缀/后缀、港码去前导零，再按「市场 + 规范代码」聚成一行；A/H 等不同市场不混。
+- **多市场预测事件用候选名做 outcome**：一个 event 下有多个 market 时，右侧 outcome 取 market 问题里的候选名（`Will Alice win …?` → Alice），不再全部显示二值合约的 Yes。
 - **标的目录收敛为统一 catalog plane**：`slot = venue × market`，SQLite 热库保存
   active + previous，冷库保存 retired generation；提交/搬代/GC 有租约与原子换指针。
   搜索、湖名录与 `/data/:venue/symbols` 读同一份 active generation；客户端用 mux

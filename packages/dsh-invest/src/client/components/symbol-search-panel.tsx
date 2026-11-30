@@ -210,6 +210,37 @@ function displayNameOf(symbol: CatalogSymbol): string {
   return symbol.eventTitle ?? symbol.name ?? symbol.base;
 }
 
+/** Polymarket ticker 的 marketId 部分:`<marketId>.<outcomeIndex>`。 */
+function marketIdOf(entry: SymbolSearchEntry): string {
+  return entry.ticker.replace(/\.\d+$/u, '');
+}
+
+/** 多市场事件:每个 market 只保留 Yes/最低 outcome 一条,避免同名候选重复。 */
+function eventOutcomeRows(entries: readonly SymbolSearchEntry[]): SymbolSearchEntry[] {
+  const marketIds = new Set(entries.map(marketIdOf));
+  if (marketIds.size <= 1) {
+    return [...entries].sort((a, b) => (a.outcomeIndex ?? 0) - (b.outcomeIndex ?? 0));
+  }
+  const byMarket = new Map<string, SymbolSearchEntry>();
+  for (const entry of entries) {
+    const id = marketIdOf(entry);
+    const current = byMarket.get(id);
+    if (current === undefined || (entry.outcomeIndex ?? 0) < (current.outcomeIndex ?? 0)) {
+      byMarket.set(id, entry);
+    }
+  }
+  return [...byMarket.values()].sort((a, b) => (a.outcomeIndex ?? 0) - (b.outcomeIndex ?? 0));
+}
+
+/** 多市场事件里,每个 market 的问题才是候选名;把 `Will … win …?` 收成名字。 */
+function marketQuestionOf(entry: SymbolSearchEntry): string {
+  const question = (entry.name ?? '').split(' · ')[0]?.trim() ?? '';
+  const win = /^Will\s+(.+?)\s+win\b/iu.exec(question);
+  if (win !== null) return win[1]!.trim();
+  const stripped = question.replace(/^Will\s+/iu, '').replace(/\?+\s*$/u, '').trim();
+  return stripped !== '' ? stripped : entry.ticker;
+}
+
 /** 预测市场一个 outcome 的名字:`问题 · outcome` 只留后半段。 */
 function outcomeLabelOf(entry: SymbolSearchEntry): string {
   const name = entry.name?.trim() ?? '';
@@ -1127,9 +1158,16 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   }, [symbols, query, tab, tabVenues, star, watchlistIds]);
 
   const focusedSymbol = filtered.find((one) => one.base === focused) ?? filtered[0];
+  const eventRows = focusedSymbol === undefined || focusedSymbol.eventId === undefined
+    ? undefined
+    : eventOutcomeRows(focusedSymbol.entries);
   const venueRows = focusedSymbol === undefined
     ? []
-    : [...focusedSymbol.entries].sort((a, b) => (a.outcomeIndex ?? 0) - (b.outcomeIndex ?? 0));
+    : eventRows ?? [...focusedSymbol.entries].sort((a, b) => (a.outcomeIndex ?? 0) - (b.outcomeIndex ?? 0));
+  /** 一个 event 下不同 market 的数量:大于 1 时每个 candidate 是一个 market。 */
+  const eventMarketCount = focusedSymbol === undefined || focusedSymbol.eventId === undefined
+    ? 0
+    : new Set(focusedSymbol.entries.map(marketIdOf)).size;
 
   /* 筛选条件变了就回到列表头部:渲染窗口按新结果的头部算。 */
   useEffect(() => {
@@ -1297,7 +1335,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
 
   /** 预测事件行:勾选/取消该 event 的全部 outcome。 */
   const toggleEvent = (symbol: CatalogSymbol): void => {
-    const ids = symbol.entries.map((entry) => entry.instrumentId);
+    const ids = eventOutcomeRows(symbol.entries).map((entry) => entry.instrumentId);
     const allSelected = ids.every((id) => selected.has(id) || existingIds.has(id));
     setSelected((current) => {
       const next = new Set(current);
@@ -1607,7 +1645,10 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
               const quote = quoteOf(primary.instrumentId);
               const checked = symbol.eventId === undefined
                 ? symbol.entries.some((entry) => selected.has(entry.instrumentId))
-                : symbol.entries.every((entry) => selected.has(entry.instrumentId) || existingIds.has(entry.instrumentId));
+                : eventOutcomeRows(symbol.entries).every((entry) => selected.has(entry.instrumentId) || existingIds.has(entry.instrumentId));
+              const rowCount = symbol.eventId === undefined
+                ? symbol.entries.length
+                : eventOutcomeRows(symbol.entries).length;
               const topProbability = symbol.eventId === undefined
                 ? undefined
                 : symbol.entries.reduce<number | undefined>((best, entry) => {
@@ -1635,8 +1676,8 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
                     <strong>{displayNameOf(symbol)}</strong>
                     <small>
                       {symbol.eventId === undefined
-                        ? `${displayNameOf(symbol) === symbol.base ? '' : `${symbol.base} · `}${primary.venueLabel} · ${t('add.venues', { n: symbol.entries.length })}`
-                        : t('add.outcomes', { n: symbol.entries.length })}
+                        ? `${displayNameOf(symbol) === symbol.base ? '' : `${symbol.base} · `}${primary.venueLabel} · ${t('add.venues', { n: rowCount })}`
+                        : t('add.outcomes', { n: rowCount })}
                     </small>
                   </span>
                   <Spark quote={quote} sparkFor={props.sparkFor} />
@@ -1737,7 +1778,11 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
                         )}
                         <span className="dsh-invest-watchlist-add-venue-mark" aria-hidden="true">◆</span>
                         <span className="dsh-invest-watchlist-add-venue-name">
-                          <strong>{row.eventId === undefined ? row.ticker : outcomeLabelOf(row)}</strong>
+                          <strong>
+                            {row.eventId === undefined
+                              ? row.ticker
+                              : eventMarketCount > 1 ? marketQuestionOf(row) : outcomeLabelOf(row)}
+                          </strong>
                           <small>{row.venueLabel}{row.quote === '' ? null : <em>{row.quote}</em>}</small>
                         </span>
                         <Spark quote={quote} sparkFor={props.sparkFor} />
