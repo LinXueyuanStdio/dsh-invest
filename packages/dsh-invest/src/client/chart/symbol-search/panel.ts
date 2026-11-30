@@ -10,11 +10,76 @@
 
 import { createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { SymbolSearchPanel } from '../../components/symbol-search-panel.tsx';
+import { SymbolSearchPanel, type SymbolSearchEntry, type SymbolSearchGroup } from '../../components/symbol-search-panel.tsx';
 import { createSymbolCatalogApi, loadSymbolQuotes } from '../../symbol-catalog.ts';
 import { sparkDataUri } from '../../spark.ts';
 import type { Translate } from '../../i18n.ts';
 import type { SymbolSearchContext } from '../../../shared/chart-contributions/types.ts';
+import { withSessionHeader } from '../../session.ts';
+
+/** 一次打开可以覆盖的候选过滤与选中回调（叠加面板用）。 */
+export interface ChartSymbolSearchPick {
+  readonly acceptEntry?: (entry: SymbolSearchEntry) => boolean;
+  readonly onPick?: (instrument: string) => void;
+}
+
+
+/** 自选分组的短缓存；同一次页面里连续打开搜索不重复读。 */
+let groupsCache: { at: number; groups: readonly SymbolSearchGroup[] } | undefined;
+
+async function readGroups(): Promise<readonly SymbolSearchGroup[]> {
+  if (groupsCache !== undefined && Date.now() - groupsCache.at < 30_000) return groupsCache.groups;
+  try {
+    const response = await fetch('/dsh-invest/watchlist', { headers: withSessionHeader() });
+    if (!response.ok) return [];
+    const payload = await response.json() as {
+      document?: { groups?: Array<{ id?: unknown; name?: unknown }> };
+    };
+    const rows = payload.document?.groups;
+    if (!Array.isArray(rows)) return [];
+    const groups = rows.flatMap((row) => {
+      if (typeof row.id !== 'string' || row.id === '') return [];
+      return [{ id: row.id, label: typeof row.name === 'string' && row.name !== '' ? row.name : row.id }];
+    });
+    groupsCache = { at: Date.now(), groups };
+    return groups;
+  } catch {
+    return [];
+  }
+}
+
+async function addToWatchlist(instrumentIds: readonly string[], groupId: string): Promise<boolean> {
+  try {
+    const headers = withSessionHeader();
+    const read = await fetch('/dsh-invest/watchlist', { headers });
+    if (!read.ok) return false;
+    const payload = await read.json() as { revision?: unknown; document?: { revision?: unknown } };
+    const revision = typeof payload.revision === 'number'
+      ? payload.revision
+      : typeof payload.document?.revision === 'number' ? payload.document.revision : undefined;
+    if (typeof revision !== 'number') return false;
+    const items = instrumentIds.flatMap((instrumentId) => {
+      const colon = instrumentId.indexOf(':');
+      if (colon <= 0 || colon === instrumentId.length - 1) return [];
+      return [{
+        instrumentId,
+        provider: instrumentId.slice(0, colon),
+        ticker: instrumentId.slice(colon + 1),
+        groupId,
+      }];
+    });
+    if (items.length === 0) return false;
+    const write = await fetch('/dsh-invest/watchlist', {
+      method: 'PUT',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ baseRevision: revision, ops: [{ kind: 'add', items }] }),
+    });
+    if (write.ok) groupsCache = undefined;
+    return write.ok;
+  } catch {
+    return false;
+  }
+}
 
 export interface ChartSymbolSearchPanelOptions {
   readonly t: () => Translate;
@@ -24,7 +89,7 @@ export interface ChartSymbolSearchPanelOptions {
 }
 
 export interface ChartSymbolSearchPanelHandle {
-  open(query?: string, context?: SymbolSearchContext): void;
+  open(query?: string, context?: SymbolSearchContext, pick?: ChartSymbolSearchPick): void;
   destroy(): void;
 }
 
@@ -47,35 +112,65 @@ export function createChartSymbolSearchPanel(
     options.onOpenChange?.(false);
   };
 
-  const mount = (query?: string): void => {
+  const mount = (query?: string, pick?: ChartSymbolSearchPick): void => {
     host = document.createElement('div');
     document.body.appendChild(host);
     root = createRoot(host);
+    const api = createSymbolCatalogApi();
     const watchlist = context?.watchlist;
+    let groups = context?.groups;
+    const writeGroup = context?.onAddToGroup ?? addToWatchlist;
     root.render(createElement(SymbolSearchPanel, {
       t: options.t(),
-      api: createSymbolCatalogApi(),
+      api,
       mode: 'dialog',
       selection: 'single',
       ...(query === undefined || query === '' ? {} : { initialQuery: query }),
       ...(options.locale === undefined ? {} : { locale: options.locale }),
       ...(watchlist === undefined ? {} : { watchlistIds: new Set(watchlist) }),
+      ...(groups === undefined ? {} : { groups }),
       loadQuotes: loadSymbolQuotes,
       sparkFor: (quote) => sparkDataUri(quote?.spark, (quote?.pct ?? 0) >= 0, { width: 96 }),
+      onAddToGroup: writeGroup,
+      ...(pick?.acceptEntry === undefined ? {} : { acceptEntry: pick.acceptEntry }),
       onPick: (instrument: string) => {
-        options.onPick(instrument);
+        (pick?.onPick ?? options.onPick)(instrument);
         close();
       },
       onClose: close,
     }));
     options.onOpenChange?.(true);
+    if (groups === undefined) {
+      void readGroups().then((loaded) => {
+        if (loaded.length === 0 || root === undefined) return;
+        groups = loaded;
+        root.render(createElement(SymbolSearchPanel, {
+          t: options.t(),
+          api,
+          mode: 'dialog',
+          selection: 'single',
+          ...(query === undefined || query === '' ? {} : { initialQuery: query }),
+          ...(options.locale === undefined ? {} : { locale: options.locale }),
+          groups: loaded,
+          loadQuotes: loadSymbolQuotes,
+          sparkFor: (quote) => sparkDataUri(quote?.spark, (quote?.pct ?? 0) >= 0, { width: 96 }),
+          onAddToGroup: writeGroup,
+          ...(pick?.acceptEntry === undefined ? {} : { acceptEntry: pick.acceptEntry }),
+          onPick: (instrument: string) => {
+            (pick?.onPick ?? options.onPick)(instrument);
+            close();
+          },
+          onClose: close,
+        }));
+      });
+    }
   };
 
   return {
-    open(query, next) {
+    open(query, next, pick) {
       context = next;
       close();
-      mount(query);
+      mount(query, pick);
     },
     destroy() {
       close();

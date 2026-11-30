@@ -1202,6 +1202,7 @@ export type {
   SymbolManualParser,
   SymbolSearchAddItem,
   SymbolSearchEntry,
+  SymbolSearchGroup,
   SymbolSearchPanelProps,
   SymbolSearchResult,
   SymbolSourceInfo,
