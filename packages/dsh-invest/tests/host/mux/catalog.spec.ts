@@ -11,6 +11,7 @@ function service(): CatalogService {
     ensureFresh: async () => { throw new Error('unused'); },
     refresh: () => ({ accepted: [], skipped: [] }),
     report: () => ({ revision: 1, slots: [], sources: [] }),
+    slotDecls: () => [], slots: () => [],
     subscribe: () => () => {}, registerVenue: () => () => {}, slotForVenue: () => undefined,
   };
 }
