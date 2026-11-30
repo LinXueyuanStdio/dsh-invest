@@ -1854,7 +1854,6 @@ export const DICT_ZH = {
   'add.manualFailed': '加入失败',
   'add.indexing': '索引中 {done}/{total}',
   'add.indexFailed': '索引有 {n} 个源没成功：{venues}',
-  'add.indexingLongTail': '后台补充长尾源…',
   'add.results': '{n} 个结果',
   'add.favourites': '自选',
   'add.market.cn': 'A股',

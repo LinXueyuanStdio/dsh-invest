@@ -159,32 +159,6 @@ export function createSymbolCatalogApi(options: SymbolCatalogApiOptions = {}): S
         return parsed === undefined ? [] : [parsed];
       });
     },
-    async symbols(venue: string): Promise<ReadonlyArray<{ ticker: string; market?: string; description?: string; type?: string }>> {
-      const out: Array<{ ticker: string; market?: string; description?: string; type?: string }> = [];
-      let offset = 0;
-      while (offset < SYMBOLS_CLIENT_MAX) {
-        const response = await send(
-          `/dsh-invest/data/${encodeURIComponent(venue)}/symbols?limit=${SYMBOLS_PAGE_LIMIT}&offset=${offset}`,
-          { headers: withSessionHeader({ accept: 'application/json' }) },
-        );
-        if (!response.ok) throw new Error(messageOf(response.payload, `读取标的目录失败(HTTP ${response.status})`));
-        const page = symbolsPageOf(response.payload);
-        if (page.rows.length === 0) break;
-        for (const row of page.rows) {
-          const ticker = typeof row['ticker'] === 'string' ? row['ticker'].trim() : '';
-          if (ticker === '') continue;
-          out.push({
-            ticker,
-            ...(typeof row['market'] === 'string' && row['market'].trim() !== '' ? { market: row['market'].trim() } : {}),
-            ...(typeof row['description'] === 'string' ? { description: row['description'] } : {}),
-            ...(typeof row['type'] === 'string' ? { type: row['type'] } : {}),
-          });
-        }
-        if (page.nextOffset === null || page.nextOffset <= offset) break;
-        offset = page.nextOffset;
-      }
-      return out;
-    },
     async catalogSearch(q, limit, offset, venues): Promise<SymbolSearchResult> {
       const params = new URLSearchParams({ q });
       if (limit !== undefined) params.set('limit', String(limit));
@@ -277,31 +251,6 @@ export const SYMBOLS_PAGE_LIMIT = 2_000;
  * `/catalog/search`。这个上限只保护客户端内存,不是目录的上限。
  */
 export const SYMBOLS_CLIENT_MAX = 10_000;
-
-/** 一页标的与下一页的游标。 */
-export interface SymbolsPage {
-  readonly rows: ReadonlyArray<Record<string, unknown>>;
-  /** null = 到底了。 */
-  readonly nextOffset: number | null;
-}
-
-/**
- * 解析 `/data/:venue/symbols` 的一页。
- * @param payload - 响应正文。
- * @returns 行与下一页偏移;旧宿主没有 `nextOffset` 时视为到底。
- */
-export function symbolsPageOf(payload: unknown): SymbolsPage {
-  const record = typeof payload === 'object' && payload !== null ? payload as Record<string, unknown> : undefined;
-  const rows = Array.isArray(record?.['symbols'])
-    ? (record!['symbols'] as readonly unknown[]).filter((one): one is Record<string, unknown> =>
-      typeof one === 'object' && one !== null)
-    : [];
-  const next = record?.['nextOffset'];
-  return {
-    rows,
-    nextOffset: typeof next === 'number' && Number.isFinite(next) && next >= 0 ? next : null,
-  };
-}
 
 /** 一次 sparkline 请求最多几个标的(与 `/data/:venue/sparks` 的上限一致)。 */
 const SPARK_BATCH = 50;
