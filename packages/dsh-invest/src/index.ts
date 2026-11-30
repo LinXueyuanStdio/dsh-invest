@@ -214,7 +214,7 @@ import { paperTradingAccountOf } from './host/trading/executor-session-paper-acc
 import { createExecutorRiskGate } from './host/trading/executor-session-risk.ts';
 import { shouldWakeOnSubmit } from './host/trading/executor-session-contract.ts';
 import { executorIdentityOf } from './host/trading/executor-host.ts';
-import { modeOfExecutorId } from './shared/trading/executor-id.ts';
+import { modeOfExecutorId, parseExecutorId } from './shared/trading/executor-id.ts';
 import {
   DEFAULT_CLOCK_EVERY_MS,
   type ComposedAccount,
@@ -3653,10 +3653,20 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         executorFailure: (executorId) => {
           const failure = executorFailures.get(root)?.get(executorId);
           if (failure !== undefined) return failure;
-          if (!tradingExecutors.factories().some((factory) => factory.id === executorId)) {
-            return `没有注册执行器工厂 ${executorId}（插件未加载或已卸载）`;
+          const factories = tradingExecutors.factories();
+          if (factories.some((factory) => factory.id === executorId)) return undefined;
+          /*
+           * 只说「插件未加载或已卸载」会把「id 已变更」也归到同一句里 —— 2026-11
+           * 的 Binance 市场段改名就因此看起来像插件没装。同 venue 的现存 id 直接列出来。
+           */
+          const venue = parseExecutorId(executorId).venue;
+          const alternatives = factories
+            .map((factory) => factory.id)
+            .filter((id) => parseExecutorId(id).venue === venue);
+          if (alternatives.length === 0) {
+            return `没有注册执行器工厂 ${executorId}（该交易所的执行器未加载，插件可能未安装或已卸载）`;
           }
-          return undefined;
+          return `没有注册执行器工厂 ${executorId}（该交易所现有 ${alternatives.slice(0, 4).join(' / ')}${alternatives.length > 4 ? ' 等' : ''}）`;
         },
         warn: (message) => log.warn(`${message}`),
         // NAV 的 mark 来自行情缓存:和 K 线是同一份事实,不再另写一份观测流水。
