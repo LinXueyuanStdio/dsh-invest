@@ -174,6 +174,8 @@ vi.mock('@luxalgo/vela/workspace', () => {
     readonly themes: unknown[] = [];
     /** `setLocale` 收到的标签;断言「运行时切语言」用。 */
     readonly locales: unknown[] = [];
+    /** Vela 顶栏 symbol 按钮使用的 picker;控制器会把 open 接到核心弹窗。 */
+    readonly symbolPicker = { open: vi.fn() };
     destroyed = 0;
     cellArg: string | undefined;
     readonly cellObject: MockCell;
@@ -1431,6 +1433,16 @@ describe('标的搜索弹窗接线', () => {
   async function settle(): Promise<void> {
     for (let index = 0; index < 3; index += 1) await new Promise((resolve) => setTimeout(resolve, 0));
   }
+
+  it('顶栏 symbol 按钮走共享的 SymbolSearchPanel', async () => {
+    const { controller } = mounted();
+    workspace().symbolPicker.open('eth');
+    await settle();
+    const input = document.querySelector('[data-testid="batch-input"]') as HTMLInputElement;
+    expect(input.value).toBe('eth');
+    controller.destroy();
+    await settle();
+  });
 
   it('挂载共享的 SymbolSearchPanel，并预填查询词', async () => {
     const { controller } = mounted();
