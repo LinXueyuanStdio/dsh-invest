@@ -26,6 +26,44 @@ function manifest(): VenueManifest {
 }
 
 describe('catalog service', () => {
+  it('超过一天才允许重新刷新，比较的是数据库写入时间', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'catalog-cooldown-clock-'));
+    dirs.push(dir);
+    let fetches = 0;
+    const make = (at: number) => createCatalogService({
+      file: join(dir, 'catalog.sqlite'),
+      archiveFile: join(dir, 'archive.sqlite'),
+      now: () => at,
+      fetchJsonFor: async () => {
+        fetches += 1;
+        return (async () => ({ status: 200, body: {} })) as never;
+      },
+      warn: () => {},
+    });
+    const first = make(1_000);
+    first.registerVenue({ manifest: manifest(), marketKeys: ['etf'] });
+    first.start();
+    first.refresh(['sse:etf']);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(fetches).toBe(1);
+    first.close();
+
+    const withinDay = make(1_000 + 23 * 60 * 60_000);
+    withinDay.registerVenue({ manifest: manifest(), marketKeys: ['etf'] });
+    withinDay.start();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(fetches).toBe(1);
+    withinDay.close();
+
+    const afterDay = make(1_000 + 25 * 60 * 60_000);
+    afterDay.registerVenue({ manifest: manifest(), marketKeys: ['etf'] });
+    afterDay.start();
+    afterDay.refresh(['sse:etf']);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(fetches).toBe(2);
+    afterDay.close();
+  });
+
   it('一天内已更新的目录不会因为 provider 重新挂载而再次刷新', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'catalog-cooldown-'));
     dirs.push(dir);
