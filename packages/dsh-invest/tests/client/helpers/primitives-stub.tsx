@@ -31,7 +31,7 @@
  * @module tests/client/helpers/primitives-stub
  */
 
-import { createElement, forwardRef, useEffect, type ReactNode } from 'react';
+import { createElement, forwardRef, useEffect, type HTMLAttributes, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 /** 与真身 `icons/props.ts` 的 `IconProps` 同形(只声明我们真的会传的两个)。 */
@@ -77,6 +77,13 @@ export function SegmentedTabs<Value extends string>({ items, value, onChange, la
       tabIndex: item.value === value ? 0 : -1,
       onClick: () => onChange(item.value),
     }, item.label)));
+}
+
+/** 宿主 `PathLabel` 的最小替身：完整路径即文本，完整路径即 `title`。 */
+export function PathLabel({ path, className, ...attributes }: {
+  readonly path: string;
+} & Omit<HTMLAttributes<HTMLSpanElement>, 'children' | 'title'>) {
+  return createElement('span', { ...attributes, className, title: path }, path);
 }
 
 /** 宿主 `Button` 的最小替身：原生 button + variant/size 数据属性。 */
