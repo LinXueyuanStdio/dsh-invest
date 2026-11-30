@@ -9,6 +9,7 @@
 import type {
   CatalogField,
   CatalogRefreshAccepted,
+  CatalogRow,
   CatalogSnapshot,
 } from '../../shared/invest/catalog.ts';
 import { CATALOG_BREAKER_BASE_MS, CATALOG_BREAKER_MAX_MS } from '../../shared/invest/catalog.ts';
@@ -73,6 +74,8 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
   const timeoutMs = Math.max(1_000, options.sourceTimeoutMs ?? DEFAULT_TIMEOUT);
   const owner = `catalog-${process.pid}-${Math.random().toString(36).slice(2)}`;
   const demand = new Map<string, { workspace?: string }>();
+  /** 最近一次 demand 的工作区；定时到期时沿用，避免后台刷新丢代理/凭据。 */
+  const lastWorkspace = new Map<string, string>();
   const inflight = new Map<string, Promise<CatalogSnapshot>>();
   const waiters = new Map<string, Set<(snapshot: CatalogSnapshot | undefined) => void>>();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -147,13 +150,50 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
         return snapshot;
       }
       const sources = await options.arbiter.order(decl, options.registry.sources(slot), decl.needs, now());
+      const overlayIds = new Set<string>();
+      if (decl.merge.mode === 'overlay') {
+        for (const order of Object.values(decl.merge.fieldOrder)) {
+          for (const source of order ?? []) overlayIds.add(source);
+        }
+      }
       const contributions: CatalogContribution[] = [];
+      const attempted = new Set<string>();
+      const overlayFields = new Map<string, CatalogField[]>();
+      if (decl.merge.mode === 'overlay') {
+        for (const [field, order] of Object.entries(decl.merge.fieldOrder)) {
+          for (const source of order ?? []) {
+            const list = overlayFields.get(source) ?? [];
+            list.push(field as CatalogField);
+            overlayFields.set(source, list);
+          }
+        }
+      }
+      const hasField = (row: CatalogRow, field: CatalogField): boolean => {
+        if (field === 'mintick') return typeof row.mintick === 'number' && Number.isFinite(row.mintick);
+        if (field === 'status') return row.status !== undefined && row.status !== 'unknown';
+        if (field === 'event') return row.eventId !== undefined && row.eventId.trim() !== '';
+        const value = row[field];
+        return value !== undefined && value !== null && String(value).trim() !== '';
+      };
+      const needsOverlay = (source: string): boolean => {
+        const primaryRows = contributions[0]?.rows;
+        const fields = overlayFields.get(source);
+        if (primaryRows === undefined || fields === undefined || fields.length === 0) return true;
+        return primaryRows.some((row) => fields.some((field) => !hasField(row, field)));
+      };
+      let hasPrimary = false;
       let failures = 0;
       for (const source of sources.slice(0, 3)) {
+        if (attempted.has(source.id)) continue;
+        if (hasPrimary && !overlayIds.has(source.id)) continue;
+        attempted.add(source.id);
+        if (hasPrimary && !needsOverlay(source.id)) continue;
         try {
           contributions.push(await readOne(source, slot, workspace));
+          hasPrimary = true;
           options.store.record(slot, source.id, { at: now(), ms: 0, outcome: 'ok' });
-          break;
+          if (overlayIds.size === 0) break;
+          if ([...overlayIds].every((id) => attempted.has(id))) break;
         } catch (error) {
           failures += 1;
           const code = source.classifyError?.(error) ?? 'upstream-error';
@@ -217,7 +257,7 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
       ...[...demand.entries()]
         .filter(([slot]) => !due.has(slot))
         .map(([slot, hint]) => ({ slot, workspace: hint.workspace, force: true })),
-      ...[...due].map((slot) => ({ slot, workspace: undefined, force: false })),
+      ...[...due].map((slot) => ({ slot, workspace: lastWorkspace.get(slot), force: false })),
     ].slice(0, budget);
     demand.clear();
     for (let at = 0; at < jobs.length; at += concurrency) {
@@ -264,6 +304,7 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
           continue;
         }
         demand.set(slot, { ...(opts.workspace === undefined ? {} : { workspace: opts.workspace }) });
+        if (opts.workspace !== undefined) lastWorkspace.set(slot, opts.workspace);
         accepted.push(slot);
       }
       if (accepted.length > 0 && started) {
@@ -281,6 +322,7 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
       const promise = (async (): Promise<CatalogSnapshot> => {
         const waiter = waitFor(slot);
         demand.set(slot, { ...(opts.workspace === undefined ? {} : { workspace: opts.workspace }) });
+        if (opts.workspace !== undefined) lastWorkspace.set(slot, opts.workspace);
         if (timer !== undefined) clearTimeout(timer);
         timer = setTimeout(() => { void run(); }, 0);
         timer.unref?.();

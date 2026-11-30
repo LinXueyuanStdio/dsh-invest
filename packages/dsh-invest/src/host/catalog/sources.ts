@@ -119,6 +119,7 @@ export function catalogRowOf(
     quote: parts.quote,
     assetClass,
     ...(symbol.type === undefined ? {} : { type: symbol.type }),
+    ...(symbol.status === undefined ? {} : { status: catalogStatusOf(symbol.status) }),
     ...(symbol.mintick === undefined ? {} : { mintick: symbol.mintick }),
     ...(symbol.price === undefined ? {} : { price: symbol.price }),
     ...(symbol.eventId === undefined ? {} : { eventId: symbol.eventId }),
@@ -277,6 +278,7 @@ export function venueSymbolsOf(rows: readonly CatalogRow[]): VenueSymbol[] {
     market: row.market,
     ...(row.name === undefined ? {} : { description: row.name }),
     ...(row.type === undefined ? {} : { type: row.type }),
+    ...(row.status === undefined ? {} : { status: row.status }),
     ...(row.mintick === undefined ? {} : { mintick: row.mintick }),
   }));
 }

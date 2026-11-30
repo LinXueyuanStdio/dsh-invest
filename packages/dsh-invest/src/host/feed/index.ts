@@ -672,6 +672,8 @@ export interface VenueSymbol {
   description?: string;
   /** 资产类别,如 `crypto` / `futures`。 */
   type?: string;
+  /** 上游状态词。 */
+  status?: string;
   /** 目录里的最新价（预测市场用概率）；`/symbols` 会带上它。 */
   price?: number;
   /** 多 outcome 事件 id；`/symbols` 会带上它。 */

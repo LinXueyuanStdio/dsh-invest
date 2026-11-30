@@ -139,3 +139,17 @@ describe('catalog store', () => {
     cold.close();
   });
 });
+
+describe('catalog snapshot pinning', () => {
+  it('旧快照在提交后仍读旧 generation', async () => {
+    const { store } = makeStore();
+    seed(store, [row('OLD')], 1_000);
+    const snapshot = store.snapshot('sse:etf');
+    expect(snapshot?.generation).toBe(1);
+    seed(store, [row('NEW')], 1_100);
+    const rows: CatalogRow[] = [];
+    for await (const page of snapshot!.iterate()) rows.push(...page);
+    expect(rows.map((one) => one.ticker)).toEqual(['OLD']);
+    expect(store.snapshot('sse:etf')?.generation).toBe(2);
+  });
+});

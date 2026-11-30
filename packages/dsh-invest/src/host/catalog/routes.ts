@@ -27,6 +27,7 @@ export interface CatalogResponseLike {
 /** 路由依赖。 */
 export interface CatalogRouteDeps {
   readonly service: CatalogService;
+  readonly workspace?: string;
 }
 
 const VENUE_ID = /^[a-z][a-z0-9_.-]{0,31}$/;
@@ -216,7 +217,10 @@ export async function handleCatalogRoute(
       return true;
     }
     const force = url.searchParams.get('force') === '1' || body['force'] === true;
-    const accepted = service.refresh(slots, { force });
+    const accepted = service.refresh(slots, {
+      force,
+      ...(deps.workspace === undefined ? {} : { workspace: deps.workspace }),
+    });
     sendJson(res, 202, {
       ok: true, ...accepted,
       warming: statusBody(service)['warming'],

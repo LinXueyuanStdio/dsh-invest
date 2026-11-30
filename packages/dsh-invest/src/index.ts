@@ -4830,11 +4830,35 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 标的目录索引:全局缓存(不是用户数据),懒开库。预热按请求的工作区取行情面,
    * 但写进同一份索引 —— 目录是交易所的公开事实,不该每个工作区各存一遍。
    */
+  const lakeCatalogCache = new Map<string, {
+    readonly at: number;
+    readonly rows: readonly {
+      readonly symbol: string;
+      readonly marketType: string;
+      readonly status?: string;
+      readonly name?: string;
+      readonly tickSize?: number;
+    }[];
+  }>();
   const service = createCatalogService({
     file: join(globalCacheDir(), 'catalog.sqlite'),
     archiveFile: join(globalCacheDir(), 'catalog-archive.sqlite'),
     fetchJsonFor: (hints) => runtime.fetchJson(hints),
     lakeIndex: async (key) => {
+      // 湖驱动是状态的权威；短期缓存避免同一轮 catalog 刷新重复 loadMarkets/exchangeInfo。
+      const driver = lakeVenueRegistry.get(key.venue, key.marketType);
+      if (driver?.bars?.listInstruments !== undefined) {
+        const cacheKey = `${key.venue}\u0000${key.marketType}`;
+        const cached = lakeCatalogCache.get(cacheKey);
+        if (cached !== undefined && Date.now() - cached.at < 60_000) return cached.rows;
+        try {
+          const rows = await driver.bars.listInstruments();
+          lakeCatalogCache.set(cacheKey, { at: Date.now(), rows });
+          return rows;
+        } catch {
+          return undefined;
+        }
+      }
       const reader = lakeReader;
       if (reader?.instruments === undefined) return undefined;
       try {
@@ -4848,7 +4872,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   catalogService = service;
   service.start();
   disposers.push(() => { service.close(); });
-  const catalogFor = (_hints: WorkspaceHints): CatalogRouteDeps => ({ service });
+  const catalogFor = (hints: WorkspaceHints): CatalogRouteDeps => ({
+    service,
+    ...(typeof hints.workspace === 'string' ? { workspace: hints.workspace } : {}),
+  });
   openHubSocket = async (url, opts) => {
     let proxy: ProxySettings = { enabled: false, url: '' };
     try {

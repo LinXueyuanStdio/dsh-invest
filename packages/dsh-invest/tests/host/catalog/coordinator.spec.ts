@@ -51,3 +51,60 @@ describe('catalog coordinator', () => {
     await expect(service.ensureFresh('sse:etf', { maxAgeMs: 0 })).rejects.toThrow('catalog-stale');
   });
 });
+
+describe('catalog overlay', () => {
+  it('primary 成功后继续读 overlay，并补 status', async () => {
+    const decl: CatalogSlotDecl = {
+      ...slot,
+      merge: {
+        mode: 'overlay',
+        fieldOrder: { name: ['provider:sse:etf'], status: ['lake:sse:etf'] },
+      },
+    };
+    const committed: Parameters<CatalogStore['commit']>[0][] = [];
+    const store = {
+      snapshot: () => ({
+        slot: decl.id, generation: 1, asOf: 1, stale: false, rows: 1, digest: '',
+        iterate: async function* () {},
+      }),
+      claim: () => true,
+      release: () => {},
+      due: () => [],
+      nextDueAt: () => undefined,
+      gc: () => ({ generations: 0, rows: 0, bytes: 0 }),
+      slot: () => undefined,
+      schedule: () => {},
+      record: () => {},
+      commit: (input: Parameters<CatalogStore['commit']>[0]) => {
+        committed.push(input);
+        return { generation: 1, rows: input.rows.length, digest: '', bytes: 0 };
+      },
+      report: () => ({ revision: 1, slots: [], sources: [] }),
+    } as unknown as CatalogStore;
+    const sources = [
+      {
+        id: 'provider:sse:etf',
+        read: async () => ({ asOf: 1, rows: (async function* () { yield [{ ticker: 'A', market: 'etf', assetClass: 'etf' as const, base: 'A', quote: '' }]; })() }),
+      },
+      {
+        id: 'lake:sse:etf',
+        read: async () => ({ asOf: 1, rows: (async function* () { yield [{ ticker: 'A', market: 'etf', assetClass: 'etf' as const, base: 'A', quote: '', status: 'trading' as const }]; })() }),
+      },
+    ];
+    const registry = {
+      slot: () => decl, slots: () => [decl], sources: () => sources,
+    } as unknown as CatalogSourceRegistry;
+    const arbiter = { order: async () => sources } as unknown as CatalogArbiter;
+    const service = createCatalogCoordinator({
+      store, registry, arbiter, events: createCatalogEventHub(),
+      fetchJsonFor: async () => (async () => ({ status: 200, body: {} })) as never,
+      now: () => 1_000, warn: () => {},
+    });
+    service.start();
+    service.refresh([decl.id]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(committed).toHaveLength(1);
+    expect(committed[0]?.rows[0]?.status).toBe('trading');
+    expect(committed[0]?.contributors).toHaveLength(2);
+  });
+});
