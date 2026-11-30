@@ -90,7 +90,8 @@ export interface EventWalkOptions {
 const DEFAULT_INTERVAL_MS = 250;
 
 function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => { setTimeout(resolve, ms).unref?.(); });
+  // 不 unref:分页之间的等待是这次读取的一部分,进程不该在它上面「没有活干」就退出。
+  return new Promise((resolve) => { setTimeout(resolve, ms); });
 }
 
 /** 单页最多重试几次；429/5xx 与网络错误都值得再等一次。 */
