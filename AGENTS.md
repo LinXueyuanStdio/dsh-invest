@@ -7,6 +7,8 @@
 实现小功能后测试时，不允许跑全量测试，只允许跑自己的那部分测试。
 任务完成后都要把自己的修改 commit 一下。
 
+当用户说完全迁移时，不要考虑兼容性，不要有 v2 这类设计，一切到要迁移到新的代码上来，如果新的代码缺失对应的功能可能导致迁移失败，收集到足够的信息后使用 ask user question 一次性问多个问题，让用户决定。
+
 ## 这是什么
 
 [Dsh(DeepSeek Harness)](https://github.com/deepseek-ai/deepseek-harness) 的**插件族**:
