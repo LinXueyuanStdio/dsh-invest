@@ -20,7 +20,11 @@ vi.mock('@luxalgo/vela/workspace', () => {
     constructor(_element?: unknown, opts?: unknown) {
       state.created += 1;
       state.options = opts;
-      this.cellValue = { chart: state.chart, setReplayWatermarkVisible: vi.fn() };
+      this.cellValue = {
+        chart: state.chart,
+        symbol: (opts as { readonly symbol?: string } | undefined)?.symbol,
+        setReplayWatermarkVisible: vi.fn(),
+      };
       const replayState = {
         active: false, playing: false, cursorTime: null as number | null,
         remaining: 0, nextTime: null as number | null, intervalMs: 1000,

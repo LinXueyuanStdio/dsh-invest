@@ -71,13 +71,11 @@ describe('invest skill', () => {
   });
 
   it('正文里的动作名都在清单里能查到', async () => {
-    const { readFile } = await import('node:fs/promises');
-    // 动作分散在两个注册文件里：交易面 + 设置面。
-    const sources = await Promise.all([
-      readFile(new URL('../../src/host/trading/actions.ts', import.meta.url), 'utf8'),
-      readFile(new URL('../../src/host/actions/settings.ts', import.meta.url), 'utf8'),
-    ]);
-    const source = sources.join('\n');
+    const { readdir, readFile } = await import('node:fs/promises');
+    // 动作分在多个注册模块里，逐个列文件会在搬动时漏掉；扫整个 host 目录。
+    const root = new URL('../../src/host/', import.meta.url);
+    const files = (await readdir(root, { recursive: true })).filter((name) => name.endsWith('.ts'));
+    const source = (await Promise.all(files.map((name) => readFile(new URL(name, root), 'utf8')))).join('\n');
     const referenced = [...SKILL_CONTENT.matchAll(/"name":\s*"([a-z_]+\.[a-z_]+)"/g)]
       .map((match) => match[1] as string)
       // list_actions 不是注册的动作，它是对工具的起手式。
