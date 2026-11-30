@@ -73,6 +73,14 @@ export interface LakeRuntimeOptions {
   readonly catalog?: () => { snapshotFor(venue: string, marketType: string): CatalogSnapshot | undefined } | undefined;
 }
 
+/** 调度读数；给「自动化任务」内置分节用。 */
+export interface LakeScheduleStatus {
+  readonly started: boolean;
+  readonly readOnly: boolean;
+  readonly nextAt?: number;
+  readonly lastRun?: { readonly at: number; readonly ok: boolean; readonly error?: string };
+}
+
 /** 运行时。 */
 export interface LakeRuntime {
   start(): Promise<void>;
@@ -89,6 +97,8 @@ export interface LakeRuntime {
   handle(req: HttpRequestLike, res: HttpResponseLike, route: string): Promise<boolean>;
   /** 运行时健康（旧 syncer 状态面下线后的替代：由事实重算，见 `health.ts`）。 */
   status(): { readonly state: MarketHealth['state']; readonly readOnly: boolean };
+  /** 调度读数：是否已启动、只读、下次 tick 与上一拍结果。 */
+  schedule(): LakeScheduleStatus;
   tick(): Promise<void>;
 }
 
@@ -107,6 +117,10 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
   let readOnly = false;
   let starting: Promise<void> | undefined;
   let closed = false;
+  let startedAt: number | undefined;
+  let lastTickAt: number | undefined;
+  let lastTickOk: boolean | undefined;
+  let lastTickError: string | undefined;
   const timers: NodeJS.Timeout[] = [];
 
   const ensureCache = (): LakeCache | undefined => {
@@ -268,6 +282,25 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
       },
     });
     return scheduler;
+  }
+
+  /**
+   * 跑一拍并把结果记成展示事实。定时器与手动 tick 都走这里，避免两条路径各记一份。
+   */
+  async function runTick(): Promise<void> {
+    if (lock === undefined) return;
+    const at = now();
+    try {
+      await schedulerOf()?.tick();
+      lastTickAt = at;
+      lastTickOk = true;
+      lastTickError = undefined;
+    } catch (error) {
+      lastTickAt = at;
+      lastTickOk = false;
+      lastTickError = error instanceof Error ? error.message : String(error);
+      warn(`[lake] Intent 调度失败: ${String(error)}`);
+    }
   }
 
   /**
@@ -507,11 +540,11 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
             .catch((error: unknown) => warn(`[lake] 尝试日志清理失败: ${String(error)}`));
         }
         if (closed) return;
+        startedAt = now();
         const tick = setInterval(() => {
           // 只读实例不能写：调度器会写 tail/attempt/completion。
           if (lock === undefined) return;
-          void schedulerOf()?.tick()
-            .catch((error: unknown) => warn(`[lake] Intent 调度失败: ${String(error)}`));
+          void runTick();
         }, TICK_MS);
         const sweep = setInterval(() => {
           if (readOnly) return;
@@ -571,10 +604,25 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
      * `/lake/markets` 的 health）。这里只回答「本实例能不能写」。
      */
     status: () => ({ state: 'idle' as const, readOnly: lock === undefined }),
-    // 只读实例（或 start 之前）不 tick：调度器会写 tail / 尝试日志 / 完成事实。
-    tick: async () => {
-      if (lock === undefined) return;
-      await schedulerOf()?.tick();
+    schedule() {
+      const anchor = lastTickAt ?? startedAt;
+      const nextAt = anchor === undefined || lock === undefined ? undefined : anchor + TICK_MS;
+      return {
+        started: startedAt !== undefined,
+        readOnly: lock === undefined,
+        ...(nextAt === undefined ? {} : { nextAt }),
+        ...(lastTickAt === undefined || lastTickOk === undefined
+          ? {}
+          : {
+              lastRun: {
+                at: lastTickAt,
+                ok: lastTickOk,
+                ...(lastTickError === undefined ? {} : { error: lastTickError }),
+              },
+            }),
+      };
     },
+    // 只读实例（或 start 之前）不 tick：调度器会写 tail / 尝试日志 / 完成事实。
+    tick: runTick,
   };
 }

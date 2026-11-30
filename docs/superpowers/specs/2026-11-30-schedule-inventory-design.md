@@ -82,19 +82,19 @@
 
 ## 3 · 定时任务清点
 
-| # | 任务 | 节奏与状态来源 | 证据 | 为什么不在列表 |
+| # | 任务 | 节奏与状态来源 | 证据 | 接入状态（2026-11-30） |
 |---|---|---|---|---|
-| 1 | **catalog 自动更新** | 每个 slot：`daily`（收盘后 delay，带交易所时区）/ `interval`（softTtl：加密 6h、预测 1h、其余 1d）/ `demand` / `static`；`nextRefreshAt` 持久化在 `catalog.sqlite` | 节奏类型 `shared/invest/catalog.ts:67-76`；推导 `host/catalog/slots.ts:135-152`；单 timer `host/catalog/coordinator.ts:99-110`、`:218-228`；持久状态 `host/catalog/store.ts:542-556`，字段 `catalog.ts:148` | 任务在 catalog 自己的 store 里，schedule 读不到 |
-| 2 | **Executor Session 调度** | 每个执行会话的 `policies.scheduler.value`：`every` / `cron` / `rrule` / `daily` / `weekly`；由 per-session clock 驱动 | 解析 `host/trading/executor-session-header.ts:149-172`；clock 变体 `packages/core/dsh-invest-executor-clock/src/schedule.ts:34-75`；attach `host/trading/executor-session-runtime.ts:274-313` | 调度是 session 的 policy，不是 schedule 的 task；`nextAt` 也没暴露 |
-| 3 | **行情湖同步/压实/预算/清理** | 四个 `setInterval`：tick 60s、sweep 5min、budget 1h、attempts prune 6h | `host/lake/index.ts:50-52`、`:510-527` | 实现循环，没有"任务"记录 |
-| 4 | **盯盘循环** | 每个工作区 5s tick：行情推送→喂价→跑策略信号→叫醒 agent | `host/trading/market-watch.ts:170-172`、`:467`；启动 `src/index.ts:3683-3727` | 常驻循环，不是按日历触发的任务 |
-| 5 | **账户采样** | 每个工作区 60s：`refreshResult` 写 `position.csv` / `result.json` | `host/trading/runtime.ts:1603`、`:1607-1617` | 同上 |
+| 1 | **catalog 自动更新** | 每个 slot：`daily`（收盘后 delay，带交易所时区）/ `interval`（softTtl：加密 6h、预测 1h、其余 1d）/ `demand` / `static`；`nextRefreshAt` 持久化在 `catalog.sqlite` | 节奏类型 `shared/invest/catalog.ts:67-76`；推导 `host/catalog/slots.ts:135-152`；单 timer `host/catalog/coordinator.ts:99-110`、`:218-228`；持久状态 `host/catalog/store.ts:542-556`，字段 `catalog.ts:148` | **已声明** `core:catalog:refresh`；子项来自已注册 slot（`CatalogService.slotDecls()`），持久状态只补 next/上次/行数 |
+| 2 | **Executor Session 调度** | 每个执行会话的 `policies.scheduler.value`：`every` / `cron` / `rrule` / `daily` / `weekly`；由 per-session clock 驱动 | 解析 `host/trading/executor-session-header.ts:149-172`；clock 变体 `packages/core/dsh-invest-executor-clock/src/schedule.ts:34-75`；attach `host/trading/executor-session-runtime.ts:274-313` | **已声明** `core:executor-schedules`；`Clock` 补 `lastAt`，host 暴露 `schedulerStatuses()` |
+| 3 | **行情湖同步/压实/预算/清理** | 四个 `setInterval`：tick 60s、sweep 5min、budget 1h、attempts prune 6h | `host/lake/index.ts:50-52`、`:510-527` | **已声明** `core:lake:sync`（tick 下一拍 + 上一拍结果；sweep/budget/prune 仍属实现细节） |
+| 4 | **盯盘循环** | 每个工作区 5s tick：行情推送→喂价→跑策略信号→叫醒 agent | `host/trading/market-watch.ts:170-172`、`:467`；启动 `src/index.ts:3683-3727` | **已声明** `core:market-watch`；每工作区一个子项，带订阅数 |
+| 5 | **账户采样** | 每个工作区 60s：`refreshResult` 写 `position.csv` / `result.json` | `host/trading/runtime.ts:1603`、`:1607-1617` | **已声明** `core:account-sampler`；每工作区一个子项，带上次结果 |
 | 6 | dataset 轮询 | 有订阅者才轮询，间隔取 provider 的 `minIntervalMs` 地板 | `host/invest/datasets/hub.ts:434-445` | 需求驱动，不是"定时任务" |
 | 7 | 行情/详情 mux 轮询 | 每个订阅一个 `setInterval` | `host/mux/kinds/quotes.ts:249-277`、`detail.ts:113-135` | 同上 |
 | 8 | mux 心跳、场景统计落盘、渠道轮询、客户端刷新 | 内部实现 | `host/mux/server.ts:858-861`、`src/index.ts:3130-3137` | 与"用户可理解的定时任务"无关 |
 
-第 6–8 行是**实现循环**，不该出现在任务列表里。第 1–5 行里，真正有"到时点做一件事"
-语义的是 1、2；3–5 是常驻后台循环，是否展示要单独裁。
+第 6–8 行是**实现循环**（需求驱动或传输细节），不接。第 1–5 行已全部声明；3–5 是
+常驻后台循环，在列表里按"应用内置"展示，但它们的失败/退避仍由各自模块处理。
 
 ## 4 · 为什么不把 1–5 全部搬进引擎
 
@@ -265,14 +265,12 @@ ctx.inject(['investSchedule'], (injected) => {
 
 按"用户是否会问它为什么没显示"排序：
 
-1. **catalog 自动更新**（P0）——用户已经指出。聚合一条，slot 作 children。
-   `report()` 每次读全表，声明应改用轻量的 `nextDueAt()` 或缓存快照，避免列表轮询扫库。
-2. **Executor Session 调度**（P1）——最像"任务"：用户给策略配了 cron/every。
-   需要宿主暴露每个会话 clock 的 `nextAt` 与 schedule 表达；现在没有
-   （`executor-session-runtime.ts` 只在内部持有 clock）。
-3. **行情湖同步**（P1）——每个工作区一条；`nextAt` 可以用 `now + TICK_MS`，但更准确的是
-   "下一拍是否有活"；`lastRun` 需要在 tick 结束时记一个内存时间戳。
-4. **盯盘 / 账户采样**（P2，可选）——常驻循环，建议单独归为"运行中的循环"，与"任务"分开。
+1. **catalog 自动更新**（已完成）——聚合一条，slot 作 children；子项来自注册表，
+   不读持久 slot 表。`CatalogService` 新增 `slotDecls()`，避免列表轮询扫 `report()`。
+2. **Executor Session 调度**（已完成）——`Clock` 补 `lastAt`，runtime/host 补
+   `schedulerStatuses()`，core 聚合一条 `core:executor-schedules`。
+3. **行情湖同步**（已完成）——`LakeRuntime` 补 `schedule()`（下一拍 + 上一拍结果）。
+4. **盯盘 / 账户采样**（已完成）——各自补 `status()` / `samplerStatus()`，core 聚合声明。
 5. dataset / mux / 心跳（不接）——需求驱动或传输实现。
 
 ## 9 · 界面
@@ -322,12 +320,15 @@ ctx.inject(['investSchedule'], (injected) => {
 
 - `investSchedule.declare(declaration)`：本包 host 半的内存注册表，同 id 抛错、撤销按
   身份检查、注册/撤销/清空都通知；不是 core 的注册表。
+- 直接使用：本包导出 `InvestScheduleSeam` 与 `InvestScheduleHostCtx`；插件写
+  `export const inject = ['investSchedule']` 后即可 `ctx.investSchedule.declare(...)`。
+  可选消费走 `ctx.inject(['investSchedule'], ...)`（与 DSH 的 `ctx.schedule` 同一路径）。
 - `GET /dsh-invest-schedule/tasks` 多返回 `declared`（不含 children）；新增
   `GET /declared/:id` 展开子项。`declare` 的增删经同一条 SSE 通知页面。
 - 页面新增「应用内置」分节与只读详情：状态、节奏、下次、上次结果、子项表；
   每分钟重读一次（`nextAt` / `lastRun` 由 owner 现算，不走本包 domain 的变更事件）。
-- catalog：`host/catalog/schedule.ts` 聚合成一条 `core:catalog:refresh`，子项是每个
-  market slot。core 在 catalog 装配后 `ctx.inject(['investSchedule'], ...)` 可选声明；
-  没装本包时注入不触发，刷新照常。
+- core 的五条声明：`core:catalog:refresh`、`core:executor-schedules`、`core:lake:sync`、
+  `core:market-watch`、`core:account-sampler`。都在 `apply` 里经一次
+  `ctx.inject(['investSchedule'], ...)` 注册；没装本包时注入不触发，各循环照常。
 - 测试：注册表/投影/路由单测、页面渲染与详情展开、catalog 声明的状态与子项。
 - P1（执行会话时钟、行情湖）与引擎归属清理仍未做。

@@ -58,22 +58,24 @@ DSH 插件：invest 的**自动化任务**。到点运行一个具名处理器�
 只要把状态声明出来，页面会在「应用内置」分节里只读展示：
 
 ```ts
-ctx.inject(['investSchedule'], (injected) => {
-  const seam = injected.get('investSchedule') as {
-    declare(declaration: unknown): () => void
-  } | undefined
-  if (seam === undefined) return
-  return seam.declare({
-    id: 'core:catalog:refresh',
-    owner: 'dsh-invest',
-    title: { zh: '目录自动更新', en: 'Catalog refresh' },
-    cadence: { zh: '按市场节奏', en: 'Per market cadence' },
+import type { InvestScheduleHostCtx } from 'dsh-invest-schedule'
+
+export const inject = ['investSchedule']
+
+export function apply(ctx: InvestScheduleHostCtx): void {
+  ctx.investSchedule.declare({
+    id: 'acme:nightly-sync',
+    owner: 'dsh-invest-provider-acme',
+    title: { zh: '夜间同步', en: 'Nightly sync' },
+    cadence: { zh: '每天 02:00', en: 'Daily at 02:00' },
     status: () => 'active',
-    nextAt: () => nextRefreshAt,
-    children: () => slots.map(one => ({ ... })),
+    nextAt: () => nextRunAt,
   })
-})
+}
 ```
+
+服务是**可选**的插件（用户可能没装），那时不要把它写进 `inject`，改用
+`ctx.inject(['investSchedule'], (injected) => { ... })`，缺席时什么也不做。
 
 声明不创建 timer、不写本包 domain、不参与失败退避；调度与失败处理仍归声明方。
 没装本插件时 `ctx.inject` 不触发，声明方的定时器照常运行。

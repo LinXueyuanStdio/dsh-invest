@@ -211,6 +211,14 @@ export interface TradingRuntime {
    * 2026-11-04 那条「远程持仓变了而 CSV 没变」的直接修复。
    */
   dispose(): void;
+  /** 账户采样循环的读数；给「自动化任务」内置分节用。 */
+  samplerStatus(): {
+    readonly intervalMs: number;
+    readonly running: boolean;
+    readonly lastSampleAt?: number;
+    readonly ok?: boolean;
+    readonly error?: string;
+  };
   emitSignal(signal: Signal): Promise<AdmissionAck>;
   addTrigger(spec: TriggerSpec): Promise<TriggerSpec>;
   removeTrigger(id: string): Promise<boolean>;
@@ -1506,7 +1514,14 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
    * 间隔取 60s：这是给台账用的，不是为了画曲线，秒级没有意义。
    */
   let sampler: ReturnType<typeof setInterval> | undefined;
+  let samplerIntervalMs = 0;
+  let samplerRunning = false;
+  let samplerLastAt: number | undefined;
+  let samplerLastOk: boolean | undefined;
+  let samplerLastError: string | undefined;
   async function sampleAccounts(): Promise<void> {
+    let failures = 0;
+    let firstError: string | undefined;
     try {
       for (const executorSession of executorSessions.values()) {
         if (executorSession.status !== 'running') continue;
@@ -1517,11 +1532,19 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         try {
           await refreshResult(executorSession, account);
         } catch (error) {
+          failures += 1;
+          firstError ??= error instanceof Error ? error.message : String(error);
           warn(`定时采样 ${executorSession.id} 失败:${String(error)}`);
         }
       }
     } catch (error) {
+      failures += 1;
+      firstError ??= error instanceof Error ? error.message : String(error);
       warn(`定时采样失败:${String(error)}`);
+    } finally {
+      samplerLastAt = now();
+      samplerLastOk = failures === 0;
+      samplerLastError = firstError;
     }
   }
   /*
@@ -1602,6 +1625,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     })();
     const interval = options.sampleIntervalMs ?? 60_000;
     if (!(interval > 0)) return;
+    samplerIntervalMs = interval;
+    samplerRunning = true;
     // 先立刻采一次：重启后第一件事就是让台账追上交易所。
     void sampleAccounts();
     sampler = setInterval(() => { void sampleAccounts(); }, interval);
@@ -3451,8 +3476,17 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       return await positionsOfAccount(account);
     },
 
+    samplerStatus: () => ({
+      intervalMs: samplerIntervalMs,
+      running: samplerRunning,
+      ...(samplerLastAt === undefined ? {} : { lastSampleAt: samplerLastAt }),
+      ...(samplerLastOk === undefined ? {} : { ok: samplerLastOk }),
+      ...(samplerLastError === undefined ? {} : { error: samplerLastError }),
+    }),
+
     dispose() {
       for (const accountId of [...accountWatchers.keys()]) stopWatch(accountId);
+      samplerRunning = false;
       if (sampler === undefined) return;
       clearInterval(sampler);
       sampler = undefined;

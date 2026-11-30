@@ -1,7 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { catalogScheduleDeclaration } from '../../src/host/catalog/schedule.ts';
 import type { CatalogService } from '../../src/host/catalog/service.ts';
-import type { CatalogSlotState } from '../../src/shared/invest/catalog.ts';
+import type { CatalogSlotDecl, CatalogSlotState } from '../../src/shared/invest/catalog.ts';
+
+function decl(id: string, venue: string, market: string): CatalogSlotDecl {
+  return {
+    id,
+    venue,
+    market,
+    title: { zh: `${venue} ${market}`, en: `${venue} ${market}` },
+    version: 1,
+    needs: [],
+    cadence: { kind: 'interval', softTtlMs: 24 * 3_600_000 },
+    retention: { softTtlMs: 24 * 3_600_000, hardTtlMs: 48 * 3_600_000, keepGenerations: 2 },
+    merge: { mode: 'single' },
+    limits: { maxRows: 100, maxBytes: 100 },
+  };
+}
 
 function slot(overrides: Partial<CatalogSlotState>): CatalogSlotState {
   return {
@@ -23,20 +38,38 @@ function slot(overrides: Partial<CatalogSlotState>): CatalogSlotState {
   };
 }
 
-function catalogOf(slots: readonly CatalogSlotState[], available = true): CatalogService {
+function catalogOf(
+  decls: readonly CatalogSlotDecl[],
+  slots: readonly CatalogSlotState[],
+  available = true,
+): CatalogService {
   return {
     available: () => available,
+    slotDecls: () => decls,
     slots: () => slots,
   } as unknown as CatalogService;
 }
 
 describe('catalog 的内置任务声明', () => {
-  it('以最早的下次刷新为 nextAt，并展开每个 slot', () => {
-    const declaration = catalogScheduleDeclaration(catalogOf([
-      slot({ id: 'sse:equity', nextRefreshAt: Date.parse('2026-11-30T02:00:00Z'), indexedAt: Date.parse('2026-11-30T01:00:00Z') }),
-      slot({ id: 'sse:etf', venue: 'sse', market: 'etf', nextRefreshAt: Date.parse('2026-11-30T01:30:00Z') }),
-    ]));
-    expect(declaration.id).toBe('core:catalog:refresh');
+  it('子项来自已注册的 slot，不依赖持久状态', () => {
+    const declaration = catalogScheduleDeclaration(catalogOf(
+      [decl('sse:equity', 'sse', 'equity'), decl('sse:etf', 'sse', 'etf')],
+      [],
+    ));
+    expect(declaration.children?.()).toHaveLength(2);
+    expect(declaration.children?.()[0]?.title).toEqual({ zh: 'sse equity', en: 'sse equity' });
+    expect(declaration.children?.()[0]?.detail).toEqual({ zh: '等待首次刷新', en: 'Waiting for first refresh' });
+    expect(declaration.nextAt()).toBeUndefined();
+  });
+
+  it('以最早的下次刷新为 nextAt，并补上 slot 状态', () => {
+    const declaration = catalogScheduleDeclaration(catalogOf(
+      [decl('sse:equity', 'sse', 'equity'), decl('sse:etf', 'sse', 'etf')],
+      [
+        slot({ id: 'sse:equity', nextRefreshAt: Date.parse('2026-11-30T02:00:00Z'), indexedAt: Date.parse('2026-11-30T01:00:00Z') }),
+        slot({ id: 'sse:etf', market: 'etf', nextRefreshAt: Date.parse('2026-11-30T01:30:00Z') }),
+      ],
+    ));
     expect(declaration.status()).toBe('active');
     expect(declaration.nextAt()).toBe('2026-11-30T01:30:00.000Z');
     expect(declaration.lastRun?.()?.at).toBe('2026-11-30T01:00:00.000Z');
@@ -46,10 +79,13 @@ describe('catalog 的内置任务声明', () => {
   });
 
   it('有失败 slot 时聚合状态为 error，子项单独标 error', () => {
-    const declaration = catalogScheduleDeclaration(catalogOf([
-      slot({ id: 'a', state: 'failed', lastError: { code: 'upstream-error', message: 'boom', at: 1 } }),
-      slot({ id: 'b' }),
-    ]));
+    const declaration = catalogScheduleDeclaration(catalogOf(
+      [decl('a', 'x', 'equity'), decl('b', 'x', 'etf')],
+      [
+        slot({ id: 'a', state: 'failed', lastError: { code: 'upstream-error', message: 'boom', at: 1 } }),
+        slot({ id: 'b', market: 'etf' }),
+      ],
+    ));
     expect(declaration.status()).toBe('error');
     const children = declaration.children?.() ?? [];
     expect(children[0]?.status).toBe('error');
@@ -58,7 +94,7 @@ describe('catalog 的内置任务声明', () => {
   });
 
   it('存储不可用时 status 为 disabled', () => {
-    const declaration = catalogScheduleDeclaration(catalogOf([], false));
+    const declaration = catalogScheduleDeclaration(catalogOf([], [], false));
     expect(declaration.status()).toBe('disabled');
     expect(declaration.nextAt()).toBeUndefined();
   });

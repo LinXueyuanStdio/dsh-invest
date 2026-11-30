@@ -52,6 +52,8 @@ export interface ClockHandlers {
 export interface Clock {
   readonly status: 'idle' | 'running' | 'stopped';
   readonly nextAt: number | undefined;
+  /** 最近一次成功交付 tick 的时刻；从未跑过时为 undefined。 */
+  readonly lastAt: number | undefined;
   readonly schedule: ClockSchedule | undefined;
   start(schedule: ClockSchedule, handlers: ClockHandlers, options?: ClockStartOptions): void;
   stop(): Promise<void>;
@@ -173,6 +175,7 @@ export function createClock(options: ClockOptions = {}): Clock {
   return {
     get status() { return status; },
     get nextAt() { return nextAt; },
+    get lastAt() { return lastAt < 0 ? undefined : lastAt; },
     get schedule() { return schedule; },
     start(nextSchedule, nextHandlers, startOptions = {}) {
       if (status === 'running') return;
