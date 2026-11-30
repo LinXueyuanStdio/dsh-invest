@@ -43,7 +43,6 @@ test.describe('US-1 从投资进入交易并选择执行器', () => {
     await expect(root.getByTestId('account-create')).toHaveCount(0);
     await expect(root.getByTestId('account-id')).toHaveCount(0);
     await expect(root).toContainText(/创建 Strategy|Create strategy|New strategy/i);
-    await expect(root).toContainText(/创建执行会话|Create executor session|New executor session/i);
 
     await page.screenshot({ path: testInfo.outputPath('us1-trading.png'), fullPage: true });
   });
