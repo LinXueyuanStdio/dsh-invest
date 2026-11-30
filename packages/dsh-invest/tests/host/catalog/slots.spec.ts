@@ -38,7 +38,7 @@ describe('deriveCatalogSlots', () => {
     expect(slot?.needs).toEqual(['ticker', 'assetClass', 'name']);
   });
 
-  it('加密用 6h，并因湖默认 overlay', () => {
+  it('加密用 1 天，并因湖默认 overlay', () => {
     const [slot] = deriveCatalogSlots(manifest({
       id: 'binance',
       assetClass: 'crypto',
@@ -49,12 +49,27 @@ describe('deriveCatalogSlots', () => {
       }],
       facets: { catalog: { caps: {}, list: async () => [] } },
     }), ['spot'], { hasLake: true });
-    expect(slot?.cadence).toEqual({ kind: 'interval', softTtlMs: 6 * 3_600_000 });
+    expect(slot?.cadence).toEqual({ kind: 'interval', softTtlMs: 24 * 3_600_000 });
     expect(slot?.merge).toMatchObject({
       mode: 'overlay',
       allowAdd: false,
       fieldOrder: { status: ['lake:binance:spot'] },
     });
+  });
+
+  it('00:00–24:00 的连续市场不按收盘，走 1 天间隔', () => {
+    const [slot] = deriveCatalogSlots(manifest({
+      id: 'ecb.fx',
+      assetClass: 'fx',
+      markets: [{
+        family: 'fx',
+        display: { zh: '外汇', en: 'FX' },
+        symbols: ['EURUSD'],
+        clock: { timezone: 'UTC', sessions: [{ open: '00:00', close: '24:00' }] },
+      }],
+      facets: { catalog: { caps: {}, list: async () => [] } },
+    }), ['fx']);
+    expect(slot?.cadence).toEqual({ kind: 'interval', softTtlMs: 24 * 3_600_000 });
   });
 
   it('静态种子用 static', () => {
@@ -70,6 +85,6 @@ describe('deriveCatalogSlots', () => {
       facets: { catalog: { caps: {}, list: async () => [] } },
     }), ['prediction']);
     expect(slot?.limits).toMatchObject({ allowEmpty: true, minRows: 0 });
-    expect(slot?.cadence).toEqual({ kind: 'interval', softTtlMs: 3_600_000 });
+    expect(slot?.cadence).toEqual({ kind: 'interval', softTtlMs: 24 * 3_600_000 });
   });
 });

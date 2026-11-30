@@ -153,3 +153,38 @@ describe('catalog snapshot pinning', () => {
     expect(store.snapshot('sse:etf')?.generation).toBe(2);
   });
 });
+
+describe('catalog pending schedule', () => {
+  it('没有 generation 的 slot 也能落下重试点', () => {
+    const { store } = makeStore();
+    store.schedule('ccxt.bittrade:spot', {
+      state: 'failed',
+      nextRefreshAt: 42_000,
+      error: { code: 'upstream-error', message: 'empty', at: clock },
+    });
+    expect(store.slot('ccxt.bittrade:spot')).toMatchObject({
+      venue: 'ccxt.bittrade', market: 'spot', generation: 0, rows: 0, state: 'failed', nextRefreshAt: 42_000,
+    });
+    expect(store.due(42_000).map((one) => one.id)).toEqual(['ccxt.bittrade:spot']);
+    expect(store.nextDueAt()).toBe(42_000);
+    expect(store.snapshot('ccxt.bittrade:spot')).toBeUndefined();
+  });
+
+  it('占位行被第一次成功提交覆盖，且不产生 previous 代', () => {
+    const { store } = makeStore();
+    store.schedule('sse:etf', { state: 'failed', nextRefreshAt: 2_000 });
+    seed(store, [row('510050')], clock);
+    expect(store.slot('sse:etf')).toMatchObject({ generation: 1, rows: 1 });
+    expect(store.slot('sse:etf')?.previousGeneration).toBeUndefined();
+    expect(store.snapshot('sse:etf')?.generation).toBe(1);
+  });
+
+  it('nextRefreshAt 传 null 时清掉旧排期', () => {
+    const { store } = makeStore();
+    seed(store, [row('A')], clock);
+    store.schedule('sse:etf', { nextRefreshAt: 5_000 });
+    expect(store.slot('sse:etf')?.nextRefreshAt).toBe(5_000);
+    store.schedule('sse:etf', { nextRefreshAt: null });
+    expect(store.slot('sse:etf')?.nextRefreshAt).toBeUndefined();
+  });
+});

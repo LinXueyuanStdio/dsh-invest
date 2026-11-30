@@ -93,6 +93,18 @@ describe('catalog 的内置任务声明', () => {
     expect(children[1]?.status).toBe('active');
   });
 
+  it('首次刷新失败也落下次时点，不显示成没有排期', () => {
+    const at = Date.parse('2026-11-30T03:00:00Z');
+    const declaration = catalogScheduleDeclaration(catalogOf(
+      [decl('sse:equity', 'sse', 'equity')],
+      [slot({ id: 'sse:equity', generation: 0, rows: 0, state: 'failed', nextRefreshAt: at, lastError: { code: 'upstream-error', message: 'boom', at } })],
+    ));
+    const child = declaration.children?.()[0];
+    expect(child?.nextAt).toBe('2026-11-30T03:00:00.000Z');
+    expect(child?.detail).toEqual({ zh: '首次刷新失败', en: 'First refresh failed' });
+    expect(declaration.nextAt()).toBe('2026-11-30T03:00:00.000Z');
+  });
+
   it('存储不可用时 status 为 disabled', () => {
     const declaration = catalogScheduleDeclaration(catalogOf([], [], false));
     expect(declaration.status()).toBe('disabled');

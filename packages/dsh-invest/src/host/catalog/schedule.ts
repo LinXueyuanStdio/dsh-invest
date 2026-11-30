@@ -21,8 +21,8 @@ import type { CatalogService } from './service.ts';
 
 const TITLE: ScheduleDeclarationText = { zh: '目录自动更新', en: 'Catalog refresh' };
 const CADENCE: ScheduleDeclarationText = {
-  zh: '按市场节奏：收盘后 / 6 小时 / 1 小时 / 1 天',
-  en: 'Per market: after close / 6h / 1h / 1d',
+  zh: '按市场节奏：收盘后 / 1 天',
+  en: 'Per market: after close / 1d',
 };
 
 /** 节奏的展示文本。 */
@@ -58,6 +58,13 @@ function runOf(slot: CatalogSlotState | undefined): ScheduleDeclarationRun | und
 function childOf(declaration: CatalogSlotDecl, slot: CatalogSlotState | undefined): ScheduleDeclarationChild {
   const nextAt = instantOf(slot?.nextRefreshAt);
   const lastRun = runOf(slot);
+  const detail: ScheduleDeclarationText = slot === undefined
+    ? { zh: '等待首次刷新', en: 'Waiting for first refresh' }
+    : slot.generation <= 0
+      ? slot.state === 'failed'
+        ? { zh: '首次刷新失败', en: 'First refresh failed' }
+        : { zh: '等待首次刷新', en: 'Waiting for first refresh' }
+      : { zh: `${String(slot.rows)} 行`, en: `${String(slot.rows)} rows` };
   return {
     id: declaration.id,
     title: declaration.title,
@@ -65,9 +72,7 @@ function childOf(declaration: CatalogSlotDecl, slot: CatalogSlotState | undefine
     status: slot?.state === 'failed' ? 'error' : 'active',
     ...(nextAt === undefined ? {} : { nextAt }),
     ...(lastRun === undefined ? {} : { lastRun }),
-    ...(slot === undefined
-      ? { detail: { zh: '等待首次刷新', en: 'Waiting for first refresh' } }
-      : { detail: { zh: `${String(slot.rows)} 行`, en: `${String(slot.rows)} rows` } }),
+    detail,
   };
 }
 

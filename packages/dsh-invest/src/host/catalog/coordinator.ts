@@ -15,6 +15,7 @@ import type {
 import { CATALOG_BREAKER_BASE_MS, CATALOG_BREAKER_MAX_MS } from '../../shared/invest/catalog.ts';
 import type { FetchJson } from '../feed/index.ts';
 import type { CatalogArbiter } from './arbiter.ts';
+import { nextDailyAt } from './daily.ts';
 import type { CatalogEventHub } from './events.ts';
 import { prepareCatalog, type CatalogContribution } from './merge.ts';
 import type { CatalogSourceRegistry } from './sources.ts';
@@ -99,17 +100,14 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
     for (const resolve of set) resolve(snapshot);
   };
 
-  const nextAt = (slot: string, asOf: number): number | undefined => {
-    const decl = options.store.slot(slot);
-    if (decl === undefined) return undefined;
+  const nextAt = (slot: string, from: number): number | undefined => {
     const state = options.registry.slot(slot);
     if (state === undefined) return undefined;
-    if (state.cadence.kind === 'static' || state.cadence.kind === 'demand') return undefined;
-    const delay = state.cadence.kind === 'daily'
-      ? 24 * 60 * 60_000
-      : state.cadence.softTtlMs;
-    const jitter = Math.round(delay * 0.1 * (Math.random() * 2 - 1));
-    return asOf + delay + jitter;
+    const cadence = state.cadence;
+    if (cadence.kind === 'static' || cadence.kind === 'demand') return undefined;
+    if (cadence.kind === 'daily') return nextDailyAt(cadence, from);
+    const jitter = Math.round(cadence.softTtlMs * 0.1 * (Math.random() * 2 - 1));
+    return from + cadence.softTtlMs + jitter;
   };
 
   const readOne = async (source: CatalogSource, slot: string, workspace?: string): Promise<CatalogContribution> => {
@@ -228,7 +226,7 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
       });
       options.store.schedule(slot, {
         state: prepared.missing.length > 0 ? 'degraded' : 'active',
-        nextRefreshAt: nextAt(slot, primary.asOf),
+        nextRefreshAt: nextAt(slot, now()) ?? null,
       });
       const snapshot = options.store.snapshot(slot);
       publish({
@@ -259,7 +257,12 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
         .map(([slot, hint]) => ({ slot, workspace: hint.workspace, force: true })),
       ...[...due].map((slot) => ({ slot, workspace: lastWorkspace.get(slot), force: false })),
     ].slice(0, budget);
-    demand.clear();
+    /*
+     * 只清掉这一拍真跑了的 demand。之前整表 clear，超出 budget 的 slot 既没跑过、
+     * 也没有持久行（首次刷新失败后才写），于是永远不再进队列 —— 页面上就是
+     * 「等待首次刷新 / 当前没有排期」。
+     */
+    for (const job of jobs) demand.delete(job.slot);
     for (let at = 0; at < jobs.length; at += concurrency) {
       await Promise.all(jobs.slice(at, at + concurrency).map((job) =>
         refreshOne(job.slot, job.workspace, job.force)));

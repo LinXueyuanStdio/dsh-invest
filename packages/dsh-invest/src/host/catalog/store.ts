@@ -82,7 +82,7 @@ export interface CatalogCommitInput {
   readonly asOf: number;
   readonly rows: readonly CatalogRow[];
   readonly missing?: readonly CatalogField[];
-  readonly nextRefreshAt?: number;
+  readonly nextRefreshAt?: number | null;
 }
 
 /** 提交结果。 */
@@ -103,7 +103,8 @@ export interface CatalogStore {
   claim(slot: string, owner: string, ttlMs: number, now: number): boolean;
   release(slot: string, owner: string): void;
   commit(input: CatalogCommitInput): CatalogCommitResult;
-  schedule(slot: string, next: { nextRefreshAt?: number; state?: CatalogSlotState['state']; error?: CatalogError }): void;
+  /** 写下一代刷新点；行还不存在（首次刷新失败）时补一条没有 generation 的占位行。 */
+  schedule(slot: string, next: { nextRefreshAt?: number | null; state?: CatalogSlotState['state']; error?: CatalogError }): void;
   search(query: CatalogSearchQuery): CatalogPage;
   get(key: CatalogLookup): CatalogHit | undefined;
   snapshot(slot: string): CatalogSnapshot | undefined;
@@ -599,7 +600,11 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       if (bytes > input.slot.limits.maxBytes) throw new CatalogStoreError('too-large', '目录体积超上限');
 
       const current = slotRow(database, input.slot.id);
-      const previous = current?.['generation'] === undefined ? undefined : Number(current['generation']);
+      const previousGeneration = current?.['generation'] === undefined
+        ? 0
+        : Number(current['generation']);
+      // 占位行（首次刷新失败）没有可归档的一代。
+      const previous = previousGeneration > 0 ? previousGeneration : undefined;
       if (current !== undefined && archivePrevious(input.slot.id, now()) === false) {
         throw new CatalogStoreError('cold-unavailable', '冷库归档失败');
       }
@@ -724,7 +729,27 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       if (next.error !== undefined) { fields.push('last_error = ?'); args.push(jsonOf(next.error)); }
       if (fields.length === 0) return;
       args.push(slot);
-      database.prepare(`UPDATE slot SET ${fields.join(', ')} WHERE id = ?`).run(...args);
+      const updated = database.prepare(`UPDATE slot SET ${fields.join(', ')} WHERE id = ?`).run(...args);
+      if (Number(updated.changes) > 0) return;
+      /*
+       * 首次刷新失败时还没有 generation，`slot` 行不存在；只 UPDATE 就等于什么都没写，
+       * 于是 `due` / `nextDueAt` / 页面声明都看不到这个 slot，它会永远停在「等待首次刷新」
+       * 且不再重试。这里补一条 generation 0 的占位行；提交成功后 ON CONFLICT 会覆盖它。
+       */
+      const separator = slot.indexOf(':');
+      const venue = separator < 0 ? slot : slot.slice(0, separator);
+      const market = separator < 0 ? '' : slot.slice(separator + 1);
+      database.prepare(
+        `INSERT OR IGNORE INTO slot
+          (id, venue, market, generation, source, contributors, missing,
+           as_of, indexed_at, rows, bytes, digest, state, next_refresh_at, last_error)
+         VALUES (?, ?, ?, 0, '', '[]', '[]', 0, ?, 0, 0, '', ?, ?, ?)`,
+      ).run(
+        slot, venue, market, now(),
+        next.state ?? 'failed',
+        next.nextRefreshAt ?? null,
+        next.error === undefined ? null : jsonOf(next.error),
+      );
     },
     search(query) {
       const database = hotDb();
@@ -834,7 +859,8 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
     },
     snapshot(slot) {
       const state = this.slot(slot);
-      if (state === undefined) return undefined;
+      // generation 0 是「首次刷新失败」的占位行：没有可读的一代，不能当快照交出去。
+      if (state === undefined || state.generation <= 0) return undefined;
       const store = this;
       return {
         slot,

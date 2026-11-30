@@ -55,6 +55,24 @@ describe('provideVenue(s)', () => {
     single();
     expect(runtime.ids()).toEqual([]);
   });
+  it('批量注册也挂上 catalog 切面，撤销时一并撤掉', () => {
+    const attached: string[] = [];
+    const detached: string[] = [];
+    const runtime = createInvestRuntime({
+      taken: () => [],
+      catalogSink: (registration) => {
+        attached.push(registration.manifest.id);
+        return () => { detached.push(registration.manifest.id); };
+      },
+    });
+    const dispose = runtime.provideVenues([
+      sampleManifest(),
+      sampleManifest({ id: 'b', display: { zh: 'B', en: 'B' } }),
+    ]);
+    expect(attached).toEqual(['sse', 'b']);
+    dispose();
+    expect(detached).toEqual(['b', 'sse']);
+  });
   it('批量内部撞 id → duplicate-venue，且一条都不注册', () => {
     const runtime = harness();
     expect(codeOf(() => runtime.provideVenues([sampleManifest(), sampleManifest()]))).toBe('duplicate-venue');
