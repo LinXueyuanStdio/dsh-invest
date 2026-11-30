@@ -115,7 +115,7 @@ export const TOOL_NAME = 'invest_action';
 export const TOOL_DESCRIPTION =
   '调用 dsh-invest 的一个动作或元操作。参数只有 name 与 args。\n'
   + '1) 元操作(只发现,不执行):\n'
-  + '· list_actions —— 列出动作名/title/side/class/args schema;args.query 按名称或标题过滤,args.auto_open_path 把面板停在 chart / watchlist / strategy 或插件页。没有页面时也返回清单,并在 reminder 里说明原因。\n'
+  + '· list_actions —— 列出动作名/title/side/class/args schema;args.query 按名称或标题过滤,args.auto_open_path 把面板停在 chart / watchlist / strategy 或插件页。没有页面时也返回清单,并在 reminder 里说明原因;客户端动作只在画着本会话的页面 ready 后出现。\n'
   + '· view_action —— 读一个动作的完整参数 schema、示例与副作用;args.name 是动作名(如 chart.run_script)。清单被截断或参数不确定时先查它。\n'
   + '2) 其余 name 都是正常动作调用:args 按该动作的 schema 填;先 list_actions / view_action 查清楚,不要猜参数名。\n'
   + '执行面:动作默认在后台执行,不需要打开面板。class=render(截图类)必须由画着本会话的页面执行;class=display 只把结果建议到某个页面。\n'
