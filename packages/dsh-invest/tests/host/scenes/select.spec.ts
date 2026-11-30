@@ -292,4 +292,26 @@ describe('select', () => {
       12,
     );
   });
+
+  it('prior 放大 utility，不改 tie-break', () => {
+    const now = 10 * MINUTE;
+    const samples = Array.from({ length: 3 }, (_, i) => ok(now - (i + 1) * SECOND, 100));
+    const decision = select(
+      [
+        cand('a', 1, samples, { prior: 0.5 }),
+        cand('b', 2, samples, { prior: 1 }),
+      ],
+      ctx(now),
+    );
+    expect(decision?.source).toBe('b');
+  });
+
+  it('prior 缺省为 1', () => {
+    const now = 10 * MINUTE;
+    const samples = Array.from({ length: 3 }, (_, i) => ok(now - (i + 1) * SECOND, 100));
+    const decision = select([cand('a', 1, samples)], ctx(now));
+    expect(decision?.candidates[0]?.utility)
+      .toBeCloseTo(scoreOf(samples, now, 2_000).utility, 12);
+  });
 });
+

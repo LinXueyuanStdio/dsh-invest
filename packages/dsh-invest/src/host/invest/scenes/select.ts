@@ -40,6 +40,8 @@ export interface CandidateInput {
   readonly order: number;
   /** 该候选的全部样本。 */
   readonly samples: readonly SceneSample[];
+  /** 质量先验乘子（catalog 用）；缺省 1，不改变 scene 的原有行为。 */
+  readonly prior?: number;
   /** 硬熔断截止时刻（epoch ms）；未熔断时省略。 */
   readonly breakerUntil?: number;
   /** 软降级截止时刻；未降级时省略。 */
@@ -204,7 +206,17 @@ function viewOf(candidate: CandidateInput, context: SelectContext): CandidateVie
   }
   const blocked = (candidate.breakerUntil ?? Number.NEGATIVE_INFINITY) > context.now
     || (candidate.demoteUntil ?? Number.NEGATIVE_INFINITY) > context.now;
-  return { ...score, source: candidate.source, order: candidate.order, blocked, lastAttemptAt };
+  const prior = Number.isFinite(candidate.prior) && (candidate.prior ?? 0) > 0
+    ? candidate.prior!
+    : 1;
+  return {
+    ...score,
+    utility: score.utility * prior,
+    source: candidate.source,
+    order: candidate.order,
+    blocked,
+    lastAttemptAt,
+  };
 }
 
 /** utility 降序 → 先验顺序 → source。 */
