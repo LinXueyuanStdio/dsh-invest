@@ -43,9 +43,7 @@ import {
   type StrategyFiles,
   type NavPoint,
   type Allocation,
-  allocationKey,
   checkAllocations,
-  parseAllocation,
   type NavFill,
   type NavMark,
   navSeries,
@@ -63,7 +61,8 @@ import type { EgressFetch, EgressResponse } from '../feed/egress.ts';
 import { probeEgressIp, type EgressProbe } from './egress.ts';
 import { createAdmissionGate, type WakeupSink } from './admission.ts';
 import { createApprovalQueue, type ApprovalQueue, type StoredApproval } from './approval-queue.ts';
-import { createCollectionStore, type CollectionStore } from './collection-store.ts';
+import type { CollectionStore } from './collection-store.ts';
+import { createTradingStores, type TradingStores } from './trading-stores.ts';
 import { modeOfExecutorId, createExecutorRegistry, type ExecutorRegistry, type TradingExecutor } from './executors.ts';
 import { createFileStore, listDirsOrEmpty, type FileStore } from './file-store.ts';
 import { replayFills } from './fill-replay.ts';
@@ -307,6 +306,8 @@ export interface TradingRuntimeOptions {
   readonly wakeup?: () => WakeupSink | undefined;
   /** 共享执行器注册表；缺省时每个 runtime 自己建一个（测试/单工作区）。 */
   readonly executors?: ExecutorRegistry;
+  /** 共享的账户/策略/归因表；缺省时按 root 现建一份（测试/单运行时）。 */
+  readonly stores?: TradingStores;
   /** host 侧账户采样间隔（毫秒）；缺省 60_000。0 或负数表示不采样（测试用）。 */
   readonly sampleIntervalMs?: number;
   /** 共享风控规则注册表；缺省时每个 runtime 自己建一个并注入内置规则。 */
@@ -481,24 +482,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   const now = options.now ?? (() => Date.now());
   const root = options.root;
   const store: FileStore = createFileStore({ root });
-  const accounts = createCollectionStore({
-    file: join(root, 'accounts.json'),
-    key: 'accounts',
-    parse: parseAccount,
-    idOf: (account) => account.id,
-  });
-  const strategies = createCollectionStore({
-    file: join(root, 'strategies.json'),
-    key: 'strategies',
-    parse: parseStrategy,
-    idOf: (strategy) => strategy.id,
-  });
-  const allocations = createCollectionStore<Allocation>({
-    file: join(root, 'allocations.json'),
-    key: 'allocations',
-    parse: parseAllocation,
-    idOf: allocationKey,
-  });
+  const { accounts, strategies, allocations } = options.stores ?? createTradingStores({ root });
   /*
    * 待审批属于某条 Executor Session，`approvals.json` 落在那个 Executor Session 的目录里；队列本身仍是
    * 工作区级的（inbox 要跨 Executor Session 列出「现在有什么等人处理」）。
