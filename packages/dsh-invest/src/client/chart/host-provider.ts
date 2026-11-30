@@ -712,9 +712,9 @@ export function createHostProvider(
       const mapped: SymbolDescriptor[] = [];
       let offset = 0;
       for (;;) {
-        // `/data/:venue/symbols` 分页:全量目录十几万行,一次拉完浏览器放不下。
+        // 目录分页:全量目录十几万行,一次拉完浏览器放不下。两条路由同一套参数。
         const url = routerPath
-          ? `${ROUTE_PREFIX}/router/catalog?venue=${encodeURIComponent(venueId)}`
+          ? `${ROUTE_PREFIX}/router/catalog?venue=${encodeURIComponent(venueId)}&limit=${SYMBOLS_PAGE_LIMIT}&offset=${offset}`
           : `${ROUTE_PREFIX}/data/${encodeURIComponent(venueId)}/symbols?limit=${SYMBOLS_PAGE_LIMIT}&offset=${offset}`;
         const response = await doFetch(url, { method: 'GET', headers: withSessionHeader() });
         const body = await bodyOf(response);
@@ -746,7 +746,6 @@ export function createHostProvider(
           }
           mapped.push(descriptor);
         }
-        if (routerPath) break;
         const next = (payload as Record<string, unknown>)['nextOffset'];
         const nextOffset = typeof next === 'number' && Number.isFinite(next) ? next : null;
         if (nextOffset === null || nextOffset <= offset || nextOffset >= SYMBOLS_CLIENT_MAX) break;

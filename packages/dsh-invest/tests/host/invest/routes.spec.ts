@@ -100,6 +100,21 @@ describe('handleRouterRoute', () => {
     expect(captured.statusCode).toBe(200);
   });
 
+  it('catalog: 分页 limit/offset，data 里回 total/nextOffset', async () => {
+    const { res, captured } = fakeRes();
+    const rows = Array.from({ length: 5 }, (_, index) => ({ ticker: `T${String(index)}` }));
+    const router = { catalog: async () => ok({ venues: ['sse'], rows }) } as unknown as InvestRouter;
+    await handleRouterRoute({ url: '/router/catalog?venue=sse&limit=2&offset=2' }, res, router);
+    const body = JSON.parse(captured.body) as {
+      data: { rows: Array<{ ticker: string }>; total: number; offset: number; limit: number; nextOffset: number | null };
+    };
+    expect(body.data.rows.map((row) => row.ticker)).toEqual(['T2', 'T3']);
+    expect(body.data.total).toBe(5);
+    expect(body.data.offset).toBe(2);
+    expect(body.data.limit).toBe(2);
+    expect(body.data.nextOffset).toBe(4);
+  });
+
   it('quote: instrument 必填，200 + JSON', async () => {
     const { res, captured } = fakeRes();
     const router = {
