@@ -432,6 +432,16 @@ describe('invest 注册面', () => {
     fake.disposeAll();
   });
 
+  it('provides investSchedule with list/detail', () => {
+    const fake = fakeCtx(false);
+    apply(fake as never);
+    expect(fake.provided).toContain('investSchedule');
+    const scheduler = fake.services.get('investSchedule') as { list(): unknown[]; detail(id: string): unknown };
+    expect(scheduler.list()).toEqual([]);
+    expect(scheduler.detail('missing')).toBeUndefined();
+    fake.disposeAll();
+  });
+
   it('/health 带上 Hub 统计（/router/hub 之外的诊断入口）', async () => {
     const fake = fakeCtx(false);
     apply(fake as never);
