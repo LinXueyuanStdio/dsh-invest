@@ -71,7 +71,7 @@ Hub 的物理连接键是 `slotKey = workspace + venue + connKey`（`hub/slots.t
 |---|---|---|---|
 | 场景 id，如 `market:index-valuation` | 应用插件 `provideScene` + provider `provideSceneBinding` | dataset id，如 `lixinger:index-valuation` | `DatasetHub` / mux `dataset` kind（key 带 `scene: true`） |
 | `bars:history:<plane>` | 核心内建（`bars-selection.ts`）；分组由 provider 的 `history.caps.planes` 声明，缺省是市场键 | venue id（`synthetic` 的不进平面） | `Router.tryBars` |
-| `detail:<section>` | 核心内建（`detail/selection.ts:74-87`） | detail provider id | `DetailService.read` |
+| `detail:<section>:<plane>`，如 `detail:news:crypto:spot` | 核心内建（`detail/selection.ts`）；plane 由 detail 切面的 `caps.planes` / `planeOf` 声明 | `<venue>:<section>`，如 `coindesk:news` | `DetailService.read` |
 
 打分与选择（`scenes/score.ts`、`scenes/select.ts`、`scenes/arbiter.ts`）：
 
@@ -456,7 +456,7 @@ topic 账本、`DatasetHub` 的 source 账本是同构的。D-66 已把它记为
 ### 8.4 判据
 
 一个「原子」应该同时满足：**一个稳定身份、一个稳定载荷契约、一种投递语义、一个
-owner**。`detail:<section>` 今天满足身份 / 投递 / owner，缺的是 per-section 的载荷
+owner**。`detail:<section>[:<plane>]` 今天满足身份 / 投递 / owner，缺的是 per-section 的载荷
 契约与目录；所以该补的是**契约粒度**，不是把 `DetailService` 拆掉。
 
 如果目标是「统一 kind 分类」，更自然的轴不是「分子/原子」，而是 **stream vs read**：

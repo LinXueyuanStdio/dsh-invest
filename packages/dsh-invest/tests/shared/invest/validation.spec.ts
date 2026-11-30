@@ -82,6 +82,17 @@ describe('validateManifest', () => {
     expect(codeOf(() => validateManifest(sampleManifest({
       facets: { detail: detail(['quotes'], { quotes: profile }) as never },
     })))).toBe('invalid-manifest');
+    // 平面直接拼进场景 id：空数组与非法形状都要在注册期拒绝。
+    const withPlanes = (planes: readonly string[]) => sampleManifest({
+      facets: { detail: { ...detail(['profile'], { profile }), caps: { sections: ['profile'], planes } } as never },
+    });
+    expect(() => validateManifest(withPlanes(['stock:cn']))).not.toThrow();
+    expect(codeOf(() => validateManifest(withPlanes([])))).toBe('invalid-manifest');
+    expect(codeOf(() => validateManifest(withPlanes(['stock cn'])))).toBe('invalid-manifest');
+    // planeOf 给了就必须是函数。
+    expect(codeOf(() => validateManifest(sampleManifest({
+      facets: { detail: { ...detail(['profile'], { profile }), planeOf: 'stock:cn' } as never },
+    })))).toBe('invalid-manifest');
   });
 
   it('lake 切面：caps 必须自洽；lake-only 需要 backfillOnly', () => {

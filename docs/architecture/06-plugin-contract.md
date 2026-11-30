@@ -386,8 +386,12 @@ const myVenue: VenueManifest = {
   markets: [],                         // detail-only；有行情时照常声明 markets
   facets: {
     detail: {
-      caps: { sections: ['news', 'profile'] },
+      // planes 是场景平面（`stock:cn` / `crypto:spot`），不是 manifest 的市场轴：
+      // 同一份资讯可以服务多个市场，所以它在 provider 上声明。
+      caps: { sections: ['news', 'profile'], planes: ['stock:cn'] },
       priority: 100,                   // 同一 section 多个 provider 时小的先；不合并
+      // 一个源覆盖多个平面时按标的解析；缺省 = caps.planes 的唯一值。
+      planeOf: ({ symbol }) => symbol.startsWith('6') ? 'stock:cn' : 'etf:cn',
       accepts: ({ venue, symbol }) => venue === 'my-plugin' && symbol !== '',   // 字段是 symbol
       async profile(query, ports) {
         const { status, body } = await ports.fetchJson('https://…');
@@ -411,8 +415,11 @@ export function apply(ctx) {
 
 ```ts
 export interface DetailFacet {
-  readonly caps: { readonly sections: readonly DetailSection[] }; // news | announcements | profile
+  // sections: news | announcements | profile
+  // planes: 场景平面；缺省 = 不分面（旧 provider 落在 detail:<section>）
+  readonly caps: { readonly sections: readonly DetailSection[]; readonly planes?: readonly string[] };
   readonly priority?: number;
+  planeOf?(ref: DetailTarget): string | undefined; // 缺省 = caps.planes 的唯一值
   accepts(ref: DetailTarget): boolean; // DetailTarget = { venue, symbol }；纯函数
   news?(q: DetailQuery, ports: DetailPorts): Promise<DetailResult<NewsFeed>>;
   announcements?(q: DetailQuery, ports: DetailPorts): Promise<DetailResult<NewsFeed>>;
@@ -433,6 +440,15 @@ export interface DetailFacet {
 
 同一个 section 多个 provider 时，核心按 `priority` 升序回退；**不合并**。需要聚合的
 源在 provider 内部自己聚合。缓存 TTL：`news 60s / announcements 5min / profile 10min`；失败不缓存。
+
+**场景按 section × 平面拆开**，读路径也是同一把尺子：
+
+- 候选身份是 `<venue>:<section>`（`eastmoney.sh.stock:news` / `coindesk:news`）；
+  一个 manifest 的 news / announcements / profile 投影成三个独立候选。
+- 场景 id 是 `detail:<section>:<plane>`（`detail:news:stock:cn` /
+  `detail:news:crypto:spot`）；没有声明平面的旧 provider 才落到 `detail:<section>`。
+- 平面由读路径的候选自报（`planeOf` 优先，其次唯一 `caps.planes`）；同一
+  `(scene, source)` 的样本与熔断因此不会跨市场混算。
 面板与 agent 读的是同一条流水线：`detail.read`（`news` / `announcements` / `profile`）与
 `detail.providers` 已进动作面，所以 provider 不需要为「给 agent 用」再开一条接口。
 非 A 股 provider 的扩展交接单见

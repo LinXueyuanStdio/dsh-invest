@@ -171,7 +171,7 @@ function detailOf(options: FmpVenueOptions): DetailFacet {
     warn: (message: string) => console.warn(`[dsh-invest-provider-fmp] ${message}`),
   });
   return {
-    caps: { sections: ['profile', 'news'] },
+    caps: { sections: ['profile', 'news'], planes: ['stock:us'] },
     priority: provider.priority ?? 100,
     accepts: (ref) => provider.accepts({ venue: ref.venue, ticker: ref.symbol }),
     profile: (q, port) => provider.profile!(q, shim(port)),
@@ -275,7 +275,8 @@ function dailyManifest(options: FmpVenueOptions, venue: ReturnType<typeof create
     facets: {
       catalog: catalogOf(venue),
       history: historyOf(venue),
-      detail: detailOf(options),
+      // 资讯只有一份：日线变体与主 venue 共用同一个详情源（`fmp` 的 accepts
+      // 也收 `fmp-1d`），这里再注册一次会在场景里出现两个候选。
       execution: fmpExecutionFacet('fmp', 'stock', (mode) => `${mode}:fmp:us-stock:1d`, '1d'),
     },
   };

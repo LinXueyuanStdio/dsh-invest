@@ -58,6 +58,7 @@ import {
   isPerpTicker,
   isSpotTicker,
   marketOfSeries,
+  marketOfTicker,
   upstreamSymbolOf,
 } from './market.ts';
 
@@ -450,8 +451,10 @@ function testnetStream(): StreamFacet {
 function detailOf(venueId: string): DetailFacet {
   const provider = binanceDetailProvider();
   return {
-    caps: { sections: ['news', 'profile'] },
+    caps: { sections: ['news', 'profile'], planes: ['crypto:spot', 'crypto:perp'] },
     priority: provider.priority ?? 100,
+    // ticker 自带市场（`linear-usdt:` 前缀或 `:USDT` 结算段）；没有时是现货。
+    planeOf: (ref) => marketOfTicker(ref.symbol) === SPOT_MARKET ? 'crypto:spot' : 'crypto:perp',
     accepts: (ref) => ref.venue === venueId && provider.accepts({ venue: ref.venue, ticker: ref.symbol }),
     profile: (q, ports) => provider.profile!(q, ports),
     news: (q, ports) => provider.news!(q, ports),
@@ -577,7 +580,9 @@ function testnetManifest(): VenueManifest {
       history: venueHistory(TESTNET_VENUE),
       snapshot: venueSnapshot(TESTNET_VENUE),
       quote: quoteOf(venueSnapshot(TESTNET_VENUE)),
-      detail: detailOf(SOURCE_IDS.testnet),
+      // 测试网不注册详情：资讯/币种资料是真实市场的，把它列进场景会和真实源
+      // 抢同一个候选位（测试网 ticker 也读不到真实资讯）。测试网标的仍可由
+      // coindesk / theblock / coingecko 的 detail 切面服务。
       stream: testnetStream(),
     },
   };

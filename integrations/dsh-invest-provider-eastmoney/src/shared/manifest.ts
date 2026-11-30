@@ -9,7 +9,7 @@
  */
 
 import type { DetailFacet, LakeFacet, VenueManifest } from 'dsh-invest';
-import { eastmoneyDetailProvider } from '../host/detail.ts';
+import { eastmoneyDetailPlaneOf, eastmoneyDetailProvider } from '../host/detail.ts';
 import { createEastmoneyOrderBookStream } from '../host/orderbook-stream.ts';
 import { createEastmoneyQuoteFacet } from '../host/datasets.ts';
 import { eastmoneyExecutionFacet } from '../host/execution.ts';
@@ -29,8 +29,9 @@ import { eastmoneyOverseasManifests } from './overseas-manifest.ts';
 export function eastmoneyDetailFacet(): DetailFacet {
   const provider = eastmoneyDetailProvider();
   return {
-    caps: { sections: ['news', 'profile'] },
+    caps: { sections: ['news', 'profile'], planes: ['stock:cn', 'etf:cn'] },
     priority: provider.priority ?? 100,
+    planeOf: (ref) => eastmoneyDetailPlaneOf(ref),
     accepts: (ref) => provider.accepts({ venue: ref.venue, ticker: ref.symbol }),
     news: (query, ports) => provider.news!(query, ports),
     profile: (query, ports) => provider.profile!(query, ports),

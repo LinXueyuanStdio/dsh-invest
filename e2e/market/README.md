@@ -29,6 +29,6 @@
 
 版式不变量（粘滞/视差/只有一根纵向滚动条）与分类覆盖矩阵见
 [`docs/market/13-market-layout.md`](../../docs/market/13-market-layout.md)。
-| US-17e | 打开行情页后读 `/dsh-invest/scenes`；排除 A 股指数主源再读 | 场景包含 `market:global` / `market:a-share-indices` / `detail:news` / `bars:history*`；`mode=auto`；排除后该候选 `excluded=true` 且 `next` 换人；结束时还原 | — |
+| US-17e | 打开行情页后读 `/dsh-invest/scenes`；排除 A 股指数主源再读 | 场景包含 `market:global` / `market:a-share-indices` / `detail:news:stock:cn` / `detail:news:crypto:spot` / `bars:history*`；`mode=auto`；排除后该候选 `excluded=true` 且 `next` 换人；结束时还原 | — |
 | US-17f | 没有估值 Token（Lixinger/TuShare）时打开 A 股「大盘」 | 估值 scene 的候选都未配置，整段不渲染；指数/脉搏/资金照常 | — |
 | US-17g | 先在无 Token 下打开 A 股「大盘」，再通过 provider 配置只写 TuShare Token（本地替身） | 写前估值段不出现；写后不刷新页面，估值段出现并显示替身 PE | `market-valuation-tushare.png` |

@@ -275,7 +275,7 @@ interface Entry {
   readonly venue: Venue | undefined;
   /** 注册时算好；`venues()` 直接返回它，避免每次重算与投影漂移。 */
   readonly info: VenueInfo;
-  readonly detail: DetailProvider | undefined;
+  readonly details: readonly DetailProvider[];
   readonly lakeFactory: ManifestLakeFactory | undefined;
   readonly executors: readonly ExecutorFactory[];
   readonly adapter: ExchangeAdapter | undefined;
@@ -420,7 +420,12 @@ function snapshotManifest(manifest: VenueManifest): VenueManifest {
         : {
           detail: {
             ...manifest.facets.detail,
-            caps: { sections: [...manifest.facets.detail.caps.sections] },
+            caps: {
+              sections: [...manifest.facets.detail.caps.sections],
+              ...(manifest.facets.detail.caps.planes === undefined
+                ? {}
+                : { planes: [...manifest.facets.detail.caps.planes] }),
+            },
           },
         }),
       ...(manifest.facets.history === undefined
@@ -538,8 +543,8 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
         marketKeys: one.marketKeys,
         venue: projectVenue(manifest, options.venueReadHooks),
         info: projectVenueInfo(manifest),
-        detail: manifest.facets.detail === undefined
-          ? undefined
+        details: manifest.facets.detail === undefined
+          ? []
           : projectDetail(manifest, manifest.facets.detail, options.venueReadHooks),
         lakeFactory: manifest.facets.lake === undefined
           ? undefined
@@ -716,8 +721,8 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
           marketKeys: validated.marketKeys,
           venue: projectVenue(manifest, options.venueReadHooks),
           info: projectVenueInfo(manifest),
-          detail: manifest.facets.detail === undefined
-            ? undefined
+          details: manifest.facets.detail === undefined
+            ? []
             : projectDetail(manifest, manifest.facets.detail, options.venueReadHooks),
           lakeFactory: manifest.facets.lake === undefined
             ? undefined
@@ -823,7 +828,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
     },
 
     detailProviders() {
-      return [...entries.values()].flatMap((entry) => entry.detail === undefined ? [] : [entry.detail]);
+      return [...entries.values()].flatMap((entry) => entry.details);
     },
 
     lakeFactories() {

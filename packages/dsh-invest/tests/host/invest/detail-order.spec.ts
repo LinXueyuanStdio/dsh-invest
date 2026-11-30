@@ -27,6 +27,7 @@ describe('orderDetailProviders 与手动指定', () => {
   it('没有 pin 时按 order 重排，未返回的补在后面', () => {
     const ordered = orderDetailProviders(
       'news',
+      undefined,
       [provider('a'), provider('b')],
       selectionOf(['b']),
       { topic: 't' },
@@ -37,6 +38,7 @@ describe('orderDetailProviders 与手动指定', () => {
   it('pin 生效时只给 pin 的候选', () => {
     const ordered = orderDetailProviders(
       'news',
+      undefined,
       [provider('a'), provider('b')],
       selectionOf(['b'], 'b'),
       { topic: 't' },
@@ -47,6 +49,7 @@ describe('orderDetailProviders 与手动指定', () => {
   it('pin 的源冷却中（order 为空）时返回空，不退回其余候选', () => {
     const ordered = orderDetailProviders(
       'news',
+      undefined,
       [provider('a'), provider('b')],
       selectionOf([], 'b'),
       { topic: 't' },

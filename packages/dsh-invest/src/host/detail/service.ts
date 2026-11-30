@@ -14,6 +14,8 @@ import { describeError } from '../../shared/errors.ts';
 import { isNeutralSceneCode, type SceneSample } from '../../shared/invest/scene.ts';
 import { createLru, type Lru } from '../feed/lru.ts';
 import {
+  detailPlaneOf,
+  detailSceneOf,
   noteDetailAttempt,
   noteDetailIncumbent,
   orderDetailProviders,
@@ -251,10 +253,15 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
        * 详情场景是 core-owned：候选来自 manifest 的 detail 切面，不新增 binding。
        * `profile` 是合并式，顺序仍按 priority；其余 section 交给仲裁器重排并记账。
        */
-      const topic = `detail:${section}:${query.venue}:${query.ticker}:${workspaceKeyOf(hints)}`;
+      // 平面由候选自报（ticker 带市场时能分出 A 股/ETF、现货/永续）；未知时落到
+      // 未分平面的旧 id。它必须在记账前确定 —— 场景 id 与样本键都按它分。
+      const plane = detailPlaneOf(candidates, { venue: query.venue, ticker: query.ticker });
+      const scene = detailSceneOf(section, plane);
+      const topic = `detail:${section}${plane === undefined ? '' : `:${plane}`}`
+        + `:${query.venue}:${query.ticker}:${workspaceKeyOf(hints)}`;
       const ordered = MERGED_SECTIONS.has(section)
         ? candidates
-        : orderDetailProviders(section, candidates, deps.selection, {
+        : orderDetailProviders(section, plane, candidates, deps.selection, {
             topic,
             ...(typeof hints.workspace === 'string' ? { workspace: hints.workspace } : {}),
           });
@@ -281,7 +288,7 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
           });
         } catch (error) {
           const at = now();
-          noteDetailAttempt(section, provider.id, {
+          noteDetailAttempt(section, plane, provider.id, {
             at: started,
             ms: Math.max(0, at - started),
             outcome: 'error',
@@ -309,6 +316,7 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
         };
         noteDetailAttempt(
           section,
+          plane,
           provider.id,
           sample,
           deps.selection,
@@ -332,8 +340,8 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
             continue;
           }
           noteDetailIncumbent(topic, provider.id, deps.selection);
-          if (failedSource !== undefined && failedSource !== provider.id) {
-            deps.selection?.failover?.(`detail:${section}`, failedSource, provider.id, failoverCode ?? 'error');
+          if (failedSource !== undefined && failedSource !== provider.id && scene !== undefined) {
+            deps.selection?.failover?.(scene.id, failedSource, provider.id, failoverCode ?? 'error');
           }
           const response: DetailResponse<unknown> = {
             ok: true,

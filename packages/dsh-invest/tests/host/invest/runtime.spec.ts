@@ -189,7 +189,7 @@ describe('provideVenue(s)', () => {
     };
     const handle = runtime.provideVenue(sampleManifest({ id: 'news', display: { zh: '资讯', en: 'News' }, markets: [], facets }));
     expect(runtime.venues()).toEqual([]);
-    expect(runtime.detailProviders().map((one) => one.id)).toEqual(['news:detail']);
+    expect(runtime.detailProviders().map((one) => one.id)).toEqual(['news:news']);
     expect(runtime.stats()).toMatchObject({ venues: 0, facets: { detail: 1 }, detailProviders: 1 });
     expect(runtime.sources().map((one) => one.id)).toEqual(['news']);
     handle();
@@ -247,7 +247,7 @@ describe('provideVenue(s)', () => {
       },
     });
     const handle = runtime.provideVenue(withDetail('一'));
-    expect(runtime.detailProviders().map((one) => one.id)).toEqual(['sse:detail']);
+    expect(runtime.detailProviders().map((one) => one.id)).toEqual(['sse:profile']);
     handle.replace(withDetail('二'));
     expect(runtime.detailProviders()).toHaveLength(1);
     expect(runtime.detailProviders()[0]!.label.zh).toBe('二');

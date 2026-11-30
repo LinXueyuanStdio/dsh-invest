@@ -346,7 +346,7 @@ export function fmpDetailProvider(options: FmpDetailOptions): DetailProvider {
     id: 'fmp:stock',
     label: DETAIL_LABEL,
     priority: 100,
-    accepts: ({ venue, ticker }) => venue === 'fmp' && fmpSymbolOf(ticker) !== undefined,
+    accepts: ({ venue, ticker }) => (venue === 'fmp' || venue === 'fmp-1d') && fmpSymbolOf(ticker) !== undefined,
 
     async profile(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<ProfileDocument>> {
       const symbol = fmpSymbolOf(query.ticker);

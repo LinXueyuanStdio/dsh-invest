@@ -66,7 +66,7 @@ function firstOf(items: readonly NewsItem[]): NewsItem {
 describe('provider 形状', () => {
   test('id / label / priority,只提供 news', () => {
     const detail = provider();
-    // 核心把 manifest 的 detail 切面投影成 `<manifest.id>:detail`。
+    // 核心把 manifest 的 detail 切面按 section 投影成 `<venue>:<section>`；这里是直连 provider 的 id。
     expect(detail.id).toBe(`${VENUE_ID}:detail`);
     expect(detail.id).toBe('coindesk:detail');
     expect(detail.label).toEqual(DETAIL_LABEL);
