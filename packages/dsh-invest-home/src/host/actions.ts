@@ -246,11 +246,20 @@ const LIST_ARGS = { type: 'object', properties: {} } as const;
  * @param service - 宿主卡片服务(DB + 目录 + 通知)。
  * @returns 幂等撤销函数:撤销时三条一起摘掉,不动别人注册的动作。
  */
+
+/** 旧核心没有 describe 时跳过工具描述说明。 */
+function describeGroup(registry: ActionRegistry, id: string, text: string): (() => void) | undefined {
+  const face = registry as { describe?: (id: string, text: string) => () => void };
+  return typeof face.describe === 'function' ? face.describe(id, text) : undefined;
+}
+
 export function registerHomeCardActions(
   registry: ActionRegistry,
   service: InvestHomeCardsService,
 ): () => void {
   const disposers: Array<() => void> = [];
+  const hint = describeGroup(registry, 'home', '首页卡片:home.cards.*;调整卡片面与顺序,display 动作,结果在首页看。');
+  if (hint !== undefined) disposers.push(hint);
 
   const list: InvestAction = {
     name: 'home.cards.list',

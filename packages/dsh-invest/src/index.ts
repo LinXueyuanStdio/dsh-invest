@@ -4877,6 +4877,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    */
   ctx.effect(() => {
     const disposers = [
+      hostActions.describe(
+        'backtest',
+        '回测:backtest.run / backtest.engines / backtest.estimate;先 engines 看覆盖的数据源,再 run。',
+      ),
       hostActions.register({
     name: 'backtest.run',
     side: 'host',

@@ -200,10 +200,19 @@ const DISPLAY_AT = 'canvas';
  * @param deps - 存储与工作区兜底。
  * @returns 幂等撤销函数。
  */
+
+/** 旧核心没有 describe 时跳过工具描述说明。 */
+function describeGroup(registry: ActionRegistry, id: string, text: string): (() => void) | undefined {
+  const face = registry as { describe?: (id: string, text: string) => () => void };
+  return typeof face.describe === 'function' ? face.describe(id, text) : undefined;
+}
+
 export function registerCanvasActions(registry: ActionRegistry, deps: CanvasActionDeps): () => void {
   const env = deps.env ?? (() => process.env['DSH_INVEST_WORKSPACE']);
   const store = deps.store;
   const disposers: Array<() => void> = [];
+  const hint = describeGroup(registry, 'canvas', '画布:canvas.*;先 canvas.get 读 revision,再 apply_ops;卡片操作走 canvas.*_card。');
+  if (hint !== undefined) disposers.push(hint);
 
   const action = (one: InvestAction): void => {
     disposers.push(registry.register(one));

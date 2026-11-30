@@ -36,6 +36,10 @@ export function registerOnboardingActions(
   store: () => OnboardingStore | undefined,
   log?: InvestLogger,
 ): () => void {
+  const disposeHint = registry.describe(
+    'profile',
+    '投资画像:profile.get / profile.set;首次引导问卷的产物。',
+  );
   const disposeGet = registry.register({
     name: 'profile.get',
     side: 'host',
@@ -118,6 +122,7 @@ export function registerOnboardingActions(
   });
 
   return () => {
+    disposeHint();
     disposeSet();
     disposeGet();
   };

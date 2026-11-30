@@ -283,7 +283,10 @@ export function registerDetailActions(
   service: DetailService,
   details: InvestDetailsCatalog,
 ): () => void {
-  const disposers = createDetailActions(service, details).map((action) => registry.register(action));
+  const disposers = [
+    registry.describe('detail', '标的详情:detail.*;先 detail.providers 看这个标的支持哪些 section。'),
+    ...createDetailActions(service, details).map((action) => registry.register(action)),
+  ];
   return () => {
     for (const dispose of disposers.reverse()) {
       try {

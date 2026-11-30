@@ -90,6 +90,10 @@ export interface TradingActionOptions {
 /** 注册结果：撤销全部动作。 */
 export function registerTradingActions(registry: ActionRegistry, runtimeFor: RuntimeFor, options: TradingActionOptions = {}): () => void {
   const disposers: Array<() => void> = [];
+  disposers.push(registry.describe(
+    'trading',
+    '交易:account.* / strategy.* / order.* / portfolio.* / allocation.* / audit.* / risk.* / reconcile.* / network.egress_ip;先读账户、策略与风控再下单。',
+  ));
   const add = (
     action: Parameters<ActionRegistry['register']>[0],
   ): void => {

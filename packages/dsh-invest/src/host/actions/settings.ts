@@ -58,6 +58,10 @@ export function registerSettingsActions(
   options: SettingsActionsOptions = {},
 ): () => void {
   const disposers: Array<() => void> = [];
+  disposers.push(registry.describe(
+    'settings',
+    '设置与凭据:settings.* / source.* / provider.* / update.check;provider.configure 的 secret 只写不读。',
+  ));
   const add = (action: Parameters<ActionRegistry['register']>[0]): void => {
     disposers.push(registry.register(action));
   };

@@ -108,8 +108,17 @@ function expectedOf(args: unknown): string | undefined {
  * @param service - 自动化任务服务。
  * @returns 撤销器。
  */
+
+/** 旧核心没有 describe 时跳过工具描述说明。 */
+function describeGroup(registry: ActionRegistry, id: string, text: string): (() => void) | undefined {
+  const face = registry as { describe?: (id: string, text: string) => () => void };
+  return typeof face.describe === 'function' ? face.describe(id, text) : undefined;
+}
+
 export function registerScheduleActions(registry: ActionRegistry, service: ScheduleService): () => void {
   const disposers: Array<() => void> = [];
+  const hint = describeGroup(registry, 'me.schedule', '自动化任务:me.schedule.*;executor tick / 预警 / 复盘 / 事件;run 只跑一次。');
+  if (hint !== undefined) disposers.push(hint);
   const add = (action: InvestAction): void => {
     disposers.push(registry.register(action));
   };

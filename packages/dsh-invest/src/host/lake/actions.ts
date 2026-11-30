@@ -276,6 +276,10 @@ function createBody(args: unknown): { mode: Mode; body: Record<string, unknown> 
  */
 export function registerDownloadActions(registry: ActionRegistry, depsFor: LakeDepsFor): () => void {
   const disposers: Array<() => void> = [];
+  disposers.push(registry.describe(
+    'download',
+    '行情湖:download.*;create 后用 status / wait 跟进度,delete / compact 是写操作。',
+  ));
   const add = (action: InvestAction): void => { disposers.push(registry.register(action)); };
   const withDeps = <T>(fn: (deps: LakeRouteDeps) => Promise<T>): Promise<T> => fn(depsOf(depsFor));
 

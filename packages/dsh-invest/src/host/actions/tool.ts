@@ -113,14 +113,14 @@ export const TOOL_NAME = 'invest_action';
  * 所以描述按「元操作 → 正常动作 → 执行面/失败」三段写,并且只承诺清单里能查到的东西。
  */
 export const TOOL_DESCRIPTION =
-  '调用 dsh-invest 的一个动作或元操作。name 分两种:\n'
-  + '1) 元操作(只用于发现和查看,不执行具体动作):\n'
-  + '· list_actions —— 列出动作名、标题、执行侧与参数 schema;调用它会把面板摆到前台。清单很长时用 args.query 按名称/标题过滤;args.auto_open_path 可把面板停在指定页面(chart = 图表, watchlist = 自选, strategy = 策略;插件页用自己的 id)。\n'
-  + '· view_action —— 读一个动作的完整定义与调用示例;args.name 是动作名(例如 chart.run_script)。清单被压缩时用它读单条参数 schema。\n'
-  + '2) 其余任何 name 都是正常动作调用:args 按该动作的 args schema 填,先 list_actions / view_action 查清楚,不要猜参数名。\n'
-  + '除截图这类必须在页面里渲染的动作外,动作都在后台执行,不需要把面板开到前台;结果的展示页只是建议,用户打开界面就能看到。\n'
-  + '失败返回「失败(码):说明」:bad-args / action-unknown 按提示修正后重试;client-unavailable / blocked-session 不要连环重试。\n'
-  + '本部署可能在描述末尾追加动作说明;具体参数始终以 list_actions / view_action 为准。';
+  '调用 dsh-invest 的一个动作或元操作。参数只有 name 与 args。\n'
+  + '1) 元操作(只发现,不执行):\n'
+  + '· list_actions —— 列出动作名/title/side/class/args schema;args.query 按名称或标题过滤,args.auto_open_path 把面板停在 chart / watchlist / strategy 或插件页。没有页面时也返回清单,并在 reminder 里说明原因。\n'
+  + '· view_action —— 读一个动作的完整参数 schema、示例与副作用;args.name 是动作名(如 chart.run_script)。清单被截断或参数不确定时先查它。\n'
+  + '2) 其余 name 都是正常动作调用:args 按该动作的 schema 填;先 list_actions / view_action 查清楚,不要猜参数名。\n'
+  + '执行面:动作默认在后台执行,不需要打开面板。class=render(截图类)必须由画着本会话的页面执行;class=display 只把结果建议到某个页面。\n'
+  + '返回:成功是 完成(...);业务拒绝是 未完成(code);工具/路由失败是 失败(code):说明。bad-args / action-unknown 按提示修正;client-unavailable / blocked-session 不要连环重试;timeout 先读状态确认,不要直接重试。\n'
+  + '本部署可能在末尾追加动作分组说明;具体动作与参数仍以 list_actions / view_action 为准。';
 
 /**
  * 把注册表注入的分组说明拼到工具描述末尾。
