@@ -14,6 +14,7 @@ export const DICT_ZH = {
   'entry.status': '剩余 {remaining} · 本期已用 {used}',
   'entry.statusLifetime': '剩余 {remaining} · 累计已用 {used}',
   'entry.low': '额度不足 · 去看看',
+  'entry.lastFailure': '上次失败:{reason}',
   'entry.failed': '余额读取失败',
   'entry.noModels': '已登录 · 暂无可用模型',
 

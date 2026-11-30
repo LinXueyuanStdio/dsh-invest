@@ -60,6 +60,7 @@ export interface AiAccount {
   rechargeBalance(planId: number): Promise<{ readonly ok: boolean; readonly code?: string }>;
   openRecharge(): Promise<{ readonly url: string; readonly opened: boolean }>;
   recordFailure(code: string): void;
+  clearFailure(): void;
   site(): Promise<SiteInfo | undefined>;
   oauthState(provider: string): Promise<string | undefined>;
   oauthExchange(provider: string, code: string, state: string): Promise<AccountLoginResult>;
@@ -378,6 +379,13 @@ export function createAiAccount(options: {
     recordFailure(code) {
       lastFailure = { code, at: Date.now() };
       publish({ ...status, lastFailure }, false);
+    },
+    clearFailure() {
+      if (lastFailure === undefined) return;
+      lastFailure = undefined;
+      const next = { ...status } as AiStatus & { lastFailure?: AiFailure };
+      delete next.lastFailure;
+      publish(next, false);
     },
     async site() {
       return ensureSite();

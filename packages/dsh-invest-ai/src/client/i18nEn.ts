@@ -16,6 +16,7 @@ export const DICT_EN = {
   'entry.status': '{remaining} left · {used} used this period',
   'entry.statusLifetime': '{remaining} left · {used} used',
   'entry.low': 'Low balance · Open',
+  'entry.lastFailure': 'Last failure: {reason}',
   'entry.failed': 'Balance unavailable',
   'entry.noModels': 'Signed in · no models yet',
 

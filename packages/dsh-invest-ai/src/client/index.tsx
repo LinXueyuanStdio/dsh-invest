@@ -21,7 +21,7 @@ import {
   localeIdOf,
   translateWith,
 } from './i18n.ts';
-import { effectiveRemaining, failureText, formatQuota, isQuotaCode } from './format.ts';
+import { effectiveRemaining, failureText, formatQuota } from './format.ts';
 import { TokenPlanStore, type TokenPlanSnapshot } from './store.ts';
 import { ensureAiStyles } from './styles.ts';
 import { localeFaceOf, pagesOf, slotsOf } from './services.ts';
@@ -106,19 +106,14 @@ function entryStatus(
   const used = formatQuota(status.subscription?.amountUsed ?? balance.usedQuota, balance, t);
   const effective = effectiveRemaining(status);
   const reason = status.lastFailure === undefined ? undefined : failureText(t, status.lastFailure.code);
-  if ((effective !== 'unlimited' && effective <= 0) || isQuotaCode(status.lastFailure?.code)) {
-    return {
-      text: reason === undefined || isQuotaCode(status.lastFailure?.code)
-        ? t('entry.low')
-        : `${t('entry.low')} · ${reason}`,
-      tone: 'warn',
-    };
+  if (effective !== 'unlimited' && effective <= 0) {
+    return { text: t('entry.low'), tone: 'warn' };
   }
   const base = status.subscription === undefined
     ? t('entry.statusLifetime', { remaining, used })
     : t('entry.status', { remaining, used });
   return {
-    text: reason === undefined ? base : `${base} · ${reason}`,
+    text: reason === undefined ? base : `${base} · ${t('entry.lastFailure', { reason })}`,
     tone: reason === undefined ? 'default' : 'warn',
   };
 }

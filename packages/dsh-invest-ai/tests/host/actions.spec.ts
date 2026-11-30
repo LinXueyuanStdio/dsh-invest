@@ -28,6 +28,7 @@ function account(overrides: Partial<AiAccount> = {}): AiAccount {
     openRecharge: vi.fn(async () => ({ url: 'https://ai.dsh-invest.com/wallet', opened: true })),
     snapshot: () => STATUS,
     recordFailure: () => undefined,
+    clearFailure: () => undefined,
     subscribe: () => () => undefined,
     onModels: () => () => undefined,
     attachCredentials: () => undefined,

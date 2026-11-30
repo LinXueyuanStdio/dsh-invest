@@ -33,7 +33,6 @@ import {
   formatQuota,
   formatRelative,
   formatUnitRate,
-  isQuotaCode,
   subscriptionRatio,
 } from '../format.ts';
 import type { LoginResult, TokenPlanSnapshot, TokenPlanStore } from '../store.ts';
@@ -131,7 +130,7 @@ function BalanceSection(props: {
   const subscription = status.subscription;
   const failure = status.lastFailure;
   const effective = effectiveRemaining(status);
-  const low = (effective !== 'unlimited' && effective <= 0) || isQuotaCode(failure?.code);
+  const low = effective !== 'unlimited' && effective <= 0;
   const amount = formatQuota(balance?.remainingQuota ?? 0, balance, t);
   const parts = amountParts(amount, balance);
   const used = formatQuota(subscription?.amountUsed ?? balance?.usedQuota ?? 0, balance, t);
