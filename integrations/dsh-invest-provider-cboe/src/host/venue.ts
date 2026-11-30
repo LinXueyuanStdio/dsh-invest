@@ -60,6 +60,8 @@ export function cboeHistoryFacet(options: { readonly base?: string } = {}): Hist
       pageSize: 5000,
       // 指数没有复权：价格就是 Cboe 当天发布的口径。
       adjust: ['none'],
+      // 不声明就会落回市场族 `stock`，和所有区域的个股混成一组。
+      planes: { stock: 'index:us' },
     },
 
     async fetch(q: HistoryQuery, port) {
