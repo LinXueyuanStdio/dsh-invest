@@ -241,17 +241,6 @@ export function createSymbolCatalogApi(options: SymbolCatalogApiOptions = {}): S
   };
 }
 
-/** `/data/:venue/symbols` 一页取多少行(与宿主的上限一致)。 */
-export const SYMBOLS_PAGE_LIMIT = 2_000;
-
-/**
- * 客户端最多翻这么多行。
- *
- * 全量目录(预测市场十几万行)不是一个列表控件能装下的量;要搜全量走
- * `/catalog/search`。这个上限只保护客户端内存,不是目录的上限。
- */
-export const SYMBOLS_CLIENT_MAX = 10_000;
-
 /** 一次 sparkline 请求最多几个标的(与 `/data/:venue/sparks` 的上限一致)。 */
 const SPARK_BATCH = 50;
 

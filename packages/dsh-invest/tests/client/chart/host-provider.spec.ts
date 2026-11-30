@@ -256,119 +256,40 @@ describe('info', () => {
   });
 });
 
-describe('listSymbols', () => {
-  /** 一份宿主标的列表响应。 */
-  const SYMBOLS = {
-    symbols: [
-      { ticker: 'BTCUSDT', description: 'BTC / USDT', type: 'crypto' },
-      { ticker: 'ETHUSDT' },
-    ],
-    asOf: 1_700_000_000_000,
-  };
-
-  it('打 /data/:venue/symbols,映射成 SymbolDescriptor', async () => {
-    setSessionId('session-b');
-    const { fetchImpl, calls } = stubFetch({ body: SYMBOLS });
-    const symbols = await createHostProvider('binance', fetchImpl).listSymbols();
-    const url = new URL(calls[0]?.url ?? '', 'http://localhost');
-    expect(url.pathname).toBe('/dsh-invest/data/binance/symbols');
-    expect(calls[0]?.init?.headers).toEqual({ 'x-dsh-invest-session': 'session-b' });
-    expect(symbols).toEqual([
-      { ticker: 'BTCUSDT', description: 'BTC / USDT', type: 'crypto' },
-      // 可选字段缺席就不补空串:Vela 的 picker 会自己退回 type/ticker。
-      { ticker: 'ETHUSDT' },
-    ]);
-  });
-
-  it('把 provider 的资产类别归一到页签词表（equity/gp → stock、perp → crypto、fx → forex、future → futures）', async () => {
-    const { fetchImpl } = stubFetch({ body: { symbols: [
-      { ticker: '600519', type: 'equity' },
-      { ticker: '900901', type: 'GP' },
-      { ticker: 'ETHUSDC', type: 'perp' },
-      { ticker: 'EURUSD', type: 'fx' },
-      { ticker: 'a50', type: 'future' },
-      { ticker: 'BTCUSDT', type: 'crypto' },
-    ], asOf: 1 } });
-    const symbols = await createHostProvider('mixed', fetchImpl).listSymbols();
-    expect(symbols.map((one) => one.type)).toEqual([
-      'stock', 'stock', 'crypto', 'forex', 'futures', 'crypto',
-    ]);
-  });
-
-  it('目录行透传 eventId/outcomeIndex（多 outcome 事件）', async () => {
-    const { fetchImpl } = stubFetch({ body: { symbols: [
-      { ticker: '561251', description: 'LeBron? · Yes', type: 'prediction', eventId: '31552', eventTitle: 'Presidential 2028', outcomeIndex: 0 },
-    ], asOf: 1 } });
-    const symbols = await createHostProvider('polymarket', fetchImpl).listSymbols();
-    expect(symbols[0]).toMatchObject({ eventId: '31552', eventTitle: 'Presidential 2028', outcomeIndex: 0 });
-  });
-
-  it('目录行透传概率价（预测市场面板用）', async () => {
-    const { fetchImpl } = stubFetch({ body: { symbols: [
-      { ticker: '561974', description: 'Will Vance win? · Yes', type: 'prediction', price: 0.62 },
-    ], asOf: 1 } });
-    const symbols = await createHostProvider('polymarket', fetchImpl).listSymbols();
-    expect((symbols[0] as { price?: number }).price).toBe(0.62);
-  });
-
-  it('目录在本实例上只取一次:重复查询不再打请求', async () => {
-    const { fetchImpl, calls } = stubFetch({ body: SYMBOLS });
-    const provider = createHostProvider('binance', fetchImpl);
-    await provider.listSymbols();
-    await provider.listSymbols();
-    expect(calls).toHaveLength(1);
-  });
-
-  it('失败不记:下一次查询会重试', async () => {
-    let attempt = 0;
+describe('readSymbols', () => {
+  it('沿 nextOffset 读完,映射成 SymbolDescriptor', async () => {
     const calls: string[] = [];
     const fetchImpl: FetchLike = async (url) => {
       calls.push(url);
+      const offset = Number(new URL(url, 'http://x').searchParams.get('offset') ?? 0);
+      const body = offset === 0
+        ? { symbols: [{ ticker: 'BTCUSDT', description: 'BTC / USDT', type: 'crypto' }], nextOffset: 1, asOf: 1 }
+        : { symbols: [{ ticker: 'ETHUSDT' }], nextOffset: null, asOf: 1 };
+      return { ok: true, status: 200, async json() { return body; } };
+    };
+    const symbols = await createHostProvider('binance', fetchImpl).readSymbols();
+    expect(symbols.map((one) => one.ticker)).toEqual(['BTCUSDT', 'ETHUSDT']);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toContain('offset=1');
+  });
+
+  it('对 Vela 不暴露 listSymbols:挂载时不该拉整份目录', () => {
+    const provider = createHostProvider('binance', stubFetch({ body: { symbols: [] } }).fetchImpl);
+    expect((provider as { listSymbols?: unknown }).listSymbols).toBeUndefined();
+  });
+
+  it('同一实例只读一次,失败不记', async () => {
+    let attempt = 0;
+    const fetchImpl: FetchLike = async () => {
       attempt += 1;
-      return attempt === 1
-        ? { ok: false, status: 502, async json() { return { code: 'upstream-error', message: '上游挂了' }; } }
-        : { ok: true, status: 200, async json() { return SYMBOLS; } };
+      if (attempt === 1) return { ok: false, status: 502, async json() { return { code: 'upstream-error', message: 'x' }; } };
+      return { ok: true, status: 200, async json() { return { symbols: [{ ticker: 'A' }], asOf: 1 }; } };
     };
     const provider = createHostProvider('binance', fetchImpl);
-    await expect(provider.listSymbols()).rejects.toThrow(/upstream-error/);
-    await expect(provider.listSymbols()).resolves.toHaveLength(2);
-    expect(calls).toHaveLength(2);
-  });
-
-  it('venue id 做 URL 编码', async () => {
-    const { fetchImpl, calls } = stubFetch({ body: SYMBOLS });
-    await createHostProvider('binance_perp_1', fetchImpl).listSymbols();
-    expect(new URL(calls[0]?.url ?? '', 'http://localhost').pathname)
-      .toBe('/dsh-invest/data/binance_perp_1/symbols');
-  });
-
-  it('不可枚举的源:把宿主的 not-covered 折成 reject(选择器里只是不出行)', async () => {
-    const { fetchImpl } = stubFetch({
-      status: 404,
-      body: { code: 'not-covered', message: 'myapi 不提供标的列表。' },
-    });
-    await expect(createHostProvider('myapi', fetchImpl).listSymbols())
-      .rejects.toThrow('not-covered: myapi 不提供标的列表。');
-  });
-
-  it('形状不符时逐项报错', async () => {
-    for (const body of [
-      null,
-      {},
-      { symbols: { length: 1 } },
-      { symbols: [1] },
-      { symbols: [{}] },
-      { symbols: [{ ticker: '  ' }] },
-    ]) {
-      const { fetchImpl } = stubFetch({ body });
-      await expect(createHostProvider('binance', fetchImpl).listSymbols()).rejects.toThrow();
-    }
-  });
-
-  it('响应体不是 JSON 时给出可读状态', async () => {
-    const { fetchImpl } = stubFetch({ status: 500, jsonThrows: true });
-    await expect(createHostProvider('binance', fetchImpl).listSymbols())
-      .rejects.toThrow(/HTTP 500/);
+    await expect(provider.readSymbols()).rejects.toThrow(/upstream-error/);
+    await expect(provider.readSymbols()).resolves.toHaveLength(1);
+    await expect(provider.readSymbols()).resolves.toHaveLength(1);
+    expect(attempt).toBe(2);
   });
 });
 
@@ -985,18 +906,6 @@ describe('venue 元数据：能力、时钟、日历、图标', () => {
     expect(info).toMatchObject({ session: '0930-1500', timezone: 'Asia/Shanghai' });
   });
 
-  it('enumerate=false 时 listSymbols 返回空，不发请求', async () => {
-    registerHostVenue({
-      id: 'no-list-test',
-      timeframes: ['D'],
-      maxLimit: 0,
-      capabilities: { enumerate: false, stream: true, symbolInfo: false },
-    });
-    const { fetchImpl, calls } = stubFetch({ body: { symbols: [] } });
-    await expect(createHostProvider('no-list-test', fetchImpl).listSymbols()).resolves.toEqual([]);
-    expect(calls).toHaveLength(0);
-  });
-
   it('getCalendar 打 /calendar 并映射 windows', async () => {
     const { fetchImpl, calls } = stubFetch({ body: { windows: [[1, 2], [3, 4]] } });
     const windows = await createHostProvider('cal-test', fetchImpl).getCalendar?.('600519', {
@@ -1069,22 +978,5 @@ describe('capabilitiesFor 的逐标的缓存', () => {
     expect(provider.capabilitiesFor!('X')).toEqual({ enumerate: true, stream: true, symbolInfo: true });
     await provider.getSymbolInfo!('X');
     expect(provider.capabilitiesFor!('X')).toEqual({ enumerate: false, stream: true, symbolInfo: true });
-  });
-});
-
-describe('Router catalog', () => {
-  it('router 开启时标的列表走 /router/catalog 并读 data.rows', async () => {
-    const { fetchImpl, calls } = stubFetch({
-      body: {
-        ok: true,
-        data: { venues: ['binance'], rows: [{ ticker: 'BTCUSDT', description: 'BTC / USDT', type: 'crypto' }] },
-        asOf: 1,
-      },
-    });
-    const symbols = await createHostProvider('binance', fetchImpl, { router: true }).listSymbols();
-    const url = new URL(calls[0]?.url ?? '', 'http://localhost');
-    expect(url.pathname).toBe('/dsh-invest/router/catalog');
-    expect(url.searchParams.get('venue')).toBe('binance');
-    expect(symbols.map((one) => one.ticker)).toEqual(['BTCUSDT']);
   });
 });

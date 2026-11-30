@@ -23,7 +23,7 @@ export interface HostProviderLike {
     timeframe: string,
     range: { limit?: number; from?: number; to?: number; session?: 'regular' | 'extended' },
   ): Promise<readonly ContributionBar[]>;
-  listSymbols(): Promise<readonly ContributionSymbol[]>;
+  readSymbols(): Promise<readonly ContributionSymbol[]>;
   getSymbolInfo(ticker: string): Promise<ContributionSymbolInfo | undefined>;
   capabilitiesFor(ticker: string): ContributionCapabilities;
   subscribe(
@@ -55,7 +55,7 @@ export function createMarketApi(
       return providerOf(query.venue).getBars(query.ticker, query.timeframe, range);
     },
     symbols(venue) {
-      return providerOf(venue).listSymbols();
+      return providerOf(venue).readSymbols();
     },
     symbolInfo(venue, ticker) {
       return providerOf(venue).getSymbolInfo(ticker);

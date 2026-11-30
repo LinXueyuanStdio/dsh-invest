@@ -307,11 +307,12 @@ interface VenueManifest {
 - **标的枚举也走宿主**：`GET /data/:venue/symbols?limit=&offset=` 由 HostFeed 去交易所
   取目录（Binance `exchangeInfo`、Coinbase `/products`、Hyperliquid `meta`）并缓存
   一小时，一页最多 2000 行、回 `{ symbols, total, offset, limit, nextOffset }`。
-  预测市场的全量目录有十几万行，整份塞进一个响应会把页面拖死；要搜全量走
-  `/catalog/search`。浏览器只收精简行（`{ ticker, description?, type? }`），适配器
-  实现 `listSymbols()` 时按页读（上限 10000 行）。客户端适配器实现之后，Vela 的
-  symbol search 才会**同时**列出多个源的标的；选中一行写的是 `BINANCE:BTCUSDT`
-  （provider 名即前缀）。通用/自定义源没有可移植的目录约定，不实现枚举。
+  预测市场的全量目录有十几万行，整份塞进一个响应会把页面拖死。
+  浏览/搜索标的走 `/catalog/search`（宿主索引）；这条枚举路由只服务**按需求目录**的
+  场景（预测市场的同事件 outcome、e2e 探针）。图表适配器**故意不实现** Vela 的
+  `listSymbols` —— 那个名字会让 Vela 在 `registerProvider` 时就把整份目录拉下来建索引，
+  而我们的标的一律带 `VENUE:` 前缀，索引只剩自动补全一个用途。选中一行写的是
+  `BINANCE:BTCUSDT`（provider 名即前缀）。
 - **标的元数据**：`GET /data/:venue/symbol?ticker=` 从**同一份**目录缓存里查
   （最小价格变动在解析目录时就抓好：Binance `PRICE_FILTER.tickSize`、Coinbase
   `quote_increment`、Hyperliquid `szDecimals`），不额外打上游。客户端据此实现

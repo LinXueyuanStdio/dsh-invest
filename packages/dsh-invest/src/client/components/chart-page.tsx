@@ -239,12 +239,12 @@ function workspaceSymbols(document: ChartDocument): string[] {
 /**
  * 这张图**真正用到**的 venue。
  *
- * 为什么不是「所有启用的源」:Vela 会为**每一个注册过的 provider** 建标的索引
- * (`listSymbols()`),而那份目录动辄几百 KB 到 1 MB。用户没看 Coinbase,就不该为
- * 它付一次目录请求 —— 实测「全注册」让页面每隔一分钟打三个交易所,合计 ~1.9 MB。
+ * Vela 只解析注册过的 provider 前缀(`resolve` 对没注册的 provider 返回 null),
+ * 所以至少要把文档里出现过的标的与当前活动标的挂上。其余源不挂:这张图用不到
+ * 就不该进它的解析表,切到别的源时 `setSymbol` 会补登记(`ensureProviders`)。
  *
  * 用到 = 文档里出现过的标的 + 当前活动标的;空图时取可用源的第一个,一个可用源
- * 都没有就保持空表。切到别的源时 `setSymbol` 会把它补登记(`ensureProviders`)。
+ * 都没有就保持空表。
  * @param settings - 当前设置。
  * @param pluginVenueIds - 插件注册的 venue id。
  * @param symbols - 这张图已知的标的。
