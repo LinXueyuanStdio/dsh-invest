@@ -138,6 +138,10 @@ export async function handleCatalogRoute(
       sendJson(res, 405, { code: 'method-not-allowed', message: '只接受 GET。' });
       return true;
     }
+    if (!service.available()) {
+      sendJson(res, 503, { code: 'unavailable', message: '目录索引不可用' });
+      return true;
+    }
     const venues = venuesOf(url);
     const classes = classesOf(url);
     if (venues === 'bad' || classes === 'bad') {
@@ -204,8 +208,9 @@ export async function handleCatalogRoute(
       }
     }
     const queryVenues = (url.searchParams.get('venues') ?? '').split(',').map((one) => one.trim()).filter((one) => one !== '');
+    const querySlots = (url.searchParams.get('slots') ?? '').split(',').map((one) => one.trim()).filter((one) => one !== '');
     const bodySlots = Array.isArray(body['slots']) ? body['slots'].filter((one): one is string => typeof one === 'string') : [];
-    const slots = [...new Set([...queryVenues, ...bodySlots])];
+    const slots = [...new Set([...queryVenues, ...querySlots, ...bodySlots])];
     if (slots.length === 0) {
       sendJson(res, 400, { code: 'bad-args', message: '缺少 slots/venues。' });
       return true;
