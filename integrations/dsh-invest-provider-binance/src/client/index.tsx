@@ -150,7 +150,7 @@ function BinanceTicket(props: TicketUiProps): ReactElement {
   );
 }
 
-function BinancePositionCard({ t, position, account, onAction }: PositionCardUiProps): ReactElement {
+function BinancePositionCard({ t, position, account, onAction, readOnly }: PositionCardUiProps): ReactElement {
   const copy = copyOf(t?.locale);
   const pnl = Number(position.unrealizedPnl);
   const pnlText = Number.isFinite(pnl) ? `${pnl > 0 ? '+' : ''}${pnl.toFixed(2)}` : '—';
@@ -171,12 +171,12 @@ function BinancePositionCard({ t, position, account, onAction }: PositionCardUiP
         <span><span style={sub}>{copy.pnl}</span><br /><b style={{ ...strong, color: pnl < 0 ? 'var(--dsw-alias-state-error-primary, #d92d4a)' : 'var(--dsw-alias-state-success-primary, #079b62)' }}>{pnlText}</b></span>
         <span><span style={sub}>{copy.share}</span><br /><b style={strong}>{ratio === undefined ? '—' : `${ratio.toFixed(1)}%`}</b></span>
       </div>
-      <div style={{ ...row, justifyContent: 'flex-end' }}>
+      {readOnly === true ? null : <div style={{ ...row, justifyContent: 'flex-end' }}>
         <span style={{ display: 'flex', gap: 4 }}>
           <button type="button" style={button} data-pos-action="close" onClick={() => { onAction?.({ kind: 'close', position }); }}>{copy.close}</button>
           <button type="button" style={button} data-pos-action="protect" onClick={() => { onAction?.({ kind: 'protect', position }); }}>{copy.protect}</button>
         </span>
-      </div>
+      </div>}
     </div>
   );
 }

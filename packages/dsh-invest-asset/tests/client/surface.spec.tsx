@@ -4,6 +4,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
+import { registerExecutorUi } from 'dsh-invest-executor-ui';
 import { AssetSurface } from '../../src/client/components/asset-surface.tsx';
 import { createLocaleSource, DICT_EN } from '../../src/client/i18n.ts';
 import { createAssetSettings } from '../../src/client/settings.ts';
@@ -139,6 +140,60 @@ describe('持仓账目', () => {
     expect(first?.textContent).toContain('0.1 @ 60,000.00');
     expect(first?.textContent).toContain('Mark 65,000.00');
     expect(first?.querySelector('td[data-label="Unrealized"]')?.textContent).toContain('+$500.00');
+  });
+
+  it('账户切片交给 provider 持仓卡,并标成只读', async () => {
+    const seen: string[] = [];
+    const dispose = registerExecutorUi({
+      pluginId: 'test',
+      kind: 'perp',
+      PositionCard: (props) => {
+        seen.push(`${props.position.instrument}:${props.readOnly === true ? 'readonly' : 'actions'}:${props.t?.locale ?? ''}`);
+        return createElement('div', { 'data-provider-position': props.position.instrument }, props.position.qty);
+      },
+    });
+    try {
+      const view = render(okFetch({
+        portfolios: [{
+          ...ACCOUNT_WIRE,
+          id: 'acct:live',
+          scope: { kind: 'account', accountId: 'live' },
+          label: 'Binance · Live',
+          executor: {
+            executorId: 'live:test:linear-usdt',
+            pluginId: 'test',
+            kind: 'perp',
+            venue: 'test',
+            mode: 'live',
+            marketType: 'linear-usdt',
+            currency: 'USDT',
+          },
+        }],
+        failures: [],
+      }));
+      await settle();
+      expect(view.queryAll('.dsh-invest-asset-position')).toHaveLength(0);
+      expect(view.queryAll('[data-provider-position]')).toHaveLength(2);
+      expect(view.text()).toContain('0.1');
+      expect(seen).toEqual(['BTC/USDT:readonly:en', 'ETH/USDT:readonly:en']);
+    } finally {
+      dispose();
+    }
+  });
+
+  it('没有持仓时只留一句空态,不画表头', async () => {
+    const view = render(okFetch({
+      portfolios: [{
+        ...ACCOUNT_WIRE,
+        positions: [],
+        exposure: { net: 0, gross: 0 },
+        unrealizedPnl: 0,
+      }],
+      failures: [],
+    }));
+    await settle();
+    expect(view.text()).toContain(DICT_EN['asset.positions.empty']);
+    expect(view.query('.dsh-invest-asset-table')).toBeNull();
   });
 });
 

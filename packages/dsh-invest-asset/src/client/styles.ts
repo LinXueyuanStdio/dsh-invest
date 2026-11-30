@@ -32,6 +32,8 @@ export const ASSET_CSS = `
   --asset-long: var(--asset-accent);
   --asset-short: var(--asset-warn);
   --asset-rule: color-mix(in srgb, var(--asset-border) 55%, transparent);
+  /* 页面只有一条内容轴:页头、页签、hero、账目都从这里起。 */
+  --asset-inset: 14px;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -57,7 +59,7 @@ export const ASSET_CSS = `
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 14px 6px;
+  padding: 12px var(--asset-inset) 8px;
   background: var(--asset-bg);
 }
 
@@ -138,7 +140,7 @@ export const ASSET_CSS = `
   display: flex;
   align-items: stretch;
   gap: 2px;
-  padding: 0 14px;
+  padding: 0 var(--asset-inset);
   border-bottom: 1px solid var(--asset-rule);
 }
 
@@ -168,13 +170,13 @@ export const ASSET_CSS = `
 }
 
 .dsh-invest-asset-note {
-  padding: 6px 14px 0;
+  padding: 6px var(--asset-inset) 0;
   color: var(--asset-muted);
   font-size: 11px;
 }
 
 .dsh-invest-asset-status {
-  padding: 8px 14px 0;
+  padding: 8px var(--asset-inset) 0;
   color: var(--asset-muted);
   font-size: 12px;
 }
@@ -184,7 +186,7 @@ export const ASSET_CSS = `
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
-  margin: 10px 14px 0;
+  margin: 10px var(--asset-inset) 0;
   padding: 8px 10px;
   border: 1px solid var(--asset-rule);
   border-left: 2px solid var(--asset-up);
@@ -227,7 +229,7 @@ export const ASSET_CSS = `
 }
 
 .dsh-invest-asset-failures {
-  margin: 10px 14px 0;
+  margin: 10px var(--asset-inset) 0;
   padding: 8px 10px;
   border: 1px dashed var(--asset-rule);
   border-radius: 6px;
@@ -258,7 +260,7 @@ export const ASSET_CSS = `
 }
 
 .dsh-invest-asset-hero {
-  padding: 14px 14px 0;
+  padding: 14px var(--asset-inset) 0;
 }
 
 .dsh-invest-asset-hero-main {
@@ -294,7 +296,7 @@ export const ASSET_CSS = `
 }
 
 .dsh-invest-asset-band {
-  margin-top: 12px;
+  margin-top: 14px;
 }
 
 .dsh-invest-asset-band-track {
@@ -360,16 +362,16 @@ export const ASSET_CSS = `
 .dsh-invest-asset-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px 12px;
-  margin: 12px 0 0;
-  padding: 10px 0;
+  gap: 12px 14px;
+  margin: 14px 0 0;
+  padding: 12px 0;
   border-top: 1px solid var(--asset-rule);
   border-bottom: 1px solid var(--asset-rule);
 }
 
 .dsh-invest-asset-stats.is-inline {
   margin-top: 0;
-  padding: 8px 0;
+  padding: 10px 0;
   border-top: 0;
   /* 组合体里是 2–4 格:窄档两列排,不留下落单的一格。 */
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -406,7 +408,7 @@ export const ASSET_CSS = `
 }
 
 .dsh-invest-asset-book {
-  padding: 2px 14px 16px;
+  padding: 0 var(--asset-inset) 20px;
 }
 
 .dsh-invest-asset-book-head {
@@ -414,7 +416,7 @@ export const ASSET_CSS = `
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px 0 6px;
+  padding: 14px 0 8px;
 }
 
 .dsh-invest-asset-book-label {
@@ -450,7 +452,7 @@ export const ASSET_CSS = `
   justify-content: space-between;
   gap: 10px;
   width: 100%;
-  padding: 10px 0;
+  padding: 12px 0;
   border: 0;
   border-radius: 4px;
   color: inherit;
@@ -493,7 +495,7 @@ export const ASSET_CSS = `
 }
 
 .dsh-invest-asset-book-body {
-  padding: 0 0 10px;
+  padding: 0 0 12px;
 }
 
 .dsh-invest-asset-positions-head {
@@ -501,8 +503,8 @@ export const ASSET_CSS = `
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 6px 12px;
-  padding: 2px 0 4px;
+  gap: 8px 16px;
+  padding: 4px 0 8px;
 }
 
 .dsh-invest-asset-positions-title {
@@ -584,7 +586,7 @@ export const ASSET_CSS = `
 }
 
 .dsh-invest-asset-table th {
-  padding: 6px;
+  padding: 6px 8px;
   border-bottom: 1px solid var(--asset-rule);
   color: var(--asset-muted);
   font-size: 11px;
@@ -594,7 +596,7 @@ export const ASSET_CSS = `
 }
 
 .dsh-invest-asset-table td {
-  padding: 8px 6px;
+  padding: 9px 8px;
   border-bottom: 1px solid color-mix(in srgb, var(--asset-rule) 70%, transparent);
   vertical-align: top;
   white-space: nowrap;
@@ -735,15 +737,22 @@ export const ASSET_CSS = `
   color: var(--asset-muted);
 }
 
-.dsh-invest-asset-empty-row {
-  padding: 12px 0;
+.dsh-invest-asset-positions-empty {
+  margin: 0;
+  padding: 14px 0 4px;
   color: var(--asset-muted);
   font-size: 12px;
-  text-align: center;
+}
+
+/* provider 卡自带面板与内边距;资产页只负责排布,不再套一层卡片。 */
+.dsh-invest-asset-position-cards {
+  display: grid;
+  gap: 8px;
+  padding: 2px 0 4px;
 }
 
 .dsh-invest-asset-recon {
-  margin: 12px 14px 0;
+  margin: 12px var(--asset-inset) 0;
   padding: 8px 10px;
   border-left: 2px solid var(--asset-warn);
   border-radius: 4px;
@@ -800,7 +809,7 @@ export const ASSET_CSS = `
 }
 
 .dsh-invest-asset-empty {
-  margin: 14px;
+  margin: var(--asset-inset);
   padding: 24px 16px;
   border: 1px dashed var(--asset-rule);
   border-radius: 8px;
@@ -844,12 +853,16 @@ export const ASSET_CSS = `
 }
 
 .dsh-invest-asset-root[data-density='compact'] .dsh-invest-asset-table td {
-  padding-top: 4px;
-  padding-bottom: 4px;
+  padding-top: 6px;
+  padding-bottom: 6px;
 }
 
 .dsh-invest-asset-root[data-density='compact'] .dsh-invest-asset-book-row {
-  padding: 6px 0;
+  padding: 8px 0;
+}
+
+.dsh-invest-asset-root[data-density='compact'] .dsh-invest-asset-position-cards {
+  gap: 6px;
 }
 
 .dsh-invest-asset-root[data-density='compact'] .dsh-invest-asset-hero-value {
@@ -924,10 +937,19 @@ export const ASSET_CSS = `
 @container (min-width: 620px) {
   /*
    * 宽档把数字行铺成一行:列数由格子数决定(上限 6),策略切片的 3 格不会
-   * 在 6 列网格里留下半排空白。
+   * 在 6 列网格里留下半排空白。组合体里的紧凑版也一起铺开 ——
+   * 它自己的两列规则选择器更具体,不在这里覆盖就永远停在两列。
    */
-  .dsh-invest-asset-stats {
+  .dsh-invest-asset-stats,
+  .dsh-invest-asset-stats.is-inline {
     grid-template-columns: repeat(var(--asset-stat-cols, 3), minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 680px) {
+  /* provider 卡按自身内容宽排两列;侧栏 400px 时仍是一列。 */
+  .dsh-invest-asset-position-cards {
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
   }
 }
 
@@ -1020,17 +1042,6 @@ export const ASSET_CSS = `
     content: none;
   }
 
-  .dsh-invest-asset-table td.dsh-invest-asset-empty-row {
-    display: block;
-    grid-column: 1 / -1;
-    padding: 10px 0;
-    text-align: center;
-    border: 0;
-  }
-
-  .dsh-invest-asset-table td.dsh-invest-asset-empty-row::before {
-    content: none;
-  }
 
   .dsh-invest-asset-cell-weight {
     width: auto;

@@ -75,6 +75,7 @@ export function AssetBook(props: AssetBookProps): ReactElement {
   const { views, expandedId, onExpand, t, locale, sort, side, onSort, onSide, onOpenInstrument, baseId } = props;
   const positionsProps = {
     t,
+    ...(locale === undefined ? {} : { locale }),
     sort,
     side,
     onSort,

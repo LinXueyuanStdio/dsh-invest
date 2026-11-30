@@ -5,6 +5,7 @@
 | US-1 | [`01-open-assets.spec.ts`](./01-open-assets.spec.ts) | 从交易页回到投资导航组，打开「资产」；默认落到有数据的策略切片、账户空态与「看策略」出口 |
 | US-2 | [`02-asset-layout.spec.ts`](./02-asset-layout.spec.ts) | 默认栏宽下的 hero/构成带/六格数字行/折叠账目/对账,以及 390 与深色下的可读性 |
 | US-3 | [`03-asset-sort-filter.spec.ts`](./03-asset-sort-filter.spec.ts) | 持仓按敞口/盈亏排序、按多空筛选、计数与恢复；两种排序给不同顺序才看得出来 |
+| US-4 | [`04-provider-positions.spec.ts`](./04-provider-positions.spec.ts) | 账户切片用 provider 的只读持仓卡（Binance 永续），策略切片回退通用表；390 下卡片单列 |
 
 ## 前置数据
 

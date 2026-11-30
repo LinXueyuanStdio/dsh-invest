@@ -15,7 +15,7 @@
  * @module dsh-invest/shared/trading/portfolio
  */
 
-import type { HoldingView } from './types.ts';
+import type { ExecutionMode, HoldingView } from './types.ts';
 
 /** 切片维度。 */
 export type PortfolioScope =
@@ -37,6 +37,21 @@ export interface PortfolioPosition {
   readonly weight: number;
 }
 
+/** 账户切片的执行器身份：provider 的持仓卡靠它选型。 */
+export interface PortfolioExecutor {
+  readonly executorId: string;
+  /** provider 身份（执行器 venue），与 executor UI 注册表的 `pluginId` 同一份。 */
+  readonly pluginId: string;
+  /** 市场种类（`spot` / `perp` / `stock` / `etf` …），与注册表的 `kind` 同一份。 */
+  readonly kind: string;
+  readonly venue: string;
+  readonly mode: ExecutionMode;
+  /** 执行器声明的规范市场键（`linear-usdt` / `inverse-btc` …）。 */
+  readonly marketType?: string;
+  /** 执行器声明的记账币。 */
+  readonly currency?: string;
+}
+
 /** 组合视图。 */
 export interface PortfolioView {
   /** `acct:<accountId>` 或 `strat:<strategyId>`。 */
@@ -49,6 +64,8 @@ export interface PortfolioView {
   readonly cash?: number;
   readonly equity?: number;
   readonly positions: readonly PortfolioPosition[];
+  /** 只有 account 切片有：账户绑定的执行器身份。 */
+  readonly executor?: PortfolioExecutor;
   /** 敞口：net = Σ signed notional；gross = Σ |signed notional|。 */
   readonly exposure: { readonly net: number; readonly gross: number };
   /** 对账残差（只有 account 切片有）：场所快照 vs 我方成交派生。 */
@@ -187,6 +204,7 @@ export function buildAccountPortfolio(input: {
   readonly positions: readonly HoldingView[];
   readonly realizedPnl: number;
   readonly ours?: ReadonlyMap<string, BookPosition>;
+  readonly executor?: PortfolioExecutor;
 }): PortfolioView {
   const equity = input.equity;
   const rows = input.positions
@@ -213,6 +231,7 @@ export function buildAccountPortfolio(input: {
     cash: input.cash,
     ...(equity === undefined ? {} : { equity }),
     positions,
+    ...(input.executor === undefined ? {} : { executor: input.executor }),
     exposure: exposureOf(positions),
     ...(input.ours === undefined ? {} : { reconciliation: reconciliationOf(input.ours, input.positions) }),
     realizedPnl: input.realizedPnl,

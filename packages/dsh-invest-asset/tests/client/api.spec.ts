@@ -57,6 +57,33 @@ describe('请求与成功结果', () => {
     expect(strategy).not.toHaveProperty('equity');
     expect(result.failures).toEqual([{ id: 'acct:broken', message: '账户快照读不到' }]);
   });
+
+  it('账户切片的执行器身份被收窄;策略切片不认这一个字段', async () => {
+    const executor = {
+      executorId: 'live:binance:linear-usdt',
+      pluginId: 'binance',
+      kind: 'perp',
+      venue: 'binance',
+      mode: 'live',
+      marketType: 'linear-usdt',
+      currency: 'USDT',
+    };
+    const result = await createAssetApi({
+      fetcher: okFetch({
+        portfolios: [
+          { ...BODY_WIRE.portfolios[0], executor },
+          { ...BODY_WIRE.portfolios[1], executor },
+          { ...BODY_WIRE.portfolios[0], id: 'acct:bad-identity', executor: { executorId: 'x' } },
+        ],
+        failures: [],
+      }),
+    }).read();
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.portfolios.find((view) => view.id === 'acct:paper-main')?.executor).toEqual(executor);
+    expect(result.portfolios.find((view) => view.id === 'strat:btc-momentum')).not.toHaveProperty('executor');
+    expect(result.portfolios.find((view) => view.id === 'acct:bad-identity')?.executor).toBeUndefined();
+  });
 });
 
 describe('失败结果', () => {

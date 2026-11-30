@@ -88,6 +88,11 @@ export interface PositionCardUiProps {
   readonly account: AccountView;
   readonly position: PositionView;
   onAction?(intent: PositionIntent): void;
+  /**
+   * 只读概览（资产页的组合）。此时没有可提交的 action 上下文，
+   * provider 不应画平仓/保护单按钮。
+   */
+  readonly readOnly?: boolean;
 }
 
 export interface OrderCardUiProps {

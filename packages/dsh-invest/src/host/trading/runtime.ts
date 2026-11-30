@@ -64,6 +64,7 @@ import { createApprovalQueue, type ApprovalQueue, type StoredApproval } from './
 import type { CollectionStore } from './collection-store.ts';
 import { createTradingStores, type TradingStores } from './trading-stores.ts';
 import { modeOfExecutorId, createExecutorRegistry, type ExecutorRegistry, type TradingExecutor } from './executors.ts';
+import { executorIdentityOf } from './executor-host.ts';
 import { createFileStore, listDirsOrEmpty, type FileStore } from './file-store.ts';
 import { replayFills } from './fill-replay.ts';
 import { createExecutorSessionJournal, type JournalKind, type ExecutorSessionJournal } from './journal.ts';
@@ -3171,6 +3172,21 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         const { book, realizedPnl } = bookFromFills(byAccount.get(account.id) ?? []);
         // 现货口径的权益 = 现金 + Σ 名义；衍生品由执行器给 equity，不能相加。
         const positionsValue = snapshot.positions.reduce((sum, position) => sum + position.notional, 0);
+        /*
+         * provider 的持仓卡按 (pluginId, kind) 选型；这两段与执行会话 header 里的
+         * 身份同源，不能由浏览器从 executorId 再拆一遍。
+         */
+        const identity = executorIdentityOf(executors, account.executorId);
+        const trading = executors.get(account.executorId);
+        const executor = identity === undefined ? undefined : {
+          executorId: account.executorId,
+          pluginId: identity.venue,
+          kind: identity.kind,
+          venue: identity.venue,
+          mode: account.mode,
+          ...(trading?.marketType === undefined ? {} : { marketType: trading.marketType }),
+          ...(trading?.settleCurrency === undefined ? {} : { currency: trading.settleCurrency }),
+        };
         accountViews.push(buildAccountPortfolio({
           accountId: account.id,
           label: account.label,
@@ -3181,6 +3197,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           realizedPnl,
           // 场所快照 vs 我方成交派生：差额显式给出来，不取其一。
           ours: book,
+          ...(executor === undefined ? {} : { executor }),
         }));
       }
       const strategyViews = strategiesSnapshot.items.map((strategy) => buildStrategyPortfolio({
