@@ -29,6 +29,14 @@ describe('请求与成功结果', () => {
     expect(init.headers['authorization']).toBeUndefined();
   });
 
+  it('工作区含中文时按 enc: 编码,不把非 ISO-8859-1 值塞进请求头', async () => {
+    const fetcher = okFetch();
+    const workspace = '/Users/张三/项目';
+    await createAssetApi({ fetcher, workspace: () => workspace }).read();
+    const [, init] = fetcher.mock.calls[0] as unknown as [string, { headers: Record<string, string> }];
+    expect(init.headers['x-dsh-invest-workspace']).toBe(`enc:${encodeURIComponent(workspace)}`);
+  });
+
   it('没有会话/工作区时不写空头', async () => {
     const fetcher = okFetch();
     await createAssetApi({ fetcher }).read();

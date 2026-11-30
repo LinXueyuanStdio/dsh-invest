@@ -14,7 +14,7 @@
  * @module dsh-invest/client/session
  */
 
-import { LOCALE_HEADER, SESSION_HEADER, WORKSPACE_HEADER } from '../shared/session.ts';
+import { LOCALE_HEADER, SESSION_HEADER, WORKSPACE_HEADER, encodeWorkspaceHeader } from '../shared/session.ts';
 
 /** 当前页面的会话 id;没有声明时 undefined。 */
 let currentSessionId: string | undefined;
@@ -138,6 +138,6 @@ export function withSessionHeader(
     ...headers,
     ...(sessionId === undefined ? {} : { [SESSION_HEADER]: sessionId }),
     ...(locale === undefined ? {} : { [LOCALE_HEADER]: locale }),
-    ...(workspace === undefined ? {} : { [WORKSPACE_HEADER]: workspace }),
+    ...(workspace === undefined ? {} : { [WORKSPACE_HEADER]: encodeWorkspaceHeader(workspace) }),
   };
 }

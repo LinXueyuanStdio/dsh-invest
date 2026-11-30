@@ -125,6 +125,23 @@ describe('更新与关于', () => {
     view.unmount();
   });
 
+  it('顶部优先展示 workbench;没有 workbench 时退回核心插件', async () => {
+    const workbench = createValueStore<InvestUpdateFace | undefined>(makeUpdate());
+    const view = mount(createElement(makeAbout(workbench), pageProps({}) as never));
+    await flush();
+    expect(view.query('.dsh-invest-me-about-name b')?.textContent).toBe('dsh-invest-workbench');
+    expect(view.query('.dsh-invest-me-about-name span')?.textContent).toBe('v0.2.0');
+    expect(view.text()).not.toContain('dsh-invest-me');
+    view.unmount();
+
+    const standalone = createValueStore<InvestUpdateFace | undefined>(undefined);
+    const fallback = mount(createElement(makeAbout(standalone), pageProps({}) as never));
+    await flush();
+    expect(fallback.query('.dsh-invest-me-about-name b')?.textContent).toBe('dsh-invest');
+    expect(fallback.query('.dsh-invest-me-about-name span')?.textContent).toBe('v0.4.0');
+    fallback.unmount();
+  });
+
   it('有更新时给出更新按钮,确认后调用 start()', async () => {
     const update = makeUpdate();
     const store = createValueStore<InvestUpdateFace | undefined>(update);
@@ -174,6 +191,17 @@ describe('更新与关于', () => {
     for (const field of ['cpu', 'memory', 'storage', 'version', 'environment', 'started', 'plugin']) {
       expect(view.query(`[data-field="${field}"]`), field).not.toBeNull();
     }
+    view.unmount();
+  });
+
+  it('运行详情 404 时提示重启,而不是只说不可用', async () => {
+    const store = createValueStore<InvestUpdateFace | undefined>(makeUpdate());
+    const Page = createAboutPage(store, fallbackTranslate, {
+      readRuntime: async () => { throw new Error('runtime-http-404'); },
+    });
+    const view = mount(createElement(Page, pageProps({}) as never));
+    await flush();
+    expect(view.text()).toContain('Restart DSH to load runtime details');
     view.unmount();
   });
 

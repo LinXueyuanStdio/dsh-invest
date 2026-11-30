@@ -14,6 +14,11 @@
 import type { CanvasDocument, CanvasSubscription } from '../shared/canvas.ts';
 import { CANVAS_ROUTE, WORKSPACE_HEADER } from './constants.ts';
 
+/** 与核心 `shared/session.ts` 的 `enc:` 前缀一致:请求头只接受 ISO-8859-1。 */
+function workspaceHeader(value: string): string {
+  return /^[\x20-\x7E]*$/.test(value) ? value : `enc:${encodeURIComponent(value)}`;
+}
+
 /** 失败码。 */
 export type CanvasApiCode =
   | 'network'
@@ -100,7 +105,7 @@ async function request<T>(
       ...init,
       headers: {
         'content-type': 'application/json',
-        [WORKSPACE_HEADER]: workspace,
+        [WORKSPACE_HEADER]: workspaceHeader(workspace),
         ...(init.headers ?? {}),
       },
     });

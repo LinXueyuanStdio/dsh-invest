@@ -252,7 +252,7 @@ import type { WatchlistHostService, WatchlistScope } from './shared/watchlist.ts
 import { watchlistFieldCatalog, type WatchlistFieldDecl } from './shared/watchlist-fields.ts';
 import { describeError } from './shared/errors.ts';
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from './shared/locale.ts';
-import { SESSION_HEADER, WORKSPACE_HEADER } from './shared/session.ts';
+import { SESSION_HEADER, WORKSPACE_HEADER, decodeWorkspaceHeader } from './shared/session.ts';
 import { INVEST_IDENTITY, LIFECYCLE_STAGES } from './shared/stages.ts';
 import {
   INVEST_API_VERSION,
@@ -720,7 +720,7 @@ function sessionHintOf(req: HttpRequestLike): WorkspaceHints {
   const value = firstHeader(req.headers?.[SESSION_HEADER]);
   const workspaceValue = firstHeader(req.headers?.[WORKSPACE_HEADER]);
   const sessionId = typeof value === 'string' ? value.trim() : '';
-  const workspace = typeof workspaceValue === 'string' ? workspaceValue.trim() : '';
+  const workspace = decodeWorkspaceHeader(workspaceValue) ?? '';
   return {
     ...(sessionId === '' ? {} : { sessionId }),
     ...(workspace === '' ? {} : { workspace }),

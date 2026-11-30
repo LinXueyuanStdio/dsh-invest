@@ -27,3 +27,41 @@ export const WORKSPACE_HEADER = 'x-dsh-invest-workspace';
  * 语言,而不是把中英双语塞给用户。
  */
 export const LOCALE_HEADER = 'x-dsh-invest-locale';
+
+/**
+ * 工作区头的编码前缀。
+ *
+ * HTTP 头只能是 ISO-8859-1,而工作区路径可以含中文。ASCII 路径原样发(保持旧
+ * 宿主可读),非 ASCII 路径加前缀后 percent-encode;宿主按前缀决定要不要解码。
+ */
+const WORKSPACE_ENCODED_PREFIX = 'enc:';
+
+/**
+ * 把工作区路径变成可放进请求头的值。
+ * @param workspace - 绝对路径。
+ * @returns ASCII 安全的头值。
+ */
+export function encodeWorkspaceHeader(workspace: string): string {
+  return /^[\x20-\x7E]*$/.test(workspace)
+    ? workspace
+    : `${WORKSPACE_ENCODED_PREFIX}${encodeURIComponent(workspace)}`;
+}
+
+/**
+ * 从请求头还原工作区路径。
+ *
+ * 没有前缀的值按旧客户端原样使用;前缀后的 `%` 坏掉时也退回原值,不因为一个
+ * 请求头让整条路由 400。
+ * @param value - 请求头值。
+ * @returns 工作区路径,或 undefined。
+ */
+export function decodeWorkspaceHeader(value: string | undefined): string | undefined {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (text === '') return undefined;
+  if (!text.startsWith(WORKSPACE_ENCODED_PREFIX)) return text;
+  try {
+    return decodeURIComponent(text.slice(WORKSPACE_ENCODED_PREFIX.length));
+  } catch {
+    return text;
+  }
+}
