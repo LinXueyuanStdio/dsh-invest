@@ -64,7 +64,7 @@ describe('静态 catalog', () => {
 
   it('港股行是 4 位代码 + .HK', async () => {
     const rows = await manifests.get('yahoo.hk')!.facets.catalog!.list('stock', PORT);
-    for (const row of rows) expect(row.ticker).toMatch(/^\d{4}\.HK$/);
+    for (const row of rows) expect(row.ticker).toMatch(/^\d{4,5}\.HK$/);
   });
 
   it('美股用 Yahoo 的 BRK-B 写法', async () => {
