@@ -24,6 +24,9 @@ import { createCatalogSourceRegistry, type CatalogLakeIndex, type CatalogVenueRe
 import { createCatalogStore, type CatalogStore } from './store.ts';
 
 /** 构造参数。 */
+/** 同一目录两次自动刷新之间的最小间隔。 */
+const CATALOG_REFRESH_COOLDOWN_MS = 24 * 60 * 60_000;
+
 export interface CatalogServiceOptions {
   readonly file: string;
   readonly archiveFile: string;
@@ -146,7 +149,16 @@ export function createCatalogService(options: CatalogServiceOptions): CatalogSer
       const slots = registry.slots()
         .filter((slot) => slot.venue === registration.manifest.id)
         .map((slot) => slot.id);
-      if (slots.length > 0) coordinator.refresh(slots);
+      /*
+       * provider 每次挂载都会走这里；页面加载时几十个源同时注册，不能因此把
+       * 每个目录都上游刷一遍。一天内已经有快照的 slot 直接复用数据库里的行，
+       * 只把从未拉过或超过一天的排进刷新队列。
+       */
+      const stale = slots.filter((slot) => {
+        const snapshot = store.snapshot(slot);
+        return snapshot === undefined || Date.now() - snapshot.asOf >= CATALOG_REFRESH_COOLDOWN_MS;
+      });
+      if (stale.length > 0) coordinator.refresh(stale);
       return dispose;
     },
     slotForVenue: (venue, market) => registry.slotFor(venue, market)?.id,

@@ -26,6 +26,32 @@ function manifest(): VenueManifest {
 }
 
 describe('catalog service', () => {
+  it('一天内已更新的目录不会因为 provider 重新挂载而再次刷新', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'catalog-cooldown-'));
+    dirs.push(dir);
+    const make = () => createCatalogService({
+      file: join(dir, 'catalog.sqlite'),
+      archiveFile: join(dir, 'archive.sqlite'),
+      fetchJsonFor: async () => (async () => ({ status: 200, body: {} })) as never,
+      warn: () => {},
+    });
+    const first = make();
+    first.registerVenue({ manifest: manifest(), marketKeys: ['etf'] });
+    first.start();
+    first.refresh(['sse:etf']);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const asOf = first.report().slots[0]?.asOf;
+    expect(asOf).toBeGreaterThan(0);
+    first.close();
+
+    const second = make();
+    second.registerVenue({ manifest: manifest(), marketKeys: ['etf'] });
+    second.start();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(second.report().slots[0]?.asOf).toBe(asOf);
+    second.close();
+  });
+
   it('注册 → 刷新 → 搜索', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'catalog-service-'));
     dirs.push(dir);
