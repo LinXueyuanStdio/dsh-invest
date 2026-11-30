@@ -37,6 +37,7 @@ export const KIND_IDS = [
   'exec-view',
   'exec-journal',
   'quotes',
+  'catalog',
 ] as const;
 
 /** 一种订阅。 */

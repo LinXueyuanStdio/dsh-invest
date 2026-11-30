@@ -24,6 +24,7 @@ import { InvestError } from '../../shared/invest/errors.ts';
 import type { DatasetInfo, DatasetProvider } from '../../shared/invest/dataset.ts';
 import type { MarketKey } from '../../shared/invest/identity.ts';
 import type { StreamFacet, VenueManifest } from '../../shared/invest/manifest.ts';
+import type { CatalogVenueRegistration } from '../catalog/sources.ts';
 import type { DetailProvider } from '../../shared/detail.ts';
 import { createCredentialSeam, createSeamCredentialStore, type CredentialSeam, type CredentialStoreOptions, type ProviderCredentials } from '../trading/credentials.ts';
 import { createWorkspaceCredentials } from '../trading/workspace-credentials.ts';
@@ -217,6 +218,8 @@ export interface InvestRuntimeOptions {
    * 都要把工厂注册/注销。返回 disposer。
    */
   readonly lakeSink?: (factory: ManifestLakeFactory) => () => void;
+  /** 把 manifest 的目录切面同步进 catalog 源注册表。 */
+  readonly catalogSink?: (registration: CatalogVenueRegistration) => () => void;
   /** 出站字节面；缺省时 `fetchBytes` 拒绝（老嵌入不实现它）。 */
   readonly fetchBytes?: (url: string, init?: { readonly headers?: Readonly<Record<string, string>> }) => Promise<{
     readonly status: number;
@@ -469,6 +472,7 @@ const FEATURES = Object.freeze([
 export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestRuntime {
   const entries = new Map<string, Entry>();
   const lakeDisposers = new Map<Entry, () => void>();
+  const catalogDisposers = new Map<Entry, () => void>();
   const seam = createCredentialSeam(
     options.credentials ?? (() => undefined),
     undefined,
@@ -596,11 +600,27 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
     dispose();
   };
 
+  const attachCatalog = (entry: Entry): void => {
+    if (options.catalogSink === undefined) return;
+    catalogDisposers.set(entry, options.catalogSink({
+      manifest: entry.manifest,
+      marketKeys: entry.marketKeys,
+    }));
+  };
+
+  const detachCatalog = (entry: Entry): void => {
+    const dispose = catalogDisposers.get(entry);
+    if (dispose === undefined) return;
+    catalogDisposers.delete(entry);
+    dispose();
+  };
+
   const removeEntry = (entry: Entry): void => {
     if (entries.get(entry.manifest.id) !== entry) return;
     detachAdapter(entry);
     detachExecutors(entry);
     detachLake(entry);
+    detachCatalog(entry);
     entries.delete(entry.manifest.id);
     revision += 1;
     options.onVenueRemoved?.(entry.manifest.id);
@@ -632,6 +652,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
           detachAdapter(entry);
           detachExecutors(entry);
           detachLake(entry);
+          detachCatalog(entry);
         }
         throw error;
       }
@@ -651,12 +672,14 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
       if (entry === undefined) throw new InvestError('未注册任何 venue', 'invalid-manifest');
       try {
         attachLake(entry);
+        attachCatalog(entry);
         attachExecutors(entry);
         attachAdapter(entry);
       } catch (error) {
         // 半注册比不注册更糟：已经挂上的湖/执行器/适配器全部撤掉。
         detachAdapter(entry);
         detachExecutors(entry);
+        detachCatalog(entry);
         detachLake(entry);
         throw error;
       }
@@ -707,16 +730,20 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
         detachAdapter(current);
         detachExecutors(current);
         detachLake(current);
+        detachCatalog(current);
         try {
           attachLake(replaced);
+          attachCatalog(replaced);
           attachExecutors(replaced);
           attachAdapter(replaced);
         } catch (error) {
           detachAdapter(replaced);
           detachExecutors(replaced);
           detachLake(replaced);
+          detachCatalog(replaced);
           try {
             attachLake(current);
+            attachCatalog(current);
             attachExecutors(current);
             attachAdapter(current);
           } catch {
@@ -726,6 +753,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
             detachAdapter(current);
             detachExecutors(current);
             detachLake(current);
+            detachCatalog(current);
             // 与 `removeEntry` 同一条出口：条目从表里消失就必须通知宿主，
             // 否则 Hub 的 slot/facets/重试账本会留着一条永远查不到的 venue。
             options.onVenueRemoved?.(current.manifest.id);
