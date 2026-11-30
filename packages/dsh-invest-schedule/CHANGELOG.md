@@ -8,12 +8,14 @@
   the stored cron/RRULE forms before writing. The page form exposes all six; tasks keep the
   original input in an optional `rule` field so editing returns to the same form.
 - Single execution per task, timeout, exponential backoff and `disabled` after the threshold.
-- `/dsh-invest-schedule/*` routes, SSE change feed and `schedule.*` actions
-  (`list` / `create` / `pause` / `resume` / `run` / `lastResult`).
-- `ctx.investSchedule` service surface: handlers with titles, task CRUD/runs, built-in declarations,
-  and a coalesced `subscribe` for task/declaration changes.
-- Built-in declarations: catalog refresh, executor session schedules, lake sync, market watch and
-  account sampling (read-only; their own timers keep driving them).
+- `/dsh-invest-schedule/*` routes, SSE change feed and `me.schedule.*` actions
+  (`list` / `create` / `update` / `pause` / `resume` / `run` / `lastResult`).
+- `ctx.investScheduleTasks` service surface for handler registration, task CRUD and runs;
+  tasks are driven by core `ctx.investSchedule.define`.
+- Built-in declarations: catalog refresh, executor session schedules and lake sync (read-only;
+  their own timers keep driving them).
+- Global tasks by default: `workspace` is optional and clearable; agent-created tasks record
+  the caller `sessionId` and pass it to the handler.
 - "Me → Scheduled tasks" page as a time board: clock-first rows ordered by next fire, a single
   blue "next" marker, and recommendation rows that look like real rows.
 - Task detail as its own page-stack page: next clock, relative day and a live countdown, the raw
