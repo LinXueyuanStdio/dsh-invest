@@ -175,10 +175,31 @@ export async function handleRouterRoute(
   if (url.pathname === '/router/catalog') {
     const venue = stringParam(url.searchParams, 'venue');
     const market = stringParam(url.searchParams, 'market');
-    writeResult(req, res, await router.catalog({
+    const limit = Math.min(2000, Math.max(1, Math.trunc(Number(url.searchParams.get('limit') ?? 500) || 500)));
+    const offset = Math.max(0, Math.trunc(Number(url.searchParams.get('offset') ?? 0) || 0));
+    const result = await router.catalog({
       ...(venue === undefined ? {} : { venue }),
       ...(market === undefined ? {} : { market }),
-    }));
+    });
+    if (!result.ok) {
+      writeResult(req, res, result);
+      return true;
+    }
+    // 目录可能十几万行(预测市场);分页与 `/data/:venue/symbols` 同一套参数。
+    const rows = result.data.rows;
+    const page = rows.slice(offset, offset + limit);
+    const next = offset + page.length;
+    writeResult(req, res, {
+      ...result,
+      data: {
+        ...result.data,
+        rows: page,
+        total: rows.length,
+        offset,
+        limit,
+        nextOffset: next < rows.length ? next : null,
+      },
+    });
     return true;
   }
 
