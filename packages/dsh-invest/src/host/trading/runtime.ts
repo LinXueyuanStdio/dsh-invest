@@ -55,9 +55,9 @@ import { createFileStore, type FileStore } from './file-store.ts';
 import { replayFills } from './fill-replay.ts';
 import { createExecutorSessionJournal, type ExecutorSessionJournal } from './journal.ts';
 import { listExecutorSessionFiles as listExecutorSessionFilesIn, type ExecutorSessionFile } from './session-files.ts';
-import { createTriggerEngine } from './triggers.ts';
 import { isOrderOpen, reduceOrderState, type OrderRecord } from './order-state.ts';
 import { createOrderGate, type ApprovalOutcome } from './order-gate.ts';
+import { createTriggerEngine } from './triggers.ts';
 import { createProtectiveOrderStore } from './protective.ts';
 import { createFullAccessRule, createHumanApprovalRule, createRiskRuleRegistry, type RiskRuleRegistry } from './risk.ts';
 import type { CredentialTarget, CredentialValues } from './credentials.ts';
@@ -270,9 +270,6 @@ function checkpointOf(executorSession: ExecutorSession, lastSeq: Record<string, 
 }
 
 /** 有限数才算有值;`0` 是真实值,不能当缺失。 */
-function numberOrUndefined(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
-}
 
 /** 初始 result。 */
 function emptyResult(executorSession: ExecutorSession, startingEquity = 0): Record<string, unknown> {
@@ -303,27 +300,6 @@ function readmeOf(executorSession: ExecutorSession): string {
     ? `backtest (sim:${executorSession.id})`
     : `${executorSession.execution.kind === 'paper' ? executorSession.execution.accounts.map((account) => account.accountId).join(', ') : executorSession.execution.accountId} (${executorSession.execution.kind})`;
   return `# 执行会话: ${executorSession.name}\nslug: ${executorSession.slug}   status: ${executorSession.status}   book: ${where}\nriskRuleId: ${executorSession.riskRuleId}\n\n## 先读什么\n1. checkpoint.json  —— resume 元信息 + paper 的当前状态（现金/持仓/总市值）\n2. result.json      —— 当前绩效快照\n3. position.csv     —— 持仓 + Cash 历史；权益按现货市值 / 期货保证金+浮盈恢复\n4. transaction.csv  —— 订单/成交历史（一行一单，含委托编号），最高权威\n5. events.jsonl     —— 行情/信号/准入/订单状态；用于还原“为什么”\n6. audit.jsonl      —— 这次执行会话的审计流水；与工作区级审计分开\n7. protective-orders.json / approvals.json —— 这个执行会话的止盈止损与待批单\n8. session.log          —— 人读日志；不参与恢复\n\n## 常用查看\ncolumn -s, -t < position.csv | tail -20\ncolumn -s, -t < transaction.csv | tail -20\njq -c 'select(.type=="signal")' events.jsonl | tail -5\njq '.metrics' result.json\n\n## 不变量\n- checkpoint.json 是**当前状态**（paper 的现金/持仓/总市值）；position.csv / transaction.csv 是**历史**。\n- position.csv / transaction.csv 用中文表头；transaction.csv 额外带委托编号用于定位。\n- 这个目录里的文件都属于这个执行会话：没有跨执行会话共用的 paper.json / protective-orders.json / approvals.json。\n- 不要手改 checkpoint 或 events；恢复只信 checkpoint 的当前状态 + transaction.csv 的重放 + 交易所对账。\n- 宿主重启后执行会话先 interrupted；先对账，再由人 resume。\n`;
-}
-
-/**
- * journal 里的一条成交 → 组合视图的输入。
- *
- * 只认字段齐全、数量/价格为正的记录；回测成交不带标的（引擎结果没有这个字段），
- * 因此它们进不了组合归因，而不是被塞进一个编出来的 instrumentId。
- */
-function portfolioFillOf(raw: unknown): PortfolioFill | undefined {
-  if (typeof raw !== 'object' || raw === null) return undefined;
-  const fill = raw as Record<string, unknown>;
-  const instrumentId = fill['instrumentId'];
-  const side = fill['side'];
-  const qty = fill['qty'];
-  const price = fill['price'];
-  if (typeof instrumentId !== 'string' || instrumentId === '') return undefined;
-  if (side !== 'buy' && side !== 'sell') return undefined;
-  if (typeof qty !== 'number' || !Number.isFinite(qty) || qty <= 0) return undefined;
-  if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0) return undefined;
-  const fee = typeof fill['feeNotional'] === 'number' && Number.isFinite(fill['feeNotional']) ? fill['feeNotional'] : 0;
-  return { instrumentId, side, qty, price, fee };
 }
 
 /** v2 FillView → 组合成交；数字解析失败就丢掉这一条。 */
@@ -449,19 +425,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     };
   }
 
-  function errorCodeOf(error: unknown): string | undefined {
-    if (typeof error !== 'object' || error === null) return undefined;
-    const code = (error as { code?: unknown }).code;
-    return typeof code === 'string' ? code : undefined;
-  }
 
   /** 标的 id 的 venue 前缀：`tencent:000001` → `tencent`。 */
-  function instrumentVenueOf(instrumentId: string): string | undefined {
-    const at = instrumentId.indexOf(':');
-    if (at <= 0) return undefined;
-    return instrumentId.slice(0, at).toLowerCase();
-  }
-
   /** `BINANCE:BTCUSDT` 与 `BTC/USDT` 视为同一标的。 */
   function sameInstrument(left: string, right: string): boolean {
     const key = (value: string): string => (value.includes(':') ? value.slice(value.indexOf(':') + 1) : value)
@@ -1016,10 +981,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
    * 只认 `-2013`（Order does not exist）与它的原话。**不要**把网络错误、
    * 限流、`-1021` 时间戳、认证失败算进来 —— 那些是"没问到"，不是"没有"。
    */
-  function isOrderAbsent(message: string): boolean {
-    return message.includes('-2013') || /order does not exist/i.test(message);
-  }
-
   /** paper Executor Session 的账户列表。 */
   function paperAccountsOfExecutorSession(executorSession: ExecutorSession): readonly PaperAccountSpec[] {
     return executorSession.execution.kind === 'paper' ? executorSession.execution.accounts : [];
@@ -1080,12 +1041,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     }
     const account = await accountById(executorSession.execution.accountId);
     return account === undefined ? [] : [account];
-  }
-
-  function executorSessionOrThrow(executorSessionId: string): ExecutorSession {
-    const executorSession = executorSessions.get(executorSessionId);
-    if (executorSession === undefined) throw new Error('session-not-found');
-    return executorSession;
   }
 
   /**
