@@ -210,6 +210,7 @@ export class ScheduleService {
   private readonly runRetention: number;
   private readonly randomId: () => string;
   private readonly handlers = new Map<string, ScheduleHandler>();
+  private readonly handlerTitles = new Map<string, string>();
   private readonly running = new Set<string>();
   private readonly active = new Set<Promise<unknown>>();
   private readonly controllers = new Set<AbortController>();
@@ -237,12 +238,17 @@ export class ScheduleService {
   }
 
   /** 注册一个处理器。同名后注册的覆盖先注册的;返回撤销器。 */
-  registerHandler(id: string, handler: ScheduleHandler): () => void {
+  registerHandler(id: string, handler: ScheduleHandler, title?: string): () => void {
     const key = id.trim();
     if (key === '') throw new Error('handler id must not be empty');
     this.handlers.set(key, handler);
+    const label = title?.trim() ?? '';
+    if (label === '') this.handlerTitles.delete(key);
+    else this.handlerTitles.set(key, label);
     return () => {
-      if (this.handlers.get(key) === handler) this.handlers.delete(key);
+      if (this.handlers.get(key) !== handler) return;
+      this.handlers.delete(key);
+      this.handlerTitles.delete(key);
     };
   }
 
@@ -250,7 +256,7 @@ export class ScheduleService {
   handlersList(): readonly ScheduleHandlerInfo[] {
     const known = new Map(BUILTIN_HANDLERS.map((handler) => [handler.id, handler]));
     for (const id of this.handlers.keys()) {
-      if (!known.has(id)) known.set(id, { id, label: id });
+      if (!known.has(id)) known.set(id, { id, label: this.handlerTitles.get(id) ?? id });
     }
     return [...known.values()];
   }
@@ -354,7 +360,7 @@ export class ScheduleService {
     }
     const handler = patch.handler === undefined ? current.handler : patch.handler.trim();
     if (handler === '') return { ok: false, code: 'invalid-input', message: 'handler must not be empty' };
-    let timing = patch.timing ?? current.timing;
+    let timing: ScheduleTiming = current.timing;
     if (patch.timing !== undefined) {
       try {
         // 先规范化再比较:05 09 与 5 9 是同一规则,不该移动已提交时点。

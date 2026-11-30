@@ -37,6 +37,54 @@ export const rruleTimingSchema = z.object({
  */
 export const timingSchema = z.discriminatedUnion('kind', [cronTimingSchema, rruleTimingSchema]);
 
+/** 一次性时刻：`at` 就是唯一的发生时点。 */
+export const onceRuleSchema = z.object({
+  kind: z.literal('once'),
+  at: instant,
+}).strict();
+
+/** 固定间隔。`everyMs` 取整分钟（60s..24h），锚点由调用方显式给出。 */
+export const everyRuleSchema = z.object({
+  kind: z.literal('every'),
+  everyMs: z.number().int().min(60_000).max(86_400_000).multipleOf(60_000),
+  anchor: instant,
+}).strict();
+
+const clockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:mm');
+
+/** 每天固定钟点；`timeZone` 是显式 IANA 时区。 */
+export const dailyRuleSchema = z.object({
+  kind: z.literal('daily'),
+  time: clockTime,
+  timeZone: z.string().min(1),
+}).strict();
+
+/** 每周固定钟点与星期（0=周日）；`weekdays` 至少一个。 */
+export const weeklyRuleSchema = z.object({
+  kind: z.literal('weekly'),
+  time: clockTime,
+  weekdays: z.array(z.number().int().min(0).max(6)).min(1).max(7),
+  timeZone: z.string().min(1),
+}).strict();
+
+/**
+ * 新建/编辑时可接受的规则。
+ *
+ * 存储仍用 {@link timingSchema}（cron/rrule）——`once/every/daily/weekly` 在写入前
+ * 被规范化成等价的 cron/rrule，老客户端与老记录不需要迁移。
+ */
+export const ruleInputSchema = z.discriminatedUnion('kind', [
+  cronTimingSchema,
+  rruleTimingSchema,
+  onceRuleSchema,
+  everyRuleSchema,
+  dailyRuleSchema,
+  weeklyRuleSchema,
+]);
+
+/** 用户输入的规则。 */
+export type ScheduleRuleInput = z.infer<typeof ruleInputSchema>;
+
 /** 一次执行的结果摘要;`ok` 为 false 时 `error` 一定有值。 */
 export const lastResultSchema = z.object({
   at: instant,
@@ -139,7 +187,8 @@ export interface CreateScheduleInput {
   readonly handler: string;
   readonly payload?: Readonly<Record<string, unknown>>;
   readonly workspace: string;
-  readonly timing: ScheduleTiming;
+  /** once/every/daily/weekly 会在写入前规范化成 cron/rrule。 */
+  readonly timing: ScheduleRuleInput;
 }
 
 /** 编辑任务只改这些字段;status 走 pause/resume。 */
@@ -147,7 +196,7 @@ export interface UpdateSchedulePatch {
   readonly title?: string;
   readonly handler?: string;
   readonly payload?: Readonly<Record<string, unknown>>;
-  readonly timing?: ScheduleTiming;
+  readonly timing?: ScheduleRuleInput;
 }
 
 /** 重新导出常量,host 侧只需要一个 import 路径。 */

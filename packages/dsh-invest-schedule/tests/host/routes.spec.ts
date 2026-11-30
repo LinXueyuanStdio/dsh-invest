@@ -111,6 +111,34 @@ describe('HTTP 路由', () => {
     await service.dispose();
   });
 
+  it('POST 接受 daily/weekly/every/once，写入前规范化', async () => {
+    const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
+    const { service } = makeService(clock);
+    const deps = { service: () => service, subscribeChanged: () => () => {} };
+
+    const daily = response();
+    await handleScheduleRoute(request('POST', `${base}/tasks`, {
+      title: '每天检查',
+      handler: 'executor.tick',
+      workspace: '/tmp/ws',
+      timing: { kind: 'daily', time: '09:20', timeZone: 'Asia/Shanghai' },
+    }), daily, deps);
+    expect(daily.status).toBe(201);
+    const body = JSON.parse(daily.body) as { value: { timing: unknown; scheduledAt: string } };
+    expect(body.value.timing).toEqual({ kind: 'cron', expression: '20 9 * * *', timeZone: 'Asia/Shanghai' });
+    expect(body.value.scheduledAt).toBe('2026-11-29T01:20:00.000Z');
+
+    const every = response();
+    await handleScheduleRoute(request('POST', `${base}/tasks`, {
+      title: '每五分钟',
+      handler: 'executor.tick',
+      workspace: '/tmp/ws',
+      timing: { kind: 'every', everyMs: 300_000, anchor: '2026-11-29T00:02:00.000Z' },
+    }), every, deps);
+    expect(every.status).toBe(201);
+    await service.dispose();
+  });
+
   it('PATCH 版本不一致回 409 schedule_conflict', async () => {
     const clock = new FakeClock(Date.parse('2026-11-29T00:00:00Z'));
     const { service } = makeService(clock);

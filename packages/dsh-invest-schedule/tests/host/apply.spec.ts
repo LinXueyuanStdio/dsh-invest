@@ -134,6 +134,42 @@ describe('host apply', () => {
     await flush();
   });
 
+  it('investSchedule 暴露 pause/resume/remove/runs/subscribe', async () => {
+    const host = makeHost();
+    apply(host.ctx);
+    runInjection(host, 'storageDomain', { open: async () => host.domain });
+    await flush();
+    const seam = host.provided.get('investSchedule') as {
+      create(input: unknown): Promise<{ ok: boolean; value?: { id: string } }>;
+      pause(id: string): Promise<{ ok: boolean; value?: { status: string } }>;
+      resume(id: string): Promise<{ ok: boolean; value?: { status: string } }>;
+      runs(id: string): { runs: unknown[] } | undefined;
+      remove(id: string): Promise<{ ok: boolean }>;
+      subscribe(listener: () => void): () => void;
+    };
+    let changes = 0;
+    const unsubscribe = seam.subscribe(() => { changes += 1; });
+    const created = await seam.create({
+      title: '可暂停',
+      handler: 'executor.tick',
+      workspace: '/tmp/ws',
+      timing: { kind: 'cron', expression: '* * * * *', timeZone: 'UTC' },
+    });
+    if (!created.ok || created.value === undefined) throw new Error('create failed');
+    expect(changes).toBeGreaterThan(0);
+
+    const paused = await seam.pause(created.value.id);
+    expect(paused.value?.status).toBe('paused');
+    const resumed = await seam.resume(created.value.id);
+    expect(resumed.value?.status).toBe('active');
+    expect(seam.runs(created.value.id)?.runs).toEqual([]);
+    await seam.remove(created.value.id);
+    unsubscribe();
+
+    for (const dispose of host.effects.splice(0).reverse()) dispose();
+    await flush();
+  });
+
   it('storageDomain 缺席时只降级，不抛', async () => {
     const host = makeHost();
     apply(host.ctx);

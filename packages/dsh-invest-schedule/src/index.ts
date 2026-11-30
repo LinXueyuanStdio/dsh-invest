@@ -25,7 +25,12 @@ import {
   type ScheduleRouteRequest,
   type ScheduleRouteResponse,
 } from './host/routes.ts';
-import { ScheduleService, type ScheduleHandler, type ScheduleResult } from './host/service.ts';
+import {
+  ScheduleService,
+  type ScheduleHandler,
+  type ScheduleResult,
+  type ScheduleRunList,
+} from './host/service.ts';
 import { createDeclarationRegistry, type ScheduleDeclaration } from './host/declared.ts';
 import type {
   CreateScheduleInput,
@@ -62,8 +67,8 @@ export interface HostCtx {
 export interface InvestScheduleSeam {
   /** 存储是否已就绪。 */
   readonly ready: boolean;
-  /** 注册处理器;同名后注册的覆盖先注册的。 */
-  registerHandler(id: string, handler: ScheduleHandler): () => void;
+  /** 注册处理器;同名后注册的覆盖先注册的。`options.title` 是界面展示名。 */
+  registerHandler(id: string, handler: ScheduleHandler, options?: { readonly title?: string }): () => void;
   /**
    * 声明一条由**调用方自己调度**的周期任务。
    *
@@ -80,6 +85,15 @@ export interface InvestScheduleSeam {
   create(input: CreateScheduleInput): Promise<ScheduleResult<ScheduleTaskView>>;
   update(id: string, patch: UpdateSchedulePatch, expectedUpdatedAt?: string): Promise<ScheduleResult<ScheduleTaskView>>;
   runNow(id: string): Promise<ScheduleResult<ScheduleRun>>;
+  pause(id: string, expectedUpdatedAt?: string): Promise<ScheduleResult<ScheduleTaskView>>;
+  resume(id: string, expectedUpdatedAt?: string): Promise<ScheduleResult<ScheduleTaskView>>;
+  remove(id: string): Promise<ScheduleResult<{ readonly deleted: boolean }>>;
+  /** 一个任务的运行记录（新到旧）；任务不存在时 undefined。 */
+  runs(id: string, limit?: number): ScheduleRunList | undefined;
+  /** 已注册的内置任务声明（只读投影）。 */
+  declarations(): readonly ScheduleDeclaration[];
+  /** 任务或声明发生变化时通知；返回退订函数。 */
+  subscribe(listener: () => void): () => void;
 }
 
 /**
@@ -170,22 +184,32 @@ export function apply(ctx: HostCtx): void {
   let disposed = false;
   let actionsRegistry: ActionRegistry | undefined;
   let disposeActions: (() => void) | undefined;
-  const pendingHandlers = new Map<string, ScheduleHandler>();
+  const pendingHandlers = new Map<string, { readonly handler: ScheduleHandler; readonly title?: string }>();
   const changeListeners = new Set<() => void>();
   const declarations = createDeclarationRegistry();
 
   const warn = (message: string): void => log.warn(message);
 
-  // 声明的增删也要让页面重读;与任务的 domain 变更共用一条 SSE。
-  declarations.subscribe(() => {
-    for (const listener of [...changeListeners]) {
-      try {
-        listener();
-      } catch (error) {
-        warn(`声明变更订阅者抛错,已隔离: ${describeError(error)}`);
+  /*
+   * 所有变更汇成一次通知：宿主 `domain/changed`、声明增删、以及经 seam 写入后的
+   * 主动通知都可能在同一拍到达；合并后 SSE 只写一条，消费方重读一次。
+   */
+  let changeScheduled = false;
+  const notifyChange = (): void => {
+    if (changeScheduled) return;
+    changeScheduled = true;
+    queueMicrotask(() => {
+      changeScheduled = false;
+      for (const listener of [...changeListeners]) {
+        try {
+          listener();
+        } catch (error) {
+          warn(`变更订阅者抛错,已隔离: ${describeError(error)}`);
+        }
       }
-    }
-  });
+    });
+  };
+  declarations.subscribe(notifyChange);
   try {
     ctx.effect?.(() => () => { declarations.dispose(); }, 'dsh-invest-schedule: declarations');
   } catch {
@@ -243,7 +267,7 @@ export function apply(ctx: HostCtx): void {
         emit: typeof ctx.emit === 'function' ? (event, payload) => { ctx.emit?.(event, payload); } : undefined,
         warn,
       });
-      for (const [id, handler] of pendingHandlers) created.registerHandler(id, handler);
+      for (const [id, pending] of pendingHandlers) created.registerHandler(id, pending.handler, pending.title);
       pendingHandlers.clear();
       service = created;
       created.start();
@@ -274,9 +298,9 @@ export function apply(ctx: HostCtx): void {
   try {
     ctx.provide?.('investSchedule', {
       get ready() { return service !== undefined; },
-      registerHandler(id: string, handler: ScheduleHandler) {
-        if (service !== undefined) return service.registerHandler(id, handler);
-        pendingHandlers.set(id, handler);
+      registerHandler(id: string, handler: ScheduleHandler, options?: { readonly title?: string }) {
+        if (service !== undefined) return service.registerHandler(id, handler, options?.title);
+        pendingHandlers.set(id, options?.title === undefined ? { handler } : { handler, title: options.title });
         return () => { pendingHandlers.delete(id); };
       },
       declare: (declaration: ScheduleDeclaration) => declarations.declare(declaration),
@@ -287,19 +311,55 @@ export function apply(ctx: HostCtx): void {
         if (service === undefined) {
           return { ok: false as const, code: 'storage-unavailable' as const, message: 'schedule storage is not ready' };
         }
-        return service.create(input);
+        const result = await service.create(input);
+        if (result.ok) notifyChange();
+        return result;
       },
       update: async (id: string, patch: UpdateSchedulePatch, expected?: string) => {
         if (service === undefined) {
           return { ok: false as const, code: 'storage-unavailable' as const, message: 'schedule storage is not ready' };
         }
-        return service.update(id, patch, expected);
+        const result = await service.update(id, patch, expected);
+        if (result.ok) notifyChange();
+        return result;
       },
       runNow: async (id: string) => {
         if (service === undefined) {
           return { ok: false as const, code: 'storage-unavailable' as const, message: 'schedule storage is not ready' };
         }
-        return service.runNow(id);
+        const result = await service.runNow(id);
+        if (result.ok) notifyChange();
+        return result;
+      },
+      pause: async (id: string, expected?: string) => {
+        if (service === undefined) {
+          return { ok: false as const, code: 'storage-unavailable' as const, message: 'schedule storage is not ready' };
+        }
+        const result = await service.pause(id, expected);
+        if (result.ok) notifyChange();
+        return result;
+      },
+      resume: async (id: string, expected?: string) => {
+        if (service === undefined) {
+          return { ok: false as const, code: 'storage-unavailable' as const, message: 'schedule storage is not ready' };
+        }
+        const result = await service.resume(id, expected);
+        if (result.ok) notifyChange();
+        return result;
+      },
+      remove: async (id: string) => {
+        if (service === undefined) {
+          return { ok: false as const, code: 'storage-unavailable' as const, message: 'schedule storage is not ready' };
+        }
+        const result = await service.remove(id);
+        if (result.ok) notifyChange();
+        return result;
+      },
+      runs: (id: string, limit?: number) => service?.runsOf(id, limit),
+      declarations: () => declarations.list(),
+      subscribe(listener: () => void) {
+        changeListeners.add(listener);
+        return () => { changeListeners.delete(listener); };
       },
     } satisfies InvestScheduleSeam);
   } catch (error) {
@@ -330,13 +390,7 @@ export function apply(ctx: HostCtx): void {
         : undefined;
       if (change?.domain !== SCHEDULE_DOMAIN_NAME) return;
       service?.requestDrive();
-      for (const listener of [...changeListeners]) {
-        try {
-          listener();
-        } catch (error) {
-          warn(`变更订阅者抛错,已隔离: ${describeError(error)}`);
-        }
-      }
+      notifyChange();
     });
   } catch (error) {
     warn(`domain/changed 订阅失败(界面不会实时刷新): ${describeError(error)}`);
@@ -404,6 +458,7 @@ export type {
   CreateScheduleInput,
   ScheduleFilter,
   ScheduleLastResult,
+  ScheduleRuleInput,
   ScheduleRun,
   ScheduleRunTrigger,
   ScheduleStatus,
