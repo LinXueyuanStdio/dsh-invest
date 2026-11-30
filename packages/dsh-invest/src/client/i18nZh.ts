@@ -761,7 +761,6 @@ export const DICT_ZH = {
   'trading.metric.startingEquity': '初始资金',
   'trading.metric.pnl': '盈亏',
   'trading.metric.exposurePct': '敞口%',
-  'trading.activity.empty': '还没有成交。',
 
   'trading.kill.latch': 'Kill switch',
   'trading.kill.reset': '解除 Kill',
@@ -778,11 +777,6 @@ export const DICT_ZH = {
   'trading.account.testWarn.readOnly': '已连接；这个 API Key 只能读取，没有交易权限。',
   'trading.account.testFailed': '测试连接失败。',
 
-  'trading.activity': '活动',
-  'trading.inbox.title': '待审批与审计',
-  'trading.inbox.label': '待审批与审计',
-  'trading.inbox.labelWithCount': '待审批与审计，{count} 项待处理',
-  'trading.inbox.close': '关闭',
   'activity.refresh': '刷新',
   'activity.audit': '审计',
   'activity.empty': '还没有记录。',
@@ -899,12 +893,6 @@ export const DICT_ZH = {
 
   'trading.account.dayPnl': '今日',
 
-  'trading.openOrders': '挂单',
-  'trading.openOrders.empty': '没有挂单。',
-  'trading.openOrders.cancel': '撤单',
-  'trading.openOrders.cancelled': '已撤单。',
-  'trading.openOrders.partial': '部分成交',
-  'trading.openOrders.filled': '已成交 {filled}/{qty}',
   'trading.order.cancel': '撤单',
   'trading.order.cancelled': '撤单已提交。',
 
@@ -1077,7 +1065,6 @@ export const DICT_ZH = {
   'trading.provider.name.eastmoney': '东方财富',
   'trading.session.asset': '资产',
   'trading.session.accountOverview': '组合账户总览',
-  'trading.session.accountSummary': '账户汇总',
   'trading.markPrice': '标记价',
   'trading.upnl': '未实现盈亏',
   'trading.notional': '名义金额',

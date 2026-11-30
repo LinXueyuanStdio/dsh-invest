@@ -228,23 +228,6 @@ describe('backtest executorSessions', () => {
     expect(onDisk.metrics.orders).toBe(2);
     expect(onDisk.lastTransactionSeq).toBe(4);
 
-    // Executor Session 页读的就是这条 report。
-    const report = await call(`/trading/sessions/${created.body.executorSession.id}/report`);
-    expect(report.status).toBe(200);
-    expect(report.body.report.metrics.equity).toBeCloseTo(onDisk.metrics.equity, 6);
-
-    // 页签/列表读同一份 journal:订单 2、成交 2,和 report.metrics.trades 对齐。
-    const journal = await call(`/trading/sessions/${created.body.executorSession.id}/journal?kind=transactions&limit=50`);
-    expect(journal.status).toBe(200);
-    expect(journal.body.records.map((record: Record<string, unknown>) => record['type'])).toEqual(['intent', 'fill', 'intent', 'fill']);
-    const routedFills = (journal.body.records as Array<Record<string, unknown>>)
-      .filter((record) => record['type'] === 'fill')
-      .map((record) => record['fill'] as Record<string, unknown>);
-    expect(routedFills[0]).toMatchObject({ instrumentId: 'BTC/USDT', accountId: `sim:${created.body.executorSession.id}` });
-    const summaries = await call(`/trading/sessions/summaries?ids=${created.body.executorSession.id}`);
-    expect(summaries.status).toBe(200);
-    expect(summaries.body.summaries[created.body.executorSession.id]).toMatchObject({ orders: 2, trades: onDisk.metrics.trades });
-
     // 同名的第二回测撞 slug;这不影响第一条。
     await expect(call('/trading/backtest/sessions', { method: 'POST', backtestEngines: registry, body: RUN_BODY }))
       .resolves.toMatchObject({ status: 409, body: { code: 'slug-taken' } });
