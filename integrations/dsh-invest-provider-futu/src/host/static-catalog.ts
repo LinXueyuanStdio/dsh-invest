@@ -222,7 +222,7 @@ const TABLES: Readonly<Record<FutuMarket, readonly StaticSymbol[]>> = { HK, US, 
 export function futuCatalogFacet(suffix: FutuMarket): CatalogFacet {
   const rows: readonly SymbolRow[] = TABLES[suffix].map(({ ticker, description, type }) => ({ ticker, description, type }));
   return {
-    caps: { names: true },
+    caps: { names: true, static: true },
     async list(_market: MarketKey, _port: EgressPort): Promise<readonly SymbolRow[]> {
       return rows;
     },

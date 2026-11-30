@@ -16,7 +16,7 @@ import { ECB_FX_PAIRS } from '../shared/fx.ts';
  */
 export function ecbFxCatalogFacet(): CatalogFacet {
   return {
-    caps: { names: true },
+    caps: { names: true, static: true },
     async list(): Promise<readonly SymbolRow[]> {
       return ECB_FX_PAIRS.map((pair) => ({
         ticker: pair.ticker,

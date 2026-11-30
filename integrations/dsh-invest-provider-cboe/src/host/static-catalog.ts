@@ -22,7 +22,7 @@ export function cboeCatalogFacet(): CatalogFacet {
     type: 'index',
   }));
   return {
-    caps: { names: true },
+    caps: { names: true, static: true },
     async list(_market: MarketKey, _port: EgressPort): Promise<readonly SymbolRow[]> {
       return rows;
     },
