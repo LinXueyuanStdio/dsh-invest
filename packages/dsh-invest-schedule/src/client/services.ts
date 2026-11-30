@@ -40,5 +40,6 @@ export function pagesOf(value: unknown): PagesFace | undefined {
   const pages = asRecord(invest?.['pages']);
   if (pages === null) return undefined;
   if (typeof pages['register'] !== 'function') return undefined;
+  if (typeof pages['open'] !== 'function') return undefined;
   return pages as unknown as PagesFace;
 }

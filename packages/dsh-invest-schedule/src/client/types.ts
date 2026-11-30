@@ -41,6 +41,8 @@ export interface PagesFace {
     component: (props: PageRenderProps<P>) => unknown;
     actions?: (params: P, env: { t: (key: string) => string }) => unknown;
   }): () => void;
+  /** 压栈;未知 kind 抛错。 */
+  open<P>(args: { kind: string; params: P; title?: string; sharedId?: string }): string;
 }
 
 /** 浏览器插件 context 的最小切面。 */

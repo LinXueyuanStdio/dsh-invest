@@ -75,13 +75,18 @@ describe('client apply', () => {
                 return () => undefined;
               },
               registration: () => undefined,
+              open: () => 'page:1',
             },
           } : undefined),
         });
       }
     }
 
-    expect(host.pages.map((page) => page.kind)).toContain('invest:schedule');
+    expect(host.pages.map((page) => page.kind)).toEqual([
+      'invest:schedule',
+      'invest:schedule-task',
+      'invest:schedule-editor',
+    ]);
     const entry = host.registrations.find((one) => one.spec['name'] === 'dsh-invest-me.items');
     expect(entry).toBeDefined();
     expect(entry?.spec['id']).toBe('schedule');

@@ -1,14 +1,24 @@
 /**
- * 自动化任务:从空态建两条任务,看发车板的顺序,执行、暂停、筛选。
+ * 自动化任务:空态建两条,进详情页跑一次,看执行历史,暂停后按筛选找回来。
  *
  * @module e2e/schedule/01-create-and-inspect
  */
 
 import { expect, test } from '@playwright/test';
-import { openSchedule, resetOwnTasks, openTask, saveTask, unique, useRecommendation } from './helpers.ts';
+import {
+  back,
+  openEditor,
+  openSchedule,
+  openTask,
+  resetOwnTasks,
+  saveTask,
+  scheduleSurface,
+  unique,
+  useRecommendation,
+} from './helpers.ts';
 
-test.describe('US-92 自动化任务:建一条、看下一次、跑一次', () => {
-  test('空态推荐 → 建任务 → 时刻表按下次触发排 → 执行与暂停', async ({ page }, testInfo) => {
+test.describe('US-92 自动化任务:建一条、看详情、跑一次', () => {
+  test('空态推荐 → 建任务 → 详情页执行一次 → 历史里多一条 → 暂停', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     await openSchedule(page);
     await resetOwnTasks(page);
@@ -19,16 +29,15 @@ test.describe('US-92 自动化任务:建一条、看下一次、跑一次', () =
     await page.waitForTimeout(450);
     await page.screenshot({ path: testInfo.outputPath('schedule-empty.png'), fullPage: true });
 
-    // 推荐项预填标题与表达式;保存后落在列表里。
+    // 推荐项直接进编辑器;保存后回列表。
     const recommended = await useRecommendation(page, 'open');
+    await expect(page.locator('.dsh-invest-schedule-row[data-own="true"]', { hasText: recommended }))
+      .toBeVisible({ timeout: 20_000 });
 
-    // 再手建一条更晚的任务,发车板要把它排在后面。
     const later = unique('Weekly sync');
-    await page.getByTestId('schedule-new').click();
+    await openEditor(page);
     await saveTask(page, { title: later, expression: '0 6 * * 6' });
 
-    const back = page.locator('.dsh-invest-schedule-back');
-    if (await back.isVisible()) await back.click();
     const rows = page.locator('.dsh-invest-schedule-row[data-own="true"]');
     await expect(rows).toHaveCount(2);
     await expect(rows.first()).toContainText(recommended);
@@ -38,23 +47,25 @@ test.describe('US-92 自动化任务:建一条、看下一次、跑一次', () =
     await page.waitForTimeout(450);
     await page.screenshot({ path: testInfo.outputPath('schedule-board.png'), fullPage: true });
 
-    const detail = await openTask(page, recommended);
-    await expect(detail.getByTestId('schedule-next')).toContainText(/Next run|下次触发/);
-    await expect(detail.getByTestId('schedule-rule')).toContainText('20 9 * * 1-5');
-    await expect(detail.getByTestId('schedule-rule')).toContainText('Asia/Shanghai');
+    const task = await openTask(page, recommended);
+    await expect(task.getByTestId('schedule-next')).toContainText(/Next run|下次触发/);
+    await expect(task.getByTestId('schedule-rule')).toContainText('20 9 * * 1-5');
+    await expect(task.getByTestId('schedule-history')).toContainText(/No runs yet|还没有运行记录/);
 
-    await detail.getByRole('button', { name: /^Run now$|^立即执行$/ }).click();
-    await expect(page.locator('.dsh-invest-schedule-notice[data-tone="ok"]')).toContainText(/Run finished|已执行/, { timeout: 30_000 });
-    await expect(detail.locator('.dsh-invest-schedule-run')).toHaveCount(1);
+    await task.getByRole('button', { name: /^Run now$|^立即执行$/ }).click();
+    await expect(task.locator('.dsh-invest-schedule-notice')).toContainText(/Run finished|已执行/, { timeout: 30_000 });
+    await expect(task.locator('.dsh-invest-schedule-run')).toHaveCount(1);
+    await expect(task.locator('.dsh-invest-schedule-tick')).toHaveCount(1);
     await page.waitForTimeout(450);
     await page.screenshot({ path: testInfo.outputPath('schedule-detail.png'), fullPage: true });
 
-    await detail.getByRole('button', { name: /^Pause$|^暂停$/ }).click();
-    await expect(detail.locator('.dsh-invest-schedule-badge')).toHaveText(/Paused|已暂停/, { timeout: 20_000 });
+    await task.getByRole('button', { name: /^Pause$|^暂停$/ }).click();
+    await expect(task.locator('.dsh-invest-schedule-hero .dsh-invest-schedule-badge'))
+      .toHaveText(/Paused|已暂停/, { timeout: 20_000 });
 
-    if (await back.isVisible()) await back.click();
+    await back(page);
+    await expect(scheduleSurface(page)).toBeVisible();
     await page.locator('.dsh-invest-schedule-filter', { hasText: /^Paused|^已暂停/ }).click();
-    await expect(page.locator('.dsh-invest-schedule-row[data-own="true"]', { hasText: recommended })).toHaveCount(1);
     await expect(page.locator('.dsh-invest-schedule-row[data-own="true"]', { hasText: recommended }))
       .toContainText(/Paused|已暂停/);
   });

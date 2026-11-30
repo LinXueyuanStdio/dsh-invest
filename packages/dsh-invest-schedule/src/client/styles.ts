@@ -121,7 +121,7 @@ export const SCHEDULE_CSS = `
   border-bottom-color: var(--sch-accent);
 }
 
-.dsh-invest-schedule-new {
+.dsh-invest-schedule-header-action {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -135,52 +135,14 @@ export const SCHEDULE_CSS = `
   cursor: pointer;
 }
 
-.dsh-invest-schedule-new:hover {
+.dsh-invest-schedule-header-action:hover {
   background: var(--sch-hover);
 }
 
-/* ── 两栏:板 + 检查器 ──────────────────────────────────── */
-
-.dsh-invest-schedule-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
-  gap: 30px;
-  align-items: start;
-}
-
+/* 单列发车板:全屏时也不铺满,行宽保持可扫。 */
 .dsh-invest-schedule-board {
   min-width: 0;
-}
-
-.dsh-invest-schedule-inspector {
-  min-width: 0;
-  padding-left: 26px;
-  border-left: 1px solid var(--sch-line);
-}
-
-.dsh-invest-schedule-back {
-  display: none;
-  align-items: center;
-  gap: 2px;
-  margin: 0 0 10px -2px;
-  padding: 2px 4px 2px 2px;
-  border: 0;
-  background: transparent;
-  color: var(--sch-muted);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.dsh-invest-schedule-back:hover {
-  color: var(--sch-ink);
-}
-
-.dsh-invest-schedule-pick {
-  margin: 2px 0 0;
-  max-width: 22em;
-  color: var(--sch-muted);
-  font-size: 12.5px;
+  max-width: 900px;
 }
 
 /* ── 分组与行 ───────────────────────────────────────────── */
@@ -533,61 +495,143 @@ export const SCHEDULE_CSS = `
 
 /* ── 检查器 ─────────────────────────────────────────────── */
 
+/* ── 任务详情页 / 编辑页 ─────────────────────────────────── */
+
+.dsh-invest-schedule-task .dsh-invest-schedule-body,
+.dsh-invest-schedule-editor .dsh-invest-schedule-body {
+  padding: 20px 24px 40px;
+}
+
+/* 全屏时内容居中,不贴着左边缘留一大片空白。 */
+.dsh-invest-schedule-task .dsh-invest-schedule-detail,
+.dsh-invest-schedule-editor .dsh-invest-schedule-form {
+  margin-left: auto;
+  margin-right: auto;
+  width: 100%;
+}
+
 .dsh-invest-schedule-detail {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  max-width: 620px;
+  max-width: 780px;
 }
 
-.dsh-invest-schedule-detail-head {
+.dsh-invest-schedule-hero {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
+  gap: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--sch-line);
 }
 
-.dsh-invest-schedule-detail-title {
-  margin: 0;
+.dsh-invest-schedule-hero-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   min-width: 0;
-  overflow-wrap: anywhere;
-  font-size: 17px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  line-height: 1.3;
 }
 
-.dsh-invest-schedule-next {
+.dsh-invest-schedule-hero-label {
+  color: var(--sch-muted);
+  font-size: 11.5px;
+}
+
+.dsh-invest-schedule-hero-clock {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0 10px;
-  margin-top: 18px;
+  gap: 4px 10px;
+  margin: 0;
 }
 
-.dsh-invest-schedule-next-label {
-  flex-basis: 100%;
-  color: var(--sch-muted);
-  font-size: 11px;
-}
-
-.dsh-invest-schedule-next-clock {
+.dsh-invest-schedule-hero-time {
   color: var(--sch-ink);
-  font-size: 30px;
+  font-size: 42px;
   font-weight: 600;
-  letter-spacing: -0.035em;
-  line-height: 1.15;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
   font-variant-numeric: tabular-nums;
 }
 
-.dsh-invest-schedule-next-day {
+.dsh-invest-schedule-hero-day {
   color: var(--sch-ink-soft);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
-.dsh-invest-schedule-next-off {
+.dsh-invest-schedule-hero-off {
   color: var(--sch-muted);
-  font-size: 15px;
+  font-size: 20px;
+}
+
+.dsh-invest-schedule-alert {
+  margin: 14px 0 0;
+  padding: 6px 0 6px 10px;
+  border-left: 2px solid var(--sch-warn);
+  color: var(--sch-warn);
+  font-size: 12px;
+}
+
+.dsh-invest-schedule-alert[data-tone="bad"] {
+  border-left-color: var(--sch-danger);
+  color: var(--sch-danger);
+}
+
+.dsh-invest-schedule-actions-end {
+  margin-left: auto;
+}
+
+.dsh-invest-schedule-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.dsh-invest-schedule-section-meta {
+  color: var(--sch-muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-schedule-history {
+  margin-top: 26px;
+}
+
+/* 执行历史的状态带:一根一次,成功的绿、失败的紅;最多铺 24 根。 */
+.dsh-invest-schedule-strip {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 22px;
+  margin: 10px 0 6px;
+}
+
+.dsh-invest-schedule-tick {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 100%;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--sch-ok) 55%, transparent);
+}
+
+.dsh-invest-schedule-tick[data-ok="false"] {
+  background: var(--sch-danger);
+}
+
+.dsh-invest-schedule-facts {
+  margin-top: 26px;
+}
+
+.dsh-invest-schedule-children {
+  margin-top: 26px;
+}
+
+.dsh-invest-schedule-task .dsh-invest-schedule-muted,
+.dsh-invest-schedule-editor .dsh-invest-schedule-muted {
+  padding: 0;
 }
 
 .dsh-invest-schedule-rule {
@@ -613,6 +657,12 @@ export const SCHEDULE_CSS = `
 
 .dsh-invest-schedule-rule span {
   color: var(--sch-muted);
+}
+
+.dsh-invest-schedule-rule[data-readable="true"] {
+  color: var(--sch-ink-soft);
+  font-family: inherit;
+  font-size: 12.5px;
 }
 
 .dsh-invest-schedule-fields {
@@ -714,11 +764,9 @@ export const SCHEDULE_CSS = `
 }
 
 .dsh-invest-schedule-button:focus-visible,
-.dsh-invest-schedule-new:focus-visible,
+.dsh-invest-schedule-header-action:focus-visible,
 .dsh-invest-schedule-filter:focus-visible,
-.dsh-invest-schedule-back:focus-visible,
 .dsh-invest-schedule-chip:focus-visible,
-.dsh-invest-schedule-seg-item:focus-visible,
 .dsh-invest-schedule-switch:focus-visible,
 .dsh-invest-schedule-link:focus-visible,
 .dsh-invest-schedule-input:focus-visible,
@@ -967,34 +1015,6 @@ export const SCHEDULE_CSS = `
   color: var(--sch-ink);
 }
 
-.dsh-invest-schedule-seg {
-  display: inline-flex;
-  border: 1px solid var(--sch-line);
-  border-radius: 7px;
-  overflow: hidden;
-  justify-self: start;
-}
-
-.dsh-invest-schedule-seg-item {
-  min-height: 30px;
-  padding: 0 14px;
-  border: 0;
-  background: transparent;
-  color: var(--sch-muted);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.dsh-invest-schedule-seg-item + .dsh-invest-schedule-seg-item {
-  border-left: 1px solid var(--sch-line);
-}
-
-.dsh-invest-schedule-seg-item[aria-pressed="true"] {
-  background: var(--sch-surface-2);
-  color: var(--sch-ink);
-}
-
 .dsh-invest-schedule-form-inline {
   display: flex;
   align-items: center;
@@ -1090,41 +1110,6 @@ export const SCHEDULE_CSS = `
   background: var(--sch-on-primary);
 }
 
-/* ── 窄容器:检查器替代列表 ─────────────────────────────── */
-
-@container (max-width: 860px) {
-  .dsh-invest-schedule-layout {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-  }
-
-  .dsh-invest-schedule-inspector {
-    margin-top: 18px;
-    padding-top: 16px;
-    padding-left: 0;
-    border-top: 1px solid var(--sch-line);
-    border-left: 0;
-  }
-
-  .dsh-invest-schedule-layout[data-detail="off"] .dsh-invest-schedule-inspector {
-    display: none;
-  }
-
-  .dsh-invest-schedule-layout[data-detail="on"] .dsh-invest-schedule-board {
-    display: none;
-  }
-
-  .dsh-invest-schedule-layout[data-detail="on"] .dsh-invest-schedule-inspector {
-    margin-top: 0;
-    padding-top: 0;
-    border-top: 0;
-  }
-
-  .dsh-invest-schedule-back {
-    display: inline-flex;
-  }
-}
-
 @container (max-width: 540px) {
   .dsh-invest-schedule-body {
     padding: 12px 14px 24px;
@@ -1181,8 +1166,13 @@ export const SCHEDULE_CSS = `
     font-size: 15px;
   }
 
-  .dsh-invest-schedule-next-clock {
-    font-size: 26px;
+  .dsh-invest-schedule-hero-time {
+    font-size: 34px;
+  }
+
+  .dsh-invest-schedule-task .dsh-invest-schedule-body,
+  .dsh-invest-schedule-editor .dsh-invest-schedule-body {
+    padding: 14px 14px 28px;
   }
 
   .dsh-invest-schedule-field {
@@ -1217,12 +1207,11 @@ export const SCHEDULE_CSS = `
   .dsh-invest-schedule-field,
   .dsh-invest-schedule-field-label,
   .dsh-invest-schedule-input,
-    .dsh-invest-schedule-textarea,
+  .dsh-invest-schedule-textarea,
   .dsh-invest-schedule-search,
   .dsh-invest-schedule-button,
   .dsh-invest-schedule-chip,
   .dsh-invest-schedule-filter,
-  .dsh-invest-schedule-back,
   .dsh-invest-schedule-link,
   .dsh-invest-schedule-rec-desc {
     font-size: 16px;
@@ -1231,13 +1220,12 @@ export const SCHEDULE_CSS = `
   .dsh-invest-schedule-button,
   .dsh-invest-schedule-chip,
   .dsh-invest-schedule-filter,
-  .dsh-invest-schedule-seg-item,
-  .dsh-invest-schedule-new {
+  .dsh-invest-schedule-header-action {
     min-height: 40px;
   }
 
   .dsh-invest-schedule-input,
-    .dsh-invest-schedule-search {
+  .dsh-invest-schedule-search {
     min-height: 40px;
   }
 

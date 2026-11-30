@@ -1,0 +1,180 @@
+import { describe, expect, it } from 'vitest';
+import { createElement } from 'react';
+import type { ScheduleApi } from '../../src/client/api.ts';
+import { ScheduleTaskPage, type ScheduleTaskPageParams } from '../../src/client/components/task-page.tsx';
+import { createLocaleSource } from '../../src/client/i18n.ts';
+import { ScheduleStore } from '../../src/client/store.ts';
+import { ACTIVE, DAILY, DECLARED, RUNS, fakeApi } from './fixtures.ts';
+import { flush, mount, settle } from './kit.ts';
+
+function taskPage(api: ScheduleApi, params: ScheduleTaskPageParams) {
+  const store = new ScheduleStore(api);
+  const localeSource = createLocaleSource();
+  const edits: string[] = [];
+  const backs: string[] = [];
+  return {
+    store,
+    edits,
+    backs,
+    element: createElement(ScheduleTaskPage, {
+      params,
+      back: () => { backs.push('back'); },
+      t: (key: string) => key,
+      store,
+      api,
+      localeSource,
+      onEdit: (task) => { edits.push(task.id); },
+    }),
+  };
+}
+
+describe('任务详情页', () => {
+  it('给出下次触发的钟点、规则原文与执行历史', async () => {
+    const { api } = fakeApi([ACTIVE], { runs: RUNS });
+    const { store, element } = taskPage(api, { taskId: ACTIVE.id, title: ACTIVE.title });
+    await store.refresh();
+    const mounted = mount(element);
+    await settle();
+
+    expect(mounted.query('[data-testid="schedule-next"]')?.textContent).toContain('09:20');
+    expect(mounted.query('[data-testid="schedule-next"]')?.textContent).toContain('Next run');
+    expect(mounted.query('[data-testid="schedule-rule"] code')?.textContent).toBe('20 9 * * 1-5');
+    expect(mounted.query('[data-testid="schedule-history"]')?.textContent).toContain('2 total · 1 ok · 1 failed');
+    expect(mounted.queryAll('.dsh-invest-schedule-run')).toHaveLength(2);
+    expect(mounted.queryAll('.dsh-invest-schedule-tick')).toHaveLength(2);
+    expect(mounted.text()).toContain('upstream timeout');
+    expect(mounted.text()).toContain('800ms');
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('原始规则是可读文案时直接显示,而不是 cron 原文', async () => {
+    const { api } = fakeApi([DAILY]);
+    const { store, element } = taskPage(api, { taskId: DAILY.id });
+    await store.refresh();
+    const mounted = mount(element);
+    await settle();
+    expect(mounted.query('[data-testid="schedule-rule"]')?.textContent).toBe('Daily 09:20 · Asia/Shanghai');
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('没有运行记录时不画状态带', async () => {
+    const { api } = fakeApi([ACTIVE]);
+    const { store, element } = taskPage(api, { taskId: ACTIVE.id });
+    await store.refresh();
+    const mounted = mount(element);
+    await settle();
+    expect(mounted.query('[data-testid="schedule-history"]')?.textContent).toContain('No runs yet');
+    expect(mounted.queryAll('.dsh-invest-schedule-tick')).toHaveLength(0);
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('立即执行后重取运行记录并给出结果', async () => {
+    const { api, calls } = fakeApi([ACTIVE], { runs: RUNS });
+    const { store, element } = taskPage(api, { taskId: ACTIVE.id });
+    await store.refresh();
+    const mounted = mount(element);
+    await settle();
+    const before = calls.filter((one) => one === `detail:${ACTIVE.id}`).length;
+    const run = mounted.queryAll('button').find((one) => one.textContent === 'Run now');
+    await flush(() => { run?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(calls).toContain(`run:${ACTIVE.id}`);
+    expect(mounted.text()).toContain('Run finished');
+    expect(calls.filter((one) => one === `detail:${ACTIVE.id}`).length).toBeGreaterThan(before);
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('暂停写回目录,失败的暂停留在页内提示', async () => {
+    const { api, calls } = fakeApi([ACTIVE]);
+    const { store, element } = taskPage(api, { taskId: ACTIVE.id });
+    await store.refresh();
+    const mounted = mount(element);
+    await settle();
+    const pause = mounted.queryAll('button').find((one) => one.textContent === 'Pause');
+    await flush(() => { pause?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(calls).toContain(`pause:${ACTIVE.id}`);
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('删除要二次确认,删除后回栈', async () => {
+    const { api, calls } = fakeApi([ACTIVE]);
+    const { store, element, backs } = taskPage(api, { taskId: ACTIVE.id });
+    await store.refresh();
+    const mounted = mount(element);
+    await settle();
+    const first = mounted.queryAll('button').find((one) => one.textContent === 'Delete');
+    await flush(() => { first?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    const confirm = mounted.queryAll('button').find((one) => one.textContent === 'Confirm delete');
+    await flush(() => { confirm?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(calls).toContain(`remove:${ACTIVE.id}`);
+    expect(backs).toContain('back');
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('页头的编辑动作把任务交给编辑器', async () => {
+    const { api } = fakeApi([ACTIVE]);
+    const { store, element, edits } = taskPage(api, { taskId: ACTIVE.id });
+    await store.refresh();
+    const mounted = mount(element);
+    await settle();
+    const edit = mounted.query('[data-testid="schedule-task-edit"]') as HTMLElement | null;
+    await flush(() => { edit?.click(); });
+    await settle();
+    expect(edits).toEqual([ACTIVE.id]);
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('任务不存在时给可读的空态', async () => {
+    const { api } = fakeApi([]);
+    const { store, element } = taskPage(api, { taskId: 'missing' });
+    await store.refresh();
+    const mounted = mount(element);
+    await settle();
+    expect(mounted.text()).toContain('The task no longer exists');
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('内置任务的详情页只读,展开子项', async () => {
+    const { api, calls } = fakeApi([], { declared: [DECLARED] });
+    const { store, element } = taskPage(api, { declaredId: DECLARED.id });
+    await store.refresh();
+    const mounted = mount(element);
+    await settle();
+    expect(calls).toContain(`declared:${DECLARED.id}`);
+    const text = mounted.text();
+    expect(text).toContain('Managed by dsh-invest');
+    expect(text).toContain('Scheduling is managed by its plugin');
+    expect(text).toContain('SSE · equity');
+    expect(text).toContain('SSE · etf');
+    expect(mounted.query('[data-testid="schedule-task-edit"]')).toBeNull();
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('运行记录读取失败时给重试入口', async () => {
+    const { api } = fakeApi([ACTIVE]);
+    const failing: ScheduleApi = {
+      ...api,
+      detail: async () => ({ ok: false, code: 'network', message: 'offline' }),
+    };
+    const { store, element } = taskPage(failing, { taskId: ACTIVE.id });
+    await store.refresh();
+    const mounted = mount(element);
+    await settle();
+    expect(mounted.text()).toContain('offline');
+    expect(mounted.queryAll('button').some((one) => one.textContent === 'Retry')).toBe(true);
+    mounted.unmount();
+    store.dispose();
+  });
+});

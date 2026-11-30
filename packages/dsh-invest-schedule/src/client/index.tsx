@@ -10,7 +10,11 @@
 import { createElement, type ComponentType, type ReactNode } from 'react';
 import { CalendarClock } from 'lucide-react';
 import type { PageRenderProps } from 'dsh-invest/client/service';
-import { SchedulePage } from './components/schedule-page.tsx';
+import type { DeclaredScheduleSummary } from '../shared/declared.ts';
+import type { ScheduleTaskView } from '../shared/schedule.ts';
+import { SchedulePage, type SchedulePageSeed } from './components/schedule-page.tsx';
+import { ScheduleTaskPage, type ScheduleTaskPageParams } from './components/task-page.tsx';
+import { ScheduleEditorPage, type ScheduleEditorPageParams } from './components/editor-page.tsx';
 import { createScheduleApi } from './api.ts';
 import {
   DICT_EN,
@@ -21,7 +25,7 @@ import {
   localeIdOf,
   translateWith,
 } from './i18n.ts';
-import { formatDateTime } from './format.ts';
+import { formatDateTime, localized } from './format.ts';
 import { ScheduleStore, type ScheduleSnapshot } from './store.ts';
 import { ensureScheduleStyles } from './styles.ts';
 import { localeFaceOf, pagesOf, slotsOf } from './services.ts';
@@ -33,8 +37,10 @@ export const name = 'dsh-invest-schedule';
 /** 静态依赖:只有外壳核心服务。 */
 export const inject = ['slots'];
 
-/** 页面 kind。 */
+/** 页面 kind:发车板、任务详情、新建/编辑。 */
 export const SCHEDULE_PAGE_KIND = 'invest:schedule';
+export const SCHEDULE_TASK_PAGE_KIND = 'invest:schedule-task';
+export const SCHEDULE_EDITOR_PAGE_KIND = 'invest:schedule-editor';
 
 /** 「我的」条目席位名(契约来自 dsh-invest-me/entries)。 */
 const ME_ITEMS_SLOT = 'dsh-invest-me.items';
@@ -193,24 +199,75 @@ export function apply(ctx: ClientCtx): void {
   ctx.inject?.(['invest'], (injected) => {
     const pages: PagesFace | undefined = pagesOf(injected.get('invest'));
     if (pages === undefined) return;
-    let pageDispose: (() => void) | undefined;
-    try {
-      if (pages.registration?.(SCHEDULE_PAGE_KIND) === undefined) {
-        pageDispose = pages.register({
-          kind: SCHEDULE_PAGE_KIND,
-          title: () => translateWith(localeSource, 'entry.title'),
-          component: (props: PageRenderProps<unknown>) => createElement(SchedulePage, {
-            ...props,
-            store,
-            localeSource,
-            api,
-          }),
-        });
+
+    const open = (kind: string, params: unknown, title?: string): void => {
+      try {
+        pages.open({ kind, params, ...(title === undefined ? {} : { title }) });
+      } catch {
+        /* 页面注册被撤时按不动 */
       }
-    } catch {
-      // 页面已由另一次挂载注册；条目照常登记。
-      pageDispose = undefined;
-    }
+    };
+    const openTask = (task: ScheduleTaskView): void => {
+      open(SCHEDULE_TASK_PAGE_KIND, { taskId: task.id, title: task.title }, task.title);
+    };
+    const openDeclared = (one: DeclaredScheduleSummary): void => {
+      const title = localized(one.title, localeIdOf(localeSource.getSnapshot()));
+      open(SCHEDULE_TASK_PAGE_KIND, { declaredId: one.id, title }, title);
+    };
+    const openEditor = (params: { taskId?: string; seed?: SchedulePageSeed }): void => {
+      open(SCHEDULE_EDITOR_PAGE_KIND, params);
+    };
+
+    const disposers: Array<() => void> = [];
+    const register = <P,>(
+      kind: string,
+      component: (props: PageRenderProps<P>) => ReactNode,
+      title?: () => string,
+    ): void => {
+      try {
+        if (pages.registration?.(kind) !== undefined) return;
+        disposers.push(pages.register({
+          kind,
+          component,
+          ...(title === undefined ? {} : { title }),
+        }));
+      } catch {
+        /* 页面已由另一次挂载注册；其它页面照常登记 */
+      }
+    };
+
+    register<unknown>(
+      SCHEDULE_PAGE_KIND,
+      (props) => createElement(SchedulePage, {
+        ...props,
+        store,
+        localeSource,
+        onOpenTask: openTask,
+        onOpenDeclared: openDeclared,
+        onNewTask: (seed) => { openEditor(seed === undefined ? {} : { seed }); },
+      }),
+      () => translateWith(localeSource, 'entry.title'),
+    );
+    register<ScheduleTaskPageParams>(
+      SCHEDULE_TASK_PAGE_KIND,
+      (props) => createElement(ScheduleTaskPage, {
+        ...props,
+        store,
+        api,
+        localeSource,
+        onEdit: (task) => { openEditor({ taskId: task.id }); },
+      }),
+    );
+    register<ScheduleEditorPageParams>(
+      SCHEDULE_EDITOR_PAGE_KIND,
+      (props) => createElement(ScheduleEditorPage, {
+        ...props,
+        store,
+        api,
+        localeSource,
+      }),
+    );
+
     const entryDispose = registerEntry();
     return () => {
       try {
@@ -218,10 +275,12 @@ export function apply(ctx: ClientCtx): void {
       } catch {
         /* 已清理 */
       }
-      try {
-        pageDispose?.();
-      } catch {
-        /* 已清理 */
+      for (const dispose of disposers.reverse()) {
+        try {
+          dispose();
+        } catch {
+          /* 已清理 */
+        }
       }
     };
   });
