@@ -828,7 +828,7 @@ CREATE INDEX generation_cold_retired ON generation_cold(retired_at);</code></pre
   <tbody>
     <tr><td><code>static</code></td><td>∞（只在 provider 版本变化时）</td><td>∞</td><td>ECB 货币对、Sina 期货、代码里的种子</td></tr>
     <tr><td><code>daily</code></td><td>收盘后 + 15m</td><td>7d</td><td>A 股 ETF、美股 EOD、交易所日更目录</td></tr>
-    <tr><td><code>interval 6h</code></td><td>6h</td><td>48h</td><td>加密现货/永续</td></tr>
+    <tr><td><code>interval 1d</code></td><td>1d</td><td>4d</td><td>没有交易时钟的 24h 市场（加密现货/永续、预测市场）</td></tr>
     <tr><td><code>demand</code></td><td>∞（只在有人要时）</td><td>30d</td><td>长尾、低频源</td></tr>
   </tbody>
 </table>

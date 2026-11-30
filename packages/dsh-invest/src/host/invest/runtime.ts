@@ -644,6 +644,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
           // 先入列再挂：这样失败的那一条自己也会被回滚，而不是只撤掉前几条。
           attached.push(entry);
           attachLake(entry);
+          attachCatalog(entry);
           attachExecutors(entry);
           attachAdapter(entry);
         }

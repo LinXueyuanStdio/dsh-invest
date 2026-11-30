@@ -11,5 +11,6 @@ export * from './merge.ts';
 export * from './store.ts';
 export * from './events.ts';
 export * from './coordinator.ts';
+export * from './daily.ts';
 export * from './service.ts';
 export * from './routes.ts';

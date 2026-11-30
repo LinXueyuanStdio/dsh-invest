@@ -58,8 +58,22 @@ function dailyCadenceOf(
   });
   const clock = decl?.clock;
   if (clock === undefined || clock.sessions.length === 0) return undefined;
+  // 单段 00:00–24:00 表示连续市场（外汇/加密）：没有「收盘后」可等，按 1 天间隔。
+  if (
+    clock.sessions.length === 1
+    && clock.sessions[0]!.open === '00:00'
+    && (clock.sessions[0]!.close === '24:00' || clock.sessions[0]!.close === '00:00')
+  ) {
+    return undefined;
+  }
   const close = clock.sessions[clock.sessions.length - 1]!.close;
-  return { kind: 'daily', close, delayMs: 15 * 60_000, timezone: clock.timezone };
+  return {
+    kind: 'daily',
+    close,
+    delayMs: 15 * 60_000,
+    timezone: clock.timezone,
+    ...(clock.holidays === undefined ? {} : { holidays: [...clock.holidays] }),
+  };
 }
 
 /**
@@ -132,23 +146,14 @@ export function deriveCatalogSlots(
   return out;
 }
 
-/** 节奏推导。 */
+/** 节奏推导：有时钟的市场跟收盘走，其余按 24 小时。 */
 function cadenceFor(
   manifest: VenueManifest,
   market: MarketKey,
   options: DeriveSlotOptions,
 ): CatalogCadence {
   if (options.staticSources === true) return { kind: 'static' };
-  if (manifest.assetClass === 'crypto') return intervalCadence(6 * HOUR);
-  if (manifest.assetClass === 'prediction') return intervalCadence(HOUR);
-  if (
-    manifest.assetClass === 'equity'
-    || manifest.assetClass === 'etf'
-    || manifest.assetClass === 'fund'
-  ) {
-    return dailyCadenceOf(manifest, market) ?? intervalCadence(DAY);
-  }
-  return intervalCadence(DAY);
+  return dailyCadenceOf(manifest, market) ?? intervalCadence(DAY);
 }
 
 /** 合并策略。 */

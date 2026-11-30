@@ -84,7 +84,7 @@
 
 | # | 任务 | 节奏与状态来源 | 证据 | 接入状态（2026-11-30） |
 |---|---|---|---|---|
-| 1 | **catalog 自动更新** | 每个 slot：`daily`（收盘后 delay，带交易所时区）/ `interval`（softTtl：加密 6h、预测 1h、其余 1d）/ `demand` / `static`；`nextRefreshAt` 持久化在 `catalog.sqlite` | 节奏类型 `shared/invest/catalog.ts:67-76`；推导 `host/catalog/slots.ts:135-152`；单 timer `host/catalog/coordinator.ts:99-110`、`:218-228`；持久状态 `host/catalog/store.ts:542-556`，字段 `catalog.ts:148` | **已声明** `core:catalog:refresh`；子项来自已注册 slot（`CatalogService.slotDecls()`），持久状态只补 next/上次/行数 |
+| 1 | **catalog 自动更新** | 每个 slot：`daily`（收盘后 delay，带交易所时区）/ `interval`（softTtl：没有交易时钟的 24h 市场，1d）/ `demand` / `static`；`nextRefreshAt` 持久化在 `catalog.sqlite` | 节奏类型 `shared/invest/catalog.ts:67-76`；推导 `host/catalog/slots.ts:135-152`；单 timer `host/catalog/coordinator.ts:99-110`、`:218-228`；持久状态 `host/catalog/store.ts:542-556`，字段 `catalog.ts:148` | **已声明** `core:catalog:refresh`；子项来自已注册 slot（`CatalogService.slotDecls()`），持久状态只补 next/上次/行数 |
 | 2 | **Executor Session 调度** | 每个执行会话的 `policies.scheduler.value`：`every` / `cron` / `rrule` / `daily` / `weekly`；由 per-session clock 驱动 | 解析 `host/trading/executor-session-header.ts:149-172`；clock 变体 `packages/core/dsh-invest-executor-clock/src/schedule.ts:34-75`；attach `host/trading/executor-session-runtime.ts:274-313` | **已声明** `core:executor-schedules`；`Clock` 补 `lastAt`，host 暴露 `schedulerStatuses()` |
 | 3 | **行情湖同步/压实/预算/清理** | 四个 `setInterval`：tick 60s、sweep 5min、budget 1h、attempts prune 6h | `host/lake/index.ts:50-52`、`:510-527` | **已声明** `core:lake:sync`（tick 下一拍 + 上一拍结果；sweep/budget/prune 仍属实现细节） |
 | 4 | **盯盘循环** | 每个工作区 5s tick：行情推送→喂价→跑策略信号→叫醒 agent | `host/trading/market-watch.ts:170-172`、`:467`；启动 `src/index.ts:3683-3727` | **已声明** `core:market-watch`；每工作区一个子项，带订阅数 |
@@ -109,7 +109,7 @@
    （`lake/scheduler.ts` 头部八条取舍）；executor session 是"会话策略"而不是全局任务。
    塞进 cron/rrule + 单实例 + 60s 超时的模型会丢掉这些语义，或者要在引擎里再长出一套。
 3. **模型表达不了。** 见 §2 的三项缺口；此外 `daily` 的"收盘 + delay + 时区"不是五字段
-   cron 能直接表达的（catalog 自己也是按 24h + jitter 近似，`coordinator.ts:105-109`）。
+   cron 能直接表达的（catalog 的下一次触发按交易所时区的收盘 + delay 现算，见 `host/catalog/daily.ts`）。
 4. **"任务"与"循环"是两种东西。** 5s 盯盘、60s 采样没有"下一次时点"的承诺，把它们列成
    任务只会制造假的重试/停用语义。
 
@@ -252,7 +252,7 @@ ctx.inject(['investSchedule'], (injected) => {
   id: 'core:catalog:refresh',
   owner: 'dsh-invest',
   title: { zh: '目录自动更新', en: 'Catalog refresh' },
-  cadence: { zh: '每个市场按自身节奏（收盘后 / 6h / 1h / 1d）', en: 'Per market cadence' },
+  cadence: { zh: '每个市场按自身节奏（收盘后 / 1d）', en: 'Per market cadence' },
   status: () => catalogStatus(),
   nextAt: () => earliestNextRefresh(catalog.report()),
   lastRun: () => lastRefreshOf(catalog.report()),

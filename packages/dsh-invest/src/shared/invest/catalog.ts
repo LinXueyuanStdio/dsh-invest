@@ -73,6 +73,8 @@ export type CatalogCadence =
       readonly close: string;
       readonly delayMs: number;
       readonly timezone: string;
+      /** 额外休市日（`YYYY-MM-DD`，按 timezone 的当地日期）；周末默认休市。 */
+      readonly holidays?: readonly string[];
     };
 
 /** 过期与保留。 */

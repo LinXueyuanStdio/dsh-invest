@@ -108,3 +108,62 @@ describe('catalog overlay', () => {
     expect(committed[0]?.contributors).toHaveLength(2);
   });
 });
+
+describe('catalog demand budget', () => {
+  it('超出每拍预算的首次刷新留在队列里，下一拍继续', async () => {
+    const reads: string[] = [];
+    const base = slot;
+    const other: CatalogSlotDecl = { ...base, id: 'x:y', venue: 'x', market: 'y' };
+    const decls = [base, other];
+    const pending = new Map<string, { id: string; nextRefreshAt?: number; state: string }>();
+    const store = {
+      snapshot: () => undefined,
+      claim: () => true,
+      release: () => {},
+      due: (at: number) => [...pending.values()].filter((row) => row.nextRefreshAt !== undefined && row.nextRefreshAt <= at),
+      nextDueAt: () => {
+        const times = [...pending.values()].map((row) => row.nextRefreshAt).filter((at): at is number => at !== undefined);
+        return times.length === 0 ? undefined : Math.min(...times);
+      },
+      gc: () => ({ generations: 0, rows: 0, bytes: 0 }),
+      slot: (id: string) => pending.get(id),
+      schedule: (id: string, next: { nextRefreshAt?: number | null; state?: string }) => {
+        pending.set(id, {
+          id,
+          ...(typeof next.nextRefreshAt === 'number' ? { nextRefreshAt: next.nextRefreshAt } : {}),
+          state: next.state ?? 'failed',
+        });
+      },
+      record: () => {},
+      commit: () => { throw new Error('should not commit'); },
+      report: () => ({ revision: 0, slots: [], sources: [] }),
+    } as unknown as CatalogStore;
+    const registry = {
+      slot: (id: string) => decls.find((one) => one.id === id),
+      slots: () => decls,
+      sources: (id: string) => [{
+        id: `provider:${id}`,
+        read: async () => { reads.push(id); throw new Error('upstream down'); },
+      }],
+    } as unknown as CatalogSourceRegistry;
+    const arbiter = {
+      order: async (_decl: CatalogSlotDecl, sources: readonly unknown[]) => sources,
+    } as unknown as CatalogArbiter;
+    const service = createCatalogCoordinator({
+      store, registry, arbiter,
+      events: createCatalogEventHub(),
+      fetchJsonFor: async () => (async () => ({ status: 200, body: {} })) as never,
+      now: () => 1_000,
+      warn: () => {},
+      budgetPerTick: 1,
+    });
+    service.start();
+    const deadline = Date.now() + 1_500;
+    while (reads.length < 2 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    await service.stop();
+    expect(reads.sort()).toEqual(['sse:etf', 'x:y']);
+    expect(service.status().pending).toBe(0);
+  });
+});

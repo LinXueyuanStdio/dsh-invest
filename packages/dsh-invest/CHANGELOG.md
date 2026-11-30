@@ -66,6 +66,15 @@
 
 ### Fixed
 
+- **目录自动更新补齐非 ccxt 市场**：`provideVenues` 批量注册漏了 `catalog` 切面，
+  只有逐条 `provideVenue` 的 ccxt 源进了目录；所有走批量注册的 venue（Binance、A 股、
+  美股、指数、外汇……）现在都有 slot。
+- **目录节奏只保留「收盘后 / 1 天」**：有时钟的市场按交易所时区的收盘 + 15m 触发
+  （跳过周末与 `clock.holidays`），没有时钟的 24h 市场按 1 天；6 小时 / 1 小时的
+  加密与预测节奏删除。
+- **首次刷新失败不再永久停在「等待首次刷新 / 当前没有排期」**：超出每拍预算的
+  demand 不再被丢弃；首次失败会落一条 generation 0 的占位行，重试点进入
+  `due` 与页面声明的 `nextAt`。
 - **标的目录索引不再写进真实 home**：`catalog.sqlite` 原先直接用 `homedir()` 拼，
   设了 `DSH_HOME` 也会落到 `~/.dsh`。现在走 `host/paths.ts` 的 `globalCacheDir()`，
   与其余全局库同一条规则：`$DSH_HOME/invest/cache/catalog.sqlite`（与工作区的
