@@ -468,6 +468,8 @@ export function createVelaController(
   let dialogScopeOff: (() => void) | undefined;
   /** 端口与贡献面共用的打开入口(挂载后才可用)。 */
   let symbolSearchOpen: ((query?: string, context?: SymbolSearchContext) => void) | undefined;
+  /** 顶栏/移动栏 symbol 按钮的 click 截获;销毁时摘掉。 */
+  let topbarSymbolClickOff: (() => void) | undefined;
   /** 最近一次打开搜索时带的 watchlist/onAdd;弹窗是单例,闭包里读它。 */
   let symbolSearchContext: SymbolSearchContext | undefined;
   let statusOff: (() => void) | undefined;
@@ -936,6 +938,21 @@ export function createVelaController(
           ? {}
           : { visibleRange: options.visibleRange }),
       });
+      /*
+       * Vela 的顶栏 symbol 按钮与移动栏 symbol 停靠点都直接打开它自己的 picker。
+       * 用根节点上的捕获阶段截住 click,保留按钮里的当前 ticker 文本,只把入口换成
+       * 核心弹窗（Vela 没有公开 onSymbolClick / composition 之外的替换口）。
+       */
+      const openSymbolSearchFromChrome = (event: MouseEvent): void => {
+        const target = event.target as Element | null;
+        if (target === null || typeof target.closest !== 'function') return;
+        if (target.closest('.vela-widget-symbol, .vela-mb-symbol') === null) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        symbolSearchOpen?.();
+      };
+      element.addEventListener('click', openSymbolSearchFromChrome, true);
+      topbarSymbolClickOff = () => element.removeEventListener('click', openSymbolSearchFromChrome, true);
       /*
        * 配色是页级偏好,图可以开很多张:每张图订阅同一条源,切一次色一起跟随。
        * 回调在 workspace 还没建好时也不会触发(订阅在构造之后才登记)。
@@ -1558,6 +1575,8 @@ export function createVelaController(
       moreActionId = undefined;
       layoutObserver?.disconnect();
       layoutObserver = undefined;
+      topbarSymbolClickOff?.();
+      topbarSymbolClickOff = undefined;
       root = undefined;
       unsubscribeColorScheme?.();
       unsubscribeColorScheme = undefined;
