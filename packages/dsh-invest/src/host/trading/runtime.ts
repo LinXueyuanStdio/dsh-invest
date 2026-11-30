@@ -184,14 +184,6 @@ export interface TradingRuntime {
    * 2026-11-04 那条「远程持仓变了而 CSV 没变」的直接修复。
    */
   dispose(): void;
-  /** 账户采样循环的读数；给「自动化任务」内置分节用。 */
-  samplerStatus(): {
-    readonly intervalMs: number;
-    readonly running: boolean;
-    readonly lastSampleAt?: number;
-    readonly ok?: boolean;
-    readonly error?: string;
-  };
   emitSignal(signal: Signal): Promise<AdmissionAck>;
   addTrigger(spec: TriggerSpec): Promise<TriggerSpec>;
   removeTrigger(id: string): Promise<boolean>;
@@ -1428,136 +1420,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
    * 所以采样改由宿主自己定时驱动：不看浏览器、不看行情订阅、不看图表是否打开。
    * 间隔取 60s：这是给台账用的，不是为了画曲线，秒级没有意义。
    */
-  let sampler: ReturnType<typeof setInterval> | undefined;
-  let samplerIntervalMs = 0;
-  let samplerRunning = false;
-  let samplerLastAt: number | undefined;
-  let samplerLastOk: boolean | undefined;
-  let samplerLastError: string | undefined;
-  async function sampleAccounts(): Promise<void> {
-    let failures = 0;
-    let firstError: string | undefined;
-    try {
-      for (const executorSession of executorSessions.values()) {
-        if (executorSession.status !== 'running') continue;
-        const accountId = accountIdOf(executorSession);
-        if (accountId === undefined) continue;
-        const account = await accountById(accountId);
-        if (account === undefined) continue;
-        try {
-          await refreshResult(executorSession, account);
-        } catch (error) {
-          failures += 1;
-          firstError ??= error instanceof Error ? error.message : String(error);
-          warn(`定时采样 ${executorSession.id} 失败:${String(error)}`);
-        }
-      }
-    } catch (error) {
-      failures += 1;
-      firstError ??= error instanceof Error ? error.message : String(error);
-      warn(`定时采样失败:${String(error)}`);
-    } finally {
-      samplerLastAt = now();
-      samplerLastOk = failures === 0;
-      samplerLastError = firstError;
-    }
-  }
-  /*
-   * ── 账户私有推送 ────────────────────────────────────────────────────
-   *
-   * 定时采样（上面那个）只能**定期**发现变化；用户数据流是**推**的 ——
-   * 别人在远程下的单、交易所侧的止损触发、入金出金，都会立刻到。
-   *
-   * 收到事件后我们不试图在推送里解析成交明细，只做一件事：**去拉一次最新状态**。
-   * 那保证 `transaction.csv` 仍是唯一权威，不会多出第二份订单账本。
-   */
-  const accountWatchers = new Map<string, () => void>();
-  function stopWatch(accountId: string): void {
-    const stop = accountWatchers.get(accountId);
-    if (stop === undefined) return;
-    accountWatchers.delete(accountId);
-    try { stop(); } catch { /* 已经断了 */ }
-  }
-  async function watchAccount(account: TradingAccount): Promise<void> {
-    if (accountWatchers.has(account.id)) return;
-    const executor = executors.get(account.executorId);
-    if (executor?.watch === undefined) return;
-    try {
-      const stop = executor.watch(account, (event) => {
-        void (async () => {
-          /*
-           * 事件只当「有东西变了」的信号：拉最新状态、写台账、按需同步那一张单。
-           * 顺序很重要 —— 先写台账（这样 `position.csv` 立刻反映交易所），
-           * 再同步订单（它可能再写一条 fill）。反过来会让台账短暂落后于成交。
-           */
-          for (const executorSession of executorSessions.values()) {
-            if (executorSession.status !== 'running' || accountIdOf(executorSession) !== account.id) continue;
-            try {
-              await refreshResult(executorSession, account);
-            } catch (error) {
-              warn(`推送后采样 ${executorSession.id} 失败:${String(error)}`);
-            }
-            if (event.kind !== 'order' || event.clientOrderId === undefined) continue;
-            try {
-              await syncRecord(executorSession, (await orderStateOf(executorSession)).get(event.clientOrderId)!)
-                .then(async (result) => {
-                  if (result.queried) await refreshResult(executorSession, account);
-                });
-            } catch {
-              /* 这张单不属于这条 Executor Session，或交易所还没认它 —— 下一轮采样会覆盖 */
-            }
-          }
-        })();
-      });
-      if (accountWatchers.has(account.id)) {
-        // 并发进入：保留先注册的那个。
-        try { stop(); } catch { /* 忽略 */ }
-        return;
-      }
-      accountWatchers.set(account.id, stop);
-    } catch {
-      /* 订阅失败不该挡住对账：采样仍在跑。 */
-    }
-  }
-
-  function startSampler(): void {
-    /*
-     * 采样是"定期发现"，推送是"立刻知道" —— 两者互相独立，不能同开同关。
-     *
-     * （我第一版把订阅写在 `if (!(interval > 0)) return;` 之后，于是
-     * `sampleIntervalMs: 0` 连推送一起关掉了 —— 测试当场抓到。）
-     */
-    void (async () => {
-      try {
-        const snapshot = await accounts.read();
-        for (const account of snapshot.items) {
-          if (account.mode === 'paper') continue;
-          await watchAccount(account);
-        }
-      } catch (error) {
-        warn(`订阅账户推送失败:${String(error)}`);
-      }
-    })();
-    const interval = options.sampleIntervalMs ?? 60_000;
-    if (!(interval > 0)) return;
-    samplerIntervalMs = interval;
-    samplerRunning = true;
-    // 先立刻采一次：重启后第一件事就是让台账追上交易所。
-    void sampleAccounts();
-    sampler = setInterval(() => { void sampleAccounts(); }, interval);
-    /*
-     * 别让这个定时器把 Node 进程钉住（测试与 CLI 都会受益）。
-     * 只在真的 Node Timeout 上调用：vitest 的假定时器对象没有 unref，
-     * 而 `?.()` 挡不住"存在但是坏的"那种实现 —— 所以显式判类型再调。
-     */
-    try {
-      const handle = sampler as unknown as { unref?: () => void };
-      if (typeof handle.unref === 'function') handle.unref();
-    } catch {
-      /* 假定时器：跳过 unref，调度照常。 */
-    }
-  }
-
   /**
    * paper 条件单的触发判定。
    *
@@ -2273,8 +2135,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       }
       if (openPositions.length > 0) throw new Error('position-open');
       const result = await accounts.remove(accountId, snapshot.revision);
-      // 账户没了，私有流也不该继续重连/续期；这是执行面按实例的生命周期。
-      stopWatch(accountId);
       /*
        * 受管账户与它派生自的连接共用一条凭据记录：单删一张卡不能把连接还在用的
        * Key 删掉（连接移除时由适配器统一删）。手工账户才是「删账户 = 删凭据」。
@@ -2664,11 +2524,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         }
       }
       if (approvalEntries.length > 0) approvals.restore(approvalEntries);
-      /*
-       * 采样器在 recovery 之后启动：此时 executorSessions / accounts 都已就位，
-       * 第一次采样就能把台账拉回与交易所一致。
-       */
-      startSampler();
     },
 
     positions(accountId) {
@@ -3344,20 +3199,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       return await positionsOfAccount(account);
     },
 
-    samplerStatus: () => ({
-      intervalMs: samplerIntervalMs,
-      running: samplerRunning,
-      ...(samplerLastAt === undefined ? {} : { lastSampleAt: samplerLastAt }),
-      ...(samplerLastOk === undefined ? {} : { ok: samplerLastOk }),
-      ...(samplerLastError === undefined ? {} : { error: samplerLastError }),
-    }),
-
-    dispose() {
-      for (const accountId of [...accountWatchers.keys()]) stopWatch(accountId);
-      samplerRunning = false;
-      if (sampler === undefined) return;
-      clearInterval(sampler);
-      sampler = undefined;
-    },
+    dispose() {},
   };
 }

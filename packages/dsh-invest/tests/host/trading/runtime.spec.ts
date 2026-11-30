@@ -1316,28 +1316,6 @@ describe('trading runtime', () => {
     expect(curve.points[curve.points.length - 1]?.cash).toBeCloseTo(12.08928997, 6);
   });
 
-  it('samples on a host-side timer without any browser tick', async () => {
-    let cash = 100;
-    const local = createTestRuntime({ root, now: () => Date.now(), executors: runtime.executors, sampleIntervalMs: 20, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
-    local.executors.register({
-      id: 'sim2', modes: ['testnet', 'live'],
-      async snapshot() { return { cash, positions: [] }; },
-      async place() { return { resting: true }; },
-      async cancel() { return true; },
-    });
-    const parsed = parseAccount({ ...account(), id: 'sim2', executorId: 'sim2', mode: 'testnet' });
-    if (!parsed.ok) throw new Error(parsed.message);
-    await seed(parsed.value);
-    await local.recover();
-    const executorSession = await local.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim2' }, name: 'sim2', slug: 'sim2' });
-    await local.startExecutorSession(executorSession.id);
-    // 一次 observePrice 都没调用 —— 完全没有浏览器、没有行情推送。
-    cash = 777;
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    const curve = await local.executorSessionEquity(executorSession.id, { sample: false });
-    expect(curve.points.some((point) => Math.abs(point.cash - 777) < 1e-6)).toBe(true);
-    local.dispose();
-  });
 
   /*
    * 用户数据流：**别人在远程下的单，本地台账也要立刻知道。**
@@ -1346,36 +1324,6 @@ describe('trading runtime', () => {
    * 连起来的是交易所的私有推送。这里用一个会捕获回调的假执行器验证：
    * 回调一触发，`position.csv` 必须出现交易所的新余额。
    */
-  it('writes the remote snapshot when the venue pushes an account event', async () => {
-    let cash = 500;
-    const listeners: Array<(event: { kind: 'account' | 'order'; at: number; clientOrderId?: string }) => void> = [];
-    const local = createTestRuntime({ root, now: () => Date.now(), executors: runtime.executors, sampleIntervalMs: 0, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
-    local.executors.register({
-      id: 'sim3', modes: ['testnet', 'live'],
-      async snapshot() { return { cash, positions: [] }; },
-      async place() { return { resting: true }; },
-      async cancel() { return true; },
-      watch(_account, onEvent) {
-        listeners.push(onEvent);
-        return () => { listeners.length = 0; };
-      },
-    });
-    const parsed = parseAccount({ ...account(), id: 'sim3', executorId: 'sim3', mode: 'testnet' });
-    if (!parsed.ok) throw new Error(parsed.message);
-    await seed(parsed.value);
-    await local.recover();
-    const executorSession = await local.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim3' }, name: 'sim3', slug: 'sim3' });
-    await local.startExecutorSession(executorSession.id);
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(listeners.length).toBeGreaterThan(0);
-    // 交易所侧余额变了，随后推送一条 ACCOUNT_UPDATE 的等价物。
-    cash = 987.65;
-    listeners[0]!({ kind: 'account', at: Date.now() });
-    await new Promise((resolve) => setTimeout(resolve, 80));
-    const curve = await local.executorSessionEquity(executorSession.id, { sample: false });
-    expect(curve.points.some((point) => Math.abs(point.cash - 987.65) < 1e-6)).toBe(true);
-    local.dispose();
-  });
 
   /*
    * 保护单在交易所成交后，**本地那条记录也必须跟着走**。
