@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -96,5 +97,58 @@ describe('catalog search', () => {
     put(store, slot(), [row('A')]);
     store.schedule('sse:etf', { state: 'stale' });
     expect(store.search({ q: '' }).staleSlots).toEqual(['sse:etf']);
+  });
+});
+
+describe('catalog search: FTS', () => {
+  it('3 个字符以上是子串匹配:pepe 命中 1000PEPEUSDT', () => {
+    const store = makeStore();
+    put(store, slot(), [row('1000PEPEUSDT', { base: '1000PEPE' }), row('ETHUSDT', { base: 'ETH' })]);
+    const hit = store.search({ q: 'pepe' });
+    expect(hit.rows.map((one) => one.ticker)).toEqual(['1000PEPEUSDT']);
+    expect(hit.total).toBe(1);
+  });
+
+  it('短语查询仍然命中整句(事件标题)', () => {
+    const store = makeStore();
+    put(store, slot('polymarket:prediction', 'polymarket', 'prediction'), [
+      row('1', { eventId: 'e1', eventTitle: 'Next Prime Minister of Sweden' }),
+      row('2', { eventTitle: 'Another thing' }),
+    ]);
+    expect(store.search({ q: 'prime minister' }).rows.map((one) => one.ticker)).toEqual(['1']);
+  });
+
+  it('短查询退回 LIKE,匹配行为不变', () => {
+    const store = makeStore();
+    put(store, slot(), [row('BTCUSDT', { base: 'BTC' })]);
+    expect(store.search({ q: 'BT' }).rows.map((one) => one.ticker)).toEqual(['BTCUSDT']);
+  });
+
+  it('FTS 语法字符不会让查询报错', () => {
+    const store = makeStore();
+    put(store, slot(), [row('BTC*USDT', { base: 'BTC' })]);
+    for (const q of ['btc*', 'btc-du', 'btc"x', 'btc (', 'btc]']) {
+      expect(() => store.search({ q })).not.toThrow();
+    }
+  });
+
+  it('v2 的库打开时回填索引(目录不丢)', () => {
+    const store = makeStore();
+    put(store, slot(), [row('1000PEPEUSDT', { base: '1000PEPE' })]);
+    store.close();
+    // 模拟升级前的库:索引表不存在,user_version = 2。
+    const file = join(dirs[dirs.length - 1]!, 'catalog.sqlite');
+    const raw = new DatabaseSync(file);
+    raw.exec('DROP TABLE instrument_fts');
+    raw.exec('PRAGMA user_version = 2');
+    raw.close();
+    const reopened = createCatalogStore({
+      file,
+      archiveFile: join(dirs[dirs.length - 1]!, 'catalog-archive.sqlite'),
+      now: () => clock,
+      warn: () => {},
+    });
+    expect(reopened.search({ q: 'pepe' }).rows.map((one) => one.ticker)).toEqual(['1000PEPEUSDT']);
+    reopened.close();
   });
 });

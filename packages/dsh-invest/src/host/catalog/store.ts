@@ -43,7 +43,7 @@ import type { SceneSample } from '../../shared/invest/scene.ts';
 import { scoreOf } from '../invest/scenes/score.ts';
 
 /** 热库 schema 版本。 */
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 const SEARCH_LIMIT_MAX = 2_000;
 const SEARCH_LIMIT_DEFAULT = 500;
 const SEARCH_ESCAPE = '\\';
@@ -120,6 +120,24 @@ export interface CatalogStore {
   report(): CatalogReport;
   close(): void;
 }
+
+/** trigram 一次的匹配单元是 3 个字符;更短的查询切不出三元组,只能 LIKE。 */
+const FTS_MIN_QUERY = 3;
+
+/**
+ * FTS5 trigram 索引:子串匹配(不是分词匹配)。
+ *
+ * 用 trigram 而不是默认分词器,是因为标的搜索里 `pepe` 要能命中 `1000PEPEUSDT`,
+ * 而默认分词把整串当一个 token,只有前缀查询能命中。`slot/ticker` 用来回连
+ * `active_instrument`(它 `WITHOUT ROWID`,没有 rowid 可用),`venue/asset_class`
+ * 用来在 FTS 里就把过滤做完,计数不必 join。
+ */
+const FTS_DDL = `
+CREATE VIRTUAL TABLE IF NOT EXISTS instrument_fts USING fts5(
+  ticker_upper, base_upper, name, description, event_title,
+  slot UNINDEXED, ticker UNINDEXED, venue UNINDEXED, asset_class UNINDEXED,
+  tokenize='trigram'
+);`;
 
 const HOT_DDL = `
 CREATE TABLE IF NOT EXISTS slot (
@@ -211,7 +229,7 @@ CREATE TABLE IF NOT EXISTS override (
 ) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID;
-`;
+` + FTS_DDL;
 
 const COLD_DDL = `
 CREATE TABLE IF NOT EXISTS generation_cold (
@@ -244,6 +262,18 @@ function byteLength(value: string): number {
 function clamp(value: number | undefined, fallback: number, min: number, max: number): number {
   if (value === undefined || !Number.isFinite(value)) return fallback;
   return Math.min(max, Math.max(min, Math.trunc(value)));
+}
+
+/**
+ * 用户输入 → FTS5 匹配串。
+ *
+ * 整串包成短语:trigram 下等价于「包含这段子串」,也顺手挡掉 `*` `(` `-` 这些
+ * FTS 语法字符(它们会被当成运算符,一输入就报错)。
+ * @param value - 原始查询。
+ * @returns 可安全塞进 `MATCH` 的字符串。
+ */
+function ftsQueryOf(value: string): string {
+  return `"${value.replace(/"/g, '""')}"`;
 }
 
 function likePattern(value: string, prefix: boolean): string {
@@ -376,6 +406,42 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
     }
   };
 
+  /**
+   * 建 FTS 表并按需回填。
+   *
+   * 迁移只做一次:行数一致就认为已经同步。回填走一条 `INSERT ... SELECT`,不经过
+   * JS 逐行 —— 几十万行的目录在升级后第一次打开时也能直接起来。
+   * @param database - 热库连接。
+   */
+  function ensureFts(database: DatabaseSync): void {
+    database.exec(FTS_DDL);
+    // 极老的库可能还没建 active_instrument；那种库没有可索引的行，等下一次提交再填。
+    const hasActive = database.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='active_instrument'",
+    ).get() !== undefined;
+    if (!hasActive) return;
+    const count = (sql: string): number =>
+      Number((database.prepare(sql).get() as Row | undefined)?.['n'] ?? 0);
+    const fts = count('SELECT count(*) AS n FROM instrument_fts');
+    const active = count('SELECT count(*) AS n FROM active_instrument');
+    if (fts === active) return;
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      database.exec('DELETE FROM instrument_fts');
+      database.exec(
+        `INSERT INTO instrument_fts
+           (ticker_upper, base_upper, name, description, event_title, slot, ticker, venue, asset_class)
+         SELECT ticker_upper, base_upper, coalesce(name, ''), coalesce(description, ''),
+                coalesce(event_title, ''), slot, ticker, venue, asset_class
+           FROM active_instrument`,
+      );
+      database.exec('COMMIT');
+    } catch (error) {
+      try { database.exec('ROLLBACK'); } catch { /* 已回滚 */ }
+      throw error;
+    }
+  }
+
   const openHot = (): DatabaseSync => {
     mkdirSync(dirname(options.file), { recursive: true });
     const database = new DatabaseSync(options.file);
@@ -395,6 +461,11 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
     } else if (version === 1) {
       // v1 没有连续失败计数；原地加列，旧目录不用丢。
       database.exec('ALTER TABLE slot ADD COLUMN failures INTEGER NOT NULL DEFAULT 0');
+      ensureFts(database);
+      database.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+    } else if (version === 2) {
+      // v2 没有搜索索引。全量目录重建一次要几十分钟,不能为了加索引把它丢掉。
+      ensureFts(database);
       database.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     } else if (version !== SCHEMA_VERSION) {
       database.close();
@@ -705,6 +776,15 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
                   outcome_index, source, generation, as_of, seq
            FROM staging_instrument WHERE slot = ? AND generation = ?`,
         ).run(input.slot.id, generation);
+        // 搜索索引跟着这一代走:先清掉这个 slot 的旧行,再从刚落地的 active 行重建。
+        database.prepare('DELETE FROM instrument_fts WHERE slot = ?').run(input.slot.id);
+        database.prepare(
+          `INSERT INTO instrument_fts
+             (ticker_upper, base_upper, name, description, event_title, slot, ticker, venue, asset_class)
+           SELECT ticker_upper, base_upper, coalesce(name, ''), coalesce(description, ''),
+                  coalesce(event_title, ''), slot, ticker, venue, asset_class
+             FROM active_instrument WHERE slot = ?`,
+        ).run(input.slot.id);
         const nextRefreshAt = input.nextRefreshAt ?? null;
         const hardDeadline = input.asOf + input.slot.retention.hardTtlMs;
         database.prepare(
@@ -788,32 +868,56 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       }
       const revision = Number((database.prepare("SELECT value FROM meta WHERE key='revision'").get() as Row | undefined)?.['value'] ?? 0);
       const venues = query.venues;
-      const venueWhere = venues === undefined ? '' : `venue IN (${venues.map(() => '?').join(',')})`;
-      const classWhere = query.classes === undefined || query.classes.length === 0
-        ? ''
-        : `asset_class IN (${query.classes.map(() => '?').join(',')})`;
-      const filters = [venueWhere, classWhere].filter((one) => one !== '');
-      const filterWhere = filters.length === 0 ? '' : `WHERE ${filters.join(' AND ')}`;
-      const filterArgs: string[] = [...(venues ?? []), ...(query.classes ?? [])];
+      const classes = query.classes !== undefined && query.classes.length > 0 ? query.classes : undefined;
+      /** 页面查询里的过滤(表已别名成 a)。 */
+      const pageFilters: string[] = [];
+      /** 计数查询里的过滤(表不别名)。 */
+      const countFilters: string[] = [];
+      if (venues !== undefined) {
+        const holes = venues.map(() => '?').join(',');
+        pageFilters.push(`a.venue IN (${holes})`);
+        countFilters.push(`venue IN (${holes})`);
+      }
+      if (classes !== undefined) {
+        const holes = classes.map(() => '?').join(',');
+        pageFilters.push(`a.asset_class IN (${holes})`);
+        countFilters.push(`asset_class IN (${holes})`);
+      }
+      const filterArgs: string[] = [...(venues ?? []), ...(classes ?? [])];
       const needle = q.toUpperCase();
       const contains = likePattern(needle, false);
       const prefix = likePattern(needle, true);
       const description = likePattern(q, false);
-      const match = q === ''
+      /*
+       * 3 个字符以上走 FTS5(trigram):它是子串匹配,`pepe` 仍能命中
+       * `1000PEPEUSDT`,`prime minister` 仍是短语。更短的查询切不出三元组,
+       * 退回 LIKE。
+       */
+      const useFts = q.length >= FTS_MIN_QUERY;
+      const from = useFts
+        ? `(SELECT slot, ticker FROM instrument_fts WHERE instrument_fts MATCH ?) m
+           JOIN active_instrument a ON a.slot = m.slot AND a.ticker = m.ticker`
+        : 'active_instrument a';
+      const match = q === '' || useFts
         ? ''
-        : `(ticker_upper LIKE ? ESCAPE '${SEARCH_ESCAPE}' OR base_upper LIKE ? ESCAPE '${SEARCH_ESCAPE}'
-           OR name LIKE ? ESCAPE '${SEARCH_ESCAPE}' OR description LIKE ? ESCAPE '${SEARCH_ESCAPE}'
-           OR event_title LIKE ? ESCAPE '${SEARCH_ESCAPE}')`;
-      const whereParts = [match, ...filters].filter((one) => one !== '');
-      const where = whereParts.length === 0 ? '' : `WHERE ${whereParts.join(' AND ')}`;
-      const matchArgs = q === '' ? [] : [contains, contains, description, description, description];
+        : `(a.ticker_upper LIKE ? ESCAPE '${SEARCH_ESCAPE}' OR a.base_upper LIKE ? ESCAPE '${SEARCH_ESCAPE}'
+           OR a.name LIKE ? ESCAPE '${SEARCH_ESCAPE}' OR a.description LIKE ? ESCAPE '${SEARCH_ESCAPE}'
+           OR a.event_title LIKE ? ESCAPE '${SEARCH_ESCAPE}')`;
+      const whereParts = [match, ...pageFilters].filter((one) => one !== '');
+      const whereBody = whereParts.join(' AND ');
+      const where = whereBody === '' ? '' : `WHERE ${whereBody}`;
+      const matchArgs = q === ''
+        ? []
+        : useFts
+          ? [ftsQueryOf(q)]
+          : [contains, contains, description, description, description];
       const rank = q === ''
         ? '0'
         : `CASE
-             WHEN ticker_upper = ? THEN 0
-             WHEN base_upper = ? THEN 1
-             WHEN ticker_upper LIKE ? ESCAPE '${SEARCH_ESCAPE}' THEN 2
-             WHEN base_upper LIKE ? ESCAPE '${SEARCH_ESCAPE}' THEN 3
+             WHEN a.ticker_upper = ? THEN 0
+             WHEN a.base_upper = ? THEN 1
+             WHEN a.ticker_upper LIKE ? ESCAPE '${SEARCH_ESCAPE}' THEN 2
+             WHEN a.base_upper LIKE ? ESCAPE '${SEARCH_ESCAPE}' THEN 3
              ELSE 4 END`;
       const rankArgs = q === '' ? [] : [needle, needle, prefix, prefix];
       const cursor = query.cursor === undefined ? undefined : parseJson<{
@@ -822,10 +926,10 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       const cursorWhere = cursor === undefined
         ? ''
         : `(rank > ? OR (rank = ? AND (base_upper > ? OR (base_upper = ? AND seq > ?))))`;
-      const sub = `SELECT venue, market, ticker, ticker_upper, base, base_upper, quote, asset_class,
-                          type, name, description, status, mintick, price, event_id, event_title,
-                          outcome_index, seq, ${rank} AS rank
-                   FROM active_instrument
+      const sub = `SELECT a.venue, a.market, a.ticker, a.ticker_upper, a.base, a.base_upper, a.quote,
+                          a.asset_class, a.type, a.name, a.description, a.status, a.mintick, a.price,
+                          a.event_id, a.event_title, a.outcome_index, a.seq, ${rank} AS rank
+                   FROM ${from}
                    ${where}`;
       const sql = `SELECT * FROM (${sub})
                    ${cursorWhere === '' ? '' : `WHERE ${cursorWhere}`}
@@ -840,8 +944,13 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       ];
       if (cursor === undefined && query.offset !== undefined) args.push(clamp(query.offset, 0, 0, 1_000_000));
       const rawRows = database.prepare(sql).all(...args) as Row[];
+      const useFtsCount = useFts && q !== '';
+      const countWhere = useFtsCount
+        ? `instrument_fts MATCH ?${countFilters.length === 0 ? '' : ` AND ${countFilters.join(' AND ')}`}`
+        : whereBody.replace(/\ba\./g, '');
       const total = Number((database.prepare(
-        `SELECT COUNT(*) AS n FROM active_instrument ${where}`,
+        `SELECT COUNT(*) AS n FROM ${useFtsCount ? 'instrument_fts' : 'active_instrument'}`
+        + `${countWhere === '' ? '' : ` WHERE ${countWhere}`}`,
       ).get(...matchArgs, ...filterArgs) as Row | undefined)?.['n'] ?? 0);
       const staleSlots = (database.prepare(
         "SELECT id FROM slot WHERE state = 'stale' OR (hard_deadline_at IS NOT NULL AND hard_deadline_at < ?)",
