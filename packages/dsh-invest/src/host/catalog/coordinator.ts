@@ -165,6 +165,7 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
           error: { code: 'upstream-error', message: lastError, at: now() },
         });
         publish({ type: 'slot', slot, state: 'failed', retryAt, stale: current?.stale === true });
+        settle(slot, undefined);
         return undefined;
       }
       const prepared = prepareCatalog(decl, contributions);
