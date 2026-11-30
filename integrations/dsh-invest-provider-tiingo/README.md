@@ -13,9 +13,9 @@ Tiingo 的美股分钟与日线 K 线。
 
 ## 目录
 
-静态**美股蓝筹种子**（60+ 只），让这些标的出现在搜索与图表选择器里。切面不打网络、
-不读设置，所以它**不是全市场名录**，也不代表上游的覆盖与配额；其它标的仍可手写
-`TIINGO:TICKER` 取 K 线（注意免费档的 500 标的/月）。
+全量美股目录：官方公开的 `supported_tickers.zip`（ZIP 内 `supported_tickers.csv`），
+只取 `assetType=Stock`。清单没有名称列，目录行用 ticker 当展示名；K 线仍按
+`TIINGO:TICKER` 取（注意免费档的 500 标的/月）。
 
 ## 限制
 

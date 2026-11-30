@@ -1,4 +1,4 @@
-/** 五个 history-only venue 的静态目录：纯数据、行通过 matcher、能力声明齐全。 */
+/** 三个策展 venue 的静态目录：纯数据、行通过 matcher、能力声明齐全。 */
 
 import { describe, expect, it, vi } from 'vitest';
 import type { EgressPort } from 'dsh-invest';
@@ -10,8 +10,6 @@ const TARGETS = [
   { id: 'eastmoney.index', min: 13, samples: ['000001', '000300', '399006'] },
   { id: 'eastmoney.board', min: 7, samples: ['BK0475', 'BK0816'] },
   { id: 'eastmoney.world', min: 9, samples: ['HSI', 'N225', 'SPX'] },
-  { id: 'eastmoney.hk.stock', min: 45, samples: ['00700', '09988', '00388'] },
-  { id: 'eastmoney.us.stock', min: 55, samples: ['AAPL', 'BRK.B', 'MSTR'] },
 ] as const;
 
 /** 一调用就抛错的出站面：目录切面不该碰网络。 */

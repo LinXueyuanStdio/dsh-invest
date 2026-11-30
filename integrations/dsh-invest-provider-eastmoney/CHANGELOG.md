@@ -4,8 +4,8 @@
 
 - **history-only venue 补静态目录**：`eastmoney.index` / `eastmoney.board` /
   `eastmoney.world` / `eastmoney.hk.stock` / `eastmoney.us.stock` 各自挂上一份写死的
-  蓝筹种子（`src/host/static-catalog.ts`），标的搜索里终于能选到它们；纯静态、不发请求，
-  不是全市场目录。
+  港股/美股目录改为 `clist` 全量（`src/host/overseas-catalog.ts`）；指数/板块/全球指数
+  仍是策展静态表。
 - **指数榜的行可点**：`eastmoney:index-quotes` 的四行按 `ticker` 映射到
   `tencent.index:{sh,sz}<code>`（模板 `market:index`），点击打开指数详情；K 线与
   行情页四个指数同源。

@@ -3,7 +3,7 @@
 import type { VenueManifest } from 'dsh-invest';
 import type { PolygonAuth } from '../host/auth.ts';
 import type { TokenGate } from '../host/gate.ts';
-import { polygonCatalogFacet } from '../host/static-catalog.ts';
+import { polygonCatalogFacet } from '../host/catalog.ts';
 import { polygonHistoryFacet } from '../host/venue.ts';
 import { polygonAccepts } from '../host/symbol.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
@@ -39,6 +39,6 @@ export function polygonManifests(options: {
         holidays: US_HOLIDAYS,
       },
     }],
-    facets: { catalog: polygonCatalogFacet(), history: polygonHistoryFacet(options) },
+    facets: { catalog: polygonCatalogFacet(options), history: polygonHistoryFacet(options) },
   }];
 }

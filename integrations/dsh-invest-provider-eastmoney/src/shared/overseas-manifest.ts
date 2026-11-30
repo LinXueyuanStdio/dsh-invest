@@ -6,17 +6,16 @@
  * 「这个代码属于哪个市场」变成猜；行情页的详情图本来就知道自己打开的是港股
  * 还是美股（来自 `sina:hk` / `sina:us` 的行），所以拆开是免费的。
  *
- * 它们只有 `history` 与一份静态 `catalog`：没有拉取式目录、没有盘口、没有快照。
- * 港美股的完整目录属于长桥 / FMP 的业务，这两个 venue 只回答「这一段 K 线是
- * 什么」，静态目录是搜索用的蓝筹种子。周期按市场分开声明 —— 港股有 5–60 分钟，
- * 美股只有日/周/月，两者都靠 `trends2` 提供 1 分钟。
+ * 目录走各自市场的 `clist` 全量列表；history 只回答「这一段 K 线是什么」。
+ * 周期按市场分开声明 —— 港股有 5–60 分钟，美股只有日/周/月，两者都靠
+ * `trends2` 提供 1 分钟。
  *
  * @module dsh-invest-provider-eastmoney/shared/overseas-manifest
  */
 
 import type { MarketDecl, VenueManifest } from 'dsh-invest';
 import { eastmoneyOverseasHistoryFacet } from '../host/stock-history.ts';
-import { eastmoneyStaticCatalogFacet } from '../host/static-catalog.ts';
+import { eastmoneyOverseasCatalogFacet } from '../host/overseas-catalog.ts';
 
 /** 港股交易时钟；节假日表由上游行情日自己体现，不在这里维护。 */
 const HK_CLOCK = {
@@ -56,7 +55,7 @@ export function eastmoneyOverseasManifests(): readonly VenueManifest[] {
       markets: market({ zh: '港股', en: 'Hong Kong stocks' }, (ticker) => /^\d{5}$/.test(ticker), HK_CLOCK),
       facets: {
         history: eastmoneyOverseasHistoryFacet('hk'),
-        catalog: eastmoneyStaticCatalogFacet('eastmoney.hk.stock'),
+        catalog: eastmoneyOverseasCatalogFacet('hk'),
       },
     },
     {
@@ -77,7 +76,7 @@ export function eastmoneyOverseasManifests(): readonly VenueManifest[] {
       ),
       facets: {
         history: eastmoneyOverseasHistoryFacet('us'),
-        catalog: eastmoneyStaticCatalogFacet('eastmoney.us.stock'),
+        catalog: eastmoneyOverseasCatalogFacet('us'),
       },
     },
   ];

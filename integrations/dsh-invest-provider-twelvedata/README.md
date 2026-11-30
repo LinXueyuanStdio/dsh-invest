@@ -12,9 +12,8 @@ Twelve Data 的美股分钟与日线 K 线。
 
 ## 目录
 
-静态**美股蓝筹种子**（60+ 只），让这些标的出现在搜索与图表选择器里。切面不打网络、
-不读设置，所以它**不是全市场名录**，也不代表上游的覆盖与配额；其它标的仍可手写
-`TWELVEDATA:TICKER` 取 K 线。
+全量美股目录：`/stocks?country=United States&type=Common Stock`，按 `count` 逐页补齐。
+需要 `TWELVEDATA_API_KEY`。
 
 ## 限制
 

@@ -13,9 +13,9 @@ Alpaca 的美股分钟与日线 K 线。
 
 ## 目录
 
-静态**美股蓝筹种子**（60+ 只），让这些标的出现在搜索与图表选择器里。切面不打网络、
-不读设置，所以它**不是全市场名录**，也不代表上游的覆盖与配额；其它标的仍可手写
-`ALPACA:TICKER` 取 K 线。
+全量美股目录：`GET /v2/assets?status=active&asset_class=us_equity`。先试 live
+（`api.alpaca.markets`），401/403 再试 paper（`paper-api.alpaca.markets`）；目录同样需要
+`APCA_API_KEY_ID` / `APCA_API_SECRET_KEY`。
 
 ## 限制
 

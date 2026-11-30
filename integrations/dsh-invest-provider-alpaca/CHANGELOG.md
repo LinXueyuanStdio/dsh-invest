@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- 补静态标的目录（美股蓝筹种子）：此前只有 history，搜索与图表选择器里搜不到。
+- 目录改成 `/v2/assets` 全量美股（active `us_equity`），live 失败回落 paper；不再用蓝筹种子。
 
 ## 0.1.0
 

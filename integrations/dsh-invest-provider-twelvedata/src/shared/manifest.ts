@@ -3,7 +3,7 @@
 import type { VenueManifest } from 'dsh-invest';
 import type { TwelveAuth } from '../host/auth.ts';
 import type { TokenGate } from '../host/gate.ts';
-import { twelveCatalogFacet } from '../host/static-catalog.ts';
+import { twelveCatalogFacet } from '../host/catalog.ts';
 import { twelveAccepts } from '../host/symbol.ts';
 import { twelveHistoryFacet } from '../host/venue.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
@@ -38,6 +38,6 @@ export function twelveManifests(options: {
         holidays: US_HOLIDAYS,
       },
     }],
-    facets: { catalog: twelveCatalogFacet(), history: twelveHistoryFacet(options) },
+    facets: { catalog: twelveCatalogFacet({ auth: options.auth }), history: twelveHistoryFacet(options) },
   }];
 }

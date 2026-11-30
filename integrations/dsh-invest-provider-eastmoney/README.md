@@ -37,8 +37,8 @@
   `100.N225` / `100.FTSE` / `100.GDAXI` / `100.FCHI`）、`eastmoney.hk.stock`
   （港股个股，`116.<5 位>`）、`eastmoney.us.stock`（美股个股，依次探测
   `105/106/107.<代码>`）。它们没有拉取式目录/快照/详情，只给行情页的详情图供 K 线；
-  搜索里能选到的是 `src/host/static-catalog.ts` 的一份**蓝筹种子**（写死、不发请求，
-  不是全市场目录）。
+  港股/美股的目录走各自市场的 `clist` 全量（`src/host/overseas-catalog.ts`）；
+  指数/板块/全球指数仍是策展静态表。
 
 ### 周期
 

@@ -3,7 +3,7 @@
 import type { CredentialSeam, VenueManifest } from 'dsh-invest';
 import type { TiingoAuth } from '../host/auth.ts';
 import type { TokenGate } from '../host/gate.ts';
-import { tiingoCatalogFacet } from '../host/static-catalog.ts';
+import { tiingoCatalogFacet } from '../host/catalog.ts';
 import { tiingoAccepts } from '../host/symbol.ts';
 import { tiingoHistoryFacet } from '../host/venue.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
