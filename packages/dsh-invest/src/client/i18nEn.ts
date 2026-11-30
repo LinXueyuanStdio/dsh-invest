@@ -859,7 +859,6 @@ export const DICT_EN = {
   'trading.metric.startingEquity': 'Starting capital',
   'trading.metric.pnl': 'PnL',
   'trading.metric.exposurePct': 'Exposure %',
-  'trading.activity.empty': 'No fills yet.',
 
   'trading.kill.latch': 'Kill switch',
   'trading.kill.reset': 'Reset kill',
@@ -876,11 +875,6 @@ export const DICT_EN = {
   'trading.account.testWarn.readOnly': 'Connected; this key is read-only (no trading permission).',
   'trading.account.testFailed': 'Connection test failed.',
 
-  'trading.activity': 'Activity',
-  'trading.inbox.title': 'Approvals and audit',
-  'trading.inbox.label': 'Approvals and audit',
-  'trading.inbox.labelWithCount': 'Approvals and audit, {count} pending',
-  'trading.inbox.close': 'Close',
   'activity.refresh': 'Refresh',
   'activity.audit': 'Audit',
   'activity.empty': 'No records yet.',
@@ -997,12 +991,6 @@ export const DICT_EN = {
 
   'trading.account.dayPnl': 'Today',
 
-  'trading.openOrders': 'Open orders',
-  'trading.openOrders.empty': 'No open orders.',
-  'trading.openOrders.cancel': 'Cancel',
-  'trading.openOrders.cancelled': 'Order cancelled.',
-  'trading.openOrders.partial': 'Partially filled',
-  'trading.openOrders.filled': 'Filled {filled}/{qty}',
   'trading.order.cancel': 'Cancel',
   'trading.order.cancelled': 'Cancel submitted.',
 
@@ -1175,7 +1163,6 @@ export const DICT_EN = {
   'trading.provider.name.eastmoney': 'Eastmoney',
   'trading.session.asset': 'Assets',
   'trading.session.accountOverview': 'Portfolio overview',
-  'trading.session.accountSummary': 'Account summary',
   'trading.markPrice': 'Mark',
   'trading.upnl': 'uPnL',
   'trading.notional': 'Notional',

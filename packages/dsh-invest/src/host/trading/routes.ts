@@ -9,14 +9,12 @@
 import { kindOfExecutor, kindOfExecutorId } from './execution-kind.ts';
 import { parseExecutorId } from '../../shared/trading/executor-id.ts';
 
-import { randomUUID } from 'node:crypto';
-import { accountIdOfExecutorSession, normalizeRiskLimits, parseAccount, parseAllocation, parseExecutionInput, parseStrategy, parseOrderIntent, type Allocation, type OrderIntent, type TradingAccount } from '../../shared/trading/index.ts';
+import { normalizeRiskLimits, parseAccount, parseAllocation, parseExecutionInput, parseStrategy, type Allocation, type TradingAccount } from '../../shared/trading/index.ts';
 import { ORDER_ENTRY_TYPES } from '../../shared/trading/index.ts';
-import type { ApprovalOrder } from './approval-queue.ts';
 import { modeOfExecutorId } from './executors.ts';
 import { RECONCILE_POLICIES } from './reconcile-policy.ts';
 import type { TradingRuntime } from './runtime.ts';
-import { LOCALE_HEADER, SESSION_HEADER } from '../../shared/session.ts';
+import { LOCALE_HEADER } from '../../shared/session.ts';
 import { setApprovalLocale } from './approval-locale.ts';
 import { probeEgressIp } from './egress.ts';
 import { createEgressFetch, type EgressFetch, type EgressResponse } from '../feed/egress.ts';
@@ -55,12 +53,6 @@ function credentialsOf(raw: Record<string, unknown>): Record<string, string> | u
   const entries = Object.entries(value as Record<string, unknown>)
     .filter((entry): entry is [string, string] => typeof entry[1] === 'string');
   return entries.length === 0 ? undefined : Object.fromEntries(entries);
-}
-
-function sessionOf(req: TradingRequest): string | undefined {
-  const raw = req.headers?.[SESSION_HEADER];
-  const value = Array.isArray(raw) ? raw[0] : raw;
-  return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
 /** 写 JSON。 */
@@ -111,25 +103,6 @@ function readJson(req: TradingRequest): Promise<Body> {
 }
 
 /** 错误状态码。 */
-/** 审批重放必须和人类批准的那张单完全一致。 */
-export function approvalMatches(approved: ApprovalOrder, intent: OrderIntent, executorSessionId: string): boolean {
-  const approvedType = approved.type ?? 'limit';
-  const approvedPrice = approvedType === 'market' ? approved.referencePrice : approved.limitPrice;
-  const requestedPrice = intent.type === 'market' ? intent.referencePrice : intent.limitPrice;
-  return approved.executorSessionId === executorSessionId
-    && approved.instrumentId === intent.instrumentId
-    && approved.side === intent.side
-    && approved.qty === intent.qty
-    && approvedType === intent.type
-    && approvedPrice === requestedPrice
-    && approved.stopPrice === intent.stopPrice
-    && approved.stopKind === intent.stopKind
-    && approved.timeInForce === intent.timeInForce
-    && (approved.postOnly === true) === (intent.postOnly === true)
-    && approved.trailingStop?.percent === intent.trailingStop?.percent
-    && approved.trailingStop?.activationPrice === intent.trailingStop?.activationPrice;
-}
-
 function statusOf(code: string): number {
   if (code === 'session-not-found' || code === 'account-not-found' || code === 'strategy-not-found' || code === 'unknown-not-found') return 404;
   if (code === 'stale-revision' || code === 'session-active' || code === 'slug-taken' || code === 'session-not-running' || code === 'strategy-unattached'
@@ -175,8 +148,6 @@ export async function handleTradingRoute(
      * 缺席时这条路由回 404，界面回退，而不是假装解析成功。
      */
     readonly instrumentIdOf?: (venue: string, ticker: string) => string | undefined;
-    /** 新 JSONL 会话的权益曲线；旧 runtime 里没有这条会话时用它。 */
-    readonly executorEquityFallback?: (executorSessionId: string, options: { readonly limit?: number }) => Promise<unknown>;
   } = {},
 ): Promise<boolean> {
   if (route !== '/trading' && !route.startsWith('/trading/')) return false;
@@ -622,74 +593,6 @@ export async function handleTradingRoute(
       return true;
     }
 
-    if (path === '/approvals') {
-      if (method !== 'GET' && method !== 'HEAD') {
-        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
-        return true;
-      }
-      send(res, 200, { approvals: runtime.approvals.list() });
-      return true;
-    }
-
-    const cancelApprovalMatch = /^\/approvals\/([^/]+)$/.exec(path);
-    if (cancelApprovalMatch !== null) {
-      if (method !== 'DELETE') {
-        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
-        return true;
-      }
-      const cancelId = decodeURIComponent(cancelApprovalMatch[1]!);
-      const cancelEntry = runtime.approvals.list().find((item) => item.id === cancelId);
-      if (cancelEntry !== undefined) {
-        const approvalExecutorSession = runtime.status(cancelEntry.executorSessionId);
-        if (approvalExecutorSession.sessionId !== '' && sessionOf(req) !== approvalExecutorSession.sessionId) {
-          send(res, 403, { code: 'not-operator', message: 'only the operator session can cancel this approval' });
-          return true;
-        }
-      }
-      send(res, 200, { cancelled: runtime.approvals.cancel(cancelId) });
-      return true;
-    }
-
-    const approvalMatch = /^\/approvals\/([^/]+)\/decide$/.exec(path);
-    if (approvalMatch !== null) {
-      if (method !== 'POST') {
-        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
-        return true;
-      }
-      const body = await readJson(req);
-      const raw = body.ok && typeof body.value === 'object' && body.value !== null ? body.value as Record<string, unknown> : {};
-      if (raw.outcome !== 'allowed-once' && raw.outcome !== 'rejected') {
-        send(res, 400, { code: 'bad-args', message: 'outcome must be allowed-once/rejected' });
-        return true;
-      }
-      const decideId = decodeURIComponent(approvalMatch[1]!);
-      const decideEntry = runtime.approvals.list().find((item) => item.id === decideId);
-      if (decideEntry !== undefined) {
-        const approvalExecutorSession = runtime.status(decideEntry.executorSessionId);
-        if (approvalExecutorSession.sessionId !== '' && sessionOf(req) !== approvalExecutorSession.sessionId) {
-          send(res, 403, { code: 'not-operator', message: 'only the operator session can decide this approval' });
-          return true;
-        }
-      }
-      const decided = runtime.approvals.decide(decideId, raw.outcome);
-      if (decided === undefined) {
-        send(res, 404, { code: 'approval-not-found', message: 'approval not found' });
-        return true;
-      }
-      send(res, 200, { approval: decided });
-      return true;
-    }
-
-    if (path === '/audit') {
-      if (method !== 'GET' && method !== 'HEAD') {
-        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
-        return true;
-      }
-      const limit = Math.min(Math.max(Number(new URL(req.url ?? '/', 'http://localhost').searchParams.get('limit') ?? 100), 1), 500);
-      send(res, 200, { entries: await runtime.readAudit(limit) });
-      return true;
-    }
-
     if (path === '/' || path === '/state') {
       if (method !== 'GET' && method !== 'HEAD') {
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
@@ -712,7 +615,7 @@ export async function handleTradingRoute(
       const known = new Set(synthesized.map((account) => account.id));
       // 旧数据的 paper 账户可能还在 accounts.json；新数据只从 Executor Session 的 execution 合成。
       const paperAccounts = [...synthesized.map(withVenue), ...accounts.items.filter((account) => account.mode === 'paper' && !known.has(account.id)).map(withVenue)];
-      send(res, 200, { accounts: visibleAccounts, ...(paperAccounts.length === 0 ? {} : { paperAccounts }), strategies, executorSessions: runtime.listExecutorSessions() });
+      send(res, 200, { accounts: visibleAccounts, ...(paperAccounts.length === 0 ? {} : { paperAccounts }), strategies, executorSessions: [] });
       return true;
     }
 
@@ -726,7 +629,7 @@ export async function handleTradingRoute(
       return true;
     }
 
-    if ((path === '/accounts' || path === '/strategies' || path === '/sessions' || path === '/orders') && method !== 'POST') {
+    if ((path === '/accounts' || path === '/strategies') && method !== 'POST') {
       send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
       return true;
     }
@@ -800,36 +703,6 @@ export async function handleTradingRoute(
         return true;
       }
       send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
-      return true;
-    }
-
-    if (path === '/sessions' && method === 'POST') {
-      const body = await readJson(req);
-      if (!body.ok) {
-        send(res, 400, { code: 'bad-args', message: body.message });
-        return true;
-      }
-      const raw = (typeof body.value === 'object' && body.value !== null ? body.value : {}) as Record<string, unknown>;
-      if (typeof raw.strategyId !== 'string' || typeof raw.name !== 'string') {
-        send(res, 400, { code: 'bad-args', message: 'strategyId/name are required' });
-        return true;
-      }
-      const execution = parseExecutionInput(raw.execution);
-      if (!execution.ok) {
-        send(res, 400, { code: 'bad-args', message: execution.message });
-        return true;
-      }
-      const executorSession = await runtime.createExecutorSession({
-        strategyId: raw.strategyId,
-        name: raw.name,
-        execution: execution.value,
-        ...(typeof raw.slug === 'string' ? { slug: raw.slug } : {}),
-        ...(typeof raw.riskRuleId === 'string' && raw.riskRuleId !== '' ? { riskRuleId: raw.riskRuleId } : {}),
-        ...(typeof raw.riskRuleConfig === 'object' && raw.riskRuleConfig !== null ? { riskRuleConfig: raw.riskRuleConfig as never } : {}),
-        ...(typeof raw.sourceId === 'string' ? { sourceId: raw.sourceId } : {}),
-        ...(typeof raw.sessionId === 'string' ? { sessionId: raw.sessionId } : {}),
-      });
-      send(res, 200, { executorSession });
       return true;
     }
 
@@ -1070,196 +943,6 @@ export async function handleTradingRoute(
       return true;
     }
 
-    const cancelOrderMatch = /^\/sessions\/([^/]+)\/orders\/([^/]+)$/.exec(path);
-    if (cancelOrderMatch !== null) {
-      if (method !== 'DELETE') {
-        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
-        return true;
-      }
-      const cancelExecutorSession = runtime.status(decodeURIComponent(cancelOrderMatch[1]!));
-      if (cancelExecutorSession.sessionId !== '' && sessionOf(req) !== cancelExecutorSession.sessionId) {
-        send(res, 403, { code: 'not-operator', message: 'only the operator session can cancel this order' });
-        return true;
-      }
-      send(res, 200, { cancelled: await runtime.cancelOrder(cancelExecutorSession.id, decodeURIComponent(cancelOrderMatch[2]!)) });
-      return true;
-    }
-
-    const unknownMatch = /^\/sessions\/([^/]+)\/unknown-orders\/([^/]+)\/resolve$/.exec(path);
-    if (unknownMatch !== null) {
-      if (method !== 'POST') {
-        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
-        return true;
-      }
-      const executorSessionId = decodeURIComponent(unknownMatch[1]!);
-      const clientOrderId = decodeURIComponent(unknownMatch[2]!);
-      const executorSession = runtime.status(executorSessionId);
-      if (executorSession.sessionId !== '' && sessionOf(req) !== executorSession.sessionId) {
-        send(res, 403, { code: 'not-operator', message: 'only the operator session can resolve an unknown order' });
-        return true;
-      }
-      const next = await runtime.resolveUnknownOrder(executorSessionId, clientOrderId);
-      send(res, 200, { executorSession: next });
-      return true;
-    }
-
-    /*
-     * Executor Session 的账户权益曲线。GET 会按需追加一个采样点(`?sample=0` 可关闭):曲线是
-     * 「读到账户快照的时刻」的事实,客户端不该拿成交自己重算 —— 入金/出金/资金
-     * 费率都会让两者对不上。
-     */
-    const sessionEquityMatch = /^\/sessions\/([^/]+)\/equity$/.exec(path);
-    if (sessionEquityMatch !== null) {
-      if (method !== 'GET' && method !== 'HEAD') {
-        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
-        return true;
-      }
-      const params = new URL(req.url ?? '/', 'http://localhost').searchParams;
-      const executorSessionId = decodeURIComponent(sessionEquityMatch[1] as string);
-      const legacySession = runtime.listExecutorSessions().some((session) => session.id === executorSessionId);
-      if (!legacySession && options.executorEquityFallback !== undefined) {
-        const limitParam = params.get('limit');
-        const limit = limitParam === null ? undefined : Number(limitParam);
-        send(res, 200, await options.executorEquityFallback(executorSessionId, {
-          ...(limit !== undefined && Number.isFinite(limit) ? { limit } : {}),
-        }));
-        return true;
-      }
-      const sample = params.get('sample') !== '0';
-      /* `Number(null)` 是 0,不是 NaN:缺参数时必须先看 null,否则「最新页」会被当成 before=0。 */
-      const beforeParam = params.get('before');
-      const limitParam = params.get('limit');
-      const before = beforeParam === null ? undefined : Number(beforeParam);
-      const limit = limitParam === null ? undefined : Number(limitParam);
-      send(res, 200, await runtime.executorSessionEquity(executorSessionId, {
-        sample,
-        ...(before !== undefined && Number.isFinite(before) ? { before } : {}),
-        ...(limit !== undefined && Number.isFinite(limit) ? { limit } : {}),
-      }));
-      return true;
-    }
-
-    /*
-     * 必须排在 `/sessions/:id` 之前：否则 `summaries` 会被当成一个 executorSessionId 去查。
-     * 逗号分隔、允许空格；空段丢掉，全空按缺参数处理。
-     */
-    if (path === '/sessions/summaries') {
-      if (method !== 'GET' && method !== 'HEAD') {
-        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
-        return true;
-      }
-      const rawIds = new URL(req.url ?? '/', 'http://localhost').searchParams.get('ids') ?? '';
-      const ids = rawIds.split(',').map((id) => id.trim()).filter((id) => id !== '');
-      if (ids.length === 0) {
-        send(res, 400, { code: 'bad-args', message: 'ids 必填，用逗号分隔。' });
-        return true;
-      }
-      send(res, 200, { summaries: await runtime.summarizeExecutorSessions(ids) });
-      return true;
-    }
-
-    const sessionMatch = /^\/sessions\/([^/]+)(?:\/(start|stop|report|journal|kill-switch|open-orders|sync-orders|reconcile|files))?$/.exec(path);
-    if (sessionMatch !== null) {
-      const executorSessionId = decodeURIComponent(sessionMatch[1]!);
-      const action = sessionMatch[2];
-      if (action === undefined) {
-        if (method !== 'GET' && method !== 'HEAD') {
-          send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
-          return true;
-        }
-        send(res, 200, { executorSession: runtime.status(executorSessionId) });
-        return true;
-      }
-      const executorSession = runtime.status(executorSessionId);
-      const mutating = action === 'start' || action === 'stop' || action === 'kill-switch' || action === 'reconcile' || action === 'sync-orders';
-      if (mutating && method === 'POST' && executorSession.sessionId !== '' && sessionOf(req) !== executorSession.sessionId) {
-        send(res, 403, { code: 'not-operator', message: 'only the operator session can change this executor session' });
-        return true;
-      }
-
-      if (action !== 'report' && action !== 'journal' && action !== 'open-orders' && action !== 'files' && method !== 'POST') {
-        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
-        return true;
-      }
-      if (action === 'files') {
-        if (method !== 'GET' && method !== 'HEAD') {
-          send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
-          return true;
-        }
-        send(res, 200, { files: await runtime.listExecutorSessionFiles(executorSessionId) });
-        return true;
-      }
-      if (action === 'report') {
-        if (method !== 'GET' && method !== 'HEAD') {
-          send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
-          return true;
-        }
-        send(res, 200, { report: await runtime.readSnapshot(executorSessionId, 'result.json') });
-        return true;
-      }
-      if (action === 'open-orders') {
-        if (method !== 'GET' && method !== 'HEAD') {
-          send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
-          return true;
-        }
-        send(res, 200, { orders: await runtime.openOrders(executorSessionId) });
-        return true;
-      }
-      if (action === 'sync-orders') {
-        send(res, 200, await runtime.syncExecutorSession(executorSessionId));
-        return true;
-      }
-      if (action === 'journal') {
-        if (method !== 'GET' && method !== 'HEAD') {
-          send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
-          return true;
-        }
-        const query = new URL(req.url ?? '/', 'http://localhost').searchParams;
-        const kind = query.get('kind') ?? 'transactions';
-        if (kind !== 'transactions' && kind !== 'events' && kind !== 'positions' && kind !== 'audit') {
-          send(res, 400, { code: 'bad-args', message: 'kind must be transactions/events/positions/audit' });
-          return true;
-        }
-        const limit = Math.min(Math.max(Number(query.get('limit') ?? 50), 1), 200);
-        const fromSeq = Math.max(Number(query.get('from') ?? 0) || 0, 0);
-        const journal = await runtime.readJournal(executorSessionId, kind, fromSeq, fromSeq === 0 ? undefined : limit);
-        send(res, 200, { ...journal, records: fromSeq === 0 ? journal.records.slice(-limit) : journal.records });
-        return true;
-      }
-      if (action === 'reconcile') {
-        send(res, 200, { result: await runtime.reconcileExecutorSession(executorSessionId) });
-        return true;
-      }
-      if (action === 'kill-switch') {
-        const body = await readJson(req);
-        const raw = body.ok && typeof body.value === 'object' && body.value !== null ? body.value as Record<string, unknown> : {};
-        if (typeof raw.latched !== 'boolean') {
-          send(res, 400, { code: 'bad-args', message: 'latched is required' });
-          return true;
-        }
-        await runtime.setKillSwitch(executorSessionId, raw.latched);
-        send(res, 200, { latched: raw.latched });
-        return true;
-      }
-      if (action === 'start') {
-        const body = await readJson(req);
-        const raw = body.ok && typeof body.value === 'object' && body.value !== null ? body.value as Record<string, unknown> : {};
-        const approval = raw.approval === 'allowed-once' || raw.approval === 'rejected' || raw.approval === 'unavailable' ? raw.approval : undefined;
-        send(res, 200, { executorSession: await runtime.startExecutorSession(executorSessionId, approval, undefined, sessionOf(req)) });
-        return true;
-      }
-      if (action === 'stop') {
-        send(res, 200, { executorSession: await runtime.stopExecutorSession(executorSessionId) });
-        return true;
-      }
-      const body = await readJson(req);
-      const raw = body.ok && typeof body.value === 'object' && body.value !== null ? body.value as Record<string, unknown> : {};
-      const approval = raw.approval === 'allowed-once' || raw.approval === 'rejected' || raw.approval === 'unavailable' ? raw.approval : undefined;
-      const riskRuleId = typeof raw.riskRuleId === 'string' && raw.riskRuleId !== '' ? raw.riskRuleId : undefined;
-      send(res, 200, { executorSession: await runtime.startExecutorSession(executorSessionId, approval, riskRuleId, sessionOf(req)) });
-      return true;
-    }
-
     if (path === '/reconcile-policies') {
       if (method !== 'GET' && method !== 'HEAD') {
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
@@ -1288,229 +971,10 @@ export async function handleTradingRoute(
           ...(rule.label === undefined ? {} : { label: rule.label }),
           ...(rule.description === undefined ? {} : { description: rule.description }),
           ...(rule.builtin === true ? { builtin: true } : {}),
+          // 界面用它决定「实盘要不要先勾确认」:规则自己说不需要人时,启动瞬间就会下单。
+          ...(rule.requiresHuman === undefined ? {} : { requiresHuman: rule.requiresHuman }),
         })),
       });
-      return true;
-    }
-
-    if (path === '/trigger-states') {
-      const executorSessionId = new URL(req.url ?? '/', 'http://localhost').searchParams.get('executorSessionId') ?? undefined;
-      send(res, 200, { states: runtime.listTriggerStates(executorSessionId) });
-      return true;
-    }
-
-    if (path === '/triggers') {
-      if (method === 'GET' || method === 'HEAD') {
-        const executorSessionId = new URL(req.url ?? '/', 'http://localhost').searchParams.get('executorSessionId') ?? undefined;
-        send(res, 200, { triggers: runtime.listTriggers(executorSessionId) });
-        return true;
-      }
-      if (method !== 'POST') {
-        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
-        return true;
-      }
-      const body = await readJson(req);
-      if (!body.ok) {
-        send(res, 400, { code: 'bad-args', message: body.message });
-        return true;
-      }
-      const raw = (typeof body.value === 'object' && body.value !== null ? body.value : {}) as Record<string, unknown>;
-      if (typeof raw.executorSessionId !== 'string' || typeof raw.instrumentId !== 'string' || typeof raw.threshold !== 'number') {
-        send(res, 400, { code: 'bad-args', message: 'executorSessionId/instrumentId/threshold are required' });
-        return true;
-      }
-      if (raw.kind !== 'price.cross' && raw.kind !== 'pct.change') {
-        send(res, 400, { code: 'bad-args', message: 'kind must be price.cross/pct.change' });
-        return true;
-      }
-      const triggerExecutorSession = runtime.status(raw.executorSessionId);
-      if (triggerExecutorSession.sessionId !== '' && sessionOf(req) !== triggerExecutorSession.sessionId) {
-        send(res, 403, { code: 'not-operator', message: 'only the operator session can add triggers' });
-        return true;
-      }
-      const spec = await runtime.addTrigger({
-        id: typeof raw.id === 'string' ? raw.id : `trig_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
-        executorSessionId: raw.executorSessionId, instrumentId: raw.instrumentId, kind: raw.kind, threshold: raw.threshold,
-        ...(raw.direction === 'above' || raw.direction === 'below' ? { direction: raw.direction } : {}),
-        ...(typeof raw.referencePrice === 'number' ? { referencePrice: raw.referencePrice } : {}),
-        cooldownMs: typeof raw.cooldownMs === 'number' ? raw.cooldownMs : 60_000,
-      });
-      send(res, 200, { trigger: spec });
-      return true;
-    }
-
-    const triggerMatch = /^\/triggers\/([^/]+)$/.exec(path);
-    if (triggerMatch !== null) {
-      if (method !== 'DELETE') {
-        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
-        return true;
-      }
-      const triggerId = decodeURIComponent(triggerMatch[1]!);
-      const trigger = runtime.listTriggers().find((item) => item.id === triggerId);
-      if (trigger !== undefined) {
-        const triggerExecutorSession = runtime.status(trigger.executorSessionId);
-        if (triggerExecutorSession.sessionId !== '' && sessionOf(req) !== triggerExecutorSession.sessionId) {
-          send(res, 403, { code: 'not-operator', message: 'only the operator session can remove triggers' });
-          return true;
-        }
-      }
-      send(res, 200, { removed: await runtime.removeTrigger(triggerId) });
-      return true;
-    }
-
-    if (path === '/protective-orders' && method === 'POST') {
-      const body = await readJson(req);
-      if (!body.ok) {
-        send(res, 400, { code: 'bad-args', message: body.message });
-        return true;
-      }
-      const raw = (typeof body.value === 'object' && body.value !== null ? body.value : {}) as Record<string, unknown>;
-      const executorSessionId = typeof raw.executorSessionId === 'string' ? raw.executorSessionId : '';
-      const executorSession = executorSessionId === '' ? undefined : runtime.status(executorSessionId);
-      if (executorSession === undefined) {
-        send(res, 404, { code: 'session-not-found', message: 'executor session not found' });
-        return true;
-      }
-      if (executorSession.sessionId !== '' && sessionOf(req) !== executorSession.sessionId) {
-        send(res, 403, { code: 'not-operator', message: 'only the operator session can arm protection' });
-        return true;
-      }
-      if ((raw.side !== 'sell' && raw.side !== 'buy') || typeof raw.instrumentId !== 'string'
-        || typeof raw.qty !== 'number' || typeof raw.triggerPrice !== 'number'
-        || (raw.direction !== 'above' && raw.direction !== 'below')) {
-        send(res, 400, { code: 'bad-args', message: 'side/instrumentId/qty/triggerPrice/direction are required' });
-        return true;
-      }
-      const order = await runtime.addProtectiveOrder({
-        executorSessionId, instrumentId: raw.instrumentId,
-        side: raw.side, qty: raw.qty,
-        triggerPrice: raw.triggerPrice, direction: raw.direction,
-        ...(typeof raw.ocoGroup === 'string' ? { ocoGroup: raw.ocoGroup } : {}),
-        ...(typeof raw.clientOrderId === 'string' ? { clientOrderId: raw.clientOrderId } : {}),
-      });
-      send(res, 200, { order });
-      return true;
-    }
-
-    if (path === '/protective-orders' && (method === 'GET' || method === 'HEAD')) {
-      const url = new URL(`http://localhost${req.url ?? '/'}`);
-      const executorSessionId = url.searchParams.get('executorSessionId') ?? undefined;
-      send(res, 200, { orders: runtime.listProtectiveOrders(executorSessionId ?? undefined) });
-      return true;
-    }
-
-    if (path.startsWith('/protective-orders/') && method === 'DELETE') {
-      const id = decodeURIComponent(path.slice('/protective-orders/'.length));
-      const order = runtime.listProtectiveOrders().find((item) => item.id === id);
-      if (order === undefined) {
-        send(res, 404, { code: 'protective-not-found', message: 'protective order not found' });
-        return true;
-      }
-      const executorSession = runtime.status(order.executorSessionId);
-      if (executorSession.sessionId !== '' && sessionOf(req) !== executorSession.sessionId) {
-        send(res, 403, { code: 'not-operator', message: 'only the operator session can cancel protection' });
-        return true;
-      }
-      send(res, 200, { cancelled: await runtime.cancelProtectiveOrder(id) });
-      return true;
-    }
-
-    if (path === '/orders' && method === 'POST') {
-      const body = await readJson(req);
-      if (!body.ok) {
-        send(res, 400, { code: 'bad-args', message: body.message });
-        return true;
-      }
-      const raw = (typeof body.value === 'object' && body.value !== null ? body.value : {}) as Record<string, unknown>;
-      const executorSessionId = typeof raw.executorSessionId === 'string' ? raw.executorSessionId : '';
-      const executorSession = runtime.status(executorSessionId);
-      if (executorSession.execution.kind === 'backtest') {
-        send(res, 409, { code: 'session-backtest', message: '回测执行会话不接受下单。' });
-        return true;
-      }
-      const parsed = parseOrderIntent({
-        clientOrderId: typeof raw.clientOrderId === 'string' ? raw.clientOrderId : `coid_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
-        executorSessionId,
-        accountId: accountIdOfExecutorSession(executorSession) ?? '',
-        instrumentId: raw.instrumentId,
-        side: raw.side,
-        type: raw.type,
-        qty: raw.qty,
-        limitPrice: raw.limitPrice,
-        referencePrice: raw.referencePrice,
-        stopPrice: raw.stopPrice,
-        timeInForce: raw.timeInForce,
-        postOnly: raw.postOnly,
-        trailingStop: raw.trailingStop,
-        basis: raw.basis,
-        exitPlan: raw.exitPlan,
-        ...(raw.reduceOnly === true ? { reduceOnly: true } : {}),
-      });
-      if (!parsed.ok) {
-        send(res, 400, { code: 'bad-args', message: parsed.message });
-        return true;
-      }
-      const caller = sessionOf(req);
-      if (executorSession.sessionId !== '' && caller !== executorSession.sessionId) {
-        send(res, 403, { code: 'not-operator', message: 'only the operator session can trade this executor session' });
-        return true;
-      }
-      let approval: 'allowed-once' | 'rejected' | 'unavailable' | undefined;
-      const orderRule = runtime.riskRules?.list().find((rule) => rule.id === executorSession.riskRuleId);
-      if (orderRule?.requiresHuman !== false) {
-        if (typeof raw.approvalId === 'string') {
-          const pending = runtime.approvals.consume(raw.approvalId);
-          if (pending === undefined) {
-            send(res, 404, { code: 'approval-not-found', message: 'approval not found or expired' });
-            return true;
-          }
-          if (pending.status === 'rejected') {
-            send(res, 403, { code: 'approval-rejected', message: 'approval was rejected' });
-            return true;
-          }
-          if (pending.status !== 'approved') {
-            send(res, 409, { code: 'approval-pending', message: 'approval has not been decided' });
-            return true;
-          }
-          if (!approvalMatches(pending.order, parsed.value, executorSessionId)) {
-            send(res, 409, { code: 'approval-mismatch', message: 'approval does not match the order being replayed' });
-            return true;
-          }
-          approval = 'allowed-once';
-        } else if (raw.approval === 'allowed-once' || raw.approval === 'rejected' || raw.approval === 'unavailable') {
-          approval = raw.approval;
-        } else {
-          const priceText = parsed.value.type === 'market'
-            ? `market ~${parsed.value.referencePrice}`
-            : `@ ${parsed.value.limitPrice}`;
-          const pending = runtime.approvals.open({
-            executorSessionId,
-            summary: `${parsed.value.side} ${parsed.value.qty} ${parsed.value.instrumentId} ${priceText}`,
-            order: {
-              executorSessionId, instrumentId: parsed.value.instrumentId, side: parsed.value.side,
-              qty: parsed.value.qty, clientOrderId: parsed.value.clientOrderId,
-              ...(parsed.value.basis === '' ? {} : { basis: parsed.value.basis }),
-              ...(parsed.value.reduceOnly === true ? { reduceOnly: true } : {}),
-              ...(parsed.value.stopPrice === undefined ? {} : { stopPrice: parsed.value.stopPrice }),
-              ...(parsed.value.stopKind === undefined ? {} : { stopKind: parsed.value.stopKind }),
-              ...(parsed.value.timeInForce === undefined ? {} : { timeInForce: parsed.value.timeInForce }),
-              ...(parsed.value.postOnly === true ? { postOnly: true } : {}),
-              ...(parsed.value.trailingStop === undefined ? {} : { trailingStop: parsed.value.trailingStop }),
-              ...(parsed.value.type === 'market'
-                ? { type: 'market' as const, referencePrice: parsed.value.referencePrice }
-                : { limitPrice: parsed.value.limitPrice }),
-            },
-          });
-          send(res, 202, { approval: pending });
-          return true;
-        }
-      }
-      const result = await runtime.placeOrder({
-        executorSessionId,
-        intent: parsed.value,
-        approval: approval ?? 'unavailable',
-      });
-      send(res, result.ok ? 200 : statusOf(result.code), result);
       return true;
     }
 

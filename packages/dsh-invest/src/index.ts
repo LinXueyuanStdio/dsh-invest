@@ -2298,9 +2298,6 @@ export function createInvestHandler(
       await handleTradingRoute(req, res, route, runtime, {
         backtestEngines: extras?.backtestEngines,
         ...(extras?.instrumentIdOf === undefined ? {} : { instrumentIdOf: extras.instrumentIdOf }),
-        ...(extras?.executorEquity === undefined ? {} : {
-          executorEquityFallback: (id: string, equityOptions: { readonly limit?: number }) => extras.executorEquity!(sessionHintOf(req), id, equityOptions),
-        }),
         ...(exchanges === undefined ? {} : { exchanges }),
         ...(pluginSources === undefined ? {} : { sources: pluginSources }),
         ...(lakeDeps === undefined ? {} : { lake: lakeDeps }),
