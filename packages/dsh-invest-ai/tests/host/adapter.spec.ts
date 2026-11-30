@@ -75,6 +75,18 @@ describe('LLM adapter', () => {
     expect(ai.providerInfo('dsh-invest-ai')).toEqual({ id: 'dsh-invest-ai', name: 'Token Plan' });
   });
 
+  it('实现宿主注册与派发需要的默认接缝', async () => {
+    const ai = adapter(async () => sseResponse([]));
+    expect(ai.providerRetryPolicy('dsh-invest-ai')).toBeUndefined();
+    expect(ai.imageRequestPricing('dsh-invest-ai', 'a-model')).toBeUndefined();
+    expect(ai.imageRequestTarget('dsh-invest-ai', 'a-model', { width: 10, height: 20, bytes: 30 })).toEqual({
+      width: 10, height: 20, maxImageBytes: 30, imageTargetBytes: 30,
+    });
+    const prepared = await ai.prepareCall('dsh-invest-ai', 'a-model');
+    expect(prepared.model).toMatchObject({ provider: 'dsh-invest-ai', id: 'a-model' });
+    expect(typeof prepared.stream).toBe('function');
+  });
+
   it('把系统/用户/助手工具调用/工具结果折成 Chat Completions', () => {
     const messages = openAiMessages(request());
     expect(messages[0]).toEqual({ role: 'system', content: 'You are a trader.' });
