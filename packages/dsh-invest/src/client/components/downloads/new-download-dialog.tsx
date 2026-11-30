@@ -179,6 +179,8 @@ export function NewDownloadDialog({
   const [rankText, setRankText] = useState('100');
   const [symbols, setSymbols] = useState<readonly string[]>([]);
   const [picking, setPicking] = useState<'symbols' | undefined>(undefined);
+  /** 下载目录按 cursor 翻页；面板按 offset 要行，所以在这里把已取过的页缓存下来。 */
+  const symbolPages = useRef(new Map<string, { rows: string[]; total: number; cursor: string | null; done: boolean }>());
   const [error, setError] = useState<string | undefined>(undefined);
 
   // 市场晚到(页面还在读 `listMarkets()`)时,`usable[0]` 会从 undefined 变成真市场;
@@ -552,16 +554,29 @@ export function NewDownloadDialog({
           multiple
           confirmLabel={t('downloads.symbol.apply')}
           search={async ({ q, limit, offset }) => {
-            const page = await api.listSymbols({
-              venue: market.venue,
-              marketType: market.marketType,
-              order: 'symbol',
-              limit: Math.min(200, offset + limit),
-              ...(q === '' ? {} : { q }),
-            });
+            const cacheKey = `${market.venue}\u0000${market.marketType}\u0000${q}`;
+            let cache = symbolPages.current.get(cacheKey);
+            if (cache === undefined) {
+              cache = { rows: [], total: 0, cursor: null, done: false };
+              symbolPages.current.set(cacheKey, cache);
+            }
+            while (!cache.done && cache.rows.length < offset + limit) {
+              const page = await api.listSymbols({
+                venue: market.venue,
+                marketType: market.marketType,
+                order: 'symbol',
+                limit: 200,
+                ...(q === '' ? {} : { q }),
+                ...(cache.cursor === null ? {} : { cursor: cache.cursor }),
+              });
+              cache.rows.push(...page.symbols);
+              cache.total = page.total;
+              cache.cursor = page.nextCursor;
+              cache.done = page.nextCursor === null || page.symbols.length === 0;
+            }
             return {
-              rows: page.symbols.slice(offset).map((ticker) => ({ venue: market.venue, ticker })),
-              total: page.total,
+              rows: cache.rows.slice(offset, offset + limit).map((ticker) => ({ venue: market.venue, ticker })),
+              total: cache.total,
             };
           }}
           onCancel={() => { setPicking(undefined); }}
