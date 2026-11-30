@@ -4918,26 +4918,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     return () => { for (const dispose of disposers) dispose(); };
   }, 'dsh-invest: backtest');
   /*
-   * 内置周期任务只做**展示声明**：调度仍在各模块自己的 timer 里。声明交给可选的
-   * dsh-invest-schedule；没装它时注入不触发，所有循环照常。
+   * 内置周期任务是 core 调度服务里的只读投影：调度仍在各模块自己的 timer 里。
    */
   try {
-    ctx.inject?.(['investSchedule'], (injected) => {
-      const seam = injected.get('investSchedule') as { declare?: (declaration: unknown) => () => void } | undefined;
-      if (seam === undefined || typeof seam.declare !== 'function') return;
-      const disposersForSchedule = [
-        seam.declare(catalogScheduleDeclaration(service)),
-        seam.declare(lakeScheduleDeclaration(() => lakeRuntime)),
-        seam.declare(executorSchedulesDeclaration(() => executorStacks)),
-      ];
-      return () => {
-        for (const dispose of disposersForSchedule) {
-          try { dispose(); } catch { /* 已清理 */ }
-        }
-      };
-    });
+    scheduler.declare(catalogScheduleDeclaration(service));
+    scheduler.declare(lakeScheduleDeclaration(() => lakeRuntime));
+    scheduler.declare(executorSchedulesDeclaration(() => executorStacks));
   } catch (error) {
-    log.warn(`investSchedule 接线失败(周期任务只展示不调度):${describeError(error)}`);
+    log.warn(`内置周期任务注册失败(循环照常):${describeError(error)}`);
   }
   try {
     const fiber = ctx.inject(['webServer'], (injected) => {

@@ -6,29 +6,31 @@
  * @module dsh-invest/host/lake/schedule
  */
 
-import {
-  instantOf,
-  type ScheduleDeclarationLike,
-  type ScheduleDeclarationRun,
-  type ScheduleDeclarationStatus,
-  type ScheduleDeclarationText,
-} from '../schedule-declaration.ts';
+import type { LocalizedText } from '../../shared/locale.ts';
+import { instantOf } from '../schedule/instant.ts';
+import type {
+  ScheduleChild,
+  ScheduleProjection,
+  ScheduleRunView,
+  ScheduleStatus,
+} from '../schedule/types.ts';
 import type { LakeRuntime } from './index.ts';
 
-const TITLE: ScheduleDeclarationText = { zh: '行情湖同步', en: 'Market lake sync' };
-const CADENCE: ScheduleDeclarationText = {
+const TITLE: LocalizedText = { zh: '行情湖同步', en: 'Market lake sync' };
+const CADENCE: LocalizedText = {
   zh: '每分钟检查一次下载缺口',
   en: 'Checks download gaps every minute',
 };
 
 /** 造一条行情湖同步的声明。 */
-export function lakeScheduleDeclaration(lake: () => LakeRuntime | undefined): ScheduleDeclarationLike {
+export function lakeScheduleDeclaration(lake: () => LakeRuntime | undefined): ScheduleProjection {
   return {
     id: 'core:lake:sync',
     owner: 'dsh-invest',
+    origin: 'built-in',
     title: TITLE,
     cadence: CADENCE,
-    status: (): ScheduleDeclarationStatus => {
+    status: (): ScheduleStatus => {
       const runtime = lake();
       if (runtime === undefined) return 'disabled';
       const status = runtime.schedule();
@@ -36,7 +38,7 @@ export function lakeScheduleDeclaration(lake: () => LakeRuntime | undefined): Sc
       return status.readOnly ? 'paused' : 'active';
     },
     nextAt: () => instantOf(lake()?.schedule().nextAt),
-    lastRun: (): ScheduleDeclarationRun | undefined => {
+    lastRun: (): ScheduleRunView | undefined => {
       const status = lake()?.schedule();
       const run = status?.lastRun;
       if (run === undefined) return undefined;
