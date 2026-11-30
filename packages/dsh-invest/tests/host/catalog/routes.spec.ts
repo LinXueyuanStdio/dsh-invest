@@ -41,6 +41,8 @@ function service(): CatalogService {
     }),
     subscribe: () => () => {},
     registerVenue: () => () => {},
+    slotDecls: () => [],
+    slots: () => [],
     slotForVenue: () => undefined,
   };
 }

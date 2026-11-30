@@ -5105,22 +5105,26 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 内置周期任务只做**展示声明**：调度仍在各模块自己的 timer 里。声明交给可选的
    * dsh-invest-schedule；没装它时注入不触发，所有循环照常。
    */
-  ctx.inject?.(['investSchedule'], (injected) => {
-    const seam = injected.get('investSchedule') as { declare?: (declaration: unknown) => () => void } | undefined;
-    if (seam === undefined || typeof seam.declare !== 'function') return;
-    const disposersForSchedule = [
-      seam.declare(catalogScheduleDeclaration(service)),
-      seam.declare(lakeScheduleDeclaration(() => lakeRuntime)),
-      seam.declare(executorSchedulesDeclaration(() => executorStacks)),
-      seam.declare(marketWatchSchedulesDeclaration(() => marketWatches)),
-      seam.declare(samplerSchedulesDeclaration(() => tradingRuntimes)),
-    ];
-    return () => {
-      for (const dispose of disposersForSchedule) {
-        try { dispose(); } catch { /* 已清理 */ }
-      }
-    };
-  });
+  try {
+    ctx.inject?.(['investSchedule'], (injected) => {
+      const seam = injected.get('investSchedule') as { declare?: (declaration: unknown) => () => void } | undefined;
+      if (seam === undefined || typeof seam.declare !== 'function') return;
+      const disposersForSchedule = [
+        seam.declare(catalogScheduleDeclaration(service)),
+        seam.declare(lakeScheduleDeclaration(() => lakeRuntime)),
+        seam.declare(executorSchedulesDeclaration(() => executorStacks)),
+        seam.declare(marketWatchSchedulesDeclaration(() => marketWatches)),
+        seam.declare(samplerSchedulesDeclaration(() => tradingRuntimes)),
+      ];
+      return () => {
+        for (const dispose of disposersForSchedule) {
+          try { dispose(); } catch { /* 已清理 */ }
+        }
+      };
+    });
+  } catch (error) {
+    log.warn(`investSchedule 接线失败(周期任务只展示不调度):${describeError(error)}`);
+  }
   try {
     const fiber = ctx.inject(['webServer'], (injected) => {
       const webServer = injected.get('webServer') as WebServerLike | undefined;
