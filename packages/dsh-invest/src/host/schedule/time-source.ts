@@ -43,7 +43,13 @@ export function hostTimersOf(ctx: {
   get?(name: string): unknown;
   timeout?: (run: () => void, delayMs: number) => () => void;
 }): ScheduleTimers {
-  const service = ctx.get?.('timer') as TimerServiceLike | undefined;
+  // 没有声明 timer 注入时 ctx.get 会抛;探测本身必须失败开放。
+  let service: TimerServiceLike | undefined;
+  try {
+    service = ctx.get?.('timer') as TimerServiceLike | undefined;
+  } catch {
+    service = undefined;
+  }
   const timeout = service !== undefined && typeof service.timeout === 'function'
     ? service.timeout.bind(service)
     : undefined;
