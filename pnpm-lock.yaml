@@ -5116,6 +5116,10 @@ packages:
     resolution: {integrity: sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==}
     engines: {node: '>= 8'}
 
+  cross-spawn@7.1.2:
+    resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
+    engines: {node: '>= 8'}
+
   crossws@0.3.5:
     resolution: {integrity: sha512-ojKiDvcmByhwa8YYqbQI/hg7MEU0NC03+pSdEq4ZUnZR9xXpwk7E43SMNGkn+JxJGPFtNvQ48+vV2p+P1ml5PA==}
 
@@ -6037,20 +6041,6 @@ packages:
     engines: {node: '>= 10'}
     cpu: [x64]
     os: [darwin]
-
-  longbridge-linux-arm64-gnu@4.5.0:
-    resolution: {integrity: sha512-lakOLG3lHrMD28KCKNAzhb/Gricc1DANHQACRiuIYmTsiMA4ThF3wxMKW0QTRxV/utxZH9JC+/QO9Eg4c2FZsA==}
-    engines: {node: '>= 10'}
-    cpu: [arm64]
-    os: [linux]
-    libc: [glibc]
-
-  longbridge-linux-x64-gnu@4.5.0:
-    resolution: {integrity: sha512-ERBvn+T9ofjOjRn1miTQGSqGAMLA0SW8mj18UDxbGn9n0gAiVD/+Tx+WKSZ2j6hy+SQ4EGYk2HzbUlEgctN0VQ==}
-    engines: {node: '>= 10'}
-    cpu: [x64]
-    os: [linux]
-    libc: [glibc]
 
   longbridge-win32-x64-msvc@4.5.0:
     resolution: {integrity: sha512-ZSYYwuuuAv4x7BqRTsgsdixKHFJx8s9Sx2BMJFrveH1pjifaWrKfOfp2ME6lOSkGcwnfUD6KJ63DH8DnZc7UzQ==}
@@ -10826,6 +10816,12 @@ snapshots:
       shebang-command: 2.0.0
       which: 2.0.2
 
+  cross-spawn@7.1.2:
+    dependencies:
+      path-key: 3.1.1
+      shebang-command: 2.0.0
+      which: 2.0.2
+
   crossws@0.3.5:
     dependencies:
       uncrypto: 0.1.3
@@ -11284,7 +11280,7 @@ snapshots:
 
   execa@5.1.1:
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       get-stream: 6.0.1
       human-signals: 2.1.0
       is-stream: 2.0.1
@@ -11788,12 +11784,6 @@ snapshots:
   longbridge-darwin-x64@4.5.0:
     optional: true
 
-  longbridge-linux-arm64-gnu@4.5.0:
-    optional: true
-
-  longbridge-linux-x64-gnu@4.5.0:
-    optional: true
-
   longbridge-win32-x64-msvc@4.5.0:
     optional: true
 
@@ -11801,8 +11791,6 @@ snapshots:
     optionalDependencies:
       longbridge-darwin-arm64: 4.5.0
       longbridge-darwin-x64: 4.5.0
-      longbridge-linux-arm64-gnu: 4.5.0
-      longbridge-linux-x64-gnu: 4.5.0
       longbridge-win32-x64-msvc: 4.5.0
 
   longest-streak@3.1.0: {}
