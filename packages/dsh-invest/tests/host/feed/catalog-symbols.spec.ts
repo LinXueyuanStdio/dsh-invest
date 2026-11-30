@@ -5,6 +5,7 @@ const venue: Venue = {
   id: 'sse',
   provider: 'sse',
   timeframes: ['1d'],
+  maxLimit: 5000,
   markets: ['etf'],
   notCoveredStatus: [],
   accepts: () => true,
