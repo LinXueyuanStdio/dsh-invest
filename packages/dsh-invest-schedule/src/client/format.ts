@@ -31,6 +31,49 @@ export function formatDateTime(iso: string | undefined, locale: string | undefin
   }
 }
 
+/** 时钟时间(24 小时制,列对齐靠 tabular-nums)。 */
+export function clockOf(iso: string | undefined, locale: string | undefined): string {
+  if (iso === undefined) return '—';
+  const at = Date.parse(iso);
+  if (!Number.isFinite(at)) return '—';
+  try {
+    return new Intl.DateTimeFormat(tagOf(locale), {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(new Date(at));
+  } catch {
+    return iso;
+  }
+}
+
+/** 本地日历日序号;跨时区比较没用,只用于判断“今天/明天/几天后”。 */
+function localDay(at: number): number {
+  const date = new Date(at);
+  return Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000);
+}
+
+/**
+ * 相对日:今天/明天、一周内用星期几、更远用月日。
+ * 列表的时间列和详情的下次触发都读它,两处不能各说各话。
+ */
+export function dayOf(iso: string | undefined, now: number, locale: string | undefined, t: Translate): string {
+  if (iso === undefined) return '';
+  const at = Date.parse(iso);
+  if (!Number.isFinite(at)) return '';
+  const diff = localDay(at) - localDay(now);
+  if (diff === 0) return t('day.today');
+  if (diff === 1) return t('day.tomorrow');
+  try {
+    if (diff > 1 && diff < 7) {
+      return new Intl.DateTimeFormat(tagOf(locale), { weekday: 'short' }).format(new Date(at));
+    }
+    return new Intl.DateTimeFormat(tagOf(locale), { month: 'short', day: 'numeric' }).format(new Date(at));
+  } catch {
+    return '';
+  }
+}
+
 /** 相对时间;未来时间返回日期,过去时间返回“x 分钟前”。 */
 export function formatRelative(iso: string | undefined, now: number, t: Translate): string {
   if (iso === undefined) return '—';
@@ -46,12 +89,6 @@ export function formatRelative(iso: string | undefined, now: number, t: Translat
 /** 状态文案。 */
 export function statusLabel(status: ScheduleStatus, t: Translate): string {
   return t(`status.${status}`);
-}
-
-/** 任务的下次触发文案。 */
-export function nextLabel(task: ScheduleTaskView, locale: string | undefined, t: Translate): string {
-  if (task.nextAt === undefined) return t('row.noNext');
-  return t('row.next', { at: formatDateTime(task.nextAt, locale) });
 }
 
 /** 上次结果文案。 */
@@ -73,11 +110,6 @@ export function timingText(timing: ScheduleTiming): string {
 /** 内置任务的状态文案。 */
 export function declaredStatusLabel(status: DeclaredScheduleStatus, t: Translate): string {
   return t(`status.${status}`);
-}
-
-/** 内置任务的下次触发文案。 */
-export function declaredNextLabel(nextAt: string | undefined, locale: string | undefined, t: Translate): string {
-  return nextAt === undefined ? t('declared.noNext') : t('row.next', { at: formatDateTime(nextAt, locale) });
 }
 
 /** 内置任务的上次结果文案。 */

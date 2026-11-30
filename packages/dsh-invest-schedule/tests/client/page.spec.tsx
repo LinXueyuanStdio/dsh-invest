@@ -131,7 +131,7 @@ describe('自动化任务页', () => {
     const text = mounted.text();
     expect(text).toContain('Open check');
     expect(text).toContain('Active');
-    expect(text).toContain('Next');
+    expect(text).toContain('09:20');
     expect(text).toContain('Show on the Host scheduled tasks page');
     expect(text).toContain('Experimental');
     const toggle = mounted.query('[role="switch"]');
@@ -162,7 +162,7 @@ describe('自动化任务页', () => {
     expect(mounted.text()).toContain('Catalog refresh');
     expect(mounted.text()).toContain('2 items');
 
-    const row = mounted.query('.dsh-invest-schedule-declared-row') as HTMLElement | null;
+    const row = mounted.query('[data-testid="schedule-row-core:catalog:refresh"]') as HTMLElement | null;
     await flush(() => { row?.click(); });
     await settle();
     expect(calls).toContain('declared:core:catalog:refresh');
@@ -201,6 +201,64 @@ describe('自动化任务页', () => {
     await settle();
     expect(calls).toContain('run:task-1');
     expect(mounted.text()).toContain('Run finished');
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('列表按下次触发排,只有最近的一行用强调色标记', async () => {
+    const later: ScheduleTaskView = { ...ACTIVE, id: 'task-3', title: 'Weekly sync', nextAt: '2026-12-05T01:00:00.000Z' };
+    const { api } = fakeApi([later, PAUSED, ACTIVE]);
+    const { store, element } = page([later, PAUSED, ACTIVE], api);
+    await store.refresh();
+    const mounted = mount(element);
+    const all = mounted.queryAll('.dsh-invest-schedule-filter').find((one) => one.textContent?.startsWith('All'));
+    await flush(() => { all?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    const rows = mounted.queryAll('.dsh-invest-schedule-row');
+    expect(rows.map((row) => row.getAttribute('data-testid'))).toEqual([
+      'schedule-row-task-1',
+      'schedule-row-task-3',
+      'schedule-row-task-2',
+    ]);
+    expect(rows[0]?.getAttribute('data-state')).toBe('next');
+    expect(rows[1]?.getAttribute('data-state')).toBe('active');
+    expect(rows[2]?.getAttribute('data-state')).toBe('paused');
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('选中任务后检查器给出下次触发的钟点与时间规则', async () => {
+    const { api } = fakeApi([ACTIVE]);
+    const { store, element } = page([ACTIVE], api);
+    await store.refresh();
+    const mounted = mount(element);
+    const row = mounted.query('[data-testid="schedule-row-task-1"]') as HTMLElement | null;
+    await flush(() => { row?.click(); });
+    await settle();
+    expect(mounted.query('[data-testid="schedule-inspector"] .dsh-invest-schedule-next-clock')?.textContent).toBe('09:20');
+    expect(mounted.query('[data-testid="schedule-inspector"] .dsh-invest-schedule-rule code')?.textContent).toBe('20 9 * * 1-5');
+    expect(mounted.text()).toContain('/tmp/ws');
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('新建表单:切到 RRULE 换成文本域,校验失败留在表单里', async () => {
+    const { api } = fakeApi([]);
+    const { store, element } = page([], api);
+    await store.refresh();
+    const mounted = mount(element);
+    const create = mounted.query('.dsh-invest-page-actions button') as HTMLElement | null;
+    await flush(() => { create?.click(); });
+    await settle();
+    const save = mounted.queryAll('.dsh-invest-schedule-form button').find((one) => one.textContent === 'Save');
+    await flush(() => { save?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(mounted.query('.dsh-invest-schedule-form-error')?.textContent).toBe('Title, handler, workspace and timing are required.');
+
+    const rrule = mounted.queryAll('.dsh-invest-schedule-seg-item').find((one) => one.textContent === 'RRULE');
+    await flush(() => { rrule?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(mounted.query('.dsh-invest-schedule-textarea')).not.toBeNull();
     mounted.unmount();
     store.dispose();
   });
