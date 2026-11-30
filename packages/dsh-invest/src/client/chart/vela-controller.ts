@@ -81,16 +81,13 @@ import { startChartContributions } from './contributions/install.ts';
 import { velaSeams } from './contributions/seams.ts';
 import { actionApiOf, createMarketApi, panelApiOf, type ChartViewLike } from './contributions/api.ts';
 import type { HostProviderLike } from './contributions/market.ts';
-import type { ChartRankContribution, ContributionPointer, SymbolSearchContext } from '../../shared/chart-contributions/types.ts';
+import type { ContributionPointer, SymbolSearchContext } from '../../shared/chart-contributions/types.ts';
 import { createMarksApi } from './contributions/marks.ts';
 import { readDocumentTheme, type VelaThemeName } from './theme.ts';
 import { ensureVelaLocales, velaLocaleOf } from './vela-locale.ts';
 import { createSymbolLabels, type SymbolLabels } from './symbol-labels.ts';
 import { bareTickerOf } from './venue-market.ts';
-import { createSymbolSearch, type SymbolSearchHandle } from './symbol-search/dialog.ts';
-import { catalogIcons, catalogRows } from './symbol-search/source.ts';
-import type { SymbolRow } from './symbol-search/model.ts';
-import { composeRanking } from './contributions/adapters/ranking.ts';
+import { createChartSymbolSearchPanel, type ChartSymbolSearchPanelHandle } from './symbol-search/panel.ts';
 import { chartContributionRegistry } from './contributions/registry.ts';
 import { fallbackTranslate, type Translate } from '../i18n.ts';
 import {
@@ -353,12 +350,6 @@ export interface VelaControllerOptions {
   readonly translate?: () => Translate;
   /** provider 工厂表(见 {@link createVelaProviders})。 */
   readonly providers: Record<string, () => DataProvider>;
-  /**
-   * 只服务标的搜索、不参与当前图取数的源。
-   *
-   * 不在页面加载时登记；用户打开标的搜索时才登记，避免几十个源同时拉目录。
-   */
-  readonly deferredProviders?: readonly string[];
   /** 脚本引擎工厂表,key 是语言 id。 */
   readonly engines: Record<string, () => ScriptingEngine>;
   /** 初始标的。 */
@@ -461,13 +452,12 @@ export function createVelaController(
   /** 顶栏/状态栏的显示名适配器(没给解析器时 undefined)。 */
   let symbolLabels: SymbolLabels | undefined;
   /** 标的搜索弹窗(首次打开时惰性创建)。 */
-  let symbolSearch: SymbolSearchHandle | undefined;
+  let symbolSearch: ChartSymbolSearchPanelHandle | undefined;
   /** 弹窗压着的 `dialog` 键位作用域;关闭时弹出。 */
   let dialogScopeOff: (() => void) | undefined;
   /** 端口与贡献面共用的打开入口(挂载后才可用)。 */
   let symbolSearchOpen: ((query?: string, context?: SymbolSearchContext) => void) | undefined;
   /** 最近一次打开搜索时带的 watchlist/onAdd;弹窗是单例,闭包里读它。 */
-  let symbolSearchContext: SymbolSearchContext | undefined;
   let statusOff: (() => void) | undefined;
   let statusFallback: ReturnType<typeof setTimeout> | undefined;
   const statusListeners = new Set<(status: ChartStatus) => void>();
@@ -540,18 +530,6 @@ export function createVelaController(
       currentCell().chart.data.registerProvider(key, providerFactoryOf(key)());
     }
   };
-  /** 只服务标的搜索、不参与当前图取数的源；打开搜索时才登记。 */
-  const deferredProviders = new Set<string>();
-  const warmDeferredProviders = (): void => {
-    if (destroyed || deferredProviders.size === 0) return;
-    const providers = [...deferredProviders];
-    deferredProviders.clear();
-    registerAll(providers);
-  };
-  for (const providerId of options.deferredProviders ?? []) {
-    const key = providerId.trim();
-    if (key !== '') deferredProviders.add(key);
-  }
 
   /** 正在加深深度的市场(`cell|symbol|timeframe`),防止连续拖动重复下发。 */
   const deepening = new Set<string>();
@@ -983,38 +961,10 @@ export function createVelaController(
        */
       const openSymbolSearch = (query?: string, context?: SymbolSearchContext): void => {
         if (destroyed || workspace === undefined) return;
-        symbolSearchContext = context;
-        // 用户等不及预热就搜：先把可浏览源登记上，搜索的索引会自己等它们就绪。
-        warmDeferredProviders();
-        const catalog = () => currentCell().chart.data;
-        const iconOf = catalogIcons((name) => catalog().providerInstance(name));
-        symbolSearch ??= createSymbolSearch({
+        symbolSearch ??= createChartSymbolSearchPanel({
           t: () => options.translate?.() ?? fallbackTranslate,
-          source: () => catalogRows(catalog()),
-          ready: () => catalog().ready(),
-          ranking: () => {
-            const list = chartContributionRegistry.list('rank') as ChartRankContribution[];
-            return (rows) => composeRanking(list, warnContribution)(rows) as readonly SymbolRow[];
-          },
-          iconFor: iconOf,
-          /*
-           * 文档里的标的是 `VENUE:MARKET:TICKER`(默认 `BINANCE:spot:BTC/USDT`),
-           * 行的身份是 `provider:ticker`;先让 Vela 解析再拼，避免多一段 market
-           * 时当前行永远标不出来。
-           */
-          current: () => {
-            const symbol = cell?.symbol ?? '';
-            const resolved = catalog().resolve(symbol);
-            return resolved === null ? bareTickerOf(symbol) : `${resolved.provider}:${bareTickerOf(symbol)}`;
-          },
-          // 侧栏宽度不跟视口走:量图表容器。宽度为 0(还没布局)时按宽档处理。
-          compact: () => {
-            const width = root?.clientWidth ?? 0;
-            return width > 0 && width <= COMPACT_WIDTH;
-          },
-          watchlist: () => symbolSearchContext?.watchlist,
-          onAdd: async (symbol: string) => symbolSearchContext?.onAdd?.(symbol) ?? false,
-          onSelect: (symbol) => { void currentCell().setSymbol(symbol); },
+          ...(options.locale === undefined ? {} : { locale: options.locale }),
+          onPick: (instrument) => { void currentCell().setSymbol(instrument); },
           onOpenChange: (open) => {
             // 与 Vela 的 picker 同一条不变量:打开时关掉每个 cell 的图内对话框,
             // 并压住图表自己的快捷键(否则 alt+T 之类会在模态背后生效)。
@@ -1026,9 +976,8 @@ export function createVelaController(
               dialogScopeOff = undefined;
             }
           },
-          warn: warnContribution,
         });
-        symbolSearch.open(query);
+        symbolSearch.open(query, context);
       };
       symbolSearchOpen = openSymbolSearch;
       const buildApi = (id: string, ctx: unknown, header?: Parameters<NonNullable<Parameters<typeof startChartContributions>[0]['apiFor']>>[2]): ReturnType<NonNullable<Parameters<typeof startChartContributions>[0]['apiFor']>> => {
@@ -1497,12 +1446,10 @@ export function createVelaController(
         predictionOverlay = undefined;
         predictionOverlayChart = undefined;
       }
-      deferredProviders.clear();
       // 先拆弹窗:它的 close 会弹掉 `dialog` 键位作用域,此时 workspace 还活着。
       symbolSearch?.destroy();
       symbolSearch = undefined;
       symbolSearchOpen = undefined;
-      symbolSearchContext = undefined;
       dialogScopeOff = undefined;
       observer?.disconnect();
       observer = undefined;
@@ -1596,16 +1543,7 @@ export function createVelaController(
     },
 
     ensureProviders(providerIds) {
-      for (const providerId of providerIds) deferredProviders.delete(providerId.trim());
       registerAll(providerIds);
-    },
-
-    deferProviders(providerIds) {
-      if (destroyed) return;
-      for (const providerId of providerIds) {
-        const key = providerId.trim();
-        if (key !== '' && !registeredProviders.has(key)) deferredProviders.add(key);
-      }
     },
 
     refreshContributions() {

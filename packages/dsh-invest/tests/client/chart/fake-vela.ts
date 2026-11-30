@@ -29,7 +29,6 @@ export interface FakeVelaCalls {
   readonly setDrawings: Drawing[][];
   readonly addStudy: Study[];
   readonly ensureProviders: string[][];
-  readonly deferProviders: string[][];
   replayStart: number;
   replayStep: number;
   replayPlay: number;
@@ -84,7 +83,6 @@ export const fake = {
   reset(): void {
     fake.created.length = 0;
     providerIdsSeen.length = 0;
-    deferredProvidersSeen.length = 0;
     fake.asOf = undefined;
     fake.bars = [];
     fake.failAddStudy = false;
@@ -115,7 +113,6 @@ function makeController(
     setDrawings: [],
     addStudy: [],
     ensureProviders: [],
-    deferProviders: [],
     replayStart: 0,
     replayStep: 0,
     replayPlay: 0,
@@ -167,10 +164,6 @@ function makeController(
 
     ensureProviders(providerIds) {
       calls.ensureProviders.push([...providerIds]);
-    },
-
-    deferProviders(providerIds) {
-      calls.deferProviders.push([...providerIds]);
     },
 
     async runScript(): Promise<IndicatorOutput> {
@@ -314,8 +307,6 @@ export function createVelaController(
   if (fake.failCreate) throw new Error('WebGL 不可用');
   const controller = makeController(element, options);
   fake.created.push(controller);
-  const deferred = options['deferredProviders'];
-  if (Array.isArray(deferred)) deferredProvidersSeen.push([...deferred] as string[]);
   return controller;
 }
 
@@ -327,9 +318,6 @@ export function createVelaProviders(providerIds: readonly string[] = []): Record
 
 /** 页面交给 `createVelaProviders` 的 provider id(断言「自定义源真的进了表」)。 */
 export const providerIdsSeen: string[][] = [];
-
-/** 页面作为「只服务搜索」传给控制器的源;它们不该进首屏 provider 表。 */
-export const deferredProvidersSeen: string[][] = [];
 
 /** 替身主题(页面只把它转交给工厂)。 */
 export function readDocumentTheme(): 'dark' | 'light' {
