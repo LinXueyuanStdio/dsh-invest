@@ -105,6 +105,18 @@ describe('catalog 的内置任务声明', () => {
     expect(declaration.nextAt()).toBe('2026-11-30T03:00:00.000Z');
   });
 
+  it('失败次数进子项说明，但不是没有排期', () => {
+    const at = Date.parse('2026-11-30T03:00:00Z');
+    const declaration = catalogScheduleDeclaration(catalogOf(
+      [decl('sse:equity', 'sse', 'equity')],
+      [slot({ id: 'sse:equity', failures: 3, state: 'failed', nextRefreshAt: at, lastError: { code: 'rate-limited', message: '429', at } })],
+    ));
+    const child = declaration.children?.()[0];
+    expect(child?.detail).toEqual({ zh: '10 行 · 失败 3 次', en: '10 rows · 3 failure(s)' });
+    expect(child?.nextAt).toBe('2026-11-30T03:00:00.000Z');
+    expect(child?.status).toBe('error');
+  });
+
   it('存储不可用时 status 为 disabled', () => {
     const declaration = catalogScheduleDeclaration(catalogOf([], [], false));
     expect(declaration.status()).toBe('disabled');

@@ -188,3 +188,48 @@ describe('catalog pending schedule', () => {
     expect(store.slot('sse:etf')?.nextRefreshAt).toBeUndefined();
   });
 });
+
+describe('catalog failure history', () => {
+  it('连续失败次数落盘，成功提交后清零', () => {
+    const { store } = makeStore();
+    store.schedule('ccxt.bittrade:spot', {
+      state: 'failed',
+      nextRefreshAt: 42_000,
+      error: { code: 'rate-limited', message: '429', at: clock },
+      failures: 3,
+    });
+    expect(store.slot('ccxt.bittrade:spot')).toMatchObject({ failures: 3, lastError: { code: 'rate-limited' } });
+
+    store.claim('ccxt.bittrade:spot', 'owner', 60_000, clock);
+    store.commit({
+      slot: { ...slot(), id: 'ccxt.bittrade:spot', venue: 'ccxt.bittrade', market: 'spot' },
+      owner: 'owner', source: 'provider:ccxt.bittrade:spot',
+      contributors: [], asOf: clock, rows: [row('BTC')],
+    });
+    expect(store.slot('ccxt.bittrade:spot')?.failures).toBeUndefined();
+    expect(store.slot('ccxt.bittrade:spot')?.lastError).toBeUndefined();
+  });
+
+  it('v1 的 slot 表原地补 failures 列', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'catalog-store-'));
+    dirs.push(dir);
+    const file = join(dir, 'catalog.sqlite');
+    const archive = join(dir, 'archive.sqlite');
+    const legacy = new DatabaseSync(file);
+    legacy.exec(`
+      CREATE TABLE slot (
+        id TEXT PRIMARY KEY, venue TEXT NOT NULL, market TEXT NOT NULL, generation INTEGER NOT NULL,
+        previous_generation INTEGER, source TEXT NOT NULL, contributors TEXT NOT NULL,
+        missing TEXT NOT NULL DEFAULT '[]', as_of INTEGER NOT NULL, indexed_at INTEGER NOT NULL,
+        rows INTEGER NOT NULL, bytes INTEGER NOT NULL, digest TEXT NOT NULL, state TEXT NOT NULL,
+        next_refresh_at INTEGER, hard_deadline_at INTEGER, last_error TEXT, policy_hash TEXT
+      ) WITHOUT ROWID;
+      PRAGMA user_version = 1;
+    `);
+    legacy.close();
+    const store = createCatalogStore({ file, archiveFile: archive, now: () => clock, warn: () => {} });
+    store.schedule('sse:etf', { state: 'failed', nextRefreshAt: 5_000, failures: 2 });
+    expect(store.slot('sse:etf')?.failures).toBe(2);
+    store.close();
+  });
+});

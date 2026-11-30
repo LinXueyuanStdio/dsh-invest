@@ -150,6 +150,8 @@ export interface CatalogSlotState {
   readonly nextRefreshAt?: number;
   readonly hardDeadlineAt?: number;
   readonly lastError?: CatalogError;
+  /** 连续失败次数；成功一次清零。 */
+  readonly failures?: number;
 }
 
 /** 目录行的一次读取上下文。 */
