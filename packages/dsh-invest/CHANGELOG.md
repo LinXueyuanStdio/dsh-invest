@@ -8,7 +8,7 @@
 ### Added
 
 - **通用 symbol search 面板**：从自选包搬入 `SymbolSearchPanel`（搜索 / 资产类别 / 市场 / 交易所列表，多选与单选，弹窗与页面内嵌）；自选「添加标的」与首页头部搜索共用。目录端口 `SymbolCatalogPort` 与全市场 HTTP 实现 `createSymbolCatalogApi` 一并放在核心。
-- **symbol search 的过滤与图标**：资产类别 tab 单行横滑；右侧改为 venue 单选（含全部），按源下推目录查询；缺省图标按资产类别画（A 股 `A`、港股 `HK`、美股 `US`、ETF、加密…），不再用代码首字。
+- **symbol search 的过滤与图标**：市场 tab 由数据源打平生成（A 股 / 港股 / 美股 / ETF…）、单行横滑；右侧改为 venue 单选（含全部），按源下推目录查询；缺省图标按资产类别画（A 股 `A`、港股 `HK`、美股 `US`、ETF、加密…），不再用代码首字。
 - **标的目录收敛为统一 catalog plane**：`slot = venue × market`，SQLite 热库保存
   active + previous，冷库保存 retired generation；提交/搬代/GC 有租约与原子换指针。
   搜索、湖名录与 `/data/:venue/symbols` 读同一份 active generation；客户端用 mux
@@ -87,6 +87,11 @@
 
 ### Changed
 
+- **详情场景按 section × 平面拆开**：场景 id 从 `detail:news` 变成
+  `detail:news:stock:cn` / `detail:news:crypto:spot` 这类带平面的形式；候选 id 从
+  `<venue>:detail` 变成 `<venue>:<section>`（`eastmoney.sh.stock:news` /
+  `coindesk:news`）。平面由 detail 切面的 `caps.planes` / `planeOf` 声明，A 股/ETF/
+  美股/港股与现货/永续不再共用同一个候选组。测试网与 `fmp-1d` 的重复详情注册一并去掉。
 - **编辑策略弹窗换成 CodeMirror**：行号、查找、撤销与 `⌘S` 由编辑器提供，Markdown 高亮走宿主令牌；查找面板跟随界面语言。未保存确认、读取失败重试、文件路径与保存状态保留。
 - **标的搜索**：票据目录改为按 offset 翻完索引并显示预热状态，当前标的可标出，
   读取失败可重试；列表改成 150 行窗口 + 输入合并；排序改为精确 ticker/base 优先、

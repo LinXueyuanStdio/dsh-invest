@@ -2621,9 +2621,9 @@ describe('批量加入', () => {
     await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 500); }); });
     expect(document.querySelectorAll('.dsh-invest-watchlist-add-row')).toHaveLength(2);
 
-    // 切到「股票」:请求带 venues=tencent(而不是在已加载的两行里筛)。
+    // 切到「A 股」:请求带 venues=tencent(而不是在已加载的两行里筛)。
     const stockTab = [...document.querySelectorAll('.dsh-invest-watchlist-add-tab')]
-      .find((one) => (one.textContent ?? '') === DICT_EN['add.tabStocks']);
+      .find((one) => (one.textContent ?? '') === DICT_EN['add.market.cn']);
     expect(stockTab).toBeDefined();
     await click(stockTab);
     await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 500); }); });
@@ -2638,13 +2638,14 @@ describe('批量加入', () => {
     expect(mark?.textContent).toBe('A');
     expect(mark?.classList.contains('mark-a-share')).toBe(true);
 
-    // 切到一个没有任何源的类别:发空子集,得到空页(不是把全部源再拉一遍)。
-    const economyTab = [...document.querySelectorAll('.dsh-invest-watchlist-add-tab')]
-      .find((one) => (one.textContent ?? '') === DICT_EN['add.tabEconomy']);
-    await click(economyTab);
-    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 500); }); });
-    expect(searches().some((url) => url.includes('venues=&') || url.endsWith('venues='))).toBe(true);
-    expect(document.querySelectorAll('.dsh-invest-watchlist-add-row')).toHaveLength(0);
+    // tab 由源打平生成:All / A 股 / 加密;没有源的类别不画空 tab。
+    const tabLabels = [...document.querySelectorAll('.dsh-invest-watchlist-add-tab')]
+      .map((one) => (one.textContent ?? '').trim());
+    expect(tabLabels).toEqual([
+      DICT_EN['add.tabAll'],
+      DICT_EN['add.market.cn'],
+      DICT_EN['add.market.crypto'],
+    ]);
     view.unmount();
   });
 
