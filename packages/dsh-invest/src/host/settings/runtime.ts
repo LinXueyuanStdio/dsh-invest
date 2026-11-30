@@ -30,7 +30,7 @@ import { createSharedFeed, type LakeReaderLike } from '../feed/shared-feed.ts';
 import type { LiveRegistry } from '../feed/live-registry.ts';
 import { createOutboundGuard, createSemaphore, type OutboundGuard, type Semaphore } from '../feed/guard.ts';
 import { hostGate as processHostGate, type HostGate, type HostGateSnapshot } from '../feed/host-gate.ts';
-import { investDir } from '../paths.ts';
+import { globalCacheDir, investDir } from '../paths.ts';
 import type { WorkspaceHints } from '../workspace.ts';
 import { createSettingsStore, type SettingsStore } from './store.ts';
 
@@ -207,7 +207,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
        * 共用**同一个**实例,否则两个实例会各开一条写连接/写队列,同时改同一份存储。
        */
       diskCache: options.diskCacheFor?.(root)
-        ?? createBarsDiskCache({ root: join(investDir(root), 'cache'), warn }),
+        ?? createBarsDiskCache({ root: globalCacheDir(), warn }),
       ...(options.catalogSymbols === undefined ? {} : { catalogSymbols: options.catalogSymbols }),
       /*
        * 目录先问湖:与 K 线同一个来源,才不会「图能画、选择器搜不到」。

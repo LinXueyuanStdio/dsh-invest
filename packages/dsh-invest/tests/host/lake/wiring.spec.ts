@@ -121,22 +121,19 @@ describe('lake read-only instance', () => {
   });
 });
 
-describe('lake workspace root', () => {
-  it('工作区里已有湖时优先使用它', async () => {
-    const workspace = await mkdtemp(join(tmpdir(), 'lake-ws-'));
-    const local = join(workspace, '.dsh', 'invest', 'lake');
-    await mkdir(join(local, 'binance', 'usdm', 'BTCUSDT', 'trade', '5m'), { recursive: true });
-    const { appendTail } = await import('../../../src/host/lake/tail.ts');
-    await appendTail(join(local, 'binance', 'usdm', 'BTCUSDT', 'trade', '5m', 'tail.jsonl'), [bar(Date.UTC(2026, 9, 26), 1, 1, 1, 1)]);
-
-    const runtime = createLakeRuntime({ workspace: () => workspace, http, warn: () => {} });
-    await runtime.start();
-    const deps = runtime.deps();
-    expect(deps).toBeDefined();
-    expect(deps!.root).toBe(local);
-    expect(deps!.cache.seriesCount()).toBe(1);
-    await runtime.stop();
-    await rm(workspace, { recursive: true, force: true });
+describe('lake root', () => {
+  it('缺省根在 DSH_HOME 下,不读工作区里的湖', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'lake-home-'));
+    const saved = process.env.DSH_HOME;
+    process.env.DSH_HOME = home;
+    try {
+      const runtime = createLakeRuntime({ http, warn: () => {} });
+      expect(runtime.face().root).toBe(join(home, 'invest', 'lake'));
+      await runtime.stop();
+    } finally {
+      if (saved === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = saved;
+      await rm(home, { recursive: true, force: true });
+    }
   });
 });
 

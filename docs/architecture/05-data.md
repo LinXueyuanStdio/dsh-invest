@@ -110,8 +110,8 @@ Instrument（可寻址实体，稳定 id，永不复用）
 
 具体形状（`src/host/lake/`）：
 
-- **湖根**：`<workspace>/.dsh/invest/lake` 存在时优先，否则 `$DSH_HOME/invest/lake`
-  （`paths.ts` 的 `lakeRoot`；不自动创建工作区目录）。
+- **湖根**：`$DSH_HOME/invest/lake`，全局一份（`paths.ts` 的 `lakeRoot`）。湖里是
+  用户下载下来的历史，不随工作区走。
 - **序列身份**：`SeriesKey = (venue, marketType, symbol, kind, tf)`（`types.ts`）——
   身份由显式字段给出，不从 `instrumentId` 反解。
 - **part 文件**：`part-<from>_<to>.parquet`，文件名里带覆盖区间（`paths.ts` 的
@@ -405,9 +405,8 @@ Router、湖或 mux。所以上面三条保证今天靠的是"用户给的输入
 | `<workspace>/.dsh/invest/charts/<slug>/chart.json` | 图库：一份图一个目录；`charts/index.json` 是可重建的索引 | ❌（索引 ✅） |
 | `<workspace>/.dsh/invest/{accounts,strategies,allocations}.json`、`audit.jsonl` | 账户、策略、分配；工作区级审计流水（追加） | ❌ |
 | `<workspace>/.dsh/invest/executor-sessions/<id>/` | 每个执行会话：`checkpoint.json`、`result.json`、`position.csv`、`transaction.csv`、`events.jsonl`、`audit.jsonl`、`session.log` 等 | ❌ |
-| `<workspace>/.dsh/invest/cache/bars.sqlite` | 行情滚动缓存：按 `(symbol,source,tf,t)` 保留最近 20 000 根。**写者是 live recorder，读路径只读、不回填**（I-09） | ✅（上游重拉） |
-| `<workspace>/.dsh/invest/cache/symbols/` | 标的目录缓存（一小时 TTL） | ✅ |
-| `<workspace>/.dsh/invest/lake/`（或 `$DSH_HOME/invest/lake/`） | 行情湖：`part-*.parquet` + `_state/invest.sqlite`（权威状态）+ `_cache/`（可重建索引/热表） | ⚠️ `_cache` ✅；part 可删但重建很贵；`_state` ❌ |
+| `$DSH_HOME/invest/cache/bars.sqlite` | 行情滚动缓存（全局一份）：按 `(symbol,source,tf,t)` 保留最近 20 000 根。**写者是 live recorder，读路径只读、不回填**（I-09） | ✅（上游重拉） |
+| `$DSH_HOME/invest/lake/` | 行情湖（全局一份）：`part-*.parquet` + `_state/invest.sqlite`（权威状态）+ `_cache/`（可重建索引/热表） | ⚠️ `_cache` ✅；part 可删但重建很贵；`_state` ❌ |
 | `<workspace>/backtest/<name>/` | 回测：`spec.json`、`data/`、`result.json` | ❌（用户结果） |
 | `$DSH_HOME/invest/selection.sqlite` | 场景选择样本、pin / 排除（`host/invest/scenes/stats.ts`） | ⚠️ 可删，pin 与学习结果会丢 |
 | `$DSH_HOME/invest/{onboarding,profile}.json` | 引导状态与投资画像（全局，不随工作区） | ❌ |

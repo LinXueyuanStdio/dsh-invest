@@ -65,8 +65,6 @@ export interface LakeRuntimeOptions {
    */
   readonly registry?: VenueRegistry;
   readonly drivers?: readonly VenueDriver[];
-  /** 工作区根（存在 `.dsh/invest/lake` 时优先用它）。 */
-  readonly workspace?: () => string | undefined;
   /** `venue:marketType` → 本地模拟执行器 id；由宿主注入（湖不认识执行器 id 语法）。 */
   readonly paperExecutorOf?: (venue: string, marketType: string) => string | undefined;
   /** 目录快照优先；没有或为空时回退驱动名录。 */
@@ -106,7 +104,7 @@ export interface LakeRuntime {
 export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
   const now = options.now ?? Date.now;
   const warn = options.warn ?? ((message: string) => fallbackLog.warn(message));
-  const root = options.root ?? lakeRoot(options.workspace?.());
+  const root = options.root ?? lakeRoot();
   const cachePath = join(root, '_cache', 'lake.sqlite');
 
   let cache: LakeCache | undefined;
