@@ -19,10 +19,7 @@ function apiOf(overrides: Partial<PanelApi> = {}): PanelApi {
     timeframe: '60',
     priceStyle: 'line',
     live: false,
-    market: {
-      symbols: vi.fn(async () => rows),
-      bars,
-    },
+    market: { bars },
     marks: { add() {}, set() {}, remove() {}, clear() {}, defineGroup() {} },
     setSymbol,
     setTimeframe() {},
@@ -39,10 +36,23 @@ function flush(): Promise<void> {
   return new Promise((resolve) => { setTimeout(resolve, 0); });
 }
 
-afterEach(() => { document.body.replaceChildren(); });
+/** 一条「同事件 outcome」的目录响应。 */
+function stubEventRows(list: readonly unknown[]): void {
+  vi.stubGlobal('fetch', vi.fn(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ ok: true, rows: list }),
+  })));
+}
+
+afterEach(() => {
+  document.body.replaceChildren();
+  vi.unstubAllGlobals();
+});
 
 describe('predictionPanelContribution', () => {
   it('列出同 question 的 outcome 和概率，选中项高亮', async () => {
+    stubEventRows(rows);
     const api = apiOf();
     const host = document.createElement('div');
     document.body.append(host);
@@ -60,6 +70,7 @@ describe('predictionPanelContribution', () => {
   });
 
   it('点击 sibling 用同一 provider 前缀切标的', async () => {
+    stubEventRows(rows);
     const api = apiOf();
     const host = document.createElement('div');
     document.body.append(host);
@@ -72,6 +83,7 @@ describe('predictionPanelContribution', () => {
   });
 
   it('非 prediction 标的显示空态', async () => {
+    stubEventRows([]);
     const api = apiOf({ symbol: 'BINANCE:BTCUSDT' });
     const host = document.createElement('div');
     document.body.append(host);
@@ -99,12 +111,10 @@ describe('predictionPanelContribution：/events', () => {
       { ticker: 'b', description: 'B? · Yes', type: 'prediction', eventId: 'e1', eventTitle: 'Who wins?', outcomeIndex: 0 },
       { ticker: 'c', description: 'C? · Yes', type: 'prediction', eventId: 'e1', eventTitle: 'Who wins?', outcomeIndex: 0 },
     ];
+    stubEventRows(rows);
     const api = apiOf({
       symbol: 'POLYMARKET:a',
-      market: {
-        symbols: vi.fn(async () => rows),
-        bars: vi.fn(async () => [{ time: 1, open: 0, high: 0, low: 0, close: 0.4 }]),
-      } as never,
+      market: { bars: vi.fn(async () => [{ time: 1, open: 0, high: 0, low: 0, close: 0.4 }]) } as never,
     });
     const host = document.createElement('div');
     document.body.append(host);

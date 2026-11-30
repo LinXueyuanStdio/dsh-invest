@@ -23,6 +23,12 @@ import { createCatalogEventHub, type CatalogEvent } from './events.ts';
 import { createCatalogSourceRegistry, type CatalogLakeIndex, type CatalogVenueRegistration } from './sources.ts';
 import { createCatalogStore, type CatalogStore } from './store.ts';
 
+/** 目录行描述里的 question:最后一个 ` · ` 之前的部分。 */
+function questionOf(text: string): string {
+  const at = text.lastIndexOf(' · ');
+  return at <= 0 ? '' : text.slice(0, at).trim();
+}
+
 /** 构造参数。 */
 /** 同一目录两次自动刷新之间的最小间隔。 */
 const CATALOG_REFRESH_COOLDOWN_MS = 24 * 60 * 60_000;
@@ -44,6 +50,13 @@ export interface CatalogService {
   close(): void;
   search(query: CatalogSearchQuery): CatalogPage;
   get(key: CatalogLookup): CatalogHit | undefined;
+  /**
+   * 与某个标的同属一个事件（或同一 question）的目录行。
+   *
+   * 预测市场的图表要用它列出同事件的其它 outcome。按事件查一次，不用把整个
+   * venue 的目录读进浏览器。
+   */
+  eventRows(venue: string, ticker: string, market?: string): readonly CatalogRow[] | undefined;
   snapshot(slot: string): CatalogSnapshot | undefined;
   snapshotFor(venue: string, market?: string): CatalogSnapshot | undefined;
   catalogRowsForVenue(venue: string): Promise<{ readonly rows: readonly CatalogRow[]; readonly asOf: number } | undefined>;
@@ -106,6 +119,25 @@ export function createCatalogService(options: CatalogServiceOptions): CatalogSer
     },
     search: (query) => store.search(query),
     get: (key) => store.get(key),
+    eventRows(venue, ticker, market) {
+      const hit = store.get({ venue, ticker, ...(market === undefined ? {} : { market }) });
+      if (hit === undefined) return undefined;
+      const row = hit.row;
+      if (row.eventId !== undefined && row.eventId !== '') {
+        const rows = store.rowsByEvent(venue, row.eventId);
+        if (rows.length > 0) return rows;
+      }
+      /*
+       * 事件字段缺席(升级前的旧目录、个别未被事件覆盖的市场):同一 question 的
+       * 行共享 `question · outcome` 前缀,退到这条也能把 Yes/No 拼回来。
+       */
+      const question = questionOf(row.description ?? row.name ?? '');
+      if (question !== '') {
+        const rows = store.rowsByQuestion(venue, question);
+        if (rows.length > 0) return rows;
+      }
+      return [row];
+    },
     snapshot: (slot) => store.snapshot(slot),
     snapshotFor(venue, market) {
       const matches = (candidate: string): readonly CatalogSlotDecl[] =>

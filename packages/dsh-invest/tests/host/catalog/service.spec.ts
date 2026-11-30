@@ -109,3 +109,43 @@ describe('catalog service', () => {
     service.close();
   });
 });
+
+describe('catalog service: 事件行', () => {
+  /** 一个带事件字段的预测市场目录。 */
+  function predictionManifest(): VenueManifest {
+    return {
+      id: 'poly',
+      display: { zh: '预测', en: 'Poly' },
+      assetClass: 'prediction',
+      markets: [{ family: 'prediction', display: { zh: '预测', en: 'Prediction' }, symbols: ['1'] }],
+      facets: {
+        catalog: {
+          caps: { names: true },
+          list: async () => [
+            { ticker: '1', description: 'Who wins? · Alice', type: 'prediction', eventId: 'e1', eventTitle: 'Who wins?', outcomeIndex: 0 },
+            { ticker: '2', description: 'Who wins? · Bob', type: 'prediction', eventId: 'e1', eventTitle: 'Who wins?', outcomeIndex: 0 },
+            { ticker: '9', description: 'Other? · Yes', type: 'prediction', eventId: 'e9', eventTitle: 'Other?', outcomeIndex: 0 },
+          ],
+        },
+      },
+    } as VenueManifest;
+  }
+
+  it('按事件把同组 outcome 一次取回；未知标的是 undefined', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'catalog-event-'));
+    dirs.push(dir);
+    const service = createCatalogService({
+      file: join(dir, 'catalog.sqlite'),
+      archiveFile: join(dir, 'archive.sqlite'),
+      fetchJsonFor: async () => (async () => ({ status: 200, body: {} })) as never,
+      warn: () => {},
+    });
+    service.registerVenue({ manifest: predictionManifest(), marketKeys: ['prediction'] });
+    service.start();
+    service.refresh(['poly:prediction']);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(service.eventRows('poly', '2')?.map((row) => row.ticker)).toEqual(['1', '2']);
+    expect(service.eventRows('poly', 'nope')).toBeUndefined();
+    service.close();
+  });
+});

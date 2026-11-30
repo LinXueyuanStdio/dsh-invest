@@ -58,6 +58,7 @@ import type { ChartController, ChartState, ChartStatus } from './controller.ts';
 import { createHostProvider, hostVenueIsPrediction, type HostProvider } from './host-provider.ts';
 import { defaultChartTimezone } from './timezone.ts';
 import { setPredictionAxis, venueOfChartSymbol } from './prediction.ts';
+import { loadPredictionRows } from './prediction-data.ts';
 import { lastProbabilityOf, predictionGroupOf, tickerOfChartSymbol } from './prediction-view.ts';
 import { PREDICTION_PANEL_ID, predictionPanelAction } from './prediction-panel.ts';
 import {
@@ -1256,7 +1257,7 @@ export function createVelaController(
           if (destroyed || seq !== predictionOverlaySeq) return;
           let group: NonNullable<ReturnType<typeof predictionGroupOf>> | undefined;
           try {
-            const rows = await within(contributionMarket.symbols(venue));
+            const rows = await within(loadPredictionRows(venue, tickerOfChartSymbol(symbol)));
             if (rows === undefined || seq !== predictionOverlaySeq) return;
             group = predictionGroupOf(symbol, rows);
           } catch {

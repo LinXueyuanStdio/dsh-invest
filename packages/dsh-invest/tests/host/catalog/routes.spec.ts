@@ -29,6 +29,12 @@ function service(): CatalogService {
     get: (key) => key.ticker === '510050'
       ? { row: { venue: 'sse', ticker: '510050', market: 'etf', assetClass: 'etf' }, asOf: 1, stale: false, generation: 1 }
       : undefined,
+    eventRows: (venue, ticker) => (ticker === '1'
+      ? [
+        { venue, ticker: '1', market: 'prediction', assetClass: 'prediction', eventId: 'e1' },
+        { venue, ticker: '2', market: 'prediction', assetClass: 'prediction', eventId: 'e1' },
+      ]
+      : undefined),
     snapshot: () => undefined,
     snapshotFor: () => undefined,
     catalogRowsForVenue: async () => undefined,
@@ -59,6 +65,14 @@ describe('catalog routes', () => {
     expect(status).toBe(200);
     expect(body.revision).toBe(7);
     expect(body.rows[0].ticker).toBe('510050');
+  });
+
+  it('event 命中同组 outcome；未知标的 404；坏参数 400', async () => {
+    const hit = await call('/catalog/event?venue=sse&ticker=1');
+    expect(hit.status).toBe(200);
+    expect((hit.body.rows as Array<{ ticker: string }>).map((row) => row.ticker)).toEqual(['1', '2']);
+    expect((await call('/catalog/event?venue=sse&ticker=nope')).status).toBe(404);
+    expect((await call('/catalog/event?venue=BAD!&ticker=1')).status).toBe(400);
   });
 
   it('instrument 命中/404', async () => {

@@ -107,6 +107,10 @@ export interface CatalogStore {
   schedule(slot: string, next: { nextRefreshAt?: number | null; state?: CatalogSlotState['state']; error?: CatalogError; failures?: number }): void;
   search(query: CatalogSearchQuery): CatalogPage;
   get(key: CatalogLookup): CatalogHit | undefined;
+  /** 一个 venue 下属于同一个事件的目录行(预测市场)。 */
+  rowsByEvent(venue: string, eventId: string): readonly CatalogRow[];
+  /** 同一个 `question · outcome` 前缀的目录行(事件字段缺席时的退路)。 */
+  rowsByQuestion(venue: string, question: string): readonly CatalogRow[];
   snapshot(slot: string): CatalogSnapshot | undefined;
   iterate(slot: string, filter?: CatalogFilter, generation?: number): AsyncIterable<readonly CatalogRow[]>;
   samples(slot: string, source: string): readonly SceneSample[];
@@ -175,6 +179,10 @@ CREATE TABLE IF NOT EXISTS active_instrument (
 CREATE INDEX IF NOT EXISTS active_ticker_upper ON active_instrument(ticker_upper);
 CREATE INDEX IF NOT EXISTS active_base_seq ON active_instrument(base_upper, seq);
 CREATE INDEX IF NOT EXISTS active_class_base ON active_instrument(asset_class, base_upper);
+-- 单标的查找(/catalog/instrument、事件查询的起点)与事件聚合:
+-- 主键是 (slot, ticker),不按 venue 查会全表扫。
+CREATE INDEX IF NOT EXISTS active_venue_ticker ON active_instrument(venue, ticker);
+CREATE INDEX IF NOT EXISTS active_venue_event ON active_instrument(venue, event_id);
 
 CREATE TABLE IF NOT EXISTS previous_instrument (
   slot TEXT NOT NULL, venue TEXT NOT NULL, market TEXT NOT NULL,
@@ -279,6 +287,12 @@ function ftsQueryOf(value: string): string {
 function likePattern(value: string, prefix: boolean): string {
   const escaped = value.replace(/[\\%_]/g, (match) => `${SEARCH_ESCAPE}${match}`);
   return prefix ? `${escaped}%` : `%${escaped}%`;
+}
+
+/** `question · outcome` 的 question 前缀匹配。 */
+function likeQuestion(value: string): string {
+  const escaped = value.replace(/[\\%_]/g, (match) => `${SEARCH_ESCAPE}${match}`);
+  return `${escaped} · %`;
 }
 
 function jsonOf(value: unknown): string {
@@ -994,6 +1008,20 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
         stale,
         generation: Number(raw['generation']),
       };
+    },
+    rowsByEvent(venue, eventId) {
+      const database = hotDb();
+      if (database === undefined || eventId === '') return [];
+      return (database.prepare(
+        'SELECT * FROM active_instrument WHERE venue = ? AND event_id = ? ORDER BY seq',
+      ).all(venue, eventId) as Row[]).map(catalogRowOfRaw);
+    },
+    rowsByQuestion(venue, question) {
+      const database = hotDb();
+      if (database === undefined || question === '') return [];
+      return (database.prepare(
+        `SELECT * FROM active_instrument WHERE venue = ? AND description LIKE ? ESCAPE '${SEARCH_ESCAPE}' ORDER BY seq`,
+      ).all(venue, likeQuestion(question)) as Row[]).map(catalogRowOfRaw);
     },
     snapshot(slot) {
       const state = this.slot(slot);

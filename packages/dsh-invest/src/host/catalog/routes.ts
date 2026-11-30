@@ -35,6 +35,8 @@ const LIMIT_MAX = 2_000;
 const LIMIT_DEFAULT = 500;
 const VENUES_MAX = 128;
 const ALTERNATIVES_LIMIT = 200;
+/** 一个事件的 outcome 上限:再多也不是一张叠加图能画下的量。 */
+const EVENT_ROWS_MAX = 500;
 const ALTERNATIVES_RESULT = 8;
 
 function sendJson(res: CatalogResponseLike, status: number, body: unknown): void {
@@ -160,6 +162,27 @@ export async function handleCatalogRoute(
       ...(classes.length === 0 ? {} : { classes }),
     });
     sendJson(res, 200, { ok: true, ...page });
+    return true;
+  }
+
+  if (path === '/catalog/event') {
+    if (method !== 'GET' && method !== 'HEAD') {
+      sendJson(res, 405, { code: 'method-not-allowed', message: '只接受 GET。' });
+      return true;
+    }
+    const venue = (url.searchParams.get('venue') ?? '').trim();
+    const ticker = (url.searchParams.get('ticker') ?? '').trim();
+    const market = (url.searchParams.get('market') ?? '').trim();
+    if (!VENUE_ID.test(venue) || ticker === '' || ticker.length > 128) {
+      sendJson(res, 400, { code: 'bad-args', message: 'venue / ticker 不合法。' });
+      return true;
+    }
+    const rows = service.eventRows(venue, ticker, market === '' ? undefined : market);
+    if (rows === undefined) {
+      sendJson(res, 404, { code: 'not-found' });
+      return true;
+    }
+    sendJson(res, 200, { ok: true, rows: rows.slice(0, EVENT_ROWS_MAX) });
     return true;
   }
 
