@@ -84,6 +84,33 @@ test.describe('US-91 「我的」二级页共用一套页头', () => {
     }
   });
 
+  test('关于页顶部优先展示 dsh-invest-workbench', async ({ page }, testInfo) => {
+    test.setTimeout(120_000);
+    await page.route('**/dsh-invest/update-check*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          check: {
+            state: 'up-to-date',
+            bundle: { name: 'dsh-invest-workbench', installed: '0.2.0' },
+          },
+          channel: 'latest',
+          checkedAt: Date.now(),
+          cached: false,
+        }),
+      });
+    });
+    await openMe(page);
+    await page.getByText(/Could not save chart appearance|外观设置未能保存/).waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => undefined);
+    const stack = await openMeEntry(page, 'about');
+    const hero = stack.locator('.dsh-invest-me-about-name');
+    await expect(hero.locator('b')).toHaveText('dsh-invest-workbench', { timeout: 20_000 });
+    await expect(hero.locator('span')).toHaveText('v0.2.0');
+    await page.waitForTimeout(450);
+    await stack.screenshot({ path: testInfo.outputPath('me-workbench-hero.png') });
+  });
+
   test('深色主题:页头底色跟页面栈同源,标题不再白底浅字', async ({ page }, testInfo) => {
     test.setTimeout(120_000);
     await page.emulateMedia({ colorScheme: 'dark' });
