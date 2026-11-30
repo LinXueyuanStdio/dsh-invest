@@ -1159,15 +1159,23 @@ async function fetchBars(
 /**
  * 湖的市场类型 → 标的的大类。
  *
- * 湖只存代码,不存资产类别;但市场类型本身带着大类。认不出的按合约处理 ——
- * 旧行为就是「非 spot 一律 futures」,不能因为新增了 stock/etf 就把其它市场改坏。
+ * 湖只存代码,不存资产类别;但市场类型本身带着大类。加密永续的 `linear-usdt` /
+ * `inverse-btc` 必须归 `crypto`,不能落进传统期货 `futures` —— 否则它们会和
+ * A50 这类合约混在同一个页签,而 A50 又会被旧特例塞进加密货币。
+ *
+ * 认不出的市场类型仍按合约处理(旧行为),不为新增的 stock/etf/prediction
+ * 改变其它市场的归类。
  * @param marketType - 湖里的市场类型(`spot` / `stock` / `etf` / `linear-usdt` …)。
  * @returns `VenueSymbol.type` 的粗粒度值。
  */
 function lakeSymbolType(marketType: string): string {
-  if (marketType === 'spot') return 'crypto';
-  if (marketType === 'stock') return 'stock';
-  if (marketType === 'etf') return 'etf';
+  const type = marketType.trim().toLowerCase();
+  if (type === 'spot' || type === 'margin') return 'crypto';
+  if (type === 'stock') return 'stock';
+  if (type === 'etf') return 'etf';
+  if (type === 'prediction') return 'prediction';
+  if (type === 'perp' || type === 'swap' || type === 'usdm' || type === 'coinm'
+    || type.startsWith('linear-') || type.startsWith('inverse-')) return 'crypto';
   return 'futures';
 }
 

@@ -263,6 +263,21 @@ describe('listSymbols', () => {
     ]);
   });
 
+  it('把 provider 的资产类别归一到页签词表（equity/gp → stock、perp → crypto、fx → forex、future → futures）', async () => {
+    const { fetchImpl } = stubFetch({ body: { symbols: [
+      { ticker: '600519', type: 'equity' },
+      { ticker: '900901', type: 'GP' },
+      { ticker: 'ETHUSDC', type: 'perp' },
+      { ticker: 'EURUSD', type: 'fx' },
+      { ticker: 'a50', type: 'future' },
+      { ticker: 'BTCUSDT', type: 'crypto' },
+    ], asOf: 1 } });
+    const symbols = await createHostProvider('mixed', fetchImpl).listSymbols();
+    expect(symbols.map((one) => one.type)).toEqual([
+      'stock', 'stock', 'crypto', 'forex', 'futures', 'crypto',
+    ]);
+  });
+
   it('目录行透传 eventId/outcomeIndex（多 outcome 事件）', async () => {
     const { fetchImpl } = stubFetch({ body: { symbols: [
       { ticker: '561251', description: 'LeBron? · Yes', type: 'prediction', eventId: '31552', eventTitle: 'Presidential 2028', outcomeIndex: 0 },

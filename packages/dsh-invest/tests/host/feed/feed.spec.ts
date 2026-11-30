@@ -1072,6 +1072,7 @@ describe('标的目录先读湖', () => {
     });
     const result = await feed.symbols('binance');
     expect(result.symbols.map((one) => one.ticker)).toEqual(['BTCUSDT', 'SOLUSDT']);
+    expect(result.symbols.map((one) => one.type)).toEqual(['crypto', 'crypto']);
     expect(result.symbols[0]?.mintick).toBe(0.1);
     expect(calls).toHaveLength(0);
   });
@@ -1137,6 +1138,34 @@ describe('标的目录先读湖', () => {
     });
     // 没有名字的旧行退回代码;类型仍是 stock,而不是旧的「非 spot 一律 futures」。
     expect(result.symbols[1]).toMatchObject({ ticker: '000001', description: '000001', type: 'stock' });
+  });
+
+  it('湖里的永续与预测市场不再一律归 futures', async () => {
+    const perpVenue: Venue = {
+      ...TEST_VENUE,
+      lake: { venue: 'binance', marketType: 'linear-usdc', ticker: (ticker) => ticker, timeframe: () => undefined },
+    };
+    const perp = createHostFeed({
+      fetchJson: async () => { throw new Error('不该打上游'); },
+      venues: [perpVenue],
+      lakeIndex: async ({ marketType }) => [
+        { symbol: 'BTCUSDT', marketType, status: 'TRADING' },
+      ],
+    });
+    expect((await perp.symbols('binance')).symbols[0]?.type).toBe('crypto');
+
+    const predictionVenue: Venue = {
+      ...TEST_VENUE,
+      lake: { venue: 'polymarket', marketType: 'prediction', ticker: (ticker) => ticker, timeframe: () => undefined },
+    };
+    const prediction = createHostFeed({
+      fetchJson: async () => { throw new Error('不该打上游'); },
+      venues: [predictionVenue],
+      lakeIndex: async ({ marketType }) => [
+        { symbol: '561251', marketType, status: 'TRADING' },
+      ],
+    });
+    expect((await prediction.symbols('binance')).symbols[0]?.type).toBe('prediction');
   });
 
   it('目录行里编码过的 symbol 会被解回 ticker', async () => {

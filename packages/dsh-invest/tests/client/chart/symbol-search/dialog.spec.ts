@@ -80,9 +80,10 @@ describe('弹窗骨架', () => {
 });
 
 describe('页签', () => {
-  it('八个资产类页签，crypto 收 futures，切换立即重算', () => {
+  it('八个资产类页签，crypto 只收 crypto/perp，期货单独一页，切换立即重算', () => {
     const rows = [
       { ticker: 'BTCUSDT', provider: 'binance', type: 'crypto' },
+      { ticker: 'ETHUSDC', provider: 'hyperliquid', type: 'perp' },
       { ticker: 'AAPL', provider: 'fmp', type: 'stock' },
       { ticker: 'ES1!', provider: 'cme', type: 'futures' },
     ];
@@ -96,7 +97,10 @@ describe('页签', () => {
     ]);
     (tabs[3] as HTMLButtonElement).click();
     expect([...document.querySelectorAll('.dsh-invest-symbol-search-ticker')].map((el) => el.textContent))
-      .toEqual(['BTCUSDT', 'ES1!']);
+      .toEqual(['BTCUSDT', 'ETHUSDC']);
+    (tabs[4] as HTMLButtonElement).click();
+    expect([...document.querySelectorAll('.dsh-invest-symbol-search-ticker')].map((el) => el.textContent))
+      .toEqual(['ES1!']);
   });
 });
 
@@ -382,13 +386,13 @@ describe('目录落定与跨打开状态', () => {
     open = createSymbolSearch({ t: () => t, source: () => rows, onSelect: () => {} });
     open.open();
     (document.querySelector('.dsh-invest-symbol-search-expander') as HTMLButtonElement).click();
-    [...document.querySelectorAll('.dsh-invest-symbol-search-tab')][3]!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    [...document.querySelectorAll('.dsh-invest-symbol-search-tab')][4]!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     open.close();
     open.open();
     const tabs = [...document.querySelectorAll('.dsh-invest-symbol-search-tab')];
-    expect(tabs[3]!.getAttribute('aria-selected')).toBe('true');
-    // crypto 页签也收 futures：ES root + 它的成员 + BTC。展开状态保留时成员行带 data-member。
-    expect(document.querySelectorAll('.dsh-invest-symbol-search-row')).toHaveLength(3);
+    expect(tabs[4]!.getAttribute('aria-selected')).toBe('true');
+    // 期货页签：ES root + 展开后的成员。展开状态保留时成员行带 data-member。
+    expect(document.querySelectorAll('.dsh-invest-symbol-search-row')).toHaveLength(2);
     expect(document.querySelector('[data-member="1"]')).not.toBeNull();
   });
 });
