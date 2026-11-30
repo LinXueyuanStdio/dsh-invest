@@ -72,9 +72,19 @@ describe('catalog routes', () => {
     expect(body.warming.running).toBe(false);
   });
 
-  it('refresh 202，warm 接受 query', async () => {
+  it('refresh 202，warm 只回报状态、不排队', async () => {
     expect((await call('/catalog/refresh', 'POST', { slots: ['sse:etf'] })).status).toBe(202);
-    expect((await call('/catalog/warm?venues=sse:etf', 'POST')).status).toBe(202);
+    const calls: string[] = [];
+    const fake = { ...service(), refresh: (slots: readonly string[]) => {
+      calls.push(...slots);
+      return { accepted: [...slots], skipped: [] };
+    } };
+    const res = response();
+    await handleCatalogRoute({ url: 'http://localhost/catalog/warm?venues=sse:etf', method: 'POST' } as never,
+      res, '/catalog/warm', { service: fake });
+    expect(res.status).toBe(202);
+    expect(calls).toEqual([]);
+    expect((res.body as { warming: { running: boolean } }).warming.running).toBe(false);
   });
 
   it('非法参数 400', async () => {

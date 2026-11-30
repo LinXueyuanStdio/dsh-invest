@@ -1,13 +1,13 @@
 /**
- * 标的目录:活跃市场 → outcome 行。
+ * 标的目录:全部活跃事件 → outcome 行。
  *
- * 目录是**按 24h 成交额排序的前几页**,不是全量。理由写在
- * `descriptor.ts` 的 `CATALOG_PAGES`:Gamma 单页上限 100,再多会让图表的预注册
- * 标的表变成几 MB。不在目录里的市场仍可按 ticker 读历史 —— 历史只按 market id
- * 回查,不依赖目录。
+ * 走 `/events/keyset` 全量。每个事件自带它的 market 记录(含 token 与概率),
+ * 一次遍历同时拿到「有哪些标的」与「它属于哪个事件」—— 事件标题进搜索匹配列,
+ * 二元市场也能按事件聚合。`/markets` 那三页只服务快照(见 `fetchMarketRows`)。
  *
- * 失败语义:任何一页失败都让整次枚举失败。返回「半份目录」看起来像「上游真的
- * 没有这些市场」,而搜索框里少一半标的比一条可重试的失败更难发现。
+ * 失败语义:任何一页在重试后仍失败就抛错,由协调器保留上一代目录。返回「半份
+ * 目录」看起来像「上游真的没有这些市场」,而搜索框里少一半标的比一条可重试的
+ * 失败更难发现。
  *
  * @module dsh-invest-provider-polymarket/host/catalog
  */
@@ -21,9 +21,15 @@ import {
   MARKET_KEY,
 } from '../shared/descriptor.ts';
 import { errorOfStatus, messageOfBody, PolymarketError } from './errors.ts';
-import { parseGammaMarket, parseGammaMarketList, rowsOfMarket, type OutcomeRow } from './parse.ts';
+import {
+  metadataOf,
+  parseGammaMarket,
+  parseGammaMarketList,
+  rowsOfMarket,
+  type OutcomeRow,
+} from './parse.ts';
 import type { TokenResolver } from './tokens.ts';
-import { fetchPredictionEvents, type PredictionEvent } from './events.ts';
+import { walkPredictionEvents, type PredictionEvent } from './events.ts';
 import { marketListUrl } from './urls.ts';
 
 /** 读目录的可注入面。 */
@@ -107,46 +113,52 @@ export function symbolRowOf(row: OutcomeRow, event?: PredictionEvent): SymbolRow
   };
 }
 
+/** 单个市场最多收多少个 outcome；防止一个畸形市场把整份目录吃掉。 */
+const MAX_OUTCOMES_PER_MARKET = 128;
+
 /**
  * 目录切面。
- * @param options - origin、页数与 token 缓存。
+ * @param options - origin、页数(快照用)与 token 缓存。
  * @returns `catalog` 切面。
  */
 export function createPolymarketCatalog(options: CatalogOptions = {}): CatalogFacet {
   return {
-    caps: { markets: [MARKET_KEY] },
+    caps: {
+      markets: [MARKET_KEY],
+      /*
+       * 全量目录要走几十上百页(实测约 7 秒/页),远超过协调器的缺省超时。
+       * 租约在读取期间会续,所以这个上界只用来兜住卡死的上游。
+       */
+      timeoutMs: 2 * 60 * 60_000,
+    },
     async list(_market, port) {
-      const [rows, events] = await Promise.all([
-        fetchMarketRows(port, options),
-        fetchPredictionEvents(port, {
-          ...(options.base === undefined ? {} : { base: options.base }),
-          pages: 1,
-          ...(options.warn === undefined ? {} : { warn: options.warn }),
-        }),
-      ]);
-      const merged = [...rows];
-      const indexOfTicker = new Map(merged.map((row, index) => [row.ticker, index]));
-      for (const event of new Set(events.values())) {
-        for (const record of event.markets) {
-          try {
-            const market = parseGammaMarket(record);
-            if (market === undefined) continue;
-            for (const row of rowsOfMarket(market, CATALOG_MAX_OUTCOMES)) {
-              const existing = indexOfTicker.get(row.ticker);
-              if (existing === undefined) {
-                indexOfTicker.set(row.ticker, merged.length);
-                merged.push(row);
-              } else {
-                // 目录页已有同一个 ticker 时以事件行为准，补上 eventId/outcomeIndex。
-                merged[existing] = row;
+      const rows: OutcomeRow[] = [];
+      const seen = new Set<string>();
+      for await (const page of walkPredictionEvents(port, {
+        ...(options.base === undefined ? {} : { base: options.base }),
+        ...(options.warn === undefined ? {} : { warn: options.warn }),
+      })) {
+        for (const event of page) {
+          for (const record of event.markets) {
+            try {
+              const market = parseGammaMarket(record);
+              if (market === undefined) continue;
+              // 目录顺手记下 token,历史面就不必再回查同一个市场。
+              const metadata = metadataOf(market);
+              if (metadata !== undefined) options.resolver?.remember([metadata]);
+              for (const row of rowsOfMarket(market, MAX_OUTCOMES_PER_MARKET)) {
+                if (seen.has(row.ticker)) continue;
+                seen.add(row.ticker);
+                // 嵌套在事件里的 market 不带 `events`,事件由调用方补。
+                rows.push({ ...row, eventId: event.id, eventTitle: event.title });
               }
+            } catch {
+              // 单个坏 market 不拖垮整份目录。
             }
-          } catch {
-            // 事件里偶发坏 market 不该让整份目录 500。
           }
         }
       }
-      return merged.map((row) => symbolRowOf(row, events.get(String(row.marketId))));
+      return rows.map((row) => symbolRowOf(row));
     },
   };
 }

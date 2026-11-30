@@ -138,9 +138,14 @@ export function deriveCatalogSlots(
       cadence,
       retention,
       merge: mergeOf(venue, market, options.hasLake === true),
+      /*
+       * 预测市场是「事件全量」:一个 venue 的活跃市场就是它的全部目录,行数比
+       * 交易所的现货列表高一个量级。上限按能装下全量给,不是产品层面的截断。
+       */
       limits: manifest.assetClass === 'prediction'
-        ? { ...CATALOG_DEFAULT_LIMITS, allowEmpty: true, minRows: 0 }
+        ? { maxRows: 1_000_000, maxBytes: 512 * 1024 * 1024, allowEmpty: true, minRows: 0 }
         : CATALOG_DEFAULT_LIMITS,
+      ...(catalog.caps.timeoutMs === undefined ? {} : { timeoutMs: catalog.caps.timeoutMs }),
     });
   }
   return out;

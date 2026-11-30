@@ -195,18 +195,34 @@ export async function handleCatalogRoute(
     return true;
   }
 
-  if (path === '/catalog/refresh' || path === '/catalog/warm') {
+  if (path === '/catalog/warm') {
+    if (method !== 'POST') {
+      sendJson(res, 405, { code: 'method-not-allowed', message: '只接受 POST。' });
+      return true;
+    }
+    /*
+     * 预热只回报后台刷新到哪了,不排队。前台只读数据库:全量目录一次要走几十页,
+     * 让一次页面加载顺带起刷新,请求会被拖到分钟级,而且与后台定时任务撞车。
+     */
+    sendJson(res, 202, {
+      ok: true,
+      accepted: [],
+      skipped: [],
+      warming: statusBody(service)['warming'],
+    });
+    return true;
+  }
+
+  if (path === '/catalog/refresh') {
     if (method !== 'POST') {
       sendJson(res, 405, { code: 'method-not-allowed', message: '只接受 POST。' });
       return true;
     }
     let body: Record<string, unknown> = {};
-    if (path === '/catalog/refresh') {
-      try {
-        body = (req as { body?: unknown }).body as Record<string, unknown> ?? {};
-      } catch {
-        body = {};
-      }
+    try {
+      body = (req as { body?: unknown }).body as Record<string, unknown> ?? {};
+    } catch {
+      body = {};
     }
     const queryVenues = (url.searchParams.get('venues') ?? '').split(',').map((one) => one.trim()).filter((one) => one !== '');
     const querySlots = (url.searchParams.get('slots') ?? '').split(',').map((one) => one.trim()).filter((one) => one !== '');

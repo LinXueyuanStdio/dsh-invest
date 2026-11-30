@@ -290,8 +290,30 @@ function normalizeRows(input: readonly CatalogRow[]): CatalogRow[] {
   return out.sort((left, right) => left.ticker.localeCompare(right.ticker));
 }
 
-function digestOf(rows: readonly CatalogRow[]): string {
-  return createHash('sha256').update(jsonOf(rows)).digest('hex').slice(0, 16);
+/**
+ * 整份行集的 sha256(前 16 位)与 JSON 字节数。
+ *
+ * 逐行喂 hash:几十万行时先拼成一个几十 MB 的字符串,会在提交前后各留一份
+ * 同尺寸的副本。逐行喂出来的摘要与 `JSON.stringify(rows)` 逐字节等价。
+ * @param rows - 已规范化的行。
+ * @returns 摘要与字节数。
+ */
+function digestOf(rows: readonly CatalogRow[]): { digest: string; bytes: number } {
+  const hash = createHash('sha256');
+  let bytes = 1;
+  hash.update('[');
+  for (let index = 0; index < rows.length; index += 1) {
+    if (index > 0) {
+      hash.update(',');
+      bytes += 1;
+    }
+    const text = jsonOf(rows[index]);
+    hash.update(text);
+    bytes += byteLength(text);
+  }
+  hash.update(']');
+  bytes += 1;
+  return { digest: hash.digest('hex').slice(0, 16), bytes };
 }
 
 function rowOf(raw: Row, stale: boolean): CatalogHitRow {
@@ -600,9 +622,7 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
       }
       if (rows.length > 0 && rows.length < minRows) throw new CatalogStoreError('empty', `目录只有 ${rows.length} 行`);
       if (rows.length > input.slot.limits.maxRows) throw new CatalogStoreError('too-many-rows', '目录行数超上限');
-      const digest = digestOf(rows);
-      const serialized = jsonOf(rows);
-      const bytes = byteLength(serialized);
+      const { digest, bytes } = digestOf(rows);
       if (bytes > input.slot.limits.maxBytes) throw new CatalogStoreError('too-large', '目录体积超上限');
 
       const current = slotRow(database, input.slot.id);

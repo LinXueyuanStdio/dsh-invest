@@ -25,7 +25,6 @@ export interface PreparedCatalog {
   readonly rows: readonly CatalogRow[];
   readonly contributors: readonly CatalogContributor[];
   readonly missing: readonly CatalogField[];
-  readonly bytes: number;
 }
 
 /** 字段是否为空。 */
@@ -80,7 +79,7 @@ export function prepareCatalog(
 ): PreparedCatalog {
   const primary = contributions[0];
   if (primary === undefined || primary.rows.length === 0) {
-    return { rows: [], contributors: [], missing: slot.needs, bytes: 0 };
+    return { rows: [], contributors: [], missing: slot.needs };
   }
   const sourceRows = new Map<string, Map<string, CatalogRow>>();
   for (const contribution of contributions) {
@@ -121,5 +120,5 @@ export function prepareCatalog(
     rows: contribution.rows.length,
     asOf: contribution.asOf,
   }));
-  return { rows, contributors, missing, bytes: Buffer.byteLength(JSON.stringify(rows), 'utf8') };
+  return { rows, contributors, missing };
 }
