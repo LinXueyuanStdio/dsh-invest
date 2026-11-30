@@ -34,6 +34,7 @@
 |---|---|---|
 | 1001 | `InitConnect` | 建连后必须先发；回 `connID`、`keepAliveInterval` |
 | 3103 | `Qot_RequestHistoryKL` | 拉历史 K 线 |
+| 3202 | `Qot_GetStaticInfo` | 按市场拉全市场静态信息（目录） |
 
 ## 4 · `Qot_RequestHistoryKL`（`proto/Qot_RequestHistoryKL.proto`）
 
@@ -64,3 +65,18 @@
 - `RequestHistoryKL` 需要对应的市场行情权限（港股/A 股 LV1、美股视账户）。
 - 无权限时 `retType` 非 0、`retMsg` 含权限说明 —— 这是**配置问题**，不是空页。
 - 单次最多 1000 根；更多要带 `nextReqKey` 翻页。
+
+## 6 · `Qot_GetStaticInfo`（`proto/Qot_GetStaticInfo.proto`、`Qot_Common.proto`）
+
+请求 `Request{ c2s = 1: C2S }`，`C2S` 字段：
+
+| 号 | 字段 | 类型 | 说明 |
+|---|---|---|---|
+| 1 | market | int32 | `Qot_Common.QotMarket` |
+| 2 | secType | int32 | `Qot_Common.SecurityType`；目录用 `3`（正股） |
+| 3 | securityList | repeated Security | 不传：按 market + secType 返回全市场 |
+
+响应 `s2c`（号 4）的 `staticInfoList`（号 1，repeated `SecurityStaticInfo`）；
+每条取 `basic`（号 1）里的 `security`（号 1，`{market = 1, code = 2}`）、
+`secType`（号 4）、`name`（号 5）、`delisting`（号 7，可选 bool）。
+退市行为不进目录。

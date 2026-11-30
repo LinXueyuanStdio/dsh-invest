@@ -167,3 +167,51 @@ describe('catalog demand budget', () => {
     expect(service.status().pending).toBe(0);
   });
 });
+
+describe('catalog egress', () => {
+  it('目录源拿到本机 WebSocket 出站', async () => {
+    let opener: unknown;
+    const decl = slot;
+    const source = {
+      id: 'provider:sse:etf',
+      read: async (ctx: { port: { openWebSocket?: unknown } }) => {
+        opener = ctx.port.openWebSocket;
+        return {
+          asOf: 1,
+          rows: (async function* () {
+            yield [{ ticker: 'A', market: 'etf', assetClass: 'etf' as const, base: 'A', quote: '' }];
+          })(),
+        };
+      },
+    };
+    const store = {
+      snapshot: () => undefined,
+      claim: () => true,
+      release: () => {},
+      due: () => [],
+      nextDueAt: () => undefined,
+      gc: () => ({ generations: 0, rows: 0, bytes: 0 }),
+      slot: () => undefined,
+      schedule: () => {},
+      record: () => {},
+      commit: () => ({ generation: 1, rows: 1, digest: '', bytes: 0 }),
+      report: () => ({ revision: 1, slots: [], sources: [] }),
+    } as unknown as CatalogStore;
+    const registry = {
+      slot: () => decl, slots: () => [decl], sources: () => [source],
+    } as unknown as CatalogSourceRegistry;
+    const service = createCatalogCoordinator({
+      store, registry,
+      arbiter: { order: async () => [source] } as unknown as CatalogArbiter,
+      events: createCatalogEventHub(),
+      fetchJsonFor: async () => (async () => ({ status: 200, body: {} })) as never,
+      now: () => 1_000,
+      warn: () => {},
+    });
+    service.start();
+    service.refresh([decl.id]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await service.stop();
+    expect(typeof opener).toBe('function');
+  });
+});

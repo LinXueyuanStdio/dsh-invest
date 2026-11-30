@@ -317,7 +317,10 @@ export function projectVenue(manifest: VenueManifest, hooks?: VenueReadHooks): V
           const seen = new Set<string>();
           const out: VenueSymbol[] = [];
           for (const entry of covered) {
-            const rows = await tracked(() => catalog.list(entry.id, { fetchJson: ports.fetchJson }));
+            const rows = await tracked(() => catalog.list(entry.id, {
+              fetchJson: ports.fetchJson,
+              openWebSocket: createWebSocketOpener(),
+            }));
             for (const row of rows) {
               // 旧 `VenueSymbol` 只有 ticker，没有市场轴；重复时保留先声明的那一行。
               if (seen.has(row.ticker)) continue;

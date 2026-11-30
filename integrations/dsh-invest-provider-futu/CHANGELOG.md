@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- 四个 venue 补静态蓝筹种子目录（`facets.catalog`），进入标的搜索与图表选择器；不是全市场。
+- 目录改成 `Qot_GetStaticInfo` 全市场拉取（港股/美股/沪股/深股），退市行过滤；删除内置蓝筹种子，OpenD 未连接时目录明确失败。
 
 ## 0.1.0
 

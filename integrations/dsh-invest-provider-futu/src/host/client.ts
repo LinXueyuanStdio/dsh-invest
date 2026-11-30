@@ -1,9 +1,9 @@
-/** OpenD 会话：初始化 → 请求历史 K 线。 */
+/** OpenD 会话：初始化 → 请求历史 K 线 / 静态信息。 */
 
 import type { SocketLike } from 'dsh-invest';
-import { CMD_HISTORY_KL, CMD_INIT, DEFAULT_WS_URL } from '../shared/descriptor.ts';
+import { CMD_HISTORY_KL, CMD_INIT, CMD_STATIC_INFO, DEFAULT_WS_URL } from '../shared/descriptor.ts';
 import { responseOf, requestFrame } from './frame.ts';
-import { Writer, allBytesOf, bytesField, doubleField, fieldsOf, numberField, textOf } from './proto.ts';
+import { Writer, allBytesOf, bytesField, doubleField, fieldsOf, numberField, textOf, type Field } from './proto.ts';
 import type { FutuSymbol } from './symbol.ts';
 
 export interface KLineRow {
@@ -15,6 +15,15 @@ export interface KLineRow {
   readonly volume?: number;
 }
 
+/** `Qot_GetStaticInfo` 的一行：`SecurityStaticBasic` 里目录需要的字段。 */
+export interface StaticInfoRow {
+  readonly market: number;
+  readonly code: string;
+  readonly name: string;
+  /** 上游标了退市/停牌；目录只留在市标的。 */
+  readonly delisting: boolean;
+}
+
 export interface FutuClient {
   historyKLine(input: {
     readonly symbol: FutuSymbol;
@@ -23,6 +32,11 @@ export interface FutuClient {
     readonly endDate: string;
     readonly maxCount: number;
   }): Promise<readonly KLineRow[]>;
+  /** 按 `market + secType` 拉全市场静态信息（不传代码表）。 */
+  staticInfo(input: {
+    readonly marketCode: number;
+    readonly secType: number;
+  }): Promise<readonly StaticInfoRow[]>;
   close(): void;
 }
 
@@ -63,16 +77,35 @@ export function createFutuClient(options: {
     return opened;
   };
 
+  const connect = async (): Promise<SocketLike> => {
+    if (ready === undefined) {
+      const opening = init();
+      ready = opening.then(() => undefined);
+      socket = await opening;
+    } else {
+      await ready;
+    }
+    if (socket === undefined) throw new FutuError('OpenD 连接未建立', false);
+    return socket;
+  };
+
+  /** 发一条业务请求并解出 `Response` 的字段；retType 非 0 一律抛。 */
+  const call = async (cmd: number, c2s: Uint8Array): Promise<readonly Field[]> => {
+    const opened = await connect();
+    opened.send(requestFrame(cmd, new Writer().bytes(1, c2s).finish()));
+    const frame = responseOf(await opened.receive());
+    if (frame.cmd !== cmd) throw new FutuError(`响应 cmd=${frame.cmd}，期望 ${cmd}`, false);
+    const fields = fieldsOf(frame.body);
+    const retType = numberField(fields, 1) ?? -400;
+    if (retType !== 0) {
+      const message = textOf(bytesField(fields, 2)) ?? '未知错误';
+      throw new FutuError(`OpenD 请求 ${cmd} 失败：${message}`, isEntitlement(message));
+    }
+    return fields;
+  };
+
   return {
     async historyKLine(input) {
-      if (ready === undefined) {
-        const opening = init();
-        ready = opening.then(() => undefined);
-        socket = await opening;
-      } else {
-        await ready;
-      }
-      if (socket === undefined) throw new FutuError('OpenD 连接未建立', false);
       const security = new Writer().int(1, input.symbol.marketCode).string(2, input.symbol.code).finish();
       const c2s = new Writer()
         .int(1, 0)
@@ -82,15 +115,7 @@ export function createFutuClient(options: {
         .string(5, input.endDate)
         .int(6, input.maxCount)
         .finish();
-      socket.send(requestFrame(CMD_HISTORY_KL, new Writer().bytes(1, c2s).finish()));
-      const frame = responseOf(await socket.receive());
-      if (frame.cmd !== CMD_HISTORY_KL) throw new FutuError(`K 线响应 cmd=${frame.cmd}`, false);
-      const fields = fieldsOf(frame.body);
-      const retType = numberField(fields, 1) ?? -400;
-      if (retType !== 0) {
-        const message = textOf(bytesField(fields, 2)) ?? '未知错误';
-        throw new FutuError(`OpenD 拉取 K 线失败：${message}`, isEntitlement(message));
-      }
+      const fields = await call(CMD_HISTORY_KL, c2s);
       const s2c = bytesField(fields, 4);
       if (s2c === undefined) return [];
       const rows: KLineRow[] = [];
@@ -106,6 +131,31 @@ export function createFutuClient(options: {
         if (open === undefined || high === undefined || low === undefined || close === undefined) continue;
         const volume = numberField(kl, 8);
         rows.push({ time, open, high, low, close, ...(volume === undefined ? {} : { volume }) });
+      }
+      return rows;
+    },
+    async staticInfo(input) {
+      const c2s = new Writer().int(1, input.marketCode).int(2, input.secType).finish();
+      const fields = await call(CMD_STATIC_INFO, c2s);
+      const s2c = bytesField(fields, 4);
+      if (s2c === undefined) return [];
+      const rows: StaticInfoRow[] = [];
+      for (const raw of allBytesOf(fieldsOf(s2c), 1)) {
+        const basic = bytesField(fieldsOf(raw), 1);
+        if (basic === undefined) continue;
+        const base = fieldsOf(basic);
+        const security = bytesField(base, 1);
+        if (security === undefined) continue;
+        const securityFields = fieldsOf(security);
+        const code = textOf(bytesField(securityFields, 2))?.trim();
+        const name = textOf(bytesField(base, 5))?.trim();
+        if (code === undefined || code === '' || name === undefined || name === '') continue;
+        rows.push({
+          market: numberField(securityFields, 1) ?? input.marketCode,
+          code,
+          name,
+          delisting: (numberField(base, 7) ?? 0) !== 0,
+        });
       }
       return rows;
     },
