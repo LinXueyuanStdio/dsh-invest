@@ -19,6 +19,7 @@ function mountDialog(element: ReactElement) {
     unmount: () => { view.unmount(); },
     text: (): string => document.body.textContent ?? '',
     query: (selector: string): Element | null => document.body.querySelector(selector),
+    queryAll: (selector: string): Element[] => [...document.body.querySelectorAll(selector)],
   };
 }
 
@@ -53,6 +54,15 @@ async function clickBackdrop(): Promise<void> {
   });
 }
 
+/** 改正文。受控 textarea 必须走原型 setter,再派发 input。 */
+async function type(markdown: string): Promise<void> {
+  await flush(() => {
+    const area = document.body.querySelector('textarea') as HTMLTextAreaElement;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(area, markdown);
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
 describe('StrategyEditor', () => {
   test('portals the editor dialog to document.body', async () => {
     // 与回测弹窗同一个理由:交易页根的 container-type 会替它选包含块。
@@ -64,19 +74,36 @@ describe('StrategyEditor', () => {
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  test('renders the title and actions from the real dictionary', async () => {
+  test('renders the document identity, status, and actions from the real dictionary', async () => {
     const view = mountDialog(<StrategyEditor t={t} api={api()} strategyId="p1" onClose={vi.fn()} />);
     await flush(() => {});
     const text = view.text();
     expect(text).toContain(DICT_EN['trading.strategy.editTitle']);
     expect(text).toContain(DICT_EN['trading.strategy.cancel']);
     expect(text).toContain(DICT_EN['trading.strategy.save']);
+    expect(text).toContain(DICT_EN['trading.strategy.saved']);
     // 缺 key 时 fallback 会把 key 本身画出来 —— 那正是这次要堵的漏洞。
     expect(text).not.toMatch(/trading\.[a-z]/);
     expect(view.query('textarea')?.getAttribute('aria-label')).toBe(DICT_EN['trading.strategy.editTitle']);
     expect(view.query('header button')?.getAttribute('aria-label')).toBe(DICT_EN['trading.strategy.closeEditor']);
     // 路径必须在编辑器里可见:它回答「我正在改哪个文件」。
-    expect(view.query('[data-testid="editor-path"]')?.textContent).toBe('strategies/main/strategy.md');
+    expect(view.query('[data-testid="strategy-editor-path"]')?.textContent).toBe('strategies/main/strategy.md');
+    // 行号槽与正文同源:两行正文就是两个行号。
+    expect(view.queryAll('.dsh-invest-editor-line-number').map((one) => one.textContent)).toEqual(['1', '2']);
+    expect(view.query('[data-testid="strategy-editor-status"]')?.getAttribute('data-dirty')).toBe('false');
+    view.unmount();
+  });
+
+  test('marks the document dirty and enables save after an edit', async () => {
+    const view = mountDialog(<StrategyEditor t={t} api={api()} strategyId="p1" onClose={vi.fn()} />);
+    await flush(() => {});
+    expect((view.query('[data-testid="strategy-editor-save"]') as HTMLButtonElement).disabled).toBe(true);
+
+    await type('# New\n');
+    expect(view.text()).toContain(DICT_EN['trading.strategy.unsaved']);
+    expect(view.query('[data-testid="strategy-editor-status"]')?.getAttribute('data-dirty')).toBe('true');
+    expect((view.query('[data-testid="strategy-editor-save"]') as HTMLButtonElement).disabled).toBe(false);
+    expect(view.queryAll('.dsh-invest-editor-line-number')).toHaveLength(2);
     view.unmount();
   });
 
@@ -94,12 +121,49 @@ describe('StrategyEditor', () => {
     const view = mountDialog(<StrategyEditor t={t} api={api()} strategyId="p1" onClose={close} />);
     await flush(() => {});
     await flush(() => {
-      const card = document.body.querySelector('.dsh-invest-backtest-card')!;
+      const card = document.body.querySelector('.dsh-invest-editor-card')!;
       card.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     });
     expect(close).not.toHaveBeenCalled();
     await clickBackdrop();
     expect(close).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
+  test('asks before discarding unsaved changes', async () => {
+    const close = vi.fn();
+    const view = mountDialog(<StrategyEditor t={t} api={api()} strategyId="p1" onClose={close} />);
+    await flush(() => {});
+    await type('# New\n');
+
+    await press('Escape');
+    expect(close).not.toHaveBeenCalled();
+    expect(view.text()).toContain(DICT_EN['trading.strategy.discardAsk']);
+    expect(view.text()).toContain(DICT_EN['trading.strategy.discard']);
+
+    // 再按一次 Esc 表示「继续编辑」,不丢正文。
+    await press('Escape');
+    expect(close).not.toHaveBeenCalled();
+    expect(view.text()).not.toContain(DICT_EN['trading.strategy.discardAsk']);
+    expect((view.query('textarea') as HTMLTextAreaElement).value).toBe('# New\n');
+
+    // 第一次 Esc 问,点「放弃修改」才真的关。
+    await press('Escape');
+    await flush(() => { (view.query('[data-testid="strategy-editor-discard"]') as HTMLButtonElement).click(); });
+    expect(close).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
+  test('keeps the editor open when the discard prompt is declined', async () => {
+    const close = vi.fn();
+    const view = mountDialog(<StrategyEditor t={t} api={api()} strategyId="p1" onClose={close} />);
+    await flush(() => {});
+    await type('# New\n');
+    await press('Escape');
+    await flush(() => { (view.query('[data-testid="strategy-editor-keep"]') as HTMLButtonElement).click(); });
+    expect(close).not.toHaveBeenCalled();
+    expect(view.text()).not.toContain(DICT_EN['trading.strategy.discardAsk']);
+    expect((view.query('textarea') as HTMLTextAreaElement).value).toBe('# New\n');
     view.unmount();
   });
 
@@ -109,13 +173,14 @@ describe('StrategyEditor', () => {
     const close = vi.fn();
     const view = mountDialog(<StrategyEditor t={t} api={api({ writeStrategyDocument: () => pending })} strategyId="p1" onClose={close} />);
     await flush(() => {});
-    await flush(() => { (view.query('.dsh-invest-editor-actions button:last-child') as HTMLButtonElement).click(); });
+    await type('# New\n');
+    await flush(() => { (view.query('[data-testid="strategy-editor-save"]') as HTMLButtonElement).click(); });
     // 请求已经发出:关掉既看不到失败原因,成功回调也会落到已卸载的组件上。
     await press('Escape');
     await clickBackdrop();
     // 关闭按钮与取消也必须禁用:否则「不许关」只在两个出口上成立。
     expect((view.query('header button') as HTMLButtonElement).disabled).toBe(true);
-    expect((view.query('.dsh-invest-editor-actions button') as HTMLButtonElement).disabled).toBe(true);
+    expect((view.query('[data-testid="strategy-editor-cancel"]') as HTMLButtonElement).disabled).toBe(true);
     expect(close).not.toHaveBeenCalled();
     await flush(() => { release({ path: 'p', markdown: '# New\n' }); });
     expect(close).toHaveBeenCalledTimes(1);
@@ -130,14 +195,25 @@ describe('StrategyEditor', () => {
     await flush(() => {});
     const area = view.query('textarea') as HTMLTextAreaElement;
     expect(area.value).toBe('# Old\n');
-    await flush(() => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(area, '# New\n');
-      area.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await flush(() => { (view.query('.dsh-invest-editor-actions button:last-child') as HTMLButtonElement).click(); });
+    await type('# New\n');
+    await flush(() => { (view.query('[data-testid="strategy-editor-save"]') as HTMLButtonElement).click(); });
     expect(save).toHaveBeenCalledWith('p1', '# New\n');
     expect(saved).toHaveBeenCalledWith('# New\n');
     expect(close).toHaveBeenCalled();
+    view.unmount();
+  });
+
+  test('saves with Ctrl+S / Cmd+S', async () => {
+    const save = vi.fn(async (_id: string, markdown: string) => ({ path: 'p', markdown }));
+    const close = vi.fn();
+    const view = mountDialog(<StrategyEditor t={t} api={api({ writeStrategyDocument: save })} strategyId="p1" onClose={close} />);
+    await flush(() => {});
+    await type('# New\n');
+    await flush(() => {
+      (view.query('textarea') as HTMLTextAreaElement).dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true }));
+    });
+    expect(save).toHaveBeenCalledWith('p1', '# New\n');
+    expect(close).toHaveBeenCalledTimes(1);
     view.unmount();
   });
 
@@ -145,12 +221,19 @@ describe('StrategyEditor', () => {
     const broken = mountDialog(<StrategyEditor t={t} api={api({ async readStrategyDocument() { throw 'read down'; } })} strategyId="p1" onClose={vi.fn()} />);
     await flush(() => {});
     expect(broken.text()).toContain('read down');
+    expect(broken.query('[data-testid="strategy-editor-load-error"]')).not.toBeNull();
+    // 读失败时不能给一个可写的空正文:那会让用户以为文件本来就是空的。
+    expect(broken.query('textarea')).toBeNull();
     broken.unmount();
 
     const writeError = mountDialog(<StrategyEditor t={t} api={api({ async writeStrategyDocument() { throw new Error('save down'); } })} strategyId="p1" onClose={vi.fn()} />);
     await flush(() => {});
-    await flush(() => { (writeError.query('.dsh-invest-editor-actions button:last-child') as HTMLButtonElement).click(); });
+    await type('# New\n');
+    await flush(() => { (writeError.query('[data-testid="strategy-editor-save"]') as HTMLButtonElement).click(); });
     expect(writeError.text()).toContain('save down');
+    expect(writeError.query('[data-testid="strategy-editor-save-error"]')).not.toBeNull();
+    // 保存失败要留住正文,否则用户的重试没有对象。
+    expect((writeError.query('textarea') as HTMLTextAreaElement).value).toBe('# New\n');
     writeError.unmount();
 
     const readless = mountDialog(<StrategyEditor t={t} api={{} as TradingApi} strategyId="p1" onClose={vi.fn()} />);
@@ -160,14 +243,32 @@ describe('StrategyEditor', () => {
 
     const stringSave = mountDialog(<StrategyEditor t={t} api={api({ async writeStrategyDocument() { throw 'save string'; } })} strategyId="p1" onClose={vi.fn()} />);
     await flush(() => {});
-    await flush(() => { (stringSave.query('.dsh-invest-editor-actions button:last-child') as HTMLButtonElement).click(); });
+    await type('# New\n');
+    await flush(() => { (stringSave.query('[data-testid="strategy-editor-save"]') as HTMLButtonElement).click(); });
     expect(stringSave.text()).toContain('save string');
     stringSave.unmount();
 
     const noWriter = mountDialog(<StrategyEditor t={t} api={{ async readStrategyDocument() { return { path: 'p', markdown: '# Hi\n' }; } } as unknown as TradingApi} strategyId="p1" onClose={vi.fn()} />);
     await flush(() => {});
-    expect((noWriter.query('.dsh-invest-editor-actions button:last-child') as HTMLButtonElement).disabled).toBe(true);
+    expect((noWriter.query('[data-testid="strategy-editor-save"]') as HTMLButtonElement).disabled).toBe(true);
     noWriter.unmount();
+  });
+
+  test('retries a failed read instead of leaving the dialog stuck', async () => {
+    let attempts = 0;
+    const view = mountDialog(<StrategyEditor t={t} api={api({
+      async readStrategyDocument() {
+        attempts += 1;
+        if (attempts === 1) throw new Error('read down');
+        return { path: 'strategies/main/strategy.md', markdown: '# Back\n' };
+      },
+    })} strategyId="p1" onClose={vi.fn()} />);
+    await flush(() => {});
+    expect(view.text()).toContain('read down');
+    await flush(() => { (view.query('[data-testid="strategy-editor-retry"]') as HTMLButtonElement).click(); });
+    expect((view.query('textarea') as HTMLTextAreaElement).value).toBe('# Back\n');
+    expect(view.query('[data-testid="strategy-editor-load-error"]')).toBeNull();
+    view.unmount();
   });
 
   test('translates known host error codes instead of leaking the raw message', async () => {

@@ -7105,62 +7105,345 @@ const CSS = `
   margin: 0;
 }
 
-/* 卡片材质归宿主 Modal;这里只定尺寸。 */
+/*
+ * strategy.md 编辑器。材质仍归宿主 Modal;这里把卡片换成一张「策略纸」:
+ * 行号槽贴着正文,正文占满可用高度,文件身份与保存状态各占一头。
+ */
 .dsh-invest-editor-card {
-  width: min(560px, 100%);
+  container: dsh-invest-editor / inline-size;
+  width: min(760px, 100%);
+  height: min(680px, 100%);
+  max-height: 100%;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  background: var(--dsw-alias-bg-layer-1, #fff);
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-editor-shell {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.dsh-invest-editor-head {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px 12px;
+}
+
+.dsh-invest-editor-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dsh-invest-editor-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0.01em;
 }
 
 /* 路径是编辑器的一等信息:同一个策略可能有多份文档,改错文件的代价很高。 */
 .dsh-invest-editor-path {
-  margin: 0;
-  overflow-wrap: anywhere;
-  color: var(--dsw-alias-label-tertiary, currentColor);
-  font-family: var(--dsh-invest-mono, monospace);
-  font-size: 9px;
+  max-width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.dsh-invest-editor-close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  cursor: pointer;
+}
+
+.dsh-invest-editor-close:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-editor-close:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
+  outline-offset: 1px;
+}
+
+.dsh-invest-editor-close:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.dsh-invest-editor-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding: 0 20px 12px;
+}
+
+.dsh-invest-editor-surface {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+}
+
+.dsh-invest-editor-surface:focus-within {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+}
+
+.dsh-invest-editor-gutter {
+  flex: none;
+  width: 46px;
+  overflow: hidden;
+  padding: 14px 8px 14px 0;
+  border-right: 1px solid var(--dsw-alias-border-l1, currentColor);
+  background: var(--dsw-alias-bg-layer-1, transparent);
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  line-height: 20px;
+  text-align: right;
+  user-select: none;
+}
+
+.dsh-invest-editor-line-number {
+  display: block;
+  height: 20px;
+}
+
+.dsh-invest-editor-line-number[data-active='true'] {
+  color: var(--dsw-alias-brand-primary, currentColor);
+  font-weight: 500;
 }
 
 .dsh-invest-editor-textarea {
-  width: 100%;
-  min-height: 260px;
-  box-sizing: border-box;
-  padding: 8px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 6px;
-  background: var(--dsw-alias-bg-base, transparent);
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 14px 16px;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
   color: var(--dsw-alias-label-primary, inherit);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 10px;
-  line-height: 1.55;
-  resize: vertical;
+  font-size: 12px;
+  line-height: 20px;
+  tab-size: 2;
+  white-space: pre;
+  caret-color: var(--dsw-alias-brand-primary, currentColor);
+  overflow: auto;
+}
+
+.dsh-invest-editor-state {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 0;
+  padding: 24px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 12px;
+  text-align: center;
+}
+
+.dsh-invest-editor-state-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.dsh-invest-editor-state-mark {
+  color: var(--dsw-alias-state-error-primary, currentColor);
+}
+
+.dsh-invest-editor-state-title {
+  margin: 0;
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dsh-invest-editor-state-message {
+  max-width: 46ch;
+  margin: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-editor-error {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0 20px 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-state-error-secondary, var(--dsw-alias-border-l2, currentColor));
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.dsh-invest-editor-error > svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--dsw-alias-state-error-primary, currentColor);
+}
+
+.dsh-invest-editor-error-title {
+  flex: none;
+  font-weight: 500;
+}
+
+.dsh-invest-editor-error-message {
+  min-width: 0;
+  color: var(--dsw-alias-label-secondary, inherit);
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-editor-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 20px 14px;
+  border-top: 1px solid var(--dsw-alias-border-l1, currentColor);
+}
+
+.dsh-invest-editor-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 10.5px;
+}
+
+.dsh-invest-editor-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dsh-invest-editor-lines {
+  white-space: nowrap;
+}
+
+.dsh-invest-editor-divider {
+  width: 1px;
+  height: 10px;
+  background: var(--dsw-alias-border-l2, currentColor);
+}
+
+.dsh-invest-editor-save-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.dsh-invest-editor-save-state[data-dirty='true'] {
+  color: var(--dsw-alias-state-warn-label, inherit);
+}
+
+.dsh-invest-editor-confirm {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .dsh-invest-editor-actions {
   display: flex;
-  justify-content: end;
-  gap: 6px;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
 }
 
-.dsh-invest-editor-actions button {
-  min-height: 26px;
-  padding: 0 10px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 5px;
-  background: var(--dsw-alias-bg-layer-1, transparent);
-  color: var(--dsw-alias-label-primary, inherit);
-  font: inherit;
-  font-size: 10px;
-  cursor: pointer;
+.dsh-invest-editor-discard {
+  border-color: var(--dsw-alias-state-error-secondary, currentColor);
+  color: var(--dsw-alias-state-error-primary, currentColor);
 }
 
-.dsh-invest-editor-actions button:last-child {
-  border: 0;
-  background: var(--dsw-alias-button-primary-fill, #111);
-  color: var(--dsw-alias-label-primary-foreground, #fff);
-}
+@container dsh-invest-editor (max-width: 520px) {
+  .dsh-invest-editor-head {
+    padding: 14px 14px 10px;
+  }
 
-.dsh-invest-editor-actions button:disabled {
-  opacity: 0.45;
-  cursor: default;
+  .dsh-invest-editor-title {
+    font-size: 14px;
+  }
+
+  .dsh-invest-editor-body {
+    padding: 0 14px 10px;
+  }
+
+  .dsh-invest-editor-gutter {
+    width: 40px;
+    padding-right: 6px;
+  }
+
+  .dsh-invest-editor-error {
+    margin: 0 14px 8px;
+  }
+
+  .dsh-invest-editor-foot {
+    flex-wrap: wrap;
+    padding: 10px 14px 12px;
+  }
+
+  .dsh-invest-editor-size,
+  .dsh-invest-editor-divider {
+    display: none;
+  }
+
+  .dsh-invest-editor-confirm {
+    width: 100%;
+  }
+
+  .dsh-invest-editor-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
 }
 
 .dsh-invest-backtest-card {
