@@ -7,7 +7,7 @@
  *  2. 主题令牌只用宿主声明过的名字,并且都带 fallback(读不到时仍有可读颜色);
  *  3. 响应式走容器查询,不用视口 media —— 面板宽度跟随侧栏折叠/拖拽,而视口不动。
  *
- * 视差与粘滞是**纯 CSS 变量**驱动的:滚动处理器只写 `--home-scroll` / `--home-fade`
+ * 页头的滚动淡出与粘滞是**纯 CSS 变量**驱动的:滚动处理器只写 `--home-scroll` / `--home-fade`
  * 与 `data-scrolled`,不触发 React 重渲染。这样滚动时不会因为重画 tab 内容而掉帧。
  *
  * @module dsh-invest-home/client/styles
@@ -77,22 +77,6 @@ export const HOME_CSS = `
   overflow: hidden;
   padding: 12px 14px;
   min-height: 62px;
-}
-
-/*
- * 装饰光晕比内容移动得慢(0.18x 对 0.35x):两层位移差就是视差。
- * 两者都随滚动淡出;数值由滚动处理器写进根节点的自定义属性。
- */
-.dsh-invest-home-hero::before {
-  content: '';
-  position: absolute;
-  inset: -40% -12% 0;
-  border-radius: 50% 50% 0 0;
-  background:
-    radial-gradient(120% 100% at 12% 0%, color-mix(in srgb, var(--home-accent) 22%, transparent), transparent 68%);
-  transform: translate3d(0, calc(var(--home-scroll, 0px) * 0.18), 0);
-  opacity: calc(1 - var(--home-fade, 0));
-  pointer-events: none;
 }
 
 .dsh-invest-home-hero-inner {

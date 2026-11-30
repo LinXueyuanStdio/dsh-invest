@@ -31,14 +31,13 @@ describe('样式表', () => {
     expect(HOME_CSS).toContain('@media (hover: hover)');
   });
 
-  it('tablist 粘滞在顶部,头部用滚动变量做视差与淡出', () => {
+  it('tablist 粘滞在顶部,头部用滚动变量淡出', () => {
     expect(HOME_CSS).toMatch(/\.dsh-invest-home-stick\s*\{[^}]*position:\s*sticky/);
     expect(HOME_CSS).toMatch(/\.dsh-invest-home-stick\s*\{[^}]*top:\s*0/);
     expect(HOME_CSS).toContain('var(--home-scroll, 0px)');
     expect(HOME_CSS).toContain('var(--home-fade, 0)');
-    // 两层不同比例 = 视差。
     expect(HOME_CSS).toContain('* 0.35');
-    expect(HOME_CSS).toContain('* 0.18');
+    expect(HOME_CSS).not.toContain('.dsh-invest-home-hero::before');
   });
 
   it('横向手势不抢纵向滚动:翻页器只留 pan-y', () => {

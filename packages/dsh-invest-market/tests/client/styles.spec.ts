@@ -49,14 +49,13 @@ describe('样式表', () => {
     expect(MARKET_CSS).not.toContain('`');
   });
 
-  it('分类条粘滞在顶部，页头用滚动变量做视差与淡出', () => {
+  it('分类条粘滞在顶部，页头用滚动变量淡出', () => {
     expect(MARKET_CSS).toMatch(/\.dsh-invest-market-stick\s*\{[^}]*position:\s*sticky/);
     expect(MARKET_CSS).toMatch(/\.dsh-invest-market-stick\s*\{[^}]*top:\s*0/);
     expect(MARKET_CSS).toContain('var(--market-scroll, 0px)');
     expect(MARKET_CSS).toContain('var(--market-fade, 0)');
-    // 两层不同比例 = 视差。
     expect(MARKET_CSS).toContain('* 0.35');
-    expect(MARKET_CSS).toContain('* 0.18');
+    expect(MARKET_CSS).not.toContain('.dsh-invest-market-hero::before');
   });
 
   it('横向手势不抢纵向滚动：翻页器只留 pan-y', () => {
