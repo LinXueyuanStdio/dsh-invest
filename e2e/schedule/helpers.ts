@@ -2,7 +2,7 @@
  * 自动化任务页的用户故事共用动作。
  *
  * 入口与「我的」其他二级页相同:一级导航「我的」→ 条目 `schedule`。
- * 断言留在故事里。
+ * 列表 → 任务详情 → 编辑器是三页页面栈,所以这里也按「压栈 / 回栈」来动作。
  *
  * @module e2e/schedule/helpers
  */
@@ -13,21 +13,33 @@ import { appUrl, unique, workspaceDir } from '../support/env.ts';
 
 export { appUrl, unique, workspaceDir };
 
-/** 页面根节点。 */
+/** 列表页(发车板)。 */
 export function scheduleSurface(page: Page): Locator {
-  return page.locator('.dsh-invest-schedule-root');
+  // 全屏切换时宿主会同时挂新旧两棵页面树,取最后挂上的那棵。
+  return page.locator('[data-testid="schedule-page"]').last();
+}
+
+/** 任务详情页。 */
+export function taskSurface(page: Page): Locator {
+  return page.locator('[data-testid="schedule-task-page"]').last();
+}
+
+/** 编辑器页。 */
+export function editorSurface(page: Page): Locator {
+  return page.locator('[data-testid="schedule-editor-page"]').last();
 }
 
 /**
- * 打开「我的 → 自动化任务」。
+ * 打开「我的 → 自动化任务」列表页。
  * @param page - Playwright 页面。
- * @returns 页面栈里当前这一页。
+ * @returns 列表页根节点。
  */
 export async function openSchedule(page: Page): Promise<Locator> {
   await openMe(page);
-  const stack = await openMeEntry(page, 'schedule');
-  await expect(stack.locator('[data-testid="schedule-board"]')).toBeVisible({ timeout: 20_000 });
-  return stack;
+  await openMeEntry(page, 'schedule');
+  const surface = scheduleSurface(page);
+  await expect(surface).toBeVisible({ timeout: 20_000 });
+  return surface;
 }
 
 /**
@@ -49,23 +61,36 @@ export async function resetOwnTasks(page: Page): Promise<void> {
   }
 }
 
-/** 新建任务表单。 */
+/** 编辑器里的表单(编辑器页只有一份)。 */
 export function formOf(page: Page): Locator {
   return page.getByTestId('schedule-form');
 }
 
-/** 选中列表里的某一项,等检查器出现。 */
+/** 点页头「新建」进编辑器。 */
+export async function openEditor(page: Page): Promise<Locator> {
+  await page.getByTestId('schedule-new').click();
+  const editor = editorSurface(page);
+  await expect(editor).toBeVisible({ timeout: 20_000 });
+  return editor;
+}
+
+/** 从列表点一行进详情页。 */
 export async function openTask(page: Page, title: string): Promise<Locator> {
   const row = page.locator('.dsh-invest-schedule-row[data-own="true"]', { hasText: title }).first();
   await expect(row).toBeVisible({ timeout: 20_000 });
   await row.click();
-  const detail = page.getByTestId('schedule-detail');
-  await expect(detail).toBeVisible({ timeout: 20_000 });
-  return detail;
+  const task = taskSurface(page);
+  await expect(task).toBeVisible({ timeout: 20_000 });
+  return task;
+}
+
+/** 回栈:点当前页页头的返回键。 */
+export async function back(page: Page): Promise<void> {
+  await page.locator('.dsh-invest-schedule-root .dsh-invest-page-back').last().click();
 }
 
 /**
- * 填完表单并保存;工作区为空时用本次运行的工作区兜底。
+ * 填完编辑器表单并保存,等回到上一页。
  * @param page - Playwright 页面。
  * @param options - 标题与 cron 表达式。
  */
@@ -73,37 +98,34 @@ export async function saveTask(
   page: Page,
   options: { readonly title: string; readonly expression: string; readonly handler?: string },
 ): Promise<void> {
-  const form = formOf(page);
-  await expect(form).toBeVisible({ timeout: 20_000 });
-  const title = form.locator('[data-field="title"]');
-  await title.fill(options.title);
+  const editor = editorSurface(page);
+  await expect(editor).toBeVisible({ timeout: 20_000 });
+  await editor.locator('[data-field="title"]').fill(options.title);
   if (options.handler !== undefined) {
-    await form.locator(`[data-handler="${options.handler}"]`).click();
+    await editor.locator(`[data-handler="${options.handler}"]`).click();
   }
-  const workspace = form.locator('[data-field="workspace"]');
+  const workspace = editor.locator('[data-field="workspace"]');
   if ((await workspace.inputValue()) === '') {
     await workspace.fill(workspaceDir());
   }
-  await form.locator('[data-field="expression"]').fill(options.expression);
-  await form.getByRole('button', { name: /^Save$|^保存$/ }).click();
-  await expect(page.getByTestId('schedule-form')).toHaveCount(0, { timeout: 20_000 });
-  // 新建后自动选中;窄容器里直接落在检查器上,所以这里只等详情。
-  await expect(page.getByTestId('schedule-detail')).toContainText(options.title, { timeout: 20_000 });
+  await editor.locator('[data-field="expression"]').fill(options.expression);
+  await editor.getByRole('button', { name: /^Save$|^保存$/ }).click();
+  await expect(editor).toHaveCount(0, { timeout: 20_000 });
 }
 
-/** 从推荐项直接建一条;推荐项会预填标题与表达式。 */
+/** 从推荐项建一条;推荐项会预填标题与表达式。 */
 export async function useRecommendation(page: Page, id: 'open' | 'review' | 'alert'): Promise<string> {
   const recommendation = page.getByTestId(`schedule-recommendation-${id}`);
   await expect(recommendation).toBeVisible({ timeout: 20_000 });
   const title = (await recommendation.locator('.dsh-invest-schedule-rec-title').innerText()).trim();
   await recommendation.getByRole('button', { name: /^Use$|^使用$/ }).click();
-  await expect(formOf(page)).toBeVisible({ timeout: 20_000 });
-  const workspace = formOf(page).locator('[data-field="workspace"]');
+  const editor = editorSurface(page);
+  await expect(editor).toBeVisible({ timeout: 20_000 });
+  const workspace = editor.locator('[data-field="workspace"]');
   if ((await workspace.inputValue()) === '') {
     await workspace.fill(workspaceDir());
   }
-  await formOf(page).getByRole('button', { name: /^Save$|^保存$/ }).click();
-  await expect(page.getByTestId('schedule-form')).toHaveCount(0, { timeout: 20_000 });
-  await expect(page.getByTestId('schedule-detail')).toContainText(title, { timeout: 20_000 });
+  await editor.getByRole('button', { name: /^Save$|^保存$/ }).click();
+  await expect(editor).toHaveCount(0, { timeout: 20_000 });
   return title;
 }

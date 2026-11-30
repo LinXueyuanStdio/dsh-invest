@@ -31,6 +31,14 @@ export function formatDateTime(iso: string | undefined, locale: string | undefin
   }
 }
 
+/** 执行耗时:一秒以内按毫秒,一分钟以内按秒,更长按整秒。 */
+export function formatDuration(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) return '—';
+  if (ms < 1000) return `${Math.round(ms)}ms`;
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
+  return `${Math.round(ms / 1000)}s`;
+}
+
 /** 时钟时间(24 小时制,列对齐靠 tabular-nums)。 */
 export function clockOf(iso: string | undefined, locale: string | undefined): string {
   if (iso === undefined) return '—';

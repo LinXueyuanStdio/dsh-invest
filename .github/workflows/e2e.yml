@@ -90,7 +90,7 @@ jobs:
               { id: "home", path: "e2e/home", needs: [] },
               // 「我的」收口页与二级页:页头统一、深色底色、390px 窄屏。
               { id: "me", path: "e2e/me", needs: [] },
-              // 自动化任务的发车板:空态建任务、时刻排序、执行/暂停、深色与 390px 的列表/详情交换。
+              // 自动化任务:发车板 → 详情页(执行历史)→ 编辑器;深色与 390px。
               { id: "schedule", path: "e2e/schedule", needs: [] },
               { id: "onboarding", path: "e2e/onboarding", needs: [] },
               // 新用户路径:装包后的入口 → 首跑 → 看盘 → 自选 → 建策略 → 纸面盘 → 复盘。
