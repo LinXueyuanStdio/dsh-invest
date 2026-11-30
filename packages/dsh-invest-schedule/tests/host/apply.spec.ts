@@ -75,17 +75,18 @@ function runInjection(host: Host, dep: string, value: unknown): (() => void) | v
 }
 
 describe('host apply', () => {
-  it('打开 domain、注册路由/动作，并提供 investSchedule', async () => {
+  it('打开 domain、注册路由/动作，并提供 investScheduleTasks', async () => {
     const host = makeHost();
     apply(host.ctx);
-    const seam = host.provided.get('investSchedule') as { ready: boolean } | undefined;
+    expect(host.provided.has('investSchedule')).toBe(false);
+    const seam = host.provided.get('investScheduleTasks') as { ready: boolean } | undefined;
     expect(seam).toBeDefined();
     expect(seam?.ready).toBe(false);
 
     runInjection(host, 'storageDomain', { open: async () => host.domain });
     await flush();
 
-    expect((host.provided.get('investSchedule') as { ready: boolean }).ready).toBe(true);
+    expect((host.provided.get('investScheduleTasks') as { ready: boolean }).ready).toBe(true);
     runInjection(host, 'webServer', {
       register(route: { path: string }) {
         host.routes.push({ path: route.path });
@@ -106,40 +107,25 @@ describe('host apply', () => {
     await flush();
   });
 
-  it('investSchedule.declare 不依赖存储是否就绪', async () => {
+  it('investScheduleTasks.registerHandler 不依赖存储是否就绪', async () => {
     const host = makeHost();
     apply(host.ctx);
-    const seam = host.provided.get('investSchedule') as {
-      declare(declaration: unknown): () => void;
+    const seam = host.provided.get('investScheduleTasks') as {
+      registerHandler(id: string, handler: () => Promise<void>, options?: { title?: string }): () => void;
     };
-    const dispose = seam.declare({
-      id: 'core:catalog:refresh',
-      owner: 'dsh-invest',
-      title: { zh: '目录自动更新', en: 'Catalog refresh' },
-      cadence: { zh: '每小时', en: 'Every hour' },
-      status: () => 'active',
-      nextAt: () => undefined,
-    });
+    const dispose = seam.registerHandler('provider.foo', async () => {}, { title: 'Foo' });
     expect(typeof dispose).toBe('function');
-    expect(() => seam.declare({
-      id: 'core:catalog:refresh',
-      owner: 'dsh-invest',
-      title: { zh: '目录自动更新', en: 'Catalog refresh' },
-      cadence: { zh: '每小时', en: 'Every hour' },
-      status: () => 'active',
-      nextAt: () => undefined,
-    })).toThrow(/已经注册/);
     dispose();
     for (const effect of host.effects.splice(0).reverse()) effect();
     await flush();
   });
 
-  it('investSchedule 暴露 pause/resume/remove/runs/subscribe', async () => {
+  it('investScheduleTasks 暴露 pause/resume/remove/runs/subscribe', async () => {
     const host = makeHost();
     apply(host.ctx);
     runInjection(host, 'storageDomain', { open: async () => host.domain });
     await flush();
-    const seam = host.provided.get('investSchedule') as {
+    const seam = host.provided.get('investScheduleTasks') as {
       create(input: unknown): Promise<{ ok: boolean; value?: { id: string } }>;
       pause(id: string): Promise<{ ok: boolean; value?: { status: string } }>;
       resume(id: string): Promise<{ ok: boolean; value?: { status: string } }>;
@@ -175,6 +161,6 @@ describe('host apply', () => {
     apply(host.ctx);
     runInjection(host, 'storageDomain', undefined);
     await flush();
-    expect((host.provided.get('investSchedule') as { ready: boolean }).ready).toBe(false);
+    expect((host.provided.get('investScheduleTasks') as { ready: boolean }).ready).toBe(false);
   });
 });

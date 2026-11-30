@@ -17,8 +17,9 @@
  * @module dsh-invest-schedule/host/routes
  */
 
+import type { ScheduleDetail, ScheduleView } from 'dsh-invest';
 import type { ScheduleService, ScheduleErrorCode } from './service.ts';
-import { detailOf, summaryOf, type ScheduleDeclaration } from './declared.ts';
+import type { DeclaredScheduleChild, DeclaredScheduleDetail, DeclaredScheduleSummary } from '../shared/declared.ts';
 import { ruleInputOf } from './rule-input.ts';
 import { SCHEDULE_ROUTE_PREFIX } from '../shared/schedule.ts';
 import type { CreateScheduleInput, ScheduleFilter, ScheduleRuleInput, UpdateSchedulePatch } from '../shared/schedule.ts';
@@ -48,12 +49,35 @@ export interface ScheduleRouteResponse {
   readonly writableEnded?: boolean;
 }
 
+function declaredSummaryOf(view: ScheduleView): DeclaredScheduleSummary {
+  return {
+    id: view.id,
+    owner: view.owner,
+    title: view.title,
+    cadence: view.cadence,
+    status: view.status,
+    ...(view.nextAt === undefined ? {} : { nextAt: view.nextAt }),
+    ...(view.lastRun === undefined ? {} : { lastRun: view.lastRun }),
+    ...(view.childrenCount === undefined ? {} : { childrenCount: view.childrenCount }),
+  };
+}
+
+function declaredDetailOf(detail: ScheduleDetail): DeclaredScheduleDetail {
+  return {
+    declaration: declaredSummaryOf(detail.view),
+    children: detail.children satisfies readonly DeclaredScheduleChild[],
+    ...(detail.error === undefined ? {} : { error: detail.error }),
+  };
+}
+
 /** 路由依赖。 */
 export interface ScheduleRouteDeps {
   /** 服务可能晚于路由就绪;每次请求现取,未就绪时回 503。 */
   readonly service: () => ScheduleService | undefined;
-  /** 应用内置的周期任务声明;缺席时按空表。 */
-  readonly declared?: () => readonly ScheduleDeclaration[];
+  /** 应用内置与 provider 的只读投影;缺席时按空表。 */
+  readonly declared?: () => readonly ScheduleView[];
+  /** 聚合投影的子项;缺席时 404。 */
+  readonly declaredDetail?: (id: string) => ScheduleDetail | undefined;
   /** 订阅宿主的 `domain/changed`(已按 domain 名过滤)。 */
   readonly subscribeChanged: (listener: () => void) => () => void;
   readonly warn?: (message: string) => void;
@@ -303,34 +327,37 @@ export async function handleScheduleRoute(
   }
 
   const service = deps.service();
-  if (service === undefined) {
-    fail(req, res, 503, 'storage-unavailable', '自动化任务存储尚未就绪。');
-    return true;
-  }
+  const declared = deps.declared?.() ?? [];
 
-  // GET /tasks
+  // GET /tasks —— 存储未就绪时仍返回内置投影。
   if (method === 'GET' && parts.length === 1 && parts[0] === 'tasks') {
     const query = queryOf(req.url);
     write(req, res, 200, {
       ok: true,
       value: {
-        tasks: service.list({ status: filterOf(query.get('status')), search: query.get('search') ?? '' }),
-        handlers: service.handlersList(),
-        declared: (deps.declared?.() ?? []).map(summaryOf),
+        tasks: service?.list({ status: filterOf(query.get('status')), search: query.get('search') ?? '' }) ?? [],
+        handlers: service?.handlersList() ?? [],
+        declared: declared.filter((one) => one.origin !== 'task').map(declaredSummaryOf),
+        storage: service !== undefined,
       },
     });
     return true;
   }
 
-  // GET /declared/:id —— 聚合声明的子项（目录的每个 slot 等）。
+  // GET /declared/:id —— 聚合投影的子项（目录的每个 slot 等）。
   if (method === 'GET' && parts.length === 2 && parts[0] === 'declared') {
     const id = decodeURIComponent(parts[1] ?? '');
-    const declaration = (deps.declared?.() ?? []).find((one) => one.id === id);
-    if (declaration === undefined) {
+    const detail = deps.declaredDetail?.(id);
+    if (detail === undefined || detail.view.origin === 'task') {
       fail(req, res, 404, 'not-found', `没有内置任务 ${id}。`);
       return true;
     }
-    write(req, res, 200, { ok: true, value: detailOf(declaration) });
+    write(req, res, 200, { ok: true, value: declaredDetailOf(detail) });
+    return true;
+  }
+
+  if (service === undefined) {
+    fail(req, res, 503, 'storage-unavailable', '自动化任务存储尚未就绪。');
     return true;
   }
 
