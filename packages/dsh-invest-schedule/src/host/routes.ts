@@ -19,8 +19,9 @@
 
 import type { ScheduleService, ScheduleErrorCode } from './service.ts';
 import { detailOf, summaryOf, type ScheduleDeclaration } from './declared.ts';
+import { ruleInputOf } from './rule-input.ts';
 import { SCHEDULE_ROUTE_PREFIX } from '../shared/schedule.ts';
-import type { CreateScheduleInput, ScheduleFilter, ScheduleTiming, UpdateSchedulePatch } from '../shared/schedule.ts';
+import type { CreateScheduleInput, ScheduleFilter, ScheduleRuleInput, UpdateSchedulePatch } from '../shared/schedule.ts';
 
 export { SCHEDULE_ROUTE_PREFIX };
 
@@ -208,28 +209,12 @@ function recordField(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-/** timing 的结构收窄;表达式本身由服务侧的时间工具校验。 */
-function timingField(value: unknown): ScheduleTiming | undefined {
-  const record = recordField(value);
-  if (record === undefined) return undefined;
-  if (record['kind'] === 'cron') {
-    const expression = stringField(record['expression']);
-    const timeZone = stringField(record['timeZone']);
-    return expression === undefined || timeZone === undefined ? undefined : { kind: 'cron', expression, timeZone };
-  }
-  if (record['kind'] === 'rrule') {
-    const rrule = stringField(record['rrule']);
-    return rrule === undefined ? undefined : { kind: 'rrule', rrule };
-  }
-  return undefined;
-}
-
 /** 把请求体收窄成创建输入。 */
 function createInputOf(body: Record<string, unknown>): CreateScheduleInput | undefined {
   const title = stringField(body['title']);
   const handler = stringField(body['handler']);
   const workspace = stringField(body['workspace']);
-  const timing = timingField(body['timing']);
+  const timing = ruleInputOf(body['timing']);
   if (title === undefined || handler === undefined || workspace === undefined || timing === undefined) return undefined;
   return {
     title,
@@ -248,7 +233,7 @@ function patchOf(body: Record<string, unknown>): UpdateSchedulePatch {
     ...(stringField(source['title']) === undefined ? {} : { title: stringField(source['title']) }),
     ...(stringField(source['handler']) === undefined ? {} : { handler: stringField(source['handler']) }),
     ...(recordField(source['payload']) === undefined ? {} : { payload: recordField(source['payload']) }),
-    ...(timingField(source['timing']) === undefined ? {} : { timing: timingField(source['timing']) }),
+    ...(ruleInputOf(source['timing']) === undefined ? {} : { timing: ruleInputOf(source['timing']) }),
   };
 }
 

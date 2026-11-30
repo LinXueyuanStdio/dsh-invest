@@ -14,7 +14,9 @@ DSH 插件：invest 的**自动化任务**。到点运行一个具名处理器�
 
 ## 语义
 
-- 时间规则：五字段 Cron + 显式 IANA 时区，或两行 `DTSTART`/`RRULE`。两者都保留权威
+- 时间规则输入共六种：`cron`、`rrule`、`once`、`every`、`daily`、`weekly`。
+  存储与引擎仍只认 `cron` / `rrule`：`daily` / `weekly` 折成等价 cron，`once` 折成
+  `FREQ=DAILY;COUNT=1`，`every` 折成 `FREQ=MINUTELY;INTERVAL=…`。两者都保留权威
   表达式与已提交的 `scheduledAt`；等价编辑不移动发生时点。
 - 重启或错过窗口只补跑最近一次；处理器必须幂等。
 - 同一任务同时只跑一个实例；单次执行 60 秒上限。
@@ -44,13 +46,28 @@ DSH 插件：invest 的**自动化任务**。到点运行一个具名处理器�
 
 ## 动作
 
-`schedule.list`、`schedule.pause`、`schedule.resume`、`schedule.run`、
+`schedule.list`、`schedule.create`、`schedule.pause`、`schedule.resume`、`schedule.run`、
 `schedule.lastResult` 注册进核心的 `investActions`。
 
 ## 路由
 
 `/dsh-invest-schedule/*`（loopback）：`GET/POST /tasks`、`GET/PATCH/DELETE /tasks/:id`、
 `POST /tasks/:id/{run,pause,resume}`、`GET /events`（SSE）、`GET /status`。
+
+## 服务面
+
+`ctx.investSchedule` 与任务/声明共享同一份状态：
+
+| 方法 | 用途 |
+|---|---|
+| `registerHandler(id, handler, { title })` | 注册处理器；`title` 是界面展示名 |
+| `create` / `update` / `pause` / `resume` / `remove` / `runNow` | 任务读写 |
+| `list` / `view` / `runs` | 只读投影 |
+| `handlers` / `declarations` | 可选处理器与内置声明 |
+| `subscribe(listener)` | 任务或声明变化；同一拍合并成一次通知 |
+
+宿主侧消费者声明 `export const inject = ['investSchedule']`，即可在
+`apply(ctx: InvestScheduleHostCtx)` 里直接 `ctx.investSchedule`。
 
 ## 声明内置任务
 

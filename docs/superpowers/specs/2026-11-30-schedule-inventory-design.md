@@ -335,3 +335,41 @@ ctx.inject(['investSchedule'], (injected) => {
   `LakeRuntime.schedule()`、`MarketWatch.status()`、`TradingRuntime.samplerStatus()`，
   core 各自聚合一条声明。
 - 仍待做：引擎侧的归属清理（插件卸载后遗留任务）、`schedule.create` 动作。
+
+## 13 · 服务面与时间规则（2026-11-30 之后）
+
+### 服务面
+
+`ctx.investSchedule` 补齐为可独立消费的服务面：
+
+| 方法 | 说明 |
+|---|---|
+| `registerHandler(id, handler, { title })` | 处理器可带展示名 |
+| `create` / `update` / `pause` / `resume` / `remove` / `runNow` | 任务读写 |
+| `list` / `view` / `runs` | 只读投影 |
+| `handlers` / `declarations` | 可选处理器与内置声明 |
+| `subscribe(listener)` | 任务/声明变化；同一拍合并成一次通知 |
+
+应用插件的直接用法是 `export const inject = ['investSchedule']` +
+`apply(ctx: InvestScheduleHostCtx)`，与 DSH 的 `ctx.schedule` 同形。core 的 catalog 仍走
+`ctx.inject(['investSchedule'], ...)`，因为 schedule 是可选插件。
+
+### 时间规则
+
+输入接受六种：`cron` / `rrule` / `once` / `every` / `daily` / `weekly`。存储与引擎仍只有
+`cron` / `rrule`：
+
+| 输入 | 规范化 |
+|---|---|
+| `daily { time, timeZone }` | `${m} ${h} * * *` + 时区 |
+| `weekly { time, weekdays, timeZone }` | `${m} ${h} * * ${days}` + 时区 |
+| `once { at }` | `DTSTART:<at>\nRRULE:FREQ=DAILY;COUNT=1` |
+| `every { everyMs, anchor }` | `DTSTART:<anchor>\nRRULE:FREQ=MINUTELY;INTERVAL=<minutes>` |
+
+`everyMs` 取整分钟（1 分钟..24 小时）。这样老记录、老客户端与引擎都不需要第三种时间类型；
+`normalizeTiming` 在写入前校验并规范化，`firstFutureOccurrence` / `nextAfter` 仍只处理
+cron/rrule。动作新增 `schedule.create`，agent 可以直接建六种规则。
+
+**仍差 UI**：`schedule-page.tsx` 的表单目前只暴露 cron/rrule。该文件正被另一条工作流重写，
+本次没有改它；表单接六种输入需要在那次重写落定后补，`Draft` 也要从 `cron|rrule` 扩成
+六种输入。

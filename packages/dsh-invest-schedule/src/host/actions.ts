@@ -9,6 +9,7 @@
 
 import type { ActionRegistry, InvestAction } from 'dsh-invest';
 import type { ScheduleService, ScheduleErrorCode } from './service.ts';
+import { ruleInputOf } from './rule-input.ts';
 import type { ScheduleFilter } from '../shared/schedule.ts';
 
 /** 能原样交给核心的动作码。 */
@@ -133,6 +134,41 @@ export function registerScheduleActions(registry: ActionRegistry, service: Sched
         : 'all';
       const search = typeof source['search'] === 'string' ? source['search'] : '';
       return { tasks: service.list({ status: filter, search }) };
+    },
+  });
+
+  add({
+    ...actionMeta('schedule.create', 'Create a scheduled invest handler', 'mutable'),
+    args: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'Task title (1..120 chars)' },
+        handler: { type: 'string', description: 'Registered handler id' },
+        workspace: { type: 'string', description: 'Absolute workspace path' },
+        payload: { type: 'object', description: 'Handler-specific JSON' },
+        timing: {
+          type: 'object',
+          description: 'cron | rrule | once | every | daily | weekly',
+        },
+      },
+      required: ['title', 'handler', 'workspace', 'timing'],
+    },
+    async run(args: unknown): Promise<unknown> {
+      if (typeof args !== 'object' || args === null || Array.isArray(args)) {
+        throw new ScheduleActionError('bad-args', 'args must be an object');
+      }
+      const source = args as Record<string, unknown>;
+      const title = typeof source['title'] === 'string' ? source['title'] : '';
+      const handler = typeof source['handler'] === 'string' ? source['handler'] : '';
+      const workspace = typeof source['workspace'] === 'string' ? source['workspace'] : '';
+      const timing = ruleInputOf(source['timing']);
+      if (title.trim() === '' || handler.trim() === '' || workspace.trim() === '' || timing === undefined) {
+        throw new ScheduleActionError('bad-args', 'title / handler / workspace / timing 都必填');
+      }
+      const payload = typeof source['payload'] === 'object' && source['payload'] !== null && !Array.isArray(source['payload'])
+        ? source['payload'] as Record<string, unknown>
+        : {};
+      return settled(await service.create({ title, handler, workspace, timing, payload }));
     },
   });
 

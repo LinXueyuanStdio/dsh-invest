@@ -12,7 +12,7 @@
 
 import { Cron, RRule } from '@deepseek-ai/dsh-util-time';
 import type { RecurrenceOccurrence } from '@deepseek-ai/dsh-util-time';
-import type { ScheduleTiming } from '../shared/schedule.ts';
+import type { ScheduleRuleInput, ScheduleTiming } from '../shared/schedule.ts';
 
 /** 求值失败的类型;调用方把它折成 `invalid-input` 或 `no-future-occurrence`。 */
 export class TimingError extends Error {
@@ -56,16 +56,82 @@ export function parseTiming(timing: ScheduleTiming): ParsedRule {
   return { kind: 'rrule', rule: result.rule };
 }
 
+/** `YYYYMMDDTHHMMSSZ`；RRULE 的 DTSTART 只到秒。 */
+function basicUtc(epoch: number): string {
+  const iso = new Date(epoch).toISOString();
+  const digits = iso.slice(0, 19).replace(/[-:]/g, '');
+  if (!/^\d{8}T\d{6}$/.test(digits)) throw new TimingError('invalid', `unusable instant ${iso}`);
+  return digits;
+}
+
+/** 解析一个规范 UTC 时刻；不合法时抛 `invalid`。 */
+function instantEpoch(value: string, field: string): number {
+  const at = Date.parse(value);
+  if (!Number.isFinite(at) || at < 0) throw new TimingError('invalid', `${field} 必须是规范 UTC 时刻`);
+  return at;
+}
+
+/** `HH:mm` → cron 的分钟/小时字段。 */
+function clockFields(time: string): { minute: number; hour: number } {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(time);
+  if (match === null) throw new TimingError('invalid', 'time 必须是 HH:mm');
+  return { hour: Number(match[1]), minute: Number(match[2]) };
+}
+
+/** 星期去重并排序；0=周日。 */
+function weekdayFields(weekdays: readonly number[]): string {
+  const days = [...new Set(weekdays)];
+  if (days.length === 0 || days.length > 7 || days.some((day) => !Number.isInteger(day) || day < 0 || day > 6)) {
+    throw new TimingError('invalid', 'weekdays 必须是 0..6 且至少一个');
+  }
+  return days.sort((left, right) => left - right).join(',');
+}
+
 /**
- * 把规则规范化为宿主时间工具的权威文本;等价写法(前导零、空白)因此得到同一个键。
- * @param timing - 已校验的时间规则。
- * @returns 规范化后的规则;cron 保留传入的时区别名,rrule 使用解析器的两行文本。
+ * 把新建/编辑输入规范化成存储规则。
+ *
+ * 存储只有 cron 与 rrule 两种：`daily` / `weekly` 折成等价 cron；`once` 折成
+ * `FREQ=DAILY;COUNT=1`；`every` 折成 `FREQ=MINUTELY;INTERVAL=…`。这样老记录、
+ * 老客户端与引擎都不需要第三种时间类型。
+ * @param input - 用户输入的规则。
+ * @returns 规范化后的存储规则。
  */
-export function normalizeTiming(timing: ScheduleTiming): ScheduleTiming {
-  const parsed = parseTiming(timing);
-  return timing.kind === 'cron'
-    ? { kind: 'cron', expression: parsed.rule.expression, timeZone: timing.timeZone }
-    : { kind: 'rrule', rrule: parsed.rule.expression };
+export function normalizeTiming(input: ScheduleRuleInput): ScheduleTiming {
+  if (input.kind === 'cron' || input.kind === 'rrule') {
+    const parsed = parseTiming(input);
+    return input.kind === 'cron'
+      ? { kind: 'cron', expression: parsed.rule.expression, timeZone: input.timeZone }
+      : { kind: 'rrule', rrule: parsed.rule.expression };
+  }
+  if (input.kind === 'once') {
+    const at = instantEpoch(input.at, 'at');
+    const timing: ScheduleTiming = {
+      kind: 'rrule',
+      rrule: `DTSTART:${basicUtc(at)}Z\nRRULE:FREQ=DAILY;COUNT=1`,
+    };
+    parseTiming(timing);
+    return timing;
+  }
+  if (input.kind === 'every') {
+    if (!Number.isInteger(input.everyMs) || input.everyMs < 60_000 || input.everyMs > 86_400_000
+      || input.everyMs % 60_000 !== 0) {
+      throw new TimingError('invalid', 'everyMs 必须是 1 分钟到 24 小时的整分钟');
+    }
+    const anchor = instantEpoch(input.anchor, 'anchor');
+    const timing: ScheduleTiming = {
+      kind: 'rrule',
+      rrule: `DTSTART:${basicUtc(anchor)}Z\nRRULE:FREQ=MINUTELY;INTERVAL=${String(input.everyMs / 60_000)}`,
+    };
+    parseTiming(timing);
+    return timing;
+  }
+  const { minute, hour } = clockFields(input.time);
+  const expression = input.kind === 'daily'
+    ? `${String(minute)} ${String(hour)} * * *`
+    : `${String(minute)} ${String(hour)} * * ${weekdayFields(input.weekdays)}`;
+  const timing: ScheduleTiming = { kind: 'cron', expression, timeZone: input.timeZone };
+  parseTiming(timing);
+  return timing;
 }
 
 /**

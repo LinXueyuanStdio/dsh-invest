@@ -343,3 +343,15 @@ describe('ScheduleService：补跑、单实例与退避', () => {
     await service.dispose();
   });
 });
+
+describe('处理器注册面', () => {
+  it('注册时可带展示名，撤销后一起消失', () => {
+    const clock = new FakeClock(0);
+    const { service } = makeService({ clock });
+    const dispose = service.registerHandler('acme.sync', () => undefined, '夜间同步');
+    expect(service.handlersList()).toContainEqual({ id: 'acme.sync', label: '夜间同步' });
+    dispose();
+    expect(service.handlersList().some((handler) => handler.id === 'acme.sync')).toBe(false);
+    void service.dispose();
+  });
+});
