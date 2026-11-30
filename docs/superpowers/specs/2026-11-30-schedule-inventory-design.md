@@ -317,3 +317,17 @@ ctx.inject(['investSchedule'], (injected) => {
   等有第二个消费者再定。
 - **Q6 宿主页**：`ui-schedule` 至今没有行级 slot（设计稿 §5 的结论仍成立）；本设计只解决
   我们自己的页面，不改宿主页。
+
+## 12 · 实现状态（2026-11-30，P0）
+
+- `investSchedule.declare(declaration)`：本包 host 半的内存注册表，同 id 抛错、撤销按
+  身份检查、注册/撤销/清空都通知；不是 core 的注册表。
+- `GET /dsh-invest-schedule/tasks` 多返回 `declared`（不含 children）；新增
+  `GET /declared/:id` 展开子项。`declare` 的增删经同一条 SSE 通知页面。
+- 页面新增「应用内置」分节与只读详情：状态、节奏、下次、上次结果、子项表；
+  每分钟重读一次（`nextAt` / `lastRun` 由 owner 现算，不走本包 domain 的变更事件）。
+- catalog：`host/catalog/schedule.ts` 聚合成一条 `core:catalog:refresh`，子项是每个
+  market slot。core 在 catalog 装配后 `ctx.inject(['investSchedule'], ...)` 可选声明；
+  没装本包时注入不触发，刷新照常。
+- 测试：注册表/投影/路由单测、页面渲染与详情展开、catalog 声明的状态与子项。
+- P1（执行会话时钟、行情湖）与引擎归属清理仍未做。
