@@ -82,8 +82,7 @@ import { createIndicatorEngineRegistry } from './shared/indicator/registry.ts';
 import type { FeedErrorCode, HostFeed } from './host/feed/index.ts';
 import { HTTP_ROUTE_INDEX } from './generated/http-route-index.ts';
 import { handleBarsRoute } from './host/feed/route.ts';
-import { createCatalogIndex } from './host/catalog/index.ts';
-import { createCatalogWarmer } from './host/catalog/warm.ts';
+import { createCatalogService, type CatalogService } from './host/catalog/service.ts';
 import { handleCatalogRoute, type CatalogRouteDeps } from './host/catalog/routes.ts';
 import { trafficTotal } from './host/feed/meter.ts';
 import { createInvestDirectory, type InvestDirectory } from './host/invest/directory.ts';
@@ -162,6 +161,7 @@ import { createKindRegistry } from './host/mux/kinds/index.ts';
 import { createMarketPlanners, MARKET_KIND_INFOS, type MarketKindId } from './host/mux/kinds/market.ts';
 import { createPrivatePlanners, PRIVATE_KIND_INFOS, type PrivateKindId } from './host/mux/kinds/private.ts';
 import { createDatasetPlanner } from './host/mux/kinds/dataset.ts';
+import { createCatalogPlanner } from './host/mux/kinds/catalog.ts';
 import { createDetailPlanner } from './host/mux/kinds/detail.ts';
 import { createExecutorPlanners, EXECUTOR_KIND_INFOS } from './host/mux/kinds/executor.ts';
 import { createQuotesPlanner, QUOTES_KIND_INFO } from './host/mux/kinds/quotes.ts';
@@ -2915,6 +2915,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   let executorSinkForManifests: ((factory: ExecutorFactory) => () => void) | undefined;
   let exchangeSinkForManifests: ((adapter: ExchangeAdapter) => () => void) | undefined;
   let investRuntime: InvestRuntime;
+  let catalogService: CatalogService | undefined;
   /*
    * 注册运行时与 Hub 互相需要、但构造有先后：运行时先建，Hub 要读它的 stream 切面；
    * Hub 又要能在 venue 卸载时关 slot。用一个可后填的钩子解开这个环，而不是把
@@ -2965,6 +2966,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       if (lakeVenuesForManifests === undefined) throw new Error('lake 注册面尚未就绪');
       return lakeVenuesForManifests(factory);
     },
+    catalogSink: (registration) => catalogService?.registerVenue(registration) ?? (() => { /* 目录服务尚未就绪 */ }),
     executorSink: (factory) => {
       if (executorSinkForManifests === undefined) throw new Error('执行器注册面尚未就绪');
       return executorSinkForManifests(factory);
@@ -4784,19 +4786,25 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 标的目录索引:全局缓存(不是用户数据),懒开库。预热按请求的工作区取行情面,
    * 但写进同一份索引 —— 目录是交易所的公开事实,不该每个工作区各存一遍。
    */
-  const catalogIndex = createCatalogIndex({
+  const service = createCatalogService({
     file: join(globalCacheDir(), 'catalog.sqlite'),
+    archiveFile: join(globalCacheDir(), 'catalog-archive.sqlite'),
+    fetchJsonFor: (hints) => runtime.fetchJson(hints),
+    lakeIndex: async (key) => {
+      const reader = lakeReader;
+      if (reader?.instruments === undefined) return undefined;
+      try {
+        return await reader.instruments(key.venue, key.marketType);
+      } catch {
+        return undefined;
+      }
+    },
     warn: (message) => log.warn(message),
   });
-  const catalogWarmer = createCatalogWarmer({
-    index: catalogIndex,
-    warn: (message) => log.warn(message),
-  });
-  const catalogFor = (hints: WorkspaceHints): CatalogRouteDeps => ({
-    index: catalogIndex,
-    warmer: catalogWarmer,
-    feed: () => routerFeedFor(hints),
-  });
+  catalogService = service;
+  service.start();
+  disposers.push(() => { service.close(); });
+  const catalogFor = (_hints: WorkspaceHints): CatalogRouteDeps => ({ service });
   openHubSocket = async (url, opts) => {
     let proxy: ProxySettings = { enabled: false, url: '' };
     try {
@@ -5386,6 +5394,16 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
                 version: 1,
               },
               plan: datasetPlanner,
+            },
+            {
+              info: {
+                id: 'catalog',
+                title: { zh: '标的目录', en: 'Catalog' },
+                key: 'params',
+                delivery: 'latest',
+                version: 1,
+              },
+              plan: createCatalogPlanner({ service }),
             },
             {
               info: {
