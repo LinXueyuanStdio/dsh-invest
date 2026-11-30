@@ -67,12 +67,28 @@ export interface SymbolRow {
 }
 
 /**
+ * 标的判定的请求侧上下文。
+ *
+ * 目录行与请求能给出的身份不止 ticker：市场键能分开同符号的 spot / perp，资产
+ * 类别能分开同名的股票与指数。把它们带到这里，语法谓词才不必靠字符形状猜。
+ */
+export interface SymbolMatchContext {
+  /** 请求显式指定的市场键；缺省时由 ticker 前缀或唯一市场推。 */
+  readonly market?: MarketKey;
+  /** 目录行的资产类别 / 市场类型（`equity` / `prediction` / `forex` …）。 */
+  readonly type?: string;
+}
+
+/**
  * 标的语法：显式枚举，或一个纯谓词。
  *
  * 长尾交易所的符号不可能全量枚举，所以允许 `matches`；它必须是纯函数（注册期会
- * 抽样调用），不得打网络。
+ * 抽样调用），不得打网络。`context` 是请求侧已经知道的身份，缺席时谓词仍要能
+ * 单凭 ticker 回答。
  */
-export type SymbolGrammar = readonly string[] | { readonly matches: (symbol: string) => boolean };
+export type SymbolGrammar =
+  | readonly string[]
+  | { readonly matches: (symbol: string, context?: SymbolMatchContext) => boolean };
 
 /** 一个市场的声明。 */
 export interface MarketDecl {

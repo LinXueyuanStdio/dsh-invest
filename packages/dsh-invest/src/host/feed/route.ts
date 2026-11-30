@@ -248,6 +248,8 @@ export async function handleBarsRoute(
      */
     const market = (params.get('market') ?? '').trim();
     if (market !== '') query.market = market;
+    const type = (params.get('type') ?? '').trim();
+    if (type !== '') query.type = type;
 
     const result = await feed.bars(query);
     sendJson(res, 200, result);

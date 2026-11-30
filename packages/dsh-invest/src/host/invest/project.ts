@@ -18,7 +18,7 @@ import { createWebSocketOpener } from '../feed/ws.ts';
 import { InvestError } from '../../shared/invest/errors.ts';
 import { marketKey, type Adjust } from '../../shared/invest/identity.ts';
 import { projectVenueInfo } from '../../shared/invest/projection.ts';
-import type { MarketDecl, SymbolRow, VenueManifest } from '../../shared/invest/manifest.ts';
+import type { MarketDecl, SymbolMatchContext, SymbolRow, VenueManifest } from '../../shared/invest/manifest.ts';
 import { timeframeOfVela, velaTimeframe } from '../../shared/invest/timeframe.ts';
 import type { VenueReadHooks } from './venue-health.ts';
 
@@ -41,9 +41,9 @@ const LAKE_TIMEFRAME_OF: Readonly<Record<string, string>> = {
 type LegacyPorts = { readonly fetchJson: FetchJson };
 
 /** 一个市场的标的判定（`Venue.accepts` 的来源）。 */
-function matcherOf(market: MarketDecl): (ticker: string) => boolean {
+function matcherOf(market: MarketDecl): (ticker: string, context?: SymbolMatchContext) => boolean {
   const grammar = market.symbols;
-  if ('matches' in grammar) return (ticker) => grammar.matches(ticker);
+  if ('matches' in grammar) return (ticker, context) => grammar.matches(ticker, context);
   const allowed = new Set(grammar);
   return (ticker) => allowed.has(ticker);
 }
@@ -242,15 +242,15 @@ export function projectVenue(manifest: VenueManifest, hooks?: VenueReadHooks): V
     maxLimit: history?.caps.pageSize ?? 5000,
     notCoveredStatus: history?.caps.notCoveredStatus ?? [],
     ...(clock === undefined ? {} : { clock }),
-    accepts: (ticker) => entries.some((entry) => entry.matcher(ticker)),
-    marketOf: (ticker) => {
-      const matches = entries.filter((entry) => entry.matcher(ticker));
+    accepts: (ticker, context) => entries.some((entry) => entry.matcher(ticker, context)),
+    marketOf: (ticker, context) => {
+      const matches = entries.filter((entry) => entry.matcher(ticker, context));
       return matches.length === 1 ? matches[0]!.id : undefined;
     },
     ...(history === undefined || !historyEnabled
       ? {}
       : {
-        bars: async (query: { ticker: string; market?: string; timeframe: string; from?: number; to?: number; limit?: number; session?: 'regular' | 'extended'; credentials?: Readonly<Record<string, string>> }, ports: LegacyPorts) => {
+        bars: async (query: { ticker: string; market?: string; type?: string; timeframe: string; from?: number; to?: number; limit?: number; session?: 'regular' | 'extended'; credentials?: Readonly<Record<string, string>> }, ports: LegacyPorts) => {
           const timeframe = timeframeOfVela(query.timeframe);
           if (timeframe === undefined) {
             throw new FeedError('bad-args', `不支持的周期 ${String(query.timeframe)}`);
@@ -260,14 +260,15 @@ export function projectVenue(manifest: VenueManifest, hooks?: VenueReadHooks): V
            * 绝不按「第一个匹配」猜：spot 与 USDM 的 BTCUSDT 是两个市场，猜错会
            * 把现货价画进永续图（而且往往看不出来）。
            */
-          const matches = entries.filter((entry) => entry.matcher(query.ticker));
+          const context: SymbolMatchContext = { ...(query.market === undefined ? {} : { market: query.market }), ...(query.type === undefined ? {} : { type: query.type }) };
+          const matches = entries.filter((entry) => entry.matcher(query.ticker, context));
           const explicit = query.market === undefined
             ? undefined
             : entries.find((entry) => entry.id === query.market);
           if (query.market !== undefined && explicit === undefined) {
             throw new FeedError('not-covered', `${manifest.id} 没有市场 ${query.market}`);
           }
-          if (explicit !== undefined && !explicit.matcher(query.ticker)) {
+          if (explicit !== undefined && !explicit.matcher(query.ticker, { ...context, market: explicit.id })) {
             throw new FeedError('not-covered', `${query.ticker} 不在 ${manifest.id} 的市场 ${explicit.id} 里`);
           }
           const defaulted = matches.length > 1 && manifest.defaultMarket !== undefined

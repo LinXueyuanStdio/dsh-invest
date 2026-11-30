@@ -22,6 +22,7 @@ import { GENERIC_TIMEFRAMES } from '../../shared/sources.ts';
 import type { ProviderVenueCapabilities, VenueClock } from '../../shared/venue-clock.ts';
 import type { VenueCaps } from '../../shared/invest/projection.ts';
 import type { MarketKey } from '../../shared/invest/identity.ts';
+import type { SymbolMatchContext } from '../../shared/invest/manifest.ts';
 import type { FeedBar, FetchJson, VenueSymbol } from './index.ts';
 
 /** 一次上游请求的初始化面(`fetch` 的子集)。 */
@@ -36,6 +37,8 @@ export interface VenueQuery {
   readonly ticker: string;
   /** manifest 的市场键；多市场 venue 用它选市场（缺省按 ticker 唯一匹配）。 */
   readonly market?: string;
+  /** 目录行的资产类别 / 市场类型；语法谓词用它补 ticker 之外的判别。 */
+  readonly type?: string;
   readonly timeframe: string;
   readonly from: number;
   readonly to: number;
@@ -200,9 +203,9 @@ export interface Venue {
    * 「上游挂了」。`false` 折成 `not-covered`;抛错也按 `false` 处理 —— 插件
    * 自己的 bug 不该把路由打成 500。
    */
-  accepts?(ticker: string): boolean;
+  accepts?(ticker: string, context?: SymbolMatchContext): boolean;
   /** 按 ticker 的唯一市场匹配返回规范 marketKey；多匹配/无匹配时 undefined。 */
-  marketOf?(ticker: string): string | undefined;
+  marketOf?(ticker: string, context?: SymbolMatchContext): string | undefined;
   /**
    * 构造上游请求。参数由 HostFeed 校验过。
    *

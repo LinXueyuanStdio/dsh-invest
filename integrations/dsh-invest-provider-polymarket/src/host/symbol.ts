@@ -8,6 +8,7 @@
  * @module dsh-invest-provider-polymarket/host/symbol
  */
 
+import type { SymbolMatchContext } from 'dsh-invest';
 import { TICKER_PATTERN } from '../shared/descriptor.ts';
 
 /** ticker 拆出的两段。 */
@@ -59,6 +60,7 @@ export function tickerOf(marketId: string, outcomeIndex: number): string {
  * @param symbol - 待判定的 ticker。
  * @returns 认得出时为 true。
  */
-export function acceptsPolymarketTicker(symbol: string): boolean {
+export function acceptsPolymarketTicker(symbol: string, context?: SymbolMatchContext): boolean {
+  if (context?.type !== undefined && context.type.trim().toLowerCase() !== 'prediction') return false;
   return parseTicker(symbol) !== undefined;
 }

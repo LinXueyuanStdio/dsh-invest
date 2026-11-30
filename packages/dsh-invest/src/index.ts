@@ -441,7 +441,7 @@ export type {
   VenueManifest, MarketDecl, Facets, CatalogFacet, HistoryFacet, SnapshotFacet, DetailFacet, QuoteFacet, LakeFacet, LakeCaps, ExecutionFacet,
   CatalogCaps, HistoryCaps, SnapshotCaps, SnapshotTicker, SnapshotPage,
   HistoryQuery, BarPage as InvestBarPage,
-  SymbolRow, SymbolGrammar, EgressPort, SocketLike, VenueInfo, MarketInfo, VenueCaps, CapabilityQuery,
+  SymbolRow, SymbolGrammar, SymbolMatchContext, EgressPort, SocketLike, VenueInfo, MarketInfo, VenueCaps, CapabilityQuery,
   VenueId, MarketFamily, ContractSpec, InstrumentRef, SeriesKey, MarketKey,
 } from './shared/invest/index.ts';
 export type { InvestRuntime, InvestSeam, InvestStats, VenueHandle, InvestHostCtx } from './host/invest/runtime.ts';

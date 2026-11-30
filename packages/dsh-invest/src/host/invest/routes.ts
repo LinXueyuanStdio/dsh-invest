@@ -77,6 +77,8 @@ function stringParam(params: URLSearchParams, name: string): string | undefined 
 
 interface ParsedSeries {
   readonly instrument: string;
+  readonly market?: string;
+  readonly type?: string;
   readonly timeframe: string;
   readonly from?: number;
   readonly to?: number;
@@ -94,6 +96,8 @@ interface ParsedSeries {
  */
 function seriesParams(params: URLSearchParams): { ok: true; value: ParsedSeries } | { ok: false; message: string } {
   const instrument = stringParam(params, 'instrument');
+  const market = stringParam(params, 'market');
+  const type = stringParam(params, 'type');
   const timeframe = stringParam(params, 'timeframe');
   if (instrument === undefined || timeframe === undefined) {
     return { ok: false, message: 'instrument 与 timeframe 必填' };
@@ -115,6 +119,8 @@ function seriesParams(params: URLSearchParams): { ok: true; value: ParsedSeries 
     ok: true,
     value: {
       instrument,
+      ...(market === undefined ? {} : { market }),
+      ...(type === undefined ? {} : { type }),
       timeframe,
       ...(from === undefined ? {} : { from }),
       ...(to === undefined ? {} : { to }),

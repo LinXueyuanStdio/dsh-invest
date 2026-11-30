@@ -148,6 +148,23 @@ describe('URL 与查询参数', () => {
     expect(url.searchParams.get('session')).toBe('extended');
   });
 
+  it('getSymbolInfo 缓存的市场键与类型会随 getBars 带上', async () => {
+    const calls: Call[] = [];
+    const fetchImpl: FetchLike = async (url) => {
+      calls.push({ url });
+      const body = new URL(url, 'http://localhost').pathname.endsWith('/symbol')
+        ? { ticker: 'BTCUSDT', type: 'crypto', market: 'spot' }
+        : { ok: true, data: { bars: SUCCESS.bars }, asOf: SUCCESS.asOf };
+      return { ok: true, status: 200, async json() { return body; } };
+    };
+    const provider = createHostProvider('binance', fetchImpl, { router: true });
+    await provider.getSymbolInfo!('BTCUSDT');
+    await provider.getBars('BTCUSDT', '60', {});
+    const url = new URL(calls[1]?.url ?? '', 'http://localhost');
+    expect(url.searchParams.get('market')).toBe('spot');
+    expect(url.searchParams.get('type')).toBe('crypto');
+  });
+
   it('limit 不合法时收成至少 1 根(路由不接受 0/负数)', async () => {
     const { fetchImpl, calls } = stubFetch({ body: SUCCESS });
     await createHostProvider('binance', fetchImpl).getBars('BTCUSDT', '60', { limit: 0 });

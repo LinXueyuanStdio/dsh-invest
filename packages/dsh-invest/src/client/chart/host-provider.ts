@@ -596,6 +596,15 @@ export function createHostProvider(
   let symbolsInFlight: Promise<SymbolDescriptor[]> | undefined;
   /** 逐标的能力缓存：`capabilitiesFor` 是同步的，只能读 `getSymbolInfo` 时存下的值。 */
   const symbolCapabilities = new Map<string, ProviderVenueCapabilities>();
+  /** 目录行给出的市场键与类型；取数时随请求带回，让候选匹配不必只看 ticker。 */
+  const symbolMeta = new Map<string, { readonly market?: string; readonly type?: string }>();
+
+  /** 把目录行缓存的市场键与类型写进请求；没有就保持旧行为。 */
+  const applySymbolMeta = (params: URLSearchParams, ticker: string): void => {
+    const meta = symbolMeta.get(ticker);
+    if (meta?.market !== undefined) params.set('market', meta.market);
+    if (meta?.type !== undefined) params.set('type', meta.type);
+  };
 
   /**
    * 读一段 K 线。
@@ -642,16 +651,21 @@ export function createHostProvider(
     if (partial) common.set('partial', '1');
 
     const url = routerPath
-      ? `${ROUTE_PREFIX}/router/history?${new URLSearchParams({
-        instrument: `${venueId}:${ticker}`,
-        timeframe: resolution,
-        ...(range.session === 'regular' || range.session === 'extended' ? { session: range.session } : {}),
-      }).toString()}&${common.toString()}`
+      ? (() => {
+        const params = new URLSearchParams({
+          instrument: `${venueId}:${ticker}`,
+          timeframe: resolution,
+          ...(range.session === 'regular' || range.session === 'extended' ? { session: range.session } : {}),
+        });
+        applySymbolMeta(params, ticker);
+        return `${ROUTE_PREFIX}/router/history?${params.toString()}&${common.toString()}`;
+      })()
       : (() => {
         const legacy = new URLSearchParams({ ticker, timeframe, limit: String(limit) });
         if (range.from !== undefined && range.from > 0) legacy.set('from', String(range.from));
         if (range.to !== undefined && range.to > 0) legacy.set('to', String(range.to));
         if (range.session === 'regular' || range.session === 'extended') legacy.set('session', range.session);
+        applySymbolMeta(legacy, ticker);
         return `${ROUTE_PREFIX}/data/${encodeURIComponent(venueId)}/bars?${legacy.toString()}`;
       })();
 
@@ -716,7 +730,17 @@ export function createHostProvider(
       if (!Array.isArray(rows)) {
         throw new Error('宿主标的列表形状不符:缺标的数组。');
       }
-      const mapped = rows.map((row, index) => symbolOf(row, index));
+      const mapped = rows.map((row, index) => {
+        const descriptor = symbolOf(row, index);
+        const raw = asRecord(row);
+        const ticker = raw?.['ticker'];
+        if (raw !== null && typeof ticker === 'string') {
+          const market = typeof raw['market'] === 'string' && raw['market'] !== '' ? raw['market'] : undefined;
+          const type = typeof raw['type'] === 'string' && raw['type'] !== '' ? raw['type'] : undefined;
+          if (market !== undefined || type !== undefined) symbolMeta.set(ticker, { market, type });
+        }
+        return descriptor;
+      });
       symbols = mapped;
       return mapped;
     })();
@@ -818,6 +842,12 @@ export function createHostProvider(
       if (!response.ok) throw new Error(errorText(body, response.status));
       const perSymbol = normalizeVenueCapabilities(body?.['capabilities']);
       if (perSymbol !== undefined) symbolCapabilities.set(ticker, perSymbol);
+      const raw = asRecord(body);
+      if (raw !== null) {
+        const market = typeof raw['market'] === 'string' && raw['market'] !== '' ? raw['market'] : undefined;
+        const type = typeof raw['type'] === 'string' && raw['type'] !== '' ? raw['type'] : undefined;
+        if (market !== undefined || type !== undefined) symbolMeta.set(ticker, { market, type });
+      }
       return symbolInfoOf(venueId, ticker, body, fallbackClock);
     },
 

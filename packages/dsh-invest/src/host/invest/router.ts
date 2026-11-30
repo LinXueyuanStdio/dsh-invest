@@ -158,16 +158,23 @@ function resolvedForVenue(
  * @returns 候选或一个失败信封。
  */
 /** 结构化入口的身份；缺 venue/ticker 时返回 undefined（走串入口）。 */
-function structuredRefOf(target: { readonly venue?: string; readonly ticker?: string; readonly market?: string }): {
+function structuredRefOf(target: {
+  readonly venue?: string;
+  readonly ticker?: string;
+  readonly market?: string;
+  readonly type?: string;
+}): {
   readonly venue: string;
   readonly ticker: string;
   readonly market?: string;
+  readonly type?: string;
 } | undefined {
   if (target.venue === undefined || target.venue === '' || target.ticker === undefined || target.ticker === '') return undefined;
   return {
     venue: target.venue,
     ticker: target.ticker,
     ...(target.market === undefined || target.market === '' ? {} : { market: target.market }),
+    ...(target.type === undefined || target.type === '' ? {} : { type: target.type }),
   };
 }
 
@@ -182,7 +189,7 @@ function instrumentOfTarget(target: { readonly instrument?: string; readonly ven
 function resolveSeriesCandidates(
   directory: InvestDirectory,
   feed: HostFeed,
-  target: { readonly instrument?: string; readonly venue?: string; readonly ticker?: string; readonly market?: string },
+  target: { readonly instrument?: string; readonly venue?: string; readonly ticker?: string; readonly market?: string; readonly type?: string },
   timeframe: string,
 ): { ok: true; value: readonly ResolvedSeries[] } | { ok: false; result: DataResult<never> } {
   const vela = velaTimeframe(timeframe as Timeframe);
@@ -212,7 +219,10 @@ function resolveSeriesCandidates(
     }));
     if (resolved.length > 0) return { ok: true, value: resolved };
   } else {
-    const venues = directory.resolveHistoryCandidates?.(instrument, vela) ?? [];
+    const venues = directory.resolveHistoryCandidates?.(instrument, vela, {
+      ...(target.market === undefined || target.market === '' ? {} : { market: target.market }),
+      ...(target.type === undefined || target.type === '' ? {} : { type: target.type }),
+    }) ?? [];
     const resolved: ResolvedSeries[] = [];
     for (const venue of venues) {
       const one = resolvedForVenue(directory, venue, instrument, timeframe, vela);
@@ -230,6 +240,8 @@ export interface SeriesQuery {
   readonly venue?: string;
   readonly ticker?: string;
   readonly market?: string;
+  /** 目录行的资产类别 / 市场类型；参与候选匹配，不参与上游请求。 */
+  readonly type?: string;
   /** 契约层周期，如 `'1d'`。 */
   readonly timeframe: string;
   readonly from?: number;
@@ -664,6 +676,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
       venue: resolved.venue.id,
       ticker: resolved.ticker,
       ...(resolved.market === undefined ? {} : { market: resolved.market }),
+      ...(q.type === undefined ? {} : { type: q.type }),
       timeframe: resolved.vela,
       ...(q.from === undefined ? {} : { from: q.from }),
       ...(q.to === undefined ? {} : { to: q.to }),
