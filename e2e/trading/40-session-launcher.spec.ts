@@ -43,7 +43,8 @@ async function createStrategy(page: import('@playwright/test').Page, name: strin
 async function openLauncher(page: import('@playwright/test').Page, name: string): Promise<void> {
   const row = page.locator('tr.dsh-invest-strategy-row').filter({ hasText: name }).first();
   await expect(row).toBeVisible({ timeout: 20_000 });
-  await row.getByRole('button', { name: /Executor Session|执行会话/ }).click();
+  // 行尾的执行会话按钮;展开按钮的 aria-label 也含「执行会话」,所以按类名取。
+  await row.locator('button.dsh-invest-strategy-session').click();
   await expect(page.locator('.dsh-invest-session-dialog')).toBeVisible({ timeout: 20_000 });
 }
 
