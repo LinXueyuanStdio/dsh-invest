@@ -229,6 +229,17 @@ describe('createExchangeService', () => {
     expect(accounts.find((account) => account.id.endsWith('-perp'))?.state).toBe('connected');
   });
 
+  it('刷新把执行器 id 对齐适配器,不留下会失效的旧 id', async () => {
+    const created = await service().create(input());
+    const perpId = created.accountIds.find((id) => id.endsWith('-perp'));
+    expect(perpId).toBeDefined();
+    await runtime.updateAccount(perpId!, { executorId: 'fake-perp-legacy' });
+
+    await service().refresh(created.id);
+    const accounts = (await runtime.accounts.read()).items;
+    expect(accounts.find((account) => account.id === perpId)?.executorId).toBe('fake-perp');
+  });
+
   it('没有凭据时明确报 secret-missing', async () => {
     const created = await service().create(input());
     fakeSecrets.delete(created.id);

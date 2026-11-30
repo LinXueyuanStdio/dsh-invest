@@ -326,7 +326,7 @@ export function createExchangeService(options: ExchangeServiceOptions): Exchange
       const nextSources = [...settings.exchangeSources];
       let revision = accounts.revision;
 
-      // 账户:可用的能力补齐卡片,已有卡只更新状态。
+      // 账户:可用的能力补齐卡片,已有卡同步状态与执行器 id。
       for (const spec of cards.accounts) {
         const accountId = accountIdOf(connection.id, spec.market);
         const existing = accounts.items.find((account) => account.id === accountId);
@@ -337,9 +337,19 @@ export function createExchangeService(options: ExchangeServiceOptions): Exchange
             const index = nextConnections.findIndex((item) => item.id === connection.id);
             if (index !== -1) nextConnections[index] = { ...updated, accountIds: [...updated.accountIds, result.id] };
           }
-        } else if (spec.state !== undefined && existing.state !== spec.state) {
-          const result = await options.runtime.updateAccount(accountId, { state: spec.state });
-          revision = result.revision;
+        } else {
+          /*
+           * 执行器 id 也归适配器派生：provider 改名后，账户卡不重探测就会永远指向一个
+           * 不再注册的 id（组合页只看到 executor-missing）。状态与 id 都变了只写一次。
+           */
+          const patch: Partial<TradingAccount> = {
+            ...(spec.state === undefined || existing.state === spec.state ? {} : { state: spec.state }),
+            ...(existing.executorId === spec.executorId ? {} : { executorId: spec.executorId }),
+          };
+          if (Object.keys(patch).length > 0) {
+            const result = await options.runtime.updateAccount(accountId, patch);
+            revision = result.revision;
+          }
         }
       }
 
