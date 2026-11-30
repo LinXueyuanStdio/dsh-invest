@@ -9,10 +9,9 @@
  */
 
 import type { BacktestBar, BacktestCostEstimate, BacktestEngineInfo, BacktestExecutorSessionInput, BacktestExecutorSessionResult } from '../shared/backtest/engines.ts';
-import type { AccountSummary, CredentialField, EquityPoint, ExecutionMode, OrderEntryType, OrderType, TimeInForce, TrailingStop, PortfolioView, ExecutorSessionExecution, CreateExecutorSessionExecution, Strategy, HoldingView, RiskLimits, RiskRuleConfig, ReconcilePolicyConfig, ExecutorSessionSummary, StrategyFileEntry, StrategyFiles, NavPoint, Allocation, TradingAccount, ExecutorSession, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
+import type { CredentialField, ExecutionMode, OrderEntryType, OrderType, TimeInForce, CreateExecutorSessionExecution, Strategy, RiskRuleConfig, ReconcilePolicyConfig, StrategyFileEntry, StrategyFiles, TradingAccount, ExecutorSession } from '../shared/trading/index.ts';
 import { normalizeSettings, type ExchangeCapabilitySettings, type ExchangeConnectionSettings, type InvestSettings, type ProviderProxySettings } from '../shared/settings.ts';
 import type { ExchangeDescriptor } from '../shared/exchanges.ts';
-import { parseAllocation as parseAllocationRecord } from '../shared/trading/allocation.ts';
 import { withSessionHeader } from './session.ts';
 import type { FetchInitLike, FetchLike, FetchResponseLike } from './shell.ts';
 
@@ -281,66 +280,6 @@ export interface ProtectiveOrderView {
 }
 
 /** 加触发器入参。 */
-export interface AddTriggerInput {
-  readonly executorSessionId: string;
-  readonly instrumentId: string;
-  readonly kind: 'price.cross' | 'pct.change';
-  readonly threshold: number;
-  readonly direction?: 'above' | 'below';
-  readonly referencePrice?: number;
-  readonly cooldownMs?: number;
-}
-
-/** 下单入参的公共字段。 */
-export interface PlaceOrderInputBase {
-  readonly executorSessionId: string;
-  readonly instrumentId: string;
-  readonly side: 'buy' | 'sell';
-  readonly qty: number;
-  readonly basis?: string;
-  /** 人读的退出计划;手动下单通常不填,agent 的 `trade.place` 会填。 */
-  readonly exitPlan?: string;
-  readonly clientOrderId?: string;
-  readonly approval?: 'allowed-once' | 'rejected' | 'unavailable';
-  readonly approvalId?: string;
-  readonly reduceOnly?: boolean;
-}
-
-/** 下单入参：`type` 是人读类型，host 折成执行意图。 */
-export type PlaceOrderInput = PlaceOrderInputBase & {
-  readonly type?: OrderEntryType;
-  readonly limitPrice?: number;
-  readonly referencePrice?: number;
-  readonly stopPrice?: number;
-  readonly timeInForce?: TimeInForce;
-  readonly postOnly?: boolean;
-  readonly trailingStop?: TrailingStop;
-};
-
-/** 待审批条目。 */
-export interface PendingApproval {
-  readonly id: string;
-  readonly executorSessionId: string;
-  readonly summary: string;
-  readonly order: {
-    readonly executorSessionId: string;
-    readonly instrumentId: string;
-    readonly side: 'buy' | 'sell';
-    readonly qty: number;
-    readonly type?: OrderEntryType;
-    readonly limitPrice?: number;
-    readonly referencePrice?: number;
-    readonly stopPrice?: number;
-    readonly timeInForce?: TimeInForce;
-    readonly postOnly?: boolean;
-    readonly trailingStop?: TrailingStop;
-    readonly clientOrderId?: string;
-    readonly basis?: string;
-  };
-  readonly createdAt: number;
-  readonly status: 'pending' | 'approved' | 'rejected';
-  readonly expiresAt: number;
-}
 
 /** 策略信号脚本的读取结果:`configured:false` 是「还没有 signal.pine」,不是失败。 */
 export type StrategySignalView =
@@ -352,14 +291,6 @@ export type StrategySignalView =
     readonly config: { readonly timeframe: string; readonly plot: string };
   };
 
-/** Executor Session 目录里的一个文件(host 侧契约的结构重述)。 */
-export interface ExecutorSessionFile {
-  readonly name: string;
-  readonly size: number;
-  /** 0 = host 没有 mtime 可报;界面画 `—`,不要当成 1970。 */
-  readonly updatedAt: number;
-}
-
 /** 交易客户端。 */
 export interface TradingApi {
   readState(): Promise<TradingState>;
@@ -370,7 +301,6 @@ export interface TradingApi {
    * 这条路由时返回 undefined；消费方**必须**保留自己的回退 —— 它只是让持仓与
    * 风控白名单对齐，不是下单的前置条件。
    */
-  instrumentIdOf?(input: { instrument: string }): Promise<string | undefined>;
   listBacktestEngines?(): Promise<readonly BacktestEngineInfo[]>;
   /** 旧 host 没有这条估算路由;消费方要判 undefined(界面画 `—`,不要填 0)。 */
   estimateBacktest?(input: { sources: string[] }): Promise<BacktestCostEstimate>;
@@ -422,65 +352,16 @@ export interface TradingApi {
   createExchange?(input: CreateExchangeInput): Promise<{ readonly connection: ExchangeConnectionSettings; readonly settings: InvestSettings; readonly exchanges: readonly ExchangeDescriptor[] }>;
   refreshExchange?(connectionId: string): Promise<{ readonly connection: ExchangeConnectionSettings; readonly settings: InvestSettings; readonly exchanges: readonly ExchangeDescriptor[] }>;
   removeExchange?(connectionId: string): Promise<{ readonly removed: boolean; readonly settings: InvestSettings; readonly exchanges: readonly ExchangeDescriptor[] }>;
-  createAccount(input: CreateAccountInput): Promise<unknown>;
-  updateAccount(accountId: string, input: UpdateAccountInput): Promise<unknown>;
-  removeAccount(accountId: string): Promise<unknown>;
-  testAccount(accountId: string): Promise<{ ok: boolean; state?: string; code?: string; message?: string }>;
-  accountPositions(accountId: string): Promise<readonly HoldingView[]>;
-  /** 账户聚合;`executorSessionId` 让 PnL 以那条 Executor Session 的初始资金为基线。 */
-  accountSummary(accountId: string, executorSessionId?: string): Promise<AccountSummary>;
-  addProtectiveOrder(input: ProtectiveOrderInput): Promise<ProtectiveOrderView>;
-  listProtectiveOrders(executorSessionId?: string): Promise<readonly ProtectiveOrderView[]>;
-  cancelProtectiveOrder(id: string): Promise<boolean>;
-  openOrders(executorSessionId: string): Promise<readonly unknown[]>;
-  /** 与交易所同步挂单的成交；旧 host 没有这个接口时调用方跳过即可。 */
-  syncOrders?(executorSessionId: string): Promise<{ readonly synced: number; readonly failures: readonly string[] }>;
-  /** 资金费率；只有衍生品账户有。旧 host 没有这个接口时调用方跳过。 */
-  cancelOrder(executorSessionId: string, clientOrderId: string): Promise<boolean>;
-  reconcileExecutorSession(executorSessionId: string): Promise<{ ok: boolean; message?: string }>;
-  resolveUnknown(executorSessionId: string, clientOrderId: string): Promise<void>;
   listRiskRules(): Promise<readonly RiskRuleInfo[]>;
   listReconcilePolicies(): Promise<readonly ReconcilePolicyInfo[]>;
-  readAudit(limit?: number): Promise<Array<Record<string, unknown>>>;
   createStrategy(input: CreateStrategyInput): Promise<unknown>;
   /** 删除一个还没有 Executor Session 的 Strategy;创建向导的回滚入口。旧 host 没有这条路由。 */
   deleteStrategy?(strategyId: string, baseRevision: number): Promise<unknown>;
   attachStrategy(strategyId: string, sessionId: string): Promise<unknown>;
   detachStrategy(strategyId: string): Promise<unknown>;
-  createExecutorSession(input: CreateExecutorSessionInput): Promise<ExecutorSession>;
-  /** 投资组合（只读派生视图）：account 切片 + strategy 切片。 */
-  readPortfolios?(): Promise<{ readonly portfolios: readonly PortfolioView[]; readonly failures: readonly { readonly id: string; readonly message: string }[] }>;
-  /** 归因表（M—N）；旧 host 没有这条路由。 */
-  readAllocations?(): Promise<{ readonly allocations: readonly Allocation[]; readonly revision: number }>;
-  writeAllocations?(allocations: readonly Allocation[], baseRevision: number): Promise<{ readonly allocations: readonly Allocation[]; readonly revision: number }>;
-  /** 策略切片的 NAV/PnL 序列；旧 host 没有这条路由。 */
-  readStrategyNav?(strategyId: string, options?: { readonly from?: number; readonly to?: number; readonly maxPoints?: number }): Promise<{ readonly strategyId: string; readonly points: readonly NavPoint[] }>;
-  /** Executor Session 的账户权益曲线(读时按需采样);旧 host 没有这条路由。 */
-  readExecutorSessionEquity?(executorSessionId: string, options?: { readonly before?: number; readonly limit?: number }): Promise<{
-    readonly executorSessionId: string;
-    readonly points: readonly EquityPoint[];
-    readonly hasMore: boolean;
-  }>;
-  startExecutorSession(executorSessionId: string, approval?: 'allowed-once' | 'rejected' | 'unavailable', riskRuleId?: string): Promise<ExecutorSession>;
-  stopExecutorSession(executorSessionId: string): Promise<ExecutorSession>;
-  placeOrder(input: PlaceOrderInput): Promise<unknown>;
-  setKillSwitch(executorSessionId: string, latched: boolean): Promise<void>;
-  readExecutorSessionReport(executorSessionId: string): Promise<Record<string, unknown>>;
-  /** 旧 host 没有这条路由，消费方要判 undefined（Executor Session 页的「找不到文件列表」不是错误）。 */
-  readExecutorSessionFiles?(executorSessionId: string): Promise<readonly ExecutorSessionFile[]>;
-  /** 旧 host 没有这条聚合路由，消费方要判 undefined。 */
-  readExecutorSessionSummaries?(ids: readonly string[]): Promise<Record<string, ExecutorSessionSummary>>;
-  listApprovals(): Promise<readonly PendingApproval[]>;
   listExecutors(): Promise<readonly ExecutorInfo[]>;
   /** 游标分页；旧 host 没有它时调用方退回 `listExecutors()`。 */
   listExecutorsPage?(options?: ExecutorPageOptions): Promise<ExecutorPageInfo>;
-  listTriggers(executorSessionId?: string): Promise<readonly TriggerSpec[]>;
-  listTriggerStates(executorSessionId?: string): Promise<readonly TriggerState[]>;
-  addTrigger(input: AddTriggerInput): Promise<TriggerSpec>;
-  removeTrigger(id: string): Promise<boolean>;
-  decideApproval(id: string, outcome: 'allowed-once' | 'rejected'): Promise<PendingApproval>;
-  cancelApproval(id: string): Promise<boolean>;
-  readExecutorSessionJournal(executorSessionId: string, kind?: 'transactions' | 'events' | 'positions' | 'audit', limit?: number, fromSeq?: number): Promise<{ records: Array<Record<string, unknown>>; lastSeq: number; badTail: boolean }>;
 }
 
 /** 构造参数。 */
@@ -517,21 +398,6 @@ function settingsOf(body: Record<string, unknown>): InvestSettings {
     throw new Error('交易所响应形状不符:缺 settings 对象。');
   }
   return normalizeSettings(settings);
-}
-
-/** 证保护单形状。 */
-function protectiveOrderOf(value: unknown): ProtectiveOrderView {
-  const entry = recordOf(value);
-  if (entry === null
-    || typeof entry['id'] !== 'string' || typeof entry['executorSessionId'] !== 'string'
-    || typeof entry['accountId'] !== 'string' || typeof entry['instrumentId'] !== 'string'
-    || entry['side'] !== 'sell' || typeof entry['qty'] !== 'number'
-    || typeof entry['triggerPrice'] !== 'number' || (entry['direction'] !== 'above' && entry['direction'] !== 'below')
-    || typeof entry['clientOrderId'] !== 'string' || typeof entry['createdAt'] !== 'number'
-    || !['armed', 'triggered', 'cancelled', 'failed'].includes(String(entry['status']))) {
-    throw new Error('保护单响应形状不符。');
-  }
-  return entry as unknown as ProtectiveOrderView;
 }
 
 /** 证一项能力;缺 id/available 的项直接丢掉。 */
@@ -693,9 +559,6 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       return body as unknown as TradingState;
     },
 
-    createAccount(input) {
-      return post('/accounts', input);
-    },
 
     async listExchanges() {
       const body = await request('/exchanges');
@@ -770,17 +633,6 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       };
     },
 
-    async instrumentIdOf(input) {
-      try {
-        const body = await request(`/instrument?instrument=${encodeURIComponent(input.instrument)}`, {}, 3_000);
-        const value = body['instrumentId'];
-        return typeof value === 'string' && value.trim() !== '' ? value : undefined;
-      } catch {
-        // 404（宿主没这条能力）/超时/形状不符都归「没有映射」：调用方回退，
-        // 这条请求不该让面板进入错误态。
-        return undefined;
-      }
-    },
 
     async listBacktestEngines() {
       const body = await request('/backtest-engines');
@@ -885,105 +737,21 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       return { path: body['path'], files };
     },
 
-    updateAccount(accountId, input) {
-      return request(`/accounts/${encodeURIComponent(accountId)}`, {
-        method: 'PATCH', body: JSON.stringify(input), headers: { 'content-type': 'application/json' },
-      });
-    },
-
-    async testAccount(accountId) {
-      const body = await request(`/accounts/${encodeURIComponent(accountId)}/test`, { method: 'POST', body: '{}', headers: { 'content-type': 'application/json' } });
-      return body as { ok: boolean; state?: string; code?: string; message?: string };
-    },
-
-    async addProtectiveOrder(input) {
-      const body = await post('/protective-orders', input);
-      return protectiveOrderOf(body['order']);
-    },
-
-    async listProtectiveOrders(executorSessionId) {
-      const body = await request(`/protective-orders${executorSessionId === undefined ? '' : `?executorSessionId=${encodeURIComponent(executorSessionId)}`}`);
-      const entries = Array.isArray(body['orders']) ? body['orders'] : [];
-      return entries.map((entry) => protectiveOrderOf(entry));
-    },
-
-    async cancelProtectiveOrder(id) {
-      const body = await request(`/protective-orders/${encodeURIComponent(id)}`, { method: 'DELETE' });
-      if (typeof body['cancelled'] !== 'boolean') throw new Error('保护单响应形状不符。');
-      return body['cancelled'];
-    },
-
-    async openOrders(executorSessionId) {
-      const body = await request(`/sessions/${encodeURIComponent(executorSessionId)}/open-orders`);
-      return Array.isArray(body['orders']) ? body['orders'] : [];
-    },
 
 
-    async syncOrders(executorSessionId) {
-      const body = await post(`/sessions/${encodeURIComponent(executorSessionId)}/sync-orders`, {});
-      const failures = Array.isArray(body['failures'])
-        ? body['failures']
-          .filter((entry): entry is Record<string, unknown> => typeof entry === 'object' && entry !== null)
-          .map((entry) => typeof entry['message'] === 'string' ? entry['message'] : 'sync failed')
-        : [];
-      return { synced: typeof body['synced'] === 'number' ? body['synced'] : 0, failures };
-    },
 
-    async resolveUnknown(executorSessionId, clientOrderId) {
-      await request(`/sessions/${encodeURIComponent(executorSessionId)}/unknown-orders/${encodeURIComponent(clientOrderId)}/resolve`, { method: 'POST' });
-    },
 
-    async reconcileExecutorSession(executorSessionId) {
-      const body = await post(`/sessions/${encodeURIComponent(executorSessionId)}/reconcile`, {});
-      return (body['result'] ?? { ok: false }) as { ok: boolean; message?: string };
-    },
 
-    async cancelOrder(executorSessionId, clientOrderId) {
-      const body = await request(`/sessions/${encodeURIComponent(executorSessionId)}/orders/${encodeURIComponent(clientOrderId)}`, { method: 'DELETE' });
-      return body['cancelled'] === true;
-    },
 
-    async accountSummary(accountId, executorSessionId) {
-      const query = executorSessionId === undefined ? '' : `?executorSessionId=${encodeURIComponent(executorSessionId)}`;
-      const body = await request(`/accounts/${encodeURIComponent(accountId)}/summary${query}`);
-      const summary = recordOf(body['summary']);
-      if (summary === null) throw new Error('账户汇总响应缺 summary。');
-      return summary as unknown as AccountSummary;
-    },
 
-    async readExecutorSessionEquity(executorSessionId, options = {}) {
-      const query = new URLSearchParams();
-      if (options.before !== undefined) query.set('before', String(options.before));
-      if (options.limit !== undefined) query.set('limit', String(options.limit));
-      const suffix = query.toString() === '' ? '' : `?${query.toString()}`;
-      const body = await request(`/sessions/${encodeURIComponent(executorSessionId)}/equity${suffix}`);
-      if (typeof body['executorSessionId'] !== 'string' || !Array.isArray(body['points'])) throw new Error('执行会话权益曲线响应形状不符。');
-      const points = body['points'].filter((entry): entry is EquityPoint => {
-        const point = recordOf(entry);
-        return point !== null
-          && typeof point['at'] === 'number'
-          && typeof point['equity'] === 'number'
-          && typeof point['cash'] === 'number'
-          && typeof point['positionsValue'] === 'number';
-      });
-      return { executorSessionId: body['executorSessionId'], points, hasMore: body['hasMore'] === true };
-    },
 
-    async accountPositions(accountId) {
-      const body = await request(`/accounts/${encodeURIComponent(accountId)}/positions`);
-      const positions = Array.isArray(body['positions']) ? body['positions'] : [];
-      return positions.filter((entry): entry is HoldingView => typeof entry === 'object' && entry !== null) as HoldingView[];
-    },
 
-    removeAccount(accountId) {
-      return request(`/accounts/${encodeURIComponent(accountId)}`, { method: 'DELETE' });
-    },
 
-    async readAudit(limit = 100) {
-      const body = await request(`/audit?limit=${limit}`);
-      const entries = Array.isArray(body['entries']) ? body['entries'] : [];
-      return entries.filter((entry): entry is Record<string, unknown> => typeof entry === 'object' && entry !== null && !Array.isArray(entry));
-    },
+
+
+
+
+
 
     createStrategy(input) {
       return post('/strategies', input);
@@ -1002,87 +770,14 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       return post(`/strategies/${encodeURIComponent(strategyId)}/detach`, {});
     },
 
-    async createExecutorSession(input) {
-      return sessionOf(await post('/sessions', input));
-    },
 
-    async readPortfolios() {
-      const body = await request('/portfolios');
-      if (!Array.isArray(body['portfolios'])) throw new Error('组合响应形状不符。');
-      const failures = Array.isArray(body['failures'])
-        ? body['failures'].filter((entry): entry is { id: string; message: string } => {
-          const failure = recordOf(entry);
-          return failure !== null && typeof failure['id'] === 'string' && typeof failure['message'] === 'string';
-        })
-        : [];
-      return { portfolios: body['portfolios'] as PortfolioView[], failures };
-    },
 
-    async readAllocations() {
-      const body = await request('/allocations');
-      if (!Array.isArray(body['allocations']) || typeof body['revision'] !== 'number') throw new Error('归因响应形状不符。');
-      const allocations: Allocation[] = [];
-      for (const entry of body['allocations']) {
-        const parsed = parseAllocationRecord(entry);
-        if (!parsed.ok) throw new Error('归因响应形状不符。');
-        allocations.push(parsed.value);
-      }
-      return { allocations, revision: body['revision'] };
-    },
 
-    async writeAllocations(allocations, baseRevision) {
-      const body = await request('/allocations', {
-        method: 'PUT', body: JSON.stringify({ allocations, baseRevision }), headers: { 'content-type': 'application/json' },
-      });
-      if (!Array.isArray(body['allocations']) || typeof body['revision'] !== 'number') throw new Error('归因响应形状不符。');
-      const parsed: Allocation[] = [];
-      for (const entry of body['allocations']) {
-        const item = parseAllocationRecord(entry);
-        if (!item.ok) throw new Error('归因响应形状不符。');
-        parsed.push(item.value);
-      }
-      return { allocations: parsed, revision: body['revision'] };
-    },
 
-    async readStrategyNav(strategyId, options = {}) {
-      const query = new URLSearchParams();
-      if (options.from !== undefined) query.set('from', String(options.from));
-      if (options.to !== undefined) query.set('to', String(options.to));
-      if (options.maxPoints !== undefined) query.set('maxPoints', String(options.maxPoints));
-      const suffix = query.toString();
-      const body = await request(`/strategies/${encodeURIComponent(strategyId)}/nav${suffix === '' ? '' : `?${suffix}`}`);
-      if (typeof body['strategyId'] !== 'string' || !Array.isArray(body['points'])) throw new Error('策略 NAV 响应形状不符。');
-      const points = body['points'].filter((entry): entry is NavPoint => {
-        const point = recordOf(entry);
-        return point !== null
-          && typeof point['at'] === 'number'
-          && typeof point['net'] === 'number'
-          && typeof point['gross'] === 'number'
-          && typeof point['realizedPnl'] === 'number'
-          && typeof point['unrealizedPnl'] === 'number';
-      });
-      return { strategyId: body['strategyId'], points };
-    },
 
-    async startExecutorSession(executorSessionId, approval, riskRuleId) {
-      return sessionOf(await post(`/sessions/${encodeURIComponent(executorSessionId)}/start`, {
-        ...(approval === undefined ? {} : { approval }),
-        ...(riskRuleId === undefined ? {} : { riskRuleId }),
-      }));
-    },
 
-    async stopExecutorSession(executorSessionId) {
-      return sessionOf(await post(`/sessions/${encodeURIComponent(executorSessionId)}/stop`, {}));
-    },
 
-    async placeOrder(input) {
-      const body = await post('/orders', input);
-      return body;
-    },
 
-    async setKillSwitch(executorSessionId, latched) {
-      await post(`/sessions/${encodeURIComponent(executorSessionId)}/kill-switch`, { latched });
-    },
 
     async listRiskRules() {
       const body = await request('/risk-rules');
@@ -1135,87 +830,15 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       return { executors: executorsOf(body), hasNext, ...(nextCursor === undefined ? {} : { nextCursor }) };
     },
 
-    async listTriggers(executorSessionId) {
-      const body = await request(`/triggers${executorSessionId === undefined ? '' : `?executorSessionId=${encodeURIComponent(executorSessionId)}`}`);
-      const triggers = Array.isArray(body['triggers']) ? body['triggers'] : [];
-      return triggers.filter((trigger): trigger is TriggerSpec => typeof trigger === 'object' && trigger !== null) as TriggerSpec[];
-    },
 
-    async listTriggerStates(executorSessionId) {
-      const body = await request(`/trigger-states${executorSessionId === undefined ? '' : `?executorSessionId=${encodeURIComponent(executorSessionId)}`}`);
-      const states = Array.isArray(body['states']) ? body['states'] : [];
-      return states.filter((state): state is TriggerState => typeof state === 'object' && state !== null) as TriggerState[];
-    },
 
-    async addTrigger(input) {
-      const body = await post('/triggers', input);
-      const trigger = recordOf(body['trigger']);
-      if (trigger === null) throw new Error('触发器响应缺 trigger。');
-      return trigger as unknown as TriggerSpec;
-    },
 
-    async removeTrigger(id) {
-      const body = await request(`/triggers/${encodeURIComponent(id)}`, { method: 'DELETE' });
-      return body['removed'] === true;
-    },
 
-    async listApprovals() {
-      const body = await request('/approvals');
-      const approvals = Array.isArray(body['approvals']) ? body['approvals'] : [];
-      return approvals.filter((entry): entry is PendingApproval => typeof entry === 'object' && entry !== null) as PendingApproval[];
-    },
 
-    async decideApproval(id, outcome) {
-      const body = await post(`/approvals/${encodeURIComponent(id)}/decide`, { outcome });
-      const approval = recordOf(body['approval']);
-      if (approval === null) throw new Error('审批响应缺 approval。');
-      return approval as unknown as PendingApproval;
-    },
 
-    async cancelApproval(id) {
-      const body = await request(`/approvals/${encodeURIComponent(id)}`, { method: 'DELETE' });
-      return body['cancelled'] === true;
-    },
 
-    async readExecutorSessionReport(executorSessionId) {
-      const body = await request(`/sessions/${encodeURIComponent(executorSessionId)}/report`);
-      const report = recordOf(body['report']);
-      if (report === null) throw new Error('交易报告响应缺 report。');
-      return report;
-    },
 
-    async readExecutorSessionFiles(executorSessionId) {
-      const body = await request(`/sessions/${encodeURIComponent(executorSessionId)}/files`);
-      const files = body['files'];
-      // 缺字段不是空目录:空数组才表示「目录确实为空」,读不到要说读不到。
-      if (!Array.isArray(files)) throw new Error('执行会话文件响应缺 files。');
-      // 逐行证形状:少 name/size/updatedAt 的一项就不是一个文件行,丢掉而不是猜。
-      return files.filter((entry): entry is ExecutorSessionFile => {
-        const file = recordOf(entry);
-        return file !== null
-          && typeof file['name'] === 'string'
-          && typeof file['size'] === 'number'
-          && typeof file['updatedAt'] === 'number';
-      });
-    },
 
-    async readExecutorSessionSummaries(ids) {
-      // 手动拼而不是 URLSearchParams：逗号保持可读（宿主的 test/日志按 ids=a,b 找）。
-      const query = ids.map((id) => encodeURIComponent(id)).join(',');
-      const body = await request(`/sessions/summaries?ids=${query}`);
-      const summaries = recordOf(body['summaries']);
-      if (summaries === null) throw new Error('执行会话汇总响应缺 summaries。');
-      return summaries as Record<string, ExecutorSessionSummary>;
-    },
 
-    async readExecutorSessionJournal(executorSessionId, kind = 'transactions', limit = 20, fromSeq) {
-      const body = await request(`/sessions/${encodeURIComponent(executorSessionId)}/journal?kind=${kind}&limit=${limit}${fromSeq === undefined ? '' : `&from=${fromSeq}`}`);
-      const records = Array.isArray(body['records']) ? body['records'] : [];
-      return {
-        records: records.filter((record): record is Record<string, unknown> => typeof record === 'object' && record !== null && !Array.isArray(record)),
-        lastSeq: typeof body['lastSeq'] === 'number' ? body['lastSeq'] : 0,
-        badTail: body['badTail'] === true,
-      };
-    },
   };
 }
