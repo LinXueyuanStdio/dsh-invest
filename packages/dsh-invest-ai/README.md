@@ -20,7 +20,7 @@
 
 ## 模型
 
-登录后 host 向 `ctx.llm.registerAdapter` 注册 provider `dsh-invest-ai`（显示名 `Token Plan`）：
+登录后 host 向 `ctx.llm.registerAdapter` 注册 provider `dsh-invest-ai`（显示名 `dsh-invest Token Plan`）：
 
 - 模型清单来自 `GET /api/user/models`；
 - `llm/models-updated` 在清单变化时通知宿主，模型选择器整组重载；

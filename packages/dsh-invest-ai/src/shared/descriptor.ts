@@ -17,7 +17,7 @@ export const ROUTE_PREFIX = '/dsh-invest-ai';
 export const PROVIDER_ID = 'dsh-invest-ai';
 
 /** 模型选择器里显示的 provider 名。 */
-export const PROVIDER_NAME = 'Token Plan';
+export const PROVIDER_NAME = 'dsh-invest Token Plan';
 
 /** 默认部署地址。 */
 export const DEFAULT_BASE_URL = 'https://ai.dsh-invest.com';
