@@ -762,6 +762,187 @@ export const UI_PRIMITIVES_CSS = `
   color: var(--dsw-alias-label-secondary, #606060);
 }
 
+.dsh-invest-ui-code-editor {
+  display: flex;
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 12px;
+}
+
+.dsh-invest-ui-code-editor .cm-editor {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+}
+
+.dsh-invest-ui-code-editor .cm-editor.cm-focused {
+  outline: none;
+}
+
+.dsh-invest-ui-code-editor .cm-scroller {
+  overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  line-height: 20px;
+}
+
+.dsh-invest-ui-code-editor .cm-content {
+  padding: 12px 0;
+  caret-color: var(--dsw-alias-brand-primary, currentColor);
+}
+
+.dsh-invest-ui-code-editor .cm-line {
+  padding: 0 16px;
+}
+
+.dsh-invest-ui-code-editor .cm-gutters {
+  padding: 12px 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  line-height: 20px;
+}
+
+.dsh-invest-ui-code-editor .cm-lineNumbers .cm-gutterElement {
+  min-width: 2.4em;
+  padding: 0 8px 0 6px;
+}
+
+.dsh-invest-ui-code-editor .cm-editor.cm-focused .cm-activeLine {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.04));
+}
+
+.dsh-invest-ui-code-editor .cm-editor.cm-focused .cm-activeLineGutter {
+  background: transparent;
+  color: var(--dsw-alias-brand-primary, currentColor);
+}
+
+.dsh-invest-ui-code-editor .cm-cursor,
+.dsh-invest-ui-code-editor .cm-dropCursor {
+  border-left-color: var(--dsw-alias-brand-primary, currentColor);
+}
+
+.dsh-invest-ui-code-editor .cm-selectionBackground,
+.dsh-invest-ui-code-editor ::selection {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.08));
+}
+
+.dsh-invest-ui-code-editor .cm-panels {
+  border: 0;
+  background: var(--dsw-alias-bg-layer-2, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-ui-code-editor .cm-panels.cm-panels-top {
+  border-bottom: 1px solid var(--dsw-alias-border-l1, currentColor);
+}
+
+.dsh-invest-ui-code-editor .cm-panels.cm-panels-bottom {
+  border-top: 1px solid var(--dsw-alias-border-l1, currentColor);
+}
+
+.dsh-invest-ui-code-editor .cm-panel.cm-search {
+  padding: 6px 8px;
+  font-size: 11px;
+}
+
+.dsh-invest-ui-code-editor .cm-panel.cm-search label {
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 10.5px;
+}
+
+.dsh-invest-ui-code-editor .cm-panel.cm-search [name=close] {
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-ui-code-editor .cm-textfield {
+  padding: 2px 6px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-base, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+}
+
+.dsh-invest-ui-code-editor .cm-button {
+  padding: 2px 8px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 6px;
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+  background-image: none;
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+}
+
+.dsh-invest-ui-code-editor .cm-searchMatch {
+  background: var(--dsw-alias-state-warn-secondary, rgba(255, 200, 0, 0.3));
+}
+
+.dsh-invest-ui-code-editor .cm-searchMatch.cm-searchMatch-selected {
+  background: var(--dsw-alias-state-warn-primary, rgba(255, 150, 0, 0.4));
+}
+
+.dsh-invest-ui-code-editor .cm-tooltip {
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  background: var(--dsw-alias-bg-layer-3, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-ui-code-editor .cm-foldGutter {
+  display: none;
+}
+
+.dsh-invest-ui-code-heading {
+  color: var(--dsw-alias-label-primary, inherit);
+  font-weight: 500;
+}
+
+.dsh-invest-ui-code-strong {
+  font-weight: 500;
+}
+
+.dsh-invest-ui-code-emphasis {
+  font-style: italic;
+}
+
+.dsh-invest-ui-code-link {
+  color: var(--dsw-alias-brand-primary, #2962ff);
+  text-decoration: underline;
+}
+
+.dsh-invest-ui-code-code {
+  color: var(--dsw-alias-state-business-primary, currentColor);
+}
+
+.dsh-invest-ui-code-quote {
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-style: italic;
+}
+
+.dsh-invest-ui-code-list {
+  color: var(--dsw-alias-brand-primary, #2962ff);
+}
+
+.dsh-invest-ui-code-strike {
+  text-decoration: line-through;
+}
+
+.dsh-invest-ui-code-comment {
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-style: italic;
+}
+
+.dsh-invest-ui-code-muted {
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dsh-invest-ui-tabs-indicator {
     transition: none;

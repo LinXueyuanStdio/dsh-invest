@@ -1356,12 +1356,27 @@ importers:
       '@ark-ui/react':
         specifier: 5.40.0
         version: 5.40.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@codemirror/language':
+        specifier: ^6.13.1
+        version: 6.13.1
+      '@codemirror/state':
+        specifier: ^6.7.6
+        version: 6.7.6
+      '@codemirror/view':
+        specifier: ^6.43.14
+        version: 6.43.14
       '@internationalized/date':
         specifier: 3.12.4
         version: 3.12.4
+      '@lezer/highlight':
+        specifier: ^1.2.5
+        version: 1.2.5
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
+      codemirror:
+        specifier: ^6.0.2
+        version: 6.0.2
       lucide-react:
         specifier: ^0.468.0
         version: 0.468.0(react@18.3.1)

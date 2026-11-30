@@ -13,6 +13,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { Button, Modal, PathLabel, StateDot } from '@deepseek-ai/dsh-client-ui-primitives';
+import { CodeEditor } from 'dsh-invest-ui-primitives';
 import { TriangleAlert, X } from 'lucide-react';
 import type { Translate } from '../i18n.ts';
 import type { TradingApi } from '../trading-api.ts';
@@ -34,6 +35,23 @@ function sizeText(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** CodeMirror 查找面板的固定词表；值仍由 `t` 提供。 */
+function findPhrasesOf(t: Translate): Record<string, string> {
+  return {
+    Find: t('trading.strategy.find'),
+    Replace: t('trading.strategy.replace'),
+    next: t('trading.strategy.findNext'),
+    previous: t('trading.strategy.findPrevious'),
+    all: t('trading.strategy.findAll'),
+    'match case': t('trading.strategy.matchCase'),
+    regexp: t('trading.strategy.regexp'),
+    'by word': t('trading.strategy.byWord'),
+    replace: t('trading.strategy.replaceOne'),
+    'replace all': t('trading.strategy.replaceAll'),
+    close: t('trading.strategy.closeFind'),
+  };
+}
+
 /**
  * 编辑器弹窗。
  * @param props - 见 {@link StrategyEditorProps}。
@@ -50,9 +68,6 @@ export function StrategyEditor({ t, api, strategyId, onClose, onSaved }: Strateg
   const [busy, setBusy] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [loadNonce, setLoadNonce] = useState(0);
-  const [activeLine, setActiveLine] = useState(1);
-  const areaRef = useRef<HTMLTextAreaElement | null>(null);
-  const gutterRef = useRef<HTMLDivElement | null>(null);
   /** 语言切换不该触发重读：那会丢掉没保存的正文。 */
   const tRef = useRef(t);
   tRef.current = t;
@@ -64,8 +79,6 @@ export function StrategyEditor({ t, api, strategyId, onClose, onSaved }: Strateg
     setReadError(undefined);
     setSaveError(undefined);
     setConfirmDiscard(false);
-    setActiveLine(1);
-    if (gutterRef.current !== null) gutterRef.current.scrollTop = 0;
     if (api.readStrategyDocument === undefined) {
       setMarkdown('');
       setBaseline('');
@@ -90,15 +103,7 @@ export function StrategyEditor({ t, api, strategyId, onClose, onSaved }: Strateg
   const lineCount = Math.max(1, markdown.split('\n').length);
   const bytes = new TextEncoder().encode(markdown).byteLength;
   const canSave = loadState === 'ready' && !busy && dirty && markdown.trim() !== '' && api.writeStrategyDocument !== undefined;
-
-  useEffect(() => {
-    if (loadState === 'ready') areaRef.current?.focus({ preventScroll: true });
-  }, [loadState]);
-
-  /** 把光标所在行同步给行号槽；行号只做定位提示，不参与语义。 */
-  function syncActiveLine(area: HTMLTextAreaElement): void {
-    setActiveLine(area.value.slice(0, area.selectionStart ?? 0).split('\n').length);
-  }
+  const findPhrases = findPhrasesOf(t);
 
   function requestClose(): void {
     if (busy) return;
@@ -128,6 +133,8 @@ export function StrategyEditor({ t, api, strategyId, onClose, onSaved }: Strateg
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
+    // 编辑器自己处理 Mod-s；只有焦点在页脚/页头时才由这一层兜底，避免保存两次。
+    if ((event.target as HTMLElement).closest('.cm-editor') !== null) return;
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
       event.preventDefault();
       void save();
@@ -182,32 +189,19 @@ export function StrategyEditor({ t, api, strategyId, onClose, onSaved }: Strateg
             </div>
           ) : (
             <div className="dsh-invest-editor-surface">
-              <div ref={gutterRef} className="dsh-invest-editor-gutter" aria-hidden="true">
-                {Array.from({ length: lineCount }, (_, index) => (
-                  <span key={index} className="dsh-invest-editor-line-number" data-active={index + 1 === activeLine ? 'true' : 'false'}>{index + 1}</span>
-                ))}
-              </div>
-              <textarea
-                ref={areaRef}
-                className="dsh-invest-editor-textarea"
-                data-testid="strategy-editor-textarea"
-                aria-label={t('trading.strategy.editorLabel')}
+              <CodeEditor
+                data-testid="strategy-editor-input"
                 value={markdown}
-                wrap="off"
-                spellCheck={false}
-                onChange={(event) => {
-                  setMarkdown(event.target.value);
+                label={t('trading.strategy.editorLabel')}
+                phrases={findPhrases}
+                readOnly={api.writeStrategyDocument === undefined}
+                autoFocus
+                onChange={(next) => {
+                  setMarkdown(next);
                   setSaveError(undefined);
                   setConfirmDiscard(false);
-                  syncActiveLine(event.target);
                 }}
-                onSelect={(event) => { syncActiveLine(event.currentTarget); }}
-                onClick={(event) => { syncActiveLine(event.currentTarget); }}
-                onKeyUp={(event) => { syncActiveLine(event.currentTarget); }}
-                onScroll={(event) => {
-                  const gutter = gutterRef.current;
-                  if (gutter !== null) gutter.scrollTop = event.currentTarget.scrollTop;
-                }}
+                onSave={() => { void save(); }}
               />
             </div>
           )}
