@@ -331,4 +331,7 @@ ctx.inject(['investSchedule'], (injected) => {
   `core:market-watch`、`core:account-sampler`。都在 `apply` 里经一次
   `ctx.inject(['investSchedule'], ...)` 注册；没装本包时注入不触发，各循环照常。
 - 测试：注册表/投影/路由单测、页面渲染与详情展开、catalog 声明的状态与子项。
-- P1（执行会话时钟、行情湖）与引擎归属清理仍未做。
+- 执行会话时钟、行情湖、盯盘、账户采样：`Clock.lastAt`、`ExecutorSessionHost.schedulerStatuses()`、
+  `LakeRuntime.schedule()`、`MarketWatch.status()`、`TradingRuntime.samplerStatus()`，
+  core 各自聚合一条声明。
+- 仍待做：引擎侧的归属清理（插件卸载后遗留任务）、`schedule.create` 动作。
