@@ -502,6 +502,7 @@ export type {
   SceneSample,
 } from './shared/invest/scene.ts';
 export type { LocalizedText } from './shared/locale.ts';
+export { createInvestSchedule } from './host/schedule/index.ts';
 export type {
   DrivenSchedule,
   InvestScheduleService,

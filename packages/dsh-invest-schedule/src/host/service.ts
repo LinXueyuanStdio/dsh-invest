@@ -1,19 +1,15 @@
 /**
- * 自动化任务的服务与运行时。
- *
- * ## 它拥有什么
+ * 自动化任务的存储面与 core 调度桥。
  *
  *  · 任务/运行记录的读写(经宿主 `storageDomain`,同步读、写链排队);
- *  · 一个宿主定时器,按 `nextAttemptAt ?? scheduledAt` 找最近的任务;
- *  · 每个任务一个运行槽(同一任务同时只跑一个实例)与一个超时上限;
- *  · 失败退避与停用阈值;工作区消失时停用但不删除。
- *
- * ## 它不拥有什么
+ *  · 每条任务 define 成 core 的 driven schedule,run 调处理器、onSettled 写结果;
+ *  · 失败退避与停用阈值;工作区消失时停用但不删除;
+ *  · 一个 5 分钟的 storage sweep,与任务调度无关。
  *
  *  · 对话投递 —— 那是宿主 `ctx.schedule` 的事;
  *  · 处理器实现 —— 功能包用 `registerHandler` 注册,本包只认名字与参数;
  *  · 跨表事务 —— 宿主的 domain 只给单条写链,所以 `run` 与 `task` 的两次写入
- *    不是原子的。崩在中间会留下一条 run 而没有推进 task;下一次 drive 会重跑
+ *    不是原子的。崩在中间会留下一条 run 而没有推进 task;下一次 tick 会重跑
  *    同一个发生时点(处理器必须幂等)。
  *
  * @module dsh-invest-schedule/host/service
@@ -58,8 +54,6 @@ export const DEFAULT_BACKOFF_BASE_MS = 30_000;
 export const DEFAULT_BACKOFF_MAX_MS = 6 * 60 * 60_000;
 /** 每个任务保留的运行记录数。 */
 export const DEFAULT_RUN_RETENTION = 50;
-/** Node timer 能表示的最大延迟。 */
-export const MAX_TIMER_DELAY_MS = 2_147_483_647;
 /** 工作区清理的存储维护间隔。 */
 export const DEFAULT_SWEEP_MS = 5 * 60_000;
 
@@ -191,7 +185,7 @@ function backoffMs(failures: number, base: number, max: number): number {
 }
 
 /**
- * 自动化任务服务。生命周期由调用方持有:`dispose()` 停表并等已接受的执行。
+ * 自动化任务服务。生命周期由调用方持有:`dispose()` 撤销 define 并停 sweep。
  */
 export class ScheduleService {
   private readonly now: () => number;
@@ -302,9 +296,13 @@ export class ScheduleService {
   }
 
   /** 接上 core 调度器；已启动时把现有任务全部登记为 define。 */
-  attachScheduler(scheduler: InvestScheduleService): void {
+  attachScheduler(scheduler: InvestScheduleService | undefined): void {
+    if (this.scheduler === scheduler) return;
+    if (this.scheduler !== undefined) {
+      for (const id of [...this.definitions.keys()]) this.undefineTask(id);
+    }
     this.scheduler = scheduler;
-    if (this.started && !this.stopping) {
+    if (scheduler !== undefined && this.started && !this.stopping) {
       for (const id of this.tasks.keys()) this.syncTask(id);
     }
   }
@@ -321,7 +319,7 @@ export class ScheduleService {
       owner: 'dsh-invest-schedule',
       origin: 'task',
       title: { zh: task.title, en: task.title },
-      cadence: { zh: '按任务规则', en: 'Per task rule' },
+      cadence: timingLabel(task.timing),
       scope: { kind: 'workspace', root: task.workspace },
       timeoutMs: this.timeoutMs,
       dueAt: (now) => {
@@ -342,13 +340,12 @@ export class ScheduleService {
   private syncTask(id: string): void {
     const scheduler = this.scheduler;
     if (scheduler === undefined) return;
-    const existing = this.definitions.get(id);
-    if (existing !== undefined) {
-      this.definitions.delete(id);
-      try { existing(); } catch { /* 已清理 */ }
-    }
     const task = this.tasks.get(id);
-    if (this.started && !this.stopping && task !== undefined && (task.status === 'active' || task.status === 'paused')) {
+    if (task === undefined) {
+      this.undefineTask(id);
+      return;
+    }
+    if (this.started && !this.stopping && !this.definitions.has(id)) {
       this.definitions.set(id, scheduler.define(this.definitionOf(task)));
     }
     scheduler.touch();
@@ -364,45 +361,34 @@ export class ScheduleService {
 
   private async writeStatus(id: string, status: 'paused' | 'active'): Promise<void> {
     const at = this.now();
-    try {
-      await this.tasks.update(id, (stored) => ({
-        ...stored,
-        status,
-        nextAttemptAt: undefined,
-        ...(status === 'active' ? { disabledReason: undefined, failures: 0 } : {}),
-        updatedAt: nextUpdatedAt(stored.updatedAt, at),
-      }));
-      this.syncTask(id);
-    } catch (error) {
-      this.options.warn?.(`task ${id} status was not saved: ${String(error)}`);
-    }
+    await this.tasks.update(id, (stored) => ({
+      ...stored,
+      status,
+      nextAttemptAt: undefined,
+      ...(status === 'active' ? { disabledReason: undefined, failures: 0 } : {}),
+      updatedAt: nextUpdatedAt(stored.updatedAt, at),
+    }));
+    this.scheduler?.touch();
   }
 
   private async resumeTask(id: string): Promise<void> {
     const current = this.tasks.get(id);
     if (current === undefined) return;
-    let scheduledAt: string;
-    try {
-      scheduledAt = firstFutureOccurrence(current.timing, this.now());
-    } catch {
-      await this.disable(id, 'invalid-timing');
-      return;
+    if (this.options.isWorkspaceAvailable?.(current.workspace) === false) {
+      throw new WorkspaceMissingError(current.workspace);
     }
+    const scheduledAt = firstFutureOccurrence(current.timing, this.now());
     const at = this.now();
-    try {
-      await this.tasks.update(id, (stored) => ({
-        ...stored,
-        scheduledAt,
-        status: 'active',
-        disabledReason: undefined,
-        failures: 0,
-        nextAttemptAt: undefined,
-        updatedAt: nextUpdatedAt(stored.updatedAt, at),
-      }));
-      this.syncTask(id);
-    } catch (error) {
-      this.options.warn?.(`task ${id} resume was not saved: ${String(error)}`);
-    }
+    await this.tasks.update(id, (stored) => ({
+      ...stored,
+      scheduledAt,
+      status: 'active',
+      disabledReason: undefined,
+      failures: 0,
+      nextAttemptAt: undefined,
+      updatedAt: nextUpdatedAt(stored.updatedAt, at),
+    }));
+    this.scheduler?.touch();
   }
 
   private async invokeTask(
@@ -436,6 +422,10 @@ export class ScheduleService {
     if (task === undefined) return;
     const startedAt = this.startedAt.get(id) ?? input.at;
     this.startedAt.delete(id);
+    if (input.outcome.code === 'workspace-missing') {
+      await this.markWorkspaceMissing(id);
+      return;
+    }
     const trigger: ScheduleRunTrigger = input.cause === 'manual'
       ? 'manual'
       : input.cause === 'catchup' ? 'catchup' : 'schedule';
@@ -458,8 +448,9 @@ export class ScheduleService {
       }
     }
 
-    const finishedAt = input.at;
+    const finishedAt = this.now();
     const durationMs = Math.max(0, finishedAt - startedAt);
+    const error = input.outcome.error ?? (input.outcome.code === 'timeout' ? 'timeout' : undefined);
     const run: ScheduleRun = {
       id: `run-${this.randomId()}`,
       taskId: id,
@@ -469,15 +460,15 @@ export class ScheduleService {
       finishedAt: new Date(finishedAt).toISOString(),
       ok: input.outcome.ok,
       durationMs,
-      ...(input.outcome.error === undefined ? {} : { error: input.outcome.error }),
+      ...(error === undefined ? {} : { error }),
     };
     try {
       await this.runs.put(run.id, run);
-    } catch (error) {
-      this.options.warn?.(`run record for ${id} was not saved: ${String(error)}`);
+    } catch (writeError) {
+      this.options.warn?.(`run record for ${id} was not saved: ${String(writeError)}`);
     }
-    if (input.outcome.code === 'workspace-missing') {
-      await this.markWorkspaceMissing(id);
+    if (this.tasks.get(id) === undefined) {
+      try { await this.runs.delete(run.id); } catch { /* 已清理 */ }
       return;
     }
     if (input.outcome.code === 'handler-missing') {
@@ -488,7 +479,7 @@ export class ScheduleService {
     const code: ScheduleErrorCode | undefined = input.outcome.code === 'timeout'
       ? 'timeout'
       : input.outcome.code === 'handler-failed' ? 'handler-failed' : undefined;
-    await this.commitOutcome(id, { ok: input.outcome.ok, durationMs, ...(code === undefined ? {} : { code }), ...(input.outcome.error === undefined ? {} : { error: input.outcome.error }) }, occurrenceAt, nextScheduledAt, advance);
+    await this.commitOutcome(id, { ok: input.outcome.ok, durationMs, ...(code === undefined ? {} : { code }), ...(error === undefined ? {} : { error }) }, occurrenceAt, nextScheduledAt, advance);
     await this.pruneRuns(id);
   }
 
@@ -504,7 +495,7 @@ export class ScheduleService {
             nextAttemptAt: undefined,
             updatedAt: nextUpdatedAt(stored.updatedAt, at),
           });
-      this.syncTask(id);
+      this.scheduler?.touch();
     } catch (error) {
       this.options.warn?.(`task ${id} could not be disabled: ${String(error)}`);
     }
@@ -651,7 +642,9 @@ export class ScheduleService {
       try {
         await this.scheduler.pause(`task:${id}`);
       } catch (error) {
-        return { ok: false, code: 'not-found', message: error instanceof Error ? error.message : String(error) };
+        if (error instanceof WorkspaceMissingError) return { ok: false, code: 'workspace-missing', message: error.message };
+        if (error instanceof TimingError) return { ok: false, code: 'no-future-occurrence', message: error.message };
+        return { ok: false, code: 'storage-unavailable', message: error instanceof Error ? error.message : String(error) };
       }
       const task = this.tasks.get(id);
       return task === undefined
@@ -680,7 +673,9 @@ export class ScheduleService {
       try {
         await this.scheduler.resume(`task:${id}`);
       } catch (error) {
-        return { ok: false, code: 'not-found', message: error instanceof Error ? error.message : String(error) };
+        if (error instanceof WorkspaceMissingError) return { ok: false, code: 'workspace-missing', message: error.message };
+        if (error instanceof TimingError) return { ok: false, code: 'no-future-occurrence', message: error.message };
+        return { ok: false, code: 'storage-unavailable', message: error instanceof Error ? error.message : String(error) };
       }
       const task = this.tasks.get(id);
       return task === undefined
@@ -742,11 +737,12 @@ export class ScheduleService {
     const task = this.tasks.get(id);
     if (task === undefined) return { ok: false, code: 'not-found', message: `task ${id} was not found` };
     if (this.scheduler !== undefined) {
+      const before = new Set(this.runsOf(id, this.runRetention)?.runs.map((run) => run.id) ?? []);
       const outcome = await this.scheduler.runNow(`task:${id}`);
-      const latest = this.runsOf(id, 1)?.runs[0];
-      if (outcome.ok || outcome.code === 'timeout' || outcome.code === 'handler-failed' || outcome.code === 'handler-missing') {
-        if (latest !== undefined) return { ok: true, value: latest };
-      }
+      const fresh = this.runsOf(id, this.runRetention)?.runs.find((run) => !before.has(run.id));
+      if (fresh !== undefined) return { ok: true, value: fresh };
+      if (outcome.ok) return { ok: false, code: 'handler-failed', message: 'run was not recorded' };
+      if (outcome.code === 'workspace-missing') return { ok: false, code: 'workspace-missing', message: outcome.error ?? 'workspace is gone' };
       if (outcome.code === 'busy') return { ok: false, code: 'busy', message: 'task is already running' };
       if (outcome.code === 'not-runnable') return { ok: false, code: 'not-found', message: `task ${id} is not runnable` };
       return { ok: false, code: 'handler-failed', message: outcome.error ?? 'task run failed' };
@@ -758,18 +754,19 @@ export class ScheduleService {
   start(): void {
     if (this.started || this.stopping) return;
     this.started = true;
+    if (this.scheduler === undefined) this.options.warn?.('investSchedule 缺席：任务只存储不驱动');
     for (const id of this.tasks.keys()) this.syncTask(id);
     this.startSweep();
   }
 
-  /** 停止:清表、等已接受的执行;之后不再接受新的 tick。 */
+  /** 停止:撤销 define、清 sweep。 */
   async dispose(): Promise<void> {
     this.stopping = true;
     for (const id of [...this.definitions.keys()]) this.undefineTask(id);
     this.clearSweep();
   }
 
-  /** 重算 timer；有 core 调度器时只 touch。 */
+  /** 外部状态变化后重排 core 的 timer。 */
   requestDrive(): void {
     if (this.stopping || !this.started) return;
     this.scheduler?.touch();
@@ -792,7 +789,7 @@ export class ScheduleService {
             updatedAt: nextUpdatedAt(stored.updatedAt, this.now()),
           };
         });
-        this.syncTask(id);
+        this.scheduler?.touch();
       } catch (error) {
         this.options.warn?.(`could not disable task ${id}: ${String(error)}`);
       }
@@ -920,6 +917,14 @@ export class ScheduleService {
     this.sweepTimer = undefined;
   }
 
+}
+
+function timingLabel(timing: ScheduleTiming): { zh: string; en: string } {
+  if (timing.kind === 'cron') {
+    const text = `${timing.expression} · ${timing.timeZone}`;
+    return { zh: text, en: text };
+  }
+  return { zh: 'RRULE', en: 'RRULE' };
 }
 
 function runViewOf(last: { readonly at: string; readonly ok: boolean; readonly durationMs: number; readonly error?: string } | undefined): ScheduleRunView | undefined {

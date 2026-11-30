@@ -168,5 +168,7 @@ export function localized(text: BilingualText | undefined, locale: string | unde
 export function disabledText(task: ScheduleTaskView, t: Translate): string | undefined {
   if (task.status !== 'disabled') return undefined;
   if (task.disabledReason === 'workspace-missing') return t('disabled.workspace');
+  if (task.disabledReason === 'handler-missing') return t('disabled.handlerMissing');
+  if (task.disabledReason === 'invalid-timing') return t('disabled.invalidTiming');
   return t('disabled.failures', { count: task.failures });
 }
