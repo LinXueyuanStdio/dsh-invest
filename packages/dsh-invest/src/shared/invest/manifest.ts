@@ -21,6 +21,7 @@ import type { ExecutorScope, TradingExecutor } from '../../host/trading/executor
 import type { ExchangeAdapter } from '../../host/trading/exchange-registry.ts';
 import type { DetailLive, DetailLivePorts, DetailPorts } from '../../shared/detail.ts';
 import type { LocalizedText } from '../locale.ts';
+import type { CatalogField } from './catalog.ts';
 import type {
   DepthSnapshot,
   DetailQuery,
@@ -141,6 +142,13 @@ export interface SocketLike {
 export interface CatalogCaps {
   /** 支持的市场；缺省 = manifest 声明的全部市场。 */
   readonly markets?: readonly MarketKey[];
+  /**
+   * 目录行能提供的字段；缺省按 `ticker/assetClass`（带 `names` 时再加 name/description）推断。
+   * 只用于多源选择的硬过滤，不是行校验的替代。
+   */
+  readonly provides?: readonly CatalogField[];
+  /** 静态种子目录：不联网，cadence 用 static。 */
+  readonly static?: boolean;
   /**
    * 目录行带展示名(`description` 不只是 ticker)。
    *
