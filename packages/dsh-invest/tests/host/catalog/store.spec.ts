@@ -1,0 +1,141 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  CatalogStoreError,
+  createCatalogStore,
+  type CatalogStore,
+} from '../../../src/host/catalog/store.ts';
+import type { CatalogRow, CatalogSlotDecl } from '../../../src/shared/invest/catalog.ts';
+
+const dirs: string[] = [];
+let clock = 1_000;
+
+function slot(allowEmpty = false): CatalogSlotDecl {
+  return {
+    id: 'sse:etf',
+    venue: 'sse',
+    market: 'etf',
+    title: { zh: '沪市 ETF', en: 'SSE ETFs' },
+    version: 1,
+    needs: ['ticker', 'assetClass'],
+    cadence: { kind: 'interval', softTtlMs: 60_000 },
+    retention: { softTtlMs: 60_000, hardTtlMs: 120_000, keepGenerations: 3 },
+    merge: { mode: 'single' },
+    limits: { maxRows: 1_000, maxBytes: 1_000_000, minRows: 1, allowEmpty },
+  };
+}
+
+function row(ticker: string, patch: Partial<CatalogRow> = {}): CatalogRow {
+  return {
+    ticker,
+    market: 'etf',
+    assetClass: 'etf',
+    base: ticker,
+    quote: '',
+    ...patch,
+  };
+}
+
+function makeStore(): { store: CatalogStore; file: string; archive: string } {
+  const dir = mkdtempSync(join(tmpdir(), 'catalog-store-'));
+  dirs.push(dir);
+  const file = join(dir, 'catalog.sqlite');
+  const archive = join(dir, 'catalog-archive.sqlite');
+  return { store: createCatalogStore({ file, archiveFile: archive, now: () => clock, warn: () => {} }), file, archive };
+}
+
+function seed(store: CatalogStore, rows: readonly CatalogRow[], at: number): number {
+  store.claim('sse:etf', 'owner', 60_000, at);
+  return store.commit({
+    slot: slot(),
+    owner: 'owner',
+    source: 'provider:sse',
+    contributors: [{ source: 'provider:sse', rows: rows.length, asOf: at }],
+    asOf: at,
+    rows,
+  }).generation;
+}
+
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  clock = 1_000;
+});
+
+describe('catalog store', () => {
+  it('首次提交后 active 可读', async () => {
+    const { store } = makeStore();
+    expect(store.available()).toBe(true);
+    seed(store, [row('510050'), row('510300')], clock);
+    const state = store.slot('sse:etf');
+    expect(state).toMatchObject({ generation: 1, rows: 2, state: 'active', stale: false });
+    expect(state?.previousGeneration).toBeUndefined();
+    const rows: CatalogRow[] = [];
+    for await (const page of store.snapshot('sse:etf')!.iterate()) rows.push(...page);
+    expect(rows.map((one) => one.ticker)).toEqual(['510050', '510300']);
+  });
+
+  it('第二次提交把旧 active 变成 previous', async () => {
+    const { store } = makeStore();
+    seed(store, [row('510050'), row('510300')], clock);
+    clock += 1_000;
+    seed(store, [row('510500')], clock);
+    const state = store.slot('sse:etf');
+    expect(state).toMatchObject({ generation: 2, previousGeneration: 1, rows: 1 });
+    const rows: CatalogRow[] = [];
+    for await (const page of store.snapshot('sse:etf')!.iterate()) rows.push(...page);
+    expect(rows.map((one) => one.ticker)).toEqual(['510500']);
+  });
+
+  it('空目录默认拒绝，allowEmpty 才放行', () => {
+    const { store } = makeStore();
+    store.claim('sse:etf', 'owner', 60_000, clock);
+    expect(() => store.commit({
+      slot: slot(), owner: 'owner', source: 'provider:sse',
+      contributors: [], asOf: clock, rows: [],
+    })).toThrow(CatalogStoreError);
+    expect(store.slot('sse:etf')).toBeUndefined();
+    const empty = createCatalogStore({
+      file: join(tmpdir(), `catalog-empty-${Date.now()}.sqlite`),
+      archiveFile: join(tmpdir(), `catalog-empty-${Date.now()}.archive.sqlite`),
+      now: () => clock,
+    });
+    empty.claim('sse:etf', 'owner', 60_000, clock);
+    expect(() => empty.commit({
+      slot: slot(true), owner: 'owner', source: 'provider:sse',
+      contributors: [], asOf: clock, rows: [],
+    })).not.toThrow();
+    empty.close();
+  });
+
+  it('重复 ticker 被拒绝', () => {
+    const { store } = makeStore();
+    store.claim('sse:etf', 'owner', 60_000, clock);
+    expect(() => store.commit({
+      slot: slot(), owner: 'owner', source: 'provider:sse',
+      contributors: [], asOf: clock, rows: [row('A'), row('A')],
+    })).toThrow('重复 ticker');
+  });
+
+  it('租约不属于 owner 时拒绝提交', () => {
+    const { store } = makeStore();
+    store.claim('sse:etf', 'other', 60_000, clock);
+    expect(() => store.commit({
+      slot: slot(), owner: 'owner', source: 'provider:sse',
+      contributors: [], asOf: clock, rows: [row('A')],
+    })).toThrow('租约');
+  });
+
+  it('三次提交后冷库有第一代', () => {
+    const { store, archive } = makeStore();
+    seed(store, [row('A')], clock); clock += 1_000;
+    seed(store, [row('B')], clock); clock += 1_000;
+    seed(store, [row('C')], clock);
+    const cold = new DatabaseSync(archive);
+    const generations = cold.prepare('SELECT generation FROM generation_cold ORDER BY generation').all() as { generation: number }[];
+    expect(generations.map((one) => one.generation)).toEqual([1]);
+    cold.close();
+  });
+});

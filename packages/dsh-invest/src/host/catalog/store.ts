@@ -1,0 +1,1049 @@
+/**
+ * 标的目录的持久化：热库（active + previous）与冷库（retired）。
+ *
+ * 目录是缓存：可以丢、可以重采；坏库改名重建。提交是原子的：读者只读 active 与
+ * slot 指针，冷库只保存被替换下来的代。
+ *
+ * @module dsh-invest/host/catalog/store
+ */
+
+import { createHash } from 'node:crypto';
+import { mkdirSync, renameSync, rmSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import {
+  ASSET_CLASSES,
+  type AssetClass,
+} from '../../shared/market/ids.ts';
+import type {
+  CatalogError,
+  CatalogField,
+  CatalogFilter,
+  CatalogGcReport,
+  CatalogHit,
+  CatalogHitRow,
+  CatalogLookup,
+  CatalogPage,
+  CatalogReport,
+  CatalogRow,
+  CatalogSearchQuery,
+  CatalogSlotDecl,
+  CatalogSlotState,
+  CatalogSnapshot,
+  CatalogSourceReport,
+  CatalogContributor,
+} from '../../shared/invest/catalog.ts';
+import {
+  CATALOG_BREAKER_BASE_MS,
+  CATALOG_BREAKER_FAILS,
+  CATALOG_BREAKER_MAX_MS,
+  isCatalogStatus,
+} from '../../shared/invest/catalog.ts';
+import type { SceneSample } from '../../shared/invest/scene.ts';
+import { scoreOf } from '../invest/scenes/score.ts';
+
+/** 热库 schema 版本。 */
+const SCHEMA_VERSION = 1;
+const SEARCH_LIMIT_MAX = 2_000;
+const SEARCH_LIMIT_DEFAULT = 500;
+const SEARCH_ESCAPE = '\\';
+const STAGING_TTL_MS = 60 * 60 * 1_000;
+const GC_INTERVAL_MS = 60 * 60 * 1_000;
+
+type Row = Record<string, unknown>;
+
+/** Store 的可恢复错误。 */
+export class CatalogStoreError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'CatalogStoreError';
+  }
+}
+
+/** 构造参数。 */
+export interface CatalogStoreOptions {
+  readonly file: string;
+  readonly archiveFile: string;
+  readonly now?: () => number;
+  readonly warn?: (message: string) => void;
+}
+
+/** 提交输入。 */
+export interface CatalogCommitInput {
+  readonly slot: CatalogSlotDecl;
+  readonly owner: string;
+  readonly source: string;
+  readonly contributors: readonly CatalogContributor[];
+  readonly asOf: number;
+  readonly rows: readonly CatalogRow[];
+  readonly missing?: readonly CatalogField[];
+  readonly nextRefreshAt?: number;
+}
+
+/** 提交结果。 */
+export interface CatalogCommitResult {
+  readonly generation: number;
+  readonly rows: number;
+  readonly digest: string;
+  readonly bytes: number;
+}
+
+/** Store 面。 */
+export interface CatalogStore {
+  available(): boolean;
+  slot(id: string): CatalogSlotState | undefined;
+  slots(): readonly CatalogSlotState[];
+  due(now: number): readonly CatalogSlotState[];
+  nextDueAt(): number | undefined;
+  claim(slot: string, owner: string, ttlMs: number, now: number): boolean;
+  release(slot: string, owner: string): void;
+  commit(input: CatalogCommitInput): CatalogCommitResult;
+  schedule(slot: string, next: { nextRefreshAt?: number; state?: CatalogSlotState['state']; error?: CatalogError }): void;
+  search(query: CatalogSearchQuery): CatalogPage;
+  get(key: CatalogLookup): CatalogHit | undefined;
+  snapshot(slot: string): CatalogSnapshot | undefined;
+  iterate(slot: string, filter?: CatalogFilter): AsyncIterable<readonly CatalogRow[]>;
+  samples(slot: string, source: string): readonly SceneSample[];
+  stateOf(slot: string, source: string): { breakerUntil?: number; demoteUntil?: number; probation?: boolean };
+  record(slot: string, source: string, sample: SceneSample, retryAfterMs?: number): void;
+  lastRows(slot: string, source: string): number | undefined;
+  sources(slot: string): readonly CatalogSourceReport[];
+  setOverride(slot: string, source: string, mode: 'pin' | 'exclude' | null): void;
+  overrides(): ReadonlyMap<string, 'pin' | 'exclude'>;
+  gc(now: number): CatalogGcReport;
+  report(): CatalogReport;
+  close(): void;
+}
+
+const HOT_DDL = `
+CREATE TABLE IF NOT EXISTS slot (
+  id TEXT PRIMARY KEY,
+  venue TEXT NOT NULL,
+  market TEXT NOT NULL,
+  generation INTEGER NOT NULL,
+  previous_generation INTEGER,
+  source TEXT NOT NULL,
+  contributors TEXT NOT NULL,
+  missing TEXT NOT NULL DEFAULT '[]',
+  as_of INTEGER NOT NULL,
+  indexed_at INTEGER NOT NULL,
+  rows INTEGER NOT NULL,
+  bytes INTEGER NOT NULL,
+  digest TEXT NOT NULL,
+  state TEXT NOT NULL,
+  next_refresh_at INTEGER,
+  hard_deadline_at INTEGER,
+  last_error TEXT,
+  policy_hash TEXT
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS active_instrument (
+  slot TEXT NOT NULL, venue TEXT NOT NULL, market TEXT NOT NULL,
+  ticker TEXT NOT NULL, ticker_upper TEXT NOT NULL,
+  base TEXT NOT NULL, base_upper TEXT NOT NULL, quote TEXT NOT NULL DEFAULT '',
+  asset_class TEXT NOT NULL, type TEXT, name TEXT, description TEXT,
+  status TEXT, mintick REAL, price REAL, event_id TEXT, event_title TEXT,
+  outcome_index INTEGER, source TEXT NOT NULL, generation INTEGER NOT NULL,
+  as_of INTEGER NOT NULL, seq INTEGER NOT NULL,
+  PRIMARY KEY (slot, ticker)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS active_ticker_upper ON active_instrument(ticker_upper);
+CREATE INDEX IF NOT EXISTS active_base_seq ON active_instrument(base_upper, seq);
+CREATE INDEX IF NOT EXISTS active_class_base ON active_instrument(asset_class, base_upper);
+
+CREATE TABLE IF NOT EXISTS previous_instrument (
+  slot TEXT NOT NULL, venue TEXT NOT NULL, market TEXT NOT NULL,
+  ticker TEXT NOT NULL, ticker_upper TEXT NOT NULL,
+  base TEXT NOT NULL, base_upper TEXT NOT NULL, quote TEXT NOT NULL DEFAULT '',
+  asset_class TEXT NOT NULL, type TEXT, name TEXT, description TEXT,
+  status TEXT, mintick REAL, price REAL, event_id TEXT, event_title TEXT,
+  outcome_index INTEGER, source TEXT NOT NULL, generation INTEGER NOT NULL,
+  as_of INTEGER NOT NULL,
+  PRIMARY KEY (slot, ticker)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS staging_instrument (
+  slot TEXT NOT NULL, generation INTEGER NOT NULL, venue TEXT NOT NULL,
+  market TEXT NOT NULL, ticker TEXT NOT NULL, ticker_upper TEXT NOT NULL,
+  base TEXT NOT NULL, base_upper TEXT NOT NULL, quote TEXT NOT NULL DEFAULT '',
+  asset_class TEXT NOT NULL, type TEXT, name TEXT, description TEXT,
+  status TEXT, mintick REAL, price REAL, event_id TEXT, event_title TEXT,
+  outcome_index INTEGER, source TEXT NOT NULL, as_of INTEGER NOT NULL, seq INTEGER NOT NULL,
+  PRIMARY KEY (slot, generation, ticker)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS generation (
+  slot TEXT, generation INTEGER, state TEXT,
+  source TEXT, contributors TEXT, missing TEXT NOT NULL DEFAULT '[]',
+  as_of INTEGER, rows INTEGER, bytes INTEGER, digest TEXT,
+  created_at INTEGER, committed_at INTEGER, retired_at INTEGER,
+  PRIMARY KEY (slot, generation)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS source_sample (
+  id INTEGER PRIMARY KEY,
+  slot TEXT NOT NULL, source TEXT NOT NULL, at INTEGER NOT NULL,
+  ms INTEGER NOT NULL, outcome TEXT NOT NULL, stale INTEGER NOT NULL DEFAULT 0, code TEXT
+);
+
+CREATE TABLE IF NOT EXISTS source_state (
+  slot TEXT NOT NULL, source TEXT NOT NULL,
+  failures INTEGER NOT NULL DEFAULT 0, cooldown_ms INTEGER NOT NULL DEFAULT 0,
+  breaker_until INTEGER, demote_until INTEGER, probation INTEGER NOT NULL DEFAULT 0,
+  last_rows INTEGER, last_at INTEGER, last_code TEXT, last_message TEXT,
+  PRIMARY KEY (slot, source)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS lease (
+  slot TEXT PRIMARY KEY, owner TEXT NOT NULL, expires_at INTEGER NOT NULL
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS override (
+  slot TEXT NOT NULL, source TEXT NOT NULL, mode TEXT NOT NULL,
+  PRIMARY KEY (slot, source)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID;
+`;
+
+const COLD_DDL = `
+CREATE TABLE IF NOT EXISTS generation_cold (
+  slot TEXT, generation INTEGER, state TEXT,
+  source TEXT, contributors TEXT, missing TEXT NOT NULL DEFAULT '[]',
+  as_of INTEGER, rows INTEGER, bytes INTEGER, digest TEXT,
+  created_at INTEGER, committed_at INTEGER, retired_at INTEGER, moved_at INTEGER,
+  PRIMARY KEY (slot, generation)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS instrument_cold (
+  generation INTEGER NOT NULL, slot TEXT NOT NULL, venue TEXT NOT NULL, market TEXT NOT NULL,
+  ticker TEXT NOT NULL, ticker_upper TEXT NOT NULL,
+  base TEXT NOT NULL, base_upper TEXT NOT NULL, quote TEXT NOT NULL DEFAULT '',
+  asset_class TEXT NOT NULL, type TEXT, name TEXT, description TEXT,
+  status TEXT, mintick REAL, price REAL, event_id TEXT, event_title TEXT,
+  outcome_index INTEGER, source TEXT NOT NULL, as_of INTEGER NOT NULL,
+  PRIMARY KEY (generation, slot, ticker)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS generation_cold_retired ON generation_cold(retired_at);
+`;
+
+function nowMs(): number {
+  return Date.now();
+}
+
+function byteLength(value: string): number {
+  return Buffer.byteLength(value, 'utf8');
+}
+
+function clamp(value: number | undefined, fallback: number, min: number, max: number): number {
+  if (value === undefined || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, Math.trunc(value)));
+}
+
+function likePattern(value: string, prefix: boolean): string {
+  const escaped = value.replace(/[\\%_]/g, (match) => `${SEARCH_ESCAPE}${match}`);
+  return prefix ? `${escaped}%` : `%${escaped}%`;
+}
+
+function jsonOf(value: unknown): string {
+  return JSON.stringify(value);
+}
+
+function parseJson<T>(text: string | null, fallback: T): T {
+  if (text === null || text === '') return fallback;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+/** 行校验与归一。 */
+function normalizeRows(input: readonly CatalogRow[]): CatalogRow[] {
+  const seen = new Set<string>();
+  const out: CatalogRow[] = [];
+  for (const row of input) {
+    const ticker = row.ticker.trim();
+    if (ticker === '') throw new CatalogStoreError('bad-row', 'ticker 不能为空');
+    if (seen.has(ticker)) throw new CatalogStoreError('bad-row', `重复 ticker: ${ticker}`);
+    if (!(ASSET_CLASSES as readonly string[]).includes(row.assetClass)) {
+      throw new CatalogStoreError('bad-row', `未知 assetClass: ${String(row.assetClass)}`);
+    }
+    if (row.status !== undefined && !isCatalogStatus(row.status)) {
+      throw new CatalogStoreError('bad-row', `未知 status: ${String(row.status)}`);
+    }
+    if (row.mintick !== undefined && (!Number.isFinite(row.mintick) || row.mintick <= 0)) {
+      throw new CatalogStoreError('bad-row', `非法 mintick: ${String(row.mintick)}`);
+    }
+    if (row.price !== undefined && (!Number.isFinite(row.price) || row.price < 0 || row.price > 1)) {
+      throw new CatalogStoreError('bad-row', `非法 price: ${String(row.price)}`);
+    }
+    seen.add(ticker);
+    out.push({ ...row, ticker });
+  }
+  return out.sort((left, right) => left.ticker.localeCompare(right.ticker));
+}
+
+function digestOf(rows: readonly CatalogRow[]): string {
+  return createHash('sha256').update(jsonOf(rows)).digest('hex').slice(0, 16);
+}
+
+function rowOf(raw: Row, stale: boolean): CatalogHitRow {
+  return {
+    venue: String(raw['venue']),
+    ticker: String(raw['ticker']),
+    market: String(raw['market'] ?? ''),
+    ...(typeof raw['name'] === 'string' ? { name: raw['name'] } : {}),
+    ...(typeof raw['description'] === 'string' ? { description: raw['description'] } : {}),
+    ...(typeof raw['base'] === 'string' ? { base: raw['base'] } : {}),
+    ...(typeof raw['quote'] === 'string' ? { quote: raw['quote'] } : {}),
+    assetClass: String(raw['asset_class']) as AssetClass,
+    ...(typeof raw['type'] === 'string' ? { type: raw['type'] } : {}),
+    ...(typeof raw['status'] === 'string' ? { status: raw['status'] as CatalogRow['status'] } : {}),
+    ...(typeof raw['mintick'] === 'number' ? { mintick: raw['mintick'] } : {}),
+    ...(typeof raw['price'] === 'number' ? { price: raw['price'] } : {}),
+    ...(typeof raw['event_id'] === 'string' ? { eventId: raw['event_id'] } : {}),
+    ...(typeof raw['event_title'] === 'string' ? { eventTitle: raw['event_title'] } : {}),
+    ...(typeof raw['outcome_index'] === 'number' ? { outcomeIndex: raw['outcome_index'] } : {}),
+  };
+}
+
+function catalogRowOfRaw(raw: Row): CatalogRow {
+  return { ...rowOf(raw, false) };
+}
+
+function contributorsOf(raw: string | null): readonly CatalogContributor[] {
+  return parseJson<CatalogContributor[]>(raw, []);
+}
+
+function missingOf(raw: string | null): readonly CatalogField[] {
+  return parseJson<CatalogField[]>(raw, []);
+}
+
+/**
+ * 造一个目录 Store。
+ * @param options - 热库/冷库路径与诊断。
+ * @returns Store 面。
+ */
+export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
+  const now = options.now ?? nowMs;
+  const warn = options.warn ?? (() => { /* 静默 */ });
+  let hot: DatabaseSync | undefined;
+  let cold: DatabaseSync | undefined;
+  let failed = false;
+  let closed = false;
+
+  const moveAside = (suffix: 'stale' | 'corrupt'): void => {
+    try {
+      renameSync(options.file, `${options.file}.${suffix}-${Date.now()}`);
+    } catch {
+      // 不存在/无权限：下一次再试。
+    }
+    for (const extra of ['-wal', '-shm']) {
+      try {
+        rmSync(`${options.file}${extra}`, { force: true });
+      } catch {
+        // 清理失败不阻断。
+      }
+    }
+  };
+
+  const openHot = (): DatabaseSync => {
+    mkdirSync(dirname(options.file), { recursive: true });
+    const database = new DatabaseSync(options.file);
+    database.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000; PRAGMA auto_vacuum=INCREMENTAL;');
+    const version = Number((database.prepare('PRAGMA user_version').get() as Row | undefined)?.['user_version'] ?? 0);
+    if (version === 0) {
+      const legacy = database.prepare(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='symbol'",
+      ).get() as Row | undefined;
+      if (legacy !== undefined) {
+        database.close();
+        moveAside('stale');
+        return openHot();
+      }
+      database.exec(HOT_DDL);
+      database.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+    } else if (version !== SCHEMA_VERSION) {
+      database.close();
+      moveAside('stale');
+      return openHot();
+    }
+    const check = database.prepare('PRAGMA quick_check').get() as Row | undefined;
+    if (String(check?.['quick_check'] ?? '') !== 'ok') {
+      database.close();
+      moveAside('corrupt');
+      return openHot();
+    }
+    return database;
+  };
+
+  const hotDb = (): DatabaseSync | undefined => {
+    if (hot !== undefined) return hot;
+    if (closed || failed) return undefined;
+    try {
+      hot = openHot();
+      return hot;
+    } catch (error) {
+      warn(`[catalog] 打开热库失败:${String(error)}`);
+      failed = true;
+      return undefined;
+    }
+  };
+
+  const coldDb = (): DatabaseSync | undefined => {
+    if (cold !== undefined) return cold;
+    try {
+      mkdirSync(dirname(options.archiveFile), { recursive: true });
+      const database = new DatabaseSync(options.archiveFile);
+      database.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;');
+      const version = Number((database.prepare('PRAGMA user_version').get() as Row | undefined)?.['user_version'] ?? 0);
+      if (version === 0) {
+        database.exec(COLD_DDL);
+        database.exec('PRAGMA user_version = 1');
+      } else if (version !== 1) {
+        database.close();
+        renameSync(options.archiveFile, `${options.archiveFile}.stale-${Date.now()}`);
+        return coldDb();
+      }
+      cold = database;
+      return cold;
+    } catch (error) {
+      warn(`[catalog] 打开冷库失败:${String(error)}`);
+      return undefined;
+    }
+  };
+
+  const slotOf = (raw: Row): CatalogSlotState => {
+    const hardDeadline = typeof raw['hard_deadline_at'] === 'number' ? raw['hard_deadline_at'] : undefined;
+    const state = String(raw['state']) as CatalogSlotState['state'];
+    return {
+      id: String(raw['id']),
+      venue: String(raw['venue']),
+      market: String(raw['market']),
+      generation: Number(raw['generation']),
+      ...(raw['previous_generation'] === null || raw['previous_generation'] === undefined
+        ? {}
+        : { previousGeneration: Number(raw['previous_generation']) }),
+      source: String(raw['source']),
+      contributors: contributorsOf(raw['contributors'] === null ? null : String(raw['contributors'])),
+      asOf: Number(raw['as_of']),
+      indexedAt: Number(raw['indexed_at']),
+      rows: Number(raw['rows']),
+      bytes: Number(raw['bytes']),
+      digest: String(raw['digest']),
+      state,
+      stale: state === 'stale' || (hardDeadline !== undefined && hardDeadline < now()),
+      missing: missingOf(raw['missing'] === null ? null : String(raw['missing'])),
+      ...(raw['next_refresh_at'] === null || raw['next_refresh_at'] === undefined
+        ? {}
+        : { nextRefreshAt: Number(raw['next_refresh_at']) }),
+      ...(hardDeadline === undefined ? {} : { hardDeadlineAt: hardDeadline }),
+      ...(raw['last_error'] === null || raw['last_error'] === undefined
+        ? {}
+        : { lastError: parseJson<CatalogError | undefined>(String(raw['last_error']), undefined) }),
+    };
+  };
+
+  const slotRow = (database: DatabaseSync, id: string): Row | undefined =>
+    database.prepare('SELECT * FROM slot WHERE id = ?').get(id) as Row | undefined;
+
+  const allSlotRows = (database: DatabaseSync): Row[] =>
+    database.prepare('SELECT * FROM slot ORDER BY id').all() as Row[];
+
+  const archivePrevious = (slot: string, at: number): boolean => {
+    const database = hotDb();
+    if (database === undefined) return false;
+    const generation = database.prepare(
+      "SELECT * FROM generation WHERE slot = ? AND state = 'previous'",
+    ).get(slot) as Row | undefined;
+    if (generation === undefined) return true;
+    const archive = coldDb();
+    if (archive === undefined) return false;
+    const rows = database.prepare('SELECT * FROM previous_instrument WHERE slot = ?').all(slot) as Row[];
+    try {
+      archive.exec('BEGIN IMMEDIATE');
+      archive.prepare(
+        `INSERT OR REPLACE INTO generation_cold
+          (slot, generation, state, source, contributors, missing, as_of, rows, bytes, digest,
+           created_at, committed_at, retired_at, moved_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        slot,
+        Number(generation['generation']),
+        'retired',
+        String(generation['source'] ?? ''),
+        String(generation['contributors'] ?? '[]'),
+        String(generation['missing'] ?? '[]'),
+        Number(generation['as_of'] ?? 0),
+        Number(generation['rows'] ?? 0),
+        Number(generation['bytes'] ?? 0),
+        String(generation['digest'] ?? ''),
+        Number(generation['created_at'] ?? at),
+        Number(generation['committed_at'] ?? at),
+        Number(generation['retired_at'] ?? at),
+        at,
+      );
+      archive.prepare('DELETE FROM instrument_cold WHERE generation = ? AND slot = ?')
+        .run(Number(generation['generation']), slot);
+      const insert = archive.prepare(
+        `INSERT OR REPLACE INTO instrument_cold
+          (generation, slot, venue, market, ticker, ticker_upper, base, base_upper, quote,
+           asset_class, type, name, description, status, mintick, price, event_id, event_title,
+           outcome_index, source, as_of)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const row of rows) {
+        const values: (string | number | null)[] = [
+          Number(generation['generation']), slot,
+          String(row['venue']), String(row['market']), String(row['ticker']),
+          String(row['ticker_upper']), String(row['base']), String(row['base_upper']),
+          String(row['quote']), String(row['asset_class']),
+          row['type'] === null ? null : String(row['type']),
+          row['name'] === null ? null : String(row['name']),
+          row['description'] === null ? null : String(row['description']),
+          row['status'] === null ? null : String(row['status']),
+          typeof row['mintick'] === 'number' ? row['mintick'] : null,
+          typeof row['price'] === 'number' ? row['price'] : null,
+          row['event_id'] === null ? null : String(row['event_id']),
+          row['event_title'] === null ? null : String(row['event_title']),
+          typeof row['outcome_index'] === 'number' ? row['outcome_index'] : null,
+          String(row['source']), Number(row['as_of']),
+        ];
+        insert.run(...values);
+      }
+      archive.exec('COMMIT');
+      return true;
+    } catch (error) {
+      try { archive.exec('ROLLBACK'); } catch { /* 已回滚 */ }
+      warn(`[catalog] 冷库归档失败(${slot}):${String(error)}`);
+      return false;
+    }
+  };
+
+  return {
+    available() {
+      return hotDb() !== undefined;
+    },
+    slot(id) {
+      const database = hotDb();
+      if (database === undefined) return undefined;
+      const raw = slotRow(database, id);
+      return raw === undefined ? undefined : slotOf(raw);
+    },
+    slots() {
+      const database = hotDb();
+      return database === undefined ? [] : allSlotRows(database).map(slotOf);
+    },
+    due(at) {
+      const database = hotDb();
+      if (database === undefined) return [];
+      return (database.prepare(
+        'SELECT * FROM slot WHERE next_refresh_at IS NOT NULL AND next_refresh_at <= ? ORDER BY next_refresh_at',
+      ).all(at) as Row[]).map(slotOf);
+    },
+    nextDueAt() {
+      const database = hotDb();
+      if (database === undefined) return undefined;
+      const row = database.prepare(
+        'SELECT MIN(next_refresh_at) AS at FROM slot WHERE next_refresh_at IS NOT NULL',
+      ).get() as Row | undefined;
+      return typeof row?.['at'] === 'number' ? row['at'] : undefined;
+    },
+    claim(slot, owner, ttlMs, at) {
+      const database = hotDb();
+      if (database === undefined) return false;
+      try {
+        database.exec('BEGIN IMMEDIATE');
+        const current = database.prepare('SELECT owner, expires_at FROM lease WHERE slot = ?').get(slot) as Row | undefined;
+        const free = current === undefined
+          || current['owner'] === owner
+          || Number(current['expires_at'] ?? 0) <= at;
+        if (!free) {
+          database.exec('COMMIT');
+          return false;
+        }
+        database.prepare(
+          'INSERT INTO lease(slot, owner, expires_at) VALUES (?, ?, ?) ON CONFLICT(slot) DO UPDATE SET owner=excluded.owner, expires_at=excluded.expires_at',
+        ).run(slot, owner, at + Math.max(1_000, ttlMs));
+        database.exec('COMMIT');
+        return true;
+      } catch (error) {
+        try { database.exec('ROLLBACK'); } catch { /* 已回滚 */ }
+        warn(`[catalog] 租约失败(${slot}):${String(error)}`);
+        return false;
+      }
+    },
+    release(slot, owner) {
+      const database = hotDb();
+      if (database === undefined) return;
+      database.prepare('DELETE FROM lease WHERE slot = ? AND owner = ?').run(slot, owner);
+    },
+    commit(input) {
+      const database = hotDb();
+      if (database === undefined) throw new CatalogStoreError('unavailable', '热库不可用');
+      const rows = normalizeRows(input.rows);
+      const minRows = input.slot.limits.minRows ?? 1;
+      if (rows.length === 0 && input.slot.limits.allowEmpty !== true) {
+        throw new CatalogStoreError('empty', '目录为空');
+      }
+      if (rows.length > 0 && rows.length < minRows) throw new CatalogStoreError('empty', `目录只有 ${rows.length} 行`);
+      if (rows.length > input.slot.limits.maxRows) throw new CatalogStoreError('too-many-rows', '目录行数超上限');
+      const digest = digestOf(rows);
+      const serialized = jsonOf(rows);
+      const bytes = byteLength(serialized);
+      if (bytes > input.slot.limits.maxBytes) throw new CatalogStoreError('too-large', '目录体积超上限');
+
+      const current = slotRow(database, input.slot.id);
+      const previous = current?.['generation'] === undefined ? undefined : Number(current['generation']);
+      if (current !== undefined && archivePrevious(input.slot.id, now()) === false) {
+        throw new CatalogStoreError('cold-unavailable', '冷库归档失败');
+      }
+      const generation = Number((database.prepare(
+        'SELECT COALESCE(MAX(generation), 0) + 1 AS n FROM generation WHERE slot = ?',
+      ).get(input.slot.id) as Row | undefined)?.['n'] ?? 1);
+      const meta = (key: string, fallback: string): string =>
+        String((database.prepare('SELECT value FROM meta WHERE key = ?').get(key) as Row | undefined)?.['value'] ?? fallback);
+      let seq = Number(meta('next_seq', '1'));
+
+      try {
+        database.exec('BEGIN IMMEDIATE');
+        const lease = database.prepare('SELECT owner, expires_at FROM lease WHERE slot = ?').get(input.slot.id) as Row | undefined;
+        if (lease === undefined || lease['owner'] !== input.owner || Number(lease['expires_at'] ?? 0) < now()) {
+          throw new CatalogStoreError('lease-lost', '租约已丢失');
+        }
+        database.prepare('DELETE FROM staging_instrument WHERE slot = ?').run(input.slot.id);
+        const insert = database.prepare(
+          `INSERT INTO staging_instrument
+            (slot, generation, venue, market, ticker, ticker_upper, base, base_upper, quote,
+             asset_class, type, name, description, status, mintick, price, event_id, event_title,
+             outcome_index, source, as_of, seq)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        );
+        for (const row of rows) {
+          insert.run(
+            input.slot.id, generation, input.slot.venue, row.market, row.ticker, row.ticker.toUpperCase(),
+            row.base ?? row.ticker, (row.base ?? row.ticker).toUpperCase(), row.quote ?? '',
+            row.assetClass, row.type ?? null, row.name ?? null, row.description ?? null,
+            row.status ?? null, row.mintick ?? null, row.price ?? null, row.eventId ?? null,
+            row.eventTitle ?? null, row.outcomeIndex ?? null, input.source, input.asOf, seq,
+          );
+          seq += 1;
+        }
+        database.prepare(
+          "DELETE FROM generation WHERE slot = ? AND state = 'previous'",
+        ).run(input.slot.id);
+        database.prepare(
+          `INSERT INTO generation
+            (slot, generation, state, source, contributors, missing, as_of, rows, bytes, digest, created_at)
+           VALUES (?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          input.slot.id, generation, input.source, jsonOf(input.contributors),
+          jsonOf(input.missing ?? []), input.asOf, rows.length, bytes, digest, now(),
+        );
+        if (previous !== undefined) {
+          database.prepare("UPDATE generation SET state = 'previous' WHERE slot = ? AND generation = ?")
+            .run(input.slot.id, previous);
+        }
+        database.prepare(
+          `DELETE FROM previous_instrument WHERE slot = ?`,
+        ).run(input.slot.id);
+        database.prepare(
+          `INSERT INTO previous_instrument
+            (slot, venue, market, ticker, ticker_upper, base, base_upper, quote, asset_class,
+             type, name, description, status, mintick, price, event_id, event_title,
+             outcome_index, source, generation, as_of)
+           SELECT slot, venue, market, ticker, ticker_upper, base, base_upper, quote, asset_class,
+                  type, name, description, status, mintick, price, event_id, event_title,
+                  outcome_index, source, generation, as_of
+           FROM active_instrument WHERE slot = ?`,
+        ).run(input.slot.id);
+        database.prepare('DELETE FROM active_instrument WHERE slot = ?').run(input.slot.id);
+        database.prepare(
+          `INSERT INTO active_instrument
+            (slot, venue, market, ticker, ticker_upper, base, base_upper, quote, asset_class,
+             type, name, description, status, mintick, price, event_id, event_title,
+             outcome_index, source, generation, as_of, seq)
+           SELECT slot, venue, market, ticker, ticker_upper, base, base_upper, quote, asset_class,
+                  type, name, description, status, mintick, price, event_id, event_title,
+                  outcome_index, source, generation, as_of, seq
+           FROM staging_instrument WHERE slot = ? AND generation = ?`,
+        ).run(input.slot.id, generation);
+        const nextRefreshAt = input.nextRefreshAt ?? null;
+        const hardDeadline = input.asOf + input.slot.retention.hardTtlMs;
+        database.prepare(
+          `INSERT INTO slot
+            (id, venue, market, generation, previous_generation, source, contributors, missing,
+             as_of, indexed_at, rows, bytes, digest, state, next_refresh_at, hard_deadline_at,
+             last_error, policy_hash)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, NULL, NULL)
+           ON CONFLICT(id) DO UPDATE SET
+             venue=excluded.venue, market=excluded.market, generation=excluded.generation,
+             previous_generation=excluded.previous_generation, source=excluded.source,
+             contributors=excluded.contributors, missing=excluded.missing,
+             as_of=excluded.as_of, indexed_at=excluded.indexed_at, rows=excluded.rows,
+             bytes=excluded.bytes, digest=excluded.digest, state=excluded.state,
+             next_refresh_at=excluded.next_refresh_at, hard_deadline_at=excluded.hard_deadline_at,
+             last_error=excluded.last_error`,
+        ).run(
+          input.slot.id, input.slot.venue, input.slot.market, generation, previous ?? null,
+          input.source, jsonOf(input.contributors), jsonOf(input.missing ?? []),
+          input.asOf, now(), rows.length, bytes, digest, nextRefreshAt, hardDeadline,
+        );
+        database.prepare(
+          'INSERT INTO source_state(slot, source, last_rows, last_at) VALUES (?, ?, ?, ?) '
+          + 'ON CONFLICT(slot, source) DO UPDATE SET last_rows=excluded.last_rows, last_at=excluded.last_at',
+        ).run(input.slot.id, input.source, rows.length, now());
+        database.prepare(
+          "INSERT INTO meta(key, value) VALUES ('next_seq', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        ).run(String(seq));
+        database.prepare(
+          "INSERT INTO meta(key, value) VALUES ('revision', '1') ON CONFLICT(key) DO UPDATE SET value=CAST(CAST(value AS INTEGER) + 1 AS TEXT)",
+        ).run();
+        database.exec('COMMIT');
+        database.prepare('DELETE FROM staging_instrument WHERE slot = ? AND generation = ?')
+          .run(input.slot.id, generation);
+        return { generation, rows: rows.length, digest, bytes };
+      } catch (error) {
+        try { database.exec('ROLLBACK'); } catch { /* 已回滚 */ }
+        throw error;
+      }
+    },
+    schedule(slot, next) {
+      const database = hotDb();
+      if (database === undefined) return;
+      const fields: string[] = [];
+      const args: (string | number | null)[] = [];
+      if (next.nextRefreshAt !== undefined) { fields.push('next_refresh_at = ?'); args.push(next.nextRefreshAt); }
+      if (next.state !== undefined) { fields.push('state = ?'); args.push(next.state); }
+      if (next.error !== undefined) { fields.push('last_error = ?'); args.push(jsonOf(next.error)); }
+      if (fields.length === 0) return;
+      args.push(slot);
+      database.prepare(`UPDATE slot SET ${fields.join(', ')} WHERE id = ?`).run(...args);
+    },
+    search(query) {
+      const database = hotDb();
+      const q = query.q.trim();
+      const limit = clamp(query.limit, SEARCH_LIMIT_DEFAULT, 1, SEARCH_LIMIT_MAX);
+      if (database === undefined) {
+        return { q, rows: [], total: 0, limit, revision: 0, staleSlots: [] };
+      }
+      const revision = Number((database.prepare("SELECT value FROM meta WHERE key='revision'").get() as Row | undefined)?.['value'] ?? 0);
+      const venues = query.venues;
+      const venueWhere = venues === undefined ? '' : `venue IN (${venues.map(() => '?').join(',')})`;
+      const classWhere = query.classes === undefined || query.classes.length === 0
+        ? ''
+        : `asset_class IN (${query.classes.map(() => '?').join(',')})`;
+      const filters = [venueWhere, classWhere].filter((one) => one !== '');
+      const filterWhere = filters.length === 0 ? '' : `WHERE ${filters.join(' AND ')}`;
+      const filterArgs: string[] = [...(venues ?? []), ...(query.classes ?? [])];
+      const needle = q.toUpperCase();
+      const contains = likePattern(needle, false);
+      const prefix = likePattern(needle, true);
+      const description = likePattern(q, false);
+      const match = q === ''
+        ? ''
+        : `(ticker_upper LIKE ? ESCAPE '${SEARCH_ESCAPE}' OR base_upper LIKE ? ESCAPE '${SEARCH_ESCAPE}'
+           OR name LIKE ? ESCAPE '${SEARCH_ESCAPE}' OR description LIKE ? ESCAPE '${SEARCH_ESCAPE}')`;
+      const whereParts = [match, ...filters].filter((one) => one !== '');
+      const where = whereParts.length === 0 ? '' : `WHERE ${whereParts.join(' AND ')}`;
+      const matchArgs = q === '' ? [] : [contains, contains, description, description];
+      const rank = q === ''
+        ? '0'
+        : `CASE
+             WHEN ticker_upper = ? THEN 0
+             WHEN base_upper = ? THEN 1
+             WHEN ticker_upper LIKE ? ESCAPE '${SEARCH_ESCAPE}' THEN 2
+             WHEN base_upper LIKE ? ESCAPE '${SEARCH_ESCAPE}' THEN 3
+             ELSE 4 END`;
+      const rankArgs = q === '' ? [] : [needle, needle, prefix, prefix];
+      const cursor = query.cursor === undefined ? undefined : parseJson<{
+        revision?: number; rank?: number; baseUpper?: string; seq?: number;
+      }>(Buffer.from(query.cursor, 'base64url').toString('utf8'), {});
+      const cursorWhere = cursor === undefined
+        ? ''
+        : `(rank > ? OR (rank = ? AND (base_upper > ? OR (base_upper = ? AND seq > ?))))`;
+      const sub = `SELECT venue, market, ticker, ticker_upper, base, base_upper, quote, asset_class,
+                          type, name, description, status, mintick, price, event_id, event_title,
+                          outcome_index, seq, ${rank} AS rank
+                   FROM active_instrument
+                   ${where}`;
+      const sql = `SELECT * FROM (${sub})
+                   ${cursorWhere === '' ? '' : `WHERE ${cursorWhere}`}
+                   ORDER BY rank, base_upper, seq
+                   LIMIT ?${cursor === undefined && query.offset !== undefined ? ' OFFSET ?' : ''}`;
+      const args: (string | number)[] = [
+        ...rankArgs, ...matchArgs, ...filterArgs,
+        ...(cursor === undefined
+          ? []
+          : [cursor.rank ?? 0, cursor.rank ?? 0, cursor.baseUpper ?? '', cursor.baseUpper ?? '', cursor.seq ?? 0]),
+        limit,
+      ];
+      if (cursor === undefined && query.offset !== undefined) args.push(clamp(query.offset, 0, 0, 1_000_000));
+      const rawRows = database.prepare(sql).all(...args) as Row[];
+      const total = Number((database.prepare(
+        `SELECT COUNT(*) AS n FROM active_instrument ${where}`,
+      ).get(...matchArgs, ...filterArgs) as Row | undefined)?.['n'] ?? 0);
+      const staleSlots = (database.prepare(
+        "SELECT id FROM slot WHERE state = 'stale' OR (hard_deadline_at IS NOT NULL AND hard_deadline_at < ?)",
+      ).all(now()) as Row[]).map((row) => String(row['id']));
+      const asOfRow = database.prepare('SELECT MAX(as_of) AS at FROM slot').get() as Row | undefined;
+      const last = rawRows[rawRows.length - 1];
+      const nextCursor = rawRows.length < limit || last === undefined
+        ? undefined
+        : Buffer.from(jsonOf({
+          revision,
+          rank: Number(last['rank']),
+          baseUpper: String(last['base_upper']),
+          seq: Number(last['seq']),
+        })).toString('base64url');
+      return {
+        q,
+        rows: rawRows.map((row) => rowOf(row, staleSlots.length > 0)),
+        total,
+        limit,
+        revision,
+        ...(nextCursor === undefined ? {} : { nextCursor }),
+        staleSlots,
+        ...(typeof asOfRow?.['at'] === 'number' ? { asOf: asOfRow['at'] } : {}),
+      };
+    },
+    get(key) {
+      const database = hotDb();
+      if (database === undefined) return undefined;
+      const raw = database.prepare(
+        `SELECT a.*, s.state AS slot_state, s.hard_deadline_at AS hard_deadline_at
+         FROM active_instrument a JOIN slot s ON s.id = a.slot
+         WHERE a.venue = ? AND a.ticker = ? ${key.market === undefined ? '' : 'AND a.market = ?'}
+         ORDER BY a.market LIMIT 1`,
+      ).get(...(key.market === undefined ? [key.venue, key.ticker] : [key.venue, key.ticker, key.market])) as Row | undefined;
+      if (raw === undefined) return undefined;
+      const stale = raw['slot_state'] === 'stale'
+        || (typeof raw['hard_deadline_at'] === 'number' && raw['hard_deadline_at'] < now());
+      return {
+        row: rowOf(raw, stale),
+        asOf: Number(raw['as_of']),
+        stale,
+        generation: Number(raw['generation']),
+      };
+    },
+    snapshot(slot) {
+      const state = this.slot(slot);
+      if (state === undefined) return undefined;
+      const store = this;
+      return {
+        slot,
+        generation: state.generation,
+        asOf: state.asOf,
+        stale: state.stale,
+        rows: state.rows,
+        digest: state.digest,
+        iterate: (filter) => store.iterate(slot, filter),
+      };
+    },
+    async *iterate(slot, filter) {
+      const database = hotDb();
+      if (database === undefined) return;
+      let last = -1;
+      for (;;) {
+        const where = ['slot = ?', 'seq > ?'];
+        const args: (string | number)[] = [slot, last];
+        if (filter?.status !== undefined) { where.push('status = ?'); args.push(filter.status); }
+        if (filter?.assetClass !== undefined) { where.push('asset_class = ?'); args.push(filter.assetClass); }
+        const rows = database.prepare(
+          `SELECT * FROM active_instrument WHERE ${where.join(' AND ')} ORDER BY seq LIMIT 512`,
+        ).all(...args) as Row[];
+        if (rows.length === 0) return;
+        last = Number(rows[rows.length - 1]!['seq']);
+        yield rows.map(catalogRowOfRaw);
+      }
+    },
+    samples(slot, source) {
+      const database = hotDb();
+      if (database === undefined) return [];
+      return (database.prepare(
+        'SELECT at, ms, outcome, stale, code FROM source_sample WHERE slot = ? AND source = ? ORDER BY id DESC LIMIT 40',
+      ).all(slot, source) as Row[]).map((row) => ({
+        at: Number(row['at']),
+        ms: Number(row['ms']),
+        outcome: String(row['outcome']) as SceneSample['outcome'],
+        ...(Number(row['stale']) === 1 ? { stale: true as const } : {}),
+        ...(row['code'] === null ? {} : { code: String(row['code']) }),
+      })).reverse();
+    },
+    stateOf(slot, source) {
+      const database = hotDb();
+      if (database === undefined) return {};
+      const row = database.prepare('SELECT * FROM source_state WHERE slot = ? AND source = ?').get(slot, source) as Row | undefined;
+      if (row === undefined) return {};
+      return {
+        ...(typeof row['breaker_until'] === 'number' ? { breakerUntil: row['breaker_until'] } : {}),
+        ...(typeof row['demote_until'] === 'number' ? { demoteUntil: row['demote_until'] } : {}),
+        ...(Number(row['probation']) === 1 ? { probation: true } : {}),
+      };
+    },
+    record(slot, source, sample, retryAfterMs) {
+      const database = hotDb();
+      if (database === undefined) return;
+      const at = sample.at;
+      database.prepare(
+        'INSERT INTO source_sample(slot, source, at, ms, outcome, stale, code) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      ).run(slot, source, at, sample.ms, sample.outcome, sample.stale === true ? 1 : 0, sample.code ?? null);
+      const neutral = sample.code === 'not-covered'
+        || sample.code === 'bad-args'
+        || sample.code === 'unconfigured'
+        || sample.code === 'unavailable';
+      const current = database.prepare('SELECT * FROM source_state WHERE slot = ? AND source = ?').get(slot, source) as Row | undefined;
+      let failures = Number(current?.['failures'] ?? 0);
+      let breaker = typeof current?.['breaker_until'] === 'number' ? current['breaker_until'] : null;
+      let demote = typeof current?.['demote_until'] === 'number' ? current['demote_until'] : null;
+      let probation = Number(current?.['probation'] ?? 0);
+      if (sample.outcome === 'ok' && sample.stale !== true) {
+        failures = 0;
+        breaker = null;
+        demote = null;
+        probation = 0;
+      } else if (!neutral) {
+        failures += 1;
+        if (failures >= CATALOG_BREAKER_FAILS) {
+          const cooldown = retryAfterMs ?? Math.min(
+            CATALOG_BREAKER_MAX_MS,
+            CATALOG_BREAKER_BASE_MS * 2 ** Math.max(0, failures - CATALOG_BREAKER_FAILS),
+          );
+          breaker = at + cooldown;
+          probation = 1;
+        } else {
+          demote = at + 30_000;
+        }
+      }
+      database.prepare(
+        `INSERT INTO source_state
+          (slot, source, failures, cooldown_ms, breaker_until, demote_until, probation, last_at, last_code)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(slot, source) DO UPDATE SET
+           failures=excluded.failures, breaker_until=excluded.breaker_until,
+           demote_until=excluded.demote_until, probation=excluded.probation,
+           last_at=excluded.last_at, last_code=excluded.last_code`,
+      ).run(slot, source, failures, breaker === null ? 0 : Math.max(0, breaker - at), breaker, demote, probation, at, sample.code ?? null);
+      database.prepare(
+        'DELETE FROM source_sample WHERE slot = ? AND source = ? AND id NOT IN '
+        + '(SELECT id FROM source_sample WHERE slot = ? AND source = ? ORDER BY id DESC LIMIT 40)',
+      ).run(slot, source, slot, source);
+    },
+    lastRows(slot, source) {
+      const database = hotDb();
+      if (database === undefined) return undefined;
+      const row = database.prepare('SELECT last_rows FROM source_state WHERE slot = ? AND source = ?').get(slot, source) as Row | undefined;
+      return typeof row?.['last_rows'] === 'number' ? row['last_rows'] : undefined;
+    },
+    sources(slot) {
+      const database = hotDb();
+      if (database === undefined) return [];
+      const at = now();
+      return (database.prepare('SELECT * FROM source_state WHERE slot = ? ORDER BY source').all(slot) as Row[])
+        .map((row): CatalogSourceReport => {
+          const source = String(row['source']);
+          const samples = this.samples(slot, source);
+          return {
+            id: source,
+            slot,
+            utility: scoreOf(samples, at, 120_000).utility,
+            n: samples.length,
+            ...(typeof row['breaker_until'] === 'number' ? { breakerUntil: row['breaker_until'] } : {}),
+            ...(row['last_code'] === null ? {} : {
+              lastError: {
+                code: String(row['last_code']),
+                message: String(row['last_message'] ?? ''),
+                at: Number(row['last_at'] ?? at),
+              },
+            }),
+            missing: [],
+          };
+        });
+    },
+    setOverride(slot, source, mode) {
+      const database = hotDb();
+      if (database === undefined) return;
+      if (mode === null) {
+        database.prepare('DELETE FROM override WHERE slot = ? AND source = ?').run(slot, source);
+        return;
+      }
+      database.prepare(
+        'INSERT INTO override(slot, source, mode) VALUES (?, ?, ?) ON CONFLICT(slot, source) DO UPDATE SET mode=excluded.mode',
+      ).run(slot, source, mode);
+    },
+    overrides() {
+      const database = hotDb();
+      if (database === undefined) return new Map();
+      const map = new Map<string, 'pin' | 'exclude'>();
+      for (const row of database.prepare('SELECT slot, mode FROM override').all() as Row[]) {
+        map.set(String(row['slot']), String(row['mode']) as 'pin' | 'exclude');
+      }
+      return map;
+    },
+    gc(at) {
+      const database = hotDb();
+      if (database === undefined) return { generations: 0, rows: 0, bytes: 0 };
+      const last = Number((database.prepare("SELECT value FROM meta WHERE key='last_gc_at'").get() as Row | undefined)?.['value'] ?? 0);
+      if (last !== 0 && at - last < GC_INTERVAL_MS) return { generations: 0, rows: 0, bytes: 0 };
+      database.prepare(
+        `DELETE FROM staging_instrument
+          WHERE NOT EXISTS (
+            SELECT 1 FROM slot
+             WHERE slot.id = staging_instrument.slot
+               AND slot.generation = staging_instrument.generation
+          )`,
+      ).run();
+      const archive = coldDb();
+      let generations = 0;
+      let rows = 0;
+      let bytes = 0;
+      if (archive !== undefined) {
+        const all = archive.prepare('SELECT slot, generation, rows, bytes, retired_at FROM generation_cold ORDER BY retired_at DESC').all() as Row[];
+        const keep = new Map<string, number>();
+        const remove: Row[] = [];
+        for (const row of all) {
+          const slot = String(row['slot']);
+          const count = keep.get(slot) ?? 0;
+          keep.set(slot, count + 1);
+          if (count >= 3 || (typeof row['retired_at'] === 'number' && at - row['retired_at'] > 7 * 24 * 60 * 60 * 1_000)) {
+            remove.push(row);
+          }
+        }
+        for (const row of remove) {
+          archive.prepare('DELETE FROM instrument_cold WHERE generation = ? AND slot = ?')
+            .run(Number(row['generation']), String(row['slot']));
+          archive.prepare('DELETE FROM generation_cold WHERE generation = ? AND slot = ?')
+            .run(Number(row['generation']), String(row['slot']));
+          generations += 1;
+          rows += Number(row['rows'] ?? 0);
+          bytes += Number(row['bytes'] ?? 0);
+        }
+        archive.exec('PRAGMA incremental_vacuum(256)');
+      }
+      database.prepare(
+        "INSERT INTO meta(key, value) VALUES ('last_gc_at', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+      ).run(String(at));
+      database.exec('PRAGMA incremental_vacuum(256)');
+      return { generations, rows, bytes };
+    },
+    report() {
+      const database = hotDb();
+      if (database === undefined) return { revision: 0, slots: [], sources: [] };
+      const revision = Number((database.prepare("SELECT value FROM meta WHERE key='revision'").get() as Row | undefined)?.['value'] ?? 0);
+      const slots = allSlotRows(database).map(slotOf);
+      const sources = slots.flatMap((slot) => this.sources(slot.id));
+      return { revision, slots, sources };
+    },
+    close() {
+      if (closed) return;
+      closed = true;
+      try { cold?.close(); } catch { /* 已关闭 */ }
+      try { hot?.close(); } catch { /* 已关闭 */ }
+      cold = undefined;
+      hot = undefined;
+    },
+  };
+}
