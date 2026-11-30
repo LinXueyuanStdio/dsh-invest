@@ -280,25 +280,44 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
     }
   };
 
-  const run = async (): Promise<void> => {
+  /** 已经排上但还没开工的 slot。 */
+  const queue: { slot: string; workspace?: string; force: boolean }[] = [];
+
+  /**
+   * 把空闲通道填满。
+   *
+   * 一个慢 slot(全量目录要跑几十分钟)只占一条通道,不会有「整批等最慢那个」
+   * —— 首次安装时几十个目录正是靠这条才不会被一个长任务拖住。
+   */
+  const pump = (): void => {
     if (stopped) return;
-    const due = new Set(options.store.due(now()).map((state) => state.id));
-    const jobs = [
-      ...[...demand.entries()]
-        .filter(([slot]) => !due.has(slot))
-        .map(([slot, hint]) => ({ slot, workspace: hint.workspace, force: true })),
-      ...[...due].map((slot) => ({ slot, workspace: lastWorkspace.get(slot), force: false })),
-    ].slice(0, budget);
-    /*
-     * 只清掉这一拍真跑了的 demand。之前整表 clear，超出 budget 的 slot 既没跑过、
-     * 也没有持久行（首次刷新失败后才写），于是永远不再进队列 —— 页面上就是
-     * 「等待首次刷新 / 当前没有排期」。
-     */
-    for (const job of jobs) demand.delete(job.slot);
-    for (let at = 0; at < jobs.length; at += concurrency) {
-      await Promise.all(jobs.slice(at, at + concurrency).map((job) =>
-        refreshOne(job.slot, job.workspace, job.force)));
+    while (active < concurrency && queue.length > 0) {
+      const job = queue.shift()!;
+      void refreshOne(job.slot, job.workspace, job.force)
+        .catch(() => { /* refreshOne 自己记失败,这里只防未处理的 rejection */ })
+        .finally(() => { pump(); });
     }
+  };
+
+  const run = (): void => {
+    if (stopped) return;
+    if (queue.length === 0) {
+      const due = new Set(options.store.due(now()).map((state) => state.id));
+      const jobs = [
+        ...[...demand.entries()]
+          .filter(([slot]) => !due.has(slot))
+          .map(([slot, hint]) => ({ slot, workspace: hint.workspace, force: true })),
+        ...[...due].map((slot) => ({ slot, workspace: lastWorkspace.get(slot), force: false })),
+      ].slice(0, budget);
+      /*
+       * 只清掉这一拍真跑了的 demand。之前整表 clear，超出 budget 的 slot 既没跑过、
+       * 也没有持久行（首次刷新失败后才写），于是永远不再进队列 —— 页面上就是
+       * 「等待首次刷新 / 当前没有排期」。
+       */
+      for (const job of jobs) demand.delete(job.slot);
+      queue.push(...jobs);
+    }
+    pump();
     schedule();
   };
 
@@ -307,10 +326,12 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
     timer = undefined;
     if (stopped) return;
     const dueAt = options.store.nextDueAt();
-    const delay = demand.size > 0
-      ? 0
-      : dueAt === undefined ? 60_000 : Math.max(0, dueAt - now());
-    timer = setTimeout(() => { void run(); }, delay);
+    const delay = queue.length > 0
+      ? 1_000
+      : demand.size > 0
+        ? 0
+        : dueAt === undefined ? 60_000 : Math.max(0, dueAt - now());
+    timer = setTimeout(() => { run(); }, delay);
     timer.unref?.();
   };
 
@@ -326,6 +347,7 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
     },
     async stop() {
       stopped = true;
+      queue.length = 0;
       if (timer !== undefined) clearTimeout(timer);
       timer = undefined;
       await Promise.all([...inflight.values()].map((promise) => promise.catch(() => undefined)));
@@ -344,7 +366,7 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
       }
       if (accepted.length > 0 && started) {
         if (timer !== undefined) clearTimeout(timer);
-        timer = setTimeout(() => { void run(); }, 0);
+        timer = setTimeout(() => { run(); }, 0);
         timer.unref?.();
       }
       return { accepted, skipped };
@@ -359,7 +381,7 @@ export function createCatalogCoordinator(options: CatalogCoordinatorOptions): Ca
         demand.set(slot, { ...(opts.workspace === undefined ? {} : { workspace: opts.workspace }) });
         if (opts.workspace !== undefined) lastWorkspace.set(slot, opts.workspace);
         if (timer !== undefined) clearTimeout(timer);
-        timer = setTimeout(() => { void run(); }, 0);
+        timer = setTimeout(() => { run(); }, 0);
         timer.unref?.();
         if (opts.signal !== undefined) {
           opts.signal.addEventListener('abort', () => settle(slot, undefined), { once: true });
