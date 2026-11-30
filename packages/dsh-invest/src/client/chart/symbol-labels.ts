@@ -1,7 +1,7 @@
 /**
- * 把 Vela 顶栏/状态栏写死的 ticker 换成人能读的显示名。
+ * 把 Vela 顶栏/状态栏/窄屏底栏写死的 ticker 换成人能读的显示名。
  *
- * Vela 的 `Topbar.setSymbol` 与 `Statusline.setSymbol` 都只写
+ * Vela 的 `Topbar.setSymbol`、`Statusline.setSymbol` 与 `MobileBar.setSymbol` 都只写
  * `parseSymbol(symbol).ticker`,没有「显示名」的 API。上游只认 ticker 的源
  * (腾讯 A 股)因此每一行都只有 `603986` —— 名字只能由宿主补(详情接口/labels)。
  *
@@ -15,8 +15,14 @@
 
 import { bareTickerOf } from './venue-market.ts';
 
-/** Vela 里显示 ticker 的两个节点(顶栏与状态栏)。 */
-const TARGETS = '.vela-widget-symbol, .vela-sl-symbol';
+/**
+ * Vela 里显示 ticker 的三个节点：顶栏、状态栏与窄屏(mobile chrome)底栏。
+ *
+ * 底栏是后加的：图表容器 < 640px(或粗指针)时 Vela 隐藏顶栏、改画 `.vela-mobilebar`,
+ * 它的 symbol 格不在这张表里就会留着 `parseSymbol().ticker` —— 三段式文档
+ * (`tencent:stock:000001`)因此在窄屏露出 `stock:` 市场段。
+ */
+const TARGETS = '.vela-widget-symbol, .vela-sl-symbol, .vela-mb-symbol';
 
 /** 构造参数。 */
 export interface SymbolLabelsOptions {

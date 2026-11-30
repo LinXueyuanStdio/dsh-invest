@@ -9,7 +9,7 @@ import { createSymbolLabels } from '../../../src/client/chart/symbol-labels.ts';
 const flush = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 0); });
 
 function mountNodes(ticker: string): HTMLElement {
-  document.body.innerHTML = `<div id="root"><button class="vela-widget-symbol">${ticker}</button><span class="vela-sl-symbol">${ticker}</span></div>`;
+  document.body.innerHTML = `<div id="root"><button class="vela-widget-symbol">${ticker}</button><span class="vela-sl-symbol">${ticker}</span><button class="vela-mb-symbol">${ticker}</button></div>`;
   return document.getElementById('root')!;
 }
 
@@ -28,6 +28,21 @@ describe('symbol labels', () => {
     expect(top.textContent).toBe('兆易创新');
     expect(status.textContent).toBe('兆易创新');
     expect(top.getAttribute('title')).toBe('兆易创新 (603986)');
+    labels.dispose();
+  });
+
+  it('窄屏底栏的 symbol 也改名，且三段式 ticker 剥掉市场段', async () => {
+    const root = mountNodes('stock:000001');
+    const labels = createSymbolLabels({
+      root: () => root,
+      symbol: () => 'tencent:stock:000001',
+      resolve: async () => '平安银行',
+    });
+    labels.refresh();
+    await flush();
+    const bar = root.querySelector('.vela-mb-symbol')!;
+    expect(bar.textContent).toBe('平安银行');
+    expect(bar.getAttribute('title')).toBe('平安银行 (000001)');
     labels.dispose();
   });
 
