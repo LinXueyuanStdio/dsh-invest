@@ -73,6 +73,17 @@ export interface ExecutorSessionRuntimeOptions {
   ) => Promise<void>;
 }
 
+/** 一条已 attach 会话的调度读数；给「自动化任务」内置分节用。 */
+export interface ExecutorSessionSchedulerStatus {
+  readonly executorSessionId: string;
+  /** 展示名：策略 id，缺省用会话 id。 */
+  readonly label: string;
+  readonly status: 'idle' | 'running' | 'stopped';
+  readonly nextAt?: number;
+  readonly lastAt?: number;
+  readonly schedule?: ClockSchedule;
+}
+
 export interface ExecutorSessionRuntime {
   /** 新建会话：即使日志里还是 `created` 也要立刻武装（live create）。 */
   created(handle: ExecutorSessionHandle): Promise<void>;
@@ -85,6 +96,8 @@ export interface ExecutorSessionRuntime {
   readonly size: number;
   clockOf(executorSessionId: string): Clock | undefined;
   loopOf(executorSessionId: string): ExecutorLoop | undefined;
+  /** 当前挂着的每个会话的调度读数；没有 attach 的会话不在结果里。 */
+  schedulerStatuses(): readonly ExecutorSessionSchedulerStatus[];
 }
 
 interface SessionFold {
@@ -143,7 +156,7 @@ function startOptionsOf(fold: SessionFold): LoopStartOptions {
 export function createExecutorSessionRuntime(
   options: ExecutorSessionRuntimeOptions,
 ): ExecutorSessionRuntime {
-  const entries = new Map<string, { clock: Clock; loop: ExecutorLoop }>();
+  const entries = new Map<string, { clock: Clock; loop: ExecutorLoop; label: string }>();
   const attaching = new Map<string, Promise<void>>();
 
   /**
@@ -309,7 +322,11 @@ export function createExecutorSessionRuntime(
             ? {}
             : { evaluateTriggers: (input: { at: number; tickSeq: number; bars: readonly BarAggregate[] }) => evaluateTriggers(handle, input) }),
         });
-        entries.set(handle.id, { clock, loop });
+        entries.set(handle.id, {
+          clock,
+          loop,
+          label: handle.header.strategy?.strategyId ?? handle.id,
+        });
         loop.start(schedule, startOptionsOf(fold));
         options.onAttach?.(handle);
       } catch (error) {
@@ -347,5 +364,15 @@ export function createExecutorSessionRuntime(
     get size() { return entries.size; },
     clockOf: (executorSessionId) => entries.get(executorSessionId)?.clock,
     loopOf: (executorSessionId) => entries.get(executorSessionId)?.loop,
+    schedulerStatuses() {
+      return [...entries.entries()].map(([executorSessionId, entry]) => ({
+        executorSessionId,
+        label: entry.label,
+        status: entry.clock.status,
+        ...(entry.clock.nextAt === undefined ? {} : { nextAt: entry.clock.nextAt }),
+        ...(entry.clock.lastAt === undefined ? {} : { lastAt: entry.clock.lastAt }),
+        ...(entry.clock.schedule === undefined ? {} : { schedule: entry.clock.schedule }),
+      }));
+    },
   };
 }

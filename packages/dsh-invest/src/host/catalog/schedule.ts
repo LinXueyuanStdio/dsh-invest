@@ -8,57 +8,42 @@
  * @module dsh-invest/host/catalog/schedule
  */
 
-import type { CatalogSlotState } from '../../shared/invest/catalog.ts';
+import type { CatalogCadence, CatalogSlotDecl, CatalogSlotState } from '../../shared/invest/catalog.ts';
+import {
+  instantOf,
+  type ScheduleDeclarationChild,
+  type ScheduleDeclarationLike,
+  type ScheduleDeclarationRun,
+  type ScheduleDeclarationStatus,
+  type ScheduleDeclarationText,
+} from '../schedule-declaration.ts';
 import type { CatalogService } from './service.ts';
 
-interface BilingualText {
-  readonly zh: string;
-  readonly en: string;
-}
-
-type DeclaredStatus = 'active' | 'paused' | 'ended' | 'disabled' | 'error';
-
-interface DeclaredRun {
-  readonly at: string;
-  readonly ok: boolean;
-  readonly error?: string;
-}
-
-interface DeclaredChild {
-  readonly id: string;
-  readonly title: BilingualText;
-  readonly status: DeclaredStatus;
-  readonly nextAt?: string;
-  readonly lastRun?: DeclaredRun;
-  readonly detail?: BilingualText;
-}
-
-/** 与 `dsh-invest-schedule` 的 `ScheduleDeclaration` 同形（该包是可选的，不能 import）。 */
-export interface CatalogScheduleDeclaration {
-  readonly id: string;
-  readonly owner: string;
-  readonly title: BilingualText;
-  readonly cadence: BilingualText;
-  status(): DeclaredStatus;
-  nextAt(): string | undefined;
-  lastRun?(): DeclaredRun | undefined;
-  children?(): readonly DeclaredChild[];
-}
-
-const TITLE: BilingualText = { zh: '目录自动更新', en: 'Catalog refresh' };
-const CADENCE: BilingualText = {
+const TITLE: ScheduleDeclarationText = { zh: '目录自动更新', en: 'Catalog refresh' };
+const CADENCE: ScheduleDeclarationText = {
   zh: '按市场节奏：收盘后 / 6 小时 / 1 小时 / 1 天',
   en: 'Per market: after close / 6h / 1h / 1d',
 };
 
-/** 毫秒时间戳 → 规范 ISO；0/非有限值视为没有。 */
-function instantOf(at: number | undefined): string | undefined {
-  if (at === undefined || !Number.isFinite(at) || at <= 0) return undefined;
-  return new Date(at).toISOString();
+/** 节奏的展示文本。 */
+function cadenceText(cadence: CatalogCadence): ScheduleDeclarationText {
+  if (cadence.kind === 'static') return { zh: '静态，不自动刷新', en: 'Static, no auto refresh' };
+  if (cadence.kind === 'demand') return { zh: '按需刷新', en: 'On demand' };
+  if (cadence.kind === 'daily') {
+    return {
+      zh: `${cadence.close} 后 ${String(Math.round(cadence.delayMs / 60_000))} 分钟（${cadence.timezone}）`,
+      en: `${String(Math.round(cadence.delayMs / 60_000))} min after ${cadence.close} (${cadence.timezone})`,
+    };
+  }
+  const hours = cadence.softTtlMs / 3_600_000;
+  return hours >= 24
+    ? { zh: `每 ${String(Math.round(hours / 24))} 天`, en: `Every ${String(Math.round(hours / 24))} day(s)` }
+    : { zh: `每 ${String(Math.round(hours))} 小时`, en: `Every ${String(Math.round(hours))} hour(s)` };
 }
 
 /** 一个 slot 的运行摘要。 */
-function runOf(slot: CatalogSlotState): DeclaredRun | undefined {
+function runOf(slot: CatalogSlotState | undefined): ScheduleDeclarationRun | undefined {
+  if (slot === undefined) return undefined;
   const at = instantOf(slot.indexedAt);
   if (at === undefined) return undefined;
   const error = slot.lastError?.message;
@@ -69,38 +54,48 @@ function runOf(slot: CatalogSlotState): DeclaredRun | undefined {
   };
 }
 
-/** 聚合状态：存储不可用 → disabled；有失败 slot → error；其余 active。 */
-function statusOf(catalog: CatalogService): DeclaredStatus {
-  if (!catalog.available()) return 'disabled';
-  return catalog.slots().some((slot) => slot.state === 'failed') ? 'error' : 'active';
-}
-
-/** 最近一次写入过目录的时刻。 */
-function latestRunOf(slots: readonly CatalogSlotState[]): DeclaredRun | undefined {
-  let latest: DeclaredRun | undefined;
-  for (const slot of slots) {
-    const run = runOf(slot);
-    if (run === undefined) continue;
-    if (latest === undefined || run.at > latest.at) latest = run;
-  }
-  return latest;
+/** 一个 slot 的声明子项。 */
+function childOf(declaration: CatalogSlotDecl, slot: CatalogSlotState | undefined): ScheduleDeclarationChild {
+  const nextAt = instantOf(slot?.nextRefreshAt);
+  const lastRun = runOf(slot);
+  return {
+    id: declaration.id,
+    title: declaration.title,
+    cadence: cadenceText(declaration.cadence),
+    status: slot?.state === 'failed' ? 'error' : 'active',
+    ...(nextAt === undefined ? {} : { nextAt }),
+    ...(lastRun === undefined ? {} : { lastRun }),
+    ...(slot === undefined
+      ? { detail: { zh: '等待首次刷新', en: 'Waiting for first refresh' } }
+      : { detail: { zh: `${String(slot.rows)} 行`, en: `${String(slot.rows)} rows` } }),
+  };
 }
 
 /**
  * 造一条 catalog 的声明。
+ *
+ * 子项来自**已注册的 slot 声明**（provider 注册后立刻可见），持久状态只用来补
+ * 下次时点、上次结果与行数 —— 不能只读 `catalog.sqlite` 的 slot 表，那张表要等
+ * 第一次刷新成功才有行。
+ *
  * @param catalog - 目录服务面。
- * @returns 声明；读取时现查 slot 状态。
+ * @returns 声明；读取时现查 slot 声明与状态。
  */
-export function catalogScheduleDeclaration(catalog: CatalogService): CatalogScheduleDeclaration {
-  // 一次列表会问 status / nextAt / lastRun / children；1 秒内复用同一份 slot 表。
+export function catalogScheduleDeclaration(catalog: CatalogService): ScheduleDeclarationLike {
+  // 一次列表会问 status / nextAt / lastRun / children；1 秒内复用同一份快照。
   let cachedAt = 0;
-  let cached: readonly CatalogSlotState[] = [];
-  const slots = (): readonly CatalogSlotState[] => {
+  let cachedDecls: readonly CatalogSlotDecl[] = [];
+  let cachedStates: ReadonlyMap<string, CatalogSlotState> = new Map();
+  const snapshot = (): {
+    readonly decls: readonly CatalogSlotDecl[];
+    readonly states: ReadonlyMap<string, CatalogSlotState>;
+  } => {
     const now = Date.now();
-    if (now - cachedAt < 1_000) return cached;
-    cached = catalog.slots();
+    if (now - cachedAt < 1_000) return { decls: cachedDecls, states: cachedStates };
+    cachedDecls = catalog.slotDecls();
+    cachedStates = new Map(catalog.slots().map((slot) => [slot.id, slot]));
     cachedAt = now;
-    return cached;
+    return { decls: cachedDecls, states: cachedStates };
   };
 
   return {
@@ -108,28 +103,31 @@ export function catalogScheduleDeclaration(catalog: CatalogService): CatalogSche
     owner: 'dsh-invest',
     title: TITLE,
     cadence: CADENCE,
-    status: () => statusOf(catalog),
+    status: () => {
+      if (!catalog.available()) return 'disabled';
+      return catalog.slots().some((slot) => slot.state === 'failed') ? 'error' : 'active';
+    },
     nextAt: () => {
       let next: number | undefined;
-      for (const slot of slots()) {
+      for (const slot of catalog.slots()) {
         const at = slot.nextRefreshAt;
         if (at === undefined || !Number.isFinite(at)) continue;
         next = next === undefined ? at : Math.min(next, at);
       }
       return instantOf(next);
     },
-    lastRun: () => latestRunOf(slots()),
-    children: () => slots().map((slot) => {
-      const nextAt = instantOf(slot.nextRefreshAt);
-      const lastRun = runOf(slot);
-      return {
-        id: slot.id,
-        title: { zh: `${slot.venue} · ${slot.market}`, en: `${slot.venue} · ${slot.market}` },
-        status: slot.state === 'failed' ? 'error' as const : 'active' as const,
-        ...(nextAt === undefined ? {} : { nextAt }),
-        ...(lastRun === undefined ? {} : { lastRun }),
-        detail: { zh: `${String(slot.rows)} 行`, en: `${String(slot.rows)} rows` },
-      };
-    }),
+    lastRun: () => {
+      let latest: ScheduleDeclarationRun | undefined;
+      for (const slot of catalog.slots()) {
+        const run = runOf(slot);
+        if (run === undefined) continue;
+        if (latest === undefined || run.at > latest.at) latest = run;
+      }
+      return latest;
+    },
+    children: () => {
+      const { decls, states } = snapshot();
+      return decls.map((declaration) => childOf(declaration, states.get(declaration.id)));
+    },
   };
 }

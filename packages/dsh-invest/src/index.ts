@@ -107,7 +107,7 @@ import { createRouterQueryFacade } from './host/invest/feed-facade.ts';
 import { handleRouterRoute } from './host/invest/routes.ts';
 import { createInvestRuntime, type InvestRuntime, type InvestStats } from './host/invest/runtime.ts';
 import { lakeStats } from './host/feed/lake-stats.ts';
-import { createLakeRuntime } from './host/lake/index.ts';
+import { createLakeRuntime, type LakeRuntime } from './host/lake/index.ts';
 import { registerDownloadActions } from './host/lake/actions.ts';
 import { createVenueRegistry } from './host/lake/venues/registry.ts';
 import { createLakeVenueService, type InvestLakeVenues } from './host/lake/venues/service.ts';
@@ -152,7 +152,11 @@ import { handleProviderConfigRoute } from './host/invest/provider-config-routes.
 import { handleProviderStatusRoute } from './host/invest/provider-status-routes.ts';
 import { createVenueHealth } from './host/invest/venue-health.ts';
 import type { ProviderUsageCounts } from './shared/provider-status.ts';
-import { createMarketWatch } from './host/trading/market-watch.ts';
+import { createMarketWatch, type MarketWatch } from './host/trading/market-watch.ts';
+import { executorSchedulesDeclaration } from './host/trading/executor-schedule.ts';
+import { marketWatchSchedulesDeclaration } from './host/trading/watch-schedule.ts';
+import { samplerSchedulesDeclaration } from './host/trading/sampler-schedule.ts';
+import { lakeScheduleDeclaration } from './host/lake/schedule.ts';
 import { createWebSocketAgent, parseProxyUrl } from './host/feed/proxy.ts';
 import { createLiveBars, type LiveBars, type LiveBarEvent, type LiveSocket, type LiveTransport } from './host/feed/live.ts';
 import { createLiveRegistry } from './host/feed/live-registry.ts';
@@ -3503,6 +3507,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   let settingsRuntime: SettingsRuntime | undefined;
   /** workspace 根 → 停止函数。插件卸载时统一停表。 */
   const marketWatchStops = new Map<string, () => void>();
+  /** workspace 根 → 盯盘循环；内置任务声明读它的状态。 */
+  const marketWatches = new Map<string, MarketWatch>();
   /** 没有 Pine 引擎只该说一次:每次 tick 都警告一遍会把日志刷满。 */
   let warnedNoPine = false;
   /** 代理地址不可用时也只说一次:WebSocket 会退回直连。 */
@@ -3727,6 +3733,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         warn: (message) => log.warn(`${message}`),
       });
       marketWatchStops.set(path, watch.start());
+      marketWatches.set(path, watch);
     }
     return runtime;
   };
@@ -4743,6 +4750,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 运行时在那之前就得建。共享行情面通过这个闭包拿它 —— 拿不到时原样走上游。
    */
   let lakeReader: ReturnType<typeof createLakeReader> | undefined;
+  /** 湖运行时在 webServer 接线里创建；声明要独立于 webServer 存在，所以用 let 晚绑定。 */
+  let lakeRuntime: LakeRuntime | undefined;
   /*
    * 插件更新检查的唯一实现。宿主半持有它(缓存也就只有一份),路由、agent 动作
    * 与浏览器半的 store 都从这条路上问 —— 三处各写一遍会把「有没有新版本」变成
@@ -4839,16 +4848,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   catalogService = service;
   service.start();
   disposers.push(() => { service.close(); });
-  /*
-   * 目录刷新由自己的 coordinator 驱动；把它的状态声明给可选的
-   * dsh-invest-schedule，页面才有「应用内置」一行。没装该插件时注入不触发，
-   * 刷新不受影响。
-   */
-  ctx.inject?.(['investSchedule'], (injected) => {
-    const seam = injected.get('investSchedule') as { declare?: (declaration: unknown) => () => void } | undefined;
-    if (seam === undefined || typeof seam.declare !== 'function') return;
-    return seam.declare(catalogScheduleDeclaration(service));
-  });
   const catalogFor = (_hints: WorkspaceHints): CatalogRouteDeps => ({ service });
   openHubSocket = async (url, opts) => {
     let proxy: ProxySettings = { enabled: false, url: '' };
@@ -5102,6 +5101,26 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     ];
     return () => { for (const dispose of disposers) dispose(); };
   }, 'dsh-invest: backtest');
+  /*
+   * 内置周期任务只做**展示声明**：调度仍在各模块自己的 timer 里。声明交给可选的
+   * dsh-invest-schedule；没装它时注入不触发，所有循环照常。
+   */
+  ctx.inject?.(['investSchedule'], (injected) => {
+    const seam = injected.get('investSchedule') as { declare?: (declaration: unknown) => () => void } | undefined;
+    if (seam === undefined || typeof seam.declare !== 'function') return;
+    const disposersForSchedule = [
+      seam.declare(catalogScheduleDeclaration(service)),
+      seam.declare(lakeScheduleDeclaration(() => lakeRuntime)),
+      seam.declare(executorSchedulesDeclaration(() => executorStacks)),
+      seam.declare(marketWatchSchedulesDeclaration(() => marketWatches)),
+      seam.declare(samplerSchedulesDeclaration(() => tradingRuntimes)),
+    ];
+    return () => {
+      for (const dispose of disposersForSchedule) {
+        try { dispose(); } catch { /* 已清理 */ }
+      }
+    };
+  });
   try {
     const fiber = ctx.inject(['webServer'], (injected) => {
       const webServer = injected.get('webServer') as WebServerLike | undefined;
@@ -5118,7 +5137,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         return fetchJson(url, init);
       };
       const lakeProcessRoot = (): string => process.env.DSH_INVEST_WORKSPACE ?? process.cwd();
-      const lakeRuntime = createLakeRuntime({
+      lakeRuntime = createLakeRuntime({
         workspace: lakeProcessRoot,
         /* 按执行器自带的 marketType 认市场，不要从 id 段推。 */
         catalog: () => catalogService,
@@ -5130,13 +5149,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         registry: lakeVenueRegistry,
         warn: (message) => { log.warn(message); },
       });
+      const lake = lakeRuntime;
       // 共享行情面从这里拿到湖:只读面,写面仍归同步器。
-      lakeReader = createLakeReader(() => lakeRuntime.deps());
+      lakeReader = createLakeReader(() => lake.deps());
       // 下载动作与页面共用同一条 lake 命令路径；湖没就绪时动作自己回 not-implemented。
-      disposers.push(registerDownloadActions(hostActions, () => lakeRuntime.deps()));
+      disposers.push(registerDownloadActions(hostActions, () => lake.deps()));
       // 测试进程不启动后台湖：apply 在单测里会被调用几十次，真的往 ~/.dsh 写会污染用户目录。
-      if (process.env['VITEST'] !== 'true') void lakeRuntime.start();
-      disposers.push(() => { void lakeRuntime.stop(); });
+      if (process.env['VITEST'] !== 'true') void lake.start();
+      disposers.push(() => { void lake.stop(); });
       const runtimeSampler = createRuntimeSampler({
         workspaceRoot: (hints) => resolveWorkspace.resolve(hints),
         counts: () => {
@@ -5177,7 +5197,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           browserProbe: createBrowserProbe({ warn: (message) => { log.warn(message); } }),
           charts,
           backtestEngines,
-          lake: async () => lakeRuntime.deps(),
+          lake: async () => lakeRuntime?.deps(),
         isCurrentEpoch: (epoch, sessionId) => channel.isCurrentEpoch(epoch, sessionId),
           feed: (hints) => runtime.feed(hints),
           catalog: catalogFor,
@@ -5317,7 +5337,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           actionTraces: (filter) => actionSource.traces(filter),
           cliToken: token,
           // 只读视图,不走 `deps()`:后者会建 lake.sqlite,而 GET /health 不该写盘。
-          lakeFace: () => lakeRuntime.face(),
+          lakeFace: () => lakeRuntime?.face(),
           /*
            * 客户端诊断落盘。按会话解析工作区，落到 `<workspace>/.dsh/invest/client.log`。
            * 目录不存在就建 —— 这个口子要能在「别的什么都没跑起来」时也能写。
@@ -5768,6 +5788,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   disposers.push(() => {
     for (const stop of marketWatchStops.values()) stop();
     marketWatchStops.clear();
+    marketWatches.clear();
     // 执行会话的 JSONL 句柄持有 session.lock：插件重挂时旧实例不关，新实例会
     // 看到「session is locked by <本机>:<本进程>」并让 /executor-sessions/:id 回 500。
     // 每条会话的栈自己停表、断订阅、关句柄；一条失败不拖住其余会话。

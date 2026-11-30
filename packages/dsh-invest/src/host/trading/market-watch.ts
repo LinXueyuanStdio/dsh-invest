@@ -139,6 +139,8 @@ export interface MarketWatch {
   start(): () => void;
   /** 诊断:当前订阅的传输方式。 */
   transports(): readonly { readonly venue: string; readonly ticker: string; readonly timeframe: string; readonly transport: string }[];
+  /** 调度读数:是否在跑、盯了几条、上一拍何时结束。 */
+  status(): { readonly running: boolean; readonly watches: number; readonly intervalMs: number; readonly lastTickAt?: number };
 }
 
 /** 缺省保留的窗口。 */
@@ -349,7 +351,7 @@ export function createMarketWatch(deps: MarketWatchDeps): MarketWatch {
     watches.delete(watch.key);
   };
 
-  const tick = async (): Promise<void> => {
+  const tickOnce = async (): Promise<void> => {
     const running = deps.executorSessions().filter((executorSession) => executorSession.status === 'running' && executorSession.execution.kind !== 'backtest');
     if (running.length === 0) {
       for (const watch of [...watches.values()]) removeWatch(watch);
@@ -459,13 +461,22 @@ export function createMarketWatch(deps: MarketWatchDeps): MarketWatch {
     }
   };
 
+  let runningLoop = false;
+  let lastTickAt: number | undefined;
+  const tick = async (): Promise<void> => {
+    await tickOnce();
+    lastTickAt = now();
+  };
+
   return {
     tick,
     start: () => {
       if (timer !== undefined) return () => {};
+      runningLoop = true;
       void tick().catch(() => { /* tick 自己吞错;这里只防未处理的拒绝 */ });
       timer = setInterval(() => { void tick().catch(() => { /* 同上 */ }); }, intervalMs);
       return () => {
+        runningLoop = false;
         if (timer === undefined) return;
         clearInterval(timer);
         timer = undefined;
@@ -479,5 +490,11 @@ export function createMarketWatch(deps: MarketWatchDeps): MarketWatch {
       timeframe: watch.query.timeframe,
       transport: String(watch.subscription.transport()),
     })),
+    status: () => ({
+      running: runningLoop,
+      watches: watches.size,
+      intervalMs,
+      ...(lastTickAt === undefined ? {} : { lastTickAt }),
+    }),
   };
 }

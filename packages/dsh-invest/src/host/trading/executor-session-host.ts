@@ -24,7 +24,11 @@ import {
 } from './executor-session-triggers.ts';
 import { buildExecutorSessionHeader } from './executor-session-header.ts';
 import { createExecutorSessionService } from './executor-session-service.ts';
-import { ExecutorRecoveryError, createExecutorSessionRuntime } from './executor-session-runtime.ts';
+import {
+  ExecutorRecoveryError,
+  createExecutorSessionRuntime,
+  type ExecutorSessionSchedulerStatus,
+} from './executor-session-runtime.ts';
 
 /**
  * 一个根（一份持久化根）上的 会话编排：把 service（日志与锁）、compose（执行器与动作）
@@ -242,6 +246,8 @@ export interface ExecutorSessionHost {
   inspect(executorSessionId: string): Promise<ExecutorSessionInspection | undefined>;
   /** 当前仍挂着 clock+loop 的会话 id；runtime 没接住的会话不在里面。 */
   activeIds(): readonly string[];
+  /** 每条已 attach 会话的调度读数（下次时点、上次 tick、状态）。 */
+  schedulerStatuses(): readonly ExecutorSessionSchedulerStatus[];
   /** agent 处理完一段注入后的回执；agent 未打开时返回 false。 */
   recordAgentTurn(executorSessionId: string, input: ExecutorAgentTurnInput): Promise<boolean>;
   /** 运行期策略变更；返回写入的 version（同 policyId 递增）。 */
@@ -907,6 +913,7 @@ export function createExecutorSessionHost(
     onBar: (executorSessionId, bar) => runtime.onBar(executorSessionId, bar),
     get size() { return runtime.size; },
     activeIds: () => [...active],
+    schedulerStatuses: () => runtime.schedulerStatuses(),
 
     link: (executorSessionId, agentSessionId) => service.link(executorSessionId, agentSessionId),
     unlink: (executorSessionId, agentSessionId) => service.unlink(executorSessionId, agentSessionId),

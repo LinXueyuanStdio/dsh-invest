@@ -82,6 +82,17 @@ export interface InvestScheduleSeam {
   runNow(id: string): Promise<ScheduleResult<ScheduleRun>>;
 }
 
+/**
+ * 宿主侧消费者的 ctx 切面。
+ *
+ * 与 DSH 的 `ctx.schedule` 同一用法：插件声明 `export const inject = ['investSchedule']`
+ * 之后，`apply(ctx: InvestScheduleHostCtx)` 里直接 `ctx.investSchedule`。服务缺席时
+ * loader 会让插件 pending；要可选能力就改用 `ctx.inject(['investSchedule'], ...)`。
+ */
+export interface InvestScheduleHostCtx {
+  readonly investSchedule: InvestScheduleSeam;
+}
+
 interface ScheduleLogger {
   warn(message: string): void;
   info(message: string): void;

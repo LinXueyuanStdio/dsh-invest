@@ -46,6 +46,8 @@ export interface CatalogService {
   catalogRowsForVenue(venue: string): Promise<{ readonly rows: readonly CatalogRow[]; readonly asOf: number } | undefined>;
   ensureFresh(slot: string, options: { maxAgeMs: number; workspace?: string; signal?: AbortSignal }): Promise<CatalogSnapshot>;
   refresh(slots: readonly string[], options?: { force?: boolean; workspace?: string }): CatalogRefreshAccepted;
+  /** 全部已注册的 slot 声明（与持久状态无关，provider 注册后立刻可见）。 */
+  slotDecls(): readonly CatalogSlotDecl[];
   /** 全部 slot 的持久状态；给内置任务声明读，不扫 source 账本。 */
   slots(): readonly CatalogSlotState[];
   report(): CatalogReport;
@@ -122,10 +124,23 @@ export function createCatalogService(options: CatalogServiceOptions): CatalogSer
     },
     ensureFresh: (slot, opts) => coordinator.ensureFresh(slot, opts),
     refresh: (slots, opts) => coordinator.refresh(slots, opts),
+    slotDecls: () => registry.slots(),
     slots: () => store.slots(),
     report: () => store.report(),
     subscribe: (listener) => events.subscribe(listener),
-    registerVenue: (registration) => registry.register(registration),
+    registerVenue(registration) {
+      const dispose = registry.register(registration);
+      /*
+       * 协调器只在 `start()` 时把「已有 slot」排进首轮 demand；provider 晚注册时那次
+       * 已经过去了。这里把新注册的 slot 追加进 demand，否则首轮永远是空队列，
+       * 页面看到 0 个 slot、`catalog.sqlite` 也一直没有行。
+       */
+      const slots = registry.slots()
+        .filter((slot) => slot.venue === registration.manifest.id)
+        .map((slot) => slot.id);
+      if (slots.length > 0) coordinator.refresh(slots);
+      return dispose;
+    },
     slotForVenue: (venue, market) => registry.slotFor(venue, market)?.id,
   };
 }
