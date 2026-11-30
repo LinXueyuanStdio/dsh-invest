@@ -2608,13 +2608,11 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       t,
       symbolT,
       api,
-      scope: props.scope.kind === 'global' ? 'global' : 'workspace',
       ...(addGroupId === undefined ? {} : { groupId: addGroupId }),
       locale,
       ...(sources === undefined ? {} : { sources }),
       sourcesFailed,
       onReloadSources: reloadSources,
-      quotes: state.quotes,
       watchlistIds: new Set((document?.items ?? []).map((item) => String(item.instrumentId))),
       existingIds: addExisting,
       onAdd: async (list) => {

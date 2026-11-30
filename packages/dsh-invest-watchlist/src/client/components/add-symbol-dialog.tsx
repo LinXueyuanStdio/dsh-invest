@@ -11,10 +11,10 @@
 import type { ReactElement } from 'react';
 import {
   SymbolSearchPanel,
+  loadSymbolQuotes,
   type SymbolCatalogPort,
 } from 'dsh-invest/client';
-import type { WatchlistQuote } from 'dsh-invest/client/service';
-import type { WatchlistApi, WatchlistScopeKind } from '../api.ts';
+import type { WatchlistApi, WatchlistSourceInfo } from '../api.ts';
 import type { Translate } from '../i18n.ts';
 import { formatPrice, sparkDataUri } from '../grid.ts';
 import { CRYPTO_ICON_SVG } from '../crypto-icons.ts';
@@ -26,15 +26,13 @@ export interface AddSymbolDialogProps {
   /** 核心命名空间的翻译;缺席时退回 `t`(单元测试里文案不参与断言)。 */
   readonly symbolT?: Translate;
   readonly api: WatchlistApi;
-  readonly scope: WatchlistScopeKind;
   readonly groupId?: string;
-  readonly quotes: ReadonlyMap<string, WatchlistQuote>;
   readonly watchlistIds: ReadonlySet<string>;
   readonly existingIds: ReadonlySet<string>;
   /** 当前语言:数据源 label 是双语的,只在这里折平。 */
   readonly locale?: string;
   /** `/sources` 的投影;`undefined` 表示仍在读取（或读取失败，见 `sourcesFailed`）。 */
-  readonly sources?: readonly import('../api.ts').WatchlistSourceInfo[];
+  readonly sources?: readonly WatchlistSourceInfo[];
   /** 读 `/sources` 失败：与「还在读」分开，给可重试的错误空态。 */
   readonly sourcesFailed?: boolean;
   /** 重新读 `/sources`(空态里的重试)。 */
@@ -63,10 +61,7 @@ export function AddSymbolDialog(props: AddSymbolDialogProps): ReactElement {
       {...(props.sources === undefined ? {} : { sources: props.sources })}
       {...(props.sourcesFailed === undefined ? {} : { sourcesFailed: props.sourcesFailed })}
       {...(props.onReloadSources === undefined ? {} : { onReloadSources: props.onReloadSources })}
-      quotes={props.quotes}
-      loadQuotes={(ids) => props.api.quotes(props.scope, ids).then((result) => (result.ok
-        ? new Map(result.quotes.map((quote) => [String(quote.instrumentId), quote]))
-        : new Map()))}
+      loadQuotes={loadSymbolQuotes}
       selection="multiple"
       mode="dialog"
       existingIds={props.existingIds}
