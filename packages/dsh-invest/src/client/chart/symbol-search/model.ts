@@ -50,17 +50,17 @@ export const SYMBOL_TABS = [
 ] as const satisfies readonly { readonly id: SymbolTab; readonly labelKey: string }[];
 
 /**
- * 每个页签收的 descriptor `type`。`crypto` 的期货特例在 {@link rowsOfTab} 里。
+ * 每个页签收的 descriptor `type`。
  *
- * 外汇同时认 `forex` 与 `fx`：Vela 的页签词表是 `forex`，而 Infoway 的目录切面
- * 一直用 `fx`（资产类别的那一套写法）。两个词指的是同一类标的，按页签过滤时
- * 不能只认一个，否则配了 Infoway 的人在外汇页签下仍然看到空列表。
+ * `futures` 只表示传统期货（股指/商品/国债）；加密永续在进入图表索引前已经被
+ * 归一到 `crypto`，不再走「crypto 页签也收 futures」的旧特例 —— 那个特例会把
+ * A50 这类传统期货放进加密货币。
  */
 export const TAB_TYPES: Readonly<Record<Exclude<SymbolTab, 'all'>, readonly string[]>> = {
   // `equity` / `gp` 是腾讯目录的资产类别写法；它们就是股票，不能因为词不同漏掉。
   stocks: ['stock', 'equity', 'gp'],
   etfs: ['etf'],
-  // `perp` 是 Infoway 的永续合约写法；与 `crypto` 同属加密页签。
+  // `perp` 只作兼容：Infoway 等源可能仍发这个词，和 `crypto` 同属加密页签。
   crypto: ['crypto', 'perp'],
   futures: ['futures', 'root'],
   forex: ['forex', 'fx'],
@@ -97,11 +97,7 @@ export function symbolKey(row: Pick<SymbolRow, 'ticker' | 'prefix' | 'provider'>
 export function rowsOfTab(rows: readonly SymbolRow[], tab: SymbolTab): readonly SymbolRow[] {
   if (tab === 'all') return rows;
   const types = TAB_TYPES[tab];
-  return rows.filter((row) => {
-    const type = (row.type ?? '').toLowerCase();
-    // 上游把永续也归进加密货币页签:它们是同一个资产类,只是合约形态不同。
-    return types.includes(type) || (tab === 'crypto' && type === 'futures');
-  });
+  return rows.filter((row) => types.includes((row.type ?? '').toLowerCase()));
 }
 
 /**
@@ -116,7 +112,7 @@ export function availableTabs(rows: readonly SymbolRow[]): ReadonlySet<SymbolTab
   for (const row of rows) types.add((row.type ?? '').toLowerCase());
   const out = new Set<SymbolTab>(['all']);
   for (const tab of Object.keys(TAB_TYPES) as Array<Exclude<SymbolTab, 'all'>>) {
-    if (TAB_TYPES[tab].some((type) => types.has(type)) || (tab === 'crypto' && types.has('futures'))) out.add(tab);
+    if (TAB_TYPES[tab].some((type) => types.has(type))) out.add(tab);
   }
   return out;
 }

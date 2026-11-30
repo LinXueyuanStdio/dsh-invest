@@ -32,9 +32,13 @@ export interface SymbolPickerOptions {
 
 /** 行类型：票据品种 → 弹窗页签类型。 */
 function rowTypeOf(kind: string | undefined): string {
-  if (kind === 'perp') return 'futures';
+  if (kind === 'perp' || kind === 'swap') return 'crypto';
   if (kind === 'spot') return 'crypto';
-  if (kind === 'hk' || kind === 'ashare') return 'stock';
+  if (kind === 'hk' || kind === 'ashare' || kind === 'stock' || kind === 'us') return 'stock';
+  if (kind === 'etf') return 'etf';
+  if (kind === 'fx') return 'forex';
+  if (kind === 'future' || kind === 'futures') return 'futures';
+  if (kind === 'commodity') return 'commodity';
   if (kind === 'prediction') return 'prediction';
   return '';
 }

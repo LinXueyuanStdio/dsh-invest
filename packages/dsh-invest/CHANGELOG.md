@@ -143,6 +143,11 @@
 
 ### Fixed
 
+- **A50 等传统期货被归进加密货币页签**：标的搜索沿用了 Vela 旧版「crypto 也收
+  futures」的特例，而 `sina.futures` 的股指/国债连续合约正是 `futures`。现在
+  `futures` 只进期货页签，加密永续统一归 `crypto`；湖里的 `linear-*` / `inverse-*`
+  市场也不再被当成传统期货。另把 provider 的 `equity/gp`、`perp`、`fx`、`future`
+  在图表适配层归一到 Vela 页签词表，两个 picker 不再各漏一半。
 - **股票与加密页签漏掉腾讯 / Infoway 的目录行**：页签只认 Vela 的 `stock` /
   `crypto`，而腾讯目录发 `equity` / `gp`、Infoway 永续发 `perp`。现在股票页签同时认
   这三个词里的前两个，加密页签同时认 `perp`。

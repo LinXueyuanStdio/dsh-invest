@@ -324,6 +324,25 @@ function barOf(value: unknown, index: number): OHLCV {
 }
 
 /**
+ * 宿主目录的资产类别 → 标的搜索的页签词表。
+ *
+ * 宿主的 `type` 是各 provider 自己的资产类别（`equity` / `perp` / `fx`），而两个
+ * 标的搜索（核心自有弹窗与 Vela 内置 picker）都按 Vela 的页签词表过滤。别名不进
+ * 这一层归一，就会在其中一个 picker 里消失。
+ * @param value - 宿主目录行的 `type`。
+ * @returns 页签词表里的值；空/不认识时原样返回。
+ */
+function symbolTabTypeOf(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.trim() === '') return undefined;
+  const key = value.trim().toLowerCase();
+  if (key === 'equity' || key === 'gp') return 'stock';
+  if (key === 'perp' || key === 'swap') return 'crypto';
+  if (key === 'fx') return 'forex';
+  if (key === 'future') return 'futures';
+  return value;
+}
+
+/**
  * 把宿主的一个标的映射成 Vela 的 `SymbolDescriptor`。
  *
  * `prefix` 刻意不填:对加密交易所来说 provider 名就是身份,Vela 会用它拼
@@ -345,8 +364,8 @@ function symbolOf(value: unknown, index: number): SymbolDescriptor {
   const descriptor: SymbolDescriptor = { ticker };
   const description = row['description'];
   if (typeof description === 'string' && description !== '') descriptor.description = description;
-  const type = row['type'];
-  if (typeof type === 'string' && type !== '') descriptor.type = type;
+  const type = symbolTabTypeOf(row['type']);
+  if (type !== undefined) descriptor.type = type;
   const price = row['price'];
   if (typeof price === 'number' && Number.isFinite(price)) (descriptor as { price?: number }).price = price;
   const eventId = row['eventId'];
@@ -475,8 +494,8 @@ function symbolInfoOf(
   const descriptor: SymbolDescriptor = { ticker };
   const description = row['description'];
   if (typeof description === 'string' && description !== '') descriptor.description = description;
-  const type = row['type'];
-  if (typeof type === 'string' && type !== '') descriptor.type = type;
+  const type = symbolTabTypeOf(row['type']);
+  if (type !== undefined) descriptor.type = type;
   const mintick = row['mintick'];
 
   const prefix = providerNameOf(venueId);

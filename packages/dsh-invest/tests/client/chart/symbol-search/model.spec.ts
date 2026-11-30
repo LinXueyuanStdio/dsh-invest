@@ -99,17 +99,25 @@ describe('行身份与去重', () => {
     expect(dedupeSymbols([injected, ...crypto])).toHaveLength(4);
     expect(dedupeSymbols([injected, ...crypto])[0]).toBe(injected);
   });
-  it('crypto 页签收 futures，stocks 只认 stock，predictions 只认 prediction，all 不筛', () => {
+  it('crypto 只认 crypto/perp，传统 futures 不混进加密货币', () => {
     const rows = [
       { ticker: 'A', type: 'stock' },
       { ticker: 'B', type: 'etf' },
       { ticker: 'C', type: 'futures' },
       { ticker: 'D', type: 'prediction' },
+      { ticker: 'BTCUSDT', type: 'crypto' },
+      { ticker: 'ETHUSDC', type: 'perp' },
     ];
-    expect(rowsOfTab(rows, 'crypto').map((r) => r.ticker)).toEqual(['C']);
+    expect(rowsOfTab(rows, 'crypto').map((r) => r.ticker)).toEqual(['BTCUSDT', 'ETHUSDC']);
+    expect(rowsOfTab(rows, 'futures').map((r) => r.ticker)).toEqual(['C']);
     expect(rowsOfTab(rows, 'stocks').map((r) => r.ticker)).toEqual(['A']);
     expect(rowsOfTab(rows, 'predictions').map((r) => r.ticker)).toEqual(['D']);
     expect(rowsOfTab(rows, 'all')).toBe(rows);
+  });
+  it('A50 这类传统期货不会出现在加密货币页签', () => {
+    const rows = [{ ticker: 'a50', type: 'futures', description: '富时中国 A50 期货' }];
+    expect(rowsOfTab(rows, 'crypto')).toEqual([]);
+    expect(rowsOfTab(rows, 'futures').map((r) => r.ticker)).toEqual(['a50']);
   });
   it('外汇页签同时认 forex 与 fx，大宗商品只认 commodity', () => {
     const rows = [
@@ -121,7 +129,7 @@ describe('行身份与去重', () => {
     expect(rowsOfTab(rows, 'forex').map((r) => r.ticker)).toEqual(['EURUSD', 'USDJPY']);
     expect(rowsOfTab(rows, 'commodities').map((r) => r.ticker)).toEqual(['GC']);
     expect(rowsOfTab(rows, 'futures').map((r) => r.ticker)).toEqual(['ES']);
-    expect([...availableTabs(rows)].sort()).toEqual(['all', 'commodities', 'crypto', 'forex', 'futures']);
+    expect([...availableTabs(rows)].sort()).toEqual(['all', 'commodities', 'forex', 'futures']);
   });
   it('股票页签认腾讯的 equity/gp，加密页签认 Infoway 的 perp', () => {
     const rows = [
