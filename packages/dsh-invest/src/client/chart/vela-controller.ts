@@ -532,6 +532,21 @@ export function createVelaController(
     }
   };
 
+  /**
+   * 换标的的唯一入口:先把 venue 补进 Vela 的解析表。
+   *
+   * 图表挂载时只登记文档里用到的源(见 `chart-page` 的 `providerIdsOf`);从搜索
+   * 里选一个还没登记的源时,直接 `cell.setSymbol` 会被 `resolve` 判成 null,
+   * 图停在加载中。搜索的选中与控制器自己的换标的必须走同一条路。
+   * @param symbol - `PROVIDER:TICKER` 形式的标的。
+   */
+  const applySymbol = (symbol: string): void => {
+    const colon = symbol.indexOf(':');
+    if (colon > 0) registerAll([symbol.slice(0, colon)]);
+    currentCell().setSymbol(symbol);
+    symbolLabels?.refresh();
+  };
+
   /** 正在加深深度的市场(`cell|symbol|timeframe`),防止连续拖动重复下发。 */
   const deepening = new Set<string>();
   /** 已经确认"再往左也没有了"的市场;不记住就会在创世点反复打空请求。 */
@@ -965,7 +980,7 @@ export function createVelaController(
         symbolSearch ??= createChartSymbolSearchPanel({
           t: () => options.translate?.() ?? fallbackTranslate,
           ...(options.locale === undefined ? {} : { locale: options.locale }),
-          onPick: (instrument) => { void currentCell().setSymbol(instrument); },
+          onPick: (instrument) => { applySymbol(instrument); },
           onOpenChange: (open) => {
             // 与 Vela 的 picker 同一条不变量:打开时关掉每个 cell 的图内对话框,
             // 并压住图表自己的快捷键(否则 alt+T 之类会在模态背后生效)。
@@ -1541,11 +1556,7 @@ export function createVelaController(
     },
 
     async setSymbol(symbol) {
-      // 只注册「用到的源」之后,切到一个还没登记的源要先把它补上,否则解析不到。
-      const colon = symbol.indexOf(':');
-      if (colon > 0) registerAll([symbol.slice(0, colon)]);
-      currentCell().setSymbol(symbol);
-      symbolLabels?.refresh();
+      applySymbol(symbol);
     },
 
     openSymbolSearch(query?: string, context?: SymbolSearchContext, pick?: ChartSymbolSearchPick) {
