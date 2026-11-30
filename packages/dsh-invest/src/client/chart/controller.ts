@@ -122,7 +122,6 @@ export interface ChartController {
    * 几十个源同时打上游会把当前图的 history 挤进出站队列。这里先记下，等首屏 bar
    * 落地后再登记；用户提前打开搜索时也会立刻登记。
    */
-  deferProviders?(providerIds: readonly string[]): void;
   /** 换周期。 */
   setTimeframe(timeframe: string): Promise<void>;
   /** 在当前 bars 上跑脚本。 */

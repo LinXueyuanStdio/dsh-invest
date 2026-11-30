@@ -254,6 +254,8 @@ export interface SymbolSearchPanelProps {
   readonly api: SymbolCatalogPort;
   /** 当前语言:数据源 label 是双语的,只在这里折平。 */
   readonly locale?: string;
+  /** 打开时预填的查询词(图表弹窗用;关闭后状态自然丢弃)。 */
+  readonly initialQuery?: string;
   /** `/sources` 的投影;缺席时面板自己读。 */
   readonly sources?: readonly SymbolSourceInfo[];
   /** 读 `/sources` 失败：与「还在读」分开，给可重试的错误空态。 */
@@ -604,7 +606,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogFailed, setCatalogFailed] = useState(false);
   const [retryToken, setRetryToken] = useState(0);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(props.initialQuery ?? '');
   const [tab, setTab] = useState('all');
   const [star, setStar] = useState(false);
   const [venueFilter, setVenueFilter] = useState('all');

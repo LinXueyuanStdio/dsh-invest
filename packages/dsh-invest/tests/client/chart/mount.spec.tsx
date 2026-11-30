@@ -802,31 +802,7 @@ describe('providers', () => {
     expect(vela.registered.map((one) => one.name)).toEqual(['myapi']);
   });
 
-  it('deferredProviders:挂载时不登记,打开搜索时才登记;后到的源同样延迟', () => {
-    vi.useFakeTimers();
-    try {
-      vela.registered.length = 0;
-      const { controller } = mounted({
-        theme: 'light',
-        providers: createVelaProviders(['binance'], []),
-        deferredProviders: ['myapi'],
-        engines: {},
-        symbol: 'BINANCE:BTCUSDT',
-        timeframe: '60',
-      });
-      // 挂载时只登记当前图要用的源;搜索用的源不参与首屏。
-      expect(vela.registered.map((one) => one.name)).toEqual([]);
-      // 设置晚到:后追加的源同样等到搜索打开才登记。
-      controller.deferProviders?.(['extra']);
-      vi.advanceTimersByTime(1_500);
-      expect(vela.registered.map((one) => one.name)).toEqual([]);
-      controller.openSymbolSearch?.();
-      expect(vela.registered.map((one) => one.name).sort()).toEqual(['extra', 'myapi']);
-      controller.destroy();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
+
 });
 
 describe('getState', () => {
@@ -1452,83 +1428,39 @@ describe('Vela 语言跟随宿主', () => {
 });
 
 describe('标的搜索弹窗接线', () => {
-  afterEach(() => {
-    document.querySelector('.dsh-invest-symbol-search-layer')?.remove();
-  });
+  async function settle(): Promise<void> {
+    for (let index = 0; index < 3; index += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  }
 
-  it('openSymbolSearch 走核心自己的弹窗，选中提交该行的 provider', () => {
+  it('挂载共享的 SymbolSearchPanel，并预填查询词', async () => {
     const { controller } = mounted();
     controller.openSymbolSearch?.('btc');
-    const input = document.querySelector('.dsh-invest-symbol-search-input') as HTMLInputElement;
-    expect(input.value).toBe('BTC');
-    const rows = [...document.querySelectorAll('.dsh-invest-symbol-search-row')];
-    expect(rows.map((r) => r.getAttribute('data-venue'))).toEqual(['binance', 'bybit']);
-    // 当前 cell 是 BINANCE:BTCUSDT,归一化后正好命中 binance 那一行。
-    expect(rows[0]!.getAttribute('data-current')).toBe('1');
-    (rows[1] as HTMLElement).click();
-    expect(workspace().active.symbol).toBe('bybit:BTCUSDT');
-    expect(document.querySelector('.dsh-invest-symbol-search-layer')).toBeNull();
+    await settle();
+    const input = document.querySelector('[data-testid="batch-input"]') as HTMLInputElement;
+    expect(input.value).toBe('btc');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await settle();
+    expect(document.querySelector('.dsh-invest-watchlist-add-backdrop')).toBeNull();
   });
 
-  it('打开时关掉每个 cell 的图内对话框并压 dialog 键位作用域，关闭时弹出', () => {
+  it('打开时关掉每个 cell 的图内对话框并压 dialog 键位作用域，关闭时弹出', async () => {
     const { controller } = mounted();
     controller.openSymbolSearch?.();
+    await settle();
     expect(workspace().cellObject.chart.renderer.closedDialogs).toBe(1);
     expect(workspace().keymapScopes).toEqual(['dialog']);
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await settle();
     expect(workspace().keymapScopes).toEqual([]);
   });
 
-  it('destroy 把弹窗一起拆掉；没有 translate 时用英文回退', () => {
+  it('destroy 把弹窗一起拆掉', async () => {
     const { controller } = mounted();
     controller.openSymbolSearch?.();
-    expect(document.querySelector('.dsh-invest-symbol-search-title')!.textContent).toBe('Symbol Search');
+    await settle();
+    expect(document.querySelector('.dsh-invest-watchlist-add-backdrop')).not.toBeNull();
     controller.destroy();
-    expect(document.querySelector('.dsh-invest-symbol-search-layer')).toBeNull();
-  });
-
-  it('窄面板走 compact 档（量的是图表容器，不是视口）', () => {
-    const { controller, el } = mounted();
-    Object.defineProperty(el, 'clientWidth', { configurable: true, value: 420 });
-    controller.openSymbolSearch?.();
-    expect(document.querySelector('.dsh-invest-symbol-search-layer')!.getAttribute('data-mode')).toBe('compact');
-  });
-
-  it('关闭后焦点回到打开它的元素', () => {
-    const { controller } = mounted();
-    const opener = document.createElement('button');
-    document.body.append(opener);
-    opener.focus();
-    controller.openSymbolSearch?.();
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    expect(document.activeElement).toBe(opener);
-  });
-
-  it('贡献面的 api.openSymbolSearch 也落到同一个弹窗', () => {
-    let api: { openSymbolSearch(query?: string): void } | undefined;
-    const dispose = chartContributionRegistry.panel({
-      id: 'test:search-seam',
-      title: 'Seam',
-      icon: 'i',
-      mount(_container, panelApi) { api = panelApi; },
-    });
-    try {
-      const { controller } = mounted();
-      void controller;
-      const panel = sidePanels().find((p) => p.id === 'test--search-seam');
-      expect(panel).toBeDefined();
-      const header = {
-        slot: document.createElement('span'),
-        setTitle: () => {},
-        maximized: false,
-        setMaximized: () => {},
-        close: () => {},
-      };
-      panel!.mount(workspace().context() as never, document.createElement('div'), header);
-      api!.openSymbolSearch('eth');
-      expect((document.querySelector('.dsh-invest-symbol-search-input') as HTMLInputElement).value).toBe('ETH');
-    } finally {
-      dispose();
-    }
+    await settle();
+    expect(document.querySelector('.dsh-invest-watchlist-add-backdrop')).toBeNull();
   });
 });

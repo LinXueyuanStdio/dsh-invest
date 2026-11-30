@@ -300,38 +300,6 @@ function pluginVenueIdsOf(sources: readonly PluginSourceInfo[]): string[] {
 }
 
 /**
- * 图表选择器必须能搜到的插件 venue(「可浏览的源」)。
- *
- * 取舍还是那 1.9 MB:每个注册的 provider 都会让 Vela 拉一份标的目录。
- *
- *  · **非加密**(股票 / ETF / 基金 / 指数 / 债券 / 期货 / 期权 / 外汇 / 宏观)全注册:
- *    这些源的目录就是「挑一只」本身,不注册等于不给用;
- *  · **加密只留 curated**(`dynamicScreen`,ccxt 的五个):95 个长尾交易所各拉一份
- *    目录,正是「只注册用到的源」要避免的那件事。
- * @param sources - 插件数据源元数据。
- * @returns 需要预注册的 venue id(去重)。
- */
-function browsableVenueIdsOf(sources: readonly PluginSourceInfo[]): string[] {
-  return [...new Set(sources.flatMap((source) => {
-    if (source.venue === undefined) return [];
-    // 资产类别缺省当加密:宁可少注册,也不要因为一个没写的字段把长尾全放进来。
-    const crypto = (source.assetClass ?? 'crypto') === 'crypto';
-    if (crypto && source.dynamicScreen !== true) return [];
-    /*
-     * 能不能「挑一只」优先看 caps：`caps.catalog` 存在 = 真能列标的。旧宿主没有
-     * caps 时才退回 `capabilities.enumerate`（再缺省沿用今天的「全 true」）。
-     */
-    const caps = source.venue.caps;
-    const canBrowse = caps === undefined
-      ? source.venue.capabilities?.enumerate !== false
-      : caps.catalog !== undefined;
-    if (!canBrowse) return [];
-    return [source.venue.id];
-  }))];
-}
-
-
-/**
  * 这条插件源能不能读历史 K 线。
  *
  * 优先读 manifest 的能力投影（`caps.history` 存在 = 有 history 切面）；旧宿主
@@ -567,8 +535,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
    * 时机都要能拿到同一份列表。
    */
   const pluginVenueIdsRef = useRef<readonly string[]>([]);
-  /** 只服务标的搜索、等首屏后延迟登记的「可浏览」venue(见 browsableVenueIdsOf)。 */
-  const browsableVenueIdsRef = useRef<readonly string[]>([]);
   /** venue → 展示名(`/sources` 的 label);换源建议用它而不是裸 id。 */
   const sourceLabelsRef = useRef<ReadonlyMap<string, string>>(new Map());
   /** 「换一个数据源」的候选与「问过谁」的记账(每个标的只问一次)。 */
@@ -665,8 +631,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       sourceLabelsRef.current = new Map(sources.flatMap((source) => (
         source.venue === undefined ? [] : [[source.venue.id, source.label[labelLocale]] as const]
       )));
-      const browsableIds = browsableVenueIdsOf(sources);
-      browsableVenueIdsRef.current = browsableIds;
       for (const source of sources) {
         // 周期表是 Vela 的 info();晚登记也比不登记好,`info()` 每次读当下的表。
         /* v8 ignore next -- 解析器已经丢掉坏 venue;这里只是对形状再防一次。 */
@@ -681,7 +645,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
        * 控制器可能已经建好了(文档先到)。可浏览的源只记下、等首屏 bar 落地再登记:
        * 它们的目录请求会占满出站并发，而当前图的 history 才是这次要等的。
        */
-      controllerRef.current?.deferProviders?.(browsableIds);
 
       if (settingsResult.status === 'rejected') {
         // 失败开放:保留已经读到的(或出厂)设置,图表照常画。
@@ -714,7 +677,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       }
       // 只注册不重设标的 —— 注册本身会解开「provider 还没到」的挂起加载。
       controllerRef.current?.ensureProviders(providerIdsOf(loaded, pluginIds, symbolsRef.current));
-      controllerRef.current?.deferProviders?.(browsableIds);
     })();
     return () => { cancelled = true; };
   }, [settingsReload, pageLocale]);
@@ -1089,7 +1051,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             [symbol, ...workspaceSymbols(document)],
           )),
           // 仅服务搜索的源:挂载时不登记，等这次 load 的 bar 落地后再进场。
-          deferredProviders: browsableVenueIdsRef.current,
           engines: engineFactories(indicatorEngines),
           initialLayout: '1',
           ...(savedCustomLayout === undefined ? {} : { registerLayouts: [savedCustomLayout] }),
@@ -1396,7 +1357,6 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       pluginVenueIdsRef.current,
       symbolsRef.current,
     ));
-    controllerRef.current?.deferProviders?.(browsableVenueIdsRef.current);
     return saved;
   };
 

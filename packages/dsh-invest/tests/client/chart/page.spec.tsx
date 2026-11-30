@@ -43,7 +43,7 @@ import { DEFAULT_CHART_DOCUMENT, type ChartDocument } from '../../../src/shared/
 import { DEFAULT_SETTINGS, normalizeSettings, type InvestSettings } from '../../../src/shared/settings.ts';
 import { TestCtx } from '../helpers/harness.ts';
 import { flush, mount } from '../helpers/kit.ts';
-import { deferredProvidersSeen, fake, lastController, providerIdsSeen } from './fake-vela.ts';
+import { fake, lastController, providerIdsSeen } from './fake-vela.ts';
 import { setPageInvest } from '../../../src/client/invest/page-link.ts';
 
 /** 打开设置：按钮在标签条宿主里，页面通过窗口事件收（与真实点击同一条路）。 */
@@ -173,11 +173,6 @@ function mountTestShell(
 /** 最近造出来的控制器。 */
 function controller(): ReturnType<typeof lastController> {
   return lastController();
-}
-
-/** 这次页面交给「延迟登记」的源(挂载选项 + 设置晚到后的追加)。 */
-function deferredIds(): string[] {
-  return [...(deferredProvidersSeen.at(-1) ?? []), ...controller().calls.deferProviders.flat()];
 }
 
 /** 等到页面把文档读完、控制器挂上。 */
@@ -1350,104 +1345,9 @@ describe('插件 venue', () => {
     view.unmount();
   });
 
-  it('可浏览的股票源不参与首屏取数,交给延迟登记', async () => {
-    const used = { id: 'aaa', venue: { id: 'aaa', timeframes: ['D'], maxLimit: 0 } };
-    mountTestShell(
-      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'AAA:T' })],
-      undefined,
-      undefined,
-      [used, tencent],
-    );
-    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
-    await settle();
 
-    // 图里只有 AAA;腾讯没被用到,但它是「挑一只」型数据源。它不能进首屏
-    // provider 表(否则首屏要拉它的目录),而是进延迟登记,搜索打开前再进场。
-    expect(providerIdsSeen.at(-1)).toEqual(['aaa']);
-    expect(deferredIds()).toContain('tencent');
-    view.unmount();
-  });
 
-  it('caps 优先判断可浏览：没有 catalog 切面的股票源不预注册', async () => {
-    const used = {
-      id: 'aaa',
-      venue: { id: 'aaa', timeframes: ['D'], maxLimit: 0 },
-    };
-    const noCatalog = {
-      id: 'stockcap',
-      assetClass: 'equity',
-      venue: {
-        id: 'stockcap',
-        timeframes: ['D'],
-        maxLimit: 0,
-        // 有 caps 且没有 catalog => 不能列标的，即便旧布尔默认为 true。
-        caps: { history: { markets: ['stock'], timeframes: ['1d'], pageSize: 100, adjust: ['none'] } },
-      },
-    };
-    mountTestShell(
-      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'AAA:T' })],
-      undefined,
-      undefined,
-      [used, noCatalog],
-    );
-    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
-    await settle();
-    expect(providerIdsSeen.at(-1)).toContain('aaa');
-    expect(providerIdsSeen.at(-1)).not.toContain('stockcap');
-    expect(deferredIds()).not.toContain('stockcap');
-    view.unmount();
-  });
 
-  it('caps 声明 catalog 时交给延迟登记（与旧布尔同一结论）', async () => {
-    const used = {
-      id: 'aaa',
-      venue: { id: 'aaa', timeframes: ['D'], maxLimit: 0 },
-    };
-    const browsable = {
-      id: 'stockcap',
-      assetClass: 'equity',
-      venue: {
-        id: 'stockcap',
-        timeframes: ['D'],
-        maxLimit: 0,
-        caps: { catalog: { markets: ['stock'] }, history: { markets: ['stock'], timeframes: ['1d'], pageSize: 100, adjust: ['none'] } },
-      },
-    };
-    mountTestShell(
-      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'AAA:T' })],
-      undefined,
-      undefined,
-      [used, browsable],
-    );
-    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
-    await settle();
-    expect(providerIdsSeen.at(-1)).not.toContain('stockcap');
-    expect(deferredIds()).toContain('stockcap');
-    view.unmount();
-  });
-
-  it('加密长尾源不预注册:几十个交易所各拉一份目录就是那次 1.9 MB 的回归', async () => {
-    const used = { id: 'aaa', venue: { id: 'aaa', timeframes: ['D'], maxLimit: 0 } };
-    const longTail = {
-      id: 'kucoin',
-      label: 'KuCoin',
-      assetClass: 'crypto',
-      venue: { id: 'kucoin', timeframes: ['D'], maxLimit: 500 },
-    };
-    mountTestShell(
-      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'AAA:T' })],
-      undefined,
-      undefined,
-      [used, longTail, tencent],
-    );
-    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
-    await settle();
-
-    expect(providerIdsSeen.at(-1)).toEqual(['aaa']);
-    expect(deferredIds()).toContain('tencent');
-    expect(deferredIds()).not.toContain('kucoin');
-    view.unmount();
-  });
 
   it('空图兜底取当前可用 venue 的第一个,而不是写死的 binance', async () => {
     const longTail = {
