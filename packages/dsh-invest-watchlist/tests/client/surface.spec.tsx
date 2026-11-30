@@ -2652,6 +2652,50 @@ describe('批量加入', () => {
     view.unmount();
   });
 
+  it('同一股票的前缀/后缀/前导零代码折成一行', async () => {
+    const rows = [
+      { venue: 'hk', market: 'hk', ticker: 'hk09988', base: 'hk09988', description: '阿里巴巴-W' },
+      { venue: 'eastmoney-hk', market: 'hk', ticker: '09988', base: '09988', description: '阿里巴巴-W' },
+      { venue: 'futu.hk', market: 'hk', ticker: '09988.HK', base: '09988.HK', description: '阿里巴巴-W' },
+      { venue: 'yahoo.hk', market: 'hk', ticker: '9988.HK', base: '9988.HK', description: '阿里巴巴-W' },
+      { venue: 'eastmoney-hk', market: 'hk', ticker: '00005', base: '00005', description: '汇丰控股' },
+      { venue: 'futu.hk', market: 'hk', ticker: '00005.HK', base: '00005.HK', description: '汇丰控股' },
+      { venue: 'yahoo.hk', market: 'hk', ticker: '0005.HK', base: '0005.HK', description: '汇丰控股' },
+      { venue: 'tencent', market: 'cn', ticker: '000002', base: '000002', description: '万科A' },
+      { venue: 'yahoo.cn', market: 'cn', ticker: '000002.SZ', base: '000002.SZ', description: '万科A' },
+    ];
+    const fake = makeFetch(baseDocument(), {
+      sources: [
+        { id: 'hk', label: { zh: '港股', en: 'HK stocks' }, assetClass: 'equity', order: 0, venue: ENUMERABLE },
+        { id: 'eastmoney-hk', label: { zh: '东方财富港股', en: 'Eastmoney HK' }, assetClass: 'equity', order: 1, venue: ENUMERABLE },
+        { id: 'futu.hk', label: { zh: 'Futu港股', en: 'Futu HK' }, assetClass: 'equity', order: 2, venue: ENUMERABLE },
+        { id: 'yahoo.hk', label: { zh: 'Yahoo港股', en: 'Yahoo HK' }, assetClass: 'equity', order: 3, venue: ENUMERABLE },
+        { id: 'tencent', label: { zh: '腾讯行情', en: 'Tencent' }, assetClass: 'equity', aliases: ['SSE', 'SZSE', 'BSE'], order: 4, venue: ENUMERABLE },
+        { id: 'yahoo.cn', label: { zh: 'Yahoo A股', en: 'Yahoo A-shares' }, assetClass: 'equity', order: 5, venue: ENUMERABLE },
+      ],
+      catalog: {
+        search: (q, offset) => ({
+          ok: true, q, limit: 500, total: rows.length,
+          rows: rows.slice(offset, offset + 500),
+          warming: { running: false, total: 0, done: 0, failed: 0, pending: 0, active: 0 },
+        }),
+      },
+    });
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'batch-add-button'));
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 500); }); });
+
+    const list = [...document.querySelectorAll('.dsh-invest-watchlist-add-row')];
+    expect(list).toHaveLength(3);
+    const byName = (name: string): Element | undefined => list.find((row) =>
+      (row.querySelector('.dsh-invest-watchlist-add-name strong')?.textContent ?? '') === name);
+    expect(byName('阿里巴巴-W')?.textContent).toContain('4 venues');
+    expect(byName('汇丰控股')?.textContent).toContain('3 venues');
+    expect(byName('万科A')?.textContent).toContain('2 venues');
+    view.unmount();
+  });
+
   it('预测市场按 event 聚合:一行一个事件,右侧列出 multi outcome', async () => {
     const predictionRows = [
       {

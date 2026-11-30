@@ -424,6 +424,93 @@ function marketKeyOfSource(source: SymbolSourceInfo): Exclude<MarketKey, 'all'> 
   return 'equity';
 }
 
+const REGION_KEYS: ReadonlySet<string> = new Set([
+  'cn', 'hk', 'us', 'hkUs', 'jp', 'in', 'kr', 'tw', 'sg',
+]);
+
+/** 源 id + 展示名 + alias,用于认市场;统一小写。 */
+function sourceTextOf(source: SymbolSourceInfo): string {
+  return [source.id, source.label.zh, source.label.en, ...(source.aliases ?? [])]
+    .join(' ').toLowerCase();
+}
+
+/** 从文本认地区;港美股先认,避免被「港股」抢先。 */
+function regionOfText(text: string): string | undefined {
+  if (/(港美股|hk\s*\/\s*us)/u.test(text)) return 'hkUs';
+  if (/(港股|hong\s*kong|\bhk\b)/u.test(text)) return 'hk';
+  if (/(美股|us\s+equities|united\s+states|\bus\b|nasdaq|nyse)/u.test(text)) return 'us';
+  if (/(a\s*股|a-shares|china\s+a|沪市|深市|北交所|\bcn\b|\bsse\b|\bszse\b|\bbse\b|tencent|eastmoney|cninfo|tushare)/u.test(text)) return 'cn';
+  if (/(日股|japan|\bjp\b|tse)/u.test(text)) return 'jp';
+  if (/(印股|india|\bin\b|nse)/u.test(text)) return 'in';
+  if (/(韩股|korea|\bkr\b|krx)/u.test(text)) return 'kr';
+  if (/(台股|taiwan|\btw\b|twse)/u.test(text)) return 'tw';
+  if (/(新加坡|singapore|\bsg\b)/u.test(text)) return 'sg';
+  return undefined;
+}
+
+/** 代码自身带的市场:前缀(`hk09988`)或后缀(`000002.SZ`)。 */
+function regionOfTicker(ticker: string): string | undefined {
+  const prefix = /^(HK|SH|SZ|BJ)(?=\d)/iu.exec(ticker);
+  if (prefix !== null) {
+    const key = prefix[1]!.toUpperCase();
+    return key === 'HK' ? 'hk' : key === 'US' ? 'us' : 'cn';
+  }
+  const suffix = /\.(HK|SZ|SS|SH|BJ|US|T|KS|KQ|TW|NS|BO)$/iu.exec(ticker);
+  if (suffix === null) return undefined;
+  const key = suffix[1]!.toUpperCase();
+  if (key === 'HK') return 'hk';
+  if (key === 'SZ' || key === 'SS' || key === 'SH' || key === 'BJ') return 'cn';
+  if (key === 'US') return 'us';
+  if (key === 'T') return 'jp';
+  if (key === 'KS' || key === 'KQ') return 'kr';
+  if (key === 'TW') return 'tw';
+  if (key === 'NS' || key === 'BO') return 'in';
+  return undefined;
+}
+
+/** 一条候选属于哪个市场:代码前缀/后缀 → 行 market → 源文本 → 源的资产类别。 */
+function regionOfEntry(entry: SymbolSearchEntry, source: SymbolSourceInfo | undefined): string {
+  // ETF / 指数 / 期货 / 加密等按资产类别分桶;股票再按代码与地区分。
+  const sourceMarket = source === undefined ? undefined : marketKeyOfSource(source);
+  if (sourceMarket !== undefined && !REGION_KEYS.has(sourceMarket)
+    && sourceMarket !== 'equity' && sourceMarket !== 'other') return sourceMarket;
+  const byTicker = regionOfTicker(entry.ticker);
+  if (byTicker !== undefined) return byTicker;
+  const market = (entry.market ?? '').toLowerCase();
+  if (REGION_KEYS.has(market)) return market;
+  if (market === 'ashare' || market === 'a-share' || market === 'sh' || market === 'sz'
+    || market === 'bj' || market === 'sse' || market === 'szse') return 'cn';
+  if (source === undefined) return 'other';
+  const byText = regionOfText(sourceTextOf(source));
+  if (byText !== undefined) return byText;
+  return marketKeyOfSource(source);
+}
+
+/**
+ * 同一只股票在不同源里的代码规范化。
+ *
+ * 港交所代码统一去前导零(`00005` / `0005` / `hk09988` → `5` / `9988`);
+ * A 股保留六位(`000002` / `000002.SZ` → `000002`);交易所前后缀先剥掉。
+ */
+function canonicalCode(base: string, region: string): string {
+  let code = base.trim().toUpperCase();
+  code = code.replace(/^(HK|SH|SZ|BJ)(?=\d)/u, '');
+  code = code.replace(/\.(HK|SZ|SS|SH|BJ|US|T|KS|KQ|TW|NS|BO)$/u, '');
+  if (region === 'hk') {
+    const digits = code.replace(/^0+(?=\d)/u, '');
+    return digits === '' ? code : digits;
+  }
+  if (region === 'cn' && /^\d+$/u.test(code)) return code.padStart(6, '0');
+  return code;
+}
+
+/** 跨源聚合键:预测市场按事件,其余按「市场 + 规范代码」。 */
+function identityOf(entry: SymbolSearchEntry, source: SymbolSourceInfo | undefined): string {
+  if (entry.eventId !== undefined) return `event:${entry.venue}:${entry.eventId}`;
+  const region = regionOfEntry(entry, source);
+  return `${region}:${canonicalCode(entry.base, region)}`;
+}
+
 /**
  * 一个源的目录行 → 一条候选。
  *
@@ -1108,14 +1195,12 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
 
   const symbols = useMemo(() => {
     const byBase = new Map<string, SymbolSearchEntry[]>();
-    // 同一 base 的代表条目按源声明顺序选(而不是网络返回顺序/字母序):
-    // `BTCUSDT` 应落在 Binance(order 0)而不是注册更早的 Coinbase。
+    // 代表条目按源声明顺序选(而不是网络返回顺序/字母序):同一 base 优先落
+    // Binance(order 0),不落注册更早的 Coinbase。
     const ordered = [...catalog].sort((a, b) => (a.sourceOrder ?? Number.MAX_SAFE_INTEGER)
       - (b.sourceOrder ?? Number.MAX_SAFE_INTEGER) || a.ticker.localeCompare(b.ticker));
     for (const entry of ordered) {
-      const key = entry.eventId === undefined
-        ? entry.base.toUpperCase()
-        : `event:${entry.venue}:${entry.eventId}`;
+      const key = identityOf(entry, sourceById.get(entry.venue));
       const list = byBase.get(key);
       if (list === undefined) byBase.set(key, [entry]);
       else list.push(entry);
@@ -1133,7 +1218,7 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
         };
       })
       .sort((a, b) => (a.name ?? a.base).localeCompare(b.name ?? b.base));
-  }, [catalog]);
+  }, [catalog, sourceById]);
 
   const filtered = useMemo(() => {
     const needle = query.trim().toUpperCase();
