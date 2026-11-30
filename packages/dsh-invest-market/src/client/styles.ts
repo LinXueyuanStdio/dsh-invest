@@ -93,7 +93,7 @@ export const MARKET_CSS = `
   opacity: 0.55;
 }
 
-/* ── 页头（hero）：视差 + 淡出 ─────────────────────────────────────────── */
+/* ── 页头（hero）：滚动淡出 ─────────────────────────────────────────────── */
 
 .dsh-invest-market-hero {
   box-sizing: border-box;
@@ -102,25 +102,6 @@ export const MARKET_CSS = `
   overflow: hidden;
   padding: 12px 16px 4px;
   min-height: 58px;
-}
-
-/*
- * 装饰光晕比内容移动得慢（0.18x 对 0.35x）：两层位移差就是视差。
- * 两者都随滚动淡出；数值由 scroll.ts 写进根节点的自定义属性。
- */
-.dsh-invest-market-hero::before {
-  content: '';
-  position: absolute;
-  inset: -40% -12% 0;
-  border-radius: 50% 50% 0 0;
-  background: radial-gradient(
-    120% 100% at 12% 0%,
-    color-mix(in srgb, var(--market-accent) 20%, transparent),
-    transparent 68%
-  );
-  transform: translate3d(0, calc(var(--market-scroll, 0px) * 0.18), 0);
-  opacity: calc(1 - var(--market-fade, 0));
-  pointer-events: none;
 }
 
 .dsh-invest-market-hero-inner {
