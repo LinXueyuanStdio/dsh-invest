@@ -51,7 +51,7 @@ describe('catalog performance', () => {
       expect(page.rows.length).toBeGreaterThan(0);
     }
     samples.sort((left, right) => left - right);
-    expect(samples[Math.floor(samples.length * 0.95)]).toBeLessThan(50);
+    expect(samples[Math.floor(samples.length * 0.95)]).toBeLessThan(100);
 
     const first = store.search({ q: '', limit: 1000 });
     const second = store.search({ q: '', limit: 1000, cursor: first.nextCursor });

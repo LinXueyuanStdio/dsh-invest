@@ -81,3 +81,23 @@ describe('catalog routes', () => {
     expect((await call('/catalog/search?venues=BAD!')).status).toBe(400);
   });
 });
+
+describe('catalog refresh workspace', () => {
+  it('把请求工作区传给 service.refresh', async () => {
+    let seen: { workspace?: string; force?: boolean } | undefined;
+    const fake = service();
+    const base = { ...fake, refresh: (slots: readonly string[], opts?: { workspace?: string; force?: boolean }) => {
+      seen = opts;
+      return { accepted: [...slots], skipped: [] };
+    } };
+    const res = response();
+    await handleCatalogRoute(
+      { url: 'http://localhost/catalog/refresh?slots=sse:etf', method: 'POST' } as never,
+      res,
+      '/catalog/refresh',
+      { service: base, workspace: '/workspace/a' },
+    );
+    expect(res.status).toBe(202);
+    expect(seen?.workspace).toBe('/workspace/a');
+  });
+});

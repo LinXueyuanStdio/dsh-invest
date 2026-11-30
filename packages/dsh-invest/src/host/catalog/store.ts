@@ -107,7 +107,7 @@ export interface CatalogStore {
   search(query: CatalogSearchQuery): CatalogPage;
   get(key: CatalogLookup): CatalogHit | undefined;
   snapshot(slot: string): CatalogSnapshot | undefined;
-  iterate(slot: string, filter?: CatalogFilter): AsyncIterable<readonly CatalogRow[]>;
+  iterate(slot: string, filter?: CatalogFilter, generation?: number): AsyncIterable<readonly CatalogRow[]>;
   samples(slot: string, source: string): readonly SceneSample[];
   stateOf(slot: string, source: string): { breakerUntil?: number; demoteUntil?: number; probation?: boolean };
   record(slot: string, source: string, sample: SceneSample, retryAfterMs?: number): void;
@@ -843,23 +843,39 @@ export function createCatalogStore(options: CatalogStoreOptions): CatalogStore {
         stale: state.stale,
         rows: state.rows,
         digest: state.digest,
-        iterate: (filter) => store.iterate(slot, filter),
+        iterate: (filter) => store.iterate(slot, filter, state.generation),
       };
     },
-    async *iterate(slot, filter) {
+    async *iterate(slot, filter, generation) {
       const database = hotDb();
       if (database === undefined) return;
       let last = -1;
       for (;;) {
         const where = ['slot = ?', 'seq > ?'];
         const args: (string | number)[] = [slot, last];
+        if (generation !== undefined) { where.push('generation = ?'); args.push(generation); }
         if (filter?.status !== undefined) { where.push('status = ?'); args.push(filter.status); }
         if (filter?.assetClass !== undefined) { where.push('asset_class = ?'); args.push(filter.assetClass); }
         const rows = database.prepare(
           `SELECT * FROM active_instrument WHERE ${where.join(' AND ')} ORDER BY seq LIMIT 512`,
         ).all(...args) as Row[];
-        if (rows.length === 0) return;
+        if (rows.length === 0) break;
         last = Number(rows[rows.length - 1]!['seq']);
+        yield rows.map(catalogRowOfRaw);
+      }
+      if (generation === undefined) return;
+      // 提交把旧 active 搬到 previous 后，快照仍要能读完它。
+      let ticker = '';
+      for (;;) {
+        const where = ['slot = ?', 'generation = ?', 'ticker > ?'];
+        const args: (string | number)[] = [slot, generation, ticker];
+        if (filter?.status !== undefined) { where.push('status = ?'); args.push(filter.status); }
+        if (filter?.assetClass !== undefined) { where.push('asset_class = ?'); args.push(filter.assetClass); }
+        const rows = database.prepare(
+          `SELECT * FROM previous_instrument WHERE ${where.join(' AND ')} ORDER BY ticker LIMIT 512`,
+        ).all(...args) as Row[];
+        if (rows.length === 0) return;
+        ticker = String(rows[rows.length - 1]!['ticker']);
         yield rows.map(catalogRowOfRaw);
       }
     },

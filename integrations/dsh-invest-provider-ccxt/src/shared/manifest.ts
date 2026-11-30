@@ -261,6 +261,7 @@ export function catalogOf(venue: Venue, markets: readonly MarketDecl[]): Catalog
           ...(row.description === undefined ? {} : { description: row.description }),
           ...(row.type === undefined ? {} : { type: row.type }),
           ...(row.mintick === undefined ? {} : { mintick: row.mintick }),
+          status: 'TRADING',
         }));
     },
   };

@@ -235,7 +235,7 @@ function venueHistory(venue: Venue): HistoryFacet {
 
 /** 目录行：三个市场的 ticker 形状由各自的 `parseSymbols` 决定（都带市场键）。 */
 function catalogRowsOf(rows: readonly SymbolRow[], _market: MarketKey): readonly SymbolRow[] {
-  return rows;
+  return rows.map((row) => ({ ...row, status: 'TRADING' }));
 }
 
 /** 上游目录：`Venue` 的公开枚举面是 request/parse 两个函数（`symbols` 是可选捷径）。 */
