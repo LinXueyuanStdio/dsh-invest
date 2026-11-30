@@ -211,7 +211,7 @@ export function eastmoneyStaticCatalogFacet(venue: EastmoneyStaticCatalogVenue):
     type,
   }));
   return {
-    caps: { names: true },
+    caps: { names: true, static: true },
     async list(_market: MarketKey, _port: EgressPort): Promise<readonly SymbolRow[]> {
       return rows;
     },

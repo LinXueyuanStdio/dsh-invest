@@ -85,7 +85,7 @@ export function twelveCatalogFacet(seed: readonly StaticSymbol[] = SEED): Catalo
   const rows: readonly SymbolRow[] = seed.map(({ ticker, description, type }) => ({ ticker, description, type }));
   return {
     // 目录行带展示名：湖里只有代码，没有名字的源在选标的列表里只剩 ticker。
-    caps: { names: true },
+    caps: { names: true, static: true },
     async list(_market: MarketKey, _port: EgressPort): Promise<readonly SymbolRow[]> {
       return rows;
     },

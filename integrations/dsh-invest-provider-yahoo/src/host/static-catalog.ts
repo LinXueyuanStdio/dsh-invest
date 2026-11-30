@@ -237,7 +237,7 @@ export function yahooCatalogFacet(market: YahooMarket): CatalogFacet {
   }));
 
   return {
-    caps: { names: true },
+    caps: { names: true, static: true },
     async list(_market, _port): Promise<readonly SymbolRow[]> {
       return rows;
     },

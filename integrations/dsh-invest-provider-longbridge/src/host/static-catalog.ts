@@ -158,7 +158,7 @@ const SEED: readonly StaticSymbol[] = [
 export function longbridgeCatalogFacet(): CatalogFacet {
   const rows: readonly SymbolRow[] = SEED.map(({ ticker, description, type }) => ({ ticker, description, type }));
   return {
-    caps: { names: true },
+    caps: { names: true, static: true },
     async list(_market: MarketKey, _port: EgressPort): Promise<readonly SymbolRow[]> {
       return rows;
     },

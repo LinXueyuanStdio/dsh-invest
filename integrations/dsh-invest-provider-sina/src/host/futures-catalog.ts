@@ -21,7 +21,7 @@ import { SINA_FUTURES_SYMBOLS } from '../shared/futures.ts';
  */
 export function sinaFuturesCatalogFacet(): CatalogFacet {
   return {
-    caps: { names: true },
+    caps: { names: true, static: true },
     async list(): Promise<readonly SymbolRow[]> {
       return Object.entries(SINA_FUTURES_SYMBOLS).map(([ticker, entry]) => ({
         ticker,
