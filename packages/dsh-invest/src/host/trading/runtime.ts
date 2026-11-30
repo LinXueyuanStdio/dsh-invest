@@ -8,7 +8,6 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
 import {
   parseAccount,
   parseStrategy,
@@ -23,23 +22,16 @@ import {
   buildAccountPortfolio,
   buildStrategyPortfolio,
   bookFromFills,
-  type RiskLimits,
   type RiskRuleConfig,
   type RiskApprovalRequest,
   DEFAULT_RISK_RULE_CONFIG,
   type AccountState,
-  type AdmissionAck,
   type PriceObservation,
-  type Signal,
   type TradingAccount,
   type ExecutorSession,
   type AccountSummary,
-  type EquityPoint,
   type HoldingView,
-  type TriggerSpec,
-  type TriggerState,
   type PaperAccountSpec,
-  type ExecutorSessionSummary,
   type StrategyFiles,
   type NavPoint,
   type Allocation,
@@ -47,33 +39,25 @@ import {
   type NavFill,
   type NavMark,
   navSeries,
-  type ProtectiveOrder,
-  type ProtectiveOrderInput,
-  protectiveCrossed,
-  leverageFor,
   type CreateExecutorSessionExecution,
   type RestingOrder,
-  ORDER_ENTRY_TYPES,
   orderEntryTypeOf,
 } from '../../shared/trading/index.ts';
 import type { EgressFetch, EgressResponse } from '../feed/egress.ts';
 import { probeEgressIp, type EgressProbe } from './egress.ts';
 import { createAdmissionGate, type WakeupSink } from './admission.ts';
-import { createApprovalQueue, type ApprovalQueue, type StoredApproval } from './approval-queue.ts';
+import { createApprovalQueue, type ApprovalQueue } from './approval-queue.ts';
 import type { CollectionStore } from './collection-store.ts';
 import { createTradingStores, type TradingStores } from './trading-stores.ts';
-import { modeOfExecutorId, createExecutorRegistry, type ExecutorRegistry, type TradingExecutor } from './executors.ts';
+import { createExecutorRegistry, type ExecutorRegistry, type TradingExecutor } from './executors.ts';
 import { executorIdentityOf } from './executor-host.ts';
-import { createFileStore, listDirsOrEmpty, type FileStore } from './file-store.ts';
+import { createFileStore, type FileStore } from './file-store.ts';
 import { replayFills } from './fill-replay.ts';
-import { createExecutorSessionJournal, type JournalKind, type ExecutorSessionJournal } from './journal.ts';
+import { createExecutorSessionJournal, type ExecutorSessionJournal } from './journal.ts';
 import { listExecutorSessionFiles as listExecutorSessionFilesIn, type ExecutorSessionFile } from './session-files.ts';
-import { readExecutorSessionSummary } from './session-summaries.ts';
 import { createTriggerEngine } from './triggers.ts';
 import { isOrderOpen, reduceOrderState, type OrderRecord } from './order-state.ts';
-import { createOrderGate, type ApprovalOutcome, type OrderResult } from './order-gate.ts';
-import { protectiveLimitPrice, protectiveOrderType } from '../../shared/trading/protective.ts';
-import type { PositionSnapshot } from './position-ledger.ts';
+import { createOrderGate, type ApprovalOutcome } from './order-gate.ts';
 import { createProtectiveOrderStore } from './protective.ts';
 import { createFullAccessRule, createHumanApprovalRule, createRiskRuleRegistry, type RiskRuleRegistry } from './risk.ts';
 import type { CredentialTarget, CredentialValues } from './credentials.ts';
@@ -419,20 +403,12 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
    */
   const triggers = createTriggerEngine();
   const protective = createProtectiveOrderStore();
-  const protectivePrevious = new Map<string, number>();
   /*
    * 只留**当前** mark(权益、持仓估值、保护单要它);历史观测不再在这里落盘 ——
    * 它属于行情缓存(SQLite 行存),NAV 从那里取。
    */
   const marks = new Map<string, number>();
   const killSwitches = new Set<string>();
-  const admission = createAdmissionGate({
-    sink: {
-      status: (sessionId) => options.wakeup?.()?.status(sessionId),
-      deliver: async (sessionId, route, signal) => options.wakeup?.()?.deliver(sessionId, route, signal) ?? false,
-    },
-    now,
-  });
   const executorSessions = new Map<string, ExecutorSession>();
   /**
    * 账本归执行器持有的 paper Executor Session → 执行器。
@@ -442,7 +418,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
    */
   const paperExecutors = new Map<string, TradingExecutor>();
   const journals = new Map<string, ExecutorSessionJournal>();
-  const gates = new Map<string, ReturnType<typeof createOrderGate>>();
   /** paper 条件单：价格 tick 由宿主本地触发，paper 执行器只负责最终成交。 */
   const paperConditionals = new Map<string, Map<string, PaperConditional>>();
   const PAPER_CONDITIONAL_TYPES: ReadonlySet<string> = new Set(['stop-limit', 'stop-market', 'take-profit-limit', 'take-profit-market', 'trailing-stop']);
@@ -453,7 +428,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
    * 随后用同一个目录互相覆盖。
    */
   const pendingSlugs = new Map<string, Set<string>>();
-  let recovered = false;
 
   /**
    * 同步预留一个 slug;返回释放函数(失败路径也必须调)。
