@@ -40,7 +40,40 @@ describe('任务编辑器', () => {
     await flush(() => { saveButton(mounted)?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     await settle();
     expect(mounted.query('.dsh-invest-schedule-form-error')?.textContent)
-      .toBe('Title, handler, workspace and timing are required.');
+      .toBe('Title, handler and timing are required.');
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('新建:留空工作区提交全局，可用当前工作区回填', async () => {
+    const { api, created } = fakeApi([]);
+    const { store, element } = editorPage(api);
+    await store.refresh();
+    const mounted = mount(element);
+    await flush(() => { setInput(mounted.query('[data-field="title"]'), 'Global check'); });
+    const useCurrent = mounted.queryAll('button').find((one) => one.textContent === 'Use current workspace');
+    await flush(() => { useCurrent?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect((mounted.query('[data-field="workspace"]') as HTMLInputElement | null)?.value).toBe('/tmp/ws');
+    await flush(() => { setInput(mounted.query('[data-field="workspace"]'), ''); });
+    await flush(() => { saveButton(mounted)?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(created[0]?.workspace).toBeUndefined();
+    mounted.unmount();
+    store.dispose();
+  });
+
+  it('编辑:可以清空工作区改回全局', async () => {
+    const { api, updated } = fakeApi([ACTIVE]);
+    const { store, element } = editorPage(api, { taskId: ACTIVE.id });
+    await store.refresh();
+    const mounted = mount(element);
+    await settle();
+    expect((mounted.query('[data-field="workspace"]') as HTMLInputElement | null)?.disabled).toBe(false);
+    await flush(() => { setInput(mounted.query('[data-field="workspace"]'), ''); });
+    await flush(() => { saveButton(mounted)?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(updated[0]?.workspace).toBeNull();
     mounted.unmount();
     store.dispose();
   });

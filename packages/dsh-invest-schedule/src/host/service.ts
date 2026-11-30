@@ -97,6 +97,7 @@ export interface ScheduleHandlerInput {
   readonly task: ScheduleTask;
   readonly occurrenceAt: string;
   readonly trigger: ScheduleRunTrigger;
+  readonly sessionId?: string;
   readonly signal: AbortSignal;
 }
 
@@ -119,7 +120,7 @@ export interface ScheduleServiceOptions {
   readonly backoffMaxMs?: number;
   readonly runRetention?: number;
   readonly randomId?: () => string;
-  /** core 的调度服务；缺席时退回旧的插件 timer。 */
+  /** core 的调度服务；缺席时任务只存储、不驱动。 */
   readonly scheduler?: InvestScheduleService;
 }
 
@@ -203,6 +204,7 @@ export class ScheduleService {
   private scheduler: InvestScheduleService | undefined;
   private readonly definitions = new Map<string, () => void>();
   private readonly startedAt = new Map<string, number>();
+  private readonly pendingRedefine = new Set<string>();
   private sweepTimer: unknown;
   private started = false;
   private stopping = false;
@@ -223,18 +225,16 @@ export class ScheduleService {
     this.randomId = options.randomId ?? (() => randomUUID());
     this.scheduler = options.scheduler;
     const emit = options.emit;
-    if (emit !== undefined) {
-      const events: Readonly<Record<string, string>> = {
-        'executor.tick': 'invest-schedule/tick',
-        'market.alert': 'invest-schedule/alert',
-        'review.judge': 'invest-schedule/review',
-        'event.remind': 'invest-schedule/remind',
-      };
-      for (const [id, event] of Object.entries(events)) {
-        this.registerHandler(id, (input) => {
-          emit(event, { task: input.task, occurrenceAt: input.occurrenceAt, trigger: input.trigger });
-        }, id);
-      }
+    const events: Readonly<Record<string, string>> = {
+      'executor.tick': 'invest-schedule/tick',
+      'market.alert': 'invest-schedule/alert',
+      'review.judge': 'invest-schedule/review',
+      'event.remind': 'invest-schedule/remind',
+    };
+    for (const [id, event] of Object.entries(events)) {
+      this.registerHandler(id, (input) => {
+        emit?.(event, { task: input.task, occurrenceAt: input.occurrenceAt, trigger: input.trigger });
+      }, id);
     }
   }
 
@@ -320,7 +320,7 @@ export class ScheduleService {
       origin: 'task',
       title: { zh: task.title, en: task.title },
       cadence: timingLabel(task.timing),
-      scope: { kind: 'workspace', root: task.workspace },
+      scope: task.workspace === undefined ? { kind: 'global' } : { kind: 'workspace', root: task.workspace },
       timeoutMs: this.timeoutMs,
       dueAt: (now) => {
         const current = this.tasks.get(id);
@@ -337,7 +337,7 @@ export class ScheduleService {
     };
   }
 
-  private syncTask(id: string): void {
+  private syncTask(id: string, force = false): void {
     const scheduler = this.scheduler;
     if (scheduler === undefined) return;
     const task = this.tasks.get(id);
@@ -345,6 +345,12 @@ export class ScheduleService {
       this.undefineTask(id);
       return;
     }
+    if (force && this.startedAt.has(id)) {
+      this.pendingRedefine.add(id);
+      scheduler.touch();
+      return;
+    }
+    if (force) this.undefineTask(id);
     if (this.started && !this.stopping && !this.definitions.has(id)) {
       this.definitions.set(id, scheduler.define(this.definitionOf(task)));
     }
@@ -352,6 +358,7 @@ export class ScheduleService {
   }
 
   private undefineTask(id: string): void {
+    this.pendingRedefine.delete(id);
     const existing = this.definitions.get(id);
     if (existing === undefined) return;
     this.definitions.delete(id);
@@ -374,7 +381,7 @@ export class ScheduleService {
   private async resumeTask(id: string): Promise<void> {
     const current = this.tasks.get(id);
     if (current === undefined) return;
-    if (this.options.isWorkspaceAvailable?.(current.workspace) === false) {
+    if (current.workspace !== undefined && this.options.isWorkspaceAvailable?.(current.workspace) === false) {
       throw new WorkspaceMissingError(current.workspace);
     }
     const scheduledAt = firstFutureOccurrence(current.timing, this.now());
@@ -397,7 +404,7 @@ export class ScheduleService {
   ): Promise<ScheduleOutcome> {
     const task = this.tasks.get(id);
     if (task === undefined) return { ok: false, code: 'not-found', error: `task ${id} was not found` };
-    if (this.options.isWorkspaceAvailable?.(task.workspace) === false) {
+    if (task.workspace !== undefined && this.options.isWorkspaceAvailable?.(task.workspace) === false) {
       await this.markWorkspaceMissing(id);
       return { ok: false, code: 'workspace-missing', error: `workspace ${task.workspace} is gone` };
     }
@@ -410,7 +417,7 @@ export class ScheduleService {
       : input.cause === 'catchup' ? 'catchup' : 'schedule';
     this.startedAt.set(id, this.now());
     try {
-      await handler({ task, occurrenceAt: new Date(input.scheduledAt).toISOString(), trigger, signal: input.signal });
+      await handler({ task, occurrenceAt: new Date(input.scheduledAt).toISOString(), trigger, ...(task.sessionId === undefined ? {} : { sessionId: task.sessionId }), signal: input.signal });
       return { ok: true };
     } catch (error) {
       return { ok: false, code: 'handler-failed', error: error instanceof Error ? error.message : String(error) };
@@ -424,6 +431,7 @@ export class ScheduleService {
     this.startedAt.delete(id);
     if (input.outcome.code === 'workspace-missing') {
       await this.markWorkspaceMissing(id);
+      this.applyPendingRedefine(id);
       return;
     }
     const trigger: ScheduleRunTrigger = input.cause === 'manual'
@@ -444,6 +452,7 @@ export class ScheduleService {
         }
       } catch {
         await this.disable(id, 'invalid-timing');
+        this.applyPendingRedefine(id);
         return;
       }
     }
@@ -474,6 +483,7 @@ export class ScheduleService {
     if (input.outcome.code === 'handler-missing') {
       await this.disable(id, 'handler-missing');
       await this.pruneRuns(id);
+      this.applyPendingRedefine(id);
       return;
     }
     const code: ScheduleErrorCode | undefined = input.outcome.code === 'timeout'
@@ -481,6 +491,12 @@ export class ScheduleService {
       : input.outcome.code === 'handler-failed' ? 'handler-failed' : undefined;
     await this.commitOutcome(id, { ok: input.outcome.ok, durationMs, ...(code === undefined ? {} : { code }), ...(error === undefined ? {} : { error }) }, occurrenceAt, nextScheduledAt, advance);
     await this.pruneRuns(id);
+    this.applyPendingRedefine(id);
+  }
+
+  private applyPendingRedefine(id: string): void {
+    if (!this.pendingRedefine.delete(id)) return;
+    this.syncTask(id, true);
   }
 
   private async disable(id: string, reason: 'handler-missing' | 'invalid-timing'): Promise<void> {
@@ -509,10 +525,15 @@ export class ScheduleService {
     }
     const handler = input.handler.trim();
     if (handler === '') return { ok: false, code: 'invalid-input', message: 'handler must not be empty' };
-    const workspace = input.workspace.trim();
-    if (workspace === '' || !isAbsolute(workspace)) {
+    if (!this.handlers.has(handler)) {
+      return { ok: false, code: 'invalid-input', message: `handler ${handler} is not registered` };
+    }
+    const workspace = input.workspace?.trim();
+    if (workspace !== undefined && (workspace === '' || !isAbsolute(workspace))) {
       return { ok: false, code: 'invalid-input', message: 'workspace must be an absolute path' };
     }
+    const sessionId = input.sessionId?.trim();
+    if (sessionId === '') return { ok: false, code: 'invalid-input', message: 'sessionId must not be empty' };
     let timing: ScheduleTiming;
     try {
       timing = normalizeTiming(input.timing);
@@ -533,7 +554,8 @@ export class ScheduleService {
       title,
       handler,
       payload: { ...(input.payload ?? {}) },
-      workspace,
+      ...(workspace === undefined ? {} : { workspace }),
+      ...(sessionId === undefined ? {} : { sessionId }),
       timing,
       rule: input.timing,
       scheduledAt,
@@ -568,6 +590,21 @@ export class ScheduleService {
     }
     const handler = patch.handler === undefined ? current.handler : patch.handler.trim();
     if (handler === '') return { ok: false, code: 'invalid-input', message: 'handler must not be empty' };
+    if (patch.handler !== undefined && !this.handlers.has(handler)) {
+      return { ok: false, code: 'invalid-input', message: `handler ${handler} is not registered` };
+    }
+    let workspace = current.workspace;
+    if (patch.workspace !== undefined) {
+      if (patch.workspace === null) {
+        workspace = undefined;
+      } else {
+        const next = patch.workspace.trim();
+        if (next === '' || !isAbsolute(next)) {
+          return { ok: false, code: 'invalid-input', message: 'workspace must be an absolute path' };
+        }
+        workspace = next;
+      }
+    }
     let timing: ScheduleTiming = current.timing;
     if (patch.timing !== undefined) {
       try {
@@ -606,6 +643,7 @@ export class ScheduleService {
           ...stored,
           title,
           handler,
+          workspace,
           payload: { ...(patch.payload ?? stored.payload) },
           timing,
           ...(patch.timing === undefined ? {} : { rule: patch.timing }),
@@ -627,7 +665,11 @@ export class ScheduleService {
       }
       return { ok: false, ...mapError(error) };
     }
-    this.syncTask(id);
+    const definitionChanged = title !== current.title
+      || handler !== current.handler
+      || workspace !== current.workspace
+      || changed;
+    this.syncTask(id, definitionChanged);
     return { ok: true, value: taskView(updated) };
   }
 
@@ -692,7 +734,7 @@ export class ScheduleService {
     }
     return this.transition(id, (stored, now) => {
       // CAS 之外的第二道检查:恢复时工作区必须仍在。
-      if (this.options.isWorkspaceAvailable?.(stored.workspace) === false) {
+      if (stored.workspace !== undefined && this.options.isWorkspaceAvailable?.(stored.workspace) === false) {
         throw new WorkspaceMissingError(stored.workspace);
       }
       return {
@@ -776,7 +818,7 @@ export class ScheduleService {
   private async sweepWorkspaces(): Promise<void> {
     if (this.options.isWorkspaceAvailable === undefined) return;
     for (const [id, task] of this.tasks.entries()) {
-      if (task.status !== 'active') continue;
+      if (task.status !== 'active' || task.workspace === undefined) continue;
       if (this.options.isWorkspaceAvailable(task.workspace) !== false) continue;
       try {
         await this.tasks.update(id, (stored) => {
@@ -848,7 +890,7 @@ export class ScheduleService {
   private async markWorkspaceMissing(id: string): Promise<void> {
     const at = this.now();
     try {
-      await this.tasks.update(id, (stored) => stored.status === 'disabled'
+      await this.tasks.update(id, (stored) => stored.status === 'disabled' || stored.workspace === undefined
         ? stored
         : {
             ...stored,

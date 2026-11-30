@@ -316,7 +316,8 @@ function TaskDetail(props: {
         <h2 className="dsh-invest-schedule-section-title">{t('detail.info')}</h2>
         <div className="dsh-invest-schedule-fields">
           <Field label={t('detail.handler')} value={handlerLabel(t, task.handler)} />
-          <Field label={t('detail.workspace')} value={task.workspace} mono />
+          <Field label={t('detail.workspace')} value={task.workspace ?? t('detail.workspace.global')} mono={task.workspace !== undefined} />
+          <Field label={t('detail.session')} value={task.sessionId ?? t('detail.session.unbound')} mono={task.sessionId !== undefined} />
           <Field label={t('detail.last')} value={lastLabel(task, locale, t)} />
           <Field label={t('detail.created')} value={formatDateTime(task.createdAt, locale)} />
           <Field label={t('detail.updated')} value={formatDateTime(task.updatedAt, locale)} />

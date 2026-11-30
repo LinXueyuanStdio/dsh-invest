@@ -51,6 +51,19 @@ describe('任务详情页', () => {
     store.dispose();
   });
 
+  it('全局任务显示全局与绑定的会话', async () => {
+    const global: ScheduleTaskView = { ...ACTIVE, id: 'task-global', workspace: undefined, sessionId: 'sess-1' };
+    const { api } = fakeApi([global]);
+    const { store, element } = taskPage(api, { taskId: global.id });
+    await store.refresh();
+    const mounted = mount(element);
+    await settle();
+    expect(mounted.text()).toContain('Global');
+    expect(mounted.text()).toContain('sess-1');
+    mounted.unmount();
+    store.dispose();
+  });
+
   it('下次触发还在未来时显示每秒跳动的倒计时', async () => {
     const future: ScheduleTaskView = {
       ...ACTIVE,

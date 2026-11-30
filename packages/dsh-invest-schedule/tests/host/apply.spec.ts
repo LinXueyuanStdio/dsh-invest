@@ -102,7 +102,10 @@ describe('host apply', () => {
       list: () => [],
       subscribe: () => () => {},
     });
-    expect(host.actions).toEqual(expect.arrayContaining(['schedule.list', 'schedule.pause', 'schedule.resume', 'schedule.run', 'schedule.lastResult']));
+    expect(host.actions).toEqual(expect.arrayContaining([
+      'me.schedule.list', 'me.schedule.create', 'me.schedule.update',
+      'me.schedule.pause', 'me.schedule.resume', 'me.schedule.run', 'me.schedule.lastResult',
+    ]));
 
     for (const dispose of host.effects.splice(0).reverse()) dispose();
     await flush();

@@ -238,13 +238,15 @@ function recordField(value: unknown): Record<string, unknown> | undefined {
 function createInputOf(body: Record<string, unknown>): CreateScheduleInput | undefined {
   const title = stringField(body['title']);
   const handler = stringField(body['handler']);
-  const workspace = stringField(body['workspace']);
   const timing = ruleInputOf(body['timing']);
-  if (title === undefined || handler === undefined || workspace === undefined || timing === undefined) return undefined;
+  if (title === undefined || handler === undefined || timing === undefined) return undefined;
+  const workspace = stringField(body['workspace']);
+  const sessionId = stringField(body['sessionId']);
   return {
     title,
     handler,
-    workspace,
+    ...(workspace === undefined ? {} : { workspace }),
+    ...(sessionId === undefined ? {} : { sessionId }),
     payload: recordField(body['payload']) ?? {},
     timing,
   };
@@ -254,11 +256,13 @@ function createInputOf(body: Record<string, unknown>): CreateScheduleInput | und
 function patchOf(body: Record<string, unknown>): UpdateSchedulePatch {
   const nested = recordField(body['patch']);
   const source = nested ?? body;
+  const workspace = source['workspace'];
   return {
     ...(stringField(source['title']) === undefined ? {} : { title: stringField(source['title']) }),
     ...(stringField(source['handler']) === undefined ? {} : { handler: stringField(source['handler']) }),
     ...(recordField(source['payload']) === undefined ? {} : { payload: recordField(source['payload']) }),
     ...(ruleInputOf(source['timing']) === undefined ? {} : { timing: ruleInputOf(source['timing']) }),
+    ...(workspace === null ? { workspace: null } : typeof workspace === 'string' ? { workspace } : {}),
   };
 }
 
@@ -371,7 +375,7 @@ export async function handleScheduleRoute(
     }
     const input = createInputOf(body.value);
     if (input === undefined) {
-      fail(req, res, 400, 'invalid-input', 'title / handler / workspace / timing 都必填。');
+      fail(req, res, 400, 'invalid-input', 'title / handler / timing 都必填。');
       return true;
     }
     const result = await service.create(input);
