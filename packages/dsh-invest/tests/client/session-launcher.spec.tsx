@@ -183,7 +183,7 @@ describe('ExecutorSessionLauncher', () => {
     expect(view.text()).toContain('trading.session.account');
     expect(view.query('[data-testid="session-live-approval"]')).toBeNull();
     expect(view.query('[data-check="engine"]')).toBeNull();
-    expect(view.query('.dsh-invest-session-receipt')?.textContent).toContain('trading.backtest.instrument');
+    expect(view.query('.dsh-invest-session-receipt')?.textContent).toContain('trading.session.symbols');
 
     await togglePaper(view, 'paper:binance:usdm');
     expect(view.query('[data-testid="session-paper-cash"]')).not.toBeNull();
@@ -196,7 +196,7 @@ describe('ExecutorSessionLauncher', () => {
     view.unmount();
   });
 
-  test('pages the paper executor list without reading all executors', async () => {
+  test('keeps the whole paper executor list loaded without a Load more button', async () => {
     const calls: Array<{ cursor?: string; limit?: number; mode?: string }> = [];
     const listExecutorsPage = vi.fn(async (options: { cursor?: string; limit?: number; mode?: string }) => {
       calls.push(options);
@@ -208,13 +208,14 @@ describe('ExecutorSessionLauncher', () => {
     await flush(() => {});
     const ids = (): string[] => view.queryAll('[data-paper-executor]').map((entry) => entry.getAttribute('data-paper-executor') ?? '');
     expect(ids()).toEqual(['paper:page:a']);
-    expect(view.query('[data-testid="session-paper-more"]')).not.toBeNull();
-    expect(calls[0]).toMatchObject({ mode: 'paper', limit: 20 });
+    // 没有「加载更多」按钮:清单靠预取自动补齐。
+    expect(view.query('[data-testid="session-paper-more"]')).toBeNull();
+    expect(calls[0]).toMatchObject({ mode: 'paper', limit: 40 });
 
-    await flush(() => { (view.query('[data-testid="session-paper-more"]') as HTMLButtonElement).click(); });
+    // 滚到近底(jsdom 里 0 >= -48 恒真)只负责「用户先到」;下一页是它取回来的。
+    await flush(() => { view.query('[data-testid="session-paper"]')!.dispatchEvent(new Event('scroll', { bubbles: true })); });
     await flush(() => {});
     expect(ids()).toEqual(['paper:page:a', 'paper:page:b']);
-    expect(view.query('[data-testid="session-paper-more"]')).toBeNull();
     view.unmount();
   });
 
@@ -656,6 +657,92 @@ describe('ExecutorSessionLauncher / 本地模拟执行器', () => {
     expect(button.textContent).toBe('trading.session.openSimulator');
     await flush(() => { button.click(); });
     expect(onOpenSimulator).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+});
+
+describe('ExecutorSessionLauncher / 标的与风控', () => {
+  const RULES = [
+    { id: 'human-approval', label: 'Human approval', builtin: true, requiresHuman: true },
+    { id: 'full-access', label: 'Full access', builtin: true, requiresHuman: false },
+  ];
+
+  test('picks one risk rule from the host list and sends its id', async () => {
+    const listRiskRules = vi.fn(async () => RULES);
+    const strategy = strategyOf({
+      strategy: { id: 'p1', riskRuleId: 'human-approval', riskRuleConfig: { limits: { symbolAllowlist: ['BTC/USDT'] } } },
+      accounts: [account({ mode: 'testnet' })],
+    });
+    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ listRiskRules })} strategy={strategy} onClose={vi.fn()} onStarted={vi.fn()} />);
+    await flush(() => {});
+    expect(view.queryAll('[data-rule]').map((entry) => entry.getAttribute('data-rule'))).toEqual(['human-approval', 'full-access']);
+    expect(view.query('[data-rule="human-approval"]')?.getAttribute('aria-checked')).toBe('true');
+
+    await flush(() => { (view.query('[data-rule="full-access"]') as HTMLButtonElement).click(); });
+    expect(view.query('[data-rule="full-access"]')?.getAttribute('aria-checked')).toBe('true');
+    expect(view.query('[data-rule="human-approval"]')?.getAttribute('aria-checked')).toBe('false');
+
+    await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
+    expect(lastBody().riskMode).toBe('full-access');
+    expect(lastBody().policies.risk.value.mode).toBe('full-access');
+    view.unmount();
+  });
+
+  test('asks for a live confirmation when the chosen rule allows autonomous orders', async () => {
+    const listRiskRules = vi.fn(async () => RULES);
+    const live = strategyOf({
+      strategy: { id: 'p1', riskRuleId: 'human-approval', riskRuleConfig: { limits: { symbolAllowlist: ['BTC/USDT'] } } },
+      accounts: [account({ id: 'lv', label: 'Live', mode: 'live', defaultRiskRuleId: 'human-approval' })],
+    });
+    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ listRiskRules })} strategy={live} onClose={vi.fn()} onStarted={vi.fn()} />);
+    await flush(() => {});
+    // 默认的人类审批规则不需要额外勾选:它本来就会停下来问人。
+    expect(view.query('[data-testid="session-live-approval"]')).toBeNull();
+    await flush(() => { (view.query('[data-rule="full-access"]') as HTMLButtonElement).click(); });
+    expect(view.query('[data-testid="session-live-approval"]')).not.toBeNull();
+    expect((view.query('.dsh-invest-session-start') as HTMLButtonElement).disabled).toBe(true);
+    await flush(() => { (view.query('[data-testid="session-live-approval"] input') as HTMLInputElement).click(); });
+    expect((view.query('.dsh-invest-session-start') as HTMLButtonElement).disabled).toBe(false);
+    view.unmount();
+  });
+
+  test('searches symbols by the chosen executor venue and stores them as the session allowlist', async () => {
+    const listExecutors = vi.fn(async () => [
+      { id: 'paper:binance:spot', modes: ['paper'], mode: 'paper', market: 'spot', venue: 'binance' },
+    ]);
+    const searchSymbols = vi.fn(async () => ({
+      rows: [
+        { ticker: 'BTC/USDT', venue: 'binance', name: 'Bitcoin' },
+        { ticker: 'ETH/USDT', venue: 'binance', name: 'Ethereum' },
+      ],
+      total: 2,
+    }));
+    const view = mountDialog(
+      <ExecutorSessionLauncher
+        t={t}
+        api={api({ listExecutors, searchSymbols })}
+        strategy={strategyOf({ accounts: [] })}
+        onClose={vi.fn()}
+        onStarted={vi.fn()}
+      />,
+    );
+    await flush(() => {});
+    await togglePaper(view, 'paper:binance:spot');
+    expect(view.query('[data-testid="session-symbol-chips"]')?.textContent).toContain('BTC/USDT');
+
+    await flush(() => { (view.query('[data-testid="session-symbol-pick"]') as HTMLButtonElement).click(); });
+    // 搜索有 220ms 去抖;等它发出去再读行。
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 300); }); });
+    expect(searchSymbols).toHaveBeenCalledWith(expect.objectContaining({ venues: ['binance'] }));
+    expect(view.queryAll('[data-ticker]').map((entry) => entry.getAttribute('data-ticker'))).toEqual(['BTC/USDT', 'ETH/USDT']);
+
+    // 多选:已选中的 BTC 保持,再点 ETH。
+    await flush(() => { (view.query('[data-ticker="ETH/USDT"] input') as HTMLInputElement).click(); });
+    await flush(() => { (view.query('.dsh-invest-symbol-apply') as HTMLButtonElement).click(); });
+    expect(view.query('[data-testid="session-symbol-chips"]')?.textContent).toContain('ETH/USDT');
+
+    await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
+    expect(lastBody().policies.risk.value.limits.symbolAllowlist).toEqual(['BTC/USDT', 'ETH/USDT']);
     view.unmount();
   });
 });

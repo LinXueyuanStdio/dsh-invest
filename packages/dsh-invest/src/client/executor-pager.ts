@@ -25,6 +25,13 @@ export interface ExecutorPagerOptions {
   readonly venue?: string;
   readonly marketType?: string;
   readonly q?: string;
+  /**
+   * 把清单一路拉完(空闲时连续取下一页),供「无限加载」的列表用。
+   *
+   * 默认关:管理页那种一堆截图/滚动重排的界面只在需要时取一页。开启时跳过单页预取,
+   * 由同一条空闲调度直接驱动 `loadMore`。
+   */
+  readonly autoLoad?: boolean;
 }
 
 /** 分页状态与动作。 */
@@ -38,6 +45,9 @@ export interface ExecutorPager {
   /** 丢弃所有页，从第一页重读。 */
   refresh(): void;
 }
+
+/** 自动加载最多翻多少页:挡住坏游标导致的无限翻页(40 行/页 → 4000 行)。 */
+const AUTO_MAX_PAGES = 100;
 
 /** 按 id 合并两页；顺序保持服务端顺序，重复 id 以后到的为准。 */
 function mergeExecutors(current: readonly ExecutorInfo[], next: readonly ExecutorInfo[]): readonly ExecutorInfo[] {
@@ -68,6 +78,12 @@ export function useExecutorPager(fetchPage: ExecutorPageFetcher, options: Execut
   /** 预取页：游标 + promise + 结果。 */
   const prefetched = useRef<{ cursor: string; promise: Promise<ExecutorPageInfo> } | null>(null);
   const idleTimer = useRef<number | undefined>(undefined);
+  const autoLoadRef = useRef(options.autoLoad === true);
+  autoLoadRef.current = options.autoLoad === true;
+  /** 自动加载已经翻了多少页;刷新/过滤变化时清零。 */
+  const autoPages = useRef(0);
+  /** 最新一次 `loadMore`(定义在后面,调度器按引用调用)。 */
+  const loadMoreRef = useRef<() => void>(() => { /* 首次渲染前是空操作 */ });
 
   const cancelIdle = useCallback((): void => {
     if (idleTimer.current !== undefined) {
@@ -102,6 +118,27 @@ export function useExecutorPager(fetchPage: ExecutorPageFetcher, options: Execut
     }
   }, [enabled, fetchPage, pageSize, mode, venue, marketType, q]);
 
+  /** 一页落地之后:自动加载就排下一页,否则预取下一页。 */
+  const afterPage = useCallback((page: ExecutorPageInfo, generationAtStart: number): void => {
+    if (!page.hasNext || page.nextCursor === undefined) return;
+    if (!autoLoadRef.current) {
+      prefetchNext(generationAtStart);
+      return;
+    }
+    if (autoPages.current >= AUTO_MAX_PAGES) return;
+    autoPages.current += 1;
+    cancelIdle();
+    const run = (): void => {
+      idleTimer.current = undefined;
+      loadMoreRef.current();
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+      idleTimer.current = window.requestIdleCallback(run, { timeout: 600 }) as unknown as number;
+    } else {
+      idleTimer.current = window.setTimeout(run, 120);
+    }
+  }, [cancelIdle, prefetchNext]);
+
   const requestPage = useCallback(async (append: boolean): Promise<void> => {
     if (!enabled || inFlight.current) return;
     inFlight.current = true;
@@ -119,7 +156,7 @@ export function useExecutorPager(fetchPage: ExecutorPageFetcher, options: Execut
       });
       if (generation.current !== generationAtStart) return;
       applyPage(page, append);
-      if (page.hasNext && page.nextCursor !== undefined) prefetchNext(generationAtStart);
+      afterPage(page, generationAtStart);
     } catch (caught) {
       if (generation.current !== generationAtStart) return;
       setError(caught instanceof Error ? caught.message : String(caught));
@@ -127,7 +164,7 @@ export function useExecutorPager(fetchPage: ExecutorPageFetcher, options: Execut
       if (generation.current === generationAtStart) setLoading(false);
       inFlight.current = false;
     }
-  }, [enabled, fetchPage, pageSize, mode, venue, marketType, q, applyPage, prefetchNext]);
+  }, [enabled, fetchPage, pageSize, mode, venue, marketType, q, applyPage, afterPage]);
 
   const refresh = useCallback((): void => {
     generation.current += 1;
@@ -139,6 +176,7 @@ export function useExecutorPager(fetchPage: ExecutorPageFetcher, options: Execut
     setHasNext(false);
     setError(undefined);
     setLoading(false);
+    autoPages.current = 0;
     if (enabled) void requestPage(false);
   }, [cancelIdle, enabled, requestPage]);
 
@@ -153,7 +191,7 @@ export function useExecutorPager(fetchPage: ExecutorPageFetcher, options: Execut
       pending.promise.then((page) => {
         if (generation.current !== generationAtStart) return;
         applyPage(page, true);
-        if (page.hasNext && page.nextCursor !== undefined) prefetchNext(generationAtStart);
+        afterPage(page, generationAtStart);
       }).catch((caught: unknown) => {
         if (generation.current === generationAtStart) setError(caught instanceof Error ? caught.message : String(caught));
       }).finally(() => {
@@ -163,7 +201,10 @@ export function useExecutorPager(fetchPage: ExecutorPageFetcher, options: Execut
       return;
     }
     void requestPage(true);
-  }, [enabled, hasNext, applyPage, prefetchNext, requestPage]);
+  }, [enabled, hasNext, applyPage, afterPage, requestPage]);
+
+  /* 调度器只认引用:每次渲染都指向最新的 loadMore(hasNext/游标是它的闭包)。 */
+  loadMoreRef.current = loadMore;
 
   /* 启用 / 过滤条件 / 页大小变化：从第一页重来。 */
   useEffect(() => {
@@ -176,6 +217,7 @@ export function useExecutorPager(fetchPage: ExecutorPageFetcher, options: Execut
     setHasNext(false);
     setError(undefined);
     setLoading(false);
+    autoPages.current = 0;
     if (enabled) void requestPage(false);
     // requestPage 已把 enabled/filters/pageSize 放进依赖；这里只需要在它们变化时重置。
     // eslint-disable-next-line react-hooks/exhaustive-deps

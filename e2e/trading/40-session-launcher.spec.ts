@@ -1,11 +1,10 @@
 /**
  * 用户故事 40:策略行 →「执行会话」打开运行启动器。
  *
- * 两条轨迹各盯一半:
- *  · 默认的「实时 / 模拟盘」——选一个本地模拟盘市场就够启动,「本次运行」只补
- *    目标区看不到的两件事实(标的、风控);
- *  · 「历史回测」——先给区间/资金/周期,再由预检说这一条回测能不能跑,费用与滑点
- *    来自引擎估算(拿不到就是 —,不是 0);
+ * 三条轨迹:
+ *  · 默认的「实时 / 模拟盘」——执行器清单没有「加载更多」,靠预取+滚动把全部
+ *    执行器拉完;选一个市场后按它的场馆搜标的(宿主目录替身)、在风控规则里单选;
+ *  · 「历史回测」——标的收成单选,先给区间/资金/周期,再由预检说这一条回测能不能跑;
  *  · 实盘 + 全权风控的确认闸门 —— 没有勾选就不能启动。账户由 `page.route` 播进
  *    trading state(隔离工作区里没有真实 Key),闸门本身与按钮禁用都是真逻辑。
  *
@@ -57,8 +56,25 @@ async function openStrategyList(page: import('@playwright/test').Page): Promise<
 }
 
 test.describe('US-40 新建执行会话弹窗', () => {
-  test('选本地模拟盘市场即可启动;切回测后预检给出就绪与估算', async ({ page }, testInfo) => {
+  test('选模拟盘市场、按场馆选标的、单选风控;切回测后预检给出就绪与估算', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
+    // 目录替身:标的搜索只证明「按执行器场馆查、多选/单选、落进会话」。
+    const catalogUrls: string[] = [];
+    await page.route('**/dsh-invest/catalog/search**', async (route) => {
+      const url = new URL(route.request().url());
+      catalogUrls.push(url.toString());
+      const q = (url.searchParams.get('q') ?? '').toUpperCase();
+      const rows = [
+        { ticker: 'BTC/USDT', venue: 'binance', market: 'spot', assetClass: 'crypto', name: 'Bitcoin' },
+        { ticker: 'ETH/USDT', venue: 'binance', market: 'spot', assetClass: 'crypto', name: 'Ethereum' },
+      ].filter((row) => q === '' || row.ticker.includes(q));
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ok: true, rows, total: rows.length }),
+      });
+    });
+
     await openStrategyList(page);
     const name = unique('Launcher');
     await createStrategy(page, name);
@@ -67,23 +83,56 @@ test.describe('US-40 新建执行会话弹窗', () => {
     const dialog = page.locator('.dsh-invest-session-dialog');
     await expect(dialog.getByRole('tab', { name: /实时|live/i })).toHaveAttribute('aria-selected', 'true');
 
-    // 实时 / 模拟盘:选一个模拟盘市场 → 起始资金出现,收据补上标的与风控。
+    // 执行器清单:没有「加载更多」,分页在后台自己往下取。
+    const paperRequests: string[] = [];
+    page.on('request', (request) => {
+      if (request.url().includes('/dsh-invest/trading/executors')) paperRequests.push(request.url());
+    });
     const paper = page.getByTestId('session-paper');
     await expect(paper).toBeVisible({ timeout: 30_000 });
-    await expect(paper.locator('[data-paper-executor]').first()).toBeVisible();
-    await paper.locator('[data-paper-executor]').first().click();
+    expect(await page.locator('[data-testid="session-paper-more"]').count()).toBe(0);
+    await expect.poll(() => paperRequests.length, { timeout: 30_000 }).toBeGreaterThan(1);
+    expect(paperRequests.some((url) => url.includes('limit=40'))).toBe(true);
+
+    const binanceSpot = paper.locator('[data-paper-executor="paper:binance:spot"]');
+    await (await binanceSpot.count() > 0 ? binanceSpot : paper.locator('[data-paper-executor]').first()).click();
     await expect(page.getByTestId('session-paper-cash')).toBeVisible();
-    const receipt = dialog.locator('.dsh-invest-session-receipt');
-    await expect(receipt).toContainText(/BTC\/USDT/);
-    await expect(receipt).toContainText(/人类审批|Human approval/);
+
+    // 白名单从策略里预选 BTC/USDT;打开搜索弹窗后按这个执行器的场馆查。
+    const chips = page.getByTestId('session-symbol-chips');
+    await expect(chips).toContainText('BTC/USDT');
+    await page.getByTestId('session-symbol-pick').click();
+    const picker = page.locator('.dsh-invest-symbol-dialog');
+    await expect(picker).toBeVisible({ timeout: 15_000 });
+    await picker.getByTestId('symbol-search-input').fill('ETH');
+    await expect(picker.locator('[data-ticker="ETH/USDT"]')).toBeVisible({ timeout: 15_000 });
+    expect(catalogUrls.at(-1)).toContain('venues=binance');
+    await picker.locator('[data-ticker="ETH/USDT"] input').click();
+    await page.screenshot({ path: testInfo.outputPath('us40-live-symbols.png'), fullPage: true });
+    await picker.locator('.dsh-invest-symbol-apply').click();
+    await expect(picker).toBeHidden({ timeout: 10_000 });
+    await expect(chips).toContainText('ETH/USDT');
+
+    // 风控是单选:宿主的两条内置规则都在,选完全权限后收据跟着变。
+    expect(await dialog.locator('[data-rule]').count()).toBe(2);
+    await dialog.locator('[data-rule="full-access"]').click();
+    await expect(dialog.locator('[data-rule="full-access"]')).toHaveAttribute('aria-checked', 'true');
+    await expect(dialog.locator('.dsh-invest-session-receipt')).toContainText(/完全权限|Full access/);
     await expect(dialog.locator('.dsh-invest-session-start')).toBeEnabled();
     await dialog.screenshot({ path: testInfo.outputPath('us40-live.png') });
 
-    // 历史回测:先给参数,再读预检;引擎/数据源/标的/区间全部来自策略配置。
+    // 历史回测:标的收成单选;引擎/数据源/标的/区间来自策略配置,费用是引擎估算。
     await dialog.getByRole('tab', { name: /历史回测|backtest/i }).click();
+    await dialog.getByTestId('session-backtest-symbol').click();
+    const backtestPicker = page.locator('.dsh-invest-symbol-dialog');
+    await expect(backtestPicker).toBeVisible({ timeout: 15_000 });
+    await expect(backtestPicker.locator('[data-ticker="BTC/USDT"] input')).toHaveAttribute('type', 'radio');
+    await backtestPicker.locator('[data-ticker="ETH/USDT"] input').click();
+    await backtestPicker.locator('.dsh-invest-symbol-apply').click();
+    const receipt = dialog.locator('.dsh-invest-session-receipt');
+    await expect(receipt).toContainText('ETH/USDT');
     await expect(dialog.getByTestId('backtest-start')).toBeVisible();
     await expect(receipt).toContainText(/BINANCE|Binance/i);
-    await expect(receipt).toContainText(/BTC\/USDT/);
     await expect(receipt).toContainText(/就绪|Ready/);
     await expect(dialog.locator('[data-metric="fee"]')).not.toContainText('—');
     await expect(dialog.locator('.dsh-invest-session-start')).toBeEnabled();
