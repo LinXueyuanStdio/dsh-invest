@@ -8,14 +8,14 @@
  *  · `webServer`      —— `/dsh-invest-schedule/*`(任务读写 + SSE 变更);
  *  · `investActions`  —— agent 的 `schedule.*`。
  *
- * 另外把服务面提供为 `ctx.investSchedule`,给 executor clock、行情预警、复盘判定
- * 这类功能包注册处理器。它**不**提供对话投递:那件事归宿主 `ctx.schedule`。
+ * 另外把任务面提供为 `ctx.investScheduleTasks`,给功能包注册处理器;调度与内置投影
+ * 由 core 的 `ctx.investSchedule` 提供。它**不**提供对话投递:那件事归宿主 `ctx.schedule`。
  *
  * @module dsh-invest-schedule
  */
 
 import type { Domain } from '@deepseek-ai/dsh-storage-domain';
-import type { ActionRegistry } from 'dsh-invest';
+import type { ActionRegistry, InvestScheduleService } from 'dsh-invest';
 import { scheduleDomain, type ScheduleDomain } from './host/domain.ts';
 import { registerScheduleActions } from './host/actions.ts';
 import {
@@ -31,7 +31,6 @@ import {
   type ScheduleResult,
   type ScheduleRunList,
 } from './host/service.ts';
-import { createDeclarationRegistry, type ScheduleDeclaration } from './host/declared.ts';
 import type {
   CreateScheduleInput,
   ScheduleFilter,
@@ -63,21 +62,12 @@ export interface HostCtx {
   provide?(name: string, value: unknown): unknown;
 }
 
-/** `ctx.investSchedule` 的消费面。 */
-export interface InvestScheduleSeam {
+/** `ctx.investScheduleTasks` 的消费面。 */
+export interface InvestScheduleTasksSeam {
   /** 存储是否已就绪。 */
   readonly ready: boolean;
   /** 注册处理器;同名后注册的覆盖先注册的。`options.title` 是界面展示名。 */
   registerHandler(id: string, handler: ScheduleHandler, options?: { readonly title?: string }): () => void;
-  /**
-   * 声明一条由**调用方自己调度**的周期任务。
-   *
-   * 声明只影响展示：不创建 timer、不写本包 domain、不参与失败退避。调度与
-   * 失败处理仍归声明方。没有安装本插件的部署不会走到这里。
-   * @param declaration - 声明的标题、节奏与状态读取函数。
-   * @returns 撤销函数；幂等。
-   */
-  declare(declaration: ScheduleDeclaration): () => void;
   /** 当前可选处理器。 */
   handlers(): readonly { readonly id: string; readonly label: string }[];
   list(query?: { readonly status?: ScheduleFilter; readonly search?: string }): readonly ScheduleTaskView[];
@@ -90,21 +80,15 @@ export interface InvestScheduleSeam {
   remove(id: string): Promise<ScheduleResult<{ readonly deleted: boolean }>>;
   /** 一个任务的运行记录（新到旧）；任务不存在时 undefined。 */
   runs(id: string, limit?: number): ScheduleRunList | undefined;
-  /** 已注册的内置任务声明（只读投影）。 */
-  declarations(): readonly ScheduleDeclaration[];
-  /** 任务或声明发生变化时通知；返回退订函数。 */
+  /** 任务发生变化时通知；返回退订函数。 */
   subscribe(listener: () => void): () => void;
 }
 
 /**
- * 宿主侧消费者的 ctx 切面。
- *
- * 与 DSH 的 `ctx.schedule` 同一用法：插件声明 `export const inject = ['investSchedule']`
- * 之后，`apply(ctx: InvestScheduleHostCtx)` 里直接 `ctx.investSchedule`。服务缺席时
- * loader 会让插件 pending；要可选能力就改用 `ctx.inject(['investSchedule'], ...)`。
+ * 宿主侧消费者的 ctx 切面。功能包用它注册任务处理器。
  */
-export interface InvestScheduleHostCtx {
-  readonly investSchedule: InvestScheduleSeam;
+export interface InvestScheduleTasksHostCtx {
+  readonly investScheduleTasks: InvestScheduleTasksSeam;
 }
 
 interface ScheduleLogger {
@@ -183,10 +167,10 @@ export function apply(ctx: HostCtx): void {
   let opening = false;
   let disposed = false;
   let actionsRegistry: ActionRegistry | undefined;
+  let coreScheduler: InvestScheduleService | undefined;
   let disposeActions: (() => void) | undefined;
   const pendingHandlers = new Map<string, { readonly handler: ScheduleHandler; readonly title?: string }>();
   const changeListeners = new Set<() => void>();
-  const declarations = createDeclarationRegistry();
 
   const warn = (message: string): void => log.warn(message);
 
@@ -209,12 +193,6 @@ export function apply(ctx: HostCtx): void {
       }
     });
   };
-  declarations.subscribe(notifyChange);
-  try {
-    ctx.effect?.(() => () => { declarations.dispose(); }, 'dsh-invest-schedule: declarations');
-  } catch {
-    /* 没有 effect 的替身宿主:声明只活到进程结束 */
-  }
 
   /** 工作区探测:没有 registry 的部署 fail open。 */
   const workspaceAvailable = (workspace: string): boolean | undefined => {
@@ -296,14 +274,13 @@ export function apply(ctx: HostCtx): void {
 
   // 服务面:处理器可以先注册,存储打开后再交给服务。
   try {
-    ctx.provide?.('investSchedule', {
+    ctx.provide?.('investScheduleTasks', {
       get ready() { return service !== undefined; },
       registerHandler(id: string, handler: ScheduleHandler, options?: { readonly title?: string }) {
         if (service !== undefined) return service.registerHandler(id, handler, options?.title);
         pendingHandlers.set(id, options?.title === undefined ? { handler } : { handler, title: options.title });
         return () => { pendingHandlers.delete(id); };
       },
-      declare: (declaration: ScheduleDeclaration) => declarations.declare(declaration),
       handlers: () => service?.handlersList() ?? BUILTIN_HANDLERS,
       list: (query) => service?.list(query) ?? [],
       view: (id) => service?.view(id),
@@ -356,20 +333,26 @@ export function apply(ctx: HostCtx): void {
         return result;
       },
       runs: (id: string, limit?: number) => service?.runsOf(id, limit),
-      declarations: () => declarations.list(),
       subscribe(listener: () => void) {
         changeListeners.add(listener);
         return () => { changeListeners.delete(listener); };
       },
-    } satisfies InvestScheduleSeam);
+    } satisfies InvestScheduleTasksSeam);
   } catch (error) {
-    warn(`investSchedule 未提供(可能已被提供): ${describeError(error)}`);
+    warn(`investScheduleTasks 未提供(可能已被提供): ${describeError(error)}`);
   }
 
   if (typeof ctx.inject !== 'function') {
     warn('ctx.inject 不可用:自动化任务的存储、路由与动作都未注册。');
     return;
   }
+
+  ctx.inject(['investSchedule'], (injected) => {
+    coreScheduler = injected.get('investSchedule') as InvestScheduleService | undefined;
+    return () => {
+      coreScheduler = undefined;
+    };
+  });
 
   ctx.inject(['storageDomain'], (injected) => {
     if (storageFaceOf(injected.get('storageDomain')) === undefined) {
@@ -409,7 +392,8 @@ export function apply(ctx: HostCtx): void {
         handler: async (req, res) => {
           const handled = await handleScheduleRoute(req, res, {
             service: () => service,
-            declared: () => declarations.list(),
+            declared: () => coreScheduler?.list() ?? [],
+            declaredDetail: (id) => coreScheduler?.detail(id),
             subscribeChanged: (listener) => {
               changeListeners.add(listener);
               return () => { changeListeners.delete(listener); };
@@ -445,7 +429,6 @@ export function apply(ctx: HostCtx): void {
 }
 
 export type { ScheduleHandler, ScheduleHandlerInput } from './host/service.ts';
-export type { DeclarationRegistry, ScheduleDeclaration } from './host/declared.ts';
 export type {
   BilingualText,
   DeclaredScheduleChild,

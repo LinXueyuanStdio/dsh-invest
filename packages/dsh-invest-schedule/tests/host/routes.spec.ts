@@ -66,11 +66,16 @@ function makeService(clock: FakeClock): { service: ScheduleService; domain: Fake
 const base = '/dsh-invest-schedule';
 
 describe('HTTP 路由', () => {
-  it('没有服务时 503，/status 说明未就绪', async () => {
+  it('没有服务时 /tasks 只返回内置投影，写路由 503', async () => {
     const res = response();
     await handleScheduleRoute(request('GET', `${base}/tasks`), res, { service: () => undefined, subscribeChanged: () => () => {} });
-    expect(res.status).toBe(503);
-    expect(JSON.parse(res.body)).toMatchObject({ ok: false, code: 'storage-unavailable' });
+    expect(res.status).toBe(200);
+    expect(JSON.parse(res.body)).toMatchObject({ ok: true, value: { tasks: [], storage: false, declared: [] } });
+
+    const write = response();
+    await handleScheduleRoute(request('GET', `${base}/tasks/x`), write, { service: () => undefined, subscribeChanged: () => () => {} });
+    expect(write.status).toBe(503);
+    expect(JSON.parse(write.body)).toMatchObject({ ok: false, code: 'storage-unavailable' });
 
     const status = response();
     await handleScheduleRoute(request('GET', `${base}/status`), status, { service: () => undefined, subscribeChanged: () => () => {} });
@@ -230,24 +235,30 @@ describe('HTTP 路由', () => {
     await service.dispose();
   });
 
-  it('列表带上内置声明，/declared/:id 展开子项', async () => {
+  it('列表带上内置投影，/declared/:id 展开子项，存储未就绪也返回', async () => {
     const clock = new FakeClock(0);
     const { service } = makeService(clock);
-    const declared = {
+    const view = {
       id: 'core:catalog:refresh',
       owner: 'dsh-invest',
+      origin: 'built-in' as const,
       title: { zh: '目录自动更新', en: 'Catalog refresh' },
       cadence: { zh: '每小时', en: 'Every hour' },
-      status: () => 'active' as const,
-      nextAt: () => '2026-11-30T12:00:00.000Z',
-      children: () => [{
-        id: 'slot-1',
-        title: { zh: 'SSE · equity', en: 'SSE · equity' },
-        status: 'active' as const,
-        nextAt: '2026-11-30T12:00:00.000Z',
-      }],
+      scope: { kind: 'global' as const },
+      status: 'active' as const,
+      nextAt: '2026-11-30T12:00:00.000Z',
+      childrenCount: 1,
+      canPause: false,
+      canRunNow: false,
     };
-    const deps = { service: () => service, declared: () => [declared], subscribeChanged: () => () => {} };
+    const child = {
+      id: 'slot-1',
+      title: { zh: 'SSE · equity', en: 'SSE · equity' },
+      status: 'active' as const,
+      nextAt: '2026-11-30T12:00:00.000Z',
+    };
+    const declaredDetail = (id: string) => id === view.id ? { view, children: [child] } : undefined;
+    const deps = { service: () => service, declared: () => [view], declaredDetail, subscribeChanged: () => () => {} };
 
     const list = response();
     await handleScheduleRoute(request('GET', `${base}/tasks?status=all`), list, deps);
@@ -266,6 +277,14 @@ describe('HTTP 路由', () => {
     const missing = response();
     await handleScheduleRoute(request('GET', `${base}/declared/nope`), missing, deps);
     expect(missing.status).toBe(404);
+
+    const unavailable = response();
+    await handleScheduleRoute(request('GET', `${base}/tasks`), unavailable, { ...deps, service: () => undefined });
+    expect(unavailable.status).toBe(200);
+    const unavailableBody = JSON.parse(unavailable.body) as { value: { storage: boolean; declared: unknown[] } };
+    expect(unavailableBody.value.storage).toBe(false);
+    expect(unavailableBody.value.declared).toHaveLength(1);
+
     await service.dispose();
   });
 
