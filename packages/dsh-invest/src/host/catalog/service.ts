@@ -104,8 +104,16 @@ export function createCatalogService(options: CatalogServiceOptions): CatalogSer
     get: (key) => store.get(key),
     snapshot: (slot) => store.snapshot(slot),
     snapshotFor(venue, market) {
-      const slots = registry.slots().filter((slot) =>
-        slot.venue === venue && (market === undefined || slot.market === market));
+      const matches = (candidate: string): readonly CatalogSlotDecl[] =>
+        registry.slots().filter((slot) =>
+          slot.venue === candidate && (market === undefined || slot.market === market));
+      let slots = matches(venue);
+      if (slots.length === 0) {
+        // 湖驱动 id 是上游名（okx），venue id 是命名空间（ccxt.okx）。
+        slots = registry.slots().filter((slot) =>
+          slot.venue.endsWith(`.${venue}`)
+          && (market === undefined || slot.market === market));
+      }
       if (slots.length !== 1) return undefined;
       return store.snapshot(slots[0]!.id);
     },
