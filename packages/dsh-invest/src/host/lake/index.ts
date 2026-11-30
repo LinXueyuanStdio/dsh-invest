@@ -19,6 +19,7 @@ import { listSeries, reconcileAll, rebuildCache as rebuildCacheDb } from './reco
 import { createScheduler, type Scheduler } from './scheduler.ts';
 import { createInstrumentRefresher, INSTRUMENT_REFRESH_MS } from './instruments-refresh.ts';
 import { isTradableStatus } from './instrument.ts';
+import type { CatalogSnapshot } from '../../shared/invest/catalog.ts';
 import { closeStateDbs } from './state.ts';
 import { healthMap, impossibleForMarket, type MarketHealth } from './health.ts';
 import { projectIntent } from './projections.ts';
@@ -69,6 +70,8 @@ export interface LakeRuntimeOptions {
   readonly workspace?: () => string | undefined;
   /** `venue:marketType` → 本地模拟执行器 id；由宿主注入（湖不认识执行器 id 语法）。 */
   readonly paperExecutorOf?: (venue: string, marketType: string) => string | undefined;
+  /** 目录快照优先；没有或为空时回退驱动名录。 */
+  readonly catalog?: () => { snapshotFor(venue: string, marketType: string): CatalogSnapshot | undefined } | undefined;
 }
 
 /** 运行时。 */
@@ -161,6 +164,14 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
      * 是 BREAK），排序/全量下载会把它们当正常标的，取数必然 400。状态词各家不同
      * （binance TRADING、sse/szse active），所以按语义归一后过滤。
      */
+    const snapshot = options.catalog?.()?.snapshotFor(venue, marketType);
+    if (snapshot !== undefined) {
+      const symbols: string[] = [];
+      for await (const page of snapshot.iterate({ status: 'trading' })) {
+        for (const row of page) symbols.push(row.ticker);
+      }
+      if (symbols.length > 0) return [...new Set(symbols)].sort();
+    }
     const cache = ensureCache();
     const cached = cache === undefined ? [] : cache.instrumentsOf(venue, marketType);
     const rows = cached.length > 0 ? cached : await driver.bars.listInstruments();

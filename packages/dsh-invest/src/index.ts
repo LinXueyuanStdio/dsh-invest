@@ -83,6 +83,7 @@ import type { FeedErrorCode, HostFeed } from './host/feed/index.ts';
 import { HTTP_ROUTE_INDEX } from './generated/http-route-index.ts';
 import { handleBarsRoute } from './host/feed/route.ts';
 import { createCatalogService, type CatalogService } from './host/catalog/service.ts';
+import { venueSymbolsOf } from './host/catalog/sources.ts';
 import { handleCatalogRoute, type CatalogRouteDeps } from './host/catalog/routes.ts';
 import { trafficTotal } from './host/feed/meter.ts';
 import { createInvestDirectory, type InvestDirectory } from './host/invest/directory.ts';
@@ -4727,6 +4728,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   });
   const runtime = createSettingsRuntime({
     resolveRoot: (hints) => resolveWorkspace.resolve(hints),
+    catalogSymbols: async (venue) => {
+      const result = await catalogService?.catalogRowsForVenue(venue);
+      return result === undefined
+        ? undefined
+        : { asOf: result.asOf, symbols: venueSymbolsOf(result.rows) };
+    },
     lake: () => lakeReader,
     live: () => liveRegistry,
     updateCheck: (checkOptions) => pluginUpdate.check(checkOptions),
@@ -5076,6 +5083,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       const lakeRuntime = createLakeRuntime({
         workspace: lakeProcessRoot,
         /* 按执行器自带的 marketType 认市场，不要从 id 段推。 */
+        catalog: () => catalogService,
         paperExecutorOf: (venue, marketType) => executorsForRoot(lakeProcessRoot()).list()
           .find((executor) => executor.venue === venue
             && executor.marketType === marketType
