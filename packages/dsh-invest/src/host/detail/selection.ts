@@ -51,16 +51,55 @@ export function validateDetailPayload(section: DetailSection, data: unknown): tr
   return true;
 }
 
-/** 三个「选一个」的 section；profile 返回 undefined。 */
-export function detailSceneOf(section: DetailSection): ScenePlane | undefined {
+/** 参与「选一个」的 section 的展示名；profile 是合并式，不在场景里。 */
+const SECTION_LABEL: Readonly<Record<'news' | 'announcements', { zh: string; en: string }>> = {
+  news: { zh: '资讯', en: 'News' },
+  announcements: { zh: '公告', en: 'Announcements' },
+};
+
+/**
+ * 一次详情读取落在哪个平面。
+ *
+ * 候选自报优先（`planeOf` 能按 ticker 分出 A 股/ETF、现货/永续），声明了单一
+ * 平面的源直接用它；都没有时返回 undefined，调用方回落到未分平面的旧 id。
+ * @param providers - 这次读的候选（已按 accepts 过滤）。
+ * @param query - venue / ticker。
+ * @returns 平面键，如 `stock:cn`；未知时 undefined。
+ */
+export function detailPlaneOf(
+  providers: readonly DetailProvider[],
+  query: { readonly venue: string; readonly ticker: string },
+): string | undefined {
+  for (const provider of providers) {
+    let plane: string | undefined;
+    try {
+      plane = provider.planeOf?.(query);
+    } catch {
+      // 平面解析是纯函数，但 provider 是别人写的：未知按「不分面」处理。
+      plane = undefined;
+    }
+    if (typeof plane === 'string' && plane.trim() !== '') return plane.trim();
+    const declared = provider.planes;
+    if (declared?.length === 1) return declared[0];
+  }
+  return undefined;
+}
+
+/**
+ * 三个「选一个」的 section 的场景身份；profile 返回 undefined。
+ * @param section - 详情 section。
+ * @param plane - 平面键；缺省 = 未分平面（`detail:<section>`，旧 provider 的落点）。
+ * @returns 场景身份。
+ */
+export function detailSceneOf(section: DetailSection, plane?: string): ScenePlane | undefined {
   if (section === 'profile') return undefined;
-  const title = section === 'news'
-    ? { zh: '个股资讯', en: 'Stock news' }
-    : { zh: '公告', en: 'Announcements' };
+  const base = SECTION_LABEL[section];
+  const key = plane?.trim();
+  const suffix = key === undefined || key === '' ? '' : ` · ${key}`;
   return {
-    id: `detail:${section}`,
+    id: suffix === '' ? `detail:${section}` : `detail:${section}:${key}`,
     version: DETAIL_SCENE_VERSION,
-    title,
+    title: { zh: `${base.zh}${suffix}`, en: `${base.en}${suffix}` },
     validate: (data) => validateDetailPayload(section, data),
   };
 }
@@ -89,11 +128,12 @@ export interface DetailSelection {
  */
 export function orderDetailProviders(
   section: DetailSection,
+  plane: string | undefined,
   providers: readonly DetailProvider[],
   selection: DetailSelection | undefined,
   options: { readonly topic: string; readonly workspace?: string },
 ): readonly DetailProvider[] {
-  const scene = detailSceneOf(section);
+  const scene = detailSceneOf(section, plane);
   if (scene === undefined || selection === undefined || providers.length < 2) return providers;
   const byId = new Map(providers.map((provider) => [provider.id, provider]));
   const sources = providers.map((provider, order) => ({ source: provider.id, order }));
@@ -115,12 +155,13 @@ export function orderDetailProviders(
 /** 记一次详情上游尝试。 */
 export function noteDetailAttempt(
   section: DetailSection,
+  plane: string | undefined,
   providerId: string,
   sample: SceneSample,
   selection: DetailSelection | undefined,
   retryAfterMs?: number,
 ): void {
-  const scene = detailSceneOf(section);
+  const scene = detailSceneOf(section, plane);
   if (scene === undefined || selection === undefined) return;
   selection.record(scene, providerId, sample, retryAfterMs);
 }

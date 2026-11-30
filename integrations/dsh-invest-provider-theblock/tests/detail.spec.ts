@@ -124,7 +124,7 @@ describe('accepts', () => {
 
   test('元数据:id / label / priority / 只提供 news', () => {
     const detail = theBlockNewsProvider();
-    // 核心把 manifest 的 detail 切面投影成 `<manifest.id>:detail`。
+    // 核心把 manifest 的 detail 切面按 section 投影成 `<venue>:<section>`；这里是直连 provider 的 id。
     expect(detail.id).toBe(`${VENUE_ID}:detail`);
     expect(detail.id).toBe('theblock:detail');
     expect(detail.label).toEqual({ zh: 'The Block', en: 'The Block' });

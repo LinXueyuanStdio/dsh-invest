@@ -291,12 +291,26 @@ export interface DepthSnapshot {
 
 /** 一个详情数据源。 */
 export interface DetailProvider {
-  /** 必须 `<plugin>:<local>`。 */
+  /** 必须 `<plugin>:<local>`；一个 section 一份，local 就是 section（`sse:news`）。 */
   readonly id: string;
   /** 来源展示名（双语）。 */
   readonly label: LocalizedText;
   /** 同一 section 多个 provider 时的排序，小的先；缺省 100。 */
   readonly priority?: number;
+  /**
+   * 这个源能服务的详情平面（`stock:cn` / `crypto:spot` …）。
+   *
+   * 平面不是市场：同一份资讯可以服务多个市场，所以它是 provider 的声明，不是
+   * manifest 的 `markets`。缺省 = 这个源不参与平面拆分。
+   */
+  readonly planes?: readonly string[];
+  /**
+   * 这次读落在哪个平面。
+   *
+   * ticker 带市场信息时（`linear-usdt:BTCUSDT` / `BTC/USDT:USDT`）能精确到现货
+   * 或永续；缺省 = `planes` 的唯一值。
+   */
+  planeOf?(query: { readonly venue: string; readonly ticker: string }): string | undefined;
   /** 这个源认不认这只标的。核心会 try/catch，抛错按 false。 */
   accepts(query: { readonly venue: string; readonly ticker: string }): boolean;
   news?(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<NewsFeed>>;
@@ -321,6 +335,8 @@ export interface DetailProviderInfo {
   readonly label: LocalizedText;
   readonly sections: readonly DetailSection[];
   readonly priority: number;
+  /** 这个源声明的平面；缺省 = 不参与平面拆分。 */
+  readonly planes?: readonly string[];
 }
 
 /** 详情 provider 的只读目录。 */

@@ -266,7 +266,7 @@ export function longbridgeDetailFacet(
     warn: (message: string) => out.warn(message),
   });
   return {
-    caps: { sections: ['news', 'profile'] },
+    caps: { sections: ['news', 'profile'], planes: ['stock:intl'] },
     priority: provider.priority ?? 100,
     accepts: (ref) => provider.accepts({ venue: ref.venue, ticker: ref.symbol }),
     news: (q, port) => provider.news!(q, shim(port)),

@@ -30,6 +30,7 @@ function infoOf(provider: DetailProvider): DetailProviderInfo {
     sections: DETAIL_SECTIONS.filter((section) =>
       typeof (provider as Partial<Record<typeof section, unknown>>)[section] === 'function'),
     priority: provider.priority ?? 100,
+    ...(provider.planes === undefined ? {} : { planes: [...provider.planes] }),
   };
 }
 

@@ -16,6 +16,7 @@ import { marketKey, venueId, type MarketKey } from './identity.ts';
 import type { VenueManifest } from './manifest.ts';
 import type { StreamChannel, StreamSpec } from './stream.ts';
 import { DETAIL_SECTIONS } from '../detail.ts';
+import { isSceneId } from './scene.ts';
 import { velaTimeframe } from './timeframe.ts';
 
 /** 本版本实现的切面。新增切面时**同时**在这里加名字，否则会被当成未知切面拒绝。 */
@@ -229,6 +230,21 @@ export function validateManifest(
       invalid(`venue ${id} 的 detail.caps.sections 不能为空`);
     }
     if (typeof detail.accepts !== 'function') invalid(`venue ${id} 的 detail 缺少 accepts()`);
+    if (detail.planeOf !== undefined && typeof detail.planeOf !== 'function') {
+      invalid(`venue ${id} 的 detail.planeOf 必须是函数`);
+    }
+    // 平面直接拼进场景 id；形状不对会让 pin/exclude 路由把合法请求判成 400。
+    const planes = detail.caps.planes;
+    if (planes !== undefined) {
+      if (!Array.isArray(planes) || planes.length === 0) {
+        invalid(`venue ${id} 的 detail.caps.planes 不能为空`);
+      }
+      for (const plane of planes) {
+        if (!isSceneId(plane)) {
+          invalid(`venue ${id} 的 detail.caps.planes 含非法平面 '${String(plane)}'`);
+        }
+      }
+    }
     // caps.sections 是闭集：只认 DETAIL_SECTIONS。多写一个拼错的 section 不会被
     // 下面的双向检查抓到（它只遍历已知 section），于是注册成功、面板永远读不到它。
     for (const section of detail.caps.sections) {

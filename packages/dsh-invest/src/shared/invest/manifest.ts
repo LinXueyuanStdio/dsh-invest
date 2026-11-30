@@ -308,6 +308,13 @@ export interface SnapshotFacet {
 export interface DetailCaps {
   /** 这个 provider 提供哪些 section；必须与下面的方法一一对应。 */
   readonly sections: readonly DetailSection[];
+  /**
+   * 这个详情源能服务的平面（`stock:cn` / `stock:us` / `crypto:spot` …）。
+   *
+   * 平面不是 manifest 的 `markets`：资讯源没有市场轴，同一份资讯可以服务多个
+   * 市场。缺省 = 不参与平面拆分（旧 provider 落在 `detail:<section>`）。
+   */
+  readonly planes?: readonly string[];
 }
 
 /** 标的详情切面：一个 venue 的新闻/简况/盘口。 */
@@ -326,6 +333,13 @@ export interface DetailFacet {
   readonly caps: DetailCaps;
   /** 同一 section 多个 provider 时的排序，小的先；缺省 100。 */
   readonly priority?: number;
+  /**
+   * 这个标的落在哪个平面；缺省 = `caps.planes` 的唯一值。
+   *
+   * 一个源覆盖多个平面时（A 股/ETF、现货/永续）必须给，否则读路径只能落到
+   * 未分平面。纯函数；抛错按 undefined。
+   */
+  planeOf?(ref: DetailTarget): string | undefined;
   /** 纯函数；抛错按 false。 */
   accepts(ref: DetailTarget): boolean;
   news?(q: DetailQuery, ports: DetailPorts): Promise<DetailResult<NewsFeed>>;

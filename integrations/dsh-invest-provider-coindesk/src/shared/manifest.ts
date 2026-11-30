@@ -10,6 +10,7 @@
 
 import type { DetailFacet, VenueManifest } from 'dsh-invest';
 import { coindeskDetailProvider, type CoinDeskDetailOptions } from '../host/detail.ts';
+import { cryptoPlaneOf } from '../host/symbol.ts';
 import { DETAIL_LABEL, DETAIL_PRIORITY, VENUE_DESCRIPTION, VENUE_ID } from './descriptor.ts';
 
 /**
@@ -22,8 +23,9 @@ import { DETAIL_LABEL, DETAIL_PRIORITY, VENUE_DESCRIPTION, VENUE_ID } from './de
 export function coindeskDetailFacet(options: CoinDeskDetailOptions = {}): DetailFacet {
   const provider = coindeskDetailProvider(options);
   return {
-    caps: { sections: ['news'] },
+    caps: { sections: ['news'], planes: ['crypto:spot', 'crypto:perp'] },
     priority: provider.priority ?? DETAIL_PRIORITY,
+    planeOf: (ref) => cryptoPlaneOf(ref.symbol),
     accepts: (ref) => provider.accepts({ venue: ref.venue, ticker: ref.symbol }),
     news: (query, ports) => provider.news!(query, ports),
   };

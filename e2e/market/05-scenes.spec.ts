@@ -60,7 +60,9 @@ test.describe('US-17e 场景选择诊断', () => {
     expect(ids).toEqual(expect.arrayContaining([
       'market:global',
       'market:a-share-indices',
-      'detail:news',
+      // 详情场景按 section × 平面拆开：A 股资讯与加密资讯不是一个候选组。
+      'detail:news:stock:cn',
+      'detail:news:crypto:spot',
     ]));
     expect(ids.some((id) => id.startsWith('bars:history'))).toBe(true);
 

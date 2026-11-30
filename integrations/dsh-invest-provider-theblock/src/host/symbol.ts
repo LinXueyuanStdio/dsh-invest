@@ -287,3 +287,19 @@ export function isCryptoVenue(venue: string): boolean {
   if (NON_CRYPTO_VENUE_SET.has(id)) return false;
   return true;
 }
+
+/**
+ * 资讯场景的平面：现货 / 永续。
+ *
+ * 资讯按资产而不是按市场，但两个平面的候选不混。永续有三种写法：市场键前缀
+ * （`LINEAR-USDT:`）、`BASE/QUOTE:SETTLE` 结算段、DAPI 的 `_PERP`；其余算现货。
+ * @param ticker - 图表侧 ticker。
+ * @returns `crypto:spot` / `crypto:perp`。
+ */
+export function cryptoPlaneOf(ticker: string): 'crypto:spot' | 'crypto:perp' {
+  const text = ticker.trim().toUpperCase();
+  const perp = /^(?:LINEAR|INVERSE)-/u.test(text)
+    || /\/[^:]*:[^:]+$/u.test(text)
+    || /_PERP$/u.test(text);
+  return perp ? 'crypto:perp' : 'crypto:spot';
+}

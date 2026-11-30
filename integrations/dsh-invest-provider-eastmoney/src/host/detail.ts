@@ -1221,10 +1221,24 @@ export function eastmoneyQuoteReader(): EastmoneyQuoteReader {
   };
 }
 
+/**
+ * 详情场景的平面：代码段归 A 股还是场内 ETF。
+ *
+ * 详情认的是目标标的（tencent/sse/szse 上的代码），所以平面也只能由 ticker 判，
+ * 不能读本 manifest 的 venue 市场。
+ * @param ref - 目标标的。
+ * @returns `stock:cn` / `etf:cn`；标的形状不认识时 undefined。
+ */
+export function eastmoneyDetailPlaneOf(ref: { venue: string; symbol: string }): string | undefined {
+  const target = targetOf(ref.venue, ref.symbol);
+  if (target === undefined) return undefined;
+  return target.kind === 'stock' ? 'stock:cn' : 'etf:cn';
+}
+
 /** 东财个股新闻 + 公司 F10 + 场内 ETF 基金资料/盘口 provider。 */
 export function eastmoneyDetailProvider(): DetailProvider {
   return {
-    // 与核心的投影同名(`<manifest.id>:detail`),注册表里看到的就是这一份。
+    // 核心投影会按 section 重新命名(`<venue>:<section>`),这里只是直连 provider 的 id。
     id: `${SOURCE_ID}:detail`,
     label: DETAIL_LABEL,
     priority: 100,

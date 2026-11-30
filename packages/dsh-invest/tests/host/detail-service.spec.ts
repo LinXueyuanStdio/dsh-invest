@@ -340,6 +340,34 @@ describe('createDetailService 场景选择', () => {
     expect(setIncumbent).toHaveBeenCalledWith(expect.stringContaining('detail:news'), 'a:news');
   });
 
+  test('平面由候选自报：scene id 带平面，样本记在同一个平面下', async () => {
+    const order = vi.fn(() => ['a:news', 'b:news']);
+    const record = vi.fn();
+    const selection: DetailSelection = { order, record, setIncumbent: () => {} };
+    const first = vi.fn(async () => ok(1));
+    const second = vi.fn(async () => ok(1));
+    const { service } = serviceOf([
+      provider('a:news', first, { planes: ['stock:cn', 'stock:us'], planeOf: () => 'stock:us' }),
+      provider('b:news', second, { planes: ['stock:us'] }),
+    ], { selection });
+    await service.read('news', { venue: 'fmp', ticker: 'AAPL', locale: 'zh' }, {});
+    expect(order).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'detail:news:stock:us' }),
+      expect.any(Array),
+      expect.any(Object),
+    );
+    expect(record.mock.calls[0]?.[0]).toMatchObject({ id: 'detail:news:stock:us' });
+    expect(record.mock.calls[0]?.[1]).toBe('a:news');
+  });
+
+  test('平面未知时回落到未分平面的旧 id', async () => {
+    const order = vi.fn(() => ['a:news']);
+    const selection: DetailSelection = { order, record: () => {}, setIncumbent: () => {} };
+    const { service } = serviceOf([provider('a:news', async () => ok(1))], { selection });
+    await service.read('news', query, {});
+    expect(order).not.toHaveBeenCalled();
+  });
+
   test('not-covered 进样本但不发 failover', async () => {
     const order = vi.fn(() => ['a:news', 'b:news']);
     const record = vi.fn();
