@@ -64,7 +64,7 @@ describe('kalshi manifest', () => {
       timeframes: ['60m', '1d'],
       pageSize: 1000,
       adjust: ['none'],
-      // 与 Polymarket 同组：两边 ticker 语法互不认，请求不会同时命中。
+      // 预测市场按资产族成组，Kalshi 与 Polymarket 同一个平面。
       planes: { prediction: 'prediction' },
     });
     expect(typeof manifest.facets.history?.fetch).toBe('function');
