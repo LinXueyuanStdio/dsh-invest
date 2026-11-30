@@ -49,6 +49,8 @@ function findPhrasesOf(t: Translate): Record<string, string> {
     replace: t('trading.strategy.replaceOne'),
     'replace all': t('trading.strategy.replaceAll'),
     close: t('trading.strategy.closeFind'),
+    'current match': t('trading.strategy.currentMatch'),
+    'on line': t('trading.strategy.onLine'),
   };
 }
 

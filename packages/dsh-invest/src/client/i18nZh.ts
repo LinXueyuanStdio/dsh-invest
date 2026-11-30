@@ -611,6 +611,8 @@ export const DICT_ZH = {
   'trading.strategy.replaceOne': '替换',
   'trading.strategy.replaceAll': '全部替换',
   'trading.strategy.closeFind': '关闭查找',
+  'trading.strategy.currentMatch': '当前匹配',
+  'trading.strategy.onLine': '行',
   'trading.strategy.loading': '正在读取…',
   'trading.strategy.loadFailed': '读取失败',
   'trading.strategy.saveFailed': '保存失败',

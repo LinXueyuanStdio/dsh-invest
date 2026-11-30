@@ -615,6 +615,8 @@ export const DICT_EN = {
   'trading.strategy.replaceOne': 'replace',
   'trading.strategy.replaceAll': 'replace all',
   'trading.strategy.closeFind': 'close',
+  'trading.strategy.currentMatch': 'current match',
+  'trading.strategy.onLine': 'on line',
   'trading.strategy.loading': 'Loading…',
   'trading.strategy.loadFailed': 'Could not load',
   'trading.strategy.saveFailed': 'Could not save',
