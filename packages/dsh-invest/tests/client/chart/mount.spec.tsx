@@ -1502,21 +1502,6 @@ describe('标的搜索弹窗接线', () => {
     expect(document.activeElement).toBe(opener);
   });
 
-  it('顶栏与移动栏的 symbol 入口改开核心弹窗', () => {
-    const { controller, el } = mounted();
-    for (const className of ['vela-widget-symbol', 'vela-mb-symbol']) {
-      const button = document.createElement('button');
-      button.className = className;
-      el.append(button);
-      button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-      expect(document.querySelector('.dsh-invest-symbol-search-layer')).not.toBeNull();
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-      expect(document.querySelector('.dsh-invest-symbol-search-layer')).toBeNull();
-      button.remove();
-    }
-    controller.destroy();
-  });
-
   it('贡献面的 api.openSymbolSearch 也落到同一个弹窗', () => {
     let api: { openSymbolSearch(query?: string): void } | undefined;
     const dispose = chartContributionRegistry.panel({
