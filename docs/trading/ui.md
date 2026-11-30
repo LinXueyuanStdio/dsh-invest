@@ -729,7 +729,7 @@ host 在创建 Executor Session 的同一步生成该 Executor Session 专用的
 | **Portfolio 独立页面**（平铺的组合页） | **废弃**。组合没有「页」，只有策略详情里的只读切片；将来的组合页归 `dsh-invest-portfolio` 插件 | 输入 78：PortfolioPage 可以废弃了 |
 | **Portfolio 作为界面词** | 保留「组合」这一界面词，但它指的是**投资组合视图**；不再指「账户绑定」 | 输入 42 抱怨 `Portfolio Main` 按钮没意义 |
 | **「策略 = Portfolio」的旧口径** | **撤销**。策略是 `Strategy`；组合是派生视图（[18](../architecture/18-domain-relations.md)） | 2026-10 领域模型定稿 |
-| **Activity 页** | **已归并**：没有独立路由；待审批/审计在面包屑末尾的收件箱，交易记录在 Executor Session 的「日志」页签 | 输入 39；实现见 `src/client/index.ts`（只注册 `chart` 与 `strategy`）与 `activity-dialog.tsx` |
+| **Activity 页** | **已删除**：没有独立路由、入口与对话框；待审批在执行会话页的审批 composer，交易记录在「日志」/records 页签 | 输入 39；实现见 `src/client/executor-session-page.tsx` 与执行会话 UI 包 |
 
 > 未决项显式留在这里，比在实现里悄悄二选一要好。
 
@@ -875,15 +875,15 @@ host 在创建 Executor Session 的同一步生成该 Executor Session 专用的
 | 差异 | 现在 | 证据 |
 |---|---|---|
 | Executor Session 目录 `sessions/<strategy>/<slug>` | 已是 `strategies/<slug>/sessions/<slug>`，旧目录会被搬迁 | `src/host/trading/runtime.ts:384-388`、`:1427-1464` |
-| Executor Session 页渲染 Risk 卡片 | 已删除；页面上找不到「生效的风控策略」 | `src/client/components/session-workspace.tsx`（无 riskPolicies 渲染）；`tests/client/session-workspace.spec.tsx:342` |
-| 首次手动下单把风险清单内嵌在抽屉里 | 已拆成独立风险模态，确认后开抽屉，同一 Executor Session 不再问 | `src/client/components/manual-order-risk.tsx`、`session-workspace.tsx:1298-1315` |
+| Executor Session 页渲染 Risk 卡片 | 已删除；页面上找不到「生效的风控策略」 | `src/client/executor-session-page.tsx` |
+| 首次手动下单把风险清单内嵌在抽屉里 | 已删除旧抽屉；下单统一在执行会话 dock 的票据里 | `packages/client/dsh-invest-executor-ticket` |
 | 回测弹窗允许重新选数据源、账户取第一项、没有日期范围 | 数据源/账户/标的全部来自策略配置；有开始/结束日期、初始资金、粒度；费用/滑点只读 + 刷新 | `src/client/components/run-launcher.tsx:121-126`、`:350-353`、`:168-176` |
 | 工具栏 Filter/Columns 是 `aria-disabled` 占位，没有 Auto/导出/更多 | 所有按钮都做事：Filter、排序、日期范围、Columns、Auto（15s 重读）、刷新、导出 CSV、更多 | `src/client/components/strategy-list.tsx:185-315` |
 | 策略详情 Runs 表没有工具条 | 与列表同一套工具条 | `src/client/components/strategy-detail.tsx:242-357` |
 | 策略详情文件表是 Name / Description / Last change | 已是 Name / Size / Updated；目录行 Size 写「N executor sessions」 | `src/client/components/strategy-detail.tsx:439-442` |
 | 交易界面仍有 Portfolio 字样 | 新交易页统一叫「策略」；Portfolio 只留在旧管理工作区（0.2 豁免） | `src/client/components/strategy-list.tsx`、`strategy-detail.tsx`、`trading-header.tsx`；旧页见 C.1 第 2 条 |
-| 仍有独立 Activity 路由与入口 | 已无路由；入口是面包屑 inbox，内容拆成待审批 / 审计 / 日志 | `src/client/index.ts`（只注册 `chart`/`strategy`）、`src/client/components/activity-dialog.tsx` |
-| 持仓表没有 `Close all` | 已实现：二次确认后逐持仓提交 reduce-only 市价单；human-approval 下排队而不是声称成交，部分失败保留已提交部分 | `src/client/components/session-workspace.tsx`（`positions-close-all`）、`tests/client/session-workspace.spec.tsx` |
+| 仍有独立 Activity 路由与入口 | 已无路由、无 inbox 入口；待审批 / 日志都在执行会话页 | `src/client/executor-session-page.tsx` |
+| 持仓表没有 `Close all` | 执行会话 dock 的持仓面板提供平仓入口 | `packages/client/dsh-invest-executor-session-ui` |
 | 文件表多一个空 `actions` 列 | 已删；文件表固定 Name / Size / Updated 三列 | `src/client/components/strategy-detail.tsx`、`tests/client/strategy-detail.spec.tsx` |
 
 ### C.4 模型迁移（2026-10，已落地）

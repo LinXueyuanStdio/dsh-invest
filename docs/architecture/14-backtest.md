@@ -1382,9 +1382,7 @@ export function backtestRunKey(workspaceId: string, executorSessionId: string): 
 > 当前的回测入口是**交易工作台的启动器弹窗**：
 > `session-launcher.tsx` 有 `live` / `backtest` 两种模式（默认停在 `live`，
 > 回测是用户的显式选择；`session-launcher.tsx:1-16` 与 `:458` 的 `dsh-invest-backtest-card`），
-> 跑完打开一条 `kind: 'backtest'` 的执行会话 —— 由 `session-workspace.tsx` 读会话的
-> `result.json` 与 journal 渲染；`trading-workspace-page.tsx:79` 注明回测留在底页，
-> 不压进页面栈。
+> 跑完打开一条 `kind: 'backtest'` 的执行会话 —— 由 `executor-session-page.tsx` 读会话日志渲染。
 >
 > 所以：§10.1 的 `main` + `sidebar.panellist` 配对、§10.2 的 `StateDot` 进度行、
 > §10.3 的 owner/sessionId 矛盾，全部是**设计稿**。当前回测同步完成（或立即落成
