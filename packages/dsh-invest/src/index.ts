@@ -46,6 +46,7 @@ import {
   type InvestPrefs,
 } from './config.ts';
 import { createLogger, type InvestLogger } from './shared/log.ts';
+import { createInvestSchedule, hostTimersOf } from './host/schedule/index.ts';
 import { resolveObservability, type ObservabilityStatus, type TelemetrySnapshot } from './shared/observability.ts';
 import {
   createObservability,
@@ -501,6 +502,7 @@ export type {
   SceneSample,
 } from './shared/invest/scene.ts';
 export type { LocalizedText } from './shared/locale.ts';
+export type { InvestScheduleService, ScheduleDetail, ScheduleView } from './host/schedule/index.ts';
 
 
 /** 宿主 webServer 的最小结构切面(只用到 register / registerUpgrade / getOrigin)。 */
@@ -585,6 +587,8 @@ interface HostCtx {
    * 服务面,引擎仍然可以注册进本地注册表。
    */
   provide?(name: string, value: unknown): unknown;
+  /** 宿主的 timer 服务；可选，缺席时退回裸 setTimeout。 */
+  timeout?(run: () => void, delayMs: number): () => void;
 }
 
 /** 写一个 JSON 响应。 */
@@ -3192,6 +3196,16 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    */
   let muxHealth: (() => MuxHealth) | undefined;
   const disposers: Array<() => void> = [];
+  const scheduler = createInvestSchedule({
+    timers: hostTimersOf(ctx),
+    warn: (message) => log.warn(message),
+  });
+  try {
+    ctx.provide?.('investSchedule', scheduler);
+  } catch (error) {
+    log.warn(`investSchedule 未提供(可能已被提供):${describeError(error)}`);
+  }
+  disposers.push(() => { void scheduler.dispose(); });
   /*
    * 会话服务:工作区的**唯一**真源。
    *

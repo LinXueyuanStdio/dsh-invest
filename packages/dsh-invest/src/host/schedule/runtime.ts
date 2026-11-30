@@ -19,6 +19,7 @@ export interface ScheduleRuntime {
   noteDefined(id: string): void;
   runNow(id: string): Promise<ScheduleOutcome>;
   whenIdle(): Promise<void>;
+  touch(): void;
   dispose(): Promise<void>;
 }
 
@@ -194,6 +195,9 @@ export function createScheduleRuntime(options: ScheduleRuntimeOptions): Schedule
     },
     whenIdle() {
       return scanning ?? Promise.resolve();
+    },
+    touch() {
+      if (!closed) time.arm(nextDueAt());
     },
     async dispose() {
       if (closed) return;

@@ -110,6 +110,7 @@ export interface InvestScheduleService {
   resume(id: string): Promise<void>;
   runNow(id: string): Promise<ScheduleOutcome>;
   touch(): void;
+  dispose(): Promise<void>;
 }
 
 export interface ScheduleRegistry {
@@ -118,6 +119,8 @@ export interface ScheduleRegistry {
   list(): readonly ScheduleView[];
   view(id: string): ScheduleView | undefined;
   detail(id: string): ScheduleDetail | undefined;
+  projection(id: string): ScheduleProjection | undefined;
+  drivenOne(id: string): DrivenSchedule | undefined;
   projections(): readonly ScheduleProjection[];
   driven(): readonly DrivenSchedule[];
   subscribe(listener: () => void): () => void;

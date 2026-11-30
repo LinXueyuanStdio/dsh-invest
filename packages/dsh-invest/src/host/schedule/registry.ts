@@ -166,6 +166,12 @@ export function createScheduleRegistry(options: RegistryOptions = {}): ScheduleR
         return { view, children: [], error: messageOf(error) };
       }
     },
+    projection(id) {
+      return projections.get(id);
+    },
+    drivenOne(id) {
+      return driven.get(id);
+    },
     projections() {
       return [...projections.values()];
     },
