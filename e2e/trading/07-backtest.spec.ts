@@ -74,11 +74,14 @@ test.describe('US-7 策略回测', () => {
 
     await page.getByTestId('trading-session-strategy').click();
     // 弹窗是双模式的;默认停在「实时 / 模拟盘」,回测要显式选。
-    const dialog = page.getByRole('dialog', { name: /运行|Executor Session|回测|Backtest/i });
+    const dialog = page.getByRole('dialog', { name: /运行|Executor Session|回测|Backtest|New executor session/i });
     await expect(dialog).toBeVisible();
-    await expect(dialog.locator('[data-mode="live"]')).toHaveAttribute('aria-pressed', 'true');
-    await dialog.locator('[data-mode="backtest"]').click();
-    await expect(dialog.locator('[data-mode="backtest"]')).toHaveAttribute('aria-pressed', 'true');
+    // 执行方式是宿主 SegmentedControl:两个 tab,默认 live。
+    const liveTab = dialog.getByRole('tab', { name: /实时|Live/i });
+    const backtestTab = dialog.getByRole('tab', { name: /回测|Backtest/i });
+    await expect(liveTab).toHaveAttribute('aria-selected', 'true');
+    await backtestTab.click();
+    await expect(backtestTab).toHaveAttribute('aria-selected', 'true');
 
     // 数据源/标的是来自策略配置,弹窗里不再重新选择;回测没有执行账户。开始按钮在 footer。
     await dialog.locator('.dsh-invest-session-start').click();

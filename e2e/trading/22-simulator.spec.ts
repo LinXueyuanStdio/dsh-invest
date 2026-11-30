@@ -82,15 +82,16 @@ test.describe('US-22 模拟交易入口、管理页与 Executor Session 空态',
     await sessionButton.click();
 
     // 执行器列表用 /executors 的全量：即使一个都没安装，也要列出来（不再退回空态）。
-    const paper = page.getByTestId('session-paper-executor');
+    const paper = page.getByTestId('session-paper');
     await expect(paper).toBeVisible({ timeout: 30_000 });
-    const options = paper.locator('option');
-    await expect(options).toHaveCount(await options.count());
-    expect(await options.count()).toBeGreaterThan(1);
+    const rows = paper.locator('[data-paper-executor]');
+    expect(await rows.count()).toBeGreaterThan(1);
     await page.screenshot({ path: testInfo.outputPath('us22-session-executors.png'), fullPage: true });
 
-    await paper.selectOption({ index: 1 });
-    await expect(page.getByTestId('session-targets')).toBeVisible({ timeout: 15_000 });
+    await rows.nth(1).click();
+    // 选中的模拟盘市场进「本次运行」:起始资金/杠杆随之出现。
+    await expect(page.getByTestId('session-paper-cash')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.dsh-invest-session-receipt')).toContainText(/BTC\/USDT/);
     await page.screenshot({ path: testInfo.outputPath('us22-session-executor-targets.png'), fullPage: true });
   });
 });

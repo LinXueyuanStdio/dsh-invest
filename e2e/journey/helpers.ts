@@ -94,16 +94,16 @@ export async function startPaperRun(page: Page, strategyName: string): Promise<L
   await expect(row).toBeVisible({ timeout: 20_000 });
   await row.getByRole('button', { name: /Executor Session|执行会话/ }).click();
 
-  const launcher = page.locator('.dsh-invest-backtest-card');
+  const launcher = page.locator('.dsh-invest-session-dialog');
   await expect(launcher).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByTestId('session-paper')).toBeVisible({ timeout: 30_000 });
-  const executor = page.getByTestId('session-paper-executor');
-  const options = await executor.locator('option').evaluateAll((nodes) =>
-    nodes.map((node) => (node as HTMLOptionElement).value).filter((value) => value !== ''));
+  const paper = page.getByTestId('session-paper');
+  await expect(paper).toBeVisible({ timeout: 30_000 });
+  const options = await paper.locator('[data-paper-executor]').evaluateAll((nodes) =>
+    nodes.map((node) => node.getAttribute('data-paper-executor') ?? '').filter((value) => value !== ''));
   // binance 是 e2e profile 里必装的源；没有时退回第一个可用的 paper 执行器。
   const target = options.includes('paper:binance:spot') ? 'paper:binance:spot' : options[0];
   expect(target, '至少有一个 paper 执行器').toBeTruthy();
-  await executor.selectOption(target!);
+  await paper.locator(`[data-paper-executor="${target}"]`).click();
   await page.getByTestId('session-paper-cash').fill('10000');
   await launcher.locator('.dsh-invest-session-start').click();
 
