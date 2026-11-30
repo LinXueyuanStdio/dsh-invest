@@ -1017,25 +1017,6 @@ describe('trading runtime', () => {
    * 这里钉住替代它们的两条不变量 —— 回测不占账户,同一账户不能有两条未停止的
    * 实盘类 Executor Session。
    */
-  it('runs a backtest beside an active executor session but not two live-class executor sessions on one account', async () => {
-    await seed();
-    const paper = await runtime.createExecutorSession({
-      strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'paper', slug: 'paper',
-    });
-    const backtest = await runtime.createBacktestExecutorSession({
-      strategyId: 'pf1', name: 'sim', initialCash: 1000, bars: [],
-      result: {
-        engineId: 'builtin:simple', initialCash: 1000, finalEquity: 1000, pnl: 0, pnlPct: 0,
-        maxDrawdownPct: 0, trades: [], cost: { feeBps: 0, slippageBps: 0, fundingBps: 0, asOf: 1000 },
-      },
-    });
-    expect(backtest.executorSession.execution).toEqual({ kind: 'backtest', initialCash: 1000, engineId: 'builtin:simple' });
-    // 回测没有账户,不参与 session-active 检查。
-    expect(runtime.listExecutorSessions().map((item) => item.id)).toEqual([paper.id, backtest.executorSession.id]);
-    await expect(runtime.createExecutorSession({
-      strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'second', slug: 'second',
-    })).rejects.toThrow('session-active');
-  });
 
   it('attaches and detaches a strategy session', async () => {
     await seed();
@@ -1597,16 +1578,6 @@ describe('trading runtime', () => {
     expect(olderPage.hasMore).toBe(false);
     const total = await rt.executorSessionEquity(executorSession.id, { sample: false });
     expect(total.hasMore).toBe(false);
-    // 回测没有账户权益。
-    const backtest = await rt.createBacktestExecutorSession({
-      strategyId: 'pfeq', name: 'backtest-eq', initialCash: 1000, bars: [],
-      result: {
-        engineId: 'builtin:simple', initialCash: 1000, finalEquity: 1000, pnl: 0, pnlPct: 0,
-        maxDrawdownPct: 0, trades: [],
-        cost: { feeBps: 0, slippageBps: 0, fundingBps: 0, asOf: 1 },
-      },
-    });
-    await expect(rt.executorSessionEquity(backtest.executorSession.id)).resolves.toEqual({ executorSessionId: backtest.executorSession.id, points: [], hasMore: false });
   });
 
   it('recomputes equity from position snapshots and historical marks', async () => {

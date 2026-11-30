@@ -56,7 +56,6 @@ import {
   ORDER_ENTRY_TYPES,
   orderEntryTypeOf,
 } from '../../shared/trading/index.ts';
-import type { BacktestBar, BacktestExecutorSessionResult } from '../../shared/backtest/engines.ts';
 import type { EgressFetch, EgressResponse } from '../feed/egress.ts';
 import { probeEgressIp, type EgressProbe } from './egress.ts';
 import { createAdmissionGate, type WakeupSink } from './admission.ts';
@@ -107,31 +106,6 @@ export interface CreateExecutorSessionInput {
   /** 这次运行实际用的数据源(只进 provenance,不参与账本)。 */
   readonly sourceId?: string;
   readonly sessionId?: string;
-}
-
-/**
- * 回测落 Executor Session 的输入。
- *
- * 引擎已经由调用方(路由)跑完:`result` 是这一次计算的**事实**,runtime 只负责
- * 把它和 Executor Session 一起原子落盘。把引擎执行留在路由里,失败时连 Executor Session 都不会建出来。
- */
-export interface CreateBacktestExecutorSessionInput {
-  readonly strategyId: string;
-  readonly name: string;
-  readonly slug?: string;
-  readonly initialCash: number;
-  readonly sourceId?: string;
-  /** 这次回测的标的；引擎结果本身不带它，组合归因靠这个字段。 */
-  readonly instrumentId?: string;
-  readonly sessionId?: string;
-  readonly bars: readonly BacktestBar[];
-  readonly result: BacktestExecutorSessionResult;
-}
-
-/** 回测 Executor Session 的创建结果。 */
-export interface BacktestExecutorSessionCreated {
-  readonly executorSession: ExecutorSession;
-  readonly result: BacktestExecutorSessionResult;
 }
 
 /** 一次落 Executor Session 的额外形态:起始状态与 result.json 的正文。 */
@@ -186,7 +160,6 @@ export interface TradingRuntime {
    *
    * 不启动、不建订单门、不派单;只写 checkpoint/result.json 与 journal 目录。
    */
-  createBacktestExecutorSession(input: CreateBacktestExecutorSessionInput): Promise<BacktestExecutorSessionCreated>;
   startExecutorSession(executorSessionId: string, approval?: ApprovalOutcome, fallbackRiskRuleId?: string, operator?: string): Promise<ExecutorSession>;
   stopExecutorSession(executorSessionId: string): Promise<ExecutorSession>;
   status(executorSessionId: string): ExecutorSession;
@@ -379,49 +352,6 @@ function emptyResult(executorSession: ExecutorSession, startingEquity = 0): Reco
       fees: 0,
       exposurePct: 0,
     },
-  };
-}
-
-/**
- * 回测结果落成 `result.json`。
- *
- * 只写引擎真的返回过的数字:没有引擎给的口径,就不写 `winRate`/`exposurePct`
- * 这类字段(界面画 `—`,而不是 0)。`fees` 是逐笔成交手续费的求和。
- * @param executorSession - 刚建出来的 Executor Session(用它的 id 与数据源)。
- * @param result - 引擎结果。
- * @param bars - 本次回测的 K 线,用来记录数据窗口。
- * @param now - 落盘时刻。
- * @param lastTransactionSeq - 已写进 journal 的最后一条交易 seq。
- * @returns `result.json` 的正文。
- */
-function backtestResultOf(executorSession: ExecutorSession, result: BacktestExecutorSessionResult, bars: readonly BacktestBar[], now: number, lastTransactionSeq: number): Record<string, unknown> {
-  const first = bars[0]?.time;
-  const last = bars.at(-1)?.time;
-  const fees = result.trades.reduce((sum, trade) => sum + (Number.isFinite(trade.fee) ? trade.fee : 0), 0);
-  return {
-    schemaVersion: 1,
-    executorSessionId: executorSession.id,
-    kind: 'backtest',
-    engineId: result.engineId,
-    asOf: now,
-    lastTransactionSeq,
-    data: {
-      providerId: executorSession.provenance?.providerId,
-      from: first ?? executorSession.createdAt,
-      to: last ?? executorSession.createdAt,
-    },
-    metrics: {
-      startingEquity: result.initialCash,
-      equity: result.finalEquity,
-      pnl: result.pnl,
-      returnPct: result.pnlPct,
-      maxDrawdownPct: result.maxDrawdownPct,
-      // 每条成交都由一条 intent 触发:两处数字从同一批 trades 来,页签与列表才对得上。
-      orders: result.trades.length,
-      trades: result.trades.length,
-      fees,
-    },
-    cost: result.cost,
   };
 }
 
@@ -1975,69 +1905,6 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
     async createExecutorSession(input) {
       return await createExecutorSessionWith(input, { status: 'created' });
-    },
-
-    async createBacktestExecutorSession(input) {
-      const { bars, result, ...base } = input;
-      const at = now();
-      const executorSession = await createExecutorSessionWith({
-        ...base,
-        execution: { kind: 'backtest', initialCash: input.initialCash, engineId: result.engineId },
-      }, {
-        status: 'stopped',
-        stoppedAt: at,
-        // 结果和 Executor Session 一起落盘：先建后写会让「Executor Session 已存在但没有绩效」成为一个可见状态。
-        resultOf: (created, _startingEquity, lastTransactionSeq) => backtestResultOf(created, result, bars, at, lastTransactionSeq),
-        /*
-         * `result.json` 的 trades 只是聚合数字；Executor Session 页的 Trades/History 页签、策略列表
-         * 与详情的成交数读的都是 transactions journal。把同一批成交也写进去，四处
-         * 才是同一个答案。引擎结果不带订单 id，所以 clientOrderId 由序号决定；价格、
-         * 数量、价格与费用逐字来自结果；`notional = qty × price` 是这两个字段的算术，
-         * 不是推算。标的不编：只有调用方声明了 `instrumentId` 才写。
-         *
-         * 账本归属是 `sim:<executorSessionId>`：回测没有账户，这些成交永远不属于任何真实账户。
-         */
-        recordTransactions: async (created) => {
-          const book = `sim:${created.id}`;
-          for (const [index, trade] of result.trades.entries()) {
-            const clientOrderId = `bt_${index + 1}`;
-            await journalOf(created).append('transactions', {
-              type: 'intent',
-              backtest: true,
-              intent: {
-                clientOrderId,
-                executorSessionId: created.id,
-                accountId: book,
-                side: trade.side,
-                qty: trade.qty,
-                basis: `backtest:${result.engineId}`,
-                type: 'limit',
-                limitPrice: trade.price,
-                // 页签时刻优先读嵌套的 at：journal 顶层的 at 是落盘时刻，不是 K 线时刻。
-                at: trade.time,
-              },
-            });
-            await journalOf(created).append('transactions', {
-              type: 'fill',
-              backtest: true,
-              fill: {
-                clientOrderId,
-                executorSessionId: created.id,
-                accountId: book,
-                // 引擎结果不带标的：只有调用方声明了 instrumentId 才写进去，不自造一个。
-                ...(input.instrumentId === undefined ? {} : { instrumentId: input.instrumentId }),
-                side: trade.side,
-                qty: trade.qty,
-                price: trade.price,
-                notional: trade.qty * trade.price,
-                feeNotional: trade.fee,
-                at: trade.time,
-              },
-            });
-          }
-        },
-      });
-      return { executorSession, result };
     },
 
     async startExecutorSession(executorSessionId, approval, fallbackRiskRuleId, operator) {

@@ -80,21 +80,6 @@ describe('组合视图', () => {
     expect(strategyView.positions[0]?.weight).toBe(1);
   });
 
-  it('回测没有账户，但它的成交进策略切片（调用方声明了标的时）', async () => {
-    await seed();
-    await runtime.createBacktestExecutorSession({
-      strategyId: 'pf1', name: 'Backtest', initialCash: 1_000, instrumentId: 'BTC/USDT',
-      result: {
-        engineId: 'test:engine', initialCash: 1_000, finalEquity: 1_100, pnl: 100, pnlPct: 10,
-        maxDrawdownPct: 0, cost: { feeBps: 0, slippageBps: 0, fundingBps: 0, asOf: 1 },
-        trades: [{ side: 'buy', time: 10, price: 100, qty: 1, fee: 0 }],
-      },
-      bars: [{ time: 10, open: 100, high: 100, low: 100, close: 100 }],
-    });
-    const { portfolios } = await runtime.portfolioViews();
-    const strategyView = portfolios.find((view) => view.id === 'strat:pf1')!;
-    expect(strategyView.positions).toMatchObject([{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100 }]);
-  });
 
   it('账户切片带上执行器身份，provider 持仓卡才有选型依据', async () => {
     const executors = createExecutorRegistry();

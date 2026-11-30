@@ -67,24 +67,6 @@ describe('trading api', () => {
     await expect(apiWith({ result: null }).api.runBacktest?.(input)).rejects.toThrow('回测响应形状不符');
   });
 
-  it('creates a persisted backtest executorSession and validates both halves of the response', async () => {
-    const createdRun = { id: 'run_b1', strategyId: 'p1', execution: { kind: 'backtest', initialCash: 1000 } };
-    const { api, calls } = apiWith({ executorSession: createdRun, result: { engineId: 'builtin:simple' } });
-    const input = {
-      // 回测没有账户:执行目标是 Executor Session 自己的模拟账本。
-      strategyId: 'p1', name: 'Backtest 1', instrumentId: 'BTC/USDT', sources: ['BINANCE'],
-      bars: [{ time: 1, open: 1, high: 1, low: 1, close: 1 }], initialCash: 1000,
-    };
-    await expect(api.runBacktestAsExecutorSession?.(input)).resolves.toMatchObject({ executorSession: { id: 'run_b1' }, result: { engineId: 'builtin:simple' } });
-    expect(calls[0]?.url).toBe('/dsh-invest/trading/backtest/sessions');
-    expect(calls[0]?.init?.method).toBe('POST');
-    expect(calls[0]?.init?.body).toBe(JSON.stringify(input));
-    // 缺 result 与缺 executorSession 都不能按成功处理:界面拿到一半会打开一条没有结果的 Executor Session。
-    await expect(apiWith({ executorSession: createdRun, result: null }).api.runBacktestAsExecutorSession?.(input)).rejects.toThrow('回测响应形状不符');
-    await expect(apiWith({ executorSession: null, result: {} }).api.runBacktestAsExecutorSession?.(input)).rejects.toThrow('交易响应缺执行会话');
-    // 执行目标是 Executor Session 的身份之一:没有它,界面说不出这条 Executor Session 用的是谁的钱。
-    await expect(apiWith({ executorSession: { id: 'r1', strategyId: 'p1' }, result: {} }).api.runBacktestAsExecutorSession?.(input)).rejects.toThrow('交易响应缺执行会话');
-  });
 
   it('estimates backtest costs and validates the response shape', async () => {    const { api, calls } = apiWith({ estimate: { feeBps: 10, slippageBps: 5, fundingBps: 0, asOf: 1 } });
     await expect(api.estimateBacktest?.({ sources: ['BINANCE'] })).resolves.toMatchObject({ feeBps: 10, slippageBps: 5 });
