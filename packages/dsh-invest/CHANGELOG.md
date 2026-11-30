@@ -9,6 +9,7 @@
 
 - **通用 symbol search 面板**：从自选包搬入 `SymbolSearchPanel`（搜索 / 资产类别 / 市场 / 交易所列表，多选与单选，弹窗与页面内嵌）；自选「添加标的」与首页头部搜索共用。目录端口 `SymbolCatalogPort` 与全市场 HTTP 实现 `createSymbolCatalogApi` 一并放在核心。
 - **symbol search 的过滤与图标**：市场 tab 由数据源打平生成（A 股 / 港股 / 美股 / ETF…）、单行横滑；右侧改为 venue 单选（含全部），按源下推目录查询；缺省图标按资产类别画（A 股 `A`、港股 `HK`、美股 `US`、ETF、加密…），不再用代码首字。
+- **symbol search 的预测事件与行文案**：预测市场按 `eventId` 聚合成事件行，右侧列 multi outcome（结果名 + 概率）；股票行主文案改为名称。tablist 高度 48 → 38px（触屏 40px）。
 - **标的目录收敛为统一 catalog plane**：`slot = venue × market`，SQLite 热库保存
   active + previous，冷库保存 retired generation；提交/搬代/GC 有租约与原子换指针。
   搜索、湖名录与 `/data/:venue/symbols` 读同一份 active generation；客户端用 mux

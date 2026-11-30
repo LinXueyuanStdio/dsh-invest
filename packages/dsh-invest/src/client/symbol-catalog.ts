@@ -88,6 +88,10 @@ function rowOf(value: unknown): SymbolCatalogRow | undefined {
     ...(typeof row['base'] === 'string' ? { base: row['base'] } : {}),
     ...(typeof row['quote'] === 'string' ? { quote: row['quote'] } : {}),
     ...(typeof row['name'] === 'string' ? { name: row['name'] } : {}),
+    ...(typeof row['eventId'] === 'string' ? { eventId: row['eventId'] } : {}),
+    ...(typeof row['eventTitle'] === 'string' ? { eventTitle: row['eventTitle'] } : {}),
+    ...(typeof row['outcomeIndex'] === 'number' ? { outcomeIndex: row['outcomeIndex'] } : {}),
+    ...(typeof row['price'] === 'number' ? { price: row['price'] } : {}),
   };
 }
 
