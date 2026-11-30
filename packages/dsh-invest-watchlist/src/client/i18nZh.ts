@@ -366,6 +366,8 @@ export const DICT_ZH = {
   'add.tabCommodities': '大宗商品',
   'add.tabEconomy': '经济',
   'add.tabPredictions': '预测',
+  'add.venueFilter': '市场',
+  'add.venueAll': '全部市场',
   'add.marketType': '市场类型',
   'add.marketAll': '全部',
   'add.marketSpot': '现货',

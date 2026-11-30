@@ -100,6 +100,9 @@ describe('home-search 页面', () => {
 
     await waitFor(() => document.querySelector('[data-instrument-id="tencent:600519"]') !== null);
     expect(document.querySelector('.dsh-invest-watchlist-adddialog.is-panel')).not.toBeNull();
+    // 搜索框在页头:没有独立标题,左侧是返回键。
+    expect(document.querySelector('.dsh-invest-page-header')).toBeNull();
+    expect(document.querySelector('button[aria-label="pageStack.back"]')).not.toBeNull();
     // 单选模式不画多选控件/底栏。
     expect(document.querySelector('input[type="checkbox"]')).toBeNull();
     expect(document.querySelector('[data-testid="batch-submit"]')).toBeNull();

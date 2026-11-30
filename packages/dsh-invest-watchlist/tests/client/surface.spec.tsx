@@ -2604,6 +2604,23 @@ describe('批量加入', () => {
     expect(searches()[0]).not.toContain('venues=');
     expect(document.querySelectorAll('.dsh-invest-watchlist-add-row')).toHaveLength(2);
 
+    // 右侧 venue 单选:只把选中的源下推给目录搜索。
+    const venueSelect = document.querySelector('select.dsh-invest-watchlist-add-market') as HTMLSelectElement;
+    expect(venueSelect).not.toBeNull();
+    const tencentOption = [...venueSelect.options].find((option) => option.value === 'tencent');
+    expect(tencentOption).toBeDefined();
+    venueSelect.value = 'tencent';
+    await flush(() => { venueSelect.dispatchEvent(new Event('change', { bubbles: true })); });
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 500); }); });
+    expect(searches().some((url) => url.includes('venues=tencent'))).toBe(true);
+    expect(document.querySelectorAll('.dsh-invest-watchlist-add-row')).toHaveLength(1);
+
+    // 回到 All:恢复全部源。
+    venueSelect.value = 'all';
+    await flush(() => { venueSelect.dispatchEvent(new Event('change', { bubbles: true })); });
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 500); }); });
+    expect(document.querySelectorAll('.dsh-invest-watchlist-add-row')).toHaveLength(2);
+
     // 切到「股票」:请求带 venues=tencent(而不是在已加载的两行里筛)。
     const stockTab = [...document.querySelectorAll('.dsh-invest-watchlist-add-tab')]
       .find((one) => (one.textContent ?? '') === DICT_EN['add.tabStocks']);
@@ -2616,6 +2633,10 @@ describe('批量加入', () => {
     expect(rows[0]?.textContent).toContain('600519');
     // 索引行的 description 就是名称:第二行不再只剩代码。
     expect(rows[0]?.textContent).toContain('贵州茅台');
+    // 缺省图标显示类别(A 股 = A),不是代码首字。
+    const mark = rows[0]?.querySelector('.dsh-invest-watchlist-asset-icon');
+    expect(mark?.textContent).toBe('A');
+    expect(mark?.classList.contains('mark-a-share')).toBe(true);
 
     // 切到一个没有任何源的类别:发空子集,得到空页(不是把全部源再拉一遍)。
     const economyTab = [...document.querySelectorAll('.dsh-invest-watchlist-add-tab')]

@@ -145,10 +145,14 @@ ctx.effect(() => ctx.slots.inject('dsh-invest-home.cards', () => ctx.slots.regis
 - **宽屏（≥ 640px）**：打开核心的通用 **symbol search 弹窗**；与自选页「添加标的」
   是同一份 `SymbolSearchPanel`（搜索、资产类别 tab、市场筛选、交易所列表与价格）。
 - **窄屏（< 640px）**：压核心页面栈的 `home-search` 整页，正文嵌同一个面板的
-  `panel` 模式（无遮罩/关闭头，标题与返回由 `PageHeader` 画）；Esc / 返回手势 /
-  浏览器后退都退栈。
+  `panel` 模式；搜索框就是页头，左侧是返回键，不再有「搜索标的」标题；Esc /
+  返回手势 / 浏览器后退都退栈。
+- 资产类别 tab 始终单行、横向滑动；右侧是 **venue 单选 + 全部市场**，选中后
+  只向服务端请求该源的目录。
 - 首页用**单选模式**：点交易所行 → 打开标的详情并关闭弹窗/退栈；没有多选复选框、
   手动添加、自选星标与底栏添加按钮。
+- 没有真实 logo 时按**类别**画图标（A 股 `A`、港股 `HK`、美股 `US`、ETF、加密…），
+  不再拿代码首字当图标。
 - 目录来自核心的 `/sources`、`/catalog/search`、`/data/:venue/symbols` 与
   `/catalog/warm`，会话/工作区头由核心的 `withSessionHeader()` 在请求时读。
 - 老的 `ctx.investHome.registerSearch` 协议保留为下游兼容，但头部不再走那条浮层。
