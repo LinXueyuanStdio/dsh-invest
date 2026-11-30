@@ -64,8 +64,8 @@ describe('kalshi manifest', () => {
       timeframes: ['60m', '1d'],
       pageSize: 1000,
       adjust: ['none'],
-      // 与 Polymarket 同市场键但标的互不覆盖：不能共用选源分组。
-      planes: { prediction: 'prediction:kalshi' },
+      // 与 Polymarket 同组：两边 ticker 语法互不认，请求不会同时命中。
+      planes: { prediction: 'prediction' },
     });
     expect(typeof manifest.facets.history?.fetch).toBe('function');
     expect(typeof manifest.facets.history?.classifyError).toBe('function');
