@@ -123,25 +123,20 @@ function entryStatus(
  * @param ctx - 浏览器插件上下文。
  */
 export function apply(ctx: ClientCtx): void {
-  const host: object = ctx;
-  if (mountedHosts.has(host)) return;
-  mountedHosts.add(host);
+  const slots = slotsOf(ctx);
+  if (slots === undefined) return;
+  if (mountedHosts.has(slots)) return;
+  mountedHosts.add(slots);
   ensureAiStyles();
 
   const localeSource = createLocaleSource();
   const store = new TokenPlanStore(createTokenPlanApi());
   store.start();
-  const slots = slotsOf(ctx);
-  if (slots === undefined) {
-    store.dispose();
-    mountedHosts.delete(host);
-    return;
-  }
 
   try {
     ctx.effect(() => () => {
       store.dispose();
-      mountedHosts.delete(host);
+      mountedHosts.delete(slots);
     }, 'dsh-invest-ai: client runtime');
   } catch {
     /* 没有 effect 的替身宿主:不影响页面注册 */

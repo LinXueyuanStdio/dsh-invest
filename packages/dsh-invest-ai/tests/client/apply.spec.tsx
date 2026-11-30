@@ -114,7 +114,7 @@ describe('client apply', () => {
     }), { status: 200, headers: { 'content-type': 'application/json' } })));
     const host = makeHost();
     apply(host.ctx);
-    apply(host.ctx);
+    apply({ ...host.ctx, slots: host.slots });
     expect(host.pages).toHaveLength(0); // injection callbacks haven't run yet
     for (const injection of host.injections) {
       if (injection.deps.includes('invest')) {
