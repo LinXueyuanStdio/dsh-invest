@@ -1,14 +1,19 @@
 /**
  * 「我的 → 自动化任务」二级页。
  *
- * 列表 + 详情两页签 + 新建/编辑表单 + 宿主页展示开关。所有写操作都等一下服务端
- * 结论,失败时保留表单;刷新靠 store 的 `domain/changed` 重读,不做乐观回滚。
+ * 版式是一张发车板:左列是时刻,任务按下次触发时间排;右侧是选中项的检查器。
+ * 窄容器里检查器替代列表(同一份 DOM,容器查询决定显隐),不在列表下面接一段
+ * 需要滚动才能看到的详情。
+ *
+ * 所有写操作都等一下服务端结论,失败时保留表单;刷新靠 store 的 `domain/changed`
+ * 重读,不做乐观回滚。
  *
  * @module dsh-invest-schedule/client/components/schedule-page
  */
 
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { PageHeader } from 'dsh-invest/client';
+import { ChevronLeft, Plus } from 'lucide-react';
 import type { ScheduleFilter, ScheduleRun, ScheduleStatus, ScheduleTaskView, ScheduleTiming } from '../../shared/schedule.ts';
 import type { DeclaredScheduleDetail, DeclaredScheduleSummary, DeclaredScheduleStatus } from '../../shared/declared.ts';
 import type { PageRenderProps } from 'dsh-invest/client/service';
@@ -21,15 +26,15 @@ import {
   type Translate,
 } from '../i18n.ts';
 import {
+  clockOf,
+  dayOf,
   declaredLastLabel,
-  declaredNextLabel,
   declaredStatusLabel,
   disabledText,
   formatDateTime,
   formatRelative,
   lastLabel,
   localized,
-  nextLabel,
   statusLabel,
   timingText,
 } from '../format.ts';
@@ -76,6 +81,13 @@ function declaredToneOf(status: DeclaredScheduleStatus): 'ok' | 'warn' | 'bad' |
   if (status === 'error' || status === 'disabled') return 'bad';
   if (status === 'paused') return 'warn';
   return 'muted';
+}
+
+/** 时刻圆点的状态;比 status 多出「下一个」和「退避重试」。 */
+function markStateOf(task: ScheduleTaskView, soonest: boolean): string {
+  if (task.status !== 'active') return task.status;
+  if (task.nextAttemptAt !== undefined) return 'retrying';
+  return soonest ? 'next' : 'active';
 }
 
 /** 浏览器时区。 */
@@ -139,13 +151,35 @@ interface Recommendation {
   readonly descKey: string;
   readonly handler: string;
   readonly expression: string;
+  /** 时刻列的写法:能写成钟点的写钟点,cron 的通配写法原样展示。 */
+  readonly clock: string;
 }
 
 const RECOMMENDATIONS: readonly Recommendation[] = [
-  { id: 'open', titleKey: 'recommend.open', descKey: 'recommend.open.desc', handler: 'executor.tick', expression: '20 9 * * 1-5' },
-  { id: 'review', titleKey: 'recommend.review', descKey: 'recommend.review.desc', handler: 'review.judge', expression: '10 15 * * 1-5' },
-  { id: 'alert', titleKey: 'recommend.alert', descKey: 'recommend.alert.desc', handler: 'market.alert', expression: '*/15 * * * 1-5' },
+  { id: 'open', titleKey: 'recommend.open', descKey: 'recommend.open.desc', handler: 'executor.tick', expression: '20 9 * * 1-5', clock: '09:20' },
+  { id: 'review', titleKey: 'recommend.review', descKey: 'recommend.review.desc', handler: 'review.judge', expression: '10 15 * * 1-5', clock: '15:10' },
+  { id: 'alert', titleKey: 'recommend.alert', descKey: 'recommend.alert.desc', handler: 'market.alert', expression: '*/15 * * * 1-5', clock: '*/15' },
 ];
+
+/** 排序权重:先已开启,再暂停,最后结束/停用。 */
+function statusRank(status: ScheduleStatus): number {
+  if (status === 'active') return 0;
+  if (status === 'paused') return 1;
+  return 2;
+}
+
+/** 下次触发的毫秒值;没有排期时排最后。 */
+function nextValue(nextAt: string | undefined): number {
+  if (nextAt === undefined) return Number.POSITIVE_INFINITY;
+  const at = Date.parse(nextAt);
+  return Number.isFinite(at) ? at : Number.POSITIVE_INFINITY;
+}
+
+/** 一分钟一格的时间;没有 nextAt 时留空。 */
+function railOf(iso: string | undefined, now: number, locale: string | undefined, t: Translate): { clock: string; day: string } {
+  if (iso === undefined) return { clock: '—', day: '' };
+  return { clock: clockOf(iso, locale), day: dayOf(iso, now, locale, t) };
+}
 
 /**
  * 页面本体。
@@ -166,11 +200,11 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
   const [declaredDetail, setDeclaredDetail] = useState<DeclaredScheduleDetail | undefined>(undefined);
   const [declaredError, setDeclaredError] = useState<string | undefined>(undefined);
   const [declaredRetry, setDeclaredRetry] = useState(0);
-  const [tab, setTab] = useState<'rule' | 'runs'>('rule');
   const [detail, setDetail] = useState<TaskDetailPayload | undefined>(undefined);
   const [detailError, setDetailError] = useState<string | undefined>(undefined);
   const [detailRetry, setDetailRetry] = useState(0);
   const [draft, setDraft] = useState<Draft | undefined>(undefined);
+  const [formError, setFormError] = useState<string | undefined>(undefined);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | undefined>(undefined);
   const [busy, setBusy] = useState<string | undefined>(undefined);
   const [deleteArmed, setDeleteArmed] = useState(false);
@@ -244,10 +278,14 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
   );
   const visibleDeclared = useMemo(() => {
     const needle = search.trim().toLowerCase();
-    if (needle === '') return snapshot.declared;
-    return snapshot.declared.filter((one) => [
-      one.title.zh, one.title.en, one.cadence.zh, one.cadence.en, one.owner,
-    ].join(' ').toLowerCase().includes(needle));
+    const matched = needle === ''
+      ? snapshot.declared
+      : snapshot.declared.filter((one) => [
+        one.title.zh, one.title.en, one.cadence.zh, one.cadence.en, one.owner,
+      ].join(' ').toLowerCase().includes(needle));
+    const rank = (status: DeclaredScheduleStatus): number =>
+      status === 'active' ? 0 : status === 'paused' ? 1 : 2;
+    return [...matched].sort((a, b) => rank(a.status) - rank(b.status) || nextValue(a.nextAt) - nextValue(b.nextAt));
   }, [snapshot.declared, search]);
   const visible = useMemo(() => {
     const needle = search.trim().toLowerCase();
@@ -260,12 +298,52 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
     });
   }, [snapshot.tasks, filter, search]);
 
+  /** 按下次触发时间排;没有排期的排在本组末尾。 */
+  const ordered = useMemo(
+    () => [...visible].sort((a, b) =>
+      statusRank(a.status) - statusRank(b.status) || nextValue(a.nextAt) - nextValue(b.nextAt)),
+    [visible],
+  );
+
+  /** 全页只标一个「下一个」:自定义任务与内置任务一起比。 */
+  const soonestAt = useMemo(() => {
+    let best: number | undefined;
+    for (const task of snapshot.tasks) {
+      if (task.status !== 'active') continue;
+      const at = nextValue(task.nextAt);
+      if (at !== Number.POSITIVE_INFINITY && (best === undefined || at < best)) best = at;
+    }
+    for (const one of snapshot.declared) {
+      if (one.status !== 'active') continue;
+      const at = nextValue(one.nextAt);
+      if (at !== Number.POSITIVE_INFINITY && (best === undefined || at < best)) best = at;
+    }
+    return best;
+  }, [snapshot.tasks, snapshot.declared]);
+
+  const isSoonest = (nextAt: string | undefined): boolean =>
+    soonestAt !== undefined && nextAt !== undefined && Date.parse(nextAt) === soonestAt;
+
   const counts = useMemo(() => {
     const active = snapshot.tasks.filter((task) => task.status === 'active').length;
     const paused = snapshot.tasks.filter((task) => task.status === 'paused').length;
     const ended = snapshot.tasks.filter((task) => task.status === 'ended' || task.status === 'disabled').length;
     return { active, paused, ended, all: snapshot.tasks.length };
   }, [snapshot.tasks]);
+
+  /** 「全部」筛选下按状态分组,各给一条说明;单一筛选不重复标签。 */
+  const groups = useMemo(() => {
+    if (filter !== 'all') return [{ key: 'all', status: undefined, tasks: ordered }] as const;
+    return (['active', 'paused', 'ended'] as const)
+      .map((status) => ({
+        key: status,
+        status,
+        tasks: ordered.filter((task) => (status === 'ended'
+          ? task.status === 'ended' || task.status === 'disabled'
+          : task.status === status)),
+      }))
+      .filter((group) => group.tasks.length > 0);
+  }, [ordered, filter]);
 
   const onSaved = useCallback((message: string): void => {
     setNotice({ tone: 'ok', text: message });
@@ -333,9 +411,10 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
     const timing = timingOf(draft);
     const title = draft.title.trim();
     if (title === '' || draft.handler.trim() === '' || draft.workspace.trim() === '' || timing === undefined) {
-      setNotice({ tone: 'bad', text: t('form.invalid') });
+      setFormError(t('form.invalid'));
       return;
     }
+    setFormError(undefined);
     setBusy('save');
     if (draft.mode === 'new') {
       void api.create({
@@ -345,22 +424,26 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
         payload: {},
         timing,
       }).then((result) => {
-        setBusy(undefined);
         if (!result.ok) {
-          reportFailure(result.message);
+          setBusy(undefined);
+          setFormError(t('notice.error', { message: result.message }));
           return;
         }
-        setDraft(undefined);
-        setSelectedId(result.value.id);
-        setTab('rule');
-        onSaved(t('notice.created'));
+        // 等目录读到新记录再切到详情:否则检查器会闪一下「任务不存在」。
+        void store.refresh().then(() => {
+          setBusy(undefined);
+          setDraft(undefined);
+          setDeleteArmed(false);
+          setNotice({ tone: 'ok', text: t('notice.created') });
+          setSelectedId(result.value.id);
+        });
       });
       return;
     }
     const id = draft.id;
     if (id === undefined) {
       setBusy(undefined);
-      setNotice({ tone: 'bad', text: t('form.invalid') });
+      setFormError(t('form.invalid'));
       return;
     }
     void api.update(id, { title, handler: draft.handler.trim(), timing }, draft.expectedUpdatedAt).then((result) => {
@@ -369,17 +452,17 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
         if (result.code === 'schedule_conflict') {
           // 草稿保留:用户能在表单里看到自己写的内容,复核后再保存。
           // 同时重读目录,让用户看到别人改成什么样。
-          setNotice({ tone: 'bad', text: t('notice.conflict') });
+          setFormError(t('notice.conflict'));
           void store.refresh();
           return;
         }
-        reportFailure(result.message);
+        setFormError(t('notice.error', { message: result.message }));
         return;
       }
       setDraft(undefined);
       onSaved(t('notice.saved'));
     });
-  }, [api, draft, onSaved, reportFailure, store, t]);
+  }, [api, draft, onSaved, store, t]);
 
   const openNew = useCallback((seed?: Recommendation): void => {
     setSelectedDeclaredId(null);
@@ -397,7 +480,8 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
     });
     setSelectedId(null);
     setDeleteArmed(false);
-    setTab('rule');
+    setFormError(undefined);
+    setNotice(undefined);
   }, [snapshot.handlers, t, workspace]);
 
   const openEdit = useCallback((task: ScheduleTaskView): void => {
@@ -405,12 +489,43 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
     setDeclaredDetail(undefined);
     setDeclaredError(undefined);
     setDraft(draftOf(task));
-    setTab('rule');
     setDeleteArmed(false);
+    setFormError(undefined);
+  }, []);
+
+  const clearSelection = useCallback((): void => {
+    setSelectedId(null);
+    setSelectedDeclaredId(null);
+    setDeclaredDetail(undefined);
+    setDeclaredError(undefined);
+    setDraft(undefined);
+    setDeleteArmed(false);
+    setFormError(undefined);
+  }, []);
+
+  const select = useCallback((task: ScheduleTaskView): void => {
+    setSelectedId(task.id);
+    setSelectedDeclaredId(null);
+    setDeclaredDetail(undefined);
+    setDeclaredError(undefined);
+    setDraft(undefined);
+    setDeleteArmed(false);
+    setFormError(undefined);
+    setNotice(undefined);
+  }, []);
+
+  const selectDeclared = useCallback((id: string): void => {
+    setSelectedDeclaredId(id);
+    setSelectedId(null);
+    setDraft(undefined);
+    setDeleteArmed(false);
+    setFormError(undefined);
+    setNotice(undefined);
   }, []);
 
   const patchDraft = (patch: Partial<Draft>): void => {
     setDraft((current) => (current === undefined ? current : { ...current, ...patch }));
+    setFormError(undefined);
   };
 
   const toggleHostPage = (): void => {
@@ -419,7 +534,14 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
     writeHostPage(next);
   };
 
-  const showEmpty = snapshot.status === 'ready' && visible.length === 0;
+  const hasDetail = draft !== undefined || selectedId !== null || selectedDeclaredId !== null;
+  const searchActive = search.trim() !== '';
+  const noOwnTasks = snapshot.tasks.length === 0;
+  // 「还没有任务」只在用户自己一条都没建时出现;内置任务照样在下面成组。
+  const showFirstRun = snapshot.status === 'ready' && noOwnTasks && !searchActive
+    && (filter === 'active' || filter === 'all');
+  const showMiss = snapshot.status === 'ready' && visible.length === 0 && !showFirstRun
+    && !(searchActive && visibleDeclared.length > 0);
 
   return (
     <div className="dsh-invest-schedule-root">
@@ -430,9 +552,11 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
         actions={(
           <button
             type="button"
-            className="dsh-invest-schedule-button dsh-invest-schedule-button-primary"
+            className="dsh-invest-schedule-new"
+            data-testid="schedule-new"
             onClick={() => { openNew(); }}
           >
+            <Plus size={14} strokeWidth={2.2} aria-hidden="true" />
             {t('new')}
           </button>
         )}
@@ -440,298 +564,445 @@ export function SchedulePage(props: SchedulePageProps): ReactElement {
       <div className="dsh-invest-schedule-body">
         {notice !== undefined && (
           <p
-            className={`dsh-invest-schedule-notice${notice.tone === 'bad' ? ' dsh-invest-schedule-notice-bad' : ''}`}
+            className="dsh-invest-schedule-notice"
+            data-tone={notice.tone}
             role="status"
           >{notice.text}</p>
         )}
         {snapshot.status === 'error' && (
-          <p className="dsh-invest-schedule-notice dsh-invest-schedule-notice-bad" role="status">
+          <p className="dsh-invest-schedule-notice" data-tone="bad" role="status">
             {t('error.load', { message: snapshot.error ?? '' })}
-            {' '}
-            <button type="button" className="dsh-invest-schedule-button" onClick={() => { void store.refresh(); }}>
+            <button type="button" className="dsh-invest-schedule-link" onClick={() => { void store.refresh(); }}>
               {t('action.retry')}
             </button>
           </p>
         )}
 
-        <div className="dsh-invest-schedule-toolbar">
-          <div className="dsh-invest-schedule-filters" role="group" aria-label={t('title')}>
-            {(['active', 'paused', 'ended', 'all'] as const).map((value) => (
-              <button
-                key={value}
-                type="button"
-                className="dsh-invest-schedule-filter"
-                aria-pressed={filter === value}
-                onClick={() => { setFilter(value); }}
-              >
-                {t(`filter.${value}`)}
-                {' '}
-                {counts[value]}
-              </button>
-            ))}
-          </div>
-          <input
-            className="dsh-invest-schedule-search"
-            type="search"
-            value={search}
-            aria-label={t('search')}
-            placeholder={t('search')}
-            onChange={(event) => { setSearch(event.target.value); }}
-          />
-        </div>
-
-        <div className="dsh-invest-schedule-layout">
-          <section className="dsh-invest-schedule-panel" aria-label={t('title')}>
-            {snapshot.status === 'loading' && snapshot.tasks.length === 0 && (
-              <p className="dsh-invest-schedule-empty-body" style={{ padding: '18px' }}>{t('entry.loading')}</p>
-            )}
-            {snapshot.status === 'error' && snapshot.tasks.length === 0 && (
-              <p className="dsh-invest-schedule-empty-body" style={{ padding: '18px' }}>{t('entry.error')}</p>
-            )}
-            {showEmpty ? (
-              <div className="dsh-invest-schedule-empty">
-                <p className="dsh-invest-schedule-empty-title">
-                  {search.trim() !== ''
-                    ? t('empty.search')
-                    : snapshot.tasks.length === 0 && snapshot.declared.length === 0
-                        && (filter === 'active' || filter === 'all')
-                      ? t('empty.title')
-                      : t('empty.filter')}
-                </p>
-                {search.trim() === '' && snapshot.tasks.length === 0 && snapshot.declared.length === 0
-                  && (filter === 'active' || filter === 'all') && (
-                  <>
-                    <p className="dsh-invest-schedule-empty-body">{t('empty.body')}</p>
-                    <div className="dsh-invest-schedule-recommendations">
-                      {RECOMMENDATIONS.map((recommendation) => (
-                        <article key={recommendation.id} className="dsh-invest-schedule-recommendation">
-                          <h2 className="dsh-invest-schedule-recommendation-title">{t(recommendation.titleKey)}</h2>
-                          <p className="dsh-invest-schedule-recommendation-desc">{t(recommendation.descKey)}</p>
-                          <button type="button" className="dsh-invest-schedule-button" onClick={() => { openNew(recommendation); }}>
-                            {t('recommend.use')}
-                          </button>
-                        </article>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </div>
-            ) : (
-              <div className="dsh-invest-schedule-rows">
-                {visible.map((task) => {
-                  const disabled = disabledText(task, t);
-                  return (
-                    <button
-                      key={task.id}
-                      type="button"
-                      className="dsh-invest-schedule-row"
-                      aria-current={selectedId === task.id}
-                      onClick={() => {
-                        setSelectedId(task.id);
-                        setSelectedDeclaredId(null);
-                        setDeclaredDetail(undefined);
-                        setDeclaredError(undefined);
-                        setDraft(undefined);
-                        setDeleteArmed(false);
-                        setTab('rule');
-                        setNotice(undefined);
-                      }}
-                    >
-                      <span className="dsh-invest-schedule-row-title">{task.title}</span>
-                      <span className={`dsh-invest-schedule-row-badge dsh-invest-schedule-tone-${task.status === 'active' && task.nextAttemptAt !== undefined ? 'warn' : toneOf(task.status)}`}>
-                        {task.status === 'active' && task.nextAttemptAt !== undefined ? t('status.retrying') : statusLabel(task.status, t)}
-                      </span>
-                      <span className="dsh-invest-schedule-row-meta">{nextLabel(task, locale, t)}</span>
-                      <span className="dsh-invest-schedule-row-meta">{handlerLabel(t, task.handler)}</span>
-                      <span className="dsh-invest-schedule-row-meta">
-                        {task.lastResult === undefined
-                          ? t('row.never')
-                          : `${t('row.last', { result: task.lastResult.ok ? t('result.ok') : t('result.failed') })} · ${formatRelative(task.lastResult.at, now, t)}`}
-                      </span>
-                      {task.failures > 0 && <span className="dsh-invest-schedule-row-meta">{t('row.failures', { count: task.failures })}</span>}
-                      {disabled !== undefined && <span className="dsh-invest-schedule-row-meta">{disabled}</span>}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-            {visibleDeclared.length > 0 && (
-              <div className="dsh-invest-schedule-declared">
-                <div className="dsh-invest-schedule-declared-head">
-                  <span>{t('declared.title')}</span>
-                  <span className="dsh-invest-schedule-declared-count">{visibleDeclared.length}</span>
-                </div>
-                {visibleDeclared.map((one) => (
+        <div className="dsh-invest-schedule-layout" data-detail={hasDetail ? 'on' : 'off'}>
+          <section className="dsh-invest-schedule-board" data-testid="schedule-board" aria-label={t('title')}>
+            <div className="dsh-invest-schedule-toolbar">
+              <div className="dsh-invest-schedule-filters" role="group" aria-label={t('title')}>
+                {(['active', 'paused', 'ended', 'all'] as const).map((value) => (
                   <button
-                    key={one.id}
+                    key={value}
                     type="button"
-                    className="dsh-invest-schedule-row dsh-invest-schedule-declared-row"
-                    aria-current={selectedDeclaredId === one.id}
-                    onClick={() => {
-                      setSelectedDeclaredId(one.id);
-                      setSelectedId(null);
-                      setDraft(undefined);
-                      setDeleteArmed(false);
-                      setNotice(undefined);
-                    }}
+                    className="dsh-invest-schedule-filter"
+                    aria-pressed={filter === value}
+                    onClick={() => { setFilter(value); }}
                   >
-                    <span className="dsh-invest-schedule-row-title">{localized(one.title, locale)}</span>
-                    <span className={`dsh-invest-schedule-row-badge dsh-invest-schedule-tone-${declaredToneOf(one.status)}`}>
-                      {declaredStatusLabel(one.status, t)}
-                    </span>
-                    <span className="dsh-invest-schedule-row-meta">{localized(one.cadence, locale)}</span>
-                    <span className="dsh-invest-schedule-row-meta">{declaredNextLabel(one.nextAt, locale, t)}</span>
-                    <span className="dsh-invest-schedule-row-meta">{declaredLastLabel(one.lastRun, locale, t)}</span>
-                    {one.childrenCount !== undefined && (
-                      <span className="dsh-invest-schedule-row-meta">{t('declared.children', { count: one.childrenCount })}</span>
-                    )}
+                    {t(`filter.${value}`)}
+                    <span className="dsh-invest-schedule-filter-count">{counts[value]}</span>
                   </button>
                 ))}
+              </div>
+              <input
+                className="dsh-invest-schedule-search"
+                type="search"
+                value={search}
+                aria-label={t('search')}
+                placeholder={t('search')}
+                onChange={(event) => { setSearch(event.target.value); }}
+              />
+            </div>
+
+            {snapshot.status === 'loading' && snapshot.tasks.length === 0 && (
+              <p className="dsh-invest-schedule-muted">{t('entry.loading')}</p>
+            )}
+            {showFirstRun && (
+              <div className="dsh-invest-schedule-empty" data-testid="schedule-empty">
+                <h2 className="dsh-invest-schedule-empty-title">
+                  {snapshot.declared.length === 0 ? t('empty.title') : t('empty.own.title')}
+                </h2>
+                <p className="dsh-invest-schedule-empty-body">{t('empty.body')}</p>
+                <div className="dsh-invest-schedule-recs">
+                  {RECOMMENDATIONS.map((recommendation) => (
+                    <article
+                      key={recommendation.id}
+                      className="dsh-invest-schedule-rec"
+                      data-testid={`schedule-recommendation-${recommendation.id}`}
+                    >
+                      <span className="dsh-invest-schedule-rail" aria-hidden="true">
+                        <span className="dsh-invest-schedule-clock">{recommendation.clock}</span>
+                      </span>
+                      <span className="dsh-invest-schedule-mark" aria-hidden="true" />
+                      <span className="dsh-invest-schedule-rec-main">
+                        <span className="dsh-invest-schedule-rec-title">{t(recommendation.titleKey)}</span>
+                        <span className="dsh-invest-schedule-rec-desc">{t(recommendation.descKey)}</span>
+                      </span>
+                      <button
+                        type="button"
+                        className="dsh-invest-schedule-button"
+                        onClick={() => { openNew(recommendation); }}
+                      >{t('recommend.use')}</button>
+                    </article>
+                  ))}
+                </div>
+              </div>
+            )}
+            {showMiss && (
+              <p className="dsh-invest-schedule-muted">
+                {searchActive ? t('empty.search') : t('empty.filter')}
+              </p>
+            )}
+            {groups.map((group) => (
+              group.tasks.length === 0 ? null : (
+                <div key={group.key} className="dsh-invest-schedule-group">
+                  {group.status !== undefined && (
+                    <p className="dsh-invest-schedule-group-title">
+                      {t(`filter.${group.status}`)}
+                      <span className="dsh-invest-schedule-group-count">{group.tasks.length}</span>
+                    </p>
+                  )}
+                  <div className="dsh-invest-schedule-rows">
+                    {group.tasks.map((task) => (
+                      <TaskRow
+                        key={task.id}
+                        task={task}
+                        now={now}
+                        locale={locale}
+                        t={t}
+                        selected={selectedId === task.id}
+                        soonest={isSoonest(task.nextAt)}
+                        onOpen={() => { select(task); }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )
+            ))}
+            {visibleDeclared.length > 0 && (
+              <div className="dsh-invest-schedule-group dsh-invest-schedule-declared">
+                <p className="dsh-invest-schedule-group-title">
+                  {t('declared.title')}
+                  <span className="dsh-invest-schedule-group-count">{visibleDeclared.length}</span>
+                </p>
+                <div className="dsh-invest-schedule-rows">
+                  {visibleDeclared.map((one) => (
+                    <DeclaredRow
+                      key={one.id}
+                      summary={one}
+                      now={now}
+                      locale={locale}
+                      t={t}
+                      selected={selectedDeclaredId === one.id}
+                      soonest={isSoonest(one.nextAt)}
+                      onOpen={() => { selectDeclared(one.id); }}
+                    />
+                  ))}
+                </div>
               </div>
             )}
           </section>
 
-          <section className="dsh-invest-schedule-panel" aria-label={t('detail.rule')}>
+          <aside className="dsh-invest-schedule-inspector" data-testid="schedule-inspector">
+            <button type="button" className="dsh-invest-schedule-back" onClick={clearSelection}>
+              <ChevronLeft size={14} strokeWidth={2} aria-hidden="true" />
+              {t('detail.back')}
+            </button>
             {draft !== undefined ? (
               <DraftForm
                 draft={draft}
                 handlers={snapshot.handlers.map((handler) => handler.id)}
                 busy={busy === 'save'}
+                error={formError}
                 t={t}
                 onPatch={patchDraft}
                 onSave={save}
-                onCancel={() => { setDraft(undefined); setNotice(undefined); }}
+                onCancel={clearSelection}
               />
             ) : selectedDeclaredId !== null ? (
               selectedDeclared === undefined ? (
-                <div className="dsh-invest-schedule-empty">
-                  <p className="dsh-invest-schedule-empty-title">{t('declared.missing')}</p>
-                </div>
+                <p className="dsh-invest-schedule-muted">{t('declared.missing')}</p>
               ) : (
                 <DeclaredDetailPanel
                   summary={selectedDeclared}
                   detail={declaredDetail}
                   error={declaredError}
+                  now={now}
                   locale={locale}
                   t={t}
                   onRetry={() => { setDeclaredRetry((value) => value + 1); }}
                 />
               )
             ) : selected === undefined ? (
-              <div className="dsh-invest-schedule-empty">
-                <p className="dsh-invest-schedule-empty-title">{selectedId === null ? t('title') : t('detail.missing')}</p>
-              </div>
+              <p className="dsh-invest-schedule-pick">
+                {selectedId === null ? t('detail.pick') : t('detail.missing')}
+              </p>
             ) : (
-              <>
-                <div className="dsh-invest-schedule-detail-head">
-                  <h2 className="dsh-invest-schedule-detail-title">{selected.title}</h2>
-                  <span className={`dsh-invest-schedule-row-badge dsh-invest-schedule-tone-${toneOf(selected.status)}`}>
-                    {statusLabel(selected.status, t)}
-                  </span>
-                </div>
-                <div className="dsh-invest-schedule-tabs" role="tablist">
-                  <button
-                    type="button"
-                    role="tab"
-                    className="dsh-invest-schedule-tab"
-                    aria-selected={tab === 'rule'}
-                    onClick={() => { setTab('rule'); }}
-                  >{t('detail.rule')}</button>
-                  <button
-                    type="button"
-                    role="tab"
-                    className="dsh-invest-schedule-tab"
-                    aria-selected={tab === 'runs'}
-                    onClick={() => { setTab('runs'); }}
-                  >{t('detail.runs')}</button>
-                </div>
-                {tab === 'rule' ? (
-                  <>
-                    <div className="dsh-invest-schedule-fields">
-                      <Field label={t('detail.handler')} value={handlerLabel(t, selected.handler)} />
-                      <Field label={t('detail.workspace')} value={selected.workspace} />
-                      <Field label={t('detail.next')} value={selected.nextAt === undefined ? t('row.noNext') : formatDateTime(selected.nextAt, locale)} />
-                      <Field label={t('detail.last')} value={lastLabel(selected, locale, t)} />
-                      {selected.lastResult?.error !== undefined && (
-                        <Field label={t('detail.error')} value={selected.lastResult.error} />
-                      )}
-                      <Field label={t('detail.created')} value={formatDateTime(selected.createdAt, locale)} />
-                      <Field label={t('detail.updated')} value={formatDateTime(selected.updatedAt, locale)} />
-                      {disabledText(selected, t) !== undefined && (
-                        <Field label={t('status.disabled')} value={disabledText(selected, t) ?? ''} />
-                      )}
-                    </div>
-                    <pre className="dsh-invest-schedule-code">{timingText(selected.timing)}</pre>
-                    <div className="dsh-invest-schedule-actions">
-                      <button
-                        type="button"
-                        className="dsh-invest-schedule-button dsh-invest-schedule-button-primary"
-                        disabled={busy === `run:${selected.id}`}
-                        onClick={() => { run(selected); }}
-                      >{busy === `run:${selected.id}` ? t('action.running') : t('action.run')}</button>
-                      <button
-                        type="button"
-                        className="dsh-invest-schedule-button"
-                        disabled={busy === `pause:${selected.id}` || busy === `resume:${selected.id}`}
-                        onClick={() => { toggle(selected); }}
-                      >{selected.status === 'active' ? t('action.pause') : t('action.resume')}</button>
-                      <button type="button" className="dsh-invest-schedule-button" onClick={() => { openEdit(selected); }}>
-                        {t('action.edit')}
-                      </button>
-                      <button
-                        type="button"
-                        className="dsh-invest-schedule-button dsh-invest-schedule-button-danger"
-                        disabled={busy === `delete:${selected.id}`}
-                        onClick={() => { remove(selected); }}
-                        onBlur={() => { setDeleteArmed(false); }}
-                      >{deleteArmed ? t('action.confirmDelete') : t('action.delete')}</button>
-                    </div>
-                  </>
-                ) : (
-                  <RunsPanel
-                    runs={detail?.runs ?? []}
-                    error={detailError}
-                    locale={locale}
-                    t={t}
-                    onRetry={() => { setDetailRetry((value) => value + 1); }}
-                  />
-                )}
-              </>
+              <TaskDetail
+                task={selected}
+                runs={detail?.runs ?? []}
+                error={detailError}
+                now={now}
+                locale={locale}
+                t={t}
+                busy={busy}
+                deleteArmed={deleteArmed}
+                onRun={() => { run(selected); }}
+                onToggle={() => { toggle(selected); }}
+                onEdit={() => { openEdit(selected); }}
+                onDelete={() => { remove(selected); }}
+                onDisarm={() => { setDeleteArmed(false); }}
+                onRetry={() => { setDetailRetry((value) => value + 1); }}
+              />
             )}
-          </section>
+          </aside>
         </div>
 
-        <section className="dsh-invest-schedule-settings" aria-label={t('settings.title')}>
-          <div className="dsh-invest-schedule-settings-head">{t('settings.title')}</div>
-          <div className="dsh-invest-schedule-settings-row">
-            <div className="dsh-invest-schedule-settings-copy">
-              <span className="dsh-invest-schedule-settings-label">
-                {t('settings.hostPage')}
-                <span className="dsh-invest-schedule-badge-experimental">{t('settings.experimental')}</span>
-              </span>
-              <span className="dsh-invest-schedule-settings-note">{t('settings.hostPage.note')}</span>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={hostPage}
-              aria-label={t('settings.hostPage')}
-              className="dsh-invest-schedule-switch"
-              onClick={toggleHostPage}
-            />
-          </div>
-        </section>
+        <div className="dsh-invest-schedule-settings" data-testid="schedule-settings">
+          <span className="dsh-invest-schedule-settings-label">{t('settings.hostPage')}</span>
+          <span className="dsh-invest-schedule-tag">{t('settings.experimental')}</span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={hostPage}
+            aria-label={t('settings.hostPage')}
+            className="dsh-invest-schedule-switch"
+            onClick={toggleHostPage}
+          />
+        </div>
       </div>
     </div>
   );
 }
 
-/** 一行字段。 */
-function Field(props: { readonly label: string; readonly value: string }): ReactElement {
+/** 用户任务的一行:时刻、圆点、标题与处理器、状态与上次结果。 */
+function TaskRow(props: {
+  readonly task: ScheduleTaskView;
+  readonly now: number;
+  readonly locale: string | undefined;
+  readonly t: Translate;
+  readonly selected: boolean;
+  readonly soonest: boolean;
+  onOpen(): void;
+}): ReactElement {
+  const { task, now, locale, t, selected, soonest, onOpen } = props;
+  const rail = railOf(task.nextAt, now, locale, t);
+  const disabled = disabledText(task, t);
+  const retrying = task.status === 'active' && task.nextAttemptAt !== undefined;
+  const showBadge = task.status !== 'active' || retrying;
+  return (
+    <button
+      type="button"
+      className="dsh-invest-schedule-row"
+      data-own="true"
+      data-state={markStateOf(task, soonest)}
+      data-testid={`schedule-row-${task.id}`}
+      aria-current={selected}
+      onClick={onOpen}
+    >
+      <span className="dsh-invest-schedule-rail">
+        <span className="dsh-invest-schedule-clock">{rail.clock}</span>
+        <span className="dsh-invest-schedule-day">{rail.day}</span>
+      </span>
+      <span className="dsh-invest-schedule-mark" aria-hidden="true" />
+      <span className="dsh-invest-schedule-row-main">
+        <span className="dsh-invest-schedule-row-title">{task.title}</span>
+        <span className="dsh-invest-schedule-row-meta">
+          <span>{handlerLabel(t, task.handler)}</span>
+          {task.failures > 0 && (
+            <span className="dsh-invest-schedule-note" data-tone="warn">{t('row.failures', { count: task.failures })}</span>
+          )}
+          {disabled !== undefined && (
+            <span className="dsh-invest-schedule-note" data-tone="bad">{disabled}</span>
+          )}
+        </span>
+      </span>
+      <span className="dsh-invest-schedule-row-tail">
+        {showBadge ? (
+          <span className="dsh-invest-schedule-badge" data-tone={retrying ? 'warn' : toneOf(task.status)}>
+            {retrying ? t('status.retrying') : statusLabel(task.status, t)}
+          </span>
+        ) : (
+          <span className="dsh-invest-schedule-sr-only">{statusLabel(task.status, t)}</span>
+        )}
+        <span className="dsh-invest-schedule-row-last" data-tone={task.lastResult?.ok === false ? 'bad' : undefined}>
+          {task.lastResult === undefined
+            ? t('row.never')
+            : `${t('row.last', { result: task.lastResult.ok ? t('result.ok') : t('result.failed') })} ${formatRelative(task.lastResult.at, now, t)}`}
+        </span>
+      </span>
+    </button>
+  );
+}
+
+/** 内置任务的一行;状态与结果由声明方给,这里只读。 */
+function DeclaredRow(props: {
+  readonly summary: DeclaredScheduleSummary;
+  readonly now: number;
+  readonly locale: string | undefined;
+  readonly t: Translate;
+  readonly selected: boolean;
+  readonly soonest: boolean;
+  onOpen(): void;
+}): ReactElement {
+  const { summary, now, locale, t, selected, soonest, onOpen } = props;
+  const rail = railOf(summary.nextAt, now, locale, t);
+  return (
+    <button
+      type="button"
+      className="dsh-invest-schedule-row"
+      data-state={summary.status === 'active' ? (soonest ? 'next' : 'active') : summary.status}
+      data-testid={`schedule-row-${summary.id}`}
+      aria-current={selected}
+      onClick={onOpen}
+    >
+      <span className="dsh-invest-schedule-rail">
+        <span className="dsh-invest-schedule-clock">{rail.clock}</span>
+        <span className="dsh-invest-schedule-day">{rail.day}</span>
+      </span>
+      <span className="dsh-invest-schedule-mark" aria-hidden="true" />
+      <span className="dsh-invest-schedule-row-main">
+        <span className="dsh-invest-schedule-row-title">{localized(summary.title, locale)}</span>
+        <span className="dsh-invest-schedule-row-meta">
+          <span>{localized(summary.cadence, locale)}</span>
+          {summary.childrenCount !== undefined && (
+            <span>{t('declared.children', { count: summary.childrenCount })}</span>
+          )}
+        </span>
+      </span>
+      <span className="dsh-invest-schedule-row-tail">
+        {summary.status !== 'active' ? (
+          <span className="dsh-invest-schedule-badge" data-tone={declaredToneOf(summary.status)}>
+            {declaredStatusLabel(summary.status, t)}
+          </span>
+        ) : (
+          <span className="dsh-invest-schedule-sr-only">{declaredStatusLabel(summary.status, t)}</span>
+        )}
+        <span className="dsh-invest-schedule-row-last" data-tone={summary.lastRun?.ok === false ? 'bad' : undefined}>
+          {declaredLastLabel(summary.lastRun, locale, t)}
+        </span>
+      </span>
+    </button>
+  );
+}
+
+/** 一页字段。 */
+function Field(props: { readonly label: string; readonly value: string; readonly mono?: boolean }): ReactElement {
   return (
     <div className="dsh-invest-schedule-field">
       <span className="dsh-invest-schedule-field-label">{props.label}</span>
-      <span className="dsh-invest-schedule-field-value">{props.value}</span>
+      <span className="dsh-invest-schedule-field-value" data-mono={props.mono === true ? 'true' : undefined}>{props.value}</span>
+    </div>
+  );
+}
+
+/** 选中任务的检查器。 */
+function TaskDetail(props: {
+  readonly task: ScheduleTaskView;
+  readonly runs: readonly ScheduleRun[];
+  readonly error?: string;
+  readonly now: number;
+  readonly locale: string | undefined;
+  readonly t: Translate;
+  readonly busy: string | undefined;
+  readonly deleteArmed: boolean;
+  onRun(): void;
+  onToggle(): void;
+  onEdit(): void;
+  onDelete(): void;
+  onDisarm(): void;
+  onRetry(): void;
+}): ReactElement {
+  const { task, runs, error, now, locale, t, busy, deleteArmed, onRun, onToggle, onEdit, onDelete, onDisarm, onRetry } = props;
+  const retrying = task.status === 'active' && task.nextAttemptAt !== undefined;
+  return (
+    <div className="dsh-invest-schedule-detail" data-testid="schedule-detail">
+      <header className="dsh-invest-schedule-detail-head">
+        <h2 className="dsh-invest-schedule-detail-title">{task.title}</h2>
+        <span className="dsh-invest-schedule-badge" data-tone={retrying ? 'warn' : toneOf(task.status)}>
+          {retrying ? t('status.retrying') : statusLabel(task.status, t)}
+        </span>
+      </header>
+
+      <section className="dsh-invest-schedule-next" data-testid="schedule-next">
+        <span className="dsh-invest-schedule-next-label">{t('detail.next')}</span>
+        {task.nextAt === undefined ? (
+          <span className="dsh-invest-schedule-next-off">{t('row.noNext')}</span>
+        ) : (
+          <>
+            <span className="dsh-invest-schedule-next-clock">{clockOf(task.nextAt, locale)}</span>
+            <span className="dsh-invest-schedule-next-day">{dayOf(task.nextAt, now, locale, t)}</span>
+          </>
+        )}
+      </section>
+
+      {task.timing.kind === 'cron' ? (
+        <p className="dsh-invest-schedule-rule" data-testid="schedule-rule">
+          <code>{task.timing.expression}</code>
+          <span>{task.timing.timeZone}</span>
+        </p>
+      ) : (
+        <pre className="dsh-invest-schedule-rule" data-testid="schedule-rule">{timingText(task.timing)}</pre>
+      )}
+
+      <div className="dsh-invest-schedule-fields">
+        <Field label={t('detail.handler')} value={handlerLabel(t, task.handler)} />
+        <Field label={t('detail.workspace')} value={task.workspace} mono />
+        <Field label={t('detail.last')} value={lastLabel(task, locale, t)} />
+        {task.lastResult?.error !== undefined && (
+          <Field label={t('detail.error')} value={task.lastResult.error} />
+        )}
+        <Field label={t('detail.created')} value={formatDateTime(task.createdAt, locale)} />
+        <Field label={t('detail.updated')} value={formatDateTime(task.updatedAt, locale)} />
+        {disabledText(task, t) !== undefined && (
+          <Field label={t('status.disabled')} value={disabledText(task, t) ?? ''} />
+        )}
+      </div>
+
+      <div className="dsh-invest-schedule-actions">
+        <button
+          type="button"
+          className="dsh-invest-schedule-button"
+          data-variant="primary"
+          disabled={busy === `run:${task.id}`}
+          onClick={onRun}
+        >{busy === `run:${task.id}` ? t('action.running') : t('action.run')}</button>
+        <button
+          type="button"
+          className="dsh-invest-schedule-button"
+          disabled={busy === `pause:${task.id}` || busy === `resume:${task.id}`}
+          onClick={onToggle}
+        >{task.status === 'active' ? t('action.pause') : t('action.resume')}</button>
+        <button type="button" className="dsh-invest-schedule-button" onClick={onEdit}>
+          {t('action.edit')}
+        </button>
+        <button
+          type="button"
+          className="dsh-invest-schedule-button"
+          data-variant="danger"
+          disabled={busy === `delete:${task.id}`}
+          onClick={onDelete}
+          onBlur={onDisarm}
+        >{deleteArmed ? t('action.confirmDelete') : t('action.delete')}</button>
+      </div>
+
+      <section className="dsh-invest-schedule-runs">
+        <h3 className="dsh-invest-schedule-section-title">{t('detail.runs')}</h3>
+        {error !== undefined ? (
+          <p className="dsh-invest-schedule-muted">
+            {error}
+            <button type="button" className="dsh-invest-schedule-link" onClick={onRetry}>{t('action.retry')}</button>
+          </p>
+        ) : runs.length === 0 ? (
+          <p className="dsh-invest-schedule-muted">{t('detail.none')}</p>
+        ) : (
+          <ol className="dsh-invest-schedule-run-list">
+            {runs.map((run) => (
+              <li key={run.id} className="dsh-invest-schedule-run" data-ok={run.ok}>
+                <span className="dsh-invest-schedule-run-mark" aria-hidden="true" />
+                <span className="dsh-invest-schedule-run-when">{formatDateTime(run.startedAt, locale)}</span>
+                <span className="dsh-invest-schedule-run-trigger">{t(`trigger.${run.trigger}`)}</span>
+                <span className="dsh-invest-schedule-run-duration">{String(run.durationMs)}ms</span>
+                <span className="dsh-invest-schedule-run-result">
+                  {run.ok ? t('result.ok') : t('result.failed')}
+                </span>
+                {run.error !== undefined && <span className="dsh-invest-schedule-run-error">{run.error}</span>}
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
     </div>
   );
 }
@@ -741,14 +1012,16 @@ function DraftForm(props: {
   readonly draft: Draft;
   readonly handlers: readonly string[];
   readonly busy: boolean;
+  readonly error?: string;
   readonly t: Translate;
   onPatch(patch: Partial<Draft>): void;
   onSave(): void;
   onCancel(): void;
 }): ReactElement {
-  const { draft, handlers, busy, t, onPatch, onSave, onCancel } = props;
+  const { draft, handlers, busy, error, t, onPatch, onSave, onCancel } = props;
+  const choices = [...new Set([draft.handler, ...handlers])].filter((id) => id !== '');
   return (
-    <div className="dsh-invest-schedule-form">
+    <div className="dsh-invest-schedule-form" data-testid="schedule-form">
       <h2 className="dsh-invest-schedule-detail-title">
         {draft.mode === 'new' ? t('form.new') : t('form.edit')}
       </h2>
@@ -756,59 +1029,77 @@ function DraftForm(props: {
         <span className="dsh-invest-schedule-form-label">{t('form.title')}</span>
         <input
           className="dsh-invest-schedule-input"
+          data-field="title"
           value={draft.title}
           maxLength={120}
           onChange={(event) => { onPatch({ title: event.target.value }); }}
         />
       </label>
-      <label className="dsh-invest-schedule-form-row">
+      <div className="dsh-invest-schedule-form-row">
         <span className="dsh-invest-schedule-form-label">{t('form.handler')}</span>
-        <select
-          className="dsh-invest-schedule-select"
-          value={draft.handler}
-          onChange={(event) => { onPatch({ handler: event.target.value }); }}
-        >
-          {[...new Set([draft.handler, ...handlers])].filter((id) => id !== '').map((id) => (
-            <option key={id} value={id}>{handlerLabel(t, id)}</option>
+        <div className="dsh-invest-schedule-chips" role="group" aria-label={t('form.handler')}>
+          {choices.map((id) => (
+            <button
+              key={id}
+              type="button"
+              className="dsh-invest-schedule-chip"
+              data-handler={id}
+              aria-pressed={draft.handler === id}
+              onClick={() => { onPatch({ handler: id }); }}
+            >{handlerLabel(t, id)}</button>
           ))}
-        </select>
-      </label>
+        </div>
+      </div>
       <label className="dsh-invest-schedule-form-row">
         <span className="dsh-invest-schedule-form-label">{t('form.workspace')}</span>
         <input
           className="dsh-invest-schedule-input"
+          data-field="workspace"
           value={draft.workspace}
           placeholder={t('form.workspace.placeholder')}
           disabled={draft.mode === 'edit'}
           onChange={(event) => { onPatch({ workspace: event.target.value }); }}
         />
       </label>
-      <label className="dsh-invest-schedule-form-row">
+      <div className="dsh-invest-schedule-form-row">
         <span className="dsh-invest-schedule-form-label">{t('form.timing')}</span>
-        <select
-          className="dsh-invest-schedule-select"
-          value={draft.kind}
-          onChange={(event) => { onPatch({ kind: event.target.value === 'rrule' ? 'rrule' : 'cron' }); }}
-        >
-          <option value="cron">{t('form.kind.cron')}</option>
-          <option value="rrule">{t('form.kind.rrule')}</option>
-        </select>
-      </label>
+        <div className="dsh-invest-schedule-seg" role="group" aria-label={t('form.timing')}>
+          {(['cron', 'rrule'] as const).map((kind) => (
+            <button
+              key={kind}
+              type="button"
+              className="dsh-invest-schedule-seg-item"
+              data-kind={kind}
+              aria-pressed={draft.kind === kind}
+              onClick={() => { onPatch({ kind }); }}
+            >{t(`form.kind.${kind}`)}</button>
+          ))}
+        </div>
+      </div>
       {draft.kind === 'cron' ? (
         <>
           <label className="dsh-invest-schedule-form-row">
             <span className="dsh-invest-schedule-form-label">{t('form.cron')}</span>
             <input
-              className="dsh-invest-schedule-input"
+              className="dsh-invest-schedule-input dsh-invest-schedule-mono"
+              data-field="expression"
               value={draft.expression}
               placeholder="20 9 * * 1-5"
               onChange={(event) => { onPatch({ expression: event.target.value }); }}
             />
           </label>
           <label className="dsh-invest-schedule-form-row">
-            <span className="dsh-invest-schedule-form-label">{t('form.zone')}</span>
+            <span className="dsh-invest-schedule-form-label-row">
+              <span className="dsh-invest-schedule-form-label">{t('form.zone')}</span>
+              <button
+                type="button"
+                className="dsh-invest-schedule-link"
+                onClick={() => { onPatch({ timeZone: systemZone() }); }}
+              >{t('form.zone.system')}</button>
+            </span>
             <input
-              className="dsh-invest-schedule-input"
+              className="dsh-invest-schedule-input dsh-invest-schedule-mono"
+              data-field="zone"
               value={draft.timeZone}
               placeholder="Asia/Shanghai"
               onChange={(event) => { onPatch({ timeZone: event.target.value }); }}
@@ -820,16 +1111,19 @@ function DraftForm(props: {
           <span className="dsh-invest-schedule-form-label">{t('form.rrule')}</span>
           <textarea
             className="dsh-invest-schedule-textarea"
+            data-field="rrule"
             value={draft.rrule}
             placeholder={'DTSTART:20260101T090000Z\nRRULE:FREQ=DAILY'}
             onChange={(event) => { onPatch({ rrule: event.target.value }); }}
           />
         </label>
       )}
+      {error !== undefined && <p className="dsh-invest-schedule-form-error" role="alert">{error}</p>}
       <div className="dsh-invest-schedule-actions">
         <button
           type="button"
-          className="dsh-invest-schedule-button dsh-invest-schedule-button-primary"
+          className="dsh-invest-schedule-button"
+          data-variant="primary"
           disabled={busy}
           onClick={onSave}
         >{busy ? t('action.saving') : t('action.save')}</button>
@@ -841,116 +1135,86 @@ function DraftForm(props: {
   );
 }
 
-
-/** 内置任务详情：只读；子项由声明方展开。 */
+/** 内置任务详情:只读;子项由声明方展开。 */
 function DeclaredDetailPanel(props: {
   readonly summary: DeclaredScheduleSummary;
   readonly detail?: DeclaredScheduleDetail;
   readonly error?: string;
+  readonly now: number;
   readonly locale: string | undefined;
   readonly t: Translate;
   onRetry(): void;
 }): ReactElement {
-  const { summary, detail, error, locale, t, onRetry } = props;
+  const { summary, detail, error, now, locale, t, onRetry } = props;
   return (
-    <>
-      <div className="dsh-invest-schedule-detail-head">
+    <div className="dsh-invest-schedule-detail">
+      <header className="dsh-invest-schedule-detail-head">
         <h2 className="dsh-invest-schedule-detail-title">{localized(summary.title, locale)}</h2>
-        <span className={`dsh-invest-schedule-row-badge dsh-invest-schedule-tone-${declaredToneOf(summary.status)}`}>
+        <span className="dsh-invest-schedule-badge" data-tone={declaredToneOf(summary.status)}>
           {declaredStatusLabel(summary.status, t)}
         </span>
-      </div>
-      <p className="dsh-invest-schedule-declared-note">
+      </header>
+      <p className="dsh-invest-schedule-owner">
         {t('declared.owner', { owner: summary.owner })}
-        {' · '}
-        {t('declared.readonly')}
+        <span>{t('declared.readonly')}</span>
       </p>
+
+      <section className="dsh-invest-schedule-next">
+        <span className="dsh-invest-schedule-next-label">{t('detail.next')}</span>
+        {summary.nextAt === undefined ? (
+          <span className="dsh-invest-schedule-next-off">{t('declared.noNext')}</span>
+        ) : (
+          <>
+            <span className="dsh-invest-schedule-next-clock">{clockOf(summary.nextAt, locale)}</span>
+            <span className="dsh-invest-schedule-next-day">{dayOf(summary.nextAt, now, locale, t)}</span>
+          </>
+        )}
+      </section>
+
       <div className="dsh-invest-schedule-fields">
         <Field label={t('declared.cadence')} value={localized(summary.cadence, locale)} />
-        <Field label={t('declared.next')} value={declaredNextLabel(summary.nextAt, locale, t)} />
-        <Field label={t('declared.last')} value={declaredLastLabel(summary.lastRun, locale, t)} />
+        <Field label={t('detail.last')} value={declaredLastLabel(summary.lastRun, locale, t)} />
         {summary.childrenCount !== undefined && (
           <Field label={t('declared.title')} value={t('declared.children', { count: summary.childrenCount })} />
         )}
       </div>
-      {error !== undefined && (
-        <p className="dsh-invest-schedule-empty-body" style={{ padding: '18px' }}>
-          {t('declared.error', { message: error })}
-          {' '}
-          <button type="button" className="dsh-invest-schedule-button" onClick={onRetry}>{t('action.retry')}</button>
-        </p>
-      )}
-      {detail === undefined && error === undefined && (
-        <p className="dsh-invest-schedule-empty-body" style={{ padding: '18px' }}>{t('entry.loading')}</p>
-      )}
-      {detail !== undefined && detail.children.length === 0 && (
-        <p className="dsh-invest-schedule-empty-body" style={{ padding: '18px' }}>{t('declared.empty')}</p>
-      )}
-      {detail !== undefined && detail.children.length > 0 && (
-        <div className="dsh-invest-schedule-declared-children">
-          <div className="dsh-invest-schedule-declared-children-head">
-            {t('declared.children', { count: detail.children.length })}
-          </div>
-          {detail.children.map((child) => (
-            <div key={child.id} className="dsh-invest-schedule-declared-child">
-              <span className="dsh-invest-schedule-declared-child-title">{localized(child.title, locale)}</span>
-              <span className={`dsh-invest-schedule-row-badge dsh-invest-schedule-tone-${declaredToneOf(child.status)}`}>
-                {declaredStatusLabel(child.status, t)}
-              </span>
-              <span className="dsh-invest-schedule-row-meta">{declaredNextLabel(child.nextAt, locale, t)}</span>
-              <span className="dsh-invest-schedule-row-meta">{declaredLastLabel(child.lastRun, locale, t)}</span>
-              {child.detail !== undefined && (
-                <span className="dsh-invest-schedule-row-meta">{localized(child.detail, locale)}</span>
-              )}
-              {child.cadence !== undefined && (
-                <span className="dsh-invest-schedule-row-meta">{localized(child.cadence, locale)}</span>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-    </>
-  );
-}
 
-/** 运行记录页签。 */
-function RunsPanel(props: {
-  readonly runs: readonly ScheduleRun[];
-  readonly error?: string;
-  readonly locale: string | undefined;
-  readonly t: Translate;
-  onRetry(): void;
-}): ReactElement {
-  const { runs, error, locale, t, onRetry } = props;
-  if (error !== undefined) {
-    return (
-      <p className="dsh-invest-schedule-empty-body" style={{ padding: '18px' }}>
-        {error}
-        {' '}
-        <button type="button" className="dsh-invest-schedule-button" onClick={onRetry}>{t('action.retry')}</button>
-      </p>
-    );
-  }
-  if (runs.length === 0) {
-    return <p className="dsh-invest-schedule-empty-body" style={{ padding: '18px' }}>{t('detail.none')}</p>;
-  }
-  return (
-    <div>
-      {runs.map((run) => (
-        <div key={run.id} className="dsh-invest-schedule-run">
-          <span className="dsh-invest-schedule-run-title">
-            {t(`trigger.${run.trigger}`)} · {formatDateTime(run.startedAt, locale)}
-          </span>
-          <span className={`dsh-invest-schedule-row-badge dsh-invest-schedule-tone-${run.ok ? 'ok' : 'bad'}`}>
-            {run.ok ? t('result.ok') : t('result.failed')}
-          </span>
-          <span className="dsh-invest-schedule-run-meta">
-            {t('detail.duration')} {String(run.durationMs)}ms
-          </span>
-          <span className="dsh-invest-schedule-run-meta">{formatDateTime(run.occurrenceAt, locale)}</span>
-          {run.error !== undefined && <span className="dsh-invest-schedule-run-error">{run.error}</span>}
-        </div>
-      ))}
+      <section className="dsh-invest-schedule-children">
+        <h3 className="dsh-invest-schedule-section-title">
+          {t('declared.children', { count: detail?.children.length ?? summary.childrenCount ?? 0 })}
+        </h3>
+        {error !== undefined ? (
+          <p className="dsh-invest-schedule-muted">
+            {t('declared.error', { message: error })}
+            <button type="button" className="dsh-invest-schedule-link" onClick={onRetry}>{t('action.retry')}</button>
+          </p>
+        ) : detail === undefined ? (
+          <p className="dsh-invest-schedule-muted">{t('entry.loading')}</p>
+        ) : detail.children.length === 0 ? (
+          <p className="dsh-invest-schedule-muted">{t('declared.empty')}</p>
+        ) : (
+          <ul className="dsh-invest-schedule-child-list">
+            {detail.children.map((child) => (
+              <li key={child.id} className="dsh-invest-schedule-child">
+                <span className="dsh-invest-schedule-child-mark" data-tone={declaredToneOf(child.status)} aria-hidden="true" />
+                <span className="dsh-invest-schedule-child-main">
+                  <span className="dsh-invest-schedule-child-title">{localized(child.title, locale)}</span>
+                  {(child.detail !== undefined || child.cadence !== undefined) && (
+                    <span className="dsh-invest-schedule-child-meta">
+                      {localized(child.detail ?? child.cadence, locale)}
+                    </span>
+                  )}
+                </span>
+                <span className="dsh-invest-schedule-child-when">
+                  {child.nextAt === undefined
+                    ? t('declared.noNext')
+                    : `${clockOf(child.nextAt, locale)} ${dayOf(child.nextAt, now, locale, t)}`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

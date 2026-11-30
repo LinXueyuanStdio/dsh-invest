@@ -23,6 +23,7 @@ Playwright 在**真页面**上点出来的轨迹；组件行为与产物接线�
 | `downloads` | [`downloads/`](./downloads/) | 执行器的数据下载全形状：1 年 / 全史 / 6 个月 / 多周期 / 多标的 | binance 公网 + ccxt mock；全矩阵用 `DSH_E2E_DOWNLOAD_MARKETS` 扩 |
 | `home` | [`home/`](./home/) | 首页:发现页卡片网格/详情栈/自定义布局/搜索,以及 OAuth 登录 | 公网(东财/腾讯/新浪;Viben 走 mock) |
 | `me` | [`me/`](./me/) | 「我的」收口页与四个二级页:页头统一、深色底色、390px 窄屏 | 无（只用本地页面与路由） |
+| `schedule` | [`schedule/`](./schedule/) | 自动化任务的发车板:空态建任务、时刻排序、执行/暂停、深色与 390px 的列表/详情交换 | 无（任务由故事自己建） |
 | `onboarding` | [`onboarding/`](./onboarding/) | 首次引导:首开弹窗、问卷、跳过与重开 | 无（只用本地引导状态） |
 | `journey` | [`journey/`](./journey/) | 新用户路径:装包后入口、首跑、看盘、自选、建策略、纸面盘、复盘 | 公网（行情）+ 本地 mock Viben |
 | `providers` | [`providers/`](./providers/) | 每个 provider 一条「搜到 → 点中 → 画出 K 线」（含两个子套件） | 公网；部分套件要凭据 |

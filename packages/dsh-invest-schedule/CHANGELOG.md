@@ -13,4 +13,7 @@
   and a coalesced `subscribe` for task/declaration changes.
 - Built-in declarations: catalog refresh, executor session schedules, lake sync, market watch and
   account sampling (read-only; their own timers keep driving them).
-- "Me → Scheduled tasks" page with filters, detail tabs, recommendations and the experimental Host-page switch.
+- "Me → Scheduled tasks" page as a time board: clock-first rows ordered by next fire, a single
+  blue "next" marker, an inspector with the next clock / raw rule / runs, recommendation rows that
+  look like real rows, and list↔detail swapping in narrow containers.
+- Filters, form validation inside the form, and the experimental Host-page switch.
