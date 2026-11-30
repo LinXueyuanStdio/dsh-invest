@@ -125,7 +125,7 @@ export function createScheduleRuntime(options: ScheduleRuntimeOptions): Schedule
     if (!closed && !wasCancelled && outcome.code !== 'aborted') {
       if (spec.onSettled !== undefined) {
         try {
-          await spec.onSettled({ at, scheduledAt, outcome });
+          await spec.onSettled({ at, scheduledAt, cause, outcome });
         } catch (error) {
           warn(`schedule ${spec.id} 的 onSettled 失败: ${messageOf(error)}`);
         }
