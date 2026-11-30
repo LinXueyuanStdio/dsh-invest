@@ -105,9 +105,23 @@ function api(overrides: Record<string, unknown> = {}): TradingApi {
   } as unknown as TradingApi;
 }
 
+/** 点宿主 SegmentedControl 的一个 tab;文案就是 key(t 是恒等函数)。 */
+async function clickTab(view: ReturnType<typeof mountDialog>, label: string): Promise<void> {
+  const tab = view.queryAll('[role="tab"]').find((entry) => entry.textContent === label);
+  if (tab === undefined) throw new Error(`没有 tab ${label}`);
+  await flush(() => { (tab as HTMLButtonElement).click(); });
+}
+
 /** 切到回测面板;默认是 live(输入 66)。 */
 async function toBacktest(view: ReturnType<typeof mountDialog>): Promise<void> {
-  await flush(() => { (view.query('[data-mode="backtest"]') as HTMLButtonElement).click(); });
+  await clickTab(view, 'trading.session.mode.backtest');
+}
+
+/** 勾选一个本地模拟盘市场(目标行是 checkbox label)。 */
+async function togglePaper(view: ReturnType<typeof mountDialog>, id: string): Promise<void> {
+  const input = view.query(`[data-paper-executor="${id}"] input`) as HTMLInputElement | null;
+  if (input === null) throw new Error(`没有模拟盘执行器 ${id}`);
+  await flush(() => { input.click(); });
 }
 
 /** 只填写受控输入。 */
@@ -142,9 +156,8 @@ describe('ExecutorSessionLauncher', () => {
     await flush(() => {});
     expect(view.query('[role="dialog"]')).not.toBeNull();
     // 默认停在实时/模拟盘;回测是显式选择,不是默认(输入 66)。
-    expect(view.query('[data-mode="live"]')?.getAttribute('aria-pressed')).toBe('true');
-    expect(view.query('[data-mode="backtest"]')?.getAttribute('aria-pressed')).toBe('false');
-    expect(view.query('.dsh-invest-backtest-form')).toBeNull();
+    expect(view.query('[role="tab"][aria-selected="true"]')?.textContent).toBe('trading.session.mode.live');
+    expect(view.query('[data-testid="backtest-start"]')).toBeNull();
     view.unmount();
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
   });
@@ -167,12 +180,12 @@ describe('ExecutorSessionLauncher', () => {
     await flush(() => {});
     expect(view.queryAll('.dsh-invest-session-account')).toHaveLength(2);
     expect(view.query('[data-account="a1"]')?.getAttribute('data-active')).toBe('true');
-    expect(view.text()).toContain('trading.session.accountFromStrategy');
+    expect(view.text()).toContain('trading.session.account');
     expect(view.query('[data-testid="session-live-approval"]')).toBeNull();
     expect(view.query('[data-check="engine"]')).toBeNull();
-    expect(view.query('[data-check="account"]')?.getAttribute('data-ok')).toBe('true');
+    expect(view.query('.dsh-invest-session-receipt')?.textContent).toContain('trading.backtest.instrument');
 
-    await flush(() => { setInput(view.query('[data-testid="session-paper-executor"]') as HTMLSelectElement, 'paper:binance:usdm'); });
+    await togglePaper(view, 'paper:binance:usdm');
     expect(view.query('[data-testid="session-paper-cash"]')).not.toBeNull();
     await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
     expect(lastBody().accounts).toEqual([
@@ -193,8 +206,7 @@ describe('ExecutorSessionLauncher', () => {
     });
     const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ listExecutorsPage })} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
-    const select = view.query('[data-testid="session-paper-executor"]') as HTMLSelectElement;
-    const ids = (): string[] => [...select.options].map((option) => option.value).filter((value) => value !== '');
+    const ids = (): string[] => view.queryAll('[data-paper-executor]').map((entry) => entry.getAttribute('data-paper-executor') ?? '');
     expect(ids()).toEqual(['paper:page:a']);
     expect(view.query('[data-testid="session-paper-more"]')).not.toBeNull();
     expect(calls[0]).toMatchObject({ mode: 'paper', limit: 20 });
@@ -213,9 +225,8 @@ describe('ExecutorSessionLauncher', () => {
     ]);
     const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ listExecutors })} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
-    const select = view.query('[data-testid="session-paper-executor"]') as HTMLSelectElement;
-    for (const option of Array.from(select.options)) option.selected = true;
-    await flush(() => { select.dispatchEvent(new Event('change', { bubbles: true })); });
+    await togglePaper(view, 'paper:binance:spot');
+    await togglePaper(view, 'paper:binance:usdm');
     await flush(() => { setInput(view.query('[data-testid="session-paper-cash"]') as HTMLInputElement, '2500'); setInput(view.query('[data-testid="session-paper-leverage"]') as HTMLInputElement, '3'); });
     await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
     const executors = lastBody().accounts;
@@ -234,7 +245,7 @@ describe('ExecutorSessionLauncher', () => {
     });
     const view = mountDialog(<ExecutorSessionLauncher t={t} api={api()} strategy={strategy} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
-    await flush(() => { (view.query('[data-testid="session-live-approval"]') as HTMLInputElement | null)?.click(); });
+    await flush(() => { (view.query('[data-testid="session-live-approval"] input') as HTMLInputElement | null)?.click(); });
     await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
     expect(lastBody().riskMode).toBe('human-approval');
     expect(view.query('[data-testid="risk-rule-fallback"]')).toBeNull();
@@ -253,7 +264,7 @@ describe('ExecutorSessionLauncher', () => {
     await flush(() => { start.click(); });
     expect(createBodies).toHaveLength(0);
 
-    await flush(() => { (view.query('[data-testid="session-live-approval"]') as HTMLInputElement).click(); });
+    await flush(() => { (view.query('[data-testid="session-live-approval"] input') as HTMLInputElement).click(); });
     expect(start.disabled).toBe(false);
     await flush(() => { start.click(); });
     expect(lastBody().riskMode).toBe('full-access');
@@ -292,9 +303,9 @@ describe('ExecutorSessionLauncher', () => {
     await flush(() => {});
     expect(view.queryAll('.dsh-invest-session-account')).toHaveLength(0);
     expect(view.text()).toContain('trading.session.empty');
-    expect(view.query('[data-check="account"]')?.getAttribute('data-ok')).toBe('false');
-    expect(view.text()).toContain('trading.session.check.noAccount');
-    expect(view.query('[data-testid="session-disabled-reason"]')?.textContent).toBe('trading.session.check.noAccount');
+    // 没有目标时只留空态,不再叠一张「未就绪」的收据或复述一遍原因。
+    expect(view.query('[data-check="account"]')).toBeNull();
+    expect(view.query('[data-testid="session-disabled-reason"]')?.textContent).toBe('');
     expect((view.query('.dsh-invest-session-start') as HTMLButtonElement).disabled).toBe(true);
     view.unmount();
   });
@@ -614,16 +625,15 @@ describe('ExecutorSessionLauncher / 本地模拟执行器', () => {
       />,
     );
     await flush(async () => { await Promise.resolve(); });
-    const select = view.query('[data-testid="session-paper"] select') as HTMLSelectElement;
-    expect(select).not.toBeNull();
+    const rows = view.queryAll('[data-testid="session-paper"] [data-paper-executor]');
     // 执行器列表用 /executors 全量：没有安装/湖的执行器也要列出来。
-    expect([...select.options].map((option) => option.value).filter((value) => value !== '')).toStrictEqual(['paper:binance:usdm', 'paper:binance:spot']);
-    await flush(() => { setInput(select, 'paper:binance:usdm'); });
-    const targets = view.query('[data-testid="session-targets"]');
-    expect(targets).not.toBeNull();
-    expect(targets!.textContent).toContain('Binance');
-    expect(targets!.textContent).toContain('simulator.marketType.linear');
-    expect(targets!.textContent).toContain('BTC/USDT');
+    expect(rows.map((entry) => entry.getAttribute('data-paper-executor'))).toStrictEqual(['paper:binance:usdm', 'paper:binance:spot']);
+    expect(rows[0]?.textContent).toContain('Binance');
+    expect(rows[0]?.textContent).toContain('simulator.marketType.linear');
+    await togglePaper(view, 'paper:binance:usdm');
+    // 选中的目标进「本次运行」收据:目标、标的都来自这次选择,不是另一次查询。
+    expect(view.query('[data-paper-executor="paper:binance:usdm"]')?.getAttribute('data-active')).toBe('true');
+    expect(view.query('.dsh-invest-session-receipt')?.textContent).toContain('BTC/USDT');
     view.unmount();
   });
 

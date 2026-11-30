@@ -7214,51 +7214,6 @@ const CSS = `
   border-color: var(--dsw-alias-brand-primary, currentColor);
 }
 
-.dsh-invest-editor-gutter {
-  flex: none;
-  width: 46px;
-  overflow: hidden;
-  padding: 14px 8px 14px 0;
-  border-right: 1px solid var(--dsw-alias-border-l1, currentColor);
-  background: var(--dsw-alias-bg-layer-1, transparent);
-  color: var(--dsw-alias-label-tertiary, inherit);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
-  line-height: 20px;
-  text-align: right;
-  user-select: none;
-}
-
-.dsh-invest-editor-line-number {
-  display: block;
-  height: 20px;
-}
-
-.dsh-invest-editor-line-number[data-active='true'] {
-  color: var(--dsw-alias-brand-primary, currentColor);
-  font-weight: 500;
-}
-
-.dsh-invest-editor-textarea {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  padding: 14px 16px;
-  border: 0;
-  outline: none;
-  resize: none;
-  background: transparent;
-  color: var(--dsw-alias-label-primary, inherit);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
-  line-height: 20px;
-  tab-size: 2;
-  white-space: pre;
-  caret-color: var(--dsw-alias-brand-primary, currentColor);
-  overflow: auto;
-}
-
 .dsh-invest-editor-state {
   display: flex;
   flex: 1;
@@ -7417,10 +7372,6 @@ const CSS = `
     padding: 0 14px 10px;
   }
 
-  .dsh-invest-editor-gutter {
-    width: 40px;
-    padding-right: 6px;
-  }
 
   .dsh-invest-editor-error {
     margin: 0 14px 8px;
@@ -7446,390 +7397,434 @@ const CSS = `
   }
 }
 
-.dsh-invest-backtest-card {
-  width: min(420px, 100%);
-  max-height: 80vh;
+/* ── 新建执行会话(运行启动器) ──────────────────────────────
+   读的顺序就是决策的顺序:执行方式 → 目标/区间 → 本次运行 → 主按钮。
+   宿主 Modal 管标题、关闭按钮、Escape 与焦点归还;这里只管卡片宽度、正文节奏,
+   以及正文末尾那张「本次运行」—— 它汇总这一条会话真正会用的东西。 */
+
+.dsh-invest-session-dialog {
+  /* 容器查询按卡片宽度(手机上为 min(460px, 100% - 48px)),不按视口。 */
+  container: dsh-invest-session / inline-size;
+  width: min(460px, 100%);
+  max-height: 100%;
   overflow: auto;
-  display: grid;
-  gap: 10px;
-  padding: 12px;
   color: var(--dsw-alias-label-primary, inherit);
-}
-
-.dsh-invest-backtest-card header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.dsh-invest-backtest-card h2 {
-  margin: 0;
   font-size: 13px;
+  line-height: 1.55;
 }
 
-.dsh-invest-backtest-card header button {
-  border: 0;
-  background: transparent;
-  color: var(--dsw-alias-label-secondary, inherit);
-  cursor: pointer;
-}
-
-.dsh-invest-backtest-result,
-.dsh-invest-session-metrics {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 5px;
-  margin: 0;
-}
-
-.dsh-invest-backtest-result div,
-.dsh-invest-session-metrics div {
-  padding: 6px 8px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 6px;
-}
-
-.dsh-invest-backtest-result dt,
-.dsh-invest-session-metrics dt {
-  color: var(--dsw-alias-label-tertiary, inherit);
-  font-size: 9px;
-}
-
-.dsh-invest-backtest-result dd,
-.dsh-invest-session-metrics dd {
-  margin: 0;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.dsh-invest-backtest-form {
+.dsh-invest-session-body {
   display: flex;
-  align-items: end;
-  gap: 6px;
-}
-
-.dsh-invest-backtest-form label {
-  display: grid;
-  gap: 2px;
-  flex: 1;
-  color: var(--dsw-alias-label-tertiary, inherit);
-  font-size: 9px;
-}
-
-.dsh-invest-backtest-form input,
-.dsh-invest-backtest-form select {
-  height: 25px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 4px;
-  background: var(--dsw-alias-bg-base, transparent);
-  color: var(--dsw-alias-label-primary, inherit);
-  font: inherit;
-  font-size: 10px;
-}
-
-.dsh-invest-backtest-form button {
-  min-height: 25px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 5px;
-  background: var(--dsw-alias-button-primary-fill, #111);
-  color: var(--dsw-alias-label-primary-foreground, #fff);
-  font: inherit;
-  font-size: 10px;
-  cursor: pointer;
-}
-
-.dsh-invest-backtest-form button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.dsh-invest-backtest-result [data-tone='up'] {
-  color: var(--dsh-invest-up, #f6465d);
-}
-
-.dsh-invest-backtest-result [data-tone='down'] {
-  color: var(--dsh-invest-down, #0ecb81);
-}
-
-.dsh-invest-session-modes {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-
-.dsh-invest-session-mode {
-  display: grid;
-  gap: 2px;
-  padding: 7px 8px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 7px;
-  background: var(--dsw-alias-bg-base, transparent);
-  color: var(--dsw-alias-label-primary, inherit);
-  text-align: left;
-  font: inherit;
-  font-size: 10px;
-  cursor: pointer;
-}
-
-.dsh-invest-session-mode[aria-pressed='true'] {
-  border-color: var(--dsw-alias-brand-primary, currentColor);
-  background: color-mix(in srgb, var(--dsw-alias-brand-primary, #2563eb) 10%, transparent);
-}
-
-.dsh-invest-session-mode small {
-  color: var(--dsw-alias-label-tertiary, inherit);
-  font-size: 9px;
-}
-
-.dsh-invest-session-live,
-.dsh-invest-session-backtest {
-  display: grid;
-  gap: 8px;
-}
-
-.dsh-invest-session-accounts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.dsh-invest-session-account {
-  padding: 4px 9px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--dsw-alias-label-secondary, inherit);
-  font: inherit;
-  font-size: 10px;
-  /* 账户是这次 Executor Session 的执行目标:可点选,创建/编辑仍在设置里。 */
-  cursor: pointer;
-  font: inherit;
-}
-
-.dsh-invest-session-account[data-active='true'] {
-  border-color: var(--dsw-alias-brand-primary, currentColor);
-  color: var(--dsw-alias-label-primary, inherit);
-  background: color-mix(in srgb, var(--dsw-alias-brand-primary, #2563eb) 10%, transparent);
-}
-
-.dsh-invest-session-paper {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 6px;
-  padding: 6px 0 0;
-  border-top: 1px solid var(--dsw-alias-border-l2, currentColor);
-}
-
-.dsh-invest-session-paper label {
-  display: grid;
-  gap: 3px;
-  font-size: 10px;
-  color: var(--dsw-alias-label-secondary, inherit);
-}
-
-.dsh-invest-session-paper select,
-.dsh-invest-session-paper input {
-  min-height: 24px;
-  padding: 0 6px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 4px;
-  background: transparent;
-  color: var(--dsw-alias-label-primary, inherit);
-  font: inherit;
-  font-size: 10px;
-}
-
-.dsh-invest-session-paper-more {
-  align-self: end;
-  min-height: 24px;
-  padding: 0 8px;
-  border: 1px dashed var(--dsw-alias-border-l2, currentColor);
-  border-radius: 4px;
-  background: transparent;
-  color: var(--dsw-alias-label-secondary, inherit);
-  font: inherit;
-  font-size: 10px;
-  cursor: pointer;
-}
-
-.dsh-invest-session-paper-more:disabled {
-  cursor: default;
-  opacity: 0.65;
-}
-
-.dsh-invest-session-start {
-  justify-self: start;
-  min-height: 26px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 5px;
-  background: var(--dsw-alias-button-primary-fill, #111);
-  color: var(--dsw-alias-label-primary-foreground, #fff);
-  font: inherit;
-  font-size: 10px;
-  cursor: pointer;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
 }
 
 .dsh-invest-session-subject {
   margin: 0;
   color: var(--dsw-alias-label-tertiary, inherit);
-  font-size: 10px;
+  font-size: 12.5px;
   overflow-wrap: anywhere;
 }
 
-.dsh-invest-session-note {
+.dsh-invest-session-modes {
+  width: 100%;
+}
+
+.dsh-invest-session-panel,
+.dsh-invest-session-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.dsh-invest-session-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.dsh-invest-session-group-head h3 {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.dsh-invest-session-group-hint {
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 11.5px;
+}
+
+/* 目标行:整行可点。选中靠边框 + 右侧圆点,不靠底色深浅。 */
+.dsh-invest-session-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dsh-invest-session-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 10px;
+  box-sizing: border-box;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18));
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-invest-session-option:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.08));
+}
+
+.dsh-invest-session-option:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
+  outline-offset: 1px;
+}
+
+.dsh-invest-session-option:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.dsh-invest-session-option[data-active='true'] {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary, #111) 6%, transparent);
+}
+
+.dsh-invest-session-account[data-active='true']::after {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dsw-alias-brand-primary, currentColor);
+}
+
+.dsh-invest-session-option-copy {
+  display: flex;
+  align-items: baseline;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dsh-invest-session-option-copy strong {
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-session-option-copy small {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 11.5px;
+}
+
+.dsh-invest-session-paper-option input {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--dsw-alias-brand-primary, currentColor);
+}
+
+.dsh-invest-session-paper-option input:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
+  outline-offset: 2px;
+}
+
+/* 执行器清单可能有 200+ 行:列表自己滚,不把整张卡片撑成一页。 */
+.dsh-invest-session-paper-list {
+  max-height: 220px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
+  scrollbar-width: thin;
+}
+
+.dsh-invest-session-paper-list::-webkit-scrollbar {
+  width: 8px;
+}
+
+.dsh-invest-session-paper-list::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
+}
+
+.dsh-invest-session-more {
+  align-self: flex-start;
+}
+
+.dsh-invest-session-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+.dsh-invest-session-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dsh-invest-session-field > span {
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 12px;
+}
+
+.dsh-invest-session-input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.dsh-invest-session-select {
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  border: 0.5px solid var(--dsw-alias-border-l4, rgba(127, 127, 127, 0.3));
+  border-radius: var(--dsw-radius-md, 8px);
+  background: var(--dsw-alias-bg-layer-1, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 14px;
+}
+
+.dsh-invest-session-select:focus-visible {
+  border-color: var(--dsw-alias-state-business-primary, #4d6bfe);
+  outline: none;
+}
+
+.dsh-invest-session-select:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.dsh-invest-session-loading {
   margin: 0;
   color: var(--dsw-alias-label-tertiary, inherit);
-  font-size: 9.5px;
-  line-height: 1.55;
+  font-size: 12px;
 }
 
-/* 费用/滑点只读:右侧只有一个「重算」按钮,没有可填的输入框。 */
-.dsh-invest-session-costs {
+/* 本次运行:标签列宽度由最长标签决定,数字列用等宽数字。 */
+.dsh-invest-session-receipt {
   display: flex;
-  align-items: stretch;
-  gap: 5px;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18));
 }
 
-.dsh-invest-session-costs .dsh-invest-session-metrics {
-  flex: 1;
-  min-width: 0;
+.dsh-invest-session-receipt-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dsh-invest-session-receipt-head h3 {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.dsh-invest-session-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 12px;
+}
+
+.dsh-invest-session-status[data-state='pending'] {
+  color: var(--dsw-alias-state-warn-label, var(--dsw-alias-state-warn-primary, inherit));
 }
 
 .dsh-invest-session-refresh {
   display: grid;
   place-items: center;
-  width: 26px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--dsw-alias-label-secondary, inherit);
+  color: var(--dsw-alias-label-tertiary, inherit);
   cursor: pointer;
 }
 
-.dsh-invest-session-refresh:hover {
-  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12));
+.dsh-invest-session-refresh:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.08));
+  color: var(--dsw-alias-label-primary, inherit);
 }
 
-/* footer:禁用原因在左,取消/开始运行在右。 */
+.dsh-invest-session-refresh:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
+}
+
+.dsh-invest-session-refresh:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.dsh-invest-session-rows {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 7px 16px;
+  margin: 0;
+}
+
+/* 行本身不参与布局:dt/dd 直接成为上面那张网格的两列,标签列才对齐。 */
+.dsh-invest-session-row {
+  display: contents;
+}
+
+.dsh-invest-session-row dt {
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 12.5px;
+}
+
+.dsh-invest-session-row dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-session-row[data-ok='false'] dt,
+.dsh-invest-session-row[data-ok='false'] dd {
+  color: var(--dsw-alias-state-error-primary, #b42318);
+}
+
+.dsh-invest-session-caveat {
+  margin: -6px 0 0;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.dsh-invest-session-result {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.dsh-invest-session-result > div {
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18));
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+}
+
+.dsh-invest-session-result dt {
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 11.5px;
+}
+
+.dsh-invest-session-result dd {
+  margin: 2px 0 0;
+  font-size: 14px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-session-result [data-tone='up'] {
+  color: var(--dsh-invest-up, #f6465d);
+}
+
+.dsh-invest-session-result [data-tone='down'] {
+  color: var(--dsh-invest-down, #0ecb81);
+}
+
+/* 实盘确认是危险动作的闸门:左侧告警色 accent + 淡底,不整框描边。 */
+.dsh-invest-session-gate {
+  padding: 9px 12px;
+  border-left: 2px solid var(--dsw-alias-state-warn-primary, #b54708);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #b54708) 8%, transparent);
+}
+
+.dsh-invest-session-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 16px;
+  border: 1px dashed var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.24));
+  border-radius: 10px;
+}
+
+.dsh-invest-session-empty p {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 13px;
+}
+
+.dsh-invest-session-open-simulator {
+  align-self: flex-start;
+}
+
+/* footer:禁用原因在左,取消/创建并启动在右。 */
 .dsh-invest-session-footer {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding-top: 8px;
-  border-top: 1px solid var(--dsw-alias-border-l2, currentColor);
+  gap: 8px;
+  width: 100%;
 }
 
 .dsh-invest-session-reason {
   flex: 1;
   min-width: 0;
-  color: var(--dsw-alias-state-warn-primary, inherit);
-  font-size: 9.5px;
-  line-height: 1.45;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 12px;
+  line-height: 1.4;
 }
 
-.dsh-invest-session-footer > button {
-  min-height: 26px;
-  padding: 0 12px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 5px;
-  background: var(--dsw-alias-bg-layer-1, transparent);
-  color: var(--dsw-alias-label-primary, inherit);
-  font: inherit;
-  font-size: 10px;
-  cursor: pointer;
-}
-
-.dsh-invest-session-footer > button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.dsh-invest-session-footer > .dsh-invest-session-start,
-.dsh-invest-session-footer > .dsh-invest-session-open {
-  border: 0;
+/*
+ * 主按钮跟本插件其它主动作同一套填充(宿主 Button 的 primary 在这版里走信号绿,而绿色
+ * 在交易语境里读作「跌」,不能拿它当「开始运行」)。几何仍是 Button 的 sm 规格。
+ * 同时让它不在「创建并启动 / 启动中…」之间变窄。
+ */
+.dsh-invest-session-start {
+  min-width: 92px;
   background: var(--dsw-alias-button-primary-fill, #111);
   color: var(--dsw-alias-label-primary-foreground, #fff);
 }
 
-/* 实盘确认是危险动作的闸门:描边用告警色,免得它看起来像一条普通说明。 */
-.dsh-invest-session-approval {
-  display: flex;
-  gap: 6px;
-  align-items: flex-start;
-  padding: 6px 8px;
-  border: 1px solid var(--dsw-alias-state-warn-primary, #b54708);
-  border-radius: 6px;
-  color: var(--dsw-alias-state-warn-label, inherit);
-  font-size: 9px;
-  line-height: 1.4;
-  cursor: pointer;
+.dsh-invest-session-start:hover:not(:disabled) {
+  background: var(--dsw-alias-button-primary-hover, #333);
 }
 
-.dsh-invest-session-approval input {
-  margin: 1px 0 0;
-  accent-color: var(--dsw-alias-state-warn-primary, #b54708);
-}
+@container dsh-invest-session (max-width: 380px) {
+  .dsh-invest-session-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
 
-.dsh-invest-session-start:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
+  .dsh-invest-session-footer {
+    flex-wrap: wrap;
+  }
 
-.dsh-invest-session-open {
-  justify-self: start;
-  min-height: 26px;
-  padding: 0 12px;
-  border: 1px solid var(--dsw-alias-brand-primary, currentColor);
-  border-radius: 5px;
-  background: transparent;
-  color: var(--dsw-alias-brand-primary, inherit);
-  font: inherit;
-  font-size: 10px;
-  font-weight: 600;
-  cursor: pointer;
+  .dsh-invest-session-reason {
+    flex-basis: 100%;
+  }
 }
-
-.dsh-invest-session-checks {
-  display: grid;
-  gap: 4px;
-}
-
-.dsh-invest-session-check {
-  display: grid;
-  grid-template-columns: 12px minmax(0, 1fr) auto;
-  gap: 5px;
-  align-items: center;
-  padding: 5px 7px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 6px;
-  color: var(--dsw-alias-label-secondary, inherit);
-  font-size: 9px;
-}
-
-.dsh-invest-session-check[data-ok='false'] {
-  border-color: var(--dsw-alias-state-error-primary, #b42318);
-  color: var(--dsw-alias-state-error-primary, #b42318);
-}
-
-.dsh-invest-session-check small {
-  color: var(--dsw-alias-label-tertiary, inherit);
-  font-size: 9px;
-}
-
-.dsh-invest-session-check select {
-  height: 22px;
-  border: 1px solid var(--dsw-alias-border-l2, currentColor);
-  border-radius: 4px;
-  background: var(--dsw-alias-bg-base, transparent);
-  color: var(--dsw-alias-label-primary, inherit);
-  font: inherit;
-  font-size: 9px;
-}
-
 
 .dsh-invest-manage-form {
   display: flex;
@@ -17103,17 +17098,6 @@ const CSS = `
   .dsh-invest-data-gap-bar>b{color:var(--dsw-alias-label-secondary);font-family:var(--dsh-invest-mono);font-size:9px;font-weight:500}
   @container dsh-invest (max-width: 600px){
     .dsh-invest-data-grid{grid-template-columns:minmax(0,1fr)}
-  }
-  .dsh-invest-session-targets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin-top:8px}
-  .dsh-invest-session-targets>div{min-width:0;padding:6px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-layer-1)}
-  .dsh-invest-session-targets span{display:block;color:var(--dsw-alias-label-tertiary);font-size:9px}
-  .dsh-invest-session-targets strong{display:block;overflow:hidden;margin-top:1px;font-size:11.5px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
-  .dsh-invest-session-empty{display:flex;flex-direction:column;gap:7px;align-items:flex-start;padding:10px 12px;border:1px dashed var(--dsw-alias-border-l2);border-radius:9px}
-  .dsh-invest-session-empty strong{font-size:11.5px;font-weight:600}
-  .dsh-invest-session-open-simulator{height:26px;padding:0 10px;border:0;border-radius:6px;background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-on-color);font-size:10px;cursor:pointer}
-  .dsh-invest-session-open-simulator:hover{opacity:.9}
-  @container dsh-invest (max-width: 600px){
-    .dsh-invest-session-targets{grid-template-columns:repeat(2,minmax(0,1fr))}
   }
 /* ── 标的搜索(核心自有弹窗;行为与 Vela 的 SymbolPicker 对等) ───────── */
 

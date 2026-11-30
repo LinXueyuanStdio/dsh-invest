@@ -86,6 +86,55 @@ export function PathLabel({ path, className, ...attributes }: {
   return createElement('span', { ...attributes, className, title: path }, path);
 }
 
+/**
+ * 宿主 `SegmentedControl` 的最小替身：tablist + `role="tab"` + `aria-selected`。
+ *
+ * 指示器位移、方向键行走、`id-<value>` 与面板 id 的配对属于上游；替身保留 tab 的
+ * 可访问语义与「点已选中的那一段不回调」这条契约，用例只据此断言选中态。
+ */
+export function SegmentedControl<Value extends string>({ id, value, options, onChange, label, disabled = false, className }: {
+  readonly id: string;
+  readonly value: Value;
+  readonly options: readonly { readonly value: Value; readonly label: string; readonly disabled?: boolean; readonly title?: string }[];
+  readonly onChange: (next: Value) => void;
+  readonly label: string;
+  readonly disabled?: boolean;
+  readonly className?: string;
+}) {
+  return createElement('div', { role: 'tablist', 'aria-label': label, className },
+    options.map((option) => createElement('button', {
+      key: option.value,
+      type: 'button',
+      role: 'tab',
+      id: `${id}-${option.value}`,
+      'aria-controls': `${id}-${option.value}-panel`,
+      'aria-selected': option.value === value,
+      tabIndex: option.value === value ? 0 : -1,
+      disabled: disabled || option.disabled === true,
+      ...(option.title === undefined ? {} : { title: option.title }),
+      onClick: () => { if (option.value !== value) onChange(option.value); },
+    }, option.label)));
+}
+
+/** 宿主 `Checkbox` 的最小替身：label 包住原生 checkbox（点击文字即切换）。 */
+export function Checkbox({ checked, onChange, label, disabled = false, title, className }: {
+  readonly checked: boolean;
+  readonly onChange: (next: boolean) => void;
+  readonly label: string;
+  readonly disabled?: boolean;
+  readonly title?: string | undefined;
+  readonly className?: string | undefined;
+}) {
+  return createElement('label', { className, ...(title === undefined ? {} : { title }) },
+    createElement('input', {
+      type: 'checkbox',
+      checked,
+      disabled,
+      onChange: (event: { target: { checked: boolean } }) => { onChange(event.target.checked); },
+    }),
+    createElement('span', null, label));
+}
+
 /** 宿主 `Button` 的最小替身：原生 button + variant/size 数据属性。 */
 export const Button = forwardRef<HTMLButtonElement, {
   readonly variant?: 'primary' | 'ghost' | 'outline' | 'toolbar';
