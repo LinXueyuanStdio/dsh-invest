@@ -33,11 +33,8 @@ function api(executorSessions: readonly ExecutorSession[] = [executorSession(), 
     async listTriggers() { return []; },
     async listTriggerStates() { return []; },
     async openOrders() { return []; },
-    // 面包屑的 inbox 徽标每次读状态都跟着读一次审批。
-    async listApprovals() { return []; },
     // 管理页用它补「从未下载过」的执行器行。
     async listExecutors() { return []; },
-    async readAudit() { return []; },
   } as unknown as TradingApi;
 }
 
@@ -309,35 +306,8 @@ describe('TradingWorkspacePage', () => {
     expect(view.query('.dsh-invest-strategy-detail')).not.toBeNull();
     await flush(() => { (view.query('[data-testid="detail-session-r1"]') as HTMLButtonElement).click(); });
     expect(pages.stack().some((entry) => entry.kind === EXECUTOR_SESSION_PAGE)).toBe(true);
-    // 待审批与审计的入口在面包屑末尾(工作区级),不在右侧动作区。
-    expect(view.query('[data-testid="trading-inbox"]')).not.toBeNull();
     // 手工下单只剩执行会话 dock 一个入口;Header 不再放第二个按钮/抽屉。
     expect(view.query('[data-testid="trading-manual-order"]')).toBeNull();
-    view.unmount();
-  });
-
-  test('the inbox badge counts pending approvals and opens the audit dialog', async () => {
-    /*
-     * 待审批与审计是工作区级的:徽标在面包屑末尾,内容是 portal 到 body 的对话框。
-     * 这里钉「计数真的来自 listApprovals」与「点开真的画出对话框」两条接线。
-     */
-    const client = api();
-    client.listApprovals = async () => [{
-      id: 'ap1', executorSessionId: 'r1', summary: 'BTC/USDT Buy 0.001',
-      order: { executorSessionId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 0.001, type: 'limit', limitPrice: 10000 },
-      createdAt: 1, status: 'pending', expiresAt: Date.now() + 60_000,
-    }];
-    client.readAudit = async () => [{ type: 'account.created', accountId: 'a1' }];
-    const view = mount(<TradingWorkspacePage t={t} api={client} />);
-    await flush(() => {});
-    await flush(() => {});
-    expect(view.query('.dsh-invest-workspace-inbox-count')?.textContent).toBe('1');
-
-    await flush(() => { (view.query('[data-testid="trading-inbox"]') as HTMLButtonElement).click(); });
-    const dialog = document.body.querySelector('.dsh-invest-activity-dialog');
-    expect(dialog).not.toBeNull();
-    expect(dialog?.textContent).toContain('BTC/USDT Buy 0.001');
-    expect(dialog?.textContent).toContain('account.created');
     view.unmount();
   });
 
@@ -388,7 +358,6 @@ describe('TradingWorkspacePage', () => {
     await flush(() => {});
     await flush(() => { (view.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
     await flush(() => { (view.query('[data-testid="trading-session-strategy"]') as HTMLButtonElement).click(); });
-    await flush(() => { (document.body.querySelector('[data-mode="live"]') as HTMLButtonElement).click(); });
     await flush(() => { (document.body.querySelector('.dsh-invest-session-start') as HTMLButtonElement).click(); });
     await flush(() => {});
     expect(posts).toHaveLength(1);
@@ -409,7 +378,7 @@ describe('TradingWorkspacePage', () => {
     // 回归:列表页没有「当前策略」,旧代码 `setBacktest(strategy!.id)` 会在这里抛错。
     await flush(() => { (view.query('[data-testid="strategy-session-main"]') as HTMLButtonElement).click(); });
     expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
-    await flush(() => { (document.body.querySelector('.dsh-invest-backtest-card header button') as HTMLButtonElement).click(); });
+    await flush(() => { ([...document.body.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((item) => item.textContent === 'trading.session.cancel') as HTMLButtonElement).click(); });
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
     view.unmount();
   });
@@ -531,17 +500,6 @@ describe('TradingWorkspacePage', () => {
 });
 
 describe('TradingWorkspacePage / 对话框接线', () => {
-  test('the executorSession page inbox opens the activity dialog', async () => {
-    const view = mount(<TradingWorkspacePage t={t} api={api()} />);
-    await flush(() => {});
-    await flush(() => { (view.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
-    await flush(() => { (view.query('[data-testid="detail-session-r1"]') as HTMLButtonElement).click(); });
-    await flush(() => { (view.query('[data-testid="trading-inbox"]') as HTMLButtonElement).click(); });
-    expect(document.body.querySelector('.dsh-invest-activity-dialog')).not.toBeNull();
-    view.unmount();
-    document.body.innerHTML = '';
-  });
-
   test('the wizard can open the settings dialog and closing it keeps the wizard state', async () => {
     const settingsApi = {
       async read() { return DEFAULT_SETTINGS; },

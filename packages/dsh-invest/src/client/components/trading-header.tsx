@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react';
-import { Check, ChevronDown, Database, Inbox, Pencil, Play, Plus, Search } from 'lucide-react';
+import { Check, ChevronDown, Database, Pencil, Play, Plus, Search } from 'lucide-react';
 import { Menu, MenuItemButton } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { ExecutorSession } from '../../shared/trading/index.ts';
 import { pluralKey, type Translate } from '../i18n.ts';
@@ -33,7 +33,7 @@ function matchesMenuQuery(needle: string, parts: readonly string[]): boolean {
 
 /** Header 向右发出的动作;页面负责解释它。 */
 export type TradingHeaderAction =
-  | 'new-strategy' | 'edit-strategy' | 'session-strategy' | 'activity' | 'downloads';
+  | 'new-strategy' | 'edit-strategy' | 'session-strategy' | 'downloads';
 
 /** Header 入参。 */
 export interface TradingHeaderProps {
@@ -46,12 +46,6 @@ export interface TradingHeaderProps {
   readonly onAction: (action: TradingHeaderAction) => void;
   /** 下载入口的引用:从下载页返回后由页面把焦点还回来。 */
   readonly downloadsButtonRef?: Ref<HTMLButtonElement>;
-  /**
-   * 待处理审批数(工作区级,跨 Executor Session)。
-   *
-   * 徽标读的是它;没有待办时不画数字,但按钮仍在 —— 审计也在这个入口里。
-   */
-  readonly pendingApprovals?: number;
 }
 
 /** 长列表下拉顶部的过滤框。 */
@@ -110,7 +104,7 @@ function MenuSearch({ label, value, onChange }: {
  * @param props - 见 {@link TradingHeaderProps}。
  * @returns 单行 Header。
  */
-export function TradingHeader({ t, view, strategies, strategy, executorSession, onNavigate, onAction, downloadsButtonRef, pendingApprovals = 0 }: TradingHeaderProps): ReactElement {
+export function TradingHeader({ t, view, strategies, strategy, executorSession, onNavigate, onAction, downloadsButtonRef }: TradingHeaderProps): ReactElement {
   const [open, setOpen] = useState<'strategy' | 'session' | undefined>(undefined);
   const strategySegment = useRef<HTMLButtonElement | null>(null);
   const sessionSegment = useRef<HTMLButtonElement | null>(null);
@@ -176,9 +170,6 @@ export function TradingHeader({ t, view, strategies, strategy, executorSession, 
     </span>
   );
   const strategyName = strategy?.name ?? '—';
-  const inboxLabel = pendingApprovals > 0
-    ? t('trading.inbox.labelWithCount', { count: pendingApprovals })
-    : t('trading.inbox.label');
   return (
     <header className="dsh-invest-workspace-header">
       <nav className="dsh-invest-workspace-breadcrumb" aria-label={t('trading.breadcrumb')}>
@@ -323,21 +314,6 @@ export function TradingHeader({ t, view, strategies, strategy, executorSession, 
             </span>
           </>
         ) : null}
-        {/*
-          * 待审批与审计是**工作区级**的:入口挂在面包屑末尾,与当前停在哪个
-          * 策略/Executor Session 无关。徽标只在真有等待处理的审批时显示数字。
-          */}
-        <button
-          type="button"
-          className="dsh-invest-workspace-inbox"
-          data-testid="trading-inbox"
-          aria-label={inboxLabel}
-          title={inboxLabel}
-          onClick={() => { closeMenus(); onAction('activity'); }}
-        >
-          <Inbox size={13} aria-hidden="true" />
-          {pendingApprovals > 0 ? <span className="dsh-invest-workspace-inbox-count" aria-hidden="true">{pendingApprovals}</span> : null}
-        </button>
       </nav>
       <div className="dsh-invest-workspace-actions">
         {/*

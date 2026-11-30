@@ -190,8 +190,7 @@ describe('installVelaExtensions', () => {
 
     const orderBody = document.createElement('div');
     byId(VELA_PANELS.orders)!.mount(ctx, orderBody, {});
-    const submit = orderBody.querySelector<HTMLButtonElement>('[data-testid="order-panel-submit"]')!;
-    expect(submit.disabled).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(orderBody.textContent).toContain('交易服务不可用');
 
     const pineBody = document.createElement('div');
@@ -300,6 +299,7 @@ describe('installVelaExtensions', () => {
     inactive.replay.state.active = false;
     const order = document.createElement('div');
     byId(VELA_PANELS.orders)!.mount(inactive.ctx, order, {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(order.textContent).toContain('交易服务不可用');
   });
 
@@ -423,6 +423,7 @@ describe('installVelaExtensions', () => {
     orderCtx.replay.state.active = true;
     const order = document.createElement('div');
     captured.panels.find((p) => p.id === VELA_PANELS.orders)!.mount(orderCtx.ctx, order, {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(order.textContent).toContain('回放中不能下单。');
   });
 

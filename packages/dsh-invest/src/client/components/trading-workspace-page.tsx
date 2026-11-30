@@ -19,12 +19,11 @@ import { getShell } from '../shell.ts';
 import { reportToHost } from '../diagnostics.ts';
 import { getRequestWorkspace, getSessionId, subscribeSessionId, subscribeWorkspace, withSessionHeader } from '../session.ts';
 import { createDownloadsApi, type DownloadsApi, type InstallationView } from '../downloads-api.ts';
-import type { ExecutorPageInfo, ExecutorPageOptions, PendingApproval, TradingApi, TradingState } from '../trading-api.ts';
+import type { ExecutorPageInfo, ExecutorPageOptions, TradingApi, TradingState } from '../trading-api.ts';
 import { useExecutorPager } from '../executor-pager.ts';
 import type { InvestPagesApi } from '../invest/pages.ts';
 import { EXECUTOR_SESSION_PAGE, executorSessionPageTitle, type ExecutorSessionPageParams } from '../pages/executor-session-page.tsx';
 import { listStrategies, resolveView, type TradingWorkspaceView } from '../trading-workspace.ts';
-import { ActivityDialog } from './activity-dialog.tsx';
 import { ExecutorSessionLauncher } from './session-launcher.tsx';
 import { StrategyManage } from './strategy-manage.tsx';
 import { StrategyDetail } from './strategy-detail.tsx';
@@ -284,12 +283,6 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   /** 从下载页返回时，等 Header 重新挂载后再还焦点。 */
   const restoreDownloadsFocus = useRef(false);
   /*
-   * 待审批与审计是**工作区级**的:它们不属于某个 Executor Session,所以入口是 Header 面包屑
-   * 末尾的 inbox(带待处理计数),内容在对话框里。这里只持开关与计数。
-   */
-  const [activityOpen, setActivityOpen] = useState(false);
-  const [pendingApprovals, setPendingApprovals] = useState(0);
-  /*
    * 是否已经有过一次「可信」的加载。重启之后 host 的策略投影可能还没把 Executor Session
    * 装进 strategies，此时用 `resolveView` 判「这个 Executor Session 不存在」会把它降级成
    * 列表 —— 而紧接着的 persist 会把列表写回 localStorage，用户记住的路径就
@@ -362,17 +355,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
         return undefined;
       }
       try {
-        /*
-         * 审批计数与状态同一轮读:徽标是「现在有几条要我处理」,不能等下一次
-         * 手动刷新。审批读失败只让徽标停在上一轮,不该把整页压成错误。
-         */
-        const readApprovals = client.listApprovals;
-        const [next, approvals] = await Promise.all([
-          client.readState(),
-          readApprovals === undefined
-            ? Promise.resolve([] as readonly PendingApproval[])
-            : readApprovals.call(client).catch(() => [] as readonly PendingApproval[]),
-        ]);
+        const next = await client.readState();
         // 会话/工作区在请求途中变了:旧响应不能盖掉新会话的状态,立刻补一轮。
         if (seq !== loadSeq.current) return undefined;
         const currentKey = `${getSessionId() ?? ''}|${getRequestWorkspace() ?? ''}`;
@@ -398,7 +381,6 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
               return { kind: 'list' };
             });
             setState(next);
-            setPendingApprovals(approvals.filter((entry) => entry.status === 'pending').length);
             setError(undefined);
             if (emptyRetryTimer.current !== undefined) window.clearTimeout(emptyRetryTimer.current);
             const delay = Math.min(150 * 2 ** (emptyRetries.current - 1), 1_000);
@@ -422,7 +404,6 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           // 首次：只把「因空投影而暂存的路径」放回来，不因为没找到 Executor Session 就降级。
           if (saved !== undefined) setView(saved);
         }
-        setPendingApprovals(approvals.filter((entry) => entry.status === 'pending').length);
         setError(undefined);
         return next;
       } catch (caught) {
@@ -751,7 +732,6 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     if (action === 'session-strategy') setBacktest(strategy?.id);
     if (action === 'edit-strategy') setEditing(strategy?.id);
     if (action === 'new-strategy') openWizard();
-    if (action === 'activity') setActivityOpen(true);
   };
 
   /*
@@ -784,7 +764,6 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
       view={displayView}
       strategies={strategies}
       {...(strategy === undefined ? {} : { strategy })}
-      pendingApprovals={pendingApprovals}
       downloadsButtonRef={downloadsButton}
       onNavigate={(next) => {
         setSimulatorOpen(false);
@@ -794,20 +773,6 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
         setView(resolved);
       }}
       onAction={onHeaderAction}
-    />
-  );
-
-  /*
-   * 三个分支共用同一份对话框 jsx(宿主 `Modal` 会 portal 到 body,挂在哪个根下都不影响落点)。
-   * 审批一旦处理,重读本页状态(徽标)。
-   */
-  const activityDialog = (
-    <ActivityDialog
-      t={t}
-      open={activityOpen}
-      onClose={() => { setActivityOpen(false); }}
-      onChanged={() => { void load(); }}
-      {...(client === undefined ? {} : { api: client })}
     />
   );
 
@@ -839,7 +804,6 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           {...(client === undefined ? {} : { onNewStrategy: () => { setLegacy(false); openWizard(); } })}
         />
       </div>
-      {activityDialog}
       </>
     );
   }
@@ -876,7 +840,6 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           />
         )}
       </div>
-      {activityDialog}
       </>
     );
   }
@@ -994,7 +957,6 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
         );
       })()}
     </div>
-    {activityDialog}
     </>
   );
 }

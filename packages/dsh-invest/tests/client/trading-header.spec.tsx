@@ -187,30 +187,8 @@ describe('TradingHeader', () => {
       const session = { ...executorSession, execution } as typeof executorSession;
       const view = mount(<TradingHeader t={t} view={{ kind: 'session', strategyId: 'main', executorSessionId: 'r1' }} strategies={[strategy]} strategy={strategy} executorSession={session} onNavigate={vi.fn()} onAction={vi.fn()} />);
       expect(view.query('[data-testid="trading-manual-order"]')).toBeNull();
-      // 待审批与审计仍然可达:它属于工作区,不属于这个 Executor Session。
-      expect(view.query('[data-testid="trading-inbox"]')).not.toBeNull();
       view.unmount();
     }
   });
 
-  test('the inbox sits at the end of the breadcrumb and carries the pending count', () => {
-    const onAction = vi.fn();
-    const view = mount(<TradingHeader t={t} view={{ kind: 'list' }} strategies={[strategy]} pendingApprovals={2} onNavigate={vi.fn()} onAction={onAction} />);
-    const inbox = view.query('[data-testid="trading-inbox"]') as HTMLButtonElement;
-    // 面包屑末尾,不是右侧动作区:入口与「当前在哪」同一条线。
-    expect(inbox.closest('nav')).not.toBeNull();
-    expect(view.query('.dsh-invest-workspace-inbox-count')?.textContent).toBe('2');
-    expect(inbox.getAttribute('aria-label')).toBe('trading.inbox.labelWithCount');
-    inbox.click();
-    expect(onAction).toHaveBeenCalledWith('activity');
-    view.unmount();
-  });
-
-  test('an empty inbox keeps the button but drops the badge', () => {
-    const view = mount(<TradingHeader t={t} view={{ kind: 'list' }} strategies={[strategy]} onNavigate={vi.fn()} onAction={vi.fn()} />);
-    const inbox = view.query('[data-testid="trading-inbox"]') as HTMLButtonElement;
-    expect(inbox.getAttribute('aria-label')).toBe('trading.inbox.label');
-    expect(view.query('.dsh-invest-workspace-inbox-count')).toBeNull();
-    view.unmount();
-  });
 });
