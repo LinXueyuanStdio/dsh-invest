@@ -6,6 +6,7 @@
 export const HTTP_ROUTE_INDEX = [
   "GET /dsh-invest",
   "GET /dsh-invest/health",
+  "GET /dsh-invest/runtime",
   "GET /dsh-invest/stages",
   "GET /dsh-invest/telemetry",
   "POST /dsh-invest/client-log",

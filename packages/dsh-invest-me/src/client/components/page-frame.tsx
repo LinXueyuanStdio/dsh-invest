@@ -16,19 +16,33 @@ export function MePageContent({ children }: { readonly children?: ReactNode }): 
 
 /**
  * 一行「标签 + 值 + 可选动作」。
- * @param props - 标签、值、可选动作。
+ * @param props - 标签、值、备注与可选动作。
  * @returns 字段。
  */
 export function MeField(props: {
   readonly label: string;
   readonly children?: ReactNode;
   readonly action?: ReactNode;
+  /** 值下面的一行小字(单位、负载、注册面)。 */
+  readonly note?: ReactNode;
+  /** 稳定锚点,给 e2e/诊断定位用。 */
+  readonly field?: string;
 }): ReactElement {
   return createElement(
     'div',
-    { className: 'dsh-invest-me-field' },
+    {
+      className: 'dsh-invest-me-field',
+      ...(props.field === undefined ? {} : { 'data-field': props.field }),
+    },
     createElement('span', { className: 'dsh-invest-me-label' }, props.label),
-    createElement('span', { className: 'dsh-invest-me-value' }, props.children),
+    createElement(
+      'span',
+      { className: 'dsh-invest-me-value' },
+      createElement('span', { className: 'dsh-invest-me-value-main' }, props.children),
+      props.note === undefined
+        ? null
+        : createElement('span', { className: 'dsh-invest-me-value-note' }, props.note),
+    ),
     props.action === undefined
       ? null
       : createElement('span', { className: 'dsh-invest-me-field-action' }, props.action),
