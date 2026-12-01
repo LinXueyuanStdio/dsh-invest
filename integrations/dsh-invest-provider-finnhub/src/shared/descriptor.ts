@@ -31,6 +31,9 @@ export const PAGE_SIZE = 5000;
 /** 一次报价读取最多扇出多少只：`/quote` 一次只收一个 symbol。 */
 export const QUOTE_BATCH = 50;
 
+/** 三个套餐档位的每分钟请求预算（Finnhub 免费 60 / Basic 150 / Premium 300）。 */
+export const PLAN_BUDGET = { free: 60, basic: 150, premium: 300 } as const;
+
 /** 免费档 60 次/分钟；包内闸最多等 5 秒。 */
 export const GATE_LIMIT = 60;
 export const GATE_WINDOW_MS = 60_000;

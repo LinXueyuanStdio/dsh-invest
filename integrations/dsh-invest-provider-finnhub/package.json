@@ -42,6 +42,7 @@
     "prepublishOnly": "pnpm run check:all"
   },
   "peerDependencies": {
+    "@deepseek-ai/schemastery": "^3.18.2",
     "dsh-invest": "workspace:^"
   },
   "devDependencies": {
@@ -49,7 +50,8 @@
     "dsh-invest": "workspace:*",
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2",
-    "vitest": "^3.2.4"
+    "vitest": "^3.2.4",
+    "@deepseek-ai/schemastery": "^3.18.4"
   },
   "keywords": [
     "dsh",

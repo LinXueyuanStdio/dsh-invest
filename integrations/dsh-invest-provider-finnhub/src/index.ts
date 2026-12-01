@@ -12,20 +12,23 @@
  */
 
 import type { InvestHostCtx } from 'dsh-invest';
+import { readPlan, type ConfigInput } from './config.ts';
 import type { FinnhubAuthOptions } from './host/auth.ts';
 import { finnhubDatasets } from './host/datasets/index.ts';
 import { createTokenGate } from './host/gate.ts';
 import { registerProviderConfig } from './host/provider-config.ts';
-import { GATE_LIMIT, GATE_WAIT_MS, GATE_WINDOW_MS, PLUGIN_NAME } from './shared/descriptor.ts';
+import { GATE_WAIT_MS, GATE_WINDOW_MS, PLAN_BUDGET, PLUGIN_NAME } from './shared/descriptor.ts';
 import { finnhubManifests } from './shared/manifest.ts';
 
-/** 免费档 60 次/分钟；目录、翻页与报价扇出共用这一个闸。 */
-const gate = createTokenGate({
-  limit: GATE_LIMIT,
-  windowMs: GATE_WINDOW_MS,
-  waitMs: GATE_WAIT_MS,
-  now: () => Date.now(),
-});
+/** 目录、翻页与报价扇出共用同一个闸；额度按注册期读取的套餐档决定。 */
+function gateOf(plan: keyof typeof PLAN_BUDGET): ReturnType<typeof createTokenGate> {
+  return createTokenGate({
+    limit: PLAN_BUDGET[plan],
+    windowMs: GATE_WINDOW_MS,
+    waitMs: GATE_WAIT_MS,
+    now: () => Date.now(),
+  });
+}
 
 /** 本次 apply 的 logger；宿主没提供时退回 console 后备。 */
 function logOf(ctx: unknown, name: string): { warn(message: string): void; info(message: string): void } {
@@ -47,6 +50,9 @@ function logOf(ctx: unknown, name: string): { warn(message: string): void; info(
 /** 插件名（宿主 loader 诊断用）。 */
 export const name = PLUGIN_NAME;
 
+export { Config, readPlan } from './config.ts';
+export type { ConfigInput, FinnhubPlan } from './config.ts';
+
 /** 行情、详情与 dataset 都挂在 `ctx.invest` 上。 */
 export const inject = ['invest'];
 
@@ -54,8 +60,10 @@ export const inject = ['invest'];
  * 插件入口。
  * @param ctx - 宿主插件 context。
  */
-export function apply(ctx: InvestHostCtx): void {
+export function apply(ctx: InvestHostCtx, config?: ConfigInput): void {
   const log = logOf(ctx, PLUGIN_NAME);
+  const plan = readPlan(config);
+  const gate = gateOf(plan);
   const auth: FinnhubAuthOptions = {
     credentials: () => ctx.invest.credentials,
     environment: () => process.env,
@@ -80,5 +88,5 @@ export function apply(ctx: InvestHostCtx): void {
 
   registerProviderConfig(ctx, (message) => log.warn(message));
 
-  log.info('数据源 finnhub 已注册（Key: FINNHUB_API_KEY；免费档 60 次/分，K 线需要付费档）');
+  log.info(`数据源 finnhub 已注册（Key: FINNHUB_API_KEY；配额档 ${plan}，${PLAN_BUDGET[plan]} 次/分；K 线需要付费档）`);
 }
