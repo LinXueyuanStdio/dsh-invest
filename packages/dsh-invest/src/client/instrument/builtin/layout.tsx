@@ -10,7 +10,39 @@
 import { createElement, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { copy } from '../../detail-model.ts';
 import { formatAmount, formatPercent, formatPrice, formatVolume } from '../../detail-format.ts';
-import type { InstrumentDetailTemplateProps } from '../types.ts';
+import { useDetailQuote } from '../quote-source.tsx';
+import type { DetailContext, InstrumentDetailTemplateProps } from '../types.ts';
+
+/** 报价块：大价格 + 六项 facts；ticker 帧只重渲染它自己。 */
+function QuoteBlock(props: { readonly ctx: DetailContext; readonly facts: ReactNode }): ReactNode {
+  const { ctx, facts } = props;
+  const quote = useDetailQuote(ctx);
+  const price = quote?.price;
+  const changePct = quote?.changePct;
+  const tone = changePct === undefined ? '' : changePct >= 0 ? 'is-up' : 'is-down';
+  const items = quote === undefined
+    ? []
+    : [
+      { key: 'open', label: copy(ctx.locale, '今开', 'Open'), value: formatPrice(quote.open) },
+      { key: 'high', label: copy(ctx.locale, '最高', 'High'), value: formatPrice(quote.high) },
+      { key: 'low', label: copy(ctx.locale, '最低', 'Low'), value: formatPrice(quote.low) },
+      { key: 'prevClose', label: copy(ctx.locale, '昨收', 'Prev close'), value: formatPrice(quote.prevClose) },
+      { key: 'volume', label: copy(ctx.locale, '成交量', 'Volume'), value: formatVolume(quote.volume) },
+      { key: 'turnover', label: copy(ctx.locale, '成交额', 'Turnover'), value: formatAmount(quote.amount) },
+    ];
+  return createElement('div', { className: 'dsh-invest-instrument-quote' },
+    createElement('div', {
+      className: `dsh-invest-instrument-price ${tone}`,
+      'data-testid': 'instrument-detail-price',
+    },
+    createElement('strong', null, price === undefined ? '—' : formatPrice(price)),
+    createElement('span', null, formatPercent(changePct))),
+    createElement('dl', { className: 'dsh-invest-instrument-facts', 'data-testid': 'instrument-detail-facts' },
+      items.map((fact) => createElement('div', { className: 'dsh-invest-instrument-fact', key: fact.key },
+        createElement('dt', null, fact.label),
+        createElement('dd', null, fact.value))),
+      facts));
+}
 
 /**
  * 标准布局。
@@ -26,20 +58,6 @@ export function StandardLayout(props: InstrumentDetailTemplateProps): ReactNode 
     const timer = setTimeout(() => { setSlide(undefined); }, 220);
     return () => { clearTimeout(timer); };
   }, [slide]);
-  const quote = ctx.quote;
-  const price = quote?.price ?? state.quoteHint?.price;
-  const changePct = quote?.changePct ?? state.quoteHint?.changePct;
-  const tone = changePct === undefined ? '' : changePct >= 0 ? 'is-up' : 'is-down';
-  const facts = quote === undefined
-    ? []
-    : [
-      { key: 'open', label: copy(ctx.locale, '今开', 'Open'), value: formatPrice(quote.open) },
-      { key: 'high', label: copy(ctx.locale, '最高', 'High'), value: formatPrice(quote.high) },
-      { key: 'low', label: copy(ctx.locale, '最低', 'Low'), value: formatPrice(quote.low) },
-      { key: 'prevClose', label: copy(ctx.locale, '昨收', 'Prev close'), value: formatPrice(quote.prevClose) },
-      { key: 'volume', label: copy(ctx.locale, '成交量', 'Volume'), value: formatVolume(quote.volume) },
-      { key: 'turnover', label: copy(ctx.locale, '成交额', 'Turnover'), value: formatAmount(quote.amount) },
-    ];
   const style = {
     ...(ctx.colors.up === undefined ? {} : { '--dsh-detail-up': ctx.colors.up }),
     ...(ctx.colors.down === undefined ? {} : { '--dsh-detail-down': ctx.colors.down }),
@@ -57,18 +75,7 @@ export function StandardLayout(props: InstrumentDetailTemplateProps): ReactNode 
     className: 'dsh-invest-instrument-scroll',
     'data-testid': 'instrument-detail-scroll',
   },
-  createElement('div', { className: 'dsh-invest-instrument-quote' },
-    createElement('div', {
-      className: `dsh-invest-instrument-price ${tone}`,
-      'data-testid': 'instrument-detail-price',
-    },
-    createElement('strong', null, price === undefined ? '—' : formatPrice(price)),
-    createElement('span', null, formatPercent(changePct))),
-    createElement('dl', { className: 'dsh-invest-instrument-facts', 'data-testid': 'instrument-detail-facts' },
-      facts.map((fact) => createElement('div', { className: 'dsh-invest-instrument-fact', key: fact.key },
-        createElement('dt', null, fact.label),
-        createElement('dd', null, fact.value))),
-      slots.facts())),
+  createElement(QuoteBlock, { ctx, facts: slots.facts() }),
   ctx.chrome.chart !== false
     ? createElement('div', { className: 'dsh-invest-instrument-chart-block' },
       createElement('div', { className: 'dsh-invest-instrument-chart-stage-wrap' },

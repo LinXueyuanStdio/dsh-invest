@@ -28,6 +28,7 @@ import { createSlotRegistry, createTemplateRegistry } from '../../src/client/ins
 import type {
   DetailContext,
   DetailHeaderParts,
+  DetailQuote,
   InstrumentDetailSnapshot,
   InstrumentDetailTemplateSlots,
   InstrumentDetailTemplateProps,
@@ -190,6 +191,44 @@ describe('StandardLayout', () => {
       body.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 160, clientY: 422 }));
     });
     expect(ctx.setTab).toHaveBeenCalledWith('core:news');
+    view.unmount();
+  });
+
+  test('报价变化只更新报价块，不重建正文', async () => {
+    let quote: DetailQuote | undefined = {
+      price: 100,
+      changePct: 1,
+      open: 99,
+      high: 101,
+      low: 98,
+      prevClose: 98.5,
+      volume: 1_000,
+      amount: 2_000,
+    };
+    const listeners = new Set<() => void>();
+    const ctx = context();
+    Object.defineProperty(ctx, 'quote', { get: () => quote });
+    Object.defineProperty(ctx, 'subscribeQuote', {
+      value: (listener: () => void) => {
+        listeners.add(listener);
+        return () => { listeners.delete(listener); };
+      },
+    });
+    const body = vi.fn(() => createElement('div', { 'data-testid': 'slot-body' }, 'body'));
+    const view = mount(createElement(StandardLayout, {
+      ctx,
+      state: snapshot(),
+      controller: {} as never,
+      slots: { ...slots(), tabBody: body },
+    }));
+    expect(view.query('[data-testid="instrument-detail-price"]')?.textContent).toContain('100.00');
+    const renders = body.mock.calls.length;
+    await flush(() => {
+      quote = { price: 200, changePct: 2 };
+      for (const listener of [...listeners]) listener();
+    });
+    expect(view.query('[data-testid="instrument-detail-price"]')?.textContent).toContain('200.00');
+    expect(body).toHaveBeenCalledTimes(renders);
     view.unmount();
   });
 

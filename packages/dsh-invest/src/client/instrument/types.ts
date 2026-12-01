@@ -249,6 +249,11 @@ export interface DetailContext {
   readonly quoteHint?: QuoteHint;
   /** 当前报价（ticker 投影）；未就绪时缺席，界面退回 quoteHint。 */
   readonly quote?: DetailQuote;
+  /**
+   * 订阅报价变化。`quote` 是读取时求值的，读它不会触发重渲染；要跟着 ticker
+   * 更新必须用这条订阅（核心 header 价与报价块都这么做），正文不要订阅。
+   */
+  readonly subscribeQuote?: (listener: () => void) => () => void;
   readonly chrome: {
     readonly back: boolean;
     readonly search: boolean;

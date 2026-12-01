@@ -93,6 +93,10 @@
 
 ### Changed
 
+- **详情正文不再跟着 ticker 帧重渲染**：header 价与报价块各自订阅报价槽，盘口与简况
+  只在自身数据变化时重建；槽按值去重，同一帧不重复通知。视图本身也做了 memo，外层
+  页面重渲染不会带着整棵详情树。插件若在正文里展示实时报价，改用 `ctx.subscribeQuote`
+  （`ctx.quote` 仍是读取时的最新值）。
 - **详情场景按 section × 平面拆开**：场景 id 从 `detail:news` 变成
   `detail:news:stock:cn` / `detail:news:crypto:spot` 这类带平面的形式；候选 id 从
   `<venue>:detail` 变成 `<venue>:<section>`（`eastmoney.sh.stock:news` /
