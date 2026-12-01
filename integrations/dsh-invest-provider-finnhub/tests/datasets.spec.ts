@@ -3,14 +3,13 @@ import type { DatasetReadContext } from 'dsh-invest';
 import {
   DatasetError,
   classifyDatasetError,
-  earningsRowsOf,
-  finnhubDatasets,
-  insiderRowsOf,
-  limitOf,
-  metricFieldsOf,
-  recommendationRowsOf,
-  tickerOf,
-} from '../src/host/datasets.ts';
+  limitParam,
+  symbolParam,
+} from '../src/host/datasets/factory.ts';
+import { finnhubDatasets } from '../src/host/datasets/index.ts';
+import { earningsRowsOf, recommendationRowsOf } from '../src/host/datasets/financials.ts';
+import { insiderRowsOf } from '../src/host/datasets/ownership.ts';
+import { metricFieldsOf } from '../src/host/datasets/company.ts';
 import { envAuth, openGate, portOf } from './helpers.ts';
 
 const BASE = 'https://example.test/api/v1';
@@ -27,18 +26,18 @@ const ctxOf = (params: Record<string, unknown>, port: DatasetReadContext['port']
 
 describe('参数校验', () => {
   it('ticker 归一、别名 symbol 也认、坏代码是 bad-args', () => {
-    expect(tickerOf({ ticker: 'fin:aapl' })).toBe('AAPL');
-    expect(tickerOf({ symbol: 'brk.b' })).toBe('BRK.B');
-    expect(() => tickerOf({ ticker: '600519' })).toThrow(DatasetError);
-    expect(() => tickerOf({})).toThrow(/ticker/);
+    expect(symbolParam({ ticker: 'fin:aapl' }, 'stock')).toBe('AAPL');
+    expect(symbolParam({ symbol: 'brk.b' }, 'stock')).toBe('BRK.B');
+    expect(() => symbolParam({ ticker: '600519' }, 'stock')).toThrow(DatasetError);
+    expect(() => symbolParam({}, 'stock')).toThrow(/ticker/);
   });
 
   it('limit 只收范围内的整数', () => {
-    expect(limitOf({}, 4, 20)).toBe(4);
-    expect(limitOf({ limit: 10 }, 4, 20)).toBe(10);
-    expect(() => limitOf({ limit: 0 }, 4, 20)).toThrow(/limit/);
-    expect(() => limitOf({ limit: 21 }, 4, 20)).toThrow(/limit/);
-    expect(() => limitOf({ limit: 1.5 }, 4, 20)).toThrow(/limit/);
+    expect(limitParam({}, 4, 20)).toBe(4);
+    expect(limitParam({ limit: 10 }, 4, 20)).toBe(10);
+    expect(() => limitParam({ limit: 0 }, 4, 20)).toThrow(/limit/);
+    expect(() => limitParam({ limit: 21 }, 4, 20)).toThrow(/limit/);
+    expect(() => limitParam({ limit: 1.5 }, 4, 20)).toThrow(/limit/);
   });
 });
 
@@ -86,10 +85,10 @@ describe('响应解析', () => {
 describe('dataset 面', () => {
   it('四个 id 与标题都在', () => {
     expect(datasets().map((one) => one.id)).toEqual([
+      'finnhub:company-metrics',
       'finnhub:earnings-surprises',
       'finnhub:recommendation',
       'finnhub:insider-transactions',
-      'finnhub:company-metrics',
     ]);
   });
 

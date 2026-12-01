@@ -57,10 +57,10 @@ describe('插件入口', () => {
     expect(h.venues[0]!.map((one) => one.id)).toEqual(['finnhub']);
     expect(h.venues[0]![0]!.plugin).toBe(name);
     expect(h.datasets[0]!.map((one) => one.id)).toEqual([
+      'finnhub:company-metrics',
       'finnhub:earnings-surprises',
       'finnhub:recommendation',
       'finnhub:insider-transactions',
-      'finnhub:company-metrics',
     ]);
     expect(h.datasets[0]!.every((one) => one.plugin === name)).toBe(true);
     expect(h.configs.map((one) => one.id)).toEqual(['finnhub']);

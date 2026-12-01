@@ -15,7 +15,11 @@ import type { TokenGate } from './gate.ts';
 /** 出站 JSON 读的最小面；`EgressPort.fetchJson` 与 `DetailPorts.fetchJson` 都满足它。 */
 export type FetchJsonLike = (
   url: string,
-  init?: { readonly headers?: Readonly<Record<string, string>> },
+  init?: {
+    readonly method?: string;
+    readonly headers?: Readonly<Record<string, string>>;
+    readonly body?: string;
+  },
 ) => Promise<{ readonly status: number; readonly body: unknown }>;
 
 /** 本包会折的失败种类。 */
@@ -53,6 +57,8 @@ export interface JsonRequestOptions {
   readonly url: string;
   readonly key: string;
   readonly gate?: TokenGate;
+  readonly method?: 'GET' | 'POST';
+  readonly body?: string;
 }
 
 /**
@@ -64,8 +70,14 @@ export interface JsonRequestOptions {
 export async function requestJson(options: JsonRequestOptions): Promise<unknown> {
   await options.gate?.take();
   let response: { readonly status: number; readonly body: unknown };
+  const headers: Record<string, string> = { ...tokenHeaders(options.key) };
+  if (options.body !== undefined) headers['content-type'] = 'application/json';
   try {
-    response = await options.fetch(options.url, { headers: tokenHeaders(options.key) });
+    response = await options.fetch(options.url, {
+      ...(options.method === undefined ? {} : { method: options.method }),
+      headers,
+      ...(options.body === undefined ? {} : { body: options.body }),
+    });
   } catch (error) {
     throw new FinnhubError(
       'upstream',
@@ -98,6 +110,8 @@ export async function callFinnhub(options: {
   readonly auth: FinnhubAuthOptions;
   readonly gate?: TokenGate;
   readonly supplied?: Readonly<Record<string, string>> | undefined;
+  readonly method?: 'GET' | 'POST';
+  readonly body?: string;
 }): Promise<unknown> {
   const key = await resolveKey({ ...options.auth, supplied: options.supplied });
   if (key === undefined) throw tokenlessError();
@@ -106,6 +120,8 @@ export async function callFinnhub(options: {
     url: options.url,
     key,
     ...(options.gate === undefined ? {} : { gate: options.gate }),
+    ...(options.method === undefined ? {} : { method: options.method }),
+    ...(options.body === undefined ? {} : { body: options.body }),
   });
 }
 
