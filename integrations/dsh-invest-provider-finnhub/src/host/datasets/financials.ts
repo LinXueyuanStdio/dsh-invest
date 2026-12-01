@@ -1,7 +1,7 @@
 /** 财报、一致预期与日历 dataset。 */
 
 import type { JsonDatasetSpec } from './factory.ts';
-import { limitParam, symbolParam } from './factory.ts';
+import { dateParam, limitParam, symbolParam, textParam } from './factory.ts';
 import { numberOf, recordOf, textOf } from '../parse.ts';
 
 /** 财报惊喜的一行。 */
@@ -90,6 +90,208 @@ export function recommendationRowsOf(body: unknown): readonly RecommendationRow[
   return rows;
 }
 
+
+const DAY = 86_400_000;
+
+function today(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function shift(day: string, deltaDays: number): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) + deltaDays * DAY).toISOString().slice(0, 10);
+}
+
+function windowOf(params: Readonly<Record<string, unknown>>, days: number): Readonly<Record<string, string>> {
+  const to = dateParam(params, 'to') ?? today();
+  return { from: dateParam(params, 'from') ?? shift(to, -days), to };
+}
+
+function forwardWindowOf(params: Readonly<Record<string, unknown>>, days: number): Readonly<Record<string, string>> {
+  const from = dateParam(params, 'from') ?? today();
+  return { from, to: dateParam(params, 'to') ?? shift(from, days) };
+}
+
+function dataRows(body: unknown, limit: number): { rows: readonly unknown[] } {
+  const data = recordOf(body)?.['data'];
+  return { rows: Array.isArray(data) ? data.slice(0, limit) : [] };
+}
+
+const financials: JsonDatasetSpec = {
+  id: 'finnhub:financials',
+  title: { zh: '财务报表', en: 'Financial statements' },
+  path: '/stock/financials',
+  symbol: 'stock',
+  params: {
+    ticker: { type: 'string', description: '美股代码' },
+    statement: { type: 'string', enum: ['bs', 'ic', 'cf'], description: '资产负债表 / 利润表 / 现金流' },
+    freq: { type: 'string', enum: ['annual', 'quarterly'], description: '年度 / 季度' },
+    preliminary: { type: 'boolean', description: '是否要快报' },
+  },
+  query: (params) => ({
+    symbol: symbolParam(params, 'stock'),
+    statement: textParam(params, 'statement', { required: true, maxLength: 4 })!,
+    freq: textParam(params, 'freq', { required: true, maxLength: 12 })!,
+    ...(params['preliminary'] === true ? { preliminary: 'true' } : {}),
+  }),
+};
+
+const financialsReported: JsonDatasetSpec = {
+  id: 'finnhub:financials-reported',
+  title: { zh: '原始财报', en: 'Financials as reported' },
+  path: '/stock/financials-reported',
+  symbol: 'stock',
+  params: {
+    ticker: { type: 'string', description: '美股代码' },
+    freq: { type: 'string', description: 'annual / quarterly，缺省 annual' },
+    from: { type: 'string', description: '起始日期，缺省 3 年前' },
+    to: { type: 'string', description: '结束日期，缺省今天' },
+  },
+  query: (params) => ({
+    symbol: symbolParam(params, 'stock'),
+    freq: textParam(params, 'freq', { maxLength: 12 }) ?? 'annual',
+    ...windowOf(params, 3 * 365),
+  }),
+  take: (body) => dataRows(body, 4),
+};
+
+const earningsCalendar: JsonDatasetSpec = {
+  id: 'finnhub:earnings-calendar',
+  title: { zh: '财报日历', en: 'Earnings calendar' },
+  path: '/calendar/earnings',
+  params: {
+    from: { type: 'string', description: '起始日期，缺省今天' },
+    to: { type: 'string', description: '结束日期，缺省 7 天后' },
+    ticker: { type: 'string', description: '只看一只标的' },
+    international: { type: 'boolean', description: '是否含国际市场' },
+  },
+  query: (params) => ({
+    ...forwardWindowOf(params, 7),
+    ...(textParam(params, 'ticker', { maxLength: 16 }) === undefined
+      ? {}
+      : { symbol: textParam(params, 'ticker', { maxLength: 16 })! }),
+    ...(params['international'] === true ? { international: 'true' } : {}),
+  }),
+};
+
+const ipoCalendar: JsonDatasetSpec = {
+  id: 'finnhub:ipo-calendar',
+  title: { zh: 'IPO 日历', en: 'IPO calendar' },
+  path: '/calendar/ipo',
+  params: {
+    from: { type: 'string', description: '起始日期 YYYY-MM-DD' },
+    to: { type: 'string', description: '结束日期 YYYY-MM-DD' },
+  },
+  query: (params) => ({
+    from: dateParam(params, 'from', { required: true })!,
+    to: dateParam(params, 'to', { required: true })!,
+  }),
+};
+
+const priceTarget: JsonDatasetSpec = {
+  id: 'finnhub:price-target',
+  title: { zh: '目标价', en: 'Price target' },
+  path: '/stock/price-target',
+  symbol: 'stock',
+  params: { ticker: { type: 'string', description: '美股代码' } },
+  query: (params) => ({ symbol: symbolParam(params, 'stock') }),
+};
+
+const priceTargetHistory: JsonDatasetSpec = {
+  id: 'finnhub:price-target-history',
+  title: { zh: '目标价历史', en: 'Price target history' },
+  path: '/stock/historical-price-target',
+  symbol: 'stock',
+  params: { ticker: { type: 'string', description: '美股代码' } },
+  query: (params) => ({ symbol: symbolParam(params, 'stock') }),
+};
+
+const upgradeDowngrade: JsonDatasetSpec = {
+  id: 'finnhub:upgrade-downgrade',
+  title: { zh: '评级调整', en: 'Upgrades and downgrades' },
+  path: '/stock/upgrade-downgrade',
+  symbol: 'stock',
+  params: {
+    ticker: { type: 'string', description: '美股代码' },
+    from: { type: 'string', description: '起始日期，缺省 90 天前' },
+    to: { type: 'string', description: '结束日期，缺省今天' },
+  },
+  query: (params) => ({ symbol: symbolParam(params, 'stock'), ...windowOf(params, 90) }),
+};
+
+function estimate(id: string, path: string, zh: string, en: string): JsonDatasetSpec {
+  return {
+    id,
+    title: { zh, en },
+    path,
+    symbol: 'stock',
+    params: {
+      ticker: { type: 'string', description: '美股代码' },
+      freq: { type: 'string', description: 'annual / quarterly，缺省 annual' },
+    },
+    query: (params) => ({
+      symbol: symbolParam(params, 'stock'),
+      freq: textParam(params, 'freq', { maxLength: 12 }) ?? 'annual',
+    }),
+  };
+}
+
+const estimates = [
+  estimate('finnhub:estimate-revenue', '/stock/revenue-estimate', '营收预期', 'Revenue estimates'),
+  estimate('finnhub:estimate-ebitda', '/stock/ebitda-estimate', 'EBITDA 预期', 'EBITDA estimates'),
+  estimate('finnhub:estimate-ebit', '/stock/ebit-estimate', 'EBIT 预期', 'EBIT estimates'),
+  estimate('finnhub:estimate-net-income', '/stock/net-income-estimate', '净利润预期', 'Net income estimates'),
+  estimate('finnhub:estimate-pretax-income', '/stock/pretax-income-estimate', '税前利润预期', 'Pretax income estimates'),
+  estimate('finnhub:estimate-gross-income', '/stock/gross-income-estimate', '毛利预期', 'Gross income estimates'),
+  estimate('finnhub:estimate-dps', '/stock/dps-estimate', '每股分红预期', 'DPS estimates'),
+  estimate('finnhub:estimate-fcf', '/stock/fcf-estimate', '自由现金流预期', 'FCF estimates'),
+  estimate('finnhub:estimate-capex', '/stock/capex-estimate', '资本开支预期', 'Capex estimates'),
+  estimate('finnhub:estimate-ocf', '/stock/ocf-estimate', '经营现金流预期', 'OCF estimates'),
+  estimate('finnhub:estimate-eps', '/stock/eps-estimate', '每股收益预期', 'EPS estimates'),
+];
+
+const dividends: JsonDatasetSpec = {
+  id: 'finnhub:dividends',
+  title: { zh: '分红', en: 'Dividends' },
+  path: '/stock/dividend',
+  symbol: 'stock',
+  params: {
+    ticker: { type: 'string', description: '美股代码' },
+    from: { type: 'string', description: '起始日期 YYYY-MM-DD' },
+    to: { type: 'string', description: '结束日期 YYYY-MM-DD' },
+  },
+  query: (params) => ({
+    symbol: symbolParam(params, 'stock'),
+    from: dateParam(params, 'from', { required: true })!,
+    to: dateParam(params, 'to', { required: true })!,
+  }),
+};
+
+const dividendsBasic: JsonDatasetSpec = {
+  id: 'finnhub:dividends-basic',
+  title: { zh: '分红（基础）', en: 'Dividends (basic)' },
+  path: '/stock/dividend2',
+  symbol: 'stock',
+  params: { ticker: { type: 'string', description: '美股代码' } },
+  query: (params) => ({ symbol: symbolParam(params, 'stock') }),
+};
+
+const splits: JsonDatasetSpec = {
+  id: 'finnhub:splits',
+  title: { zh: '拆股', en: 'Splits' },
+  path: '/stock/split',
+  symbol: 'stock',
+  params: {
+    ticker: { type: 'string', description: '美股代码' },
+    from: { type: 'string', description: '起始日期 YYYY-MM-DD' },
+    to: { type: 'string', description: '结束日期 YYYY-MM-DD' },
+  },
+  query: (params) => ({
+    symbol: symbolParam(params, 'stock'),
+    from: dateParam(params, 'from', { required: true })!,
+    to: dateParam(params, 'to', { required: true })!,
+  }),
+};
+
 const earningsSurprises: JsonDatasetSpec = {
   id: 'finnhub:earnings-surprises',
   title: { zh: '财报惊喜', en: 'Earnings surprises' },
@@ -125,5 +327,19 @@ const recommendation: JsonDatasetSpec = {
 };
 
 export function financialsDatasets(): readonly JsonDatasetSpec[] {
-  return [earningsSurprises, recommendation];
+  return [
+    financials,
+    financialsReported,
+    earningsSurprises,
+    earningsCalendar,
+    ipoCalendar,
+    recommendation,
+    priceTarget,
+    priceTargetHistory,
+    upgradeDowngrade,
+    ...estimates,
+    dividends,
+    dividendsBasic,
+    splits,
+  ];
 }
