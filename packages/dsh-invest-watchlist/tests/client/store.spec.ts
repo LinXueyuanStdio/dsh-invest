@@ -822,6 +822,15 @@ describe('缓存', () => {
     store.dispose();
   });
 
+  it('缓存里的文档来自备份时,水合后仍标记 stale', () => {
+    const cache = createWatchlistCache();
+    cache.rememberDocument('workspace', { document: documentOf(1, 3), revision: 3, source: 'backup' });
+    const { api } = fakeApi(documentOf(1, 3));
+    const store = createWatchlistStore({ api, cache });
+    expect(store.getSnapshot().stale).toBe(true);
+    store.dispose();
+  });
+
   it('水合后的第一帧不把缓存年龄算成实测间隔', async () => {
     const cache = createWatchlistCache({ now: () => 1000 });
     cache.rememberDocument('workspace', { document: documentOf(1, 1), revision: 1, source: 'file' });
