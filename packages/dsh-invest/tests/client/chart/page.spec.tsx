@@ -755,6 +755,17 @@ describe('第一行的状态与引导', () => {
     view.unmount();
   });
 
+  it('结构化改造前的旧文档（没有 instrument）不把页面钉在加载中', async () => {
+    const legacy = { ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE:spot:BTC/USDT' } as ChartDocument;
+    delete (legacy as Record<string, unknown>)['instrument'];
+    mountTestShell([okDocument(legacy, 'file')]);
+    const view = mount(createElement(ChartPage, { slug: 'legacy', t }));
+    await settle();
+    expect(fake.created).toHaveLength(1);
+    expect(controller().options['symbol']).toBe('binance:spot:BTC/USDT');
+    view.unmount();
+  });
+
   it('ready 时不显示状态文案,也不显示引导按钮', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
