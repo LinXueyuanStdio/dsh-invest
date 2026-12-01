@@ -570,6 +570,8 @@ export function GroupManager(props: GroupManagerProps): ReactElement {
                   <div className="dsh-invest-watchlist-manager-share">
                     <Menu
                       open={shareId === group.id}
+                      portal
+                      align="end"
                       anchor={<button type="button" className="dsh-invest-watchlist-icon-button" data-share-trigger data-testid={`group-share-${group.id}`} aria-label={t('group.share')} title={t('group.share')} aria-haspopup="menu" aria-expanded={shareId === group.id} onClick={() => setShareId((current) => (current === group.id ? null : group.id))}><Share2 size={14} aria-hidden="true" /></button>}
                       items={[
                         { id: 'markdown', label: t('group.copyMarkdown'), icon: <Copy size={14} aria-hidden="true" /> },

@@ -10,15 +10,13 @@
 import {
   Fragment,
   createElement,
-  useEffect,
   useId,
   useMemo,
-  useRef,
   useState,
   type ReactElement,
 } from 'react';
 import { ArrowDown, ArrowUp, Lock, X } from 'lucide-react';
-import { createPortal } from 'react-dom';
+import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import type {
   WatchlistDocument,
   WatchlistGroup,
@@ -209,20 +207,11 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
   const [hotbarDrag, setHotbarDrag] = useState<HotbarKey | null>(null);
   /** 正在拖的分组 id(拖动排序的源)。 */
   const [groupDrag, setGroupDrag] = useState<string | null>(null);
-  const panelRef = useRef<HTMLDivElement | null>(null);
   /** 拖动/快捷键说明的锚点:可重排行用 aria-describedby 指回它。 */
   const dragHintId = useId();
   /** 分组行的说明锚点(分组面板与工具栏面板不同屏,不能共用同一条说明)。 */
   const groupHintId = useId();
   const { t } = props;
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') props.onClose();
-    };
-    document.addEventListener('keydown', onKey, true);
-    return () => { document.removeEventListener('keydown', onKey, true); };
-  }, [props]);
 
   /**
    * 把一个布尔呈现开关画成一行。
@@ -809,18 +798,15 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
           },
         }, t('group.new')))));
 
-  return createPortal(createElement('div', {
-    className: 'dsh-invest-watchlist-menu dsh-invest-watchlist-settings-backdrop',
-    onMouseDown: (event: { target: EventTarget | null; currentTarget: EventTarget | null }) => {
-      if (event.target === event.currentTarget) props.onClose();
-    },
+  return createElement(Modal, {
+    open: true,
+    headless: true,
+    title: t('tableSettings.title'),
+    onClose: props.onClose,
+    className: 'dsh-invest-watchlist-settings',
   },
   createElement('div', {
-    ref: panelRef,
-    className: 'dsh-invest-watchlist-settings',
-    role: 'dialog',
-    'aria-modal': 'true',
-    'aria-label': t('tableSettings.title'),
+    className: 'dsh-invest-watchlist-settings-frame',
     'data-testid': 'table-settings',
   },
   nav,
@@ -838,5 +824,5 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
     tab === 'columns' ? columnsPane
       : tab === 'appearance' ? appearancePane
         : tab === 'hotbar' ? hotbarPane
-          : watchlistsPane))), document.body);
+          : watchlistsPane)));
 }

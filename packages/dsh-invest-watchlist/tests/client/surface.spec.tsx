@@ -4415,13 +4415,14 @@ describe('主从布局:自选 + 标的详情', () => {
     await flush(async () => { await Promise.resolve(); });
     await flush(() => { resize.resize(1000); });
 
-    expect(part(view, 'watchlist-detail-pane')).not.toBeUndefined();
-    expect(part(view, 'watchlist-splitter')?.getAttribute('role')).toBe('separator');
-    // 没选中行就不建详情实例的 View:一建就会建 Vela 图与盘口。
+    // 没选中就不占右栏:列表吃满宽度,也不建详情实例的 View。
+    expect(part(view, 'watchlist-detail-pane')).toBeUndefined();
+    expect(part(view, 'watchlist-splitter')).toBeUndefined();
     expect(part(view, 'fake-instrument-detail')).toBeUndefined();
-    expect(part(view, 'watchlist-detail-empty')).not.toBeUndefined();
 
     await click(view.query('[data-testid="select-second"]') as HTMLElement);
+    expect(part(view, 'watchlist-detail-pane')).not.toBeUndefined();
+    expect(part(view, 'watchlist-splitter')?.getAttribute('role')).toBe('separator');
     const detail = part(view, 'fake-instrument-detail');
     expect(detail?.getAttribute('data-variant')).toBe('pane');
     expect(detail?.getAttribute('data-active')).toBe('cn:1');
@@ -4484,8 +4485,9 @@ describe('主从布局:自选 + 标的详情', () => {
     const { view } = render({ invest: detailInvest() });
     await flush(async () => { await Promise.resolve(); });
     await flush(() => { resize.resize(647); });
-    expect(part(view, 'watchlist-detail-pane')).not.toBeUndefined();
+    expect(part(view, 'watchlist-detail-pane')).toBeUndefined();
     await click(view.query('[data-testid="select-first"]') as HTMLElement);
+    expect(part(view, 'watchlist-detail-pane')).not.toBeUndefined();
     expect(part(view, 'fake-instrument-detail')?.getAttribute('data-variant')).toBe('pane');
     view.unmount();
   });
@@ -4547,9 +4549,10 @@ describe('主从布局:自选 + 标的详情', () => {
     const { view } = render({ velaPanel: true, invest });
     await flush(async () => { await Promise.resolve(); });
     await flush(() => { resize.resize(700); });
+    expect(part(view, 'watchlist-detail-pane')).toBeUndefined();
+    await click(view.query('[data-testid="select-first"]') as HTMLElement);
     expect(part(view, 'watchlist-detail-pane')).not.toBeUndefined();
     expect(part(view, 'watchlist-splitter')).not.toBeUndefined();
-    await click(view.query('[data-testid="select-first"]') as HTMLElement);
     expect(part(view, 'fake-instrument-detail')?.getAttribute('data-variant')).toBe('pane');
     const instance = create.mock.results[0]?.value as InstrumentDetailInstance;
     // 分栏里列表一直在:不显示返回;旁边就是主图:详情不再挂自己的 Vela 图。
