@@ -9,6 +9,7 @@
 
 import {
   createElement,
+  memo,
   useEffect,
   useMemo,
   useRef,
@@ -27,9 +28,8 @@ import { DockLayout } from './builtin/dock.tsx';
 import { createInstrumentDetailController } from './controller.ts';
 import { createDetailMarketApi, marketOfTicker } from './market.ts';
 import { detailQuoteOf } from './quote.ts';
-import { useDataNeed } from '../use-data-need.ts';
+import { createDetailQuoteSlot, DetailQuoteSource, useDetailQuote } from './quote-source.tsx';
 import type { Need } from '../mux/needs.ts';
-import type { StreamTicker } from '../../shared/invest/stream.ts';
 import { reportDetailTab } from './telemetry.ts';
 import { reportToHost } from '../diagnostics.ts';
 import {
@@ -61,6 +61,19 @@ const EMPTY_SUBSCRIBE = (): (() => void) => () => undefined;
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** header 里那一行紧凑报价；只订阅报价槽，不带动整棵树。 */
+function HeaderQuote({ ctx }: { readonly ctx: DetailContext }): ReactNode {
+  const quote = useDetailQuote(ctx);
+  const price = quote?.price;
+  const changePct = quote?.changePct;
+  return createElement('span', {
+    className: `dsh-invest-instrument-header-quote ${changePct === undefined ? '' : changePct >= 0 ? 'is-up' : 'is-down'}`,
+    'data-testid': 'instrument-detail-header-quote',
+  },
+  createElement('strong', null, price === undefined ? '—' : formatPrice(price)),
+  createElement('span', null, formatPercent(changePct)));
 }
 
 /**
@@ -113,7 +126,13 @@ export function createInstrumentDetailInstance(
     chart: options.chrome?.chart ?? true,
   };
 
-  const View: ComponentType<{ readonly className?: string }> = function InstrumentDetailView({ className }): ReactNode {
+  /*
+   * 报价走槽，不进快照：ticker 帧改快照会让 View 连同当前 tab 的正文一起重渲染
+   * （盘口 60 行、简况十几段）。槽只通知订阅它的 header 价与报价块。
+   */
+  const quoteSlot = createDetailQuoteSlot(detailQuoteOf(undefined, options.quoteHint));
+
+  const View: ComponentType<{ readonly className?: string }> = memo(function InstrumentDetailView({ className }): ReactNode {
     const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
     const locale = useSyncExternalStore(deps.subscribeLocale ?? EMPTY_SUBSCRIBE, deps.locale);
     const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -140,11 +159,6 @@ export function createInstrumentDetailInstance(
         },
       [parsed.venue, tickerMarket.ticker, tickerMarket.family, tickerMarket.contract],
     );
-    const tickerState = useDataNeed<StreamTicker>(tickerNeed, { active: state.visible });
-    const quote = useMemo(
-      () => detailQuoteOf(tickerState.status === 'ready' ? tickerState.value : undefined, state.quoteHint),
-      [tickerState, state.quoteHint],
-    );
 
     const chrome: InstrumentDetailChrome = { ...initialChrome, ...(state.chrome ?? {}) };
     const ctx: DetailContext = {
@@ -152,7 +166,8 @@ export function createInstrumentDetailInstance(
       target: state.target,
       symbols: state.symbols,
       ...(state.quoteHint === undefined ? {} : { quoteHint: state.quoteHint }),
-      ...(quote === undefined ? {} : { quote }),
+      get quote() { return quoteSlot.getSnapshot(); },
+      subscribeQuote: quoteSlot.subscribe,
       chrome,
       colors: state.colors ?? {},
       template: state.template.id,
@@ -253,17 +268,6 @@ export function createInstrumentDetailInstance(
     createElement('span', { className: 'dsh-invest-instrument-meta' },
       createElement('span', { className: 'dsh-invest-instrument-code' }, state.target.code ?? state.target.instrumentId)));
 
-    const priceNode = (): ReactNode => {
-      const price = quote?.price ?? state.quoteHint?.price;
-      const changePct = quote?.changePct ?? state.quoteHint?.changePct;
-      return createElement('span', {
-        className: `dsh-invest-instrument-header-quote ${changePct === undefined ? '' : changePct >= 0 ? 'is-up' : 'is-down'}`,
-        'data-testid': 'instrument-detail-header-quote',
-      },
-      createElement('strong', null, price === undefined ? '—' : formatPrice(price)),
-      createElement('span', null, formatPercent(changePct)));
-    };
-
     const pagerButton = (side: 'prev' | 'next'): ReactNode => createElement('button', {
       type: 'button',
       className: 'dsh-invest-instrument-arrow',
@@ -288,7 +292,7 @@ export function createInstrumentDetailInstance(
         onClick: () => { controller.back(); },
       }, createElement(ArrowLeft, { size: 18, strokeWidth: 1.8, 'aria-hidden': true })),
       identity,
-      price: priceNode,
+      price: () => createElement(HeaderQuote, { ctx }),
       pager: pagerButton,
       search: () => createElement('button', {
         type: 'button',
@@ -441,8 +445,15 @@ export function createInstrumentDetailInstance(
       ...(options.modal === true ? { role: 'dialog', 'aria-modal': 'true' } : {}),
       onPointerDown: () => { controller.focus(); },
       onFocusCapture: () => { controller.focus(); },
-    }, createElement(InvestErrorBoundary, { t: translate }, content));
-  };
+    },
+    createElement(DetailQuoteSource, {
+      need: tickerNeed,
+      active: state.visible,
+      slot: quoteSlot,
+      ...(state.quoteHint === undefined ? {} : { hint: state.quoteHint }),
+    }),
+    createElement(InvestErrorBoundary, { t: translate }, content));
+  });
 
   let root: Root | undefined;
   let container: HTMLElement | undefined;

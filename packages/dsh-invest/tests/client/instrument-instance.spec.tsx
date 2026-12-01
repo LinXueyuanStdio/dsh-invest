@@ -275,6 +275,43 @@ describe('createInstrumentDetailInstance', () => {
     resetNeedBusForTest();
   });
 
+  test('ticker 帧只更新报价，不重渲染当前 tab 正文', async () => {
+    const calls = installTickerBus();
+    const heavy = vi.fn();
+    const { deps: d } = deps();
+    d.slots.registerHeader({
+      id: 'demo:price',
+      priority: 10,
+      render: (_ctx, parts) => createElement('div', { 'data-testid': 'demo-price' }, parts.price()),
+    });
+    d.slots.registerTab({
+      id: 'demo:heavy',
+      title: 'Heavy',
+      order: 5,
+      render: () => {
+        heavy();
+        return createElement('div', { 'data-testid': 'body-heavy' }, 'heavy');
+      },
+    });
+    const instance = createInstrumentDetailInstance(d, {
+      target: { instrumentId: 'binance:BTCUSDT' },
+      quoteHint: { price: 1, changePct: 0.5 },
+      visible: true,
+    });
+    const view = render(instance);
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+    await flush(() => { instance.controller.setTab('demo:heavy'); });
+    await settle();
+    expect(view.query('[data-testid="body-heavy"]')).not.toBeNull();
+    const renders = heavy.mock.calls.length;
+    await flush(() => { calls[0]!.onFrame({ last: 2, timestamp: 9 }); });
+    expect(heavy).toHaveBeenCalledTimes(renders);
+    expect(view.query('[data-testid="demo-price"]')?.textContent).toContain('2.00');
+    view.unmount();
+    instance.dispose();
+    resetNeedBusForTest();
+  });
+
   test('模板 pending 时画骨架，不渲染模板', () => {
     const { deps: d } = deps();
     const instance = createInstrumentDetailInstance(d);
