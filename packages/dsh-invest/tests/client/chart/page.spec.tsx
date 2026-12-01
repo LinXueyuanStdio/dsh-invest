@@ -937,6 +937,39 @@ describe('display 动作:后台做完,前端跟上', () => {
     view.unmount();
   });
 
+  it('同名指标的源码变了:换掉画布上那条,而不是跳过', async () => {
+    let served = DEFAULT_CHART_DOCUMENT;
+    mountTestShell([], undefined, undefined, [], false, () => okDocument(served));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+
+    served = PUSHED;
+    await deliverDisplay('chart.apply_script');
+    served = documentWith('COINBASE:BTC-USD', {
+      timeframe: 'D',
+      studies: [{ id: 's_host2', language: 'pine', visible: true, title: 'EMA', source: 'plot(2)' }],
+    });
+    await deliverDisplay('chart.apply_script');
+
+    expect(controller().calls.updateStudySource).toEqual([['s_host', 'plot(2)']]);
+    expect(controller().getState().studies?.flatMap((study) => study.source ?? [])).toEqual(['plot(2)']);
+    view.unmount();
+  });
+
+  it('文档里删掉的脚本指标也从画布上摘掉', async () => {
+    let served = PUSHED;
+    mountTestShell([], undefined, undefined, [], false, () => okDocument(served));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+
+    served = { ...DEFAULT_CHART_DOCUMENT };
+    await deliverDisplay('chart.apply_script');
+
+    expect(controller().calls.removeStudy).toEqual(['s_host']);
+    expect((controller().getState().studies ?? []).filter((study) => study.source)).toHaveLength(0);
+    view.unmount();
+  });
+
   it('别的 display 动作(不是 chart.*)不碰这一页,也不多读一次文档', async () => {
     let served = DEFAULT_CHART_DOCUMENT;
     const server = mountTestShell([], undefined, undefined, [], false, () => okDocument(served));
