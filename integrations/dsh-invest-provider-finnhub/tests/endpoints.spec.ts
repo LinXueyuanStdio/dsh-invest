@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { ENDPOINTS, STREAMS } from '../src/shared/endpoints.ts';
+import { datasetSpecs } from '../src/host/datasets/index.ts';
+import { finnhubManifests } from '../src/shared/manifest.ts';
+import { envAuth, openGate } from './helpers.ts';
 
 describe('端点覆盖表', () => {
   it('117 行 REST 与 3 条 venue 推送', () => {
@@ -35,5 +38,20 @@ describe('端点覆盖表', () => {
     expect(forex.surfaces.map((s) => s.id).sort()).toEqual(['finnhub.forex:catalog', 'finnhub:forex-symbols'].sort());
     const crypto = ENDPOINTS.find((one) => one.path === '/crypto/symbol')!;
     expect(crypto.surfaces.map((s) => s.id).sort()).toEqual(['finnhub.crypto:catalog', 'finnhub:crypto-symbols'].sort());
+  });
+});
+
+describe('覆盖表与实现一致', () => {
+  it('107 个 dataset id 全部有实现，且没有表外 id', () => {
+    const declared = new Set(ENDPOINTS.flatMap((one) =>
+      one.surfaces.filter((surface) => surface.kind === 'dataset').map((surface) => surface.id)));
+    const registered = new Set(datasetSpecs().map((one) => one.id));
+    expect([...registered].sort()).toEqual([...declared].sort());
+  });
+
+  it('三个 venue 与推送表一致', () => {
+    const venues = new Set(finnhubManifests({ auth: envAuth('k'), gate: openGate() }).map((one) => one.id));
+    expect([...venues].sort()).toEqual(['finnhub', 'finnhub.crypto', 'finnhub.forex']);
+    for (const stream of STREAMS) expect(venues.has(stream.venue)).toBe(true);
   });
 });
