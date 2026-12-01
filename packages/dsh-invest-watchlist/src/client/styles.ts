@@ -1316,6 +1316,8 @@ const CSS = `
   --wl-accent-strong: #3b6fe0;
   --wl-live: var(--dsw-alias-state-success-primary, #0ecb81);
   --wl-warn: var(--dsw-alias-state-warn-primary, #d99a2b);
+  /* 窄屏改版看的是卡片自己有多宽(Modal 的宽度跟着视口走,但只认这一层)。 */
+  container: dsh-invest-watchlist-settings / inline-size;
   display: flex;
   flex-direction: row;
   gap: 0;
@@ -1354,6 +1356,15 @@ const CSS = `
   font-weight: 700;
 }
 
+/* 分区按钮组:宽屏竖排,窄屏由容器查询改成一行可横滚的页签。 */
+.dsh-invest-watchlist-settings-tabs {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+}
+
 .dsh-invest-watchlist-settings-tab {
   padding: 9px 12px;
   color: var(--wl-text-soft);
@@ -1381,6 +1392,7 @@ const CSS = `
   position: relative;
   flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
   padding: 22px 26px 26px;
   overflow: auto;
 }
@@ -1491,6 +1503,60 @@ const CSS = `
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+/*
+ * 卡片窄到放不下 210px 左栏(手机):标题留在最上面,分区改成一行可横滚的
+ * 页签,正文吃满剩余高度。查的是卡片宽度,不是视口 —— Modal 的宽度跟着视口走。
+ * 放在 .dsh-invest-watchlist-settings-columns 之后:同优先级时靠源码顺序改掉那里的两栏。
+ */
+@container dsh-invest-watchlist-settings (max-width: 640px) {
+  .dsh-invest-watchlist-settings-frame {
+    flex-direction: column;
+  }
+
+  .dsh-invest-watchlist-settings-nav {
+    width: auto;
+    gap: 8px;
+    padding: 12px 14px 8px;
+    border-right: 0;
+    border-bottom: 1px solid var(--wl-border);
+  }
+
+  .dsh-invest-watchlist-settings-brand {
+    margin: 0;
+  }
+
+  .dsh-invest-watchlist-settings-tabs {
+    flex: none;
+    flex-direction: row;
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .dsh-invest-watchlist-settings-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .dsh-invest-watchlist-settings-tab {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  .dsh-invest-watchlist-settings-body {
+    padding: 16px 14px 18px;
+  }
+
+  /* 关闭按钮压在正文右上角:标题行让开它,否则「重置列」会被盖住一半。 */
+  .dsh-invest-watchlist-settings-heading {
+    padding-right: 30px;
+  }
+
+  .dsh-invest-watchlist-settings-columns {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
 }
 
 .dsh-invest-watchlist-settings-column {
@@ -3031,6 +3097,22 @@ const CSS = `
 
   .dsh-invest-watchlist-splitter::after {
     left: 7px;
+  }
+
+  /* 设置弹层的页签、关闭与勾选行同样按手指抬高。 */
+  .dsh-invest-watchlist-settings-tab {
+    min-height: 40px;
+  }
+
+  .dsh-invest-watchlist-settings-close {
+    width: 40px;
+    height: 40px;
+    top: 8px;
+    right: 8px;
+  }
+
+  .dsh-invest-watchlist-settings-column {
+    min-height: 40px;
   }
 }
 
