@@ -20,7 +20,7 @@ export const SOURCE_DESCRIPTION = {
 } as const;
 
 /**
- * 日/周/月 K 线(`fqkline/get`)的首选 origin。
+ * 日/周/月 K 线(`newfqkline/get`)的首选 origin。
  *
  * 腾讯的 WAF 会在 `ifzq.gtimg.cn` 与 `web.ifzq.gtimg.cn` 之间**来回切**:
  * 2026-11-16 是 `ifzq` 回 501、`web.ifzq` 回 200;2026-11-17 反过来

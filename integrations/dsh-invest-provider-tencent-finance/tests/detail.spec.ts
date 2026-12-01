@@ -39,7 +39,7 @@ function fqklineBody(symbol: string, values: string[]) {
 }
 
 describe('tencent depth provider', () => {
-  test('首次 fqkline：名称、五档、统计、量单位、时间', async () => {
+  test('首次 K 线首跳：名称、五档、统计、量单位、时间', async () => {
     const fetchJson = vi.fn(async () => ({ status: 200, body: fqklineBody('sh600519', quote()) })) as unknown as DetailFetchJson;
     const result = await tencentQuoteReader().depth!(
       { venue: 'tencent', ticker: '600519', locale: 'zh' },
@@ -71,7 +71,7 @@ describe('tencent depth provider', () => {
     expect(result.data.bids[0]).toEqual({ price: 20, volume: 100_000 });
   });
 
-  test('fqkline 429 也回退 qt，不拿 K 线限速挡住盘口', async () => {
+  test('K 线首跳 429 也回退 qt，不拿 K 线限速挡住盘口', async () => {
     const fetchJson = vi.fn(async (url: string) => url.includes('fqkline')
       ? { status: 429, body: {} }
       : { status: 200, body: { sh600519: quote() } }) as unknown as DetailFetchJson;
@@ -84,7 +84,7 @@ describe('tencent depth provider', () => {
     expect(result.data.last).toBe(10);
   });
 
-  test('fqkline 失败回退 qt，名称缺席但盘口可用', async () => {
+  test('K 线首跳失败回退 qt，名称缺席但盘口可用', async () => {
     const fetchJson = vi.fn(async (url: string) => url.includes('fqkline')
       ? { status: 500, body: {} }
       : { status: 200, body: { sh600519: quote() } }) as unknown as DetailFetchJson;
@@ -118,7 +118,7 @@ describe('tencent depth provider', () => {
     const fqklineSymbols: string[] = [];
     const fetchJson = vi.fn(async (url: string) => {
       const parsed = new URL(url);
-      if (parsed.pathname.endsWith('/fqkline/get')) {
+      if (parsed.pathname.endsWith('/newfqkline/get')) {
         const symbol = parsed.searchParams.get('param')!.split(',')[0]!;
         fqklineSymbols.push(symbol);
         return { status: 200, body: fqklineBody(symbol, quote({ 1: `名称${symbol}` })) };
@@ -192,7 +192,7 @@ describe('名称缓存按工作区隔离', () => {
     const fqklineSymbols: string[] = [];
     const fetchJson = vi.fn(async (url: string) => {
       const parsed = new URL(url);
-      if (parsed.pathname.endsWith('/fqkline/get')) {
+      if (parsed.pathname.endsWith('/newfqkline/get')) {
         const symbol = parsed.searchParams.get('param')!.split(',')[0]!;
         fqklineSymbols.push(symbol);
         return { status: 200, body: fqklineBody(symbol, quote()) };
@@ -220,7 +220,7 @@ describe('名称缓存按工作区隔离', () => {
     const fqklineB: string[] = [];
     const makeFetch = (sink: string[]): DetailFetchJson => (async (url: string) => {
       const parsed = new URL(url);
-      if (parsed.pathname.endsWith('/fqkline/get')) {
+      if (parsed.pathname.endsWith('/newfqkline/get')) {
         const symbol = parsed.searchParams.get('param')!.split(',')[0]!;
         sink.push(symbol);
         return { status: 200, body: fqklineBody(symbol, quote()) };

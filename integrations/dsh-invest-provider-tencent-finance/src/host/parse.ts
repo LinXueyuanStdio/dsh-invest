@@ -219,7 +219,7 @@ export function normalizeBars(bars: readonly FeedBar[]): FeedBar[] {
 
 /**
  * 解析日 / 周 / 月 K 线。
- * @param payload - `fqkline/get` 的响应。
+ * @param payload - `fqkline/get` / `newfqkline/get` 的响应。
  * @param symbol - 腾讯 symbol。
  * @param period - `day` / `week` / `month`。
  * @returns 升序、去重的 K 线。

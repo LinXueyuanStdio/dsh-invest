@@ -2,7 +2,7 @@
  * 腾讯盘口 reader：给 market 的 `orderbook` 通道供实时五档（详情不再有 depth section）。
  *
  * 字段下标是腾讯的协议知识，只留在本包；核心只认识 `DepthSnapshot`。
- * 首次走 `fqkline/get` 拿 UTF-8 名称与第一屏盘口，之后轮询 `qt.gtimg.cn`
+ * 首次走 `newfqkline/get` 拿 UTF-8 名称与第一屏盘口，之后轮询 `qt.gtimg.cn`
  * （不占 K 线端的配额）。名称只有首次拿得到，因为 `qt.gtimg.cn&fmt=json`
  * 的名称是 GBK 被按 UTF-8 解码后的乱码。
  *
@@ -215,7 +215,7 @@ function tickerOf(values: readonly unknown[], symbol: string, now: number): Deta
   };
 }
 
-/** 从 fqkline 响应里取 `data[symbol].qt[symbol]`。 */
+/** 从 K 线响应里取 `data[symbol].qt[symbol]`。 */
 function quoteFromKline(body: unknown, symbol: string): readonly unknown[] | undefined {
   const data = recordOf(recordOf(body)?.['data']);
   const item = recordOf(data?.[symbol]);
@@ -289,7 +289,7 @@ export function tencentQuoteReader(): TencentQuoteReader {
             return { status: response.status, body: response.body };
           };
           const { status, body } = await fetchWithHostFallback(http, DAILY_BASE_URL, 'depth-name',
-            (host) => `${host}/appstock/app/fqkline/get?param=${symbol},day,,,1,qfq`);
+            (host) => `${host}/appstock/app/newfqkline/get?param=${symbol},day,,,1,qfq`);
           if (status >= 200 && status < 300) {
             values = quoteFromKline(body, symbol);
             const rawName = values?.[1];
