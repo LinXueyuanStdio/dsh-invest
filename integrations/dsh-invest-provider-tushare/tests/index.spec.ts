@@ -1,5 +1,5 @@
 /**
- * 插件入口：注册一份 venue、八个 dataset 与一张配置卡片；任一块缺席都不该抛。
+ * 插件入口：注册一份 venue、九个 dataset 与一张配置卡片；任一块缺席都不该抛。
  *
  * @module tests/index
  */
@@ -131,6 +131,7 @@ describe('apply', () => {
       'tushare:holder-number',
       'tushare:dividend',
       'tushare:index-valuation',
+      'tushare:market-breadth',
     ]);
     // 归属：provider 状态表据此把这七个 dataset 归到本包。
     expect(datasets.every((one) => one.plugin === 'dsh-invest-provider-tushare')).toBe(true);
@@ -181,7 +182,7 @@ describe('场景自荐', () => {
     vi.stubEnv('TUSHARE_TOKEN', '');
     const missing = fakeCtx({ sceneBinding: true });
     apply(missing.ctx as never);
-    expect(missing.bindings).toHaveLength(2);
+    expect(missing.bindings).toHaveLength(3);
     expect(missing.bindings[0]).toMatchObject({
       scene: 'market:index-valuation',
       sceneVersion: 1,
@@ -195,6 +196,15 @@ describe('场景自荐', () => {
     expect(await present.bindings[0]!.available!()).toBe(true);
     expect(await present.bindings[0]!.supports!({ params: { market: 'cn', index: '000300' } })).toBe(true);
     expect(await present.bindings[0]!.supports!({ params: { market: 'hk', index: 'HSI' } })).toBe(false);
+  });
+
+  it('绑定行情页涨跌家数：没有 Token 时 available=false', async () => {
+    vi.stubEnv('TUSHARE_TOKEN', '');
+    const missing = fakeCtx({ sceneBinding: true });
+    apply(missing.ctx as never);
+    const breadth = missing.bindings.find((one) => one.scene === 'market:breadth');
+    expect(breadth).toMatchObject({ source: 'tushare:market-breadth' });
+    expect(await breadth!.available!()).toBe(false);
   });
 
   it('绑定首页龙虎榜：没有 Token 时 available=false，载荷走 adapt', async () => {
