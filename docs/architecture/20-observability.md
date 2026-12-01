@@ -61,7 +61,7 @@ client:
 都是**可删的诊断**:不参与恢复,不进 storage domain,不需要迁移。
 `apply` 在 `VITEST === 'true'` 时不落盘,避免测试写真实 `~/.dsh`。
 
-## 5 · 配置(部署方,不是用户偏好)
+## 5 · 配置开关
 
 `Config` 里三个**非 volatile** 字段。宿主的 Config-form 只渲染 volatile 字段,
 所以它们不出现在 Plugins 表单里,只能从 `cordis.yml` 配置:
@@ -75,6 +75,21 @@ client:
 OTLP 额外请求头走环境变量 `DSH_INVEST_OTLP_HEADERS`(JSON 对象),**不进 profile
 明文文件**,也永不写日志。
 
+### 5.1 用户开关:加入体验改善计划
+
+`PREF_FIELDS` 里的 `experienceImprovement`(默认 `true`)是**用户**的同意开关,
+在插件详情页的偏好卡片里。它和上面三个部署方字段是两条独立的闸:
+
+- 关掉后 `telemetry.event` 直接返回:事件不进内存环、不写 `telemetry-*.jsonl`、
+  不通知订阅者、不送 OTLP;浏览器诊断升成 `client.*` 事件的那一步也跳过。
+- **本机日志照写**:`host-<pid>.jsonl`、`<workspace>/.dsh/invest/client.log` 与
+  内存环里的日志记录都不受影响 —— 用户或 agent 仍能自己排查。
+- provider 的云 trace 也必须停:核心把开关暴露成 `ctx.investTelemetry.enabled()`,
+  provider 在开 span 前现读它。只停事件流挡不住 provider 自己的 span。
+
+健康检查在 `/health.observability.collecting` 回答这个开关的当前值;`false` 时
+`eventFile` 报 `null`。改动是 volatile 的,下一次事件就按新值走。
+
 ## 6 · `ctx.investTelemetry`(子插件消费面)
 
 ```ts
@@ -82,6 +97,7 @@ interface InvestTelemetryFace {
   logger(namespace?: string): InvestLogger      // 名字加 dsh-invest/ 前缀
   event(name: string, fields?: TelemetryFields, level?: LogLevel): void
   subscribe(listener: (event: TelemetryEventRecord) => void): () => void
+  enabled(): boolean                            // 用户是否加入体验改善计划
   snapshot(limit?: number): TelemetrySnapshot
   flush(): Promise<void>
 }

@@ -626,4 +626,20 @@ describe('invest 注册面', () => {
     fake.disposeAll();
   });
 
+  it('关掉体验改善计划后,事件不再进快照,face.enabled() 为 false', async () => {
+    const fake = fakeCtx();
+    apply(fake as never, { experienceImprovement: false });
+    await readRecord();
+
+    const face = fake.services.get('investTelemetry') as {
+      enabled(): boolean;
+      event(name: string, fields?: Record<string, unknown>): void;
+      snapshot(limit?: number): { events: Array<{ name: string }> };
+    };
+    expect(face.enabled()).toBe(false);
+    face.event('unit.event', { ok: true });
+    expect(face.snapshot().events).toHaveLength(0);
+    fake.disposeAll();
+  });
+
 });

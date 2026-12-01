@@ -38,6 +38,7 @@ import { join } from 'node:path';
 import { WebSocket as WsWebSocket, WebSocketServer } from 'ws';
 import {
   type ConfigInput,
+  resolveExperienceImprovement,
   resolveInjectInvestAction,
   resolvePrefs,
   resolveRestoreOnBoot,
@@ -2891,6 +2892,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const observability = createObservability({
     config: observabilityConfig,
     file: process.env.VITEST !== 'true',
+    telemetryEnabled: () => resolveExperienceImprovement(config),
   });
   const detachObservability = observability.attach(ctx.logger);
   const log = observability.log;

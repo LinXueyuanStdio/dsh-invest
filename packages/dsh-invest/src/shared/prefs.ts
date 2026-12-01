@@ -66,6 +66,7 @@ export type ExternalLinkOpening = (typeof EXTERNAL_LINK_OPENING)[number];
  */
 export const PREF_FIELDS = [
   'colorScheme', 'panelSwitch', 'pinToSidebar', 'externalLinkOpening', 'updateChannel',
+  'experienceImprovement',
 ] as const;
 
 /** 字段名联合。 */
@@ -101,6 +102,13 @@ export interface InvestPrefs {
    * 自己声明正式/预发布。
    */
   updateChannel: UpdateChannel;
+  /**
+   * 加入体验改善计划。默认开,与引入开关前的收集行为一致。
+   *
+   * 关掉后停止产生遥测事件与外发(本地事件文件、云端上报、viben 云 trace),
+   * 本机运行日志与 `client.log` 照写 —— 见 `docs/architecture/20-observability.md`。
+   */
+  experienceImprovement: boolean;
 }
 
 /**
@@ -115,4 +123,5 @@ export const DEFAULT_PREFS: InvestPrefs = {
   colorScheme: 'cn',
   externalLinkOpening: 'browser',
   updateChannel: DEFAULT_UPDATE_CHANNEL,
+  experienceImprovement: true,
 };

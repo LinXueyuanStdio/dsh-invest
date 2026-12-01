@@ -73,6 +73,12 @@ const MAX_CLIENT_LOG_BYTES = 5 * 1024 * 1024;
 export interface ObservabilityOptions {
   /** 从 `Config` 解析出的开关。 */
   readonly config: ObservabilityConfig;
+  /**
+   * 用户是否加入体验改善计划(每次现读)。
+   *
+   * 缺省视为加入,供单测与不带用户偏好的部署使用。
+   */
+  readonly telemetryEnabled?: () => boolean;
   /** `$DSH_HOME`;缺省走 {@link dshHome}。 */
   readonly home?: string;
   /** 是否落盘;`apply` 在 vitest 下传 false。 */
@@ -89,6 +95,8 @@ export interface Observability {
   logger(namespace?: string): InvestLogger;
   /** 记一条结构化事件。 */
   event(name: string, fields?: TelemetryFields, level?: LogLevel): void;
+  /** 用户是否加入体验改善计划;`false` 时事件流与外发都停,本地日志照写。 */
+  collecting(): boolean;
   /** 订阅后续事件流;返回退订函数(监听器的异常被隔离)。 */
   subscribe(listener: TelemetryEventListener): () => void;
   /** 读最近记录。 */
@@ -118,6 +126,9 @@ export function createObservability(options: ObservabilityOptions): Observabilit
   const home = options.home ?? dshHome();
   const fileEnabled = options.file ?? true;
   const threshold = levelRank(config.logLevel);
+  /** 事件与外发是否开启:部署开关与用户开关都开才算。 */
+  const collecting = (): boolean => config.telemetry !== 'off'
+    && (options.telemetryEnabled === undefined || options.telemetryEnabled());
   const logFile = fileEnabled && threshold !== undefined
     ? join(home, 'invest', 'logs', `host-${process.pid}.jsonl`)
     : undefined;
@@ -231,7 +242,7 @@ export function createObservability(options: ObservabilityOptions): Observabilit
 
   /** 收一条结构化事件。 */
   const event = (name: string, fields: TelemetryFields = {}, level: LogLevel = 'info'): void => {
-    if (closed || config.telemetry === 'off') return;
+    if (closed || !collecting()) return;
     if (typeof name !== 'string' || name === '') return;
     const raw: Record<string, TelemetryScalar> = {};
     for (const [key, value] of Object.entries(fields).slice(0, MAX_EVENT_FIELDS)) {
@@ -257,6 +268,7 @@ export function createObservability(options: ObservabilityOptions): Observabilit
 
   /** 事件落盘 + 通知订阅者 + 可选 OTLP;OTLP 失败只计数。 */
   const forward = (entry: TelemetryEventRecord): void => {
+    if (!collecting()) return;
     eventSink?.write(encode({ kind: 'event', ...entry }));
     notify(entry);
     if (otlpReporter === undefined) return;
@@ -294,22 +306,20 @@ export function createObservability(options: ObservabilityOptions): Observabilit
     if (logs.length > MAX_RING) { logs.shift(); dropped += 1; }
     bump(byLevel, entry.level);
     bump(byName, entry.name);
-    if (normalized.event !== undefined) {
+    if (normalized.event !== undefined && collecting()) {
       const name = `client.${normalized.event}`;
       bump(byEvent, name);
-      if (config.telemetry !== 'off') {
-        const eventEntry: TelemetryEventRecord = {
-          at: normalized.at,
-          level: normalized.level,
-          name,
-          fields: clientEventFields(normalized),
-          source: 'client',
-        };
-        events.push(eventEntry);
-        if (events.length > MAX_RING) { events.shift(); dropped += 1; }
-        forward(eventEntry);
-      }
-    } else if (normalized.level === 'error' && config.telemetry !== 'off') {
+      const eventEntry: TelemetryEventRecord = {
+        at: normalized.at,
+        level: normalized.level,
+        name,
+        fields: clientEventFields(normalized),
+        source: 'client',
+      };
+      events.push(eventEntry);
+      if (events.length > MAX_RING) { events.shift(); dropped += 1; }
+      forward(eventEntry);
+    } else if (normalized.level === 'error' && collecting()) {
       /*
        * 浏览器崩溃只到这一层:logger 的 error 被桥接过来,但没有事件名。
        * 它是「线上 bug」的主要证据,所以升成事件。message 脱敏后截断 ——
@@ -342,7 +352,7 @@ export function createObservability(options: ObservabilityOptions): Observabilit
       counters: counters(),
       files: {
         logs: logSink?.path ?? null,
-        events: eventSink?.path ?? null,
+        events: collecting() ? eventSink?.path ?? null : null,
       },
       capture,
       otlp,
@@ -362,6 +372,7 @@ export function createObservability(options: ObservabilityOptions): Observabilit
     get log() { return logger(); },
     logger,
     event,
+    collecting,
     subscribe(listener: TelemetryEventListener) {
       if (typeof listener !== 'function') return () => { /* 形状不符就当没订阅 */ };
       listeners.add(listener);
@@ -371,9 +382,10 @@ export function createObservability(options: ObservabilityOptions): Observabilit
     status: () => ({
       logLevel: config.logLevel,
       telemetry: config.telemetry,
+      collecting: collecting(),
       capture,
       logFile: logSink?.path ?? null,
-      eventFile: eventSink?.path ?? null,
+      eventFile: collecting() ? eventSink?.path ?? null : null,
       writeErrors: (logSink?.writeErrors ?? 0) + (eventSink?.writeErrors ?? 0),
       otlp,
     }),
@@ -481,6 +493,7 @@ export function provideTelemetry(
       observability.event(name, fields, level);
     },
     subscribe: (listener: TelemetryEventListener) => observability.subscribe(listener),
+    enabled: () => observability.collecting(),
     snapshot: (limit?: number) => observability.snapshot(limit),
     flush: () => observability.flush(),
   });

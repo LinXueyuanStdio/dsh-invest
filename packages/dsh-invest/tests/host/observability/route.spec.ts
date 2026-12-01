@@ -58,6 +58,7 @@ function snapshot(limit: number): TelemetrySnapshot & { limit: number } {
 const STATUS: ObservabilityStatus = {
   logLevel: 'info',
   telemetry: 'local',
+  collecting: true,
   capture: 'unavailable',
   logFile: null,
   eventFile: null,
@@ -102,6 +103,7 @@ describe('/health.observability', () => {
     expect(body?.['observability']).toMatchObject({
       logLevel: 'info',
       telemetry: 'local',
+      collecting: true,
       capture: 'ready',
       logFile: '/tmp/host.jsonl',
     });

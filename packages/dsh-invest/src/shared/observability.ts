@@ -1,11 +1,11 @@
 /**
  * 观测层的配置模型 —— 与「用户偏好」分开。
  *
- * `PREF_FIELDS` 是**用户**能在线改的行为偏好(界面卡片读它);这里的三个字段是
- * **部署方**的诊断开关,故意**非 volatile**:
+ * `PREF_FIELDS` 里有一项用户开关(`experienceImprovement`,默认开);没有它就
+ * 不收集、不外发遥测。这里的三个字段是**部署方**的诊断开关,故意**非 volatile**:
  *
  *  · 宿主的 Config-form 生成器只渲染 volatile 字段,所以它们不会出现在 Plugins
- *    表单里 —— 与「不做界面开关」的决定一致;
+ *    表单里,只从 cordis.yml 配置;
  *  · 改动它们会重挂 entry,`apply` 因此每次读到的都是当前值,不需要 `get()` 穿透。
  *
  * 三个字段仍走 `Config` 的 `.loose()`:旧配置里的坏值降级为默认,而不是让插件
@@ -137,6 +137,8 @@ export interface TelemetrySnapshot {
 export interface ObservabilityStatus {
   readonly logLevel: LogCaptureLevel;
   readonly telemetry: TelemetryMode;
+  /** 用户是否加入体验改善计划。`false` 时事件流与外发都停,本地日志照写。 */
+  readonly collecting: boolean;
   readonly capture: 'ready' | 'unavailable' | 'off';
   readonly logFile: string | null;
   readonly eventFile: string | null;
@@ -171,6 +173,13 @@ export interface InvestTelemetryFace {
    * 只需要换监听器,核心一行不用动。
    */
   subscribe(listener: TelemetryEventListener): () => void;
+  /**
+   * 用户是否加入了体验改善计划。
+   *
+   * 外发方(provider 的云 trace)必须自己读它:核心停掉事件流只能挡住事件上报,
+   * 挡不住 provider 自己的 span。
+   */
+  enabled(): boolean;
   /** 读最近记录(默认 200 条)。 */
   snapshot(limit?: number): TelemetrySnapshot;
   /** 等已排队的落盘写完(最多 1s)。 */

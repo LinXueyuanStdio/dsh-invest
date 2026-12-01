@@ -105,6 +105,8 @@ export const DICT_EN = {
   'settings.externalLinkInApp': 'Open in app',
   'settings.pinToSidebar': 'Pin to the left sidebar',
   'settings.pinToSidebarHint': 'Keep an Invest entry in the left sidebar; opening it shows the workbench as a full page. The right-sidebar Invest tab still works as before.',
+  'settings.experienceImprovement': 'Join the experience improvement program',
+  'settings.experienceImprovementHint': 'Collects crash, rendering error, stutter, freeze, unresponsive and severe-bug diagnostics only. Accounts, positions, keys and conversations are not included.',
   'settings.loading': 'Reading the current settings…',
   'settings.unavailable': 'These settings are not writable right now (the Host serves no dsh-invest namespace, or the connection is read-only).',
   'settings.open': 'Open settings',

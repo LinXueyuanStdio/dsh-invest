@@ -378,7 +378,11 @@ keyed 会话席位 —— 声明塌掉时席位条目整批消失、类型却留
   `audit.jsonl`。不要把成交写进日志文件。
 - 三个部署方开关 `logLevel` / `telemetry` / `otlpEndpoint` **刻意非 volatile**:
   不出现 Plugins 表单,只从 `cordis.yml` 配置。OTLP 默认关;没有 `ctx.otel` 时
-  自动降级为本地。详见 [`docs/architecture/20-observability.md`](docs/architecture/20-observability.md)。
+  自动降级为本地。
+- 用户开关 `experienceImprovement`(插件详情页「加入体验改善计划」,默认开)
+  是另一条闸:关掉后事件流与外发(含 provider 云 trace)都停,本机日志照写。
+  不要把这两个开关合并 —— 部署方需要能整体关掉,用户需要能单独退出。
+  详见 [`docs/architecture/20-observability.md`](docs/architecture/20-observability.md)。
 
 ## 数据态约定
 

@@ -13,6 +13,7 @@ import {
   AGENT_FIELDS,
   Config,
   DEFAULT_AGENT_FIELDS,
+  resolveExperienceImprovement,
   resolveInjectInvestAction,
   resolvePrefs,
   resolveRestoreOnBoot,
@@ -99,8 +100,9 @@ describe('Config schema 的形态', () => {
     expect(PANEL_SWITCH).toEqual(['switch', 'ask']);
   });
 
-  test('pinToSidebar / injectInvestAction 是布尔字段(Host 表单据此画开关,而不是下拉)', () => {
+  test('pinToSidebar / experienceImprovement / injectInvestAction 是布尔字段(Host 表单据此画开关,而不是下拉)', () => {
     expect((fields().pinToSidebar as { type?: string } | undefined)?.type).toBe('boolean');
+    expect((fields().experienceImprovement as { type?: string } | undefined)?.type).toBe('boolean');
     expect((fields().injectInvestAction as { type?: string } | undefined)?.type).toBe('boolean');
   });
 });
@@ -178,6 +180,28 @@ describe('resolveInjectInvestAction', () => {
   });
 });
 
+describe('resolveExperienceImprovement', () => {
+  test('默认开启:升级不会悄悄改变收集范围', () => {
+    expect(DEFAULT_PREFS.experienceImprovement).toBe(true);
+    expect(resolveExperienceImprovement(undefined)).toBe(true);
+    expect(resolveExperienceImprovement({})).toBe(true);
+    expect(resolveExperienceImprovement({ experienceImprovement: 'false' })).toBe(true);
+  });
+
+  test('普通值与 Volatile 引用都能读到 false', () => {
+    expect(resolveExperienceImprovement({ experienceImprovement: false })).toBe(false);
+    const resolved = Config({ experienceImprovement: false });
+    expect(typeof (resolved as { experienceImprovement: unknown }).experienceImprovement).toBe('object');
+    expect(resolveExperienceImprovement(resolved as never)).toBe(false);
+  });
+
+  test('引用的 get() 抛错时退回默认值', () => {
+    expect(resolveExperienceImprovement({
+      experienceImprovement: { get() { throw new Error('hostile'); } },
+    })).toBe(true);
+  });
+});
+
 describe('resolvePrefs', () => {
   test('未配置时用默认值', () => {
     expect(resolvePrefs(undefined)).toEqual(DEFAULT_PREFS);
@@ -197,6 +221,8 @@ describe('resolvePrefs', () => {
     expect(resolvePrefs({ colorScheme: 'jp' })).toEqual(DEFAULT_PREFS);
     expect(resolvePrefs({ externalLinkOpening: 'in-app' })).toEqual({ ...DEFAULT_PREFS, externalLinkOpening: 'in-app' });
     expect(resolvePrefs({ externalLinkOpening: 'sidebar' })).toEqual(DEFAULT_PREFS);
+    expect(resolvePrefs({ experienceImprovement: false })).toEqual({ ...DEFAULT_PREFS, experienceImprovement: false });
+    expect(resolvePrefs({ experienceImprovement: 'nope' })).toEqual(DEFAULT_PREFS);
   });
 
   test('Volatile 引用要穿过 get() 才读得到值', () => {
