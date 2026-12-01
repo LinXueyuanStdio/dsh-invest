@@ -17,7 +17,7 @@
  * @module tests/client/apply
  */
 
-import { createElement, type ReactElement } from 'react';
+import { createElement, useEffect, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { apply, inject, name } from '../../src/client/index.ts';
@@ -952,6 +952,43 @@ describe('核心的 client 半接线:ctx.invest 服务面与窗口层', () => {
     expect(getShell()?.nav).toBe(invest.nav);
     expect(getShell()?.resolvePage('chart')).toBeDefined();
     expect(getShell()?.resolvePage('strategy')).toBeDefined();
+  });
+
+  test('keepAlive 页面切走后保留,切回不重建', async () => {
+    const ctx = new TestCtx();
+    apply(ctx);
+    ctx.provide('sidebarRightTabs', makeTabs());
+    const view = renderSeat(ctx, 'sidebar.right.pane.tab');
+    const shell = getShell();
+    const nav = (currentInvestService() as unknown as {
+      nav: { register(entry: Record<string, unknown>): () => void };
+    }).nav;
+    let mounts = 0;
+    function PageA(): ReactElement {
+      useEffect(() => { mounts += 1; }, []);
+      return createElement('div', { 'data-testid': 'page-a' }, 'a');
+    }
+    const offA = nav.register({ id: 'keep', title: 'keep', keepAlive: true, component: PageA });
+    const offB = nav.register({
+      id: 'plain',
+      title: 'plain',
+      component: () => createElement('div', { 'data-testid': 'page-b' }, 'b'),
+    });
+
+    await flush(() => { shell?.setPath('keep'); });
+    expect(view?.query('[data-testid="page-a"]')).not.toBeNull();
+    await flush(() => { shell?.setPath('plain'); });
+    expect(view?.query('[data-testid="page-b"]')).not.toBeNull();
+    // 保活的页面留在树上,只是隐藏(inert 由外壳补)。
+    const hidden = view?.query('[data-testid="page-a"]');
+    expect(hidden).not.toBeNull();
+    expect(hidden?.closest('[hidden]')).not.toBeNull();
+    await flush(() => { shell?.setPath('keep'); });
+    expect(view?.query('[data-testid="page-a"]')?.closest('[hidden]')).toBeNull();
+    expect(mounts).toBe(1);
+    offA();
+    offB();
+    view?.unmount();
   });
 
   test('ctx.provide 不可用时只报警,不抛(界面不受影响)', () => {

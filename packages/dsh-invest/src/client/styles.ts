@@ -211,6 +211,15 @@ const CSS = `
 
 /* ---------- 页面级外壳:只读提示与占位 ---------- */
 
+.dsh-invest-keepalive {
+  /* 包一层只为了 hidden/inert:display:contents 让它不参与布局。 */
+  display: contents;
+}
+
+.dsh-invest-keepalive[hidden] {
+  display: none;
+}
+
 .dsh-invest-page-root {
   display: flex;
   flex-direction: column;
