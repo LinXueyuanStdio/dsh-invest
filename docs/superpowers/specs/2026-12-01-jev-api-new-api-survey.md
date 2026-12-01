@@ -56,14 +56,14 @@ new-api **核心不支持** Jev：`/v1/systemone` 只能由官方 TypeSafe 任�
 | [jevmodel.org](https://jevmodel.org/pricing/) | `https://jevmodel.org/v1/systemone` | $0.15（Studio 年付）～$0.66（Starter $9.90/15M） | 注册送 10 万 input tokens | 标题即「No TypeSafe Account」，**独立服务** |
 | [jevtypesafe.org](https://jevtypesafe.org/pricing/) | `https://jevtypesafe.org/api/v1/decide` | $0.175（$500 包）～$0.42（$5 包） | 5 次匿名 + 1 万 tok/月 | 转售：明说「keys that never expose upstream credentials」 |
 | [iajev.com](https://iajev.com/pricing) | `https://iajev.com/api/v1/decisions/run` | ≈$0.0625（Scale 包）～$1.16（Growth 包） | 未标 | 页脚声明「not affiliated with, endorsed by, or sponsored by TypeSafe」 |
-| [api.new.bi](https://docs.new.bi/9502842m0) | `https://api.new.bi/v1/systemone` | `model_ratio` 0.29405 ≈ $0.588 | — | new-api 网关，模型描述自称「直连官方，价格比官方贵」 |
+| [api.new.bi](https://docs.new.bi/9502842m0) | `https://api.new.bi/v1/systemone` | 文档示例 `model_ratio` 0.29405 ≈ $0.588（公开价目表未复核） | — | new-api 网关，模型描述自称「直连官方，价格比官方贵」 |
 
 价格换算依据：`new-api` 的 `model_ratio` 1 = $0.002/1K = $2/M（[model_ratio.go](https://github.com/QuantumNous/new-api/blob/main/setting/ratio_setting/model_ratio.go)、[constants.go](https://github.com/QuantumNous/new-api/blob/main/common/constants.go)）；其余站按自家价目表的「价格 ÷ token 数」直接算。
 
 ### 2.2 各站的关键差异
 
 - **SDK 兼容性**：jev-ai.pro 教你把官方 `@typesafe-ai/sdk` 的 `baseURL` 改成 `https://jev-ai.pro/api` 并换 key，请求体保持 `state`+`questions`（[docs](https://jev-ai.pro/docs)）；jevmodel.org 同为 `/v1/systemone` 形状。jevtypesafe.org 的 `/api/v1/decide`、iajev.com 的 `/decisions/run` 是**自有协议**，官方 SDK 用不了。
-- **密钥形态**：jevtypesafe.org 用 `jv_live_` 前缀；其余站各发自己的 key。**没有任何站用 `sk_jev-ai_` 这类前缀**，这个说法在核实中不成立。
+- **密钥形态**：各站发自己的 key（jev-ai.pro 文档称密钥以 `sk_jev-ai_` 开头），都与 TypeSafe 官方 key 不通用，换站必须连 key 一起换。
 - **jevtypesafe.org 是转发而非自建**：「keys that never expose upstream credentials」意味着上游凭据在它手里，你的 key 只是它发的二级凭据（[pricing](https://jevtypesafe.org/pricing/)）。
 - **jev-ai.pro 与 jevmodel.org 疑似同一运营方**：价目表逐档重合（$39/75M、$76/200M 完全一致），页面同为「50% off」角标模板。
 - **iajev.com 价目表自相矛盾**：Jev 按「每 1,000 输入 token 收 1 credit」计（[API 文档](https://iajev.com/docs/api)），但 Growth $29/2.5 万 credits 与 Boost $57/80 万 credits 的每 credit 单价差 16 倍，要么标错、要么是促销。按 Boost/Scale 推约 $0.06–0.07/M，**不敢当作稳定价**。
@@ -97,7 +97,7 @@ new-api **核心不支持** Jev：`/v1/systemone` 只能由官方 TypeSafe 任�
 | 计费：模型上一个「Input token unit price」字段；请求到时按 65,792 / 262,400（长上下文）预留，回来按上游 `usage.input_tokens` 结算 | [README §Billing](https://github.com/QuantumNous/new-api-plugins/blob/main/plugins/tasks/typesafe/README.md) |
 | 模型名**硬编码**：`MODELS = ["jev-1.14.0","jev-1.13.0","jev-latest","jev-preview"]`，且用 `ctx.upstreamModel \|\| ctx.model` 校验，不在表里就抛 `Unsupported TypeSafe model` | [plugin.js:11,134-135](https://github.com/QuantumNous/new-api-plugins/blob/main/plugins/tasks/typesafe/1.2.0/plugin.js) |
 
-`/v1/systemone` 能挂在网关根路径上，靠的是插件路由层：pluginkit 把插件声明的路由挂到宿主顶级路径，只有「宿主已有同方法路由」才跳过（[pluginkit/routing.go](https://github.com/QuantumNous/new-api/blob/main/pluginkit/routing.go)）。这条能力是 [PR #8241](https://github.com/QuantumNous/new-api/issues/8241) 在 2026-11-12 修好的——此前市场/上传的插件只能走 `/typesafe/v1/systemone`（rc.47 及更早反而能用根路径）。所以**装插件是硬前提，不装就是 404**。
+`/v1/systemone` 能挂在网关根路径上，靠的是插件路由层：pluginkit 把插件声明的路由挂到宿主顶级路径，只有「宿主已有同方法路由」才跳过（[pluginkit/routing.go](https://github.com/QuantumNous/new-api/blob/main/pluginkit/routing.go)）。这条能力由 [PR #8241](https://github.com/QuantumNous/new-api/pull/8241) 在 2026-11-06 修好——#8117 的回归让市场/上传的插件只能走 `/typesafe/v1/systemone`（rc.47 及更早反而能用根路径）。所以**装插件是硬前提，不装就是 404**。
 
 ### 3.3 非官方 Jev 变体：插件不支持
 
@@ -116,7 +116,7 @@ new-api **核心不支持** Jev：`/v1/systemone` 只能由官方 TypeSafe 任�
 | [#8506](https://github.com/QuantumNous/new-api/issues/8506) | open（2026-11-30 最后更新） | 加通用透传 relay，注册 `/v1/systemone` |
 | [#7442](https://github.com/QuantumNous/new-api/issues/7442) / [#7462](https://github.com/QuantumNous/new-api/issues/7462) | open | 原生支持 TypeSafe Jev / OpenRouter 的 decisions 接口 |
 | [#7725](https://github.com/QuantumNous/new-api/issues/7725) / [#7726](https://github.com/QuantumNous/new-api/issues/7726) | closed | #7727 的前两次提交，模板不合规被关 |
-| [#8241](https://github.com/QuantumNous/new-api/issues/8241) / [#8119](https://github.com/QuantumNous/new-api/issues/8119) | closed | 修的是**插件路由**能否用顶级路径，与原生支持无关 |
+| [#8241](https://github.com/QuantumNous/new-api/pull/8241) | closed（2026-11-06 合入） | 修的是**插件路由**能否用顶级路径，与原生支持无关 |
 
 ---
 
