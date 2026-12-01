@@ -181,7 +181,7 @@ describe('叠加面板', () => {
     const view = makePanel();
     (view.body.querySelector('[data-testid="candle-overlay-add"]') as HTMLButtonElement).click();
     expect(view.picker()).toBeDefined();
-    view.picker()!.onPick('sse:510500');
+    view.picker()!.onPick({ instrumentId: 'sse:510500', venue: 'sse', ticker: '510500' });
     expect(view.addNativeIndicator).toHaveBeenCalledWith(CANDLE_OVERLAY_TYPE, { inputs: { symbol: 'sse:510500' } });
     expect(view.ensured).toContain('sse');
     expect(view.body.querySelectorAll('[data-testid="candle-overlay-row"]')).toHaveLength(1);

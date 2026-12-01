@@ -39,7 +39,7 @@ export interface OverlayCandidate {
 /** 叠加面板请求页面的标的搜索；`accept` 收到的候选满足时才会出现在列表里。 */
 export interface CandleOverlayPickRequest {
   readonly accept: (candidate: OverlayCandidate) => boolean;
-  readonly onPick: (instrument: string) => void;
+  readonly onPick: (candidate: OverlayCandidate) => void;
 }
 
 /** 面板会碰到的指标句柄（Vela `IndicatorHandle` 的窄切片）。 */
@@ -577,7 +577,7 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
     status.textContent = message;
   };
 
-  const addOverlay = (instrument: string): void => {
+  const addOverlay = (candidate: OverlayCandidate): void => {
     if (!baseOverlayable()) {
       fail(text('当前标的是概率价格，不能叠加 K 线。', 'This symbol is a probability price, not a candle series.'));
       return;
@@ -586,7 +586,7 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
       fail(text('当前宿主不支持叠加。', 'This host cannot overlay candles.'));
       return;
     }
-    const wanted = overlayInstrumentKey(instrument);
+    const wanted = overlayInstrumentKey(candidate.instrumentId);
     if (wanted === '' || wanted === overlayInstrumentKey(context.symbol)) {
       fail(text('它就是当前标的。', 'That is the current symbol.'));
       return;
@@ -600,9 +600,8 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
       fail(text(`最多叠加 ${String(MAX_CANDLE_OVERLAYS)} 条 K 线。`, `Up to ${String(MAX_CANDLE_OVERLAYS)} overlaid candles.`));
       return;
     }
-    const venue = venueOf(instrument);
-    if (venue !== '') options.ensureProvider?.(venue);
-    context.addNativeIndicator(CANDLE_OVERLAY_TYPE, { inputs: { symbol: instrument } });
+    if (candidate.venue !== '') options.ensureProvider?.(candidate.venue);
+    context.addNativeIndicator(CANDLE_OVERLAY_TYPE, { inputs: { symbol: candidate.instrumentId } });
     show(text('已叠加。', 'Overlaid.'));
     render();
   };
@@ -619,8 +618,8 @@ export function mountCandleOverlayPanel(options: CandleOverlayPanelOptions): Can
         if (wanted === '' || wanted === overlayInstrumentKey(context.symbol)) return false;
         return !rows().some((row) => overlayInstrumentKey(row.symbol) === wanted);
       },
-      onPick(instrument) {
-        addOverlay(instrument);
+      onPick(candidate) {
+        addOverlay(candidate);
       },
     });
     if (!opened) fail(text('标的选择不可用。', 'Symbol search is unavailable.'));
