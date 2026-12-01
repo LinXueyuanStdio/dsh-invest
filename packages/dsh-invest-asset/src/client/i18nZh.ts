@@ -83,8 +83,7 @@ export const DICT_ZH = {
   'asset.side.short': '空',
   'asset.side.flat': '平',
 
-  'asset.recon.title': '对账残差：{n} 个标的',
-  'asset.recon.hint': '场所快照与本地成交不一致，可能来自系统之外的活动。',
+  'asset.recon.title': '对账残差',
   'asset.recon.portfolio': '账户',
   'asset.recon.instrument': '标的',
   'asset.recon.ours': '本地',
@@ -93,7 +92,7 @@ export const DICT_ZH = {
   'asset.recon.expires': '{sec} 秒后关闭',
   'asset.recon.dismiss': '关闭提醒',
 
-  'asset.failures.title': '组合读取失败：{n}',
+  'asset.failures.title': '组合读取失败',
   'asset.error.title': '读取资产失败',
   'asset.error.code': '错误码 {code}',
   'asset.error.stale': '下面显示的是上一次读到的数据，可能已过期。',

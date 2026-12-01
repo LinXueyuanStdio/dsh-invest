@@ -208,6 +208,13 @@ describe('对账', () => {
     expect(recon?.textContent).not.toContain('BTC/USDT');
     // 只有一个账户时不必画账户列。
     expect(recon?.querySelector('thead')?.textContent).not.toContain(DICT_EN['asset.recon.portfolio']);
+    expect(recon?.getAttribute('aria-label')).toBe(DICT_EN['asset.recon.title']);
+    expect(recon?.querySelector('.dsh-invest-asset-notice-count')?.textContent).toBe('1');
+    // 差额带符号;它不是盈亏,不上红绿。
+    const diffs = Array.from(recon?.querySelectorAll('td.dsh-invest-asset-notice-diff') ?? []);
+    expect(diffs.map((cell) => cell.textContent)).toEqual(['+1']);
+    expect(diffs[0]?.className).not.toContain('dsh-invest-asset-up');
+    expect(diffs[0]?.className).not.toContain('dsh-invest-asset-down');
   });
 
   it('设置关掉对账时整块不画', async () => {
@@ -367,6 +374,10 @@ describe('失败与重试', () => {
     await settle();
     expect(view.text()).toContain('这个部署没有接交易运行时。');
     expect(view.text()).toContain(DICT_EN['asset.retry']);
+    // 失败之后不再挂着「正在读取」。
+    expect(view.text()).not.toContain(DICT_EN['asset.loading']);
+    expect(view.query('.dsh-invest-asset-notice.is-error')).not.toBeNull();
+    expect(view.query('.dsh-invest-asset-notice-code')?.textContent).toBe('not-implemented');
   });
 
   it('重试按钮重新发请求;成功后失败横幅消失', async () => {
@@ -389,6 +400,8 @@ describe('失败与重试', () => {
     const view = render(okFetch());
     await settle();
     expect(view.text()).toContain('账户快照读不到');
+    const notice = view.query('.dsh-invest-asset-notice.is-info');
+    expect(notice?.querySelector('.dsh-invest-asset-notice-count')?.textContent).toBe('1');
   });
 
   it('空组合给一句空态与去策略页的提示', async () => {
