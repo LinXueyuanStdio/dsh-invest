@@ -8,6 +8,17 @@
  */
 
 export { SymbolSearchPanel } from '../../../../dsh-invest/src/client/components/symbol-search-panel.tsx';
+export {
+  loadSources,
+  peekSources,
+  resetSourcesStore,
+  SOURCES_STORAGE_KEY as INVEST_SOURCES_STORAGE_KEY,
+  subscribeSources,
+} from '../../../../dsh-invest/src/client/sources-store.ts';
+export type {
+  InvestSourceInfo,
+  SourcesLoad,
+} from '../../../../dsh-invest/src/client/sources-store.ts';
 export type {
   SymbolCatalogPort,
   SymbolSearchEntry,

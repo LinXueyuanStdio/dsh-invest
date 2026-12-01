@@ -11,7 +11,7 @@ import { DEFAULT_GRID_PRESENTATION } from '../../src/client/grid.ts';
 import { WATCHLIST_CSS } from '../../src/client/styles.ts';
 import { ROW_VIEW_STORAGE_KEY } from '../../src/client/rowmode.ts';
 import { watchlistCache } from '../../src/client/cache.ts';
-import { SOURCES_STORAGE_KEY, writeStoredSources } from '../../src/client/sources-storage.ts';
+import { INVEST_SOURCES_STORAGE_KEY, resetSourcesStore } from 'dsh-invest/client';
 import { GROUP_ALL, GROUP_POSITIONS } from '../../src/client/query.ts';
 import {
   DEFAULT_TABLE_PREFS,
@@ -646,7 +646,7 @@ beforeEach(() => {
   resetTablePrefsStoreForTests();
   // 文档/行情/字段目录与源清单也跨用例共享:不清理会让下一个用例直接水合上一个用例的数据。
   watchlistCache.clear();
-  localStorage.removeItem(SOURCES_STORAGE_KEY);
+  resetSourcesStore();
 });
 
 afterEach(() => {
@@ -4367,7 +4367,7 @@ describe('主从布局:自选 + 标的详情', () => {
     };
   }
 
-  it('宽屏默认右栏有详情(没选中时先显示视图第一只),点行跟着换', async () => {
+  it('宽屏右栏先空着,点行才挂详情并跟着换', async () => {
     makeFetch();
     const resize = stubPanelWidth();
     const { view } = render({ invest: detailInvest() });
@@ -4376,14 +4376,19 @@ describe('主从布局:自选 + 标的详情', () => {
 
     expect(part(view, 'watchlist-detail-pane')).not.toBeUndefined();
     expect(part(view, 'watchlist-splitter')?.getAttribute('role')).toBe('separator');
+    // 没选中行就不建详情实例的 View:一建就会建 Vela 图与盘口。
+    expect(part(view, 'fake-instrument-detail')).toBeUndefined();
+    expect(part(view, 'watchlist-detail-empty')).not.toBeUndefined();
+
+    await click(view.query('[data-testid="select-second"]') as HTMLElement);
     const detail = part(view, 'fake-instrument-detail');
     expect(detail?.getAttribute('data-variant')).toBe('pane');
-    expect(detail?.getAttribute('data-active')).toBe('cn:0');
+    expect(detail?.getAttribute('data-active')).toBe('cn:1');
     // 主表把自己拿到的名字/代码交下去,详情页首屏不必等接口。
     expect(detail?.getAttribute('data-count')).toBe('2');
 
-    await click(view.query('[data-testid="select-second"]') as HTMLElement);
-    expect(part(view, 'fake-instrument-detail')?.getAttribute('data-active')).toBe('cn:1');
+    await click(view.query('[data-testid="select-first"]') as HTMLElement);
+    expect(part(view, 'fake-instrument-detail')?.getAttribute('data-active')).toBe('cn:0');
     // 宽屏点行不切整页。
     expect(part(view, 'watchlist-surface')?.classList.contains('is-detail-full')).toBe(false);
     view.unmount();
@@ -4398,12 +4403,18 @@ describe('主从布局:自选 + 标的详情', () => {
     await flush(async () => { await Promise.resolve(); });
     await flush(() => { resize.resize(1000); });
     const instance = create.mock.results[0]?.value as InstrumentDetailInstance;
+    // 没选中时不挂详情:实例在,但从不 setVisible(true)。
+    expect(instance.controller.setTarget).not.toHaveBeenCalled();
+    expect(instance.controller.setVisible).not.toHaveBeenCalledWith(true);
+    await click(view.query('[data-testid="select-first"]') as HTMLElement);
     expect(instance.controller.setTarget).toHaveBeenCalledWith(
       expect.objectContaining({ instrumentId: 'cn:0' }),
       expect.arrayContaining([expect.objectContaining({ instrumentId: 'cn:0' })]),
     );
     expect(instance.controller.setVisible).toHaveBeenLastCalledWith(true);
     await flush(() => { resize.resize(500); });
+    // 窄栏里点行会压一页详情,所以仍然可见;返回之后才隐藏。
+    await click(view.query('[data-testid="fake-detail-back"]') as HTMLElement);
     expect(instance.controller.setVisible).toHaveBeenLastCalledWith(false);
     expect(instance.dispose).not.toHaveBeenCalled();
     view.unmount();
@@ -4433,6 +4444,7 @@ describe('主从布局:自选 + 标的详情', () => {
     await flush(async () => { await Promise.resolve(); });
     await flush(() => { resize.resize(647); });
     expect(part(view, 'watchlist-detail-pane')).not.toBeUndefined();
+    await click(view.query('[data-testid="select-first"]') as HTMLElement);
     expect(part(view, 'fake-instrument-detail')?.getAttribute('data-variant')).toBe('pane');
     view.unmount();
   });
@@ -4496,6 +4508,7 @@ describe('主从布局:自选 + 标的详情', () => {
     await flush(() => { resize.resize(700); });
     expect(part(view, 'watchlist-detail-pane')).not.toBeUndefined();
     expect(part(view, 'watchlist-splitter')).not.toBeUndefined();
+    await click(view.query('[data-testid="select-first"]') as HTMLElement);
     expect(part(view, 'fake-instrument-detail')?.getAttribute('data-variant')).toBe('pane');
     const instance = create.mock.results[0]?.value as InstrumentDetailInstance;
     // 分栏里列表一直在:不显示返回;旁边就是主图:详情不再挂自己的 Vela 图。
@@ -4781,11 +4794,15 @@ describe('持仓页签', () => {
 
 describe('源清单缓存', () => {
   it('Source list from localStorage is already there when the add dialog opens', async () => {
-    writeStoredSources([{
-      id: 'zzz-cached',
-      label: { zh: '缓存源', en: 'ZZZ-Cached-Source' },
-      venue: { capabilities: { enumerate: true } },
-    }]);
+    resetSourcesStore();
+    localStorage.setItem(INVEST_SOURCES_STORAGE_KEY, JSON.stringify({
+      at: Date.now(),
+      sources: [{
+        id: 'zzz-cached',
+        label: { zh: '缓存源', en: 'ZZZ-Cached-Source' },
+        venue: { capabilities: { enumerate: true } },
+      }],
+    }));
     const fake = makeFetch();
     const base = fake.fetch;
     vi.stubGlobal('fetch', vi.fn((url: string, init?: { method?: string }) => (

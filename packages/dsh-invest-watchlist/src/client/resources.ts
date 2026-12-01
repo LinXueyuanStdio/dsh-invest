@@ -1,16 +1,16 @@
 /**
  * 自选页要读的两份目录:源清单与字段目录。
  *
- * 首帧用上次缓存画出来(源清单来自 `localStorage`),同时发一次真实请求覆盖;
- * 请求失败时退回缓存,连缓存都没有才 resolve undefined。
+ * 源清单由核心的 `dsh-invest/client` 持有(进程内 + `localStorage`,全站共用);
+ * 这里只把失败/缓存状态折成自选认识的形状。字段目录留在自选自己的内存缓存里。
  *
  * @module dsh-invest-watchlist/client/resources
  */
 
 import type { WatchlistFieldDecl } from 'dsh-invest/client/service';
-import type { WatchlistApi, WatchlistSourceInfo } from './api.ts';
+import { loadSources, peekSources } from 'dsh-invest/client';
+import type { WatchlistSourceInfo } from './api.ts';
 import { watchlistCache, type WatchlistCache } from './cache.ts';
-import { readStoredSources, writeStoredSources } from './sources-storage.ts';
 
 /** 一次源清单读取。 */
 export interface SourcesResult {
@@ -29,35 +29,21 @@ export interface WatchlistResources {
 }
 
 /**
- * 造一份读取面。多个表面各自一份,共享 `cache` 与 `localStorage`。
- * @param api - 核心 `/watchlist` 客户端。
+ * 造一份读取面。多个表面各自一份,共享核心的源清单与 `cache`。
  * @param cache - 在途去重与字段目录缓存。
- * @param storage - 源清单存储(缺省 `localStorage`)。
  * @returns 读取面。
  */
-export function createWatchlistResources(
-  api: WatchlistApi,
-  cache: WatchlistCache = watchlistCache,
-  storage?: Storage | null,
-): WatchlistResources {
-  const peekSources = (): readonly WatchlistSourceInfo[] | undefined =>
-    readStoredSources(undefined, storage);
+export function createWatchlistResources(cache: WatchlistCache = watchlistCache): WatchlistResources {
   return {
-    peekSources,
+    peekSources: () => peekSources(),
     peekFields: () => cache.fields(),
     async sources() {
-      try {
-        const list = await cache.once('sources', () => api.sources());
-        writeStoredSources(list, undefined, storage);
-        return { sources: list, fromCache: false };
-      } catch {
-        const cached = peekSources();
-        return cached === undefined ? undefined : { sources: cached, fromCache: true };
-      }
+      const loaded = await loadSources();
+      return loaded === undefined ? undefined : loaded;
     },
     async fields() {
       try {
-        const list = await cache.once('fields', () => api.fields());
+        const list = await cache.once('fields', () => fetchFields());
         cache.rememberFields(list);
         return list;
       } catch {
@@ -65,4 +51,12 @@ export function createWatchlistResources(
       }
     },
   };
+}
+
+/** 字段目录的原生请求;与自选 api 的 wire 形状一致。 */
+async function fetchFields(): Promise<readonly WatchlistFieldDecl[]> {
+  const response = await fetch('/dsh-invest/watchlist/fields', { headers: { accept: 'application/json' } });
+  if (!response.ok) throw new Error(`读取字段目录失败(HTTP ${response.status})`);
+  const payload = (await response.json()) as { fields?: unknown };
+  return Array.isArray(payload?.fields) ? payload.fields as readonly WatchlistFieldDecl[] : [];
 }

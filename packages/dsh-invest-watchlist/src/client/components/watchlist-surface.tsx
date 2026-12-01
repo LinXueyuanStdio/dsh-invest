@@ -872,7 +872,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 两份目录(字段目录、源清单)走同一个读取面:首帧用上次缓存画出来,请求回来再覆盖。
    * 源清单来自 `localStorage`,刷新整页后仍然可用。
    */
-  const resources = useMemo(() => createWatchlistResources(api), [api]);
+  const resources = useMemo(() => createWatchlistResources(), []);
   const [fieldCatalog, setFieldCatalog] = useState<readonly WatchlistFieldDecl[]>(
     () => resources.peekFields() ?? [],
   );
@@ -1308,10 +1308,10 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     ? undefined
     : state.quotes.get(String(selectedItem.instrumentId));
   /*
-   * 宽屏右栏默认要有一张详情:没有选中行时用当前视图第一只,而不是留一块空白。
-   * 这只票不会被标成选中行 —— 详情先有内容,点哪一行再跟着换。
+   * 详情**只在选中行时挂载**。宽屏右栏空着的那一页是占位,不是一张图:详情实例
+   * 一挂就建 Vela 图与盘口,常驻吃 10% 左右的 CPU(见 plan 的实测)。
    */
-  const detailItem = selectedItem ?? viewItems[0];
+  const detailItem = selectedItem;
   const detailQuote = detailItem === undefined
     ? undefined
     : state.quotes.get(String(detailItem.instrumentId));
@@ -1356,8 +1356,14 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       ...(detailItem.ticker === undefined ? {} : { ticker: detailItem.ticker }),
       ...(detailItem.market === undefined ? {} : { market: detailItem.market }),
     }, detailTargets);
-    detailInstance.controller.setVisible(detailHosted && (detailWide || (detailNarrow && detailPageActive)));
-  }, [detailInstance, detailItem, detailQuote, detailTargets, detailHosted, detailWide, detailNarrow, detailPageActive]);
+    detailInstance.controller.setVisible(
+      detailHosted && detailItem !== undefined && panelVisible && props.visible
+        && (detailWide || (detailNarrow && detailPageActive)),
+    );
+  }, [
+    detailInstance, detailItem, detailQuote, detailTargets, detailHosted, detailWide, detailNarrow,
+    detailPageActive, panelVisible, props.visible,
+  ]);
   const detailContent = selectedItem === undefined
     ? null
     : createElement(DetailPanel, {
@@ -2763,7 +2769,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 详情页(核心组件)。名字/代码/价格用主表已经拿到的行情先画出来,详情接口
    * 回来后再补盘口与简况 —— 打开一行时不会先看到一块「加载中」的空壳。
    */
-  const instrumentDetailNode = detailInstance === undefined
+  const instrumentDetailNode = detailInstance === undefined || detailItem === undefined
     ? null
     : createElement(detailInstance.View);
   const detailPaneVisible = detailHosted

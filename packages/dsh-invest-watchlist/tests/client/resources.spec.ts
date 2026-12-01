@@ -1,67 +1,66 @@
 /**
- * 资源加载:多表面共用一次请求、刷新页面后从 localStorage 首帧可用、失败回缓存。
+ * 资源加载:源清单走核心的共享缓存(一次请求),字段目录走自选自己的缓存。
  */
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createWatchlistCache } from '../../src/client/cache.ts';
 import { createWatchlistResources } from '../../src/client/resources.ts';
-import type { WatchlistApi } from '../../src/client/api.ts';
+import { resetSourcesStore } from 'dsh-invest/client';
 
-function apiWith(counts: { sources: number }, fail = false): WatchlistApi {
-  return {
-    async sources() {
-      counts.sources += 1;
-      if (fail) throw new Error('boom');
-      return [{ id: 'tencent', label: { zh: '腾讯', en: 'Tencent' } }];
-    },
-  } as unknown as WatchlistApi;
+/** 一个只回源清单的 fetch 替身。 */
+function stubSources(fail = false): { calls: number } {
+  const state = { calls: 0 };
+  vi.stubGlobal('fetch', vi.fn(async () => {
+    state.calls += 1;
+    if (fail) return { ok: false, status: 500, json: async () => ({}) };
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ sources: [{ id: 'tencent', label: { zh: '腾讯', en: 'Tencent' } }] }),
+    };
+  }));
+  return state;
 }
 
-beforeEach(() => { localStorage.clear(); });
+beforeEach(() => {
+  resetSourcesStore();
+  vi.unstubAllGlobals();
+});
 
 describe('watchlistResources', () => {
   it('两个表面同时读，只发一次请求', async () => {
-    const cache = createWatchlistCache();
-    const counts = { sources: 0 };
-    const api = apiWith(counts);
-    const a = createWatchlistResources(api, cache);
-    const b = createWatchlistResources(api, cache);
+    const state = stubSources();
+    const a = createWatchlistResources();
+    const b = createWatchlistResources();
     const [left, right] = await Promise.all([a.sources(), b.sources()]);
     expect(left?.sources[0]?.id).toBe('tencent');
     expect(right?.sources[0]?.id).toBe('tencent');
     expect(left?.fromCache).toBe(false);
-    expect(counts.sources).toBe(1);
+    expect(state.calls).toBe(1);
   });
 
-  it('新实例（刷新页面）直接读到上次的源清单', async () => {
-    const api = apiWith({ sources: 0 });
-    await createWatchlistResources(api, createWatchlistCache()).sources();
-    const reloaded = createWatchlistResources(apiWith({ sources: 0 }), createWatchlistCache());
-    expect(reloaded.peekSources()?.[0]?.id).toBe('tencent');
-  });
-
-  it('请求失败时回缓存，并标明这次是缓存；无缓存时 resolve undefined', async () => {
-    await createWatchlistResources(apiWith({ sources: 0 }), createWatchlistCache()).sources();
-    const failing = createWatchlistResources(apiWith({ sources: 0 }, true), createWatchlistCache());
-    const fallback = await failing.sources();
+  it('请求失败时回缓存，并标明这次是缓存；无缓存时 undefined', async () => {
+    stubSources();
+    await createWatchlistResources().sources();
+    vi.unstubAllGlobals();
+    stubSources(true);
+    const fallback = await createWatchlistResources().sources();
     expect(fallback?.sources[0]?.id).toBe('tencent');
     expect(fallback?.fromCache).toBe(true);
-    localStorage.clear();
-    const bare = createWatchlistResources(apiWith({ sources: 0 }, true), createWatchlistCache());
-    expect(await bare.sources()).toBeUndefined();
+    resetSourcesStore();
+    const bare = await createWatchlistResources().sources();
+    expect(bare).toBeUndefined();
   });
 
   it('字段目录在内存缓存里共用，失败时回缓存', async () => {
     const cache = createWatchlistCache();
     let calls = 0;
-    const api = {
-      async fields() {
-        calls += 1;
-        return [{ id: 'turnover', kind: 'percent' }];
-      },
-    } as unknown as WatchlistApi;
-    const a = createWatchlistResources(api, cache);
-    const b = createWatchlistResources(api, cache);
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      calls += 1;
+      return { ok: true, status: 200, json: async () => ({ fields: [{ id: 'turnover', kind: 'percent' }] }) };
+    }));
+    const a = createWatchlistResources(cache);
+    const b = createWatchlistResources(cache);
     const [left, right] = await Promise.all([a.fields(), b.fields()]);
     expect(left?.[0]?.id).toBe('turnover');
     expect(right?.[0]?.id).toBe('turnover');
