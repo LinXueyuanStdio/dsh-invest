@@ -18,7 +18,7 @@ test.describe('US-11 动态分组入口', () => {
   test('分组 tablist 的 + 菜单有新建入口；弹窗显示宿主模型与真实候选池', async ({ page }, testInfo) => {
     const surface = page.getByTestId('watchlist-surface').last();
     await surface.getByTestId('group-create').click();
-    const entry = page.getByTestId('group-create-dynamic');
+    const entry = page.getByRole('menuitem', { name: /动态|dynamic/i });
     await expect(entry).toBeVisible();
     await expect(entry).toContainText(/动态|dynamic/i);
     await entry.click();

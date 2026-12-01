@@ -102,7 +102,7 @@ test.describe('US-20 手机上的自选主表', () => {
     expect(itemBox).not.toBeNull();
     expect(itemBox!.height).toBeGreaterThanOrEqual(40);
     // 四个内建动作都带图标。
-    await expect(menu.locator('svg.dsh-invest-watchlist-menu-icon')).toHaveCount(4);
+    await expect(menu.locator('[role="menuitem"] svg')).toHaveCount(4);
     // 长按不该顺带把详情页压进去:菜单是这一行的动作面,不是「看详情」。
     await page.waitForTimeout(400);
     await expect(page.getByTestId('instrument-detail-page')).toHaveCount(0);

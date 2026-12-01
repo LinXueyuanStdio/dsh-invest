@@ -27,8 +27,7 @@ const CSS = `
  * 菜单是 fixed 定位、必须脱离 container-type 包含块,所以它不在根里,拿不到根上的
  * 自定义属性 —— 不挂一份的话菜单背景/边框/文字全会失效。
  */
-.dsh-invest-watchlist-root,
-.dsh-invest-watchlist-menu {
+.dsh-invest-watchlist-root {
   --wl-up: #f6465d;
   --wl-down: #0ecb81;
   --wl-flat: var(--dsw-alias-label-tertiary, #8a8f98);
@@ -272,69 +271,6 @@ const CSS = `
   color: var(--wl-text-mute);
   font-size: 11px;
 }
-
-.dsh-invest-watchlist-group-menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: auto;
-  left: 0;
-  z-index: 40;
-  display: flex;
-  flex-direction: column;
-  width: 248px;
-  max-height: 420px;
-  overflow: auto;
-  padding: 4px;
-  color: var(--wl-text);
-  background: var(--wl-bg-soft);
-  border: 1px solid var(--wl-border);
-  border-radius: 8px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
-}
-
-.dsh-invest-watchlist-group-menu-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  padding: 7px 8px;
-  color: var(--wl-text-soft);
-  background: transparent;
-  border: 0;
-  border-radius: 5px;
-  font: inherit;
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.dsh-invest-watchlist-group-menu-item:hover {
-  color: var(--wl-text);
-  background: var(--wl-bg-hover);
-}
-
-.dsh-invest-watchlist-group-menu-item.is-active {
-  color: var(--wl-text);
-  background: var(--wl-bg-hover);
-  font-weight: 600;
-}
-
-.dsh-invest-watchlist-filter-menu {
-  right: 0;
-  left: auto;
-  width: 260px;
-}
-
-.dsh-invest-watchlist-filter-section {
-  padding: 8px 8px 4px;
-  color: var(--wl-text-mute);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
 .dsh-invest-watchlist-icon-button.is-filtered {
   color: var(--wl-accent);
 }
@@ -344,123 +280,6 @@ const CSS = `
   width: 42px;
   gap: 2px;
 }
-
-/*
- * 行模式弹层:深色/次级面板 + 极小的分区标签 + 选中打勾。宽度与左偏移由
- * surface 在打开时算(窄面板里夹在面板内),这里只负责外观。
- */
-.dsh-invest-watchlist-rowmode {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  z-index: 40;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding: 6px;
-  color: var(--wl-text);
-  background: var(--wl-bg-soft);
-  border: 1px solid var(--wl-border);
-  border-radius: 10px;
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.42);
-}
-
-.dsh-invest-watchlist-rowmode-section {
-  padding: 7px 8px 4px;
-  color: var(--wl-text-mute);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.dsh-invest-watchlist-rowmode-segment {
-  display: flex;
-  gap: 2px;
-  margin: 0 2px 4px;
-  padding: 2px;
-  background: var(--wl-bg-hover);
-  border-radius: 7px;
-}
-
-.dsh-invest-watchlist-rowmode-segment-button {
-  flex: 1 1 0;
-  height: 26px;
-  padding: 0 8px;
-  color: var(--wl-text-soft);
-  background: transparent;
-  border: 0;
-  border-radius: 5px;
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.dsh-invest-watchlist-rowmode-segment-button:hover {
-  color: var(--wl-text);
-}
-
-.dsh-invest-watchlist-rowmode-segment-button.is-active {
-  color: var(--wl-text);
-  background: color-mix(in srgb, var(--wl-text) 18%, transparent);
-  font-weight: 600;
-}
-
-.dsh-invest-watchlist-rowmode-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  height: 30px;
-  padding: 0 8px;
-  color: var(--wl-text-soft);
-  background: transparent;
-  border: 0;
-  border-radius: 6px;
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.dsh-invest-watchlist-rowmode-item:hover {
-  color: var(--wl-text);
-  background: var(--wl-bg-hover);
-}
-
-.dsh-invest-watchlist-rowmode-item.is-active {
-  color: var(--wl-text);
-  font-weight: 600;
-}
-
-.dsh-invest-watchlist-rowmode-item.is-clear {
-  color: var(--wl-accent);
-}
-
-.dsh-invest-watchlist-rowmode-check {
-  flex: none;
-  min-width: 12px;
-  color: var(--wl-text);
-  font-size: 12px;
-  text-align: right;
-}
-
-.dsh-invest-watchlist-root.is-compact .dsh-invest-watchlist-rowmode-item,
-.dsh-invest-watchlist-root.is-compact .dsh-invest-watchlist-rowmode-segment-button {
-  font-size: 12px;
-}
-
-.dsh-invest-watchlist-group-menu-item.is-action {
-  color: var(--wl-accent);
-}
-
-.dsh-invest-watchlist-group-separator {
-  height: 1px;
-  margin: 4px 2px;
-  background: var(--wl-border);
-}
-
 .dsh-invest-watchlist-group-new {
   height: 28px;
   margin: 2px 4px;
@@ -1279,73 +1098,6 @@ const CSS = `
   margin-top: 4px;
 }
 
-.dsh-invest-watchlist-menu {
-  position: fixed;
-  z-index: 60;
-  min-width: 160px;
-  padding: 4px;
-  background: var(--wl-bg-soft);
-  border: 1px solid var(--wl-border);
-  border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
-  /*
-   * 行菜单 portal 到 body:它继承的是宿主 body 的字号,不再是面板的 13px。
-   * 不写这一行的话,同一个面板里的右键菜单比「更多」菜单大一号。
-   */
-  font-size: 13px;
-}
-
-/* 紧凑密度:portal 的菜单靠 is-compact,面板内的「更多」靠根的 is-compact。 */
-.dsh-invest-watchlist-menu.is-compact,
-.dsh-invest-watchlist-root.is-compact .dsh-invest-watchlist-menu {
-  font-size: 12px;
-}
-
-/*
- * 挂在触发器下面的菜单(「更多」)。位置由触发器决定,不用算坐标,也不用 portal:
- * 它是这个面板的一部分,z-index 只要压过表格。
- */
-.dsh-invest-watchlist-menu.is-anchored {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  left: auto;
-  min-width: 196px;
-  background: var(--wl-bg-soft);
-}
-
-.dsh-invest-watchlist-menu-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 5px 8px;
-  color: var(--wl-text-soft);
-  background: transparent;
-  border: 0;
-  border-radius: 5px;
-  text-align: left;
-  font: inherit;
-  cursor: pointer;
-}
-
-/* 行菜单图标:内建动作有,注入动作没有(见 context-menu.tsx)。 */
-.dsh-invest-watchlist-menu-icon {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  opacity: 0.85;
-}
-
-.dsh-invest-watchlist-menu-label {
-  min-width: 0;
-}
-
-.dsh-invest-watchlist-menu-item:hover {
-  color: var(--wl-text);
-  background: var(--wl-bg-hover);
-}
-
 .dsh-invest-watchlist-columns {
   position: absolute;
   right: 0;
@@ -1532,7 +1284,6 @@ const CSS = `
  */
 .dsh-invest-watchlist-button:focus-visible,
 .dsh-invest-watchlist-icon-button:focus-visible,
-.dsh-invest-watchlist-menu-item:focus-visible,
 .dsh-invest-watchlist-group:focus-visible,
 .dsh-invest-watchlist-detail-tab:focus-visible,
 .dsh-invest-watchlist-search:focus-visible,
@@ -2935,38 +2686,6 @@ const CSS = `
 .dsh-invest-watchlist-manager-share {
   position: relative;
 }
-
-.dsh-invest-watchlist-share-menu {
-  position: absolute;
-  right: 0;
-  top: 30px;
-  z-index: 3;
-  min-width: 150px;
-  padding: 4px;
-  border: 1px solid var(--wl-border);
-  border-radius: 8px;
-  background: var(--wl-bg);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
-}
-
-.dsh-invest-watchlist-share-menu button {
-  all: unset;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  padding: 7px 8px;
-  border-radius: 5px;
-  color: var(--wl-text);
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.dsh-invest-watchlist-share-menu button:hover {
-  background: var(--wl-bg-hover);
-}
-
 .dsh-invest-watchlist-manager-backdrop.is-image {
   z-index: 9100;
   background: rgba(0, 0, 0, 0.62);
@@ -3131,44 +2850,6 @@ const CSS = `
 .dsh-invest-watchlist-group-tabs-end {
   position: relative;
 }
-
-.dsh-invest-watchlist-group-create-menu {
-  position: absolute;
-  right: 0;
-  top: 27px;
-  z-index: 8;
-  min-width: 170px;
-  padding: 4px;
-  border: 1px solid var(--wl-border);
-  border-radius: 8px;
-  background: var(--wl-bg);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
-}
-
-.dsh-invest-watchlist-group-create-label {
-  padding: 4px 8px;
-  color: var(--wl-text-mute);
-  font-size: 10px;
-}
-
-.dsh-invest-watchlist-group-create-menu button {
-  all: unset;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  padding: 7px 8px;
-  border-radius: 5px;
-  color: var(--wl-text);
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.dsh-invest-watchlist-group-create-menu button:hover {
-  background: var(--wl-bg-hover);
-}
-
 .dsh-invest-watchlist-group-draft {
   display: flex;
   align-items: center;
@@ -3230,9 +2911,9 @@ const CSS = `
     height: 18px;
   }
 
-  .dsh-invest-watchlist-menu-icon {
-    width: 16px;
-    height: 16px;
+  /* 行菜单是宿主的 Menu:行高 34px,触屏上补到 40px。 */
+  .dsh-invest-watchlist-rowmenu [role='menuitem'] {
+    min-height: 40px;
   }
 
   .dsh-invest-watchlist-toolbar .dsh-invest-watchlist-search {
@@ -3272,32 +2953,6 @@ const CSS = `
     justify-content: center;
     padding: 0;
   }
-
-  .dsh-invest-watchlist-group-create-menu button,
-  .dsh-invest-watchlist-share-menu button {
-    min-height: 40px;
-    padding: 0 10px;
-    font-size: 13px;
-  }
-
-  .dsh-invest-watchlist-menu-item {
-    display: flex;
-    align-items: center;
-    min-height: 40px;
-    padding: 0 10px;
-  }
-
-  .dsh-invest-watchlist-group-menu-item {
-    min-height: 40px;
-    padding: 0 10px;
-    font-size: 13px;
-  }
-
-  .dsh-invest-watchlist-rowmode-item,
-  .dsh-invest-watchlist-rowmode-segment-button {
-    height: 40px;
-  }
-
   .dsh-invest-watchlist-columns {
     width: 248px;
   }

@@ -25,10 +25,21 @@ export default defineConfig({
           setupFiles: ['tests/client/setup.ts'],
         },
         resolve: {
-          alias: [{
-            find: /^dsh-invest\/client$/,
-            replacement: fileURLToPath(new URL('./tests/client/helpers/core-client.ts', import.meta.url)),
-          }],
+          alias: [
+            {
+              find: /^dsh-invest\/client$/,
+              replacement: fileURLToPath(new URL('./tests/client/helpers/core-client.ts', import.meta.url)),
+            },
+            /*
+             * 宿主原语在 jsdom 里换成替身:发布出来的包没声明 dependencies,入口却
+             * import 了 clsx/shiki/mdast(由宿主的打包保证),isolated linker 下一条
+             * 都解析不到。替身只顶替模块名,形状照我们真正 value-import 的成员写。
+             */
+            {
+              find: /^@deepseek-ai\/dsh-client-ui-primitives$/,
+              replacement: fileURLToPath(new URL('./tests/client/helpers/primitives-stub.tsx', import.meta.url)),
+            },
+          ],
         },
       },
     ],

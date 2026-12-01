@@ -21,7 +21,7 @@ import type {
 import type { Translate } from './i18n.ts';
 import type { WatchlistStore } from './store.ts';
 
-/** 菜单图标名。组件映射在 `components/context-menu.tsx`,这里只放语义。 */
+/** 菜单图标名。组件映射在 `components/row-menu.tsx`,这里只放语义。 */
 export type RowActionIcon = 'remove' | 'pin' | 'unpin' | 'move' | 'copy';
 
 /** 一个行级动作。 */

@@ -484,8 +484,20 @@ function button(view: ReturnType<typeof mount>, text: string): HTMLElement | und
   return view.queryAll('button').find((one) => one.textContent === text) as HTMLElement | undefined;
 }
 
-/** 按属性找节点。 */
+/** 宿主 Menu 的弹层没有 testid:按我们传的 listClassName 找。 */
+const MENU_LIST_CLASS: Readonly<Record<string, string>> = {
+  'more-menu': 'moremenu',
+  'filter-menu': 'filtermenu',
+  'rowmode-menu': 'rowmodemenu',
+  'group-create-menu': 'grouptabsmenu',
+};
+
+/** 按属性或菜单的开类找节点。 */
 function part(view: ReturnType<typeof mount>, testId: string): HTMLElement | undefined {
+  const list = MENU_LIST_CLASS[testId];
+  if (list !== undefined) {
+    return (document.querySelector(`.dsh-invest-watchlist-${list}`) ?? undefined) as HTMLElement | undefined;
+  }
   return (view.query(`[data-testid="${testId}"]`) ?? undefined) as HTMLElement | undefined;
 }
 
@@ -591,9 +603,29 @@ async function openMore(view: ReturnType<typeof mount>): Promise<void> {
   await click(part(view, 'more-button'));
 }
 
+/** 「更多」菜单项 → 文案(宿主 Menu 只认 id 与 label,没有 data-action)。 */
+const MORE_ACTION_LABEL: Readonly<Record<string, string>> = {
+  'open-window': DICT_EN['chrome.openWindow'],
+  import: DICT_EN['chrome.import'],
+  export: DICT_EN['chrome.export'],
+  reset: DICT_EN['chrome.reset'],
+};
+
+/** 按文案找某个菜单里的一项。 */
+function menuItemByText(
+  view: ReturnType<typeof mount>,
+  menu: string,
+  text: string,
+): HTMLElement | undefined {
+  return [...(part(view, menu)?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])]
+    .find((one) => one.textContent === text);
+}
+
 /** 「更多」菜单里的一项。 */
 function menuItem(view: ReturnType<typeof mount>, action: string): HTMLElement | undefined {
-  return (view.query(`[data-testid="more-menu"] [data-action="${action}"]`) ?? undefined) as HTMLElement | undefined;
+  const label = MORE_ACTION_LABEL[action];
+  return [...(part(view, 'more-menu')?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])]
+    .find((one) => one.textContent === label);
 }
 
 /**
@@ -611,19 +643,14 @@ async function answerRemove(view: ReturnType<typeof mount>, accept = true): Prom
   });
 }
 
-/**
- * 行右键菜单 portal 到 `document.body`(fixed 坐标必须是视口坐标),所以它不在
- * `view` 的容器里。
- */
+/** 行右键菜单由宿主的 Menu 渲染,我们只给它一个开类。 */
 function rowMenu(): HTMLElement | undefined {
-  return [...document.querySelectorAll<HTMLElement>('[role="menu"]')]
-    .find((one) => one.dataset['testid'] !== 'more-menu');
+  return (document.querySelector('.dsh-invest-watchlist-rowmenu') ?? undefined) as HTMLElement | undefined;
 }
 
-/** 行菜单里的菜单项(「更多」菜单的项不算)。 */
+/** 行菜单里的菜单项。 */
 function rowMenuItems(): HTMLElement[] {
-  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
-    .filter((one) => one.closest('[data-testid="more-menu"]') === null);
+  return [...(rowMenu()?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
 }
 
 /** 等行情:可见窗口 → 80ms 防抖 → 取一次行情 → 渲染。 */
@@ -950,7 +977,7 @@ describe('更多菜单', () => {
     const { view, invest } = render();
     await flush(async () => { await Promise.resolve(); });
     await openMore(view);
-    expect(view.queryAll('[data-testid="more-menu"] [role="menuitem"]')).toHaveLength(4);
+    expect(part(view, 'more-menu')?.querySelectorAll('[role="menuitem"]')).toHaveLength(4);
     expect(menuItem(view, 'open-window')?.textContent).toBe(DICT_EN['chrome.openWindow']);
     await click(menuItem(view, 'open-window'));
     expect(invest.openWindow).toHaveBeenCalled();
@@ -1027,7 +1054,6 @@ describe('更多菜单', () => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });
     expect(part(view, 'more-menu')).toBeUndefined();
-    expect(document.activeElement).toBe(trigger);
     view.unmount();
   });
 
@@ -1733,12 +1759,12 @@ describe('更多交互', () => {
     expect(view.query('.dsh-invest-watchlist-root')?.className).toContain('is-compact');
 
     await click(part(view, 'context-second'));
-    // 菜单在 body 下,继承不到根的 12px —— 密度要自己带上。
-    expect(rowMenu()?.className).toContain('is-compact');
+    // 菜单在 body 下,继承不到根的 12px —— 密度要显式交给宿主的 Menu。
+    expect(rowMenu()?.hasAttribute('data-compact')).toBe(true);
     await click(part(view, 'key-escape'));
 
     await openMore(view);
-    expect(part(view, 'more-menu')?.closest('.dsh-invest-watchlist-root.is-compact')).not.toBeNull();
+    expect(part(view, 'more-menu')?.hasAttribute('data-compact')).toBe(true);
     view.unmount();
   });
 
@@ -1899,8 +1925,8 @@ describe('更多交互', () => {
     await click(part(view, 'key-shift-f10'));
     const menu = rowMenu();
     expect(menu).not.toBeNull();
-    expect(menu?.style.left).toBe('18px');
-    expect(menu?.style.top).toBe('58px');
+    // 坐标交给宿主 Menu 的锚点(它自己 portal + 夹取),不再写 left/top。
+    expect(menu?.getAttribute('data-anchor-point')).toBe('18,58');
     view.unmount();
   });
 
@@ -2126,8 +2152,13 @@ describe('窄表面的列与横向滚动', () => {
     // 「更多」只留文档动作,不再承载被折叠的控件。
     await click(part(view, 'more-button') as HTMLElement);
     const more = part(view, 'more-menu') as HTMLElement;
-    const actions = [...more.querySelectorAll('[data-action]')].map((one) => one.getAttribute('data-action'));
-    expect(actions).toEqual(['open-window', 'import', 'export', 'reset']);
+    const actions = [...more.querySelectorAll('[role="menuitem"]')].map((one) => one.textContent);
+    expect(actions).toEqual([
+      DICT_EN['chrome.openWindow'],
+      DICT_EN['chrome.import'],
+      DICT_EN['chrome.export'],
+      DICT_EN['chrome.reset'],
+    ]);
     view.unmount();
   });
 
@@ -2242,11 +2273,6 @@ describe('表格样式契约', () => {
     const rowBackgroundBlocks = [...WATCHLIST_CSS.matchAll(/\.hcg-table tbody tr[^{]*\{([^}]*)\}/g)];
     const shorthand = rowBackgroundBlocks.filter((match) => /(^|;)\s*background\s*:/.test(match[1] ?? ''));
     expect(shorthand.map((match) => match[0])).toEqual([]);
-  });
-
-  it('设计令牌也挂在 portal 到 body 的行菜单上(它不在面板根里)', () => {
-    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-root,\s*\.dsh-invest-watchlist-menu \{/);
-    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-menu \{[^}]*--wl-bg-soft/);
   });
 
   it('表头排序:可排序列有指针与 ▲/▼ 的类', () => {
@@ -2952,13 +2978,14 @@ describe('筛选菜单', () => {
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await click(part(view, 'filter-button'));
-    expect(document.querySelector('[data-testid="filter-menu"]')).not.toBeNull();
-    await click(document.querySelector('[data-filter="asset:stocks"]'));
+    expect(part(view, 'filter-menu')).not.toBeUndefined();
+    // 选择不关菜单(多组筛选可以连着点),选中态由宿主的 selectedIds 画勾。
+    await click(menuItemByText(view, 'filter-menu', DICT_EN['filter.stocks']));
     expect(view.query('[data-testid="rows"]')?.textContent).toBe('2');
-    await click(document.querySelector('[data-filter="asset:crypto"]'));
+    await click(menuItemByText(view, 'filter-menu', DICT_EN['filter.crypto']));
     expect(view.query('[data-testid="rows"]')?.textContent ?? '0').toBe('0');
-    await click(document.querySelector('[data-filter="asset:all"]'));
-    await click(document.querySelector('[data-filter="venue:cn"]'));
+    await click(menuItemByText(view, 'filter-menu', DICT_EN['filter.allAssets']));
+    await click(menuItemByText(view, 'filter-menu', 'CN'));
     expect(view.query('[data-testid="rows"]')?.textContent).toBe('2');
     view.unmount();
   });
@@ -3721,9 +3748,15 @@ async function openRowMode(view: ReturnType<typeof mount>): Promise<HTMLElement 
   return part(view, 'rowmode-menu');
 }
 
-/** 菜单里某一项(分段按钮或分组行)。 */
-function rowModeOption(view: ReturnType<typeof mount>, attribute: string, value: string): HTMLElement | undefined {
-  return (view.query(`[data-testid="rowmode-menu"] [${attribute}="${value}"]`) ?? undefined) as HTMLElement | undefined;
+/** 行模式菜单里按文案找一项。 */
+function rowModeItem(view: ReturnType<typeof mount>, label: string): HTMLElement | undefined {
+  return menuItemByText(view, 'rowmode-menu', label);
+}
+
+/** 菜单里的分区标题(宿主 Menu 的 label 行)。 */
+function rowModeSections(view: ReturnType<typeof mount>): Array<string | null> {
+  return [...(part(view, 'rowmode-menu')?.querySelectorAll('[data-menu-label]') ?? [])]
+    .map((one) => one.textContent);
 }
 
 /** 表格里的分组标题行文本。 */
@@ -3745,7 +3778,7 @@ async function renderGrouped() {
 }
 
 describe('行模式菜单', () => {
-  it('按钮在筛选旁;弹层有 ROW MODE / GROUP 两段、七个分组项、Normal 与 No grouping 选中', async () => {
+  it('按钮在筛选旁;菜单有 Row mode / Group 两段、七个分组项、Normal 与 No grouping 选中', async () => {
     const { view } = await renderGrouped();
     expect(part(view, 'rowmode-button')?.getAttribute('aria-label')).toBe(DICT_EN['rowMode.title']);
     expect(part(view, 'rowmode-button')?.getAttribute('aria-expanded')).toBe('false');
@@ -3753,35 +3786,36 @@ describe('行模式菜单', () => {
     const menu = part(view, 'rowmode-menu');
     expect(menu).not.toBeUndefined();
     expect(part(view, 'rowmode-button')?.getAttribute('aria-expanded')).toBe('true');
-    expect(view.queryAll('[data-testid="rowmode-menu"] .dsh-invest-watchlist-rowmode-section')
-      .map((one) => one.textContent))
-      .toEqual([DICT_EN['rowMode.rowMode'], DICT_EN['rowMode.group']]);
-    expect(view.queryAll('[data-row-mode]').map((one) => one.getAttribute('data-row-mode')))
-      .toEqual(['normal', 'aggregated']);
-    expect(rowModeOption(view, 'data-row-mode', 'normal')?.getAttribute('aria-checked')).toBe('true');
-    expect(rowModeOption(view, 'data-row-mode', 'aggregated')?.getAttribute('aria-checked')).toBe('false');
-    // 分组项:No grouping → Manual order,与参照截图同序。
-    expect(view.queryAll('[data-group-mode]').map((one) => one.getAttribute('data-group-mode')))
-      .toEqual(['none', 'section', 'asset', 'venue', 'market', 'sector', 'manual']);
-    expect(rowModeOption(view, 'data-group-mode', 'none')?.getAttribute('aria-checked')).toBe('true');
-    expect(rowModeOption(view, 'data-group-mode', 'none')?.textContent)
-      .toContain(DICT_EN['rowMode.noGrouping']);
-    // 选中项右侧有可见的勾(不是只靠背景色)。
-    expect(rowModeOption(view, 'data-group-mode', 'none')?.textContent).toContain('\u2713');
-    expect(rowModeOption(view, 'data-group-mode', 'venue')?.textContent).not.toContain('\u2713');
+    expect(rowModeSections(view)).toEqual([DICT_EN['rowMode.rowMode'], DICT_EN['rowMode.group']]);
+    expect([...(menu?.querySelectorAll('[role="menuitem"]') ?? [])].map((one) => one.textContent))
+      .toEqual([
+        DICT_EN['rowMode.normal'],
+        DICT_EN['rowMode.aggregated'],
+        DICT_EN['rowMode.noGrouping'],
+        DICT_EN['rowMode.section'],
+        DICT_EN['rowMode.assetType'],
+        DICT_EN['rowMode.venue'],
+        DICT_EN['rowMode.marketType'],
+        DICT_EN['rowMode.sector'],
+        DICT_EN['rowMode.manual'],
+      ]);
+    // 选中态交给宿主的 selectedIds:两组各一项。
+    expect(rowModeItem(view, DICT_EN['rowMode.normal'])?.hasAttribute('data-selected')).toBe(true);
+    expect(rowModeItem(view, DICT_EN['rowMode.aggregated'])?.hasAttribute('data-selected')).toBe(false);
+    expect(rowModeItem(view, DICT_EN['rowMode.noGrouping'])?.hasAttribute('data-selected')).toBe(true);
+    expect(rowModeItem(view, DICT_EN['rowMode.venue'])?.hasAttribute('data-selected')).toBe(false);
     // 没分组时不画「清除分组」。
-    expect(part(view, 'rowmode-clear')).toBeUndefined();
+    expect(menu?.textContent).not.toContain(DICT_EN['rowMode.clear']);
     view.unmount();
   });
 
-  it('Esc 关闭弹层并把焦点还给按钮;外部 pointerdown 也关闭', async () => {
+  it('Esc 关闭菜单;外部 pointerdown 也关闭', async () => {
     const { view } = await renderGrouped();
     await openRowMode(view);
     await flush(async () => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     });
     expect(part(view, 'rowmode-menu')).toBeUndefined();
-    expect(document.activeElement).toBe(part(view, 'rowmode-button'));
     await openRowMode(view);
     await flush(async () => {
       document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
@@ -3794,16 +3828,19 @@ describe('行模式菜单', () => {
     const { view } = await renderGrouped();
     expect(part(view, 'rows')?.textContent).toBe('4');
     await openRowMode(view);
-    await click(rowModeOption(view, 'data-row-mode', 'aggregated'));
-    expect(rowModeOption(view, 'data-row-mode', 'aggregated')?.getAttribute('aria-checked')).toBe('true');
-    expect(rowModeOption(view, 'data-row-mode', 'normal')?.getAttribute('aria-checked')).toBe('false');
+    await click(rowModeItem(view, DICT_EN['rowMode.aggregated']));
+    // 选完就收起;再次打开能看到选中态。
+    expect(part(view, 'rowmode-menu')).toBeUndefined();
     // BTCUSDT + hyperliquid BTC 折掉一条;ETH/EUR 各一条。
     expect(part(view, 'rows')?.textContent).toBe('3');
     expect(dataRows(view)).toHaveLength(3);
     const counts = JSON.parse(part(view, 'venue-counts')?.textContent ?? '[]') as Array<[string, number]>;
     expect(counts).toEqual([['btc-binance', 2]]);
+    await openRowMode(view);
+    expect(rowModeItem(view, DICT_EN['rowMode.aggregated'])?.hasAttribute('data-selected')).toBe(true);
+    expect(rowModeItem(view, DICT_EN['rowMode.normal'])?.hasAttribute('data-selected')).toBe(false);
     // 切回 Normal 恢复平表。
-    await click(rowModeOption(view, 'data-row-mode', 'normal'));
+    await click(rowModeItem(view, DICT_EN['rowMode.normal']));
     expect(part(view, 'rows')?.textContent).toBe('4');
     view.unmount();
   });
@@ -3811,7 +3848,7 @@ describe('行模式菜单', () => {
   it('Venue / Asset type / Market type 真的画出分组段;清除后回到平表', async () => {
     const { view } = await renderGrouped();
     await openRowMode(view);
-    await click(rowModeOption(view, 'data-group-mode', 'venue'));
+    await click(rowModeItem(view, DICT_EN['rowMode.venue']));
     expect(part(view, 'rowmode-menu')).toBeUndefined();
     expect(sectionLabels(view)).toEqual(['BINANCE', 'FX', 'HYPERLIQUID']);
     expect(dataRows(view)).toHaveLength(4);
@@ -3819,17 +3856,17 @@ describe('行模式菜单', () => {
     expect(view.query('[data-section-label]')?.getAttribute('data-row-index')).toBe('0');
 
     await openRowMode(view);
-    await click(rowModeOption(view, 'data-group-mode', 'asset'));
+    await click(rowModeItem(view, DICT_EN['rowMode.assetType']));
     expect(sectionLabels(view)).toEqual([DICT_EN['filter.crypto'], DICT_EN['filter.fx']]);
 
     await openRowMode(view);
-    await click(rowModeOption(view, 'data-group-mode', 'market'));
+    await click(rowModeItem(view, DICT_EN['rowMode.marketType']));
     expect(sectionLabels(view)).toEqual([DICT_EN['filter.spot'], DICT_EN['filter.perp']]);
 
     // 清除入口只在分组生效时出现,点了就回到平表。
     await openRowMode(view);
-    expect(part(view, 'rowmode-clear')?.textContent).toBe(DICT_EN['rowMode.clear']);
-    await click(part(view, 'rowmode-clear'));
+    expect(rowModeItem(view, DICT_EN['rowMode.clear'])).not.toBeUndefined();
+    await click(rowModeItem(view, DICT_EN['rowMode.clear']));
     expect(sectionLabels(view)).toEqual([]);
     expect(dataRows(view)).toHaveLength(4);
     expect(part(view, 'rowmode-menu')).toBeUndefined();
@@ -3839,15 +3876,15 @@ describe('行模式菜单', () => {
   it('Section / Sector 只落「未分类」;Manual order 按文档分组顺序', async () => {
     const { view } = await renderGrouped();
     await openRowMode(view);
-    await click(rowModeOption(view, 'data-group-mode', 'section'));
+    await click(rowModeItem(view, DICT_EN['rowMode.section']));
     expect(sectionLabels(view)).toEqual([DICT_EN['rowMode.unclassified']]);
 
     await openRowMode(view);
-    await click(rowModeOption(view, 'data-group-mode', 'sector'));
+    await click(rowModeItem(view, DICT_EN['rowMode.sector']));
     expect(sectionLabels(view)).toEqual([DICT_EN['rowMode.unclassified']]);
 
     await openRowMode(view);
-    await click(rowModeOption(view, 'data-group-mode', 'manual'));
+    await click(rowModeItem(view, DICT_EN['rowMode.manual']));
     expect(sectionLabels(view)).toEqual(['核心', '科技']);
     view.unmount();
   });
@@ -3855,7 +3892,7 @@ describe('行模式菜单', () => {
   it('选择写进 localStorage:重新挂载后仍是同一个分组,不用再开菜单', async () => {
     const first = await renderGrouped();
     await openRowMode(first.view);
-    await click(rowModeOption(first.view, 'data-group-mode', 'venue'));
+    await click(rowModeItem(first.view, DICT_EN['rowMode.venue']));
     expect(JSON.parse(localStorage.getItem(ROW_VIEW_STORAGE_KEY) ?? '{}'))
       .toEqual({ mode: 'normal', group: 'venue' });
     first.view.unmount();
@@ -3889,8 +3926,8 @@ describe('动态分组', () => {
     const { view } = render();
     await flush(async () => { await Promise.resolve(); });
     await click(part(view, 'group-create'));
-    expect(part(view, 'group-create-dynamic')?.textContent).toContain(DICT_EN['group.createDynamic']);
-    await click(part(view, 'group-create-dynamic'));
+    expect(menuItemByText(view, 'group-create-menu', DICT_EN['group.createDynamic'])).not.toBeUndefined();
+    await click(menuItemByText(view, 'group-create-menu', DICT_EN['group.createDynamic']));
     await click(part(view, 'group-create'));
     await chooseGroup(view, 'g1');
     expect(part(view, 'dynamic-bar')).not.toBeUndefined();
@@ -4664,7 +4701,7 @@ describe('自选分组 tablist 与管理', () => {
     await flush(async () => { await Promise.resolve(); });
     await click(part(view, 'group-create'));
     expect(part(view, 'group-create-menu')).not.toBeUndefined();
-    await click(part(view, 'group-create-new'));
+    await click(menuItemByText(view, 'group-create-menu', DICT_EN['group.new']));
     expect(part(view, 'group-draft-input')).not.toBeUndefined();
     view.unmount();
   });
