@@ -6,6 +6,7 @@ import { companyDatasets } from './company.ts';
 import { financialsDatasets } from './financials.ts';
 import { fundsDatasets } from './funds.ts';
 import { marketDatasets } from './market.ts';
+import { microstructureDatasets } from './microstructure.ts';
 import { newsDatasets } from './news.ts';
 import { ownershipDatasets } from './ownership.ts';
 
@@ -17,6 +18,7 @@ export function datasetSpecs(): readonly JsonDatasetSpec[] {
     ...companyDatasets(),
     ...financialsDatasets(),
     ...fundsDatasets(),
+    ...microstructureDatasets(),
     ...ownershipDatasets(),
   ];
 }
