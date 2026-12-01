@@ -1,7 +1,7 @@
 /**
  * 用户故事 19：自选文档的变更推送。
  *
- * 自选文档不再每 5 秒 GET 一次：初次读取后靠 `/watchlist/events` 推送。这里跨过两个
+ * 自选文档不再每 5 秒 GET 一次：初次读取后靠 mux 的 `watchlist` kind 推送。这里跨过两个
  * `refreshSec` 确认没有轮询，再直接改 `watchlist.json`（模拟另一个进程/手改文件），
  * 验证目录监听也能把界面带回来。
  */
@@ -16,12 +16,10 @@ test.describe('US-19 自选文档变更推送', () => {
   test('不轮询文档；外部改文件也会更新界面', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     let watchlistGets = 0;
-    let sseConnections = 0;
     page.on('request', (request) => {
       const url = request.url();
       if (!url.includes('/dsh-invest/watchlist')) return;
-      if (url.includes('/watchlist/events')) sseConnections += 1;
-      else if (url.includes('/dsh-invest/watchlist') && !url.includes('/quotes') && !url.includes('/fields')) watchlistGets += 1;
+      if (!url.includes('/quotes') && !url.includes('/fields')) watchlistGets += 1;
     });
 
     await openChart(page);
@@ -31,7 +29,6 @@ test.describe('US-19 自选文档变更推送', () => {
     });
     const panel = await openWatchlist(page);
     await expect(panel.getByTestId('group-tab-g-core')).toContainText('核心');
-    await expect.poll(() => sseConnections, { timeout: 15_000 }).toBeGreaterThan(0);
 
     // 后续的文档读取如果发生，只可能是推送触发；先记录基线再跨两个周期。
     const baseline = watchlistGets;

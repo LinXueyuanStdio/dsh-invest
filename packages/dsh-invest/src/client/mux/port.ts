@@ -12,6 +12,7 @@
  * @module dsh-invest/client/mux/port
  */
 
+import type { WatchlistDocument } from '../../shared/watchlist.ts';
 import type { OHLCV } from '@luxalgo/vela';
 import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 import type { ExecutorJournalFrame, ExecutorSessionView } from 'dsh-invest-executor-api';
@@ -920,4 +921,88 @@ export function installMuxPortfoliosPort(port: PortfoliosPort | undefined): () =
 /** 取页面级组合端口；没有 mux 时 undefined。 */
 export function muxPortfoliosPort(): PortfoliosPort | undefined {
   return installedPortfolios;
+}
+
+/** 自选文档帧。 */
+export interface WatchlistDocumentFrame {
+  readonly document: WatchlistDocument;
+  readonly revision: number;
+  readonly source: 'file' | 'backup' | 'default';
+}
+
+/** 自选文档订阅的处理面。 */
+export interface WatchlistDocumentHandlers {
+  onDocument(frame: WatchlistDocumentFrame, meta: MuxFrameMeta): void;
+  onStatus?(status: MuxStreamStatus): void;
+  onError?(code: string, message: string): void;
+}
+
+/** 自选文档订阅面。 */
+export interface WatchlistDocumentPort {
+  subscribe(
+    need: { readonly scope?: 'global'; readonly workspace?: string },
+    handlers: WatchlistDocumentHandlers,
+  ): { stop(): void; refresh(): void };
+}
+
+function watchlistFrameOf(payload: unknown): WatchlistDocumentFrame | undefined {
+  const record = recordOf(payload);
+  if (record === undefined) return undefined;
+  const document = record['document'];
+  const revision = record['revision'];
+  const source = record['source'];
+  if (typeof document !== 'object' || document === null || Array.isArray(document)) return undefined;
+  if (typeof revision !== 'number' || !Number.isFinite(revision)) return undefined;
+  if (source !== 'file' && source !== 'backup' && source !== 'default') return undefined;
+  return { document: document as WatchlistDocument, revision, source };
+}
+
+/**
+ * 用一条 mux 连接实现自选文档订阅。
+ * @param client - mux 客户端。
+ * @returns 端口。
+ */
+export function createMuxWatchlistPort(client: MuxClient): WatchlistDocumentPort {
+  return {
+    subscribe(need, handlers) {
+      const sub = client.subscribe({
+        kind: 'watchlist',
+        key: {
+          ...(need.scope === undefined ? {} : { scope: need.scope }),
+          ...(need.workspace === undefined ? {} : { workspace: need.workspace }),
+        },
+      }, {
+        onFrame(payload, meta) {
+          const frame = watchlistFrameOf(payload);
+          if (frame !== undefined) handlers.onDocument(frame, meta);
+        },
+        ...(handlers.onStatus === undefined ? {} : { onStatus: handlers.onStatus }),
+        ...(handlers.onError === undefined ? {} : { onError: handlers.onError }),
+      });
+      return {
+        stop: () => { sub.stop(); },
+        refresh: () => { sub.refresh(); },
+      };
+    },
+  };
+}
+
+/** 页面级自选文档端口单例。 */
+let installedWatchlist: WatchlistDocumentPort | undefined;
+
+/**
+ * 装上/卸下页面级自选文档端口。
+ * @param port - 端口；undefined 表示卸下。
+ * @returns 幂等撤销（只摘自己装的那一个）。
+ */
+export function installMuxWatchlistPort(port: WatchlistDocumentPort | undefined): () => void {
+  installedWatchlist = port;
+  return () => {
+    if (installedWatchlist === port) installedWatchlist = undefined;
+  };
+}
+
+/** 取页面级自选文档端口；没有 mux 时 undefined。 */
+export function muxWatchlistPort(): WatchlistDocumentPort | undefined {
+  return installedWatchlist;
 }

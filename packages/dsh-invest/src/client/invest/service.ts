@@ -24,6 +24,7 @@ import { chartProviderRegistry } from '../chart/provider-registry.ts';
 import { chartContributionRegistry } from '../chart/contributions/registry.ts';
 import type { InvestDataApi } from '../data-api.ts';
 import type { InvestPortfoliosApi } from '../portfolios-api.ts';
+import type { InvestWatchlistDocumentApi } from '../watchlist-document-api.ts';
 import type { InstrumentId } from '../../shared/market/ids.ts';
 import type { InstrumentDetailFace } from '../instrument/types.ts';
 import { cascadeGeometry } from './geometry.ts';
@@ -79,6 +80,8 @@ export const INVEST_FEATURES = [
   'quoteFields',
   /** `ctx.invest.portfolios.subscribe`:组合视图订阅。 */
   'portfolios',
+  /** `ctx.invest.watchlistDocument.subscribe`:自选文档变更推送。 */
+  'watchlistDocument',
   /** `ctx.invest.nav`:一级页面（左侧/底部导航组）注册面。 */
   'nav',
   /** 核心自带的标的详情页（窄屏整页 / 宽屏右栏）。 */
@@ -173,6 +176,8 @@ export interface InvestWorkbenchOptions {
   readonly quotes?: import('../quotes-api.ts').InvestQuotesApi;
   /** 组合视图订阅面；不传时 `ctx.invest.portfolios` 缺席（资产页显示订阅不可用）。 */
   readonly portfolios?: InvestPortfoliosApi;
+  /** 自选文档订阅面；不传时 `ctx.invest.watchlistDocument` 缺席（自选回退轮询）。 */
+  readonly watchlistDocument?: InvestWatchlistDocumentApi;
 }
 
 /** 注册表的内容总览(命令面板、诊断、测试用)。 */
@@ -394,6 +399,7 @@ export function createInvestWorkbenchService(
     data: options.data,
     ...(options.quotes === undefined ? {} : { quotes: options.quotes }),
     ...(options.portfolios === undefined ? {} : { portfolios: options.portfolios }),
+    ...(options.watchlistDocument === undefined ? {} : { watchlistDocument: options.watchlistDocument }),
     ...(options.update === undefined ? {} : { update: options.update }),
     pages,
     watchlist,

@@ -19,6 +19,7 @@ import type { PanelRequest, SeriesRequest } from '../../shared/market/series.ts'
 import type { InvestDataApi } from '../data-api.ts';
 import type { InvestQuotesApi } from '../quotes-api.ts';
 import type { InvestPortfoliosApi } from '../portfolios-api.ts';
+import type { InvestWatchlistDocumentApi } from '../watchlist-document-api.ts';
 import type { ClientCtx } from '../types.ts';
 import type { InvestNavRegistry } from './nav.ts';
 import type { InvestPagesApi } from './pages.ts';
@@ -294,6 +295,13 @@ export interface InvestWorkbenchServiceLike {
    * 返回 `undefined`，那是「这次没订上」。两种情况都该显示订阅不可用，而不是轮询。
    */
   readonly portfolios?: InvestPortfoliosApi;
+  /**
+   * 自选文档订阅面（`ctx.invest.watchlistDocument`）：文件变化推送整份文档。
+   *
+   * 缺席（没有 mux 端口）或 `subscribe` 返回 `undefined` 时，自选 store 继续按
+   * `refreshSec` 轮询。
+   */
+  readonly watchlistDocument?: InvestWatchlistDocumentApi;
   /**
    * 页面栈（`ctx.invest.pages`）。
    *

@@ -173,6 +173,7 @@ import { createDetailPlanner } from './host/mux/kinds/detail.ts';
 import { createExecutorPlanners, EXECUTOR_KIND_INFOS } from './host/mux/kinds/executor.ts';
 import { createQuotesPlanner, QUOTES_KIND_INFO } from './host/mux/kinds/quotes.ts';
 import { createPortfoliosPlanner, PORTFOLIOS_KIND_INFO } from './host/mux/kinds/portfolios.ts';
+import { createWatchlistPlanner, WATCHLIST_KIND_INFO } from './host/mux/kinds/watchlist.ts';
 import { changesPortfolios, createPortfolioSubscription } from './host/trading/portfolio-stream.ts';
 import { createQuotesSubscription } from './host/quotes/subscription.ts';
 import { createFeedQuoteSource } from './host/quotes/bar-quotes.ts';
@@ -1134,8 +1135,6 @@ export interface InvestHandlerExtras {
   watchlistScope?: (hints: WatchlistScopeHints) => Promise<WatchlistScope>;
   /** 自选字段目录；缺席时 `/watchlist/fields` 回空表。 */
   watchlistFields?: () => readonly WatchlistFieldDecl[];
-  /** 自选文件的外部变更监听（SSE 用）；缺席时只推服务内写入。 */
-  watchlistWatch?: (scope: WatchlistScope, listener: () => void) => () => void;
   /**
    * CLI 的动作面。缺席时 `/actions` 回 503 —— 「这个部署没有 CLI 面」与「没这条
    * 路由」是两件事:CLI 靠 404 判「宿主太旧」,靠这一条判「宿主没接上」。
@@ -2238,7 +2237,6 @@ export function createInvestHandler(
         service: extras.watchlist,
         resolveScope: extras.watchlistScope,
         fieldCatalog: extras.watchlistFields,
-        ...(extras.watchlistWatch === undefined ? {} : { watchScope: extras.watchlistWatch }),
       });
       return;
     }
@@ -5316,7 +5314,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           executorFactories: () => tradingExecutors.factories().map((factory) => factory.id),
           watchlist,
           watchlistScope,
-          watchlistWatch: (scope, listener) => watchWatchlistFile(watchlistFileFor(scope), listener),
           /*
            * CLI 面:`/actions` 的清单与派发、令牌门、以及 `/health` 里的湖根。
            * 三者都只在 webServer 到位后才有意义 —— 它们全部经这条 HTTP 接缝被读。
@@ -5477,6 +5474,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
               });
             },
           });
+          const watchlistPlanner = createWatchlistPlanner({
+            service: watchlist,
+            workspaceOf: async (sessionId, workspace) => resolveWorkspace.resolve({
+              ...(workspace === undefined ? {} : { cwd: workspace }),
+              ...(sessionId === undefined ? {} : { sessionId }),
+            }),
+            watchScope: (scope, listener) => watchWatchlistFile(watchlistFileFor(scope), listener),
+          });
           const kindRegistry = createKindRegistry([
             ...MARKET_KIND_INFOS.map((info) => ({
               info,
@@ -5522,6 +5527,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             })),
             { info: QUOTES_KIND_INFO, plan: quotesPlanner },
             { info: PORTFOLIOS_KIND_INFO, plan: portfoliosPlanner },
+            { info: WATCHLIST_KIND_INFO, plan: watchlistPlanner },
           ]);
           const muxBroker = createMuxBroker({
             plan: kindRegistry.plan,

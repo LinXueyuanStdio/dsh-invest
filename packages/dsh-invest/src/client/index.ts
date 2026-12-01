@@ -109,15 +109,18 @@ import {
   createMuxMarketPort,
   createMuxPortfoliosPort,
   createMuxQuotesPort,
+  createMuxWatchlistPort,
   installMuxDatasetPort,
   installMuxDetailPort,
   installMuxExecutorPort,
   installMuxMarketPort,
   installMuxPortfoliosPort,
   installMuxQuotesPort,
+  installMuxWatchlistPort,
   muxDatasetPort,
   muxPortfoliosPort,
   muxQuotesPort,
+  muxWatchlistPort,
   type DatasetPort,
 } from './mux/port.ts';
 import { KIND_IDS, MUX_PATH } from '../shared/mux/wire.ts';
@@ -146,6 +149,7 @@ import { createDatasetStore } from './dataset-store.ts';
 import { createInvestDataApi, installDatasetStore } from './data-api.ts';
 import { createInvestQuotesApi } from './quotes-api.ts';
 import { createInvestPortfoliosApi } from './portfolios-api.ts';
+import { createInvestWatchlistDocumentApi } from './watchlist-document-api.ts';
 import { createInvestUpdateStore } from './update/store.ts';
 import { createUpdateInstallPort } from './update/remote.ts';
 import { createUpdateRequest } from './update/request.ts';
@@ -504,6 +508,7 @@ export function apply(ctx: ClientCtx): void {
     quotes: createInvestQuotesApi({ port: () => muxQuotesPort() }),
     /* 组合视图：资产页订阅账户/策略切片；没有端口时门面缺席。 */
     portfolios: createInvestPortfoliosApi({ port: () => muxPortfoliosPort() }),
+    watchlistDocument: createInvestWatchlistDocumentApi({ port: () => muxWatchlistPort() }),
     pages,
     update,
   });
@@ -622,6 +627,10 @@ export function apply(ctx: ClientCtx): void {
       const removePortfoliosPort = mux === undefined
         ? undefined
         : installMuxPortfoliosPort(createMuxPortfoliosPort(mux));
+      // 自选文档：文件变化推送整份文档，替代 5s 轮询。
+      const removeWatchlistPort = mux === undefined
+        ? undefined
+        : installMuxWatchlistPort(createMuxWatchlistPort(mux));
       /*
        * 页面可见性只在这一处判定（§18 / D-65）：隐藏时告诉宿主停止投递，
        * 恢复时让它补一帧 `replay`。由每个消费方自己实现的话，漏一处就漏一条上游。
@@ -635,6 +644,7 @@ export function apply(ctx: ClientCtx): void {
         removeNeedTransport?.();
         removeQuotesPort?.();
         removePortfoliosPort?.();
+        removeWatchlistPort?.();
         removeExecutorPort?.();
         removeDetailPort?.();
         removeDatasetPort?.();
