@@ -21,10 +21,15 @@ import type {
 import type { Translate } from './i18n.ts';
 import type { WatchlistStore } from './store.ts';
 
+/** 菜单图标名。组件映射在 `components/context-menu.tsx`,这里只放语义。 */
+export type RowActionIcon = 'remove' | 'pin' | 'unpin' | 'move' | 'copy';
+
 /** 一个行级动作。 */
 export interface RowAction {
   readonly id: string;
   readonly label: string;
+  /** 菜单项的图标;注入动作不填,只画文字。 */
+  readonly icon?: RowActionIcon;
   run(): void | Promise<void>;
   /** 二级动作(例如「移到分组」下的各组)。 */
   readonly children?: readonly RowAction[];
@@ -53,16 +58,19 @@ export function createRowActions(options: RowActionOptions): RowAction[] {
     {
       id: 'watchlist:remove',
       label: t('action.remove'),
+      icon: 'remove',
       run: async () => { await store.remove([item.id]); },
     },
     {
       id: 'watchlist:pin',
       label: t(pinned ? 'action.unpin' : 'action.pin'),
+      icon: pinned ? 'unpin' : 'pin',
       run: async () => { await store.pin([item.id], !pinned); },
     },
     {
       id: 'watchlist:move',
       label: t('action.moveTo'),
+      icon: 'move',
       run: () => undefined,
       ...(others.length === 0
         ? {}
@@ -77,6 +85,7 @@ export function createRowActions(options: RowActionOptions): RowAction[] {
     {
       id: 'watchlist:copy',
       label: t('action.copyCode'),
+      icon: 'copy',
       run: async () => {
         const raw = String(item.instrumentId);
         const code = raw.includes(':') ? raw.slice(raw.lastIndexOf(':') + 1) : raw;

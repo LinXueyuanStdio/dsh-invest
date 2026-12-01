@@ -87,6 +87,14 @@ describe('行级动作', () => {
     expect(actions[1]?.label).toBe('action.unpin');
   });
 
+  it('内建动作带菜单图标:置顶与取消置顶换图标', () => {
+    const { store } = fakeStore();
+    const unpinned = createRowActions({ store, item: item(), groups: [], t });
+    expect(unpinned.map((action) => action.icon)).toEqual(['remove', 'pin', 'move', 'copy']);
+    const pinned = createRowActions({ store, item: item({ pinned: true }), groups: [], t });
+    expect(pinned[1]?.icon).toBe('unpin');
+  });
+
   it('只有一个分组时移动没有子项', () => {
     const { store } = fakeStore();
     const actions = createRowActions({

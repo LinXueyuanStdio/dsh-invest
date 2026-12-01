@@ -51,6 +51,25 @@ describe('ContextMenu', () => {
     view.unmount();
   });
 
+  it('内建动作画图标;没有图标的动作只画文字,标签仍是这一项的全部文本', () => {
+    const view = mount(createElement(ContextMenu, {
+      x: 0,
+      y: 0,
+      label: '菜单',
+      onClose: () => undefined,
+      items: [
+        { id: 'pin', label: 'Pin', icon: 'pin', run: () => undefined },
+        { id: 'ext', label: 'Ext', run: () => undefined },
+      ],
+    }));
+    const items = menuItems();
+    expect(items[0]?.querySelector('svg.dsh-invest-watchlist-menu-icon')).not.toBeNull();
+    expect(items[1]?.querySelector('svg')).toBeNull();
+    expect(items[0]?.textContent).toBe('Pin');
+    expect(items[1]?.textContent).toBe('Ext');
+    view.unmount();
+  });
+
   it('打开即聚焦第一项;↑/↓/Home/End 在菜单项之间移动', () => {
     const view = mount(createElement(ContextMenu, {
       x: 0,

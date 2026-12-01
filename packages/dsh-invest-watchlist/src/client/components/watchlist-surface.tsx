@@ -78,6 +78,7 @@ import {
   ArrowUp,
   ChevronDown,
   Columns3,
+  Ellipsis,
   Filter,
   LayoutGrid,
   Plus,
@@ -2347,10 +2348,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     'aria-haspopup': 'menu',
     'aria-expanded': moreExpanded,
     onClick: toggleMore,
-  }, createElement('span', {
-    className: 'dsh-invest-watchlist-glyph',
-    'aria-hidden': 'true',
-  }, '\u22ef'));
+  }, createElement(Ellipsis, {
+    className: 'dsh-invest-watchlist-icon', size: GLYPH_SIZE, strokeWidth: 1.75, 'aria-hidden': 'true',
+  }));
 
   /*
    * 工具栏的六个可重排件:每个键一个元素,`key` 直接挂在元素上 ——
