@@ -57,7 +57,7 @@ test.describe('US-12 动态分组模型与周期更新', () => {
 
     // 1. 用真实宿主模型创建动态分组。
     await panel.getByTestId('group-create').click();
-    await page.getByTestId('group-create-dynamic').click();
+    await page.getByRole('menuitem', { name: /动态|dynamic/i }).click();
     const dialog = page.getByTestId('dynamic-dialog');
     await expect(dialog).toBeVisible();
 

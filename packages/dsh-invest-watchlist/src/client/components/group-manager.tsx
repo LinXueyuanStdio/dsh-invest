@@ -18,6 +18,7 @@ import {
   type ReactElement,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import {
   ArrowDown,
   ArrowUp,
@@ -407,18 +408,6 @@ export function GroupManager(props: GroupManagerProps): ReactElement {
     return () => { alive = false; };
   }, [items]);
 
-  useEffect(() => {
-    if (shareId === null) return;
-    const onPointer = (event: PointerEvent): void => {
-      const target = event.target;
-      if (target instanceof Element && target.closest('.dsh-invest-watchlist-share-menu') !== null) return;
-      if (target instanceof Element && target.closest('[data-share-trigger]') !== null) return;
-      setShareId(null);
-    };
-    document.addEventListener('pointerdown', onPointer, true);
-    return () => { document.removeEventListener('pointerdown', onPointer, true); };
-  }, [shareId]);
-
   const siblingsOf = (group: WatchlistGroup): readonly WatchlistGroup[] =>
     groups
       .filter((one) => (one.parentId ?? null) === (group.parentId ?? null))
@@ -579,13 +568,21 @@ export function GroupManager(props: GroupManagerProps): ReactElement {
                   ) : null}
                   <button type="button" className="dsh-invest-watchlist-icon-button" onClick={() => (editing === group.id ? setEditing(null) : startEdit(group))} aria-label={t('group.description')} title={t('group.description')}><Pencil size={13} aria-hidden="true" /></button>
                   <div className="dsh-invest-watchlist-manager-share">
-                    <button type="button" className="dsh-invest-watchlist-icon-button" data-share-trigger data-testid={`group-share-${group.id}`} aria-label={t('group.share')} title={t('group.share')} onClick={() => setShareId((current) => (current === group.id ? null : group.id))}><Share2 size={14} aria-hidden="true" /></button>
-                    {shareId === group.id ? (
-                      <div className="dsh-invest-watchlist-share-menu" role="menu">
-                        <button type="button" role="menuitem" onClick={() => { void shareMarkdown(group); }}><Copy size={13} aria-hidden="true" />{t('group.copyMarkdown')}</button>
-                        <button type="button" role="menuitem" onClick={() => { setShareId(null); setImageId(group.id); }}><ImageIcon size={13} aria-hidden="true" />{t('group.shareImage')}</button>
-                      </div>
-                    ) : null}
+                    <Menu
+                      open={shareId === group.id}
+                      anchor={<button type="button" className="dsh-invest-watchlist-icon-button" data-share-trigger data-testid={`group-share-${group.id}`} aria-label={t('group.share')} title={t('group.share')} aria-haspopup="menu" aria-expanded={shareId === group.id} onClick={() => setShareId((current) => (current === group.id ? null : group.id))}><Share2 size={14} aria-hidden="true" /></button>}
+                      items={[
+                        { id: 'markdown', label: t('group.copyMarkdown'), icon: <Copy size={14} aria-hidden="true" /> },
+                        { id: 'image', label: t('group.shareImage'), icon: <ImageIcon size={14} aria-hidden="true" /> },
+                      ]}
+                      listClassName="dsh-invest-watchlist-sharemenu"
+                      onSelect={(id: string) => {
+                        setShareId(null);
+                        if (id === 'markdown') { void shareMarkdown(group); return; }
+                        setImageId(group.id);
+                      }}
+                      onClose={() => setShareId(null)}
+                    />
                   </div>
                   {deleteId === group.id ? (
                     <div className="dsh-invest-watchlist-manager-confirm">

@@ -88,9 +88,10 @@ test.describe('US-15 自选分组 tablist 与管理页', () => {
   test('创建分组 Menu 在 tablist 末尾展开', async ({ page }, testInfo) => {
     const panel = surface(page);
     await panel.getByTestId('group-create').click();
-    await expect(panel.getByTestId('group-create-menu')).toBeVisible();
-    await expect(panel.getByTestId('group-create-new')).toBeVisible();
-    await expect(panel.getByTestId('group-create-dynamic')).toBeVisible();
+    const menu = page.locator('.dsh-invest-watchlist-grouptabsmenu');
+    await expect(menu).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: /新建分组|New group/ })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: /动态|dynamic/i })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('us15-create-menu.png'), fullPage: true });
   });
   test('390px 窄屏列自适应:成交额让位,表不被裁', async ({ page }, testInfo) => {

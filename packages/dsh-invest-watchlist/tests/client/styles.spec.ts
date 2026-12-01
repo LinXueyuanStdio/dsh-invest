@@ -40,7 +40,8 @@ describe('样式表', () => {
     expect(coarse).toMatch(/\.dsh-invest-watchlist-toolbar \.dsh-invest-watchlist-search \{[^}]*height: 40px/);
     expect(coarse).toMatch(/\.dsh-invest-watchlist-toolbar \.dsh-invest-watchlist-search \{[^}]*font-size: 16px/);
     expect(coarse).toMatch(/\.dsh-invest-watchlist-group-tabs \{[^}]*height: 44px/);
-    expect(coarse).toMatch(/\.dsh-invest-watchlist-menu-item \{[^}]*min-height: 40px/);
+    // 行菜单是宿主的 Menu(行高 34px),触屏上补到 40px。
+    expect(coarse).toMatch(/\.dsh-invest-watchlist-rowmenu \[role='menuitem'\] \{[^}]*min-height: 40px/);
     expect(coarse).toMatch(/\.hcg-table thead th \{[^}]*height: 40px/);
     // 触屏上的紧凑密度也必须是 40px:26px 的相邻行一点就选错票。
     expect(coarse).toMatch(/\.dsh-invest-watchlist-grid\.is-compact \.hcg-table tbody td \{[^}]*height: 40px/);
@@ -116,16 +117,7 @@ describe('样式表', () => {
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-splitter:focus-visible \{[^}]*outline: 2px solid var\(--wl-accent\)/);
   });
 
-  it('菜单自带字号:13px,紧凑 12px(portal 后继承不到面板根)', () => {
-    const menuRules = [...WATCHLIST_CSS.matchAll(/(?:^|\n)\.dsh-invest-watchlist-menu\s*\{([^}]*)\}/g)];
-    expect(menuRules.length).toBeGreaterThan(0);
-    expect(menuRules.some((match) => /font-size:\s*13px/.test(match[1] ?? ''))).toBe(true);
-    // 行菜单 portal 到 body:compact 只能靠自己的类;面板内的「更多」靠根上的类。
-    expect(WATCHLIST_CSS)
-      .toMatch(/\.dsh-invest-watchlist-menu\.is-compact[^{]*\{[^}]*font-size:\s*12px/);
-    expect(WATCHLIST_CSS)
-      .toMatch(/\.dsh-invest-watchlist-root\.is-compact \.dsh-invest-watchlist-menu[^{]*\{[^}]*font-size:\s*12px/);
-  });
+
 });
 
 describe('ensureStyles', () => {
@@ -147,8 +139,10 @@ describe('ensureStyles', () => {
 
 describe('一级导航浮层', () => {
   it('页面根按导航几何自己让位（竖栏让左、底部横栏让下）', () => {
-    const block = WATCHLIST_CSS.match(/\.dsh-invest-watchlist-root\s*\{([\s\S]*?)\}/)?.[1] ?? '';
-    expect(block).toContain('padding-left: var(--dsh-invest-nav-inset-left, 0px)');
-    expect(block).toContain('padding-bottom: var(--dsh-invest-nav-inset-bottom, 0px)');
+    // 根上有两块:设计令牌与布局。布局那块才是让位的地方。
+    const blocks = [...WATCHLIST_CSS.matchAll(/\.dsh-invest-watchlist-root\s*\{([\s\S]*?)\}/g)]
+      .map((match) => match[1] ?? '');
+    expect(blocks.some((block) => block.includes('padding-left: var(--dsh-invest-nav-inset-left, 0px)'))).toBe(true);
+    expect(blocks.some((block) => block.includes('padding-bottom: var(--dsh-invest-nav-inset-bottom, 0px)'))).toBe(true);
   });
 });

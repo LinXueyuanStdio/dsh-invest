@@ -208,7 +208,8 @@ import { createWatchlistResources } from '../resources.ts';
 import { DynamicGroupDialog } from './dynamic-group-dialog.tsx';
 import { GroupManager } from './group-manager.tsx';
 import { createDynamicApi, inputFromDynamic } from '../dynamic.ts';
-import { ContextMenu } from './context-menu.tsx';
+import { Menu, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives';
+import { rowActionById, rowMenuEntries } from './row-menu.tsx';
 import {
   createRowActions,
   downloadJson,
@@ -553,9 +554,6 @@ function RowModeGlyph(_props: { open: boolean }): ReactElement {
   });
 }
 
-/** 行模式菜单的宽度(px);窄面板里按面板宽度夹小。 */
-const ROW_MODE_MENU_WIDTH = 300;
-
 /** 分组的显示文案 key(菜单与表格段标题共用同一份映射)。 */
 const GROUP_LABEL_KEYS: Readonly<Record<GroupMode, string>> = {
   none: 'rowMode.noGrouping',
@@ -665,8 +663,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    */
   const [rowView, setRowViewState] = useState<RowView>(() => readRowView());
   const [rowModeOpen, setRowModeOpen] = useState(false);
-  /** 弹层左偏移(相对触发器)与宽度:窄面板里夹在面板内,宽面板里对齐按钮。 */
-  const [rowModeLayout, setRowModeLayout] = useState({ left: 0, width: ROW_MODE_MENU_WIDTH });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [dynamicOpen, setDynamicOpen] = useState(false);
@@ -821,13 +817,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * body 上 —— 用键盘的人按 Esc 之后要能继续从「⋯」往下走。
    */
   const columnsButtonRef = useRef<HTMLButtonElement | null>(null);
-  const filterButtonRef = useRef<HTMLButtonElement | null>(null);
-  const filterPanelRef = useRef<HTMLDivElement | null>(null);
   const columnsPanelRef = useRef<HTMLDivElement | null>(null);
-  const moreButtonRef = useRef<HTMLButtonElement | null>(null);
-  const morePanelRef = useRef<HTMLDivElement | null>(null);
-  const rowModeButtonRef = useRef<HTMLButtonElement | null>(null);
-  const rowModePanelRef = useRef<HTMLDivElement | null>(null);
   /** 弹层关闭后把焦点还给触发它的按钮。 */
   const focusBack = useCallback((target: HTMLElement | null): void => {
     target?.focus();
@@ -836,34 +826,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     setColumnsOpen(false);
     if (returnFocus) focusBack(columnsButtonRef.current);
   }, [focusBack]);
-  const closeMore = useCallback((returnFocus: boolean): void => {
-    setMoreOpen(false);
-    if (returnFocus) moreButtonRef.current?.focus();
-  }, []);
-  const closeFilter = useCallback((returnFocus: boolean): void => {
-    setFilterOpen(false);
-    if (returnFocus) focusBack(filterButtonRef.current);
-  }, [focusBack]);
-  const closeRowMode = useCallback((returnFocus: boolean): void => {
-    setRowModeOpen(false);
-    if (returnFocus) focusBack(rowModeButtonRef.current);
-  }, [focusBack]);
   useDismiss(columnsOpen, columnsPanelRef, columnsButtonRef, closeColumns);
-  useDismiss(moreOpen, morePanelRef, moreButtonRef, closeMore);
-  useDismiss(filterOpen, filterPanelRef, filterButtonRef, closeFilter);
-  useDismiss(rowModeOpen, rowModePanelRef, rowModeButtonRef, closeRowMode);
-  // 新建分组菜单点外面关闭:不抢焦点,也不关别的弹层。
-  useEffect(() => {
-    if (!createOpen) return;
-    const onPointer = (event: PointerEvent): void => {
-      const target = event.target;
-      if (target instanceof Element && target.closest('.dsh-invest-watchlist-group-tabs-end') !== null) return;
-      setCreateOpen(false);
-    };
-    globalThis.document.addEventListener('pointerdown', onPointer, true);
-    return () => { globalThis.document.removeEventListener('pointerdown', onPointer, true); };
-  }, [createOpen]);
-
   const api = useMemo(() => createWatchlistApi({
     fetcher: browserFetch,
     sessionId: () => props.sessionId,
@@ -1792,6 +1755,16 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     }
   };
 
+  /**
+   * 行菜单的当前动作树。
+   *
+   * 只在菜单开着时建:注入动作可以随注册表在线增删,每次渲染重取一次,
+   * 菜单里看到的永远是此刻的注册表。
+   */
+  const rowMenu = menu === null
+    ? null
+    : { x: menu.x, y: menu.y, actions: menuActions(menu.itemId) };
+
   /** 表头点击:同一个列再点一次换方向,换列按该列的默认方向。 */
   const handleSort = (kind: string): void => {
     if (document === undefined || !isSortableKind(kind)) return;
@@ -2036,34 +2009,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     setImportNotice(undefined);
     setSettingsOpen(true);
   };
-  /**
-   * 打开行模式菜单:量一次按钮与面板的位置,算出夹在面板内的左偏移与宽度。
-   *
-   * 量不到尺寸(jsdom / 首帧)时用「贴着触发器、默认宽度」:那是一个合法布局,
-   * 不是猜出来的坐标。
-   * @param trigger - 这个弹层挂在谁下面。
-   */
-  const openRowMode = (trigger: HTMLElement | null = rowModeButtonRef.current): void => {
-    const button = trigger?.getBoundingClientRect();
-    const root = rootRef.current?.getBoundingClientRect();
-    const rootWidth = root?.width ?? 0;
-    const width = rootWidth > 0
-      ? Math.min(ROW_MODE_MENU_WIDTH, Math.max(200, rootWidth - 16))
-      : ROW_MODE_MENU_WIDTH;
-    const anchorLeft = button !== undefined && root !== undefined ? button.left - root.left : 0;
-    const maxLeft = Math.max(0, rootWidth - width - 8);
-    const target = Math.max(0, Math.min(anchorLeft, maxLeft));
-    setRowModeLayout({ left: target - anchorLeft, width });
-    setRowModeOpen(true);
-  };
   const toggleRowMode = (): void => {
-    if (rowModeOpen) setRowModeOpen(false);
-    else openRowMode();
-  };
-  /** 选一种分组方式:换偏好、收起菜单、把焦点还给触发器。 */
-  const chooseGroupMode = (mode: GroupMode): void => {
-    setRowView({ group: mode });
-    closeRowMode(true);
+    setRowModeOpen((open) => !open);
   };
 
   /*
@@ -2131,114 +2078,44 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     },
   }, createElement(ArrowDown, { className: 'dsh-invest-watchlist-icon', size: 14, strokeWidth: 1.8, 'aria-hidden': 'true' })))));
 
-  const moreMenu = createElement('div', {
-    ref: morePanelRef,
-    className: 'dsh-invest-watchlist-menu is-anchored',
-    role: 'menu',
-    'aria-label': t('chrome.more'),
-    'data-testid': 'more-menu',
-  },
-  props.invest?.features.includes('windowType') === true
-    ? createElement('button', {
-      type: 'button',
-      role: 'menuitem',
-      className: 'dsh-invest-watchlist-menu-item',
-      'data-action': 'open-window',
-      onClick: () => { closeMore(false); openWorkbench(); },
-    }, t('chrome.openWindow'))
-    : null,
-  createElement('button', {
-    type: 'button',
-    role: 'menuitem',
-    className: 'dsh-invest-watchlist-menu-item',
-    'data-action': 'import',
-    onClick: () => { closeMore(false); void importDocument(); },
-  }, t('chrome.import')),
-  createElement('button', {
-    type: 'button',
-    role: 'menuitem',
-    className: 'dsh-invest-watchlist-menu-item',
-    'data-action': 'export',
-    onClick: () => { closeMore(false); exportDocument(); },
-  }, t('chrome.export')),
-  createElement('button', {
-    type: 'button',
-    role: 'menuitem',
-    className: 'dsh-invest-watchlist-menu-item',
-    'data-action': 'reset',
-    onClick: () => { closeMore(false); void reset(); },
-  }, t('chrome.reset')));
+  /*
+   * 「更多」的菜单项。宿主的 Menu 只认数据:动作 id 与文案,点击后由
+   * runMoreAction 分派 —— 菜单本身不持有回调。
+   */
+  const moreMenuEntries: MenuEntry[] = [
+    ...(props.invest?.features.includes('windowType') === true
+      ? [{ id: 'open-window', label: t('chrome.openWindow') }]
+      : []),
+    { id: 'import', label: t('chrome.import') },
+    { id: 'export', label: t('chrome.export') },
+    { id: 'reset', label: t('chrome.reset') },
+  ];
+  const runMoreAction = (id: string): void => {
+    setMoreOpen(false);
+    if (id === 'open-window') { openWorkbench(); return; }
+    if (id === 'import') { void importDocument(); return; }
+    if (id === 'export') { exportDocument(); return; }
+    if (id === 'reset') void reset();
+  };
 
   /*
-   * 行模式弹层。位置与宽度在**打开时**量一次:按钮在工具栏里的位置随面板宽度变,
-   * 而参照布局是「菜单左缘对齐按钮」;窄面板里那个左边会跑到面板外,所以夹到
-   * 面板内(见 openRowMode)。inline style 只写 left/width —— 颜色/圆角/阴影全在
-   * 样式表里,主题切换不需要重新计算。
+   * 行模式与分组的选项。宿主的 Menu 负责定位、键盘走位与关闭,这里只给数据:
+   * 两组选项共用一个菜单,选中态由 selectedIds 标出。
    */
-  const rowModeMenu = createElement('div', {
-    ref: rowModePanelRef,
-    className: 'dsh-invest-watchlist-rowmode',
-    role: 'group',
-    'aria-label': t('rowMode.title'),
-    'data-testid': 'rowmode-menu',
-    style: { left: `${rowModeLayout.left}px`, width: `${rowModeLayout.width}px` },
-  },
-  createElement('div', { className: 'dsh-invest-watchlist-rowmode-section' }, t('rowMode.rowMode')),
-  createElement('div', {
-    className: 'dsh-invest-watchlist-rowmode-segment',
-    role: 'radiogroup',
-    'aria-label': t('rowMode.rowMode'),
-  },
-  ...ROW_MODES.map((mode) => createElement('button', {
-    key: mode,
-    type: 'button',
-    role: 'radio',
-    'aria-checked': rowView.mode === mode,
-    'data-row-mode': mode,
-    className: `dsh-invest-watchlist-rowmode-segment-button${rowView.mode === mode ? ' is-active' : ''}`,
-    onClick: () => setRowView({ mode }),
-  }, t(MODE_LABEL_KEYS[mode])))),
-  createElement('div', { className: 'dsh-invest-watchlist-rowmode-section' }, t('rowMode.group')),
-  ...GROUP_MODES.filter((mode) => mode !== 'manual').map((mode) => createElement('button', {
-    key: mode,
-    type: 'button',
-    role: 'menuitemradio',
-    'aria-checked': rowView.group === mode,
-    'data-group-mode': mode,
-    className: `dsh-invest-watchlist-rowmode-item${rowView.group === mode ? ' is-active' : ''}`,
-    onClick: () => { chooseGroupMode(mode); },
-  },
-  createElement('span', null, t(GROUP_LABEL_KEYS[mode])),
-  createElement('span', {
-    className: 'dsh-invest-watchlist-rowmode-check',
-    'aria-hidden': 'true',
-  }, rowView.group === mode ? '\u2713' : ''))),
-  createElement('div', { className: 'dsh-invest-watchlist-group-separator', role: 'separator' }),
-  createElement('button', {
-    type: 'button',
-    role: 'menuitemradio',
-    'aria-checked': rowView.group === 'manual',
-    'data-group-mode': 'manual',
-    className: `dsh-invest-watchlist-rowmode-item${rowView.group === 'manual' ? ' is-active' : ''}`,
-    onClick: () => { chooseGroupMode('manual'); },
-  },
-  createElement('span', null, t('rowMode.manual')),
-  createElement('span', {
-    className: 'dsh-invest-watchlist-rowmode-check',
-    'aria-hidden': 'true',
-  }, rowView.group === 'manual' ? '\u2713' : '')),
-  /*
-   * 「不分组」本身就能清空;但菜单底部的这一行是**显式的清除入口**(带文字,
-   * 分组生效时才出现),不用让用户去列表里找哪一项是默认值。
-   */
-  rowView.group === 'none'
-    ? null
-    : createElement('button', {
-      type: 'button',
-      'data-testid': 'rowmode-clear',
-      className: 'dsh-invest-watchlist-rowmode-item is-clear',
-      onClick: () => { chooseGroupMode('none'); },
-    }, createElement('span', null, t('rowMode.clear'))));
+  const rowModeMenuEntries: MenuEntry[] = [
+    { type: 'label', id: 'mode-label', text: t('rowMode.rowMode') },
+    ...ROW_MODES.map((mode) => ({ id: `mode:${mode}`, label: t(MODE_LABEL_KEYS[mode]) })),
+    { type: 'separator', id: 'mode-separator' },
+    { type: 'label', id: 'group-label', text: t('rowMode.group') },
+    ...GROUP_MODES.filter((mode) => mode !== 'manual').map((mode) => ({
+      id: `group:${mode}`,
+      label: t(GROUP_LABEL_KEYS[mode]),
+    })),
+    { type: 'separator', id: 'manual-separator' },
+    { id: 'group:manual', label: t('rowMode.manual') },
+    // 「不分组」本身就能清空;分组生效时再给一条显式的清除入口。
+    ...(rowView.group === 'none' ? [] : [{ id: 'clear-group', label: t('rowMode.clear') }]),
+  ];
 
   /*
    * 空表没有行情可等。留着「等待行情」那颗橙点会像一个永远停不下来的状态，
@@ -2340,7 +2217,6 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const moreExpanded = moreOpen;
   const moreButton = createElement('button', {
     type: 'button',
-    ref: moreButtonRef,
     className: `dsh-invest-watchlist-icon-button${moreExpanded ? ' is-open' : ''}`,
     'data-testid': 'more-button',
     'aria-label': t('chrome.more'),
@@ -2384,118 +2260,97 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       className: 'dsh-invest-watchlist-toolbar-anchor is-filter-anchor',
       'data-hotbar-key': 'filter',
     },
-      createElement('button', {
-        type: 'button',
-        ref: filterButtonRef,
-        className: `dsh-invest-watchlist-icon-button${filterOpen ? ' is-open' : ''}`
-          + (filter.asset !== 'all' || filter.venue !== 'all' || filter.market !== 'all' || filter.favoritesOnly
-            ? ' is-filtered' : ''),
-        'data-testid': 'filter-button',
-        'aria-label': t('filter.title'),
-        title: t('filter.title'),
-        'aria-expanded': filterOpen,
-        onClick: () => {
-          setFilterOpen((open) => !open);
-          setColumnsOpen(false);
-          setMoreOpen(false);
-        },
-      }, createElement(FilterGlyph, null)),
-      filterOpen
-        ? createElement('div', {
-          ref: filterPanelRef,
-          className: 'dsh-invest-watchlist-group-menu dsh-invest-watchlist-filter-menu',
-          role: 'group',
+      createElement(Menu, {
+        open: filterOpen,
+        anchor: createElement('button', {
+          type: 'button',
+          className: `dsh-invest-watchlist-icon-button${filterOpen ? ' is-open' : ''}`
+            + (filter.asset !== 'all' || filter.venue !== 'all' || filter.market !== 'all' || filter.favoritesOnly
+              ? ' is-filtered' : ''),
+          'data-testid': 'filter-button',
           'aria-label': t('filter.title'),
-          'data-testid': 'filter-menu',
+          title: t('filter.title'),
+          'aria-expanded': filterOpen,
+          onClick: () => {
+            setFilterOpen((open) => !open);
+            setColumnsOpen(false);
+            setMoreOpen(false);
+          },
+        }, createElement(FilterGlyph, null)),
+        items: [
+          { type: 'label', id: 'asset', text: t('filter.assetClass') },
+          ...([
+            ['all', t('filter.allAssets')],
+            ['crypto', t('filter.crypto')],
+            ['stocks', t('filter.stocks')],
+            ['fx', t('filter.fx')],
+          ] as const).map(([value, label]) => ({ id: `asset:${value}`, label })),
+          { type: 'separator', id: 's-asset' },
+          { type: 'label', id: 'venue', text: t('filter.exchanges') },
+          { id: 'venue:all', label: t('filter.allExchanges') },
+          ...Array.from(new Set((document?.items ?? []).map((item) => venueOf(item)))).map((venue) => ({
+            id: `venue:${venue}`,
+            label: venue.toUpperCase(),
+          })),
+          { type: 'separator', id: 's-venue' },
+          { type: 'label', id: 'market', text: t('filter.marketType') },
+          { id: 'market:all', label: t('filter.allMarkets') },
+          { id: 'market:spot', label: t('filter.spot') },
+          { id: 'market:perp', label: t('filter.perp') },
+          { type: 'separator', id: 's-market' },
+          { id: 'favorites', label: t('filter.favourites') },
+        ],
+        selectedIds: [
+          `asset:${filter.asset}`,
+          `venue:${filter.venue}`,
+          `market:${filter.market}`,
+          ...(filter.favoritesOnly ? ['favorites'] : []),
+        ],
+        listClassName: 'dsh-invest-watchlist-filtermenu',
+        onSelect: (id: string) => {
+          if (id.startsWith('asset:')) {
+            setFilter((current) => ({ ...current, asset: id.slice('asset:'.length) as ListFilter['asset'] }));
+            return;
+          }
+          if (id.startsWith('venue:')) {
+            setFilter((current) => ({ ...current, venue: id.slice('venue:'.length) }));
+            return;
+          }
+          if (id.startsWith('market:')) {
+            setFilter((current) => ({ ...current, market: id.slice('market:'.length) as ListFilter['market'] }));
+            return;
+          }
+          if (id === 'favorites') setFilter((current) => ({ ...current, favoritesOnly: !current.favoritesOnly }));
         },
-        createElement('div', { className: 'dsh-invest-watchlist-filter-section' }, t('filter.assetClass')),
-        ...[
-          ['all', t('filter.allAssets')],
-          ['crypto', t('filter.crypto')],
-          ['stocks', t('filter.stocks')],
-          ['fx', t('filter.fx')],
-        ].map(([value, label]) => createElement('button', {
-          key: `asset-${value}`,
-          type: 'button',
-          role: 'menuitemradio',
-          'data-filter': `asset:${value}`,
-          'aria-checked': filter.asset === value,
-          className: `dsh-invest-watchlist-group-menu-item${filter.asset === value ? ' is-active' : ''}`,
-          onClick: () => setFilter((current) => ({ ...current, asset: value as ListFilter['asset'] })),
-        }, createElement('span', null, label))),
-        createElement('div', { className: 'dsh-invest-watchlist-group-separator', role: 'separator' }),
-        createElement('div', { className: 'dsh-invest-watchlist-filter-section' }, t('filter.exchanges')),
-        createElement('button', {
-          type: 'button',
-          role: 'menuitemradio',
-          'data-filter': 'venue:all',
-          'aria-checked': filter.venue === 'all',
-          className: `dsh-invest-watchlist-group-menu-item${filter.venue === 'all' ? ' is-active' : ''}`,
-          onClick: () => setFilter((current) => ({ ...current, venue: 'all' })),
-        }, createElement('span', null, t('filter.allExchanges'))),
-        ...Array.from(new Set((document?.items ?? []).map((item) => venueOf(item)))).map((venue) =>
-          createElement('button', {
-            key: `venue-${venue}`,
-            type: 'button',
-            role: 'menuitemradio',
-            'data-filter': `venue:${venue}`,
-            'aria-checked': filter.venue === venue,
-            className: `dsh-invest-watchlist-group-menu-item${filter.venue === venue ? ' is-active' : ''}`,
-            onClick: () => setFilter((current) => ({ ...current, venue })),
-          }, createElement('span', null, venue.toUpperCase()))),
-        createElement('div', { className: 'dsh-invest-watchlist-group-separator', role: 'separator' }),
-        createElement('div', { className: 'dsh-invest-watchlist-filter-section' }, t('filter.marketType')),
-        createElement('button', {
-          type: 'button',
-          role: 'menuitemradio',
-          'data-filter': 'market:all',
-          'aria-checked': filter.market === 'all',
-          className: `dsh-invest-watchlist-group-menu-item${filter.market === 'all' ? ' is-active' : ''}`,
-          onClick: () => setFilter((current) => ({ ...current, market: 'all' })),
-        }, createElement('span', null, t('filter.allMarkets'))),
-        createElement('button', {
-          type: 'button',
-          role: 'menuitemradio',
-          'data-filter': 'market:spot',
-          'aria-checked': filter.market === 'spot',
-          className: `dsh-invest-watchlist-group-menu-item${filter.market === 'spot' ? ' is-active' : ''}`,
-          onClick: () => setFilter((current) => ({ ...current, market: 'spot' })),
-        }, createElement('span', null, t('filter.spot'))),
-        createElement('button', {
-          type: 'button',
-          role: 'menuitemradio',
-          'data-filter': 'market:perp',
-          'aria-checked': filter.market === 'perp',
-          className: `dsh-invest-watchlist-group-menu-item${filter.market === 'perp' ? ' is-active' : ''}`,
-          onClick: () => setFilter((current) => ({ ...current, market: 'perp' })),
-        }, createElement('span', null, t('filter.perp'))),
-        createElement('div', { className: 'dsh-invest-watchlist-group-separator', role: 'separator' }),
-        createElement('button', {
-          type: 'button',
-          role: 'menuitemcheckbox',
-          'data-filter': 'favorites',
-          'aria-checked': filter.favoritesOnly,
-          className: `dsh-invest-watchlist-group-menu-item${filter.favoritesOnly ? ' is-active' : ''}`,
-          onClick: () => setFilter((current) => ({ ...current, favoritesOnly: !current.favoritesOnly })),
-        }, createElement('span', null, t('filter.favourites')))) : null,
-    ),
+        onClose: () => setFilterOpen(false),
+      })),
     rowmode: createElement('div', {
       key: 'rowmode',
       className: 'dsh-invest-watchlist-toolbar-anchor is-rowmode-anchor',
       'data-hotbar-key': 'rowmode',
     },
-      createElement('button', {
-        type: 'button',
-        ref: rowModeButtonRef,
-        className: `dsh-invest-watchlist-icon-button is-rowmode${rowModeOpen ? ' is-open' : ''}`,
-        'data-testid': 'rowmode-button',
-        'aria-label': t('rowMode.title'),
-        title: t('rowMode.title'),
-        // 弹层里是单选组(行模式/分组),用 disclosure 语义而不是菜单。
-        'aria-expanded': rowModeOpen,
-        onClick: toggleRowMode,
-      }, createElement(RowModeGlyph, { open: rowModeOpen })),
-      rowModeOpen ? rowModeMenu : null),
+      createElement(Menu, {
+        open: rowModeOpen,
+        anchor: createElement('button', {
+          type: 'button',
+          className: `dsh-invest-watchlist-icon-button is-rowmode${rowModeOpen ? ' is-open' : ''}`,
+          'data-testid': 'rowmode-button',
+          'aria-label': t('rowMode.title'),
+          title: t('rowMode.title'),
+          'aria-expanded': rowModeOpen,
+          onClick: toggleRowMode,
+        }, createElement(RowModeGlyph, { open: rowModeOpen })),
+        items: rowModeMenuEntries,
+        selectedIds: [`mode:${rowView.mode}`, `group:${rowView.group}`],
+        listClassName: 'dsh-invest-watchlist-rowmodemenu',
+        onSelect: (id: string) => {
+          setRowModeOpen(false);
+          if (id.startsWith('mode:')) setRowView({ mode: id.slice('mode:'.length) as RowMode });
+          else if (id === 'clear-group') setRowView({ group: 'none' });
+          else if (id.startsWith('group:')) setRowView({ group: id.slice('group:'.length) as GroupMode });
+        },
+        onClose: () => setRowModeOpen(false),
+      })),
     columns: createElement('div', {
       key: 'columns',
       className: 'dsh-invest-watchlist-toolbar-anchor is-columns-anchor',
@@ -2518,8 +2373,15 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       className: 'dsh-invest-watchlist-toolbar-anchor is-more-anchor',
       'data-hotbar-key': 'more',
     },
-      moreButton,
-      moreOpen ? moreMenu : null),
+      createElement(Menu, {
+        open: moreOpen,
+        anchor: moreButton,
+        items: moreMenuEntries,
+        compact: prefs.density === 'compact',
+        listClassName: 'dsh-invest-watchlist-moremenu',
+        onSelect: runMoreAction,
+        onClose: () => setMoreOpen(false),
+      })),
   };
   /*
    * 添加/设置/更多不是「这一屏怎么排」的可重排项,但设置必须紧挨在更多左边。
@@ -2639,40 +2501,37 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
       title: t('group.manage'),
       onClick: () => { setManagerOpen(true); setCreateOpen(false); },
     }, createElement(Settings2, { size: 15, strokeWidth: 1.8, 'aria-hidden': 'true' })),
-    createElement('button', {
-      type: 'button',
-      className: 'dsh-invest-watchlist-group-add',
-      'data-testid': 'group-create',
-      'aria-label': t('group.create'),
-      'aria-haspopup': 'menu',
-      'aria-expanded': createOpen,
-      title: t('group.create'),
-      onClick: () => setCreateOpen((open) => !open),
-    }, createElement(Plus, { size: 15, strokeWidth: 1.9, 'aria-hidden': 'true' }),
-    createElement(ChevronDown, { size: 11, strokeWidth: 1.8, 'aria-hidden': 'true' })),
-    createOpen
-      ? createElement('div', {
-        className: 'dsh-invest-watchlist-group-create-menu',
-        role: 'menu',
-        'data-testid': 'group-create-menu',
+    createElement(Menu, {
+      open: createOpen,
+      anchor: createElement('button', {
+        type: 'button',
+        className: 'dsh-invest-watchlist-group-add',
+        'data-testid': 'group-create',
+        'aria-label': t('group.create'),
+        'aria-haspopup': 'menu',
+        'aria-expanded': createOpen,
+        title: t('group.create'),
+        onClick: () => setCreateOpen((open) => !open),
+      }, createElement(Plus, { size: 15, strokeWidth: 1.9, 'aria-hidden': 'true' }),
+      createElement(ChevronDown, { size: 11, strokeWidth: 1.8, 'aria-hidden': 'true' })),
+      items: [
+        { id: 'new', label: t('group.new'), icon: createElement(Plus, { size: 14, 'aria-hidden': 'true' }) },
+        { id: 'dynamic', label: t('group.createDynamic'), icon: createElement(Plus, { size: 14, 'aria-hidden': 'true' }) },
+        { id: 'import', label: t('group.import') },
+      ],
+      listClassName: 'dsh-invest-watchlist-grouptabsmenu',
+      onSelect: (id: string) => {
+        setCreateOpen(false);
+        if (id === 'new') { setGroupDraft(''); return; }
+        if (id === 'dynamic') {
+          setDynamicEditing(false);
+          setDynamicOpen(true);
+          return;
+        }
+        if (id === 'import') void importDocument();
       },
-      createElement('button', {
-        type: 'button',
-        role: 'menuitem',
-        'data-testid': 'group-create-new',
-        onClick: () => { setGroupDraft(''); setCreateOpen(false); },
-      }, createElement(Plus, { size: 13, 'aria-hidden': 'true' }), t('group.new')),
-      createElement('button', {
-        type: 'button',
-        role: 'menuitem',
-        'data-testid': 'group-create-dynamic',
-        onClick: () => { setCreateOpen(false); setDynamicEditing(false); setDynamicOpen(true); },
-      }, createElement(Plus, { size: 13, 'aria-hidden': 'true' }), t('group.createDynamic')),
-      createElement('button', {
-        type: 'button',
-        role: 'menuitem',
-        onClick: () => { setCreateOpen(false); void importDocument(); },
-      }, t('group.import'))) : null));
+      onClose: () => setCreateOpen(false),
+    })));
   const groupDraftRow = groupDraft === null
     ? null
     : createElement('div', { className: 'dsh-invest-watchlist-group-draft' },
@@ -3034,16 +2893,26 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     splitHandle,
     splitDetailNode),
   /* 页脚只剩 Highcharts 的署名(许可证要求);计数已经在状态行里,不再写第二遍。 */
-  menu === null
+  rowMenu === null
     ? null
-    : createElement(ContextMenu, {
-      x: menu.x,
-      y: menu.y,
-      label: t('tab.title'),
-      items: menuActions(menu.itemId),
-      // portal 到 body 后继承不到面板根的字号,密度要显式带上。
+    : createElement(Menu, {
+      open: true,
+      anchor: null,
+      portal: true,
+      autoFocus: true,
+      contextual: true,
+      anchorPoint: { x: rowMenu.x, y: rowMenu.y },
+      items: rowMenuEntries(rowMenu.actions),
+      // 密度是面板的偏好;菜单 portal 到 body 后继承不到根上的字号。
       compact: prefs.density === 'compact',
+      listClassName: 'dsh-invest-watchlist-rowmenu',
       // 菜单关掉后焦点回网格:否则按一次 Esc 焦点就掉到 body 上,方向键没人接。
+      returnFocus: () => rootRef.current?.querySelector<HTMLElement>('[data-testid="watchlist-grid"]') ?? null,
+      onSelect: (id: string) => {
+        const action = rowActionById(rowMenu.actions, id);
+        setMenu(null);
+        if (action !== undefined) void runAction(action);
+      },
       onClose: () => { setMenu(null); focusGrid(); },
     }),
   dynamicOpen
