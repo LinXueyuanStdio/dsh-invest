@@ -5,8 +5,7 @@
  *
  *  · `ctx.invest` —— **按交易所三份** A 股 venue（`tushare.sh.stock` / `tushare.sz.stock` /
  *    `tushare.bj.stock`），每份是「目录 + 日/周/月 K 线，前复权/后复权」；
- *  · `ctx.invest.provideDatasets` —— 七个只读数据面（估值、财务三表、财务指标、
- *    个股资金流、龙虎榜、股东户数、分红送股）；
+ *  · `ctx.invest.provideDatasets` —— 七个只读数据面（估值、财务三表、财务指标、\n *    个股资金流、龙虎榜、股东户数、分红送股），外加涨跌家数；
  *  · `ctx.invest.provideProviderConfig` —— 一行 secret 字段的配置卡片，写进官方凭据域。
  *
  * 本模块**不** value-import 核心，也不被核心 import —— 两侧只共享类型契约。
@@ -24,6 +23,7 @@ import { registerProviderConfig } from './host/provider-config.ts';
 import { resolveToken } from './host/auth.ts';
 import { INDEX_VALUATION_DATASET, TOP_LIST_DATASET } from './shared/dataset.ts';
 import { lhbRowsOf } from './host/rankings.ts';
+import { createBreadthDataset, MARKET_BREADTH_DATASET } from './host/breadth.ts';
 import { LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
 import { tushareManifests } from './shared/manifest.ts';
 
@@ -106,7 +106,8 @@ export function apply(ctx: InvestHostCtx): void {
     }
     try {
       return ctx.invest.provideDatasets(
-        tushareDatasets(options()).map((provider) => ({ ...provider, plugin: PLUGIN_NAME })),
+        [...tushareDatasets(options()), createBreadthDataset(options())]
+          .map((provider) => ({ ...provider, plugin: PLUGIN_NAME })),
       );
     } catch (error) {
       log.warn(`TuShare dataset 注册失败：${error instanceof Error ? error.message : String(error)}`);
@@ -164,6 +165,25 @@ export function apply(ctx: InvestHostCtx): void {
         return undefined;
       }
     }, 'tushare:scene-lhb');
+
+    // 行情页涨跌家数的第二源；原源是东财。
+    ctx.effect(() => {
+      try {
+        return ctx.invest.provideSceneBinding!({
+          scene: 'market:breadth',
+          sceneVersion: 1,
+          source: MARKET_BREADTH_DATASET,
+          plugin: PLUGIN_NAME,
+          available: async () => (await resolveToken({
+            credentials: () => ctx.invest.credentials,
+            environment: () => process.env,
+          })) !== undefined,
+        });
+      } catch (error) {
+        log.warn(`注册涨跌家数场景绑定失败：${error instanceof Error ? error.message : String(error)}`);
+        return undefined;
+      }
+    }, 'tushare:scene-breadth');
   }
 
   registerProviderConfig(ctx, (message) => log.warn(message));
