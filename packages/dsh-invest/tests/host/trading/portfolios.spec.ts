@@ -43,6 +43,25 @@ afterEach(async () => {
 });
 
 describe('组合视图', () => {
+  it('已经带场所的成交 id 原样保留，不被再拼一次', async () => {
+    runtime = createTestRuntime({
+      root,
+      now: () => 1000,
+      executorSessions: async () => [{
+        executorSessionId: 'es-2',
+        strategyId: 'pf1',
+        createdAt: 900,
+        accounts: [{ accountId: 'paper:es-2:1', executorId: 'paper:binance:spot', mode: 'paper', venue: 'binance', equity: '110', initialCash: 100 }],
+        positions: [],
+        fills: [{ accountId: 'paper:es-2:1', instrument: 'ccxt.okx:ETH/USDT', side: 'buy' as const, qty: '1', price: '100', fee: '0', time: 950 }],
+      }],
+    });
+    await seed();
+    const { portfolios } = await runtime.portfolioViews();
+    const strategy = portfolios.find((view) => view.id === 'strat:pf1')!;
+    expect(strategy.positions.map((position) => position.instrumentId)).toEqual(['ccxt.okx:ETH/USDT']);
+  });
+
   it('没有成交时两个切片都在，且都是空的', async () => {
     await seed();
     const { portfolios, failures } = await runtime.portfolioViews();
@@ -73,7 +92,8 @@ describe('组合视图', () => {
     await seed();
     const { portfolios } = await runtime.portfolioViews();
     const strategy = portfolios.find((view) => view.id === 'strat:pf1')!;
-    expect(strategy.positions).toMatchObject([{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100 }]);
+    // 组合视图给的是**带场所**的标的 id:报价/图表/详情都要它才能落地。
+    expect(strategy.positions).toMatchObject([{ instrumentId: 'binance:BTC/USDT', qty: 1, avgPrice: 100 }]);
     expect(strategy.realizedPnl).toBe(-1);
     const positions = await runtime.accountPositions('paper:es-1:1');
     expect(positions).toMatchObject([{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 110, notional: 110 }]);

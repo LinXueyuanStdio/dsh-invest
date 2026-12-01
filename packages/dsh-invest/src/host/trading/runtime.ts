@@ -308,13 +308,35 @@ function readmeOf(executorSession: ExecutorSession): string {
 }
 
 /** v2 FillView → 组合成交；数字解析失败就丢掉这一条。 */
-function projectionFillOf(fill: ExecutorProjection['fills'][number]): PortfolioFill | undefined {
+function projectionFillOf(
+  fill: ExecutorProjection['fills'][number],
+  venue: string | undefined,
+): PortfolioFill | undefined {
   if (fill.instrument === undefined || fill.side === undefined) return undefined;
   const qty = Number(fill.qty);
   const price = Number(fill.price);
   if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(price) || price <= 0) return undefined;
   const fee = fill.fee === undefined ? 0 : Number(fill.fee);
-  return { instrumentId: fill.instrument, side: fill.side, qty, price, fee: Number.isFinite(fee) ? fee : 0 };
+  return {
+    instrumentId: qualifyInstrument(fill.instrument, venue),
+    side: fill.side,
+    qty,
+    price,
+    fee: Number.isFinite(fee) ? fee : 0,
+  };
+}
+
+/**
+ * 执行器报的标的常常不带场所(`BTC/USDT`):报价、图表、详情都按 `venue:ticker`
+ * 找源,裸 id 只会得到「所有报价源都没有返回这批标的」。组合视图是读模型,
+ * 在这里补上场所,下游不必各自猜。
+ * @param instrument - 执行器给的标的。
+ * @param venue - 该成交所属账户的执行器场所。
+ * @returns 带场所的 id;已经有场所或没有场所信息时原样返回。
+ */
+function qualifyInstrument(instrument: string, venue: string | undefined): string {
+  if (instrument.includes(':') || venue === undefined || venue.trim() === '') return instrument;
+  return `${venue.trim()}:${instrument}`;
 }
 
 /**
@@ -1872,8 +1894,9 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const byAccount = new Map<string, PortfolioFill[]>();
       const byStrategy = new Map<string, PortfolioFill[]>();
       for (const projection of projections) {
+        const venueByAccount = new Map(projection.accounts.map((entry) => [entry.accountId, entry.venue]));
         for (const raw of projection.fills) {
-          const fill = projectionFillOf(raw);
+          const fill = projectionFillOf(raw, venueByAccount.get(raw.accountId));
           if (fill === undefined) continue;
           const accountFills = byAccount.get(raw.accountId) ?? [];
           accountFills.push(fill);
@@ -1896,15 +1919,20 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           failures.push({ id: `acct:${account.id}`, message: error instanceof Error ? error.message : String(error) });
           continue;
         }
-        for (const position of snapshot.positions) priceMap.set(position.instrumentId, position.markPrice);
-        const { book, realizedPnl } = bookFromFills(byAccount.get(account.id) ?? []);
-        // 现货口径的权益 = 现金 + Σ 名义；衍生品由执行器给 equity，不能相加。
-        const positionsValue = snapshot.positions.reduce((sum, position) => sum + position.notional, 0);
         /*
          * provider 的持仓卡按 (pluginId, kind) 选型；这两段与执行会话 header 里的
          * 身份同源，不能由浏览器从 executorId 再拆一遍。
          */
         const identity = executorIdentityOf(executors, account.executorId);
+        // 场所快照的持仓同样可能不带场所;补上它,组合视图的 id 才可被行情/图表直接用。
+        const qualifiedPositions = snapshot.positions.map((position) => ({
+          ...position,
+          instrumentId: qualifyInstrument(position.instrumentId, identity?.venue),
+        }));
+        for (const position of qualifiedPositions) priceMap.set(position.instrumentId, position.markPrice);
+        const { book, realizedPnl } = bookFromFills(byAccount.get(account.id) ?? []);
+        // 现货口径的权益 = 现金 + Σ 名义；衍生品由执行器给 equity，不能相加。
+        const positionsValue = qualifiedPositions.reduce((sum, position) => sum + position.notional, 0);
         const trading = executors.get(account.executorId);
         const executor = identity === undefined ? undefined : {
           executorId: account.executorId,
@@ -1921,7 +1949,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           asOf: at,
           cash: snapshot.cash,
           equity: snapshot.equity ?? snapshot.cash + positionsValue,
-          positions: snapshot.positions,
+          positions: qualifiedPositions,
           realizedPnl,
           // 场所快照 vs 我方成交派生：差额显式给出来，不取其一。
           ours: book,
@@ -1961,8 +1989,9 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const projections = await options.executorSessions?.() ?? [];
       for (const projection of projections) {
         if (projection.strategyId !== strategyId) continue;
+        const venueByAccount = new Map(projection.accounts.map((entry) => [entry.accountId, entry.venue]));
         for (const raw of projection.fills) {
-          const fill = projectionFillOf(raw);
+          const fill = projectionFillOf(raw, venueByAccount.get(raw.accountId));
           if (fill === undefined || raw.time === undefined || !Number.isFinite(raw.time)) continue;
           fills.push({ ...fill, at: raw.time });
         }
