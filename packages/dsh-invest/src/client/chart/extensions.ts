@@ -85,7 +85,6 @@ export type VelaPanelId = (typeof VELA_PANELS)[keyof typeof VELA_PANELS];
 export interface DshInvestExtensions {
   pine?: {
     draft?: string;
-    fromIndicatorId?: string;
     updatedAt?: number;
   };
   watchlist?: {
@@ -378,10 +377,10 @@ async function addWatchlistSymbols(instrumentIds: readonly string[], groupId?: s
 }
 
 /** 图例里「看源码」要先把源码交给 Pine 面板。 */
-let pendingPineSource: string | undefined;
+let pendingPine: { id?: string; source: string } | undefined;
 
 /** 已经打开的 Pine 面板。面板开着时「看源码」要直接换掉编辑器内容。 */
-let pineEditor: { setSource(source: string): void } | undefined;
+let pineEditor: { setSource(source: string, id?: string): void } | undefined;
 
 /** 一个元素。 */
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -796,8 +795,8 @@ export function installVelaExtensions(): void {
     run: (ctx, indicator) => {
       const source = indicator.source;
       if (source === undefined) return;
-      if (pineEditor === undefined) pendingPineSource = source;
-      else pineEditor.setSource(source);
+      if (pineEditor === undefined) pendingPine = { id: indicator.id, source };
+      else pineEditor.setSource(source, indicator.id);
       ctx.togglePanel(VELA_PANELS.pine, true);
     },
   });
@@ -1382,6 +1381,8 @@ export function installVelaExtensions(): void {
     maximizable: true,
     mount(ctx, body) {
       panelBody(body);
+      // 这个面板属于挂载它的那张图:草稿读写都用挂载时的桥,切图后不会被旧防抖写到新文档。
+      const store = bridgeOf();
       const root = el('section', 'dsh-invest-ext-section');
       const toolbar = el('div', 'dsh-invest-ext-button-row');
       const template = el('select', 'dsh-invest-ext-input');
@@ -1416,9 +1417,48 @@ export function installVelaExtensions(): void {
       });
       add.className = 'dsh-invest-ext-button dsh-invest-ext-button-primary';
       const clear = button(copy('清空', 'Clear'), () => {
+        editingId = undefined;
+        update.hidden = true;
         view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: '' } });
       });
+      const update = button(copy('更新', 'Update'), () => {
+        if (editingId === undefined) return;
+        const source = view.state.doc.toString().trim();
+        if (source === '') {
+          status.dataset['kind'] = 'error';
+          status.textContent = copy('先写一段 Pine 脚本。', 'Write a Pine script first.');
+          return;
+        }
+        const handle = ctx.chart.indicators().find((one) => one.id === editingId);
+        if (handle === undefined) {
+          status.dataset['kind'] = 'error';
+          status.textContent = copy('这条指标已经不在图上。', 'That indicator is no longer on the chart.');
+          return;
+        }
+        void handle.updateCode(source).then((result) => {
+          if (result.ok) {
+            status.dataset['kind'] = 'success';
+            status.textContent = copy('已更新图表上的指标。', 'Updated the indicator on the chart.');
+            return;
+          }
+          status.dataset['kind'] = 'error';
+          status.textContent = copy(
+            `更新失败:${result.error?.message ?? ''}`,
+            `Update failed: ${result.error?.message ?? ''}`,
+          );
+        });
+      });
+      update.hidden = true;
+      update.className = 'dsh-invest-ext-button';
       let saveTimer: ReturnType<typeof setTimeout> | undefined;
+      /** 程序化换文(载入源码/恢复草稿)不落草稿,也不该被自己触发的保存循环回灌。 */
+      let programmatic = false;
+      /** 编辑器里有没有用户改动还没落草稿。 */
+      let dirty = false;
+      /** 载入与异步恢复的先后;旧的那次回来时不许覆盖新内容。 */
+      let loadVersion = 0;
+      /** 编辑器里这份源码来自哪条指标;有它就显示「更新」。 */
+      let editingId: string | undefined;
       const view = new EditorView({
         doc: DEFAULT_PINE,
         extensions: [
@@ -1427,7 +1467,8 @@ export function installVelaExtensions(): void {
           pineTheme,
           EditorView.lineWrapping,
           EditorView.updateListener.of((update) => {
-            if (!update.docChanged) return;
+            if (!update.docChanged || programmatic) return;
+            dirty = true;
             if (saveTimer !== undefined) clearTimeout(saveTimer);
             saveTimer = setTimeout(() => { void saveDraft(); }, 500);
           }),
@@ -1436,29 +1477,41 @@ export function installVelaExtensions(): void {
       const editor = el('div', 'dsh-invest-ext-editor');
       editor.append(view.dom);
       const status = statusLine();
+      /** 程序化换文:不触发草稿保存,并把「有未保存改动」清掉。 */
+      function load(text: string): void {
+        programmatic = true;
+        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
+        programmatic = false;
+        dirty = false;
+      }
+
       const editorHandle = {
-        setSource(source: string): void {
-          view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: source } });
+        setSource(source: string, id?: string): void {
+          if (dirty) {
+            if (saveTimer !== undefined) { clearTimeout(saveTimer); saveTimer = undefined; }
+            void saveDraft(true);
+          }
+          pendingPine = undefined;
+          loadVersion += 1;
+          editingId = id;
+          update.hidden = id === undefined;
+          load(source);
           status.dataset['kind'] = 'success';
           status.textContent = copy('已载入指标源码。', 'Loaded indicator source.');
         },
       };
       pineEditor = editorHandle;
 
-      async function saveDraft(): Promise<void> {
-        const store = bridgeOf();
+      async function saveDraft(quiet = false): Promise<void> {
         if (store === undefined) return;
         try {
           const draft = view.state.doc.toString();
           await store.update((current) => ({
             ...current,
-            pine: {
-              ...current.pine,
-              draft,
-              ...(pendingPineSource === undefined ? {} : { fromIndicatorId: undefined }),
-              updatedAt: Date.now(),
-            },
+            pine: { ...current.pine, draft, updatedAt: Date.now() },
           }));
+          if (view.state.doc.toString() === draft) dirty = false;
+          if (quiet) return;
           status.dataset['kind'] = 'success';
           status.textContent = copy('草稿已保存。', 'Draft saved.');
         } catch (error) {
@@ -1471,26 +1524,35 @@ export function installVelaExtensions(): void {
       }
 
       template.addEventListener('change', () => {
+        editingId = undefined;
+        update.hidden = true;
         const doc = PINE_TEMPLATES[template.value] ?? DEFAULT_PINE;
         view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: doc } });
       });
-      toolbar.append(template, add, clear);
+      toolbar.append(template, add, clear, update);
       root.append(toolbar, editor, status);
       body.append(root);
 
       void (async () => {
-        const store = bridgeOf();
         if (store === undefined) return;
+        const version = ++loadVersion;
         try {
           const state = await store.read();
+          // 这次读盘在途时又点了别的源码,或者用户已经开始敲:以新的为准。
+          if (loadVersion !== version || dirty) {
+            pendingPine = undefined;
+            return;
+          }
           const draft = state.extensions.pine?.draft;
-          if (pendingPineSource !== undefined) {
-            view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: pendingPineSource } });
-            pendingPineSource = undefined;
+          if (pendingPine !== undefined) {
+            load(pendingPine.source);
+            editingId = pendingPine.id;
+            update.hidden = editingId === undefined;
+            pendingPine = undefined;
             status.dataset['kind'] = 'success';
             status.textContent = copy('已载入指标源码。', 'Loaded indicator source.');
           } else if (typeof draft === 'string' && draft !== view.state.doc.toString()) {
-            view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: draft } });
+            load(draft);
             status.dataset['kind'] = 'success';
             status.textContent = copy('已恢复上次未添加的草稿。', 'Restored the unsaved draft.');
           }
@@ -1503,7 +1565,12 @@ export function installVelaExtensions(): void {
       return {
         onOpen: () => { view.focus(); },
         destroy: () => {
-          if (saveTimer !== undefined) clearTimeout(saveTimer);
+          if (saveTimer !== undefined) {
+            clearTimeout(saveTimer);
+            saveTimer = undefined;
+            // 关面板时最后一次改动还在防抖窗口里:先读成字符串再销毁编辑器。
+            if (dirty) void saveDraft(true);
+          }
           if (pineEditor === editorHandle) pineEditor = undefined;
           view.destroy();
         },

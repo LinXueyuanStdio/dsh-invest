@@ -499,6 +499,61 @@ describe('installVelaExtensions', () => {
     expect(clearBody.textContent).toContain('先写一段 Pine 脚本');
   });
 
+  it('看源码不落草稿;关面板把防抖里的改动落下去', async () => {
+    const byId = (id: string) => captured.panels.find((p) => p.id === id)!;
+    const updates: any[] = [];
+    configureVelaExtensions({
+      async read() { return { extensions: {}, revision: 1 }; },
+      async update(mutator) { updates.push(mutator({})); },
+      saveReplayInterval: vi.fn(),
+      locale: () => 'zh',
+    });
+    const body = document.createElement('div');
+    const handle = byId(VELA_PANELS.pine).mount(fakeContext().ctx, body, {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    captured.legends[0].run(fakeContext().ctx, { source: 'plot(123)' });
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    // 别的用例的防抖保存可能落在同一个桥上,只看这份源码有没有被当成草稿。
+    expect(updates.some((one) => one.pine?.draft === 'plot(123)')).toBe(false);
+    expect(body.textContent).toContain('已载入指标源码');
+
+    const select = body.querySelector('select')!;
+    select.value = 'ema';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    handle?.destroy?.();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(updates.some((one) => String(one.pine?.draft ?? '').includes('ta.ema'))).toBe(true);
+  });
+
+  it('看源码后可以原地更新那条指标', async () => {
+    const byId = (id: string) => captured.panels.find((p) => p.id === id)!;
+    const updated: string[] = [];
+    const handle = {
+      id: 'ind-1',
+      updateCode: async (source: string) => {
+        updated.push(source);
+        return { ok: true, error: null };
+      },
+    };
+    const ctx = fakeContext().ctx as any;
+    ctx.chart = { renderer: {}, indicators: () => [handle] };
+    const body = document.createElement('div');
+    const mounted = byId(VELA_PANELS.pine).mount(ctx, body, {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    captured.legends[0].run(ctx, { id: 'ind-1', source: 'plot(9)' });
+    const updateButton = [...body.querySelectorAll<HTMLButtonElement>('.dsh-invest-ext-button')]
+      .find((one) => one.textContent === '更新');
+    expect(updateButton?.hidden).toBe(false);
+    updateButton!.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(updated).toEqual(['plot(9)']);
+    expect(body.textContent).toContain('已更新图表上的指标');
+    mounted?.destroy?.();
+  });
+
   it('Pine 恢复草稿,Watchlist 使用 provider 列表,回放失败进入 error', async () => {
     let ext: any = { pine: { draft: '//@version=5\nindicator("Draft")' } };
     configureVelaExtensions({
