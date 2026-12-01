@@ -75,7 +75,7 @@
 | P1 | `provider-forex-factory` | dataset ×1 | 全球财经日历 | Forex Factory | 免 | 12/14 | **已落**（2026-11-28，19 用例） |
 | P1 | `provider-openfigi` | dataset ×1 | 标识映射（FIGI） | OpenFIGI | 免 | — | **已落**（2026-11-28，25 用例） |
 | P1 | `provider-nasdaq` | dataset | IPO / 财报日历 / 选股 | api.nasdaq.com | 免 | 12/14 | 阻塞（本机 HTTP/2 失败） |
-| P1 | `provider-finnhub` | venue + dataset ×4 | 美股目录 / 报价 / 简况 / 新闻 + 财报惊喜 / 分析师评级 / 内部人交易 / 财务指标 | Finnhub | key | 2 | **已落**（2026-12-01，86 用例） |
+| P1 | `provider-finnhub` | venue ×3 + dataset ×107 + 动作 + 推送 | 美股 / 外汇 / 加密的目录、K 线、报价、简况、新闻与全量基本面 | Finnhub | key | 2 | **已落**（0.1.0，86 用例）；全接口计划见 [spec](../superpowers/specs/2026-12-01-finnhub-full-surface-design.md) |
 | P1 | `provider-coinglass` | dataset | 清算 / OI / 资金费 | CoinGlass | key | — | 待定（要 key） |
 | P1 | `provider-quiverquant` | dataset | 国会交易 / 合同 | QuiverQuant | key | — | 待定（要 key） |
 | P1 | `provider-tradier` | execution | 美股下单 | Tradier | key | — | 待定（执行面） |
@@ -221,7 +221,7 @@
 | `provider-forex-factory` | 无 | 本周事件 > 50 条，含 impact / forecast / previous | **已落**（2026-11-28，19 用例）：`forex-factory:calendar`；14 档 impact 含 `Holiday`；15 分钟 TTL + 单飞 |
 | `provider-openfigi` | 无 | `AAPL` → FIGI，`AAPL US` 能映射 | **已落**（2026-11-28，25 用例）：`openfigi:map`；wire idType 要翻译（`ISIN`→`ID_ISIN`）；`BRK.B` 走不通，用 ISIN/CUSIP |
 | `provider-nasdaq` | 先解决传输（HTTP/2 失败） | IPO 日历有行 | 解决不了就标 `不做` |
-| `provider-finnhub` | `FINNHUB_API_KEY` + 配置卡片 | **已落**（2026-12-01，86 用例）：venue `catalog/history/quote/detail` + 四个 dataset（`finnhub:earnings-surprises` / `recommendation` / `insider-transactions` / `company-metrics`）；K 线是付费档（免费 403 折 `not-covered`）；免费档 60 次/分令牌闸，报价按代码扇出（≤50/次） |
+| `provider-finnhub` | `FINNHUB_API_KEY` + 配置卡片 | **0.1.0 已落**（86 用例）：venue `catalog/history/quote/detail` + 四个 dataset。**全接口**（117 REST + 3 WS）的映射、结构与批次见 [spec](../superpowers/specs/2026-12-01-finnhub-full-surface-design.md) 与 [plan](../superpowers/plans/2026-12-01-finnhub-full-surface.md) |
 | `provider-coinglass` | 付费 key | 清算额按币种返回 | 与 binance 永续互补 |
 | `provider-quiverquant` | key | 国会交易列表 | 受众窄 |
 | `provider-tradier` | key + 凭据面 | 沙箱账户余额 / 下单（paper） | 执行面，按 [06 执行](../architecture/06-plugin-contract.md) 的 adapter 形状 |
