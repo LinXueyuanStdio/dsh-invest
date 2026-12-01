@@ -1,7 +1,7 @@
 /** 财报、一致预期与日历 dataset。 */
 
 import type { JsonDatasetSpec } from './factory.ts';
-import { dateParam, limitParam, symbolParam, textParam } from './factory.ts';
+import { DatasetError, dateParam, fitRows, limitParam, optionalSymbolParam, symbolParam, textParam } from './factory.ts';
 import { numberOf, recordOf, textOf } from '../parse.ts';
 
 /** 财报惊喜的一行。 */
@@ -139,19 +139,32 @@ const financialsReported: JsonDatasetSpec = {
   id: 'finnhub:financials-reported',
   title: { zh: '原始财报', en: 'Financials as reported' },
   path: '/stock/financials-reported',
-  symbol: 'stock',
+  // 一份 10-K 的原始报表可能上兆；1 MiB 是显式例外，仍会按字节裁到 480 KB。
+  maxBytes: 1_048_576,
   params: {
     ticker: { type: 'string', description: '美股代码' },
+    cik: { type: 'string', description: 'SEC CIK，与 ticker 二选一' },
+    accessNumber: { type: 'string', description: '公告 accession number' },
     freq: { type: 'string', description: 'annual / quarterly，缺省 annual' },
     from: { type: 'string', description: '起始日期，缺省 3 年前' },
     to: { type: 'string', description: '结束日期，缺省今天' },
   },
-  query: (params) => ({
-    symbol: symbolParam(params, 'stock'),
-    freq: textParam(params, 'freq', { maxLength: 12 }) ?? 'annual',
-    ...windowOf(params, 3 * 365),
-  }),
-  take: (body) => dataRows(body, 4),
+  query: (params) => {
+    const symbol = optionalSymbolParam(params, 'stock');
+    const cik = textParam(params, 'cik', { maxLength: 16 });
+    const accessNumber = textParam(params, 'accessNumber', { maxLength: 64 });
+    if (symbol === undefined && cik === undefined && accessNumber === undefined) {
+      throw new DatasetError('bad-args', 'ticker / cik / accessNumber 至少给一个');
+    }
+    return {
+      ...(symbol === undefined ? {} : { symbol }),
+      ...(cik === undefined ? {} : { cik }),
+      ...(accessNumber === undefined ? {} : { accessNumber }),
+      freq: textParam(params, 'freq', { maxLength: 12 }) ?? 'annual',
+      ...windowOf(params, 3 * 365),
+    };
+  },
+  take: (body) => ({ rows: fitRows(dataRows(body, 4).rows) }),
 };
 
 const earningsCalendar: JsonDatasetSpec = {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DatasetProvider } from 'dsh-invest';
 import { createDatasets, symbolParam, textParam } from '../src/host/datasets/factory.ts';
+import { createTokenGate } from '../src/host/gate.ts';
 import { envAuth, openGate, portOf } from './helpers.ts';
 
 const BASE = 'https://example.test/api/v1';
@@ -61,6 +62,16 @@ describe('dataset 工厂', () => {
       await expect(one(createDatasets([peers], options), peers.id).read(ctxOf({ ticker: 'AAPL' }, fake.port)))
         .rejects.toMatchObject({ code });
     }
+  });
+
+  it('本地配额耗尽折成 rate-limited，而不是 upstream-error', async () => {
+    let seconds = 0;
+    const gate = createTokenGate({ limit: 1, windowMs: 60_000, now: () => seconds, waitMs: 0 });
+    const fake = portOf(() => ({ status: 200, body: [{ symbol: 'MSFT' }] }));
+    const provider = one(createDatasets([peers], { auth: envAuth('k'), gate, base: BASE }), peers.id);
+    await provider.read(ctxOf({ ticker: 'AAPL' }, fake.port));
+    seconds = 1_000;
+    await expect(provider.read(ctxOf({ ticker: 'AAPL' }, fake.port))).rejects.toMatchObject({ code: 'rate-limited' });
   });
 
   it('参数缺失是 bad-args，不发请求', async () => {

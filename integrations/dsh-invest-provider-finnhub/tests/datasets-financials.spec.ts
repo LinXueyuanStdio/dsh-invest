@@ -43,6 +43,15 @@ describe('财报、预期与日历 dataset', () => {
     expect((payload as { rows: unknown[] }).rows).toHaveLength(4);
   });
 
+  it('reported 可以只用 accessNumber，且按字节裁剪', async () => {
+    const fake = portOf(() => ({ status: 200, body: { data: Array.from({ length: 4 }, () => ({ blob: 'x'.repeat(200_000) })) } }));
+    const provider = byId('finnhub:financials-reported');
+    const payload = await provider.read(ctxOf({ accessNumber: '0000320193-26-000001' }, fake.port));
+    expect(fake.calls[0]!.url).toContain('accessNumber=0000320193-26-000001');
+    expect(JSON.stringify(payload).length).toBeLessThan(520_000);
+    expect(provider.maxBytes).toBe(1_048_576);
+  });
+
   it('预期默认 annual', async () => {
     const fake = portOf(() => ({ status: 200, body: {} }));
     await byId('finnhub:estimate-eps').read(ctxOf({ ticker: 'AAPL' }, fake.port));

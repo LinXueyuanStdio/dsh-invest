@@ -1,7 +1,7 @@
 /** 股东、内部人与披露 dataset。 */
 
 import type { JsonDatasetSpec } from './factory.ts';
-import { dateParam, limitParam, symbolParam, textParam } from './factory.ts';
+import { DatasetError, dateParam, fitRows, limitParam, optionalSymbolParam, symbolParam, textParam } from './factory.ts';
 import { numberOf, recordOf, textOf } from '../parse.ts';
 
 /** 内部人交易的一行。 */
@@ -151,21 +151,32 @@ const filings: JsonDatasetSpec = {
   id: 'finnhub:filings',
   title: { zh: 'SEC 公告', en: 'SEC filings' },
   path: '/stock/filings',
-  symbol: 'stock',
   params: {
     ticker: { type: 'string', description: '美股代码' },
+    cik: { type: 'string', description: 'SEC CIK，与 ticker 二选一' },
+    accessNumber: { type: 'string', description: '公告 accession number' },
     form: { type: 'string', description: '表单类型，例如 10-K' },
     from: { type: 'string', description: '起始日期，缺省 1 年前' },
     to: { type: 'string', description: '结束日期，缺省今天' },
   },
-  query: (params) => ({
-    symbol: symbolParam(params, 'stock'),
-    ...(textParam(params, 'form', { maxLength: 16 }) === undefined
-      ? {}
-      : { form: textParam(params, 'form', { maxLength: 16 })! }),
-    ...windowOf(params, 365),
-  }),
-  take: (body, params) => ({ rows: (Array.isArray(body) ? body : []).slice(0, limitParam(params, 250, 250)) }),
+  query: (params) => {
+    const symbol = optionalSymbolParam(params, 'stock');
+    const cik = textParam(params, 'cik', { maxLength: 16 });
+    const accessNumber = textParam(params, 'accessNumber', { maxLength: 64 });
+    if (symbol === undefined && cik === undefined && accessNumber === undefined) {
+      throw new DatasetError('bad-args', 'ticker / cik / accessNumber 至少给一个');
+    }
+    return {
+      ...(symbol === undefined ? {} : { symbol }),
+      ...(cik === undefined ? {} : { cik }),
+      ...(accessNumber === undefined ? {} : { accessNumber }),
+      ...(textParam(params, 'form', { maxLength: 16 }) === undefined
+        ? {}
+        : { form: textParam(params, 'form', { maxLength: 16 })! }),
+      ...windowOf(params, 365),
+    };
+  },
+  take: (body, params) => ({ rows: fitRows((Array.isArray(body) ? body : []).slice(0, limitParam(params, 250, 250))) }),
 };
 
 const filingSentiment: JsonDatasetSpec = {
@@ -180,20 +191,24 @@ const internationalFilings: JsonDatasetSpec = {
   id: 'finnhub:international-filings',
   title: { zh: '国际公告', en: 'International filings' },
   path: '/stock/international-filings',
-  symbol: 'stock',
   params: {
     ticker: { type: 'string', description: '美股代码' },
     country: { type: 'string', description: '国家代码' },
     from: { type: 'string', description: '起始日期，缺省 1 年前' },
     to: { type: 'string', description: '结束日期，缺省今天' },
   },
-  query: (params) => ({
-    symbol: symbolParam(params, 'stock'),
-    ...(textParam(params, 'country', { maxLength: 8 }) === undefined
-      ? {}
-      : { country: textParam(params, 'country', { maxLength: 8 })! }),
-    ...windowOf(params, 365),
-  }),
+  query: (params) => {
+    const symbol = optionalSymbolParam(params, 'stock');
+    const country = textParam(params, 'country', { maxLength: 8 });
+    if (symbol === undefined && country === undefined) {
+      throw new DatasetError('bad-args', 'ticker 与 country 至少给一个');
+    }
+    return {
+      ...(symbol === undefined ? {} : { symbol }),
+      ...(country === undefined ? {} : { country }),
+      ...windowOf(params, 365),
+    };
+  },
 };
 
 const globalFilingsSearch: JsonDatasetSpec = {

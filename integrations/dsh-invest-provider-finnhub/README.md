@@ -30,6 +30,6 @@ Finnhub 的美股、外汇与加密数据面：3 个 venue、107 个 dataset、1
   `not-covered` 并指向套餐。
 - dataset 单份载荷 ≤ 512 KiB（`finnhub:transcript` 与 `finnhub:ai-chat` 为 1 MiB）；大端点默认
   收窄日期窗口与行数。
-- 加密目录聚合 40 家交易所、外汇 30 家；其余交易所用 `finnhub:crypto-symbols` /
+- 加密目录聚合 40 家交易所、外汇全量（上限 100 家）；其余交易所用 `finnhub:crypto-symbols` /
   `finnhub:forex-symbols` 单点读。
 - 新闻免费档只覆盖最近一年；财报惊人免费档最近 4 季、财报日历 1 个月。

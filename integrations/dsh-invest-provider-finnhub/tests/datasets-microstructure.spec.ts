@@ -31,6 +31,12 @@ describe('微观结构与技术指标 dataset', () => {
     await expect(byId('finnhub:bbo').read(ctxOf({ ticker: 'AAPL' }, bad.port))).rejects.toMatchObject({ code: 'bad-args' });
   });
 
+  it('逐笔大载荷按字节裁剪', async () => {
+    const fake = portOf(() => ({ status: 200, body: { data: Array.from({ length: 300 }, () => ({ blob: 'x'.repeat(5_000) })) } }));
+    const payload = await byId('finnhub:ticks').read(ctxOf({ ticker: 'AAPL', date: '2026-12-01' }, fake.port));
+    expect(JSON.stringify(payload).length).toBeLessThan(520_000);
+  });
+
   it('指标序列把日期换成 epoch 秒', async () => {
     const fake = portOf(() => ({ status: 200, body: { c: [1], t: [2] } }));
     await byId('finnhub:indicator-series').read(

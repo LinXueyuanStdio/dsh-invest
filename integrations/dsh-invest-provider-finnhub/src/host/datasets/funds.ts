@@ -1,9 +1,9 @@
 /** 基金、指数与债券 dataset。 */
 
 import type { JsonDatasetSpec } from './factory.ts';
-import { DatasetError, dateParam, limitParam, symbolParam, textParam } from './factory.ts';
+import { DatasetError, dateParam, limitParam, optionalSymbolParam, symbolParam, textParam } from './factory.ts';
 import { numberOf, recordOf } from '../parse.ts';
-import { finnhubSymbolOf } from '../symbol.ts';
+import { finnhubSymbolOf, indexSymbolOf } from '../symbol.ts';
 
 function skipParam(params: Readonly<Record<string, unknown>>): number {
   const raw = params['skip'];
@@ -59,7 +59,10 @@ const indexConstituents: JsonDatasetSpec = {
   title: { zh: '指数成分', en: 'Index constituents' },
   path: '/index/constituents',
   params: { ticker: { type: 'string', description: '指数代码，例如 ^GSPC' } },
-  query: (params) => ({ symbol: symbolParam(params, 'stock') }),
+  query: (params) => ({
+    symbol: optionalSymbolParam(params, 'stock', indexSymbolOf)
+      ?? (() => { throw new DatasetError('bad-args', 'ticker 必填，例如 ^GSPC'); })(),
+  }),
 };
 
 const bondProfile: JsonDatasetSpec = {
