@@ -132,7 +132,7 @@ describe('tencent facets', () => {
     const { calls, fetchJson } = stub(DAY_BODY);
     await fetchBars(fetchJson);
     expect(calls[0]).toBe(
-      `${DAILY_BASE_URL}/appstock/app/fqkline/get?param=sh600519,day,2026-09-20,2026-10-21,40,qfq`,
+      `${DAILY_BASE_URL}/appstock/app/newfqkline/get?param=sh600519,day,2026-09-20,2026-10-21,40,qfq`,
     );
   });
 
@@ -435,7 +435,7 @@ describe('没有分钟线的市场（港股 / 港美指数）', () => {
     expect(calls).toHaveLength(0);
   });
 
-  it('日线照常走 fqkline（港股代码原样保留）', async () => {
+  it('日线照常走 newfqkline（港股代码原样保留）', async () => {
     const { fetchJson, calls } = stub({ code: 0, data: { hk00700: { day: [['2026-10-20', '335', '344', '344.6', '333', '100']] } } });
     const page = await tencentHistoryFacet(undefined, undefined, tencentHkSymbolOf, { minute: false, label: '港股' }).fetch({
       series: { venue: 'tencent.hk', family: 'stock', symbol: 'hk00700', timeframe: '1d', adjust: 'qfq' },

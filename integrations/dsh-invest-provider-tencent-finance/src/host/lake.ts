@@ -91,7 +91,7 @@ export function tencentDailyUrl(
   base: string = DAILY_BASE_URL,
 ): string {
   const capped = Math.max(1, Math.min(MAX_DAILY_ROWS, Math.floor(limit)));
-  return `${base}/appstock/app/fqkline/get?param=${symbol},day,${utcDateOfTime(from)},${utcDateOfTime(to)},${capped},qfq`;
+  return `${base}/appstock/app/newfqkline/get?param=${symbol},day,${utcDateOfTime(from)},${utcDateOfTime(to)},${capped},qfq`;
 }
 
 /** 目录行 → `instrument.json`。非 A 股返回 undefined。 */
@@ -179,7 +179,7 @@ export function createTencentStockDriver(http: FetchJson, now: () => number = Da
       const limit = Math.max(1, Math.min(MAX_DAILY_ROWS, Math.floor(request.limit)));
       /*
        * 和 datasets 的成交额读取同一组头：腾讯的 WAF 对没有 UA / Referer 的
-       * fqkline 请求回 501。湖这条链路以前只传 URL，下载每拍都吃 501（E2E 里
+       * K 线请求回 501。湖这条链路以前只传 URL，下载每拍都吃 501（E2E 里
        * 表现为「触发限流」、Intent 永远 queued），补上和其它入口一致的头部。
        */
       const lakeHttp = (url: string): ReturnType<typeof http> => http(url, {

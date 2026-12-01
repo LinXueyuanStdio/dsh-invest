@@ -1,9 +1,13 @@
 /**
  * 腾讯 facets:把核心的 catalog / history 翻译成腾讯的两个公开端点。
  *
- * 日/周/月走 `fqkline/get`(前复权),分钟走 `mkline`。两个端点的主机**不同**
+ * 日/周/月走 `newfqkline/get`(前复权),分钟走 `mkline`。两个端点的主机**不同**
  * (`web.ifzq` 的日线 200、`ifzq` 的分钟 200,反过来分别 501 / 301);见
  * `shared/descriptor` 里两个 origin 的实测说明。
+ *
+ * `fqkline/get` 自 2026-12-01 起被腾讯 WAF 整条挡成 501(三台主机同挡),
+ * 同参数的 `newfqkline/get` 仍然 200。两者的行前 6 列相同
+ * (date/open/close/high/low/volume),`newfqkline` 多出的列(换手率/成交额)与 K 线无关。
  *
  * 分钟端点没有 `from/to`:它只给最近 N 根。所以分钟周期上 `query.from/to` 被忽略,
  * 这是已知限制,不是漏写 —— 假装支持历史分钟窗口会让图表在平移时显示错误的一段。
@@ -156,8 +160,8 @@ export interface TencentHistoryOptions {
   /**
    * 只声明 `none` 并走不复权端点。
    *
-   * 指数没有除权；腾讯的 `fqkline/get` 又会整条被 WAF 挡成 501（2026-11-27 三台
-   * 主机同挡），而同标的的 `kline/kline` 同期 200。
+   * 指数没有除权；腾讯的 `fqkline/get` 会被 WAF 整条挡成 501，而复权端点的
+   * `kline/kline` 同期 200。
    */
   readonly unadjusted?: boolean;
   /** 市场 → 可互换分组；缺省 `stock:cn`（A 股）。 */
@@ -234,13 +238,13 @@ export function tencentHistoryFacet(
         const adjust: TencentAdjust = asked;
         const fromDate = utcDateOfTime(from);
         const toDate = utcDateOfTime(to);
-        // `none` 走另一条端点：`fqkline/get` 被 WAF 挡成 501 时 `kline/kline` 仍可用。
+        // `none` 走另一个端点：`fqkline/get` 被 WAF 挡成 501 时 `kline/kline` 仍可用。
         // `qfq` / `hfq` 原样进 URL；`none` 的复权段是空串。
         const upstream = adjust === 'none' ? '' : adjust;
         response = await fetchWithHostFallback(port.fetchJson, dailyBaseUrl, 'daily',
           (host) => (adjust === 'none'
             ? `${host}/appstock/app/kline/kline?param=${symbol},${period},${fromDate},${toDate},${limit}`
-            : `${host}/appstock/app/fqkline/get?param=${symbol},${period},${fromDate},${toDate},${limit},${upstream}`));
+            : `${host}/appstock/app/newfqkline/get?param=${symbol},${period},${fromDate},${toDate},${limit},${upstream}`));
         if (response.status < 200 || response.status >= 300) {
           throw httpStatusError(response.status, '腾讯 K 线');
         }
