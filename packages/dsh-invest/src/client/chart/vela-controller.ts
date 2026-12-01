@@ -45,7 +45,8 @@ import type {
 import { VelaWorkspace, registerLayout } from '@luxalgo/vela/workspace';
 import type { ChartCell, LayoutDefinition } from '@luxalgo/vela/workspace';
 import { DEFAULT_LOCALE, type LocaleId } from '../../shared/locale.ts';
-import type { Drawing, Study } from '../../shared/document.ts';
+import type { ChartInstrument, Drawing, Study } from '../../shared/document.ts';
+import { parseInstrumentRef, symbolOfInstrument } from '../../shared/invest/identity.ts';
 import type { IndicatorBar, IndicatorOutput, IndicatorEngine } from '../../shared/indicator/engine.ts';
 import { describeError } from '../../shared/errors.ts';
 import { actionError } from './actions.ts';
@@ -366,8 +367,10 @@ export interface VelaControllerOptions {
   readonly providers: Record<string, () => DataProvider>;
   /** 脚本引擎工厂表,key 是语言 id。 */
   readonly engines: Record<string, () => ScriptingEngine>;
-  /** 初始标的。 */
+  /** 初始标的（Vela 串）。 */
   readonly symbol: string;
+  /** 初始标的的结构化身份；给了就不再从 `symbol` 拆。 */
+  readonly instrument?: ChartInstrument;
   /** 初始周期。 */
   readonly timeframe: string;
   /** 挂载时铺到图上的画线(刷新恢复)。 */
@@ -400,7 +403,7 @@ export interface VelaControllerOptions {
   /** 批引擎(`run_script` 用);缺席时 `runScript` 报 `engine-missing`。 */
   readonly engine?: IndicatorEngine;
   /** active cell 切换时上报(只更新 host header)。 */
-  readonly onActiveCellChange?: (symbol: string, timeframe: string) => void;
+  readonly onActiveCellChange?: (symbol: string, timeframe: string, instrument?: ChartInstrument) => void;
 
   /** 布局/同步变化时上报。 */
   readonly onWorkspaceChange?: (info: import('./controller.ts').WorkspaceInfo) => void;
@@ -412,7 +415,7 @@ export interface VelaControllerOptions {
    * 用户在**图表自己的工具栏**里换了标的/周期(Vela 的 `market:changed`)。
    * 没有它,顶栏切市场就只改了画布、没改文档 —— 刷新一次就丢。
    */
-  readonly onMarketChange?: (symbol: string, timeframe: string) => void;
+  readonly onMarketChange?: (symbol: string, timeframe: string, instrument?: ChartInstrument) => void;
 
 }
 
@@ -544,6 +547,46 @@ export function createVelaController(
     }
   };
 
+  /** 已知标的的结构化身份（键是 Vela 串）：搜索候选带来 market/type/name 时用它。 */
+  const knownInstruments = new Map<string, ChartInstrument>();
+
+  /**
+   * 字符串标的 → 结构化身份。
+   *
+   * Vela 的扩展面（自选侧栏、脚本）只传字符串，这是本控制器唯一拆串的地方；
+   * 拆出来的身份会登记给 provider，查名/取数不再各自再拆一遍。
+   * @param symbol - `VENUE[:MARKET]:TICKER`。
+   * @returns 结构化身份；写法不认识时 undefined。
+   */
+  const instrumentOfText = (symbol: string): ChartInstrument | undefined => {
+    const parts = parseInstrumentRef(symbol);
+    return parts === undefined
+      ? undefined
+      : {
+        venue: parts.venue,
+        ...(parts.market === undefined ? {} : { market: parts.market }),
+        ticker: parts.ticker,
+      };
+  };
+
+  /**
+   * 把标的的结构化事实交给 provider（键保持 Vela 的写法，大小写原样）。
+   * @param symbol - 这次设置的 Vela 串。
+   * @param instrument - 结构化身份。
+   */
+  const noteSymbolFacts = (symbol: string, instrument: ChartInstrument | undefined): void => {
+    if (instrument === undefined) return;
+    const colon = symbol.indexOf(':');
+    const venue = colon > 0 ? symbol.slice(0, colon) : instrument.venue;
+    const ticker = colon > 0 ? symbol.slice(colon + 1) : symbol;
+    hostProviderFor(venue).noteSymbolFacts(ticker, {
+      ticker: instrument.ticker,
+      ...(instrument.market === undefined ? {} : { market: instrument.market }),
+      ...(instrument.type === undefined ? {} : { type: instrument.type }),
+      ...(instrument.name === undefined ? {} : { name: instrument.name }),
+    });
+  };
+
   /**
    * 换标的的唯一入口:先把 venue 补进 Vela 的解析表。
    *
@@ -552,11 +595,16 @@ export function createVelaController(
    * 图停在加载中。搜索的选中与控制器自己的换标的必须走同一条路。
    * @param symbol - `PROVIDER:TICKER` 形式的标的。
    */
-  const applySymbol = (symbol: string): void => {
-    const colon = symbol.indexOf(':');
-    if (colon > 0) registerAll([symbol.slice(0, colon)]);
+  const applySymbol = (symbol: string, instrument?: ChartInstrument): void => {
+    // 有结构化身份时按它写规范串（`VENUE:MARKET:TICKER`），cell 与文档不会各写一套。
+    const target = instrument === undefined ? symbol : symbolOfInstrument(instrument);
+    const identity = instrument ?? instrumentOfText(target);
+    if (identity !== undefined) knownInstruments.set(target, identity);
+    noteSymbolFacts(target, identity);
+    const colon = target.indexOf(':');
+    if (colon > 0) registerAll([target.slice(0, colon)]);
     const active = currentCell();
-    const enteringPrediction = hostVenueIsPrediction(venueOfChartSymbol(symbol))
+    const enteringPrediction = hostVenueIsPrediction(venueOfChartSymbol(target))
       && !hostVenueIsPrediction(venueOfChartSymbol(active.symbol));
     if (enteringPrediction) {
       /*
@@ -569,7 +617,7 @@ export function createVelaController(
       }
       active.setPriceStyle('line');
     }
-    active.setSymbol(symbol);
+    active.setSymbol(target);
     symbolLabels?.refresh();
   };
 
@@ -959,6 +1007,9 @@ export function createVelaController(
       } catch { /* 旧宿主没有 context() 时不影响挂载 */ }
       // 单图/多图都以 active cell 为端口的作用对象;`c1` 只是首个槽位的名字。
       cell = workspace.active ?? workspace.cell(CELL_ID)!;
+      const seedInstrument = options.instrument ?? instrumentOfText(options.symbol);
+      if (seedInstrument !== undefined) knownInstruments.set(options.symbol, seedInstrument);
+      noteSymbolFacts(options.symbol, seedInstrument);
       syncPredictionAxis();
       /*
        * 默认收起画线工具:共享栏没建(drawingToolbar:false),active cell 自己的画线栏
@@ -1008,9 +1059,15 @@ export function createVelaController(
           t: () => options.translate?.() ?? fallbackTranslate,
           ...(options.locale === undefined ? {} : { locale: options.locale }),
           onPick: (entry) => {
-            // 候选自带 provider;Vela 的字符串 API 只能按前缀解析,这里先用已知的源登记。
+            // 候选自带 provider 与结构化身份;字符串只用来喂 Vela。
             registerAll([entry.provider]);
-            applySymbol(entry.instrumentId);
+            applySymbol(entry.instrumentId, {
+              venue: entry.venue,
+              ...(entry.market === undefined ? {} : { market: entry.market }),
+              ticker: entry.ticker,
+              ...(entry.type === undefined ? {} : { type: entry.type }),
+              ...(entry.name === undefined ? {} : { name: entry.name }),
+            });
           },
           onOpenChange: (open) => {
             // 与 Vela 的 picker 同一条不变量:打开时关掉每个 cell 的图内对话框,
@@ -1172,8 +1229,10 @@ export function createVelaController(
       const reportActive = (): void => {
         if (cell === undefined) return;
         symbolLabels?.refresh();
-        options.onActiveCellChange?.(cell.symbol, cell.timeframe);
-        options.onMarketChange?.(cell.symbol, cell.timeframe);
+        const instrument = knownInstruments.get(cell.symbol) ?? instrumentOfText(cell.symbol);
+        noteSymbolFacts(cell.symbol, instrument);
+        options.onActiveCellChange?.(cell.symbol, cell.timeframe, instrument);
+        options.onMarketChange?.(cell.symbol, cell.timeframe, instrument);
       };
       if (typeof workspace.on === 'function') {
         unsubscribeActive = workspace.on('cell:active', ({ id }) => {
@@ -1470,7 +1529,9 @@ export function createVelaController(
           syncPredictionOverlay();
           symbolLabels?.refresh();
           notifyMarketChange();
-          options.onMarketChange?.(symbol, timeframe);
+          const instrument = knownInstruments.get(symbol) ?? instrumentOfText(symbol);
+          noteSymbolFacts(symbol, instrument);
+          options.onMarketChange?.(symbol, timeframe, instrument);
         });
       }
 
@@ -1649,8 +1710,8 @@ export function createVelaController(
       };
     },
 
-    async setSymbol(symbol) {
-      applySymbol(symbol);
+    async setSymbol(symbol, instrument) {
+      applySymbol(symbol, instrument);
     },
 
     openSymbolSearch(query?: string, context?: SymbolSearchContext, pick?: ChartSymbolSearchPick) {

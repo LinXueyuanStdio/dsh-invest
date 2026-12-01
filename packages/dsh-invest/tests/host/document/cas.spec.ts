@@ -63,8 +63,8 @@ describe('并发', () => {
     const store = createDocumentStore({ file: chartFile() });
     await store.load();
     const [a, b] = await Promise.all([
-      store.commit({ symbol: 'BINANCE:AAA' }, 0),
-      store.commit({ symbol: 'BINANCE:BBB' }, 0),
+      store.commit({ instrument: { venue: 'binance', ticker: 'AAA' } }, 0),
+      store.commit({ instrument: { venue: 'binance', ticker: 'BBB' } }, 0),
     ]);
     const results = [a, b];
     expect(results.filter((one) => one.ok)).toHaveLength(1);
@@ -103,7 +103,7 @@ describe('stale-revision', () => {
     const before = await readFile(chartFile(), 'utf8');
     const beforeBackup = await readFile(backupFile(), 'utf8');
 
-    const result = await store.commit({ symbol: 'BINANCE:ETHUSDT' }, 0);
+    const result = await store.commit({ instrument: { venue: 'binance', ticker: 'ETHUSDT' } }, 0);
     expect(result).toEqual({ ok: false, code: 'stale-revision', revision: 1 });
     expect(await readFile(chartFile(), 'utf8')).toBe(before);
     // 覆盖前才做备份:这次没有覆盖,所以备份也不该动。
@@ -115,7 +115,7 @@ describe('stale-revision', () => {
     const store = createDocumentStore({ file: chartFile() });
     const loaded = await store.load();
     expect(loaded.ok && loaded.doc.revision).toBe(5);
-    expect(await store.commit({ symbol: 'X' }, 4))
+    expect(await store.commit({ instrument: { venue: 'binance', ticker: 'X' } }, 4))
       .toEqual({ ok: false, code: 'stale-revision', revision: 5 });
     expect((await readJson(chartFile()) as ChartDocument).revision).toBe(5);
   });
@@ -128,7 +128,7 @@ describe('合并语义', () => {
     const result = await store.commit({
       revision: 99,
       schemaVersion: 7,
-      symbol: 'BINANCE:ETHUSDT',
+      instrument: { venue: 'binance', ticker: 'ETHUSDT' },
     } as unknown as Partial<ChartDocument>, 0);
     expect(result).toEqual({ ok: true, revision: 1 });
     const doc = await readJson(chartFile()) as ChartDocument;
@@ -167,10 +167,10 @@ describe('提交后的校验', () => {
     const store = createDocumentStore({ file: chartFile() });
     await store.load();
     const before = await readFile(chartFile(), 'utf8');
-    const result = await store.commit({ symbol: '' }, 0);
+    const result = await store.commit({ instrument: { venue: 'binance', ticker: '' } }, 0);
     expect(result).toMatchObject({ ok: false, code: 'bad-args' });
     if (result.ok || result.code !== 'bad-args') return;
-    expect(result.message).toContain('symbol');
+    expect(result.message).toContain('instrument');
     expect(await readFile(chartFile(), 'utf8')).toBe(before);
   });
 
@@ -204,12 +204,12 @@ describe('基线', () => {
   test('提交后 load() 读到的就是刚写下的那一版(source: file)', async () => {
     const store = createDocumentStore({ file: chartFile() });
     await store.load();
-    await store.commit({ symbol: 'BINANCE:ETHUSDT' }, 0);
+    await store.commit({ instrument: { venue: 'binance', ticker: 'ETHUSDT' } }, 0);
     const loaded = await store.load();
     expect(loaded).toMatchObject({ ok: true, source: 'file' });
     if (!loaded.ok) return;
     expect(loaded.doc.revision).toBe(1);
-    expect(loaded.doc.symbol).toBe('BINANCE:ETHUSDT');
+    expect(loaded.doc.symbol).toBe('binance:ETHUSDT');
   });
 
   test('写盘失败时内存不前进:重试同一个 baseRevision 仍然成立', async () => {
@@ -218,11 +218,11 @@ describe('基线', () => {
     // 把目标路径换成目录,让 rename 之前就失败。
     await rm(chartFile(), { force: true });
     await mkdir(chartFile(), { recursive: true });
-    await expect(store.commit({ symbol: 'X' }, 0)).rejects.toThrow();
+    await expect(store.commit({ instrument: { venue: 'binance', ticker: 'X' } }, 0)).rejects.toThrow();
     expect(await exists(backupFile())).toBe(false);
     // 失败的提交不该把内存里的 revision 推进到 1。
     await rm(chartFile(), { recursive: true, force: true });
-    expect(await store.commit({ symbol: 'BINANCE:ETHUSDT' }, 0)).toEqual({ ok: true, revision: 1 });
+    expect(await store.commit({ instrument: { venue: 'binance', ticker: 'ETHUSDT' } }, 0)).toEqual({ ok: true, revision: 1 });
   });
 });
 
@@ -238,7 +238,7 @@ describe('外部写入的防护', () => {
     const newer = `${JSON.stringify({ ...DEFAULT_CHART_DOCUMENT, schemaVersion: 2, revision: 7 }, null, 2)}\n`;
     await writeFile(chartFile(), newer, 'utf8');
 
-    expect(await store.commit({ symbol: 'BINANCE:ETHUSDT' }, 0))
+    expect(await store.commit({ instrument: { venue: 'binance', ticker: 'ETHUSDT' } }, 0))
       .toMatchObject({ ok: false, code: 'not-implemented' });
     expect(await readFile(chartFile(), 'utf8')).toBe(newer);
   });
@@ -246,10 +246,10 @@ describe('外部写入的防护', () => {
   test('load 之后文件被推进到另一个 revision:提交返回 stale(文件的那一版),不写', async () => {
     const store = createDocumentStore({ file: chartFile() });
     await store.load(); // rev 0
-    await seed({ ...DEFAULT_CHART_DOCUMENT, revision: 9, symbol: 'BINANCE:EXTERNAL' });
+    await seed({ ...DEFAULT_CHART_DOCUMENT, revision: 9, instrument: { venue: 'binance', ticker: 'EXTERNAL' } });
     const disk = await readFile(chartFile(), 'utf8');
 
-    expect(await store.commit({ symbol: 'X' }, 0))
+    expect(await store.commit({ instrument: { venue: 'binance', ticker: 'X' } }, 0))
       .toEqual({ ok: false, code: 'stale-revision', revision: 9 });
     expect(await readFile(chartFile(), 'utf8')).toBe(disk);
   });

@@ -27,6 +27,7 @@
  * @module dsh-invest/host/charts/actions
  */
 
+import { parseInstrumentRef, symbolOfInstrument } from '../../shared/invest/identity.ts';
 import {
   codedError,
   type ActionRunContext,
@@ -34,7 +35,7 @@ import {
 } from '../../shared/actions.ts';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
 import { projectOutput, type ChartProjection } from '../../shared/chart-projection.ts';
-import type { ChartDocument, Study } from '../../shared/document.ts';
+import type { ChartDocument, ChartInstrument, Study } from '../../shared/document.ts';
 import type { IndicatorBar, IndicatorOutput, IndicatorEngine } from '../../shared/indicator/engine.ts';
 import type { IndicatorEngineRegistry } from '../../shared/indicator/registry.ts';
 import { describeError } from '../../shared/errors.ts';
@@ -226,17 +227,15 @@ async function commitChart(
 }
 
 /**
- * 把文档里的标的写成 `{ venue, ticker }`。
- * @param symbol - 文档里的标的。
- * @returns venue(小写)与 ticker;写法不认识时 undefined。
+ * 动作入参里的 `VENUE[:MARKET]:TICKER` → 结构化标的。
+ *
+ * 动作参数是**外部输入**（agent 手写），所以在这里拆一次；之后全走结构化字段。
+ * @param symbol - 动作里的标的串。
+ * @returns 结构化标的；写法不认识时 undefined。
  */
-export function symbolParts(symbol: string): { venue: string; ticker: string } | undefined {
-  const at = symbol.indexOf(':');
-  if (at <= 0) return undefined;
-  const venue = symbol.slice(0, at).trim().toLowerCase();
-  const ticker = symbol.slice(at + 1).trim();
-  if (venue === '' || ticker === '') return undefined;
-  return { venue, ticker };
+export function instrumentOfActionSymbol(symbol: string): ChartInstrument | undefined {
+  const parts = parseInstrumentRef(symbol);
+  return parts === undefined ? undefined : { venue: parts.venue, ...(parts.market === undefined ? {} : { market: parts.market }), ticker: parts.ticker };
 }
 
 /**
@@ -254,13 +253,7 @@ async function loadBars(
   context: ActionRunContext,
   doc: ChartDocument,
 ): Promise<{ bars: IndicatorBar[]; venue: string; ticker: string }> {
-  const parts = symbolParts(doc.symbol);
-  if (parts === undefined) {
-    throw codedError(
-      'bad-args',
-      `图表文档里的标的写法不认识:${doc.symbol}(应为 VENUE:TICKER,例如 BINANCE:BTCUSDT)`,
-    );
-  }
+  const instrument = doc.instrument;
   let feed: HostFeed;
   try {
     feed = await deps.feed(context);
@@ -269,14 +262,16 @@ async function loadBars(
   }
   try {
     const result = await feed.bars({
-      venue: parts.venue,
-      ticker: parts.ticker,
+      venue: instrument.venue,
+      ticker: instrument.ticker,
+      ...(instrument.market === undefined ? {} : { market: instrument.market }),
+      ...(instrument.type === undefined ? {} : { type: instrument.type }),
       timeframe: doc.timeframe,
       limit: SCRIPT_BARS,
     });
     return {
-      venue: parts.venue,
-      ticker: parts.ticker,
+      venue: instrument.venue,
+      ticker: instrument.ticker,
       bars: result.bars.map((bar) => ({
         time: bar.time,
         open: bar.open,
@@ -291,17 +286,17 @@ async function loadBars(
       if (error.code === 'not-covered' || error.code === 'bad-args') {
         throw codedError(
           'bad-args',
-          `行情源 ${parts.venue} 取不到 ${parts.ticker}(${doc.timeframe}):${error.message}`,
+          `行情源 ${instrument.venue} 取不到 ${instrument.ticker}(${doc.timeframe}):${error.message}`,
         );
       }
       throw codedError(
         'data-unavailable',
-        `行情源 ${parts.venue} 暂时取不到 ${parts.ticker}(${doc.timeframe}):${error.message}`,
+        `行情源 ${instrument.venue} 暂时取不到 ${instrument.ticker}(${doc.timeframe}):${error.message}`,
       );
     }
     throw codedError(
       'data-unavailable',
-      `行情源 ${parts.venue} 暂时取不到 ${parts.ticker}(${doc.timeframe}):${describeError(error)}`,
+      `行情源 ${instrument.venue} 暂时取不到 ${instrument.ticker}(${doc.timeframe}):${describeError(error)}`,
     );
   }
 }
@@ -355,6 +350,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
           charts: list.charts.map((chart) => ({
             slug: chart.slug,
             name: chart.name,
+            ...(chart.instrument === undefined ? {} : { instrument: chart.instrument }),
             symbol: chart.symbol,
             timeframe: chart.timeframe,
             revision: chart.revision,
@@ -397,19 +393,23 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
         required: ['symbol'],
         properties: {
           chart: CHART_ARG,
-          symbol: { type: 'string', description: 'VENUE:TICKER,例如 BINANCE:BTCUSDT 或 TENCENT:600519' },
+          symbol: { type: 'string', description: 'VENUE[:MARKET]:TICKER,例如 BINANCE:BTCUSDT 或 TENCENT:stock:000002' },
         },
       },
       idempotency: 'mutable',
       async run(args, context) {
         const symbol = requiredText(args, 'symbol');
-        if (symbolParts(symbol) === undefined) {
-          throw codedError('bad-args', `标的写法不认识:${symbol}(应为 VENUE:TICKER)`);
+        const instrument = instrumentOfActionSymbol(symbol);
+        if (instrument === undefined) {
+          throw codedError('bad-args', `标的写法不认识:${symbol}(应为 VENUE[:MARKET]:TICKER)`);
         }
         const store = await deps.charts(context ?? {});
         const target = await targetOf(store, optionalText(args, 'chart'));
-        const revision = await commitChart(target.store, { symbol });
-        return { chart: target.slug, revision, symbol };
+        const revision = await commitChart(target.store, {
+          instrument,
+          symbol: symbolOfInstrument(instrument),
+        });
+        return { chart: target.slug, revision, instrument, symbol: symbolOfInstrument(instrument) };
       },
     },
     {
@@ -467,6 +467,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
         const projection = projectOutput(output, bars, last === undefined ? {} : { last });
         return {
           chart: target.slug,
+          instrument: loaded.doc.instrument,
           symbol: loaded.doc.symbol,
           timeframe: loaded.doc.timeframe,
           bars: bars.length,

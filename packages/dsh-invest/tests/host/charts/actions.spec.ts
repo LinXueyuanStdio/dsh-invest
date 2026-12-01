@@ -12,7 +12,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { registerChartDocumentActions, symbolParts } from '../../../src/host/charts/actions.ts';
+import { instrumentOfActionSymbol, registerChartDocumentActions } from '../../../src/host/charts/actions.ts';
 import { createDocumentStore, type DocumentStore } from '../../../src/host/document/index.ts';
 import { FeedError, type FeedQuery, type HostFeed } from '../../../src/host/feed/index.ts';
 import { createActionRegistry } from '../../../src/shared/actions/registry.ts';
@@ -162,7 +162,7 @@ describe('chart.list / chart.get_state', () => {
   });
 
   it('宿主适配器的标的是 host 来源(大小写不敏感)', async () => {
-    await store.commit({ symbol: 'binance:BTCUSDT' }, 0);
+    await store.commit({ instrument: { venue: 'binance', ticker: 'BTCUSDT' } }, 0);
     const { run } = harness();
     await expect(run('chart.get_state')).resolves.toMatchObject({ sourceKind: 'host' });
   });
@@ -175,15 +175,16 @@ describe('chart.set_symbol / chart.set_timeframe', () => {
     if (!before.ok) throw new Error('初始文档读不出来');
 
     await expect(run('chart.set_symbol', { symbol: 'TENCENT:600519' }))
-      .resolves.toMatchObject({ chart: 'main', symbol: 'TENCENT:600519' });
+      .resolves.toMatchObject({ chart: 'main', symbol: 'tencent:600519', instrument: { venue: 'tencent', ticker: '600519' } });
 
     const after = await store.load();
     if (!after.ok) throw new Error('提交后文档读不出来');
-    expect(after.doc.symbol).toBe('TENCENT:600519');
+    expect(after.doc.symbol).toBe('tencent:600519');
+    expect(after.doc.instrument).toEqual({ venue: 'tencent', ticker: '600519' });
     expect(after.doc.revision).toBe(before.doc.revision + 1);
 
     const written = JSON.parse(await readFile(file, 'utf8')) as { symbol: string };
-    expect(written.symbol).toBe('TENCENT:600519');
+    expect(written.symbol).toBe('tencent:600519');
   });
 
   it('换周期:只改 timeframe,不动标的', async () => {
@@ -199,7 +200,7 @@ describe('chart.set_symbol / chart.set_timeframe', () => {
     const { run, failureOf } = harness();
     const failure = await failureOf(run('chart.set_symbol', { symbol: 'BTCUSDT' }));
     expect(failure.code).toBe('bad-args');
-    expect(failure.message).toContain('VENUE:TICKER');
+    expect(failure.message).toContain('VENUE[:MARKET]:TICKER');
     const after = await store.load();
     if (!after.ok) throw new Error('文档读不出来');
     expect(after.doc.symbol).toBe(DEFAULT_CHART_DOCUMENT.symbol);
@@ -252,12 +253,12 @@ describe('chart.set_symbol / chart.set_timeframe', () => {
     };
     const { run } = harness({ store: racing });
     await expect(run('chart.set_symbol', { symbol: 'BINANCE:ETHUSDT' }))
-      .resolves.toMatchObject({ symbol: 'BINANCE:ETHUSDT' });
+      .resolves.toMatchObject({ symbol: 'binance:ETHUSDT', instrument: { venue: 'binance', ticker: 'ETHUSDT' } });
     const after = await store.load();
     if (!after.ok) throw new Error('文档读不出来');
     // 两次写都在:另一个窗口的周期与本次的标的没有互相覆盖。
     expect(after.doc.timeframe).toBe('D');
-    expect(after.doc.symbol).toBe('BINANCE:ETHUSDT');
+    expect(after.doc.symbol).toBe('binance:ETHUSDT');
   });
 });
 
@@ -274,14 +275,15 @@ describe('chart.run_script', () => {
     });
     expect(feed.calls[0]).toMatchObject({
       venue: 'binance',
-      ticker: 'spot:BTC/USDT',
+      ticker: 'BTC/USDT',
+      market: 'spot',
       timeframe: DEFAULT_CHART_DOCUMENT.timeframe,
       limit: 500,
     });
   });
 
   it('文档里的 venue 就是取数用的 venue', async () => {
-    await store.commit({ symbol: 'TENCENT:600519' }, 0);
+    await store.commit({ instrument: { venue: 'tencent', ticker: '600519' } }, 0);
     const feed = fakeFeed();
     const { run } = harness({ feed });
     await run('chart.run_script', { source: 'plot(close)' });
@@ -435,20 +437,24 @@ describe('后台执行不需要页面', () => {
     expect(result.ok).toBe(true);
     const after = await store.load();
     if (!after.ok) throw new Error('文档读不出来');
-    expect(after.doc.symbol).toBe('BINANCE:ETHUSDT');
+    expect(after.doc.symbol).toBe('binance:ETHUSDT');
   });
 });
 
-describe('symbolParts', () => {
-  it('拆出 venue 与 ticker，保留 venue 里的点', () => {
-    expect(symbolParts('BINANCE:spot:BTC/USDT')).toEqual({ venue: 'binance', ticker: 'spot:BTC/USDT' });
-    expect(symbolParts('binance:btcusdt')).toEqual({ venue: 'binance', ticker: 'btcusdt' });
-    expect(symbolParts('ccxt.coinbase:BTC/USDT')).toEqual({ venue: 'ccxt.coinbase', ticker: 'BTC/USDT' });
+describe('instrumentOfActionSymbol', () => {
+  it('拆出 venue、市场段与 ticker，保留 venue 里的点', () => {
+    expect(instrumentOfActionSymbol('BINANCE:spot:BTC/USDT'))
+      .toEqual({ venue: 'binance', market: 'spot', ticker: 'BTC/USDT' });
+    expect(instrumentOfActionSymbol('binance:btcusdt')).toEqual({ venue: 'binance', ticker: 'btcusdt' });
+    expect(instrumentOfActionSymbol('ccxt.coinbase:BTC/USDT')).toEqual({ venue: 'ccxt.coinbase', ticker: 'BTC/USDT' });
+    // 交易对自带的冒号不是市场段。
+    expect(instrumentOfActionSymbol('ccxt.bybit:BTC/USDT:USDT'))
+      .toEqual({ venue: 'ccxt.bybit', ticker: 'BTC/USDT:USDT' });
   });
 
   it('没有冒号/空段都拒绝', () => {
-    expect(symbolParts('BTCUSDT')).toBeUndefined();
-    expect(symbolParts(':BTCUSDT')).toBeUndefined();
-    expect(symbolParts('BINANCE:')).toBeUndefined();
+    expect(instrumentOfActionSymbol('BTCUSDT')).toBeUndefined();
+    expect(instrumentOfActionSymbol(':BTCUSDT')).toBeUndefined();
+    expect(instrumentOfActionSymbol('BINANCE:')).toBeUndefined();
   });
 });

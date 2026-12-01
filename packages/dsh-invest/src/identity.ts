@@ -21,11 +21,15 @@ export {
   marketKey,
   marketOfKey,
   parseInstrument,
+  parseInstrumentRef,
+  splitTickerMarket,
+  symbolOfInstrument,
   venueId,
 } from './shared/invest/identity.ts';
 export type {
   Adjust,
   ContractSpec,
+  InstrumentParts,
   InstrumentRef,
   MarketFamily,
   MarketKey,

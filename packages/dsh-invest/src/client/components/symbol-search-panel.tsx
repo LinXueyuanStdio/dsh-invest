@@ -181,6 +181,8 @@ export interface SymbolSearchEntry {
   /** 规范市场键;宿主 `/symbols` 给出了才带。 */
   readonly market?: string;
   readonly venueLabel: string;
+  /** 目录行的资产类别（equity / crypto / …）；图表文档的 `instrument.type` 用它。 */
+  readonly type?: string;
   readonly sourceAssetClass?: string;
   readonly sourceMarketType?: string;
   readonly ticker: string;
@@ -295,7 +297,11 @@ export interface SymbolSearchPanelProps {
   /** 行内星标可写回的自选分组；缺席时不画分割按钮。 */
   readonly groups?: readonly SymbolSearchGroup[];
   /** 行内星标/分组下拉的写入入口；`instrumentIds` 可含多选集合。 */
-  readonly onAddToGroup?: (instrumentIds: readonly string[], groupId: string) => Promise<boolean>;
+  readonly onAddToGroup?: (
+    instrumentIds: readonly string[],
+    groupId: string,
+    entries: readonly SymbolSearchEntry[],
+  ) => Promise<boolean>;
   /** 多选模式的添加目标分组;缺席时添加按钮禁用。 */
   readonly groupId?: string;
   /** 单选模式:选中一个标的。 */
@@ -556,6 +562,7 @@ function entryOf(
   row: {
     readonly ticker: string;
     readonly market?: string;
+    readonly type?: string;
     readonly description?: string;
     readonly base?: string;
     readonly quote?: string;
@@ -579,6 +586,7 @@ function entryOf(
     venue: source.id,
     provider: source.id,
     ...(row.market === undefined ? {} : { market: row.market }),
+    ...(row.type === undefined || row.type.trim() === '' ? {} : { type: row.type.trim() }),
     venueLabel: sourceLabelOf(source, locale),
     ...(source.assetClass === undefined ? {} : { sourceAssetClass: source.assetClass }),
     ...(source.marketType === undefined ? {} : { sourceMarketType: source.marketType }),
@@ -1225,12 +1233,21 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
     return symbol.entries[0];
   }, [query]);
 
+  /** 按 id 取回完整候选（含 provider/ticker/market），调用方不必再拆 id。 */
+  const entriesOf = useCallback((ids: readonly string[]): SymbolSearchEntry[] => {
+    const byId = new Map(catalog.map((entry) => [entry.instrumentId, entry]));
+    return ids.flatMap((id) => {
+      const entry = byId.get(id);
+      return entry === undefined ? [] : [entry];
+    });
+  }, [catalog]);
+
   const addToGroup = useCallback(async (symbol: CatalogSymbol, groupId: string): Promise<void> => {
     const onAddToGroup = props.onAddToGroup;
     const primary = primaryOf(symbol);
     if (onAddToGroup === undefined || primary === undefined) return;
     const ids = selected.size > 0 ? [...selected] : [primary.instrumentId];
-    const ok = await onAddToGroup(ids, groupId);
+    const ok = await onAddToGroup(ids, groupId, entriesOf(ids));
     if (ok) setSavedIds((current) => new Set([...current, ...ids]));
     setSaveMenuFor(undefined);
   }, [primaryOf, props.onAddToGroup, selected]);

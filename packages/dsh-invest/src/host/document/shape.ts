@@ -16,9 +16,11 @@
  * @module dsh-invest/host/document/shape
  */
 
+import { symbolOfInstrument } from '../../shared/invest/identity.ts';
 import { viewIsUsable } from '../../shared/timeframe.ts';
 import type {
   ChartDocument,
+  ChartInstrument,
   ChartOrigin,
   ChartView,
   Drawing,
@@ -300,6 +302,32 @@ function parseOrigin(raw: unknown, path: string): Checked<ChartOrigin> {
 }
 
 /**
+ * 解析结构化标的。
+ *
+ * `market`/`type`/`name` 是可选项：单市场 venue 没有市场键，目录行也可能不给
+ * 资产类别或名字。`venue`/`ticker` 是身份，缺一不可。
+ * @param raw - 文档里的 `instrument`。
+ * @returns 校验后的标的。
+ */
+function parseChartInstrument(raw: unknown): Checked<ChartInstrument> {
+  const record = objectOf(raw, 'instrument');
+  if (!record.ok) return record;
+  const venue = requiredText(record.value.venue, 'instrument.venue');
+  if (!venue.ok) return venue;
+  const ticker = requiredText(record.value.ticker, 'instrument.ticker');
+  if (!ticker.ok) return ticker;
+  const out: Record<string, unknown> = { ...record.value, venue: venue.value, ticker: ticker.value };
+  for (const key of ['market', 'type', 'name'] as const) {
+    if (out[key] === undefined) continue;
+    const text = optionalText(out[key], `instrument.${key}`);
+    if (!text.ok) return text;
+    if (text.value === '') delete out[key];
+    else out[key] = text.value;
+  }
+  return { ok: true, value: out as unknown as ChartInstrument };
+}
+
+/**
  * 把任意 JSON 值读成 `ChartDocument`。
  * @param raw - `JSON.parse` 的结果(或任何值 —— 调用方不必先自证输入)。
  * @returns 成功时给文档;失败时给封闭的失败码与可读的消息。
@@ -317,8 +345,8 @@ export function parseDocument(raw: unknown): DocumentParseResult {
   }
   const revision = countNumber(raw.revision, 'revision');
   if (!revision.ok) return { ok: false, code: 'malformed-source', message: revision.message };
-  const symbol = requiredText(raw.symbol, 'symbol');
-  if (!symbol.ok) return { ok: false, code: 'malformed-source', message: symbol.message };
+  const instrument = parseChartInstrument(raw.instrument);
+  if (!instrument.ok) return { ok: false, code: 'malformed-source', message: instrument.message };
   const timeframe = requiredText(raw.timeframe, 'timeframe');
   if (!timeframe.ok) return { ok: false, code: 'malformed-source', message: timeframe.message };
   const view = parseView(raw.view, timeframe.value);
@@ -348,7 +376,9 @@ export function parseDocument(raw: unknown): DocumentParseResult {
       ...raw,
       schemaVersion: 1,
       revision: revision.value,
-      symbol: symbol.value,
+      instrument: instrument.value,
+      // `symbol` 是派生串：文件里写不对也不影响身份，一律按 instrument 重算。
+      symbol: symbolOfInstrument(instrument.value),
       timeframe: timeframe.value,
       view: view.value,
       studies: studies.value,

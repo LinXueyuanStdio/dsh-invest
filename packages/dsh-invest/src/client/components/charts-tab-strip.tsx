@@ -19,7 +19,7 @@ import { ChevronDown, ChevronUp, PanelsTopLeft, Plus, X } from 'lucide-react';
 import { useEffect, useRef, type KeyboardEvent, type ReactElement } from 'react';
 import type { ChartSummary } from '../../shared/charts.ts';
 import type { Translate } from '../i18n.ts';
-import { avatarInitialOf, avatarToneOf, tickerOf } from './chart-avatar.ts';
+import { avatarInitialOf, avatarToneOf, tickerOfChart } from './chart-avatar.ts';
 import { ChartTip } from './chart-tip.tsx';
 
 /** 入参。 */
@@ -93,7 +93,7 @@ export function ChartsTabStrip(props: ChartsTabStripProps): ReactElement {
       <div className={`dsh-invest-chart-tabs-scroll${charts.length > 1 ? ' is-many' : ''}`}>
       {charts.map((chart, index) => {
         const selected = chart.slug === active;
-        const ticker = tickerOf(chart.symbol);
+        const ticker = tickerOfChart(chart);
         const meta = ticker === '' || chart.timeframe === ''
           ? undefined
           : `${ticker} · ${chart.timeframe}`;

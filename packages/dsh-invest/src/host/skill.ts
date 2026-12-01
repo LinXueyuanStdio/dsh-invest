@@ -348,8 +348,9 @@ invest_action { "name": "executor.submit", "args": {
 
 图表文档的两个实现事实（建图时会踩）：指标存在
 \`workspace.charts[].indicators.natives\`（只有类型字符串、无参数），顶层
-\`studies\` 里的 native 会被客户端跳过；每格的市场写在 \`charts[].symbol\` 与
-\`charts[].provider\`，多格布局用 \`layout: "g2x3"\` 这类预设 id。
+\`studies\` 里的 native 会被客户端跳过；文档顶层与每格的身份是结构化标的
+（\`instrument: { venue, market?, ticker, type? }\`，\`symbol\` 只是派生串），
+多格布局用 \`layout: "g2x3"\` 这类预设 id。
 
 ## 不要做
 

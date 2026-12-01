@@ -154,7 +154,7 @@ export function ImportChartDialog(props: ImportChartDialogProps): ReactElement {
       ) : (
         <>
           <dl className="dsh-invest-charts-import-summary">
-            <div><dt>{t('chartTabs.importName')}</dt><dd>{pending.document.name ?? pending.document.symbol}</dd></div>
+            <div><dt>{t('chartTabs.importName')}</dt><dd>{pending.document.name ?? pending.document.instrument.name ?? pending.document.instrument.ticker}</dd></div>
             <div><dt>{t('chartTabs.importMarket')}</dt><dd>{pending.document.symbol} · {pending.document.timeframe}</dd></div>
             <div><dt>{t('chartTabs.importScripts')}</dt><dd>{pending.scripts}</dd></div>
             <div><dt>{t('chartTabs.importDrawings')}</dt><dd>{pending.drawings}</dd></div>

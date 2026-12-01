@@ -16,7 +16,7 @@
  */
 
 import type { LocaleId } from '../../shared/locale.ts';
-import type { Drawing, Study } from '../../shared/document.ts';
+import type { ChartInstrument, Drawing, Study } from '../../shared/document.ts';
 import type { IndicatorBar, IndicatorOutput } from '../../shared/indicator/engine.ts';
 import type { SymbolSearchContext } from '../../shared/chart-contributions/types.ts';
 import type { ChartSymbolSearchPick } from './symbol-search/panel.ts';
@@ -102,7 +102,8 @@ export interface ChartController {
   /** 同步快照。 */
   getState(): ChartState;
   /** 换标的。 */
-  setSymbol(symbol: string): Promise<void>;
+  /** 换标的。`instrument` 已结构化时一并给出，避免再从串里拆。 */
+  setSymbol(symbol: string, instrument?: ChartInstrument): Promise<void>;
   /**
    * 打开核心自己的标的搜索弹窗（与贡献面的 `api.openSymbolSearch` 同一入口）。
    * 可选：测试替身与旧实现没有它。

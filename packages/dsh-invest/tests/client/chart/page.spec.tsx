@@ -40,6 +40,24 @@ import {
   type Shell,
 } from '../../../src/client/shell.ts';
 import { DEFAULT_CHART_DOCUMENT, type ChartDocument } from '../../../src/shared/document.ts';
+import { parseInstrumentRef, symbolOfInstrument } from '../../../src/shared/invest/identity.ts';
+
+/** 测试里的文档按 `VENUE[:MARKET]:TICKER` 造：`instrument` 与派生 `symbol` 一起给。 */
+function documentWith(symbol: string, overrides: Partial<ChartDocument> = {}): ChartDocument {
+  const parts = parseInstrumentRef(symbol);
+  if (parts === undefined) throw new Error(`测试标的写法不对:${symbol}`);
+  const instrument = {
+    venue: parts.venue,
+    ...(parts.market === undefined ? {} : { market: parts.market }),
+    ticker: parts.ticker,
+  };
+  return {
+    ...DEFAULT_CHART_DOCUMENT,
+    instrument,
+    symbol: symbolOfInstrument(instrument),
+    ...overrides,
+  };
+}
 import { DEFAULT_SETTINGS, normalizeSettings, type InvestSettings } from '../../../src/shared/settings.ts';
 import { TestCtx } from '../helpers/harness.ts';
 import { flush, mount } from '../helpers/kit.ts';
@@ -258,7 +276,7 @@ describe('自选联动', () => {
     active = 'bad';
     for (const listener of [...listeners]) listener();
     await settle();
-    expect(lastController().getState().symbol).toBe('BINANCE:spot:BTC/USDT');
+    expect(lastController().getState().symbol).toBe('binance:spot:BTC/USDT');
     view.unmount();
   });
 });
@@ -285,13 +303,11 @@ describe('首帧:框架先出来', () => {
   });
 
   it('文档读到了才造控制器,并且把文档里的市场/画线/指标一起交进去', async () => {
-    const document: ChartDocument = {
-      ...DEFAULT_CHART_DOCUMENT,
-      symbol: 'COINBASE:BTC-USD',
+    const document = documentWith('COINBASE:BTC-USD', {
       timeframe: 'D',
       drawings: [{ id: 'd1', type: 'trendline', points: [{ time: 1, price: 2 }] }],
       studies: [{ id: 's1', language: 'pine', visible: true, title: 'EMA', source: 'plot(1)' }],
-    };
+    });
     mountTestShell([okDocument(document, 'file')]);
 
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
@@ -301,7 +317,7 @@ describe('首帧:框架先出来', () => {
     const created = controller();
     expect(created.element).toBe(view.query('.dsh-invest-chart-canvas'));
     expect(created.calls.mount).toHaveLength(1);
-    expect(created.options['symbol']).toBe('COINBASE:BTC-USD');
+    expect(created.options['symbol']).toBe('coinbase:BTC-USD');
     expect(created.options['timeframe']).toBe('D');
     expect(created.options['theme']).toBe('light');
     // 画线与指标走端口铺回(不是靠工厂选项):失败点因此落在页面能接住的地方。
@@ -333,7 +349,7 @@ describe('首帧:框架先出来', () => {
       },
     };
     mountTestShell(
-      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'prediction-test:559652', timeframe: '60' })],
+      [okDocument(documentWith('prediction-test:559652', { timeframe: '60' }))],
       undefined,
       undefined,
       [prediction],
@@ -355,12 +371,10 @@ describe('首帧:框架先出来', () => {
       markets: ['prediction'],
     });
     mountTestShell(
-      [okDocument({
-        ...DEFAULT_CHART_DOCUMENT,
-        symbol: 'prediction-keep-test:1',
+      [okDocument(documentWith('prediction-keep-test:1', {
         timeframe: '60',
         priceStyle: 'candles',
-      })],
+      }))],
       undefined,
       undefined,
       [{
@@ -537,7 +551,7 @@ describe('文档来源与降级', () => {
 
     // 文档仍是默认来源（状态行会说明），但交给 Vela 的标的换成了源声明的那个。
     expect(document.body.textContent).toContain(DICT_ZH['chart.document.default']);
-    expect(controller().options['symbol']).toBe('TENCENT:600519');
+    expect(controller().options['symbol']).toBe('tencent:600519');
     view.unmount();
   });
 
@@ -594,7 +608,7 @@ describe('文档来源与降级', () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT, 'default')], undefined, undefined, [noHistory, tencent]);
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
-    expect(controller().options['symbol']).toBe('TENCENT:600519');
+    expect(controller().options['symbol']).toBe('tencent:600519');
     view.unmount();
   });
 
@@ -611,7 +625,7 @@ describe('文档来源与降级', () => {
 
 describe('数据源信息不再占一行', () => {
   it('页面里没有 provider 文案，也没有设置/交易按钮（它们在标签条 header 里）', async () => {
-    mountTestShell([okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE:BTCUSDT' })]);
+    mountTestShell([okDocument(documentWith('BINANCE:BTCUSDT'))]);
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
@@ -631,7 +645,7 @@ describe('数据源信息不再占一行', () => {
       custom: [{ id: 'myapi', label: 'My API', urlTemplate: 'https://example.test/bars' }],
     });
     mountTestShell(
-      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'MYAPI:BTC' })],
+      [okDocument(documentWith('MYAPI:BTC'))],
       undefined,
       async (init) => {
         if (init?.method === 'PUT') {
@@ -653,7 +667,7 @@ describe('数据源信息不再占一行', () => {
       await new Promise((resolve) => { setTimeout(resolve, 0); });
     });
     expect(put?.custom.map((provider) => provider.id)).toEqual(['myapi']);
-    expect(controller().getState().symbol).toBe('MYAPI:BTC');
+    expect(controller().getState().symbol).toBe('myapi:BTC');
     view.unmount();
   });
 });
@@ -661,7 +675,7 @@ describe('数据源信息不再占一行', () => {
 describe('第一行的状态与引导', () => {
   it('宿主标的也不显示「宿主缓存」/asOf —— 实现细节只在设置里', async () => {
     fake.asOf = 1729000000000;
-    mountTestShell([okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE:BTCUSDT' })]);
+    mountTestShell([okDocument(documentWith('BINANCE:BTCUSDT'))]);
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
@@ -766,9 +780,7 @@ describe('恢复 workspace:文档里的市场优先', () => {
      * 只改 chart.json 顶层。不盖回去的话,用户打开看到的是旧标的,页面还会把旧标的
      * 当成用户切市场写回文档。
      */
-    const document: ChartDocument = {
-      ...DEFAULT_CHART_DOCUMENT,
-      symbol: 'COINBASE:BTC-USD',
+    const document = documentWith('COINBASE:BTC-USD', {
       timeframe: 'D',
       workspace: {
         version: 1,
@@ -778,7 +790,7 @@ describe('恢复 workspace:文档里的市场优先', () => {
           { id: 'c2', symbol: 'BINANCE:BTCUSDT', timeframe: '60' },
         ],
       },
-    };
+    });
     mountTestShell([okDocument(document)]);
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
@@ -788,27 +800,25 @@ describe('恢复 workspace:文档里的市场优先', () => {
       charts: Array<{ id: string; symbol: string; timeframe: string }>;
     };
     expect(restored.activeCellId).toBe('c2');
-    expect(restored.charts[1]).toMatchObject({ symbol: 'COINBASE:BTC-USD', timeframe: 'D' });
+    expect(restored.charts[1]).toMatchObject({ symbol: 'coinbase:BTC-USD', timeframe: 'D' });
     expect(restored.charts[0]).toMatchObject({ symbol: 'BINANCE:BTCUSDT', timeframe: '60' });
     view.unmount();
   });
 
   it('没有 activeCellId 时盖到第一格;形状不认识时原样返回', async () => {
-    const document: ChartDocument = {
-      ...DEFAULT_CHART_DOCUMENT,
-      symbol: 'COINBASE:BTC-USD',
+    const document = documentWith('COINBASE:BTC-USD', {
       workspace: {
         version: 1,
         charts: [{ id: 'c1', symbol: 'BINANCE:BTCUSDT', timeframe: '60' }],
       },
-    };
+    });
     mountTestShell([okDocument(document)]);
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     const restored = JSON.parse((await workspaceStorageOf().get()) ?? 'null') as {
       charts: Array<{ symbol: string; timeframe: string }>;
     };
-    expect(restored.charts[0]?.symbol).toBe('COINBASE:BTC-USD');
+    expect(restored.charts[0]?.symbol).toBe('coinbase:BTC-USD');
     view.unmount();
 
     // 形状不认识(没有 charts 数组):不猜、不抛,原样交回 Vela。
@@ -836,12 +846,10 @@ describe('display 动作:后台做完,前端跟上', () => {
     });
   }
 
-  const PUSHED: ChartDocument = {
-    ...DEFAULT_CHART_DOCUMENT,
-    symbol: 'COINBASE:BTC-USD',
+  const PUSHED = documentWith('COINBASE:BTC-USD', {
     timeframe: 'D',
     studies: [{ id: 's_host', language: 'pine', visible: true, title: 'EMA', source: 'plot(1)' }],
-  };
+  });
 
   it('收到 chart.* 的 display 通知后重读文档:市场与脚本指标都套上去', async () => {
     // 挂载时读默认文档;宿主写完后再读就是 PUSHED。
@@ -853,7 +861,7 @@ describe('display 动作:后台做完,前端跟上', () => {
     served = PUSHED;
     await deliverDisplay('chart.set_symbol');
 
-    expect(controller().getState().symbol).toBe('COINBASE:BTC-USD');
+    expect(controller().getState().symbol).toBe('coinbase:BTC-USD');
     expect(controller().getState().timeframe).toBe('D');
     // 按标题去重后再 addStudy:直连 addIndicator 的 handle id 与文档 id 对不上。
     expect(controller().calls.addStudy.map((study) => study.id)).toContain('s_host');
@@ -1224,7 +1232,7 @@ describe('设置对话框:打开、读取失败与保存', () => {
   it('设置读取失败:图表照常画,对话框给出可读错误;重试后恢复', async () => {
     let settingsCalls = 0;
     mountTestShell(
-      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'COINBASE:BTC-USD' })],
+      [okDocument(documentWith('COINBASE:BTC-USD'))],
       undefined,
       () => {
         settingsCalls += 1;
@@ -1236,7 +1244,7 @@ describe('设置对话框:打开、读取失败与保存', () => {
 
     // fail open:框架、画布与降级前的标的都在。
     expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
-    expect(controller().options['symbol']).toBe('COINBASE:BTC-USD');
+    expect(controller().options['symbol']).toBe('coinbase:BTC-USD');
 
     await openSettings();
     expect(q('.dsh-invest-dialog-state').textContent)
@@ -1251,7 +1259,7 @@ describe('设置对话框:打开、读取失败与保存', () => {
   it('保存只写设置:不碰图表标的,也不会出现「当前源」字段', async () => {
     let put: InvestSettings | undefined;
     mountTestShell(
-      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE:BTCUSDT' })],
+      [okDocument(documentWith('BINANCE:BTCUSDT'))],
       undefined,
       (init) => {
         if ((init?.method ?? 'GET') === 'PUT') {
@@ -1269,13 +1277,13 @@ describe('设置对话框:打开、读取失败与保存', () => {
     await press(footer.at(-1) ?? null);
 
     expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect(controller().getState().symbol).toBe('BINANCE:BTCUSDT');
+    expect(controller().getState().symbol).toBe('binance:BTCUSDT');
     view.unmount();
   });
 
   it('保存失败:对话框留在原地显示原因,图表不切换', async () => {
     mountTestShell(
-      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE:BTCUSDT' })],
+      [okDocument(documentWith('BINANCE:BTCUSDT'))],
       undefined,
       (init) => ((init?.method ?? 'GET') === 'PUT' ? failed() : okSettings(DEFAULT_SETTINGS)),
     );
@@ -1288,7 +1296,7 @@ describe('设置对话框:打开、读取失败与保存', () => {
 
     expect(q('.dsh-invest-dialog-error').textContent).toContain('保存失败');
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
-    expect(controller().getState().symbol).toBe('BINANCE:BTCUSDT');
+    expect(controller().getState().symbol).toBe('binance:BTCUSDT');
     view.unmount();
   });
 
@@ -1298,7 +1306,7 @@ describe('设置对话框:打开、读取失败与保存', () => {
       custom: [{ id: 'myapi', label: 'My API', urlTemplate: 'https://example.test/bars' }],
     });
     mountTestShell(
-      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'MYAPI:BTC' })],
+      [okDocument(documentWith('MYAPI:BTC'))],
       undefined,
       () => new Promise<FetchResponseLike>((resolve) => { release = resolve; }),
     );
@@ -1332,7 +1340,7 @@ describe('插件 venue', () => {
 
   it('/sources 的 venue 进 provider 表,周期表进 host adapter', async () => {
     mountTestShell(
-      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'TENCENT:600519' })],
+      [okDocument(documentWith('TENCENT:600519'))],
       undefined,
       undefined,
       [tencent, { id: 'meta-only', label: '元数据源' }],
@@ -1389,14 +1397,14 @@ describe('插件 venue', () => {
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
-    expect(controller().getState().symbol).toBe('BINANCE:spot:BTC/USDT');
+    expect(controller().getState().symbol).toBe('binance:spot:BTC/USDT');
     view.unmount();
   });
 
   it('保存不动标的:TENCENT 文档原样留着', async () => {
     let put: InvestSettings | undefined;
     mountTestShell(
-      [okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'TENCENT:600519' })],
+      [okDocument(documentWith('TENCENT:600519'))],
       undefined,
       (init) => {
         if ((init?.method ?? 'GET') === 'PUT') {
@@ -1417,7 +1425,7 @@ describe('插件 venue', () => {
       await new Promise((resolve) => { setTimeout(resolve, 0); });
     });
 
-    expect(controller().getState().symbol).toBe('TENCENT:600519');
+    expect(controller().getState().symbol).toBe('tencent:600519');
     view.unmount();
   });
 });
@@ -1529,7 +1537,7 @@ describe('标的搜索文案', () => {
 
 describe('换源建议', () => {
   it('数据源不可用时把候选源画成按钮，点一下切到那个源', async () => {
-    mountTestShell([okDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'tencent:600519', timeframe: '1d' })]);
+    mountTestShell([okDocument(documentWith('tencent:600519', { timeframe: '1d' }))]);
     const fetchMock = vi.fn(async () => ({
       ok: true,
       status: 200,

@@ -55,7 +55,8 @@ function custom(): ChartDocument {
   return {
     ...DEFAULT_CHART_DOCUMENT,
     revision: 3,
-    symbol: 'BINANCE:ETHUSDT',
+    instrument: { venue: 'binance', ticker: 'ETHUSDT' },
+    symbol: 'binance:ETHUSDT',
     timeframe: '1D',
     view: { from: 10, to: 10 + 30 * 86_400_000 },
   };
@@ -209,11 +210,11 @@ describe('commit:原子写与备份', () => {
     await store.load();
     const before = await readFile(chartFile(), 'utf8');
 
-    const result = await store.commit({ symbol: 'BINANCE:ETHUSDT' }, 0);
+    const result = await store.commit({ instrument: { venue: 'binance', ticker: 'ETHUSDT' } }, 0);
     expect(result).toEqual({ ok: true, revision: 1 });
 
     const after = await readJson(chartFile()) as ChartDocument;
-    expect(after.symbol).toBe('BINANCE:ETHUSDT');
+    expect(after.symbol).toBe('binance:ETHUSDT');
     expect(after.revision).toBe(1);
     // 备份是**上一版**的字节,不是"再序列化一次"的结果。
     expect(await readFile(backupFile(), 'utf8')).toBe(before);
@@ -251,7 +252,7 @@ describe('commit:原子写与备份', () => {
     const tooNew = { ...custom(), schemaVersion: 99 };
     await seed(tooNew as unknown as ChartDocument);
     const store = createDocumentStore({ file: chartFile() });
-    expect(await store.commit({ symbol: 'X' }, 0))
+    expect(await store.commit({ instrument: { venue: 'binance', ticker: 'X' } }, 0))
       .toMatchObject({ ok: false, code: 'not-implemented' });
     expect(await readJson(chartFile())).toEqual(tooNew);
   });
@@ -260,7 +261,7 @@ describe('commit:原子写与备份', () => {
     // 主文件被删、备份还好的现场。这一次提交会重建主文件,但**不能**把默认文档
     // 写进备份 —— 那样"最后一份完整副本"就没了。
     await seed({ ...custom(), revision: 3 });
-    const goodBackup = `${JSON.stringify({ ...custom(), revision: 2, symbol: 'BINANCE:SAFE' })}\n`;
+    const goodBackup = `${JSON.stringify({ ...custom(), revision: 2, instrument: { venue: 'binance', ticker: 'SAFE' } })}\n`;
     await writeFile(backupFile(), goodBackup, 'utf8');
     await rm(chartFile());
 
@@ -317,7 +318,7 @@ describe('commit:原子写与备份', () => {
     await mkdir(chartFile(), { recursive: true });
     const store = createDocumentStore({ file: chartFile() });
     await store.load();
-    await expect(store.commit({ symbol: 'X' }, 0)).rejects.toThrow();
+    await expect(store.commit({ instrument: { venue: 'binance', ticker: 'X' } }, 0)).rejects.toThrow();
     expect((await stat(chartFile())).isDirectory()).toBe(true);
     const entries = await readdir(join(dir, '.dsh', 'invest'));
     expect(entries).toEqual(['chart.json']);
@@ -332,11 +333,11 @@ describe('整份替换（replace）', () => {
     const result = await store.replace({
       ...DEFAULT_CHART_DOCUMENT,
       revision: 99,
-      symbol: 'BINANCE:ETHUSDT',
+      instrument: { venue: 'binance', ticker: 'ETHUSDT' },
     }, loaded.doc.revision);
     expect(result).toMatchObject({ ok: true, revision: loaded.doc.revision + 1 });
     const again = await store.load();
-    expect(again.ok && again.doc.symbol).toBe('BINANCE:ETHUSDT');
+    expect(again.ok && again.doc.symbol).toBe('binance:ETHUSDT');
     expect(again.ok && again.doc.revision).toBe(loaded.doc.revision + 1);
   });
 

@@ -4513,10 +4513,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const charts = async (hints: WorkspaceHints = {}): Promise<ChartsStore> =>
     chartsStoreFor(await resolveWorkspace.resolve(hints));
   /** 一个标的 `VENUE:TICKER` 的 venue 段;没有冒号/空串时不计数。 */
-  const countVenue = (counts: Record<string, number>, instrument: string): void => {
-    const venue = instrument.split(':')[0]?.trim().toLowerCase() ?? '';
-    if (venue === '') return;
-    counts[venue] = (counts[venue] ?? 0) + 1;
+  const countVenue = (counts: Record<string, number>, venue: string): void => {
+    const id = venue.trim().toLowerCase();
+    if (id === '') return;
+    counts[id] = (counts[id] ?? 0) + 1;
   };
   /**
    * 「被几张图/几条自选用」。两份都是本机文件，失败只丢那一维：状态表的其它
@@ -4526,7 +4526,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const counts: { charts: Record<string, number>; watchlist: Record<string, number> } = { charts: {}, watchlist: {} };
     try {
       const list = await (await charts(hints)).list();
-      for (const chart of list.charts) countVenue(counts.charts, chart.symbol);
+      for (const chart of list.charts) countVenue(counts.charts, chart.instrument?.venue ?? '');
     } catch (error) {
       log.debug(`provider 用量:图表列表读不出来(${describeError(error)})`);
     }
