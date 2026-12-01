@@ -140,6 +140,7 @@ function mergeProfiles(parts: readonly MergedProfile[]): ProfileDocument {
     ...(first.doc.subtitle === undefined ? {} : { subtitle: first.doc.subtitle }),
     ...(first.doc.updatedAt === undefined ? {} : { updatedAt: first.doc.updatedAt }),
     sections,
+    ...(first.doc.prediction === undefined ? {} : { prediction: first.doc.prediction }),
     ...(warnings.length === 0 ? {} : { warnings }),
   };
 }

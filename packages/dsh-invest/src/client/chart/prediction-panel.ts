@@ -402,7 +402,7 @@ export const predictionPanelContribution: ChartPanelContribution = {
         row.append(dot, name, probabilityEl, change);
         row.addEventListener('click', () => {
           if (itemTicker === selectedTicker) return;
-          const colon = api.symbol.indexOf(':');
+          const colon = api.symbol.lastIndexOf(':');
           const prefix = colon < 0 ? '' : api.symbol.slice(0, colon + 1);
           api.setSymbol(`${prefix}${itemTicker}`);
         });
