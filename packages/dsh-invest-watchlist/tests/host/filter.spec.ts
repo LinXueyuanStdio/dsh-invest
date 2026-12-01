@@ -26,6 +26,19 @@ describe('静态过滤条件', () => {
     expect(filterCandidates('name != "BTC"', rows)).toHaveLength(2);
   });
 
+  it('目录字段可以参与过滤', () => {
+    const catalogRows = [
+      { code: '510300', name: '沪深300ETF', status: 'trading', assetClass: 'etf', market: 'spot', base: '510300', quote: '' },
+      { code: '600519', name: '贵州茅台', status: 'halted', assetClass: 'equity', market: 'spot', base: '600519', quote: '' },
+      { code: 'BTCUSDT', name: 'BTC', status: 'trading', assetClass: 'crypto', market: 'linear-usdt', base: 'BTC', quote: 'USDT' },
+    ];
+    expect(filterCandidates('status == "trading" && assetClass == "etf"', catalogRows)
+      .map((one) => one.code)).toEqual(['510300']);
+    expect(filterCandidates('market == "linear-usdt" && base == "BTC"', catalogRows)
+      .map((one) => one.code)).toEqual(['BTCUSDT']);
+    expect(filterCandidates('status != "trading"', catalogRows).map((one) => one.code)).toEqual(['600519']);
+  });
+
   it('拒绝函数、属性访问、赋值与未知字段', () => {
     for (const code of ['Math.max(pct) > 1', 'candidate.price > 1', 'pct = 1', 'volume > 1', 'pct >']) {
       expect(() => compileFilter(code)).toThrow(FilterError);

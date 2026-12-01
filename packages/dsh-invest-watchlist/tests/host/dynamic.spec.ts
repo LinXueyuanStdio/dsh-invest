@@ -34,8 +34,8 @@ const input: DynamicRunInput = {
   autoRefresh: false,
   intervalSec: 3600,
   candidates: [
-    { instrumentId: 'binance:BTCUSDT', code: 'BTCUSDT', price: 100, pct: 1, amount: 500 },
-    { instrumentId: 'binance:ETHUSDT', code: 'ETHUSDT', price: 10, pct: 2, amount: 300 },
+    { instrumentId: 'binance:BTCUSDT', market: 'spot', code: 'BTCUSDT', price: 100, pct: 1, amount: 500 },
+    { instrumentId: 'binance:ETHUSDT', market: 'spot', code: 'ETHUSDT', price: 10, pct: 2, amount: 300 },
   ],
 };
 
@@ -107,7 +107,9 @@ describe('动态写入', () => {
       lastStatus: 'ok', sources: ['binance'],
     });
     expect(ops[0]?.patch.items).toEqual([
-      expect.objectContaining({ instrumentId: 'binance:BTCUSDT', provider: 'binance', origin: 'dynamic', groupId: result.groupId }),
+      expect.objectContaining({
+        instrumentId: 'binance:BTCUSDT', provider: 'binance', market: 'spot', origin: 'dynamic', groupId: result.groupId,
+      }),
     ]);
   });
 
@@ -212,14 +214,25 @@ describe('辅助', () => {
     });
   });
 
-  it('replaceGroupItems 用候选带的 provider，不拆 instrumentId 前缀', () => {
+  it('replaceGroupItems 用候选带的 provider 与 market，不拆 instrumentId 前缀', () => {
     const doc = {
       ...DOC,
       groups: [...DOC.groups, { id: 'g2', name: 'B', parentId: null, order: 1 }],
       items: [],
     };
-    const next = replaceGroupItems(doc, 'g2', ['legacy:600519'], 10, new Map([['legacy:600519', 'eastmoney.sh.stock']]));
-    expect(next.find((item) => item.groupId === 'g2')).toMatchObject({ provider: 'eastmoney.sh.stock' });
+    const next = replaceGroupItems(
+      doc,
+      'g2',
+      ['legacy:600519'],
+      10,
+      new Map([['legacy:600519', 'eastmoney.sh.stock']]),
+      undefined,
+      new Map([['legacy:600519', 'spot']]),
+    );
+    expect(next.find((item) => item.groupId === 'g2')).toMatchObject({
+      provider: 'eastmoney.sh.stock',
+      market: 'spot',
+    });
   });
 
   it('dynamicGroupId 每次都不同', () => {

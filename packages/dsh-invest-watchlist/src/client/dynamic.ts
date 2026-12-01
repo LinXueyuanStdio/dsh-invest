@@ -24,8 +24,17 @@ export interface DynamicCandidateInput {
   readonly instrumentId: string;
   /** 目录里的行情来源；宿主存 membership 时不再拆 id。 */
   readonly provider?: string;
+  /** 制度化的市场键（`spot` / `linear-usdt` …）；同一 venue 的现货与永续可能共用 ticker。 */
+  readonly market?: string;
   readonly code?: string;
   readonly name?: string;
+  readonly base?: string;
+  readonly quote?: string;
+  /** 目录里的交易状态；`rules` 模式可以按它筛。 */
+  readonly status?: string;
+  /** 目录里的资产类别；`rules` 模式可以按它筛。 */
+  readonly assetClass?: string;
+  readonly type?: string;
   readonly price?: number;
   readonly pct?: number;
   readonly amount?: number;

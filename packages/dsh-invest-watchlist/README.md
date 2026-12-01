@@ -106,17 +106,20 @@ pnpm dev:web                                       # 重启 dsh web
 - 可选数据源**不在插件里硬编码**：host 从核心消费面 `ctx.investMarket.sources()`
   读取所有 `dynamicScreen: true` 的 manifest 投影（Binance/Coinbase/Hyperliquid 等
   由各自 provider 经 `ctx.invest.provideVenue(s)` 注册，核心不内置），
-  经 `/dsh-invest-watchlist/dynamic/sources` 交给弹窗；插件只保留目录适配器。
-- 当前适配器的目录：Binance `exchangeInfo`、Coinbase `products`、Hyperliquid `meta`；
-  Binance 的筛选指标用一次 `/ticker/24hr` 覆盖全市场（不再截到 300），其它源用核心
+  经 `/dsh-invest-watchlist/dynamic/sources` 交给弹窗。
+- 候选池来自**标的目录索引**：客户端按选中的源调 `/dsh-invest/catalog/search`
+  （空串查询即浏览该源的前 600 行），拿 `ticker/base/quote/name/market/status/assetClass`；
+  目录索引还没建好或旧宿主没有这条路由时，退回 `/dsh-invest/data/:venue/symbols`。
+  两个路径都只读宿主，浏览器不直连交易所。
+- 筛选指标用该源的 24h 快照（Binance 一次 `/ticker/24hr` 覆盖全市场），其它源用核心
   `/watchlist/quotes`；没有行情的标的不进入候选池。数据源标签会显示 `SPOT` / `PERP`。
-- 新增插件源时，在 manifest 上声明 `dynamicScreen: true`，再经 `ctx.invest.provideVenue(s)` 注册；
-  如果还没有对应的目录适配器，它会显示但候选数为 0（不会伪造），接入适配器后才会有票。
+- 新增插件源时，在 manifest 上声明 `dynamicScreen: true`，再经 `ctx.invest.provideVenue(s)` 注册。
 - 选中的标的是普通 membership（`origin: 'dynamic'`），刷新只替换该分组的 items，
-  不伪造行情，也不合成跨市场标的。
+  不伪造行情，也不合成跨市场标的；候选带的 `market` 会随 membership 落盘。
 - **模式由模型在一次调用里决定**，不暴露手动切换：
-  - `strategy: "rules"` + `filter`：静态受限表达式（字段 `price/pct/amount/code/name`，
-    只允许比较/逻辑/括号），刷新时本地重跑，不再调模型；
+  - `strategy: "rules"` + `filter`：静态受限表达式（字段 `price/pct/amount/code/name`
+    以及目录字段 `market/base/quote/status/assetClass/type`，只允许比较/逻辑/括号），
+    刷新时本地重跑，不再调模型；
   - `strategy: "model"` + `prompt` + `symbols`：保存细化选股 prompt，后续刷新再调模型。
   同一次 JSON 还返回分组 `name`（用户没填时采用）。
 - 新建/刷新会显示「拉取市场信息 → 生成选股条件 → 完成」进度。
@@ -127,9 +130,9 @@ pnpm dev:web                                       # 重启 dsh web
   面板关闭/离线停表。
 - 模型调用失败时**不会**留下一个空分组（新建失败直接报错）；已存在的分组会记录
   `lastStatus: 'error'` 与可读原因。
-- 已知限制：候选池目前只有 crypto；模型默认项来自宿主，如果 provider 凭据无效，
-  弹窗会显示错误，用户需换一个模型。某个数据源不可达时只回退该源的真实大票，
-  不会伪造代码。
+- 已知限制：`dynamicScreen` 目前只开在 crypto 源上；模型默认项来自宿主，如果 provider
+  凭据无效，弹窗会显示错误，用户需换一个模型。某个数据源不可达时候选池里就没有它的
+  标的，不会伪造代码。
 
 ## 持仓页签
 

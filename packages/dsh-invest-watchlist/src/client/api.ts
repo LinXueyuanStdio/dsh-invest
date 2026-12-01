@@ -59,6 +59,10 @@ export interface CatalogRowInfo {
   readonly base?: string;
   readonly quote?: string;
   readonly name?: string;
+  /** 目录里的交易状态（`trading` / `halted` / `delisted` / `unknown`）。 */
+  readonly status?: string;
+  /** 目录里的资产类别（`crypto` / `equity` / `etf` …）。 */
+  readonly assetClass?: string;
 }
 
 /** 预热进度。 */

@@ -11,6 +11,18 @@ import { flush, mount } from './helpers/kit.ts';
 const t: Translate = (key, vars) => interpolate(DICT_EN[key as keyof typeof DICT_EN] ?? String(key), vars);
 
 const api = {
+  catalogSearch: async (_q: string, _limit: number, _offset: number, venues?: readonly string[]) => ({
+    ok: true as const,
+    q: '',
+    limit: 600,
+    total: venues?.includes('binance') ? 1 : 0,
+    rows: venues?.includes('binance')
+      ? [{
+        venue: 'binance', market: 'spot', ticker: 'BTCUSDT', description: 'BTC / USDT',
+        base: 'BTC', quote: 'USDT', name: 'Bitcoin', status: 'trading', assetClass: 'crypto',
+      }]
+      : [],
+  }),
   symbols: async (venue: string) => venue === 'binance'
     ? [{ ticker: 'BTCUSDT', description: 'BTC / USDT' }]
     : [],
@@ -112,7 +124,9 @@ describe('动态分组弹窗', () => {
       sources: ['binance', 'coinbase'],
       autoRefresh: true,
       intervalSec: 900,
-      candidates: [expect.objectContaining({ instrumentId: 'binance:BTCUSDT' })],
+      candidates: [expect.objectContaining({
+        instrumentId: 'binance:BTCUSDT', market: 'spot', status: 'trading', assetClass: 'crypto',
+      })],
     }));
     expect(tokens).toContain('g-new');
     view.unmount();
