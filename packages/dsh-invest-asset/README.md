@@ -90,22 +90,27 @@ host 半的 `Config` 与客户端 `src/shared/prefs.ts` 是同一组字段；「
 
 ## 对外服务面
 
-浏览器半在 `apply` 里 `ctx.provide('investAsset', ...)`，给其它插件一个只读的持仓快照：
+浏览器半在 `apply` 里 `ctx.provide('investAsset', ...)`，给其它插件一条组合订阅：
 
 ```ts
 import type { InvestAssetService } from 'dsh-invest-asset/client/service';
 
 ctx.inject(['investAsset'], (injected) => {
   const asset = injected.get('investAsset') as InvestAssetService | undefined;
-  if (asset === undefined) return;
-  void asset.read({ sessionId, workspace }).then((result) => { /* ... */ });
+  const sub = asset?.subscribe({ refreshSec: 5, workspace }, {
+    onPortfolios(frame, meta) { /* frame.portfolios 是同形的持仓切片 */ },
+    onError(code, message) { /* 可重试 */ },
+  });
+  // 页签不可见 / 卸载时 sub?.stop()
 });
 ```
 
-- `read()` 返回 `{ portfolios: [{ id, label, scope, asOf, positions[] }], failures[] }`；
-  失败分支是 `{ ok: false, code, message, retryable }`，不抛错。
+- `subscribe()` 转发核心的 `ctx.invest.portfolios`：宿主按工作区合流一条上游、按变更
+  与节流推送；同一工作区的资产页与持仓页签共用这条订阅，不会各发一轮 HTTP。
+- 帧形状 `{ portfolios: [{ id, label, scope, asOf, positions[] }], failures[] }`；
+  没有组合订阅能力时返回 `undefined`，调用方据此显示「不支持」而不是空转。
 - 契约是**纯类型**入口（`./client/service`），没有值导出；下游只 `import type`。
-- 服务不持有轮询状态：刷新节奏归读它的那一侧（资产页自己、自选页的持仓页签自己）。
+- 服务不持有状态与节奏：退订/重订归读它的那一侧。
 - 没有 `ctx.provide` 的旧宿主只少这个服务，资产页仍完整。
 
 ## 边界

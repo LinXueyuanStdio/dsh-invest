@@ -94,6 +94,14 @@ describe('显示名', () => {
     expect(realName.name).toBe('兆易创新科技');
   });
 
+  it('条目自带 ticker 时,四段 id 的市场段不进名字/代码', () => {
+    expect(displayNameOf(
+      item('i', 'binance:spot:BTCUSDT', 'g1', { provider: 'binance', market: 'spot', ticker: 'BTCUSDT' }),
+      undefined,
+      undefined,
+    )).toEqual({ name: 'BTCUSDT', code: 'BTCUSDT', market: 'BINANCE' });
+  });
+
   it('条目自带 provider 时,没有行情/标签也显示这个来源(不靠 instrumentId 前缀)', () => {
     expect(displayNameOf(item('i', 'old:BTCUSDT', 'g1', { provider: 'binance' }), undefined, undefined))
       .toEqual({ name: 'BTCUSDT', code: 'BTCUSDT', market: 'BINANCE' });

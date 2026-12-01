@@ -120,9 +120,9 @@ describe('positionCountOf', () => {
 });
 
 describe('positionsSourceOf', () => {
-  it('只认 read 函数', () => {
-    expect(positionsSourceOf({ read: vi.fn() })).toBeDefined();
-    expect(positionsSourceOf({ read: 'x' })).toBeUndefined();
+  it('只认 subscribe 函数', () => {
+    expect(positionsSourceOf({ subscribe: vi.fn() })).toBeDefined();
+    expect(positionsSourceOf({ subscribe: 'x' })).toBeUndefined();
     expect(positionsSourceOf(null)).toBeUndefined();
     expect(positionsSourceOf({})).toBeUndefined();
   });

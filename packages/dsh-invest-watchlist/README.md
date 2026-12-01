@@ -137,8 +137,9 @@ pnpm dev:web                                       # 重启 dsh web
 
 ## 持仓页签
 
-分组页签的第二个固定项是「持仓」（第一个是「全部」）。它读资产包暴露的
-`ctx.investAsset.read()`（纯类型契约在 `dsh-invest-asset/client/service`）：
+分组页签的第二个固定项是「持仓」（第一个是「全部」）。它订阅资产包暴露的
+`ctx.investAsset.subscribe()`（纯类型契约在 `dsh-invest-asset/client/service`），
+走核心的组合推送面而不是自己轮询 HTTP：
 
 - 按**组合**分段，组合标题来自资产包的组合标签；同一只标的在两个组合里各占一行，
   不跨组合合并。

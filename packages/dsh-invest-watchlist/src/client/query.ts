@@ -157,12 +157,14 @@ export function displayNameOf(
   const market = quote?.market ?? label?.market ?? (provider === '' ? fallback.market : provider.toUpperCase());
   const quoteName = quote?.name?.trim() ?? '';
   const labelName = label?.name?.trim() ?? '';
-  const code = quote?.code?.trim() || label?.code?.trim() || fallback.code;
+  // 条目自带的 ticker 是权威:四段 id(`venue:market:ticker`)里市场段不该进名字格。
+  const itemTicker = item.ticker?.trim() ?? '';
+  const code = quote?.code?.trim() || label?.code?.trim() || itemTicker || fallback.code;
   const name = quoteName !== '' && quoteName !== code
     ? quoteName
     : labelName !== ''
       ? labelName
-      : quoteName !== '' ? quoteName : fallback.name;
+      : quoteName !== '' ? quoteName : itemTicker !== '' ? itemTicker : fallback.name;
   return {
     name,
     code,

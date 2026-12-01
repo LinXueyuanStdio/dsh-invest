@@ -20,14 +20,14 @@ import type { InstrumentId, WatchlistItem, WatchlistLabel, WatchlistQuote } from
 import type {
   InvestAssetPortfolio,
   InvestAssetPosition,
-  InvestAssetReadResult,
   InvestAssetService,
+  InvestAssetSubscription,
 } from 'dsh-invest-asset/client/service';
 import { displayNameOf } from './query.ts';
 import { venueOf, type ItemSection, type RowItem } from './grouping.ts';
 
-/** 只取服务面的 `read`（测试可以给一个更小的替身）。 */
-export type PositionsSource = Pick<InvestAssetService, 'read'>;
+/** 只取服务面的 `subscribe`（测试可以给一个更小的替身）。 */
+export type PositionsSource = Pick<InvestAssetService, 'subscribe'>;
 
 /** 持仓服务的位置：晚到的服务要让已经渲染的页签重画。 */
 export interface PositionsSourceStore {
@@ -44,7 +44,7 @@ export function positionsSourceOf(value: unknown): PositionsSource | undefined {
   const face = typeof value === 'object' && value !== null
     ? value as Record<string, unknown>
     : null;
-  return face !== null && typeof face.read === 'function' ? value as PositionsSource : undefined;
+  return face !== null && typeof face.subscribe === 'function' ? value as PositionsSource : undefined;
 }
 
 /** 持仓页签的读取状态。 */
@@ -58,11 +58,12 @@ export interface PositionsState {
 
 /** 读取依赖。 */
 export interface PositionsReadOptions {
-  readonly sessionId?: string;
   readonly workspace?: string;
-  /** 页签可见且面板在线时才排轮询。 */
+  /** 页签可见且面板在线时才订阅。 */
   readonly visible: boolean;
   readonly refreshSec: number;
+  /** 这个部署没有组合订阅能力时的可断言文案。 */
+  readonly unavailableText: string;
 }
 
 /** 一次读取的结果面。 */
@@ -208,19 +209,19 @@ export function groupPositionItems(
   return sections;
 }
 
-/** 轮询用的初始状态。 */
+/** 订阅用的初始状态。 */
 function initialState(): PositionsState {
   return { status: 'idle', portfolios: [], updatedAt: 0, refreshing: false };
 }
 
 /**
- * 读持仓并按间隔轮询。
+ * 订阅组合视图，并把它折成持仓页签需要的状态。
  *
- * 页签不可见时不排下一次（与自选表的轮询同一条规则）；定时器在**上一次请求落定后**
- * 才排，慢网络下不会叠加请求。
- * @param source - 持仓服务；缺席时什么都不做。
+ * 组合不是自选文档的一部分：宿主按工作区合流一条上游、按变更推送。页签不可见时
+ * 退订，恢复时重新订阅拿最新一帧。没有订阅能力时给可断言的不支持文案。
+ * @param source - 资产包暴露的订阅面；缺席时什么都不做。
  * @param enabled - 当前是不是「持仓」页签。
- * @param options - 会话/工作区/可见性与刷新间隔。
+ * @param options - 工作区/可见性/节流与不可用文案。
  * @returns 状态与手动刷新。
  */
 export function usePositions(
@@ -229,54 +230,80 @@ export function usePositions(
   options: PositionsReadOptions,
 ): PositionsRead {
   const [state, setState] = useState<PositionsState>(initialState);
-  const [tick, setTick] = useState(0);
-  const requestId = useRef(0);
-  const { sessionId, workspace, visible, refreshSec } = options;
+  const [attempt, setAttempt] = useState(0);
+  const subRef = useRef<InvestAssetSubscription | undefined>(undefined);
+  const downRef = useRef(false);
+  const { workspace, visible, refreshSec, unavailableText } = options;
+  const unavailableRef = useRef(unavailableText);
+  unavailableRef.current = unavailableText;
 
   useEffect(() => {
-    if (!enabled || source === undefined) return undefined;
-    let cancelled = false;
-    const id = requestId.current + 1;
-    requestId.current = id;
+    if (!enabled || !visible || source === undefined) return undefined;
+    downRef.current = false;
     setState((prev) => ({
       ...prev,
       status: prev.status === 'ready' ? 'ready' : 'loading',
       refreshing: true,
       error: undefined,
     }));
-    void source.read({
-      ...(sessionId === undefined ? {} : { sessionId }),
+    const sub = source.subscribe({
+      refreshSec,
       ...(workspace === undefined ? {} : { workspace }),
-    }).then((result: InvestAssetReadResult) => {
-      if (cancelled || requestId.current !== id) return;
-      if (result.ok) {
+    }, {
+      onPortfolios(frame, meta) {
+        downRef.current = false;
         setState({
           status: 'ready',
-          portfolios: result.portfolios,
-          updatedAt: Date.now(),
+          portfolios: frame.portfolios,
+          updatedAt: meta.asOf ?? Date.now(),
           refreshing: false,
         });
-        return;
-      }
+      },
+      onStatus(status) {
+        if (status !== 'down') return;
+        downRef.current = true;
+        setState((prev) => ({
+          ...prev,
+          status: prev.status === 'ready' ? 'ready' : 'error',
+          refreshing: false,
+          error: { code: 'down', message: unavailableRef.current, retryable: true },
+        }));
+      },
+      onError(code, message) {
+        setState((prev) => ({
+          ...prev,
+          status: prev.status === 'ready' ? 'ready' : 'error',
+          refreshing: false,
+          error: { code, message, retryable: true },
+        }));
+      },
+    });
+    if (sub === undefined) {
       setState((prev) => ({
         ...prev,
         status: prev.status === 'ready' ? 'ready' : 'error',
         refreshing: false,
-        error: { code: result.code, message: result.message, retryable: result.retryable },
+        error: { code: 'unavailable', message: unavailableRef.current, retryable: false },
       }));
-    });
-    return () => { cancelled = true; };
-  }, [enabled, source, sessionId, workspace, tick]);
-
-  useEffect(() => {
-    if (!enabled || !visible || state.refreshing || state.status === 'idle') return undefined;
-    const ms = Math.max(1, Math.round(refreshSec)) * 1000;
-    const timer = setTimeout(() => { setTick((value) => value + 1); }, ms);
-    return () => { clearTimeout(timer); };
-  }, [enabled, visible, refreshSec, state.refreshing, state.status, state.updatedAt]);
+      return undefined;
+    }
+    subRef.current = sub;
+    return () => {
+      sub.stop();
+      if (subRef.current === sub) subRef.current = undefined;
+    };
+  }, [enabled, visible, source, workspace, refreshSec, attempt]);
 
   const refresh = useCallback((): void => {
-    setTick((value) => value + 1);
+    const sub = subRef.current;
+    if (sub === undefined || downRef.current) {
+      // 没订上或订阅已终结：重试是重新订阅，不是重发 refresh。
+      downRef.current = false;
+      setAttempt((value) => value + 1);
+      return;
+    }
+    setState((prev) => ({ ...prev, refreshing: true }));
+    sub.refresh();
   }, []);
   return { state, refresh };
 }

@@ -191,6 +191,7 @@ export const DICT_EN = {
   'positions.loading': 'Loading positions…',
   'positions.empty': 'No open positions.',
   'positions.error': 'Could not read positions',
+  'positions.unavailable': 'This deployment has no portfolio subscription.',
   'positions.errorHint': 'Could not read positions. Check the trading account, then retry.',
 
   'chrome.waiting': 'Waiting for quotes',

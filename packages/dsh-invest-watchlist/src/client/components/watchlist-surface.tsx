@@ -977,10 +977,10 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         : GROUP_ALL;
   const positionsMode = activeGroup === GROUP_POSITIONS;
   const positionRead = usePositions(positionsSource, positionsMode, {
-    ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
     ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
     visible: props.visible && panelVisible,
     refreshSec: prefs.refreshSec,
+    unavailableText: t('positions.unavailable'),
   });
   /*
    * 显示顺序:order 相同按名字 —— 与分组下拉、分组树同一判据。设置面板里的分组
@@ -1325,9 +1325,17 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     detailInstance.controller.setQuoteHint(detailQuote === undefined
       ? undefined
       : { price: detailQuote.price, changePct: detailQuote.pct });
+    /*
+     * 详情头自己拆 instrumentId 时会把四段 id 的市场段带进标题（`spot:BTCUSDT`）。
+     * 把已经解析好的身份一起给它:名称/代码/源侧 ticker 都是这里已知的事实。
+     */
+    const identity = displayNameOf(detailItem, detailQuote, document?.labels);
     detailInstance.controller.setTarget({
       instrumentId: String(detailItem.instrumentId),
+      name: identity.name,
+      code: identity.code,
       ...(detailItem.provider === undefined ? {} : { provider: detailItem.provider }),
+      ...(detailItem.ticker === undefined ? {} : { ticker: detailItem.ticker }),
       ...(detailItem.market === undefined ? {} : { market: detailItem.market }),
     }, detailTargets);
     detailInstance.controller.setVisible(detailHosted && (detailWide || (detailNarrow && detailPageActive)));
