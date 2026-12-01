@@ -134,6 +134,7 @@ Instrument（可寻址实体，稳定 id，永不复用）
 | 湖的权威状态（意图 / 结算 / 完成 / 抑制 / 缺口断言） | `_state/invest.sqlite` | 小、要事务、**丢了不能重算** |
 | 行情热缓存（20 000 根/序列） | `$DSH_HOME/invest/cache/bars.sqlite` | "删了能重新拉回来"，全局一份 |
 | 标的目录索引 | `$DSH_HOME/invest/cache/catalog.sqlite` | 交易所的公开事实，全局一份 |
+| dataset 帧快照（最后一次成功投递） | `$DSH_HOME/invest/cache/datasets.sqlite` | 冷 topic 先有东西可画；按 topic 键、有界（256 条 / 24 MiB / 7 天），删了下次订阅再拉 |
 | 场景选择样本（pin / 排除 / 熔断计数） | `$DSH_HOME/invest/selection.sqlite` | 可重建；pin 是可再设的偏好 |
 | 原始 HTTP 响应 | **不落盘**（HostFeed 内存 LRU） | 是缓存不是数据，且新鲜度由 `asOf` 说清 |
 
@@ -375,6 +376,10 @@ interface VenueManifest {
   只有 `RouterStats` 一处能回答。
 - **分级载体**：HostFeed 内存 LRU（热，进程内）→ 行情湖 Parquet（温，盘上、可回填）
   → `bars.sqlite`（滚动 20 000 根/序列，只在上游失败时读、不回填）→ 远端（冷）。
+- **dataset 的分级载体**：reader 正缓存（内存，TTL = provider 的 `cacheTtlMs`，≥5s）→
+  hub 的 `last`（内存，30s）→ `datasets.sqlite`（盘上，最后一次成功投递的帧）→ 上游。
+  新 topic 的第一个 sink 先拿到盘上那一帧（标 `stale`），上游首帧到了覆盖 —— 进程重启、
+  换浏览器、上游退避时页面不再从骨架开始，也不会把旧值冒充成新值。
 - **新鲜度信封**：成功是 `{ ok: true, data, asOf, stale? }`，失败是
   `{ ok: false, code, message }`（`DataResult`）。界面据此说"延迟/缓存于几分钟前"，
   而不是假装实时。
