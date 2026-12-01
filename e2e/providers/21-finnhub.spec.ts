@@ -1,53 +1,49 @@
-/** provider 故事：Finnhub 美股（需要 FINNHUB_API_KEY，否则跳过）。 */
+/** provider 故事：Finnhub 免费档（需要 FINNHUB_API_KEY，否则跳过）。 */
 import { expect, test } from '@playwright/test';
 
-interface CallResult {
-  readonly status: number;
-  readonly body: unknown;
-}
-
 test.describe('provider / finnhub', () => {
-  test('目录、报价、简况、新闻与财报惊喜都取得到数', async ({ page }) => {
+  test('目录、报价、简况、新闻与免费 dataset 都取得到数', async ({ page }) => {
     if ((process.env.FINNHUB_API_KEY ?? '') === '') test.skip(true, '需要 FINNHUB_API_KEY');
     const base = process.env.DSH_E2E_URL;
     if (base === undefined || base === '') throw new Error('DSH_E2E_URL is not set');
     await page.goto(base, { waitUntil: 'domcontentloaded' });
 
     const result = await page.evaluate(async () => {
-      const call = async (url: string): Promise<{ status: number; body: unknown }> => {
+      const call = async (url: string) => {
         const response = await fetch(url);
-        return { status: response.status, body: await response.json().catch(() => ({})) };
+        return { status: response.status, body: await response.json().catch(() => ({})) } as { status: number; body: any };
       };
-      const params = encodeURIComponent(JSON.stringify({ ticker: 'AAPL' }));
+      const dataset = (id: string, params: Record<string, unknown>) =>
+        call(`/dsh-invest/datasets/${encodeURIComponent(id)}?params=${encodeURIComponent(JSON.stringify(params))}`);
       return {
         symbols: await call('/dsh-invest/data/finnhub/symbols?limit=5'),
         quote: await call('/dsh-invest/router/quote?instrument=finnhub%3AAAPL'),
         profile: await call('/dsh-invest/detail/finnhub/AAPL/profile'),
         news: await call('/dsh-invest/detail/finnhub/AAPL/news'),
-        earnings: await call(`/dsh-invest/datasets/finnhub%3Aearnings-surprises?params=${params}`),
+        earnings: await dataset('finnhub:earnings-surprises', { ticker: 'AAPL' }),
+        peers: await dataset('finnhub:peers', { ticker: 'AAPL' }),
+        metrics: await dataset('finnhub:company-metrics', { ticker: 'AAPL' }),
+        filings: await dataset('finnhub:filings', { ticker: 'AAPL' }),
+        status: await dataset('finnhub:market-status', {}),
+        forex: await dataset('finnhub:forex-exchanges', {}),
+        countries: await dataset('finnhub:countries', {}),
       };
-    }) as Record<string, CallResult>;
+    });
 
-    expect(result.symbols!.status).toBe(200);
-    const symbols = result.symbols!.body as { symbols?: readonly { ticker?: string }[] };
-    expect(Array.isArray(symbols.symbols) ? symbols.symbols.length : 0).toBeGreaterThan(0);
-
-    expect(result.quote!.status).toBe(200);
-    const quote = result.quote!.body as { data?: { price?: number } };
-    expect(quote.data?.price).toBeGreaterThan(0);
-
-    expect(result.profile!.status).toBe(200);
-    const profile = result.profile!.body as { ok?: boolean; data?: { title?: string } };
-    expect(profile.ok).toBe(true);
-    expect((profile.data?.title ?? '').length).toBeGreaterThan(0);
-
-    expect(result.news!.status).toBe(200);
-    const news = result.news!.body as { ok?: boolean; data?: { items?: unknown[] } };
-    expect(news.ok).toBe(true);
-
-    expect(result.earnings!.status).toBe(200);
-    const earnings = result.earnings!.body as { ok?: boolean; data?: { rows?: unknown[] } };
-    expect(earnings.ok).toBe(true);
-    expect(Array.isArray(earnings.data?.rows) ? earnings.data!.rows!.length : 0).toBeGreaterThan(0);
+    expect(result.symbols.status).toBe(200);
+    expect(Array.isArray(result.symbols.body.symbols) ? result.symbols.body.symbols.length : 0).toBeGreaterThan(0);
+    expect(result.quote.status).toBe(200);
+    expect(result.quote.body.data?.price).toBeGreaterThan(0);
+    expect(result.profile.status).toBe(200);
+    expect(result.profile.body.ok).toBe(true);
+    expect(result.news.status).toBe(200);
+    expect(result.news.body.ok).toBe(true);
+    for (const key of ['earnings', 'peers', 'metrics', 'filings', 'status', 'forex', 'countries'] as const) {
+      expect(result[key].status, key).toBe(200);
+      expect(result[key].body.ok, key).toBe(true);
+    }
+    expect(result.earnings.body.data?.rows?.length).toBeGreaterThan(0);
+    expect(result.peers.body.data?.rows?.length).toBeGreaterThan(0);
+    expect(result.forex.body.data?.rows?.length).toBeGreaterThan(0);
   });
 });

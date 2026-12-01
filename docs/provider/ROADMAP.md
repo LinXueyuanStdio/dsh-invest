@@ -75,7 +75,7 @@
 | P1 | `provider-forex-factory` | dataset ×1 | 全球财经日历 | Forex Factory | 免 | 12/14 | **已落**（2026-11-28，19 用例） |
 | P1 | `provider-openfigi` | dataset ×1 | 标识映射（FIGI） | OpenFIGI | 免 | — | **已落**（2026-11-28，25 用例） |
 | P1 | `provider-nasdaq` | dataset | IPO / 财报日历 / 选股 | api.nasdaq.com | 免 | 12/14 | 阻塞（本机 HTTP/2 失败） |
-| P1 | `provider-finnhub` | venue ×3 + dataset ×107 + 动作 + 推送 | 美股 / 外汇 / 加密的目录、K 线、报价、简况、新闻与全量基本面 | Finnhub | key | 2 | **已落**（0.1.0，86 用例）；全接口计划见 [spec](../superpowers/specs/2026-12-01-finnhub-full-surface-design.md) |
+| P1 | `provider-finnhub` | venue ×3 + dataset ×107 + 动作 + 推送 | 美股 / 外汇 / 加密的目录、K 线、报价、简况、新闻与全量基本面 | Finnhub | key | 2 | **已落**（0.2.0，185 用例）；映射见 [spec](../superpowers/specs/2026-12-01-finnhub-full-surface-design.md) |
 | P1 | `provider-coinglass` | dataset | 清算 / OI / 资金费 | CoinGlass | key | — | 待定（要 key） |
 | P1 | `provider-quiverquant` | dataset | 国会交易 / 合同 | QuiverQuant | key | — | 待定（要 key） |
 | P1 | `provider-tradier` | execution | 美股下单 | Tradier | key | — | 待定（执行面） |

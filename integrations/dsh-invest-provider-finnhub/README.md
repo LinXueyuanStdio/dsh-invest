@@ -1,43 +1,35 @@
 # dsh-invest-provider-finnhub
 
-Finnhub 的美股目录、实时报价、公司简况、个股新闻与四个基本面 dataset。
+Finnhub 的美股、外汇与加密数据面：3 个 venue、107 个 dataset、1 个下载动作与 `trades` 推送。
 
-| venue | 市场 | 标的写法 | 周期 |
+| venue | 市场 | 标的写法 | 切面 |
 |---|---|---|---|
-| `finnhub` | 美股 | `AAPL` / `BRK.B` | `1m / 5m / 15m / 30m / 60m / 1d / 1w / 1M` |
+| `finnhub` | 美股 | `AAPL` / `BRK.B` | 目录 / K 线 / 报价 / 详情 / trades |
+| `finnhub.forex` | 外汇 | `OANDA:EUR_USD` / `EUR_USD` | 目录 / K 线 / trades |
+| `finnhub.crypto` | 加密 | `BINANCE:BTCUSDT` / `BTCUSDT` | 目录 / K 线 / 简况 / trades |
 
 ## 配置
 
-只要一个 Key：`FINNHUB_API_KEY`。认证头是 `X-Finnhub-Token`，Key 不进 URL。
-解析顺序：显式 `q.credentials` → 宿主凭据接缝（工作区 `.env` → 启动环境 → 官方
-凭据域）→ 启动环境。设置页有「Finnhub API Key」一行，写入官方凭据域；留空保存表示
-不改。
+| 字段 | 说明 |
+|---|---|
+| `FINNHUB_API_KEY` | 设置页或工作区 `.env`。认证头 `X-Finnhub-Token`，不进 URL。 |
+| `plan` | `free` / `basic` / `premium`，对应 60 / 150 / 300 次/分；注册期读取，改档需重载插件。 |
 
 ## 数据面
 
-| 面 | 端点 | 说明 |
-|---|---|---|
-| 目录 | `/stock/symbol?exchange=US` | 全量美股，含名称与类型（ETP 标成 `etf`） |
-| K 线 | `/stock/candle` | 分钟 / 日线；周、月由日线按 UTC 周一 / 1 日聚合 |
-| 报价 | `/quote` | 一次一个代码，顺序扇出，最多 50 只 / 次 |
-| 新闻 | `/company-news` | 最近 90 天，按时间倒序 |
-| 简况 | `/stock/profile2` | 公司档案、市值、流通股、官网 |
-
-四个 dataset（参数 `ticker`）：
-
-| id | 端点 | 参数 |
-|---|---|---|
-| `finnhub:earnings-surprises` | `/stock/earnings` | `ticker`、`limit`（1–20，缺省 4） |
-| `finnhub:recommendation` | `/stock/recommendation` | `ticker` |
-| `finnhub:insider-transactions` | `/stock/insider-transactions` | `ticker`、`limit`（1–100，缺省 100） |
-| `finnhub:company-metrics` | `/stock/metric?metric=all` | `ticker` |
+- **行情**：全量美股目录、分钟与日线（周/月由日线聚合）、实时报价、外汇与加密目录/K 线。
+- **详情**：个股新闻、公司简况（免费版 + 付费版合并）、币种简况。
+- **dataset**：公司档案、财报与一致预期、股东与内部人、基金/ETF、债券、宏观、另类数据、全球公告搜索、AI Copilot 等 107 个端点。完整映射见
+  [spec](../../docs/superpowers/specs/2026-12-01-finnhub-full-surface-design.md) §2.2。
+- **动作**：`finnhub.download_filing` 把全球公告原文写到工作区 `.dsh/invest/filings/`。
+- **推送**：`trades`，`wss://ws.finnhub.io`，30 秒心跳，支持退订。
 
 ## 限制
 
-- 免费档 **60 次/分钟**。包内有一个令牌闸：额度用完时最多等 5 秒，之后抛
-  `rate-limited`。报价按代码扇出，一次 10 只就是 10 次请求。
-- **K 线是付费档端点**（免费 Key 回 403）。免费档可用目录、报价、简况、新闻与四个
-  dataset；403 会显示成「K 线要付费档」。
-- 新闻免费档只覆盖最近一年；包内只取最近 90 天。
-- 日线按拆股调整（上游口径），没有分红复权。
-- 只有美股，没有盘口、推送与执行。
+- 免费档 60 次/分钟；K 线、财报、预期、基金、债券、逐笔、AI 等端点需要付费档，403 会显示成
+  `not-covered` 并指向套餐。
+- dataset 单份载荷 ≤ 512 KiB（`finnhub:transcript` 与 `finnhub:ai-chat` 为 1 MiB）；大端点默认
+  收窄日期窗口与行数。
+- 加密目录聚合 40 家交易所、外汇 30 家；其余交易所用 `finnhub:crypto-symbols` /
+  `finnhub:forex-symbols` 单点读。
+- 新闻免费档只覆盖最近一年；财报惊人免费档最近 4 季、财报日历 1 个月。
