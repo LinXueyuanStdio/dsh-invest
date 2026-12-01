@@ -219,6 +219,25 @@ describe('installVelaExtensions', () => {
     pine?.destroy?.();
   });
 
+  it('切 cell 时 onChart 把面板改绑到新的 Vela', async () => {
+    const panel = captured.panels.find((p) => p.id === VELA_PANELS.pine)!;
+    const first = { renderer: {}, indicators: () => [{ id: 'a', title: 'A', source: 'plot(1)' }] };
+    const second = { renderer: {}, indicators: () => [{ id: 'b', title: 'B', source: 'plot(2)' }] };
+    const ctx = fakeContext().ctx as any;
+    ctx.chart = first;
+    const body = document.createElement('div');
+    const mounted = panel.mount(ctx, body, {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(Array.from(body.querySelector('select')!.options).map((one) => one.textContent))
+      .toEqual(['新建脚本', 'A']);
+
+    mounted?.onChart?.(second);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(Array.from(body.querySelector('select')!.options).map((one) => one.textContent))
+      .toEqual(['新建脚本', 'B']);
+    mounted?.destroy?.();
+  });
+
   it('Pine 面板已经打开时,再看另一条指标的源码会直接换掉编辑器', async () => {
     installVelaExtensions();
     applyCorePanels();

@@ -166,7 +166,7 @@ describe('指标与图表类型事件', () => {
     await controller.addStudy({
       id: 's1', language: 'pine', visible: true, title: 'EMA', source: 'plot(close)',
     });
-    expect(fake.addIndicator).toHaveBeenCalledWith('plot(close)', { language: 'pine' });
+    expect(fake.addIndicator).toHaveBeenCalledWith('plot(close)', { language: 'pine', id: 's1' });
     expect(onStudies).toHaveBeenLastCalledWith([
       expect.objectContaining({ id: 's1', source: 'plot(close)', language: 'pine' }),
     ]);
