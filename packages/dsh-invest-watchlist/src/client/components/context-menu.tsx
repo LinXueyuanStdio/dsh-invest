@@ -12,7 +12,22 @@
 
 import { createElement, useEffect, useLayoutEffect, useRef, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
-import type { RowAction } from '../actions.ts';
+import { Copy, FolderInput, Pin, PinOff, Trash2, type LucideIcon } from 'lucide-react';
+import type { RowAction, RowActionIcon } from '../actions.ts';
+
+/**
+ * 语义图标名 → 组件。
+ *
+ * 注入动作(第三方插件注册的行动作)没有表项:不认识的 id 猜一个图标,比没有图标
+ * 更让人误解。它们只画文字。
+ */
+const ACTION_ICONS: Readonly<Record<RowActionIcon, LucideIcon>> = {
+  remove: Trash2,
+  pin: Pin,
+  unpin: PinOff,
+  move: FolderInput,
+  copy: Copy,
+};
 
 /** 菜单 props。 */
 export interface ContextMenuProps {
@@ -131,7 +146,14 @@ export function ContextMenu(props: ContextMenuProps): ReactElement {
       void action.run();
       props.onClose();
     },
-  }, action.label);
+  },
+  action.icon === undefined ? null : createElement(ACTION_ICONS[action.icon], {
+    className: 'dsh-invest-watchlist-menu-icon',
+    size: 14,
+    strokeWidth: 1.75,
+    'aria-hidden': 'true',
+  }),
+  createElement('span', { className: 'dsh-invest-watchlist-menu-label' }, action.label));
 
   const menu = createElement('div', {
     ref: menuRef,

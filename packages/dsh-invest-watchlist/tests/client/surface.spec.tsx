@@ -2121,6 +2121,8 @@ describe('窄表面的列与横向滚动', () => {
       }
     }
 
+    // 「更多」是图标按钮,不是文字省略号。
+    expect(part(view, 'more-button')?.querySelector('svg')).not.toBeNull();
     // 「更多」只留文档动作,不再承载被折叠的控件。
     await click(part(view, 'more-button') as HTMLElement);
     const more = part(view, 'more-menu') as HTMLElement;

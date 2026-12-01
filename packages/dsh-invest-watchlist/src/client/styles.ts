@@ -174,12 +174,6 @@ const CSS = `
   animation: dsh-invest-watchlist-spin 0.9s linear infinite;
 }
 
-.dsh-invest-watchlist-glyph {
-  font-size: 14px;
-  line-height: 1;
-  letter-spacing: 0.06em;
-}
-
 @keyframes dsh-invest-watchlist-spin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
@@ -1321,7 +1315,9 @@ const CSS = `
 }
 
 .dsh-invest-watchlist-menu-item {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   width: 100%;
   padding: 5px 8px;
   color: var(--wl-text-soft);
@@ -1331,6 +1327,18 @@ const CSS = `
   text-align: left;
   font: inherit;
   cursor: pointer;
+}
+
+/* 行菜单图标:内建动作有,注入动作没有(见 context-menu.tsx)。 */
+.dsh-invest-watchlist-menu-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  opacity: 0.85;
+}
+
+.dsh-invest-watchlist-menu-label {
+  min-width: 0;
 }
 
 .dsh-invest-watchlist-menu-item:hover {
@@ -3222,8 +3230,9 @@ const CSS = `
     height: 18px;
   }
 
-  .dsh-invest-watchlist-glyph {
-    font-size: 18px;
+  .dsh-invest-watchlist-menu-icon {
+    width: 16px;
+    height: 16px;
   }
 
   .dsh-invest-watchlist-toolbar .dsh-invest-watchlist-search {

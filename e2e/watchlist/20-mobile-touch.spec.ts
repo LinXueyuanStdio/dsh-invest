@@ -78,6 +78,8 @@ test.describe('US-20 手机上的自选主表', () => {
     expect(metrics.row.h).toBeGreaterThanOrEqual(40);
     expect(metrics.pageOverflowX).toBe(0);
     expect(metrics.panelOverflowX).toBe(0);
+    // 「更多」是图标按钮,不是文字省略号。
+    await expect(page.getByTestId('more-button').locator('svg')).toHaveCount(1);
     await page.screenshot({ path: testInfo.outputPath('us20-mobile-table.png'), fullPage: true });
 
     // 长按一行 = 右键。触屏上没有 contextmenu 可用,真实手指走 CDP 触摸事件。
@@ -99,6 +101,8 @@ test.describe('US-20 手机上的自选主表', () => {
     const itemBox = await menu.locator('[role="menuitem"]').first().boundingBox();
     expect(itemBox).not.toBeNull();
     expect(itemBox!.height).toBeGreaterThanOrEqual(40);
+    // 四个内建动作都带图标。
+    await expect(menu.locator('svg.dsh-invest-watchlist-menu-icon')).toHaveCount(4);
     // 长按不该顺带把详情页压进去:菜单是这一行的动作面,不是「看详情」。
     await page.waitForTimeout(400);
     await expect(page.getByTestId('instrument-detail-page')).toHaveCount(0);
