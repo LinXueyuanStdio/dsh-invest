@@ -2755,6 +2755,16 @@ const CSS = `
   flex-wrap: wrap;
 }
 
+.dsh-invest-ext-pine-toolbar {
+  flex-wrap: nowrap;
+}
+
+.dsh-invest-ext-pine-toolbar .dsh-invest-ext-input {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
 .dsh-invest-ext-segmented {
   display: grid;
   grid-template-columns: 1fr 1fr;
