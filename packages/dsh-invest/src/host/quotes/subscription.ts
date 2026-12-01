@@ -79,7 +79,8 @@ function groupRows(
   for (const row of rows) {
     if (seen.has(row.id)) continue;
     seen.add(row.id);
-    const venue = venueOf(row.id);
+    const explicitVenue = typeof row.venue === 'string' ? row.venue.trim() : '';
+    const venue = explicitVenue !== '' ? explicitVenue : venueOf(row.id);
     if (venue === undefined) continue;
     const market = row.market ?? marketOf?.(venue, tickerOf(row.id));
     const key = `${venue}\u0000${market ?? ''}`;
@@ -160,6 +161,7 @@ function quoteOfTicker(
   supported: readonly string[],
   timestamp: number,
   now: number,
+  venue?: string,
 ): WatchlistQuote | undefined {
   const price = cells.price;
   if (price === undefined) return undefined;
@@ -186,7 +188,7 @@ function quoteOfTicker(
     ...(cells.low === undefined || !wanted.has('low') ? {} : { low: cells.low }),
     ...(Object.keys(extras).length === 0 ? {} : { cells: extras }),
     fieldAsOf: initialFieldAsOf(cells, wanted, timestamp),
-    providerId: venueOf(id) ?? '',
+    providerId: venue ?? venueOf(id) ?? '',
     asOf: timestamp,
     fetchedAt: now,
     stale: false,
@@ -325,7 +327,10 @@ export function createQuotesSubscription(options: QuotesSubscriptionOptions): Qu
   };
 
   const startTicker = async (group: Group, row: QuoteReadRow, supported: readonly string[]): Promise<void> => {
-    const ticker = tickerOf(row.id);
+    const explicitTicker = row.ticker?.trim() ?? '';
+    const ticker = explicitTicker !== '' && row.id.endsWith(`:${explicitTicker}`)
+      ? explicitTicker
+      : (explicitTicker !== '' && !row.id.includes(':') ? explicitTicker : tickerOf(row.id));
     const market = row.market ?? options.marketOf?.(group.venue, ticker);
     const parsed = market === undefined ? undefined : marketOfKey(market);
     const request: StreamRequest = {
@@ -351,7 +356,7 @@ export function createQuotesSubscription(options: QuotesSubscriptionOptions): Qu
             : now();
           const prev = states.get(row.id);
           const next = prev === undefined
-            ? quoteOfTicker(row.id, cells, supported, at, now())
+            ? quoteOfTicker(row.id, cells, supported, at, now(), group.venue)
             : mergeTicker(prev, cells, supported, at, now());
           if (next !== undefined && (prev === undefined || !sameQuote(prev, next))) {
             states.set(row.id, next);

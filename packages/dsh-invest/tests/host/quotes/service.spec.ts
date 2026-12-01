@@ -36,6 +36,34 @@ describe('QuoteService', () => {
     expect(result.quotes[0]).toMatchObject({ price: 10, prevClose: 10, pct: 0, chg: 0, asOf: 2, fetchedAt: 5 });
   });
 
+  test('行里显式给 venue 时不从 id 拆:裸 id 也能落到对应切面', async () => {
+    const batch = vi.fn(async (targets: readonly QuoteTarget[]) => ({
+      rows: [{ instrumentId: targets[0]!.instrumentId, price: 42, timestamp: 9 }],
+      asOf: 9,
+    }));
+    const service = createQuoteService({
+      facetOf: (venue) => (venue === 'binance' ? { caps: {}, quote: batch } : undefined),
+      aggregator: aggregator([]),
+      portFor: async () => port,
+      now: () => 10,
+    });
+    const result = await service.readRows([{ id: 'BTC/USDT', venue: 'binance', ticker: 'BTC/USDT', market: 'spot' }]);
+    if (!result.ok) throw new Error(`expected ok, got ${result.code}`);
+    expect(result.quotes[0]).toMatchObject({ instrumentId: 'BTC/USDT', price: 42, providerId: 'binance' });
+    const [targets] = batch.mock.calls[0]!;
+    expect(targets[0]).toMatchObject({ instrumentId: 'BTC/USDT', venue: 'binance', ticker: 'BTC/USDT', market: 'spot' });
+  });
+
+  test('只有 id 没有 venue 的裸行仍然没有源(不猜场所)', async () => {
+    const service = createQuoteService({
+      facetOf: () => ({ caps: {}, quote: async () => ({ rows: [], asOf: 1 }) }),
+      aggregator: aggregator([]),
+      portFor: async () => port,
+    });
+    const result = await service.read(['BTC/USDT']);
+    expect(result).toMatchObject({ ok: false, code: 'quote-failed' });
+  });
+
   test('批量失败时该 venue 整体回退聚合器', async () => {
     const agg = aggregator([{ instrumentId: 'a:1', price: 11, timestamp: 3 }]);
     const service = createQuoteService({

@@ -47,6 +47,32 @@ describe('createQuotesSubscription', () => {
     };
   }
 
+  test('裸 id 带显式 venue 时用 venue 建推送，不拆 id', async () => {
+    const calls: Array<{ venue: string; request: { series: { symbol: string } } }> = [];
+    const hub = {
+      async subscribe(venue: string, request: { series: { symbol: string } }) {
+        calls.push({ venue, request });
+        return { key: 'x', stop() { /* noop */ } };
+      },
+    };
+    const sub = createQuotesSubscription({
+      rows: [{ id: 'BTC/USDT', venue: 'binance' }],
+      fields: ['price'],
+      refreshSec: 5,
+      facetOf: () => undefined,
+      streamOf: () => ({ caps: { channels: ['ticker'], push: true } } as never),
+      hub: hub as never,
+      quoteService: { readRows: async (): Promise<WatchlistQuoteResult> => ({ ok: true, quotes: [QUOTE('BTC/USDT', 10)] }) },
+      schedule: (fn, ms) => { const timer = setTimeout(fn, ms); return () => clearTimeout(timer); },
+      emit: () => {},
+      error: () => {},
+    });
+    await vi.waitFor(() => { expect(calls).toHaveLength(1); });
+    expect(calls[0]?.venue).toBe('binance');
+    expect(calls[0]?.request.series.symbol).toBe('BTC/USDT');
+    sub.stop();
+  });
+
   test('ticker 帧按字段合并，并按 refreshSec 节流成全量快照', async () => {
     vi.useFakeTimers();
     const frames: Array<{ quotes: readonly WatchlistQuote[] }> = [];

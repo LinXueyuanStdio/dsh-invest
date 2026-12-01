@@ -128,18 +128,29 @@ function normalizeRows(raw: unknown): QuoteReadRow[] {
     if (rawTicker !== undefined && (typeof rawTicker !== 'string' || rawTicker.trim() === '')) {
       badArgs('rows[].ticker 必须是非空字符串');
     }
+    const rawVenue = item['venue'];
+    if (rawVenue !== undefined && (typeof rawVenue !== 'string' || rawVenue.trim() === '')) {
+      badArgs('rows[].venue 必须是非空字符串');
+    }
     const key = id.trim();
     const market = rawMarket === undefined ? undefined : rawMarket.trim();
     const ticker = rawTicker === undefined ? undefined : rawTicker.trim();
+    const venue = rawVenue === undefined ? undefined : rawVenue.trim();
     const existing = byId.get(key);
     if (existing === undefined) {
       byId.set(key, {
         id: key,
+        ...(venue === undefined ? {} : { venue }),
         ...(ticker === undefined ? {} : { ticker }),
         ...(market === undefined ? {} : { market }),
       });
     } else if (existing.market === undefined && market !== undefined) {
-      byId.set(key, { ...existing, ...(ticker === undefined ? {} : { ticker }), market });
+      byId.set(key, {
+        ...existing,
+        ...(venue === undefined ? {} : { venue }),
+        ...(ticker === undefined ? {} : { ticker }),
+        market,
+      });
     }
   }
   const rows = [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
