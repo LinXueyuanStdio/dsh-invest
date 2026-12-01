@@ -2184,7 +2184,9 @@ describe('表格样式契约', () => {
   });
 
   it('工具栏 32px 不换行;图标按钮 28×28;状态行单行省略;空详情 28px', () => {
-    const toolbarBlocks = [...WATCHLIST_CSS.matchAll(/(?:^|\n)\.dsh-invest-watchlist-toolbar \{([^}]*)\}/g)]
+    // 触屏档在样式表末尾另有一条换行规则(40px 目标放不下);这里只钉桌面那一块。
+    const desktop = WATCHLIST_CSS.slice(0, WATCHLIST_CSS.indexOf('@media (pointer: coarse)'));
+    const toolbarBlocks = [...desktop.matchAll(/(?:^|\n)\.dsh-invest-watchlist-toolbar \{([^}]*)\}/g)]
       .map((match) => match[1] ?? '');
     // 曾经有过一块没人用的旧规则(位置更靠后),它靠级联把新规则整条盖掉了。
     expect(toolbarBlocks).toHaveLength(1);
@@ -2194,8 +2196,8 @@ describe('表格样式契约', () => {
       expect(block).not.toContain('flex-wrap: wrap');
       expect(block).not.toContain('margin-left: auto');
     }
-    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-icon-button \{[^}]*width: 28px/);
-    expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-icon-button \{[^}]*height: 28px/);
+    expect(desktop).toMatch(/\.dsh-invest-watchlist-icon-button \{[^}]*width: 28px/);
+    expect(desktop).toMatch(/\.dsh-invest-watchlist-icon-button \{[^}]*height: 28px/);
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-meta \{[^}]*white-space: nowrap/);
     expect(WATCHLIST_CSS).toMatch(/\.dsh-invest-watchlist-meta \{[^}]*text-overflow: ellipsis/);
   });

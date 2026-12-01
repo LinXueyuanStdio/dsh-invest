@@ -96,6 +96,26 @@ function props(patch: Record<string, unknown> = {}) {
 }
 
 /**
+ * jsdom 没有 PointerEvent 构造器:用 Event 拼一个带 pointerType 与坐标的指针事件。
+ * @param type - 事件名。
+ * @param init - 指针类型与客户端坐标。
+ * @returns 事件。
+ */
+function pointerEvent(
+  type: string,
+  init: { pointerType?: string; x?: number; y?: number },
+): Event {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperties(event, {
+    pointerType: { value: init.pointerType ?? 'touch' },
+    pointerId: { value: 1 },
+    clientX: { value: init.x ?? 0 },
+    clientY: { value: init.y ?? 0 },
+  });
+  return event;
+}
+
+/**
  * 真字典 + 真内建列的一帧。
  *
  * 表头文本是 title thunk 在**建表时**解析出来的,所以这里必须用真字典:拿 key
@@ -688,6 +708,88 @@ describe('GridTable', () => {
     expect(onSelect).not.toHaveBeenCalled();
     view.unmount();
   });
+describe('触屏长按', () => {
+  it('按住 600ms 开行菜单;补发的 click 不再选中(菜单不会背后压进详情页)', async () => {
+    vi.useFakeTimers();
+    try {
+      const onContextMenu = vi.fn();
+      const onSelect = vi.fn();
+      const view = mount(createElement(GridTable, props({ onContextMenu, onSelect })));
+      await flush(async () => { await Promise.resolve(); });
+      const row = view.query('tr[data-row-index="0"]') as HTMLElement;
+
+      row.dispatchEvent(pointerEvent('pointerdown', { x: 40, y: 60 }));
+      vi.advanceTimersByTime(599);
+      expect(onContextMenu).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(onContextMenu).toHaveBeenCalledWith(expect.objectContaining({ id: 'i-0' }), 40, 60);
+
+      row.dispatchEvent(pointerEvent('pointerup', { x: 40, y: 60 }));
+      row.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      expect(onSelect).not.toHaveBeenCalled();
+
+      // 长按的尾巴过去之后,普通点按仍然只是「看详情」。
+      vi.advanceTimersByTime(900);
+      row.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: 'i-0' }));
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('手指一滑或提前抬起就取消:滚动列表不会弹出菜单', async () => {
+    vi.useFakeTimers();
+    try {
+      const onContextMenu = vi.fn();
+      const view = mount(createElement(GridTable, props({ onContextMenu })));
+      await flush(async () => { await Promise.resolve(); });
+      const row = view.query('tr[data-row-index="0"]') as HTMLElement;
+
+      row.dispatchEvent(pointerEvent('pointerdown', { x: 10, y: 10 }));
+      row.dispatchEvent(pointerEvent('pointermove', { x: 10, y: 30 }));
+      vi.advanceTimersByTime(1000);
+      expect(onContextMenu).not.toHaveBeenCalled();
+
+      row.dispatchEvent(pointerEvent('pointerdown', { x: 10, y: 10 }));
+      vi.advanceTimersByTime(300);
+      row.dispatchEvent(pointerEvent('pointerup', { x: 10, y: 10 }));
+      vi.advanceTimersByTime(1000);
+      expect(onContextMenu).not.toHaveBeenCalled();
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('鼠标按下不会开始长按;Android 长按后补的 contextmenu 不重复开菜单', async () => {
+    vi.useFakeTimers();
+    try {
+      const onContextMenu = vi.fn();
+      const view = mount(createElement(GridTable, props({ onContextMenu })));
+      await flush(async () => { await Promise.resolve(); });
+      const row = view.query('tr[data-row-index="0"]') as HTMLElement;
+
+      row.dispatchEvent(pointerEvent('pointerdown', { pointerType: 'mouse', x: 10, y: 10 }));
+      vi.advanceTimersByTime(1000);
+      expect(onContextMenu).not.toHaveBeenCalled();
+
+      row.dispatchEvent(pointerEvent('pointerdown', { x: 20, y: 20 }));
+      vi.advanceTimersByTime(600);
+      expect(onContextMenu).toHaveBeenCalledTimes(1);
+      const native = new MouseEvent('contextmenu', {
+        bubbles: true, cancelable: true, clientX: 20, clientY: 20,
+      });
+      row.dispatchEvent(native);
+      expect(native.defaultPrevented).toBe(true);
+      expect(onContextMenu).toHaveBeenCalledTimes(1);
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('窄面板列自适应', () => {
   const cols = allVisible('name', 'price', 'pct', 'spark', 'status', 'amount');
   const kinds = (list: readonly ResolvedColumn[]): string[] => list.map((column) => columnKind(column.contribution.id));
