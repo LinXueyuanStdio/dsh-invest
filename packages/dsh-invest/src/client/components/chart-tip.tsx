@@ -26,6 +26,8 @@ export interface ChartTipProps {
   readonly label: string;
   /** 延迟出现，避免扫过一排 tab 时气泡乱跳。 */
   readonly delayMs?: number;
+  /** 外部要求收起：右键菜单打开时，气泡不能压在菜单上。 */
+  readonly hidden?: boolean;
   readonly children: ReactElement<AnchorProps>;
 }
 
@@ -39,7 +41,7 @@ const HALF_MIN = 60;
  * @param props - 见 {@link ChartTipProps}。
  * @returns 锚点本身，外加（显示时）portal 到 body 的气泡。
  */
-export function ChartTip({ label, delayMs = 400, children }: ChartTipProps): ReactElement {
+export function ChartTip({ label, delayMs = 400, hidden = false, children }: ChartTipProps): ReactElement {
   const anchor = useRef<HTMLElement | null>(null);
   const timer = useRef<number | undefined>();
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
@@ -51,7 +53,7 @@ export function ChartTip({ label, delayMs = 400, children }: ChartTipProps): Rea
   };
 
   const show = (): void => {
-    if (timer.current !== undefined) return;
+    if (hidden || timer.current !== undefined) return;
     timer.current = window.setTimeout(() => {
       timer.current = undefined;
       const rect = anchor.current?.getBoundingClientRect();
@@ -66,6 +68,9 @@ export function ChartTip({ label, delayMs = 400, children }: ChartTipProps): Rea
   };
 
   useEffect(() => () => { window.clearTimeout(timer.current); }, []);
+  useEffect(() => {
+    if (hidden) hide();
+  }, [hidden]);
   useEffect(() => {
     if (pos === null) return undefined;
     const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape') hide(); };

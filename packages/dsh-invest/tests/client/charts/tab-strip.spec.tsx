@@ -39,6 +39,7 @@ function props(charts: ChartSummary[], active: string | null = charts[0]?.slug ?
     onClose: vi.fn(),
     onCreate: vi.fn(),
     onOpenMenu: vi.fn(),
+    onContextMenu: vi.fn(),
     menuOpen: false,
   };
 }
@@ -94,6 +95,35 @@ describe('ChartsTabStrip', () => {
     view.unmount();
   });
 
+  test('右键 tab 只回调 onContextMenu（带落点），不切换', () => {
+    const given = props([chart('a'), chart('b')]);
+    const view = mount(<ChartsTabStrip {...given} />);
+    const second = view.queryAll('[role="tab"]')[1]!;
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 34 });
+    second.dispatchEvent(event);
+    expect(given.onContextMenu).toHaveBeenCalledWith('b', { x: 120, y: 34 });
+    expect(event.defaultPrevented).toBe(true);
+    expect(given.onSelect).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  test('键盘：ContextMenu / Shift+F10 在 tab 左下角唤起同一个菜单', () => {
+    const given = props([chart('a')]);
+    const view = mount(<ChartsTabStrip {...given} />);
+    const tab = view.query('[role="tab"]')!;
+    tab.getBoundingClientRect = () => ({
+      left: 12, top: 4, width: 80, height: 40, right: 92, bottom: 44, x: 12, y: 4,
+      toJSON: () => ({}),
+    }) as DOMRect;
+    const contextKey = new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true, cancelable: true });
+    tab.dispatchEvent(contextKey);
+    expect(contextKey.defaultPrevented).toBe(true);
+    expect(given.onContextMenu).toHaveBeenLastCalledWith('a', { x: 12, y: 44 }, true);
+    tab.dispatchEvent(new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }));
+    expect(given.onContextMenu).toHaveBeenLastCalledWith('a', { x: 12, y: 44 }, true);
+    view.unmount();
+  });
+
   test('行上只有名字；ticker · 周期只进 tooltip', async () => {
     const view = mount(<ChartsTabStrip {...props([chart('a', 'BINANCE:BTCUSDT')])} />);
     // 标签右边不再摆 ticker · 周期（窄栏里最先被挤掉的那一截）。
@@ -118,6 +148,25 @@ describe('ChartsTabStrip', () => {
     expect(tip.style.top).toBe('58px');
     expect(tip.style.left).toBe('140px');
     await flush(() => { tab.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })); });
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    view.unmount();
+  });
+
+  test('右键菜单打开时收起气泡（不能让气泡压在菜单上）', async () => {
+    const given = props([chart('a', 'BINANCE:BTCUSDT')]);
+    const view = mount(<ChartsTabStrip {...given} tipHidden={false} />);
+    const tab = view.query('[role="tab"]')!;
+    tab.getBoundingClientRect = () => ({
+      left: 100, top: 10, width: 80, height: 40, right: 180, bottom: 50, x: 100, y: 10,
+      toJSON: () => ({}),
+    }) as DOMRect;
+    await flush(() => { tab.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
+    await new Promise((resolve) => { setTimeout(resolve, 450); });
+    await flush(() => {});
+    expect(document.querySelector('[role="tooltip"]')).not.toBeNull();
+
+    view.rerender(<ChartsTabStrip {...given} tipHidden />);
+    await flush(() => {});
     expect(document.querySelector('[role="tooltip"]')).toBeNull();
     view.unmount();
   });

@@ -135,6 +135,32 @@ async function deleteFromAllDialog(slug: string): Promise<void> {
   await flush(() => { document.querySelector('.dsh-invest-all-charts-confirmed')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
 }
 
+/**
+ * 右键第 index 个 tab，等宿主菜单挂上。
+ */
+async function openTabContextMenu(view: ReturnType<typeof mount>, index: number): Promise<void> {
+  const tab = view.queryAll('.dsh-invest-chart-tabs [role="tab"]')[index];
+  await flush(() => {
+    tab?.dispatchEvent(new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      clientX: 90,
+      clientY: 40,
+    }));
+  });
+}
+
+/** 点宿主菜单里文字等于 label 的那一行。 */
+async function clickMenuItem(label: string): Promise<void> {
+  const item = [...document.querySelectorAll('[role="menuitem"]')].find((one) => one.textContent === label);
+  await flush(() => { item?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+}
+
+/** 当前打开着的菜单行文字。 */
+function menuLabels(): string[] {
+  return [...document.querySelectorAll('[role="menuitem"]')].map((one) => one.textContent ?? '');
+}
+
 const servers: Array<ReturnType<typeof fakeServer>> = [];
 
 beforeEach(() => { servers.length = 0; takePendingChartActivation(); });
@@ -264,6 +290,154 @@ describe('ChartTabsPage', () => {
     await settle();
     const put = server.calls.filter((call) => call.method === 'PUT' && call.url === '/dsh-invest/charts/active').at(-1);
     expect(put?.body).toBe(JSON.stringify({ active: 'btc', open: ['btc'] }));
+    view.unmount();
+  });
+
+  test('右键 tab：宿主菜单列出动作，每一项都有图标', async () => {
+    const server = fakeServer();
+    servers.push(server);
+    mountWith(server);
+    const view = mount(createElement(ChartTabsPage, { t }));
+    await settle();
+
+    await openTabContextMenu(view, 1);
+    expect(menuLabels()).toEqual([
+      t('chartTabs.duplicateTab'),
+      t('chartTabs.close'),
+      t('chartTabs.closeOthers'),
+      t('chartTabs.closeLeft'),
+      t('chartTabs.closeRight'),
+      t('chartTabs.closeAll'),
+      t('chartTabs.delete'),
+    ]);
+    const rows = [...document.querySelectorAll('[role="menuitem"]')];
+    expect(rows.every((row) => row.querySelector('svg') !== null)).toBe(true);
+    // 落点由宿主按 anchorPoint / getAnchorRect 计算：我们要求 portal、左对齐与右键菜单面。
+    const list = document.querySelector('[role="menu"]');
+    expect(list?.getAttribute('data-portal')).toBe('true');
+    expect(list?.getAttribute('data-align')).toBe('start');
+    expect(list?.getAttribute('data-context-menu')).toBe('');
+    view.unmount();
+  });
+
+  test('关闭其它标签页：只留下被右键的那张，并成为 active', async () => {
+    const server = fakeServer();
+    servers.push(server);
+    mountWith(server);
+    const view = mount(createElement(ChartTabsPage, { t }));
+    await settle();
+
+    await openTabContextMenu(view, 1);
+    await clickMenuItem(t('chartTabs.closeOthers'));
+    await settle();
+
+    const put = server.calls.filter((call) => call.method === 'PUT' && call.url === '/dsh-invest/charts/active').at(-1);
+    expect(put?.body).toBe(JSON.stringify({ active: 'eth', open: ['eth'] }));
+    expect(view.queryAll('.dsh-invest-chart-tabs [role="tab"]').map((tab) => tab.getAttribute('data-slug'))).toEqual(['eth']);
+    view.unmount();
+  });
+
+  test('关闭左侧：只移除左侧的 tab，当前 tab 被移走时落到被右键的那张', async () => {
+    const server = fakeServer();
+    servers.push(server);
+    mountWith(server);
+    const view = mount(createElement(ChartTabsPage, { t }));
+    await settle();
+
+    await openTabContextMenu(view, 1);
+    await clickMenuItem(t('chartTabs.closeLeft'));
+    await settle();
+
+    const put = server.calls.filter((call) => call.method === 'PUT' && call.url === '/dsh-invest/charts/active').at(-1);
+    expect(put?.body).toBe(JSON.stringify({ active: 'eth', open: ['eth'] }));
+    view.unmount();
+  });
+
+  test('关闭右侧：右侧清空，当前 tab 留在原处', async () => {
+    const server = fakeServer([summary('a', 'A'), summary('b', 'B'), summary('c', 'C')]);
+    servers.push(server);
+    mountWith(server);
+    const view = mount(createElement(ChartTabsPage, { t }));
+    await settle();
+
+    await openTabContextMenu(view, 0);
+    await clickMenuItem(t('chartTabs.closeRight'));
+    await settle();
+
+    const put = server.calls.filter((call) => call.method === 'PUT' && call.url === '/dsh-invest/charts/active').at(-1);
+    expect(put?.body).toBe(JSON.stringify({ active: 'a', open: ['a'] }));
+    view.unmount();
+  });
+
+  test('全部关闭：open 清空，active 写 null', async () => {
+    const server = fakeServer();
+    servers.push(server);
+    mountWith(server);
+    const view = mount(createElement(ChartTabsPage, { t }));
+    await settle();
+
+    await openTabContextMenu(view, 0);
+    await clickMenuItem(t('chartTabs.closeAll'));
+    await settle();
+
+    const put = server.calls.filter((call) => call.method === 'PUT' && call.url === '/dsh-invest/charts/active').at(-1);
+    expect(put?.body).toBe(JSON.stringify({ active: null, open: [] }));
+    expect(view.query('.dsh-invest-chart-tabs-empty')).not.toBeNull();
+    view.unmount();
+  });
+
+  test('删除：菜单先确认，确认后才 DELETE；取消不删', async () => {
+    const server = fakeServer();
+    servers.push(server);
+    const original = server.fetchImpl;
+    const deleted: string[] = [];
+    const inner: FetchLike = async (input, init) => {
+      if ((init?.method ?? 'GET').toUpperCase() === 'DELETE') {
+        deleted.push(input);
+        return response(200, { slug: 'eth' });
+      }
+      return original(input, init);
+    };
+    mountShell(new TestCtx(), {
+      WebSocketImpl: SilentSocket as unknown as new (url: string) => WebSocketLike,
+      fetchImpl: inner,
+    });
+    const view = mount(createElement(ChartTabsPage, { t }));
+    await settle();
+
+    await openTabContextMenu(view, 1);
+    await clickMenuItem(t('chartTabs.delete'));
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(deleted).toEqual([]);
+    const cancel = [...document.querySelectorAll('[role="dialog"] button')]
+      .find((button) => button.textContent === t('chartTabs.deleteCancel'));
+    await flush(() => { cancel?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(deleted).toEqual([]);
+
+    await openTabContextMenu(view, 1);
+    await clickMenuItem(t('chartTabs.delete'));
+    const confirm = [...document.querySelectorAll('[role="dialog"] button')]
+      .find((button) => button.textContent === t('chartTabs.deleteYes'));
+    await flush(() => { confirm?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await settle();
+    expect(deleted).toEqual(['/dsh-invest/charts/eth']);
+    view.unmount();
+  });
+
+  test('键盘唤起右键菜单：ContextMenu 键在 tab 上开出同一份菜单', async () => {
+    const server = fakeServer();
+    servers.push(server);
+    mountWith(server);
+    const view = mount(createElement(ChartTabsPage, { t }));
+    await settle();
+
+    const tab = view.queryAll('.dsh-invest-chart-tabs [role="tab"]')[0]!;
+    await flush(() => {
+      tab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true, cancelable: true }));
+    });
+    expect(menuLabels()).toContain(t('chartTabs.close'));
+    expect(menuLabels()).toContain(t('chartTabs.delete'));
     view.unmount();
   });
 

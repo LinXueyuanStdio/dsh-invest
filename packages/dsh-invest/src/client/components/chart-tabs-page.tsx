@@ -9,7 +9,8 @@
  * @module dsh-invest/client/components/chart-tabs-page
  */
 
-import { Settings as SettingsIcon } from 'lucide-react';
+import { Copy, PanelLeftClose, PanelRightClose, Settings as SettingsIcon, Trash2, X, XCircle, XSquare } from 'lucide-react';
+import { Button, Menu, Modal, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { openedCharts, type ChartsList } from '../../shared/charts.ts';
 import { describeError } from '../../shared/errors.ts';
@@ -62,6 +63,24 @@ export async function switchToChart(deps: SwitchDeps, slug: string): Promise<voi
 /** 默认的 flush 等待上限（与页面卸载路径一致）。 */
 const FLUSH_TIMEOUT_MS = 1000;
 
+/** 右键菜单的落点与来源。 */
+interface TabMenuState {
+  readonly slug: string;
+  readonly point: { readonly x: number; readonly y: number };
+  /** 键盘唤起：菜单拿初始焦点，关闭/选中后把焦点还给 tab。 */
+  readonly keyboard: boolean;
+}
+
+/**
+ * 宿主 0.2.2 起用 `anchorPoint` 按点定位（CSS anchor），右键菜单还要 `contextual`；
+ * 本地锁住的 0.2.0 类型面还只有 `getAnchorRect`。新字段按当前宿主的形状补上，
+ * 旧宿主会忽略未知 props。
+ */
+interface PointMenuOptions {
+  readonly anchorPoint: { readonly x: number; readonly y: number };
+  readonly contextual: true;
+}
+
 /** 标签页宿主。 */
 export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
   const { t } = props;
@@ -69,6 +88,8 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [tabMenu, setTabMenu] = useState<TabMenuState | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [allOpen, setAllOpen] = useState(false);
   const flushRef = useRef<(() => Promise<void>) | undefined>(undefined);
@@ -110,6 +131,7 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
   const active = list?.active !== null && list?.active !== undefined && open.includes(list.active)
     ? list.active
     : open[0] ?? null;
+  const openCharts = list === null ? [] : openedCharts(list);
 
   /** 把 open/active 写回宿主；界面已经先动了，索引丢一次只影响下次打开。 */
   const persist = useCallback(async (nextActive: string | null, nextOpen: string[]): Promise<void> => {
@@ -271,6 +293,126 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
     }
   }, [reload]);
 
+  /**
+   * 批量关闭：`keep` 决定留下哪些，`fallback` 是当前 tab 也被关掉时的落点。
+   * 只写索引，不碰文件 —— 与 `×` 的语义相同（关 tab ≠ 删图）。
+   */
+  const closeTabs = (keep: (slug: string, index: number) => boolean, fallback: string | null): void => {
+    const nextOpen = open.filter(keep);
+    const removed = open.filter((slug) => !nextOpen.includes(slug));
+    const nextActive = active !== null && !removed.includes(active) && nextOpen.includes(active)
+      ? active
+      : fallback !== null && nextOpen.includes(fallback)
+        ? fallback
+        : nextOpen[0] ?? null;
+    void persist(nextActive, nextOpen);
+  };
+
+  const openTabMenu = (
+    slug: string,
+    point: { readonly x: number; readonly y: number },
+    keyboard = false,
+  ): void => {
+    setTabMenu({ slug, point, keyboard });
+  };
+
+  /**
+   * 菜单关掉后把焦点还给 tab：优先给指定那张，它刚被关掉就给新的当前 tab。
+   * 等一拍再找，让「关闭」那批状态先落进 DOM。
+   */
+  const focusTab = (slug?: string): void => {
+    setTimeout(() => {
+      const known = slug === undefined
+        ? null
+        : document.querySelector<HTMLElement>(`.dsh-invest-chart-tabs [role="tab"][data-slug="${slug}"]`);
+      (known ?? document.querySelector<HTMLElement>('.dsh-invest-chart-tabs [role="tab"][aria-selected="true"]'))?.focus();
+    }, 0);
+  };
+
+  const closeTabMenu = (): void => {
+    if (tabMenu?.keyboard === true) focusTab(tabMenu.slug);
+    setTabMenu(null);
+  };
+
+  const tabMenuItems = (slug: string): MenuEntry[] => {
+    const index = open.indexOf(slug);
+    const chart = openCharts.find((one) => one.slug === slug);
+    return [
+      {
+        id: 'duplicate',
+        label: t('chartTabs.duplicateTab'),
+        icon: <Copy size={14} aria-hidden="true" />,
+        ...(chart?.broken === undefined ? {} : { disabled: true }),
+      },
+      { type: 'separator', id: 'tab-menu-separator-1' },
+      { id: 'close', label: t('chartTabs.close'), icon: <X size={14} aria-hidden="true" /> },
+      {
+        id: 'close-others',
+        label: t('chartTabs.closeOthers'),
+        icon: <XSquare size={14} aria-hidden="true" />,
+        disabled: open.length <= 1,
+      },
+      {
+        id: 'close-left',
+        label: t('chartTabs.closeLeft'),
+        icon: <PanelLeftClose size={14} aria-hidden="true" />,
+        disabled: index <= 0,
+      },
+      {
+        id: 'close-right',
+        label: t('chartTabs.closeRight'),
+        icon: <PanelRightClose size={14} aria-hidden="true" />,
+        disabled: index < 0 || index >= open.length - 1,
+      },
+      { id: 'close-all', label: t('chartTabs.closeAll'), icon: <XCircle size={14} aria-hidden="true" /> },
+      { type: 'separator', id: 'tab-menu-separator-2' },
+      { id: 'delete', label: t('chartTabs.delete'), icon: <Trash2 size={14} aria-hidden="true" />, danger: true },
+    ];
+  };
+
+  const onTabMenuSelect = (id: string): void => {
+    const state = tabMenu;
+    setTabMenu(null);
+    if (state === null) return;
+    // 宿主 Menu 的锚点是这个右键菜单的落点，没有可回焦的按钮；焦点还给 tab。
+    if (id === 'duplicate') {
+      focusTab(state.slug);
+      void duplicateChart(state.slug);
+      return;
+    }
+    if (id === 'close') {
+      focusTab();
+      onClose(state.slug);
+      return;
+    }
+    if (id === 'close-others') {
+      focusTab();
+      closeTabs((one) => one === state.slug, state.slug);
+      return;
+    }
+    if (id === 'close-left') {
+      focusTab();
+      const at = open.indexOf(state.slug);
+      if (at > 0) closeTabs((_one, index) => index >= at, state.slug);
+      return;
+    }
+    if (id === 'close-right') {
+      focusTab();
+      const at = open.indexOf(state.slug);
+      if (at >= 0 && at < open.length - 1) closeTabs((_one, index) => index <= at, state.slug);
+      return;
+    }
+    if (id === 'close-all') {
+      focusTab();
+      closeTabs(() => false, null);
+      return;
+    }
+    if (id === 'delete') {
+      // 焦点交给确认弹窗，别再抢回 tab。
+      setDeleting(state.slug);
+    }
+  };
+
   if (error !== null) {
     return (
       <div className="dsh-invest-chart-tabs-page">
@@ -296,8 +438,6 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
     );
   }
 
-  const openCharts = openedCharts(list);
-
   return (
     <div className="dsh-invest-chart-tabs-page">
       <div className="dsh-invest-chart-tabs-header">
@@ -310,6 +450,8 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
           onClose={onClose}
           onCreate={() => { void onCreate(); }}
           onOpenMenu={() => setMenuOpen((value) => !value)}
+          onContextMenu={openTabMenu}
+          tipHidden={tabMenu !== null}
         />
         <button
           type="button"
@@ -321,6 +463,20 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
           <SettingsIcon size={15} strokeWidth={1.8} aria-hidden="true" />
         </button>
       </div>
+      {tabMenu === null ? null : (
+        <Menu
+          {...({ anchorPoint: tabMenu.point, contextual: true } satisfies PointMenuOptions)}
+          open
+          portal
+          align="start"
+          autoFocus={tabMenu.keyboard}
+          items={tabMenuItems(tabMenu.slug)}
+          getAnchorRect={() => new DOMRect(tabMenu.point.x, tabMenu.point.y, 0, 0)}
+          onSelect={onTabMenuSelect}
+          onClose={closeTabMenu}
+          anchor={<span />}
+        />
+      )}
       {menuOpen ? (
         <ChartsMenu
           t={t}
@@ -362,6 +518,30 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
           onImported={(slug) => { setImportOpen(false); void reload().then(() => activate(slug)); }}
         />
       ) : null}
+      <Modal
+        open={deleting !== null}
+        title={t('chartTabs.delete')}
+        description={t('chartTabs.deleteConfirm')}
+        closeLabel={t('chartTabs.deleteCancel')}
+        onClose={() => setDeleting(null)}
+        footer={(
+          <>
+            <Button variant="ghost" onClick={() => setDeleting(null)}>
+              {t('chartTabs.deleteCancel')}
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                const slug = deleting;
+                setDeleting(null);
+                if (slug !== null) void deleteChart(slug);
+              }}
+            >
+              {t('chartTabs.deleteYes')}
+            </Button>
+          </>
+        )}
+      />
       {notice === null ? null : (
         <div className="dsh-invest-chart-tabs-notice" role="status">{notice}</div>
       )}
