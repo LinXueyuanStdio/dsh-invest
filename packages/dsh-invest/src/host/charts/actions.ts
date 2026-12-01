@@ -35,7 +35,13 @@ import {
 } from '../../shared/actions.ts';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
 import { projectOutput, type ChartProjection } from '../../shared/chart-projection.ts';
-import type { ChartDocument, ChartInstrument, Study } from '../../shared/document.ts';
+import type {
+  ChartDocument,
+  ChartInstrument,
+  Drawing,
+  DrawingPoint,
+  Study,
+} from '../../shared/document.ts';
 import type { IndicatorBar, IndicatorOutput, IndicatorEngine } from '../../shared/indicator/engine.ts';
 import type { IndicatorEngineRegistry } from '../../shared/indicator/registry.ts';
 import { describeError } from '../../shared/errors.ts';
@@ -56,6 +62,34 @@ const CHART_ARG = {
   type: 'string',
   description: '图的 slug;省略 = 当前图(索引里的 active)',
 } as const;
+
+/** 画线锚点:时间取 `chart.bars` 的 time,价格用原始价。 */
+const DRAWING_POINT_ARGS = {
+  type: 'object',
+  required: ['time', 'price'],
+  properties: {
+    time: { type: 'integer', description: 'bar 时间(epoch 毫秒,取 chart.bars 的 time)' },
+    price: { type: 'number' },
+  },
+} as const;
+
+/** 一条画线的锚点;需要几个由 Vela 的图形类型决定。 */
+const DRAWING_POINTS_ARGS = {
+  type: 'array',
+  minItems: 1,
+  maxItems: 6,
+  items: DRAWING_POINT_ARGS,
+} as const;
+
+/** 画线 id。 */
+const DRAWING_ID_ARGS = {
+  type: 'string',
+  description: 'chart.add_drawing 返回的 id',
+} as const;
+
+/** `chart.bars` 缺省与上限:画线找锚点用不了更多。 */
+const BARS_DEFAULT = 200;
+const BARS_MAX = 1000;
 
 /** 动作依赖。 */
 export interface ChartActionDeps {
@@ -105,6 +139,65 @@ function optionalInteger(args: unknown, key: string, min: number, max: number): 
     throw codedError('bad-args', `参数 ${key} 必须是 ${min}..${max} 的整数`);
   }
   return value;
+}
+
+/** 普通对象(不是数组、不是 null)。 */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * 读画线锚点。
+ *
+ * 宿主不认识 Vela 的图形类型,所以只校验「坐标本身能被画出来」:time 是整数毫秒、
+ * price 是正数。锚点个数按 1–6 放行,具体要几个由客户端的图形类型决定。
+ * @param args - 动作参数。
+ * @returns 锚点数组。
+ */
+function readDrawingPoints(args: unknown): DrawingPoint[] {
+  const raw = isRecord(args) ? args.points : undefined;
+  if (!Array.isArray(raw) || raw.length === 0) {
+    throw codedError('bad-args', '参数 points 必须是至少 1 个锚点的数组');
+  }
+  if (raw.length > 6) {
+    throw codedError('bad-args', '参数 points 至多 6 个锚点');
+  }
+  return raw.map((point, index) => {
+    if (!isRecord(point)) {
+      throw codedError('bad-args', `锚点 ${index} 必须是 {time, price}`);
+    }
+    const { time, price } = point;
+    if (typeof time !== 'number' || !Number.isInteger(time) || time < 0) {
+      throw codedError('bad-args', `锚点 ${index} 的 time 必须是 epoch 毫秒整数`);
+    }
+    if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0) {
+      throw codedError('bad-args', `锚点 ${index} 的 price 必须是正数`);
+    }
+    return { time, price };
+  });
+}
+
+/**
+ * 读画线标注;空串表示摘掉。
+ * @param args - 动作参数。
+ * @param key - 字段名。
+ * @returns 文本、null(摘掉)或 undefined(没给)。
+ */
+function optionalLabel(args: unknown, key: string): string | null | undefined {
+  if (!isRecord(args) || !Object.hasOwn(args, key)) return undefined;
+  const value = args[key];
+  if (typeof value !== 'string') {
+    throw codedError('bad-args', `参数 ${key} 必须是字符串`);
+  }
+  return value.trim() === '' ? null : value;
+}
+
+/** 一条新画线的 id;同一份文档里不重名。 */
+function newDrawingId(revision: number, drawings: readonly Drawing[]): string {
+  const used = new Set(drawings.map((drawing) => drawing.id));
+  let index = drawings.length;
+  while (used.has(`dw_${revision}_${index}`)) index += 1;
+  return `dw_${revision}_${index}`;
 }
 
 /**
@@ -227,6 +320,34 @@ async function commitChart(
 }
 
 /**
+ * 改 drawings 的读—改—写:撞车时重读一次再做。
+ *
+ * 整块替换 `drawings[]` 意味着 patch 依赖刚读到的那一份,所以撞车不能拿旧快照重提;
+ * 重读后由 `build` 重新算一遍(追加、改某条、删某条都适用)。中途失败就如实回
+ * `stale-revision`。
+ * @param store - 文档存储。
+ * @param build - 从当前文档算出新的 drawings 与要返回的值。
+ * @returns 新 revision 与 build 的值。
+ */
+async function commitDrawings<T>(
+  store: DocumentStore,
+  build: (doc: ChartDocument) => { drawings: Drawing[]; value: T },
+): Promise<{ revision: number; value: T }> {
+  for (let attempt = 0; ; attempt += 1) {
+    const loaded = await loadChart(store);
+    const { drawings, value } = build(loaded.doc);
+    try {
+      const revision = await commitOnce(store, { drawings }, loaded.doc.revision);
+      return { revision, value };
+    } catch (error) {
+      const code = (error as { code?: unknown }).code;
+      if (code === 'stale-revision' && attempt === 0) continue;
+      throw error;
+    }
+  }
+}
+
+/**
  * 动作入参里的 `VENUE[:MARKET]:TICKER` → 结构化标的。
  *
  * 动作参数是**外部输入**（agent 手写），所以在这里拆一次；之后全走结构化字段。
@@ -246,12 +367,14 @@ export function instrumentOfActionSymbol(symbol: string): ChartInstrument | unde
  * @param deps - 动作依赖。
  * @param context - 调用方上下文。
  * @param doc - 图表文档(标的与周期)。
+ * @param limit - 取多少根;缺省按脚本暖启动的量。
  * @returns bars(与引擎的输入同形)。
  */
 async function loadBars(
   deps: ChartActionDeps,
   context: ActionRunContext,
   doc: ChartDocument,
+  limit: number = SCRIPT_BARS,
 ): Promise<{ bars: IndicatorBar[]; venue: string; ticker: string }> {
   const instrument = doc.instrument;
   let feed: HostFeed;
@@ -267,7 +390,7 @@ async function loadBars(
       ...(instrument.market === undefined ? {} : { market: instrument.market }),
       ...(instrument.type === undefined ? {} : { type: instrument.type }),
       timeframe: doc.timeframe,
-      limit: SCRIPT_BARS,
+      limit,
     });
     return {
       venue: instrument.venue,
@@ -436,6 +559,161 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
       },
     },
     {
+      name: 'chart.bars',
+      side: 'host',
+      class: 'headless',
+      title: '读最近 N 根 K 线(画线找锚点用)',
+      args: {
+        type: 'object',
+        properties: {
+          chart: CHART_ARG,
+          limit: {
+            type: 'integer',
+            minimum: 1,
+            maximum: BARS_MAX,
+            description: `根数,缺省 ${BARS_DEFAULT}`,
+          },
+        },
+      },
+      idempotency: 'pure',
+      async run(args, context) {
+        const limit = optionalInteger(args, 'limit', 1, BARS_MAX) ?? BARS_DEFAULT;
+        const store = await deps.charts(context ?? {});
+        const target = await targetOf(store, optionalText(args, 'chart'));
+        const loaded = await loadChart(target.store);
+        const { bars } = await loadBars(deps, context ?? {}, loaded.doc, limit);
+        return {
+          chart: target.slug,
+          instrument: loaded.doc.instrument,
+          symbol: loaded.doc.symbol,
+          timeframe: loaded.doc.timeframe,
+          count: bars.length,
+          bars,
+        };
+      },
+    },
+    {
+      name: 'chart.add_drawing',
+      side: 'host',
+      class: 'display',
+      displayAt: 'chart',
+      title: '加一条画线并保存(后台可执行;用户打开图表页即可看到)',
+      args: {
+        type: 'object',
+        required: ['type', 'points'],
+        properties: {
+          chart: CHART_ARG,
+          type: {
+            type: 'string',
+            description: 'Vela 图形类型:trendline / hline / hray / text / parallelchannel / box 等',
+          },
+          points: DRAWING_POINTS_ARGS,
+          label: { type: 'string', description: '标注文字(text 图形的内容)' },
+          color: { type: 'string', description: '线色,如 #2962ff' },
+        },
+      },
+      idempotency: 'mutable',
+      async run(args, context) {
+        const type = requiredText(args, 'type');
+        const points = readDrawingPoints(args);
+        const label = optionalLabel(args, 'label');
+        const color = optionalText(args, 'color');
+        const store = await deps.charts(context ?? {});
+        const target = await targetOf(store, optionalText(args, 'chart'));
+        const { revision, value: drawing } = await commitDrawings(target.store, (doc) => {
+          const drawing: Drawing = {
+            id: newDrawingId(doc.revision, doc.drawings),
+            type,
+            points,
+            ...(label === null || label === undefined ? {} : { label }),
+            ...(color === undefined ? {} : { style: { color } }),
+          };
+          return { drawings: [...doc.drawings, drawing], value: drawing };
+        });
+        return { chart: target.slug, revision, drawing };
+      },
+    },
+    {
+      name: 'chart.update_drawing',
+      side: 'host',
+      class: 'display',
+      displayAt: 'chart',
+      title: '改一条画线的锚点/标注/颜色(后台可执行;用户打开图表页即可看到)',
+      args: {
+        type: 'object',
+        required: ['id'],
+        properties: {
+          chart: CHART_ARG,
+          id: DRAWING_ID_ARGS,
+          points: DRAWING_POINTS_ARGS,
+          label: { type: 'string', description: '新的标注文字;空串表示摘掉' },
+          color: { type: 'string', description: '新的线色,如 #2962ff' },
+        },
+      },
+      idempotency: 'mutable',
+      async run(args, context) {
+        const id = requiredText(args, 'id');
+        const points = isRecord(args) && Object.hasOwn(args, 'points') ? readDrawingPoints(args) : undefined;
+        const label = optionalLabel(args, 'label');
+        const color = optionalText(args, 'color');
+        if (points === undefined && label === undefined && color === undefined) {
+          throw codedError('bad-args', '至少给出 points / label / color 之一');
+        }
+        const store = await deps.charts(context ?? {});
+        const target = await targetOf(store, optionalText(args, 'chart'));
+        const { revision, value: drawing } = await commitDrawings(target.store, (doc) => {
+          const index = doc.drawings.findIndex((one) => one.id === id);
+          if (index < 0) {
+            const available = doc.drawings.map((one) => one.id);
+            throw codedError(
+              'bad-args',
+              `没有这条画线:${id}(可用:${available.length === 0 ? '无' : available.join(', ')})`,
+            );
+          }
+          const next: Drawing = { ...doc.drawings[index]!, points: points ?? doc.drawings[index]!.points };
+          if (label === null) delete next.label;
+          else if (label !== undefined) next.label = label;
+          if (color !== undefined) next.style = { ...next.style, color };
+          const drawings = [...doc.drawings];
+          drawings[index] = next;
+          return { drawings, value: next };
+        });
+        return { chart: target.slug, revision, drawing };
+      },
+    },
+    {
+      name: 'chart.remove_drawing',
+      side: 'host',
+      class: 'display',
+      displayAt: 'chart',
+      title: '删一条画线(后台可执行;用户打开图表页即可看到)',
+      args: {
+        type: 'object',
+        required: ['id'],
+        properties: {
+          chart: CHART_ARG,
+          id: DRAWING_ID_ARGS,
+        },
+      },
+      idempotency: 'mutable',
+      async run(args, context) {
+        const id = requiredText(args, 'id');
+        const store = await deps.charts(context ?? {});
+        const target = await targetOf(store, optionalText(args, 'chart'));
+        const { revision } = await commitDrawings(target.store, (doc) => {
+          if (!doc.drawings.some((one) => one.id === id)) {
+            const available = doc.drawings.map((one) => one.id);
+            throw codedError(
+              'bad-args',
+              `没有这条画线:${id}(可用:${available.length === 0 ? '无' : available.join(', ')})`,
+            );
+          }
+          return { drawings: doc.drawings.filter((one) => one.id !== id), value: undefined };
+        });
+        return { chart: target.slug, revision, removed: id };
+      },
+    },
+    {
       name: 'chart.run_script',
       side: 'host',
       class: 'headless',
@@ -532,7 +810,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
   ];
 
   const disposers = [
-    deps.registry.describe('chart', '图表:chart.*;读/写 chart.json 与 Pine 脚本,chart.screenshot 需要画着本会话的页面。'),
+    deps.registry.describe('chart', '图表:chart.*;读/写 chart.json(含画线)与 Pine 脚本,chart.screenshot 需要画着本会话的页面。'),
     ...actions.map((action) => deps.registry.register(action)),
   ];
   return () => {
