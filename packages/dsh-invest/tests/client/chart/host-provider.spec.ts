@@ -444,13 +444,20 @@ describe('getSymbolInfo / resolveSymbolIcon / getCalendar / configure', () => {
     });
   });
 
-  it('getSymbolInfo:文档标的的市场段不当作 venue ticker 发出去', async () => {
+  it('getSymbolInfo:按 venue 声明的市场键拆 ticker，市场显式随请求传', async () => {
+    registerHostVenue({
+      id: 'tencent-qualified-test',
+      timeframes: ['D', 'W', 'M'],
+      maxLimit: 0,
+      markets: ['stock', 'etf'],
+    });
     const { fetchImpl, calls } = stubFetch({
       body: { ticker: '000002', description: '万  科Ａ', type: 'stock', mintick: 0.01 },
     });
     const info = await createHostProvider('tencent-qualified-test', fetchImpl).getSymbolInfo!('stock:000002');
     const url = new URL(calls[0]?.url ?? '', 'http://localhost');
     expect(url.searchParams.get('ticker')).toBe('000002');
+    expect(url.searchParams.get('market')).toBe('stock');
     expect(info).toMatchObject({
       ticker: '000002',
       tickerid: 'tencent-qualified-test:000002',
@@ -460,10 +467,17 @@ describe('getSymbolInfo / resolveSymbolIcon / getCalendar / configure', () => {
   });
 
   it('getSymbolInfo:交易对自带的冒号不算市场段', async () => {
+    registerHostVenue({
+      id: 'ccxt-test',
+      timeframes: ['60'],
+      maxLimit: 0,
+      markets: ['spot'],
+    });
     const { fetchImpl, calls } = stubFetch({ body: { ticker: 'BTC/USDT:USDT', type: 'crypto' } });
     await createHostProvider('ccxt-test', fetchImpl).getSymbolInfo!('BTC/USDT:USDT');
     const url = new URL(calls[0]?.url ?? '', 'http://localhost');
     expect(url.searchParams.get('ticker')).toBe('BTC/USDT:USDT');
+    expect(url.searchParams.get('market')).toBeNull();
   });
 
   it('getSymbolInfo:预测市场没有成交量；周期表按 venue 声明排好序', async () => {

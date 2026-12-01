@@ -68,6 +68,26 @@ describe('Router 的 unary 面', () => {
       .toMatchObject({ ok: true, data: { windows: [[1, 2]] } });
   });
 
+  it('symbolInfo：ticker 带声明的市场前缀时剥掉，市场显式传给行情面', async () => {
+    const calls: Array<{ venue: string; ticker: string; market?: string }> = [];
+    const fake = {
+      venues: [{ id: 'tencent', markets: ['stock', 'etf'] }],
+      symbolInfo: async (venue: string, ticker: string, market?: string) => {
+        calls.push({ venue, ticker, ...(market === undefined ? {} : { market }) });
+        return { ticker, ...(market === undefined ? {} : { market }) };
+      },
+    } as unknown as HostFeed;
+    const router = createInvestRouter({ directory: directory(), feed: fake });
+    await expect(router.symbolInfo({ venue: 'tencent', ticker: 'stock:000002' }))
+      .resolves.toMatchObject({ ok: true, data: { ticker: '000002', market: 'stock' } });
+    await expect(router.symbolInfo({ venue: 'tencent', ticker: '000002', market: 'etf' }))
+      .resolves.toMatchObject({ ok: true, data: { ticker: '000002', market: 'etf' } });
+    expect(calls).toEqual([
+      { venue: 'tencent', ticker: '000002', market: 'stock' },
+      { venue: 'tencent', ticker: '000002', market: 'etf' },
+    ]);
+  });
+
   it('缺能力时回 not-covered，不当成 upstream-error', async () => {
     const router = createInvestRouter({ directory: directory(), feed: feed(async () => ({ bars: [BAR], asOf: 1 })) });
     expect(await router.tickers({ venue: 'sse' })).toMatchObject({ ok: false, code: 'not-covered' });
