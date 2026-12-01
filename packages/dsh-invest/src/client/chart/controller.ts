@@ -131,6 +131,10 @@ export interface ChartController {
   runScript(source: string, opts?: { last?: number }): Promise<IndicatorOutput>;
   /** 把脚本指标挂到图上。 */
   addStudy(study: Study): Promise<void>;
+  /** 换掉一条脚本指标的源码;同一行原地重跑。 */
+  updateStudySource(id: string, source: string): Promise<void>;
+  /** 按画布上的 handle id 摘掉一条指标;不存在时是空操作。 */
+  removeStudy(id: string): Promise<void>;
   /** 订阅画线变化;返回取消订阅。 */
   onDrawingsChange(callback: (drawings: Drawing[]) => void): () => void;
   /** 当前画线。 */

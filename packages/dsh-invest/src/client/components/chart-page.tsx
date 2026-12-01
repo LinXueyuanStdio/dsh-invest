@@ -224,11 +224,11 @@ function drawingsOfWorkspace(
 }
 
 /**
- * 把根文档里的脚本指标补到图上。
+ * 让画布上的脚本指标与文档一致:补缺、换源码、删掉文档里已经没有的。
  *
- * 为什么按**标题**去重而不是 id:直连 `chart.addIndicator` 的 handle id 是 Vela 自己
- * 发的,文档里的 id 是宿主写的,两者从来对不上。标题+源码才是同一个指标的稳定身份,
- * 而这里只关心「这条画了没有」。
+ * 身份用**标题**:直连 `chart.addIndicator` 的 handle id 是 Vela 自己发的,文档 id
+ * 是宿主写的,两者从来对不上。标题相同、源码不同就是「同一个指标换了脚本」,要
+ * 摘掉旧的再挂新的;只按标题去重会让宿主改过的脚本永远停在旧版本。
  *
  * 跳过原生指标:它们由 workspace 的 native ledger 恢复,补一遍会多出一个。
  * @param target - 当前控制器。
@@ -238,13 +238,24 @@ async function applyDocumentStudies(
   target: ChartController,
   studies: readonly Study[],
 ): Promise<void> {
-  const present = new Set((target.getState().studies ?? []).map((study) => study.title));
-  for (const study of studies) {
-    if (study.nativeType !== undefined && study.nativeType !== '') continue;
-    if (study.source === undefined || study.source === '') continue;
-    if (present.has(study.title)) continue;
-    present.add(study.title);
-    await target.addStudy(study);
+  const wanted = studies.filter((study): study is Study & { source: string } =>
+    (study.nativeType === undefined || study.nativeType === '')
+    && study.source !== undefined && study.source !== '');
+  const current = (target.getState().studies ?? []).filter((study) =>
+    study.nativeType === undefined || study.nativeType === '');
+  const byTitle = new Map(current.map((study) => [study.title, study]));
+  const wantedTitles = new Set(wanted.map((study) => study.title));
+  for (const study of current) {
+    if (!wantedTitles.has(study.title)) await target.removeStudy(study.id);
+  }
+  for (const study of wanted) {
+    const present = byTitle.get(study.title);
+    if (present === undefined) {
+      await target.addStudy(study);
+      continue;
+    }
+    if (present.source === study.source) continue;
+    await target.updateStudySource(present.id, study.source);
   }
 }
 

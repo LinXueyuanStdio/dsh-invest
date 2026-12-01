@@ -28,6 +28,8 @@ export interface FakeControllerCalls {
   readonly ensureProviders: string[][];
   readonly runScript: Array<{ source: string; opts?: { last?: number } }>;
   readonly addStudy: Study[];
+  readonly removeStudy: string[];
+  readonly updateStudySource: Array<[string, string]>;
   readonly setDrawings: Drawing[][];
   screenshot: number;
   retry: number;
@@ -106,6 +108,8 @@ export function createFakeController(initial: FakeControllerOptions = {}): FakeC
     ensureProviders: [],
     runScript: [],
     addStudy: [],
+    removeStudy: [],
+    updateStudySource: [],
     setDrawings: [],
     screenshot: 0,
     retry: 0,
@@ -167,6 +171,17 @@ export function createFakeController(initial: FakeControllerOptions = {}): FakeC
       calls.addStudy.push(study);
       if (initial.errors?.addStudy !== undefined) throw initial.errors.addStudy;
       state.studies = [...(state.studies ?? []), study];
+    },
+
+    async updateStudySource(id, source) {
+      calls.updateStudySource.push([id, source]);
+      state.studies = (state.studies ?? []).map((study) =>
+        study.id === id ? { ...study, source } : study);
+    },
+
+    async removeStudy(id) {
+      calls.removeStudy.push(id);
+      state.studies = (state.studies ?? []).filter((study) => study.id !== id);
     },
 
     onDrawingsChange(callback) {

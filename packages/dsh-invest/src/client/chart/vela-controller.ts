@@ -1801,6 +1801,17 @@ export function createVelaController(
       addStudyTo(currentCell().chart, study);
     },
 
+    async updateStudySource(id, source) {
+      const handle = currentCell().chart.indicators().find((one) => one.id === id);
+      if (handle === undefined) return;
+      await handle.updateCode(source);
+    },
+
+    async removeStudy(id) {
+      const handle = currentCell().chart.indicators().find((one) => one.id === id);
+      if (handle !== undefined) handle.remove();
+    },
+
     onDrawingsChange(callback) {
       return watchDrawings(callback);
     },

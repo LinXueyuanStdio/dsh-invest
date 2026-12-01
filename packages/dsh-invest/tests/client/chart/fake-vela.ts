@@ -29,6 +29,8 @@ export interface FakeVelaCalls {
   retry: number;
   readonly setDrawings: Drawing[][];
   readonly addStudy: Study[];
+  readonly removeStudy: string[];
+  readonly updateStudySource: Array<[string, string]>;
   readonly ensureProviders: string[][];
   replayStart: number;
   replayStep: number;
@@ -113,6 +115,8 @@ function makeController(
     retry: 0,
     setDrawings: [],
     addStudy: [],
+    removeStudy: [],
+    updateStudySource: [],
     ensureProviders: [],
     replayStart: 0,
     replayStep: 0,
@@ -179,6 +183,17 @@ function makeController(
        * 跟着记,否则"同一条指标别画两遍"这条纪律在测试里永远不会被触发。
        */
       state.studies = [...(state.studies ?? []), study];
+    },
+
+    async updateStudySource(id, source) {
+      calls.updateStudySource.push([id, source]);
+      state.studies = (state.studies ?? []).map((study) =>
+        study.id === id ? { ...study, source } : study);
+    },
+
+    async removeStudy(id) {
+      calls.removeStudy.push(id);
+      state.studies = (state.studies ?? []).filter((study) => study.id !== id);
     },
 
     onDrawingsChange(callback) {
