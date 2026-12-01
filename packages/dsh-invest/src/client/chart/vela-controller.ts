@@ -59,18 +59,21 @@ import { createHostProvider, hostVenueIsPrediction, type HostProvider } from './
 import { defaultChartTimezone } from './timezone.ts';
 import { setPredictionAxis, venueOfChartSymbol } from './prediction.ts';
 import { loadPredictionRows } from './prediction-data.ts';
-import { lastProbabilityOf, predictionGroupOf, tickerOfChartSymbol } from './prediction-view.ts';
+import { loadPredictionProfile } from './prediction-meta.ts';
+import { lastProbabilityOf, PREDICTION_MAX_OUTCOMES, predictionGroupOf, tickerOfChartSymbol } from './prediction-view.ts';
 import { PREDICTION_PANEL_ID, predictionPanelAction } from './prediction-panel.ts';
 import {
   clearPredictionOverlayData,
   PREDICTION_OUTCOME_COLORS,
   PREDICTION_OVERLAY_TYPE,
   isPredictionOverlayEnabled,
+  predictionOverlayData,
   subscribePredictionOverlayEnabled,
   setPredictionOverlayData,
   type PredictionOverlaySeries,
 } from './prediction-overlay.ts';
 import { mountPredictionLegend, renderPredictionLegend, type PredictionLegendModel } from './prediction-legend.ts';
+import { clearPredictionSymbol, renderPredictionSymbol } from './prediction-symbol.ts';
 import {
   installVelaDrawToolsAction,
   installVelaExtensions,
@@ -82,7 +85,7 @@ import { startChartContributions } from './contributions/install.ts';
 import { velaSeams } from './contributions/seams.ts';
 import { actionApiOf, createMarketApi, panelApiOf, type ChartViewLike } from './contributions/api.ts';
 import type { HostProviderLike } from './contributions/market.ts';
-import type { ContributionPointer, SymbolSearchContext } from '../../shared/chart-contributions/types.ts';
+import type { ContributionBar, ContributionPointer, SymbolSearchContext } from '../../shared/chart-contributions/types.ts';
 import { createMarksApi } from './contributions/marks.ts';
 import { readDocumentTheme, type VelaThemeName } from './theme.ts';
 import { ensureVelaLocales, velaLocaleOf } from './vela-locale.ts';
@@ -116,6 +119,8 @@ const COMPACT_WIDTH = 640;
 let drawToolsSequence = 0;
 let moreSequence = 0;
 
+const PREDICTION_HISTORY_CACHE = new Map<string, { at: number; bars: readonly ContributionBar[] }>();
+
 /**
  * 首屏深度(Vela 的 `bars`;不传时它的缺省是 500)。
  *
@@ -124,8 +129,16 @@ let moreSequence = 0;
  * 缺省档一致,同时比 500 多给一屏历史。
  */
 const INITIAL_BARS = 1_000;
-/** 预测市场的概率序列稀疏；1000 根会触发多次 15 天切片，首屏和 native ready 都被拖慢。 */
-const PREDICTION_INITIAL_BARS = 300;
+/**
+ * 预测市场的首屏与叠加历史深度。
+ *
+ * 120 个 60m 点就是 5 天；原型画的是 30 天，这里取 720（30 天 × 24 小时），
+ * 对上 CLOB 的两个 15 天窗口。再多只会把公共端点的节流窗口占满。
+ */
+const PREDICTION_INITIAL_BARS = 720;
+const PREDICTION_HISTORY_BARS = 720;
+/** 同一条 outcome 历史在切候选时复用；CLOB 的历史一天内基本不变。 */
+const PREDICTION_HISTORY_TTL_MS = 60_000;
 
 /**
  * 距最老一根不到这么多根时,把深度翻倍再往左拉一段。
@@ -432,7 +445,6 @@ export function createVelaController(
   let predictionSyncTimer: ReturnType<typeof setTimeout> | undefined;
   let predictionOverlay: { remove(): void } | undefined;
   let predictionOverlayChart: unknown;
-  let predictionOverlayPending = false;
   let predictionOverlaySeq = 0;
   let predictionLegendRoot: HTMLElement | undefined;
   let predictionLegendModel: PredictionLegendModel | undefined;
@@ -543,7 +555,21 @@ export function createVelaController(
   const applySymbol = (symbol: string): void => {
     const colon = symbol.indexOf(':');
     if (colon > 0) registerAll([symbol.slice(0, colon)]);
-    currentCell().setSymbol(symbol);
+    const active = currentCell();
+    const enteringPrediction = hostVenueIsPrediction(venueOfChartSymbol(symbol))
+      && !hostVenueIsPrediction(venueOfChartSymbol(active.symbol));
+    if (enteringPrediction) {
+      /*
+       * 从普通标的切进预测市场时沿用同一个 cell，但 Vela 不会替我们清掉上一只票
+       * 的指标/成交量。预测市场的价格是 0–1 的概率、没有成交量，带过来的
+       * BB/MACD/Volume 只会画出一片空白；原型里的预测图也是干净的线图。
+       */
+      for (const handle of [...active.chart.indicators()]) {
+        try { handle.remove(); } catch { /* 已随旧图销毁 */ }
+      }
+      active.setPriceStyle('line');
+    }
+    active.setSymbol(symbol);
     symbolLabels?.refresh();
   };
 
@@ -561,7 +587,7 @@ export function createVelaController(
    * @param active - 当前单元。
    * @returns bar 数组;解析不出标的或还没上屏时 undefined。
    */
-  function cachedBarsOf(active: ChartCell): readonly { readonly time: number }[] | undefined {
+  function cachedBarsOf(active: ChartCell): readonly ContributionBar[] | undefined {
     const resolved = active.chart.data.resolve(active.symbol);
     if (resolved === null) return undefined;
     return sharedBarStore.get(seriesKey(resolved.provider, resolved.ticker, active.timeframe));
@@ -946,6 +972,7 @@ export function createVelaController(
       symbolLabels = createSymbolLabels({
         root: () => element,
         symbol: () => cell?.symbol ?? options.symbol,
+        enabled: () => !hostVenueIsPrediction(venueOfChartSymbol(cell?.symbol ?? options.symbol)),
         resolve: async (symbol) => {
           const description = (await currentCell().chart.data.symbolInfo(symbol))?.['description'];
           const name = typeof description === 'string' ? description.trim() : '';
@@ -1210,9 +1237,12 @@ export function createVelaController(
       }
 
       function clearPredictionVisual(): void {
+        try { currentCell().chart.marks.remove('resolution'); } catch { /* 旧图没有 marks */ }
         predictionLegendRoot?.remove();
         predictionLegendRoot = undefined;
         predictionLegendModel = undefined;
+        clearPredictionSymbol(element);
+        symbolLabels?.refresh();
       }
 
       function renderPredictionLegendFor(
@@ -1220,11 +1250,14 @@ export function createVelaController(
         venue: string,
         group: NonNullable<ReturnType<typeof predictionGroupOf>>,
         series: readonly PredictionOverlaySeries[],
-        selectedTail: readonly { close: number; time: number }[] | undefined,
       ): void {
         const cellEl = element.closest<HTMLElement>('.vela-cell')
           ?? element.parentElement
           ?? element;
+        if (predictionLegendRoot !== undefined && predictionLegendRoot.parentElement !== cellEl) {
+          predictionLegendRoot.remove();
+          predictionLegendRoot = undefined;
+        }
         predictionLegendRoot ??= mountPredictionLegend(cellEl);
         const selectedTicker = tickerOfChartSymbol(active.symbol);
         const byTicker = new Map(series.map((one) => [one.ticker, one]));
@@ -1232,10 +1265,9 @@ export function createVelaController(
           venue,
           ticker: selectedTicker,
           question: group.question,
-          outcomes: group.outcomes.map((outcome, index) => {
-            const bars = outcome.ticker === selectedTicker
-              ? selectedTail
-              : byTicker.get(outcome.ticker)?.bars;
+          locale: currentLocale,
+          outcomes: group.outcomes.slice(0, PREDICTION_MAX_OUTCOMES).map((outcome, index) => {
+            const bars = byTicker.get(outcome.ticker)?.bars;
             const probability = bars === undefined ? outcome.price : lastProbabilityOf(bars);
             return {
               ticker: outcome.ticker,
@@ -1249,44 +1281,64 @@ export function createVelaController(
           }),
         };
         renderPredictionLegend(predictionLegendRoot, predictionLegendModel);
+        const selectedIndex = group.outcomes.findIndex((one) => one.selected);
+        const selected = group.outcomes[selectedIndex];
+        renderPredictionSymbol(element, {
+          question: group.question,
+          outcome: selected?.label ?? selectedTicker,
+          color: (selected === undefined ? undefined : series[selectedIndex]?.color)
+            ?? PREDICTION_OUTCOME_COLORS[(selectedIndex < 0 ? 0 : selectedIndex) % PREDICTION_OUTCOME_COLORS.length]
+            ?? '#8b8f98',
+        });
       }
 
-      function syncPredictionOverlay(): void {
-        if (!isPredictionOverlayEnabled()) {
-          if (predictionOverlay !== undefined) {
-            try { predictionOverlay.remove(); } catch { /* 已随旧图销毁 */ }
-            predictionOverlay = undefined;
-            predictionOverlayChart = undefined;
-          }
-          return;
+      /**
+       * 读一条 outcome 的历史。选中 outcome 直接用图上已有的那一段，避免再打一次
+       * 同一个 CLOB；切候选时同 key 的最近一次结果直接复用。
+       */
+      function predictionHistoryOf(
+        venue: string,
+        ticker: string,
+        timeframe: string,
+        selectedBars: readonly ContributionBar[] | undefined,
+      ): Promise<readonly ContributionBar[]> {
+        const key = `${venue}\u0000${ticker}\u0000${timeframe}`;
+        const hit = PREDICTION_HISTORY_CACHE.get(key);
+        if (hit !== undefined && Date.now() - hit.at < PREDICTION_HISTORY_TTL_MS) {
+          return Promise.resolve(hit.bars);
         }
-        const current = cell;
-        if (current === undefined) return;
-        const isPrediction = hostVenueIsPrediction(venueOfChartSymbol(current.symbol));
-        if (!isPrediction) {
-          predictionOverlaySeq += 1;
-          predictionOverlayPending = false;
-          if (current !== undefined) clearPredictionOverlayData(current.symbol, current.timeframe);
-          if (predictionOverlay !== undefined) {
-            try { predictionOverlay.remove(); } catch { /* 已随旧图销毁 */ }
-            predictionOverlay = undefined;
-            predictionOverlayChart = undefined;
-          }
-          clearPredictionVisual();
-          return;
+        if (selectedBars !== undefined && selectedBars.length >= 2) {
+          PREDICTION_HISTORY_CACHE.set(key, { at: Date.now(), bars: selectedBars });
+          return Promise.resolve(selectedBars);
         }
+        return contributionMarket.bars({
+          venue,
+          ticker,
+          timeframe,
+          limit: PREDICTION_HISTORY_BARS,
+        }).then((bars) => {
+          PREDICTION_HISTORY_CACHE.set(key, { at: Date.now(), bars });
+          return bars;
+        });
+      }
+
+      let predictionDataKey: string | undefined;
+      let predictionDataInFlight: string | undefined;
+
+      /**
+       * 预取一个预测市场的全部 outcome 历史，写进 store 后再挂 native。
+       *
+       * 这里不等 panel 打开：legend/面板/native 用的是同一份 store，谁先到谁画。
+       */
+      function prefetchPrediction(current: ChartCell, key: string): void {
+        if (predictionDataInFlight === key) return;
+        predictionDataInFlight = key;
         const seq = ++predictionOverlaySeq;
-        predictionOverlayPending = true;
-        const chart = current.chart;
         const symbol = current.symbol;
         const timeframe = current.timeframe;
         const venue = venueOfChartSymbol(symbol);
-        if (venue === '') {
-          predictionOverlayPending = false;
-          return;
-        }
+        try { current.chart.marks.remove('resolution'); } catch { /* 旧图没有 marks */ }
         void (async () => {
-          if (destroyed || seq !== predictionOverlaySeq) return;
           let group: NonNullable<ReturnType<typeof predictionGroupOf>> | undefined;
           try {
             const rows = await within(loadPredictionRows(venue, tickerOfChartSymbol(symbol)));
@@ -1296,63 +1348,114 @@ export function createVelaController(
             group = undefined;
           }
           if (group === undefined || seq !== predictionOverlaySeq) {
-            predictionOverlayPending = false;
+            setPredictionOverlayData(symbol, timeframe, []);
             return;
           }
+          // 目录价格已经够画 legend/面板；历史可以慢补，不要让它挡住第一屏。
+          renderPredictionLegendFor(current, venue, group, []);
           const selectedTicker = tickerOfChartSymbol(symbol);
-          const siblings = group.outcomes
-            .filter((outcome) => outcome.ticker !== selectedTicker)
-            .slice(0, 8);
-          // legend 先出：目录价格已经够显示每个 outcome，历史 bar 可以慢补。
-          renderPredictionLegendFor(current, venue, group, [], undefined);
-          const fetched = await Promise.all(siblings.map(async (outcome) => {
+          void loadPredictionProfile(venue, selectedTicker).then((profile) => {
+            const at = profile.meta?.endDate;
+            if (at === undefined || seq !== predictionOverlaySeq) return;
+            const bars = cachedBarsOf(current);
+            if (bars === undefined || bars.length < 2) return;
+            if (at < bars[0]!.time || at > bars[bars.length - 1]!.time) return;
             try {
-              const bars = await within(contributionMarket.bars({ venue, ticker: outcome.ticker, timeframe, limit: 600 }));
+              current.chart.marks.add({
+                id: 'resolution',
+                time: at,
+                glyph: { shape: 'pin', color: '#b42318', letter: 'R' },
+                title: 'Resolution',
+                tooltip: group.question,
+              });
+            } catch { /* 旧图没有 marks */ }
+          });
+          const selectedBars = cachedBarsOf(current);
+          // 事件可能有 128 个候选；画 8 条已经是一屏能读的上限，也避免把
+          // 公共 CLOB 的节流窗口全吃掉。
+          const outcomes = group.outcomes.slice(0, PREDICTION_MAX_OUTCOMES);
+          const fetched = await Promise.all(outcomes.map(async (outcome) => {
+            try {
+              const bars = await within(predictionHistoryOf(
+                venue,
+                outcome.ticker,
+                timeframe,
+                outcome.ticker === selectedTicker ? selectedBars : undefined,
+              ), 30_000);
               return { outcome, bars: bars ?? [] };
             } catch {
               return { outcome, bars: [] };
             }
           }));
-          if (seq !== predictionOverlaySeq || destroyed || cell?.chart !== chart) return;
-          const series: PredictionOverlaySeries[] = fetched.flatMap(({ outcome, bars }) => {
-            if (bars.length === 0) return [];
-            const index = group!.outcomes.findIndex((one) => one.ticker === outcome.ticker);
-            return [{
-              ticker: outcome.ticker,
-              label: outcome.label,
-              bars,
-              color: PREDICTION_OUTCOME_COLORS[(index < 0 ? 0 : index) % PREDICTION_OUTCOME_COLORS.length],
-            }];
-          });
+          if (seq !== predictionOverlaySeq || destroyed || cell?.chart !== current.chart) return;
+          const series: PredictionOverlaySeries[] = fetched.map(({ outcome, bars }, index) => ({
+            ticker: outcome.ticker,
+            label: outcome.label,
+            bars,
+            color: PREDICTION_OUTCOME_COLORS[index % PREDICTION_OUTCOME_COLORS.length],
+          }));
           setPredictionOverlayData(symbol, timeframe, series);
-          renderPredictionLegendFor(current, venue, group, series, undefined);
-          if (!isPredictionOverlayEnabled()) {
-            predictionOverlayPending = false;
-            return;
-          }
-          predictionOverlayPending = false;
-          if (!predictionLoadEnded) return;
-          // 预取已经花掉一个限流周期；再等一帧，确保 setMarket 的 finally 已清
-          // switchingMarket。这里只 add 一次，避免多个入口互相 remove。
-          setTimeout(() => {
-            if (destroyed || seq !== predictionOverlaySeq || cell?.chart !== chart) return;
-            if (!isPredictionOverlayEnabled()) return;
-            if (predictionOverlay !== undefined) {
-              try { predictionOverlay.remove(); } catch { /* 旧图 */ }
-              predictionOverlay = undefined;
-              predictionOverlayChart = undefined;
-            }
-            try {
-              predictionOverlay = chart.addNativeIndicator(PREDICTION_OVERLAY_TYPE);
-              predictionOverlayChart = chart;
-            } catch {
-              predictionOverlay = undefined;
-              predictionOverlayChart = undefined;
-            }
-          }, 50);
+          renderPredictionLegendFor(current, venue, group, series);
+          mountPredictionOverlay(current.chart);
         })().catch(() => {
-          if (seq === predictionOverlaySeq) predictionOverlayPending = false;
+          setPredictionOverlayData(symbol, timeframe, []);
+        }).finally(() => {
+          if (predictionDataInFlight === key) predictionDataInFlight = undefined;
         });
+      }
+
+      function removePredictionOverlay(): void {
+        if (predictionOverlay === undefined) return;
+        try { predictionOverlay.remove(); } catch { /* 已随旧图销毁 */ }
+        predictionOverlay = undefined;
+        predictionOverlayChart = undefined;
+      }
+
+      function mountPredictionOverlay(chart: ChartCell['chart']): void {
+        if (!isPredictionOverlayEnabled()) {
+          removePredictionOverlay();
+          return;
+        }
+        if (!predictionLoadEnded) return;
+        if (predictionOverlay !== undefined && predictionOverlayChart === chart) return;
+        removePredictionOverlay();
+        try {
+          predictionOverlay = chart.addNativeIndicator(PREDICTION_OVERLAY_TYPE);
+          predictionOverlayChart = chart;
+        } catch {
+          predictionOverlay = undefined;
+          predictionOverlayChart = undefined;
+        }
+      }
+
+      function syncPredictionOverlay(): void {
+        const current = cell;
+        if (current === undefined) return;
+        const isPrediction = hostVenueIsPrediction(venueOfChartSymbol(current.symbol));
+        if (!isPrediction) {
+          predictionOverlaySeq += 1;
+          predictionDataInFlight = undefined;
+          if (predictionDataKey !== undefined) {
+            const [oldSymbol, oldTimeframe] = predictionDataKey.split('\u0000');
+            if (oldSymbol !== undefined && oldTimeframe !== undefined) {
+              clearPredictionOverlayData(oldSymbol, oldTimeframe);
+            }
+          }
+          predictionDataKey = undefined;
+          removePredictionOverlay();
+          clearPredictionVisual();
+          return;
+        }
+        const key = `${current.symbol}\u0000${current.timeframe}`;
+        if (predictionDataKey !== key) {
+          predictionDataKey = key;
+          prefetchPrediction(current, key);
+        } else if (predictionOverlayData(current.symbol, current.timeframe) !== undefined) {
+          mountPredictionOverlay(current.chart);
+        } else if (predictionDataInFlight !== key) {
+          prefetchPrediction(current, key);
+        }
+        if (!isPredictionOverlayEnabled()) removePredictionOverlay();
       }
 
       function attachMarket(): void {
@@ -1364,11 +1467,6 @@ export function createVelaController(
           syncPredictionPanel();
           // market:changed 在 setMarket 的 finally 之后；置位后走唯一的 sync 入口。
           predictionLoadEnded = true;
-          if (predictionOverlay !== undefined) {
-            try { predictionOverlay.remove(); } catch { /* 旧图 */ }
-            predictionOverlay = undefined;
-            predictionOverlayChart = undefined;
-          }
           syncPredictionOverlay();
           symbolLabels?.refresh();
           notifyMarketChange();
@@ -1410,14 +1508,6 @@ export function createVelaController(
       };
       syncPredictionUntilKnown(0);
       unsubscribeOverlayEnabled = subscribePredictionOverlayEnabled(() => {
-        if (!isPredictionOverlayEnabled()) {
-          if (predictionOverlay !== undefined) {
-            try { predictionOverlay.remove(); } catch { /* 旧图 */ }
-            predictionOverlay = undefined;
-            predictionOverlayChart = undefined;
-          }
-          return;
-        }
         syncPredictionOverlay();
       });
       options.onActiveCellChange?.(cell.symbol, cell.timeframe);

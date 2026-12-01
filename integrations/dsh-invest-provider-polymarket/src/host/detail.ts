@@ -134,11 +134,16 @@ export function profileOf(facts: MarketFacts, outcomeIndex: number, locale: 'zh'
     });
   }
 
+  const endDate = facts.endDate === undefined ? undefined : Date.parse(facts.endDate);
   return {
     title: facts.question,
     ...(outcome === undefined ? {} : { subtitle: `${outcome} · ${DETAIL_LABEL[locale]}` }),
     updatedAt: Date.now(),
     sections,
+    prediction: {
+      ...(endDate === undefined || !Number.isFinite(endDate) ? {} : { endDate }),
+      closed: facts.closed,
+    },
   };
 }
 

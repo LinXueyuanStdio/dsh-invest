@@ -10,6 +10,7 @@ describe('predictionLegend', () => {
       venue: 'POLYMARKET',
       ticker: '561974.1',
       question: 'Will Vance win?',
+      locale: 'en',
       outcomes: [
         { ticker: '561974.1', label: 'No', probability: 0.62, selected: true, color: '#f59e0b' },
         { ticker: '561974', label: 'Yes', probability: 0.38, selected: false, color: '#8b5cf6' },
@@ -20,5 +21,7 @@ describe('predictionLegend', () => {
     expect(root.textContent).toContain('Yes38%');
     expect(root.querySelector('[aria-current="true"]')?.getAttribute('data-ticker')).toBe('561974.1');
     expect(root.getAttribute('role')).toBe('list');
+    expect(root.getAttribute('aria-label')).toContain('Will Vance win?');
+    expect(root.querySelector('[data-testid="prediction-legend-overlay"]')).not.toBeNull();
   });
 });

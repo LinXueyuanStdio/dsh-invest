@@ -32,6 +32,8 @@ export interface SymbolLabelsOptions {
   readonly symbol: () => string;
   /** 显示名解析;undefined/失败都表示「没有名字」,保留 ticker。 */
   readonly resolve: (symbol: string) => Promise<string | undefined>;
+  /** false 时不碰节点（预测市场有自己的两行 symbol 槽）。 */
+  readonly enabled?: () => boolean;
 }
 
 /** 显示名适配器。 */
@@ -65,7 +67,7 @@ export function createSymbolLabels(options: SymbolLabelsOptions): SymbolLabels {
 
   /** 把当前标的的显示名写进两个节点;没有名字时恢复 ticker。 */
   const apply = (): void => {
-    if (disposed) return;
+    if (disposed || options.enabled?.() === false) return;
     const symbol = options.symbol();
     const ticker = tickerOf(symbol);
     const name = names.get(symbol);

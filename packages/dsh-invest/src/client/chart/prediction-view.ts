@@ -18,6 +18,9 @@ export interface PredictionSymbolRow {
   readonly outcomeIndex?: number;
 }
 
+/** 面板/legend/叠加共同的上限：事件可能有 128 个候选，画一屏能读的。 */
+export const PREDICTION_MAX_OUTCOMES = 8;
+
 /** 一个 outcome 的展示项。 */
 export interface PredictionOutcomeView {
   readonly ticker: string;
@@ -36,6 +39,24 @@ export interface PredictionGroup {
 export function tickerOfChartSymbol(symbol: string): string {
   const at = symbol.indexOf(':');
   return (at < 0 ? symbol : symbol.slice(at + 1)).trim();
+}
+
+/** 事件里 market 的身份:`<marketId>.<outcomeIndex>` 的前半段。 */
+function marketIdOf(ticker: string): string {
+  return ticker.replace(/\.\d+$/u, '');
+}
+
+/**
+ * 多市场事件里每个 market 的候选名。
+ *
+ * `description` 是市场问题(`Will Gavin Newsom win the …? · Yes`)，不是候选人名；
+ * 原型图例/叠加只写候选人名，所以这里把常见问句收成名字。
+ */
+function candidateNameOf(question: string): string {
+  const win = /^Will\s+(.+?)\s+win\b/iu.exec(question);
+  if (win !== null) return win[1]!.trim();
+  const stripped = question.replace(/^Will\s+/iu, '').replace(/\?+\s*$/u, '').trim();
+  return stripped === '' ? question : stripped;
 }
 
 /** 把 `question · outcome` 拆开；只认最后一个分隔符。 */
@@ -69,6 +90,10 @@ export function predictionGroupOf(
   const seen = new Set<string>();
   const outcomes: PredictionOutcomeView[] = [];
   const eventId = selected.eventId;
+  const eventRows = eventId === undefined
+    ? []
+    : rows.filter((row) => row.eventId === eventId);
+  const multiMarket = new Set(eventRows.map((row) => marketIdOf(row.ticker))).size > 1;
   for (const row of rows) {
     const parsed = splitDescription(row.description);
     if (parsed === undefined) continue;
@@ -81,13 +106,14 @@ export function predictionGroupOf(
     }
     if (seen.has(row.ticker)) continue;
     seen.add(row.ticker);
+    const label = eventId === undefined || !multiMarket
+      ? parsed.outcome
+      : (row.ticker === selectedTicker && selected.outcomeIndex !== undefined && selected.outcomeIndex !== 0
+        ? `${candidateNameOf(parsed.question)} · ${parsed.outcome}`
+        : candidateNameOf(parsed.question));
     outcomes.push({
       ticker: row.ticker,
-      label: eventId === undefined
-        ? parsed.outcome
-        : (row.ticker === selectedTicker && selected.outcomeIndex !== undefined && selected.outcomeIndex !== 0
-          ? `${parsed.question} · ${parsed.outcome}`
-          : parsed.question),
+      label,
       selected: row.ticker === selectedTicker,
       ...(row.price === undefined ? {} : { price: row.price }),
     });

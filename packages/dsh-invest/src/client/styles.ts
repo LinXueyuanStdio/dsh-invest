@@ -1738,6 +1738,195 @@ const CSS = `
  *
  * 左右 12px 与画布容器对齐;顶部留 8px,避免贴着 tab 标题。
  */
+/* 预测市场：侧栏、图内 legend 与左上角 symbol 槽。 */
+.dsh-invest-prediction-root {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  padding: 10px;
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.dsh-invest-prediction-body { display: flex; flex-direction: column; gap: 10px; }
+.dsh-invest-prediction-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 9px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dsh-invest-prediction-picker:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12)); }
+.dsh-invest-prediction-picker-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dsh-invest-prediction-picker-venue {
+  font-size: 9px;
+  letter-spacing: .08em;
+  color: var(--dsw-alias-label-tertiary, #8a8f98);
+}
+.dsh-invest-prediction-picker-title {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+.dsh-invest-prediction-picker-prob {
+  font-family: ui-monospace, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+.dsh-invest-prediction-question { font-weight: 600; }
+.dsh-invest-prediction-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 0;
+  border-top: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
+  border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
+}
+.dsh-invest-prediction-hero-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; }
+.dsh-invest-prediction-big {
+  font-size: 34px;
+  font-weight: 600;
+  line-height: .95;
+  letter-spacing: -.03em;
+  font-variant-numeric: tabular-nums;
+}
+.dsh-invest-prediction-hero-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.dsh-invest-prediction-delta { font-size: 11px; font-variant-numeric: tabular-nums; }
+.dsh-invest-prediction-delta.is-up, .dsh-invest-prediction-change.is-up { color: var(--dsw-alias-state-success-primary, #16a34a); }
+.dsh-invest-prediction-delta.is-down, .dsh-invest-prediction-change.is-down { color: var(--dsw-alias-state-error-primary, #dc2626); }
+.dsh-invest-prediction-resolve { font-size: 10px; text-align: right; color: var(--dsw-alias-label-tertiary, #8a8f98); }
+.dsh-invest-prediction-bar {
+  position: relative;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.18));
+}
+.dsh-invest-prediction-fill { display: block; height: 100%; border-radius: inherit; background: var(--dsw-alias-brand-primary, #4f8cff); }
+.dsh-invest-prediction-knob {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border-radius: 50%;
+  background: var(--dsw-alias-bg-layer-1, #fff);
+  box-shadow: 0 0 0 2px var(--dsw-alias-brand-primary, #4f8cff);
+}
+.dsh-invest-prediction-hero-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 9.5px;
+  color: var(--dsw-alias-label-tertiary, #8a8f98);
+}
+.dsh-invest-prediction-section {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 2px;
+  font-size: 10.5px;
+  color: var(--dsw-alias-label-secondary, #8a8f98);
+}
+.dsh-invest-prediction-sum { font-family: ui-monospace, Menlo, monospace; }
+.dsh-invest-prediction-sum.is-off { color: var(--dsw-alias-state-warn-primary, #d97706); }
+.dsh-invest-prediction-list { display: flex; flex-direction: column; gap: 1px; }
+.dsh-invest-prediction-row {
+  display: grid;
+  grid-template-columns: 7px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dsh-invest-prediction-row:hover { background: color-mix(in srgb, currentColor 7%, transparent); }
+.dsh-invest-prediction-row[aria-current="true"] { background: color-mix(in srgb, currentColor 10%, transparent); font-weight: 600; }
+.dsh-invest-prediction-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .45; }
+.dsh-invest-prediction-row[aria-current="true"] .dsh-invest-prediction-dot { opacity: 1; }
+.dsh-invest-prediction-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-invest-prediction-prob { font-family: ui-monospace, Menlo, monospace; font-variant-numeric: tabular-nums; }
+.dsh-invest-prediction-change { min-width: 38px; text-align: right; font-family: ui-monospace, Menlo, monospace; font-size: 10px; color: var(--dsw-alias-label-tertiary, #8a8f98); }
+.dsh-invest-prediction-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-top: 8px;
+  border-top: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary, #8a8f98);
+  cursor: pointer;
+}
+.dsh-invest-prediction-footer { display: flex; justify-content: space-between; gap: 8px; font-size: 9.5px; color: var(--dsw-alias-label-tertiary, #8a8f98); }
+.dsh-invest-prediction-status { font-family: ui-monospace, Menlo, monospace; }
+.dsh-invest-prediction-status.is-live { color: var(--dsw-alias-state-success-primary, #16a34a); }
+.dsh-invest-prediction-status.is-stale { color: var(--dsw-alias-state-warn-primary, #d97706); }
+.dsh-invest-prediction-status.is-resolved { color: var(--dsw-alias-label-secondary, #8a8f98); }
+.dsh-invest-prediction-status.is-empty { color: var(--dsw-alias-label-tertiary, #8a8f98); }
+.dsh-invest-prediction-source { font-family: ui-monospace, Menlo, monospace; }
+.dsh-invest-prediction-muted { color: var(--dsw-alias-label-tertiary, #8a8f98); }
+.dsh-invest-prediction-retry { align-self: flex-start; padding: 3px 8px; border: 1px solid currentColor; border-radius: 4px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+
+.dsh-invest-prediction-legend {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-width: min(300px, calc(100% - 80px));
+  padding: 5px 7px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1, #111) 86%, transparent);
+  color: var(--dsw-alias-label-primary, #f5f5f5);
+  font-size: 10.5px;
+  line-height: 1.2;
+}
+.dsh-invest-prediction-legend-head { display: flex; align-items: center; gap: 6px; font-family: ui-monospace, Menlo, monospace; font-size: 9px; color: var(--dsw-alias-label-tertiary, #8a8f98); }
+.dsh-invest-prediction-legend-toggle {
+  margin-left: auto;
+  padding: 1px 5px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.22));
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 9px;
+  cursor: pointer;
+}
+.dsh-invest-prediction-legend-toggle[aria-pressed="true"] { border-color: currentColor; }
+.dsh-invest-prediction-legend-items { display: flex; flex-direction: column; align-items: stretch; gap: 1px; }
+.dsh-invest-prediction-legend-item { display: flex; align-items: center; gap: 4px; width: 100%; color: var(--dsw-alias-label-secondary, #b8bcc4); white-space: nowrap; }
+.dsh-invest-prediction-legend-item > span:not(.dsh-invest-prediction-legend-dot) { flex: 1 1 auto; }
+.dsh-invest-prediction-legend-item b { color: inherit; font-variant-numeric: tabular-nums; font-weight: 600; }
+.dsh-invest-prediction-legend-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--outcome-color, currentColor); opacity: .45; }
+.dsh-invest-prediction-legend-item[aria-current="true"] { margin: -1px -4px; padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, var(--outcome-color, currentColor) 12%, transparent); color: var(--outcome-color, currentColor); font-weight: 700; }
+.dsh-invest-prediction-legend-item[aria-current="true"] .dsh-invest-prediction-legend-dot { opacity: 1; }
+
+.dsh-invest-prediction-symbol { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; width: 100%; text-align: left; }
+.dsh-invest-prediction-symbol-question { overflow: hidden; width: 100%; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; font-weight: 500; color: var(--dsw-alias-label-secondary, inherit); }
+.dsh-invest-prediction-symbol-outcome { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; font-size: 12.5px; font-weight: 650; white-space: nowrap; color: var(--outcome-color, inherit); }
+.dsh-invest-prediction-symbol-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--outcome-color, currentColor); }
+
 .dsh-invest-chart-tabs-header {
   display: flex;
   align-items: center;

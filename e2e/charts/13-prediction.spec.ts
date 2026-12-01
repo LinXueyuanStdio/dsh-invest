@@ -82,6 +82,13 @@ async function firstPolymarketTicker(): Promise<string | undefined> {
   }
 }
 
+function eventRowsOf(ticker: string): Array<Record<string, unknown>> {
+  return [
+    { ticker, description: `Will ${ticker} resolve? · Yes`, type: 'prediction', price: 0.52 },
+    { ticker: `${ticker}.1`, description: `Will ${ticker} resolve? · No`, type: 'prediction', price: 0.48 },
+  ];
+}
+
 test.describe('US-14 预测市场概率视图', () => {
   test('切到 Polymarket 看到概率与 outcomes，再切回 crypto 恢复', async ({ page }, testInfo) => {
     test.setTimeout(300_000);
@@ -94,6 +101,42 @@ test.describe('US-14 预测市场概率视图', () => {
     // Symbol Search 的 Polymarket 索引当前不保证可用；这条故事要证明的是图表页本身，
     // 所以先在磁盘上按真实 ticker 造两张图，再走真实的页面/图表/面板/标签切换。
     await seedPredictionAndCryptoCharts(ticker!);
+    const eventRows = eventRowsOf(ticker!);
+    await page.route('**/dsh-invest/catalog/event*', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: true, rows: eventRows }),
+    }));
+    const seededStart = Date.now() - 200 * 3_600_000;
+    await page.route('**/dsh-invest/data/polymarket/symbol*', (route) => {
+      const requested = new URL(route.request().url()).searchParams.get('ticker') ?? ticker!;
+      const sibling = requested.endsWith('.1');
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ticker: requested,
+          description: `Will ${ticker} resolve? · ${sibling ? 'No' : 'Yes'}`,
+          type: 'prediction',
+          price: sibling ? 0.48 : 0.52,
+          clock: { timezone: 'Etc/UTC' },
+        }),
+      });
+    });
+    await page.route('**/dsh-invest/router/history*', (route) => {
+      const instrument = decodeURIComponent(new URL(route.request().url()).searchParams.get('instrument') ?? '');
+      const sibling = (instrument.split(':').pop() ?? '').endsWith('.1');
+      const value = sibling ? 0.48 : 0.52;
+      const bars = Array.from({ length: 200 }, (_, index) => ({
+        time: seededStart + index * 3_600_000,
+        open: value, high: value, low: value, close: value,
+      }));
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ok: true, asOf: Date.now(), data: { bars, venue: 'polymarket' } }),
+      });
+    });
     await openChartTabs(page);
     await expect(page.locator('.dsh-invest-chart-root[data-chart-state="ready"]')).toHaveCount(1, { timeout: 60_000 });
     await expect(page.locator('.dsh-invest-chart-tabs-loading')).toBeHidden({ timeout: 30_000 });
@@ -117,7 +160,7 @@ test.describe('US-14 预测市场概率视图', () => {
     const siblingTicker = await sibling.getAttribute('data-ticker');
     await sibling.click();
     await expect(panel.locator(`[data-ticker="${siblingTicker}"]`)).toHaveAttribute('aria-current', 'true', { timeout: 30_000 });
-    await expect(symbolButton).toHaveAttribute('title', new RegExp((siblingTicker ?? '').replaceAll('.', '\\.')), { timeout: 30_000 });
+    await expect(symbolButton).toContainText(/Will .* resolve\?/, { timeout: 30_000 });
     await page.waitForTimeout(25_000);
     await page.mouse.move(20, 20);
     await page.waitForTimeout(400);
@@ -157,13 +200,15 @@ test.describe('US-14 预测市场概率视图', () => {
       { ticker: `${market.id}.1`, description: `${market.question} · No`, type: 'prediction', eventId, eventTitle, outcomeIndex: 1, price: 0.8 },
     ]);
     await seedPredictionAndCryptoCharts('3215005');
-    const priceOf: Record<string, number> = { '3215005': 0.05, '3215006': 0.2, '3215007': 0.35, '3215008': 0.6, '3215009': 0.8 };
+    const priceOf: Record<string, number> = { '3215005': 0.05, '3215006': 0.15, '3215007': 0.25, '3215008': 0.25, '3215009': 0.30 };
     const barsOf = (ticker: string): Array<{ time: number; open: number; high: number; low: number; close: number }> => {
       const value = priceOf[ticker.replace(/\.1$/, '')] ?? 0.1;
-      return Array.from({ length: 400 }, (_, index) => ({ time: 1_780_000_000_000 + index * 3_600_000, open: value, high: value, low: value, close: value }));
+      const start = Date.now() - 400 * 3_600_000;
+      return Array.from({ length: 400 }, (_, index) => ({ time: start + index * 3_600_000, open: value, high: value, low: value, close: value }));
     };
     await page.route('**/dsh-invest/data/polymarket/symbols*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ asOf: Date.now(), symbols }) }));
     await page.route('**/dsh-invest/router/catalog?venue=polymarket*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, data: { rows: symbols } }) }));
+    await page.route('**/dsh-invest/catalog/event*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, rows: symbols }) }));
     await page.route('**/dsh-invest/data/polymarket/bars*', (route) => {
       const ticker = new URL(route.request().url()).searchParams.get('ticker') ?? '3215005';
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ asOf: Date.now(), bars: barsOf(ticker) }) });
