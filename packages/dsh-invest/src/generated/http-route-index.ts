@@ -64,6 +64,7 @@ export const HTTP_ROUTE_INDEX = [
   "GET /dsh-invest/watchlist",
   "PUT /dsh-invest/watchlist",
   "POST /dsh-invest/watchlist",
+  "GET /dsh-invest/watchlist/events",
   "GET /dsh-invest/watchlist/quotes",
   "GET /dsh-invest/watchlist/fields",
   "GET /dsh-invest/datasets",

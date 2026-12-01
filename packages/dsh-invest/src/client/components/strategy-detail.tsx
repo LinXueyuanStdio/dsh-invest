@@ -12,6 +12,7 @@
  * @module dsh-invest/client/components/strategy-detail
  */
 
+import type { ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import {
   ArrowUpDown, CalendarDays, ChevronDown, Columns3, Download, Ellipsis, FileText,
@@ -110,7 +111,7 @@ export interface StrategyDetailProps {
    */
   readonly summaries?: Readonly<Record<string, ExecutorSessionSummary>>;
   /** 新 JSONL 会话；缺省时本组件自己读。测试/嵌入方可以注入固定清单。 */
-  readonly sessions?: readonly import('dsh-invest-executor-api').ExecutorSessionSummaryView[];
+  readonly sessions?: readonly ExecutorSessionSummaryView[];
   /** 日期渲染用的语言标签;缺省时用 ISO 日期。 */
   readonly locale?: string;
   /** 刷新入口;缺省时不画 Auto/Refresh,而不是画一个点了没反应的按钮。 */
@@ -162,7 +163,7 @@ export function StrategyDetail({
     () => api?.readStrategySignal === undefined ? { kind: 'unavailable' } : { kind: 'loading' },
   );
   const [signalAttempt, setSignalAttempt] = useState(0);
-  const [jsonlSessions, setJsonlSessions] = useState<readonly import('dsh-invest-executor-api').ExecutorSessionSummaryView[]>([]);
+  const [jsonlSessions, setJsonlSessions] = useState<readonly ExecutorSessionSummaryView[]>([]);
   const [sessionQuery, setExecutorSessionQuery] = useState('');
   const [sessionStatus, setExecutorSessionStatus] = useState<'all' | ExecutorSessionStatus>('all');
   const [sessionRange, setExecutorSessionRange] = useState<RangeId>('all');

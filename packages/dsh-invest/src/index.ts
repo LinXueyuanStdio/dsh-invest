@@ -232,6 +232,7 @@ import type { WakeupSink } from './host/trading/admission.ts';
 import { handleWatchlistRoute, type WatchlistScopeHints } from './host/watchlist/routes.ts';
 import { createWatchlistService, type WatchlistService } from './host/watchlist/service.ts';
 import { createWatchlistStore } from './host/watchlist/store.ts';
+import { watchWatchlistFile } from './host/watchlist/watch.ts';
 import type { SettingsStore } from './host/settings/store.ts';
 import { BUILD_STAMP, PLUGIN_VERSION } from './shared/about.ts';
 import { createInvestUpdateService } from './host/update/index.ts';
@@ -1133,6 +1134,8 @@ export interface InvestHandlerExtras {
   watchlistScope?: (hints: WatchlistScopeHints) => Promise<WatchlistScope>;
   /** 自选字段目录；缺席时 `/watchlist/fields` 回空表。 */
   watchlistFields?: () => readonly WatchlistFieldDecl[];
+  /** 自选文件的外部变更监听（SSE 用）；缺席时只推服务内写入。 */
+  watchlistWatch?: (scope: WatchlistScope, listener: () => void) => () => void;
   /**
    * CLI 的动作面。缺席时 `/actions` 回 503 —— 「这个部署没有 CLI 面」与「没这条
    * 路由」是两件事:CLI 靠 404 判「宿主太旧」,靠这一条判「宿主没接上」。
@@ -2235,6 +2238,7 @@ export function createInvestHandler(
         service: extras.watchlist,
         resolveScope: extras.watchlistScope,
         fieldCatalog: extras.watchlistFields,
+        ...(extras.watchlistWatch === undefined ? {} : { watchScope: extras.watchlistWatch }),
       });
       return;
     }
@@ -4563,11 +4567,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 行情来源在下面 `runtime` 建好之后注册:自选与图表走**同一份** settings 与
    * 同一个 HostFeed(代理/限速/缓存/选源一致),不再有模拟数据的兜底。
    */
+  const watchlistFileFor = (scope: WatchlistScope): string => (scope.kind === 'global'
+    ? join(globalInvestDir(), 'watchlist.json')
+    : join(investDir(scope.workspace), 'watchlist.json'));
   const watchlistStores = new Map<string, ReturnType<typeof createWatchlistStore>>();
   const watchlistStoreFor = (scope: WatchlistScope): ReturnType<typeof createWatchlistStore> => {
-    const file = scope.kind === 'global'
-      ? join(globalInvestDir(), 'watchlist.json')
-      : join(investDir(scope.workspace), 'watchlist.json');
+    const file = watchlistFileFor(scope);
     let store = watchlistStores.get(file);
     if (store === undefined) {
       store = createWatchlistStore({ file });
@@ -5311,6 +5316,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           executorFactories: () => tradingExecutors.factories().map((factory) => factory.id),
           watchlist,
           watchlistScope,
+          watchlistWatch: (scope, listener) => watchWatchlistFile(watchlistFileFor(scope), listener),
           /*
            * CLI 面:`/actions` 的清单与派发、令牌门、以及 `/health` 里的湖根。
            * 三者都只在 webServer 到位后才有意义 —— 它们全部经这条 HTTP 接缝被读。

@@ -8,6 +8,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReadResult, WatchlistApi, WriteResult } from '../../src/client/api.ts';
 import { createWatchlistStore, clampRefreshSec, type WatchlistQuotesStream } from '../../src/client/store.ts';
+import type { WatchlistChangesStream, WatchlistChangesStatus } from '../../src/client/changes.ts';
 import type { WatchlistDocument, WatchlistQuote } from 'dsh-invest/client/service';
 
 /** 造一份文档。 */
@@ -81,11 +82,32 @@ function fakeApi(initial: WatchlistDocument = documentOf(1, 3)) {
   return { api, state };
 }
 
+/** 一个可编程的变更推送面。 */
+function fakeChanges() {
+  const state = {
+    onChange: undefined as (() => void) | undefined,
+    status: undefined as ((status: WatchlistChangesStatus) => void) | undefined,
+    subscribes: 0,
+    stops: 0,
+  };
+  const stream: WatchlistChangesStream = {
+    subscribe(onChange, onStatus) {
+      state.onChange = onChange;
+      state.status = onStatus;
+      state.subscribes += 1;
+      return () => { state.stops += 1; };
+    },
+  };
+  return { stream, state };
+}
+
 /** 造一个 store(注入假定时器)。 */
 function makeStore(options: {
   sec?: number;
   api?: ReturnType<typeof fakeApi>;
   quotesStream?: WatchlistQuotesStream;
+  changesStream?: WatchlistChangesStream;
+  changesRetryMs?: number;
   scope?: 'workspace' | 'global';
 } = {}) {
   const target = options.api ?? fakeApi();
@@ -95,6 +117,8 @@ function makeStore(options: {
     now: () => 1000,
     ...(options.scope === undefined ? {} : { scope: options.scope }),
     ...(options.quotesStream === undefined ? {} : { quotesStream: options.quotesStream }),
+    ...(options.changesStream === undefined ? {} : { changesStream: options.changesStream }),
+    ...(options.changesRetryMs === undefined ? {} : { changesRetryMs: options.changesRetryMs }),
   });
   return { store, ...target };
 }
@@ -698,6 +722,61 @@ describe('选中与通知', () => {
     // 可见性一次 + 刷新开始一次(refreshing=true);第二次 setVisible 是无操作。
     expect(notified).toBe(2);
     expect(store.getSnapshot().visible).toBe(true);
+    store.dispose();
+  });
+});
+
+describe('文档变更推送', () => {
+  it('推送在管时不按 refreshSec 轮询;一次变更只读一次文档', async () => {
+    vi.useFakeTimers();
+    const changes = fakeChanges();
+    const { store, state } = makeStore({ sec: 5, changesStream: changes.stream });
+    store.setVisible(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state.readCalls).toBe(1);
+    expect(changes.state.subscribes).toBe(1);
+
+    // 跨过两个刷新周期:没有推送就一次文档请求都不发。
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(state.readCalls).toBe(1);
+
+    changes.state.onChange?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state.readCalls).toBe(2);
+    store.dispose();
+  });
+
+  it('推送断开后退回轮询,并按重连间隔重新订阅', async () => {
+    vi.useFakeTimers();
+    const changes = fakeChanges();
+    const { store, state } = makeStore({ sec: 5, changesStream: changes.stream, changesRetryMs: 30_000 });
+    store.setVisible(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state.readCalls).toBe(1);
+
+    changes.state.status?.('down');
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(state.readCalls).toBe(2);
+
+    // 30s 后重连;再连上就停止轮询。
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(changes.state.subscribes).toBe(2);
+    changes.state.status?.('live');
+    const reads = state.readCalls;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(state.readCalls).toBe(reads);
+    store.dispose();
+  });
+
+  it('不可见时退订，恢复时重新订阅', async () => {
+    const changes = fakeChanges();
+    const { store } = makeStore({ changesStream: changes.stream });
+    store.setVisible(true);
+    await vi.waitFor(() => { expect(changes.state.subscribes).toBe(1); });
+    store.setVisible(false);
+    expect(changes.state.stops).toBe(1);
+    store.setVisible(true);
+    await vi.waitFor(() => { expect(changes.state.subscribes).toBe(2); });
     store.dispose();
   });
 });
