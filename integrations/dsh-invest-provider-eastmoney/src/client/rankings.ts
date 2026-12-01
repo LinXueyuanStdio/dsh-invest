@@ -121,7 +121,7 @@ function boardInstrument(row: Readonly<Record<string, unknown>>) {
 const A_SHARE_GAINERS: RankingEntry = {
   id: 'eastmoney:a-share-gainers',
   label: { zh: '涨幅', en: 'Gainers' },
-  order: 10,
+  order: 20,
   category: 'a-share',
   dataset: { id: HOT_STOCKS_DATASET, params: { limit: 100 } },
   itemsPath: 'rows',

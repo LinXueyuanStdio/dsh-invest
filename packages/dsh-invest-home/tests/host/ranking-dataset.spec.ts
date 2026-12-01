@@ -11,7 +11,7 @@ describe('榜单控制 dataset 与场景声明', () => {
     const seed = HOME_RANKING_SEED[0]!;
     expect(first.id).toBe(seed.dataset.scene);
     expect(first.validate({ [seed.itemsPath]: [] })).toBe(true);
-    expect(first.validate({})).toContain('rows');
+    expect(first.validate({})).toContain(seed.itemsPath);
   });
 
   it('场景标题写成界面路径，类目与榜名都在', () => {

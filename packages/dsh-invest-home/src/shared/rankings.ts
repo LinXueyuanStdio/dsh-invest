@@ -145,8 +145,8 @@ const seed = (
 
 /** 内置榜目录。 */
 export const HOME_RANKING_SEED: readonly HomeRankingSeed[] = Object.freeze([
-  seed('eastmoney:a-share-gainers', 'a-share', '涨幅', 'Gainers', 10, 'rows', 'eastmoney:hot-stocks', { limit: 100 }, 'eastmoney'),
-  seed('dsh-invest-home:ths-hot', 'a-share', '人气', 'Popular', 20, 'items', 'ths:hot-list', { limit: 100, period: 'day' }, 'ths'),
+  seed('dsh-invest-home:ths-hot', 'a-share', '人气', 'Popular', 10, 'items', 'ths:hot-list', { limit: 100, period: 'day' }, 'ths'),
+  seed('eastmoney:a-share-gainers', 'a-share', '涨幅', 'Gainers', 20, 'rows', 'eastmoney:hot-stocks', { limit: 100 }, 'eastmoney'),
   seed('eastmoney:a-share-losers', 'a-share', '跌幅', 'Losers', 30, 'losers', 'eastmoney:movers', { limit: 100 }, 'eastmoney'),
   seed('eastmoney:a-share-main-inflow', 'a-share', '主力净流入', 'Main inflow', 40, 'rows', 'eastmoney:capital-flow', { limit: 100 }, 'eastmoney'),
   seed('eastmoney:a-share-net-outflow', 'a-share', '主力净流出', 'Net outflow', 50, 'netOutflow', 'eastmoney:movers', { limit: 100 }, 'eastmoney'),
