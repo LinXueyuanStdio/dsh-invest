@@ -219,6 +219,9 @@ function checkBinding(binding: SceneBinding): void {
   if (binding.available !== undefined && typeof binding.available !== 'function') {
     throw new Error(`scene binding '${binding.scene}': available 必须是函数`);
   }
+  if (binding.adapt !== undefined && typeof binding.adapt !== 'function') {
+    throw new Error(`scene binding '${binding.scene}': adapt 必须是函数`);
+  }
 }
 
 /** 异常折成一句话（不 import 共享 logger，注册表只接 warn）。 */

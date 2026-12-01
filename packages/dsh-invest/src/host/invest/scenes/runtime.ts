@@ -16,9 +16,10 @@
  */
 
 import { describeError } from '../../../shared/errors.ts';
-import { dataError } from '../../../shared/market/result.ts';
+import { dataError, type DataError } from '../../../shared/market/result.ts';
 import {
   DEFAULT_SCENE_BUDGET_MS,
+  type SceneBinding,
   type SceneDeclaration,
   type SceneReport,
   type SceneSample,
@@ -203,6 +204,24 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
     return candidates.filter((_, index) => usable[index] === true);
   };
 
+  /**
+   * 应用绑定声明的映射。映射器抛错折成一次可重试的失败，不让它打穿读路径。
+   * @param adapt - 绑定声明的映射；缺省原样返回。
+   * @param data - dataset 的原始载荷。
+   * @returns 映射后的载荷，或一条带 code 的失败。
+   */
+  const applyAdapt = (
+    adapt: SceneBinding['adapt'],
+    data: unknown,
+  ): { readonly ok: true; readonly data: unknown } | { readonly ok: false; readonly error: DataError } => {
+    if (adapt === undefined) return { ok: true, data };
+    try {
+      return { ok: true, data: adapt(data) };
+    } catch (error) {
+      return { ok: false, error: dataError('upstream-error', `场景载荷映射失败：${describeError(error)}`) };
+    }
+  };
+
   /** 记一次 attempt 并返回带 source/floorMs 的结果。 */
   const attempt = async (
     scene: SceneDeclaration,
@@ -210,6 +229,7 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
     params: unknown,
     readOptions: SceneReadOptions,
     degraded: boolean,
+    adapt: SceneBinding['adapt'],
   ): Promise<DatasetReadResult> => {
     const provider = options.providerOf(source);
     const started = nowOf();
@@ -236,7 +256,12 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
       ...(readOptions.force === true ? { force: true } : {}),
       accept: (data) => {
         try {
-          const checked = scene.validate(data);
+          const mapped = applyAdapt(adapt, data);
+          if (!mapped.ok) {
+            verdict = mapped.error.message;
+            return mapped.error.message;
+          }
+          const checked = scene.validate(mapped.data);
           if (checked !== true) verdict = checked;
           return checked;
         } catch (error) {
@@ -248,26 +273,31 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
     // 调用方取消（退订/卸载/切页）不是上游失败：不记账、不降级。
     if (readOptions.signal?.aborted === true) return result;
     const floorMs = datasetMinIntervalMs(provider);
+    const mapped = result.ok ? applyAdapt(adapt, result.data) : result;
     if (result.cached === true) {
-      return result.ok
-        ? { ...result, source, floorMs, ...(degraded ? { degraded: true as const } : {}) }
-        : result;
+      if (!result.ok) return result;
+      return mapped.ok
+        ? { ...result, data: mapped.data, source, floorMs, ...(degraded ? { degraded: true as const } : {}) }
+        : mapped;
     }
+    const settled: DatasetReadResult = result.ok
+      ? (mapped.ok ? { ...result, data: mapped.data } : mapped)
+      : result;
     const at = nowOf();
     const outcome: SceneSample['outcome'] = verdict !== undefined
       ? 'malformed'
-      : result.ok && result.stale !== true ? 'ok' : 'error';
+      : settled.ok && settled.stale !== true ? 'ok' : 'error';
     const sample: SceneSample = {
-      at: started,
+      at,
       ms: Math.max(0, at - started),
       outcome,
-      ...(result.ok && result.stale === true ? { stale: true as const } : {}),
-      ...(result.error?.code === undefined ? {} : { code: result.error.code }),
+      ...(settled.ok && settled.stale === true ? { stale: true as const } : {}),
+      ...(settled.ok || settled.error.code === undefined ? {} : { code: settled.error.code }),
     };
-    arbiter.record(planeOf(scene), source, sample, result.error?.retryAfterMs);
-    return result.ok
-      ? { ...result, source, floorMs, ...(degraded ? { degraded: true as const } : {}) }
-      : result;
+    arbiter.record(planeOf(scene), source, sample, settled.ok ? undefined : settled.error.retryAfterMs);
+    return settled.ok
+      ? { ...settled, source, floorMs, ...(degraded ? { degraded: true as const } : {}) }
+      : settled;
   };
 
   /**
@@ -336,6 +366,7 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
           error: dataError('not-covered', `场景 '${sceneId}' 没有候选`),
         };
       }
+      const bindingOf = new Map(candidates.map((candidate) => [candidate.source, candidate.binding]));
       const usable = await usableCandidates(sceneId, params, readOptions.workspace);
       /*
        * 手动指定优先于「可用性过滤」：钉了一个没配 Key 的源，要如实说它没配，
@@ -381,16 +412,22 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
             }),
           };
         }
+        const adapt = bindingOf.get(first.source)?.adapt;
         const result = await reader.read(provider, params, {
           ...(readOptions.workspace === undefined ? {} : { workspace: readOptions.workspace }),
           ...(readOptions.signal === undefined ? {} : { signal: readOptions.signal }),
           ...(readOptions.force === true ? { force: true } : {}),
-          accept: (data) => scene.validate(data),
+          accept: (data) => {
+            const mapped = applyAdapt(adapt, data);
+            return mapped.ok ? scene.validate(mapped.data) : mapped.error.message;
+          },
         });
         if (readOptions.signal?.aborted === true) return result;
-        return result.ok
-          ? { ...result, source: first.source, floorMs: datasetMinIntervalMs(provider) }
-          : result;
+        if (!result.ok) return result;
+        const mapped = applyAdapt(adapt, result.data);
+        return mapped.ok
+          ? { ...result, data: mapped.data, source: first.source, floorMs: datasetMinIntervalMs(provider) }
+          : mapped;
       }
 
       const plane = planeOf(scene);
@@ -417,7 +454,7 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
 
       const budgetMs = scene.budgetMs ?? DEFAULT_SCENE_BUDGET_MS;
       const started = nowOf();
-      const first = await attempt(scene, decision.source, params, readOptions, false);
+      const first = await attempt(scene, decision.source, params, readOptions, false, bindingOf.get(decision.source)?.adapt);
       if (first.ok) {
         arbiter.setIncumbent(readOptions.topic, first.source ?? decision.source, nowOf());
         return first;
@@ -435,7 +472,7 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
         exclude: [decision.source],
       });
       if (second === undefined) return first;
-      const retried = await attempt(scene, second.source, params, readOptions, true);
+      const retried = await attempt(scene, second.source, params, readOptions, true, bindingOf.get(second.source)?.adapt);
       if (retried.ok) {
         arbiter.setIncumbent(readOptions.topic, retried.source ?? second.source, nowOf());
         options.event?.('scene.failover', {
