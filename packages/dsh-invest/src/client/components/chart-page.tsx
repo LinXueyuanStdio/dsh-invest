@@ -1272,6 +1272,16 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             const target = controllerRef.current;
             if (target !== undefined) void persistStudies(target.getState().studies ?? []);
           },
+          async validateScript(source) {
+            const target = controllerRef.current;
+            if (target === undefined) return { ok: false, message: '图表还没就绪。' };
+            try {
+              await target.runScript(source);
+              return { ok: true };
+            } catch (error) {
+              return { ok: false, message: describeError(error) };
+            }
+          },
           locale() {
             return resolvedLocaleOf(localeRef.current);
           },

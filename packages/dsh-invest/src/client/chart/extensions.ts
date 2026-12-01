@@ -115,6 +115,11 @@ export interface VelaExtensionsBridge {
   saveReplayInterval(intervalMs: number): void;
   /** 脚本指标源码更新后,把画布上的 studies 写回 chart.json。 */
   persistStudies?(): void;
+  /**
+   * 用前端 pine 引擎在当前图上跑一遍脚本,确认编译/运行通过。
+   * 面板在应用前 await 它,失败就不碰画布。
+   */
+  validateScript?(source: string): Promise<{ ok: true } | { ok: false; message: string }>;
   /** 当前语言,用于扩展文案。 */
   locale(): 'zh' | 'en';
   /**
@@ -1412,6 +1417,8 @@ export function installVelaExtensions(): void {
       let appliedSource = '';
       /** 编辑模式的自动 apply 防抖。 */
       let applyTimer: ReturnType<typeof setTimeout> | undefined;
+      /** 连续编辑的序号:旧的校验结果回来时不许落到新内容上。 */
+      let applyVersion = 0;
       /** 新建脚本的底稿:切去看别的指标再切回来时用它。 */
       let draftText = DEFAULT_PINE;
 
@@ -1426,7 +1433,8 @@ export function installVelaExtensions(): void {
             if (!update.docChanged || programmatic) return;
             if (editingId !== undefined) {
               if (applyTimer !== undefined) clearTimeout(applyTimer);
-              applyTimer = setTimeout(() => { void applyEdit(); }, 700);
+              const version = ++applyVersion;
+              applyTimer = setTimeout(() => { void applyEdit(version); }, 700);
               return;
             }
             dirty = true;
@@ -1486,7 +1494,7 @@ export function installVelaExtensions(): void {
         picker.value = editingId ?? '';
       }
 
-      const add = button(copy('添加到图表', 'Add to chart'), () => {
+      const add = button(copy('添加到图表', 'Add to chart'), async () => {
         if (editingId !== undefined) return;
         const source = view.state.doc.toString().trim();
         if (source === '') {
@@ -1494,8 +1502,15 @@ export function installVelaExtensions(): void {
           status.textContent = copy('先写一段 Pine 脚本。', 'Write a Pine script first.');
           return;
         }
+        const check = await store?.validateScript?.(source);
+        if (check !== undefined && !check.ok) {
+          status.dataset['kind'] = 'error';
+          status.textContent = copy(`校验失败:${check.message}`, `Validation failed: ${check.message}`);
+          return;
+        }
         try {
           ctx.addIndicator({ name: declaredName(source) ?? 'Custom indicator', script: source });
+          store?.persistStudies?.();
           status.dataset['kind'] = 'success';
           status.textContent = copy('已添加到图表。', 'Added to chart.');
           setTimeout(refreshPicker, 0);
@@ -1513,8 +1528,8 @@ export function installVelaExtensions(): void {
       });
 
       /** 把编辑中的源码 apply 回图上;失败时 Vela 会自己恢复上一版。 */
-      async function applyEdit(): Promise<void> {
-        if (editingId === undefined) return;
+      async function applyEdit(version: number): Promise<void> {
+        if (version !== applyVersion || editingId === undefined) return;
         const source = view.state.doc.toString().trim();
         if (source === '') {
           status.dataset['kind'] = 'error';
@@ -1527,6 +1542,14 @@ export function installVelaExtensions(): void {
           status.dataset['kind'] = 'error';
           status.textContent = copy('这条指标已经不在图上。', 'That indicator is no longer on the chart.');
           refreshPicker();
+          return;
+        }
+        // 先让前端 pine 引擎在当前 bars 上跑一遍;失败时画布一个字节都不动。
+        const check = await store?.validateScript?.(source);
+        if (version !== applyVersion) return;
+        if (check !== undefined && !check.ok) {
+          status.dataset['kind'] = 'error';
+          status.textContent = copy(`校验失败:${check.message}`, `Validation failed: ${check.message}`);
           return;
         }
         const result = await handle.updateCode(source);
@@ -1549,7 +1572,7 @@ export function installVelaExtensions(): void {
       async function flushEdit(): Promise<void> {
         if (editingId === undefined) return;
         if (applyTimer !== undefined) { clearTimeout(applyTimer); applyTimer = undefined; }
-        if (view.state.doc.toString().trim() !== appliedSource) await applyEdit();
+        if (view.state.doc.toString().trim() !== appliedSource) await applyEdit(++applyVersion);
       }
 
       const editorHandle = {

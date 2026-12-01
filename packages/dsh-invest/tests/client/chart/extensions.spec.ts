@@ -209,9 +209,11 @@ describe('installVelaExtensions', () => {
     const pine = byId(VELA_PANELS.pine)!.mount(ctx, pineBody, {});
     expect(pineBody.querySelector('.cm-content')).not.toBeNull();
     (pineBody.querySelector('.dsh-invest-ext-button') as HTMLButtonElement).click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(ctx.addIndicator).toHaveBeenCalled();
     ctx.addIndicator.mockImplementationOnce(() => { throw new Error('引擎拒绝'); });
     (pineBody.querySelector('.dsh-invest-ext-button') as HTMLButtonElement).click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(pineBody.textContent).toContain('引擎拒绝');
     pine?.onOpen?.();
     pine?.destroy?.();
@@ -577,9 +579,17 @@ describe('installVelaExtensions', () => {
     mounted?.destroy?.();
   });
 
-  it('改源码自动 apply 并保存', async () => {
+  it('改源码先前端校验,通过后才 apply', async () => {
     const byId = (id: string) => captured.panels.find((p) => p.id === id)!;
     const updated: string[] = [];
+    const validated: string[] = [];
+    configureVelaExtensions({
+      async read() { return { extensions: {}, revision: 1 }; },
+      async update() {},
+      saveReplayInterval: vi.fn(),
+      locale: () => 'zh',
+      async validateScript(source) { validated.push(source); return { ok: true }; },
+    });
     const handle = {
       id: 'ind-1',
       title: 'Indicator',
@@ -601,8 +611,45 @@ describe('installVelaExtensions', () => {
     view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: 'plot(42)' } });
     await new Promise((resolve) => setTimeout(resolve, 750));
 
+    expect(validated).toEqual(['plot(42)']);
     expect(updated).toEqual(['plot(42)']);
     expect(body.textContent).toContain('已保存');
+    mounted?.destroy?.();
+  });
+
+  it('前端校验失败时不 apply,画布保持上一版', async () => {
+    const byId = (id: string) => captured.panels.find((p) => p.id === id)!;
+    const updated: string[] = [];
+    configureVelaExtensions({
+      async read() { return { extensions: {}, revision: 1 }; },
+      async update() {},
+      saveReplayInterval: vi.fn(),
+      locale: () => 'zh',
+      async validateScript() { return { ok: false, message: '第 2 行:未声明变量' }; },
+    });
+    const handle = {
+      id: 'ind-1',
+      title: 'Indicator',
+      source: 'plot(9)',
+      updateCode: async (source: string) => {
+        updated.push(source);
+        return { ok: true, error: null };
+      },
+    };
+    const ctx = fakeContext().ctx as any;
+    ctx.chart = { renderer: {}, indicators: () => [handle] };
+    const body = document.createElement('div');
+    const mounted = byId(VELA_PANELS.pine).mount(ctx, body, {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    captured.legends[0].run(ctx, { id: 'ind-1', source: 'plot(9)' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const view = EditorView.findFromDOM(body.querySelector('.cm-editor')!)!;
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: 'plot(43)' } });
+    await new Promise((resolve) => setTimeout(resolve, 750));
+
+    expect(updated).toEqual([]);
+    expect(body.textContent).toContain('第 2 行');
     mounted?.destroy?.();
   });
 
