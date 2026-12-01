@@ -5,6 +5,9 @@
  * 每个组合一行,行头带关键数字,点开才是完整数字行与持仓。这样行头与展开体不再把
  * 同一组数字说两遍。
  *
+ * 多组合是一本账页:列头给数字命名,行共用一套列宽,展开的组合连同它的持仓落在
+ * 同一张抬起的纸上。计算时间只在各组合不一致时出现 —— 每次都相同的那一行字是噪音。
+ *
  * @module dsh-invest-asset/client/components/book
  */
 
@@ -66,6 +69,11 @@ function primaryOf(view: AssetPortfolio): number | undefined {
   return view.scope.kind === 'account' ? view.equity : view.exposure.gross;
 }
 
+/** 主数字的名字:同一本账页里每个组合都只是账户或只是策略,列头只写一次。 */
+function primaryLabel(view: AssetPortfolio, t: Translate): string {
+  return view.scope.kind === 'account' ? t('asset.book.col.equity') : t('asset.stat.gross');
+}
+
 /**
  * 组合账目。
  * @param props - 见 {@link AssetBookProps}。
@@ -98,39 +106,54 @@ export function AssetBook(props: AssetBookProps): ReactElement {
     );
   }
 
+  /*
+   * 轮询会让各组合的计算时间通常落在同一刻,逐行重复同一句"计算于"只是在
+   * 每一行塞字。真的有落后的账户时,差异才值得看。
+   */
+  const showAsOf = new Set(views.map((view) => view.asOf)).size > 1;
+  const primaryHead = primaryLabel(views[0] as AssetPortfolio, t);
+
   return (
     <section className="dsh-invest-asset-book" aria-label={t('asset.book.label')}>
-      <ul className="dsh-invest-asset-book-list">
+      <div className="dsh-invest-asset-book-colhead" aria-hidden="true">
+        <span>{t('asset.book.label')}</span>
+        <span className="dsh-invest-asset-book-colhead-fig">{primaryHead}</span>
+        <span className="dsh-invest-asset-book-colhead-fig">{t('asset.col.unrealized')}</span>
+      </div>
+      <ul className="dsh-invest-asset-book-list" role="list">
         {views.map((view, index) => {
           const open = view.id === expandedId;
           const bodyId = `${baseId}-body-${index}`;
+          const labelId = `${baseId}-label-${index}`;
           return (
-            <li className="dsh-invest-asset-book-item" key={view.id}>
+            <li className={`dsh-invest-asset-book-item${open ? ' is-open' : ''}`} key={view.id}>
               <button
                 type="button"
                 className="dsh-invest-asset-book-row"
                 aria-expanded={open}
-                aria-controls={bodyId}
+                {...(open ? { 'aria-controls': bodyId } : {})}
                 onClick={() => { onExpand(view.id); }}
               >
                 <span className="dsh-invest-asset-book-row-main">
-                  <span className="dsh-invest-asset-book-label">{view.label}</span>
-                  <span className="dsh-invest-asset-book-meta">{asOf(view)}</span>
+                  <span className="dsh-invest-asset-book-label" id={labelId} title={view.label}>{view.label}</span>
+                  {showAsOf ? <span className="dsh-invest-asset-book-meta">{asOf(view)}</span> : null}
                 </span>
-                <span className="dsh-invest-asset-book-row-figures">
-                  <span className="dsh-invest-asset-book-figure">{formatMoney(primaryOf(view))}</span>
-                  <span className={`dsh-invest-asset-book-pnl ${toneClass(view.unrealizedPnl)}`}>
-                    {formatSignedMoney(view.unrealizedPnl)}
-                  </span>
-                  <ChevronDown size={14} className="dsh-invest-asset-book-chevron" aria-hidden="true" />
+                <span className="dsh-invest-asset-book-figure">
+                  <span className="dsh-invest-asset-sr">{primaryLabel(view, t)}{' '}</span>
+                  {formatMoney(primaryOf(view))}
                 </span>
+                <span className={`dsh-invest-asset-book-pnl ${toneClass(view.unrealizedPnl)}`}>
+                  <span className="dsh-invest-asset-sr">{t('asset.col.unrealized')}{' '}</span>
+                  {formatSignedMoney(view.unrealizedPnl)}
+                </span>
+                <ChevronDown size={14} className="dsh-invest-asset-book-chevron" aria-hidden="true" />
               </button>
               {open ? (
                 <div
                   className="dsh-invest-asset-book-body"
                   id={bodyId}
                   role="region"
-                  aria-label={view.label}
+                  aria-labelledby={labelId}
                 >
                   <StatRow cells={bodyCells(view, t)} inline />
                   <PositionsTable view={view} {...positionsProps} />
