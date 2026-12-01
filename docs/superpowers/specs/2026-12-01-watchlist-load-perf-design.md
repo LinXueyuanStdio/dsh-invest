@@ -105,3 +105,41 @@ createWatchlistResources(api: WatchlistApi, cache?: WatchlistCache, storage?: St
 单元测试覆盖：缓存读写与过期、并发去重、store 水合与写前刷新、源清单的持久化/写坏降级/多表面共用。
 
 手工实测：隔离 DSH + 临时工作区跑一遍切页，记录「点自选 → 表格出行」，目标 ≤ 100 ms（当前 163–227 ms）；刷新整页后再进自选，源清单应从 `localStorage` 直接可用。
+
+## 第二批：详情懒挂载、页面保活、源清单收归宿主（2026-12-01）
+
+### 详情面板
+
+- 只有**选中行**时才挂载详情实例的 `View`。没选中时右栏是空态占位（`detail.paneEmpty`），
+  不再默认取视图第一只 —— 默认挂载会建一张 Vela 图与盘口，实测静置吃 11–14% CPU。
+- 详情可见 = `面板够宽（或窄屏开了整页） && 有选中行 && 面板自身可见`。面板自身的
+  可见性由既有的 IntersectionObserver 观察（保活后隐藏时容器为 0×0，自动为 false）。
+
+### 一级页面保活
+
+- `InvestNavEntry.keepAlive`：切走时保留页面、只把外层 wrapper 设为 `hidden` + `inert`。
+  图表页与自选页都开；策略页未开。
+- 保活页的 React 元素按路径 memo：切页只改 wrapper 的 hidden，页面本身拿到同一份
+  props，隐藏页不会被重渲。
+- 页面靠自己的可见性观察暂停（自选页的 store/详情都已接）；不提供额外的 `active` prop。
+- 页面在「没选中的详情」与「隐藏」两种状态下都必须能恢复：实测切回图表后画布
+  647×669 正常重绘。
+
+### 源清单
+
+- 宿主：`/sources` 的 JSON 按注册 revision 缓存在处理器里，响应带
+  `ETag: "sources-<revision>"` 与 `cache-control: private, max-age=60`；`If-None-Match`
+  命中回 304。所有页面共享浏览器 HTTP 缓存。
+- 客户端：核心新增 `client/sources-store.ts`（`dsh-invest/client` 导出），进程内一份
+  投影 + `localStorage`（`dsh-invest:sources:v1`，24 小时）+ 并发合并；自选原来的
+  `sources-storage.ts` 删除，`symbol-catalog` 也改走它。
+- 自选的详情、表格、加标的弹窗都读这一份；刷新后首帧仍有源清单。
+
+### 实测（隔离 DSH，23 行 / 4 个源）
+
+| 指标 | 改动前 | 改动后 |
+|---|---|---|
+| 静置 15 秒主线程（自选页，宽栏） | 1.7–2.1 s（11–14%） | 0.38–0.57 s（2.5–3.8%） |
+| 切页时的请求 | 每次 3 条（watchlist / fields / sources） | 0；`/sources` 由 HTTP 缓存兜住 |
+| 切回自选（保活后） | 190–350 ms | 133–270 ms（机器负载噪声大；结构上不再重挂、不再发请求） |
+| 详情面板 | 默认挂 Vela 图 + 盘口 | 未选中时不挂，右栏空态提示 |
