@@ -129,6 +129,17 @@ export interface SceneBinding {
     readonly params: unknown;
     readonly workspace?: string;
   }) => boolean | Promise<boolean>;
+  /**
+   * 把 dataset 的载荷映射成场景声明的形状。
+   *
+   * 场景的载荷契约归**应用**所有，而 dataset 的形状归 provider 自己的上游所有。
+   * 同一份 dataset 供两个场景、或第二家源的字段与主源不同时，映射放在这里 ——
+   * 缓存仍按原始载荷共享，映射只作用于这一次读取的返回值。
+   *
+   * 与 `validate` 同一条纪律：必须纯、快、不碰 IO；每次读取可能调用两次（一次在
+   * 校验前、一次在返回前）。
+   */
+  readonly adapt?: (data: unknown) => unknown;
 }
 
 /**

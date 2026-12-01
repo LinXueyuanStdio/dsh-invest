@@ -122,5 +122,8 @@ describe('createSceneRegistry', () => {
     expect(() => registry.provideScene(scene('market:global', { version: 0 }))).toThrow(/version/u);
     expect(() => registry.provideScene(scene('market:global', { budgetMs: -1 }))).toThrow(/budgetMs/u);
     expect(() => registry.provideBinding(binding('sina') as SceneBinding)).toThrow(/source/u);
+    expect(() => registry.provideBinding(
+      binding('sina:global', { adapt: 'nope' as unknown as SceneBinding['adapt'] }),
+    )).toThrow(/adapt/u);
   });
 });

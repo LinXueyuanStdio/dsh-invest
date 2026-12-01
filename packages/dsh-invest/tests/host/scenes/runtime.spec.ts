@@ -161,6 +161,41 @@ describe('SceneRuntime', () => {
     harness.stats.dispose();
   });
 
+  it('绑定带 adapt：校验与返回值都是映射后的载荷，缓存命中也照映射', async () => {
+    const harness = makeRuntime({
+      providers: [provider('alt:global', async () => ({ raw: true }))],
+      bindings: [{
+        scene: 'market:global',
+        sceneVersion: 1,
+        source: 'alt:global',
+        adapt: (data) => ({ ok: (data as { raw?: boolean }).raw === true }),
+      }],
+    });
+    const first = await harness.runtime.read('market:global', {}, { topic: 't1' });
+    expect(first).toMatchObject({ ok: true, data: { ok: true } });
+    const second = await harness.runtime.read('market:global', {}, { topic: 't1' });
+    expect(second).toMatchObject({ ok: true, cached: true, data: { ok: true } });
+    harness.reader.dispose();
+    harness.stats.dispose();
+  });
+
+  it('adapt 抛错折成一次失败，不把读路径打穿', async () => {
+    const harness = makeRuntime({
+      providers: [provider('alt:global', async () => ({ ok: true }))],
+      bindings: [{
+        scene: 'market:global',
+        sceneVersion: 1,
+        source: 'alt:global',
+        adapt: () => { throw new Error('映射写坏了'); },
+      }],
+    });
+    const result = await harness.runtime.read('market:global', {}, { topic: 't1' });
+    expect(result.ok).toBe(false);
+    expect(result.ok ? {} : result.error.code).toBe('upstream-error');
+    harness.reader.dispose();
+    harness.stats.dispose();
+  });
+
   it('一次尝试已经花掉预算时不回退', async () => {
     let now = 0;
     const harness = makeRuntime({
