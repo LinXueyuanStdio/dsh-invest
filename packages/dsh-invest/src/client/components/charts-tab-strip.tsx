@@ -33,6 +33,15 @@ export interface ChartsTabStripProps {
   readonly onClose: (slug: string) => void;
   readonly onCreate: () => void;
   readonly onOpenMenu: () => void;
+  /** 右键菜单开着时收起所有 tab 气泡，别让它盖在菜单上。 */
+  readonly tipHidden?: boolean;
+  /**
+   * 右键 / ContextMenu 键在某个 tab 上唤起菜单。
+   *
+   * `keyboard` 只影响菜单的初始焦点与关闭后的焦点去向：鼠标右键不该把焦点从
+   * 别处抢走，键盘唤起则必须能把焦点交给菜单、再还回来。
+   */
+  readonly onContextMenu: (slug: string, point: { readonly x: number; readonly y: number }, keyboard?: boolean) => void;
 }
 
 /** 标签条。 */
@@ -53,6 +62,13 @@ export function ChartsTabStrip(props: ChartsTabStripProps): ReactElement {
 
   /** 键盘：左右/Home/End 在 tab 之间移动（WAI-ARIA 的自动激活）。 */
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>, index: number): void => {
+    if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+      event.preventDefault();
+      const rect = event.currentTarget.getBoundingClientRect();
+      const chart = charts[index];
+      if (chart !== undefined) props.onContextMenu(chart.slug, { x: rect.left, y: rect.bottom }, true);
+      return;
+    }
     const keys: Record<string, number> = {
       ArrowRight: (index + 1) % charts.length,
       ArrowLeft: (index - 1 + charts.length) % charts.length,
@@ -101,7 +117,7 @@ export function ChartsTabStrip(props: ChartsTabStripProps): ReactElement {
           ? (meta === undefined ? chart.name : `${chart.name} — ${meta}`)
           : `${chart.name} — ${t('chartTabs.broken')}`;
         return (
-          <ChartTip key={chart.slug} label={tip}>
+          <ChartTip key={chart.slug} label={tip} hidden={props.tipHidden === true}>
           <div
             role="tab"
             tabIndex={selected ? 0 : -1}
@@ -112,6 +128,11 @@ export function ChartsTabStrip(props: ChartsTabStripProps): ReactElement {
             className="dsh-invest-chart-tab"
             onClick={() => props.onSelect(chart.slug)}
             onKeyDown={(event) => onKeyDown(event, index)}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              props.onContextMenu(chart.slug, { x: event.clientX, y: event.clientY });
+            }}
             onAuxClick={(event) => {
               // 中键关闭（与浏览器标签页一致）：只关标签，不动文件。
               if (event.button !== 1) return;

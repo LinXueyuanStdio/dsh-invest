@@ -246,12 +246,15 @@ export function IconCloseOutlineRegular({ size = 16, className }: IconProps) {
   ]);
 }
 
-/** 菜单项的替身形状(只覆盖我们使用的 id/label)。 */
+/** 菜单项的替身形状(只覆盖我们使用的 id/label/icon/分隔线)。 */
 export interface StubMenuItem {
   readonly id: string;
-  readonly label: ReactNode;
+  readonly label?: ReactNode;
   readonly icon?: ReactNode;
   readonly disabled?: boolean;
+  readonly danger?: boolean;
+  readonly type?: 'separator' | 'label';
+  readonly text?: string;
 }
 
 /**
@@ -259,7 +262,7 @@ export interface StubMenuItem {
  * 不复制真身的光标/焦点逻辑;那部分由宿主自己的测试负责。
  */
 export function Menu({
-  open, anchor, items = [], children, onSelect, onClose, listClassName, portal, align, selectedId,
+  open, anchor, items = [], children, onSelect, onClose, listClassName, portal, align, selectedId, contextual,
 }: {
   readonly open: boolean;
   readonly anchor: ReactNode;
@@ -273,6 +276,8 @@ export function Menu({
   readonly portal?: boolean;
   readonly align?: 'start' | 'end';
   readonly selectedId?: string | undefined;
+  /** 真身的右键菜单面(收掉原生菜单、右键点菜单自身即关);替身只给断言留标记。 */
+  readonly contextual?: boolean;
 }) {
   // listClassName 是唯一能到达弹层卡片的样式钩子:替身把它挂到 role=menu 上,
   // 用例才能断言「菜单 max-width」这条约定真的接上了(真身把它挂在卡片上)。
@@ -280,14 +285,16 @@ export function Menu({
     role: 'menu',
     className: listClassName,
     'data-portal': String(portal === true),
+    'data-context-menu': contextual === true ? '' : undefined,
     ...(align === undefined ? {} : { 'data-align': align }),
   }, [
-    ...items.map((item) => createElement('button', {
+    ...items.filter((item) => item.type === undefined).map((item) => createElement('button', {
       key: item.id,
       type: 'button',
       role: 'menuitem',
       'data-selected': String(item.id === selectedId),
       disabled: item.disabled === true,
+      'data-danger': item.danger === true ? 'true' : undefined,
       onClick: () => { onSelect?.(item.id); onClose?.(); },
     }, item.icon === undefined ? item.label : createElement('span', { className: 'stub-menu-content' }, item.icon, item.label))),
     children,
