@@ -15,6 +15,8 @@ export type InvestAssetScope =
 /** 一行持仓（字段与核心组合视图 `PortfolioView` 同形）。 */
 export interface InvestAssetPosition {
   readonly instrumentId: string;
+  /** 场所 id；没有时调用方自己从 id 拆（旧帧）。 */
+  readonly venue?: string;
   /** 有符号：负数是空头。 */
   readonly qty: number;
   readonly avgPrice: number;
