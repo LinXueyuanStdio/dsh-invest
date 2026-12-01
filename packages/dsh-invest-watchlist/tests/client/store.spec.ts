@@ -5,9 +5,10 @@
  * 409 之后本地文档没被覆盖。它们比「有数据」更难在手工验收里看出来。
  */
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReadResult, WatchlistApi, WriteResult } from '../../src/client/api.ts';
 import { createWatchlistStore, clampRefreshSec, type WatchlistQuotesStream } from '../../src/client/store.ts';
+import { createWatchlistCache, watchlistCache } from '../../src/client/cache.ts';
 import type { WatchlistChangesStream, WatchlistChangesStatus } from '../../src/client/changes.ts';
 import type { WatchlistDocument, WatchlistQuote } from 'dsh-invest/client/service';
 
@@ -122,6 +123,11 @@ function makeStore(options: {
   });
   return { store, ...target };
 }
+
+beforeEach(() => {
+  // 单例缓存跨用例共享;不清理会让上一个用例的文档被下一个用例水合。
+  watchlistCache.clear();
+});
 
 afterEach(() => {
   vi.useRealTimers();
@@ -777,6 +783,59 @@ describe('文档变更推送', () => {
     expect(changes.state.stops).toBe(1);
     store.setVisible(true);
     await vi.waitFor(() => { expect(changes.state.subscribes).toBe(2); });
+    store.dispose();
+  });
+});
+
+describe('缓存', () => {
+  it('缓存命中时首帧直接给出文档与行情', () => {
+    const cache = createWatchlistCache();
+    cache.rememberDocument('workspace', { document: documentOf(2, 5), revision: 5, source: 'file' });
+    cache.rememberQuotes('workspace', {
+      quotes: [quoteOf('cn:0', 9)], rows: [{ id: 'cn:0' }], fields: ['price'],
+    });
+    const { api } = fakeApi(documentOf(2, 6));
+    const store = createWatchlistStore({ api, cache });
+    const snapshot = store.getSnapshot();
+    expect(snapshot.status).toBe('ready');
+    expect(snapshot.document?.revision).toBe(5);
+    expect(snapshot.quotes.get('cn:0')?.price).toBe(9);
+    store.dispose();
+  });
+
+  it('水合后未完成首次读时，写要等读返回再发', async () => {
+    const cache = createWatchlistCache();
+    cache.rememberDocument('workspace', { document: documentOf(1, 4), revision: 4, source: 'file' });
+    const { api, state } = fakeApi(documentOf(1, 7));
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const read = api.read.bind(api);
+    api.read = async (scope) => {
+      await gate;
+      return read(scope);
+    };
+    const store = createWatchlistStore({ api, cache });
+    const writing = store.pin(['i-0'], true);
+    await Promise.resolve();
+    expect(state.writeCalls).toHaveLength(0);
+    release();
+    expect(await writing).toBe(true);
+    expect(state.writeCalls[0]?.['baseRevision']).toBe(7);
+    store.dispose();
+  });
+
+  it('读到的新文档与行情帧写回缓存', async () => {
+    const cache = createWatchlistCache();
+    const { api } = fakeApi(documentOf(1, 8));
+    const store = createWatchlistStore({ api, cache });
+    store.setVisible(true);
+    store.setQuotesVisible(['cn:0']);
+    store.setQuotesFields(['price']);
+    await store.refresh();
+    expect(cache.document('workspace')?.revision).toBe(8);
+    const frame = cache.quotes('workspace');
+    expect(frame?.rows.map((one) => one.id)).toEqual(['cn:0']);
+    expect(frame?.fields).toEqual(['price']);
     store.dispose();
   });
 });

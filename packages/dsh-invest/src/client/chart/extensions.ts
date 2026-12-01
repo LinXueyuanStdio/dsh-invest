@@ -738,7 +738,7 @@ export function installVelaExtensions(): void {
   registerIcon('dsh-layout', iconMarkup(LayoutGrid));
   registerIcon('dsh-overlay', iconMarkup(CandlestickChart));
 
-  chartContributionRegistry.panel({ ...predictionPanelContribution, title: copy('结果', 'Outcomes') });
+  chartContributionRegistry.panel({ ...predictionPanelContribution, title: () => copy('预测市场', 'Prediction Market') });
   chartContributionRegistry.nativeIndicator({ ...predictionOverlayContribution, title: copy('结果叠加', 'Outcome overlay') });
   /*
    * 叠加 K 线的原生指标由核心直接注册：它要的是 Vela 的 `fetchSeries` /

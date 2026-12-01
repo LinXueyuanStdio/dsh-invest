@@ -73,7 +73,6 @@ function textOf(locale: 'zh' | 'en'): {
   unknownResolution: string;
   awaiting: string;
   resolvesIn: (days: number) => string;
-  switchMarket: string;
 } {
   return locale === 'zh'
     ? {
@@ -92,7 +91,6 @@ function textOf(locale: 'zh' | 'en'): {
       unknownResolution: '结算时间未知',
       awaiting: '等待结算',
       resolvesIn: (days) => `${days} 天后结算`,
-      switchMarket: '切换市场',
     }
     : {
       loading: 'Loading outcomes…',
@@ -110,7 +108,6 @@ function textOf(locale: 'zh' | 'en'): {
       unknownResolution: 'resolution date unknown',
       awaiting: 'awaiting resolution',
       resolvesIn: (days) => `resolves in ${days}d`,
-      switchMarket: 'Switch market',
     };
 }
 
@@ -281,33 +278,12 @@ export const predictionPanelContribution: ChartPanelContribution = {
       const text = textOf(locale);
       const series = seriesNow();
       const selectedTicker = tickerOfChartSymbol(api.symbol);
-      const venue = venueOfChartSymbol(api.symbol);
       const selected = last.rows.find((item) => item.outcome.ticker === selectedTicker);
       const probability = valueOf(series, selectedTicker) ?? selected?.probability;
       const delta = deltaOf(series, selectedTicker, api.timeframe);
       const status = statusOf(probability, last.meta, series, selectedTicker, api.timeframe, locale);
 
       body.replaceChildren();
-
-      const picker = document.createElement('button');
-      picker.type = 'button';
-      picker.className = 'dsh-invest-prediction-picker';
-      picker.dataset.testid = 'prediction-picker';
-      picker.title = text.switchMarket;
-      const pickerMain = document.createElement('span');
-      pickerMain.className = 'dsh-invest-prediction-picker-main';
-      const pickerVenue = document.createElement('span');
-      pickerVenue.className = 'dsh-invest-prediction-picker-venue';
-      pickerVenue.textContent = venue.toUpperCase();
-      const pickerTitle = document.createElement('span');
-      pickerTitle.className = 'dsh-invest-prediction-picker-title';
-      pickerTitle.textContent = last.question;
-      pickerMain.append(pickerVenue, pickerTitle);
-      const pickerProb = document.createElement('span');
-      pickerProb.className = 'dsh-invest-prediction-picker-prob';
-      pickerProb.textContent = probabilityText(probability);
-      picker.append(pickerMain, pickerProb);
-      picker.addEventListener('click', () => { api.openSymbolSearch(last?.question); });
 
       const question = document.createElement('div');
       question.className = 'dsh-invest-prediction-question';
@@ -432,7 +408,7 @@ export const predictionPanelContribution: ChartPanelContribution = {
       source.textContent = text.source;
       footer.append(statusEl, source);
 
-      body.append(picker, question, hero, outcomes, toggle, footer);
+      body.append(question, hero, outcomes, toggle, footer);
     };
 
     async function refresh(): Promise<void> {

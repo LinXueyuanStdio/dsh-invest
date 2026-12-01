@@ -24,6 +24,7 @@
 import type { WatchlistDocument, WatchlistOp, WatchlistQuote } from 'dsh-invest/client/service';
 import type { WatchlistApi } from './api.ts';
 import type { WatchlistChangesStream } from './changes.ts';
+import { watchlistCache, type WatchlistCache } from './cache.ts';
 
 /**
  * 报价的推送面（核心 `ctx.invest.quotes`）。
@@ -103,6 +104,8 @@ export interface WatchlistStoreOptions {
   readonly changesStream?: WatchlistChangesStream;
   /** 变更推送的重连间隔（测试可注入）。 */
   readonly changesRetryMs?: number;
+  /** 首帧缓存；缺省用进程内单例。 */
+  readonly cache?: WatchlistCache;
 }
 
 /** 新增一条 membership 的入参。 */
@@ -228,6 +231,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
   const setTimer = options.setTimeoutImpl ?? setTimeout;
   const clearTimer = options.clearTimeoutImpl ?? clearTimeout;
   const scope: WatchlistScopeKind = options.scope ?? 'workspace';
+  const cache = options.cache ?? watchlistCache;
 
   let refreshSec = clampRefreshSec(options.refreshSec ?? REFRESH_SEC_DEFAULT);
   const listeners = new Set<() => void>();
@@ -259,19 +263,39 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
    */
   let quotes: ReadonlyMap<string, WatchlistQuote> = new Map();
   /** 上一帧报价的时刻（`0` = 还没收到过）；只用来算实测间隔。 */
-  let lastQuoteAt = 0;
+  const seededDocument = cache.document(scope);
+  const seededQuotes = cache.quotes(scope);
+  let lastQuoteAt = seededQuotes?.at ?? 0;
   /** 最近一次从服务端看到的 revision;写操作用它做 CAS(即使内容没变)。 */
-  let latestRevision = 0;
+  let latestRevision = seededDocument?.revision ?? 0;
+  /** 文档来自缓存、还没被服务端读过:此时不允许写(CAS 的 baseRevision 不可信)。 */
+  let hydrated = seededDocument === undefined;
+  if (seededQuotes !== undefined) {
+    const seeded = new Map<string, WatchlistQuote>();
+    for (const quote of seededQuotes.quotes) seeded.set(quote.instrumentId, quote);
+    quotes = seeded;
+  }
 
-  let snapshot: WatchlistSnapshot = {
-    status: 'loading',
-    quotes,
-    lastUpdated: 0,
-    stale: false,
-    selected: null,
-    refreshing: false,
-    visible: false,
-  };
+  let snapshot: WatchlistSnapshot = seededDocument === undefined
+    ? {
+      status: 'loading',
+      quotes,
+      lastUpdated: 0,
+      stale: false,
+      selected: null,
+      refreshing: false,
+      visible: false,
+    }
+    : {
+      status: 'ready',
+      document: seededDocument.document,
+      quotes,
+      lastUpdated: seededQuotes?.at ?? 0,
+      stale: false,
+      selected: null,
+      refreshing: false,
+      visible: false,
+    };
 
   const notify = (): void => {
     for (const listener of [...listeners]) {
@@ -400,6 +424,11 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     const next = new Map(quotes);
     for (const quote of incoming) next.set(quote.instrumentId, quote);
     quotes = next;
+    cache.rememberQuotes(scope, {
+      quotes: [...next.values()],
+      rows: normalizeRows(visibleRows),
+      fields: [...visibleFields],
+    });
     commit({
       lastUpdated: at,
       ...(gapMs === undefined ? {} : { quoteGapMs: gapMs }),
@@ -539,6 +568,8 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
         return;
       }
       latestRevision = fresh.revision;
+      hydrated = true;
+      cache.rememberDocument(scope, { document: fresh, revision: fresh.revision, source: result.source });
       const previous = snapshot.document;
       const source = result.source;
       const stale = source !== 'file';
@@ -585,6 +616,10 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
   }): Promise<boolean> => {
     const document = snapshot.document;
     if (document === undefined) return false;
+    if (!hydrated) {
+      await refresh();
+      if (!hydrated) return false;
+    }
     commit({ refreshing: true });
     const result = await options.api.write(scope, { baseRevision: latestRevision, ...body });
     if (disposed) return false;
