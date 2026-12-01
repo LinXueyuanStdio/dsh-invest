@@ -9,6 +9,7 @@
 
 import type { InvestHostCtx } from 'dsh-invest';
 import { thsDatasets } from './host/datasets.ts';
+import { limitUpRowsOf } from './host/rankings.ts';
 
 /** 插件名（宿主 loader 诊断用）。 */
 export const name = 'dsh-invest-provider-ths';
@@ -24,4 +25,14 @@ export function apply(ctx: InvestHostCtx): void {
   ctx.effect(() => ctx.invest.provideDatasets(
     thsDatasets().map((provider) => ({ ...provider, plugin: name })),
   ), 'ths:datasets');
+  // 首页涨停榜原源是东财；同花顺的载荷是 `items` 与文字连板，走 adapt。
+  if (typeof ctx.invest.provideSceneBinding === 'function') {
+    ctx.effect(() => ctx.invest.provideSceneBinding!({
+      scene: 'home:ranking:eastmoney.a-share-limit-up',
+      sceneVersion: 1,
+      source: 'ths:limit-up',
+      plugin: name,
+      adapt: limitUpRowsOf,
+    }), 'ths:scene');
+  }
 }
