@@ -7,6 +7,7 @@
 | US-3 | [`03-asset-sort-filter.spec.ts`](./03-asset-sort-filter.spec.ts) | 持仓按敞口/盈亏排序、按多空筛选、计数与恢复；两种排序给不同顺序才看得出来 |
 | US-4 | [`04-provider-positions.spec.ts`](./04-provider-positions.spec.ts) | 账户切片用 provider 的只读持仓卡（Binance 永续），策略切片回退通用表；390 下卡片单列 |
 | US-5 | [`05-asset-notices.spec.ts`](./05-asset-notices.spec.ts) | 读取失败、逐条 failures 与对账残差共用一套页边批注；亮/暗/390 都成立 |
+| US-6 | [`06-asset-push.spec.ts`](./06-asset-push.spec.ts) | 订阅推送到达即更新，不需要手动刷新；全程没有 `/trading/portfolios` 的 HTTP 请求 |
 
 ## 前置数据
 
