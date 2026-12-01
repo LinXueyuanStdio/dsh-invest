@@ -13,6 +13,7 @@ import {
   marketIdentityOfKey,
   marketKeysOf,
   selectedMarketOf,
+  tickerWithoutMarket,
   venueMarketOf,
 } from '../../../src/client/chart/venue-market.ts';
 
@@ -74,6 +75,15 @@ describe('selectedMarketOf / venueMarketOf', () => {
   it('市场键去空去重保序', () => {
     expect(marketKeysOf({ markets: [' spot ', '', 'spot', 'linear-usdt'] }))
       .toEqual(['spot', 'linear-usdt']);
+  });
+});
+
+describe('tickerWithoutMarket', () => {
+  it('只剥最前面的市场键，交易对自带的冒号原样保留', () => {
+    expect(tickerWithoutMarket('stock:000002')).toBe('000002');
+    expect(tickerWithoutMarket('linear-usdt:BTC/USDT:USDT')).toBe('BTC/USDT:USDT');
+    expect(tickerWithoutMarket('BTC/USDT:USDT')).toBe('BTC/USDT:USDT');
+    expect(tickerWithoutMarket('000002')).toBe('000002');
   });
 });
 

@@ -98,6 +98,21 @@ export function marketIdentityOfTicker(ticker: string): VenueMarketIdentity | un
 }
 
 /**
+ * 行情面 ticker 去掉最前面的市场键（`stock:000002` → `000002`）。
+ *
+ * 宿主的 `/data/:venue/*` 路由要的是 venue 自己的 ticker，不带市场段；而 Vela 交给
+ * provider 的 ticker 是从文档标的里**冒号后**整段（`stock:000002`）。市场段只在它
+ * 真是市场键时剥掉：ccxt 的 `BTC/USDT:USDT` 前缀是交易对，必须原样保留。
+ * @param ticker - 行情面 ticker（可带市场键）。
+ * @returns 不带市场段的 ticker。
+ */
+export function tickerWithoutMarket(ticker: string): string {
+  const colon = ticker.indexOf(':');
+  if (colon <= 0) return ticker;
+  return marketIdentityOfTicker(ticker) === undefined ? ticker : ticker.slice(colon + 1);
+}
+
+/**
  * 文档里的标的（`VENUE[:MARKET]:TICKER`）→ 显示/查名用的裸 ticker。
  *
  * 市场段只在它真是市场键时剥掉：图表文档保存规范写法
@@ -108,9 +123,5 @@ export function marketIdentityOfTicker(ticker: string): VenueMarketIdentity | un
  */
 export function bareTickerOf(symbol: string): string {
   const at = symbol.indexOf(':');
-  if (at < 0) return symbol;
-  const ticker = symbol.slice(at + 1);
-  return marketIdentityOfTicker(ticker) === undefined
-    ? ticker
-    : ticker.slice(ticker.indexOf(':') + 1);
+  return at < 0 ? symbol : tickerWithoutMarket(symbol.slice(at + 1));
 }

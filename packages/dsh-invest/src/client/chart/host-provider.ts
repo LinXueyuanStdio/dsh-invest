@@ -52,7 +52,7 @@ import { shouldPollNow } from '../panel-visibility.ts';
 import { withSessionHeader } from '../session.ts';
 import { sharedMarketStream, type MarketStream } from './market-stream.ts';
 import { clientChartProviderOf } from './provider-registry.ts';
-import { marketIdentityOfTicker, venueMarketOf } from './venue-market.ts';
+import { marketIdentityOfTicker, tickerWithoutMarket, venueMarketOf } from './venue-market.ts';
 
 /** fetch 响应的最小切面。 */
 export interface FetchResponseLike {
@@ -820,15 +820,22 @@ export function createHostProvider(
     async getSymbolInfo(ticker: string): Promise<SymbolInfo | undefined> {
       const meta = metaOf(venueId);
       const fallbackClock = meta?.clock;
+      /*
+       * Vela 把文档标的冒号后整段当 ticker 交回来（`stock:000002`），而宿主的
+       * `/data/:venue/*` 只认 venue 自己的 ticker —— 带着市场段问过去就是 404，
+       * 顶栏/状态栏因此停在 `000002` 而不是「万 科Ａ」。缓存仍按调用方的写法记，
+       * 因为 `capabilitiesFor` 稍后也用同一份写法来查。
+       */
+      const bare = tickerWithoutMarket(ticker);
       // 宿主说「没有逐标的元数据」：不请求；有时钟就用它合成一份最小的。
       if (meta?.capabilities?.symbolInfo === false) {
-        return minimalSymbolInfo(venueId, ticker, fallbackClock);
+        return minimalSymbolInfo(venueId, bare, fallbackClock);
       }
-      const url = `${ROUTE_PREFIX}/data/${encodeURIComponent(venueId)}/symbol?ticker=${encodeURIComponent(ticker)}`;
+      const url = `${ROUTE_PREFIX}/data/${encodeURIComponent(venueId)}/symbol?ticker=${encodeURIComponent(bare)}`;
       const response = await doFetch(url, { method: 'GET', headers: withSessionHeader() });
       if (response.status === 404) {
         // 源不认识它 / 没有目录：有时钟仍然让时段生效，否则交给引擎兜底。
-        return minimalSymbolInfo(venueId, ticker, fallbackClock);
+        return minimalSymbolInfo(venueId, bare, fallbackClock);
       }
       const body = await bodyOf(response);
       if (!response.ok) throw new Error(errorText(body, response.status));
@@ -840,7 +847,7 @@ export function createHostProvider(
         const type = typeof raw['type'] === 'string' && raw['type'] !== '' ? raw['type'] : undefined;
         if (market !== undefined || type !== undefined) symbolMeta.set(ticker, { market, type });
       }
-      return symbolInfoOf(venueId, ticker, body, fallbackClock);
+      return symbolInfoOf(venueId, bare, body, fallbackClock);
     },
 
     resolveSymbolIcon(symbol: SymbolDescriptor): string | undefined {

@@ -444,6 +444,28 @@ describe('getSymbolInfo / resolveSymbolIcon / getCalendar / configure', () => {
     });
   });
 
+  it('getSymbolInfo:文档标的的市场段不当作 venue ticker 发出去', async () => {
+    const { fetchImpl, calls } = stubFetch({
+      body: { ticker: '000002', description: '万  科Ａ', type: 'stock', mintick: 0.01 },
+    });
+    const info = await createHostProvider('tencent-qualified-test', fetchImpl).getSymbolInfo!('stock:000002');
+    const url = new URL(calls[0]?.url ?? '', 'http://localhost');
+    expect(url.searchParams.get('ticker')).toBe('000002');
+    expect(info).toMatchObject({
+      ticker: '000002',
+      tickerid: 'tencent-qualified-test:000002',
+      description: '万  科Ａ',
+      type: 'stock',
+    });
+  });
+
+  it('getSymbolInfo:交易对自带的冒号不算市场段', async () => {
+    const { fetchImpl, calls } = stubFetch({ body: { ticker: 'BTC/USDT:USDT', type: 'crypto' } });
+    await createHostProvider('ccxt-test', fetchImpl).getSymbolInfo!('BTC/USDT:USDT');
+    const url = new URL(calls[0]?.url ?? '', 'http://localhost');
+    expect(url.searchParams.get('ticker')).toBe('BTC/USDT:USDT');
+  });
+
   it('getSymbolInfo:预测市场没有成交量；周期表按 venue 声明排好序', async () => {
     registerHostVenue({
       id: 'prediction-test',
