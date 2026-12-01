@@ -49,8 +49,12 @@ function numberOf(value: unknown): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
-/** 按当前 Key 读一个 FMP 数组端点。 */
-async function readArray(
+/**
+ * 按当前 Key 读一个 FMP 数组端点。
+ *
+ * 导出给同包的其它 dataset（活跃榜）共用：Key 只进 `apikey` 头，状态码统一折叠。
+ */
+export async function readArray(
   auth: FmpAuth,
   port: EgressPort,
   path: string,

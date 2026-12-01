@@ -21,6 +21,7 @@ import type { InvestHostCtx } from 'dsh-invest';
 import { readConfig, type ConfigInput } from './config.ts';
 import { createFmpAuth, type FmpCredentialOptions } from './host/auth.ts';
 import { fmpDatasets } from './host/datasets.ts';
+import { createMoversDataset, FMP_MOVERS_DATASET } from './host/movers.ts';
 import { registerProviderConfig } from './host/provider-config.ts';
 import { credentialSourceLabel, LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
 import { fmpManifests } from './shared/manifest.ts';
@@ -142,11 +143,45 @@ export function apply(ctx: InvestHostCtx & { get?(name: string): unknown }, conf
     }
     try {
       return ctx.invest.provideDatasets(
-        fmpDatasets({ auth }).map((provider) => ({ ...provider, plugin: PLUGIN_NAME })),
+        [...fmpDatasets({ auth }), createMoversDataset({ auth })]
+          .map((provider) => ({ ...provider, plugin: PLUGIN_NAME })),
       );
     } catch (error) {
       log.warn(`FMP 成分/持仓 dataset 注册失败：${error instanceof Error ? error.message : String(error)}`);
       return undefined;
     }
   }, 'fmp:datasets');
+
+  /*
+   * 首页美股涨跌两榜：原源是东财。Key 没配时 available() 返回 false，
+   * 核心不至于把「没配」记成「源坏了」。
+   */
+  if (typeof ctx.invest.provideSceneBinding === 'function') {
+    const configured = async (): Promise<boolean> => {
+      try {
+        await auth.resolve();
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    ctx.effect(() => {
+      if (typeof ctx.invest.provideSceneBinding !== 'function') return undefined;
+      const disposers = [
+        'home:ranking:eastmoney.us-gainers',
+        'home:ranking:eastmoney.us-losers',
+      ].map((scene) => ctx.invest.provideSceneBinding!({
+        scene,
+        sceneVersion: 1,
+        source: FMP_MOVERS_DATASET,
+        plugin: PLUGIN_NAME,
+        available: configured,
+      }));
+      return () => {
+        for (const dispose of disposers) {
+          if (typeof dispose === 'function') dispose();
+        }
+      };
+    }, 'fmp:scene');
+  }
 }
