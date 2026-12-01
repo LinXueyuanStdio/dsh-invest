@@ -65,15 +65,17 @@ test.describe('US-15 自选分组 tablist 与管理页', () => {
     // 分享 Menu：复制 Markdown + 分享图片。
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await manager.getByTestId('group-share-g-core').click();
-    await expect(manager.getByRole('menu')).toBeVisible();
+    // 菜单 portal 到 body:卡片不在管理页的 DOM 里。
+    const shareMenu = page.getByRole('menu').last();
+    await expect(shareMenu).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('us15-share-menu.png'), fullPage: true });
-    await manager.getByRole('menuitem', { name: /复制 Markdown|Copy Markdown/ }).click();
+    await shareMenu.getByRole('menuitem', { name: /复制 Markdown|Copy Markdown/ }).click();
     const copied = await page.evaluate(() => navigator.clipboard.readText());
     expect(copied).toContain('# 核心持仓');
     expect(copied).toContain('BTCUSDT');
 
     await manager.getByTestId('group-share-g-core').click();
-    await manager.getByRole('menuitem', { name: /分享图片|Share image/ }).click();
+    await page.getByRole('menuitem', { name: /分享图片|Share image/ }).click();
     const image = page.getByTestId('group-share-image');
     await expect(image).toBeVisible();
     await expect(image.locator('canvas')).toBeVisible();
