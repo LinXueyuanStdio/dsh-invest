@@ -38,6 +38,9 @@ const FROM_VELA: Readonly<Record<string, Timeframe>> = Object.freeze(
   Object.fromEntries(Object.entries(TO_VELA).map(([timeframe, vela]) => [vela, timeframe as Timeframe])),
 );
 
+/** 全部 Vela 周期写法，从细到粗（与 {@link TO_VELA} 同一份真源）。 */
+export const VELA_TIMEFRAMES: readonly string[] = Object.freeze(Object.values(TO_VELA));
+
 /**
  * 契约层周期 → Vela 写法。
  * @param tf - 契约层周期。

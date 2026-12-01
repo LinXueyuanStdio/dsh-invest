@@ -7,7 +7,8 @@
  *
  *  1. **内存**里新鲜就够了(`ttlMs`,默认 5 秒;调用方可以用 `query.ttlMs` 要更长)。
  *  2. **实时尾巴**:注册表里已有这个序列的推送且够新 → 那根 bar 不用 REST。
- *  3. **行情湖**:窗口整段已收盘 → 直接读盘(湖里那份是共享的,不是这条读的私有缓存)。
+ *  3. **行情湖**:窗口整段已收盘 → 直接读盘(湖里那份是共享的,不是这条读的私有缓存);
+ *     盘上没有要的周期时，由更细的那条在本地聚合（见 `aggregate.ts`）。
  *  4. 都没有才**打一次上游**,单飞,失败进几秒的负缓存。
  *  5. 成功之后把**已收盘**的 bar 写回湖:下一轮同一条序列就有盘可读。
  *
@@ -32,7 +33,8 @@ import type {
 import { DEFAULT_LIMIT, FeedError, MAX_LIMIT, timeframeMs } from './index.ts';
 import type { Flight } from './flight.ts';
 import { barGaps, calendarGaps, type BarGap } from './gaps.ts';
-import { aggregateBars, selectAggregatedWindow, type AggregateTimeframe } from './aggregate.ts';
+import { aggregateBars, durationOf, selectAggregatedWindow } from './aggregate.ts';
+import { VELA_TIMEFRAMES } from '../../shared/invest/timeframe.ts';
 import type { LiveRegistry } from './live-registry.ts';
 import { lakeStats, type FeedSource } from './lake-stats.ts';
 import type { Venue } from './venues.ts';
@@ -98,16 +100,10 @@ export interface SharedFeedOptions {
 const DEFAULT_TTL_MS = 5_000;
 const DEFAULT_NEGATIVE_TTL_MS = 5_000;
 
-/** 周/月：湖里没有这两条序列时，用日线聚合回答。 */
-const AGGREGATE_TIMEFRAMES: Readonly<Record<string, AggregateTimeframe>> = {
-  'W': 'W',
-  'M': 'M',
-};
-
-/** 湖里为这次读要取的那条序列，以及取完之后要不要聚合。 */
+/** 湖里为这次读要取的那条序列；`aggregate` 是取完之后要折成的目标周期。 */
 interface LakeSource {
   readonly key: SeriesKey;
-  readonly aggregate?: AggregateTimeframe;
+  readonly aggregate?: string;
 }
 /** 两份内存表的上限：行情读的窗口是「标的 × 区间 × 周期」，不封顶就会一直涨。 */
 const DEFAULT_MAX_WINDOWS = 512;
@@ -227,21 +223,24 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
   /**
    * 这次读该从湖里取哪条序列。
    *
-   * 周/月没有直接映射时退回日线序列，读完在本地聚合 —— 湖的驱动只归档日线，
-   * 不聚合的话周/月图完全不会碰本地数据，上游一断就是一张空白。
+   * 优先同周期。盘上没有这条序列时，找一条**比它细**、湖里真的有的序列，读完
+   * 在本地聚合。候选按周期从粗到细挑：读 1h 比读 1m 少两个数量级。
+   *
+   * 有交易时段的市场不做日内聚合：交易所的 60 分线从 09:30 起算，按整点切桶
+   * 会切出 09:00–10:00 这种前半根。日/周/月是日历桶，不受时段起点影响。
    * @param venue - 注册的 venue（湖映射从它读）。
    * @param query - 原始读请求。
-   * @returns 湖序列与该序列的聚合周期；本地回答不了时 undefined。
+   * @param reader - 当前的湖读取器；没有湖时只回答同周期映射。
+   * @returns 湖序列与聚合目标；本地回答不了时 undefined。
    */
-  function lakeSourceOf(venue: Venue | undefined, query: FeedQuery): LakeSource | undefined {
+  function lakeSourceOf(
+    venue: Venue | undefined,
+    query: FeedQuery,
+    reader: LakeReaderLike | undefined,
+  ): LakeSource | undefined {
     const map = venue?.lake;
     if (map === undefined) return undefined;
     const symbol = map.ticker(query.ticker);
-    const direct = map.timeframe(query.timeframe);
-    const aggregate = direct === undefined ? AGGREGATE_TIMEFRAMES[query.timeframe] : undefined;
-    if (direct === undefined && aggregate === undefined) return undefined;
-    const tf = direct ?? map.timeframe('D');
-    if (tf === undefined) return undefined;
     /*
      * `marketOf` 存在时它是唯一判据：返回 undefined 表示「这个标的没有湖键」。
      */
@@ -249,8 +248,35 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
       ? { venue: map.venue, marketType: map.marketType }
       : map.marketOf(symbol);
     if (target === undefined) return undefined;
-    const key = { venue: target.venue, marketType: target.marketType, symbol, kind: 'trade', tf } as SeriesKey;
-    return aggregate === undefined ? { key } : { key, aggregate };
+    const keyOf = (tf: string): SeriesKey =>
+      ({ venue: target.venue, marketType: target.marketType, symbol, kind: 'trade', tf } as SeriesKey);
+    const usable = (key: SeriesKey): boolean => reader?.supportsSeries?.(key) !== false;
+
+    const direct = map.timeframe(query.timeframe);
+    if (direct !== undefined) {
+      const key = keyOf(direct);
+      if (usable(key)) return { key };
+    }
+
+    const targetMs = durationOf(query.timeframe);
+    if (targetMs === undefined) return undefined;
+    const calendar = query.timeframe === 'D' || query.timeframe === 'W' || query.timeframe === 'M';
+    // 有交易时段的市场只做日历聚合（见函数注释）。
+    if (!calendar && venue?.clock !== undefined) return undefined;
+    const candidates = VELA_TIMEFRAMES
+      .map((tf) => ({ tf, ms: durationOf(tf) }))
+      .filter((candidate): candidate is { tf: string; ms: number } => candidate.ms !== undefined
+        && candidate.ms < targetMs
+        && (calendar || targetMs % candidate.ms === 0))
+      .sort((left, right) => right.ms - left.ms);
+    for (const candidate of candidates) {
+      const tf = map.timeframe(candidate.tf);
+      if (tf === undefined) continue;
+      const key = keyOf(tf);
+      if (!usable(key)) continue;
+      return { key, aggregate: query.timeframe };
+    }
+    return undefined;
   }
 
   /** 计数是旁路:它抛错不该把一次读打断。 */
@@ -347,10 +373,10 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
       const window = windowOf(query);
 
       const venue = venueOf(query.venue);
-      const source = lakeSourceOf(venue, query);
+      const reader = options.lake?.();
+      const source = lakeSourceOf(venue, query, reader);
       const key = source?.key;
       const aggregate = source?.aggregate;
-      const reader = options.lake?.();
       /*
        * 湖里只存常规时段的 bar（采集驱动按交易日写），拿它回答 extended 会少掉
        * 盘前/盘后。所以非 regular 的读整条跳过湖：不读盘、不写回、也不 touch。
@@ -481,10 +507,11 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
             const have = new Set(times);
             /*
              * 聚合读的窗口是按请求周期反推的（320 根月线 = 26 年），湖的覆盖
-             * 通常短得多。起点的「洞」是湖从哪年开始有数据，不是中间漏了一段：
-             * 拿它判「不连续」会永远回源，本地历史一根都用不上。
+             * 通常短得多；第一根聚合 bar 的起点还可能早于窗口（周桶从周一起）。
+             * 起点从第一根算起：那段「洞」是湖的覆盖起点，不是中间漏了一段。
+             * 拿窗口起点判「不连续」会永远回源，本地历史一根都用不上。
              */
-            const gapFrom = aggregate === undefined ? window.from : Math.max(window.from, times[0]!);
+            const gapFrom = aggregate === undefined ? window.from : times[0]!;
             const gaps = await gapsWithin(query, gapFrom, lakeTo, times, tfMs);
             /*
              * `gapsWithin` 的容差是 1.5 根:恰好只缺**一根**时它按「边界抖动」放过。

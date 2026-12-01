@@ -48,6 +48,24 @@ describe('日线 → 周/月聚合', () => {
     expect(month).not.toHaveProperty('volume');
   });
 
+  it('日线桶按 UTC 零点对齐：小时线落在哪一天就归哪一天', () => {
+    expect(bucketStartOf(Date.UTC(2026, 0, 5, 7, 30), 'D')).toBe(Date.UTC(2026, 0, 5));
+    expect(bucketEndOf(Date.UTC(2026, 0, 5), 'D')).toBe(Date.UTC(2026, 0, 6));
+  });
+
+  it('固定时长桶按 epoch 对齐：1h 聚成 4h', () => {
+    expect(bucketStartOf(Date.UTC(2026, 0, 5, 1, 30), '240')).toBe(Date.UTC(2026, 0, 5, 0, 0));
+    expect(bucketEndOf(Date.UTC(2026, 0, 5, 0, 0), '240')).toBe(Date.UTC(2026, 0, 5, 4, 0));
+    const hourly = [0, 1, 2, 3, 4].map((hour) => ({
+      time: Date.UTC(2026, 0, 5, hour),
+      open: hour + 1, high: hour + 2, low: hour, close: hour + 1,
+    }));
+    expect(aggregateBars(hourly, '240')).toEqual([
+      { time: Date.UTC(2026, 0, 5, 0), open: 1, high: 5, low: 0, close: 4 },
+      { time: Date.UTC(2026, 0, 5, 4), open: 5, high: 6, low: 4, close: 5 },
+    ]);
+  });
+
   it('窗口按重叠裁：窗口起点落在月中间也保留那根月线，并只留最后 limit 根', () => {
     const bars = aggregateBars([
       daily(Date.UTC(2025, 11, 2), 1, 1, 1, 1),
