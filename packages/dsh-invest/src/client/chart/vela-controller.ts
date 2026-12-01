@@ -423,7 +423,7 @@ export interface VelaControllerOptions {
   /** 批引擎(`run_script` 用);缺席时 `runScript` 报 `engine-missing`。 */
   readonly engine?: IndicatorEngine;
   /** active cell 切换时上报(只更新 host header)。 */
-  readonly onActiveCellChange?: (symbol: string, timeframe: string, instrument?: ChartInstrument) => void;
+  readonly onActiveCellChange?: (symbol: string, timeframe: string, instrument?: ChartInstrument, cellId?: string) => void;
 
   /** 布局/同步变化时上报。 */
   readonly onWorkspaceChange?: (info: import('./controller.ts').WorkspaceInfo) => void;
@@ -1270,7 +1270,7 @@ export function createVelaController(
         symbolLabels?.refresh();
         const instrument = knownInstruments.get(cell.symbol) ?? instrumentOfText(cell.symbol);
         noteSymbolFacts(cell.symbol, instrument);
-        options.onActiveCellChange?.(cell.symbol, cell.timeframe, instrument);
+        options.onActiveCellChange?.(cell.symbol, cell.timeframe, instrument, cell.id);
         options.onMarketChange?.(cell.symbol, cell.timeframe, instrument);
       };
       if (typeof workspace.on === 'function') {
@@ -1610,7 +1610,7 @@ export function createVelaController(
       unsubscribeOverlayEnabled = subscribePredictionOverlayEnabled(() => {
         syncPredictionOverlay();
       });
-      options.onActiveCellChange?.(cell.symbol, cell.timeframe);
+      options.onActiveCellChange?.(cell.symbol, cell.timeframe, undefined, cell.id);
       options.onWorkspaceChange?.(controller.workspaceInfo());
       if (options.onStudiesChange !== undefined) {
         const report = options.onStudiesChange;
@@ -1794,6 +1794,10 @@ export function createVelaController(
       } catch (error) {
         throw actionError('script-error', describeError(error));
       }
+    },
+
+    activeCellId() {
+      return cell?.id ?? null;
     },
 
     async addStudy(study) {

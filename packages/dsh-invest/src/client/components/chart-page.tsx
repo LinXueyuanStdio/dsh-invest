@@ -180,6 +180,18 @@ function withDocumentMarket(workspace: unknown, instrument: ChartInstrument, tim
  * @param rootDrawings - 根文档画线。
  * @returns 合并结果。
  */
+/** 老文档的 studies 没有 cellId:归到当前活动 cell。 */
+function normalizeStudies(studies: readonly Study[], cellId: string | null): Study[] {
+  if (cellId === null) return [...studies];
+  return studies.map((study) => (study.cellId === undefined ? { ...study, cellId } : study));
+}
+
+/** 只取某个 cell 的 studies;没有 cellId 的按活动 cell 处理。 */
+function studiesOfCell(studies: readonly Study[], cellId: string | null | undefined): Study[] {
+  if (cellId === null || cellId === undefined) return [...studies];
+  return studies.filter((study) => (study.cellId ?? cellId) === cellId);
+}
+
 function mergeDrawings(current: readonly Drawing[], rootDrawings: readonly Drawing[]): Drawing[] {
   const byId = new Map(current.map((drawing) => [drawing.id, drawing]));
   for (const drawing of rootDrawings) byId.set(drawing.id, drawing);
@@ -600,6 +612,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
   const documentStateRef = useRef<PageDocument>(INITIAL_DOCUMENT);
   /** 上一次看到的指标清单;用来区分「用户新加」与「文档恢复」。 */
   const studiesRef = useRef<readonly Study[] | undefined>(undefined);
+  /** chart.json 里的 studies(所有 cell)。画布上的 `studiesRef` 只记当前 cell 的基线。 */
+  const documentStudiesRef = useRef<readonly Study[]>([]);
   /** 恢复文档期间 Vela 会多次回调 onStudiesChange,这期间只更新基线、不报新增。 */
   const restoringStudiesRef = useRef(false);
   /** 这张图已知的标的(文档的 + 活动 cell 的)。provider 只按这些源的 venue 登记。 */
@@ -896,9 +910,10 @@ export function ChartPage(props: ChartPageProps): ReactElement {
        */
       if (sync === undefined) target.setDrawings(pushed.drawings);
       else sync.adopt(pushed.drawings, read.revision);
+      documentStudiesRef.current = pushed.studies;
       restoringStudiesRef.current = true;
       try {
-        await applyDocumentStudies(target, pushed.studies);
+        await applyDocumentStudies(target, studiesOfCell(pushed.studies, target.activeCellId()));
       } finally {
         holdStudiesBaseline(target);
       }
@@ -990,15 +1005,33 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       }
     }
 
-    /** 写回指标整份清单;与画线同一条纪律:失败只告警,不推翻已经画出来的图。 */
+    /**
+     * 写回指标清单;与画线同一条纪律:失败只告警,不推翻已经画出来的图。
+     *
+     * `studies` 是**当前活动 cell** 的清单。文档里还要保留其它 cell 的条目,
+     * 所以按 cellId 合并;老文档里没有 cellId 的条目属于活动 cell,由这次写入取代。
+     */
     async function persistStudies(studies: Study[]): Promise<void> {
       if (documentStateRef.current.degraded) return;
+      const cellId = controllerRef.current?.activeCellId() ?? null;
       try {
         for (let attempt = 0; ; attempt += 1) {
           const current = await documents.read();
-          if (JSON.stringify(current.document.studies) === JSON.stringify(studies)) return;
-          const result = await documents.commit({ studies }, current.revision);
-          if (result.ok) return;
+          const next = cellId === null
+            ? studies
+            : [
+              ...current.document.studies.filter((study) => study.cellId !== undefined && study.cellId !== cellId),
+              ...studies.map((study) => ({ ...study, cellId })),
+            ];
+          if (JSON.stringify(current.document.studies) === JSON.stringify(next)) {
+            documentStudiesRef.current = next;
+            return;
+          }
+          const result = await documents.commit({ studies: next }, current.revision);
+          if (result.ok) {
+            documentStudiesRef.current = next;
+            return;
+          }
           if (attempt === 0 && result.code === 'stale-revision' && 'revision' in result) continue;
           notifyFailure('studies', t('chart.notice.studiesFailed', { message: 'message' in result ? result.message : result.code }));
           return;
@@ -1205,10 +1238,19 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           },
           engine: indicatorEngines.get('pine'),
           onWorkspaceChange: (info) => { setWorkspaceInfo(info); },
-          onActiveCellChange: (symbol, timeframe, activeInstrument) => {
+          onActiveCellChange: (symbol, timeframe, activeInstrument, cellId) => {
             const identity = activeInstrument ?? instrumentOfSymbolText(symbol) ?? documentStateRef.current.instrument;
             documentStateRef.current = { ...documentStateRef.current, symbol, instrument: identity, timeframe };
             setDocumentState(documentStateRef.current);
+            const target = controllerRef.current;
+            if (target !== undefined && cellId !== undefined) {
+              restoringStudiesRef.current = true;
+              void applyDocumentStudies(target, studiesOfCell(documentStudiesRef.current, cellId))
+                .catch((error: unknown) => {
+                  notifyFailure('restore', t('chart.notice.restoreFailed', { reason: describeError(error) }));
+                })
+                .finally(() => { holdStudiesBaseline(target); });
+            }
           },
           onMarketChange: (symbol, timeframe, nextInstrument) => {
             const previous = documentStateRef.current;
@@ -1342,6 +1384,17 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       }
 
       /*
+       * studies 归属:老文档没有 cellId 的条目归到活动 cell,并落一次盘;
+       * 之后每个 cell 只铺/只存自己的那一段。
+       */
+      const activeCellId = created?.activeCellId() ?? null;
+      const normalizedStudies = normalizeStudies(document.studies, activeCellId);
+      documentStudiesRef.current = normalizedStudies;
+      if (activeCellId !== null && normalizedStudies.some((study, index) => study !== document.studies[index])) {
+        void persistStudies(normalizedStudies);
+      }
+
+      /*
        * 画线先起同步器、再铺文档:铺图走 `setDrawings`,它**不**触发变化订阅,
        * 所以顺序不影响"读入不被当成用户编辑"这条。先起同步器是为了让挂载与
        * 订阅之间不留 await 窗口(否则快速卸载会在一个已销毁的控制器上订阅)。
@@ -1376,7 +1429,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
              */
             const initialStudies = !degraded && document.studies.length === 0
               ? DEFAULT_CHART_STUDIES
-              : document.studies;
+              : studiesOfCell(normalizedStudies, activeCellId);
             await restore(created, document.drawings, initialStudies);
             /*
              * 新图默认把常用周期 pin 到顶栏（chips）。只是界面偏好，不改当前周期；
@@ -1427,7 +1480,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
          * 记录 —— 后台(或旧版动作)加进来的指标,要靠这一步才画得出来。
          */
         restoringStudiesRef.current = true;
-        void applyDocumentStudies(created, document.studies)
+        void applyDocumentStudies(created, studiesOfCell(normalizedStudies, activeCellId))
           .catch((error: unknown) => {
             notifyFailure('restore', t('chart.notice.restoreFailed', { reason: describeError(error) }));
           })
