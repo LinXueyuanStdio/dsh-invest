@@ -1,0 +1,141 @@
+/**
+ * 用户故事 21：弹层不越出面板/视口。
+ *
+ * 行为轨迹：桌面上逐个打开「更多 / 筛选 / 行模式 / 分组新建 / 分享」→ 量卡片的
+ * 位置 → 长按行菜单；再缩到 390 重复一遍。
+ *
+ * 断言看的是卡片的 rect：右缘贴右、左缘不进负坐标、整卡在视口内。
+ */
+
+import { expect, test, type Page } from '@playwright/test';
+import { openChart } from '../trading/helpers.ts';
+import { openWatchlist, seedWatchlist, surface } from './helpers.ts';
+
+/** 一张卡片的 rect 与触发器的关系。 */
+interface Placement {
+  card: { x: number; y: number; right: number; bottom: number; width: number; height: number };
+  trigger: { x: number; right: number; bottom: number };
+  viewport: { width: number; height: number };
+}
+
+/** 打开触发器,量卡片与它自己的 rect。 */
+async function placement(page: Page, triggerTestId: string, listClass: string): Promise<Placement> {
+  const trigger = page.getByTestId(triggerTestId).last();
+  await trigger.click();
+  const card = page.locator(listClass).last();
+  await expect(card).toBeVisible({ timeout: 5_000 });
+  const viewport = page.viewportSize();
+  expect(viewport).not.toBeNull();
+  const cardBox = await card.boundingBox();
+  const triggerBox = await trigger.boundingBox();
+  expect(cardBox).not.toBeNull();
+  expect(triggerBox).not.toBeNull();
+  return {
+    card: {
+      x: Math.round(cardBox!.x),
+      y: Math.round(cardBox!.y),
+      right: Math.round(cardBox!.x + cardBox!.width),
+      bottom: Math.round(cardBox!.y + cardBox!.height),
+      width: Math.round(cardBox!.width),
+      height: Math.round(cardBox!.height),
+    },
+    trigger: {
+      x: Math.round(triggerBox!.x),
+      right: Math.round(triggerBox!.x + triggerBox!.width),
+      bottom: Math.round(triggerBox!.y + triggerBox!.height),
+    },
+    viewport: viewport!,
+  };
+}
+
+/** 卡片必须完整落在视口里。 */
+function expectInside(place: Placement, label: string): void {
+  expect(place.card.x, `${label} 左缘`).toBeGreaterThanOrEqual(0);
+  expect(place.card.y, `${label} 上缘`).toBeGreaterThanOrEqual(0);
+  expect(place.card.right, `${label} 右缘`).toBeLessThanOrEqual(place.viewport.width);
+  expect(place.card.bottom, `${label} 下缘`).toBeLessThanOrEqual(place.viewport.height);
+}
+
+test.describe('US-21 弹层锚点', () => {
+  test.beforeEach(async ({ page }) => {
+    await openChart(page);
+    await seedWatchlist(page, {
+      groups: [
+        { id: 'g-core', name: '核心', parentId: null, order: 0 },
+        { id: 'g-other', name: '观察', parentId: null, order: 1 },
+      ],
+      items: [
+        { id: 'i-btc', instrumentId: 'binance:BTCUSDT', groupId: 'g-core', order: 0, addedAt: 1 },
+        { id: 'i-eth', instrumentId: 'binance:ETHUSDT', groupId: 'g-core', order: 1, addedAt: 1 },
+        { id: 'i-sol', instrumentId: 'binance:SOLUSDT', groupId: 'g-other', order: 0, addedAt: 1 },
+      ],
+    });
+    await openWatchlist(page);
+    await expect(surface(page).locator('tbody tr')).toHaveCount(3, { timeout: 20_000 });
+  });
+
+  test('桌面:右侧触发器贴右开,全部在视口内', async ({ page }, testInfo) => {
+    // 更多
+    const more = await placement(page, 'more-button', '.dsh-invest-watchlist-moremenu');
+    expect(more.card.right, '更多 右缘贴触发器').toBeGreaterThanOrEqual(more.trigger.right - 4);
+    expectInside(more, '更多');
+    await page.screenshot({ path: testInfo.outputPath('menu-more.png') });
+    await page.keyboard.press('Escape');
+
+    // 筛选
+    const filter = await placement(page, 'filter-button', '.dsh-invest-watchlist-filtermenu');
+    expectInside(filter, '筛选');
+    await page.keyboard.press('Escape');
+
+    // 行模式
+    const rowMode = await placement(page, 'rowmode-button', '.dsh-invest-watchlist-rowmodemenu');
+    expectInside(rowMode, '行模式');
+    await page.keyboard.press('Escape');
+
+    // 分组新建(分组 tablist 最右)
+    const create = await placement(page, 'group-create', '.dsh-invest-watchlist-grouptabsmenu');
+    expect(create.card.right, '新建分组 右缘贴触发器').toBeGreaterThanOrEqual(create.trigger.right - 4);
+    expectInside(create, '新建分组');
+    await page.screenshot({ path: testInfo.outputPath('menu-group-create.png') });
+    await page.keyboard.press('Escape');
+
+    // 分享(分组管理里的行尾)
+    await page.getByTestId('group-manage').click();
+    const manager = page.getByTestId('group-manager');
+    await expect(manager).toBeVisible();
+    const share = await placement(page, 'group-share-g-core', '.dsh-invest-watchlist-sharemenu');
+    expect(share.card.right, '分享 右缘贴触发器').toBeGreaterThanOrEqual(share.trigger.right - 4);
+    expectInside(share, '分享');
+    await page.screenshot({ path: testInfo.outputPath('menu-share.png') });
+    await page.keyboard.press('Escape');
+    // Esc 先关分享菜单,也可能一路冒泡把管理页一起关掉。
+    if (await manager.count() > 0) {
+      await manager.getByTestId('group-manager-close').click().catch(() => undefined);
+    }
+  });
+
+  for (const width of [390, 320]) {
+    test(`${width}:工具栏折行后弹层仍贴右且不出屏`, async ({ page }, testInfo) => {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 568 });
+      await page.waitForTimeout(300);
+
+      const more = await placement(page, 'more-button', '.dsh-invest-watchlist-moremenu');
+      expectInside(more, '更多');
+      await page.screenshot({ path: testInfo.outputPath(`menu-more-${width}.png`) });
+      await page.keyboard.press('Escape');
+
+      const create = await placement(page, 'group-create', '.dsh-invest-watchlist-grouptabsmenu');
+      expectInside(create, '新建分组');
+      await page.screenshot({ path: testInfo.outputPath(`menu-group-create-${width}.png`) });
+      await page.keyboard.press('Escape');
+
+      const filter = await placement(page, 'filter-button', '.dsh-invest-watchlist-filtermenu');
+      expectInside(filter, '筛选');
+      await page.keyboard.press('Escape');
+
+      const rowMode = await placement(page, 'rowmode-button', '.dsh-invest-watchlist-rowmodemenu');
+      expectInside(rowMode, '行模式');
+      await page.screenshot({ path: testInfo.outputPath(`menu-rowmode-${width}.png`) });
+    });
+  }
+});

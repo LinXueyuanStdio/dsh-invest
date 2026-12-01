@@ -152,3 +152,13 @@ createWatchlistResources(api: WatchlistApi, cache?: WatchlistCache, storage?: St
   界面只剩一句「所有报价源都没有返回这批标的」。
 - **没选中行不占右栏**：详情分栏只在真有选中行时出现；空态提示会把列表挤窄一半，
   已删除。`detail.paneEmpty` 文案随之移除。
+
+### 第四批：报价行接受显式场所（2026-12-02）
+
+- `QuoteReadRow` / 订阅行增加 `venue`（以及既有的 `ticker`、`market`），报价服务与订阅
+  按行上的字段分组，**不再是先拆 id 才知道场所**；只有行里没给时才退回拆 id。
+- 组合视图的持仓带 `venue`（账户取执行器场所，策略逐标的取成交所属场所），资产帧
+  透出；自选持仓行把 `venue` 作为 `provider` 交给报价订阅。
+- 因此裸 id（`BTC/USDT`）不再需要宿主先拼成 `binance:BTC/USDT` 才能取到价；拼前缀
+  仍然保留给图表/详情等按 instrumentId 取数的消费者。
+- `providerId` 由分组时的场所回填，裸 id 的行也能在界面上显示来源。
