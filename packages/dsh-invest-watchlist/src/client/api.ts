@@ -221,6 +221,41 @@ function isFieldDecl(value: unknown): value is WatchlistFieldDecl {
     && (row.kind === 'price' || row.kind === 'percent' || row.kind === 'ratio' || row.kind === 'number');
 }
 
+/**
+ * 把一条 `/sources` 行(或存下来的一份)投影成客户端形状。
+ * @param value - 原始行。
+ * @returns 形状不认时 undefined。
+ */
+export function projectSourceInfo(value: unknown): WatchlistSourceInfo | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const item = value as Record<string, unknown>;
+  const id = typeof item['id'] === 'string' ? item['id'].trim() : '';
+  if (id === '') return undefined;
+  const label = typeof item['label'] === 'object' && item['label'] !== null
+    ? item['label'] as Record<string, unknown>
+    : undefined;
+  const zh = typeof label?.['zh'] === 'string' && label['zh'] !== '' ? label['zh'] : id;
+  const en = typeof label?.['en'] === 'string' && label['en'] !== '' ? label['en'] : id;
+  const aliases = Array.isArray(item['aliases'])
+    ? item['aliases'].filter((one): one is string => typeof one === 'string' && one.trim() !== '')
+    : [];
+  const venue = typeof item['venue'] === 'object' && item['venue'] !== null
+    ? item['venue'] as Record<string, unknown>
+    : undefined;
+  const capabilities = typeof venue?.['capabilities'] === 'object' && venue['capabilities'] !== null
+    ? venue['capabilities'] as Record<string, unknown>
+    : undefined;
+  return {
+    id,
+    label: { zh, en },
+    ...(typeof item['assetClass'] === 'string' ? { assetClass: item['assetClass'] } : {}),
+    ...(typeof item['marketType'] === 'string' ? { marketType: item['marketType'] } : {}),
+    ...(typeof item['order'] === 'number' && Number.isFinite(item['order']) ? { order: item['order'] } : {}),
+    ...(aliases.length === 0 ? {} : { aliases }),
+    ...(venue === undefined ? {} : { venue: { capabilities: { enumerate: capabilities?.['enumerate'] === true } } }),
+  };
+}
+
 /** 从响应体里取一句可读错误。 */
 function messageOf(payload: unknown, fallback: string): string {
   if (typeof payload === 'object' && payload !== null) {
@@ -301,34 +336,8 @@ export function createWatchlistApi(options: WatchlistApiOptions): WatchlistApi {
       const rows = (response.payload as { sources?: unknown })?.sources;
       if (!Array.isArray(rows)) throw new Error('数据源列表形状不对');
       return rows.flatMap((row): WatchlistSourceInfo[] => {
-        if (typeof row !== 'object' || row === null) return [];
-        const item = row as Record<string, unknown>;
-        const id = typeof item['id'] === 'string' ? item['id'] : '';
-        if (id === '') return [];
-        const label = typeof item['label'] === 'object' && item['label'] !== null
-          ? item['label'] as Record<string, unknown>
-          : undefined;
-        const zh = typeof label?.['zh'] === 'string' && label['zh'] !== '' ? label['zh'] : id;
-        const en = typeof label?.['en'] === 'string' && label['en'] !== '' ? label['en'] : id;
-        const aliases = Array.isArray(item['aliases'])
-          ? item['aliases'].filter((one): one is string => typeof one === 'string' && one.trim() !== '')
-          : [];
-        const venue = typeof item['venue'] === 'object' && item['venue'] !== null
-          ? item['venue'] as Record<string, unknown>
-          : undefined;
-        const capabilities = typeof venue?.['capabilities'] === 'object' && venue['capabilities'] !== null
-          ? venue['capabilities'] as Record<string, unknown>
-          : undefined;
-        const enumerate = capabilities?.['enumerate'] === true;
-        return [{
-          id,
-          label: { zh, en },
-          ...(typeof item['assetClass'] === 'string' ? { assetClass: item['assetClass'] } : {}),
-          ...(typeof item['marketType'] === 'string' ? { marketType: item['marketType'] } : {}),
-          ...(typeof item['order'] === 'number' && Number.isFinite(item['order']) ? { order: item['order'] } : {}),
-          ...(aliases.length === 0 ? {} : { aliases }),
-          ...(venue === undefined ? {} : { venue: { capabilities: { enumerate } } }),
-        }];
+        const source = projectSourceInfo(row);
+        return source === undefined ? [] : [source];
       });
     },
 

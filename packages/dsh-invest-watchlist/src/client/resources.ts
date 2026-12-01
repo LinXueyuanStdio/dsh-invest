@@ -12,12 +12,19 @@ import type { WatchlistApi, WatchlistSourceInfo } from './api.ts';
 import { watchlistCache, type WatchlistCache } from './cache.ts';
 import { readStoredSources, writeStoredSources } from './sources-storage.ts';
 
+/** 一次源清单读取。 */
+export interface SourcesResult {
+  readonly sources: readonly WatchlistSourceInfo[];
+  /** 这次请求失败,列表来自缓存。 */
+  readonly fromCache: boolean;
+}
+
 /** 读取面。 */
 export interface WatchlistResources {
   peekSources(): readonly WatchlistSourceInfo[] | undefined;
   peekFields(): readonly WatchlistFieldDecl[] | undefined;
   /** 失败且无缓存时 resolve undefined,不抛。 */
-  sources(): Promise<readonly WatchlistSourceInfo[] | undefined>;
+  sources(): Promise<SourcesResult | undefined>;
   fields(): Promise<readonly WatchlistFieldDecl[] | undefined>;
 }
 
@@ -42,9 +49,10 @@ export function createWatchlistResources(
       try {
         const list = await cache.once('sources', () => api.sources());
         writeStoredSources(list, undefined, storage);
-        return list;
+        return { sources: list, fromCache: false };
       } catch {
-        return peekSources();
+        const cached = peekSources();
+        return cached === undefined ? undefined : { sources: cached, fromCache: true };
       }
     },
     async fields() {

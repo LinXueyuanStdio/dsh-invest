@@ -30,7 +30,12 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { WatchlistGroup, WatchlistItem, WatchlistQuote } from 'dsh-invest/client/service';
+import type {
+  WatchlistDocument,
+  WatchlistGroup,
+  WatchlistItem,
+  WatchlistQuote,
+} from 'dsh-invest/client/service';
 import type { Translate } from '../i18n.ts';
 import { displayNameOf } from '../query.ts';
 import { formatPrice, formatSigned } from '../grid.ts';
@@ -353,7 +358,16 @@ export interface GroupManagerProps {
   readonly locale: string;
   readonly now?: number;
   readonly loadQuotes?: (ids: readonly string[]) => Promise<readonly WatchlistQuote[]>;
-  readonly onPatch: (patch: { groups?: readonly WatchlistGroup[]; items?: readonly WatchlistItem[] }) => void;
+  /**
+   * 写分组/成员的变化。
+   *
+   * 入参用**当前文档**算:管理页打开时手上那份可能比服务端旧,直接提交算好的
+   * 数组会把另一个窗口刚加的组盖掉。
+   */
+  readonly onPatch: (build: (document: WatchlistDocument) => {
+    readonly groups?: readonly WatchlistGroup[];
+    readonly items?: readonly WatchlistItem[];
+  } | undefined) => void;
   readonly onDeleted?: (groupId: string) => void;
   readonly onNotify: (message: string) => void;
   readonly onClose: () => void;
@@ -406,28 +420,43 @@ export function GroupManager(props: GroupManagerProps): ReactElement {
   }, [shareId]);
 
   const siblingsOf = (group: WatchlistGroup): readonly WatchlistGroup[] =>
-    groups.filter((one) => (one.parentId ?? null) === (group.parentId ?? null)).sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+    groups
+      .filter((one) => (one.parentId ?? null) === (group.parentId ?? null))
+      .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
 
   const move = (group: WatchlistGroup, delta: number): void => {
-    const siblings = [...siblingsOf(group)];
-    const at = siblings.findIndex((one) => one.id === group.id);
-    const target = at + delta;
-    if (at < 0 || target < 0 || target >= siblings.length) return;
-    const next = [...siblings];
-    [next[at], next[target]] = [next[target]!, next[at]!];
-    const orders = new Map(next.map((one, index) => [one.id, index]));
-    onPatch({ groups: groups.map((one) => (orders.has(one.id) ? { ...one, order: orders.get(one.id)! } : one)) });
+    onPatch((document) => {
+      const siblings = document.groups
+        .filter((one) => (one.parentId ?? null) === (group.parentId ?? null))
+        .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+      const at = siblings.findIndex((one) => one.id === group.id);
+      const target = at + delta;
+      if (at < 0 || target < 0 || target >= siblings.length) return undefined;
+      const next = [...siblings];
+      [next[at], next[target]] = [next[target]!, next[at]!];
+      const orders = new Map(next.map((one, index) => [one.id, index]));
+      return {
+        groups: document.groups.map((one) => (orders.has(one.id) ? { ...one, order: orders.get(one.id)! } : one)),
+      };
+    });
   };
 
   const autoSort = (): void => {
-    const next = [...groups].sort((a, b) => browseDaysOf(b) - browseDaysOf(a) || a.order - b.order || a.name.localeCompare(b.name));
-    const orders = new Map(next.map((one, index) => [one.id, index]));
-    onPatch({ groups: groups.map((one) => (orders.has(one.id) ? { ...one, order: orders.get(one.id)! } : one)) });
+    onPatch((document) => {
+      const next = [...document.groups]
+        .sort((a, b) => browseDaysOf(b) - browseDaysOf(a) || a.order - b.order || a.name.localeCompare(b.name));
+      const orders = new Map(next.map((one, index) => [one.id, index]));
+      return {
+        groups: document.groups.map((one) => (orders.has(one.id) ? { ...one, order: orders.get(one.id)! } : one)),
+      };
+    });
     setSortMode('auto');
   };
 
   const update = (groupId: string, patch: Partial<WatchlistGroup>): void => {
-    onPatch({ groups: groups.map((one) => (one.id === groupId ? { ...one, ...patch } : one)) });
+    onPatch((document) => ({
+      groups: document.groups.map((one) => (one.id === groupId ? { ...one, ...patch } : one)),
+    }));
   };
 
   const startEdit = (group: WatchlistGroup): void => {
@@ -441,10 +470,12 @@ export function GroupManager(props: GroupManagerProps): ReactElement {
   };
 
   const confirmDelete = (group: WatchlistGroup): void => {
-    const ids = groupIdsOf(group.id, groups);
-    onPatch({
-      groups: groups.filter((one) => !ids.has(one.id)),
-      items: items.filter((one) => !ids.has(one.groupId)),
+    onPatch((document) => {
+      const ids = groupIdsOf(group.id, document.groups);
+      return {
+        groups: document.groups.filter((one) => !ids.has(one.id)),
+        items: document.items.filter((one) => !ids.has(one.groupId)),
+      };
     });
     setDeleteId(null);
     props.onDeleted?.(group.id);

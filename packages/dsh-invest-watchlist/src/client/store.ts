@@ -83,6 +83,16 @@ export interface WatchlistSnapshot {
   readonly visible: boolean;
 }
 
+/** 一次 patch 带哪些字段。 */
+export type PatchBody = Partial<Pick<WatchlistDocument, 'groups' | 'items' | 'labels' | 'view'>>;
+
+/** 一次写的请求体。 */
+interface WriteBody {
+  readonly ops?: readonly WatchlistOp[];
+  readonly patch?: Record<string, unknown>;
+  readonly document?: WatchlistDocument;
+}
+
 /** 构造参数。 */
 export interface WatchlistStoreOptions {
   readonly api: WatchlistApi;
@@ -150,9 +160,12 @@ export interface WatchlistStore {
    *
    * 与 `replace` 的差别只在**发出去多少**:patch 只带改动的字段,服务端保留
    * items/labels/view,另一个窗口同时改的成员关系不会被这份旧文档盖回去。
-   * @param patch - 要替换的字段(数组字段整块替换)。
+   *
+   * 入参是**构造函数**而不是现成的 patch:从缓存水合时,首读落地前手上那份文档
+   * 可能是旧的,拿它算出来的 groups 会把另一个窗口刚加的组盖掉。
+   * @param build - 用**当前**文档算要写的字段;返回 undefined 表示这次不写。
    */
-  patch(patch: Partial<Pick<WatchlistDocument, 'groups' | 'items' | 'labels' | 'view'>>): Promise<boolean>;
+  patch(build: (document: WatchlistDocument) => PatchBody | undefined): Promise<boolean>;
   /** 整份替换(导入/重置)。 */
   replace(document: WatchlistDocument): Promise<boolean>;
   /** 选中一条 membership;`null` 取消。 */
@@ -289,6 +302,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     : {
       status: 'ready',
       document: seededDocument.document,
+      source: seededDocument.source,
       quotes,
       lastUpdated: seededQuotes?.at ?? 0,
       stale: seededDocument.source !== 'file',
@@ -559,7 +573,8 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
        * 在途读可能比一次写入更旧(读请求先发、写入后提交):revision 倒退的响应
        * 直接丢掉,不能让旧内容盖掉刚写下的那一份。
        */
-      if (fresh.revision < latestRevision) {
+      // 缓存里的 revision 不是权威(CAS 只能用读到的):水合前接受更旧的读。
+      if (hydrated && fresh.revision < latestRevision) {
         await fetchQuotes(true);
         return;
       }
@@ -605,17 +620,23 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
    * @param body - ops/patch/document 之一。
    * @returns 是否成功。
    */
-  const write = async (body: {
-    ops?: readonly WatchlistOp[];
-    patch?: Record<string, unknown>;
-    document?: WatchlistDocument;
-  }): Promise<boolean> => {
+  const write = async (
+    build: (document: WatchlistDocument) => WriteBody | undefined,
+  ): Promise<boolean> => {
+    if (snapshot.document === undefined) return false;
+    if (!hydrated) {
+      // 等待期间界面上要看得见:这次点击在等首读,不是在发呆。
+      commit({ refreshing: true });
+      await refresh();
+      if (!hydrated) {
+        commit({ refreshing: false });
+        return false;
+      }
+    }
     const document = snapshot.document;
     if (document === undefined) return false;
-    if (!hydrated) {
-      await refresh();
-      if (!hydrated) return false;
-    }
+    const body = build(document);
+    if (body === undefined) return false;
     commit({ refreshing: true });
     const result = await options.api.write(scope, { baseRevision: latestRevision, ...body });
     if (disposed) return false;
@@ -627,6 +648,11 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       return false;
     }
     latestRevision = result.document.revision;
+    cache.rememberDocument(scope, {
+      document: result.document,
+      revision: result.document.revision,
+      source: 'file',
+    });
     commit({
       status: 'ready',
       document: result.document,
@@ -670,42 +696,42 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       scheduleSync();
     },
     add(items) {
-      return write({ ops: [{ kind: 'add', items: items as never }] });
+      return write(() => ({ ops: [{ kind: 'add', items: items as never }] }));
     },
     remove(itemIds) {
-      return write({ ops: [{ kind: 'remove', itemIds }] });
+      return write(() => ({ ops: [{ kind: 'remove', itemIds }] }));
     },
     removeInstrument(instrumentId) {
-      return write({ ops: [{ kind: 'remove-instrument', instrumentId: instrumentId as never }] });
+      return write(() => ({ ops: [{ kind: 'remove-instrument', instrumentId: instrumentId as never }] }));
     },
     move(itemIds, groupId) {
-      return write({ ops: [{ kind: 'move', itemIds, groupId }] });
+      return write(() => ({ ops: [{ kind: 'move', itemIds, groupId }] }));
     },
     async createGroup(name) {
-      const current = snapshot.document;
       const trimmed = name.trim();
-      if (current === undefined || trimmed === '') return undefined;
+      if (trimmed === '') return undefined;
       const id = `g-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-      const group = {
-        id,
-        name: trimmed,
-        parentId: null,
-        order: current.groups.length,
-      };
-      const ok = await write({ patch: { groups: [...current.groups, group] } });
+      const ok = await write((document) => ({
+        patch: {
+          groups: [...document.groups, { id, name: trimmed, parentId: null, order: document.groups.length }],
+        },
+      }));
       return ok ? id : undefined;
     },
     pin(itemIds, pinned) {
-      return write({ ops: [{ kind: 'pin', itemIds, pinned }] });
+      return write(() => ({ ops: [{ kind: 'pin', itemIds, pinned }] }));
     },
     setView(view) {
-      return write({ ops: [{ kind: 'view', view }] });
+      return write(() => ({ ops: [{ kind: 'view', view }] }));
     },
-    patch(patch) {
-      return write({ patch });
+    patch(build) {
+      return write((document) => {
+        const patch = build(document);
+        return patch === undefined ? undefined : { patch };
+      });
     },
     replace(document) {
-      return write({ document });
+      return write(() => ({ document }));
     },
     select(itemId) {
       if (snapshot.selected === itemId) return;

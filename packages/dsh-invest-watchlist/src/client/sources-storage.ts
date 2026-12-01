@@ -7,7 +7,7 @@
  * @module dsh-invest-watchlist/client/sources-storage
  */
 
-import type { WatchlistSourceInfo } from './api.ts';
+import { projectSourceInfo, type WatchlistSourceInfo } from './api.ts';
 
 /** 存储键。 */
 export const SOURCES_STORAGE_KEY = 'dsh-invest-watchlist:sources:v1';
@@ -24,37 +24,6 @@ function storageOrNull(storage?: Storage | null): Storage | null {
   } catch {
     return null;
   }
-}
-
-/** 一行投影;形状不认时 undefined(调用方丢弃这一行)。 */
-function sourceOf(value: unknown): WatchlistSourceInfo | undefined {
-  if (typeof value !== 'object' || value === null) return undefined;
-  const record = value as Record<string, unknown>;
-  const id = typeof record['id'] === 'string' ? record['id'].trim() : '';
-  if (id === '') return undefined;
-  const rawLabel = typeof record['label'] === 'object' && record['label'] !== null
-    ? record['label'] as Record<string, unknown>
-    : {};
-  const zh = typeof rawLabel['zh'] === 'string' && rawLabel['zh'] !== '' ? rawLabel['zh'] : id;
-  const en = typeof rawLabel['en'] === 'string' && rawLabel['en'] !== '' ? rawLabel['en'] : id;
-  const aliases = Array.isArray(record['aliases'])
-    ? record['aliases'].filter((one): one is string => typeof one === 'string' && one.trim() !== '')
-    : [];
-  const rawVenue = typeof record['venue'] === 'object' && record['venue'] !== null
-    ? record['venue'] as Record<string, unknown>
-    : undefined;
-  const rawCaps = typeof rawVenue?.['capabilities'] === 'object' && rawVenue['capabilities'] !== null
-    ? rawVenue['capabilities'] as Record<string, unknown>
-    : undefined;
-  return {
-    id,
-    label: { zh, en },
-    ...(typeof record['assetClass'] === 'string' ? { assetClass: record['assetClass'] } : {}),
-    ...(typeof record['marketType'] === 'string' ? { marketType: record['marketType'] } : {}),
-    ...(typeof record['order'] === 'number' && Number.isFinite(record['order']) ? { order: record['order'] } : {}),
-    ...(aliases.length === 0 ? {} : { aliases }),
-    ...(rawVenue === undefined ? {} : { venue: { capabilities: { enumerate: rawCaps?.['enumerate'] === true } } }),
-  };
 }
 
 /**
@@ -78,10 +47,12 @@ export function readStoredSources(
     if (typeof record.at !== 'number' || !Number.isFinite(record.at)) return undefined;
     if (now - record.at > SOURCES_TTL_MS) return undefined;
     if (!Array.isArray(record.sources)) return undefined;
-    return record.sources.flatMap((row): WatchlistSourceInfo[] => {
-      const source = sourceOf(row);
+    const sources = record.sources.flatMap((row): WatchlistSourceInfo[] => {
+      const source = projectSourceInfo(row);
       return source === undefined ? [] : [source];
     });
+    // 整份都坏掉和「一个源都没注册」不是同一种状态:前者按没有缓存处理。
+    return record.sources.length > 0 && sources.length === 0 ? undefined : sources;
   } catch {
     return undefined;
   }

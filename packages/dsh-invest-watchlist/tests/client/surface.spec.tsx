@@ -11,7 +11,7 @@ import { DEFAULT_GRID_PRESENTATION } from '../../src/client/grid.ts';
 import { WATCHLIST_CSS } from '../../src/client/styles.ts';
 import { ROW_VIEW_STORAGE_KEY } from '../../src/client/rowmode.ts';
 import { watchlistCache } from '../../src/client/cache.ts';
-import { SOURCES_STORAGE_KEY } from '../../src/client/sources-storage.ts';
+import { SOURCES_STORAGE_KEY, writeStoredSources } from '../../src/client/sources-storage.ts';
 import { GROUP_ALL, GROUP_POSITIONS } from '../../src/client/query.ts';
 import {
   DEFAULT_TABLE_PREFS,
@@ -4780,6 +4780,27 @@ describe('持仓页签', () => {
 });
 
 describe('源清单缓存', () => {
+  it('Source list from localStorage is already there when the add dialog opens', async () => {
+    writeStoredSources([{
+      id: 'zzz-cached',
+      label: { zh: '缓存源', en: 'ZZZ-Cached-Source' },
+      venue: { capabilities: { enumerate: true } },
+    }]);
+    const fake = makeFetch();
+    const base = fake.fetch;
+    vi.stubGlobal('fetch', vi.fn((url: string, init?: { method?: string }) => (
+      url.includes('/dsh-invest/sources') ? new Promise(() => { /* 永远不回来 */ }) : base(url, init)
+    )));
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'batch-add-button'));
+    await flush(async () => { await Promise.resolve(); });
+    const options = [...document.querySelectorAll('[data-testid="batch-dialog"] option')]
+      .map((one) => one.textContent ?? '');
+    expect(options).toContain('ZZZ-Cached-Source');
+    view.unmount();
+  });
+
   it('两个表面同时挂载时只读一次 /sources', async () => {
     const fake = makeFetch();
     const first = render();
