@@ -186,6 +186,29 @@ export function parseInstrument(text: string): { venue: VenueId; symbol: string 
 }
 
 /**
+ * 从 ticker 最前面剥掉**这个 venue 声明过的**市场键（`stock:000002` → `000002`）。
+ *
+ * Vela 的 ticker 是第三方字符串：文档标的 `VENUE:MARKET:TICKER` 被它按第一个冒号
+ * 切成 provider + ticker，市场段就留在 ticker 里。调用方把「自己声明的市场表」给它，
+ * 只有命中的前缀才剥 —— 别的 `a:b` 写法（ccxt 的 `BTC/USDT:USDT`）原样保留。
+ * @param ticker - 行情面 ticker（可带市场段）。
+ * @param declared - 该 venue 声明的市场键；缺席时不做任何剥离。
+ * @returns 裸 ticker 与（识别出的）市场键。
+ */
+export function splitTickerMarket(
+  ticker: string,
+  declared: readonly string[] | undefined,
+): { readonly ticker: string; readonly market?: MarketKey } {
+  const colon = ticker.indexOf(':');
+  if (colon <= 0) return { ticker };
+  const head = ticker.slice(0, colon).trim();
+  const rest = ticker.slice(colon + 1).trim();
+  if (head === '' || rest === '') return { ticker };
+  const market = declared?.find((key) => key.toLowerCase() === head.toLowerCase());
+  return market === undefined ? { ticker } : { ticker: rest, market };
+}
+
+/**
  * 规范市场键 → `family + contract`。
  *
  * 反向解析只服务「已经从 manifest 拿到市场键」的调用方（流订阅、旧 venue 别名、

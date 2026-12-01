@@ -760,8 +760,11 @@ export interface HostFeed {
    *
    * 可选:没有标的目录也没有时钟的宿主实现答不了这个问题,路由据此回 404 —— 与
    * 「源不认识这个标的」同一个状态码,引擎在两种情况下都自己兜底。
+   *
+   * `market` 是多市场 venue 的身份轴:同一个 ticker 可能同时挂在 stock 与 etf
+   * 下(腾讯就是这样),不给它就只能取目录里第一条,和用户选的市场无关。
    */
-  symbolInfo?(venue: string, ticker: string): Promise<VenueSymbol>;
+  symbolInfo?(venue: string, ticker: string, market?: string): Promise<VenueSymbol>;
   /**
    * 一个标的的开市窗口(可选能力)。
    *
@@ -1528,13 +1531,14 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
    * @param ticker - 上游写法(大小写不敏感)。
    * @returns 该条目标(含 mintick 与 clock,若源给了)。
    */
-  const symbolInfoOf = async (venueId: string, ticker: string): Promise<VenueSymbol> => {
+  const symbolInfoOf = async (venueId: string, ticker: string, market?: string): Promise<VenueSymbol> => {
     const wanted = ticker.trim().toUpperCase();
     if (wanted === '') throw new FeedError('bad-args', 'ticker 不能为空。');
     const venue = venues.find((candidate) => candidate.id === venueId);
     if (venue === undefined) {
       throw new FeedError('not-covered', `没有这个 venue:${String(venueId)}。`);
     }
+    const wantedMarket = market?.trim() === '' ? undefined : market?.trim();
     const clock = venueClockOf(venue, ticker);
     const capabilities = venueCapabilitiesOf(venue, ticker);
     const enumerable = venue.symbols !== undefined
@@ -1542,10 +1546,16 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
     if (enumerable) {
       try {
         const result = await symbolsOf(venueId);
-        const found = result.symbols.find((one) => one.ticker.toUpperCase() === wanted);
+        /*
+         * 目录行没声明市场的源（腾讯的 `Venue.symbols` 就是）不该因为给了市场就
+         * 查不到：只有**行上写了别的市场**才算不匹配。
+         */
+        const found = result.symbols.find((one) => one.ticker.toUpperCase() === wanted
+          && (wantedMarket === undefined || one.market === undefined || one.market === wantedMarket));
         if (found !== undefined) {
           return {
             ...found,
+            ...(found.market === undefined && wantedMarket !== undefined ? { market: wantedMarket } : {}),
             ...(clock === undefined ? {} : { clock }),
             ...(capabilities === undefined ? {} : { capabilities }),
           };
@@ -1557,6 +1567,7 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
     if (clock !== undefined && acceptsOf(venue, ticker)) {
       return {
         ticker,
+        ...(wantedMarket === undefined ? {} : { market: wantedMarket }),
         ...(capabilities === undefined ? {} : { capabilities }),
         clock,
       };
@@ -1671,8 +1682,8 @@ export function createHostFeed(options: HostFeedOptions): HostFeed {
       return flight.promise;
     },
 
-    symbolInfo(venueId, ticker) {
-      return symbolInfoOf(venueId, ticker);
+    symbolInfo(venueId, ticker, market) {
+      return symbolInfoOf(venueId, ticker, market);
     },
 
     symbols(venueId) {

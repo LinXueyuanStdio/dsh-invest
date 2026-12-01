@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { marketKey, marketOfKey, parseInstrument, venueId } from '../../../src/shared/invest/identity.ts';
+import { marketKey, marketOfKey, parseInstrument, splitTickerMarket, venueId } from '../../../src/shared/invest/identity.ts';
 
 describe('marketKey', () => {
   it('现货/股票/预测市场等只用 family', () => {
@@ -89,6 +89,22 @@ describe('marketOfKey', () => {
     for (const key of ['', '  ', 'perp', 'future', 'option', 'usdt', 'linear', 'linear-', 'future-usdt-20250101', 'option-linear-usdt']) {
       expect(marketOfKey(key), key).toBeUndefined();
     }
+  });
+});
+
+describe('splitTickerMarket', () => {
+  it('只剥 venue 声明过的市场键，别的冒号段原样保留', () => {
+    expect(splitTickerMarket('stock:000002', ['stock', 'etf']))
+      .toEqual({ ticker: '000002', market: 'stock' });
+    // 大小写不敏感（文档里的市场段历史上有大写）。
+    expect(splitTickerMarket('STOCK:000002', ['stock']))
+      .toEqual({ ticker: '000002', market: 'stock' });
+    // 前缀不是这个 venue 的市场键：ccxt 的交易对不能被误剥。
+    expect(splitTickerMarket('BTC/USDT:USDT', ['spot', 'linear-usdt']))
+      .toEqual({ ticker: 'BTC/USDT:USDT' });
+    // 没有声明表时不做任何剥离。
+    expect(splitTickerMarket('stock:000002', undefined)).toEqual({ ticker: 'stock:000002' });
+    expect(splitTickerMarket('000002', ['stock'])).toEqual({ ticker: '000002' });
   });
 });
 

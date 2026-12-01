@@ -463,6 +463,30 @@ describe('createHostFeed:标的列表', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it('symbolInfo:给市场键就挑那个市场的行，不给仍取第一条', async () => {
+    const venue: Venue = {
+      ...TEST_VENUE,
+      id: 'multi-market-test',
+      symbols: async () => [
+        { ticker: 'BTCUSDT', market: 'spot', description: 'BTC / USDT 现货', type: 'crypto' },
+        { ticker: 'BTCUSDT', market: 'linear-usdt', description: 'BTC / USDT 永续', type: 'crypto' },
+      ],
+    };
+    const feed = createHostFeed({ venues: [venue], now: () => 1_700_000_000_000 });
+    await expect(feed.symbolInfo!('multi-market-test', 'BTCUSDT'))
+      .resolves.toMatchObject({ market: 'spot', description: 'BTC / USDT 现货' });
+    await expect(feed.symbolInfo!('multi-market-test', 'BTCUSDT', 'linear-usdt'))
+      .resolves.toMatchObject({ market: 'linear-usdt', description: 'BTC / USDT 永续' });
+    await expect(feed.symbolInfo!('multi-market-test', 'BTCUSDT', 'option'))
+      .rejects.toMatchObject({ code: 'not-covered' });
+  });
+
+  it('symbolInfo:目录行没有市场时，请求带的那个会被回填（旧 venue 的目录不带市场轴）', async () => {
+    const { feed } = symbolsFeed();
+    await expect(feed.symbolInfo!('binance', 'BTCUSDT', 'spot'))
+      .resolves.toMatchObject({ ticker: 'BTCUSDT', market: 'spot', description: 'BTC / USDT' });
+  });
+
   it('symbolInfo:目录里没有 → not-covered;空 ticker → bad-args', async () => {
     const { feed } = symbolsFeed();
     await expect(feed.symbolInfo!('binance', 'NOPE')).rejects.toMatchObject({ code: 'not-covered' });

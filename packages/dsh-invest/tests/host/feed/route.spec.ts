@@ -369,6 +369,23 @@ describe('handleBarsRoute:成功响应', () => {
     });
   });
 
+  it('GET /symbol 把 market 传给行情面(多市场 venue 的同名 ticker)', async () => {
+    const seen: Array<{ venue: string; ticker: string; market?: string }> = [];
+    const feed: HostFeed = {
+      async bars() { throw new Error('不该读 K 线'); },
+      async symbols() { return { symbols: [], asOf: 1 }; },
+      async symbolInfo(venue, ticker, market) {
+        seen.push({ venue, ticker, ...(market === undefined ? {} : { market }) });
+        return { ticker, ...(market === undefined ? {} : { market }) };
+      },
+    };
+    const { res } = await bars({
+      url: `${ROUTE_PREFIX}/data/binance/symbol?ticker=BTCUSDT&market=spot`,
+    }, feed);
+    expect(res.statusCode).toBe(200);
+    expect(seen).toEqual([{ venue: 'binance', ticker: 'BTCUSDT', market: 'spot' }]);
+  });
+
   it('标的列表用紧凑 JSON(bars 仍保持可读的多行)', async () => {
     const { res } = await bars({ url: SYMBOLS_PATH }, feedWithSymbols().feed);
     expect(res.body).not.toContain('\n');

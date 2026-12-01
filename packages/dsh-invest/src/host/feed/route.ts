@@ -265,7 +265,9 @@ export async function handleBarsRoute(
       if (feed.symbolInfo === undefined) {
         throw new FeedError('not-covered', `${venue} 不提供标的元数据。`);
       }
-      sendJson(res, 200, await feed.symbolInfo(venue, ticker));
+      // 市场轴与 `/bars?market=` 同一条：多市场 venue 的同名 ticker 靠它区分。
+      const market = (url.searchParams.get('market') ?? '').trim();
+      sendJson(res, 200, await feed.symbolInfo(venue, ticker, market === '' ? undefined : market));
       return true;
     }
     if (sparksMatch !== null) {

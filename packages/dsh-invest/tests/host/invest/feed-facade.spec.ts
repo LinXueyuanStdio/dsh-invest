@@ -39,6 +39,8 @@ describe('createRouterQueryFacade', () => {
     expect(await facade.symbols?.('sse')).toEqual({ symbols: [{ ticker: 'X' }], asOf: 1 });
     expect(await facade.tickers?.('sse')).toEqual({ tickers: [{ ticker: 'X', price: 1 }], asOf: 1 });
     expect(await facade.symbolInfo?.('sse', 'X')).toEqual({ ticker: 'X' });
+    expect(await facade.symbolInfo?.('sse', 'X', 'spot')).toEqual({ ticker: 'X' });
+    expect(router.symbolInfo).toHaveBeenLastCalledWith({ venue: 'sse', ticker: 'X', market: 'spot' });
     expect(await facade.calendar?.('sse', 'X', { from: 1, to: 2, session: 'regular' })).toEqual({ windows: [[1, 2]] });
 
     (router.tickers as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: false, code: 'rate-limited', message: 'slow' });

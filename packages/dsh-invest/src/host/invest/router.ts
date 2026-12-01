@@ -39,6 +39,7 @@ import type { InvestDirectory } from './directory.ts';
 import {
   marketOfKey,
   parseInstrument,
+  splitTickerMarket,
   type ContractSpec,
   type MarketFamily,
   type MarketKey,
@@ -419,7 +420,10 @@ export interface TickersRequest {
 }
 export interface SymbolInfoRequest {
   readonly venue: string;
+  /** 上游 ticker；HTTP 串入口可能带 `market:` 前缀。 */
   readonly ticker: string;
+  /** 规范市场键；调用方已知身份时显式给，省掉从前缀再拆一次。 */
+  readonly market?: string;
 }
 export interface CalendarRequest {
   readonly venue: string;
@@ -446,19 +450,17 @@ function fail<T>(code: DataErrorCode, message: string): DataResult<T> {
  * 之类不能被误剥）。
  */
 function splitMarketPrefix(venue: Venue, ticker: string): { readonly ticker: string; readonly market?: MarketKey } {
-  const colon = ticker.indexOf(':');
-  if (colon <= 0) return { ticker };
-  const head = ticker.slice(0, colon).trim();
-  const rest = ticker.slice(colon + 1).trim();
-  if (head === '' || rest === '') return { ticker };
-  const declared = [
+  return splitTickerMarket(ticker, declaredMarketsOf(venue));
+}
+
+/** 这个 venue 声明过的市场键（四个来源合并；只用于剥 ticker 前缀）。 */
+function declaredMarketsOf(venue: Venue): readonly string[] {
+  return [
     ...(venue.markets ?? []),
     ...(venue.caps?.history?.markets ?? []),
     ...(venue.caps?.snapshot?.markets ?? []),
     ...(venue.caps?.stream?.markets ?? []),
   ];
-  const market = declared.find((key) => key.toLowerCase() === head.toLowerCase());
-  return market === undefined ? { ticker } : { ticker: rest, market };
 }
 
 /** 选源结果：venue 对象（open 要用它的 caps）与已翻译的周期。 */
@@ -913,8 +915,23 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
       if (feed.symbolInfo === undefined) {
         return fail('not-covered', `venue ${q.venue} 没有标的元数据`);
       }
+      /*
+       * 市场轴与 `/bars` 同一条规则：调用方给了就用它，否则从 ticker 前缀里剥
+       * （只认该 venue 声明的市场键）。带着市场段去问宿主，等于把 `stock:000002`
+       * 当成一个 ticker，目录里永远查不到。
+       */
+      const venue = (feed.venues ?? []).find((one) => one.id === q.venue);
+      const split = venue === undefined
+        ? { ticker: q.ticker }
+        : splitMarketPrefix(venue, q.ticker);
+      const explicit = q.market?.trim() ?? '';
+      const market = explicit === '' ? split.market : explicit;
       try {
-        return { ok: true, data: await feed.symbolInfo(q.venue, q.ticker), asOf: now() };
+        return {
+          ok: true,
+          data: await feed.symbolInfo(q.venue, split.ticker, market),
+          asOf: now(),
+        };
       } catch (error) {
         return errorOf(error, `${q.venue}:${q.ticker} 的元数据`);
       }
