@@ -170,7 +170,7 @@ describe('apply', () => {
     apply(host.ctx as never);
     const entry = host.provided.find((one) => one.name === 'investAsset');
     expect(entry).toBeDefined();
-    expect(typeof (entry?.value as { read?: unknown }).read).toBe('function');
+    expect(typeof (entry?.value as { subscribe?: unknown }).subscribe).toBe('function');
   });
 
   it('注册 /assets 命令与快捷键', () => {

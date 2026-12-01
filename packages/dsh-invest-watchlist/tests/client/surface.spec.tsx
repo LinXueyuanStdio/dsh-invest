@@ -4678,10 +4678,16 @@ it('空表不显示「等待行情」:没有标的可等', async () => {
 });
 
 describe('持仓页签', () => {
-  /** 资产包服务面的最小替身。 */
+  /** 资产包服务面的最小替身（订阅即推首帧）。 */
   function positionsStore(portfolios: readonly Record<string, unknown>[]) {
     const source = {
-      read: vi.fn(async () => ({ ok: true, portfolios, failures: [] })),
+      subscribe: vi.fn((
+        _options: unknown,
+        handlers: { onPortfolios(frame: unknown, meta: unknown): void },
+      ) => {
+        handlers.onPortfolios({ portfolios, failures: [] }, { asOf: 1_700_000_000_000 });
+        return { stop: vi.fn(), refresh: vi.fn() };
+      }),
     };
     return {
       source,

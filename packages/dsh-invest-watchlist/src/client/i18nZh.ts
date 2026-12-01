@@ -191,6 +191,7 @@ export const DICT_ZH = {
   'positions.loading': '正在读取持仓…',
   'positions.empty': '当前没有持仓。',
   'positions.error': '持仓读取失败',
+  'positions.unavailable': '这个部署没有组合订阅能力。',
   'positions.errorHint': '持仓读取失败,检查交易账户后重试。',
 
   'chrome.waiting': '等待行情',
