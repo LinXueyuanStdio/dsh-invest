@@ -23,6 +23,7 @@
 
 import type { WatchlistDocument, WatchlistOp, WatchlistQuote } from 'dsh-invest/client/service';
 import type { WatchlistApi } from './api.ts';
+import type { WatchlistChangesStream } from './changes.ts';
 
 /**
  * 报价的推送面（核心 `ctx.invest.quotes`）。
@@ -95,6 +96,13 @@ export interface WatchlistStoreOptions {
    * 缺省或它自己说不支持时，仍走 `api.quotes` 的防抖轮询。
    */
   readonly quotesStream?: WatchlistQuotesStream;
+  /**
+   * 文档变更推送面。给定时它取代 `refreshSec` 的文档轮询；断开后退回轮询，
+   * 并按 `changesRetryMs` 重连。
+   */
+  readonly changesStream?: WatchlistChangesStream;
+  /** 变更推送的重连间隔（测试可注入）。 */
+  readonly changesRetryMs?: number;
 }
 
 /** 新增一条 membership 的入参。 */
@@ -161,6 +169,9 @@ export const REFRESH_SEC_DEFAULT = 5;
 
 /** 可见范围变化到取行情的防抖窗口。 */
 const QUOTES_DEBOUNCE_MS = 80;
+
+/** 变更推送断开后的重连间隔；期间走普通轮询。 */
+const CHANGES_RETRY_MS = 30_000;
 
 /**
  * 文档的**内容**指纹(不含 revision / updatedAt)。
@@ -235,6 +246,10 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
   let visible = false;
   let visibleRows: readonly WatchlistRowKey[] = [];
   let visibleFields: readonly string[] = [];
+  /** 变更推送是否可用；不可用时 `schedule()` 才排文档轮询。 */
+  let changesDown = options.changesStream === undefined;
+  let stopChangesStream: (() => void) | undefined;
+  let changesRetryTimer: ReturnType<typeof setTimeout> | undefined;
   /** 两个 setter 合进一次重订，避免同一帧里连开两条上游。 */
   let syncScheduled = false;
   let quotesSignature = '';
@@ -301,11 +316,74 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
   /** 安排下一次轮询;不可见/已销毁时不安排。 */
   const schedule = (): void => {
     stopTimer();
-    if (disposed || !visible) return;
+    // 推送在管文档时不要同时轮询；断开后 `changesDown` 会打开这条路径。
+    if (disposed || !visible || !changesDown) return;
     timer = setTimer(() => {
       timer = undefined;
       void tick();
     }, refreshSec * 1000);
+  };
+
+  const clearChangesRetry = (): void => {
+    if (changesRetryTimer === undefined) return;
+    clearTimer(changesRetryTimer);
+    changesRetryTimer = undefined;
+  };
+
+  const stopChanges = (): void => {
+    stopChangesStream?.();
+    stopChangesStream = undefined;
+    clearChangesRetry();
+    changesDown = options.changesStream === undefined;
+  };
+
+  const scheduleChangesRetry = (): void => {
+    if (disposed || !visible || options.changesStream === undefined || changesRetryTimer !== undefined) return;
+    changesRetryTimer = setTimer(() => {
+      changesRetryTimer = undefined;
+      if (disposed || !visible) return;
+      startChanges();
+    }, options.changesRetryMs ?? CHANGES_RETRY_MS);
+  };
+
+  /** 接上变更推送；失败时保持轮询，并安排延迟重连。 */
+  const startChanges = (): void => {
+    const stream = options.changesStream;
+    if (disposed || !visible || stream === undefined || stopChangesStream !== undefined) return;
+    stopTimer();
+    /*
+     * 订阅可能在返回之前就报 down（EventSource 构造失败）。把它记成局部状态，
+     * 等句柄拿到之后再收尾，否则后面的赋值会把 down 又盖回「已连上」。
+     */
+    let downDuringSubscribe = false;
+    const handle = stream.subscribe(() => {
+      if (!disposed) void refresh();
+    }, (status) => {
+      if (disposed) return;
+      if (status === 'down') {
+        downDuringSubscribe = true;
+        stopChangesStream?.();
+        stopChangesStream = undefined;
+        changesDown = true;
+        schedule();
+        scheduleChangesRetry();
+        return;
+      }
+      downDuringSubscribe = false;
+      changesDown = false;
+      stopTimer();
+    });
+    stopChangesStream = handle;
+    if (downDuringSubscribe) {
+      handle();
+      stopChangesStream = undefined;
+      changesDown = true;
+      schedule();
+      scheduleChangesRetry();
+      return;
+    }
+    changesDown = false;
+    stopTimer();
   };
 
   /** 一次轮询:刷新文档(与行情)后再安排下一次。 */
@@ -544,9 +622,11 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
         stopQuotesTimer();
         // 不可见 = 停表也退订：宿主的宽限期会自己收掉上游。
         stopQuotes();
+        stopChanges();
         return;
       }
-      // 恢复:只立即刷新一次,然后按 refreshSec 继续;报价按当前路径重新接上。
+      // 恢复:先接变更推送;接不上才按 refreshSec 轮询。
+      startChanges();
       void tick();
       scheduleSync();
     },
@@ -618,6 +698,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       stopTimer();
       stopQuotesTimer();
       stopQuotes();
+      stopChanges();
       listeners.clear();
     },
   };

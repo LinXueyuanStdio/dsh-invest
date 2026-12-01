@@ -72,6 +72,7 @@ export const HTTP_ROUTES = [
   { methods: ['GET'], path: '/detail/:venue/:ticker/:section', group: 'detail' },
   { methods: ['GET', 'PUT'], path: '/detail-chart/:venue/:ticker', group: 'detail' },
   { methods: ['GET', 'PUT', 'POST'], path: '/watchlist', group: 'watchlist' },
+  { methods: ['GET'], path: '/watchlist/events', group: 'watchlist' },
   { methods: ['GET'], path: '/watchlist/quotes', group: 'watchlist' },
   { methods: ['GET'], path: '/watchlist/fields', group: 'watchlist' },
 

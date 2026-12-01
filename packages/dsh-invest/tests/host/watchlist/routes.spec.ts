@@ -415,3 +415,64 @@ describe('GET /watchlist/quotes', () => {
     })).res.status).toBe(502);
   });
 });
+
+describe('事件流', () => {
+  /** 能收事件流的响应。 */
+  function eventResponse() {
+    const out = {
+      statusCode: 0,
+      headers: {} as Record<string, string>,
+      chunks: [] as string[],
+      ended: false,
+      setHeader(name: string, value: string) { out.headers[name] = value; },
+      write(chunk: string) { out.chunks.push(chunk); return true; },
+      flushHeaders() { /* headers 已记录 */ },
+      end() { out.ended = true; },
+    };
+    return out;
+  }
+
+  it('SSE 头、查询参数作用域、服务内变更与文件变更都会推 changed', async () => {
+    let serviceListener: (() => void) | undefined;
+    let fileListener: (() => void) | undefined;
+    const hints: Array<{ sessionId?: string; workspace?: string }> = [];
+    const req = request({ url: '/watchlist/events?session=s-1&workspace=%2Fw', events: undefined });
+    const res = eventResponse();
+    const handled = await handleWatchlistRoute(req, res, '/watchlist/events', {
+      service: service({
+        subscribe: (_scope, listener) => {
+          serviceListener = listener;
+          return () => undefined;
+        },
+      }),
+      resolveScope: async (value) => {
+        hints.push(value);
+        return scopeOf(value);
+      },
+      watchScope: (_scope, listener) => {
+        fileListener = listener;
+        return () => undefined;
+      },
+    });
+    expect(handled).toBe(true);
+    expect(res.headers['content-type']).toContain('text/event-stream');
+    expect(res.headers['cache-control']).toContain('no-cache');
+    expect(hints[0]).toMatchObject({ sessionId: 's-1', workspace: '/w' });
+
+    serviceListener?.();
+    fileListener?.();
+    await new Promise((resolve) => { setTimeout(resolve, 150); });
+    expect(res.chunks.join('')).toContain('event: changed');
+    expect(res.chunks.join('')).not.toContain('event: changed\ndata: {}\n\nevent: changed');
+  });
+
+  it('宿主不支持 write 时回 501,不假装开了一条流', async () => {
+    const res = response();
+    await handleWatchlistRoute(request({ url: '/watchlist/events' }), res, '/watchlist/events', {
+      service: service(),
+      resolveScope: scopeOf,
+    });
+    expect(res.status).toBe(501);
+    expect(res.headers['content-type']).toContain('application/json');
+  });
+});

@@ -110,6 +110,7 @@ import { createWatchlistApi, type FetchLike, type WatchlistSourceInfo } from '..
 import { observePanelVisibility } from '../visibility.ts';
 import { quotesFieldsOf, quotesRowsOf, quotesStreamOf } from '../quotes-window.ts';
 import { createWatchlistStore, type WatchlistQuotesStream } from '../store.ts';
+import { createWatchlistChanges } from '../changes.ts';
 import {
   clampSplitPct,
   readSplitPct,
@@ -884,12 +885,19 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     [props.invest],
   );
   const queryScope = props.scope.kind === 'global' ? 'global' : 'workspace';
+  /* 文档变更推送：接不上时 store 自己退回 refreshSec 轮询。 */
+  const changesStream = useMemo(() => createWatchlistChanges({
+    scope: queryScope,
+    ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
+    ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
+  }), [queryScope, props.sessionId, props.workspace]);
   const store = useMemo(() => createWatchlistStore({
     api,
     refreshSec: prefs.refreshSec,
     scope: queryScope,
     ...(quotesStream === undefined ? {} : { quotesStream }),
-  }), [api, queryScope, quotesStream]);
+    ...(changesStream === undefined ? {} : { changesStream }),
+  }), [api, queryScope, quotesStream, changesStream]);
   const dynamicApi = useMemo(() => createDynamicApi({
     fetcher: browserFetch,
     sessionId: () => props.sessionId,
@@ -2555,7 +2563,9 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   };
   /** 持仓页签的计数:还没读到时不写一个假的 0。 */
   const positionCount = positionCountOf(positionPortfolios);
-  const positionCountText = positionRead.state.status === 'ready' ? String(positionCount) : '…';
+  const positionCountText = positionRead.state.status === 'ready'
+    ? String(positionCount)
+    : positionRead.state.status === 'idle' ? '' : '…';
   const groupTabs = createElement('div', {
     className: 'dsh-invest-watchlist-group-tabs',
     'data-testid': 'group-tabs',

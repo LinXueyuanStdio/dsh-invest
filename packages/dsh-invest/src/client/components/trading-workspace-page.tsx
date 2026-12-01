@@ -10,6 +10,7 @@
 import { shouldPollNow } from '../panel-visibility.ts';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { ArrowLeft } from 'lucide-react';
+import type { ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
 import { listExecutorSessions } from '../executor-session-api.ts';
 import { DEFAULT_LOCALE, resolveText, type LocaleId, type LocalizedText } from '../../shared/locale.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
@@ -40,7 +41,7 @@ import { TradingHeader, type TradingHeaderAction } from './trading-header.tsx';
 const VIEW_KEY_PREFIX = 'dsh-invest:workspace-view:';
 
 /* 会话投影的廉价签名:内容没变就不换引用,列表的 memo 才能真的省下工作。 */
-function jsonlKeyOf(rows: readonly import('dsh-invest-executor-api').ExecutorSessionSummaryView[]): string {
+function jsonlKeyOf(rows: readonly ExecutorSessionSummaryView[]): string {
   return rows.map((row) => `${row.executorSessionId}\u0000${row.status}\u0000${row.createdAt}\u0000${row.title ?? ''}`).join('\u0001');
 }
 
@@ -175,7 +176,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     [downloadsApi],
   );
   const [state, setState] = useState<TradingState | undefined>(undefined);
-  const [jsonlSessions, setJsonlSessions] = useState<readonly import('dsh-invest-executor-api').ExecutorSessionSummaryView[]>([]);
+  const [jsonlSessions, setJsonlSessions] = useState<readonly ExecutorSessionSummaryView[]>([]);
   /* JSONL 列表读没读过：读到之前，保存的 session 路径不能因为「legacy state 里没有」就被否掉。 */
   const [jsonlLoaded, setJsonlLoaded] = useState(false);
   /** 卸载后不再 setState（轮询与页内加载共用一个回调）。 */
@@ -630,6 +631,16 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   const strategy = displayView.kind === 'list' ? undefined : strategies.find((entry) => entry.id === displayView.strategyId);
   /* 详情页只在策略真的存在时画；state 未到 / 策略已删时退回列表，不能拿 strategy! 硬渲染。 */
   const detailStrategy = displayView.kind === 'strategy' ? strategy : undefined;
+  /*
+   * 详情页与列表页共用这一份会话清单:父页面已经每 5 秒读一次,详情页再读一次就是
+   * 同一接口两次/5s。按策略过滤后作为外部清单传下去,详情页不再自己轮询。
+   */
+  const detailSessions = useMemo(
+    () => (detailStrategy === undefined
+      ? []
+      : jsonlSessions.filter((row) => row.strategyId === detailStrategy.id)),
+    [detailStrategy, jsonlSessions],
+  );
   /** 压栈目标；也是 Open effect 的依赖键（对象每次重建，字符串稳定）。 */
   const sessionTarget = view.kind === 'session' ? `${view.strategyId}\u0000${view.executorSessionId}` : '';
 
@@ -894,6 +905,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           {...(client === undefined ? {} : { api: client })}
           onOpenExecutorSession={(executorSessionId) => { openExecutorSession(detailStrategy.id, executorSessionId); }}
           onOpenJsonlExecutorSession={(executorSessionId, title) => { openJsonlExecutorSession(executorSessionId, title, detailStrategy.id); }}
+          sessions={detailSessions}
           onRunStrategy={() => { setBacktest(detailStrategy.id); }}
           onBack={() => { setView({ kind: 'list' }); }}
           onRefresh={() => { void load(); }}

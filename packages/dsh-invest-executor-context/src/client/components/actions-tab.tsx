@@ -3,7 +3,7 @@
  *
  * 三块数据来自两个来源：Compose 卡直接读 `view.actions`（spec 的 compose.actions
  * 的 UI action list，不建第二套注册表）；目录与痕迹读宿主的两条只读路由。页签
- * 只在激活时挂载，痕迹每 5s 轮询，卸下即停。
+ * 只在激活时挂载，痕迹每 5s 轮询；页面在后台时暂停，切回前台先补一拍。卸下即停。
  *
  * 视觉上刻意保持「台账」：双线分节、左侧索引、状态印章；唯一的高光是执行器
  * readiness 信号灯。卡片式圆角容器在这里一律不用。
@@ -1596,8 +1596,32 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
 
   useEffect(() => {
     if (sessionId === undefined) return undefined;
-    const timer = setInterval(() => setTick((value) => value + 1), POLL_MS);
-    return () => clearInterval(timer);
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const stop = (): void => {
+      if (timer === undefined) return;
+      clearInterval(timer);
+      timer = undefined;
+    };
+    const start = (): void => {
+      if (timer !== undefined) return;
+      timer = setInterval(() => setTick((value) => value + 1), POLL_MS);
+    };
+    /* 页面在后台时不发这一拍;切回前台先补一次,不等下一个 5s。 */
+    const sync = (wake: boolean): void => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        stop();
+        return;
+      }
+      if (wake) setTick((value) => value + 1);
+      start();
+    };
+    sync(false);
+    const onChange = (): void => { sync(true); };
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onChange);
+    return () => {
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onChange);
+      stop();
+    };
   }, [sessionId, reload]);
 
   const compose = useMemo(() => composeActionGroups(view), [view]);
