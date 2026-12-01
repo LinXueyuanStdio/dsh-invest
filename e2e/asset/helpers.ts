@@ -55,6 +55,8 @@ export interface PortfoliosMock {
   set(frame: unknown): void;
   /** 下一次 `sub`/`refresh` 回一条可重试错误，之后恢复推 `set()` 的数据。 */
   fail(error: PortfoliosMockError): void;
+  /** 立刻给所有活着的订阅推一帧 `set()` 的数据（模拟宿主侧变更）。 */
+  push(): void;
   /** 已接住的 `sub` 条数。 */
   subscribes(): number;
 }
@@ -72,6 +74,7 @@ export async function mockPortfolios(page: Page, initial: unknown): Promise<Port
   let failure: PortfoliosMockError | undefined;
   let subscribes = 0;
   const ids = new Set<string>();
+  let pushTo: ((id: string) => void) | undefined;
   await page.routeWebSocket(/\/dsh-invest\/mux(?:\?|$)/, (ws) => {
     const server = ws.connectToServer();
     let seq = 0;
@@ -85,6 +88,7 @@ export async function mockPortfolios(page: Page, initial: unknown): Promise<Port
       seq += 1;
       ws.send(JSON.stringify({ ch: 'frame', id, seq, payload: frame, asOf: Date.now() }));
     };
+    pushTo = push;
     ws.onMessage((message) => {
       const text = typeof message === 'string' ? message : message.toString();
       let decoded: { ch?: string; id?: unknown; kind?: string } | undefined;
@@ -116,6 +120,9 @@ export async function mockPortfolios(page: Page, initial: unknown): Promise<Port
   return {
     set(next) { frame = next; },
     fail(error) { failure = error; },
+    push() {
+      for (const id of ids) pushTo?.(id);
+    },
     subscribes: () => subscribes,
   };
 }
