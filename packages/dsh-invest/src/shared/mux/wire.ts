@@ -37,6 +37,7 @@ export const KIND_IDS = [
   'exec-view',
   'exec-journal',
   'quotes',
+  'portfolios',
   'catalog',
 ] as const;
 

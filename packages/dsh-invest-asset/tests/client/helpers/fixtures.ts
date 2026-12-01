@@ -1,3 +1,5 @@
+import type { AssetFailure, AssetPortfolio } from '../../../src/client/types.ts';
+
 /**
  * 测试夹具:核心 `/dsh-invest/trading/portfolios` 的 wire 形状。
  *
@@ -47,3 +49,12 @@ export const BODY_WIRE = {
   portfolios: [ACCOUNT_WIRE, STRATEGY_WIRE],
   failures: [{ id: 'acct:broken', message: '账户快照读不到' }],
 } as const;
+
+/** 与 HTTP 响应同形的组合帧。 */
+export interface PortfoliosFrameFixture {
+  readonly portfolios: readonly AssetPortfolio[];
+  readonly failures: readonly AssetFailure[];
+}
+
+/** 一份可直接交给订阅回调的帧。 */
+export const BODY: PortfoliosFrameFixture = BODY_WIRE;

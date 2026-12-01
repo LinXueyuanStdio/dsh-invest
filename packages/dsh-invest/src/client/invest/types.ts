@@ -18,6 +18,7 @@ import type { AsOf, Resolution } from '../../shared/market/time.ts';
 import type { PanelRequest, SeriesRequest } from '../../shared/market/series.ts';
 import type { InvestDataApi } from '../data-api.ts';
 import type { InvestQuotesApi } from '../quotes-api.ts';
+import type { InvestPortfoliosApi } from '../portfolios-api.ts';
 import type { ClientCtx } from '../types.ts';
 import type { InvestNavRegistry } from './nav.ts';
 import type { InvestPagesApi } from './pages.ts';
@@ -286,6 +287,13 @@ export interface InvestWorkbenchServiceLike {
    * 那是「这次没订上」，同样该回退，而不是把表压成空白。
    */
   readonly quotes?: InvestQuotesApi;
+  /**
+   * 组合视图订阅面（`ctx.invest.portfolios`）：资产页的账户/策略切片。
+   *
+   * 缺席 = 这个部署没有（没有 mux 端口 / 没有 socket 载体）；`subscribe` 也可能
+   * 返回 `undefined`，那是「这次没订上」。两种情况都该显示订阅不可用，而不是轮询。
+   */
+  readonly portfolios?: InvestPortfoliosApi;
   /**
    * 页面栈（`ctx.invest.pages`）。
    *

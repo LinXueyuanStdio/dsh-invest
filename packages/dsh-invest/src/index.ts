@@ -172,6 +172,8 @@ import { createCatalogPlanner } from './host/mux/kinds/catalog.ts';
 import { createDetailPlanner } from './host/mux/kinds/detail.ts';
 import { createExecutorPlanners, EXECUTOR_KIND_INFOS } from './host/mux/kinds/executor.ts';
 import { createQuotesPlanner, QUOTES_KIND_INFO } from './host/mux/kinds/quotes.ts';
+import { createPortfoliosPlanner, PORTFOLIOS_KIND_INFO } from './host/mux/kinds/portfolios.ts';
+import { changesPortfolios, createPortfolioSubscription } from './host/trading/portfolio-stream.ts';
 import { createQuotesSubscription } from './host/quotes/subscription.ts';
 import { createFeedQuoteSource } from './host/quotes/bar-quotes.ts';
 import { createQuoteService, type QuoteService } from './host/quotes/service.ts';
@@ -5276,6 +5278,40 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           const executorPlanners = createExecutorPlanners({
             apiFor: (sessionId) => executorSessionsFor(sessionId === undefined ? {} : { sessionId }),
           });
+          /*
+           * 资产页的组合视图：首帧读一次 `portfolioViews()`，之后由成交 append 与
+           * 账户/策略写入触发重算；`refreshSec` 只做节流下限。
+           */
+          const portfoliosPlanner = createPortfoliosPlanner({
+            workspaceOf: async (sessionId, workspace) => resolveWorkspace.resolve({
+              ...(workspace === undefined ? {} : { cwd: workspace }),
+              ...(sessionId === undefined ? {} : { sessionId }),
+            }),
+            openSubscription: (input) => {
+              const root = input.workspace;
+              const watchChanges = (listener: () => void): (() => void) => {
+                const unwatchTrading = tradingRuntimeFor(root).watchChanges(listener);
+                const unwatchAppend = executorHostFor(root).watchAppendAll((_executorSessionId, event) => {
+                  if (changesPortfolios(event.type)) listener();
+                });
+                return () => {
+                  unwatchTrading();
+                  unwatchAppend();
+                };
+              };
+              return createPortfolioSubscription({
+                ...input,
+                read: () => tradingRuntimeFor(root).portfolioViews(),
+                watchChanges,
+                schedule: (fn, ms) => {
+                  const timer = setTimeout(fn, ms);
+                  (timer as { unref?: () => void }).unref?.();
+                  return () => { clearTimeout(timer); };
+                },
+                now: Date.now,
+              });
+            },
+          });
           const kindRegistry = createKindRegistry([
             ...MARKET_KIND_INFOS.map((info) => ({
               info,
@@ -5320,6 +5356,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
               plan: executorPlanners.get(info.id as 'exec-view' | 'exec-journal') as MuxPlanner,
             })),
             { info: QUOTES_KIND_INFO, plan: quotesPlanner },
+            { info: PORTFOLIOS_KIND_INFO, plan: portfoliosPlanner },
           ]);
           const muxBroker = createMuxBroker({
             plan: kindRegistry.plan,

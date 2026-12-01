@@ -16,6 +16,7 @@ import type { OHLCV } from '@luxalgo/vela';
 import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 import type { ExecutorJournalFrame, ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { WatchlistQuote } from '../../shared/watchlist.ts';
+import type { PortfolioView } from '../../shared/trading/portfolio.ts';
 import { SESSION_JOURNAL_DATASET_ID, SESSION_VIEW_DATASET_ID } from '../../shared/invest/session.ts';
 import type { DatasetEvent, DatasetVia } from '../../shared/invest/dataset.ts';
 import { DETAIL_DATASET_IDS, type DetailResponse } from '../../shared/detail.ts';
@@ -52,7 +53,7 @@ import type {
   PrivateQuery,
 } from '../stream-types.ts';
 import type { QuotesRowsNeed } from '../quotes-api.ts';
-import type { MuxClient, MuxNeed, MuxStreamStatus, MuxSubscription } from './client.ts';
+import type { MuxClient, MuxFrameMeta, MuxNeed, MuxStreamStatus, MuxSubscription } from './client.ts';
 
 /** `MarketStream` 消费方需要的六个成员。 */
 export interface MarketPort {
@@ -825,4 +826,98 @@ export function installMuxQuotesPort(port: QuotesPort | undefined): () => void {
 /** 取页面级报价端口；没有 mux 时 undefined（调用方回退自选插件的 HTTP 轮询）。 */
 export function muxQuotesPort(): QuotesPort | undefined {
   return installedQuotes;
+}
+
+/** 一条组合帧（与 HTTP `/trading/portfolios` 的响应同形）。 */
+export interface PortfoliosFrame {
+  readonly portfolios: readonly PortfolioView[];
+  readonly failures: readonly { readonly id: string; readonly message: string }[];
+}
+
+/** 组合帧的处理面。 */
+export type PortfoliosHandlers = {
+  onPortfolios(frame: PortfoliosFrame, meta: MuxFrameMeta): void;
+  onStatus?(status: MuxStreamStatus): void;
+  onError?(code: string, message: string): void;
+};
+
+/** 组合订阅面。 */
+export interface PortfoliosPort {
+  subscribe(
+    need: { readonly refreshSec?: number; readonly workspace?: string },
+    handlers: PortfoliosHandlers,
+  ): { stop(): void; refresh(): void };
+}
+
+function failuresOf(value: unknown): { readonly id: string; readonly message: string }[] {
+  if (!Array.isArray(value)) return [];
+  const rows: { id: string; message: string }[] = [];
+  for (const item of value) {
+    const record = recordOf(item);
+    const id = record?.['id'];
+    const message = record?.['message'];
+    if (typeof id === 'string' && id !== '' && typeof message === 'string' && message !== '') {
+      rows.push({ id, message });
+    }
+  }
+  return rows;
+}
+
+function portfoliosFrameOf(payload: unknown): PortfoliosFrame | undefined {
+  const record = recordOf(payload);
+  if (record === undefined || !Array.isArray(record['portfolios'])) return undefined;
+  return {
+    portfolios: record['portfolios'] as readonly PortfolioView[],
+    failures: failuresOf(record['failures']),
+  };
+}
+
+/**
+ * 用一条 mux 连接实现组合订阅。
+ * @param client - mux 客户端。
+ * @returns 端口。
+ */
+export function createMuxPortfoliosPort(client: MuxClient): PortfoliosPort {
+  return {
+    subscribe(need, handlers) {
+      const sub = client.subscribe({
+        kind: 'portfolios',
+        key: {
+          ...(need.refreshSec === undefined ? {} : { refreshSec: need.refreshSec }),
+          ...(need.workspace === undefined ? {} : { workspace: need.workspace }),
+        },
+      }, {
+        onFrame(payload, meta) {
+          const frame = portfoliosFrameOf(payload);
+          if (frame !== undefined) handlers.onPortfolios(frame, meta);
+        },
+        ...(handlers.onStatus === undefined ? {} : { onStatus: handlers.onStatus }),
+        ...(handlers.onError === undefined ? {} : { onError: handlers.onError }),
+      });
+      return {
+        stop: () => { sub.stop(); },
+        refresh: () => { sub.refresh(); },
+      };
+    },
+  };
+}
+
+/** 页面级组合端口单例。 */
+let installedPortfolios: PortfoliosPort | undefined;
+
+/**
+ * 装上/卸下页面级组合端口。
+ * @param port - 端口；undefined 表示卸下。
+ * @returns 幂等撤销（只摘自己装的那一个）。
+ */
+export function installMuxPortfoliosPort(port: PortfoliosPort | undefined): () => void {
+  installedPortfolios = port;
+  return () => {
+    if (installedPortfolios === port) installedPortfolios = undefined;
+  };
+}
+
+/** 取页面级组合端口；没有 mux 时 undefined。 */
+export function muxPortfoliosPort(): PortfoliosPort | undefined {
+  return installedPortfolios;
 }

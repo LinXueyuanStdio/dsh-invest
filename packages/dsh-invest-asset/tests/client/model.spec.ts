@@ -14,28 +14,23 @@ import {
   totalsOf,
   visiblePositionRows,
 } from '../../src/client/model.ts';
-import { createAssetApi, type AssetPortfolio } from '../../src/client/api.ts';
-import { ACCOUNT_WIRE, BODY_WIRE } from './helpers/fixtures.ts';
+import type { AssetPortfolio } from '../../src/client/types.ts';
+import { ACCOUNT_WIRE, BODY } from './helpers/fixtures.ts';
 
-/** 用真实响应解析出模型对象,而不是手写第二份形状(避免夹具漂移)。 */
-async function parsed(): Promise<readonly AssetPortfolio[]> {
-  const api = createAssetApi({
-    fetcher: async () => ({ ok: true, status: 200, json: async () => BODY_WIRE }),
-  });
-  const result = await api.read();
-  if (!result.ok) throw new Error('夹具应当解析成功');
-  return result.portfolios;
+/** 用同一份夹具,而不是手写第二份形状(避免夹具漂移)。 */
+function parsed(): readonly AssetPortfolio[] {
+  return BODY.portfolios;
 }
 
 describe('sliceViews / totalsOf', () => {
   it('按切片维度过滤,账户与策略不混在一起', async () => {
-    const views = await parsed();
+    const views = parsed();
     expect(sliceViews(views, 'account').map((view) => view.id)).toEqual(['acct:paper-main']);
     expect(sliceViews(views, 'strategy').map((view) => view.id)).toEqual(['strat:btc-momentum']);
   });
 
   it('账户汇总含权益/现金/敞口/盈亏;现金与权益只来自账户切片', async () => {
-    const views = await parsed();
+    const views = parsed();
     expect(totalsOf(views, 'account')).toEqual({
       count: 1,
       positions: 2,
@@ -49,7 +44,7 @@ describe('sliceViews / totalsOf', () => {
   });
 
   it('策略汇总没有权益/现金,敞口与盈亏照算', async () => {
-    const views = await parsed();
+    const views = parsed();
     expect(totalsOf(views, 'strategy')).toEqual({
       count: 1,
       positions: 1,
@@ -72,7 +67,7 @@ describe('sliceViews / totalsOf', () => {
   });
 
   it('一个切片缺权益时不被当成 0,汇总仍取有值的那些', async () => {
-    const views = await parsed();
+    const views = parsed();
     const withoutEquity: AssetPortfolio[] = [
       { ...views[0]!, equity: undefined },
       { ...views[0]!, id: 'acct:other', equity: 500 },
@@ -83,7 +78,7 @@ describe('sliceViews / totalsOf', () => {
 
 describe('positionRowsOf', () => {
   it('按市值绝对值排序;空头方向/权重保留符号', async () => {
-    const view = (await parsed())[0]!;
+    const view = (parsed())[0]!;
     const rows = positionRowsOf(view);
     expect(rows.map((row) => row.instrumentId)).toEqual(['BTC/USDT', 'ETH/USDT']);
     expect(rows[0]?.side).toBe('long');
@@ -92,7 +87,7 @@ describe('positionRowsOf', () => {
   });
 
   it('盈亏率按成本绝对值算,成本为 0 时不编造百分比', async () => {
-    const view = (await parsed())[0]!;
+    const view = (parsed())[0]!;
     const rows = positionRowsOf(view);
     expect(rows[0]?.pnlPct).toBeCloseTo(8.333333333, 6);
     expect(rows[1]?.pnlPct).toBeCloseTo(6.666666667, 6);
@@ -106,7 +101,7 @@ describe('positionRowsOf', () => {
 
 describe('reconciliationIssuesOf', () => {
   it('只保留有差额的行,按差额绝对值降序', async () => {
-    const view = (await parsed())[0]!;
+    const view = (parsed())[0]!;
     const issues = reconciliationIssuesOf({
       ...view,
       reconciliation: [
@@ -119,14 +114,14 @@ describe('reconciliationIssuesOf', () => {
   });
 
   it('没有对账数据时给空数组', async () => {
-    const view = (await parsed())[1]!;
+    const view = (parsed())[1]!;
     expect(reconciliationIssuesOf(view)).toEqual([]);
   });
 });
 
 describe('compositionOf / concentrationOf', () => {
   it('多空构成按毛敞口,空头取绝对值', async () => {
-    const views = await parsed();
+    const views = parsed();
     const composition = compositionOf(sliceViews(views, 'account'));
     expect(composition.gross).toBe(9_300);
     expect(composition.longPct).toBeCloseTo(6_500 / 9_300, 6);
@@ -138,7 +133,7 @@ describe('compositionOf / concentrationOf', () => {
   });
 
   it('集中度按同一标的合并后取绝对值最大,分母由调用方给', async () => {
-    const views = await parsed();
+    const views = parsed();
     const concentration = concentrationOf(sliceViews(views, 'account'), 10_500);
     expect(concentration?.instrumentId).toBe('BTC/USDT');
     expect(concentration?.share).toBeCloseTo(6_500 / 10_500, 6);
@@ -149,7 +144,7 @@ describe('compositionOf / concentrationOf', () => {
 
 describe('preferredSliceOf / reconciliationRowsOf', () => {
   it('偏好那一侧没有组合时落到另一侧', async () => {
-    const views = await parsed();
+    const views = parsed();
     expect(preferredSliceOf(views, 'account')).toBe('account');
     expect(preferredSliceOf(views, 'strategy')).toBe('strategy');
     expect(preferredSliceOf(sliceViews(views, 'strategy'), 'account')).toBe('strategy');
@@ -157,7 +152,7 @@ describe('preferredSliceOf / reconciliationRowsOf', () => {
   });
 
   it('页级对账行带上组合名,只收账户切片', async () => {
-    const views = await parsed();
+    const views = parsed();
     const rows = reconciliationRowsOf(views);
     expect(rows.map((row) => row.instrumentId)).toEqual(['ETH/USDT']);
     expect(rows[0]?.portfolioLabel).toBe('Paper · Main');

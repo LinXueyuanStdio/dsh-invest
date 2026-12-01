@@ -4,7 +4,8 @@
  * 数据态约定沿用仓库约定:这是**展示面** —— 还没读到数据也把 hero 画出来,数字位画
  * `—`,并给一句可断言的状态文本;读失败给可重试的横幅,重试点跟着失败点走。
  *
- * 这里不重算组合:账户/策略两种切片由核心派生,本组件只挑选、汇总与格式化。
+ * 数据来自 `ctx.invest.portfolios`：宿主首帧读一次组合，之后按成交与账户/策略变更
+ * 推送。这里不重算组合:账户/策略两种切片由核心派生,本组件只挑选、汇总与格式化。
  *
  * @module dsh-invest-asset/client/components/asset-surface
  */
@@ -12,7 +13,6 @@
 import {
   useEffect,
   useId,
-  useMemo,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -20,13 +20,7 @@ import {
   type ReactNode,
 } from 'react';
 import { RefreshCw } from 'lucide-react';
-import {
-  createAssetApi,
-  type AssetFailure,
-  type AssetPortfolio,
-  type AssetReadResult,
-  type FetchLike,
-} from '../api.ts';
+import type { AssetError, AssetFailure, AssetPortfolio, InvestPortfoliosApi } from '../types.ts';
 import { formatClock } from '../format.ts';
 import {
   compositionOf,
@@ -50,13 +44,12 @@ import { ErrorBanner, FailureList, Reconciliation, RECON_TTL_MS } from './warnin
 export interface AssetSurfaceProps {
   readonly localeSource: LocaleSource;
   readonly settings: AssetSettingsStore;
-  /** 窗口最小化时停表。 */
+  /** 窗口最小化时暂停订阅。 */
   readonly visible: boolean;
-  readonly sessionId?: string;
+  /** 组合订阅面；缺席时显示订阅不可用。 */
+  readonly portfolios?: InvestPortfoliosApi;
+  /** 页面所在工作区的绝对路径；缺省按当前会话解析。 */
   readonly workspace?: string;
-  /** 测试注入;缺省用全局 fetch。 */
-  readonly fetcher?: FetchLike;
-  readonly basePath?: string;
   readonly onNotify?: (message: string) => void;
   /** 点持仓标的名打开核心详情;旧核心没有详情面时不传。 */
   readonly onOpenInstrument?: (instrumentId: string) => void;
@@ -71,16 +64,15 @@ interface SurfaceData {
 }
 
 /** 读取失败。 */
-type SurfaceError = Extract<AssetReadResult, { ok: false }>;
+type SurfaceError = AssetError;
 
 /** 展示面的读取状态。 */
 interface SurfaceState {
   readonly status: 'loading' | 'ready' | 'unavailable';
   readonly data?: SurfaceData;
   readonly error?: SurfaceError;
+  /** 手动刷新已发出、还没等到下一帧。 */
   readonly refreshing: boolean;
-  /** 每次请求落定 +1;轮询依赖它重新排下一次。 */
-  readonly settled: number;
   readonly updatedAt: number;
 }
 
@@ -92,78 +84,103 @@ const NO_FAILURES: readonly AssetFailure[] = [];
 
 /** 一次读取的初始状态。 */
 function initialState(): SurfaceState {
-  return { status: 'loading', refreshing: true, settled: 0, updatedAt: 0 };
+  return { status: 'loading', refreshing: true, updatedAt: 0 };
 }
 
 /**
- * 读组合并按间隔轮询。
+ * 订阅组合视图。
  *
- * 定时器是**上一次请求落定之后**才排下一次(慢网络下不叠加请求);窗口不可见时
- * 完全不排。`settled` 是这条链的节拍:失败时 `updatedAt` 不变,只有它能让下一轮
- * 照常开始。
+ * 一条订阅覆盖整个挂载期：首帧由宿主立刻给（一次 `portfolioViews()`），之后按
+ * `refreshSec` 节流推送。窗口不可见时退订，恢复时重新订阅拿最新一帧。
  */
 function usePortfolios(
-  api: ReturnType<typeof createAssetApi>,
+  api: InvestPortfoliosApi | undefined,
   refreshSec: number,
+  workspace: string | undefined,
   visible: boolean,
+  unavailableText: { readonly current: string },
   notify: () => void,
 ): { state: SurfaceState; refresh: () => void } {
   const [state, setState] = useState<SurfaceState>(initialState);
-  const [tick, setTick] = useState(0);
-  const requestId = useRef(0);
-  const apiRef = useRef(api);
+  const [attempt, setAttempt] = useState(0);
+  const subRef = useRef<{ stop(): void; refresh(): void } | undefined>(undefined);
+  const downRef = useRef(false);
+  const scopeRef = useRef(workspace);
   const notifyNext = useRef(false);
   const notifyRef = useRef(notify);
   notifyRef.current = notify;
 
   useEffect(() => {
-    let cancelled = false;
-    const id = requestId.current + 1;
-    requestId.current = id;
-    // 会话/工作区变了就是另一份数据:先清空,避免把上一个工作区的资产画成当前的。
-    const apiChanged = apiRef.current !== api;
-    apiRef.current = api;
-    setState((prev) => (apiChanged
+    if (!visible) return;
+    const fail = (code: string, message: string, retryable: boolean): void => {
+      setState((prev) => ({
+        status: prev.data === undefined ? 'unavailable' : 'ready',
+        ...(prev.data === undefined ? {} : { data: prev.data }),
+        error: { ok: false, code, message, retryable },
+        refreshing: false,
+        updatedAt: prev.updatedAt,
+      }));
+    };
+    // 工作区变了就是另一份数据:先清空,避免把上一个工作区的资产画成当前的。
+    const scopeChanged = scopeRef.current !== workspace;
+    scopeRef.current = workspace;
+    setState((prev) => (scopeChanged
       ? initialState()
       : { ...prev, status: prev.data === undefined ? 'loading' : prev.status, refreshing: true, error: undefined }));
-    void api.read().then((result) => {
-      if (cancelled || requestId.current !== id) return;
-      if (result.ok) {
+    const sub = api?.subscribe({
+      refreshSec,
+      ...(workspace === undefined ? {} : { workspace }),
+    }, {
+      onPortfolios(frame, meta) {
+        downRef.current = false;
         setState({
           status: 'ready',
-          data: { portfolios: result.portfolios, failures: result.failures },
+          data: { portfolios: frame.portfolios, failures: frame.failures },
           refreshing: false,
-          settled: id,
-          updatedAt: Date.now(),
+          updatedAt: meta.asOf ?? Date.now(),
         });
         if (notifyNext.current) {
           notifyNext.current = false;
           notifyRef.current();
         }
-        return;
-      }
-      setState((prev) => ({
-        status: prev.data === undefined ? 'unavailable' : 'ready',
-        ...(prev.data === undefined ? {} : { data: prev.data }),
-        error: result,
-        refreshing: false,
-        settled: id,
-        updatedAt: prev.updatedAt,
-      }));
+      },
+      onStatus(status) {
+        if (status !== 'down') return;
+        downRef.current = true;
+        setState((prev) => ({
+          status: prev.data === undefined ? 'unavailable' : 'ready',
+          ...(prev.data === undefined ? {} : { data: prev.data }),
+          error: prev.error ?? { ok: false, code: 'down', message: unavailableText.current, retryable: true },
+          refreshing: false,
+          updatedAt: prev.updatedAt,
+        }));
+      },
+      onError(code, message) {
+        fail(code, message, true);
+      },
     });
-    return () => { cancelled = true; };
-  }, [api, tick]);
-
-  useEffect(() => {
-    if (!visible || state.refreshing) return;
-    const ms = Math.max(1, Math.round(refreshSec)) * 1000;
-    const timer = setTimeout(() => { setTick((value) => value + 1); }, ms);
-    return () => { clearTimeout(timer); };
-  }, [visible, refreshSec, state.refreshing, state.settled]);
+    if (sub === undefined) {
+      fail('unavailable', unavailableText.current, false);
+      return;
+    }
+    subRef.current = sub;
+    return () => {
+      sub.stop();
+      if (subRef.current === sub) subRef.current = undefined;
+    };
+  }, [api, refreshSec, workspace, visible, attempt, unavailableText]);
 
   const refresh = (): void => {
+    const sub = subRef.current;
+    if (sub === undefined || downRef.current) {
+      // 没订上或订阅已终结：重试是重新订阅，不是重发 refresh。
+      downRef.current = false;
+      setAttempt((value) => value + 1);
+      return;
+    }
     notifyNext.current = true;
-    setTick((value) => value + 1);
+    setState((prev) => ({ ...prev, refreshing: true }));
+    sub.refresh();
   };
   return { state, refresh };
 }
@@ -174,16 +191,9 @@ function usePortfolios(
  * @returns 页面。
  */
 export function AssetSurface(props: AssetSurfaceProps): ReactElement {
-  const { localeSource, settings, visible, sessionId, workspace, fetcher, basePath, onNotify, onOpenInstrument } = props;
+  const { localeSource, settings, visible, onNotify, onOpenInstrument } = props;
   const { t, locale } = useAssetKit(localeSource);
   const prefs = useAssetSettings(settings);
-
-  const api = useMemo(() => createAssetApi({
-    ...(fetcher === undefined ? {} : { fetcher }),
-    sessionId: () => sessionId,
-    workspace: () => workspace,
-    ...(basePath === undefined ? {} : { basePath }),
-  }), [fetcher, sessionId, workspace, basePath]);
 
   const tRef = useRef(t);
   tRef.current = t;
@@ -194,7 +204,16 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
       /* 通知是可选面 */
     }
   };
-  const { state, refresh } = usePortfolios(api, prefs.refreshSec, visible, notify);
+  const unavailableText = useRef(t('asset.subscriptionUnavailable'));
+  unavailableText.current = t('asset.subscriptionUnavailable');
+  const { state, refresh } = usePortfolios(
+    props.portfolios,
+    prefs.refreshSec,
+    props.workspace,
+    visible,
+    unavailableText,
+    notify,
+  );
 
   const baseId = useId().replace(/:/g, '');
   const [slice, setSlice] = useState<AssetSlice>('account');
@@ -206,7 +225,7 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
   // 排序/筛选是**整页**的镜头:切组合、切切片都保持,用户不用重选一次。
   const [positionSort, setPositionSort] = useState<PositionSort>('exposure');
   const [sideFilter, setSideFilter] = useState<PositionSide>('all');
-  // 对账是警告:用户关掉或倒计时到点就不再画,同一次挂载里不因为轮询再冒出来。
+  // 对账是警告:用户关掉或倒计时到点就不再画,同一次挂载里不因为推送再冒出来。
   const [reconHidden, setReconHidden] = useState(false);
   const reconExpiresAt = useRef<number | undefined>(undefined);
   const sliceTouched = useRef(false);
@@ -291,7 +310,7 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
   };
 
   /*
-   * 轮询每 5 秒一次:刷新中不换文案,否则状态行每隔几秒消失一次、下面的内容跟着跳。
+   * 刷新中不换文案,否则状态行每隔几秒消失一次、下面的内容跟着跳。
    * 刷新中的反馈是旋转的图标与禁用态。失败时也不再挂着「正在读取」——横幅已经说了。
    */
   const error = state.error;

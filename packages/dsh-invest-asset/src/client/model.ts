@@ -7,7 +7,7 @@
  * @module dsh-invest-asset/client/model
  */
 
-import type { AssetPortfolio, AssetPosition, AssetReconciliationRow } from './api.ts';
+import type { AssetPortfolio, AssetPosition, AssetReconciliationRow } from './types.ts';
 
 /** 切片维度。 */
 export type AssetSlice = 'account' | 'strategy';

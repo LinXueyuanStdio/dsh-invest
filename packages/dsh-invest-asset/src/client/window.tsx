@@ -9,7 +9,7 @@
  */
 
 import { createElement, type ReactElement } from 'react';
-import type { WindowComponentProps } from 'dsh-invest/client/service';
+import type { InvestPortfoliosApi, WindowComponentProps } from 'dsh-invest/client/service';
 import { AssetSurface } from './components/asset-surface.tsx';
 import type { LocaleSource } from './viewkit.ts';
 import type { AssetSettingsStore } from './settings.ts';
@@ -18,6 +18,8 @@ import type { AssetSettingsStore } from './settings.ts';
 export interface AssetWindowDeps {
   readonly localeSource: LocaleSource;
   readonly settings: AssetSettingsStore;
+  /** 组合订阅面；缺席时窗口显示订阅不可用。 */
+  readonly portfolios?: InvestPortfoliosApi;
   readonly onNotify?: (message: string) => void;
 }
 
@@ -34,7 +36,7 @@ export function makeAssetWindow(
       localeSource: deps.localeSource,
       settings: deps.settings,
       visible: props.win.visible,
-      ...(props.scope.sessionId === null ? {} : { sessionId: props.scope.sessionId }),
+      ...(deps.portfolios === undefined ? {} : { portfolios: deps.portfolios }),
       ...(deps.onNotify === undefined ? {} : { onNotify: deps.onNotify }),
     });
   };

@@ -15,7 +15,7 @@ import type { ComponentType, ReactElement } from 'react';
 import type { AccountView, ExecutorView, PositionView } from 'dsh-invest-executor-api';
 import type { PositionCardUiProps } from 'dsh-invest-executor-ui';
 import { resolveExecutorUi } from 'dsh-invest-executor-ui/registry';
-import type { AssetPortfolio } from '../api.ts';
+import type { AssetPortfolio } from '../types.ts';
 import {
   formatMoney,
   formatPct,
