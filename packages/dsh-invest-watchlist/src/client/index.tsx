@@ -275,7 +275,8 @@ export function apply(ctx: ClientCtx): void {
     return createElement(WatchlistSurface, {
       ctx,
       scope,
-      visible: true,
+      // 保活页面切走后 active=false:停表、停订阅、暂停详情。
+      visible: props.active !== false,
       localeSource,
       settings,
       ...(sessionId === undefined ? {} : { sessionId }),
@@ -563,6 +564,8 @@ export function apply(ctx: ClientCtx): void {
           title: () => t('nav.title'),
           description: () => t('nav.description'),
           icon: (size, selected) => watchlistIcon(size, selected),
+          // 切走保留这一页:表格与分组、滚动位置、选中行都不用重建。
+          keepAlive: true,
           component: WatchlistPage,
         }));
       } catch (error) {
