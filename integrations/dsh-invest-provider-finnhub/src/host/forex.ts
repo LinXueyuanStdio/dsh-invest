@@ -6,6 +6,7 @@ import type { FinnhubAuthOptions } from './auth.ts';
 import { candleHistoryFacet } from './candle.ts';
 import type { TokenGate } from './gate.ts';
 import { callFinnhub, endpoint } from './http.ts';
+import { finnhubTradesFacet } from './stream.ts';
 import { recordOf, textOf } from './parse.ts';
 import { forexAccepts, forexSymbolOf } from './symbol.ts';
 
@@ -127,6 +128,7 @@ export function forexManifest(options: {
         symbolOf: forexSymbolOf,
         label: 'finnhub.forex',
       }),
+      stream: finnhubTradesFacet({ auth: options.auth, markets: ['fx'] }),
     },
   };
 }
