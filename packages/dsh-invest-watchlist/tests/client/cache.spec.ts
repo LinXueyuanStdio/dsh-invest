@@ -40,11 +40,11 @@ describe('watchlistCache', () => {
     expect(cache.document('workspace')).toBeUndefined();
   });
 
-  it('行情帧按 scope 保存 rows/fields/at', () => {
+  it('行情帧按 scope 保存,过期后不再返回', () => {
     let now = 5;
     const cache = createWatchlistCache({ now: () => now, quotesTtlMs: 100 });
-    cache.rememberQuotes('workspace', { quotes: [quote('cn:1')], rows: [{ id: 'cn:1' }], fields: ['price'] });
-    expect(cache.quotes('workspace')).toEqual({ quotes: [quote('cn:1')], rows: [{ id: 'cn:1' }], fields: ['price'], at: 5 });
+    cache.rememberQuotes('workspace', [quote('cn:1')]);
+    expect(cache.quotes('workspace')).toEqual({ quotes: [quote('cn:1')], at: 5 });
     now = 106;
     expect(cache.quotes('workspace')).toBeUndefined();
   });

@@ -791,9 +791,7 @@ describe('缓存', () => {
   it('缓存命中时首帧直接给出文档与行情', () => {
     const cache = createWatchlistCache();
     cache.rememberDocument('workspace', { document: documentOf(2, 5), revision: 5, source: 'file' });
-    cache.rememberQuotes('workspace', {
-      quotes: [quoteOf('cn:0', 9)], rows: [{ id: 'cn:0' }], fields: ['price'],
-    });
+    cache.rememberQuotes('workspace', [quoteOf('cn:0', 9)]);
     const { api } = fakeApi(documentOf(2, 6));
     const store = createWatchlistStore({ api, cache });
     const snapshot = store.getSnapshot();
@@ -824,6 +822,20 @@ describe('缓存', () => {
     store.dispose();
   });
 
+  it('水合后的第一帧不把缓存年龄算成实测间隔', async () => {
+    const cache = createWatchlistCache({ now: () => 1000 });
+    cache.rememberDocument('workspace', { document: documentOf(1, 1), revision: 1, source: 'file' });
+    cache.rememberQuotes('workspace', [quoteOf('cn:0', 9)]);
+    const { api } = fakeApi(documentOf(1, 1));
+    const store = createWatchlistStore({ api, cache, now: () => 60_000 });
+    store.setVisible(true);
+    store.setQuotesVisible(['cn:0']);
+    await store.refresh();
+    // 缓存是 59 秒前写的;那不是「相邻两帧的实测间隔」,不能报成慢。
+    expect(store.getSnapshot().quoteGapMs).toBeUndefined();
+    store.dispose();
+  });
+
   it('读到的新文档与行情帧写回缓存', async () => {
     const cache = createWatchlistCache();
     const { api } = fakeApi(documentOf(1, 8));
@@ -834,8 +846,7 @@ describe('缓存', () => {
     await store.refresh();
     expect(cache.document('workspace')?.revision).toBe(8);
     const frame = cache.quotes('workspace');
-    expect(frame?.rows.map((one) => one.id)).toEqual(['cn:0']);
-    expect(frame?.fields).toEqual(['price']);
+    expect(frame?.quotes.map((one) => one.instrumentId)).toEqual(['cn:0']);
     store.dispose();
   });
 });
