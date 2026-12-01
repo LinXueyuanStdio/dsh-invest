@@ -59,6 +59,9 @@ describe('样式表', () => {
   it('数值列右对齐,盈亏按 up/down 两档上色', () => {
     expect(ASSET_CSS).toContain('.dsh-invest-asset-num');
     expect(ASSET_CSS).toMatch(/\.dsh-invest-asset-num[^{]*\{[^}]*text-align:\s*right/);
+    // 表头默认左对齐会盖过 .num,数值列的表头要单独拉回右轴。
+    expect(ASSET_CSS).toMatch(/\.dsh-invest-asset-table th\.dsh-invest-asset-num[^{]*\{[^}]*text-align:\s*right/);
+    expect(ASSET_CSS).toMatch(/\.dsh-invest-asset-notice-table th\.dsh-invest-asset-num[^{]*\{[^}]*text-align:\s*right/);
     expect(ASSET_CSS).toMatch(/\.dsh-invest-asset-up[^{]*\{[^}]*color:\s*var\(--asset-up\)/);
     expect(ASSET_CSS).toMatch(/\.dsh-invest-asset-down[^{]*\{[^}]*color:\s*var\(--asset-down\)/);
   });

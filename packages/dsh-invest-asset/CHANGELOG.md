@@ -31,6 +31,11 @@
 - 新增 `asset.hero.*` / `asset.stat.*` / `asset.composition.*` / `asset.book.*` /
   `asset.empty.*` 文案；删除被替代的 `asset.kpi.*` 与 `asset.detail.*`。
 
+### Fixed
+
+- 表头默认的左对齐盖过了数值列的右对齐；对账表与持仓表的数值列表头现在和数字落在
+  同一条右轴上，对账表的数字列按内容收窄、聚在右侧。
+
 ## [0.1.0] - 2026-11-16
 
 ### Added

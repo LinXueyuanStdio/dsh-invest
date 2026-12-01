@@ -825,6 +825,18 @@ export const ASSET_CSS = `
   font-variant-numeric: tabular-nums;
 }
 
+/* 表头默认左对齐会盖过 .num;数值列的表头必须和数字落在同一条右轴上。 */
+.dsh-invest-asset-table th.dsh-invest-asset-num,
+.dsh-invest-asset-notice-table th.dsh-invest-asset-num {
+  text-align: right;
+}
+
+/* 对账表的数字列按内容收窄,数字聚在右侧,表头正好压在数字上方。 */
+.dsh-invest-asset-notice-table th.dsh-invest-asset-num {
+  width: 1%;
+  white-space: nowrap;
+}
+
 .dsh-invest-asset-cell-symbol {
   width: 44%;
   white-space: normal;
