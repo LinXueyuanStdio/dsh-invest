@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { marketKey, marketOfKey, parseInstrument, splitTickerMarket, venueId } from '../../../src/shared/invest/identity.ts';
+import {
+  marketKey,
+  marketOfKey,
+  parseInstrument,
+  parseInstrumentRef,
+  splitTickerMarket,
+  symbolOfInstrument,
+  venueId,
+} from '../../../src/shared/invest/identity.ts';
 
 describe('marketKey', () => {
   it('现货/股票/预测市场等只用 family', () => {
@@ -89,6 +97,34 @@ describe('marketOfKey', () => {
     for (const key of ['', '  ', 'perp', 'future', 'option', 'usdt', 'linear', 'linear-', 'future-usdt-20250101', 'option-linear-usdt']) {
       expect(marketOfKey(key), key).toBeUndefined();
     }
+  });
+});
+
+describe('parseInstrumentRef / symbolOfInstrument', () => {
+  it('字符串 ⇄ 结构化标的：venue 小写、市场段只在认得时占一段', () => {
+    expect(parseInstrumentRef('TENCENT:stock:000002'))
+      .toEqual({ venue: 'tencent', market: 'stock', ticker: '000002' });
+    expect(parseInstrumentRef('BINANCE:BTCUSDT')).toEqual({ venue: 'binance', ticker: 'BTCUSDT' });
+    // 交易对自带的冒号不是市场段。
+    expect(parseInstrumentRef('ccxt.bybit:BTC/USDT:USDT'))
+      .toEqual({ venue: 'ccxt.bybit', ticker: 'BTC/USDT:USDT' });
+    // 给了 venue 声明表时只认表里的市场键。
+    expect(parseInstrumentRef('tencent:etf:510050', ['stock', 'etf']))
+      .toEqual({ venue: 'tencent', market: 'etf', ticker: '510050' });
+    expect(parseInstrumentRef('tencent:etf:510050', ['stock']))
+      .toEqual({ venue: 'tencent', ticker: 'etf:510050' });
+    expect(parseInstrumentRef('btcusdt')).toBeUndefined();
+  });
+
+  it('结构化标的 → 串 与 parse 互逆', () => {
+    expect(symbolOfInstrument({ venue: 'tencent', market: 'stock', ticker: '000002' }))
+      .toBe('tencent:stock:000002');
+    expect(symbolOfInstrument({ venue: 'binance', ticker: 'BTCUSDT' })).toBe('binance:BTCUSDT');
+    // 空市场段等于没有。
+    expect(symbolOfInstrument({ venue: 'binance', market: ' ', ticker: 'BTCUSDT' }))
+      .toBe('binance:BTCUSDT');
+    const parts = parseInstrumentRef('tencent:stock:000002');
+    expect(parts === undefined ? undefined : symbolOfInstrument(parts)).toBe('tencent:stock:000002');
   });
 });
 

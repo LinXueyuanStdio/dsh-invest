@@ -180,7 +180,9 @@ export function ChartTabsPage(props: ChartTabsPageProps): ReactElement {
     if (shell === undefined) return;
     try {
       const current = await shell.documentsFor(slug).read();
-      const base = current.document.name ?? tickerOf(current.document.symbol);
+      const base = current.document.name
+        ?? current.document.instrument.name
+        ?? current.document.instrument.ticker;
       await shell.charts.create({
         document: current.document,
         name: `${base} ${t('chartTabs.copySuffix')}`,

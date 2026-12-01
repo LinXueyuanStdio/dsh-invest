@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "revision": 7,
   "symbol": "COINBASE:BTC/USD",
+  "instrument": {"venue": "coinbase", "ticker": "BTC/USD"},
   "timeframe": "240",
   "view": {
     "from": 0,

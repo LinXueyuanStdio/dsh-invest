@@ -104,7 +104,8 @@
     "dev:register": "node scripts/register.mjs",
     "check:all": "pnpm run build && pnpm run typecheck && pnpm run check && pnpm run verify && pnpm run verify:plugin && pnpm run test",
     "prepublishOnly": "pnpm run check:all",
-    "build:types": "node scripts/build-types.mjs"
+    "build:types": "node scripts/build-types.mjs",
+    "migrate:chart-instrument": "node scripts/migrate-chart-instrument.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-client-ui-dockkit": ">=0.2.0-rc.2",

@@ -232,9 +232,9 @@ describe('create', () => {
     await store.list();
     const root = chartsRoot(dir);
     const before = (await readdir(root)).sort();
-    await expect(store.create({ document: { ...DEFAULT_CHART_DOCUMENT, symbol: 7 } as never }))
+    await expect(store.create({ document: { ...DEFAULT_CHART_DOCUMENT, instrument: 7 } as never }))
       .rejects.toBeInstanceOf(ChartsError);
-    await expect(store.create({ document: { ...DEFAULT_CHART_DOCUMENT, symbol: 7 } as never }))
+    await expect(store.create({ document: { ...DEFAULT_CHART_DOCUMENT, instrument: 7 } as never }))
       .rejects.toMatchObject({ code: 'bad-args' });
     expect((await readdir(root)).sort()).toEqual(before);
   });
@@ -364,14 +364,15 @@ describe('replace（整份替换，更新用）', () => {
     const result = await store.replace(slug, {
       ...DEFAULT_CHART_DOCUMENT,
       name: 'Replaced',
-      symbol: 'BINANCE:ETHUSDT',
+      instrument: { venue: 'binance', ticker: 'ETHUSDT' },
+      symbol: 'binance:ETHUSDT',
       studies: [],
     }, before.doc.revision);
 
     expect(result).toMatchObject({ ok: true, revision: before.doc.revision + 1 });
     const after = await (await store.open(slug))!.load();
     expect(after.ok && after.doc.name).toBe('Replaced');
-    expect(after.ok && after.doc.symbol).toBe('BINANCE:ETHUSDT');
+    expect(after.ok && after.doc.symbol).toBe('binance:ETHUSDT');
 
     const trash = await readdir(join(chartsRoot(dir), '.trash'));
     expect(trash.some((name) => name.startsWith(`${slug}-`))).toBe(true);
@@ -397,7 +398,7 @@ describe('replace（整份替换，更新用）', () => {
     const { slug } = await store.create({ name: 'target' });
     const before = await (await store.open(slug))!.load();
     if (!before.ok) throw new Error(before.message);
-    expect(await store.replace(slug, { ...DEFAULT_CHART_DOCUMENT, symbol: 7 } as never, before.doc.revision))
+    expect(await store.replace(slug, { ...DEFAULT_CHART_DOCUMENT, instrument: 7 } as never, before.doc.revision))
       .toMatchObject({ code: 'bad-args' });
   });
 });

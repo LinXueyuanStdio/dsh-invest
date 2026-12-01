@@ -58,10 +58,11 @@ function populated(): Record<string, unknown> {
 }
 
 describe('默认文档', () => {
-  test('形状自洽:BINANCE:spot:BTC/USDT / 60 / view 0-0 / 空数组 / revision 0', () => {
+  test('形状自洽:binance:spot:BTC/USDT / 60 / view 0-0 / 空数组 / revision 0', () => {
     expect(DEFAULT_CHART_DOCUMENT.schemaVersion).toBe(1);
     expect(DEFAULT_CHART_DOCUMENT.revision).toBe(0);
-    expect(DEFAULT_CHART_DOCUMENT.symbol).toBe('BINANCE:spot:BTC/USDT');
+    expect(DEFAULT_CHART_DOCUMENT.instrument).toEqual({ venue: 'binance', market: 'spot', ticker: 'BTC/USDT' });
+    expect(DEFAULT_CHART_DOCUMENT.symbol).toBe('binance:spot:BTC/USDT');
     expect(DEFAULT_CHART_DOCUMENT.timeframe).toBe('60');
     expect(DEFAULT_CHART_DOCUMENT.view).toEqual({ from: 0, to: 0 });
     expect(DEFAULT_CHART_DOCUMENT.studies).toEqual([]);
@@ -193,10 +194,29 @@ describe('输入不是对象', () => {
   });
 });
 
+describe('派生 symbol', () => {
+  test('文件里的 symbol 与 instrument 不一致时，按 instrument 重算', () => {
+    const result = parseDocument({ ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE:ETHUSDT' });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.doc.symbol).toBe('binance:spot:BTC/USDT');
+    expect(result.doc.instrument).toEqual({ venue: 'binance', market: 'spot', ticker: 'BTC/USDT' });
+  });
+
+  test('只给 instrument 也能读', () => {
+    const doc: Record<string, unknown> = { ...DEFAULT_CHART_DOCUMENT };
+    delete doc.symbol;
+    const result = parseDocument(doc);
+    expect(result.ok && result.doc.symbol).toBe('binance:spot:BTC/USDT');
+  });
+});
+
 describe('必填字段与项形状', () => {
   const cases: Array<[string, Record<string, unknown>]> = [
-    ['symbol 非字符串', { symbol: 1 }],
-    ['symbol 空串', { symbol: '' }],
+    ['instrument 不是对象', { instrument: 1 }],
+    ['instrument.venue 缺失', { instrument: { ticker: 'BTC/USDT' } }],
+    ['instrument.ticker 空串', { instrument: { venue: 'binance', ticker: '' } }],
+    ['instrument.market 非字符串', { instrument: { venue: 'binance', ticker: 'BTC/USDT', market: 1 } }],
     ['timeframe 缺失', { timeframe: undefined }],
     ['timeframe 非字符串', { timeframe: 60 }],
     ['revision 非数字', { revision: '0' }],

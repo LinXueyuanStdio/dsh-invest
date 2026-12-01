@@ -126,7 +126,7 @@ describe('POST /charts', () => {
       method: 'POST',
       url: `${ROUTE_PREFIX}/charts`,
       chunks: [JSON.stringify({
-        document: { ...DEFAULT_CHART_DOCUMENT, symbol: 'BINANCE:ETHUSDT', timeframe: '1D' },
+        document: { ...DEFAULT_CHART_DOCUMENT, instrument: { venue: 'binance', ticker: 'ETHUSDT' }, timeframe: '1D' },
         origin: { kind: 'file', sourceName: 'friend.json', importedAt: 1, appliedRevision: 0 },
       })],
     });
@@ -143,7 +143,7 @@ describe('POST /charts', () => {
     const res = await invoke(handlerFor(store), {
       method: 'POST',
       url: `${ROUTE_PREFIX}/charts`,
-      chunks: [JSON.stringify({ document: { ...DEFAULT_CHART_DOCUMENT, symbol: 7 } })],
+      chunks: [JSON.stringify({ document: { ...DEFAULT_CHART_DOCUMENT, instrument: 7 } })],
     });
     expect(res.statusCode).toBe(400);
     expect(JSON.parse(res.body)).toMatchObject({ code: 'bad-args' });
@@ -219,12 +219,12 @@ describe('POST /charts/:slug', () => {
     const res = await invoke(handlerFor(store), {
       method: 'POST',
       url: `${ROUTE_PREFIX}/charts/${slug}`,
-      chunks: [JSON.stringify({ patch: { symbol: 'BINANCE:ETHUSDT' }, baseRevision: read.revision })],
+      chunks: [JSON.stringify({ patch: { instrument: { venue: 'binance', ticker: 'ETHUSDT' } }, baseRevision: read.revision })],
     });
     expect(res.statusCode).toBe(200);
     expect(JSON.parse(res.body)).toEqual({ revision: read.revision + 1 });
     const after = JSON.parse((await invoke(handlerFor(store), { url: `${ROUTE_PREFIX}/charts/${slug}` })).body) as { document: { symbol: string } };
-    expect(after.document.symbol).toBe('BINANCE:ETHUSDT');
+    expect(after.document.symbol).toBe('binance:ETHUSDT');
   });
 
   test('过期 revision → 409 stale-revision，带当前 revision', async () => {
@@ -233,7 +233,7 @@ describe('POST /charts/:slug', () => {
     const res = await invoke(handlerFor(store), {
       method: 'POST',
       url: `${ROUTE_PREFIX}/charts/${slug}`,
-      chunks: [JSON.stringify({ patch: { symbol: 'X' }, baseRevision: 0 })],
+      chunks: [JSON.stringify({ patch: { instrument: { venue: 'binance', ticker: 'X' } }, baseRevision: 0 })],
     });
     expect(res.statusCode).toBe(409);
     expect(JSON.parse(res.body)).toMatchObject({ code: 'stale-revision', revision: 1 });
@@ -253,7 +253,7 @@ describe('POST /charts/:slug', () => {
       method: 'POST',
       url: `${ROUTE_PREFIX}/charts/${slug}`,
       headers: { 'x-dsh-invest-epoch': '1' },
-      chunks: [JSON.stringify({ patch: { symbol: 'X' }, baseRevision: 1 })],
+      chunks: [JSON.stringify({ patch: { instrument: { venue: 'binance', ticker: 'X' } }, baseRevision: 1 })],
     });
     expect(res.statusCode).toBe(409);
     expect(JSON.parse(res.body)).toMatchObject({ code: 'superseded' });
@@ -406,7 +406,7 @@ describe('PUT /charts/:slug（整份替换）', () => {
       method: 'PUT',
       url: `${ROUTE_PREFIX}/charts/${slug}`,
       chunks: [JSON.stringify({
-        document: { ...DEFAULT_CHART_DOCUMENT, name: 'Updated', symbol: 'BINANCE:ETHUSDT' },
+        document: { ...DEFAULT_CHART_DOCUMENT, name: 'Updated', instrument: { venue: 'binance', ticker: 'ETHUSDT' } },
         baseRevision: read.revision,
       })],
     });
@@ -431,7 +431,7 @@ describe('PUT /charts/:slug（整份替换）', () => {
 
     const bad = await invoke(handlerFor(store), {
       method: 'PUT', url: `${ROUTE_PREFIX}/charts/${slug}`,
-      chunks: [JSON.stringify({ document: { ...DEFAULT_CHART_DOCUMENT, symbol: 7 }, baseRevision: 1 })],
+      chunks: [JSON.stringify({ document: { ...DEFAULT_CHART_DOCUMENT, instrument: 7 }, baseRevision: 1 })],
     });
     expect(bad.statusCode).toBe(400);
   });

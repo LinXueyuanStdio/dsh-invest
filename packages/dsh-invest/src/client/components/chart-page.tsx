@@ -45,8 +45,10 @@ import {
   DEFAULT_CHART_STUDIES,
   DEFAULT_TIMEFRAME_FAVORITES,
   type ChartDocument,
+  type ChartInstrument,
   type Study,
 } from '../../shared/document.ts';
+import { parseInstrumentRef, symbolOfInstrument } from '../../shared/invest/identity.ts';
 import { describeError } from '../../shared/errors.ts';
 import { registerChartActions } from '../chart/actions.ts';
 import { reportToHost } from '../diagnostics.ts';
@@ -103,9 +105,17 @@ function dshExtensionsOf(document: ChartDocument): DshInvestExtensions {
 
 
 
+/** 两个结构化标的是否同一个身份（venue + market + ticker）。 */
+function sameInstrument(left: ChartInstrument, right: ChartInstrument): boolean {
+  return left.venue === right.venue
+    && left.market === right.market
+    && left.ticker === right.ticker;
+}
+
 /** 页面自己记住的文档摘要(只留渲染需要的字段,不把整份文档塞进 state)。 */
 interface PageDocument {
   readonly symbol: string;
+  readonly instrument: ChartInstrument;
   readonly timeframe: string;
   /** Vela priceStyle(candles/line/...);旧文档没有时用默认。 */
   readonly priceStyle?: string;
@@ -117,6 +127,7 @@ interface PageDocument {
 /** 文档还没回来时的替身:框架已经画出去了,徽标先用默认市场。 */
 const INITIAL_DOCUMENT: PageDocument = {
   symbol: DEFAULT_CHART_DOCUMENT.symbol,
+  instrument: DEFAULT_CHART_DOCUMENT.instrument,
   timeframe: DEFAULT_CHART_DOCUMENT.timeframe,
   source: 'file',
   degraded: false,
@@ -139,7 +150,7 @@ const INITIAL_DOCUMENT: PageDocument = {
  * @param timeframe - 文档里的周期。
  * @returns 盖上文档市场的状态。
  */
-function withDocumentMarket(workspace: unknown, symbol: string, timeframe: string): unknown {
+function withDocumentMarket(workspace: unknown, instrument: ChartInstrument, timeframe: string): unknown {
   if (typeof workspace !== 'object' || workspace === null || Array.isArray(workspace)) {
     return workspace;
   }
@@ -155,7 +166,7 @@ function withDocumentMarket(workspace: unknown, symbol: string, timeframe: strin
   const index = found >= 0 ? found : 0;
   const cell = charts[index];
   if (typeof cell !== 'object' || cell === null) return workspace;
-  charts[index] = { ...(cell as Record<string, unknown>), symbol, timeframe };
+  charts[index] = { ...(cell as Record<string, unknown>), symbol: symbolOfInstrument(instrument), timeframe };
   return { ...record, charts };
 }
 
@@ -355,6 +366,18 @@ function defaultSymbolOf(symbol: string, sources: readonly PluginSourceInfo[]): 
   const currentVenue = venueOfSymbol(symbol);
   if (currentVenue !== '' && sources.some((source) => sourceMatchesVenue(source, currentVenue))) return symbol;
   return defaultInstrumentOf(sources) ?? symbol;
+}
+
+/** 字符串标的 → 结构化身份（页面这一侧的外部输入只有这一个入口）。 */
+function instrumentOfSymbolText(symbol: string): ChartInstrument | undefined {
+  const parts = parseInstrumentRef(symbol);
+  return parts === undefined
+    ? undefined
+    : {
+      venue: parts.venue,
+      ...(parts.market === undefined ? {} : { market: parts.market }),
+      ticker: parts.ticker,
+    };
 }
 
 /**
@@ -715,7 +738,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             ? null
             : JSON.stringify(withDocumentMarket(
               current.document.workspace,
-              current.document.symbol,
+              current.document.instrument,
               current.document.timeframe,
             ));
         } catch {
@@ -795,11 +818,12 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       }
       const pushed = read.document;
       const current = documentStateRef.current;
-      if (pushed.symbol !== current.symbol) await target.setSymbol(pushed.symbol);
+      if (pushed.symbol !== current.symbol) await target.setSymbol(pushed.symbol, pushed.instrument);
       if (pushed.timeframe !== current.timeframe) await target.setTimeframe(pushed.timeframe);
       documentStateRef.current = {
         ...documentStateRef.current,
         symbol: pushed.symbol,
+        instrument: pushed.instrument,
         timeframe: pushed.timeframe,
       };
       setDocumentState(documentStateRef.current);
@@ -860,7 +884,9 @@ export function ChartPage(props: ChartPageProps): ReactElement {
      * 在被接管前仍可能写一手,无限重试会变成两个页面互相顶掉对方。第二次仍失败就
      * 在状态行说明 —— 否则这次工具栏操作会静默消失。
      */
-    async function persistMarket(symbol: string, timeframe: string): Promise<void> {
+    async function persistMarket(timeframe: string, instrument: ChartInstrument): Promise<void> {
+      // 文档里的 `symbol` 是派生串：按 instrument 重算，别把调用方的原始写法写进去。
+      const canonical = symbolOfInstrument(instrument);
       /** 最终失败:开发日志 + 一条用户看得见的说明。 */
       const failed = (reason: string): void => {
         reportToHost('chart.market-save-failed', { reason });
@@ -870,13 +896,13 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         for (let attempt = 0; ; attempt += 1) {
           const current = await documents.read();
           if (
-            current.document.symbol === symbol
+            current.document.symbol === canonical
             && current.document.timeframe === timeframe
           ) {
             setMarketFailed(false);
             return;
           }
-          const result = await documents.commit({ symbol, timeframe }, current.revision);
+          const result = await documents.commit({ instrument, symbol: canonical, timeframe }, current.revision);
           if (result.ok) {
             setMarketFailed(false);
             return;
@@ -992,7 +1018,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
        * 只在宿主真的有 binance 源时才画得出来 —— 没有就改选第一个能画图的源声明的
        * `defaultInstrument`；一个都没有时保持原样（空态），不猜、不编 venue。
        */
-      let symbol = document.symbol;
+      let instrument = document.instrument;
       if (read.source === 'default') {
         let sources: readonly PluginSourceInfo[] = [];
         try {
@@ -1001,8 +1027,9 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           // 读不到源 = 没有可换的默认标的；状态行已经说明文档来源，不另外炸一页。
         }
         if (disposed) return;
-        symbol = defaultSymbolOf(symbol, sources);
+        instrument = instrumentOfSymbolText(defaultSymbolOf(symbolOfInstrument(instrument), sources)) ?? instrument;
       }
+      const symbol = symbolOfInstrument(instrument);
       const hasWorkspace = document.workspace !== undefined;
       const savedCustomLayout = dshExtensionsOf(document).customLayout;
       workspaceReadyRef.current = hasWorkspace;
@@ -1013,6 +1040,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         symbolsRef.current = [...new Set([symbol, ...workspaceSymbols(document), ...symbolsRef.current])];
         documentStateRef.current = {
           symbol,
+          instrument,
           timeframe: document.timeframe,
           ...(document.priceStyle === undefined ? {} : { priceStyle: document.priceStyle }),
           source: read.source,
@@ -1046,6 +1074,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           ...(savedCustomLayout === undefined ? {} : { registerLayouts: [savedCustomLayout] }),
           workspaceStorage,
           symbol,
+          instrument,
           timeframe: document.timeframe,
           ...(hasWorkspace
             ? {}
@@ -1093,13 +1122,15 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           },
           engine: indicatorEngines.get('pine'),
           onWorkspaceChange: (info) => { setWorkspaceInfo(info); },
-          onActiveCellChange: (symbol, timeframe) => {
-            documentStateRef.current = { ...documentStateRef.current, symbol, timeframe };
+          onActiveCellChange: (symbol, timeframe, activeInstrument) => {
+            const identity = activeInstrument ?? instrumentOfSymbolText(symbol) ?? documentStateRef.current.instrument;
+            documentStateRef.current = { ...documentStateRef.current, symbol, instrument: identity, timeframe };
             setDocumentState(documentStateRef.current);
           },
-          onMarketChange: (symbol, timeframe) => {
+          onMarketChange: (symbol, timeframe, nextInstrument) => {
             const previous = documentStateRef.current;
-            documentStateRef.current = { ...previous, symbol, timeframe };
+            const identity = nextInstrument ?? instrumentOfSymbolText(symbol) ?? previous.instrument;
+            documentStateRef.current = { ...previous, symbol, instrument: identity, timeframe };
             setDocumentState(documentStateRef.current);
             /*
              * 页面自己的 `retry()` 走 `setMarket({data: []})`,Vela 会补发一个
@@ -1107,7 +1138,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
              * 默认文档)时点重试,它会把默认的 `BINANCE:BTCUSDT` 写成文档内容,盖掉
              * 真正的那份。所以只有"确实换了市场"才提交。
              */
-            if (previous.symbol === symbol && previous.timeframe === timeframe) return;
+            if (sameInstrument(previous.instrument, identity) && previous.timeframe === timeframe) return;
             /*
              * 有 workspace 时也要写顶层 `symbol/timeframe`。
              *
@@ -1116,7 +1147,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
              * 恢复的权威。只写 workspace 的话,搜索框里换一只票(或者手输一个
              * `TENCENT:600519`),画布会换、刷新一次却回到旧标的。
              */
-            void persistMarket(symbol, timeframe);
+            void persistMarket(timeframe, identity);
           },
         });
         /*

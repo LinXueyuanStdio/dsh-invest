@@ -48,7 +48,18 @@ async function readGroups(): Promise<readonly SymbolSearchGroup[]> {
   }
 }
 
-async function addToWatchlist(instrumentIds: readonly string[], groupId: string): Promise<boolean> {
+type WatchlistPick = {
+  readonly instrumentId: string;
+  readonly provider: string;
+  readonly ticker: string;
+  readonly market?: string;
+};
+
+async function addToWatchlist(
+  instrumentIds: readonly string[],
+  groupId: string,
+  entries: readonly WatchlistPick[] = [],
+): Promise<boolean> {
   try {
     const headers = withSessionHeader();
     const read = await fetch('/dsh-invest/watchlist', { headers });
@@ -58,7 +69,19 @@ async function addToWatchlist(instrumentIds: readonly string[], groupId: string)
       ? payload.revision
       : typeof payload.document?.revision === 'number' ? payload.document.revision : undefined;
     if (typeof revision !== 'number') return false;
+    // 候选给了结构化字段就用它；只有拿不到候选的旧调用才拆 id（外部 API 边界）。
+    const byId = new Map(entries.map((entry) => [entry.instrumentId, entry]));
     const items = instrumentIds.flatMap((instrumentId) => {
+      const entry = byId.get(instrumentId);
+      if (entry !== undefined) {
+        return [{
+          instrumentId,
+          provider: entry.provider,
+          ticker: entry.ticker,
+          ...(entry.market === undefined ? {} : { market: entry.market }),
+          groupId,
+        }];
+      }
       const colon = instrumentId.indexOf(':');
       if (colon <= 0 || colon === instrumentId.length - 1) return [];
       return [{

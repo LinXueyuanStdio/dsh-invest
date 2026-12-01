@@ -79,6 +79,19 @@ export interface HostProvider extends DataProvider {
   /** 最近一次**成功**响应的 `asOf`;还没成功过时 `undefined`。 */
   lastAsOf(): number | undefined;
   /**
+   * 登记一个标的结构化事实（市场/类型），键是 Vela 交给 provider 的 ticker。
+   *
+   * Vela 的 `getSymbolInfo(ticker)` 只给字符串；控制器在建图/换标的时已经拿到
+   * 结构化身份（文档的 `instrument` 或搜索候选），在这里登记一次，查名与取数就
+   * 不必再从串里拆市场段。
+   */
+  noteSymbolFacts(ticker: string, facts: {
+    readonly ticker: string;
+    readonly market?: string;
+    readonly type?: string;
+    readonly name?: string;
+  }): void;
+  /**
    * 读一份目录(分页扫完,上限见 `SYMBOLS_MAX_ROWS`)。
    *
    * **故意不叫 `listSymbols`**:Vela 在 `registerProvider` 时看到这个名字就会在
@@ -591,6 +604,8 @@ export function createHostProvider(
   let catalogInFlight: Promise<SymbolDescriptor[]> | undefined;
   /** 逐标的能力缓存：`capabilitiesFor` 是同步的，只能读 `getSymbolInfo` 时存下的值。 */
   const symbolCapabilities = new Map<string, ProviderVenueCapabilities>();
+  /** 控制器登记的结构化事实；键是 Vela 交给 provider 的 ticker（可能带市场段）。 */
+  const symbolFacts = new Map<string, { ticker: string; market?: string; type?: string; name?: string }>();
   /** 目录行给出的市场键与类型；取数时随请求带回，让候选匹配不必只看 ticker。 */
   const symbolMeta = new Map<string, { readonly market?: string; readonly type?: string }>();
 
@@ -818,6 +833,16 @@ export function createHostProvider(
 
     readSymbols,
 
+    noteSymbolFacts(ticker, facts) {
+      symbolFacts.set(ticker, { ...facts });
+      if (facts.market !== undefined || facts.type !== undefined) {
+        symbolMeta.set(ticker, {
+          ...(facts.market === undefined ? {} : { market: facts.market }),
+          ...(facts.type === undefined ? {} : { type: facts.type }),
+        });
+      }
+    },
+
     async getSymbolInfo(ticker: string): Promise<SymbolInfo | undefined> {
       const meta = metaOf(venueId);
       const fallbackClock = meta?.clock;
@@ -827,7 +852,10 @@ export function createHostProvider(
        * 就是这个轴，宿主不该再把它当成 ticker 的一部分去目录里比对。
        * 缓存仍按调用方的写法记，因为 `capabilitiesFor` 稍后也用同一份写法来查。
        */
-      const split = splitTickerMarket(ticker, meta?.markets);
+      const facts = symbolFacts.get(ticker);
+      const split = facts === undefined
+        ? splitTickerMarket(ticker, meta?.markets)
+        : { ticker: facts.ticker, market: facts.market };
       const bare = split.ticker;
       // 宿主说「没有逐标的元数据」：不请求；有时钟就用它合成一份最小的。
       if (meta?.capabilities?.symbolInfo === false) {
@@ -850,7 +878,8 @@ export function createHostProvider(
         const answerMarket = typeof raw['market'] === 'string' && raw['market'] !== '' ? raw['market'] : undefined;
         // 目录行没写市场时，用这次请求带出去的那个（宿主已按它筛过）。
         const market = split.market ?? answerMarket;
-        const type = typeof raw['type'] === 'string' && raw['type'] !== '' ? raw['type'] : undefined;
+        const type = facts?.type
+          ?? (typeof raw['type'] === 'string' && raw['type'] !== '' ? raw['type'] : undefined);
         if (market !== undefined || type !== undefined) symbolMeta.set(ticker, { market, type });
       }
       return symbolInfoOf(venueId, bare, body, fallbackClock);

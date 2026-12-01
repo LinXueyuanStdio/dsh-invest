@@ -466,6 +466,19 @@ describe('getSymbolInfo / resolveSymbolIcon / getCalendar / configure', () => {
     });
   });
 
+  it('getSymbolInfo:控制器登记的结构化事实优先于拆串', async () => {
+    const { fetchImpl, calls } = stubFetch({
+      body: { ticker: '000002', description: '万  科Ａ', type: 'stock' },
+    });
+    const provider = createHostProvider('tencent-facts-test', fetchImpl);
+    provider.noteSymbolFacts('stock:000002', { ticker: '000002', market: 'stock' });
+    const info = await provider.getSymbolInfo!('stock:000002');
+    const url = new URL(calls[0]?.url ?? '', 'http://localhost');
+    expect(url.searchParams.get('ticker')).toBe('000002');
+    expect(url.searchParams.get('market')).toBe('stock');
+    expect(info).toMatchObject({ description: '万  科Ａ' });
+  });
+
   it('getSymbolInfo:交易对自带的冒号不算市场段', async () => {
     registerHostVenue({
       id: 'ccxt-test',

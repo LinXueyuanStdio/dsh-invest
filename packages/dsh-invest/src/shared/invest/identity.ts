@@ -209,6 +209,65 @@ export function splitTickerMarket(
 }
 
 /**
+ * 结构化标的：venue + 可选规范市场键 + ticker。`VENUE[:MARKET]:TICKER` 的解析结果。
+ */
+export interface InstrumentParts {
+  readonly venue: VenueId;
+  readonly market?: MarketKey;
+  readonly ticker: string;
+}
+
+/** ticker 最前面那一段是不是规范市场键（没有声明表时用全局词表判定）。 */
+function marketPrefixOf(ticker: string): MarketKey | undefined {
+  const colon = ticker.indexOf(':');
+  if (colon <= 0) return undefined;
+  const head = ticker.slice(0, colon).trim();
+  return marketOfKey(head) === undefined ? undefined : head;
+}
+
+/**
+ * 把 `VENUE[:MARKET]:TICKER` 拆成结构化标的。
+ *
+ * 市场段只在它是市场键时才占一段：给了 `declared`（该 venue 声明的市场表）就只认
+ * 表里的键；没给时按全局市场键词表判（磁盘/迁移脚本这种拿不到 manifest 的地方）。
+ * ticker 自带的冒号（ccxt 的交易对）不会被误剥。
+ * @param text - 文档/动作里的标的串。
+ * @param declared - 该 venue 声明的市场键；省略时用全局词表。
+ * @returns 结构化标的；venue 非法或为空时 undefined。
+ */
+export function parseInstrumentRef(text: string, declared?: readonly string[]): InstrumentParts | undefined {
+  const parsed = parseInstrument(text);
+  if (parsed === undefined) return undefined;
+  const split = declared === undefined ? splitGlobalMarket(parsed.symbol) : splitTickerMarket(parsed.symbol, declared);
+  return {
+    venue: parsed.venue,
+    ...(split.market === undefined ? {} : { market: split.market }),
+    ticker: split.ticker,
+  };
+}
+
+/** 没有 venue 声明表时的拆法：只认全局市场键词表。 */
+function splitGlobalMarket(ticker: string): { readonly ticker: string; readonly market?: MarketKey } {
+  const market = marketPrefixOf(ticker);
+  if (market === undefined) return { ticker };
+  return { ticker: ticker.slice(ticker.indexOf(':') + 1).trim(), market };
+}
+
+/**
+ * 结构化标的 → `VENUE[:MARKET]:TICKER`（{@link parseInstrumentRef} 的逆）。
+ * @param parts - venue、可选市场键与 ticker。
+ * @returns 文档/HTTP 串。
+ */
+export function symbolOfInstrument(parts: {
+  readonly venue: string;
+  readonly market?: string;
+  readonly ticker: string;
+}): string {
+  const market = parts.market?.trim() ?? '';
+  return market === '' ? `${parts.venue}:${parts.ticker}` : `${parts.venue}:${market}:${parts.ticker}`;
+}
+
+/**
  * 规范市场键 → `family + contract`。
  *
  * 反向解析只服务「已经从 manifest 拿到市场键」的调用方（流订阅、旧 venue 别名、

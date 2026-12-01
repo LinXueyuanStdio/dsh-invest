@@ -7,15 +7,20 @@
  * @module dsh-invest/shared/charts
  */
 
+import type { ChartInstrument } from './document.ts';
+
 /** 列表里一张图的摘要。`broken` 的图也必须在列表里（否则用户看不见也删不掉）。 */
 export interface ChartSummary {
   slug: string;
   /**
-   * 展示名。用户起过名字就是那个名字，否则是标的的 ticker；**同名已去重**
-   * （第二张起加序号，如 `BTCUSDT 2`，见 host/charts 的 `uniqueDisplayNames`）。
-   * 序号只活在列表里，不写进 `chart.json`。
+   * 展示名。用户起过名字就是那个名字，否则是标的的名字（目录给的）或 ticker；
+   * **同名已去重**（第二张起加序号，如 `BTCUSDT 2`，见 host/charts 的
+   * `uniqueDisplayNames`）。序号只活在列表里，不写进 `chart.json`。
    */
   name: string;
+  /** 结构化标的；坏图读不出文档时缺席。 */
+  instrument?: ChartInstrument;
+  /** 派生串 `VENUE[:MARKET]:TICKER`；只为日志/兼容展示保留。 */
   symbol: string;
   timeframe: string;
   revision: number;

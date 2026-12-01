@@ -13,6 +13,8 @@
  * @module dsh-invest/shared/document
  */
 
+import type { MarketKey } from './invest/identity.ts';
+
 /** 图表当前的可视区间(epoch 毫秒;0/0 表示"还没定",由界面铺满数据)。 */
 export interface ChartView {
   from: number;
@@ -70,10 +72,30 @@ export interface Report {
   metrics: Record<string, number>;
 }
 
+/** 图表标的的结构化身份：顶栏/状态栏/元数据/取数都用它，不再回头拆 `symbol`。 */
+export interface ChartInstrument {
+  /** venue / provider id。 */
+  readonly venue: string;
+  /** 规范市场键；单市场 venue 可缺席。 */
+  readonly market?: MarketKey;
+  /** 上游 ticker（不含 venue 与市场段）。 */
+  readonly ticker: string;
+  /** 目录行的资产类别（equity / crypto / …）。 */
+  readonly type?: string;
+  /** 目录里的显示名；用户给图表起的名字在 `ChartDocument.name`，两者互不覆盖。 */
+  readonly name?: string;
+}
+
 /** 一份图表文档 —— 也就是 `chart.json` 的内容。 */
 export interface ChartDocument {
   schemaVersion: 1;
   revision: number;
+  /** 标的的结构化身份（权威）。 */
+  instrument: ChartInstrument;
+  /**
+   * 派生的 Vela 串 `VENUE[:MARKET]:TICKER`。写文档时与 `instrument` 一起生成，
+   * 读文档时只信 `instrument` 并把它重算回来（两份不会漂移）。
+   */
   symbol: string;
   timeframe: string;
   view: ChartView;
@@ -175,7 +197,8 @@ export const DEFAULT_TIMEFRAME_FAVORITES: readonly string[] = ['15', '60', '240'
 export const DEFAULT_CHART_DOCUMENT: ChartDocument = {
   schemaVersion: 1,
   revision: 0,
-  symbol: 'BINANCE:spot:BTC/USDT',
+  instrument: { venue: 'binance', market: 'spot', ticker: 'BTC/USDT' },
+  symbol: 'binance:spot:BTC/USDT',
   timeframe: '60',
   view: { from: 0, to: 0 },
   studies: [],

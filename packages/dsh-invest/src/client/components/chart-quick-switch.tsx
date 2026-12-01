@@ -19,7 +19,7 @@ import { describeError } from '../../shared/errors.ts';
 import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
 import { requestChartActivation } from '../invest/chart-activation.ts';
-import { avatarInitialOf, avatarToneOf, tickerOf } from './chart-avatar.ts';
+import { avatarInitialOf, avatarToneOf, tickerOfChart } from './chart-avatar.ts';
 
 /** 浮层内容入参（由导航条在每次展开时传入）。 */
 export interface ChartQuickSwitchProps {
@@ -176,7 +176,7 @@ export function ChartQuickSwitch({ t, active, close, navigate }: ChartQuickSwitc
       <div className="dsh-invest-nav-popover-list">
         {rows.map((chart) => {
           const selected = chart.slug === list.active;
-          const ticker = tickerOf(chart.symbol);
+          const ticker = tickerOfChart(chart);
           const meta = ticker === '' || chart.timeframe === '' ? '' : `${ticker} · ${chart.timeframe}`;
           return (
             <button

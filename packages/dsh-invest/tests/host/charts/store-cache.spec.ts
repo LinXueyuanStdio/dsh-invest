@@ -85,14 +85,15 @@ describe('摘要缓存', () => {
     await writeChart(slug, {
       ...raw,
       name: 'after-name',
-      symbol: 'BINANCE:ETHUSDT',
+      instrument: { venue: 'binance', ticker: 'ETHUSDT' },
       timeframe: '240',
     }, new Date('2020-01-01T00:00:00Z'));
 
     const after = (await store.list()).charts.find((chart) => chart.slug === slug);
     expect(after).toMatchObject({
       name: 'after-name',
-      symbol: 'BINANCE:ETHUSDT',
+      instrument: { venue: 'binance', ticker: 'ETHUSDT' },
+      symbol: 'binance:ETHUSDT',
       timeframe: '240',
       source: 'file',
     });
@@ -103,9 +104,9 @@ describe('摘要缓存', () => {
     const store = createChartsStore({ root: dir });
     await store.list();
 
-    await writeChart('added', doc({ name: 'Added', symbol: 'BINANCE:ETHUSDT' }), new Date('2021-01-01T00:00:00Z'));
+    await writeChart('added', doc({ name: 'Added', instrument: { venue: 'binance', ticker: 'ETHUSDT' } }), new Date('2021-01-01T00:00:00Z'));
     const added = (await store.list()).charts.find((chart) => chart.slug === 'added');
-    expect(added).toMatchObject({ name: 'Added', symbol: 'BINANCE:ETHUSDT', source: 'file' });
+    expect(added).toMatchObject({ name: 'Added', symbol: 'binance:ETHUSDT', source: 'file' });
 
     await rm(join(chartsRoot(dir), 'added'), { recursive: true, force: true });
     expect((await store.list()).charts.map((chart) => chart.slug)).not.toContain('added');
@@ -123,10 +124,10 @@ describe('摘要缓存', () => {
       if (attempt === 1) expect(chartReads.length).toBe(before);
     }
 
-    await writeChart('flaky', doc({ name: 'Fixed', symbol: 'BINANCE:ETHUSDT' }), new Date('2021-01-02T00:00:00Z'));
+    await writeChart('flaky', doc({ name: 'Fixed', instrument: { venue: 'binance', ticker: 'ETHUSDT' } }), new Date('2021-01-02T00:00:00Z'));
     const fixed = (await store.list()).charts.find((chart) => chart.slug === 'flaky');
     expect(fixed?.broken).toBeUndefined();
-    expect(fixed).toMatchObject({ name: 'Fixed', symbol: 'BINANCE:ETHUSDT', source: 'file' });
+    expect(fixed).toMatchObject({ name: 'Fixed', symbol: 'binance:ETHUSDT', source: 'file' });
   });
 
   test('版本不认识的图标 broken，文件修好后恢复', async () => {
@@ -150,8 +151,8 @@ describe('摘要缓存', () => {
     const before = (await store.list()).charts.find((chart) => chart.slug === 'late');
     expect(before).toMatchObject({ source: 'default', symbol: DEFAULT_CHART_DOCUMENT.symbol });
 
-    await writeChart('late', doc({ name: 'Late', symbol: 'BINANCE:ETHUSDT' }), new Date('2021-03-01T00:00:00Z'));
+    await writeChart('late', doc({ name: 'Late', instrument: { venue: 'binance', ticker: 'ETHUSDT' } }), new Date('2021-03-01T00:00:00Z'));
     const after = (await store.list()).charts.find((chart) => chart.slug === 'late');
-    expect(after).toMatchObject({ name: 'Late', symbol: 'BINANCE:ETHUSDT', source: 'file' });
+    expect(after).toMatchObject({ name: 'Late', symbol: 'binance:ETHUSDT', source: 'file' });
   });
 });

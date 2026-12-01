@@ -144,7 +144,7 @@ describe('落盘与读取的 IO 失败', () => {
     const charts = chartsOf(stubStore({ commit: async () => { throw new Error('disk full'); } }));
     const res = await invoke(handlerOf(charts), {
       method: 'POST', url: `${ROUTE_PREFIX}/charts/main`,
-      chunks: [JSON.stringify({ patch: { symbol: 'ETH' }, baseRevision: 1 })],
+      chunks: [JSON.stringify({ patch: { instrument: { venue: 'binance', ticker: 'ETH' } }, baseRevision: 1 })],
     });
     expect(res.statusCode).toBe(500);
     expect(json(res)).toMatchObject({ code: 'not-implemented' });

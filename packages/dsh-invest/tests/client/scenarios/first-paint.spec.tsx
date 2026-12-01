@@ -734,8 +734,12 @@ describe('顶栏换市场要落盘', () => {
     await microtasks();
 
     expect(server.commits).toHaveLength(1);
-    expect(server.commits[0]?.patch).toEqual({ symbol: 'COINBASE:BTC-USD', timeframe: 'D' });
-    expect(server.document.symbol).toBe('COINBASE:BTC-USD');
+    expect(server.commits[0]?.patch).toEqual({
+      instrument: { venue: 'coinbase', ticker: 'BTC-USD' },
+      symbol: 'coinbase:BTC-USD',
+      timeframe: 'D',
+    });
+    expect(server.document.symbol).toBe('coinbase:BTC-USD');
 
     // 动作路径是"先提交再动画布"的:文档已经是新值,页面不该再提交一遍。
     await flush(() => { controller().emitMarketChange('COINBASE:BTC-USD', 'D'); });
@@ -820,7 +824,10 @@ describe('顶栏换市场要落盘', () => {
      */
     const documents = server.shell.documentsFor('btc-1h');
     const read = await documents.read();
-    const committed = await documents.commit({ symbol: 'COINBASE:BTC-USD' }, read.revision);
+    const committed = await documents.commit({
+      instrument: { venue: 'coinbase', ticker: 'BTC-USD' },
+      symbol: 'coinbase:BTC-USD',
+    }, read.revision);
     expect(committed.ok).toBe(true);
     expect(server.commits).toHaveLength(1);
 
@@ -843,7 +850,7 @@ describe('顶栏换市场要落盘', () => {
     // 第一次 409 → 重读 revision → 第二次成功。两次 POST,一次被接受。
     expect(server.posts).toBe(2);
     expect(server.commits).toHaveLength(1);
-    expect(server.document.symbol).toBe('COINBASE:BTC-USD');
+    expect(server.document.symbol).toBe('coinbase:BTC-USD');
     expect(server.document.timeframe).toBe('D');
     expect(view.query('.dsh-invest-chart-guide')).toBeNull();
     view.unmount();

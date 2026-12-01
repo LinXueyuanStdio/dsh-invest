@@ -16,7 +16,7 @@ import { MenuSurface } from '@deepseek-ai/dsh-client-ui-primitives';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type { ChartCapabilities, ChartSummary } from '../../shared/charts.ts';
 import type { Translate } from '../i18n.ts';
-import { avatarInitialOf, avatarToneOf, tickerOf } from './chart-avatar.ts';
+import { avatarInitialOf, avatarToneOf, tickerOfChart } from './chart-avatar.ts';
 
 /** 入参。 */
 export interface ChartsMenuProps {
@@ -136,9 +136,9 @@ export function ChartsMenu(props: ChartsMenuProps): ReactElement {
               </span>
               <span className="dsh-invest-workspace-name">{chart.name}</span>
               <span className="dsh-invest-workspace-date">
-                {chart.name === tickerOf(chart.symbol)
+                {chart.name === tickerOfChart(chart)
                   ? chart.timeframe
-                  : `${tickerOf(chart.symbol)} · ${chart.timeframe}`}
+                  : `${tickerOfChart(chart)} · ${chart.timeframe}`}
               </span>
             </button>
           </div>

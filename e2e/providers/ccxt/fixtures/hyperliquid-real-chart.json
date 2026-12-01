@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "revision": 7,
   "symbol": "HYPERLIQUID:BTC",
+  "instrument": {"venue": "hyperliquid", "ticker": "BTC"},
   "timeframe": "240",
   "view": {
     "from": 0,
