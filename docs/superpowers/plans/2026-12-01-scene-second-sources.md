@@ -334,12 +334,11 @@ git commit -m "feat(ths): 涨停揭秘兼供首页涨停"
 
 ```ts
 it('龙虎榜缺省取最近一个交易日：今天的表为空就回退', async () => {
-  const port = routedPort({ top_list: (body: unknown) => {
-    const day = String((body as { params?: { trade_date?: string } }).params?.trade_date ?? '');
-    return day === '20261020'
+  const port = routedPort({
+    top_list: (call) => call.params['trade_date'] === '20261020'
       ? okEnvelope(['trade_date'], [['20261020']])
-      : okEnvelope(['trade_date'], []);
-  } });
+      : okEnvelope(['trade_date'], []),
+  });
   const payload = await read(port, TOP_LIST_DATASET, {}) as { rows: unknown[] };
   expect(payload.rows).toHaveLength(1);
   expect(port.calls).toHaveLength(2);
