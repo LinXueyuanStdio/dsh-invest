@@ -877,6 +877,20 @@ describe('getState', () => {
     controller.destroy();
   });
 
+  it('带市场段的标的按原始 ticker 读缓存', () => {
+    vela.storeGet.mockReturnValue(BARS);
+    const { controller } = mounted({
+      theme: 'light',
+      providers: createVelaProviders(),
+      engines: {},
+      symbol: 'binance:spot:BTC/USDT',
+      timeframe: '60',
+    });
+    expect(controller.getState().bars).toEqual(BARS);
+    expect(vela.storeGet).toHaveBeenCalledWith('binance|spot:BTC/USDT|60');
+    controller.destroy();
+  });
+
   it('解析不出标的时 bars 为空(不是抛错)', () => {
     vela.resolve = () => null;
     const { controller } = mounted();

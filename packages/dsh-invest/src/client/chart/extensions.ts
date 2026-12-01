@@ -67,6 +67,7 @@ import {
 import { basicSetup } from 'codemirror';
 import { StreamLanguage } from '@codemirror/language';
 import { EditorView } from '@codemirror/view';
+import type { Vela } from '@luxalgo/vela';
 
 /** 面板 id —— 页面/动作只认这些字符串。 */
 export const VELA_PANELS = {
@@ -1399,11 +1400,24 @@ export function installVelaExtensions(): void {
       panelBody(body);
       // 这个面板属于挂载它的那张图:草稿读写都用挂载时的桥,切图后不会被旧防抖写到新文档。
       const store = bridgeOf();
-      // 先按挂载时的活动图起步;之后由 onChart 在挂载/重建/切 cell 时改绑。
-      let chart = ctx.chart;
+      /*
+       * 面板可能在 workspace 还没有 active cell 时就被挂载,这时 `ctx.chart` 会抛。
+       * 先留空,由 Vela 的 onChart 在挂载/重建/切 cell 时绑定;读取时再惰性回退。
+       */
+      let chart: Vela | undefined;
+      const boundChart = (): Vela | undefined => {
+        if (chart !== undefined) return chart;
+        try {
+          return ctx.chart;
+        } catch {
+          return undefined;
+        }
+      };
       const root = el('section', 'dsh-invest-ext-section');
+      root.setAttribute('data-testid', 'pine-panel');
       const toolbar = el('div', 'dsh-invest-ext-button-row dsh-invest-ext-pine-toolbar');
       const picker = el('select', 'dsh-invest-ext-input');
+      picker.setAttribute('data-testid', 'pine-picker');
       picker.setAttribute('aria-label', copy('编辑哪条指标', 'Which indicator'));
 
       let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1452,8 +1466,10 @@ export function installVelaExtensions(): void {
         ],
       });
       const editor = el('div', 'dsh-invest-ext-editor');
+      editor.setAttribute('data-testid', 'pine-editor');
       editor.append(view.dom);
       const status = statusLine();
+      status.setAttribute('data-testid', 'pine-status');
 
       /** 程序化换文:不触发草稿保存,并把「有未保存改动」清掉。 */
       function load(text: string): void {
@@ -1476,7 +1492,7 @@ export function installVelaExtensions(): void {
 
       /** 把图上的脚本指标填进下拉框;标题重复时补序号。 */
       function refreshPicker(): void {
-        const handles = (chart?.indicators() ?? []).filter((one) => one.source !== undefined);
+        const handles = (boundChart()?.indicators() ?? []).filter((one) => one.source !== undefined);
         const totals = new Map<string, number>();
         for (const one of handles) {
           const key = labelOf(one);
@@ -1520,7 +1536,8 @@ export function installVelaExtensions(): void {
           studySeq += 1;
           const id = `s_${Date.now().toString(36)}_${studySeq}`;
           ctx.addIndicator({ id, name: declaredName(source) ?? 'Custom indicator', script: source });
-          store?.persistStudies?.();
+          // 下一拍再落盘:addIndicator 之后 handle 才进 `indicators()`,立刻读会少这一条。
+          setTimeout(() => { store?.persistStudies?.(); }, 0);
           status.dataset['kind'] = 'success';
           status.textContent = copy('已添加到图表。', 'Added to chart.');
           setTimeout(refreshPicker, 0);
@@ -1533,9 +1550,11 @@ export function installVelaExtensions(): void {
         }
       });
       add.className = 'dsh-invest-ext-button dsh-invest-ext-button-primary';
+      add.setAttribute('data-testid', 'pine-add');
       const clear = button(copy('清空', 'Clear'), () => {
         view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: '' } });
       });
+      clear.setAttribute('data-testid', 'pine-clear');
 
       /** 把编辑中的源码 apply 回图上;失败时 Vela 会自己恢复上一版。 */
       async function applyEdit(version: number): Promise<void> {
@@ -1547,7 +1566,7 @@ export function installVelaExtensions(): void {
           return;
         }
         if (source === appliedSource) return;
-        const handle = chart?.indicators().find((one) => one.id === editingId);
+        const handle = boundChart()?.indicators().find((one) => one.id === editingId);
         if (handle === undefined) {
           status.dataset['kind'] = 'error';
           status.textContent = copy('这条指标已经不在图上。', 'That indicator is no longer on the chart.');
@@ -1606,7 +1625,7 @@ export function installVelaExtensions(): void {
           }
           await flushEdit();
           loadVersion += 1;
-          const handle = chart?.indicators().find((one) => one.id === id);
+          const handle = boundChart()?.indicators().find((one) => one.id === id);
           const text = handle?.source ?? source;
           if (text === undefined) {
             status.dataset['kind'] = 'error';
@@ -1669,8 +1688,9 @@ export function installVelaExtensions(): void {
       function watchChart(): void {
         offAdded();
         offRemoved();
-        offAdded = chart?.on?.('indicator:added', refreshPicker) ?? (() => {});
-        offRemoved = chart?.on?.('indicator:removed', refreshPicker) ?? (() => {});
+        const active = boundChart();
+        offAdded = active?.on?.('indicator:added', refreshPicker) ?? (() => {});
+        offRemoved = active?.on?.('indicator:removed', refreshPicker) ?? (() => {});
       }
       watchChart();
 

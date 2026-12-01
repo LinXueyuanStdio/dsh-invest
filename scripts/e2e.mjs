@@ -71,6 +71,7 @@ if (localEnvKeys.length > 0) {
  */
 const DSH = resolveDshBin();
 const CORE_DIR = join(ROOT, 'packages', 'dsh-invest');
+const PINE_DIR = join(ROOT, 'packages', 'dsh-invest-pine');
 const PROVIDER_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-tencent-finance');
 const BINANCE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-binance');
 const CCXT_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-ccxt');
@@ -455,8 +456,11 @@ async function main() {
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-lixinger'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-tushare'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-infoway'], { env });
+    runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-pine'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest'], { env });
     run(DSH, ['plugin', '--profile', 'web', 'add', CORE_DIR], { env });
+    // Pine 引擎是图表脚本/编辑器故事的前置:没有它 validateScript 只会回 engine-missing。
+    run(DSH, ['plugin', '--profile', 'web', 'add', PINE_DIR], { env });
     // 数据源插件只有 host 半:它必须比图表/自选的 e2e 先装进同一个 profile,
     // 否则 /sources 里没有 tencent,故事里的 tencent:600519 只会得到一行失败。
     run(DSH, ['plugin', '--profile', 'web', 'add', PROVIDER_DIR], { env });
