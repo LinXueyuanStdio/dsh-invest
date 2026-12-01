@@ -1,7 +1,7 @@
 import type { AssetFailure, AssetPortfolio } from '../../../src/client/types.ts';
 
 /**
- * 测试夹具:核心 `/dsh-invest/trading/portfolios` 的 wire 形状。
+ * 测试夹具:核心组合视图（`portfolios` 帧）的形状。
  *
  * 数值刻意不平衡(权益 ≠ 现金 + 市值):组合视图是**核心算好的派生结果**,
  * 这里只验证资产页不改写它,不在这里重算一遍。
