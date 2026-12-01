@@ -238,6 +238,53 @@ describe('installVelaExtensions', () => {
     mounted?.destroy?.();
   });
 
+  it('切 cell 时在途校验被 abort,旧格的编辑不再 apply', async () => {
+    const byId = (id: string) => captured.panels.find((p) => p.id === id)!;
+    const updated: string[] = [];
+    let resolveValidate: ((result: { ok: true }) => void) | undefined;
+    let seen: AbortSignal | undefined;
+    configureVelaExtensions({
+      async read() { return { extensions: {}, revision: 1 }; },
+      async update() {},
+      saveReplayInterval: vi.fn(),
+      locale: () => 'zh',
+      validateScript(_source, signal) {
+        seen = signal;
+        return new Promise((resolve) => { resolveValidate = resolve; });
+      },
+    });
+    const first = {
+      id: 'ind-1',
+      renderer: {},
+      indicators: () => [{ id: 'ind-1', title: 'A', source: 'plot(1)' }],
+      updateCode: async (source: string) => {
+        updated.push(source);
+        return { ok: true, error: null };
+      },
+    };
+    const second = { renderer: {}, indicators: () => [] as any[] };
+    const ctx = fakeContext().ctx as any;
+    ctx.chart = first;
+    const body = document.createElement('div');
+    const mounted = byId(VELA_PANELS.pine).mount(ctx, body, {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    captured.legends[0].run(ctx, { id: 'ind-1', source: 'plot(1)' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const view = EditorView.findFromDOM(body.querySelector('.cm-editor')!)!;
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: 'plot(2)' } });
+    await new Promise((resolve) => setTimeout(resolve, 750));
+    expect(seen?.aborted).toBe(false);
+
+    mounted?.onChart?.(second);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(seen?.aborted).toBe(true);
+    resolveValidate?.({ ok: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(updated).toEqual([]);
+    mounted?.destroy?.();
+  });
+
   it('Pine 面板已经打开时,再看另一条指标的源码会直接换掉编辑器', async () => {
     installVelaExtensions();
     applyCorePanels();
