@@ -15,44 +15,47 @@
 
 - **核心**([`packages/dsh-invest`](./packages/dsh-invest)):双半插件。
   - **host 半**(`src/index.ts`,导出 `"."`):在共享 `webServer` 上注册 `/dsh-invest/*`
-    只读路由;导出 schemastery 的 `Config` schema。
+    路由;导出 schemastery 的 `Config` schema。行情、图库、设置、自选、目录、湖、动作与
+    执行会话都在这一层,读写都有。路由清单的真源是 `scripts/http-routes.mjs`,生成物是
+    `src/generated/http-route-index.ts`,不要另抄一份。
   - **浏览器半**(`src/client/index.ts`,导出 `"./client"`):在官方右侧栏注册 `invest` tab;
     偏好 `pinToSidebar`(默认开)另在官方左栏注册**全局面板**——`sidebar.panellist`
     入口 + 配对的 `main` 整页(同一套工作台,两个席位)。
-- **子插件**(`packages/dsh-invest-*`,尚未落地):建立在核心的服务面
-  (`ctx.invest`,host = 数据 / client = 工作空间)之上。
+- **子插件**:`packages/dsh-invest-*`(应用面)与 `integrations/dsh-invest-provider-*`
+  (数据源 / 交易所),建在核心的服务面(`ctx.invest`,host = 数据 / client = 工作空间)上,
+  经 `ctx.invest.provideVenues(manifest)` 等注册面接入。清单见「仓库结构」。
 
-**生命周期与层级**已定清:**发现 → 研究 → 交易**(三段;回测/模拟盘/实盘都是交易环节的
-执行方式),插件层级三级(核心 → 回测引擎 → AI 交易引擎)—— 见
+**生命周期与层级**:**发现 → 研究 → 交易**(三段;回测/模拟盘/实盘都是交易环节的
+执行方式)。插件层级是**核心 + 平级插件**:回测在 `host/backtest`、交易执行在
+`host/trading`,旧的「核心 → 回测引擎 → AI 交易引擎」三级已收进核心 —— 见
 [`docs/architecture/11-layering.md`](docs/architecture/11-layering.md),**冲突时以它为准**。
 
-界面目前会发四类请求:**图表库**(`/charts` 列/建/改名/删/切,**一份图一个目录**:
-`<workspace>/.dsh/invest/charts/{slug}/chart.json`;插件未发布,所以**不读也不迁移**旧的
-单数 `chart.json`)、**设置**(`/settings` 读写数据源与代理,存
-`<workspace>/.dsh/invest/settings.json`)、**行情**(`/data/:venue/{bars,symbols,symbol,tickers,calendar}`,经宿主缓存;实时推送走
-唯一 WS `/dsh-invest/mux`,旧的 `/dsh-invest/market` 已删除)与
-**自选**(`/watchlist*`)。另有一类**插件更新**请求:host 侧
+`apply` 已接 `host/feed`、`host/lake`、`host/catalog`、`host/trading`、`host/detail`、
+`host/watchlist`、`host/settings`、`host/storage`;provider 拿到的出站端口是
+`src/shared/invest/manifest.ts` 的 `EgressPort`。`src/host/providers/` 与
+`src/host/service/` 是 M0 的数据源/服务层雏形,现在只有自己的测试引用,新代码走
+`host/invest` 与 `host/feed`。
+
+另有一类**插件更新**请求:host 侧
 `/dsh-invest/update-check` 问 `ctx.pluginManager` 要「提供首页的那个 bundle 有没有
 新版本」,按**发布通道**挑版本(通道名就是 npm dist-tag:`latest` 只看正式 tag,
 `next` 只看候选 tag),24h 内最多真查一次(缓存键含通道,手动检查 `?force=1` 绕过);浏览器半的
 `updateBundle` 由首页按钮/设置→关于发起;关于页与插件详情页「通用」分区都可切通道(落盘后强制重查一次)。它仍不碰凭据、不执行外部命令、不写宿主 domain
 (装包动作属于宿主的插件管理器)。
-但**这不是"刻意不做"**:数据基础架构(契约层/存储/数据源/服务层)与窗口管理器都已在,
-缺的是**把它接进插件**(`apply` 目前既不 import `host/providers/**` 也不 import
-`host/service/**`)与**给 provider 一个 IO 端口**(HTTP 出站 + 本地文件读的围栏)。
+
 ⚠️ **存储路线已改（2026-10，见 [15](docs/architecture/15-cache-and-architecture.md) [D-17](./docs/architecture/15-cache-and-architecture.md#d-17)）**：
-原先"接进 `apply` 的 `storageDomain`"那条路**已退役** —— 用户数据改存
-**工作区文件夹 + 全局文件夹下的本地文件**（权威是文件，不引入 cache 层、不用宿主 domain）。
-所以现在**存储与出站 wire schema 都还没接**：`/health` 仍回报三态，但它将来回报的是
-**文件存储**的状态（目录不存在／不可写／格式不认），不是 domain 的状态。
-而 IO 端口**不受任何决定阻塞**(没有哪个 `U-xx` 提到它),`HTTP 面`的承载才卡在
-[08 §1.1 的 U-07](docs/architecture/08-engineering.md#u-07)。
+原先"接进 `apply` 的 `storageDomain`"那条路**已裁定退役**，用户数据改存
+**工作区文件夹 + 全局文件夹下的本地文件**（权威是文件，不引入 cache 层）。
+但代码**尚未撤除**：`src/index.ts` 仍动态注入 `storageDomain`，`/health` 仍回报它的
+三态；撤除是 D-17 的落地待办，别把它读成已完成（实现状态见
+[15 开头](docs/architecture/15-cache-and-architecture.md)）。
 
 ## 仓库结构(M0 起)
 
 ```
 package.json               workspace 根(private):脚本一律**转发**到各包;根 check:all
-                           串起 pine 构建 → 核心 check:all → pine check:all
+                           先 build:all,再逐包 check:all,末尾跑 check:skill /
+                           check:ui-primitives / release:order / release:test
 pnpm-workspace.yaml        workspace 成员声明(唯一事实源;根 package.json 里没有
                            `workspaces` 字段)+ pnpm 的供应链策略(allowBuilds,
                            以及 minimumReleaseAge 为什么不设豁免)
@@ -61,10 +64,11 @@ docs/architecture/         架构文档 —— **动手前先读 08-engineering 
                            (`D-xx` / `U-xx` 是跨篇锚点:裁定与待裁项就落在各自主题篇里)
 docs/home/                首页(发现页/卡片/布局)的设计规格 `arch.html` —— 卡片契约、
                            布局权威、降级路径与验收清单都在这里
+docs/agents/              issue tracker / triage 标签 / 领域文档的约定
 AGENTS.md / COMPATIBILITY.md / CONTRIBUTING.md
                            仓库级文档,不进 npm 包
 packages/dsh-invest/       ★ 核心包(微内核;npm 包名仍是 dsh-invest)
-  ├─ src/ tests/ scripts/ locale/ cordis.patch.yml icon.svg
+  ├─ src/ tests/ scripts/ locale/ docs/ cordis.patch.yml icon.svg
   ├─ tsconfig*.json vitest.config.ts package.json
   └─ README*.md CHANGELOG.md LICENSE THIRD-PARTY-NOTICES.md   ← 这些随包发布
 packages/dsh-invest-pine/       引擎子插件(AGPL,独立版本节奏)
@@ -73,41 +77,33 @@ packages/dsh-invest-home/       首页子插件(头像/搜索/消息 + 可注入
                                 宿主解析出 resolved 后再订阅)
 packages/dsh-invest-asset/      资产页子插件(账户/策略持仓、敞口与盈亏)
 packages/dsh-invest-market/     行情页子插件(全球/指数/脉搏/分时/排行/热点/资讯;消费 dataset)
+packages/dsh-invest-me/         「我的」收口页 —— 条目列表 + 二级页,边缘/支持/低频功能由插件注入
+packages/dsh-invest-ai/         Token Plan(登录、模型清单、余额与充值;登录态模型进宿主选择器)
+packages/dsh-invest-canvas/     投资逻辑画布(多画布、自由卡片、因果连线、按卡片订阅;只发 next)
 packages/dsh-invest-executor-context/  执行会话的「交易动态 + 动作」页签(只注册页签,不改核心)
 packages/dsh-invest-schedule/      自动化任务:宿主存储上的定时处理器(executor tick / 预警 / 复盘 / 事件),
                                   入口在「我的」,不新建对话
 packages/core/                  executor 内核包组(executor / clock / loop;private,从 src/index.ts 直接导出)
-packages/session/               executor 会话包组(format / persistence / persistence-jsonl / session / projection / title)
-packages/client/                executor 浏览器半包组(session-ui / action-ui / ticket)
+packages/session/               executor 会话包组(format / persistence / persistence-jsonl / persistence-sqlite / session / projection / title)
+packages/client/                executor 浏览器半包组(session-ui / action-ui / ticket / executor-ui / ui-primitives)
 packages/api/                   executor host 读取面包组(bridge / api)
 integrations/              ★ 应用插件:外部数据源 / 交易所接入,只依赖核心的服务面
-  ├─ dsh-invest-provider-binance/          Binance 行情 / 执行器 / 交易所适配器 / 湖驱动 / 图表 provider
-  ├─ dsh-invest-provider-ccxt/             CCXT 全部交易所(curated 6 个 + 运行时发现 98 个长尾;venue id 一律 `ccxt.<上游 id>`,如 `ccxt.polymarket`)
-  ├─ dsh-invest-provider-polymarket/       Polymarket 预测市场(事件合约;目录 / 概率 K 线 / 快照 / 简况,只读)
-  ├─ dsh-invest-provider-tencent-finance/  腾讯 A 股 / 指数 K 线
-  ├─ dsh-invest-provider-eastmoney/        东方财富场内 ETF(目录 + 前复权 K 线)
-  ├─ dsh-invest-provider-sse/              上交所 ETF(目录 + 日线;周/月由日线聚合)
-  ├─ dsh-invest-provider-szse/             深交所 ETF(目录 + 日线;周/月由日线聚合)
-  ├─ dsh-invest-provider-longbridge/       长桥(行情 + 交易执行器)
-  ├─ dsh-invest-provider-fmp/              FMP 美股 EOD(需 API Key;目录两级降级;周/月由日线聚合)
-  ├─ dsh-invest-provider-cninfo/           巨潮资讯公告(详情面板的 announcements section)
-  ├─ dsh-invest-provider-ths/              同花顺热榜 + 北向 + 涨停揭秘(dataset `ths:hot-list` / `ths:northbound` / `ths:limit-up`)
-  ├─ dsh-invest-provider-sina/             新浪全球行情快照(dataset `sina:global`)
-  ├─ dsh-invest-provider-coindesk/         CoinDesk 通用加密资讯(RSS)
-  ├─ dsh-invest-provider-theblock/         The Block 加密资讯(RSS)
-  ├─ dsh-invest-provider-coingecko/        CoinGecko 币种资料(公共 API)
-  ├─ dsh-invest-provider-lixinger/         理杏仁指数/个股/基金(cn·hk·us)多面 dataset:估值/成分/K 线/信息、财务/资料/分红/股本/质押/公告、净值(dataset;Token 走 providerConfig)
-  ├─ dsh-invest-provider-viben/            Viben 社区接入(首页关注/发现/推荐/热榜;默认连线上部署,匿名可读)
-  └─ dsh-invest-provider-infoway/          Infoway 全球多市场(美股/港股/A 股/日股/印股/韩股/台股/加密/外汇;九个 venue,目录 + K 线 + 盘口,需 API Key)
-apps/                      ★ 应用:开箱即用的组合包与命令行
-  ├─ dsh-invest-workbench/ 开箱装:内核 + 首页 + 行情 + 自选 + 资产 + Pine 指标引擎 + 二十个 provider。
-  │                        **没有运行期代码**,
-  │                        全部内容是 cordis.patch.yml 与 dependencies;
+  ├─ 每个 provider 一个包,目录名就是供应方(binance / ccxt / tencent-finance /
+  │  eastmoney / lixinger / fmp / yahoo / polymarket …);完整清单看 `ls integrations/`
+  │  与 docs/architecture/22-data-coverage-roadmap.md
+  └─ 每个包经 `ctx.invest.provideVenues(manifest)` 接入;字段/签名/频道拼法留在包内
+apps/                      ★ 应用:开箱即用的组合包、命令行与文档站
+  ├─ dsh-invest-workbench/ 开箱装:内核 + 首页 + 行情 + 自选 + 资产 + 我的 + AI +
+  │                        Pine + schedule + executor-context 与各内置 provider。
+  │                        **没有运行期代码**,全部内容是 cordis.patch.yml 与 dependencies;
   │                        改法(行 ↔ 依赖双向一致、发布顺序)见该包 README
-  └─ dsh-invest-cli/       命令行(bin 只有 `dsh-invest`;对核心只有类型依赖):
-                           连上运行中的宿主或自起一个,把动作注册表投影成命令。
-                           `bin/` 是构建产物、不进版本库,发布时要先 build
-references/                8 个参照项目的 symlink(只读)
+  ├─ dsh-invest-cli/       命令行(bin 只有 `dsh-invest`;对核心只有类型依赖):
+  │                        连上运行中的宿主或自起一个,把动作注册表投影成命令。
+  │                        `bin/` 是构建产物、不进版本库,发布时要先 build
+  └─ docs/                 公开文档站(dsh-invest-docs,Blume + Astro)
+e2e/                      Playwright 用例与截图产物
+scripts/                  根级脚本:e2e、release、skill 引用检查
+references/                19 个参照项目的 symlink(只读)
 ```
 
 **包管理器是 pnpm**(版本由根 `package.json` 的 `packageManager: pnpm@11.8.0` 钉住,
@@ -117,24 +113,25 @@ CI 的 `pnpm/action-setup` 从那里读)。与 npm workspaces 的两处实际差
   自己声明过的依赖。所以在某个包里的 import,必须在**那个包的** package.json 里有
   对应声明 —— 哪怕根目录"恰好也有"。
 - **依赖的安装脚本默认不执行**(供应链保护)。需要跑脚本的依赖要显式列进
-  `pnpm-workspace.yaml` 的 `allowBuilds`(现在只有 esbuild)。
+  `pnpm-workspace.yaml` 的 `allowBuilds`(现在只有 esbuild 是 `true`,`bufferutil` 与
+  `ccxt` 显式关)。
 
 **微内核的判据**:核心里出现某个交易所的**协议知识**(字段名、签名、频道拼法)就是缺陷。
 一个交易所的全部实现应该落在 `integrations/dsh-invest-provider-*` 里,通过
 `ctx.invest.provideVenues(manifest)` 接入 —— catalog / history / lake / snapshot /
 detail / execution 都是同一份 manifest 的切面;图表侧另走 `ctx.invest.charts`
-(浏览器直连 provider + 周期表)与 `ctx.invest.chart` 的 15 个接缝
+(浏览器直连 provider + 周期表)与 `ctx.invest.chart` 的 14 个注册方法
 (面板/动作/图标/画法/状态/标记……),插件**不必 value-import Vela 的注册面**
 (pine 仍会打包 Vela 的模型类型用于 `stableSeriesId`,但从不调 `register*`),
 见 `docs/architecture/06-plugin-contract.md` §6.5。
-核心只认识契约与空表 —— `BUILTIN_PROVIDERS` / `VENUES` / `VENUE_STREAMS` 都是空的。
+核心只认识契约与空表 —— `BUILTIN_PROVIDERS` / `VENUES` 都是空的。
 
 两条**不要碰**的约束:
 
 1. **npm 包名 `dsh-invest` 不变**。它同时是客户端模块加载器 id、host 路由前缀、
    profile 行 id、locale 命名空间——改它会让已装用户静默失效。搬目录不影响它。
-2. **核心包内的构建工具链暂不上提**到根目录。等第二个子插件落地时再抽并参数化;
-   现在提前抽只会得到一份没有第二个消费者的抽象。
+2. **构建工具链留在各包**。核心、执行器包组与 provider 包各自持有 `scripts/` 与构建
+   配置,根只做转发;抽公共构建工具要等确有第三个消费者时再立项。
 
 ## 新 provider 的准入（2026-11-28）
 
@@ -154,7 +151,7 @@ detail / execution 都是同一份 manifest 的切面;图表侧另走 `ctx.inves
 ## 布局(核心包内)
 
 ```
-src/index.ts              host 半入口:只读路由 + apply
+src/index.ts              host 半入口:路由注册 + apply
 src/generated/http-route-index.ts  构建期生成的路由清单(404 与 ROUTE_INDEX；
                           真源是 scripts/http-routes.mjs，漏项构建失败)
 src/config.ts             host 半的入口配置 schema(volatile 偏好 + 非 volatile 观测开关)
@@ -163,7 +160,7 @@ src/shared/settings.ts    数据源/代理设置的纯模型(normalizeSettings,�
 src/shared/stages.ts      投资全生命周期领域模型(双语,双半共享)
 src/shared/nav.ts         一级导航偏好的纯模型(校验/合并,fail open 规则)
 src/shared/locale.ts      语言 id、双语文案类型与解析
-src/client/index.ts       浏览器半入口:注册 tab + 接语言与设置
+src/client/index.ts       浏览器半入口:注册 tab、左栏面板与语言/设置接线
 src/client/constants.ts   命名空间常量(打断循环 import)
 src/client/types.ts       宿主契约的结构重述(纯类型)
 src/client/services.ts    宿主服务面的读取与形状再证 + 二次挂载守卫
@@ -172,13 +169,14 @@ src/client/settings.ts    偏好 store(同步、乐观回显、回滚)
 src/client/locale-source.ts  语言面的可观察持有者(服务会晚到)
 src/client/i18nZh.ts      中文界面字典(key 集合真源)
 src/client/i18nEn.ts      英文界面字典(奇偶性由类型强制)
+src/client/i18n.ts        字典合并(核心 + 三块执行会话 UI)与占位符插值
 src/client/styles.ts      作用域化样式表(容器查询)
 src/client/components/    界面组件
 locale/*.json             插件展示元数据(插件管理页读它)
 scripts/                  构建、产物验证、打包验证、开发脚本
 tests/                    vitest:host(node)/ client(jsdom)两个项目
 
-# ── M0–M2 新增:数据基础架构与窗口管理器 ──────────────────────────────
+# ── M0–M2:数据基础架构与窗口管理器 ──────────────────────────────
 src/shared/market/        契约层:标识模型 / 时间轴 / 读取结果 / 覆盖判定 / wire 类型
 src/shared/registry.ts    通用注册表(同 id 抛错 / disposer 身份检查 / 通知逐 listener 隔离)
 src/shared/errors.ts      describeError(此前被复制了四份)
@@ -186,16 +184,35 @@ src/shared/log.ts         logger 结构探测、console 后备、脱敏与 %s �
 src/shared/observability.ts  观测层配置模型 / 事件与快照类型(非 volatile 字段)
 src/host/observability/   有界 JSONL sink、内存环、可选 OTLP、client.log 落盘
 src/host/storage/         存储:声明与校验 / 门面三态 / 记录键编码 / 加载期往返自检
-src/host/providers/       数据源:provider 契约 / 严格 CSV / user-file / 注册表
+src/host/providers/       M0 的数据源契约(严格 CSV / user-file / 注册表);只剩自己的测试引用
 src/host/settings/        settings.json 存储(原子写) + 按工作区的运行时(设置/行情/更新)
 src/host/update/          经 ctx.pluginManager 检查 bundle 更新(按发布通道挑版本、24h 缓存可 force),失败折成可读结果
-src/host/charts/          图库:slug 规则 / charts/index.json / 迁移 / ChartsStore
+src/host/charts/          图库:slug 规则 / charts/index.json / ChartsStore
 src/host/cloud/           云端布局的**接口面**(v1 不实现,`/charts/explore` 回 503)
 src/host/feed/proxy.ts    出站 HTTP 代理(CONNECT 隧道;只支持 http://)
-src/host/feed/bars-cache.ts  行情落盘缓存:`cache/bars.sqlite` 行存,主键
+src/host/feed/bars-cache.ts  行情落盘缓存:`$DSH_HOME/invest/cache/bars.sqlite` 行存,主键
                           `(symbol,source,tf,t)`、滚动上限 20k 根;上游失败时回退带
                           `stale`;NAV 的 mark 也从这里取
-src/host/service/         服务层:选源 + as-of 缓存 + 单飞 + 回声校验
+src/host/service/         M0 的服务层(选源 + as-of 缓存 + 单飞);只剩自己的测试引用
+
+# ── M3 起:服务面与数据面 ────────────────────────────────────────
+src/shared/invest/        manifest 契约(venue / dataset / scene 的 wire)与 EgressPort
+src/host/invest/          ctx.invest 注册面:hub / router / datasets / scenes / 执行
+src/host/feed/            行情热缓存、上游路由、实时订阅与落盘旁路
+src/host/lake/            行情湖:下载意图 / 订阅 / 回填 / 覆盖
+src/host/catalog/         标的目录(slot = venue × market,SQLite 代)
+src/host/detail/          标的详情(manifest 的 detail 切面合并)
+src/host/trading/         执行器、实时 K 线落盘、交易日志
+src/host/actions/         agent 动作注册表与 invest_action 工具
+src/host/mux/             唯一 WS 的订阅复用与推送
+src/host/watchlist/       自选存储与报价缓存
+src/host/schedule/        定时处理器(executor tick / 预警 / 复盘 / 事件)
+src/host/onboarding/      引导与投资画像
+src/host/quotes/          报价
+src/host/sources/         数据源清单
+src/host/channel/         页面动作通道
+src/host/browser/         浏览器探测
+src/client/chart/         主图、详情 K 线、权益曲线与 Vela 接缝
 src/client/invest/        插件宿主(scope / service / geometry / window-layer / nav 注册表与几何)
 src/client/nav-storage.ts 导航偏好的 localStorage(键 dsh-invest:nav:v1;读/写/不可用三态)
 src/client/charts-api.ts  图库 HTTP 客户端(与 chart-page 的按 slug 文档客户端分开)
@@ -231,8 +248,10 @@ cordis 的静态 `inject` 只有「必需」一种语义:声明了就**必须等
 在任何部署里都一定在」:
 
 - **静态 `inject`**:只有 `slots`。这样 `ctx.slots` 是合法属性访问。
-- **动态 `ctx.inject(deps, cb)`**:`sidebarRightTabs`、`locale`、`configForms`。
+- **动态 `ctx.inject(deps, cb)`**:`sidebarRightTabs`、`locale`、`configForms`、
+  `uiWorkspace`、`pluginNavigation`、`connection`、`conversation`、`sessions` 等。
   它们在回调里**再证一次形状**(`src/client/services.ts`),证不过就当没有这个能力。
+  当前调用点以 `src/client/index.ts` 的 `ctx.inject` 为准。
 
 ⚠️ **两个同名但无关的 `inject`,别混**(2026-10 核实):
 `package.json` 的 `dsh.client.inject` 是**包名依赖边**,而且**只是信息性的** ——
@@ -283,10 +302,12 @@ client-plugin runner 会为**每一次**注册强制分配新的 shadowing prior
 `options.id` 或 `options.key` 命中都算。它在**这些地方**调用:
 
 1. `apply` 开头(挡住同页重复挂载);
-2. `shell.overlay` 的注入回调**内部**(窗口层,席位 `dsh-invest.windows`);
+2. `shell.overlay` 的注入回调**内部**(窗口层、详情覆盖层与 toast host,席位分别
+   `dsh-invest.windows` / detail / toast);
 3. `sidebarRightTabs` 的注入回调**内部**(挡住「apply 时账本还空、之后别的挂载先注册了」的竞态窗口);
 4. 左栏全局面板的两席(`main` / `sidebar.panellist`),按席补缺 —— 偏好可以被在线关掉
-   再打开,重挂时只该补缺的那一席。
+   再打开,重挂时只该补缺的那一席;
+5. 右键菜单与插件页各行(`link-menu.ts` / `plugin-page.tsx`),按 key 逐条补缺。
 
 **tab 类型是另一条账本**,由 `tabTypeSeated` 探 `tabs.entries()`。它不能靠上面那条判据:
 类型坐在宿主的 `SidebarRightTabRegistry.ids` 里,而正文席位 `sidebar.right.pane.tab` 是
@@ -311,8 +332,8 @@ keyed 会话席位 —— 声明塌掉时席位条目整批消失、类型却留
 
 - **执行会话三块 UI 有自己的字典**:`packages/client/dsh-invest-executor-{session-ui,ticket,action-ui}`
   各持 `src/i18nZh.ts` / `i18nEn.ts`(key 一律以 `executor.` 开头)。它们不是独立的 Cordis
-  插件,没有自己的 locale 注入点,所以核心在 `face.register` 时把三份字典并进 `dsh-invest`
-  命名空间(见 `src/client/index.ts` 的 `REGISTERED_DICT_*`),再把同一个 `t` 逐层下传。
+  插件,没有自己的 locale 注入点,所以核心在 i18n 层把三份字典并进 `dsh-invest`
+  命名空间(见 `src/client/i18n.ts` 的 `DICT_ZH` / `DICT_EN`),再把同一个 `t` 逐层下传。
   `translatorFor('zh'|'en')` 只用于测试与缺省降级;生产路径禁止绕过 `t` 直接取字典。
   `back` / `retry` 这类跨功能词走宿主的 `common` 命名空间(查找链会自动落到它);
   离线回退在 `i18nZh/En.ts` 的 `COMMON_*` 里留一份副本,不并进注册字典。
@@ -358,7 +379,7 @@ keyed 会话席位 —— 声明塌掉时席位条目整批消失、类型却留
 - **核心的新代码不写 `console.*`**,走 `ctx.logger`(经 `src/shared/log.ts` 的结构探测;
   服务缺席时它自动退回 console)。`tests/build/logging.spec.ts` 守住这条,白名单只有
   `shared/log.ts`、`client/diagnostics.ts`、`client/components/error-boundary.tsx`、
-  `client/styles.ts` 四个应急出口。
+  `client/executor-session-boundary.tsx`、`client/styles.ts` 五个应急出口。
 - **名字就是命名空间**:核心 `dsh-invest` / `dsh-invest/<area>`,子插件与 Provider 用
   `dsh-invest-<package>`。host exporter 只收 `dsh-invest*` 前缀 —— 别的插件的日志不会
   被抄进本插件的文件。
@@ -429,7 +450,7 @@ keyed 会话席位 —— 声明塌掉时席位条目整批消失、类型却留
 
 ## 引用参照项目的纪律（**因两次同类错误而立**）
 
-`references/` 下的八个项目是我们的设计依据。**但"依据"必须能被追溯**，否则它会变成一种
+`references/` 下的十九个项目是我们的设计依据。**但"依据"必须能被追溯**，否则它会变成一种
 看起来很权威的虚构。我连续犯过两次同一类错误，所以把它写成规矩：
 
 | # | 错误 | 真相 |
@@ -502,15 +523,17 @@ ticket 进 `.scratch/<feature>/issues/`。见 `docs/agents/issue-tracker.md`。
 以下不能在实现功能和 commit 时做（实现时只能测对应的实现，不允许跑全量检查），只能在 commit 后要 push 到 github 前做。
 
 ```bash
-pnpm run check:all   # pine 构建 → 核心 check:all(含 build/typecheck/verify/verify:plugin/test)→ pine check:all
+pnpm run check:all   # build:all → 核心与各包 check:all → check:skill / check:ui-primitives / release:order / release:test
 ```
 
-根 `check:all` 是 CI 用的那条链;核心包的 `prepublishOnly` 仍只跑**核心自己**的
-`check:all`("先 pine"只是为了核心的跨包 verify 能看到 pine 产物)。
+根 `check:all` 是 CI 用的那条链,覆盖根 `package.json` 里列出的全部包;核心包的
+`prepublishOnly` 仍只跑**核心自己**的 `check:all`。
 
-`check:all` 末尾还有两环:`pnpm run release:order` 与 `pnpm run release:test`
-(都在 `scripts/release/`)。前者按 **npm 安装时会解析的段**算出「谁必须先上 registry」,
-顺带守住「包间依赖一律 `workspace:`」;后者用 node 自带的 test runner 钉住它的判据。
+`check:all` 末尾还有四道闸:`pnpm run check:skill`(skill 引用的文件都在)、
+`pnpm run check:ui-primitives`、`pnpm run release:order` 与 `pnpm run release:test`
+(后两个都在 `scripts/release/`)。`release:order` 按 **npm 安装时会解析的段**算出
+「谁必须先上 registry」,顺带守住「包间依赖一律 `workspace:`」;`release:test` 用 node
+自带的 test runner 钉住它的判据。
 
 要真发版时走同一条链的另外三步(`pack` → `verify-installed` → `publish`),
 三步都要带 `--channel`;规则见上面的「双通道发布」。
