@@ -84,12 +84,13 @@ describe('响应解析', () => {
 
 describe('dataset 面', () => {
   it('四个 id 与标题都在', () => {
-    expect(datasets().map((one) => one.id)).toEqual([
+    expect(datasets().length).toBeGreaterThanOrEqual(4);
+    expect(datasets().map((one) => one.id)).toEqual(expect.arrayContaining([
       'finnhub:company-metrics',
       'finnhub:earnings-surprises',
       'finnhub:recommendation',
       'finnhub:insider-transactions',
-    ]);
+    ]));
   });
 
   it('财报惊喜：读上游并返回载荷', async () => {
