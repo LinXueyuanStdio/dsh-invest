@@ -18,6 +18,7 @@ import {
 } from '../src/host/datasets.ts';
 import {
   CONVERTIBLES_DEFAULT_LIMIT,
+  SINA_A_SHARE_MOVERS_DATASET,
   SINA_CONVERTIBLES_DATASET,
   SINA_CONVERTIBLES_URL,
   SINA_ETF_QUOTES_DATASET,
@@ -358,6 +359,46 @@ describe('convertibles', () => {
   });
 });
 
+/** 2026-12-01 实抓的一行（截取数值字段）。 */
+const ASHARE_ROW = {
+  symbol: 'bj920505', code: '920505', name: '九菱科技',
+  trade: '28.280', pricechange: 6.52, changepercent: 29.963,
+  open: '21.280', high: '28.280', low: '20.940',
+  volume: 4414879, amount: 111402715, ticktime: '15:30:00',
+};
+
+describe('a-share movers', () => {
+  it('两个方向各一次请求，node=hs_a', async () => {
+    const egress = port(() => ({ body: [ASHARE_ROW] }));
+    const dataset = sinaDatasets({ fetch: egress.fetchJson })
+      .find((one) => one.id === SINA_A_SHARE_MOVERS_DATASET)!;
+    const payload = await dataset.read({
+      params: { limit: 100 }, port: egress.port, signal: new AbortController().signal,
+    }) as { rows: Array<Record<string, unknown>>; losers: Array<Record<string, unknown>> };
+    expect(payload.rows[0]).toMatchObject({ code: '920505', name: '九菱科技', price: 28.28, changePct: 29.963 });
+    expect(payload.losers).toHaveLength(1);
+    expect(egress.calls).toHaveLength(2);
+    expect(egress.calls[0]!.url).toContain('asc=0&node=hs_a');
+    expect(egress.calls[1]!.url).toContain('asc=1&node=hs_a');
+  });
+
+  it('一边失败只进 unavailable，另一边照常', async () => {
+    let call = 0;
+    const egress = port(() => {
+      call += 1;
+      return call === 1 ? { status: 500, body: {} } : { body: [ASHARE_ROW] };
+    });
+    const dataset = sinaDatasets({ fetch: egress.fetchJson })
+      .find((one) => one.id === SINA_A_SHARE_MOVERS_DATASET)!;
+    const payload = await dataset.read({
+      params: {}, port: egress.port, signal: new AbortController().signal,
+    }) as { rows: unknown[]; losers: unknown[]; unavailable?: string[] };
+    expect(payload.rows).toEqual([]);
+    expect(payload.losers).toHaveLength(1);
+    expect(payload.unavailable).toEqual(['rows']);
+  });
+});
+
 describe('dataset', () => {
   it('sinaDatasets() 含五个新 id，顺序与轮询下限固定', () => {
     const datasets = sinaDatasets();
@@ -370,6 +411,7 @@ describe('dataset', () => {
       SINA_METALS_DATASET,
       SINA_CONVERTIBLES_DATASET,
       SINA_ETF_QUOTES_DATASET,
+      SINA_A_SHARE_MOVERS_DATASET,
       'sina:index-constituents',
       'sina:option-chain',
     ]);

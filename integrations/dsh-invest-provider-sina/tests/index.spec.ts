@@ -31,6 +31,7 @@ describe('apply', () => {
       'sina:metals',
       'sina:convertibles',
       'sina:etf-quotes',
+      'sina:a-share-movers',
       'sina:index-constituents',
       'sina:option-chain',
     ]);
@@ -62,6 +63,8 @@ describe('apply 场景自荐', () => {  it('核心有 provideSceneBinding 时绑
       { scene: 'home:ranking:eastmoney.etf-amount', sceneVersion: 1, source: 'sina:etf-quotes', plugin: name },
       { scene: 'home:ranking:eastmoney.etf-gainers', sceneVersion: 1, source: 'sina:etf-quotes', plugin: name },
       { scene: 'home:ranking:eastmoney.etf-losers', sceneVersion: 1, source: 'sina:etf-quotes', plugin: name },
+      { scene: 'home:ranking:eastmoney.a-share-gainers', sceneVersion: 1, source: 'sina:a-share-movers', plugin: name },
+      { scene: 'home:ranking:eastmoney.a-share-losers', sceneVersion: 1, source: 'sina:a-share-movers', plugin: name },
     ]);
   });
 });

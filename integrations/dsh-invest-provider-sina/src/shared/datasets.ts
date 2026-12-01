@@ -269,6 +269,9 @@ export const SINA_LIST_URL =
 /** 旧名；可转债的调用点与测试还在用。 */
 export const SINA_CONVERTIBLES_URL = SINA_LIST_URL;
 
+/** 首页 A 股涨跌两榜。 */
+export const SINA_A_SHARE_MOVERS_DATASET = 'sina:a-share-movers';
+
 /** 可转债缺省条数。 */
 export const CONVERTIBLES_DEFAULT_LIMIT = 20;
 
