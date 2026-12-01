@@ -15,6 +15,12 @@ export interface FilterCandidate {
   readonly amount?: number;
   readonly code?: string;
   readonly name?: string;
+  readonly market?: string;
+  readonly base?: string;
+  readonly quote?: string;
+  readonly status?: string;
+  readonly assetClass?: string;
+  readonly type?: string;
 }
 
 type Value = number | string | boolean | undefined;
@@ -33,7 +39,10 @@ type Token =
 /** 词法错误。 */
 export class FilterError extends Error {}
 
-const FIELDS = new Set(['price', 'pct', 'amount', 'code', 'name']);
+const FIELDS = new Set([
+  'price', 'pct', 'amount', 'code', 'name',
+  'market', 'base', 'quote', 'status', 'assetClass', 'type',
+]);
 const NUMBER = /^\d+(?:\.\d+)?(?:e[+-]?\d+)?/i;
 
 /** 把表达式切成 token。 */

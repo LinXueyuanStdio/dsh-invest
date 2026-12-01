@@ -42,13 +42,22 @@ export interface DynamicModelInfo {
   readonly name: string;
 }
 
-/** 一个候选（真实行情）。 */
+/** 一个候选（真实行情 + 目录字段）。 */
 export interface DynamicCandidate {
   readonly instrumentId: string;
   /** 目录里的行情来源；给了就不从 instrumentId 前缀推。 */
   readonly provider?: string;
+  /** 规范市场键；同一 venue 的现货与永续可能共用 ticker。 */
+  readonly market?: string;
   readonly code?: string;
   readonly name?: string;
+  readonly base?: string;
+  readonly quote?: string;
+  /** 目录里的交易状态；`rules` 模式可以按它筛。 */
+  readonly status?: string;
+  /** 目录里的资产类别；`rules` 模式可以按它筛。 */
+  readonly assetClass?: string;
+  readonly type?: string;
   readonly price?: number;
   readonly pct?: number;
   readonly amount?: number;
@@ -192,6 +201,11 @@ export function scopeFor(req: DynamicRequestLike, sessions: SessionsLike | undef
   return { kind: 'workspace', workspace: cwd };
 }
 
+/** 非空字符串字段；其它形状一律当没给。 */
+function textOf(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
+}
+
 /** 校验动态 group 输入。 */
 function normalizeInput(raw: unknown, allowed: readonly string[]): { input: DynamicRunInput } | { error: string } {
   if (typeof raw !== 'object' || raw === null) return { error: '请求体必须是对象' };
@@ -218,16 +232,34 @@ function normalizeInput(raw: unknown, allowed: readonly string[]): { input: Dyna
     return { error: 'intervalSec 必须在 60 秒到 30 天之间' };
   }
   if (!Array.isArray(body.candidates)) return { error: 'candidates 必须是数组' };
+  /** 同一个 instrumentId 只接受一次；规则模式不会再落成两条同 id 的 membership。 */
+  const seen = new Set<string>();
   const candidates = body.candidates.flatMap((entry): DynamicCandidate[] => {
     if (typeof entry !== 'object' || entry === null) return [];
     const item = entry as Record<string, unknown>;
-    const instrumentId = typeof item.instrumentId === 'string' ? item.instrumentId.trim() : '';
-    if (instrumentId === '') return [];
+    const instrumentId = textOf(item.instrumentId) ?? '';
+    if (instrumentId === '' || seen.has(instrumentId)) return [];
+    seen.add(instrumentId);
+    const provider = textOf(item.provider);
+    const market = textOf(item.market);
+    const code = textOf(item.code);
+    const name = textOf(item.name);
+    const base = textOf(item.base);
+    const quote = textOf(item.quote);
+    const status = textOf(item.status);
+    const assetClass = textOf(item.assetClass);
+    const type = textOf(item.type);
     return [{
       instrumentId,
-      ...(typeof item.provider === 'string' && item.provider.trim() !== '' ? { provider: item.provider.trim() } : {}),
-      ...(typeof item.code === 'string' ? { code: item.code } : {}),
-      ...(typeof item.name === 'string' ? { name: item.name } : {}),
+      ...(provider === undefined ? {} : { provider }),
+      ...(market === undefined ? {} : { market }),
+      ...(code === undefined ? {} : { code }),
+      ...(name === undefined ? {} : { name }),
+      ...(base === undefined ? {} : { base }),
+      ...(quote === undefined ? {} : { quote }),
+      ...(status === undefined ? {} : { status }),
+      ...(assetClass === undefined ? {} : { assetClass }),
+      ...(type === undefined ? {} : { type }),
       ...(typeof item.price === 'number' && Number.isFinite(item.price) ? { price: item.price } : {}),
       ...(typeof item.pct === 'number' && Number.isFinite(item.pct) ? { pct: item.pct } : {}),
       ...(typeof item.amount === 'number' && Number.isFinite(item.amount) ? { amount: item.amount } : {}),
@@ -337,15 +369,17 @@ export async function runSelection(
     id: candidate.instrumentId,
     code: candidate.code,
     name: candidate.name,
+    market: candidate.market,
     price: candidate.price,
     pct: candidate.pct,
     amount: candidate.amount,
   }));
   const system = [
     'You are a watchlist screener. Choose ONE strategy in the same JSON response.',
-    'Use "rules" when the user query is a deterministic condition over fields price, pct, amount, code, name; then provide a restricted filter expression.',
+    'Use "rules" when the user query is a deterministic condition over fields price, pct, amount, code, name, market, base, quote, status, assetClass, type; then provide a restricted filter expression.',
     'Use "model" when the query needs semantic judgement over the candidate list; then provide symbols.',
     'Filter grammar: comparisons > >= < <= == !=, logical && || !, parentheses, number/string literals. No functions, property access or assignment.',
+    'status is one of trading, halted, delisted, unknown; assetClass examples: crypto, equity, etf, index, future, fx.',
     'Never invent a symbol. For strategy "model", pick only from CANDIDATES.',
     'Return strictly JSON: {"name":"short group name","strategy":"rules"|"model","filter":"pct > 2 && amount > 50000000","prompt":"refined screening prompt for model strategy","symbols":["<instrumentId>"],"reason":"short rationale"}.',
     'Omit filter for model or symbols for rules if unused. Name must be concise (2-8 words) in the user language.',
@@ -413,16 +447,19 @@ export function replaceGroupItems(
   now: number,
   providerOf?: ReadonlyMap<string, string>,
   tickerOf?: ReadonlyMap<string, string>,
+  marketOf?: ReadonlyMap<string, string>,
 ): WatchlistItem[] {
   const kept = document.items.filter((item) => item.groupId !== groupId);
   const added: WatchlistItem[] = instrumentIds.map((instrumentId, index) => {
     const colon = instrumentId.indexOf(':');
     const provider = providerOf?.get(instrumentId) ?? (colon > 0 ? instrumentId.slice(0, colon).trim() : '');
+    const market = marketOf?.get(instrumentId);
     return {
       id: `m-dyn-${now.toString(36)}-${index}`,
       instrumentId: instrumentId as never,
       ...(provider === '' ? {} : { provider }),
       ...(tickerOf?.get(instrumentId) === undefined ? {} : { ticker: tickerOf.get(instrumentId) }),
+      ...(market === undefined || market === '' ? {} : { market }),
       groupId,
       order: index,
       addedAt: now,
@@ -554,7 +591,9 @@ export async function runDynamic(
         : baseDocument.groups.map((group) => group.id === groupId ? completed : group);
       const tickerById = new Map(input.candidates.flatMap((candidate) =>
         candidate.code === undefined ? [] : [[candidate.instrumentId, candidate.code] as const]));
-      const items = replaceGroupItems(baseDocument, groupId, selection.instruments, Date.now(), providerById, tickerById);
+      const marketById = new Map(input.candidates.flatMap((candidate) =>
+        candidate.market === undefined ? [] : [[candidate.instrumentId, candidate.market] as const]));
+      const items = replaceGroupItems(baseDocument, groupId, selection.instruments, Date.now(), providerById, tickerById, marketById);
       const commit = await deps.service.commit(scope, [{
         kind: 'patch',
         patch: { groups, items },
