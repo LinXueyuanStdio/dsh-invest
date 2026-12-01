@@ -260,6 +260,13 @@ export function apply(ctx: HostCtx): void {
             source: 'eastmoney:etf-quotes',
             plugin: name,
           });
+          // 首页「全球指数」榜原源是新浪，东财是第二家（同一套九个 id）。
+          const worldHomeDispose = invest.provideSceneBinding!({
+            scene: 'home:ranking:sina.world-indices',
+            sceneVersion: 1,
+            source: 'eastmoney:world-indices',
+            plugin: name,
+          });
           /*
            * 首页可转债三条榜的源是新浪（`sina:convertibles`）；东财是第二家。
            * 场景 id 里的 `sina` 是原榜名，不改。
@@ -280,6 +287,7 @@ export function apply(ctx: HostCtx): void {
             if (typeof convertibleDispose === 'function') convertibleDispose();
             if (typeof worldDispose === 'function') worldDispose();
             if (typeof etfDispose === 'function') etfDispose();
+            if (typeof worldHomeDispose === 'function') worldHomeDispose();
             for (const dispose of convertibleHomeDispose) {
               if (typeof dispose === 'function') dispose();
             }

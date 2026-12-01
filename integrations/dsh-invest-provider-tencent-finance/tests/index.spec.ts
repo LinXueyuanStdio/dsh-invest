@@ -16,6 +16,7 @@ afterEach(() => {
 function host() {
   const manifests: VenueManifest[] = [];
   const datasets: DatasetProvider[] = [];
+  const bindings: Array<{ scene: string; sceneVersion: number; source: string }> = [];
   const disposers: Array<() => void> = [];
   const ctx = {
     effect(callback: () => (() => void) | void) {
@@ -31,9 +32,13 @@ function host() {
         datasets.push(...batch);
         return () => { datasets.splice(0, datasets.length); };
       },
+      provideSceneBinding(binding: { scene: string; sceneVersion: number; source: string }) {
+        bindings.push(binding);
+        return () => {};
+      },
     },
   } as unknown as InvestHostCtx;
-  return { ctx, manifests, datasets, disposers };
+  return { ctx, manifests, datasets, bindings, disposers };
 }
 
 describe('apply', () => {
@@ -61,6 +66,19 @@ describe('apply', () => {
     for (const dispose of disposers) dispose();
     expect(manifests).toEqual([]);
     expect(datasets).toEqual([]);
+  });
+
+  it('自荐行情页与首页指数场景绑定', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { ctx, bindings } = host();
+    apply(ctx);
+    expect(bindings.map((one) => one.scene)).toEqual([
+      'market:a-share-indices',
+      'market:hk-quotes',
+      'market:us-quotes',
+      'home:ranking:eastmoney.index-quotes',
+    ]);
+    expect(bindings[3]!.source).toBe('tencent:index-quotes');
   });
 
   it('lake 切面造出 tencent/stock 驱动，caps 带交易日历', () => {
