@@ -368,34 +368,25 @@ const ASHARE_ROW = {
 };
 
 describe('a-share movers', () => {
-  it('两个方向各一次请求，node=hs_a', async () => {
+  it('一次请求拿涨幅榜，node=hs_a', async () => {
     const egress = port(() => ({ body: [ASHARE_ROW] }));
     const dataset = sinaDatasets({ fetch: egress.fetchJson })
       .find((one) => one.id === SINA_A_SHARE_MOVERS_DATASET)!;
     const payload = await dataset.read({
       params: { limit: 100 }, port: egress.port, signal: new AbortController().signal,
-    }) as { rows: Array<Record<string, unknown>>; losers: Array<Record<string, unknown>> };
-    expect(payload.rows[0]).toMatchObject({ code: '920505', name: '九菱科技', price: 28.28, changePct: 29.963 });
-    expect(payload.losers).toHaveLength(1);
-    expect(egress.calls).toHaveLength(2);
+    }) as { rows: Array<Record<string, unknown>> };
+    expect(payload.rows).toHaveLength(1);
+    expect(egress.calls).toHaveLength(1);
     expect(egress.calls[0]!.url).toContain('asc=0&node=hs_a');
-    expect(egress.calls[1]!.url).toContain('asc=1&node=hs_a');
   });
 
-  it('一边失败只进 unavailable，另一边照常', async () => {
-    let call = 0;
-    const egress = port(() => {
-      call += 1;
-      return call === 1 ? { status: 500, body: {} } : { body: [ASHARE_ROW] };
-    });
+  it('空表 / 结构不符 → upstream-error', async () => {
+    const egress = port(() => ({ body: [] }));
     const dataset = sinaDatasets({ fetch: egress.fetchJson })
       .find((one) => one.id === SINA_A_SHARE_MOVERS_DATASET)!;
-    const payload = await dataset.read({
+    await expect(dataset.read({
       params: {}, port: egress.port, signal: new AbortController().signal,
-    }) as { rows: unknown[]; losers: unknown[]; unavailable?: string[] };
-    expect(payload.rows).toEqual([]);
-    expect(payload.losers).toHaveLength(1);
-    expect(payload.unavailable).toEqual(['rows']);
+    })).rejects.toBeInstanceOf(DatasetError);
   });
 });
 

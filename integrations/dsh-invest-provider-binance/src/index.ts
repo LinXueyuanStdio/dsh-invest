@@ -331,8 +331,8 @@ export function apply(ctx: InvestHostCtx): void {
 
   if (typeof ctx.invest.provideSceneBinding === 'function') {
     ctx.effect(() => {
+      // 只接成交额榜：涨幅榜条目带市值列，Binance 没有市值。
       const disposers = [
-        'home:ranking:dsh-invest-home.crypto-gainers',
         'home:ranking:dsh-invest-home.crypto-volume',
       ].map((scene) => ctx.invest.provideSceneBinding!({
         scene,

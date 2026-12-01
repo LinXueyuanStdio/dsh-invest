@@ -13,8 +13,8 @@ import type { TushareTable } from './parse.ts';
 
 const DAY_MS = 86_400_000;
 
-/** 回退窗口：7 个自然日能跨过任何长假。 */
-const DEFAULT_DAYS = 7;
+/** 回退窗口：春节/国庆连休可以到 8–11 个自然日，14 天留够余量。 */
+const DEFAULT_DAYS = 14;
 
 /**
  * 取最近一张非空的日频表。

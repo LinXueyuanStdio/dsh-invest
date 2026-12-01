@@ -68,8 +68,11 @@ export function createMetalsDataset(options: HistoryOptions = {}): DatasetProvid
       if (spec === undefined) throw new InfowayError('not-covered', 'Infoway 没有 fx 市场。');
       const history = createInfowayHistory(spec, options);
       const to = now();
+      // 只给 to 会按「to 往前两个交易日跨度」裁窗口；周末/周一早晨会把周五那根挤掉。
+      const from = to - 7 * 86_400_000;
       const settled = await Promise.allSettled(METALS.map((one) => history.fetch({
         series: { venue: spec.id, family: 'fx', symbol: one.symbol, timeframe: '1d' },
+        from,
         to,
         limit: 2,
       }, ctx.port)));

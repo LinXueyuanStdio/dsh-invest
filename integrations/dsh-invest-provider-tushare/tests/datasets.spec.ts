@@ -165,6 +165,19 @@ describe('tushare datasets：载荷', () => {
     expect(port.calls[0]!.params['trade_date']).toBe('20261020');
   });
 
+  it('长假后仍能回退到节前最后一个交易日', async () => {
+    const port = routedPort({
+      top_list: (call) => call.params['trade_date'] === '20261009'
+        ? okEnvelope(['trade_date'], [['20261009']])
+        : { status: 200, body: { code: 0, msg: '', data: null } },
+    });
+    const payload = await read(port, TOP_LIST_DATASET, {}, {
+      now: () => Date.UTC(2026, 9, 20, 4),
+    }) as { rows: unknown[] };
+    expect(payload.rows).toHaveLength(1);
+    expect(port.calls).toHaveLength(12);
+  });
+
   it('龙虎榜缺省取最近一个交易日：今天的表为空就回退', async () => {
     const port = routedPort({
       top_list: (call) => call.params['trade_date'] === '20261020'
