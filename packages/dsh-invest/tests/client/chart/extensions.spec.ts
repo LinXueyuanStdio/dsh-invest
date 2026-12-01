@@ -209,6 +209,20 @@ describe('installVelaExtensions', () => {
     pine?.destroy?.();
   });
 
+  it('Pine 面板已经打开时,再看另一条指标的源码会直接换掉编辑器', () => {
+    installVelaExtensions();
+    applyCorePanels();
+    const legend = captured.legends[0];
+    const panel = captured.panels.find((p) => p.id === VELA_PANELS.pine)!;
+    const body = document.createElement('div');
+    panel.mount(fakeContext().ctx, body, {});
+
+    legend.run(fakeContext().ctx, { source: 'plot(12345)' });
+
+    expect(body.textContent).toContain('plot(12345)');
+    panel.destroy?.();
+  });
+
   it('回放六态:loading/paused/playing/finished/error 与重试/关闭', async () => {
     configureVelaReplay({ intervalMs: 1000, autoPlay: false });
     const { ctx, replay } = fakeContext();

@@ -226,9 +226,10 @@ function drawingsOfWorkspace(
 /**
  * 让画布上的脚本指标与文档一致:补缺、换源码、删掉文档里已经没有的。
  *
- * 身份用**标题**:直连 `chart.addIndicator` 的 handle id 是 Vela 自己发的,文档 id
- * 是宿主写的,两者从来对不上。标题相同、源码不同就是「同一个指标换了脚本」,要
- * 摘掉旧的再挂新的;只按标题去重会让宿主改过的脚本永远停在旧版本。
+ * 身份用**脚本列表里的下标**,不用标题:Vela 的 handle id 与文档 id 对不上,标题也
+ * 会被引擎改写(脚本 `indicator()` 的名字与 handle 的 title 可以不同),两者都做不了
+ * 稳定身份。脚本指标的顺序由页面自己落盘,宿主追加也保持同一顺序,所以下标才是
+ * 可靠的对账键。
  *
  * 跳过原生指标:它们由 workspace 的 native ledger 恢复,补一遍会多出一个。
  * @param target - 当前控制器。
@@ -243,19 +244,20 @@ async function applyDocumentStudies(
     && study.source !== undefined && study.source !== '');
   const current = (target.getState().studies ?? []).filter((study) =>
     study.nativeType === undefined || study.nativeType === '');
-  const byTitle = new Map(current.map((study) => [study.title, study]));
-  const wantedTitles = new Set(wanted.map((study) => study.title));
-  for (const study of current) {
-    if (!wantedTitles.has(study.title)) await target.removeStudy(study.id);
-  }
-  for (const study of wanted) {
-    const present = byTitle.get(study.title);
-    if (present === undefined) {
-      await target.addStudy(study);
+  const count = Math.max(current.length, wanted.length);
+  for (let index = 0; index < count; index += 1) {
+    const have = current[index];
+    const want = wanted[index];
+    if (want === undefined) {
+      await target.removeStudy(have!.id);
       continue;
     }
-    if (present.source === study.source) continue;
-    await target.updateStudySource(present.id, study.source);
+    if (have === undefined) {
+      await target.addStudy(want);
+      continue;
+    }
+    if (have.source === want.source) continue;
+    await target.updateStudySource(have.id, want.source);
   }
 }
 

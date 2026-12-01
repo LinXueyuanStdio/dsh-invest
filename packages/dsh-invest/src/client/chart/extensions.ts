@@ -380,6 +380,9 @@ async function addWatchlistSymbols(instrumentIds: readonly string[], groupId?: s
 /** 图例里「看源码」要先把源码交给 Pine 面板。 */
 let pendingPineSource: string | undefined;
 
+/** 已经打开的 Pine 面板。面板开着时「看源码」要直接换掉编辑器内容。 */
+let pineEditor: { setSource(source: string): void } | undefined;
+
 /** 一个元素。 */
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -791,7 +794,10 @@ export function installVelaExtensions(): void {
     tooltip: VELA_MESSAGES.indicatorSource,
     when: (indicator) => indicator.source !== undefined,
     run: (ctx, indicator) => {
-      pendingPineSource = indicator.source;
+      const source = indicator.source;
+      if (source === undefined) return;
+      if (pineEditor === undefined) pendingPineSource = source;
+      else pineEditor.setSource(source);
       ctx.togglePanel(VELA_PANELS.pine, true);
     },
   });
@@ -1430,6 +1436,14 @@ export function installVelaExtensions(): void {
       const editor = el('div', 'dsh-invest-ext-editor');
       editor.append(view.dom);
       const status = statusLine();
+      const editorHandle = {
+        setSource(source: string): void {
+          view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: source } });
+          status.dataset['kind'] = 'success';
+          status.textContent = copy('已载入指标源码。', 'Loaded indicator source.');
+        },
+      };
+      pineEditor = editorHandle;
 
       async function saveDraft(): Promise<void> {
         const store = bridgeOf();
@@ -1490,6 +1504,7 @@ export function installVelaExtensions(): void {
         onOpen: () => { view.focus(); },
         destroy: () => {
           if (saveTimer !== undefined) clearTimeout(saveTimer);
+          if (pineEditor === editorHandle) pineEditor = undefined;
           view.destroy();
         },
       };
