@@ -14,12 +14,15 @@
  *    不把「上次看到的值」换成一张错误卡；重试入口仍然在。
  * 5. **不自己轮询、不读 HTTP 取数**：数据只有推送；唯一的 HTTP 是缓存快照的
  *    读写（`dataset-cache`），它不参与上游调度。
+ * 6. **不可见就退订**：分类页被留在树上但不在视野里时（壳给的 context 为 false），
+ *    订阅拆掉、最后一帧留着；可见后重新订阅。隐藏页不跟着推帧重渲染。
  *
  * @module dsh-invest-market/client/use-dataset
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
+import { MarketVisibilityContext } from './visibility.ts';
 import {
   emptyCacheMarker,
   errorCacheMarker,
@@ -173,7 +176,8 @@ function seedOf<T>(
  * @param nonce - 外部刷新信号；变化时重新订阅。
  * @param cache - 缓存面；缺省不读写缓存（测试/没有宿主缓存时）。
  * @param options - `enabled: false` 时**不订阅、不读缓存**（模块被设置隐藏）；
- *   `scene: true` 表示 id 是场景，走 `data.scene`。
+ *   `visible: false` 时暂停订阅但保留画面（分类页不可见）；`scene: true` 表示
+ *   id 是场景，走 `data.scene`。
  * @returns 数据态 + `retry`。
  */
 export function useDataset<T>(
@@ -182,10 +186,13 @@ export function useDataset<T>(
   params?: Readonly<Record<string, unknown>>,
   nonce = 0,
   cache?: DatasetCache,
-  options: { readonly enabled?: boolean; readonly scene?: boolean } = {},
+  options: { readonly enabled?: boolean; readonly visible?: boolean; readonly scene?: boolean } = {},
 ): DatasetState<T> {
   const enabled = options.enabled !== false;
   const scene = options.scene === true;
+  const contextVisible = useContext(MarketVisibilityContext);
+  // 壳把不可见的分类页留在树上：退订，否则隐藏页会一直跟着推帧重渲染。
+  const live = options.visible !== false && contextVisible;
   const key = paramsKey(params);
   const identity = `${scene ? 'scene' : 'dataset'}\u0000${id}\u0000${key}`;
   const loadingState: InnerState<T> = { status: 'loading' };
@@ -217,6 +224,8 @@ export function useDataset<T>(
       setState(loadingState);
       return () => {};
     }
+    // 分类页不可见：只退订，留住最后一帧；可见时下面会重新走一遍种子与订阅。
+    if (!live) return () => {};
     let closed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -253,7 +262,8 @@ export function useDataset<T>(
     const seeded = seedOf<T>(data, cache, id, params, scene);
     if (seeded !== undefined) {
       settle(seeded);
-    } else {
+    } else if (stateRef.current.status !== 'ready') {
+      // 已经有画面（从不可见恢复、或点了重试）时不退回骨架：等下一帧覆盖。
       stateRef.current = { status: 'loading' };
       setState({ status: 'loading' });
       timer = setTimeout(() => {
@@ -340,7 +350,7 @@ export function useDataset<T>(
       off();
     };
     // `key` 覆盖 params 的内容；params 对象本身不参与依赖，避免每次渲染重订阅。
-  }, [data, identity, nonce, generation, retry, cache, enabled, scene]);
+  }, [data, identity, nonce, generation, retry, cache, enabled, scene, live]);
 
   // `retry` 每次渲染都是同一个 callback；把它挂到每个状态上，分区就能在任何
   // 非实时态（cached / stale）给出重试入口，而不只是 error。
