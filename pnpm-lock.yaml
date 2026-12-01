@@ -119,6 +119,9 @@ importers:
       dsh-invest-provider-federal-reserve:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-federal-reserve
+      dsh-invest-provider-finnhub:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-finnhub
       dsh-invest-provider-fmp:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-fmp
@@ -596,6 +599,24 @@ importers:
         version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(jiti@2.7.0)(jsdom@26.1.0(bufferutil@4.1.0))(lightningcss@1.33.0)(yaml@2.9.1)
 
   integrations/dsh-invest-provider-federal-reserve:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(jiti@2.7.0)(jsdom@26.1.0(bufferutil@4.1.0))(lightningcss@1.33.0)(yaml@2.9.1)
+
+  integrations/dsh-invest-provider-finnhub:
     devDependencies:
       '@types/node':
         specifier: ^22.20.5

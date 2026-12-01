@@ -108,6 +108,7 @@
     "dsh-invest-provider-twelvedata": "workspace:^",
     "dsh-invest-provider-alpaca": "workspace:^",
     "dsh-invest-provider-tiingo": "workspace:^",
+    "dsh-invest-provider-finnhub": "workspace:^",
     "dsh-invest-provider-futu": "workspace:^",
     "dsh-invest-watchlist": "workspace:^"
   }

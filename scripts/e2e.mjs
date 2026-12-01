@@ -95,6 +95,8 @@ const TWELVEDATA_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-twelvedat
 const ALPACA_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-alpaca');
 // 美股分钟线:Tiingo(需 TIINGO_API_KEY;没配时故事自己跳过)。
 const TIINGO_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-tiingo');
+// 美股目录/报价/简况/新闻:Finnhub(需 FINNHUB_API_KEY;没配时故事自己跳过)。
+const FINNHUB_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-finnhub');
 // 港美A 分钟线:Futu(需要本机 FutuOpenD;没有时故事自己跳过)。
 const FUTU_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-futu');
 const COINDESK_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-coindesk');
@@ -441,6 +443,7 @@ async function main() {
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-longbridge'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-futu'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-tiingo'], { env });
+    runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-finnhub'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-alpaca'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-twelvedata'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-polygon'], { env });
@@ -487,6 +490,8 @@ async function main() {
     run(DSH, ['plugin', '--profile', 'web', 'add', TWELVEDATA_DIR], { env });
     run(DSH, ['plugin', '--profile', 'web', 'add', ALPACA_DIR], { env });
     run(DSH, ['plugin', '--profile', 'web', 'add', TIINGO_DIR], { env });
+    // Finnhub 免费档也有目录/报价/简况/新闻与四个 dataset（K 线是付费档）。
+    run(DSH, ['plugin', '--profile', 'web', 'add', FINNHUB_DIR], { env });
     run(DSH, ['plugin', '--profile', 'web', 'add', FUTU_DIR], { env });
     run(DSH, ['plugin', '--profile', 'web', 'add', COINDESK_DIR], { env });
     run(DSH, ['plugin', '--profile', 'web', 'add', THEBLOCK_DIR], { env });
