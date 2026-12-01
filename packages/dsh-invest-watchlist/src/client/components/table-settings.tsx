@@ -368,20 +368,25 @@ export function TableSettings(props: TableSettingsProps): ReactElement {
   createElement('span', { className: 'dsh-invest-watchlist-settings-column-name' }, group.name),
   createElement('span', { className: 'dsh-invest-watchlist-settings-count' }, String(countOf(group.id))));
 
+  /*
+   * 品牌名与分区按钮分两层:宽屏是「标题 + 竖排列表」,窄屏(容器查询)把它们
+   * 改成「标题 + 一行可横滚的页签」—— 没有这层包裹就没法只让页签横滚。
+   */
   const nav = createElement('div', { className: 'dsh-invest-watchlist-settings-nav' },
     createElement('div', { className: 'dsh-invest-watchlist-settings-brand' }, t('tableSettings.title')),
-    ...[
-      ['columns', t('tableSettings.columns')],
-      ['appearance', t('tableSettings.appearance')],
-      ['hotbar', t('tableSettings.hotbar')],
-      ['watchlists', t('tableSettings.watchlists')],
-    ].map(([id, label]) => createElement('button', {
-      key: id,
-      type: 'button',
-      className: `dsh-invest-watchlist-settings-tab${tab === id ? ' is-active' : ''}`,
-      'data-testid': `settings-tab-${id}`,
-      onClick: () => setTab(id as Tab),
-    }, label)));
+    createElement('div', { className: 'dsh-invest-watchlist-settings-tabs' },
+      ...[
+        ['columns', t('tableSettings.columns')],
+        ['appearance', t('tableSettings.appearance')],
+        ['hotbar', t('tableSettings.hotbar')],
+        ['watchlists', t('tableSettings.watchlists')],
+      ].map(([id, label]) => createElement('button', {
+        key: id,
+        type: 'button',
+        className: `dsh-invest-watchlist-settings-tab${tab === id ? ' is-active' : ''}`,
+        'data-testid': `settings-tab-${id}`,
+        onClick: () => setTab(id as Tab),
+      }, label))));
 
   const inTableRow = (column: ResolvedColumn): ReactElement => createElement('div', {
     key: column.contribution.id,

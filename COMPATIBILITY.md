@@ -26,7 +26,7 @@ harness 的插件兼容预检只审查 `@deepseek-ai/dsh` 与 `@deepseek-ai/dsh-
 |---|---|---|
 | `@deepseek-ai/dsh-client-ui-primitives` | **是** | 关闭图标(`src/client/invest/window-layer.tsx`)、`Menu`(`src/client/components/trading-header.tsx`)、模态面 `Modal` / `useModalLayer`(`activity-dialog`、`preferences-dialog`、向导/启动器/编辑器、下单抽屉、账户编辑与连接弹层)与偏好卡片里的下拉(`Menu` + `Button` + chevron 图标)/ 开关 `Switch`(`src/client/components/settings-card.tsx`)的**真实 value import**。范围 `>=0.2.0-rc.2`、`optional` |
 | `@deepseek-ai/dsh-client-ui-dockkit` | **是** | 窗口停靠。范围 `>=0.2.0-rc.2`、`optional` |
-| `@deepseek-ai/dsh-client-ui-primitives`(自选插件) | **是** | 行菜单 / 更多 / 筛选 / 行模式 / 分组新建 / 分享菜单都用宿主的 `Menu`;右键菜单靠 `contextual` + `anchorPoint` 定位,这两个 API 从 `0.2.2-rc.1` 才有。自选包的 peer 是 `>=0.2.2-rc.1`、`optional` —— 低于它的宿主上自选插件不满足预检(核心仍只用到 `0.2.0-rc.2` 就有的菜单面,不受影响)。 |
+| `@deepseek-ai/dsh-client-ui-primitives`(自选插件) | **是** | 行菜单 / 更多 / 筛选 / 行模式 / 分组新建 / 分享菜单都用宿主的 `Menu`;右键菜单靠 `contextual` + `anchorPoint` 定位,这两个 API 从 `0.2.2-rc.1` 才有。表格设置弹层用宿主的 `Modal`(headless,portal / 遮罩 / Esc / 焦点归还归宿主;`Modal` 本身早于这个版本)。自选包的 peer 是 `>=0.2.2-rc.1`、`optional` —— 低于它的宿主上自选插件不满足预检(核心仍只用到 `0.2.0-rc.2` 就有的菜单面,不受影响)。 |
 | `@deepseek-ai/schemastery` | 否(不匹配 `dsh-*` 两族) | 提供 `Config` schema。同一实例要求 → 必须是 peer,而不是 dependency |
 | `react` / `react-dom` | 否 | 浏览器半的平台种子模块,由宿主 loader 提供 |
 
