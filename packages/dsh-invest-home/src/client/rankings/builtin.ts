@@ -36,7 +36,7 @@ function textAt(row: Readonly<Record<string, unknown>>, key: string): string | u
 const THS_HOT: RankingEntry = {
   id: 'dsh-invest-home:ths-hot',
   label: { zh: '人气', en: 'Popular' },
-  order: 20,
+  order: 10,
   category: 'a-share',
   dataset: { id: 'ths:hot-list', params: { limit: 100, period: 'day' } },
   itemsPath: 'items',
