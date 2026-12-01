@@ -158,8 +158,7 @@ for (const one of HOME_CASES) {
         data: { scenes: Array<{ id: string; next: string | null; candidates: Array<{ source: string }> }> };
       };
       const pinnedScene = check.data.scenes.find((s) => s.id === one.scene);
-      console.log('PINCHECK', one.scene, 'next=', pinnedScene?.next,
-        'candidates=', JSON.stringify(pinnedScene?.candidates.map((c) => c.source)));
+      expect(pinnedScene?.next).toBe(one.source);
       await page.reload();
       const { ranking } = await openRanking(page);
       const category = ranking.locator('.dsh-invest-home-ranking-cats')

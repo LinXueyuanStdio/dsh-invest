@@ -41,9 +41,10 @@ if ((pkg.files ?? []).some((one) => one.endsWith('.map'))) {
 }
 
 // 核心只能是类型依赖:产物里不该出现运行期的 dsh-invest(含副作用 import)。
+// `dsh-invest/identity` 是契约允许的值导入(纯函数),与 binance 的判据一致。
 const CORE_IMPORT = /(?:from\s+|require\(\s*|import\s+)["']dsh-invest(?:\/[^"']*)?["']/;
-if (CORE_IMPORT.test(indexJs)) {
-  problems.push('lib/index.js 运行期 import 了核心 —— 只允许 `import type`。');
+if (CORE_IMPORT.test(indexJs.replaceAll('dsh-invest/identity', ''))) {
+  problems.push('lib/index.js 运行期 import 了核心 —— 只允许 `import type`(身份子路径除外)。');
 }
 
 // 核心被打进来的证据(说明符会随 bundle 消失,所以查运行期字符串)。
