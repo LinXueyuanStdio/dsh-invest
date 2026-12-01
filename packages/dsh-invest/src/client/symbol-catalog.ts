@@ -10,6 +10,7 @@
 
 import { instrumentId } from '../shared/market/ids.ts';
 import { withSessionHeader } from './session.ts';
+import { loadSources } from './sources-store.ts';
 import type { WatchlistQuote } from '../shared/watchlist.ts';
 import type {
   SymbolCatalogPort,
@@ -150,14 +151,10 @@ export function createSymbolCatalogApi(options: SymbolCatalogApiOptions = {}): S
 
   return {
     async sources(): Promise<readonly SymbolSourceInfo[]> {
-      const response = await send('/dsh-invest/sources', { headers: withSessionHeader({ accept: 'application/json' }) });
-      if (!response.ok) throw new Error(messageOf(response.payload, `读取数据源失败(HTTP ${response.status})`));
-      const rows = (response.payload as { sources?: unknown })?.sources;
-      if (!Array.isArray(rows)) throw new Error('数据源列表形状不对');
-      return rows.flatMap((row) => {
-        const parsed = sourceOf(row);
-        return parsed === undefined ? [] : [parsed];
-      });
+      // 全站共用一份(带 localStorage 与并发合并);这一层只把失败折成异常。
+      const loaded = await loadSources();
+      if (loaded === undefined) throw new Error('读取数据源失败');
+      return loaded.sources;
     },
     async catalogSearch(q, limit, offset, venues): Promise<SymbolSearchResult> {
       const params = new URLSearchParams({ q });

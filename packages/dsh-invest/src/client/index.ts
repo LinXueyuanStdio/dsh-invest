@@ -1211,6 +1211,16 @@ export { observePanelVisibility, type PanelVisibility } from './panel-visibility
  * 自选页的「添加标的」与首页头部搜索共用;自选用多选,首页用单选 + panel 容器。
  */
 export { SymbolSearchPanel } from './components/symbol-search-panel.tsx';
+export {
+  loadSources,
+  peekSources,
+  projectSourceInfo,
+  resetSourcesStore,
+  SOURCES_STORAGE_KEY as INVEST_SOURCES_STORAGE_KEY,
+  subscribeSources,
+  type InvestSourceInfo,
+  type SourcesLoad,
+} from './sources-store.ts';
 export { createSymbolCatalogApi, loadSymbolQuotes } from './symbol-catalog.ts';
 export { sparkDataUri, type SparkOptions, type SparkPalette } from './spark.ts';
 export type { SymbolCatalogApiOptions } from './symbol-catalog.ts';
