@@ -27,6 +27,7 @@ import {
   QUOTE_MIN_INTERVAL_MS,
   SINA_COMPONENT_URL,
   SINA_CONVERTIBLES_DATASET,
+  SINA_A_SHARE_MOVERS_DATASET,
   SINA_ETF_QUOTES_DATASET,
   SINA_FUTURES_ASSETS,
   SINA_FUTURES_DATASET,
@@ -316,6 +317,86 @@ export interface DatasetOptions {
  * @param options - 出站注入（测试）。
  * @returns dataset 列表；顺序即界面上的顺序。
  */
+/** 首页 A 股涨跌两榜缺省条数。 */
+const A_SHARE_MOVERS_DEFAULT_LIMIT = 100;
+
+/** 首页 A 股涨跌两榜的载荷。 */
+interface AShareMoversPayload {
+  readonly rows: readonly SinaListRow[];
+  readonly losers: readonly SinaListRow[];
+  readonly unavailable?: readonly ('rows' | 'losers')[];
+}
+
+/**
+ * 一个方向的列表 → 行；全部丢光才算结构变了。
+ * @param body - 上游响应。
+ * @param what - 诊断名。
+ * @returns 行。
+ * @throws DatasetError 不是数组，或没有一行能解析。
+ */
+function parseAShareList(body: unknown, what: string): SinaListRow[] {
+  if (!Array.isArray(body)) {
+    throw new DatasetError('upstream-error', `新浪${what}响应不是 JSON 数组。`);
+  }
+  const rows: SinaListRow[] = [];
+  for (const raw of body) {
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) continue;
+    const row = listRowOf(raw as Record<string, unknown>);
+    if (row !== undefined) rows.push(row);
+  }
+  if (rows.length === 0) {
+    throw new DatasetError('upstream-error', `新浪${what}没有一行能解析，接口可能已变。`);
+  }
+  return rows;
+}
+
+/** 首页 A 股涨跌两榜。 */
+function aShareMovers(options: DatasetOptions): DatasetProvider {
+  return {
+    id: SINA_A_SHARE_MOVERS_DATASET,
+    title: { zh: 'A 股涨跌榜', en: 'A-share movers' },
+    description: {
+      zh: '沪深京 A 股涨幅 / 跌幅榜（新浪行情列表，两个方向各一次）',
+      en: 'Mainland A-share gainers and losers from the Sina quote list (one request per direction)',
+    },
+    minIntervalMs: LIST_MIN_INTERVAL_MS,
+    cacheTtlMs: LIST_CACHE_TTL_MS,
+    maxBytes: SNAPSHOT_MAX_BYTES,
+    classifyError: classifyDatasetError,
+    params: {
+      limit: {
+        type: 'number',
+        description: `1–${CONVERTIBLES_MAX_LIMIT}，缺省 ${A_SHARE_MOVERS_DEFAULT_LIMIT}`,
+      },
+    },
+    async read(ctx: DatasetReadContext): Promise<AShareMoversPayload> {
+      const raw = ctx.params['limit'];
+      const limit = raw === undefined
+        ? A_SHARE_MOVERS_DEFAULT_LIMIT
+        : typeof raw === 'number' && Number.isInteger(raw) && raw >= 1 && raw <= CONVERTIBLES_MAX_LIMIT
+          ? raw
+          : undefined;
+      if (limit === undefined) {
+        throw new DatasetError('bad-args', `limit 必须是 1–${CONVERTIBLES_MAX_LIMIT} 的整数。`);
+      }
+      const settled = await Promise.allSettled([
+        readSinaBody(ctx, sinaAShareMoversUrl(limit, 0), 'A 股涨幅榜', options),
+        readSinaBody(ctx, sinaAShareMoversUrl(limit, 1), 'A 股跌幅榜', options),
+      ]);
+      const gainers = settled[0].status === 'fulfilled' ? parseAShareList(settled[0].value, 'A 股涨幅榜') : [];
+      const losers = settled[1].status === 'fulfilled' ? parseAShareList(settled[1].value, 'A 股跌幅榜') : [];
+      const unavailable: Array<'rows' | 'losers'> = [];
+      if (settled[0].status === 'rejected') unavailable.push('rows');
+      if (settled[1].status === 'rejected') unavailable.push('losers');
+      if (unavailable.length === 2) {
+        const first = settled.find((one) => one.status === 'rejected');
+        throw first?.status === 'rejected' ? first.reason : new DatasetError('upstream-error', '新浪 A 股涨跌榜全部失败。');
+      }
+      return { rows: gainers, losers, ...(unavailable.length === 0 ? {} : { unavailable }) };
+    },
+  };
+}
+
 export function sinaDatasets(options: DatasetOptions = {}): readonly DatasetProvider[] {
   const dataset: DatasetProvider = {
     id: SINA_GLOBAL_DATASET,
@@ -368,6 +449,7 @@ export function sinaDatasets(options: DatasetOptions = {}): readonly DatasetProv
     metalsQuotes(options),
     convertibles(options),
     etfQuotes(options),
+    aShareMovers(options),
     indexConstituents(),
     optionChain(),
   ];
@@ -1245,6 +1327,16 @@ function listSortQuery(sort: ConvertibleSort): [string, string] {
 export function sinaConvertiblesUrl(limit: number, sort: ConvertibleSort = 'amount'): string {
   const [field, asc] = listSortQuery(sort);
   return `${SINA_LIST_URL}?page=1&num=${limit}&sort=${field}&asc=${asc}&node=hskzz_z`;
+}
+
+/**
+ * A 股涨 / 跌榜的 URL：同一个列表端点，`node=hs_a`（沪深京全部 A 股）。
+ * @param limit - 条数。
+ * @param asc - `0` 从高到低（涨幅），`1` 从低到高（跌幅）。
+ * @returns 上游 URL。
+ */
+export function sinaAShareMoversUrl(limit: number, asc: 0 | 1): string {
+  return `${SINA_LIST_URL}?page=1&num=${limit}&sort=changepercent&asc=${asc}&node=hs_a`;
 }
 
 /** 场内 ETF 榜单 URL；与可转债同一个端点，只换 `node`。 */

@@ -12,7 +12,7 @@
 
 import type { InvestHostCtx } from 'dsh-invest';
 import { sinaDatasets } from './host/datasets.ts';
-import { SINA_ETF_QUOTES_DATASET } from './shared/datasets.ts';
+import { SINA_A_SHARE_MOVERS_DATASET, SINA_ETF_QUOTES_DATASET } from './shared/datasets.ts';
 import { sinaManifests } from './shared/manifest.ts';
 
 /** 插件名（宿主 loader 诊断用）。 */
@@ -47,6 +47,8 @@ export function apply(ctx: InvestHostCtx): void {
       { scene: 'home:ranking:eastmoney.etf-amount', source: SINA_ETF_QUOTES_DATASET },
       { scene: 'home:ranking:eastmoney.etf-gainers', source: SINA_ETF_QUOTES_DATASET },
       { scene: 'home:ranking:eastmoney.etf-losers', source: SINA_ETF_QUOTES_DATASET },
+      { scene: 'home:ranking:eastmoney.a-share-gainers', source: SINA_A_SHARE_MOVERS_DATASET },
+      { scene: 'home:ranking:eastmoney.a-share-losers', source: SINA_A_SHARE_MOVERS_DATASET },
     ];
     ctx.effect(() => {
       const disposers: Array<() => void> = [];
