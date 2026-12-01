@@ -284,6 +284,8 @@ export interface ExecutorSessionHost {
   wake(executorSessionId: string): boolean;
   /** 订阅会话 append（提示流）；不校验存在性，返回幂等 disposer。 */
   watchAppend(executorSessionId: string, listener: (event: ExecutorEvent) => void): () => void;
+  /** 订阅本工作区全部会话的 append（组合视图）；返回幂等 disposer。 */
+  watchAppendAll(listener: (executorSessionId: string, event: ExecutorEvent) => void): () => void;
   /** 投一根 live bar 进会话的 loop；同 wake，没 attach 时 false。 */
   onBar(executorSessionId: string, bar: InboundBar): boolean;
   /** 当前持有 clock+loop 的会话数（测试与诊断用，不是「打开过多少条」）。 */
@@ -910,6 +912,7 @@ export function createExecutorSessionHost(
     // 宿主这一层不缓存「正在跑」的判断，否则 stop 之后它会先看到过期答案。
     wake: (executorSessionId) => runtime.wake(executorSessionId),
     watchAppend: (executorSessionId, listener) => service.watchAppend(executorSessionId, listener),
+    watchAppendAll: (listener) => service.watchAppendAll(listener),
     onBar: (executorSessionId, bar) => runtime.onBar(executorSessionId, bar),
     get size() { return runtime.size; },
     activeIds: () => [...active],

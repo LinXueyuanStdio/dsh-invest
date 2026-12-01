@@ -54,3 +54,8 @@ export type * from './data-api.ts';
  */
 export type * from './mux/needs.ts';
 export type * from './use-data-need.ts';
+/*
+ * 组合订阅：资产页只 `import type`，运行期门面由 `ctx.invest.portfolios` 提供。
+ */
+export type * from './portfolios-api.ts';
+export type * from '../shared/trading/portfolio.ts';

@@ -254,11 +254,12 @@ export function apply(ctx: ClientCtx): void {
    * @returns 资产页。
    */
   function AssetsPage(props: InvestNavPageProps): ReactElement {
+    const invest = investHolder.getSnapshot();
     return createElement(AssetSurface, {
       localeSource,
       settings,
       visible: true,
-      ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
+      ...(invest?.portfolios === undefined ? {} : { portfolios: invest.portfolios }),
       ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
       onNotify: (message) => notify(message),
       onOpenInstrument: (instrumentId) => {
@@ -398,6 +399,7 @@ export function apply(ctx: ClientCtx): void {
           component: makeAssetWindow({
             localeSource,
             settings,
+            ...(invest.portfolios === undefined ? {} : { portfolios: invest.portfolios }),
             onNotify: (message) => notify(message),
           }),
         }));

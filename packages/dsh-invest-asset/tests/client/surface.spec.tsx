@@ -10,7 +10,8 @@ import { RECON_TTL_MS } from '../../src/client/components/warnings.tsx';
 import { createLocaleSource, DICT_EN } from '../../src/client/i18n.ts';
 import { createAssetSettings } from '../../src/client/settings.ts';
 import { DEFAULT_PREFS } from '../../src/shared/prefs.ts';
-import { ACCOUNT_WIRE, BODY_WIRE, STRATEGY_WIRE } from './helpers/fixtures.ts';
+import type { AssetError, AssetPortfolio, InvestPortfoliosApi } from '../../src/client/types.ts';
+import { ACCOUNT_WIRE, BODY, STRATEGY_WIRE, type PortfoliosFrameFixture } from './helpers/fixtures.ts';
 import { flush, mount, settle, type Mounted } from './helpers/kit.ts';
 
 let mounted: Mounted | undefined;
@@ -31,23 +32,110 @@ function readySettings(overrides: Partial<typeof DEFAULT_PREFS> = {}) {
   return store;
 }
 
-/** 一个成功响应。 */
-function okFetch(body: unknown = BODY_WIRE) {
-  return vi.fn(async () => ({ ok: true, status: 200, json: async () => body }));
+/** 一个可推送的组合订阅。 */
+interface FakeApi {
+  readonly api: InvestPortfoliosApi;
+  /** 推一帧；没有参数时推当前帧。 */
+  emit(frame?: PortfoliosFrameFixture, asOf?: number): void;
+  readonly refreshes: number;
+  readonly stops: number;
+}
+
+function fakeApi(initial: PortfoliosFrameFixture = BODY): FakeApi {
+  let handlers: Parameters<InvestPortfoliosApi['subscribe']>[1] | undefined;
+  let current = initial;
+  let refreshes = 0;
+  let stops = 0;
+  const api: InvestPortfoliosApi = {
+    subscribe(_options, next) {
+      handlers = next;
+      queueMicrotask(() => { next.onPortfolios(current, { asOf: 1_760_000_000_000 }); });
+      return {
+        stop: () => { stops += 1; },
+        refresh: () => {
+          refreshes += 1;
+          queueMicrotask(() => { next.onPortfolios(current, { asOf: 1_760_000_000_000 }); });
+        },
+      };
+    },
+  };
+  return {
+    api,
+    emit(frame = current, asOf = 1_760_000_000_000) {
+      current = frame;
+      handlers?.onPortfolios(frame, { asOf });
+    },
+    get refreshes() { return refreshes; },
+    get stops() { return stops; },
+  };
+}
+
+/** 只接上订阅、永远不推帧。 */
+function silentApi(): FakeApi {
+  let refreshes = 0;
+  let stops = 0;
+  return {
+    api: {
+      subscribe() {
+        return { stop: () => { stops += 1; }, refresh: () => { refreshes += 1; } };
+      },
+    },
+    emit() {},
+    get refreshes() { return refreshes; },
+    get stops() { return stops; },
+  };
+}
+
+/** 第一次推错误，刷新后推成功。 */
+function retryApi(error: AssetError, success: PortfoliosFrameFixture = BODY): FakeApi {
+  let refreshes = 0;
+  let stops = 0;
+  const api: InvestPortfoliosApi = {
+    subscribe(_options, handlers) {
+      queueMicrotask(() => { handlers.onError?.(error.code, error.message); });
+      return {
+        stop: () => { stops += 1; },
+        refresh: () => {
+          refreshes += 1;
+          queueMicrotask(() => { handlers.onPortfolios(success, { asOf: 1_760_000_000_000 }); });
+        },
+      };
+    },
+  };
+  return {
+    api,
+    emit() {},
+    get refreshes() { return refreshes; },
+    get stops() { return stops; },
+  };
+}
+
+/** 一条会被宿主判死的订阅。 */
+function downApi(): { api: InvestPortfoliosApi; subscribes: () => number } {
+  let count = 0;
+  return {
+    api: {
+      subscribe(_options, handlers) {
+        count += 1;
+        queueMicrotask(() => { handlers.onStatus?.('down'); });
+        return { stop: () => undefined, refresh: () => undefined };
+      },
+    },
+    subscribes: () => count,
+  };
 }
 
 /** 挂载资产表面。 */
 function render(
-  fetcher: ReturnType<typeof okFetch> | ((input: string, init?: unknown) => Promise<unknown>),
+  source: FakeApi = fakeApi(),
   settings = readySettings(),
 ) {
   mounted = mount(createElement(AssetSurface, {
     localeSource: createLocaleSource(),
     settings,
     visible: true,
-    sessionId: 'session-1',
+    portfolios: source.api,
     workspace: '/work/demo',
-    fetcher: fetcher as never,
   }));
   return mounted;
 }
@@ -61,9 +149,8 @@ function tabOf(view: Mounted, label: string): HTMLElement {
 
 describe('加载与 hero', () => {
   it('先画加载态,不把空白或 0 当成默认值', () => {
-    // 永不落定的请求:这个用例只关心「还没读到」这一帧。
-    const fetcher = (() => new Promise(() => undefined)) as never;
-    const view = render(fetcher);
+    // 订阅已接上、但一帧都没来:这个用例只关心「还没读到」这一帧。
+    const view = render(silentApi());
     const text = view.text();
     expect(text).toContain(DICT_EN['asset.loading']);
     // 还没读到数据时不能画空态,也不能把 0 画成当前值。
@@ -72,7 +159,7 @@ describe('加载与 hero', () => {
   });
 
   it('读到数据后显示权益 hero、现金副行与主标的', async () => {
-    const view = render(okFetch());
+    const view = render(fakeApi());
     await settle();
     const text = view.text();
     expect(text).toContain(DICT_EN['asset.hero.equity']);
@@ -85,7 +172,7 @@ describe('加载与 hero', () => {
   });
 
   it('构成带按毛敞口算多空,并给出可读的 aria 文本', async () => {
-    const view = render(okFetch());
+    const view = render(fakeApi());
     await settle();
     const band = view.query('.dsh-invest-asset-band-track');
     expect(band?.getAttribute('role')).toBe('img');
@@ -96,7 +183,7 @@ describe('加载与 hero', () => {
   });
 
   it('集中度与敞口/权益都是派生数,分母写在标签上', async () => {
-    const view = render(okFetch());
+    const view = render(fakeApi());
     await settle();
     const stat = (label: string): string => (view.queryAll('.dsh-invest-asset-stat')
       .find((one) => one.textContent?.includes(label))?.textContent ?? '');
@@ -107,7 +194,7 @@ describe('加载与 hero', () => {
   });
 
   it('只有一个组合时账目直接铺开,不出现要点的行', async () => {
-    const view = render(okFetch());
+    const view = render(fakeApi());
     await settle();
     expect(view.queryAll('.dsh-invest-asset-book-row')).toHaveLength(0);
     expect(view.queryAll('.dsh-invest-asset-position')).toHaveLength(2);
@@ -121,7 +208,8 @@ describe('持仓账目', () => {
       localeSource: createLocaleSource(),
       settings: readySettings(),
       visible: true,
-      fetcher: okFetch() as never,
+      portfolios: fakeApi().api,
+      workspace: '/work/demo',
       onOpenInstrument,
     }));
     await settle();
@@ -132,7 +220,7 @@ describe('持仓账目', () => {
   });
 
   it('四列 + 副行保住数量、均价与现价,权重带百分数与条', async () => {
-    const view = render(okFetch());
+    const view = render(fakeApi());
     await settle();
     const first = view.query('.dsh-invest-asset-position');
     expect(first?.querySelector('td[data-label="Market value"]')?.textContent).toContain('$6,500.00');
@@ -154,7 +242,7 @@ describe('持仓账目', () => {
       },
     });
     try {
-      const view = render(okFetch({
+      const view = render(fakeApi({
         portfolios: [{
           ...ACCOUNT_WIRE,
           id: 'acct:live',
@@ -183,7 +271,7 @@ describe('持仓账目', () => {
   });
 
   it('没有持仓时只留一句空态,不画表头', async () => {
-    const view = render(okFetch({
+    const view = render(fakeApi({
       portfolios: [{
         ...ACCOUNT_WIRE,
         positions: [],
@@ -200,7 +288,7 @@ describe('持仓账目', () => {
 
 describe('对账', () => {
   it('只画有差额的行,并且升到页级', async () => {
-    const view = render(okFetch());
+    const view = render(fakeApi());
     await settle();
     const recon = view.query('.dsh-invest-asset-recon');
     expect(recon).not.toBeNull();
@@ -218,14 +306,14 @@ describe('对账', () => {
   });
 
   it('设置关掉对账时整块不画', async () => {
-    const view = render(okFetch(), readySettings({ showReconciliation: false }));
+    const view = render(fakeApi(), readySettings({ showReconciliation: false }));
     await settle();
     expect(view.query('.dsh-invest-asset-recon')).toBeNull();
   });
 
   it('主动关闭后不再提示,再取数也不复活', async () => {
-    const fetcher = okFetch();
-    const view = render(fetcher);
+    const fake = fakeApi();
+    const view = render(fake);
     await settle();
     expect(view.text()).toContain(DICT_EN['asset.recon.expires'].replace('{sec}', '30'));
     const dismiss = view.queryAll('button')
@@ -238,15 +326,15 @@ describe('对账', () => {
       .find((button) => button.getAttribute('aria-label') === DICT_EN['asset.refresh']);
     await flush(() => { (refresh as HTMLElement).click(); });
     await settle();
-    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fake.refreshes).toBe(1);
     expect(view.query('.dsh-invest-asset-recon')).toBeNull();
   });
 
   it('后台倒计时到点后整块消失', async () => {
     vi.useFakeTimers();
     try {
-      // 轮询放到 300s:只让对账自己的倒计时在这段时间里走完。
-      const view = render(okFetch(), readySettings({ refreshSec: 300 }));
+      // 节流放到 300s:只让对账自己的倒计时在这段时间里走完。
+      const view = render(fakeApi(), readySettings({ refreshSec: 300 }));
       await settle();
       expect(view.query('.dsh-invest-asset-recon')).not.toBeNull();
       await flush(async () => { await vi.advanceTimersByTimeAsync(RECON_TTL_MS + 1_000); });
@@ -259,7 +347,7 @@ describe('对账', () => {
 
 describe('账户 / 策略切换', () => {
   it('切到策略后 hero 不再声称权益,显示策略持仓', async () => {
-    const view = render(okFetch());
+    const view = render(fakeApi());
     await settle();
     await flush(() => { tabOf(view, DICT_EN['asset.slice.strategy']).click(); });
     const text = view.text();
@@ -271,7 +359,7 @@ describe('账户 / 策略切换', () => {
   });
 
   it('空分类给可断言的空态,而不是一块空白', async () => {
-    const view = render(okFetch({ portfolios: [ACCOUNT_WIRE], failures: [] }));
+    const view = render(fakeApi({ portfolios: [ACCOUNT_WIRE], failures: [] }));
     await settle();
     await flush(() => { tabOf(view, DICT_EN['asset.slice.strategy']).click(); });
     expect(view.text()).toContain(DICT_EN['asset.empty.strategies.title']);
@@ -279,7 +367,7 @@ describe('账户 / 策略切换', () => {
   });
 
   it('方向键可以在两个页签之间切换', async () => {
-    const view = render(okFetch());
+    const view = render(fakeApi());
     await settle();
     const first = view.queryAll('[role="tab"]')[0] as HTMLElement;
     await flush(() => {
@@ -291,7 +379,7 @@ describe('账户 / 策略切换', () => {
 
 describe('默认切片', () => {
   it('账户切片为空、策略有数据时落在策略并说明', async () => {
-    const view = render(okFetch({ portfolios: [STRATEGY_WIRE], failures: [] }));
+    const view = render(fakeApi({ portfolios: [STRATEGY_WIRE], failures: [] }));
     await settle();
     const text = view.text();
     expect(text).toContain('BTC 动量');
@@ -300,7 +388,7 @@ describe('默认切片', () => {
   });
 
   it('偏好策略时即使账户有数据也落在策略', async () => {
-    const view = render(okFetch(), readySettings({ defaultSlice: 'strategy' }));
+    const view = render(fakeApi(), readySettings({ defaultSlice: 'strategy' }));
     await settle();
     expect(view.text()).toContain('BTC 动量');
     expect(view.text()).not.toContain(DICT_EN['asset.hero.equity']);
@@ -308,7 +396,7 @@ describe('默认切片', () => {
 });
 
 describe('多个组合', () => {
-  const second = {
+  const second: AssetPortfolio = {
     ...ACCOUNT_WIRE,
     id: 'acct:second',
     label: 'Paper · Second',
@@ -316,7 +404,7 @@ describe('多个组合', () => {
   };
 
   it('行头带关键数,一次只展开一个,aria 关系对得上', async () => {
-    const view = render(okFetch({ portfolios: [ACCOUNT_WIRE, second], failures: [] }));
+    const view = render(fakeApi({ portfolios: [ACCOUNT_WIRE, second], failures: [] }));
     await settle();
     const rows = view.queryAll('.dsh-invest-asset-book-row');
     expect(rows).toHaveLength(2);
@@ -346,7 +434,7 @@ describe('多个组合', () => {
   });
 
   it('列头给数字命名;计算时间一致时不逐行重复', async () => {
-    const view = render(okFetch({ portfolios: [ACCOUNT_WIRE, second], failures: [] }));
+    const view = render(fakeApi({ portfolios: [ACCOUNT_WIRE, second], failures: [] }));
     await settle();
     const head = view.query('.dsh-invest-asset-book-colhead');
     expect(head?.textContent).toContain(DICT_EN['asset.book.label']);
@@ -357,7 +445,7 @@ describe('多个组合', () => {
 
   it('组合的计算时间不一致时,每行才显示自己的时间', async () => {
     const stale = { ...second, asOf: ACCOUNT_WIRE.asOf - 120_000 };
-    const view = render(okFetch({ portfolios: [ACCOUNT_WIRE, stale], failures: [] }));
+    const view = render(fakeApi({ portfolios: [ACCOUNT_WIRE, stale], failures: [] }));
     await settle();
     expect(view.queryAll('.dsh-invest-asset-book-meta')).toHaveLength(2);
   });
@@ -365,12 +453,12 @@ describe('多个组合', () => {
 
 describe('失败与重试', () => {
   it('503 说清「宿主没有接交易运行时」并给重试', async () => {
-    const fetcher = vi.fn(async () => ({
+    const view = render(retryApi({
       ok: false,
-      status: 503,
-      json: async () => ({ code: 'not-implemented', message: '这个部署没有接交易运行时。' }),
+      code: 'not-implemented',
+      message: '这个部署没有接交易运行时。',
+      retryable: true,
     }));
-    const view = render(fetcher as never);
     await settle();
     expect(view.text()).toContain('这个部署没有接交易运行时。');
     expect(view.text()).toContain(DICT_EN['asset.retry']);
@@ -380,15 +468,26 @@ describe('失败与重试', () => {
     expect(view.query('.dsh-invest-asset-notice-code')?.textContent).toBe('not-implemented');
   });
 
-  it('重试按钮重新发请求;成功后失败横幅消失', async () => {
-    let fail = true;
-    const fetcher = vi.fn(async () => (fail
-      ? { ok: false, status: 503, json: async () => ({ code: 'not-implemented', message: '暂时不可用。' }) }
-      : { ok: true, status: 200, json: async () => BODY_WIRE }));
-    const view = render(fetcher as never);
+  it('订阅被宿主终结后，重试会重新订阅', async () => {
+    const fake = downApi();
+    const view = render(fake);
+    await settle();
+    expect(view.text()).toContain(DICT_EN['asset.subscriptionUnavailable']);
+    const retry = view.queryAll('button').find((button) => button.textContent?.includes(DICT_EN['asset.retry']));
+    await flush(() => { (retry as HTMLElement).click(); });
+    await settle();
+    expect(fake.subscribes()).toBe(2);
+  });
+
+  it('重试按钮重新订阅后推来的帧替换失败横幅', async () => {
+    const view = render(retryApi({
+      ok: false,
+      code: 'not-implemented',
+      message: '暂时不可用。',
+      retryable: true,
+    }));
     await settle();
     expect(view.text()).toContain('暂时不可用。');
-    fail = false;
     const retry = view.queryAll('button').find((button) => button.textContent?.includes(DICT_EN['asset.retry']));
     await flush(() => { (retry as HTMLElement).click(); });
     await settle();
@@ -397,7 +496,7 @@ describe('失败与重试', () => {
   });
 
   it('宿主 failure 列表逐条显示,不吞掉', async () => {
-    const view = render(okFetch());
+    const view = render(fakeApi());
     await settle();
     expect(view.text()).toContain('账户快照读不到');
     const notice = view.query('.dsh-invest-asset-notice.is-info');
@@ -405,7 +504,7 @@ describe('失败与重试', () => {
   });
 
   it('空组合给一句空态与去策略页的提示', async () => {
-    const view = render(okFetch({ portfolios: [], failures: [] }));
+    const view = render(fakeApi({ portfolios: [], failures: [] }));
     await settle();
     expect(view.text()).toContain(DICT_EN['asset.empty']);
     expect(view.text()).toContain(DICT_EN['asset.emptyHint']);
@@ -413,22 +512,23 @@ describe('失败与重试', () => {
 });
 
 describe('刷新', () => {
-  it('手动刷新重新取数并通知调用方', async () => {
-    const fetcher = okFetch();
+  it('手动刷新让宿主立刻重算并通知调用方', async () => {
+    const fake = fakeApi();
     const onNotify = vi.fn();
     mounted = mount(createElement(AssetSurface, {
       localeSource: createLocaleSource(),
       settings: readySettings(),
       visible: true,
-      fetcher: fetcher as never,
+      portfolios: fake.api,
+      workspace: '/work/demo',
       onNotify,
     }));
     await settle();
-    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fake.refreshes).toBe(0);
     const refresh = mounted.queryAll('button').find((button) => button.getAttribute('aria-label') === DICT_EN['asset.refresh']);
     await flush(() => { (refresh as HTMLElement).click(); });
     await settle();
-    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fake.refreshes).toBe(1);
     expect(onNotify).toHaveBeenCalled();
   });
 });
@@ -462,7 +562,7 @@ describe('排序与筛选', () => {
   };
 
   it('按盈亏排序、按多空筛选,计数跟着变,两者可以叠加', async () => {
-    const view = render(okFetch(SORT_WIRE));
+    const view = render(fakeApi(SORT_WIRE));
     await settle();
     expect(symbols(view)).toEqual(['AAA', 'BBB', 'CCC']);
 
@@ -482,7 +582,7 @@ describe('排序与筛选', () => {
   });
 
   it('筛到空时说「没有符合筛选」,不是「没有持仓」', async () => {
-    const view = render(okFetch({
+    const view = render(fakeApi({
       portfolios: [{ ...ACCOUNT_WIRE, positions: [ACCOUNT_WIRE.positions[0]] }],
       failures: [],
     }));
@@ -493,7 +593,7 @@ describe('排序与筛选', () => {
   });
 
   it('没有持仓时不画工具条', async () => {
-    const view = render(okFetch({ portfolios: [{ ...ACCOUNT_WIRE, positions: [] }], failures: [] }));
+    const view = render(fakeApi({ portfolios: [{ ...ACCOUNT_WIRE, positions: [] }], failures: [] }));
     await settle();
     expect(view.query('.dsh-invest-asset-positions-head')).toBeNull();
     expect(view.text()).toContain(DICT_EN['asset.positions.empty']);

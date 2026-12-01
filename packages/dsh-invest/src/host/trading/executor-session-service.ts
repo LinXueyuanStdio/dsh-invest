@@ -57,6 +57,11 @@ export interface ExecutorSessionService {
    * 不校验会话是否存在；返回幂等 disposer。listener 同步调用，抛错被隔离。
    */
   watchAppend(sessionId: string, listener: (event: ExecutorEvent) => void): () => void;
+  /**
+   * 订阅本工作区**全部会话**的成功 append；组合订阅用它接成交。
+   * 与 `watchAppend` 同样不补历史、同步调用、抛错隔离。
+   */
+  watchAppendAll(listener: (sessionId: string, event: ExecutorEvent) => void): () => void;
   /** 终态返回 false；`created` 不可停（状态机只允许 created -> running）。 */
   stop(sessionId: string, reason?: string): Promise<boolean>;
   /** 已打开的 agent、终态或 session 不存在都返回 false。 */
@@ -130,6 +135,8 @@ export function createExecutorSessionService(
   const gates = new Map<string, SessionGate>();
   /** 会话 → append 监听者；since 保证订阅前的历史不会补发。 */
   const appendWatchers = new Map<string, Set<{ listener: (event: ExecutorEvent) => void; since: number }>>();
+  /** 工作区级 append 监听者（组合订阅）；只收注册之后的事件。 */
+  const appendAnyWatchers = new Set<(sessionId: string, event: ExecutorEvent) => void>();
 
   function gateOfHeader(header: ExecutorSessionHeader): SessionGate {
     return { index: createEventIndex([], header), subscriptions: new Set(), actionNames: new Map() };
@@ -246,6 +253,15 @@ export function createExecutorSessionService(
 
   /** 通知监听者；单个 listener 抛错不阻断其它订阅者，也不阻断写链。 */
   function notifyAppend(sessionId: string, events: readonly ExecutorEvent[]): void {
+    for (const event of events) {
+      for (const entry of [...appendAnyWatchers]) {
+        try {
+          entry(sessionId, event);
+        } catch (error) {
+          options.onListenerError?.(error);
+        }
+      }
+    }
     const listeners = appendWatchers.get(sessionId);
     if (listeners === undefined) return;
     for (const event of events) {
@@ -392,6 +408,7 @@ export function createExecutorSessionService(
     chains.clear();
     stoppingIds.clear();
     appendWatchers.clear();
+    appendAnyWatchers.clear();
   };
 
   return {
@@ -403,6 +420,11 @@ export function createExecutorSessionService(
     },
 
     open: openOnce,
+
+    watchAppendAll(listener) {
+      appendAnyWatchers.add(listener);
+      return () => { appendAnyWatchers.delete(listener); };
+    },
 
     watchAppend(sessionId, listener) {
       let disposed = false;

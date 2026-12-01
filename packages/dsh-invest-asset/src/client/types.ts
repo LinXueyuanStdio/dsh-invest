@@ -13,10 +13,29 @@
 
 export type {
   InvestNavPageProps,
+  InvestPortfoliosApi,
   InvestScope,
   InvestWorkbenchServiceLike,
+  PortfolioExecutor as AssetExecutorIdentity,
+  PortfolioPosition as AssetPosition,
+  PortfolioReconciliationRow as AssetReconciliationRow,
+  PortfolioView as AssetPortfolio,
   WindowComponentProps,
 } from 'dsh-invest/client/service';
+
+/** 读不到的一个组合切片（核心响应里的 `failures[]`）。 */
+export interface AssetFailure {
+  readonly id: string;
+  readonly message: string;
+}
+
+/** 一次读取失败：订阅被拒、连接放弃或宿主读不到上游。 */
+export interface AssetError {
+  readonly ok: false;
+  readonly code: string;
+  readonly message: string;
+  readonly retryable: boolean;
+}
 
 /** 席位系统。 */
 export interface SlotsLike {

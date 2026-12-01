@@ -43,6 +43,7 @@ import {
   type RestingOrder,
   orderEntryTypeOf,
 } from '../../shared/trading/index.ts';
+import { describeError } from '../../shared/errors.ts';
 import type { EgressFetch, EgressResponse } from '../feed/egress.ts';
 import { probeEgressIp, type EgressProbe } from './egress.ts';
 import { createAdmissionGate, type WakeupSink } from './admission.ts';
@@ -154,6 +155,8 @@ export interface TradingRuntime {
   accountPositions(accountId: string): Promise<readonly HoldingView[]>;
   /** 投资组合（派生视图）：account 切片 + strategy 切片。 */
   portfolioViews(): Promise<{ readonly portfolios: readonly PortfolioView[]; readonly failures: readonly { readonly id: string; readonly message: string }[] }>;
+  /** 组合视图的变更信号（成交 / 账户 / 策略）；返回退订。 */
+  watchChanges(listener: () => void): () => void;
   /**
    * 策略切片的 NAV/PnL 序列（由成交 + mark 观测派生，不读组合表）。
    *
@@ -369,6 +372,18 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   }
   const riskRules = options.riskRules ?? createRiskRuleRegistry();
   const warn = options.warn ?? (() => { /* 没有诊断出口时静默 */ });
+
+  /** 通知组合订阅者；单个监听器抛错不阻断写路径。 */
+  function notifyPortfolioChange(): void {
+    for (const listener of [...portfolioListeners]) {
+      try {
+        listener();
+      } catch (error) {
+        warn(`组合变更通知失败:${describeError(error)}`);
+      }
+    }
+  }
+
   // 先收窄:`strategyNav` 的同名形参(options = 区间/降采样选项)会遮住构造参数。
   const marksSource = options.marks;
   const executorFailureOf = options.executorFailure;
@@ -387,6 +402,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
    */
   const marks = new Map<string, number>();
   const killSwitches = new Set<string>();
+  /** 组合视图的变更监听；账户/策略写入与成交 append 都在这里汇合。 */
+  const portfolioListeners = new Set<() => void>();
   const executorSessions = new Map<string, ExecutorSession>();
   /**
    * 账本归执行器持有的 paper Executor Session → 执行器。
@@ -1557,6 +1574,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.credentials-updated', accountId: account.id, fields: Object.keys(credentials), at: now() })}\n`);
       }
       await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.created', accountId: account.id, at: now() })}\n`);
+      notifyPortfolioChange();
       return result;
     },
 
@@ -1588,6 +1606,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       } catch {
         // 审计落盘失败不影响已经成立的 create。
       }
+      notifyPortfolioChange();
       return result;
     },
     riskRules,
@@ -1621,6 +1640,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       } catch {
         // 审计是旁路,不影响删除结果。
       }
+      notifyPortfolioChange();
       return result;
     },
 
@@ -1693,6 +1713,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.credentials-updated', accountId, fields: Object.keys(credentials), at: now() })}\n`);
       }
       await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.updated', accountId, fields: Object.keys(patch), at: now() })}\n`);
+      notifyPortfolioChange();
       return result;
     },
 
@@ -1756,6 +1777,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
        * 账户删。账户可以重建，但一次已发生的 Executor Session 不该被抹掉。
        */
       await store.append('audit.jsonl', `${JSON.stringify({ type: 'account.removed', accountId, unverified, at: now() })}\n`);
+      notifyPortfolioChange();
       return result;
     },
 
@@ -1915,6 +1937,11 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       }));
       const portfolios = [...accountViews, ...strategyViews].sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
       return { portfolios, failures };
+    },
+
+    watchChanges(listener) {
+      portfolioListeners.add(listener);
+      return () => { portfolioListeners.delete(listener); };
     },
 
     async replaceAllocations(items, baseRevision) {

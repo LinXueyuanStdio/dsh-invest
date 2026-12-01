@@ -11,13 +11,10 @@
 
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { AlertTriangle, CircleAlert, Info, X } from 'lucide-react';
-import type { AssetFailure, AssetReadResult } from '../api.ts';
+import type { AssetError, AssetFailure } from '../types.ts';
 import { formatQty } from '../format.ts';
 import type { Translate } from '../i18n.ts';
 import type { AssetReconRow } from '../model.ts';
-
-/** 读取失败。 */
-export type AssetError = Extract<AssetReadResult, { ok: false }>;
 
 /** 对账残差只是警告,显示这么久后自动消失。 */
 export const RECON_TTL_MS = 30_000;

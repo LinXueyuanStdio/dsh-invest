@@ -104,7 +104,7 @@ planner 再调用 Hub / DatasetHub / DetailService / 执行会话 API / Watchlis
 
 | 路径 | 信封 | 谁在连 | 宿主入口 | 上游 |
 |---|---|---|---|---|
-| `/dsh-invest/mux` | `ch` | `client/mux` | `host/mux/server.ts` + `broker.ts` | 17 个 kind，见 §4.4 |
+| `/dsh-invest/mux` | `ch` | `client/mux` | `host/mux/server.ts` + `broker.ts` | 内建 kind，见 §4.4 |
 
 旧 `/dsh-invest/ws`、`/dsh-invest/stream`、`/dsh-invest/detail/ws` 三条 upgrade 已删除；
 W7 之后旧 bundle 必须刷新页面。下面 §4.1–§4.3 是退场前链路，保留作对照。
@@ -250,7 +250,7 @@ upgrade → mux/server.ts：hello → ready、心跳 15s×2 次无活动 termina
   → kind planner → 上游
 ```
 
-17 个 kind 与后端：
+kind 与后端：
 
 | 组 | kind | 后端 | 投递 | 备注 |
 |---|---|---|---|---|
@@ -260,6 +260,7 @@ upgrade → mux/server.ts：hello → ready、心跳 15s×2 次无活动 termina
 | 详情 1 | `detail` | `DetailService.read` | latest | 首屏仍 HTTP；宿主按 section 轮询 |
 | 执行 2 | `exec-view` `exec-journal` | `ExecutorSessionApi.eventStream` / `journal` | latest / journal | `fromSeq` 进身份；断流 1s/2s/4s…10s 自愈 |
 | 自选 1 | `quotes` | `WatchlistService.getQuotes` | latest | `refreshSec` 是下限；身份含 session + sorted(ids) + 刷新秒数 + global |
+| 资产 1 | `portfolios` | `TradingRuntime.portfolioViews` | latest | 首帧读一次，之后由成交 append 与账户/策略写入触发；`refreshSec` 是节流下限；身份含 workspace + 秒数 |
 
 mux 的返回帧：
 
@@ -357,7 +358,8 @@ topic 账本、`DatasetHub` 的 source 账本是同构的。D-66 已把它记为
 - mux `dataset` planner 先查 provider、再查 scene；`DatasetHub.subscribe` 先查 scene、
   再查 provider。同 id 同时注册两者时，两条传输会选到不同实现。目前靠命名约定避免。
 - 私有四个 kind 与行情四个扩展 kind 已有消费者：图表交易面板的「实时」页与
-  「市场」页。资产页仍走 HTTP `GET /asset`，不是私有流的消费者。
+  「市场」页。资产页订阅 `portfolios`（核心派生视图），不直接消费私有流；
+  `GET /dsh-invest/trading/portfolios` 仍保留给 `ctx.investAsset` 的一次性读取。
 - 旧 detail 轮询表已随 `/detail/ws` 删除；现在只有 mux detail 一份。
 - `quotes` 不是 dataset：`quotes` kind 把 `refreshSec` 钳到 1–300 秒并进身份
   （`host/mux/kinds/quotes.ts`），真正的 5 秒地板在报价缓存 `max(5s, refreshSec)`

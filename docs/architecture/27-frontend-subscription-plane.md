@@ -359,6 +359,21 @@ schema/id）；默认推给所有 linked agent（违反不订阅不推送）；�
 是 `prev-close`，类型属性名不变；S3 的 provider 铺开另立。设计记录见
 [2026-11-27-watchlist-row-fields-subscription-design.md](../superpowers/specs/2026-11-27-watchlist-row-fields-subscription-design.md)。
 
+### D-75 · 资产页订阅组合视图
+
+**决定**：新增核心自有 kind `portfolios`（structured key：`refreshSec` + 可选 `workspace`，delivery latest，v1）。
+宿主侧一条订阅：首帧读一次 `runtime.portfolioViews()`，之后由执行会话 `fill/fill` append 与账户/策略写入
+触发重算，按 `refreshSec` 节流成最新快照。资产页删掉页面侧 `setTimeout` 链，`refreshSec` 从「轮询间隔」
+改成「推送节流下限」，手动刷新走 `refresh` 帧。
+
+**为什么**：组合是核心从成交与账户快照派生的视图；私有 kind 给的是交易所原始流（没有账户/策略轴、
+paper 不可用、长桥的 balance/positions 是 30s 快照），在浏览器里拼装会把成交重放与对账复制一份。
+页面轮询的请求数随页面数线性增长，后台标签页也照发。
+
+**后果**：`KIND_IDS` 增加一项 —— 新客户端对旧宿主会因 `hello.wants` 的严格校验被整帧丢弃，
+升级需要先起宿主再刷新页面。`workspace` 进 key：页面声明的工作区优先于会话解析，切会话不会看到
+上一个工作区的资产。私有流留作后续增量来源，本期不接。
+
 编号说明：D-68…D-72 目前只写在 `2026-11-25-mux-transport-only-design.md` 的草案里，尚未写入本篇；
 本条跳过这些号以免重号。
 

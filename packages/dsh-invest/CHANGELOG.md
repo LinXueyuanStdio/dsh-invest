@@ -7,6 +7,9 @@
 
 ### Added
 
+- **预测市场视图按原型重构**：controller 预取 30 天（720 根）全部 outcome 概率，native 一次画最多 8 条曲线；图内 legend 一项一行并带叠加开关；面板补齐事件问题、当前概率、24h 变化、结算倒计时与状态（live/stale/no trades/resolved）；左上角 symbol 显示「问题 + 当前候选」。自定义 symbol search 的预测事件不再请求 spark，避免把 CLOB 历史请求排在图表前面。
+- **`portfolios` kind**：资产页组合视图的订阅面。首帧读一次 `portfolioViews()`，之后由执行会话
+  `fill/fill` 与账户/策略写入触发重算，按 `refreshSec` 节流推送；key 带可选 `workspace`。
 - **通用 symbol search 面板**：从自选包搬入 `SymbolSearchPanel`（搜索 / 资产类别 / 市场 / 交易所列表，多选与单选，弹窗与页面内嵌）；自选「添加标的」与首页头部搜索共用。目录端口 `SymbolCatalogPort` 与全市场 HTTP 实现 `createSymbolCatalogApi` 一并放在核心。
 - **symbol search 的过滤与图标**：市场 tab 由数据源打平生成（A 股 / 港股 / 美股 / ETF…）、单行横滑；右侧改为 venue 单选（含全部），按源下推目录查询；缺省图标按资产类别画（A 股 `A`、港股 `HK`、美股 `US`、ETF、加密…），不再用代码首字。
 - **symbol search 的预测事件与行文案**：预测市场按 `eventId` 聚合成事件行，右侧列 multi outcome（结果名 + 概率）；股票行主文案改为名称。tablist 高度 48 → 38px（触屏 40px）。

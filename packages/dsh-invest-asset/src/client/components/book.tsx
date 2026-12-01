@@ -13,7 +13,7 @@
 
 import type { ReactElement } from 'react';
 import { ChevronDown } from 'lucide-react';
-import type { AssetPortfolio } from '../api.ts';
+import type { AssetPortfolio } from '../types.ts';
 import {
   formatClock,
   formatMoney,
