@@ -8815,8 +8815,12 @@ const CSS = `
   display: inline-flex;
 }
 
-.dsh-invest-strategy-columns-panel,
-.dsh-invest-strategy-more-panel {
+/* 宿主 Menu 只给卡片材质与定位；宽度仍按这里的设计值收窄。 */
+.dsh-invest-strategy-more-menu {
+  min-width: 148px;
+}
+
+.dsh-invest-strategy-columns-panel {
   position: absolute;
   top: calc(100% + 4px);
   right: 0;
@@ -8829,10 +8833,6 @@ const CSS = `
   border-radius: 7px;
   background: var(--dsw-alias-bg-layer-1, #fff);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
-}
-
-.dsh-invest-strategy-more .dsh-invest-strategy-more-panel {
-  min-width: 148px;
 }
 
 .dsh-invest-strategy-columns-panel label {
@@ -8855,28 +8855,6 @@ const CSS = `
   accent-color: var(--dsw-alias-brand-primary, currentColor);
 }
 
-.dsh-invest-strategy-more-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  padding: 6px 7px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--dsw-alias-label-secondary, inherit);
-  font: inherit;
-  font-size: 10px;
-  text-align: left;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.dsh-invest-strategy-more-item:hover {
-  background: var(--dsw-alias-bg-layer-2, color-mix(in srgb, currentColor 8%, transparent));
-  color: var(--dsw-alias-label-primary, inherit);
-}
-
 .dsh-invest-strategy-primary {
   background: var(--dsw-alias-button-primary-fill, currentColor);
   border-color: var(--dsw-alias-button-primary-fill, currentColor);
@@ -8886,8 +8864,7 @@ const CSS = `
 .dsh-invest-strategy-tool:focus-visible,
 .dsh-invest-strategy-session:focus-visible,
 .dsh-invest-strategy-expand:focus-visible,
-.dsh-invest-strategy-link:focus-visible,
-.dsh-invest-strategy-more-item:focus-visible {
+.dsh-invest-strategy-link:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, currentColor));
   outline-offset: 1px;
 }
@@ -18624,38 +18601,9 @@ const CSS = `
   cursor: default;
 }
 
-.dsh-invest-watchlist-add-save-groups {
-  position: absolute;
-  z-index: 8;
-  top: calc(100% + 4px);
-  right: 0;
-  display: grid;
+/* 宿主 Menu 的卡片；宽度按原下拉的设计值。 */
+.dsh-invest-watchlist-add-save-menu {
   min-width: 120px;
-  max-height: 220px;
-  padding: 4px;
-  overflow: auto;
-  border: 1px solid var(--wl-line);
-  border-radius: 7px;
-  background: var(--wl-bg);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
-}
-
-.dsh-invest-watchlist-add-save-group {
-  min-height: 26px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--wl-text);
-  font: inherit;
-  font-size: 11px;
-  text-align: left;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.dsh-invest-watchlist-add-save-group:hover {
-  background: var(--wl-bg-hover);
 }
 
 .dsh-invest-watchlist-add-chevron {

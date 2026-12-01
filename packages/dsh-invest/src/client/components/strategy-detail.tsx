@@ -14,6 +14,7 @@
 
 import type { ExecutorSessionSummaryView } from 'dsh-invest-executor-api';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import {
   ArrowUpDown, CalendarDays, ChevronDown, Columns3, Download, Ellipsis, FileText,
   Folder, FolderCog, RefreshCw, Search, SlidersHorizontal,
@@ -173,19 +174,12 @@ export function StrategyDetail({
   const [moreOpen, setMoreOpen] = useState(false);
   const columnsButton = useRef<HTMLButtonElement | null>(null);
   const columnsPanel = useRef<HTMLDivElement | null>(null);
-  const moreButton = useRef<HTMLButtonElement | null>(null);
-  const morePanel = useRef<HTMLDivElement | null>(null);
 
   const closeColumns = useCallback((returnFocus: boolean): void => {
     setColumnsOpen(false);
     if (returnFocus) columnsButton.current?.focus();
   }, []);
-  const closeMore = useCallback((returnFocus: boolean): void => {
-    setMoreOpen(false);
-    if (returnFocus) moreButton.current?.focus();
-  }, []);
   useDismiss(columnsOpen, columnsPanel, columnsButton, closeColumns);
-  useDismiss(moreOpen, morePanel, moreButton, closeMore);
 
   useEffect(() => {
     const reader = api?.readStrategyDocument;
@@ -482,32 +476,36 @@ export function StrategyDetail({
             <button type="button" className="dsh-invest-strategy-tool is-icon" data-testid="detail-export" aria-label={t('trading.strategies.export')} title={t('trading.strategies.export')} onClick={exportCsv}><Download size={12} aria-hidden="true" /></button>
             {onManage === undefined ? null : (
               <div className="dsh-invest-strategy-more">
-                <button
-                  ref={moreButton}
-                  type="button"
-                  className="dsh-invest-strategy-tool is-icon"
-                  data-testid="detail-more"
-                  aria-label={t('trading.strategies.more')}
-                  aria-haspopup="menu"
-                  aria-expanded={moreOpen}
-                  title={t('trading.strategies.more')}
-                  onClick={() => { setColumnsOpen(false); setMoreOpen((current) => !current); }}
-                >
-                  <Ellipsis size={12} aria-hidden="true" />
-                </button>
-                {moreOpen ? (
-                  <div ref={morePanel} className="dsh-invest-strategy-more-panel" role="menu" aria-label={t('trading.strategies.more')}>
+                <Menu
+                  open={moreOpen}
+                  portal
+                  align="end"
+                  listClassName="dsh-invest-strategy-more-menu"
+                  items={[{
+                    id: 'manage',
+                    icon: <FolderCog size={12} aria-hidden="true" />,
+                    label: <span data-testid="detail-manage-workspace">{t('trading.workspace.manage')}</span>,
+                  }]}
+                  onSelect={(id) => {
+                    setMoreOpen(false);
+                    if (id === 'manage') onManage();
+                  }}
+                  onClose={() => { setMoreOpen(false); }}
+                  anchor={(
                     <button
                       type="button"
-                      role="menuitem"
-                      className="dsh-invest-strategy-more-item"
-                      data-testid="detail-manage-workspace"
-                      onClick={() => { setMoreOpen(false); onManage(); }}
+                      className="dsh-invest-strategy-tool is-icon"
+                      data-testid="detail-more"
+                      aria-label={t('trading.strategies.more')}
+                      aria-haspopup="menu"
+                      aria-expanded={moreOpen}
+                      title={t('trading.strategies.more')}
+                      onClick={() => { setColumnsOpen(false); setMoreOpen((current) => !current); }}
                     >
-                      <FolderCog size={12} aria-hidden="true" />{t('trading.workspace.manage')}
+                      <Ellipsis size={12} aria-hidden="true" />
                     </button>
-                  </div>
-                ) : null}
+                  )}
+                />
               </div>
             )}
           </div>

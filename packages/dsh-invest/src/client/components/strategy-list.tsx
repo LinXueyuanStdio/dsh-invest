@@ -14,6 +14,7 @@
  */
 
 import { useCallback, useMemo, useRef, useState, type ReactElement } from 'react';
+import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import {
   ArrowUpDown, CalendarDays, ChevronDown, ChevronRight, Columns3, Download,
   Ellipsis, FolderCog, Play, RefreshCw, Search, SlidersHorizontal,
@@ -123,20 +124,13 @@ export function StrategyList({
   const [hidden, setHidden] = useState<ReadonlySet<ColumnId>>(new Set());
   const columnsButton = useRef<HTMLButtonElement | null>(null);
   const columnsPanel = useRef<HTMLDivElement | null>(null);
-  const moreButton = useRef<HTMLButtonElement | null>(null);
-  const morePanel = useRef<HTMLDivElement | null>(null);
   const needle = query.trim().toLowerCase();
 
   const closeColumns = useCallback((returnFocus: boolean): void => {
     setColumnsOpen(false);
     if (returnFocus) columnsButton.current?.focus();
   }, []);
-  const closeMore = useCallback((returnFocus: boolean): void => {
-    setMoreOpen(false);
-    if (returnFocus) moreButton.current?.focus();
-  }, []);
   useDismiss(columnsOpen, columnsPanel, columnsButton, closeColumns);
-  useDismiss(moreOpen, morePanel, moreButton, closeMore);
 
   const visible = useMemo(() => {
     const since = range === 'all' ? 0 : Date.now() - (RANGES.find((item) => item.id === range)?.days ?? 0) * 24 * 60 * 60 * 1000;
@@ -258,38 +252,39 @@ export function StrategyList({
           <button type="button" className="dsh-invest-strategy-tool is-icon" data-testid="trading-export" aria-label={t('trading.strategies.export')} title={t('trading.strategies.export')} onClick={exportCsv}><Download size={12} aria-hidden="true" /></button>
           {onManage === undefined ? null : (
             <div className="dsh-invest-strategy-more">
-              <button
-                ref={moreButton}
-                type="button"
-                className="dsh-invest-strategy-tool is-icon"
-                data-testid="trading-more"
-                aria-label={t('trading.strategies.more')}
-                aria-haspopup="menu"
-                aria-expanded={moreOpen}
-                title={t('trading.strategies.more')}
-                onClick={() => {
-                  setColumnsOpen(false);
-                  setMoreOpen((current) => !current);
+              <Menu
+                open={moreOpen}
+                portal
+                align="end"
+                listClassName="dsh-invest-strategy-more-menu"
+                items={[{
+                  id: 'manage',
+                  icon: <FolderCog size={12} aria-hidden="true" />,
+                  label: <span data-testid="trading-manage-workspace">{t('trading.workspace.manage')}</span>,
+                }]}
+                onSelect={(id) => {
+                  setMoreOpen(false);
+                  if (id === 'manage') onManage();
                 }}
-              >
-                <Ellipsis size={12} aria-hidden="true" />
-              </button>
-              {moreOpen ? (
-                <div ref={morePanel} className="dsh-invest-strategy-more-panel" role="menu" aria-label={t('trading.strategies.more')}>
+                onClose={() => { setMoreOpen(false); }}
+                anchor={(
                   <button
                     type="button"
-                    role="menuitem"
-                    className="dsh-invest-strategy-more-item"
-                    data-testid="trading-manage-workspace"
+                    className="dsh-invest-strategy-tool is-icon"
+                    data-testid="trading-more"
+                    aria-label={t('trading.strategies.more')}
+                    aria-haspopup="menu"
+                    aria-expanded={moreOpen}
+                    title={t('trading.strategies.more')}
                     onClick={() => {
-                      setMoreOpen(false);
-                      onManage();
+                      setColumnsOpen(false);
+                      setMoreOpen((current) => !current);
                     }}
                   >
-                    <FolderCog size={12} aria-hidden="true" />{t('trading.workspace.manage')}
+                    <Ellipsis size={12} aria-hidden="true" />
                   </button>
-                </div>
-              ) : null}
+                )}
+              />
             </div>
           )}
         </div>
