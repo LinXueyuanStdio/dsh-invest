@@ -409,6 +409,28 @@ function ShellBody({ shell, t, locale, seat, pages, sessionId, workspace, naviga
    * 元素引用不变时 React 会整棵跳过，所以把底页元素 memo 在“页面身份 + 语言 +
    * 席位 + 会话”上；栈不在依赖里是**故意的**。
    */
+  /*
+   * 保活页面的元素按路径缓存:切页只改外面那层 wrapper 的 hidden,页面本身
+   * 拿到的是同一份 props,React 整棵跳过 —— 否则每次切页都会把隐藏页的重量级
+   * 组件(图表页)重渲一遍,保活反而更贵。
+   */
+  const mountedPages = useMemo(() => {
+    const map = new Map<string, ReactElement>();
+    for (const path of alivePaths) {
+      const component = shell.resolvePage(path);
+      if (component === undefined) continue;
+      map.set(path, createElement(component as ComponentType<InvestNavPageProps>, {
+        t,
+        locale,
+        seat,
+        navGeometry,
+        ...(sessionId === undefined ? {} : { sessionId }),
+        ...(workspace === undefined ? {} : { workspace }),
+        ...(renderSlot === undefined ? {} : { renderSlot }),
+      }));
+    }
+    return map;
+  }, [alivePaths, shell, page, t, locale, seat, navGeometry, sessionId, workspace, renderSlot]);
   const content = useMemo(
     () => page === undefined
       ? createElement(
@@ -425,25 +447,15 @@ function ShellBody({ shell, t, locale, seat, pages, sessionId, workspace, naviga
        * 自选文档 —— 让页面自己再去读全局持有者会多一条容易漏的时序。
        */
       : alivePaths.map((path) => {
-          const component = shell.resolvePage(path);
-          if (component === undefined) return null;
-          const active = path === snapshot.path;
+          const element = mountedPages.get(path);
+          if (element === undefined) return null;
           return createElement(KeepAlivePane, {
             key: path,
-            active,
-            children: createElement(component as ComponentType<InvestNavPageProps>, {
-              t,
-              locale,
-              seat,
-              navGeometry,
-              active,
-              ...(sessionId === undefined ? {} : { sessionId }),
-              ...(workspace === undefined ? {} : { workspace }),
-              ...(renderSlot === undefined ? {} : { renderSlot }),
-            }),
+            active: path === snapshot.path,
+            children: element,
           });
         }),
-    [page, alivePaths, shell, snapshot.path, t, locale, seat, navGeometry, sessionId, workspace, renderSlot],
+    [page, alivePaths, mountedPages, snapshot.path],
   );
   const onSelect = useCallback((id: string) => {
     // 点导航条才算用户行为:页面内的程序化跳转不经过这里。

@@ -275,8 +275,8 @@ export function apply(ctx: ClientCtx): void {
     return createElement(WatchlistSurface, {
       ctx,
       scope,
-      // 保活页面切走后 active=false:停表、停订阅、暂停详情。
-      visible: props.active !== false,
+      // 保活页面切走后容器是 0×0:面板自己的可见性观察会停表、停订阅、暂停详情。
+      visible: true,
       localeSource,
       settings,
       ...(sessionId === undefined ? {} : { sessionId }),

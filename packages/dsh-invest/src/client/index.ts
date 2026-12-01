@@ -758,6 +758,7 @@ export function apply(ctx: ClientCtx): void {
     const disposeChart = invest.nav.register({
       id: 'chart',
       order: 10,
+      keepAlive: true,
       title: () => translateWith(localeSource, NAMESPACE, 'nav.chart'),
       description: () => translateWith(localeSource, NAMESPACE, 'nav.chartDescription'),
       icon: (size, selected) => selected
