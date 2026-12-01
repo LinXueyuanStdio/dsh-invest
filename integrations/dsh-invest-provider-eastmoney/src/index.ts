@@ -260,12 +260,29 @@ export function apply(ctx: HostCtx): void {
             source: 'eastmoney:etf-quotes',
             plugin: name,
           });
+          /*
+           * 首页可转债三条榜的源是新浪（`sina:convertibles`）；东财是第二家。
+           * 场景 id 里的 `sina` 是原榜名，不改。
+           */
+          const convertibleHomeDispose = [
+            'home:ranking:sina.convertible-gainers',
+            'home:ranking:sina.convertible-amount',
+            'home:ranking:sina.convertible-losers',
+          ].map((scene) => invest.provideSceneBinding!({
+            scene,
+            sceneVersion: 1,
+            source: 'eastmoney:convertible-quotes',
+            plugin: name,
+          }));
           return () => {
             if (typeof breadthDispose === 'function') breadthDispose();
             if (typeof indexDispose === 'function') indexDispose();
             if (typeof convertibleDispose === 'function') convertibleDispose();
             if (typeof worldDispose === 'function') worldDispose();
             if (typeof etfDispose === 'function') etfDispose();
+            for (const dispose of convertibleHomeDispose) {
+              if (typeof dispose === 'function') dispose();
+            }
           };
         });
       }

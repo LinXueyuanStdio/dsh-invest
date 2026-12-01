@@ -16,6 +16,7 @@ function fakeHost(services: Record<string, unknown>) {
   const manifests: VenueManifest[] = [];
   const datasets: DatasetProvider[] = [];
   const cards: Array<HomeCardRegistration & { readonly id: string }> = [];
+  const bindings: Array<{ scene: string; source: string }> = [];
 
   const invest = {
     provideVenues(batch: readonly VenueManifest[]) {
@@ -25,6 +26,10 @@ function fakeHost(services: Record<string, unknown>) {
     provideDatasets(batch: readonly DatasetProvider[]) {
       datasets.push(...batch);
       return () => { datasets.length = 0; };
+    },
+    provideSceneBinding(binding: { scene: string; source: string }) {
+      bindings.push(binding);
+      return () => {};
     },
   };
   const investHomeCards = {
@@ -57,7 +62,7 @@ function fakeHost(services: Record<string, unknown>) {
     logger: { warn: (message: string) => { warnings.push(message); } },
   };
 
-  return { injections, effects, warnings, manifests, datasets, cards, resolved, ctx };
+  return { injections, effects, warnings, manifests, datasets, cards, bindings, resolved, ctx };
 }
 
 /** 跑 apply 并把注入回调立即执行（模拟服务已经到位）。 */
@@ -71,6 +76,19 @@ function start(services: Record<string, unknown> = {}) {
 }
 
 describe('apply', () => {
+  it('自荐行情页与首页的场景绑定', () => {
+    const host = start();
+    expect(host.bindings.map((one) => one.scene)).toEqual(expect.arrayContaining([
+      'market:breadth',
+      'market:a-share-indices',
+      'market:world-indices',
+      'home:ranking:sina.convertible-gainers',
+      'home:ranking:sina.convertible-amount',
+      'home:ranking:sina.convertible-losers',
+    ]));
+    expect(host.bindings.filter((one) => one.source === 'eastmoney:convertible-quotes')).toHaveLength(4);
+  });
+
   it('用三个动态注入注册行情、三十六个榜单、十五张卡片与研报下载动作', () => {
     const host = start();
     expect(host.injections.map((one) => one.deps)).toEqual([['invest'], ['investActions'], ['investHomeCards']]);
