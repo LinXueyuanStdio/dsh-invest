@@ -7,7 +7,7 @@
  * @module dsh-invest-asset/client/live-session-api
  */
 
-import type { FetchLike, FetchResponseLike } from './api.ts';
+import type { FetchLike, FetchResponseLike } from './fetch.ts';
 
 /** 读到的实盘状态。 */
 export interface LiveSessionState {

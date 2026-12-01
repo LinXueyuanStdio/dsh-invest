@@ -4,8 +4,9 @@
 它把核心的**组合派生视图**画成「账户 / 策略」两种切片：权益、现金、敞口、持仓、
 已实现/未实现盈亏，以及账户的对账残差。
 
-数据只有一条来源：核心的 `GET /dsh-invest/trading/portfolios`（只读派生视图，
-`PortfolioView`）。本插件**不重算组合**、不拥有账户、不写文件、不碰凭据。
+数据只有一条来源：核心的组合订阅 `ctx.invest.portfolios`（`portfolios` kind，
+只读派生视图 `PortfolioView`）。本插件**不重算组合**、不拥有账户、不写文件、
+不碰凭据，也不自己轮询 `/trading/portfolios`。
 
 ## 运行
 

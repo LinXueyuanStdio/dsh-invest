@@ -12,7 +12,7 @@ export type InvestAssetScope =
   | { readonly kind: 'account'; readonly accountId: string }
   | { readonly kind: 'strategy'; readonly strategyId: string };
 
-/** 一行持仓（字段与核心 `/trading/portfolios` 的 wire 一致）。 */
+/** 一行持仓（字段与核心组合视图 `PortfolioView` 同形）。 */
 export interface InvestAssetPosition {
   readonly instrumentId: string;
   /** 有符号：负数是空头。 */
