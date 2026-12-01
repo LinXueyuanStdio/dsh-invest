@@ -185,6 +185,8 @@ export function apply(ctx: HostCtx): void {
       { scene: 'market:a-share-indices', source: 'tencent:index-quotes' },
       { scene: 'market:hk-quotes', source: HK_SNAPSHOT_DATASET },
       { scene: 'market:us-quotes', source: US_SNAPSHOT_DATASET },
+      // 首页「指数」榜原源是东财，四个 id 与字段一致，腾讯是第二家。
+      { scene: 'home:ranking:eastmoney.index-quotes', source: 'tencent:index-quotes' },
     ];
     registerVenueEffect(ctx, 'tencent:scene', () => {
       const disposers: Array<() => void> = [];
