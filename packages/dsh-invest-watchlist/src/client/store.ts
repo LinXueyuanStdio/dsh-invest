@@ -265,7 +265,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
   /** 上一帧报价的时刻（`0` = 还没收到过）；只用来算实测间隔。 */
   const seededDocument = cache.document(scope);
   const seededQuotes = cache.quotes(scope);
-  let lastQuoteAt = seededQuotes?.at ?? 0;
+  let lastQuoteAt = 0;
   /** 最近一次从服务端看到的 revision;写操作用它做 CAS(即使内容没变)。 */
   let latestRevision = seededDocument?.revision ?? 0;
   /** 文档来自缓存、还没被服务端读过:此时不允许写(CAS 的 baseRevision 不可信)。 */
@@ -424,11 +424,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     const next = new Map(quotes);
     for (const quote of incoming) next.set(quote.instrumentId, quote);
     quotes = next;
-    cache.rememberQuotes(scope, {
-      quotes: [...next.values()],
-      rows: normalizeRows(visibleRows),
-      fields: [...visibleFields],
-    });
+    cache.rememberQuotes(scope, [...next.values()]);
     commit({
       lastUpdated: at,
       ...(gapMs === undefined ? {} : { quoteGapMs: gapMs }),

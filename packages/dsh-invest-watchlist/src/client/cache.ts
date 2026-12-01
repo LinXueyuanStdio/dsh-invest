@@ -8,7 +8,6 @@
  */
 
 import type { WatchlistDocument, WatchlistFieldDecl, WatchlistQuote } from 'dsh-invest/client/service';
-import type { WatchlistRowKey } from './store.ts';
 
 /** 缓存作用域:工作区自选与全局自选互不串用。 */
 export type CacheScope = 'workspace' | 'global';
@@ -20,11 +19,9 @@ export interface CachedDocument {
   readonly source: 'file' | 'backup' | 'default';
 }
 
-/** 一帧缓存下来的行情,连同它覆盖的窗口。 */
+/** 一帧缓存下来的行情。 */
 export interface CachedQuotesFrame {
   readonly quotes: readonly WatchlistQuote[];
-  readonly rows: readonly WatchlistRowKey[];
-  readonly fields: readonly string[];
   readonly at: number;
 }
 
@@ -33,7 +30,7 @@ export interface WatchlistCache {
   document(scope: CacheScope): CachedDocument | undefined;
   rememberDocument(scope: CacheScope, value: CachedDocument): void;
   quotes(scope: CacheScope): CachedQuotesFrame | undefined;
-  rememberQuotes(scope: CacheScope, frame: Omit<CachedQuotesFrame, 'at'>): void;
+  rememberQuotes(scope: CacheScope, quotes: readonly WatchlistQuote[]): void;
   fields(): readonly WatchlistFieldDecl[] | undefined;
   rememberFields(value: readonly WatchlistFieldDecl[]): void;
   /**
@@ -106,8 +103,8 @@ export function createWatchlistCache(options: WatchlistCacheOptions = {}): Watch
       const frame = quotes.get(scope);
       return frame !== undefined && now() - frame.at <= quotesTtlMs ? frame : undefined;
     },
-    rememberQuotes(scope, frame) {
-      quotes.set(scope, { ...frame, at: now() });
+    rememberQuotes(scope, list) {
+      quotes.set(scope, { quotes: list, at: now() });
     },
     fields() {
       return fresh(fields, catalogTtlMs);
