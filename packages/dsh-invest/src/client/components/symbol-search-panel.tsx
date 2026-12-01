@@ -22,6 +22,7 @@ import {
   type UIEvent,
 } from 'react';
 import { ArrowLeft, ChevronDown, Search, Star } from 'lucide-react';
+import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { WatchlistQuote } from '../../shared/watchlist.ts';
 import type { Translate } from '../i18n.ts';
 
@@ -1272,32 +1273,33 @@ export function SymbolSearchPanel(props: SymbolSearchPanelProps): ReactElement {
         >
           <Star size={14} strokeWidth={1.8} aria-hidden="true" />
         </button>
-        <button
-          type="button"
-          className="dsh-invest-watchlist-add-save-more"
-          aria-label={t('add.chooseGroup')}
-          title={t('add.chooseGroup')}
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          data-testid="add-row-save-menu"
-          onClick={() => { setSaveMenuFor(menuOpen ? undefined : symbol.base); }}
-        >
-          <ChevronDown size={12} strokeWidth={2} aria-hidden="true" />
-        </button>
-        {menuOpen ? (
-          <span className="dsh-invest-watchlist-add-save-groups" role="menu">
-            {groups.map((group) => (
-              <button
-                key={group.id}
-                type="button"
-                role="menuitem"
-                className="dsh-invest-watchlist-add-save-group"
-                data-testid={`add-row-save-group-${group.id}`}
-                onClick={() => { void addToGroup(symbol, group.id); }}
-              >{group.label}</button>
-            ))}
-          </span>
-        ) : null}
+        <Menu
+          open={menuOpen}
+          portal
+          align="end"
+          autoFocus
+          listClassName="dsh-invest-watchlist-add-save-menu"
+          items={groups.map((group) => ({
+            id: group.id,
+            label: <span data-testid={`add-row-save-group-${group.id}`}>{group.label}</span>,
+          }))}
+          onSelect={(id) => { void addToGroup(symbol, id); }}
+          onClose={() => { setSaveMenuFor(undefined); }}
+          anchor={(
+            <button
+              type="button"
+              className="dsh-invest-watchlist-add-save-more"
+              aria-label={t('add.chooseGroup')}
+              title={t('add.chooseGroup')}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              data-testid="add-row-save-menu"
+              onClick={() => { setSaveMenuFor(menuOpen ? undefined : symbol.base); }}
+            >
+              <ChevronDown size={12} strokeWidth={2} aria-hidden="true" />
+            </button>
+          )}
+        />
       </span>
     );
   };

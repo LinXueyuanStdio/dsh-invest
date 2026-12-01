@@ -31,7 +31,7 @@
  * @module tests/client/helpers/primitives-stub
  */
 
-import { createElement, forwardRef, useEffect, type HTMLAttributes, type ReactNode } from 'react';
+import { createElement, forwardRef, useEffect, useRef, type HTMLAttributes, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 /** 与真身 `icons/props.ts` 的 `IconProps` 同形(只声明我们真的会传的两个)。 */
@@ -260,6 +260,9 @@ export interface StubMenuItem {
 /**
  * 宿主 `Menu` 的最小替身。测试只断言「锚点存在、打开后出现 menuitem、点选回调」,
  * 不复制真身的光标/焦点逻辑;那部分由宿主自己的测试负责。
+ *
+ * 关闭契约要照抄:Esc / 点外面关掉,并把焦点还给触发器 —— 用 `Menu` 的地方正是
+ * 靠这条替代原先手写的 `useDismiss`。
  */
 export function Menu({
   open, anchor, items = [], children, onSelect, onClose, listClassName, portal, align, selectedId, contextual,
@@ -279,9 +282,31 @@ export function Menu({
   /** 真身的右键菜单面(收掉原生菜单、右键点菜单自身即关);替身只给断言留标记。 */
   readonly contextual?: boolean;
 }) {
+  const rootRef = useRef<HTMLSpanElement | null>(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const trigger = rootRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)') ?? null;
+    const onPointer = (event: PointerEvent): void => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (rootRef.current?.contains(target) === true) return;
+      onClose?.();
+    };
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return;
+      onClose?.();
+      trigger?.focus();
+    };
+    document.addEventListener('pointerdown', onPointer, true);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer, true);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open, onClose]);
   // listClassName 是唯一能到达弹层卡片的样式钩子:替身把它挂到 role=menu 上,
   // 用例才能断言「菜单 max-width」这条约定真的接上了(真身把它挂在卡片上)。
-  return createElement('span', { className: 'stub-menu' }, anchor, open ? createElement('div', {
+  return createElement('span', { ref: rootRef, className: 'stub-menu' }, anchor, open ? createElement('div', {
     role: 'menu',
     className: listClassName,
     'data-portal': String(portal === true),
