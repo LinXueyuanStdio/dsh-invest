@@ -190,16 +190,14 @@ host 日志与结构化事件落在 `$DSH_HOME/invest/logs/host-<pid>.jsonl` 与
 curl http://127.0.0.1:<port>/dsh-invest/watchlist
 curl 'http://127.0.0.1:<port>/dsh-invest/watchlist?scope=global'
 curl http://127.0.0.1:<port>/dsh-invest/watchlist/quotes?ids=cn:600519,cn:000001
-curl -N 'http://127.0.0.1:<port>/dsh-invest/watchlist/events?session=<id>&workspace=<path>'
 # PUT { baseRevision, ops } | { baseRevision, patch } | { baseRevision, document }
 ```
 
-`/watchlist/events` 是 SSE：服务内写入与 `watchlist.json` 的外部改动都会推一帧
-`changed`；`EventSource` 不能带自定义头，所以作用域线索放在查询参数里
-（`scope=global` 或 `session` / `workspace`）。
+文档变更不走 HTTP 轮询：mux 的 `watchlist` kind 推送整份文档，服务内写入与
+`watchlist.json` 的外部改动都会触发一次去抖后的重读。
 
 工作区由**服务端**按 `x-dsh-invest-session` 解析（会话 cwd），客户端从不发路径；
-`scope=global` 才读写全局文件。SSE 用查询参数带同一组线索。写冲突返回 `409 { code: 'stale-revision', revision }`。
+`scope=global` 才读写全局文件。写冲突返回 `409 { code: 'stale-revision', revision }`。
 
 ### 图表侧栏
 

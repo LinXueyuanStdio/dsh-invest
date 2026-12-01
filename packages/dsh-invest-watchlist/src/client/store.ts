@@ -352,7 +352,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     if (disposed || !visible || stream === undefined || stopChangesStream !== undefined) return;
     stopTimer();
     /*
-     * 订阅可能在返回之前就报 down（EventSource 构造失败）。把它记成局部状态，
+     * 订阅可能在返回之前就报 down（端口没装 / 订阅抛错）。把它记成局部状态，
      * 等句柄拿到之后再收尾，否则后面的赋值会把 down 又盖回「已连上」。
      */
     let downDuringSubscribe = false;

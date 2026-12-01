@@ -87,9 +87,9 @@ pnpm dev:web                                       # 重启 dsh web
 
 ## 刷新策略
 
-- 文档走 `/dsh-invest/watchlist/events` 推送：服务内写入与 `watchlist.json` 的外部
-  改动都会推一帧 `changed`，客户端收到后只重读一次。**正常情况下没有周期性的文档
-  轮询**；连接断开才退回 `refreshSec` 链式轮询，并按 30 秒重连。
+- 文档走 mux 的 `watchlist` kind 推送：服务内写入与 `watchlist.json` 的外部改动
+  都会推整份文档，客户端收到后只重读一次。**正常情况下没有周期性的文档轮询**；
+  订阅断开才退回 `refreshSec` 链式轮询，并按 30 秒重连。
 - `refreshSec`（1–300 秒，默认 5）仍决定断线后的文档轮询节奏，以及行情回退轮询。
 - 窗口 `visible === false`（最小化）时**完全退订**；恢复时立即刷新一次并重新接上推送。
 - 手动「立即刷新」只刷新，不改变节奏。

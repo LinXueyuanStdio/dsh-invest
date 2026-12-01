@@ -31,6 +31,8 @@ export async function openWatchlist(page: Page): Promise<Locator> {
   await nav.click();
   const panel = surface(page);
   await expect(panel).toBeVisible({ timeout: 20_000 });
+  // 面板先画 loading 壳；文档到达后分组栏/表格才存在（订阅也不再等下一个 tick）。
+  await expect(panel.locator('.dsh-invest-watchlist-status')).toHaveCount(0, { timeout: 20_000 });
   return panel;
 }
 

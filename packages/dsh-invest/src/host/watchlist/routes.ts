@@ -50,10 +50,6 @@ export interface WatchlistResponseLike {
   statusCode: number;
   setHeader(name: string, value: string): void;
   end(body?: string): void;
-  /** SSE 用；生产实现是 `http.ServerResponse`，测试替身可以没有。 */
-  write?(chunk: string): boolean;
-  flushHeaders?(): void;
-  readonly writableEnded?: boolean;
 }
 
 /** 作用域线索。 */
@@ -73,11 +69,6 @@ export interface WatchlistRouteOptions {
   resolveScope(hints: WatchlistScopeHints): Promise<WatchlistScope>;
   /** 已注册报价面能提供的字段;缺席时目录为空。 */
   fieldCatalog?: () => readonly WatchlistFieldDecl[];
-  /**
-   * 文件级变更监听（外部编辑）。服务内写入由 `service.subscribe` 覆盖；
-   * 这个口子只补「另一个进程直接改 watchlist.json」。
-   */
-  watchScope?(scope: WatchlistScope, listener: () => void): () => void;
 }
 
 /** 请求体上限:一次导入可能很大,但 2 MB 已经远超 10,000 行的真实需要。 */
@@ -106,16 +97,10 @@ function firstHeader(value: string | string[] | undefined): string | undefined {
 }
 
 /** 取会话线索。 */
-function hintsOf(req: WatchlistRequestLike, url: URL, allowQuery = false): WatchlistScopeHints {
-  /*
-   * EventSource 不能带自定义请求头，所以 SSE 把同一组线索放在查询参数里；
-   * 普通请求仍以请求头为准，查询串不会成为第二条作用域入口。
-   */
-  const querySession = allowQuery ? url.searchParams.get('session') ?? undefined : undefined;
-  const queryWorkspace = allowQuery ? url.searchParams.get('workspace') ?? undefined : undefined;
-  const raw = firstHeader(req.headers?.[SESSION_HEADER]) ?? querySession;
+function hintsOf(req: WatchlistRequestLike, url: URL): WatchlistScopeHints {
+  const raw = firstHeader(req.headers?.[SESSION_HEADER]);
   const sessionId = typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : undefined;
-  const rawWorkspace = firstHeader(req.headers?.[WORKSPACE_HEADER]) ?? queryWorkspace;
+  const rawWorkspace = firstHeader(req.headers?.[WORKSPACE_HEADER]);
   const workspace = decodeWorkspaceHeader(rawWorkspace);
   return {
     ...(sessionId === undefined ? {} : { sessionId }),
@@ -220,81 +205,6 @@ export async function handleWatchlistRoute(
   const method = (req.method ?? 'GET').toUpperCase();
   // base 让任何路径都能被解析;真正不合法的情况在查询参数/请求体上。
   const url = new URL(req.url ?? route, 'http://dsh-invest.local');
-
-  if (route === '/watchlist/events') {
-    if (method !== 'GET') {
-      sendJson(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
-      return true;
-    }
-    if (typeof res.write !== 'function' || typeof res.flushHeaders !== 'function') {
-      sendJson(res, 501, { code: 'not-implemented', message: '这个宿主不支持自选事件流。' });
-      return true;
-    }
-    let scope: WatchlistScope;
-    try {
-      scope = await options.resolveScope(hintsOf(req, url, true));
-    } catch (error) {
-      sendJson(res, 503, { code: 'unavailable', message: `解析工作区失败:${String(error)}` });
-      return true;
-    }
-    res.statusCode = 200;
-    res.setHeader('content-type', 'text/event-stream; charset=utf-8');
-    res.setHeader('cache-control', 'no-cache, no-transform');
-    res.setHeader('connection', 'keep-alive');
-    // 反向代理别把事件流攒成一整块。
-    res.setHeader('x-accel-buffering', 'no');
-    res.flushHeaders();
-
-    let closed = false;
-    let debounce: ReturnType<typeof setTimeout> | undefined;
-    const sendChanged = (): void => {
-      if (closed || debounce !== undefined) return;
-      // 一次写入会触发目录里的临时文件 + rename 两次事件，合成一帧。
-      debounce = setTimeout(() => {
-        debounce = undefined;
-        if (closed) return;
-        try {
-          res.write?.('event: changed\ndata: {}\n\n');
-        } catch {
-          // 连接断了由 close 清理。
-        }
-      }, 80);
-    };
-    let unsubscribe = (): void => { /* 订阅失败时无事可撤 */ };
-    try {
-      unsubscribe = options.service.subscribe(scope, sendChanged);
-    } catch {
-      // 服务不支持订阅:连接保留，只是永远没有事件。
-    }
-    let unwatch = (): void => { /* 没有文件监听时无事可撤 */ };
-    try {
-      unwatch = options.watchScope?.(scope, sendChanged) ?? unwatch;
-    } catch {
-      // 目录监听建不起来时仍保留服务内事件。
-    }
-    const heartbeat = setInterval(() => {
-      if (closed) return;
-      try {
-        res.write?.(': ping\n\n');
-      } catch {
-        // close 会清理。
-      }
-    }, 25_000);
-    (heartbeat as { unref?: () => void }).unref?.();
-    const cleanup = (): void => {
-      if (closed) return;
-      closed = true;
-      if (debounce !== undefined) {
-        clearTimeout(debounce);
-        debounce = undefined;
-      }
-      clearInterval(heartbeat);
-      unsubscribe();
-      unwatch();
-    };
-    req.on?.('close', cleanup);
-    return true;
-  }
 
   if (route === '/watchlist/fields') {
     if (method !== 'GET' && method !== 'HEAD') {

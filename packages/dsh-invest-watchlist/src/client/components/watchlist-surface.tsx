@@ -885,12 +885,12 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     [props.invest],
   );
   const queryScope = props.scope.kind === 'global' ? 'global' : 'workspace';
-  /* 文档变更推送：接不上时 store 自己退回 refreshSec 轮询。 */
+  /* 文档变更推送：走 mux；接不上时 store 自己退回 refreshSec 轮询。 */
   const changesStream = useMemo(() => createWatchlistChanges({
+    ...(props.invest?.watchlistDocument === undefined ? {} : { document: props.invest.watchlistDocument }),
     scope: queryScope,
-    ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
     ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
-  }), [queryScope, props.sessionId, props.workspace]);
+  }), [props.invest, queryScope, props.workspace]);
   const store = useMemo(() => createWatchlistStore({
     api,
     refreshSec: prefs.refreshSec,
