@@ -13,16 +13,25 @@
  * 相邻是为了拖动时看得见下一屏，已访问是为了切回来不丢状态。非当前页 `inert`
  * + `aria-hidden`，焦点与读屏都不会落进去。
  *
+ * ## 隐藏页不订阅
+ *
+ * 留在树上的分类页通过 `MarketVisibilityContext` 拿到「不可见」：其中的
+ * `useDataset` 退订并保留最后一帧，不再跟着推帧重渲染；切回来时重新订阅。
+ * 整页被藏起来（文档后台、侧栏收起）同样按不可见处理。
+ *
  * @module dsh-invest-market/client/components/market-surface
  */
 
 import {
+  memo,
   useCallback,
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
+  type ReactElement,
   type ReactNode,
   type UIEvent as ReactUIEvent,
 } from 'react';
@@ -46,6 +55,7 @@ import type {
   OpenInstrumentTarget,
 } from '../types.ts';
 import { useDataset } from '../use-dataset.ts';
+import { MarketVisibilityContext, useDocumentVisible, useElementVisible } from '../visibility.ts';
 import { Pager } from './pager.tsx';
 import { MarketTabStrip } from './tab-strip.tsx';
 import { useLocale } from './modules/shared.tsx';
@@ -70,6 +80,43 @@ export interface MarketSurfaceProps {
 function domId(base: string, part: string): string {
   return `${base}-${part}`;
 }
+
+/** 一个分类面板的入参。 */
+interface PanelProps {
+  readonly category: MarketCategory;
+  readonly page: MarketTabProps;
+  readonly visible: boolean;
+}
+
+/**
+ * 不可见的面板不重渲染：壳会跟着当前页的「更新于」重渲染，但隐藏页的整棵
+ * 表格没有理由跟着重画。隐藏期间变了的 prop 在它重新可见时一次生效。
+ */
+function samePanel(prev: PanelProps, next: PanelProps): boolean {
+  if (prev.category !== next.category || prev.visible !== next.visible) return false;
+  const a = prev.page;
+  const b = next.page;
+  if (a.data !== b.data || a.localeSource !== b.localeSource || a.cache !== b.cache) return false;
+  if (!prev.visible) return true;
+  return a.nonce === b.nonce
+    && a.activeId === b.activeId
+    && a.selectTab === b.selectTab
+    && a.categories === b.categories
+    && a.onDataTime === b.onDataTime
+    && a.onOpenInstrument === b.onOpenInstrument
+    && a.onRestartGuide === b.onRestartGuide
+    && a.now === b.now;
+}
+
+/** 一个分类面板：可见性按 context 往下给，隐藏时跳过重渲染。 */
+const CategoryPanel = memo(function CategoryPanel(props: PanelProps): ReactElement {
+  const Component = props.category.component;
+  return (
+    <MarketVisibilityContext.Provider value={props.visible}>
+      <Component {...props.page} />
+    </MarketVisibilityContext.Provider>
+  );
+}, samePanel);
 
 /**
  * 行情页。
@@ -97,8 +144,19 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
   /*
    * 壳只订阅一条指数：页头的「交易中 / 已收盘」是 A 股时段，用户最先看的就是它。
    * A 股分类页会再订阅同一条，核心的数据层按 key 去重，不会打两次上游。
+   * 整页被藏起来（文档后台、侧栏收起）时这条也暂停，页头没人看。
    */
-  const indices = useDataset<IndexQuotesPayload>(data, SCENE_A_SHARE_INDICES, undefined, nonce, cache, { scene: true });
+  const rootVisible = useElementVisible(rootRef);
+  const docVisible = useDocumentVisible();
+  const pageVisible = rootVisible && docVisible;
+  const indices = useDataset<IndexQuotesPayload>(
+    data,
+    SCENE_A_SHARE_INDICES,
+    undefined,
+    nonce,
+    cache,
+    { scene: true, visible: pageVisible },
+  );
   const reported = indices.status === 'ready' ? indices.value.marketStatus : undefined;
   const phase = resolveMarketPhase(isMarketStatus(reported) ? reported : undefined, now());
 
@@ -135,10 +193,23 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsPages = settingsPageKeysOf(activeId);
 
-  /** 每个分类页的「最新一帧」上报（按 id 落进一张表）。 */
-  const reportTime = useCallback((id: MarketCategoryId) => (asOf: number | undefined): void => {
-    setDataTimes((previous) => (previous[id] === asOf ? previous : { ...previous, [id]: asOf }));
-  }, []);
+  /**
+   * 每个分类页的「最新一帧」上报（按 id 落进一张表）。
+   *
+   * 回调按 id 固定：面板用 memo 跳过隐藏页的重渲染，每次渲染现绑的新函数会让
+   * 比较永远不相等。
+   */
+  const reporters = useMemo(() => {
+    const map = new Map<MarketCategoryId, (asOf: number | undefined) => void>();
+    for (const category of categories) {
+      map.set(category.id, (asOf) => {
+        setDataTimes((previous) => (
+          previous[category.id] === asOf ? previous : { ...previous, [category.id]: asOf }
+        ));
+      });
+    }
+    return map;
+  }, [categories]);
 
   // 首帧同步一次滚动变量：浏览器恢复滚动位置时不会先发一次 scroll。
   useEffect(() => {
@@ -220,7 +291,7 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
             activeId,
             categories,
             selectTab,
-            onDataTime: reportTime(category.id),
+            onDataTime: reporters.get(category.id),
             ...(props.onOpenInstrument === undefined ? {} : { onOpenInstrument: props.onOpenInstrument }),
             ...(props.onRestartGuide === undefined ? {} : { onRestartGuide: props.onRestartGuide }),
             ...(props.now === undefined ? {} : { now: props.now }),
@@ -239,9 +310,9 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
                 if (node !== null) node.inert = !current;
               }}
             >
-              {isMounted(index, category.id)
-                ? <category.component {...pageProps} />
-                : null}
+              {isMounted(index, category.id) ? (
+                <CategoryPanel category={category} page={pageProps} visible={current && pageVisible} />
+              ) : null}
             </div>
           );
         })}

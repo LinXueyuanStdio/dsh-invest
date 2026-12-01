@@ -14,6 +14,10 @@ export interface FakeData {
   calls(): number;
   /** 每个 dataset 各被订阅了几次。 */
   callsOf(id: string): number;
+  /** 现在还有多少条订阅活着（退订后减少）。 */
+  live(): number;
+  /** 某个 dataset 现在还有多少条订阅活着。 */
+  liveOf(id: string): number;
 }
 
 /**
@@ -33,6 +37,16 @@ export function framesData(
 ): FakeData {
   let calls = 0;
   const perId = new Map<string, number>();
+  const liveById = new Map<string, number>();
+  const open = (id: string): (() => void) => {
+    liveById.set(id, (liveById.get(id) ?? 0) + 1);
+    let closed = false;
+    return () => {
+      if (closed) return;
+      closed = true;
+      liveById.set(id, Math.max(0, (liveById.get(id) ?? 0) - 1));
+    };
+  };
   const subscribe = (
     id: string,
     _params: unknown,
@@ -42,18 +56,19 @@ export function framesData(
   ) => {
     calls += 1;
     perId.set(id, (perId.get(id) ?? 0) + 1);
+    const close = open(id);
     onStatus?.('live');
-    if (options.silent === true) return () => {};
+    if (options.silent === true) return close;
     if (options.errors?.[id] !== undefined) {
       onError?.(options.errors[id]);
-      return () => {};
+      return close;
     }
     if (options.failAll === true) {
       onError?.({ code: 'upstream-error', message: 'boom' });
-      return () => {};
+      return close;
     }
     onData({ data: frames[id] ?? null, asOf: Date.now() });
-    return () => {};
+    return close;
   };
   const api = {
     subscribe,
@@ -62,10 +77,13 @@ export function framesData(
     status: () => 'live',
     scene: { subscribe, refresh: vi.fn(), peek: () => undefined },
   } as unknown as InvestDataApi;
+  const liveOf = (id: string): number => liveById.get(id) ?? 0;
   return {
     api,
     calls: () => calls,
     callsOf: (id) => perId.get(id) ?? 0,
+    live: () => [...liveById.values()].reduce((sum, one) => sum + one, 0),
+    liveOf,
   };
 }
 

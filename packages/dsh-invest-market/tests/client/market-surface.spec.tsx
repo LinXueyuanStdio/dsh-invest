@@ -24,7 +24,14 @@ afterEach(() => {
   mounted = undefined;
   cache?.dispose();
   cache = undefined;
+  delete (document as unknown as Record<string, unknown>)['visibilityState'];
 });
+
+/** 覆盖 `document.visibilityState` 并派发一次变化（jsdom 默认 visible）。 */
+function setDocumentVisibility(value: DocumentVisibilityState): void {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value });
+  document.dispatchEvent(new Event('visibilitychange'));
+}
 
 /** 一帧全球指数（九格里至少恒生有值，供「全球页有数据」用）。 */
 function globalFrame(): Record<string, unknown> {
@@ -202,6 +209,39 @@ describe('行情页的壳', () => {
     await flush(() => { (mounted!.query('[data-category="all"][role="tab"]') as HTMLElement).click(); });
     expect(panel('a-share')?.childElementCount).toBeGreaterThan(0);
     expect(panel('all')?.textContent).toContain('A-shares');
+  });
+
+  it('切走的分类页退订，切回来重新订阅且不闪空', async () => {
+    const fake = framesData(FRAMES);
+    mounted = mountSurface({ fake });
+    await settle();
+    expect(fake.liveOf('market:world-indices')).toBe(1);
+    // 相邻的 A 股页挂着，但不可见就不订阅。
+    expect(fake.liveOf('eastmoney:trends')).toBe(0);
+
+    await flush(() => { (mounted!.query('[data-category="a-share"][role="tab"]') as HTMLElement).click(); });
+    expect(fake.liveOf('market:world-indices')).toBe(0);
+    expect(fake.liveOf('eastmoney:trends')).toBe(1);
+
+    const before = fake.callsOf('market:world-indices');
+    await flush(() => { (mounted!.query('[data-category="global"][role="tab"]') as HTMLElement).click(); });
+    expect(fake.liveOf('market:world-indices')).toBe(1);
+    expect(fake.callsOf('market:world-indices')).toBe(before + 1);
+    // 暂停期间画面留着：回来那一刻还是上一帧，不用从骨架重来。
+    expect(mounted!.query('[role="tabpanel"][data-category="global"]')?.textContent).toContain('22,410.80');
+  });
+
+  it('文档隐藏时整页退订，恢复可见后重新订阅', async () => {
+    const fake = framesData(FRAMES);
+    mounted = mountSurface({ fake });
+    await settle();
+    expect(fake.live()).toBeGreaterThan(0);
+
+    await flush(() => { setDocumentVisibility('hidden'); });
+    expect(fake.live()).toBe(0);
+
+    await flush(() => { setDocumentVisibility('visible'); });
+    expect(fake.liveOf('market:world-indices')).toBe(1);
   });
 
   it('一键刷新让当前页的 dataset 重新订阅', async () => {

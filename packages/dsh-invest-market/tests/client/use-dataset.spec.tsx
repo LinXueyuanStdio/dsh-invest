@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import { useDataset } from '../../src/client/use-dataset.ts';
+import { MarketVisibilityContext } from '../../src/client/visibility.ts';
 import {
   createDatasetCacheClient,
   emptyCacheMarker,
@@ -105,6 +106,16 @@ function Probe(props: { data: InvestDataApi; nonce?: number; cache?: DatasetCach
 function SceneProbe(props: { data: InvestDataApi }) {
   const state = useDataset<{ n: number }>(props.data, 'market:global', { market: 'global' }, 0, undefined, { scene: true });
   return createElement('span', { 'data-testid': 'status' }, state.status);
+}
+
+/** 探针：可见性开关（分类页被留在树上但切走时传 false）。 */
+function VisibleProbe(props: { data: InvestDataApi; visible: boolean }) {
+  const state = useDataset<{ n: number }>(props.data, 'demo:one', undefined, 0, undefined, { visible: props.visible });
+  return createElement('div', null,
+    createElement('span', { 'data-testid': 'status' }, state.status),
+    state.status === 'ready'
+      ? createElement('span', { 'data-testid': 'value' }, String(state.value.n))
+      : null);
 }
 
 describe('useDataset', () => {
@@ -221,6 +232,40 @@ describe('useDataset', () => {
     mounted.rerender(createElement(Probe, { data: fake.api, nonce: 1 }));
     await settle();
     expect(fake.subscribe).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('useDataset 可见性', () => {
+  it('visible: false 退订但留住最后一帧；恢复可见后重新订阅', async () => {
+    const fake = fakeData();
+    mounted = mount(createElement(VisibleProbe, { data: fake.api, visible: true }));
+    await flush(() => { fake.emit({ data: { n: 4 }, asOf: 10 }); });
+    expect(mounted.query('[data-testid="value"]')?.textContent).toBe('4');
+
+    mounted.rerender(createElement(VisibleProbe, { data: fake.api, visible: false }));
+    await settle();
+    expect(fake.closed()).toBe(1);
+    expect(mounted.query('[data-testid="value"]')?.textContent).toBe('4');
+
+    mounted.rerender(createElement(VisibleProbe, { data: fake.api, visible: true }));
+    await settle();
+    expect(fake.subscribe).toHaveBeenCalledTimes(2);
+  });
+
+  it('壳给的不可见 context 让整棵子树的订阅都停下', async () => {
+    const fake = fakeData();
+    const render = (visible: boolean) => createElement(
+      MarketVisibilityContext.Provider,
+      { value: visible },
+      createElement(Probe, { data: fake.api }),
+    );
+    mounted = mount(render(false));
+    await settle();
+    expect(fake.subscribe).not.toHaveBeenCalled();
+
+    mounted.rerender(render(true));
+    await settle();
+    expect(fake.subscribe).toHaveBeenCalledTimes(1);
   });
 });
 
