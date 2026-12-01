@@ -83,6 +83,7 @@ describe('apply', () => {
       'market:a-share-indices',
       'market:world-indices',
       'home:ranking:sina.world-indices',
+      'home:ranking:dsh-invest-home.ths-hot',
       'home:ranking:sina.convertible-gainers',
       'home:ranking:sina.convertible-amount',
       'home:ranking:sina.convertible-losers',
@@ -90,6 +91,8 @@ describe('apply', () => {
     expect(host.bindings.filter((one) => one.source === 'eastmoney:convertible-quotes')).toHaveLength(4);
     expect(host.bindings.some((one) => one.scene === 'home:ranking:sina.world-indices'
       && one.source === 'eastmoney:world-indices')).toBe(true);
+    expect(host.bindings.some((one) => one.scene === 'home:ranking:dsh-invest-home.ths-hot'
+      && one.source === 'eastmoney:hot-rank')).toBe(true);
   });
 
   it('用三个动态注入注册行情、三十六个榜单、十五张卡片与研报下载动作', () => {

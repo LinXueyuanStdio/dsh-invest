@@ -20,6 +20,7 @@ import {
   eastmoneyCardRegistrations,
   eastmoneyDatasetProviders,
 } from './host/datasets.ts';
+import { popularityItemsOf } from './host/rankings.ts';
 import { eastmoneyManifests } from './shared/manifest.ts';
 
 /** 插件名（宿主 loader 诊断用）。 */
@@ -260,6 +261,14 @@ export function apply(ctx: HostCtx): void {
             source: 'eastmoney:etf-quotes',
             plugin: name,
           });
+          // 首页「人气」榜原源是同花顺；东财人气榜是第二家，行形状不同，走 adapt。
+          const popularityDispose = invest.provideSceneBinding!({
+            scene: 'home:ranking:dsh-invest-home.ths-hot',
+            sceneVersion: 1,
+            source: 'eastmoney:hot-rank',
+            plugin: name,
+            adapt: popularityItemsOf,
+          });
           // 首页「全球指数」榜原源是新浪，东财是第二家（同一套九个 id）。
           const worldHomeDispose = invest.provideSceneBinding!({
             scene: 'home:ranking:sina.world-indices',
@@ -288,6 +297,7 @@ export function apply(ctx: HostCtx): void {
             if (typeof worldDispose === 'function') worldDispose();
             if (typeof etfDispose === 'function') etfDispose();
             if (typeof worldHomeDispose === 'function') worldHomeDispose();
+            if (typeof popularityDispose === 'function') popularityDispose();
             for (const dispose of convertibleHomeDispose) {
               if (typeof dispose === 'function') dispose();
             }
