@@ -3004,7 +3004,22 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 注册面只有 ctx.invest 一份。目录（InvestDirectory）直接读它投影出的
    * venues/sources，不再有第二张可写表，也没有「直接注册 vs 插件注册」的合并。
    */
-  provideInvest(ctx, investRuntime, log);
+  provideInvest(ctx, investRuntime, log, {
+    /*
+     * 目录服务在 webServer 接线时才建好；用 getter 晚绑定，消费方（自选）在
+     * 请求时读到的就是已经就绪的那一份。
+     */
+    catalog: () => catalogService === undefined ? undefined : {
+      rowsForVenue: (venue) => catalogService!.catalogRowsForVenue(venue),
+      warm: (venues) => {
+        const wanted = new Set(venues);
+        const slots = catalogService!.slotDecls()
+          .filter((slot) => wanted.has(slot.venue))
+          .map((slot) => slot.id);
+        if (slots.length > 0) catalogService!.refresh(slots);
+      },
+    },
+  });
   ctx.effect(() => () => { providerConfigs.dispose(); }, 'invest:provider-configs');
   /** Router 的合并读模型；注册/替换/撤销都直接反映到下一次读。 */
   const investDirectory = createInvestDirectory(sourceRegistry, {

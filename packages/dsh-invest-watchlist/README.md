@@ -101,18 +101,19 @@ pnpm dev:web                                       # 重启 dsh web
 分组下拉里的「+ 新建动态分组」会打开弹窗：输入自然语言选股问句，选择宿主模型
 （`ctx.llm.listProviders/listModels` 的真实目录）、是否自动更新与周期（15m/1h/6h/24h）。
 
-- 创建/刷新由 host 路由 `/dsh-invest-watchlist/dynamic/create|run` 执行；模型只允许从
-  请求携带的**真实候选池**里选，服务端会再校验一次，不接受模型编造的 instrumentId。
+- 创建/刷新由 host 路由 `/dsh-invest-watchlist/dynamic/create|run` 执行；候选池由
+  host 从标的目录 + 报价服务现场构建，模型只允许从池里选，服务端不接受模型编造的
+  instrumentId。
 - 可选数据源**不在插件里硬编码**：host 从核心消费面 `ctx.investMarket.sources()`
   读取所有 `dynamicScreen: true` 的 manifest 投影（Binance/Coinbase/Hyperliquid 等
   由各自 provider 经 `ctx.invest.provideVenue(s)` 注册，核心不内置），
   经 `/dsh-invest-watchlist/dynamic/sources` 交给弹窗。
-- 候选池来自**标的目录索引**：客户端按选中的源调 `/dsh-invest/catalog/search`
-  （空串查询即浏览该源的前 600 行），拿 `ticker/base/quote/name/market/status/assetClass`；
-  目录索引还没建好或旧宿主没有这条路由时，退回 `/dsh-invest/data/:venue/symbols`。
-  两个路径都只读宿主，浏览器不直连交易所。
-- 筛选指标用该源的 24h 快照（Binance 一次 `/ticker/24hr` 覆盖全市场），其它源用核心
-  `/watchlist/quotes`；没有行情的标的不进入候选池。数据源标签会显示 `SPOT` / `PERP`。
+- 候选池也走 host：弹窗用 `/dsh-invest-watchlist/dynamic/candidates` 展示计数，
+  `create|run` 内部用同一份构建。目录从 `ctx.investMarket.catalog()` 按 venue 全量读
+  （本地 SQLite），不再由浏览器拉 `/catalog/search` 或 `/data/:venue/symbols`。
+- 报价才是有成本的一步：有批量报价切面的源按目录全量参与；没有批量面的源（逐只读
+  bar）每个源最多报价 600 行并在读数里标 `truncated`。目录冷启动时返回 `warming`，
+  后台刷新一次后重试。
 - 新增插件源时，在 manifest 上声明 `dynamicScreen: true`，再经 `ctx.invest.provideVenue(s)` 注册。
 - 选中的标的是普通 membership（`origin: 'dynamic'`），刷新只替换该分组的 items，
   不伪造行情，也不合成跨市场标的；候选带的 `market` 会随 membership 落盘。

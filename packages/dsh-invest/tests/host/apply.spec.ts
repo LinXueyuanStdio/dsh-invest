@@ -166,7 +166,7 @@ describe('invest 服务装配', () => {
     expect(Object.isFrozen(seam)).toBe(true);
     expect(Object.keys(seam).sort()).toEqual(['credentialStore', 'credentials', 'datasets', 'features', 'fetchBytes', 'homeDir', 'provideDataset', 'provideDatasets', 'provideProviderConfig', 'provideScene', 'provideSceneBinding', 'provideVenue', 'provideVenues', 'providerConfigs', 'scenes', 'venues']);
     expect(Object.isFrozen(market)).toBe(true);
-    expect(Object.keys(market).sort()).toEqual(['revision', 'sources', 'venues']);
+    expect(Object.keys(market).sort()).toEqual(['catalog', 'quoteBatch', 'revision', 'sources', 'venues']);
   });
 
   it('invest 已被占用时 apply 仍提供 investMarket', async () => {

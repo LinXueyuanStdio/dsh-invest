@@ -1,37 +1,13 @@
 /**
  * 新建动态分组弹窗：模型默认项、候选池、自动更新、创建入参。
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DynamicGroupDialog } from '../../src/client/components/dynamic-group-dialog.tsx';
 import { DICT_EN, interpolate, type Translate } from '../../src/client/i18n.ts';
-import type { WatchlistApi } from '../../src/client/api.ts';
 import type { DynamicApi } from '../../src/client/dynamic.ts';
 import { flush, mount } from './helpers/kit.ts';
 
 const t: Translate = (key, vars) => interpolate(DICT_EN[key as keyof typeof DICT_EN] ?? String(key), vars);
-
-const api = {
-  catalogSearch: async (_q: string, _limit: number, _offset: number, venues?: readonly string[]) => ({
-    ok: true as const,
-    q: '',
-    limit: 600,
-    total: venues?.includes('binance') ? 1 : 0,
-    rows: venues?.includes('binance')
-      ? [{
-        venue: 'binance', market: 'spot', ticker: 'BTCUSDT', description: 'BTC / USDT',
-        base: 'BTC', quote: 'USDT', name: 'Bitcoin', status: 'trading', assetClass: 'crypto',
-      }]
-      : [],
-  }),
-  symbols: async (venue: string) => venue === 'binance'
-    ? [{ ticker: 'BTCUSDT', description: 'BTC / USDT' }]
-    : [],
-  tickers: async () => [],
-  quotes: async () => ({
-    ok: true,
-    quotes: [{ instrumentId: 'binance:BTCUSDT', price: 100, pct: 1, amount: 5, name: 'Bitcoin' }],
-  }),
-} as unknown as WatchlistApi;
 
 function dynamicApi(overrides: Partial<DynamicApi> = {}): DynamicApi {
   return {
@@ -51,32 +27,33 @@ function dynamicApi(overrides: Partial<DynamicApi> = {}): DynamicApi {
       ],
       default: { provider: 'p2', id: 'm2' },
     }),
+    candidates: vi.fn(async () => ({
+      ok: true as const,
+      pool: {
+        candidates: [{
+          instrumentId: 'binance:BTCUSDT', provider: 'binance', market: 'spot', code: 'BTCUSDT',
+          name: 'Bitcoin', base: 'BTC', quote: 'USDT', status: 'trading', assetClass: 'crypto',
+          price: 100, pct: 1, amount: 5,
+        }],
+        sources: [{ id: 'binance', rows: 1, quoted: 1, truncated: false }],
+        warming: false,
+      },
+    })),
     create: vi.fn(async () => ({ ok: true as const, groupId: 'g-new' })),
     run: vi.fn(async () => ({ ok: true as const, groupId: 'g-old' })),
     ...overrides,
   };
 }
 
-beforeEach(() => {
-  vi.stubGlobal('fetch', vi.fn(async () => ({
-    ok: true,
-    json: async () => ({
-      symbols: [{ symbol: 'BTCUSDT', baseAsset: 'BTC', quoteAsset: 'USDT', status: 'TRADING' }],
-    }),
-  })));
-});
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
-
 describe('动态分组弹窗', () => {
   it('加载默认模型/候选池,创建时带 prompt/自动更新/周期', async () => {
     const tokens: string[] = [];
-    const create = vi.fn(async () => ({ ok: true as const, groupId: 'g-new' }));
+    const create = vi.fn(async (_input: unknown) => ({ ok: true as const, groupId: 'g-new' }));
+    const dynamic = dynamicApi({ create });
     const view = mount(
       <DynamicGroupDialog
         t={t}
-        api={api}
-        dynamicApi={dynamicApi({ create })}
-        scope="workspace"
+        dynamicApi={dynamic}
         onCreated={(id) => tokens.push(id)}
         onClose={() => tokens.push('close')}
       />,
@@ -124,10 +101,9 @@ describe('动态分组弹窗', () => {
       sources: ['binance', 'coinbase'],
       autoRefresh: true,
       intervalSec: 900,
-      candidates: [expect.objectContaining({
-        instrumentId: 'binance:BTCUSDT', market: 'spot', status: 'trading', assetClass: 'crypto',
-      })],
     }));
+    expect(create.mock.calls[0]?.[0]).not.toHaveProperty('candidates');
+    expect(dynamic.candidates).toHaveBeenCalledWith({ sources: ['binance', 'coinbase'] });
     expect(tokens).toContain('g-new');
     view.unmount();
   });
@@ -138,9 +114,7 @@ describe('动态分组弹窗', () => {
     const view = mount(
       <DynamicGroupDialog
         t={t}
-        api={api}
         dynamicApi={dynamicApi({ run })}
-        scope="workspace"
         group={{
           id: 'g-old', name: '老分组', prompt: 'top volume', provider: 'p2', model: 'm2',
           autoRefresh: false, intervalSec: 3600, sources: [],
@@ -169,10 +143,8 @@ describe('动态分组弹窗', () => {
         <DynamicGroupDialog
           t={t}
           locale={locale}
-          api={api}
           dynamicApi={dynamicApi()}
-          scope="workspace"
-          onCreated={() => {}}
+            onCreated={() => {}}
           onClose={() => {}}
         />,
       );
@@ -188,9 +160,7 @@ describe('动态分组弹窗', () => {
     const view = mount(
       <DynamicGroupDialog
         t={t}
-        api={api}
         dynamicApi={dynamicApi({ create })}
-        scope="workspace"
         onCreated={() => {}}
         onClose={() => {}}
       />,
@@ -211,9 +181,7 @@ describe('动态分组弹窗', () => {
     const view = mount(
       <DynamicGroupDialog
         t={t}
-        api={api}
         dynamicApi={dynamicApi({ sources: async () => ({ ok: true, sources: [] }) })}
-        scope="workspace"
         onCreated={() => {}}
         onClose={() => {}}
       />,
@@ -228,9 +196,7 @@ describe('动态分组弹窗', () => {
     const view = mount(
       <DynamicGroupDialog
         t={t}
-        api={api}
         dynamicApi={dynamicApi({ models: async () => ({ ok: true, models: [] }) })}
-        scope="workspace"
         onCreated={() => {}}
         onClose={() => {}}
       />,
@@ -243,9 +209,7 @@ describe('动态分组弹窗', () => {
     const view2 = mount(
       <DynamicGroupDialog
         t={t}
-        api={api}
         dynamicApi={dynamicApi()}
-        scope="workspace"
         onCreated={() => {}}
         onClose={() => {}}
       />,

@@ -167,6 +167,7 @@ export const DICT_ZH = {
   'dynamic.pool': '候选池 {n} 个真实标的',
   'dynamic.promptRequired': '请输入选股问句。',
   'dynamic.candidatesFailed': '候选池为空：请确认数据源可用。',
+  'dynamic.catalogWarming': '标的目录正在建立，请稍后重试。',
   'dynamic.create': '创建动态分组',
   'dynamic.creating': '正在选股…',
   'dynamic.created': '已创建动态分组',

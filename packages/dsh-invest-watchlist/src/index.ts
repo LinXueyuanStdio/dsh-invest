@@ -20,6 +20,7 @@ import { declareDynamicGroups } from './host/dynamic-schedule.ts';
 import {
   DYNAMIC_PREFIX,
   handleDynamicRoute,
+  type CatalogLike,
   type DynamicRequestLike,
   type DynamicResponseLike,
   type LlmLike,
@@ -49,6 +50,10 @@ interface InvestSourcesFace {
     marketType?: string;
     order?: number;
   }[];
+  /** 标的目录读面；目录服务晚到，调用时现取。 */
+  catalog?(): CatalogLike | undefined;
+  /** 这个 venue 有没有批量报价切面。 */
+  quoteBatch?(venue: string): boolean;
 }
 
 /** host 半的 ctx 最小切面。 */
@@ -134,6 +139,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             }));
           },
         } satisfies SourcesLike,
+        catalog: () => (injected.get('investMarket') as InvestSourcesFace | undefined)?.catalog?.(),
+        quoteBatch: (venue) =>
+          (injected.get('investMarket') as InvestSourcesFace | undefined)?.quoteBatch?.(venue) === true,
         sessions: injected.get('sessions') as SessionsLike | undefined,
         defaultModel: (() => {
           try {

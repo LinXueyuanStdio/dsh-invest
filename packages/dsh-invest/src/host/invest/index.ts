@@ -11,10 +11,19 @@
  */
 
 import { describeError } from '../../shared/errors.ts';
+import type { CatalogRow } from '../../shared/invest/catalog.ts';
 import { createLogger, type InvestLogger } from '../../shared/log.ts';
 import type { InvestRuntime, InvestSeam } from './runtime.ts';
 
 export * from './runtime.ts';
+
+/** 目录读面（给自选等消费方用；目录服务晚于 `investMarket` 就绪）。 */
+export interface InvestMarketCatalog {
+  /** 一个 venue 的全部目录行；目录还没建好时 undefined。 */
+  rowsForVenue(venue: string): Promise<{ readonly rows: readonly CatalogRow[]; readonly asOf: number } | undefined>;
+  /** 目录里这些 venue 还没有行时，排一次后台刷新。 */
+  warm(venues: readonly string[]): void;
+}
 
 /**
  * 消费面看到的 `ctx.investMarket`。
@@ -27,6 +36,15 @@ export interface InvestMarketSeam {
   venues(): ReturnType<InvestRuntime['venues']>;
   sources(): ReturnType<InvestRuntime['sources']>;
   revision(): number;
+  /** 标的目录读面；旧宿主或目录服务未就绪时没有这个字段。 */
+  catalog?: () => InvestMarketCatalog | undefined;
+  /** 这个 venue 有没有批量报价切面（有就不必逐只读 bar）。 */
+  quoteBatch(venue: string): boolean;
+}
+
+/** `investMarket` 的可选装配项。 */
+export interface InvestMarketOptions {
+  readonly catalog?: () => InvestMarketCatalog | undefined;
 }
 
 /** 宿主 context 的最小切面。 */
@@ -39,8 +57,15 @@ interface HostCtxLike {
  * 提供 `ctx.invest`。
  * @param ctx - 宿主 context。
  * @param runtime - 刚建好的注册运行时。
+ * @param log - 诊断出口。
+ * @param options - `investMarket` 的可选装配项（目录读面）。
  */
-export function provideInvest(ctx: HostCtxLike, runtime: InvestRuntime, log?: InvestLogger): void {
+export function provideInvest(
+  ctx: HostCtxLike,
+  runtime: InvestRuntime,
+  log?: InvestLogger,
+  options?: InvestMarketOptions,
+): void {
   const out = log ?? createLogger(undefined, 'dsh-invest');
   if (typeof ctx.provide !== 'function') {
     out.warn('ctx.provide 不可用,invest 未提供(插件数据源无法注册)。');
@@ -94,6 +119,8 @@ export function provideInvest(ctx: HostCtxLike, runtime: InvestRuntime, log?: In
       venues: () => runtime.venues(),
       sources: () => runtime.sources(),
       revision: () => runtime.revision(),
+      quoteBatch: (venue: string) => runtime.quoteOf(venue) !== undefined,
+      ...(options?.catalog === undefined ? {} : { catalog: options.catalog }),
     });
     ctx.provide('investMarket', market);
   } catch (error) {

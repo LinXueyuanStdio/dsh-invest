@@ -3,9 +3,12 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import {
+  buildCandidates,
+  DynamicCandidatesError,
   dynamicGroup,
   dynamicGroupId,
   listModels,
+  PER_INSTRUMENT_QUOTE_LIMIT,
   replaceGroupItems,
   runDynamic,
   runSelection,
@@ -63,6 +66,17 @@ function fakeService(document: WatchlistDocument = DOC) {
   let current = document;
   const service = {
     get: vi.fn(async () => ({ ok: true as const, document: current, source: 'file' as const })),
+    getQuotes: vi.fn(async (_scope, ids: readonly string[]) => ({
+      ok: true as const,
+      quotes: ids.map((id, index) => ({
+        instrumentId: id,
+        prevClose: 1,
+        chg: 0,
+        price: 10 + index,
+        pct: index,
+        amount: 1_000 - index,
+      })),
+    })),
     commit: vi.fn(async (_scope, ops: unknown) => {
       commits.push(ops);
       current = { ...current, revision: current.revision + 1 };
@@ -71,6 +85,80 @@ function fakeService(document: WatchlistDocument = DOC) {
   };
   return { service: service as unknown as WatchlistHostService, commits };
 }
+
+/** 一个 venue → 目录行的替身。 */
+function fakeCatalog(rowsByVenue: Record<string, readonly { ticker: string; market?: string; status?: string; assetClass?: string }[]>) {
+  const warm = vi.fn();
+  return {
+    warm,
+    rowsForVenue: vi.fn(async (venue: string) => {
+      const rows = rowsByVenue[venue];
+      return rows === undefined ? undefined : { rows, asOf: 1 };
+    }),
+  };
+}
+
+describe('宿主候选池', () => {
+  it('批量报价源按目录全量参与,按成交额排序;下市行不进池', async () => {
+    const { service } = fakeService();
+    const catalog = fakeCatalog({
+      binance: [
+        { ticker: 'BTCUSDT', market: 'spot', status: 'trading', assetClass: 'crypto' },
+        { ticker: 'ETHUSDT', market: 'spot', status: 'trading', assetClass: 'crypto' },
+        { ticker: 'DEAD', status: 'delisted' },
+      ],
+    });
+    const result = await buildCandidates(
+      { service, sources: SOURCES, catalog: () => catalog, quoteBatch: () => true },
+      { kind: 'workspace', workspace: '/w' },
+      { sources: ['binance'] },
+    );
+    expect(result.warming).toBe(false);
+    expect(result.candidates.map((one) => one.instrumentId)).toEqual(['binance:BTCUSDT', 'binance:ETHUSDT']);
+    expect(result.sources).toEqual([{ id: 'binance', rows: 3, quoted: 2, truncated: false }]);
+  });
+
+  it('没有批量报价切面的源只报价 600 行并标 truncated', async () => {
+    const rows = Array.from({ length: PER_INSTRUMENT_QUOTE_LIMIT + 1 }, (_, index) => ({
+      ticker: `S${index}USDT`,
+      market: 'spot',
+    }));
+    const { service } = fakeService();
+    const catalog = fakeCatalog({ binance: rows });
+    const result = await buildCandidates(
+      { service, sources: SOURCES, catalog: () => catalog, quoteBatch: () => false },
+      { kind: 'workspace', workspace: '/w' },
+      { sources: ['binance'] },
+    );
+    expect(result.sources[0]).toMatchObject({ rows: 601, quoted: 600, truncated: true });
+    expect(result.candidates).toHaveLength(600);
+  });
+
+  it('目录冷启动时排一次刷新并返回 warming', async () => {
+    const { service } = fakeService();
+    const catalog = fakeCatalog({});
+    const result = await buildCandidates(
+      { service, sources: SOURCES, catalog: () => catalog, quoteBatch: () => true },
+      { kind: 'workspace', workspace: '/w' },
+      { sources: ['binance'] },
+    );
+    expect(result).toEqual({
+      candidates: [],
+      sources: [{ id: 'binance', rows: 0, quoted: 0, truncated: false }],
+      warming: true,
+    });
+    expect(catalog.warm).toHaveBeenCalledWith(['binance']);
+  });
+
+  it('没有目录读面时给可映射的错误', async () => {
+    const { service } = fakeService();
+    await expect(buildCandidates(
+      { service, sources: SOURCES },
+      { kind: 'workspace', workspace: '/w' },
+      { sources: ['binance'] },
+    )).rejects.toBeInstanceOf(DynamicCandidatesError);
+  });
+});
 
 describe('runSelection', () => {
   it('只接受候选池里的 id/code,拒绝模型编造的标的', async () => {
@@ -111,6 +199,22 @@ describe('动态写入', () => {
         instrumentId: 'binance:BTCUSDT', provider: 'binance', market: 'spot', origin: 'dynamic', groupId: result.groupId,
       }),
     ]);
+  });
+
+  it('请求没带候选时在 host 构建候选池', async () => {
+    const { service, commits } = fakeService();
+    const catalog = fakeCatalog({ binance: [{ ticker: 'BTCUSDT', market: 'spot' }] });
+    const llm = fakeLlm('{"symbols":["binance:BTCUSDT"]}');
+    const result = await runDynamic(
+      { service, llm, sources: SOURCES, catalog: () => catalog, quoteBatch: () => true },
+      { kind: 'workspace', workspace: '/w' },
+      { ...input, candidates: [] },
+    );
+    expect(result.groupId).toMatch(/^g-dyn-/);
+    const ops = commits[0] as Array<{ patch: { items: any[] } }>;
+    expect(ops[0]?.patch.items[0]).toMatchObject({
+      instrumentId: 'binance:BTCUSDT', provider: 'binance', market: 'spot', origin: 'dynamic',
+    });
   });
 
   it('rules 模式:创建时让模型生成过滤条件,刷新不调模型', async () => {
@@ -329,6 +433,45 @@ describe('动态路由', () => {
     });
     expect(res.captured.status).toBe(400);
     expect(res.captured.body).toMatchObject({ code: 'bad-scope' });
+  });
+
+  it('candidates 由 host 构建并返回每个源的读数', async () => {
+    const catalog = fakeCatalog({ binance: [{ ticker: 'BTCUSDT', market: 'spot' }] });
+    const res = response();
+    await dynamicRoute.handleDynamicRoute(
+      bodyRequest({ sources: ['binance'] }, '/dsh-invest-watchlist/dynamic/candidates'),
+      res.res,
+      {
+        service: fakeService().service,
+        llm: fakeLlm('{}'),
+        sources: SOURCES,
+        catalog: () => catalog,
+        quoteBatch: () => true,
+        sessions: { get: () => ({ header: { cwd: '/w' } }) },
+      },
+    );
+    expect(res.captured.status).toBe(200);
+    expect(res.captured.body).toMatchObject({
+      warming: false,
+      sources: [{ id: 'binance', rows: 1, quoted: 1, truncated: false }],
+    });
+    expect((res.captured.body as { candidates: unknown[] }).candidates).toHaveLength(1);
+  });
+
+  it('candidates 缺 sources 时拒绝', async () => {
+    const res = response();
+    await dynamicRoute.handleDynamicRoute(
+      bodyRequest({}, '/dsh-invest-watchlist/dynamic/candidates'),
+      res.res,
+      {
+        service: fakeService().service,
+        llm: fakeLlm('{}'),
+        sources: SOURCES,
+        sessions: { get: () => ({ header: { cwd: '/w' } }) },
+      },
+    );
+    expect(res.captured.status).toBe(400);
+    expect(res.captured.body).toMatchObject({ code: 'bad-args' });
   });
 
   it('create 用 session cwd 写入并返回 groupId', async () => {

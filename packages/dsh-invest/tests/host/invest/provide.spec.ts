@@ -46,7 +46,7 @@ describe('provideInvest', () => {
     expect(ctx.services.has('investMarket')).toBe(true);
     const market = ctx.services.get('investMarket') as object;
     expect(Object.isFrozen(market)).toBe(true);
-    expect(Object.keys(market).sort()).toEqual(['revision', 'sources', 'venues']);
+    expect(Object.keys(market).sort()).toEqual(['quoteBatch', 'revision', 'sources', 'venues']);
     expect(ctx.cleanups).toHaveLength(1);
 
     // 清理链真的指向这个 runtime。

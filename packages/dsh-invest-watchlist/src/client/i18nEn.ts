@@ -167,6 +167,7 @@ export const DICT_EN = {
   'dynamic.pool': '{n} real candidates',
   'dynamic.promptRequired': 'Enter a screen prompt.',
   'dynamic.candidatesFailed': 'Candidate pool is empty; check the data source.',
+  'dynamic.catalogWarming': 'The instrument catalog is still warming up; try again shortly.',
   'dynamic.create': 'Create dynamic group',
   'dynamic.creating': 'Screening…',
   'dynamic.created': 'Dynamic group created',
