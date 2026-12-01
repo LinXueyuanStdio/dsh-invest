@@ -56,6 +56,7 @@ import {
 import { FINANCIAL_STATEMENTS } from '../shared/dataset.ts';
 import { resolveToken, type TokenSourceOptions } from './auth.ts';
 import { missingTokenError, TushareError } from './errors.ts';
+import { latestTradingRows } from './latest.ts';
 import { createTushareClient, type TushareClient } from './http.ts';
 import { optionalNumberOf } from './parse.ts';
 import { parseTushareTicker, tsCodeOf } from './symbol.ts';
@@ -70,6 +71,8 @@ const MAX_LIMIT = 5000;
 export interface DatasetOptions extends TokenSourceOptions {
   /** 源站；测试/镜像可换。 */
   readonly origin?: string;
+  /** 时钟；测试注入固定值（「最近一个交易日」的回退按它算）。 */
+  readonly now?: () => number;
   /** 上游客户端；测试注入一个带假端口的实例。 */
   readonly client?: TushareClient;
 }
@@ -201,10 +204,12 @@ interface TableSpec {
    * @returns 上游参数与回显用的标的。
    */
   build(params: Readonly<Record<string, unknown>>): {
-    readonly params: Readonly<Record<string, string | number>>;
+    readonly params?: Readonly<Record<string, string | number>>;
     readonly ticker?: string;
     /** 本地要切到多少行（上游不认这个参数）。 */
     readonly limit: number;
+    /** 日期由「最近一个交易日」决定（上游按交易日发布，当天可能是空的）。 */
+    readonly latest?: true;
   };
 }
 
@@ -356,21 +361,22 @@ const SPECS: readonly TableSpec[] = [
       en: 'Daily exchange disclosure list: reason, top-5 buy/sell totals, net buy, turnover and float market cap (amounts in CNY). Upstream serves it per trading day, optionally filtered by symbol',
     },
     params: {
-      tradeDate: { type: 'string', description: '交易日 YYYY-MM-DD（必填）' },
+      tradeDate: { type: 'string', description: '交易日 YYYY-MM-DD（缺省取最近一个交易日）' },
       ticker: { type: 'string', description: '只看这只标的（可选，6 位代码）' },
       limit: DATE_PARAMS.limit,
     },
     build(params) {
       const tradeDate = dayParam(params, 'tradeDate');
-      if (tradeDate === undefined) {
-        throw new TushareError('bad-args', 'top-list 必须给 tradeDate（龙虎榜是按交易日发布的）');
-      }
       const ticker = tickerParam(params);
+      if (tradeDate === undefined && ticker === undefined) {
+        // 龙虎榜按交易日发布：不指定就落到最近一个交易日，而不是今天。
+        return { latest: true, limit: limitParam(params) };
+      }
       return {
         ...(ticker === undefined ? {} : { ticker: ticker.ticker }),
         limit: limitParam(params),
         params: {
-          trade_date: tradeDate,
+          ...(tradeDate === undefined ? {} : { trade_date: tradeDate }),
           ...(ticker === undefined ? {} : { ts_code: ticker.tsCode }),
         },
       };
@@ -508,7 +514,13 @@ export function tushareDatasets(options: DatasetOptions = {}): readonly DatasetP
       if (token === undefined) throw missingTokenError();
       const built = spec.build(ctx.params);
       const api = spec.apiOf === undefined ? spec.api : spec.apiOf(ctx.params);
-      const table = await client.call(ctx.port, { api, params: built.params, token });
+      const table = built.latest === true
+        ? await latestTradingRows(client, ctx.port, {
+          api,
+          token,
+          ...(options.now === undefined ? {} : { now: options.now }),
+        })
+        : await client.call(ctx.port, { api, params: built.params ?? {}, token });
       return {
         api,
         ...(built.ticker === undefined ? {} : { ticker: built.ticker }),

@@ -16,10 +16,11 @@ import {
 import { okEnvelope, routedPort, type RecordedPort } from './helpers.ts';
 
 /** 造一套 dataset（同一个假上游 + 固定 token）。 */
-function datasetsOf(port: RecordedPort) {
+function datasetsOf(port: RecordedPort, extra: { now?: () => number } = {}) {
   return tushareDatasets({
     client: createTushareClient({}),
     environment: () => ({ TUSHARE_TOKEN: 'test-token-not-real' }),
+    ...extra,
   });
 }
 
@@ -30,8 +31,13 @@ function datasetsOf(port: RecordedPort) {
  * @param params - 参数。
  * @returns 载荷。
  */
-async function read(port: RecordedPort, id: string, params: Record<string, unknown>): Promise<unknown> {
-  const provider = datasetsOf(port).find((one) => one.id === id);
+async function read(
+  port: RecordedPort,
+  id: string,
+  params: Record<string, unknown>,
+  extra: { now?: () => number } = {},
+): Promise<unknown> {
+  const provider = datasetsOf(port, extra).find((one) => one.id === id);
   if (provider === undefined) throw new Error(`没有 dataset ${id}`);
   const ctx: DatasetReadContext = {
     params,
@@ -152,12 +158,25 @@ describe('tushare datasets：载荷', () => {
       .rejects.toBeInstanceOf(TushareError);
   });
 
-  it('龙虎榜必须给 tradeDate', async () => {
+  it('龙虎榜给 tradeDate 时只打一次上游', async () => {
     const port = routedPort({ top_list: okEnvelope(['trade_date'], [['20261020']]) });
-    await expect(read(port, TOP_LIST_DATASET, {})).rejects.toBeInstanceOf(TushareError);
     const payload = await read(port, TOP_LIST_DATASET, { tradeDate: '2026-10-20' }) as { rows: unknown[] };
     expect(payload.rows).toHaveLength(1);
     expect(port.calls[0]!.params['trade_date']).toBe('20261020');
+  });
+
+  it('龙虎榜缺省取最近一个交易日：今天的表为空就回退', async () => {
+    const port = routedPort({
+      top_list: (call) => call.params['trade_date'] === '20261020'
+        ? okEnvelope(['trade_date'], [['20261020']])
+        : { status: 200, body: { code: 0, msg: '', data: null } },
+    });
+    const payload = await read(port, TOP_LIST_DATASET, {}, {
+      now: () => Date.UTC(2026, 9, 22, 4),
+    }) as { rows: unknown[] };
+    expect(payload.rows).toHaveLength(1);
+    expect(port.calls.map((call) => call.params['trade_date']))
+      .toEqual(['20261022', '20261021', '20261020']);
   });
 
   it('限流在 dataset 上也折成 rate-limited', async () => {

@@ -35,6 +35,9 @@ function fakeCtx(options: {
   const disposers: Array<() => void> = [];
   const effects: string[] = [];
   const bindings: Array<{
+    scene: string;
+    source: string;
+    adapt?: (data: unknown) => unknown;
     available?: () => boolean | Promise<boolean>;
     supports?: (query: { params: unknown }) => boolean | Promise<boolean>;
   }> = [];
@@ -42,6 +45,9 @@ function fakeCtx(options: {
     ...(options.sceneBinding === true
       ? {
           provideSceneBinding: (binding: {
+            scene: string;
+            source: string;
+            adapt?: (data: unknown) => unknown;
             available?: () => boolean | Promise<boolean>;
             supports?: (query: { params: unknown }) => boolean | Promise<boolean>;
           }) => {
@@ -175,7 +181,7 @@ describe('场景自荐', () => {
     vi.stubEnv('TUSHARE_TOKEN', '');
     const missing = fakeCtx({ sceneBinding: true });
     apply(missing.ctx as never);
-    expect(missing.bindings).toHaveLength(1);
+    expect(missing.bindings).toHaveLength(2);
     expect(missing.bindings[0]).toMatchObject({
       scene: 'market:index-valuation',
       sceneVersion: 1,
@@ -189,5 +195,15 @@ describe('场景自荐', () => {
     expect(await present.bindings[0]!.available!()).toBe(true);
     expect(await present.bindings[0]!.supports!({ params: { market: 'cn', index: '000300' } })).toBe(true);
     expect(await present.bindings[0]!.supports!({ params: { market: 'hk', index: 'HSI' } })).toBe(false);
+  });
+
+  it('绑定首页龙虎榜：没有 Token 时 available=false，载荷走 adapt', async () => {
+    vi.stubEnv('TUSHARE_TOKEN', '');
+    const missing = fakeCtx({ sceneBinding: true });
+    apply(missing.ctx as never);
+    const lhb = missing.bindings.find((one) => one.scene === 'home:ranking:eastmoney.a-share-lhb');
+    expect(lhb).toMatchObject({ source: 'tushare:top-list' });
+    expect(await lhb!.available!()).toBe(false);
+    expect(typeof lhb!.adapt).toBe('function');
   });
 });
