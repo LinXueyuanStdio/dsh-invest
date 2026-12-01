@@ -140,7 +140,7 @@ The goal is **every market**. Split by asset class below; for each venue we answ
 | Infoway | ✅ | ◻ | ◻ |
 | Polygon | ◻ | — | — |
 | Yahoo Finance | ◻ | — | — |
-| Finnhub | ◻ | — | — |
+| Finnhub | ✅ | — | — |
 | Alpaca | ◻ | ◻ | ◻ |
 | AkShare | ◻ | ◻ | ◻ |
 

@@ -18,6 +18,7 @@
 | `12-tushare.spec.ts` | TuShare A 股（沪市） | `600519` | `TUSHARE_TOKEN` + `TUSHARE_E2E=1`(2000 积分) |
 | `13-infoway.spec.ts` | Infoway 美股 | `infoway.us:AAPL.US` | `INFOWAY_API_KEY` |
 | `15-invest-plugin-settings.spec.ts` | 投资核心插件详情页 | 通用 / 回放 / 代理分组；通用里的更新通道行（`latest` ⇄ `next`，通道名即 dist-tag）；截图 `invest-plugin-settings-top.png`/`invest-plugin-settings.png`/`invest-plugin-settings-channel.png` | 无 |
+| `21-finnhub.spec.ts` | Finnhub 美股 | `AAPL` | `FINNHUB_API_KEY` |
 | `16-external-links.spec.ts` | 投资插件详情页（内核或工作台，取决于装法） | 外部链接开关 → 链接右键菜单（应用内/浏览器/复制）→ 左栏全局面板里的应用内浏览器页（内嵌探测判死后给替代面板） | 无数据源；需要能访问 github.com |
 
 判据分三段,断在哪一段由截图和日志说明:

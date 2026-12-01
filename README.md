@@ -170,9 +170,9 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 | [FMP](https://site.financialmodelingprep.com) | [dsh-invest-provider-fmp](./integrations/dsh-invest-provider-fmp) | EOD 日线 + 目录 + 简况/资讯(需 API Key) |
 | [长桥](https://longbridge.com) | [dsh-invest-provider-longbridge](./integrations/dsh-invest-provider-longbridge) | 行情 + 账户 + 交易(需凭据) |
 | [Infoway](https://docs.infoway.io) | [dsh-invest-provider-infoway](./integrations/dsh-invest-provider-infoway) | 目录 + 多周期 K 线 + 盘口(需 API Key) |
+| [Finnhub](https://finnhub.io) | [dsh-invest-provider-finnhub](./integrations/dsh-invest-provider-finnhub) | 目录 + 实时报价 + 简况/资讯 + 财报惊喜/分析师评级/内部人交易;需 API Key,免费档不含 K 线 |
 <!-- | Polygon | ◻ | — | — |
 | Yahoo Finance | ◻ | — | — |
-| Finnhub | ◻ | — | — |
 | Alpaca | ◻ | ◻ | ◻ |
 | AkShare | ◻ | ◻ | ◻ | -->
 

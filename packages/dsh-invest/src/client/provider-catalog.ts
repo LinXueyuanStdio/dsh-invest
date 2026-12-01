@@ -70,7 +70,7 @@ export const PROVIDER_GROUPS: readonly ProviderGroup[] = [
   { id: 'workbench', order: 70, titleKey: 'pluginGroup.workbench', descriptionKey: 'pluginGroup.workbenchDesc' },
 ];
 
-/** 26 个数据源。 */
+/** 45 个数据源。 */
 export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
   {
     package: 'dsh-invest-provider-tencent-finance',
@@ -204,6 +204,17 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '美股分钟与日线 K 线，附静态蓝筹目录；需 API Key，免费档 50 次/小时。', en: 'US intraday and daily bars plus a static blue-chip directory; API key required, free tier 50 req/hour.' },
     coverage: { zh: '美股；静态蓝筹目录、1 / 5 / 15 / 30 / 60 分钟与日线（不复权）', en: 'US equities; static blue-chip directory, 1/5/15/30/60-minute and daily bars (unadjusted)' },
     docs: `${REPO}/integrations/dsh-invest-provider-tiingo`,
+  },
+  {
+    package: 'dsh-invest-provider-finnhub',
+    title: { zh: 'Finnhub 美股', en: 'Finnhub US' },
+    group: 'global-equity',
+    order: 17,
+    chips: ['quote', 'catalog', 'detail', 'news', 'profile'],
+    summary: { zh: '美股目录、实时报价、个股新闻与公司简况，附财报惊喜 / 分析师评级 / 内部人交易；需 API Key。', en: 'US directory, real-time quotes, company news and profiles plus earnings surprises, analyst ratings and insider trades; API key required.' },
+    coverage: { zh: '美股；全量目录、分钟与日线（周/月由日线聚合）、批量报价、个股新闻、公司简况、财报惊喜、分析师评级、内部人交易、基础财务指标', en: 'US equities; full directory, intraday and daily bars (weekly/monthly aggregated), batch quotes, company news, profiles, earnings surprises, analyst ratings, insider trades and basic metrics' },
+    docs: `${REPO}/integrations/dsh-invest-provider-finnhub`,
+    configurable: true,
   },
   {
     package: 'dsh-invest-provider-fmp',

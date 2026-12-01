@@ -113,7 +113,7 @@ SDK 必须是 provider 包内部的实现细节，出站仍然经核心的端口
 | csv-parse / papaparse | **未采用**：核心自带严格 CSV | [`host/providers/csv.ts`](../../packages/dsh-invest/src/host/providers/csv.ts) |
 | xlsx（SheetJS） | **采用**：中证/国证官方文件 | `integrations/dsh-invest-provider-cnindex/package.json` |
 | OpenTelemetry | **采用**：Viben 遥测 | `integrations/dsh-invest-provider-viben/package.json` |
-| finnhub / alphavantage / iex-cloud / eodhd | **未接入** | `integrations/` 无对应包 |
+| alphavantage / iex-cloud / eodhd | **未接入** | `integrations/` 无对应包 |
 
 ### A · 中国行情（A 股 / 港股 / 美股）
 

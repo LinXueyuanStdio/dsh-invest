@@ -316,7 +316,7 @@ describe('插件详情页：徽章与注册内容', () => {
     });
     await withView(createElement(ProviderBadges, { subject: subjectOf(), bindings }), async (view) => {
       await flush(async () => { await Promise.resolve(); });
-      expect(view.text()).toContain(copy('pluginBadge.sources', { count: 44 }));
+      expect(view.text()).toContain(copy('pluginBadge.sources', { count: 45 }));
       // 3 个在状态表里 + Viben（只做首页，永远不在状态表里，但它是装好且在用的）。
       expect(view.text()).toContain(copy('pluginBadge.running', { count: 4 }));
       expect(view.text()).toContain(copy('pluginBadge.needConfig', { count: 1 }));
@@ -438,7 +438,7 @@ describe('插件详情页：徽章与注册内容', () => {
 });
 
 describe('安装', () => {
-  test('登记头部动作、workbench 总览与 44 个 provider × 2 种组合的行页', () => {
+  test('登记头部动作、workbench 总览与 45 个 provider × 2 种组合的行页', () => {
     const ctx = new TestCtx();
     installPluginPage(ctx as unknown as ClientCtx, {
       localeSource: localeOf(),
@@ -531,8 +531,8 @@ describe('workbench 总览', () => {
       expect(view.text()).toContain(copy('pluginPage.openInvest'));
       // 无卡片:不再出现设置卡片的容器类。
       expect(view.query('.dsh-invest-settings-group')).toBeNull();
-      // 摘要:44 个源,4 个已注册 + Viben(只做首页),1 个需配置,1 个失败。
-      expect(view.text()).toContain(copy('pluginPage.summarySources', { count: 44 }));
+      // 摘要:45 个源,4 个已注册 + Viben(只做首页),1 个需配置,1 个失败。
+      expect(view.text()).toContain(copy('pluginPage.summarySources', { count: 45 }));
       expect(view.text()).toContain(copy('pluginPage.summaryRunning', { count: 5 }));
       expect(view.text()).toContain(copy('pluginPage.summaryNeedsConfig', { count: 1 }));
       expect(view.text()).toContain(copy('pluginPage.summaryFailed', { count: 1 }));
@@ -591,8 +591,8 @@ describe('workbench 总览', () => {
     });
     await withView(createElement(PluginSummary, { view: 'page', bindings }), async (view) => {
       await flush(async () => { await Promise.resolve(); });
-      // 44 个源都画成行。
-      expect(view.queryAll('[data-source]')).toHaveLength(44);
+      // 45 个源都画成行。
+      expect(view.queryAll('[data-source]')).toHaveLength(45);
       expect(view.text()).toContain('FMP US equities');
       expect(view.text()).toContain(copy('pluginPage.stateNeedsConfig'));
       expect(view.text()).toContain(copy('pluginPage.stateRunning'));
@@ -838,13 +838,13 @@ describe('provider 行页', () => {
     });
   });
 
-  test('分类表覆盖全部 44 个 provider,并给每个组至少一个成员', () => {
-    expect(ALL_PROVIDER_PACKAGES).toHaveLength(44);
-    expect(new Set(ALL_PROVIDER_PACKAGES).size).toBe(44);
+  test('分类表覆盖全部 45 个 provider,并给每个组至少一个成员', () => {
+    expect(ALL_PROVIDER_PACKAGES).toHaveLength(45);
+    expect(new Set(ALL_PROVIDER_PACKAGES).size).toBe(45);
     expect(new Set(PROVIDER_CATALOG.map((entry) => entry.group))).toEqual(
       new Set(['a-share', 'global-equity', 'crypto', 'prediction', 'news', 'macro', 'futures', 'discovery']),
     );
     expect(WORKBENCH_COMPONENTS).toHaveLength(6);
-    expect(CONFIGURABLE_PROVIDERS).toHaveLength(8);
+    expect(CONFIGURABLE_PROVIDERS).toHaveLength(9);
   });
 });
