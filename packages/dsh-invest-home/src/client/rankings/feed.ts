@@ -158,13 +158,27 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
     ?? (entry.dataset === undefined
       ? undefined
       : { id: entry.dataset.id, ...(entry.dataset.params === undefined ? {} : { params: entry.dataset.params }), via: 'dataset' as const });
+  /*
+   * 兜底身份：宿主把订阅切到场景后，上一轮会话可能是按 dataset 身份缓存的
+   * （控制 dataset 晚到、换源、旧宿主）。只按解析后的身份读会在那种时候整片漏掉，
+   * 而卡片那边一直两种身份都读。
+   */
+  const fallback = view?.resolved === undefined
+    ? undefined
+    : { id: entry.dataset.id, ...(entry.dataset.params === undefined ? {} : { params: entry.dataset.params }) };
+  const fallbackKey = fallback === undefined ? '' : cardCacheKeyOf(fallback.id, fallback.params ?? {});
   const via: DatasetVia = target?.via ?? 'dataset';
   const targetKey = target === undefined ? '' : cardCacheKeyOf(target.id, target.params ?? {});
-  const renderKey = `${via}\u0000${targetKey}\u0000${entryKey}`;
+  const renderKey = `${via}\u0000${targetKey}\u0000${fallbackKey}\u0000${entryKey}`;
   const staleAfter = staleAfterMs(view?.minIntervalMs);
 
-  const [state, setState] = useState<RankingFeedState>(() => peekState(data, target, entry, via)?.state ?? { status: 'loading' });
-  const [rows, setRows] = useState<readonly RankingRow[]>(() => peekState(data, target, entry, via)?.rows ?? []);
+  /** 先吃 store 里已有的帧；解析后的身份没有就用兜底 dataset 身份。 */
+  const seed = (): { readonly state: RankingFeedState; readonly rows: readonly RankingRow[] } | undefined =>
+    peekState(data, target, entry, via)
+    ?? (fallback === undefined ? undefined : peekState(data, fallback, entry, 'dataset'));
+
+  const [state, setState] = useState<RankingFeedState>(() => seed()?.state ?? { status: 'loading' });
+  const [rows, setRows] = useState<readonly RankingRow[]>(() => seed()?.rows ?? []);
   const [renderedKey, setRenderedKey] = useState(renderKey);
   const [attempt, setAttempt] = useState(0);
   const [docVisible, setDocVisible] = useState(documentVisible);
@@ -179,7 +193,7 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
 
   if (renderedKey !== renderKey) {
     setRenderedKey(renderKey);
-    const seeded = peekState(data, target, entry, via);
+    const seeded = seed();
     setState(seeded?.state ?? { status: 'loading' });
     setRows(seeded?.rows ?? []);
   }
@@ -330,7 +344,8 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
     let cancelled = false;
     void cache.load().then(() => {
       if (cancelled) return;
-      const hit = cache.read(target.id, target.params ?? {});
+      const hit = cache.read(target.id, target.params ?? {})
+        ?? (fallback === undefined ? undefined : cache.read(fallback.id, fallback.params ?? {}));
       if (hit === undefined) return;
       setState((current) => (current.status === 'ready' || current.status === 'empty'
         ? current
@@ -338,7 +353,7 @@ export function useRankingFeed(input: RankingFeedInput): RankingFeed {
       setRows((current) => (current.length > 0 ? current : rowsOf(hit.data, entryRef.current)));
     }).catch(() => undefined);
     return () => { cancelled = true; };
-  }, [cache, targetKey, entryKey, data]);
+  }, [cache, targetKey, fallbackKey, entryKey, data]);
 
   return {
     state,

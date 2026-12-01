@@ -430,6 +430,26 @@ describe('dataset 快照缓存', () => {
     second.dispose();
   });
 
+  it('键数上限装得下整个榜单页 + 卡片：先看过的榜不会被挤掉', async () => {
+    const storage = new MemoryStorage();
+    const stream = fakeStream();
+    const first = createDatasetStore({ stream, storage, snapshotDelayMs: 0, now: () => 1_000 });
+    for (let index = 0; index < 62; index += 1) first.subscribe(`x:${index}`, {}, () => {});
+    for (let index = 0; index < 61; index += 1) {
+      stream.emit(index, { data: { index }, asOf: 1_000 });
+    }
+    await new Promise((resolve) => { setTimeout(resolve, 5); });
+    // 第二次落盘才会走到裁剪：上一次写进去的 61 条要经得起它。
+    stream.emit(61, { data: { index: 61 }, asOf: 1_001 });
+    await new Promise((resolve) => { setTimeout(resolve, 5); });
+    first.dispose();
+
+    const second = createDatasetStore({ stream: fakeStream(), storage, now: () => 1_000 });
+    expect(second.peek('x:0', {})).toMatchObject({ data: { index: 0 }, stale: true });
+    expect(second.peek('x:60', {})).toMatchObject({ data: { index: 60 }, stale: true });
+    second.dispose();
+  });
+
   it('超过 TTL 的快照当作没有', async () => {
     const storage = new MemoryStorage();
     const firstStream = fakeStream();

@@ -82,6 +82,13 @@ export interface BroadcastPoolOptions {
 export interface BroadcastPool {
   subscribe<T>(spec: TopicSpec, sink: TopicSink<T>): { stop(): void };
   peek<T>(spec: Pick<TopicSpec, 'key'>): T | undefined;
+  /**
+   * 这个 key 是否已有可回放的 `last`（不复制载荷）。
+   *
+   * 缓存层要在「topic 真的空着」时才从盘上补一帧；`peek` 的深拷贝在每次新订阅
+   * 都做一遍，对一份 512 KiB 的榜单是不必要的开销。
+   */
+  hasLast(key: string): boolean;
   publish(key: string, payload: unknown): void;
   /** 把一次读失败投给这个 topic 的 sink；没有 sink 或没有主题时无操作。 */
   publishError(key: string, error: TopicError): void;
@@ -378,6 +385,10 @@ export function createBroadcastPool(options: BroadcastPoolOptions = {}): Broadca
       // 和扇出一样给副本：调用方拿到的是「现在是什么」的答案，不是账本内部对象。
       // 直接返回引用时，一个 `peek(...).payload.x = ...` 就会改掉后续所有读者的 last。
       return copyFrame(last) as T;
+    },
+
+    hasLast(key) {
+      return topics.get(key)?.last !== undefined;
     },
 
     publish(key, payload) {

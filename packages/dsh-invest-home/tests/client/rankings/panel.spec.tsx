@@ -225,6 +225,37 @@ describe('榜单面板', () => {
     expect(mounted.text()).toContain('实时行');
   });
 
+  it('场景身份没命中缓存时，读兜底 dataset 身份的缓存', async () => {
+    const fake = makeData();
+    const hit = {
+      data: { items: [{ id: 'fallback', name: '兜底缓存行', changePct: 0.8 }] },
+      asOf: Date.parse('2026-11-28T13:20:00+08:00'),
+      cachedAt: Date.now(),
+    };
+    const cache: CardCache = {
+      load: vi.fn(async () => undefined),
+      read: vi.fn((dataset: string) => (dataset === 'demo:rows' ? hit : undefined)),
+      save: vi.fn(),
+      flush: vi.fn(async () => undefined),
+      dispose: vi.fn(),
+    };
+    const view: HomeRankingView = {
+      id: 'demo:rows',
+      category: 'a-share',
+      label: ENTRY.label,
+      order: 10,
+      itemsPath: 'items',
+      dataset: { id: 'demo:rows', params: { limit: 100 } },
+      available: true,
+      resolved: { id: 'home:ranking:demo.rows', params: { limit: 5 }, via: 'scene' },
+    };
+    mounted = render(fake, { cache, view });
+    await flush(() => undefined);
+    expect(cache.read).toHaveBeenCalledWith('home:ranking:demo.rows', { limit: 5 });
+    expect(cache.read).toHaveBeenCalledWith('demo:rows', {});
+    expect(mounted.text()).toContain('兜底缓存行');
+  });
+
   it('宿主视图把订阅与缓存键切到场景身份', async () => {
     const fake = makeData();
     const cache: CardCache = {

@@ -456,3 +456,81 @@ describe('读失败', () => {
     hub.dispose();
   });
 });
+
+describe('帧的落盘快照', () => {
+  /** 内存替身：`get` 永远给同一份旧帧，`put` 只记账。 */
+  function fakeStore(frame?: DatasetEvent) {
+    const puts: Array<{ key: string; event: DatasetEvent }> = [];
+    return {
+      puts,
+      store: {
+        get: () => frame,
+        put: (key: string, event: DatasetEvent) => { puts.push({ key, event }); },
+        flush: () => {},
+        dispose: () => {},
+      },
+    };
+  }
+
+  it('冷 topic 先回放盘上的旧帧，上游首帧到了再覆盖', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const { reader } = makeReader();
+    const { store } = fakeStore({ data: { cached: true }, asOf: 1 });
+    const hub = makeHub(provider(), reader, { snapshots: store });
+    const { frames, sink } = collector();
+
+    await hub.subscribe('x:y', {}, undefined, sink);
+    expect(frames[0]).toEqual({ data: { cached: true }, asOf: 1, stale: true });
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(frames.at(-1)?.data).toEqual({ tick: 1 });
+    expect(frames.at(-1)?.stale).toBeUndefined();
+    hub.dispose();
+  });
+
+  it('内存里已有 last 时不用盘上的旧帧覆盖它', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const { reader } = makeReader();
+    const { store } = fakeStore({ data: { cached: true }, asOf: 1 });
+    const hub = makeHub(provider(), reader, { snapshots: store });
+
+    const first = collector();
+    await hub.subscribe('x:y', {}, undefined, first.sink);
+    await vi.advanceTimersByTimeAsync(0);
+
+    const second = collector();
+    await hub.subscribe('x:y', {}, undefined, second.sink);
+    expect(second.frames[0]?.data).toEqual({ tick: 1 });
+    hub.dispose();
+  });
+
+  it('每次投递都写回；control dataset 不落盘', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const { reader } = makeReader();
+    const { puts, store } = fakeStore();
+    const hub = makeHub(provider(), reader, { snapshots: store });
+
+    const sub = await hub.subscribe('x:y', {}, undefined, { push: () => true });
+    expect(puts).toHaveLength(1);
+    expect(puts[0]?.key).toBe(sub.key);
+    expect(puts[0]?.event.data).toEqual({ tick: 1 });
+    sub.stop();
+    hub.dispose();
+
+    const control = provider({
+      id: 'x:control',
+      control: true,
+      subscribe: (_ctx, emit) => {
+        emit({ version: 1 });
+        return { stop: () => {} };
+      },
+    });
+    const controlHub = makeHub(control, reader, { snapshots: store });
+    await controlHub.subscribe('x:control', {}, undefined, { push: () => true });
+    expect(puts).toHaveLength(1);
+    controlHub.dispose();
+  });
+});
