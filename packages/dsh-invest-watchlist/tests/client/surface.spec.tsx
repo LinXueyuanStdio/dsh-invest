@@ -10,6 +10,8 @@ import { createWatchlistSettings } from '../../src/client/settings.ts';
 import { DEFAULT_GRID_PRESENTATION } from '../../src/client/grid.ts';
 import { WATCHLIST_CSS } from '../../src/client/styles.ts';
 import { ROW_VIEW_STORAGE_KEY } from '../../src/client/rowmode.ts';
+import { watchlistCache } from '../../src/client/cache.ts';
+import { SOURCES_STORAGE_KEY } from '../../src/client/sources-storage.ts';
 import { GROUP_ALL, GROUP_POSITIONS } from '../../src/client/query.ts';
 import {
   DEFAULT_TABLE_PREFS,
@@ -642,6 +644,9 @@ beforeEach(() => {
   localStorage.removeItem(TABLE_PREFS_STORAGE_KEY);
   // 呈现偏好还有一份模块级快照:只清存储会留下上一个用例的值。
   resetTablePrefsStoreForTests();
+  // 文档/行情/字段目录与源清单也跨用例共享:不清理会让下一个用例直接水合上一个用例的数据。
+  watchlistCache.clear();
+  localStorage.removeItem(SOURCES_STORAGE_KEY);
 });
 
 afterEach(() => {
@@ -4771,5 +4776,17 @@ describe('持仓页签', () => {
     expect(view.queryAll('[data-testid="group-tabs"] [role="tab"]').map((one) => one.getAttribute('data-group-id')))
       .not.toContain(GROUP_POSITIONS);
     view.unmount();
+  });
+});
+
+describe('源清单缓存', () => {
+  it('两个表面同时挂载时只读一次 /sources', async () => {
+    const fake = makeFetch();
+    const first = render();
+    const second = render();
+    await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(fake.calls.filter((call) => call.url.includes('/dsh-invest/sources'))).toHaveLength(1);
+    first.view.unmount();
+    second.view.unmount();
   });
 });
