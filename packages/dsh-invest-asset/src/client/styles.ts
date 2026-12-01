@@ -767,8 +767,47 @@ export const ASSET_CSS = `
 }
 
 .dsh-invest-asset-recon-title {
+  min-width: 0;
+  overflow: hidden;
   font-size: 12px;
   font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-asset-recon-expiry {
+  margin-left: auto;
+  color: var(--asset-muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dsh-invest-asset-recon-dismiss {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--asset-muted);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .dsh-invest-asset-recon-dismiss:hover {
+    background: var(--asset-hover);
+    color: var(--asset-text);
+  }
+}
+
+.dsh-invest-asset-recon-dismiss:focus-visible {
+  outline: 2px solid var(--asset-accent);
+  outline-offset: 2px;
 }
 
 .dsh-invest-asset-recon-hint {

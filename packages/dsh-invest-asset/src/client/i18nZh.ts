@@ -89,6 +89,8 @@ export const DICT_ZH = {
   'asset.recon.ours': '本地',
   'asset.recon.venue': '场所',
   'asset.recon.diff': '差额',
+  'asset.recon.expires': '{sec} 秒后关闭',
+  'asset.recon.dismiss': '关闭提醒',
 
   'asset.failures.title': '组合读取失败：{n}',
   'asset.error.title': '读取资产失败',

@@ -6,8 +6,8 @@
  * @module dsh-invest-asset/client/components/warnings
  */
 
-import type { ReactElement } from 'react';
-import { AlertTriangle } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { AlertTriangle, X } from 'lucide-react';
 import type { AssetFailure, AssetReadResult } from '../api.ts';
 import { formatQty } from '../format.ts';
 import type { Translate } from '../i18n.ts';
@@ -16,6 +16,9 @@ import { toneClass } from './shared.tsx';
 
 /** 读取失败。 */
 export type AssetError = Extract<AssetReadResult, { ok: false }>;
+
+/** 对账残差只是警告,显示这么久后自动消失。 */
+export const RECON_TTL_MS = 30_000;
 
 /** 失败横幅 props。 */
 export interface ErrorBannerProps {
@@ -83,11 +86,34 @@ export function FailureList(props: FailureListProps): ReactElement | null {
   );
 }
 
+/** 对账倒计时:回调只走 ref,父组件重渲染不会重置计时器。 */
+function useRemainingSec(expiresAt: number, onExpire: () => void): number {
+  const remainingOf = (): number => Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
+  const [remaining, setRemaining] = useState(remainingOf);
+  const expireRef = useRef(onExpire);
+  expireRef.current = onExpire;
+  useEffect(() => {
+    const tick = (): void => {
+      const next = remainingOf();
+      setRemaining(next);
+      if (next === 0) expireRef.current();
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => { clearInterval(timer); };
+  }, [expiresAt]);
+  return remaining;
+}
+
 /** 对账残差 props。 */
 export interface ReconciliationProps {
   readonly rows: readonly AssetReconRow[];
   /** 多于一个账户时才画账户列。 */
   readonly showPortfolio: boolean;
+  /** 自动消失的时刻(epoch ms);到点后由父组件停止渲染。 */
+  readonly expiresAt: number;
+  readonly onExpire: () => void;
+  readonly onDismiss: () => void;
   readonly t: Translate;
 }
 
@@ -97,7 +123,8 @@ export interface ReconciliationProps {
  * @returns 块;没有差额行时 null。
  */
 export function Reconciliation(props: ReconciliationProps): ReactElement | null {
-  const { rows, showPortfolio, t } = props;
+  const { rows, showPortfolio, expiresAt, onExpire, onDismiss, t } = props;
+  const remaining = useRemainingSec(expiresAt, onExpire);
   if (rows.length === 0) return null;
   return (
     <section
@@ -107,6 +134,16 @@ export function Reconciliation(props: ReconciliationProps): ReactElement | null 
       <div className="dsh-invest-asset-recon-head">
         <AlertTriangle size={13} aria-hidden="true" />
         <span className="dsh-invest-asset-recon-title">{t('asset.recon.title', { n: rows.length })}</span>
+        <span className="dsh-invest-asset-recon-expiry">{t('asset.recon.expires', { sec: remaining })}</span>
+        <button
+          type="button"
+          className="dsh-invest-asset-recon-dismiss"
+          aria-label={t('asset.recon.dismiss')}
+          title={t('asset.recon.dismiss')}
+          onClick={onDismiss}
+        >
+          <X size={13} aria-hidden="true" />
+        </button>
       </div>
       <p className="dsh-invest-asset-recon-hint">{t('asset.recon.hint')}</p>
       <table className="dsh-invest-asset-recon-table">

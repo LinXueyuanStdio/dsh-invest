@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { registerExecutorUi } from 'dsh-invest-executor-ui';
 import { AssetSurface } from '../../src/client/components/asset-surface.tsx';
+import { RECON_TTL_MS } from '../../src/client/components/warnings.tsx';
 import { createLocaleSource, DICT_EN } from '../../src/client/i18n.ts';
 import { createAssetSettings } from '../../src/client/settings.ts';
 import { DEFAULT_PREFS } from '../../src/shared/prefs.ts';
@@ -213,6 +214,39 @@ describe('对账', () => {
     const view = render(okFetch(), readySettings({ showReconciliation: false }));
     await settle();
     expect(view.query('.dsh-invest-asset-recon')).toBeNull();
+  });
+
+  it('主动关闭后不再提示,再取数也不复活', async () => {
+    const fetcher = okFetch();
+    const view = render(fetcher);
+    await settle();
+    expect(view.text()).toContain(DICT_EN['asset.recon.expires'].replace('{sec}', '30'));
+    const dismiss = view.queryAll('button')
+      .find((button) => button.getAttribute('aria-label') === DICT_EN['asset.recon.dismiss']);
+    expect(dismiss).toBeDefined();
+    await flush(() => { (dismiss as HTMLElement).click(); });
+    expect(view.query('.dsh-invest-asset-recon')).toBeNull();
+
+    const refresh = view.queryAll('button')
+      .find((button) => button.getAttribute('aria-label') === DICT_EN['asset.refresh']);
+    await flush(() => { (refresh as HTMLElement).click(); });
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(view.query('.dsh-invest-asset-recon')).toBeNull();
+  });
+
+  it('后台倒计时到点后整块消失', async () => {
+    vi.useFakeTimers();
+    try {
+      // 轮询放到 300s:只让对账自己的倒计时在这段时间里走完。
+      const view = render(okFetch(), readySettings({ refreshSec: 300 }));
+      await settle();
+      expect(view.query('.dsh-invest-asset-recon')).not.toBeNull();
+      await flush(async () => { await vi.advanceTimersByTimeAsync(RECON_TTL_MS + 1_000); });
+      expect(view.query('.dsh-invest-asset-recon')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

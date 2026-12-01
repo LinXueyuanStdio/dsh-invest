@@ -90,6 +90,8 @@ export const DICT_EN = {
   'asset.recon.ours': 'Local',
   'asset.recon.venue': 'Venue',
   'asset.recon.diff': 'Difference',
+  'asset.recon.expires': 'Closes in {sec}s',
+  'asset.recon.dismiss': 'Dismiss reconciliation',
 
   'asset.failures.title': 'Portfolio read failed: {n}',
   'asset.error.title': 'Failed to read assets',
