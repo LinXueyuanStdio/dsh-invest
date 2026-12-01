@@ -70,6 +70,7 @@ function fakeContext(overrides: Record<string, unknown> = {}) {
         return () => {};
       },
     },
+    indicators: () => [] as any[],
   };
   const ctx = {
     symbol: 'binance:BTCUSDT',
@@ -87,6 +88,12 @@ function fakeContext(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
   return { ctx, replay };
+}
+
+/** Pine 面板里的按钮(按文案找,顺序变化不影响用例)。 */
+function pineButton(body: HTMLElement, label: string): HTMLButtonElement {
+  return [...body.querySelectorAll<HTMLButtonElement>('.dsh-invest-ext-button')]
+    .find((one) => one.textContent === label)!;
 }
 
 /** 让图表自选面板读到一份真实形状的文档。 */
@@ -214,13 +221,22 @@ describe('installVelaExtensions', () => {
     applyCorePanels();
     const legend = captured.legends[0];
     const panel = captured.panels.find((p) => p.id === VELA_PANELS.pine)!;
+    const ctx = fakeContext().ctx as any;
+    ctx.chart = {
+      renderer: {},
+      indicators: () => [
+        { id: 'a', title: 'A', source: 'plot(111)' },
+        { id: 'b', title: 'B', source: 'plot(222)' },
+      ],
+    };
     const body = document.createElement('div');
-    panel.mount(fakeContext().ctx, body, {});
+    const mounted = panel.mount(ctx, body, {});
 
-    legend.run(fakeContext().ctx, { source: 'plot(12345)' });
-
-    expect(body.textContent).toContain('plot(12345)');
-    panel.destroy?.();
+    legend.run(ctx, { id: 'a', source: 'plot(111)' });
+    expect(body.textContent).toContain('plot(111)');
+    legend.run(ctx, { id: 'b', source: 'plot(222)' });
+    expect(body.textContent).toContain('plot(222)');
+    mounted?.destroy?.();
   });
 
   it('回放六态:loading/paused/playing/finished/error 与重试/关闭', async () => {
@@ -445,7 +461,7 @@ describe('installVelaExtensions', () => {
     expect(order.textContent).toContain('回放中不能下单。');
   });
 
-  it('Pine 草稿保存/保存失败/读取失败与模板切换', async () => {
+  it('Pine 草稿保存/保存失败/读取失败与清空', async () => {
     const byId = (id: string) => captured.panels.find((p) => p.id === id);
     const updates: any[] = [];
     configureVelaExtensions({
@@ -457,9 +473,7 @@ describe('installVelaExtensions', () => {
     const body = document.createElement('div');
     byId(VELA_PANELS.pine)!.mount(fakeContext().ctx, body, {});
     await new Promise((resolve) => setTimeout(resolve, 0));
-    const select = body.querySelector('select')!;
-    select.value = 'rsi';
-    select.dispatchEvent(new Event('change', { bubbles: true }));
+    pineButton(body, '清空').click();
     await new Promise((resolve) => setTimeout(resolve, 550));
     expect(updates.length).toBeGreaterThan(0);
     expect(body.textContent).toContain('草稿已保存');
@@ -473,9 +487,7 @@ describe('installVelaExtensions', () => {
     const failBody = document.createElement('div');
     byId(VELA_PANELS.pine)!.mount(fakeContext().ctx, failBody, {});
     await new Promise((resolve) => setTimeout(resolve, 0));
-    const failSelect = failBody.querySelector('select')!;
-    failSelect.value = 'ema';
-    failSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    pineButton(failBody, '清空').click();
     await new Promise((resolve) => setTimeout(resolve, 550));
     expect(failBody.textContent).toContain('写不进');
 
@@ -493,9 +505,8 @@ describe('installVelaExtensions', () => {
     const clearBody = document.createElement('div');
     byId(VELA_PANELS.pine)!.mount(fakeContext().ctx, clearBody, {});
     await new Promise((resolve) => setTimeout(resolve, 0));
-    const clearButtons = clearBody.querySelectorAll<HTMLButtonElement>('.dsh-invest-ext-button');
-    clearButtons[1]!.click();
-    clearButtons[0]!.click();
+    pineButton(clearBody, '清空').click();
+    pineButton(clearBody, '添加到图表').click();
     expect(clearBody.textContent).toContain('先写一段 Pine 脚本');
   });
 
@@ -508,22 +519,58 @@ describe('installVelaExtensions', () => {
       saveReplayInterval: vi.fn(),
       locale: () => 'zh',
     });
+    const ctx = fakeContext().ctx as any;
+    ctx.chart = {
+      renderer: {},
+      indicators: () => [{ id: 'ind-1', title: 'Indicator', source: 'plot(123)' }],
+    };
     const body = document.createElement('div');
-    const handle = byId(VELA_PANELS.pine).mount(fakeContext().ctx, body, {});
+    const handle = byId(VELA_PANELS.pine).mount(ctx, body, {});
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    captured.legends[0].run(fakeContext().ctx, { source: 'plot(123)' });
+    captured.legends[0].run(ctx, { id: 'ind-1', source: 'plot(123)' });
     await new Promise((resolve) => setTimeout(resolve, 600));
     // 别的用例的防抖保存可能落在同一个桥上,只看这份源码有没有被当成草稿。
     expect(updates.some((one) => one.pine?.draft === 'plot(123)')).toBe(false);
     expect(body.textContent).toContain('已载入指标源码');
 
-    const select = body.querySelector('select')!;
-    select.value = 'ema';
-    select.dispatchEvent(new Event('change', { bubbles: true }));
+    const picker = body.querySelector('select')!;
+    picker.value = '';
+    picker.dispatchEvent(new Event('change', { bubbles: true }));
+    pineButton(body, '清空').click();
     handle?.destroy?.();
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(updates.some((one) => String(one.pine?.draft ?? '').includes('ta.ema'))).toBe(true);
+    expect(updates.some((one) => one.pine?.draft === '')).toBe(true);
+  });
+
+  it('下拉框列出图上的脚本指标;选已有指标时隐藏「添加到图表」', async () => {
+    const byId = (id: string) => captured.panels.find((p) => p.id === id)!;
+    const ctx = fakeContext().ctx as any;
+    ctx.chart = {
+      renderer: {},
+      indicators: () => [
+        { id: 'a', title: 'EMA', source: 'plot(1)' },
+        { id: 'b', title: 'RSI', source: 'plot(2)' },
+      ],
+    };
+    const body = document.createElement('div');
+    const mounted = byId(VELA_PANELS.pine).mount(ctx, body, {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const picker = body.querySelector('select')!;
+    expect(Array.from(picker.options).map((one) => one.textContent)).toEqual(['新建脚本', 'EMA', 'RSI']);
+
+    picker.value = 'b';
+    picker.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(body.textContent).toContain('plot(2)');
+    expect(pineButton(body, '添加到图表').hidden).toBe(true);
+    expect(pineButton(body, '更新').hidden).toBe(false);
+
+    picker.value = '';
+    picker.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(pineButton(body, '添加到图表').hidden).toBe(false);
+    expect(pineButton(body, '更新').hidden).toBe(true);
+    mounted?.destroy?.();
   });
 
   it('看源码后可以原地更新那条指标', async () => {
@@ -531,6 +578,8 @@ describe('installVelaExtensions', () => {
     const updated: string[] = [];
     const handle = {
       id: 'ind-1',
+      title: 'Indicator',
+      source: 'plot(9)',
       updateCode: async (source: string) => {
         updated.push(source);
         return { ok: true, error: null };
@@ -565,6 +614,8 @@ describe('installVelaExtensions', () => {
     const byId = (id: string) => captured.panels.find((p) => p.id === id);
     const ctx: any = fakeContext().ctx;
     ctx.chart = {
+      renderer: {},
+      indicators: () => [],
       data: {
         ready: async () => {},
         resolve: () => ({ provider: 'binance', ticker: 'BTCUSDT' }),
