@@ -1,12 +1,13 @@
 # 场景第二源：首页榜单与行情页
 
-Status: 部分实现（2026-12-01：`SceneBinding.adapt` 已落地；其余见计划）
+Status: 已实现（2026-12-01）。落地 19 个场景；两个场景在实现中降级为单源，原因见 §3。
 
 ## 0 · 结论
 
 - 当前 72 个场景里，首页榜单 31 条**全部单源**；行情页 10 条已有 7 条是双源/三源。
-- 34 个单源场景里，**21 个能加第二源**：8 条只差一条绑定，3 条要加载荷映射，10 条要在
-  provider 里加新 dataset；其余 13 个没有可用第二家。
+- 34 个单源场景里，**21 个能加第二源**；实现后 19 个真正接上（两个在映射阶段被否，
+  见 §3）。其中 8 条只差一条绑定，5 条要加载荷映射，8 条要在 provider 里加新 dataset；
+  其余 13 个没有可用第二家。
 - 全部落在既有 provider 包里，不新建包。
 
 ## 1 · 机制
@@ -54,19 +55,19 @@ Status: 部分实现（2026-12-01：`SceneBinding.adapt` 已落地；其余见�
 | `home:ranking:dsh-invest-home.ths-hot` | `ths:hot-list` | `eastmoney:hot-rank` | `rows` → `items`；缺 `reason`、`period` 参数被忽略 |
 | `home:ranking:eastmoney.a-share-limit-up` | `eastmoney:limit-up` | `ths:limit-up` | `items` → `rows`；连板从 `high_days` 文本解析 |
 | `home:ranking:eastmoney.a-share-lhb` | `eastmoney:lhb` | `tushare:top-list` | 字段改名 + 数据集补默认交易日 |
+| `home:ranking:eastmoney.a-share-gainers` | `eastmoney:hot-stocks` | `sina:a-share-movers` | `code`→`ticker`、`amount`→`turnover` |
+| `home:ranking:eastmoney.a-share-net-outflow` | `eastmoney:movers` | `tushare:moneyflow-dc` | `mainNet`→`netInflow`（该榜主列叫 `netInflow`） |
 
 ### 2.3 要在 provider 里加 dataset
 
 | 场景 | 现在 | 新 dataset | 上游 |
 |---|---|---|---|
-| `home:ranking:eastmoney.a-share-gainers` | `eastmoney:hot-stocks` | `sina:a-share-movers` | `Market_Center.getHQNodeData`，`node=hs_a` |
-| `home:ranking:eastmoney.a-share-losers` | `eastmoney:movers` | 同上 | 同上 |
+| `home:ranking:eastmoney.a-share-gainers` | `eastmoney:hot-stocks` | `sina:a-share-movers` | `Market_Center.getHQNodeData`，`node=hs_a`（只做涨幅方向） |
 | `home:ranking:eastmoney.us-gainers` | `eastmoney:us-movers` | `fmp:movers` | FMP `biggest-gainers` / `biggest-losers` |
 | `home:ranking:eastmoney.us-losers` | 同上 | 同上 | 同上 |
 | `home:ranking:eastmoney.a-share-main-inflow` | `eastmoney:capital-flow` | `tushare:moneyflow-dc` | TuShare `moneyflow_dc`（东财口径，转口），按交易日取全市场 |
 | `home:ranking:eastmoney.a-share-net-outflow` | `eastmoney:movers` | 同上 | 同上 |
-| `home:ranking:dsh-invest-home.crypto-gainers` | `coingecko:top-coins` | `binance:top-tickers` | `ticker/24hr` 全量 |
-| `home:ranking:dsh-invest-home.crypto-volume` | 同上 | 同上 | 同上 |
+| `home:ranking:dsh-invest-home.crypto-volume` | `coingecko:top-coins` | `binance:top-tickers` | `ticker/24hr` 全量 |
 | `home:ranking:sina.metals` | `sina:metals` | `infoway:metals` | `infoway.fx` 的 XAUUSD / XAGUSD 日线 |
 | `market:breadth` | `eastmoney:breadth` | `tushare:market-breadth` | TuShare `daily` 按交易日全市场统计 |
 
@@ -87,9 +88,15 @@ Status: 部分实现（2026-12-01：`SceneBinding.adapt` 已落地；其余见�
   Token 与对应积分。
 - **Infoway 金银**：`infoway.fx` 只有 XAUUSD / XAGUSD，8 个资产里覆盖 2 个，其余进
   `unavailable`。
-- **没有第二家的 13 个**：板块 4 条、期货 4 条、港股 2 条、加密市值、`market:global`、
-  `market:crypto-top`。这些上游只给点对点报价或只有一家做横截面，用批量报价拼排行会
-  在 5s 刷新下打爆上游。
+- **A 股跌幅降级为单源**：该榜的契约要「主力净额」列，新浪的行情列表没有这个字段；
+  用成交额冒充会让整张表说假话。
+- **加密涨幅降级为单源**：该榜的条目带市值列，Binance 没有市值，接上后整列是破折号。
+- **FMP 节奏**：免费档 250 请求/天，一次读取打两个端点，所以 `fmp:movers` 的轮询下限
+  与缓存是 15 分钟，不是其它 dataset 的 1 分钟。
+- **TuShare 回退窗口**：最近交易日的回退是 14 个自然日（春节/国庆连休可到 8–11 天）。
+- **没有第二家的 15 个**：板块 4 条、期货 4 条、港股 2 条、加密市值、`market:global`、
+  `market:crypto-top`，以及上面两条降级的榜。这些上游只给点对点报价或只有一家做
+  横截面，用批量报价拼排行会在 5s 刷新下打爆上游。
 
 ## 4 · 不做
 
