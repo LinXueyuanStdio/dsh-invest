@@ -55,12 +55,6 @@ export interface InvestNavPageProps {
   /** 宿主 renderSlot；页面里的卡片等子席位用它渲染。 */
   readonly renderSlot?: RenderSlot;
   /**
-   * 本页是不是当前页。
-   *
-   * 保活页面在切走后仍然挂着,`false` 时页面应当停表/暂停重活;不传按 `true`。
-   */
-  readonly active?: boolean;
-  /**
    * 本页画在哪个席位：右侧栏 tab 还是左栏全局面板。
    *
    * 页面栈（D-18）两个席位都承载（活动席位渲染），所以压栈不需要按它分流；
