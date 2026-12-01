@@ -32,6 +32,7 @@ import type {
 import { DEFAULT_LIMIT, FeedError, MAX_LIMIT, timeframeMs } from './index.ts';
 import type { Flight } from './flight.ts';
 import { barGaps, calendarGaps, type BarGap } from './gaps.ts';
+import { aggregateBars, selectAggregatedWindow, type AggregateTimeframe } from './aggregate.ts';
 import type { LiveRegistry } from './live-registry.ts';
 import { lakeStats, type FeedSource } from './lake-stats.ts';
 import type { Venue } from './venues.ts';
@@ -96,6 +97,18 @@ export interface SharedFeedOptions {
 
 const DEFAULT_TTL_MS = 5_000;
 const DEFAULT_NEGATIVE_TTL_MS = 5_000;
+
+/** 周/月：湖里没有这两条序列时，用日线聚合回答。 */
+const AGGREGATE_TIMEFRAMES: Readonly<Record<string, AggregateTimeframe>> = {
+  'W': 'W',
+  'M': 'M',
+};
+
+/** 湖里为这次读要取的那条序列，以及取完之后要不要聚合。 */
+interface LakeSource {
+  readonly key: SeriesKey;
+  readonly aggregate?: AggregateTimeframe;
+}
 /** 两份内存表的上限：行情读的窗口是「标的 × 区间 × 周期」，不封顶就会一直涨。 */
 const DEFAULT_MAX_WINDOWS = 512;
 const DEFAULT_MAX_FAILURES = 256;
@@ -211,6 +224,35 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
     } as SeriesKey;
   }
 
+  /**
+   * 这次读该从湖里取哪条序列。
+   *
+   * 周/月没有直接映射时退回日线序列，读完在本地聚合 —— 湖的驱动只归档日线，
+   * 不聚合的话周/月图完全不会碰本地数据，上游一断就是一张空白。
+   * @param venue - 注册的 venue（湖映射从它读）。
+   * @param query - 原始读请求。
+   * @returns 湖序列与该序列的聚合周期；本地回答不了时 undefined。
+   */
+  function lakeSourceOf(venue: Venue | undefined, query: FeedQuery): LakeSource | undefined {
+    const map = venue?.lake;
+    if (map === undefined) return undefined;
+    const symbol = map.ticker(query.ticker);
+    const direct = map.timeframe(query.timeframe);
+    const aggregate = direct === undefined ? AGGREGATE_TIMEFRAMES[query.timeframe] : undefined;
+    if (direct === undefined && aggregate === undefined) return undefined;
+    const tf = direct ?? map.timeframe('D');
+    if (tf === undefined) return undefined;
+    /*
+     * `marketOf` 存在时它是唯一判据：返回 undefined 表示「这个标的没有湖键」。
+     */
+    const target = map.marketOf === undefined
+      ? { venue: map.venue, marketType: map.marketType }
+      : map.marketOf(symbol);
+    if (target === undefined) return undefined;
+    const key = { venue: target.venue, marketType: target.marketType, symbol, kind: 'trade', tf } as SeriesKey;
+    return aggregate === undefined ? { key } : { key, aggregate };
+  }
+
   /** 计数是旁路:它抛错不该把一次读打断。 */
   const count = (source: FeedSource): void => {
     try { lakeStats().record(source); } catch { /* 忽略 */ }
@@ -305,7 +347,9 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
       const window = windowOf(query);
 
       const venue = venueOf(query.venue);
-      const key = lakeKeyOf(venue, query);
+      const source = lakeSourceOf(venue, query);
+      const key = source?.key;
+      const aggregate = source?.aggregate;
       const reader = options.lake?.();
       /*
        * 湖里只存常规时段的 bar（采集驱动按交易日写），拿它回答 extended 会少掉
@@ -318,6 +362,26 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
       const useLake = (query.session ?? 'regular') === 'regular'
         && (key === undefined || reader?.supportsSeries?.(key) !== false);
 
+      /**
+       * 读本地这一段。
+       *
+       * 聚合周期（周/月）从日线序列读整窗再聚合：`last` 是按请求周期算的，对日线
+       * 会少读一个数量级，不能直接传给湖。
+       */
+      const readLake = reader === undefined || key === undefined
+        ? undefined
+        : async (from: number, to: number): Promise<FeedBar[]> => {
+          const raw = await reader.readSeries(key, {
+            from: from as EpochMs,
+            to: to as EpochMs,
+            ...(aggregate === undefined ? { last: window.limit } : {}),
+          });
+          const bars = raw.map(toFeedBar);
+          return aggregate === undefined
+            ? bars
+            : selectAggregatedWindow(aggregateBars(bars, aggregate), aggregate, from, to, window.limit);
+        };
+
       /*
        * **先画后补**的第一帧：盘上有几根就回几根，不补洞、不碰上游。
        *
@@ -326,18 +390,14 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
        */
       if (query.partial === true) {
         const lakeTo = Math.min(window.to, at);
-        if (reader !== undefined && key !== undefined && useLake && lakeTo > window.from) {
+        if (readLake !== undefined && useLake && lakeTo > window.from) {
           try {
-            const bars = await reader.readSeries(key, {
-              from: window.from as EpochMs,
-              to: lakeTo as EpochMs,
-              last: window.limit,
-            });
+            const bars = await readLake(window.from, lakeTo);
             if (bars.length > 0) {
               count('lake');
               return {
-                bars: bars.map(toFeedBar),
-                asOf: bars[bars.length - 1]!.eventTime,
+                bars,
+                asOf: bars[bars.length - 1]!.time,
                 sources: { lake: bars.length, cache: 0, upstream: 0 },
               };
             }
@@ -393,9 +453,9 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
        * (`to` 必须严格早于「现在这一根的结束」,否则最后那根可能还在形成。)
        */
       const lakeTo = Math.min(window.to, at);
-      if (reader !== undefined && key !== undefined && useLake && lakeTo > window.from) {
+      if (readLake !== undefined && useLake && lakeTo > window.from) {
         try {
-          const bars = await reader.readSeries(key, { from: window.from as EpochMs, to: lakeTo as EpochMs, last: window.limit });
+          const bars = await readLake(window.from, lakeTo);
           /*
            * **湖就是默认的缓存**:盘上连续到窗口末端时,一根上游都不用打。
            *
@@ -415,11 +475,17 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
            * 回,于是补回来的仍是窗口之前的旧 bar,却被当成这次窗口的答案。
            * 这种情况直接当作盘上没有数据,按窗口走上游。
            */
-          if (bars.length > 0 && bars[bars.length - 1]!.eventTime + tfMs > window.from) {
-            const cached = bars.map(toFeedBar);
+          if (bars.length > 0 && bars[bars.length - 1]!.time + tfMs > window.from) {
+            const cached = bars;
             const times = cached.map((bar) => bar.time);
             const have = new Set(times);
-            const gaps = await gapsWithin(query, window.from, lakeTo, times, tfMs);
+            /*
+             * 聚合读的窗口是按请求周期反推的（320 根月线 = 26 年），湖的覆盖
+             * 通常短得多。起点的「洞」是湖从哪年开始有数据，不是中间漏了一段：
+             * 拿它判「不连续」会永远回源，本地历史一根都用不上。
+             */
+            const gapFrom = aggregate === undefined ? window.from : Math.max(window.from, times[0]!);
+            const gaps = await gapsWithin(query, gapFrom, lakeTo, times, tfMs);
             /*
              * `gapsWithin` 的容差是 1.5 根:恰好只缺**一根**时它按「边界抖动」放过。
              * 但最后那一根是**形成中**的 K 线,不是抖动:湖只存收盘 bar,所以每次
@@ -493,8 +559,11 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
            * 湖的范围错误是**调用方参数**的问题，不是「湖坏了」：回退上游会把一次
            * 400 变成一次成功/502，Router 的 bad-args 分支永远到不了。原样抛出去，
            * 由 Router 折成 400。
+           *
+           * 聚合读的范围是**我们自己造的**（周/月图去读整段日线），不是调用方给
+           * 的：它超限只该退回上游，不该把一张周/月图判成参数错误。
            */
-          if (error instanceof Error && error.name === 'LakeRangeError') throw error;
+          if (aggregate === undefined && error instanceof Error && error.name === 'LakeRangeError') throw error;
           warn(`[dsh-invest] 读行情湖失败,回退上游:${error instanceof Error ? error.message : String(error)}`);
         }
       }

@@ -731,3 +731,112 @@ describe('共享层的冷段覆盖（只读湖、不写盘）', () => {
     })).resolves.toEqual({ complete: false, bars: 0, gaps: [{ from: 0, to: 100 }] });
   });
 });
+
+describe('周/月：湖里只有日线时本地聚合', () => {
+  const VENUE_MONTHLY: Venue = {
+    id: 'tencent',
+    provider: 'tencent',
+    timeframes: ['M', 'W'],
+    maxLimit: 320,
+    lake: {
+      venue: 'tencent',
+      marketType: 'stock',
+      ticker: (ticker) => ticker,
+      timeframe: (tf) => (tf === 'D' ? '1d' : undefined),
+    },
+  };
+
+  const QUERY_MONTHLY: FeedQuery = {
+    venue: 'tencent', ticker: '000002', timeframe: 'M',
+    from: Date.UTC(2026, 0, 1), to: Date.UTC(2026, 1, 28), limit: 5,
+  };
+
+  const DAILY = [
+    { eventTime: Date.UTC(2026, 0, 5), open: 10, high: 12, low: 9, close: 11, volume: 100, amount: 1_000 },
+    { eventTime: Date.UTC(2026, 0, 6), open: 11, high: 14, low: 10, close: 13, volume: 200, amount: 2_000 },
+    { eventTime: Date.UTC(2026, 0, 20), open: 13, high: 15, low: 8, close: 12, volume: 300, amount: 3_000 },
+    { eventTime: Date.UTC(2026, 1, 2), open: 12, high: 13, low: 7, close: 9, volume: 400, amount: 4_000 },
+    { eventTime: Date.UTC(2026, 1, 3), open: 9, high: 11, low: 6, close: 10, volume: 500, amount: 5_000 },
+  ];
+
+  const monthlyOf = (bars: readonly { time: number; open: number; high: number; low: number; close: number; volume?: number; quoteVolume?: number }[]) => bars.map((bar) => ({
+    time: bar.time,
+    open: bar.open,
+    high: bar.high,
+    low: bar.low,
+    close: bar.close,
+    volume: bar.volume,
+    quoteVolume: bar.quoteVolume,
+  }));
+
+  it('从日线序列聚合出月线，一根上游都不打', async () => {
+    const seen: Array<{ tf: string }> = [];
+    const { calls, inner } = fakeInner([{ time: 1, open: 1, high: 1, low: 1, close: 1 }]);
+    const lake = {
+      ensure: async () => ({ complete: true, missing: [] }),
+      readSeries: async (key: { tf: string }) => {
+        seen.push(key);
+        return DAILY;
+      },
+      coverage: async () => undefined,
+      record: async () => undefined,
+      touch: async () => undefined,
+    };
+    const feed = createSharedFeed({
+      inner: { ...inner, venues: [VENUE_MONTHLY] } as HostFeed,
+      lake: () => lake as never,
+      now: () => Date.UTC(2026, 2, 1),
+    });
+    const result = await feed.bars(QUERY_MONTHLY);
+    // 读的是湖里的日线序列，聚合在本地做。
+    expect(seen.map((key) => key.tf)).toEqual(['1d']);
+    expect(calls).toHaveLength(0);
+    expect(monthlyOf(result.bars)).toEqual([
+      { time: Date.UTC(2026, 0, 1), open: 10, high: 15, low: 8, close: 12, volume: 600, quoteVolume: 6_000 },
+      { time: Date.UTC(2026, 1, 1), open: 12, high: 13, low: 6, close: 10, volume: 900, quoteVolume: 9_000 },
+    ]);
+    expect(result.sources).toEqual({ lake: 2, cache: 0, upstream: 0 });
+  });
+
+  it('先画后补的第一帧同样能用日线聚合（partial 不碰上游）', async () => {
+    const { calls, inner } = fakeInner([{ time: 1, open: 1, high: 1, low: 1, close: 1 }]);
+    const lake = {
+      readSeries: async () => DAILY,
+      coverage: async () => undefined,
+      record: async () => undefined,
+      touch: async () => undefined,
+    };
+    const feed = createSharedFeed({
+      inner: { ...inner, venues: [VENUE_MONTHLY] } as HostFeed,
+      lake: () => lake as never,
+      now: () => Date.UTC(2026, 2, 1),
+    });
+    const result = await feed.bars({ ...QUERY_MONTHLY, partial: true });
+    expect(result.bars).toHaveLength(2);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('补形成中的那根失败时，本地聚合的历史照常返回并标成旧数据', async () => {
+    const inner = {
+      bars: async () => { throw new FeedError('upstream-error', 'ETIMEDOUT'); },
+      symbols: async () => ({ symbols: [], asOf: 0 }),
+      venues: [VENUE_MONTHLY],
+    } as unknown as HostFeed;
+    const lake = {
+      readSeries: async () => DAILY,
+      coverage: async () => undefined,
+      record: async () => undefined,
+      touch: async () => undefined,
+    };
+    const feed = createSharedFeed({
+      inner,
+      lake: () => lake as never,
+      // 月中：最后一个完整月之后的那根还没闭上，补取会去打上游。
+      now: () => Date.UTC(2026, 2, 15),
+    });
+    const result = await feed.bars({ ...QUERY_MONTHLY, to: Date.UTC(2026, 2, 15) });
+    expect(result.bars).toHaveLength(2);
+    expect(result.stale).toBe(true);
+    expect(result.sources?.lake).toBe(2);
+  });
+});
