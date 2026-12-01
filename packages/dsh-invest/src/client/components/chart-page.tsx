@@ -1311,11 +1311,11 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             const target = controllerRef.current;
             if (target !== undefined) void persistStudies(target.getState().studies ?? []);
           },
-          async validateScript(source) {
+          async validateScript(source, signal) {
             const target = controllerRef.current;
             if (target === undefined) return { ok: false, message: '图表还没就绪。' };
             try {
-              await target.runScript(source);
+              await target.runScript(source, signal === undefined ? undefined : { signal });
               return { ok: true };
             } catch (error) {
               return { ok: false, message: describeError(error) };

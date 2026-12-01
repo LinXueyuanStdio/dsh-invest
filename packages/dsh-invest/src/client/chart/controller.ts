@@ -127,8 +127,8 @@ export interface ChartController {
    */
   /** 换周期。 */
   setTimeframe(timeframe: string): Promise<void>;
-  /** 在当前 bars 上跑脚本。 */
-  runScript(source: string, opts?: { last?: number }): Promise<IndicatorOutput>;
+  /** 在当前 bars 上跑脚本;`signal` 用于活动 cell 变了以后取消在途校验。 */
+  runScript(source: string, opts?: { last?: number; signal?: AbortSignal }): Promise<IndicatorOutput>;
   /** 把脚本指标挂到图上。 */
   addStudy(study: Study): Promise<void>;
   /** 当前活动 cell 的 id;还没挂载时 null。 */

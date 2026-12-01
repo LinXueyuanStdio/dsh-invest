@@ -1776,7 +1776,7 @@ export function createVelaController(
       refreshContributions?.();
     },
 
-    async runScript(source): Promise<IndicatorOutput> {
+    async runScript(source, opts): Promise<IndicatorOutput> {
       const active = currentCell();
       // 空 bars 上跑脚本得到的是"所有线都是 null":那会把「数据还没到」伪装成一次
       // 成功的运行,而正确响应是等数据(ui-not-ready 可重试)。
@@ -1790,7 +1790,8 @@ export function createVelaController(
       }
       if (bars.length === 0) throw actionError('ui-not-ready', '图上还没有数据(bars 为空)。');
       try {
-        return await options.engine.run(source, bars);
+        if (opts?.signal === undefined) return await options.engine.run(source, bars);
+        return await options.engine.run(source, bars, { signal: opts.signal });
       } catch (error) {
         throw actionError('script-error', describeError(error));
       }

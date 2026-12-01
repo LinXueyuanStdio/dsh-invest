@@ -119,7 +119,10 @@ export interface VelaExtensionsBridge {
    * 用前端 pine 引擎在当前图上跑一遍脚本,确认编译/运行通过。
    * 面板在应用前 await 它,失败就不碰画布。
    */
-  validateScript?(source: string): Promise<{ ok: true } | { ok: false; message: string }>;
+  validateScript?(
+    source: string,
+    signal?: AbortSignal,
+  ): Promise<{ ok: true } | { ok: false; message: string }>;
   /** 当前语言,用于扩展文案。 */
   locale(): 'zh' | 'en';
   /**
@@ -1418,6 +1421,8 @@ export function installVelaExtensions(): void {
       let applyTimer: ReturnType<typeof setTimeout> | undefined;
       /** 连续编辑的序号:旧的校验结果回来时不许落到新内容上。 */
       let applyVersion = 0;
+      /** 在途的前端校验;切 cell / 再次编辑 / 关闭面板时取消。 */
+      let validateAbort: AbortController | undefined;
       /** 面板新建的脚本序号;id 与文档同键。 */
       let studySeq = 0;
       /** 新建脚本的底稿:切去看别的指标再切回来时用它。 */
@@ -1434,6 +1439,8 @@ export function installVelaExtensions(): void {
             if (!update.docChanged || programmatic) return;
             if (editingId !== undefined) {
               if (applyTimer !== undefined) clearTimeout(applyTimer);
+              validateAbort?.abort();
+              validateAbort = undefined;
               const version = ++applyVersion;
               applyTimer = setTimeout(() => { void applyEdit(version); }, 700);
               return;
@@ -1548,8 +1555,12 @@ export function installVelaExtensions(): void {
           return;
         }
         // 先让前端 pine 引擎在当前 bars 上跑一遍;失败时画布一个字节都不动。
-        const check = await store?.validateScript?.(source);
-        if (version !== applyVersion) return;
+        validateAbort?.abort();
+        const controller = new AbortController();
+        validateAbort = controller;
+        const check = await store?.validateScript?.(source, controller.signal);
+        if (controller.signal.aborted || version !== applyVersion) return;
+        validateAbort = undefined;
         if (check !== undefined && !check.ok) {
           status.dataset['kind'] = 'error';
           status.textContent = copy(`校验失败:${check.message}`, `Validation failed: ${check.message}`);
@@ -1571,11 +1582,19 @@ export function installVelaExtensions(): void {
         );
       }
 
-      /** 切到编辑模式前,把还没 apply 的改动先落下去。 */
+      /** 取消在途校验,并把还没 apply 的改动落下去(切指标 / 关面板)。 */
       async function flushEdit(): Promise<void> {
         if (editingId === undefined) return;
         if (applyTimer !== undefined) { clearTimeout(applyTimer); applyTimer = undefined; }
         if (view.state.doc.toString().trim() !== appliedSource) await applyEdit(++applyVersion);
+      }
+
+      /** 活动 cell 变了:在途校验直接作废,旧格的防抖也不再应用。 */
+      function disposeValidation(): void {
+        validateAbort?.abort();
+        validateAbort = undefined;
+        if (applyTimer !== undefined) { clearTimeout(applyTimer); applyTimer = undefined; }
+        applyVersion += 1;
       }
 
       const editorHandle = {
@@ -1664,7 +1683,8 @@ export function installVelaExtensions(): void {
 
       async function rebind(next: typeof chart): Promise<void> {
         if (next === chart) { refreshPicker(); return; }
-        await flushEdit();
+        // 活动 cell 已经变了:旧格的在途校验和防抖都丢掉,不能拿新格的 bars 去验。
+        disposeValidation();
         chart = next;
         watchChart();
         editingId = undefined;
@@ -1708,7 +1728,7 @@ export function installVelaExtensions(): void {
           offAdded();
           offRemoved();
           ctx.host.removeEventListener(PINE_SOURCE_EVENT, onSource);
-          if (applyTimer !== undefined) { clearTimeout(applyTimer); applyTimer = undefined; }
+          disposeValidation();
           void flushEdit();
           view.destroy();
         },
