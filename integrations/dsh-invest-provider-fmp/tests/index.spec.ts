@@ -17,8 +17,15 @@ beforeEach(() => {
 });
 
 /** 造一个替身宿主：只有 `ctx.invest` 与 `ctx.effect`（注册面已收敛到 manifest）。 */
-function harness(): { ctx: InvestHostCtx; manifests: VenueManifest[] } {
+function harness(): {
+  ctx: InvestHostCtx;
+  manifests: VenueManifest[];
+  datasets: Array<{ id: string }>;
+  bindings: Array<{ scene: string; source: string; available?: () => boolean | Promise<boolean> }>;
+} {
   const manifests: VenueManifest[] = [];
+  const datasets: Array<{ id: string }> = [];
+  const bindings: Array<{ scene: string; source: string; available?: () => boolean | Promise<boolean> }> = [];
   const ctx = {
     get: () => undefined,
     effect: (fn: () => (() => void) | void) => { fn(); },
@@ -27,9 +34,17 @@ function harness(): { ctx: InvestHostCtx; manifests: VenueManifest[] } {
         manifests.push(...batch);
         return () => { manifests.splice(0, manifests.length); };
       },
+      provideDatasets(batch: readonly { id: string }[]) {
+        datasets.push(...batch);
+        return () => {};
+      },
+      provideSceneBinding(binding: { scene: string; source: string; available?: () => boolean | Promise<boolean> }) {
+        bindings.push(binding);
+        return () => {};
+      },
     },
   } as unknown as InvestHostCtx;
-  return { ctx, manifests };
+  return { ctx, manifests, datasets, bindings };
 }
 
 describe('apply', () => {
@@ -48,6 +63,19 @@ describe('apply', () => {
     expect(manifests[0]!.facets.detail).toBeDefined();
     expect(manifests[0]!.facets.detail!.caps.sections).toEqual(['profile', 'news']);
     expect(manifests[0]!.facets.lake).toBeDefined();
+  });
+
+  it('注册活跃榜 dataset 与首页美股涨跌两条绑定', async () => {
+    vi.stubEnv('FMP_API_KEY', '');
+    const host = harness();
+    apply(host.ctx);
+    expect(host.datasets.map((one) => one.id)).toContain('fmp:movers');
+    expect(host.bindings.map((one) => one.scene)).toEqual([
+      'home:ranking:eastmoney.us-gainers',
+      'home:ranking:eastmoney.us-losers',
+    ]);
+    expect(await host.bindings[0]!.available!()).toBe(false);
+    vi.unstubAllEnvs();
   });
 
   it('凭据来源的日志文本不回显 Key 值', () => {
