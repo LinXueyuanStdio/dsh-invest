@@ -2,12 +2,12 @@
  * 用户故事 5：告警区。
  *
  * 读取失败、宿主的逐条 failures、页级对账差额在真实页面里都读得出，三种提示用同一套
- * 页边批注；亮/暗与 390 下版面仍成立。数据由 `page.route` 固定，判断的是提示面，
+ * 页边批注；亮/暗与 390 下版面仍成立。数据由 mux 替身固定，判断的是提示面，
  * 不是某一刻的真实权益。
  */
 
 import { expect, test } from '@playwright/test';
-import { openAssets } from './helpers.ts';
+import { mockPortfolios, openAssets } from './helpers.ts';
 
 /** 一个带对账差额的账户。 */
 const ACCOUNT = {
@@ -47,14 +47,10 @@ const FAILURE = { code: 'not-implemented', message: 'Trading runtime is not atta
 
 test.describe('US-5 告警区', () => {
   test('三种提示共用页边批注,亮/暗/390 都读得出', async ({ page }, testInfo) => {
-    let failed = true;
-    await page.route('**/dsh-invest/trading/portfolios', async (route) => {
-      await route.fulfill(failed
-        ? { status: 503, contentType: 'application/json', body: JSON.stringify(FAILURE) }
-        : { status: 200, contentType: 'application/json', body: JSON.stringify(SUCCESS) });
-    });
+    const mock = await mockPortfolios(page, SUCCESS);
+    mock.fail(FAILURE);
 
-    const root = await openAssets(page);
+    const root = await openAssets(page, { retryOnError: false });
     const errorNotice = root.locator('.dsh-invest-asset-notice.is-error');
     await expect(errorNotice).toBeVisible();
     await expect(errorNotice).toContainText(FAILURE.message);
@@ -62,7 +58,6 @@ test.describe('US-5 告警区', () => {
     await page.screenshot({ path: testInfo.outputPath('asset-notice-error.png'), fullPage: true });
 
     // 读恢复后:错误批注消失,警告(对账)与诊断(failures)同时出现。
-    failed = false;
     await errorNotice.getByRole('button', { name: /Retry|重试/ }).click();
     const warn = root.locator('.dsh-invest-asset-notice.is-warn');
     const info = root.locator('.dsh-invest-asset-notice.is-info');

@@ -1,14 +1,14 @@
 /**
  * 用户故事 3：持仓按敞口/盈亏排序、按多空筛选。
  *
- * 组合数据由 `page.route` 固定，而且**故意让两种排序给出不同顺序**：
+ * 组合数据由 mux 替身固定，而且**故意让两种排序给出不同顺序**：
  * 敞口 AAA > BBB > CCC，盈亏 BBB > CCC > AAA。只看默认顺序是看不出排序生效的。
  *
  * 断言只看顺序、只数与空态，不绑定金额。
  */
 
 import { expect, test } from '@playwright/test';
-import { assetsSurface, openAssets } from './helpers.ts';
+import { assetsSurface, mockPortfolios, openAssets } from './helpers.ts';
 
 /** 一个账户、三个持仓：两个多、一个空，盈亏序与敞口序不同。 */
 const BODY = {
@@ -33,9 +33,7 @@ const BODY = {
 
 test.describe('US-3 持仓排序与筛选', () => {
   test('两种排序、多空筛选与筛选计数', async ({ page }, testInfo) => {
-    await page.route('**/dsh-invest/trading/portfolios', async (route) => {
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(BODY) });
-    });
+    await mockPortfolios(page, BODY);
 
     await openAssets(page);
     const surface = assetsSurface(page);
