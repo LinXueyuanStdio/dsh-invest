@@ -18,7 +18,7 @@ import { FeedError, type FeedQuery, type HostFeed } from '../../../src/host/feed
 import { createActionRegistry } from '../../../src/shared/actions/registry.ts';
 import { createBroker } from '../../../src/host/actions/broker.ts';
 import { invoke } from '../../../src/host/actions/tool.ts';
-import { DEFAULT_CHART_DOCUMENT } from '../../../src/shared/document.ts';
+import { DEFAULT_CHART_DOCUMENT, type Drawing } from '../../../src/shared/document.ts';
 import type { IndicatorBar, IndicatorOutput } from '../../../src/shared/indicator/engine.ts';
 import { createIndicatorEngineRegistry } from '../../../src/shared/indicator/registry.ts';
 import { oneChartCharts } from '../helpers/charts.ts';
@@ -115,28 +115,33 @@ describe('动作分类', () => {
     const { registry } = harness();
     const byName = new Map(registry.list().map((action) => [action.name, action]));
     expect([...byName.keys()].sort()).toEqual([
+      'chart.add_drawing',
       'chart.apply_script',
+      'chart.bars',
       'chart.get_state',
       'chart.list',
+      'chart.remove_drawing',
       'chart.run_script',
       'chart.set_symbol',
       'chart.set_timeframe',
+      'chart.update_drawing',
     ]);
     for (const action of byName.values()) {
       // 宿主侧动作**都不要求页面**:分成 display 只是「用户能看到结果」的建议。
       expect(action.side).toBe('host');
       expect(action.class).not.toBe('render');
     }
-    for (const name of ['chart.set_symbol', 'chart.set_timeframe', 'chart.apply_script']) {
+    for (const name of ['chart.set_symbol', 'chart.set_timeframe', 'chart.apply_script', 'chart.add_drawing', 'chart.update_drawing', 'chart.remove_drawing']) {
       expect(byName.get(name)?.class).toBe('display');
       expect(byName.get(name)?.displayAt).toBe('chart');
     }
-    for (const name of ['chart.list', 'chart.get_state', 'chart.run_script']) {
+    for (const name of ['chart.list', 'chart.get_state', 'chart.run_script', 'chart.bars']) {
       expect(byName.get(name)?.class).toBe('headless');
       expect(byName.get(name)?.displayAt).toBeUndefined();
     }
     expect(byName.get('chart.set_symbol')?.idempotency).toBe('mutable');
     expect(byName.get('chart.run_script')?.idempotency).toBe('pure');
+    expect(byName.get('chart.bars')?.idempotency).toBe('pure');
   });
 });
 
@@ -414,6 +419,130 @@ describe('chart.apply_script', () => {
     const after = await store.load();
     if (!after.ok) throw new Error('文档读不出来');
     expect(after.doc.studies.map((study) => study.id)).toEqual(['other']);
+  });
+});
+
+describe('画线动作', () => {
+  const TWO_POINTS = [{ time: 1000, price: 10 }, { time: 2000, price: 12 }];
+
+  async function add(
+    run: (name: string, args?: unknown) => Promise<unknown>,
+    args: Record<string, unknown> = {},
+  ): Promise<{ revision: number; drawing: Drawing }> {
+    return await run('chart.add_drawing', {
+      type: 'trendline',
+      points: TWO_POINTS,
+      ...args,
+    }) as { revision: number; drawing: Drawing };
+  }
+
+  it('chart.bars 返回最近 N 根;缺省 200,越界拒绝', async () => {
+    const feed = fakeFeed();
+    const { run, failureOf } = harness({ feed });
+    const result = await run('chart.bars') as { bars: unknown[]; count: number; symbol: string };
+    expect(result).toMatchObject({ chart: 'main', count: 2, symbol: DEFAULT_CHART_DOCUMENT.symbol });
+    expect(result.bars).toHaveLength(2);
+    expect(feed.calls[0]).toMatchObject({ limit: 200 });
+
+    await run('chart.bars', { limit: 30 });
+    expect(feed.calls[1]).toMatchObject({ limit: 30 });
+
+    expect((await failureOf(run('chart.bars', { limit: 0 }))).code).toBe('bad-args');
+    expect((await failureOf(run('chart.bars', { limit: 1001 }))).code).toBe('bad-args');
+  });
+
+  it('加一条:落盘、返回 id 与 revision', async () => {
+    const { run } = harness();
+    const before = await store.load();
+    if (!before.ok) throw new Error('初始文档读不出来');
+    const result = await add(run, { label: 'A-B', color: '#2962ff' });
+    expect(result.revision).toBe(before.doc.revision + 1);
+    const after = await store.load();
+    if (!after.ok) throw new Error('提交后文档读不出来');
+    expect(after.doc.drawings).toEqual([{
+      id: result.drawing.id,
+      type: 'trendline',
+      points: TWO_POINTS,
+      label: 'A-B',
+      style: { color: '#2962ff' },
+    }]);
+    const written = JSON.parse(await readFile(file, 'utf8')) as { drawings: unknown[] };
+    expect(written.drawings).toHaveLength(1);
+  });
+
+  it('改 C 点:只动给出的锚点与颜色,标注保留', async () => {
+    const { run } = harness();
+    const added = await add(run, { label: 'C' });
+    const result = await run('chart.update_drawing', {
+      id: added.drawing.id,
+      points: [{ time: 3000, price: 48 }],
+      color: '#0000ff',
+    }) as { revision: number; drawing: Drawing };
+    expect(result.drawing.points).toEqual([{ time: 3000, price: 48 }]);
+    expect(result.drawing.label).toBe('C');
+    expect(result.drawing.style).toEqual({ color: '#0000ff' });
+    expect(result.revision).toBe(added.revision + 1);
+  });
+
+  it('label 空串摘掉标注', async () => {
+    const { run } = harness();
+    const added = await add(run, { label: 'A-B' });
+    const result = await run('chart.update_drawing', { id: added.drawing.id, label: '' }) as { drawing: Drawing };
+    expect(result.drawing.label).toBeUndefined();
+  });
+
+  it('删一条只删指定 id;找不到 id → bad-args 且文档不动', async () => {
+    const { run, failureOf } = harness();
+    const first = await add(run, { label: 'A-B' });
+    await add(run, { points: [{ time: 3000, price: 9 }], label: 'C' });
+
+    const result = await run('chart.remove_drawing', { id: first.drawing.id }) as { removed: string };
+    expect(result.removed).toBe(first.drawing.id);
+    let after = await store.load();
+    if (!after.ok) throw new Error('文档读不出来');
+    expect(after.doc.drawings).toHaveLength(1);
+    expect(after.doc.drawings[0]?.label).toBe('C');
+
+    const revision = after.doc.revision;
+    expect((await failureOf(run('chart.remove_drawing', { id: 'nope' }))).code).toBe('bad-args');
+    expect((await failureOf(run('chart.update_drawing', { id: 'nope', color: '#fff' }))).code).toBe('bad-args');
+    after = await store.load();
+    if (!after.ok) throw new Error('文档读不出来');
+    expect(after.doc.revision).toBe(revision);
+  });
+
+  it('非法锚点 → bad-args,文档不动', async () => {
+    const { run, failureOf } = harness();
+    expect((await failureOf(run('chart.add_drawing', { type: 'trendline', points: [] }))).code).toBe('bad-args');
+    expect((await failureOf(run('chart.add_drawing', { type: 'trendline', points: [{ time: 1, price: 0 }] }))).code).toBe('bad-args');
+    expect((await failureOf(run('chart.update_drawing', { id: 'x' }))).code).toBe('bad-args');
+    const after = await store.load();
+    if (!after.ok) throw new Error('文档读不出来');
+    expect(after.doc.drawings).toHaveLength(0);
+    expect(after.doc.revision).toBe(0);
+  });
+
+  it('撞车:重读后重提,别人的画线不被覆盖', async () => {
+    const other: Drawing = { id: 'other', type: 'hline', points: [{ time: 1000, price: 5 }] };
+    let raced = false;
+    const racing: DocumentStore = {
+      load: () => store.load(),
+      replace: (doc, baseRevision) => store.replace(doc, baseRevision),
+      async commit(patch, baseRevision) {
+        if (!raced) {
+          raced = true;
+          const current = await store.load();
+          if (!current.ok) throw new Error('读不出文档');
+          await store.commit({ drawings: [other] }, current.doc.revision);
+        }
+        return store.commit(patch, baseRevision);
+      },
+    };
+    const { run } = harness({ store: racing });
+    const added = await add(run);
+    const after = await store.load();
+    if (!after.ok) throw new Error('文档读不出来');
+    expect(after.doc.drawings.map((drawing) => drawing.id)).toEqual(['other', added.drawing.id]);
   });
 });
 
