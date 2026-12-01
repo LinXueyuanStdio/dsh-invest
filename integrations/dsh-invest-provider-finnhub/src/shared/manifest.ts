@@ -2,6 +2,11 @@
 
 import type { VenueManifest } from 'dsh-invest';
 import type { FinnhubAuthOptions } from '../host/auth.ts';
+import { cryptoManifest } from '../host/crypto.ts';
+import { forexManifest } from '../host/forex.ts';
+
+export { cryptoManifest } from '../host/crypto.ts';
+export { forexManifest } from '../host/forex.ts';
 import { finnhubCatalogFacet } from '../host/catalog.ts';
 import { finnhubDetailFacet } from '../host/detail.ts';
 import type { TokenGate } from '../host/gate.ts';
@@ -23,10 +28,10 @@ export interface FinnhubManifestOptions {
 /**
  * 一份美股 manifest。
  * @param options - 认证面、令牌闸、origin 与时钟。
- * @returns venue 列表（只有一个）。
+ * @returns 美股 venue。
  */
-export function finnhubManifests(options: FinnhubManifestOptions): VenueManifest[] {
-  return [{
+export function stockManifest(options: FinnhubManifestOptions): VenueManifest {
+  return {
     id: SOURCE_ID,
     display: SOURCE_LABEL,
     description: SOURCE_DESCRIPTION,
@@ -49,5 +54,14 @@ export function finnhubManifests(options: FinnhubManifestOptions): VenueManifest
       quote: finnhubQuoteFacet(options),
       detail: finnhubDetailFacet(options),
     },
-  }];
+  };
+}
+
+/**
+ * 三个 venue 的 manifest。
+ * @param options - 认证面、令牌闸、origin 与时钟。
+ * @returns 美股、外汇、加密。
+ */
+export function finnhubManifests(options: FinnhubManifestOptions): VenueManifest[] {
+  return [stockManifest(options), forexManifest(options), cryptoManifest(options)];
 }

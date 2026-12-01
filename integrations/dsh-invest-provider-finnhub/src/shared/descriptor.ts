@@ -43,3 +43,14 @@ export const GATE_WAIT_MS = 5_000;
 export const NEWS_DEFAULT_LIMIT = 20;
 export const NEWS_MAX_LIMIT = 100;
 export const NEWS_WINDOW_DAYS = 90;
+
+export const FOREX_LABEL = { zh: 'Finnhub 外汇', en: 'Finnhub FX' } as const;
+export const FOREX_DESCRIPTION = {
+  zh: 'Finnhub 的外汇货币对目录与 K 线（目录免 Key；K 线需要付费档）',
+  en: 'Finnhub FX pairs directory and candles (directory is free; candles need a paid plan)',
+} as const;
+export const CRYPTO_LABEL = { zh: 'Finnhub 加密', en: 'Finnhub crypto' } as const;
+export const CRYPTO_DESCRIPTION = {
+  zh: 'Finnhub 的加密交易所目录、K 线与币种简况（目录免 Key；其余需要付费档）',
+  en: 'Finnhub crypto exchanges directory, candles and asset profiles (directory is free; the rest need a paid plan)',
+} as const;

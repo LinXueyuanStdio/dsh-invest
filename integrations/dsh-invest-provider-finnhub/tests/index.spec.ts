@@ -54,8 +54,8 @@ describe('插件入口', () => {
     expect(name).toBe('dsh-invest-provider-finnhub');
     expect(inject).toEqual(['invest']);
     expect(h.venues).toHaveLength(1);
-    expect(h.venues[0]!.map((one) => one.id)).toEqual(['finnhub']);
-    expect(h.venues[0]![0]!.plugin).toBe(name);
+    expect(h.venues[0]!.map((one) => one.id)).toEqual(['finnhub', 'finnhub.forex', 'finnhub.crypto']);
+    expect(h.venues[0]!.every((one) => one.plugin === name)).toBe(true);
     expect(h.datasets[0]!.map((one) => one.id)).toEqual([
       'finnhub:company-metrics',
       'finnhub:earnings-surprises',

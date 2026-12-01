@@ -5,9 +5,9 @@ import { finnhubManifests } from '../src/shared/manifest.ts';
 const auth = { environment: () => ({ FINNHUB_API_KEY: 'k' }) };
 
 describe('finnhubManifests', () => {
-  it('一个美股 venue，caps 与切面固定', () => {
+  it('三个 venue，caps 与切面固定', () => {
     const manifests = finnhubManifests({ auth, gate: openGate() });
-    expect(manifests.map((one) => one.id)).toEqual(['finnhub']);
+    expect(manifests.map((one) => one.id)).toEqual(['finnhub', 'finnhub.forex', 'finnhub.crypto']);
     const manifest = manifests[0]!;
     expect(manifest.assetClass).toBe('equity');
     expect(manifest.marketType).toBe('stock');
