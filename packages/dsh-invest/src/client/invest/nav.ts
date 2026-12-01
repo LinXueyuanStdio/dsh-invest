@@ -55,6 +55,12 @@ export interface InvestNavPageProps {
   /** 宿主 renderSlot；页面里的卡片等子席位用它渲染。 */
   readonly renderSlot?: RenderSlot;
   /**
+   * 本页是不是当前页。
+   *
+   * 保活页面在切走后仍然挂着,`false` 时页面应当停表/暂停重活;不传按 `true`。
+   */
+  readonly active?: boolean;
+  /**
    * 本页画在哪个席位：右侧栏 tab 还是左栏全局面板。
    *
    * 页面栈（D-18）两个席位都承载（活动席位渲染），所以压栈不需要按它分流；
@@ -100,6 +106,13 @@ export interface InvestNavEntry {
    * 通常是另一枚**实心**图标，而不是给 outline 图标打开 fill。
    */
   readonly icon?: (size: number, selected: boolean) => ReactNode;
+  /**
+   * 切走时保留这一页（保活）。
+   *
+   * 只给**自己会暂停**的页面开:页面在 `active === false` 时必须停掉定时器、
+   * 订阅与重活,否则隐藏页会一直吃 CPU。缺省 false（切走即卸载）。
+   */
+  readonly keepAlive?: boolean;
   /** 页面本体。切到这一项时由页面壳渲染。 */
   readonly component: (props: InvestNavPageProps) => ReactNode;
   /**

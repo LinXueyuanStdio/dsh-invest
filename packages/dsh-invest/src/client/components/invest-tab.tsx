@@ -324,6 +324,24 @@ const EMPTY_STACK: readonly never[] = [];
  * @param props - 壳与翻译函数。
  * @returns 当前页面(或占位)。
  */
+/**
+ * 一个保活页面的外壳:隐藏时从布局里拿掉,并且不可聚焦/点击。
+ * @param props - 是否当前页与页面本体。
+ * @returns 包一层 `display: contents` 的容器。
+ */
+function KeepAlivePane(props: { readonly active: boolean; readonly children: ReactElement }): ReactElement {
+  const ref = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const element = ref.current;
+    if (element !== null) element.inert = !props.active;
+  }, [props.active]);
+  return createElement(
+    'div',
+    { ref, className: 'dsh-invest-keepalive', hidden: !props.active },
+    props.children,
+  );
+}
+
 function ShellBody({ shell, t, locale, seat, pages, sessionId, workspace, navigate, onNarrowChange, renderSlot }: ShellBodyProps): ReactElement {
   const snapshot = useSyncExternalStore(shell.subscribe, shell.getSnapshot, shell.getSnapshot);
   const pagesSubscribe = useCallback((listener: () => void) => pages?.subscribe(listener) ?? (() => {}), [pages]);
@@ -358,6 +376,17 @@ function ShellBody({ shell, t, locale, seat, pages, sessionId, workspace, naviga
     pages.setSeat(seat);
   }, [pages, seat]);
   const page = shell.resolvePage(snapshot.path);
+  /** 保活:访问过的 keepAlive 页面留在树上,切走只是隐藏。 */
+  const keepAlive = shell.nav?.get(snapshot.path)?.keepAlive === true;
+  const [kept, setKept] = useState<readonly string[]>([]);
+  useEffect(() => {
+    if (!keepAlive || page === undefined) return;
+    setKept((list) => (list.includes(snapshot.path) ? list : [...list, snapshot.path]));
+  }, [keepAlive, page, snapshot.path]);
+  const alivePaths = useMemo(() => {
+    const held = kept.filter((path) => path !== snapshot.path && shell.resolvePage(path) !== undefined);
+    return [...held, snapshot.path];
+  }, [kept, shell, snapshot.path]);
   const go = useMemo(
     () => navigate ?? ((path: string) => { shell.navigate(path); }),
     [navigate, shell],
@@ -395,17 +424,26 @@ function ShellBody({ shell, t, locale, seat, pages, sessionId, workspace, naviga
        * 会话/工作区也一起传:自选页由子插件注册,它要拿这两个值去选对工作区的那份
        * 自选文档 —— 让页面自己再去读全局持有者会多一条容易漏的时序。
        */
-      : createElement(page as ComponentType<InvestNavPageProps>, {
-          key: snapshot.path,
-          t,
-          locale,
-          seat,
-          navGeometry,
-          ...(sessionId === undefined ? {} : { sessionId }),
-          ...(workspace === undefined ? {} : { workspace }),
-          ...(renderSlot === undefined ? {} : { renderSlot }),
+      : alivePaths.map((path) => {
+          const component = shell.resolvePage(path);
+          if (component === undefined) return null;
+          const active = path === snapshot.path;
+          return createElement(KeepAlivePane, {
+            key: path,
+            active,
+            children: createElement(component as ComponentType<InvestNavPageProps>, {
+              t,
+              locale,
+              seat,
+              navGeometry,
+              active,
+              ...(sessionId === undefined ? {} : { sessionId }),
+              ...(workspace === undefined ? {} : { workspace }),
+              ...(renderSlot === undefined ? {} : { renderSlot }),
+            }),
+          });
         }),
-    [page, snapshot.path, t, locale, seat, navGeometry, sessionId, workspace, renderSlot],
+    [page, alivePaths, shell, snapshot.path, t, locale, seat, navGeometry, sessionId, workspace, renderSlot],
   );
   const onSelect = useCallback((id: string) => {
     // 点导航条才算用户行为:页面内的程序化跳转不经过这里。
