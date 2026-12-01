@@ -1057,6 +1057,28 @@ describe('更多菜单', () => {
     view.unmount();
   });
 
+  it('右缘的菜单交给宿主 portal,并贴右对齐', async () => {
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+
+    await openMore(view);
+    expect(part(view, 'more-menu')?.getAttribute('data-portal')).toBe('true');
+    expect(part(view, 'more-menu')?.getAttribute('data-align')).toBe('end');
+    await click(part(view, 'more-button'));
+
+    await click(part(view, 'filter-button'));
+    expect(part(view, 'filter-menu')?.getAttribute('data-portal')).toBe('true');
+    expect(part(view, 'filter-menu')?.getAttribute('data-align')).toBe('end');
+    await click(part(view, 'filter-button'));
+
+    await click(part(view, 'group-create'));
+    expect(part(view, 'group-create-menu')?.getAttribute('data-portal')).toBe('true');
+    expect(part(view, 'group-create-menu')?.getAttribute('data-align')).toBe('end');
+    await click(part(view, 'group-create'));
+    view.unmount();
+  });
+
   it('触发器与菜单内部的 pointerdown 不关闭;外部 pointerdown 关闭', async () => {
     makeFetch();
     const { view } = render();
@@ -2992,6 +3014,24 @@ describe('筛选菜单', () => {
 });
 
 describe('表格设置', () => {
+  it('弹层走宿主 Modal:卡片挂在 body 上,Esc 关闭', async () => {
+    makeFetch();
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    await click(part(view, 'table-settings-button'));
+    const card = document.querySelector('.dsh-invest-watchlist-settings');
+    expect(card?.getAttribute('role')).toBe('dialog');
+    expect(card?.getAttribute('aria-modal')).toBe('true');
+    expect(card?.getAttribute('aria-label')).toBe(DICT_EN['tableSettings.title']);
+    // portal 到 body:不在挂载容器里,才不会被面板根的 container-type 限制成只盖住侧栏。
+    expect(view.container.contains(card)).toBe(false);
+    await flush(async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+    expect(document.querySelector('[data-testid="table-settings"]')).toBeNull();
+    view.unmount();
+  });
+
   it('打开设置,切外观,并在工具栏开关后隐藏分组控件', async () => {
     makeFetch();
     const { view } = render();

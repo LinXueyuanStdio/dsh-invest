@@ -56,6 +56,17 @@ describe('positionItemsOf', () => {
     });
   });
 
+  it('组合帧给了 venue 就用它，不要求 id 里带', () => {
+    const items = positionItemsOf([{
+      id: 'acct:paper-main',
+      label: 'Paper',
+      scope: { kind: 'account', accountId: 'paper-main' },
+      asOf: 1,
+      positions: [{ instrumentId: 'BTC/USDT', venue: 'binance', qty: 1, avgPrice: 1, markPrice: 1, notional: 1, unrealizedPnl: 0, weight: 1 }],
+    }]);
+    expect(items[0]).toMatchObject({ provider: 'binance', instrumentId: 'BTC/USDT' });
+  });
+
   it('没有 venue 段的持仓 id 不编造 provider（现货账户给的是 BTC/USDT）', () => {
     const items = positionItemsOf(PORTFOLIOS);
     expect(items[0]?.provider).toBeUndefined();
