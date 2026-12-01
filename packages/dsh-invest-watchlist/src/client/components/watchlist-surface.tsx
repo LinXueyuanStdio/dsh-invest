@@ -2262,6 +2262,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     },
       createElement(Menu, {
         open: filterOpen,
+        portal: true,
+        align: 'end',
         anchor: createElement('button', {
           type: 'button',
           className: `dsh-invest-watchlist-icon-button${filterOpen ? ' is-open' : ''}`
@@ -2331,6 +2333,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     },
       createElement(Menu, {
         open: rowModeOpen,
+        portal: true,
         anchor: createElement('button', {
           type: 'button',
           className: `dsh-invest-watchlist-icon-button is-rowmode${rowModeOpen ? ' is-open' : ''}`,
@@ -2375,6 +2378,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     },
       createElement(Menu, {
         open: moreOpen,
+        portal: true,
+        align: 'end',
         anchor: moreButton,
         items: moreMenuEntries,
         compact: prefs.density === 'compact',
@@ -2503,6 +2508,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     }, createElement(Settings2, { size: 15, strokeWidth: 1.8, 'aria-hidden': 'true' })),
     createElement(Menu, {
       open: createOpen,
+      portal: true,
+      align: 'end',
       anchor: createElement('button', {
         type: 'button',
         className: 'dsh-invest-watchlist-group-add',
@@ -2631,19 +2638,16 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const instrumentDetailNode = detailInstance === undefined || detailItem === undefined
     ? null
     : createElement(detailInstance.View);
-  const detailPaneVisible = detailHosted
-    && (detailWide || (detailNarrow && detailPageActive && detailItem !== undefined));
-  const splitDetailNode = detailPaneVisible
+  /*
+   * 没有选中行就不占右栏:空态提示会把列表挤窄一半。分栏只在真有详情要画时出现。
+   */
+  const detailPaneVisible = detailHosted && detailItem !== undefined
+    && (detailWide || (detailNarrow && detailPageActive));
+  const splitDetailNode = detailPaneVisible && instrumentDetailNode !== null
     ? createElement('div', {
       className: 'dsh-invest-watchlist-detail-pane',
       'data-testid': 'watchlist-detail-pane',
-    },
-    detailItem === undefined || instrumentDetailNode === null
-      ? createElement('div', {
-        className: 'dsh-invest-watchlist-detail-empty',
-        'data-testid': 'watchlist-detail-empty',
-      }, t('detail.paneEmpty'))
-      : instrumentDetailNode)
+    }, instrumentDetailNode)
     : null;
 
   /**

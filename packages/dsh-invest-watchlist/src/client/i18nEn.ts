@@ -229,7 +229,6 @@ export const DICT_EN = {
   'status.simulated': 'Sim',
 
   'detail.empty': 'No symbol selected.',
-  'detail.paneEmpty': 'Select an instrument on the left to see its details.',
   'split.resize': 'Resize the watchlist and details',
   'detail.overview': 'Overview',
   'detail.intraday': 'Intraday',

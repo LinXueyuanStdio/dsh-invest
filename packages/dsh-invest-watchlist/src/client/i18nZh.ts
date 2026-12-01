@@ -226,7 +226,6 @@ export const DICT_ZH = {
   'status.simulated': '模拟',
 
   'detail.empty': '未选择标的。',
-  'detail.paneEmpty': '从左侧选择一只标的查看详情。',
   'split.resize': '拖动调整自选与详情的宽度',
   'detail.overview': '概览',
   'detail.intraday': '分时',

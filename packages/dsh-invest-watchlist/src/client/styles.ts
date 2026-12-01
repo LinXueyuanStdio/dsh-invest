@@ -1295,28 +1295,46 @@ const CSS = `
   outline-offset: -1px;
 }
 
-/* 表格设置弹层:portal 到 body,所以根上挂一份菜单令牌。 */
-.dsh-invest-watchlist-settings-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1200;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: rgba(0, 0, 0, 0.55);
-}
-
+/*
+ * 表格设置弹层:模态层(portal / 遮罩 / Esc / 焦点归还)由宿主 Modal 提供,
+ * 这颗类落在它的卡片上,只把卡片改成双栏尺寸。
+ * 卡片 portal 到 body,拿不到面板根的自定义属性,所以令牌自己挂一份。
+ */
 .dsh-invest-watchlist-settings {
+  --wl-up: #f6465d;
+  --wl-down: #0ecb81;
+  --wl-flat: var(--dsw-alias-label-tertiary, #8a8f98);
+  --wl-border: var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
+  --wl-bg: var(--dsw-alias-bg-base, transparent);
+  --wl-bg-soft: var(--dsw-alias-bg-layer-1, rgba(128, 128, 128, 0.06));
+  --wl-bg-hover: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.10));
+  --wl-text: var(--dsw-alias-label-primary, #e6e8eb);
+  --wl-text-soft: var(--dsw-alias-label-secondary, #a8adb5);
+  --wl-text-mute: var(--dsw-alias-label-tertiary, #8a8f98);
+  --wl-surface: var(--wl-bg);
+  --wl-accent: #4d8dff;
+  --wl-accent-strong: #3b6fe0;
+  --wl-live: var(--dsw-alias-state-success-primary, #0ecb81);
+  --wl-warn: var(--dsw-alias-state-warn-primary, #d99a2b);
   display: flex;
-  width: min(900px, calc(100vw - 48px));
-  height: min(620px, calc(100vh - 48px));
+  flex-direction: row;
+  gap: 0;
+  width: min(900px, 100%);
+  height: min(620px, 100%);
+  max-height: 100%;
+  min-height: 0;
+  padding: 0;
   overflow: hidden;
   color: var(--wl-text);
-  background: var(--wl-bg-soft);
-  border: 1px solid var(--wl-border);
-  border-radius: 12px;
-  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.5);
+}
+
+/* 宿主卡片的唯一子节点:把左栏与右侧正文排成一行。 */
+.dsh-invest-watchlist-settings-frame {
+  display: flex;
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
 }
 
 .dsh-invest-watchlist-settings-nav {
