@@ -1268,6 +1268,10 @@ export function ChartPage(props: ChartPageProps): ReactElement {
               notifyFailure('save', t('chart.notice.saveFailed', { message: describeError(error) }));
             });
           },
+          persistStudies() {
+            const target = controllerRef.current;
+            if (target !== undefined) void persistStudies(target.getState().studies ?? []);
+          },
           locale() {
             return resolvedLocaleOf(localeRef.current);
           },
