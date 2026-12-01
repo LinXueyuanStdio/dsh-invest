@@ -1012,6 +1012,20 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         read = { document: DEFAULT_CHART_DOCUMENT, revision: 0, source: 'default' };
       }
 
+      /*
+       * 结构化标的之前写下的文件没有 `instrument`。能从派生的 `symbol` 还原就还原
+       * —— 内容本身是好的，没有理由让用户丢掉这张图；还原不了就按一次读失败降级。
+       * 两条路都不能把页面留在"加载中"：`instrument` 缺了的话下面取标的会在
+       * 初始化之外抛，异步块没有 catch。
+       */
+      if (read.document.instrument === undefined) {
+        const derived = instrumentOfSymbolText(read.document.symbol);
+        read = derived === undefined
+          ? { document: DEFAULT_CHART_DOCUMENT, revision: 0, source: 'default' }
+          : { ...read, document: { ...read.document, instrument: derived } };
+        if (derived === undefined) degraded = true;
+      }
+
       const document = read.document;
       /*
        * 默认文档是刻意的 fail-open：文档不存在时先画 `BINANCE:BTCUSDT`。但那个标的
