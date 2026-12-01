@@ -15,6 +15,8 @@ import { PLUGIN_NAME } from '../src/shared/descriptor.ts';
 function fakeCtx(options: { providerConfig?: boolean } = {}) {
   const venues: VenueManifest[] = [];
   const backends: ProviderConfigBackend[] = [];
+  const datasets: Array<{ id: string }> = [];
+  const bindings: Array<{ scene: string; source: string; available?: () => boolean | Promise<boolean> }> = [];
   const disposers: Array<() => void> = [];
   const effects: string[] = [];
   const warnings: string[] = [];
@@ -39,6 +41,14 @@ function fakeCtx(options: { providerConfig?: boolean } = {}) {
             };
           },
         }),
+    provideDatasets: (batch: readonly { id: string }[]) => {
+      datasets.push(...batch);
+      return () => {};
+    },
+    provideSceneBinding: (binding: { scene: string; source: string; available?: () => boolean | Promise<boolean> }) => {
+      bindings.push(binding);
+      return () => {};
+    },
     credentials: { resolve: async () => undefined },
   };
   const ctx = {
@@ -50,10 +60,22 @@ function fakeCtx(options: { providerConfig?: boolean } = {}) {
     },
     logger: () => ({ warn: (message: string) => warnings.push(message), info: () => { /* 静音 */ } }),
   };
-  return { ctx, venues, backends, disposers, effects, warnings };
+  return { ctx, venues, backends, datasets, bindings, disposers, effects, warnings };
 }
 
 describe('apply', () => {
+  it('注册现货金银 dataset 与首页黄金白银绑定', async () => {
+    const fake = fakeCtx();
+    apply(fake.ctx as never);
+    expect(fake.datasets.map((one) => one.id)).toEqual(['infoway:metals']);
+    expect(fake.bindings).toHaveLength(1);
+    expect(fake.bindings[0]).toMatchObject({
+      scene: 'home:ranking:sina.metals',
+      source: 'infoway:metals',
+    });
+    expect(await fake.bindings[0]!.available!()).toBe(false);
+  });
+
   it('导出宿主认识的 name 与静态 inject', () => {
     expect(name).toBe(PLUGIN_NAME);
     expect(inject).toEqual(['invest']);

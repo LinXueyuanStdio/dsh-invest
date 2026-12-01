@@ -23,6 +23,8 @@ import { registerProviderConfig } from './host/provider-config.ts';
 import { LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
 import { infowayManifests } from './shared/manifest.ts';
 import { VENUES } from './shared/markets.ts';
+import { createMetalsDataset, INFOWAY_METALS_DATASET } from './host/metals.ts';
+import { resolveKey } from './host/auth.ts';
 
 export { Config, readConfig } from './config.ts';
 export type { ConfigInput, InfowaySettings } from './config.ts';
@@ -113,6 +115,33 @@ export function apply(ctx: InvestHostCtx, config?: ConfigInput): void {
       warn: (message) => log.warn(message),
     }),
   ));
+
+  // 首页黄金白银：原源是新浪；Infoway 只覆盖现货金银两格。
+  ctx.effect(() => {
+    if (typeof ctx.invest.provideDatasets !== 'function') return undefined;
+    return ctx.invest.provideDatasets([{
+      ...createMetalsDataset({
+        credentials: () => ctx.invest.credentials,
+        environment: () => process.env,
+        credentialRef: () => settings().credentialRef,
+      }),
+      plugin: PLUGIN_NAME,
+    }]);
+  }, 'infoway:datasets');
+
+  if (typeof ctx.invest.provideSceneBinding === 'function') {
+    ctx.effect(() => ctx.invest.provideSceneBinding!({
+      scene: 'home:ranking:sina.metals',
+      sceneVersion: 1,
+      source: INFOWAY_METALS_DATASET,
+      plugin: PLUGIN_NAME,
+      available: async () => (await resolveKey({
+        credentials: () => ctx.invest.credentials,
+        environment: () => process.env,
+        credentialRef: () => settings().credentialRef,
+      })) !== undefined,
+    }), 'infoway:scene');
+  }
 
   registerProviderConfig(ctx, (message) => log.warn(message), settings);
 
