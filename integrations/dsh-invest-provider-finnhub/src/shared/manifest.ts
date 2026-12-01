@@ -4,6 +4,7 @@ import type { VenueManifest } from 'dsh-invest';
 import type { FinnhubAuthOptions } from '../host/auth.ts';
 import { cryptoManifest } from '../host/crypto.ts';
 import { forexManifest } from '../host/forex.ts';
+import { finnhubTradesFacet } from '../host/stream.ts';
 
 export { cryptoManifest } from '../host/crypto.ts';
 export { forexManifest } from '../host/forex.ts';
@@ -53,6 +54,7 @@ export function stockManifest(options: FinnhubManifestOptions): VenueManifest {
       history: finnhubHistoryFacet(options),
       quote: finnhubQuoteFacet(options),
       detail: finnhubDetailFacet(options),
+      stream: finnhubTradesFacet({ auth: options.auth, markets: ['stock'] }),
     },
   };
 }

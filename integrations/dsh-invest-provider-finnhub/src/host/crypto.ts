@@ -15,6 +15,7 @@ import { candleHistoryFacet } from './candle.ts';
 import { exchangeCatalog } from './forex.ts';
 import type { TokenGate } from './gate.ts';
 import { callFinnhub, endpoint, FinnhubError } from './http.ts';
+import { finnhubTradesFacet } from './stream.ts';
 import { numberOf, recordOf, textOf } from './parse.ts';
 import { cryptoAccepts, cryptoSymbolOf } from './symbol.ts';
 
@@ -162,6 +163,7 @@ export function cryptoManifest(options: {
         label: 'finnhub.crypto',
       }),
       detail: cryptoDetailFacet(options),
+      stream: finnhubTradesFacet({ auth: options.auth, markets: ['spot'] }),
     },
   };
 }
