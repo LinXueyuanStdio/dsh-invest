@@ -1388,7 +1388,7 @@ describe('画线映射', () => {
     expect(toVela(DRAWING)).toEqual({
       id: 'd1',
       type: 'trendline',
-      paneId: 'main',
+      paneId: 'price',
       anchors: [{ time: 1000, price: 10 }, { time: 2000, price: 20 }],
       style: { lineColor: '#ff0000', lineWidth: 1, lineStyle: 'solid' },
       text: { value: '42,800', size: 'normal', hAlign: 'left', vAlign: 'top' },

@@ -319,7 +319,7 @@ function textOf(value: string): SerializedDrawing['text'] {
 /**
  * 文档画线 → Vela 的可序列化画线。
  *
- * 只搬我们有语义的字段(锚点、线色、标注);`paneId` 固定 `main`,`locked` /
+ * 只搬我们有语义的字段(锚点、线色、标注);`paneId` 固定价格主图,`locked` /
  * `visible` / `zIndex` 取中性值 —— 这些是 Vela 的显示面,不是我们的文档模型。
  * @param drawing - 文档里的一条画线。
  * @returns Vela 的 `SerializedDrawing`。
@@ -330,7 +330,8 @@ export function toVela(drawing: Drawing): SerializedDrawing {
     // 文档的 `type` 是开放的字符串(将来可能存插件自定义图形);Vela 的联合类型
     // 不认识的那一类会在 `fromJSON` 里被它自己丢掉 —— 所以这里只做形状搬运。
     type: drawing.type as DrawingTypeKey,
-    paneId: 'main',
+    // Vela 的主图 pane id 是 `price`;写成别的照样能加载,但永远不会被画出来。
+    paneId: 'price',
     anchors: drawing.points.map((point) => ({ time: point.time, price: point.price })),
     style: {
       lineColor: drawing.style?.color ?? DEFAULT_DRAWING_COLOR,
