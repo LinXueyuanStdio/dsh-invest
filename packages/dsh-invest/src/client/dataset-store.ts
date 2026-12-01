@@ -175,7 +175,13 @@ function keyOf(via: DatasetVia, id: string, params: unknown): string {
 const SNAPSHOT_PREFIX = 'dsh-invest:dataset:v1:';
 const SNAPSHOT_TTL_MS = 24 * 60 * 60 * 1000;
 const SNAPSHOT_MAX_BYTES = 256 * 1024;
-const SNAPSHOT_MAX_KEYS = 40;
+/*
+ * 键数上限要装得下「首页 29 条榜 + 十几张卡 + 行情页分区」。40 只够一个页面：
+ * 打开热榜轮完几个类目，先看过的榜就被挤掉，回到那一页又变成骨架。
+ * 总额按 UTF-16 长度估，留出 localStorage 配额（通常 5 MiB）的余量。
+ */
+const SNAPSHOT_MAX_KEYS = 120;
+const SNAPSHOT_MAX_TOTAL_CHARS = 2 * 1024 * 1024;
 const SNAPSHOT_DELAY_MS = 250;
 
 /** localStorage 的最小面（测试注入用）。 */
@@ -272,19 +278,23 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
     }
   };
 
-  /** 清掉过期/超额的快照，给新条目腾位置。 */
-  const pruneSnapshots = (): void => {
+  /**
+   * 清掉过期/超额的快照，给新条目腾位置。
+   * @param reserve - 这一批将要写入几条；键数上限要给它们留出位置。
+   */
+  const pruneSnapshots = (reserve: number): void => {
     if (storage === undefined) return;
     const ttl = options.snapshotTtlMs ?? SNAPSHOT_TTL_MS;
     const max = Math.max(1, SNAPSHOT_MAX_KEYS);
-    const rows: Array<{ key: string; savedAt: number }> = [];
+    const rows: Array<{ key: string; savedAt: number; chars: number }> = [];
     try {
       for (let index = 0; index < storage.length; index += 1) {
         const key = storage.key(index);
         if (key === null || !key.startsWith(SNAPSHOT_PREFIX)) continue;
+        const raw = storage.getItem(key) ?? '';
         let savedAt = 0;
         try {
-          const parsed = JSON.parse(storage.getItem(key) ?? '') as { savedAt?: unknown };
+          const parsed = JSON.parse(raw) as { savedAt?: unknown };
           savedAt = typeof parsed.savedAt === 'number' && Number.isFinite(parsed.savedAt) ? parsed.savedAt : 0;
         } catch { /* 坏条目按最旧处理 */ }
         if (savedAt > 0 && now() - savedAt >= ttl) {
@@ -292,12 +302,14 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
           index -= 1;
           continue;
         }
-        rows.push({ key, savedAt });
+        rows.push({ key, savedAt, chars: raw.length });
       }
       rows.sort((left, right) => left.savedAt - right.savedAt);
-      while (rows.length >= max) {
+      let total = rows.reduce((sum, row) => sum + row.chars, 0);
+      while (rows.length + Math.max(0, reserve) > max || total > SNAPSHOT_MAX_TOTAL_CHARS) {
         const oldest = rows.shift();
         if (oldest === undefined) break;
+        total -= oldest.chars;
         storage.removeItem(oldest.key);
       }
     } catch {
@@ -310,7 +322,7 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
     if (storage === undefined || pendingSnapshots.size === 0) return;
     const batch = [...pendingSnapshots.entries()];
     pendingSnapshots.clear();
-    pruneSnapshots();
+    pruneSnapshots(batch.length);
     for (const [key, entry] of batch) {
       const payload = JSON.stringify({
         data: entry.event.data,

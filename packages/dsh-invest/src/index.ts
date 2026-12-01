@@ -93,6 +93,7 @@ import { createInvestDirectory, type InvestDirectory } from './host/invest/direc
 import { provideInvest } from './host/invest/index.ts';
 import { createInvestHub, type InvestHub } from './host/invest/hub/index.ts';
 import { createDatasetHub } from './host/invest/datasets/hub.ts';
+import { createDatasetSnapshotStore } from './host/invest/datasets/snapshot-store.ts';
 import { createDatasetReader } from './host/invest/datasets/read.ts';
 import { createSceneRuntime } from './host/invest/scenes/runtime.ts';
 import { createSceneArbiter } from './host/invest/scenes/arbiter.ts';
@@ -3163,11 +3164,22 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 目录第一个），不探测、不记样本、不回退；诊断仍用同一个 arbiter 读历史账本。
    */
   const planeSelection = sceneSelection === 'declared' ? undefined : planeArbiter;
+  /*
+   * 帧的落盘快照：hub 的 `last` 只有 30s、reader 的 last-good 只在内存里，
+   * 进程重启/换浏览器/上游退避时页面没有任何旧值可画。这一层让下一次订阅先拿到
+   * 上一次成功投递的帧（标 stale），再被上游首帧覆盖。
+   */
+  const datasetSnapshots = createDatasetSnapshotStore({
+    // 测试不落盘：与观测层、场景样本同一条纪律（VITEST 下 apply 不写用户 home）。
+    file: process.env.VITEST === 'true' ? ':memory:' : join(globalCacheDir(), 'datasets.sqlite'),
+    warn: (message) => log.warn(`${message}`),
+  });
   const datasetHub = createDatasetHub({
     providerOf: (id) => investRuntime.datasetOf(id),
     scenes: sceneRuntime,
     reader: datasetReader,
     port: datasetPort,
+    snapshots: datasetSnapshots,
     schedule: (fn, ms) => {
       const timer = setTimeout(fn, ms);
       return () => clearTimeout(timer);
@@ -3176,7 +3188,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   });
   datasetRemoval.hook = (dataset) => { datasetHub.drop(dataset); };
   sceneRemoval.hook = (scene) => { datasetHub.drop(scene); };
-  ctx.effect(() => () => { datasetHub.dispose(); datasetReader.dispose(); }, 'invest:dataset-hub');
+  ctx.effect(() => () => { datasetHub.dispose(); datasetSnapshots.dispose(); datasetReader.dispose(); }, 'invest:dataset-hub');
   ctx.effect(() => {
     // 批量落盘：5s 一次，卸载时 dispose 会再 flush 一次。node:sqlite 是同步 API，
     // 所以不能在每次 record 时写。

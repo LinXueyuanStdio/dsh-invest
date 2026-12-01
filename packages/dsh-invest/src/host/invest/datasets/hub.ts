@@ -2,7 +2,7 @@
  * dataset hub：一个 topic 一条上游、N 个 sink，介于流通道（Task 4）与 reader 之间。
  *
  * 这一层只做**扇出策略**，不碰平台出站：缓存、单飞、超时、载荷上限全在 reader 里。
- * 它负责四件通道不能各自做的事：
+ * 它负责五件通道不能各自做的事：
  *
  * 1. **同 key 只有一条上游。** 同一张卡片被画两次（或两个标签页订阅同一份数据）
  *    时，上游读取必须一次。key 是 `datasetTopicKey(workspace, dataset, params)`。
@@ -14,6 +14,9 @@
  *    强制读取至少等到上一次读取之后 provider 的地板（`datasetMinIntervalMs`，≥5s；
  *    1s 去抖只是下界）。只有 push 源无操作 ——
  *    它们的数据本来就是活的，拿一次 stub `read` 覆盖反而会让数据倒退。
+ * 5. **冷 topic 先回放落盘快照。** 内存 `last` 只留 30s，进程重启/新浏览器/上游
+ *    退避时页面本来没有任何旧值可画。注入 `snapshots` 后，新 topic 的第一个 sink
+ *    先拿到上一次成功投递的那一帧（标 `stale`），再由上游首帧覆盖。
  *
  * `control: true` 的 provider 只有 `subscribe` 一条路（布局由它自己的写路径驱动）：
  * 注册时立即 emit 当前快照，之后每次 emit 都放行；不轮询、不读缓存。
@@ -42,6 +45,7 @@ import {
 } from '../hub/topics.ts';
 import { datasetMinIntervalMs } from './registry.ts';
 import type { DatasetReadResult, DatasetReader } from './read.ts';
+import type { DatasetSnapshotStore } from './snapshot-store.ts';
 import type { SceneReadPort } from '../scenes/port.ts';
 
 /** 1→0 后的宽限；与市场 hub 的 slot 宽限同值。 */
@@ -90,6 +94,11 @@ export interface DatasetHubOptions {
   schedule(fn: () => void, ms: number): () => void;
   /** `provider.subscribe` 的出站端口；缺省时订阅式 provider 会拿到一个必失败的端口。 */
   readonly port?: EgressPort;
+  /**
+   * 帧的落盘快照。新 topic 的第一个 sink 会先收到盘上那一帧（标 `stale`），
+   * 之后正常读上游；缺省不落盘。
+   */
+  readonly snapshots?: DatasetSnapshotStore;
   /** 1→0 后多久停上游；缺省 5s，0 = 立即停。 */
   readonly graceMs?: number;
   /** 空 topic 的 `last` 保留多久；缺省 30s，0 = 永不清理（只给测试用）。 */
@@ -339,6 +348,11 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
     if (source.closed || disposed) return;
     source.lastPublishAt = nowOf();
     pool.publish(source.key, event);
+    /*
+     * control 的载荷由自己的写路径驱动（布局每次都能从文件重建），落盘没有意义；
+     * 其余数据帧都记一份，下一次订阅先有东西可画。
+     */
+    if (source.mode !== 'control') options.snapshots?.put(source.key, event);
     if (!source.closed && !disposed && liveSinks(source.key) === 0) armGrace(source);
   };
 
@@ -825,6 +839,21 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
         failureReported: false,
         polling: false,
       };
+      /*
+       * 冷 topic（`last` 已过期或从来没有过）：先把盘上的最后一帧放进 `last`，
+       * 让第一个 sink 立刻有东西可画。放在 `subscribe` 之前 —— pool 只在挂 sink
+       * 时回放 `last`，之后 publish 只会扇给当时已经在的 sink。
+       *
+       * 只在没有内存 `last` 时补：内存那份比盘上的新，覆盖它等于让数据倒退。
+       */
+      if (delivery !== 'journal' && !pool.hasLast(key)) {
+        const restored = options.snapshots?.get(key);
+        /*
+         * 落盘的那一帧一律标旧：缓存层自己会标，但「旧值不许冒充新值」是投递面
+         * 的责任，不该依赖某个 store 实现记得这一条。
+         */
+        if (restored !== undefined) pool.publish(key, { ...restored, stale: true });
+      }
       /*
        * 先挂 sink 再起上游：control/push 的 subscribe 可能**同步** emit 首帧，
        * 反过来会让首帧发布到一个还没人的 topic 上（只剩 last，丢掉「立即」）。
