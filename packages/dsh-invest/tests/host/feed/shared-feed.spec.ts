@@ -840,3 +840,88 @@ describe('周/月：湖里只有日线时本地聚合', () => {
     expect(result.sources?.lake).toBe(2);
   });
 });
+
+describe('周期派生是通用的：任何比盘上粗的周期都能由细序列聚合', () => {
+  const HOURLY = [0, 1, 2, 3, 4].map((hour) => ({
+    eventTime: Date.UTC(2026, 0, 5, hour),
+    open: hour + 1, high: hour + 2, low: hour, close: hour + 1,
+  }));
+
+  /** 湖里只有 1h；历史面能读 4h，但盘上没有 4h 序列。 */
+  const HOURLY_VENUE: Venue = {
+    id: 'crypto',
+    provider: 'crypto',
+    timeframes: ['240', '60'],
+    maxLimit: 500,
+    lake: {
+      venue: 'crypto',
+      marketType: 'spot',
+      ticker: (ticker) => ticker,
+      timeframe: (tf) => (tf === '60' ? '1h' : tf === 'D' ? '1d' : undefined),
+    },
+  };
+
+  const FOUR_HOURS: FeedQuery = {
+    venue: 'crypto', ticker: 'BTCUSDT', timeframe: '240',
+    from: Date.UTC(2026, 0, 5, 0), to: Date.UTC(2026, 0, 5, 8), limit: 5,
+  };
+
+  const lakeOf = (rows: readonly unknown[], seen: string[] = []) => ({
+    readSeries: async (key: { tf: string }) => { seen.push(key.tf); return rows; },
+    coverage: async () => undefined,
+    record: async () => undefined,
+    touch: async () => undefined,
+  });
+
+  it('4h 请求由 1h 序列聚合，不打上游', async () => {
+    const seen: string[] = [];
+    const { calls, inner } = fakeInner([{ time: 1, open: 1, high: 1, low: 1, close: 1 }]);
+    const feed = createSharedFeed({
+      inner: { ...inner, venues: [HOURLY_VENUE] } as HostFeed,
+      lake: () => lakeOf(HOURLY, seen) as never,
+      now: () => Date.UTC(2026, 0, 5, 8),
+    });
+    const result = await feed.bars(FOUR_HOURS);
+    expect(seen).toEqual(['1h']);
+    expect(calls).toHaveLength(0);
+    expect(result.bars.map((bar) => bar.time)).toEqual([
+      Date.UTC(2026, 0, 5, 0),
+      Date.UTC(2026, 0, 5, 4),
+    ]);
+    expect(result.bars[0]).toMatchObject({ open: 1, high: 5, low: 0, close: 4 });
+  });
+
+  it('盘上有同周期序列时直接读，不聚合', async () => {
+    const seen: string[] = [];
+    const { calls, inner } = fakeInner([{ time: 1, open: 1, high: 1, low: 1, close: 1 }]);
+    const feed = createSharedFeed({
+      inner: { ...inner, venues: [HOURLY_VENUE] } as HostFeed,
+      lake: () => lakeOf(HOURLY, seen) as never,
+      now: () => Date.UTC(2026, 0, 5, 8),
+    });
+    // 盘上 1h 序列直接读（没有聚合）；窗口末端正好是最后一根，不会触发补尾巴。
+    const result = await feed.bars({ ...FOUR_HOURS, timeframe: '60', to: Date.UTC(2026, 0, 5, 5) });
+    expect(seen).toEqual(['1h']);
+    expect(calls).toHaveLength(0);
+    expect(result.bars.map((bar) => bar.time)).toEqual(HOURLY.map((bar) => bar.eventTime));
+  });
+
+  it('有交易时段的市场不做日内聚合：60 分线从 09:30 起算，按整点切会切错', async () => {
+    const { calls, inner } = fakeInner([{ time: Date.UTC(2026, 0, 5, 0), open: 1, high: 1, low: 1, close: 1 }]);
+    const venue: Venue = {
+      ...HOURLY_VENUE,
+      clock: {
+        timezone: 'America/New_York',
+        sessions: [{ open: '09:30', close: '16:00' }],
+      },
+    };
+    const feed = createSharedFeed({
+      inner: { ...inner, venues: [venue] } as HostFeed,
+      lake: () => lakeOf(HOURLY) as never,
+      now: () => Date.UTC(2026, 0, 5, 8),
+    });
+    const result = await feed.bars(FOUR_HOURS);
+    expect(calls).toHaveLength(1);
+    expect(result.bars).toHaveLength(1);
+  });
+});

@@ -31,7 +31,9 @@ const DAY_MS = 86_400_000;
  * `barGaps` 只看时间轴，会把周末/休市当成「缺了」。有了 `feed.calendar` 给出的
  * 开市窗口后，缺口只能落在窗口内：
  *  - 分钟级：逐个窗口跑 `barGaps`，窗口之间的休市不算缺口；
- *  - 日线及以上：按窗口覆盖的**交易日数**比较。周末没有窗口，自然不期望 bar。
+ *  - 日线：按窗口覆盖的**交易日**比较。周末没有窗口，自然不期望 bar；
+ *  - 周/月线：按**有交易日的那一周/那个月**比较。整周或整月休市（春节、圣诞）
+ *    不算缺口，这一周有窗口却没有 bar 才是缺。
  *
  * @param range - 请求区间（两端闭）。
  * @param windows - 开市窗口（两端半开，升序）。
@@ -50,8 +52,11 @@ export function calendarGaps(
   // 整段休市：没有任何窗口，也就没有任何「该有却没有」的 bar。
   if (windows.length === 0) return [];
 
-  // 周线/月线：步长已经大于一个周末，`barGaps` 本身不会把休市误报成缺口。
-  if (stepMs >= 2 * DAY_MS) return barGaps(range, inside, stepMs);
+  if (stepMs >= 2 * DAY_MS) {
+    if (stepMs >= 28 * DAY_MS) return periodGaps(range, windows, inside, 'month');
+    if (stepMs >= 7 * DAY_MS) return periodGaps(range, windows, inside, 'week');
+    return barGaps(range, inside, stepMs);
+  }
 
   if (stepMs >= DAY_MS) {
     /*
@@ -119,6 +124,68 @@ export function calendarGaps(
     ));
   }
   return gaps;
+}
+
+/**
+ * 时刻所在的日历周期键。
+ * @param time - 任意时刻。
+ * @param kind - 周（ISO 周，键为周一日期）或月（键为年月）。
+ * @returns 周期键。
+ */
+function periodKeyOf(time: number, kind: 'week' | 'month'): string {
+  const date = new Date(time);
+  if (kind === 'month') return `${date.getUTCFullYear()}-${date.getUTCMonth()}`;
+  const daysSinceMonday = (date.getUTCDay() + 6) % 7;
+  return String(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) - daysSinceMonday * DAY_MS);
+}
+
+/**
+ * 周/月线缺口：只要求「有交易日的周期」里有 bar。
+ *
+ * 与日线同一套开市窗口，只是把交易日折成它所在的周/月。休市整周（春节）因此
+ * 不会像 `barGaps` 那样被当成 14 天的缺口。
+ * @param range - 请求区间（两端闭）。
+ * @param windows - 开市窗口（两端半开，升序）。
+ * @param times - 已有记录的时刻。
+ * @param kind - 周或月。
+ * @returns 缺失段；空数组表示每个有交易的周期都有 bar。
+ */
+function periodGaps(
+  range: { readonly from: number; readonly to: number },
+  windows: ReadonlyArray<readonly [number, number]>,
+  times: readonly number[],
+  kind: 'week' | 'month',
+): BarGap[] {
+  const expected = new Map<string, { from: number; to: number }>();
+  for (const [rawFrom, rawTo] of windows) {
+    const from = Math.max(range.from, rawFrom);
+    const to = Math.min(range.to, rawTo);
+    if (to < from) continue;
+    let dayStart = Date.UTC(
+      new Date(from).getUTCFullYear(),
+      new Date(from).getUTCMonth(),
+      new Date(from).getUTCDate(),
+    );
+    const lastMoment = to > from ? to - 1 : to;
+    while (dayStart <= lastMoment) {
+      const segmentFrom = Math.max(from, dayStart);
+      const segmentTo = Math.min(lastMoment, dayStart + DAY_MS - 1);
+      if (segmentTo >= segmentFrom) {
+        const key = periodKeyOf(dayStart, kind);
+        const existing = expected.get(key);
+        expected.set(key, existing === undefined
+          ? { from: segmentFrom, to: segmentTo }
+          : { from: Math.min(existing.from, segmentFrom), to: Math.max(existing.to, segmentTo) });
+      }
+      dayStart += DAY_MS;
+    }
+  }
+  if (expected.size === 0) return [];
+  const covered = new Set(times.map((time) => periodKeyOf(time, kind)));
+  return [...expected.entries()]
+    .filter(([key]) => !covered.has(key))
+    .map(([, span]) => span)
+    .sort((left, right) => left.from - right.from);
 }
 
 /**
