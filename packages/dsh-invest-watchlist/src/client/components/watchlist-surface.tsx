@@ -203,6 +203,7 @@ import {
   type HotbarKey,
 } from '../table-prefs.ts';
 import { AddSymbolDialog } from './add-symbol-dialog.tsx';
+import { createWatchlistResources } from '../resources.ts';
 import { DynamicGroupDialog } from './dynamic-group-dialog.tsx';
 import { GroupManager } from './group-manager.tsx';
 import { createDynamicApi, inputFromDynamic } from '../dynamic.ts';
@@ -867,15 +868,22 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     sessionId: () => props.sessionId,
     workspace: () => props.workspace,
   }), [props.sessionId, props.workspace]);
-  const [fieldCatalog, setFieldCatalog] = useState<readonly WatchlistFieldDecl[]>([]);
+  /*
+   * 两份目录(字段目录、源清单)走同一个读取面:首帧用上次缓存画出来,请求回来再覆盖。
+   * 源清单来自 `localStorage`,刷新整页后仍然可用。
+   */
+  const resources = useMemo(() => createWatchlistResources(api), [api]);
+  const [fieldCatalog, setFieldCatalog] = useState<readonly WatchlistFieldDecl[]>(
+    () => resources.peekFields() ?? [],
+  );
   useEffect(() => {
     if (!props.visible) return;
     let alive = true;
-    void api.fields()
-      .then((fields) => { if (alive) setFieldCatalog(fields); })
-      .catch(() => { /* 旧宿主没有目录：不显示目录列。 */ });
+    void resources.fields()
+      .then((fields) => { if (alive && fields !== undefined) setFieldCatalog(fields); })
+      .catch(() => { /* 读取面不抛;这里只是兜底。 */ });
     return () => { alive = false; };
-  }, [api, props.visible]);
+  }, [resources, props.visible]);
   /*
    * 报价推送面：核心给就订阅（一条 socket 上批量报价），不给就仍走 HTTP 防抖轮询。
    * 探测按存在性而不是版本号 —— 旧核心没有 `quotes` 这一面。
@@ -907,22 +915,22 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    * 数据源投影:资产类别、市场类型、加标的弹窗的源列表都从这里来。读不到就是
    * 空列表(界面显示空态),绝不用客户端常量补一个默认交易所。
    */
-  const [sources, setSources] = useState<readonly WatchlistSourceInfo[] | undefined>(undefined);
+  const [sources, setSources] = useState<readonly WatchlistSourceInfo[] | undefined>(
+    () => resources.peekSources(),
+  );
   /** 读 `/sources` 失败：与「读到了、但一个源都没注册」不是同一种空态。 */
   const [sourcesFailed, setSourcesFailed] = useState(false);
   const reloadSources = useCallback(async (): Promise<readonly WatchlistSourceInfo[] | undefined> => {
-    try {
-      const list = await api.sources();
-      setSources(list);
-      setSourcesFailed(false);
-      return list;
-    } catch {
-      // 保留 undefined：导入/加标的据此给「可重试」，而不是把失败伪装成空注册表。
-      setSources(undefined);
+    const list = await resources.sources();
+    if (list === undefined) {
+      // 没有缓存可退：导入/加标的据此给「可重试」，而不是把失败伪装成空注册表。
       setSourcesFailed(true);
       return undefined;
     }
-  }, [api]);
+    setSources(list);
+    setSourcesFailed(false);
+    return list;
+  }, [resources]);
   useEffect(() => { void reloadSources(); }, [reloadSources]);
   const venueMeta = useMemo<VenueMetaLookup>(() => new Map(
     (sources ?? []).map((source): [string, VenueMeta] => [source.id, {
