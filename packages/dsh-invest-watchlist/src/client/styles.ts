@@ -2462,6 +2462,14 @@ const CSS = `
   min-height: 0;
 }
 
+/*
+ * 分享菜单在分组管理浮层里,而宿主的 portal 菜单默认 z-index 1100 —— 会被
+ * 9000 的这一层压住,看得见却点不到。只抬这一张卡。
+ */
+.dsh-invest-watchlist-sharemenu {
+  z-index: 9200;
+}
+
 /* 分组管理浮层:portal 到 body,所以令牌要挂在自己身上。 */
 .dsh-invest-watchlist-manager-backdrop {
   --wl-up: #f6465d;
