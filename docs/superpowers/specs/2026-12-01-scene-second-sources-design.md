@@ -1,13 +1,13 @@
 # 场景第二源：首页榜单与行情页
 
-Status: 已实现（2026-12-01）。落地 19 个场景；两个场景在实现中降级为单源，原因见 §3。
+Status: 已实现（2026-12-01）。落地 17 个场景；四个场景在实现/实测中降级为单源，原因见 §3。
 
 ## 0 · 结论
 
 - 当前 72 个场景里，首页榜单 31 条**全部单源**；行情页 10 条已有 7 条是双源/三源。
-- 34 个单源场景里，**21 个能加第二源**；实现后 19 个真正接上（两个在映射阶段被否，
-  见 §3）。其中 8 条只差一条绑定，5 条要加载荷映射，8 条要在 provider 里加新 dataset；
-  其余 13 个没有可用第二家。
+- 34 个单源场景里，**21 个候选**；实测后 17 个真正接上（四个被否，见 §3）。其中 8 条
+  只差一条绑定，3 条要加载荷映射，6 条要在 provider 里加新 dataset；其余 13 个没有可用
+  第二家。
 - 全部落在既有 provider 包里，不新建包。
 
 ## 1 · 机制
@@ -56,7 +56,6 @@ Status: 已实现（2026-12-01）。落地 19 个场景；两个场景在实现�
 | `home:ranking:eastmoney.a-share-limit-up` | `eastmoney:limit-up` | `ths:limit-up` | `items` → `rows`；连板从 `high_days` 文本解析 |
 | `home:ranking:eastmoney.a-share-lhb` | `eastmoney:lhb` | `tushare:top-list` | 字段改名 + 数据集补默认交易日 |
 | `home:ranking:eastmoney.a-share-gainers` | `eastmoney:hot-stocks` | `sina:a-share-movers` | `code`→`ticker`、`amount`→`turnover` |
-| `home:ranking:eastmoney.a-share-net-outflow` | `eastmoney:movers` | `tushare:moneyflow-dc` | `mainNet`→`netInflow`（该榜主列叫 `netInflow`） |
 
 ### 2.3 要在 provider 里加 dataset
 
@@ -65,8 +64,6 @@ Status: 已实现（2026-12-01）。落地 19 个场景；两个场景在实现�
 | `home:ranking:eastmoney.a-share-gainers` | `eastmoney:hot-stocks` | `sina:a-share-movers` | `Market_Center.getHQNodeData`，`node=hs_a`（只做涨幅方向） |
 | `home:ranking:eastmoney.us-gainers` | `eastmoney:us-movers` | `fmp:movers` | FMP `biggest-gainers` / `biggest-losers` |
 | `home:ranking:eastmoney.us-losers` | 同上 | 同上 | 同上 |
-| `home:ranking:eastmoney.a-share-main-inflow` | `eastmoney:capital-flow` | `tushare:moneyflow-dc` | TuShare `moneyflow_dc`（东财口径，转口），按交易日取全市场 |
-| `home:ranking:eastmoney.a-share-net-outflow` | `eastmoney:movers` | 同上 | 同上 |
 | `home:ranking:dsh-invest-home.crypto-volume` | `coingecko:top-coins` | `binance:top-tickers` | `ticker/24hr` 全量 |
 | `home:ranking:sina.metals` | `sina:metals` | `infoway:metals` | `infoway.fx` 的 XAUUSD / XAGUSD 日线 |
 | `market:breadth` | `eastmoney:breadth` | `tushare:market-breadth` | TuShare `daily` 按交易日全市场统计 |
@@ -90,6 +87,8 @@ Status: 已实现（2026-12-01）。落地 19 个场景；两个场景在实现�
   `unavailable`。
 - **A 股跌幅降级为单源**：该榜的契约要「主力净额」列，新浪的行情列表没有这个字段；
   用成交额冒充会让整张表说假话。
+- **A 股主力净流入 / 净流出降级为单源**：TuShare 的 `moneyflow_dc` 在实测账号上是
+  「没有接口访问权限」（需 5000 积分档），接上后每次被选中都只会报权限错误。
 - **加密涨幅降级为单源**：该榜的条目带市值列，Binance 没有市值，接上后整列是破折号。
 - **FMP 节奏**：免费档 250 请求/天，一次读取打两个端点，所以 `fmp:movers` 的轮询下限
   与缓存是 15 分钟，不是其它 dataset 的 1 分钟。

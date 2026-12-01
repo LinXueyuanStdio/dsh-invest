@@ -19,6 +19,7 @@ Viben 的 `baseUrl` 指过去）与东财、腾讯、新浪、同花顺的公开
 | `07-wide` | 1440 的右栏看两列 → 点右栏全屏键 → 窗口拉到 2400 / 3000 | 网格按**容器宽度**涨列：右栏 2 列、全屏 4 列、2400 六列、3000 八列；每一步卡片两两不相交、面板不横向溢出；末尾动作条收窄居中；信息流到位时是 ≥2 列的网格 | `us7-panel-2col.png`、`us7-wide-6col.png`、`us7-wide-8col.png` |
 | `08-ranking-wide` | 1440 点右栏全屏 → 进「热榜」→ 可转债列表 → 拉到 1960 | 宽屏下 secondary 指标（成交额）可见；表格不横向溢出；1960 仍不溢出 | `us8-ranking-1440.png`、`us8-ranking-1960.png` |
 | `09-search-page` | 390×844 触摸屏：点头像与消息之间的搜索输入框 → 进页面栈的 symbol search 整页 → 输入 → Esc 返回首页 | 搜索框与头像/消息同一行、夹在两者之间且宽度 > 首页 50%；搜索框就是页头（无独立标题，左侧返回键）；市场 tab（A 股/港股/美股/ETF…）单行横滑、高度 ≤40px；股票行主文案是名称；右侧 venue 单选含「全部市场」；`.adddialog.is-panel` 在页面里、没有遮罩/Modal；触屏不自动聚焦；返回后焦点回到触发器 | `mobile-home-search-trigger.png`、`mobile-search-page.png` |
+| `10-scene-second-sources` | 逐个场景排除主源、钉住第二源 → 打开榜单/行情卡 | 宿主 `/scenes` 的 next 换成第二源；榜单出数且主列有值。⚠️ 隔离 e2e 里首页控制 dataset 不到页面，榜单会回落到主源，页面侧只有 `market:breadth` 是真正的换源 | `<slug>.png`，如 `etf-amount-sina.png`、`breadth-tushare.png` |
 
 
 ## 跑

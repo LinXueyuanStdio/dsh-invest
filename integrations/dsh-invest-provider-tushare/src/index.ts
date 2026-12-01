@@ -22,9 +22,8 @@ import { tushareDatasets } from './host/datasets.ts';
 import { registerProviderConfig } from './host/provider-config.ts';
 import { resolveToken } from './host/auth.ts';
 import { INDEX_VALUATION_DATASET, TOP_LIST_DATASET } from './shared/dataset.ts';
-import { lhbRowsOf, moneyflowNetOutflowOf } from './host/rankings.ts';
+import { lhbRowsOf } from './host/rankings.ts';
 import { createBreadthDataset, MARKET_BREADTH_DATASET } from './host/breadth.ts';
-import { createMoneyflowDataset, MONEYFLOW_DC_DATASET } from './host/moneyflow.ts';
 import { LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
 import { tushareManifests } from './shared/manifest.ts';
 
@@ -107,7 +106,7 @@ export function apply(ctx: InvestHostCtx): void {
     }
     try {
       return ctx.invest.provideDatasets(
-        [...tushareDatasets(options()), createBreadthDataset(options()), createMoneyflowDataset(options())]
+        [...tushareDatasets(options()), createBreadthDataset(options())]
           .map((provider) => ({ ...provider, plugin: PLUGIN_NAME })),
       );
     } catch (error) {
@@ -186,41 +185,7 @@ export function apply(ctx: InvestHostCtx): void {
       }
     }, 'tushare:scene-breadth');
 
-    // 首页资金流两榜：原源是东财，这里用东财口径的转口数据。
-    ctx.effect(() => {
-      try {
-        const configured = async (): Promise<boolean> => (await resolveToken({
-          credentials: () => ctx.invest.credentials,
-          environment: () => process.env,
-        })) !== undefined;
-        const disposers = [
-          ctx.invest.provideSceneBinding!({
-            scene: 'home:ranking:eastmoney.a-share-main-inflow',
-            sceneVersion: 1,
-            source: MONEYFLOW_DC_DATASET,
-            plugin: PLUGIN_NAME,
-            available: configured,
-          }),
-          // 净流出榜的主列叫 `netInflow`，载荷里是 `mainNet`。
-          ctx.invest.provideSceneBinding!({
-            scene: 'home:ranking:eastmoney.a-share-net-outflow',
-            sceneVersion: 1,
-            source: MONEYFLOW_DC_DATASET,
-            plugin: PLUGIN_NAME,
-            available: configured,
-            adapt: moneyflowNetOutflowOf,
-          }),
-        ];
-        return () => {
-          for (const dispose of disposers) {
-            if (typeof dispose === 'function') dispose();
-          }
-        };
-      } catch (error) {
-        log.warn(`注册资金流场景绑定失败：${error instanceof Error ? error.message : String(error)}`);
-        return undefined;
-      }
-    }, 'tushare:scene-moneyflow');
+
   }
 
   registerProviderConfig(ctx, (message) => log.warn(message));
