@@ -14,6 +14,7 @@ import type { InvestHostCtx } from 'dsh-invest';
 import { sinaDatasets } from './host/datasets.ts';
 import { SINA_A_SHARE_MOVERS_DATASET, SINA_ETF_QUOTES_DATASET } from './shared/datasets.ts';
 import { sinaManifests } from './shared/manifest.ts';
+import { aShareGainersOf } from './host/rankings.ts';
 
 /** 插件名（宿主 loader 诊断用）。 */
 export const name = 'dsh-invest-provider-sina';
@@ -37,7 +38,11 @@ export function apply(ctx: InvestHostCtx): void {
   }
   // 自荐行情页/首页的三个场景；旧核心没有这个面时只少候选。
   if (typeof ctx.invest.provideSceneBinding === 'function') {
-    const bindings: ReadonlyArray<{ scene: string; source: string }> = [
+    const bindings: ReadonlyArray<{
+      scene: string;
+      source: string;
+      adapt?: (data: unknown) => unknown;
+    }> = [
       { scene: 'market:global', source: 'sina:global' },
       { scene: 'market:world-indices', source: 'sina:world-indices' },
       { scene: 'market:hk-quotes', source: 'sina:hk' },
@@ -47,8 +52,7 @@ export function apply(ctx: InvestHostCtx): void {
       { scene: 'home:ranking:eastmoney.etf-amount', source: SINA_ETF_QUOTES_DATASET },
       { scene: 'home:ranking:eastmoney.etf-gainers', source: SINA_ETF_QUOTES_DATASET },
       { scene: 'home:ranking:eastmoney.etf-losers', source: SINA_ETF_QUOTES_DATASET },
-      { scene: 'home:ranking:eastmoney.a-share-gainers', source: SINA_A_SHARE_MOVERS_DATASET },
-      { scene: 'home:ranking:eastmoney.a-share-losers', source: SINA_A_SHARE_MOVERS_DATASET },
+      { scene: 'home:ranking:eastmoney.a-share-gainers', source: SINA_A_SHARE_MOVERS_DATASET, adapt: aShareGainersOf },
     ];
     ctx.effect(() => {
       const disposers: Array<() => void> = [];
@@ -58,6 +62,7 @@ export function apply(ctx: InvestHostCtx): void {
           sceneVersion: 1,
           source: binding.source,
           plugin: name,
+          ...(binding.adapt === undefined ? {} : { adapt: binding.adapt }),
         });
         if (typeof dispose === 'function') disposers.push(dispose);
       }

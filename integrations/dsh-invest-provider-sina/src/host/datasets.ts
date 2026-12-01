@@ -317,18 +317,16 @@ export interface DatasetOptions {
  * @param options - 出站注入（测试）。
  * @returns dataset 列表；顺序即界面上的顺序。
  */
-/** 首页 A 股涨跌两榜缺省条数。 */
+/** 首页 A 股涨幅榜缺省条数。 */
 const A_SHARE_MOVERS_DEFAULT_LIMIT = 100;
 
-/** 首页 A 股涨跌两榜的载荷。 */
+/** 首页 A 股涨幅榜的载荷。 */
 interface AShareMoversPayload {
   readonly rows: readonly SinaListRow[];
-  readonly losers: readonly SinaListRow[];
-  readonly unavailable?: readonly ('rows' | 'losers')[];
 }
 
 /**
- * 一个方向的列表 → 行；全部丢光才算结构变了。
+ * 列表响应 → 行；全部丢光才算结构变了。
  * @param body - 上游响应。
  * @param what - 诊断名。
  * @returns 行。
@@ -350,14 +348,18 @@ function parseAShareList(body: unknown, what: string): SinaListRow[] {
   return rows;
 }
 
-/** 首页 A 股涨跌两榜。 */
+/**
+ * 首页 A 股涨幅榜。只做涨幅方向：跌幅榜的契约要「主力净额」，新浪的列表没有。
+ * @param options - 出站注入（测试）。
+ * @returns dataset。
+ */
 function aShareMovers(options: DatasetOptions): DatasetProvider {
   return {
     id: SINA_A_SHARE_MOVERS_DATASET,
-    title: { zh: 'A 股涨跌榜', en: 'A-share movers' },
+    title: { zh: 'A 股涨幅榜', en: 'A-share gainers' },
     description: {
-      zh: '沪深京 A 股涨幅 / 跌幅榜（新浪行情列表，两个方向各一次）',
-      en: 'Mainland A-share gainers and losers from the Sina quote list (one request per direction)',
+      zh: '沪深京 A 股涨幅榜（新浪行情列表）',
+      en: 'Mainland A-share gainers from the Sina quote list',
     },
     minIntervalMs: LIST_MIN_INTERVAL_MS,
     cacheTtlMs: LIST_CACHE_TTL_MS,
@@ -379,20 +381,8 @@ function aShareMovers(options: DatasetOptions): DatasetProvider {
       if (limit === undefined) {
         throw new DatasetError('bad-args', `limit 必须是 1–${CONVERTIBLES_MAX_LIMIT} 的整数。`);
       }
-      const settled = await Promise.allSettled([
-        readSinaBody(ctx, sinaAShareMoversUrl(limit, 0), 'A 股涨幅榜', options),
-        readSinaBody(ctx, sinaAShareMoversUrl(limit, 1), 'A 股跌幅榜', options),
-      ]);
-      const gainers = settled[0].status === 'fulfilled' ? parseAShareList(settled[0].value, 'A 股涨幅榜') : [];
-      const losers = settled[1].status === 'fulfilled' ? parseAShareList(settled[1].value, 'A 股跌幅榜') : [];
-      const unavailable: Array<'rows' | 'losers'> = [];
-      if (settled[0].status === 'rejected') unavailable.push('rows');
-      if (settled[1].status === 'rejected') unavailable.push('losers');
-      if (unavailable.length === 2) {
-        const first = settled.find((one) => one.status === 'rejected');
-        throw first?.status === 'rejected' ? first.reason : new DatasetError('upstream-error', '新浪 A 股涨跌榜全部失败。');
-      }
-      return { rows: gainers, losers, ...(unavailable.length === 0 ? {} : { unavailable }) };
+      const body = await readSinaBody(ctx, sinaAShareMoversUrl(limit, 0), 'A 股涨幅榜', options);
+      return { rows: parseAShareList(body, 'A 股涨幅榜') };
     },
   };
 }

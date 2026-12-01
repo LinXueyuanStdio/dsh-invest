@@ -8,7 +8,6 @@
  */
 
 import type { DatasetProvider, EgressPort } from 'dsh-invest';
-import { API_BASE } from '../shared/descriptor.ts';
 import type { FmpAuth } from './auth.ts';
 import { readArray } from './datasets.ts';
 import { classifyFmpError } from './errors.ts';
@@ -98,8 +97,9 @@ export function createMoversDataset(options: { readonly auth: FmpAuth }): Datase
       zh: '美股涨幅 / 跌幅活跃榜（各最多 50 条，需 Key）',
       en: 'US market biggest gainers and losers (up to 50 each, key required)',
     },
-    minIntervalMs: 60_000,
-    cacheTtlMs: 60_000,
+    // 免费档 250 请求/天、一次读取打两个端点：15 分钟一拍才不会被一巴掌拍死。
+    minIntervalMs: 900_000,
+    cacheTtlMs: 900_000,
     classifyError: classifyFmpError,
     params: {
       limit: { type: 'integer', minimum: 1, maximum: MAX_LIMIT, description: `每个榜的行数，缺省 ${String(MAX_LIMIT)}` },
@@ -110,8 +110,8 @@ export function createMoversDataset(options: { readonly auth: FmpAuth }): Datase
         ? raw
         : MAX_LIMIT;
       const settled = await Promise.allSettled([
-        readList(options.auth, ctx.port, `${API_BASE}${GAINERS_PATH}`, 'FMP 涨幅榜', limit),
-        readList(options.auth, ctx.port, `${API_BASE}${LOSERS_PATH}`, 'FMP 跌幅榜', limit),
+        readList(options.auth, ctx.port, GAINERS_PATH, 'FMP 涨幅榜', limit),
+        readList(options.auth, ctx.port, LOSERS_PATH, 'FMP 跌幅榜', limit),
       ]);
       const gainers = settled[0].status === 'fulfilled' ? settled[0].value : [];
       const losers = settled[1].status === 'fulfilled' ? settled[1].value : [];

@@ -36,8 +36,8 @@ describe('binance apply', () => {
     const fake = host();
     apply(fake.ctx);
     expect(fake.datasets.map((one) => one.id)).toContain(BINANCE_TOP_TICKERS_DATASET);
+    // 只接「成交额」榜：涨幅榜的条目还带市值列，Binance 没有市值。
     expect(fake.bindings.map((one) => one.scene)).toEqual([
-      'home:ranking:dsh-invest-home.crypto-gainers',
       'home:ranking:dsh-invest-home.crypto-volume',
     ]);
     expect(fake.bindings.every((one) => one.source === BINANCE_TOP_TICKERS_DATASET)).toBe(true);

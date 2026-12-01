@@ -222,6 +222,8 @@ describe('场景自荐', () => {
     for (const one of missing.bindings.filter((each) => each.source === 'tushare:moneyflow-dc')) {
       expect(await one.available!()).toBe(false);
     }
+    const outflow = missing.bindings.find((one) => one.scene === 'home:ranking:eastmoney.a-share-net-outflow');
+    expect(typeof outflow!.adapt).toBe('function');
   });
 
   it('绑定首页龙虎榜：没有 Token 时 available=false，载荷走 adapt', async () => {

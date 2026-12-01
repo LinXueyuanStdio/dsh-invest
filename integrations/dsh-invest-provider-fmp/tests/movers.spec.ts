@@ -48,8 +48,10 @@ describe('fmp:movers', () => {
     expect(payload.gainers).toEqual([{ code: 'AAPL', name: 'Apple', price: 231.4, changePct: 3.2 }]);
     expect(payload.losers).toEqual([{ code: 'TSLA', name: 'Tesla', price: 180.2, changePct: -4.1 }]);
     expect(fake.calls).toHaveLength(2);
-    expect(fake.calls.some((url) => url.includes('/biggest-gainers'))).toBe(true);
-    expect(fake.calls.some((url) => url.includes('/biggest-losers'))).toBe(true);
+    expect(fake.calls.sort()).toEqual([
+      'https://financialmodelingprep.com/stable/biggest-gainers',
+      'https://financialmodelingprep.com/stable/biggest-losers',
+    ]);
   });
 
   it('一边失败时只进 unavailable，另一边照常', async () => {
@@ -64,7 +66,10 @@ describe('fmp:movers', () => {
     expect(payload.unavailable).toEqual(['gainers']);
   });
 
-  it('id 是 fmp:movers', () => {
-    expect(createMoversDataset({ auth }).id).toBe(FMP_MOVERS_DATASET);
+  it('id 是 fmp:movers，轮询下限按免费额度摊平', () => {
+    const provider = createMoversDataset({ auth });
+    expect(provider.id).toBe(FMP_MOVERS_DATASET);
+    expect(provider.minIntervalMs).toBeGreaterThanOrEqual(600_000);
+    expect(provider.cacheTtlMs).toBeGreaterThanOrEqual(600_000);
   });
 });

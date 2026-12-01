@@ -65,3 +65,21 @@ function number(value: unknown): number | undefined {
   }
   return undefined;
 }
+
+/**
+ * 首页「主力净流出」的主列叫 `netInflow`（原源东财的字段名）；资金流数据集给的是
+ * `mainNet`，在这个边界补一个同值列，别让整列渲染成破折号。
+ * @param data - `tushare:moneyflow-dc` 的载荷。
+ * @returns `netOutflow` 里每行都带上 `netInflow`。
+ */
+export function moneyflowNetOutflowOf(data: unknown): { netOutflow: readonly Record<string, unknown>[] } {
+  const rows = (data as { netOutflow?: unknown } | null | undefined)?.netOutflow;
+  if (!Array.isArray(rows)) return { netOutflow: [] };
+  const out: Array<Record<string, unknown>> = [];
+  for (const row of rows) {
+    if (typeof row !== 'object' || row === null || Array.isArray(row)) continue;
+    const record = row as Record<string, unknown>;
+    out.push({ ...record, netInflow: record['mainNet'] });
+  }
+  return { netOutflow: out };
+}
