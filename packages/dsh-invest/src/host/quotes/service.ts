@@ -125,7 +125,7 @@ function numberCell(
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
-function quoteOf(row: QuoteRow, now: number): WatchlistQuote {
+function quoteOf(row: QuoteRow, now: number, venue?: string): WatchlistQuote {
   const prevClose = row.prevClose
     ?? (row.pct !== undefined && row.pct !== -100 ? row.price / (1 + row.pct / 100) : row.price);
   const pct = row.pct ?? (prevClose === 0 ? 0 : ((row.price - prevClose) / prevClose) * 100);
@@ -155,7 +155,7 @@ function quoteOf(row: QuoteRow, now: number): WatchlistQuote {
     ...(turnover === undefined ? {} : { turnover }),
     ...(vr === undefined ? {} : { vr }),
     ...(funding === undefined ? {} : { funding }),
-    providerId: venueOf(row.instrumentId) ?? '',
+    providerId: venue ?? venueOf(row.instrumentId) ?? '',
     asOf: row.timestamp,
     fetchedAt: now,
     stale: false,
@@ -180,7 +180,9 @@ function groupRows(
 ): RowGroup[] {
   const groups = new Map<string, RowGroup>();
   for (const row of rows) {
-    const venue = venueOf(row.id);
+    // 显式 venue 优先:持仓/成交派生的裸 id 没有场所段,只能靠这一行自己的字段。
+    const explicitVenue = typeof row.venue === 'string' ? row.venue.trim() : '';
+    const venue = explicitVenue !== '' ? explicitVenue : venueOf(row.id);
     if (venue === undefined) continue;
     const derived = marketOf?.(venue, tickerOf(row.id));
     const market = row.market ?? derived;
@@ -233,9 +235,12 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
     const pending = new Set(unique.map((row) => row.id));
     /** 本轮 facet 已证明上游不可用的 id:后面不再逐只票读 bar。 */
     const noFallback = new Set<string>();
+    /** 显式 venue 的裸 id:回填 `providerId` 时用,不靠 id 前缀。 */
+    const venueById = new Map<string, string>();
 
     for (const group of groupRows(unique, options.marketOf)) {
       const { venue, market, ids: venueIds, targets } = group;
+      for (const id of venueIds) venueById.set(id, venue);
       const facet = options.facetOf(venue);
       if (facet === undefined) continue;
       const supported = supportedFields(requested, facet.caps.fields);
@@ -297,7 +302,7 @@ export function createQuoteService(options: QuoteServiceOptions): QuoteService {
       return { ok: false, code: 'quote-failed', message: '所有报价源都没有返回这批标的' };
     }
     const at = now();
-    return { ok: true, quotes: rows.map((row) => quoteOf(row, at)) };
+    return { ok: true, quotes: rows.map((row) => quoteOf(row, at, venueById.get(row.instrumentId))) };
   };
 
   return {

@@ -25,6 +25,8 @@ export type PortfolioScope =
 /** 组合里的一行持仓。 */
 export interface PortfolioPosition {
   readonly instrumentId: string;
+  /** 场所 id（执行器给的）；持仓的报价/图表靠它，不要求 id 里带。 */
+  readonly venue?: string;
   /** 有符号：负数是空头。 */
   readonly qty: number;
   /** 有符号成本；空头为负。 */
@@ -205,6 +207,8 @@ export function buildAccountPortfolio(input: {
   readonly realizedPnl: number;
   readonly ours?: ReadonlyMap<string, BookPosition>;
   readonly executor?: PortfolioExecutor;
+  /** 这个账户的场所；带上后每行持仓都标出场所。 */
+  readonly venue?: string;
 }): PortfolioView {
   const equity = input.equity;
   const rows = input.positions
@@ -219,6 +223,7 @@ export function buildAccountPortfolio(input: {
     .sort((left, right) => (left.instrumentId < right.instrumentId ? -1 : left.instrumentId > right.instrumentId ? 1 : 0));
   const positions: PortfolioPosition[] = rows.map((position) => ({
     ...position,
+    ...(input.venue === undefined ? {} : { venue: input.venue }),
     weight: equity === undefined || equity === 0 ? 0 : position.notional / equity,
   }));
   const unrealizedPnl = positions.reduce((sum, position) => sum + position.unrealizedPnl, 0);
@@ -267,14 +272,20 @@ export function buildStrategyPortfolio(input: {
   readonly asOf: number;
   readonly fills: readonly PortfolioFill[];
   readonly marks: ReadonlyMap<string, number>;
+  /** 标的 → 场所；策略的成交可能来自多个场所，逐标的给。 */
+  readonly venues?: ReadonlyMap<string, string>;
 }): PortfolioView {
   const { book, realizedPnl } = bookFromFills(input.fills);
   const { positions, unrealizedPnl } = valueBook(book, input.marks);
   const exposure = exposureOf(positions);
-  const weighted = positions.map((position) => ({
-    ...position,
-    weight: exposure.gross === 0 ? 0 : position.notional / exposure.gross,
-  }));
+  const weighted = positions.map((position) => {
+    const venue = input.venues?.get(position.instrumentId);
+    return {
+      ...position,
+      ...(venue === undefined ? {} : { venue }),
+      weight: exposure.gross === 0 ? 0 : position.notional / exposure.gross,
+    };
+  });
   const scope: PortfolioScope = { kind: 'strategy', strategyId: input.strategyId };
   return {
     id: portfolioViewId(scope),

@@ -93,7 +93,7 @@ describe('组合视图', () => {
     const { portfolios } = await runtime.portfolioViews();
     const strategy = portfolios.find((view) => view.id === 'strat:pf1')!;
     // 组合视图给的是**带场所**的标的 id:报价/图表/详情都要它才能落地。
-    expect(strategy.positions).toMatchObject([{ instrumentId: 'binance:BTC/USDT', qty: 1, avgPrice: 100 }]);
+    expect(strategy.positions).toMatchObject([{ instrumentId: 'binance:BTC/USDT', venue: 'binance', qty: 1, avgPrice: 100 }]);
     expect(strategy.realizedPnl).toBe(-1);
     const positions = await runtime.accountPositions('paper:es-1:1');
     expect(positions).toMatchObject([{ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 100, markPrice: 110, notional: 110 }]);

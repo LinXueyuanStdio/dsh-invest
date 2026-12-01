@@ -52,6 +52,10 @@ describe('key 归一', () => {
       legacy: true,
     });
     expect(normalizeQuotesKey({ ids: ['b', 'a'] })).toEqual(normalizeQuotesKey({ ids: ['a', 'b'] }));
+    // 行里可以显式给场所:裸 id 的持仓靠它找源。
+    const rows = normalizeQuotesKey({ rows: [{ id: 'BTC/USDT', venue: 'binance' }] });
+    expect(rows.rows[0]).toEqual({ id: 'BTC/USDT', venue: 'binance' });
+    expect(() => normalizeQuotesKey({ rows: [{ id: 'x', venue: '  ' }] })).toThrow(/venue/);
     expect(normalizeQuotesKey({ ids: ['a'], global: true })).toMatchObject({ rows: [{ id: 'a' }] });
   });
 

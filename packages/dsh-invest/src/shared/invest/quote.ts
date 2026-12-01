@@ -30,9 +30,16 @@ export function isQuoteFieldId(value: unknown): value is string {
   return typeof value === 'string' && value.length <= 64 && QUOTE_FIELD_ID.test(value);
 }
 
-/** 一条订阅行：`id` 是 instrumentId，`market` 是提示。 */
+/** 一条订阅行：`id` 是 instrumentId；其余字段是显式提示，缺省才从 id 拆。 */
 export interface QuoteReadRow {
   readonly id: string;
+  /**
+   * 场所 id。
+   *
+   * 持有标的的调用方（持仓、成交派生行）本来就知道场所，不必把它拼进 id 再让
+   * 服务拆回来；裸 id（`BTC/USDT`）只有靠它才找得到报价源。
+   */
+  readonly venue?: string;
   /** 源侧 ticker；给了就省掉一次拆 id。 */
   readonly ticker?: string;
   readonly market?: string;

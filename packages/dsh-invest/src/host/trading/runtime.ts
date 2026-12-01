@@ -1893,11 +1893,15 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const projections = await options.executorSessions?.() ?? [];
       const byAccount = new Map<string, PortfolioFill[]>();
       const byStrategy = new Map<string, PortfolioFill[]>();
+      /** 成交标的 → 场所；策略切片逐标的带 venue，不靠 id 前缀。 */
+      const venueByInstrument = new Map<string, string>();
       for (const projection of projections) {
         const venueByAccount = new Map(projection.accounts.map((entry) => [entry.accountId, entry.venue]));
         for (const raw of projection.fills) {
-          const fill = projectionFillOf(raw, venueByAccount.get(raw.accountId));
+          const venue = venueByAccount.get(raw.accountId);
+          const fill = projectionFillOf(raw, venue);
           if (fill === undefined) continue;
+          if (venue !== undefined && venue.trim() !== '') venueByInstrument.set(fill.instrumentId, venue.trim());
           const accountFills = byAccount.get(raw.accountId) ?? [];
           accountFills.push(fill);
           byAccount.set(raw.accountId, accountFills);
@@ -1954,6 +1958,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           // 场所快照 vs 我方成交派生：差额显式给出来，不取其一。
           ours: book,
           ...(executor === undefined ? {} : { executor }),
+          ...(identity === undefined ? {} : { venue: identity.venue }),
         }));
       }
       const strategyViews = strategiesSnapshot.items.map((strategy) => buildStrategyPortfolio({
@@ -1962,6 +1967,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         asOf: at,
         fills: byStrategy.get(strategy.id) ?? [],
         marks: priceMap,
+        venues: venueByInstrument,
       }));
       const portfolios = [...accountViews, ...strategyViews].sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
       return { portfolios, failures };
