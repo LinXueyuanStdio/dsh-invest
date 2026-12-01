@@ -20,7 +20,7 @@ import { withSessionHeader } from '../../session.ts';
 /** 一次打开可以覆盖的候选过滤与选中回调（叠加面板用）。 */
 export interface ChartSymbolSearchPick {
   readonly acceptEntry?: (entry: SymbolSearchEntry) => boolean;
-  readonly onPick?: (instrument: string) => void;
+  readonly onPick?: (entry: SymbolSearchEntry) => void;
 }
 
 
@@ -84,7 +84,7 @@ async function addToWatchlist(instrumentIds: readonly string[], groupId: string)
 export interface ChartSymbolSearchPanelOptions {
   readonly t: () => Translate;
   readonly locale?: string;
-  readonly onPick: (instrument: string) => void;
+  readonly onPick: (entry: SymbolSearchEntry) => void;
   readonly onOpenChange?: (open: boolean) => void;
 }
 
@@ -133,8 +133,8 @@ export function createChartSymbolSearchPanel(
       sparkFor: (quote) => sparkDataUri(quote?.spark, (quote?.pct ?? 0) >= 0, { width: 96 }),
       onAddToGroup: writeGroup,
       ...(pick?.acceptEntry === undefined ? {} : { acceptEntry: pick.acceptEntry }),
-      onPick: (instrument: string) => {
-        (pick?.onPick ?? options.onPick)(instrument);
+      onPick: (_instrument: string, entry: SymbolSearchEntry) => {
+        (pick?.onPick ?? options.onPick)(entry);
         close();
       },
       onClose: close,
@@ -156,8 +156,8 @@ export function createChartSymbolSearchPanel(
           sparkFor: (quote) => sparkDataUri(quote?.spark, (quote?.pct ?? 0) >= 0, { width: 96 }),
           onAddToGroup: writeGroup,
           ...(pick?.acceptEntry === undefined ? {} : { acceptEntry: pick.acceptEntry }),
-          onPick: (instrument: string) => {
-            (pick?.onPick ?? options.onPick)(instrument);
+          onPick: (_instrument: string, entry: SymbolSearchEntry) => {
+            (pick?.onPick ?? options.onPick)(entry);
             close();
           },
           onClose: close,

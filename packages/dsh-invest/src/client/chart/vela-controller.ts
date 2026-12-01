@@ -980,7 +980,11 @@ export function createVelaController(
         symbolSearch ??= createChartSymbolSearchPanel({
           t: () => options.translate?.() ?? fallbackTranslate,
           ...(options.locale === undefined ? {} : { locale: options.locale }),
-          onPick: (instrument) => { applySymbol(instrument); },
+          onPick: (entry) => {
+            // 候选自带 provider;Vela 的字符串 API 只能按前缀解析,这里先用已知的源登记。
+            registerAll([entry.provider]);
+            applySymbol(entry.instrumentId);
+          },
           onOpenChange: (open) => {
             // 与 Vela 的 picker 同一条不变量:打开时关掉每个 cell 的图内对话框,
             // 并压住图表自己的快捷键(否则 alt+T 之类会在模态背后生效)。
