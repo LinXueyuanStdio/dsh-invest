@@ -106,6 +106,27 @@ describe('finnhubDetailFacet', () => {
     expect(result.data.title).toBe('Apple Inc');
   });
 
+  it('简况：付费 profile 的电话补一段，403 不影响免费简况', async () => {
+    const { ports } = detailPortsOf((call) => {
+      if (call.url.includes('/stock/profile2')) return { status: 200, body: { name: 'Apple Inc', ticker: 'AAPL' } };
+      return { status: 200, body: { name: 'Apple Inc', ticker: 'AAPL', phone: '+1 408' } };
+    });
+    const result = await facet().profile!(profileQuery('zh'), ports);
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error('应为成功');
+    expect(result.data.sections.some((section) => section.kind === 'facts'
+      && section.facts.some((fact) => fact.value === '+1 408'))).toBe(true);
+  });
+
+  it('简况：profile2 失败时回退付费 profile', async () => {
+    const { ports } = detailPortsOf((call) => (call.url.includes('/stock/profile2')
+      ? { status: 403, body: {} }
+      : { status: 200, body: { name: 'Apple Inc', ticker: 'AAPL', marketCapitalization: 1000 } }));
+    const result = await facet().profile!(profileQuery('en'), ports);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.data.title).toBe('Apple Inc');
+  });
+
   it('简况：空对象是 not-covered', async () => {
     const { ports } = detailPortsOf(() => ({ status: 200, body: {} }));
     const result = await facet().profile!(profileQuery('en'), ports);

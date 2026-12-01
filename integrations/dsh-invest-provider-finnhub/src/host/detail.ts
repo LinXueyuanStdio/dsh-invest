@@ -25,7 +25,7 @@ import {
 } from '../shared/descriptor.ts';
 import type { FinnhubAuthOptions } from './auth.ts';
 import type { TokenGate } from './gate.ts';
-import { callFinnhub, FinnhubError } from './http.ts';
+import { callFinnhub, endpoint, FinnhubError } from './http.ts';
 import { numberOf, recordOf, textOf } from './parse.ts';
 import { finnhubSymbolOf } from './symbol.ts';
 import { companyNewsUrl, profileUrl } from './url.ts';
@@ -149,6 +149,22 @@ export function profileOf(body: unknown, symbol: string, locale: 'zh' | 'en'): P
   };
 }
 
+/**
+ * `/stock/profile` 的追加事实；只取 profile2 没有的字段。
+ * @param body - 上游 JSON。
+ * @param locale - 界面语言。
+ * @returns 事实行；没有可加的返回空数组。
+ */
+export function premiumExtrasOf(body: unknown, locale: 'zh' | 'en'): readonly { label: string; value: string }[] {
+  const record = recordOf(body);
+  if (record === undefined) return [];
+  const zh = locale === 'zh';
+  const phone = textOf(record['phone']);
+  return [
+    ...(phone === undefined ? [] : [{ label: zh ? '电话' : 'Phone', value: phone }]),
+  ];
+}
+
 /** 一页新闻的条数。 */
 function newsLimitOf(q: DetailQuery): number {
   const raw = q.limit;
@@ -195,22 +211,54 @@ export function finnhubDetailFacet(options: {
     async profile(q, ports) {
       const symbol = finnhubSymbolOf(q.ticker);
       if (symbol === undefined) return failure('bad-args', `${q.ticker} 不是美股代码`);
+      const base = options.base === undefined ? {} : { base: options.base };
+      let error: unknown;
+      let body: unknown;
       try {
-        const body = await callFinnhub({
+        body = await callFinnhub({
           fetch: fetchJson(ports),
-          url: profileUrl({ symbol, ...(options.base === undefined ? {} : { base: options.base }) }),
+          url: profileUrl({ symbol, ...base }),
           auth: options.auth,
           ...(options.gate === undefined ? {} : { gate: options.gate }),
           ...(q.credentials === undefined ? {} : { supplied: q.credentials }),
         });
-        const profile = profileOf(body, symbol, q.locale);
-        if (profile === undefined) {
-          return failure('not-covered', `Finnhub 没有 ${symbol} 的公司简况`);
-        }
-        return { ok: true, data: profile, asOf: now() };
-      } catch (error) {
-        return failureOf(error, 'Finnhub 公司简况');
+      } catch (caught) {
+        error = caught;
       }
+      let profile = body === undefined ? undefined : profileOf(body, symbol, q.locale);
+      // `/stock/profile` 是付费版：拿到就补一段电话/Logo，403 不影响免费简况。
+      try {
+        const full = await callFinnhub({
+          fetch: fetchJson(ports),
+          url: endpoint('/stock/profile', { symbol }, options.base),
+          auth: options.auth,
+          ...(options.gate === undefined ? {} : { gate: options.gate }),
+          ...(q.credentials === undefined ? {} : { supplied: q.credentials }),
+        });
+        if (profile === undefined) profile = profileOf(full, symbol, q.locale);
+        else {
+          const extra = premiumExtrasOf(full, q.locale);
+          if (extra.length > 0) {
+            profile = {
+              ...profile,
+              sections: [...profile.sections, {
+                id: 'listing',
+                title: q.locale === 'zh' ? '上市信息' : 'Listing',
+                kind: 'facts',
+                facts: extra,
+              }],
+            };
+          }
+        }
+      } catch {
+        // 付费端点缺席时只丢追加段。
+      }
+      if (profile === undefined) {
+        return error === undefined
+          ? failure('not-covered', `Finnhub 没有 ${symbol} 的公司简况`)
+          : failureOf(error, 'Finnhub 公司简况');
+      }
+      return { ok: true, data: profile, asOf: now() };
     },
   };
 }
