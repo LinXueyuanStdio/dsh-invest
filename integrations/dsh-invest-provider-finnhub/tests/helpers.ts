@@ -10,7 +10,9 @@ export const DAY = 86_400_000;
 /** 假出站面的一次调用。 */
 export interface Call {
   readonly url: string;
+  readonly method?: string;
   readonly headers?: Readonly<Record<string, string>>;
+  readonly body?: string;
 }
 
 /** 造一个记录调用、按回调应答的出站面。 */
@@ -19,8 +21,17 @@ export function portOf(
 ): { calls: Call[]; port: EgressPort } {
   const calls: Call[] = [];
   const port = {
-    async fetchJson(url: string, init?: { headers?: Readonly<Record<string, string>> }) {
-      const call: Call = { url, ...(init?.headers === undefined ? {} : { headers: { ...init.headers } }) };
+    async fetchJson(url: string, init?: {
+      method?: string;
+      headers?: Readonly<Record<string, string>>;
+      body?: string;
+    }) {
+      const call: Call = {
+        url,
+        ...(init?.method === undefined ? {} : { method: init.method }),
+        ...(init?.headers === undefined ? {} : { headers: { ...init.headers } }),
+        ...(init?.body === undefined ? {} : { body: init.body }),
+      };
       calls.push(call);
       return await respond(call);
     },

@@ -13,7 +13,7 @@
 
 import type { InvestHostCtx } from 'dsh-invest';
 import type { FinnhubAuthOptions } from './host/auth.ts';
-import { finnhubDatasets } from './host/datasets.ts';
+import { finnhubDatasets } from './host/datasets/index.ts';
 import { createTokenGate } from './host/gate.ts';
 import { registerProviderConfig } from './host/provider-config.ts';
 import { GATE_LIMIT, GATE_WAIT_MS, GATE_WINDOW_MS, PLUGIN_NAME } from './shared/descriptor.ts';
