@@ -151,6 +151,7 @@ export function cryptoManifest(options: {
         cap: CRYPTO_EXCHANGE_CAP,
         normalize: cryptoSymbolOf,
         type: 'crypto',
+        timeoutMs: 120_000,
       }),
       history: candleHistoryFacet({
         auth: options.auth,

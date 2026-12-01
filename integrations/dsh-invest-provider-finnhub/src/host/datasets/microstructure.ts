@@ -1,7 +1,7 @@
 /** 微观结构与技术指标 dataset。 */
 
 import type { JsonDatasetSpec } from './factory.ts';
-import { dateParam, daySeconds, limitParam, symbolParam, textParam } from './factory.ts';
+import { dateParam, daySeconds, fitRows, limitParam, symbolParam, textParam } from './factory.ts';
 import { recordOf } from '../parse.ts';
 
 function skipParam(params: Readonly<Record<string, unknown>>): number {
@@ -15,7 +15,7 @@ function skipParam(params: Readonly<Record<string, unknown>>): number {
 
 function tickRows(body: unknown): { rows: readonly unknown[] } {
   const data = recordOf(body)?.['data'];
-  return { rows: Array.isArray(data) ? data : [] };
+  return { rows: fitRows(Array.isArray(data) ? data : []) };
 }
 
 function tickQuery(params: Readonly<Record<string, unknown>>): Readonly<Record<string, string>> {

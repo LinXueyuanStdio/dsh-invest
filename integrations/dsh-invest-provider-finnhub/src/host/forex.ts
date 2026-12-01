@@ -11,7 +11,7 @@ import { recordOf, textOf } from './parse.ts';
 import { forexAccepts, forexSymbolOf } from './symbol.ts';
 
 /** 目录最多聚合多少家交易所；其余用 dataset 单点读。 */
-export const FOREX_EXCHANGE_CAP = 30;
+export const FOREX_EXCHANGE_CAP = 100;
 
 /** 读交易所列表。 */
 export function exchangesOf(body: unknown): string[] {
@@ -53,9 +53,10 @@ export function exchangeCatalog(options: {
   readonly cap: number;
   readonly normalize: (raw: string) => string | undefined;
   readonly type: string;
+  readonly timeoutMs?: number;
 }): CatalogFacet {
   return {
-    caps: { names: true, timeoutMs: 60_000 },
+    caps: { names: true, timeoutMs: options.timeoutMs ?? 60_000 },
     async list(_market: MarketKey, port: EgressPort): Promise<readonly SymbolRow[]> {
       const exchanges = exchangesOf(await callFinnhub({
         fetch: port.fetchJson,

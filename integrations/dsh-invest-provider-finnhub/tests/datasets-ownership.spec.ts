@@ -42,6 +42,13 @@ describe('股东、内部人与披露 dataset', () => {
     expect((payload as { rows: unknown[] }).rows).toHaveLength(250);
   });
 
+  it('filings 可以只用 cik', async () => {
+    const fake = portOf(() => ({ status: 200, body: [] }));
+    await byId('finnhub:filings').read(ctxOf({ cik: '0000320193' }, fake.port));
+    expect(fake.calls[0]!.url).toContain('cik=0000320193');
+    expect(fake.calls[0]!.url).not.toContain('symbol=');
+  });
+
   it('全球公告搜索是 POST JSON', async () => {
     const fake = portOf(() => ({ status: 200, body: { count: 2, filings: [{}, {}] } }));
     await byId('finnhub:global-filings-search').read(ctxOf({ query: 'ai', page: '2' }, fake.port));

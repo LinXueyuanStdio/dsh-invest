@@ -25,6 +25,12 @@ describe('基金、指数与债券 dataset', () => {
     ]));
   });
 
+  it('指数成分接受 ^GSPC', async () => {
+    const fake = portOf(() => ({ status: 200, body: { constituents: [] } }));
+    await byId('finnhub:index-constituents').read(ctxOf({ ticker: '^GSPC' }, fake.port));
+    expect(new URL(fake.calls[0]!.url).searchParams.get('symbol')).toBe('^GSPC');
+  });
+
   it('ETF 持仓按 500 行上限裁剪并透传 skip', async () => {
     const fake = portOf(() => ({ status: 200, body: { holdings: Array.from({ length: 800 }, (_, i) => ({ symbol: `S${i}` })) } }));
     const payload = await byId('finnhub:etf-holdings').read(ctxOf({ ticker: 'SPY', skip: 10 }, fake.port));

@@ -1,7 +1,7 @@
 /** 公司档案与基本面 dataset。 */
 
 import type { JsonDatasetSpec } from './factory.ts';
-import { dateParam, symbolParam, textParam } from './factory.ts';
+import { DatasetError, dateParam, optionalSymbolParam, symbolParam, textParam } from './factory.ts';
 import { numberOf, recordOf, textOf } from '../parse.ts';
 
 /**
@@ -101,36 +101,44 @@ const similarityIndex: JsonDatasetSpec = {
   id: 'finnhub:similarity-index',
   title: { zh: '相似度指数', en: 'Similarity index' },
   path: '/stock/similarity-index',
-  symbol: 'stock',
   params: {
     ticker: { type: 'string', description: '美股代码' },
     cik: { type: 'string', description: 'SEC CIK' },
     freq: { type: 'string', description: 'annual / quarterly' },
   },
-  query: (params) => ({
-    symbol: symbolParam(params, 'stock'),
-    freq: frequency(params),
-    ...(textParam(params, 'cik', { maxLength: 16 }) === undefined
-      ? {}
-      : { cik: textParam(params, 'cik', { maxLength: 16 })! }),
-  }),
+  query: (params) => {
+    const symbol = optionalSymbolParam(params, 'stock');
+    const cik = textParam(params, 'cik', { maxLength: 16 });
+    if (symbol === undefined && cik === undefined) {
+      throw new DatasetError('bad-args', 'ticker 与 cik 至少给一个');
+    }
+    return {
+      ...(symbol === undefined ? {} : { symbol }),
+      ...(cik === undefined ? {} : { cik }),
+      freq: frequency(params),
+    };
+  },
 };
 
 const revenueBreakdown: JsonDatasetSpec = {
   id: 'finnhub:revenue-breakdown',
   title: { zh: '营收拆分', en: 'Revenue breakdown' },
   path: '/stock/revenue-breakdown',
-  symbol: 'stock',
   params: {
     ticker: { type: 'string', description: '美股代码' },
     cik: { type: 'string', description: 'SEC CIK' },
   },
-  query: (params) => ({
-    symbol: symbolParam(params, 'stock'),
-    ...(textParam(params, 'cik', { maxLength: 16 }) === undefined
-      ? {}
-      : { cik: textParam(params, 'cik', { maxLength: 16 })! }),
-  }),
+  query: (params) => {
+    const symbol = optionalSymbolParam(params, 'stock');
+    const cik = textParam(params, 'cik', { maxLength: 16 });
+    if (symbol === undefined && cik === undefined) {
+      throw new DatasetError('bad-args', 'ticker 与 cik 至少给一个');
+    }
+    return {
+      ...(symbol === undefined ? {} : { symbol }),
+      ...(cik === undefined ? {} : { cik }),
+    };
+  },
 };
 
 const revenueKpi: JsonDatasetSpec = {

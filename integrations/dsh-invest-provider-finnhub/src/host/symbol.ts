@@ -49,3 +49,10 @@ export function cryptoSymbolOf(raw: string): string | undefined {
 export function cryptoAccepts(ticker: string): boolean {
   return cryptoSymbolOf(ticker) !== undefined;
 }
+
+/** 指数代码可以带 `^`（Finnhub 的 `^GSPC`）。 */
+export function indexSymbolOf(raw: string): string | undefined {
+  const value = raw.trim().toUpperCase();
+  if (!/^\^?[A-Z][A-Z0-9.-]{0,9}$/.test(value)) return undefined;
+  return value;
+}

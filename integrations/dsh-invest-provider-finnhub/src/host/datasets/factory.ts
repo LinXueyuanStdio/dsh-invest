@@ -62,6 +62,10 @@ export class DatasetError extends Error {
 /** 把上游异常折成数据集错误。 */
 export function datasetErrorOf(error: unknown, what: string): DatasetError {
   if (error instanceof DatasetError) return error;
+  // 本地令牌闸抛的是普通 Error，消息以 rate-limited 开头。
+  if (error instanceof Error && /rate-limited/.test(error.message)) {
+    return new DatasetError('rate-limited', `${what}：${error.message}`);
+  }
   if (error instanceof FinnhubError) {
     if (error.code === 'missing-key' || error.code === 'unauthorized') {
       return new DatasetError('unconfigured', error.message);
@@ -103,19 +107,38 @@ export function textParam(
   return value;
 }
 
-/** 标的参数（`ticker` 优先，兼容 `symbol` 别名）。 */
-export function symbolParam(params: Readonly<Record<string, unknown>>, kind: SymbolKind): string {
+/** 可选标的参数；给了就必须合法。 */
+export function optionalSymbolParam(
+  params: Readonly<Record<string, unknown>>,
+  kind: SymbolKind,
+  normalize?: (raw: string) => string | undefined,
+): string | undefined {
   const raw = params['ticker'] ?? params['symbol'];
-  if (typeof raw !== 'string' || raw.trim() === '') {
-    throw new DatasetError('bad-args', 'ticker 必填，例如 AAPL');
-  }
-  const symbol = kind === 'forex'
-    ? forexSymbolOf(raw)
-    : kind === 'crypto'
-      ? cryptoSymbolOf(raw)
-      : finnhubSymbolOf(raw);
+  if (raw === undefined || raw === null || (typeof raw === 'string' && raw.trim() === '')) return undefined;
+  if (typeof raw !== 'string') throw new DatasetError('bad-args', 'ticker 必须是字符串');
+  const symbol = normalize === undefined
+    ? kind === 'forex'
+      ? forexSymbolOf(raw)
+      : kind === 'crypto'
+        ? cryptoSymbolOf(raw)
+        : finnhubSymbolOf(raw)
+    : normalize(raw);
   if (symbol === undefined) throw new DatasetError('bad-args', `ticker 形状不对：${raw}`);
   return symbol;
+}
+
+/** 标的参数（`ticker` 优先，兼容 `symbol` 别名）。 */
+export function symbolParam(params: Readonly<Record<string, unknown>>, kind: SymbolKind): string {
+  const symbol = optionalSymbolParam(params, kind);
+  if (symbol === undefined) throw new DatasetError('bad-args', 'ticker 必填，例如 AAPL');
+  return symbol;
+}
+
+/** 按序列化字节数裁行，最少留一行。 */
+export function fitRows<T>(rows: readonly T[], maxBytes = 480_000): readonly T[] {
+  const out = [...rows];
+  while (out.length > 1 && JSON.stringify(out).length > maxBytes) out.pop();
+  return out;
 }
 
 /** 条数上限。 */

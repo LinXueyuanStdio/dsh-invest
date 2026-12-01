@@ -38,6 +38,12 @@ describe('公司档案与基本面 dataset', () => {
     expect(payload).toEqual({ ticker: 'AAPL', rows: ['MSFT', 'GOOGL'] });
   });
 
+  it('相似度指数可以只用 cik', async () => {
+    const fake = portOf(() => ({ status: 200, body: {} }));
+    await byId('finnhub:similarity-index').read(ctxOf({ cik: '0000320193' }, fake.port));
+    expect(fake.calls[0]!.url).toContain('cik=0000320193');
+  });
+
   it('主题与板块要求各自的参数', async () => {
     const theme = portOf(() => ({ status: 200, body: {} }));
     await byId('finnhub:investment-theme').read(ctxOf({ theme: 'ai' }, theme.port));
