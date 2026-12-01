@@ -6,6 +6,7 @@
 | US-2 | [`02-asset-layout.spec.ts`](./02-asset-layout.spec.ts) | 默认栏宽下的 hero/构成带/六格数字行/折叠账目/对账,以及 390 与深色下的可读性 |
 | US-3 | [`03-asset-sort-filter.spec.ts`](./03-asset-sort-filter.spec.ts) | 持仓按敞口/盈亏排序、按多空筛选、计数与恢复；两种排序给不同顺序才看得出来 |
 | US-4 | [`04-provider-positions.spec.ts`](./04-provider-positions.spec.ts) | 账户切片用 provider 的只读持仓卡（Binance 永续），策略切片回退通用表；390 下卡片单列 |
+| US-5 | [`05-asset-notices.spec.ts`](./05-asset-notices.spec.ts) | 读取失败、逐条 failures 与对账残差共用一套页边批注；亮/暗/390 都成立 |
 
 ## 前置数据
 
@@ -15,7 +16,7 @@ paper 账户是 Executor Session 的内部账，不出现在账户切片里；�
 
 US-2 / US-3 用 `page.route` 固定 `/dsh-invest/trading/portfolios` 的响应（多空持仓、多个账户、
 对账差额；US-3 的三行仓位让敞口序与盈亏序不同），判断的是版面与交互而不是某一刻的真实权益；
-不依赖公网。
+不依赖公网。US-5 同样固定失败与成功两种响应，看告警区的三种提示。
 
 ## 跑
 

@@ -292,9 +292,10 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
 
   /*
    * 轮询每 5 秒一次:刷新中不换文案,否则状态行每隔几秒消失一次、下面的内容跟着跳。
-   * 刷新中的反馈是旋转的图标与禁用态。
+   * 刷新中的反馈是旋转的图标与禁用态。失败时也不再挂着「正在读取」——横幅已经说了。
    */
-  const status = loaded ? undefined : t('asset.loading');
+  const error = state.error;
+  const status = loaded || error !== undefined ? undefined : t('asset.loading');
 
   const emptyAction = (label: string, run: () => void): ReactElement => (
     <button type="button" className="dsh-invest-asset-empty-action" onClick={run}>{label}</button>
@@ -370,8 +371,6 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
       </>
     );
   }
-
-  const error = state.error;
 
   return (
     <div

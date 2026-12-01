@@ -20,10 +20,11 @@ export const ASSET_CSS = `
    */
   --asset-up: var(--dsh-invest-up, var(--dsw-alias-state-error-primary, #f6465d));
   --asset-down: var(--dsh-invest-down, var(--dsw-alias-state-success-primary, #0ecb81));
+  /* 错误提示用宿主的状态色,不复用「涨」那条语义。 */
+  --asset-error: var(--dsw-alias-state-error-primary, #f6465d);
   --asset-muted: var(--dsw-alias-label-tertiary, #8a8f98);
   --asset-border: var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
   --asset-bg: var(--dsw-alias-bg-base, transparent);
-  --asset-layer: var(--dsw-alias-bg-layer-1, rgba(128, 128, 128, 0.06));
   --asset-hover: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.10));
   /* 展开的组合落在这层浅底上;比 hover 更轻,两者不会互相盖住。 */
   --asset-sheet: color-mix(in srgb, var(--asset-text) 4%, transparent);
@@ -127,7 +128,8 @@ export const ASSET_CSS = `
 .dsh-invest-asset-icon-button:focus-visible,
 .dsh-invest-asset-tab:focus-visible,
 .dsh-invest-asset-book-row:focus-visible,
-.dsh-invest-asset-inline-button:focus-visible,
+.dsh-invest-asset-notice-close:focus-visible,
+.dsh-invest-asset-notice-action:focus-visible,
 .dsh-invest-asset-empty-action:focus-visible,
 .dsh-invest-asset-symbol-button:focus-visible {
   outline: 2px solid var(--asset-accent);
@@ -187,69 +189,157 @@ export const ASSET_CSS = `
   font-size: 12px;
 }
 
-.dsh-invest-asset-banner {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-  margin: 10px var(--asset-inset) 0;
-  padding: 8px 10px;
-  border: 1px solid var(--asset-rule);
-  border-left: 2px solid var(--asset-up);
-  border-radius: 6px;
-  background: var(--asset-layer);
+/*
+ * 页边批注:读取失败、逐条 failures 与对账残差共用这一套。左侧一条语义色轨,
+ * 浅色底铺到页面边,细节排在标题下 —— 与展开的组合同一种「贴着页面」的层次,
+ * 不再各画一张带边框的卡片。
+ */
+.dsh-invest-asset-notice {
+  --notice-color: var(--asset-warn);
+  margin: 10px 0 0;
+  padding: 9px var(--asset-inset) 10px calc(var(--asset-inset) - 2px);
+  border-left: 2px solid var(--notice-color);
+  background: color-mix(in srgb, var(--notice-color) 7%, transparent);
   color: var(--asset-text-soft);
   font-size: 12px;
+  animation: dsh-invest-asset-reveal 0.16s ease-out;
 }
 
-.dsh-invest-asset-banner-main {
+.dsh-invest-asset-notice.is-error {
+  --notice-color: var(--asset-error);
+}
+
+.dsh-invest-asset-notice.is-warn {
+  --notice-color: var(--asset-warn);
+}
+
+.dsh-invest-asset-notice.is-info {
+  --notice-color: var(--asset-muted);
+}
+
+.dsh-invest-asset-notice-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
 }
 
-.dsh-invest-asset-banner-title {
+.dsh-invest-asset-notice-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--notice-color);
+}
+
+.dsh-invest-asset-notice-title {
+  min-width: 0;
+  overflow: hidden;
   color: var(--asset-text);
   font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.dsh-invest-asset-banner-hint {
-  margin-top: 2px;
-  color: var(--asset-muted);
-  overflow-wrap: anywhere;
-}
-
-.dsh-invest-asset-inline-button {
+/* 计数是状态,不进标题文案 —— 也免得英文单复数跟着行数变。 */
+.dsh-invest-asset-notice-count {
   flex: none;
-  padding: 4px 9px;
-  border: 1px solid var(--asset-rule);
-  border-radius: 6px;
-  color: var(--asset-text);
+  min-width: 15px;
+  height: 15px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--notice-color) 16%, transparent);
+  color: var(--notice-color);
+  font-size: 10px;
+  line-height: 15px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-asset-notice-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.dsh-invest-asset-notice-expiry {
+  color: var(--asset-muted);
+  font-size: 11px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-asset-notice-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
   background: transparent;
+  color: var(--asset-muted);
   cursor: pointer;
+}
+
+.dsh-invest-asset-notice-action {
+  flex: none;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid color-mix(in srgb, var(--notice-color) 32%, var(--asset-rule));
+  border-radius: 6px;
+  background: transparent;
+  color: var(--asset-text);
+  cursor: pointer;
+  font: inherit;
   font-size: 12px;
 }
 
 @media (hover: hover) {
-  .dsh-invest-asset-inline-button:hover {
+  .dsh-invest-asset-notice-close:hover {
     background: var(--asset-hover);
+    color: var(--asset-text);
+  }
+
+  .dsh-invest-asset-notice-action:hover {
+    background: color-mix(in srgb, var(--notice-color) 10%, transparent);
   }
 }
 
-.dsh-invest-asset-failures {
-  margin: 10px var(--asset-inset) 0;
-  padding: 8px 10px;
-  border: 1px dashed var(--asset-rule);
-  border-radius: 6px;
-  color: var(--asset-text-soft);
-  font-size: 12px;
+.dsh-invest-asset-notice-text {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
 }
 
-.dsh-invest-asset-failure-list {
-  margin: 4px 0 0;
+.dsh-invest-asset-notice-sub {
+  margin: 3px 0 0;
+  color: var(--asset-muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-asset-notice-code {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 5px;
+  border: 1px solid color-mix(in srgb, var(--notice-color) 30%, var(--asset-rule));
+  border-radius: 4px;
+  color: var(--notice-color);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, SFMono-Regular, monospace);
+  font-size: 10px;
+  line-height: 1.4;
+  vertical-align: 1px;
+  white-space: nowrap;
+}
+
+.dsh-invest-asset-notice-list {
+  margin: 5px 0 0;
   padding: 0;
   list-style: none;
 }
 
-.dsh-invest-asset-failure-item {
+.dsh-invest-asset-notice-item {
   display: flex;
   gap: 8px;
   min-width: 0;
@@ -257,12 +347,61 @@ export const ASSET_CSS = `
   overflow-wrap: anywhere;
 }
 
-.dsh-invest-asset-failure-id {
+.dsh-invest-asset-notice-id {
   flex: none;
   max-width: 45%;
   color: var(--asset-muted);
   overflow-wrap: anywhere;
   font-family: var(--dsw-alias-font-mono, ui-monospace, SFMono-Regular, monospace);
+  font-size: 11px;
+}
+
+.dsh-invest-asset-notice-reason {
+  min-width: 0;
+}
+
+.dsh-invest-asset-notice-table {
+  width: 100%;
+  margin-top: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--notice-color) 24%, transparent);
+  border-collapse: collapse;
+  color: var(--asset-text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-asset-notice-table th {
+  padding: 7px 6px 3px;
+  color: var(--asset-muted);
+  font-size: 11px;
+  font-weight: 400;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.dsh-invest-asset-notice-table td {
+  padding: 4px 6px;
+  white-space: nowrap;
+}
+
+.dsh-invest-asset-notice-table th:first-child,
+.dsh-invest-asset-notice-table td:first-child {
+  padding-left: 0;
+}
+
+.dsh-invest-asset-notice-table th:last-child,
+.dsh-invest-asset-notice-table td:last-child {
+  padding-right: 0;
+}
+
+.dsh-invest-asset-notice-symbol {
+  font-family: var(--dsw-alias-font-mono, ui-monospace, SFMono-Regular, monospace);
+  font-size: 11px;
+}
+
+/* 差额是我们与场所的差;它没有涨跌方向,不上红绿。 */
+.dsh-invest-asset-notice-diff {
+  font-weight: 500;
 }
 
 .dsh-invest-asset-hero {
@@ -816,102 +955,6 @@ export const ASSET_CSS = `
   padding: 2px 0 4px;
 }
 
-.dsh-invest-asset-recon {
-  margin: 12px var(--asset-inset) 0;
-  padding: 8px 10px;
-  border-left: 2px solid var(--asset-warn);
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--asset-warn) 7%, transparent);
-}
-
-.dsh-invest-asset-recon-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--asset-warn);
-}
-
-.dsh-invest-asset-recon-title {
-  min-width: 0;
-  overflow: hidden;
-  font-size: 12px;
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.dsh-invest-asset-recon-expiry {
-  margin-left: auto;
-  color: var(--asset-muted);
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.dsh-invest-asset-recon-dismiss {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--asset-muted);
-  cursor: pointer;
-}
-
-@media (hover: hover) {
-  .dsh-invest-asset-recon-dismiss:hover {
-    background: var(--asset-hover);
-    color: var(--asset-text);
-  }
-}
-
-.dsh-invest-asset-recon-dismiss:focus-visible {
-  outline: 2px solid var(--asset-accent);
-  outline-offset: 2px;
-}
-
-.dsh-invest-asset-recon-hint {
-  margin: 2px 0 0;
-  color: var(--asset-muted);
-  font-size: 11px;
-}
-
-.dsh-invest-asset-recon-table {
-  width: 100%;
-  margin-top: 6px;
-  border-collapse: collapse;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-
-.dsh-invest-asset-recon-table th {
-  padding: 3px 6px;
-  color: var(--asset-muted);
-  font-weight: 500;
-  text-align: left;
-  white-space: nowrap;
-}
-
-.dsh-invest-asset-recon-table th:first-child,
-.dsh-invest-asset-recon-table td:first-child {
-  padding-left: 0;
-}
-
-.dsh-invest-asset-recon-table th:last-child,
-.dsh-invest-asset-recon-table td:last-child {
-  padding-right: 0;
-}
-
-.dsh-invest-asset-recon-table td {
-  padding: 3px 6px;
-  white-space: nowrap;
-}
-
 .dsh-invest-asset-empty {
   margin: var(--asset-inset);
   padding: 24px 16px;
@@ -990,6 +1033,10 @@ export const ASSET_CSS = `
   .dsh-invest-asset-book-body {
     animation: none;
   }
+
+  .dsh-invest-asset-notice {
+    animation: none;
+  }
 }
 
 @media (pointer: coarse) {
@@ -1005,9 +1052,15 @@ export const ASSET_CSS = `
     font-size: 13px;
   }
 
-  .dsh-invest-asset-inline-button {
-    min-height: 40px;
-    padding: 8px 12px;
+  .dsh-invest-asset-notice-close {
+    width: 40px;
+    height: 40px;
+    margin-right: -8px;
+  }
+
+  .dsh-invest-asset-notice-action {
+    height: 40px;
+    padding: 0 12px;
     font-size: 13px;
   }
 
@@ -1078,15 +1131,11 @@ export const ASSET_CSS = `
     gap: 8px 10px;
   }
 
-  .dsh-invest-asset-book-row {
-    flex-wrap: wrap;
-  }
-
   .dsh-invest-asset-positions-head {
     align-items: flex-start;
   }
 
-  .dsh-invest-asset-recon-table td {
+  .dsh-invest-asset-notice-table td {
     white-space: normal;
     overflow-wrap: anywhere;
   }

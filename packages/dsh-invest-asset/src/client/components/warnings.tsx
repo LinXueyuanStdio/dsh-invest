@@ -3,22 +3,65 @@
  *
  * 对账从组合体底部升到这里:它是「账户对不上」的判断,不该藏在某个组合的展开体里。
  *
+ * 三种提示共用一套「页边批注」:左侧一条语义色轨、浅色底、标题行(图标/标题/计数/操作),
+ * 细节排在标题下。它们贴在页面边上,不再各画一张带边框的卡片。
+ *
  * @module dsh-invest-asset/client/components/warnings
  */
 
-import { useEffect, useRef, useState, type ReactElement } from 'react';
-import { AlertTriangle, X } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { AlertTriangle, CircleAlert, Info, X } from 'lucide-react';
 import type { AssetFailure, AssetReadResult } from '../api.ts';
 import { formatQty } from '../format.ts';
 import type { Translate } from '../i18n.ts';
 import type { AssetReconRow } from '../model.ts';
-import { toneClass } from './shared.tsx';
 
 /** 读取失败。 */
 export type AssetError = Extract<AssetReadResult, { ok: false }>;
 
 /** 对账残差只是警告,显示这么久后自动消失。 */
 export const RECON_TTL_MS = 30_000;
+
+/** 提示的语义色:错误、警告、诊断。 */
+type NoticeTone = 'error' | 'warn' | 'info';
+
+/** 提示版式 props。 */
+interface NoticeProps {
+  readonly tone: NoticeTone;
+  readonly icon: ReactNode;
+  readonly title: string;
+  /** 行数/条数;没有计数时不画。 */
+  readonly count?: number;
+  /** 标题行右侧的操作(重试、倒计时、关闭)。 */
+  readonly actions?: ReactNode;
+  readonly role?: 'alert' | 'status';
+  /** 额外的语义类,给测试与后续定位用。 */
+  readonly className?: string;
+  readonly children?: ReactNode;
+}
+
+/**
+ * 一条页边批注。
+ * @param props - 见 {@link NoticeProps}。
+ * @returns 提示块。
+ */
+function Notice(props: NoticeProps): ReactElement {
+  const { tone, icon, title, count, actions, role, className, children } = props;
+  return (
+    <section
+      className={`dsh-invest-asset-notice is-${tone}${className === undefined ? '' : ` ${className}`}`}
+      {...(role === undefined ? { 'aria-label': title } : { role })}
+    >
+      <div className="dsh-invest-asset-notice-head">
+        <span className="dsh-invest-asset-notice-icon" aria-hidden="true">{icon}</span>
+        <span className="dsh-invest-asset-notice-title">{title}</span>
+        {count === undefined ? null : <span className="dsh-invest-asset-notice-count">{count}</span>}
+        {actions === undefined ? null : <span className="dsh-invest-asset-notice-actions">{actions}</span>}
+      </div>
+      {children}
+    </section>
+  );
+}
 
 /** 失败横幅 props。 */
 export interface ErrorBannerProps {
@@ -37,21 +80,28 @@ export interface ErrorBannerProps {
 export function ErrorBanner(props: ErrorBannerProps): ReactElement {
   const { error, stale, t, onRetry } = props;
   return (
-    <div className="dsh-invest-asset-banner is-error" role="alert">
-      <div className="dsh-invest-asset-banner-main">
-        <div className="dsh-invest-asset-banner-title">{t('asset.error.title')}</div>
-        <div className="dsh-invest-asset-banner-hint">
-          {stale
-            ? `${error.message} ${t('asset.error.stale')}`
-            : `${error.message} · ${t('asset.error.code', { code: error.code })}`}
-        </div>
-      </div>
-      {error.retryable ? (
-        <button type="button" className="dsh-invest-asset-inline-button" onClick={onRetry}>
+    <Notice
+      tone="error"
+      role="alert"
+      icon={<CircleAlert size={14} />}
+      title={t('asset.error.title')}
+      actions={error.retryable ? (
+        <button type="button" className="dsh-invest-asset-notice-action" onClick={onRetry}>
           {t('asset.retry')}
         </button>
-      ) : null}
-    </div>
+      ) : undefined}
+    >
+      <p className="dsh-invest-asset-notice-text">
+        {error.message}
+        <span
+          className="dsh-invest-asset-notice-code"
+          title={t('asset.error.code', { code: error.code })}
+        >
+          {error.code}
+        </span>
+      </p>
+      {stale ? <p className="dsh-invest-asset-notice-sub">{t('asset.error.stale')}</p> : null}
+    </Notice>
   );
 }
 
@@ -70,19 +120,21 @@ export function FailureList(props: FailureListProps): ReactElement | null {
   const { failures, t } = props;
   if (failures.length === 0) return null;
   return (
-    <section className="dsh-invest-asset-failures" aria-label={t('asset.failures.title', { n: failures.length })}>
-      <div className="dsh-invest-asset-banner-title">
-        {t('asset.failures.title', { n: failures.length })}
-      </div>
-      <ul className="dsh-invest-asset-failure-list">
+    <Notice
+      tone="info"
+      icon={<Info size={14} />}
+      title={t('asset.failures.title')}
+      count={failures.length}
+    >
+      <ul className="dsh-invest-asset-notice-list">
         {failures.map((failure) => (
-          <li className="dsh-invest-asset-failure-item" key={failure.id}>
-            <span className="dsh-invest-asset-failure-id">{failure.id}</span>
-            <span>{failure.message}</span>
+          <li className="dsh-invest-asset-notice-item" key={failure.id}>
+            <span className="dsh-invest-asset-notice-id">{failure.id}</span>
+            <span className="dsh-invest-asset-notice-reason">{failure.message}</span>
           </li>
         ))}
       </ul>
-    </section>
+    </Notice>
   );
 }
 
@@ -103,6 +155,12 @@ function useRemainingSec(expiresAt: number, onExpire: () => void): number {
     return () => { clearInterval(timer); };
   }, [expiresAt]);
   return remaining;
+}
+
+/** 差额带符号:正数补 +,一眼分开「我们多」与「我们少」。 */
+function diffText(value: number): string {
+  const text = formatQty(value);
+  return value > 0 ? `+${text}` : text;
 }
 
 /** 对账残差 props。 */
@@ -127,26 +185,30 @@ export function Reconciliation(props: ReconciliationProps): ReactElement | null 
   const remaining = useRemainingSec(expiresAt, onExpire);
   if (rows.length === 0) return null;
   return (
-    <section
+    <Notice
+      tone="warn"
       className="dsh-invest-asset-recon"
-      aria-label={t('asset.recon.title', { n: rows.length })}
+      icon={<AlertTriangle size={14} />}
+      title={t('asset.recon.title')}
+      count={rows.length}
+      actions={(
+        <>
+          <span className="dsh-invest-asset-notice-expiry">
+            {t('asset.recon.expires', { sec: remaining })}
+          </span>
+          <button
+            type="button"
+            className="dsh-invest-asset-notice-close"
+            aria-label={t('asset.recon.dismiss')}
+            title={t('asset.recon.dismiss')}
+            onClick={onDismiss}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        </>
+      )}
     >
-      <div className="dsh-invest-asset-recon-head">
-        <AlertTriangle size={13} aria-hidden="true" />
-        <span className="dsh-invest-asset-recon-title">{t('asset.recon.title', { n: rows.length })}</span>
-        <span className="dsh-invest-asset-recon-expiry">{t('asset.recon.expires', { sec: remaining })}</span>
-        <button
-          type="button"
-          className="dsh-invest-asset-recon-dismiss"
-          aria-label={t('asset.recon.dismiss')}
-          title={t('asset.recon.dismiss')}
-          onClick={onDismiss}
-        >
-          <X size={13} aria-hidden="true" />
-        </button>
-      </div>
-      <p className="dsh-invest-asset-recon-hint">{t('asset.recon.hint')}</p>
-      <table className="dsh-invest-asset-recon-table">
+      <table className="dsh-invest-asset-notice-table">
         <thead>
           <tr>
             {showPortfolio ? <th>{t('asset.recon.portfolio')}</th> : null}
@@ -160,14 +222,14 @@ export function Reconciliation(props: ReconciliationProps): ReactElement | null 
           {rows.map((row) => (
             <tr key={`${row.portfolioId}/${row.instrumentId}`}>
               {showPortfolio ? <td>{row.portfolioLabel}</td> : null}
-              <td className="dsh-invest-asset-symbol">{row.instrumentId}</td>
+              <td className="dsh-invest-asset-notice-symbol">{row.instrumentId}</td>
               <td className="dsh-invest-asset-num">{formatQty(row.oursQty)}</td>
               <td className="dsh-invest-asset-num">{formatQty(row.venueQty)}</td>
-              <td className={`dsh-invest-asset-num ${toneClass(row.diffQty)}`}>{formatQty(row.diffQty)}</td>
+              <td className="dsh-invest-asset-num dsh-invest-asset-notice-diff">{diffText(row.diffQty)}</td>
             </tr>
           ))}
         </tbody>
       </table>
-    </section>
+    </Notice>
   );
 }

@@ -84,8 +84,7 @@ export const DICT_EN = {
   'asset.side.short': 'Short',
   'asset.side.flat': 'Flat',
 
-  'asset.recon.title': 'Reconciliation: {n} instruments',
-  'asset.recon.hint': 'Venue snapshots disagree with local fills; the difference may come from outside activity.',
+  'asset.recon.title': 'Reconciliation',
   'asset.recon.portfolio': 'Account',
   'asset.recon.instrument': 'Instrument',
   'asset.recon.ours': 'Local',
@@ -94,7 +93,7 @@ export const DICT_EN = {
   'asset.recon.expires': 'Closes in {sec}s',
   'asset.recon.dismiss': 'Dismiss reconciliation',
 
-  'asset.failures.title': 'Portfolio read failed: {n}',
+  'asset.failures.title': 'Portfolio read failed',
   'asset.error.title': 'Failed to read assets',
   'asset.error.code': 'Error {code}',
   'asset.error.stale': 'Showing the last data read; it may be stale.',
