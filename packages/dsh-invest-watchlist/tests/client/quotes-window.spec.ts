@@ -61,6 +61,18 @@ describe('可见窗口', () => {
     ]);
   });
 
+  it('显式场所随行进请求，不要求 id 里带', () => {
+    const venueById = new Map([['BTC/USDT', 'binance']]);
+    expect(quotesRowsOf(['BTC/USDT'], new Map(), undefined, venueById)).toEqual([
+      { id: 'BTC/USDT', venue: 'binance' },
+    ]);
+    expect(quotesWindowOf(
+      [{ id: 'm-1', instrumentId: 'BTC/USDT', provider: 'binance', groupId: 'g', order: 0, addedAt: 1 } as never],
+      ['BTC/USDT'],
+      [],
+    ).rows[0]).toMatchObject({ venue: 'binance' });
+  });
+
   it('features 没有 quoteFields 时不走新面', () => {
     const subscribe = vi.fn(() => () => undefined);
     const subscribeRows = vi.fn(() => () => undefined);

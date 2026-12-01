@@ -6,13 +6,50 @@
  * vitest 会在收集阶段就红(`Cannot find package 'clsx'`),所以测试里只换模块名。
  *
  * 只实现产品代码真的值的契约:菜单项、选择标记、子菜单、portal 标记、Esc/外部
- * 点击关闭;宿主的焦点归还、键盘走位、CSS 锚点定位都留给宿主自己的测试。
+ * 点击关闭,以及弹窗的 portal 与 Esc;宿主的焦点归还、键盘走位、CSS 锚点定位都
+ * 留给宿主自己的测试。
  *
  * @module tests/client/helpers/primitives-stub
  */
 
 import { createElement, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+
+/** `Modal` 的替身入参(只覆盖本插件用到的字段)。 */
+export interface StubModalProps {
+  readonly open: boolean;
+  readonly onClose: () => void;
+  readonly title: string;
+  readonly headless?: boolean;
+  readonly closeLabel?: string;
+  readonly className?: string;
+  readonly children?: ReactNode;
+}
+
+/**
+ * 宿主 `Modal` 的最小替身:portal 到 body、`role="dialog"`、Esc 关闭。
+ *
+ * 焦点陷阱、焦点归还与遮罩材质是原语自己的测试面,这里不复制;本插件只依赖
+ * 「卡片挂在 body 上、标题进了 aria-label、Esc 走 onClose」这三条。
+ */
+export function Modal(props: StubModalProps): ReactNode {
+  const { open, onClose } = props;
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('keydown', onKey); };
+  }, [open, onClose]);
+  if (!open) return null;
+  return createPortal(createElement('div', {
+    className: props.className,
+    role: 'dialog',
+    'aria-modal': 'true',
+    'aria-label': props.title,
+  }, props.children), document.body);
+}
 
 /** 菜单项(只覆盖本插件用到的字段)。 */
 export interface StubMenuEntry {
@@ -37,6 +74,7 @@ export interface StubMenuProps {
   readonly listClassName?: string;
   readonly portal?: boolean;
   readonly contextual?: boolean;
+  readonly align?: 'start' | 'end';
   readonly anchorPoint?: { readonly x: number; readonly y: number } | undefined;
   readonly compact?: boolean;
   readonly autoFocus?: boolean;
@@ -116,6 +154,7 @@ export function Menu(props: StubMenuProps): ReturnType<typeof createElement> {
       role: 'menu',
       className: props.listClassName,
       'data-portal': String(props.portal === true),
+      'data-align': props.align ?? 'start',
       'data-context-menu': props.contextual === true ? '' : undefined,
       'data-compact': props.compact === true ? '' : undefined,
       ...(props.anchorPoint === undefined

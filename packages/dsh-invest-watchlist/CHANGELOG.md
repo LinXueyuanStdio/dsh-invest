@@ -2,7 +2,9 @@
 
 ## [Unreleased]
 
+- **表格设置弹层改用宿主 Modal**：portal / 遮罩 / Esc / 焦点归还都交给 `@deepseek-ai/dsh-client-ui-primitives` 的 `Modal`，删掉自绘遮罩与全局 Esc 监听；卡片改成宿主弹窗的材质，并在卡片上挂一份 `--wl-*` 令牌（portal 到 body 后拿不到面板根的自定义属性，之前背景与文字会落回硬编码的兜底色）。
 - **触屏适配**：工具栏按钮、分组页签、行菜单与列弹层的点按目标到 40px，搜索框 16px/40px（iOS 聚焦不放大整页）；工具栏在窄面板里折行；紧凑密度在触屏上回到 40px 行高。长按一行打开行菜单（触屏上没有右键），长按后补发的点击不再打开详情；菜单项 40px。
+- **弹层锚点**：更多 / 筛选 / 分组新建 / 分享贴触发器右缘展开（宿主的 `portal` + `align="end"`），行模式贴左缘并在视口内夹取；320 / 390 / 1440 都不会跑出屏幕。
 - **行菜单与自选弹层改用宿主 Menu**：右键/长按行菜单、工具栏「更多」、筛选、行模式、分组新建与分享都走 `@deepseek-ai/dsh-client-ui-primitives` 的 `Menu`（行菜单用 `contextual` + `anchorPoint`，定位/键盘/焦点归还归宿主），删掉自绘菜单与它的一批样式；行菜单项配 lucide 图标（注入动作没有图标，只画文字），「更多」用 `Ellipsis` 图标。为此自选包新增 primitives peer（`>=0.2.2-rc.1`，dev 钉 `0.2.2-rc.5`）。
 - **symbol search 的 tab 改为按市场打平**：A 股 / 港股 / 美股 / 港美股 / ETF / 指数 / 期货 / 外汇 / 加密等由 `/sources` 动态生成；空市场不画 tab。
 - **预测市场按 event 聚合、股票行名称优先**：事件行展开 multi outcome；勾选事件全选 outcome。tablist 高度收紧到 38px（触屏 40px）。

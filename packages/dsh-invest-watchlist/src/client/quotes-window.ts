@@ -32,12 +32,14 @@ export function quotesWindowOf(
 ): WatchlistQuotesWindow {
   const marketById = new Map<string, string>();
   const tickerById = new Map<string, string>();
+  const venueById = new Map<string, string>();
   for (const item of items) {
     const id = String(item.instrumentId);
     if (!marketById.has(id) && item.market !== undefined) marketById.set(id, item.market);
     if (!tickerById.has(id) && item.ticker !== undefined) tickerById.set(id, item.ticker);
+    if (!venueById.has(id) && item.provider !== undefined) venueById.set(id, item.provider);
   }
-  return { rows: quotesRowsOf(visibleIds, marketById, tickerById), fields: quotesFieldsOf(columns) };
+  return { rows: quotesRowsOf(visibleIds, marketById, tickerById, venueById), fields: quotesFieldsOf(columns) };
 }
 
 /**
@@ -59,6 +61,7 @@ export function quotesRowsOf(
   visibleIds: readonly string[],
   marketById: ReadonlyMap<string, string>,
   tickerById?: ReadonlyMap<string, string>,
+  venueById?: ReadonlyMap<string, string>,
 ): WatchlistRowKey[] {
   const rows: WatchlistRowKey[] = [];
   const seen = new Set<string>();
@@ -67,8 +70,10 @@ export function quotesRowsOf(
     seen.add(id);
     const market = marketById.get(id);
     const ticker = tickerById?.get(id);
+    const venue = venueById?.get(id);
     rows.push({
       id,
+      ...(venue === undefined ? {} : { venue }),
       ...(ticker === undefined ? {} : { ticker }),
       ...(market === undefined ? {} : { market }),
     });

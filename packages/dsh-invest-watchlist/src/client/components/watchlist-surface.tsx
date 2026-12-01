@@ -1095,6 +1095,15 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     }
     return map;
   }, [document?.items, allPositionItems]);
+  /* 场所提示:持仓行的 id 未必带场所,报价靠这一份字段找源。 */
+  const venueById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of [...(document?.items ?? []), ...allPositionItems]) {
+      const id = String(item.instrumentId);
+      if (!map.has(id) && item.provider !== undefined) map.set(id, item.provider);
+    }
+    return map;
+  }, [document?.items, allPositionItems]);
   const quotesFields = useMemo(() => quotesFieldsOf(visibleColumns).join(','), [visibleColumns]);
   useEffect(() => {
     store.setQuotesFields(quotesFields === '' ? [] : quotesFields.split(','));
@@ -2872,12 +2881,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
               openDetailPage(item.id);
             },
             onVisibleRange: (ids: readonly string[]) => {
-              /*
-               * 现货账户快照给的是 `BTC/USDT`（没有 venue 段），宿主的报价面按
-               * `venue:ticker` 分组，这类 id 只会让整批请求失败 —— 过滤掉，行上画 `—`。
-               */
-              const requested = positionsMode ? ids.filter((id) => id.includes(':')) : ids;
-              store.setQuotesVisible(quotesRowsOf(requested, marketById, tickerById));
+              store.setQuotesVisible(quotesRowsOf(ids, marketById, tickerById, venueById));
             },
             /*
              * 右键先选中再开菜单。不选的话「置顶/从自选移除」作用于**上一个**

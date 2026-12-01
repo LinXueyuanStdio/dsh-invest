@@ -119,13 +119,16 @@ function itemOf(
   position: InvestAssetPosition,
   index: number,
 ): WatchlistItem {
+  const identity = identityOf(position.instrumentId);
   return {
     id: `positions:${portfolio.id}:${index}`,
     instrumentId: position.instrumentId as InstrumentId,
     groupId: portfolio.id,
     order: index,
     addedAt: 0,
-    ...identityOf(position.instrumentId),
+    ...identity,
+    // 场所由组合帧显式给出:执行器报的 id 往往只有 `BTC/USDT`。
+    ...(position.venue === undefined ? {} : { provider: position.venue }),
   };
 }
 

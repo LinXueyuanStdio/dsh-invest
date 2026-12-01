@@ -47,6 +47,8 @@ export interface WatchlistQuotesStream {
 /** 可见行：`ticker`/`market` 是给宿主的提示（宿主不再拆 id）。 */
 export interface WatchlistRowKey {
   readonly id: string;
+  /** 场所；持仓行不一定把它拼在 id 里，显式带上。 */
+  readonly venue?: string;
   readonly ticker?: string;
   readonly market?: string;
 }
@@ -212,6 +214,7 @@ function normalizeRows(rows: readonly WatchlistRowKey[]): WatchlistRowKey[] {
     if (existing === undefined) {
       byId.set(row.id, {
         id: row.id,
+        ...(row.venue === undefined ? {} : { venue: row.venue }),
         ...(row.ticker === undefined ? {} : { ticker: row.ticker }),
         ...(row.market === undefined ? {} : { market: row.market }),
       });
@@ -487,7 +490,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     const key = [
       String(refreshSec),
       scope,
-      rows.map((row) => `${row.id}\u0001${row.ticker ?? ''}\u0001${row.market ?? ''}`).join(','),
+      rows.map((row) => `${row.id}\u0001${row.venue ?? ''}\u0001${row.ticker ?? ''}\u0001${row.market ?? ''}`).join(','),
       fields.join(','),
     ].join('\u0000');
     if (key === quotesStreamKey && stopQuotesStream !== undefined) return;
