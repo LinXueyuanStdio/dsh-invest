@@ -26,4 +26,32 @@ describe('apply', () => {
     for (const dispose of disposers) dispose();
     expect(datasets).toEqual([]);
   });
+
+  it('自荐首页涨停榜，撤销后清空', () => {
+    const bindings: Array<{ scene: string; sceneVersion: number; source: string }> = [];
+    const disposers: Array<() => void> = [];
+    const ctx = {
+      effect(run: () => (() => void) | void) {
+        const dispose = run();
+        disposers.push(typeof dispose === 'function' ? dispose : () => {});
+      },
+      invest: {
+        provideDatasets() { return () => {}; },
+        provideSceneBinding(binding: { scene: string; sceneVersion: number; source: string }) {
+          bindings.push(binding);
+          return () => {};
+        },
+      },
+    } as unknown as InvestHostCtx;
+    apply(ctx);
+    expect(bindings).toHaveLength(1);
+    expect(bindings[0]).toMatchObject({
+      scene: 'home:ranking:eastmoney.a-share-limit-up',
+      sceneVersion: 1,
+      source: 'ths:limit-up',
+    });
+    expect(typeof (bindings[0] as { adapt?: unknown }).adapt).toBe('function');
+    for (const dispose of disposers) dispose();
+    expect(bindings).toHaveLength(1);
+  });
 });
