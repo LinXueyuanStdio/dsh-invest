@@ -44,6 +44,7 @@ import {
 } from './shared/descriptor.ts';
 import { binanceManifests } from './shared/manifest.ts';
 import { createBinancePrivateStream } from './host/private-stream.ts';
+import { BINANCE_TOP_TICKERS_DATASET, createTopTickersDataset } from './host/top-tickers.ts';
 
 /** 本次 apply 的 logger;宿主没提供时退回 console 后备。 */
 function logOf(ctx: unknown, name: string): { warn(message: string): void; info(message: string): void } {
@@ -319,4 +320,31 @@ export function apply(ctx: InvestHostCtx): void {
       ).map((manifest) => ({ ...manifest, plugin: PLUGIN_NAME })));
     },
   );
+
+  // 首页加密两榜：一次 24h ticker 全量，按币种去重后排序。
+  ctx.effect(() => {
+    if (typeof ctx.invest.provideDatasets !== 'function') return undefined;
+    return ctx.invest.provideDatasets([
+      { ...createTopTickersDataset(), plugin: PLUGIN_NAME },
+    ]);
+  }, 'binance:datasets');
+
+  if (typeof ctx.invest.provideSceneBinding === 'function') {
+    ctx.effect(() => {
+      const disposers = [
+        'home:ranking:dsh-invest-home.crypto-gainers',
+        'home:ranking:dsh-invest-home.crypto-volume',
+      ].map((scene) => ctx.invest.provideSceneBinding!({
+        scene,
+        sceneVersion: 1,
+        source: BINANCE_TOP_TICKERS_DATASET,
+        plugin: PLUGIN_NAME,
+      }));
+      return () => {
+        for (const dispose of disposers) {
+          if (typeof dispose === 'function') dispose();
+        }
+      };
+    }, 'binance:scene');
+  }
 }
