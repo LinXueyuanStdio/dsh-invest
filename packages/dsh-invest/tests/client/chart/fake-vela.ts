@@ -18,6 +18,7 @@ import type {
   ChartStatus,
 } from '../../../src/client/chart/controller.ts';
 import type { Drawing, Study } from '../../../src/shared/document.ts';
+import type { SerializedDrawing } from '@luxalgo/vela';
 import type { IndicatorBar, IndicatorOutput } from '../../../src/shared/indicator/engine.ts';
 
 /** 替身记下来的调用。 */
@@ -322,4 +323,15 @@ export const providerIdsSeen: string[][] = [];
 /** 替身主题(页面只把它转交给工厂)。 */
 export function readDocumentTheme(): 'dark' | 'light' {
   return 'light';
+}
+
+/** 页面从 workspace 快照里读画线时用的解码(与真 `fromVela` 同形)。 */
+export function fromVela(serialized: SerializedDrawing): Drawing {
+  return {
+    id: serialized.id,
+    type: serialized.type,
+    style: { color: serialized.style.lineColor },
+    points: serialized.anchors.map((anchor) => ({ time: anchor.time, price: anchor.price })),
+    ...(serialized.text === undefined ? {} : { label: serialized.text.value }),
+  };
 }

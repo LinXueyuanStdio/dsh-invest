@@ -816,6 +816,34 @@ describe('恢复 workspace:文档里的市场优先', () => {
     view.unmount();
   });
 
+  it('根文档与 workspace 快照里的画线在挂载时都铺回画布', async () => {
+    const document = documentWith('BINANCE:BTCUSDT', {
+      workspace: {
+        version: 1,
+        activeCellId: 'c1',
+        charts: [{
+          id: 'c1',
+          symbol: 'BINANCE:BTCUSDT',
+          timeframe: '60',
+          drawings: {
+            version: 1,
+            drawings: [{ id: 'dw_ws', type: 'hline', anchors: [{ time: 2, price: 3 }], style: { lineColor: '#787b86' } }],
+          },
+        }],
+      },
+      drawings: [{ id: 'dw_root', type: 'hline', points: [{ time: 1, price: 2 }] }],
+    });
+    mountTestShell([okDocument(document)]);
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+
+    expect(controller().getState().drawings).toEqual([
+      { id: 'dw_ws', type: 'hline', points: [{ time: 2, price: 3 }], style: { color: '#787b86' } },
+      { id: 'dw_root', type: 'hline', points: [{ time: 1, price: 2 }] },
+    ]);
+    view.unmount();
+  });
+
   it('没有 activeCellId 时盖到第一格;形状不认识时原样返回', async () => {
     const document = documentWith('COINBASE:BTC-USD', {
       workspace: {
@@ -879,8 +907,24 @@ describe('display 动作:后台做完,前端跟上', () => {
     view.unmount();
   });
 
-  it('同一条指标重复通知不会画两遍', async () => {
+  it('display 通知把宿主写入的画线铺回画布', async () => {
     let served = DEFAULT_CHART_DOCUMENT;
+    mountTestShell([], undefined, undefined, [], false, () => okDocument(served));
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+
+    served = {
+      ...DEFAULT_CHART_DOCUMENT,
+      drawings: [{ id: 'dw_host', type: 'trendline', points: [{ time: 1, price: 2 }] }],
+    };
+    await deliverDisplay('chart.add_drawing');
+
+    expect(controller().calls.setDrawings.at(-1)).toEqual(served.drawings);
+    expect(controller().getState().drawings).toEqual(served.drawings);
+    view.unmount();
+  });
+
+  it('同一条指标重复通知不会画两遍', async () => {    let served = DEFAULT_CHART_DOCUMENT;
     mountTestShell([], undefined, undefined, [], false, () => okDocument(served));
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();

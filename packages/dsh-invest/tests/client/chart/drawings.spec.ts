@@ -125,6 +125,24 @@ describe('画线同步', () => {
     expect(sync.pending()).toBe(false);
   });
 
+  it('adopt:换画布、丢掉未提交的本地改动,下一次提交用新 revision 锚', async () => {
+    const { sync, commit, controller, read } = setup();
+    sync.start();
+    controller.emitDrawings([drawing('local')]);
+    expect(sync.pending()).toBe(true);
+
+    const adopted = [drawing('remote')];
+    sync.adopt(adopted, 9);
+    expect(sync.pending()).toBe(false);
+    expect(controller.calls.setDrawings.at(-1)).toEqual(adopted);
+
+    controller.emitDrawings([drawing('after')]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(commit.mock.calls[0]?.[1]).toBe(9);
+    expect(read).not.toHaveBeenCalled();
+  });
+
   it('start 幂等:重复 start 不会订两遍(否则一次变化提交两次)', async () => {
     const { sync, commit, controller } = setup();
     sync.start();
