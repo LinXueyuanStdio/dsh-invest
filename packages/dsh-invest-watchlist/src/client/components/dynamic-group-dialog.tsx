@@ -1,17 +1,21 @@
 /**
  * 新建动态分组弹窗。
  *
- * 用户输入自然语言问句、选择数据源/宿主模型、是否自动更新与周期。候选池来自
- * 所选数据源的目录 + 核心 quotes；不在候选池里的标的不会被写入。创建与「给已
- * 有分组重新选源」共用这一个弹窗：后者走 run，把新选源写回同一个分组。
+ * 用户输入自然语言问句、选择数据源/宿主模型、是否自动更新与周期。候选池由
+ * host 从标的目录 + 报价服务构建（`/dynamic/candidates`），浏览器只拿它展示
+ * 计数；创建/刷新时 host 会用自己的那一份，不信任浏览器提交的标的。
+ * 创建与「给已有分组重新选源」共用这一个弹窗：后者走 run，把新选源写回同一个分组。
  *
  * @module dsh-invest-watchlist/client/components/dynamic-group-dialog
  */
 
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
-import type { WatchlistApi } from '../api.ts';
-import type { DynamicApi, DynamicCandidateInput, DynamicModelInfo } from '../dynamic.ts';
-import { loadDynamicCandidates } from '../candidates.ts';
+import type {
+  DynamicApi,
+  DynamicCandidateInput,
+  DynamicCandidateSourceReport,
+  DynamicModelInfo,
+} from '../dynamic.ts';
 import type { DynamicSourceInfo } from '../../shared/dynamic.ts';
 import { flattenLabel } from '../dynamic.ts';
 import { DEFAULT_LOCALE, type Translate } from '../i18n.ts';
@@ -20,9 +24,7 @@ export interface DynamicGroupDialogProps {
   readonly t: Translate;
   /** 当前语言:源的 label 是双语的,只在渲染时按它折平。 */
   readonly locale?: string;
-  readonly api: WatchlistApi;
   readonly dynamicApi: DynamicApi;
-  readonly scope: 'workspace' | 'global';
   /**
    * 已存在的动态分组。有它就编辑并重新运行这一组（run），没有就新建（create）。
    * 历史分组可能没有 `sources`；那正是用户需要在这里重新选源的场景。
@@ -67,6 +69,7 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
   const [models, setModels] = useState<readonly DynamicModelInfo[]>([]);
   const [modelKey, setModelKey] = useState('');
   const [candidates, setCandidates] = useState<readonly DynamicCandidateInput[]>([]);
+  const [sourceReports, setSourceReports] = useState<readonly DynamicCandidateSourceReport[]>([]);
   const [modelLoading, setModelLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [phase, setPhase] = useState<'idle' | 'loading' | 'generating' | 'done'>('idle');
@@ -138,8 +141,9 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
       label: labelOf(availableSources.find((source) => source.id === id)) || id,
       type: sourceType(availableSources.find((source) => source.id === id)),
       count: counts.get(id) ?? 0,
+      truncated: sourceReports.find((report) => report.id === id)?.truncated === true,
     }));
-  }, [availableSources, candidates, sources, locale]);
+  }, [availableSources, candidates, sources, sourceReports, locale]);
 
   const grouped = useMemo(() => {
     const map = new Map<string, DynamicModelInfo[]>();
@@ -161,13 +165,19 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
     setPhase('loading');
     setError(undefined);
     try {
-      const list = await loadDynamicCandidates(props.api, props.scope, sources);
-      if (list.length === 0) {
+      const pool = await props.dynamicApi.candidates({ sources });
+      if (!pool.ok) {
         setPhase('idle');
-        setError(t('dynamic.candidatesFailed'));
+        setError(pool.message);
         return;
       }
-      setCandidates(list);
+      setCandidates(pool.pool.candidates);
+      setSourceReports(pool.pool.sources);
+      if (pool.pool.candidates.length === 0) {
+        setPhase('idle');
+        setError(t(pool.pool.warming ? 'dynamic.catalogWarming' : 'dynamic.candidatesFailed'));
+        return;
+      }
       setPhase('generating');
       const typedName = name.trim();
       const input = {
@@ -178,7 +188,6 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
         sources,
         autoRefresh,
         intervalSec,
-        candidates: list,
       };
       const result = props.group === undefined
         ? await props.dynamicApi.create(input)
@@ -324,7 +333,9 @@ export function DynamicGroupDialog(props: DynamicGroupDialogProps): ReactElement
         </p>
         {candidates.length === 0 ? null : (
           <p className="dsh-invest-watchlist-dynamic-source-counts" data-testid="dynamic-source-counts">
-            {sourceCounts.map((one) => `${one.label} ${one.type} ${one.count}`.replace(/\s+/g, ' ').trim()).join(' · ')}
+            {sourceCounts.map((one) =>
+              `${one.label} ${one.type} ${one.count}${one.truncated ? '+' : ''}`.replace(/\s+/g, ' ').trim(),
+            ).join(' · ')}
           </p>
         )}
         {error === undefined ? null : <p className="dsh-invest-watchlist-dynamic-error" role="alert">{error}</p>}

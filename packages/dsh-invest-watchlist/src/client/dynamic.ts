@@ -1,8 +1,8 @@
 /**
  * 动态分组客户端 API。
  *
- * 模型列表/选股都在 host（`ctx.llm`）；浏览器只发 prompt、模型和真实候选池。
- * 候选池由客户端从 provider 目录 + 核心 quotes 读，服务端只接受池里出现过的 id。
+ * 模型列表、候选池与选股都在 host（`ctx.llm` + 标的目录 + 报价服务）；浏览器
+ * 只发 prompt、模型与数据源，宿主自己构建候选池并只接受池里出现过的 id。
  *
  * @module dsh-invest-watchlist/client/dynamic
  */
@@ -40,6 +40,27 @@ export interface DynamicCandidateInput {
   readonly amount?: number;
 }
 
+/** 一个源在候选池里的读数。 */
+export interface DynamicCandidateSourceReport {
+  readonly id: string;
+  readonly rows: number;
+  readonly quoted: number;
+  readonly truncated: boolean;
+}
+
+/** 一次候选池构建的结果。 */
+export interface DynamicCandidatePool {
+  readonly candidates: readonly DynamicCandidateInput[];
+  readonly sources: readonly DynamicCandidateSourceReport[];
+  /** 目录还在建：这次没有数据，稍后重试。 */
+  readonly warming: boolean;
+}
+
+export interface DynamicCandidateRequest {
+  readonly sources: readonly string[];
+  readonly limit?: number;
+}
+
 export interface DynamicRunInput {
   readonly name?: string;
   readonly prompt: string;
@@ -49,7 +70,6 @@ export interface DynamicRunInput {
   readonly autoRefresh: boolean;
   readonly intervalSec: number;
   readonly groupId?: string;
-  readonly candidates: readonly DynamicCandidateInput[];
 }
 
 export interface DynamicApi {
@@ -59,6 +79,9 @@ export interface DynamicApi {
     models: DynamicModelInfo[];
     default?: { provider: string; id: string };
   } | { ok: false; message: string }>;
+  candidates(input: DynamicCandidateRequest): Promise<
+    { ok: true; pool: DynamicCandidatePool } | { ok: false; message: string }
+  >;
   create(input: DynamicRunInput): Promise<{ ok: true; groupId: string } | { ok: false; message: string }>;
   run(input: DynamicRunInput): Promise<{ ok: true; groupId: string } | { ok: false; message: string }>;
 }
@@ -67,6 +90,8 @@ interface Options {
   readonly fetcher: FetchLike;
   readonly sessionId?: () => string | undefined;
   readonly basePath?: string;
+  /** `global` 时所有请求带 `?scope=global`；缺省按会话工作区。 */
+  readonly scope?: 'workspace' | 'global';
 }
 
 /**
@@ -114,7 +139,8 @@ export function createDynamicApi(options: Options): DynamicApi {
     { ok: true; payload: unknown } | { ok: false; message: string }
   > => {
     try {
-      const response = await options.fetcher(`${base}${path}`, init);
+      const suffix = options.scope === 'global' ? '?scope=global' : '';
+      const response = await options.fetcher(`${base}${path}${suffix}`, init);
       let payload: unknown;
       try { payload = await response.json(); } catch { payload = undefined; }
       if (response.ok) return { ok: true, payload };
@@ -123,7 +149,7 @@ export function createDynamicApi(options: Options): DynamicApi {
       return { ok: false, message: String(error) };
     }
   };
-  const post = async (path: string, input: DynamicRunInput) => send(path, {
+  const post = async (path: string, input: unknown) => send(path, {
     method: 'POST',
     headers: headers({ 'content-type': 'application/json' }),
     body: JSON.stringify(input),
@@ -132,6 +158,16 @@ export function createDynamicApi(options: Options): DynamicApi {
     if (typeof payload !== 'object' || payload === null) return undefined;
     const id = (payload as { groupId?: unknown }).groupId;
     return typeof id === 'string' ? id : undefined;
+  };
+  const poolOf = (payload: unknown): DynamicCandidatePool | undefined => {
+    if (typeof payload !== 'object' || payload === null) return undefined;
+    const record = payload as Record<string, unknown>;
+    if (!Array.isArray(record['candidates']) || !Array.isArray(record['sources'])) return undefined;
+    return {
+      candidates: record['candidates'] as DynamicCandidateInput[],
+      sources: record['sources'] as DynamicCandidateSourceReport[],
+      warming: record['warming'] === true,
+    };
   };
   return {
     async sources() {
@@ -177,6 +213,14 @@ export function createDynamicApi(options: Options): DynamicApi {
           : {}),
       };
     },
+    async candidates(input) {
+      const result = await post('/candidates', input);
+      if (!result.ok) return result;
+      const pool = poolOf(result.payload);
+      return pool === undefined
+        ? { ok: false, message: '候选池形状不对' }
+        : { ok: true, pool };
+    },
     async create(input) {
       const result = await post('/create', input);
       if (!result.ok) return result;
@@ -193,10 +237,7 @@ export function createDynamicApi(options: Options): DynamicApi {
 }
 
 /** 把动态定义转成 run 入参（groupId 由调用方补）。 */
-export function inputFromDynamic(
-  group: WatchlistDynamicGroup,
-  candidates: readonly DynamicCandidateInput[],
-): DynamicRunInput {
+export function inputFromDynamic(group: WatchlistDynamicGroup): DynamicRunInput {
   return {
     prompt: group.prompt,
     provider: group.provider,
@@ -204,6 +245,5 @@ export function inputFromDynamic(
     sources: normalizeDynamicSources(group.sources ?? []),
     autoRefresh: group.autoRefresh,
     intervalSec: group.intervalSec,
-    candidates,
   };
 }

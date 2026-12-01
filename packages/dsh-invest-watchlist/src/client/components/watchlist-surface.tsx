@@ -205,7 +205,6 @@ import { AddSymbolDialog } from './add-symbol-dialog.tsx';
 import { DynamicGroupDialog } from './dynamic-group-dialog.tsx';
 import { GroupManager } from './group-manager.tsx';
 import { createDynamicApi, inputFromDynamic } from '../dynamic.ts';
-import { loadDynamicCandidates } from '../candidates.ts';
 import { ContextMenu } from './context-menu.tsx';
 import {
   createRowActions,
@@ -894,7 +893,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   const dynamicApi = useMemo(() => createDynamicApi({
     fetcher: browserFetch,
     sessionId: () => props.sessionId,
-  }), [props.sessionId]);
+    scope: props.scope.kind === 'global' ? 'global' : 'workspace',
+  }), [props.sessionId, props.scope.kind]);
   /*
    * 数据源投影:资产类别、市场类型、加标的弹窗的源列表都从这里来。读不到就是
    * 空列表(界面显示空态),绝不用客户端常量补一个默认交易所。
@@ -1163,8 +1163,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   }, [activeGroup, document, dynamicEditing, dynamicOpen]);
 
   /**
-   * 跑一次指定动态分组。候选池每次都重新读真实行情；模型只从候选池里选，
-   * 服务端再校验一次。auto 与手动共用这一条路径。
+   * 跑一次指定动态分组。候选池由 host 从标的目录 + 报价服务构建；浏览器只发
+   * 分组定义。auto 与手动共用这一条路径。
    */
   const runGroupDynamic = useCallback(async (group: WatchlistGroup | undefined): Promise<void> => {
     const dynamic = group?.dynamic;
@@ -1177,17 +1177,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     setDynamicBusy(true);
     setDynamicError(undefined);
     try {
-      const candidates = await loadDynamicCandidates(
-        api,
-        props.scope.kind === 'global' ? 'global' : 'workspace',
-        selected,
-      );
-      if (candidates.length === 0) {
-        setDynamicError(t('dynamic.candidatesFailed'));
-        return;
-      }
       const result = await dynamicApi.run({
-        ...inputFromDynamic(dynamic, candidates),
+        ...inputFromDynamic(dynamic),
         groupId: group.id,
       });
       if (!result.ok) setDynamicError(result.message);
@@ -1195,7 +1186,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     } finally {
       setDynamicBusy(false);
     }
-  }, [api, dynamicApi, dynamicBusy, props.scope.kind, store, t]);
+  }, [dynamicApi, dynamicBusy, store, t]);
 
   /** 当前分组的刷新按钮。 */
   const refreshDynamic = useCallback(async (): Promise<void> => {
@@ -3025,9 +3016,7 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     ? createPortal(createElement(DynamicGroupDialog, {
       t,
       locale,
-      api,
       dynamicApi,
-      scope: props.scope.kind === 'global' ? 'global' : 'workspace',
       ...(dynamicEditGroup === undefined ? {} : { group: dynamicEditGroup }),
       onCreated: (id) => {
         setDynamicOpen(false);

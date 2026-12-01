@@ -3,10 +3,11 @@
  *
  * host 半只做三件事：
  *  1. 列宿主已注册的模型（`ctx.llm`）；
- *  2. 用请求里的**真实候选池**（客户端从 provider 目录/行情取）让模型挑；
+ *  2. 从标的目录 + 报价服务构建**真实候选池**，让模型挑；
  *  3. 把挑中的 instrument 写回 `watchlist.json` 的同一个 group。
  *
- * 模型不能凭空创造标的：服务端只接受 candidates 里出现过的 instrumentId/code。
+ * 模型不能凭空创造标的：服务端只接受候选池里出现过的 instrumentId/code。候选池
+ * 在 host 侧构建（`/dynamic/candidates` 只给弹窗看计数，`create|run` 内部用同一份）。
  * 自动更新由客户端在可见时调度（host 没有常驻 scheduler）。
  *
  * @module dsh-invest-watchlist/host/dynamic
@@ -29,11 +30,29 @@ export const DYNAMIC_PREFIX = '/dsh-invest-watchlist';
 /** 请求体上限（候选池远小于它）。 */
 export const DYNAMIC_BODY_LIMIT = 1024 * 1024;
 
-/** 候选池上限：给模型足够选择，又不把上下文打爆。 */
-export const DYNAMIC_CANDIDATE_LIMIT = 400;
+/** 候选池上限：一次选股最多把这么多标的交给模型/规则。 */
+export const DYNAMIC_POOL_LIMIT = 1_000;
+
+/** 模型 prompt 里的候选行上限（再多只是噪声）。 */
+export const DYNAMIC_PROMPT_LIMIT = 600;
 
 /** 一次最多写入的标的数。 */
 export const DYNAMIC_SELECTION_LIMIT = 60;
+
+/**
+ * 没有批量报价切面的源，逐只读 bar 的预算。
+ *
+ * 目录本身可以全量读（本地 SQLite）；这里限制的是**报价**：没有 quote 切面时
+ * 每个标的一次请求，全市场会把上游打穿。有 quote 切面的源按目录全量走，
+ * 不受这个数限制。
+ */
+export const PER_INSTRUMENT_QUOTE_LIMIT = 600;
+
+/** 一个源参与报价的目录行上限；防病态目录，不参与日常裁剪。 */
+export const CATALOG_ROWS_MAX = 5_000;
+
+/** 一次 `getQuotes` 的批量上限（核心 quoteBatch 是 500）。 */
+export const QUOTE_BATCH = 500;
 
 /** 模型信息。 */
 export interface DynamicModelInfo {
@@ -61,6 +80,63 @@ export interface DynamicCandidate {
   readonly price?: number;
   readonly pct?: number;
   readonly amount?: number;
+}
+
+/** 目录行（`ctx.investMarket.catalog()` 的结构类型）。 */
+export interface CatalogRowLike {
+  readonly ticker: string;
+  readonly market?: string;
+  readonly name?: string;
+  readonly description?: string;
+  readonly base?: string;
+  readonly quote?: string;
+  readonly status?: string;
+  readonly assetClass?: string;
+  readonly type?: string;
+}
+
+/** 目录读面。 */
+export interface CatalogLike {
+  rowsForVenue(venue: string): Promise<
+    { readonly rows: readonly CatalogRowLike[]; readonly asOf: number } | undefined
+  >;
+  warm(venues: readonly string[]): void;
+}
+
+/** 一个源在候选池里的读数。 */
+export interface CandidateSourceReport {
+  readonly id: string;
+  /** 目录里这个源的总行数（下市行也算）。 */
+  readonly rows: number;
+  /** 真正拿到行情的行数。 */
+  readonly quoted: number;
+  /** 目录行被报价预算截断时为 true。 */
+  readonly truncated: boolean;
+}
+
+/** 一次候选池构建的结果。 */
+export interface CandidateBuild {
+  readonly candidates: readonly DynamicCandidate[];
+  readonly sources: readonly CandidateSourceReport[];
+  /** 目录还在建：这次没有数据，稍后重试。 */
+  readonly warming: boolean;
+}
+
+/** 候选池请求。 */
+export interface CandidateRequest {
+  readonly sources: readonly string[];
+  readonly limit?: number;
+}
+
+/** 候选池构建失败（可映射成路由错误码）。 */
+export class DynamicCandidatesError extends Error {
+  constructor(
+    readonly code: 'catalog-unavailable' | 'catalog-warming' | 'quote-unavailable',
+    message: string,
+  ) {
+    super(message);
+    this.name = 'DynamicCandidatesError';
+  }
 }
 
 /** 创建/运行请求。 */
@@ -101,6 +177,10 @@ export interface DynamicHostDeps {
   readonly sources: SourcesLike;
   readonly sessions?: SessionsLike;
   readonly defaultModel?: { readonly provider: string; readonly model: string };
+  /** 标的目录读面；目录服务晚于 `investMarket` 就绪，所以是 getter。 */
+  readonly catalog?: () => CatalogLike | undefined;
+  /** 这个 venue 有没有批量报价切面；缺省按逐只读 bar 处理。 */
+  readonly quoteBatch?: (venue: string) => boolean;
   readonly warn?: (message: string) => void;
 }
 
@@ -231,10 +311,13 @@ function normalizeInput(raw: unknown, allowed: readonly string[]): { input: Dyna
   if (!Number.isFinite(intervalSec) || intervalSec < 60 || intervalSec > 30 * 86_400) {
     return { error: 'intervalSec 必须在 60 秒到 30 天之间' };
   }
-  if (!Array.isArray(body.candidates)) return { error: 'candidates 必须是数组' };
+  if (body.candidates !== undefined && !Array.isArray(body.candidates)) {
+    return { error: 'candidates 必须是数组' };
+  }
   /** 同一个 instrumentId 只接受一次；规则模式不会再落成两条同 id 的 membership。 */
   const seen = new Set<string>();
-  const candidates = body.candidates.flatMap((entry): DynamicCandidate[] => {
+  const candidates = (Array.isArray(body.candidates) ? body.candidates : [])
+    .flatMap((entry): DynamicCandidate[] => {
     if (typeof entry !== 'object' || entry === null) return [];
     const item = entry as Record<string, unknown>;
     const instrumentId = textOf(item.instrumentId) ?? '';
@@ -264,8 +347,7 @@ function normalizeInput(raw: unknown, allowed: readonly string[]): { input: Dyna
       ...(typeof item.pct === 'number' && Number.isFinite(item.pct) ? { pct: item.pct } : {}),
       ...(typeof item.amount === 'number' && Number.isFinite(item.amount) ? { amount: item.amount } : {}),
     }];
-  }).slice(0, DYNAMIC_CANDIDATE_LIMIT);
-  if (candidates.length === 0) return { error: 'candidates 不能为空' };
+  }).slice(0, DYNAMIC_POOL_LIMIT);
   const name = typeof body.name === 'string' ? body.name.trim() : '';
   const groupId = typeof body.groupId === 'string' ? body.groupId.trim() : undefined;
   return {
@@ -365,7 +447,7 @@ export async function runSelection(
   name?: string;
   rationale?: string;
 }> {
-  const rows = input.candidates.slice(0, 600).map((candidate) => ({
+  const rows = input.candidates.slice(0, DYNAMIC_PROMPT_LIMIT).map((candidate) => ({
     id: candidate.instrumentId,
     code: candidate.code,
     name: candidate.name,
@@ -496,6 +578,125 @@ export function dynamicGroup(
   };
 }
 
+/** 按核心 `quoteBatch` 上限切块。 */
+function chunks<T>(items: readonly T[], size: number): T[][] {
+  const result: T[][] = [];
+  for (let index = 0; index < items.length; index += size) result.push(items.slice(index, index + size));
+  return result;
+}
+
+/**
+ * 从标的目录 + 真实行情构建候选池（host 侧）。
+ *
+ * 目录是本地 SQLite，按 venue 全量读；报价才是有成本的那一步：
+ *  - 有批量报价切面的源：全量参与，按成交额取前 {@link DYNAMIC_POOL_LIMIT}；
+ *  - 没有批量面的源：最多报价 {@link PER_INSTRUMENT_QUOTE_LIMIT} 行，其余标
+ *    `truncated`，不假装自己看过全市场。
+ *
+ * 目录还没建好（所有选中源都零行）时排一次后台刷新并返回 `warming`；调用方
+ * 不要把它当成「这个市场没有标的」。
+ * @param deps - 宿主依赖。
+ * @param scope - workspace/global。
+ * @param request - 源与结果上限。
+ * @returns 候选与每个源的读数。
+ */
+export async function buildCandidates(
+  deps: DynamicHostDeps,
+  scope: WatchlistScope,
+  request: CandidateRequest,
+): Promise<CandidateBuild> {
+  const catalog = deps.catalog?.();
+  if (catalog === undefined) {
+    throw new DynamicCandidatesError('catalog-unavailable', '这个宿主没有标的目录');
+  }
+  const sources = [...new Set(request.sources.map((one) => one.trim()).filter((one) => one !== ''))];
+  if (sources.length === 0) {
+    throw new DynamicCandidatesError('catalog-unavailable', '没有选择数据源');
+  }
+  const reports: CandidateSourceReport[] = [];
+  const rowsById = new Map<string, { readonly source: string; readonly row: CatalogRowLike }>();
+  let missing = 0;
+  for (const source of sources) {
+    let rows: readonly CatalogRowLike[] | undefined;
+    try {
+      rows = (await catalog.rowsForVenue(source))?.rows;
+    } catch (error) {
+      deps.warn?.(`目录读取失败(${source}):${error instanceof Error ? error.message : String(error)}`);
+      rows = undefined;
+    }
+    if (rows === undefined || rows.length === 0) {
+      reports.push({ id: source, rows: 0, quoted: 0, truncated: false });
+      missing += 1;
+      continue;
+    }
+    const batch = deps.quoteBatch?.(source) === true;
+    const cap = batch ? CATALOG_ROWS_MAX : PER_INSTRUMENT_QUOTE_LIMIT;
+    const kept = rows.filter((row) => row.status !== 'delisted');
+    const truncated = kept.length > cap;
+    const visible = truncated ? kept.slice(0, cap) : kept;
+    reports.push({ id: source, rows: rows.length, quoted: 0, truncated });
+    for (const row of visible) {
+      const ticker = row.ticker.trim();
+      if (ticker === '') continue;
+      const id = `${source}:${ticker}`;
+      if (!rowsById.has(id)) rowsById.set(id, { source, row });
+    }
+  }
+  if (missing === sources.length) {
+    catalog.warm(sources);
+    return { candidates: [], sources: reports, warming: true };
+  }
+  const quotes = new Map<string, { readonly name?: string; readonly price: number; readonly pct: number; readonly amount?: number }>();
+  let quoteError: string | undefined;
+  for (const batch of chunks([...rowsById.keys()], QUOTE_BATCH)) {
+    const result = await deps.service.getQuotes(scope, batch as never);
+    if (!result.ok) {
+      quoteError = result.message ?? result.code;
+      continue;
+    }
+    for (const quote of result.quotes) {
+      quotes.set(String(quote.instrumentId), {
+        ...(quote.name === undefined ? {} : { name: quote.name }),
+        price: quote.price,
+        pct: quote.pct,
+        ...(quote.amount === undefined ? {} : { amount: quote.amount }),
+      });
+    }
+  }
+  const quotedBySource = new Map<string, number>();
+  const candidates: DynamicCandidate[] = [];
+  for (const [id, { source, row }] of rowsById) {
+    const quote = quotes.get(id);
+    if (quote === undefined) continue;
+    quotedBySource.set(source, (quotedBySource.get(source) ?? 0) + 1);
+    const ticker = row.ticker.trim();
+    candidates.push({
+      instrumentId: id,
+      provider: source,
+      ...(row.market === undefined ? {} : { market: row.market }),
+      code: ticker,
+      name: quote.name ?? row.name ?? row.description ?? row.base ?? ticker,
+      ...(row.base === undefined ? {} : { base: row.base }),
+      ...(row.quote === undefined ? {} : { quote: row.quote }),
+      status: row.status ?? 'unknown',
+      ...(row.assetClass === undefined ? {} : { assetClass: row.assetClass }),
+      ...(row.type === undefined ? {} : { type: row.type }),
+      price: quote.price,
+      pct: quote.pct,
+      ...(quote.amount === undefined ? {} : { amount: quote.amount }),
+    });
+  }
+  if (candidates.length === 0) {
+    throw new DynamicCandidatesError('quote-unavailable', quoteError ?? '候选池没有可用行情');
+  }
+  const limit = Math.min(DYNAMIC_POOL_LIMIT, Math.max(1, Math.trunc(request.limit ?? DYNAMIC_POOL_LIMIT)));
+  return {
+    candidates: candidates.sort((a, b) => (b.amount ?? 0) - (a.amount ?? 0)).slice(0, limit),
+    sources: reports.map((report) => ({ ...report, quoted: quotedBySource.get(report.id) ?? 0 })),
+    warming: false,
+  };
+}
+
 /** 运行一次并写回 group。 */
 export async function runDynamic(
   deps: DynamicHostDeps,
@@ -538,6 +739,12 @@ export async function runDynamic(
     },
   };
   try {
+    const candidates = input.candidates.length > 0
+      ? input.candidates
+      : (await buildCandidates(deps, scope, { sources: input.sources ?? [] })).candidates;
+    if (candidates.length === 0) {
+      throw new DynamicCandidatesError('catalog-warming', '标的目录正在建立，请稍后重试');
+    }
     const storedMode = existing?.dynamic?.mode;
     const effectivePrompt = existing?.dynamic?.screenPrompt ?? input.prompt;
     let selection: Awaited<ReturnType<typeof runSelection>>;
@@ -546,20 +753,20 @@ export async function runDynamic(
       if (filter !== undefined && filter.trim() !== '') {
         selection = {
           mode: 'rules',
-          instruments: filterCandidates(filter, input.candidates).map((candidate) => candidate.instrumentId),
+          instruments: filterCandidates(filter, candidates).map((candidate) => candidate.instrumentId),
           filter,
           rationale: existing?.dynamic?.rationale,
         };
       } else {
         if (deps.llm === undefined) throw new Error('宿主没有可用的 llm 服务');
-        selection = await runSelection(deps.llm, { ...input, prompt: effectivePrompt }, 'rules');
+        selection = await runSelection(deps.llm, { ...input, candidates, prompt: effectivePrompt }, 'rules');
       }
     } else {
       if (deps.llm === undefined) throw new Error('宿主没有可用的 llm 服务');
       // 创建时由模型决定 mode;已有 model 分组强制继续 model。
       selection = await runSelection(
         deps.llm,
-        { ...input, prompt: effectivePrompt },
+        { ...input, candidates, prompt: effectivePrompt },
         storedMode === 'model' ? 'model' : undefined,
       );
     }
@@ -580,8 +787,12 @@ export async function runDynamic(
         ...(selection.rationale === undefined ? {} : { rationale: selection.rationale }),
       },
     };
-    const providerById = new Map(input.candidates.flatMap((candidate) =>
+    const providerById = new Map(candidates.flatMap((candidate) =>
       candidate.provider === undefined ? [] : [[candidate.instrumentId, candidate.provider] as const]));
+    const tickerById = new Map(candidates.flatMap((candidate) =>
+      candidate.code === undefined ? [] : [[candidate.instrumentId, candidate.code] as const]));
+    const marketById = new Map(candidates.flatMap((candidate) =>
+      candidate.market === undefined ? [] : [[candidate.instrumentId, candidate.market] as const]));
     let baseDocument = document;
     let baseRevision = document.revision;
     for (let attempt = 0; ; attempt += 1) {
@@ -589,10 +800,6 @@ export async function runDynamic(
       const groups = existing === undefined
         ? [...baseDocument.groups, completed]
         : baseDocument.groups.map((group) => group.id === groupId ? completed : group);
-      const tickerById = new Map(input.candidates.flatMap((candidate) =>
-        candidate.code === undefined ? [] : [[candidate.instrumentId, candidate.code] as const]));
-      const marketById = new Map(input.candidates.flatMap((candidate) =>
-        candidate.market === undefined ? [] : [[candidate.instrumentId, candidate.market] as const]));
       const items = replaceGroupItems(baseDocument, groupId, selection.instruments, Date.now(), providerById, tickerById, marketById);
       const commit = await deps.service.commit(scope, [{
         kind: 'patch',
@@ -641,6 +848,42 @@ export function dynamicSources(sources: SourcesLike): DynamicSourceInfo[] {
     }));
 }
 
+/** 校验候选池请求。 */
+function normalizeCandidateRequest(
+  raw: unknown,
+  allowed: readonly string[],
+): { request: CandidateRequest } | { error: string } {
+  if (typeof raw !== 'object' || raw === null) return { error: '请求体必须是对象' };
+  const body = raw as Record<string, unknown>;
+  if (!Array.isArray(body.sources) || body.sources.length === 0 || body.sources.length > 8) {
+    return { error: 'sources 必须是 1..8 个数据源' };
+  }
+  if (body.sources.some((one) => typeof one !== 'string' || !allowed.includes(one))) {
+    return { error: 'sources 包含未注册或不支持动态选股的数据源' };
+  }
+  const limit = typeof body.limit === 'number' && Number.isFinite(body.limit)
+    ? Math.floor(body.limit)
+    : undefined;
+  if (limit !== undefined && (limit < 1 || limit > DYNAMIC_POOL_LIMIT)) {
+    return { error: `limit 必须在 1..${String(DYNAMIC_POOL_LIMIT)}` };
+  }
+  return {
+    request: {
+      sources: [...new Set(body.sources as string[])],
+      ...(limit === undefined ? {} : { limit }),
+    },
+  };
+}
+
+/** 候选池/选股失败的统一错误面。 */
+function sendDynamicError(res: DynamicResponseLike, error: unknown): void {
+  if (error instanceof DynamicCandidatesError) {
+    send(res, 503, { code: error.code, message: error.message });
+    return;
+  }
+  send(res, 502, { code: 'dynamic-failed', message: error instanceof Error ? error.message : String(error) });
+}
+
 /** 路由处理。 */
 export async function handleDynamicRoute(
   req: DynamicRequestLike,
@@ -669,25 +912,38 @@ export async function handleDynamicRoute(
     });
     return true;
   }
-  if (route !== 'create' && route !== 'run') { send(res, 404, { code: 'not-found' }); return true; }
+  if (route !== 'candidates' && route !== 'create' && route !== 'run') {
+    send(res, 404, { code: 'not-found' });
+    return true;
+  }
   if (method !== 'POST') { send(res, 405, { code: 'method-not-allowed' }); return true; }
   const text = await readBody(req);
   if (text === undefined) { send(res, 413, { code: 'too-large' }); return true; }
   let raw: unknown;
   try { raw = JSON.parse(text); } catch { send(res, 400, { code: 'bad-json' }); return true; }
   const allowed = dynamicSources(deps.sources).map((source) => source.id);
-  const parsed = normalizeInput(raw, allowed);
-  if ('error' in parsed) { send(res, 400, { code: 'bad-args', message: parsed.error }); return true; }
   let scope: WatchlistScope;
   try { scope = scopeFor(req, deps.sessions); } catch (error) {
     send(res, 400, { code: 'bad-scope', message: error instanceof Error ? error.message : String(error) });
     return true;
   }
+  if (route === 'candidates') {
+    const parsed = normalizeCandidateRequest(raw, allowed);
+    if ('error' in parsed) { send(res, 400, { code: 'bad-args', message: parsed.error }); return true; }
+    try {
+      send(res, 200, await buildCandidates(deps, scope, parsed.request));
+    } catch (error) {
+      sendDynamicError(res, error);
+    }
+    return true;
+  }
+  const parsed = normalizeInput(raw, allowed);
+  if ('error' in parsed) { send(res, 400, { code: 'bad-args', message: parsed.error }); return true; }
   try {
     const result = await runDynamic(deps, scope, parsed.input, route === 'run' ? parsed.input.groupId : undefined);
     send(res, 200, result);
   } catch (error) {
-    send(res, 502, { code: 'dynamic-failed', message: error instanceof Error ? error.message : String(error) });
+    sendDynamicError(res, error);
   }
   return true;
 }
