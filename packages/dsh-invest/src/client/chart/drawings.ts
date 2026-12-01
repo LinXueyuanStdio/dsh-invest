@@ -47,6 +47,12 @@ export interface DrawingSync {
   stop(): void;
   /** 立刻提交当前未保存的画线;没有变化时是空操作。 */
   flush(): Promise<void>;
+  /**
+   * 接受宿主侧写入的一份新快照:换画布、把 revision 锚移到它,并丢掉还没提交的
+   * 本地改动。远程写入与本地编辑撞在一起时以远程为准 —— 否则下一次本地提交会拿
+   * 旧数组把它覆盖掉。
+   */
+  adopt(drawings: readonly Drawing[], revision: number): void;
   /** 是否有还没交给提交的变化。 */
   pending(): boolean;
   /** 最近一次成功读/写得到的 revision;还没读过时 undefined。 */
@@ -163,6 +169,16 @@ export function createDrawingSync(deps: DrawingSyncDeps): DrawingSync {
       latest = undefined;
       queued = queued.then(() => commit(drawings));
       return queued;
+    },
+
+    adopt(drawings, revision) {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      latest = undefined;
+      cachedRevision = revision;
+      deps.controller.setDrawings([...drawings]);
     },
 
     pending: () => latest !== undefined,

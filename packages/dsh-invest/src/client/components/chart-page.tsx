@@ -39,13 +39,14 @@ import {
   OPEN_TRADING_SETTINGS_EVENT,
   type DshInvestExtensions,
 } from '../chart/extensions.ts';
-import type { ScriptingEngine } from '@luxalgo/vela';
+import type { ScriptingEngine, SerializedDrawing } from '@luxalgo/vela';
 import {
   DEFAULT_CHART_DOCUMENT,
   DEFAULT_CHART_STUDIES,
   DEFAULT_TIMEFRAME_FAVORITES,
   type ChartDocument,
   type ChartInstrument,
+  type Drawing,
   type Study,
 } from '../../shared/document.ts';
 import { parseInstrumentRef, symbolOfInstrument } from '../../shared/invest/identity.ts';
@@ -168,6 +169,58 @@ function withDocumentMarket(workspace: unknown, instrument: ChartInstrument, tim
   if (typeof cell !== 'object' || cell === null) return workspace;
   charts[index] = { ...(cell as Record<string, unknown>), symbol: symbolOfInstrument(instrument), timeframe };
   return { ...record, charts };
+}
+
+/**
+ * 根文档画线并到画布现有画线上:同 id 以根文档为准,画布上多出来的保留。
+ *
+ * 挂载时 Vela 的 workspace 状态不恢复 `drawings`(它只在保存时被快照),所以根文档
+ * 是画线唯一的恢复来源;这里做合并而不是整体替换,避免把只在画布上存在的画线抹掉。
+ * @param current - 画布现有画线。
+ * @param rootDrawings - 根文档画线。
+ * @returns 合并结果。
+ */
+function mergeDrawings(current: readonly Drawing[], rootDrawings: readonly Drawing[]): Drawing[] {
+  const byId = new Map(current.map((drawing) => [drawing.id, drawing]));
+  for (const drawing of rootDrawings) byId.set(drawing.id, drawing);
+  return [...byId.values()];
+}
+
+/**
+ * 从 workspace 的活动 cell 取画线。
+ *
+ * Vela 恢复 workspace 状态时不套用它自己快照的 `drawings`,所以挂载时得自己读
+ * 出来。形状不认识时返回空数组,由根文档的画线兜底。
+ * @param workspace - 文档里的 workspace。
+ * @param fromVela - Vela 序列化形态 → 规范画线。
+ * @returns 活动 cell 的画线。
+ */
+function drawingsOfWorkspace(
+  workspace: unknown,
+  fromVela: (serialized: SerializedDrawing) => Drawing,
+): Drawing[] {
+  if (typeof workspace !== 'object' || workspace === null || Array.isArray(workspace)) return [];
+  const record = workspace as { charts?: unknown; activeCellId?: unknown };
+  if (!Array.isArray(record.charts)) return [];
+  const activeId = typeof record.activeCellId === 'string' ? record.activeCellId : undefined;
+  const found = activeId === undefined
+    ? -1
+    : record.charts.findIndex((cell) => (cell as { id?: unknown } | null)?.id === activeId);
+  const index = found >= 0 ? found : 0;
+  const cell = record.charts[index];
+  if (typeof cell !== 'object' || cell === null) return [];
+  const bag = (cell as { drawings?: unknown }).drawings;
+  if (typeof bag !== 'object' || bag === null) return [];
+  const list = (bag as { drawings?: unknown }).drawings;
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((one) => {
+    if (typeof one !== 'object' || one === null) return [];
+    try {
+      return [fromVela(one as SerializedDrawing)];
+    } catch {
+      return [];
+    }
+  });
 }
 
 /**
@@ -804,8 +857,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     /**
      * 宿主侧 `display` 动作落盘之后的刷新:重读文档,把画布跟上去。
      *
-     * 只套用这类动作会写的两项 —— 市场与脚本指标。画线/布局/外观是用户自己的编辑,
-     * 宿主侧动作不写它们,也就没有理由在这里覆盖。
+     * 套用市场、画线与脚本指标 —— 这三项都是宿主侧动作会写的。布局/外观仍归
+     * 用户,不在这里覆盖。
      */
     async function followDisplayAction(): Promise<void> {
       const target = controllerRef.current;
@@ -827,6 +880,12 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         timeframe: pushed.timeframe,
       };
       setDocumentState(documentStateRef.current);
+      /*
+       * 画线交给同步器:它同时换画布与 revision 锚。没有同步器(降级启动或少见
+       * 的无 workspace 路径)时只把文档里的画线铺上去。
+       */
+      if (sync === undefined) target.setDrawings(pushed.drawings);
+      else sync.adopt(pushed.drawings, read.revision);
       restoringStudiesRef.current = true;
       try {
         await applyDocumentStudies(target, pushed.studies);
@@ -1229,6 +1288,18 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         });
         created.mount(canvas);
         setPainted(true);
+        /*
+         * Vela 的 workspace 状态在保存时快照了 `drawings`,恢复时却不套用它;
+         * 根文档才是宿主侧动作写的那一份。已有 workspace 的图不走下面的 `restore`,
+         * 所以这里把两边读出来合并后铺一次。
+         */
+        if (hasWorkspace) {
+          const merged = mergeDrawings(
+            drawingsOfWorkspace(document.workspace, vela.fromVela),
+            document.drawings,
+          );
+          if (merged.length > 0) created.setDrawings(merged);
+        }
         // 建图是异步的:期间宿主可能已经切过语言,而那次 setLocale 还没有控制器可调。
         created.setLocale?.(resolvedLocaleOf(localeRef.current));
         setWorkspaceInfo(created.workspaceInfo());
