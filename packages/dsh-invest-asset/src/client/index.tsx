@@ -16,7 +16,7 @@
  * @module dsh-invest-asset/client
  */
 
-import { createElement, type ReactElement } from 'react';
+import { createElement, useMemo, type ReactElement } from 'react';
 import { PieChart } from 'lucide-react';
 import type {
   InvestNavPageProps,
@@ -27,12 +27,14 @@ import type {
 import {
   ASSET_NAV_ID,
   ASSET_WINDOW_ID,
+  EXECUTOR_SESSION_PAGE,
   NAMESPACE,
   SETTINGS_SLOT,
 } from './constants.ts';
 import { makeSettingsCard } from './components/settings-card.tsx';
 import { AssetSurface } from './components/asset-surface.tsx';
 import { createInvestAssetService } from './invest-asset.ts';
+import { createLiveSessionApi } from './live-session-api.ts';
 import { makeAssetWindow } from './window.tsx';
 import {
   boundTranslate,
@@ -255,12 +257,25 @@ export function apply(ctx: ClientCtx): void {
    */
   function AssetsPage(props: InvestNavPageProps): ReactElement {
     const invest = investHolder.getSnapshot();
+    const liveSession = useMemo(() => createLiveSessionApi({
+      sessionId: () => props.sessionId,
+      workspace: () => props.workspace,
+    }), [props.sessionId, props.workspace]);
     return createElement(AssetSurface, {
       localeSource,
       settings,
       visible: true,
+      liveSession,
+      ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
       ...(invest?.portfolios === undefined ? {} : { portfolios: invest.portfolios }),
       ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
+      onOpenExecutorSession: (executorSessionId) => {
+        const current = investHolder.getSnapshot();
+        current?.pages?.open({
+          kind: EXECUTOR_SESSION_PAGE,
+          params: { executorSessionId },
+        });
+      },
       onNotify: (message) => notify(message),
       onOpenInstrument: (instrumentId) => {
         const invest = investHolder.getSnapshot();

@@ -39,7 +39,7 @@ function headerWithScheduler(value: unknown) {
 test('builds a minimal header with the documented defaults', () => {
   const header = buildExecutorSessionHeader(input());
 
-  expect(header.v).toBe(2);
+  expect(header.v).toBe(3);
   expect(header.kind).toBe('header');
   expect(header.sessionId).toBe('exs_header_v2');
   expect(header.seq).toBe(0);

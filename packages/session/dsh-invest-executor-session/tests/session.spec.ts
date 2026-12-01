@@ -5,9 +5,8 @@ import {
   type ExecutorSessionHeader,
 } from 'dsh-invest-executor-session-format';
 import {
-  PersistenceError,
+  createMemoryExecutorSessionPersistence,
   type ExecutorSessionPersistence,
-  type ExecutorSessionSummary,
   type ExecutorSessionWriter,
 } from 'dsh-invest-executor-session-persistence';
 import { sampleHeader } from 'dsh-invest-executor-session-persistence/testing';
@@ -31,7 +30,7 @@ const order = (seq: number, executorId: string, accountId: string): ExecutorEven
 
 function header(sessionId = 's_1'): ExecutorSessionHeader {
   return parseExecutorSessionHeader({
-    v: 2,
+    v: 3,
     kind: 'header',
     sessionId,
     seq: 0,
@@ -55,79 +54,9 @@ function header(sessionId = 's_1'): ExecutorSessionHeader {
   });
 }
 
-interface Stored {
-  header: ExecutorSessionHeader;
-  events: ExecutorEvent[];
-  writerOpen: boolean;
-}
-
-/** 只实现本包用到的 seam；落盘语义与 v1 内存后端同构。 */
+/** 用 persistence 包的内存后端；本包只验证句柄语义，不复制一份后端实现。 */
 function memoryPersistence(): ExecutorSessionPersistence {
-  const sessions = new Map<string, Stored>();
-
-  const get = (sessionId: string): Stored => {
-    const stored = sessions.get(sessionId);
-    if (stored === undefined) throw new PersistenceError('not-found', sessionId);
-    return stored;
-  };
-
-  const writerFor = (sessionId: string, stored: Stored): ExecutorSessionWriter => {
-    let closed = false;
-    return {
-      sessionId,
-      header: stored.header,
-      async append(events) {
-        if (closed) throw new PersistenceError('closed', sessionId);
-        if (events.length === 0) return;
-        const last = stored.events.at(-1)?.seq ?? 0;
-        for (let index = 0; index < events.length; index += 1) {
-          const expected = last + index + 1;
-          if (events[index]!.seq !== expected) {
-            throw new PersistenceError('duplicate', `expected seq ${String(expected)} at index ${String(index)}`);
-          }
-        }
-        for (const event of events) stored.events.push(structuredClone(event));
-      },
-      async flush() {
-        if (closed) throw new PersistenceError('closed', sessionId);
-      },
-      async close() {
-        if (closed) return;
-        closed = true;
-        stored.writerOpen = false;
-      },
-    };
-  };
-
-  return {
-    async create(value) {
-      if (sessions.has(value.sessionId)) throw new PersistenceError('duplicate', value.sessionId);
-      const stored: Stored = { header: structuredClone(value), events: [], writerOpen: true };
-      sessions.set(value.sessionId, stored);
-      return writerFor(value.sessionId, stored);
-    },
-    async open(sessionId) {
-      const stored = get(sessionId);
-      if (stored.writerOpen) throw new PersistenceError('duplicate', sessionId);
-      stored.writerOpen = true;
-      return writerFor(sessionId, stored);
-    },
-    async list() {
-      return [...sessions.entries()]
-        .map(([sessionId, stored]): ExecutorSessionSummary => ({
-          sessionId,
-          createdAt: stored.header.createdAt,
-          lastSeq: stored.events.at(-1)?.seq ?? 0,
-        }))
-        .sort((left, right) => left.createdAt - right.createdAt || left.sessionId.localeCompare(right.sessionId));
-    },
-    async read(sessionId) {
-      return structuredClone(get(sessionId).events);
-    },
-    async readHeader(sessionId) {
-      return structuredClone(get(sessionId).header);
-    },
-  };
+  return createMemoryExecutorSessionPersistence();
 }
 
 function recording(persistence: ExecutorSessionPersistence): {
@@ -154,8 +83,11 @@ function recording(persistence: ExecutorSessionPersistence): {
       create: async (value) => wrap(await persistence.create(value)),
       open: async (sessionId) => wrap(await persistence.open(sessionId)),
       list: () => persistence.list(),
-      read: (sessionId) => persistence.read(sessionId),
-      readHeader: (sessionId) => persistence.readHeader!(sessionId),
+      read: (sessionId, options) => persistence.read(sessionId, options),
+      readHeader: (sessionId) => persistence.readHeader(sessionId),
+      stat: (sessionId) => persistence.stat(sessionId),
+      readCheckpoint: (sessionId) => persistence.readCheckpoint(sessionId),
+      writeCheckpoint: (checkpoint) => persistence.writeCheckpoint(checkpoint),
     },
   };
 }

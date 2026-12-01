@@ -94,6 +94,13 @@ export const DICT_EN = {
   'asset.recon.expires': 'Closes in {sec}s',
   'asset.recon.dismiss': 'Dismiss reconciliation',
 
+  'asset.live.open': 'Live',
+  'asset.live.running': 'Live · running',
+  'asset.live.opening': 'Opening…',
+  'asset.live.noAccounts': 'No live exchange is connected.',
+  'asset.live.busy': 'A live account is in use by another session.',
+  'asset.live.failed': 'Failed to open the live session.',
+
   'asset.failures.title': 'Portfolio read failed',
   'asset.error.title': 'Failed to read assets',
   'asset.error.code': 'Error {code}',

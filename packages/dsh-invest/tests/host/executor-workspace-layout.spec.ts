@@ -25,6 +25,7 @@ const executorPackages = [
   'packages/session/dsh-invest-executor-session-format',
   'packages/session/dsh-invest-executor-session-persistence',
   'packages/session/dsh-invest-executor-session-persistence-jsonl',
+  'packages/session/dsh-invest-executor-session-persistence-sqlite',
   'packages/session/dsh-invest-executor-session-projection',
   'packages/session/dsh-invest-executor-session-title',
   'packages/client/dsh-invest-executor-session-ui',
@@ -45,7 +46,7 @@ type Manifest = {
   peerDependencies?: Record<string, string>;
 };
 
-test('all 14 executor manifests are private source-exporting packages', async () => {
+test('all 15 executor manifests are private source-exporting packages', async () => {
   const names = new Set<string>();
   for (const dir of executorPackages) {
     const pkg = JSON.parse(await readFile(join(root, dir, 'package.json'), 'utf8')) as Manifest;
@@ -64,7 +65,7 @@ test('all 14 executor manifests are private source-exporting packages', async ()
     expect(pkg.exports?.['.']?.types, dir).toBe('./src/index.ts');
     await readFile(join(root, dir, 'src/index.ts'), 'utf8');
   }
-  expect(names.size).toBe(14);
+  expect(names.size).toBe(15);
 });
 
 test('the clock skeleton only carries its two declared edges', async () => {

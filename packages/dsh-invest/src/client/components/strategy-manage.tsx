@@ -74,7 +74,9 @@ export function StrategyManage({
         const executors = await client.listExecutors().catch(() => []);
         setPaperExecutors(executors.filter((item) => item.modes.includes('paper')));
       }
-      setAccountId((current) => next.accounts.items.some((account) => account.id === current) ? current : next.accounts.items[0]?.id ?? '');
+      setAccountId((current) => next.accounts.items.some((account) => account.id === current && account.mode !== 'live')
+        ? current
+        : next.accounts.items.find((account) => account.mode !== 'live')?.id ?? '');
       setExecutorSessionStrategy((current) => next.strategies.items.some((strategy) => strategy.id === current) ? current : next.strategies.items[0]?.id ?? '');
       setError(undefined);
     } catch (caught) {
@@ -117,7 +119,7 @@ export function StrategyManage({
   function onCreateExecutorSession(event: FormEvent): void {
     event.preventDefault();
     const selected = paperExecutors.filter((item) => paperExecutorIds.includes(item.id));
-    const target = state?.accounts.items.find((account) => account.id === accountId);
+    const target = state?.accounts.items.find((account) => account.id === accountId && account.mode !== 'live');
     if (selected.length === 0 && target === undefined) { setError(t('trading.account.select')); return; }
     const strategy = state?.strategies.items.find((item) => item.id === runStrategy);
     if (strategy === undefined) { setError(t('trading.error.strategyNotFound')); return; }
@@ -187,7 +189,9 @@ export function StrategyManage({
             {state?.strategies.items.map((strategy) => <option key={strategy.id} value={strategy.id}>{strategy.name}</option>)}
           </select>
           <select data-testid="session-account" aria-label={t('trading.session.account')} value={accountId} onChange={(event) => { setAccountId(event.target.value); setPaperExecutorIds([]); }}>
-            {state?.accounts.items.map((account) => <option key={account.id} value={account.id}>{account.label}</option>)}
+            {state?.accounts.items
+              .filter((account) => account.mode !== 'live')
+              .map((account) => <option key={account.id} value={account.id}>{account.label}</option>)}
           </select>
           {paperExecutors.length > 0 ? (
             <select data-testid="session-paper-executor" multiple size={Math.min(4, Math.max(2, paperExecutors.length))} aria-label={t('trading.session.paper')} value={[...paperExecutorIds]} onChange={(event) => { setPaperExecutorIds(Array.from(event.target.selectedOptions).map((option) => option.value)); }}>

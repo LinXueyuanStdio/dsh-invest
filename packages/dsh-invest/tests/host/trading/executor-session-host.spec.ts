@@ -15,7 +15,6 @@ import {
   type ExecutorSessionHeader,
 } from 'dsh-invest-executor-session-format';
 import type { ExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence';
-import { PersistenceError } from 'dsh-invest-executor-session-persistence';
 import { createJsonlExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence-jsonl';
 import type { MuxOpenRequest } from '../../../src/host/mux/server.ts';
 import { createMuxSessionSubscriptions } from '../../../src/host/mux/session-subscriptions.ts';
@@ -41,7 +40,7 @@ const ACCOUNT: ExecutorAccount = {
 
 function header(sessionId = SESSION, createdAt = 1762596180000): ExecutorSessionHeader {
   return parseExecutorSessionHeader({
-    v: 2,
+    v: 3,
     kind: 'header',
     sessionId,
     seq: 0,
@@ -197,38 +196,6 @@ async function rig(options: {
   });
   hosts.push(host);
   return { persistence, host, built, armed: time.armed, warnings };
-}
-
-/**
- * 让指定 id 的 read 失败：list 仍能给出摘要，但折叠状态时读不出来 —— 宿主必须跳过它。
- * 这是 v2 后端唯一不能自证的分支（本地 JSONL 的 list 会自己跳过坏文件），只能用替身压出来。
- */
-function withBrokenReads(
-  base: ExecutorSessionPersistence,
-  broken: ReadonlySet<string>,
-): ExecutorSessionPersistence {
-  return {
-    create: (value) => base.create(value),
-    open: (sessionId) => base.open(sessionId),
-    list: () => base.list(),
-    read: async (sessionId) => {
-      if (broken.has(sessionId)) throw new PersistenceError('io', `broken ${sessionId}`);
-      return base.read(sessionId);
-    },
-    readHeader: (sessionId) => base.readHeader === undefined
-      ? Promise.resolve(undefined)
-      : base.readHeader(sessionId),
-  };
-}
-
-/** 摘掉可选能力 `readHeader`：读侧必须降级而不是整张列表消失。 */
-function withoutReadHeader(base: ExecutorSessionPersistence): ExecutorSessionPersistence {
-  return {
-    create: (value) => base.create(value),
-    open: (sessionId) => base.open(sessionId),
-    list: () => base.list(),
-    read: (sessionId) => base.read(sessionId),
-  };
 }
 
 /**
@@ -484,44 +451,6 @@ test('list sorts newest first and breaks createdAt ties by session id', async ()
   const entries = await host.list();
   expect(entries.map((entry) => entry.sessionId)).toEqual(['exs_late', 'exs_a', SESSION]);
   expect(entries.every((entry) => entry.state === 'running')).toBe(true);
-});
-
-test('list skips a session it cannot read and reports it through warn', async () => {
-  const broken = new Set<string>();
-  const { host, persistence, warnings } = await rig({
-    wrap: (base) => withBrokenReads(base, broken),
-  });
-  await host.create(header(), 'human:lxy');
-  await logOf(persistence, SESSION, 3);
-
-  // 第二条会话直接落在底层 persistence 上：它在 list() 里有摘要，但宿主读它的事件会失败。
-  const writer = await persistence.create(header('exs_broken', 1762596185000));
-  await writer.append([{ v: 2, seq: 1, type: 'session/created', data: { by: 'human:lxy' }, at: NOW }]);
-  await writer.flush();
-  await writer.close();
-  broken.add('exs_broken');
-
-  expect((await host.list()).map((entry) => entry.sessionId)).toEqual([SESSION]);
-  expect(warnings).toHaveLength(1);
-  expect(warnings[0]).toContain('exs_broken');
-  // 跳过只属于列表：单会话读取把后端错误原样交给调用方。
-  await expect(host.read('exs_broken')).rejects.toMatchObject({ code: 'io' });
-});
-
-test('list survives a backend without readHeader; inspect stays undefined', async () => {
-  const { host, persistence } = await rig({ wrap: withoutReadHeader });
-  await host.create(header(), 'human:lxy');
-  await logOf(persistence, SESSION, 3);
-
-  // createdAt 退回摘要自己的字段，列表不该因为可选能力缺席而整张空掉。
-  expect(await host.list()).toEqual([{
-    sessionId: SESSION,
-    createdAt: 1762596180000,
-    lastSeq: 3,
-    state: 'running',
-  }]);
-  // 没有 header 来源就是「回答不了」，与「没有这条会话」同一个答案。
-  expect(await host.inspect(SESSION)).toBeUndefined();
 });
 
 test('read and inspect answer for a session that does not exist', async () => {

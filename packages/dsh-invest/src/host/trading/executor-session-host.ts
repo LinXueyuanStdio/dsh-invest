@@ -5,10 +5,9 @@ import type { ClockSchedule, ClockTimers } from 'dsh-invest-executor-clock';
 import type {
   ApprovalGate, BarAggregate, InboundBar, MarketObservationPort, MarketSeries, RiskGate,
 } from 'dsh-invest-executor-loop';
-import {
-  reduceExecutorSessionState,
-  type ExecutorSessionHandle,
-  type ExecutorSessionState,
+import type {
+  ExecutorSessionHandle,
+  ExecutorSessionState,
 } from 'dsh-invest-executor-session';
 import type {
   ExecutorEvent,
@@ -148,43 +147,6 @@ export interface ExecutorSessionRestoreResult {
   readonly sessionId: string;
   readonly state: 'recovered' | 'skipped' | 'failed';
   readonly error?: string;
-}
-
-/** `title/title` 只要最后一条。 */
-function latestTitleOf(events: readonly ExecutorEvent[]): string | undefined {
-  let title: string | undefined;
-  for (const event of events) {
-    if (event.type !== 'title/title') continue;
-    const data = event.data;
-    if (data === null || typeof data !== 'object' || Array.isArray(data)) continue;
-    const value = (data as Record<string, unknown>)['title'];
-    if (typeof value === 'string' && value !== '') title = value;
-  }
-  return title;
-}
-
-/**
- * 打开着的 agent：header 的出生名单起手，之后由 link/agent-opened|closed 覆盖。
- *
- * 与写侧（service 的闸门、`listAgents`）同一判据：只折 link 事件的话，agent 刚
- * create、还没写 link 事件的那段会被读成「未连接」，而它其实已经能下单。
- */
-function agentsOfLog(events: readonly ExecutorEvent[], birthRoster: readonly string[] = []): readonly string[] {
-  const open: string[] = [...new Set(birthRoster)];
-  for (const event of events) {
-    if (event.type !== 'link/agent-opened' && event.type !== 'link/agent-closed') continue;
-    const data = event.data;
-    if (data === null || typeof data !== 'object' || Array.isArray(data)) continue;
-    const value = (data as Record<string, unknown>)['agentSessionId'];
-    if (typeof value !== 'string' || value === '') continue;
-    const index = open.indexOf(value);
-    if (event.type === 'link/agent-opened') {
-      if (index < 0) open.push(value);
-    } else if (index >= 0) {
-      open.splice(index, 1);
-    }
-  }
-  return open;
 }
 
 function riskModeOf(header: ExecutorSessionHeader): string | undefined {
@@ -467,22 +429,17 @@ export function createExecutorSessionHost(
     const entries: ExecutorSessionListEntry[] = [];
     for (const summary of summaries) {
       try {
-        // header 是「这条会话还能被描述」的判据（inspect 也以它为准），createdAt 也取它的；
-        // 后端没实现 readHeader 时退回摘要自己的字段，列表不该因此整张空掉。
-        const readHeader = options.persistence.readHeader;
-        const header = readHeader === undefined
-          ? undefined
-          : await readHeader.call(options.persistence, summary.sessionId);
-        if (readHeader !== undefined && header === undefined) {
+        // header 是「这条会话还能被描述」的判据（inspect 也以它为准），createdAt 也取它的。
+        const header = await options.persistence.readHeader(summary.sessionId);
+        if (header === undefined) {
           warn(`[dsh-invest] 跳过没有 header 的执行会话 ${summary.sessionId}`);
           continue;
         }
-        const events = await options.persistence.read(summary.sessionId);
         entries.push({
           sessionId: summary.sessionId,
-          createdAt: header?.createdAt ?? summary.createdAt,
+          createdAt: header.createdAt,
           lastSeq: summary.lastSeq,
-          state: reduceExecutorSessionState(events),
+          state: summary.state,
         });
       } catch (error) {
         // 一条坏日志不该让整张列表消失：跳过它，把原因交给调用方注入的 warn。
@@ -953,22 +910,20 @@ export function createExecutorSessionHost(
     },
 
     async inspect(executorSessionId) {
-      const header = await options.persistence.readHeader?.(executorSessionId);
+      const header = await options.persistence.readHeader(executorSessionId);
       if (header === undefined) return undefined;
-      const events = await options.persistence.read(executorSessionId);
-      const last = events.at(-1);
-      const title = latestTitleOf(events);
+      const stat = await options.persistence.stat(executorSessionId);
       const riskMode = riskModeOf(header);
       return {
         header,
-        state: reduceExecutorSessionState(events),
-        lastSeq: last?.seq ?? 0,
-        ...(last === undefined ? {} : { updatedAt: last.at }),
-        ...(title === undefined ? {} : { title }),
+        state: stat.state,
+        lastSeq: stat.lastSeq,
+        ...(stat.updatedAt === undefined ? {} : { updatedAt: stat.updatedAt }),
+        ...(stat.title === undefined ? {} : { title: stat.title }),
         ...(header.strategy === undefined ? {} : { strategyId: header.strategy.strategyId }),
         ...(header.accounts[0]?.mode === undefined ? {} : { mode: header.accounts[0].mode }),
         ...(riskMode === undefined ? {} : { riskMode }),
-        agents: agentsOfLog(events, header.agents),
+        agents: stat.agents,
       };
     },
 

@@ -18,7 +18,7 @@ const ACCOUNT: ComposedAccount = {
 
 function header(policyId: string): ExecutorSessionHeader {
   return {
-    v: 2,
+    v: 3,
     kind: 'header',
     sessionId: 'exs_1',
     seq: 0,

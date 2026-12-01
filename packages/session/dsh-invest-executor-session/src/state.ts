@@ -1,8 +1,8 @@
-import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
+import type { ExecutorEvent, ExecutorSessionState } from 'dsh-invest-executor-session-format';
 import { SessionLifecycleError } from './errors.ts';
 
 /** 只有四个状态；没有 paused/interrupted，stopped 与 failed 都是终态。 */
-export type ExecutorSessionState = 'created' | 'running' | 'stopped' | 'failed';
+export type { ExecutorSessionState };
 
 export const EXECUTOR_SESSION_TRANSITIONS_: Readonly<
   Record<ExecutorSessionState, readonly ExecutorSessionState[]>

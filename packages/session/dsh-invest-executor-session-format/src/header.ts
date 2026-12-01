@@ -3,6 +3,28 @@ import { assertLosslessJson, cloneLosslessJson } from './json.ts';
 
 export type ComposedAccountMode = 'paper' | 'live' | 'testnet' | 'backtest';
 
+/**
+ * 会话的出生目的。
+ *
+ * `strategy` 是策略的执行会话；`live` 是工作区级的实盘会话，没有策略，账户全部来自
+ * 已连接的 live 交易所。缺省（v2 迁移来的旧 header）不参与实盘单例查找。
+ */
+export type ExecutorSessionPurpose = 'strategy' | 'live';
+
+/** 会话生命周期；日志里只有这四个状态。 */
+export type ExecutorSessionState = 'created' | 'running' | 'stopped' | 'failed';
+
+/** 状态事件的目标状态；非状态事件返回 undefined。 */
+export function executorSessionStateOf(type: string): ExecutorSessionState | undefined {
+  switch (type) {
+    case 'session/created': return 'created';
+    case 'session/started': return 'running';
+    case 'session/stopped': return 'stopped';
+    case 'session/failed': return 'failed';
+    default: return undefined;
+  }
+}
+
 /** header.accounts[] 的一项。instruments 是该账户出生时点名的标的，不随订阅变化。 */
 export interface ComposedAccount {
   readonly executorId: string;
@@ -32,7 +54,7 @@ export interface SessionPolicy {
 
 /** 不可变的 session header；header 只写出生事实。 */
 export interface ExecutorSessionHeader {
-  readonly v: 2;
+  readonly v: 3;
   readonly kind: 'header';
   readonly sessionId: string;
   readonly seq: 0;
@@ -42,6 +64,7 @@ export interface ExecutorSessionHeader {
   readonly restore: 'auto' | 'manual';
   readonly agents: readonly string[];
   readonly accounts: readonly ComposedAccount[];
+  readonly purpose?: ExecutorSessionPurpose;
   readonly strategy?: SessionStrategyRef;
   readonly policies: Readonly<Record<string, SessionPolicy>>;
   readonly generation: number;
@@ -51,7 +74,7 @@ const HEADER_KEYS = [
   'v', 'kind', 'sessionId', 'seq', 'createdAt', 'by', 'timezone', 'restore',
   'agents', 'accounts', 'policies', 'generation',
 ] as const;
-const HEADER_OPTIONAL_KEYS = ['strategy'] as const;
+const HEADER_OPTIONAL_KEYS = ['purpose', 'strategy'] as const;
 const ACCOUNT_KEYS = [
   'executorId', 'pluginId', 'kind', 'mode', 'venue', 'accountId', 'accountRef', 'instruments',
 ] as const;
@@ -159,6 +182,11 @@ function parseAccount(value: unknown, index: number): ComposedAccount {
   });
 }
 
+function parsePurpose(value: unknown): ExecutorSessionPurpose {
+  if (value !== 'strategy' && value !== 'live') invalid('purpose must be strategy or live');
+  return value;
+}
+
 function parseStrategy(value: unknown): SessionStrategyRef {
   if (!isPlain(value)) invalid('strategy must be a plain object');
   assertKeys(value, STRATEGY_KEYS, [], 'strategy');
@@ -205,7 +233,9 @@ export function parseExecutorSessionHeader(value: unknown): ExecutorSessionHeade
   scanSecrets(value, '$');
   assertKeys(value, HEADER_KEYS, HEADER_OPTIONAL_KEYS, 'header');
 
-  if (value['v'] !== 2) invalid('v must be 2');
+  const version = value['v'];
+  // v2 是迁移输入：旧日志没有 purpose，读进来按没有 purpose 的 v3 继续。
+  if (version !== 2 && version !== 3) invalid('v must be 3');
   if (value['kind'] !== 'header') invalid('kind must be header');
   if (value['seq'] !== 0) invalid('seq must be 0');
   const sessionId = stringField(value['sessionId'], 'sessionId', 512);
@@ -225,14 +255,23 @@ export function parseExecutorSessionHeader(value: unknown): ExecutorSessionHeade
   assertUnique(accounts.map((entry) => entry.executorId), 'accounts', 'executorId');
   assertUnique(accounts.map((entry) => entry.accountId), 'accounts', 'accountId');
 
+  const rawPurpose = value['purpose'];
+  const purpose = rawPurpose === undefined ? undefined : parsePurpose(rawPurpose);
   const rawStrategy = value['strategy'];
   const strategy = rawStrategy === undefined ? undefined : parseStrategy(rawStrategy);
+  if (purpose === 'strategy' && strategy === undefined) invalid('strategy is required for a strategy session');
+  if (purpose === 'live') {
+    if (strategy !== undefined) invalid('a live session cannot carry a strategy');
+    if (accounts.some((account) => account.mode !== 'live')) {
+      invalid('a live session only accepts live accounts');
+    }
+  }
 
   const policies = parsePolicies(value['policies']);
   const generation = integerField(value['generation'], 'generation', 1);
 
   const parsed: ExecutorSessionHeader = {
-    v: 2,
+    v: 3,
     kind: 'header',
     sessionId,
     seq: 0,
@@ -242,6 +281,7 @@ export function parseExecutorSessionHeader(value: unknown): ExecutorSessionHeade
     restore,
     agents: Object.freeze(agents),
     accounts: Object.freeze(accounts),
+    ...(purpose === undefined ? {} : { purpose }),
     ...(strategy === undefined ? {} : { strategy }),
     policies,
     generation,

@@ -87,6 +87,39 @@ export const ASSET_CSS = `
   font-variant-numeric: tabular-nums;
 }
 
+.dsh-invest-asset-live-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--asset-rule);
+  border-radius: 7px;
+  color: var(--asset-text-soft);
+  background: transparent;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-asset-live-button.is-running {
+  color: var(--asset-accent);
+  border-color: var(--asset-accent);
+}
+
+.dsh-invest-asset-live-button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+@media (hover: hover) {
+  .dsh-invest-asset-live-button:hover:not(:disabled) {
+    color: var(--asset-text);
+    background: var(--asset-hover);
+  }
+}
+
 .dsh-invest-asset-icon-button {
   display: inline-flex;
   align-items: center;
@@ -126,6 +159,7 @@ export const ASSET_CSS = `
 }
 
 .dsh-invest-asset-icon-button:focus-visible,
+.dsh-invest-asset-live-button:focus-visible,
 .dsh-invest-asset-tab:focus-visible,
 .dsh-invest-asset-book-row:focus-visible,
 .dsh-invest-asset-notice-close:focus-visible,

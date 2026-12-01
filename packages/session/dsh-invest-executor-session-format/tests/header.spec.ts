@@ -14,7 +14,7 @@ const account = (patch: Record<string, unknown> = {}): Record<string, unknown> =
 });
 
 const header = (patch: Record<string, unknown> = {}): Record<string, unknown> => ({
-  v: 2,
+  v: 3,
   kind: 'header',
   sessionId: 'exs_1',
   seq: 0,
@@ -40,7 +40,7 @@ const codeOf = (value: unknown): unknown => {
 
 test('parses agents/accounts/policies', () => {
   const parsed = parseExecutorSessionHeader(header());
-  expect(parsed.v).toBe(2);
+  expect(parsed.v).toBe(3);
   expect(parsed.kind).toBe('header');
   expect(parsed.sessionId).toBe('exs_1');
   expect(parsed.seq).toBe(0);
@@ -49,6 +49,33 @@ test('parses agents/accounts/policies', () => {
   expect(parsed.policies).toEqual({ approval: { version: 1, value: { mode: 'policy' } } });
   expect(parsed.strategy).toBeUndefined();
   expect(parsed.generation).toBe(1);
+});
+
+test('migrates a v2 header without inventing a purpose', () => {
+  const parsed = parseExecutorSessionHeader(header({ v: 2, strategy: { strategyId: 'st', revision: 1, digest: 'sha256:x' } }));
+  expect(parsed.v).toBe(3);
+  expect(parsed.purpose).toBeUndefined();
+});
+
+test('a strategy session requires a strategy and a live session forbids it', () => {
+  expect(parseExecutorSessionHeader(header({
+    purpose: 'strategy',
+    strategy: { strategyId: 'st', revision: 1, digest: 'sha256:x' },
+  })).purpose).toBe('strategy');
+  expect(() => parseExecutorSessionHeader(header({ purpose: 'strategy' }))).toThrow('strategy');
+  expect(parseExecutorSessionHeader(header({
+    purpose: 'live',
+    accounts: [account({ mode: 'live' })],
+  })).purpose).toBe('live');
+  expect(() => parseExecutorSessionHeader(header({
+    purpose: 'live',
+    accounts: [account({ mode: 'live' })],
+    strategy: { strategyId: 'st', revision: 1, digest: 'sha256:x' },
+  }))).toThrow('strategy');
+  expect(() => parseExecutorSessionHeader(header({
+    purpose: 'live',
+    accounts: [account({ mode: 'paper', initialCash: 100 })],
+  }))).toThrow('live accounts');
 });
 
 test('accepts manual restore and a full strategy ref', () => {

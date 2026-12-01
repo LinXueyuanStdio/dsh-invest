@@ -540,3 +540,10 @@ it('seeds the open agents from the header birth roster, then lets link events ov
   // 不给出生名单时行为不变（旧调用方）。
   expect(projectExecutorSession([CREATED]).agents).toEqual([]);
 });
+
+it('folds a tail from a checkpoint to the same snapshot as a cold fold', () => {
+  const cut = 5;
+  const base = projectExecutorSession(FULL_LOG.slice(0, cut));
+  const tail = projectExecutorSession(FULL_LOG.slice(cut), { initial: base });
+  expect(tail).toEqual(projectExecutorSession(FULL_LOG));
+});

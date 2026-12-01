@@ -311,6 +311,8 @@ export interface ExecutorSessionCreateInput {
   readonly agentSessionId?: string;
   /** 创建它的策略；写进 header.strategy。 */
   readonly strategyId?: string;
+  /** 会话目的；缺省是普通执行会话，`live` 是工作区级实盘会话。 */
+  readonly purpose?: 'strategy' | 'live';
   readonly scheduler?: ClockSchedule;
   readonly riskMode?: string;
   readonly policies?: Readonly<Record<string, { readonly version: number; readonly value: unknown }>>;

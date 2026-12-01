@@ -11,6 +11,7 @@ import { createLocaleSource, DICT_EN } from '../../src/client/i18n.ts';
 import { createAssetSettings } from '../../src/client/settings.ts';
 import { DEFAULT_PREFS } from '../../src/shared/prefs.ts';
 import type { AssetError, AssetPortfolio, InvestPortfoliosApi } from '../../src/client/types.ts';
+import type { LiveSessionApi } from '../../src/client/live-session-api.ts';
 import { ACCOUNT_WIRE, BODY, STRATEGY_WIRE, type PortfoliosFrameFixture } from './helpers/fixtures.ts';
 import { flush, mount, settle, type Mounted } from './helpers/kit.ts';
 
@@ -127,7 +128,7 @@ function downApi(): { api: InvestPortfoliosApi; subscribes: () => number } {
 
 /** 挂载资产表面。 */
 function render(
-  source: FakeApi = fakeApi(),
+  source: { readonly api: InvestPortfoliosApi } = fakeApi(),
   settings = readySettings(),
 ) {
   mounted = mount(createElement(AssetSurface, {
@@ -597,5 +598,56 @@ describe('排序与筛选', () => {
     await settle();
     expect(view.query('.dsh-invest-asset-positions-head')).toBeNull();
     expect(view.text()).toContain(DICT_EN['asset.positions.empty']);
+  });
+});
+
+
+describe('实盘入口', () => {
+  it('读取状态,点击后打开执行会话并把当前 agent 带过去', async () => {
+    const openedAgents: string[] = [];
+    const live: LiveSessionApi = {
+      read: async () => ({ running: false }),
+      open: async (agentSessionId) => {
+        openedAgents.push(agentSessionId ?? '');
+        return { ok: true, executorSessionId: 'es_live', reused: false };
+      },
+    };
+    let openedPage = '';
+    const view = mount(createElement(AssetSurface, {
+      localeSource: createLocaleSource(),
+      settings: readySettings(),
+      visible: true,
+      portfolios: fakeApi().api,
+      workspace: '/work/demo',
+      liveSession: live,
+      sessionId: 'agent_1',
+      onOpenExecutorSession: (executorSessionId) => { openedPage = executorSessionId; },
+    }));
+    await settle();
+    const button = view.query('.dsh-invest-asset-live-button') as HTMLElement | null;
+    expect(button).not.toBeNull();
+    expect(button?.textContent).toContain(DICT_EN['asset.live.open']);
+    await flush(() => { button?.click(); });
+    expect(openedAgents).toEqual(['agent_1']);
+    expect(openedPage).toBe('es_live');
+    view.unmount();
+  });
+
+  it('没有 live 连接时把错误码落成可断言的说明', async () => {
+    const live: LiveSessionApi = {
+      read: async () => ({ running: false }),
+      open: async () => ({ ok: false, code: 'no-live-accounts', message: 'none', retryable: false }),
+    };
+    const view = mount(createElement(AssetSurface, {
+      localeSource: createLocaleSource(),
+      settings: readySettings(),
+      visible: true,
+      portfolios: fakeApi().api,
+      liveSession: live,
+    }));
+    await settle();
+    await flush(() => { (view.query('.dsh-invest-asset-live-button') as HTMLElement | null)?.click(); });
+    expect(view.text()).toContain(DICT_EN['asset.live.noAccounts']);
+    view.unmount();
   });
 });

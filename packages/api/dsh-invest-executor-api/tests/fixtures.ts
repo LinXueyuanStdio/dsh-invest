@@ -11,7 +11,7 @@ export const PERP = 'paper:binance:usdm';
 
 export function header(sessionId = 'exs_1'): ExecutorSessionHeader {
   return {
-    v: 2,
+    v: 3,
     kind: 'header',
     sessionId,
     seq: 0,

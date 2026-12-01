@@ -29,7 +29,7 @@ function rawHandleOf(id: string, accounts: readonly ComposedAccount[]): Executor
   return {
     id,
     header: {
-      v: 2, kind: 'header', sessionId: id, seq: 0, createdAt: 1, by: 'human',
+      v: 3, kind: 'header', sessionId: id, seq: 0, createdAt: 1, by: 'human',
       timezone: 'UTC', restore: 'auto', agents: [], accounts, policies: {}, generation: 1,
     },
   } as unknown as ExecutorSessionHandle;

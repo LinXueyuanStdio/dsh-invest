@@ -5,7 +5,7 @@ import { assertEventRefs, createEventIndex } from '../src/refs.ts';
 
 function header(): ExecutorSessionHeader {
   return parseExecutorSessionHeader({
-    v: 2, kind: 'header', sessionId: 'exs_1', seq: 0, createdAt: 1,
+    v: 3, kind: 'header', sessionId: 'exs_1', seq: 0, createdAt: 1,
     by: 'human:lxy', timezone: 'Asia/Shanghai', restore: 'auto',
     agents: ['agent-1'],
     accounts: [{

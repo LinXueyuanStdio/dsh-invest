@@ -1568,6 +1568,9 @@ importers:
       dsh-invest-executor-session-persistence-jsonl:
         specifier: workspace:*
         version: link:../session/dsh-invest-executor-session-persistence-jsonl
+      dsh-invest-executor-session-persistence-sqlite:
+        specifier: workspace:*
+        version: link:../session/dsh-invest-executor-session-persistence-sqlite
       dsh-invest-executor-session-projection:
         specifier: workspace:*
         version: link:../session/dsh-invest-executor-session-projection
@@ -2071,6 +2074,28 @@ importers:
       dsh-invest-executor-session-persistence:
         specifier: workspace:*
         version: link:../dsh-invest-executor-session-persistence
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(jiti@2.7.0)(jsdom@26.1.0(bufferutil@4.1.0))(lightningcss@1.33.0)(yaml@2.9.1)
+
+  packages/session/dsh-invest-executor-session-persistence-sqlite:
+    dependencies:
+      dsh-invest-executor-session-format:
+        specifier: workspace:*
+        version: link:../dsh-invest-executor-session-format
+      dsh-invest-executor-session-persistence:
+        specifier: workspace:*
+        version: link:../dsh-invest-executor-session-persistence
+      dsh-invest-executor-session-persistence-jsonl:
+        specifier: workspace:*
+        version: link:../dsh-invest-executor-session-persistence-jsonl
     devDependencies:
       '@types/node':
         specifier: ^22.20.5

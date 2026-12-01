@@ -19,7 +19,8 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { Play, RefreshCw } from 'lucide-react';
+import type { LiveSessionApi } from '../live-session-api.ts';
 import type { AssetError, AssetFailure, AssetPortfolio, InvestPortfoliosApi } from '../types.ts';
 import { formatClock } from '../format.ts';
 import {
@@ -55,6 +56,12 @@ export interface AssetSurfaceProps {
   readonly onOpenInstrument?: (instrumentId: string) => void;
   /** 空态里的「让引导跑一个 paper 账户」。 */
   readonly onRestartGuide?: () => void;
+  /** 实盘会话面；缺席时不画实盘按钮。 */
+  readonly liveSession?: LiveSessionApi;
+  /** 当前 agent session；打开实盘时写进 header.agents。 */
+  readonly sessionId?: string;
+  /** 打开执行会话整页。 */
+  readonly onOpenExecutorSession?: (executorSessionId: string) => void;
 }
 
 /** 一次成功读取的数据。 */
@@ -216,6 +223,11 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
   );
 
   const baseId = useId().replace(/:/g, '');
+  const [live, setLive] = useState<{ running: boolean; busy: boolean; error?: string }>({
+    running: false,
+    busy: false,
+  });
+  const [liveAttempt, setLiveAttempt] = useState(0);
   const [slice, setSlice] = useState<AssetSlice>('account');
   const [autoSlice, setAutoSlice] = useState<AssetSlice | undefined>(undefined);
   const [expanded, setExpanded] = useState<Record<AssetSlice, string | undefined>>({
@@ -269,6 +281,41 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
     setSlice(preferred);
     setAutoSlice(preferred === prefs.defaultSlice ? undefined : preferred);
   }, [loaded, views, prefs.defaultSlice]);
+
+  useEffect(() => {
+    const api = props.liveSession;
+    if (!visible || api === undefined) return;
+    let cancelled = false;
+    void api.read().then((state) => {
+      if (cancelled) return;
+      if ('error' in state) {
+        setLive((prev) => ({ ...prev, error: tRef.current('asset.live.failed') }));
+        return;
+      }
+      setLive((prev) => ({ ...prev, running: state.running, error: undefined }));
+    });
+    return () => { cancelled = true; };
+  }, [props.liveSession, visible, liveAttempt]);
+
+  const openLive = (): void => {
+    const api = props.liveSession;
+    if (api === undefined) return;
+    setLive((prev) => ({ ...prev, busy: true, error: undefined }));
+    void api.open(props.sessionId).then((result) => {
+      if (result.ok) {
+        setLive({ running: true, busy: false });
+        props.onOpenExecutorSession?.(result.executorSessionId);
+        return;
+      }
+      const key = result.code === 'no-live-accounts'
+        ? 'asset.live.noAccounts'
+        : result.code === 'live-account-busy'
+          ? 'asset.live.busy'
+          : 'asset.live.failed';
+      setLive({ running: false, busy: false, error: tRef.current(key) });
+      if (result.retryable) setLiveAttempt((value) => value + 1);
+    });
+  };
 
   const chooseSlice = (next: AssetSlice): void => {
     sliceTouched.current = true;
@@ -400,6 +447,19 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
       <header className="dsh-invest-asset-header">
         <h2 className="dsh-invest-asset-title">{t('nav.title')}</h2>
         <div className="dsh-invest-asset-actions">
+          {props.liveSession === undefined ? null : (
+            <button
+              type="button"
+              className={`dsh-invest-asset-live-button${live.running ? ' is-running' : ''}`}
+              disabled={live.busy}
+              onClick={openLive}
+            >
+              <Play size={12} aria-hidden="true" />
+              {live.busy
+                ? t('asset.live.opening')
+                : live.running ? t('asset.live.running') : t('asset.live.open')}
+            </button>
+          )}
           <span
             className="dsh-invest-asset-updated"
             title={t('asset.autoHint', { sec: prefs.refreshSec })}
@@ -425,6 +485,10 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
         {tab('account')}
         {tab('strategy')}
       </div>
+
+      {live.error === undefined ? null : (
+        <div className="dsh-invest-asset-note" role="status">{live.error}</div>
+      )}
 
       {autoSlice === undefined ? null : (
         <div className="dsh-invest-asset-note" role="status">

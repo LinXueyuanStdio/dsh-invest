@@ -148,6 +148,7 @@
     "dsh-invest-executor-session-format": "workspace:*",
     "dsh-invest-executor-session-persistence": "workspace:*",
     "dsh-invest-executor-session-persistence-jsonl": "workspace:*",
+    "dsh-invest-executor-session-persistence-sqlite": "workspace:*",
     "dsh-invest-executor-session-projection": "workspace:*",
     "dsh-invest-executor-session-title": "workspace:*",
     "dsh-invest-executor-session-ui": "workspace:*",
