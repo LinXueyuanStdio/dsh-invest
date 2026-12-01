@@ -1,7 +1,7 @@
 /**
  * 用户故事 2：资产页在默认栏宽、窄屏与深色下都读得出来。
  *
- * 组合数据由 `page.route` 固定：要判断的是**版面**（hero、构成带、数字行、持仓四列、
+ * 组合数据由 mux 替身固定：要判断的是**版面**（hero、构成带、数字行、持仓四列、
  * 页级对账），不是某个时刻的真实权益。数据形状与核心的 `PortfolioView` 一致。
  *
  * 断言只看结构：构成带的可读文本、持仓行数、窄档表头隐藏且不横向溢出、深色下背景
@@ -9,7 +9,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { assetsSurface, openAssets } from './helpers.ts';
+import { assetsSurface, mockPortfolios, openAssets } from './helpers.ts';
 
 /** 一份覆盖多空、多个账户与对账差额的组合。 */
 const BODY = {
@@ -64,9 +64,7 @@ const BODY = {
 
 test.describe('US-2 资产页的版面', () => {
   test('默认栏宽看得懂构成,390 与深色仍可读', async ({ page }, testInfo) => {
-    await page.route('**/dsh-invest/trading/portfolios', async (route) => {
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(BODY) });
-    });
+    await mockPortfolios(page, BODY);
 
     const root = await openAssets(page);
     const surface = assetsSurface(page);

@@ -5,11 +5,11 @@
  * 交给 `resolveExecutorUi` 选出的 provider 卡；策略切片跨账户合并，仍走通用表。
  * 资产页是只读概览，卡片不能画平仓/保护单按钮。
  *
- * 数据由 `page.route` 固定；e2e 的临时 profile 会装 Binance provider，卡片是真注册的。
+ * 数据由 mux 替身固定；e2e 的临时 profile 会装 Binance provider，卡片是真注册的。
  */
 
 import { expect, test } from '@playwright/test';
-import { assetsSurface, openAssets } from './helpers.ts';
+import { assetsSurface, mockPortfolios, openAssets } from './helpers.ts';
 
 /** 一个 Binance 永续账户、一个策略（策略没有执行器身份，回退通用表）。 */
 const BODY = {
@@ -56,9 +56,7 @@ const BODY = {
 
 test.describe('US-4 provider 持仓卡', () => {
   test('账户切片用 Binance 卡且只读，策略切片回退通用表', async ({ page }, testInfo) => {
-    await page.route('**/dsh-invest/trading/portfolios', async (route) => {
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(BODY) });
-    });
+    await mockPortfolios(page, BODY);
 
     await openAssets(page);
     const surface = assetsSurface(page);
