@@ -3,6 +3,7 @@
  * @module tests/client/chart/extensions
  */
 import { describe, expect, it, vi } from 'vitest';
+import { EditorView } from '@codemirror/view';
 
 const captured = vi.hoisted(() => ({
   icons: [] as Array<[string, string]>,
@@ -216,7 +217,7 @@ describe('installVelaExtensions', () => {
     pine?.destroy?.();
   });
 
-  it('Pine 面板已经打开时,再看另一条指标的源码会直接换掉编辑器', () => {
+  it('Pine 面板已经打开时,再看另一条指标的源码会直接换掉编辑器', async () => {
     installVelaExtensions();
     applyCorePanels();
     const legend = captured.legends[0];
@@ -233,8 +234,10 @@ describe('installVelaExtensions', () => {
     const mounted = panel.mount(ctx, body, {});
 
     legend.run(ctx, { id: 'a', source: 'plot(111)' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(body.textContent).toContain('plot(111)');
     legend.run(ctx, { id: 'b', source: 'plot(222)' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(body.textContent).toContain('plot(222)');
     mounted?.destroy?.();
   });
@@ -537,6 +540,7 @@ describe('installVelaExtensions', () => {
     const picker = body.querySelector('select')!;
     picker.value = '';
     picker.dispatchEvent(new Event('change', { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
     pineButton(body, '清空').click();
     handle?.destroy?.();
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -562,18 +566,18 @@ describe('installVelaExtensions', () => {
 
     picker.value = 'b';
     picker.dispatchEvent(new Event('change', { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(body.textContent).toContain('plot(2)');
     expect(pineButton(body, '添加到图表').hidden).toBe(true);
-    expect(pineButton(body, '更新').hidden).toBe(false);
 
     picker.value = '';
     picker.dispatchEvent(new Event('change', { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(pineButton(body, '添加到图表').hidden).toBe(false);
-    expect(pineButton(body, '更新').hidden).toBe(true);
     mounted?.destroy?.();
   });
 
-  it('看源码后可以原地更新那条指标', async () => {
+  it('改源码自动 apply 并保存', async () => {
     const byId = (id: string) => captured.panels.find((p) => p.id === id)!;
     const updated: string[] = [];
     const handle = {
@@ -592,14 +596,13 @@ describe('installVelaExtensions', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     captured.legends[0].run(ctx, { id: 'ind-1', source: 'plot(9)' });
-    const updateButton = [...body.querySelectorAll<HTMLButtonElement>('.dsh-invest-ext-button')]
-      .find((one) => one.textContent === '更新');
-    expect(updateButton?.hidden).toBe(false);
-    updateButton!.click();
     await new Promise((resolve) => setTimeout(resolve, 0));
+    const view = EditorView.findFromDOM(body.querySelector('.cm-editor')!)!;
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: 'plot(42)' } });
+    await new Promise((resolve) => setTimeout(resolve, 750));
 
-    expect(updated).toEqual(['plot(9)']);
-    expect(body.textContent).toContain('已更新图表上的指标');
+    expect(updated).toEqual(['plot(42)']);
+    expect(body.textContent).toContain('已保存');
     mounted?.destroy?.();
   });
 
