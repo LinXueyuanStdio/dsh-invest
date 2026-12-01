@@ -132,7 +132,6 @@ describe('apply', () => {
       'tushare:dividend',
       'tushare:index-valuation',
       'tushare:market-breadth',
-      'tushare:moneyflow-dc',
     ]);
     // 归属：provider 状态表据此把这七个 dataset 归到本包。
     expect(datasets.every((one) => one.plugin === 'dsh-invest-provider-tushare')).toBe(true);
@@ -183,7 +182,7 @@ describe('场景自荐', () => {
     vi.stubEnv('TUSHARE_TOKEN', '');
     const missing = fakeCtx({ sceneBinding: true });
     apply(missing.ctx as never);
-    expect(missing.bindings).toHaveLength(5);
+    expect(missing.bindings).toHaveLength(3);
     expect(missing.bindings[0]).toMatchObject({
       scene: 'market:index-valuation',
       sceneVersion: 1,
@@ -206,24 +205,6 @@ describe('场景自荐', () => {
     const breadth = missing.bindings.find((one) => one.scene === 'market:breadth');
     expect(breadth).toMatchObject({ source: 'tushare:market-breadth' });
     expect(await breadth!.available!()).toBe(false);
-  });
-
-  it('绑定首页资金流两榜：没有 Token 时 available=false', async () => {
-    vi.stubEnv('TUSHARE_TOKEN', '');
-    const missing = fakeCtx({ sceneBinding: true });
-    apply(missing.ctx as never);
-    const scenes = missing.bindings
-      .filter((one) => one.source === 'tushare:moneyflow-dc')
-      .map((one) => one.scene);
-    expect(scenes).toEqual([
-      'home:ranking:eastmoney.a-share-main-inflow',
-      'home:ranking:eastmoney.a-share-net-outflow',
-    ]);
-    for (const one of missing.bindings.filter((each) => each.source === 'tushare:moneyflow-dc')) {
-      expect(await one.available!()).toBe(false);
-    }
-    const outflow = missing.bindings.find((one) => one.scene === 'home:ranking:eastmoney.a-share-net-outflow');
-    expect(typeof outflow!.adapt).toBe('function');
   });
 
   it('绑定首页龙虎榜：没有 Token 时 available=false，载荷走 adapt', async () => {
