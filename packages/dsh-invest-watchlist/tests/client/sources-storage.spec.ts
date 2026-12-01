@@ -33,6 +33,11 @@ describe('sources-storage', () => {
     expect(readStoredSources(0)?.map((one) => one.id)).toEqual(['a', 'b']);
   });
 
+  it('全部是坏行时按没有缓存处理', () => {
+    writeStoredSources([{ id: '' } as never, { id: '  ' } as never], 0);
+    expect(readStoredSources(0)).toBeUndefined();
+  });
+
   it('写失败（配额/隐私模式）不抛错', () => {
     const storage = { getItem: () => null, setItem: () => { throw new Error('quota'); } } as unknown as Storage;
     expect(() => { writeStoredSources([row('a')], 0, storage); }).not.toThrow();

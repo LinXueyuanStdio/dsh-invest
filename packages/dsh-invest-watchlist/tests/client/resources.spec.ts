@@ -27,8 +27,9 @@ describe('watchlistResources', () => {
     const a = createWatchlistResources(api, cache);
     const b = createWatchlistResources(api, cache);
     const [left, right] = await Promise.all([a.sources(), b.sources()]);
-    expect(left?.[0]?.id).toBe('tencent');
-    expect(right?.[0]?.id).toBe('tencent');
+    expect(left?.sources[0]?.id).toBe('tencent');
+    expect(right?.sources[0]?.id).toBe('tencent');
+    expect(left?.fromCache).toBe(false);
     expect(counts.sources).toBe(1);
   });
 
@@ -39,10 +40,12 @@ describe('watchlistResources', () => {
     expect(reloaded.peekSources()?.[0]?.id).toBe('tencent');
   });
 
-  it('请求失败时回缓存；无缓存时 resolve undefined', async () => {
+  it('请求失败时回缓存，并标明这次是缓存；无缓存时 resolve undefined', async () => {
     await createWatchlistResources(apiWith({ sources: 0 }), createWatchlistCache()).sources();
     const failing = createWatchlistResources(apiWith({ sources: 0 }, true), createWatchlistCache());
-    expect((await failing.sources())?.[0]?.id).toBe('tencent');
+    const fallback = await failing.sources();
+    expect(fallback?.sources[0]?.id).toBe('tencent');
+    expect(fallback?.fromCache).toBe(true);
     localStorage.clear();
     const bare = createWatchlistResources(apiWith({ sources: 0 }, true), createWatchlistCache());
     expect(await bare.sources()).toBeUndefined();

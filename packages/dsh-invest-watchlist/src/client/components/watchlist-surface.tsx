@@ -921,15 +921,16 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   /** 读 `/sources` 失败：与「读到了、但一个源都没注册」不是同一种空态。 */
   const [sourcesFailed, setSourcesFailed] = useState(false);
   const reloadSources = useCallback(async (): Promise<readonly WatchlistSourceInfo[] | undefined> => {
-    const list = await resources.sources();
-    if (list === undefined) {
+    const result = await resources.sources();
+    if (result === undefined) {
       // 没有缓存可退：导入/加标的据此给「可重试」，而不是把失败伪装成空注册表。
       setSourcesFailed(true);
       return undefined;
     }
-    setSources(list);
-    setSourcesFailed(false);
-    return list;
+    setSources(result.sources);
+    // 退回缓存也算失败：加标的/导入要给可重试入口，不能把 24 小时前的列表当成刚读到。
+    setSourcesFailed(result.fromCache);
+    return result.sources;
   }, [resources]);
   useEffect(() => { void reloadSources(); }, [reloadSources]);
   const venueMeta = useMemo<VenueMetaLookup>(() => new Map(
@@ -1019,12 +1020,12 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    */
   const recordGroupView = useCallback((id: string): void => {
     if (id === GROUP_ALL || id === GROUP_POSITIONS || document === undefined) return;
-    const group = document.groups.find((one) => one.id === id);
-    if (group === undefined) return;
     const day = dayKeyOf(Date.now());
-    const views = { ...(group.views ?? {}), [day]: (group.views?.[day] ?? 0) + 1 };
-    void store.patch({
-      groups: document.groups.map((one) => (one.id === id ? { ...one, views } : one)),
+    void store.patch((current) => {
+      const group = current.groups.find((one) => one.id === id);
+      if (group === undefined) return undefined;
+      const views = { ...(group.views ?? {}), [day]: (group.views?.[day] ?? 0) + 1 };
+      return { groups: current.groups.map((one) => (one.id === id ? { ...one, views } : one)) };
     });
   }, [document, store]);
   const chooseGroup = useCallback((id: string): void => {
@@ -1076,10 +1077,11 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    */
   const reorderGroups = useCallback((ids: readonly string[]): void => {
     if (document === undefined) return;
-    const next = applyGroupOrder(orderedGroups, ids);
-    if (next === undefined) return;
-    void store.patch({ groups: next });
-  }, [document, orderedGroups, store]);
+    void store.patch((current) => {
+      const next = applyGroupOrder([...current.groups].sort(byOrderThenName), ids);
+      return next === undefined ? undefined : { groups: next };
+    });
+  }, [document, store]);
   const view = document?.view;
   const sort = view?.sort ?? { key: 'order', dir: 'asc' as const };
   /*

@@ -639,7 +639,7 @@ describe('写', () => {
     expect(await store.move(['i-0'], 'g')).toBe(true);
     expect(await store.pin(['i-0'], true)).toBe(true);
     expect(await store.setView({ sort: { key: 'pct', dir: 'desc' }, columns: [] })).toBe(true);
-    expect(await store.patch({ groups: [] })).toBe(true);
+    expect(await store.patch(() => ({ groups: [] }))).toBe(true);
     expect(await store.replace(documentOf(2))).toBe(true);
     expect(state.writeCalls).toHaveLength(7);
     // 每次写都带 baseRevision(服务端每次成功写会推进 revision,所以只钉第一条)。
@@ -828,6 +828,83 @@ describe('缓存', () => {
     const { api } = fakeApi(documentOf(1, 3));
     const store = createWatchlistStore({ api, cache });
     expect(store.getSnapshot().stale).toBe(true);
+    expect(store.getSnapshot().source).toBe('backup');
+    store.dispose();
+  });
+
+  it('水合后派生写用的是服务端读到的新文档，不是缓存那份', async () => {
+    const cachedDoc = documentOf(1, 4);
+    const cache = createWatchlistCache();
+    cache.rememberDocument('workspace', { document: cachedDoc, revision: 4, source: 'file' });
+    const server = {
+      ...documentOf(1, 7),
+      groups: [...documentOf(1, 7).groups, { id: 'g-new', name: '别的窗口加的', parentId: null, order: 1 }],
+    };
+    const { api, state } = fakeApi(server);
+    const store = createWatchlistStore({ api, cache });
+    const ok = await store.patch((document) => ({ groups: document.groups }));
+    expect(ok).toBe(true);
+    const patch = state.writeCalls[0]?.['patch'] as { groups: Array<{ id: string }> };
+    expect(patch.groups.map((one) => one.id)).toEqual(['g', 'g-new']);
+    store.dispose();
+  });
+
+  it('createGroup 不会把服务端新增的分组覆盖掉', async () => {
+    const cache = createWatchlistCache();
+    cache.rememberDocument('workspace', { document: documentOf(1, 4), revision: 4, source: 'file' });
+    const server = {
+      ...documentOf(1, 7),
+      groups: [...documentOf(1, 7).groups, { id: 'g-new', name: '别的窗口加的', parentId: null, order: 1 }],
+    };
+    const { api, state } = fakeApi(server);
+    const store = createWatchlistStore({ api, cache });
+    const id = await store.createGroup('新组');
+    expect(id).toBeDefined();
+    const patch = state.writeCalls[0]?.['patch'] as { groups: Array<{ id: string }> };
+    expect(patch.groups.map((one) => one.id)).toContain('g-new');
+    expect(patch.groups).toHaveLength(3);
+    store.dispose();
+  });
+
+  it('写成功后把新文档写回缓存', async () => {
+    const cache = createWatchlistCache();
+    const { api } = fakeApi(documentOf(1, 4));
+    const store = createWatchlistStore({ api, cache });
+    store.setVisible(true);
+    await store.refresh();
+    expect(cache.document('workspace')?.revision).toBe(4);
+    expect(await store.pin(['i-0'], true)).toBe(true);
+    expect(cache.document('workspace')?.revision).toBe(5);
+    store.dispose();
+  });
+
+  it('服务端 revision 比缓存旧时仍能水合并写', async () => {
+    const cache = createWatchlistCache();
+    cache.rememberDocument('workspace', { document: documentOf(1, 10), revision: 10, source: 'file' });
+    const { api, state } = fakeApi(documentOf(1, 3));
+    const store = createWatchlistStore({ api, cache });
+    store.setVisible(true);
+    await store.refresh();
+    expect(await store.pin(['i-0'], true)).toBe(true);
+    expect(state.writeCalls[0]?.['baseRevision']).toBe(3);
+    store.dispose();
+  });
+
+  it('写前等待首读时先进入 refreshing', async () => {
+    const cache = createWatchlistCache();
+    cache.rememberDocument('workspace', { document: documentOf(1, 4), revision: 4, source: 'file' });
+    const { api } = fakeApi(documentOf(1, 7));
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const read = api.read.bind(api);
+    api.read = async (scope) => { await gate; return read(scope); };
+    const store = createWatchlistStore({ api, cache });
+    const writing = store.pin(['i-0'], true);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(store.getSnapshot().refreshing).toBe(true);
+    release();
+    await writing;
     store.dispose();
   });
 
