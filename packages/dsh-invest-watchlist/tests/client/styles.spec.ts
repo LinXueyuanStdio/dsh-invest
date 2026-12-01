@@ -24,9 +24,26 @@ describe('样式表', () => {
     expect(errors).toEqual([]);
   });
 
-  it('不用视口 media query(容器查询而不是视口)', () => {
-    expect(WATCHLIST_CSS).not.toContain('@media');
+  it('布局响应走容器查询;唯一的 media 查询是触屏(输入能力,不是视口宽度)', () => {
+    expect(WATCHLIST_CSS).not.toMatch(/@media[^{]*\((?:min-|max-)?width\s*[<>=:)]/);
     expect(WATCHLIST_CSS).toContain('@container');
+    expect(WATCHLIST_CSS).toContain('@media (pointer: coarse)');
+  });
+
+  it('触屏档:点按目标 40px、搜索 16px、工具栏换行、菜单与行高一起抬上去', () => {
+    const coarse = WATCHLIST_CSS.slice(WATCHLIST_CSS.lastIndexOf('@media (pointer: coarse)'));
+    // 40px 的按钮一排在 320px 面板里放不下:不让换行就会把右侧控件裁掉。
+    expect(coarse).toMatch(/\.dsh-invest-watchlist-toolbar \{[^}]*flex-wrap: wrap/);
+    expect(coarse).toMatch(/\.dsh-invest-watchlist-icon-button \{[^}]*width: 40px/);
+    expect(coarse).toMatch(/\.dsh-invest-watchlist-icon-button \{[^}]*height: 40px/);
+    // iOS 聚焦更小的输入框会把整页放大,且没有 JS 能还原。
+    expect(coarse).toMatch(/\.dsh-invest-watchlist-toolbar \.dsh-invest-watchlist-search \{[^}]*height: 40px/);
+    expect(coarse).toMatch(/\.dsh-invest-watchlist-toolbar \.dsh-invest-watchlist-search \{[^}]*font-size: 16px/);
+    expect(coarse).toMatch(/\.dsh-invest-watchlist-group-tabs \{[^}]*height: 44px/);
+    expect(coarse).toMatch(/\.dsh-invest-watchlist-menu-item \{[^}]*min-height: 40px/);
+    expect(coarse).toMatch(/\.hcg-table thead th \{[^}]*height: 40px/);
+    // 触屏上的紧凑密度也必须是 40px:26px 的相邻行一点就选错票。
+    expect(coarse).toMatch(/\.dsh-invest-watchlist-grid\.is-compact \.hcg-table tbody td \{[^}]*height: 40px/);
   });
 
   it('分组 tablist 比工具栏高一档,组名有截断上限', () => {

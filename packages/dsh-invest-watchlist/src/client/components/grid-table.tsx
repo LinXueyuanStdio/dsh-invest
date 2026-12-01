@@ -33,6 +33,20 @@ import {
 } from '../grid.ts';
 import { createGrid, type GridInstance } from '../grid-vendor.ts';
 
+/**
+ * 触屏长按开行菜单的判定。
+ *
+ * 600ms 与 8px 是系统长按的常用值:短了会在滑动列表时误开菜单,长了像没反应。
+ * iPadOS 的 Safari 根本不派发 `contextmenu`,Android 派发的时间也由系统决定,
+ * 所以不能只靠右键事件。
+ */
+const LONG_PRESS_MS = 600;
+const LONG_PRESS_SLOP_PX = 8;
+/** 同一次长按之后,浏览器补发的 click / contextmenu 都落在这个窗口里。 */
+const LONG_PRESS_TAIL_MS = 800;
+/** 长按与原生 contextmenu 可能前后脚到达;落点这么近就算同一次。 */
+const OPEN_DEDUPE_SLOP_PX = 16;
+
 /** GridTable 的 props。 */
 export interface GridTableProps {
   /**
@@ -481,6 +495,61 @@ export function GridTable(props: GridTableProps): ReactElement {
       scheduleChrome();
     }, delay));
 
+    /*
+     * 行菜单的两种来源:右键与长按。
+     *
+     * 手指按住时 Android 也会派发自己的 contextmenu,和定时器前后脚到达 —— 打开
+     * 动作因此要按「时间 + 落点」去重一次。长按之后浏览器还会补一次 click,不吞掉
+     * 的话菜单刚开、详情页就从背后压了进去。
+     */
+    let pressTimer: ReturnType<typeof setTimeout> | undefined;
+    let pressOrigin: { x: number; y: number } | undefined;
+    let pressedAt = 0;
+    let lastOpen = { at: 0, x: 0, y: 0 };
+
+    const clearPress = (): void => {
+      if (pressTimer !== undefined) clearTimeout(pressTimer);
+      pressTimer = undefined;
+      pressOrigin = undefined;
+    };
+
+    const openRowMenu = (item: WatchlistItem, x: number, y: number): void => {
+      const now = Date.now();
+      const duplicate = now - lastOpen.at <= LONG_PRESS_TAIL_MS
+        && Math.abs(x - lastOpen.x) <= OPEN_DEDUPE_SLOP_PX
+        && Math.abs(y - lastOpen.y) <= OPEN_DEDUPE_SLOP_PX;
+      if (duplicate) return;
+      lastOpen = { at: now, x, y };
+      callbacksRef.current.onContextMenu(item, x, y);
+    };
+
+    const onPointerDown = (event: PointerEvent): void => {
+      clearPress();
+      if (event.pointerType === 'mouse') return;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      // 单元格里的输入控件有它们自己的长按(选字/粘贴)。
+      if (target.closest('input, textarea, select, [contenteditable="true"]') !== null) return;
+      const row = target.closest('tr[data-row-index]');
+      if (!(row instanceof HTMLElement)) return;
+      const item = itemAt(rowsRef.current, Number(row.getAttribute('data-row-index')));
+      if (item === undefined) return;
+      const x = event.clientX;
+      const y = event.clientY;
+      pressOrigin = { x, y };
+      pressTimer = setTimeout(() => {
+        pressTimer = undefined;
+        pressOrigin = undefined;
+        pressedAt = Date.now();
+        openRowMenu(item, x, y);
+      }, LONG_PRESS_MS);
+    };
+
+    const onPointerMove = (event: PointerEvent): void => {
+      if (pressOrigin === undefined) return;
+      if (Math.abs(event.clientX - pressOrigin.x) > LONG_PRESS_SLOP_PX
+        || Math.abs(event.clientY - pressOrigin.y) > LONG_PRESS_SLOP_PX) clearPress();
+    };
     const onClick = (event: Event): void => {
       const target = event.target;
       if (!(target instanceof Element)) return;
@@ -495,6 +564,8 @@ export function GridTable(props: GridTableProps): ReactElement {
         if (isSortableKind(kind)) callbacksRef.current.onSort?.(kind);
         return;
       }
+      // 长按开过菜单之后紧跟着的这次 click 不是「看详情」。
+      if (Date.now() - pressedAt <= LONG_PRESS_TAIL_MS) return;
       const row = target.closest('tr[data-row-index]');
       if (!(row instanceof HTMLElement)) return;
       const item = itemAt(rowsRef.current, Number(row.getAttribute('data-row-index')));
@@ -513,7 +584,7 @@ export function GridTable(props: GridTableProps): ReactElement {
        */
       event.preventDefault();
       event.stopPropagation();
-      callbacksRef.current.onContextMenu(item, event.clientX, event.clientY);
+      openRowMenu(item, event.clientX, event.clientY);
     };
     const onKey = (event: KeyboardEvent): void => {
       const target = event.target;
@@ -597,6 +668,11 @@ export function GridTable(props: GridTableProps): ReactElement {
     // 捕获:Grid 的 tbody 处理器会消费方向键,见 onKey 的注释。
     container.addEventListener('keydown', onKey, true);
     container.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    // 长按的指针序列:按下计时,位移/抬起/系统开始滚动(pointercancel)都取消。
+    container.addEventListener('pointerdown', onPointerDown, true);
+    container.addEventListener('pointermove', onPointerMove, true);
+    container.addEventListener('pointerup', clearPress, true);
+    container.addEventListener('pointercancel', clearPress, true);
 
     /*
      * 首帧的可见窗口:DOM 刚建好时 clientHeight 可能还是 0,下一次宏任务再报一次。
@@ -614,11 +690,16 @@ export function GridTable(props: GridTableProps): ReactElement {
       for (const timer of relayouts) clearTimeout(timer);
       if (chromeTimerRef.current !== undefined) clearTimeout(chromeTimerRef.current);
       chromeTimerRef.current = undefined;
+      clearPress();
       scrollTopRef.current = container.querySelector('tbody')?.scrollTop ?? scrollTopRef.current;
       container.removeEventListener('scroll', onScroll, true);
       container.removeEventListener('click', onClick);
       container.removeEventListener('contextmenu', onContext, true);
       container.removeEventListener('keydown', onKey, true);
+      container.removeEventListener('pointerdown', onPointerDown, true);
+      container.removeEventListener('pointermove', onPointerMove, true);
+      container.removeEventListener('pointerup', clearPress, true);
+      container.removeEventListener('pointercancel', clearPress, true);
       try {
         grid.destroy?.();
       } catch {

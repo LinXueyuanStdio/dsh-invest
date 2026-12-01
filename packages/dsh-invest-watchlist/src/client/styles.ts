@@ -3186,6 +3186,172 @@ const CSS = `
   font-size: 10px;
 }
 
+/*
+ * 触屏档。
+ *
+ * 这是本插件唯一的一条 media 查询:它问的是输入能力,不是面板宽度 —— 宽度一直由
+ * 上面那些容器查询回答。竖屏手机通常同时命中两者,所以这一块放在样式表末尾,
+ * 同优先级时靠源码顺序胜出。
+ *
+ * 只补「换成手指之后必然变」的三件事:点按目标 40px、输入框 16px(iOS 聚焦时不
+ * 放大整页,且没有 JS 能还原)、工具栏允许换行 —— 一排 40px 的按钮在 320px 面板里
+ * 放不下,nowrap 会把右边的控件裁掉。
+ */
+@media (pointer: coarse) {
+  .dsh-invest-watchlist-toolbar {
+    height: auto;
+    min-height: 44px;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 4px 8px;
+  }
+
+  .dsh-invest-watchlist-icon-button {
+    width: 40px;
+    height: 40px;
+    border-radius: 8px;
+  }
+
+  /* 行模式按钮本来比单图标宽一档,触屏按同样的比例放大。 */
+  .dsh-invest-watchlist-icon-button.is-rowmode {
+    width: 56px;
+  }
+
+  .dsh-invest-watchlist-icon {
+    width: 18px;
+    height: 18px;
+  }
+
+  .dsh-invest-watchlist-glyph {
+    font-size: 18px;
+  }
+
+  .dsh-invest-watchlist-toolbar .dsh-invest-watchlist-search {
+    height: 40px;
+    padding: 0 10px;
+    border-radius: 8px;
+    font-size: 16px;
+  }
+
+  .dsh-invest-watchlist-search-icon {
+    width: 18px;
+    height: 18px;
+  }
+
+  .dsh-invest-watchlist-group-select {
+    height: 40px;
+    max-width: 120px;
+    font-size: 16px;
+  }
+
+  .dsh-invest-watchlist-group-tabs {
+    height: 44px;
+  }
+
+  .dsh-invest-watchlist-group-tab {
+    padding: 0 8px;
+    font-size: 12px;
+  }
+
+  .dsh-invest-watchlist-group-tabs-end .dsh-invest-watchlist-icon-button,
+  .dsh-invest-watchlist-group-add {
+    width: 40px;
+    height: 40px;
+  }
+
+  .dsh-invest-watchlist-group-add {
+    justify-content: center;
+    padding: 0;
+  }
+
+  .dsh-invest-watchlist-group-create-menu button,
+  .dsh-invest-watchlist-share-menu button {
+    min-height: 40px;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+
+  .dsh-invest-watchlist-menu-item {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 0 10px;
+  }
+
+  .dsh-invest-watchlist-group-menu-item {
+    min-height: 40px;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+
+  .dsh-invest-watchlist-rowmode-item,
+  .dsh-invest-watchlist-rowmode-segment-button {
+    height: 40px;
+  }
+
+  .dsh-invest-watchlist-columns {
+    width: 248px;
+  }
+
+  .dsh-invest-watchlist-columns .dsh-invest-watchlist-icon-button {
+    width: 36px;
+    height: 36px;
+  }
+
+  .dsh-invest-watchlist-columns .dsh-invest-watchlist-icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  .dsh-invest-watchlist-check {
+    grid-template-columns: 20px minmax(0, 1fr) 56px 36px 36px;
+    padding: 4px;
+  }
+
+  .dsh-invest-watchlist-check input {
+    width: 20px;
+    height: 20px;
+  }
+
+  .dsh-invest-watchlist-width {
+    height: 36px;
+    font-size: 16px;
+  }
+
+  .dsh-invest-watchlist-button,
+  .dsh-invest-watchlist-empty-action {
+    min-height: 40px;
+    padding: 0 12px;
+  }
+
+  /*
+   * 表头也是点按目标(点一下换排序)。紧凑密度在触屏上跟舒适密度同高:
+   * 26px 的行相邻只有 26px,点错一行就是选错一只票。
+   */
+  .dsh-invest-watchlist-grid .hcg-table thead th {
+    height: 40px !important;
+    font-size: 11px;
+  }
+
+  .dsh-invest-watchlist-grid.is-compact .hcg-table tbody td {
+    height: 40px !important;
+  }
+
+  /* 长按由 GridTable 接管(开行菜单):别让 iOS 的放大镜与分享浮层来抢同一次长按。 */
+  .dsh-invest-watchlist-grid .hcg-table tbody tr {
+    -webkit-touch-callout: none;
+  }
+
+  /* 分栏只在 ≥640 的面板里出现;10px 的抓握区对触屏太窄,线本身仍是一条。 */
+  .dsh-invest-watchlist-splitter {
+    width: 16px;
+  }
+
+  .dsh-invest-watchlist-splitter::after {
+    left: 7px;
+  }
+}
+
 `;
 
 /** 注入过的标记(id 保证只注入一次)。 */
