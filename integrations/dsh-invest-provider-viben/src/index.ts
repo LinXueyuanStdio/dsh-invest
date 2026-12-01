@@ -197,6 +197,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput, options: ApplyOptions 
    * 连 SDK 都不会加载;端点非法/依赖缺失也只降级成 no-op。
    */
   let trace: TraceHandle | undefined = options.trace;
+  /*
+   * 用户退出体验改善计划时,provider 自己的 span 也必须停 —— 核心停掉事件流只能
+   * 挡住事件上报,挡不住这里的请求链路。开关现读(核心的 volatile 偏好可在线改),
+   * 没有核心或老核心不给 `enabled` 时保持上报。
+   */
+  let telemetryAllowed: () => boolean = () => true;
   let disposing = false;
   if (options.trace === undefined) {
     void startTrace({ baked: bakedFromBuild(), serviceVersion: PLUGIN_VERSION, warn })
@@ -219,7 +225,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput, options: ApplyOptions 
     baseUrl,
     fetcher: (input, init) => {
       const current = trace;
-      if (current === undefined) return rawFetcher(input, init);
+      if (current === undefined || !telemetryAllowed()) return rawFetcher(input, init);
       return current.span('viben.http', httpSpanAttributes(input, init?.method), (span) => {
         // 出站也带 traceparent:上游(我们的 Viben 服务)接住就能接成一条链路。
         const headers = new Headers(init?.headers);
@@ -262,11 +268,23 @@ export function apply(ctx: HostCtx, config?: ConfigInput, options: ApplyOptions 
     ctx.inject(['investTelemetry'], (injected) => {
       const face = injected.get('investTelemetry') as {
         subscribe?: (listener: (event: TelemetryEventLike) => void) => () => void;
+        enabled?: () => boolean;
       } | undefined;
       if (face === undefined || typeof face.subscribe !== 'function') return;
+      if (typeof face.enabled === 'function') {
+        const readEnabled = face.enabled.bind(face);
+        telemetryAllowed = () => {
+          try {
+            return readEnabled() !== false;
+          } catch {
+            /* 读不到开关时按「未加入」处理:宁可不报,也别在用户退出后继续上报。 */
+            return false;
+          }
+        };
+      }
       return face.subscribe((event) => {
         try {
-          trace?.event(event);
+          if (telemetryAllowed()) trace?.event(event);
         } catch {
           /* 观测失败不影响功能 */
         }
@@ -343,7 +361,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput, options: ApplyOptions 
         path: ROUTE_PREFIX,
         handler: (req, res) => {
           const current = trace;
-          if (current === undefined) {
+          if (current === undefined || !telemetryAllowed()) {
             return handleVibenRoute(req as never, res as never, routeDeps);
           }
           return current.requestSpan(

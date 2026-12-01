@@ -462,9 +462,12 @@ describe('设置卡片', () => {
 
     // 布尔偏好是宿主原语里的 switch(role=switch)。
     const toggles = view?.queryAll('[role="switch"]') ?? [];
-    expect(toggles).toHaveLength(1);
-    expect(toggles[0]?.getAttribute('aria-label')).toBe(DICT_EN['settings.pinToSidebar']);
-    expect(toggles[0]?.getAttribute('aria-checked')).toBe('true');
+    expect(toggles.map((one) => one.getAttribute('aria-label'))).toEqual([
+      DICT_EN['settings.pinToSidebar'],
+      DICT_EN['settings.experienceImprovement'],
+    ]);
+    const pinToggle = toggles.find((one) => one.getAttribute('aria-label') === DICT_EN['settings.pinToSidebar']);
+    expect(pinToggle?.getAttribute('aria-checked')).toBe('true');
 
     // 打开涨跌配色下拉:两项,当前项被标成选中。
     await flush(() => { schemeTrigger.click(); });

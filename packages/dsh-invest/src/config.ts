@@ -130,6 +130,17 @@ export const Config = z.object({
     z.union(UPDATE_CHANNELS).default(DEFAULT_PREFS.updateChannel).loose(),
   ),
   /*
+   * 体验改善计划。默认开,与引入开关前的收集行为一致。
+   * 关掉后停止产生遥测事件与外发(本地事件文件、云端上报、provider 云 trace),
+   * 但本机运行日志与 client.log 照写。
+   */
+  experienceImprovement: volatileField(
+    z.boolean()
+      .default(DEFAULT_PREFS.experienceImprovement)
+      .loose()
+      .description('只收集崩溃、渲染错误、卡顿、卡死、无响应与恶性 bug 等故障信息；不含账户、持仓、密钥或对话内容。'),
+  ),
+  /*
    * agent 面向的唯一工具开关:插件详情页的通用 Config 表单会把它画成开关。
    * 默认保持旧行为(注册),关掉后 agent 不再拿到 invest_action;界面侧
    * (`/dsh-invest/*` 与右栏)完全不受影响。
@@ -239,6 +250,19 @@ export function resolveInjectInvestAction(config: ConfigInput | undefined): bool
 }
 
 /**
+ * 用户是否加入体验改善计划。
+ *
+ * 只认真正的布尔值:旧配置里没有这个字段时退回默认(开启),升级不会悄悄改变
+ * 收集范围;要退出就明确写 `false`。
+ * @param config - 入口配置(可能为空)。
+ * @returns 当前开关值。
+ */
+export function resolveExperienceImprovement(config: ConfigInput | undefined): boolean {
+  const value = currentValue(config?.experienceImprovement);
+  return typeof value === 'boolean' ? value : DEFAULT_PREFS.experienceImprovement;
+}
+
+/**
  * 把任意入口配置解析成一份可用的偏好。
  *
  * 判据写在**我们自己的代码里**而不是依赖 schema 的推导类型:schema 已经被
@@ -257,6 +281,7 @@ export function resolvePrefs(config: ConfigInput | undefined): InvestPrefs {
     colorScheme: colorScheme === 'intl' ? 'intl' : DEFAULT_PREFS.colorScheme,
     externalLinkOpening: externalLinkOpening === 'in-app' ? 'in-app' : DEFAULT_PREFS.externalLinkOpening,
     updateChannel: resolveUpdateChannel(config),
+    experienceImprovement: resolveExperienceImprovement(config),
     panelSwitch: panelSwitch === 'ask' ? 'ask' : DEFAULT_PREFS.panelSwitch,
     /*
      * 布尔值只认真正的 `false`:schema 已经用过 `.loose()`,这里再收窄一次是同一

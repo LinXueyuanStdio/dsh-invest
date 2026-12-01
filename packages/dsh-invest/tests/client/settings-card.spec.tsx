@@ -15,14 +15,18 @@ import { flush, mount, type Mounted } from './helpers/kit.ts';
 const t = (key: string, params?: Record<string, string | number>): string =>
   interpolate(DICT_EN[key as keyof typeof DICT_EN] ?? key, params);
 
-/** 只读的偏好 store：这张卡片不写偏好，只读它们。 */
-function prefsStore(): InvestSettingsStore {
+/** 偏好 store：卡片读偏好；体验改善开关会写回 Host。 */
+function prefsStore(): { store: InvestSettingsStore; set: ReturnType<typeof vi.fn> } {
   const snapshot = { ...DEFAULT_PREFS, status: 'ready' as const, writable: true };
+  const set = vi.fn(async () => {});
   return {
-    subscribe: () => () => {},
-    getSnapshot: () => snapshot,
-    attach: () => () => {},
-    set: async () => {},
+    set,
+    store: {
+      subscribe: () => () => {},
+      getSnapshot: () => snapshot,
+      attach: () => () => {},
+      set,
+    },
   };
 }
 
@@ -82,8 +86,8 @@ function fakeUpdate(initial: Partial<InvestUpdateState> = {}): {
   };
 }
 
-function render(api: SettingsApi | undefined, update?: InvestUpdateFace): Mounted {
-  const Card = makeSettingsCard(prefsStore(), createLocaleSource(), {
+function render(api: SettingsApi | undefined, update?: InvestUpdateFace, prefs = prefsStore()): Mounted {
+  const Card = makeSettingsCard(prefs.store, createLocaleSource(), {
     ...(api === undefined ? {} : { workspaceSettings: api }),
     ...(update === undefined ? {} : { update }),
   });
@@ -169,6 +173,20 @@ describe('插件页的工作区设置', () => {
     expect(fake.testProxy).toHaveBeenCalledWith({ enabled: true, url: 'http://127.0.0.1:7891' });
     expect(mounted.query('[data-testid="settings-proxy-status"]')?.textContent)
       .toContain(interpolate(DICT_EN['prefs.proxy.testOk'], { ms: 12, target: 'binance.test:443' }));
+  });
+
+  it('体验改善计划开关:默认开,点一下写 false', async () => {
+    const prefs = prefsStore();
+    mounted = render(undefined, undefined, prefs);
+    await flush(async () => { await Promise.resolve(); });
+
+    const row = mounted.query('[data-testid="settings-experience-improvement"]');
+    expect(row?.textContent).toContain(t('settings.experienceImprovement'));
+    expect(row?.textContent).toContain(t('settings.experienceImprovementHint'));
+    const toggle = row?.querySelector('[role="switch"]') as HTMLButtonElement;
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    await flush(() => { toggle.click(); });
+    expect(prefs.set).toHaveBeenCalledWith('experienceImprovement', false);
   });
 
   it('设置没读到时只说正在读取，不画默认值；失败可重试', async () => {

@@ -21,7 +21,7 @@ describe('prefsOf', () => {
     // tests/host/config.spec.ts 会红 —— 而不是线上表现成「点了没反应」。
     const recognisable = {
       panelSwitch: 'ask', pinToSidebar: false, colorScheme: 'intl', externalLinkOpening: 'in-app',
-      updateChannel: 'next',
+      updateChannel: 'next', experienceImprovement: false,
     } as const;
     expect(Object.keys(recognisable).sort()).toEqual([...PREF_FIELDS].sort());
     expect(prefsOf(recognisable)).toEqual(recognisable);
@@ -49,6 +49,11 @@ describe('prefsOf', () => {
     // 上一版用过的 stable 也降级为默认。
     expect(prefsOf({ updateChannel: 'stable' })).toEqual({});
     expect(prefsOf({ updateChannel: 'beta' })).toEqual({});
+    // 体验改善计划也只认布尔:字符串 'false' 不能被当成退出。
+    expect(prefsOf({ experienceImprovement: true })).toEqual({ experienceImprovement: true });
+    expect(prefsOf({ experienceImprovement: false })).toEqual({ experienceImprovement: false });
+    expect(prefsOf({ experienceImprovement: 'false' })).toEqual({});
+    expect(prefsOf({ experienceImprovement: 0 })).toEqual({});
   });
 
   test('非对象一律返回空(畸形分段不该抛错)', () => {
@@ -76,6 +81,8 @@ describe('createInvestSettings', () => {
     expect(DEFAULT_PREFS.externalLinkOpening).toBe('browser');
     // 更新通道默认 latest:没人该被默认推到候选版上。
     expect(DEFAULT_PREFS.updateChannel).toBe('latest');
+    // 体验改善计划默认开,与引入开关前的收集行为一致。
+    expect(DEFAULT_PREFS.experienceImprovement).toBe(true);
   });
 
   test('attach 后同步宿主分段', () => {
@@ -89,6 +96,7 @@ describe('createInvestSettings', () => {
       colorScheme: 'cn',
       externalLinkOpening: 'browser',
       updateChannel: 'latest',
+      experienceImprovement: true,
       status: 'ready',
       writable: true,
     });

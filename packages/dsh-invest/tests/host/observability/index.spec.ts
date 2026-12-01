@@ -172,6 +172,59 @@ describe('遥测事件', () => {
   });
 });
 
+describe('体验改善计划开关', () => {
+  it('关闭时事件不进环、不通知订阅者,status 报 collecting=false', () => {
+    const obs = createObservability({
+      config: DEFAULT_OBSERVABILITY,
+      file: false,
+      telemetryEnabled: () => false,
+    });
+    let notified = 0;
+    obs.subscribe(() => { notified += 1; });
+    obs.event('ignored');
+
+    expect(obs.collecting()).toBe(false);
+    expect(obs.snapshot().events).toHaveLength(0);
+    expect(obs.snapshot().files.events).toBeNull();
+    expect(notified).toBe(0);
+    expect(obs.status()).toMatchObject({ collecting: false, eventFile: null });
+  });
+
+  it('关闭时客户端日志仍落本地,但不升成事件', async () => {
+    home = await mkdtemp(join(tmpdir(), 'dsh-invest-obs-'));
+    const workspace = join(home, 'workspace');
+    const obs = createObservability({
+      config: DEFAULT_OBSERVABILITY,
+      home,
+      file: false,
+      telemetryEnabled: () => false,
+    });
+    await obs.writeClientLog(workspace, {
+      kind: 'log', level: 'error', name: 'dsh-invest/client', message: 'renderer crashed',
+    });
+
+    const line = await readFile(join(workspace, '.dsh', 'invest', 'client.log'), 'utf8');
+    expect(line).toContain('renderer crashed');
+    expect(obs.snapshot().records[0]?.level).toBe('error');
+    expect(obs.snapshot().events).toHaveLength(0);
+    expect(obs.snapshot().counters.byEvent).toEqual({});
+  });
+
+  it('开关现读:构造后关掉,下一次事件就停', () => {
+    let enabled = true;
+    const obs = createObservability({
+      config: DEFAULT_OBSERVABILITY,
+      file: false,
+      telemetryEnabled: () => enabled,
+    });
+    obs.event('before');
+    enabled = false;
+    obs.event('after');
+
+    expect(obs.snapshot().events.map((one) => one.name)).toEqual(['before']);
+  });
+});
+
 describe('落盘', () => {
   it('日志写 host-<pid>.jsonl,事件写 telemetry-<pid>.jsonl', async () => {
     home = await mkdtemp(join(tmpdir(), 'dsh-invest-obs-'));

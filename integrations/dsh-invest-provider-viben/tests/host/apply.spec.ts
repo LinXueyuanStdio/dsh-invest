@@ -22,7 +22,7 @@ interface Harness {
 }
 
 /** 一个只记账的宿主替身:两个动态注入都立刻到位。 */
-function harness(): Harness {
+function harness(enabled?: () => boolean): Harness {
   let listener: ((event: TelemetryEventLike) => void) | undefined;
   let unsubscribed = 0;
   let handler: ((req: unknown, res: unknown) => Promise<boolean>) | undefined;
@@ -33,6 +33,7 @@ function harness(): Harness {
         listener = fn;
         return () => { unsubscribed += 1; };
       },
+      ...(enabled === undefined ? {} : { enabled }),
     },
     webServer: {
       register(route: { handler: (req: unknown, res: unknown) => Promise<boolean> }) {
@@ -149,6 +150,33 @@ describe('云 trace 接线', () => {
 
     expect(fake.spans[0]?.name).toBe('viben.route');
     expect(fake.spans[0]?.attributes).toMatchObject({ 'url.path': '/dsh-invest-viben/nope' });
+
+    for (const off of host.cleanups) off();
+  });
+
+  it('用户退出体验改善计划后:事件不转成 span,路由也不开 span', async () => {
+    withHome();
+    let enabled = false;
+    const host = harness(() => enabled);
+    const fake = fakeTrace();
+    apply(host.ctx, {}, { trace: fake.trace, fetcher: async () => { throw new Error('offline'); } });
+
+    host.trigger({ at: 1, level: 'error', name: 'client.error', fields: { ok: false } });
+    expect(fake.events).toHaveLength(0);
+
+    const handler = host.handler();
+    const res = { statusCode: 0, setHeader() { /* 不用 */ }, end() { /* 不用 */ } };
+    await handler!({
+      url: 'http://127.0.0.1:1/dsh-invest-viben/nope',
+      method: 'GET',
+      socket: { remoteAddress: '127.0.0.1' },
+      headers: {},
+    }, res);
+    expect(fake.spans).toHaveLength(0);
+
+    enabled = true;
+    host.trigger({ at: 2, level: 'info', name: 'action.run', fields: { ok: true, action: 'chart.list' } });
+    expect(fake.events).toHaveLength(1);
 
     for (const off of host.cleanups) off();
   });

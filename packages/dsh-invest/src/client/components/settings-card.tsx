@@ -749,6 +749,14 @@ export function makeSettingsCard(
             disabled={disabled}
             onChange={(next) => { settings.set('externalLinkOpening', next); }}
           />
+          <PrefToggle
+            label={kit.t('settings.experienceImprovement')}
+            hint={kit.t('settings.experienceImprovementHint')}
+            checked={prefs.experienceImprovement}
+            disabled={disabled}
+            testId="settings-experience-improvement"
+            onChange={(next) => { settings.set('experienceImprovement', next); }}
+          />
         </section>
         <WorkspaceSettingsSections
         t={kit.t}

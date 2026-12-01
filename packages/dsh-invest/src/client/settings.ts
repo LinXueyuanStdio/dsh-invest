@@ -71,12 +71,14 @@ export function prefsOf(value: unknown): Prefs {
   const colorScheme = record.colorScheme;
   const externalLinkOpening = record.externalLinkOpening;
   const updateChannel = record.updateChannel;
+  const experienceImprovement = record.experienceImprovement;
   return {
     ...(panelSwitch === 'switch' || panelSwitch === 'ask' ? { panelSwitch } : {}),
     ...(typeof pinToSidebar === 'boolean' ? { pinToSidebar } : {}),
     ...(colorScheme === 'cn' || colorScheme === 'intl' ? { colorScheme } : {}),
     ...(externalLinkOpening === 'browser' || externalLinkOpening === 'in-app' ? { externalLinkOpening } : {}),
     ...(isUpdateChannel(updateChannel) ? { updateChannel } : {}),
+    ...(typeof experienceImprovement === 'boolean' ? { experienceImprovement } : {}),
   };
 }
 

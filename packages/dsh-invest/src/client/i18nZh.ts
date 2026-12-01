@@ -101,6 +101,8 @@ export const DICT_ZH = {
   'settings.externalLinkInApp': '应用内打开',
   'settings.pinToSidebar': '固定到左侧栏',
   'settings.pinToSidebarHint': '打开后左侧栏常驻「投资」入口,点开在中列整页打开工作台;右侧栏的投资 tab 照旧。',
+  'settings.experienceImprovement': '加入体验改善计划',
+  'settings.experienceImprovementHint': '只收集崩溃、渲染错误、卡顿、卡死、无响应与恶性 bug 等故障信息；不含账户、持仓、密钥或对话内容。',
   'settings.loading': '正在读取当前设置…',
   'settings.unavailable': '这套设置当前不可写(Host 未提供 dsh-invest 命名空间,或连接是只读的)。',
   'settings.open': '打开设置',
