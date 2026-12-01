@@ -61,7 +61,7 @@
   ```ts
   export type CacheScope = 'workspace' | 'global';
   export interface CachedDocument { document: WatchlistDocument; revision: number; source: 'file' | 'backup' | 'default' }
-  export interface CachedQuotesFrame { quotes: readonly WatchlistQuote[]; rows: readonly WatchlistRowKey[]; fields: readonly string[]; at: number }
+  export interface CachedQuotesFrame { quotes: readonly WatchlistQuote[]; at: number }
   export interface WatchlistCache { document; rememberDocument; quotes; rememberQuotes; fields; rememberFields; once; clear }
   export interface WatchlistCacheOptions { now?: () => number; documentTtlMs?: number; quotesTtlMs?: number; catalogTtlMs?: number }
   export function createWatchlistCache(options?: WatchlistCacheOptions): WatchlistCache;
@@ -207,9 +207,7 @@ git commit -m "perf(watchlist): 加客户端数据缓存"
 it('缓存命中时首帧直接给出文档与行情', async () => {
   const cache = createWatchlistCache();
   cache.rememberDocument('workspace', { document: documentOf(2, 5), revision: 5, source: 'file' });
-  cache.rememberQuotes('workspace', {
-    quotes: [quoteOf('cn:0', 9)], rows: [{ id: 'cn:0' }], fields: ['price'],
-  });
+  cache.rememberQuotes('workspace', [quoteOf('cn:0', 9)]);
   const api = fakeApi(documentOf(2, 6));
   const store = createWatchlistStore({ api, cache });
   const snapshot = store.getSnapshot();
@@ -247,8 +245,7 @@ it('读到的新文档与行情帧写回缓存', async () => {
   await store.refresh();
   expect(cache.document('workspace')?.revision).toBe(8);
   const frame = cache.quotes('workspace');
-  expect(frame?.rows.map((one) => one.id)).toEqual(['cn:0']);
-  expect(frame?.fields).toEqual(['price']);
+  expect(frame?.quotes.map((one) => one.instrumentId)).toEqual(['cn:0']);
   store.dispose();
 });
 ```
@@ -263,7 +260,7 @@ Expected: FAIL（快照没有文档 / 不知道 `cache` 选项）。
 - `createWatchlistStore` 增加 `cache = options.cache ?? watchlistCache`。
 - 初始快照：`const seed = cache.document(scope)`、`const frame = cache.quotes(scope)`；命中文档则 `status: 'ready'`、`document: seed.document`、`source: seed.source`、`lastUpdated: frame?.at ?? 0`；`quotes` 由 `frame.quotes` 建 Map；记录 `hydrated = seed !== undefined`、`latestRevision = seed.revision`。
 - `refresh()` 成功分支：`cache.rememberDocument(scope, { document: fresh, revision, source })`，`hydrated = true`。
-- `fetchQuotes()` 成功与 `applyQuotes()` 之后：`cache.rememberQuotes(scope, { quotes: [...quotes.values()], rows: normalizeRows(visibleRows), fields: [...visibleFields] })`。
+- `fetchQuotes()` 成功与 `applyQuotes()` 之后：`cache.rememberQuotes(scope, [...quotes.values()])`。
 - `write()` 开头：`if (!hydrated) { await refresh(); if (!hydrated) return false; }`。
 
 - [ ] **Step 4: 跑测试确认通过**

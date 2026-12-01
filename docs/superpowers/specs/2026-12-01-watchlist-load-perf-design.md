@@ -25,7 +25,7 @@
 | 条目 | 位置 | 键 | 寿命 | 内容 |
 |---|---|---|---|---|
 | 文档 | 内存单例 | scope（`workspace` / `global`） | 5 min | document、revision、source |
-| 行情帧 | 内存单例 | scope | 30 s | quotes、rows、fields、at |
+| 行情帧 | 内存单例 | scope | 30 s | quotes、at |
 | 字段目录 | 内存单例 | 全局 | 10 min | `/watchlist/fields` |
 | 数据源 | `localStorage` | `dsh-invest-watchlist:sources:v1` | 24 h | 投影后的源清单 |
 | 在途请求 | 内存单例 | `sources` / `fields` | 在途 | 同一 key 只跑一次，失败不落缓存 |
@@ -46,8 +46,6 @@ interface CachedDocument {
 
 interface CachedQuotesFrame {
   quotes: readonly WatchlistQuote[];
-  rows: readonly WatchlistRowKey[];
-  fields: readonly string[];
   at: number;
 }
 
@@ -55,7 +53,7 @@ interface WatchlistCache {
   document(scope: CacheScope): CachedDocument | undefined;
   rememberDocument(scope: CacheScope, value: CachedDocument): void;
   quotes(scope: CacheScope): CachedQuotesFrame | undefined;
-  rememberQuotes(scope: CacheScope, frame: Omit<CachedQuotesFrame, 'at'>): void;
+  rememberQuotes(scope: CacheScope, quotes: readonly WatchlistQuote[]): void;
   fields(): readonly WatchlistFieldDecl[] | undefined;
   rememberFields(value: readonly WatchlistFieldDecl[]): void;
   /** 同一 key 的在途请求只跑一次；settle 即移除，失败不落缓存。 */
