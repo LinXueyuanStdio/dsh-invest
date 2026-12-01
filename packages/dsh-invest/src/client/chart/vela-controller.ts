@@ -875,7 +875,8 @@ export function createVelaController(
     if (study.source === undefined || study.source === null || study.source === '') {
       throw new Error(`指标 ${study.id} 既没有源码也没有原生类型`);
     }
-    chart.addIndicator(study.source, { language: study.language });
+    // 文档 id 就是画布 id:图例、对账、编辑器都靠它，不再拿标题/下标猜。
+    chart.addIndicator(study.source, { language: study.language, id: study.id });
   }
 
   /** 当前图上的指标,折回文档形态。 */

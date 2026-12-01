@@ -937,7 +937,7 @@ describe('display 动作:后台做完,前端跟上', () => {
     view.unmount();
   });
 
-  it('同名指标的源码变了:换掉画布上那条,而不是跳过', async () => {
+  it('同一指标的源码变了:按 id 原地换掉', async () => {
     let served = DEFAULT_CHART_DOCUMENT;
     mountTestShell([], undefined, undefined, [], false, () => okDocument(served));
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
@@ -947,7 +947,7 @@ describe('display 动作:后台做完,前端跟上', () => {
     await deliverDisplay('chart.apply_script');
     served = documentWith('COINBASE:BTC-USD', {
       timeframe: 'D',
-      studies: [{ id: 's_host2', language: 'pine', visible: true, title: 'EMA', source: 'plot(2)' }],
+      studies: [{ id: 's_host', language: 'pine', visible: true, title: 'EMA', source: 'plot(2)' }],
     });
     await deliverDisplay('chart.apply_script');
 

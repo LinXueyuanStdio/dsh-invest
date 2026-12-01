@@ -383,13 +383,8 @@ async function addWatchlistSymbols(instrumentIds: readonly string[], groupId?: s
   }
 }
 
-/** 面板句柄:每个 Vela 组件(用它的 host 元素作键)一个。 */
-interface PineEditorHandle {
-  select(id: string, source?: string): void;
-}
-
-const pineEditors = new WeakMap<object, PineEditorHandle>();
-const pendingPine = new WeakMap<object, { id: string; source: string }>();
+/** 图例「看源码」→ 面板:同一个 Vela widget 内的事件,detail 是 study id。 */
+const PINE_SOURCE_EVENT = 'dsh-invest:pine-source';
 
 /** 一个元素。 */
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -809,10 +804,13 @@ export function installVelaExtensions(): void {
     run: (ctx, indicator) => {
       const source = indicator.source;
       if (source === undefined) return;
-      const editor = pineEditors.get(ctx.chart);
-      if (editor === undefined) pendingPine.set(ctx.chart, { id: indicator.id, source });
-      else editor.select(indicator.id, source);
       ctx.togglePanel(VELA_PANELS.pine, true);
+      const detail = { id: indicator.id, source };
+      ctx.host.dispatchEvent(new CustomEvent(PINE_SOURCE_EVENT, { detail }));
+      // 面板可能是刚被 toggle 挂上来的:下一拍再补一次,它那时已经订阅。
+      setTimeout(() => {
+        ctx.host.dispatchEvent(new CustomEvent(PINE_SOURCE_EVENT, { detail }));
+      }, 0);
     },
   });
 
@@ -1398,7 +1396,8 @@ export function installVelaExtensions(): void {
       panelBody(body);
       // 这个面板属于挂载它的那张图:草稿读写都用挂载时的桥,切图后不会被旧防抖写到新文档。
       const store = bridgeOf();
-      const chart = ctx.chart;
+      // 先按挂载时的活动图起步;之后由 onChart 在挂载/重建/切 cell 时改绑。
+      let chart = ctx.chart;
       const root = el('section', 'dsh-invest-ext-section');
       const toolbar = el('div', 'dsh-invest-ext-button-row dsh-invest-ext-pine-toolbar');
       const picker = el('select', 'dsh-invest-ext-input');
@@ -1419,6 +1418,8 @@ export function installVelaExtensions(): void {
       let applyTimer: ReturnType<typeof setTimeout> | undefined;
       /** 连续编辑的序号:旧的校验结果回来时不许落到新内容上。 */
       let applyVersion = 0;
+      /** 面板新建的脚本序号;id 与文档同键。 */
+      let studySeq = 0;
       /** 新建脚本的底稿:切去看别的指标再切回来时用它。 */
       let draftText = DEFAULT_PINE;
 
@@ -1468,7 +1469,7 @@ export function installVelaExtensions(): void {
 
       /** 把图上的脚本指标填进下拉框;标题重复时补序号。 */
       function refreshPicker(): void {
-        const handles = chart.indicators().filter((one) => one.source !== undefined);
+        const handles = (chart?.indicators() ?? []).filter((one) => one.source !== undefined);
         const totals = new Map<string, number>();
         for (const one of handles) {
           const key = labelOf(one);
@@ -1509,7 +1510,9 @@ export function installVelaExtensions(): void {
           return;
         }
         try {
-          ctx.addIndicator({ name: declaredName(source) ?? 'Custom indicator', script: source });
+          studySeq += 1;
+          const id = `s_${Date.now().toString(36)}_${studySeq}`;
+          ctx.addIndicator({ id, name: declaredName(source) ?? 'Custom indicator', script: source });
           store?.persistStudies?.();
           status.dataset['kind'] = 'success';
           status.textContent = copy('已添加到图表。', 'Added to chart.');
@@ -1537,7 +1540,7 @@ export function installVelaExtensions(): void {
           return;
         }
         if (source === appliedSource) return;
-        const handle = chart.indicators().find((one) => one.id === editingId);
+        const handle = chart?.indicators().find((one) => one.id === editingId);
         if (handle === undefined) {
           status.dataset['kind'] = 'error';
           status.textContent = copy('这条指标已经不在图上。', 'That indicator is no longer on the chart.');
@@ -1584,7 +1587,7 @@ export function installVelaExtensions(): void {
           }
           await flushEdit();
           loadVersion += 1;
-          const handle = chart.indicators().find((one) => one.id === id);
+          const handle = chart?.indicators().find((one) => one.id === id);
           const text = handle?.source ?? source;
           if (text === undefined) {
             status.dataset['kind'] = 'error';
@@ -1601,8 +1604,6 @@ export function installVelaExtensions(): void {
           status.textContent = copy('已载入指标源码。', 'Loaded indicator source.');
         },
       };
-      pineEditors.set(chart, editorHandle);
-
       /** 回到新建脚本:下拉框选「新建」时用它。 */
       async function selectNew(): Promise<void> {
         await flushEdit();
@@ -1644,40 +1645,49 @@ export function installVelaExtensions(): void {
       root.append(toolbar, editor, status);
       body.append(root);
 
-      const offAdded = chart.on?.('indicator:added', refreshPicker) ?? (() => {});
-      const offRemoved = chart.on?.('indicator:removed', refreshPicker) ?? (() => {});
+      let offAdded = (): void => {};
+      let offRemoved = (): void => {};
+      function watchChart(): void {
+        offAdded();
+        offRemoved();
+        offAdded = chart?.on?.('indicator:added', refreshPicker) ?? (() => {});
+        offRemoved = chart?.on?.('indicator:removed', refreshPicker) ?? (() => {});
+      }
+      watchChart();
 
-      const takePending = (): { id: string; source: string } | undefined => {
-        const pending = pendingPine.get(chart);
-        if (pending !== undefined) pendingPine.delete(chart);
-        return pending;
+      const onSource = (event: Event): void => {
+        const detail = (event as CustomEvent<{ id?: unknown; source?: unknown }>).detail;
+        if (typeof detail?.id !== 'string') return;
+        void editorHandle.select(detail.id, typeof detail.source === 'string' ? detail.source : undefined);
       };
+      ctx.host.addEventListener(PINE_SOURCE_EVENT, onSource);
+
+      async function rebind(next: typeof chart): Promise<void> {
+        if (next === chart) { refreshPicker(); return; }
+        await flushEdit();
+        chart = next;
+        watchChart();
+        editingId = undefined;
+        appliedSource = '';
+        picker.value = '';
+        add.hidden = false;
+        refreshPicker();
+        load(draftText);
+      }
 
       refreshPicker();
       void (async () => {
-        if (store === undefined) {
-          const pending = takePending();
-          if (pending !== undefined) void editorHandle.select(pending.id, pending.source);
-          return;
-        }
+        if (store === undefined) return;
         const version = ++loadVersion;
         try {
           const state = await store.read();
           // 这次读盘在途时又点了别的源码,或者用户已经开始敲:以新的为准。
-          if (loadVersion !== version || dirty) {
-            takePending();
-            return;
-          }
+          if (loadVersion !== version || dirty) return;
           draftText = state.extensions.pine?.draft ?? DEFAULT_PINE;
-          const pending = takePending();
-          if (pending !== undefined) {
-            void editorHandle.select(pending.id, pending.source);
-          } else {
-            load(draftText);
-            if (draftText !== DEFAULT_PINE) {
-              status.dataset['kind'] = 'success';
-              status.textContent = copy('已恢复上次未添加的草稿。', 'Restored the unsaved draft.');
-            }
+          load(draftText);
+          if (draftText !== DEFAULT_PINE) {
+            status.dataset['kind'] = 'success';
+            status.textContent = copy('已恢复上次未添加的草稿。', 'Restored the unsaved draft.');
           }
         } catch {
           status.dataset['kind'] = 'error';
@@ -1686,6 +1696,7 @@ export function installVelaExtensions(): void {
       })();
 
       return {
+        onChart: (next) => { void rebind(next); },
         onOpen: () => { refreshPicker(); view.focus(); },
         destroy: () => {
           if (saveTimer !== undefined) {
@@ -1696,9 +1707,9 @@ export function installVelaExtensions(): void {
           }
           offAdded();
           offRemoved();
+          ctx.host.removeEventListener(PINE_SOURCE_EVENT, onSource);
           if (applyTimer !== undefined) { clearTimeout(applyTimer); applyTimer = undefined; }
           void flushEdit();
-          if (pineEditors.get(chart) === editorHandle) pineEditors.delete(chart);
           view.destroy();
         },
       };
