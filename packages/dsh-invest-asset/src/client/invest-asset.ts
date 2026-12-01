@@ -44,6 +44,7 @@ export function createInvestAssetService(options: InvestAssetServiceOptions): In
             asOf: portfolio.asOf,
             positions: portfolio.positions.map((position) => ({
               instrumentId: position.instrumentId,
+              ...(position.venue === undefined ? {} : { venue: position.venue }),
               qty: position.qty,
               avgPrice: position.avgPrice,
               markPrice: position.markPrice,
