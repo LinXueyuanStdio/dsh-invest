@@ -1297,6 +1297,24 @@ describe('状态行', () => {
     controller.destroy();
   });
 
+  it('provider 晚到且状态是 unresolved 时重拉一次', () => {
+    const { controller } = mounted();
+    controller.onStatus(vi.fn());
+    workspace().cellObject.chart.emit('data:unresolved', { symbol: 'BINANCE:BTCUSDT', providers: [] });
+    controller.ensureProviders(['tencent']);
+    // 那次挂起加载的 load:end 已经随 unresolved 关掉了;重拉让状态行重新走一遍。
+    expect(workspace().cellObject.chart.markets).toContainEqual({ data: [] });
+    controller.destroy();
+  });
+
+  it('状态正常时补登记 provider 不重拉', () => {
+    const { controller } = mounted();
+    workspace().cellObject.chart.emit('load:end', { symbol: 'BINANCE:BTCUSDT', timeframe: '60', bars: 3 });
+    controller.ensureProviders(['tencent']);
+    expect(workspace().cellObject.chart.markets).toEqual([]);
+    controller.destroy();
+  });
+
   it('退订之后不再收到状态', () => {
     const { controller } = mounted();
     const listener = vi.fn();
