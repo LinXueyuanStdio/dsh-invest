@@ -44,6 +44,9 @@ export function apply(ctx: InvestHostCtx): void {
       { scene: 'market:us-quotes', source: 'sina:us' },
       { scene: 'market:etf-ranking', source: SINA_ETF_QUOTES_DATASET },
       { scene: 'market:convertible-ranking', source: 'sina:convertibles' },
+      { scene: 'home:ranking:eastmoney.etf-amount', source: SINA_ETF_QUOTES_DATASET },
+      { scene: 'home:ranking:eastmoney.etf-gainers', source: SINA_ETF_QUOTES_DATASET },
+      { scene: 'home:ranking:eastmoney.etf-losers', source: SINA_ETF_QUOTES_DATASET },
     ];
     ctx.effect(() => {
       const disposers: Array<() => void> = [];

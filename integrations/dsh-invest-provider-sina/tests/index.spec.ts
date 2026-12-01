@@ -59,6 +59,9 @@ describe('apply 场景自荐', () => {  it('核心有 provideSceneBinding 时绑
       { scene: 'market:us-quotes', sceneVersion: 1, source: 'sina:us', plugin: name },
       { scene: 'market:etf-ranking', sceneVersion: 1, source: 'sina:etf-quotes', plugin: name },
       { scene: 'market:convertible-ranking', sceneVersion: 1, source: 'sina:convertibles', plugin: name },
+      { scene: 'home:ranking:eastmoney.etf-amount', sceneVersion: 1, source: 'sina:etf-quotes', plugin: name },
+      { scene: 'home:ranking:eastmoney.etf-gainers', sceneVersion: 1, source: 'sina:etf-quotes', plugin: name },
+      { scene: 'home:ranking:eastmoney.etf-losers', sceneVersion: 1, source: 'sina:etf-quotes', plugin: name },
     ]);
   });
 });
