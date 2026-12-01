@@ -41,7 +41,7 @@ dsh-invest/                          仓库根：workspace 清单、锁文件、
 │  ├─ dsh-invest-pine/               应用子插件：Pine 指标引擎（AGPL-3.0-only）
 │  ├─ dsh-invest-executor-context/   应用子插件：执行会话的「交易动态 + 动作」页签
 │  ├─ core/                          executor 内核库包（private）：dsh-invest-executor / -executor-clock / -executor-loop
-│  ├─ session/                       executor 会话库包（private）：-executor-session / -session-format / -session-persistence / -session-persistence-jsonl / -session-projection / -session-title
+│  ├─ session/                       executor 会话库包（private）：-executor-session / -session-format / -session-persistence / -session-persistence-jsonl / -session-persistence-sqlite / -session-projection / -session-title
 │  ├─ client/                        executor 浏览器半库包（private）：-executor-session-ui / -executor-action-ui / -executor-ticket / -executor-ui / -ui-primitives
 │  └─ api/                           executor host 读取面库包（private）：-executor-api / -executor-bridge
 ├─ integrations/                     ★ 数据源 / 券商接入插件：26 个 dsh-invest-provider-*（清单见 §2.5）
@@ -114,7 +114,8 @@ packages/
 ├─ dsh-invest-executor-context/    执行会话的「交易动态 + 动作」页签（只注册页签）
 ├─ core/                           executor / executor-clock / executor-loop
 ├─ session/                        executor-session / -session-format / -session-persistence
-│                                  / -session-persistence-jsonl / -session-projection / -session-title
+│                                  / -session-persistence-jsonl / -session-persistence-sqlite
+│                                  / -session-projection / -session-title
 ├─ client/                         executor-session-ui / -action-ui / -ticket / -ui / -ui-primitives
 └─ api/                            executor-api / executor-bridge
 

@@ -148,6 +148,12 @@ export async function handleTradingRoute(
      * 缺席时这条路由回 404，界面回退，而不是假装解析成功。
      */
     readonly instrumentIdOf?: (venue: string, ticker: string) => string | undefined;
+    /** 工作区实盘会话：账户由已连接的 live 交易所派生。 */
+    readonly liveSession?: (input: { readonly agentSessionId?: string }) => Promise<
+      | { readonly ok: true; readonly executorSessionId: string; readonly reused: boolean }
+      | { readonly ok: false; readonly code: string; readonly message: string }
+    >;
+    readonly liveSessionStatus?: () => Promise<{ readonly running: boolean; readonly executorSessionId?: string }>;
   } = {},
 ): Promise<boolean> {
   if (route !== '/trading' && !route.startsWith('/trading/')) return false;
@@ -558,6 +564,39 @@ export async function handleTradingRoute(
       };
       const visibleAccounts = { ...accounts, items: accounts.items.filter((account) => account.mode !== 'paper').map(withVenue) };
       send(res, 200, { accounts: visibleAccounts, strategies, executorSessions: [] });
+      return true;
+    }
+
+    if (path === '/live-session' && (method === 'GET' || method === 'HEAD')) {
+      if (options.liveSessionStatus === undefined) {
+        send(res, 503, { code: 'not-implemented', message: '这个部署没有实盘执行会话。' });
+        return true;
+      }
+      send(res, 200, await options.liveSessionStatus());
+      return true;
+    }
+
+    if (path === '/live-session' && method === 'POST') {
+      if (options.liveSession === undefined) {
+        send(res, 503, { code: 'not-implemented', message: '这个部署没有实盘执行会话。' });
+        return true;
+      }
+      const body = await readJson(req);
+      if (!body.ok) {
+        send(res, 400, { code: 'bad-args', message: body.message });
+        return true;
+      }
+      const raw = typeof body.value === 'object' && body.value !== null ? body.value as Record<string, unknown> : {};
+      const result = await options.liveSession({
+        ...(typeof raw['agentSessionId'] === 'string' && raw['agentSessionId'] !== ''
+          ? { agentSessionId: raw['agentSessionId'] }
+          : {}),
+      });
+      if (!result.ok) {
+        send(res, 409, { code: result.code, message: result.message });
+        return true;
+      }
+      send(res, 200, result);
       return true;
     }
 

@@ -46,17 +46,6 @@ function sequence(events: readonly ExecutorEvent[], lastSeq: number): void {
   }
 }
 
-/** 读回来的日志必须从 1 起严格 +1，否则 lastSeq 与日志已经分叉。 */
-function readSequence(events: readonly ExecutorEvent[]): void {
-  for (let index = 0; index < events.length; index += 1) {
-    const expected = index + 1;
-    const actual = events[index]!.seq;
-    if (actual !== expected) {
-      throw new SessionLifecycleError('sequence', `expected seq ${String(expected)}, got ${String(actual)}`);
-    }
-  }
-}
-
 function isPlain(value: unknown): value is Record<string, unknown> {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
   const prototype = Object.getPrototypeOf(value);
@@ -146,10 +135,8 @@ function makeHandle(state: HandleState): ExecutorSessionHandle {
     },
     async *events(options = {}) {
       const fromSeq = options.fromSeq ?? 0;
-      const all = await state.persistence.read(state.writer.sessionId);
-      for (const event of all) {
-        if (event.seq >= fromSeq) yield structuredClone(event);
-      }
+      const all = await state.persistence.read(state.writer.sessionId, { fromSeq });
+      for (const event of all) yield structuredClone(event);
     },
   };
 }
@@ -177,13 +164,12 @@ export async function openExecutorSession(options: {
   const writer = await options.persistence.open(options.sessionId);
   try {
     const header = parseExecutorSessionHeader(writer.header);
-    const events = await options.persistence.read(options.sessionId);
-    readSequence(events);
+    const stat = await options.persistence.stat(options.sessionId);
     return makeHandle({
       writer: { ...writer, header },
       persistence: options.persistence,
-      lastSeq: events.at(-1)?.seq ?? 0,
-      state: advanceExecutorSessionState('created', events),
+      lastSeq: stat.lastSeq,
+      state: stat.state,
       closed: false,
     });
   } catch (error) {

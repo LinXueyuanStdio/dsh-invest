@@ -85,6 +85,7 @@ export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: 
         riskMode: { type: 'string' },
         agentSessionId: { type: 'string' },
         strategyId: { type: 'string' },
+        purpose: { type: 'string' },
       },
     },
     // 建完就把整页摆到用户眼前:刚创建的会话正是他要看的东西。
@@ -105,6 +106,7 @@ export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: 
         ...(typeof value['riskMode'] === 'string' ? { riskMode: value['riskMode'] } : {}),
         ...(agentSessionId === undefined || agentSessionId === '' ? {} : { agentSessionId }),
         ...(typeof value['strategyId'] === 'string' && value['strategyId'] !== '' ? { strategyId: value['strategyId'] } : {}),
+        ...(value['purpose'] === 'live' || value['purpose'] === 'strategy' ? { purpose: value['purpose'] } : {}),
       });
     },
   });

@@ -37,7 +37,7 @@ const COMPOSE_TARGET = { kind: 'compose' } as const;
 
 function header(sessionId = SESSION): ExecutorSessionHeader {
   return parseExecutorSessionHeader({
-    v: 2,
+    v: 3,
     kind: 'header',
     sessionId,
     seq: 0,

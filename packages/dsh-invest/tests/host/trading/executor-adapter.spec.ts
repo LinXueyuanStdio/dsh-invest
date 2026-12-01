@@ -343,7 +343,7 @@ test('records action/result through compose on the real v2 service', async () =>
     const persistence = createJsonlExecutorSessionPersistence({ root });
     const service = createExecutorSessionService({ persistence, now: () => NOW });
     const handle = await service.create(parseExecutorSessionHeader({
-      v: 2, kind: 'header', sessionId: 'es_1', seq: 0, createdAt: 0, by: 'human',
+      v: 3, kind: 'header', sessionId: 'es_1', seq: 0, createdAt: 0, by: 'human',
       timezone: 'UTC', restore: 'auto', agents: [], policies: {}, generation: 1,
       accounts: [{
         executorId: 'paper:binance:usdm', pluginId: 'binance', kind: 'perp', mode: 'paper',

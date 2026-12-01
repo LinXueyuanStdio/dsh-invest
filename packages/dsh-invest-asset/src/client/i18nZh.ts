@@ -93,6 +93,13 @@ export const DICT_ZH = {
   'asset.recon.expires': '{sec} 秒后关闭',
   'asset.recon.dismiss': '关闭提醒',
 
+  'asset.live.open': '实盘',
+  'asset.live.running': '实盘 · 运行中',
+  'asset.live.opening': '正在打开…',
+  'asset.live.noAccounts': '没有已连接的 live 交易所。',
+  'asset.live.busy': '有 live 账户正被其他会话使用。',
+  'asset.live.failed': '打开实盘失败。',
+
   'asset.failures.title': '组合读取失败',
   'asset.error.title': '读取资产失败',
   'asset.error.code': '错误码 {code}',

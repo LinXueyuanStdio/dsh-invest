@@ -150,6 +150,7 @@ export const HTTP_ROUTES = [
   { methods: ['GET'], path: '/trading/backtest-engines', group: 'trading' },
   { methods: ['POST'], path: '/trading/backtest/run', group: 'trading' },
   { methods: ['POST'], path: '/trading/backtest/estimate', group: 'trading' },
+  { methods: ['GET', 'POST'], path: '/trading/live-session', group: 'trading' },
   { methods: ['GET', 'POST'], path: '/trading/exchanges', group: 'trading' },
   { methods: ['POST'], path: '/trading/exchanges/:id/refresh', group: 'trading' },
   { methods: ['DELETE'], path: '/trading/exchanges/:id', group: 'trading' },

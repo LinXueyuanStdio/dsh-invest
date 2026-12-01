@@ -75,7 +75,7 @@ function header(
   policies: Record<string, { version: number; value: unknown }> = {},
 ): ExecutorSessionHeader {
   return parseExecutorSessionHeader({
-    v: 2,
+    v: 3,
     kind: 'header',
     sessionId,
     seq: 0,

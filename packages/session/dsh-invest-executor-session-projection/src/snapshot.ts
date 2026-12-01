@@ -9,7 +9,7 @@
  */
 
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
-import { reduceExecutorSessionState } from 'dsh-invest-executor-session';
+import { advanceExecutorSessionState, reduceExecutorSessionState } from 'dsh-invest-executor-session';
 import type {
   Attention,
   Approval,
@@ -160,6 +160,8 @@ export interface ProjectExecutorSessionOptions {
    * `link/agent-opened|closed` 覆盖（closed 会把它删掉）。
    */
   readonly agents?: readonly string[];
+  /** 从检查点恢复的投影；只折它 asOfSeq 之后的事件。 */
+  readonly initial?: ExecutorSessionSnapshot;
 }
 
 /** 一次有序投影；`state` 由 状态机折叠，非法转换直接抛 `SessionLifecycleError`。 */
@@ -167,26 +169,41 @@ export function projectExecutorSession(
   events: readonly ExecutorEvent[],
   options: ProjectExecutorSessionOptions = {},
 ): ExecutorSessionSnapshot {
-  const state = reduceExecutorSessionState(events);
+  const initial = options.initial;
+  const state = initial === undefined
+    ? reduceExecutorSessionState(events)
+    : advanceExecutorSessionState(initial.state, events);
 
-  let title: string | undefined;
-  const agents: string[] = [...new Set(options.agents ?? [])];
+  let title: string | undefined = initial?.title;
+  const agents: string[] = [...new Set(options.agents ?? initial?.agents ?? [])];
 
-  const subscriptions: Subscription[] = [];
+  const subscriptions: Subscription[] = initial === undefined ? [] : [...initial.subscriptions];
   const subscriptionByAction = new Map<string, number>();
+  for (let index = 0; index < subscriptions.length; index += 1) {
+    subscriptionByAction.set(subscriptions[index]!.actionId, index);
+  }
 
-  const approvals: Approval[] = [];
+  const approvals: Approval[] = initial === undefined ? [] : [...initial.approvals];
   const approvalIndex = new Map<string, number>();
+  for (let index = 0; index < approvals.length; index += 1) {
+    approvalIndex.set(approvals[index]!.approvalId, index);
+  }
 
-  const reconcile: Reconcile[] = [];
+  const reconcile: Reconcile[] = initial === undefined ? [] : [...initial.reconcile];
   const reconcileIndex = new Map<string, number>();
+  for (let index = 0; index < reconcile.length; index += 1) {
+    reconcileIndex.set(reconcile[index]!.driftId, index);
+  }
 
-  const orders = new Map<string, Order>();
-  const fills = new Map<string, Fill>();
-  let book: Book | undefined;
+  const orders = new Map<string, Order>(Object.entries(initial?.orders ?? {}));
+  const fills = new Map<string, Fill>(Object.entries(initial?.fills ?? {}));
+  let book: Book | undefined = initial?.book;
 
-  const injects: Inject[] = [];
+  const injects: Inject[] = initial === undefined ? [] : [...initial.injects];
   const injectIndex = new Map<string, number>();
+  for (let index = 0; index < injects.length; index += 1) {
+    injectIndex.set(injects[index]!.injectionId, index);
+  }
 
   const closeSubscriptions = (
     match: (subscription: Subscription) => boolean,
@@ -550,10 +567,10 @@ export function projectExecutorSession(
     attention.push({ kind: 'inject', id: inject.injectionId, since: inject.preparedAt });
   }
   attention.sort((left, right) => left.since - right.since || left.id.localeCompare(right.id));
-  const connectivity = connectivityOf(events);
+  const connectivity = connectivityOf(events, initial?.connectivity);
 
   return {
-    asOfSeq: events.at(-1)?.seq ?? 0,
+    asOfSeq: events.at(-1)?.seq ?? initial?.asOfSeq ?? 0,
     state,
     ...(title === undefined ? {} : { title }),
     agents,
@@ -571,10 +588,13 @@ export function projectExecutorSession(
 }
 
 /** scheduler / venue / watch 的最后一句话；没有事实就是 unknown。 */
-function connectivityOf(events: readonly ExecutorEvent[]): Connectivity {
-  let scheduler: Connectivity['scheduler'] = 'unknown';
-  let venue: Connectivity['venue'] = 'unknown';
-  let watch: Connectivity['watch'] = 'unknown';
+function connectivityOf(
+  events: readonly ExecutorEvent[],
+  base: Connectivity = { scheduler: 'unknown', venue: 'unknown', watch: 'unknown' },
+): Connectivity {
+  let scheduler: Connectivity['scheduler'] = base.scheduler;
+  let venue: Connectivity['venue'] = base.venue;
+  let watch: Connectivity['watch'] = base.watch;
   for (const event of events) {
     if (event.type === 'scheduler/armed') scheduler = 'running';
     else if (event.type === 'scheduler/stopped') scheduler = 'stopped';

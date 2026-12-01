@@ -4,6 +4,7 @@ import {
   type ClockSchedule,
   type ComposedAccount,
   type ExecutorSessionHeader,
+  type ExecutorSessionPurpose,
   type SessionPolicy,
   type SessionStrategyRef,
 } from 'dsh-invest-executor-session-format';
@@ -22,6 +23,7 @@ export interface ExecutorSessionHeaderInput {
   readonly createdAt?: number;
   readonly agents?: readonly string[];
   readonly accounts: readonly ComposedAccount[];
+  readonly purpose?: ExecutorSessionPurpose;
   readonly strategy?: SessionStrategyRef;
   readonly policies?: Readonly<Record<string, SessionPolicy>>;
   readonly generation?: number;
@@ -47,7 +49,7 @@ export function buildExecutorSessionHeader(
   input: ExecutorSessionHeaderInput,
 ): ExecutorSessionHeader {
   const header: ExecutorSessionHeader = {
-    v: 2,
+    v: 3,
     kind: 'header',
     sessionId: input.sessionId,
     seq: 0,
@@ -57,6 +59,7 @@ export function buildExecutorSessionHeader(
     restore: input.restore ?? 'auto',
     agents: input.agents ?? [],
     accounts: input.accounts,
+    ...(input.purpose === undefined ? {} : { purpose: input.purpose }),
     ...(input.strategy === undefined ? {} : { strategy: input.strategy }),
     policies: { ...defaultPolicies(), ...(input.policies ?? {}) },
     generation: input.generation ?? 1,

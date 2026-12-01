@@ -1,14 +1,19 @@
-import { open, readFile, readdir, stat, truncate, unlink } from 'node:fs/promises';
+import { open, readFile, readdir, rename, stat, truncate, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
+  executorSessionStateOf,
   parseExecutorEvent,
   parseExecutorSessionHeader,
   type ExecutorEvent,
   type ExecutorSessionHeader,
+  type ExecutorSessionState,
 } from 'dsh-invest-executor-session-format';
 import {
   PersistenceError,
+  type ExecutorSessionCheckpoint,
   type ExecutorSessionPersistence,
+  type ExecutorSessionReadOptions,
+  type ExecutorSessionStat,
   type ExecutorSessionSummary,
   type ExecutorSessionWriter,
 } from 'dsh-invest-executor-session-persistence';
@@ -19,6 +24,62 @@ import type { ExecutorSessionWarning, WarningSink } from './types.ts';
 export interface JsonlExecutorSessionPersistenceOptions {
   root: string;
   onWarning?: WarningSink;
+}
+
+function stateOf(events: readonly ExecutorEvent[]): ExecutorSessionState {
+  let state: ExecutorSessionState = 'created';
+  for (const event of events) state = executorSessionStateOf(event.type) ?? state;
+  return state;
+}
+
+function metaOf(
+  events: readonly ExecutorEvent[],
+  initialAgents: readonly string[],
+): { agents: string[]; updatedAt?: number; title?: string } {
+  const agents = [...initialAgents];
+  let title: string | undefined;
+  let updatedAt: number | undefined;
+  for (const event of events) {
+    updatedAt = event.at;
+    const data = event.data;
+    if (event.type === 'title/title' && data !== null && typeof data === 'object' && !Array.isArray(data)) {
+      const value = (data as Record<string, unknown>)['title'];
+      if (typeof value === 'string' && value !== '') title = value;
+      continue;
+    }
+    if (event.type !== 'link/agent-opened' && event.type !== 'link/agent-closed') continue;
+    if (data === null || typeof data !== 'object' || Array.isArray(data)) continue;
+    const agent = (data as Record<string, unknown>)['agentSessionId'];
+    if (typeof agent !== 'string' || agent === '') continue;
+    const index = agents.indexOf(agent);
+    if (event.type === 'link/agent-opened') {
+      if (index < 0) agents.push(agent);
+    } else if (index >= 0) {
+      agents.splice(index, 1);
+    }
+  }
+  return {
+    agents,
+    ...(updatedAt === undefined ? {} : { updatedAt }),
+    ...(title === undefined ? {} : { title }),
+  };
+}
+
+function checkpointFile(directory: string): string {
+  return join(directory, 'checkpoint.json');
+}
+
+function rangeOf(events: readonly ExecutorEvent[], options: ExecutorSessionReadOptions): ExecutorEvent[] {
+  const from = options.fromSeq ?? 1;
+  const to = options.toSeq ?? Number.POSITIVE_INFINITY;
+  const limit = options.limit ?? Number.POSITIVE_INFINITY;
+  const selected: ExecutorEvent[] = [];
+  for (const event of events) {
+    if (event.seq < from || event.seq > to) continue;
+    selected.push(structuredClone(event));
+    if (selected.length >= limit) break;
+  }
+  return selected;
 }
 
 interface LoadedSession {
@@ -126,6 +187,8 @@ async function listSummaries(
         sessionId: loaded.header.sessionId,
         createdAt: loaded.header.createdAt,
         lastSeq: loaded.events.at(-1)?.seq ?? 0,
+        state: stateOf(loaded.events),
+        ...metaOf(loaded.events, loaded.header.agents),
       });
     } catch (error) {
       options.onWarning?.({
@@ -322,10 +385,53 @@ export function createJsonlExecutorSessionPersistence(
         throw asIo(error);
       }
     },
-    async read(sessionId) {
+    async read(sessionId, readOptions = {}) {
       try {
-        return structuredClone((await loadSession(sessionId)).events);
+        return rangeOf((await loadSession(sessionId)).events, readOptions);
       } catch (error) {
+        throw asIo(error);
+      }
+    },
+    async stat(sessionId): Promise<ExecutorSessionStat> {
+      try {
+        const loaded = await loadSession(sessionId);
+        return {
+          lastSeq: loaded.events.at(-1)?.seq ?? 0,
+          state: stateOf(loaded.events),
+          ...metaOf(loaded.events, loaded.header.agents),
+        };
+      } catch (error) {
+        throw asIo(error);
+      }
+    },
+    async readCheckpoint(sessionId) {
+      let directory: string;
+      try {
+        directory = directoryOf(sessionId);
+      } catch (error) {
+        throw asIo(error);
+      }
+      try {
+        const raw = await readFile(checkpointFile(directory), 'utf8');
+        return JSON.parse(raw) as ExecutorSessionCheckpoint;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+        throw asIo(error);
+      }
+    },
+    async writeCheckpoint(checkpoint) {
+      let directory: string;
+      try {
+        directory = directoryOf(checkpoint.sessionId);
+      } catch (error) {
+        throw asIo(error);
+      }
+      const file = checkpointFile(directory);
+      try {
+        await writeFile(`${file}.tmp`, JSON.stringify(checkpoint), 'utf8');
+        await rename(`${file}.tmp`, file);
+      } catch (error) {
+        await unlink(`${file}.tmp`).catch(() => undefined);
         throw asIo(error);
       }
     },

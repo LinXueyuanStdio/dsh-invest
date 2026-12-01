@@ -23,7 +23,7 @@ const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 
 
 function headerOf(sessionId = SESSION): ExecutorSessionHeader {
   return parseExecutorSessionHeader({
-    v: 2,
+    v: 3,
     kind: 'header',
     sessionId,
     seq: 0,

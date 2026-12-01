@@ -13,7 +13,7 @@ const SESSION = 'r1';
 
 function header(mode: string, allowlist: string[], limits: Record<string, number> = {}): ExecutorSessionHeader {
   return {
-    v: 2,
+    v: 3,
     kind: 'header',
     sessionId: SESSION,
     seq: 0,

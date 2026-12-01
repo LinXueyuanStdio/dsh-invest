@@ -22,7 +22,7 @@ const ev = (seq: number): ExecutorEvent => ({
 
 function header(sessionId = 'exs_1', createdAt = 1762596180000): ExecutorSessionHeader {
   return parseExecutorSessionHeader({
-    v: 2,
+    v: 3,
     kind: 'header',
     sessionId,
     seq: 0,
@@ -78,7 +78,7 @@ test('create writes nothing; the first append materializes header-first', async 
   expect(raw.endsWith('\n')).toBe(true);
   const written = lines(raw);
   expect(written).toHaveLength(3);
-  expect(JSON.parse(written[0]!)).toMatchObject({ v: 2, kind: 'header', sessionId: 'exs_1', seq: 0 });
+  expect(JSON.parse(written[0]!)).toMatchObject({ v: 3, kind: 'header', sessionId: 'exs_1', seq: 0 });
   expect(written.slice(1).map((line) => JSON.parse(line))).toMatchObject([
     { v: 2, seq: 1, type: 'session/started' },
     { v: 2, seq: 2, type: 'session/started' },
@@ -95,13 +95,13 @@ test('flush materializes a header-only session, and open appends to the same fil
   await writer.flush();
   expect(lines(await readFile(fileOf('exs_2'), 'utf8'))).toHaveLength(1);
   expect(await persistence.read('exs_2')).toEqual([]);
-  expect(await persistence.list()).toEqual([{ sessionId: 'exs_2', createdAt: 7, lastSeq: 0 }]);
+  expect(await persistence.list()).toEqual([{ sessionId: 'exs_2', createdAt: 7, lastSeq: 0, state: 'created', agents: ['a1'] }]);
   await writer.close();
 
   const reopened = await persistence.open('exs_2');
   await reopened.append([ev(1)]);
   expect((await persistence.read('exs_2')).map((event) => event.seq)).toEqual([1]);
-  expect(await persistence.list()).toEqual([{ sessionId: 'exs_2', createdAt: 7, lastSeq: 1 }]);
+  expect(await persistence.list()).toEqual([{ sessionId: 'exs_2', createdAt: 7, lastSeq: 1, state: 'running', agents: ['a1'], updatedAt: 1762596180001 }]);
   await reopened.close();
 });
 
@@ -162,7 +162,7 @@ test('list skips an unreadable session and keeps the rest', async () => {
   await writer.append([ev(1), ev(2)]);
   await writer.close();
 
-  expect(await persistence.list()).toEqual([{ sessionId: 'exs_7', createdAt: 1762596180000, lastSeq: 2 }]);
+  expect(await persistence.list()).toEqual([{ sessionId: 'exs_7', createdAt: 1762596180000, lastSeq: 2, state: 'running', agents: ['a1'], updatedAt: 1762596180002 }]);
   expect(warnings.map((warning) => warning.code)).toEqual(['unreadable-session']);
 });
 
@@ -186,7 +186,7 @@ test('a torn tail is dropped on read and truncated on open', async () => {
   await reopened.close();
   expect(lines(await readFile(file, 'utf8'))).toHaveLength(5);
   expect((await persistence.read('exs_8')).map((event) => event.seq)).toEqual([1, 2, 3, 4]);
-  expect(await persistence.list()).toEqual([{ sessionId: 'exs_8', createdAt: 1762596180000, lastSeq: 4 }]);
+  expect(await persistence.list()).toEqual([{ sessionId: 'exs_8', createdAt: 1762596180000, lastSeq: 4, state: 'running', agents: ['a1'], updatedAt: 1762596180004 }]);
 });
 
 test('an id that cannot become a path segment rejects as io', async () => {

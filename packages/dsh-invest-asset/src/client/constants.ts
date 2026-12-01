@@ -14,3 +14,11 @@ export const ASSET_WINDOW_ID = 'asset:overview';
 
 /** 宿主设置页里本插件的配置卡片席位。 */
 export const SETTINGS_SLOT = 'plugins.bundle.config';
+
+/**
+ * 执行会话整页在核心页面栈里的 kind。
+ *
+ * 与核心 `shared/pages.ts` 的 `EXECUTOR_SESSION_PAGE` 是同一个字符串；子插件只许
+ * `import type` 核心，所以这里留一份值。改一处必须同时改另一处。
+ */
+export const EXECUTOR_SESSION_PAGE = 'executor-session';

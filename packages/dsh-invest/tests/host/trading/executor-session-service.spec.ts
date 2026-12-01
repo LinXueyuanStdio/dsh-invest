@@ -23,7 +23,7 @@ const NOW = 1762596181000;
 
 function header(sessionId = 'exs_v2_1', createdAt = 1762596180000): ExecutorSessionHeader {
   return parseExecutorSessionHeader({
-    v: 2,
+    v: 3,
     kind: 'header',
     sessionId,
     seq: 0,

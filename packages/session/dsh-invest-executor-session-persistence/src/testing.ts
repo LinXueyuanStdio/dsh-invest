@@ -9,7 +9,7 @@ import type { ExecutorSessionPersistence } from './contract.ts';
 /** 契约套件共用的有效 header。 */
 export function sampleHeader(sessionId = 'exs_1', createdAt = 1762596180000): ExecutorSessionHeader {
   return parseExecutorSessionHeader({
-    v: 2,
+    v: 3,
     kind: 'header',
     sessionId,
     seq: 0,
@@ -69,10 +69,21 @@ export function describeExecutorSessionPersistenceContract(
       const writer = await persistence.create(header);
       await writer.append([ev(1), ev(2)]);
       await writer.flush();
-      expect(await persistence.list()).toEqual([
-        { sessionId: 'exs_1', createdAt: header.createdAt, lastSeq: 2 },
-      ]);
+      expect(await persistence.list()).toEqual([{
+        sessionId: 'exs_1',
+        createdAt: header.createdAt,
+        lastSeq: 2,
+        state: 'running',
+        agents: [],
+        updatedAt: 1762596180002,
+      }]);
       expect((await persistence.read('exs_1')).map((event) => event.seq)).toEqual([1, 2]);
+      expect(await persistence.stat('exs_1')).toEqual({
+        lastSeq: 2,
+        state: 'running',
+        agents: [],
+        updatedAt: 1762596180002,
+      });
       await writer.close();
     });
 
@@ -106,6 +117,24 @@ export function describeExecutorSessionPersistenceContract(
       expect((await persistence.read('exs_1')).map((event) => event.seq)).toEqual([1]);
       await writer.append([ev(2)]);
       expect((await persistence.read('exs_1')).map((event) => event.seq)).toEqual([1, 2]);
+      await writer.close();
+    });
+
+    test('reads a bounded range and a checkpoint round-trips', async () => {
+      const writer = await persistence.create(sampleHeader('exs_range'));
+      await writer.append([ev(1), ev(2), ev(3), ev(4)]);
+      expect((await persistence.read('exs_range', { fromSeq: 2, toSeq: 3 })).map((event) => event.seq)).toEqual([2, 3]);
+      expect((await persistence.read('exs_range', { limit: 2 })).map((event) => event.seq)).toEqual([1, 2]);
+      expect(await persistence.readCheckpoint('exs_range')).toBeUndefined();
+      await persistence.writeCheckpoint({
+        sessionId: 'exs_range',
+        asOfSeq: 4,
+        stateVersion: 1,
+        headerDigest: 'sha256:x',
+        snapshot: { asOfSeq: 4 },
+        chatBaseline: { projectionAsOfSeq: 4 },
+      });
+      expect((await persistence.readCheckpoint('exs_range'))?.snapshot).toEqual({ asOfSeq: 4 });
       await writer.close();
     });
 

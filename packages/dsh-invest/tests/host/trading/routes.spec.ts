@@ -19,7 +19,7 @@ interface CallResult {
 
 const TEST_CONFIG = { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] } };
 
-async function call(route: string, options: { method?: string; body?: unknown; rawBody?: string; headers?: Record<string, string>; fetch?: typeof fetch; runtime?: TradingRuntime; backtestEngines?: import('../../../src/host/backtest/engines.ts').BacktestEngineRegistry; instrumentIdOf?: (venue: string, ticker: string) => string | undefined; lake?: import('../../../src/host/lake/routes.ts').LakeRouteDeps; sources?: readonly import('../../../src/shared/sources.ts').PluginSourceInfo[] } = {}): Promise<CallResult> {
+async function call(route: string, options: { method?: string; body?: unknown; rawBody?: string; headers?: Record<string, string>; fetch?: typeof fetch; runtime?: TradingRuntime; backtestEngines?: import('../../../src/host/backtest/engines.ts').BacktestEngineRegistry; instrumentIdOf?: (venue: string, ticker: string) => string | undefined; lake?: import('../../../src/host/lake/routes.ts').LakeRouteDeps; sources?: readonly import('../../../src/shared/sources.ts').PluginSourceInfo[]; liveSession?: (input: { readonly agentSessionId?: string }) => Promise<{ readonly ok: true; readonly executorSessionId: string; readonly reused: boolean } | { readonly ok: false; readonly code: string; readonly message: string }>; liveSessionStatus?: () => Promise<{ readonly running: boolean; readonly executorSessionId?: string }> } = {}): Promise<CallResult> {
   const req = {
     method: options.method ?? 'GET',
     url: route,
@@ -44,6 +44,8 @@ async function call(route: string, options: { method?: string; body?: unknown; r
     ...(options.instrumentIdOf === undefined ? {} : { instrumentIdOf: options.instrumentIdOf }),
     ...(options.lake === undefined ? {} : { lake: options.lake }),
     ...(options.sources === undefined ? {} : { sources: options.sources }),
+    ...(options.liveSession === undefined ? {} : { liveSession: options.liveSession }),
+    ...(options.liveSessionStatus === undefined ? {} : { liveSessionStatus: options.liveSessionStatus }),
   });
   if (options.rawBody !== undefined || options.body !== undefined) {
     let body = options.body;
@@ -880,3 +882,41 @@ describe('/trading/instrument', () => {
   });
 });
 
+
+
+describe('实盘会话路由', () => {
+  it('没有接线时回 503', async () => {
+    expect((await call('/trading/live-session')).status).toBe(503);
+    expect((await call('/trading/live-session', { method: 'POST', body: {} })).status).toBe(503);
+  });
+
+  it('GET 回答运行状态,POST 带上 agent 并返回会话 id', async () => {
+    const seen: Array<string | undefined> = [];
+    const status = await call('/trading/live-session', {
+      liveSessionStatus: async () => ({ running: true, executorSessionId: 'es_live' }),
+    });
+    expect(status.status).toBe(200);
+    expect(status.body).toEqual({ running: true, executorSessionId: 'es_live' });
+    const created = await call('/trading/live-session', {
+      method: 'POST',
+      body: { agentSessionId: 'agent_1' },
+      liveSession: async (input) => {
+        seen.push(input.agentSessionId);
+        return { ok: true, executorSessionId: 'es_live', reused: false };
+      },
+    });
+    expect(created.status).toBe(200);
+    expect(created.body).toEqual({ ok: true, executorSessionId: 'es_live', reused: false });
+    expect(seen).toEqual(['agent_1']);
+  });
+
+  it('live 账户被占用时回 409 和错误码', async () => {
+    const response = await call('/trading/live-session', {
+      method: 'POST',
+      body: {},
+      liveSession: async () => ({ ok: false, code: 'live-account-busy', message: 'busy' }),
+    });
+    expect(response.status).toBe(409);
+    expect(response.body).toEqual({ code: 'live-account-busy', message: 'busy' });
+  });
+});
