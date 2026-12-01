@@ -261,7 +261,10 @@ Expected: FAIL（快照没有文档 / 不知道 `cache` 选项）。
 - 初始快照：`const seed = cache.document(scope)`、`const frame = cache.quotes(scope)`；命中文档则 `status: 'ready'`、`document: seed.document`、`source: seed.source`、`lastUpdated: frame?.at ?? 0`；`quotes` 由 `frame.quotes` 建 Map；记录 `hydrated = seed !== undefined`、`latestRevision = seed.revision`。
 - `refresh()` 成功分支：`cache.rememberDocument(scope, { document: fresh, revision, source })`，`hydrated = true`。
 - `fetchQuotes()` 成功与 `applyQuotes()` 之后：`cache.rememberQuotes(scope, [...quotes.values()])`。
-- `write()` 开头：`if (!hydrated) { await refresh(); if (!hydrated) return false; }`。
+- `write()` 改成接收**构造函数** `(document) => body`：`if (!hydrated) { commit({ refreshing: true }); await refresh(); if (!hydrated) { commit({ refreshing: false }); return false; } }`，然后在首读之后用当前文档求值；`createGroup` 与 `patch`（签名改成 `(document) => partial | undefined`）都走它。
+- 写成功分支：`cache.rememberDocument(scope, { document: result.document, revision, source: 'file' })`。
+- revision 回退保护只在 `hydrated` 之后生效：缓存里的 revision 不是权威。
+- 水合快照带 `source`，`stale` 取 `source !== 'file'`。
 
 - [ ] **Step 4: 跑测试确认通过**
 
@@ -300,7 +303,7 @@ git commit -m "perf(watchlist): store 从缓存水合并写回"
   export interface WatchlistResources {
     peekSources(): readonly WatchlistSourceInfo[] | undefined;
     peekFields(): readonly WatchlistFieldDecl[] | undefined;
-    sources(): Promise<readonly WatchlistSourceInfo[] | undefined>;
+    sources(): Promise<{ sources: readonly WatchlistSourceInfo[]; fromCache: boolean } | undefined>;
     fields(): Promise<readonly WatchlistFieldDecl[] | undefined>;
   }
   export function createWatchlistResources(
@@ -309,7 +312,7 @@ git commit -m "perf(watchlist): store 从缓存水合并写回"
     storage?: Storage | null,
   ): WatchlistResources;
   ```
-  失败且无缓存时 resolve `undefined`，不抛。
+  失败且无缓存时 resolve `undefined`，不抛；失败回缓存时标 `fromCache`。
 
 - [ ] **Step 1: 写失败用例**
 
