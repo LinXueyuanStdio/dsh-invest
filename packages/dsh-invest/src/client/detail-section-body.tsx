@@ -329,14 +329,18 @@ function ProfileVisual(props: {
   return null;
 }
 
-/** 一段简况。 */
-function ProfileSectionView(props: {
+/**
+ * 一段简况展开后的正文。
+ *
+ * 单独成组件是为了**折叠时不建**：`numericColumns` 要按列扫一遍全部行，
+ * 表格还要把每一格都造成 React 元素。以前这两步在 `ProfileSectionView` 里
+ * 无条件做，15 段里只有 3 段默认展开 —— 另外 12 棵表建完就丢。
+ */
+function ProfileSectionBody(props: {
   readonly section: ProfileSection;
   readonly locale: 'zh' | 'en';
-  readonly open: boolean;
-  readonly onToggle: () => void;
 }): ReactNode {
-  const { section, locale, open, onToggle } = props;
+  const { section, locale } = props;
   const numeric = section.kind === 'table' ? numericColumns(section) : [];
   const body = section.kind === 'facts'
     ? createElement('dl', { className: 'dsh-invest-detail-facts' },
@@ -356,6 +360,19 @@ function ProfileSectionView(props: {
               ...(numeric[at] === true ? { className: 'is-numeric' } : {}),
             }, cell)))))))
       : createElement('p', { className: 'dsh-invest-detail-text' }, section.text);
+  return createElement('div', { className: `dsh-invest-detail-section-body${section.kind === 'table' ? ' is-table' : ''}` },
+    ProfileVisual({ section, locale }),
+    body);
+}
+
+/** 一段简况。 */
+function ProfileSectionView(props: {
+  readonly section: ProfileSection;
+  readonly locale: 'zh' | 'en';
+  readonly open: boolean;
+  readonly onToggle: () => void;
+}): ReactNode {
+  const { section, locale, open, onToggle } = props;
   const digest = open ? undefined : sectionDigest(section);
   return createElement('section', {
     className: 'dsh-invest-detail-section',
@@ -372,9 +389,7 @@ function ProfileSectionView(props: {
   createElement('span', { className: 'dsh-invest-detail-section-caret', 'aria-hidden': 'true' }),
   createElement('span', { className: 'dsh-invest-detail-section-title' }, section.title),
   digest === undefined ? null : createElement('span', { className: 'dsh-invest-detail-section-digest' }, digest)),
-  open ? createElement('div', { className: `dsh-invest-detail-section-body${section.kind === 'table' ? ' is-table' : ''}` },
-    ProfileVisual({ section, locale }),
-    body) : null);
+  open ? createElement(ProfileSectionBody, { section, locale }) : null);
 }
 
 /** 简况。 */

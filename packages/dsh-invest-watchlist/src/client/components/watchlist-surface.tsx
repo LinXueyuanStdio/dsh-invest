@@ -971,6 +971,34 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     () => [...groups].sort(byOrderThenName),
     [groups],
   );
+  /*
+   * 每个分组页签的计数:自己的 membership + **直接**子分组的。
+   *
+   * 一遍分桶再累加,不按页签各扫一次 `document.items`:20 个页签 × 10,000 行
+   * 是每次渲染都要付的(约 1.3ms),而它只随文档变 —— 开弹层、拖分割条、改搜索
+   * 词都不该重算。判据与 `viewGroupIds` 一致:只含直接子分组,不含孙分组。
+   */
+  const groupCounts = useMemo(() => {
+    const own = new Map<string, number>();
+    for (const item of document?.items ?? []) {
+      own.set(item.groupId, (own.get(item.groupId) ?? 0) + 1);
+    }
+    const children = new Map<string, string[]>();
+    for (const group of groups) {
+      const parent = group.parentId;
+      if (parent === undefined || parent === null) continue;
+      const list = children.get(parent);
+      if (list === undefined) children.set(parent, [group.id]);
+      else list.push(group.id);
+    }
+    const counts = new Map<string, number>();
+    for (const group of groups) {
+      let total = own.get(group.id) ?? 0;
+      for (const child of children.get(group.id) ?? []) total += own.get(child) ?? 0;
+      counts.set(group.id, total);
+    }
+    return counts;
+  }, [document?.items, groups]);
   /** 本地日历日键。 */
   const dayKeyOf = (at: number): string => {
     const date = new Date(at);
@@ -2448,11 +2476,8 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
   },
   ...toolbarItems);
 
-  /** 一个分组（含子组）的行数。 */
-  const groupCount = (id: string): number => {
-    const ids = viewGroupIds(groups, id);
-    return document?.items.filter((item) => ids.has(item.groupId)).length ?? 0;
-  };
+  /** 一个分组(含直接子分组)的行数,来自上面那遍分桶。 */
+  const groupCount = (id: string): number => groupCounts.get(id) ?? 0;
   /** 持仓页签的计数:还没读到时不写一个假的 0。 */
   const positionCount = positionCountOf(positionPortfolios);
   const positionCountText = positionRead.state.status === 'ready'

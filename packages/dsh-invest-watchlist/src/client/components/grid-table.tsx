@@ -15,7 +15,7 @@
  * @module dsh-invest-watchlist/client/components/grid-table
  */
 
-import { createElement, useEffect, useRef, useState, type ReactElement } from 'react';
+import { createElement, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import type { WatchlistItem, WatchlistQuote, WatchlistLabel } from 'dsh-invest/client/service';
 import { columnKind, isBuiltInColumnId, isSortableKind, type ResolvedColumn } from '../columns.ts';
 import { columnMinWidth } from '../grid.ts';
@@ -257,6 +257,21 @@ export function GridTable(props: GridTableProps): ReactElement {
   }, []);
 
   const presentation = props.presentation ?? DEFAULT_GRID_PRESENTATION;
+  /*
+   * 呈现选项折成字符串参与载荷的 memo 依赖。
+   *
+   * 调用方每次渲染都会重新构造那个对象,按引用比较等于没有 memo —— 选中一行、
+   * 开一个菜单、拖分隔条都会把整张表的数据重算一遍(10,000 行约 20ms),而 Grid
+   * 那边一行都没变。这里只认真正被烘进列样式的那几位。
+   */
+  const presentationKey = [
+    presentation.fullNames ? 'names' : '',
+    presentation.colorBySign ? 'sign' : '',
+    presentation.colorStrength ? 'strength' : '',
+    presentation.redNegativeFunding ? 'funding-red' : '',
+    presentation.candleColors ? 'candles' : '',
+    presentation.colorScheme,
+  ].join('|');
   /** 按给定宽度摊好列之后的一帧数据。 */
   const payloadFor = (width: number) => buildGridPayload(
     props.rows,
@@ -269,7 +284,17 @@ export function GridTable(props: GridTableProps): ReactElement {
     props.venueCounts,
     presentation,
   );
-  const payload = payloadFor(availableWidth);
+  /*
+   * 载荷只在**输入**变化时重建,不跟渲染次数走:选中行、开关弹层、拖动分割条都
+   * 会重渲染这一层,而它们改不到任何一格。`Date.now()` 是行情新鲜度的判定时刻,
+   * 跟着这一次重建一起定下来;行情换了引用就会重算。
+   */
+  const payload = useMemo(
+    () => payloadFor(availableWidth),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- presentation 按字段快照比,见 presentationKey
+    [props.rows, props.quotes, props.columns, props.t, props.labels, props.locale,
+      props.venueCounts, availableWidth, presentationKey],
+  );
   const payloadRef = useRef(payload);
   payloadRef.current = payload;
   /*
@@ -713,9 +738,9 @@ export function GridTable(props: GridTableProps): ReactElement {
 
   useEffect(() => {
     if (gridRef.current !== undefined) pushData(gridRef.current);
-    // 只在这些输入真的换了时推数据;`payload.data` 每次渲染都是新对象,不能当依赖。
+    // 只在新载荷真的造出来时推数据:`payload.data` 每次渲染都是新对象,不能当依赖。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.rows, props.quotes, props.columns, props.t, columnKey, props.venueCounts]);
+  }, [payload]);
 
   useEffect(() => {
     applySelection();
