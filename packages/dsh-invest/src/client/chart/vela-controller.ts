@@ -797,8 +797,12 @@ export function createVelaController(
     return () => { for (const off of offs) off(); };
   }
 
+  /** 上一次发出去的状态;`ensureProviders` 用它判断"provider 晚到时要不要重拉"。 */
+  let lastStatusKind: ChartStatus['kind'] | undefined;
+
   /** 给所有状态监听者发一份快照。 */
   function emitStatus(status: ChartStatus): void {
+    lastStatusKind = status.kind;
     for (const callback of [...statusListeners]) callback(status);
   }
 
@@ -841,7 +845,14 @@ export function createVelaController(
          * 同一 workspace 的别的 cell)。状态行说的是活动标的:别的标的解析不了
          * 不该把整页按成"当前标的无法解析",而它自己会在所在的面板里说话。
          */
-        reportToHost('chart.unresolved', { symbol, active: activeSymbol });
+        const registered = (chart.data as unknown as {
+          providers?(): readonly { readonly name?: string }[];
+        }).providers?.() ?? [];
+        reportToHost('chart.unresolved', {
+          symbol,
+          active: activeSymbol,
+          providers: registered.map((one) => one.name ?? ''),
+        });
         if (isActiveSymbolFailure(symbol, activeSymbol)) emitStatus({ kind: 'unresolved', symbol });
       }),
     ];
@@ -1750,6 +1761,13 @@ export function createVelaController(
 
     ensureProviders(providerIds) {
       registerAll(providerIds);
+      /*
+       * provider 晚到:那次挂起加载的收尾已经随 `data:unresolved` 关掉(Vela 的
+       * `endLoad` 在 `loadingUp` 已清时早返回),之后拿到数据也不会再有 load:end
+       * —— 状态行会一直停在「无法解析」,而图上其实已经画出来了。重拉一次,让
+       * 状态行走完整的 loading → ready。
+       */
+      if (lastStatusKind === 'unresolved') void currentCell().chart.setMarket({ data: [] });
     },
 
     refreshContributions() {
