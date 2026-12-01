@@ -5,6 +5,7 @@ import { createDatasets, type DatasetOptions, type JsonDatasetSpec } from './fac
 import { companyDatasets } from './company.ts';
 import { financialsDatasets } from './financials.ts';
 import { fundsDatasets } from './funds.ts';
+import { macroDatasets } from './macro.ts';
 import { marketDatasets } from './market.ts';
 import { microstructureDatasets } from './microstructure.ts';
 import { newsDatasets } from './news.ts';
@@ -19,6 +20,7 @@ export function datasetSpecs(): readonly JsonDatasetSpec[] {
     ...financialsDatasets(),
     ...fundsDatasets(),
     ...microstructureDatasets(),
+    ...macroDatasets(),
     ...ownershipDatasets(),
   ];
 }
