@@ -4,6 +4,7 @@ import type { DatasetProvider } from 'dsh-invest';
 import { createDatasets, type DatasetOptions, type JsonDatasetSpec } from './factory.ts';
 import { companyDatasets } from './company.ts';
 import { financialsDatasets } from './financials.ts';
+import { fundsDatasets } from './funds.ts';
 import { marketDatasets } from './market.ts';
 import { newsDatasets } from './news.ts';
 import { ownershipDatasets } from './ownership.ts';
@@ -15,6 +16,7 @@ export function datasetSpecs(): readonly JsonDatasetSpec[] {
     ...newsDatasets(),
     ...companyDatasets(),
     ...financialsDatasets(),
+    ...fundsDatasets(),
     ...ownershipDatasets(),
   ];
 }
