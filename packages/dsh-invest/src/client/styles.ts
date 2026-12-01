@@ -1747,6 +1747,13 @@ const CSS = `
   color: var(--dsw-alias-label-primary, inherit);
   font-size: 12px;
   line-height: 1.4;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.dsh-invest-prediction-root,
+.dsh-invest-prediction-root * {
+  -webkit-user-select: text !important;
+  user-select: text !important;
 }
 .dsh-invest-prediction-body { display: flex; flex-direction: column; gap: 10px; }
 .dsh-invest-prediction-picker {
@@ -2727,6 +2734,10 @@ const CSS = `
   font-size: 11px;
   line-height: 1;
   cursor: pointer;
+}
+
+.dsh-invest-ext-button[hidden] {
+  display: none;
 }
 
 .dsh-invest-ext-button:hover:not(:disabled) {

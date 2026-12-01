@@ -42,6 +42,9 @@ test.describe('US-16 预测市场真实数据', () => {
     await expect(page.locator('.dsh-invest-chart-root[data-chart-state="ready"]')).toHaveCount(1, { timeout: 90_000 });
     const panel = page.getByTestId('prediction-panel');
     await expect(panel).toBeVisible({ timeout: 60_000 });
+    await expect(panel.getByTestId('prediction-picker')).toHaveCount(0);
+    await expect(page.getByText('Prediction Market', { exact: true }).first()).toBeVisible({ timeout: 30_000 });
+    expect(await panel.evaluate((element) => getComputedStyle(element).userSelect)).toBe('text');
     await expect(panel.getByTestId('prediction-question')).not.toBeEmpty({ timeout: 60_000 });
     await expect(panel.getByTestId('prediction-probability')).not.toHaveText('—', { timeout: 90_000 });
     await expect(panel.getByTestId('prediction-resolution')).not.toHaveText(/resolution date unknown|结算时间未知/, { timeout: 60_000 });
