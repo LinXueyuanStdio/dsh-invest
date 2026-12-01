@@ -59,6 +59,7 @@ export const DICT_ZH = {
 
   'asset.book.label': '组合',
   'asset.book.asOf': '计算于 {time}',
+  'asset.book.col.equity': '权益',
 
   'asset.col.instrument': '标的',
   'asset.col.notional': '市值',

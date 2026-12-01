@@ -60,6 +60,7 @@ export const DICT_EN = {
 
   'asset.book.label': 'Portfolios',
   'asset.book.asOf': 'As of {time}',
+  'asset.book.col.equity': 'Equity',
 
   'asset.col.instrument': 'Instrument',
   'asset.col.notional': 'Market value',

@@ -170,7 +170,8 @@ hero      总权益 $10,500.00
 
 ## 交互与可达性
 
-- 折叠行 `aria-expanded` + `aria-controls`；展开体 `role="region"` + `aria-labelledby`。
+- 折叠行 `aria-expanded`；展开体 `role="region"`，由可见的组合名标注；`aria-controls`
+  只在展开时指向存在的节点。
 - 焦点环用宿主 accent；图标按钮 28px，触屏 40px；表行 hover 仅 `(hover: hover)`。
 - 刷新按钮 `aria-label` 与 title 都有；旋转动画尊重 `prefers-reduced-motion`。
 - 颜色不单独承载语义：多/空既有颜色也有文字标签；盈亏既有颜色也有 `+/-` 号。

@@ -25,6 +25,8 @@ export const ASSET_CSS = `
   --asset-bg: var(--dsw-alias-bg-base, transparent);
   --asset-layer: var(--dsw-alias-bg-layer-1, rgba(128, 128, 128, 0.06));
   --asset-hover: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.10));
+  /* 展开的组合落在这层浅底上;比 hover 更轻,两者不会互相盖住。 */
+  --asset-sheet: color-mix(in srgb, var(--asset-text) 4%, transparent);
   --asset-text: var(--dsw-alias-label-primary, #e6e8eb);
   --asset-text-soft: var(--dsw-alias-label-secondary, #a8adb5);
   --asset-accent: #4d8dff;
@@ -104,8 +106,12 @@ export const ASSET_CSS = `
     background: var(--asset-hover);
   }
 
-  .dsh-invest-asset-book-row:hover {
+  .dsh-invest-asset-book-item:not(.is-open):hover {
     background: var(--asset-hover);
+  }
+
+  .dsh-invest-asset-book-item:not(.is-open):hover .dsh-invest-asset-book-chevron {
+    color: var(--asset-text-soft);
   }
 
   .dsh-invest-asset-table tbody tr:hover {
@@ -408,6 +414,12 @@ export const ASSET_CSS = `
 }
 
 .dsh-invest-asset-book {
+  /*
+   * 列头、行与展开体共用一套列宽;右侧留一条放 chevron 的空档,数字都收在
+   * 同一条右轴上 —— 行头的未实现与持仓表的未实现因此对齐。
+   */
+  --asset-book-cols: minmax(0, 1fr) 104px 92px;
+  --asset-book-gutter: 18px;
   padding: 0 var(--asset-inset) 20px;
 }
 
@@ -436,29 +448,61 @@ export const ASSET_CSS = `
   font-variant-numeric: tabular-nums;
 }
 
+.dsh-invest-asset-book-colhead {
+  display: grid;
+  grid-template-columns: var(--asset-book-cols);
+  align-items: baseline;
+  column-gap: 8px;
+  padding: 12px var(--asset-book-gutter) 6px 0;
+  border-bottom: 1px solid var(--asset-rule);
+  color: var(--asset-muted);
+  font-size: 11px;
+}
+
+.dsh-invest-asset-book-colhead-fig {
+  text-align: right;
+}
+
 .dsh-invest-asset-book-list {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+/*
+ * 组合体连同它的展开体是一张铺到页面边的纸:负内缩吃掉账目的左右留白,
+ * 展开时抬成一层浅底,而不是再套一张卡片。
+ */
 .dsh-invest-asset-book-item {
+  margin-inline: calc(-1 * var(--asset-inset));
+  padding-inline: var(--asset-inset);
+}
+
+.dsh-invest-asset-book-item + .dsh-invest-asset-book-item {
   border-top: 1px solid var(--asset-rule);
 }
 
+.dsh-invest-asset-book-item.is-open {
+  background: var(--asset-sheet);
+}
+
 .dsh-invest-asset-book-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--asset-book-cols);
+  align-items: baseline;
+  column-gap: 8px;
+  box-sizing: border-box;
   width: 100%;
-  padding: 12px 0;
+  min-height: 40px;
+  padding: 10px var(--asset-book-gutter) 10px 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: 0;
   color: inherit;
   background: transparent;
   cursor: pointer;
   text-align: left;
+  font: inherit;
 }
 
 .dsh-invest-asset-book-row-main {
@@ -468,34 +512,55 @@ export const ASSET_CSS = `
   min-width: 0;
 }
 
-.dsh-invest-asset-book-row-figures {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  flex: none;
-  font-variant-numeric: tabular-nums;
-}
-
 .dsh-invest-asset-book-figure {
   font-size: 13px;
+  font-weight: 500;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .dsh-invest-asset-book-pnl {
   font-size: 12px;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .dsh-invest-asset-book-chevron {
-  align-self: center;
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  margin-top: -7px;
   color: var(--asset-muted);
-  transition: transform 0.15s ease;
+  transition: transform 0.16s ease, color 0.16s ease;
 }
 
-.dsh-invest-asset-book-row[aria-expanded='true'] .dsh-invest-asset-book-chevron {
+.dsh-invest-asset-book-item.is-open .dsh-invest-asset-book-chevron {
+  color: var(--asset-accent);
   transform: rotate(180deg);
 }
 
+@keyframes dsh-invest-asset-reveal {
+  from { opacity: 0; transform: translateY(-3px); }
+}
+
 .dsh-invest-asset-book-body {
-  padding: 0 0 12px;
+  padding: 0 var(--asset-book-gutter) 12px 0;
+  animation: dsh-invest-asset-reveal 0.16s ease-out;
+}
+
+/* 读屏专用:列头是给眼睛的对齐轴,每个数字自己带名字。 */
+.dsh-invest-asset-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 
 .dsh-invest-asset-positions-head {
@@ -921,6 +986,10 @@ export const ASSET_CSS = `
   .dsh-invest-asset-book-chevron {
     transition: none;
   }
+
+  .dsh-invest-asset-book-body {
+    animation: none;
+  }
 }
 
 @media (pointer: coarse) {
@@ -1028,6 +1097,19 @@ export const ASSET_CSS = `
  * 而根容器可能很宽(窗口/全屏)。容器查询挂在 table-wrap 上,不靠根宽度猜。
  */
 @container (max-width: 520px) {
+  .dsh-invest-asset-book {
+    --asset-book-cols: minmax(0, 1fr) 84px 76px;
+    --asset-book-gutter: 16px;
+  }
+
+  /*
+   * 窄档的持仓表已经折成卡片、数字左对齐,不再有需要对齐的右轴;
+   * 展开体让出这 16px,工具条才排得下一行。
+   */
+  .dsh-invest-asset-book-body {
+    padding-right: 0;
+  }
+
   .dsh-invest-asset-table {
     min-width: 0;
   }

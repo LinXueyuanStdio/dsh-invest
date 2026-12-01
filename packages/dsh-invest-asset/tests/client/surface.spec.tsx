@@ -315,17 +315,44 @@ describe('多个组合', () => {
     expect(rows).toHaveLength(2);
     expect(rows[0]?.getAttribute('aria-expanded')).toBe('true');
     expect(rows[1]?.getAttribute('aria-expanded')).toBe('false');
-    const bodyId = rows[1]?.getAttribute('aria-controls');
-    expect(bodyId).not.toBeNull();
+    const openBody = rows[0]?.getAttribute('aria-controls');
+    expect(openBody).not.toBeNull();
+    expect(view.query(`#${openBody}`)).not.toBeNull();
+    // 展开体由可见的组合名标注,而不是另抄一份文案。
+    const labelledBy = view.query(`#${openBody}`)?.getAttribute('aria-labelledby');
+    expect(labelledBy).not.toBeNull();
+    expect(view.query(`#${labelledBy}`)?.textContent).toBe(ACCOUNT_WIRE.label);
+    // 收起的行不声明一个不存在的 id。
+    expect(rows[1]?.getAttribute('aria-controls')).toBeNull();
     await flush(() => { (rows[1] as HTMLElement).click(); });
     const after = view.queryAll('.dsh-invest-asset-book-row');
     expect(after[0]?.getAttribute('aria-expanded')).toBe('false');
     expect(after[1]?.getAttribute('aria-expanded')).toBe('true');
-    expect(view.query(`#${bodyId}`)).not.toBeNull();
+    const nextBody = after[1]?.getAttribute('aria-controls');
+    expect(nextBody).not.toBeNull();
+    expect(view.query(`#${nextBody}`)).not.toBeNull();
+    expect(after[0]?.getAttribute('aria-controls')).toBeNull();
     expect(view.queryAll('.dsh-invest-asset-position')).toHaveLength(2);
     // 两个账户都有差额时,对账表才需要账户列。
     expect(view.query('.dsh-invest-asset-recon thead')?.textContent)
       .toContain(DICT_EN['asset.recon.portfolio']);
+  });
+
+  it('列头给数字命名;计算时间一致时不逐行重复', async () => {
+    const view = render(okFetch({ portfolios: [ACCOUNT_WIRE, second], failures: [] }));
+    await settle();
+    const head = view.query('.dsh-invest-asset-book-colhead');
+    expect(head?.textContent).toContain(DICT_EN['asset.book.label']);
+    expect(head?.textContent).toContain(DICT_EN['asset.book.col.equity']);
+    expect(head?.textContent).toContain(DICT_EN['asset.col.unrealized']);
+    expect(view.queryAll('.dsh-invest-asset-book-meta')).toHaveLength(0);
+  });
+
+  it('组合的计算时间不一致时,每行才显示自己的时间', async () => {
+    const stale = { ...second, asOf: ACCOUNT_WIRE.asOf - 120_000 };
+    const view = render(okFetch({ portfolios: [ACCOUNT_WIRE, stale], failures: [] }));
+    await settle();
+    expect(view.queryAll('.dsh-invest-asset-book-meta')).toHaveLength(2);
   });
 });
 

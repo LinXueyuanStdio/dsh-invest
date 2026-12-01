@@ -86,6 +86,18 @@ test.describe('US-2 资产页的版面', () => {
     await expect(surface.locator('.dsh-invest-asset-position')).toHaveCount(3);
     await page.screenshot({ path: testInfo.outputPath('asset-rich.png'), fullPage: true });
 
+    // 折叠:点第二个组合把它打开、第一个收起;再点回来,持仓回到 3 行。
+    const rows = surface.locator('.dsh-invest-asset-book-row');
+    await rows.nth(1).click();
+    await expect(rows.nth(0)).toHaveAttribute('aria-expanded', 'false');
+    await expect(rows.nth(1)).toHaveAttribute('aria-expanded', 'true');
+    await expect(surface.locator('.dsh-invest-asset-position')).toHaveCount(0);
+    // 展开有一段 160ms 的进入动效;截图等它落定,否则拍到半透明的展开体。
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: testInfo.outputPath('asset-swapped.png'), fullPage: true });
+    await rows.nth(0).click();
+    await expect(surface.locator('.dsh-invest-asset-position')).toHaveCount(3);
+
     // 深色:背景交给宿主令牌,不能还是白底。
     await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', ''); });
     await page.waitForTimeout(200);
