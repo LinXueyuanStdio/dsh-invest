@@ -4683,6 +4683,22 @@ describe('自选分组 tablist 与管理', () => {
     view.unmount();
   });
 
+  it('分组页签的计数含直接子分组', async () => {
+    // g2 是 g1 的子分组,各自一条 membership → g1 显示 2。
+    makeFetch(orderingDocument());
+    const { view } = render();
+    await flush(async () => { await Promise.resolve(); });
+    /** 某个分组页签上的计数。 */
+    const countOf = (id: string): string => part(view, `group-tab-${id}`)
+      ?.querySelector('.dsh-invest-watchlist-group-tab-count')?.textContent ?? '';
+    expect(countOf('g1')).toBe('2');
+    expect(countOf('g2')).toBe('1');
+    expect(countOf('g3')).toBe('1');
+    expect(part(view, 'group-tab-all')?.querySelector('.dsh-invest-watchlist-group-tab-count')?.textContent)
+      .toBe('3');
+    view.unmount();
+  });
+
   it('点分组 tab 记录当天的浏览计数并写回 hosts 文档', async () => {
     const fake = makeFetch();
     const { view } = render();

@@ -276,6 +276,35 @@ describe('GridTable', () => {
     expect(gridFake.destroyed).toBe(1);
   });
 
+  it('行/行情/列都没变的重渲染不重建载荷:注入列的 cell 不会被逐行重调', async () => {
+    // 注入列的 cell 只在 buildGridPayload 里按行调用,拿它数载荷建了几次。
+    const cell = vi.fn(() => 'x');
+    const contributions = [
+      { id: 'name', title: 'Name', width: 176, cell: () => '' },
+      { id: 'acme:rank', title: 'Rank', width: 88, cell },
+    ];
+    const withInjected = resolveColumns(contributions, {
+      sort: { key: 'order', dir: 'asc' },
+      columns: contributions.map((contribution, index) => ({
+        id: contribution.id, order: index, width: contribution.width, visible: true,
+      })),
+    });
+    const stable = props({ columns: withInjected });
+    const view = mount(createElement(GridTable, stable));
+    await flush(async () => { await Promise.resolve(); });
+    expect(cell).toHaveBeenCalledTimes(2);
+
+    // 选中一行 + 表面新建一份呈现对象:载荷的输入一个都没变。
+    view.rerender(createElement(GridTable, {
+      ...stable,
+      selectedId: 'i-1',
+      presentation: { ...DEFAULT_GRID_PRESENTATION },
+    }));
+    await flush(async () => { await Promise.resolve(); });
+    expect(cell).toHaveBeenCalledTimes(2);
+    view.unmount();
+  });
+
   it('建表失败 → 有文本的失败态,不把整页炸掉', async () => {
     gridFake.fail = true;
     const view = mount(createElement(GridTable, props()));
